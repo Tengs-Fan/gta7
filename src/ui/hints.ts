@@ -119,13 +119,13 @@ const RULES: readonly Rule[] = [
     id: 'gunshop',
     text: 'Bang Bang Guns, the G on your radar: guns, body armor and first aid. Whatever you buy is yours to keep.',
     duration: 7,
-    when: (sim, me) => calm(sim, me) && me.wanted.level === 0 && me.progress.money >= WEAPONS.pistol.price && sim.interactions.markers.some((m) => m.kind === 'gunshop' && near(me, m.x, m.z, 35)),
+    when: (sim, me) => calm(sim, me) && me.id === 0 && me.wanted.level === 0 && me.progress.money >= WEAPONS.pistol.price && sim.interactions.markers.some((m) => m.kind === 'gunshop' && near(me, m.x, m.z, 35)),
   },
   {
     id: 'garage',
     text: `The safehouse garage is for sale: it keeps ${GARAGE_SLOTS} of your cars for good, with their paint and mods. Walk up to its door to buy it.`,
     duration: 8,
-    when: (sim, me) => calm(sim, me) && me.wanted.level === 0 && !propertyState(me.progress).garage && me.progress.money >= GARAGE_PRICE && sim.interactions.markers.some((m) => m.kind === 'garage' && near(me, m.x, m.z, 35)),
+    when: (sim, me) => calm(sim, me) && me.id === 0 && me.wanted.level === 0 && !propertyState(me.progress).garage && me.progress.money >= GARAGE_PRICE && sim.interactions.markers.some((m) => m.kind === 'garage' && near(me, m.x, m.z, 35)),
   },
   {
     id: 'jobVehicle',
@@ -140,7 +140,7 @@ const RULES: readonly Rule[] = [
     id: 'storyDone',
     text: 'Nobody has work for you any more: the story is over. Pause (<kbd>Esc</kbd>) > STATS lists what is left to find and do.',
     duration: 9,
-    when: (sim, me) => !me.down && !sim.missions.active && sim.missions.defs.length > 0 && sim.missions.defs.every((d) => me.progress.hasDone(d.id)),
+    when: (sim, me) => calm(sim, me) && !sim.missions.active && sim.missions.defs.length > 0 && sim.missions.defs.every((d) => me.progress.hasDone(d.id)),
   },
   {
     id: 'health',
