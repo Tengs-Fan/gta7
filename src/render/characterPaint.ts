@@ -186,10 +186,15 @@ float chin = step( ax, 0.032 ) * step( p.y, 0.077 ) * face;
 float cover = beard < 0.5 ? 0.0 : beard < 1.5 ? max( jaw, tache ) * 0.33 : beard < 2.5 ? tache * 0.92 : beard < 3.5 ? max( jaw, tache ) * 0.9 : max( chin, tache ) * 0.9;
 col = mix( col, vTrim, cover );`;
 
-/** Hair: fine strands from the hairline to the crown, faded out where they are finer than a pixel. */
+/**
+ * Hair: fine strands from the hairline to the crown, faded out where they are finer than a pixel. How fine is measured
+ * on an angle that does not wrap where the strands' does (at the back), or the wrap's jump read as a column of pixels
+ * where the strands fade, a line down the back of every head.
+ */
 const HAIR = /* glsl */ `
 float strands = pxAtan( p.x, p.z ) * 34.0 + p.y * 30.0;
-float seen = clamp( 1.6 - fwidth( strands ), 0.0, 1.0 );
+float turn = min( fwidth( pxAtan( p.x, p.z ) ), fwidth( pxAtan( -p.x, -p.z ) ) );
+float seen = clamp( 1.6 - 34.0 * turn - 30.0 * fwidth( p.y ), 0.0, 1.0 );
 col *= 1.0 - 0.14 * seen * ( 0.5 + 0.5 * sin( strands ) );`;
 
 /** A hand: the grooves between its four fingers, below the knuckles. */

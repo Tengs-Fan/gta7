@@ -573,6 +573,9 @@ describe('the figure in the crowd', () => {
     // No angle is taken of a point on an axis: GLSL leaves atan(0, 0) undefined (Mesa divides 0 by 0), and the crown
     // vertices of a cap (0, 0.36, 0) and of swept hair (0, 0.335, 0) sit exactly there.
     for (const glsl of Object.values(PAINT)) expect(glsl!.match(/(?<!px)atan\(/g), glsl).toBeNull();
+    // And the hair's strands fade by how fine they are on an angle that does not wrap at the back of the head.
+    expect(PAINT.hair).toContain('min( fwidth( pxAtan( p.x, p.z ) ), fwidth( pxAtan( -p.x, -p.z ) ) )');
+    expect(PAINT.hair).not.toContain('fwidth( strands )');
     // The hands, drawn from both sides: a mirrored (right) hand's faces count as its front.
     const hand = compile(parts(cv).hand!.mesh.material as THREE.Material, THREE.ShaderLib.standard);
     expect(hand.fragmentShader).toContain('float faceDirection = ( gl_FrontFacing ? 1.0 : - 1.0 ) * vMirror;');
