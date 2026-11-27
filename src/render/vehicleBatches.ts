@@ -211,8 +211,12 @@ export class VehiclePartBatches {
     this.lamps = this.bucket(UNIT_BOX, this.lampMat, {}, true, '');
   }
 
-  /** Starts a frame: every bucket empties, and those of disposed parts are freed. */
-  begin(): void {
+  /** Where the frame is drawn from (begin), or null when unknown (the warm-up). */
+  eye: THREE.Vector3 | null = null;
+
+  /** Starts a frame, drawn from `eye`: every bucket empties, and those of disposed parts are freed. */
+  begin(eye: THREE.Vector3 | null = null): void {
+    this.eye = eye;
     for (const b of this.retiring) this.retire(b);
     this.retiring.clear();
     for (const b of this.all()) b.n = 0;

@@ -1002,7 +1002,7 @@ export class GameRenderer {
   /** Refills the part batches with the cars drawn this frame (fading ones included) whose bounds are in the camera's view. */
   private drawVehicleParts(): void {
     const parts = this.vehicleParts;
-    parts.begin();
+    parts.begin(this.cameraCtl.camera.position);
     for (const view of this.vehicleViews.values()) this.drawPartsInView(view);
     for (const e of this.fadingViews) this.drawPartsInView(e.view);
     parts.end();

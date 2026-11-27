@@ -3,6 +3,7 @@
 // (colour) attribute that darkens interiors, window backings and wheel wells inside one draw call.
 
 import * as THREE from 'three';
+import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 
 /** A point in a side profile: [s along the length (front +), t height above the ground]. */
 export type Pt = [number, number];
@@ -43,8 +44,10 @@ export class GeoBuilder {
   }
 
   /** An axis-aligned box from (x0, y0, z0) to (x1, y1, z1), optionally tilted about X through its bottom centre. */
-  box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, shade: number, tilt = 0): void {
-    const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+  box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, shade: number, tilt = 0, cell = Infinity): void {
+    // (`cell`: split into pieces no longer than this, so a dent bends the box with the body round it.)
+    const n = (d: number): number => Math.max(1, Math.ceil(Math.abs(d) / cell));
+    const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0, n(x1 - x0), n(y1 - y0), n(z1 - z0));
     g.translate(0, (y1 - y0) / 2, 0);
     const m = new THREE.Matrix4().makeTranslation((x0 + x1) / 2, y0, (z0 + z1) / 2).multiply(new THREE.Matrix4().makeRotationX(tilt));
     this.geometry(g, m, shade);
@@ -509,6 +512,25 @@ export function spanAt(poly: readonly Pt[], t: number): [number, number] | null 
   return lo <= hi ? [lo, hi] : null;
 }
 
+/**
+ * How far the body of a sedan (wheel radius 0.34, gains 1) may come down onto a planted wheel as it leans: the arch's
+ * clearance over the tyre (about 4 cm once the body's bevel is counted) and 2 cm of the tyre tucking into its well as
+ * the springs compress. Other classes travel in proportion to their wheels and how soft P42 makes them (leanRoomFor).
+ */
+const LEAN_ARCH_ROOM = 0.06;
+const LEAN_WHEEL_R = 0.34;
+
+/**
+ * How far the body of a `kind` on wheels of radius `wheelR` may come down onto a planted wheel as it leans (m): a stiff
+ * sports car on its low-profile tyres a few centimetres, a soft van, pickup or bus on its big wheels about twice a
+ * sedan's. Long-travel classes so keep the extra lean P42 gives them (rollGain, pitchGain) in hard braking and
+ * cornering instead of all meeting one limit, and no tyre comes up through the bodywork (or an arch's lip) over it.
+ */
+export function leanRoomFor(kind: VehicleKind, wheelR: number): number {
+  const s = VEHICLE_SPECS[kind];
+  return LEAN_ARCH_ROOM * (wheelR / LEAN_WHEEL_R) * Math.max(s.pitchGain, s.rollGain);
+}
+
 export interface DentLike {
   lx: number;
   ly: number;
@@ -617,13 +639,15 @@ export function bendNormals(src: ArrayLike<number>, srcNormal: ArrayLike<number>
 
 /**
  * Vertices that follow another surface's dents (a geometry's `userData.follow`): vertex i moves by the displacement
- * of the surface under it, interpolated from three anchor points (anchors[9i..9i+8], weights[3i..3i+2]; weights summing
- * to zero leave the vertex to the dents themselves). Fittings laid on a body follow the body's dented triangles so,
- * which bend on the body's own spacing: on the dents' smooth field instead, a fine fitting over a coarser body sank
- * under the body's chords in a deep dent.
+ * of the surface under it, interpolated from three of the surface's points (`points`, three floats each, picked by
+ * index[3i..3i+2] with weights[3i..3i+2]; weights summing to zero leave the vertex to the dents themselves). The points
+ * are the body's own vertices, shared by many fittings' vertices: an update displaces each once. Fittings laid on a
+ * body follow the body's dented triangles so, which bend on the body's own spacing: on the dents' smooth field instead,
+ * a fine fitting over a coarser body sank under the body's chords in a deep dent.
  */
 export interface FollowSurface {
-  anchors: Float32Array;
+  points: Float32Array;
+  index: Uint32Array;
   weights: Float32Array;
 }
 
@@ -682,10 +706,11 @@ function triangleGrid(g: THREE.BufferGeometry): TriangleGrid {
 }
 
 /**
- * A per-view copy of a shared, flat-shaded (non-indexed) geometry that dents bend. A change re-evaluates only the
- * triangles within reach of the dents that changed since the last update (a grid finds them) and turns their normals
- * with the bend (bendNormal), instead of displacing every vertex against every dent and recomputing every normal: a crash costs about a
- * third to a sixth of what a full rebuild did (2-4 ms per change).
+ * A per-view copy of a shared, flat-shaded (non-indexed) geometry that dents bend: its own positions (and normals,
+ * unless `normals` is false: a shadow caster draws only depth), every other attribute shared with the source. A change
+ * re-evaluates only the triangles within reach of the dents that changed since the last update (a grid finds them) and
+ * turns their normals with the bend (bendNormal), instead of displacing every vertex against every dent and recomputing
+ * every normal: a crash costs about a third to a sixth of what a full rebuild did (2-4 ms per change).
  *
  * The changed attributes are then uploaded whole, not in stretches. Chrome's WebGL on Vulkan (ANGLE) turns a partial
  * update of a buffer the GPU may still be reading into a copy outside the render pass, and a crash-heavy frame (a
@@ -696,6 +721,7 @@ export class DentedGeometry {
   readonly geometry: THREE.BufferGeometry;
   private readonly src: ArrayLike<number>;
   private readonly srcNormal: ArrayLike<number>;
+  private readonly bendsNormals: boolean;
   private readonly grid: TriangleGrid;
   private readonly bounds: THREE.Box3;
   /** The dents shown, as of the last update. */
@@ -704,17 +730,34 @@ export class DentedGeometry {
   private readonly stamp: Uint32Array;
   private pass = 0;
   private readonly queue: number[] = [];
-  /** Triangles re-evaluated by the last update (the work a change cost). */
+  /** Triangles re-evaluated by the last update (the work a change cost), and the points it displaced. */
   touched = 0;
+  displaced = 0;
 
   private readonly follow: FollowSurface | undefined;
+  /** Each follow point's displacement in this pass (pointStamp marks the ones worked out). */
+  private readonly pointMove: Float32Array;
+  private readonly pointStamp: Uint32Array;
   private readonly tmp = new Float32Array(3);
 
-  constructor(readonly source: THREE.BufferGeometry) {
-    this.geometry = source.clone();
+  constructor(readonly source: THREE.BufferGeometry, normals = true) {
+    const g = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(source.attributes)) {
+      if (name === 'position' || (name === 'normal' && normals)) g.setAttribute(name, (a as THREE.BufferAttribute).clone());
+      else g.setAttribute(name, a);
+    }
+    g.setIndex(source.index);
+    g.boundingBox = source.boundingBox?.clone() ?? null;
+    g.boundingSphere = source.boundingSphere?.clone() ?? null;
+    g.userData.linerStart = source.userData.linerStart;
+    this.geometry = g;
+    this.bendsNormals = normals;
     this.src = source.getAttribute('position').array as ArrayLike<number>;
     this.srcNormal = source.getAttribute('normal').array as ArrayLike<number>;
     this.follow = source.userData.follow as FollowSurface | undefined;
+    const points = this.follow ? this.follow.points.length / 3 : 0;
+    this.pointMove = new Float32Array(points * 3);
+    this.pointStamp = new Uint32Array(points);
     this.grid = triangleGrid(source);
     if (!source.boundingBox) source.computeBoundingBox();
     this.bounds = source.boundingBox!.clone();
@@ -734,6 +777,7 @@ export class DentedGeometry {
     }
     this.shown = dents.map((d) => ({ lx: d.lx, ly: d.ly, lz: d.lz, nx: d.nx, nz: d.nz, depth: d.depth }));
     this.touched = 0;
+    this.displaced = 0;
     if (changed.length === 0) return false;
     // Triangles within reach of a changed dent, before or after the change.
     this.pass = (this.pass + 1) >>> 0 || 1;
@@ -768,30 +812,46 @@ export class DentedGeometry {
     const live = this.shown;
     const f = this.follow;
     const tmp = this.tmp;
+    const move = this.pointMove;
+    const seen = this.pointStamp;
+    const pass = this.pass;
     for (const t of q) {
       const o = t * 9;
       let moved = false;
       for (let v = 0; v < 9; v += 3) {
         const i = (o + v) / 3;
         if (f && f.weights[i * 3]! + f.weights[i * 3 + 1]! + f.weights[i * 3 + 2]! > 0) {
-          // The displacement of the surface under it, at its three anchors.
+          // The displacement of the surface under it, at its three points (each worked out once a pass).
           let ox = 0;
           let oy = 0;
           let oz = 0;
           for (let k = 0; k < 3; k++) {
-            const a = i * 9 + k * 3;
             const w = f.weights[i * 3 + k]!;
-            displacePoint(f.anchors[a]!, f.anchors[a + 1]!, f.anchors[a + 2]!, live, tmp, 0);
-            ox += w * (tmp[0]! - f.anchors[a]!);
-            oy += w * (tmp[1]! - f.anchors[a + 1]!);
-            oz += w * (tmp[2]! - f.anchors[a + 2]!);
+            if (w === 0) continue;
+            const pi = f.index[i * 3 + k]!;
+            if (seen[pi] !== pass) {
+              seen[pi] = pass;
+              this.displaced++;
+              const a = pi * 3;
+              displacePoint(f.points[a]!, f.points[a + 1]!, f.points[a + 2]!, live, tmp, 0);
+              move[a] = tmp[0]! - f.points[a]!;
+              move[a + 1] = tmp[1]! - f.points[a + 1]!;
+              move[a + 2] = tmp[2]! - f.points[a + 2]!;
+            }
+            ox += w * move[pi * 3]!;
+            oy += w * move[pi * 3 + 1]!;
+            oz += w * move[pi * 3 + 2]!;
           }
           pos[o + v] = src[o + v]! + ox;
           pos[o + v + 1] = src[o + v + 1]! + oy;
           pos[o + v + 2] = src[o + v + 2]! + oz;
-        } else displacePoint(src[o + v]!, src[o + v + 1]!, src[o + v + 2]!, live, pos, o + v);
+        } else {
+          displacePoint(src[o + v]!, src[o + v + 1]!, src[o + v + 2]!, live, pos, o + v);
+          this.displaced++;
+        }
         if (pos[o + v] !== src[o + v] || pos[o + v + 1] !== src[o + v + 1] || pos[o + v + 2] !== src[o + v + 2]) moved = true;
       }
+      if (!this.bendsNormals) continue;
       if (!moved) {
         for (let v = 0; v < 9; v++) nor[o + v] = sn[o + v]!;
         continue;
@@ -800,11 +860,19 @@ export class DentedGeometry {
     }
     // Uploaded whole (see the class comment).
     posAttr.needsUpdate = true;
-    nAttr.needsUpdate = true;
+    if (this.bendsNormals) nAttr.needsUpdate = true;
     return true;
   }
 
+  /**
+   * Frees the copy's own buffers. The shared attributes are detached first: three deletes the buffers of every
+   * attribute a disposed geometry holds, and the source still draws with them.
+   */
   dispose(): void {
-    this.geometry.dispose();
+    const g = this.geometry;
+    const shared = new Set<unknown>(Object.values(this.source.attributes));
+    for (const [name, a] of Object.entries(g.attributes)) if (shared.has(a)) g.deleteAttribute(name);
+    g.setIndex(null);
+    g.dispose();
   }
 }

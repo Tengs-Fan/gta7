@@ -12,7 +12,7 @@ import { SHERIFF_COLOR, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind
 import { chaseOffset, CHASE_TARGET_Y } from './camera';
 import type { LampGlow } from './lightSprites';
 import { taxiSignTexture } from './textures';
-import { addPanel, addPrism, bendNormals, DentedGeometry, displace, GeoBuilder, spanAt, topAt, type DentLike, type Pt } from './vehicleGeometry';
+import { addPanel, addPrism, bendNormals, DentedGeometry, displace, GeoBuilder, leanRoomFor, spanAt, topAt, type DentLike, type Pt } from './vehicleGeometry';
 import { crackedGlassTexture, exteriorTextures, GLASS_TINT } from './vehicleTextures';
 import { alloyGeometry, EndRounding, exteriorGeometry, lensGeometry, lugTireGeometry, sculptBody, tailLamp, taperCabin, tireGeometry } from './vehicleDetails';
 import { carModel, type CarModel, type ModelLamp } from './vehicleModels';
@@ -28,22 +28,11 @@ const DARK = 0.08;
  */
 const ARCH_GAP = 0.11;
 /**
- * How far the body of a sedan (wheel radius 0.34, gains 1) may come down onto a planted wheel as it leans: the arch's
- * clearance over the tyre (about 4 cm once the body's bevel is counted) and 2 cm of the tyre tucking into its well as
- * the springs compress. Other classes travel in proportion to their wheels and how soft P42 makes them (leanRoom).
- */
-const LEAN_ARCH_ROOM = 0.06;
-const LEAN_WHEEL_R = 0.34;
-
-/**
- * How far the body of a `kind` may come down onto a planted wheel as it leans (m): a stiff sports car on its low-profile
- * tyres a few centimetres, a soft van, pickup or bus on its big wheels about twice a sedan's. Long-travel classes so keep
- * the extra lean P42 gives them (rollGain, pitchGain) in hard braking and cornering instead of all meeting one limit,
- * and no tyre comes up through the bodywork over it.
+ * How far the body of a `kind` may come down onto a planted wheel as it leans (m): see leanRoomFor (vehicleGeometry),
+ * for the wheels this kind is drawn with.
  */
 export function leanRoom(kind: VehicleKind): number {
-  const s = VEHICLE_SPECS[kind];
-  return LEAN_ARCH_ROOM * (profile(kind).wheelR / LEAN_WHEEL_R) * Math.max(s.pitchGain, s.rollGain);
+  return leanRoomFor(kind, profile(kind).wheelR);
 }
 /** Glass panels float this far above the bevelled body surface. */
 const GLASS_LIFT = 0.015;
@@ -893,6 +882,8 @@ function kindAssets(kind: VehicleKind, coarse = false): KindAssets {
 
 const camLocal = new THREE.Vector3();
 const bodyInverse = new THREE.Matrix4();
+/** The longest piece of a box inside an imported body (its bulkheads), so dents bend it (m). */
+const DENT_CELL = 0.2;
 /** How far round its box a camera counts as inside an imported body (m). */
 const INSIDE_MARGIN = 0.1;
 
@@ -946,10 +937,12 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean): KindAsset
     // (Inside the glass's own half width: the body draws in above the beltline, and wider they showed through it.)
     const half = m.cabinHalf - 0.06;
     const [fb, , , rb] = m.cabin as [Pt, Pt, Pt, Pt];
-    for (const z of [fb[0] - 0.02, rb[0] + 0.02]) bb.box(-half, m.bottom + 0.05, z - 0.02, half, m.beltY + 0.04, z + 0.02, DARK);
+    // (Split every 20 cm, so a deep dent in the nose or tail bends them with the paint: whole, a 40 cm dent in the
+    // compact's tail pushed the paint in past its bulkhead, which stood through the crumpled tail.)
+    for (const z of [fb[0] - 0.02, rb[0] + 0.02]) bb.box(-half, m.bottom + 0.05, z - 0.02, half, m.beltY + 0.04, z + 0.02, DARK, 0, DENT_CELL);
     // And the parcel shelf under the rear window, filled down to the floor pan, so no look passes under its foot.
     const rw = m.rearWindow;
-    if (rw && rw.z < rb[0] - 0.05) bb.box(-half, m.bottom + 0.05, rw.z - 0.03, half, rw.y - 0.01, rb[0], DARK);
+    if (rw && rw.z < rb[0] - 0.05) bb.box(-half, m.bottom + 0.05, rw.z - 0.03, half, rw.y - 0.01, rb[0], DARK, 0, DENT_CELL);
     const interior = bb.build();
     // The paint, the cabin's dark lining (seen through the windows) and the interior, in the body's one draw.
     // The lining last: a camera inside the body (pressed against a wall) leaves it out (hideLiningInside).
@@ -1130,6 +1123,18 @@ tireMat.name = 'vehicle-tyre';
 const rimMat = new THREE.MeshStandardMaterial({ color: 0xc4c6c8, roughness: 0.24, metalness: 0.92, vertexColors: true });
 const exteriorMaps = exteriorTextures();
 const exteriorMat = new THREE.MeshStandardMaterial({ map: exteriorMaps.color, roughnessMap: exteriorMaps.surface, metalnessMap: exteriorMaps.surface, roughness: 1, metalness: 1 });
+/**
+ * The fittings of a car drawn as the far version (in the part batches, or a dented one's own): pulled towards the camera
+ * by a polygon offset, which keeps shut lines and sills laid a few millimetres off the paint clear of it at any
+ * distance (the depth buffer's step is 2 mm at 100 m and 8 mm at 200 m), and as close to it up close as the near ones.
+ */
+const farFittingsMat = exteriorMat.clone();
+farFittingsMat.name = 'vehicle-far-fittings';
+farFittingsMat.polygonOffset = true;
+farFittingsMat.polygonOffsetFactor = -1;
+farFittingsMat.polygonOffsetUnits = -2;
+/** A far car this near (a parked car in the drive-in's lot, drawn far however near) draws the near fittings. */
+const NEAR_TRIM_RANGE = 40;
 /** Soot, char and bare metal (fx/burnt.ts), shared by every wreck. */
 const burntMat = burntMaterial();
 /** A smashed lamp: dark, never lit. */
@@ -1785,6 +1790,8 @@ export class VehicleView {
     this.body.userData.contactShadow = near ? undefined : false;
     this.exterior.visible = near || bent;
     this.exterior.userData.contactShadow = near ? undefined : false;
+    // (A fading view keeps the fade copy it wears.)
+    if (!this.fadeState) this.exterior.material = this.burnt ? burntMat : bent ? farFittingsMat : exteriorMat;
     this.cabin.visible = near && !this.burnt;
     this.shadowCaster.visible = near;
     this.syncShadow();
@@ -1815,7 +1822,7 @@ export class VehicleView {
     }
     if (this.dentShadow?.source !== src) {
       this.dentShadow?.dispose();
-      this.dentShadow = new DentedGeometry(src);
+      this.dentShadow = new DentedGeometry(src, false);
     }
     this.dentShadow.update(dents);
     this.shadowCaster.geometry = this.dentShadow.geometry;
@@ -1847,7 +1854,12 @@ export class VehicleView {
         else batches.add(a.farBody, farPaintMat, m, FAR_PAINT, paint.color, fade);
       }
       if (!this.burnt) batches.add(a.farCabin, this.cabin.material as THREE.Material, m, {}, undefined, fade);
-      if (!this.exterior.visible) batches.add(a.farExterior, this.exterior.material as THREE.Material, m, FAR_FITTINGS, undefined, fade);
+      if (!this.exterior.visible) {
+        // The near fittings on a far car near the eye (the drive-in's), the far ones otherwise.
+        const eye = batches.eye;
+        const close = eye !== null && (m.elements[12]! - eye.x) ** 2 + (m.elements[14]! - eye.z) ** 2 < NEAR_TRIM_RANGE * NEAR_TRIM_RANGE;
+        batches.add(close ? a.exterior : a.farExterior, this.burnt ? burntMat : farFittingsMat, m, FAR_FITTINGS, undefined, fade);
+      }
       if (this.stripe && !this.stripe.mesh.visible) batches.add(stripeGeometry(this.kind), this.stripe.mesh.material as THREE.Material, m, {}, undefined, fade);
     }
     for (const p of this.boxParts) {
@@ -2055,7 +2067,6 @@ export class VehicleView {
     this.burnt = b;
     // The glass of a burnt-out wreck is gone, and its livery, light bar and taxi sign are charred with the rest.
     this.cabin.material = glassMat;
-    this.exterior.material = b ? burntMat : exteriorMat;
     for (const w of this.wheels) w.rim.material = b ? burntMat : rimMat;
     for (const l of this.livery) l.mesh.material = b ? burntMat : l.mat;
     // Views are pooled, so the lamps must also be restored when b is false.
