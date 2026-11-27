@@ -52,6 +52,22 @@ const TORSO_F: readonly Ring[] = [
   [.602, .162, .088, -.006], [.630, .096, .07, -.006], [.648, .058, .058, -.004, .66],
 ];
 
+/** A ring at height y between the two of `rings` round it (clamped to the ends). */
+function ringAt(rings: readonly Ring[], y: number): Ring {
+  let j = 1;
+  while (j < rings.length - 1 && rings[j]![0] < y) j++;
+  const a = rings[j - 1]!;
+  const b = rings[j]!;
+  const t = THREE.MathUtils.clamp((y - a[0]) / (b[0] - a[0]), 0, 1);
+  const l = (u: number | undefined, v: number | undefined, d: number) => THREE.MathUtils.lerp(u ?? d, v ?? d, t);
+  return [y, l(a[1], b[1], 0), l(a[2], b[2], 0), l(a[3], b[3], 0), l(a[4], b[4], 1), l(a[5] ?? a[2], b[5] ?? b[2], 0)];
+}
+
+/** The collar's steps round the neck, the half-angle of its opening in front (rad), and how far its fold's edge stands clear of the torso (m). */
+const COLLAR_STEPS = 14;
+const COLLAR_OPEN = .36;
+export const EDGE_PROUD = .002;
+
 /** Where the torso's surface (a man's, or the rings given) is at height y, x across it: its front (or its back) z. */
 function torsoZ(x: number, y: number, back = false, rings: readonly Ring[] = TORSO): number {
   let j = 1;
@@ -462,39 +478,66 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     profile([[.035, .182, .127, 0, .7], [.045, .183, .128], [.1, .17, .121], [.15, .146, .109], [.205, .13, .1]], 12, .88, true),
   );
   // A shirt's or a jacket's collar: a band standing round the neck, folded down over itself, open in front where its
-  // points lie on the chest. Its cross-section, as it goes round, from the inside foot to the outside edge.
-  const collar = (() => {
+  // points lie on the chest. Its cross-section, as it goes round, from the inside foot to the outside edge. Where the
+  // fold comes down onto the torso it lies on it, its outer edge EDGE_PROUD clear of the torso's polygon (2 mm more off
+  // the curve the torso is drawn from, whose 14-sided chords sag up to 3 mm inside it): placed by its curve alone, the points sank 9 mm
+  // into the chest and only a band showed.
+  const collarOf = (rings: readonly Ring[], round: number, sx: number, sz: number): number[] => {
     const p: number[] = [];
-    const idx: number[] = [];
-    const steps = 14;
-    const open = .36;
-    const section = (r: number, tip: number): Array<[number, number]> => [
-      [r, .628], [r - .003, .668], [r + .004, .676], [r + .022 + .022 * tip, .64 - .068 * tip], [r + .032 + .03 * tip, .626 - .074 * tip],
-    ];
-    for (let i = 0; i <= steps; i++) {
-      const a = open + (Math.PI * 2 - 2 * open) * i / steps;
-      const end = Math.max(0, 1 - Math.min(i, steps - i) / 2.5) ** 1.5;
-      const ring = section(.062, end);
-      for (const [r, y] of ring) p.push(Math.sin(a) * r, y - NECKLINE * .8 * Math.max(0, Math.cos(a)), Math.cos(a) * r * .95);
-      if (i) {
-        const n = ring.length;
-        for (let k = 0; k < n; k++) {
-          const a0 = (i - 1) * n + k;
-          const a1 = (i - 1) * n + (k + 1) % n;
-          idx.push(a0, a0 + n, a1, a1, a0 + n, a1 + n);
+    for (let i = 0; i <= COLLAR_STEPS; i++) {
+      const a = COLLAR_OPEN + (Math.PI * 2 - 2 * COLLAR_OPEN) * i / COLLAR_STEPS;
+      const tip = Math.max(0, 1 - Math.min(i, COLLAR_STEPS - i) / 2.5) ** 1.5;
+      const r = .062;
+      const section: Array<[number, number, number]> = [
+        [r, .628, 0], [r - .003, .668, 0], [r + .004, .676, 0],
+        [r + .022 + .022 * tip, .64 - .07 * tip, EDGE_PROUD + .003], [r + .032 + .03 * tip, .626 - .078 * tip, EDGE_PROUD + .002],
+      ];
+      const s0 = Math.sin(a);
+      const c0 = Math.cos(a);
+      for (const [rr, yy, proud] of section) {
+        const y = yy - NECKLINE * .8 * Math.max(0, c0);
+        let x = s0 * rr * sx;
+        let z = c0 * rr * .95 * sz;
+        if (proud > 0) {
+          // The torso's radius along this direction at this height, and the fold kept that far and `proud` out.
+          const ring = ringAt(rings, y);
+          const back = c0 < 0 ? (ring[5] ?? ring[2]) : ring[2];
+          const zo = ring[3] ?? 0;
+          const dx = x;
+          const dz = z - zo;
+          const len = Math.hypot(dx, dz);
+          const k = ((Math.abs(dx / len) / ring[1]) ** (2 / round) + (Math.abs(dz / len) / back) ** (2 / round)) ** (-round / 2);
+          const need = k + proud;
+          if (len < need) {
+            x = dx / len * need;
+            z = zo + dz / len * need;
+          }
         }
+        p.push(x, y, z);
       }
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.length / 3 * 2), 2));
-    const b = g.clone();
-    const q = b.getAttribute('position');
-    for (let i = 0; i < q.count; i++) q.setXYZ(i, q.getX(i) * .9, q.getY(i), q.getZ(i) * .92);
-    b.computeVertexNormals();
-    return second(paint(g, 0xffffff), b);
+    return p;
+  };
+  const collar = (() => {
+    const n = 5;
+    const idx: number[] = [];
+    for (let i = 1; i <= COLLAR_STEPS; i++) {
+      for (let k = 0; k < n; k++) {
+        const a0 = (i - 1) * n + k;
+        const a1 = (i - 1) * n + (k + 1) % n;
+        idx.push(a0, a0 + n, a1, a1, a0 + n, a1 + n);
+      }
+    }
+    const make = (rings: readonly Ring[], round: number, sx: number, sz: number): THREE.BufferGeometry => {
+      const g = new THREE.BufferGeometry();
+      const p = collarOf(rings, round, sx, sz);
+      g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.length / 3 * 2), 2));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    };
+    return second(paint(make(TORSO, TORSO_ROUND, 1, 1), 0xffffff), make(TORSO_F, .88, .9, .92));
   })();
   // The deltoid: a cap over the top of each arm, on the chest's frame at the drawn shoulder (CrowdView.shoulders),
   // whose inside sinks into the torso's slope; it rounds the shoulder from the collar over the arm, where the arm's own

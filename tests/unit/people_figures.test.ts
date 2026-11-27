@@ -283,6 +283,34 @@ describe('the figure', () => {
     }
   });
 
+  it("a collar's fold lies on the torso, clear of it, and its points come down onto the chest, in both shapes", () => {
+    const ray = new THREE.Raycaster();
+    for (const [pa, label] of [['position', 'man'], ['positionB', 'woman']] as const) {
+      const b = new THREE.BufferGeometry();
+      b.setAttribute('position', g.torso.getAttribute(pa));
+      b.setIndex(g.torso.getIndex());
+      const torso = new THREE.Mesh(b, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      const c = g.collar.getAttribute(pa);
+      let lowest = Infinity;
+      // Five points to a step round the neck: the foot inside the torso, the stand, the fold's top, the fold and its edge.
+      for (let i = 0; i < c.count; i++) {
+        if (i % 5 < 3) continue;
+        const v = new THREE.Vector3().fromBufferAttribute(c, i);
+        lowest = Math.min(lowest, v.y);
+        // Looking in towards the spine from the point, the torso's surface is at least 1.5 mm further on.
+        const d = new THREE.Vector3(-v.x, 0, -v.z).normalize();
+        ray.set(v, d);
+        const hit = ray.intersectObject(torso)[0];
+        expect(hit, `${label} collar ${i}`).toBeDefined();
+        expect(hit!.distance, `${label} collar ${i}`).toBeGreaterThan(0.0015);
+        // And it is outside: looking out, there is no torso.
+        ray.set(v, d.negate());
+        expect(ray.intersectObject(torso).length, `${label} collar ${i} inside`).toBe(0);
+      }
+      expect(lowest, label).toBeLessThan(0.56);
+    }
+  });
+
   it('the head is within the cap and the hair: no higher than their crowns, inside a cap band, under the crown of the hair', () => {
     const p = g.head.getAttribute('position');
     const hair = g.hair.getAttribute('position');
