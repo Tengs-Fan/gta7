@@ -236,16 +236,34 @@ function uniformsOf(m: THREE.Material): ExteriorUniforms {
 
 const PROGRAM = 'vehicle-fittings';
 
+/**
+ * Makes `m`'s copies keep its shader patch and program key (and a fittings material's state): three's clone() drops
+ * them, and the player car's reflective finishes (localReflections) and the fade copies are clones.
+ */
+export function keepsPatches<T extends THREE.Material>(m: T): T {
+  const plain = Object.getPrototypeOf(m).clone as (this: T) => T;
+  const clone = function (this: T): T {
+    const c = plain.call(this);
+    c.onBeforeCompile = this.onBeforeCompile;
+    c.customProgramCacheKey = this.customProgramCacheKey;
+    c.clone = clone;
+    shareFittings(this, c);
+    return c;
+  };
+  m.clone = clone;
+  return m;
+}
+
 /** Makes `m` a fittings material: its plate and lenses drawn by the patch above. */
 export function asFittings<T extends THREE.Material>(m: T): T {
   m.onBeforeCompile = patch;
   m.customProgramCacheKey = () => PROGRAM;
-  return m;
+  return keepsPatches(m);
 }
 
 /** A car's own copy of the fittings material `base`, with its own lamps and plate. */
 export function ownFittings(base: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
-  const m = asFittings(base.clone());
+  const m = asFittings(THREE.MeshStandardMaterial.prototype.clone.call(base) as THREE.MeshStandardMaterial);
   m.name = 'vehicle-fittings-own';
   uniformsOf(m);
   return m;
