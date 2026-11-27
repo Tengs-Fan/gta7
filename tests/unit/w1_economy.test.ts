@@ -251,7 +251,7 @@ describe('Pier Arcade', () => {
     expect(poor.progress.money).toBe(BUSINESS_PRICE - 1);
     const sim = bought();
     expect(sim.progress.money).toBe(30000 - BUSINESS_PRICE);
-    expect(sim.interactions.prompt()).toMatch(/Pier Arcade: yours\. \$500 a day/);
+    expect(sim.interactions.prompt()).toMatch(/Pier Arcade: yours\. \$1,500 a day/);
     step(sim, 0.1);
     sim.update(1 / 60, input({ interact: true }));
     expect(sim.progress.money).toBe(30000 - BUSINESS_PRICE);
@@ -260,7 +260,7 @@ describe('Pier Arcade', () => {
     expect(propertyState(reload(sim).progress).business).toBe(true);
   });
 
-  it('accrues $500 for each full game day, nothing for part of one, up to the cap, and pays it once at the safehouse', () => {
+  it('accrues $1,500 for each full game day, nothing for part of one, up to the cap, and pays it once at the safehouse', () => {
     const sim = bought();
     const s = propertyState(sim.progress);
     const out: string[] = [];
@@ -288,7 +288,7 @@ describe('Pier Arcade', () => {
     step(b, 0.1);
     expect(b.progress.money - money).toBe(3 * BUSINESS_DAILY);
     expect(propertyState(b.progress).uncollected).toBe(0);
-    expect(msgs).toContain('Pier Arcade takings collected: $1,500.');
+    expect(msgs).toContain('Pier Arcade takings collected: $4,500.');
     teleport(b, home.x + 6, home.z + 4);
     step(b, 0.1);
     teleport(b, home.x, home.z);

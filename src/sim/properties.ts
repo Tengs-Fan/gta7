@@ -1,6 +1,6 @@
 // Properties: the garage across the street from the safehouse (stores up to GARAGE_SLOTS cars, with their colour and
 // mods, through saves) and the Pier Arcade (BUSINESS_DAILY a full game day, collected at the safehouse marker, at most
-// BUSINESS_CAP_DAYS days' worth waiting). Azura Customs, the mod shop, opens when a car stops in its bay. Ownership and
+// BUSINESS_CAP_DAYS days' worth waiting; the hours skipped in hospital or a cell earn nothing). Azura Customs, the mod shop, opens when a car stops in its bay. Ownership and
 // takings are kept per Progress (per player slot) and saved in the save `ext` (GARAGE_KEY, BUSINESS_KEY); the stored
 // cars are the vehicles standing in the garage, tracked per Sim. Only slot 0 owns properties for now.
 
@@ -17,12 +17,18 @@ import type { Sim } from './sim';
 import { VEHICLE_SPECS, type VehicleKind } from './specs';
 import { registerSystem } from './systems';
 
+/**
+ * The one rule for the prices: a property gives back its price in under three hours of play. The Pier Arcade's takings
+ * do in 6.7 game days (160 min; at $25,000 for $500 a day it took 50 days, 20 hours), and it holds five days' takings
+ * (two hours) so a sitting away from the safehouse loses nothing. The garage earns nothing: what it gives back is the
+ * cars it keeps, and at $15,000 it costs less than the mods of the one car a player would keep in it ($31,000 in full).
+ */
 export const GARAGE_PRICE = 15000;
 export const GARAGE_SLOTS = 4;
 export const BUSINESS_NAME = 'Pier Arcade';
-export const BUSINESS_PRICE = 25000;
-export const BUSINESS_DAILY = 500;
-export const BUSINESS_CAP_DAYS = 7;
+export const BUSINESS_PRICE = 10000;
+export const BUSINESS_DAILY = 1500;
+export const BUSINESS_CAP_DAYS = 5;
 export const GARAGE_KEY = 'garage';
 export const BUSINESS_KEY = 'business';
 
@@ -62,6 +68,8 @@ interface GarageRuntime {
   atHome: boolean;
   /** The vehicle slot 0 last got out of. */
   lastExit: Vehicle | null;
+  /** gameHours at the last update: what a respawn's skipped hours are measured from. */
+  lastHours: number;
 }
 
 const runtime = new WeakMap<Sim, GarageRuntime>();
@@ -69,9 +77,15 @@ const runtime = new WeakMap<Sim, GarageRuntime>();
 function rt(sim: Sim): GarageRuntime {
   let r = runtime.get(sim);
   if (!r) {
-    const fresh: GarageRuntime = { stored: [], judged: null, customs: null, atHome: false, lastExit: null };
+    const fresh: GarageRuntime = { stored: [], judged: null, customs: null, atHome: false, lastExit: null, lastHours: gameHours(sim) };
     sim.events.on('vehicleExit', (e) => {
       if (e.character === sim.player) fresh.lastExit = e.vehicle;
+    });
+    // The six hours in hospital (twelve minutes in a cell) the respawn skips earn no takings: at $1,500 a day a death
+    // with no stars ($100) would earn $375 of them, a farm of $1,000 a minute.
+    sim.events.on('respawn', (e) => {
+      const s = propertyState(sim.progress);
+      if ((e.playerId ?? 0) === 0 && s.business) s.accrueFrom += Math.max(0, gameHours(sim) - fresh.lastHours);
     });
     r = fresh;
     runtime.set(sim, r);
@@ -216,6 +230,7 @@ function updateTakings(sim: Sim): void {
   const home = sim.interactions.current(sim.players[0]!)?.kind === 'save';
   if (home && !r.atHome) collectTakings(sim);
   r.atHome = home;
+  r.lastHours = gameHours(sim);
 }
 
 registerSystem({

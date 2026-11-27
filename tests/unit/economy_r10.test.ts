@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { activityRecords, hasPerk, PERK_LEVEL, PERK_MAX_HEALTH, perkEarned } from '../../src/sim/activities/records';
 import { applySimCheat } from '../../src/sim/cheats';
+import { BUSINESS_CAP_DAYS, BUSINESS_DAILY, BUSINESS_PRICE, GARAGE_PRICE, gameHours, propertyState } from '../../src/sim/properties';
 import { applySave, parseSave, serialize } from '../../src/sim/progress';
 import { applyExt, serializeExt } from '../../src/sim/saveExt';
 import type { Sim } from '../../src/sim/sim';
@@ -206,5 +207,38 @@ describe('side-job perks', () => {
     expect(sim.player.maxHealth).toBe(100);
     expect(sim.combat.damageCharacter(other.character, 10, null, 'fire', 0, 0, 0)).toBe(false);
     expect(sim.combat.damageCharacter(sim.player, 10, null, 'fire', 0, 0, 0)).toBe(true);
+  });
+});
+
+describe('property prices', () => {
+  it('the Pier Arcade pays back its price in under three hours of play and holds five days of takings', () => {
+    // A game day is 24 real minutes: the clock runs a game minute a second.
+    const sim = makeSim({ ambient: false });
+    const minutesPerGameDay = 24 / sim.clock.rate / 60;
+    expect(minutesPerGameDay).toBe(24);
+    const payback = (BUSINESS_PRICE / BUSINESS_DAILY) * minutesPerGameDay;
+    expect(payback).toBeLessThan(180);
+    expect(BUSINESS_CAP_DAYS * minutesPerGameDay).toBe(120);
+    expect(GARAGE_PRICE).toBeLessThan(31000);
+  });
+
+  it("the hours a respawn skips earn no takings: a death a day's quarter later adds nothing", () => {
+    const sim = makeSim({ ambient: false, police: false, startHour: 10 });
+    const s = propertyState(sim.progress);
+    s.business = true;
+    s.accrueFrom = gameHours(sim);
+    step(sim, 0.1);
+    // Twenty deaths are 120 skipped hours, five days of takings at the old rule.
+    for (let k = 0; k < 20; k++) {
+      sim.playerDied();
+      for (let i = 0; i < 60 * 8 && sim.playerDown; i++) sim.update(1 / 60, input());
+      expect(sim.playerDown).toBe(false);
+    }
+    expect(gameHours(sim) - s.accrueFrom).toBeLessThan(24);
+    expect(s.uncollected).toBe(0);
+    // Played time still counts.
+    sim.clock.advance(24);
+    step(sim, 0.1);
+    expect(s.uncollected).toBe(BUSINESS_DAILY);
   });
 });
