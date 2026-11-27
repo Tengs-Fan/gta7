@@ -359,8 +359,9 @@ export function serviceGlass(gb: GeoBuilder, kind: VehicleKind, p: ServiceProfil
   const hw = s.width / 2;
   if (kind === 'bus') {
     for (const [za, zb] of BUS_DOORS) {
-      // Facing out of the kerb side (-x): u along +z, v up.
-      addPanel(gb, new THREE.Vector3(-(hw + 0.015), 0.64, za + 0.05), new THREE.Vector3(0, 0, zb - za - 0.1), new THREE.Vector3(0, p.cabin[0]![1] - 0.08 - 0.64, 0), 2, 1, 1);
+      // Facing out of the kerb side (-x): u along +z, v up; 2 mm in from the window glass's plane (its own pane, over
+      // the dark backing).
+      addPanel(gb, new THREE.Vector3(-(hw + 0.013), 0.64, za + 0.05), new THREE.Vector3(0, 0, zb - za - 0.1), new THREE.Vector3(0, p.cabin[0]![1] - 0.08 - 0.64, 0), 2, 1, 1);
     }
   }
   if (kind === 'ambulance') {

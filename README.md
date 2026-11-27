@@ -161,8 +161,14 @@ To play with friends on your network, run the optional multiplayer server (see [
   The imported bodies shade smooth across their faces.
   They wear a grille, a dark panel joining their tail lamps, a valance, door handles, sills and exhausts.
   Up close they carry shut lines round the boot lid, bonnet, doors and bumpers, lamp housings, roof drip rails and an aerial, round arch lips, mirrors with glass and wipers, and a dent bends all of it with the paint.
-  Alloy wheels are dished over their barrels.
-  The box vans' backs are two doors between tall lamp clusters; the van has a sliding door and a ribbed roof, and the bus framed windows and an engine grille.
+  Each kind wears its own wheels: dished alloys on the common cars, a twin-spoke on the sports car and a slotted mag on the muscle car, full hubcaps on the taxi and cruiser, painted steel wheels with a hub and lug nuts on the pickup, vans, bus and trucks, and deep dished rims on the tractor.
+  The box vans' backs are two doors between tall lamp clusters; the van has a sliding door and a ribbed roof.
+  On High the working vehicles are drawn up close with their own detail.
+  The bus has folding doors with a step on the kerb side, sealed windows with sliding vents over seats, grab rails and stanchions, a lit destination sign over the windscreen (and on its side and back) showing one of three routes, mirrors on long arms, roof hatches and an air-conditioning pod, an engine grille, and twinned rear wheels.
+  The fire engine has a crew cab, a low light bar, a pump panel with gauges and outlets under a hose reel, framed roller-shutter lockers, a ladder on its roof and red and lime chevrons on its back.
+  The ambulance's box body overhangs its cab, with warning lights across its front, beacons at its corners, a red band and the service's own heart-on-a-hexagon emblem, and windows in its back doors over a ribbed step.
+  The riot van has grilles over its windscreen and back windows, a ram bumper, a roof hatch and side steps; the cruisers and the riot van carry low bars of red and blue lenses, and the fire engine's and ambulance's lights flash while they are driven.
+  The tractor has curved mudguards, a roof over its cab, a framed grille with weights below it, louvres down its bonnet, a heat shield on its exhaust and a three-point linkage behind.
   Buildings have PBR stone, brick, plaster and metal facades with recessed windows, sills, cornices and coped parapets.
   Doorways stand back behind the shop, lobby and house fronts, and stone piers part the bays of a ground floor under its cornice.
   Hotels run balconies along their floors, some apartment blocks have them at every other window, and many brick blocks have a fire escape down a street wall.
