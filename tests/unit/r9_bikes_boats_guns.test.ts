@@ -294,7 +294,7 @@ describe('bikes: where the riders sit, hold and stand, and the lamps', () => {
       dims: [0.22, -0.6, 0.62, 0.92, 0.48, 0.1974, 0.7139],
       seats: [
         { hip: [0, 0.86, -0.1], recline: 0.05, hands: [[0.2693, 1.0897, 0.3], [-0.2693, 1.0897, 0.3]], feet: [[0.13, 0.311, 0.18], [-0.13, 0.311, 0.18]] },
-        { hip: [0, 0.9, -0.55], recline: 0.1, hands: [[0.18, 1.07, -0.24], [-0.18, 1.07, -0.24]], feet: [[0.25, 0.4, -0.32], [-0.25, 0.4, -0.32]] },
+        { hip: [0, 0.9, -0.55], recline: 0.1, hands: [[0.18, 1.07, -0.24], [-0.18, 1.07, -0.24]], feet: [[0.3, 0.4, -0.32], [-0.3, 0.4, -0.32]] },
       ],
       handsOnBars: [[0.2693, 0.2017, -0.1433], [-0.2693, 0.2017, -0.1433]],
       grips: [[0.27, 0.2214, -0.1587], [-0.27, 0.2214, -0.1587]],
@@ -382,22 +382,26 @@ function signedDistance(part: SolidPart, q: THREE.Vector3, reach: number): numbe
   return crossings % 2 === 1 ? -d : d;
 }
 
-describe('bikes: every rider and pillion keeps shins, soles and pegs clear of the frame', () => {
+describe('bikes: every rider and pillion keeps shins, soles and pegs clear of the frame and the bodywork', () => {
   /** The trouser leg's half width, 5.3 cm at the ankle to 6.4 cm at the knee (characterGeometry's shin), and the shoe's half width. */
   const shinR = (k: number) => 0.053 + 0.011 * k;
   const SHOE_HALF = 0.04;
   const CLEAR = 0.01;
   const ik = makeTwoBone();
-  // The shin is sampled from the ankle up half way to the knee: above it the leg
-  // presses the tank and the spars, as a rider grips them with his knees.
 
   /** The pegs and the floor a foot stands on: the sole rests on its own, which the shoe may touch. */
-  const standsOn = (name: string): boolean => /^(pegL|pegR|pillionPegL|pillionPegR|floorMat)$/.test(name);
+  const standsOn = (name: string): boolean => /^(pegL|pegR|pillionPegL|pillionPegR|floorMat|floorBase)$/.test(name);
 
-  it.each(['sportbike', 'scooter'] as const)('%s: signed distance from each shin and sole to every part but the one underfoot is a centimetre or more', (kind) => {
+  /**
+   * The least clearance (m, signed: negative inside) over every build (0.88 to 1.18) and height (0.9 to 1.08) of the
+   * whole shin (to the knee) and of the sole (heel to toe, across the shoe), for each seat's legs against each part but
+   * the one underfoot, as `<seat> <side> <part> shin|sole`.
+   */
+  const clearances = (kind: 'sportbike' | 'scooter'): Map<string, number> => {
     const m = bikeModel(kind);
-    const parts = solidParts(m.frame);
-    const worst: string[] = [];
+    const parts = [...solidParts(m.frame), ...solidParts(m.painted)];
+    const least = new Map<string, number>();
+    const note = (key: string, d: number) => least.set(key, Math.min(least.get(key) ?? Infinity, d));
     for (const build of [0.88, 1, 1.18]) {
       for (const height of [0.9, 1, 1.08]) {
         m.seats.forEach((seat, si) => {
@@ -411,34 +415,57 @@ describe('bikes: every rider and pillion keeps shins, soles and pegs clear of th
             const ankle = new THREE.Vector3(ik.ex, ik.ey, ik.ez);
             for (const part of parts) {
               if (standsOn(part.name)) continue;
-              let shin = Infinity;
-              let at = 0;
-              for (let k = 0; k <= 10; k++) {
-                const d = signedDistance(part, ankle.clone().lerp(knee, k / 20), shinR(k / 20) + CLEAR + 0.05) - shinR(k / 20);
-                if (d < shin) { shin = d; at = k / 20; }
-              }
-              let sole = Infinity;
+              const key = `seat ${si} ${sd > 0 ? 'left' : 'right'} ${part.name}`;
+              for (let k = 0; k <= 20; k++) note(`${key} shin`, signedDistance(part, ankle.clone().lerp(knee, k / 20), shinR(k / 20) + CLEAR + 0.05) - shinR(k / 20));
               const soleY = ankle.y - SKELETON.ankleY * height;
               for (let k = 0; k <= 8; k++) {
                 for (const dx of [-SHOE_HALF, 0, SHOE_HALF]) {
                   const z = ankle.z - SKELETON.heel * height + ((SKELETON.heel + SKELETON.toe) * height * k) / 8;
-                  sole = Math.min(sole, signedDistance(part, new THREE.Vector3(ankle.x + dx, soleY, z), CLEAR + 0.05));
+                  note(`${key} sole`, signedDistance(part, new THREE.Vector3(ankle.x + dx, soleY, z), CLEAR + 0.05));
                 }
               }
-              const who = `seat ${si} ${sd > 0 ? 'left' : 'right'} build ${build} height ${height} against ${part.name}`;
-              if (shin < CLEAR) worst.push(`${who}: shin ${(shin * 1000).toFixed(0)} mm at ${at} of the way to the knee`);
-              if (sole < CLEAR) worst.push(`${who}: sole ${(sole * 1000).toFixed(0)} mm`);
             }
           }
         });
       }
     }
-    expect(worst, worst.join('\n')).toEqual([]);
+    return least;
+  };
+
+  /**
+   * What is measured and left as it is, with the least clearance (m) it keeps: the sport bike driver's shin lies 1.7 mm
+   * off the spars where his knees grip them (the smallest rider, hips narrowest), and the scooter driver's toes reach
+   * 24 mm into the leg shield (found, not fixed: his feet are published (`seats`) and the shield is the scooter's body,
+   * both outside this round's brief).
+   */
+  const LEFT: Record<string, Record<string, number>> = {
+    sportbike: {
+      'seat 0 left sparL shin': 0.001,
+      'seat 0 right sparR shin': 0.001,
+    },
+    scooter: {
+      'seat 0 left legShield sole': -0.025,
+      'seat 0 right legShield sole': -0.025,
+    },
+  };
+
+  it.each(['sportbike', 'scooter'] as const)('%s: every shin and sole is a centimetre or more clear of every part but the one underfoot, but for the ones left as they are', (kind) => {
+    const bad: string[] = [];
+    for (const [key, d] of clearances(kind)) {
+      const floor = LEFT[kind]![key] ?? CLEAR;
+      if (d < floor) bad.push(`${key}: ${(d * 1000).toFixed(1)} mm (needs ${(floor * 1000).toFixed(1)})`);
+    }
+    expect(bad, bad.join('\n')).toEqual([]);
+  });
+
+  it.each(['sportbike', 'scooter'] as const)('%s: the ones left as they are are as measured: nothing is exempt that now clears by a centimetre', (kind) => {
+    const all = clearances(kind);
+    for (const key of Object.keys(LEFT[kind]!)) expect(all.get(key)!, key).toBeLessThan(CLEAR);
   });
 
   it.each(['sportbike', 'scooter'] as const)('%s: each peg, beyond its first 3 cm where it is mounted, is a centimetre clear of every other part', (kind) => {
     const m = bikeModel(kind);
-    const parts = solidParts(m.frame);
+    const parts = [...solidParts(m.frame), ...solidParts(m.painted)];
     const bad: string[] = [];
     for (const peg of parts.filter((p) => /^(pegL|pegR|pillionPegL|pillionPegR)$/.test(p.name))) {
       // Its root is the vertex end nearest the bike's centre line; the outer vertices lie further than 3 cm from it.

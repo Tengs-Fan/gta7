@@ -462,7 +462,7 @@ function scooterModel(): BikeModel {
   const handL = handOn(gripL, V(-0.015, -0.369, 0.43));
   const seats: RiderSeatLayout[] = [
     { hip: P(0, 0.86, -0.1), recline: 0.05, hands: [P(handL.x, handL.y, handL.z), P(-handL.x, handL.y, handL.z)], feet: [P(0.13, 0.311, 0.18), P(-0.13, 0.311, 0.18)] },
-    { hip: P(0, 0.9, -0.55), recline: 0.1, hands: [P(0.18, 1.07, -0.24), P(-0.18, 1.07, -0.24)], feet: [P(0.25, 0.4, -0.32), P(-0.25, 0.4, -0.32)] },
+    { hip: P(0, 0.9, -0.55), recline: 0.1, hands: [P(0.18, 1.07, -0.24), P(-0.18, 1.07, -0.24)], feet: [P(0.3, 0.4, -0.32), P(-0.3, 0.4, -0.32)] },
   ];
 
   // The leg shield: a slab rising from the floorboard's front to the steering column, narrowing as it goes.
@@ -530,7 +530,7 @@ function scooterModel(): BikeModel {
   frame.push(['grabRail', sweep([V(0.13, 0.8, -0.56), V(0.12, 0.84, -0.78), V(0, 0.855, -0.87), V(-0.12, 0.84, -0.78), V(-0.13, 0.8, -0.56)], 0.012, 6, { segments: 16 }), 'chrome']);
   frame.push(['tailLampHousing', block(0.15, 0.06, 0.03, 0, 0.67, -0.872, 4, 10), 'black']);
   frame.push(['plate', block(0.16, 0.11, 0.006, 0, 0.5, -0.865, 8, 8), 'plate']);
-  for (const s of [1, -1]) frame.push([`pillionPeg${s > 0 ? 'L' : 'R'}`, rod(V(s * 0.16, 0.4, -0.32), V(s * 0.3, 0.4, -0.32), 0.012, 5), 'black']);
+  for (const s of [1, -1]) frame.push([`pillionPeg${s > 0 ? 'L' : 'R'}`, rod(V(s * 0.16, 0.4, -0.32), V(s * 0.35, 0.4, -0.32), 0.012, 5), 'black']);
   frame.push(['stand', rod(V(0, 0.18, -0.25), V(0, 0.06, -0.34), 0.012, 5), 'black']);
   frame.push(['headTube', rod(V(0, 0.98, 0.46), V(0, 0.84, 0.49), 0.035, 8), 'black']);
 
