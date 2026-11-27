@@ -568,8 +568,10 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     expect(fs).toContain(`float seaSlowCubic = uSeaNear * ( 1.0 - smoothstep( ${RIPPLE_CUBIC_NEAR_PX[0]}, ${RIPPLE_CUBIC_NEAR_PX[1]}, seaPx ) );`);
     expect(fs.split(", seaSlowCubic )").length - 1).toBe(5);
     expect(fs).toContain('float seaLace = seaTile(');
-    // Only seaTileNear reads the tile itself (texture2D), besides the environment's two redirected samples.
-    expect(fs.match(/texture2D\( normalMap/g)?.length).toBe(3);
+    // Only seaTileNear reads the tile itself (its one tap with the pixel's steps, or the cubic's four in its place),
+    // besides the environment's two redirected samples.
+    expect(fs.match(/texture2D\( normalMap/g)?.length).toBe(2);
+    expect(fs).toContain('if ( cubic >= 1.0 ) return seaTileCubic( uv, gx, gy );\n  vec4 c = textureGrad( normalMap, uv, gx, gy );');
     expect(fs).toContain(`smoothstep( ${RIPPLE_CUBIC_TEXELS[0]}, ${RIPPLE_CUBIC_TEXELS[1]}.0, texels )`);
     expect(r.env.sea.uSeaNear).toBe(compiled(r.env.water.material as THREE.MeshStandardMaterial).uniforms.uSeaNear);
   });

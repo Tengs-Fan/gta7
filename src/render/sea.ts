@@ -963,7 +963,7 @@ export function rippleCubicTaps(st: number): { p0: number; p1: number; g0: numbe
  * seaTileCubic(uv, gx, gy): its cubic B-spline at uv from four bilinear taps (each tap's weights make the bilinear
  * filter sum two texels in the spline's proportion), with the pixel's UV steps gx, gy so a tap that is minified one way
  * still filters that way. seaTile(uv): the tile, as that cubic on High where a pixel spans less than a texel
- * (RIPPLE_CUBIC_TEXELS), else as the bilinear tap it always was. seaTileNear(uv, cubic): the tile, as the cubic by the
+ * (RIPPLE_CUBIC_TEXELS), else as the one filtered tap it always was (the cubic's four taps in place of it, not on top). seaTileNear(uv, cubic): the tile, as the cubic by the
  * share cubic (for the tile's slow samples, magnified everywhere). Call them in uniform control flow (their derivatives).
  */
 const SEA_TILE_GLSL = /* glsl */ `
@@ -987,7 +987,8 @@ vec4 seaTileCubic( vec2 uv, vec2 gx, vec2 gy ) {
 vec4 seaTileNear( vec2 uv, float cubic ) {
   vec2 gx = dFdx( uv );
   vec2 gy = dFdy( uv );
-  vec4 c = texture2D( normalMap, uv );
+  if ( cubic >= 1.0 ) return seaTileCubic( uv, gx, gy );
+  vec4 c = textureGrad( normalMap, uv, gx, gy );
   if ( cubic > 0.0 ) c = mix( c, seaTileCubic( uv, gx, gy ), cubic );
   return c;
 }
