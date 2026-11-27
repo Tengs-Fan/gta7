@@ -121,7 +121,8 @@ describe('vehicle part batches', () => {
       if (o instanceof THREE.Mesh && o.layers.isEnabled(PART_LAYER) && o.visible) parts.push(o);
     });
     // Revised (round 9 cars): and the light bar's divider and two end caps.
-    expect(parts.length).toBe(19);
+    // Revised (round 10): on High the cruiser's bar is a low housing with seven lenses along it (eight parts for six).
+    expect(parts.length).toBe(21);
     const inst = new THREE.Matrix4();
     for (const p of parts) {
       const want = p.matrixWorld.clone();

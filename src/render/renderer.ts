@@ -43,7 +43,7 @@ import { ClassViewPool, type AnyVehicleView } from './classViews';
 import type { BikeView } from './bikeView';
 import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
-import { fadeMaterial, freezeVehicleParts, VehicleView } from './vehicleView';
+import { fadeMaterial, freezeVehicleParts, setVehicleDetail, VehicleView } from './vehicleView';
 import { assets } from './assets';
 
 export type Quality = QualityTier;
@@ -576,6 +576,7 @@ export class GameRenderer {
     this.props.setGlow(this.bloom !== null);
     this.props.setWindEnabled(!this.software && q !== 'low');
     this.props.setDetail(!this.software && q === 'high');
+    setVehicleDetail(!this.software && q === 'high');
     this.country.setTier(this.software ? 'software' : q);
     // Dynamic lights: on 'few' the sources stay hidden and feed the pool (see syncLightPool).
     // The number of visible lights only changes here, so shaders are not rebuilt during play.
