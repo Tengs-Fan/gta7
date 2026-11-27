@@ -6,7 +6,7 @@
 // `scenes(world)` uses nothing but the world it is given, so the page can run it from its source text.
 //
 // A scene: { name, at: { x, z, heading, yaw, pitch }, cars?: [{ kind, x, z, heading }], weapon?, steps }. A step lasts `f` frames
-// and holds `move` ([x, z]: right, forward), `sprint`, `aim`, and turns the view at `pan` (rad/s, + to his right) and
+// and holds `move` ([x, z]: right, forward, on foot), `throttle` and `brake` (in a vehicle), `sprint`, `aim`, and turns the view at `pan` (rad/s, + to his right) and
 // `tilt` (rad/s, + up); `press: 'F'` is the enter/exit key pressed at its start.
 
 export function scenes(world) {
@@ -119,7 +119,18 @@ export function scenes(world) {
       name: kind === 'sedan' ? 'car' : 'bike',
       at: { x: px, z: pz, heading: yawOf(vx - px, vz - pz), yaw: yawOf(vx - px, vz - pz) + 0.5, pitch: -0.12 },
       cars: [{ kind, x: vx, z: vz, heading: h }],
-      steps: [{ f: 30 }, { f: 150, press: 'F' }, { f: 90, move: [0, 1] }, { f: 60 }, { f: 120, press: 'F' }],
+      steps: [{ f: 30 }, { f: 150, press: 'F' }, { f: 90, throttle: true }, { f: 75, brake: true }, { f: 45 }, { f: 120, press: 'F' }],
+    });
+  }
+  // Out of the car at speed: a bail.
+  {
+    const px = vx + Math.cos(h) * 2.1;
+    const pz = vz - Math.sin(h) * 2.1;
+    out.push({
+      name: 'car-bail',
+      at: { x: px, z: pz, heading: yawOf(vx - px, vz - pz), yaw: yawOf(vx - px, vz - pz) + 0.5, pitch: -0.12 },
+      cars: [{ kind: 'sedan', x: vx, z: vz, heading: h }],
+      steps: [{ f: 30 }, { f: 150, press: 'F' }, { f: 120, throttle: true }, { f: 150, press: 'F' }],
     });
   }
   // A speedboat beside the Marina's main deck, him on the deck's edge facing it.
@@ -130,7 +141,7 @@ export function scenes(world) {
     name: 'boat',
     at: { x: m.x, z: edge - 0.8, heading: 0, yaw: 0.5, pitch: -0.12 },
     cars: [{ kind: 'speedboat', x: m.x, z: edge + 2.2, heading: Math.PI / 2 }],
-    steps: [{ f: 30 }, { f: 150, press: 'F' }, { f: 120, move: [0, 1] }, { f: 60 }, { f: 150, press: 'F' }],
+    steps: [{ f: 30 }, { f: 150, press: 'F' }, { f: 120, throttle: true }, { f: 90, brake: true }, { f: 60 }, { f: 150, press: 'F' }],
   });
 
   // Off the beach into the sea (he swims from about 1.05 m deep) and back out, the view kept on him.

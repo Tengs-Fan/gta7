@@ -76,7 +76,7 @@ for (const sc of scenes(world)) {
       if (st.tilt) cam.look(0, (-st.tilt * DT) / 0.0024);
       const ray = cam.rayFor();
       const press = st.press === 'F' && i === 0;
-      const inp = { ...neutralInput(), moveX: st.move?.[0] ?? 0, moveZ: st.move?.[1] ?? 0, sprint: !!st.sprint, aim: !!st.aim, enterExit: press, cameraYaw: cam.yaw, aimOrigin: ray.origin, aimDir: ray.dir };
+      const inp = { ...neutralInput(), moveX: st.move?.[0] ?? 0, moveZ: st.move?.[1] ?? 0, throttle: st.throttle ? 1 : 0, brake: st.brake ? 1 : 0, sprint: !!st.sprint, aim: !!st.aim, enterExit: press, cameraYaw: cam.yaw, aimOrigin: ray.origin, aimDir: ray.dir };
       sim.update(DT, inp);
       cam.update(DT, sim, !!st.aim);
       const c = cam.camera;

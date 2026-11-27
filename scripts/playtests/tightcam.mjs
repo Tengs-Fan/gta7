@@ -33,8 +33,8 @@ function play(g, sc) {
   const keysOf = (st) => {
     const s = new Set();
     const [mx, mz] = st.move ?? [0, 0];
-    if (mz > 0) s.add('KeyW');
-    if (mz < 0) s.add('KeyS');
+    if (mz > 0 || st.throttle) s.add('KeyW');
+    if (mz < 0 || st.brake) s.add('KeyS');
     if (mx > 0) s.add('KeyD');
     if (mx < 0) s.add('KeyA');
     if (st.sprint) s.add('ShiftLeft');
