@@ -27,6 +27,14 @@ export function exteriorTextures(): { color: THREE.Texture; surface: THREE.Textu
     mat.fillStyle = `rgb(255,${Math.round(cell.roughness * 255)},${Math.round(cell.metalness * 255)})`;
     mat.fillRect(x, y, 256, 256);
   }
+  // The interior's seat cloth and dashboard plastic in the rubber cell's top corners (vehicleView CLOTH_UV, DASH_UV),
+  // clear of its middle where the rubber trim samples it.
+  for (const [x, color, roughness, metalness] of [[40, '#4b4741', 0.95, 0], [216, '#1d2022', 0.62, 0.04]] as const) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x - 24, 296 - 24, 48, 48);
+    mat.fillStyle = `rgb(255,${Math.round(roughness * 255)},${Math.round(metalness * 255)})`;
+    mat.fillRect(x - 24, 296 - 24, 48, 48);
+  }
   // The lenses' colours in the mirror cell's corners (vehicleModels LENS_UV), clear of its middle where the mirrors
   // sample it: what the software tier's plain stand-ins show of a lens (the hardware tiers shade lenses themselves).
   for (const [x, y, color] of [[296, 40, '#c9d0d6'], [472, 40, '#9a0c0c'], [296, 216, '#d9862a'], [472, 216, '#e8eaec']] as const) {
