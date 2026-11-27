@@ -248,8 +248,8 @@ export function cityRoadGlsl(): string {
     float ostr = segK * inc * step( oh, 0.85 ) * ( 1.0 - 0.3 * slot );
     float blot = ( 1.0 - smoothstep( 0.6, 1.0, od ) ) * ostr;
     float core = ( 1.0 - smoothstep( 0.0, 0.6, od ) ) * ostr;
-    tone *= 1.0 - 0.36 * blot - 0.3 * core;
-    gRough -= 0.22 * blot;
+    tone *= ( 1.0 - 0.45 * blot ) * ( 1.0 - 0.6 * core );
+    gRough -= 0.3 * blot;
     // Trenches: in one in three 37 m stretches a cut across half the road, relaid fresher and darker, its seams sealed.
     float trc = floor( vGround.y / 37.0 );
     float trh = gH( vec3( rseed, trc, 71.0 ) );
@@ -379,8 +379,8 @@ export const LOT_HIGH_GLSL = /* glsl */ `
     float aisle = two > 0.5 ? lenV * 0.5 : ( 5.7 + lenV ) * 0.5;
     float aq = ( abs( abs( lv - aisle ) - 0.85 ) ) / 0.38;
     float apath = lotK * exp( - aq * aq ) * step( 6.0, lv ) * step( lv, lenV - 6.0 * two );
-    tone *= ( 1.0 - 0.36 * lblot - 0.3 * lcore ) * ( 1.0 + 0.08 * apath );
-    gRough -= 0.22 * lblot + 0.04 * apath;
+    tone *= ( 1.0 - 0.45 * lblot ) * ( 1.0 - 0.6 * lcore ) * ( 1.0 + 0.08 * apath );
+    gRough -= 0.3 * lblot + 0.04 * apath;
   }`;
 
 /**
@@ -621,7 +621,7 @@ export const PAINT_HIGH_GLSL = /* glsl */ `
   float wheel = exp( - ptq * ptq ) * step( 0.5, phw );
   float kind = vGround.w;
   float crossed = kind > 0.5 && kind < 2.5 ? 1.0 : 0.25;
-  float wear = 0.27 + 0.13 * smoothstep( 0.6, 1.0, abs( vGround.z ) ) + 0.26 * wheel * crossed + 0.14 * ( gN( gp * 0.061 + 0.4 ) - 0.5 );
+  float wear = 0.33 + 0.15 * smoothstep( 0.6, 1.0, abs( vGround.z ) ) + 0.24 * wheel * crossed + 0.14 * ( gN( gp * 0.061 + 0.4 ) - 0.5 );
   float pn = gN( gp * 0.9 + 0.31 ) * 0.7 + gN( gp * 2.6 + 0.67 ) * 0.3;
   float chip = 1.0 - smoothstep( wear - 0.03, wear + 0.03, pn );
   // The noise mix's spread is about 0.12 about 0.5: a smoothstep over 2.2 of them either side stands for its distribution.
