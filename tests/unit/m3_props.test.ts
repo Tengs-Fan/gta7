@@ -245,11 +245,27 @@ describe('VAL-PRP-003 trees have branches and leaf cards', () => {
     }
   });
 
-  it('the trunk splits into at least 3 branches below the canopy', () => {
+  it('the trunk splits into at least 3 branches below the canopy: the drawn geometry leaves the trunk in three directions under the lowest cluster, near and far', () => {
     const lowest = Math.min(...broadleafClusters('tree').map(({ at, scale }) => at[1] - scale[1]));
-    const below = TREE_LIMBS.filter((l) => l.from[1] < lowest && Math.hypot(l.to[0] - l.from[0], l.to[2] - l.from[2]) > 0.5);
     expect(lowest).toBeGreaterThan(2.5);
-    expect(below.length).toBeGreaterThanOrEqual(3);
+    for (const [name, g] of [['near', treeTrunkGeometry()], ['far', treeTrunkFarGeometry()]] as const) {
+      const pos = g.getAttribute('position');
+      // What the trunk cannot reach (0.13 m round at 2.5 m, less above) is a branch: its direction, how far it runs out and the lowest it leaves the trunk.
+      const reaches: Array<{ angle: number; out: number; y: number }> = [];
+      for (let i = 0; i < pos.count; i++) {
+        const out = Math.hypot(pos.getX(i), pos.getZ(i));
+        if (pos.getY(i) > 2 && out > 0.2) reaches.push({ angle: Math.atan2(pos.getZ(i), pos.getX(i)), out, y: pos.getY(i) });
+      }
+      const sectors = new Map<number, { out: number; low: number }>();
+      for (const r of reaches) {
+        const k = Math.floor(((r.angle + Math.PI) / (2 * Math.PI)) * 6);
+        const e = sectors.get(k) ?? { out: 0, low: Infinity };
+        sectors.set(k, { out: Math.max(e.out, r.out), low: Math.min(e.low, r.y) });
+      }
+      // (The far trunk's limbs are straight tubes with a ring at each end: their foot is inside the trunk, so only the near one says where it leaves.)
+      const branches = [...sectors.values()].filter((e) => e.out > 0.5 && (name === 'far' || e.low < lowest));
+      expect(branches.length, `${name} branches under ${lowest.toFixed(2)} m`).toBeGreaterThanOrEqual(3);
+    }
   });
 });
 
@@ -762,12 +778,19 @@ describe('VAL-PRP-011 street trees and lamps: shape and triangle budget per kind
     const clusters = broadleafClusters('tree');
     expect(TREE_FORKS.length).toBe(TREE_LIMBS.length);
     for (const [x, y, z] of TREE_FORKS.flat()) expect(clusters.some(({ at, scale }) => Math.hypot(x - at[0], y - at[1], z - at[2]) < Math.max(...scale))).toBe(true);
+    // Every trunk batch, of the broadleafs and the cypresses, is barked (uv, albedo and normal map), and no leaf batch is.
     const props = new PropsView(W);
-    let barked = 0;
-    props.group.traverse((o) => {
-      if (o instanceof THREE.InstancedMesh && o.geometry.getAttribute('uv') && (o.material as THREE.MeshStandardMaterial).normalMap) barked++;
+    const refs = (props as unknown as { refs: Map<number, Array<{ mesh: THREE.InstancedMesh }>> }).refs;
+    const barked = (m: THREE.InstancedMesh) => !!m.geometry.getAttribute('uv') && !!(m.material as THREE.MeshStandardMaterial).normalMap && !!(m.material as THREE.MeshStandardMaterial).map;
+    const trunks = new Set<THREE.InstancedMesh>();
+    W.layout.props.forEach((p, i) => {
+      if (p.kind !== 'tree' && p.kind !== 'cypress') return;
+      const meshes = refs.get(i)!.map((r) => r.mesh);
+      expect(meshes.filter(barked).length, `${p.kind} ${i}'s barked batches`).toBe(1);
+      for (const m of meshes) if (barked(m)) trunks.add(m);
+      for (const m of meshes.filter((o) => !barked(o))) expect((m.material as THREE.Material).name, `${p.kind} ${i}'s other batch`).toBe('broadleaf-canopy');
     });
-    expect(barked).toBeGreaterThan(0);
+    expect(trunks.size).toBeGreaterThan(20);
   });
 
   it('the luminaire covers its lens from above, and the lens stays at the head point', () => {
@@ -909,6 +932,37 @@ describe('roof props', () => {
   });
 });
 
+describe('the luminaire seen from above', () => {
+  /** The head's height at (x, z) seen from straight above, or -Infinity where there is no head. */
+  const topAt = (g: THREE.BufferGeometry, x: number, z: number): number => {
+    const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    mesh.updateMatrixWorld();
+    const hit = new THREE.Raycaster(new THREE.Vector3(x, 20, z), new THREE.Vector3(0, -1, 0), 0, 40).intersectObject(mesh)[0];
+    return hit ? hit.point.y : -Infinity;
+  };
+
+  it('the head, near and far, covers the whole lens from above: every point of its 0.26 by 0.56 m is under the housing', () => {
+    const lens = lampLensGeometry(LAMP_HEAD);
+    lens.computeBoundingBox();
+    const lb = lens.boundingBox!;
+    for (const [name, head] of [['near', lampHeadGeometry(LAMP_HEAD)], ['far', lampHeadGeometry(LAMP_HEAD, true)]] as const) {
+      const bad: string[] = [];
+      for (let i = 0; i <= 8; i++) {
+        for (let j = 0; j <= 8; j++) {
+          const x = lb.min.x + ((lb.max.x - lb.min.x) * i) / 8;
+          const z = lb.min.z + ((lb.max.z - lb.min.z) * j) / 8;
+          // Inside the footprint by a millimetre, so the rim's own edge is not asked.
+          const h = topAt(head, x * 0.995, z - (z - (lb.min.z + lb.max.z) / 2) * 0.005);
+          if (!(h > lb.max.y + 0.01)) bad.push(`(${x.toFixed(2)}, ${z.toFixed(2)})`);
+        }
+      }
+      expect(bad, `${name} head over the lens`).toEqual([]);
+      // The probe sees past the housing too, so a miss means something.
+      expect(topAt(head, lb.max.x + 0.3, LAMP_HEAD.reach), `${name} beside the head`).toBe(-Infinity);
+    }
+  });
+});
+
 describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
   it('every vertex normal of the street furniture and foliage models is finite and of unit length', () => {
     const models: Record<string, THREE.BufferGeometry> = {
@@ -959,7 +1013,7 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     }
     expect(top).toBeCloseTo(BENCH_SEAT.top, 4);
     expect(front).toBeCloseTo(BENCH_SEAT.front, 2);
-    expect(back).toBeGreaterThanOrEqual(BENCH_SEAT.back - 0.05);
+    expect(back).toBeCloseTo(BENCH_SEAT.back, 2);
   });
 
   it('the picket fences of the yards draw a 68-triangle run past the distance level instead of the near one\'s 172, in the same batches', () => {
