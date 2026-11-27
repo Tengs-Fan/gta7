@@ -354,6 +354,42 @@ export function houseShutters(g: GeoBuilder, t: Tier, baseY: number, sides: read
   return n;
 }
 
+/** Share of the windows of a brick or apartment block with an air conditioner in them. */
+export const WINDOW_UNIT_SHARE = 0.07;
+
+/**
+ * Air conditioners standing in the bottom of some windows of a brick or apartment block (none on the ground floor, the
+ * top floor or a wall with balconies or a fire escape: `skip` lists those walls): a grey box 0.62 m wide and 0.42 m tall
+ * on the sill, reaching from inside the reveal to 0.32 m out, a darker grille on its face (14 triangles; about 1,000 in the
+ * city). The decor's material is double-sided. Placed by a hash of the
+ * building and the window, as the facade's grid lays the windows. Returns how many it drew.
+ */
+export function windowUnits(g: GeoBuilder, b: Building, t: Tier, baseY: number, skip: readonly Side[]): number {
+  if (b.style !== 'brick' && b.style !== 'stucco') return 0;
+  const cell = FACADE_CELL[b.style];
+  const win = FACADE_WINDOW[b.style];
+  let n = 0;
+  for (const wl of tierWalls(t)) {
+    if (skip.includes(wl.side)) continue;
+    for (const c of wholeCells(wl, cell.w, 0.3)) {
+      for (let k = Math.max(0, Math.ceil((t.y0 - baseY) / cell.h - 1e-6)); baseY + (k + 1) * cell.h < t.y1; k++) {
+        if (hashInts(b.id, c, k, 0xac) / 4294967296 >= WINDOW_UNIT_SHARE) continue;
+        const fit = facadeWindowFit(b.style, baseY + k * cell.h, t.y1);
+        const fitN = facadeWindowFit(b.style, baseY + (k + 1) * cell.h, t.y1);
+        if (!fit || !fitN) continue;
+        const y = baseY + k * cell.h + fit.y0;
+        if (y < t.y0 + 0.5) continue;
+        const mid = c * cell.w - wl.u + ((win.x0 + win.x1) / 2) * cell.w;
+        const grey: RGB = hashInts(b.id, c, k, 0xad) % 2 === 0 ? [0.62, 0.62, 0.6] : [0.74, 0.73, 0.69];
+        wallBox(g, wl, mid - 0.31, mid + 0.31, -0.2, 0.32, y + 0.01, y + 0.43, grey, true);
+        wallQuad(g, wl, [[mid - 0.26, 0.325, y + 0.06], [mid + 0.26, 0.325, y + 0.06], [mid + 0.26, 0.325, y + 0.38], [mid - 0.26, 0.325, y + 0.38]], [0.2, 0.21, 0.21]);
+        n++;
+      }
+    }
+  }
+  return n;
+}
+
 /**
  * Flush ironwork sits below the road paint and cannot affect driving. Cast iron is about as dark as the asphalt round
  * it (#3a3b3e, 0.04 linear), with a worn rim and darker slots: a pale cover read as a light disc under the cars parked

@@ -9,7 +9,10 @@ import { FACADE_STYLE_NIGHT, TRIM_GLOW, beaconPulse, createFacadeMaterial, trimG
 import { landmarkTowers } from '../../src/render/city/landmarks';
 import { BEACON_ROOF } from '../../src/render/city/rooftops';
 import { CITY_LIGHT_CLASS, cityPoolShape } from '../../src/render/lightSprites';
-import { FACADE_CELL } from '../../src/render/textures';
+import { FACADE_CELL, FACADE_WINDOW, facadeWindowFit } from '../../src/render/textures';
+import { GeoBuilder } from '../../src/render/geo';
+import { WINDOW_UNIT_SHARE, windowUnits } from '../../src/render/cityArchitecture';
+import { CURB_H } from '../../src/world/constants';
 import { hashInts, type FacadeStyle } from '../../src/world/layout';
 import type { StaticWorld } from '../../src/world/staticWorld';
 import { freshWorld, world } from './helpers';
@@ -241,6 +244,39 @@ describe('the city at night', () => {
     expect(cityPoolShape(0, 3)).toBe(1);
     expect(cityPoolShape(1.2, 3)).toBeLessThan(0.4);
     expect(cityPoolShape(3, 3)).toBe(0);
+  });
+
+  it('stands an air conditioner in the bottom of a few windows of the brick and apartment blocks, inside the opening', () => {
+    let units = 0;
+    let windows = 0;
+    const bad: string[] = [];
+    for (const b of W.layout.buildings.filter((q) => (q.style === 'brick' || q.style === 'stucco') && q.district !== 'country')) {
+      const baseY = CURB_H + (b.groundSides.length > 0 ? b.groundH : 0);
+      const cell = FACADE_CELL[b.style];
+      const win = FACADE_WINDOW[b.style];
+      for (const t of b.tiers) {
+        const g = new GeoBuilder(true);
+        const n = windowUnits(g, b, t, baseY, []);
+        units += n;
+        windows += Math.floor((2 * (t.maxX - t.minX + t.maxZ - t.minZ)) / cell.w) * Math.max(0, Math.floor((t.y1 - Math.max(t.y0, baseY)) / cell.h));
+        if (n === 0) continue;
+        const p = g.build().getAttribute('position');
+        for (let i = 0; i < p.count; i++) {
+          const y = p.getY(i);
+          // Within a window's height on some row: no higher than the window's head on that row.
+          const k = Math.floor((y - baseY) / cell.h);
+          const fit = facadeWindowFit(b.style, baseY + k * cell.h, t.y1);
+          if ((!fit || y > baseY + k * cell.h + fit.y1 + 1e-6 || y < baseY + k * cell.h + fit.y0 - 1e-6) && bad.length < 5) bad.push(`${b.id} y ${y.toFixed(2)}`);
+          const d = Math.min(Math.abs(p.getX(i) - t.minX), Math.abs(p.getX(i) - t.maxX), Math.abs(p.getZ(i) - t.minZ), Math.abs(p.getZ(i) - t.maxZ));
+          if (d > 0.34 && bad.length < 5) bad.push(`${b.id} ${d.toFixed(2)} off its wall`);
+        }
+      }
+      expect((win.x1 - win.x0) * cell.w).toBeGreaterThan(0.7);
+    }
+    console.log(`[night] window units ${units} of about ${windows} windows`);
+    expect(bad).toEqual([]);
+    expect(units / windows).toBeGreaterThan(WINDOW_UNIT_SHARE * 0.4);
+    expect(units / windows).toBeLessThan(WINDOW_UNIT_SHARE * 1.3);
   });
 
   it('builds the same night city on every client', () => {
