@@ -1,0 +1,258 @@
+// The city at night: which windows are lit (only glass the facade draws, fewer at 02:00 than at 21:00, offices empty
+// before homes, stairwells lit all night), the aircraft beacons on the landmarks' masts and the tallest roofs, the
+// crowns floodlit, the lamps and pools in front of the frontages, and the same city on every client.
+
+import * as THREE from 'three';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { CityView, occupancy } from '../../src/render/city';
+import { FACADE_STYLE_NIGHT, TRIM_GLOW, beaconPulse, createFacadeMaterial, trimGlow, windowLight } from '../../src/render/city/facadeShader';
+import { landmarkTowers } from '../../src/render/city/landmarks';
+import { BEACON_ROOF } from '../../src/render/city/rooftops';
+import { CITY_LIGHT_CLASS, cityPoolShape } from '../../src/render/lightSprites';
+import { FACADE_CELL } from '../../src/render/textures';
+import { hashInts, type FacadeStyle } from '../../src/world/layout';
+import type { StaticWorld } from '../../src/world/staticWorld';
+import { freshWorld, world } from './helpers';
+
+vi.hoisted(() => {
+  const g = globalThis as Record<string, unknown>;
+  const ctx2d = (): unknown => {
+    const store: Record<string | symbol, unknown> = {
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+      measureText: () => ({ width: 100 }),
+      createLinearGradient: () => ({ addColorStop: () => {} }),
+      createRadialGradient: () => ({ addColorStop: () => {} }),
+    };
+    return new Proxy(store, {
+      get: (o, k) => (k in o ? o[k] : () => {}),
+      set: (o, k, v) => {
+        o[k] = v;
+        return true;
+      },
+    });
+  };
+  const canvas = (): Record<string, unknown> => ({
+    width: 300,
+    height: 150,
+    clientWidth: 1280,
+    clientHeight: 720,
+    style: {},
+    getContext: (kind: string) => (kind === '2d' ? ctx2d() : null),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  });
+  g.document ??= { createElement: canvas, createElementNS: canvas };
+  g.window ??= { devicePixelRatio: 1, innerWidth: 1280, innerHeight: 720, addEventListener: () => {} };
+});
+
+const meshes = (root: THREE.Object3D, name: string): THREE.Mesh[] => {
+  const out: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.name === name) out.push(o);
+  });
+  return out;
+};
+
+/** Every window cell of every city building, as the facade's grid lays them: (style, column, row, night seed). */
+function cells(W: StaticWorld): Array<{ style: FacadeStyle; id: number; cx: number; cy: number; s: number }> {
+  const out: Array<{ style: FacadeStyle; id: number; cx: number; cy: number; s: number }> = [];
+  for (const b of W.layout.buildings) {
+    if (b.district === 'country') continue;
+    const s = hashInts(b.id, 0x5eed) % 1000;
+    const cell = FACADE_CELL[b.style];
+    const t = b.tiers[0]!;
+    const cols = Math.floor((2 * (t.maxX - t.minX + t.maxZ - t.minZ)) / cell.w);
+    const rows = Math.floor(b.height / cell.h);
+    for (let cx = 0; cx < cols; cx++) for (let cy = 0; cy < rows; cy++) out.push({ style: b.style, id: b.id, cx, cy, s });
+  }
+  return out;
+}
+
+describe('the city at night', () => {
+  let W: StaticWorld;
+  let city: CityView;
+  beforeAll(() => {
+    W = world();
+    city = new CityView(W);
+  });
+
+  it('lights fewer windows at 02:00 than at 21:00, every one lit at 02:00 lit at 21:00 too, and none by day', () => {
+    const all = cells(W);
+    let at21 = 0;
+    let at02 = 0;
+    let noon = 0;
+    const occ21 = occupancy(21);
+    const occ02 = occupancy(2);
+    const byStyle = new Map<FacadeStyle, [number, number]>();
+    for (const c of all) {
+      const a = windowLight(c.style, c.cx, c.cy, c.s, occ21).lit;
+      const b = windowLight(c.style, c.cx, c.cy, c.s, occ02).lit;
+      if (windowLight(c.style, c.cx, c.cy, c.s, occupancy(12)).lit) noon++;
+      if (a) at21++;
+      if (b) at02++;
+      expect(!b || a, `building ${c.id} cell ${c.cx},${c.cy}`).toBe(true);
+      const k = byStyle.get(c.style) ?? [0, 0];
+      k[0] += a ? 1 : 0;
+      k[1] += b ? 1 : 0;
+      byStyle.set(c.style, k);
+    }
+    console.log(`[night] cells ${all.length}, lit at 21:00 ${at21}, at 02:00 ${at02}; by style ${[...byStyle].map(([s, [a, b]]) => `${s} ${a}/${b}`).join(', ')}`);
+    expect(noon).toBe(0);
+    expect(at21 / all.length).toBeGreaterThan(0.3);
+    expect(at02 / at21).toBeLessThan(0.45);
+    expect(at02).toBeGreaterThan(0);
+    // Offices empty before the homes do.
+    const ratio = (s: FacadeStyle) => byStyle.get(s)![1] / byStyle.get(s)![0];
+    expect(ratio('office')).toBeLessThan(ratio('stucco'));
+    expect(ratio('glassBlue')).toBeLessThan(ratio('hotel'));
+  });
+
+  it('gives each building its own habit: some busy, some quiet, at the same hour', () => {
+    const shares: number[] = [];
+    const occ = occupancy(21);
+    for (const b of W.layout.buildings.filter((q) => q.style === 'stucco').slice(0, 40)) {
+      const s = hashInts(b.id, 0x5eed) % 1000;
+      let lit = 0;
+      for (let cx = 0; cx < 30; cx++) for (let cy = 0; cy < 6; cy++) if (windowLight('stucco', cx, cy, s, occ).lit) lit++;
+      shares.push(lit / 180);
+    }
+    expect(Math.max(...shares) - Math.min(...shares)).toBeGreaterThan(0.3);
+  });
+
+  it('keeps a stairwell lit all the way up in some apartment blocks, all night', () => {
+    let blocks = 0;
+    let withStair = 0;
+    for (const b of W.layout.buildings.filter((q) => q.style === 'brick' && q.district !== 'country')) {
+      blocks++;
+      const s = hashInts(b.id, 0x5eed) % 1000;
+      const col = Array.from({ length: 13 }, (_, cx) => cx).find((cx) => windowLight('brick', cx, 0, s, occupancy(2)).stair);
+      if (col === undefined) continue;
+      withStair++;
+      for (let cy = 0; cy < 8; cy++) {
+        expect(windowLight('brick', col, cy, s, occupancy(2)).lit).toBe(true);
+        expect(windowLight('brick', col, cy, s, occupancy(21)).lit).toBe(true);
+      }
+      expect(windowLight('brick', col, 0, s, occupancy(12)).lit).toBe(false);
+    }
+    expect(withStair / blocks).toBeGreaterThan(0.3);
+    expect(withStair / blocks).toBeLessThan(0.8);
+    for (const s of ['glassBlue', 'glassTeal', 'house', 'warehouse'] as const) expect(FACADE_STYLE_NIGHT[s].stair).toBe(0);
+  });
+
+  it('lights only the glass the facade draws: the night rule multiplies the glass mask, which is cut where a window is left out or louvred', () => {
+    const m = createFacadeMaterial('brick', 1, { occupancy: { value: 0 }, time: { value: 0 } }, city.buildingU);
+    const lib = THREE.ShaderLib.standard;
+    const sh = { uniforms: THREE.UniformsUtils.clone(lib.uniforms), vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader } as unknown as THREE.WebGLProgramParametersWithUniforms;
+    m.onBeforeCompile(sh, {} as THREE.WebGLRenderer);
+    const f = sh.fragmentShader;
+    expect(f).toContain('fEm = texture2D(emissiveMap, vFUv + lower).rgb * keep * (1.0 - louvre)');
+    expect(f).toContain('eNear = textureGrad(emissiveMap, gUv, dux, duy).rgb * glassK * open;');
+    const night = f.indexOf('totalEmissiveRadiance *= fEm;');
+    expect(night).toBeGreaterThan(0);
+    expect(f.indexOf('totalEmissiveRadiance *= lit * bright * shade * tint;')).toBeGreaterThan(night);
+    // The window's own light never runs the time: only the television's picture does.
+    const rule = f.slice(night, f.indexOf('float ht = nightHash', night));
+    expect(rule).not.toContain('uTime');
+  });
+
+  it("puts a pulsing beacon on every landmark's mast and on the corners of every roof over BEACON_ROOF, each at its own phase", () => {
+    const halos = city.cityLights!.halos.geometry;
+    const pos = halos.getAttribute('position');
+    const kind = halos.getAttribute('aHalo');
+    const beacons: Array<[number, number, number, number]> = [];
+    for (let i = 0; i < pos.count; i++) if (kind.getY(i) === CITY_LIGHT_CLASS.beacon) beacons.push([pos.getX(i), pos.getY(i), pos.getZ(i), kind.getZ(i)]);
+    console.log(`[night] beacons ${beacons.length}`);
+    for (const l of landmarkTowers(W.layout)) {
+      const b = W.layout.buildings.find((q) => q.id === l.id)!;
+      const t = b.tiers[b.tiers.length - 1]!;
+      const near = beacons.filter(([x, , z]) => x >= t.minX - 0.5 && x <= t.maxX + 0.5 && z >= t.minZ - 0.5 && z <= t.maxZ + 0.5);
+      expect(near.length, `landmark ${l.kind}`).toBeGreaterThanOrEqual(5);
+      // The highest within 1.5 m of the mast's tip.
+      expect(Math.max(...near.map((n) => n[1])), `landmark ${l.kind}`).toBeGreaterThan(l.top - (l.kind === 'crown' ? 1.6 : 1.5));
+    }
+    const lm = new Set(landmarkTowers(W.layout).map((l) => l.id));
+    for (const b of W.layout.buildings.filter((q) => q.roof === 'flat' && !lm.has(q.id) && q.tiers[q.tiers.length - 1]!.y1 >= BEACON_ROOF)) {
+      const t = b.tiers[b.tiers.length - 1]!;
+      const on = beacons.filter(([x, y, z]) => x >= t.minX && x <= t.maxX && z >= t.minZ && z <= t.maxZ && y > t.y1);
+      expect(on.length, `building ${b.id}`).toBeGreaterThanOrEqual(2);
+    }
+    // Not in step: the phases spread over the pulse, and two beacons' lamps are rarely lit together.
+    const phases = beacons.map((b) => b[3]);
+    expect(new Set(phases.map((p) => Math.floor(p * 10))).size).toBeGreaterThanOrEqual(8);
+    let both = 0;
+    for (let t = 0; t < 60; t += 0.25) if (beaconPulse(t, phases[0]!) > 0.5 && beaconPulse(t, phases[1]!) > 0.5) both++;
+    expect(both).toBeLessThan(60);
+    // Their lamps are drawn in the trim, lit by its glow.
+    const trim = meshes(city.group, 'architectural-trim')[0]!.geometry;
+    const seed = trim.getAttribute('aSeed');
+    let lamps = 0;
+    for (let i = 0; i < seed.count; i++) if (Math.floor((seed.getX(i) + 0.5) / 10000) === TRIM_GLOW.beacon) lamps++;
+    expect(lamps).toBeGreaterThanOrEqual(beacons.length * 20);
+  });
+
+  it('floodlights each landmark crown from the roof it stands on', () => {
+    const trim = meshes(city.group, 'architectural-trim')[0]!.geometry;
+    const p = trim.getAttribute('position');
+    const seed = trim.getAttribute('aSeed');
+    for (const l of landmarkTowers(W.layout)) {
+      const b = W.layout.buildings.find((q) => q.id === l.id)!;
+      const t = b.tiers[b.tiers.length - 1]!;
+      let lit = 0;
+      for (let i = 0; i < p.count; i++) {
+        if (p.getX(i) < t.minX || p.getX(i) > t.maxX || p.getZ(i) < t.minZ || p.getZ(i) > t.maxZ || p.getY(i) < l.roof) continue;
+        const v = seed.getX(i);
+        const k = Math.floor((v + 0.5) / 10000);
+        if (k === TRIM_GLOW.warmFlood || k === TRIM_GLOW.coolFlood) {
+          lit++;
+          // The floodlights stand on a roof of the crown, at or under what they light.
+          expect((v - k * 10000) / 10).toBeLessThanOrEqual(p.getY(i) + 0.05);
+          expect((v - k * 10000) / 10).toBeGreaterThanOrEqual(l.roof - 0.05);
+        }
+      }
+      expect(lit, `landmark ${l.kind}`).toBeGreaterThan(60);
+    }
+    expect(trimGlow('beacon', 1234)).toBe(31234);
+    expect(trimGlow('warmFlood', 1e6)).toBe(19999);
+  });
+
+  it('lays the light of the lit frontages, porches and garage doors on the ground before them, short of the kerb', () => {
+    const pools = city.cityLights!.pools;
+    const m = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    let shops = 0;
+    const bad: string[] = [];
+    const cls = (pools.geometry.getAttribute('aPool') as THREE.InstancedBufferAttribute);
+    for (let i = 0; i < pools.count; i++) {
+      pools.getMatrixAt(i, m);
+      m.decompose(pos, q, scale);
+      expect(Number.isFinite(pos.x + pos.y + pos.z + scale.x + scale.z)).toBe(true);
+      if (cls.getX(i) === CITY_LIGHT_CLASS.shop) shops++;
+      // The far end of the pool's middle, a little short of its reach (where it has all but faded).
+      const out = new THREE.Vector3(0, 0, scale.z * 0.9).applyQuaternion(q);
+      if (cls.getX(i) !== CITY_LIGHT_CLASS.lamp && W.isOnRoad(pos.x + out.x, pos.z + out.z) && bad.length < 5) bad.push(`${i} at ${pos.x.toFixed(1)},${pos.z.toFixed(1)}`);
+    }
+    console.log(`[night] pools ${pools.count} (shops ${shops}), halos ${city.cityLights!.halos.geometry.getAttribute('position').count}`);
+    expect(bad).toEqual([]);
+    expect(shops).toBeGreaterThan(500);
+    // Strongest at the wall, a third or less 1.2 m out, nothing at its reach.
+    expect(cityPoolShape(0, 3)).toBe(1);
+    expect(cityPoolShape(1.2, 3)).toBeLessThan(0.4);
+    expect(cityPoolShape(3, 3)).toBe(0);
+  });
+
+  it('builds the same night city on every client', () => {
+    const other = new CityView(freshWorld());
+    for (const name of ['architectural-trim', 'facade-brick', 'facade-glassBlue']) {
+      const a = meshes(city.group, name).map((o) => Array.from(o.geometry.getAttribute('aSeed').array as Float32Array));
+      const b = meshes(other.group, name).map((o) => Array.from(o.geometry.getAttribute('aSeed').array as Float32Array));
+      expect(b, name).toEqual(a);
+    }
+    for (const attr of ['position', 'aHalo', 'aColor']) {
+      expect(Array.from(other.cityLights!.halos.geometry.getAttribute(attr).array)).toEqual(Array.from(city.cityLights!.halos.geometry.getAttribute(attr).array));
+    }
+    expect(Array.from(other.cityLights!.pools.instanceMatrix.array)).toEqual(Array.from(city.cityLights!.pools.instanceMatrix.array));
+  });
+});

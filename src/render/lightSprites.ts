@@ -792,3 +792,205 @@ export class LampHaze {
     this.material.dispose();
   }
 }
+
+/**
+ * The city's fixed lights after dark, on High: a halo round each lamp that the city's geometry lights by its own glow
+ * (aircraft beacons, porch lamps, the lamps over the garage doors and in the shops' doorways), and the light that falls
+ * on the ground in front of a lit shop window, a doorway, a porch or a garage door, an additive decal fading over two or
+ * three metres. Each class goes on and off as the windows and shops do (`cityLightOn`), so the pool in front of a closed
+ * shop goes down with its glass. Two draws in all (the halos' points and the pools' instances), static: nothing is
+ * written per frame. Medium and Low draw the lamps' own glow (the trim's) without them.
+ */
+export type CityLightClass = 'shop' | 'lobby' | 'home' | 'lamp' | 'porch' | 'beacon';
+export const CITY_LIGHT_CLASS: Readonly<Record<CityLightClass, number>> = { shop: 0, lobby: 1, home: 2, lamp: 3, porch: 4, beacon: 5 };
+
+/** A pool of light on the ground before a wall: its middle at the wall's foot, `w` m along the wall, `reach` m out along (nx, nz). */
+export interface CityPool {
+  cls: CityLightClass;
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  nz: number;
+  w: number;
+  reach: number;
+  /** 0..1: when it goes off (as the frontage's seed), or for a beacon its phase. */
+  seed: number;
+  color: Rgb;
+}
+
+/** A halo round a lamp: its centre, size (m) and colour at full night (each under BLOOM_THRESHOLD). */
+export interface CityHalo {
+  cls: CityLightClass;
+  x: number;
+  y: number;
+  z: number;
+  size: number;
+  seed: number;
+  color: Rgb;
+}
+
+/** The most halos and pools the city may have (a build that wants more is a mistake, and the test says so). */
+export const CITY_HALO_CAP = 8192;
+export const CITY_POOL_CAP = 8192;
+/** Beacons fog as if this much nearer: they are meant to be seen across the bay. */
+const BEACON_FOG = 0.4;
+
+/** A frontage's light: the facade shader's FRONT_FRAG_MAIN rule for its class, porches, beacons' pulses. */
+const CITY_LIGHT_ON = /* glsl */ `
+uniform float uNight;
+uniform float uOccupancy;
+uniform float uShopOcc;
+uniform float uTime;
+float cityLightOn(float cls, float sd) {
+  if (cls < 0.5) return mix(0.15, 1.0, step(sd, uShopOcc));
+  if (cls < 1.5) return 0.75 * (0.3 + 0.7 * clamp(uOccupancy / 0.6, 0.0, 1.0));
+  if (cls < 2.5) return step(sd, uOccupancy * 1.3);
+  if (cls < 3.5) return 1.0;
+  if (cls < 4.5) return step(sd, 0.45 + uOccupancy);
+  float x = fract(uTime / (2.6 + 0.8 * sd) + sd);
+  return 0.06 + smoothstep(0.0, 0.06, x) * (1.0 - smoothstep(0.22, 0.45, x));
+}`;
+
+const CITY_HALO_VS = /* glsl */ `
+attribute vec3 aColor;
+attribute vec3 aHalo;
+uniform float uPixelsPerMetre;
+varying vec3 vColor;
+${CITY_LIGHT_ON}
+#include <fog_pars_vertex>
+void main() {
+  vColor = aColor * cityLightOn(aHalo.y, aHalo.z) * uNight;
+  vec4 mvPosition = modelViewMatrix * vec4( position, 1.0 );
+  gl_PointSize = dot( vColor, vec3( 1.0 ) ) > 0.002 ? max( aHalo.x * uPixelsPerMetre / max( 0.05, - mvPosition.z ), ${GLOW_MIN_PX.toFixed(1)} ) : 0.0;
+  gl_Position = projectionMatrix * vec4( mvPosition.xyz * max( 0.0, 1.0 - ${GLOW_PULL.toFixed(2)} / length( mvPosition.xyz ) ), 1.0 );
+  #include <fog_vertex>
+  #ifdef USE_FOG
+    if ( aHalo.y > 4.5 ) vFogDepth *= ${BEACON_FOG.toFixed(2)};
+  #endif
+}`;
+
+const CITY_HALO_FS = /* glsl */ `
+varying vec3 vColor;
+#include <fog_pars_fragment>
+void main() {
+  vec2 c = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot( c, c );
+  if ( r2 >= 1.0 ) discard;
+  float skirt = ( 1.0 - r2 ) * ( 1.0 - r2 );
+  float a = skirt * ( 0.25 + 0.75 * exp( - r2 * 10.0 ) );
+  ${FOG_FADE}
+  gl_FragColor = vec4( vColor * a, 1.0 );
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+/** The pools: uv.x across the wall (0..1), uv.y out from it (0 at the wall, 1 at its reach). */
+const CITY_POOL_VS = /* glsl */ `
+attribute vec2 aPool;
+varying vec2 vUv;
+varying vec3 vColor;
+${CITY_LIGHT_ON}
+#include <fog_pars_vertex>
+void main() {
+  vUv = uv;
+  vColor = instanceColor * cityLightOn(aPool.x, aPool.y) * uNight;
+  vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4( position, 1.0 );
+  gl_Position = projectionMatrix * mvPosition;
+  // An unlit pool (by day, a dark porch) is moved out of the view: it would add nothing at a fill cost.
+  if ( dot( vColor, vec3( 1.0 ) ) < 0.002 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
+  #include <fog_vertex>
+}`;
+
+const CITY_POOL_FS = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vColor;
+#include <fog_pars_fragment>
+void main() {
+  float across = abs( vUv.x - 0.5 ) * 2.0;
+  // Strongest at the wall, about a third of it 1.2 m out on a 3 m reach, nothing at its end; soft at the window's ends.
+  float a = ( 1.0 - smoothstep( 0.55, 1.0, across ) ) * exp( - 2.6 * vUv.y ) * ( 1.0 - smoothstep( 0.6, 1.0, vUv.y ) );
+  ${FOG_FADE}
+  gl_FragColor = vec4( vColor * a, 1.0 );
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+/** How much of a pool's colour reaches the ground `out` m from its wall on a `reach` m pool, along its middle: the shader's maths. */
+export function cityPoolShape(out: number, reach: number): number {
+  const v = Math.min(1, Math.max(0, out / reach));
+  const k = Math.min(1, Math.max(0, (v - 0.6) / 0.4));
+  return Math.exp(-2.6 * v) * (1 - k * k * (3 - 2 * k));
+}
+
+export interface CityLightUniforms {
+  night: { value: number };
+  occupancy: { value: number };
+  shopOccupancy: { value: number };
+  time: { value: number };
+}
+
+export class CityLights {
+  readonly group = new THREE.Group();
+  readonly halos: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  readonly pools: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly size = new THREE.Vector2();
+
+  constructor(halos: readonly CityHalo[], pools: readonly CityPool[], u: CityLightUniforms) {
+    if (halos.length > CITY_HALO_CAP || pools.length > CITY_POOL_CAP) throw new Error(`city lights over their caps: ${halos.length} halos, ${pools.length} pools`);
+    this.group.name = 'city-lights';
+    const shared = { uNight: u.night, uOccupancy: u.occupancy, uShopOcc: u.shopOccupancy, uTime: u.time };
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(halos.flatMap((h) => [h.x, h.y, h.z]), 3));
+    geo.setAttribute('aColor', new THREE.Float32BufferAttribute(halos.flatMap((h) => [...h.color]), 3));
+    geo.setAttribute('aHalo', new THREE.Float32BufferAttribute(halos.flatMap((h) => [h.size, CITY_LIGHT_CLASS[h.cls], h.seed]), 3));
+    const haloMat = additive(CITY_HALO_VS, CITY_HALO_FS, { uPixelsPerMetre: { value: 800 } });
+    Object.assign(haloMat.uniforms, shared);
+    haloMat.side = THREE.FrontSide;
+    haloMat.name = 'city-halos';
+    this.halos = new THREE.Points(geo, haloMat);
+    this.halos.name = 'city-halos';
+    this.halos.frustumCulled = false;
+    this.halos.renderOrder = 2;
+    // A metre's size in pixels 1 m away, from the camera this draw is for.
+    this.halos.onBeforeRender = (renderer, _scene, camera) => {
+      renderer.getDrawingBufferSize(this.size);
+      const p = (camera as THREE.PerspectiveCamera).projectionMatrix.elements[5]!;
+      haloMat.uniforms.uPixelsPerMetre!.value = (this.size.y / 2) * p;
+    };
+    const poolMat = additive(CITY_POOL_VS, CITY_POOL_FS);
+    Object.assign(poolMat.uniforms, shared);
+    poolMat.name = 'city-pools';
+    // x across the wall (-0.5..0.5), z out from it (0..1), facing up.
+    const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
+    plane.setAttribute('aPool', new THREE.InstancedBufferAttribute(new Float32Array(pools.flatMap((p) => [CITY_LIGHT_CLASS[p.cls], p.seed])), 2));
+    this.pools = new THREE.InstancedMesh(plane, poolMat, Math.max(1, pools.length));
+    this.pools.name = 'city-pools';
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const c = new THREE.Color();
+    pools.forEach((p, i) => {
+      // The decal's +z runs out from the wall: turn it to (nx, nz).
+      q.setFromAxisAngle(up, Math.atan2(p.nx, p.nz));
+      m.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(p.w, 1, p.reach));
+      this.pools.setMatrixAt(i, m);
+      this.pools.setColorAt(i, c.setRGB(p.color[0], p.color[1], p.color[2]));
+    });
+    if (pools.length === 0) this.pools.setColorAt(0, c.setRGB(0, 0, 0));
+    this.pools.count = pools.length;
+    this.pools.frustumCulled = false;
+    this.pools.castShadow = false;
+    this.pools.receiveShadow = false;
+    this.pools.renderOrder = 2;
+    this.group.add(this.halos, this.pools);
+  }
+
+  dispose(): void {
+    this.halos.geometry.dispose();
+    this.halos.material.dispose();
+    this.pools.geometry.dispose();
+    this.pools.material.dispose();
+    this.pools.dispose();
+  }
+}

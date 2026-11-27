@@ -135,6 +135,11 @@ uniform float uOccupancy;
 uniform float uTime;
 uniform float uStyleOcc;
 uniform float uFloorShare;
+uniform float uLate;
+uniform float uStair;
+uniform vec3 uTints;
+uniform float uTV;
+uniform float uFlood;
 uniform vec4 uTop;
 uniform vec4 uDeco;
 uniform vec3 uStone;
@@ -157,6 +162,19 @@ float fPresent(vec2 cid) {
   if (uWinShape.w > 0.5) return mod(row, 2.0) < 0.5 ? 1.0 : 0.0;
   return 1.0;
 }
+// A pane's look by day: lighter or darker with the room behind it, a blind let down from the top, curtains drawn in
+// from the sides; their mean where the panes are a few pixels across (big).
+vec3 paneLook(vec3 g, vec2 pane, vec2 w, float tone, float blind, float curtain, vec3 cloth, float big) {
+  g *= tone;
+  if (blind > 0.0) {
+    float down = mix(smoothstep(1.0 - blind - w.y, 1.0 - blind + w.y, pane.y), blind, big);
+    g = mix(g, vec3(0.5, 0.48, 0.44) * (0.85 + 0.3 * fract(pane.y * 9.0) * (1.0 - big)), down);
+  } else if (curtain > 0.0) {
+    float open = smoothstep(curtain - w.x, curtain + w.x, pane.x) * smoothstep(curtain - w.x, curtain + w.x, 1.0 - pane.x);
+    g = mix(cloth, g, mix(open, 1.0 - 2.0 * curtain, big));
+  }
+  return g;
+}
 float fBox(float x, float a, float b, float h) {
   return smoothstep(a - h, a + h, x) * (1.0 - smoothstep(b - h, b + h, x));
 }`;
@@ -172,6 +190,22 @@ float fMetal;
 vec3 fNW;
 vec3 fEm = vec3(0.0);
 vec2 fCell;
+// For the night (FACADE_NIGHT): where this fragment is on its window's pane (0..1 across and up), how far the cells are
+// (1: a few pixels or less), the building's night seed, its kind of trim and whether this is a bay of every-bay piers,
+// and light of the wall's own (louvres lit from inside, floodlit and uplit stone), scaled by the night there.
+vec2 fPane = vec2(0.5);
+vec2 fPaneW = vec2(0.03);
+float fBig = 0.0;
+float fSN = 0.0;
+vec3 fGlow = vec3(0.0);
+// The window's dressing, by day and by night alike (its pane's tone, a blind's line, curtains drawn in and their colour),
+// and the hashes it comes from: the building's (fHB), the window's (fHW) and its floor's (fHF).
+float fHB = 0.0;
+float fHW = 0.0;
+float fHF = 0.0;
+float fBlind = 0.0;
+float fCurtain = 0.0;
+vec3 fCloth = vec3(0.0);
 {
   vec2 cc = vFUv * vec2(${COLS}, ${ROWS});
   vec2 cid = floor(cc);
@@ -213,6 +247,7 @@ vec2 fCell;
   vec2 duy = dFdy(vFUv);
   float pres = fPresent(cid);
   float big = smoothstep(0.3, 1.0, max(h.x, h.y));
+  fBig = big;
   float avgPres = uWinShape.w > 1.5 ? 0.6667 : (uWinShape.w > 0.5 ? 0.5 : 1.0);
   // This cell's opening (m from the cell's corner), fitted under the tier's roof: the seed's whole part is the roof in
   // decimetres, its fraction the building's night seed. A window whose head comes within uTop.x of the roof is lowered
@@ -221,6 +256,7 @@ vec2 fCell;
   vec2 m1 = r1 * uCellM;
   float roofY = floor(vSeed) / ${TOP_SCALE};
   float sN = floor(fract(vSeed) * 1000.0 + 0.5);
+  fSN = sN;
   float cellY0 = vFWorld.y - pm.y;
   float headLine = roofY - uTop.x;
   float over = cellY0 + m1.y - headLine;
@@ -239,6 +275,25 @@ vec2 fCell;
   float topRow = keep * (1.0 - keepN);
   // Where this fragment falls on the painted window (a lowered window shows the painted one moved down).
   vec2 wpm = pm + vec2(0.0, shiftM);
+  fPane = clamp((wpm - m0) / max(m1 - m0, vec2(1e-3)), 0.0, 1.0);
+  fPaneW = max(fwidth(fPane), vec2(0.03));
+  // Three hashes a pixel, only where they are used: on High and Medium, and at night on Low.
+  if (uParallax > 0.5 || emissive.r > 0.0) {
+    fHB = nightHash(vec2(sN, 91.0));
+    fHW = nightHash(cid * 0.73 + vec2(9.0, sN));
+    fHF = nightHash(vec2(cid.y * 1.13 + sN, sN * 0.71 + 17.0));
+    float hc = fract(fHW * 11.7);
+    if (uFloorShare > 0.0) {
+      // Offices: a blind on most floors, let down to a line that wanders from floor to floor, a little from bay to bay.
+      fBlind = fract(fHF * 5.7) < 0.75 ? 0.1 + 0.6 * fract(fHF * 3.1) + 0.12 * (fract(fHW * 7.0) - 0.5) : 0.0;
+    } else if (hc < 0.3) {
+      fBlind = 0.2 + 0.55 * fract(hc * 31.0);
+    } else if (hc < 0.48) {
+      fCurtain = 0.12 + 0.24 * fract(hc * 23.0);
+      float k = fract(hc * 7.7);
+      fCloth = k < 0.3 ? vec3(0.62, 0.55, 0.42) : k < 0.55 ? vec3(0.36, 0.08, 0.06) : k < 0.8 ? vec3(0.24, 0.27, 0.13) : vec3(0.18, 0.24, 0.34);
+    }
+  }
   float kind = uDeco.x;
   // Offices: piers between the bays, none (a ribbon), every other bay or every bay by building; every bay on the top floor.
   float every = 0.0;
@@ -323,10 +378,29 @@ vec2 fCell;
     float s = fract(pm.y / 0.16);
     float blade = mix(0.55, smoothstep(0.0, 0.45, s) * (1.0 - smoothstep(0.7, 1.0, s)), 1.0 - smoothstep(0.03, 0.06, px.y));
     deco = mix(deco, mix(vec3(0.03, 0.035, 0.04), vec3(0.2, 0.21, 0.22), blade), lk);
+    // The plant floor lit faintly from inside: a cool glow through the slots between the blades.
+    fGlow += vec3(0.05, 0.065, 0.06) * (1.0 - blade) * lk;
+  }
+  // A glass tower's stone podium (and every low office block with a pier at every bay): uplit from the street, a cone
+  // of warm light rising from each pier's foot, fading over the first two or three floors.
+  if (kind > 2.5 && kind < 3.5 && mod(sN, 3.0) > 1.5 && roofY < 17.0) {
+    float q = fract(cc.x);
+    float up = max(vFWorld.y - 4.0, 0.0);
+    float spread = 0.1 + 0.05 * up;
+    float dq = min(q, 1.0 - q);
+    fGlow += deco * vec3(0.95, 0.72, 0.45) * 0.5 * exp(-dq * dq / (spread * spread)) * exp(-up / 5.0) * (1.0 - cov);
+  }
+  // The stepped landmark's setbacks (the only walls whose roof stands over uFlood): floodlit from the roof under each,
+  // brightest at its foot.
+  if (roofY > uFlood) {
+    float fromTop = roofY - vFWorld.y;
+    fGlow += deco * vec3(1.0, 0.8, 0.52) * 0.55 * (0.35 + 0.65 * clamp(fromTop / 5.0, 0.0, 1.0)) * (1.0 - cov);
   }
   // Far glass: the painted panes while a cell still spans a few pixels, their mean colour beyond.
   vec2 lower = vec2(0.0, shiftM / (uCellM.y * ${ROWS}));
   vec3 farGlass = mix(textureGrad(uWinMap, vFUv + lower, dux, duy).rgb * uGlassScale, uGlassAvg, big);
+  float tone = 0.8 + 0.4 * fract(fHW * 5.3);
+  if (uParallax > 0.5) farGlass = paneLook(farGlass, fPane, fPaneW, tone, fBlind, fCurtain, fCloth, big);
   fAlb = mix(deco, farGlass, cov);
   fRough = mix(wallRough, uGlassLook.x, cov);
   fMetal = mix(uGlassLook.w, uGlassLook.y, cov);
@@ -379,12 +453,13 @@ vec2 fCell;
     vec3 nN;
     float glassK = 0.0;
     if (kind < 0.5) {
-      nAlb = textureGrad(uWinMap, gUv, dux, duy).rgb * uGlassScale;
+      nAlb = paneLook(textureGrad(uWinMap, gUv, dux, duy).rgb * uGlassScale, clamp((hit - m0) / max(m1 - m0, vec2(1e-3)), 0.0, 1.0), fPaneW, tone, fBlind, fCurtain, fCloth, 0.0);
       float ph = nightHash(cid * 1.37 + vec2(3.0, 7.0));
       nN = normalize(N + U * (ph - 0.5) * 0.04 + Yv * (fract(ph * 7.31) - 0.5) * 0.04);
       nRough = uGlassLook.x;
       nMetal = uGlassLook.y;
       glassK = 1.0;
+      fPane = mix(fPane, clamp((hit - m0) / max(m1 - m0, vec2(1e-3)), 0.0, 1.0), nearK);
     } else {
       nAlb = wall * mix(0.9, 0.55, hd / max(d, 1e-3));
       nN = revN;
@@ -418,30 +493,107 @@ vec2 fCell;
   diffuseColor.rgb *= fAlb;
 }`;
 
+/** The share of windows lit at the busiest of the evening (`occupancy` in buildings.ts, 18:00 to 20:00). */
+export const PEAK_OCCUPANCY = 0.6;
+
 /**
- * Lit windows at night: the emissive map is only a glass mask; which windows glow is decided per window (its cell
- * on the building, never wrapping) and per building (aSeed) against the time of day's occupancy, with warm, cool
- * and flickering-TV tints. The recessed glass carries the glow, so lit panes stay inside their reveals.
+ * Lit windows at night. The emissive map is only a glass mask; which windows glow is decided per window (its cell on the
+ * building, never wrapping) and per building (its night seed) against the time of day's occupancy, by the same rule as
+ * `windowLight`. Each building has its habits by its seed: busy or quiet, early to bed or late, warm or cool light, a
+ * stairwell lit all the way up; an office lights whole floors edge to edge; rooms are warm or cool, some dim, some with
+ * a blind half down or the curtains drawn in, a few flickering with a television. The recessed glass carries the glow,
+ * so lit panes stay inside their reveals. Then the wall's own light (fGlow), at night only.
  */
 const FACADE_NIGHT = /* glsl */ `
+float nightK = totalEmissiveRadiance.r;
 #ifdef USE_EMISSIVEMAP
   totalEmissiveRadiance *= fEm;
 #endif
 if (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {
   vec2 cell = fCell;
-  // Whole numbers only: the hash would turn the slightest float error into per-pixel noise.
-  float s = floor(fract(vSeed) * 1000.0 + 0.5);
+  float s = fSN;
+  // The building's habits.
+  float hB = fHB;
+  float busy = 0.6 + 0.75 * fract(hB * 3.7);
+  float lateK = 0.6 + 0.9 * fract(hB * 5.9);
+  float share = min(uOccupancy * uStyleOcc * busy, 0.95) * pow(clamp(uOccupancy / ${PEAK_OCCUPANCY.toFixed(2)}, 0.0, 1.0), uLate * lateK);
   float hCell = nightHash(cell + vec2(s, s * 1.37 + 11.0));
-  float hFloor = nightHash(vec2(cell.y * 1.13 + s, s * 0.71 + 17.0));
+  float hFloor = fHF;
   float wholeFloor = step(nightHash(vec2(cell.y + 41.0, s + 3.0)), uFloorShare);
-  float lit = step(mix(hCell, hFloor, wholeFloor), uOccupancy * uStyleOcc);
+  float lit = step(mix(hCell, hFloor, wholeFloor), share);
+  // A stairwell: one column in every 9 to 13 round the building, lit from dusk to dawn.
+  float stairP = 9.0 + floor(fract(hB * 13.1) * 5.0);
+  float stair = step(fract(hB * 29.3), uStair) * step(abs(mod(cell.x, stairP) - floor(fract(hB * 17.9) * stairP)), 0.5) * step(0.01, uOccupancy);
+  lit = max(lit, stair);
   float ht = nightHash(cell * 1.71 + vec2(s * 0.37 + 5.0, 9.0));
-  vec3 tint = vec3(1.0, 0.66, 0.36);
-  if (ht > 0.75) tint = vec3(0.75, 0.86, 1.0);
-  if (ht > 0.95) tint = vec3(0.32, 0.5, 1.0) * (0.6 + 0.4 * sin(uTime * 7.0 + ht * 60.0) * sin(uTime * 2.3 + ht * 17.0));
-  float bright = 0.7 + 0.3 * nightHash(cell * 0.73 + vec2(9.0, s));
-  totalEmissiveRadiance *= lit * bright * tint;
-}`;
+  float pick = clamp(ht + (fract(hB * 7.13) - 0.5) * 0.5, 0.0, 1.0);
+  vec3 tint = pick < uTints.x ? vec3(1.0, 0.56, 0.26) : pick < uTints.y ? vec3(1.0, 0.74, 0.46) : pick < uTints.z ? vec3(0.95, 0.88, 0.74) : vec3(0.7, 0.84, 1.0);
+  float hb = fHW;
+  // One room in five or so lit only by a lamp somewhere inside.
+  float bright = hb < 0.22 ? 0.25 + hb : 0.72 + 0.4 * (hb - 0.22);
+  float shade = 1.0;
+  if (stair > 0.5) {
+    tint = mix(vec3(0.78, 0.92, 0.84), vec3(1.0, 0.8, 0.55), step(0.6, fract(hB * 41.3)));
+    bright = 0.55;
+  } else if (wholeFloor > 0.5) {
+    // An office floor lit edge to edge: one light, one level.
+    tint = mix(vec3(0.95, 0.9, 0.78), vec3(0.74, 0.86, 1.0), step(0.45, fract(hFloor * 9.1)));
+    bright = 0.92;
+  } else if (uTV > 0.5 && fract(ht * 17.3) < 0.07) {
+    // A television in a dark room: blue-white, changing with the picture.
+    float f = nightHash(vec2(floor(uTime * 5.0 + ht * 37.0), s + cell.x));
+    tint = mix(vec3(0.3, 0.45, 1.0), vec3(0.78, 0.84, 1.0), f);
+    bright = 0.28 + 0.22 * f;
+  }
+  if (stair < 0.5 && fBlind > 0.0) {
+    // The blind let down by day, the room's light dimly through it.
+    float down = mix(smoothstep(1.0 - fBlind - fPaneW.y, 1.0 - fBlind + fPaneW.y, fPane.y), fBlind, fBig);
+    shade = mix(1.0, 0.3, down);
+  } else if (stair < 0.5 && fCurtain > 0.0) {
+    // The curtains drawn in, the light through them in their colour.
+    float open = smoothstep(fCurtain - fPaneW.x, fCurtain + fPaneW.x, fPane.x) * smoothstep(fCurtain - fPaneW.x, fCurtain + fPaneW.x, 1.0 - fPane.x);
+    open = mix(open, 1.0 - 2.0 * fCurtain, fBig);
+    shade = mix(0.4, 1.0, open);
+    tint *= mix(normalize(fCloth + 0.25) * 1.2, vec3(1.0), open);
+  }
+  totalEmissiveRadiance *= lit * bright * shade * tint;
+}
+totalEmissiveRadiance += fGlow * nightK;`;
+
+const fract = (x: number): number => x - Math.floor(x);
+
+/** NIGHT_HASH in JavaScript (in double precision: a value within a float32's rounding of a threshold may differ). */
+export function nightHash(x: number, y: number): number {
+  let a = fract(x * 0.1031);
+  let b = fract(y * 0.1031);
+  let c = fract(x * 0.1031);
+  const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);
+  a += d;
+  b += d;
+  c += d;
+  return fract((a + b) * c);
+}
+
+/**
+ * Whether FACADE_NIGHT lights the window of cell (`cx`, `cy`) of a building of `style` whose night seed is `s` (whole
+ * thousandths), at a window occupancy `occ` (`occupancy(hours)`), and whether it is its stairwell's: the shader's rule
+ * line for line, for tests. The shader lights only glass the emissive mask draws, so this says nothing of whether the cell
+ * has a window.
+ */
+export function windowLight(style: FacadeStyle, cx: number, cy: number, s: number, occ: number): { lit: boolean; stair: boolean } {
+  const n = FACADE_STYLE_NIGHT[style];
+  const hB = nightHash(s, 91);
+  const busy = 0.6 + 0.75 * fract(hB * 3.7);
+  const lateK = 0.6 + 0.9 * fract(hB * 5.9);
+  const share = Math.min(occ * n.occ * busy, 0.95) * Math.min(Math.max(occ / PEAK_OCCUPANCY, 0), 1) ** (n.late * lateK);
+  const hCell = nightHash(cx + s, cy + s * 1.37 + 11);
+  const hFloor = nightHash(cy * 1.13 + s, s * 0.71 + 17);
+  const whole = nightHash(cy + 41, s + 3) <= n.floors;
+  const P = 9 + Math.floor(fract(hB * 13.1) * 5);
+  const mod = cx - P * Math.floor(cx / P);
+  const stair = fract(hB * 29.3) <= n.stair && Math.abs(mod - Math.floor(fract(hB * 17.9) * P)) <= 0.5 && occ >= 0.01;
+  return { lit: (whole ? hFloor : hCell) <= share || stair, stair };
+}
 
 /**
  * The shader's fit of a cell's window under its tier's roof (FACADE_MAIN's keep, keepN and topRow), line for line in
@@ -467,15 +619,34 @@ export function shaderWindowFit(style: FacadeStyle, cellY0: number, roofY: numbe
   return { keep, keepN, topRow: keep && !keepN };
 }
 
-const FACADE_STYLE_NIGHT: Record<FacadeStyle, { occ: number; floors: number }> = {
-  glassBlue: { occ: 0.8, floors: 0.5 },
-  glassTeal: { occ: 0.8, floors: 0.5 },
-  office: { occ: 0.85, floors: 0.5 },
-  brick: { occ: 1, floors: 0 },
-  stucco: { occ: 1, floors: 0 },
-  house: { occ: 1.05, floors: 0 },
-  warehouse: { occ: 0.35, floors: 0 },
-  hotel: { occ: 1.1, floors: 0 },
+/**
+ * Each style's night habits: `occ` scales the share of windows lit, `floors` is the share of floors lit or dark as a
+ * whole (offices), `late` how fast its lights go out after the evening's peak (the share is multiplied by the
+ * occupancy's fall from its peak to this power, times 0.6 to 1.5 by building: offices empty early, hotels stay up),
+ * `stair` the share of buildings with a stairwell lit all night, `tints` the cumulative shares of warm, warm white and
+ * neutral rooms (the rest cool), `tv` whether some rooms flicker with a television.
+ */
+export interface FacadeNight {
+  occ: number;
+  floors: number;
+  late: number;
+  stair: number;
+  tints: readonly [number, number, number];
+  tv: boolean;
+}
+
+const HOMES = [0.42, 0.72, 0.88] as const;
+const WORK = [0.06, 0.22, 0.55] as const;
+
+export const FACADE_STYLE_NIGHT: Record<FacadeStyle, FacadeNight> = {
+  glassBlue: { occ: 0.8, floors: 0.5, late: 1.6, stair: 0, tints: WORK, tv: false },
+  glassTeal: { occ: 0.8, floors: 0.5, late: 1.6, stair: 0, tints: WORK, tv: false },
+  office: { occ: 0.85, floors: 0.5, late: 1.6, stair: 0.35, tints: WORK, tv: false },
+  brick: { occ: 1, floors: 0, late: 0.8, stair: 0.55, tints: HOMES, tv: true },
+  stucco: { occ: 1, floors: 0, late: 0.8, stair: 0.55, tints: HOMES, tv: true },
+  house: { occ: 1.05, floors: 0, late: 1, stair: 0, tints: HOMES, tv: true },
+  warehouse: { occ: 0.35, floors: 0, late: 0.3, stair: 0, tints: [0.1, 0.3, 0.5], tv: false },
+  hotel: { occ: 1.1, floors: 0, late: 0.4, stair: 0.6, tints: [0.3, 0.8, 0.92], tv: true },
 };
 
 export const FACADE_PROGRAM = 'gta7-facade-v3';
@@ -516,8 +687,11 @@ export interface FacadeMaterialUniforms {
 
 const linear = (hex: number): THREE.Color => new THREE.Color(hex);
 
-/** The material of one facade style. Every style shares one program (per-style values are uniforms). */
-export function createFacadeMaterial(style: FacadeStyle, seed: number, night: FacadeMaterialUniforms, bu: BuildingUniforms): THREE.MeshStandardMaterial {
+/**
+ * The material of one facade style. Every style shares one program (per-style values are uniforms). `flood`: walls whose
+ * roof stands over this height (m) are floodlit at night (the stepped landmark's setbacks).
+ */
+export function createFacadeMaterial(style: FacadeStyle, seed: number, night: FacadeMaterialUniforms, bu: BuildingUniforms, flood = 1e6): THREE.MeshStandardMaterial {
   const look = FACADE_LOOK[style];
   const win = FACADE_WINDOW[style];
   const cell = FACADE_CELL[style];
@@ -556,6 +730,11 @@ export function createFacadeMaterial(style: FacadeStyle, seed: number, night: Fa
     uTime: night.time,
     uStyleOcc: { value: sn.occ },
     uFloorShare: { value: sn.floors },
+    uLate: { value: sn.late },
+    uStair: { value: sn.stair },
+    uTints: { value: new THREE.Vector3(...sn.tints) },
+    uTV: { value: sn.tv ? 1 : 0 },
+    uFlood: { value: flood },
     uTop: { value: new THREE.Vector4(top.headroom, top.minH > 0 ? 1 : 0, top.sill, top.minH) },
     uDeco: { value: new THREE.Vector4(top.deco, top.head, top.reach, 0) },
     uStone: { value: linear(top.stone) },
@@ -584,4 +763,80 @@ export function createFacadeMaterial(style: FacadeStyle, seed: number, night: Fa
 export function facadeTexturesOf(mat: THREE.MeshStandardMaterial): THREE.Texture[] {
   const out = [mat.map, mat.normalMap, mat.roughnessMap, mat.emissiveMap, (mat.userData.facade as { glass?: THREE.Texture } | undefined)?.glass];
   return out.filter((t): t is THREE.Texture => !!t);
+}
+
+/**
+ * Light of the trim's own after dark, carried in the trim batch's per-vertex seed as `kind * 10000 + param` (no mesh or
+ * draw of its own): a landmark's crown floodlit from the roof it stands on (param: that roof in decimetres), warm on the
+ * stepped crown's stone and gold, cool white on the others' steel and slate; an aircraft beacon's slow red pulse (param:
+ * its phase in thousandths of a pulse); a plant room's louvres lit faintly from inside; glazing lit from inside (a
+ * lantern, a glass roof's steps, a roof monitor: param its strength in thousandths); a lamp's lens (porch, garage door).
+ */
+export const TRIM_GLOW = { warmFlood: 1, coolFlood: 2, beacon: 3, louvre: 4, glazing: 5, lamp: 6 } as const;
+export type TrimGlowKind = keyof typeof TRIM_GLOW;
+
+/** The trim seed of a glow of `kind` with its `param` (whole, 0 to 9999). */
+export function trimGlow(kind: TrimGlowKind, param = 0): number {
+  return TRIM_GLOW[kind] * 10000 + Math.max(0, Math.min(9999, Math.round(param)));
+}
+
+/** Seconds of one beacon's pulse: 2.6 to 3.4 by its phase, so no two blink in step for long. */
+export function beaconPeriod(phase: number): number {
+  return 2.6 + 0.8 * phase;
+}
+
+/** A beacon's light 0..1 at time `t` (s) and phase 0..1: a quick rise, a held flash, a slow fade, then dark. */
+export function beaconPulse(t: number, phase: number): number {
+  const p = beaconPeriod(phase);
+  const x = (t / p + phase) % 1;
+  const ss = (a: number, b: number, v: number) => {
+    const k = Math.min(1, Math.max(0, (v - a) / (b - a)));
+    return k * k * (3 - 2 * k);
+  };
+  return ss(0, 0.06, x) * (1 - ss(0.22, 0.45, x));
+}
+
+const TRIM_GLOW_GLSL = /* glsl */ `
+if (vTGlow > 0.5) {
+  float gk = floor((vTGlow + 0.5) / 10000.0);
+  float gp = vTGlow - gk * 10000.0;
+  vec3 gN = inverseTransformDirection(normal, viewMatrix);
+  vec3 g = vec3(0.0);
+  if (gk < 2.5) {
+    // Floodlights at the foot of the crown, aimed up its faces: strongest low, on the upright faces, none on the undersides.
+    float up = max(vTWorldY - gp * 0.1, 0.0);
+    float f = (0.3 + 0.7 * exp(-up / 12.0)) * clamp(1.0 - 0.55 * max(gN.y, 0.0) - max(-gN.y, 0.0), 0.0, 1.0);
+    g = diffuseColor.rgb * (gk < 1.5 ? vec3(1.0, 0.78, 0.5) : vec3(0.78, 0.88, 1.0)) * 2.6 * f;
+  } else if (gk < 3.5) {
+    float ph = gp * 0.001;
+    float x = fract(uGlowTime / (2.6 + 0.8 * ph) + ph);
+    float pulse = smoothstep(0.0, 0.06, x) * (1.0 - smoothstep(0.22, 0.45, x));
+    g = vec3(2.3, 0.1, 0.04) * (0.06 + pulse);
+  } else if (gk < 4.5) {
+    g = vec3(0.1, 0.13, 0.12);
+  } else if (gk < 5.5) {
+    g = vec3(1.0, 0.82, 0.58) * gp * 0.001;
+  } else {
+    g = vec3(1.6, 1.25, 0.8);
+  }
+  totalEmissiveRadiance += g * uGlowNight;
+}`;
+
+/** The trim's night light (TRIM_GLOW) on its material, after its other patches; `night` 0..1, `time` in seconds. */
+export function withTrimGlow<T extends THREE.Material>(mat: T, night: { value: number }, time: { value: number }): T {
+  const prev = mat.onBeforeCompile.bind(mat);
+  const prevKey = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    shader.uniforms.uGlowNight = night;
+    shader.uniforms.uGlowTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aSeed;\nflat varying float vTGlow;\nvarying float vTWorldY;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTGlow = aSeed;\nvTWorldY = (modelMatrix * vec4(transformed, 1.0)).y;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nflat varying float vTGlow;\nvarying float vTWorldY;\nuniform float uGlowNight;\nuniform float uGlowTime;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${TRIM_GLOW_GLSL}`);
+  };
+  mat.customProgramCacheKey = () => `${prevKey()}|gta7-trim-glow`;
+  return mat;
 }

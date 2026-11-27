@@ -8,6 +8,7 @@ import { hashInts, rectD, rectW, type Building, type Tier } from '../../world/la
 import { scaleRgb, type GeoBuilder, type RGB } from '../geo';
 import { clamp } from '../../core/math';
 import { FACADE_CELL } from '../textures';
+import { trimGlow } from './facadeShader';
 
 export type RooftopKind = 'hvac' | 'stair' | 'tank' | 'vent' | 'antenna' | 'garden' | 'plant' | 'monitor';
 
@@ -157,6 +158,38 @@ export function rooftopItems(b: Building, landmark = false): RooftopItem[] {
 
 const UVW = { kind: 'world' as const, scale: 3 };
 
+/** Roofs (m) from which an antenna's tip, and the roof's corners, carry aircraft beacons. */
+export const BEACON_ROOF = 70;
+
+/** A beacon's red lamp, 0.6 m across, its top at (x, top, z); `phase` 0..1 sets where its pulse is. */
+export function beaconLamp(g: GeoBuilder, x: number, top: number, z: number, phase: number): void {
+  const prev = g.seed;
+  g.seed = trimGlow('beacon', phase * 1000);
+  g.box(x - 0.3, top - 0.6, z - 0.3, x + 0.3, top, z + 0.3, { uv: UVW, color: [0.5, 0.06, 0.04] });
+  g.seed = prev;
+}
+
+/**
+ * Aircraft beacons on the two opposite corners of a tower's top roof (one over BEACON_ROOF that is not a landmark, which
+ * has its own), standing on the parapet; each pulses at its own phase. Returns the lamps' tops and phases.
+ */
+export function roofBeacons(g: GeoBuilder, b: Building): Array<[number, number, number, number]> {
+  if (b.roof === 'gable' || b.tiers.length === 0) return [];
+  const t = b.tiers[b.tiers.length - 1]!;
+  if (t.y1 < BEACON_ROOF) return [];
+  const flip = hashInts(b.id, 0xbea) % 2 === 0;
+  const out: Array<[number, number, number, number]> = [];
+  for (const s of [-1, 1]) {
+    const x = s < 0 ? t.minX + 0.4 : t.maxX - 0.4;
+    const z = (s < 0) === flip ? t.minZ + 0.4 : t.maxZ - 0.4;
+    const top = t.y1 + PARAPET_H + 0.75;
+    const phase = (hashInts(b.id, s + 2, 0xbeac) % 1000) / 1000;
+    beaconLamp(g, x, top, z, phase);
+    out.push([x, top, z, phase]);
+  }
+  return out;
+}
+
 function boxC(g: GeoBuilder, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, c: RGB): void {
   g.box(x0, y0, z0, x1, y1, z1, { uv: UVW, color: c });
 }
@@ -177,7 +210,8 @@ export function prism(g: GeoBuilder, cx: number, cz: number, r0: number, r1: num
   }
 }
 
-export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
+/** Draws a rooftop item; returns its beacon's top and phase when it carries one (an antenna on a roof over BEACON_ROOF). */
+export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): [number, number, number, number] | null {
   const s = it.seed;
   const grey: RGB = [0.6 + s * 0.12, 0.61 + s * 0.12, 0.62 + s * 0.1];
   const dark: RGB = [0.12, 0.13, 0.14];
@@ -237,6 +271,11 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
       boxC(g, cx - 0.35, y, cz - 0.35, cx + 0.35, y + 0.3, cz + 0.35, [0.4, 0.4, 0.42]);
       boxC(g, cx - 0.06, y + 0.3, cz - 0.06, cx + 0.06, it.y1, cz + 0.06, [0.75, 0.75, 0.76]);
       for (const k of [0.55, 0.8]) boxC(g, cx - 0.4, y + h * k, cz - 0.03, cx + 0.4, y + h * k + 0.06, cz + 0.03, [0.7, 0.7, 0.72]);
+      // On a roof over BEACON_ROOF an aircraft beacon at the mast's tip.
+      if (y >= BEACON_ROOF) {
+        beaconLamp(g, cx, it.y1 + 0.5, cz, s);
+        return [cx, it.y1 + 0.5, cz, s];
+      }
       break;
     }
     case 'plant': {
@@ -261,7 +300,10 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
         const bx = ax + ux * len;
         const bz = az + uz * len;
         const band = (y0: number, y1: number, k: number, c: RGB) => g.quad(ax + nx * k, y0, az + nz * k, bx + nx * k, y0, bz + nz * k, bx + nx * k, y1, bz + nz * k, ax + nx * k, y1, az + nz * k, [0, 0, 1, 0, 1, 1, 0, 1], c);
+        // The slots behind the blades, lit faintly from inside after dark.
+        g.seed = trimGlow('louvre');
         band(l0, l1, 1, [0.07, 0.075, 0.08]);
+        g.seed = 0;
         for (let k = 0; k < blades; k++) {
           const by = l0 + ((l1 - l0) * (k + 0.5)) / blades;
           band(by - 0.08, by + 0.08, 2, [0.42, 0.43, 0.44]);
@@ -278,6 +320,8 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
       const g0 = y + 0.45;
       const g1 = it.y1 - 0.3;
       const pane: RGB = [0.08, 0.11, 0.14];
+      // The shed's working lights seen dimly through the glazing after dark.
+      g.seed = trimGlow('glazing', 120);
       if (along) {
         g.quad(it.minX + 0.3, g0, it.maxZ + 0.02, it.maxX - 0.3, g0, it.maxZ + 0.02, it.maxX - 0.3, g1, it.maxZ + 0.02, it.minX + 0.3, g1, it.maxZ + 0.02, [0, 0, 1, 0, 1, 1, 0, 1], pane);
         g.quad(it.maxX - 0.3, g0, it.minZ - 0.02, it.minX + 0.3, g0, it.minZ - 0.02, it.minX + 0.3, g1, it.minZ - 0.02, it.maxX - 0.3, g1, it.minZ - 0.02, [0, 0, 1, 0, 1, 1, 0, 1], pane);
@@ -285,6 +329,7 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
         g.quad(it.maxX + 0.02, g0, it.maxZ - 0.3, it.maxX + 0.02, g0, it.minZ + 0.3, it.maxX + 0.02, g1, it.minZ + 0.3, it.maxX + 0.02, g1, it.maxZ - 0.3, [0, 0, 1, 0, 1, 1, 0, 1], pane);
         g.quad(it.minX - 0.02, g0, it.minZ + 0.3, it.minX - 0.02, g0, it.maxZ - 0.3, it.minX - 0.02, g1, it.maxZ - 0.3, it.minX - 0.02, g1, it.minZ + 0.3, [0, 0, 1, 0, 1, 1, 0, 1], pane);
       }
+      g.seed = 0;
       break;
     }
     case 'garden': {
@@ -301,4 +346,5 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
       break;
     }
   }
+  return null;
 }

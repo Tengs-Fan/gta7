@@ -14,6 +14,8 @@ export interface CityMaterials {
 }
 
 export interface NightUniforms {
+  /** How dark it is, 0 by day to 1 at night (the scene's night factor). */
+  night: { value: number };
   occupancy: { value: number };
   shopOccupancy: { value: number };
   time: { value: number };

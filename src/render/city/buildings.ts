@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { clamp, clamp01 } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { attractionOf } from '../../world/attractions';
-import { CURB_H } from '../../world/constants';
+import { CURB_H, SIDEWALK_W } from '../../world/constants';
 import {
   SPECIALS, blockOf, hashInts, rectD, rectW,
   type Block, type Building, type FacadeStyle, type Side, type Tier,
@@ -12,9 +12,10 @@ import {
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
 import { balconies, facadeRelief, fireEscape, houseShutters, trimColors } from '../cityArchitecture';
 import { drawLandmark, landmarkTowers } from './landmarks';
-import { COPING_H, PARAPET_H, drawRooftopItem, parapetThickness, rooftopItems } from './rooftops';
+import { COPING_H, PARAPET_H, drawRooftopItem, parapetThickness, roofBeacons, rooftopItems } from './rooftops';
+import { CityLights, type CityHalo, type CityLightClass, type CityPool } from '../lightSprites';
 import { createStorefrontMaterial, frontKey, storefrontPlan, type AwningStyle } from './storefronts';
-import { DECOR_PROGRAM, NIGHT_HASH, createFacadeMaterial, facadeTexturesOf, withBuildingFog } from './facadeShader';
+import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, trimGlow, withBuildingFog, withTrimGlow } from './facadeShader';
 import {
   CELLS, CELL_DESIGN, DOOR_OPENING, DOOR_U, FACADE_LOOK, LOBBY_GLASS, FACADE_CELL, FACADE_COLS, FACADE_ROWS, HOUSE_SILL, SHOP_AWNING_TOP, SHOP_FASCIA_FRAC, SHOPS, SWATCHES,
   BANK_STEP_TOP, facadeSeed, signTexture, storefrontAtlas, storefrontUv, swatchUv, type DoorOpening,
@@ -58,8 +59,8 @@ export function occupancy(hours: number): number {
 const OCCUPANCY_KEYS: ReadonlyArray<readonly [number, number]> = [
   [7.5, 0],
   [17, 0],
-  [18, 0.6],
-  [20, 0.6],
+  [18, PEAK_OCCUPANCY],
+  [20, PEAK_OCCUPANCY],
   [27, 0.15],
   [29.5, 0.15],
   [30.5, 0.3],
@@ -98,6 +99,39 @@ const FRONT_FRAG_MAIN = /* glsl */ `
   else if (cls < 2.5) on = step(sd, uOccupancy * 1.3);
   totalEmissiveRadiance *= on;
 }`;
+
+/**
+ * The city's fixed night lights as the buildings are laid: lamp lenses go in the trim (`relief`, lit by its glow), their
+ * halos and the light they and the lit frontages lay on the ground go to CityLights (High).
+ */
+interface NightLights {
+  relief: GeoBuilder;
+  halos: CityHalo[];
+  pools: CityPool[];
+}
+
+/** Light on the ground before a lit frontage of each class, at its wall (linear, added). */
+const POOL_COLOR: Readonly<Record<Exclude<CityLightClass, 'beacon'>, readonly [number, number, number]>> = {
+  shop: [0.3, 0.2, 0.11],
+  lobby: [0.2, 0.19, 0.16],
+  home: [0.13, 0.085, 0.045],
+  lamp: [0.26, 0.17, 0.08],
+  porch: [0.28, 0.18, 0.09],
+};
+/** A beacon's halo: red, 3 m across, pulsing with its lamp. */
+const BEACON_HALO = { size: 3, color: [1.9, 0.07, 0.03] as const };
+
+/** A lamp's lens in the trim, `w` by `h` m on a wall (normal nx, nz) centred at (x, y, z), standing `out` m proud, lit after dark. */
+function lampLens(lights: NightLights, x: number, y: number, z: number, nx: number, nz: number, w: number, h: number, out: number): void {
+  const g = lights.relief;
+  g.seed = trimGlow('lamp');
+  // From 1 cm inside the wall, so its back face is hidden in it rather than on its plane.
+  const c = (out - 0.01) / 2;
+  const ax = Math.abs(nz) * (w / 2) + Math.abs(nx) * (out + 0.01) / 2;
+  const az = Math.abs(nx) * (w / 2) + Math.abs(nz) * (out + 0.01) / 2;
+  g.box(x + nx * c - ax, y - h / 2, z + nz * c - az, x + nx * c + ax, y + h / 2, z + nz * c + az, { uv: TRIM_UV, color: [0.9, 0.85, 0.7], bottom: true });
+  g.seed = 0;
+}
 
 /** One wall of a ground tier, walked like GeoBuilder.box so the facade UVs stay continuous round the corners. */
 interface TierWall {
@@ -253,11 +287,13 @@ export function buildBuildings(view: CityView): void {
   const roofs = new GeoBuilder(true);
   const front = new GeoBuilder(true, true);
   const decor = new GeoBuilder(true);
-  const relief = new GeoBuilder(true);
+  // Seeded: the trim's own light after dark (TRIM_GLOW), 0 where it has none.
+  const relief = new GeoBuilder(true, true);
   const rng = new Rng(4242);
   const farmhouses = new Set(layout.country.farms.farmsteads.map((f) => f.house));
   const landmarks = new Map(landmarkTowers(layout).map((l) => [l.id, l]));
   const atlas = storefrontAtlas();
+  const lights: NightLights = { relief, halos: [], pools: [] };
   view.storefronts.clear();
   for (const f of storefrontPlan(layout)) view.storefronts.set(frontKey(f.building, f.side, f.index), f);
 
@@ -300,7 +336,7 @@ export function buildBuildings(view: CityView): void {
       const tcell = FACADE_CELL[style];
       tg.seed = facadeSeed(t.y1, stone ? everyBay(night) : night);
       const uv = { kind: 'facade' as const, w: tcell.w * FACADE_COLS, h: tcell.h * FACADE_ROWS, offU, offV, baseY };
-      if (t === b.tiers[0] && block && street.size > 0) groundTier(view, tg, front, decor, relief, b, block, t, street, uv, tc, style);
+      if (t === b.tiers[0] && block && street.size > 0) groundTier(view, tg, front, decor, relief, b, block, t, street, uv, tc, style, lights);
       else tg.box(t.minX, t.y0, t.minZ, t.maxX, t.y1, t.maxZ, { uv, color: tc, top: false });
       facadeRelief(relief, b, t, baseY, tc, style);
       const plainSides = plainStreetSides(b);
@@ -340,15 +376,35 @@ export function buildBuildings(view: CityView): void {
       }
     }
     const lm = landmarks.get(b.id);
-    if (lm) drawLandmark(gb, relief, b, lm, { kind: 'facade', w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU, offV, baseY }, color, night);
-    else for (const it of rooftopItems(b)) drawRooftopItem(relief, it);
+    const beacons = lm ? drawLandmark(gb, relief, b, lm, { kind: 'facade', w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU, offV, baseY }, color, night) : roofBeacons(relief, b);
+    if (!lm) for (const it of rooftopItems(b)) {
+      const tip = drawRooftopItem(relief, it);
+      if (tip) beacons.push(tip);
+    }
+    for (const [x, y, z, phase] of beacons) lights.halos.push({ cls: 'beacon', x, y: y - 0.3, z, size: BEACON_HALO.size, seed: phase, color: BEACON_HALO.color });
     if (b.sign) addSign(view, b, b.sign.text, b.sign.color, b.sign.side);
   }
 
+  // A lamp over each garage's door (the header's face, 4.65 m up), lit all night, its light on the apron.
+  for (const g of layout.garages) {
+    const r = g.rect;
+    const n = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[g.side] as [number, number];
+    const x = g.side === 'E' ? r.maxX : g.side === 'W' ? r.minX : (r.minX + r.maxX) / 2;
+    const z = g.side === 'S' ? r.maxZ : g.side === 'N' ? r.minZ : (r.minZ + r.maxZ) / 2;
+    const w = g.side === 'N' || g.side === 'S' ? r.maxX - r.minX : r.maxZ - r.minZ;
+    lampLens(lights, x, 4.65, z, n[0], n[1], 0.5, 0.2, 0.14);
+    lights.halos.push({ cls: 'lamp', x: x + n[0] * 0.3, y: 4.62, z: z + n[1] * 0.3, size: 1.2, seed: 0, color: [0.85, 0.88, 0.95] });
+    lights.pools.push({ cls: 'lamp', x, y: view.world.groundHeight(x + n[0] * 2, z + n[1] * 2) + 0.03, z, nx: n[0], nz: n[1], w: w + 2, reach: 6, seed: 0, color: [0.22, 0.23, 0.25] });
+  }
   const nu = view.nightU;
   const bu = view.buildingU;
+  const cityLights = new CityLights(lights.halos, lights.pools, nu);
+  view.cityLights = cityLights;
+  view.group.add(cityLights.group);
+  // The stepped landmark's setbacks are the only walls whose roof stands over every tier's roof in the city: those are floodlit.
+  const flood = Math.max(...layout.buildings.flatMap((b) => b.tiers.map((t) => t.y1))) + 0.3;
   STYLES.forEach((style, i) => {
-    const mat = createFacadeMaterial(style, 100 + i, nu, bu);
+    const mat = createFacadeMaterial(style, 100 + i, nu, bu, flood);
     view.materials.facades.set(style, mat);
     const geo = builders.get(style)!.build();
     if (geo.getAttribute('position').count > 0) view.add(geo, mat, { shadow: true, name: `facade-${style}` });
@@ -373,7 +429,7 @@ export function buildBuildings(view: CityView): void {
   reliefMat.map = null;
   reliefMat.vertexColors = true;
   reliefMat.roughness = 0.78;
-  withBuildingFog(reliefMat, 'gta7-building-trim', bu);
+  withTrimGlow(withBuildingFog(reliefMat, 'gta7-building-trim', bu), nu.night, nu.time);
   view.add(relief.build(), reliefMat, { shadow: true, name: 'architectural-trim' });
 }
 
@@ -382,7 +438,7 @@ export function buildBuildings(view: CityView): void {
  * ground floor and the band below becomes shop, lobby, house or loading-bay frontage; the other
  * walls stay full height.
  */
-function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: GeoBuilder, relief: GeoBuilder, b: Building, block: Block, t: Tier, street: Set<Side>, uv: UvMode, color: RGB, style: FacadeStyle): void {
+function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: GeoBuilder, relief: GeoBuilder, b: Building, block: Block, t: Tier, street: Set<Side>, uv: UvMode, color: RGB, style: FacadeStyle, lights: NightLights): void {
   const w = t.maxX - t.minX;
   const d = t.maxZ - t.minZ;
   const lot = block.lot;
@@ -406,7 +462,7 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
     }
     gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, top, t.y1, uv, color, wl.u);
     const main = wl.side === entrance;
-    const edges = frontage(view, front, decor, b, wl, t.y0, top, color, main, main && poi ? poi : null);
+    const edges = frontage(view, front, decor, b, wl, t.y0, top, color, main, main && poi ? poi : null, lights);
     if (piers) for (const e of edges.slice(1, -1)) pilaster(relief, wl, e, t.y0, top, trim);
   }
   // A pier on every corner of the band that turns onto a street wall, clasping the corner as the piers above do.
@@ -515,7 +571,7 @@ function entranceSide(b: Building, block: Block, walls: TierWall[]): Side {
  * their awnings, canopies and porches; returns the quads' edges along the wall. The entrance wall's
  * door stands in front of `marker` (a special's POI) or in the middle of the wall.
  */
-function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Building, wl: TierWall, y0: number, y1: number, wallColor: RGB, entrance: boolean, marker: { x: number; z: number } | null): number[] {
+function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Building, wl: TierWall, y0: number, y1: number, wallColor: RGB, entrance: boolean, marker: { x: number; z: number } | null, lights: NightLights): number[] {
   const len = Math.hypot(wl.x1 - wl.x0, wl.z1 - wl.z0);
   const ux = (wl.x1 - wl.x0) / len;
   const uz = (wl.z1 - wl.z0) / len;
@@ -552,8 +608,9 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
           const display = storefrontUv(PAWN, SHOP_FASCIA_FRAC, 1);
           front.seed = seed(FRONT_LAMP);
           const flip = door && split.mirror;
-          frontQuad(front, ax, az, bx, bz, y0, fascia, flip ? mirrored(display) : display, flip, WHITE, DOOR_OPENING[PAWN], { w: CELL_DESIGN.shop.w, h: CELL_DESIGN.shop.h * (1 - SHOP_FASCIA_FRAC) });
+          const gunDoor = frontQuad(front, ax, az, bx, bz, y0, fascia, flip ? mirrored(display) : display, flip, WHITE, DOOR_OPENING[PAWN], { w: CELL_DESIGN.shop.w, h: CELL_DESIGN.shop.h * (1 - SHOP_FASCIA_FRAC) });
           quadUv(front, ax, az, bx, bz, fascia, y1, swatchUv(SWATCHES.gunFascia), WHITE);
+          frontLight(lights, 'lamp', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, front.seed, gunDoor);
           continue;
         }
         const plan = view.storefronts.get(frontKey(b.id, wl.side, i));
@@ -577,14 +634,14 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         cls = FRONT_HOME;
         tint = wallColor;
         // Hollister Farm's farmhouse wears a farmhouse porch across its front instead (render/city/attractions.ts).
-        if (door && b.id !== attractionOf(view.world.layout, 'farm').anchors.house) porch(decor, ax, az, ux, uz, doorAlong, y0, b);
+        if (door && b.id !== attractionOf(view.world.layout, 'farm').anchors.house) porch(decor, ax, az, ux, uz, doorAlong, y0, b, lights, seed(FRONT_HOME));
         break;
       }
       case 'loading':
       default:
         cell = CELLS.rollup;
         cls = FRONT_LAMP;
-        hood(decor, ax, az, bx, bz, ux, uz, y0, y1);
+        hood(decor, ax, az, bx, bz, ux, uz, y0, y1, lights);
         break;
     }
     front.seed = seed(cls);
@@ -592,9 +649,45 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
     // quad is mirrored when that brings its door to its spot.
     const flip = door ? split.mirror : ((LOBBY_GLASS as readonly number[]).includes(cell) || cell === CELLS.houseWindows) && i % 2 === 1;
     const uv = storefrontUv(cell);
-    frontQuad(front, ax, az, bx, bz, y0, y1, flip ? mirrored(uv) : uv, flip, tint, DOOR_OPENING[cell], cellDesign(cell));
+    const doorway = frontQuad(front, ax, az, bx, bz, y0, y1, flip ? mirrored(uv) : uv, flip, tint, DOOR_OPENING[cell], cellDesign(cell));
+    const kind: CityLightClass = cls === FRONT_SHOP ? 'shop' : cls === FRONT_LOBBY ? 'lobby' : cls === FRONT_HOME ? 'home' : 'lamp';
+    // A house's door has its porch lamp instead; a loading bay its lamp under the hood (hood).
+    frontLight(lights, kind, POOL_COLOR[kind], ax, az, bx, bz, y0, ux, uz, wl.gap, front.seed, cls === FRONT_HOME || cls === FRONT_LAMP ? null : doorway);
   }
   return split.edges;
+}
+
+/** A doorway as frontQuad drew it: the middle of its opening on the wall's plane, its width, the soffit's height and depth. */
+interface Doorway {
+  x: number;
+  z: number;
+  w: number;
+  top: number;
+  depth: number;
+}
+
+/**
+ * The light of a lit frontage quad from (ax, az) to (bx, bz) on the ground before it (fading over 3 m, or 2 m before a
+ * house's windows, short of the kerb), and in its doorway a lamp in the soffit with its halo and a pool on the threshold
+ * and the pavement; each goes off with the frontage (`seed`, as FRONT_FRAG_MAIN's).
+ */
+function frontLight(lights: NightLights, cls: Exclude<CityLightClass, 'beacon' | 'porch'>, color: readonly [number, number, number], ax: number, az: number, bx: number, bz: number, y0: number, ux: number, uz: number, gap: number, seed: number, doorway: Doorway | null): void {
+  const nx = -uz;
+  const nz = ux;
+  const sd = seed - Math.floor(seed);
+  const seg = Math.hypot(bx - ax, bz - az);
+  const reach = Math.min(cls === 'home' ? 2 : 3, gap + SIDEWALK_W - 0.4);
+  lights.pools.push({ cls, x: (ax + bx) / 2, y: y0 + 0.03, z: (az + bz) / 2, nx, nz, w: seg - 0.3, reach, seed: sd, color });
+  if (!doorway) return;
+  lights.relief.seed = trimGlow('lamp');
+  const lx = doorway.x - nx * doorway.depth * 0.5;
+  const lz = doorway.z - nz * doorway.depth * 0.5;
+  // Within the recess, clear of the wall's plane.
+  const r = Math.min(0.12, doorway.depth * 0.4);
+  lights.relief.box(lx - r, doorway.top - 0.05, lz - r, lx + r, doorway.top - 0.01, lz + r, { uv: TRIM_UV, color: [0.9, 0.85, 0.7], bottom: true });
+  lights.relief.seed = 0;
+  lights.halos.push({ cls, x: lx, y: doorway.top - 0.12, z: lz, size: 0.55, seed: sd, color: [0.75, 0.55, 0.3] });
+  lights.pools.push({ cls, x: doorway.x - nx * doorway.depth, y: y0 + 0.035, z: doorway.z - nz * doorway.depth, nx, nz, w: doorway.w + 0.3, reach: doorway.depth + 1.6, seed: sd, color: [0.2, 0.14, 0.07] });
 }
 
 /** The frontage (width, height in metres) an atlas cell is drawn for. */
@@ -610,10 +703,10 @@ function cellDesign(cell: number): { w: number; h: number } {
  * a soffit over it and a threshold under it, each taking the cell's colour just outside the doorway. `design` is the
  * part of the cell the quad shows, in metres as drawn; `mirror` says the quad's uv run the other way.
  */
-function frontQuad(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, y0: number, y1: number, uv: readonly [number, number, number, number], mirror: boolean, color: RGB, opening: DoorOpening | undefined, design: { w: number; h: number }): void {
+function frontQuad(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, y0: number, y1: number, uv: readonly [number, number, number, number], mirror: boolean, color: RGB, opening: DoorOpening | undefined, design: { w: number; h: number }): Doorway | null {
   if (!opening) {
     quadUv(g, ax, az, bx, bz, y0, y1, uv, color);
-    return;
+    return null;
   }
   const seg = Math.hypot(bx - ax, bz - az);
   const ux = (bx - ax) / seg;
@@ -656,6 +749,8 @@ function frontQuad(g: GeoBuilder, ax: number, az: number, bx: number, bz: number
   const vt = V(h0 > 0 ? h0 - out : 0.01);
   const lift = h0 > 0 ? 0 : 0.006;
   quad(P(s0, h0 + lift, 0), P(s1, h0 + lift, 0), P(s1, h0 + lift, d), P(s0, h0 + lift, d), [U(s0), vt, U(s1), vt, U(s1), vt, U(s0), vt]);
+  const [mx, , mz] = P((s0 + s1) / 2, 0, 0);
+  return { x: mx, z: mz, w: s1 - s0, top: y0 + h1, depth: d };
 }
 
 /** Awning depth (m) out from the wall over a frontage whose wall stands `gap` m from its lot edge. */
@@ -780,7 +875,7 @@ function steps(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, ux
 }
 
 /** Porch deck, a step, two posts and a small roof in front of a house door `along` metres from (ax, az). */
-function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, along: number, y0: number, b: Building): void {
+function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, along: number, y0: number, b: Building, lights: NightLights, seed: number): void {
   const nx = -uz;
   const nz = ux;
   const cx = ax + ux * along;
@@ -804,10 +899,19 @@ function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, al
   }
   [sx, sz] = span(deckW + 0.4, deckD + 0.25);
   boxAround(g, cx + nx * ((deckD + 0.25) / 2), cz + nz * ((deckD + 0.25) / 2), sx, sz, roofY, roofY + 0.14, roofCol);
+  // A lamp on the wall beside the door, lit after dark in most houses (fewer after midnight), its light on the deck and
+  // the path.
+  const side = hashInts(b.id, 0x9071) % 2 === 0 ? -1 : 1;
+  const lx = cx + ux * side * 0.85;
+  const lz = cz + uz * side * 0.85;
+  const sd = seed - Math.floor(seed);
+  lampLens(lights, lx, y0 + 2.2, lz, nx, nz, 0.16, 0.26, 0.14);
+  lights.halos.push({ cls: 'porch', x: lx + nx * 0.2, y: y0 + 2.2, z: lz + nz * 0.2, size: 0.8, seed: sd, color: [0.9, 0.6, 0.3] });
+  lights.pools.push({ cls: 'porch', x: cx, y: deckTop + 0.02, z: cz, nx, nz, w: 3.2, reach: deckD + 2.4, seed: sd, color: POOL_COLOR.porch });
 }
 
 /** A sheet-metal hood over a loading-bay door. */
-function hood(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, ux: number, uz: number, y0: number, y1: number): void {
+function hood(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, ux: number, uz: number, y0: number, y1: number, lights: NightLights): void {
   const nx = -uz;
   const nz = ux;
   const len = Math.hypot(bx - ax, bz - az);
@@ -819,6 +923,9 @@ function hood(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, ux:
   const y = y0 + (y1 - y0) * (1 - 0.45 / CELL_DESIGN.rollup.h);
   const w = c1 - c0;
   boxAround(g, mx + nx * 0.3, mz + nz * 0.3, Math.abs(ux) * w + Math.abs(nx) * 0.6, Math.abs(uz) * w + Math.abs(nz) * 0.6, y, y + 0.12, [0.3, 0.32, 0.34]);
+  // Its lamp on the wall under it, lit all night.
+  lampLens(lights, mx, y - 0.2, mz, nx, nz, 0.4, 0.18, 0.12);
+  lights.halos.push({ cls: 'lamp', x: mx + nx * 0.25, y: y - 0.2, z: mz + nz * 0.25, size: 1.0, seed: 0, color: [0.95, 0.62, 0.25] });
 }
 
 /** Lap boards (m) of a house's gable end, and how far the foot of each stands out over the board below. */

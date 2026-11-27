@@ -267,7 +267,9 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
           const x = p.getX(i);
           const z = p.getZ(i);
           n++;
-          if (!inside(x, z, margin) && bad.length < 5) bad.push(`${m.name} ${x.toFixed(2)},${z.toFixed(2)}`);
+          // The lamps over the garages' doors are in the trim, on the garages' fronts.
+          const garage = W.layout.garages.some((g) => x >= g.rect.minX - margin && x <= g.rect.maxX + margin && z >= g.rect.minZ - margin && z <= g.rect.maxZ + margin);
+          if (!inside(x, z, margin) && !garage && bad.length < 5) bad.push(`${m.name} ${x.toFixed(2)},${z.toFixed(2)}`);
           if (onRoad(x, z) && bad.length < 5) bad.push(`${m.name} on road ${x.toFixed(2)},${z.toFixed(2)}`);
         }
       }
@@ -368,7 +370,8 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
       const xs = high.map((h) => h[0]);
       const zs = high.map((h) => h[1]);
       const width = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
-      expect(width / base, `landmark ${l.kind}`).toBeLessThanOrEqual(l.taper90 + 0.02);
+      // A beacon's lamp (0.6 m) round the tip of a mast is allowed for.
+      expect(width, `landmark ${l.kind}`).toBeLessThanOrEqual(l.taper90 * base + 0.65);
     }
   });
 

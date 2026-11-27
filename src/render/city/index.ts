@@ -11,6 +11,7 @@ import { buildBuildings, buildingTextures, occupancy, shopOccupancy } from './bu
 import type { BuildingUniforms } from './facadeShader';
 import type { ShopFrontage } from './storefronts';
 import type { QualityTier } from '../quality';
+import type { CityLights } from '../lightSprites';
 import { buildGround } from './ground';
 import { buildRoads } from './roads';
 import { buildCoast } from './coast';
@@ -31,7 +32,7 @@ export class CityView {
   readonly entrances = new Map<number, Entrance>();
   /** The design of every shop frontage, by frontKey(building, side, quad). */
   readonly storefronts = new Map<string, ShopFrontage>();
-  readonly nightU: NightUniforms = { occupancy: { value: 0 }, shopOccupancy: { value: 0 }, time: { value: 0 } };
+  readonly nightU: NightUniforms = { night: { value: 0 }, occupancy: { value: 0 }, shopOccupancy: { value: 0 }, time: { value: 0 } };
   /** Tier switches of the building shading (uniforms: no program changes). */
   readonly buildingU: BuildingUniforms = { parallax: { value: 1 }, skyline: { value: 1 } };
   readonly visibility = new StaticVisibility();
@@ -41,6 +42,8 @@ export class CityView {
   readonly ground: GroundSurfaces;
   /** The SAN AZURA letters and the viewpoints' dressing. */
   readonly hillSign: HillSign;
+  /** The fixed night lights' halos and pools (buildings.ts), drawn on High only. */
+  cityLights: CityLights | null = null;
   private readonly softwareMeshes: CulledStaticMesh[] = [];
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
@@ -124,10 +127,12 @@ export class CityView {
     }
     this.buildingU.parallax.value = !software && tier !== 'low' ? 1 : 0;
     this.buildingU.skyline.value = software ? 0 : 1;
+    if (this.cityLights) this.cityLights.group.visible = !software && tier === 'high';
   }
 
   /** Night factor 0..1, the time of day in hours (lit windows and shops) and the render time in seconds (TV flicker). */
   update(night: number, hours: number, time: number): void {
+    this.nightU.night.value = night;
     this.nightU.occupancy.value = occupancy(hours);
     this.nightU.shopOccupancy.value = shopOccupancy(hours);
     // Wrapped daily: float precision stays fine for the flicker, and it jumps once a day at most.
