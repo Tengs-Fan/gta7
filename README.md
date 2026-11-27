@@ -209,7 +209,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   Headlights come on by themselves in the dark (and under dark skies), and L, or B on a gamepad, switches a vehicle's lamps on or off: on by day they show as running lights, and each vehicle keeps its switch when you get out and back in.
   At night headlights light the road ahead the way a lamp does, adding the same light to a dark county road and to lamp-lit asphalt, so a car's beam under a street lamp reads as lit road, not as a light shining at you.
   Cars wade through the surf off the beach but sink in deep water, where the people in them swim out or drown, and Azura Pier and the Marina deck can be driven onto, and off.
-  Six stunt ramps pay stunt bonuses, doubled for the first jump off each one; the sixth is a hay-bale kicker on Hollister Farm's lane, which throws you down the aisle through the corn.
+  Six stunt ramps each pay a unique stunt bonus once, for the first clean jump off it (a jump again shows its distance and air time and pays nothing); the sixth is a hay-bale kicker on Hollister Farm's lane, which throws you down the aisle through the corn.
   Corn falls flat under the bumper and only takes a little speed off a car.
   Drive off Azura Point's cliffs and the car sails into the bay and sinks; jump off on foot from more than 8 m up and you come up swimming with a CLIFF DIVE bonus of $100, once a game day.
   The bikes lean into turns, the sport bike pulls wheelies, a hard crash throws the rider off, and bikes ride in traffic, park in the bays and can be stolen like cars.
@@ -230,17 +230,18 @@ To play with friends on your network, run the optional multiplayer server (see [
   Officers arrest you when they reach you on foot while you are not running, or beside your car once it has stopped, and from two stars they shoot on sight (at any level once you attack one of them); a DISPATCH line on the HUD narrates the chase.
   From three stars the police also set up roadblocks ahead of you with spike strips; burst tyres slow you down and make the car slide.
   To lose them, break line of sight (behind buildings, or, from officers chasing you on foot, over the crest of Hillcrest Green's hill) and get out of the red search area on the radar (or hide inside it for longer) until the evade bar fills, or pay a Spray Shack $100 a star for a respray, if the police don't see you drive in.
+  Losing three stars or more pays $500 a star ("You lost the cops. Getaway: $1,500."), for stars your own crimes earned outside a mission: not for a chase a mission ran during or pinned stars on, not for one COPMAGNET or the debug tools began or raised, and not for a respray, a bust or a death.
   In Hollister Farm's corn maze, and in the corn and the sunflowers of Las Lomas County's farms, officers spot you only within 10 m and the helicopter only from almost overhead, and in a farm's barn it can't see you at all; a car drags through the tall crops, and a cow you hit slows it hard.
-  BUSTED costs bail ($100 plus $150 a star) and, from two stars, your guns; WASTED costs a hospital bill ($100 plus $100 a star) and your armor.
+  BUSTED costs bail ($100 plus $150 a star) and, from two stars, your guns (unless you have vigilante level 5); WASTED costs a hospital bill ($100 plus $100 a star) and your armor.
 - **Story.** You are Kai Navarro, just out after six years inside, and a new game opens with a call from Mama Lou.
   Twelve missions in two chapters. Chapter 1: Wheels, Hot Delivery and Repo Man for Lou, then Loose Lips, Heatwave and The Big Score for Dex Moreau, the last a raid on the First Azura Bank with a getaway to the Marina; Hot Delivery, Repo Man and Heatwave pit you against the Tiburones.
   The Big Score ends with CHAPTER 1 COMPLETE and a pointer to Vera Salgado, who has work at Hotel Salgado in Southgate (the lime V on the map).
   Chapter 2 for Vera: Shadow Play (tail a courier without being seen), Room Service (hold the hotel against three waves), Showroom Condition (steal a yellow Nightjar GT; under 70% condition pays half), Off the Road (ram two cars off the road), Rush Hour (a timed four-stop pickup) and Last Call (a 3-star finale: lose the cops), paying $7,000 to $15,000.
   The contacts are the pink L, the teal D and, once The Big Score is done, the lime V on the radar, shown while they have a job for you; a failed mission can be retried with E within 20 seconds, or later from the pause menu, on foot or in a vehicle, as long as you are not wanted or on a rampage; Heatwave and The Big Score have checkpoints.
 - **Phone.** Tab (D-pad right) opens the phone: contacts call when they have work and route your GPS to them (a call never starts a mission by itself; walk into the marker and press E), Texts keep mission rewards and payouts, and Azura Cab picks you up and drives you to your map waypoint for a small fare (refused while wanted, in a vehicle or during a mission; press F to get out early at no charge).
-- **Properties.** Buy the garage across the street from the safehouse ($15,000; stores 4 cars with their paint and upgrades) and the Pier Arcade ($25,000; $500 a game day, up to 7 days, collected at the safehouse). Azura Customs (east Midtown, purple C) sells engine, brakes and tyre upgrades and paint; upgrades stay with the car, and through saves only for cars stored in the garage.
+- **Properties.** Buy the garage across the street from the safehouse ($15,000; stores 4 cars with their paint and upgrades) and the Pier Arcade ($10,000; $1,500 a game day, which pays it back in under three hours of play, up to 5 days held, collected at the safehouse; the hours skipped in hospital or a cell earn nothing). Azura Customs (east Midtown, purple C) sells engine, brakes and tyre upgrades and paint; upgrades stay with the car, and through saves only for cars stored in the garage.
 - **Side content.** Taxi fares in an Azura Cab: steal one and people at the curb wave you down, even with the star the theft gets you (pull up beside them; they get in and tell you where to), or stop and press T for a fare across town.
-  Vigilante jobs in a police vehicle (press T), paramedic jobs in an ambulance (San Azura General) and firefighter jobs in the fire truck (SAFD Station 1 by SAPD Central; hold fire to use the water cannon), both with levels, Azura Express courier runs from First Azura Bank in any car or on a bike (press T there), Lou's export list at her garage (ship 8 listed cars at the docks crane), a $5 ride on AzuraLink (E at the foot of a station's stairs waits for the train, whose sign counts down to it; the camera rides beside the train, and F skips to the far station), three gang rampages, twenty hidden packages ($25,000 for finding them all), forty pumpkins to smash at Hollister Farm ($2,000 for the set), twenty scarecrows to knock down across Las Lomas County's farms ($3,000 for the set), cows to tip at night (E beside a sleeping one between 21:00 and 05:00; they are all back on their feet at 06:00), twelve epitaphs to read at Eternal Palms Cemetery (E at a glinting headstone), unique stunt jumps, health, armor and weapon pickups, and two Bang Bang Guns stores (from the Pistol at $250 to the Rocket Launcher at $8,000, Body Armor $300, First Aid $80).
+  Vigilante jobs in a police vehicle (press T), paramedic jobs in an ambulance (San Azura General) and firefighter jobs in the fire truck (SAFD Station 1 by SAPD Central; hold fire to use the water cannon), each with levels and a lasting perk at level 5: vigilante, a bust no longer takes your guns; paramedic, 150 maximum health; firefighter, fire no longer hurts you (announced when earned and listed in STATS), Azura Express courier runs from First Azura Bank in any car or on a bike (press T there), Lou's export list at her garage (ship 8 listed cars at the docks crane), a $5 ride on AzuraLink (E at the foot of a station's stairs waits for the train, whose sign counts down to it; the camera rides beside the train, and F skips to the far station), three gang rampages, twenty hidden packages ($25,000 for finding them all), forty pumpkins to smash at Hollister Farm ($2,000 for the set), twenty scarecrows to knock down across Las Lomas County's farms ($3,000 for the set), cows to tip at night (E beside a sleeping one between 21:00 and 05:00; they are all back on their feet at 06:00), twelve epitaphs to read at Eternal Palms Cemetery (E at a glinting headstone), unique stunt jumps, health, armor and weapon pickups, and two Bang Bang Guns stores (from the Pistol at $250 to the Rocket Launcher at $8,000, Body Armor $300, First Aid $80).
 - **Radio and sound.** In a vehicle, ten stations play endless music generated live, up the dial: NEON DRIVE 88.7 (synthwave), VELVET 89.9 (lounge and bossa nova), DOCKSIDE DUB 92.3 (dub), 月光電台 95.3 (city pop, with a late-night Mandarin DJ), PULSE 96.1 (house), COYOTE 97.7 (outlaw country), WIPEOUT 99.5 (surf rock), BOOM BAP 101.3 (hip-hop), BREAKNECK 102.7 (drum and bass) and PIXEL 103.9 (chiptune), each with its own DJ: Lazer Lacey, Simone Satin, Captain Reverb, 小月 and her producer 阿凱, Kiki and Tom-Tom, Earl Tumbleweed, Tad Tubular, Vinyl Vic, MC Velocity and Player Two.
   月光電台 is Moonlight Radio: the HUD shows its name, tag and songs in Traditional Chinese, in a subset of Noto Sans CJK TC that ships with the game, and 小月 keeps the night owls of San Azura company in Mandarin.
   Each station rotates six named hits by its own fictional artists between endless deep cuts, and the HUD names the song on air under the station.
@@ -260,7 +261,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   A card above the radar gives the bearing and distance to the same place: a panel for your waypoint, a mission's or a job's next stop (only the way and the distance while the objective line at the bottom names the place), and plain text for the contact who has work.
   A new player, who has passed no mission yet, is also told at the bottom of the screen where the story starts ("Mama Lou has work: follow the route to the L on your radar") as a game starts without Lou's call and after respawning, and the card steps aside while that line says it; after the first mission the card says it alone, and a contact with new work calls.
   The HUD keeps to what the moment needs: the keys at the bottom right come up when a game starts, when you get in or out of a vehicle and when you respawn, and fade after eight seconds counted only while no message, line of dialogue or menu is up (F to skip a train ride stays; a swimmer is offered no sprint and no car), the district's name comes up at the top left for a few seconds as you enter it, the stars appear with the first one, a mission's clock reads large under them, health is the bar in the top-right cluster (no longer also a ring round the radar), and the drive panel shows speed and condition, the vehicle's name flashing up whenever you are seated in another.
-  Prompts and first-time hints drawn for your keyboard layout or gamepad, a full-screen map with district names, a waypoint you can set, a legend that names every kind of icon on the map, drawn as the map draws it, under seven categories you can switch off (missions, shops, places, properties grey for sale and green owned, gang turf, collectibles, and the cyan marks of the jobs, the Gull Regatta, the Hill Climb and the Gravel Gulch scramble), the icon under the pointer named as you point at it, a completion checklist (story per contact, collectibles, activities, properties), and a STATS screen with a game completion percentage (story 50%, packages 20%, stunts 15%, rampages 15%; jobs and properties are checklist-only).
+  Prompts and first-time hints drawn for your keyboard layout or gamepad, a full-screen map with district names, a waypoint you can set, a legend that names every kind of icon on the map, drawn as the map draws it, under seven categories you can switch off (missions, shops, places, properties grey for sale and green owned, gang turf, collectibles, and the cyan marks of the jobs, the Gull Regatta, the Hill Climb and the Gravel Gulch scramble), the icon under the pointer named as you point at it, a completion checklist (story per contact, collectibles, activities, properties), and a STATS screen with a game completion percentage (see [Completion](#completion)).
   Three save slots in the browser: save at the safehouse with E, which asks for a slot (not while wanted, on a mission or on a rampage), plus an autosave after every mission passed. A slot with a save asks before it is replaced; CONTINUE asks which slot to load; autosaves go to the slot the game was loaded from or last saved to, a new game autosaves into the first empty slot, and with all three full it does not autosave until you save at the safehouse. A save from an earlier version moves into slot 1 on first start.
 - **Multiplayer (optional).** Free roam for up to 8 players per room on your own machine or LAN, with a small Node server you run yourself: each player with his own wanted level, police and side jobs in a shared city. Single player stays the default and needs no server; see [Multiplayer](#multiplayer-optional).
 
@@ -294,7 +295,8 @@ During a run the next two junctions with traffic lights on the course hold green
 | Dockside Switchback | Vista Ave / Southgate Ave | 0:52 | 1:06 | 1:30 | $1,250 |
 | Las Lomas Loop | Vista Ave / Magnolia Ave | 2:35 | 3:18 | 4:30 | $2,200 |
 
-Silver pays 70% of the gold prize and bronze pays 45%. Every successful finish saves your reward and personal best; slower replays retain your faster record.
+Silver pays 70% of the gold prize and bronze pays 45%, each medal once per course: a finish pays its medal's prize less the best medal's already paid ("Gold: $1,000" the first time, "Gold again" after, a silver after a bronze the difference), and the start shows what is left to win.
+Every successful finish saves your personal best; slower replays retain your faster record.
 The courses loop back to their starts, so press T after a finish to line up again. Drive to another start area to enter its nearest course, or choose it from the title screen.
 Press T during a run to cancel. Running out of time, leaving the car, or losing it to a wreck ends the attempt without a payout.
 
@@ -308,7 +310,7 @@ The next gate's buoys stand out larger with a marker between them, and the map a
 | --- | --- | --- | --- | --- | --- |
 | Gull Regatta | Marina | 2:11 | 2:35 | 3:19 | $1,500 |
 
-Silver pays 70% and bronze 45%, the best lap is saved (STATS) and a medal ticks the checklist.
+Silver pays 70% and bronze 45%, each medal once (a better medal pays the difference), the best lap is saved (STATS) and a medal ticks the checklist.
 T cancels; running out of time or leaving the boat ends it without a payout.
 It is single player only.
 
@@ -321,7 +323,7 @@ Then pass six gates in order round the switchbacks and up the crest to Lookout P
 | --- | --- | --- | --- | --- | --- |
 | Coyote Ridge Hill Climb | Fire road foot gate | 0:15.7 | 0:18.7 | 0:23.9 | $1,000 |
 
-Silver pays 70% and bronze 45%, the best run is saved (STATS) and a medal ticks the checklist.
+Silver pays 70% and bronze 45%, each medal once (a better medal pays the difference), the best run is saved (STATS) and a medal ticks the checklist.
 T cancels; running out of time or leaving the vehicle ends it without a payout.
 It is single player only.
 
@@ -334,10 +336,26 @@ Then ride two laps of the 1.1 km dirt track, through its nine flag gates each la
 | --- | --- | --- | --- | --- | --- |
 | Gravel Gulch scramble | Gravel Gulch gate | 2:16 | 2:42 | 3:28 | $1,500 |
 
-Silver pays 70% and bronze 45%, the best time is saved (STATS) and a medal ticks the checklist.
+Silver pays 70% and bronze 45%, each medal once (a better medal pays the difference), the best time is saved (STATS) and a medal ticks the checklist.
 The whoops and the tabletops throw you, but they are no stunt jumps.
 T cancels; running out of time or leaving your vehicle ends it without a payout.
 It is single player only.
+
+## Completion
+
+The STATS screen's completion percentage is made of these shares; a row's own total counts only within its share, so each job, medal or property row weighs the same as the others in its line.
+
+| Share | What counts |
+| --- | --- |
+| 40% | Story missions, all contacts together |
+| 15% | Hidden packages |
+| 10% | Unique stunt jumps |
+| 10% | Rampages |
+| 5% | Taxi fares (to 10), vigilante level 5, Street Run medals |
+| 10% | Paramedic level 5, firefighter level 5, the Gull Regatta, Hill Climb and Gravel Gulch medals, a courier run, Lou's export list |
+| 10% | The safehouse garage and the Pier Arcade |
+
+The pumpkins, scarecrows and epitaphs are on the checklist only.
 
 ## Cheats
 
