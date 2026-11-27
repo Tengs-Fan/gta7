@@ -1,7 +1,7 @@
 // Wanted level: crimes generate heat, heat maps to stars, and breaking line of
 // sight with the police for long enough clears it.
 
-import { clamp } from '../core/math';
+import { clamp, formatMoney } from '../core/math';
 import { darkness } from './clock';
 import type { Character, Helicopter } from './entities';
 import type { PlayerSlot } from './playerSlot';
@@ -91,6 +91,14 @@ export const SPOT_SEE = 2 * SPOT_RADIUS;
  * 9 + 5 per star left 1-star escapes sticky (a flee-bot median of 29-30 s over 21 seeds, at the 30 s bound).
  */
 const EVADE_TIME = [0, 10, 18, 28, 40, 55] as const;
+/**
+ * A getaway from GETAWAY_MIN_STARS or more pays GETAWAY_PER_STAR a star when the stars clear (see WantedSystem.update).
+ * The flee bot, earning three stars by murders and running in a sports car with arrests on, loses them in 23 of 42 runs
+ * (a median 62 s, 12 s more to earn them) and is busted or wasted in the rest: about $500 a minute after the bail and the
+ * bills, between a taxi's $180 and the story's $1,300 to $1,700 (round10/economy/getaway.mts).
+ */
+export const GETAWAY_PER_STAR = 500;
+export const GETAWAY_MIN_STARS = 3;
 
 export class WantedSystem {
   level = 0;
@@ -116,6 +124,12 @@ export class WantedSystem {
   private lastRiseAt = -Infinity;
   /** How many times the player has shaken the police off. */
   evasions = 0;
+  /**
+   * This chase's stars were not all earned by crimes in free roam: something set the level (a mission, a cheat such as
+   * COPMAGNET, the debug tools), a mission pinned a floor under it, or a mission ran while it lasted. Its getaway pays
+   * nothing. Cleared as a new chase starts from no stars.
+   */
+  private unearned = false;
 
   constructor(private readonly sim: Sim, readonly slot: PlayerSlot) {}
 
@@ -170,6 +184,7 @@ export class WantedSystem {
     const pp = this.slot.pos();
     this.see(pp.x, pp.z);
     this.apply(lvl, true);
+    if (lvl > 0) this.unearned = true;
   }
 
   /** Drops the wanted level, but never below a mission's floor (missions reset the floor themselves). */
@@ -203,6 +218,7 @@ export class WantedSystem {
     const sim = this.sim;
     this.level = level;
     this.searching = false;
+    if (prev === 0) this.unearned = false;
     if (level > prev) {
       this.lastRiseAt = sim.time;
       this.responseUntil = sim.time + RESPONSE_BASE + RESPONSE_PER_STAR * level;
@@ -292,10 +308,22 @@ export class WantedSystem {
     return sim.world.lineOfSight(h.pos.x, h.pos.y - 1.5, h.pos.z, x, gy, z);
   }
 
+  /**
+   * What losing the stars now pays: GETAWAY_PER_STAR a star from GETAWAY_MIN_STARS, for a getaway out of the search area
+   * (the evade clock, not the longer wait hidden inside it: hiding in Hollister Farm's barn from three stars clears them
+   * in 94 s with no risk at all) from stars all earned by crimes in free roam. Nothing otherwise, and nothing for a
+   * respray, a bust, a death or CHILLOUT, which clear the stars another way.
+   */
+  private getawayPay(): number {
+    if (this.level < GETAWAY_MIN_STARS || this.unearned || this.evadeClock < this.evadeTime()) return 0;
+    return GETAWAY_PER_STAR * this.level;
+  }
+
   update(dt: number): void {
     const sim = this.sim;
     if (this.floor > this.level && !this.slot.down) this.setLevel(this.floor);
     if (this.level === 0 || this.slot.down) return;
+    if (this.floor > 0 || (this.slot.id === 0 && sim.missions.active)) this.unearned = true;
     const pp = this.slot.pos();
     if (sim.time < this.responseUntil) {
       // The units just called in are told where he is.
@@ -316,10 +344,15 @@ export class WantedSystem {
     // around their last known position (or after a long time hiding).
     if (this.outside) this.evadeClock += dt;
     if (this.evadeRatio() >= 1 && this.floor === 0) {
+      const pay = this.getawayPay();
       this.heat = 0;
       this.evasions++;
       this.apply(0, true);
-      sim.events.emit('message', { text: 'You lost the cops.', duration: 3, ...this.slot.tag });
+      if (pay > 0) {
+        this.slot.progress.addMoney(pay);
+        sim.events.emit('money', { amount: pay, ...this.slot.tag });
+      }
+      sim.events.emit('message', { text: pay > 0 ? `You lost the cops. Getaway: ${formatMoney(pay)}.` : 'You lost the cops.', duration: 3, ...this.slot.tag });
     }
   }
 }
