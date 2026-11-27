@@ -1,10 +1,10 @@
 // What a round struck, for how its impact and its mark are drawn: brick, concrete, plaster, glass, metal, wood, asphalt,
 // dirt or leaves, read off the world at the hit point (render only; the simulation knows only world, vehicle or flesh).
-// A building's face is its facade style (a ground floor of shops or a lobby is glass); a container, a boat, a garden
+// A building's face is its facade style (a ground floor of shops or a lobby is glass on its storefront sides); a container, a boat, a garden
 // wall or a hedge is its own; the ground is asphalt on a road, dirt in the county and on the beach, paving elsewhere. A
 // car is glass in its cabin's band and metal elsewhere.
 
-import type { Building, District, FacadeStyle } from '../../world/layout';
+import type { Building, District, FacadeStyle, Side } from '../../world/layout';
 import type { StaticCollider } from '../../world/colliders';
 
 export type Surface = 'brick' | 'concrete' | 'plaster' | 'glass' | 'metal' | 'wood' | 'asphalt' | 'dirt' | 'leaves';
@@ -81,6 +81,11 @@ const probe = {
   },
 };
 
+/** The side of a building a face looking along (nx, nz) is on (N faces -z, E +x: layout.ts sideHeading). */
+function sideOf(nx: number, nz: number): Side {
+  return Math.abs(nx) > Math.abs(nz) ? (nx > 0 ? 'E' : 'W') : nz > 0 ? 'S' : 'N';
+}
+
 /** The surface a round that hit the world (`vehicle` false) or a vehicle struck at (x, y, z), facing (nx, ny, nz). */
 export function surfaceAt(w: SurfaceWorld | null, x: number, y: number, z: number, nx: number, ny: number, nz: number, vehicle: boolean): Surface {
   if (!w) return vehicle ? 'metal' : 'concrete';
@@ -111,7 +116,7 @@ export function surfaceAt(w: SurfaceWorld | null, x: number, y: number, z: numbe
   if (tag === 'wall' || tag === 'pillar') return 'concrete';
   const b = buildingAt(w, px, pz);
   if (b) {
-    if ((b.ground === 'shops' || b.ground === 'lobby') && y - ground < b.groundH + 0.3) return 'glass';
+    if ((b.ground === 'shops' || b.ground === 'lobby') && y - ground < b.groundH + 0.3 && b.groundSides.includes(sideOf(nx, nz))) return 'glass';
     if (ny > 0.6) return 'concrete';
     return FACADE[b.style] ?? 'concrete';
   }

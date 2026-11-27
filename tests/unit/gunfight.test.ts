@@ -382,9 +382,12 @@ describe('where the round lands', () => {
     const r = brick.rect;
     const gy = w.groundHeight(r.maxX + 1, (r.minZ + r.maxZ) / 2);
     expect(surfaceAt(w, r.maxX, gy + 5, (r.minZ + r.maxZ) / 2, 1, 0, 0, false)).toBe('brick');
-    const shop = w.layout.buildings.find((b) => b.ground === 'shops')!;
-    const sy = w.groundHeight(shop.rect.maxX + 1, (shop.rect.minZ + shop.rect.maxZ) / 2);
-    expect(surfaceAt(w, shop.rect.maxX, sy + 1.5, (shop.rect.minZ + shop.rect.maxZ) / 2, 1, 0, 0, false)).toBe('glass');
+    // A shop front on its east side: glass in the ground floor's band on that side, the facade above it.
+    const shop = w.layout.buildings.find((b) => b.ground === 'shops' && b.groundSides.includes('E'))!;
+    const sz = (shop.rect.minZ + shop.rect.maxZ) / 2;
+    const sy = w.groundHeight(shop.rect.maxX + 1, sz);
+    expect(surfaceAt(w, shop.rect.maxX, sy + 1.5, sz, 1, 0, 0, false)).toBe('glass');
+    expect(surfaceAt(w, shop.rect.maxX, sy + shop.groundH + 2, sz, 1, 0, 0, false)).not.toBe('glass');
     const lane = makeSim({ world: w }).roads.lanes[0]!;
     const lx = lane.sx + lane.dx * 5;
     const lz = lane.sz + lane.dz * 5;
