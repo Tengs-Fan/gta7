@@ -18,7 +18,7 @@ import { spatialKey, STATIC_CHUNK_SIZE, StaticVisibility } from './spatial';
 import { OCCLUDER_AXIS, OCCLUDER_FADE_EDGES, OCCLUDER_GLSL, OCCLUDER_LENS_FAR, OCCLUDER_SEGMENTS, PINE_REACH, occluderAxisPoints, occluderOpacityPath, type OccluderKind } from './occluderFade';
 import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, PALM_CROWN, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry } from './foliage';
 import {
-  benchGeometry, binGeometry, bollardGeometry, drumGeometry, fenceGeometry, hydrantGeometry, jackGeometry, lampHeadGeometry, lampHousingGeometry, lampLensGeometry, lampShadowGeometry,
+  benchGeometry, binGeometry, bollardGeometry, drumGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, jackGeometry, lampHeadGeometry, lampHousingGeometry, lampLensGeometry, lampShadowGeometry,
   lampPoleGeometry, lampTubeGeometry, lifeguardGeometry, loungerGeometry, mailboxGeometry, planterGeometry, posterGeometry, railGeometry, shelvingGeometry, shrubGeometry,
   signalGeometry, signalLayout, surfboardGeometry, toolChestGeometry, toolWallGeometry, towelGeometry, tyreRackGeometry, tyreStackGeometry, umbrellaGeometry,
   volleyballGeometry, wheelieBinGeometry, workbenchGeometry,
@@ -1776,6 +1776,8 @@ export class PropsView {
         cell.push(it);
       }
       const meshes: THREE.InstancedMesh[] = [];
+      // A picket fence draws its cheaper run past the distance level, as a tree or lamp batch does.
+      const farFence = kind === 'fence' ? boundedAs(fenceFarGeometry(), geo) : null;
       for (const cell of cells.values()) {
         const mesh = new THREE.InstancedMesh(geo, mat, cell.length);
         mesh.name = `dress-${kind}`;
@@ -1796,6 +1798,10 @@ export class PropsView {
         mesh.computeBoundingSphere();
         this.group.add(mesh);
         meshes.push(mesh);
+        if (farFence) {
+          const box = [Math.min(...cell.map((it) => it.x)), Math.min(...cell.map((it) => it.z)), Math.max(...cell.map((it) => it.x)), Math.max(...cell.map((it) => it.z))] as [number, number, number, number];
+          this.lods.push({ mesh, near: geo, far: farFence, box, trunk: false, leaves: false, beyond: false });
+        }
       }
       this.dressing.set(kind, meshes);
     }

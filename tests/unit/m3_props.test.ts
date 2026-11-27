@@ -12,7 +12,7 @@ import { DRESSING_SIZE, DressingRules, dressingItems, footprint, GARAGE_ITEM_HEI
 import {
   broadleafClusters, broadleafGeometry, broadleafTexture, BROADLEAF_SCALE, cypressTrunkGeometry, LEAF_ATLAS_ID, LEAF_CARDS, LEAF_CARDS_FAR, LEAF_TILES, PALM_RING, palmCurve, palmFrondsGeometry, palmTrunkGeometry, TREE_FORKS, TREE_LIMBS, treeTrunkFarGeometry, treeTrunkGeometry,
 } from '../../src/render/foliage';
-import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceGeometry, hydrantGeometry, mailboxGeometry, planterGeometry, lampHeadGeometry, lampLensGeometry, lampPoleGeometry, lampShadowGeometry, lensAt, railGeometry, signalGeometry, signalLayout, triangles } from '../../src/render/furniture';
+import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, mailboxGeometry, planterGeometry, lampHeadGeometry, lampLensGeometry, lampPoleGeometry, lampShadowGeometry, lensAt, railGeometry, signalGeometry, signalLayout, triangles } from '../../src/render/furniture';
 import { OCCLUDER_AXIS, occluderOpacity } from '../../src/render/occluderFade';
 import { foliageSpheres, LAMP_HEAD, LOD_FAR, LOD_NEAR, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
 import { SiteView } from '../../src/render/siteView';
@@ -847,6 +847,33 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     expect(top).toBeCloseTo(BENCH_SEAT.top, 4);
     expect(front).toBeCloseTo(BENCH_SEAT.front, 2);
     expect(back).toBeGreaterThanOrEqual(BENCH_SEAT.back - 0.05);
+  });
+
+  it('the picket fences of the yards draw a 68-triangle run past the distance level instead of the near one\'s 172, in the same batches', () => {
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE);
+    const fences: THREE.InstancedMesh[] = [];
+    props.group.traverse((o) => { if (o instanceof THREE.InstancedMesh && o.userData.dressing === 'fence') fences.push(o); });
+    expect(fences.length).toBeGreaterThan(5);
+    const near = fences[0]!.geometry;
+    expect(triangles(near)).toBe(172);
+    expect(triangles(fenceFarGeometry())).toBe(68);
+    const before = fences.map((m) => m.geometry);
+    const draws = () => { let n = 0; props.group.traverse((o) => { if (o instanceof THREE.Mesh) n++; }); return n; };
+    const n = draws();
+    props.cull(1e6, 1e6, Infinity, Infinity);
+    for (const m of fences) {
+      expect(triangles(m.geometry), 'far fence').toBe(68);
+      expect(Object.keys(m.geometry.attributes).sort()).toEqual(Object.keys(near.attributes).sort());
+      expect(m.geometry.boundingSphere!.radius).toBe(near.boundingSphere!.radius);
+    }
+    // Standing at one: back to the near run, the batch's own geometry.
+    const c = fences[0]!.boundingSphere!.center.clone().applyMatrix4(fences[0]!.matrixWorld);
+    props.cull(c.x, c.z, Infinity, Infinity);
+    expect(fences[0]!.geometry).toBe(before[0]);
+    expect(draws()).toBe(n);
+    // The far run's normals are finite and of unit length, as every model's.
+    const nrm = fenceFarGeometry().getAttribute('normal');
+    for (let i = 0; i < nrm.count; i++) expect(Math.abs(Math.hypot(nrm.getX(i), nrm.getY(i), nrm.getZ(i)) - 1)).toBeLessThan(1e-3);
   });
 
   it('a tree or lamp batch draws its far model, the same batch, once every instance is more than LOD_FAR m away, and its near one again inside LOD_NEAR', () => {
