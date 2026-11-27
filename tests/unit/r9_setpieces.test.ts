@@ -172,6 +172,24 @@ describe('the Ferris wheel and the containers', () => {
     expect(b.min.toArray().map((v) => +v.toFixed(3))).toEqual([-CONTAINER.wid / 2, 0, -CONTAINER.len / 2]);
     expect(b.max.toArray().map((v) => +v.toFixed(3))).toEqual([CONTAINER.wid / 2, CONTAINER.h, CONTAINER.len / 2]);
   });
+
+  it('a container is shut: a ray straight down at any point of its footprint meets its roof or rails, and from below none passes the top rails', () => {
+    const tris = trianglesOf(containerGeometry());
+    const down = new Downward(tris, 1);
+    const { wid, len, h } = CONTAINER;
+    const gaps: string[] = [];
+    for (let x = -wid / 2 + 0.005; x < wid / 2; x += 0.01) {
+      for (let z = -len / 2 + 0.005; z < len / 2; z += 0.05) {
+        const top = down.top(x, z);
+        if (!(top >= h - 0.035)) gaps.push(`${x.toFixed(3)},${z.toFixed(2)}: ${top}`);
+      }
+    }
+    expect(gaps.slice(0, 5)).toEqual([]);
+    // Under the top rails (the 10 cm across the side, the end's across the door): a surface at the rail's underside, not the sky.
+    const under = (x: number, z: number) => down.hits(x, z).some((y) => Math.abs(y - (h - 0.12)) < 1e-6 || Math.abs(y - (h - 0.14)) < 1e-6);
+    for (const x of [0.5, -0.5]) expect(under(Math.sign(x) * (wid / 2 - 0.075), x * 4), `side rail at ${x}`).toBe(true);
+    for (const z of [-1, 1]) expect(under(0.4, z * (len / 2 - 0.05)), `end rail at ${z}`).toBe(true);
+  });
 });
 
 describe("the bridges' balustrades", () => {
