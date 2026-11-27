@@ -1139,6 +1139,16 @@ export class CameraController {
       else {
         this.chaseLook.copy(this.desired).addScaledVector(this.dir, Math.max(1, this.desired.distanceTo(this.target)));
         this.handOver(this.leftCar, dt);
+        // Its way round the car is checked as the boom is: no wall or car between his head and the lens, nor in its near
+        // plane (going round from a chase camera beside an alley's wall, it passed through the wall).
+        const d = this.leadDir.copy(this.desired).sub(this.target);
+        const len = d.length();
+        if (len > 0.01) {
+          d.divideScalar(len);
+          const view = this.leadFrom.copy(this.chaseLook).sub(this.desired).normalize();
+          const r = this.footStop(sim, this.target, d, len, view);
+          if (r < len) this.desired.copy(this.target).addScaledVector(d, r);
+        }
         this.dir.copy(this.chaseLook).sub(this.desired).normalize();
       }
     }
@@ -1220,8 +1230,10 @@ export class CameraController {
     }
     cam.lookAt(cam.position.x + this.dir.x, cam.position.y + this.dir.y, cam.position.z + this.dir.z);
     this.subject.copy(this.eye);
-    // Back out of the scope the boom starts afresh (no glide from the eye), and without weight.
+    // Back out of the scope the boom starts afresh (no glide from the eye), and without weight, and no hand-over from a
+    // vehicle left a moment before resumes.
     this.freshBoom = true;
+    this.leftCar = null;
     this.swayFresh = true;
     this.swayNow.set(0, 0, 0);
     this.dist = FOOT_BOOM_AIM;
@@ -1580,21 +1592,21 @@ export class CameraController {
    * The longest the on-foot boom from `from` along the unit vector `d` (up to `len`) may be with nothing solid between
    * the root and the lens (WALL_SKIN short of a wall, BODY_SKIN short of a car's padded box) and nothing in its near
    * plane (see nearClear): from there it is drawn in by NEAR_STEP until the near plane is clear, then to the centimetre.
-   * The view is taken to look back along `d`.
+   * The view is taken to look back along `d`, or along `view` (a unit vector) where given.
    */
-  private footStop(sim: ViewState, from: V3, d: V3, len: number): number {
+  private footStop(sim: ViewState, from: V3, d: V3, len: number, view?: V3): number {
     let stop = len;
     if (sim.world.grid.raycast(from.x, from.y, from.z, d.x, d.y, d.z, len, hit, blocksCamera)) stop = Math.max(0, hit.t - WALL_SKIN);
     stop = Math.min(stop, Math.max(0, this.vehicleHit(sim, from, d, len) - BODY_SKIN));
-    if (this.nearClear(sim, from, d, stop)) return stop;
+    if (this.nearClear(sim, from, d, stop, view)) return stop;
     let r = stop;
-    while (r > 0 && !this.nearClear(sim, from, d, (r = Math.max(0, r - NEAR_STEP))));
+    while (r > 0 && !this.nearClear(sim, from, d, (r = Math.max(0, r - NEAR_STEP)), view));
     if (r <= 0) return 0;
     let lo = r;
     let hi = Math.min(stop, r + NEAR_STEP);
     for (let k = 0; k < 4; k++) {
       const m = (lo + hi) / 2;
-      if (this.nearClear(sim, from, d, m)) lo = m;
+      if (this.nearClear(sim, from, d, m, view)) lo = m;
       else hi = m;
     }
     return lo;
@@ -1602,19 +1614,20 @@ export class CameraController {
 
   /**
    * Whether the near plane (grown by NEAR_GROW) of a camera `r` m from `from` along the unit vector `d`, looking back
-   * along it, is clear of walls and vehicles' bodies: the lines from the lens to its four corners meet nothing.
+   * along it (or along `view`), is clear of walls and vehicles' bodies: the lines from the lens to its four corners meet
+   * nothing.
    */
-  private nearClear(sim: ViewState, from: V3, d: V3, r: number): boolean {
-    const flat = Math.hypot(d.x, d.z);
-    if (flat < 1e-3) return true;
+  private nearClear(sim: ViewState, from: V3, d: V3, r: number, view?: V3): boolean {
     const cam = this.camera;
     const n = cam.near;
     const hy = n * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * NEAR_GROW;
     const hx = hy * cam.aspect;
-    // The view f = -d, its right (-f.z, 0, f.x) and up (right x f).
-    const fx = -d.x;
-    const fy = -d.y;
-    const fz = -d.z;
+    // The view f (-d), its right (-f.z, 0, f.x) and up (right x f).
+    const fx = view ? view.x : -d.x;
+    const fy = view ? view.y : -d.y;
+    const fz = view ? view.z : -d.z;
+    const flat = Math.hypot(fx, fz);
+    if (flat < 1e-3) return true;
     const rx = -fz / flat;
     const rz = fx / flat;
     const ux = -rz * fy;

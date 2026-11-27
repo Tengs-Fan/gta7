@@ -14,7 +14,7 @@ import type { PlayerInput } from '../../src/sim/input';
 import { Sim } from '../../src/sim/sim';
 import { isSolidForSight, makeRayHit } from '../../src/world/colliders';
 import type { StaticWorld } from '../../src/world/staticWorld';
-import { input, world } from './helpers';
+import { input, placeInCar, world } from './helpers';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -644,5 +644,83 @@ describe('with room behind him the camera frames him as before', () => {
     for (let k = 0; k < 60; k++) frame(t);
     expect(t.cam.camera.position.z).toBeGreaterThan(tree.z);
     expect(viewPitch(t.cam)).toBeCloseTo(REST, 9);
+  });
+});
+
+describe('getting out of a car parked against a wall, in an alley or between cars', () => {
+  /** Every frame of the hand-over: nothing solid between his head and the lens, the near plane clear of walls, and the lens outside every vehicle's box. */
+  function expectClearView(r: Run, label: string): void {
+    const cam = r.cam.camera;
+    cam.updateMatrixWorld(true);
+    const c = cam.position;
+    const head = followed(r.cam);
+    const to = c.clone().sub(head);
+    const L = to.length();
+    expect(r.sim.world.grid.raycast(head.x, head.y, head.z, to.x / L, to.y / L, to.z / L, L, sightHit, blocksCamera), `${label}: a wall between his head and the lens`).toBe(false);
+    const dir = cam.getWorldDirection(new THREE.Vector3());
+    const right = new THREE.Vector3().crossVectors(dir, cam.up).normalize();
+    const up = new THREE.Vector3().crossVectors(right, dir);
+    const n = cam.near;
+    const hy = n * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
+    const hx = hy * cam.aspect;
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        const k = dir.clone().multiplyScalar(n).addScaledVector(right, hx * sx).addScaledVector(up, hy * sy);
+        const len = k.length();
+        k.divideScalar(len);
+        expect(r.sim.world.grid.raycast(c.x, c.y, c.z, k.x, k.y, k.z, len, sightHit, blocksCamera), `${label}: a wall in the near plane`).toBe(false);
+      }
+    }
+    for (const v of r.sim.vehicles) {
+      const dx = c.x - v.pos.x;
+      const dz = c.z - v.pos.z;
+      const along = Math.abs(dx * Math.sin(v.heading) + dz * Math.cos(v.heading)) - v.halfL;
+      const across = Math.abs(dx * Math.cos(v.heading) - dz * Math.sin(v.heading)) - v.halfW;
+      expect(Math.max(along, across, c.y - (v.pos.y + v.spec.height)), `${label}: in a car`).toBeGreaterThan(0);
+    }
+  }
+
+  it('the hand-over from the chase camera never looks through a wall or a car, whichever way the view was turned', () => {
+    const W = world();
+    const f = openFaces(W)[0]!;
+    const a = alleys(W)[0]!;
+    // Parked along the wall 0.5 m off it; in the alley along its middle; and between two parked sedans 1.2 m apart.
+    const along = Math.atan2(-f.oz, f.ox);
+    const spots = [
+      { name: 'against a wall', x: f.x + f.ox * (0.5 + 0.9), z: f.z + f.oz * (0.5 + 0.9), heading: along, others: [] as Array<[number, number]> },
+      { name: 'against a wall, the other way', x: f.x + f.ox * (0.5 + 0.9), z: f.z + f.oz * (0.5 + 0.9), heading: along + Math.PI, others: [] as Array<[number, number]> },
+      { name: 'in an alley', x: (a.west + a.east) / 2, z: a.z, heading: 0, others: [] as Array<[number, number]> },
+      { name: 'between cars', x: f.x + f.ox * 5, z: f.z + f.oz * 5, heading: along, others: [[f.ox * 2.4, f.oz * 2.4], [-f.ox * 2.4, -f.oz * 2.4]] as Array<[number, number]> },
+    ];
+    let exits = 0;
+    for (const sp of spots) {
+      for (const orbit of [0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+        const r = standAt(W, sp.x, sp.z, sp.heading);
+        for (const [ox, oz] of sp.others) r.sim.spawnVehicle('sedan', sp.x + ox, sp.z + oz, sp.heading);
+        const v = r.sim.spawnVehicle('sedan', sp.x, sp.z, sp.heading);
+        placeInCar(r.sim, v);
+        r.cam.reset(r.sim);
+        for (let k = 0; k < 60; k++) {
+          if (k < 20) r.cam.look(-orbit / 20 / 0.0024, 0);
+          frame(r);
+        }
+        if (!r.sim.playerCtl.exitVehicle(false)) continue;
+        exits++;
+        let prev = r.cam.camera.position.clone();
+        let most = 0;
+        for (let k = 0; k < 45; k++) {
+          frame(r);
+          const label = `${sp.name}, the view turned ${orbit.toFixed(2)}, frame ${k}`;
+          expectClearView(r, label);
+          most = Math.max(most, r.cam.camera.position.distanceTo(prev));
+          prev = r.cam.camera.position.clone();
+        }
+        // Going round the car it moves at most 0.27 m in a frame; the view turned right round (the chase camera in front
+        // of the car, looking back at it), its way round meets the alley's wall or the car beside it, and it cuts in to
+        // the stop there by 0.5 to 1.4 m in one frame (leaving a car used to cut 1.5 m in its first frame everywhere).
+        expect(most, `${sp.name}, the view turned ${orbit.toFixed(2)}`).toBeLessThan(Math.abs(orbit) > 3 ? 1.5 : 0.3);
+      }
+    }
+    expect(exits).toBeGreaterThan(8);
   });
 });
