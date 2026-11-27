@@ -9,6 +9,7 @@ import { smoothstep, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
 import { SEABED_Y } from '../world/constants';
 import { attractionOf } from '../world/attractions';
+import { landmarkTowers } from './city/landmarks';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
 import { FERRIS_HUB, FERRIS_LEG_X, FERRIS_LEG_Z, type StaticWorld } from '../world/staticWorld';
 import { riseAt } from '../world/terrain';
@@ -1660,7 +1661,9 @@ export class PropsView {
   private readonly adMaterials: THREE.MeshStandardMaterial[] = [];
 
   private buildRoofProps(): void {
-    const all = this.world.layout.buildings.flatMap((b) => b.roofProps);
+    // A landmark's roof is the crown's (render/city/landmarks.ts): the layout's units and antennas stood where the crown rises (on tower 307 a 7.5 m antenna in a pyramid whose surface is 5.8 m up there).
+    const crowned = new Set(landmarkTowers(this.world.layout).map((l) => l.id));
+    const all = this.world.layout.buildings.filter((b) => !crowned.has(b.id)).flatMap((b) => b.roofProps);
     const ac = all.filter((r) => r.kind === 'ac');
     const tanks = all.filter((r) => r.kind === 'tank');
     const antennas = all.filter((r) => r.kind === 'antenna');

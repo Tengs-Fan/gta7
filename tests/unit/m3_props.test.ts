@@ -14,6 +14,7 @@ import {
   broadleafClusters, broadleafGeometry, broadleafTexture, BROADLEAF_SCALE, cypressTrunkGeometry, LEAF_ATLAS_ID, LEAF_CARDS, LEAF_CARDS_FAR, LEAF_TILES, PALM_RING, palmCurve, palmFrondsGeometry, palmTrunkGeometry, TREE_FORKS, TREE_LIMBS, treeTrunkFarGeometry, treeTrunkGeometry,
 } from '../../src/render/foliage';
 import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, mailboxGeometry, planterGeometry, lampHeadGeometry, lampLensGeometry, lampPoleGeometry, lampShadowGeometry, lensAt, railGeometry, signalGeometry, signalLayout, triangles } from '../../src/render/furniture';
+import { landmarkTowers } from '../../src/render/city/landmarks';
 import { OCCLUDER_AXIS, occluderOpacity } from '../../src/render/occluderFade';
 import { foliageSpheres, LAMP_HEAD, LOD_FAR, LOD_NEAR, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
 import { SiteView } from '../../src/render/siteView';
@@ -810,6 +811,34 @@ function outwardShare(g0: THREE.BufferGeometry): number {
   }
   return out / counted;
 }
+
+describe('roof props', () => {
+  it('stand on roofs, not on a landmark tower\'s crown: nothing of the layout\'s units, tanks and antennas on its roof', () => {
+    const towers = landmarkTowers(W.layout);
+    expect(towers.length).toBe(4);
+    const props = new PropsView(W);
+    const m = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    let onRoofs = 0;
+    for (const lm of towers) {
+      const b = W.layout.buildings.find((o) => o.id === lm.id)!;
+      props.group.traverse((o) => {
+        if (!(o instanceof THREE.InstancedMesh)) return;
+        for (let i = 0; i < o.count; i++) {
+          o.getMatrixAt(i, m);
+          p.setFromMatrixPosition(m);
+          if (p.x > b.rect.minX && p.x < b.rect.maxX && p.z > b.rect.minZ && p.z < b.rect.maxZ && p.y > b.height - 1) onRoofs++;
+        }
+      });
+    }
+    expect(onRoofs).toBe(0);
+    // The layout does give them some (tower 307 has an antenna and a unit), so this asks something.
+    expect(towers.reduce((n, t) => n + W.layout.buildings.find((o) => o.id === t.id)!.roofProps.length, 0)).toBeGreaterThan(0);
+    // Other towers keep theirs.
+    const others = W.layout.buildings.filter((b) => !towers.some((t) => t.id === b.id) && b.roofProps.length > 0);
+    expect(others.length).toBeGreaterThan(50);
+  });
+});
 
 describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
   it('every vertex normal of the street furniture and foliage models is finite and of unit length', () => {
