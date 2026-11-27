@@ -1592,9 +1592,10 @@ export class CrowdView {
     const weapon = c.inventory.current;
     const side = seatSide(c.seat);
     let busy = 0;
-    if (weapon !== 'fists' && c.shotTimer > 0) {
+    // Only a gun is held out (a bat or a grenade switched to just after a shot has no barrel to hold out).
+    if (isGun(weapon) && c.shotTimer > 0) {
       busy = side;
-      this.windowGun(c, v, weapon, side > 0 ? S.shL : S.shR, side);
+      this.windowGun(c, v, weapon as Gun, side > 0 ? S.shL : S.shR, side);
     }
     for (const sd of [1, -1] as const) {
       if (sd === busy) continue;
