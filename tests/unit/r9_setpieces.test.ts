@@ -235,11 +235,22 @@ describe("the city's set pieces", () => {
     expect(sign).toBe(0);
   });
 
-  it("the podium's roof is drawn on its collider's top, between the rim and the walls", () => {
+  it("the podium's roof is drawn on its collider's top, a ray straight down over the whole box meets a surface everywhere", () => {
     const r = world().layout.stadium!;
     const st = world().layout.buildings.find((b) => b.special === 'stadium')!;
     const tris = meshes(city.group, 'setpieces').flatMap((m) => trianglesOf(m.geometry, m.matrixWorld)).filter((t) => t.a.x > r.minX - 3 && t.a.x < r.maxX + 3 && t.a.z > r.minZ - 3 && t.a.z < r.maxZ + 3);
     const down = new Downward(tris);
+    const holes: string[] = [];
+    let n = 0;
+    for (let x = r.minX + 0.013; x < r.maxX; x += 0.25) {
+      for (let z = r.minZ + 0.013; z < r.maxZ; z += 0.25) {
+        n++;
+        const y = down.top(x, z);
+        if (!(y >= st.height - 1e-6)) holes.push(`${x.toFixed(2)},${z.toFixed(2)}: ${y}`);
+      }
+    }
+    expect(n).toBeGreaterThan(30000);
+    expect(holes.slice(0, 6)).toEqual([]);
     // The roof between the rim and the walls, on the middle of each side: no more than 5 cm over the box.
     const cx = (r.minX + r.maxX) / 2;
     const cz = (r.minZ + r.maxZ) / 2;

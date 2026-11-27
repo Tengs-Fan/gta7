@@ -235,14 +235,24 @@ function stadium(g: GeoBuilder, atlas: Atlas, r: Rect, b: Bands): void {
     const out: V = [-inward[0], 0, -inward[2]];
     face(g, [ra[0], top + BOWL.rimY, ra[1]], [rb[0], top + BOWL.rimY, rb[1]], [rb[0], top + BOWL.rimY + 0.6, rb[1]], [ra[0], top + BOWL.rimY + 0.6, ra[1]], inward, WHITE, b.plain);
     face(g, [ra[0], top, ra[1]], [rb[0], top, rb[1]], [rb[0], top + BOWL.rimY + 0.6, rb[1]], [ra[0], top + BOWL.rimY + 0.6, ra[1]], out, k % 2 === 0 ? [0.035, 0.05, 0.07] : WHITE, b.plain);
-    const edge = (q: readonly [number, number]): [number, number] => {
+    // A rim point's projection on the podium's edge (from the centre), and which side of the rectangle it lands on.
+    const edge = (q: readonly [number, number]): { at: [number, number]; onX: boolean } => {
       const dx = q[0] - cx;
       const dz = q[1] - cz;
-      const s = Math.min((r.maxX - cx) / Math.abs(dx || 1e-9), (r.maxZ - cz) / Math.abs(dz || 1e-9));
-      return [cx + dx * s, cz + dz * s];
+      const sx = (r.maxX - cx) / Math.abs(dx || 1e-9);
+      const sz = (r.maxZ - cz) / Math.abs(dz || 1e-9);
+      return { at: [cx + dx * Math.min(sx, sz), cz + dz * Math.min(sx, sz)], onX: sx < sz };
     };
     const [ea, eb] = [edge(ra), edge(rb)];
-    face(g, [ra[0], roofY, ra[1]], [rb[0], roofY, rb[1]], [eb[0], roofY, eb[1]], [ea[0], roofY, ea[1]], up, [0.56, 0.56, 0.55], b.plain);
+    face(g, [ra[0], roofY, ra[1]], [rb[0], roofY, rb[1]], [eb.at[0], roofY, eb.at[1]], [ea.at[0], roofY, ea.at[1]], up, [0.56, 0.56, 0.55], b.plain);
+    // Where the segment's two ends land on different sides the quad cuts the podium's corner off: the corner's triangle.
+    if (ea.onX !== eb.onX) {
+      const corner: [number, number] = [cx + Math.sign(ra[0] + rb[0] - 2 * cx) * (r.maxX - cx), cz + Math.sign(ra[1] + rb[1] - 2 * cz) * (r.maxZ - cz)];
+      // Wound to face up: (b - a) x (c - a) has y = (bz - az)(cx - ax) - (bx - ax)(cz - az).
+      const upward = (eb.at[1] - ea.at[1]) * (corner[0] - ea.at[0]) - (eb.at[0] - ea.at[0]) * (corner[1] - ea.at[1]) > 0;
+      const [p0, p1] = upward ? [ea.at, eb.at] : [eb.at, ea.at];
+      g.tri(p0[0], roofY, p0[1], p1[0], roofY, p1[1], corner[0], roofY, corner[1], b.plain.slice(0, 6), [0.56, 0.56, 0.55]);
+    }
     // The canopy over the upper rows: white on top, grey under, its inner fascia with the floodlight strip under it.
     const [ia, ib] = [oval(cx, cz, BOWL.rim[0] * BOWL.canopyIn + 1, BOWL.rim[1] * BOWL.canopyIn + 1, k, N), oval(cx, cz, BOWL.rim[0] * BOWL.canopyIn + 1, BOWL.rim[1] * BOWL.canopyIn + 1, k + 1, N)];
     const yo = top + BOWL.canopyY;
