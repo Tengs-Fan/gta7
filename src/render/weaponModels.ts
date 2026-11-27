@@ -639,25 +639,12 @@ export function isHeldId(id: WeaponId): id is HeldId {
   return (HELD_IDS as readonly string[]).includes(id);
 }
 
-/**
- * A pickup's model is its own model grown by 2.6 times, so a pistol, a knife or a grenade lying 20 m off still reads,
- * but never above 0.85 m (a gun already longer than that is drawn at its own length) and never below 0.5 m. One factor
- * for the small weapons keeps their sizes in the proportion they have in the hand (a pistol 0.24 m and a knife 0.28 m
- * lie 0.62 and 0.73 m long, a submachine gun of 0.42 m as long as the cap, 0.85 m); growing each to the same 0.7 m made
- * a pistol, a knife and a submachine gun all alike.
- */
-const PICKUP_GROWTH = 2.6;
-const PICKUP_MIN = 0.5;
-const PICKUP_MAX = 0.85;
-
-/** The length a model of longest side `length` is drawn at as a pickup (m). */
-export function pickupLength(length: number): number {
-  return Math.max(length, Math.min(PICKUP_MAX, Math.max(PICKUP_MIN, length * PICKUP_GROWTH)));
-}
+/** A pickup's model is at least this long (m), so a pistol or a grenade lying 20 m off still reads; at most 3.5 times its size. */
+const PICKUP_LENGTH = 0.7;
 
 /**
  * A weapon as a pickup lying in the world: its own model, centred on the origin, lying along z (a gun's barrel, a bat's
- * or a knife's length; a grenade and a bottle stand), grown to `pickupLength` of its own; null for a weapon with
+ * or a knife's length; a grenade and a bottle stand), grown to PICKUP_LENGTH if it is shorter; null for a weapon with
  * no model (fists). A fresh geometry the caller owns.
  */
 export function pickupModel(id: WeaponId): THREE.BufferGeometry | null {
@@ -669,8 +656,7 @@ export function pickupModel(id: WeaponId): THREE.BufferGeometry | null {
   } else return null;
   g.computeBoundingBox();
   const size = g.boundingBox!.getSize(new THREE.Vector3());
-  const longest = Math.max(size.x, size.y, size.z);
-  const s = pickupLength(longest) / longest;
+  const s = Math.min(3.5, Math.max(1, PICKUP_LENGTH / Math.max(size.x, size.y, size.z)));
   g.center().scale(s, s, s);
   g.computeBoundingSphere();
   return g;

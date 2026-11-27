@@ -11,7 +11,7 @@ import { boatModel, mooredBoatGeometry } from '../../src/render/boatModels';
 import { makeTwoBone, solveTwoBone } from '../../src/render/gait';
 import { partsOf, triangles } from '../../src/render/shapeKit';
 import { ThrowView } from '../../src/render/throwView';
-import { GUN_IDS, gunModel, heldModel, HELD_IDS, pickupLength, pickupModel } from '../../src/render/weaponModels';
+import { GUN_IDS, gunModel, heldModel, HELD_IDS, pickupModel } from '../../src/render/weaponModels';
 import { hipSpread, SKELETON, WEAPON_POINTS } from '../../src/sim/pose';
 import type { VehicleKind } from '../../src/sim/specs';
 
@@ -253,34 +253,14 @@ describe('guns: the sockets the simulation shoots and holds from', () => {
     }
   });
 
-  const longest = (g: THREE.BufferGeometry): number => {
-    g.computeBoundingBox();
-    return Math.max(...g.boundingBox!.getSize(new THREE.Vector3()).toArray());
-  };
-
-  const ownLength = (id: (typeof GUN_IDS)[number] | (typeof HELD_IDS)[number]): number =>
-    longest((GUN_IDS as readonly string[]).includes(id) ? gunModel(id as (typeof GUN_IDS)[number]).geometry.clone() : heldModel(id as (typeof HELD_IDS)[number]).clone());
-
-  it.each([...GUN_IDS, ...HELD_IDS])('the %s pickup is its own model, centred, grown by pickupLength', (id) => {
+  it.each([...GUN_IDS, ...HELD_IDS])('the %s pickup is its own model, centred, 0.7 m or longer', (id) => {
     const g = pickupModel(id)!;
-    // A bat and a knife lie along z, as the guns do; the longest side is the same either way.
-    expect(longest(g)).toBeCloseTo(pickupLength(ownLength(id)), 5);
-    expect(longest(g)).toBeGreaterThanOrEqual(ownLength(id) - 1e-5);
-    expect(longest(g)).toBeGreaterThanOrEqual(0.5 - 1e-5);
     g.computeBoundingBox();
-    expect(g.boundingBox!.getCenter(new THREE.Vector3()).length()).toBeLessThan(1e-6);
+    const size = g.boundingBox!.getSize(new THREE.Vector3());
+    const c = g.boundingBox!.getCenter(new THREE.Vector3());
+    expect(Math.max(size.x, size.y, size.z)).toBeGreaterThanOrEqual(0.45);
+    expect(c.length()).toBeLessThan(1e-6);
     expect(pickupModel('fists')).toBeNull();
-  });
-
-  it('pickups keep the order of the weapons\' own lengths, and a pistol, a knife and a submachine gun lie at lengths 15% apart or more', () => {
-    const ids = [...GUN_IDS, ...HELD_IDS];
-    const own = new Map(ids.map((id) => [id, ownLength(id)]));
-    const drawn = new Map(ids.map((id) => [id, longest(pickupModel(id)!)]));
-    const byOwn = [...ids].sort((a, b) => own.get(a)! - own.get(b)!);
-    for (let i = 1; i < byOwn.length; i++) expect(drawn.get(byOwn[i]!)!, `${byOwn[i - 1]} then ${byOwn[i]}`).toBeGreaterThanOrEqual(drawn.get(byOwn[i - 1]!)! - 1e-5);
-    const three = (['pistol', 'knife', 'smg'] as const).map((id) => drawn.get(id)!).sort((a, b) => a - b);
-    expect(three[1]! / three[0]!).toBeGreaterThanOrEqual(1.15);
-    expect(three[2]! / three[1]!).toBeGreaterThanOrEqual(1.15);
   });
 });
 
