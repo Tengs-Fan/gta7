@@ -609,3 +609,62 @@ describe('a multiplayer server correction of the predicted player', () => {
     }
   });
 });
+
+describe('getting into and out of a car or onto and off a bike', () => {
+  /** The camera's distance (m) outside vehicle `v`'s box (negative: inside it). */
+  function outside(r: Run, v: { pos: { x: number; y: number; z: number }; heading: number; halfW: number; halfL: number; spec: { height: number } }): number {
+    const c = r.cam.camera.position;
+    const dx = c.x - v.pos.x;
+    const dz = c.z - v.pos.z;
+    const along = Math.abs(dx * Math.sin(v.heading) + dz * Math.cos(v.heading)) - v.halfL;
+    const across = Math.abs(dx * Math.cos(v.heading) - dz * Math.sin(v.heading)) - v.halfW;
+    const up = c.y - (v.pos.y + v.spec.height);
+    return Math.max(along, across, up);
+  }
+
+  it('the camera goes round to the chase camera and back in half a second, at any frame rate, never through the body', () => {
+    for (const kind of ['sedan', 'sportbike'] as const) {
+      for (const hz of [30, 60, 144]) {
+        const dt = 1 / hz;
+        const r = openRoad();
+        const p = r.sim.player;
+        const v = r.sim.spawnVehicle(kind, p.pos.x + Math.cos(r.h) * 2.2, p.pos.z - Math.sin(r.h) * 2.2, r.h);
+        r.cam.yaw = r.h - 0.6;
+        const step = (over: Partial<PlayerInput> = {}) => {
+          const ray = r.cam.rayFor();
+          r.sim.update(dt, input({ ...over, cameraYaw: r.cam.yaw, aimOrigin: ray.origin, aimDir: ray.dir }));
+          r.cam.update(dt, r.sim, false);
+        };
+        for (let t = 0; t < 0.5; t += dt) step();
+        const label = `${kind} at ${hz} Hz`;
+        let most = 0;
+        let prev = r.cam.camera.position.clone();
+        let seated = -1;
+        step({ enterExit: true });
+        for (let k = 0; k * dt < 4; k++) {
+          step();
+          const c = r.cam.camera.position;
+          most = Math.max(most, (c.distanceTo(prev) * hz) / 60);
+          prev = c.clone();
+          if (p.vehicle === v && seated < 0) seated = k;
+          if (p.vehicle === v) expect(outside(r, v), `${label}, frame ${k}`).toBeGreaterThan(0);
+        }
+        expect(p.vehicle, label).toBe(v);
+        // (Getting in was a cut of 2 to 3.4 m.)
+        expect(most, label).toBeLessThan(0.35);
+        expect(r.sim.playerCtl.exitVehicle(false), label).toBe(true);
+        most = 0;
+        for (let k = 0; k * dt < 1.5; k++) {
+          step();
+          const c = r.cam.camera.position;
+          most = Math.max(most, (c.distanceTo(prev) * hz) / 60);
+          prev = c.clone();
+          expect(outside(r, v), `${label}, out, frame ${k}`).toBeGreaterThan(0);
+        }
+        // (Getting out moved it 1.5 m in its first frame, then 0.5 m a frame.)
+        expect(most, label).toBeLessThan(0.35);
+        expect(r.cam.rayFor().origin.x, label).toBeCloseTo(r.cam.camera.position.x, 6);
+      }
+    }
+  });
+});
