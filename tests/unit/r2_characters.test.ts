@@ -15,7 +15,7 @@ import { stepCharacter, SWIM_FLOAT, type CharacterPhysicsHost } from '../../src/
 import { Character, type Appearance, type Vehicle } from '../../src/sim/entities';
 import { strideLength, weaponPose, WEAPON_POINTS } from '../../src/sim/pose';
 import type { Sim } from '../../src/sim/sim';
-import { VEHICLE_SPECS, type VehicleKind, type WeaponId } from '../../src/sim/specs';
+import { VEHICLE_SPECS, WEAPONS, type VehicleKind, type WeaponId } from '../../src/sim/specs';
 import { WATER_Y } from '../../src/world/constants';
 import type { StaticWorld } from '../../src/world/staticWorld';
 import { chestMove } from '../support/carried';
@@ -498,7 +498,7 @@ describe('action poses', () => {
     expect(pitch(cv) - still).toBeGreaterThanOrEqual(kick);
   });
 
-  it.each(['pistol', 'smg', 'rifle', 'shotgun'] as const)('reloading the %s brings the off hand to the weapon, aiming or not', (w) => {
+  it.each(['pistol', 'smg', 'rifle', 'shotgun'] as const)('reloading the %s brings the off hand to the weapon, aiming or not, and to the pouch on his hip between', (w) => {
     const { c } = armed(w);
     const torsoYaw = (cv: CrowdView) => {
       const f = new THREE.Vector3(0, 0, 1).transformDirection(matrixAt(parts(cv).torso!, 0));
@@ -506,17 +506,33 @@ describe('action poses', () => {
     };
     c.aiming = true;
     const stance = torsoYaw(drawn(c));
+    const reload = WEAPONS[w].reload;
     for (const aim of [false, true]) {
       c.aiming = aim;
-      c.reloadTimer = 1;
-      c.reloadWeapon = w;
+      // Through the reload: on the gun as it starts and ends; out at the pouch on his left hip between (the pistol's
+      // hand is there at 0.35 to 0.45 of it, the magazine guns' at 0.42 to 0.52, a shotgun's mid-way through a shell).
+      const away = w === 'shotgun' ? 0.343 : w === 'pistol' ? 0.4 : 0.47;
+      for (const [f, onGun] of [[0.03, true], [away, false], [0.985, true]] as const) {
+        c.reloadTimer = reload * (1 - f);
+        c.reloadWeapon = w;
+        const cv = drawn(c);
+        const wm = matrixAt(weaponPart(cv, w), 0);
+        const geo = weaponPart(cv, w).mesh.geometry;
+        geo.computeBoundingBox();
+        const { hands } = arms(cv, c);
+        const inWeapon = hands.left.clone().applyMatrix4(wm.clone().invert());
+        const label = `${w} aim ${aim} at ${f}`;
+        if (onGun) expect(geo.boundingBox!.distanceToPoint(inWeapon), label).toBeLessThan(0.15);
+        else {
+          // Down by his left hip: below and to the left of the chest.
+          const l = local(c, hands.left);
+          expect(l.y, label).toBeLessThan(1.05 * c.appearance.height);
+          expect(geo.boundingBox!.distanceToPoint(inWeapon), label).toBeGreaterThan(0.12);
+        }
+      }
+      c.reloadTimer = reload * 0.5;
       const cv = drawn(c);
       const wm = matrixAt(weaponPart(cv, w), 0);
-      const geo = weaponPart(cv, w).mesh.geometry;
-      geo.computeBoundingBox();
-      const { hands } = arms(cv, c);
-      const inWeapon = hands.left.clone().applyMatrix4(wm.clone().invert());
-      expect(geo.boundingBox!.distanceToPoint(inWeapon)).toBeLessThan(0.15);
       // Lowered and tilted compared with aiming.
       const dir = new THREE.Vector3().setFromMatrixColumn(wm, 2).normalize();
       expect(Math.asin(dir.y)).toBeLessThan(-0.3);

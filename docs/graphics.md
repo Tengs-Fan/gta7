@@ -406,6 +406,12 @@ Counters and caps are in `state().render.effects` (live, peak and cap per type) 
 | sparks | streaks, 2500 cap | streaks, 2000 cap | streaks, 1300 cap | streaks, 800 cap |
 | scorch | draped decal, 24 cap | draped decal, 18 cap | draped decal, 12 cap | draped decal, 8 cap |
 | wreck | burnt material (soot, char, bare metal) | burnt material | burnt material | burnt material, vertex-lit |
+| muzzle flash | shaped per gun, 32 cap | glow sprites | glow sprites | glow sprites |
+| gun kick | per gun, action works | per gun, action works | per gun, action works | per gun, action works |
+| impacts | by surface + rings | by surface | by surface | by surface |
+| casings | bounce and lie, 48 cap | none | none | none |
+| bullet marks | by surface, 64 cap | none | none | none |
+| gun smoke | wisps after a burst | none | none | none |
 
 `FX_TIERS` in `src/render/fx/budget.ts` holds the same table and `FX_BUDGETS` the caps; `tests/unit/m3_effects_weapons.test.ts` checks both against this page and the pools.
 

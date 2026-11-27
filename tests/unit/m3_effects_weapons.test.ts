@@ -272,7 +272,8 @@ describe('VAL-FXW-004: debris and sparks', () => {
   it.each(['vehicle', 'world'] as const)('bullet hits on a %s and every explosion emit spark streaks that fall and are gone within 0.6 s', (kind) => {
     const fx = new Effects();
     fx.bindWorld(flat);
-    fx.impact(0, 1, 0, 0, 0, 1, kind);
+    // (A car's body, under its glass: a round through a window throws shards, not sparks.)
+    fx.impact(0, kind === 'vehicle' ? 0.6 : 1, 0, 0, 0, 1, kind);
     fx.update(DT, 0);
     expect(fx.glowCount).toBeGreaterThan(0);
     const glow = (fx as unknown as { glow: { mesh: THREE.Mesh } }).glow.mesh.geometry as THREE.InstancedBufferGeometry;
