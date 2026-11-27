@@ -433,3 +433,24 @@ describe('a weapon pickup: its own model at its kind\'s size over a ring, opaque
     expect(prev).toBeGreaterThan(0.6);
   });
 });
+
+describe('the meshes a marker and a pickup draw have sound normals', () => {
+  it('every vertex normal of the beam, the diamond, the pickup ring and the weapon models is finite and of unit length', () => {
+    const view = new MarkerView();
+    const cam = lensAt(0, 2, -8, 0, -0.1, 1);
+    view.syncMarkers([save], 0, cam);
+    const weapons = ['pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'rocket', 'bat', 'knife', 'grenade', 'molotov'] as const;
+    view.syncPickups(weapons.map((w, i) => new Pickup(i + 1, 'weapon', { x: i, y: 0, z: 0 }, 1, w, 0, '')), 0, 0, -8, cam);
+    let checked = 0;
+    view.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const n = o.geometry.getAttribute('normal');
+      for (let i = 0; i < n.count; i++) {
+        const len = Math.hypot(n.getX(i), n.getY(i), n.getZ(i));
+        expect(Number.isFinite(len) && Math.abs(len - 1) < 1e-3, `${o.name} vertex ${i}: ${len}`).toBe(true);
+      }
+      checked++;
+    });
+    expect(checked).toBe(2 + weapons.length * 2);
+  });
+});
