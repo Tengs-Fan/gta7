@@ -99,6 +99,8 @@ export const SHOULDER_FOLLOW = 0.6;
 export const SHOULDER_BLEND = [-0.11, 0.02] as const;
 /** The heights on a forearm or a shin (m, from the elbow or the knee down) over which it bends from the limb above's frame to its own. */
 export const JOINT_BLEND = [-0.12, 0] as const;
+/** The most a forearm's or a shin's top is turned to the limb above (rad): a hundred degrees of an elbow's or a knee's bend. */
+const JOINT_FOLD = (100 * Math.PI) / 180;
 /** The share of the light reaching a figure at night that comes back to him from below and from the camera's side (nightBounce). */
 const NIGHT_BOUNCE = 0.3;
 const NIGHT_FACING = 0.25;
@@ -528,6 +530,7 @@ const S = {
   heldAt: V(),
   heldScale: V(),
   heldTurn: new THREE.Quaternion(),
+  heldOwn: new THREE.Quaternion(),
 };
 
 const ik = makeTwoBone();
@@ -1118,6 +1121,13 @@ export class CrowdView {
         f.multiply(S.rot2.makeTranslation(0, -length, 0));
         // Only where it does hang from it: its joint is the other's end.
         if (S.heldAt.setFromMatrixPosition(f).distanceToSquared(S.heldScale.setFromMatrixPosition(m)) > 1e-4) f.copy(m);
+        else {
+          // Folded further than JOINT_FOLD (hands clasped on the head, a crouch), the frame turns that far only: two
+          // frames half a turn apart blend to nothing, and a normal divided by nothing shades as NaN.
+          f.decompose(S.heldAt, S.heldTurn, S.heldScale);
+          m.decompose(S.heldAt, S.heldOwn, S.heldScale);
+          if (S.heldOwn.angleTo(S.heldTurn) > JOINT_FOLD) f.compose(S.heldAt, S.heldOwn.rotateTowards(S.heldTurn, JOINT_FOLD), S.heldScale);
+        }
       }
     }
     const rows = part.parent!;

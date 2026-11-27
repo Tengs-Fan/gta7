@@ -9,6 +9,7 @@ import { PAINT } from '../../src/render/characterPaint';
 import { CrowdView, SHOULDER_BLEND } from '../../src/render/crowd';
 import { SoftwareMaterials } from '../../src/render/softwareMaterials';
 import { isWoman } from '../../src/sim/appearance';
+import { makeBrain } from '../../src/sim/brains';
 import type { Character } from '../../src/sim/entities';
 import { shoulderSpread, SKELETON, weaponPose } from '../../src/sim/pose';
 import type { Sim } from '../../src/sim/sim';
@@ -617,10 +618,18 @@ describe('the figure in the crowd', () => {
     expect(isWoman(sim.player)).toBe(false);
   });
 
-  it('the top of an arm stays in its shoulder, and an elbow and a knee bend as one surface, in every pose: hanging, walking, aiming, hailing a cab, seated at the wheel', () => {
+  it('the top of an arm stays in its shoulder, and an elbow and a knee bend as one surface, in every pose: hanging, walking, aiming, hailing a cab, on the phone, cowering, knocked down, dead, seated at the wheel', () => {
     const geo = characterGeometries();
-    const { sim, people } = row(5);
+    const { sim, people: row9 } = row(9);
+    const people = row9.slice(0, 5);
     const [stand, walk, pistol, rifle, hail] = people as [Character, Character, Character, Character, Character];
+    // And a phone at the ear, hands clasped on the head (cowering), knocked down and lying dead.
+    const [phone, cower, knocked, dead] = row9.slice(5) as [Character, Character, Character, Character];
+    phone.phoneTimer = 5;
+    cower.brain = makeBrain('cower');
+    knocked.state = 'knocked';
+    dead.state = 'dead';
+    people.push(phone, cower, knocked, dead);
     walk.speed = 1.6;
     walk.vel.x = Math.sin(walk.heading) * 1.6;
     walk.vel.z = Math.cos(walk.heading) * 1.6;
@@ -664,8 +673,9 @@ describe('the figure in the crowd', () => {
           for (let col = 0; col < 3; col++) expect(new THREE.Vector3().setFromMatrixColumn(b, col).length(), `${c.id} ${k}`).toBeGreaterThan(0.3);
           if (y >= 0) top = Math.max(top, new THREE.Vector3(q.getX(i), y, q.getZ(i)).applyMatrix4(b).sub(joint).dot(up));
         }
-        // The arm's ball rises no further over its joint than the shoulder's round (a hanging arm's is 4.2 cm).
-        expect(top, `${c.id} arm ${k}`).toBeLessThan(0.05 * c.appearance.height);
+        // The arm's ball rises no further over its joint than the shoulder's round (a hanging arm's is 4.2 cm; one raised
+        // over the head lifts it a centimetre or so, as a shoulder does).
+        expect(top, `${c.id} arm ${k}`).toBeLessThan(0.06 * c.appearance.height);
       }
       // A forearm's and a shin's tops are held to the upper arm's or the thigh's end, at their own joint, and bend from
       // it without folding.
@@ -680,8 +690,11 @@ describe('the figure in the crowd', () => {
             0, 0, 0, 1);
           const m = matrixAt(limb, k);
           expect(origin(p).distanceTo(origin(m)), `${c.id} ${name} ${k}`).toBeLessThan(0.01);
+          // Turned to the limb above's end (as far as a hundred degrees, twist and all: JOINT_FOLD), never away from it.
           const end = matrixAt(parts(cv)[above]!, k).multiply(new THREE.Matrix4().makeTranslation(0, -length, 0));
-          expect(new THREE.Vector3(0, 1, 0).transformDirection(p).angleTo(new THREE.Vector3(0, 1, 0).transformDirection(end)), `${c.id} ${name} ${k}`).toBeLessThan(1e-3);
+          const turn = (x: THREE.Matrix4) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(x));
+          const own = turn(m).angleTo(turn(end));
+          expect(turn(p).angleTo(turn(end)), `${c.id} ${name} ${k}`).toBeLessThanOrEqual(Math.max(0, own - (100 * Math.PI) / 180) + 1e-3);
           const half = m.clone();
           for (let e = 0; e < 16; e++) half.elements[e] = (m.elements[e]! + p.elements[e]!) / 2;
           for (let col = 0; col < 3; col++) expect(new THREE.Vector3().setFromMatrixColumn(half, col).length(), `${c.id} ${name} ${k}`).toBeGreaterThan(0.3);
