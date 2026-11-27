@@ -605,8 +605,9 @@ export class PuffLayer {
       this.iParam[o] = this.rot[i]!;
       this.iParam[o + 1] = this.h0[i]! + (this.h1[i]! - this.h0[i]!) * t;
       const md = this.mode[i]!;
-      // Volumes fade in quickly and out long; a glow burns down from full.
-      this.iParam[o + 2] = this.a0[i]! * (md === PuffMode.Volume ? Math.min(1, t * 12) * (1 - t) * (1 + t) : (1 - t) * (1 - t));
+      // Volumes fade in within a tenth of a second (a long-lived plume puff is dense right off its fire) and out long; a
+      // glow burns down from full.
+      this.iParam[o + 2] = this.a0[i]! * (md === PuffMode.Volume ? Math.min(1, Math.max(t * 12, t * this.maxLife[i]! * 10)) * (1 - t) * (1 + t) : (1 - t) * (1 - t));
       this.iParam[o + 3] = sd;
       // Pales as it ages (dark smoke greys out as it thins).
       const pt = t * (2 - t);

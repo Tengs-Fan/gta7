@@ -2,7 +2,7 @@
 // smoking lightly and heavily, burning, blowing up and its burnt wreck after, from the pavement (5 m) and from across
 // the car park (40 m); the player's own damaged car from the chase camera, moving and stopped; a handbrake turn's tyre
 // smoke; a rocket's trail and blast; a grenade; a molotov's fire; Dry Creek's petrol pumps going up; a crash into a
-// wall; driving on dirt in the county; a damaged boat. Every case by day (12:00) and at night (22:00), then ten cars
+// wall; driving on dirt in the county; a damaged boat; smoke seen through another car's windows. Every case by day (12:00) and at night (22:00), then ten cars
 // burning in view measured on High, Medium and Low (t.measure and t.snap: state().perf and state().render.effects).
 //
 //   node scripts/playtest.mjs --script scripts/playtests/fxlook.mjs --video --out /tmp/fxlook
@@ -11,7 +11,7 @@
 // report.json gets one note per filmed segment, "clip <json>" with its name and its start and end (s) from the
 // script's start, which is within a few tenths of a second of the video's.
 
-const CASES = (process.env.FX_CASES ?? 'light,heavy,burning,explode,wreck,drive,handbrake,rocket,grenade,molotov,crash,dirt,boat,pump,perf').split(',');
+const CASES = (process.env.FX_CASES ?? 'light,heavy,glass,burning,explode,wreck,drive,handbrake,rocket,grenade,molotov,crash,dirt,boat,pump,perf').split(',');
 const HOURS = (process.env.FX_HOURS ?? '12,22').split(',').map(Number);
 
 /** Runs in the page: holds the camera at window.__fixed ({ pos, at, fov }) while it is set; null hands it back. */
@@ -153,6 +153,27 @@ export default async function (t) {
         await t.game(look, 'far', 0, 0, 1.6);
         await t.wait(600);
         await film(`${tod}-${name}-40m`, 4000);
+      });
+    }
+
+    if (CASES.includes('glass')) {
+      await run('glass', async () => {
+        // A heavily smoking car seen through the windows of a car parked between it and the eye.
+        await t.game(clear);
+        const id = await t.game(car);
+        await t.game((g, id) => {
+          const v = g.sim.vehicles.find((q) => q.id === id);
+          v.health = v.spec.health * 0.15;
+        }, id);
+        await t.game(car, 'sedan', 3.4, -1.2);
+        await t.game((g) => {
+          const st = window.__stage;
+          const h = st.heading;
+          const w = (x, y, z) => [st.x + x * Math.cos(h) + z * Math.sin(h), st.y + y, st.z - x * Math.sin(h) + z * Math.cos(h)];
+          window.__fixed = { pos: w(6.2, 1.35, -1.6), at: w(0, 1.6, 0), fov: 62 };
+        });
+        await t.wait(3000);
+        await film(`${tod}-glass-5m`, 4000);
       });
     }
 
