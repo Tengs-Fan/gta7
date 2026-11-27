@@ -65,8 +65,14 @@ function cyl(rt: number, rb: number, h: number, seg: number, x = 0, y = 0, z = 0
 
 /** Foliage dissolves within this distance (m) of the camera, completely nearer than FADE_NEAR. */
 export const FOLIAGE_FADE_FAR = 2.5;
-/** Past this distance (m, in plan) from every instance of a tree or lamp batch, the batch draws its far model (PropsView.pickLods). */
-export const LOD_FAR = 60;
+/**
+ * The distance level's two edges (m, in plan, as the camera sees it at its base field of view): a tree or lamp batch
+ * draws its far model once every instance is past LOD_FAR and its near one again once one is inside LOD_NEAR
+ * (PropsView.pickLods). Between them it keeps what it draws: a camera turning or shaking at 60 m would otherwise flip a
+ * whole cell of a hundred trees every frame.
+ */
+export const LOD_NEAR = 55;
+export const LOD_FAR = 65;
 
 /** A view of `g` (its own attributes, shared) that draws only its first `vertices`, with g's bounds. */
 function firstOf(g: THREE.BufferGeometry, vertices: number): THREE.BufferGeometry {
@@ -755,7 +761,7 @@ export class PropsView {
   };
   private readonly occluders: Occluder[] = [];
   /** Batches with a far model (pickLods): the near and far geometry and the plan box (min x, min z, max x, max z) of their instances. */
-  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; trunk: boolean; leaves: boolean }> = [];
+  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; trunk: boolean; leaves: boolean; beyond: boolean }> = [];
   /** Full detail (High): see setDetail. */
   private detail = true;
   private readonly occByProp = new Map<number, Occluder>();
@@ -843,28 +849,33 @@ export class PropsView {
 
   /**
    * Each frame: hides the batches farther than `city` m from (x, z), and those of Las Lomas County's props alone farther
-   * than `county` m.
+   * than `county` m. `zoom` is how much narrower the camera's field of view is than its base (a scope's 8x): the distance
+   * level sees a tree 80 m off through it as 10 m away.
    */
-  cull(x: number, z: number, city: number, county: number): void {
+  cull(x: number, z: number, city: number, county: number, zoom = 1): void {
     this.visibility.update(x, z, city);
     this.countyVisibility.update(x, z, county);
     this.cullSignalQuads();
-    this.pickLods(x, z);
+    this.pickLods(x, z, zoom);
   }
 
   /**
    * The distance level: a tree or lamp batch whose every instance stands more than LOD_FAR m from the camera (in plan)
    * draws its far model, the same batch with a cheaper geometry, so no draw is added. A city view's frustum takes 250 to
    * 700 trees and 250 to 1,000 lamps in whole 256 m cells, most of them far. The leaves' far model, with fewer cards, is
-   * High's alone (see setDetail).
+   * High's alone (see setDetail). The distance is divided by `zoom` (a scope shows a tree 80 m off as it would at 10 m;
+   * a wider field of view than the base counts as 1) and has hysteresis (LOD_NEAR, LOD_FAR).
    */
-  private pickLods(x: number, z: number): void {
+  private pickLods(x: number, z: number, zoom: number): void {
+    const k = 1 / Math.max(1, zoom);
     for (const l of this.lods) {
       const dx = Math.max(l.box[0] - x, 0, x - l.box[2]);
       const dz = Math.max(l.box[1] - z, 0, z - l.box[3]);
-      const beyond = dx * dx + dz * dz > LOD_FAR * LOD_FAR;
+      const d = Math.hypot(dx, dz) * k;
+      if (d > LOD_FAR) l.beyond = true;
+      else if (d < LOD_NEAR) l.beyond = false;
       // Below High a trunk always draws its far model, and leaves the near one: the far crown's fewer cards were paid for by the coverage boost, which only High has.
-      const geo = (l.trunk ? !this.detail || beyond : l.leaves ? this.detail && beyond : beyond) ? l.far : l.near;
+      const geo = (l.trunk ? !this.detail || l.beyond : l.leaves ? this.detail && l.beyond : l.beyond) ? l.far : l.near;
       if (l.mesh.geometry !== geo) l.mesh.geometry = geo;
     }
   }
@@ -887,6 +898,15 @@ export class PropsView {
    */
   drawnFar(index: number, part?: 'trunk' | 'leaves'): boolean {
     return (this.refs.get(index) ?? []).some((r) => this.lods.some((l) => l.mesh === r.mesh && l.mesh.geometry === l.far && (part === undefined || l[part])));
+  }
+
+  /** The plan box (min x, min z, max x, max z) of the batch a part of prop `index` is drawn in, as the distance level measures it (tests). */
+  lodBox(index: number, part?: 'trunk' | 'leaves'): readonly [number, number, number, number] | undefined {
+    for (const r of this.refs.get(index) ?? []) {
+      const l = this.lods.find((o) => o.mesh === r.mesh && (part === undefined || o[part]));
+      if (l) return l.box;
+    }
+    return undefined;
   }
 
   /**
@@ -979,7 +999,7 @@ export class PropsView {
         box[2] = Math.max(box[2], p.x);
         box[3] = Math.max(box[3], p.z);
       }
-      this.lods.push({ mesh, near: geo, far: opts.far, box, trunk: opts.far.name === 'tree-trunk-far', leaves: opts.leaves ?? false });
+      this.lods.push({ mesh, near: geo, far: opts.far, box, trunk: opts.far.name === 'tree-trunk-far', leaves: opts.leaves ?? false, beyond: false });
     }
     return mesh;
   }

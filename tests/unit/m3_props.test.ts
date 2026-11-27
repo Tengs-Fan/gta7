@@ -14,7 +14,7 @@ import {
 } from '../../src/render/foliage';
 import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceGeometry, hydrantGeometry, mailboxGeometry, planterGeometry, lampHeadGeometry, lampLensGeometry, lampPoleGeometry, lampShadowGeometry, lensAt, railGeometry, signalGeometry, signalLayout, triangles } from '../../src/render/furniture';
 import { OCCLUDER_AXIS, occluderOpacity } from '../../src/render/occluderFade';
-import { foliageSpheres, LAMP_HEAD, LOD_FAR, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
+import { foliageSpheres, LAMP_HEAD, LOD_FAR, LOD_NEAR, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
 import { SiteView } from '../../src/render/siteView';
 import { HARDWARE_CHUNK_SIZE, spatialKey } from '../../src/render/spatial';
 import { SHADOW_LAYER } from '../../src/render/vehicleBatches';
@@ -849,26 +849,86 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     expect(back).toBeGreaterThanOrEqual(BENCH_SEAT.back - 0.05);
   });
 
-  it('a tree or lamp batch draws its far model, the same batch, once every instance is more than LOD_FAR m away', () => {
+  it('a tree or lamp batch draws its far model, the same batch, once every instance is more than LOD_FAR m away, and its near one again inside LOD_NEAR', () => {
+    expect(LOD_NEAR).toBeLessThan(LOD_FAR);
     const props = new PropsView(W, HARDWARE_CHUNK_SIZE);
     const count = () => { let n = 0; props.group.traverse((o) => { if (o instanceof THREE.Mesh) n++; }); return n; };
     const before = count();
-    for (const kind of ['tree', 'lamp'] as const) {
-      const i = W.layout.props.findIndex((p) => p.kind === kind);
-      const p = W.layout.props[i]!;
-      props.cull(p.x, p.z, Infinity, Infinity);
-      expect(props.drawnFar(i), `${kind} near`).toBe(false);
-      props.cull(p.x + 5000, p.z + 5000, Infinity, Infinity);
-      expect(props.drawnFar(i), `${kind} far`).toBe(true);
-      props.cull(p.x + LOD_FAR - 1, p.z, Infinity, Infinity);
-      expect(props.drawnFar(i), `${kind} inside ${LOD_FAR} m`).toBe(false);
+    const tree = W.layout.props.findIndex((p) => p.kind === 'tree');
+    const bush = W.layout.props.findIndex((p) => p.kind === 'bush');
+    const lamp = W.layout.props.findIndex((p) => p.kind === 'lamp');
+    // Every part is asked on its own: a tree's trunk and crown are two batches, and a lamp's pole and head two more.
+    const parts: Array<[string, number, 'trunk' | 'leaves' | undefined]> = [['tree trunk', tree, 'trunk'], ['tree crown', tree, 'leaves'], ['shrub', bush, 'leaves'], ['lamp', lamp, undefined]];
+    for (const [name, i, part] of parts) {
+      const box = props.lodBox(i, part)!;
+      expect(box, name).toBeTruthy();
+      // The camera stands `d` m east of the batch's box, level with it, so d is the distance the level measures.
+      const stand = (d: number, zoom = 1) => props.cull(box[2] + d, (box[1] + box[3]) / 2, Infinity, Infinity, zoom);
+      const far = () => props.drawnFar(i, part);
+      stand(0);
+      expect(far(), `${name} inside`).toBe(false);
+      stand(LOD_FAR - 1);
+      expect(far(), `${name} at ${LOD_FAR - 1} m`).toBe(false);
+      stand(LOD_FAR + 1);
+      expect(far(), `${name} at ${LOD_FAR + 1} m`).toBe(true);
+      // Back through the band: it holds what it draws until the camera is inside LOD_NEAR.
+      for (const d of [LOD_FAR - 1, 60, LOD_NEAR + 1]) {
+        stand(d);
+        expect(far(), `${name} at ${d} m coming in`).toBe(true);
+      }
+      stand(LOD_NEAR - 1);
+      expect(far(), `${name} at ${LOD_NEAR - 1} m`).toBe(false);
+      for (const d of [LOD_NEAR + 1, 60, LOD_FAR - 1]) {
+        stand(d);
+        expect(far(), `${name} at ${d} m going out`).toBe(false);
+      }
+      stand(5000);
+      expect(far(), `${name} far away`).toBe(true);
+      // A narrower field of view counts the distance shorter: 80 m through an 8x scope is 10 m.
+      stand(80, 8);
+      expect(far(), `${name} at 80 m through 8x`).toBe(false);
+      stand(80, 1.1);
+      expect(far(), `${name} at 80 m through 1.1x`).toBe(true);
+      stand(0);
+    }
+    // A camera shaking about the edge flips nothing: 3 m either side of LOD_FAR, 400 frames, one switch at most per batch.
+    {
+      const box = props.lodBox(tree, 'trunk')!;
+      const meshes: THREE.Mesh[] = [];
+      props.group.traverse((o) => { if (o instanceof THREE.Mesh && o.userData.propIndices) meshes.push(o); });
+      const last = new Map<THREE.Mesh, THREE.BufferGeometry>();
+      let switches = 0;
+      for (let f = 0; f < 400; f++) {
+        props.cull(box[2] + LOD_FAR + 3 * Math.sin(f * 1.7), (box[1] + box[3]) / 2, Infinity, Infinity);
+        for (const m of meshes) {
+          if (last.has(m) && last.get(m) !== m.geometry) switches++;
+          last.set(m, m.geometry);
+        }
+      }
+      expect(switches).toBeLessThanOrEqual(meshes.length);
     }
     expect(count()).toBe(before);
+    // A far model draws with the near model's attributes (the shader reads the same ones) and carries no instanced
+    // attribute of its own: a batch split into cells gives each cell its own copy of the near geometry's, not of the far.
+    const near = new Map<THREE.Mesh, THREE.BufferGeometry>();
+    props.group.traverse((o) => { if (o instanceof THREE.Mesh) near.set(o, o.geometry); });
+    props.cull(1e6, 1e6, Infinity, Infinity);
+    let swapped = 0;
+    for (const [m, g] of near) {
+      if (m.geometry === g) continue;
+      swapped++;
+      expect(Object.keys(m.geometry.attributes).sort(), m.name).toEqual(Object.keys(g.attributes).sort());
+      for (const [k, a] of Object.entries(g.attributes)) {
+        const f = m.geometry.getAttribute(k);
+        expect([f.itemSize, f.normalized, f instanceof THREE.InstancedBufferAttribute], `${m.name} ${k}`).toEqual([a.itemSize, a.normalized, a instanceof THREE.InstancedBufferAttribute]);
+      }
+      expect(Object.values(m.geometry.attributes).some((a) => a instanceof THREE.InstancedBufferAttribute), `${m.name} far model`).toBe(false);
+      expect(m.geometry.boundingSphere?.radius, `${m.name} bounds`).toBe(g.boundingSphere?.radius);
+    }
+    expect(swapped).toBeGreaterThan(0);
+    props.cull(0, 0, Infinity, Infinity);
     // Below High every trunk draws its far model, near ones too; the leaves draw their near model, far crowns too (the
     // fewer cards were paid for by the coverage boost, High's alone); the lamps keep the distance rule.
-    const tree = W.layout.props.findIndex((p) => p.kind === 'tree');
-    const lamp = W.layout.props.findIndex((p) => p.kind === 'lamp');
-    const bush = W.layout.props.findIndex((p) => p.kind === 'bush');
     const at = (i: number, d = 0) => props.cull(W.layout.props[i]!.x + d, W.layout.props[i]!.z + d, Infinity, Infinity);
     for (const [high, far] of [[false, 5000], [false, 0], [true, 5000], [true, 0]] as const) {
       props.setDetail(high);
