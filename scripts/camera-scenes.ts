@@ -2,7 +2,8 @@
 // each frame (crosshair ray, sim, camera), and measures per scene: the largest change of the view's pitch (degrees) and
 // of the camera's position (m) and of its view's direction (degrees, dTurnMax) from one frame to the next, the share of frames his head is in the frame (projected
 // inside it, at least LENS_FADE_GONE deep: some of him drawn) and drawn whole (at least LENS_FADE_FULL deep), and the
-// share in which the view looks more than 30 degrees steeper than the player's own pitch. Vehicle frames count the
+// share in which the view looks more than 30 degrees steeper than the player's own pitch, and the largest move in the
+// second after he gets into (dPosIn) or out of (dPosOut) a vehicle. Vehicle frames count the
 // vehicle's look point for "in frame".
 //
 //   npx tsx scripts/camera-scenes.ts [out.json] [scene,scene...]
@@ -67,7 +68,11 @@ for (const sc of scenes(world)) {
   const q = new THREE.Vector3();
   const last = new THREE.Vector3();
   let lastPitch = NaN;
-  const m = { frames: 0, foot: 0, inFrame: 0, whole: 0, steep: 0, dPitch: 0, dPos: 0, dPitchAt: '', dPosAt: '', minBoom: Infinity, worstSteep: 0, swim: 0, veh: 0, dTurn: 0 };
+  const m = { frames: 0, foot: 0, inFrame: 0, whole: 0, steep: 0, dPitch: 0, dPos: 0, dPitchAt: '', dPosAt: '', minBoom: Infinity, worstSteep: 0, swim: 0, veh: 0, dTurn: 0, dPosIn: 0, dPosOut: 0 };
+  // Frames since he got into or out of a vehicle (for dPosIn and dPosOut: the largest move in the second after).
+  let sinceIn = Infinity;
+  let sinceOut = Infinity;
+  let wasIn = false;
   const lastDir = new THREE.Vector3();
   let k = 0;
   for (const st of sc.steps) {
@@ -92,6 +97,11 @@ for (const sc of scenes(world)) {
       m.frames++;
       if (p.state === 'swimming') m.swim++;
       if (v) m.veh++;
+      if (!!v !== wasIn) {
+        if (v) sinceIn = 0;
+        else sinceOut = 0;
+      }
+      wasIn = !!v;
       if (inside && depth > LENS_FADE_GONE) m.inFrame++;
       if (inside && depth >= LENS_FADE_FULL) m.whole++;
       if (!v) {
@@ -104,6 +114,8 @@ for (const sc of scenes(world)) {
         const dp = Math.abs(view - lastPitch) * (180 / Math.PI);
         const dx = c.position.distanceTo(last);
         m.dTurn = Math.max(m.dTurn, (dir.angleTo(lastDir) * 180) / Math.PI);
+        if (sinceIn < 60) m.dPosIn = Math.max(m.dPosIn, dx);
+        if (sinceOut < 60) m.dPosOut = Math.max(m.dPosOut, dx);
         if (dp > m.dPitch) {
           m.dPitch = dp;
           m.dPitchAt = `frame ${k} (${p.state})`;
@@ -117,6 +129,8 @@ for (const sc of scenes(world)) {
         const cc = cam as unknown as Record<string, number>;
         console.log(k, p.state, 'p', p.pos.x.toFixed(2), p.pos.z.toFixed(2), 'cam', c.position.x.toFixed(2), c.position.y.toFixed(2), c.position.z.toFixed(2), 'view', view.toFixed(3), 'pitch', cam.pitch.toFixed(3), 'yaw', cam.yaw.toFixed(3), 'depth', depth.toFixed(2), 'reach', (+cc.reachNow).toFixed(2), 'len', (+cc.lenNow).toFixed(2), 'pk', (+cc.pivotK).toFixed(2), 'dist', (+cc.dist).toFixed(2), 'rv', (+cc.reachVel).toFixed(2), 'rate', (+cc.yawRate).toFixed(2), v ? `veh ${v.pos.x.toFixed(2)},${v.pos.z.toFixed(2)}` : '');
       }
+      sinceIn++;
+      sinceOut++;
       last.copy(c.position);
       lastDir.copy(dir);
       lastPitch = view;
@@ -129,6 +143,8 @@ for (const sc of scenes(world)) {
     dPitchAt: m.dPitchAt,
     dPosMax: +m.dPos.toFixed(3),
     dTurnMax: +m.dTurn.toFixed(2),
+    dPosIn: +m.dPosIn.toFixed(3),
+    dPosOut: +m.dPosOut.toFixed(3),
     dPosAt: m.dPosAt,
     inFrame: +(m.inFrame / m.frames).toFixed(3),
     whole: +(m.whole / m.frames).toFixed(3),
