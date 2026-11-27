@@ -12,7 +12,7 @@ import type { HitKind } from './events';
 import type { PlayerInput } from './input';
 import type { PlayerSlot } from './playerSlot';
 import { cowerCrouched } from './peds';
-import { makeWeaponPose, reloading, seatSide, SKELETON, upright, weaponPose, weaponPoseInto, windowMuzzle, type WeaponPose } from './pose';
+import { makeTrunk, makeWeaponPose, reloading, seatSide, SKELETON, trunkPose, upright, weaponPose, weaponPoseInto, windowMuzzle, type WeaponPose } from './pose';
 import type { Sim } from './sim';
 import { FireSystem, BURN_DPS } from './fire';
 import { isGun, weaponKindOf, WEAPONS, type WeaponId, type WeaponSpec } from './specs';
@@ -62,6 +62,15 @@ const SHOULDER = 0.82;
 const BODY_R = 0.36;
 const HEAD_R = 0.16;
 const NECK = 0.86;
+/**
+ * The drawn head's centre sits HEAD_CENTRE (of his height) above his neck pivot, on the torso's forward lean, and is
+ * pitched back by HEAD_PITCH of that lean (CrowdView.upright). Beyond a walk the head cylinder leans out with it: at
+ * a sprint (lean 0.3) the drawn head is 0.2 m ahead of his axis and outside a 0.16 m cylinder round it, and a round
+ * side-on through his face hit nothing. Up to a walk's lean (WALK_LEAN, gaitLean at 1.45 m/s) it stays on his axis.
+ */
+const HEAD_CENTRE = 0.15;
+const HEAD_PITCH = 0.4;
+const WALK_LEAN = 0.1;
 /**
  * A cowering civilian crouched with his hands over his head (peds.cowerCrouched) is hit as CrowdView draws him: one body
  * volume (no head of its own) up to CROUCH_TOP of his height, its axis CROUCH_FWD of his height ahead of his feet (he leans
@@ -140,6 +149,29 @@ function lying(c: Character): boolean {
   return c.state === 'dead' || c.state === 'knocked';
 }
 
+const headTrunk = makeTrunk();
+/** How far ahead of his neck pivot's upright place (m, along his chest's heading) leaning at `lean` puts the drawn head's centre. */
+function headReach(lean: number, s: number): number {
+  return s * (SKELETON.neckY * Math.sin(lean) + HEAD_CENTRE * Math.sin(HEAD_PITCH * lean));
+}
+
+/**
+ * The axis of a standing character's head cylinder (shared scratch object): his own, moved forward by as much more
+ * than a walk's lean puts his drawn head ahead of it (see HEAD_CENTRE).
+ */
+const headAt = { x: 0, z: 0 };
+function headAxis(c: Character): typeof headAt {
+  headAt.x = c.pos.x;
+  headAt.z = c.pos.z;
+  if (c.state !== 'normal' || c.speed <= 1.45) return headAt;
+  const t = trunkPose(c, headTrunk);
+  const s = c.appearance.height;
+  const k = t.move * Math.max(0, headReach(t.lean, s) - headReach(WALK_LEAN, s));
+  headAt.x += Math.sin(t.chestYaw) * k;
+  headAt.z += Math.cos(t.chestYaw) * k;
+  return headAt;
+}
+
 /** Up on his feet as far as being hit goes: standing, or climbing into a car beside it. */
 function onFeet(c: Character): boolean {
   return c.state === 'normal' || c.state === 'entering';
@@ -208,6 +240,9 @@ function zoneOf(c: Character, zone: HitZone, crouch = false): typeof zoneVol {
     zoneVol.y0 = b.y0;
     zoneVol.y1 = b.y1;
   } else if (zone === 'head') {
+    const h = headAxis(c);
+    zoneVol.x = h.x;
+    zoneVol.z = h.z;
     zoneVol.r = HEAD_R;
     zoneVol.y0 = c.pos.y + NECK * c.height;
     zoneVol.y1 = c.pos.y + c.height;
@@ -930,7 +965,8 @@ export class CombatSystem {
         // Standing: a body cylinder up to the shoulders and a narrower head on top; the nearer hit counts.
         const neck = c.pos.y + NECK * c.height;
         t = rayCylinderY(ox, oy, oz, dx, dy, dz, c.pos.x, c.pos.z, BODY_R, c.pos.y, neck, res.t);
-        const th = rayCylinderY(ox, oy, oz, dx, dy, dz, c.pos.x, c.pos.z, HEAD_R, neck, c.pos.y + c.height, res.t);
+        const h = headAxis(c);
+        const th = rayCylinderY(ox, oy, oz, dx, dy, dz, h.x, h.z, HEAD_R, neck, c.pos.y + c.height, res.t);
         if (th >= 0 && (t < 0 || th < t)) {
           t = th;
           zone = 'head';
@@ -996,7 +1032,7 @@ export class CombatSystem {
       const aimed = this.aimed;
       if (zone === 'body' && aimed && aimed.character === c && aimed.zone === 'head' && onFeet(c) && !this.crouched(c)) {
         const head = zoneOf(c, 'head');
-        if (rayCylinderY(from.x, from.y, from.z, dx, dy, dz, c.pos.x, c.pos.z, head.r, head.y0, head.y1, w.range) >= 0) zone = 'head';
+        if (rayCylinderY(from.x, from.y, from.z, dx, dy, dz, head.x, head.z, head.r, head.y0, head.y1, w.range) >= 0) zone = 'head';
       }
       let dmg = w.damage;
       if (zone === 'head') {
