@@ -9,6 +9,7 @@ import { bikeModel, headFrame, TREAD } from '../../src/render/bikeModels';
 import { boatModel, mooredBoatGeometry } from '../../src/render/boatModels';
 import { makeTwoBone, solveTwoBone } from '../../src/render/gait';
 import { partsOf, triangles } from '../../src/render/shapeKit';
+import { ThrowView } from '../../src/render/throwView';
 import { GUN_IDS, gunModel, heldModel, HELD_IDS, pickupModel } from '../../src/render/weaponModels';
 import { hipSpread, SKELETON, WEAPON_POINTS } from '../../src/sim/pose';
 import type { VehicleKind } from '../../src/sim/specs';
@@ -307,6 +308,45 @@ describe('bikes: the hugger and the mudguards clear the tyre', () => {
     if (partsOf(m.frame).some((r) => r.name === 'hugger')) gaps.hugger = nearestToTyre(m.frame, 'hugger', new THREE.Matrix4(), rear, m.rearTyreScale * TREAD.halfWidth) - m.wheelR;
     gaps.mudguard = nearestToTyre(m.steer, 'mudguard', headFrame(m.headY, m.headZ, m.rake), front, m.frontTyreScale * TREAD.halfWidth) - m.wheelR;
     for (const [name, gap] of Object.entries(gaps)) expect(gap, `${kind} ${name} ${(gap * 1000).toFixed(1)} mm off the lugs`).toBeGreaterThanOrEqual(0.005);
+  });
+});
+
+describe('a thrown molotov: its flame burns on its rag', () => {
+  /** The tip of the modelled rag in the held model's frame: its topmost vertex (the bottle's mouth is 4.5 cm lower). */
+  const ragTip = (): THREE.Vector3 => {
+    const p = heldModel('molotov').getAttribute('position');
+    let best = 0;
+    for (let i = 1; i < p.count; i++) if (p.getY(i) > p.getY(best)) best = i;
+    return new THREE.Vector3(p.getX(best), p.getY(best), p.getZ(best));
+  };
+
+  it('the flame is within 2 cm of the rag\'s tip, tumbling or lying, at every age', () => {
+    const view = new ThrowView();
+    const molotovCount = heldModel('molotov').getAttribute('position').count;
+    const mesh = view.group.children.find((o) => (o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).geometry.getAttribute('position').count === molotovCount) as THREE.InstancedMesh;
+    const tip = ragTip();
+    // The mesh's geometry is the held model moved to its centre.
+    const box = new THREE.Box3().setFromBufferAttribute(heldModel('molotov').getAttribute('position') as THREE.BufferAttribute);
+    const centre = box.getCenter(new THREE.Vector3());
+    const flames: THREE.Vector3[] = [];
+    const fx = { groundFire: (x: number, y: number, z: number) => flames.push(new THREE.Vector3(x, y, z)) };
+    const matrix = new THREE.Matrix4();
+    let farthestFromOld = 0;
+    for (const resting of [false, true]) {
+      for (let age = 0; age < 2; age += 0.13) {
+        flames.length = 0;
+        const t = { id: 3, weapon: 'molotov', removed: false, resting, inWater: false, age, pos: { x: 10, y: 2, z: -4 } };
+        const state = { combat: { throws: { list: [t] } }, characters: [], roadblocks: { strips: [] } };
+        view.sync(state as never, { inventory: { current: 'fists' }, aimZoom: false } as never, { x: 0, y: 0, z: 1 }, fx as never, 0.016, 0, new THREE.Vector3());
+        mesh.getMatrixAt(0, matrix);
+        const want = tip.clone().sub(centre).applyMatrix4(matrix);
+        expect(flames.length).toBe(1);
+        expect(flames[0]!.distanceTo(want), `age ${age.toFixed(2)} resting ${resting}`).toBeLessThan(0.02);
+        farthestFromOld = Math.max(farthestFromOld, Math.hypot(flames[0]!.x - t.pos.x, flames[0]!.y - (t.pos.y + 0.1), flames[0]!.z - t.pos.z));
+      }
+    }
+    // The old flame (0.1 m straight above the bottle's centre) was up to 0.2 m from the tumbling rag.
+    expect(farthestFromOld).toBeGreaterThan(0.1);
   });
 });
 

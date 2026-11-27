@@ -7,7 +7,7 @@ import { WEAPONS, weaponKindOf } from '../sim/specs';
 import { predictThrow, throwLaunch, type Thrown } from '../sim/throwables';
 import type { ViewState } from '../sim/viewState';
 import type { Effects } from './effects';
-import { heldModel } from './weaponModels';
+import { heldModel, MOLOTOV_RAG_TIP_Y } from './weaponModels';
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const MAX_THROWN = 32;
@@ -39,6 +39,9 @@ export class ThrowView {
   private readonly e = new THREE.Euler();
   private readonly v = new THREE.Vector3();
   private readonly s = new THREE.Vector3(1, 1, 1);
+  /** The molotov's rag tip in the (centred) model's frame, and where it is in the world this frame. */
+  private readonly ragTip = new THREE.Vector3();
+  private readonly flame = new THREE.Vector3();
   /** Whether a fire holds the light this frame, and held it last frame (it is put out once the fire is). */
   fireLit = false;
   /** The scorch radius laid for each fire so far, by fire id. */
@@ -53,7 +56,11 @@ export class ThrowView {
     this.group.name = 'throws';
     // The models held in the hand (weaponModels.ts), centred on what they tumble about, coloured by their vertices.
     const grenadeGeo = heldModel('grenade').clone().center();
-    const molotovGeo = heldModel('molotov').clone().center();
+    const molotovGeo = heldModel('molotov').clone();
+    molotovGeo.computeBoundingBox();
+    // `center()` moves the bottle by minus its box's centre, and the rag's tip with it.
+    this.ragTip.set(0, MOLOTOV_RAG_TIP_Y, 0).sub(molotovGeo.boundingBox!.getCenter(new THREE.Vector3()));
+    molotovGeo.center();
     this.grenades = new THREE.InstancedMesh(grenadeGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.3 }), MAX_THROWN);
     this.molotovs = new THREE.InstancedMesh(molotovGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.1, emissive: 0x401800 }), MAX_THROWN);
     for (const m of [this.grenades, this.molotovs]) {
@@ -105,8 +112,11 @@ export class ThrowView {
       if (i >= MAX_THROWN) continue;
       this.place(t);
       mesh.setMatrixAt(i, this.m);
-      // The molotov's lit rag.
-      if (t.weapon === 'molotov' && dt > 0) fx.groundFire(t.pos.x, t.pos.y + 0.1, t.pos.z, 0.05, dt, 0.5);
+      // The molotov's lit rag: its tip carried through the bottle's matrix, so the flame tumbles with the rag.
+      if (t.weapon === 'molotov' && dt > 0) {
+        this.flame.copy(this.ragTip).applyMatrix4(this.m);
+        fx.groundFire(this.flame.x, this.flame.y, this.flame.z, 0.05, dt, 0.5);
+      }
     }
     this.grenades.count = Math.min(ng, MAX_THROWN);
     this.molotovs.count = Math.min(nm, MAX_THROWN);

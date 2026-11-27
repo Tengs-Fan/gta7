@@ -605,11 +605,14 @@ function grenade(): Piece[] {
   ];
 }
 
+/** The molotov's rag ends here along the bottle's axis (m, in the held model's frame): where its flame burns. */
+export const MOLOTOV_RAG_TIP_Y = 0.24;
+
 /** The molotov: a green bottle with its neck, a rag stuffed in and hanging out. */
 function molotov(): Piece[] {
   return [
     { geo: turned([[0, -0.03], [0.03, -0.03], [0.034, -0.024], [0.034, 0.1], [0.026, 0.13], [0.012, 0.15], [0.011, 0.19], [0.013, 0.195], [0, 0.195]], 10), color: 0x3f7f46 },
-    { geo: turned([[0, 0.18], [0.012, 0.18], [0.014, 0.205], [0.01, 0.235], [0, 0.24]], 6), color: 0xd8c49a },
+    { geo: turned([[0, 0.18], [0.012, 0.18], [0.014, 0.205], [0.01, 0.235], [0, MOLOTOV_RAG_TIP_Y]], 6), color: 0xd8c49a },
     { geo: slab([[0.01, 0.2], [0.02, 0.21], [0.03, 0.17], [0.024, 0.13], [0.016, 0.16]], 0.012, 0.002), color: 0xc0aa80 },
   ];
 }
