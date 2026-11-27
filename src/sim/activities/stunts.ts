@@ -14,16 +14,17 @@ export function onVehicleLanded(sim: Sim, v: Vehicle): void {
   const air = v.airTime;
   const dist = Math.hypot(v.pos.x - v.launchX, v.pos.z - v.launchZ);
   if (air < 0.8 || dist < 12 || v.destroyed) return;
+  // A ramp pays once, its first clean jump, double the jump's worth; jumped again it pays nothing. Paid every time, a
+  // sports car's repeat off a coast ramp ($650 a jump, 5.4 s from a standing start 90 m back) was up to $2,300 a minute.
   const unique = !sim.progress.stunts.includes(ramp);
-  let bonus = Math.round((air * 120 + dist * 8) / 10) * 10;
-  if (unique) {
-    bonus *= 2;
-    sim.progress.stunts.push(ramp);
-  }
-  sim.progress.addMoney(bonus);
-  sim.progress.stats.stuntBonuses++;
+  const bonus = unique ? Math.round((air * 120 + dist * 8) / 10) * 10 * 2 : 0;
+  if (unique) sim.progress.stunts.push(ramp);
   sim.progress.stats.bestStuntAir = Math.max(sim.progress.stats.bestStuntAir, air);
-  sim.events.emit('money', { amount: bonus });
+  if (bonus > 0) {
+    sim.progress.addMoney(bonus);
+    sim.progress.stats.stuntBonuses++;
+    sim.events.emit('money', { amount: bonus });
+  }
   sim.events.emit('stunt', { airTime: air, distance: dist, bonus, unique });
-  sim.events.emit('big', { text: unique ? 'UNIQUE STUNT BONUS!' : 'STUNT BONUS', sub: `${dist.toFixed(0)} m  ·  ${air.toFixed(1)} s  ·  ${formatMoney(bonus)}`, style: 'stunt', duration: 3.5 });
+  sim.events.emit('big', { text: unique ? 'UNIQUE STUNT BONUS!' : 'STUNT', sub: `${dist.toFixed(0)} m  ·  ${air.toFixed(1)} s  ·  ${unique ? formatMoney(bonus) : 'bonus already won'}`, style: 'stunt', duration: 3.5 });
 }

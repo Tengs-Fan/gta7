@@ -12,7 +12,7 @@ import { applyExt, serializeExt } from '../../src/sim/saveExt';
 import type { Sim } from '../../src/sim/sim';
 import { statRows } from '../../src/sim/statRows';
 import { GETAWAY_PER_STAR } from '../../src/sim/wanted';
-import { input, makeSim, step, teleport } from './helpers';
+import { input, makeSim, placeInCar, step, teleport } from './helpers';
 
 /** Saves the sim (core and ext) as JSON and loads it into a fresh sim, as CONTINUE does. */
 function reload(a: Sim): Sim {
@@ -240,5 +240,30 @@ describe('property prices', () => {
     sim.clock.advance(24);
     step(sim, 0.1);
     expect(s.uncollected).toBe(BUSINESS_DAILY);
+  });
+});
+
+describe('stunt jumps', () => {
+  it('a ramp pays its first jump double and a repeat nothing, which says so', () => {
+    const sim = makeSim({ ambient: false, police: false });
+    const r = sim.world.layout.ramps.find((x) => x.stunt)!;
+    const fx = Math.sin(r.heading);
+    const fz = Math.cos(r.heading);
+    const bonuses: number[] = [];
+    const subs: string[] = [];
+    sim.events.on('stunt', (e) => bonuses.push(e.bonus));
+    sim.events.on('big', (e) => subs.push(`${e.text}|${e.sub}`));
+    for (let k = 0; k < 2; k++) {
+      const v = sim.spawnVehicle('sports', r.x - fx * (90 + r.length / 2), r.z - fz * (90 + r.length / 2), r.heading);
+      placeInCar(sim, v);
+      const n = bonuses.length;
+      for (let i = 0; i < 60 * 20 && bonuses.length === n; i++) sim.update(1 / 60, input({ throttle: 1 }));
+      sim.removeVehicle(v);
+    }
+    expect(bonuses).toHaveLength(2);
+    expect(bonuses[0]).toBeGreaterThan(1000);
+    expect(bonuses[1]).toBe(0);
+    expect(sim.progress.stats.stuntBonuses).toBe(1);
+    expect(subs.at(-1)).toMatch(/^STUNT\|.* · {2}bonus already won$/);
   });
 });
