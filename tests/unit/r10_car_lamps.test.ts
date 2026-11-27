@@ -247,6 +247,63 @@ describe('turn signals', () => {
   });
 });
 
+describe('far cars out of the view', () => {
+  it('a far car the frame did not draw is only placed; drawn again it catches up, leaning and lit as one drawn throughout', () => {
+    const sim = makeSim();
+    const mk = (): { v: Vehicle; view: VehicleView } => {
+      const v = sim.spawnVehicle('sedan', 0, 0, 0);
+      sim.seat(sim.spawnCharacter('civilian', 0, 0, { ...sim.player.appearance }), v, 0);
+      const view = new VehicleView('sedan');
+      view.bind(v);
+      view.setDistant(true);
+      return { v, view };
+    };
+    const seen = mk();
+    const unseen = mk();
+    const batches = new VehiclePartBatches();
+    let t = 0;
+    let spins = 0;
+    for (let k = 0; k < 90; k++) {
+      t += DT;
+      for (const { v } of [seen, unseen]) {
+        v.forwardSpeed = 4 + k * 0.1;
+        v.angVel = 0.3;
+        v.heading += 0.3 * DT;
+        v.pos.x += Math.sin(v.heading) * v.forwardSpeed * DT;
+        v.pos.z += Math.cos(v.heading) * v.forwardSpeed * DT;
+        v.braking = k > 60;
+      }
+      seen.view.sync(seen.v, DT, t, 0.9);
+      unseen.view.sync(unseen.v, DT, t, 0.9);
+      batches.begin();
+      seen.view.drawParts(batches);
+      // (The unseen one is drawn only on the first frame: after it, it is out of the view.)
+      if (k === 0) unseen.view.drawParts(batches);
+      batches.end();
+      const tire = unseen.view.group.getObjectByName('tire') as THREE.Mesh;
+      if (k === 1) spins = tire.rotation.x;
+      if (k > 1) expect(tire.rotation.x, 'its wheels are left as they were').toBe(spins);
+      // Placed where its vehicle is, every frame.
+      expect(unseen.view.group.position.x).toBeCloseTo(unseen.v.pos.x, 1);
+      expect(unseen.view.group.position.z).toBeCloseTo(unseen.v.pos.z, 1);
+    }
+    batches.begin();
+    unseen.view.drawParts(batches);
+    batches.end();
+    // Caught up: its lean, wheels and lamps as the one drawn throughout.
+    const lean = (view: VehicleView): number[] => [view.group.rotation.x, view.group.rotation.z];
+    expect(lean(unseen.view)[0]).toBeCloseTo(lean(seen.view)[0]!, 2);
+    expect(lean(unseen.view)[1]).toBeCloseTo(lean(seen.view)[1]!, 2);
+    const fit = (view: VehicleView): THREE.Material => (view.group.getObjectByName('exterior') as THREE.Mesh).material as THREE.Material;
+    // (Its glow, brake and reverse; a signal's flash may stand at another point of its cycle.)
+    const tail = (view: VehicleView): number[] => [0, 1, 3].map((k) => lampOf(fit(view), LAMP_ID.tailLeft)[k]!);
+    expect(tail(unseen.view)).toEqual(tail(seen.view));
+    // (Its wheels turn on from where they were: how far round they stand at 40 m is not seen.)
+    expect((unseen.view.group.getObjectByName('tire') as THREE.Mesh).rotation.x).not.toBe(spins);
+    batches.dispose();
+  });
+});
+
 describe('number plates', () => {
   it('every car has its own plate, from a hash of its id: a digit, two consonants, a space and three digits', () => {
     const seen = new Set<string>();

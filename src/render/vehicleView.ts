@@ -1584,6 +1584,8 @@ farPaintMat.name = 'vehicle-far-paint';
 const FAR_BODY = { castShadow: true, receiveShadow: true, noContact: true } as const;
 const FAR_PAINT = { ...FAR_BODY, tinted: true } as const;
 const FAR_FITTINGS = { receiveShadow: true, noContact: true } as const;
+/** A part drawn plain (one object for every frame's adds). */
+const PLAIN = {} as const;
 
 /**
  * The shade under a car. The ground beneath it sees almost none of the sky, which neither the sun's shadow (none in a
@@ -2073,6 +2075,9 @@ export class VehicleView {
     this.lit = { lights: false, siren: null };
     this.signals.reset();
     setPlate(this.fittings, plateText(v.id));
+    // (Animated whole at its first sync.)
+    this.idle = null;
+    this.drawnSync = this.syncs;
     this.group.visible = true;
     // Taken as it is at the first sync (not faded in).
     this.underLevel = -1;
@@ -2263,6 +2268,8 @@ export class VehicleView {
    */
   drawParts(batches: VehiclePartBatches): void {
     this.ensureDetail();
+    this.catchUp();
+    this.drawnSync = this.syncs;
     const m = this.group.matrix;
     const fade = this.fadeLeft;
     if (this.underLevel > 0.02) batches.add(UNDER_GEOMETRY, underShadeMat, this.under, UNDER_STYLE, this.underHalf, fade * this.underLevel);
@@ -2284,14 +2291,14 @@ export class VehicleView {
       }
       // (High's glass wants its near geometry's shade band: far, the plain glass.)
       const glass = this.cabin.material === richGlassMat ? glassMat : (this.cabin.material as THREE.Material);
-      if (!this.burnt) batches.add(a.farCabin, glass, m, {}, undefined, fade);
+      if (!this.burnt) batches.add(a.farCabin, glass, m, PLAIN, undefined, fade);
       if (!this.exterior.visible) {
         // The near fittings on a far car near the eye (the drive-in's) on High, the far ones otherwise.
         const eye = batches.eye;
         const close = richDetail && eye !== null && (m.elements[12]! - eye.x) ** 2 + (m.elements[14]! - eye.z) ** 2 < NEAR_TRIM_RANGE * NEAR_TRIM_RANGE;
         batches.add(close ? a.exterior : a.farExterior, this.burnt ? burntMat : farFittingsMat, m, FAR_FITTINGS, undefined, fade);
       }
-      if (this.stripe && !this.stripe.mesh.visible) batches.add(stripeGeometry(this.kind), this.stripe.mesh.material as THREE.Material, m, {}, undefined, fade);
+      if (this.stripe && !this.stripe.mesh.visible) batches.add(stripeGeometry(this.kind), this.stripe.mesh.material as THREE.Material, m, PLAIN, undefined, fade);
     }
     for (const p of this.boxParts) {
       if (!p.visible) continue;
@@ -2387,7 +2394,7 @@ export class VehicleView {
   private addWheelPart(batches: VehiclePartBatches, pivot: THREE.Matrix4, part: THREE.Mesh, fade: number): void {
     if (!part.visible) return;
     part.updateMatrix();
-    batches.add(part.geometry, part.material as THREE.Material, this.partTmp2.multiplyMatrices(pivot, part.matrix), {}, undefined, fade);
+    batches.add(part.geometry, part.material as THREE.Material, this.partTmp2.multiplyMatrices(pivot, part.matrix), PLAIN, undefined, fade);
   }
 
   /** Back to the kind's shared, undamaged geometry and working lamps. */
@@ -2535,7 +2542,6 @@ export class VehicleView {
   /** `glow`: whether bloom draws halos round bright lights (GameRenderer: on the tiers with bloom), which picks the light bars' colours (SIREN). */
   sync(v: Vehicle, dt: number, time: number, night: number, glow = true): void {
     this.ensureDetail();
-    const s = v.spec;
     this.vehicle = v;
     drawing.set(v, this);
     // A car that drowned is destroyed too, but not burnt out; a wreck that is already burnt stays so.
@@ -2556,6 +2562,79 @@ export class VehicleView {
       const glass = this.rich && v.condition >= 0.55 ? richGlassMat : glassFor(v.condition);
       if (this.cabin.material !== glass) this.cabin.material = glass;
     }
+    // A far car the last frame did not draw (out of the view: its parts were not batched) is only placed where it is,
+    // its lean, springs, wheels and lamps left as they were; the time it skipped is caught up the next time it is drawn
+    // (drawParts), so it comes into view leaning and lit as if it had never stopped. Of a street's 49 cars about 9 are in
+    // view. A far car out of the view casts no shadow into it (its body is in the batches only when drawn), and one that
+    // draws its own dented body keeps the whole sync.
+    this.syncs++;
+    if (this.distant !== false && this.syncs - this.drawnSync > 1 && !this.body.visible && !this.fadeState) {
+      const idle = (this.idle ??= { dt: 0, time, night, glow });
+      idle.dt += dt;
+      idle.time = time;
+      idle.night = night;
+      idle.glow = glow;
+      this.place(v, null);
+      return;
+    }
+    if (this.idle) {
+      dt += this.idle.dt;
+      this.idle = null;
+    }
+    this.animate(v, dt, time, night, glow);
+  }
+
+  /** The frames a far car out of the view skipped (sync), caught up when it is drawn again. */
+  private idle: { dt: number; time: number; night: number; glow: boolean } | null = null;
+  /** Syncs so far, and the sync after which the view's parts were last drawn (drawParts). */
+  private syncs = 0;
+  private drawnSync = -10;
+
+  /** Catches a far car up on what it skipped out of the view (see sync), before it is drawn. */
+  private catchUp(): void {
+    const v = this.vehicle;
+    const idle = this.idle;
+    if (!v || !idle) return;
+    this.idle = null;
+    this.animate(v, idle.dt, idle.time, idle.night, idle.glow);
+  }
+
+  /**
+   * Places the body where the vehicle is (heading, pitch, roll, a wreck's sag) with its lean on its springs as it is, and
+   * the shade under it.
+   */
+  private place(v: Vehicle, sus: { rotX: number; rotZ: number } | null): void {
+    const onGround = !v.airborne && !v.inWater;
+    const upright = this.burnt ? Math.max(0, Math.cos(v.roll)) * Math.max(0, Math.cos(v.pitch)) : 0;
+    const bodyRoll = v.roll + this.wreckRoll * upright;
+    this.qPlanted.setFromEuler(this.euler.set(-v.pitch, v.heading, bodyRoll, 'YXZ'));
+    const flat = onGround ? Math.max(0, Math.cos(v.roll)) * Math.max(0, Math.cos(v.pitch)) : 0;
+    if (this.underLevel < 0) this.underLevel = flat;
+    this.under.compose(this.underAt.set(v.pos.x, v.pos.y + UNDER_LIFT, v.pos.z), this.qPlanted, this.underScale);
+    const c = this.centre.set(0, this.pivotY, 0).applyQuaternion(this.qPlanted);
+    const px = v.pos.x - c.x;
+    const py = v.pos.y + this.pivotY - c.y - WRECK_SAG * upright;
+    const pz = v.pos.z - c.z;
+    const rot = this.group.rotation;
+    if (sus) {
+      this.susX = sus.rotX;
+      this.susZ = sus.rotZ;
+    }
+    rot.set(-v.pitch + this.leanX + this.susX, v.heading, bodyRoll + this.leanZ + this.susZ);
+    this.qBody.setFromEuler(rot);
+    const lean = this.leanAxis;
+    const a = this.centre.copy(lean).applyQuaternion(this.qPlanted);
+    const b = this.leanTmp.copy(lean).applyQuaternion(this.qBody);
+    this.group.position.set(px + a.x - b.x, py + a.y - b.y, pz + a.z - b.z);
+    this.group.updateMatrix();
+  }
+  /** The springs' last turn of the body (suspension.ts), kept for the frames place() runs without them. */
+  private susX = 0;
+  private susZ = 0;
+
+  /** Lean, springs, wheels and lamps: what a car in view or near shows of its motion and its lamps. */
+  private animate(v: Vehicle, dt: number, time: number, night: number, glow: boolean): void {
+    const s = v.spec;
     // Body lean from acceleration and cornering, scaled per vehicle class, and never so far that a wheel arch comes
     // down onto a tyre (long and tall vehicles reach that sooner).
     const acc = dt > 0 ? (v.forwardSpeed - this.lastSpeed) / dt : 0;
@@ -2578,31 +2657,15 @@ export class VehicleView {
     pitch = clamp(pitch, -this.noseRoom, this.noseRoom);
     this.leanX = damp(this.leanX, onGround ? pitch : 0, 8, dt);
     this.leanZ = damp(this.leanZ, onGround ? roll : 0, 8, dt);
-    // A burnt-out wreck sits low on its rims, tilted, while it stands on its wheels; on its roof or side it rests on that.
-    const upright = this.burnt ? Math.max(0, Math.cos(v.roll)) * Math.max(0, Math.cos(v.pitch)) : 0;
-    const bodyRoll = v.roll + this.wreckRoll * upright;
-    // The planted pose rotates about the body centre, not the wheel contact point at v.pos: a car on its roof (roll = PI)
-    // then rests on the road instead of being mirrored underneath it.
-    this.qPlanted.setFromEuler(this.euler.set(-v.pitch, v.heading, bodyRoll, 'YXZ'));
     // The shade under the car lies on the road, square to the ground it stands on, and goes as it lifts off or rolls over.
     const flat = onGround ? Math.max(0, Math.cos(v.roll)) * Math.max(0, Math.cos(v.pitch)) : 0;
     this.underLevel = this.underLevel < 0 ? flat : damp(this.underLevel, flat, 10, dt);
-    this.under.compose(this.underAt.set(v.pos.x, v.pos.y + UNDER_LIFT, v.pos.z), this.qPlanted, this.underScale);
-    const c = this.centre.set(0, this.pivotY, 0).applyQuaternion(this.qPlanted);
-    const px = v.pos.x - c.x;
-    const py = v.pos.y + this.pivotY - c.y - WRECK_SAG * upright;
-    const pz = v.pos.z - c.z;
-    // The body leans on its springs about the axis through its tyres' tops, so the wheel arches stay over the planted
-    // tyres instead of swinging off them sideways.
-    const rot = this.group.rotation;
-    const sus = this.suspension?.update(v, dt);
-    rot.set(-v.pitch + this.leanX + (sus?.rotX ?? 0), v.heading, bodyRoll + this.leanZ + (sus?.rotZ ?? 0));
-    this.qBody.setFromEuler(rot);
+    // The planted pose rotates about the body centre, not the wheel contact point at v.pos: a car on its roof (roll = PI)
+    // then rests on the road instead of being mirrored underneath it (a burnt-out wreck sits low on its rims, tilted,
+    // while it stands on its wheels). The body leans on its springs about the axis through its tyres' tops, so the
+    // wheel arches stay over the planted tyres instead of swinging off them sideways.
+    this.place(v, this.suspension?.update(v, dt) ?? NO_SPRINGS);
     const lean = this.leanAxis;
-    const a = this.centre.copy(lean).applyQuaternion(this.qPlanted);
-    const b = this.leanTmp.copy(lean).applyQuaternion(this.qBody);
-    this.group.position.set(px + a.x - b.x, py + a.y - b.y, pz + a.z - b.z);
-    this.group.updateMatrix();
     // The wheels stay where the planted body would put them: on the road (the lean is the body on its springs).
     const undo = this.qBody.invert().multiply(this.qPlanted);
 
@@ -2665,6 +2728,9 @@ export class VehicleView {
     }
   }
 }
+
+/** A body with no springs to turn it (tests, without a world to read). */
+const NO_SPRINGS = { rotX: 0, rotZ: 0 } as const;
 
 /** Whether a dent reaches into a geometry's bounding box. */
 function reaches(d: DentLike, g: THREE.BufferGeometry): boolean {
