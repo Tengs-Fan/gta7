@@ -593,7 +593,7 @@ describe('the figure in the crowd', () => {
     expect(isWoman(sim.player)).toBe(false);
   });
 
-  it('the top of an arm stays in its shoulder in every pose: hanging, walking, aiming, hailing a cab, seated at the wheel', () => {
+  it('the top of an arm stays in its shoulder, and an elbow and a knee bend as one surface, in every pose: hanging, walking, aiming, hailing a cab, seated at the wheel', () => {
     const geo = characterGeometries();
     const { sim, people } = row(5);
     const [stand, walk, pistol, rifle, hail] = people as [Character, Character, Character, Character, Character];
@@ -642,6 +642,26 @@ describe('the figure in the crowd', () => {
         }
         // The arm's ball rises no further over its joint than the shoulder's round (a hanging arm's is 4.2 cm).
         expect(top, `${c.id} arm ${k}`).toBeLessThan(0.05 * c.appearance.height);
+      }
+      // A forearm's and a shin's tops are held to the upper arm's or the thigh's end, at their own joint, and bend from
+      // it without folding.
+      for (const [name, above, length] of [['forearm', 'upperArm', SKELETON.upperArm], ['shin', 'thigh', SKELETON.thigh]] as const) {
+        const limb = parts(cv)[name]!;
+        for (let k = 0; k < limb.mesh.count; k++) {
+          const rows = limb.parent!;
+          const p = new THREE.Matrix4().set(
+            rows[0][k * 4]!, rows[0][k * 4 + 1]!, rows[0][k * 4 + 2]!, rows[0][k * 4 + 3]!,
+            rows[1][k * 4]!, rows[1][k * 4 + 1]!, rows[1][k * 4 + 2]!, rows[1][k * 4 + 3]!,
+            rows[2][k * 4]!, rows[2][k * 4 + 1]!, rows[2][k * 4 + 2]!, rows[2][k * 4 + 3]!,
+            0, 0, 0, 1);
+          const m = matrixAt(limb, k);
+          expect(origin(p).distanceTo(origin(m)), `${c.id} ${name} ${k}`).toBeLessThan(0.01);
+          const end = matrixAt(parts(cv)[above]!, k).multiply(new THREE.Matrix4().makeTranslation(0, -length, 0));
+          expect(new THREE.Vector3(0, 1, 0).transformDirection(p).angleTo(new THREE.Vector3(0, 1, 0).transformDirection(end)), `${c.id} ${name} ${k}`).toBeLessThan(1e-3);
+          const half = m.clone();
+          for (let e = 0; e < 16; e++) half.elements[e] = (m.elements[e]! + p.elements[e]!) / 2;
+          for (let col = 0; col < 3; col++) expect(new THREE.Vector3().setFromMatrixColumn(half, col).length(), `${c.id} ${name} ${k}`).toBeGreaterThan(0.3);
+        }
       }
     }
   });

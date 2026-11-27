@@ -86,13 +86,15 @@ const KICK_BACK = 0.05;
  */
 export const LENS_FADE_GONE = 0.45;
 /**
- * How far the shoulder's frame turns from the arm's towards the chest's (heldToShoulder), and the heights on the upper
+ * How far the shoulder's frame turns from the arm's towards the chest's (heldToParent), and the heights on the upper
  * arm (m, from the shoulder joint down) between which its vertices go from the arm's frame to the shoulder's. Wholly the
  * chest's, the top of an arm raised over the head would fold through itself (two frames half a turn apart blend to
  * nothing); six tenths keeps them at most 108 degrees apart, and a hanging or swinging arm's top all but still.
  */
 export const SHOULDER_FOLLOW = 0.6;
 export const SHOULDER_BLEND = [-0.11, 0.02] as const;
+/** The heights on a forearm or a shin (m, from the elbow or the knee down) over which it bends from the limb above's frame to its own. */
+export const JOINT_BLEND = [-0.12, 0] as const;
 /** How much lighter cloth and skin are drawn at a grazing angle (fadeNearLens). */
 const NAP = 0.14;
 export const LENS_FADE_FULL = 0.9;
@@ -160,15 +162,19 @@ function shapeByInstance(shader: THREE.WebGLProgramParametersWithUniforms): void
 }
 
 /**
- * The top of an upper arm (or of a short sleeve over it) held to the shoulder: each instance carries a second frame,
- * `instanceParent` (three rows of an affine matrix: the shoulder's, turned SHOULDER_FOLLOW of the way from the arm's to
- * the chest's), and its vertices are drawn in a blend of the two, wholly in the shoulder's frame at the top of the arm
- * and wholly in the arm's from SHOULDER_BLEND[0] down. The arm's ball then stays sunk in the shoulder however the arm
- * swings or is raised, as skin over a shoulder does, and the sleeve starts below the shoulder line in every pose. (Its
- * rounded end turned with the arm stood out over the shoulder line like a robot's joint; a cap over it on the chest's
- * frame read as two square pads from behind.)
+ * The top of a limb held to the frame it hangs from: each instance carries a second frame, `instanceParent` (three rows
+ * of an affine matrix), and its vertices are drawn in a blend of the two, wholly in the second at the top of the limb
+ * and wholly in its own from `range[0]` down, as skin is drawn over two bones.
+ *
+ * An upper arm's (or a short sleeve's) second frame is its shoulder's: at its joint, turned SHOULDER_FOLLOW of the way
+ * from the arm's to the chest's, so its ball stays sunk in the shoulder however the arm swings or is raised and the
+ * sleeve starts below the shoulder line in every pose. (Its rounded end turned with the arm stood out over the shoulder
+ * line like a robot's joint; a cap over it on the chest's frame read as two square pads from behind.) A forearm's and a
+ * shin's is the upper arm's or the thigh's at the elbow or the knee: their tops meet the limb above ring for ring and
+ * bend over JOINT_BLEND below it, so a bent elbow or knee is one surface lit as one, not two balls in one place, one
+ * facing up and one down, with a seam between their shades.
  */
-function heldToShoulder(shader: THREE.WebGLProgramParametersWithUniforms): void {
+function heldToParent(shader: THREE.WebGLProgramParametersWithUniforms, range: readonly [number, number]): void {
   const swap = (chunk: string) => chunk.replaceAll('instanceMatrix', 'crowdArm');
   shader.vertexShader = shader.vertexShader
     .replace(
@@ -178,7 +184,7 @@ attribute vec4 instanceParent0;
 attribute vec4 instanceParent1;
 attribute vec4 instanceParent2;
 mat4 crowdHeld() {
-  float w = smoothstep( ${SHOULDER_BLEND[0].toFixed(3)}, ${SHOULDER_BLEND[1].toFixed(3)}, position.y );
+  float w = smoothstep( ${range[0].toFixed(3)}, ${range[1].toFixed(3)}, position.y );
   mat4 p = mat4(
     instanceParent0.x, instanceParent1.x, instanceParent2.x, 0.0,
     instanceParent0.y, instanceParent1.y, instanceParent2.y, 0.0,
@@ -220,12 +226,12 @@ function mirroredHand(shader: THREE.WebGLProgramParametersWithUniforms): void {
  * The characters' shadow: three's depth material with the same per-instance fade (dithered in the shadow map), and no
  * lens fade, so a player dissolved by the camera keeps his shadow. `shaped`: for a part with two shapes.
  */
-function characterDepthMaterial(shaped = false, held = false): THREE.MeshDepthMaterial {
+function characterDepthMaterial(shaped = false, held: readonly [number, number] | null = null): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial();
   m.onBeforeCompile = (shader) => {
     fadeByInstance(shader);
     if (shaped) shapeByInstance(shader);
-    if (held) heldToShoulder(shader);
+    if (held) heldToParent(shader, held);
   };
   m.customProgramCacheKey = () => `crowd-depth:${shaped}:${held}`;
   return m;
@@ -258,14 +264,14 @@ interface Part {
   /** For a painted part (characterPaint): each instance's second colour (linear rgb) and style. */
   trim?: Float32Array;
   style?: Float32Array;
-  /** For a part held to the shoulder (heldToShoulder): each instance's shoulder frame, three rows of four. */
+  /** For a part held to the frame above it (heldToParent): each instance's second frame, three rows of four. */
   parent?: [Float32Array, Float32Array, Float32Array];
 }
 
 type PartName = CharacterPartName;
 
-/** The parts whose tops are held to the shoulder (heldToShoulder). */
-const SHOULDER_HELD: ReadonlySet<PartName> = new Set(['upperArm', 'sleeve']);
+/** The parts whose tops are held to the frame above them (heldToParent), and over what heights. */
+const HELD: Partial<Record<PartName, readonly [number, number]>> = { upperArm: SHOULDER_BLEND, sleeve: SHOULDER_BLEND, forearm: JOINT_BLEND, shin: JOINT_BLEND };
 
 /** Per-character smoothing between poses. */
 interface Anim {
@@ -583,14 +589,14 @@ export class CrowdView {
 
   constructor() {
     this.group.name = 'crowd';
-    const mat = (vertexColors: boolean, shaped: boolean, paint?: { name: string; glsl: string; masked: boolean }, held = false) => {
+    const mat = (vertexColors: boolean, shaped: boolean, paint?: { name: string; glsl: string; masked: boolean }, held: readonly [number, number] | null = null) => {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors });
       m.onBeforeCompile = shaped || paint || held
         ? (shader) => {
             fadeNearLens(shader);
             if (shaped) shapeByInstance(shader);
             if (paint) paintShader(shader, paint.glsl, paint.masked);
-            if (held) heldToShoulder(shader);
+            if (held) heldToParent(shader, held);
           }
         : fadeNearLens;
       // Three keys a program on the text of onBeforeCompile, which is one closure for every painted or held part.
@@ -608,7 +614,7 @@ export class CrowdView {
     };
     const depth = characterDepthMaterial();
     const depthShaped = characterDepthMaterial(true);
-    const depthHeld = characterDepthMaterial(false, true);
+    const depthHeld = new Map<readonly [number, number], THREE.MeshDepthMaterial>([SHOULDER_BLEND, JOINT_BLEND].map((r) => [r, characterDepthMaterial(false, r)]));
     const make = (geo: THREE.BufferGeometry, count: number, name?: PartName): Part => {
       geo.setAttribute('instanceFade', new THREE.InstancedBufferAttribute(new Float32Array(count).fill(1), 1).setUsage(THREE.DynamicDrawUsage));
       const shaped = geo.hasAttribute('positionB');
@@ -622,12 +628,12 @@ export class CrowdView {
         geo.setAttribute('instanceStyle', new THREE.InstancedBufferAttribute(style, 4).setUsage(THREE.DynamicDrawUsage));
       }
       const paint = name && glsl ? { name, glsl, masked: geo.hasAttribute('trimMask') } : undefined;
-      const held = !!name && SHOULDER_HELD.has(name);
+      const held = (name && HELD[name]) || null;
       const parent = held ? ([0, 1, 2].map(() => new Float32Array(count * 4)) as [Float32Array, Float32Array, Float32Array]) : undefined;
       parent?.forEach((rows, k) => geo.setAttribute(`instanceParent${k}`, new THREE.InstancedBufferAttribute(rows, 4).setUsage(THREE.DynamicDrawUsage)));
       const mesh = new THREE.InstancedMesh(geo, mat(geo.hasAttribute('color'), shaped, paint, held), count);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.customDepthMaterial = shaped ? depthShaped : held ? depthHeld : depth;
+      mesh.customDepthMaterial = shaped ? depthShaped : held ? depthHeld.get(held)! : depth;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
@@ -756,28 +762,43 @@ export class CrowdView {
       const j = part.n * 4;
       for (let i = 0; i < 4; i++) part.style[j + i] = this.drawStyle[i]!;
     }
-    if (part.parent) this.shoulderFrame(m, part.parent, part.n);
+    if (part.parent) this.parentFrame(part, m);
     part.n++;
   }
 
   /**
-   * The frame the top of an upper arm (or its sleeve) put at `m` is held in (heldToShoulder), into `rows` at instance
-   * `i`: at its shoulder joint, its girth and length, turned SHOULDER_FOLLOW of the way from the arm's to the chest's.
-   * An arm put from no shoulder of the chest's (a shooter's arm reaching out of a van's dark window) is its own.
+   * The frame the top of a limb put at `m` is held in (heldToParent), written as `part`'s next instance's: an upper
+   * arm's (or its sleeve's) at its shoulder joint, its girth and length, turned SHOULDER_FOLLOW of the way from the arm's
+   * to the chest's; a forearm's or a shin's, the upper arm's or the thigh's moved to its end. An arm put from no
+   * shoulder of the chest's (a shooter's arm reaching out of a van's dark window), and a limb that does not hang from the
+   * one put before it, is its own.
    */
-  private shoulderFrame(m: THREE.Matrix4, rows: [Float32Array, Float32Array, Float32Array], i: number): void {
+  private parentFrame(part: Part, m: THREE.Matrix4): void {
     const f = S.held;
     f.copy(m);
-    const at = S.heldAt.setFromMatrixPosition(m);
-    const side = at.distanceToSquared(S.shL) < 1e-12 ? 0 : at.distanceToSquared(S.shR) < 1e-12 ? 1 : -1;
-    if (side >= 0 && this.chestOf === this.posing) {
-      m.decompose(S.heldAt, S.heldTurn, S.heldScale);
-      S.heldTurn.slerp(this.chestTurn, SHOULDER_FOLLOW);
-      f.compose(S.heldAt, S.heldTurn, S.heldScale);
+    if (part === this.parts.upperArm || part === this.parts.sleeve) {
+      const at = S.heldAt.setFromMatrixPosition(m);
+      const side = at.distanceToSquared(S.shL) < 1e-12 || at.distanceToSquared(S.shR) < 1e-12;
+      if (side && this.chestOf === this.posing) {
+        m.decompose(S.heldAt, S.heldTurn, S.heldScale);
+        S.heldTurn.slerp(this.chestTurn, SHOULDER_FOLLOW);
+        f.compose(S.heldAt, S.heldTurn, S.heldScale);
+      }
+    } else {
+      // The forearm or the shin put just after its upper arm or thigh (arm() and leg() put a limb from the top down).
+      const above = part === this.parts.forearm ? this.parts.upperArm : this.parts.thigh;
+      const length = part === this.parts.forearm ? SKELETON.upperArm : SKELETON.thigh;
+      if (above.n > 0) {
+        above.mesh.getMatrixAt(above.n - 1, f);
+        f.multiply(S.rot2.makeTranslation(0, -length, 0));
+        // Only where it does hang from it: its joint is the other's end.
+        if (S.heldAt.setFromMatrixPosition(f).distanceToSquared(S.heldScale.setFromMatrixPosition(m)) > 1e-4) f.copy(m);
+      }
     }
+    const rows = part.parent!;
     const e = f.elements;
+    const o = part.n * 4;
     for (let r = 0; r < 3; r++) {
-      const o = i * 4;
       rows[r]![o] = e[r]!;
       rows[r]![o + 1] = e[4 + r]!;
       rows[r]![o + 2] = e[8 + r]!;

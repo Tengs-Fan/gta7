@@ -574,8 +574,27 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   const parts = { torso, hips, head, face, hair, hairSweep, hat, neck, upperArm, forearm, hand, thigh, shin, shoe, badge, glasses, sleeve, shortLeg, hairLong, hairTail, hairFull, collar, hem };
   // Smooth parts only: the boxes on a shoe, a badge, a cap and a pair of glasses keep their edges.
   for (const name of SMOOTH) weldNormals(parts[name]);
+  // A limb is lit as the round it is, not as the slope of its taper: two limbs' balls meet at a knee or an elbow, one
+  // facing down and the other up, and a thigh narrowing to the knee faced down while the calf under it faced up, so a
+  // trouser leg was a shade darker above the knee than below it and the joint showed as a seam. Their normals keep a
+  // quarter of their tilt along the limb.
+  for (const name of LIMBS) {
+    const n = parts[name].getAttribute('normal');
+    for (let i = 0; i < n.count; i++) {
+      const x = n.getX(i);
+      const y = n.getY(i) * LIMB_TILT;
+      const z = n.getZ(i);
+      const l = Math.hypot(x, y, z);
+      // (The very tip of a ball has no round to face: it keeps its normal.)
+      if (Math.hypot(x, z) > 1e-3) n.setXYZ(i, x / l, y / l, z / l);
+    }
+  }
   return parts;
 }
+
+/** The limbs, lit as rounds (LIMB_TILT: the share of their normals' tilt along the limb they keep). */
+export const LIMBS: readonly CharacterPartName[] = ['upperArm', 'forearm', 'thigh', 'shin', 'sleeve', 'shortLeg'];
+export const LIMB_TILT = 0.25;
 
 /** The parts that are one smooth surface (weldNormals), against those that carry boxes with edges meant to show. */
 export const SMOOTH: readonly CharacterPartName[] = [
