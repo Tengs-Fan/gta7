@@ -22,6 +22,9 @@ export const WOMAN = { shoulders: 0.9, arm: 0.88, leg: 0.94, badge: { x: 0.975, 
  * Hands still go where the simulation puts them: an arm drawn from here reaches the same grip, wheel or phone.
  */
 export const DRAWN_SHOULDER = { x: 0.185, pad: 0.045, drop: 0.05 } as const;
+/** A fist: the knuckles' height on the hand (m, from its centre), the radius the fingers roll round, and how far (rad). */
+const FIST = { knuckle: -.02, r: .016, roll: 2.9 } as const;
+
 /** How much slimmer than its sleeve or trouser leg a bare arm or leg is drawn (CrowdView.bone's girth). */
 export const BARE_ARM = 0.86;
 export const BARE_LEG = 0.84;
@@ -441,13 +444,36 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   // The left hand, its palm to the body (-x): the fingers a row curled towards the palm below the knuckles (the grooves
   // between them are painted: characterPaint's HAND), the thumb on its own in front. Built along y with the curl as a
   // depth offset, then turned so the depth is across the hand. CrowdView draws the right hand mirrored.
-  const hand = merge([
-    limb([
-      [-.072, .033, .009, .016], [-.056, .037, .011, .008], [-.035, .04, .014, .002], [-.018, .04, .017, .001],
-      [.02, .036, .019, 0], [.05, .029, .02, 0],
-    ], 6, .85, .008, 0).rotateY(-Math.PI / 2),
-    paint(limb([[-.045, .0085, .0095], [0, .012, .013]], 4, 1, .008, 0).rotateX(-.55).rotateZ(-.25).translate(-.004, .014, .03), 0xf2e7dd),
-  ]);
+  // Its second shape is a fist, for a hand that holds something (a grip, a bat, a wheel, handlebars: CrowdView's
+  // gripping): the fingers rolled into the palm round a bar across it below the knuckles, the thumb laid over them.
+  const palm = (): THREE.BufferGeometry => limb([
+    [-.072, .033, .009, .016], [-.056, .037, .011, .008], [-.035, .04, .014, .002], [-.018, .04, .017, .001],
+    [.02, .036, .019, 0], [.05, .029, .02, 0],
+  ], 6, .85, .008, 0);
+  const thumb = (): THREE.BufferGeometry => paint(limb([[-.045, .0085, .0095], [0, .012, .013]], 4, 1, .008, 0), 0xf2e7dd);
+  const hand = second(
+    merge([palm().rotateY(-Math.PI / 2), thumb().rotateX(-.55).rotateZ(-.25).translate(-.004, .014, .03)]),
+    (() => {
+      const f = palm();
+      const q = f.getAttribute('position');
+      for (let i = 0; i < q.count; i++) {
+        const d = FIST.knuckle - q.getY(i);
+        if (d <= 0) continue;
+        // Rolled about a bar across the palm FIST.r in front of the knuckles: a point t in front of the fingers' line
+        // goes round at r - t.
+        const a = Math.min(d / FIST.r, FIST.roll);
+        const rest = d - a * FIST.r;
+        const t = q.getZ(i);
+        const ry = -Math.sin(a);
+        const rz = -Math.cos(a);
+        q.setXYZ(i, q.getX(i), FIST.knuckle + (FIST.r - t) * ry - rest * Math.cos(a), FIST.r + (FIST.r - t) * rz + rest * Math.sin(a));
+      }
+      f.computeVertexNormals();
+      // The thumb from its root across the front of the rolled fingers, towards the little finger.
+      const across = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3(-.45, -.35, -.82).normalize()));
+      return merge([f.rotateY(-Math.PI / 2), thumb().applyMatrix4(across).translate(-.014, .01, .028)]);
+    })(),
+  );
   // Legs, as trouser legs: the hip's ball and the knee's on the thigh, the knee's on the shin, the calf behind it.
   const KNEE = .064;
   // (Narrower across than it is deep where it leaves the seat, so two of them side by side are no wider than the hips.)

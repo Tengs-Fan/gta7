@@ -188,9 +188,9 @@ describe('the figure', () => {
     expect(girthAt(tf, 0.525).x).toBeLessThan(girthAt(g.torso, 0.535).x - 0.015);
     expect(girthAt(tf, 0.17).x).toBeLessThan(girthAt(g.torso, 0.17).x - 0.015);
     expect(girthAt(second('hips'), -0.01).x).toBeGreaterThan(girthAt(g.hips, -0.01).x);
-    // The parts that lie on them (the collar, an untucked hem) and the head have one too; no other part has.
-    for (const name of ['collar', 'hem', 'head'] as const) expect(g[name].getAttribute('positionB').count, name).toBe(g[name].getAttribute('position').count);
-    for (const [name, geo] of Object.entries(g)) if (!['torso', 'hips', 'collar', 'hem', 'head'].includes(name)) expect(geo.hasAttribute('positionB'), name).toBe(false);
+    // The parts that lie on them (the collar, an untucked hem), the head and the hand (a fist) have one too; no other part has.
+    for (const name of ['collar', 'hem', 'head', 'hand'] as const) expect(g[name].getAttribute('positionB').count, name).toBe(g[name].getAttribute('position').count);
+    for (const [name, geo] of Object.entries(g)) if (!['torso', 'hips', 'collar', 'hem', 'head', 'hand'].includes(name)) expect(geo.hasAttribute('positionB'), name).toBe(false);
     // Her jaw is narrower than his.
     const jaw = (attr: 'position' | 'positionB'): number => {
       const q = g.head.getAttribute(attr);
@@ -664,6 +664,43 @@ describe('the figure in the crowd', () => {
         }
       }
     }
+  });
+
+  it('a hand closes round what it holds and is open otherwise: a gun, the wheel, a bat, a phone; hanging, in a lap', () => {
+    const geo = characterGeometries().hand;
+    // The fist is the hand's second shape: the fingers rolled up into the palm, nothing below the knuckles' roll.
+    const box = (a: string) => new THREE.Box3().setFromBufferAttribute(geo.getAttribute(a) as THREE.BufferAttribute);
+    expect(box('positionB').min.y).toBeGreaterThan(box('position').min.y + 0.03);
+    const hands = (c: Character): number[] => {
+      const cv = new CrowdView();
+      for (let i = 0; i < 20; i++) cv.sync([c], c.pos.x, c.pos.z, 1 / 60);
+      const h = parts(cv).hand!;
+      // [left, right]: the right hand is the mirrored one.
+      const out = [0, 0];
+      for (let k = 0; k < h.mesh.count; k++) out[matrixAt(h, k).determinant() < 0 ? 1 : 0] = h.shape![k]!;
+      return out;
+    };
+    const { sim, people } = row(4);
+    const [idle, pistol, rifle, bat] = people as [Character, Character, Character, Character];
+    expect(hands(idle)).toEqual([0, 0]);
+    for (const [c, w] of [[pistol, 'pistol'], [rifle, 'rifle'], [bat, 'bat']] as const) {
+      c.inventory.give(w, 30);
+      c.inventory.current = w;
+      if (w !== 'bat') {
+        c.aiming = true;
+        c.aimYaw = c.heading;
+      }
+    }
+    expect(hands(pistol)[1]).toBe(1);
+    expect(hands(rifle)).toEqual([1, 1]);
+    expect(hands(bat)).toEqual([0, 1]);
+    const car = sim.spawnVehicle('sedan', idle.pos.x + 20, idle.pos.z, 0);
+    const driver = sim.spawnCharacter('civilian', car.pos.x, car.pos.z);
+    sim.seat(driver, car, 0);
+    const rider = sim.spawnCharacter('civilian', car.pos.x, car.pos.z);
+    sim.seat(rider, car, 1);
+    expect(hands(driver)).toEqual([1, 1]);
+    expect(hands(rider)).toEqual([0, 0]);
   });
 
   it("a woman's narrower shoulders still reach the gun: an officer's hand is on the pistol's grip and on the rifle's, aimed", () => {

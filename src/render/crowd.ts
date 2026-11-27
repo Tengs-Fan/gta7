@@ -528,6 +528,33 @@ function dressOf(c: Character, out: Dress): Dress {
   return out;
 }
 
+/**
+ * Whether `c`'s right (or left) hand is drawn closed round something: the wheel or the bars he rides with, a gun (the
+ * left hand too on one held in both), a bat, a knife, a phone, a punch or a guard, a door's handle. Open otherwise:
+ * hanging, swinging, up in surrender or for a cab, in a passenger's lap. The same cases the poses reach for them in
+ * (CrowdView.upright, seated, riding, swim); `w` is the weapon pose upright() has just made.
+ */
+function gripping(c: Character, right: boolean, w: WeaponPose): boolean {
+  const weapon = c.inventory.current;
+  const gun = isGun(weapon);
+  if (c.state === 'inVehicle') {
+    const v = c.vehicle;
+    if (!v) return false;
+    // A shooter's hand on his side holds the gun out of his window.
+    const shooting = weapon !== 'fists' && c.shotTimer > 0 && (seatSide(c.seat) > 0) !== right;
+    if (v.spec.class !== 'car') return true;
+    return c.seat === 0 || shooting;
+  }
+  if (c.state === 'swimming') return right && gun && (c.aiming || c.shotTimer > 0);
+  if (c.state === 'dead' || c.state === 'knocked') return false;
+  const cower = c.brain?.mode === 'cower' && c.state === 'normal';
+  if (cower) return false;
+  if (c.state === 'entering') return right;
+  if (gun) return right || w.twoHands;
+  if (c.punchTimer > 0 || aimed(c)) return true;
+  return right && (weapon !== 'fists' || c.phoneTimer > 0);
+}
+
 /** Recoil strength 0..1 from the time left on the shot timer. */
 export function kickAmount(shotTimer: number): number {
   return shotTimer > 0 ? clamp(shotTimer / KICK_HOLD, 0, 1) : 0;
@@ -752,7 +779,9 @@ export class CrowdView {
     part.mesh.setMatrixAt(part.n, m);
     part.mesh.setColorAt(part.n, colorOf(color));
     (part.mesh.geometry.getAttribute('instanceFade').array as Float32Array)[part.n] = this.drawFade;
-    if (part.shape) part.shape[part.n] = this.drawShape;
+    // A hand is a fist round what it holds (its second shape), else open; the right one is the mirrored one.
+    if (part === this.parts.hand) part.shape![part.n] = this.posing && gripping(this.posing, m.determinant() < 0, this.wp) ? 1 : 0;
+    else if (part.shape) part.shape[part.n] = this.drawShape;
     if (part.trim && part.style) {
       const t = colorOf(this.drawTrim);
       const k = part.n * 3;
