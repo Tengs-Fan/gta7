@@ -1228,7 +1228,7 @@ export const ROOM_LOOK: readonly RoomLook[] = [
   // The lobbies, by building: an office's reception, lift lobby, gallery or directory and bench; a hotel's bell desk;
   // a hospital's waiting area; a police station's front desk.
   look({ pattern: ROOM_PATTERN.lobby, wall: 0xcfc6b6, floor: [0xd9d4ca, 0x8e877c], floorKind: 2, ceil: 1, palette: [0x2f5d62, 0x8a6a3a, 0x3a3f44], counter: { x0: 0.3, x1: 0.7, z0: 2.6, z1: 3.3, h: 1.1, color: 0x4a3628, top: 0xd8c9a8 }, bed: 0x8e877c, light: 0xfff0d8 }),
-  look({ pattern: ROOM_PATTERN.lobby, wall: 0xb8bcc0, floor: [0x3a3d42, 0x5a5e64], floorKind: 0, ceil: 0, palette: [0x6b7a86, 0x2a2f35, 0xd8dde2], bed: 0x3a3d42, light: 0xf0f4ff }),
+  look({ pattern: ROOM_PATTERN.lobby, wall: 0x9a9ea4, floor: [0x3a3d42, 0x5a5e64], floorKind: 0, ceil: 0, palette: [0x6b7a86, 0x2a2f35, 0xd8dde2], bed: 0x3a3d42, light: 0xf0f4ff }),
   look({ pattern: ROOM_PATTERN.lobby, wall: 0xece6da, floor: [0xb08a5a, 0x8a6a42], floorKind: 1, ceil: 1, palette: [0xc96f4a, 0x1d3557, 0xe9c46a], counter: { x0: 0.42, x1: 0.58, z0: 2.2, z1: 2.8, h: 0.9, color: 0xefebe4, top: 0xf6f2ea }, bed: 0x8a6a42, light: 0xfff4e0 }),
   look({ pattern: ROOM_PATTERN.lobby, wall: 0x9a8e7c, floor: [0x6e3b2f, 0x4a2a20], floorKind: 2, ceil: 2, palette: [0x2f5d62, 0xc9a24a, 0x5a4030], counter: { x0: 0.1, x1: 0.9, z0: 3.4, z1: 3.9, h: 0.45, color: 0x3d3a36, top: 0x5a5650 }, bed: 0x4a2a20, light: 0xffe6c0 }),
   look({ pattern: ROOM_PATTERN.lobby, wall: 0xc9b48a, floor: [0xe8dcc0, 0x7a2e2e], floorKind: 0, ceil: 2, palette: [0x7a2e2e, 0xc9a24a, 0x3a2a1f], counter: { x0: 0.25, x1: 0.75, z0: 3.0, z1: 3.6, h: 1.1, color: 0x5a3a24, top: 0xe8dcc0 }, bed: 0x7a2e2e, light: 0xffdca8 }),

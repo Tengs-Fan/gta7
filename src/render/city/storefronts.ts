@@ -289,8 +289,8 @@ export function shopDressing(front: GeoBuilder, decor: GeoBuilder, f: ShopFronta
     front.quad(...shift(b, -t), ...shift(a, -t), ...shift(d, -t), ...shift(c, -t), [u0, v0, u1, v0, u1, v1, u0, v1]);
     front.quad(...shift(a, t), ...shift(b, t), ...shift(c, t), ...shift(d, t), [u0, v0, u1, v0, u1, v1, u0, v1]);
     // The bracket: an arm from the wall over the sign, and a stay at its foot.
-    rod(decor, P(0, yt + 0.05), P(o1 + 0.06, yt + 0.05), ux, uz, 0.05, BRACKET);
-    rod(decor, P(0, yb + 0.12), P(BLADE_OFF, yb + 0.12), ux, uz, 0.04, BRACKET);
+    rod(decor, P(0, yt + 0.05), P(o1 + 0.06, yt + 0.05), 0.05, BRACKET);
+    rod(decor, P(0, yb + 0.12), P(BLADE_OFF, yb + 0.12), 0.04, BRACKET);
   }
   if (f.awning === 'slope' || f.awning === 'striped') {
     // The awning's frame: the two arms from the wall up to its front edge, and a rod along that edge under the valance.
@@ -299,8 +299,8 @@ export function shopDressing(front: GeoBuilder, decor: GeoBuilder, f: ShopFronta
     const low = top - 0.45;
     const m = 0.22;
     const at = (s: number, o: number, y: number): [number, number, number] => [ax + ux * s + nx * o, y, az + uz * s + nz * o];
-    for (const s of [m + 0.03, len - m - 0.03]) rod(decor, at(s, 0, top - 0.6), at(s, depth - 0.02, low - 0.02), ux, uz, 0.035, FRAME);
-    rod(decor, at(m, depth - 0.02, low - 0.3), at(len - m, depth - 0.02, low - 0.3), ux, uz, 0.035, FRAME);
+    for (const s of [m + 0.03, len - m - 0.03]) rod(decor, at(s, 0, top - 0.6), at(s, depth - 0.02, low - 0.02), 0.035, FRAME);
+    rod(decor, at(m, depth - 0.02, low - 0.3), at(len - m, depth - 0.02, low - 0.3), 0.035, FRAME);
   }
   if (hasStep(f)) {
     const doorS = DOOR_U[f.shop]! * len;
@@ -308,34 +308,26 @@ export function shopDressing(front: GeoBuilder, decor: GeoBuilder, f: ShopFronta
     const w = (DOOR_OPENING[f.shop]!.x1 - DOOR_OPENING[f.shop]!.x0) * (len / CELL_DESIGN.shop.w) + 0.3;
     const px = ax + ux * doorS;
     const pz = az + uz * doorS;
-    boxAlong(decor, px - (ux * w) / 2, pz - (uz * w) / 2, ux, uz, 0, 0.32, y0 - 0.02, y0 + 0.12, w, STEP);
+    stepBlock(decor, px - (ux * w) / 2, pz - (uz * w) / 2, ux, uz, 0.32, y0 - 0.02, y0 + 0.12, w, STEP);
   }
 }
 
-/**
- * A thin rod from a to b as two crossed strips `w` m wide (the decor is drawn double-sided): one upright, one lying
- * across the wall's direction `ux`, `uz` or along it, whichever the rod does not run along.
- */
-function rod(g: GeoBuilder, a: readonly [number, number, number], b: readonly [number, number, number], ux: number, uz: number, w: number, color: RGB): void {
-  const dx = b[0] - a[0];
-  const dz = b[2] - a[2];
-  const runsAlong = Math.abs(dx * ux + dz * uz) > Math.hypot(dx, dz) * 0.7;
-  // The flat strip's sideways direction: across the rod in plan.
-  const sx = runsAlong ? -uz : ux;
-  const sz = runsAlong ? ux : uz;
+/** A thin rod from a to b as an upright strip `w` m tall (the decor is drawn double-sided): 2 triangles. */
+function rod(g: GeoBuilder, a: readonly [number, number, number], b: readonly [number, number, number], w: number, color: RGB): void {
   const h = w / 2;
-  const uv = [0, 0, 1, 0, 1, 1, 0, 1];
-  g.quad(a[0], a[1] - h, a[2], b[0], b[1] - h, b[2], b[0], b[1] + h, b[2], a[0], a[1] + h, a[2], uv, color);
-  g.quad(a[0] - sx * h, a[1], a[2] - sz * h, b[0] - sx * h, b[1], b[2] - sz * h, b[0] + sx * h, b[1], b[2] + sz * h, a[0] + sx * h, a[1], a[2] + sz * h, uv, color);
+  g.quad(a[0], a[1] - h, a[2], b[0], b[1] - h, b[2], b[0], b[1] + h, b[2], a[0], a[1] + h, a[2], [0, 0, 1, 0, 1, 1, 0, 1], color);
 }
 
-/** A box out from the wall, `w` m along it from (px, pz), from `o0` to `o1` m out along the normal and from `ya` to `yb` m up. */
-function boxAlong(g: GeoBuilder, px: number, pz: number, ux: number, uz: number, o0: number, o1: number, ya: number, yb: number, w: number, color: RGB): void {
+/** A step out from the wall, `w` m along it from (px, pz), `d` m deep, from `ya` up to `yb`: its top, front and ends (8 triangles). */
+function stepBlock(g: GeoBuilder, px: number, pz: number, ux: number, uz: number, d: number, ya: number, yb: number, w: number, color: RGB): void {
   const nx = -uz;
   const nz = ux;
-  const xs = [px + nx * o0, px + ux * w + nx * o0, px + nx * o1, px + ux * w + nx * o1];
-  const zs = [pz + nz * o0, pz + uz * w + nz * o0, pz + nz * o1, pz + uz * w + nz * o1];
-  g.box(Math.min(...xs), ya, Math.min(...zs), Math.max(...xs), yb, Math.max(...zs), { uv: { kind: 'world', scale: 1 }, color, bottom: false });
+  const P = (s: number, o: number, y: number): [number, number, number] => [px + ux * s + nx * o, y, pz + uz * s + nz * o];
+  const uv = [0, 0, 1, 0, 1, 1, 0, 1];
+  g.quad(...P(0, d, yb), ...P(w, d, yb), ...P(w, 0, yb), ...P(0, 0, yb), uv, color);
+  g.quad(...P(0, d, ya), ...P(w, d, ya), ...P(w, d, yb), ...P(0, d, yb), uv, color);
+  g.quad(...P(0, 0, ya), ...P(0, d, ya), ...P(0, d, yb), ...P(0, 0, yb), uv, color);
+  g.quad(...P(w, d, ya), ...P(w, 0, ya), ...P(w, 0, yb), ...P(w, d, yb), uv, color);
 }
 
 // ---------------------------------------------------------------------------
@@ -450,6 +442,8 @@ const STORE_VERTEX = /* glsl */ `
     // The shutter (or a grille, 1.5) down over a shut front's glass at night.
     if (vSOpen < 0.5 && (hour >= ${SHUTTER_FROM.toFixed(1)} || hour < ${SHUTTER_TO.toFixed(1)}) && sRnd(vSK, 4.0) < hr.z) vSShut = sRnd(vSK, 8.0) < 0.3 ? 1.5 : 1.0;
   }
+  // A lobby's room is lit all day, and dimmer once the evening is over, as its class is.
+  if (cls > 0.5 && cls < 1.5 && (hour < 7.0 || hour >= 19.0)) vSOpen = 0.3 + 0.7 * clamp(uOccupancy / 0.6, 0.0, 1.0);
   // The bank keeps banking hours.
   if (idx == S_BANK_CELL) vSOpen = hour >= 9.0 && hour < 17.0 ? 1.0 : 0.0;
 }`;
@@ -683,10 +677,35 @@ const STORE_ROOM = /* glsl */ `
   int surf = t == tB ? 0 : t == tS ? 1 : t == tC ? 2 : 3;
   // The counter or case: a box standing on the floor.
   vec4 cb = S_RB[rl];
-  float ctrTop = 0.0;
+  float ch = S_RC[rl].x;
+  vec3 ctrC = S_CTR[rl];
+  vec3 ctrT = S_CTOP[rl];
+  // A lobby's quads each show one feature of the building's look or of every lobby, by the quad's place along the wall:
+  // the look's own (its desk before it) on about half, else a lift lobby, art, a directory board or a bookcase, with a
+  // sofa, a bench or a planter in front.
+  int lk = rl - S_BANK_ROOM;
+  int feat = lk;
+  if (lk > 0) {
+    float along = dot(vSWorld.xz, Uw.xz);
+    float qk = floor((along - sgn * p.x) / 3.0 + 0.5);
+    float qs = mod(qk * 17.0 + vSK * 3.0 + 40000.0, 65536.0);
+    float qh = sRnd(qs, 41.0);
+    float qh2 = sRnd(qs, 42.0);
+    if (qh >= 0.45) {
+      int common_ = int(qh2 * 4.0);
+      feat = common_ == 0 ? 2 : common_ == 1 ? 3 : common_ == 2 ? 4 : 12;
+      float fx = 0.12 + 0.45 * sRnd(qs, 43.0);
+      float fz = 1.0 + 1.4 * sRnd(qs, 44.0);
+      float kind = sRnd(qs, 45.0);
+      cb = vec4(fx, fx + (kind < 0.66 ? 0.3 : 0.12), fz, fz + (kind < 0.33 ? 0.85 : 0.5));
+      ch = kind < 0.33 ? 0.42 : kind < 0.66 ? 0.45 : 0.95;
+      ctrC = kind < 0.33 ? S_P0[rl] * 0.8 : kind < 0.66 ? vec3(0.2) : vec3(0.08, 0.22, 0.07);
+      ctrT = kind < 0.33 ? S_P0[rl] : kind < 0.66 ? vec3(0.45, 0.32, 0.2) : vec3(0.1, 0.3, 0.08);
+    }
+  }
   if (cb.w > cb.z) {
     vec3 bmin = vec3(cb.x * size.x, -drop, cb.z);
-    vec3 bmax = vec3(cb.y * size.x, -drop + S_RC[rl].x, cb.w);
+    vec3 bmax = vec3(cb.y * size.x, -drop + ch, cb.w);
     vec3 ta = (bmin - ro) * inv;
     vec3 tb2 = (bmax - ro) * inv;
     vec3 tmin = min(ta, tb2);
@@ -857,23 +876,32 @@ const STORE_ROOM = /* glsl */ `
     } else {
       // A lobby or banking hall: stone panels, and a feature by the look.
       c = wallC * (0.9 + 0.1 * step(0.02, fract(w.x / 1.2)) * step(0.02, fract(w.y / 0.8)));
-      int lk = rl - S_BANK_ROOM;
       float mid = W * 0.5;
-      if (lk == 0) {
+      if (feat == 12) {
+        // A bookcase across the middle of the wall.
+        float bc = clamp(0.5 + min(1.4 - abs(w.x - mid), 2.3 - w.y) / fp, 0.0, 1.0);
+        float fy = fract(w.y / 0.42);
+        float r1 = sRnd(mod(floor(w.x / 0.07) + floor(w.y / 0.42) * 61.0 + 4096.0, 65536.0), 46.0);
+        vec3 bk = (r1 < 0.34 ? S_P0[rl] : r1 < 0.67 ? S_P1[rl] : vec3(0.75, 0.7, 0.6)) * (0.7 + 0.3 * r1);
+        // Books up to 55-85% of each shelf's height, a dark line between spines, the dark back above them, the board.
+        vec3 bcol = fy < 0.1 + 0.5 + 0.25 * r1 ? mix(bk, vec3(0.03), step(0.84, fract(w.x / 0.07))) : vec3(0.12, 0.08, 0.05);
+        bcol = mix(bcol, vec3(0.35, 0.24, 0.15), step(fy, 0.08));
+        c = mix(c, bcol, bc);
+      } else if (lk == 0) {
         // Teller windows: arched brass grilles over the counter.
         float fx = fract(w.x / 1.4) * 1.4 - 0.7;
         float arch = clamp(0.5 + min(0.45 - abs(fx), 2.6 - w.y - max(0.0, length(vec2(fx, max(w.y - 2.15, 0.0))) - 0.45)) / fp, 0.0, 1.0) * step(1.15, w.y);
         c = mix(c, p1 * (0.6 + 0.4 * step(0.5, fract(w.x / 0.08))), arch);
-      } else if (lk == 1 || lk == 5) {
+      } else if (feat == 1 || feat == 5) {
         // A reception desk before a wall with the building's name plate; the hotel's bell desk has key boxes behind.
         float plate = clamp(0.5 + min(0.9 - abs(w.x - mid), 0.18 - abs(w.y - 2.1)) / fp, 0.0, 1.0);
         c = mix(c, p1, plate);
-        if (lk == 5) {
+        if (feat == 5) {
           vec2 kb = fract(vec2(w.x / 0.18, (w.y - 1.2) / 0.16));
           float keys = step(abs(w.x - mid), 1.4) * step(1.2, w.y) * step(w.y, 1.84) * step(0.1, kb.x) * step(0.12, kb.y);
           c = mix(c, vec3(0.3, 0.2, 0.12), keys);
         }
-      } else if (lk == 2) {
+      } else if (feat == 2) {
         // A lift lobby: three pairs of steel doors with their lit indicators.
         float fx = fract(w.x / 1.6) * 1.6 - 0.8;
         float door = clamp(0.5 + min(0.5 - abs(fx), 2.15 - w.y) / fp, 0.0, 1.0);
@@ -881,7 +909,7 @@ const STORE_ROOM = /* glsl */ `
         float ind = clamp(0.5 + min(0.18 - abs(fx), 0.04 - abs(w.y - 2.35)) / fp, 0.0, 1.0);
         c = mix(c, vec3(1.0, 0.6, 0.2), ind);
         lamp += ind * 1.5;
-      } else if (lk == 3) {
+      } else if (feat == 3) {
         // Art: three canvases in colour fields of the look's palette.
         float fx = fract((w.x + 0.3) / 2.0) * 2.0 - 1.0;
         float cid = floor((w.x + 0.3) / 2.0);
@@ -891,14 +919,14 @@ const STORE_ROOM = /* glsl */ `
         ac = mix(ac, p1, clamp(0.5 + (0.2 * r1 + 0.1 - length(vec2(fx - 0.2, w.y - 1.8))) / fp, 0.0, 1.0));
         c = mix(c, vec3(0.1), clamp(0.5 + min(0.64 - abs(fx), 0.54 - abs(w.y - 1.75)) / fp, 0.0, 1.0));
         c = mix(c, ac, art);
-      } else if (lk == 4) {
+      } else if (feat == 4) {
         // A directory board of tenants and a long bench.
         float board = clamp(0.5 + min(0.7 - abs(w.x - mid), 0.55 - abs(w.y - 1.8)) / fp, 0.0, 1.0);
         float rows = step(0.55, fract((w.y - 1.3) / 0.09)) * step(abs(w.x - mid + 0.1), 0.5) * step(abs(w.y - 1.75), 0.4);
         c = mix(c, vec3(0.08), board);
         c = mix(c, vec3(0.85, 0.8, 0.68), board * rows);
         lamp += board * 0.2;
-      } else if (lk == 6) {
+      } else if (feat == 6) {
         // The hospital: a waiting area's rows of seats under a sign band and a red cross.
         float band = clamp(0.5 + (0.16 - abs(w.y - 2.3)) / fp, 0.0, 1.0);
         c = mix(c, vec3(0.1, 0.3, 0.55), band);
@@ -962,7 +990,7 @@ const STORE_ROOM = /* glsl */ `
     // Light pooled under the ceiling's lamps.
     lit = 0.8 + 0.4 * (1.0 - smoothstep(0.0, 0.7, length(fract(fpq / 1.4) * 1.4 - 0.7)));
   } else {
-    c = ctrTop > 0.5 ? S_CTOP[rl] : S_CTR[rl] * (0.85 + 0.15 * step(0.5, fract(hit.x / 0.6)));
+    c = ctrTop > 0.5 ? ctrT : ctrC * (0.85 + 0.15 * step(0.5, fract(hit.x / 0.6)));
   }
   // The things in the window, on a plane 0.3 m behind the glass, in front of whatever the ray met.
   float tD = 0.3 / vs.z;
@@ -1052,7 +1080,7 @@ export function createStorefrontMaterial(atlas: StorefrontAtlas, uniforms: Recor
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, all);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute float aSeed;\nflat varying float vSeed;\nflat varying float vSK;\nflat varying float vSKind;\nflat varying float vSOpen;\nflat varying float vSShut;\nvarying vec3 vSWorld;\nvarying vec3 vSNormal;\nuniform float uSHour;\n${tables}\n${STORE_COMMON}`)
+      .replace('#include <common>', `#include <common>\nattribute float aSeed;\nflat varying float vSeed;\nflat varying float vSK;\nflat varying float vSKind;\nflat varying float vSOpen;\nflat varying float vSShut;\nvarying vec3 vSWorld;\nvarying vec3 vSNormal;\nuniform float uSHour;\n${decl}\n${tables}\n${STORE_COMMON}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvSeed = aSeed;\nvSWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSNormal = normalize(mat3(modelMatrix) * objectNormal);\n${STORE_VERTEX}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nflat varying float vSeed;\nflat varying float vSK;\nflat varying float vSKind;\nflat varying float vSOpen;\nflat varying float vSShut;\nvarying vec3 vSWorld;\nvarying vec3 vSNormal;\nuniform sampler2D uIntMap;\nuniform vec4 uSRect[${ATLAS_CELLS}];\nuniform vec4 uSRoom[${ATLAS_CELLS}];\nuniform float uParallax;\nuniform float uSDetail;\n${decl}\n${nightHash}\n${tables}\n${STORE_COMMON}`)
