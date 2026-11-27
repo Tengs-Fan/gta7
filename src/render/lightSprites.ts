@@ -941,9 +941,17 @@ export class CityLights {
     this.group.name = 'city-lights';
     const shared = { uNight: u.night, uOccupancy: u.occupancy, uShopOcc: u.shopOccupancy, uTime: u.time };
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(halos.flatMap((h) => [h.x, h.y, h.z]), 3));
-    geo.setAttribute('aColor', new THREE.Float32BufferAttribute(halos.flatMap((h) => [...h.color]), 3));
-    geo.setAttribute('aHalo', new THREE.Float32BufferAttribute(halos.flatMap((h) => [h.size, CITY_LIGHT_CLASS[h.cls], h.seed]), 3));
+    const hp = new Float32Array(halos.length * 3);
+    const hc = new Float32Array(halos.length * 3);
+    const hk = new Float32Array(halos.length * 3);
+    halos.forEach((h, i) => {
+      hp.set([h.x, h.y, h.z], i * 3);
+      hc.set(h.color, i * 3);
+      hk.set([h.size, CITY_LIGHT_CLASS[h.cls], h.seed], i * 3);
+    });
+    geo.setAttribute('position', new THREE.BufferAttribute(hp, 3));
+    geo.setAttribute('aColor', new THREE.BufferAttribute(hc, 3));
+    geo.setAttribute('aHalo', new THREE.BufferAttribute(hk, 3));
     const haloMat = additive(CITY_HALO_VS, CITY_HALO_FS, { uPixelsPerMetre: { value: 800 } });
     Object.assign(haloMat.uniforms, shared);
     haloMat.side = THREE.FrontSide;
@@ -965,17 +973,24 @@ export class CityLights {
     poolMat.forceSinglePass = true;
     // x across the wall (-0.5..0.5), z out from it (0..1), uv.y running with z (drawn from both sides).
     const plane = decalGeometry();
-    plane.setAttribute('aPool', new THREE.InstancedBufferAttribute(new Float32Array(pools.flatMap((p) => [CITY_LIGHT_CLASS[p.cls], p.seed])), 2));
+    const kinds = new Float32Array(Math.max(1, pools.length) * 2);
+    pools.forEach((p, i) => {
+      kinds[i * 2] = CITY_LIGHT_CLASS[p.cls];
+      kinds[i * 2 + 1] = p.seed;
+    });
+    plane.setAttribute('aPool', new THREE.InstancedBufferAttribute(kinds, 2));
     this.pools = new THREE.InstancedMesh(plane, poolMat, Math.max(1, pools.length));
     this.pools.name = 'city-pools';
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     const c = new THREE.Color();
+    const at = new THREE.Vector3();
+    const size = new THREE.Vector3();
     pools.forEach((p, i) => {
       // The decal's +z runs out from the wall: turn it to (nx, nz).
       q.setFromAxisAngle(up, Math.atan2(p.nx, p.nz));
-      m.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(p.w, 1, p.reach));
+      m.compose(at.set(p.x, p.y, p.z), q, size.set(p.w, 1, p.reach));
       this.pools.setMatrixAt(i, m);
       this.pools.setColorAt(i, c.setRGB(p.color[0], p.color[1], p.color[2]));
     });
