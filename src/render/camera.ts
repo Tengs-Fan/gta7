@@ -192,6 +192,8 @@ const ENTRY_TIME = 0.5;
  */
 const FLOOR_EASE = 12;
 const FLOOR_LEAD = 0.25;
+/** A move of the player (or his vehicle) of more than this (m) in a frame, beyond his pace, is a cut: see update(). */
+const TELEPORT = 8;
 /** The look's pitch limits (rad, + up). */
 const PITCH_MIN = -1.25;
 const PITCH_MAX = 1.35;
@@ -557,6 +559,8 @@ export class CameraController {
   private deathT = 0;
   private wasInVehicle = false;
   private initialized = false;
+  /** Where the player (or his vehicle) was last frame, for TELEPORT. */
+  private readonly lastAt = new THREE.Vector3(Infinity, 0, 0);
   /**
    * The hand-over into or out of a vehicle (see ENTRY_TIME): how long ago (s) he got in or out, where the camera stood
    * and the point it looked at then, in the vehicle's frame (see toCar), and the vehicle he got out of.
@@ -573,6 +577,8 @@ export class CameraController {
    */
   private footView = false;
   private shoulder = FOOT_SHOULDER;
+  /** How far out (m) the shoulder the boom runs from stands, eased between FOOT_SHOULDER and FOOT_SHOULDER_AIM. */
+  private across = FOOT_SHOULDER;
   private pivotK = 1;
   /** How fast pivotK moves (1/s, see BOOM_IN). */
   private pivotVel = 0;
@@ -815,6 +821,9 @@ export class CameraController {
   update(dt: number, sim: ViewState, aiming: boolean): void {
     this.lookIdle += dt;
     const wasScoped = this.scoped;
+    // Behind the menu (no time passing) the scope's view holds, its lens with it: the menu's frame comes without the aim
+    // button, and dropped the camera 2.6 m from his eye to the aiming boom on a 17 degree lens.
+    if (dt <= 0 && wasScoped && this.mode === 'play') return;
     this.scoped = false;
     this.footView = false;
     this.footLift = 0;
@@ -835,6 +844,12 @@ export class CameraController {
       this.yaw = p.heading;
       this.target.set(p.pos.x, p.pos.y + 1.55, p.pos.z);
     }
+    // Moved further in a frame than he or his vehicle could go (a mission's script putting him somewhere, which does not
+    // reset the camera: the follow point glided across in about 0.2 s): the camera starts again behind him there.
+    const at = v ? v.pos : p.pos;
+    const pace = v ? v.speed : Math.hypot(p.vel.x, p.vel.y, p.vel.z);
+    if (Number.isFinite(this.lastAt.x) && Math.hypot(at.x - this.lastAt.x, at.y - this.lastAt.y, at.z - this.lastAt.z) > TELEPORT + pace * dt * 2) this.reset(sim);
+    this.lastAt.set(at.x, at.y, at.z);
     if (v && !this.wasInVehicle) {
       // From where the camera stands and looks now (after a reset it starts behind the vehicle instead, see reset()).
       this.entryT = 0;
@@ -966,7 +981,10 @@ export class CameraController {
       // (Eased like the framing: the sea takes a swimmer 0.4 m down in one frame as he lands in it.)
       this.head.set(this.target.x, this.target.y + (swimming ? SIGHT_HEAD_SWIM : SIGHT_HEAD), this.target.z);
       // Over his right shoulder; a swimmer's camera takes the left one where that sees him better (SIDE_SWAP).
-      const across = aim ? FOOT_SHOULDER_AIM : FOOT_SHOULDER;
+      // Out to the aim's shoulder and back as the boom draws in and out (at 10/s, as the lift): at once, pressing aim
+      // moved the camera 0.2 m sideways in a frame, and the menu's frame (the aim released, no time passing) snapped it back.
+      this.across = this.freshBoom ? (aim ? FOOT_SHOULDER_AIM : FOOT_SHOULDER) : damp(this.across, aim ? FOOT_SHOULDER_AIM : FOOT_SHOULDER, 10, dt);
+      const across = this.across;
       this.sideTarget = swimming ? this.openSide(sim, across, rx, rz) : 1;
       this.shoulderSide = damp(this.shoulderSide, this.sideTarget, SIDE_RATE, dt);
       const shoulder = across * this.shoulderSide;
@@ -1708,6 +1726,8 @@ export class CameraController {
   /** Snap behind the player (after respawn / teleport). */
   reset(sim: ViewState): void {
     const p = this.me(sim).character;
+    const at = p.vehicle ? p.vehicle.pos : p.pos;
+    this.lastAt.set(at.x, at.y, at.z);
     this.yaw = p.vehicle ? p.vehicle.heading : this.clearYaw(sim);
     this.vehYaw = this.yaw;
     this.orbitYaw = 0;

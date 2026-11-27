@@ -461,6 +461,27 @@ describe('getting there and turning there is smooth, at any frame rate', () => {
     }
     for (const e of ends) expect(e.distanceTo(ends[1]!), `${e.toArray()} against ${ends[1]!.toArray()}`).toBeLessThan(0.1);
   });
+  it('starting to aim against the wall does not jump, and paused it holds still', () => {
+    const W = world();
+    const f = openFaces(W)[2]!;
+    const r = standAt(W, f.x + f.ox * 0.8, f.z + f.oz * 0.8, Math.atan2(f.ox, f.oz));
+    for (let k = 0; k < 60; k++) frame(r);
+    const at = r.cam.camera.position.clone();
+    const view = viewPitch(r.cam);
+    for (let k = 0; k < 10; k++) frame(r, {}, false, 0);
+    expect(r.cam.camera.position.distanceTo(at)).toBeLessThan(1e-9);
+    expect(viewPitch(r.cam)).toBeCloseTo(view, 9);
+    let moved = 0;
+    let prev = r.cam.camera.position.clone();
+    for (let k = 0; k < 90; k++) {
+      frame(r, { aim: true }, true);
+      moved = Math.max(moved, r.cam.camera.position.distanceTo(prev));
+      prev = r.cam.camera.position.clone();
+      expectOnBoom(r, `aiming, frame ${k}`, FOOT_SHOULDER_AIM);
+      expectSoundView(r, `aiming, frame ${k}`);
+    }
+    expect(moved).toBeLessThan(0.1);
+  });
 });
 
 describe('aiming with his back to a wall', () => {

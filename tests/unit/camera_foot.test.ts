@@ -435,3 +435,62 @@ describe('the interaction markers fade by where he stands in this frame (markerV
     }
   });
 });
+
+describe('aiming, pausing and being moved by a script', () => {
+  it('pressing aim eases the camera out to the aim\'s shoulder, and the menu\'s frame (no aim, no time) leaves it where it is', () => {
+    const r = openRoad();
+    const p = r.sim.player;
+    p.inventory.give('pistol', 50);
+    p.inventory.current = 'pistol';
+    for (let i = 0; i < 60; i++) frame(r);
+    let prev = r.cam.camera.position.clone();
+    let most = 0;
+    for (let i = 0; i < 40; i++) {
+      frame(r, {}, true);
+      const c = r.cam.camera.position;
+      // Across the view: the shoulder's offset going from 0.42 to 0.62 m (it moved 0.2 m in the first frame).
+      most = Math.max(most, Math.abs((c.x - prev.x) * -Math.cos(r.h) + (c.z - prev.z) * Math.sin(r.h)));
+      prev = c.clone();
+    }
+    expect(most).toBeLessThan(0.05);
+    const at = r.cam.camera.position.clone();
+    for (let i = 0; i < 5; i++) r.cam.update(0, r.sim, false);
+    expect(r.cam.camera.position.distanceTo(at)).toBeLessThan(1e-9);
+  });
+
+  it('paused through a scope, the scope\'s view and lens hold behind the menu', () => {
+    const r = openRoad();
+    const p = r.sim.player;
+    p.inventory.give('sniper', 10);
+    p.inventory.current = 'sniper';
+    for (let i = 0; i < 30; i++) frame(r, {}, true);
+    expect(r.cam.scoped).toBe(true);
+    const at = r.cam.camera.position.clone();
+    const fov = r.cam.camera.fov;
+    for (let i = 0; i < 5; i++) r.cam.update(0, r.sim, false);
+    expect(r.cam.camera.position.distanceTo(at)).toBeLessThan(1e-9);
+    expect(r.cam.camera.fov).toBe(fov);
+    expect(r.cam.scoped).toBe(true);
+  });
+
+  it('put somewhere else by a script (no reset), the camera starts again behind him there rather than gliding across', () => {
+    const r = openRoad();
+    const p = r.sim.player;
+    for (let i = 0; i < 60; i++) frame(r);
+    p.pos.x += 40;
+    p.pos.z += 25;
+    frame(r);
+    const head = (r.cam as unknown as { target: THREE.Vector3 }).target;
+    expect(Math.hypot(head.x - p.pos.x, head.z - p.pos.z)).toBeLessThan(0.1);
+    expect(r.cam.camera.position.distanceTo(head)).toBeLessThan(FOOT_BOOM + 0.5);
+    // A sprint is no such move.
+    const r2 = openRoad();
+    for (let i = 0; i < 120; i++) frame(r2, { moveZ: 1, sprint: true });
+    const yaw = r2.cam.yaw;
+    r2.cam.look(-50, 0);
+    const turned = r2.cam.yaw;
+    frame(r2, { moveZ: 1, sprint: true });
+    expect(turned).not.toBe(yaw);
+    expect(r2.cam.yaw).toBe(turned);
+  });
+});
