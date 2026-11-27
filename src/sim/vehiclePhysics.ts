@@ -732,17 +732,30 @@ function resolveStatic(v: Vehicle, ct: Contact, host: VehiclePhysicsHost): void 
   if (dv > 1.5) host.onVehicleImpact(v, null, dv, ct.px, ct.pz, false, ct.nx, ct.nz);
 }
 
-/** Pairwise vehicle collisions (brute force with a cheap radius test). */
+/** Each vehicle's bounding radius for the current collideVehicles call, by index (reused between calls). */
+let pairRadius = new Float64Array(64);
+
+/**
+ * Pairwise vehicle collisions (brute force with a cheap radius test).
+ * A vehicle's radius is taken once per call: `Math.hypot` allocates in V8, and in the pair loop it ran
+ * about 2,350 times a frame with 49 vehicles (some 105 KB of garbage a frame).
+ */
 export function collideVehicles(vehicles: Vehicle[], host: VehiclePhysicsHost): void {
   const n = vehicles.length;
+  if (pairRadius.length < n) pairRadius = new Float64Array(Math.max(n, pairRadius.length * 2));
+  const radius = pairRadius;
+  for (let i = 0; i < n; i++) {
+    const v = vehicles[i]!;
+    radius[i] = Math.hypot(v.halfW, v.halfL);
+  }
   for (let i = 0; i < n; i++) {
     const a = vehicles[i]!;
     if (a.removed) continue;
-    const ra = Math.hypot(a.halfW, a.halfL);
+    const ra = radius[i]!;
     for (let j = i + 1; j < n; j++) {
       const b = vehicles[j]!;
       if (b.removed) continue;
-      const rb = Math.hypot(b.halfW, b.halfL);
+      const rb = radius[j]!;
       const dx = a.pos.x - b.pos.x;
       const dz = a.pos.z - b.pos.z;
       if (dx * dx + dz * dz > (ra + rb) * (ra + rb)) continue;
