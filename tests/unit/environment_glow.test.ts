@@ -168,7 +168,9 @@ describe('uCityAway', () => {
     expect(fs).toContain('float toCity = max(dot(hz, uCityGlowDir), 0.0);');
     expect(fs).toContain('float cityK = mix(1.0, toCity * toCity * toCity, uCityAway);');
     expect(fs).toContain('uCityGlow * cityK * exp(-max(h, 0.0) * 6.50)');
-    expect(fs).toContain('stars(d, pix) * uStars * (1.0 + 1.5 * uCityAway) * smoothstep(0.02, 0.25, h)');
+    // The stars (and their band) brighten off the land, fade at the horizon and drown where the sky is bright.
+    expect(fs).toContain('stars(ds, pix, ');
+    expect(fs).toContain(' * uStars * (1.0 + 1.5 * uCityAway) * smoothstep(0.02, 0.25, h) * drown;');
     // One horizontal bearing for the glow and the hills.
     expect(fs.match(/vec2 hz = /g)?.length).toBe(1);
   });

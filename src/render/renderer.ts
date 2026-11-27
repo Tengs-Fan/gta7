@@ -1199,7 +1199,7 @@ export class GameRenderer {
     this.weatherDim = weather?.dim ?? 0;
     this.flashAge += dt;
     if (!this.lightningFlashes) this.flashAge = Infinity;
-    this.env.update(hours, focus, cam, this.time, this.renderer, weather, lightningFlash(this.flashAge));
+    this.env.update(hours, focus, cam, this.time, this.renderer, weather, lightningFlash(this.flashAge), sim ? sim.clock.day : 1);
     this.effects.setLight(this.env.smokeLight);
     this.wet = weather?.wet ?? 0;
     const rain = weather?.rain ?? 0;

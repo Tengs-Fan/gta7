@@ -9,8 +9,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CameraController, FOOT_BOOM, FOOT_BOOM_FAR } from '../../src/render/camera';
 import { CityView, frontageSplit, occupancy, shopOccupancy } from '../../src/render/city';
 import { FOLIAGE_FADE_FAR, PropsView, foliagePoints, foliageSpheres } from '../../src/render/props';
-import { DOOR_U, cloudFbm, cloudNoiseData, storefrontUv } from '../../src/render/textures';
-import { CLOUD_SD, Environment, cloudCover, cloudThreshold, starIntensity } from '../../src/render/environment';
+import { DOOR_U, storefrontUv } from '../../src/render/textures';
+import { skyNoise } from '../../src/render/skyNoise';
+import { Environment, SKY_STEPS, cloudCover, cloudThreshold, starIntensity } from '../../src/render/environment';
 import { MARKER_BOOM, MARKER_FADE_FAR, MARKER_FADE_NEAR, MarkerView, markerFade } from '../../src/render/markers';
 import { GameRenderer } from '../../src/render/renderer';
 import { Sim } from '../../src/sim/sim';
@@ -665,27 +666,19 @@ describe('round 2 city: night and sky helpers', () => {
     expect(starIntensity(12)).toBe(0);
     expect(starIntensity(2)).toBeGreaterThan(0.5);
     expect(starIntensity(23)).toBeGreaterThan(0.5);
-    // More cover means a lower density threshold; half cover sits at the noise mean.
-    expect(cloudThreshold(0.5)).toBeCloseTo(0.5, 3);
-    expect(cloudThreshold(0.35)).toBeGreaterThan(0.5);
+    // More cover means a lower threshold on the cumulus noise.
+    expect(cloudThreshold(0.35)).toBeGreaterThan(cloudThreshold(0.5));
     expect(cloudThreshold(0.25)).toBeGreaterThan(cloudThreshold(0.35));
-    expect(cloudThreshold(0.35, 0.1272)).toBeCloseTo(0.5 + 0.1272 * 0.3853, 3);
+    expect(cloudThreshold(0.9)).toBeLessThan(cloudThreshold(0.5));
   });
 
-  it('the cloud threshold really covers the asked share of the sky with the sky texture noise', () => {
-    const data = cloudNoiseData();
-    for (const octaves of [2, 3, 4, 5]) {
-      const vals: number[] = [];
-      for (let i = 0; i < 160; i++) for (let j = 0; j < 160; j++) vals.push(cloudFbm(data, i * 0.2373 + 3.1, j * 0.2371 + 7.7, octaves));
-      const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-      const sd = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length);
-      expect(mean, `${octaves} octaves`).toBeCloseTo(0.5, 2);
-      expect(Math.abs(sd - CLOUD_SD[octaves]!), `${octaves} octaves`).toBeLessThan(0.006);
-      for (const cover of [0.25, 0.35]) {
-        const t = cloudThreshold(cover, CLOUD_SD[octaves]);
-        const share = vals.filter((v) => v > t).length / vals.length;
-        expect(Math.abs(share - cover), `${octaves} octaves, cover ${cover}`).toBeLessThan(0.03);
-      }
+  it('the cloud threshold really covers the asked share of the sky with the sky noise', () => {
+    const base = skyNoise().base;
+    for (const cover of [0.1, 0.25, 0.35, 0.5, 0.75, 0.95]) {
+      const t = cloudThreshold(cover) * 255;
+      let n = 0;
+      for (const v of base) if (v > t) n++;
+      expect(Math.abs(n / base.length - cover), `cover ${cover}`).toBeLessThan(0.005);
     }
   });
 });
@@ -737,13 +730,15 @@ describe('round 2 city: sky and environment map', () => {
   it('sets the sky detail per graphics quality', () => {
     const u = (R.env.sky.material as THREE.ShaderMaterial).uniforms;
     R.setQuality('low');
-    expect(u.uOctaves!.value).toBe(2);
-    expect(u.uLightTap!.value).toBe(0);
+    expect(u.uSteps!.value).toBe(SKY_STEPS.low);
+    expect(u.uLightTaps!.value).toBe(0);
     R.setQuality('medium');
-    expect(u.uOctaves!.value).toBe(4);
-    expect(u.uLightTap!.value).toBe(1);
+    expect(u.uSteps!.value).toBe(SKY_STEPS.medium);
+    expect(u.uLightTaps!.value).toBe(1);
     R.setQuality('high');
-    expect(u.uOctaves!.value).toBe(5);
+    expect(u.uSteps!.value).toBe(SKY_STEPS.high);
+    expect(u.uLightTaps!.value).toBe(2);
+    expect([SKY_STEPS.low, SKY_STEPS.medium, SKY_STEPS.high]).toEqual([1, 4, 8]);
   });
 
   it('lights windows and shops at night and fills unlit walls', () => {
