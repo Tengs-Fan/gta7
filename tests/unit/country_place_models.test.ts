@@ -11,7 +11,6 @@ import { HOLLISTER_PORCH } from '../../src/render/city/attractions';
 import { CountryView } from '../../src/render/country';
 import { farmFenceGeometry } from '../../src/render/country/farmModels';
 import { pineGeometry } from '../../src/render/country/pineModels';
-import { bays } from '../../src/render/country/town';
 import { FACADE_CELL, FACADE_ROWS, FACADE_TOP_SCALE, facadeWindowFit } from '../../src/render/textures';
 import { attractionOf } from '../../src/world/attractions';
 import { rectContains, type FacadeStyle } from '../../src/world/layout';
@@ -39,30 +38,66 @@ const mesh = (root: THREE.Object3D, name: string): THREE.Mesh => {
 
 describe('Dry Creek\'s fronts, drawn', () => {
   it('repeat their bays within a sixth of the band\'s proportions, an odd number of them so the door\'s is in the middle', () => {
+    // The drawn shop front's boards: quads 3 cm proud of each false front, from the deck to the shop's top (3.2 m).
+    const g = mesh(view.group, 'dry-creek').geometry;
+    const pos = g.getAttribute('position');
+    const uv = g.getAttribute('uv');
     const bay = (3.2 * 256) / 192;
     for (const s of town.stores) {
-      const w = s.body.maxX - s.body.minX - 0.5;
-      const n = bays(w);
+      const b = L.buildings.find((q) => q.id === s.building)!;
+      const slab = b.tiers[0]!;
+      const fz = s.front === 'S' ? slab.maxZ + 0.03 : slab.minZ - 0.03;
+      // Triangle by triangle (the mesh is indexed): a board is the two triangles over one span of x.
+      const spans = new Map<string, { x: number; w: number; u: number }>();
+      const idx = g.index!;
+      for (let t = 0; t < idx.count; t += 3) {
+        const q = [idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)];
+        if (!q.every((k) => Math.abs(pos.getZ(k) - fz) < 1e-3 && pos.getX(k) > slab.minX && pos.getX(k) < slab.maxX)) continue;
+        const ys = q.map((k) => pos.getY(k));
+        if (Math.abs(Math.min(...ys) - 0.02) > 1e-3 || Math.abs(Math.max(...ys) - 3.22) > 1e-3) continue;
+        const xs = q.map((k) => pos.getX(k));
+        const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+        const u = Math.min(...q.map((k) => uv.getX(k)));
+        const key = `${x0.toFixed(3)}:${x1.toFixed(3)}`;
+        spans.set(key, { x: (x0 + x1) / 2, w: x1 - x0, u: Math.min(u, spans.get(key)?.u ?? 1) });
+      }
+      const boards = [...spans.values()];
+      const n = boards.length;
       expect(n % 2, s.name).toBe(1);
-      expect(Math.abs(w / n / bay - 1), s.name).toBeLessThan(1 / 6);
+      for (const q of boards) expect(Math.abs(q.w / bay - 1), s.name).toBeLessThan(1 / 6);
+      // The bays fill the front between its corner boards, and the middle one is the door's (the band's first quarter).
+      expect(boards.reduce((sum, q) => sum + q.w, 0), s.name).toBeCloseTo(slab.maxX - slab.minX - 0.5, 3);
+      const middle = boards.sort((a, c) => a.x - c.x)[(n - 1) / 2]!;
+      expect(middle.u, s.name).toBeLessThan(0.25);
+      for (const q of boards) if (q !== middle) expect(q.u, s.name).toBeGreaterThanOrEqual(0.25);
     }
   });
 
   it('keep the boardwalks clear between the fronts and the porch posts, where people walk, up to head height', () => {
     const pos = mesh(view.group, 'dry-creek').geometry.getAttribute('position');
-    const fronts = town.stores.map((s) => ({ s, z: s.front === 'S' ? s.body.maxZ + 0.4 : s.body.minZ - 0.4 }));
+    // Out from each false front (its slab's face): the door's step and the trim stand 0.32 m proud at most, the porch
+    // posts' base blocks 2.67 m out; the diner's awning hangs on rods from the wall over head height.
+    const fronts = town.stores.map((s) => {
+      const slab = L.buildings.find((q) => q.id === s.building)!.tiers[0]!;
+      return { s, slab, z: s.front === 'S' ? slab.maxZ : slab.minZ, out: s.front === 'S' ? 1 : -1 };
+    });
     const hits: string[] = [];
+    let posts = 0;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
       const z = pos.getZ(i);
-      if (y < 0.12 || y > 2.5 || !town.boardwalks.some((r) => rectContains(r, x, z))) continue;
-      for (const { s, z: fz } of fronts) {
-        const out = (s.front === 'S' ? 1 : -1) * (z - fz);
-        if (x > s.body.minX - 0.5 && x < s.body.maxX + 0.5 && out > 0.4 && out < 2.6) hits.push(`${s.name} ${x.toFixed(1)} ${y.toFixed(1)} ${out.toFixed(2)}`);
+      if (y < 0.12 || y > 2.5) continue;
+      for (const { s, slab, z: fz, out: o } of fronts) {
+        if (x <= slab.minX - 0.5 || x >= slab.maxX + 0.5) continue;
+        const out = o * (z - fz);
+        if (out > 0.33 && out < 2.66 && town.boardwalks.some((r) => rectContains(r, x, z))) hits.push(`${s.name} ${x.toFixed(1)} ${y.toFixed(1)} ${out.toFixed(2)}`);
+        if (out >= 2.66 && out < 2.95) posts++;
       }
     }
     expect(hits.slice(0, 8)).toEqual([]);
+    // The span reaches the posts: they stand where it ends.
+    expect(posts).toBeGreaterThan(100);
   });
 
   it('paint them on the places\' atlas without growing it past the 6,656 px it was', () => {
@@ -147,6 +182,68 @@ describe('the county\'s walls on the city\'s facade', () => {
   });
 });
 
+describe('trim overhead, seen from below', () => {
+  /** Rays up from eye height on a lattice over `area`, straight and leaning 40 degrees four ways: where the first face one meets faces up, an underside is open. */
+  const open = (names: readonly string[], area: { minX: number; minZ: number; maxX: number; maxZ: number }): string[] => {
+    const side = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    const meshes: THREE.Mesh[] = [];
+    view.group.traverse((o) => {
+      if (o instanceof THREE.Mesh && names.includes(o.name)) meshes.push(new THREE.Mesh(o.geometry, side));
+    });
+    expect(meshes.length).toBeGreaterThan(0);
+    const ray = new THREE.Raycaster();
+    const out: string[] = [];
+    const lean = Math.tan((40 * Math.PI) / 180);
+    for (let x = area.minX; x <= area.maxX; x += 0.7) {
+      for (let z = area.minZ; z <= area.maxZ; z += 0.7) {
+        for (const [dx, dz] of [[0, 0], [lean, 0], [-lean, 0], [0, lean], [0, -lean]] as const) {
+          ray.set(new THREE.Vector3(x, 1.6, z), new THREE.Vector3(dx, 1, dz).normalize());
+          const hit = ray.intersectObjects(meshes, false)[0];
+          // Inside a wall the lattice point is not where anyone stands: only rays that start in the open count.
+          if (hit && hit.face && hit.face.normal.y > 0.5 && hit.distance > 0.05) out.push(`${x.toFixed(1)},${z.toFixed(1)} up ${hit.point.y.toFixed(2)}`);
+        }
+      }
+    }
+    return out;
+  };
+
+  it('closes the undersides of Dry Creek\'s cornices, ledges, frieze and porch beams', () => {
+    const t = L.country.places.town;
+    const xs = t.stores.flatMap((s) => [s.body.minX, s.body.maxX]);
+    const zs = t.boardwalks.flatMap((r) => [r.minZ, r.maxZ]);
+    const area = { minX: Math.min(...xs) - 1, maxX: Math.max(...xs) + 1, minZ: Math.min(...zs) - 4, maxZ: Math.max(...zs) + 4 };
+    const names: string[] = ['dry-creek'];
+    view.group.traverse((o) => {
+      if (o.name.startsWith('dry-creek-') && o.name !== 'dry-creek-neon') names.push(o.name);
+    });
+    expect(open(names, area).slice(0, 8)).toEqual([]);
+  });
+
+  it('closes the steps of the Lazy Q\'s lap-board gables', () => {
+    const h = L.country.valley.ranch.houseRect;
+    expect(open(['lazy-q-ranch', 'lazy-q-house'], { minX: h.minX - 5, maxX: h.maxX + 5, minZ: h.minZ - 5, maxZ: h.maxZ + 5 }).slice(0, 8)).toEqual([]);
+  });
+});
+
+describe('the camper van', () => {
+  it('stands inside its collider, bumpers, spare wheel and wheels and all; only the awning and its chairs reach out to the fire\'s side', () => {
+    const van = L.country.lakeland.camp.van;
+    // Its collider (world/country/lake.ts): 2.6 m from its middle each way along it (x, a quarter turn), 1.05 m across.
+    const pos = mesh(view.group, 'lake-lomas').geometry.getAttribute('position');
+    const out: string[] = [];
+    for (let i = 0; i < pos.count; i++) {
+      const along = Math.abs(pos.getX(i) - van.x);
+      const across = pos.getZ(i) - van.z;
+      const y = pos.getY(i);
+      if (y > 2.4 || along > 3.2 || Math.abs(across) > 1.6) continue;
+      // The awning and the chairs under it are on the side the fire is (+z here), over and beside the collider.
+      if (across > 0.9 && along < 2.6) continue;
+      if (along > 2.6 + 1e-3 || Math.abs(across) > 1.05 + 1e-3) out.push(`${(pos.getX(i) - van.x).toFixed(2)} ${y.toFixed(2)} ${across.toFixed(2)}`);
+    }
+    expect(out.slice(0, 8)).toEqual([]);
+  });
+});
+
 describe('the parts the attractions and the county share', () => {
   it('come from a leaf module, so city/attractions.ts and the county\'s places never import one another', () => {
     const src = (f: string) => readFileSync(new URL(`../../src/render/${f}`, import.meta.url), 'utf8');
@@ -171,7 +268,16 @@ describe('Hollister Farm, drawn', () => {
       if (d < 0.45) near.push(`${pos.getX(i).toFixed(2)}, ${pos.getY(i).toFixed(2)}, ${pos.getZ(i).toFixed(2)}`);
     }
     expect(near).toEqual([]);
+    // The porch's deck and step as drawn: the farthest out they reach in front of the house stays 0.4 m short of him.
     const house = L.buildings.find((b) => b.id === farm.house)!.rect;
-    expect(farm.porch.z - house.maxZ - (HOLLISTER_PORCH.depth + 0.3 * HOLLISTER_PORCH.steps)).toBeGreaterThan(0.4);
+    let reach = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      if (x < house.minX || x > house.maxX || z <= house.maxZ || z > house.maxZ + 4 || pos.getY(i) > HOLLISTER_PORCH.y0 + HOLLISTER_PORCH.deck + 0.05) continue;
+      reach = Math.max(reach, z);
+    }
+    expect(reach - house.maxZ).toBeGreaterThan(HOLLISTER_PORCH.depth - 0.01);
+    expect(farm.porch.z - reach).toBeGreaterThan(0.4);
   });
 });

@@ -520,6 +520,8 @@ function ranchRoof(p: Pieces, tin: readonly [number, number], r: Rect, wallH: nu
       const ya = wallH + (rise * k) / courses;
       const yb = wallH + (rise * (k + 1)) / courses;
       const c = scaleRgb(CREAM, k % 2 === 0 ? 1 : 0.95);
+      // The course's foot stands 3.5 cm proud of the one below: closed underneath, or the step is a slit into the roof space.
+      face(p.plain, [pe, ya, cz - at(ya)], [pe + s * 0.035, ya, cz - at(ya)], [pe + s * 0.035, ya, cz + at(ya)], [pe, ya, cz + at(ya)], [0, -1, 0], scaleRgb(c, 0.8));
       // The top course comes to the apex: a triangle, since a quad with two corners on one point has no normal to light it by.
       if (k === courses - 1) tri(p.plain, [pe + s * 0.035, ya, cz - at(ya)], [pe + s * 0.035, ya, cz + at(ya)], [pe + s * 0.005, yb, cz], out, c);
       else face(p.plain, [pe + s * 0.035, ya, cz - at(ya)], [pe + s * 0.035, ya, cz + at(ya)], [pe + s * 0.005, yb, cz + at(yb)], [pe + s * 0.005, yb, cz - at(yb)], out, c);

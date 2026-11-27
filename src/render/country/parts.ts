@@ -25,8 +25,9 @@ export function tri(g: GeoBuilder, a: V, b: V, c: V, toward: V, color: RGB): voi
   else g.tri(...c, ...b, ...a, uv, color);
 }
 
-export function boxC(g: GeoBuilder, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: RGB): void {
-  g.box(x0, y0, z0, x1, y1, z1, { uv: { kind: 'world', scale: 4 }, color });
+/** A box in one colour; `bottom` closes its underside, for trim that stands proud overhead (a cornice, a ledge, a ledger). */
+export function boxC(g: GeoBuilder, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: RGB, bottom = false): void {
+  g.box(x0, y0, z0, x1, y1, z1, { uv: { kind: 'world', scale: 4 }, color, bottom });
 }
 
 /**
