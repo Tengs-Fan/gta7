@@ -297,6 +297,7 @@ const FIGURE_TALL = 1.85;
  * of the camera's view, his arms and what he holds included, and his shadow out to this far from his feet (a low sun's
  * shadow of a man 1.85 m tall reaches 20 m at 5 degrees up).
  */
+const POSE_MARGIN = 1.3;
 const SHADOW_REACH = 25;
 /** A beard's share of the far figure's jaw in the hair's colour, by the beard (characterPaint's FACE: none, stubble, a moustache, a short beard, a goatee). */
 const BEARD_SHARE = [0, 0.33, 0.15, 0.85, 0.45];
@@ -1392,6 +1393,22 @@ export class CrowdView {
   }
 
   /**
+   * Whether someone of height `s` standing at (x, y, z) could show this frame: he, or his shadow on the ground away from
+   * the key light (up to SHADOW_REACH m), is within POSE_MARGIN of the camera's view. Nobody else is posed (the pose is
+   * most of the crowd's time: in a street a third of the 60-odd people within 200 m are in view). Everyone is posed
+   * without a lens (sync without view()).
+   */
+  private inSight(x: number, y: number, z: number, s: number): boolean {
+    const L = this.lensNow;
+    if (!L.focal) return true;
+    const r = POSE_MARGIN * s;
+    const a = S.sightA.set(x, y + 0.9 * s, z);
+    const b = S.sightB.set(x + L.shadow.x * s, y, z + L.shadow.z * s);
+    for (const plane of S.sight.planes) if (plane.distanceToPoint(a) < -r && plane.distanceToPoint(b) < -r) return false;
+    return true;
+  }
+
+  /**
    * `localCharacterId` is the id of the character the local player controls. Other players' characters are drawn as
    * ordinary characters in their own appearance.
    */
@@ -1437,6 +1454,7 @@ export class CrowdView {
         // A bike's or boat's riders fade with it (riders.ts RiderMount.level).
         this.drawFade = v.spec.class === 'car' ? 1 : (riderMount(v)?.level ?? 1);
         const share = this.farShare(c, this.fades.get(c)!, dt);
+        if (c !== this.player && !this.inSight(v.pos.x, v.pos.y, v.pos.z, c.appearance.height)) continue;
         this.trackShot(c);
         this.posing = c;
         this.beginFar(share);
@@ -1450,6 +1468,8 @@ export class CrowdView {
       fade.foot = true;
       this.drawFade = fade.f;
       const share = this.farShare(c, fade, dt);
+      // (His fade goes on out of sight; he is posed afresh the frame he comes into it: see inSight.)
+      if (c !== this.player && !this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) continue;
       this.trackShot(c);
       this.posing = c;
       this.beginFar(share);
@@ -1466,6 +1486,7 @@ export class CrowdView {
         continue;
       }
       s.frame = this.frame;
+      if (!this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) continue;
       this.drawFade = s.f;
       this.posing = c;
       this.beginFar(s.far);

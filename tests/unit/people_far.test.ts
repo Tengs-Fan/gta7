@@ -302,6 +302,51 @@ describe('the far figure', () => {
     expect(parts(cv).torso!.mesh.count).toBe(0);
   });
 
+  it('poses nobody who cannot show: out of view and his shadow out of it too; posed the frame he comes into it', () => {
+    const { sim, people, cam } = row(3, 8);
+    const [ahead, behind, shadowed] = people as [Character, Character, Character];
+    // One behind the camera; another behind it but beside the view, under a low sun whose shadow throws him into it.
+    behind.pos.z = cam.position.z - 12;
+    shadowed.pos.x = cam.position.x + 7;
+    shadowed.pos.z = cam.position.z - 2;
+    void ahead;
+    const sun = new THREE.Vector3(0.7, 0.25, -0.7).normalize();
+    const posed = (light: THREE.Vector3 | null): number => {
+      const cv = new CrowdView();
+      cv.view(cam, 900, 0, 'high', light);
+      cv.sync(people, cam.position.x, cam.position.z, 1 / 60, sim.player.id);
+      return parts(cv).torso!.mesh.count + far(cv).n;
+    };
+    expect(posed(null)).toBe(1);
+    expect(posed(sun)).toBe(2);
+    // Turning round, the one behind is posed that frame, his fade carried on meanwhile.
+    const cv = new CrowdView();
+    for (let i = 0; i < 40; i++) {
+      cv.view(cam, 900, 0, 'high');
+      cv.sync(people, cam.position.x, cam.position.z, 1 / 60, sim.player.id);
+    }
+    expect(cv.fadeOf(behind)).toBe(1);
+    cam.lookAt(cam.position.x, cam.position.y, cam.position.z - 10);
+    cam.updateMatrixWorld();
+    cv.view(cam, 900, 0, 'high');
+    cv.sync(people, cam.position.x, cam.position.z, 1 / 60, sim.player.id);
+    expect(parts(cv).torso!.mesh.count).toBe(1);
+    expect((parts(cv).torso!.mesh.geometry.getAttribute('instanceFade').array as Float32Array)[0]).toBe(1);
+    // And a crowd with nobody drawn sends nothing up.
+    const empty = new CrowdView();
+    empty.view(cam, 900, 0, 'high');
+    empty.sync([], cam.position.x, cam.position.z, 1 / 60);
+    const versions = new Map<THREE.BufferAttribute, number>();
+    empty.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      for (const a of Object.values(o.geometry.attributes)) if (a instanceof THREE.BufferAttribute) versions.set(a, a.version);
+      if (o instanceof THREE.InstancedMesh) versions.set(o.instanceMatrix, o.instanceMatrix.version);
+    });
+    empty.sync([], cam.position.x, cam.position.z, 1 / 60);
+    for (const [a, v] of versions) expect(a.version).toBe(v);
+    expect(far(empty).geometry.instanceCount).toBe(0);
+  });
+
   it("the shaders: the far figure's bones, colours and fade in the colour pass, the shadow and the software tier", () => {
     const cv = new CrowdView();
     const f = far(cv);
