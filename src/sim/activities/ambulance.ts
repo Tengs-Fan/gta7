@@ -170,7 +170,7 @@ export const ambulanceActivity: ActivityDef<AmbulanceJob> = {
   kind: 'ambulance',
   toggleEndText: 'Paramedic job ended.',
   site: { label: 'A', name: 'Paramedic', at: (world) => places(world).depots.find((d) => d.kind === 'ambulance')! },
-  completion: (_view, me) => ({ label: 'Paramedic level 5', done: Math.min(5, activityRecords(me.progress).ambulanceLevel), total: 5 }),
+  completion: (_view, me) => ({ label: 'Paramedic level 5 (150 health)', done: Math.min(5, activityRecords(me.progress).ambulanceLevel), total: 5 }),
 
   canStart: (_host, _slot, vehicle) => vehicle?.kind === 'ambulance',
 

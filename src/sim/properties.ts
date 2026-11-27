@@ -338,6 +338,8 @@ registerStatRow({ id: 'business', label: `${BUSINESS_NAME} income`, value: ({ pl
 registerCompletion({
   id: 'properties',
   group: 'properties',
+  weight: 0.1,
+  equalRows: true,
   rows: (_view, me) => {
     const s = propertyState(me.progress);
     return [
