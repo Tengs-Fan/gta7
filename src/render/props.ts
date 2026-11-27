@@ -10,6 +10,7 @@ import { Rng } from '../core/rng';
 import { SEABED_Y } from '../world/constants';
 import { attractionOf } from '../world/attractions';
 import { landmarkTowers } from './city/landmarks';
+import type { PlanterSpot } from './city/shared';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
 import { FERRIS_HUB, FERRIS_LEG_X, FERRIS_LEG_Z, type StaticWorld } from '../world/staticWorld';
 import { riseAt } from '../world/terrain';
@@ -17,7 +18,7 @@ import { adTexture, AD_COUNT, barkTextures, glowTexture, groundTexture, radialTe
 import { DARK_SIGNAL, hasOpposite, LIT, LIT_COLORS, quadLit, showKey, showScratch, signalQuads, signalShow, signalStyle, walkAxes, type QuadRole, type SignalShow } from './signalHeads';
 import { spatialKey, STATIC_CHUNK_SIZE, StaticVisibility } from './spatial';
 import { OCCLUDER_AXIS, OCCLUDER_FADE_EDGES, OCCLUDER_GLSL, OCCLUDER_LENS_FAR, OCCLUDER_SEGMENTS, PINE_REACH, occluderAxisPoints, occluderOpacityPath, type OccluderKind } from './occluderFade';
-import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, PALM_CROWN, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry } from './foliage';
+import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, LEAF_CARDS, PALM_BEND, PALM_CROWN, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry } from './foliage';
 import {
   benchGeometry, binGeometry, bollardGeometry, drumGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, jackGeometry, lampHeadGeometry, lampHousingGeometry, lampLensGeometry, lampShadowGeometry,
   lampPoleGeometry, lampTubeGeometry, lifeguardGeometry, loungerGeometry, mailboxGeometry, planterGeometry, posterGeometry, railGeometry, shelvingGeometry, shrubGeometry,
@@ -74,6 +75,9 @@ export const FOLIAGE_FADE_FAR = 2.5;
  */
 export const LOD_NEAR = 55;
 export const LOD_FAR = 65;
+
+/** The leaf cards of a street planter's shrub (PropsView.buildPlanterShrubs): High's, and the far model's that every lower tier draws. */
+export const PLANTER_CARDS = { near: 24, far: 12 } as const;
 
 /** A view of `g` (its own attributes, shared) that draws only its first `vertices`, with g's bounds. */
 function firstOf(g: THREE.BufferGeometry, vertices: number): THREE.BufferGeometry {
@@ -761,8 +765,11 @@ export class PropsView {
     uOccFade: { value: new THREE.Vector4(...OCCLUDER_OFF) },
   };
   private readonly occluders: Occluder[] = [];
-  /** Batches with a far model (pickLods): the near and far geometry and the plan box (min x, min z, max x, max z) of their instances. */
-  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; trunk: boolean; leaves: boolean; beyond: boolean }> = [];
+  /**
+   * Batches with a far model (pickLods): the near and far geometry, the plan box (min x, min z, max x, max z) of their
+   * instances, and what they draw below High whatever the distance (`below`: a trunk its far model, leaves their near one).
+   */
+  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; below: 'far' | 'near' | null; beyond: boolean }> = [];
   /** Full detail (High): see setDetail. */
   private detail = true;
   private readonly occByProp = new Map<number, Occluder>();
@@ -778,8 +785,11 @@ export class PropsView {
   /** The dressing's instanced meshes by kind (beach, yards, decks, garages). */
   readonly dressing = new Map<DressingKind, THREE.InstancedMesh[]>();
 
-  /** `chunk`: the cell size instances are batched in (one draw per prop shape and cell). */
-  constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE) {
+  /**
+   * `chunk`: the cell size instances are batched in (one draw per prop shape and cell). `planters`: the shrubs of the
+   * city's street planters (CityView.planters), drawn as one more batch.
+   */
+  constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE, planters: readonly PlanterSpot[] = []) {
     this.group.name = 'props';
     this.poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(lampPoolDecal), color: LAMP_LIGHT.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     clipToRect(this.poolMat);
@@ -827,6 +837,7 @@ export class PropsView {
     this.buildPines(get('pine'));
     this.buildRoofProps();
     this.buildDressing(dressingItems(world));
+    this.buildPlanterShrubs(planters);
     world.layout.props.forEach((p, i) => {
       if (p.kind !== 'lamp' && p.kind !== 'signal' && p.kind !== 'tree' && p.kind !== 'palm' && p.kind !== 'pine') return;
       const o: Occluder = { index: i, kind: p.kind, base: { x: 0, y: 0, z: 0 }, top: { x: 0, y: 0, z: 0 }, path: [], hidden: false, fallen: false };
@@ -876,7 +887,7 @@ export class PropsView {
       if (d > LOD_FAR) l.beyond = true;
       else if (d < LOD_NEAR) l.beyond = false;
       // Below High a trunk always draws its far model, and leaves the near one: the far crown's fewer cards were paid for by the coverage boost, which only High has.
-      const geo = (l.trunk ? !this.detail || l.beyond : l.leaves ? this.detail && l.beyond : l.beyond) ? l.far : l.near;
+      const geo = (this.detail || !l.below ? l.beyond : l.below === 'far') ? l.far : l.near;
       if (l.mesh.geometry !== geo) l.mesh.geometry = geo;
     }
   }
@@ -894,17 +905,17 @@ export class PropsView {
   }
 
   /**
-   * Whether a batch holding prop `index`'s instance draws its far model now (tests): any of its batches, or only those of
-   * one part (a tree's trunk and its leaves are two batches).
+   * Whether a batch holding prop `index`'s instance draws its far model now (tests): any of its batches, or only those
+   * that draw (`below`) their far model (a tree's trunk) or their near one (its leaves) below High.
    */
-  drawnFar(index: number, part?: 'trunk' | 'leaves'): boolean {
-    return (this.refs.get(index) ?? []).some((r) => this.lods.some((l) => l.mesh === r.mesh && l.mesh.geometry === l.far && (part === undefined || l[part])));
+  drawnFar(index: number, below?: 'far' | 'near'): boolean {
+    return (this.refs.get(index) ?? []).some((r) => this.lods.some((l) => l.mesh === r.mesh && l.mesh.geometry === l.far && (below === undefined || l.below === below)));
   }
 
   /** The plan box (min x, min z, max x, max z) of the batch a part of prop `index` is drawn in, as the distance level measures it (tests). */
-  lodBox(index: number, part?: 'trunk' | 'leaves'): readonly [number, number, number, number] | undefined {
+  lodBox(index: number, below?: 'far' | 'near'): readonly [number, number, number, number] | undefined {
     for (const r of this.refs.get(index) ?? []) {
-      const l = this.lods.find((o) => o.mesh === r.mesh && (part === undefined || o[part]));
+      const l = this.lods.find((o) => o.mesh === r.mesh && (below === undefined || o.below === below));
       if (l) return l.box;
     }
     return undefined;
@@ -931,7 +942,7 @@ export class PropsView {
     if (changed) size.needsUpdate = true;
   }
 
-  private makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, props: number[], matrixFor: (p: Prop, m: THREE.Matrix4) => void, opts: { shadow?: boolean; color?: (p: Prop, c: THREE.Color) => void; track?: boolean; chunked?: boolean; depth?: THREE.Material; far?: THREE.BufferGeometry; leaves?: boolean; trunk?: boolean } = {}): THREE.InstancedMesh | null {
+  private makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, props: number[], matrixFor: (p: Prop, m: THREE.Matrix4) => void, opts: { shadow?: boolean; color?: (p: Prop, c: THREE.Color) => void; track?: boolean; chunked?: boolean; depth?: THREE.Material; far?: THREE.BufferGeometry; below?: 'far' | 'near' } = {}): THREE.InstancedMesh | null {
     if (props.length === 0) return null;
     if (opts.far && Object.values(opts.far.attributes).some((a) => a instanceof THREE.InstancedBufferAttribute)) {
       throw new Error(`the far model of ${geo.name || 'a batch'} has instanced attributes: a batch split into cells gives each cell its own copy of the near geometry's values, and the far model would read the first cell's`);
@@ -1003,7 +1014,7 @@ export class PropsView {
         box[2] = Math.max(box[2], p.x);
         box[3] = Math.max(box[3], p.z);
       }
-      this.lods.push({ mesh, near: geo, far: opts.far, box, trunk: opts.trunk ?? false, leaves: opts.leaves ?? false, beyond: false });
+      this.lods.push({ mesh, near: geo, far: opts.far, box, below: opts.below ?? null, beyond: false });
     }
     return mesh;
   }
@@ -1068,7 +1079,7 @@ export class PropsView {
     // Far batches (pickLods) draw a 54-triangle trunk and the canopies' first cards.
     const trunkGeo = treeTrunkGeometry();
     const trunkFar = boundedAs(treeTrunkFarGeometry(), trunkGeo);
-    this.makeInstanced(trunkGeo, trunk, trees, PropsView.standard, { far: trunkFar, trunk: true });
+    this.makeInstanced(trunkGeo, trunk, trees, PropsView.standard, { far: trunkFar, below: 'far' });
     this.makeInstanced(cypressTrunkGeometry(), trunk, cypresses, (p, m) => {
       PropsView.standard(p, m);
       m.multiply(this.tmpM.makeScale(0.6, 0.4, 0.6));
@@ -1087,7 +1098,7 @@ export class PropsView {
     const canopyMat = leafMaterial('broadleaf-canopy');
     this.makeInstanced(canopy, canopyMat, trees, PropsView.standard, {
       far: canopyFar,
-      leaves: true,
+      below: 'near',
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.34, 0.52), rng.range(0.42, 0.55)), 0.45),
     });
     const shrub = broadleafGeometry('bush');
@@ -1096,7 +1107,7 @@ export class PropsView {
     this.shrubMat = shrubMat;
     this.makeInstanced(shrub, shrubMat, bushes, PropsView.standard, {
       far: shrubFar,
-      leaves: true,
+      below: 'near',
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
     });
@@ -1113,7 +1124,7 @@ export class PropsView {
     this.makeInstanced(treeTrunkGeometry(), trunk, orchard, (p, m) => {
       apple(p, m);
       m.multiply(this.tmpM.makeScale(0.5, 0.42, 0.5));
-    }, { chunked: true, far: trunkFar, trunk: true });
+    }, { chunked: true, far: trunkFar, below: 'far' });
     this.makeInstanced(shrub, shrubMat, orchard, (p, m) => {
       apple(p, m);
       m.multiply(this.tmpM.makeTranslation(0, 1.55, 0)).multiply(this.tmpM.makeScale(1.85, 2.1, 1.85));
@@ -1121,23 +1132,23 @@ export class PropsView {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.03, 0.03), 0.5, rng.range(0.36, 0.44)), 0.5),
       chunked: true,
       far: shrubFar,
-      leaves: true,
+      below: 'near',
     });
     this.makeInstanced(applesGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45 }), orchard, apple, { shadow: false, track: false, chunked: true });
     // The valley's farms' oaks and bushes: the same trunk and leaves, drawn after everything above so no older tree's tint moves.
-    this.makeInstanced(treeTrunkGeometry(), trunk, valleyTrees, PropsView.standard, { chunked: true, far: trunkFar, trunk: true });
+    this.makeInstanced(treeTrunkGeometry(), trunk, valleyTrees, PropsView.standard, { chunked: true, far: trunkFar, below: 'far' });
     this.makeInstanced(canopy, canopyMat, valleyTrees, PropsView.standard, {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.34, 0.52), rng.range(0.42, 0.55)), 0.45),
       chunked: true,
       far: canopyFar,
-      leaves: true,
+      below: 'near',
     });
     this.makeInstanced(shrub, shrubMat, valleyBushes, PropsView.standard, {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
       chunked: true,
       far: shrubFar,
-      leaves: true,
+      below: 'near',
     });
   }
 
@@ -1766,6 +1777,10 @@ export class PropsView {
     const c = new THREE.Color();
     const c2 = new THREE.Color();
     // The yards' shrubs are the parks' bushes, leaf cards on the bushes' material, 1.2 m across and 0.9 m tall, as the lumps they replace.
+    // They cast no contact shadow, as no foliage does: the contact pass redraws the frame's opaque draws with a normal material
+    // that has neither the leaves' alpha test nor their near-camera dissolve (fadeNearCamera opts the material out), so a shrub
+    // would enter it as 72 opaque cards, and a stand-in (the old lumps, drawn under the leaves) is one more batch in each of
+    // the cells with yards, when the cap on prop batches has two to spare.
     const leafy = (k: DressingKind): boolean => k === 'shrub' && this.shrubMat !== null;
     for (const [kind, list] of byKind) {
       const geo = leafy(kind) ? broadleafGeometry('bush').scale(0.55, 0.75, 0.55) : builders[kind]();
@@ -1803,11 +1818,75 @@ export class PropsView {
         meshes.push(mesh);
         if (farFence) {
           const box = [Math.min(...cell.map((it) => it.x)), Math.min(...cell.map((it) => it.z)), Math.max(...cell.map((it) => it.x)), Math.max(...cell.map((it) => it.z))] as [number, number, number, number];
-          this.lods.push({ mesh, near: geo, far: farFence, box, trunk: false, leaves: false, beyond: false });
+          this.lods.push({ mesh, near: geo, far: farFence, box, below: null, beyond: false });
         }
       }
       this.dressing.set(kind, meshes);
     }
+  }
+
+  /**
+   * The shrubs in the street planters of the shop and lobby fronts (city/buildings.ts draws the boxes): the yards' leaf
+   * cards on the bushes' material, a clipped 0.7 m across and 0.5 m tall. One batch for all of them, since a cell of them
+   * in the downtown core would be one more batch in each of the seven cells that has none (the cap on prop batches has
+   * three to spare); a shrub has PLANTER_CARDS of the bush's 72 for a shrub a third as wide.
+   */
+  private buildPlanterShrubs(spots: readonly PlanterSpot[]): void {
+    if (spots.length === 0 || !this.shrubMat) return;
+    // Every k-th card of the bush, not its first few: those lean to one side of the crown.
+    const strided = (g: THREE.BufferGeometry, cards: number): THREE.BufferGeometry => {
+      const out = new THREE.BufferGeometry();
+      const stride = LEAF_CARDS.bush / cards;
+      for (const [name, a] of Object.entries(g.attributes)) {
+        const src = a as THREE.BufferAttribute;
+        const arr = new Float32Array(cards * 12 * src.itemSize);
+        for (let c = 0; c < cards; c++) for (let v = 0; v < 12; v++) for (let k = 0; k < src.itemSize; k++) arr[(c * 12 + v) * src.itemSize + k] = src.getComponent(Math.floor(c * stride) * 12 + v, k);
+        out.setAttribute(name, new THREE.BufferAttribute(arr, src.itemSize, src.normalized));
+      }
+      return out;
+    };
+    const bush = broadleafGeometry('bush');
+    const near = strided(bush, PLANTER_CARDS.near);
+    const far = strided(bush, PLANTER_CARDS.far);
+    near.computeBoundingBox();
+    const size = near.boundingBox!.getSize(new THREE.Vector3());
+    const fit = new THREE.Matrix4().makeScale(0.7 / Math.max(size.x, size.z), 0.5 / size.y, 0.7 / Math.max(size.x, size.z));
+    // Centred over the soil it stands on, its lowest leaves at the soil.
+    const lowest = near.boundingBox!.min.clone().applyMatrix4(fit).y;
+    const centre = near.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(fit);
+    fit.premultiply(new THREE.Matrix4().makeTranslation(-centre.x, -lowest, -centre.z));
+    for (const g of [near, far]) g.applyMatrix4(fit);
+    near.name = 'planter-shrub';
+    near.computeBoundingBox();
+    near.computeBoundingSphere();
+    boundedAs(far, near).name = 'planter-shrub-far';
+    const mesh = new THREE.InstancedMesh(near, this.shrubMat, spots.length);
+    mesh.name = 'planter-shrubs';
+    mesh.userData.planterShrubs = true;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const c = new THREE.Color();
+    const c2 = new THREE.Color();
+    const up = new THREE.Vector3(0, 1, 0);
+    const box = [Infinity, Infinity, -Infinity, -Infinity] as [number, number, number, number];
+    spots.forEach((s, k) => {
+      const k2 = 0.9 + 0.2 * ((s.hash * 13) % 1);
+      m.compose(new THREE.Vector3(s.x, s.y, s.z), q.setFromAxisAngle(up, s.hash * 6.2832), new THREE.Vector3(k2, k2, k2));
+      mesh.setMatrixAt(k, m);
+      mesh.setColorAt(k, c.setRGB(1, 1, 1).lerp(c2.setHSL(0.26 + s.hash * 0.05, 0.45, 0.34 + ((s.hash * 7) % 1) * 0.1), 0.5));
+      box[0] = Math.min(box[0], s.x);
+      box[1] = Math.min(box[1], s.z);
+      box[2] = Math.max(box[2], s.x);
+      box[3] = Math.max(box[3], s.z);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor!.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    this.group.add(mesh);
+    // Below High it draws its far model whatever the distance, as a trunk does.
+    this.lods.push({ mesh, near, far, box, below: 'far', beyond: false });
   }
 
   /** The bushes' leaf material, which the yards' shrubs share (buildDressing). */

@@ -26,6 +26,14 @@ export interface Entrance {
   z: number;
 }
 
+/** Where a shrub stands in a street planter (city/buildings.ts), drawn as leaf cards by PropsView: its foot, and a hash for its turn, size and green. */
+export interface PlanterSpot {
+  x: number;
+  y: number;
+  z: number;
+  hash: number;
+}
+
 /** Thin horizontal strip between two points (for markings). */
 export function quadLine(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, width: number, y: number): void {
   const dx = bx - ax;

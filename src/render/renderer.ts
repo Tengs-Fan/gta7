@@ -316,7 +316,7 @@ export class GameRenderer {
     this.pool.bindGround(world);
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.city = new CityView(world, chunk, this.software);
-    this.props = new PropsView(world, chunk);
+    this.props = new PropsView(world, chunk, this.city.planters);
     this.streetLighting = new StreetLighting(world);
     this.sites = new SiteView(world);
     this.turbines = new TurbineView(world);

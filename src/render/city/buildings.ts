@@ -19,6 +19,7 @@ import {
   CELLS, CELL_DESIGN, DOOR_OPENING, DOOR_U, FACADE_LOOK, LOBBY_GLASS, FACADE_CELL, FACADE_COLS, FACADE_ROWS, HOUSE_SILL, SHOP_AWNING_TOP, SHOP_FASCIA_FRAC, SHOPS, SWATCHES,
   BANK_STEP_TOP, facadeSeed, signTexture, storefrontAtlas, storefrontUv, swatchUv, type DoorOpening,
 } from '../textures';
+import type { PlanterSpot } from './shared';
 import type { CityView } from './index';
 
 const STYLES: FacadeStyle[] = ['glassBlue', 'glassTeal', 'office', 'brick', 'stucco', 'house', 'warehouse', 'hotel'];
@@ -259,6 +260,7 @@ export function buildBuildings(view: CityView): void {
   const landmarks = new Map(landmarkTowers(layout).map((l) => [l.id, l]));
   const atlas = storefrontAtlas();
   view.storefronts.clear();
+  view.planters.length = 0;
   for (const f of storefrontPlan(layout)) view.storefronts.set(frontKey(f.building, f.side, f.index), f);
 
   for (const b of layout.buildings) {
@@ -560,14 +562,14 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         cell = plan?.shop ?? 0;
         cls = FRONT_SHOP;
         if (plan && plan.awning !== 'none') awning(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, linearRgb(plan.color), plan.awning);
-        else if (rnd(6) < 0.5) planter(decor, ax + ux * seg * 0.5, az + uz * seg * 0.5, ux, uz, y0, Math.min(1.6, seg * 0.3), rnd(7));
+        else if (rnd(6) < 0.5) planter(decor, view.planters, ax + ux * seg * 0.5, az + uz * seg * 0.5, ux, uz, y0, Math.min(1.6, seg * 0.3), rnd(7));
         break;
       }
       case 'lobby': {
         // The plain lobby glass takes its three designs in turn, so neighbours never match.
         cell = door ? doorCell : LOBBY_GLASS[(i + (hashInts(b.id, sideIx, 0x10bb) % 3)) % 3]!;
         cls = FRONT_LOBBY;
-        if (!door && i % 2 === 0) planter(decor, ax + ux * seg * 0.5, az + uz * seg * 0.5, ux, uz, y0, Math.min(2.2, seg * 0.36), rnd(7));
+        if (!door && i % 2 === 0) planter(decor, view.planters, ax + ux * seg * 0.5, az + uz * seg * 0.5, ux, uz, y0, Math.min(2.2, seg * 0.36), rnd(7));
         if (door && special === 'bank') steps(decor, ax, az, bx, bz, ux, uz, y0);
         else if (door) canopy(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, special);
         break;
@@ -727,24 +729,30 @@ function awning(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, u
 /** Depth (m) of a planter standing against a wall. */
 export const PLANTER_DEPTH = 0.55;
 
-/** A planter box with clipped shrubs, `w` m long, its back against the wall at (cx, cz). */
-function planter(g: GeoBuilder, cx: number, cz: number, ux: number, uz: number, y0: number, w: number, r: number): void {
+/**
+ * A planter box, `w` m long, its back against the wall at (cx, cz): a darker plinth, the body, a lighter rim and the soil
+ * under the shrubs, which PropsView draws as leaf cards (`spots`: the foot of each).
+ */
+function planter(g: GeoBuilder, spots: PlanterSpot[], cx: number, cz: number, ux: number, uz: number, y0: number, w: number, r: number): void {
   const nx = -uz;
   const nz = ux;
   const d = PLANTER_DEPTH;
-  const box = r < 0.5 ? ([0.56, 0.36, 0.26] as RGB) : ([0.6, 0.6, 0.58] as RGB);
+  const body = r < 0.5 ? ([0.56, 0.36, 0.26] as RGB) : ([0.6, 0.6, 0.58] as RGB);
   const px = cx + nx * (0.03 + d / 2);
   const pz = cz + nz * (0.03 + d / 2);
   const span = (a: number, b: number): [number, number] => [Math.abs(ux) * a + Math.abs(nx) * b, Math.abs(uz) * a + Math.abs(nz) * b];
-  let [sx, sz] = span(w, d);
-  boxAround(g, px, pz, sx, sz, y0 - 0.02, y0 + 0.5, box);
-  const n = Math.max(2, Math.round(w / 0.5));
+  let [sx, sz] = span(w + 0.04, d + 0.04);
+  boxAround(g, px, pz, sx, sz, y0 - 0.02, y0 + 0.12, scaleRgb(body, 0.72));
+  [sx, sz] = span(w, d);
+  boxAround(g, px, pz, sx, sz, y0 + 0.12, y0 + 0.44, body);
+  [sx, sz] = span(w + 0.08, d + 0.06);
+  boxAround(g, px + nx * 0.02, pz + nz * 0.02, sx, sz, y0 + 0.44, y0 + 0.52, scaleRgb(body, 1.18));
+  [sx, sz] = span(w - 0.1, d - 0.1);
+  boxAround(g, px, pz, sx, sz, y0 + 0.52, y0 + 0.545, [0.17, 0.12, 0.08]);
+  const n = Math.max(2, Math.round(w / 0.9));
   for (let k = 0; k < n; k++) {
     const t = (k + 0.5) / n - 0.5;
-    const h = 0.35 + 0.25 * (((k * 7 + Math.floor(r * 13)) % 5) / 4);
-    const green: RGB = [0.15 + 0.05 * (k % 3), 0.34 + 0.06 * ((k + 1) % 3), 0.13];
-    [sx, sz] = span(w / n - 0.04, d - 0.12);
-    boxAround(g, px + ux * t * w, pz + uz * t * w, sx, sz, y0 + 0.5, y0 + 0.5 + h, green);
+    spots.push({ x: px + ux * t * w, y: y0 + 0.545, z: pz + uz * t * w, hash: (r * 7.3 + k * 0.371) % 1 });
   }
 }
 

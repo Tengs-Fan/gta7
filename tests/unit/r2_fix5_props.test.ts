@@ -284,8 +284,8 @@ describe('the renderer drives the props view\'s distance level', () => {
         const full = !r.software && tier === 'high';
         for (const d of [0, 5000]) {
           r.props.cull(W.layout.props[tree]!.x + d, W.layout.props[tree]!.z, Infinity, Infinity);
-          expect(r.props.drawnFar(tree, 'trunk'), `${gpu.renderer || 'GPU'} ${tier} trunk at ${d} m`).toBe(!full || d > 0);
-          expect(r.props.drawnFar(tree, 'leaves'), `${gpu.renderer || 'GPU'} ${tier} crown at ${d} m`).toBe(full && d > 0);
+          expect(r.props.drawnFar(tree, 'far'), `${gpu.renderer || 'GPU'} ${tier} trunk at ${d} m`).toBe(!full || d > 0);
+          expect(r.props.drawnFar(tree, 'near'), `${gpu.renderer || 'GPU'} ${tier} crown at ${d} m`).toBe(full && d > 0);
         }
       }
       r.dispose();

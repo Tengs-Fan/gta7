@@ -14,9 +14,10 @@ import {
   broadleafClusters, broadleafGeometry, broadleafTexture, BROADLEAF_SCALE, cypressTrunkGeometry, LEAF_ATLAS_ID, LEAF_CARDS, LEAF_CARDS_FAR, LEAF_TILES, PALM_RING, palmCurve, palmFrondsGeometry, palmTrunkGeometry, TREE_FORKS, TREE_LIMBS, treeTrunkFarGeometry, treeTrunkGeometry,
 } from '../../src/render/foliage';
 import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, mailboxGeometry, planterGeometry, lampHeadGeometry, lampLensGeometry, lampPoleGeometry, lampShadowGeometry, lensAt, railGeometry, signalGeometry, signalLayout, triangles } from '../../src/render/furniture';
+import { CityView } from '../../src/render/city';
 import { landmarkTowers } from '../../src/render/city/landmarks';
 import { OCCLUDER_AXIS, occluderOpacity } from '../../src/render/occluderFade';
-import { foliageSpheres, LAMP_HEAD, LOD_FAR, LOD_NEAR, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
+import { foliageSpheres, LAMP_HEAD, LOD_FAR, LOD_NEAR, PLANTER_CARDS, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
 import { SiteView } from '../../src/render/siteView';
 import { HARDWARE_CHUNK_SIZE, spatialKey } from '../../src/render/spatial';
 import { SHADOW_LAYER } from '../../src/render/vehicleBatches';
@@ -706,7 +707,7 @@ describe('VAL-PRP-010 props stay instanced within budget', () => {
   });
 
   it('at most 1.5 times the d98da7b prop meshes (387) at the hardware cell size, and no more per kind than cells', () => {
-    const props = new PropsView(W, HARDWARE_CHUNK_SIZE);
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE, new CityView(W, HARDWARE_CHUNK_SIZE).planters);
     let meshes = 0;
     let tris = 0;
     const perGeo = new Map<string, number>();
@@ -729,6 +730,8 @@ describe('VAL-PRP-010 props stay instanced within budget', () => {
     // scenes) and 30 of the lakeland's oaks' trunks and canopies and its bushes (five to each of the 6 cells of the 12 they
     // stand in that held no trees before; they stay in the cells' batches because the lakeland's props come before the farms',
     // outside [valley.firstProp, valley.endProp)). That is draws, 1.70 times the d98da7b 387: the cap is what the props need.
+    // 658 with one for the downtown core's street planters' shrubs (the city's 1,072 of them in one batch: 7 of the 15 cells that
+    // have a planter have no shrub batch, so one batch per cell would be seven more).
     expect(meshes).toBeLessThanOrEqual(Math.floor(387 * 1.5) + 80);
     for (const n of perGeo.values()) expect(n).toBeLessThanOrEqual(cells + 4);
   });
@@ -811,6 +814,72 @@ function outwardShare(g0: THREE.BufferGeometry): number {
   }
   return out / counted;
 }
+
+describe('street planters: a box with a rim in two tones, and leaf shrubs in it', () => {
+  const city = new CityView(W, HARDWARE_CHUNK_SIZE);
+
+  it('the city has a shrub spot for every planter, on the soil of a box', () => {
+    expect(city.planters.length).toBeGreaterThan(800);
+    for (const s of city.planters) expect([s.x, s.y, s.z, s.hash].every(Number.isFinite)).toBe(true);
+    // The box under a spot: plinth, body, rim and soil, four tones of one family and no green (the shrubs are the props').
+    const decor: THREE.BufferGeometry[] = [];
+    city.group.traverse((o) => { if (o instanceof THREE.Mesh && o.name === 'ground-decor') decor.push(o.geometry); });
+    expect(decor.length).toBeGreaterThan(0);
+    for (const s of city.planters.filter((_, i) => i % 60 === 0)) {
+      const tones = new Set<string>();
+      for (const g of decor) {
+        const p = g.getAttribute('position');
+        const c = g.getAttribute('color');
+        for (let i = 0; i < p.count; i++) {
+          if (Math.hypot(p.getX(i) - s.x, p.getZ(i) - s.z) > 1.3 || p.getY(i) > s.y + 0.005 || p.getY(i) < s.y - 0.6) continue;
+          const r = c.getX(i), gr = c.getY(i), b = c.getZ(i);
+          expect(gr > r + 0.05 && gr > b + 0.05, `a green vertex in the box at ${s.x.toFixed(1)}, ${s.z.toFixed(1)}`).toBe(false);
+          tones.add([r, gr, b].map((v) => v.toFixed(2)).join());
+        }
+      }
+      expect(tones.size, `tones of the box at ${s.x.toFixed(1)}, ${s.z.toFixed(1)}`).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('PropsView plants them in one batch, with 24 of the bush\'s 72 cards on High and 12 below it, within the prop batch cap', () => {
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE, city.planters);
+    const meshes = props.group.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && o.userData.planterShrubs === true);
+    expect(meshes.length).toBe(1);
+    const m = meshes[0]!;
+    expect(m.count).toBe(city.planters.length);
+    expect((m.material as THREE.Material).name).toBe('broadleaf-shrub');
+    let all = 0;
+    props.group.traverse((o) => { if (o instanceof THREE.Mesh) all++; });
+    expect(all).toBeLessThanOrEqual(Math.floor(387 * 1.5) + 80);
+    const cards = () => m.geometry.getAttribute('position').count / 12;
+    props.cull(0, 0, Infinity, Infinity);
+    props.setDetail(true);
+    props.cull(0, 0, Infinity, Infinity);
+    expect(cards()).toBe(PLANTER_CARDS.near);
+    props.setDetail(false);
+    props.cull(0, 0, Infinity, Infinity);
+    expect(cards()).toBe(PLANTER_CARDS.far);
+    // 0.7 m across, 0.5 m tall, centred over its spot with its lowest leaves on the soil, whichever model is drawn.
+    for (const high of [true, false]) {
+      props.setDetail(high);
+      props.cull(0, 0, Infinity, Infinity);
+      const b = new THREE.Box3().setFromBufferAttribute(m.geometry.getAttribute('position') as THREE.BufferAttribute);
+      const size = b.getSize(new THREE.Vector3());
+      const c = b.getCenter(new THREE.Vector3());
+      expect(Math.max(size.x, size.z), `width, High ${high}`).toBeLessThan(0.8);
+      expect(Math.max(size.x, size.z), `width, High ${high}`).toBeGreaterThan(0.5);
+      expect(size.y, `height, High ${high}`).toBeGreaterThan(0.4);
+      expect(size.y, `height, High ${high}`).toBeLessThan(0.55);
+      expect(b.min.y, `foot, High ${high}`).toBeLessThan(0.06);
+      expect(b.min.y, `foot, High ${high}`).toBeGreaterThanOrEqual(-1e-6);
+      expect(Math.hypot(c.x, c.z), `centre, High ${high}`).toBeLessThan(0.06);
+    }
+    for (const g of [m.geometry, (props as unknown as { lods: Array<{ mesh: THREE.Mesh; near: THREE.BufferGeometry }> }).lods.find((l) => l.mesh === m)!.near]) {
+      const n = g.getAttribute('normal');
+      for (let i = 0; i < n.count; i++) expect(Math.abs(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) - 1)).toBeLessThan(1e-3);
+    }
+  });
+});
 
 describe('roof props', () => {
   it('stand on roofs, not on a landmark tower\'s crown: nothing of the layout\'s units, tanks and antennas on its roof', () => {
@@ -929,7 +998,7 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     const bush = W.layout.props.findIndex((p) => p.kind === 'bush');
     const lamp = W.layout.props.findIndex((p) => p.kind === 'lamp');
     // Every part is asked on its own: a tree's trunk and crown are two batches, and a lamp's pole and head two more.
-    const parts: Array<[string, number, 'trunk' | 'leaves' | undefined]> = [['tree trunk', tree, 'trunk'], ['tree crown', tree, 'leaves'], ['shrub', bush, 'leaves'], ['lamp', lamp, undefined]];
+    const parts: Array<[string, number, 'far' | 'near' | undefined]> = [['tree trunk', tree, 'far'], ['tree crown', tree, 'near'], ['shrub', bush, 'near'], ['lamp', lamp, undefined]];
     for (const [name, i, part] of parts) {
       const box = props.lodBox(i, part)!;
       expect(box, name).toBeTruthy();
@@ -964,7 +1033,7 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     }
     // A camera shaking about the edge flips nothing: 3 m either side of LOD_FAR, 400 frames, one switch at most per batch.
     {
-      const box = props.lodBox(tree, 'trunk')!;
+      const box = props.lodBox(tree, 'far')!;
       const meshes: THREE.Mesh[] = [];
       props.group.traverse((o) => { if (o instanceof THREE.Mesh && o.userData.propIndices) meshes.push(o); });
       const last = new Map<THREE.Mesh, THREE.BufferGeometry>();
@@ -1012,8 +1081,8 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
       for (const i of [tree, bush]) {
         at(i, far);
         const what = `${high ? 'High' : 'below High'}, ${far} m`;
-        expect(props.drawnFar(i, 'leaves'), `${W.layout.props[i]!.kind} leaves ${what}`).toBe(high && far > 0);
-        expect(props.drawnFar(i, 'trunk'), `${W.layout.props[i]!.kind} trunk ${what}`).toBe(i === tree && (!high || far > 0));
+        expect(props.drawnFar(i, 'near'), `${W.layout.props[i]!.kind} leaves ${what}`).toBe(high && far > 0);
+        expect(props.drawnFar(i, 'far'), `${W.layout.props[i]!.kind} trunk ${what}`).toBe(i === tree && (!high || far > 0));
       }
       at(lamp, far);
       expect(props.drawnFar(lamp), `lamp ${high ? 'High' : 'below High'}, ${far} m`).toBe(far > 0);
