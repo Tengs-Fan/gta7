@@ -872,6 +872,16 @@ export class PropsView {
       const county = (o.userData.propIndices as number[] | undefined)?.every((i) => i >= first && i < end) ?? false;
       (county ? this.countyVisibility : this.visibility).add(o, 8);
     });
+    // Nothing in the view is moved through its own matrix but the Ferris wheel's turn and the lighthouse beam's (a knocked-over
+    // prop is drawn through its instance matrix), so three's matrix walk need not recompose the rest every frame: 675 meshes.
+    const moving = new Set<THREE.Object3D>();
+    this.ferris?.wheel.traverse((o) => moving.add(o));
+    if (this.lighthouseBeam) moving.add(this.lighthouseBeam);
+    this.group.traverse((o) => {
+      if (o === this.group || moving.has(o)) return;
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    });
   }
 
   /**

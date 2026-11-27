@@ -965,6 +965,34 @@ describe('the Ferris wheel', () => {
   });
 });
 
+describe('the matrix walk', () => {
+  it('skips every prop mesh that is not moved through its own matrix, and still turns the wheel and the lighthouse beam', () => {
+    const props = new PropsView(W);
+    const priv = props as unknown as { ferris: { wheel: THREE.Group } | null; lighthouseBeam: THREE.Object3D | null };
+    const moving = new Set<THREE.Object3D>();
+    priv.ferris?.wheel.traverse((o) => moving.add(o));
+    if (priv.lighthouseBeam) moving.add(priv.lighthouseBeam);
+    expect(moving.size).toBeGreaterThan(2);
+    let frozen = 0;
+    props.group.traverse((o) => {
+      if (o === props.group) return;
+      expect(o.matrixAutoUpdate, `${o.name || o.type}`).toBe(moving.has(o));
+      if (!moving.has(o)) frozen++;
+    });
+    expect(frozen).toBeGreaterThan(500);
+    // Frozen where it was put: a prop's world matrix after a frame's walk is what its own matrix says.
+    const wheel = priv.ferris!.wheel;
+    props.update(5, 1, 5);
+    props.group.updateMatrixWorld(true);
+    const before = wheel.matrixWorld.clone();
+    props.update(50, 1, 50);
+    props.group.updateMatrixWorld(true);
+    expect(wheel.matrixWorld.equals(before)).toBe(false);
+    const mesh = props.group.children.find((o) => o instanceof THREE.InstancedMesh)!;
+    expect(mesh.matrixWorld.equals(mesh.matrix)).toBe(true);
+  });
+});
+
 describe('roof props', () => {
   it('stand on roofs, not on a landmark tower\'s crown: nothing of the layout\'s units, tanks and antennas on its roof', () => {
     const towers = landmarkTowers(W.layout);
