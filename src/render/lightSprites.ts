@@ -961,8 +961,8 @@ export class CityLights {
     const poolMat = additive(CITY_POOL_VS, CITY_POOL_FS);
     Object.assign(poolMat.uniforms, shared);
     poolMat.name = 'city-pools';
-    // x across the wall (-0.5..0.5), z out from it (0..1), facing up.
-    const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
+    // x across the wall (-0.5..0.5), z out from it (0..1), uv.y running with z (drawn from both sides).
+    const plane = decalGeometry();
     plane.setAttribute('aPool', new THREE.InstancedBufferAttribute(new Float32Array(pools.flatMap((p) => [CITY_LIGHT_CLASS[p.cls], p.seed])), 2));
     this.pools = new THREE.InstancedMesh(plane, poolMat, Math.max(1, pools.length));
     this.pools.name = 'city-pools';

@@ -121,15 +121,19 @@ const POOL_COLOR: Readonly<Record<Exclude<CityLightClass, 'beacon'>, readonly [n
 /** A beacon's halo: red, 3 m across, pulsing with its lamp. */
 const BEACON_HALO = { size: 3, color: [1.9, 0.07, 0.03] as const };
 
-/** A lamp's lens in the trim, `w` by `h` m on a wall (normal nx, nz) centred at (x, y, z), standing `out` m proud, lit after dark. */
+/**
+ * A lamp's lens in the trim: one face `w` by `h` m centred at (x, y, z), `out` m out from a wall whose outward normal is
+ * (nx, nz) and facing out of it, lit after dark (two triangles: there are about two thousand).
+ */
 function lampLens(lights: NightLights, x: number, y: number, z: number, nx: number, nz: number, w: number, h: number, out: number): void {
   const g = lights.relief;
   g.seed = trimGlow('lamp');
-  // From 1 cm inside the wall, so its back face is hidden in it rather than on its plane.
-  const c = (out - 0.01) / 2;
-  const ax = Math.abs(nz) * (w / 2) + Math.abs(nx) * (out + 0.01) / 2;
-  const az = Math.abs(nx) * (w / 2) + Math.abs(nz) * (out + 0.01) / 2;
-  g.box(x + nx * c - ax, y - h / 2, z + nz * c - az, x + nx * c + ax, y + h / 2, z + nz * c + az, { uv: TRIM_UV, color: [0.9, 0.85, 0.7], bottom: true });
+  // Right as seen from in front of the wall.
+  const rx = (nz * w) / 2;
+  const rz = (-nx * w) / 2;
+  const cx = x + nx * out;
+  const cz = z + nz * out;
+  g.quad(cx - rx, y - h / 2, cz - rz, cx + rx, y - h / 2, cz + rz, cx + rx, y + h / 2, cz + rz, cx - rx, y + h / 2, cz - rz, [0, 0, 1, 0, 1, 1, 0, 1], [0.9, 0.85, 0.7]);
   g.seed = 0;
 }
 
@@ -682,9 +686,10 @@ function frontLight(lights: NightLights, cls: Exclude<CityLightClass, 'beacon' |
   lights.relief.seed = trimGlow('lamp');
   const lx = doorway.x - nx * doorway.depth * 0.5;
   const lz = doorway.z - nz * doorway.depth * 0.5;
-  // Within the recess, clear of the wall's plane.
+  // A downlight in the soffit, within the recess, facing down.
   const r = Math.min(0.12, doorway.depth * 0.4);
-  lights.relief.box(lx - r, doorway.top - 0.05, lz - r, lx + r, doorway.top - 0.01, lz + r, { uv: TRIM_UV, color: [0.9, 0.85, 0.7], bottom: true });
+  const y = doorway.top - 0.01;
+  lights.relief.quad(lx - r, y, lz - r, lx + r, y, lz - r, lx + r, y, lz + r, lx - r, y, lz + r, [0, 0, 1, 0, 1, 1, 0, 1], [0.9, 0.85, 0.7]);
   lights.relief.seed = 0;
   lights.halos.push({ cls, x: lx, y: doorway.top - 0.12, z: lz, size: 0.55, seed: sd, color: [0.75, 0.55, 0.3] });
   lights.pools.push({ cls, x: doorway.x - nx * doorway.depth, y: y0 + 0.035, z: doorway.z - nz * doorway.depth, nx, nz, w: doorway.w + 0.3, reach: doorway.depth + 1.6, seed: sd, color: [0.2, 0.14, 0.07] });
