@@ -238,6 +238,32 @@ describe('the figure', () => {
     }
   });
 
+  it("a woman's long hair, worn under a cap in place of the cap of hair, covers the back of her head and her ears", () => {
+    const meshOf = (geo: THREE.BufferGeometry, pos: 'position' | 'positionB') => {
+      const b = new THREE.BufferGeometry();
+      b.setAttribute('position', geo.getAttribute(pos));
+      b.setIndex(geo.getIndex());
+      return new THREE.Mesh(b, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    };
+    const head = meshOf(g.head, 'positionB');
+    const hair = meshOf(g.hairLong, 'position');
+    const ray = new THREE.Raycaster();
+    const out = (m: THREE.Mesh, o: THREE.Vector3, d: THREE.Vector3): number => {
+      ray.set(o, d);
+      const hits = ray.intersectObject(m).filter((h) => h.distance < 0.2);
+      return Math.max(...hits.map((h) => h.distance));
+    };
+    // From her ears round to the back of her head, between the ears' height and the cap's band.
+    for (const y of [0.15, 0.19, 0.22, 0.245, 0.26]) {
+      for (let deg = 90; deg <= 270; deg += 11.25) {
+        const a = (deg * Math.PI) / 180;
+        const o = new THREE.Vector3(0, y, -0.01);
+        const d = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+        expect(out(hair, o, d) - out(head, o, d), `${y} at ${deg}`).toBeGreaterThan(0.001);
+      }
+    }
+  });
+
   it('the head is within the cap and the hair: no higher than their crowns, inside a cap band, under the crown of the hair', () => {
     const p = g.head.getAttribute('position');
     const hair = g.hair.getAttribute('position');

@@ -380,7 +380,7 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   // Worn over the cap of hair every bare head has: what falls from it behind the ears to the shoulders, one mass
   // turning with the head; a tail tied back from the crown down the nape; or a full head of it, standing off the skull
   // all round (and under the roof a rider's head is fitted to).
-  const hairLong = profile([[-.075, .094, .058, -.056, .78], [-.02, .11, .07, -.05, .9], [.06, .12, .082, -.04], [.15, .121, .09, -.03], [.225, .112, .096, -.018], [.27, .09, .086, -.012]], 12, .9);
+  const hairLong = profile([[-.075, .094, .058, -.056, .78], [-.02, .11, .07, -.05, .9], [.06, .124, .082, -.04], [.15, .134, .09, -.03], [.225, .118, .103, -.018], [.27, .094, .093, -.012]], 12, .9);
   const hairTail = merge([
     paint(new THREE.SphereGeometry(1, 8, 5).scale(.03, .105, .036).rotateX(-.3).translate(0, .14, -.128), 0xffffff),
     ellipsoid(.034, .03, .034, 0, .245, -.112),
