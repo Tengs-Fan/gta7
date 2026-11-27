@@ -476,11 +476,18 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     sole(box(.054, .005, .009, 0, .02, .052, 0x8a8f94), 0),
     sole(box(.048, .005, .009, 0, .026, .032, 0x8a8f94), 0),
   ]);
-  // An untucked top's hem, hanging over the waistband: on the torso's frame, a man's and a woman's shape.
-  const hem = second(
-    profile([[.035, .186, .131, 0, .7], [.045, .187, .132], [.1, .181, .128], [.15, .165, .12], [.205, .152, .108]], 12, TORSO_ROUND, true),
-    profile([[.035, .182, .127, 0, .7], [.045, .183, .128], [.1, .17, .121], [.15, .146, .109], [.205, .13, .1]], 12, .88, true),
-  );
+  // An untucked top's hem, hanging over the waistband: on the torso's frame, a man's and a woman's shape. It is cut on
+  // the torso's own fourteen sides and squareness, and goes into it a little above its last ring, so the two cross along
+  // one even line: with twelve sides of its own it crossed the torso's fourteen in a sawtooth all round the waist.
+  const hemOf = (rings: readonly Ring[], round: number, belt: readonly [number, number]): THREE.BufferGeometry => {
+    const at = (y: number, out: number, shade = 1): Ring => {
+      const r = ringAt(rings, y);
+      return [y, r[1] + out, r[2] + out, r[3], shade, (r[5] ?? r[2]) + out];
+    };
+    const low = (y: number, shade = 1): Ring => [y, belt[0], belt[1], 0, shade, belt[1]];
+    return profile([low(.035, .7), low(.045), [.1, belt[0] - .004, belt[1] - .002], at(.15, .009), at(.205, -.003)], 14, round, true);
+  };
+  const hem = second(hemOf(TORSO, TORSO_ROUND, [.187, .132]), hemOf(TORSO_F, .88, [.183, .128]));
   // A shirt's or a jacket's collar: a band standing round the neck, folded down over itself, open in front where its
   // points lie on the chest. Its cross-section, as it goes round, from the inside foot to the outside edge. Where the
   // fold comes down onto the torso it lies on it, its outer edge EDGE_PROUD clear of the torso's polygon (2 mm more off

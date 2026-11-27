@@ -312,6 +312,28 @@ describe('the figure', () => {
     }
   });
 
+  it("an untucked hem is cut on the torso's own sides, so the two cross along one even line, and clears the belt", () => {
+    // The torso and the hem are rings of 15 vertices round (14 sides, the seam twice).
+    const angles = (geo: THREE.BufferGeometry, pa: 'position' | 'positionB', ring: number) => {
+      const q = geo.getAttribute(pa);
+      return Array.from({ length: 15 }, (_, i) => Math.atan2(q.getX(ring * 15 + i), q.getZ(ring * 15 + i)));
+    };
+    for (const pa of ['position', 'positionB'] as const) {
+      // Every ring of the hem has its corners where the torso's are, round its middle.
+      const torso = angles(g.torso, pa, 2);
+      for (let r = 0; r < 5; r++) {
+        const hem = angles(g.hem, pa, r);
+        for (let i = 0; i < 15; i++) expect(Math.abs(Math.sin(hem[i]! - torso[i]!)), `${pa} ring ${r} corner ${i}`).toBeLessThan(0.04);
+      }
+      // Its foot is clear of the belt's band all round.
+      const q = g.hem.getAttribute(pa);
+      const hips = g.hips.getAttribute(pa);
+      let belt = 0;
+      for (let i = 0; i < hips.count; i++) if (hips.getY(i) > 0.06 && hips.getY(i) < 0.1) belt = Math.max(belt, Math.hypot(hips.getX(i), hips.getZ(i) * 1.4));
+      for (let i = 0; i < 30; i++) expect(Math.hypot(q.getX(i), q.getZ(i) * 1.4), `${pa} hem foot ${i}`).toBeGreaterThan(belt * 0.98);
+    }
+  });
+
   it('the head is within the cap and the hair: no higher than their crowns, inside a cap band, under the crown of the hair', () => {
     const p = g.head.getAttribute('position');
     const hair = g.hair.getAttribute('position');
