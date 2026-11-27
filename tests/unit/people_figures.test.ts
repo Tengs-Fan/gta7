@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { BARE_ARM, characterGeometries, DRAWN_SHOULDER, WOMAN } from '../../src/render/characterGeometry';
+import { BARE_ARM, characterGeometries, DRAWN_SHOULDER, SMOOTH, WOMAN } from '../../src/render/characterGeometry';
 import { CrowdView } from '../../src/render/crowd';
 import { isWoman } from '../../src/sim/appearance';
 import type { Character } from '../../src/sim/entities';
@@ -263,6 +263,28 @@ describe('the figure', () => {
       }
       const q = geo.getAttribute('position');
       for (let i = 0; i < q.count; i++) expect(Number.isFinite(q.getX(i) + q.getY(i) + q.getZ(i)), `${name}.position vertex ${i}`).toBe(true);
+    }
+  });
+
+  it('a smooth part has one normal at each place: no seam lights as a crease down a chest, a fly or a face', () => {
+    for (const name of SMOOTH) {
+      const geo = g[name];
+      for (const [pa, na] of [['position', 'normal'], ['positionB', 'normalB']] as const) {
+        const p = geo.getAttribute(pa);
+        const n = geo.getAttribute(na);
+        if (!p) continue;
+        const at = new Map<string, number>();
+        const a = new THREE.Vector3();
+        const b = new THREE.Vector3();
+        let worst = 0;
+        for (let i = 0; i < p.count; i++) {
+          const k = `${Math.round(p.getX(i) * 1e5)},${Math.round(p.getY(i) * 1e5)},${Math.round(p.getZ(i) * 1e5)}`;
+          const j = at.get(k);
+          if (j === undefined) at.set(k, i);
+          else worst = Math.max(worst, a.fromBufferAttribute(n, i).angleTo(b.fromBufferAttribute(n, j)));
+        }
+        expect(worst, `${name}.${na}`).toBeLessThan(0.01);
+      }
     }
   });
 

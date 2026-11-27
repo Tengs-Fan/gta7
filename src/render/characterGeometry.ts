@@ -162,6 +162,37 @@ function box(w: number, h: number, d: number, x: number, y: number, z: number, h
   return paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), hex);
 }
 
+/**
+ * Gives every set of vertices at one place one normal (`normal`, and `normalB` against `positionB` where a part has a
+ * second shape): the sum of theirs, normalised. A ring's seam is two vertices for its two UVs, and a recompute after
+ * the rings are moved gives each its own side's normal, which lit as a hard vertical line down the chest, the fly and
+ * the middle of a woman's face (10 to 22 degrees apart, 42 to 110 at the crotch: a fifth of the brightness in a side
+ * light). Places whose normals cancel (opposite faces of a thin shell) keep their own.
+ */
+export function weldNormals(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  for (const [pa, na] of [['position', 'normal'], ['positionB', 'normalB']] as const) {
+    const p = g.getAttribute(pa);
+    const n = g.getAttribute(na);
+    if (!p || !n) continue;
+    const key = (i: number): string => `${Math.round(p.getX(i) * 1e5)},${Math.round(p.getY(i) * 1e5)},${Math.round(p.getZ(i) * 1e5)}`;
+    const sums = new Map<string, THREE.Vector3>();
+    for (let i = 0; i < p.count; i++) {
+      const k = key(i);
+      const s = sums.get(k) ?? sums.set(k, new THREE.Vector3()).get(k)!;
+      s.x += n.getX(i);
+      s.y += n.getY(i);
+      s.z += n.getZ(i);
+    }
+    for (let i = 0; i < p.count; i++) {
+      const s = sums.get(key(i))!;
+      const l = s.length();
+      if (l > 1e-6) n.setXYZ(i, s.x / l, s.y / l, s.z / l);
+    }
+    n.needsUpdate = true;
+  }
+  return g;
+}
+
 function merge(gs: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const g = mergeGeometries(gs, false);
   if (!g) throw new Error('Character geometry attributes must match');
@@ -492,5 +523,14 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     box(.007, .009, .1, -.102, .188, .065, 0x24282c),
     box(.007, .009, .1, .102, .188, .065, 0x24282c),
   ]);
-  return { torso, hips, head, face, hair, hairSweep, hat, neck, upperArm, forearm, hand, thigh, shin, shoe, badge, glasses, sleeve, shortLeg, hairLong, hairTail, hairFull, collar, hem, shoulder };
+  const parts = { torso, hips, head, face, hair, hairSweep, hat, neck, upperArm, forearm, hand, thigh, shin, shoe, badge, glasses, sleeve, shortLeg, hairLong, hairTail, hairFull, collar, hem, shoulder };
+  // Smooth parts only: the boxes on a shoe, a badge, a cap and a pair of glasses keep their edges.
+  for (const name of SMOOTH) weldNormals(parts[name]);
+  return parts;
 }
+
+/** The parts that are one smooth surface (weldNormals), against those that carry boxes with edges meant to show. */
+export const SMOOTH: readonly CharacterPartName[] = [
+  'torso', 'hips', 'head', 'hair', 'hairSweep', 'neck', 'upperArm', 'forearm', 'hand', 'thigh', 'shin', 'sleeve', 'shortLeg',
+  'hairLong', 'hairTail', 'hairFull', 'collar', 'hem', 'shoulder',
+];
