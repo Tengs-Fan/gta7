@@ -110,6 +110,12 @@ export function footBoom(base: number, far: boolean): number {
  * in. None while aiming or swimming.
  */
 const FOOT_SWAY_OMEGA = 8.5;
+/**
+ * The weight takes in a change of his velocity no faster than SWAY_ACCEL m/s^2 (his legs change it at 30 on the ground):
+ * a multiplayer server's correction can change the predicted velocity in a frame and back again (stopped for two frames,
+ * it swung the camera 0.1 m; for six, 0.17 m), as no footstep does.
+ */
+const SWAY_ACCEL = 32;
 const FOOT_SWAY_MAX = 0.32;
 /** Reset framing accepts only foliage outside the entire near-camera dissolve band. */
 const KEPT_UNSEEN = 1;
@@ -1241,6 +1247,8 @@ export class CameraController {
   private stepSway(dt: number, vel: V3, off: boolean): void {
     const s = this.sway;
     const v = this.swayVel;
+    // The velocity the weight has taken in (see SWAY_ACCEL): his own, unless it changed faster than that.
+    const fed = this.scratch.set(vel.x, 0, vel.z);
     if (this.swayFresh) {
       s.set(0, 0, 0);
       v.set(0, 0, 0);
@@ -1268,8 +1276,18 @@ export class CameraController {
       const sa = Math.sin(a);
       const lx = this.lastVel.x * ca + this.lastVel.z * sa;
       const lz = -this.lastVel.x * sa + this.lastVel.z * ca;
-      v.x -= vel.x - lx;
-      v.z -= vel.z - lz;
+      // No faster a change than his legs make (SWAY_ACCEL): the rest is taken in over the next frames.
+      let gx = vel.x - lx;
+      let gz = vel.z - lz;
+      const gain = Math.hypot(gx, gz);
+      const most = SWAY_ACCEL * dt;
+      if (gain > most) {
+        gx *= most / gain;
+        gz *= most / gain;
+      }
+      v.x -= gx;
+      v.z -= gz;
+      fed.set(lx + gx, 0, lz + gz);
       // Sub-steps, as for the kick spring: at 10 fps one step of the spring would overshoot.
       const n = Math.ceil(dt * 240);
       const h = dt / n;
@@ -1289,7 +1307,7 @@ export class CameraController {
       }
       this.swayOn = damp(this.swayOn, off ? 0 : 1, 12, dt);
     }
-    this.lastVel.set(vel.x, 0, vel.z);
+    this.lastVel.copy(fed);
     this.lastVelYaw = this.yaw;
     this.swayNow.copy(s).multiplyScalar(this.swayOn);
   }

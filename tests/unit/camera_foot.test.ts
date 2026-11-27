@@ -539,3 +539,73 @@ describe('falling and tumbling', () => {
     expect(k.cam.camera.fov).toBeCloseTo(68 + FOOT_FOV_REST, 1);
   });
 });
+
+describe('a multiplayer server correction of the predicted player', () => {
+  /**
+   * Walks him on the open road for a second, then for `frames` frames draws him as the client does after a correction
+   * (net/client.ts writeLocal: the rendered pose, the predicted velocity): his position `shift` m aside, taken up as the
+   * predictor does (net/predictor.ts renderPose: a tenth of a second's decay, at most 0.25 m a frame), and his velocity
+   * `velFor` frames at `vel` instead. The most the camera moves along the ground in a frame, after and before.
+   */
+  function corrected(shift: number, vel: { x: number; z: number } | null, velFor = 0): { before: number; after: number; sway: number } {
+    const r = openRoad();
+    const p = r.sim.player;
+    const last = new THREE.Vector3();
+    const offset = { x: Math.cos(r.h) * shift, z: -Math.sin(r.h) * shift };
+    let before = 0;
+    let after = 0;
+    let sway = 0;
+    for (let i = 0; i < 150; i++) {
+      const ray = r.cam.rayFor();
+      r.sim.update(DT, input({ moveZ: 1, cameraYaw: r.cam.yaw, aimOrigin: ray.origin, aimDir: ray.dir }));
+      const k = i - 90;
+      const saved = { x: p.pos.x, z: p.pos.z, vx: p.vel.x, vz: p.vel.z };
+      if (k >= 0) {
+        // The offset the predictor fades out: exp(-dt / 0.1) a frame, never more than 0.25 m of it at once.
+        const decay = Math.exp(-DT / 0.1);
+        const step = Math.min(0.25, Math.hypot(offset.x, offset.z) * (1 - decay));
+        const len = Math.hypot(offset.x, offset.z);
+        if (len > 0) {
+          offset.x -= (offset.x / len) * step;
+          offset.z -= (offset.z / len) * step;
+        }
+        p.pos.x += offset.x;
+        p.pos.z += offset.z;
+        if (vel && k < velFor) {
+          p.vel.x = vel.x;
+          p.vel.z = vel.z;
+        }
+      } else {
+        // (Before the correction he is drawn where he is: the offset waits.)
+        p.pos.x += offset.x;
+        p.pos.z += offset.z;
+      }
+      r.cam.update(DT, r.sim, false);
+      p.pos.x = saved.x;
+      p.pos.z = saved.z;
+      p.vel.x = saved.vx;
+      p.vel.z = saved.vz;
+      const c = r.cam.camera.position;
+      const mv = Math.hypot(c.x - last.x, c.z - last.z);
+      if (i > 30 && k < 0) before = Math.max(before, mv);
+      if (k >= 0) after = Math.max(after, mv);
+      if (k >= 0) sway = Math.max(sway, (r.cam as unknown as { swayNow: THREE.Vector3 }).swayNow.length());
+      last.copy(c);
+    }
+    return { before, after, sway };
+  }
+
+  it('half a metre aside moves the camera no faster than his walk and the predictor\'s own easing of it', () => {
+    const { before, after } = corrected(0.5, null);
+    // Walking 4.3 m/s (0.072 m a frame) plus the first frame's share of the correction (0.077 m).
+    expect(after).toBeLessThan(before + 0.08);
+  });
+
+  it('a velocity the replay changes for a few frames (him stopped, then walking on) swings the camera no more than stopping does', () => {
+    for (const velFor of [2, 6, 20]) {
+      const { before, after, sway } = corrected(0.5, { x: 0, z: 0 }, velFor);
+      console.log(velFor, before, after, sway);
+      expect(after, `${velFor} frames`).toBeLessThan(before + 0.1);
+    }
+  });
+});
