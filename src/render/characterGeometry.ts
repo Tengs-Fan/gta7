@@ -10,7 +10,7 @@ import { SKELETON } from '../sim/pose';
 
 export type CharacterPartName =
   | 'torso' | 'hips' | 'head' | 'face' | 'hair' | 'hairSweep' | 'hat' | 'neck' | 'upperArm' | 'forearm' | 'hand' | 'thigh' | 'shin' | 'shoe'
-  | 'badge' | 'glasses' | 'sleeve' | 'shortLeg' | 'collar' | 'hem' | 'shoulder'
+  | 'badge' | 'glasses' | 'sleeve' | 'shortLeg' | 'collar' | 'hem'
   | 'hairLong' | 'hairTail' | 'hairFull';
 
 /** A woman's shoulders, arms and legs against a man's (CrowdView): the drawn spread of the shoulders and the limbs' girth. */
@@ -21,7 +21,7 @@ export const WOMAN = { shoulders: 0.9, arm: 0.88, leg: 0.94, badge: { x: 0.975, 
  * joints sim/pose aims guns from (SKELETON.shoulderX, shoulderY), which stand 57 cm apart at the height of the collar.
  * Hands still go where the simulation puts them: an arm drawn from here reaches the same grip, wheel or phone.
  */
-export const DRAWN_SHOULDER = { x: 0.185, pad: 0.045, drop: 0.035 } as const;
+export const DRAWN_SHOULDER = { x: 0.185, pad: 0.045, drop: 0.05 } as const;
 /** How much slimmer than its sleeve or trouser leg a bare arm or leg is drawn (CrowdView.bone's girth). */
 export const BARE_ARM = 0.86;
 export const BARE_LEG = 0.84;
@@ -35,7 +35,7 @@ const NECKLINE = .024;
 /** The torso's cross-section: a superellipse, a little squarer than round. */
 const TORSO_ROUND = 0.84;
 // Waist to collar: it ends inside the trousers' waistband (the hips, below). The shoulders slope from the collar down
-// to the arms (drawn 3.5 cm under the simulation's joints), and the chest is deeper than the waist: seen from behind,
+// to the arms (drawn 5 cm under the simulation's joints), and the chest is deeper than the waist: seen from behind,
 // where a player sees his own most, it tapers.
 const TORSO: readonly Ring[] = [
   [.02, .157, .109, 0, .8], [.06, .16, .113, 0, .9], [.1, .158, .113],
@@ -418,21 +418,25 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     box(.055, .028, .006, 0, .316, .123, 0xc9c9c9),
   ]);
   const neck = profile([[.585, .06, .058, 0, .8], [.64, .051, .052], [.69, .047, .048]], 10);
-  // Arms: the shoulder's ball and the elbow's on the upper arm, the elbow's and the wrist's on the forearm; a little
-  // fuller in front above the elbow and behind below it. Drawn as a sleeve; bare, CrowdView draws them slimmer.
-  const ELBOW = .043;
+  // Arms: the shoulder's ball and the elbow's on the upper arm, the elbow's and the wrist's on the forearm, tapering all
+  // the way from the shoulder to the wrist with no swell either side of the elbow (a forearm fuller below the elbow than
+  // the elbow read as a break in a hanging arm). The top of the upper arm is a whole ball, held to the shoulder as the
+  // arm turns (CrowdView's heldToShoulder): its flat end turned with the arm and stood above the shoulder line like a
+  // robot's joint. Drawn as a sleeve; bare, CrowdView draws them slimmer.
+  const ELBOW = .042;
   const upperArm = limb([
-    [-K.upperArm, ELBOW, ELBOW + .002], [-.235, .046, .05, .002], [-.14, .052, .057, .004],
-    [-.06, .055, .06, .003], [0, .052, .056],
-  ], 8, 1, ELBOW, .012);
+    [-K.upperArm, ELBOW, ELBOW + .002], [-.24, .045, .048, .002], [-.16, .049, .053, .003],
+    [-.08, .053, .057, .003], [0, .055, .058],
+  ], 8, 1, ELBOW, .042);
   const forearm = limb([
-    [-K.forearm, .029, .031], [-.2, .033, .035, -.001], [-.12, .04, .043, -.003],
-    [-.05, .044, .047, -.003], [0, ELBOW, ELBOW + .002],
-  ], 8, 1, .029, ELBOW);
-  // A sleeve to above the elbow, worn over a bare arm: its hem a shade darker.
+    [-K.forearm, .028, .03], [-.2, .032, .034, -.001], [-.13, .037, .04, -.002],
+    [-.06, .041, .043, -.002], [0, ELBOW, ELBOW + .002],
+  ], 8, 1, .028, ELBOW);
+  // A sleeve to above the elbow, worn over a bare arm: its hem a shade darker, its top a ball over the arm's, held to the
+  // shoulder with it.
   const sleeve = limb([
-    [-.135, .06, .064, .003, .7], [-.118, .061, .066, .003], [-.06, .06, .065, .003], [0, .056, .06],
-  ], 8, 1, 0, .014);
+    [-.135, .06, .064, .003, .7], [-.118, .061, .066, .003], [-.06, .06, .065, .003], [0, .058, .061, .002],
+  ], 8, 1, 0, .047);
   // The hand hangs with its palm to the thigh: thin across the body, broad fore and aft, the thumb in front.
   // The left hand, its palm to the body (-x): the fingers a row curled towards the palm below the knuckles (the grooves
   // between them are painted: characterPaint's HAND), the thumb on its own in front. Built along y with the curl as a
@@ -539,12 +543,6 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     };
     return second(paint(make(TORSO, TORSO_ROUND, 1, 1), 0xffffff), make(TORSO_F, .88, .9, .92));
   })();
-  // The deltoid: a cap over the top of each arm, on the chest's frame at the drawn shoulder (CrowdView.shoulders),
-  // whose inside sinks into the torso's slope; it rounds the shoulder from the collar over the arm, where the arm's own
-  // dome met the torso's side in a crease and read as a sleeve stuck on.
-  const shoulder = profile([
-    [-.07, .04, .045], [-.04, .053, .058], [-.015, .06, .064], [0, .056, .061], [.01, .044, .05], [.016, .016, .02],
-  ], 8, .9, true);
   const badge = merge([
     ellipsoid(.026, .033, .007, .1, .455, torsoZ(.1, .455) + .003, 0xd5b564),
     box(.061, .014, .009, -.1, .455, torsoZ(.1, .455) + .003, 0xb2bfca),
@@ -566,7 +564,7 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     box(.007, .009, .1, -.102, .188, .065, 0x24282c),
     box(.007, .009, .1, .102, .188, .065, 0x24282c),
   ]);
-  const parts = { torso, hips, head, face, hair, hairSweep, hat, neck, upperArm, forearm, hand, thigh, shin, shoe, badge, glasses, sleeve, shortLeg, hairLong, hairTail, hairFull, collar, hem, shoulder };
+  const parts = { torso, hips, head, face, hair, hairSweep, hat, neck, upperArm, forearm, hand, thigh, shin, shoe, badge, glasses, sleeve, shortLeg, hairLong, hairTail, hairFull, collar, hem };
   // Smooth parts only: the boxes on a shoe, a badge, a cap and a pair of glasses keep their edges.
   for (const name of SMOOTH) weldNormals(parts[name]);
   return parts;
@@ -575,5 +573,5 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
 /** The parts that are one smooth surface (weldNormals), against those that carry boxes with edges meant to show. */
 export const SMOOTH: readonly CharacterPartName[] = [
   'torso', 'hips', 'head', 'hair', 'hairSweep', 'neck', 'upperArm', 'forearm', 'hand', 'thigh', 'shin', 'sleeve', 'shortLeg',
-  'hairLong', 'hairTail', 'hairFull', 'collar', 'hem', 'shoulder',
+  'hairLong', 'hairTail', 'hairFull', 'collar', 'hem',
 ];

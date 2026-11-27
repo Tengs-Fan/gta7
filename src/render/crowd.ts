@@ -85,6 +85,14 @@ const KICK_BACK = 0.05;
  * shell, whether a wall has pulled the camera in to the player's head or a passer-by brushes the lens.
  */
 export const LENS_FADE_GONE = 0.45;
+/**
+ * How far the shoulder's frame turns from the arm's towards the chest's (heldToShoulder), and the heights on the upper
+ * arm (m, from the shoulder joint down) between which its vertices go from the arm's frame to the shoulder's. Wholly the
+ * chest's, the top of an arm raised over the head would fold through itself (two frames half a turn apart blend to
+ * nothing); six tenths keeps them at most 108 degrees apart, and a hanging or swinging arm's top all but still.
+ */
+export const SHOULDER_FOLLOW = 0.6;
+export const SHOULDER_BLEND = [-0.11, 0.02] as const;
 /** How much lighter cloth and skin are drawn at a grazing angle (fadeNearLens). */
 const NAP = 0.14;
 export const LENS_FADE_FULL = 0.9;
@@ -152,6 +160,42 @@ function shapeByInstance(shader: THREE.WebGLProgramParametersWithUniforms): void
 }
 
 /**
+ * The top of an upper arm (or of a short sleeve over it) held to the shoulder: each instance carries a second frame,
+ * `instanceParent` (three rows of an affine matrix: the shoulder's, turned SHOULDER_FOLLOW of the way from the arm's to
+ * the chest's), and its vertices are drawn in a blend of the two, wholly in the shoulder's frame at the top of the arm
+ * and wholly in the arm's from SHOULDER_BLEND[0] down. The arm's ball then stays sunk in the shoulder however the arm
+ * swings or is raised, as skin over a shoulder does, and the sleeve starts below the shoulder line in every pose. (Its
+ * rounded end turned with the arm stood out over the shoulder line like a robot's joint; a cap over it on the chest's
+ * frame read as two square pads from behind.)
+ */
+function heldToShoulder(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  const swap = (chunk: string) => chunk.replaceAll('instanceMatrix', 'crowdArm');
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+attribute vec4 instanceParent0;
+attribute vec4 instanceParent1;
+attribute vec4 instanceParent2;
+mat4 crowdHeld() {
+  float w = smoothstep( ${SHOULDER_BLEND[0].toFixed(3)}, ${SHOULDER_BLEND[1].toFixed(3)}, position.y );
+  mat4 p = mat4(
+    instanceParent0.x, instanceParent1.x, instanceParent2.x, 0.0,
+    instanceParent0.y, instanceParent1.y, instanceParent2.y, 0.0,
+    instanceParent0.z, instanceParent1.z, instanceParent2.z, 0.0,
+    instanceParent0.w, instanceParent1.w, instanceParent2.w, 1.0 );
+  return instanceMatrix + ( p - instanceMatrix ) * w;
+}`,
+    )
+    .replace('void main() {', 'void main() {\n\tmat4 crowdArm = crowdHeld();')
+    .replace('#include <defaultnormal_vertex>', swap(THREE.ShaderChunk.defaultnormal_vertex)
+      // (A blend of two frames is no rotation: keep its columns from dividing by nothing.)
+      .replace('transformedNormal /= vec3( dot( im[ 0 ], im[ 0 ] ), dot( im[ 1 ], im[ 1 ] ), dot( im[ 2 ], im[ 2 ] ) );', 'transformedNormal /= max( vec3( dot( im[ 0 ], im[ 0 ] ), dot( im[ 1 ], im[ 1 ] ), dot( im[ 2 ], im[ 2 ] ) ), vec3( 1e-6 ) );'))
+    .replace('#include <project_vertex>', swap(THREE.ShaderChunk.project_vertex))
+    .replace('#include <worldpos_vertex>', swap(THREE.ShaderChunk.worldpos_vertex));
+}
+
+/**
  * The hands, one geometry for both: the right one is drawn mirrored (a negative scale across), which turns its faces
  * inside out to the rasteriser. Drawn from both sides, a mirrored instance's faces count as its front, its normals
  * the right way out (three's instanced normal transform mirrors them with the hand).
@@ -176,14 +220,14 @@ function mirroredHand(shader: THREE.WebGLProgramParametersWithUniforms): void {
  * The characters' shadow: three's depth material with the same per-instance fade (dithered in the shadow map), and no
  * lens fade, so a player dissolved by the camera keeps his shadow. `shaped`: for a part with two shapes.
  */
-function characterDepthMaterial(shaped = false): THREE.MeshDepthMaterial {
+function characterDepthMaterial(shaped = false, held = false): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial();
-  m.onBeforeCompile = shaped
-    ? (shader) => {
-        fadeByInstance(shader);
-        shapeByInstance(shader);
-      }
-    : fadeByInstance;
+  m.onBeforeCompile = (shader) => {
+    fadeByInstance(shader);
+    if (shaped) shapeByInstance(shader);
+    if (held) heldToShoulder(shader);
+  };
+  m.customProgramCacheKey = () => `crowd-depth:${shaped}:${held}`;
   return m;
 }
 
@@ -214,9 +258,14 @@ interface Part {
   /** For a painted part (characterPaint): each instance's second colour (linear rgb) and style. */
   trim?: Float32Array;
   style?: Float32Array;
+  /** For a part held to the shoulder (heldToShoulder): each instance's shoulder frame, three rows of four. */
+  parent?: [Float32Array, Float32Array, Float32Array];
 }
 
 type PartName = CharacterPartName;
+
+/** The parts whose tops are held to the shoulder (heldToShoulder). */
+const SHOULDER_HELD: ReadonlySet<PartName> = new Set(['upperArm', 'sleeve']);
 
 /** Per-character smoothing between poses. */
 interface Anim {
@@ -297,6 +346,11 @@ const S = {
   // The right hand and elbow as last posed, for a bat, knife or throwable held in it.
   heldHand: V(),
   heldElbow: V(),
+  // The shoulder frame an upper arm's top is held in (CrowdView.shoulderFrame).
+  held: new THREE.Matrix4(),
+  heldAt: V(),
+  heldScale: V(),
+  heldTurn: new THREE.Quaternion(),
 };
 
 const ik = makeTwoBone();
@@ -514,6 +568,10 @@ export class CrowdView {
   private drawTrim = 0;
   private readonly drawStyle = [0, 0, 0, 0];
   /** What the character being posed wears (dressOf, in torso(), which every pose draws first). */
+  /** The character being posed, and the chest's turn at the shoulders of the one shoulders() last drew. */
+  private posing: Character | null = null;
+  private readonly chestTurn = new THREE.Quaternion();
+  private chestOf: Character | null = null;
   /** The player's shortened jacket hem (torso()). */
   private readonly hemMatrix = new THREE.Matrix4();
   private readonly dress: Dress = { top: 0, inner: 0, zip: false, untucked: false, collar: false, belt: 0, jeans: false, shoe: 0, sole: 0 };
@@ -525,17 +583,18 @@ export class CrowdView {
 
   constructor() {
     this.group.name = 'crowd';
-    const mat = (vertexColors: boolean, shaped: boolean, paint?: { name: string; glsl: string; masked: boolean }) => {
+    const mat = (vertexColors: boolean, shaped: boolean, paint?: { name: string; glsl: string; masked: boolean }, held = false) => {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors });
-      m.onBeforeCompile = shaped || paint
+      m.onBeforeCompile = shaped || paint || held
         ? (shader) => {
             fadeNearLens(shader);
             if (shaped) shapeByInstance(shader);
             if (paint) paintShader(shader, paint.glsl, paint.masked);
+            if (held) heldToShoulder(shader);
           }
         : fadeNearLens;
-      // Three keys a program on the text of onBeforeCompile, which is one closure for every painted part.
-      if (paint) m.customProgramCacheKey = () => `crowd-paint:${paint.name}:${shaped}`;
+      // Three keys a program on the text of onBeforeCompile, which is one closure for every painted or held part.
+      if (paint || held) m.customProgramCacheKey = () => `crowd-paint:${paint?.name ?? ''}:${shaped}:${held}`;
       if (paint?.name === 'hand') {
         m.side = THREE.DoubleSide;
         const base = m.onBeforeCompile;
@@ -549,6 +608,7 @@ export class CrowdView {
     };
     const depth = characterDepthMaterial();
     const depthShaped = characterDepthMaterial(true);
+    const depthHeld = characterDepthMaterial(false, true);
     const make = (geo: THREE.BufferGeometry, count: number, name?: PartName): Part => {
       geo.setAttribute('instanceFade', new THREE.InstancedBufferAttribute(new Float32Array(count).fill(1), 1).setUsage(THREE.DynamicDrawUsage));
       const shaped = geo.hasAttribute('positionB');
@@ -562,9 +622,12 @@ export class CrowdView {
         geo.setAttribute('instanceStyle', new THREE.InstancedBufferAttribute(style, 4).setUsage(THREE.DynamicDrawUsage));
       }
       const paint = name && glsl ? { name, glsl, masked: geo.hasAttribute('trimMask') } : undefined;
-      const mesh = new THREE.InstancedMesh(geo, mat(geo.hasAttribute('color'), shaped, paint), count);
+      const held = !!name && SHOULDER_HELD.has(name);
+      const parent = held ? ([0, 1, 2].map(() => new Float32Array(count * 4)) as [Float32Array, Float32Array, Float32Array]) : undefined;
+      parent?.forEach((rows, k) => geo.setAttribute(`instanceParent${k}`, new THREE.InstancedBufferAttribute(rows, 4).setUsage(THREE.DynamicDrawUsage)));
+      const mesh = new THREE.InstancedMesh(geo, mat(geo.hasAttribute('color'), shaped, paint, held), count);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.customDepthMaterial = shaped ? depthShaped : depth;
+      mesh.customDepthMaterial = shaped ? depthShaped : held ? depthHeld : depth;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
@@ -572,10 +635,10 @@ export class CrowdView {
       // Allocate the colour buffer up front.
       mesh.setColorAt(0, new THREE.Color(1, 1, 1));
       this.group.add(mesh);
-      return { mesh, n: 0, shape, trim, style };
+      return { mesh, n: 0, shape, trim, style, parent };
     };
     const geometry = characterGeometries();
-    const pairs = new Set<PartName>(['upperArm', 'forearm', 'hand', 'thigh', 'shin', 'shoe', 'sleeve', 'shortLeg', 'shoulder']);
+    const pairs = new Set<PartName>(['upperArm', 'forearm', 'hand', 'thigh', 'shin', 'shoe', 'sleeve', 'shortLeg']);
     this.parts = Object.fromEntries(Object.entries(geometry).map(([name, geo]) => {
       const p = make(geo, MAX * (pairs.has(name as PartName) ? 2 : 1), name as PartName);
       p.mesh.name = 'character-' + name;
@@ -693,7 +756,33 @@ export class CrowdView {
       const j = part.n * 4;
       for (let i = 0; i < 4; i++) part.style[j + i] = this.drawStyle[i]!;
     }
+    if (part.parent) this.shoulderFrame(m, part.parent, part.n);
     part.n++;
+  }
+
+  /**
+   * The frame the top of an upper arm (or its sleeve) put at `m` is held in (heldToShoulder), into `rows` at instance
+   * `i`: at its shoulder joint, its girth and length, turned SHOULDER_FOLLOW of the way from the arm's to the chest's.
+   * An arm put from no shoulder of the chest's (a shooter's arm reaching out of a van's dark window) is its own.
+   */
+  private shoulderFrame(m: THREE.Matrix4, rows: [Float32Array, Float32Array, Float32Array], i: number): void {
+    const f = S.held;
+    f.copy(m);
+    const at = S.heldAt.setFromMatrixPosition(m);
+    const side = at.distanceToSquared(S.shL) < 1e-12 ? 0 : at.distanceToSquared(S.shR) < 1e-12 ? 1 : -1;
+    if (side >= 0 && this.chestOf === this.posing) {
+      m.decompose(S.heldAt, S.heldTurn, S.heldScale);
+      S.heldTurn.slerp(this.chestTurn, SHOULDER_FOLLOW);
+      f.compose(S.heldAt, S.heldTurn, S.heldScale);
+    }
+    const e = f.elements;
+    for (let r = 0; r < 3; r++) {
+      const o = i * 4;
+      rows[r]![o] = e[r]!;
+      rows[r]![o + 1] = e[4 + r]!;
+      rows[r]![o + 2] = e[8 + r]!;
+      rows[r]![o + 3] = e[12 + r]!;
+    }
   }
 
   /** The second colour and style the next painted parts are put with (characterPaint). */
@@ -744,6 +833,7 @@ export class CrowdView {
         // A bike's or boat's riders fade with it (riders.ts RiderMount.level).
         this.drawFade = v.spec.class === 'car' ? 1 : (riderMount(v)?.level ?? 1);
         this.trackShot(c);
+        this.posing = c;
         this.seated(c, v);
         continue;
       }
@@ -753,6 +843,7 @@ export class CrowdView {
       fade.foot = true;
       this.drawFade = fade.f;
       this.trackShot(c);
+      this.posing = c;
       this.poseOnFoot(c, dt);
     }
     // Characters removed while drawn on foot (a body or a despawned ped) fade out where they were; the rest are gone.
@@ -766,6 +857,7 @@ export class CrowdView {
       }
       s.frame = this.frame;
       this.drawFade = s.f;
+      this.posing = c;
       this.poseOnFoot(c, dt);
     }
     this.drawFade = 1;
@@ -791,6 +883,7 @@ export class CrowdView {
         upload(geo.getAttribute('instanceTrim') as THREE.BufferAttribute, p.n);
         upload(geo.getAttribute('instanceStyle') as THREE.BufferAttribute, p.n);
       }
+      if (p.parent) for (let k = 0; k < 3; k++) upload(geo.getAttribute(`instanceParent${k}`) as THREE.BufferAttribute, p.n);
     };
     for (const p of Object.values(this.parts)) finish(p);
     for (const p of this.weapons.values()) finish(p);
@@ -1011,12 +1104,9 @@ export class CrowdView {
     const shY = (SKELETON.shoulderY - DRAWN_SHOULDER.drop) * s;
     S.shL.copy(pelvis).addScaledVector(S.up, shY).addScaledVector(S.left, sx);
     S.shR.copy(pelvis).addScaledVector(S.up, shY).addScaledVector(S.left, -sx);
-    // The deltoids over the tops of the arms, on the chest's frame.
-    const g = woman(c, c === this.player) ? WOMAN.arm : 1;
-    for (const sh of [S.shL, S.shR]) {
-      S.inst.copy(S.body).scale(S.sc.set(s * g, s, s * g)).setPosition(sh);
-      this.put(this.parts.shoulder, S.inst, c.appearance.shirt);
-    }
+    // The tops of the arms are held to the chest's turn here (shoulderFrame).
+    this.chestTurn.setFromRotationMatrix(S.body);
+    this.chestOf = c;
   }
 
   /**

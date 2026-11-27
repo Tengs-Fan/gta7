@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { BARE_ARM, characterGeometries, DRAWN_SHOULDER, SMOOTH, WOMAN } from '../../src/render/characterGeometry';
 import { PAINT } from '../../src/render/characterPaint';
-import { CrowdView } from '../../src/render/crowd';
+import { CrowdView, SHOULDER_BLEND } from '../../src/render/crowd';
 import { SoftwareMaterials } from '../../src/render/softwareMaterials';
 import { isWoman } from '../../src/sim/appearance';
 import type { Character } from '../../src/sim/entities';
@@ -25,6 +25,7 @@ interface Part {
   shape?: Float32Array;
   trim?: Float32Array;
   style?: Float32Array;
+  parent?: [Float32Array, Float32Array, Float32Array];
 }
 
 const parts = (cv: CrowdView): Record<string, Part> => (cv as unknown as { parts: Record<string, Part> }).parts;
@@ -364,7 +365,7 @@ describe('the figure', () => {
 
   it('a person costs about what he did: under 3,600 triangles dressed plainly, 4,600 at most (no distance level draws him cheaper)', () => {
     const t = (name: keyof typeof g): number => tris(g[name]);
-    const plain = t('torso') + t('hips') + t('head') + t('face') + t('hair') + t('neck') + 2 * (t('upperArm') + t('forearm') + t('hand') + t('thigh') + t('shin') + t('shoe') + t('shoulder'));
+    const plain = t('torso') + t('hips') + t('head') + t('face') + t('hair') + t('neck') + 2 * (t('upperArm') + t('forearm') + t('hand') + t('thigh') + t('shin') + t('shoe'));
     // (A hat is worn over the cap of hair, or over long hair instead of it.)
     const most = plain + 2 * (t('sleeve') + t('shortLeg')) + Math.max(t('hairLong'), t('hairTail'), t('hairFull'), t('hairSweep'), t('hat'), t('hat') + t('hairLong') - t('hair')) + t('collar') + t('hem') + t('glasses');
     console.log(`[people] ${plain} triangles dressed plainly, ${most} at most (2,884 before round 9, 3,308 and 3,900 after its first pass)`);
@@ -407,8 +408,8 @@ describe('the figure in the crowd', () => {
       cv.sync([people[0]!], people[0]!.pos.x, people[0]!.pos.z, 1 / 60);
       const h = parts(cv).hand!.mesh;
       expect(h.instanceMatrix.updateRanges).toEqual([{ start: 0, count: 2 * 16 }]);
-      expect(h.geometry.getAttribute('instanceFade').updateRanges).toEqual([{ start: 0, count: 2 }]);
-      expect(parts(cv).torso!.mesh.geometry.getAttribute('instanceStyle').updateRanges).toEqual([{ start: 0, count: 4 }]);
+      expect((h.geometry.getAttribute('instanceFade') as THREE.BufferAttribute).updateRanges).toEqual([{ start: 0, count: 2 }]);
+      expect((parts(cv).torso!.mesh.geometry.getAttribute('instanceStyle') as THREE.BufferAttribute).updateRanges).toEqual([{ start: 0, count: 4 }]);
     }
   });
 
@@ -488,11 +489,8 @@ describe('the figure in the crowd', () => {
         expect(colourAt(parts(cv).hem!, 0)).toBe(c.appearance.shirt);
         expect(parts(cv).hem!.shape![0]).toBe(shape);
       }
-      // Two deltoids, in the shirt's colour.
-      expect(d.shoulder).toBe(2);
-      expect(colourAt(parts(cv).shoulder!, 0)).toBe(c.appearance.shirt);
-      // Each sits on its arm's shoulder joint, whatever his build or hers.
-      for (const i of [0, 1]) expect(origin(matrixAt(parts(cv).shoulder!, i)).distanceTo(origin(matrixAt(arm, i)))).toBeLessThan(1e-6);
+      // The top of each arm is held to its shoulder: a frame at the arm's own joint, whatever his build or hers.
+      for (const i of [0, 1]) expect(new THREE.Vector3(arm.parent![0][i * 4 + 3], arm.parent![1][i * 4 + 3], arm.parent![2][i * 4 + 3]).distanceTo(origin(matrixAt(arm, i)))).toBeLessThan(1e-6);
       if (d.shortLeg) expect(colourAt(parts(cv).shin!, 0)).toBe(c.appearance.skin);
       else expect(colourAt(parts(cv).shin!, 0)).toBe(c.appearance.pants);
     }
@@ -571,6 +569,59 @@ describe('the figure in the crowd', () => {
     expect(share('gang')).toBeLessThan(0.29);
     expect(share('mission')).toBe(0);
     expect(isWoman(sim.player)).toBe(false);
+  });
+
+  it('the top of an arm stays in its shoulder in every pose: hanging, walking, aiming, hailing a cab, seated at the wheel', () => {
+    const geo = characterGeometries();
+    const { sim, people } = row(5);
+    const [stand, walk, pistol, rifle, hail] = people as [Character, Character, Character, Character, Character];
+    walk.speed = 1.6;
+    walk.vel.x = Math.sin(walk.heading) * 1.6;
+    walk.vel.z = Math.cos(walk.heading) * 1.6;
+    for (const [c, gun] of [[pistol, 'pistol'], [rifle, 'rifle']] as const) {
+      c.inventory.give(gun, 30);
+      c.inventory.current = gun;
+      c.aiming = true;
+      c.aimYaw = c.heading;
+      c.aimPitch = 0.4;
+    }
+    hail.hailTimer = 5;
+    const car = sim.spawnVehicle('sedan', stand.pos.x + 20, stand.pos.z, 0);
+    const driver = sim.spawnCharacter('civilian', car.pos.x, car.pos.z);
+    sim.seat(driver, car, 0);
+    for (const c of [...people, driver]) {
+      const cv = new CrowdView();
+      for (let i = 0; i < 40; i++) {
+        if (c === walk) c.animPhase += 0.12;
+        cv.sync([c], c.pos.x, c.pos.z, 1 / 60);
+      }
+      const arm = parts(cv).upperArm!;
+      const torso = matrixAt(parts(cv).torso!, 0);
+      const up = new THREE.Vector3(0, 1, 0).transformDirection(torso);
+      const q = geo.upperArm.getAttribute('position');
+      for (const k of [0, 1]) {
+        const m = matrixAt(arm, k);
+        const joint = origin(m);
+        const p = new THREE.Matrix4().set(
+          arm.parent![0][k * 4]!, arm.parent![0][k * 4 + 1]!, arm.parent![0][k * 4 + 2]!, arm.parent![0][k * 4 + 3]!,
+          arm.parent![1][k * 4]!, arm.parent![1][k * 4 + 1]!, arm.parent![1][k * 4 + 2]!, arm.parent![1][k * 4 + 3]!,
+          arm.parent![2][k * 4]!, arm.parent![2][k * 4 + 1]!, arm.parent![2][k * 4 + 2]!, arm.parent![2][k * 4 + 3]!,
+          0, 0, 0, 1);
+        let top = -Infinity;
+        for (let i = 0; i < q.count; i++) {
+          const y = q.getY(i);
+          const t = THREE.MathUtils.clamp((y - SHOULDER_BLEND[0]) / (SHOULDER_BLEND[1] - SHOULDER_BLEND[0]), 0, 1);
+          const w = t * t * (3 - 2 * t);
+          const b = m.clone();
+          for (let e = 0; e < 16; e++) b.elements[e] = m.elements[e]! + (p.elements[e]! - m.elements[e]!) * w;
+          // The blend of the two frames never folds to nothing (a normal would divide by it).
+          for (let col = 0; col < 3; col++) expect(new THREE.Vector3().setFromMatrixColumn(b, col).length(), `${c.id} ${k}`).toBeGreaterThan(0.3);
+          if (y >= 0) top = Math.max(top, new THREE.Vector3(q.getX(i), y, q.getZ(i)).applyMatrix4(b).sub(joint).dot(up));
+        }
+        // The arm's ball rises no further over its joint than the shoulder's round (a hanging arm's is 4.2 cm).
+        expect(top, `${c.id} arm ${k}`).toBeLessThan(0.05 * c.appearance.height);
+      }
+    }
   });
 
   it("a woman's narrower shoulders still reach the gun: an officer's hand is on the pistol's grip and on the rifle's, aimed", () => {
