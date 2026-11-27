@@ -355,12 +355,13 @@ function sportModel(): BikeModel {
   frame.push(['plateBorder', block(0.182, 0.13, 0.006, 0, 0.83, -0.932, 8, 8), 'black']);
   frame.push(['plate', block(0.166, 0.112, 0.006, 0, 0.83, -0.936, 8, 8), 'plate']);
   [-0.056, -0.028, 0, 0.028, 0.056].forEach((x, i) => frame.push([`plateChar${i}`, block(0.016, 0.05, 0.003, x, 0.828, -0.9395, 4, 4), 'black']));
-  // The hugger over the rear tyre's front and top, filling the gap under the tail seen from behind.
+  // The hugger over the rear tyre's front and top, filling the gap under the tail seen from behind: its inner face
+  // (0.03 under its centre line) stands 1 cm off the tyre's crown lugs.
   const axleR = V(0, wheelR, rearZ);
   const hug: THREE.Vector3[] = [];
   for (let k = 0; k <= 5; k++) {
     const th = -0.95 + (k / 5) * 1.05;
-    hug.push(axleR.clone().add(V(0, Math.cos(th) * (wheelR + 0.024), -Math.sin(th) * (wheelR + 0.024))));
+    hug.push(axleR.clone().add(V(0, Math.cos(th) * (wheelR + 0.04), -Math.sin(th) * (wheelR + 0.04))));
   }
   frame.push(['hugger', sweep(hug, 0.1, 8, { segments: 6, flat: 0.3 }), 'black']);
 
@@ -386,12 +387,12 @@ function sportModel(): BikeModel {
   steer.push(['topClamp', block(0.26, 0.028, 0.07, 0, 0.075, -0.012, 4, 12), 'alloy']);
   steer.push(['bottomClamp', block(0.26, 0.04, 0.08, 0, -0.11, -0.012, 4, 12), 'alloyDark']);
   steer.push(['reservoir', block(0.04, 0.035, 0.04, -0.15, 0.135, -0.03, 3, 8), 'black']);
-  // The mudguard: an arc over the tyre about the axle, in the wheel's plane.
+  // The mudguard: an arc over the tyre about the axle, in the wheel's plane, its inner face 1 cm off the crown lugs.
   const axleB = V(0, wheelR, frontZ);
   const arc: THREE.Vector3[] = [];
   for (let k = 0; k <= 6; k++) {
     const th = -0.75 + (k / 6) * 1.75;
-    arc.push(axleB.clone().add(V(0, Math.cos(th) * (wheelR + 0.022), -Math.sin(th) * (wheelR + 0.022))).applyMatrix4(inv));
+    arc.push(axleB.clone().add(V(0, Math.cos(th) * (wheelR + 0.04), -Math.sin(th) * (wheelR + 0.04))).applyMatrix4(inv));
   }
   steer.push(['mudguard', sweep(arc, 0.075, 8, { segments: 8, flat: 0.38 }), 'plastic']);
 

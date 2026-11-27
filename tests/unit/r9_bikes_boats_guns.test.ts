@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { bikeModel } from '../../src/render/bikeModels';
+import { bikeModel, headFrame, TREAD } from '../../src/render/bikeModels';
 import { boatModel, mooredBoatGeometry } from '../../src/render/boatModels';
 import { makeTwoBone, solveTwoBone } from '../../src/render/gait';
 import { partsOf, triangles } from '../../src/render/shapeKit';
@@ -281,6 +281,32 @@ describe('bikes: every rider and pillion keeps shins, soles and pegs clear of th
       }
     }
     expect(bad, bad.slice(0, 12).join('\n')).toEqual([]);
+  });
+});
+
+describe('bikes: the hugger and the mudguards clear the tyre', () => {
+  /** Radial distance from a wheel's axle to the nearest point of a part (vertices and edge midpoints) over the tyre's width: the tyre's crown lugs stand at wheelR. */
+  const nearestToTyre = (g: THREE.BufferGeometry, part: string, to: THREE.Matrix4, axle: THREE.Vector3, halfWidth: number): number => {
+    const p = solidParts(g).find((q) => q.name === part)!;
+    let least = Infinity;
+    const q = new THREE.Vector3();
+    for (const t of p.tris) {
+      for (const [a, b] of [[t.a, t.b], [t.b, t.c], [t.c, t.a], [t.a, t.a]] as const) {
+        q.copy(a).add(b).multiplyScalar(0.5).applyMatrix4(to);
+        if (Math.abs(q.x) <= halfWidth) least = Math.min(least, Math.hypot(q.y - axle.y, q.z - axle.z));
+      }
+    }
+    return least;
+  };
+
+  it.each(['sportbike', 'scooter'] as const)('%s: the rear hugger (if it has one) and the front mudguard are 5 mm or more off the tyre\'s crown', (kind) => {
+    const m = bikeModel(kind);
+    const gaps: Record<string, number> = {};
+    const rear = new THREE.Vector3(0, m.wheelR, m.rearZ);
+    const front = new THREE.Vector3(0, m.wheelR, m.frontZ);
+    if (partsOf(m.frame).some((r) => r.name === 'hugger')) gaps.hugger = nearestToTyre(m.frame, 'hugger', new THREE.Matrix4(), rear, m.rearTyreScale * TREAD.halfWidth) - m.wheelR;
+    gaps.mudguard = nearestToTyre(m.steer, 'mudguard', headFrame(m.headY, m.headZ, m.rake), front, m.frontTyreScale * TREAD.halfWidth) - m.wheelR;
+    for (const [name, gap] of Object.entries(gaps)) expect(gap, `${kind} ${name} ${(gap * 1000).toFixed(1)} mm off the lugs`).toBeGreaterThanOrEqual(0.005);
   });
 });
 
