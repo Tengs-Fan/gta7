@@ -532,10 +532,10 @@ describe('an interaction marker he walks through fades out behind him instead of
           worst = Math.abs(a - prev);
           at = `${pz.toFixed(2)} m: ${prev.toFixed(3)} -> ${a.toFixed(3)}`;
         }
-        // Nor does the column sink to its ring in a jump.
-        if (prevH >= 0) worstH = Math.max(worstH, Math.abs(beam.scale.y - prevH));
+        // Nor does the column sink to its ring in a jump while drawn.
+        if (prevH >= 0 && g.visible) worstH = Math.max(worstH, Math.abs(beam.scale.y - prevH));
         prev = a;
-        prevH = beam.scale.y;
+        prevH = g.visible ? beam.scale.y : -1;
       }
       expect(worst, `${speed} m/s, worst at ${at}`).toBeLessThanOrEqual(0.05);
       expect(worstH, `${speed} m/s`).toBeLessThan(0.1);
