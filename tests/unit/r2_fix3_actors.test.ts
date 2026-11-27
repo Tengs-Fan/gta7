@@ -16,7 +16,7 @@ import { isSolidForSight, makeRayHit } from '../../src/world/colliders';
 import { WATER_Y } from '../../src/world/constants';
 import type { Prop } from '../../src/world/layout';
 import type { StaticWorld } from '../../src/world/staticWorld';
-import { input, makeSim, placeInCar, world } from './helpers';
+import { input, lensAt, makeSim, placeInCar, world } from './helpers';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -510,48 +510,55 @@ describe('an interaction marker he walks through fades out behind him instead of
   it('at a walk, a run and a sprint, the camera FOOT_BOOM behind him: no frame changes the beam by more than 0.05', () => {
     const view = new MarkerView();
     const m = { id: 'save:t', kind: 'save' as const, x: 0, z: 0, radius: 1.5, label: '', color: 0x55ccff, ref: '' };
-    // The camera looks along +z on the foot boom (the frame CameraController.markerView gives).
+    // The camera looks along +z on the foot boom (the frame CameraController.markerView gives), a little down.
     const along = { dx: 0, dz: 1, boom: FOOT_BOOM };
+    const lens = (x: number, z: number, dz = 1) => lensAt(x, 2.0, z, 0, -0.1, dz);
     for (const speed of [2, 4, 7]) {
       let prev = -1;
+      let prevH = -1;
       let worst = 0;
+      let worstH = 0;
       let at = '';
       let drawn = 0;
       // Along +z through the marker's middle, the camera behind his right shoulder; then far out of it.
       for (let i = 0; i <= Math.ceil((14 * 60) / speed); i++) {
         const pz = -4 + (speed * i) / 60;
-        const cam = { x: -FOOT_SHOULDER, y: 2.0, z: pz - FOOT_BOOM };
-        view.syncMarkers([m], i / 60, cam, { x: 0, z: pz }, false, Infinity, along);
+        view.syncMarkers([m], i / 60, lens(-FOOT_SHOULDER, pz - FOOT_BOOM), { x: 0, z: pz }, false, Infinity, along);
         const g = view.group.children[0]!;
-        const a = g.visible ? ((g.getObjectByName('beam') as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity : 0;
-        if (a > 0.27) drawn++;
+        const beam = g.getObjectByName('beam') as THREE.Mesh;
+        const a = g.visible ? (beam.material as THREE.MeshBasicMaterial).opacity : 0;
+        if (g.userData.fade === 1) drawn++;
         if (prev >= 0 && Math.abs(a - prev) > worst) {
           worst = Math.abs(a - prev);
           at = `${pz.toFixed(2)} m: ${prev.toFixed(3)} -> ${a.toFixed(3)}`;
         }
+        // Nor does the column sink to its ring in a jump.
+        if (prevH >= 0) worstH = Math.max(worstH, Math.abs(beam.scale.y - prevH));
         prev = a;
+        prevH = beam.scale.y;
       }
       expect(worst, `${speed} m/s, worst at ${at}`).toBeLessThanOrEqual(0.05);
+      expect(worstH, `${speed} m/s`).toBeLessThan(0.1);
       // Still drawn in full while he is in it; once he and the camera are well past it is behind the lens (not drawn), and
       // turning round to look back at it shows it in full.
       expect(drawn, `${speed} m/s`).toBeGreaterThan(0);
       expect(prev, `${speed} m/s`).toBe(0);
-      view.syncMarkers([m], 15, { x: -FOOT_SHOULDER, y: 2.0, z: 10 - FOOT_BOOM }, { x: 0, z: 10 }, false, Infinity, { dx: 0, dz: -1, boom: FOOT_BOOM });
-      expect(((view.group.children[0]!.getObjectByName('beam') as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity, `${speed} m/s`).toBe(0.28);
+      view.syncMarkers([m], 15, lens(-FOOT_SHOULDER, 10 - FOOT_BOOM, -1), { x: 0, z: 10 }, false, Infinity, { dx: 0, dz: -1, boom: FOOT_BOOM });
+      expect(view.group.children[0]!.userData.fade, `${speed} m/s`).toBe(1);
     }
     // In it with the camera right on top of it: in full. A step outside, more than half of it with the camera behind him as
     // on that walk (it then stands half a metre off the beam, so not most of it as from the 4.3 m boom), but none of it
     // with the camera right on top of it (r2_fix4_actors); 1 m outside, gone.
-    const above = { x: -FOOT_SHOULDER, y: 2.0, z: -1 };
-    const alpha = (pz: number, cam = above): number => {
+    const above = lens(-FOOT_SHOULDER, -1);
+    const fade = (pz: number, cam = above): number => {
       view.syncMarkers([m], 0, cam, { x: 0, z: pz }, false, Infinity, along);
       const g = view.group.children[0]!;
-      return g.visible ? ((g.getObjectByName('beam') as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity : 0;
+      return g.visible ? (g.userData.fade as number) : 0;
     };
-    expect(alpha(1.1)).toBe(0.28);
-    expect(alpha(1.6, { x: -FOOT_SHOULDER, y: 2.0, z: 1.6 - FOOT_BOOM })).toBeGreaterThan(0.14);
-    expect(alpha(1.6)).toBe(0);
-    expect(alpha(2.6)).toBe(0);
+    expect(fade(1.1)).toBe(1);
+    expect(fade(1.6, lens(-FOOT_SHOULDER, 1.6 - FOOT_BOOM))).toBeGreaterThan(0.5);
+    expect(fade(1.6)).toBe(0);
+    expect(fade(2.6)).toBe(0);
   });
 });
 

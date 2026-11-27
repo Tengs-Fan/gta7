@@ -4,14 +4,14 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Objective } from '../sim/activities';
 import type { Helicopter, Pickup, PickupKind } from '../sim/entities';
+import type { WeaponId } from '../sim/specs';
 import type { Marker } from '../sim/interactions';
 import { pickupIconColor } from '../sim/pickups';
 import { SPOT_RADIUS, SPOTLIGHT_DARK } from '../sim/wanted';
-import { beamTexture, glowTexture } from './textures';
+import { beamTexture } from './textures';
 import { pickupModel } from './weaponModels';
 
 const beamTex = beamTexture();
-const glowTex = glowTexture();
 
 /** Helicopter spotlight: beam opacity at the lamp, the camera distance from the beam's axis inside which it vanishes, and the fade-in width. */
 const SPOT_ALPHA = 0.1;
@@ -156,7 +156,7 @@ export const MARKER_LEAVE = 1;
  */
 export const MARKER_LENS_NEAR = 1.2;
 export const MARKER_LENS_FAR = 2;
-const MARKER_ALPHA = 0.28;
+export const MARKER_ALPHA = 0.28;
 /**
  * Aiming in a marker swings the short aiming boom round its axis, its floating diamond hanging in front of the lens: while
  * the aim button is held there the diamond fades out (by how far in the marker he is, the band MARKER_LEAVE uses), at
@@ -166,6 +166,150 @@ const MARKER_ALPHA = 0.28;
  */
 export const MARKER_AIM_RATE = 5;
 export const MARKER_AIM_SHRINK = 0.25;
+
+/** The column of light over an interaction marker: its radius, its height and how far over the ground its foot stands (m). */
+export const BEAM_RADIUS = 1.1;
+export const BEAM_HEIGHT = 1.3;
+const BEAM_FOOT = 0.15;
+/**
+ * A marker reads as a marker from across a street and is no wash over the scene at arm's length. What it covers is
+ * measured as its walls' share of the frame (markerCover: both walls, as the see-through, additive beam draws both): its
+ * column stands whole while, whole, it would cover at most MARKER_COVER_FULL, and as that grows to MARKER_COVER_RING it
+ * sinks into a ring on the ground MARKER_RING_HEIGHT tall (the same open cylinder, so no new mesh or draw). On the 60
+ * degree foot lens at 16:9 the whole column's walls cover 4% of the frame from 8 m and 10% from 5 m; from the 3.2 m
+ * boom with him standing in it they covered 25%, and the New Game's save marker beside him was a translucent quarter of
+ * the first frame. The share is the frame's, so the same rule holds on the far zoom, aiming, through a scope and from
+ * the chase camera.
+ */
+export const MARKER_COVER_FULL = 0.035;
+export const MARKER_COVER_RING = 0.09;
+export const MARKER_RING_HEIGHT = 0.16;
+/**
+ * What is drawn fades out as its walls' share grows from MARKER_COVER_DIM to MARKER_COVER_RING: a ring that still
+ * fills the frame (through a scope, a few metres off) is not drawn. Standing in one, his ring covers 2% from the foot
+ * camera.
+ */
+export const MARKER_COVER_DIM = 0.03;
+/**
+ * The ring's opacity: higher than the column's (MARKER_ALPHA), being a thin band where the column was a wall; it covers
+ * well under 1% of the frame from the foot camera behind him standing in it.
+ */
+export const MARKER_RING_ALPHA = 0.28;
+/**
+ * The floating diamond is at most this share of the frame's height (0.64 m tall, it is that from 8.5 m on the foot
+ * lens): beside the New Game spawn it was a fifth of the frame's height.
+ */
+export const MARKER_DIAMOND_MAX = 0.065;
+/**
+ * Far off it is at least this share of the frame's height, growing to at most MARKER_DIAMOND_GROW times its size: on
+ * the foot lens 0.64 m is 1.6% of the frame from 30 m, a dozen pixels of 900, which by day over a sunlit street was
+ * all there was to find of a marker (its column fades at the top and is pale over the asphalt).
+ */
+export const MARKER_DIAMOND_MIN = 0.025;
+export const MARKER_DIAMOND_GROW = 2.5;
+/** The diamond's height (m) at scale 1: the octahedron's two radii. */
+const DIAMOND_SIZE = 0.64;
+/** How high (m over the column's foot) the diamond floats in a column, and over a ring (clear of his head standing in it). */
+const DIAMOND_Y = 1.7;
+const DIAMOND_Y_RING = 2.35;
+
+const coverQ = new THREE.Quaternion();
+const coverP = new THREE.Vector3();
+/** Sides of the polygon markerCover takes for the column's round wall. */
+const COVER_SIDES = 16;
+const RIM: ReadonlyArray<readonly [number, number]> = Array.from({ length: COVER_SIDES + 1 }, (_, k) => [Math.cos((2 * k * Math.PI) / COVER_SIDES), Math.sin((2 * k * Math.PI) / COVER_SIDES)] as const);
+/** A wall quad in view space, clipped to the near plane, and on screen, clipped to the frame (x, y pairs). */
+const quadV: number[] = [];
+const clipV: number[] = [];
+let poly: number[] = [];
+let polyNext: number[] = [];
+
+/** `p` (world, m) in `camera`'s view space, from its position and orientation (current even before its matrices are). */
+function toView(camera: THREE.PerspectiveCamera, x: number, y: number, z: number): THREE.Vector3 {
+  coverQ.copy(camera.quaternion).invert();
+  return coverP.set(x - camera.position.x, y - camera.position.y, z - camera.position.z).applyQuaternion(coverQ);
+}
+
+/** Clips the screen polygon `poly` to the side of the line where `k` (0-3: x >= -1, x <= 1, y >= -1, y <= 1) holds. */
+function clipEdge(k: number): void {
+  polyNext.length = 0;
+  const axis = k >> 1;
+  const sign = k & 1 ? 1 : -1;
+  const n = poly.length / 2;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const a = poly[i * 2 + axis]! * sign;
+    const b = poly[j * 2 + axis]! * sign;
+    if (a <= 1) polyNext.push(poly[i * 2]!, poly[i * 2 + 1]!);
+    if (a <= 1 !== b <= 1) {
+      const t = (1 - a) / (b - a);
+      polyNext.push(poly[i * 2]! + (poly[j * 2]! - poly[i * 2]!) * t, poly[i * 2 + 1]! + (poly[j * 2 + 1]! - poly[i * 2 + 1]!) * t);
+    }
+  }
+  [poly, polyNext] = [polyNext, poly];
+}
+
+/** The frame's share (0-1) of the quad in quadV (view space, 4 corners): clipped to the near plane, then to the frame. */
+function quadShare(camera: THREE.PerspectiveCamera): number {
+  const near = camera.near;
+  clipV.length = 0;
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    const az = quadV[i * 3 + 2]!;
+    const bz = quadV[j * 3 + 2]!;
+    if (az <= -near) clipV.push(quadV[i * 3]!, quadV[i * 3 + 1]!, az);
+    if (az <= -near !== bz <= -near) {
+      const t = (-near - az) / (bz - az);
+      clipV.push(quadV[i * 3]! + (quadV[j * 3]! - quadV[i * 3]!) * t, quadV[i * 3 + 1]! + (quadV[j * 3 + 1]! - quadV[i * 3 + 1]!) * t, -near);
+    }
+  }
+  if (clipV.length < 9) return 0;
+  const e = camera.projectionMatrix.elements;
+  poly.length = 0;
+  for (let i = 0; i < clipV.length; i += 3) {
+    const w = -clipV[i + 2]!;
+    poly.push((e[0]! * clipV[i]! + e[8]! * clipV[i + 2]!) / w, (e[5]! * clipV[i + 1]! + e[9]! * clipV[i + 2]!) / w);
+  }
+  for (let k = 0; k < 4 && poly.length >= 6; k++) clipEdge(k);
+  let area = 0;
+  const n = poly.length / 2;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    area += poly[i * 2]! * poly[j * 2 + 1]! - poly[j * 2]! * poly[i * 2 + 1]!;
+  }
+  // The frame is 2 by 2 on screen.
+  return Math.abs(area) / 8;
+}
+
+/**
+ * The share of `camera`'s frame covered by the walls of a marker's column at (x, z) standing `height` m tall: the sum of
+ * its sides' areas on screen (near wall and far wall both, as the beam draws both), clipped to the near plane and the
+ * frame; at most 1.
+ */
+export function markerCover(camera: THREE.PerspectiveCamera, x: number, z: number, height = BEAM_HEIGHT): number {
+  let sum = 0;
+  for (let k = 0; k < COVER_SIDES; k++) {
+    const [c0, s0] = RIM[k]!;
+    const [c1, s1] = RIM[k + 1]!;
+    quadV.length = 0;
+    for (const [c, s, y] of [[c0, s0, BEAM_FOOT], [c1, s1, BEAM_FOOT], [c1, s1, BEAM_FOOT + height], [c0, s0, BEAM_FOOT + height]] as const) {
+      const p = toView(camera, x + c * BEAM_RADIUS, y, z + s * BEAM_RADIUS);
+      quadV.push(p.x, p.y, p.z);
+    }
+    sum += quadShare(camera);
+  }
+  return Math.min(1, sum);
+}
+
+/**
+ * The scale of a diamond at (x, y, z) for `camera`: 1, but no more than MARKER_DIAMOND_MAX of the frame's height near
+ * the lens, and no less than MARKER_DIAMOND_MIN of it far off (up to MARKER_DIAMOND_GROW).
+ */
+export function diamondScale(camera: THREE.PerspectiveCamera, x: number, y: number, z: number): number {
+  // The frame is 2 * depth / e[5] tall at that depth: the scale at which the diamond is all of it.
+  const frame = (2 * Math.max(0, -toView(camera, x, y, z).z)) / (camera.projectionMatrix.elements[5]! * DIAMOND_SIZE);
+  return Math.min(MARKER_DIAMOND_MAX * frame, THREE.MathUtils.clamp(MARKER_DIAMOND_MIN * frame, 1, MARKER_DIAMOND_GROW));
+}
 
 /** The distance from a camera at `cam` to the axis of a marker at (x, z), 0.15-2.3 m up, where its beam and icon are. */
 function axisDist(cam: { x: number; y: number; z: number }, x: number, z: number): number {
@@ -220,6 +364,79 @@ function iconGeometry(kind: PickupKind): THREE.BufferGeometry {
   }
 }
 
+/**
+ * A pickup near the lens (one he cannot take, walked over with the camera following, or one between the camera and him)
+ * is drawn at most PICKUP_MODEL_MAX of the frame's height: on the foot lens a rifle keeps its size until it is nearer
+ * the lens than he stands.
+ */
+export const PICKUP_MODEL_MAX = 0.2;
+/**
+ * Far off it is drawn at least PICKUP_MIN of the frame's height (growing to at most PICKUP_GROW times its size), so a
+ * pistol is still found from 30 m, where its 0.42 m are 1.2% of the foot camera's frame.
+ */
+export const PICKUP_MIN = 0.02;
+export const PICKUP_GROW = 2.5;
+/** How high (m) a pickup's model turns over the ground. */
+const PICKUP_Y = 0.8;
+/**
+ * A weapon's pickup is its model at this length (m), so size tells a pistol from a rifle: every gun drawn 0.7 m long (or
+ * longer: the sniper rifle 1.29 m) made the pistol, the SMG and the knife one size, and the long guns turned through a
+ * player standing on one he could not take. Readable at a distance by PICKUP_MIN and the ring.
+ */
+export const PICKUP_LENGTHS: Readonly<Record<WeaponId, number>> = {
+  fists: 0.4,
+  pistol: 0.42,
+  knife: 0.42,
+  grenade: 0.32,
+  molotov: 0.4,
+  smg: 0.55,
+  bat: 0.8,
+  shotgun: 0.85,
+  rifle: 0.88,
+  sniper: 0.95,
+  rocket: 0.95,
+};
+/** Within PICKUP_SETTLE_NEAR of him (m) a pickup has settled to the ground at his feet; from PICKUP_SETTLE_FAR it turns in the air. */
+export const PICKUP_SETTLE_NEAR = 0.6;
+export const PICKUP_SETTLE_FAR = 1.4;
+/**
+ * A pickup's ring on the ground, in its colour: its width is the model's size and this margin (m). It replaced a soft
+ * white sphere of light 1.6 m across round the model, which looked larger than the gun and, additive over it, made the
+ * gun's far half look translucent.
+ */
+const PICKUP_RING_MARGIN = 0.45;
+const PICKUP_RING_ALPHA = 0.85;
+/** A pickup's model and how it is laid out: its scale, its size (longest side, m, at that scale) and half its height. */
+interface PickupShape {
+  geo: THREE.BufferGeometry;
+  scale: number;
+  size: number;
+  half: number;
+}
+
+/** The ring texture: a soft band at the edge over a faint glow inside it. */
+function pickupRingTexture(): THREE.DataTexture {
+  const S = 64;
+  const data = new Uint8Array(S * S * 4);
+  for (let j = 0; j < S; j++) {
+    for (let i = 0; i < S; i++) {
+      const r = Math.hypot(((i + 0.5) / S) * 2 - 1, ((j + 0.5) / S) * 2 - 1);
+      const band = 1 - smooth(0, 0.12, Math.abs(r - 0.84));
+      const inner = 0.18 * (1 - smooth(0.3, 0.84, r));
+      const k = (j * S + i) * 4;
+      data[k] = data[k + 1] = data[k + 2] = 255;
+      data[k + 3] = Math.round(255 * Math.max(band, inner) * (r < 1 ? 1 : 0));
+    }
+  }
+  const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearFilter;
+  t.generateMipmaps = false;
+  t.needsUpdate = true;
+  return t;
+}
+const pickupRingTex = pickupRingTexture();
+
 export class MarkerView {
   readonly group = new THREE.Group();
   private readonly markerViews = new Map<string, THREE.Group>();
@@ -240,29 +457,24 @@ export class MarkerView {
   private readonly markerIconGeo = new THREE.OctahedronGeometry(0.32, 0);
   private readonly markerMats = new Map<number, { beam: THREE.MeshBasicMaterial; icon: THREE.MeshStandardMaterial }>();
   /** By pickup kind, and a weapon pickup by its weapon (`weapon:<id>`): it shows that weapon's own model. */
-  private readonly iconGeos = new Map<string, THREE.BufferGeometry>();
+  private readonly iconGeos = new Map<string, PickupShape>();
   private readonly iconMats = new Map<string, THREE.MeshStandardMaterial>();
-  private readonly glowMats = new Map<number, THREE.SpriteMaterial>();
+  private readonly ringMats = new Map<number, THREE.MeshBasicMaterial>();
+  /** A flat square on the ground (1 m across before scaling), for a pickup's ring. */
+  private readonly pickupRingGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.03, 0);
+  /** The `time` of the last syncPickups, for their turning. */
+  private pickupTime = 0;
   /** Helicopter built once; each view is a clone sharing its geometry and materials. */
   private heliTemplate: { g: THREE.Group; cone: THREE.Mesh; pool: THREE.Mesh } | null = null;
 
-  private glowSprite(color: number, size: number): THREE.Sprite {
-    let mat = this.glowMats.get(color);
-    if (!mat) {
-      mat = new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.45 });
-      this.glowMats.set(color, mat);
-    }
-    const s = new THREE.Sprite(mat);
-    s.scale.set(size, size, size);
-    return s;
-  }
-
   /**
-   * Mirrors the interaction markers. Given the camera's position (and its `view`), each fades out near it (see markerFade),
-   * except one the player (at `player`) stands in or has just stepped off (MARKER_LEAVE, MARKER_LENS_NEAR), and one
-   * farther than `reach` m from it, fully fogged, is not drawn.
+   * Mirrors the interaction markers. Given the camera (and its `view`), each fades out near it (see markerFade), except
+   * one the player (at `player`) stands in or has just stepped off (MARKER_LEAVE, MARKER_LENS_NEAR), and one farther than
+   * `reach` m from it, fully fogged, is not drawn; what is drawn of it takes the form its share of the frame allows (a
+   * column, sinking to a ring as it nears: MARKER_COVER_FULL) with its diamond no larger than MARKER_DIAMOND_MAX.
    */
-  syncMarkers(markers: readonly Marker[], time: number, cam?: { x: number; y: number; z: number }, player?: { x: number; z: number }, aiming = false, reach = Infinity, view?: MarkerFrame): void {
+  syncMarkers(markers: readonly Marker[], time: number, camera?: THREE.PerspectiveCamera, player?: { x: number; z: number }, aiming = false, reach = Infinity, view?: MarkerFrame): void {
+    const cam = camera?.position;
     const seen = new Set<string>();
     const dt = Math.min(0.1, Math.max(0, time - this.markerTime));
     this.markerTime = time;
@@ -279,16 +491,16 @@ export class MarkerView {
         }
         // Its own beam and icon materials (clones share the cached one's program): each marker fades on its own.
         const beam = new THREE.Mesh(this.beamGeo, mats.beam.clone());
-        beam.scale.set(1.1, 1.3, 1.1);
+        beam.scale.set(BEAM_RADIUS, BEAM_HEIGHT, BEAM_RADIUS);
         beam.name = 'beam';
         const icon = new THREE.Mesh(this.markerIconGeo, mats.icon.clone());
-        icon.position.y = 1.7;
+        icon.position.y = DIAMOND_Y;
         icon.name = 'icon';
         g.add(beam, icon);
         this.markerViews.set(m.id, g);
         this.group.add(g);
       }
-      g.position.set(m.x, 0.15, m.z);
+      g.position.set(m.x, BEAM_FOOT, m.z);
       let fade = 1;
       if (cam) {
         const d = axisDist(cam, m.x, m.z);
@@ -302,7 +514,17 @@ export class MarkerView {
         if (Math.hypot(cam.x - m.x, cam.z - m.z) > reach) fade = 0;
       }
       g.visible = fade > 0;
-      ((g.getObjectByName('beam') as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = MARKER_ALPHA * fade;
+      // The column sinks to a ring as its share of the frame grows; with no camera (the title, a test) it stands whole.
+      // A form still filling the frame fades (MARKER_COVER_DIM).
+      const ring = camera && fade > 0 ? smooth(MARKER_COVER_FULL, MARKER_COVER_RING, markerCover(camera, m.x, m.z)) : 0;
+      const height = THREE.MathUtils.lerp(BEAM_HEIGHT, MARKER_RING_HEIGHT, ring);
+      const dim = camera && fade > 0 ? 1 - smooth(MARKER_COVER_DIM, MARKER_COVER_RING, markerCover(camera, m.x, m.z, height)) : 1;
+      const beam = g.getObjectByName('beam') as THREE.Mesh;
+      beam.scale.y = height;
+      (beam.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.lerp(MARKER_ALPHA, MARKER_RING_ALPHA, ring) * fade * dim;
+      g.userData.fade = fade;
+      g.userData.ring = ring;
+      g.userData.dim = dim;
       const inIt = player === undefined ? 0 : 1 - smooth(m.radius - 0.3, m.radius + MARKER_LEAVE, Math.hypot(player.x - m.x, player.z - m.z));
       const aimWant = aiming ? inIt : 0;
       let aimK = (g.userData.aimK as number | undefined) ?? 0;
@@ -313,8 +535,10 @@ export class MarkerView {
         const k = smooth(0, 1, aimK);
         const mat = icon.material as THREE.MeshStandardMaterial;
         icon.rotation.y = time * 2;
-        icon.position.y = 1.7 + Math.sin(time * 3) * 0.12;
-        icon.scale.setScalar(fade * (1 - MARKER_AIM_SHRINK * k));
+        // Over a ring it floats over his head: at the column's 1.7 m it hid his head when he stood in it.
+        icon.position.y = THREE.MathUtils.lerp(DIAMOND_Y, DIAMOND_Y_RING, ring) + Math.sin(time * 3) * 0.12;
+        const cap = camera ? diamondScale(camera, m.x, BEAM_FOOT + icon.position.y, m.z) : 1;
+        icon.scale.setScalar(fade * cap * (1 - MARKER_AIM_SHRINK * k));
         mat.opacity = 1 - k;
         // Solid, it writes depth as an opaque diamond would; fading, it must not hide the beam or what is behind it.
         mat.depthWrite = k === 0;
@@ -404,8 +628,16 @@ export class MarkerView {
     return a;
   }
 
-  syncPickups(pickups: readonly Pickup[], time: number, camX: number, camZ: number): void {
+  /**
+   * Mirrors the pickups within 160 m of the camera at (camX, camZ): each is its model (a weapon its own, at its kind's
+   * length: PICKUP_LENGTHS) turning over a ring of its colour on the ground. Given the `camera`, one is drawn no larger
+   * than PICKUP_MODEL_MAX of the frame near the lens and no smaller than PICKUP_MIN far off; one the `player` stands at
+   * (one he cannot take) settles to the ground at his feet instead of turning through him.
+   */
+  syncPickups(pickups: readonly Pickup[], time: number, camX: number, camZ: number, camera?: THREE.PerspectiveCamera, player?: { x: number; z: number }): void {
     const seen = new Set<number>();
+    const dt = Math.min(0.1, Math.max(0, time - this.pickupTime));
+    this.pickupTime = time;
     for (const p of pickups) {
       if (p.removed || !p.active) continue;
       if ((p.pos.x - camX) ** 2 + (p.pos.z - camZ) ** 2 > 160 * 160) continue;
@@ -417,10 +649,15 @@ export class MarkerView {
         // so a dark gun still reads against the asphalt.
         const model = p.kind === 'weapon' && p.weapon ? `weapon:${p.weapon}` : null;
         const key = model ?? p.kind;
-        let geo = this.iconGeos.get(key);
-        if (!geo) {
-          geo = (model && pickupModel(p.weapon!)) || iconGeometry(p.kind);
-          this.iconGeos.set(key, geo);
+        let shape = this.iconGeos.get(key);
+        if (!shape) {
+          const geo = (model && pickupModel(p.weapon!)) || iconGeometry(p.kind);
+          geo.computeBoundingBox();
+          const size = geo.boundingBox!.getSize(new THREE.Vector3());
+          const longest = Math.max(size.x, size.y, size.z);
+          const scale = model ? PICKUP_LENGTHS[p.weapon!] / longest : 1;
+          shape = { geo, scale, size: longest * scale, half: (size.y / 2) * scale };
+          this.iconGeos.set(key, shape);
         }
         let mat = this.iconMats.get(model ? 'weapon:model' : p.kind);
         if (!mat) {
@@ -430,21 +667,39 @@ export class MarkerView {
             : new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: p.kind === 'weapon' ? 0.4 : 0.9, roughness: 0.35, metalness: p.kind === 'weapon' ? 0.7 : 0.1 });
           this.iconMats.set(model ? 'weapon:model' : p.kind, mat);
         }
-        const icon = new THREE.Mesh(geo, mat);
+        const icon = new THREE.Mesh(shape.geo, mat);
         icon.name = 'icon';
         icon.castShadow = true;
+        icon.userData.shape = shape;
+        icon.userData.spin = p.bob;
         // A mission parcel stands inside its objective beam: drawn after the beam, it keeps its cardboard brown.
         if (p.kind === 'parcel') {
           mat.transparent = true;
           icon.renderOrder = 1;
         }
-        g.add(icon, this.glowSprite(pickupIconColor(p.kind), p.kind === 'package' ? 2.2 : 1.6));
+        const ring = new THREE.Mesh(this.pickupRingGeo, this.pickupRingMaterial(pickupIconColor(p.kind)));
+        ring.name = 'ring';
+        g.add(icon, ring);
         this.pickupViews.set(p.id, g);
         this.group.add(g);
       }
-      g.position.set(p.pos.x, p.pos.y + 0.8 + Math.sin(time * 2.5 + p.bob) * 0.12, p.pos.z);
+      g.position.set(p.pos.x, p.pos.y, p.pos.z);
       const icon = g.children[0]!;
-      icon.rotation.y = time * 1.8 + p.bob;
+      const ring = g.children[1]!;
+      const shape = icon.userData.shape as PickupShape;
+      // Standing at it he would have it turning through him: it settles to the ground and stops.
+      const settle = player ? 1 - smooth(PICKUP_SETTLE_NEAR, PICKUP_SETTLE_FAR, Math.hypot(player.x - p.pos.x, player.z - p.pos.z)) : 0;
+      icon.userData.spin = (icon.userData.spin as number) + 1.8 * dt * (1 - settle);
+      icon.rotation.y = icon.userData.spin as number;
+      let k = 1;
+      if (camera) {
+        // The frame's height (m) at the model's depth, and the model's scale against it.
+        const frame = (2 * Math.max(0, -toView(camera, p.pos.x, p.pos.y + PICKUP_Y, p.pos.z).z)) / camera.projectionMatrix.elements[5]!;
+        k = Math.min((PICKUP_MODEL_MAX * frame) / shape.size, THREE.MathUtils.clamp((PICKUP_MIN * frame) / shape.size, 1, PICKUP_GROW));
+      }
+      icon.scale.setScalar(shape.scale * k);
+      icon.position.y = THREE.MathUtils.lerp(PICKUP_Y + Math.sin(time * 2.5 + p.bob) * 0.12, shape.half * k + 0.02, settle);
+      ring.scale.setScalar((shape.size + PICKUP_RING_MARGIN) * k);
       g.visible = true;
     }
     for (const [id, g] of this.pickupViews) {
@@ -453,6 +708,16 @@ export class MarkerView {
         this.pickupViews.delete(id);
       }
     }
+  }
+
+  /** The additive ring under a pickup, one material per colour. */
+  private pickupRingMaterial(color: number): THREE.MeshBasicMaterial {
+    let mat = this.ringMats.get(color);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({ map: pickupRingTex, color, transparent: true, opacity: PICKUP_RING_ALPHA, blending: THREE.AdditiveBlending, depthWrite: false });
+      this.ringMats.set(color, mat);
+    }
+    return mat;
   }
 
   syncHelis(helis: readonly Helicopter[], night: number, groundAt: (x: number, z: number) => number): void {

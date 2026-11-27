@@ -1244,12 +1244,12 @@ export class GameRenderer {
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId);
       // A cow's marker only takes the E beside her: it has no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
-      this.markers.syncMarkers(sim.interactions.markers.filter((m) => m.kind !== 'cow' && !(busy && m.kind === 'mission')), this.time, cam.position, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined);
+      this.markers.syncMarkers(sim.interactions.markers.filter((m) => m.kind !== 'cow' && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined);
       const objectives = [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives()];
       // One out on the sea (a regatta gate) stands on its surface, not the seabed.
       this.markers.syncObjectives(objectives, (x, z) => Math.max(WATER_Y + seaHeightAt(this.env.sea, x, z), sim.world.groundHeight(x, z)), this.time);
       this.regatta.sync(sim, this.time);
-      this.markers.syncPickups(sim.pickups, this.time, cam.position.x, cam.position.z);
+      this.markers.syncPickups(sim.pickups, this.time, cam.position.x, cam.position.z, cam, this.me(sim).pos());
       this.markers.syncHelis(sim.helis, night, (x, z) => sim.world.groundHeight(x, z));
       // Paused (dt 0), nothing new is emitted.
       if (dt > 0) for (const h of sim.helis) if (h.crashing && !h.removed) this.effects.heliCrash(h.pos.x, h.pos.y, h.pos.z, dt);

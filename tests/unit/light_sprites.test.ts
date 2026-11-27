@@ -7,7 +7,6 @@ import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPas
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { FIELD_LIGHT_MAX, fieldLight, GLOW, glowLuminance, HEADLIGHTS, LightSprites, poolFragment, poolHalfWidth, poolShape, POOL_FADE, POOL_LENGTH, POOL_LIGHT, POOL_PAINT, POOL_RANGE, POOL_START, POOL_WIDTH, waterFresnel, type GlowKind, type LampGlow } from '../../src/render/lightSprites';
 import { LAMP_HEAD, PropsView } from '../../src/render/props';
-import { markerFade } from '../../src/render/markers';
 import { COUNTRY_FOG_MARGIN } from '../../src/render/quality';
 import { GameRenderer } from '../../src/render/renderer';
 import { StreetLighting } from '../../src/render/streetLighting';
@@ -920,13 +919,24 @@ describe('Las Lomas County at night', () => {
     expect(near[0]!.position.x).toBeLessThan(W.bounds.landMinX);
     expect(near[0]!.visible).toBe(true);
     for (const g of markers().filter((q) => !near.includes(q))) expect(g.visible).toBe(false);
-    // In the city they are all drawn, as before the county, but those the lens fade takes (nearer the lens than him along
-    // the view, or behind it: markerFade).
-    at(0, 0);
+    // In the city they are all drawn, as before the county, but those the lens fade takes: nearer the lens than he stands
+    // along the view, or behind it (markerFade), measured here from the camera and him rather than by the fade itself:
+    // every one as deep as he stands or deeper is drawn, and every undrawn one is nearer the lens than him.
+    const c = at(0, 0);
     expect(signs.every((m) => m.visible)).toBe(true);
-    const view = r.cameraCtl.markerView() ?? undefined;
-    for (const g of markers()) expect(g.visible || markerFade(r.cameraCtl.camera.position, g.position.x, g.position.z, view) === 0).toBe(true);
-    expect(markers().filter((g) => g.visible).length).toBeGreaterThan(0);
+    const dir = r.cameraCtl.camera.getWorldDirection(new THREE.Vector3());
+    const along = (x: number, z: number) => ((x - c.x) * dir.x + (z - c.z) * dir.z) / Math.hypot(dir.x, dir.z);
+    const him = along(sim.player.pos.x, sim.player.pos.z);
+    let deeper = 0;
+    for (const g of markers()) {
+      const d = along(g.position.x, g.position.z);
+      if (d >= him) {
+        expect(g.visible, `${d.toFixed(1)} m deep, he ${him.toFixed(1)} m`).toBe(true);
+        deeper++;
+      }
+      if (!g.visible) expect(d).toBeLessThan(him);
+    }
+    expect(deeper).toBeGreaterThan(2);
     r.dispose();
   });
 });
