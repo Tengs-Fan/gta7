@@ -682,8 +682,12 @@ export class CrowdView {
     if (part.shape) part.shape[part.n] = this.drawShape;
     if (part.trim && part.style) {
       const t = colorOf(this.drawTrim);
-      part.trim.set([t.r, t.g, t.b], part.n * 3);
-      part.style.set(this.drawStyle, part.n * 4);
+      const k = part.n * 3;
+      part.trim[k] = t.r;
+      part.trim[k + 1] = t.g;
+      part.trim[k + 2] = t.b;
+      const j = part.n * 4;
+      for (let i = 0; i < 4; i++) part.style[j + i] = this.drawStyle[i]!;
     }
     part.n++;
   }
@@ -763,15 +767,25 @@ export class CrowdView {
     this.drawFade = 1;
     for (const [id, a] of this.lie) if (a.frame !== this.frame) this.lie.delete(id);
     for (const [id, s] of this.shots) if (s.frame !== this.frame) this.shots.delete(id);
+    // Each per-instance buffer uploads the instances drawn, and nothing when there are none (the whole of every
+    // buffer went up every frame: some 87 KB of second colours and styles alone, with nobody in sight).
+    const upload = (a: THREE.BufferAttribute | null | undefined, n: number) => {
+      if (!a) return;
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, n * a.itemSize);
+      a.needsUpdate = true;
+    };
     const finish = (p: Part) => {
       p.mesh.count = p.n;
-      p.mesh.instanceMatrix.needsUpdate = true;
-      if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
-      p.mesh.geometry.getAttribute('instanceFade').needsUpdate = true;
-      if (p.shape) p.mesh.geometry.getAttribute('instanceShape').needsUpdate = true;
+      if (!p.n) return;
+      const geo = p.mesh.geometry;
+      upload(p.mesh.instanceMatrix, p.n);
+      upload(p.mesh.instanceColor, p.n);
+      upload(geo.getAttribute('instanceFade') as THREE.BufferAttribute, p.n);
+      if (p.shape) upload(geo.getAttribute('instanceShape') as THREE.BufferAttribute, p.n);
       if (p.trim) {
-        p.mesh.geometry.getAttribute('instanceTrim').needsUpdate = true;
-        p.mesh.geometry.getAttribute('instanceStyle').needsUpdate = true;
+        upload(geo.getAttribute('instanceTrim') as THREE.BufferAttribute, p.n);
+        upload(geo.getAttribute('instanceStyle') as THREE.BufferAttribute, p.n);
       }
     };
     for (const p of Object.values(this.parts)) finish(p);

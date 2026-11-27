@@ -401,8 +401,15 @@ describe('the figure in the crowd', () => {
         expect(nearest, `${c.id} hand ${k}`).toBeGreaterThan(0.085 * girth);
       }
     }
-    const hand = parts(new CrowdView()).hand!.mesh.material as THREE.Material;
-    expect(hand.side).toBe(THREE.DoubleSide);
+    // Each per-instance buffer uploads the instances drawn: one person's two hands, not the 480 the batch holds.
+    {
+      const cv = new CrowdView();
+      cv.sync([people[0]!], people[0]!.pos.x, people[0]!.pos.z, 1 / 60);
+      const h = parts(cv).hand!.mesh;
+      expect(h.instanceMatrix.updateRanges).toEqual([{ start: 0, count: 2 * 16 }]);
+      expect(h.geometry.getAttribute('instanceFade').updateRanges).toEqual([{ start: 0, count: 2 }]);
+      expect(parts(cv).torso!.mesh.geometry.getAttribute('instanceStyle').updateRanges).toEqual([{ start: 0, count: 4 }]);
+    }
   });
 
   it('the arms are drawn from inside and below the joints the simulation aims from, and a hand still holds the gun where it is', () => {
