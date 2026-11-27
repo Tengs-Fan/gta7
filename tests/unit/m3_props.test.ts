@@ -904,6 +904,45 @@ describe('street planters: a box with a rim in two tones, and leaf shrubs in it'
   });
 });
 
+describe('the signals look at their junctions only when a show can change', () => {
+  it('draws what asking every signal every frame would, through holds, a knock-over and a clock that runs back, with a fraction of the asks', () => {
+    const props = new PropsView(W);
+    const priv = props as unknown as { signalLit: THREE.InstancedMesh; signalNext: Float64Array; signalPropIndex: number[] };
+    const lit = () => (priv.signalLit.geometry.getAttribute('aLit') as THREE.InstancedBufferAttribute).array as Float32Array;
+    const asks = vi.spyOn(W.roads, 'signalState');
+    const node = W.layout.props[priv.signalPropIndex[3]!]!.node;
+    const knocked = priv.signalPropIndex[7]!;
+    let frames = 0;
+    for (let t = 1000.0; t < 1060; t += 1 / 30) {
+      // Held for ten seconds, a signal knocked over at 1030 and the clock back to 1020 at 1050.
+      if (Math.abs(t - 1010) < 1 / 60) W.roads.holdSignal(node, 'EW');
+      if (Math.abs(t - 1020) < 1 / 60) W.roads.releaseSignal(node);
+      if (Math.abs(t - 1030) < 1 / 60) props.breakProp(knocked, 1, 0);
+      const now = t >= 1050 ? t - 30 : t;
+      props.update(now, 0.5, now);
+      frames++;
+      const shown = lit().slice();
+      const keep = priv.signalNext.slice();
+      priv.signalNext.fill(0);
+      props.update(now, 0.5, now);
+      expect(Array.from(lit()), `at ${now.toFixed(3)} s`).toEqual(Array.from(shown));
+      priv.signalNext.set(keep);
+    }
+    W.roads.clearSignalHolds();
+    props.restoreAll();
+    // What asking every signal costs once, and what the schedule costs over a minute at 60 frames a second.
+    priv.signalNext.fill(0);
+    asks.mockClear();
+    props.update(2000, 0.5, 2000);
+    const full = asks.mock.calls.length;
+    asks.mockClear();
+    for (let t = 2000 + 1 / 60; t < 2060; t += 1 / 60) props.update(t, 0.5, t);
+    // (frames: the 30 a second above, so 2 x full x frames is what 60 a second would ask.)
+    expect(asks.mock.calls.length).toBeLessThan((full * frames * 2) / 8);
+    asks.mockRestore();
+  });
+});
+
 describe('roof props', () => {
   it('stand on roofs, not on a landmark tower\'s crown: nothing of the layout\'s units, tanks and antennas on its roof', () => {
     const towers = landmarkTowers(W.layout);

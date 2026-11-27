@@ -738,6 +738,16 @@ export class PropsView {
   /** A halo round every signal lens (SIGNAL_HALO), from each signal's slot `halo` on, three to a head; dark unless lit. */
   private signalHalos: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | null = null;
   private signalKeys: Float64Array = new Float64Array(0);
+  /**
+   * When each signal's show is next looked at (sim time): a show changes at multiples of half a second of its junction's
+   * own clock (the cycle's phases and the countdowns' digits are whole seconds after its offset) and of the sim's (the
+   * walk hands flash twice a second), so between two such edges nothing needs asking. Reset by a hold, a knock-over,
+   * a restore and a clock that runs back.
+   */
+  private signalNext: Float64Array = new Float64Array(0);
+  private signalOffsets: Float64Array = new Float64Array(0);
+  private signalClock = -Infinity;
+  private signalHeld = '';
   /** The show of the signal being looked at (showOf). */
   private readonly scratch = showScratch();
   /** The lit quads' palette by LIT entry and the faint grid of their unlit LEDs. */
@@ -1459,6 +1469,8 @@ export class PropsView {
     this.group.add(mesh);
     this.signalLit = mesh;
     this.signalKeys = new Float64Array(signals.length).fill(-1);
+    this.signalNext = new Float64Array(signals.length);
+    this.signalOffsets = Float64Array.from(signals, (pi) => this.world.roads.nodes[this.world.layout.props[pi]!.node!]!.offset);
     const haloGeo = new THREE.BufferGeometry();
     haloGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(halos), 3));
     haloGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(halos.length), 3).setUsage(THREE.DynamicDrawUsage));
@@ -1922,7 +1934,11 @@ export class PropsView {
       moved.add(r.mesh);
     }
     PropsView.moved(moved);
-    if (p.kind === 'signal') this.brokenSignals.add(index);
+    if (p.kind === 'signal') {
+      this.brokenSignals.add(index);
+      const k = this.signalPropIndex.indexOf(index);
+      if (k >= 0) this.signalNext[k] = 0;
+    }
     const occ = this.occByProp.get(index);
     if (occ) {
       this.standUp(occ);
@@ -2066,6 +2082,7 @@ export class PropsView {
     }
     PropsView.moved(moved);
     this.brokenSignals.clear();
+    this.signalNext.fill(0);
     for (const o of this.occFallen) this.standUp(o);
     this.occFallen.clear();
     for (const o of this.occluders) o.hidden = false;
@@ -2111,7 +2128,17 @@ export class PropsView {
       const halo = glow.geometry.getAttribute('color') as THREE.BufferAttribute;
       const out: [number, number] = [0, 0];
       let changed = false;
+      // A hold (a mission's, the junction kept green) is the roads' and changes with no schedule: noticed by what is held.
+      const held = this.world.roads.heldSignals.size === 0 ? '' : [...this.world.roads.heldSignals].join(';');
+      if (held !== this.signalHeld || signalTime < this.signalClock) {
+        this.signalHeld = held;
+        this.signalNext.fill(0);
+      }
+      this.signalClock = signalTime;
+      const edge = (x: number) => (Math.floor(x * 2) + 1) / 2;
       for (let i = 0; i < this.signalSlots.length; i++) {
+        if (signalTime < this.signalNext[i]!) continue;
+        this.signalNext[i] = Math.min(edge(signalTime), edge(signalTime + this.signalOffsets[i]!) - this.signalOffsets[i]!);
         const slot = this.signalSlots[i]!;
         const show = this.showOf(i, signalTime);
         const key = showKey(show);
