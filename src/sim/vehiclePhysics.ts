@@ -335,6 +335,24 @@ export function flatTyreEffect(v: Vehicle): { grip: number; speed: number; drag:
   return { grip: 1 - 0.28 * Math.min(front, 1) - 0.06 * Math.max(front - 1, 0) - 0.05 * rear, speed: 1 - 0.035 * n, drag: 0.25 * n, pull: 0.05 * (left - right) };
 }
 
+/** The last arguments and result of speedOf (x, z, hypot): in an array, since a module-level `let` number is boxed at every assignment. */
+const lastHypot = new Float64Array([NaN, NaN, 0]);
+
+/**
+ * Math.hypot(x, z), remembering the last call's arguments: V8's Math.hypot allocates (about 50 bytes a call), and a
+ * vehicle step takes the speed of the same velocity up to three times (the probe, the climb rate, updateDerived).
+ * The same arguments give the same result, so the value is the one Math.hypot returns.
+ */
+function speedOf(x: number, z: number): number {
+  const m = lastHypot;
+  if (x === m[0] && z === m[1]) return m[2]!;
+  const r = Math.hypot(x, z);
+  m[0] = x;
+  m[1] = z;
+  m[2] = r;
+  return r;
+}
+
 export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost): void {
   if (v.removed) return;
   const s = v.spec;
@@ -501,7 +519,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost): v
   let nx = v.pos.x + v.vel.x * dt;
   let nz = v.pos.z + v.vel.z * dt;
   // Probe along the direction of travel, not the heading: a sliding or spinning car meets ledges side-first.
-  const sp = Math.hypot(v.vel.x, v.vel.z);
+  const sp = speedOf(v.vel.x, v.vel.z);
   const sg = Math.sign(vF || 1);
   const ux = sp > 1e-3 ? v.vel.x / sp : fx * sg;
   const uz = sp > 1e-3 ? v.vel.z / sp : fz * sg;
@@ -552,7 +570,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost): v
       // Follow the ground. Large ground drops (> 0.4 m, e.g. quay edge or ramp end) start a flight.
       // The climb rate is capped above the steepest ramp slope (0.24), so popping up a curb or
       // ledge in a single step never turns into launch speed.
-      const rate = Math.min((gy - v.pos.y) / dt, 0.3 * Math.hypot(v.vel.x, v.vel.z));
+      const rate = Math.min((gy - v.pos.y) / dt, 0.3 * speedOf(v.vel.x, v.vel.z));
       if (gy < v.pos.y - 0.4) {
         v.pos.y = damp(v.pos.y, gy, 25, dt);
       } else {
@@ -645,7 +663,7 @@ export function updateDerived(v: Vehicle, dt: number, throttle: number): void {
   const fx = Math.sin(v.heading);
   const fz = Math.cos(v.heading);
   v.forwardSpeed = v.vel.x * fx + v.vel.z * fz;
-  v.speed = Math.hypot(v.vel.x, v.vel.z);
+  v.speed = speedOf(v.vel.x, v.vel.z);
   v.wheelSpin += (v.forwardSpeed / 0.34) * dt;
   if (v.wheelSpin > 1e6 || v.wheelSpin < -1e6) v.wheelSpin = 0;
   const ratio = clamp(Math.abs(v.forwardSpeed) / v.spec.maxSpeed, 0, 0.999);
@@ -658,42 +676,57 @@ export function updateDerived(v: Vehicle, dt: number, throttle: number): void {
   if (v.hornTimer > 0) v.hornTimer -= dt;
 }
 
+/**
+ * What the collider callback of collideVehicleStatic works on: one hoisted function instead of a closure made for every
+ * vehicle, twice a physics step (about 40 KB of garbage a frame with 49 vehicles).
+ * The callback runs to completion inside the call, as the scratch `contact` and `obbA` already require.
+ * The state is an object's fields: a number held in a module-level `let` is boxed again at every assignment.
+ */
+const staticState = { v: null as Vehicle | null, host: null as VehiclePhysicsHost | null, bottom: 0, top: 0, any: false };
+
+function staticHit(c: StaticCollider): void {
+  const st = staticState;
+  const v = st.v!;
+  const host = st.host!;
+  if (c.y1 < st.bottom || c.y0 > st.top) return;
+  vehicleObb(v, obbA);
+  let hit: boolean;
+  if (c.circle) {
+    hit = circleVsObb(c.cx, c.cz, c.r, obbA, contact);
+    if (hit) {
+      contact.nx = -contact.nx;
+      contact.nz = -contact.nz;
+    }
+  } else {
+    hit = obbVsAabb(obbA, c, contact);
+  }
+  if (!hit) return;
+  st.any = true;
+  if (c.breakable && v.speed > 3.5) {
+    host.onPropBroken(c, v);
+    // Standing corn barely slows a car (at 0.85 ten maze walls would stop it), a bench or a bin a little, a cow a lot,
+    // the rest in between.
+    const k = c.tag === 'crop' ? 0.97 : c.tag === 'bench' || c.tag === 'bin' || c.tag === 'hydrant' ? 0.95 : c.tag === 'livestock' ? 0.6 : 0.85;
+    v.vel.x *= k;
+    v.vel.z *= k;
+    return;
+  }
+  resolveStatic(v, contact, host);
+}
+
 /** Resolves overlap with static colliders; returns true if any contact happened. */
 export function collideVehicleStatic(v: Vehicle, host: VehiclePhysicsHost): boolean {
   if (v.removed) return false;
-  const world = host.world;
   vehicleObb(v, obbA);
   obbBounds(obbA, bounds);
-  let any = false;
-  const bottom = v.pos.y + 0.25;
-  const top = v.pos.y + v.spec.height;
-  world.grid.query(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ, (c) => {
-    if (c.y1 < bottom || c.y0 > top) return;
-    vehicleObb(v, obbA);
-    let hit: boolean;
-    if (c.circle) {
-      hit = circleVsObb(c.cx, c.cz, c.r, obbA, contact);
-      if (hit) {
-        contact.nx = -contact.nx;
-        contact.nz = -contact.nz;
-      }
-    } else {
-      hit = obbVsAabb(obbA, c, contact);
-    }
-    if (!hit) return;
-    any = true;
-    if (c.breakable && v.speed > 3.5) {
-      host.onPropBroken(c, v);
-      // Standing corn barely slows a car (at 0.85 ten maze walls would stop it), a bench or a bin a little, a cow a lot,
-      // the rest in between.
-      const k = c.tag === 'crop' ? 0.97 : c.tag === 'bench' || c.tag === 'bin' || c.tag === 'hydrant' ? 0.95 : c.tag === 'livestock' ? 0.6 : 0.85;
-      v.vel.x *= k;
-      v.vel.z *= k;
-      return;
-    }
-    resolveStatic(v, contact, host);
-  });
-  return any;
+  const st = staticState;
+  st.v = v;
+  st.host = host;
+  st.bottom = v.pos.y + 0.25;
+  st.top = v.pos.y + v.spec.height;
+  st.any = false;
+  host.world.grid.query(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ, staticHit);
+  return st.any;
 }
 
 function resolveStatic(v: Vehicle, ct: Contact, host: VehiclePhysicsHost): void {
