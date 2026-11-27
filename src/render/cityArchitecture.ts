@@ -355,12 +355,12 @@ export function houseShutters(g: GeoBuilder, t: Tier, baseY: number, sides: read
 }
 
 /** Share of the windows of a brick or apartment block with an air conditioner in them. */
-export const WINDOW_UNIT_SHARE = 0.07;
+export const WINDOW_UNIT_SHARE = 0.05;
 
 /**
  * Air conditioners standing in the bottom of some windows of a brick or apartment block (none on the ground floor, the
  * top floor or a wall with balconies or a fire escape: `skip` lists those walls): a grey box 0.62 m wide and 0.42 m tall
- * on the sill, reaching from inside the reveal to 0.32 m out, a darker grille on its face (14 triangles; about 1,000 in the
+ * on the sill, reaching from inside the reveal to 0.32 m out, a darker grille on its face (14 triangles; about 700 in the
  * city). The decor's material is double-sided. Placed by a hash of the
  * building and the window, as the facade's grid lays the windows. Returns how many it drew.
  */
