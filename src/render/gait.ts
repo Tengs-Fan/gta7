@@ -389,6 +389,8 @@ export interface Foothold {
    */
   flat: boolean;
   under: number;
+  /** Stepping: the height of the ground it left (world), which it stays above until it is over its place. */
+  sy: number;
   /** The ankle as last drawn (world), and the foot's pitch and yaw. */
   ax: number;
   ay: number;
@@ -400,7 +402,7 @@ export interface Foothold {
 export function makeFoothold(): Foothold {
   return {
     down: false, x: 0, y: 0, z: 0, yaw: 0, step: false, ox: 0, oy: 0, oz: 0, op: 0, oyaw: 0, done: 1, lift: 0,
-    swing: false, from: 0, u0: 0, s: 0, g: makeGaitCycle(), slope: 0, gy: 0, gs: 0, flat: false, under: 0, ax: 0, ay: 0, az: 0, ap: 0, ayaw: 0,
+    swing: false, from: 0, u0: 0, s: 0, g: makeGaitCycle(), slope: 0, gy: 0, gs: 0, flat: false, under: 0, sy: 0, ax: 0, ay: 0, az: 0, ap: 0, ayaw: 0,
   };
 }
 
@@ -424,6 +426,7 @@ export function restep(hold: Foothold, arc: number): void {
   hold.oz = hold.az;
   hold.op = hold.ap;
   hold.oyaw = hold.ayaw;
+  hold.sy = hold.gy;
   hold.done = 0;
   hold.lift = arc;
 }
@@ -605,6 +608,7 @@ export function unplant(hold: Foothold, f: HipFrame, held: FootTarget, foot: Foo
     hold.oz = f.z - f.s * held.x + f.c * held.z;
     hold.op = held.pitch;
     hold.oyaw = hold.yaw;
+    hold.sy = hold.y;
   } else {
     const dx = held.x - foot.x;
     const dz = held.z - foot.z;
@@ -622,7 +626,7 @@ export function unplant(hold: Foothold, f: HipFrame, held: FootTarget, foot: Foo
  * lifted on a step's arc above the ground under it (`gy` above his, sloping by `gs`). Returns the shoe's yaw for the
  * gait's `yaw`.
  */
-export function carry(hold: Foothold, f: HipFrame, foot: FootTarget, yaw: number, scale: number, gy = 0, gs = 0): number {
+export function carry(hold: Foothold, f: HipFrame, foot: FootTarget, yaw: number, scale: number, gy = 0, gs = 0, uneven = false): number {
   const w = 1 - smoothstep(0, 1, hold.done);
   let turn = hold.oyaw;
   if (hold.step) {
@@ -640,7 +644,9 @@ export function carry(hold: Foothold, f: HipFrame, foot: FootTarget, yaw: number
     foot.pitch += hold.op * w;
   }
   // The arc lifts the whole sole: a toe still pointed down from the stance would drag along the ground.
-  const low = soleLow(foot.y - gy, foot.pitch - gs, scale) - clearance(hold);
+  // A step down a slope keeps above the ground it crosses, which is higher than where it is going.
+  const floor = uneven && hold.step ? Math.max(gy, lerp(hold.sy - f.y, gy, 1 - w)) : gy;
+  const low = soleLow(foot.y - floor, foot.pitch - gs, scale) - clearance(hold);
   if (low < 0) foot.y -= low;
   return yaw + turn * w;
 }
@@ -674,9 +680,21 @@ export function settle(hold: Foothold, ground: Ground, scale: number): void {
   const toe = SKELETON.toe * scale;
   const back = ground(hold.x - fx * heel, hold.z - fz * heel);
   const front = ground(hold.x + fx * toe, hold.z + fz * toe);
+  if (Math.abs(front - back) > EDGE) {
+    hold.slope = 0;
+    hold.y = Math.max(back, front);
+    return;
+  }
   hold.slope = Math.atan2(front - back, heel + toe);
   hold.y = back + ((front - back) * heel) / (heel + toe);
 }
+
+/**
+ * Ground rising or falling more than this (m) over a shoe's length is a step (a kerb), not a slope: a foot over it is
+ * level at the height of its higher side. Taken for a slope, a foot swinging over a kerb's edge was tilted 30 degrees
+ * and its toe went 8 cm into the kerb.
+ */
+const EDGE = 0.08;
 
 /** How fast a foot in the air follows the ground under where the gait has it (1/s). */
 const GROUND_EASE = 20;
@@ -694,8 +712,9 @@ export function overGround(hold: Foothold, f: HipFrame, foot: FootTarget, yaw: n
   const toe = SKELETON.toe * scale;
   const back = ground(wx - fx * heel, wz - fz * heel);
   const front = ground(wx + fx * toe, wz + fz * toe);
-  const y = back + ((front - back) * heel) / (heel + toe);
-  const slope = Math.atan2(front - back, heel + toe);
+  const edge = Math.abs(front - back) > EDGE;
+  const y = edge ? Math.max(back, front) : back + ((front - back) * heel) / (heel + toe);
+  const slope = edge ? 0 : Math.atan2(front - back, heel + toe);
   // (Never into ground that rises under it: up onto a kerb it is lifted at once, and only eased down off one.)
   hold.gy = snap ? y : Math.max(y, damp(hold.gy, y, GROUND_EASE, dt));
   hold.gs = snap ? slope : damp(hold.gs, slope, GROUND_EASE, dt);

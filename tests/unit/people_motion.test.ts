@@ -620,6 +620,7 @@ describe('feet on uneven ground', () => {
   const host = (g: (x: number, z: number) => number): CharacterPhysicsHost => ({ ...flat, world: { ...flat.world, groundHeight: g } as unknown as StaticWorld });
   it.each([
     ['off a kerb', -0.15, 0],
+    ['up onto a kerb', 0.15, 0],
     ['up a 20% slope', 0, 0.2],
     ['down a 20% slope', 0, -0.2],
   ] as const)('walking %s, a planted foot stands on the ground under it, never in it, and does not slide', (_name, step, slope) => {

@@ -1467,7 +1467,7 @@ export class CrowdView {
       if (hold.down) copyFoot(leg.foot, HELD[i]!);
       else {
         const gy = LAID[i] ? hold.gy - HF.y : this.layOn(hold, leg.foot, GAIT_YAW[i]!, s, dt, reset, ground);
-        yaw = carry(hold, HF, leg.foot, GAIT_YAW[i]!, s, gy, ground ? hold.gs : 0);
+        yaw = carry(hold, HF, leg.foot, GAIT_YAW[i]!, s, gy, ground ? hold.gs : 0, ground !== null);
         this.passBy(leg.foot, yaw, feet[1 - i]!, side, hipYaw, s);
         // Down where the gait has it, once the difference it left the ground with is gone (the last few millimetres at once).
         if (hold.done >= 1 && GROUNDED[i] && !entering) {
