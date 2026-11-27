@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import type { VehicleKind } from '../sim/specs';
 import { VEHICLE_SPECS } from '../sim/specs';
-import { cockpitGeometry, foredeckGeometry, hullSection, hullSkin, skinHalfBeamAt, soundNormals, stations, waterline, type HullSpec } from './hullGeometry';
+import { bandStations, cockpitGeometry, foredeckGeometry, hullSection, hullSkin, skinBand, soundNormals, stations, waterline, type HullSpec } from './hullGeometry';
 import type { RiderSeatLayout } from './riders';
 import { assemble, assemblePainted, assembleShape, block, gridSurface, lathe, loft, mirrorX, rod, sweep, V, type PartList, type Section } from './shapeKit';
 
@@ -122,18 +122,23 @@ function outboard(parts: PartList, z0: number, mountY: number, size: number, pro
 }
 
 /**
- * A stripe laid 4 mm proud of the hull's topsides on both sides, between heights y0(t) and y1(t) above the waterline
- * (t 0 transom .. 1 stem), from the transom to where the hull grows narrower than 6 cm at the stripe's foot.
+ * How far a stripe stands off the hull's skin (m): the skin is drawn as 0.2 m facets at the bow, up to 1.4 mm off the
+ * exact section where the chine bends, and a stripe 4 mm proud of that sank 1.4 mm into it.
  */
-function hullStripe(h: HullSpec, y0: (t: number) => number, y1: (t: number) => number, n = 30): THREE.BufferGeometry {
+const LIFT = 0.006;
+
+/**
+ * A stripe laid 6 mm proud of the hull's skin on both sides, between heights y0(t) and y1(t) above the waterline
+ * (t 0 transom .. 1 stem), from the transom to where the hull grows narrower than 6 cm at the stripe's foot; each row
+ * runs through the skin's corner where one lies in the band.
+ */
+function hullStripe(h: HullSpec, ts: readonly number[], y0: (t: number) => number, y1: (t: number) => number): THREE.BufferGeometry {
   const rows: THREE.Vector3[][] = [];
-  for (const t of stations(n)) {
-    const q = hullSection(h, Math.min(t, 0.99));
-    const a = y0(t);
-    const b = y1(t);
-    const xa = skinHalfBeamAt(q, a);
-    if (xa < 0.06 || b > q.sheerY) break;
-    rows.push([V(xa + 0.004, a, q.z), V(skinHalfBeamAt(q, b) + 0.004, b, q.z)]);
+  for (const t of bandStations(h, y0, y1, ts)) {
+    const tt = Math.min(t, 0.99);
+    const row = skinBand(h, tt, y0(t), y1(t), LIFT);
+    if (row.footX < 0.06 || y1(t) > row.sheerY) break;
+    rows.push(row.points);
   }
   const left = gridSurface(rows, V(1, 0, 0));
   const l = left.index ? left.toNonIndexed() : left;
@@ -202,8 +207,8 @@ function speedboat(kind: VehicleKind): BoatModel {
   // A dark stripe under the sheer, following it up to the bow, and the boot stripe along the waterline: without them
   // the topsides read as one flat white slab.
   const sheerAt = (t: number) => hullSection(hull, Math.min(t, 0.99)).sheerY;
-  parts.push(['sheerStripe', hullStripe(hull, (t) => sheerAt(t) - 0.17, (t) => sheerAt(t) - 0.09), 'dash']);
-  parts.push(['bootStripe', hullStripe(hull, () => 0.05, () => 0.11), 'antifoul']);
+  parts.push(['sheerStripe', hullStripe(hull, ts, (t) => sheerAt(t) - 0.17, (t) => sheerAt(t) - 0.09), 'dash']);
+  parts.push(['bootStripe', hullStripe(hull, ts, () => 0.05, () => 0.11), 'antifoul']);
   // Helm console (driver's side), the dash sloping up to the screen, the wheel on its column; the passenger's console.
   const cz0 = deckZ - 0.38;
   for (const x of [0.45, -0.45]) {
@@ -560,8 +565,8 @@ function cruiserGeometry(): { painted: THREE.BufferGeometry; fittings: THREE.Buf
   }
   // A dark stripe under the sheer and the boot stripe, as the speedboat's.
   const sheerAt = (t: number) => hullSection(hull, Math.min(t, 0.99)).sheerY;
-  parts.push(['sheerStripe', hullStripe(hull, (t) => sheerAt(t) - 0.24, (t) => sheerAt(t) - 0.14), 'window']);
-  parts.push(['bootStripe', hullStripe(hull, () => 0.06, () => 0.14), 'antifoul']);
+  parts.push(['sheerStripe', hullStripe(hull, ts, (t) => sheerAt(t) - 0.24, (t) => sheerAt(t) - 0.14), 'window']);
+  parts.push(['bootStripe', hullStripe(hull, ts, () => 0.06, () => 0.14), 'antifoul']);
   // Turn it from the hull frame (bow +z, centred) into the prop's (bow +x, the hull from x -5 to 7).
   const toProp = new THREE.Matrix4().makeTranslation(1, 0, 0).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2));
   const painted = soundNormals(assemblePainted([['topsides', skin.topsides, 0xffffff], ['transom', skin.transom, 0xffffff]])).applyMatrix4(toProp);

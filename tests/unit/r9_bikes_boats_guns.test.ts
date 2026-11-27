@@ -360,6 +360,52 @@ describe('boats: hull, waterline, seats and helm where they were', () => {
   });
 });
 
+describe('boats: the stripes stand proud of the skin they are laid on', () => {
+  const tris = (g: THREE.BufferGeometry, name?: string): THREE.Triangle[] => (name ? solidParts(g).find((p) => p.name === name)!.tris : solidParts(g).flatMap((p) => p.tris));
+
+  /** Rays from each stripe's vertices, edge midpoints and centre back down its normal to the skin: the least height it stands proud (m). */
+  const leastProud = (stripe: THREE.Triangle[], skin: THREE.Triangle[]): { least: number; samples: number } => {
+    let least = Infinity;
+    let samples = 0;
+    const n = new THREE.Vector3();
+    const at = new THREE.Vector3();
+    for (const t of stripe) {
+      t.getNormal(n);
+      if (n.lengthSq() < 0.5) continue;
+      const pts = [t.a, t.b, t.c, t.a.clone().add(t.b).multiplyScalar(0.5), t.b.clone().add(t.c).multiplyScalar(0.5), t.c.clone().add(t.a).multiplyScalar(0.5), t.getMidpoint(new THREE.Vector3())];
+      for (const q of pts) {
+        const ray = new THREE.Ray(q.clone().addScaledVector(n, 0.1), n.clone().negate());
+        let best = Infinity;
+        for (const u of skin) if (ray.intersectTriangle(u.a, u.b, u.c, false, at)) best = Math.min(best, at.distanceTo(ray.origin));
+        expect(Number.isFinite(best), 'a stripe sample with no skin under it').toBe(true);
+        least = Math.min(least, best - 0.1);
+        samples++;
+      }
+    }
+    return { least, samples };
+  };
+
+  it('the speedboat: the sheer and boot stripes stand at least 0.5 mm off the skin at every sample, over the chine as well', () => {
+    const m = boatModel('speedboat');
+    const skin = [...tris(m.painted), ...tris(m.fittings, 'bottom')];
+    for (const name of ['sheerStripe', 'bootStripe']) {
+      const r = leastProud(tris(m.fittings, name), skin);
+      expect(r.samples, name).toBeGreaterThan(500);
+      expect(r.least, `${name} least height off the skin, ${(r.least * 1000).toFixed(1)} mm`).toBeGreaterThanOrEqual(0.0005);
+    }
+  });
+
+  it('the moored cruiser: the same', () => {
+    const c = mooredBoatGeometry();
+    const skin = [...tris(c.painted), ...tris(c.fittings, 'bottom')];
+    for (const name of ['sheerStripe', 'bootStripe']) {
+      const r = leastProud(tris(c.fittings, name), skin);
+      expect(r.samples, name).toBeGreaterThan(500);
+      expect(r.least, `${name} least height off the skin, ${(r.least * 1000).toFixed(1)} mm`).toBeGreaterThanOrEqual(0.0005);
+    }
+  });
+});
+
 /** Every vertex normal of unit length and finite: a normal of no length shades as NaN, which the bloom spreads over the frame. */
 function badNormals(g: THREE.BufferGeometry): number {
   const n = g.getAttribute('normal');
