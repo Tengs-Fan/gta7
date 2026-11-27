@@ -129,11 +129,13 @@ describe('key bindings', () => {
       expect(inp.labels.label('KeyW')).toBe('I');
       expect(inp.labels.label('ShiftLeft')).toBe('Ctrl');
       const ctx = { labels: inp.labels };
-      const lines = [formatKeys('Press T to start a taxi job', 'kb', ctx), formatKeys('Press E to shop', 'kb', ctx), formatKeys('<kbd>Tab</kbd> phone', 'kb', ctx), formatKeys('<kbd>Shift</kbd> Sprint', 'kb', ctx)];
+      // Without the spans that keep a keycap on a line with its words.
+      const keys = (s: string) => formatKeys(s, 'kb', ctx).replace(/<span class="kw">([\s\S]*?)<\/span>/g, '$1');
+      const lines = [keys('Press T to start a taxi job'), keys('Press E to shop'), keys('<kbd>Tab</kbd> phone'), keys('<kbd>Shift</kbd> Sprint')];
       console.log(lines.join('\n'));
       expect(lines).toEqual(['Press <kbd>G</kbd> to start a taxi job', 'Press <kbd>C</kbd> to shop', '<kbd>B</kbd> phone', '<kbd>Ctrl</kbd> Sprint']);
       inp.keymap.set(DEFAULT_BINDINGS);
-      expect(formatKeys('Press T to start a taxi job', 'kb', ctx)).toBe('Press <kbd>T</kbd> to start a taxi job');
+      expect(keys('Press T to start a taxi job')).toBe('Press <kbd>T</kbd> to start a taxi job');
       expect(press('KeyW').player.moveZ).toBe(1);
     });
 

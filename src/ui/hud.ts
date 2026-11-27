@@ -33,6 +33,21 @@ interface BigMsg {
   duration: number;
 }
 
+/*
+ * What yields to what when several things want the screen, highest first. Each has its own place, so most of them
+ * share the screen; where they meet, the lower one waits (and comes back) rather than being dropped:
+ * 1. A mission's dialogue, then its objective: a line of dialogue holds the objective line at the bottom centre until
+ *    it is over (OBJECTIVE_RETURN), and a hint waits while a line is up. A title card (MISSION PASSED, WASTED) stands
+ *    above them; where it meets the top-left column and fits nowhere else, the column waits under it (fitTitle).
+ * 2. What the player can act on now: the prompt slot at the top left (a marker's prompt, the vehicle in reach, an offer
+ *    card), shown as soon as it applies, under the help box; and a message, which takes the help box at once.
+ * 3. A rule's one-time hint: queued (MAX_QUEUED_HINTS; a rule whose hint is refused asks again next frame) and shown in
+ *    the help box when no message, hint or line of dialogue is up; dropped only once what it explains is over.
+ * 4. Ambient text: the job key's offer ("Press T to start a street run") waits for the help box and any title card;
+ *    the district's name, the vehicle's and the radio station's flash in their own corners and fade; the keys line
+ *    fades once read.
+ */
+
 /** A message (sim or game news) shows at once; a hint (tutorial) waits for a quiet moment. */
 export type HelpKind = 'message' | 'hint';
 
@@ -88,6 +103,10 @@ const TOAST_FADE = 0.25;
 const COLUMN_GAP = 8;
 /** A title card stays centred in the window while the band beside the column on both sides is at least this wide (px). */
 const TITLE_MIN_BAND = 560;
+/** Where a title card's slot starts, as a share of the window's height (style.css .big::before: 24vh). */
+const TITLE_SLOT = 0.24;
+/** The gap (px) under a title card, above a subtitle (style.css .big bottom). */
+const TITLE_STACK_GAP = 12;
 
 /**
  * The radar's GPS route as drawn this frame: from the player's position (x, z) on along `route`, without the points he
@@ -123,8 +142,13 @@ const WEAPON_HIT: Readonly<Record<DamageKind, boolean>> = { bullet: true, melee:
 /** Hitmarker display time (s) for a hit and for a kill; the kill colour keeps its own time, whatever hits follow. */
 const HIT_TIME = 0.12;
 const KILL_TIME = 0.25;
-/** The subtitle's fade-out (style.css .subtitle transition, s): the prompt stays above it until it is gone. */
+/** The subtitle's fade-out (style.css .subtitle transition, s): the title card stays above it until it is gone. */
 const SUBTITLE_FADE = 0.25;
+/**
+ * A line of dialogue and the objective line share the bottom centre, the line first: the objective comes back this
+ * long (s) after the last line goes, longer than the pause between two lines of a conversation.
+ */
+const OBJECTIVE_RETURN = 0.6;
 /**
  * Within this distance (m) of where the GPS route leads, it is not drawn: the marker is in sight, and the route would only run out to the nearest junction and back.
  * The player's own waypoint is reached there, and cleared.
@@ -164,26 +188,27 @@ export class Hud {
    */
   private switchCar = -1;
   private switchState: LampSwitch = 'auto';
-  /** The title card's side padding as last written ('left right', '' for none; see fitTitle). */
+  /** The title card's side padding as last written ('left right', '' for none) and its top ('' for its own; see fitTitle). */
   private titleClear = '';
+  private titleTop = '';
   private lastHealth = 100;
   private fade: { startedAt: number; duration: number } | null = null;
   /** Hitmarker: seconds it stays up, seconds the kill colour has left, and the sim frame of the hits it shows (a shotgun's pellets are one hit). */
   private hitTimer = 0;
   private killTimer = 0;
   private hitFrame = -1;
-  /** Seconds a subtitle that went has left to fade out, and the window size its height was measured at (see raisePrompt). */
+  /** Seconds a subtitle that went has left to fade out. */
   private subtitleFade = 0;
-  private subtitleW = 0;
-  private subtitleH = 0;
+  /** Seconds the objective line is still held after the last line of dialogue went (see OBJECTIVE_RETURN). */
+  private afterLine = 0;
   /**
-   * What stands at the bottom centre changed (a subtitle, the prompt slot), and the window size and prompt
-   * state it was last measured with, for the title card to stay above it (see restack).
+   * The subtitle at the bottom centre changed, and the window size it was last measured at, for the title card to stay
+   * above it (see restack); stackTop is its top edge above the bottom of the window as measured (px, 0: none up).
    */
   private stackDirty = true;
   private stackW = 0;
   private stackH = 0;
-  private promptUp = false;
+  private stackTop = 0;
   /** Damage-direction arcs: seconds left and the world bearing (heading) of where the hit came from. */
   private readonly arcs: Array<{ el: HTMLElement; t: number; bearing: number }> = [];
   /** Police: seconds the dispatch line stays up, and the evade bar as last written ('' = hidden). */
@@ -247,8 +272,8 @@ export class Hud {
         <div class="stars hidden" data-el="stars">${STAR.repeat(5)}</div>
         <div class="status hidden" data-el="status"></div>
         <div class="evade hidden" data-el="evade"><i data-el="evadeFill"></i></div>
-        <div class="scanner" data-el="scanner"></div>
       </div>
+      <div class="scanner" data-el="scanner"><span>DISPATCH</span><b data-el="scannerText"></b></div>
       <div class="toasts"><div class="toast-prev" data-el="toast2"></div><div class="toast-prev" data-el="toast1"></div><div class="toast" data-el="toast"></div></div>
       </div>
       <div class="radar"><canvas width="220" height="220" data-el="radar"></canvas></div>
@@ -263,9 +288,8 @@ export class Hud {
         <div class="drive-meter"><i data-el="conditionFill"></i></div>
       </div>
       <div class="quick-controls" data-el="quickControls"></div>
-      <div class="help" data-el="help"></div>
+      <div class="hud-left" data-el="left"><div class="help" data-el="help"></div><div class="prompt hidden" data-el="prompt"></div></div>
       <div class="radio" data-el="radio"></div>
-      <div class="prompt hidden" data-el="prompt"></div>
       <div class="subtitle" data-el="subtitle"></div>
       <div class="objective" data-el="objective"></div>
       <div class="big" data-el="big"><div class="t" data-el="bigT"></div><div class="s" data-el="bigS"></div></div>
@@ -333,7 +357,7 @@ export class Hud {
         sub.classList.add('show');
         this.timers.subtitle = e.duration;
         this.subtitleFade = SUBTITLE_FADE;
-        this.raisePrompt();
+        this.stackDirty = true;
         // Dialogue takes the stage: a hint not read yet steps back and returns after it.
         if (this.helpCur?.kind === 'hint' && !this.helpCur.read) this.interruptHint();
       }),
@@ -383,7 +407,9 @@ export class Hud {
         this.bigQueue = this.bigQueue.filter((m) => m.text !== text);
         this.showBig({ text, sub: '', style: 'passed', duration: 6 });
         this.el.big!.classList.add('run-result', e.medal);
-        this.el.bigS!.innerHTML = `<strong class="result-clock">${formatRunTime(e.time)}</strong><span class="result-meta">${escapeHtml(course?.name ?? 'Street run')} · ${formatMoney(e.reward)}${e.personalBest ? ' · NEW PERSONAL BEST' : ''}</span>`;
+        // A medal already paid for earns nothing again: the line then names no prize rather than $0.
+        const meta = [escapeHtml(course?.name ?? 'Street run'), ...(e.reward > 0 ? [formatMoney(e.reward)] : []), ...(e.personalBest ? ['NEW PERSONAL BEST'] : [])].join(' · ');
+        this.el.bigS!.innerHTML = `<strong class="result-clock">${formatRunTime(e.time)}</strong><span class="result-meta">${meta}</span>`;
       }),
       // A mission starting (a retry above all) makes any MISSION FAILED still up or waiting old news.
       ev.on('missionStarted', (e) => {
@@ -423,7 +449,7 @@ export class Hud {
   }
 
   private showScanner(text: string): void {
-    this.el.scanner!.textContent = `DISPATCH: ${text}`;
+    this.el.scannerText!.textContent = text;
     this.el.scanner!.classList.add('show');
     this.scannerTimer = 4.5;
   }
@@ -557,8 +583,10 @@ export class Hud {
     this.hitFrame = -1;
     el.hitmarker!.classList.remove('show', 'kill', 'head');
     this.subtitleFade = 0;
-    this.lowerPrompt();
-    this.promptUp = false;
+    this.afterLine = 0;
+    this.stackDirty = true;
+    el.objective!.classList.remove('held');
+    this.setTitleTop('', false);
     for (const a of this.arcs) {
       a.t = 0;
       a.el.classList.remove('show');
@@ -683,48 +711,37 @@ export class Hud {
     cur.hint?.onRead?.();
   }
 
-  /** Takes the subtitle off when its time is up, and lets the prompt back down once it has faded out. */
+  /**
+   * Takes the subtitle off when its time is up. The objective line, which shares the bottom centre with it, stays held
+   * until the dialogue has been quiet for OBJECTIVE_RETURN, so it does not blink up between two lines.
+   */
   private updateSubtitle(dt: number): void {
     if (this.timers.subtitle > 0) {
-      // The window was resized under a line: its wrapped height changed.
-      if (typeof window !== 'undefined' && (window.innerWidth !== this.subtitleW || window.innerHeight !== this.subtitleH)) this.raisePrompt();
+      this.afterLine = OBJECTIVE_RETURN;
       return;
     }
+    if (this.afterLine > 0) this.afterLine -= dt;
     this.el.subtitle!.classList.remove('show');
     if (this.subtitleFade <= 0) return;
     this.subtitleFade -= dt;
-    if (this.subtitleFade <= 0) this.lowerPrompt();
+    if (this.subtitleFade <= 0) this.stackDirty = true;
+  }
+
+  /** A line of dialogue is up, or went less than OBJECTIVE_RETURN ago: it has the bottom centre. */
+  private get dialogue(): boolean {
+    return this.timers.subtitle > 0 || this.afterLine > 0;
+  }
+
+  /** The objective line is on screen: shown, and not held for a line of dialogue. */
+  private objectiveShown(): boolean {
+    const o = this.el.objective!;
+    return o.classList.contains('show') && !o.classList.contains('held');
   }
 
   /**
-   * Keeps the prompt slot (a prompt or a mission offer card) above a showing subtitle: a long line,
-   * wrapped to three lines or more, would otherwise grow up over it. style.css places the prompt by
-   * --sub-top, the subtitle's top edge above the bottom of the window.
-   */
-  private raisePrompt(): void {
-    if (typeof window === 'undefined') return;
-    this.subtitleW = window.innerWidth;
-    this.subtitleH = window.innerHeight;
-    const box = this.el.subtitle!.getBoundingClientRect();
-    // Not laid out (the HUD hidden): nothing to keep clear of.
-    const above = this.subtitleH > 0 && box.height > 0 ? Math.max(0, Math.round(this.subtitleH - box.top)) : 0;
-    this.root.style.setProperty('--sub-top', `${above}px`);
-    this.stackDirty = true;
-  }
-
-  /** The prompt slot back in its own place (no subtitle up). */
-  private lowerPrompt(): void {
-    this.subtitleW = 0;
-    this.subtitleH = 0;
-    this.root.style.setProperty('--sub-top', '0px');
-    this.stackDirty = true;
-  }
-
-  /**
-   * Keeps the title card above what stands at the bottom centre: a subtitle (up or fading out) and the
-   * prompt slot above it, whose top edges a long line, a narrow column or a short window raise. style.css
-   * places the card by --stack-top, the higher top edge above the bottom of the window. Measured only
-   * when one of them changes, or the window does.
+   * Keeps the title card above a subtitle at the bottom centre (up or fading out), whose top edge a long line, a narrow
+   * column or a short window raise. style.css places the card by --stack-top, that edge above the bottom of the window.
+   * Measured only when the line changes, or the window does.
    */
   private restack(): void {
     this.stackDirty = false;
@@ -733,12 +750,9 @@ export class Hud {
     this.stackW = window.innerWidth;
     this.stackH = h;
     let top = 0;
-    const raise = (e: HTMLElement) => {
-      const box = e.getBoundingClientRect();
-      if (h > 0 && box.height > 0) top = Math.max(top, Math.round(h - box.top));
-    };
-    if (this.subtitleW > 0) raise(this.el.subtitle!);
-    if (this.promptUp) raise(this.el.prompt!);
+    const box = this.el.subtitle!.getBoundingClientRect();
+    if ((this.timers.subtitle > 0 || this.subtitleFade > 0) && h > 0 && box.height > 0) top = Math.max(0, Math.round(h - box.top));
+    this.stackTop = top;
     this.root.style.setProperty('--stack-top', `${top}px`);
   }
 
@@ -822,24 +836,64 @@ export class Hud {
   }
 
   /**
-   * A title card is centred across the window, but where the top-right column (the cluster and its toasts) reaches down
-   * beside it, it keeps to the band clear of the column: centred still while the band either side is wide enough
-   * (TITLE_MIN_BAND), otherwise in the part of the window left of the column. style.css pads the card by --title-clear
-   * (and --title-left when centred).
+   * A title card stands centred across the window in the slot style.css gives it (.big::before: 24% down, above the
+   * player's head, which is at about 43% at either camera distance), unless one of the two columns at the top reaches
+   * down beside it:
+   * - the top-right column (the cluster, the dispatch line, which may reach further left than the cluster, and the
+   *   toasts): the card keeps to the band clear of it, centred still while the band either side is wide enough
+   *   (TITLE_MIN_BAND), otherwise in the part of the window left of it;
+   * - the top-left column (a message, the prompt or an offer card): the card keeps to a band clear of both columns,
+   *   centred if the title fits in it, else in the band between them; if the title does not fit beside the column it
+   *   goes below it (--title-top) where it still fits above a subtitle, and if not even there the column steps aside
+   *   ('yield') while the card is up.
+   * Every choice is made against the slot the card has without them and the title's width on one line, so none of them
+   * undoes itself the next frame. style.css pads the card by --title-left and --title-clear.
    */
   private fitTitle(): void {
-    // A card fading out keeps its place: the next one is measured on its first frame.
-    if (!this.bigCur) return;
-    const col = this.el.column!.getBoundingClientRect();
+    // A card fading out keeps its place: the next one is measured on its first frame. The column it hid comes back.
+    if (!this.bigCur) {
+      this.setTitleTop('', false);
+      return;
+    }
+    let col = this.el.column!.getBoundingClientRect();
+    if (this.el.scanner!.classList.contains('show')) {
+      const sc = this.el.scanner!.getBoundingClientRect();
+      if (sc.height > 0 && sc.left < col.left) col = { left: sc.left, top: col.top, width: col.left + col.width - sc.left, height: col.height } as DOMRect;
+    }
     const t = this.el.bigT!.getBoundingClientRect();
+    const s = this.el.bigS!.getBoundingClientRect();
+    const left = this.el.left!.getBoundingClientRect();
     const root = this.root.getBoundingClientRect();
     const w = root.width;
-    let clear = '';
-    if (col.height > 0 && t.height > 0 && w > 0 && col.top + col.height + COLUMN_GAP > t.top) {
-      const right = Math.max(0, Math.ceil(root.left + w - col.left + COLUMN_GAP));
-      clear = w - 2 * right >= TITLE_MIN_BAND ? `${right}px ${right}px` : `0px ${right}px`;
+    const h = root.height;
+    if (!(t.height > 0 && w > 0 && h > 0)) return;
+    const block = (s.height > 0 ? s.top + s.height : t.top + t.height) - t.top;
+    const floor = h - this.stackTop - TITLE_STACK_GAP;
+    const slot = Math.max(64, Math.min(TITLE_SLOT * h, h - 290, floor - block));
+    const right = col.height > 0 && col.top + col.height + COLUMN_GAP > slot ? Math.max(0, Math.ceil(root.left + w - col.left + COLUMN_GAP)) : 0;
+    const below = left.top + left.height + COLUMN_GAP;
+    const leftPad = left.height > 0 && below > slot ? Math.max(0, Math.ceil(left.left + left.width + COLUMN_GAP - root.left)) : 0;
+    const besideRight = !right ? '' : w - 2 * right >= TITLE_MIN_BAND ? `${right}px ${right}px` : `0px ${right}px`;
+    let clear = besideRight;
+    let top = '';
+    let step = false;
+    if (leftPad) {
+      const both = Math.max(leftPad, right);
+      if (w - 2 * both >= Math.max(t.width, TITLE_MIN_BAND)) clear = `${both}px ${both}px`;
+      else if (w - leftPad - right >= t.width) clear = `${leftPad}px ${right}px`;
+      else if (below + block <= floor) top = `${Math.ceil(below)}px`;
+      else step = true;
     }
     this.setTitleClear(clear);
+    this.setTitleTop(top, step);
+  }
+
+  private setTitleTop(top: string, step: boolean): void {
+    if (top !== this.titleTop) {
+      this.titleTop = top;
+      this.el.big!.style.setProperty('--title-top', top || '0px');
+    }
+    if (step !== this.el.left!.classList.contains('yield')) this.el.left!.classList.toggle('yield', step);
   }
 
   private setTitleClear(clear: string): void {
@@ -885,12 +939,24 @@ export class Hud {
     this.el.bigS!.innerHTML = formatKeys(escapeHtml(m.sub), this.device, { labels: this.keys, inVehicle: this.bigInVehicle });
   }
 
+  /**
+   * The column at the top left, under the district's name: the help box, the prompt slot under it, and what a widget
+   * adds after them (the incoming call). It stands clear of the player and his vehicle at either camera distance.
+   */
+  get messageColumn(): HTMLElement {
+    return this.el.left!;
+  }
+
   setVisible(v: boolean): void {
     this.visible = v;
     this.root.classList.toggle('hidden', !v);
   }
 
-  update(dt: number, sim: ViewState, camYaw: number, aiming: boolean, prompt: string | null, time: number): void {
+  /**
+   * One frame. `prompt` is what stands where he is (a marker, a vehicle in reach); `jobPrompt` the job key's offer in his
+   * vehicle ("Press T to start a street run"), which shows only while no message, hint, prompt or title card is up.
+   */
+  update(dt: number, sim: ViewState, camYaw: number, aiming: boolean, prompt: string | null, time: number, jobPrompt: string | null = null): void {
     if (!this.visible) return;
     const p = this.me(sim).character;
     const prog = this.me(sim).progress;
@@ -910,9 +976,11 @@ export class Hud {
 
     // Timed elements. The controls line's time runs only while the player can read it: no menu over the game, and
     // nothing else talking (a line of dialogue, the help box, the next-step line), as at the start of a game.
+    // The objective line's time runs only while it is not held for dialogue.
     const nextLine = el.objective!.classList.contains('next') && this.timers.objective > 0;
     const reading = !this.menuOpen && this.timers.subtitle <= 0 && !this.helpCur && !nextLine;
-    for (const k of Object.keys(this.timers) as Array<keyof typeof this.timers>) if (this.timers[k] > 0 && (k !== 'controls' || reading)) this.timers[k] -= dt;
+    const held = this.dialogue;
+    for (const k of Object.keys(this.timers) as Array<keyof typeof this.timers>) if (this.timers[k] > 0 && (k !== 'controls' || reading) && (k !== 'objective' || !held)) this.timers[k] -= dt;
     this.updateHelp(dt);
     this.updateSubtitle(dt);
     if (this.timers.zone <= 0) el.zone!.classList.remove('show');
@@ -926,7 +994,7 @@ export class Hud {
     if (racing) {
       this.timers.objective = 0;
       el.objective!.classList.remove('show');
-    } else if (objText && this.timers.objective <= 0 && this.timers.subtitle <= 0) {
+    } else if (objText && this.timers.objective <= 0) {
       el.objective!.textContent = objText;
       el.objective!.classList.add('show');
     } else if (!objText && this.timers.objective <= 0) el.objective!.classList.remove('show');
@@ -941,6 +1009,9 @@ export class Hud {
       this.showBig(this.bigQueue.shift()!);
     }
     this.updateNextStep(sim);
+    // Dialogue has the bottom centre: the objective line (a mission's, or the next-step line) steps aside while a line
+    // is up and comes back after it.
+    el.objective!.classList.toggle('held', this.dialogue);
 
     // Status cluster.
     const clock = sim.clock.label();
@@ -1016,25 +1087,24 @@ export class Hud {
     this.updatePolice(dt, sim);
     this.updateToasts(dt);
 
-    // The district's name comes up at the top left as he enters it, and on the first frame of a game.
+    // The district's name comes up at the top left as he enters it, and on the first frame of a game. On an AzuraLink
+    // ride he waits at the far station: its district comes up as he gets there, not as the ride starts.
     const pos = this.me(sim).pos();
     const zone = sim.world.zoneName(pos.x, pos.z);
-    if (zone !== this.shown.zone) {
+    if (zone !== this.shown.zone && !monorailRide(sim, this.me(sim))) {
       this.shown.zone = zone;
       el.district!.textContent = zone;
       el.place!.classList.add('show');
       this.timers.district = DISTRICT_SECONDS;
     }
 
-    // Prompt + crosshair.
-    if (prompt) {
-      this.renderPrompt(sim, prompt);
+    // The prompt slot, under the help box at the top left: what stands where he is, else the job key's offer, the
+    // quietest thing on screen, which waits for any message, hint or title card to go.
+    const shownPrompt = prompt ?? (jobPrompt && !this.helpCur && !this.bigCur && this.bigQueue.length === 0 ? jobPrompt : null);
+    if (shownPrompt) {
+      this.renderPrompt(sim, shownPrompt);
       el.prompt!.classList.remove('hidden');
     } else el.prompt!.classList.add('hidden');
-    if (!!prompt !== this.promptUp) {
-      this.promptUp = !!prompt;
-      this.stackDirty = true;
-    }
     if (this.stackDirty || (typeof window !== 'undefined' && (window.innerWidth !== this.stackW || window.innerHeight !== this.stackH))) this.restack();
     // A reticle whenever a gun is out on foot: small and faint for hip fire, full while aiming (`aiming` is the aim button),
     // red while the muzzle is inside a wall (the shot would only hit that wall).
@@ -1070,14 +1140,16 @@ export class Hud {
     const name = gate ? turn === 'finish' ? 'Finish line' : turn === 'left' ? 'Turn left' : turn === 'right' ? 'Turn right' : 'Straight ahead' : this.waypoint ? 'Your waypoint' : objective?.label || (offer ? contactById(offer.giver).name : active?.def.title || 'Objective');
     const label = race ? turn === 'finish' ? 'FINAL GATE' : `GATE ${race.checkpoint + 1} / ${race.course.checkpoints.length}` : this.waypoint ? 'WAYPOINT' : active ? 'MISSION ROUTE' : sim.activities.busy ? 'ACTIVITY ROUTE' : 'NEXT CONTACT';
     // The contact who has work is a standing suggestion, not a task: the card says it quietly, and not at all while
-    // a new player's next-step line says it across the screen.
+    // a new player's next-step line says it across the screen, or while he stands on the contact's marker, whose offer
+    // card says it.
     const contact = label === 'NEXT CONTACT';
     const o = el.objective!;
     el.navigation!.classList.toggle('quiet', contact);
-    if (contact && o.classList.contains('next') && o.classList.contains('show')) el.navigation!.classList.add('hidden');
+    const offerCard = el.prompt!.classList.contains('card') && !el.prompt!.classList.contains('hidden');
+    if (contact && ((o.classList.contains('next') && this.objectiveShown()) || offerCard)) el.navigation!.classList.add('hidden');
     // On a mission or a job, a line at the bottom that names the place already ("Drive it into Lou's garage") leaves the
     // card only the way and the distance; one that does not ("Lose the tail", the Buyer) leaves the card the name.
-    const step = !race && !this.waypoint && (!!active || sim.activities.busy) && o.classList.contains('show') && !o.classList.contains('next');
+    const step = !race && !this.waypoint && (!!active || sim.activities.busy) && this.objectiveShown() && !o.classList.contains('next');
     el.navigation!.classList.toggle('unnamed', step && !!objective?.label && (o.textContent ?? '').toLowerCase().includes(objective.label.toLowerCase()));
     const detail = gate ? gate.label.split(' · ').slice(1).join(' · ') || race!.course.name : '';
     const text = `${label}:${name}:${detail}`;
@@ -1130,14 +1202,15 @@ export class Hud {
       el.drive!.classList.toggle('damaged', condition < 0.3);
       el.conditionLabel!.textContent = condition < 0.3 ? 'CRITICAL DAMAGE' : 'CONDITION';
     }
-    // A boat has no handbrake. On AzuraLink his control is locked: F only skips the ride. A swimmer cannot sprint or
-    // get into a car (a boat beside him has its own prompt).
+    // A boat has no handbrake. A passenger (a cab's fare) can only get out. On AzuraLink his control is locked: F only
+    // skips the ride. A swimmer cannot sprint or get into a car (a boat beside him has its own prompt).
     const boat = v?.spec.class === 'boat';
+    const driving = !!v && v.driver === this.me(sim).character;
     const riding = !!monorailRide(sim, this.me(sim));
     const swimming = this.me(sim).character.state === 'swimming';
     // The line is a reminder for the moment the controls change: it fades once read, except on a train ride, where F is the one thing to do.
     el.quickControls!.classList.toggle('faded', this.timers.controls <= 0 && !riding);
-    const mode = `${this.device}:${inVehicle}:${boat}:${riding}:${this.keys.keymap.version}`;
+    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${this.keys.keymap.version}`;
     const shownLine = `${mode}:${swimming}`;
     if (shownLine === this.controlLine) return;
     this.controlLine = shownLine;
@@ -1149,8 +1222,10 @@ export class Hud {
     }
     const line = riding
       ? '<span><kbd>F</kbd> Skip ride</span>'
-      : inVehicle
+      : driving
       ? `<span>${this.device === 'pad' ? `${padGlyph('rt')} / ${padGlyph('lt')}` : '<kbd>W</kbd><kbd>S</kbd>'} Drive</span>${boat ? '' : '<span><kbd>Space</kbd> Handbrake</span>'}<span><kbd>F</kbd> Exit</span>`
+      : inVehicle
+      ? '<span><kbd>F</kbd> Exit</span>'
       : swimming
       ? ''
       : '<span><kbd>Shift</kbd> Sprint</span><span><kbd>F</kbd> Enter car</span>';
@@ -1210,15 +1285,15 @@ export class Hud {
     if (html !== this.promptHtml) {
       this.promptHtml = html;
       el.innerHTML = html;
-      this.stackDirty = true;
     }
   }
 
   /**
-   * Tells a new player, who has passed no mission yet, where the story starts ('Mama Lou has work: follow the route to
-   * the L on your radar') for a few seconds, once no title card is up, unless a mission or a side job is running by
-   * then or the player stands on that contact's marker. A player who has passed one knows the way: the card over the
-   * radar names the contact on its own, and a contact with new work calls.
+   * Tells a new player, who has passed no mission yet, where the story starts ('Mama Lou has work: find the L on your
+   * radar') for a few seconds, once no title card is up. A mission or a side job running by then (a street run started
+   * from the title) keeps it waiting until it ends; it is dropped if he has passed a mission by then or stands on that
+   * contact's marker. A player who has passed one knows the way: the card over the radar names the contact on its own,
+   * and a contact with new work calls. The line does not mention the route: within ROUTE_NEAR of the marker none is drawn.
    */
   showNextStep(sim: ViewState): void {
     if (this.me(sim).progress.missionsDone.length > 0) return;
@@ -1247,16 +1322,17 @@ export class Hud {
       }
       return;
     }
-    // Resume/respawn may request a next step during the retry window. Keep it pending
-    // until the immediate retry (or its lose-the-cops instruction) is no longer offered.
-    if (!this.nextPending || retry || this.bigCur || this.bigQueue.length > 0) return;
+    // A respawn may ask for the line during the retry window: it waits until the immediate retry (or its lose-the-cops
+    // instruction) is no longer offered, and through a mission or a job.
+    if (!this.nextPending || busy || retry || this.bigCur || this.bigQueue.length > 0) return;
     this.nextPending = false;
+    if (this.me(sim).progress.missionsDone.length > 0) return;
     // The contact the card and the route lead to.
-    const d = busy ? undefined : this.routedOffer(sim);
+    const d = this.routedOffer(sim);
     // Already on that marker (Wheels hands over at Lou's): the card says it.
     if (!d || this.onNextMarker(sim)) return;
     const c = contactById(d.giver);
-    o.textContent = `${c.name} has work: follow the route to the ${c.mapLabel} on your radar`;
+    o.textContent = `${c.name} has work: find the ${c.mapLabel} on your radar`;
     o.classList.add('show', 'next');
     this.timers.objective = NEXT_STEP_SECONDS;
   }

@@ -78,12 +78,33 @@ function keyGlyph(key: string, device: InputDevice, ctx: GlyphContext): string {
  * once, on text that still names the QWERTY bindings: its output must not be converted again.
  */
 export function formatKeys(html: string, device: InputDevice, ctx: GlyphContext = {}): string {
-  return html.replace(PATTERN, (m, kbd?: string, press?: string, pressed?: string, paren?: string, side?: string) => {
+  const out = html.replace(PATTERN, (m, kbd?: string, press?: string, pressed?: string, paren?: string, side?: string) => {
     if (kbd) return keyGlyph(kbd, device, ctx);
     if (press && pressed) return `${press} ${keyGlyph(pressed, device, ctx)}`;
     if (paren) return keyGlyph(paren, device, ctx);
     // Mouse buttons read fine as words on a keyboard; a pad player needs the trigger instead.
     if (side && device === 'pad') return keyGlyph(/^l/i.test(side) ? 'LMB' : 'RMB', device, ctx);
+    return m;
+  });
+  return keepKeysWithWords(out);
+}
+
+/**
+ * A run of keycaps, the word before it and what follows it: punctuation right after it, or a space and the next word.
+ * Keycaps are whole elements (a pad's D-pad holds an svg, never another kbd).
+ */
+const KEY_RUN = /(?:([^\s<>]+) )?((?:<kbd\b[^>]*>[\s\S]*?<\/kbd>)+)([.,;:!?)]*)(?: ([^\s<]+))?/g;
+
+/**
+ * Keeps each keycap on a line with the words it belongs to (style.css .kw does not break inside): with the next word
+ * when one follows ("R reloads", "Press E to"), else with the word before it and its punctuation ("ride with F.").
+ * A wrapped line had left "R" at the end of one sentence and "reloads." on the next line.
+ */
+export function keepKeysWithWords(html: string): string {
+  return html.replace(KEY_RUN, (m, before: string | undefined, keys: string, punct: string, next: string | undefined) => {
+    const lead = before ? `${before} ` : '';
+    if (!punct && next) return `${lead}<span class="kw">${keys} ${next}</span>`;
+    if (punct || before) return `<span class="kw">${lead}${keys}${punct}</span>${next ? ` ${next}` : ''}`;
     return m;
   });
 }
