@@ -476,6 +476,21 @@ describe('casings', () => {
     expect(f2.casings.probe().length).toBe(0);
   });
 
+  it('a shot more than 30 m from the camera throws no case', () => {
+    const fx = new Effects();
+    fx.bindWorld(flat);
+    const c = new Character(1, 'civilian', 0, 0, 0, { ...LOOK });
+    fx.trackGuns(() => gunAt);
+    fx.update(DT, 0, new THREE.Vector3(0, 2, 40));
+    fx.muzzleFlash(0, 1.4, 0.5, 0.3, { dx: 0, dy: 0, dz: 1, shooter: c, weapon: 'pistol' });
+    for (let t = 0; t < 0.3; t += DT) fx.update(DT, t, new THREE.Vector3(0, 2, 40));
+    expect(fx.casings.probe().length).toBe(0);
+    fx.update(DT, 0.4, new THREE.Vector3(0, 2, 5));
+    fx.muzzleFlash(0, 1.4, 0.5, 0.3, { dx: 0, dy: 0, dz: 1, shooter: c, weapon: 'pistol' });
+    for (let t = 0; t < 0.3; t += DT) fx.update(DT, t, new THREE.Vector3(0, 2, 5));
+    expect(fx.casings.probe().length).toBe(1);
+  });
+
   it('a case is a sound mesh: every normal of unit length', () => {
     const fx = new Effects();
     const n = fx.casings.mesh.geometry.getAttribute('normal');
