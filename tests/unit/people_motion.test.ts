@@ -518,6 +518,26 @@ describe('planted feet stay where they are planted', () => {
     }
   });
 
+  it('posed again after frames unposed (off screen, he ran on meanwhile), his feet are set under him, not where he left them', () => {
+    for (const gap of [2, 5, 40]) {
+      const c = person(4);
+      const other = person(9);
+      other.pos.x = 5;
+      const cv = new CrowdView();
+      settleAt(c, cv, 4.3, 60, 1);
+      // The crowd goes on drawing someone else while he is not posed.
+      for (let f = 0; f < gap; f++) {
+        for (let k = 0; k < 4; k++) stepCharacter(c, 1 / 240, flat);
+        cv.sync([other], 0, 0, 1 / 60);
+      }
+      const r = footMotion(c, cv, 60, 30);
+      const label = `${gap} frames unposed`;
+      expect(r.miss, label).toBeLessThan(1e-4);
+      expect(r.edge, label).toBeLessThan(0.001);
+      for (let i = 0; i < 2; i++) expect(Math.hypot(...((p) => [p.x, p.z])(local(c, origin(matrixAt(parts(cv).shoe!, i))))), label).toBeLessThan(0.8);
+    }
+  });
+
   it('the gait phase a client is sent, wrapped into 0 .. 2 pi and corrected by hundredths, is no new stride', () => {
     const c = person(3);
     const cv = new CrowdView();

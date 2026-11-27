@@ -63,6 +63,8 @@ const HOLD_FAR = 1.5;
  */
 const HOLD_JUMP = 0.5;
 const PHASE_BACK = 0.3;
+/** Posed again after more than this many frames, his feet are set again: someone posed every other frame keeps them. */
+const HOLD_GAP = 3;
 /** Feet stand on the ground under them (a kerb, a slope) within this distance of the camera (m). */
 const FEET_NEAR = 40;
 /** How fast the stance and the lean into turns come back after he puts a gun away (1/s). */
@@ -1281,13 +1283,15 @@ export class CrowdView {
     const hipY = t.y - drop;
     const blend = walk < 0.999 || anim.air > 0.001 || drop > 0 || step > 0;
     const feet = anim.feet;
-    // Set again where the gait has them: first drawn, up again, put back in his stride (a correction from the server), or
-    // moved further than he could go (a teleport, a correction of more than a step).
+    // Set again where the gait has them: first drawn, up again, posed again after he went unposed for a while (off
+    // screen, he walked on meanwhile), put back in his stride (a correction from the server), or moved further than he
+    // could go (a teleport, a correction of more than a step).
     const turned = wrapAngle(c.animPhase - anim.raw);
+    const gap = this.frame - anim.held;
     const mx = c.pos.x - anim.px;
     const mz = c.pos.z - anim.pz;
-    const moved = Math.sqrt(mx * mx + mz * mz) - Math.max(c.speed, anim.speed) * dt;
-    const fresh = anim.held !== this.frame - 1 || turned < -PHASE_BACK || moved > HOLD_JUMP;
+    const moved = Math.sqrt(mx * mx + mz * mz) - Math.max(c.speed, anim.speed) * dt * gap;
+    const fresh = anim.held < 0 || gap > HOLD_GAP || turned < -PHASE_BACK || moved > HOLD_JUMP;
     const phase = fresh ? c.animPhase : anim.phase + turned;
     anim.raw = c.animPhase;
     anim.px = c.pos.x;
