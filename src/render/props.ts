@@ -31,7 +31,7 @@ import { CORN_H, cornGeometry, cornTexture, headstoneGeometry, HEADSTONE_SHAPES,
 import { speakerGeometry } from './country/driveIn';
 import { applesGeometry, baleTexture, COW_NECK, cowGeometry, cowTexture, farmFenceGeometry, propaneGeometry, scarecrowGeometry } from './country/farmModels';
 import { roadsideAtlas, roadsideGeometry } from './country/roadside';
-import { PINE_H, pineGeometry } from './country/pineModels';
+import { PINE_H, patchPine, pineDepthMaterial, pineGeometry } from './country/pineModels';
 import { stopSignGeometry } from './country/stopSign';
 import { pumpGeometry } from './country/town';
 
@@ -1123,6 +1123,8 @@ export class PropsView {
       occ.call(mat, shader, renderer);
     };
     mat.customProgramCacheKey = () => 'gta7-pine';
+    patchPine(mat);
+    const depth = pineDepthMaterial();
     const tint = new THREE.Color();
     // In cells of half the usual side: a batch is drawn whole (the camera's frustum and the sun's shadow take the batch or leave
     // it) and a pine is a hundred triangles, so the forest's batches are kept to a few hundred pines.
@@ -1139,6 +1141,7 @@ export class PropsView {
       this.makeInstanced(geo, mat, cell, PropsView.standard, {
         color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.37 + rng.range(-0.04, 0.03), rng.range(0.3, 0.5), rng.range(0.4, 0.52)), 0.3),
         chunked: true,
+        depth,
       });
     }
   }

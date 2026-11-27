@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
 import { lakeLamps } from '../../src/render/country/lake';
-import { PINE_H, pineGeometry } from '../../src/render/country/pineModels';
+import { PINE_H, pineAge, pineGeometry } from '../../src/render/country/pineModels';
 import { PropsView } from '../../src/render/props';
 import { FLOWER_RING } from '../../src/render/quality';
 import { HARDWARE_CHUNK_SIZE } from '../../src/render/spatial';
@@ -43,6 +43,54 @@ describe('the pine', () => {
     expect(g.userData.parts.filter((p: string) => p === 'needles').length).toBe(7);
     expect(tris(g)).toBeLessThan(120);
     expect(tris(g)).toBeGreaterThan(60);
+  });
+
+  it('lights every vertex by a unit normal, and colours its needles from dark by the trunk to light at the tips', () => {
+    const g = pineGeometry();
+    const n = g.getAttribute('normal');
+    const c = g.getAttribute('color');
+    const part = g.getAttribute('aPine');
+    for (let i = 0; i < n.count; i++) {
+      const l = Math.hypot(n.getX(i), n.getY(i), n.getZ(i));
+      expect(Number.isFinite(l) && Math.abs(l - 1) < 1e-5, `vertex ${i}`).toBe(true);
+    }
+    let tips = 0;
+    let inner = 0;
+    let nt = 0;
+    let ni = 0;
+    for (let i = 0; i < c.count; i++) {
+      if (part.getX(i) !== 1) continue;
+      const y = c.getX(i) * 0.2126 + c.getY(i) * 0.7152 + c.getZ(i) * 0.0722;
+      if (part.getZ(i) === 1) (tips += y), nt++;
+      else (inner += y), ni++;
+    }
+    expect(tips / nt).toBeGreaterThan(1.6 * (inner / ni));
+    // Within the pines' triangle budget on every tier: the same model draws on all of them.
+    expect(tris(g)).toBeLessThanOrEqual(110);
+  });
+
+  it('grows each tree its own age by a hash of its place: young ones full to the ground, old ones over a long bare trunk with dead branches', () => {
+    const pines = W.layout.props.filter((p) => p.kind === 'pine');
+    const ages = pines.map((p) => pineAge(p.x, p.z));
+    const share = (f: (a: (typeof ages)[number]) => boolean) => ages.filter(f).length / ages.length;
+    // Four ages in about even shares, so a wood is not one tree repeated.
+    for (const [lo, hi] of [[0, 0.25], [0.25, 0.5], [0.5, 0.75], [0.75, 1]] as const) expect(share((a) => a.age >= lo && a.age < hi), `${lo}`).toBeGreaterThan(0.2);
+    expect(share((a) => a.base < 1)).toBeGreaterThan(0.15);
+    expect(share((a) => a.base > 2.5)).toBeGreaterThan(0.15);
+    expect(share((a) => a.dead)).toBeGreaterThan(0.4);
+    // The shader's shape is chained on the pines' material and their shadow.
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE);
+    let batch: THREE.InstancedMesh | null = null;
+    props.group.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh && o.geometry.name === 'pine') batch = o;
+    });
+    const m = batch! as THREE.InstancedMesh;
+    for (const mat of [m.material as THREE.Material, m.customDepthMaterial!]) {
+      const shader = { uniforms: {} as Record<string, THREE.IUniform>, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader, defines: {} };
+      mat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+      expect(shader.vertexShader).toContain('PineShape ps = pineShape();');
+      expect(shader.vertexShader).toContain('mix( 0.6, 3.4, age * age )');
+    }
   });
 
   it('is instanced one batch to a half cell, so a batch the frustum or the sun\'s shadow takes is a few hundred pines, each pine its tint', () => {
