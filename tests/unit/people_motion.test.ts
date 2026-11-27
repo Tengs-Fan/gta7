@@ -262,40 +262,333 @@ describe('walking and running', () => {
   });
 });
 
-describe('setting off and stopping', () => {
-  it.each([0, 0.13, 0.27])('stopping from a walk %f s into a stride, one foot steps into his stance and the other stays down', (at) => {
+/** The shoe's sole corners on the ground (within 1 mm), and how far the edge it stands on moves from one frame to the next. */
+interface FootMotion {
+  /** The most a contact edge on the ground moves in one frame (m), over both feet. */
+  edge: number;
+  /** Per foot: summed edge motion on the ground (m), and summed motion while its sole is under 5 mm up (m). */
+  slid: [number, number];
+  low: [number, number];
+  /** Per foot: how many times its sole left the ground (rose over 1 cm), and whether both soles were up at once at a walk. */
+  lifts: [number, number];
+  bothUp: number;
+  /** The most a planted foot (the drawn ankle against its target) was out of the leg's reach (m). */
+  miss: number;
+  /** The lowest sole below the ground (m). */
+  sink: number;
+}
+
+/** Runs `c` for `frames` frames of 1/fps s (the simulation in 240 Hz steps), `each(f)` before each, measuring its feet. */
+function footMotion(c: Character, cv: CrowdView, fps: number, frames: number, each: (f: number) => void = () => {}): FootMotion {
+  const dt = 1 / fps;
+  const sub = Math.max(1, Math.round(dt * 240));
+  const r: FootMotion = { edge: 0, slid: [0, 0], low: [0, 0], lifts: [0, 0], bothUp: 0, miss: 0, sink: 0 };
+  let last: THREE.Vector3[][] | null = null;
+  const up = [false, false];
+  for (let f = 0; f < frames; f++) {
+    each(f);
+    for (let k = 0; k < sub; k++) stepCharacter(c, dt / sub, flat);
+    cv.sync([c], c.pos.x, c.pos.z, dt);
+    const corners = [0, 1].map((i) => SOLE.map((q) => q.clone().applyMatrix4(matrixAt(parts(cv).shoe!, i))));
+    const feet = (cv as unknown as { lie: Map<number, { feet: Array<{ down: boolean }> }> }).lie.get(c.id)!.feet;
+    const legs = (cv as unknown as { gaitOut: { legs: Array<{ foot: THREE.Vector3Like; ankle: THREE.Vector3Like }> } }).gaitOut.legs;
+    for (let i = 0; i < 2; i++) {
+      const lo = Math.min(...corners[i]!.map((q) => q.y));
+      r.sink = Math.min(r.sink, lo);
+      if (lo > 0.01 && !up[i]) r.lifts[i]++;
+      up[i] = lo > 0.01;
+      if (feet[i]!.down) r.miss = Math.max(r.miss, new THREE.Vector3().copy(legs[i]!.ankle).distanceTo(new THREE.Vector3().copy(legs[i]!.foot)));
+      if (!last) continue;
+      let least = Infinity;
+      let near = Infinity;
+      for (let k = 0; k < 4; k++) {
+        const a = corners[i]![k]!;
+        const b = last[i]![k]!;
+        const d = Math.hypot(a.x - b.x, a.z - b.z);
+        if (a.y < 0.001 && b.y < 0.001) least = Math.min(least, d);
+        if (a.y < 0.005 && b.y < 0.005) near = Math.min(near, d);
+      }
+      if (least < Infinity) {
+        r.edge = Math.max(r.edge, least);
+        r.slid[i] += least;
+      }
+      if (near < Infinity) r.low[i] += near;
+    }
+    if (up[0] && up[1]) r.bothUp++;
+    last = corners;
+  }
+  return r;
+}
+
+/** Brings `c` to a steady `speed` straight ahead at `fps` (a gun in hand, aiming, for an aimed pace). */
+function settleAt(c: Character, cv: CrowdView, speed: number, fps: number, seconds: number): void {
+  c.moveX = Math.sin(c.heading);
+  c.moveZ = Math.cos(c.heading);
+  c.moveSpeed = speed;
+  footMotion(c, cv, fps, Math.round(seconds * fps));
+}
+
+describe('planted feet stay where they are planted', () => {
+  // The player presses aim at a jog (4.3 to the 2.8 m/s aimed walk), a pedestrian dodges a car from a walk (1.45 to a
+  // 5.4 m/s dash), people stop from a jog and a sprint and set off to a walk, a jog and a sprint. The simulation changes
+  // speed at 30 m/s2, through the duty factor's fall from 0.55 to 0.36 between 2.8 and 3.3 m/s within a frame or two.
+  // (Before the feet were held: a planted foot skidded 20 to 29 cm in the aim, 20 to 26 cm in the dodge, 55 to 72 cm
+  // stopping and 22 to 35 cm setting off, up to 23 cm in one frame.)
+  const SCENES = [
+    ['aim pressed at a jog', 4.3, 2.8, true],
+    ['a dodge from a walk', 1.45, 5.4, false],
+    ['a stop from 4.3 m/s', 4.3, 0, false],
+    ['a stop from 7.4 m/s', 7.4, 0, false],
+    ['setting off to a walk', 0, 1.45, false],
+    ['setting off to a jog', 0, 4.3, false],
+    ['setting off to a sprint', 0, 7.4, false],
+  ] as const;
+  it.each(SCENES)('through %s a planted foot’s edge on the ground moves under a millimetre a frame, at 30, 60 and 144 Hz', (_name, from, to, aim) => {
+    for (const fps of [30, 60, 144]) {
+      for (const id of [1, 2, 3]) {
+        const c = person(id);
+        const cv = new CrowdView();
+        if (aim) {
+          c.inventory.give('pistol', 30);
+          c.inventory.current = 'pistol';
+        }
+        settleAt(c, cv, from, fps, 1 + id * 0.07);
+        const r = footMotion(c, cv, fps, Math.round(fps * 1.2), (f) => {
+          if (f === 0) {
+            c.moveSpeed = to;
+            c.aiming = aim;
+            c.aimYaw = c.heading;
+          }
+        });
+        const label = `${fps} Hz, id ${id}`;
+        expect(r.edge, label).toBeLessThan(0.001);
+        // Nor does a foot creep along just over the ground.
+        expect(r.low[0] + r.low[1], label).toBeLessThan(0.01);
+        expect(r.miss, label).toBeLessThan(1e-4);
+        expect(r.sink, label).toBeGreaterThan(-0.005);
+      }
+    }
+  });
+
+  it('running steadily, no planted foot moves, sinks or is out of the leg’s reach, at a jog and a sprint', () => {
+    for (const speed of [4.3, 7.4]) {
+      for (const fps of [30, 60, 144]) {
+        const c = person(2);
+        const cv = new CrowdView();
+        settleAt(c, cv, speed, fps, 1);
+        const r = footMotion(c, cv, fps, fps * 2);
+        const label = `${speed} m/s, ${fps} Hz`;
+        expect(r.edge, label).toBeLessThan(0.0005);
+        expect(r.miss, label).toBeLessThan(1e-4);
+        expect(r.sink, label).toBeGreaterThan(-0.001);
+      }
+    }
+  });
+
+  it.each([0, 0.13, 0.27])('stopping from a walk %f s into a stride, his feet come to his stance one step at a time and never slide', (at) => {
     const c = person(1);
     const cv = new CrowdView();
     walk(c, 1.45, at, () => {}, cv);
     c.moveSpeed = 0;
-    const travel = [0, 0];
-    const slid = [0, 0];
-    const high = [0, 0];
-    const last: Array<THREE.Vector3 | null> = [null, null];
-    for (let i = 0; i < 240; i++) {
-      stepCharacter(c, 1 / 240, flat);
-      cv.sync([c], c.pos.x, c.pos.z, 1 / 240);
-      const shoe = parts(cv).shoe!;
-      for (let k = 0; k < 2; k++) {
-        const m = matrixAt(shoe, k);
-        const o = origin(m);
-        const low = soleLow(m);
-        high[k] = Math.max(high[k]!, low);
-        if (last[k]) {
-          const d = Math.hypot(o.x - last[k]!.x, o.z - last[k]!.z);
-          travel[k]! += d;
-          if (low < 0.01) slid[k]! += d;
+    const r = footMotion(c, cv, 240, 240);
+    // (The foot he stood on slid 15 to 34 cm to where he stands, both feet 0.16 to 0.58 m.)
+    expect(r.slid[0] + r.slid[1]).toBeLessThan(0.001);
+    expect(r.low[0] + r.low[1]).toBeLessThan(0.005);
+    expect(r.bothUp).toBe(0);
+    expect(r.lifts[0]).toBeLessThanOrEqual(1);
+    expect(r.lifts[1]).toBeLessThanOrEqual(1);
+    // Standing, both soles flat on the ground at his stance, inside his collision circle.
+    const { legs } = limbs(cv, c);
+    for (let i = 0; i < 2; i++) {
+      expect(legs[i]!.sole).toBeLessThan(0.002);
+      expect(soleFar(c, matrixAt(parts(cv).shoe!, i))).toBeLessThan(c.radius);
+    }
+  });
+
+  it('stopped from any pace or turned on the spot, his feet end inside his collision circle, the broadest build too', () => {
+    for (const build of [1, 1.18]) {
+      for (const id of [1, 2, 3, 4]) {
+        for (const [speed, turn] of [[1.45, 0], [4.3, 0], [7.4, 0], [0, Math.PI / 2], [0, Math.PI]] as const) {
+          const c = person(id, 1, build);
+          const cv = new CrowdView();
+          settleAt(c, cv, speed, 60, 1 + id * 0.05);
+          const h0 = c.heading;
+          footMotion(c, cv, 60, 120, () => {
+            c.moveSpeed = 0;
+            c.heading = c.heading + Math.sign(turn) * Math.min(9 / 60, Math.abs(h0 + turn - c.heading));
+          });
+          const label = `build ${build}, id ${id}, ${speed} m/s, turned ${turn.toFixed(2)}`;
+          for (let i = 0; i < 2; i++) {
+            expect(soleFar(c, matrixAt(parts(cv).shoe!, i)), label).toBeLessThan(c.radius);
+            expect(soleLow(matrixAt(parts(cv).shoe!, i)), label).toBeLessThan(0.002);
+          }
         }
-        last[k] = o;
       }
     }
-    const stepper = high[0]! > high[1]! ? 0 : 1;
-    const stands = 1 - stepper;
-    // The foot he stands on never leaves the ground (its every movement counts as sliding), the other is lifted.
-    expect(high[stands]).toBeLessThan(0.01);
-    expect(high[stepper]).toBeGreaterThan(0.025);
-    // (0.34, 0.15 and 0.16 m; both feet slid 0.58, 0.33 and 0.16 m before the step.)
-    expect(travel[stands]! + slid[stepper]!).toBeLessThan(0.36);
+  });
+
+  it('his feet go by his pace and not by the frame: 30, 60 and 120 Hz agree, and a zero-length frame changes nothing', () => {
+    // At each rate (the simulation in the same 240 Hz steps) a jogger presses aim; 0.3 s in, his feet are
+    // where the other rates have them. (The swing's own gait cycle is eased frame by frame towards the gait's, and a foot
+    // lands at the first frame of its stance: at 30 Hz a foot came down 2.3 cm from where it does at 60.)
+    const at = (fps: number) => {
+      const c = person(3);
+      const cv = new CrowdView();
+      c.inventory.give('pistol', 30);
+      c.inventory.current = 'pistol';
+      settleAt(c, cv, 4.3, fps, 1);
+      footMotion(c, cv, fps, Math.round(fps * 0.3), (f) => {
+        if (f === 0) {
+          c.moveSpeed = 2.8;
+          c.aiming = true;
+          c.aimYaw = c.heading;
+        }
+      });
+      return [0, 1].map((i) => local(c, origin(matrixAt(parts(cv).shoe!, i))));
+    };
+    const a = at(30);
+    const b = at(60);
+    const d = at(120);
+    for (let i = 0; i < 2; i++) {
+      expect(a[i]!.distanceTo(b[i]!)).toBeLessThan(0.03);
+      expect(d[i]!.distanceTo(b[i]!)).toBeLessThan(0.03);
+    }
+    // A zero-length frame mid-stride draws every matrix as it was.
+    const c = person(4);
+    const cv = new CrowdView();
+    settleAt(c, cv, 4.3, 60, 1);
+    footMotion(c, cv, 60, 7, (f) => {
+      if (f === 0) c.moveSpeed = 0;
+    });
+    const before = [0, 1].map((i) => matrixAt(parts(cv).shoe!, i).elements.slice());
+    cv.sync([c], c.pos.x, c.pos.z, 0);
+    for (let i = 0; i < 2; i++) expect(matrixAt(parts(cv).shoe!, i).elements).toEqual(before[i]);
+  });
+
+  it('frames as long as the game allows (0.1 s) at a sprint still plant every foot it reaches and sink none', () => {
+    const c = person(5);
+    const cv = new CrowdView();
+    settleAt(c, cv, 7.4, 10, 1);
+    const r = footMotion(c, cv, 10, 30);
+    expect(r.miss).toBeLessThan(1e-4);
+    expect(r.sink).toBeGreaterThan(-0.001);
+  });
+
+  it('two people drawn together are each drawn as if alone, one standing and one running', () => {
+    const pose = (who: Character[], dt: number, frames: number) => {
+      const cv = new CrowdView();
+      for (let f = 0; f < frames; f++) {
+        for (const c of who) for (let k = 0; k < 4; k++) stepCharacter(c, dt / 4, flat);
+        cv.sync(who, 0, 0, dt);
+      }
+      return cv;
+    };
+    const shoes = (cv: CrowdView, n: number) => Array.from({ length: n }, (_, i) => matrixAt(parts(cv).shoe!, i).elements);
+    const runner = () => {
+      const c = person(6);
+      c.moveZ = 1;
+      c.moveSpeed = 4.3;
+      return c;
+    };
+    const alone = shoes(pose([runner()], 1 / 60, 90), 2);
+    const stander = person(7);
+    stander.pos.x = 3;
+    const together = shoes(pose([runner(), stander], 1 / 60, 90), 4);
+    for (let i = 0; i < 2; i++) for (let e = 0; e < 16; e++) expect(together[i]![e]!).toBeCloseTo(alone[i]![e]!, 9);
+  });
+
+  it('put elsewhere (a teleport, a correction from the server) his feet are set again under him; a small correction they stand through', () => {
+    for (const [jump, phase] of [[0.2, 0], [2, 0], [30, 0], [0, -0.05], [0, -2]] as const) {
+      const c = person(2);
+      const cv = new CrowdView();
+      settleAt(c, cv, 4.3, 60, 1);
+      let worst = 0;
+      footMotion(c, cv, 60, 40, (f) => {
+        if (f === 10) {
+          c.pos.x += jump;
+          c.animPhase += phase;
+        }
+      });
+      // After it, every planted foot is in reach and none floats more than a frame's travel from under him.
+      const r = footMotion(c, cv, 60, 30);
+      const label = `${jump} m, ${phase} rad`;
+      expect(r.miss, label).toBeLessThan(1e-4);
+      for (let i = 0; i < 2; i++) worst = Math.max(worst, Math.hypot(...((p) => [p.x, p.z])(local(c, origin(matrixAt(parts(cv).shoe!, i))))));
+      expect(worst, label).toBeLessThan(0.8);
+    }
+  });
+
+  it('the gait phase a client is sent, wrapped into 0 .. 2 pi and corrected by hundredths, is no new stride', () => {
+    const c = person(3);
+    const cv = new CrowdView();
+    settleAt(c, cv, 4.3, 60, 1);
+    const r = footMotion(c, cv, 60, 120, (f) => {
+      c.animPhase -= Math.floor(c.animPhase / (2 * Math.PI)) * 2 * Math.PI;
+      if (f % 7 === 3) c.animPhase -= 0.03;
+    });
+    expect(r.edge).toBeLessThan(0.001);
+    expect(r.miss).toBeLessThan(1e-4);
+  });
+
+  it('landing from a jump, standing or running, the feet come down and stay down', () => {
+    for (const speed of [0, 4.3, 7.4]) {
+      for (const fps of [30, 60, 144]) {
+        const c = person(1);
+        const cv = new CrowdView();
+        settleAt(c, cv, speed, fps, 1);
+        const r = footMotion(c, cv, fps, Math.round(fps * 1.4), (f) => {
+          if (f === 3) c.wantJump = true;
+        });
+        const label = `${speed} m/s, ${fps} Hz`;
+        expect(r.edge, label).toBeLessThan(0.001);
+        // (1.6 cm at most, landing from a sprint at 30 Hz, a toe skimming the ground in the frame it comes down.)
+        expect(r.low[0] + r.low[1], label).toBeLessThan(0.02);
+      }
+    }
+  });
+});
+
+describe('feet on uneven ground', () => {
+  const ground = (step: number, slope: number) => (_x: number, z: number) => (z > 3 ? step : 0) + slope * z;
+  const host = (g: (x: number, z: number) => number): CharacterPhysicsHost => ({ ...flat, world: { ...flat.world, groundHeight: g } as unknown as StaticWorld });
+  it.each([
+    ['off a kerb', -0.15, 0],
+    ['up a 20% slope', 0, 0.2],
+    ['down a 20% slope', 0, -0.2],
+  ] as const)('walking %s, a planted foot stands on the ground under it, never in it, and does not slide', (_name, step, slope) => {
+    const g = ground(step, slope);
+    const h = host(g);
+    for (const id of [1, 2, 3]) {
+      const c = person(id);
+      const cv = new CrowdView();
+      cv.bindGround(g);
+      c.moveZ = 1;
+      c.moveSpeed = 1.45;
+      let worstSink = 0;
+      let slid = 0;
+      let last: THREE.Vector3[][] | null = null;
+      for (let f = 0; f < 240; f++) {
+        for (let k = 0; k < 4; k++) stepCharacter(c, 1 / 240, h);
+        cv.sync([c], c.pos.x, c.pos.z, 1 / 60);
+        const corners = [0, 1].map((i) => SOLE.map((q) => q.clone().applyMatrix4(matrixAt(parts(cv).shoe!, i))));
+        for (let i = 0; i < 2; i++) {
+          const over = corners[i]!.map((q) => q.y - g(q.x, q.z));
+          worstSink = Math.min(worstSink, ...over);
+          if (!last) continue;
+          let least = Infinity;
+          for (let k = 0; k < 4; k++) {
+            const was = last[i]![k]!;
+            if (over[k]! < 0.001 && was.y - g(was.x, was.z) < 0.001) least = Math.min(least, Math.hypot(corners[i]![k]!.x - was.x, corners[i]![k]!.z - was.z));
+          }
+          if (least < Infinity) slid += least;
+        }
+        last = corners;
+      }
+      // (Drawn on the ground under his hips, a foot sank 13 to 15 cm into a kerb and 7 cm into a slope, and slid 13 to
+      // 36 cm along it.)
+      expect(worstSink, `id ${id}`).toBeGreaterThan(-0.025);
+      expect(slid, `id ${id}`).toBeLessThan(0.01);
+    }
   });
 });
 

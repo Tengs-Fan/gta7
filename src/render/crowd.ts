@@ -9,13 +9,17 @@ import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { cowerHandsUp } from '../sim/peds';
 import {
-  aimed, aimFrame, anchor, hipSpread, makeTrunk, makeWeaponPose, SKELETON, trunkPose, weaponPoint, weaponPoseInto,
-  SWIM_HIP, SWIM_TREAD_LEAN, WEAPON_POINTS, seatSide, windowMuzzle, type Trunk, type WeaponPose,
+  aimed, aimFrame, anchor, cycleFraction, hipSpread, makeFootTarget, makeTrunk, makeWeaponPose, SKELETON, stanceFoot, trunkPose, weaponPoint,
+  weaponPoseInto,
+  SWIM_HIP, SWIM_TREAD_LEAN, WEAPON_POINTS, seatSide, windowMuzzle, type FootTarget, type Trunk, type WeaponPose,
 } from '../sim/pose';
 import { isGun, type VehicleKind, type WeaponId } from '../sim/specs';
 import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, WOMAN, type CharacterPartName } from './characterGeometry';
 import { PAINT, paintShader } from './characterPaint';
-import { gait, makeGaitOut, makeTwoBone, soleLow, solveLeg, solveTwoBone, type GaitStyle, type LegPose } from './gait';
+import {
+  carry, clearance, drawn, gait, holdFoot, overGround, settle, makeFoothold, makeGaitOut, makeTwoBone, onHold, pivot, plant, restep, seedStride, soleLow, solveLeg, solveTwoBone, stride,
+  swingAnkle, unplant, type Foothold, type GaitStyle, type Ground, type HipFrame,
+} from './gait';
 import { onDrawn, riderMount } from './riders';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { cabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat } from './vehicleView';
@@ -39,6 +43,28 @@ const IDLE_EASE = 5;
  */
 const STEP_LIFT = 0.08;
 const STEP_SETTLED = 0.05;
+/**
+ * Footholds (gait.ts): a foot the gait or the stance has within GROUND_EPS (m) of the ground stands on it. Standing, a
+ * planted foot steps (one at a time, STEP_TIME s, lifted on an arc a quarter of the way it goes) once its stance place
+ * is STEP_SLACK (m, height 1) or STEP_TURN (rad) away from it; at any pace, once the leg cannot reach it even on its
+ * toes. Turned further than HOLD_TURN from the hips, a planted foot pivots with them. A foot left further than HOLD_FAR
+ * (m) from him has not been stepped away from: he was moved (a teleport, a correction from the server), and his feet
+ * are set again where the gait has them.
+ */
+const GROUND_EPS = 0.003;
+const STEP_TIME = 0.22;
+const STEP_SLACK = 0.07;
+const STEP_TURN = 0.45;
+const HOLD_TURN = 0.9;
+const HOLD_FAR = 1.5;
+/**
+ * He has not walked there but been put there: moved this much (m) further than his speed takes him in a frame, or his
+ * gait phase set back by more than PHASE_BACK (rad). A client's snapshot corrects the phase by hundredths of a radian.
+ */
+const HOLD_JUMP = 0.5;
+const PHASE_BACK = 0.3;
+/** Feet stand on the ground under them (a kerb, a slope) within this distance of the camera (m). */
+const FEET_NEAR = 40;
 /** How fast the stance and the lean into turns come back after he puts a gun away (1/s). */
 const LOOSE_EASE = 10;
 /**
@@ -238,6 +264,21 @@ interface Anim {
    * once when he takes a gun in hand (it is held where the simulation has his chest), back over a few frames after.
    */
   loose: number;
+  /** Each foot's hold on the ground (gait.ts), left first. */
+  feet: [Foothold, Foothold];
+  /**
+   * The gait phase he was last drawn at as he has it (a client's snapshots set it back into 0 .. 2 pi, and correct it),
+   * and as his feet count it, never wrapped; where he was then (x, z) and how fast he was going; and the frame he was
+   * last drawn standing on his feet (-1: not yet).
+   */
+  raw: number;
+  phase: number;
+  px: number;
+  pz: number;
+  speed: number;
+  held: number;
+  /** His feet were going to where he stands (the simulation had him standing still), not where the gait has them. */
+  still: boolean;
 }
 
 type P3 = { readonly x: number; readonly y: number; readonly z: number };
@@ -296,6 +337,19 @@ const S = {
 };
 
 const ik = makeTwoBone();
+/** The legs being posed: the hip frame, each planted foot drawn on its hold, and per foot (left first) how far its swing
+ * went this frame, the shoe's yaw the gait gives it, whether the gait has it on the ground and how much it wants a step. */
+const HF: HipFrame = { x: 0, y: 0, z: 0, c: 1, s: 0 };
+const HELD = [makeFootTarget(), makeFootTarget()] as const;
+const SWUNG = new Float64Array(2);
+const GAIT_YAW = new Float64Array(2);
+const GROUNDED = [false, false];
+const WANT = new Float64Array(2);
+/** Per foot: set over the ground under it this frame (overGround). */
+const LAID = [false, false];
+/** Per foot: the gait lifted it this frame, and where the gait (and the stance) had it as it left the ground. */
+const LIFTED = [false, false];
+const LIFT_OFF = [makeFootTarget(), makeFootTarget()] as const;
 
 /** Packed colours converted to the working colour space once (setHex does it with three pow calls). */
 const colors = new Map<number, THREE.Color>();
@@ -478,6 +532,10 @@ export class CrowdView {
   private readonly lie = new Map<number, Anim>();
   /** Hide this character id (e.g. the player in first-person-ish shots). */
   hiddenId = -1;
+  /** The ground's height at (x, z) for feet to stand on (bindGround); none, and feet stand at the height of the ground under him. */
+  private ground: Ground | null = null;
+  private camX = 0;
+  private camZ = 0;
   /** Also hidden: the player looking through a rifle scope from his own eye. */
   scopeHiddenId = -1;
   private frame = 0;
@@ -711,6 +769,8 @@ export class CrowdView {
    * ordinary characters in their own appearance.
    */
   sync(chars: readonly Character[], camX: number, camZ: number, dt: number, localCharacterId = -1): void {
+    this.camX = camX;
+    this.camZ = camZ;
     for (const p of Object.values(this.parts)) p.n = 0;
     for (const p of this.weapons.values()) p.n = 0;
     this.phone.n = 0;
@@ -802,7 +862,7 @@ export class CrowdView {
   private poseOnFoot(c: Character, dt: number): void {
     let anim = this.lie.get(c.id);
     if (!anim) {
-      anim = { lie: c.state === 'dead' || c.state === 'knocked' ? 1 : 0, walk: c.speed > 0.3 ? 1 : 0, air: c.onGround ? 0 : 1, ease: 0, frame: 0, yaw: c.heading, turn: 0, shift: 0, stepper: -1, loose: 1 };
+      anim = { lie: c.state === 'dead' || c.state === 'knocked' ? 1 : 0, walk: c.speed > 0.3 ? 1 : 0, air: c.onGround ? 0 : 1, ease: 0, frame: 0, yaw: c.heading, turn: 0, shift: 0, stepper: -1, loose: 1, feet: [makeFoothold(), makeFoothold()], raw: c.animPhase, phase: c.animPhase, px: c.pos.x, pz: c.pos.z, speed: c.speed, held: -1, still: false };
       this.lie.set(c.id, anim);
     }
     anim.frame = this.frame;
@@ -1160,11 +1220,42 @@ export class CrowdView {
     this.torso(c, P, headPitch, aim ? wrapAngle(t.armYaw - chestYaw) : glance + lead);
     this.shoulders(c, P);
 
-    // Legs: planted gait feet, blended with standing feet, the crouch and the airborne tuck.
+    // Legs: planted gait feet, blended with standing feet, the crouch and the airborne tuck, each planted foot held
+    // where it came down (gait.ts Foothold).
     const hipLeft = S.hipLeft.set(hc, 0, -hs);
     const hx = hipSpread(bw);
     const hipY = t.y - drop;
     const blend = walk < 0.999 || anim.air > 0.001 || drop > 0 || step > 0;
+    const feet = anim.feet;
+    // Set again where the gait has them: first drawn, up again, put back in his stride (a correction from the server), or
+    // moved further than he could go (a teleport, a correction of more than a step).
+    const turned = wrapAngle(c.animPhase - anim.raw);
+    const moved = Math.hypot(c.pos.x - anim.px, c.pos.z - anim.pz) - Math.max(c.speed, anim.speed) * dt;
+    const fresh = anim.held !== this.frame - 1 || turned < -PHASE_BACK || moved > HOLD_JUMP;
+    const phase = fresh ? c.animPhase : anim.phase + turned;
+    anim.raw = c.animPhase;
+    anim.px = c.pos.x;
+    anim.pz = c.pos.z;
+    anim.speed = c.speed;
+    // Each foot's own stride: off the ground when the gait lifts it, down at the gait's next touch-down.
+    const u = cycleFraction(phase);
+    const uWas = cycleFraction(anim.phase);
+    for (let i = 0; i < 2; i++) {
+      const hold = feet[i]!;
+      const ui = i === 0 ? u : (u + 0.5) % 1;
+      SWUNG[i] = 0;
+      const was = hold.swing;
+      if (idle) {
+        hold.swing = false;
+        g.legs[i]!.planted = true;
+      } else if (fresh || entering) seedStride(hold, g.cycle, phase, ui);
+      else SWUNG[i] = stride(hold, g.cycle, phase, ui, i === 0 ? uWas : (uWas + 0.5) % 1, dt, s, (i === 0 ? 1 : -1) * hx * st.width, g.legs[i]!);
+      LIFTED[i] = hold.swing && (!was || SWUNG[i]! > hold.s + 1e-9);
+      // Where the gait's planted foot is now, carried on with the ground past its lift-off (which a frame catches up to a
+      // frame late): a held foot differs from it by what the swing has to carry.
+      if (LIFTED[i]) stanceFoot(g.cycle, 1 + (ui - hold.u0) / g.cycle.duty, s, LIFT_OFF[i]!).x += (i === 0 ? 1 : -1) * hx * st.width;
+    }
+    anim.phase = phase;
     // Toes turned out standing, less so walking.
     const toe = lerp(st.toe, 0.06, walk);
     // Standing: feet a little apart, the free one forward (x to the left, z ahead of the point under each hip).
@@ -1186,17 +1277,161 @@ export class CrowdView {
       const pr = g.legs[1]!.planted;
       anim.stepper = pl !== pr ? (pl ? 1 : 0) : wayL >= wayR ? 0 : 1;
     }
+    // Where the gait and the stance put each foot (hip frame), and the way its shoe faces. Once the simulation has him
+    // standing still his feet go to where he stands, each in a step of its own: eased there along the stride, a foot in
+    // the air came down onto its place creeping the last few millimetres over the ground.
+    const still = t.move === 0 && grounded && !entering;
+    const feetWalk = still ? 0 : walk;
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? 1 : -1;
       const leg = g.legs[i]!;
       const slack = side !== st.support;
-      const hipX = side * hx + shift;
-      const legY = hipY - (slack ? sag : 0);
       if (blend) {
         const way = i === 0 ? wayL : wayR;
-        const lift = i === anim.stepper ? Math.min(STEP_LIFT * s, 0.2 * way) * arc : 0;
-        this.blendLeg(leg, side, hipX, legY, s, walk, anim.air, step, side * standLx, i === 0 ? standLz : standRz, lift);
+        const lift = i === anim.stepper && !still ? Math.min(STEP_LIFT * s, 0.2 * way) * arc : 0;
+        this.blendLeg(leg.foot, side, side * hx + shift, hipY - (slack ? sag : 0), s, feetWalk, anim.air, step, side * standLx, i === 0 ? standLz : standRz, lift);
+        if (LIFTED[i]) this.blendLeg(LIFT_OFF[i]!, side, side * hx + shift, hipY - (slack ? sag : 0), s, feetWalk, anim.air, step, side * standLx, i === 0 ? standLz : standRz, lift);
       }
+      GAIT_YAW[i] = hipYaw + side * toe * (slack ? 0.6 : 1);
+      GROUNDED[i] = soleLow(leg.foot.y, leg.foot.pitch, s) <= GROUND_EPS;
+    }
+    // The feet's holds: a planted foot stays put while the gait or the stance has it on the ground, steps when it must
+    // and lifts with the gait; a foot in the air comes down where the gait has it. Near the camera each stands on the
+    // ground under it (a kerb, a slope); further off on the ground under him.
+    const ground = this.ground && (c.pos.x - this.camX) ** 2 + (c.pos.z - this.camZ) ** 2 < FEET_NEAR * FEET_NEAR ? this.ground : null;
+    HF.x = c.pos.x;
+    HF.y = c.pos.y;
+    HF.z = c.pos.z;
+    HF.c = hc;
+    HF.s = hs;
+    let reset = fresh || entering;
+    for (let i = 0; i < 2 && !reset; i++) {
+      const hold = feet[i]!;
+      if (hold.down && (hold.x - c.pos.x) ** 2 + (hold.z - c.pos.z) ** 2 > HOLD_FAR * HOLD_FAR) reset = true;
+    }
+    if (reset) {
+      for (let i = 0; i < 2; i++) {
+        const hold = feet[i]!;
+        hold.yaw = GAIT_YAW[i]!;
+        if (GROUNDED[i]) {
+          plant(hold, HF, g.legs[i]!.foot, GAIT_YAW[i]!, s, HF.y, 0);
+          if (ground) settle(hold, ground, s);
+        } else {
+          unplant(hold, HF, g.legs[i]!.foot, g.legs[i]!.foot, false, 0);
+          hold.done = 1;
+        }
+      }
+    }
+    if (still !== anim.still && !reset) {
+      for (let i = 0; i < 2; i++) {
+        const hold = feet[i]!;
+        if (!hold.down) {
+          const to = g.legs[i]!.foot;
+          const dx = hold.ax - HF.x - (HF.c * to.x + HF.s * to.z);
+          const dz = hold.az - HF.z - (-HF.s * to.x + HF.c * to.z);
+          restep(hold, this.stepArc(Math.hypot(dx, dz), s));
+        }
+      }
+    }
+    anim.still = still;
+    // Climbing into a car he is walked to the door faster than his stride: his feet are drawn where the gait has them.
+    anim.held = entering ? -1 : this.frame;
+    const standing = still;
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? 1 : -1;
+      const leg = g.legs[i]!;
+      const hold = feet[i]!;
+      const hipX = side * hx + shift;
+      const legY = hipY - (side !== st.support ? sag : 0);
+      WANT[i] = 0;
+      LAID[i] = false;
+      if (!hold.down) {
+        hold.done = Math.min(1, hold.done + Math.max(dt / STEP_TIME, SWUNG[i]!));
+        continue;
+      }
+      // A planted foot turned too far from the hips pivots with them, on its ball. With no ground to stand it on it is at
+      // the height of the ground under him, as all of him is.
+      const turn = wrapAngle(hold.yaw - GAIT_YAW[i]!);
+      if (Math.abs(turn) > HOLD_TURN) {
+        pivot(hold, GAIT_YAW[i]! + Math.sign(turn) * HOLD_TURN, s);
+        if (ground) settle(hold, ground, s);
+      }
+      if (!ground || hold.flat) {
+        hold.y = ground ? Math.max(HF.y, hold.under) : HF.y;
+        hold.slope = 0;
+      }
+      const reached = holdFoot(hold, HF, (LIFTED[i] ? LIFT_OFF[i]! : leg.foot).pitch, hipX, legY, s, HELD[i]!);
+      const lifts = LIFTED[i] || !GROUNDED[i] || entering || !reached;
+      if (lifts) {
+        // Off the ground it goes over the ground under where the gait has it.
+        const gy = this.layOn(hold, leg.foot, GAIT_YAW[i]!, s, dt, true, ground);
+        if (LIFTED[i]) {
+          LIFT_OFF[i]!.y += gy;
+          LIFT_OFF[i]!.pitch += hold.gs;
+        }
+        LAID[i] = true;
+      }
+      // Lifted by the gait it swings from where it stood; lifted otherwise (setting off, a jump) it steps.
+      if (LIFTED[i]) {
+        // (Where it stands against where the gait's foot stands: not what the leg reaching it later would make of it.)
+        onHold(hold, HF, LIFT_OFF[i]!.pitch - hold.slope, s, HELD[i]!);
+        // (A swing carrying a difference of its own lifts its sole by a quarter of it: the swing's own lift starts slowly,
+        // and its toe dragged over the ground while a change of direction's 0.4 m was blended out.)
+        const off = Math.hypot(HELD[i]!.x - LIFT_OFF[i]!.x, HELD[i]!.z - LIFT_OFF[i]!.z);
+        unplant(hold, HF, HELD[i]!, LIFT_OFF[i]!, false, Math.min(0.25 * off, STEP_LIFT * s));
+      } else if (!GROUNDED[i] || entering || !reached) unplant(hold, HF, HELD[i]!, leg.foot, true, this.stepArc(Math.hypot(leg.foot.x - HELD[i]!.x, leg.foot.z - HELD[i]!.z), s));
+      else if (standing) {
+        const off = Math.hypot(HELD[i]!.x - leg.foot.x, HELD[i]!.z - leg.foot.z);
+        const turned = Math.abs(wrapAngle(hold.yaw - GAIT_YAW[i]!));
+        if (off > STEP_SLACK * s || turned > STEP_TURN) WANT[i] = off + 0.2 * turned;
+      }
+    }
+    // Standing, one foot steps at a time: the one further from its place, once the other is down.
+    for (let i = 0; i < 2; i++) {
+      const hold = feet[i]!;
+      const other = feet[1 - i]!;
+      if (WANT[i]! > 0 && hold.down && other.down && WANT[i]! >= WANT[1 - i]!) {
+        this.layOn(hold, g.legs[i]!.foot, GAIT_YAW[i]!, s, dt, true, ground);
+        LAID[i] = true;
+        unplant(hold, HF, HELD[i]!, g.legs[i]!.foot, true, this.stepArc(Math.hypot(g.legs[i]!.foot.x - HELD[i]!.x, g.legs[i]!.foot.z - HELD[i]!.z), s));
+        break;
+      }
+    }
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? 1 : -1;
+      const leg = g.legs[i]!;
+      const hold = feet[i]!;
+      const hipX = side * hx + shift;
+      const legY = hipY - (side !== st.support ? sag : 0);
+      let yaw = hold.yaw;
+      if (hold.down) Object.assign(leg.foot, HELD[i]!);
+      else {
+        const gy = LAID[i] ? hold.gy - HF.y : this.layOn(hold, leg.foot, GAIT_YAW[i]!, s, dt, reset, ground);
+        yaw = carry(hold, HF, leg.foot, GAIT_YAW[i]!, s, gy, ground ? hold.gs : 0);
+        // Down where the gait has it, once the difference it left the ground with is gone (the last few millimetres at once).
+        if (hold.done >= 1 && GROUNDED[i] && !entering) {
+          const pitch = leg.foot.pitch - (ground ? hold.gs : 0);
+          this.land(hold, leg.foot, yaw, s, gy, ground);
+          if (!holdFoot(hold, HF, pitch, hipX, legY, s, leg.foot) && ground) {
+            hold.flat = true;
+            hold.under = hold.y;
+            hold.y = Math.max(HF.y, hold.under);
+            hold.slope = 0;
+            holdFoot(hold, HF, pitch, hipX, legY, s, leg.foot);
+          }
+        }
+      }
+      solveLeg(hipX, legY, s, leg);
+      if (!hold.down) {
+        const gy = ground ? hold.gy - HF.y : 0;
+        swingAnkle(leg, s, clearance(hold) + gy);
+        // A foot the gait has down that touches the ground stands there (landing from a jump, its toe turned down onto it).
+        if (!hold.swing && hold.done >= 1 && !entering && soleLow(leg.ankle.y - gy, leg.foot.pitch - (ground ? hold.gs : 0), s) <= GROUND_EPS) {
+          Object.assign(leg.foot, leg.ankle);
+          this.land(hold, leg.foot, yaw, s, gy, ground);
+        }
+      }
+      drawn(hold, HF, leg.ankle, leg.foot.pitch, yaw);
       // Hip frame (yaw only, origin on the ground under the hips) to world.
       const hip = (i === 0 ? S.hipL : S.hipR).set(c.pos.x + hc * hipX, c.pos.y + legY, c.pos.z - hs * hipX);
       const k = leg.knee;
@@ -1204,7 +1439,7 @@ export class CrowdView {
       S.knee.set(c.pos.x + hc * k.x + hs * k.z, c.pos.y + k.y, c.pos.z - hs * k.x + hc * k.z);
       S.ankle.set(c.pos.x + hc * f.x + hs * f.z, c.pos.y + f.y, c.pos.z - hs * f.x + hc * f.z);
       this.leg(hip, S.knee, S.ankle, hipLeft, c);
-      this.shoe(S.ankle, hipYaw + side * toe * (slack ? 0.6 : 1), leg.foot.pitch, s);
+      this.shoe(S.ankle, yaw, leg.foot.pitch, s);
     }
 
     // Arms.
@@ -1333,11 +1568,10 @@ export class CrowdView {
   }
 
   /**
-   * Blends a gait leg towards a standing foot at (sx, sz) (hip frame), the airborne tuck and the hook's step, and
-   * re-solves it from its hip joint at (hipX, hipY).
+   * Blends a gait foot towards a standing foot at (sx, sz) (hip frame), the airborne tuck (towards the hip joint at
+   * (hipX, hipY)) and the hook's step.
    */
-  private blendLeg(leg: LegPose, side: number, hipX: number, hipY: number, s: number, walk: number, air: number, step: number, sx: number, sz: number, lift: number): void {
-    const f = leg.foot;
+  private blendLeg(f: FootTarget, side: number, hipX: number, hipY: number, s: number, walk: number, air: number, step: number, sx: number, sz: number, lift: number): void {
     f.x = lerp(sx, f.x, walk);
     f.y = lerp(SKELETON.ankleY * s, f.y, walk);
     f.z = lerp(sz, f.z, walk) + (side > 0 ? step : 0);
@@ -1353,7 +1587,30 @@ export class CrowdView {
     // Easing a foot rolled up on its toes or heel towards a flat one can tip that edge under the ground: lift it back.
     const low = soleLow(f.y, f.pitch, s);
     if (low < 0) f.y -= low;
-    solveLeg(hipX, hipY, s, leg);
+  }
+
+  /**
+   * Sets a foot in the air over the ground under where the gait has it (`foot`, hip frame, flat ground under him),
+   * eased or (`snap`) at once, and returns that ground's height above his.
+   */
+  private layOn(hold: Foothold, foot: FootTarget, yaw: number, s: number, dt: number, snap: boolean, ground: Ground | null): number {
+    if (!ground) return 0;
+    overGround(hold, HF, foot, yaw, ground, s, dt, snap);
+    const gy = hold.gy - HF.y;
+    foot.y += gy;
+    foot.pitch += hold.gs;
+    return gy;
+  }
+
+  /** Plants a foot in the air where it is drawn (`foot`, hip frame, `gy` over his ground), on the ground under it. */
+  private land(hold: Foothold, foot: FootTarget, yaw: number, s: number, gy: number, ground: Ground | null): void {
+    plant(hold, HF, foot, yaw, s, HF.y + gy, ground ? hold.gs : 0);
+    if (ground) settle(hold, ground, s);
+  }
+
+  /** The arc a foot is lifted on stepping `way` (m): a quarter of the way, 2 to STEP_LIFT cm. */
+  private stepArc(way: number, s: number): number {
+    return clamp(0.25 * way, 0.02 * s, STEP_LIFT * s);
   }
 
   /** Knocked down, dead, or getting back up: on the back, limbs posed by angle. */
@@ -1390,6 +1647,11 @@ export class CrowdView {
         this.legFK(hip, side, -1.3 * lie, lerp(0.02, 0.12, lie), 1.9 * lie, 0, c);
       }
     }
+  }
+
+  /** The ground people's feet stand on: a kerb's step, a slope (StaticWorld.groundHeight). */
+  bindGround(ground: Ground): void {
+    this.ground = ground;
   }
 
   /** Shares the sea's wave uniforms, so swimmers ride the waves the sea draws. */
