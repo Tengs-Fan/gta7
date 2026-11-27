@@ -9,6 +9,7 @@ import type { Prop, Rect } from '../../world/layout';
 import { GeoBuilder, type RGB } from '../geo';
 import { block, face, strut, texel, type V } from '../setPieceModels';
 import { Atlas } from './attractions';
+import { withBuildingFog } from './facadeShader';
 import type { CityView } from './index';
 
 /** Vertex colours are linear: the cranes' yellow is the old crane's #e0a21a, the dark steel and glass near black. */
@@ -343,6 +344,8 @@ export function buildSetPieces(view: CityView): void {
   if (L.stadium) stadium(g, atlas, L.stadium, bands);
   const mat = new THREE.MeshStandardMaterial({ map: atlas.texture(), emissiveMap: atlas.texture(true), emissive: 0xffffff, emissiveIntensity: 0.4, vertexColors: true, roughness: 0.7, metalness: 0.15 });
   mat.name = 'setpieces';
+  // The skyline's fog, as the towers round the stadium have: in haze the bowl's upper parts keep their outline with them.
+  withBuildingFog(mat, 'gta7-setpieces', view.buildingU);
   view.materials.signs.push(mat);
   view.add(g.build(), mat, { shadow: true, name: 'setpieces' });
 }

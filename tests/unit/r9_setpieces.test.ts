@@ -222,6 +222,16 @@ describe("the city's set pieces", () => {
     }
   });
 
+  it("the set pieces' material takes the skyline's fog, as the buildings' do", () => {
+    const mat = meshes(city.group, 'setpieces')[0]!.material as THREE.MeshStandardMaterial;
+    const shader = { uniforms: {} as Record<string, unknown>, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <fog_fragment>' };
+    mat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+    expect(shader.uniforms.uSkyline).toBe(city.buildingU.skyline);
+    expect(shader.fragmentShader).toContain('uSkyline');
+    expect(shader.vertexShader).toContain('vBFogY');
+    expect(mat.customProgramCacheKey()).toBe('gta7-setpieces');
+  });
+
   it('near the ground a crane is only its legs, where their colliders stand; it reaches out over the basin and up past 45 m', () => {
     const W = world();
     const all = meshes(city.group, 'setpieces').flatMap((m) => points(m.geometry, m.matrixWorld));
