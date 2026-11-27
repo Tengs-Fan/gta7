@@ -7,7 +7,8 @@ import type { RoadNetwork } from '../../world/roads';
 import { riseAt, riseBounds } from '../../world/terrain';
 import { GeoBuilder, type UvMode } from '../geo';
 import type { CityView } from './index';
-import { quadLine } from './shared';
+import { PAINT_BAY } from './groundDetail';
+import { paintLine } from './roads';
 import { LAWN_OVERHANG, NO_RECT, padKerb, rectRange, setGroundAttribute, type GroundDetail, type GroundRange } from './surfaces';
 import { KERBSTONE_W, vergesOf, type Rect4 } from './verges';
 
@@ -99,11 +100,12 @@ export function buildGround(view: CityView): void {
   const walk = new GeoBuilder(false);
   const walkRanges: GroundRange[] = [];
   const curbs = new GeoBuilder(false);
-  const patches = new Map<string, { g: GeoBuilder; ranges: GroundRange[] }>();
+  // `lawn`: each lawn's own rectangle (a verge's reversed), aLawn, for High's mown stripes, worn corners and weeds.
+  const patches = new Map<string, { g: GeoBuilder; ranges: GroundRange[]; lawn: GroundRange[] }>();
   const patch = (k: string) => {
     let p = patches.get(k);
     if (!p) {
-      p = { g: new GeoBuilder(false), ranges: [] };
+      p = { g: new GeoBuilder(false), ranges: [], lawn: [] };
       patches.set(k, p);
     }
     return p;
@@ -158,8 +160,11 @@ export function buildGround(view: CityView): void {
       const maxZ = gp.rect.maxZ + out(gp.rect.maxZ, inner[3]);
       patchSurface(p.g, minX, minZ, maxX, maxZ, { kind: 'world', scale });
       p.ranges.push(rectRange(start, p.g.vertexCount, inner));
+      p.lawn.push(rectRange(start, p.g.vertexCount, rect4(gp.rect)));
     } else {
       patchSurface(p.g, gp.rect.minX, gp.rect.minZ, gp.rect.maxX, gp.rect.maxZ, { kind: 'world', scale });
+      // A car park carries its rectangle: High lays its bays out from it (groundDetail.lotBays).
+      if (tex === 'asphalt') p.ranges.push(rectRange(start, p.g.vertexCount, rect4(gp.rect)));
     }
   }
   for (const v of vergesOf(layout)) {
@@ -167,9 +172,11 @@ export function buildGround(view: CityView): void {
     const start = p.g.vertexCount;
     p.g.flat(v.rect.minX, v.rect.minZ, v.rect.maxX, v.rect.maxZ, y + 0.004, { kind: 'world', scale: surfaces.tile('grass') });
     p.ranges.push(rectRange(start, p.g.vertexCount, v.edge));
+    p.lawn.push(rectRange(start, p.g.vertexCount, [v.rect.maxX, v.rect.maxZ, v.rect.minX, v.rect.minZ]));
   }
   // Parking bay lines.
   const lines = new GeoBuilder(false);
+  const lineRanges: GroundRange[] = [];
   for (const s of layout.parking) {
     const fx = Math.sin(s.heading);
     const fz = Math.cos(s.heading);
@@ -182,7 +189,7 @@ export function buildGround(view: CityView): void {
       const az = cz - fz * 2.5;
       const bx = cx + fx * 2.5;
       const bz = cz + fz * 2.5;
-      quadLine(lines, ax, az, bx, bz, 0.12, y + 0.012);
+      paintLine(lines, lineRanges, ax, az, bx, bz, 0.12, y + 0.012, () => 0, 0, PAINT_BAY);
     }
   }
 
@@ -260,6 +267,8 @@ export function buildGround(view: CityView): void {
   wood.flat(b.cityMaxX + sw, b.cityMinZ - sw, b.beachStartX, b.cityMaxZ + sw, y, { kind: 'world', scale: 4 });
 
   const wet = view.wet;
+  // The city's beach, its promenade along the west edge: High's trodden sand and footprint trails.
+  surfaces.uniforms.uGroundBeach.value.set(b.beachStartX, b.landMinZ, b.beachEndX, b.landMaxZ);
   view.add(setGroundAttribute(walk.build(), walkRanges, NO_RECT), surfaces.patch(wet.patch(surfaces.material('kerb')), 'kerb'), { name: 'sidewalks' });
   view.add(setGroundAttribute(curbs.build(), []), surfaces.patch(wet.patch(surfaces.material('curb')), 'curb'), { name: 'curbs' });
   view.add(wood.build(), wet.patch(view.surface('wood')), { name: 'boardwalk' });
@@ -269,12 +278,15 @@ export function buildGround(view: CityView): void {
     const m = surfaces.material(detail, tex);
     // Grass soaks the rain up rather than shining.
     if (k !== 'grass') wet.patch(m);
-    surfaces.patch(m, detail);
+    // The lawns and car parks are the city's own: their High detail reads the attributes only these carry.
+    surfaces.patch(m, detail, k === 'grass' || k === 'asphalt');
     m.polygonOffset = true;
     m.polygonOffsetFactor = -1;
     m.polygonOffsetUnits = -1;
-    view.add(setGroundAttribute(p.g.build(), p.ranges, NO_RECT), m, { name: `ground-${k}` });
+    const geo = setGroundAttribute(p.g.build(), p.ranges, NO_RECT);
+    if (k === 'grass') setGroundAttribute(geo, p.lawn, [0, 0, 0, 0], 'aLawn');
+    view.add(geo, m, { name: `ground-${k}` });
   }
-  const lineMat = wet.patch(new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-  view.add(lines.build(), lineMat, { name: 'parking-lines' });
+  const lineMat = surfaces.paint(wet.patch(new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
+  view.add(setGroundAttribute(lines.build(), lineRanges), lineMat, { name: 'parking-lines' });
 }

@@ -168,20 +168,27 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
     const s = compiled(matOf(city, 'roads'));
     expect(s.vertexShader).toContain('attribute vec4 aGround;');
     expect(s.fragmentShader).toContain('if ( gHash( cell ) < 0.3 )');
-    expect(s.fragmentShader).toContain('float crack = zone');
+    // Cracks along the joints and across the road on segments, short straight ones on boxes, pads and lots (no loops).
+    expect(s.fragmentShader).toContain('float aw = ca + 0.1 * ( w1 - 0.5 );');
+    expect(s.fragmentShader).toContain('float len = 1.2 + 1.2 * h2;');
     expect(s.fragmentShader).toContain('float track = exp(');
     expect(s.fragmentShader).toContain('float oil = exp(');
     // Lots get repairs and cracks but no lane wear.
     const lot = compiled(matOf(city, 'ground-asphalt')).fragmentShader;
-    expect(lot).toContain('float crack = zone');
+    expect(lot).toContain('float len = 1.2 + 1.2 * h2;');
     expect(lot).not.toContain('float track = exp(');
-    // Road segments carry (across, from start, to end, half width); junction boxes zero (no lanes).
+    // Road segments carry (across, from start, to end, half width); junction boxes their offset from the node and half
+    // extents with halfZ negated (no lanes).
     const geo = mesh(city, 'roads').geometry;
     const a = geo.getAttribute('aGround');
     const roads = world().roads;
     let lanes = 0;
     for (let i = 0; i < a.count; i++) {
-      if (a.getW(i) === 0) continue;
+      if (a.getW(i) < 0) {
+        expect(Math.abs(a.getX(i))).toBeCloseTo(a.getZ(i), 4);
+        expect(Math.abs(a.getY(i))).toBeCloseTo(-a.getW(i), 4);
+        continue;
+      }
       lanes++;
       expect([5, 8]).toContain(a.getW(i));
       expect(Math.abs(a.getX(i))).toBeCloseTo(a.getW(i), 4);
@@ -404,8 +411,10 @@ describe('anisotropic filtering (VAL-GND-005)', () => {
       r.setQuality(q);
       for (const t of maps) expect(t.anisotropy, q).toBe(want);
     }
+    // High compiles the ground's detail in and the lower tiers out: crossing High recompiles each program once each way,
+    // and back on High the programs are the same.
     expect(names.map((n) => matOf(r.city, n).customProgramCacheKey())).toEqual(programs);
-    expect(names.map((n) => matOf(r.city, n).version)).toEqual(versions);
+    expect(names.map((n) => matOf(r.city, n).version)).toEqual(versions.map((v) => v + 2));
     expect(names.map((n) => mesh(r.city, n).geometry)).toEqual(geometries);
     r.dispose();
     const soft = renderer('high', SOFTWARE);

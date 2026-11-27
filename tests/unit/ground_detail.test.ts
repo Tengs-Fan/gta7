@@ -1,0 +1,287 @@
+// The ground's detail (render/city/groundDetail.ts, surfaces.ts): High compiles it in and Medium and Low out, costing no
+// more texture reads or derivatives than before; what belongs to a kerbed street stays on the city's roads, off Las Lomas
+// County's and off every junction pad; drains, oil and bays fall where the rules put them, and every client draws the
+// same pattern from the same world.
+
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { CityView } from '../../src/render/city';
+import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils } from '../../src/render/city/groundDetail';
+import { DRAIN_HALF_LONG, DRAIN_HALF_SHORT, drainsOf, gratedTrees, TREE_GRATE_HALF } from '../../src/render/city/roads';
+import { PIT_REACH, PIT_TEXEL, pitMapData } from '../../src/render/city/surfaces';
+import { CountryView } from '../../src/render/country';
+import { CROSSWALK_W, LANE_W } from '../../src/world/constants';
+import { world } from './helpers';
+
+await vi.hoisted(async () => {
+  const m = await import('../support/canvasStub');
+  m.installCanvasStubs();
+});
+
+const W = world();
+const wind = { uWindTime: { value: 0 }, uWindAmp: { value: 0 }, uWindDir: { value: new THREE.Vector2(1, 0) } };
+const city = new CityView(W);
+const country = new CountryView(W, city, wind);
+
+const meshes = (root: THREE.Object3D, name: string): THREE.Mesh[] => {
+  const out: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.name === name) out.push(o);
+  });
+  return out;
+};
+const mesh = (name: string): THREE.Mesh => meshes(city.group, name)[0] ?? meshes(country.group, name)[0]!;
+const mat = (name: string) => mesh(name).material as THREE.MeshStandardMaterial;
+function compiled(m: THREE.Material) {
+  const shader = { vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader, uniforms: {} as Record<string, THREE.IUniform> };
+  m.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+  return shader;
+}
+const atTier = <T>(high: boolean, f: () => T): T => {
+  const was = city.ground.detailHigh;
+  city.ground.setDetail(high);
+  try {
+    return f();
+  } finally {
+    city.ground.setDetail(was);
+  }
+};
+/** Texture reads (gN( and texture2D( call sites) and derivatives the ground's patches add to three's template. */
+function cost(fs: string): { reads: number; derivs: number } {
+  const count = (re: RegExp) => (fs.match(re) ?? []).length;
+  const base = THREE.ShaderLib.physical.fragmentShader;
+  const baseCount = (re: RegExp) => (base.match(re) ?? []).length;
+  return {
+    reads: count(/\bgN\s*\(/g) - count(/float gN\s*\(/g) + count(/\btexture2D\s*\(/g) - baseCount(/\btexture2D\s*\(/g),
+    derivs: count(/\b(fwidth|dFdx|dFdy)\s*\(/g) - baseCount(/\b(fwidth|dFdx|dFdy)\s*\(/g),
+  };
+}
+
+describe('tiers', () => {
+  /**
+   * main's per-pixel reads and derivatives (1345d62, before this pass), counted the same way: Medium and Low may not
+   * exceed them. The road and car park shed the old contour cracks' two reads and a derivative.
+   */
+  const MAIN: Record<string, { reads: number; derivs: number }> = {
+    roads: { reads: 12, derivs: 2 },
+    'ground-asphalt': { reads: 12, derivs: 2 },
+    'country-roads': { reads: 12, derivs: 2 },
+    sidewalks: { reads: 9, derivs: 1 },
+    curbs: { reads: 6, derivs: 3 },
+    'road-gutters': { reads: 6, derivs: 3 },
+    'ground-grass': { reads: 10, derivs: 3 },
+    'ground-plaza': { reads: 6, derivs: 1 },
+    'ground-dirt': { reads: 6, derivs: 1 },
+    beach: { reads: 15, derivs: 1 },
+    'markings-white': { reads: 3, derivs: 0 },
+    'parking-lines': { reads: 3, derivs: 0 },
+  };
+
+  it('Medium and Low cost no more than main did; High adds its detail', () => {
+    for (const [name, was] of Object.entries(MAIN)) {
+      const low = atTier(false, () => cost(compiled(mat(name)).fragmentShader));
+      const high = atTier(true, () => cost(compiled(mat(name)).fragmentShader));
+      expect(low.reads, name).toBeLessThanOrEqual(was.reads);
+      expect(low.derivs, name).toBeLessThanOrEqual(was.derivs);
+      if (name !== 'curbs' && name !== 'road-gutters') expect(high.reads, name).toBeGreaterThan(low.reads);
+    }
+  });
+
+  it('below High no detail chunk, attribute or program of its own is compiled; the paint is untouched', () => {
+    for (const name of ['roads', 'ground-grass', 'sidewalks', 'beach', 'ground-asphalt', 'markings-white']) {
+      const s = atTier(false, () => compiled(mat(name)));
+      for (const k of ['gStreetWear', 'vRoadSide', 'vLawn', 'uGroundBeach', 'uGroundPits', 'gPrint', 'oilEdge', 'chipMean']) expect(s.fragmentShader, `${name} ${k}`).not.toContain(k);
+      expect(atTier(false, () => mat(name).customProgramCacheKey()), name).not.toContain('-high');
+      expect(atTier(true, () => mat(name).customProgramCacheKey()), name).toContain('-high');
+    }
+    expect(atTier(false, () => compiled(mat('markings-white')).fragmentShader)).not.toContain('vGround');
+  });
+
+  it('a tier change recompiles the patched materials once each way and rebuilds no mesh', () => {
+    const geos = ['roads', 'sidewalks', 'ground-grass'].map((n) => mesh(n).geometry);
+    const m = mat('roads');
+    const v = m.version;
+    city.ground.setDetail(!city.ground.detailHigh);
+    city.ground.setDetail(!city.ground.detailHigh);
+    expect(m.version).toBe(v + 2);
+    city.ground.setDetail(city.ground.detailHigh);
+    expect(m.version).toBe(v + 2);
+    expect(['roads', 'sidewalks', 'ground-grass'].map((n) => mesh(n).geometry)).toEqual(geos);
+  });
+});
+
+describe("the city's street detail stays off Las Lomas County", () => {
+  /** The oil at the stop lines, the trenches and the junction boxes' seams: the city variant's own. */
+  const cityOnly = ['vRoadSide', 'oilEdge', 'trSeam', 'bseam'];
+
+  it("the county's road and grass programs never take the city variant", () => {
+    const county = atTier(true, () => compiled(mat('country-roads')).fragmentShader);
+    for (const k of cityOnly) expect(county, k).not.toContain(k);
+    const road = atTier(true, () => compiled(mat('roads')).fragmentShader);
+    for (const k of cityOnly) expect(road, k).toContain(k);
+    expect(atTier(true, () => mat('country-roads').customProgramCacheKey())).not.toContain('-city');
+    expect(atTier(true, () => mat('roads').customProgramCacheKey())).toContain('-high-city');
+    const grass = new Set<THREE.Material>();
+    country.group.traverse((o) => {
+      if (o instanceof THREE.Mesh && (o.material as THREE.Material).name === 'ground-grass') grass.add(o.material as THREE.Material);
+    });
+    expect(grass.size).toBeGreaterThan(0);
+    for (const g of grass) expect(atTier(true, () => compiled(g).fragmentShader)).not.toContain('vLawn');
+  });
+
+  it("only the city's roads carry aRoadSide; segments +-1 by their direction, junction boxes 0 and marked by a negative w", () => {
+    for (const m of meshes(country.group, 'country-roads')) expect(m.geometry.getAttribute('aRoadSide')).toBeUndefined();
+    const geo = mesh('roads').geometry;
+    const side = geo.getAttribute('aRoadSide');
+    const g = geo.getAttribute('aGround');
+    let boxes = 0;
+    for (let i = 0; i < side.count; i++) {
+      if (g.getW(i) < 0) {
+        boxes++;
+        expect(side.getX(i)).toBe(0);
+      } else expect(Math.abs(side.getX(i))).toBe(1);
+    }
+    expect(boxes).toBe(W.roads.live.length * 4);
+    // The county's pads and ribbons: w 0 (a pad, no lanes and no box) or a half width (a ribbon); never a box's mark.
+    for (const m of meshes(country.group, 'country-roads')) {
+      const a = m.geometry.getAttribute('aGround');
+      for (let i = 0; i < a.count; i++) expect(a.getW(i)).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it("the city's roads all lie inside the kerbed rectangle and no county junction does", () => {
+    const k = city.ground.uniforms.uGroundKerbed.value;
+    for (const s of W.roads.segments) expect(s.minX >= k.x && s.maxX <= k.z && s.minZ >= k.y && s.maxZ <= k.w).toBe(true);
+    for (const n of W.roads.nodes.slice(W.roads.gridNodeCount)) expect(n.x >= k.x && n.x <= k.z && n.z >= k.y && n.z <= k.w).toBe(false);
+  });
+});
+
+describe('placement', () => {
+  const roads = W.roads;
+
+  it('a drain lies against the kerb and never under a crosswalk or a stop line', () => {
+    let n = 0;
+    roads.segments.forEach((s, si) => {
+      const lo = s.vertical ? s.minZ : s.minX;
+      const hi = s.vertical ? s.maxZ : s.maxX;
+      for (const d of drainsOf(roads, si)) {
+        n++;
+        const along = s.vertical ? d.z : d.x;
+        const across = (s.vertical ? d.x : d.z) - s.line.pos;
+        // Inside the road, its long side 3 cm from the kerb.
+        expect(Math.abs(across) + DRAIN_HALF_SHORT).toBeLessThanOrEqual(s.line.width / 2);
+        expect(s.line.width / 2 - (Math.abs(across) + DRAIN_HALF_SHORT)).toBeLessThan(0.1);
+        // Clear of the zebra band and the stop line (CROSSWALK_W + 0.3, 0.45 wide) at both ends.
+        const fromEnd = Math.min(along - lo, hi - along) - DRAIN_HALF_LONG;
+        expect(fromEnd).toBeGreaterThan(CROSSWALK_W + 0.3 + 0.225);
+      }
+    });
+    expect(n).toBe(roads.segments.length * 4);
+  });
+
+  it('oil gathers in the lanes coming in to a stop line, behind it, inside the lane', () => {
+    const geo = mesh('roads').geometry;
+    const side = geo.getAttribute('aRoadSide');
+    let blots = 0;
+    roads.segments.forEach((s, si) => {
+      // aRoadSide is the shader's: the segment's four vertices from roads.ts.
+      const sd = s.vertical ? -1 : 1;
+      expect([...Array(side.count).keys()].some((i) => side.getX(i) === sd)).toBe(true);
+      const len = s.vertical ? s.maxZ - s.minZ : s.maxX - s.minX;
+      for (const o of stopOils(segmentSeed(s), s.line.width / 2, sd)) {
+        blots++;
+        // The stop line spans the half coming in (roads.ts): at the start the half where across * side < 0.
+        expect(Math.sign(o.across) * (o.atStart ? -sd : sd)).toBe(1);
+        const ext = 1 + OIL_FRAY;
+        expect(o.e - o.re * ext).toBeGreaterThan(CROSSWALK_W + 0.3 + 0.225);
+        expect(o.e + o.re * ext).toBeLessThan(len / 2 + 6.6);
+        const laneC = LANE_W * (o.lane + 0.5);
+        expect(Math.abs(Math.abs(o.across) - laneC) + o.ra * ext).toBeLessThan(LANE_W / 2);
+      }
+    });
+    expect(blots).toBeGreaterThan(roads.segments.length * 4);
+    expect(STOP_OIL_FIRST).toBeGreaterThan(CROSSWALK_W + 0.3 + 1.5);
+  });
+
+  it("a car park's bays mirror the layout's spots, the oil under each engine", () => {
+    const lots = W.layout.ground.filter((g) => g.kind === 'parking');
+    let bays = 0;
+    let oiled = 0;
+    for (const g of lots) {
+      for (const b of lotBays(g.rect)) {
+        bays++;
+        if (lotOil(g.rect, b.row, b.index).drawn) oiled++;
+        // A layout spot LOT_ENGINE m behind the engine, facing it.
+        const spot = W.layout.parking.find((p) => Math.hypot(p.x + Math.sin(p.heading) * LOT_ENGINE - b.x, p.z + Math.cos(p.heading) * LOT_ENGINE - b.z) < 1e-6);
+        expect(spot, `${b.x},${b.z}`).toBeDefined();
+      }
+    }
+    const inLots = W.layout.parking.filter((p) => lots.some((g) => p.x >= g.rect.minX && p.x <= g.rect.maxX && p.z >= g.rect.minZ && p.z <= g.rect.maxZ)).length;
+    expect(bays).toBe(inLots);
+    expect(oiled / bays).toBeGreaterThan(LOT_OIL_SHARE - 0.1);
+    expect(oiled / bays).toBeLessThan(LOT_OIL_SHARE + 0.1);
+    // Each lot's quad carries its rectangle.
+    const a = mesh('ground-asphalt').geometry.getAttribute('aGround');
+    for (let i = 0; i < a.count; i++) expect(lots.some((g) => g.rect.minX === a.getX(i) && g.rect.minZ === a.getY(i) && g.rect.maxX === a.getZ(i) && g.rect.maxZ === a.getW(i))).toBe(true);
+  });
+
+  it("the paint carries where it lies on the road: a zebra bar's across, a stop line's across its lanes, a bay line's kind", () => {
+    const a = mesh('markings-white').geometry.getAttribute('aGround');
+    const kinds = new Set<number>();
+    for (let i = 0; i < a.count; i++) {
+      kinds.add(a.getW(i));
+      expect(Math.abs(a.getZ(i))).toBeCloseTo(1, 3);
+      expect(Math.abs(a.getX(i))).toBeLessThanOrEqual(a.getY(i) + 1e-4);
+    }
+    expect([...kinds].sort()).toEqual([0, PAINT_ZEBRA, PAINT_STOP]);
+    const bay = mesh('parking-lines').geometry.getAttribute('aGround');
+    for (let i = 0; i < bay.count; i++) expect(bay.getW(i)).toBe(PAINT_BAY);
+  });
+
+  it('the pit map is 1 at a grate, nothing PIT_REACH m past it, and under a megabyte for the city', () => {
+    const grated = gratedTrees(W.layout, roads);
+    const t = city.ground.uniforms.uGroundPits.value as THREE.DataTexture;
+    const r = city.ground.uniforms.uGroundPitRect.value;
+    expect(t.image.width * t.image.height).toBeLessThan(1.1e6);
+    const data = t.image.data as Uint8Array;
+    const at = (x: number, z: number) => data[Math.floor((z - r.y) / PIT_TEXEL) * t.image.width + Math.floor((x - r.x) / PIT_TEXEL)]!;
+    for (const g of grated.slice(0, 50)) {
+      expect(at(g.x, g.z)).toBe(255);
+      expect(at(g.x + TREE_GRATE_HALF + PIT_REACH + 1.01, g.z)).toBeLessThan(255 * 0.5);
+    }
+  });
+});
+
+describe('the same pattern on every client', () => {
+  it('the integer hash is exact and spread evenly', () => {
+    expect(groundHash(0, 0, 0)).toBe(groundHash(0, 0, 0));
+    expect(groundHash(-3, 7, 11)).not.toBe(groundHash(3, 7, 11));
+    let sum = 0;
+    const buckets = new Array(10).fill(0);
+    for (let i = 0; i < 20000; i++) {
+      const h = groundHash(i % 137 - 60, Math.floor(i / 137) - 70, 5);
+      expect(h).toBeGreaterThanOrEqual(0);
+      expect(h).toBeLessThan(1);
+      sum += h;
+      buckets[Math.floor(h * 10)]++;
+    }
+    expect(sum / 20000).toBeCloseTo(0.5, 1);
+    for (const b of buckets) expect(Math.abs(b - 2000)).toBeLessThan(200);
+  });
+
+  it('two builds of the city carry the same detail attributes, and the detail reads no clock', () => {
+    const again = new CityView(W);
+    for (const [name, attr] of [['roads', 'aGround'], ['roads', 'aRoadSide'], ['ground-grass', 'aLawn'], ['ground-asphalt', 'aGround'], ['markings-white', 'aGround'], ['sidewalks', 'aGround']] as const) {
+      const a = mesh(name).geometry.getAttribute(attr).array;
+      const b = meshes(again.group, name)[0]!.geometry.getAttribute(attr).array;
+      expect(Array.from(b), `${name} ${attr}`).toEqual(Array.from(a));
+    }
+    expect(Array.from((again.ground.uniforms.uGroundPits.value as THREE.DataTexture).image.data as Uint8Array)).toEqual(Array.from((city.ground.uniforms.uGroundPits.value as THREE.DataTexture).image.data as Uint8Array));
+    for (const name of ['roads', 'sidewalks', 'ground-grass', 'ground-plaza', 'ground-asphalt', 'markings-white']) {
+      const fs = atTier(true, () => compiled(mat(name)).fragmentShader);
+      const detail = fs.slice(fs.indexOf('float gpx'));
+      for (const k of ['uWetTime', 'uTime', 'random']) expect(detail.slice(0, detail.indexOf('float wetK')), `${name} ${k}`).not.toContain(k);
+    }
+    expect(pitMapData([{ x: 1.5, z: 1.5 }], 0.6, 0, 0, 4, 4)).toEqual(pitMapData([{ x: 1.5, z: 1.5 }], 0.6, 0, 0, 4, 4));
+  });
+});
