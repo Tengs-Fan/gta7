@@ -166,7 +166,7 @@ describe('the camera with his back to a wall, and his car parked against one', (
     expect(meshes).toBeGreaterThanOrEqual(16);
   });
 
-  it('with his back to a wall the camera rises over his shoulder, clear of his head and in front of the wall', () => {
+  it('with his back to a wall the camera stands in front of the wall at the look\'s own pitch, its boom as long as the room behind him', () => {
     const W = world();
     const face = openSouthFace(W);
     for (const [gap, aim] of [[0.45, false], [0.36, false], [0.36, true], [0.8, false], [1.2, false]] as const) {
@@ -186,13 +186,15 @@ describe('the camera with his back to a wall, and his car parked against one', (
       expect(Math.abs(p.pos.z - (face.z + gap)), label).toBeLessThan(0.02);
       const c = cam.camera.position;
       const head = headCentre(crowd);
-      // Out of his head (it was 0.42 m from its centre, the near plane slicing it open), and on his side of the wall,
-      // which is behind the lens, out of its view.
-      expect(c.distanceTo(head), label).toBeGreaterThan(0.6);
+      // On his side of the wall, which is behind the lens, out of its view, and as far back as it leaves room for (from
+      // round 10 the boom shortens along its line toward his shoulder instead of rising over him; what is then nearer the
+      // lens than the near plane could cut cleanly dissolves, see the test above).
       expect(c.z - face.z, label).toBeGreaterThan(0);
-      // Over his shoulder and above his head, still looking where he looks.
-      expect(c.y - head.y, label).toBeGreaterThan(gap < 1 ? 0.2 : 0.1);
+      expect(c.distanceTo(head), label).toBeGreaterThan(Math.min(0.3, gap - 0.1));
+      if (gap >= 1.2) expect(c.distanceTo(head), label).toBeGreaterThan(1.1);
+      // Still looking where he looks, at his pitch.
       const dir = cam.camera.getWorldDirection(new THREE.Vector3());
+      expect(Math.asin(dir.y), label).toBeCloseTo(-0.12, 9);
       expect(Math.abs(Math.atan2(dir.x, dir.z)), label).toBeLessThan(1e-6);
       // The crosshair ray rebuilt for the next frame is the view this frame drew.
       const ray = cam.rayFor();

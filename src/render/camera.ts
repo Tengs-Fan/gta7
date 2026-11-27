@@ -74,6 +74,11 @@ const SWIM_BOOM = 4.3;
 const SWIM_BOOM_FAR = 6.6;
 const SWIM_LIFT = 0.18;
 /**
+ * Into the water and out the camera goes over between the boom, lift and lens on land and the swimmer's at this rate
+ * (1/s, exponentially): at once, a walk out of the surf drew the boom in 0.2 m a frame and the lens narrowed with it.
+ */
+const WET_EASE = 3;
+/**
  * The on-foot lens (degrees) against the Field of view setting: FOOT_FOV_REST at rest (a longer lens than the setting,
  * so the street stands close round him), the full setting on the far zoom, FOOT_FOV_AIM aiming, and opening by
  * FOOT_FOV_SPRINT as he breaks from a walk (4.3 m/s) into a sprint (7.4 m/s).
@@ -134,79 +139,62 @@ const HUG_HOLD = 0.4;
  */
 const LENS = 0.5;
 /**
- * A wall that cuts the on-foot boom shorter than CLOSE_BOOM (m from its root beside the head; a trunk never does, see
- * TRUNK_SKIP) lifts the camera by up to CLOSE_LIFT and slides it out over the shoulder by up to CLOSE_SIDE, in full
- * from CLOSE_FULL in, so it looks past his head instead of out of it. Whatever is still that close to the lens,
- * CrowdView dissolves (crowd.ts LENS_FADE_GONE), so the near plane never cuts him open.
+ * The on-foot boom runs from his shoulder (FOOT_SHOULDER out from his head, at its height) back along the view, so the
+ * crosshair ray passes over that shoulder however short the boom is. Whatever comes between (a wall, a car, a trunk,
+ * raised ground) shortens it along that line, toward the shoulder, and nothing else changes: the view keeps the
+ * player's pitch and yaw, and the camera slides along a wall as the view turns rather than rising over him. With his
+ * back right against a wall the boom is as long as the room behind him (0.34 m from his centre 0.36 m off it) and he
+ * dissolves at the lens (crowd.ts LENS_FADE_GONE .. LENS_FADE_FULL) as anyone that near it does; from 0.9 m of boom
+ * he is whole. (The camera used to rise over him instead and look down on the top of his head: with his back to a
+ * shop front, a doorway or an awning's wall the view flipped to a plan of his head 47 degrees under the look.)
+ *
+ * The boom's root stops SIDE_CLEAR (m) short of a wall beside him on the shoulder's side, as far in as his head: the
+ * near plane reaches 0.31 m to either side on the foot lens, so the camera may never stand nearer a wall beside it.
  */
-const CLOSE_BOOM = 1.3;
-const CLOSE_FULL = 0.35;
-const CLOSE_LIFT = 0.35;
-const CLOSE_SIDE = 0.2;
+const SIDE_CLEAR = 0.4;
 /**
- * On land, aiming or not (the scope has its own eye view), a wall (or a van) that leaves the boom no room to stand RAISE_DEPTH m back from his head raises the camera
- * instead and looks down over his shoulder. CrowdView dissolves whatever is nearer the lens than LENS_FADE_FULL (0.9 m
- * of depth along the view; the extra 0.3 m covers the crown of his head, a hat, and a chest or swinging arm nearer the
- * lens than his head while the view is still level), and the view's yaw is his, so with his back to the wall depth can
- * only come from looking down at him from above. The camera rises (up to RAISE_MAX m, as far as the eaves let it) to
- * where his head can sit RAISE_DEPTH deep and RAISE_KEEP of the half-height below the frame's middle, slides out over
- * the shoulder by up to RAISE_SIDE, and the rest pitch tilts down to frame him there (see raisedView), never so steep
- * that the frame's bottom edge comes within RAISE_BOTTOM (rad) of straight down (it would look back at the wall
- * behind the lens). Rise and tilt glide (RAISE_EASE, 1/s, exponentially, but never slower than RAISE_RATE m/s or
- * rad/s, so the last of it does not crawl in with him half dissolved): the wall stop itself is a cut at a corner.
+ * The lens stops WALL_SKIN (m) short of a wall behind it and BODY_SKIN short of a car's box (padded by VEHICLE_PAD),
+ * and draws in further, by NEAR_STEP at a time, while its near plane (grown by NEAR_GROW) still cuts into a wall or a
+ * car: a wall the view runs along, a doorway's jamb, a car's flank or roof beside the lens.
  */
-const RAISE_DEPTH = 1.2;
-const RAISE_KEEP = 0.5;
+const NEAR_GROW = 1.1;
+const NEAR_STEP = 0.1;
+const WALL_SKIN = 0.02;
+const BODY_SKIN = 0.08;
+const VEHICLE_PAD = 0.16;
 /**
- * The aim's narrower field of view (FOOT_FOV_AIM, 8 degrees under the foot lens) leaves less of his body below his head
- * in the frame at the same depth, so in step with it his head rises toward the frame's middle by this fraction of
- * RAISE_KEEP.
+ * In and out: the boom (and its root, out over the shoulder) is never longer than what stops it this frame, and is drawn
+ * in toward where it will be stopped a moment on: the view turned as far as it turns in BOOM_LEAD s (at most
+ * BOOM_LEAD_MAX rad), him BOOM_LEAD_MOVE s further on. It moves as a critically damped spring of BOOM_IN rad/s going in
+ * and BOOM_OUT going out, so it starts and stops without a jolt: a pan toward a shop's corner starts the camera in before
+ * the corner reaches it, instead of cutting it in by metres in a frame, and a corner or a car brushing past does not
+ * pump it. A boom that nothing held last frame follows the zoom and the aim at once.
  */
-const RAISE_KEEP_AIM_CUT = 0.8;
-const RAISE_BOTTOM = 0.05;
-const RAISE_MAX = 1.4;
-const RAISE_SIDE = 0.2;
+const BOOM_LEAD = 0.35;
+const BOOM_LEAD_MAX = 0.6;
+const BOOM_LEAD_MOVE = 0.15;
+const BOOM_IN = 12;
+const BOOM_OUT = 4;
 /**
- * Risen this far (m) the lens has opened from the foot lens to the full Field of view setting: with his back to a wall
- * 1.2 m behind him the raised camera (0.9 m up, looking 0.5 rad down) held 63% of him in the frame on the foot lens and
- * 72% on the setting's.
+ * Getting into a car, onto a bike or into a boat the camera goes over from where it stood on foot to the chase camera
+ * in ENTRY_TIME s (eased in and out), round the vehicle rather than through it: its place in the vehicle's frame
+ * (turning and moving with it) goes round the vehicle's upright axis, out or in and up or down, and the point it looks
+ * at slides across. (It was a cut: 3.4 m in one frame.) Getting out it goes back the same way, from the chase camera
+ * to the boom behind him (where the boom used to ease in from the chase camera's distance, the camera moved 1.5 m in
+ * the first frame as the boom's root went over to him beside the car, and 0.5 m a frame after).
  */
-const RAISE_WIDE = 0.6;
-/** The slide reaches RAISE_SIDE once the camera has risen this far (m). */
-const RAISE_SIDE_AT = 0.8;
-const RAISE_EASE = 10;
-const RAISE_RATE = 1;
-const RAISE_LEAD = 0.25;
-/** Past the near plane's half-width (0.36 m at 0.3 m out) from a wall beside the raised camera (m). */
-const RAISE_CLEAR = 0.42;
+const ENTRY_TIME = 0.5;
 /**
- * The tilt is anchored at the rest pitch (RESET_PITCH), for the camera as the boom leaves it there; from this far out
- * (x the reach that framing needs) the camera is far enough back whatever the pitch, and the tilt fades out by then.
+ * The camera's floor (the ground or the sea as drawn under it, 0.35 m down) goes up and down as a critically damped
+ * spring of FLOOR_EASE rad/s toward the higher of the floor under it and the floor where it will be FLOOR_LEAD s on,
+ * never under the floor under it: a pan round a swimmer at a quay took the camera 0.5 m up in one frame as it passed
+ * over the edge.
  */
-const RAISE_GATE = 1.25;
+const FLOOR_EASE = 12;
+const FLOOR_LEAD = 0.25;
 /** The look's pitch limits (rad, + up). */
 const PITCH_MIN = -1.25;
 const PITCH_MAX = 1.35;
-
-/**
- * The view pitch for the look's `pitch` when the rest pitch (RESET_PITCH) is to look at `rest` instead (no higher than
- * RESET_PITCH): piecewise linear through (PITCH_MIN, PITCH_MIN), (RESET_PITCH, rest) and (PITCH_MAX, PITCH_MAX), so the
- * whole look range stays reachable and the view always turns the way the look does.
- */
-export function raisedView(pitch: number, rest: number): number {
-  const r = Math.min(RESET_PITCH, Math.max(PITCH_MIN, rest));
-  const p = clamp(pitch, PITCH_MIN, PITCH_MAX);
-  if (p <= RESET_PITCH) return PITCH_MIN + ((p - PITCH_MIN) * (r - PITCH_MIN)) / (RESET_PITCH - PITCH_MIN);
-  return r + ((p - RESET_PITCH) * (PITCH_MAX - r)) / (PITCH_MAX - RESET_PITCH);
-}
-/**
- * On foot a wall stops the boom 0.3 m short of it, but never nearer his head than 0.35 m, unless the wall itself is
- * nearer: then the camera stays this far (m) in front of it along the boom, on his side of it, where closeBoom can lift
- * it and slide it out. That holds while the wall is behind the view; where the view runs along it (its face inside the
- * frame's sides) the boom stops the full 0.3 m short of it, down to his head: a hair off its face, the wall showed as a
- * strip seen edge-on, the near plane cutting through it beside that.
- */
-const WALL_SKIN = 0.02;
 /**
  * The chase camera stays out of its own vehicle: within BODY_CLEAR (m) of the body's sides or ends it rises to
  * ROOF_CLEAR over the roof (easing in from BODY_BAND further out) and looks at the car from there. Further off than
@@ -263,6 +251,34 @@ const TILT_LAG = 0.4;
 const TILT_KEEP = 0.8;
 
 const isTrunk = (c: StaticCollider) => c.tag === 'tree' || c.tag === 'palm';
+
+/** `p` in the frame of vehicle `v` (x across, y up from its origin, z along its heading), written to `out`. */
+function toCar(v: Vehicle, p: V3, out: THREE.Vector3): THREE.Vector3 {
+  const c = Math.cos(v.heading);
+  const s = Math.sin(v.heading);
+  const x = p.x - v.pos.x;
+  const z = p.z - v.pos.z;
+  return out.set(x * c - z * s, p.y - v.pos.y, x * s + z * c);
+}
+
+/** The point `q` of vehicle `v`'s frame (see toCar) in the world, written to `out`. */
+function fromCar(v: Vehicle, q: V3, out: THREE.Vector3): THREE.Vector3 {
+  const c = Math.cos(v.heading);
+  const s = Math.sin(v.heading);
+  return out.set(v.pos.x + q.x * c + q.z * s, v.pos.y + q.y, v.pos.z - q.x * s + q.z * c);
+}
+
+/**
+ * One step of `dt` s of a critically damped spring of `w` rad/s from `x` (moving at `v`) toward `to`, written to `out`:
+ * exact for a target that holds still, so it behaves the same at any frame rate.
+ */
+function spring(x: number, v: number, to: number, w: number, dt: number, out: { x: number; v: number }): void {
+  const e = x - to;
+  const q = (v + w * e) * dt;
+  const k = Math.exp(-w * dt);
+  out.x = to + (e + q) * k;
+  out.v = (v - w * q) * k;
+}
 const ZERO: V3 = { x: 0, y: 0, z: 0 };
 
 /** The chase camera looks at a point this far up a vehicle (x its height). */
@@ -495,6 +511,8 @@ export class CameraController {
   private dist = FOOT_BOOM;
   /** The on-foot boom the camera settles at when not aiming (m), for the zoom, the setting and the water. */
   private restBoom = FOOT_BOOM;
+  /** How far (0..1) the camera has gone over to the swimmer's (see WET_EASE). */
+  private wet = 0;
   /** How far (m) the on-foot camera stands over the line back from his head: FOOT_LIFT, FOOT_LIFT_AIM aiming, SWIM_LIFT in the water. */
   private lift = FOOT_LIFT;
   /**
@@ -540,18 +558,29 @@ export class CameraController {
   private wasInVehicle = false;
   private initialized = false;
   /**
+   * The hand-over into or out of a vehicle (see ENTRY_TIME): how long ago (s) he got in or out, where the camera stood
+   * and the point it looked at then, in the vehicle's frame (see toCar), and the vehicle he got out of.
+   */
+  private entryT = Infinity;
+  private readonly entryPos = new THREE.Vector3();
+  private readonly entryLook = new THREE.Vector3();
+  private leftCar: Vehicle | null = null;
+  /**
    * What rayFor() rebuilds the on-foot view from: whether the last update() framed the player on foot,
-   * its shoulder offset, how far along the boom the camera ended up (1 = not pulled in), how far it then rose
-   * and slid right (a wall close behind him, an edge between him and the camera), how far the view tilted down to
-   * keep a swimmer framed from up there, and the floor it was kept above.
+   * its shoulder offset, how much of it the boom's root stands out (a wall beside him, see SIDE_CLEAR), how far along
+   * the boom the camera ended up (1 = not pulled in), how far it then rose (an edge between a swimmer and the camera)
+   * and how far the view tilted down to keep him framed from up there, and the floor it was kept above.
    */
   private footView = false;
   private shoulder = FOOT_SHOULDER;
+  private pivotK = 1;
+  /** How fast pivotK moves (1/s, see BOOM_IN). */
+  private pivotVel = 0;
   private boom = 1;
   private footLift = 0;
-  private footSide = 0;
   private footTilt = 0;
   private floorY = -Infinity;
+  private floorVel = 0;
   /** The sea whose drawn waves the camera stays above and follows a swimmer or a boat on (bindSea). */
   private sea: SeaWaveUniforms | null = null;
   /**
@@ -572,12 +601,18 @@ export class CameraController {
   private readonly bodyTurn = new THREE.Quaternion();
   private readonly scratch = new THREE.Vector3();
   private readonly vehicleRay = new THREE.Vector3();
-  /** Come back out gently after a bus or van moves away, but never travel through it. */
-  private vehicleBoom = Infinity;
-  /** The raised framing as it glides (see RAISE_DEPTH): how far (m) the camera is up, and how far (rad, <= 0) the rest pitch is tilted. */
-  private raiseUp = 0;
-  private raiseTilt = 0;
-  /** What closeBoom put on the on-foot camera beside its boom, while liftSight shortens that. */
+  /** The on-foot boom's reach (m) as it eases in and out (see BOOM_IN), how fast it moves, and its full length last frame. */
+  private reachNow = Infinity;
+  private reachVel = 0;
+  private lenNow = 0;
+  /** Whether something stopped the on-foot boom short this frame (not only its easing back out). */
+  private boomHeld = false;
+  private readonly eased = { x: 0, v: 0 };
+  /** footStop's scratch: the boom a moment ahead (BOOM_LEAD), its root and the start of a corner's ray. */
+  private readonly leadFrom = new THREE.Vector3();
+  private readonly leadDir = new THREE.Vector3();
+  private readonly corner = new THREE.Vector3();
+  /** The camera's offset from the boom it stands on while liftSight shortens that (the shake and kick it carries). */
   private readonly boomOff = new THREE.Vector3();
   /**
    * The camera in the water as it glides (see GLIDE_RATE): whether it is gliding, how far (m) it is in from the boom as
@@ -717,8 +752,8 @@ export class CameraController {
    * The crosshair ray for the current yaw and pitch, without waiting for update().
    * aimRay() still points where the last frame looked, so a look and a shot in the same frame would miss.
    * On foot the view is rebuilt the way update() frames it, from the current target and distance (no smoothing step),
-   * pulled in along the boom, lifted, slid right and tilted as far as the last frame's collision did and kept above its
-   * floor (no new raycast).
+   * its root as far out over the shoulder, pulled in along the boom, lifted and tilted as far as the last frame's
+   * collision did and kept above its floor (no new raycast).
    * In a vehicle, while wasted and on the title screen it is aimRay().
    * It changes nothing.
    */
@@ -729,7 +764,8 @@ export class CameraController {
       const cp = Math.cos(pitch);
       return { origin: { x: this.eye.x, y: this.eye.y, z: this.eye.z }, dir: { x: Math.sin(yaw) * cp, y: Math.sin(pitch), z: Math.cos(yaw) * cp } };
     }
-    if (!this.footView) return this.aimRay();
+    // (Handed over from a vehicle, the view drawn is not yet the boom's.)
+    if (!this.footView || this.leftCar) return this.aimRay();
     const cy = Math.cos(this.pitch);
     const dx = Math.sin(this.yaw) * cy;
     const dy = Math.sin(this.pitch);
@@ -737,20 +773,19 @@ export class CameraController {
     const rx = -Math.cos(this.yaw);
     const rz = Math.sin(this.yaw);
     const t = this.target;
-    const s = this.shoulder;
-    // lookFrom and the desired camera point of update()'s on-foot branch.
-    const lx = t.x + rx * s * 0.5;
-    const lz = t.z + rz * s * 0.5;
+    const s = this.shoulder * this.pivotK;
+    // The boom's root and the desired camera point of update()'s on-foot branch.
+    const lx = t.x + rx * s;
+    const lz = t.z + rz * s;
     const w = this.swayNow;
-    const px = t.x - dx * this.dist + rx * s + w.x;
+    const px = lx - dx * this.dist + w.x;
     const py = t.y - dy * this.dist + this.lift;
-    const pz = t.z - dz * this.dist + rz * s + w.z;
+    const pz = lz - dz * this.dist + w.z;
     const k = this.boom;
-    const side = this.footSide;
-    const view = this.raiseTilt !== 0 ? raisedView(this.pitch, RESET_PITCH + this.raiseTilt) : this.pitch + this.footTilt;
+    const view = this.pitch + this.footTilt;
     const cv = Math.cos(view);
     return {
-      origin: { x: lx + (px - lx) * k + rx * side, y: Math.max(t.y + (py - t.y) * k + this.footLift, this.floorY), z: lz + (pz - lz) * k + rz * side },
+      origin: { x: lx + (px - lx) * k, y: Math.max(t.y + (py - t.y) * k + this.footLift, this.floorY), z: lz + (pz - lz) * k },
       dir: { x: Math.sin(this.yaw) * cv, y: Math.sin(view), z: Math.cos(this.yaw) * cv },
     };
   }
@@ -783,7 +818,6 @@ export class CameraController {
     this.scoped = false;
     this.footView = false;
     this.footLift = 0;
-    this.footSide = 0;
     this.footTilt = 0;
     if (this.mode === 'title') {
       this.updateTitle(dt);
@@ -802,6 +836,10 @@ export class CameraController {
       this.target.set(p.pos.x, p.pos.y + 1.55, p.pos.z);
     }
     if (v && !this.wasInVehicle) {
+      // From where the camera stands and looks now (after a reset it starts behind the vehicle instead, see reset()).
+      this.entryT = 0;
+      toCar(v, cam.position, this.entryPos);
+      toCar(v, this.scratch.copy(cam.position).addScaledVector(this.dir, Math.max(1, cam.position.distanceTo(this.target))), this.entryLook);
       this.vehYaw = v.heading;
       this.orbitYaw = wrapAngle(this.yaw - v.heading);
       this.orbitPitch = 0;
@@ -810,13 +848,19 @@ export class CameraController {
     } else if (!v && this.wasInVehicle) {
       this.yaw = wrapAngle(this.vehYaw + this.orbitYaw);
       this.pitch = RESET_PITCH;
-      // The view jumps from the chase camera to the boom, so a trunk in the way is a cut, as after a reset.
+      // The boom starts afresh behind him (the hand-over below brings the camera there), so a trunk in the way is a cut,
+      // as after a reset.
       this.freshBoom = true;
-      // The follow point starts at his head: eased from the car's (in its body), the boom's root began inside the car,
-      // which stopped it at once and raised the camera right over him, looking down, for the first quarter second. The
-      // boom then eases in from as far as the chase camera stood from him (as the aim's does) instead of cutting in.
+      // The follow point starts at his head: eased from the car's (in its body), the boom's root began inside the car.
       this.target.set(p.pos.x, p.pos.y + 1.58 * p.appearance.height, p.pos.z);
-      this.dist = Math.max(FOOT_BOOM, Math.min(12, cam.position.distanceTo(this.target)));
+      this.dist = this.restBoom;
+      const car = this.chaseCar as Vehicle | null;
+      if (car && !car.removed) {
+        this.leftCar = car;
+        this.entryT = 0;
+        toCar(car, cam.position, this.entryPos);
+        toCar(car, this.scratch.copy(cam.position).addScaledVector(this.dir, Math.max(1, cam.position.distanceTo(this.chaseLook))), this.entryLook);
+      }
     }
     this.wasInVehicle = !!v;
 
@@ -825,8 +869,6 @@ export class CameraController {
     let swimming = false;
     // In the water and not aiming: raised ground is looked over (liftSight) rather than stopping the boom.
     let lookOver = false;
-    // On land: a wall close behind raises the camera over him (see RAISE_DEPTH), aiming or not.
-    let raise = false;
     this.rumbleAmt = 0;
     if (me.down && me.deathKind === 'wasted') {
       this.deathT += dt;
@@ -882,6 +924,7 @@ export class CameraController {
       // The player's look up or down moves the look point by half the angle (the boom's own rise and fall, see
       // chaseOffset, does the rest): at the upper limit the car is still in the bottom of the frame.
       this.chaseLook.set(this.target.x + Math.sin(yaw) * lead, this.target.y + 0.3 + Math.tan(this.orbitPitch * 0.5) * (boom.back + lead), this.target.z + Math.cos(yaw) * lead);
+      if (this.entryT < ENTRY_TIME) this.handOver(v, dt);
       this.dir.copy(this.chaseLook).sub(this.desired).normalize();
       lookFrom = this.target.clone();
       fovTarget = chaseFov(this.baseFov, speed);
@@ -897,7 +940,6 @@ export class CameraController {
       const scope = aim && p.state === 'normal' && p.alive ? WEAPONS[p.inventory.current].scope : undefined;
       if (scope) return this.scopeView(dt, p, scope.zooms[Math.min(scope.zooms.length - 1, Math.max(0, p.scopeLevel))]!, scope.sway, wasScoped);
       lookOver = !aim && (swimming || p.pos.y < WATER_Y);
-      raise = !lookOver;
       const lying = p.state === 'knocked' || p.state === 'dead';
       // A swimmer rides the drawn swell (CrowdView.swim), the camera eased after him as after a boat.
       this.seaLift = damp(this.seaLift, swimming ? seaHeightAt(this.sea, p.pos.x, p.pos.z) : 0, 3, dt);
@@ -909,8 +951,13 @@ export class CameraController {
       this.target.lerp(this.scratch.set(p.pos.x + p.vel.x * ahead, p.pos.y + headY, p.pos.z + p.vel.z * ahead), ease);
       this.stepSway(dt, p.vel, aim || swimming || lying);
       // `aiming` is the aim button (Character.aimZoom): hip fire keeps the wide view.
-      this.lift = damp(this.lift, swimming ? SWIM_LIFT : aim ? FOOT_LIFT_AIM : FOOT_LIFT, 10, dt);
-      this.restBoom = swimming ? Math.max(this.zoomLevel === 1 ? SWIM_BOOM_FAR : SWIM_BOOM, FOOT_FRAME_BELOW / Math.tan((this.baseFov * Math.PI) / 360)) : footBoom(this.baseFov, this.zoomLevel === 1);
+      // In the water (swimming, wading, or dropping into it off a boat or a quay) the boom, the lift and the lens go over
+      // to the swimmer's, and back on the way out, at WET_EASE.
+      this.wet = damp(this.wet, swimming || p.pos.y < WATER_Y ? 1 : 0, WET_EASE, dt);
+      const wet = this.wet;
+      this.lift = damp(this.lift, aim ? FOOT_LIFT_AIM : FOOT_LIFT + (SWIM_LIFT - FOOT_LIFT) * wet, 10, dt);
+      const swimBoom = Math.max(this.zoomLevel === 1 ? SWIM_BOOM_FAR : SWIM_BOOM, FOOT_FRAME_BELOW / Math.tan((this.baseFov * Math.PI) / 360));
+      this.restBoom = footBoom(this.baseFov, this.zoomLevel === 1) * (1 - wet) + swimBoom * wet;
       this.dist = damp(this.dist, aim ? FOOT_BOOM_AIM : this.restBoom, 10, dt);
       const cy = Math.cos(this.pitch);
       this.dir.set(Math.sin(this.yaw) * cy, Math.sin(this.pitch), Math.cos(this.yaw) * cy);
@@ -925,14 +972,27 @@ export class CameraController {
       const shoulder = across * this.shoulderSide;
       this.footView = true;
       this.shoulder = shoulder;
-      // Right of the camera is (-cos yaw, sin yaw): shift the character to the left of the crosshair.
+      // The boom's root: out over his shoulder from his head (right of the camera is (-cos yaw, sin yaw), so he stands
+      // left of the crosshair), short of a wall beside him (SIDE_CLEAR), easing in and out as the boom does (BOOM_IN).
+      const room = this.sideRoom(sim, this.target, this.yaw, shoulder);
+      if (this.freshBoom || dt <= 0) {
+        this.pivotK = Math.min(room, this.freshBoom ? room : this.pivotK);
+        this.pivotVel = 0;
+      } else {
+        const turn = clamp(this.yawRate * BOOM_LEAD, -BOOM_LEAD_MAX, BOOM_LEAD_MAX);
+        const ahead = this.leadFrom.set(this.target.x + p.vel.x * BOOM_LEAD_MOVE, this.target.y, this.target.z + p.vel.z * BOOM_LEAD_MOVE);
+        const soft = Math.min(room, this.sideRoom(sim, ahead, this.yaw + turn, shoulder));
+        spring(this.pivotK, this.pivotVel, soft, soft < this.pivotK ? BOOM_IN : BOOM_OUT, dt, this.eased);
+        this.pivotK = Math.min(this.eased.x, room);
+        this.pivotVel = this.eased.x > room ? 0 : this.eased.v;
+      }
+      const out = shoulder * this.pivotK;
+      lookFrom = new THREE.Vector3(this.target.x + rx * out, this.target.y, this.target.z + rz * out);
       const w = this.swayNow;
-      this.desired.set(this.target.x - this.dir.x * this.dist + rx * shoulder + w.x, this.target.y - this.dir.y * this.dist + this.lift, this.target.z - this.dir.z * this.dist + rz * shoulder + w.z);
-      lookFrom = new THREE.Vector3(this.target.x + rx * shoulder * 0.5, this.target.y, this.target.z + rz * shoulder * 0.5);
+      this.desired.set(lookFrom.x - this.dir.x * this.dist + w.x, lookFrom.y - this.dir.y * this.dist + this.lift, lookFrom.z - this.dir.z * this.dist + w.z);
       // (A swimmer on the full setting's lens: see SWIM_BOOM.)
-      fovTarget = footFov(this.baseFov, aim, swimming || this.zoomLevel === 1, swimming ? 0 : Math.hypot(p.vel.x, p.vel.z));
-      // Raised over him by a wall at his back, the lens opens to the full setting (see RAISE_WIDE).
-      if (!aim) fovTarget = Math.max(fovTarget, footFov(this.baseFov, false, false, 0) - FOOT_FOV_REST * clamp(this.raiseUp / RAISE_WIDE, 0, 1));
+      const speed = swimming || lying ? 0 : Math.hypot(p.vel.x, p.vel.z);
+      fovTarget = footFov(this.baseFov, aim, this.zoomLevel === 1, speed) * (1 - wet) + footFov(this.baseFov, aim, true, speed) * wet;
     }
 
     // Shake, speed rumble and impact kick, before the collision checks below so that none of them
@@ -958,9 +1018,9 @@ export class CameraController {
       this.desired.add(this.offset);
     }
 
-    // Keep the camera out of buildings, and on foot in front of tree trunks. A building wall stops the
-    // boom at once; a trunk (thin, and swept across by every turn of the camera) pulls it in over a
-    // few frames and lets it back out slowly, so the camera glides instead of popping.
+    // Keep the camera out of buildings, and on foot out of cars and in front of tree trunks (see SIDE_CLEAR, BOOM_IN). A
+    // trunk (thin, and swept across by every turn of the camera) pulls the boom in over a few frames and lets it back
+    // out slowly, so the camera glides instead of popping.
     const d = this.desired.clone().sub(lookFrom);
     const len = d.length();
     const onFoot = !v && !(me.down && me.deathKind === 'wasted');
@@ -978,21 +1038,8 @@ export class CameraController {
     const fresh = this.freshBoom;
     if (len > 0.01) {
       d.divideScalar(len);
-      if (sim.world.grid.raycast(lookFrom.x, lookFrom.y, lookFrom.z, d.x, d.y, d.z, len, hit, blocksCamera)) {
-        reach = Math.max(0.35, hit.t - 0.3);
-        if (onFoot) {
-          // Never into the wall: with his back to one and the view turned toward the camera's shoulder, the boom meets
-          // it nearer than that, and from inside it closeBoom found no room to rise or slide (see WALL_SKIN).
-          const facing = Math.abs(Math.sin(this.yaw) * hit.nx + Math.cos(this.yaw) * hit.nz);
-          const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * cam.aspect);
-          const along = smoothstep(Math.sin(Math.min(half + 0.15, 1.5)), Math.sin(Math.max(half - 0.1, 0)), facing);
-          reach = Math.max(0, Math.min(reach, hit.t - (WALL_SKIN + (0.3 - WALL_SKIN) * along)));
-        }
-      }
       if (onFoot) {
-        const vehicleStop = this.vehicleStop(sim, lookFrom, d, len);
-        this.vehicleBoom = Math.min(vehicleStop, this.vehicleBoom + 6 * dt);
-        reach = Math.min(reach, this.vehicleBoom);
+        reach = this.footReach(sim, lookFrom, d, len, me.character.vel, dt, fresh);
         this.huggingNow.clear();
         const stop = trunkStop(sim, lookFrom, d, len, this.hugging, this.stillFor < HUG_HOLD, this.heldBy, this.huggingNow);
         const cur = Math.min(this.trunkReach, len);
@@ -1020,6 +1067,8 @@ export class CameraController {
           const seen = this.sightReach(sim.world, lookFrom, d, reach, 0, ZERO);
           if (seen < reach) reach = Math.max(0, seen - TERRAIN_GAP);
         }
+      } else if (sim.world.grid.raycast(lookFrom.x, lookFrom.y, lookFrom.z, d.x, d.y, d.z, len, hit, blocksCamera)) {
+        reach = Math.max(0.35, hit.t - 0.3);
       }
       if (reach < len) this.desired.copy(lookFrom).addScaledVector(d, reach);
     }
@@ -1027,32 +1076,45 @@ export class CameraController {
     if (!onFoot) {
       this.swayFresh = true;
       this.swayNow.set(0, 0, 0);
-      this.vehicleBoom = Infinity;
+      this.reachNow = Infinity;
       this.trunkReach = Infinity;
       this.hugging.clear();
       this.heldBy = -1;
     }
-    if (!onFoot || lookOver) {
-      // In the water liftSight frames him; in a car or wasted the camera has no on-foot boom to raise.
-      this.raiseUp = 0;
-      this.raiseTilt = 0;
-    }
     if (onFoot && len > 0.01) {
-      this.closeBoom(sim, reach, raise, dt, fresh);
       if (lookOver) this.liftSight(sim.world, lookFrom, d, len, dt);
     } else if (v) {
       this.clearBody(sim, v);
     }
     // Out of the water (or aiming) the camera does not glide: the next time it does, it starts where the rule puts it.
     if (!(onFoot && len > 0.01 && lookOver)) this.glideOn = false;
-    // Stay above the ground and above the sea as drawn, whose surface is invisible from below. The floor rises at once
-    // but sinks over a moment (the camera passing off a deck or a quay out over the sea would drop 0.8 m in one
-    // frame), unless the camera jumped anyway.
-    const ground = Math.max(floorAt(sim.world, this.desired.x, this.desired.z), WATER_Y + seaHeightAt(this.sea, this.desired.x, this.desired.z) + 0.35);
-    const moved = Math.hypot(this.desired.x - cam.position.x, this.desired.z - cam.position.z);
-    const floor = ground >= this.floorY || moved > 3 ? ground : damp(this.floorY, ground, 8, dt);
+    // Stay above the ground and above the sea as drawn, whose surface is invisible from below (see FLOOR_LEAD), unless
+    // the camera jumped anyway.
+    const floorOf = (x: number, z: number) => Math.max(floorAt(sim.world, x, z), WATER_Y + seaHeightAt(this.sea, x, z) + 0.35);
+    const ground = floorOf(this.desired.x, this.desired.z);
+    const mx = this.desired.x - cam.position.x;
+    const mz = this.desired.z - cam.position.z;
+    const moved = Math.hypot(mx, mz);
+    let floor = ground;
+    if (moved <= 3 && dt > 0 && Number.isFinite(this.floorY)) {
+      const k = FLOOR_LEAD / dt;
+      spring(this.floorY, this.floorVel, Math.max(ground, floorOf(this.desired.x + mx * k, this.desired.z + mz * k)), FLOOR_EASE, dt, this.eased);
+      floor = Math.max(ground, this.eased.x);
+      this.floorVel = this.eased.x < ground ? 0 : this.eased.v;
+    } else {
+      this.floorVel = 0;
+    }
     if (this.desired.y < floor) this.desired.y = floor;
     this.floorY = floor;
+    // Out of a vehicle: from the chase camera round it to the boom (see ENTRY_TIME).
+    if (!v && this.leftCar) {
+      if (this.leftCar.removed || this.entryT >= ENTRY_TIME || !this.footView) this.leftCar = null;
+      else {
+        this.chaseLook.copy(this.desired).addScaledVector(this.dir, Math.max(1, this.desired.distanceTo(this.target)));
+        this.handOver(this.leftCar, dt);
+        this.dir.copy(this.chaseLook).sub(this.desired).normalize();
+      }
+    }
 
     cam.position.copy(this.desired);
     this.fov = damp(this.fov, fovTarget, 6, dt);
@@ -1197,88 +1259,6 @@ export class CameraController {
   }
 
   /**
-   * A wall right behind the player (the on-foot boom cut to `reach` m, shorter than CLOSE_BOOM): the camera rises and
-   * slides out over the shoulder it is on, as far as nothing solid comes within 0.3 m of the lens. Where it may `raise`
-   * (on land) it goes on up and tilts the view down to frame him (see RAISE_DEPTH), gliding over the `dt` s
-   * of this frame unless the boom is `fresh`.
-   */
-  private closeBoom(sim: ViewState, reach: number, raise: boolean, dt: number, fresh: boolean): void {
-    const k = 1 - smoothstep(CLOSE_FULL, CLOSE_BOOM, reach);
-    const p = this.desired;
-    const h = this.head;
-    const fx = Math.sin(this.yaw);
-    const fz = Math.cos(this.yaw);
-    const vhalf = THREE.MathUtils.degToRad(this.camera.fov) / 2;
-    const rest = footFov(this.baseFov, false, false, 0);
-    const narrowed = clamp((rest - this.camera.fov) / (rest - footFov(this.baseFov, true, false, 0)), 0, 1);
-    const keep = RAISE_KEEP * (1 - RAISE_KEEP_AIM_CUT * narrowed) * vhalf;
-    // How far from his head (m) the camera must be to frame it RAISE_DEPTH deep, `keep` below the frame's middle.
-    const need = RAISE_DEPTH / Math.cos(keep);
-    // (Where he will be RAISE_LEAD s on, backing toward the lens: walking, he closes the last metre in a quarter second.)
-    const vel = this.me(sim).character.vel;
-    const closing = Math.max(0, -(vel.x * fx + vel.z * fz)) * RAISE_LEAD;
-    const ahead = Math.max(0, (h.x - p.x) * fx + (h.z - p.z) * fz - closing);
-    const wantUp = raise && ahead < need ? Math.min(RAISE_MAX, Math.max(0, Math.sqrt(need * need - ahead * ahead) - (p.y - h.y))) : 0;
-    const ease = 1 - Math.exp(-RAISE_EASE * dt);
-    const glide = (from: number, to: number): number => {
-      if (fresh) return to;
-      const gap = Math.abs(to - from);
-      return from + Math.sign(to - from) * Math.min(gap, Math.max(gap * ease, RAISE_RATE * dt));
-    };
-    this.raiseUp = glide(this.raiseUp, wantUp);
-    if (k <= 0 && this.raiseUp === 0 && this.raiseTilt === 0 && !raise) return;
-    const grid = sim.world.grid;
-    let lift = Math.max(CLOSE_LIFT * k, this.raiseUp);
-    if (lift > 0 && grid.raycast(p.x, p.y, p.z, 0, 1, 0, lift + 0.3, hit, blocksCamera)) lift = Math.max(0, hit.t - 0.3);
-    p.y += lift;
-    // Out to his right, or his left with a swimmer's camera over that shoulder (between the two while it changes).
-    const out = this.shoulderSide;
-    const ox = -Math.cos(this.yaw) * Math.sign(out);
-    const oz = Math.sin(this.yaw) * Math.sign(out);
-    let slide = Math.max(CLOSE_SIDE * k, RAISE_SIDE * Math.min(1, this.raiseUp / RAISE_SIDE_AT)) * Math.abs(out);
-    if (slide > 0 && grid.raycast(p.x, p.y, p.z, ox, 0, oz, slide + 0.3, hit, blocksCamera)) slide = Math.max(0, hit.t - 0.3);
-    p.x += ox * slide;
-    p.z += oz * slide;
-    this.footLift += lift;
-    // (footSide is along his right.)
-    this.footSide += slide * Math.sign(out);
-    if (this.raiseUp > 0) {
-      // In a corner the raised camera also stands RAISE_CLEAR off the wall beside it (where the other side has room):
-      // nearer, the near plane cut into that wall and the frame's edge showed through it.
-      const rx = -Math.cos(this.yaw);
-      const rz = Math.sin(this.yaw);
-      const room = (s: number) => (grid.raycast(p.x, p.y, p.z, rx * s, 0, rz * s, RAISE_CLEAR + 0.3, hit, blocksCamera) ? hit.t : RAISE_CLEAR + 0.3);
-      const right = room(1);
-      const left = room(-1);
-      let shift = Math.max(0, RAISE_CLEAR - right) - Math.max(0, RAISE_CLEAR - left);
-      shift = shift > 0 ? Math.min(shift, Math.max(0, left - 0.3)) : -Math.min(-shift, Math.max(0, right - 0.3));
-      shift *= Math.min(1, this.raiseUp / RAISE_SIDE_AT);
-      p.x -= rx * shift;
-      p.z -= rz * shift;
-      this.footSide -= shift;
-    }
-    // The rest pitch's view that frames his head from here: within the band round the line to it where it is RAISE_DEPTH
-    // deep, and no more than `keep` below the middle (only ever tilting down).
-    let wantTilt = 0;
-    if (raise) {
-      const a = Math.max(0, (h.x - p.x) * fx + (h.z - p.z) * fz - closing);
-      const b = h.y - p.y;
-      const rho = Math.hypot(a, b);
-      const band = rho > RAISE_DEPTH ? Math.min(Math.acos(RAISE_DEPTH / rho), keep) : 0;
-      const gate = 1 - smoothstep(need, need * RAISE_GATE, a);
-      // Never so steep that the frame's bottom edge looks back past straight down, at the wall behind the lens.
-      const steepest = vhalf + RAISE_BOTTOM - Math.PI / 2;
-      wantTilt = Math.min(0, Math.max(steepest, Math.atan2(b, a) + band) - RESET_PITCH) * gate;
-    }
-    this.raiseTilt = glide(this.raiseTilt, wantTilt);
-    if (this.raiseTilt === 0) return;
-    const view = raisedView(this.pitch, RESET_PITCH + this.raiseTilt);
-    this.footTilt = view - this.pitch;
-    const cv = Math.cos(view);
-    this.dir.set(fx * cv, Math.sin(view), fz * cv);
-  }
-
-  /**
    * The longest boom, up to `reach` m from `from` along the unit vector `d` (and `off` beside it), whose camera point,
    * kept above its floor, needs at most `rise` m more height to see the player's head (this.head) over raised ground
    * (see sightFloor); 0 when not even the boom's root does. With no rise, the floor may not lift the camera above his
@@ -1307,7 +1287,7 @@ export class CameraController {
 
   /**
    * Keeps the player in the water in view over raised ground (see SIGHT_RISE): the camera (this.desired, at this.boom of
-   * the boom from `lookFrom` along the unit vector `d`, `len` long in full, plus what closeBoom added) rises as far as the
+   * the boom from `lookFrom` along the unit vector `d`, `len` long in full, plus the shake and kick it carries) rises as far as the
    * line down to his head needs, on a shorter boom where the one it has would need more than SIGHT_RISE, gliding there
    * (GLIDE_RATE) over the `dt` s of this frame, and the view tilts down with it, keeping him where he was in the frame.
    */
@@ -1317,7 +1297,7 @@ export class CameraController {
     const gliding = this.glideOn;
     const y0 = Math.max(p.y, floorAt(world, p.x, p.z));
     const h0 = Math.hypot(p.x - h.x, p.z - h.z);
-    // What closeBoom added stays with the camera as the boom shortens.
+    // The shake and kick stay with the camera as the boom shortens.
     const reach = this.boom * len;
     const off = this.boomOff.copy(p).sub(this.scratch.copy(lookFrom).addScaledVector(d, reach));
     const now = this.sightTarget(world, lookFrom, d, reach, off, this.wantNow);
@@ -1327,14 +1307,14 @@ export class CameraController {
     // (no wall stops it: one stops the boom at once when it is there). Not while a wall holds the boom in here: the
     // camera would rise right beside his head (a moored hull), turning the view by tens of degrees a frame.
     const lead = clamp(this.yawRate * GLIDE_LEAD, -GLIDE_LEAD_MAX, GLIDE_LEAD_MAX);
-    if (Math.abs(lead) > 0.01 && reach > 0.98 * len) {
+    if (Math.abs(lead) > 0.01 && !this.boomHeld) {
       const yaw = this.yaw + lead;
       const cp = Math.cos(this.pitch);
       const rx = -Math.cos(yaw);
       const rz = Math.sin(yaw);
       const t = this.target;
-      const s = this.shoulder;
-      const from = this.aheadFrom.set(t.x + rx * s * 0.5, t.y, t.z + rz * s * 0.5);
+      const s = this.shoulder * this.pivotK;
+      const from = this.aheadFrom.set(t.x + rx * s, t.y, t.z + rz * s);
       const dir = this.aheadDir.set(t.x - Math.sin(yaw) * cp * this.dist + rx * s, t.y - Math.sin(this.pitch) * this.dist + this.lift, t.z - Math.cos(yaw) * cp * this.dist + rz * s).sub(from);
       const ahead = dir.length();
       if (ahead > 0.01) {
@@ -1374,7 +1354,10 @@ export class CameraController {
     // (Never easing him out of the frame: where the rule's own view keeps him in it.)
     const keep = (TILT_KEEP * THREE.MathUtils.degToRad(this.camera.fov)) / 2;
     const exact = this.pitch + tilt;
-    this.glideTilt = clamp(this.pitch + this.glideTilt, Math.min(exact, below - keep), Math.max(exact, below + keep)) - this.pitch;
+    // Nor the rule's view either, where his head would sit within 5% of the frame's edge (looking up from beside a deck,
+    // it sank out of the frame's bottom for 13 frames of a turn).
+    const edge = (0.9 * THREE.MathUtils.degToRad(this.camera.fov)) / 2;
+    this.glideTilt = clamp(this.pitch + this.glideTilt, Math.max(below - edge, Math.min(exact, below - keep)), Math.min(below + edge, Math.max(exact, below + keep))) - this.pitch;
     this.glideOn = true;
     const view = clamp(this.pitch + this.glideTilt, -1.45, 1.4);
     this.footTilt = view - this.pitch;
@@ -1438,6 +1421,29 @@ export class CameraController {
   }
 
   /**
+   * The hand-over into or out of vehicle `v` (see ENTRY_TIME), `dt` s on: the camera's place (this.desired) and look
+   * point (this.chaseLook) as this frame frames him moved back toward where the camera stood and looked as he got in or
+   * out, by what is left of the ease. The place goes round the vehicle (its angle about the upright axis, its distance
+   * from that axis and its height each eased), so the camera never cuts across the body; getting in, clearBody then
+   * keeps it clear of the roof.
+   */
+  private handOver(v: Vehicle, dt: number): void {
+    this.entryT += dt;
+    const k = smoothstep(0, ENTRY_TIME, this.entryT);
+    const to = toCar(v, this.desired, this.scratch);
+    const r0 = Math.hypot(this.entryPos.x, this.entryPos.z);
+    const r1 = Math.hypot(to.x, to.z);
+    const a0 = Math.atan2(this.entryPos.x, this.entryPos.z);
+    const a = a0 + wrapAngle(Math.atan2(to.x, to.z) - a0) * k;
+    const r = r0 + (r1 - r0) * k;
+    const y = this.entryPos.y + (to.y - this.entryPos.y) * k;
+    fromCar(v, to.set(Math.sin(a) * r, y, Math.cos(a) * r), this.desired);
+    const look = toCar(v, this.chaseLook, this.scratch);
+    look.lerp(this.entryLook, 1 - k);
+    fromCar(v, look, this.chaseLook);
+  }
+
+  /**
    * Keeps the chase camera out of its own vehicle `v`: near its body (see BODY_CLEAR) the camera rises over the roof,
    * as far as a ceiling lets it, and looks at the car from there. The body frame is the vehicle's as drawn: turned,
    * pitched and rolled about the middle of its height.
@@ -1461,10 +1467,14 @@ export class CameraController {
     this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
   }
 
-  /** The lens stays on the player's side of nearby vehicles, including tilted wrecks. */
-  private vehicleStop(sim: ViewState, from: THREE.Vector3, dir: THREE.Vector3, length: number): number {
+  /**
+   * How far (m) along the unit vector `dir` from `from`, up to `length`, the first vehicle's body is met (its box turned,
+   * pitched and rolled as drawn, padded by `pad`: tilted wrecks too); Infinity for none. The one he is getting into or
+   * out of counts as any other.
+   */
+  private vehicleHit(sim: ViewState, from: V3, dir: V3, length: number, pad = VEHICLE_PAD): number {
     let reach = length;
-    const pad = 0.16;
+    let met = Infinity;
     for (const v of sim.vehicles) {
       if (v.removed) continue;
       const h = v.spec.height / 2;
@@ -1472,12 +1482,151 @@ export class CameraController {
       if (Math.hypot(v.pos.x - from.x, v.pos.y + h - from.y, v.pos.z - from.z) > reach + radius + pad) continue;
       const turn = this.bodyTurn.setFromEuler(this.bodyEuler.set(-v.pitch, v.heading, v.roll, 'YXZ')).invert();
       const local = this.scratch.set(from.x - v.pos.x, from.y - v.pos.y - h, from.z - v.pos.z).applyQuaternion(turn);
-      const ray = this.vehicleRay.copy(dir).applyQuaternion(turn);
+      const ray = this.vehicleRay.set(dir.x, dir.y, dir.z).applyQuaternion(turn);
       const t = rayAabb3(local.x, local.y, local.z, ray.x, ray.y, ray.z,
         -v.halfW - pad, -h - pad, -v.halfL - pad, v.halfW + pad, h + pad, v.halfL + pad, reach);
-      if (t >= 0) reach = Math.max(0, t - 0.08);
+      if (t >= 0) {
+        reach = t;
+        met = t;
+      }
     }
-    return reach;
+    return met;
+  }
+
+  /**
+   * How much (0..1) of the `shoulder` offset (m, + his right) out from his head at `head` the boom's root has room for
+   * with the view at `yaw`: SIDE_CLEAR short of a wall or a car's body beside him, at his head's height and at the near
+   * plane's top and bottom edges (a car's roof is about as high as his head).
+   */
+  private sideRoom(sim: ViewState, head: V3, yaw: number, shoulder: number): number {
+    const across = Math.abs(shoulder);
+    if (across < 1e-3) return 1;
+    const sgn = shoulder < 0 ? -1 : 1;
+    const side = { x: -Math.cos(yaw) * sgn, y: 0, z: Math.sin(yaw) * sgn };
+    const edge = this.camera.near * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * NEAR_GROW;
+    let wall = across + SIDE_CLEAR;
+    for (const dy of [-edge, 0, edge]) {
+      const from = { x: head.x, y: head.y + dy, z: head.z };
+      if (sim.world.grid.raycast(from.x, from.y, from.z, side.x, 0, side.z, wall, hit, blocksCamera)) wall = hit.t;
+      wall = Math.min(wall, this.vehicleHit(sim, from, side, wall, 0));
+    }
+    // Raised ground (a quay or a deck beside a swimmer, a step up beside him) counts as a wall where it reaches the near
+    // plane's bottom edge.
+    const w = sim.world;
+    for (let t = SIGHT_STEP; t < wall; t += SIGHT_STEP) {
+      if (w.groundHeight(head.x + side.x * t, head.z + side.z * t) > head.y - edge) {
+        wall = t;
+        break;
+      }
+    }
+    return clamp((wall - SIDE_CLEAR) / across, 0, 1);
+  }
+
+  /**
+   * The longest the on-foot boom from `from` along the unit vector `d` (up to `len`) may be with nothing solid between
+   * the root and the lens (WALL_SKIN short of a wall, BODY_SKIN short of a car's padded box) and nothing in its near
+   * plane (see nearClear): from there it is drawn in by NEAR_STEP until the near plane is clear, then to the centimetre.
+   * The view is taken to look back along `d`.
+   */
+  private footStop(sim: ViewState, from: V3, d: V3, len: number): number {
+    let stop = len;
+    if (sim.world.grid.raycast(from.x, from.y, from.z, d.x, d.y, d.z, len, hit, blocksCamera)) stop = Math.max(0, hit.t - WALL_SKIN);
+    stop = Math.min(stop, Math.max(0, this.vehicleHit(sim, from, d, len) - BODY_SKIN));
+    if (this.nearClear(sim, from, d, stop)) return stop;
+    let r = stop;
+    while (r > 0 && !this.nearClear(sim, from, d, (r = Math.max(0, r - NEAR_STEP))));
+    if (r <= 0) return 0;
+    let lo = r;
+    let hi = Math.min(stop, r + NEAR_STEP);
+    for (let k = 0; k < 4; k++) {
+      const m = (lo + hi) / 2;
+      if (this.nearClear(sim, from, d, m)) lo = m;
+      else hi = m;
+    }
+    return lo;
+  }
+
+  /**
+   * Whether the near plane (grown by NEAR_GROW) of a camera `r` m from `from` along the unit vector `d`, looking back
+   * along it, is clear of walls and vehicles' bodies: the lines from the lens to its four corners meet nothing.
+   */
+  private nearClear(sim: ViewState, from: V3, d: V3, r: number): boolean {
+    const flat = Math.hypot(d.x, d.z);
+    if (flat < 1e-3) return true;
+    const cam = this.camera;
+    const n = cam.near;
+    const hy = n * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * NEAR_GROW;
+    const hx = hy * cam.aspect;
+    // The view f = -d, its right (-f.z, 0, f.x) and up (right x f).
+    const fx = -d.x;
+    const fy = -d.y;
+    const fz = -d.z;
+    const rx = -fz / flat;
+    const rz = fx / flat;
+    const ux = -rz * fy;
+    const uy = rz * fx - rx * fz;
+    const uz = rx * fy;
+    const px = from.x + d.x * r;
+    const py = from.y + d.y * r;
+    const pz = from.z + d.z * r;
+    const c = this.corner;
+    const len = Math.hypot(n, hx, hy);
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        c.set((fx * n + rx * hx * sx + ux * hy * sy) / len, (fy * n + uy * hy * sy) / len, (fz * n + rz * hx * sx + uz * hy * sy) / len);
+        if (sim.world.grid.raycast(px, py, pz, c.x, c.y, c.z, len, hit, blocksCamera)) return false;
+        if (this.vehicleHit(sim, { x: px, y: py, z: pz }, c, len, 0) < Infinity) return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * The on-foot boom's reach (m) this frame from `from` along the unit vector `d` (`len` long in full) for him moving at
+   * `vel`: never longer than footStop allows now, easing in toward where it will stop BOOM_LEAD s on and back out once
+   * there is room (see BOOM_IN). A `fresh` boom (after a reset, a scope, a car) starts where it stops.
+   */
+  private footReach(sim: ViewState, from: V3, d: V3, len: number, vel: V3, dt: number, fresh: boolean): number {
+    const hard = this.footStop(sim, from, d, len);
+    this.boomHeld = hard < len - 1e-3;
+    let soft = hard;
+    const turn = clamp(this.yawRate * BOOM_LEAD, -BOOM_LEAD_MAX, BOOM_LEAD_MAX);
+    const speed = Math.hypot(vel.x, vel.z);
+    if (!fresh && (Math.abs(turn) > 0.01 || speed > 0.3)) {
+      // The boom a moment on: its root carried with him (as far as nothing stops him), turned with the view.
+      let go = speed * BOOM_LEAD_MOVE;
+      if (go > 0.01 && sim.world.grid.raycast(from.x, from.y, from.z, vel.x / speed, 0, vel.z / speed, go + SIDE_CLEAR, hit, blocksCamera)) go = Math.max(0, hit.t - SIDE_CLEAR);
+      const k = speed > 0 ? go / speed : 0;
+      const ca = Math.cos(turn);
+      const sa = Math.sin(turn);
+      // `d` turned by `turn` as yaw turns: x' = x cos a + z sin a, z' = z cos a - x sin a; the root on the view's right then.
+      const t = this.target;
+      const out = this.shoulder * this.pivotK;
+      const lf = this.leadFrom.set(t.x - Math.cos(this.yaw + turn) * out + vel.x * k, from.y, t.z + Math.sin(this.yaw + turn) * out + vel.z * k);
+      const ld = this.leadDir.set(d.x * ca + d.z * sa, d.y, d.z * ca - d.x * sa);
+      soft = Math.min(soft, this.footStop(sim, lf, ld, len));
+    }
+    let r: number;
+    if (fresh || !Number.isFinite(this.reachNow)) {
+      r = hard;
+      this.reachVel = 0;
+    } else if (this.reachNow >= this.lenNow - 1e-3 && soft >= this.reachNow) {
+      r = soft;
+      this.reachVel = 0;
+    } else if (dt > 0) {
+      spring(this.reachNow, this.reachVel, soft, soft < this.reachNow ? BOOM_IN : BOOM_OUT, dt, this.eased);
+      r = this.eased.x;
+      this.reachVel = this.eased.v;
+    } else {
+      r = this.reachNow;
+    }
+    if (r > hard) {
+      r = hard;
+      this.reachVel = 0;
+    }
+    this.reachNow = r;
+    this.lenNow = len;
+    return r;
   }
 
   private updateTitle(dt: number): void {
@@ -1577,16 +1726,20 @@ export class CameraController {
     this.lastPitch = this.pitch;
     this.stillFor = Infinity;
     this.floorY = -Infinity;
-    this.vehicleBoom = Infinity;
-    this.raiseUp = 0;
-    this.raiseTilt = 0;
+    this.reachNow = Infinity;
+    this.reachVel = 0;
+    this.entryT = Infinity;
+    this.leftCar = null;
+    this.pivotK = 1;
+    this.pivotVel = 0;
     this.shoulderSide = 1;
     this.sideTarget = 1;
     this.glideOn = false;
     this.yawRate = 0;
     this.swayFresh = true;
     this.swayNow.set(0, 0, 0);
-    this.lift = p.state === 'swimming' ? SWIM_LIFT : FOOT_LIFT;
+    this.wet = p.state === 'swimming' || p.pos.y < WATER_Y ? 1 : 0;
+    this.lift = FOOT_LIFT + (SWIM_LIFT - FOOT_LIFT) * this.wet;
     const pos = this.me(sim).pos();
     this.target.set(pos.x, pos.y + 1.5, pos.z);
     this.subject.copy(this.target);
