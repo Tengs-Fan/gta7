@@ -223,6 +223,24 @@ function headOver(c: CabinLayout, y: number, z: number, r: number, s: number, ha
  * his head where the roof comes down in front of it (a raked windscreen): the least recline that does best is taken.
  */
 export function riderSeat(c: CabinLayout, rear: boolean, height: number, hat: boolean, out: RiderSeat): RiderSeat {
+  // (Worked out once per finished cabin and rider: CrowdView asks every frame for every seated rider, the same answer
+  // while he sits, 21 KB of closures a frame on a street. computeLayout, which changes the cabin as it goes, asks
+  // seatFor itself.)
+  let byRider = seats.get(c);
+  if (!byRider) seats.set(c, (byRider = new Map()));
+  const key = Math.round(height * 1e5) * 4 + (rear ? 2 : 0) + (hat ? 1 : 0);
+  let seat = byRider.get(key);
+  if (!seat) byRider.set(key, (seat = seatFor(c, rear, height, hat, { y: 0, z: 0, recline: 0 })));
+  out.y = seat.y;
+  out.z = seat.z;
+  out.recline = seat.recline;
+  return out;
+}
+
+/** The seats worked out so far, per cabin layout, by rider (riderSeat). */
+const seats = new WeakMap<CabinLayout, Map<number, Readonly<RiderSeat>>>();
+
+function seatFor(c: CabinLayout, rear: boolean, height: number, hat: boolean, out: RiderSeat): RiderSeat {
   const s = height;
   const z = rear && c.rearZ !== null ? c.rearZ : c.frontZ;
   const hipFor = (r: number): number => c.floor + SEAT_SHOULDER_CLEAR - SKELETON.shoulderY * s * Math.cos(r);
@@ -302,7 +320,7 @@ function computeLayout(kind: VehicleKind, prof: Profile, model: CarModel | null)
   // further off). Where the roof runs too far back for CHASE_HEAD of the back of his head to show under it, its painted
   // panel stops short and the glass under it carries on as a glass roof: 0.2-0.5 m of it on the cars, 1 m on the
   // compact hatchback, none on the pickup.
-  const ref = riderSeat(layout, false, REF_RIDER, false, { y: 0, z: 0, recline: 0 });
+  const ref = seatFor(layout, false, REF_RIDER, false, { y: 0, z: 0, recline: 0 });
   const neckY = ref.y + SKELETON.neckY * REF_RIDER * Math.cos(ref.recline);
   const neckZ = ref.z - SKELETON.neckY * REF_RIDER * Math.sin(ref.recline);
   const zt = neckZ - 0.12 * REF_RIDER;
@@ -315,7 +333,7 @@ function computeLayout(kind: VehicleKind, prof: Profile, model: CarModel | null)
   const gear = s.police ? -0.1 * s.length - 0.25 : kind === 'taxi' ? -0.08 * s.length - 0.25 : Infinity;
   layout.roof.z0 = Math.min(layout.roof.z1 - 0.6, gear, Math.max(layout.roof.z0, edge));
   // The wheel within WHEEL_REACH of the reference driver's shoulders, seated under the finished roof.
-  const drv = riderSeat(layout, false, REF_RIDER, false, { y: 0, z: 0, recline: 0 });
+  const drv = seatFor(layout, false, REF_RIDER, false, { y: 0, z: 0, recline: 0 });
   if (drv.recline > SEAT_RECLINE + 1e-9) layout.wheel = { ...wheel, z: Math.min(wheel.z, drv.z - SKELETON.shoulderY * REF_RIDER * Math.sin(drv.recline) + WHEEL_REACH) };
   return layout;
 }
