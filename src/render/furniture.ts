@@ -49,9 +49,11 @@ export class ModelBuilder {
     }
     const m = mergeGeometries(this.geos, false);
     if (!m) throw new Error(`${name}: mergeGeometries failed`);
+    const triangles = this.geos.map((g) => g.getAttribute('position').count / 3);
     for (const g of this.geos) g.dispose();
     m.name = name;
     m.userData.parts = [...this.parts];
+    m.userData.partTriangles = triangles;
     m.computeBoundingBox();
     m.computeBoundingSphere();
     return m;

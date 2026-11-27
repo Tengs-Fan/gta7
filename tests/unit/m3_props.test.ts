@@ -767,6 +767,35 @@ describe('VAL-PRP-011 street trees and lamps: shape and triangle budget per kind
   });
 });
 
+/**
+ * The share of a model's triangles that face outward: a ray from just outside a triangle (along its normal) leaves the
+ * model, crossing an even number of its other faces; from inside it crosses an odd number (a tube wound inside out shows
+ * its bore's far wall). Right for closed solids and for tubes open at both ends, not for sheets.
+ */
+function outwardShare(g0: THREE.BufferGeometry): number {
+  const g = g0.index ? g0.toNonIndexed() : g0;
+  const p = g.getAttribute('position');
+  const n = p.count / 3;
+  const v = (i: number) => new THREE.Vector3().fromBufferAttribute(p, i);
+  const tri = Array.from({ length: n }, (_, t) => [v(t * 3), v(t * 3 + 1), v(t * 3 + 2)] as const);
+  const ray = new THREE.Ray();
+  const hit = new THREE.Vector3();
+  let out = 0;
+  let counted = 0;
+  for (let t = 0; t < n; t++) {
+    const [a, b, c] = tri[t]!;
+    const nrm = b.clone().sub(a).cross(c.clone().sub(a));
+    if (nrm.length() < 1e-9) continue;
+    nrm.normalize();
+    ray.set(a.clone().add(b).add(c).divideScalar(3).addScaledVector(nrm, 1e-4), nrm);
+    let hits = 0;
+    for (let u = 0; u < n; u++) if (u !== t && ray.intersectTriangle(tri[u]![0], tri[u]![1], tri[u]![2], false, hit)) hits++;
+    counted++;
+    if (hits % 2 === 0) out++;
+  }
+  return out / counted;
+}
+
 describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
   it('every vertex normal of the street furniture and foliage models is finite and of unit length', () => {
     const models: Record<string, THREE.BufferGeometry> = {
@@ -784,6 +813,22 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
         if (!Number.isFinite(l) || Math.abs(l - 1) > 1e-3) bad++;
       }
       expect(bad, name).toBe(0);
+    }
+  });
+
+  it('every closed or tubular part of the lamp and the bench faces outward, the arms, the brace and the bench legs among them', () => {
+    // Each part alone (the parts overlap one another where they join, which would upset the count of a whole model).
+    for (const [name, g] of Object.entries({ lampPole: lampPoleGeometry(LAMP_HEAD), lampPoleFar: lampPoleGeometry(LAMP_HEAD, true), bench: benchGeometry() })) {
+      const parts = g.userData.parts as string[];
+      const tris = g.userData.partTriangles as number[];
+      const pos = g.getAttribute('position');
+      let start = 0;
+      parts.forEach((part, k) => {
+        const own = new THREE.BufferGeometry();
+        own.setAttribute('position', new THREE.BufferAttribute(pos.array.slice(start * 9, (start + tris[k]!) * 9), 3));
+        start += tris[k]!;
+        expect(outwardShare(own), `${name} ${part} #${k}`).toBe(1);
+      });
     }
   });
 
