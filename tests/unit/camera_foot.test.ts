@@ -511,3 +511,31 @@ describe('aiming, pausing and being moved by a script', () => {
     expect(r2.cam.yaw).toBe(turned);
   });
 });
+
+describe('falling and tumbling', () => {
+  it('the follow point keeps up with a fall, and a bail\'s tumble does not open the sprint\'s lens', () => {
+    const r = openRoad();
+    const p = r.sim.player;
+    for (let i = 0; i < 30; i++) frame(r);
+    p.pos.y += 30;
+    r.cam.reset(r.sim);
+    let worst = 0;
+    for (let i = 0; i < 150 && p.pos.y > r.sim.world.groundHeight(p.pos.x, p.pos.z) + 1; i++) {
+      frame(r);
+      const t = (r.cam as unknown as { target: THREE.Vector3 }).target;
+      if (-p.vel.y > 15) worst = Math.max(worst, t.y - (p.pos.y + 1.58 * p.appearance.height));
+    }
+    // (It trailed him by 0.9 m at 20 m/s.)
+    expect(worst).toBeLessThan(0.15);
+    // Knocked down and sliding at 12 m/s: the foot lens, not the sprint's wider one.
+    const k = openRoad();
+    for (let i = 0; i < 60; i++) frame(k);
+    k.sim.player.state = 'knocked';
+    for (let i = 0; i < 20; i++) {
+      k.sim.player.vel.x = Math.sin(k.h) * 12;
+      k.sim.player.vel.z = Math.cos(k.h) * 12;
+      k.cam.update(DT, k.sim, false);
+    }
+    expect(k.cam.camera.fov).toBeCloseTo(68 + FOOT_FOV_REST, 1);
+  });
+});

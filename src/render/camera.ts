@@ -965,7 +965,8 @@ export class CameraController {
       // would leave it behind, so at a steady pace it keeps up (it trailed a sprinter by 0.34 m, a tenth of the boom).
       const ease = 1 - Math.exp(-22 * dt);
       const ahead = ease > 1e-6 ? (dt * (1 - ease)) / ease : 0;
-      this.target.lerp(this.scratch.set(p.pos.x + p.vel.x * ahead, p.pos.y + headY, p.pos.z + p.vel.z * ahead), ease);
+      // (Up and down too: falling at 20 m/s it trailed him by 0.9 m.)
+      this.target.lerp(this.scratch.set(p.pos.x + p.vel.x * ahead, p.pos.y + headY + p.vel.y * ahead, p.pos.z + p.vel.z * ahead), ease);
       this.stepSway(dt, p.vel, aim || swimming || lying);
       // `aiming` is the aim button (Character.aimZoom): hip fire keeps the wide view.
       // In the water (swimming, wading, or dropping into it off a boat or a quay) the boom, the lift and the lens go over
