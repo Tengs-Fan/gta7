@@ -34,19 +34,20 @@ function blockCenter(world: StaticWorld, bi: number, bj: number): { x: number; z
  * The free parking spot nearest to (x, z), at least 30 m from those in `exclude`; optionally only in
  * `zone`, or only a street-side bay (within 15 m of a lane) that a car can pull out of.
  */
-function nearestParking(world: StaticWorld, x: number, z: number, opts: { exclude?: ParkingSpot[]; zone?: string; street?: boolean } = {}): ParkingSpot | null {
+export function nearestParking(world: StaticWorld, x: number, z: number, opts: { exclude?: ParkingSpot[]; zone?: string; street?: boolean } = {}): ParkingSpot | null {
   let best: ParkingSpot | null = null;
   let bd = Infinity;
   for (const s of world.layout.parking) {
+    // The distance first: a spot no nearer than the best so far is never chosen, and the free, zone and lane
+    // tests (the first mission of a page ran them on every spot: 12 to 15 ms) have no side effects.
+    const d = Math.hypot(s.x - x, s.z - z);
+    if (!(d < bd)) continue;
     if (opts.exclude?.some((e) => Math.hypot(e.x - s.x, e.z - s.z) < 30)) continue;
     if (!world.isFree(s.x, s.z, 1.6)) continue;
     if (opts.zone && world.zoneName(s.x, s.z) !== opts.zone) continue;
     if (opts.street && world.roads.nearestLane(s.x, s.z).dist > 15) continue;
-    const d = Math.hypot(s.x - x, s.z - z);
-    if (d < bd) {
-      bd = d;
-      best = s;
-    }
+    bd = d;
+    best = s;
   }
   return best;
 }
