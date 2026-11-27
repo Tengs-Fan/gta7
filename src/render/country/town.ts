@@ -13,7 +13,7 @@ import { boxC, face, tri, type V } from '../city/attractions';
 import { prism } from '../city/rooftops';
 import { box, cyl, ModelBuilder } from '../furniture';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
-import { FACADE_CELL, FACADE_COLS, FACADE_ROWS } from '../textures/facade';
+import { FACADE_CELL, FACADE_COLS, FACADE_ROWS, facadeSeed } from '../textures/facade';
 import { canvas, toTexture } from '../textures/misc';
 import type { CountryView } from './index';
 import { beam, paddedBand, TIN_TILE, tinBand } from './farms';
@@ -337,9 +337,12 @@ function drawStore(view: CountryView, kit: PlacesKit, p: PlacePieces, facades: M
   const uv = { kind: 'facade' as const, w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU: (h % FACADE_COLS) / FACADE_COLS, offV: ((h >>> 8) % FACADE_ROWS) / FACADE_ROWS, baseY: SHOP_TOP + 0.1 };
   let gb = facades.get(b.style);
   if (!gb) facades.set(b.style, (gb = new GeoBuilder(true, true)));
-  gb.seed = (hashInts(b.id, 0x5eed) % 1000) / 1000;
+  // The seed's whole part is the wall's roof (facadeSeed), under which the facade shader keeps the windows.
+  const night = (hashInts(b.id, 0x5eed) % 1000) / 1000;
   const wall = L.wall;
+  gb.seed = facadeSeed(s.top, night);
   gb.box(slab.minX, 0, slab.minZ, slab.maxX, s.top, slab.maxZ, { uv, color: wall, top: false });
+  gb.seed = facadeSeed(s.eaves, night);
   gb.box(body.minX, 0, body.minZ, body.maxX, s.eaves, body.maxZ, { uv, color: wall, top: false });
   // The gable runs back from the false front, low enough to hide behind it.
   const w = body.maxX - body.minX;

@@ -15,7 +15,7 @@ import { hashInts, rectCZ, type Rect } from '../../world/layout';
 import { Atlas, boxC, face, pitched, tri, type V } from '../city/attractions';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
-import { FACADE_CELL, FACADE_COLS, FACADE_ROWS } from '../textures/facade';
+import { FACADE_CELL, FACADE_COLS, FACADE_ROWS, facadeSeed } from '../textures/facade';
 import { canvas, glowTexture, toTexture } from '../textures/misc';
 import type { WindUniforms } from '../props';
 import { barn, beam, DOOR_U, farmBands, mailbox, sign, TIN_TILE, WOOD, type FarmBands } from './farms';
@@ -428,8 +428,9 @@ export class ValleyView {
     const cell = FACADE_CELL.house;
     const facade = new GeoBuilder(true, true);
     const h = hashInts(house.id, 0x7c1);
-    facade.seed = (hashInts(house.id, 0x5eed) % 1000) / 1000;
     const wallH = 3.4;
+    // The seed's whole part is the wall's roof (facadeSeed), under which the facade shader keeps the windows.
+    facade.seed = facadeSeed(wallH, (hashInts(house.id, 0x5eed) % 1000) / 1000);
     facade.box(hr.minX, 0, hr.minZ, hr.maxX, wallH, hr.maxZ, {
       uv: { kind: 'facade', w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU: (h % FACADE_COLS) / FACADE_COLS, offV: ((h >>> 8) % FACADE_ROWS) / FACADE_ROWS, baseY: 0 },
       color: [0.98, 0.94, 0.84],

@@ -11,8 +11,9 @@ import { CountryView } from '../../src/render/country';
 import { farmFenceGeometry } from '../../src/render/country/farmModels';
 import { pineGeometry } from '../../src/render/country/pineModels';
 import { bays } from '../../src/render/country/town';
+import { FACADE_CELL, FACADE_ROWS, FACADE_TOP_SCALE, facadeWindowFit } from '../../src/render/textures';
 import { attractionOf } from '../../src/world/attractions';
-import { rectContains } from '../../src/world/layout';
+import { rectContains, type FacadeStyle } from '../../src/world/layout';
 import { world } from './helpers';
 
 await vi.hoisted(async () => {
@@ -93,6 +94,55 @@ describe('the redrawn meshes', () => {
       for (let i = 0; i < n.count; i++) if (!(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) > 0.5)) zero++;
       expect(zero, name).toBe(0);
     }
+  });
+});
+
+describe('the county\'s walls on the city\'s facade', () => {
+  it('carry a roof at or over their tops in the seed, and keep a row of windows on every wall with a storey for one', () => {
+    // The facade shader reads the seed's whole part as the wall's roof (facadeSeed) and keeps no window over it: a bare
+    // night seed read as a roof at 0 m and blanked Dry Creek's upper storeys and the Lazy Q's house.
+    const styles = new Map<THREE.Material, FacadeStyle>([...city.materials.facades].map(([s, m]) => [m, s]));
+    const walls: string[] = [];
+    const bad: string[] = [];
+    let meshes = 0;
+    view.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || !styles.has(o.material as THREE.Material)) return;
+      meshes++;
+      const style = styles.get(o.material as THREE.Material)!;
+      const cell = FACADE_CELL[style];
+      const g = o.geometry;
+      const p = g.getAttribute('position');
+      const uv = g.getAttribute('uv');
+      const seed = g.getAttribute('aSeed');
+      for (let i = 0; i + 3 < p.count; i += 4) {
+        const ys = [0, 1, 2, 3].map((k) => p.getY(i + k));
+        const top = Math.max(...ys);
+        const bottom = Math.min(...ys);
+        const roof = Math.floor(seed.getX(i)) / FACADE_TOP_SCALE;
+        if (top > roof + 0.06) bad.push(`${o.name} top ${top.toFixed(2)} roof ${roof}`);
+        // A wall with a storey for a window (over the shop's 3.2 m in Dry Creek): the cell floors are where its v crosses a
+        // row of the facade.
+        const floor = o.name.startsWith('dry-creek') ? 3.2 : 0;
+        if (top - Math.max(bottom, floor) < cell.h) continue;
+        const lo = ys.indexOf(bottom);
+        const hi = ys.indexOf(top);
+        const perM = ((uv.getY(i + hi) - uv.getY(i + lo)) * FACADE_ROWS) / (top - bottom);
+        const v0 = uv.getY(i + lo) * FACADE_ROWS;
+        let kept = 0;
+        for (let k = Math.ceil(v0); bottom + (k - v0) / perM < top; k++) {
+          const y0 = bottom + (k - v0) / perM;
+          const fit = y0 >= floor - 1e-6 ? facadeWindowFit(style, y0, roof) : null;
+          if (fit && y0 + fit.y1 <= top) kept++;
+        }
+        walls.push(o.name);
+        if (kept === 0) bad.push(`${o.name} wall ${bottom.toFixed(1)}-${top.toFixed(1)} roof ${roof}: no window`);
+      }
+    });
+    expect(meshes).toBeGreaterThan(0);
+    expect(bad.slice(0, 8)).toEqual([]);
+    // The ranch house's and Dry Creek's upper storeys are among them.
+    expect(new Set(walls)).toContain('lazy-q-house');
+    expect(walls.length).toBeGreaterThan(20);
   });
 });
 
