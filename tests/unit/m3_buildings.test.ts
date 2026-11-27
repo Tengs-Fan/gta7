@@ -345,6 +345,31 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
       const blockers = W.layout.buildings.filter((o) => o !== b && o.rect.minX > b.rect.maxX && o.height >= b.height - 4 && Math.min(o.rect.maxZ, b.rect.maxZ) - Math.max(o.rect.minZ, b.rect.minZ) > 0.5 * (b.rect.maxZ - b.rect.minZ));
       expect(blockers.map((o) => o.id), `towers in front of landmark ${b.id} from the sea`).toEqual([]);
     }
+    // What is drawn, not only what describe() says: over each landmark's top roof the trim and facade reach the crown's
+    // top, and at 90% of the way up the drawn silhouette is no wider than the metadata claims.
+    const drawn = meshes(city.group).filter((m) => m.name === 'architectural-trim' || m.name.startsWith('facade-'));
+    for (const l of lms) {
+      const b = W.layout.buildings.find((q) => q.id === l.id)!;
+      const t = b.tiers[b.tiers.length - 1]!;
+      const base = Math.min(b.tiers[0]!.maxX - b.tiers[0]!.minX, b.tiers[0]!.maxZ - b.tiers[0]!.minZ);
+      let top = -Infinity;
+      const high: Array<[number, number]> = [];
+      for (const m of drawn) {
+        const p = m.geometry.getAttribute('position');
+        for (let i = 0; i < p.count; i++) {
+          const x = p.getX(i);
+          const z = p.getZ(i);
+          if (x < t.minX - 0.5 || x > t.maxX + 0.5 || z < t.minZ - 0.5 || z > t.maxZ + 0.5) continue;
+          top = Math.max(top, p.getY(i));
+          if (p.getY(i) >= l.roof + 0.9 * (l.top - l.roof)) high.push([x, z]);
+        }
+      }
+      expect(top, `landmark ${l.kind}`).toBeCloseTo(l.top, 1);
+      const xs = high.map((h) => h[0]);
+      const zs = high.map((h) => h[1]);
+      const width = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+      expect(width / base, `landmark ${l.kind}`).toBeLessThanOrEqual(l.taper90 + 0.02);
+    }
   });
 
   it('leaves building footprints, heights, tiers and the colliders as at d98da7b (VAL-BLD-010)', () => {

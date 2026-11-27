@@ -7,7 +7,6 @@ import * as THREE from 'three';
 import type { FacadeStyle } from '../../world/layout';
 import { assets } from '../assets';
 import { FACADE_CELL, FACADE_COLS, FACADE_LOOK, FACADE_ROWS, FACADE_TOP, FACADE_TOP_SCALE, FACADE_WINDOW, facadeMapIds, facadeTextures, facadeWallFallback } from '../textures';
-
 /** Per-view switches the tiers drive through uniforms, so no tier change recompiles a program. */
 export interface BuildingUniforms {
   /** 1: recessed windows and interiors (High, Medium); 0: flat-mapped (Low, software). */
@@ -230,11 +229,13 @@ vec2 fCell;
   if (over > 0.0 && uTop.y > 0.5) {
     shiftM = clamp(over, 0.0, max(m0.y - uTop.z, 0.0));
     m1.y -= over - shiftM;
-    keep = step(uTop.w, m1.y - m0.y);
+    // A hair under minH: a fitted height lands on a 5 cm lattice, often exactly on minH, and cellY0's float noise
+    // would otherwise flip such a window (and through topRow the row under it) from pixel to pixel.
+    keep = step(uTop.w - 0.01, m1.y - m0.y);
   }
   // The top floor: the row under the one left out (the next row up kept only if lowering it leaves it uTop.w tall).
   float overN = over + uCellM.y;
-  float keepN = overN <= 0.0 ? 1.0 : (uTop.y > 0.5 ? step(uTop.w, (r1.y - r0.y) * uCellM.y - (overN - min(overN, max(r0.y * uCellM.y - uTop.z, 0.0)))) : 0.0);
+  float keepN = overN <= 0.0 ? 1.0 : (uTop.y > 0.5 ? step(uTop.w - 0.01, (r1.y - r0.y) * uCellM.y - (overN - min(overN, max(r0.y * uCellM.y - uTop.z, 0.0)))) : 0.0);
   float topRow = keep * (1.0 - keepN);
   // Where this fragment falls on the painted window (a lowered window shows the painted one moved down).
   vec2 wpm = pm + vec2(0.0, shiftM);
@@ -263,7 +264,9 @@ vec2 fCell;
   float covY = fCover(cc.y + shiftM / uCellM.y, h.y, r0.y, m1.y / uCellM.y - r0.y);
   float cov = covX * covY * mix(pres, avgPres, big) * keep * (1.0 - louvre);
   // The masonry round the openings and under the roof, painted on the wall (every tier, Low's flat facades too).
-  vec2 px = max(fwidth(pm), vec2(1e-4));
+  // From the cell coordinate, which runs on across cell edges: pm jumps back to 0 at each, and its fwidth there is a
+  // whole cell, which smeared every box below across the edge as a line of trim colour (and of glow on the office piers).
+  vec2 px = max(h * uCellM, vec2(1e-4));
   vec3 deco = wall;
   vec3 stone = uStone * mix(1.0, clamp(lum, 0.6, 1.4), 0.3);
   vec3 trimC = kind < 1.5 ? stone : min(wall * 1.12 + 0.02, vec3(1.0));
@@ -272,7 +275,12 @@ vec2 fCell;
     float dx = abs(wpm.x - 0.5 * (m0.x + m1.x));
     float y = wpm.y - m1.y;
     float on = pres * keep;
-    if (kind < 1.5 && nightHash(vec2(sN, 17.0)) < 0.5) {
+    if (uParallax < 0.5) {
+      // Low's flat facades: a plain head over each opening (a lintel on masonry, a hood's face on render), no arches,
+      // keystones, mortar or sill course; these took 40 to 60 more operations a pixel on the tier with the least to spend.
+      float k = fBox(dx, -1.0, hw + uDeco.z, px.x) * fBox(y, 0.0, uDeco.y, px.y) * on;
+      deco = mix(deco, kind < 1.5 ? trimC : wall * 0.9, k);
+    } else if (kind < 1.5 && nightHash(vec2(sN, 17.0)) < 0.5) {
       // A soldier-course arch: gauged bricks on end, splaying out from the opening, paler and more orange than the wall.
       float k = fBox(dx, -1.0, hw + 0.03 + uDeco.z * clamp(y / uDeco.y, 0.0, 1.0), px.x) * fBox(y, 0.0, uDeco.y, px.y) * on;
       float j = abs(fract(wpm.x / 0.085 + 0.5) - 0.5) * 0.085;
@@ -290,9 +298,9 @@ vec2 fCell;
       deco = mix(deco, wall * 0.9, k * fBox(y, 0.06, uDeco.y, px.y));
       deco = mix(deco, trimC * 1.15, k * fBox(y, uDeco.y, uDeco.y + 0.04, px.y));
     }
-    // A sill course under the top floor's windows, the full width of the wall.
+    // A sill course under the top floor's windows, the full width of the wall (not on Low).
     float sl = m0.y - uWinShape.y;
-    deco = mix(deco, trimC * (1.0 + 0.15 * fBox(wpm.y, sl - 0.03, sl, px.y)), topRow * fBox(wpm.y, sl - 0.17, sl, px.y));
+    if (uParallax > 0.5) deco = mix(deco, trimC * (1.0 + 0.15 * fBox(wpm.y, sl - 0.03, sl, px.y)), topRow * fBox(wpm.y, sl - 0.17, sl, px.y));
     // Under the cornice: a corbel table (masonry) or a painted frieze over a fillet (render).
     float zy = roofY - 0.34 - vFWorld.y;
     if (kind < 1.5) {
@@ -434,6 +442,30 @@ if (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {
   float bright = 0.7 + 0.3 * nightHash(cell * 0.73 + vec2(9.0, s));
   totalEmissiveRadiance *= lit * bright * tint;
 }`;
+
+/**
+ * The shader's fit of a cell's window under its tier's roof (FACADE_MAIN's keep, keepN and topRow), line for line in
+ * JavaScript for tests: whether the window of the cell whose floor is at `cellY0` is drawn, whether the one over it is,
+ * and whether this is the top floor's (drawn, the one over it not). `facadeWindowFit` is the same rule for geometry.
+ */
+export function shaderWindowFit(style: FacadeStyle, cellY0: number, roofY: number): { keep: boolean; keepN: boolean; topRow: boolean } {
+  const top = FACADE_TOP[style];
+  const cell = FACADE_CELL[style];
+  const win = FACADE_WINDOW[style];
+  const roof = Math.floor(Math.round(roofY * FACADE_TOP_SCALE)) / FACADE_TOP_SCALE;
+  const m0 = win.y0 * cell.h;
+  let m1 = win.y1 * cell.h;
+  const over = cellY0 + m1 - (roof - top.headroom);
+  let keep = over <= 0;
+  if (over > 0 && top.minH > 0) {
+    const shift = Math.min(Math.max(over, 0), Math.max(m0 - top.sill, 0));
+    m1 -= over - shift;
+    keep = m1 - m0 >= top.minH - 0.01;
+  }
+  const overN = over + cell.h;
+  const keepN = overN <= 0 ? true : top.minH > 0 ? (win.y1 - win.y0) * cell.h - (overN - Math.min(overN, Math.max(win.y0 * cell.h - top.sill, 0))) >= top.minH - 0.01 : false;
+  return { keep, keepN, topRow: keep && !keepN };
+}
 
 const FACADE_STYLE_NIGHT: Record<FacadeStyle, { occ: number; floors: number }> = {
   glassBlue: { occ: 0.8, floors: 0.5 },

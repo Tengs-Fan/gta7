@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { balconyStep, everyBay, hasFireEscape, plainStreetSides } from '../../src/render/city/buildings';
-import { createFacadeMaterial } from '../../src/render/city/facadeShader';
+import { createFacadeMaterial, shaderWindowFit } from '../../src/render/city/facadeShader';
 import { landmarkTowers } from '../../src/render/city/landmarks';
 import { COPING_H, PARAPET_H, rooftopItems, storeys } from '../../src/render/city/rooftops';
 import { BALCONY_DEPTH, BALCONY_SLAB, ESCAPE_DEPTH, ESCAPE_FLOOR, LADDER_DROP, SHUTTER, balconies, facadeRelief, fireEscape } from '../../src/render/cityArchitecture';
@@ -129,7 +129,8 @@ describe('building detail', () => {
       for (const m of meshes(city.group, name)) {
         const n = m.geometry.getAttribute('normal');
         let bad = 0;
-        for (let i = 0; i < n.count; i++) if (Math.abs(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) - 1) > 1e-3) bad++;
+        // Written so that NaN fails it too (NaN > 1e-3 is false).
+        for (let i = 0; i < n.count; i++) if (!(Math.abs(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) - 1) <= 1e-3)) bad++;
         expect(bad, name).toBe(0);
       }
     }
@@ -380,8 +381,16 @@ describe('building detail', () => {
       const seed = m.geometry.getAttribute('aSeed');
       for (let i = 0; i < p.count; i += 4) {
         const roof = Math.floor(seed.getX(i)) / FACADE_TOP_SCALE;
+        const night = seed.getX(i) - Math.floor(seed.getX(i));
         quads++;
-        for (let k = i; k < i + 4 && k < p.count; k++) if (p.getY(k) > roof + 0.06 && bad.length < 5) bad.push(`${m.name} y ${p.getY(k).toFixed(2)} roof ${roof}`);
+        // Every wall quad of a tier runs up to its roof, so its top is the roof to the decimetre (not merely under it).
+        let top = -Infinity;
+        for (let k = i; k < i + 4 && k < p.count; k++) {
+          top = Math.max(top, p.getY(k));
+          if (seed.getX(k) !== seed.getX(i) && bad.length < 5) bad.push(`${m.name} quad ${i} has two seeds`);
+        }
+        if (!(Math.abs(top - roof) <= 0.051) && bad.length < 5) bad.push(`${m.name} top ${top.toFixed(2)} roof ${roof}`);
+        if (!(night >= 0 && night < 1) && bad.length < 5) bad.push(`${m.name} night seed ${night}`);
       }
     }
     expect(bad).toEqual([]);
@@ -420,6 +429,37 @@ describe('building detail', () => {
         }
       }
     }
+    // The shader's own fit (its JavaScript twin, checked against the GLSL's text) agrees with facadeWindowFit on every
+    // row of every building: which windows are drawn, and which row is the top floor's (its sill course, its every-bay piers).
+    const m = createFacadeMaterial('brick', 1, { occupancy: { value: 0 }, time: { value: 0 } }, city.buildingU);
+    const lib = THREE.ShaderLib.standard;
+    const sh = { uniforms: THREE.UniformsUtils.clone(lib.uniforms), vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader } as unknown as THREE.WebGLProgramParametersWithUniforms;
+    m.onBeforeCompile(sh, {} as THREE.WebGLRenderer);
+    expect(sh.fragmentShader).toContain('float over = cellY0 + m1.y - headLine;');
+    expect(sh.fragmentShader).toContain('keep = step(uTop.w - 0.01, m1.y - m0.y);');
+    expect(sh.fragmentShader).toContain('float keepN = overN <= 0.0 ? 1.0 : (uTop.y > 0.5 ? step(uTop.w - 0.01, (r1.y - r0.y) * uCellM.y - (overN - min(overN, max(r0.y * uCellM.y - uTop.z, 0.0)))) : 0.0);');
+    expect(sh.fragmentShader).toContain('float topRow = keep * (1.0 - keepN);');
+    let rows = 0;
+    let tops = 0;
+    for (const b of W.layout.buildings) {
+      if (b.district === 'country') continue;
+      const baseY = CURB_H + (b.groundSides.length > 0 ? b.groundH : 0);
+      const cell = FACADE_CELL[b.style];
+      for (const t of b.tiers) {
+        for (let k = Math.max(0, Math.floor((t.y0 - baseY) / cell.h)); baseY + k * cell.h < t.y1; k++) {
+          const y0 = baseY + k * cell.h;
+          const s = shaderWindowFit(b.style, y0, t.y1);
+          const here = facadeWindowFit(b.style, y0, t.y1) !== null;
+          const next = facadeWindowFit(b.style, y0 + cell.h, t.y1) !== null;
+          expect(s.keep, `building ${b.id} row ${k}`).toBe(here);
+          expect(s.topRow, `building ${b.id} row ${k}`).toBe(here && !next);
+          rows++;
+          if (s.topRow) tops++;
+        }
+      }
+    }
+    expect(rows).toBeGreaterThan(3000);
+    expect(tops).toBeGreaterThan(500);
     console.log(`[buildings] window rows the cornice or eaves cut before ${cutBefore}, rows left out ${dropped}, houses' top windows fitted ${houseKept} of ${houseTop}`);
     expect(cutBefore).toBeGreaterThan(100);
     // The rest showed a sliver of window under the eaves, less than the house's minH once lowered.
@@ -442,6 +482,24 @@ describe('building detail', () => {
       for (let i = 0; i < office.count; i++) if (office.getX(i) >= t.minX - 1e-3 && office.getX(i) <= t.maxX + 1e-3 && office.getZ(i) >= t.minZ - 1e-3 && office.getZ(i) <= t.maxZ + 1e-3 && office.getY(i) <= t.y1 + 1e-3) n++;
       expect(n, `tower ${b.id}`).toBeGreaterThanOrEqual(16);
     }
+    // The podium's walls carry its own roof and a night seed the shader reads as a pier at every bay.
+    const seeds = meshes(city.group).filter((o) => o.name === 'facade-office');
+    let podium = 0;
+    for (const b of towers) {
+      const t = b.tiers[0]!;
+      for (const mesh of seeds) {
+        const p = mesh.geometry.getAttribute('position');
+        const seed = mesh.geometry.getAttribute('aSeed');
+        for (let i = 0; i < p.count; i++) {
+          if (p.getX(i) < t.minX - 1e-3 || p.getX(i) > t.maxX + 1e-3 || p.getZ(i) < t.minZ - 1e-3 || p.getZ(i) > t.maxZ + 1e-3 || p.getY(i) > t.y1 + 1e-3) continue;
+          const v = seed.getX(i);
+          expect(Math.floor(v) / FACADE_TOP_SCALE, `tower ${b.id}`).toBeCloseTo(Math.round(t.y1 * FACADE_TOP_SCALE) / FACADE_TOP_SCALE, 5);
+          expect(Math.round((v - Math.floor(v)) * 1000) % 3, `tower ${b.id}`).toBe(2);
+          podium++;
+        }
+      }
+    }
+    expect(podium).toBeGreaterThanOrEqual(16 * towers.length);
   });
 
   it('puts a plant penthouse on most office and glass towers of eight storeys or more', () => {

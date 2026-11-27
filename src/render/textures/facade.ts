@@ -399,7 +399,7 @@ export function facadeWindowFit(style: FacadeStyle, cellY0: number, roofY: numbe
   const shift = Math.min(over, Math.max(y0 - top.sill, 0));
   y0 -= shift;
   y1 -= over;
-  return y1 - y0 >= top.minH ? { y0, y1 } : null;
+  return y1 - y0 >= top.minH - 0.01 ? { y0, y1 } : null;
 }
 
 /** The facade's per-vertex seed carries its tier's roof height in its whole part, in units of 1 / FACADE_TOP_SCALE m. */
