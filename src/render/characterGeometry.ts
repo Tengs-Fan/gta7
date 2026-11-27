@@ -22,6 +22,9 @@ export const WOMAN = { shoulders: 0.9, arm: 0.88, leg: 0.94, badge: { x: 0.975, 
  * Hands still go where the simulation puts them: an arm drawn from here reaches the same grip, wheel or phone.
  */
 export const DRAWN_SHOULDER = { x: 0.185, pad: 0.045, drop: 0.05 } as const;
+/** The close-cropped hair's hairline: its height on the head (m, over the neck's pivot) every 22.5 degrees from the front round to the back. */
+export const HAIRLINE = [.234, .229, .214, .195, .186, .168, .146, .132, .127] as const;
+
 /** A fist: the knuckles' height on the hand (m, from its centre), the radius the fingers roll round, and how far (rad). */
 const FIST = { knuckle: -.02, r: .016, roll: 2.9 } as const;
 
@@ -349,10 +352,12 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     box(.044, .0045, .007, -.046, .1855, .104, 0x2a221e),
     box(.044, .0045, .007, .046, .1855, .104, 0x2a221e),
   ]);
-  // The hair worn close, a cap standing off the cranium by 6 mm at its edge and 16 at the crown: its hairline across
-  // the forehead and back at the temples, down in front of the ears and over them, and down to the nape behind
-  // (the hairline's heights every 22.5 degrees from the front, round to the back).
-  const HAIRLINE = [.234, .229, .214, .19, .174, .14, .112, .104, .1];
+  // The hair worn close, a cap lying on the cranium at its edge and standing 16 mm off it at the crown: its hairline
+  // across the forehead and back at the temples, over the tops of the ears, up behind them and across the nape above
+  // the neck (the hairline's heights every 22.5 degrees from the front, round to the back: HAIRLINE). Its edge has no
+  // thickness, and the head's paint fades the hair's colour out below it (characterPaint's FACE): standing 6 mm off the
+  // skull all round the edge, down to the neck behind, it read from the camera behind the player as a beanie.
+
   const crSurface = (a: number, y: number): [number, number, number] => {
     let j = 1;
     while (j < cranium.length - 1 && cranium[j]![0] < y) j++;
@@ -368,20 +373,21 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     const k = (Math.abs(sx) ** 2.3 + Math.abs(cz) ** 2.3) ** (-1 / 2.3);
     return [sx * k * w, cz * k * (cz < 0 ? bk : f) + z0, z0];
   };
-  const HAIR_ROWS = 5;
-  const HAIR_SEGS = 16;
+  const HAIR_ROWS = 7;
+  // (The cranium's fourteen sides, so the cap's chords lie parallel to the head's and its thin edge stays outside it.)
+  const HAIR_SEGS = 14;
   const hair = profile(Array.from({ length: HAIR_ROWS }, (_, r): Ring => [.2 + r * .01, .1, .1]), HAIR_SEGS, 1, true);
   {
     const hp = hair.getAttribute('position');
     const top = cranium[cranium.length - 1]![0];
     for (let row = 0; row < HAIR_ROWS; row++) for (let i = 0; i <= HAIR_SEGS; i++) {
       const a = i / HAIR_SEGS * Math.PI * 2;
-      const u = Math.min(i, HAIR_SEGS - i);
-      const edge = HAIRLINE[u]!;
+      const u = Math.min(a, Math.PI * 2 - a) / (Math.PI / 8);
+      const edge = THREE.MathUtils.lerp(HAIRLINE[Math.floor(u)]!, HAIRLINE[Math.min(8, Math.floor(u) + 1)]!, u - Math.floor(u));
       const r = row / (HAIR_ROWS - 1);
       const y = THREE.MathUtils.lerp(edge, top, Math.sin(r * Math.PI / 2));
       const [x, z, z0] = crSurface(a, y);
-      const thick = .006 + .01 * THREE.MathUtils.smoothstep(r, 0, .55);
+      const thick = .002 + .014 * THREE.MathUtils.smoothstep(r, 0, .4);
       const up = THREE.MathUtils.smoothstep(y, .22, top);
       const h = Math.hypot(x, z - z0) || 1;
       const out = thick * (1 - up * .6) / h;
@@ -590,12 +596,16 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     box(.028, .042, .022, .098, .074, .136, 0x1d2025),
     box(.052, .036, .026, .07, .078, -.142, 0x1d2025),
   ]);
+  // A pair of glasses: a thin frame round each lens, a bridge and the arms back to the ears, in the frame's colour (the
+  // instance's); the lenses (`trimMask` 1) are clear (not drawn: the eyes show through) or a pair of sunglasses' dark
+  // ones (characterPaint's GLASSES, by CrowdView's style). Every pair was a pair of wrap-round sunglasses.
   const glasses = merge([
-    ellipsoid(.043, .024, .009, -.052, .179, .118, 0x182830, 8, 3),
-    ellipsoid(.043, .024, .009, .052, .179, .118, 0x182830, 8, 3),
-    box(.033, .007, .008, 0, .187, .124, 0x73766d),
-    box(.007, .009, .1, -.102, .188, .065, 0x24282c),
-    box(.007, .009, .1, .102, .188, .065, 0x24282c),
+    ...[-1, 1].flatMap((side) => [
+      sole(paint(new THREE.TorusGeometry(1, .16, 3, 12).scale(.026, .018, .03).translate(side * .047, .18, .118), 0xffffff), 0),
+      sole(paint(new THREE.CircleGeometry(1, 10).scale(.025, .017, 1).translate(side * .047, .18, .117), 0xffffff), 1),
+      sole(box(.005, .006, .1, side * .104, .185, .07, 0xffffff), 0),
+    ]),
+    sole(box(.03, .004, .005, 0, .186, .12, 0xffffff), 0),
   ]);
   const parts = { torso, hips, head, face, hair, hairSweep, hat, neck, upperArm, forearm, hand, thigh, shin, shoe, badge, glasses, sleeve, shortLeg, hairLong, hairTail, hairFull, collar, hem };
   // Smooth parts only: the boxes on a shoe, a badge, a cap and a pair of glasses keep their edges.

@@ -481,6 +481,15 @@ const SHOES: ReadonlyArray<readonly [number, number, number]> = [
 /** Pants colours drawn as denim, which takes the stitching of jeans on some (sim/appearance.ts PANTS). */
 const DENIM = new Set([0x2c3e50, 0x34495e, 0x2e4053, 0x154360]);
 
+/**
+ * Who wears glasses, by seeded(id, 24): over GLASSES_FROM a pair with clear lenses (about 18 in a hundred), between it and
+ * SUNGLASSES_FROM sunglasses, by day only (about 11 more); and their frames' colours: black, tortoiseshell, steel and navy
+ * (sunglasses' black or steel).
+ */
+const GLASSES_FROM = 0.79;
+const SUNGLASSES_FROM = 0.72;
+const FRAMES = [0x1c1c1e, 0x4a2f1d, 0x8b8e92, 0x23283d];
+
 /** The player's jacket hem: its lower edge 10 cm over the hip joints, above the belt, and 0.55 of a hem's height. */
 const PLAYER_HEM = { y: 0.1, k: 0.55 } as const;
 
@@ -568,6 +577,8 @@ export class CrowdView {
   private readonly phone: Part;
   /** Per-character pose smoothing: the lying angle, and the gait and airborne weights. */
   private readonly lie = new Map<number, Anim>();
+  /** How dark it is, 0 by day to 1 at night (the renderer's: Environment.night): sunglasses come off after dark. */
+  night = 0;
   /** Hide this character id (e.g. the player in first-person-ish shots). */
   hiddenId = -1;
   /** Also hidden: the player looking through a rifle scope from his own eye. */
@@ -1140,7 +1151,13 @@ export class CrowdView {
       } else if (h > 0.86) this.put(this.parts.hairFull, S.inst, a.hair);
       else if (h > 0.45) this.put(this.parts.hairSweep, S.inst, a.hair);
     }
-    if (!player && seeded(c.id, 24) > 0.72) this.put(this.parts.glasses, S.inst, 0xffffff);
+    // Glasses on some (clear lenses in a frame of their own colour), and sunglasses on a few more, by day.
+    const specs = player ? 0 : seeded(c.id, 24);
+    if (specs > GLASSES_FROM || (specs > SUNGLASSES_FROM && this.night < 0.5)) {
+      const sun = specs <= GLASSES_FROM;
+      this.paint(0, sun ? 1 : 0);
+      this.put(this.parts.glasses, S.inst, sun ? FRAMES[Math.floor(seeded(c.id, 60) * 2) * 2]! : FRAMES[Math.floor(seeded(c.id, 60) * FRAMES.length)]!);
+    }
   }
 
   /** Body frame axes into S.left/up/fwd and the shoulder joints into S.shL/shR. */

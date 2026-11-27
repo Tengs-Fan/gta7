@@ -703,6 +703,36 @@ describe('the figure in the crowd', () => {
     expect(hands(rider)).toEqual([0, 0]);
   });
 
+  it('most glasses are clear lenses in frames, and a few more people wear sunglasses by day only', () => {
+    const { people } = row(400);
+    const count = (night: number) => {
+      let clear = 0;
+      let sun = 0;
+      for (const c of people) {
+        const cv = new CrowdView();
+        cv.night = night;
+        cv.sync([c], c.pos.x, c.pos.z, 1 / 60);
+        const p = parts(cv).glasses!;
+        if (!p.mesh.count) continue;
+        if (p.style![0] === 1) sun++;
+        else clear++;
+      }
+      return { clear, sun };
+    };
+    const day = count(0);
+    const night = count(1);
+    console.log(`[people] of 400: ${day.clear} in glasses, ${day.sun} in sunglasses by day`);
+    expect(day.clear).toBeGreaterThan(day.sun * 1.3);
+    expect(day.clear + day.sun).toBeGreaterThan(80);
+    expect(day.clear + day.sun).toBeLessThan(150);
+    expect(night.sun).toBe(0);
+    expect(night.clear).toBe(day.clear);
+    // The lenses are the part's trimMask; clear ones are not drawn.
+    const g = characterGeometries().glasses;
+    expect(Array.from(g.getAttribute('trimMask').array as Float32Array).some((k) => k === 1)).toBe(true);
+    expect(PAINT.glasses).toContain('discard');
+  });
+
   it("a woman's narrower shoulders still reach the gun: an officer's hand is on the pistol's grip and on the rifle's, aimed", () => {
     const she = row(200, 'cop').people.find((c) => isWoman(c))!;
     expect(she).toBeDefined();

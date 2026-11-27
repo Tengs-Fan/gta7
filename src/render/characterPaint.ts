@@ -7,7 +7,7 @@
 //
 // Every snippet reads `base` (the part's colour as the instance and its vertex colours make it), `p` (the point on
 // the part), `front` and `behind` (0..1, which side of the part it is on), vTrim and vStyle, and writes `col`.
-import type { CharacterPartName } from './characterGeometry';
+import { HAIRLINE, type CharacterPartName } from './characterGeometry';
 
 /** The common declarations: a filled shape from a signed distance, a line about a distance, a box's signed distance. */
 const HELPERS = /* glsl */ `
@@ -163,6 +163,13 @@ col = mix( col, vSecond, vTrimMask );`;
  */
 const FACE = /* glsl */ `
 float ax = abs( p.x );
+// Under the hairline (HAIRLINE, the cropped hair's edge, every 22.5 degrees round from the front) the hair thins out
+// over a centimetre and a half: short growth, not the edge of a cap.
+const float HL[ 9 ] = float[ 9 ]( ${HAIRLINE.map((h) => h.toFixed(3)).join(', ')} );
+float hu = min( abs( pxAtan( p.x, p.z ) ) / 0.3926991, 7.999 );
+int hi = int( hu );
+float under = mix( HL[ hi ], HL[ hi + 1 ], hu - float( hi ) ) - p.y;
+col = mix( col, vTrim * 0.9, 0.8 * ( 1.0 - smoothstep( -0.002, 0.015, under ) ) );
 float face = smoothstep( 0.035, 0.07, p.z );
 float she = vStyle.y;
 float socket = length( vec2( ( ax - 0.046 ) / 0.032, ( p.y - 0.183 ) / 0.019 ) );
@@ -195,12 +202,22 @@ const HAIR = /* glsl */ `
 float strands = pxAtan( p.x, p.z ) * 34.0 + p.y * 30.0;
 float turn = min( fwidth( pxAtan( p.x, p.z ) ), fwidth( pxAtan( -p.x, -p.z ) ) );
 float seen = clamp( 1.6 - 34.0 * turn - 30.0 * fwidth( p.y ), 0.0, 1.0 );
-col *= 1.0 - 0.14 * seen * ( 0.5 + 0.5 * sin( strands ) );`;
+// Black hair is not black paint: lifted a little, its strands catch a little light, or a dark head read as a ball.
+col = max( col, vec3( 0.022, 0.018, 0.016 ) );
+col *= 1.0 - 0.14 * seen * ( 0.5 + 0.5 * sin( strands ) );
+col += 0.018 * seen * ( 0.5 + 0.5 * sin( strands * 0.5 + 1.3 ) );`;
 
 /** A hand: the grooves between its four fingers, below the knuckles. */
 const HAND = /* glsl */ `
 float g = min( abs( p.z + 0.0195 ), min( abs( p.z ), abs( p.z - 0.0195 ) ) );
 col = mix( col, base * 0.58, pxLine( g, 0.0011 ) * step( p.y, -0.036 ) );`;
+
+/** A pair of glasses' lenses (the `trimMask` vertices): clear, not drawn, or a pair of sunglasses' (vStyle.x 1), dark. */
+const GLASSES = /* glsl */ `
+if ( vTrimMask > 0.5 ) {
+  if ( vStyle.x < 0.5 ) discard;
+  col = vec3( 0.016, 0.02, 0.024 );
+}`;
 
 /** Which parts are painted, and how. */
 export const PAINT: Partial<Record<CharacterPartName, string>> = {
@@ -216,6 +233,7 @@ export const PAINT: Partial<Record<CharacterPartName, string>> = {
   hairSweep: HAIR,
   hairFull: HAIR,
   hand: HAND,
+  glasses: GLASSES,
 };
 
 /**
