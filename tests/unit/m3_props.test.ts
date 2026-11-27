@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { assets } from '../../src/render/assets';
+import { attractionOf } from '../../src/world/attractions';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { DRESSING_SIZE, DressingRules, dressingItems, footprint, GARAGE_ITEM_HEIGHT, garageSpecs, houseLots, type DressingItem } from '../../src/render/dressing';
 import {
@@ -386,6 +387,20 @@ describe('VAL-PRP-006 beaches and yards are dressed, visual only', () => {
     console.log(`[props] yards: ${dressed}/${lots.length} house lots with 2+ items (${((100 * dressed) / lots.length).toFixed(1)}%), ${items.filter((i) => i.area === 'yard').length} items`);
     expect(lots.length).toBeGreaterThan(50);
     expect(dressed / lots.length).toBeGreaterThanOrEqual(0.8);
+  });
+
+  it('Hollister Farm\'s farmhouse is no town house: it has no yard of shrubs, planter or mailbox, none stands in its porch', () => {
+    const farm = attractionOf(W.layout, 'farm').anchors;
+    const house = W.layout.buildings.find((b) => b.id === farm.house)!;
+    expect(house.style).toBe('house');
+    expect(houseLots(W).some((l) => l.building.id === farm.house)).toBe(false);
+    expect(items.filter((it) => it.owner === farm.house && it.area === 'yard')).toEqual([]);
+    // The porch is drawn across the front of the house and 1.9 m out (HOLLISTER_PORCH); the old shrubs stood at x -144.15 and -146.6, z -382.25.
+    const r = house.rect;
+    for (const it of items) {
+      const inPorch = it.x > r.minX - 0.5 && it.x < r.maxX + 0.5 && it.z > r.maxZ - 0.5 && it.z < r.maxZ + 2.5;
+      expect(inPorch, `${it.kind} at ${it.x.toFixed(2)}, ${it.z.toFixed(2)}`).toBe(false);
+    }
   });
 
   it('nothing on a road, a walking line or crossing, a parked-car slot, a spawn, a POI or marker, or a pickup', () => {

@@ -243,12 +243,13 @@ function sideOutward(side: Side): [number, number] {
   return side === 'N' ? [0, -1] : side === 'S' ? [0, 1] : side === 'E' ? [1, 0] : [-1, 0];
 }
 
-/** The house lots: the yard each house stands in and the street side it faces. */
+/** The house lots: the yard each house stands in and the street side it faces (not Hollister Farm's farmhouse, whose porch and yard the attraction draws, render/city/attractions.ts). */
 export function houseLots(world: StaticWorld): Array<{ building: Building; lot: Rect; front: Side }> {
   const L = world.layout;
   const out: Array<{ building: Building; lot: Rect; front: Side }> = [];
+  const farmhouse = attractionOf(L, 'farm').anchors.house;
   for (const b of L.buildings) {
-    if (b.style !== 'house' || b.special) continue;
+    if (b.style !== 'house' || b.special || b.id === farmhouse) continue;
     const yard = L.ground.find((g) => g.kind === 'yard' && rectContains(g.rect, (b.rect.minX + b.rect.maxX) / 2, (b.rect.minZ + b.rect.maxZ) / 2));
     const block = L.blocks.find((bl) => rectContains(bl.lot, (b.rect.minX + b.rect.maxX) / 2, (b.rect.minZ + b.rect.maxZ) / 2));
     if (!yard || !block) continue;
