@@ -67,6 +67,20 @@ function buildingAt(w: SurfaceWorld, x: number, z: number): Building | null {
   return null;
 }
 
+/** The collider found at a point (one query at a time, its callback made once: nothing allocated per round). */
+const probe = {
+  hit: null as StaticCollider | null,
+  x: 0,
+  y: 0,
+  z: 0,
+  fn: (c: StaticCollider): void => {
+    const { x, y, z } = probe;
+    if (probe.hit || y < c.y0 - 0.1 || y > c.y1 + 0.1) return;
+    if (c.circle ? Math.hypot(x - c.cx, z - c.cz) > c.r + 0.1 : x < c.minX - 0.1 || x > c.maxX + 0.1 || z < c.minZ - 0.1 || z > c.maxZ + 0.1) return;
+    probe.hit = c;
+  },
+};
+
 /** The surface a round that hit the world (`vehicle` false) or a vehicle struck at (x, y, z), facing (nx, ny, nz). */
 export function surfaceAt(w: SurfaceWorld | null, x: number, y: number, z: number, nx: number, ny: number, nz: number, vehicle: boolean): Surface {
   if (!w) return vehicle ? 'metal' : 'concrete';
@@ -84,13 +98,12 @@ export function surfaceAt(w: SurfaceWorld | null, x: number, y: number, z: numbe
     if (d === 'country' || d === 'beach') return 'dirt';
     return 'concrete';
   }
-  let hit: StaticCollider | null = null;
-  w.grid?.query(px - 0.05, pz - 0.05, px + 0.05, pz + 0.05, (c) => {
-    if (hit || y < c.y0 - 0.1 || y > c.y1 + 0.1) return;
-    if (c.circle ? Math.hypot(px - c.cx, pz - c.cz) > c.r + 0.1 : px < c.minX - 0.1 || px > c.maxX + 0.1 || pz < c.minZ - 0.1 || pz > c.maxZ + 0.1) return;
-    hit = c;
-  });
-  const tag = (hit as StaticCollider | null)?.tag;
+  probe.hit = null;
+  probe.x = px;
+  probe.y = y;
+  probe.z = pz;
+  w.grid?.query(px - 0.05, pz - 0.05, px + 0.05, pz + 0.05, probe.fn);
+  const tag = (probe.hit as StaticCollider | null)?.tag;
   if (tag === 'container') return 'metal';
   if (tag === 'boat') return 'wood';
   if (tag === 'hedge' || tag === 'crop') return 'leaves';

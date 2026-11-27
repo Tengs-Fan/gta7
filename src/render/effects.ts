@@ -1187,16 +1187,33 @@ export class Effects {
     }
     const delay = ejectDelay(weapon);
     if (this.budget.casings > 0 && delay !== null && CASE_OF[weapon]) {
-      const e = this.ejects.find((q) => !q.shooter) ?? this.ejects.reduce((a, b) => (a.t < b.t ? a : b));
+      // A free slot, or the one due soonest.
+      let e = this.ejects[0]!;
+      for (const q of this.ejects) {
+        if (!q.shooter) {
+          e = q;
+          break;
+        }
+        if (q.t < e.t) e = q;
+      }
       e.shooter = shooter;
       e.weapon = weapon;
       e.t = delay;
     }
     if (this.budget.gunSmoke) {
       const heat = GUN_HEAT[weapon] ?? 0.2;
-      let h = this.hot.find((q) => q.shooter === shooter);
-      if (!h) {
-        h = this.hot.reduce((a, b) => (!a.shooter ? a : !b.shooter ? b : a.heat < b.heat ? a : b));
+      // His gun's slot, or a free one, or the coolest.
+      let h = this.hot[0]!;
+      let mine = false;
+      for (const q of this.hot) {
+        if (q.shooter === shooter) {
+          h = q;
+          mine = true;
+          break;
+        }
+        if (!q.shooter ? h.shooter !== null : h.shooter !== null && q.heat < h.heat) h = q;
+      }
+      if (!mine) {
         h.shooter = shooter;
         h.heat = 0;
         h.acc = 0;
@@ -1357,8 +1374,8 @@ export class Effects {
       const sp = this.r(1.5, 4);
       this.smoke.emit(ox, oy, oz, (nx * 0.8 + rx * 0.4) * sp + this.r(-0.8, 0.8), (ny * 0.8 + ry * 0.4) * sp + this.r(0.3, 1.8), (nz * 0.8 + rz * 0.4) * sp + this.r(-0.8, 0.8), this.r(0.35, 0.7), look.chip, look.chip * 0.7, look.chipColor, look.chipColor2, 1, 9.8, 0.4, this.r(-12, 12), look.stretch, this.r(0, 6.28), look.stretch > 1 ? DROPLET_STYLE : undefined);
     }
-    // Dust: a puff off the face, hanging and settling.
-    if (look.dust > 0) {
+    // Dust: a puff off the face, hanging and settling (High: on the tiers below, the chips alone).
+    if (look.dust > 0 && this.budget.gunSmoke) {
       const ground = this.groundAt(x, y, z);
       const c = this.tmpColor2.setHex(look.dustColor);
       for (let i = 0; i < look.dust; i++) {

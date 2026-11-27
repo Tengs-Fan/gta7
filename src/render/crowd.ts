@@ -817,7 +817,11 @@ export class CrowdView {
   /** A shot by character `id` is drawn from the next frame (the renderer's shot events): see kickOf. */
   noteShot(id: number): void {
     const s = this.guns.get(id);
-    if (s) s.event = this.frame;
+    if (!s) return;
+    s.event = this.frame;
+    // Another player's gun may still be coming up or changing hold as his shot arrives: it is drawn where it fired.
+    s.ease = Infinity;
+    s.raise = false;
   }
 
   private put(part: Part, m: THREE.Matrix4, color: number): void {
@@ -1698,35 +1702,20 @@ export class CrowdView {
     // The middle of his chest at shoulder height.
     const C = S.chest.copy(S.pelvis).addScaledVector(up, SKELETON.shoulderY * 0.85 * s);
     if (id === 'bat') {
-      const ready = (h: THREE.Vector3, d: THREE.Vector3): void => {
-        if (aim) {
-          h.copy(C).addScaledVector(left, -0.17).addScaledVector(fwd, 0.2 * s).addScaledVector(up, 0.02 * s);
-          d.copy(up).multiplyScalar(0.9).addScaledVector(fwd, -0.3).addScaledVector(left, -0.3).normalize();
-        } else {
-          h.copy(S.shR).addScaledVector(fwd, 0.2 * s).addScaledVector(up, -0.28 * s).addScaledVector(left, 0.06);
-          d.copy(up).multiplyScalar(0.8).addScaledVector(fwd, -0.5).addScaledVector(left, -0.12).normalize();
-        }
-      };
-      // Round in front of him: the hands on an arc at chest height, the bat flat and leading them past the front.
-      const arc = (phi: number, drop: number, h: THREE.Vector3, d: THREE.Vector3): void => {
-        h.copy(C).addScaledVector(fwd, Math.cos(phi) * 0.36 * s).addScaledVector(left, Math.sin(phi) * 0.36 * s).addScaledVector(up, -0.08 * s);
-        const psi = phi * 1.1 + 0.15;
-        d.copy(fwd).multiplyScalar(Math.cos(psi)).addScaledVector(left, Math.sin(psi)).addScaledVector(up, -0.1 - drop).normalize();
-      };
-      if (u < 0) ready(H, D);
+      if (u < 0) this.batReady(aim, s, H, D);
       else if (u < 0.1) {
         const k = ease01(u / 0.1);
-        ready(H, D);
-        arc(lerp(-1.3, 0, k), 0, S.pa, S.pb);
+        this.batReady(aim, s, H, D);
+        this.batArc(s, lerp(-1.3, 0, k), 0, S.pa, S.pb);
         H.lerp(S.pa, k);
         D.lerp(S.pb, k).normalize();
       } else if (u < 0.45) {
         const k = ease01((u - 0.1) / 0.35);
-        arc(lerp(0, 1.5, k), 0.3 * k, H, D);
+        this.batArc(s, lerp(0, 1.5, k), 0.3 * k, H, D);
       } else {
         const k = ease01((u - 0.45) / 0.55);
-        arc(1.5, 0.3, H, D);
-        ready(S.pa, S.pb);
+        this.batArc(s, 1.5, 0.3, H, D);
+        this.batReady(aim, s, S.pa, S.pb);
         H.lerp(S.pa, k);
         // Brought back up over the top (from pointing to his left to up behind his shoulder, never back along his arm).
         D.lerp(S.pb, k).addScaledVector(up, Math.sin(Math.PI * k)).normalize();
@@ -1768,8 +1757,8 @@ export class CrowdView {
       this.heldAlong(id, S.hand, D, fwd);
       return false;
     }
-    // A grenade or a bottle.
-    const yaw = c.aiming ? c.aimYaw : c.heading;
+    // A grenade or a bottle, thrown along his aim (the player's follows the camera, aiming or not: sim/player.ts).
+    const yaw = c.aimYaw;
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const release = S.pb.set(c.pos.x + fx * 0.25 - fz * 0.22, c.pos.y + c.height * 0.92, c.pos.z + fz * 0.25 + fx * 0.22);
@@ -1794,6 +1783,29 @@ export class CrowdView {
     // In hand until it is thrown, and again once the next is (the throw's last quarter).
     if (u < 0 || u > 0.75) this.heldAlong(id, S.hand, D.copy(up).multiplyScalar(0.7).addScaledVector(fwd, 0.4).normalize(), fwd);
     return leftArm;
+  }
+
+  /**
+   * A bat ready (`h` the hands, `d` along it, from the drawn chest S.chest and shoulders): cocked up behind his right
+   * shoulder when aimed, carried on it otherwise.
+   */
+  private batReady(aim: boolean, s: number, h: THREE.Vector3, d: THREE.Vector3): void {
+    const { left, up, fwd } = S;
+    if (aim) {
+      h.copy(S.chest).addScaledVector(left, -0.17).addScaledVector(fwd, 0.2 * s).addScaledVector(up, 0.02 * s);
+      d.copy(up).multiplyScalar(0.9).addScaledVector(fwd, -0.3).addScaledVector(left, -0.3).normalize();
+    } else {
+      h.copy(S.shR).addScaledVector(fwd, 0.2 * s).addScaledVector(up, -0.28 * s).addScaledVector(left, 0.06);
+      d.copy(up).multiplyScalar(0.8).addScaledVector(fwd, -0.5).addScaledVector(left, -0.12).normalize();
+    }
+  }
+
+  /** A bat round in front of him at `phi` (rad, + to his left): the hands on an arc at chest height, the bat flat and leading them. */
+  private batArc(s: number, phi: number, drop: number, h: THREE.Vector3, d: THREE.Vector3): void {
+    const { left, up, fwd } = S;
+    h.copy(S.chest).addScaledVector(fwd, Math.cos(phi) * 0.36 * s).addScaledVector(left, Math.sin(phi) * 0.36 * s).addScaledVector(up, -0.08 * s);
+    const psi = phi * 1.1 + 0.15;
+    d.copy(fwd).multiplyScalar(Math.cos(psi)).addScaledVector(left, Math.sin(psi)).addScaledVector(up, -0.1 - drop).normalize();
   }
 
   /** Puts held item `id` in the fist at `hand`, along the unit `dir` (its +y), turned square to `fwd`. */

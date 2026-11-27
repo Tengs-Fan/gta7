@@ -63,7 +63,8 @@ float h1(float x) { return fract(sin(x * 91.7 + vLook.y * 413.3) * 43758.5453); 
 void main() {
   if (vFade <= 0.0) discard;
   float r = length(vUv);
-  float th = atan(vUv.y, vUv.x);
+  // (No atan at the very centre: atan(0, 0) is undefined, and a NaN there would bloom over the frame.)
+  float th = r > 1e-4 ? atan(vUv.y, vUv.x) : 0.0;
   float glass = step(2.5, vLook.x) * step(vLook.x, 3.5);
   float metal = step(3.5, vLook.x) * step(vLook.x, 4.5);
   // A ragged edge: the radius wanders by sector.

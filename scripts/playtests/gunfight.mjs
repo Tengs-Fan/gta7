@@ -7,10 +7,14 @@
 //   node scripts/playtest.mjs --video --script scripts/playtests/gunfight.mjs --out /tmp/gunfight
 //   GF_PARTS=day,night,melee,throws,police,measure GF_GUNS=pistol,smg ...
 //
+// `stills` freezes the game on the frame of a shot (the game's step is held; the script steps the sim and the renderer
+// one 60 Hz frame at a time) and shoots that frame, the next, the fifth and the twenty-fifth for every gun, by day and
+// at night: a 25 fps screencast can miss a flash that lasts one or two frames.
+//
 // The stage is found the same way every run (the nearest brick building to the start with a free street in front of
 // its face), so two builds' clips compare shot for shot.
 
-const PARTS = (process.env.GF_PARTS ?? 'day,night,melee,throws,police,measure').split(',');
+const PARTS = (process.env.GF_PARTS ?? 'day,night,melee,throws,police,stills,measure').split(',');
 const GUNS = (process.env.GF_GUNS ?? 'pistol,smg,shotgun,rifle,sniper,rocket').split(',');
 const TIERS = (process.env.GF_TIERS ?? 'high,medium,low').split(',');
 /** How long the trigger is held for a burst (automatics), and the gap between single shots (s) per gun. */
@@ -288,6 +292,68 @@ export default async function (t) {
       g.setWanted(0);
       g.sim.ambient = false;
     });
+  }
+
+  if (PARTS.includes('stills')) {
+    await t.game((g) => {
+      const game = g.game;
+      const st = (window.__gf = { frozen: false, inp: null });
+      if (!game.__origStep) game.__origStep = game.step;
+      game.step = function (dt, fi) {
+        if (!st.frozen) {
+          st.inp = fi.player;
+          return game.__origStep.call(this, dt, fi);
+        }
+        this.renderer.render(0, g.sim.player.aimZoom);
+      };
+      // One 60 Hz frame of the sim and the renderer, the trigger pulled or not.
+      window.__gfStep = (fire) => {
+        const inp = { ...st.inp, fire, firePressed: fire };
+        const r = game.renderer.cameraCtl.rayFor();
+        inp.aimOrigin = r.origin;
+        inp.aimDir = r.dir;
+        g.sim.update(1 / 60, inp);
+        game.renderer.render(1 / 60, g.sim.player.aimZoom);
+      };
+    });
+    const step = (fire, n = 1) => t.game((g, fire, n) => {
+      for (let i = 0; i < n; i++) window.__gfStep(fire && i === 0);
+    }, fire, n);
+    for (const when of ['day', 'night']) {
+      await t.game((g, h) => g.setTime(h), when === 'day' ? 11 : 22.5);
+      for (const gun of GUNS) {
+        await stage({ car: true, ped: false });
+        await t.game((g, gun) => g.give(gun, 300), gun);
+        await t.wait(900);
+        await look(targets.wall);
+        await down('right');
+        await t.wait(800);
+        await look(targets.wall);
+        await t.wait(300);
+        await t.game(() => {
+          window.__gf.frozen = true;
+        });
+        await t.wait(150);
+        await step(true);
+        await t.wait(150);
+        await t.shot(`still-${when}-${gun}-0`);
+        await step(false);
+        await t.wait(150);
+        await t.shot(`still-${when}-${gun}-1`);
+        await step(false, 4);
+        await t.wait(150);
+        await t.shot(`still-${when}-${gun}-5`);
+        await step(false, 20);
+        await t.wait(150);
+        await t.shot(`still-${when}-${gun}-25`);
+        await t.game(() => {
+          window.__gf.frozen = false;
+        });
+        await up('right');
+        await t.wait(300);
+      }
+    }
+    await t.game((g) => g.setTime(11));
   }
 
   if (PARTS.includes('measure')) {

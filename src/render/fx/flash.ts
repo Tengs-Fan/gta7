@@ -105,7 +105,8 @@ void main() {
   } else {
     // The face: a star of points about a hot core.
     float r = length(vUv);
-    float th = atan(vUv.y, vUv.x);
+    // (No atan at the very centre: atan(0, 0) is undefined, and a NaN there would bloom over the frame.)
+    float th = r > 1e-4 ? atan(vUv.y, vUv.x) : 0.0;
     float k = style < 0.5 ? 5.0 : style < 1.5 ? 4.0 : style < 2.5 ? 3.0 : style < 3.5 ? 8.0 : style < 4.5 ? 2.0 : 6.0;
     float sector = floor((th + 3.14159) / 6.28318 * k);
     float len = 0.55 + 0.45 * h1(sector + 1.0);
@@ -132,6 +133,8 @@ void main() {
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
+
+const ATTRS = ['iPos', 'iDir', 'iShape', 'iLook'] as const;
 
 /** One quad: x 0..1 (or -1..1 for the face) along, y -1..1 across. */
 function quadGeometry(): THREE.InstancedBufferGeometry {
@@ -271,7 +274,7 @@ export class Flashes {
     this.active = n;
     this.geo.instanceCount = n;
     this.mesh.visible = n > 0;
-    for (const name of ['iPos', 'iDir', 'iShape', 'iLook']) (this.geo.getAttribute(name) as THREE.InstancedBufferAttribute).needsUpdate = true;
+    for (const name of ATTRS) (this.geo.getAttribute(name) as THREE.InstancedBufferAttribute).needsUpdate = true;
   }
 
   setCap(cap: number): void {

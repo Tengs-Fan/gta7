@@ -107,10 +107,18 @@ export class Casings {
   eject(kind: CaseKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, ax: number, ay: number, az: number, sx: number, sy: number, sz: number, spin: number, scale: number, stretch: number, ground: CaseGround): void {
     const i = this.next;
     this.next = (this.next + 1) % this.cap;
-    this.pos.set([x, y, z], i * 3);
-    this.vel.set([vx, vy, vz], i * 3);
+    const o = i * 3;
+    this.pos[o] = x;
+    this.pos[o + 1] = y;
+    this.pos[o + 2] = z;
+    this.vel[o] = vx;
+    this.vel[o + 1] = vy;
+    this.vel[o + 2] = vz;
     this.quat[i]!.setFromUnitVectors(this.axis.set(0, 0, 1), this.along.set(ax, ay, az).normalize());
-    this.spin.set([sx, sy, sz, spin], i * 4);
+    this.spin[i * 4] = sx;
+    this.spin[i * 4 + 1] = sy;
+    this.spin[i * 4 + 2] = sz;
+    this.spin[i * 4 + 3] = spin;
     this.scale[i] = scale;
     this.stretch[i] = stretch;
     this.shape[i] = kind === 'hull' ? 1 : 0;
