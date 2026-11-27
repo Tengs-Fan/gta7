@@ -253,12 +253,22 @@ describe('guns: the sockets the simulation shoots and holds from', () => {
     }
   });
 
-  it.each([...GUN_IDS, ...HELD_IDS])('the %s pickup is its own model, centred, 0.7 m or longer', (id) => {
+  /** A model's longest side (m) as it is built. */
+  const ownLength = (id: (typeof GUN_IDS)[number] | (typeof HELD_IDS)[number]): number => {
+    const g = ((GUN_IDS as readonly string[]).includes(id) ? gunModel(id as (typeof GUN_IDS)[number]).geometry : heldModel(id as (typeof HELD_IDS)[number])).clone();
+    g.computeBoundingBox();
+    return Math.max(...g.boundingBox!.getSize(new THREE.Vector3()).toArray());
+  };
+
+  // pickupModel grows a model to 0.7 m, by at most 3.5 times, and never shrinks one (markers.ts then draws each weapon at
+  // the length of its own kind, so what is pinned here is the model, not what is seen).
+  it.each([...GUN_IDS, ...HELD_IDS])('the %s pickup is its own model, centred, grown to 0.7 m by at most 3.5 times and never shrunk', (id) => {
     const g = pickupModel(id)!;
     g.computeBoundingBox();
     const size = g.boundingBox!.getSize(new THREE.Vector3());
     const c = g.boundingBox!.getCenter(new THREE.Vector3());
-    expect(Math.max(size.x, size.y, size.z)).toBeGreaterThanOrEqual(0.45);
+    const own = ownLength(id);
+    expect(Math.max(size.x, size.y, size.z)).toBeCloseTo(Math.max(own, Math.min(0.7, own * 3.5)), 5);
     expect(c.length()).toBeLessThan(1e-6);
     expect(pickupModel('fists')).toBeNull();
   });
