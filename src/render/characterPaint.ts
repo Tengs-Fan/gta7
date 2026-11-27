@@ -29,6 +29,9 @@ float pxBox( vec2 p, vec2 c, vec2 h ) {
 vec3 pxSeam( vec3 b ) {
   return dot( b, vec3( 0.3, 0.59, 0.11 ) ) < 0.05 ? b * 1.9 + 0.022 : b * 0.62;
 }
+float pxAtan( float y, float x ) {
+  return atan( y, x + step( abs( x ) + abs( y ), 1e-6 ) );
+}
 float pxSegment( vec2 p, vec2 a, vec2 b ) {
   vec2 pa = p - a;
   vec2 ba = b - a;
@@ -126,7 +129,7 @@ col = mix( col, base * 0.55, pxLine( p.x, 0.0014 ) * behind * below );`;
 
 /** A cap: six panels meeting at a button on the crown, a sweatband and the shade under its bill. */
 const CAP = /* glsl */ `
-float a = atan( p.x, p.z );
+float a = pxAtan( p.x, p.z );
 float r = length( p.xz );
 float seam = ( fract( a * 0.9549297 + 0.5 ) - 0.5 ) * 1.0471976 * r;
 col = mix( col, base * 0.62, pxLine( seam, 0.0014 ) * step( 0.29, p.y ) * step( p.y, 0.356 ) );
@@ -185,7 +188,7 @@ col = mix( col, vTrim, cover );`;
 
 /** Hair: fine strands from the hairline to the crown, faded out where they are finer than a pixel. */
 const HAIR = /* glsl */ `
-float strands = atan( p.x, p.z ) * 34.0 + p.y * 30.0;
+float strands = pxAtan( p.x, p.z ) * 34.0 + p.y * 30.0;
 float seen = clamp( 1.6 - fwidth( strands ), 0.0, 1.0 );
 col *= 1.0 - 0.14 * seen * ( 0.5 + 0.5 * sin( strands ) );`;
 

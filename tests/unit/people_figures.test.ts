@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { BARE_ARM, characterGeometries, DRAWN_SHOULDER, SMOOTH, WOMAN } from '../../src/render/characterGeometry';
+import { PAINT } from '../../src/render/characterPaint';
 import { CrowdView } from '../../src/render/crowd';
 import { isWoman } from '../../src/sim/appearance';
 import type { Character } from '../../src/sim/entities';
@@ -516,6 +517,9 @@ describe('the figure in the crowd', () => {
         expect(sh.fragmentShader, name).toContain('float pxFill(');
       }
     }
+    // No angle is taken of a point on an axis: GLSL leaves atan(0, 0) undefined (Mesa divides 0 by 0), and the crown
+    // vertices of a cap (0, 0.36, 0) and of swept hair (0, 0.335, 0) sit exactly there.
+    for (const glsl of Object.values(PAINT)) expect(glsl!.match(/(?<!px)atan\(/g), glsl).toBeNull();
     // The hands, drawn from both sides: a mirrored (right) hand's faces count as its front.
     const hand = compile(parts(cv).hand!.mesh.material as THREE.Material, THREE.ShaderLib.standard);
     expect(hand.fragmentShader).toContain('float faceDirection = ( gl_FrontFacing ? 1.0 : - 1.0 ) * vMirror;');
