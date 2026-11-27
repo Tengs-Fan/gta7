@@ -163,7 +163,7 @@ const trimFor = (wall: RGB): RGB => (wall[0] + wall[1] + wall[2] > 2.1 ? [0.2, 0
  * knees, the shallow upper ones to the ridge, overhanging the walls by `over`, in ribbed tin; the end walls in the same
  * tin tinted `wall`; a cap along the ridge, and boards in `trim` up the rakes and along the eaves.
  */
-function gambrel(g: GeoBuilder, painted: GeoBuilder, tin: readonly [number, number], r: Rect, eaves: number, alongX: boolean, roof: RGB, wall: RGB, trim: RGB, over = GARAGE_EAVE + 0.1): void {
+function gambrel(g: GeoBuilder, painted: GeoBuilder, tin: readonly [number, number], r: Rect, eaves: number, alongX: boolean, roof: RGB, wall: RGB, trim: RGB, hood: { end: number; w: number } | null, over = GARAGE_EAVE + 0.1): void {
   const hw = (alongX ? r.maxZ - r.minZ : r.maxX - r.minX) / 2;
   const c = alongX ? rectCZ(r) : rectCX(r);
   const [l0, l1] = alongX ? [r.minX - over, r.maxX + over] : [r.minZ - over, r.maxZ + over];
@@ -210,7 +210,18 @@ function gambrel(g: GeoBuilder, painted: GeoBuilder, tin: readonly [number, numb
     paintTri(painted, pts[0]!, pts[3]!, pts[1]!, out, wall, [u0, v0, u3, v3, u1, v1]);
     paintTri(painted, pts[1]!, pts[3]!, pts[2]!, out, wall, [u1, v1, u3, v3, u2, v2]);
     const ro = l + s * 0.06;
-    for (let k = 0; k < 4; k++) beam(g, P(ro, profile[k]![0], profile[k]![1] + 0.04), P(ro, profile[k + 1]![0], profile[k + 1]![1] + 0.04), 0.24, trim);
+    for (let k = 0; k < 4; k++) {
+      let [a0, y0] = profile[k]!;
+      let [a1, y1] = profile[k + 1]!;
+      // At the hood's end the upper rake boards stop where they meet the hood's eaves, which carry the trim on.
+      if (hood && hood.end === s && (k === 1 || k === 2)) {
+        const cut = (k === 1 ? -1 : 1) * hood.w;
+        const yc = y0 + ((y1 - y0) * (cut - a0)) / (a1 - a0);
+        if (k === 1) [a1, y1] = [cut, yc];
+        else [a0, y0] = [cut, yc];
+      }
+      beam(g, P(ro, a0, y0 + 0.04), P(ro, a1, y1 + 0.04), 0.24, trim);
+    }
   }
 }
 
@@ -226,7 +237,9 @@ export function barn(g: GeoBuilder, painted: GeoBuilder, tin: readonly [number, 
   const wall = hexToRgb(color);
   const roof = hexToRgb(roofColor);
   const trim = trimFor(wall);
-  gambrel(g, painted, tin, r, top, alongX, roof, wall, trim);
+  const hoodEnd = f.door === 'E' || f.door === 'S' ? 1 : -1;
+  const hoodW = Math.min(1.9, ((alongX ? r.maxZ - r.minZ : r.maxX - r.minX) / 2) * 0.3);
+  gambrel(g, painted, tin, r, top, alongX, roof, wall, trim, { end: hoodEnd, w: hoodW });
   for (const x of [r.minX, r.maxX]) for (const z of [r.minZ, r.maxZ]) boxC(g, x - 0.16, 0, z - 0.16, x + 0.16, top, z + 0.16, trim);
   // The front: a header over the doors; the loft door, braced with an X, under the hood that keeps the hay dry.
   const front = f.door === 'E' ? r.maxX : f.door === 'W' ? r.minX : f.door === 'S' ? r.maxZ : r.minZ;
@@ -243,24 +256,30 @@ export function barn(g: GeoBuilder, painted: GeoBuilder, tin: readonly [number, 
   face(g, at(-1.5, y0 - 0.12), at(1.5, y0 - 0.12), at(1.5, y0), at(-1.5, y0), n, trim);
   for (const s of [-1, 1]) face(g, at(s * 1.5 - 0.06, y0), at(s * 1.5 + 0.06, y0), at(s * 1.5 + 0.06, y1 + 0.1), at(s * 1.5 - 0.06, y1 + 0.1), n, trim);
   face(g, at(-1.5, y1), at(1.5, y1), at(1.5, y1 + 0.12), at(-1.5, y1 + 0.12), n, trim);
-  // The hood: the roof's peak carried out over the loft door at its upper pitch, the hay track's beam under its ridge.
+  // The hood: a small gable of the roof carried out over the loft door, its ridge the roof's ridge and its slopes the
+  // upper pitch's, from the roof's end (GARAGE_EAVE + 0.1 past the wall) out to HOOD_OUT; the rake boards of the roof's
+  // end stop at its eaves, which carry the trim out along it and up its own rakes, and the hay track's beam runs under
+  // its ridge from the loft out.
   const ridge = top + hw * 0.86;
-  const hoodLen = 1.7;
-  const hoodW = Math.min(1.9, hw * 0.3);
-  const hoodY = ridge + 0.02;
+  const start = GARAGE_EAVE + 0.1 - 0.06;
   const fall = hoodW * (0.24 / 0.6);
+  const eave = ridge - fall;
   for (const s of [-1, 1]) {
-    const a: V = at(0, hoodY, -0.1);
-    const b: V = at(0, hoodY, hoodLen);
-    const cc: V = at(s * hoodW, hoodY - fall, hoodLen);
-    const d: V = at(s * hoodW, hoodY - fall, -0.1);
+    const a: V = at(0, ridge, start);
+    const b: V = at(0, ridge, HOOD_OUT);
+    const cc: V = at(s * hoodW, eave, HOOD_OUT);
+    const d: V = at(s * hoodW, eave, start);
     const up: V = alongX ? [0, 1, s * 0.4] : [s * 0.4, 1, 0];
-    paint(painted, d, cc, b, a, up, roof, [tin[0], tin[0] + (tin[1] - tin[0]) * 0.3], hoodLen / TIN_TILE);
-    face(g, at(0, hoodY - 0.06, -0.1), at(0, hoodY - 0.06, hoodLen), at(s * hoodW, hoodY - fall - 0.06, hoodLen), at(s * hoodW, hoodY - fall - 0.06, -0.1), [-up[0], -1, -up[2]], scaleRgb(wall, 0.55));
-    beam(g, at(s * (hoodW + 0.04), hoodY - fall - 0.04, hoodLen + 0.06), at(0, hoodY + 0.04, hoodLen + 0.06), 0.18, trim);
+    paint(painted, d, cc, b, a, up, roof, [tin[0] + (tin[1] - tin[0]) * 0.55, tin[1]], (HOOD_OUT - start) / TIN_TILE);
+    face(g, at(0, ridge - 0.06, start), at(0, ridge - 0.06, HOOD_OUT), at(s * hoodW, eave - 0.06, HOOD_OUT), at(s * hoodW, eave - 0.06, start), [-up[0], -1, -up[2]], scaleRgb(wall, 0.55));
+    // Its eave board, from the roof's rake out to its front, and its rake board up the front to the ridge.
+    beam(g, at(s * (hoodW + 0.02), eave - 0.08, start - 0.12), at(s * (hoodW + 0.02), eave - 0.08, HOOD_OUT + 0.06), 0.2, trim);
+    beam(g, at(s * (hoodW + 0.04), eave - 0.04, HOOD_OUT + 0.06), at(0, ridge + 0.04, HOOD_OUT + 0.06), 0.18, trim);
   }
-  tri(g, at(-hoodW, hoodY - fall - 0.06, hoodLen), at(hoodW, hoodY - fall - 0.06, hoodLen), at(0, hoodY - 0.06, hoodLen), n, scaleRgb(wall, 0.8));
-  beam(g, at(0, hoodY - fall - 0.3, -0.1), at(0, hoodY - fall - 0.3, hoodLen - 0.15), 0.16, [0.3, 0.22, 0.15]);
+  beam(g, at(0, ridge + RIDGE_CAP - 0.07, start), at(0, ridge + RIDGE_CAP - 0.07, HOOD_OUT + 0.04), 0.14, scaleRgb(roof, 0.7));
+  // Its front gable boarded in the wall's colour, the track's beam under its ridge.
+  tri(g, at(-hoodW, eave - 0.06, HOOD_OUT), at(hoodW, eave - 0.06, HOOD_OUT), at(0, ridge - 0.06, HOOD_OUT), n, scaleRgb(wall, 0.8));
+  beam(g, at(0, eave - 0.3, -0.1), at(0, eave - 0.3, HOOD_OUT - 0.15), 0.16, [0.3, 0.22, 0.15]);
   if (!cupola) return;
   // The cupola: a louvred box straddling the ridge at its middle, its own pyramid roof, a weathervane with its arrow.
   const mx = rectCX(r);
@@ -291,6 +310,8 @@ export function barn(g: GeoBuilder, painted: GeoBuilder, tin: readonly [number, 
 }
 
 const IRON: RGB = [0.16, 0.16, 0.17];
+/** How far the hay hood reaches out from the barn's end wall (m). */
+const HOOD_OUT = 1.7;
 
 /** The barns whose ridges the crows perch along (life/flocks.ts): no cupola in their way. */
 const CROWS_ON_RIDGE: ReadonlySet<FarmId> = new Set(['acres', 'bottoms']);
