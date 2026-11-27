@@ -12,7 +12,7 @@ import { LAKE_CENTRE } from '../../world/country';
 import { EAVES_Y, RIDGE_Y } from '../../world/country/lake';
 import type { CountyLakeland, LakeCabin, LakeSign, Table, Tent } from '../../world/country/lakeland';
 import { WATER_Y } from '../../world/constants';
-import { boxC, face, pitched, tri, type V } from '../city/attractions';
+import { boxC, face, pitched, tri, type V } from './parts';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import { fadeNearCamera, type WindUniforms } from '../props';

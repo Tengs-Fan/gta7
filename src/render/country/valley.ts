@@ -12,7 +12,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../core/rng';
 import type { Shelter, ValleyFarms } from '../../world/country/valley';
 import { hashInts, rectCZ, type Rect } from '../../world/layout';
-import { Atlas, boxC, face, pitched, tri, type V } from '../city/attractions';
+import { Atlas, boxC, face, pitched, tri, type V } from './parts';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import { FACADE_CELL, FACADE_COLS, FACADE_ROWS, facadeSeed } from '../textures/facade';

@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Atlas } from '../city/attractions';
+import { Atlas } from './parts';
 import { NO_RECT, setGroundAttribute } from '../city/surfaces';
 import { GeoBuilder, type RGB } from '../geo';
 import type { CountryView } from './index';

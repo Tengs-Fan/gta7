@@ -15,7 +15,7 @@ import { HEDGE_H, STOCK_TANK, type FarmId, type Farmstead } from '../../world/co
 import { makeRayHit, type StaticCollider } from '../../world/colliders';
 import { rectCX, rectCZ, type Rect } from '../../world/layout';
 import { GARAGE_EAVE, GARAGE_ROOF } from '../../world/staticWorld';
-import { Atlas, boxC, face, tri, type V } from '../city/attractions';
+import { Atlas, boxC, face, tri, type V } from './parts';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB } from '../geo';
 import { fadeNearCamera } from '../props';

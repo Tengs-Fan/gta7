@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import type { Store, StoreKind, TownAnchors } from '../../world/country/places';
 import { hashInts, rectContains, type FacadeStyle } from '../../world/layout';
-import { boxC, face, tri, type V } from '../city/attractions';
+import { boxC, face, tri, type V } from './parts';
 import { prism } from '../city/rooftops';
 import { box, cyl, ModelBuilder } from '../furniture';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';

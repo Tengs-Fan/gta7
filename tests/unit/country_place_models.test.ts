@@ -3,6 +3,7 @@
 // of theirs on the boardwalks where people walk; the places' atlas no taller than it was; every vertex of the redrawn
 // meshes and models with a normal; Hollister's farmhouse porch clear of where its owner stands.
 
+import { readdirSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
@@ -143,6 +144,19 @@ describe('the county\'s walls on the city\'s facade', () => {
     // The ranch house's and Dry Creek's upper storeys are among them.
     expect(new Set(walls)).toContain('lazy-q-house');
     expect(walls.length).toBeGreaterThan(20);
+  });
+});
+
+describe('the parts the attractions and the county share', () => {
+  it('come from a leaf module, so city/attractions.ts and the county\'s places never import one another', () => {
+    const src = (f: string) => readFileSync(new URL(`../../src/render/${f}`, import.meta.url), 'utf8');
+    const imports = (f: string) => [...src(f).matchAll(/^import[^;]*from '([^']+)';/gm)].map((m) => m[1]!);
+    // The leaf takes three, the geometry builder, the canvas helpers and types only.
+    expect(imports('country/parts.ts').filter((m) => !m.startsWith('three'))).toEqual(['../../core/rng', '../../world/layout', '../geo', '../textures/misc']);
+    expect(src('country/parts.ts')).toContain("import type { Rect } from '../../world/layout';");
+    for (const f of readdirSync(new URL('../../src/render/country/', import.meta.url)).filter((f) => f.endsWith('.ts'))) {
+      expect(imports(`country/${f}`), f).not.toContain('../city/attractions');
+    }
   });
 });
 

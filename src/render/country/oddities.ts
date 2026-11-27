@@ -10,7 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { countryGround } from '../../world/country';
 import { inFrame, type Placed, type StaticKind } from '../../world/country/oddities';
 import type { ViewState } from '../../sim/viewState';
-import { face } from '../city/attractions';
+import { face } from './parts';
 import { canvas, toTexture } from '../textures/misc';
 import { cowTexture } from './farmModels';
 import type { CountryView } from './index';
