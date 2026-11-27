@@ -908,6 +908,12 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
       expect(switches).toBeLessThanOrEqual(meshes.length);
     }
     expect(count()).toBe(before);
+    // A far model with an instanced attribute is refused (each cell would read the first cell's values).
+    const bad = new THREE.BufferGeometry();
+    bad.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    bad.setAttribute('aClip', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+    const make = (props as unknown as { makeInstanced: (g: THREE.BufferGeometry, m: THREE.Material, p: number[], f: (p: Prop, m: THREE.Matrix4) => void, o: { far: THREE.BufferGeometry }) => unknown }).makeInstanced.bind(props);
+    expect(() => make(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), [tree], () => {}, { far: bad })).toThrow(/far model.*instanced attributes/);
     // A far model draws with the near model's attributes (the shader reads the same ones) and carries no instanced
     // attribute of its own: a batch split into cells gives each cell its own copy of the near geometry's, not of the far.
     const near = new Map<THREE.Mesh, THREE.BufferGeometry>();

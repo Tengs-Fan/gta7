@@ -932,6 +932,9 @@ export class PropsView {
 
   private makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, props: number[], matrixFor: (p: Prop, m: THREE.Matrix4) => void, opts: { shadow?: boolean; color?: (p: Prop, c: THREE.Color) => void; track?: boolean; chunked?: boolean; depth?: THREE.Material; far?: THREE.BufferGeometry; leaves?: boolean } = {}): THREE.InstancedMesh | null {
     if (props.length === 0) return null;
+    if (opts.far && Object.values(opts.far.attributes).some((a) => a instanceof THREE.InstancedBufferAttribute)) {
+      throw new Error(`the far model of ${geo.name || 'a batch'} has instanced attributes: a batch split into cells gives each cell its own copy of the near geometry's values, and the far model would read the first cell's`);
+    }
     if (!opts.chunked) {
       const buckets = new Map<string, number[]>();
       props.forEach((pi, i) => {
