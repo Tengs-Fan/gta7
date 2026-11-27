@@ -18,6 +18,10 @@ const DARK: RGB = [0.045, 0.048, 0.055];
 const WHITE: RGB = [0.8, 0.8, 0.78];
 const GLASS: RGB = [0.012, 0.016, 0.022];
 const CONCRETE: RGB = [0.42, 0.4, 0.37];
+/** The club's teal (#0b7f87), as the gate boards are painted. */
+const TEAL: RGB = [0.005, 0.2, 0.24];
+/** The pennants' pink (#d63a84). */
+const PENNANT: RGB = [0.67, 0.04, 0.22];
 
 /** The atlas bands every set piece samples: the plain white under the vertex colours, a warm lamp and a red beacon. */
 interface Bands {
@@ -113,7 +117,7 @@ function crane(g: GeoBuilder, p: Prop, b: Bands): void {
 // The Azura Bowl
 
 /** The stadium's bowl: its pitch, the stands' foot and rim (superellipse half-widths, m), and heights over the ground. */
-const BOWL = {
+export const BOWL = {
   /** The box the sim makes solid (layout.ts buildStadium: 22 m); the pitch and the stands' foot sit on its top. */
   deck: 22,
   pitch: [33, 20] as const,
@@ -138,6 +142,163 @@ function oval(cx: number, cz: number, hx: number, hz: number, k: number, segs: n
   return [cx + hx * Math.sign(c) * Math.abs(c) ** e, cz + hz * Math.sign(s) * Math.abs(s) ** e];
 }
 
+/** A flag: the triangle a, b, c in a vertical plane facing `n`, drawn on both sides. */
+function pennant(g: GeoBuilder, a: V, b: V, c: V, n: V, color: RGB, uv: readonly number[]): void {
+  const cross = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
+  const front = cross[0]! * n[0] + cross[1]! * n[1] + cross[2]! * n[2] >= 0;
+  const [p, q] = front ? [b, c] : [c, b];
+  g.tri(...a, ...p, ...q, uv.slice(0, 6), color);
+  g.tri(...a, ...q, ...p, uv.slice(0, 6), color);
+}
+
+/** The banners' art: this many portrait flags on one atlas band, each ART px wide at STEP px apart. */
+const BANNERS = 6;
+const BANNER_STEP = 170;
+const BANNER_ART = 140;
+
+interface Dressing {
+  tickets: [number, number];
+  /** The banners' band's v range. */
+  banners: [number, number];
+  name: [number, number];
+}
+
+/** Six flags in the club's teal, white, navy and pink (chevrons over a bowl) on one band, for the concourse's walls. */
+function bannerBand(atlas: Atlas): [number, number] {
+  const hues = [['#0b7f87', '#f3f1ec', '#ff4fa3'], ['#f3f1ec', '#0b7f87', '#d63a84'], ['#12304a', '#f3f1ec', '#ff4fa3'], ['#d63a84', '#f3f1ec', '#12304a'], ['#0b7f87', '#f3f1ec', '#12304a'], ['#f3f1ec', '#12304a', '#0b7f87']] as const;
+  return atlas.band(400, (ctx) => {
+    ctx.fillStyle = '#10161c';
+    ctx.fillRect(0, 0, 1024, 400);
+    hues.forEach(([bg, fg, accent], i) => {
+      const x = i * BANNER_STEP + (BANNER_STEP - BANNER_ART) / 2;
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, 5, BANNER_ART, 390);
+      ctx.strokeStyle = fg;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(x + 8, 13, BANNER_ART - 16, 374);
+      for (let k = 0; k < 3; k++) {
+        ctx.fillStyle = k === 1 ? accent : fg;
+        const y = 50 + k * 56;
+        ctx.beginPath();
+        ctx.moveTo(x + 22, y);
+        ctx.lineTo(x + BANNER_ART / 2, y + 34);
+        ctx.lineTo(x + BANNER_ART - 22, y);
+        ctx.lineTo(x + BANNER_ART - 22, y + 18);
+        ctx.lineTo(x + BANNER_ART / 2, y + 52);
+        ctx.lineTo(x + 22, y + 18);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(x + BANNER_ART / 2, 290, 38, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(x + BANNER_ART / 2, 290, 38, 0, Math.PI);
+      ctx.fill();
+      ctx.fillStyle = bg;
+      ctx.fillRect(x + BANNER_ART / 2 - 38, 286, 76, 8);
+    });
+  });
+}
+
+/** A podium wall's frame: from its corner along +u, out along its outward normal. */
+interface Wall {
+  ux: number;
+  uz: number;
+  nx: number;
+  nz: number;
+  len: number;
+  front: boolean;
+}
+
+/**
+ * The concourse at street level, High tier only (its own mesh, setPieces' `highDetail`): each gate gets a white surround,
+ * a bay of four turnstiles with their lamps on the dark opening and a lit hall strip over them, and a canopy over it at
+ * 5 m with its lamps (the front walls' middle gate is the main one: a wider, deeper canopy under the name over it);
+ * between the gates a dark plinth course, a teal line, banners on rods, and on the long spans a block of three ticket
+ * windows under a lit TICKETS board. Under 5 m nothing stands more than 7 cm off the wall (the box the sim makes solid);
+ * the canopies, the lamps under them and the main gate's name are over reach. About 2,000 triangles.
+ */
+function streetLevel(hi: GeoBuilder, w: Wall, P: (u: number, y: number, out?: number) => V, gateAt: number[], base: number, b: Bands, d: Dressing, wi: number): void {
+  const n: V = [w.nx, 0, w.nz];
+  const q = (u0: number, u1: number, y0: number, y1: number, out: number, c: RGB, uv: readonly number[] = b.plain) => face(hi, P(u0, y0, out), P(u1, y0, out), P(u1, y1, out), P(u0, y1, out), n, c, uv);
+  /** A box from the wall out to `d1` (from `d0`), its faces outward, over u0..u1 and y0..y1. */
+  const box = (u0: number, u1: number, y0: number, y1: number, d0: number, d1: number, c: RGB, uv: readonly number[] = b.plain) => {
+    q(u0, u1, y0, y1, d1, c, uv);
+    face(hi, P(u0, y1, d0), P(u1, y1, d0), P(u1, y1, d1), P(u0, y1, d1), [0, 1, 0], c, uv);
+    face(hi, P(u0, y0, d0), P(u1, y0, d0), P(u1, y0, d1), P(u0, y0, d1), [0, -1, 0], c, uv);
+    face(hi, P(u0, y0, d0), P(u0, y1, d0), P(u0, y1, d1), P(u0, y0, d1), [-w.ux, 0, -w.uz], c, uv);
+    face(hi, P(u1, y0, d0), P(u1, y1, d0), P(u1, y1, d1), P(u1, y0, d1), [w.ux, 0, w.uz], c, uv);
+  };
+  // Seen from outside a wall's u runs right to left: a board's u runs the other way.
+  const board = (v: readonly [number, number]) => [1, v[0], 0, v[0], 0, v[1], 1, v[1]];
+  const STEEL: RGB = [0.5, 0.52, 0.55];
+  const PLINTH: RGB = [0.2, 0.2, 0.21];
+  const main = w.front ? (gateAt.length - 1) / 2 : -1;
+  gateAt.forEach((u, k) => {
+    box(u - 2.5, u - 2.2, base, 3.8, 0, 0.05, WHITE);
+    box(u + 2.2, u + 2.5, base, 3.8, 0, 0.05, WHITE);
+    box(u - 2.5, u + 2.5, 3.6, 3.8, 0, 0.05, WHITE);
+    box(u - 2.2, u + 2.2, 3.35, 3.6, 0.02, 0.04, WHITE, b.lamp);
+    for (let i = 0; i < 4; i++) {
+      const c = u + (i - 1.5);
+      box(c - 0.14, c + 0.14, base, base + 1.1, 0.025, 0.07, STEEL);
+      q(c - 0.05, c + 0.05, base + 0.98, base + 1.08, 0.072, WHITE, b.lamp);
+      box(c - 0.45, c + 0.45, base + 0.82, base + 0.88, 0.03, 0.075, DARK);
+    }
+    // The canopy over the gate: a white slab, its teal fascia, lamps in its underside; two masts on it flying pennants.
+    const wide = k === main ? 16 : 10;
+    const out = k === main ? 4.2 : 3;
+    box(u - wide / 2, u + wide / 2, 5.04, 5.34, 0, out - 0.18, WHITE);
+    box(u - wide / 2, u + wide / 2, 5.04, 5.64, out - 0.18, out, TEAL);
+    const lamps = Math.round(wide / 1.5);
+    for (let i = 0; i < lamps; i++) {
+      const ul = u - wide / 2 + (i + 0.3) * (wide / lamps);
+      face(hi, P(ul, 5.03, out * 0.35), P(ul + wide / lamps * 0.4, 5.03, out * 0.35), P(ul + wide / lamps * 0.4, 5.03, out * 0.35 + 0.4), P(ul, 5.03, out * 0.35 + 0.4), [0, -1, 0], WHITE, b.lamp);
+    }
+    for (const side of [-1, 1]) {
+      const um = u + side * (wide / 2 - 0.5);
+      strut(hi, P(um, 5.34, out - 0.5), P(um, 12.5, out - 0.5), 0.14, STEEL, b.plain, false);
+      for (let i = 0; i < 2; i++) {
+        const y1 = 12.2 - i * 1.5;
+        pennant(hi, P(um, y1, out - 0.5), P(um, y1 - 0.8, out - 0.5), P(um + side * 2, y1 - 0.4, out - 0.5), [w.nx, 0, w.nz], (k + i + (side > 0 ? 1 : 0)) % 3 === 0 ? TEAL : (k + i) % 3 === 1 ? PENNANT : WHITE, b.plain);
+      }
+    }
+    // The main gate's name, lit, in a dark box over its canopy.
+    if (k === main) {
+      box(u - 4.7, u + 4.7, 6, 8, 0, 0.25, DARK);
+      q(u - 4.5, u + 4.5, 6.12, 7.88, 0.255, [1, 1, 1], board(d.name));
+    }
+  });
+  // The spans between the gates: from the wall's end (1.2 m in from a corner) to a gate's surround.
+  const spans: Array<[number, number]> = [];
+  const edges = [0, ...gateAt.flatMap((u) => [u - 2.5, u + 2.5]), w.len];
+  for (let i = 0; i < edges.length; i += 2) spans.push([edges[i]! + (i === 0 ? 1.2 : 0), edges[i + 1]! - (i + 1 === edges.length - 1 ? 1.2 : 0)]);
+  spans.forEach(([a, e], si) => {
+    box(a, e, base, base + 0.55, 0, 0.04, PLINTH);
+    box(a, e, 4.4, 4.6, 0, 0.04, TEAL);
+    const mid = (a + e) / 2;
+    const tickets = e - a >= 24;
+    for (let i = 0, c = a + 2.2; c + 0.7 < e - 1; i++, c += 5.2) {
+      if (tickets && Math.abs(c - mid) < 3.9 + 1.2) continue;
+      const v = (wi * 7 + si * 3 + i) % BANNERS;
+      const [ua, ub] = [(v * BANNER_STEP + (BANNER_STEP - BANNER_ART) / 2) / 1024, (v * BANNER_STEP + (BANNER_STEP + BANNER_ART) / 2) / 1024];
+      q(c - 0.7, c + 0.7, 0.9, 4.4, 0.04, [1, 1, 1], [ub, d.banners[0], ua, d.banners[0], ua, d.banners[1], ub, d.banners[1]]);
+      box(c - 0.8, c + 0.8, 4.4, 4.48, 0, 0.06, DARK);
+    }
+    if (!tickets) return;
+    box(mid - 3.9, mid + 3.9, 0.75, 2.6, 0, 0.04, WHITE);
+    for (const dx of [-2.6, 0, 2.6]) {
+      q(mid + dx - 0.95, mid + dx + 0.95, 1.05, 2.35, 0.05, [1, 1, 1], b.concourse);
+      box(mid + dx - 1, mid + dx + 1, 0.98, 1.03, 0, 0.07, DARK);
+    }
+    box(mid - 1.95, mid + 1.95, 2.7, 3.55, 0, 0.04, DARK);
+    q(mid - 1.9, mid + 1.9, 2.75, 3.5, 0.045, [1, 1, 1], board(d.tickets));
+  });
+}
+
 /**
  * The Azura Bowl over the box the sim makes of it (`r`, 22 m): a podium clad as a stadium's concourse (a concrete base
  * with the ten gates and their boards, dark glazing behind white fins (lit warm from inside after dark), bands at the
@@ -146,7 +307,7 @@ function oval(cx: number, cz: number, hx: number, hz: number, k: number, segs: n
  * on columns, a canopy over the upper rows with its floodlight strip, and a floodlight mast at each corner of the
  * podium's roof. About 5,800 triangles.
  */
-function stadium(g: GeoBuilder, atlas: Atlas, r: Rect, b: Bands): void {
+function stadium(g: GeoBuilder, hi: GeoBuilder, atlas: Atlas, r: Rect, b: Bands): void {
   const cx = (r.minX + r.maxX) / 2;
   const cz = (r.minZ + r.maxZ) / 2;
   const top = BOWL.deck;
@@ -162,6 +323,7 @@ function stadium(g: GeoBuilder, atlas: Atlas, r: Rect, b: Bands): void {
   // Lit: the name and the gates' letters glow after dark, as the building sign they replace did.
   const name = atlas.board([['AZURA BOWL', 200, '#ff4fa3']], '#f3f1ec', 200, '', true);
   const gates = 'ABCDEFGHJK'.split('').map((l) => atlas.board([[`GATE ${l}`, 150, '#ffffff']], '#0b7f87', 200, '', true));
+  const dressing: Dressing = { tickets: atlas.board([['TICKETS', 150, '#ffffff']], '#0b7f87', 200, '', true), banners: bannerBand(atlas), name };
   let gate = 0;
   for (const w of walls) {
     const P = (u: number, y: number, out = 0): V => [w.x0 + w.ux * u + w.nx * out, y, w.z0 + w.uz * u + w.nz * out];
@@ -179,8 +341,10 @@ function stadium(g: GeoBuilder, atlas: Atlas, r: Rect, b: Bands): void {
     wall(0, w.len, 5, top - 2.6, [1, 1, 1], 0, b.concourse);
     wall(0, w.len, top - 2.6, top + 0.6, WHITE);
     const count = Math.max(2, Math.round(w.len / 34));
+    const gateAt = Array.from({ length: count }, (_, k) => (w.len * (k + 0.5)) / count);
+    streetLevel(hi, w, P, gateAt, base, b, dressing, walls.indexOf(w));
     for (let k = 0; k < count; k++) {
-      const u = (w.len * (k + 0.5)) / count;
+      const u = gateAt[k]!;
       wall(u - 2.2, u + 2.2, base, 3.6, GLASS, 0.02);
       const gv = gates[gate % gates.length]!;
       // Seen from outside a wall's u runs right to left: the boards' u runs the other way.
@@ -193,7 +357,7 @@ function stadium(g: GeoBuilder, atlas: Atlas, r: Rect, b: Bands): void {
       if (w.front && Math.abs(u - w.len / 2) < nameW / 2 + 0.4) continue;
       slab(u - 0.2, u + 0.2, 5, top - 2.6, fin, WHITE);
     }
-    slab(0, w.len, 4.7, 5.3, 0.18, WHITE);
+    slab(0, w.len, 5, 5.3, 0.18, WHITE);
     slab(0, w.len, 11.2, 11.7, 0.18, WHITE);
     slab(0, w.len, top + 0.6, top + 0.9, 0.3, [0.8, 0.8, 0.78]);
     if (w.front) wall(w.len / 2 - nameW / 2, w.len / 2 + nameW / 2, top - 2.4, top + 0.4, [1, 1, 1], 0.02, [1, name[0], 0, name[0], 0, name[1], 1, name[1]]);
@@ -340,12 +504,23 @@ export function buildSetPieces(view: CityView): void {
   const atlas = Atlas.growing();
   const bands: Bands = { plain: solid(atlas, '#ffffff', null), lamp: solid(atlas, '#fff6e0', '#e8dcc0'), beacon: solid(atlas, '#ff4030', '#ff2a18'), concourse: solid(atlas, '#2a3442', '#2c2418') };
   const g = new GeoBuilder(true);
+  const hi = new GeoBuilder(true);
   for (const p of L.props) if (p.kind === 'crane') crane(g, p, bands);
-  if (L.stadium) stadium(g, atlas, L.stadium, bands);
-  const mat = new THREE.MeshStandardMaterial({ map: atlas.texture(), emissiveMap: atlas.texture(true), emissive: 0xffffff, emissiveIntensity: 0.4, vertexColors: true, roughness: 0.7, metalness: 0.15 });
-  mat.name = 'setpieces';
-  // The skyline's fog, as the towers round the stadium have: in haze the bowl's upper parts keep their outline with them.
-  withBuildingFog(mat, 'gta7-setpieces', view.buildingU);
-  view.materials.signs.push(mat);
-  view.add(g.build(), mat, { shadow: true, name: 'setpieces' });
+  if (L.stadium) stadium(g, hi, atlas, L.stadium, bands);
+  const map = atlas.texture();
+  const emissiveMap = atlas.texture(true);
+  const material = (name: string) => {
+    const mat = new THREE.MeshStandardMaterial({ map, emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.4, vertexColors: true, roughness: 0.7, metalness: 0.15 });
+    mat.name = name;
+    // The skyline's fog, as the towers round the stadium have: in haze the bowl's upper parts keep their outline with them.
+    withBuildingFog(mat, 'gta7-setpieces', view.buildingU);
+    view.materials.signs.push(mat);
+    return mat;
+  };
+  view.add(g.build(), material('setpieces'), { shadow: true, name: 'setpieces' });
+  // The stadium's street level: its own mesh and material, drawn on the High tier only (CityView.setQuality).
+  const detail = material('setpieces-detail');
+  detail.visible = false;
+  view.highDetail.push(detail);
+  view.add(hi.build(), detail, { shadow: true, name: 'setpieces-detail' });
 }

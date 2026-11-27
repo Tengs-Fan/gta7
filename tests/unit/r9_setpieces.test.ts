@@ -9,6 +9,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { Atlas } from '../../src/render/city/attractions';
 import { BALUSTRADE, bridgeParapet } from '../../src/render/city/coast';
+import { BOWL } from '../../src/render/city/setPieces';
 import { GeoBuilder } from '../../src/render/geo';
 import { MonorailView, noseRings, shell } from '../../src/render/monorail';
 import { CONTAINER, containerGeometry, ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from '../../src/render/setPieceModels';
@@ -310,6 +311,37 @@ describe("the city's set pieces", () => {
       if (o.name === 'sign' && o.userData.building === st.id) sign++;
     });
     expect(sign).toBe(0);
+  });
+
+  it("the stadium's street level is its own High-tier mesh: gates with turnstile bays and canopies, ticket windows, banners and the name; under 5 m it stands no more than 7 cm off the box's faces", () => {
+    const r = world().layout.stadium!;
+    const st = world().layout.buildings.find((b) => b.special === 'stadium')!;
+    expect(BOWL.deck).toBe(st.height);
+    const detail = meshes(city.group, 'setpieces-detail');
+    expect(detail.length).toBeGreaterThan(0);
+    for (const m of detail) expect(badNormals(m.geometry), 'detail').toEqual([]);
+    const near = (p: THREE.Vector3) => p.x > r.minX - 6 && p.x < r.maxX + 6 && p.z > r.minZ - 6 && p.z < r.maxZ + 6;
+    const dressing = detail.flatMap((m) => points(m.geometry, m.matrixWorld)).filter(near);
+    expect(dressing.length / 3).toBeGreaterThan(1200);
+    expect(dressing.length / 3).toBeLessThan(4000);
+    // Below the 5 m of reach, off the walls by no more than a turnstile's arm; the canopies, the lamps under them and the name stand over it.
+    const proud = (p: THREE.Vector3) => Math.max(r.minX - p.x, p.x - r.maxX, r.minZ - p.z, p.z - r.maxZ);
+    const low = [...dressing, ...meshes(city.group, 'setpieces').flatMap((m) => points(m.geometry, m.matrixWorld)).filter(near)].filter((p) => p.y < 5 - 1e-6 && Math.abs(p.x - (r.minX + r.maxX) / 2) < 60 && Math.abs(p.z - (r.minZ + r.maxZ) / 2) < 45);
+    expect(low.filter((p) => proud(p) > 0.0751).slice(0, 4).map((p) => p.toArray().map((v) => +v.toFixed(2)))).toEqual([]);
+    expect(Math.max(...dressing.map(proud))).toBeGreaterThan(3);
+    // Gate letters (lit), ticket windows and the name over the main gate are boards painted on the atlas.
+    expect(dressing.some((p) => p.y > 5.9 && p.y < 8)).toBe(true);
+  });
+
+  it('the High tier alone draws the street level: setQuality shows its material on High and hides them on Medium, Low and the software tier', () => {
+    const mats = meshes(city.group, 'setpieces-detail').map((m) => m.material as THREE.Material);
+    expect(mats.length).toBeGreaterThan(0);
+    expect(city.highDetail.length).toBeGreaterThanOrEqual(1);
+    for (const [tier, software, visible] of [['high', false, true], ['medium', false, false], ['low', false, false], ['high', true, false]] as const) {
+      city.setQuality(tier, 8, software);
+      expect(mats.map((m) => m.visible), `${tier}${software ? ' software' : ''}`).toEqual(mats.map(() => visible));
+    }
+    city.setQuality('high', 8, false);
   });
 
   it("the podium's roof is drawn on its collider's top, a ray straight down over the whole box meets a surface everywhere", () => {

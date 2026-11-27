@@ -35,6 +35,8 @@ export class CityView {
   /** Tier switches of the building shading (uniforms: no program changes). */
   readonly buildingU: BuildingUniforms = { parallax: { value: 1 }, skyline: { value: 1 } };
   readonly visibility = new StaticVisibility();
+  /** The materials of detail drawn on the High tier only (the set pieces': the stadium's gates, the bridges' piers); setQuality shows them. */
+  readonly highDetail: THREE.Material[] = [];
   /** The wet-ground patch on the paved surfaces (roads, markings, pavements, plazas, car parks, boardwalk, piers). */
   readonly wet = new WetGround();
   /** The ground's PBR materials, detail patches and anisotropy (roads, sidewalks, lawns, sand). */
@@ -124,6 +126,7 @@ export class CityView {
     }
     this.buildingU.parallax.value = !software && tier !== 'low' ? 1 : 0;
     this.buildingU.skyline.value = software ? 0 : 1;
+    for (const m of this.highDetail) m.visible = !software && tier === 'high';
   }
 
   /** Night factor 0..1, the time of day in hours (lit windows and shops) and the render time in seconds (TV flicker). */
