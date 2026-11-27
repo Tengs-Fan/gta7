@@ -11,7 +11,7 @@ import { boatModel, mooredBoatGeometry } from '../../src/render/boatModels';
 import { makeTwoBone, solveTwoBone } from '../../src/render/gait';
 import { partsOf, triangles } from '../../src/render/shapeKit';
 import { ThrowView } from '../../src/render/throwView';
-import { GUN_IDS, gunModel, heldModel, HELD_IDS, pickupModel } from '../../src/render/weaponModels';
+import { GUN_IDS, gunModel, gunParts, heldModel, HELD_IDS, pickupModel } from '../../src/render/weaponModels';
 import { hipSpread, SKELETON, WEAPON_POINTS } from '../../src/sim/pose';
 import type { VehicleKind } from '../../src/sim/specs';
 
@@ -131,6 +131,50 @@ describe('guns: the sockets the simulation shoots and holds from', () => {
       const hit = cast(all, g, dir);
       expect(hit, `${id} grip, towards ${dir}`).not.toBeNull();
       expect(hit!.d, `${id} grip ${dir}`).toBeLessThan(0.08);
+    }
+  });
+
+  const trianglesOf = (g0: THREE.BufferGeometry): THREE.Triangle[] => {
+    const g = g0.index ? g0.toNonIndexed() : g0;
+    const p = g.getAttribute('position');
+    const out: THREE.Triangle[] = [];
+    for (let i = 0; i + 2 < p.count; i += 3) out.push(new THREE.Triangle(new THREE.Vector3().fromBufferAttribute(p, i), new THREE.Vector3().fromBufferAttribute(p, i + 1), new THREE.Vector3().fromBufferAttribute(p, i + 2)));
+    return out;
+  };
+
+  it.each(GUN_IDS)('%s: the grip\'s top meets the gun (no air gap over the hand) and a trigger lies a finger\'s reach ahead of the hand', (id) => {
+    const parts = gunParts(id).map((p) => ({ ...p, tris: trianglesOf(p.geometry) }));
+    const grip = parts.filter((p) => p.role === 'grip');
+    expect(grip.length).toBe(1);
+    const verts = grip[0]!.tris.flatMap((t) => [t.a, t.b, t.c]);
+    const top = Math.max(...verts.map((q) => q.y));
+    // The grip's uppermost points are inside another part or touch it within 2 mm.
+    const ray = new THREE.Ray(new THREE.Vector3(), RAY);
+    const at = new THREE.Vector3();
+    for (const q of verts.filter((q) => q.y > top - 0.003)) {
+      let least = Infinity;
+      for (const other of parts) {
+        if (other === grip[0]) continue;
+        let d = Infinity;
+        let crossings = 0;
+        ray.origin.copy(q);
+        for (const t of other.tris) {
+          t.closestPointToPoint(q, closest);
+          d = Math.min(d, closest.distanceTo(q));
+          if (ray.intersectTriangle(t.a, t.b, t.c, false, at)) crossings++;
+        }
+        least = Math.min(least, crossings % 2 === 1 ? -d : d);
+      }
+      expect(least, `${id}: the grip's top at ${q.toArray().map((x) => x.toFixed(3))} is ${(least * 1000).toFixed(1)} mm clear of the rest`).toBeLessThanOrEqual(0.002);
+    }
+    // Ahead of the hand (at the height of a finger on the trigger, 2 and 3.5 cm over its centre) the first surface is 2 to 10 cm away.
+    const all = coloured(gunModel(id).geometry);
+    const g = v(gunModel(id).sockets.grip);
+    for (const up of [0.02, 0.035]) {
+      const hit = cast(all, [g[0], g[1] + up, g[2]], [0, 0, 1]);
+      expect(hit, `${id} nothing ahead of the hand at ${up} up`).not.toBeNull();
+      expect(hit!.d, `${id} the trigger or its guard ${(hit!.d * 100).toFixed(1)} cm ahead at ${up} up`).toBeGreaterThan(0.02);
+      expect(hit!.d).toBeLessThan(0.1);
     }
   });
 

@@ -465,6 +465,18 @@ function socketsOf(id: GunId, pieces: readonly Piece[]): GunSockets {
   };
 }
 
+/** One part of a gun as it is built (see `gunParts`). */
+export interface GunPart {
+  role: 'muzzle' | 'grip' | 'stock' | 'fore' | null;
+  color: number;
+  geometry: THREE.BufferGeometry;
+}
+
+/** A gun's parts, built afresh, before they are merged: for tests that measure how the parts meet. */
+export function gunParts(id: GunId): GunPart[] {
+  return BUILDERS[id]().map((p) => ({ role: p.role ?? null, color: p.color, geometry: p.geo }));
+}
+
 /** One geometry from coloured parts: non-indexed, position + normal + linear vertex colour (no uvs). */
 function merge(pieces: readonly Piece[]): THREE.BufferGeometry {
   const c = new THREE.Color();
