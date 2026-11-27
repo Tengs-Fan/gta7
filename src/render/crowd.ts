@@ -1027,6 +1027,12 @@ export class CrowdView {
     anim.yaw = c.heading;
     const lying = c.state === 'dead' || c.state === 'knocked';
     anim.lie += clamp((lying ? 1 : 0) - anim.lie, -dt * 3, dt * (c.onGround ? 5 : 2.2));
+    if (c.state === 'swimming' || anim.lie > 0.001) {
+      // Lying or swimming he has no stride: up again, he stands and sets off from his feet.
+      anim.walk = 0;
+      anim.shift = 0;
+      anim.stepper = -1;
+    }
     if (c.state === 'swimming') {
       anim.lie = 0;
       this.swim(c);

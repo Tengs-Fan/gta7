@@ -299,6 +299,42 @@ describe('setting off and stopping', () => {
   });
 });
 
+describe('getting up', () => {
+  it.each([4.3, 7.4])('knocked down at %f m/s, he gets up onto both feet set as he stands, not into the stride he fell in', (speed) => {
+    for (const id of [1, 2, 3]) {
+      const c = person(id);
+      const cv = new CrowdView();
+      const frame = () => {
+        for (let k = 0; k < 4; k++) stepCharacter(c, 1 / 240, flat);
+        cv.sync([c], c.pos.x, c.pos.z, 1 / 60);
+      };
+      c.moveZ = 1;
+      c.moveSpeed = speed;
+      for (let f = 0; f < 60 + id * 7; f++) frame();
+      c.state = 'knocked';
+      c.moveSpeed = 0;
+      for (let f = 0; f < 108; f++) frame();
+      c.state = 'normal';
+      const lie = () => (cv as unknown as { lie: Map<number, { lie: number }> }).lie.get(c.id)!.lie;
+      while (lie() > 0.001) frame();
+      // From the first frame he is up: both soles down, the feet a standing step apart, and neither moves.
+      // (He came up 32 to 42 cm apart in the stride he fell in, one foot 7 to 8 cm up, and stepped it in over a third of
+      // a second.)
+      let last: THREE.Vector3[] | null = null;
+      for (let f = 0; f < 30; f++) {
+        const { legs } = limbs(cv, c);
+        const label = `id ${id} frame ${f}`;
+        for (const l of legs) expect(l.sole, label).toBeLessThan(0.005);
+        expect(Math.abs(legs[0]!.ankle.z - legs[1]!.ankle.z), label).toBeLessThan(0.12);
+        const now = [0, 1].map((i) => origin(matrixAt(parts(cv).shoe!, i)));
+        if (last) for (let i = 0; i < 2; i++) expect(now[i]!.distanceTo(last[i]!), label).toBeLessThan(0.001);
+        last = now;
+        frame();
+      }
+    }
+  });
+});
+
 describe('everyone his own way', () => {
   /** The arm swing (m of hand travel along the walk) and the hands' height at mid-swing, walking at 1.45 m/s. */
   function swing(id: number): { travel: number; drawn: number[] } {
