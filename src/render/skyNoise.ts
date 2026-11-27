@@ -173,6 +173,43 @@ export function baseThreshold(cover: number): number {
   return (v - 0.5 + f) / 255;
 }
 
+/**
+ * The slope of the `base` channel, per texel across and down the tile, stored as 0.5 + SLOPE_GAIN x slope in two
+ * channels: the sky's cumulus take their sides' normals from it, one read where three would difference the field (its
+ * mipmaps are the slopes of the field's own, so a blurred field has the matching slopes).
+ */
+export const SLOPE_GAIN = 8;
+
+export function skySlopeData(): Uint8Array {
+  const { base } = skyNoise();
+  const S = SKY_NOISE_SIZE;
+  const out = new Uint8Array(S * S * 2);
+  const at = (i: number, j: number): number => base[((j + S) % S) * S + ((i + S) % S)]! / 255;
+  for (let j = 0; j < S; j++) {
+    for (let i = 0; i < S; i++) {
+      const k = (j * S + i) * 2;
+      out[k] = Math.max(0, Math.min(255, Math.round((0.5 + (SLOPE_GAIN * (at(i + 1, j) - at(i - 1, j))) / 2) * 255)));
+      out[k + 1] = Math.max(0, Math.min(255, Math.round((0.5 + (SLOPE_GAIN * (at(i, j + 1) - at(i, j - 1))) / 2) * 255)));
+    }
+  }
+  return out;
+}
+
+/** The base channel's slopes as a repeating, mipmapped two-channel texture. */
+export function skySlopeTexture(): THREE.DataTexture {
+  const S = SKY_NOISE_SIZE;
+  const t = new THREE.DataTexture(skySlopeData(), S, S, THREE.RGFormat, THREE.UnsignedByteType);
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.colorSpace = THREE.NoColorSpace;
+  t.name = 'sky-slope';
+  t.needsUpdate = true;
+  return t;
+}
+
 /** The tile as a repeating, mipmapped RGBA texture (base, fbm, detail, fibre). */
 export function skyNoiseTexture(): THREE.DataTexture {
   const { base, fbm, detail, fibre } = skyNoise();

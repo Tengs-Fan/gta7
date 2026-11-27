@@ -203,7 +203,7 @@ describe('the sky', () => {
         a.at(hours, { day, time: 3.5, weather, x: 120, z: -40 });
         b.at(hours, { day, time: 9876.25, weather, x: 120, z: -40 });
         for (const k of Object.keys(a.u)) {
-          if (k === 'uSkyNoise') continue;
+          if (k === 'uSkyNoise' || k === 'uSkySlope') continue;
           expect(plain(b.u[k]!.value), `${k} at ${hours} h, day ${day}`).toEqual(plain(a.u[k]!.value));
         }
       }

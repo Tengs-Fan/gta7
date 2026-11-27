@@ -219,6 +219,31 @@ Garage interiors and the foot of walls are patched once into three's lighting ch
 
 `LIGHTING_TIERS` in `src/render/quality.ts` holds the same table; `tests/unit/lit_lighting.test.ts` checks it against what each tier's renderer builds and against this page. Tier switches change uniforms only. The lighting features compile no program during play (time of day, weather, garages) and come back after a WebGL context restore (`tests/e2e/lighting.spec.ts`).
 
+### Sky
+
+The sky dome (`src/render/sky.ts`, drawn by `Environment` after the opaque scene at the far plane) is one full-screen pass with its clouds, sun, moon and stars in it; it reads one generated noise tile (`src/render/skyNoise.ts`: 256 x 256 RGBA, each channel a whole fractal, built from hashes of the lattice once per page) and that tile's slopes.
+The cumulus stand in a slab over a flat base (1500 m in fair weather, up to 900 m tall).
+Where the view ray meets the base the field is read at full detail and a cloud there is its flat base, lit by what passes through the cloud above it, so thick middles are dark and thin rims light.
+Elsewhere the ray climbs through the slab in a few samples of the field blurred to features twice a step wide (`SKY_STEPS`: 8 on High, 4 on Medium, the base alone on Low), and a column whose dome stands above the ray is a cloud's side, its normal from the blurred field's slope (`skySlopeTexture`), lit by its facing and shaded where the columns towards the light stand above it (two taps on High, one on Medium).
+Small billows fray every edge, thin edges towards the sun glow, and a low sun lights the undersides in its own colour, pink and red once it has set (`AFTERGLOW`), rosier at dawn.
+High cirrus fibres drift above them, faster and 0.45 rad off the wind; they come and go over a day or so and hide above any deck.
+The weather's fields shape the slab (`cloudDeck`): cloud adds cover (`cloudThreshold`, read off the tile's own histogram, so the cover asked is the cover drawn), lowers the base and flattens the columns into a deck with lighter and darker patches; rain lowers and darkens it further, with ragged scud racing under it and grey shafts hanging to the horizon; a storm's deck ends 10 to 20 km out, so its dark cells tower on the horizon under the deck's edge.
+Every change follows the weather's own ramp, so the sky changes over the time the weather does.
+At night the moon lights the clouds faintly and the city's sodium light their undersides over it.
+
+All of it moves with the game's clock (`skyHours(day, hours)`), never with a client's frame time: the layers drift with the weather's wind at a fixed speed in game time (12 m/s at the default clock for the cumulus), their offsets wrapped to one tile in double precision on the CPU (`layerOffset`), and the field turns with the wind's heading, so every client sharing the clock and the weather draws the same clouds, stars and moon.
+The stars turn about the pole once a sidereal day and twinkle in game time; they are points of a few pixels at most, of different brightness and colour from blue-white to orange, denser along a faint band with a glow of its own, fading towards the horizon, hidden by cloud and drowned where the sky is bright (the city's glow, the moon's halo).
+The moon's phase runs a 29.5-day cycle from a waxing gibbous on the first night (`moonPhaseAngle`), its lit limb towards the sun, never thinner than a crescent (the night's moonlight does not wane with it); thin cloud round it shows a faint 22-degree ring.
+The darkest night sky is a deep blue floor (`NIGHT_FLOOR`), never black.
+
+The sun's disc is drawn along the sun's direction, which is the key light's while the sun is up: 0.55 degrees across high in the sky, swelling to 0.9 at the horizon, flattened and softer there, limb-darkened.
+High in the sky its centre (4.2 times its colour) passes the bloom's threshold and stays under its cap (`BLOOM_CEIL`), so the bloom draws a small glow round it; on the horizon it is a soft orange disc that does not bloom, and the glow round it (the sea mirrors `SKY_SUN_HALO`) stays under the threshold.
+At dusk and dawn the horizon warms towards the sun and cools away from it, the sky over it turns deep blue within some ten degrees of the horizon, and after sunset the earth's shadow rises in the east as a blue-grey band with the pink of the sunlit air above it.
+The gradient meets the fog's colour at the horizon (`uFog` is `scene.fog.color` itself), so the distant city, the hills and the sea fade into the sky's own haze at every hour; the night's and the city's glows and the sun's are light added over it, as before.
+By day the dome's gradient is `main`'s (`pow(h, 0.55)` from the palette's horizon to its top), which the sea's reflection regrades to.
+
+Texture reads per sky pixel at worst, against `main`'s 14 on High, 11 on Medium and 4 on Low (plus 8 for the far hills on every tier): High 15, Medium 11, Low 4, plus 2 for the hills.
+
 ## Props, foliage and dressing
 
 Street furniture is modelled procedurally in `src/render/furniture.ts`: one vertex-coloured geometry per kind with its origin at its foot and its parts named in `userData.parts`, fitted within 15% per axis to the bounding box of the simpler d98da7b model and drawn instanced in the same 256 m prop cells. Lamps have a cast base 0.92 m tall in a darker paint (a chamfered foot, a bell with ten flutes and an access door, a moulded ring), a smooth pole tapering from 0.1 to 0.06 m with two collars, an arm 12 cm thick at the pole and 9 cm at the head over a brace with a ring in its curve, and a luminaire 0.9 m long and 0.45 m wide that swells from the clamp to its widest over the lens and narrows to its nose, with a raised spine down its top, a light skirt round the lens and a photocell, the lens at `LAMP_HEAD`; 704 triangles drawn near, 92 far (below).

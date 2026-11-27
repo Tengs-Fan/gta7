@@ -11,7 +11,7 @@ import type { StaticWorld } from '../world/staticWorld';
 import { countyShore, patchSeaMaterial, SEA_MID, SEA_RIPPLE, SEA_ROUGHNESS, seaGrid, seaPlane, seaUniforms, setCountyShore, setSeaFade, setSeaShelter, setShore, SKY_SUN_GLOW, snapSea, softwareSeaMaterial, updateSea, type SeaSky, type SeaUniforms } from './sea';
 import { bakeSeaShelter } from './seaShelter';
 import { waterNormalTexture } from './textures';
-import { baseThreshold, skyNoiseTexture } from './skyNoise';
+import { baseThreshold, skyNoiseTexture, skySlopeTexture } from './skyNoise';
 import { CIRRUS_VEER, CLOUD_DRIFT, CLOUD_TILE, FIBRE_STRETCH, SKY_SECONDS_PER_HOUR, SKY_VS, SUN_DISC, cloudDeck, cloudHeading, layerOffset, moonLit, moonPhaseAngle, skyFragmentShader, skyHours, starRotation, sunDiscPeak, sunLow } from './sky';
 import { CALM_SEA, SEA_GRIDS, type SeaGridName, type SeaGridSpec } from './waves';
 import { assets } from './assets';
@@ -654,6 +654,7 @@ export class Environment {
   /** The analytic sky the sea reflects without an environment map, and regrades the map's sky to (see patchSeaMaterial). */
   private readonly skyReflection: SeaSky = { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, intensity: { value: 0 } };
   private readonly skyNoise = skyNoiseTexture();
+  private readonly skySlope = skySlopeTexture();
   /** The PMREM target holding the environment map: allocated by the first bake and refilled by every later one. */
   private envTarget: THREE.WebGLRenderTarget | null = null;
   private cubeTarget: THREE.WebGLCubeRenderTarget | null = null;
@@ -750,6 +751,7 @@ export class Environment {
         uRainShaft: { value: 0 },
         uStormCells: { value: 0 },
         uSkyNoise: { value: this.skyNoise },
+        uSkySlope: { value: this.skySlope },
         uWindDir: { value: new THREE.Vector2(1, 0) },
         uHighDir: { value: new THREE.Vector2(1, 0) },
         uOffBase: v2(),
@@ -1280,9 +1282,9 @@ export class Environment {
     u.uCityReach!.value = this.cityReach;
 
     // Dusk and dawn: the horizon warm towards the sun, cool away; the earth's shadow and the pink band above it after sunset.
-    u.uDusk!.value = smoothstep(0.32, 0.06, sunY) * smoothstep(-0.22, -0.06, sunY) * (1 - 0.8 * cloud);
+    u.uDusk!.value = smoothstep(0.32, 0.06, sunY) * smoothstep(-0.42, -0.2, sunY) * (1 - 0.8 * cloud);
     const awayCol = u.uHorizonAway!.value as THREE.Color;
-    awayCol.copy(s.horizon).lerp(s.top, 0.4);
+    awayCol.copy(s.horizon).lerp(s.top, 0.55);
     const al = luminance(awayCol);
     awayCol.lerp(this.tmpNight.copy(dawn ? DAWN_AWAY : DUSK_AWAY).multiplyScalar(al / luminance(dawn ? DAWN_AWAY : DUSK_AWAY)), 0.6);
     const sunSide = (u.uHorizonSun!.value as THREE.Color).copy(s.horizon);
@@ -1310,6 +1312,7 @@ export class Environment {
   dispose(): void {
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.skyNoise.dispose();
+    this.skySlope.dispose();
     this.seaPlane.dispose();
     for (const geo of Object.values(this.seaGridGeos)) geo.dispose();
     this.sea.uCountyDepth.value?.dispose();
