@@ -26,7 +26,9 @@ float gBand( float d, float w, float px ) {
   float wp = w / px;
   float h = 0.5 * max( wp, 1.0 );
   return min( wp, 1.0 ) * ( 1.0 - smoothstep( h - 0.5, h + 0.5, abs( d ) / px ) );
-}`;
+}
+/** A crack w m wide at distance d, with its weathered edges (a band 6 w wide at a third of its darkness) around it. */
+float gCrack( float d, float w, float px ) { return max( gBand( d, w, px ), 0.3 * gBand( d, 6.0 * w, px ) ); }`;
 
 /** CPU mirror of gH: the same value for the same three whole numbers. */
 export function groundHash(x: number, y: number, z: number): number {
@@ -97,7 +99,7 @@ export function crackGlsl(lanes: boolean, high: boolean): string {
       tpos = ( tcell + 0.15 + 0.7 * th2 ) * ${n(TRANS_CELL)};
       float reach = th < 0.3 ? 1.0 : step( 0.5, abs( cside - step( 0.5, th2 ) ) );
       onT = step( th, 0.42 + 0.3 * worn ) * reach * step( ca, chw - 0.3 );
-      crk = max( onL * gBand( jd, 0.014, gpx ), onT * gBand( cs - tpos + 0.25 * ( w2 - 0.5 ), 0.013, gpx ) );
+      crk = max( onL * gCrack( jd, 0.014, gpx ), onT * gCrack( cs - tpos + 0.25 * ( w2 - 0.5 ), 0.013, gpx ) );
     } else {
       // Boxes, pads and car parks: a short straight crack in a cell, tapering at both ends, on two grids offset by half.
       for ( int g = 0; g < 2; g++ ) {
@@ -110,7 +112,7 @@ export function crackGlsl(lanes: boolean, high: boolean): string {
         float al = dot( q, dir );
         float len = 1.2 + 1.2 * h2;
         float ac = dot( q, vec2( - dir.y, dir.x ) ) + 0.18 * ( ( g == 0 ? w1 : w2 ) - 0.5 );
-        crk = max( crk, step( h0, 0.25 + 0.45 * worn ) * ( 1.0 - smoothstep( len - 0.7, len, abs( al ) ) ) * gBand( ac, 0.013, gpx ) );
+        crk = max( crk, step( h0, 0.25 + 0.45 * worn ) * ( 1.0 - smoothstep( len - 0.7, len, abs( al ) ) ) * gCrack( ac, 0.013, gpx ) );
       }
     }
 ${high ? /* glsl */ `
@@ -146,7 +148,7 @@ ${high ? /* glsl */ `
         }
       }
       float edge = ( sqrt( d2 ) - sqrt( d1 ) ) * 0.15;
-      crk = max( crk, allig * gBand( edge, 0.008, gpx ) );
+      crk = max( crk, allig * gCrack( edge, 0.008, gpx ) );
     }
     // About half the cracks (by stretch) were sealed: a glossy black band of tar 5 cm wide over them.
     float sealed = step( 0.5, gH( vec3( lcell, 83.0 + jid, cseed ) ) );
@@ -277,7 +279,7 @@ export function cityRoadGlsl(): string {
     float bd = min( bhx - abs( bp.x ), bhz - abs( bp.y ) );
     float bseam = gBand( bd - 0.09, 0.08, gpx );
     float btone = mix( 0.84, 1.08, gH( vec3( floor( gp - bp + 0.5 ), 7.0 ) ) );
-    float box = ( 1.0 + 0.08 * ( bwheel.x + bwheel.y ) - 0.12 * ( bmid.x + bmid.y ) + 0.3 * ( bst - 0.5 ) * ( 0.3 + bwheel.x + bmid.x ) + 0.3 * ( bst2 - 0.5 ) * ( 0.3 + bwheel.y + bmid.y ) ) * btone * ( 1.0 - 0.55 * bseam );
+    float box = ( 1.0 + 0.1 * ( bwheel.x + bwheel.y ) - 0.17 * ( bmid.x * ( 0.55 + 0.9 * bst ) + bmid.y * ( 0.55 + 0.9 * bst2 ) ) + 0.4 * ( bst - 0.5 ) * ( 0.3 + bwheel.x + bmid.x ) + 0.4 * ( bst2 - 0.5 ) * ( 0.3 + bwheel.y + bmid.y ) ) * btone * ( 1.0 - 0.55 * bseam );
     tone *= mix( 1.0, box, boxK );
     gRough -= boxK * ( 0.04 * ( bwheel.x + bwheel.y ) + 0.25 * bseam );
   }`;
@@ -298,7 +300,7 @@ export const ROAD_HIGH_GLSL = /* glsl */ `
     float mq = soff / 0.65;
     float mid = exp( - mq * mq );
     float st = gN( vec2( vGround.y * 0.031, sa * 1.07 ) + 0.27 ) * 0.6 + gN( vec2( vGround.y * 0.0093, sa * 0.29 ) + 0.63 ) * 0.4;
-    tone *= 1.0 + segK * ( 0.1 * wheel - 0.16 * mid + 0.36 * ( st - 0.5 ) * ( 0.35 + wheel + mid ) );
+    tone *= 1.0 + segK * ( 0.14 * wheel - 0.26 * mid * ( 0.55 + 0.9 * st ) + 0.5 * ( st - 0.5 ) * ( 0.35 + wheel + mid ) );
     gRough -= segK * 0.05 * wheel;
   }`;
 
@@ -487,7 +489,7 @@ ${city ? /* glsl */ `
     sw = perim > 0.5 ? 1.0 : sw;
     vec2 toEye = cameraPosition.xz - gp;
     float view = dot( toEye, axis ) / max( length( toEye ), 1e-3 );
-    float stripes = park * sw * ( 0.02 + 0.12 * view ) * ( 1.0 - smoothstep( 0.3, 0.8, gpx ) );
+    float stripes = park * sw * ( 0.04 + 0.18 * view ) * ( 1.0 - smoothstep( 0.3, 0.8, gpx ) );
     diffuseColor.rgb *= 1.0 + stripes;
     // Worn earth where the paths meet (a park lawn's corners), trodden grass along its edges.
     float worn = verge ? 0.0 : step( 18.0, lmin );
@@ -536,14 +538,15 @@ export const SAND_HIGH_GLSL = /* glsl */ `
     float onBeach = step( uGroundBeach.x, gp.x ) * step( gp.x, uGroundBeach.z ) * step( uGroundBeach.y, gp.y ) * step( gp.y, uGroundBeach.w );
     // The promenade is the beach's west edge (uGroundBeach.x), the sea to the east.
     float top = onBeach * ( 1.0 - smoothstep( ${n(BEACH_TRODDEN - 6)}, ${n(BEACH_TRODDEN + 6)}, gp.x - uGroundBeach.x ) );
-    // Dents of trodden sand: a print in most 0.35 m cells, at a hashed spot and heading, where it is trodden.
+    // Dents of trodden sand: a print in nearly half the 0.35 m cells, at a hashed spot, heading and size, where it is trodden.
     vec2 tc = floor( gp / 0.35 );
     float t0 = gH( vec3( tc, 111.0 ) );
     vec2 tpos = ( tc + 0.25 + 0.5 * vec2( gH( vec3( tc, 112.0 ) ), gH( vec3( tc, 113.0 ) ) ) ) * 0.35;
     float tang = t0 * 6.2832;
     vec2 tdir = vec2( cos( tang ), sin( tang ) );
     vec2 to = gp - tpos;
-    float dR = step( t0, 0.85 * top ) > 0.5 ? length( vec2( dot( to, tdir ) / 0.13, dot( to, vec2( - tdir.y, tdir.x ) ) / 0.055 ) ) : 1e3;
+    float tsz = 0.8 + 0.4 * fract( t0 * 7.3 );
+    float dR = step( t0, 0.45 * top ) > 0.5 ? length( vec2( dot( to, tdir ) / 0.13, dot( to, vec2( - tdir.y, tdir.x ) ) / 0.055 ) ) / tsz : 1e3;
     // Trails: in some TRAIL_CELL m bands of shore a walker's prints, left and right, run from the promenade to the sea.
     float zc = floor( gp.y / ${n(TRAIL_CELL)} );
     float z0 = gH( vec3( zc, 121.0, 0.0 ) );
@@ -567,7 +570,7 @@ export const SAND_HIGH_GLSL = /* glsl */ `
 /** High, sand's normal: a print's walls tilt the normal (a dent's slope), and trodden sand loses most of its ripples. */
 export const SAND_NORMAL_HIGH_GLSL = /* glsl */ `
 {
-  vec3 pn = vec3( - gPrintN.x * 1.1 * gPrint, 0.0, - gPrintN.y * 1.1 * gPrint );
+  vec3 pn = vec3( - gPrintN.x * 0.8 * gPrint, 0.0, - gPrintN.y * 0.8 * gPrint );
   normal = normalize( normal + mat3( viewMatrix ) * pn );
 }`;
 
@@ -619,11 +622,11 @@ export const PAINT_HIGH_GLSL = /* glsl */ `
   float kind = vGround.w;
   float crossed = kind > 0.5 && kind < 2.5 ? 1.0 : 0.25;
   float wear = 0.27 + 0.13 * smoothstep( 0.6, 1.0, abs( vGround.z ) ) + 0.26 * wheel * crossed + 0.14 * ( gN( gp * 0.061 + 0.4 ) - 0.5 );
-  float pn = gN( gp * 1.9 + 0.31 ) * 0.7 + gN( gp * 5.3 + 0.67 ) * 0.3;
+  float pn = gN( gp * 0.9 + 0.31 ) * 0.7 + gN( gp * 2.6 + 0.67 ) * 0.3;
   float chip = 1.0 - smoothstep( wear - 0.03, wear + 0.03, pn );
   // The noise mix's spread is about 0.12 about 0.5: a smoothstep over 2.2 of them either side stands for its distribution.
   float chipMean = smoothstep( 0.24, 0.76, wear );
-  chip = mix( chipMean, chip, 1.0 - smoothstep( 0.004, 0.014, gpx ) );
+  chip = mix( chipMean, chip, 1.0 - smoothstep( 0.012, 0.04, gpx ) );
   diffuseColor.rgb *= mix( 0.84, 1.0, gN( gp * 0.37 + 0.2 ) ) * ( 1.0 - 0.15 * wheel * crossed );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.045, 0.046, 0.05 ), chip * 0.92 );
 }`;

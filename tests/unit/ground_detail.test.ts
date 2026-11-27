@@ -183,7 +183,7 @@ describe('placement', () => {
     const geo = mesh('roads').geometry;
     const side = geo.getAttribute('aRoadSide');
     let blots = 0;
-    roads.segments.forEach((s, si) => {
+    roads.segments.forEach((s) => {
       // aRoadSide is the shader's: the segment's four vertices from roads.ts.
       const sd = s.vertical ? -1 : 1;
       expect([...Array(side.count).keys()].some((i) => side.getX(i) === sd)).toBe(true);
