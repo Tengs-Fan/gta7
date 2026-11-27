@@ -6,8 +6,10 @@
 // never while a subtitle is up).
 
 import { HAIL_STARS } from '../sim/activities/taxiHail';
-import { isGun } from '../sim/specs';
+import { GARAGE_PRICE, GARAGE_SLOTS, propertyState } from '../sim/properties';
+import { isGun, WEAPONS } from '../sim/specs';
 import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
+import { callers, WITNESS_RANGE } from '../sim/witnesses';
 import type { InputDevice } from './glyphs';
 import type { HintOptions } from './hud';
 
@@ -40,6 +42,13 @@ interface Rule {
 }
 
 const RULES: readonly Rule[] = [
+  // The rules that bite, each told once when it first matters (and, like the others, never over dialogue), none on a clock.
+  {
+    id: 'witness',
+    text: "A witness is phoning the police: the orange <b>!</b> on your radar. Knock him down before he gets through, or you're wanted. Running off won't stop the call.",
+    duration: 7,
+    when: (sim, me) => calm(sim, me) && callers(sim).some((c) => near(me, c.pos.x, c.pos.z, WITNESS_RANGE * 2)),
+  },
   {
     id: 'drive',
     text: 'Hold <kbd>Space</kbd> for the handbrake. <kbd>R</kbd> changes the radio station.',
@@ -59,16 +68,79 @@ const RULES: readonly Rule[] = [
     when: (sim, me) => sim.activities.job?.kind === 'taxi' && !me.down,
   },
   {
+    id: 'star:phoned',
+    text: 'A witness phoned that in. Knock a caller down before he gets through and his call is lost.',
+    duration: 7,
+    when: (sim, me) => calm(sim, me) && me.wanted.starCause === 'phoned',
+  },
+  {
+    id: 'star:seen',
+    text: 'An officer saw that. Carjacking, fights and gunfire count only when the police see them or a witness phones them in.',
+    duration: 8,
+    when: (sim, me) => calm(sim, me) && me.wanted.starCause === 'seen',
+  },
+  {
+    id: 'star:always',
+    text: 'Killing anyone but a gang member is always reported, seen or not, and so are attacks on the police and explosions.',
+    duration: 8,
+    when: (sim, me) => calm(sim, me) && me.wanted.starCause === 'always',
+  },
+  {
     id: 'wanted',
     text: 'Break line of sight and leave the search area, or drive into a Spray Shack (S on the radar).',
     duration: 8,
     when: (_sim, me) => me.wanted.level > 0 && !me.down,
   },
   {
+    id: 'stars2',
+    text: "Two stars: officers shoot on sight now, and if you're BUSTED from here they keep your guns as well as the bail.",
+    duration: 8,
+    when: (sim, me) => calm(sim, me) && me.wanted.level >= 2,
+  },
+  {
+    id: 'spray',
+    text: "A Spray Shack, the S on your radar: drive in where the police can't see you and a respray loses the stars, $100 a star.",
+    duration: 8,
+    when: (sim, me) => calm(sim, me) && me.wanted.level > 0 && me.character.vehicle?.driver === me.character && sim.world.layout.pois.some((p) => p.kind === 'spray' && near(me, p.x, p.z, 70)),
+  },
+  {
     id: 'weapon',
     text: 'Right-click to aim, left-click to shoot. <kbd>R</kbd> reloads.',
     duration: 7,
     when: (_sim, me) => me.character.state === 'normal' && isGun(me.character.inventory.current) && !me.down,
+  },
+  {
+    id: 'loan',
+    text: "A contact's guns are a loan: what's left of them goes back when the job ends, pass or fail. Guns you buy are yours to keep.",
+    duration: 8,
+    when: (sim, me) => calm(sim, me) && me.id === 0 && !!sim.missions.active?.onLoan(me.character.inventory.current),
+  },
+  {
+    id: 'gunshop',
+    text: 'Bang Bang Guns, the G on your radar: guns, body armor and first aid. Whatever you buy is yours to keep.',
+    duration: 7,
+    when: (sim, me) => calm(sim, me) && me.wanted.level === 0 && me.progress.money >= WEAPONS.pistol.price && sim.interactions.markers.some((m) => m.kind === 'gunshop' && near(me, m.x, m.z, 35)),
+  },
+  {
+    id: 'garage',
+    text: `The safehouse garage is for sale: it keeps ${GARAGE_SLOTS} of your cars for good, with their paint and mods. Walk up to its door to buy it.`,
+    duration: 8,
+    when: (sim, me) => calm(sim, me) && me.wanted.level === 0 && !propertyState(me.progress).garage && me.progress.money >= GARAGE_PRICE && sim.interactions.markers.some((m) => m.kind === 'garage' && near(me, m.x, m.z, 35)),
+  },
+  {
+    id: 'jobVehicle',
+    text: 'This vehicle has a side job: stop and press <kbd>T</kbd> to start it. The higher your level, the more each one pays.',
+    duration: 8,
+    when: (sim, me) => {
+      const v = me.character.vehicle;
+      return calm(sim, me) && !sim.missions.active && me.wanted.level === 0 && v?.driver === me.character && (v.spec.police || v.kind === 'ambulance' || v.kind === 'firetruck');
+    },
+  },
+  {
+    id: 'storyDone',
+    text: 'Nobody has work for you any more: the story is over. Pause (<kbd>Esc</kbd>) > STATS lists what is left to find and do.',
+    duration: 9,
+    when: (sim, me) => !me.down && !sim.missions.active && sim.missions.defs.length > 0 && sim.missions.defs.every((d) => me.progress.hasDone(d.id)),
   },
   {
     id: 'health',
@@ -91,6 +163,16 @@ const RULES: readonly Rule[] = [
     when: (_sim, _me, hints) => hints.mouseFreeFor > 1,
   },
 ];
+
+/** Not down, and on no clock: a mission's timer or a side job (whose own hints say what it needs). */
+function calm(sim: ViewState, me: PlayerView): boolean {
+  return !me.down && !sim.missions.active?.timer && !sim.activities.busy;
+}
+
+function near(me: PlayerView, x: number, z: number, r: number): boolean {
+  const p = me.pos();
+  return Math.hypot(p.x - x, p.z - z) < r;
+}
 
 function lowHealth(me: PlayerView): boolean {
   const p = me.character;

@@ -36,6 +36,8 @@ export interface CompletionEntry {
   rows(view: ViewState, me: PlayerView): CompletionRow[];
 }
 
+import { registerStatRow } from './statRows';
+
 export { registerStatRow, statRows, type CompletionView, type StatRow } from './statRows';
 
 /** Rampages in San Azura (the rampage pickups). */
@@ -69,6 +71,19 @@ export function completionRows(view: ViewState, me: PlayerView): CompletionRow[]
   };
   return rows.map((r, i) => ({ r, i })).sort((a, b) => order(a.r.group) - order(b.r.group) || a.i - b.i).map((x) => x.r);
 }
+
+/** The checklist's rows beyond the story not done yet: what is left to find and do once no contact has work. */
+export function remainingRows(view: ViewState, me: PlayerView): CompletionRow[] {
+  return completionRows(view, me).filter((r) => r.group !== 'story' && r.done < r.total);
+}
+
+/** STATS' list of what is left (the hint at the story's end points there), with how far along each is. */
+export function remainingText(view: ViewState, me: PlayerView): string {
+  const rows = remainingRows(view, me);
+  return rows.length > 0 ? rows.map((r) => `${r.label} ${r.done}/${r.total}`).join(' · ') : 'Nothing: all done';
+}
+
+registerStatRow({ id: 'stillToDo', label: 'Still to do', value: ({ sim, player }) => remainingText(sim, player) });
 
 /** Game completion (whole percent): each weighted entry's done over total, times its weight. */
 export function completionPercent(view: ViewState, me: PlayerView): number {

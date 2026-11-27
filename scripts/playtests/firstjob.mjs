@@ -130,9 +130,9 @@ export default async function (t) {
     window.__streets = { dodged: 0, samples: 0, onTheClock: 0 };
     sim.events.on('pedDodge', () => window.__streets.dodged++);
     const commit = sim.wanted.commit.bind(sim.wanted);
-    sim.wanted.commit = (type, x, z) => {
+    sim.wanted.commit = (type, ...rest) => {
       log.push({ t: at(), what: 'charged', type, level: sim.wanted.level });
-      return commit(type, x, z);
+      return commit(type, ...rest);
     };
   });
   const marker = await t.page.evaluate(async () => {
