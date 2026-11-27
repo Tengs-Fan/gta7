@@ -17,7 +17,7 @@ import { corniceProjection } from '../../src/render/cityArchitecture';
 import { HARDWARE_CHUNK_SIZE } from '../../src/render/spatial';
 import { assets } from '../../src/render/assets';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
-import { CELL_DESIGN, FACADE_LOOK, FACADE_WINDOW, LOBBY_GLASS, SHOP_DOOR_H, SHOPS, facadeMapIds } from '../../src/render/textures';
+import { CELL_DESIGN, CELLS, FACADE_LOOK, FACADE_WINDOW, LOBBY_GLASS, SHOP_DOOR_H, SHOPS, facadeMapIds, storefrontUv } from '../../src/render/textures';
 import type { FacadeStyle } from '../../src/world/layout';
 import type { StaticWorld } from '../../src/world/staticWorld';
 import { world } from './helpers';
@@ -258,22 +258,27 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
     const lanes = [...W.layout.vLines, ...W.layout.hLines];
     // Strictly inside a line's width, on a road that exists (superblocks build over the streets they close).
     const onRoad = (x: number, z: number): boolean => W.isOnRoad(x, z) && lanes.some((l) => Math.abs((l.vertical ? x : z) - l.pos) < l.width / 2 - 1e-3);
-    const check = (names: string[], margin: number) => {
+    // A shop's blade sign stands out over the pavement on its bracket: its faces are mapped to the two blade cells.
+    const blades = [storefrontUv(CELLS.blades), storefrontUv(CELLS.blades + 1)];
+    const onBlade = (u: number, v: number) => blades.some(([u0, v0, u1, v1]) => u >= u0 - 1e-6 && u <= u1 + 1e-6 && v >= v0 - 1e-6 && v <= v1 + 1e-6);
+    const check = (names: string[], margin: number, bladeMargin = margin) => {
       let n = 0;
       const bad: string[] = [];
       for (const m of meshes(city.group).filter((o) => names.some((s) => o.name.startsWith(s)))) {
         const p = m.geometry.getAttribute('position');
+        const uv = m.geometry.getAttribute('uv');
         for (let i = 0; i < p.count; i++) {
           const x = p.getX(i);
           const z = p.getZ(i);
           n++;
-          if (!inside(x, z, margin) && bad.length < 5) bad.push(`${m.name} ${x.toFixed(2)},${z.toFixed(2)}`);
+          const allow = uv && onBlade(uv.getX(i), uv.getY(i)) ? bladeMargin : margin;
+          if (!inside(x, z, allow) && bad.length < 5) bad.push(`${m.name} ${x.toFixed(2)},${z.toFixed(2)}`);
           if (onRoad(x, z) && bad.length < 5) bad.push(`${m.name} on road ${x.toFixed(2)},${z.toFixed(2)}`);
         }
       }
       return { n, bad };
     };
-    const walls = check(['facade-', 'storefronts'], 0.05);
+    const walls = check(['facade-', 'storefronts'], 0.05, 0.75);
     const trim = check(['architectural-trim', 'roofs'], 0.6);
     const decor = check(['ground-decor'], 2.5);
     console.log(`[VAL-BLD-010] wall vertices ${walls.n} (0.05 m), trim/roof ${trim.n} (0.6 m), decor ${decor.n} (2.5 m); failures ${walls.bad.length + trim.bad.length + decor.bad.length}`);

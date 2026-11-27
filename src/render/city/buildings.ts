@@ -13,7 +13,7 @@ import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
 import { balconies, facadeRelief, fireEscape, houseShutters, trimColors } from '../cityArchitecture';
 import { drawLandmark, landmarkTowers } from './landmarks';
 import { COPING_H, PARAPET_H, drawRooftopItem, parapetThickness, rooftopItems } from './rooftops';
-import { createStorefrontMaterial, frontKey, storefrontPlan, type AwningStyle } from './storefronts';
+import { createStorefrontMaterial, frontKey, lobbySeed, shopDressing, storefrontPlan, type AwningStyle } from './storefronts';
 import { DECOR_PROGRAM, NIGHT_HASH, createFacadeMaterial, facadeTexturesOf, withBuildingFog } from './facadeShader';
 import {
   CELLS, CELL_DESIGN, DOOR_OPENING, DOOR_U, FACADE_LOOK, LOBBY_GLASS, FACADE_CELL, FACADE_COLS, FACADE_ROWS, HOUSE_SILL, SHOP_AWNING_TOP, SHOP_FASCIA_FRAC, SHOPS, SWATCHES,
@@ -113,7 +113,7 @@ interface TierWall {
 }
 
 const SIDE_INDEX: Record<Side, number> = { N: 0, E: 1, S: 2, W: 3 };
-const PAWN = SHOPS.findIndex((s) => s.name === 'PAWN');
+const GUNS = SHOPS.findIndex((s) => s.name === 'GUNS');
 const WHITE: RGB = [1, 1, 1];
 
 function linearRgb(hex: number): RGB {
@@ -226,7 +226,7 @@ function entranceCell(b: Building, sideIx: number): number {
       return r < 0.5 ? CELLS.houseDoorA : CELLS.houseDoorB;
     case 'shops':
       // Every gun shop quad is a barred pawn-shop front with its door; the entrance one is placed.
-      return b.special === 'gunshop' ? PAWN : -1;
+      return b.special === 'gunshop' ? GUNS : -1;
     default:
       return -1;
   }
@@ -549,10 +549,10 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         if (special === 'gunshop') {
           // Bang Bang Guns: a barred display under the big sign, on a plain dark fascia.
           const fascia = y0 + (y1 - y0) * (1 - SHOP_FASCIA_FRAC);
-          const display = storefrontUv(PAWN, SHOP_FASCIA_FRAC, 1);
+          const display = storefrontUv(GUNS, SHOP_FASCIA_FRAC, 1);
           front.seed = seed(FRONT_LAMP);
           const flip = door && split.mirror;
-          frontQuad(front, ax, az, bx, bz, y0, fascia, flip ? mirrored(display) : display, flip, WHITE, DOOR_OPENING[PAWN], { w: CELL_DESIGN.shop.w, h: CELL_DESIGN.shop.h * (1 - SHOP_FASCIA_FRAC) });
+          frontQuad(front, ax, az, bx, bz, y0, fascia, flip ? mirrored(display) : display, flip, WHITE, DOOR_OPENING[GUNS], { w: CELL_DESIGN.shop.w, h: CELL_DESIGN.shop.h * (1 - SHOP_FASCIA_FRAC) });
           quadUv(front, ax, az, bx, bz, fascia, y1, swatchUv(SWATCHES.gunFascia), WHITE);
           continue;
         }
@@ -587,12 +587,13 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         hood(decor, ax, az, bx, bz, ux, uz, y0, y1);
         break;
     }
-    front.seed = seed(cls);
+    front.seed = cls === FRONT_LOBBY ? lobbySeed(b) : seed(cls);
     // Plain glass and window cells are mirrored on every other quad to break up the repeat; a door
     // quad is mirrored when that brings its door to its spot.
     const flip = door ? split.mirror : ((LOBBY_GLASS as readonly number[]).includes(cell) || cell === CELLS.houseWindows) && i % 2 === 1;
     const uv = storefrontUv(cell);
     frontQuad(front, ax, az, bx, bz, y0, y1, flip ? mirrored(uv) : uv, flip, tint, DOOR_OPENING[cell], cellDesign(cell));
+    if (b.ground === 'shops') shopDressing(front, decor, view.storefronts.get(frontKey(b.id, wl.side, i)), ax, az, bx, bz, y0, y1, wl.gap);
   }
   return split.edges;
 }
