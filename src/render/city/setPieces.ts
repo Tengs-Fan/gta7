@@ -228,7 +228,9 @@ function stadium(g: GeoBuilder, atlas: Atlas, r: Rect, b: Bands): void {
       face(g, [a0x, y0, a0z], [b0x, y0, b0z], [b1x, y0, b1z], [a1x, y0, a1z], up, [0.62, 0.62, 0.6], b.plain);
       face(g, [a1x, y0, a1z], [b1x, y0, b1z], [b1x, y1, b1z], [a1x, y1, a1z], inward, seat(k, i), b.plain);
     }
-    // The rim's top, the outer wall down to the podium's roof, and that roof out to the podium's edge.
+    // The rim's top, the outer wall down to the podium's roof, and that roof out to the podium's edge: 2 cm over the
+    // collider's top, like the pitch, so a helicopter that settles on it rests on what is drawn.
+    const roofY = top + 0.02;
     const [ra, rb] = [oval(cx, cz, BOWL.rim[0], BOWL.rim[1], k, N), oval(cx, cz, BOWL.rim[0], BOWL.rim[1], k + 1, N)];
     const out: V = [-inward[0], 0, -inward[2]];
     face(g, [ra[0], top + BOWL.rimY, ra[1]], [rb[0], top + BOWL.rimY, rb[1]], [rb[0], top + BOWL.rimY + 0.6, rb[1]], [ra[0], top + BOWL.rimY + 0.6, ra[1]], inward, WHITE, b.plain);
@@ -240,7 +242,7 @@ function stadium(g: GeoBuilder, atlas: Atlas, r: Rect, b: Bands): void {
       return [cx + dx * s, cz + dz * s];
     };
     const [ea, eb] = [edge(ra), edge(rb)];
-    face(g, [ra[0], top + 0.9, ra[1]], [rb[0], top + 0.9, rb[1]], [eb[0], top + 0.9, eb[1]], [ea[0], top + 0.9, ea[1]], up, [0.56, 0.56, 0.55], b.plain);
+    face(g, [ra[0], roofY, ra[1]], [rb[0], roofY, rb[1]], [eb[0], roofY, eb[1]], [ea[0], roofY, ea[1]], up, [0.56, 0.56, 0.55], b.plain);
     // The canopy over the upper rows: white on top, grey under, its inner fascia with the floodlight strip under it.
     const [ia, ib] = [oval(cx, cz, BOWL.rim[0] * BOWL.canopyIn + 1, BOWL.rim[1] * BOWL.canopyIn + 1, k, N), oval(cx, cz, BOWL.rim[0] * BOWL.canopyIn + 1, BOWL.rim[1] * BOWL.canopyIn + 1, k + 1, N)];
     const yo = top + BOWL.canopyY;
@@ -301,7 +303,7 @@ function stadium(g: GeoBuilder, atlas: Atlas, r: Rect, b: Bands): void {
   // The floodlight masts at the podium's corners, leaning in, each head a dark frame of lamps turned to the centre spot.
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      const foot: V = [cx + sx * (r.maxX - cx - 3.2), top + 0.9, cz + sz * (r.maxZ - cz - 3)];
+      const foot: V = [cx + sx * (r.maxX - cx - 3.2), top + 0.02, cz + sz * (r.maxZ - cz - 3)];
       const head: V = [cx + sx * (r.maxX - cx - 5.5), top + 32, cz + sz * (r.maxZ - cz - 4.8)];
       strut(g, foot, head, 1.1, [0.58, 0.6, 0.62], b.plain);
       const d = new THREE.Vector3(cx - head[0], -18, cz - head[2]).normalize();

@@ -67,6 +67,57 @@ function points(geo: THREE.BufferGeometry, m?: THREE.Matrix4): THREE.Vector3[] {
   });
 }
 
+/** Every triangle of `geo` (indexed or not), in world space when `m` is given. */
+function trianglesOf(geo: THREE.BufferGeometry, m?: THREE.Matrix4): THREE.Triangle[] {
+  const p = points(geo, m);
+  const idx = geo.index;
+  const n = idx ? idx.count : p.length;
+  const out: THREE.Triangle[] = [];
+  for (let i = 0; i < n; i += 3) {
+    const at = (k: number) => p[idx ? idx.getX(i + k) : i + k]!;
+    out.push(new THREE.Triangle(at(0), at(1), at(2)));
+  }
+  return out;
+}
+
+/** What a ray straight down at (x, z) meets: the heights of every triangle (either side) over that point. */
+class Downward {
+  private readonly cells = new Map<string, THREE.Triangle[]>();
+  constructor(tris: THREE.Triangle[], private readonly cell = 2) {
+    for (const t of tris) {
+      const x0 = Math.floor(Math.min(t.a.x, t.b.x, t.c.x) / cell);
+      const x1 = Math.floor(Math.max(t.a.x, t.b.x, t.c.x) / cell);
+      const z0 = Math.floor(Math.min(t.a.z, t.b.z, t.c.z) / cell);
+      const z1 = Math.floor(Math.max(t.a.z, t.b.z, t.c.z) / cell);
+      for (let i = x0; i <= x1; i++) for (let k = z0; k <= z1; k++) {
+        const key = `${i},${k}`;
+        const list = this.cells.get(key);
+        if (list) list.push(t);
+        else this.cells.set(key, [t]);
+      }
+    }
+  }
+
+  hits(x: number, z: number): number[] {
+    const out: number[] = [];
+    for (const t of this.cells.get(`${Math.floor(x / this.cell)},${Math.floor(z / this.cell)}`) ?? []) {
+      const d = (t.b.z - t.c.z) * (t.a.x - t.c.x) + (t.c.x - t.b.x) * (t.a.z - t.c.z);
+      if (Math.abs(d) < 1e-9) continue;
+      const u = ((t.b.z - t.c.z) * (x - t.c.x) + (t.c.x - t.b.x) * (z - t.c.z)) / d;
+      const v = ((t.c.z - t.a.z) * (x - t.c.x) + (t.a.x - t.c.x) * (z - t.c.z)) / d;
+      const w = 1 - u - v;
+      const e = -1e-9;
+      if (u >= e && v >= e && w >= e) out.push(u * t.a.y + v * t.b.y + w * t.c.y);
+    }
+    return out;
+  }
+
+  /** The highest surface at (x, z), or -Infinity where the ray meets nothing. */
+  top(x: number, z: number): number {
+    return Math.max(-Infinity, ...this.hits(x, z));
+  }
+}
+
 function meshes(root: THREE.Object3D, name: string): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
   root.traverse((o) => {
@@ -175,12 +226,28 @@ describe("the city's set pieces", () => {
     const out = pts.filter((p) => p.y < st.height && (p.x < r.minX - 0.31 || p.x > r.maxX + 0.31 || p.z < r.minZ - 0.31 || p.z > r.maxZ + 0.31));
     expect(out).toEqual([]);
     const inside = pts.filter((p) => p.x > r.minX + 1 && p.x < r.maxX - 1 && p.z > r.minZ + 1 && p.z < r.maxZ - 1);
-    expect(Math.min(...inside.map((p) => p.y))).toBeGreaterThanOrEqual(st.height - 1e-6);
+    // (The masts' feet are tilted square prisms whose lowest corner is 4.5 cm under their axis, buried in the roof.)
+    expect(Math.min(...inside.map((p) => p.y))).toBeGreaterThanOrEqual(st.height - 0.06);
     let sign = 0;
     city.group.traverse((o) => {
       if (o.name === 'sign' && o.userData.building === st.id) sign++;
     });
     expect(sign).toBe(0);
+  });
+
+  it("the podium's roof is drawn on its collider's top, between the rim and the walls", () => {
+    const r = world().layout.stadium!;
+    const st = world().layout.buildings.find((b) => b.special === 'stadium')!;
+    const tris = meshes(city.group, 'setpieces').flatMap((m) => trianglesOf(m.geometry, m.matrixWorld)).filter((t) => t.a.x > r.minX - 3 && t.a.x < r.maxX + 3 && t.a.z > r.minZ - 3 && t.a.z < r.maxZ + 3);
+    const down = new Downward(tris);
+    // The roof between the rim and the walls, on the middle of each side: no more than 5 cm over the box.
+    const cx = (r.minX + r.maxX) / 2;
+    const cz = (r.minZ + r.maxZ) / 2;
+    for (const [x, z] of [[r.maxX - 1.2, cz], [r.minX + 1.2, cz], [cx, r.maxZ - 1.2], [cx, r.minZ + 1.2]] as const) {
+      const y = down.top(x, z);
+      expect(y, `${x},${z}`).toBeGreaterThanOrEqual(st.height);
+      expect(y, `${x},${z}`).toBeLessThan(st.height + 0.05);
+    }
   });
 });
 
