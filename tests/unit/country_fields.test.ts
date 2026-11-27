@@ -9,11 +9,12 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
-import { cropPlants, FIELD_CELL } from '../../src/render/country/fields';
+import { cropPlants, fieldBales, FIELD_CELL, inTramline, poolRadius } from '../../src/render/country/fields';
+import { fieldState, standing, TRAMLINE } from '../../src/render/country/fieldLooks';
 import { CROP_RING } from '../../src/render/quality';
 import { plotAt } from '../../src/world/country';
 import { TALL_CROPS, type Crop, type Field } from '../../src/world/country/farms';
-import { rectCX, rectCZ } from '../../src/world/layout';
+import { rectContains, rectCX, rectCZ } from '../../src/world/layout';
 import { rectClearance } from './farm_helpers';
 import { world } from './helpers';
 
@@ -41,6 +42,8 @@ vi.hoisted(() => {
 
 const W = world();
 const farms = W.layout.country.farms;
+const allFields = [...farms.fields, ...W.layout.country.valley.fields];
+const circle = W.layout.country.oddities.cropCircle;
 
 describe('Las Lomas County: the fields', () => {
   it('lies every field in a farm plot, 12 m and more off every road edge, on flat ground', () => {
@@ -75,6 +78,9 @@ describe('Las Lomas County: drawing the fields', () => {
   const wind = { uWindTime: { value: 0 }, uWindAmp: { value: 0 }, uWindDir: { value: new THREE.Vector2(1, 0) } };
   const view = new CountryView(W, new CityView(W), wind);
   const pool = (crop: Crop) => view.moving.children.find((o) => o.name === `crops-${crop}`) as THREE.InstancedMesh;
+  const key = (p: { x: number; z: number }) => `${p.x.toFixed(2)},${p.z.toFixed(2)}`;
+  /** The places of the plants a pool holds now, to the centimetre. */
+  const plantsAt = (crop: Crop): string[] => [...plants(crop).keys()].map((k) => key({ x: Number(k.split(',')[0]), z: Number(k.split(',')[1]) }));
   /** The plants a pool holds now, as their places. */
   const plants = (crop: Crop): Map<string, number> => {
     const m = pool(crop);
@@ -103,15 +109,15 @@ describe('Las Lomas County: drawing the fields', () => {
     expect(low.ring).toBeLessThan(medium.ring);
   });
 
-  it('holds every plant of its crop in its ring from every cell by a field, on every tier', () => {
+  it('holds every plant of its crop within its ring of any point of the camera\'s cell, from every cell by a field, on every tier', () => {
     for (const tier of ['high', 'medium', 'low'] as const) {
       for (const crop of ['corn', 'wheat', 'sunflower'] as const) {
-        const radius = crop === 'wheat' ? CROP_RING[tier].wheatRing : CROP_RING[tier].ring;
+        const radius = poolRadius(crop === 'wheat' ? CROP_RING[tier].wheatRing : CROP_RING[tier].ring);
         let most = 0;
-        for (const { rect: r } of farms.fields.filter((f) => f.crop === crop)) {
+        for (const { rect: r } of allFields.filter((f) => f.crop === crop)) {
           for (let cx = Math.floor((r.minX - radius) / FIELD_CELL); cx <= Math.floor((r.maxX + radius) / FIELD_CELL); cx++) {
             for (let cz = Math.floor((r.minZ - radius) / FIELD_CELL); cz <= Math.floor((r.maxZ + radius) / FIELD_CELL); cz++) {
-              most = Math.max(most, cropPlants(farms.fields, crop, radius, (cx + 0.5) * FIELD_CELL, (cz + 0.5) * FIELD_CELL).length);
+              most = Math.max(most, cropPlants(allFields, crop, radius, (cx + 0.5) * FIELD_CELL, (cz + 0.5) * FIELD_CELL, circle, view.fields.states).length);
             }
           }
         }
@@ -129,7 +135,7 @@ describe('Las Lomas County: drawing the fields', () => {
         const z = rectCZ(f.rect);
         view.fields.update(x, 3, z, 1, 0);
         const m = pool(crop);
-        const ring = crop === 'wheat' ? CROP_RING[tier].wheatRing : CROP_RING[tier].ring;
+        const ring = poolRadius(crop === 'wheat' ? CROP_RING[tier].wheatRing : CROP_RING[tier].ring);
         const cx = (Math.floor(x / FIELD_CELL) + 0.5) * FIELD_CELL;
         const cz = (Math.floor(z / FIELD_CELL) + 0.5) * FIELD_CELL;
         let far = 0;
@@ -216,12 +222,135 @@ describe('Las Lomas County: drawing the fields', () => {
     expect(open.value).toBe(0);
   });
 
-  it('draws the corn and the sunflowers\' blocks from inside too on the software tier, which has no plants', () => {
+  it('draws the canopies from inside too on the software tier, which has no plants', () => {
     const soft = new CountryView(W, new CityView(W), wind, true);
     const side = (v: CountryView, name: string) => (v.group.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.Material>).material.side;
-    for (const name of ['crop-top-corn', 'crop-side-corn', 'crop-top-sunflower', 'crop-side-sunflower']) {
+    for (const name of ['field-ground', 'field-walls']) {
       expect(side(soft, name), name).toBe(THREE.DoubleSide);
       expect(side(view, name), name).toBe(THREE.FrontSide);
     }
+  });
+
+  it('draws each field in its own state by a hash of its rectangle: the tall crops and Halfmoon\'s wheat as they stand, the rest a patchwork', () => {
+    const states = view.fields.states;
+    expect(states).toHaveLength(allFields.length);
+    // Pinned: the hash's salt was chosen by looking at the valley from the ridge (fieldLooks.ts STATE_SALT).
+    expect(allFields.map((f, k) => `${f.crop}:${states[k]}`)).toEqual([
+      'corn:corn', 'corn:corn', 'corn:corn', 'lettuce:lettuce', 'furrow:ploughed', 'wheat:ripe', 'sunflower:sunflower', 'sunflower:sunflower', 'furrow:tilled',
+      'wheat:stubble', 'wheat:green', 'furrow:fallow',
+    ]);
+    // The tall crops stand, so what the sim hides a target in is what is drawn; Halfmoon's wheat holds the crop circle.
+    allFields.forEach((f, k) => {
+      if (TALL_CROPS.has(f.crop)) expect(standing(states[k]!)).toBe(true);
+    });
+    expect(states[circle.field]).toBe('ripe');
+    // Keyed on the rectangle, not the list: the same field reordered keeps its state.
+    for (const f of allFields) expect(fieldState({ ...f }, false)).toBe(fieldState(f, false));
+  });
+
+  it('leaves the tramlines bare, bales the stubble and grows the green wheat short', () => {
+    const f = allFields.find((q) => q.crop === 'wheat' && view.fields.states[allFields.indexOf(q)] === 'ripe')!;
+    const plants = cropPlants(allFields, 'wheat', 60, rectCX(f.rect), rectCZ(f.rect), circle, view.fields.states);
+    expect(plants.length).toBeGreaterThan(1000);
+    const across = (p: { x: number; z: number }) => p.x * Math.cos(f.rowAngle) - p.z * Math.sin(f.rowAngle);
+    for (const p of plants) expect(inTramline(across(p))).toBe(false);
+    // The tracks lie where the texture paints them: 0.9 m either side of the middle of every 24 m.
+    expect(inTramline(TRAMLINE.at + TRAMLINE.track)).toBe(true);
+    expect(inTramline(TRAMLINE.at)).toBe(false);
+    const stubble = allFields.findIndex((_q, k) => view.fields.states[k] === 'stubble');
+    const sf = allFields[stubble]!;
+    expect(cropPlants(allFields, 'wheat', 80, rectCX(sf.rect), rectCZ(sf.rect), circle, view.fields.states).filter((p) => rectContains(sf.rect, p.x, p.z))).toEqual([]);
+    const bales = fieldBales(sf, stubble);
+    expect(bales.length).toBeGreaterThan(10);
+    for (const b of bales) expect(rectContains(sf.rect, b.x, b.z)).toBe(true);
+    const baleMesh = view.group.getObjectByName('field-bales') as THREE.Mesh;
+    baleMesh.geometry.computeBoundingBox();
+    // Low enough that a car is not stopped by what it drives through: no bale has a collider.
+    expect(baleMesh.geometry.boundingBox!.max.y).toBeLessThan(0.45);
+    const green = allFields.findIndex((_q, k) => view.fields.states[k] === 'green');
+    const gp = cropPlants(allFields, 'wheat', 30, rectCX(allFields[green]!.rect), rectCZ(allFields[green]!.rect), circle, view.fields.states);
+    expect(gp.length).toBeGreaterThan(100);
+    for (const p of gp) expect(p.green).toBe(true);
+  });
+
+  it('fades the plants in over the canopy at the crop\'s height, in a ring round the camera that moves with it between refills', () => {
+    view.setTier('medium');
+    const f = biggest('wheat');
+    const x = rectCX(f.rect) + 0.3;
+    const z = rectCZ(f.rect) + 0.3;
+    view.fields.update(x, 1.7, z, 1, 0);
+    const before = pool('wheat').instanceMatrix.version;
+    // Within the cell the ring follows the camera and nothing is refilled.
+    const ringU = () => (view.fields as unknown as { u: { uWheatRing: { value: THREE.Vector4 } } }).u.uWheatRing.value;
+    const cx = (Math.floor(x / FIELD_CELL) + 0.5) * FIELD_CELL;
+    const cz = (Math.floor(z / FIELD_CELL) + 0.5) * FIELD_CELL;
+    for (const [px, pz] of [[cx - 3.9, cz - 3.9], [cx + 3.9, cz + 3.9], [cx + 3.9, cz - 3.9]] as const) {
+      view.fields.update(px, 1.7, pz, 1, 0);
+      expect(pool('wheat').instanceMatrix.version).toBe(before);
+      expect([ringU().x, ringU().y, ringU().z]).toEqual([px, pz, CROP_RING.medium.wheatRing]);
+      // Every plant of the ring round the camera is in the pool, so none pops in at its edge.
+      const held = plantsAt('wheat').map((k) => k.split(',').map(Number) as [number, number]);
+      const missing = cropPlants(allFields, 'wheat', CROP_RING.medium.wheatRing, px, pz, circle, view.fields.states).filter((p) => !held.some(([hx, hz]) => Math.abs(hx - p.x) < 0.02 && Math.abs(hz - p.z) < 0.02));
+      expect(missing.map((p) => key(p))).toEqual([]);
+    }
+    // The canopy stands where the plants' ears are thick: the wheat's at 0.78 m, its plants 0.79 to 1.1 m tall.
+    const ground = view.group.getObjectByName('field-ground') as THREE.Mesh;
+    const pos = ground.geometry.getAttribute('position');
+    const flag = ground.geometry.getAttribute('aField');
+    const tops = new Set<number>();
+    for (let i = 0; i < pos.count; i++) if (flag.getW(i) > 0.5) tops.add(Math.round(pos.getY(i) * 100) / 100);
+    expect([...tops].sort((a, b) => a - b)).toEqual([0.42, 0.78, 1.9, 2.45]);
+    view.setTier('high');
+  });
+
+  it('draws every field\'s ground and canopy in one mesh and every wall in another, with a unit normal at every vertex', () => {
+    const names = ['field-ground', 'field-walls', 'field-bales', 'crop-circle'];
+    let n = 0;
+    view.group.traverse((o) => {
+      if (o instanceof THREE.Mesh && (o.name.startsWith('field-') || o.name === 'crop-circle')) {
+        expect(names, o.name).toContain(o.name);
+        n++;
+        const nrm = o.geometry.getAttribute('normal');
+        for (let i = 0; i < nrm.count; i++) expect(Math.abs(Math.hypot(nrm.getX(i), nrm.getY(i), nrm.getZ(i)) - 1), o.name).toBeLessThan(1e-5);
+      }
+    });
+    // Four draws where the slabs, the blocks' tops and sides and the circle were nine.
+    expect(n).toBe(4);
+    // Each wall faces out of its field: its normal points away from the field's middle.
+    const walls = view.group.getObjectByName('field-walls') as THREE.Mesh;
+    const wp = walls.geometry.getAttribute('position');
+    const wn = walls.geometry.getAttribute('normal');
+    for (const f of allFields) {
+      for (let i = 0; i < wp.count; i += 6) {
+        const x = wp.getX(i);
+        const z = wp.getZ(i);
+        if (Math.abs(x - f.rect.minX) > 1e-6 && Math.abs(x - f.rect.maxX) > 1e-6 && Math.abs(z - f.rect.minZ) > 1e-6 && Math.abs(z - f.rect.maxZ) > 1e-6) continue;
+        if (!rectContains({ minX: f.rect.minX - 0.01, minZ: f.rect.minZ - 0.01, maxX: f.rect.maxX + 0.01, maxZ: f.rect.maxZ + 0.01 }, x, z)) continue;
+        const mx = (wp.getX(i) + wp.getX(i + 1)) / 2 - rectCX(f.rect);
+        const mz = (wp.getZ(i) + wp.getZ(i + 1)) / 2 - rectCZ(f.rect);
+        expect(mx * wn.getX(i) + mz * wn.getZ(i)).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('compiles the canopies\' gusts on High only: Medium and Low sample the field texture once, as the slabs did', () => {
+    const ground = (view.group.getObjectByName('field-ground') as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    const fs = (tier: 'high' | 'medium' | 'low') => {
+      view.setTier(tier);
+      const shader = { uniforms: {} as Record<string, THREE.IUniform>, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader, defines: { ...ground.defines } };
+      ground.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+      return { fs: shader.fragmentShader, detail: 'FIELD_DETAIL' in (ground.defines ?? {}) };
+    };
+    const high = fs('high');
+    expect(high.detail).toBe(true);
+    for (const tier of ['medium', 'low'] as const) {
+      const t = fs(tier);
+      expect(t.detail, tier).toBe(false);
+      // Outside #ifdef FIELD_DETAIL: one sample of the field's layers, and the crop circle's mask on its canopy alone.
+      const plain = t.fs.replace(/#ifdef FIELD_DETAIL[\s\S]*?#endif/g, '');
+      expect(plain.match(/texture\( uFieldTex/g)?.length, tier).toBe(1);
+      expect(plain, tier).not.toContain('uGroundNoise');
+    }
+    view.setTier('high');
   });
 });
