@@ -1212,7 +1212,7 @@ function kindAssets(kind: VehicleKind, coarse = false, rich = false): KindAssets
 const camLocal = new THREE.Vector3();
 const bodyInverse = new THREE.Matrix4();
 /** The longest piece of a box inside an imported body (its bulkheads), so dents bend it (m). */
-const DENT_CELL = 0.2;
+const DENT_CELL = 0.3;
 /** How far round its box a camera counts as inside an imported body (m). */
 const INSIDE_MARGIN = 0.1;
 
@@ -1266,7 +1266,7 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
     // (Inside the glass's own half width: the body draws in above the beltline, and wider they showed through it.)
     const half = m.cabinHalf - 0.06;
     const [fb, , , rb] = m.cabin as [Pt, Pt, Pt, Pt];
-    // (Split every 20 cm, so a deep dent in the nose or tail bends them with the paint: whole, a 40 cm dent in the
+    // (Split every 30 cm, so a deep dent in the nose or tail bends them with the paint: whole, a 40 cm dent in the
     // compact's tail pushed the paint in past its bulkhead, which stood through the crumpled tail.)
     // (Ahead of the tail lamps' lenses, whose faces reach into the compact's hatch: one through them hid them.)
     let lampIn = -Infinity;

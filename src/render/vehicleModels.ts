@@ -129,7 +129,7 @@ export interface CarModel {
   readonly farTrim: THREE.BufferGeometry;
   readonly farGlass: THREE.BufferGeometry;
   /**
-   * The lamps' lenses, the model's own lamp faces 3 mm proud of where they were (with walls back to them), with the
+   * The lamps' lenses, the model's own lamp faces 3 mm proud of where they were, with the
    * `lamp` attribute (LAMP_ID, across, up) the fittings' material lights them by; drawn near, in the fittings' draw.
    */
   readonly lens: THREE.BufferGeometry;
@@ -1120,8 +1120,8 @@ function openEdges(tris: readonly Tri[]): Array<[THREE.Vector3, THREE.Vector3]> 
 }
 
 /**
- * The lenses of a model's lamps: each lamp's own faces moved LENS_PROUD out along its normal, with walls from their
- * open edges back to the model's surface, every vertex carrying its lamp's id and place across and up it.
+ * The lenses of a model's lamps: each lamp's own faces moved LENS_PROUD out along its normal, every vertex carrying its
+ * lamp's id and place across and up it.
  */
 function lensGeometry(lamps: readonly LampFaces[]): THREE.BufferGeometry {
   const pos: number[] = [];
@@ -1148,13 +1148,8 @@ function lensGeometry(lamps: readonly LampFaces[]): THREE.BufferGeometry {
         lamp.push(g.id, u, v, g.lamp.size[0] / g.lamp.size[1]);
       }
     };
+    // (No walls back to the paint: the bezel's rim stands over the lens's edge.)
     for (const t of g.tris) emit(t.p[0].clone().add(lift), t.p[1].clone().add(lift), t.p[2].clone().add(lift));
-    for (const [a, b] of openEdges(g.tris)) {
-      const a1 = a.clone().add(lift);
-      const b1 = b.clone().add(lift);
-      emit(a, b, b1);
-      emit(a, b1, a1);
-    }
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
