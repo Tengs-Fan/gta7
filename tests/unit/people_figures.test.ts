@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BARE_ARM, characterGeometries, DRAWN_SHOULDER, SMOOTH, WOMAN } from '../../src/render/characterGeometry';
 import { PAINT } from '../../src/render/characterPaint';
 import { CrowdView } from '../../src/render/crowd';
+import { SoftwareMaterials } from '../../src/render/softwareMaterials';
 import { isWoman } from '../../src/sim/appearance';
 import type { Character } from '../../src/sim/entities';
 import { shoulderSpread, SKELETON, weaponPose } from '../../src/sim/pose';
@@ -595,16 +596,26 @@ describe('the figure in the crowd', () => {
     const depth = compile(torso.customDepthMaterial as THREE.Material, THREE.ShaderLib.depth);
     expect(depth.vertexShader).toContain('transformed = mix( transformed, positionB, instanceShape );');
     expect(compile(arm.customDepthMaterial as THREE.Material, THREE.ShaderLib.depth).vertexShader).not.toContain('instanceShape');
-    // Every painted part's paint lands, on the Standard program and on the software tier's Lambert one.
-    for (const lib of [THREE.ShaderLib.standard, THREE.ShaderLib.lambert]) {
-      for (const [name, p] of Object.entries(parts(cv))) {
-        if (!p.trim) continue;
-        const sh = compile(p.mesh.material as THREE.Material, lib);
+    // Every painted part's paint lands, on the Standard program and on the software tier's: its own Lambert materials
+    // (SoftwareMaterials, which run their patch and then the crowd's).
+    const soft = new CrowdView();
+    new SoftwareMaterials().apply(soft.group);
+    for (const [name, p] of Object.entries(parts(cv))) {
+      if (!p.trim) continue;
+      const softMat = parts(soft)[name]!.mesh.material as THREE.Material;
+      expect(softMat).toBeInstanceOf(THREE.MeshLambertMaterial);
+      for (const sh of [compile(p.mesh.material as THREE.Material, THREE.ShaderLib.standard), compile(softMat, THREE.ShaderLib.lambert)]) {
         expect(sh.vertexShader, name).toContain('vObj = transformed;');
         expect(sh.fragmentShader, name).toContain('diffuseColor.rgb = col;');
         expect(sh.fragmentShader, name).toContain('float pxFill(');
       }
     }
+    // On the software tier the hands take the sun on the face towards it only: lit in the vertices, a double-sided
+    // surface takes it on either face, and a hand's back was lit through from the palm.
+    const softHand = compile(parts(soft).hand!.mesh.material as THREE.Material, THREE.ShaderLib.lambert);
+    expect(softHand.vertexShader).toContain('vSoftLight =');
+    expect(softHand.vertexShader).not.toContain('abs(softSun)');
+    expect(compile(parts(soft).torso!.mesh.material as THREE.Material, THREE.ShaderLib.lambert).vertexShader).toContain('abs(softSun)');
     // No angle is taken of a point on an axis: GLSL leaves atan(0, 0) undefined (Mesa divides 0 by 0), and the crown
     // vertices of a cap (0, 0.36, 0) and of swept hair (0, 0.335, 0) sit exactly there.
     for (const glsl of Object.values(PAINT)) expect(glsl!.match(/(?<!px)atan\(/g), glsl).toBeNull();

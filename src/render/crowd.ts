@@ -157,6 +157,10 @@ function shapeByInstance(shader: THREE.WebGLProgramParametersWithUniforms): void
  * the right way out (three's instanced normal transform mirrors them with the hand).
  */
 function mirroredHand(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  // The software tier lights in the vertices, and a double-sided surface there takes the sun on either face; the
+  // hands' normals are the right way out on both (three's instanced normal mirrors them with the hand), so they take
+  // it on the face towards the sun only, not lit through from behind.
+  shader.vertexShader = shader.vertexShader.replace('softSun = abs(softSun);', '');
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying float vMirror;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMirror = sign( determinant( mat3( instanceMatrix ) ) );');
