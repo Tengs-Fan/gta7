@@ -930,7 +930,7 @@ export class PropsView {
     if (changed) size.needsUpdate = true;
   }
 
-  private makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, props: number[], matrixFor: (p: Prop, m: THREE.Matrix4) => void, opts: { shadow?: boolean; color?: (p: Prop, c: THREE.Color) => void; track?: boolean; chunked?: boolean; depth?: THREE.Material; far?: THREE.BufferGeometry; leaves?: boolean } = {}): THREE.InstancedMesh | null {
+  private makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, props: number[], matrixFor: (p: Prop, m: THREE.Matrix4) => void, opts: { shadow?: boolean; color?: (p: Prop, c: THREE.Color) => void; track?: boolean; chunked?: boolean; depth?: THREE.Material; far?: THREE.BufferGeometry; leaves?: boolean; trunk?: boolean } = {}): THREE.InstancedMesh | null {
     if (props.length === 0) return null;
     if (opts.far && Object.values(opts.far.attributes).some((a) => a instanceof THREE.InstancedBufferAttribute)) {
       throw new Error(`the far model of ${geo.name || 'a batch'} has instanced attributes: a batch split into cells gives each cell its own copy of the near geometry's values, and the far model would read the first cell's`);
@@ -1002,7 +1002,7 @@ export class PropsView {
         box[2] = Math.max(box[2], p.x);
         box[3] = Math.max(box[3], p.z);
       }
-      this.lods.push({ mesh, near: geo, far: opts.far, box, trunk: opts.far.name === 'tree-trunk-far', leaves: opts.leaves ?? false, beyond: false });
+      this.lods.push({ mesh, near: geo, far: opts.far, box, trunk: opts.trunk ?? false, leaves: opts.leaves ?? false, beyond: false });
     }
     return mesh;
   }
@@ -1067,7 +1067,7 @@ export class PropsView {
     // Far batches (pickLods) draw a 54-triangle trunk and the canopies' first cards.
     const trunkGeo = treeTrunkGeometry();
     const trunkFar = boundedAs(treeTrunkFarGeometry(), trunkGeo);
-    this.makeInstanced(trunkGeo, trunk, trees, PropsView.standard, { far: trunkFar });
+    this.makeInstanced(trunkGeo, trunk, trees, PropsView.standard, { far: trunkFar, trunk: true });
     this.makeInstanced(cypressTrunkGeometry(), trunk, cypresses, (p, m) => {
       PropsView.standard(p, m);
       m.multiply(this.tmpM.makeScale(0.6, 0.4, 0.6));
@@ -1112,7 +1112,7 @@ export class PropsView {
     this.makeInstanced(treeTrunkGeometry(), trunk, orchard, (p, m) => {
       apple(p, m);
       m.multiply(this.tmpM.makeScale(0.5, 0.42, 0.5));
-    }, { chunked: true, far: trunkFar });
+    }, { chunked: true, far: trunkFar, trunk: true });
     this.makeInstanced(shrub, shrubMat, orchard, (p, m) => {
       apple(p, m);
       m.multiply(this.tmpM.makeTranslation(0, 1.55, 0)).multiply(this.tmpM.makeScale(1.85, 2.1, 1.85));
@@ -1124,7 +1124,7 @@ export class PropsView {
     });
     this.makeInstanced(applesGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45 }), orchard, apple, { shadow: false, track: false, chunked: true });
     // The valley's farms' oaks and bushes: the same trunk and leaves, drawn after everything above so no older tree's tint moves.
-    this.makeInstanced(treeTrunkGeometry(), trunk, valleyTrees, PropsView.standard, { chunked: true, far: trunkFar });
+    this.makeInstanced(treeTrunkGeometry(), trunk, valleyTrees, PropsView.standard, { chunked: true, far: trunkFar, trunk: true });
     this.makeInstanced(canopy, canopyMat, valleyTrees, PropsView.standard, {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.34, 0.52), rng.range(0.42, 0.55)), 0.45),
       chunked: true,
