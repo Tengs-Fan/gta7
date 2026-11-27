@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { BEACH_W, CURB_H, SAND_DROP, SEABED_Y, WATER_Y } from '../world/constants';
 import { countryGround, type Country } from '../world/country';
 import { rectContains, type Bounds, type Rect } from '../world/layout';
-import { WATER_TILT } from './textures';
+import { WATER_TILE, WATER_TILT } from './textures';
 import {
   CALM_SEA, OPEN_SEA, SEA_GRIDS, SEA_SLOPE2_GLSL, SEA_WAVES_GLSL, SKIRT_EXTENT, SURF_DEPTH, SURF_REACH, SURF_BAR, SURF_GAMMA, SURF_SHELVE, SURF_SHOAL, SWELL, seaHeight,
   surfPhases as breakerPhases, wavePhases, WAVES, type SeaGridSpec, type SeaSurface, type ShelterMap, type WaveUniform,
@@ -163,6 +163,13 @@ export const SURF_ROLLER = 0.09;
 export const SURF_TRAIL = 0.12;
 /** A breaker's shoreward face darkens by up to this share as it rears up before it breaks (seaSurfFace). */
 export const SURF_FACE = 0.4;
+/**
+ * The bed seen through the shallows on High (patchSeaMaterial): shallower than `depth` m, the sun focused by the
+ * ripples into a net of lines on it (the tile at `scale` per m, its lines where a sample is within 1 / `sharp` of
+ * zero), brightening the water's albedo by `gain` on a line and darkening it by `shade` between them, through water
+ * that hides the bed by e every `clear` m.
+ */
+export const SEA_BED = { depth: 1.5, scale: 0.52, sharp: 5, gain: 0.9, shade: 0.15, clear: 0.55 } as const;
 /** Piling foam reaches at most this far (m) out from a piling's side. */
 export const PILING_FOAM = 0.7;
 /** The quay's foam is no wider than 1.5 m from the wall (seaFoam's width), so none shows further out. */
@@ -218,6 +225,20 @@ export const RIPPLE_AB_TILE = 10.7;
  */
 export const RIPPLE_SEA_BASE = 0.75;
 export const RIPPLE_SEA_GAIN = 0.5;
+/**
+ * Near the camera on High (SeaGridSpec.near) the ripple tile is read as a cubic B-spline (four bilinear taps) where a
+ * pixel spans less than a texel of it, fully from the first of these texels per pixel (along the pixel's shorter step)
+ * down, not at all from the second up. Read bilinearly, a magnified tile's normal bends at every texel's edge and the
+ * light it shades turns those bends into steps: the first two layers' texels are 26 and 70 mm, three to thirty-five
+ * pixels across from a boat's chase camera or a quay, and drew the sea under the camera as square blocks.
+ */
+export const RIPPLE_CUBIC_TEXELS = [0.5, 1] as const;
+/**
+ * The warp, the strength's modulation and the foam's noise read the tile at 1 m to 13 cm a texel, magnified wherever
+ * the sea is seen: as cubics only where a pixel spans less than the first of these (m), not past the second, where the
+ * ripples they move are drawn sharply enough to show the bends at their texels' edges.
+ */
+export const RIPPLE_CUBIC_NEAR_PX = [0.05, 0.1] as const;
 
 /** Centres of a deck's pilings that stand in water deeper than -0.1 m (as drawn by CityView.buildCoast). */
 export function pilingCentres(rect: Rect, baseGround: (x: number, z: number) => number): Array<{ x: number; z: number }> {
@@ -380,6 +401,8 @@ export interface SeaWaveUniforms {
 export interface SeaUniforms extends SeaWaveUniforms {
   /** 1 where the sea leaves out what deep water cannot show (SeaGridSpec.skip), else 0. */
   uSeaSkip: { value: number };
+  /** 1 where the sea draws its near detail (SeaGridSpec.near: High), else 0. */
+  uSeaNear: { value: number };
   /** The quay-foam pulse's phase (rad, wrapped after its own rate), and the foam noise's drift. */
   uQuayPhase: { value: number };
   uFoamDrift: { value: THREE.Vector2 };
@@ -468,6 +491,7 @@ export function seaUniforms(): SeaUniforms {
   return {
     ...seaWaveUniforms(),
     uSeaSkip: { value: 0 },
+    uSeaNear: { value: 0 },
     uQuayPhase: { value: 0 },
     uFoamDrift: { value: new THREE.Vector2() },
     // No land until setShore: deep water everywhere.
@@ -920,6 +944,60 @@ float seaWhitecap(float steep, float spread, float most, float noise, float lace
 `;
 
 /**
+ * CPU twin of seaTileCubic along one axis: for a point `st` texels into the tile (texel k's centre at k + 0.5), the two
+ * bilinear taps' positions (in the same texels) and weights that sum the cubic B-spline of the four texels round it.
+ */
+export function rippleCubicTaps(st: number): { p0: number; p1: number; g0: number; g1: number } {
+  const s = st - 0.5;
+  const i = Math.floor(s);
+  const f = s - i;
+  const w0 = (1 - f) ** 3 / 6;
+  const w1 = (4 - 6 * f * f + 3 * f * f * f) / 6;
+  const w3 = (f * f * f) / 6;
+  const g0 = w0 + w1;
+  return { p0: i - 0.5 + w1 / g0, p1: i + 1.5 + w3 / (1 - g0), g0, g1: 1 - g0 };
+}
+
+/**
+ * The ripple tile (the material's normalMap, WATER_TILE texels square) read smoothly however near it is seen.
+ * seaTileCubic(uv, gx, gy): its cubic B-spline at uv from four bilinear taps (each tap's weights make the bilinear
+ * filter sum two texels in the spline's proportion), with the pixel's UV steps gx, gy so a tap that is minified one way
+ * still filters that way. seaTile(uv): the tile, as that cubic on High where a pixel spans less than a texel
+ * (RIPPLE_CUBIC_TEXELS), else as the bilinear tap it always was. seaTileNear(uv, cubic): the tile, as the cubic by the
+ * share cubic (for the tile's slow samples, magnified everywhere). Call them in uniform control flow (their derivatives).
+ */
+const SEA_TILE_GLSL = /* glsl */ `
+uniform float uSeaNear;
+vec4 seaTileCubic( vec2 uv, vec2 gx, vec2 gy ) {
+  vec2 st = uv * ${n(WATER_TILE)} - 0.5;
+  vec2 i = floor( st );
+  vec2 f = st - i;
+  vec2 f2 = f * f;
+  vec2 f3 = f2 * f;
+  vec2 w0 = ( 1.0 - 3.0 * f + 3.0 * f2 - f3 ) / 6.0;
+  vec2 w1 = ( 4.0 - 6.0 * f2 + 3.0 * f3 ) / 6.0;
+  vec2 w3 = f3 / 6.0;
+  vec2 g0 = w0 + w1;
+  vec2 g1 = 1.0 - g0;
+  vec2 p0 = ( i - 0.5 + w1 / g0 ) * ${n(1 / WATER_TILE)};
+  vec2 p1 = ( i + 1.5 + w3 / g1 ) * ${n(1 / WATER_TILE)};
+  return g0.y * ( g0.x * textureGrad( normalMap, p0, gx, gy ) + g1.x * textureGrad( normalMap, vec2( p1.x, p0.y ), gx, gy ) )
+    + g1.y * ( g0.x * textureGrad( normalMap, vec2( p0.x, p1.y ), gx, gy ) + g1.x * textureGrad( normalMap, p1, gx, gy ) );
+}
+vec4 seaTileNear( vec2 uv, float cubic ) {
+  vec2 gx = dFdx( uv );
+  vec2 gy = dFdy( uv );
+  vec4 c = texture2D( normalMap, uv );
+  if ( cubic > 0.0 ) c = mix( c, seaTileCubic( uv, gx, gy ), cubic );
+  return c;
+}
+vec4 seaTile( vec2 uv ) {
+  float texels = ${n(WATER_TILE)} * sqrt( min( dot( dFdx( uv ), dFdx( uv ) ), dot( dFdy( uv ), dFdy( uv ) ) ) );
+  return seaTileNear( uv, uSeaNear * ( 1.0 - smoothstep( ${n(RIPPLE_CUBIC_TEXELS[0])}, ${n(RIPPLE_CUBIC_TEXELS[1])}, texels ) ) );
+}
+`;
+
+/**
  * Patches the sea's (already ripple-patched) standard material: world-anchored ripple UVs (the mesh follows the
  * camera), vertex displacement scaled by uDisplace (sheltered and shoaled in seaDisplace), the ripples warped and their
  * strength modulated by low-frequency samples of the ripple tile itself and by the sea state, a third, fourth and fifth
@@ -957,6 +1035,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
       )
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed += uDisplace * seaDisplaceEdge( seaBase.xz, aEdge );');
     shader.fragmentShader = shader.fragmentShader
+      .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>\n${SEA_TILE_GLSL}`)
       .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>\n${SEA_WAVES_GLSL}\n${SHORE_GLSL}\n${SEA_SKY_GLSL}\n${SEA_CREST_GLSL}\nuniform float uSeaSkip;\nvarying vec2 vSeaXZ;`)
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${SEA_DIRECT_GLSL}`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n  material.specularColor = vec3( ${n(SEA_F0)} );\n  material.specularColorBlended = material.specularColor;`)
@@ -978,6 +1057,8 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   float seaDepth = seaDepthAt( vSeaXZ );
   // Metres of water per screen pixel.
   float seaPx = length( fwidth( vSeaXZ ) );
+  // How much of the tile's slow samples (the foam's noise, the ripples' warp and strength) are read as cubics.
+  float seaSlowCubic = uSeaNear * ( 1.0 - smoothstep( ${n(RIPPLE_CUBIC_NEAR_PX[0])}, ${n(RIPPLE_CUBIC_NEAR_PX[1])}, seaPx ) );
   float seaFoamAmt = 0.0;
   SeaWave seaW = seaWave( vSeaXZ, dFdx( vSeaXZ ), dFdy( vSeaXZ ), uSeaSkip * step( ${n(SURF_REACH)}, seaDepth ) );
   vec4 seaSh = seaShelterAt( vSeaXZ );
@@ -990,32 +1071,58 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
 #ifdef USE_NORMALMAP
   {
     vec2 fuv = vSeaXZ * 0.031 + uFoamDrift;
-    float seaNoise = texture2D( normalMap, fuv ).x * 0.6 + texture2D( normalMap, fuv * 2.37 + 0.31 ).y * 0.4;
+    float seaNoise = seaTileNear( fuv, seaSlowCubic ).x * 0.6 + seaTileNear( fuv * 2.37 + 0.31, seaSlowCubic ).y * 0.4;
     seaFoamAmt = seaFoam( vSeaXZ, seaDepth, seaSh, seaBrk, seaW.surfDepth, seaNoise, uSeaAmp, seaPx, seaCyc, seaW.deep );
-    float seaLace = texture2D( normalMap, vSeaXZ * 0.21 + uFoamDrift.yx * 4.0 ).y;
+    float seaLace = seaTile( vSeaXZ * 0.21 + uFoamDrift.yx * 4.0 ).y;
     seaFoamAmt = max( seaFoamAmt, seaWhitecap( seaW.steep, seaW.spread, seaW.most, seaNoise, seaLace, seaPx ) * smoothstep( 0.5, 2.0, seaDepth ) );
   }
 #endif
   // A breaker's face darkens as it rears up before it breaks.
   float seaFace = 0.0;
   if ( seaW.deep < 0.5 ) seaFace = ${n(SURF_FACE)} * seaSurfFace( seaBrk, seaW.surfDepth, seaCyc ) * seaSurfShelve( seaSh ) * seaOnBeach( vSeaXZ );
-  diffuseColor.rgb = mix( seaShallows( diffuseColor.rgb, seaDepth, vSeaXZ ) * ( 1.0 - seaFace ), vec3( 0.82, 0.86, 0.86 ), seaFoamAmt );`,
+  vec3 seaBody = seaShallows( diffuseColor.rgb, seaDepth, vSeaXZ ) * ( 1.0 - seaFace );
+#ifdef USE_NORMALMAP
+  {
+    // On High the bed shows through the shallows (SEA_BED): the surface's ripples focus the sun into a net of bright
+    // lines on it, two drifting samples of the tile whose zero crossings are the lines (whole tiles a wrap of uFoamDrift).
+    vec2 bedA = vSeaXZ * ${n(SEA_BED.scale)} + uFoamDrift * 7.0;
+    vec2 bedB = mat2( 0.6, -0.8, 0.8, 0.6 ) * vSeaXZ * ${n(SEA_BED.scale * 1.37)} - uFoamDrift.yx * 6.0;
+    vec2 bedAx = dFdx( bedA );
+    vec2 bedAy = dFdy( bedA );
+    vec2 bedBx = dFdx( bedB );
+    vec2 bedBy = dFdy( bedB );
+    if ( uSeaNear > 0.5 && seaDepth > 0.0 && seaDepth < ${n(SEA_BED.depth)} ) {
+      float a = seaTileCubic( bedA, bedAx, bedAy ).x * 2.0 - 1.0;
+      float b = seaTileCubic( bedB, bedBx, bedBy ).y * 2.0 - 1.0;
+      float lines = pow( saturate( 1.0 - abs( a ) * ${n(SEA_BED.sharp)} ), 6.0 ) + pow( saturate( 1.0 - abs( b ) * ${n(SEA_BED.sharp)} ), 6.0 );
+      // Seen through less water the more of it there is, and blurred away as a pixel outgrows the lines.
+      float through = exp( - seaDepth * ${n(1 / SEA_BED.clear)} ) * smoothstep( 0.0, 0.04, seaDepth ) * ( 1.0 - smoothstep( 0.02, 0.06, seaPx ) );
+      seaBody *= 1.0 + through * ( ${n(SEA_BED.gain)} * lines - ${n(SEA_BED.shade)} );
+    }
+  }
+#endif
+  diffuseColor.rgb = mix( seaBody, vec3( 0.82, 0.86, 0.86 ), seaFoamAmt );`,
       )
+      .replace('#include <clearcoat_normal_fragment_begin>', '#ifdef USE_NORMALMAP\n#undef texture2D\n#define texture2D texture\n#endif\n#include <clearcoat_normal_fragment_begin>')
       .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= 1.0 + ${n(FOAM_SKY_LIFT)} * seaFoamAmt;\n#include <aomap_fragment>`)
       .replace(
         '#include <normal_fragment_begin>',
         `#include <normal_fragment_begin>
 #ifdef USE_NORMALMAP
   // Low-frequency samples of the ripple tile warp its UV (so its repeats never line up) and scale its strength.
-  vec2 seaWarp = ( texture2D( normalMap, vSeaXZ * ${n(RIPPLE_WARP.a)} + vec2( 0.21, 0.57 ) ).xy - 0.5 ) * ${n(RIPPLE_WARP.gainA)}
-    + ( texture2D( normalMap, vSeaXZ * ${n(RIPPLE_WARP.b)} + vec2( 0.63, 0.12 ) ).yx - 0.5 ) * ${n(RIPPLE_WARP.gainB)};
+  vec2 seaWarp = ( seaTileNear( vSeaXZ * ${n(RIPPLE_WARP.a)} + vec2( 0.21, 0.57 ), seaSlowCubic ).xy - 0.5 ) * ${n(RIPPLE_WARP.gainA)}
+    + ( seaTileNear( vSeaXZ * ${n(RIPPLE_WARP.b)} + vec2( 0.63, 0.12 ), seaSlowCubic ).yx - 0.5 ) * ${n(RIPPLE_WARP.gainB)};
   vec2 seaRippleUv = vNormalMapUv + seaWarp;
-  vec2 seaNormalScale = normalScale * ( 0.85 + 0.3 * smoothstep( 0.4, 0.6, texture2D( normalMap, vSeaXZ * ${n(RIPPLE_WARP.macro)} + vec2( 0.4, 0.9 ) ).x ) )
+  vec2 seaNormalScale = normalScale * ( 0.85 + 0.3 * smoothstep( 0.4, 0.6, seaTileNear( vSeaXZ * ${n(RIPPLE_WARP.macro)} + vec2( 0.4, 0.9 ), seaSlowCubic ).x ) )
     * ( ${n(RIPPLE_SEA_BASE)} + ${n(RIPPLE_SEA_GAIN)} * uSeaAmp );
   float seaKeptAB = ${kept(RIPPLE_AB_TILE)};
   vec2 seaNormalScaleAB = seaNormalScale * ${n(RIPPLE_AB_GAIN)} * seaKeptAB;
 #define vNormalMapUv seaRippleUv
 #define normalScale seaNormalScaleAB
+// The environment's two ripple samples (twoLayerRipples, the next step) read through seaTile too; three's texture2D
+// (WebGL 2's texture) is back for what follows.
+#undef texture2D
+#define texture2D( map, uv ) seaTile( uv )
 #endif`,
       )
       .replace(
@@ -1028,15 +1135,15 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
     // A third, finer ripple layer, turned and drifting its own way (uFoamDrift wraps at 1: whole tiles of this layer).
     float seaKeptC = ${kept(c.tile)};
     vec2 seaCuv = mat2( ${n(c.cos)}, ${n(-c.sin)}, ${n(c.sin)}, ${n(c.cos)} ) * seaRippleUv * ${n(cScale)} + uFoamDrift.yx * 3.0;
-    seaS += ( texture2D( normalMap, seaCuv ).xy * 2.0 - 1.0 ) * seaNormalScale * ${n(c.weight)} * seaKeptC;
+    seaS += ( seaTile( seaCuv ).xy * 2.0 - 1.0 ) * seaNormalScale * ${n(c.weight)} * seaKeptC;
     // A fourth layer at the first one's scale, turned the other way (uFoamDrift times a whole number wraps by whole tiles).
     float seaKeptD = ${kept(RIPPLE_A_TILE / d.scale)};
     vec2 seaDuv = mat2( ${n(d.cos)}, ${n(d.sin)}, ${n(-d.sin)}, ${n(d.cos)} ) * seaRippleUv * ${n(d.scale)} - uFoamDrift * 2.0 + vec2( 0.37, 0.71 );
-    seaS += ( texture2D( normalMap, seaDuv ).xy * 2.0 - 1.0 ) * seaNormalScale * ${n(d.weight)} * seaKeptD;
+    seaS += ( seaTile( seaDuv ).xy * 2.0 - 1.0 ) * seaNormalScale * ${n(d.weight)} * seaKeptD;
     // The fine capillary ripples, near the camera only.
     float seaKeptE = ${kept(e.tile)};
     vec2 seaEuv = mat2( ${n(e.cos)}, ${n(-e.sin)}, ${n(e.sin)}, ${n(e.cos)} ) * seaRippleUv * ${n(eScale)} + uFoamDrift * 5.0;
-    seaS += ( texture2D( normalMap, seaEuv ).xy * 2.0 - 1.0 ) * seaNormalScale * ${n(e.weight)} * seaKeptE;
+    seaS += ( seaTile( seaEuv ).xy * 2.0 - 1.0 ) * seaNormalScale * ${n(e.weight)} * seaKeptE;
     // A layer at normal scale s has a mean square slope of (WATER_TILT s)^2; the first two sum to one layer's.
     seaLost += ${n(WATER_TILT * WATER_TILT)} * seaNormalScale.x * seaNormalScale.x * (
       ${n(RIPPLE_AB_GAIN * RIPPLE_AB_GAIN)} * ( 1.0 - seaKeptAB * seaKeptAB ) + ${n(c.weight * c.weight)} * ( 1.0 - seaKeptC * seaKeptC )

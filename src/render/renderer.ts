@@ -21,6 +21,7 @@ import { damp } from '../core/math';
 import { CityView } from './city';
 import { CrowdView } from './crowd';
 import { Effects, flashSize, TYRE_SPRAY_SPEED, WADE_MIN } from './effects';
+import { swimRipples } from './foamRings';
 import { ThrowView } from './throwView';
 import { Environment } from './environment';
 import { FinishPass, rushAt } from './finishPass';
@@ -1236,6 +1237,7 @@ export class GameRenderer {
       // The campground's fire burns after dark: flames and smoke, and the shared fire light unless a molotov's fire has it.
       this.country.camp.sync(this.effects, dt, cam.position, this.time, this.throwView.fireLit);
       this.vehicleEffects(sim, dt);
+      swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position);
       this.activityFx.sync(sim, dt, this.effects, this.time);
       this.monorail.update(sim.time, lights);
       // Scoped, or riding AzuraLink (he waits out of sight at the far station), the player is not drawn.
