@@ -13,7 +13,10 @@ export type PedMode =
   | 'chase' // cops: run to the player
   | 'return' // cops: walk back to their car
   | 'stand' // mission characters waiting for something
-  | 'phone'; // a witness on the phone to the police (see witnesses.ts)
+  | 'phone' // a witness on the phone to the police (see witnesses.ts)
+  | 'sit' // on a bench, or on his way to one or back from it (streetLife.ts)
+  | 'chat' // stopped on the pavement with one or two others (streetLife.ts)
+  | 'browse'; // looking in a shop window (streetLife.ts)
 
 export interface PedBrain {
   mode: PedMode;
@@ -63,6 +66,17 @@ export interface PedBrain {
   dodge: number;
   dodgeX: number;
   dodgeZ: number;
+  /**
+   * Stopped somewhere on his walk (streetLife.ts, and waiting at a crossing): the step he is at, the bench (by
+   * StreetLife's index) and seat he has, the group he stands with, and the place he makes for and the way he faces there.
+   */
+  phase: number;
+  bench: number;
+  seat: number;
+  group: number;
+  spotX: number;
+  spotZ: number;
+  spotYaw: number;
 }
 
 export function makeBrain(mode: PedMode): PedBrain {
@@ -98,5 +112,12 @@ export function makeBrain(mode: PedMode): PedBrain {
     dodge: 0,
     dodgeX: 0,
     dodgeZ: 0,
+    phase: 0,
+    bench: -1,
+    seat: 0,
+    group: -1,
+    spotX: 0,
+    spotZ: 0,
+    spotYaw: 0,
   };
 }

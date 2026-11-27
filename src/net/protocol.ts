@@ -23,7 +23,7 @@ import { ProtocolError, Reader, Writer } from './wire';
 export { ProtocolError, Reader, Writer } from './wire';
 
 export const MAGIC = 0x47;
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 export const HEADER_BYTES = 3;
 
 export const MESSAGE_TYPES = ['hello', 'welcome', 'reject', 'input', 'snapshot', 'event', 'cmd', 'ping', 'pong', 'bye'] as const;
@@ -390,9 +390,10 @@ const characterStatus: Codec<CharacterStatus> = {
     w.f32(fin(c.health));
     w.f32(fin(c.armor));
     wBool(w, c.cower);
+    w.u8(clampInt(fin(c.sit) * 255, 0, 255));
   },
   r(r) {
-    return { state: rEnum(r, CHAR_STATES) as CharState, vehicle: r.varu(), seat: r.u8(), health: rFinite(r, r.f32), armor: rFinite(r, r.f32), cower: rBool(r) };
+    return { state: rEnum(r, CHAR_STATES) as CharState, vehicle: r.varu(), seat: r.u8(), health: rFinite(r, r.f32), armor: rFinite(r, r.f32), cower: rBool(r), sit: r.u8() / 255 };
   },
 };
 

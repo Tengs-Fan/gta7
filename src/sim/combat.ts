@@ -80,6 +80,14 @@ const WALK_LEAN = 0.1;
 const CROUCH_TOP = 0.685;
 const CROUCH_FWD = 0.2;
 const CROUCH_R = 0.24;
+/**
+ * Someone sitting on a bench (Character.sit over a half) is hit the same way, as one volume: up to SIT_TOP of his
+ * height (the crown of his drawn head, his hair, is at 0.81 of it), its axis SIT_FWD of his height ahead of his hips (his thighs and
+ * knees are out in front of them), SIT_R of his height wide.
+ */
+const SIT_TOP = 0.83;
+const SIT_FWD = 0.07;
+const SIT_R = 0.2;
 /** Rocket launch speed (m/s); a rocket self-destructs once it has flown the launcher's range. */
 const ROCKET_SPEED = 58;
 const ROCKET_LIFE = WEAPONS.rocket.range / ROCKET_SPEED;
@@ -210,11 +218,12 @@ function bodyOf(c: Character, crouch = false): typeof body {
   body.x = c.pos.x;
   body.z = c.pos.z;
   if (crouch) {
-    body.x += Math.sin(c.heading) * CROUCH_FWD * c.height;
-    body.z += Math.cos(c.heading) * CROUCH_FWD * c.height;
-    body.r = CROUCH_R * c.height;
+    const sat = c.sit > 0.5;
+    body.x += Math.sin(c.heading) * (sat ? SIT_FWD : CROUCH_FWD) * c.height;
+    body.z += Math.cos(c.heading) * (sat ? SIT_FWD : CROUCH_FWD) * c.height;
+    body.r = (sat ? SIT_R : CROUCH_R) * c.height;
     body.y0 = c.pos.y;
-    body.y1 = c.pos.y + CROUCH_TOP * c.height;
+    body.y1 = c.pos.y + (sat ? SIT_TOP : CROUCH_TOP) * c.height;
     return body;
   }
   const down = lying(c);
@@ -1264,8 +1273,9 @@ export class CombatSystem {
     return this.sim.slotOf(c) ?? this.sim.players[0]!;
   }
 
-  /** A cowering civilian crouched as CrowdView draws him (hit by CROUCH_TOP's volume). */
+  /** A cowering civilian crouched as CrowdView draws him (hit by CROUCH_TOP's volume), or someone on a bench (SIT_TOP's). */
   private crouched(c: Character): boolean {
+    if (c.sit > 0.5 && c.state === 'normal') return true;
     return cowerCrouched(c, this.sim.nearestPlayer(c.pos.x, c.pos.z).character);
   }
 

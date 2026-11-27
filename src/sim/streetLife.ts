@@ -1,0 +1,807 @@
+// What people on the pavements do besides walk: sit on the benches, stand together in twos and threes, and look in the
+// shop windows (PedSystem hands them over to it; waiting at a crossing stays in peds.ts).
+//
+// Nothing here draws from the simulation's random stream: who stops, where and for how long comes from a hash of
+// his id, the place and the time, so the stream runs as it did wherever nobody stops (the seated people it spawns take
+// their looks from a generator of its own). Nothing starts while a clock runs (TrafficSystem.onTheClock), and the
+// people in one finish it and walk on as one starts: the street runs, the fares and the timed missions are tuned on
+// pavements of people who only walk.
+
+import { clamp, lerp, moveAngleTowards, pointSegDist, smoothstep } from '../core/math';
+import { Rng } from '../core/rng';
+import { hashInts, type District } from '../world/layout';
+import type { StaticCollider } from '../world/colliders';
+import { randomAppearance } from './appearance';
+import { makeBrain, type PedBrain } from './brains';
+import type { Character } from './entities';
+import { SKELETON } from './pose';
+import type { Sim } from './sim';
+
+/**
+ * Where someone sits on a bench, in the bench's frame (+x along it, +y up, +z out of the seat; the prop's `rot` turns
+ * +z to (sin rot, cos rot)). The renderer's bench (render/furniture.ts BENCH_SEAT) has its seat's top 0.4625 m up and
+ * its slats from z -0.205 to 0.145: the hip joints sit a thigh's half thickness over the slats, a little ahead of their
+ * middle, and the soles rest on the ground a shin ahead of the seat's front edge. Two sit side by side, at `seats`.
+ */
+export const BENCH_SIT = {
+  hipY: 0.54,
+  hipZ: 0.03,
+  seats: [-0.42, 0.42] as readonly number[],
+  /** The soles: this far either side of the hips' centre and this far out from the bench. */
+  footX: 0.13,
+  footZ: 0.4,
+  /** The hands rest on the thighs, this far apart, up and out from the bench. */
+  handX: 0.13,
+  handY: 0.6,
+  handZ: 0.18,
+  /** He sits up, a little forward over his knees. */
+  recline: -0.06,
+} as const;
+
+/** How long (s) sitting down and getting up take; getting up to run from something, RISE_FAST. */
+export const SIT_DOWN = 0.9;
+export const SIT_UP = 0.7;
+export const RISE_FAST = 0.35;
+
+type P3 = { x: number; y: number; z: number };
+
+/** A sitter's pose in his own frame (origin c.pos, +z his heading), for CrowdView to draw as it draws a rider. */
+export interface SitPose {
+  hip: P3;
+  recline: number;
+  hands: [P3, P3];
+  feet: [P3, P3];
+}
+
+export function makeSitPose(): SitPose {
+  return { hip: { x: 0, y: 0, z: 0 }, recline: 0, hands: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }], feet: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }] };
+}
+
+/**
+ * The pose of someone `sit` of the way down onto a bench (0 standing at its front, 1 seated), `scale` his height: his
+ * position goes from the stand point to the seat as he sits, so his hips stay over it while they sink to the seat, his
+ * feet stay on the ground and come out ahead of him, and his hands come in from his sides to his thighs.
+ */
+export function sitPose(sit: number, scale: number, out: SitPose = makeSitPose()): SitPose {
+  const k = smoothstep(0, 1, sit);
+  out.hip.x = 0;
+  out.hip.y = lerp(SKELETON.hipY * scale, BENCH_SIT.hipY, k);
+  out.hip.z = 0;
+  out.recline = BENCH_SIT.recline * k;
+  const fz = (BENCH_SIT.footZ - BENCH_SIT.hipZ) * k;
+  const hz = (BENCH_SIT.handZ - BENCH_SIT.hipZ) * k;
+  const hy = lerp(SKELETON.hipY * scale - 0.03, BENCH_SIT.handY, k);
+  for (const side of [0, 1] as const) {
+    const sd = side === 0 ? 1 : -1;
+    const f = out.feet[side];
+    f.x = sd * lerp(0.11 * scale, BENCH_SIT.footX, k);
+    f.y = 0;
+    f.z = fz;
+    const h = out.hands[side];
+    h.x = sd * lerp(0.27 * scale, BENCH_SIT.handX, k);
+    h.y = hy;
+    h.z = hz;
+  }
+  return out;
+}
+
+/** A bench people can sit on, in the world: its prop, frame, the stand point in front of its seats and its way in. */
+interface Bench {
+  prop: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Out of the seat (sin rot, cos rot) and along it to +x (cos rot, -sin rot). */
+  fx: number;
+  fz: number;
+  ax: number;
+  az: number;
+  /** How far out (local z) a sitter stands before he sits and after he gets up: clear of its collider at both seats. */
+  stand: number;
+  district: District;
+  collider: StaticCollider | null;
+  /** The walking edge it is reached from, and the point on it nearest the stand point. */
+  edgeA: number;
+  edgeB: number;
+  leaveX: number;
+  leaveZ: number;
+  seats: Array<Character | null>;
+}
+
+/** A place on the pavement in front of a shop window, facing it. */
+interface WindowSpot {
+  x: number;
+  z: number;
+  yaw: number;
+  district: District;
+  /** Who stands there, if anyone. */
+  by: Character | null;
+}
+
+/** Two or three people stopped together on the pavement. */
+interface Group {
+  id: number;
+  members: Character[];
+  until: number;
+  /** By when every member must have got to his place, or they go on their way. */
+  gather: number;
+}
+
+const SALT_SIT = 0x5eed01;
+const SALT_CHAT = 0x5eed02;
+const SALT_SHOP = 0x5eed03;
+const SALT_WANT = 0x5eed04;
+const SALT_LIFE = 0x5eed05;
+
+/** A hash of a few integers as a fraction in [0, 1). */
+function hash01(...xs: number[]): number {
+  return (hashInts(...xs) >>> 0) / 4294967296;
+}
+
+/** How many seats a bench wants filled changes every BENCH_SLOT s (by a hash of the bench and the slot). */
+const BENCH_SLOT = 150;
+/** Of the passers-by on a bench's stretch with a seat it wants filled, this share sit down. */
+const SIT_TAKE = 0.8;
+/** Sitting (s): from SIT_MIN to SIT_MAX, in a park or on the front up to SIT_LONG more. */
+const SIT_MIN = 30;
+const SIT_MAX = 100;
+const SIT_LONG = 60;
+/** A bench further than this (m) from its walking edge is in a park or a square: people walk in to it across the grass. */
+const BENCH_NEAR = 3;
+/** Rain heavier than this sends people from the benches and keeps them off. */
+const RAIN = 0.2;
+/** The seated people streamed in at benches out of view, between these distances (m) from a player. */
+const SEAT_SPAWN_NEAR = 25;
+const SEAT_SPAWN_FAR = 95;
+
+/** Standing together: how long (s), and how near (m) the others must be to the one who stops. */
+const CHAT_MIN = 20;
+const CHAT_MAX = 60;
+const CHAT_REACH = 7;
+/** The group stands this far (m) off the walking line to the building's side; the walkers keep within 0.6 m of it. */
+const CHAT_OFF = 1.3;
+/** Looking in a window (s), and the window spots' spacing (m) along a shop front. */
+const SHOP_MIN = 5;
+const SHOP_MAX = 15;
+const SHOP_STEP = 5;
+/**
+ * A window spot is this far (m) out from the shop front, and no further than SHOP_LINE m from the walking line (most
+ * shop fronts stand 2 to 6 m back from it, over the pavement and a forecourt), with the way over to it open.
+ */
+const SHOP_OUT = 0.75;
+const SHOP_LINE = 6.5;
+
+/** How busy the benches are: the share of benches wanted occupied by district, at the height of the day. */
+const BENCH_SHARE: Record<District, number> = {
+  park: 0.75, beachfront: 0.6, midtown: 0.6, downtown: 0.6, hillcrest: 0.4, westside: 0.45, southgate: 0.4, docks: 0.2, country: 0.4,
+};
+/** How readily someone stops to talk, and to look in a window, by district (per stretch of pavement walked). */
+const CHAT_RATE: Record<District, number> = {
+  park: 0.25, beachfront: 0.25, midtown: 0.3, downtown: 0.25, hillcrest: 0.15, westside: 0.25, southgate: 0.25, docks: 0.1, country: 0.15,
+};
+const SHOP_RATE: Record<District, number> = {
+  park: 0, beachfront: 0.3, midtown: 0.4, downtown: 0.3, hillcrest: 0.2, westside: 0.3, southgate: 0.3, docks: 0, country: 0.2,
+};
+
+/**
+ * The day's rhythm, 0..1: the offices' districts busiest at lunch, the parks and the front in the afternoon and the
+ * evening, all of them quiet at night.
+ */
+function dayShare(h: number, d: District): number {
+  const leisure = d === 'park' || d === 'beachfront';
+  if (h < 6) return 0.03;
+  if (h < 8) return 0.25;
+  if (h < 11) return 0.6;
+  if (h < 14) return leisure ? 0.8 : 1;
+  if (h < 17) return leisure ? 1 : 0.7;
+  if (h < 20) return leisure ? 0.9 : 0.5;
+  if (h < 22) return 0.35;
+  return 0.12;
+}
+
+/** Shops are open from eight to nine. */
+function shopsOpen(h: number): boolean {
+  return h >= 8 && h < 21;
+}
+
+export class StreetLife {
+  private readonly benches: Bench[] = [];
+  /** Benches by the walking edge they are reached from (both ways: a * N + b and b * N + a). */
+  private readonly benchesByEdge = new Map<number, Bench[]>();
+  private readonly windows: WindowSpot[] = [];
+  private readonly windowsByEdge = new Map<number, WindowSpot[]>();
+  private readonly groups = new Map<number, Group>();
+  private nextGroup = 1;
+  /** Looks and pockets of the seated people streamed in at benches (not the simulation's stream: see the top). */
+  private readonly rng: Rng;
+  /** Where the next look for a bench to stream someone in at starts, so no bench is always first. */
+  private turn = 0;
+
+  constructor(private readonly sim: Sim) {
+    this.rng = new Rng(hashInts(sim.seed, SALT_LIFE));
+    this.findBenches();
+    this.findWindows();
+    sim.events.on('propBroken', (e) => {
+      for (const b of this.benches) {
+        if (b.prop !== e.index) continue;
+        for (const c of b.seats) if (c && this.holds(c, b)) this.sim.peds.flee(c, b.x, b.z, null);
+      }
+    });
+  }
+
+  private edgeKey(a: number, b: number): number {
+    return a * this.sim.world.walk.nodes.length + b;
+  }
+
+  // ---------------------------------------------------------------------------
+  // The places
+
+  private findBenches(): void {
+    const world = this.sim.world;
+    const walk = world.walk;
+    const props = world.layout.props;
+    const colliders = new Map<number, StaticCollider>();
+    for (const col of world.grid.colliders) if (col.propIndex >= 0 && col.tag === 'bench') colliders.set(col.propIndex, col);
+    props.forEach((p, i) => {
+      if (p.kind !== 'bench') return;
+      const fx = Math.sin(p.rot);
+      const fz = Math.cos(p.rot);
+      const ax = Math.cos(p.rot);
+      const az = -Math.sin(p.rot);
+      // The stand point: the nearest out from the seat that is clear at both seats, on dry level ground off the road.
+      let stand = -1;
+      for (let k = 0.7; k <= 1.3 + 1e-6 && stand < 0; k += 0.05) {
+        let ok = true;
+        for (const sx of BENCH_SIT.seats) {
+          const x = p.x + ax * sx + fx * k;
+          const z = p.z + az * sx + fz * k;
+          if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z) || Math.abs(world.groundHeight(x, z) - p.y) > 0.2) ok = false;
+        }
+        if (ok) stand = k;
+      }
+      if (stand < 0) return;
+      const sx = p.x + fx * stand;
+      const sz = p.z + fz * stand;
+      let best = Infinity;
+      let ea = -1;
+      let eb = -1;
+      for (const [a, b] of walk.walkEdges) {
+        const na = walk.nodes[a]!;
+        const nb = walk.nodes[b]!;
+        const d = pointSegDist(sx, sz, na.x, na.z, nb.x, nb.z);
+        if (d < best) {
+          best = d;
+          ea = a;
+          eb = b;
+        }
+      }
+      if (ea < 0) return;
+      const na = walk.nodes[ea]!;
+      const nb = walk.nodes[eb]!;
+      const ex = nb.x - na.x;
+      const ez = nb.z - na.z;
+      const t = clamp(((sx - na.x) * ex + (sz - na.z) * ez) / (ex * ex + ez * ez || 1), 0, 1);
+      const lx = na.x + ex * t;
+      const lz = na.z + ez * t;
+      // In a park or a square the way in from the walk must be open all the way.
+      if (!this.open(lx, lz, sx, sz)) return;
+      const district = world.districtAt(p.x, p.z);
+      const bench: Bench = {
+        prop: i, x: p.x, y: p.y, z: p.z, fx, fz, ax, az, stand,
+        district: district === 'beach' || district === 'sea' ? 'beachfront' : district,
+        collider: colliders.get(i) ?? null,
+        edgeA: ea, edgeB: eb, leaveX: lx, leaveZ: lz, seats: BENCH_SIT.seats.map(() => null),
+      };
+      this.benches.push(bench);
+      for (const key of [this.edgeKey(ea, eb), this.edgeKey(eb, ea)]) {
+        const list = this.benchesByEdge.get(key);
+        if (list) list.push(bench);
+        else this.benchesByEdge.set(key, [bench]);
+      }
+    });
+  }
+
+  private findWindows(): void {
+    const world = this.sim.world;
+    const walk = world.walk;
+    for (const bd of world.layout.buildings) {
+      if (bd.ground !== 'shops') continue;
+      const t = bd.tiers[0];
+      if (!t) continue;
+      for (const side of bd.groundSides) {
+        // The front's ends and its outward normal.
+        const [x0, z0, x1, z1, nx, nz] =
+          side === 'S' ? [t.minX, t.maxZ, t.maxX, t.maxZ, 0, 1]
+          : side === 'N' ? [t.minX, t.minZ, t.maxX, t.minZ, 0, -1]
+          : side === 'E' ? [t.maxX, t.minZ, t.maxX, t.maxZ, 1, 0]
+          : [t.minX, t.minZ, t.minX, t.maxZ, -1, 0];
+        const len = Math.hypot(x1 - x0, z1 - z0);
+        for (let s = 2.5; s <= len - 2.5; s += SHOP_STEP) {
+          const x = x0 + ((x1 - x0) * s) / len + nx * SHOP_OUT;
+          const z = z0 + ((z1 - z0) * s) / len + nz * SHOP_OUT;
+          if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) continue;
+          let best = Infinity;
+          let ea = -1;
+          let eb = -1;
+          for (const [a, b] of walk.walkEdges) {
+            const na = walk.nodes[a]!;
+            const nb = walk.nodes[b]!;
+            const d = pointSegDist(x, z, na.x, na.z, nb.x, nb.z);
+            if (d < best) {
+              best = d;
+              ea = a;
+              eb = b;
+            }
+          }
+          if (ea < 0 || best > SHOP_LINE) continue;
+          const na = walk.nodes[ea]!;
+          const nb = walk.nodes[eb]!;
+          const ex = nb.x - na.x;
+          const ez = nb.z - na.z;
+          const t = clamp(((x - na.x) * ex + (z - na.z) * ez) / (ex * ex + ez * ez || 1), 0, 1);
+          if (!this.open(na.x + ex * t, na.z + ez * t, x, z)) continue;
+          const district = world.districtAt(x, z);
+          const spot: WindowSpot = { x, z, yaw: Math.atan2(-nx, -nz), district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null };
+          this.windows.push(spot);
+          for (const key of [this.edgeKey(ea, eb), this.edgeKey(eb, ea)]) {
+            const list = this.windowsByEdge.get(key);
+            if (list) list.push(spot);
+            else this.windowsByEdge.set(key, [spot]);
+          }
+        }
+      }
+    }
+  }
+
+  /** Whether someone can walk straight from (x0, z0) to (x1, z1): clear of everything solid, the road and the sea. */
+  private open(x0: number, z0: number, x1: number, z1: number): boolean {
+    const world = this.sim.world;
+    const d = Math.hypot(x1 - x0, z1 - z0);
+    for (let s = 0.5; s < d; s += 0.5) {
+      const x = x0 + ((x1 - x0) * s) / d;
+      const z = z0 + ((z1 - z0) * s) / d;
+      if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z) || world.waterDepth(x, z) > -0.2) return false;
+    }
+    return true;
+  }
+
+  /** How many benches and window spots there are (tests). */
+  get counts(): { benches: number; parkBenches: number; windows: number } {
+    return { benches: this.benches.length, parkBenches: this.benches.filter((b) => !this.benchesByEdge.has(this.edgeKey(b.edgeA, b.edgeB))).length, windows: this.windows.length };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Who
+
+  /** Someone just out walking: a civilian of the streets' own, with no business in hand. */
+  eligible(c: Character, b: PedBrain): boolean {
+    return c.owner === 'ped' && c.role === 'civilian' && !c.persistent && c.missionTag === '' && !b.angryCar && !b.hostile && c.hailTimer === 0 && c.phoneTimer === 0 && c.state === 'normal' && b.dodge === 0;
+  }
+
+  private get raining(): boolean {
+    return this.sim.weather.state.rain > RAIN;
+  }
+
+  /**
+   * Someone walking has just set off down the edge b.fromNode to b.toNode: he may stop on it to sit on its bench, to
+   * talk to someone near him or to look in a shop window (in that order). True if he did.
+   */
+  choose(c: Character, b: PedBrain): boolean {
+    if (!this.eligible(c, b)) return false;
+    const sim = this.sim;
+    const h = sim.clock.hours;
+    const slot = Math.floor(sim.time / BENCH_SLOT);
+    const key = this.edgeKey(b.fromNode, b.toNode);
+    if (!this.raining) {
+      for (const bench of this.benchesByEdge.get(key) ?? []) {
+        const free = this.freeSeat(bench);
+        if (free < 0 || this.taken(bench) >= this.want(bench)) continue;
+        if (hash01(sim.seed, SALT_SIT, c.id, bench.prop, slot) >= SIT_TAKE) continue;
+        this.startSit(c, b, bench, free, 0);
+        return true;
+      }
+    }
+    const district = this.districtOf(c);
+    if (hash01(sim.seed, SALT_CHAT, c.id, b.fromNode, Math.floor(sim.time / 30)) < CHAT_RATE[district] * dayShare(h, district) && this.startGroup(c, b)) return true;
+    if (shopsOpen(h) && hash01(sim.seed, SALT_SHOP, c.id, b.fromNode, Math.floor(sim.time / 30)) < SHOP_RATE[district]) {
+      const spots = this.windowsByEdge.get(key);
+      if (spots) {
+        const walk = sim.world.walk;
+        const from = walk.nodes[b.fromNode]!;
+        const to = walk.nodes[b.toNode]!;
+        const ex = to.x - from.x;
+        const ez = to.z - from.z;
+        const el = Math.hypot(ex, ez) || 1;
+        const pick = Math.floor(hash01(sim.seed, SALT_SHOP, c.id, b.toNode) * spots.length);
+        for (let k = 0; k < spots.length; k++) {
+          const s = spots[(pick + k) % spots.length]!;
+          const along = ((s.x - from.x) * ex + (s.z - from.z) * ez) / el;
+          if (along < 3 || along > el - 3 || (s.by && this.browsing(s.by, s))) continue;
+          s.by = c;
+          b.mode = 'browse';
+          b.spotX = s.x;
+          b.spotZ = s.z;
+          b.spotYaw = s.yaw;
+          b.phase = 0;
+          b.modeTimer = lerp(SHOP_MIN, SHOP_MAX, hash01(sim.seed, SALT_SHOP, c.id, 1));
+          b.waitTimer = 0;
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private steer(c: Character, x: number, z: number, speed: number, dt: number): number {
+    return this.sim.peds.steerTo(c, x, z, speed, dt);
+  }
+
+  private districtOf(c: Character): District {
+    const d = this.sim.world.districtAt(c.pos.x, c.pos.z);
+    return d === 'beach' || d === 'sea' ? 'beachfront' : d;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Benches
+
+  /** How many of `bench`'s seats are wanted filled now: by the hour, the district and a hash of the bench and the time. */
+  private want(bench: Bench): number {
+    const sim = this.sim;
+    if (this.raining || bench.collider?.broken) return 0;
+    const slot = Math.floor(sim.time / BENCH_SLOT);
+    const share = BENCH_SHARE[bench.district] * dayShare(sim.clock.hours, bench.district);
+    if (hash01(sim.seed, SALT_WANT, bench.prop, slot) >= share) return 0;
+    return hash01(sim.seed, SALT_WANT, bench.prop, slot, 2) < 0.45 ? 2 : 1;
+  }
+
+  /** Whether `c` still has a seat on `bench` (on his way to it, on it, or getting up off it). */
+  private holds(c: Character, bench: Bench): boolean {
+    const b = c.brain;
+    if (c.removed || !c.alive || !b || this.benches[b.bench] !== bench) return false;
+    return b.mode === 'sit' || c.sit > 0;
+  }
+
+  private taken(bench: Bench): number {
+    let n = 0;
+    for (let i = 0; i < bench.seats.length; i++) {
+      const c = bench.seats[i];
+      if (c && this.holds(c, bench) && c.brain!.seat === i) n++;
+      else bench.seats[i] = null;
+    }
+    return n;
+  }
+
+  /** A free seat on `bench` (by its index), or -1. */
+  private freeSeat(bench: Bench): number {
+    this.taken(bench);
+    const free: number[] = [];
+    bench.seats.forEach((c, i) => {
+      if (!c) free.push(i);
+    });
+    if (free.length === 0) return -1;
+    // Alone on it, he takes one end or the other (by the bench); the second takes the other.
+    return free.length === 1 ? free[0]! : free[hashInts(bench.prop) & 1]!;
+  }
+
+  private startSit(c: Character, b: PedBrain, bench: Bench, seat: number, phase: number): void {
+    const sim = this.sim;
+    bench.seats[seat] = c;
+    b.mode = 'sit';
+    b.bench = this.benches.indexOf(bench);
+    b.seat = seat;
+    b.phase = phase;
+    b.waitTimer = 0;
+    const long = bench.district === 'park' || bench.district === 'beachfront' ? SIT_LONG : 0;
+    b.modeTimer = lerp(SIT_MIN, SIT_MAX + long, hash01(sim.seed, SALT_SIT, c.id, bench.prop));
+  }
+
+  /** The point on the ground under a sitter's hips on `seat` of `bench` (`out` 1: the stand point in front of it). */
+  private seatPoint(bench: Bench, seat: number, out: number): { x: number; z: number } {
+    const sx = BENCH_SIT.seats[seat]!;
+    const k = lerp(BENCH_SIT.hipZ, bench.stand, out);
+    return { x: bench.x + bench.ax * sx + bench.fx * k, z: bench.z + bench.az * sx + bench.fz * k };
+  }
+
+  /** Down onto or up off his seat to `sit`, placed between the stand point and the seat, facing out of it. */
+  private place(c: Character, bench: Bench, seat: number, sit: number): void {
+    const p = this.seatPoint(bench, seat, 1 - smoothstep(0, 1, sit));
+    c.pos.x = p.x;
+    c.pos.z = p.z;
+    c.vel.x = 0;
+    c.vel.z = 0;
+    c.moveSpeed = 0;
+    c.sit = sit;
+    c.seatProp = sit > 0 ? bench.prop : -1;
+  }
+
+  /**
+   * Someone with a seat on a bench (mode 'sit'). Phases: 0 to the walk's point nearest the bench, 1 to the stand point
+   * in front of his seat, 2 turning and sitting down, 3 seated, 4 getting up, 5 back to the walk.
+   */
+  sit(c: Character, b: PedBrain, dt: number): void {
+    const sim = this.sim;
+    const bench = this.benches[b.bench];
+    if (!bench) {
+      b.mode = 'wander';
+      return;
+    }
+    const clock = sim.traffic.onTheClock;
+    const leave = clock || this.raining || !!bench.collider?.broken;
+    const walkSpeed = 1.45 * b.speedMul;
+    switch (b.phase) {
+      case 0: {
+        if (leave) return this.walkOn(c, b);
+        const s = this.seatPoint(bench, b.seat, 1);
+        // On the pavement's own benches the stand point is beside the walk: straight to it.
+        if (Math.hypot(s.x - bench.leaveX, s.z - bench.leaveZ) <= BENCH_NEAR || this.steer(c, bench.leaveX, bench.leaveZ, walkSpeed, dt) < 0.6) b.phase = 1;
+        break;
+      }
+      case 1: {
+        if (leave) return this.walkOn(c, b);
+        const s = this.seatPoint(bench, b.seat, 1);
+        b.waitTimer += dt;
+        const d = this.steer(c, s.x, s.z, d2speed(Math.hypot(s.x - c.pos.x, s.z - c.pos.z), walkSpeed), dt);
+        if (d < 0.2) {
+          b.phase = 2;
+          c.moveSpeed = 0;
+        } else if (b.waitTimer > 40) this.walkOn(c, b);
+        break;
+      }
+      case 2: {
+        const yaw = Math.atan2(bench.fx, bench.fz);
+        c.heading = moveAngleTowards(c.heading, yaw, 5 * dt);
+        if (leave) {
+          b.phase = 4;
+          break;
+        }
+        const turned = Math.abs(Math.atan2(Math.sin(c.heading - yaw), Math.cos(c.heading - yaw))) < 0.25;
+        this.place(c, bench, b.seat, turned ? Math.min(1, c.sit + dt / SIT_DOWN) : c.sit);
+        if (c.sit >= 1) b.phase = 3;
+        break;
+      }
+      case 3: {
+        const s = this.seatPoint(bench, b.seat, 0);
+        // Pushed off his seat (a car nudging the bench): he is up at once and on his way.
+        if (Math.hypot(s.x - c.pos.x, s.z - c.pos.z) > 0.3) {
+          c.sit = 0;
+          c.seatProp = -1;
+          return this.walkOn(c, b);
+        }
+        c.heading = Math.atan2(bench.fx, bench.fz);
+        this.place(c, bench, b.seat, 1);
+        b.modeTimer -= dt;
+        if (b.modeTimer <= 0 || leave) b.phase = 4;
+        break;
+      }
+      case 4: {
+        this.place(c, bench, b.seat, Math.max(0, c.sit - dt / SIT_UP));
+        if (c.sit <= 0) b.phase = 5;
+        break;
+      }
+      default: {
+        // Back to the walk, then on along it the way he was going.
+        const s = this.seatPoint(bench, b.seat, 1);
+        if (Math.hypot(s.x - bench.leaveX, s.z - bench.leaveZ) <= BENCH_NEAR || this.steer(c, bench.leaveX, bench.leaveZ, walkSpeed, dt) < 0.6) this.walkOn(c, b);
+        break;
+      }
+    }
+  }
+
+  /**
+   * A sitter whose mode something else has changed (he flees, fights, phones the police, a cop's arrest): he gets up
+   * quickly first, and is left to it once he is up. True while he is still getting up.
+   */
+  rise(c: Character, b: PedBrain, dt: number): boolean {
+    const bench = this.benches[b.bench];
+    if (!bench || c.state !== 'normal') {
+      c.sit = 0;
+      c.seatProp = -1;
+      return false;
+    }
+    this.place(c, bench, b.seat, Math.max(0, c.sit - dt / RISE_FAST));
+    return c.sit > 0;
+  }
+
+  /** Done with whatever he stopped for: on along his edge. */
+  private walkOn(c: Character, b: PedBrain): void {
+    b.mode = 'wander';
+    b.phase = 0;
+    b.waitTimer = 0;
+    c.moveSpeed = 0;
+  }
+
+  /**
+   * Streams one seated person in at a bench that wants one, `near` to SEAT_SPAWN_FAR m from a player and out of every
+   * player's view (in it too while the streets fill as he arrives, `inView`): the parks' and squares' benches are tens
+   * of metres from any walk, and nobody would walk in to sit on them. True if it did.
+   */
+  spawnSeated(near = SEAT_SPAWN_NEAR, inView = false): boolean {
+    const sim = this.sim;
+    if (sim.traffic.onTheClock || this.raining || this.benches.length === 0) return false;
+    const n = this.benches.length;
+    for (let k = 0; k < n; k++) {
+      const bench = this.benches[(this.turn + k) % n]!;
+      const d = sim.distToPlayer(bench.x, bench.z);
+      if (d > SEAT_SPAWN_FAR || d < near) continue;
+      if (this.taken(bench) >= this.want(bench)) continue;
+      const seat = this.freeSeat(bench);
+      if (seat < 0) continue;
+      const s = this.seatPoint(bench, seat, 0);
+      if (!inView && sim.isVisible(s.x, bench.y + 0.6, s.z)) continue;
+      this.turn = (this.turn + k + 1) % n;
+      const c = sim.spawnCharacter('civilian', s.x, s.z, randomAppearance(this.rng, 'civilian'));
+      c.owner = 'ped';
+      c.cash = this.rng.int(4, 60);
+      const b = makeBrain('sit');
+      b.fromNode = bench.edgeA;
+      b.toNode = this.rng.chance(0.5) ? bench.edgeA : bench.edgeB;
+      b.speedMul = this.rng.range(0.85, 1.15);
+      b.lateral = this.rng.range(-0.4, 0.6);
+      b.brave = this.rng.chance(0.12);
+      b.accuracy = 0.2;
+      c.brain = b;
+      this.startSit(c, b, bench, seat, 3);
+      // Some way into his sit already.
+      b.modeTimer *= this.rng.range(0.3, 1);
+      c.heading = Math.atan2(bench.fx, bench.fz);
+      this.place(c, bench, seat, 1);
+      return true;
+    }
+    return false;
+  }
+
+  /** The car coming at `c` on his bench: whether he is sat on one (and so gets up to run rather than dash). */
+  seated(c: Character): boolean {
+    return c.brain?.mode === 'sit' && c.sit > 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Standing together
+
+  /** `c` stops just along his new edge and one or two others near him join him there. True if they did. */
+  private startGroup(c: Character, b: PedBrain): boolean {
+    const sim = this.sim;
+    const world = sim.world;
+    const walk = world.walk;
+    const from = walk.nodes[b.fromNode]!;
+    const to = walk.nodes[b.toNode]!;
+    const ex = to.x - from.x;
+    const ez = to.z - from.z;
+    const el = Math.hypot(ex, ez);
+    if (el < 12) return false;
+    const ux = ex / el;
+    const uz = ez / el;
+    // Out of the way: off the walking line on the side away from the road, a few metres past the corner.
+    const lx = from.x + ux * 4;
+    const lz = from.z + uz * 4;
+    let nx = -uz;
+    let nz = ux;
+    if (world.isOnRoad(lx + nx * 2.6, lz + nz * 2.6)) {
+      nx = -nx;
+      nz = -nz;
+    }
+    if (world.isOnRoad(lx + nx * 2.6, lz + nz * 2.6)) return false;
+    const others: Array<{ o: Character; d: number }> = [];
+    for (const o of sim.characters) {
+      if (o === c || !o.brain || o.brain.mode !== 'wander' || !this.eligible(o, o.brain)) continue;
+      // Not someone out on a crossing.
+      if (walk.edge(o.brain.fromNode, o.brain.toNode)?.crosswalk || world.isOnRoad(o.pos.x, o.pos.z)) continue;
+      const d = Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z);
+      if (d < CHAT_REACH) others.push({ o, d });
+    }
+    if (others.length === 0) return false;
+    others.sort((p, q) => p.d - q.d || p.o.id - q.o.id);
+    const three = others.length > 1 && hash01(sim.seed, SALT_CHAT, c.id, 3) < 0.35;
+    const spots = three
+      ? [[0.55, CHAT_OFF - 0.25], [-0.55, CHAT_OFF - 0.25], [0, CHAT_OFF + 0.4]]
+      : [[0.5, CHAT_OFF], [-0.5, CHAT_OFF]];
+    const at = spots.map(([a, o]) => ({ x: lx + ux * a! + nx * o!, z: lz + uz * a! + nz * o! }));
+    for (const p of at) {
+      if (!world.isFree(p.x, p.z, 0.4) || world.isOnRoad(p.x, p.z) || Math.abs(world.groundHeight(p.x, p.z) - c.pos.y) > 0.2) return false;
+      // Nobody else stopped there already: a bench's sitters, a group, someone at a window.
+      for (const o of sim.characters) {
+        const m = o.brain?.mode;
+        if ((m === 'sit' || m === 'chat' || m === 'browse') && Math.hypot(o.pos.x - p.x, o.pos.z - p.z) < 1.6) return false;
+      }
+    }
+    const members = [c, ...others.slice(0, at.length - 1).map((e) => e.o)];
+    const cx = at.reduce((s, p) => s + p.x, 0) / at.length;
+    const cz = at.reduce((s, p) => s + p.z, 0) / at.length;
+    const g: Group = { id: this.nextGroup++, members, until: sim.time + lerp(CHAT_MIN, CHAT_MAX, hash01(sim.seed, SALT_CHAT, c.id, 4)), gather: sim.time + 12 };
+    this.groups.set(g.id, g);
+    members.forEach((m, i) => {
+      const mb = m.brain!;
+      mb.mode = 'chat';
+      mb.group = g.id;
+      mb.spotX = at[i]!.x;
+      mb.spotZ = at[i]!.z;
+      mb.spotYaw = Math.atan2(cx - at[i]!.x, cz - at[i]!.z);
+      mb.phase = 0;
+    });
+    return true;
+  }
+
+  /** Lets go of the groups whose members have all gone their ways (or out of the streets). */
+  sweep(): void {
+    for (const [id, g] of this.groups) if (!g.members.some((m) => !m.removed && m.brain?.mode === 'chat' && m.brain.group === id)) this.groups.delete(id);
+  }
+
+  /** Whether `g` still stands: every member still with it, on his feet, nobody shoving through or dodging a car. */
+  private intact(g: Group): boolean {
+    const sim = this.sim;
+    if (sim.traffic.onTheClock || sim.time > g.until) return false;
+    for (const m of g.members) {
+      const b = m.brain;
+      if (m.removed || m.state !== 'normal' || !b || b.mode !== 'chat' || b.group !== g.id || b.dodge !== 0) return false;
+      for (const s of sim.players) {
+        const p = s.character;
+        if (s.parked || p.state !== 'normal') continue;
+        if (Math.hypot(p.pos.x - m.pos.x, p.pos.z - m.pos.z) < p.radius + m.radius + 0.15 && p.speed > 0.8) return false;
+      }
+    }
+    if (sim.time > g.gather) {
+      for (const m of g.members) if (m.brain!.phase === 0) return false;
+    }
+    return true;
+  }
+
+  /** One of a group (mode 'chat'): to his place, then facing the others; the group parts as one. */
+  chat(c: Character, b: PedBrain, dt: number): void {
+    const g = this.groups.get(b.group);
+    if (!g || !this.intact(g)) {
+      if (g) {
+        this.groups.delete(g.id);
+        for (const m of g.members) if (m.brain && m.brain.mode === 'chat' && m.brain.group === g.id) this.walkOn(m, m.brain);
+      }
+      if (b.mode === 'chat') this.walkOn(c, b);
+      return;
+    }
+    const d = Math.hypot(b.spotX - c.pos.x, b.spotZ - c.pos.z);
+    if (d > (b.phase === 0 ? 0.2 : 0.45)) {
+      this.steer(c, b.spotX, b.spotZ, d2speed(d, 1.45 * b.speedMul), dt);
+      return;
+    }
+    b.phase = 1;
+    c.moveSpeed = 0;
+    // Facing the others where they stand.
+    let ox = 0;
+    let oz = 0;
+    for (const m of g.members) {
+      if (m === c) continue;
+      ox += m.pos.x / (g.members.length - 1);
+      oz += m.pos.z / (g.members.length - 1);
+    }
+    c.heading = moveAngleTowards(c.heading, Math.atan2(ox - c.pos.x, oz - c.pos.z), 4 * dt);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Shop windows
+
+  private browsing(c: Character, s: WindowSpot): boolean {
+    return !c.removed && c.brain?.mode === 'browse' && c.brain.spotX === s.x && c.brain.spotZ === s.z;
+  }
+
+  /** At a shop window (mode 'browse'): over to it, a look for a few seconds, and on. */
+  browse(c: Character, b: PedBrain, dt: number): void {
+    if (this.sim.traffic.onTheClock) return this.walkOn(c, b);
+    const d = Math.hypot(b.spotX - c.pos.x, b.spotZ - c.pos.z);
+    if (b.phase === 0) {
+      b.waitTimer += dt;
+      if (d > 0.25) {
+        this.steer(c, b.spotX, b.spotZ, d2speed(d, 1.45 * b.speedMul), dt);
+        if (b.waitTimer > 30) this.walkOn(c, b);
+        return;
+      }
+      b.phase = 1;
+    }
+    c.moveSpeed = 0;
+    c.heading = moveAngleTowards(c.heading, b.spotYaw, 4 * dt);
+    b.modeTimer -= dt;
+    if (b.modeTimer <= 0) this.walkOn(c, b);
+  }
+}
+
+/** Walking pace into a place: slowing over the last metre to a stop on it. */
+function d2speed(d: number, walk: number): number {
+  return Math.max(0.5, Math.min(walk, d * 1.6));
+}

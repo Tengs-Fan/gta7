@@ -398,7 +398,9 @@ describe('pedestrians at a held junction', () => {
     // Past the 40 s after which a pedestrian gives up on a light that never changes.
     step(sim, 50);
     expect(ped.brain.mode).toBe('cross');
-    expect(Math.hypot(ped.pos.x - from.x, ped.pos.z - from.z)).toBeLessThan(1.5);
+    // At the kerb (since round 10 he steps up to it from the corner's walking node, 2.2 m back from it), not on the road.
+    expect(Math.hypot(ped.pos.x - from.x, ped.pos.z - from.z)).toBeLessThan(2.5);
+    expect(sim.world.isOnRoad(ped.pos.x, ped.pos.z)).toBe(false);
     sim.roads.releaseSignal(edge.roadNode);
     const to = walk.nodes[edge.to]!;
     let crossed = false;

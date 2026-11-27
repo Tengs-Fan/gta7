@@ -1,0 +1,554 @@
+// What people on the pavements do besides walk (sim/streetLife.ts, and the crossings in peds.ts): they sit on the
+// benches and get up again, or up and run from gunfire, a car coming at them, the bench knocked over or the rain; two
+// or three stand together out of the walkers' way and part for a car, gunfire or the player shoving through; a few
+// look in shop windows; and at a signalised crossing they wait at the kerb facing over it and go a moment after the
+// walk signal, some late at a jog. Nobody on a mission, no cop and no gang member does any of it, and none of it starts
+// while a clock runs.
+
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { BENCH_SEAT } from '../../src/render/furniture';
+import { CrowdView } from '../../src/render/crowd';
+import { makeBrain, type PedBrain } from '../../src/sim/brains';
+import type { Character } from '../../src/sim/entities';
+import { SKELETON } from '../../src/sim/pose';
+import type { Sim } from '../../src/sim/sim';
+import { captureCharacter, applyCharacterUpdate } from '../../src/sim/snapshot';
+import { BENCH_SIT, SIT_DOWN } from '../../src/sim/streetLife';
+import { input, makeSim, placeInCar, step, world } from './helpers';
+
+// The canvas and document CrowdView's textures are drawn on, as camera_wall.test.ts fakes them.
+vi.hoisted(() => {
+  const g = globalThis as Record<string, unknown>;
+  const ctx2d = (): unknown =>
+    new Proxy(
+      {
+        getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+        createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+        measureText: () => ({ width: 100 }),
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+        createRadialGradient: () => ({ addColorStop: () => {} }),
+      } as Record<string | symbol, unknown>,
+      {
+        get: (o, k) => (k in o ? o[k] : () => {}),
+        set: (o, k, v) => {
+          o[k] = v;
+          return true;
+        },
+      },
+    );
+  const canvas = (): Record<string, unknown> => ({ width: 300, height: 150, clientWidth: 1280, clientHeight: 720, style: {}, getContext: (k: string) => (k === '2d' ? ctx2d() : null), addEventListener: () => {}, removeEventListener: () => {} });
+  g.document ??= { createElement: canvas, createElementNS: canvas };
+  g.window ??= { devicePixelRatio: 1, innerWidth: 1280, innerHeight: 720, addEventListener: () => {} };
+});
+
+const DT = 1 / 60;
+
+interface BenchView {
+  prop: number;
+  x: number;
+  y: number;
+  z: number;
+  fx: number;
+  fz: number;
+  ax: number;
+  az: number;
+  stand: number;
+  edgeA: number;
+  edgeB: number;
+  leaveX: number;
+  leaveZ: number;
+  seats: Array<Character | null>;
+}
+interface LifeView {
+  benches: BenchView[];
+  benchesByEdge: Map<number, BenchView[]>;
+  windows: Array<{ x: number; z: number; yaw: number }>;
+  want(b: BenchView): number;
+  startGroup(c: Character, b: PedBrain): boolean;
+  edgeKey(a: number, b: number): number;
+}
+const life = (sim: Sim) => sim.peds.life as unknown as LifeView;
+
+/** The ground point under the hips on `seat` of `bench` (out 1: its stand point). */
+function seatAt(b: BenchView, seat: number, out = 0): { x: number; z: number } {
+  const k = out ? b.stand : BENCH_SIT.hipZ;
+  const sx = BENCH_SIT.seats[seat]!;
+  return { x: b.x + b.ax * sx + b.fx * k, z: b.z + b.az * sx + b.fz * k };
+}
+
+/** A sim with no streaming, the player standing `away` m from a pavement bench (not in its way), every bench wanting both seats. */
+function benchScene(away = 12, ambient = false): { sim: Sim; bench: BenchView } {
+  const sim = makeSim({ world: world(), ambient, police: false, startHour: 12 });
+  const L = life(sim);
+  L.want = () => 2;
+  const bench = [...L.benchesByEdge.values()].flat().find((b) => world().districtAt(b.x, b.z) === 'midtown')!;
+  const p = sim.player;
+  p.pos.x = bench.x + bench.ax * away + bench.fx * 1.6;
+  p.pos.z = bench.z + bench.az * away + bench.fz * 1.6;
+  p.pos.y = sim.world.groundHeight(p.pos.x, p.pos.z);
+  return { sim, bench };
+}
+
+/** Someone streamed in seated on `bench` (spawnSeated, in view allowed). */
+function seated(sim: Sim, bench: BenchView, not: Character | null = null): Character {
+  for (let k = 0; k < 400; k++) {
+    sim.peds.life.spawnSeated(0, true);
+    const c = bench.seats.find((s) => s && s.sit > 0 && s !== not);
+    if (c) {
+      c.brain!.modeTimer = 60;
+      return c;
+    }
+  }
+  throw new Error('nobody sat down on the bench');
+}
+
+/** A civilian walking down the bench's edge from its start, just out (owner 'ped'). */
+function walker(sim: Sim, from: number, to: number, role: 'civilian' | 'gang' = 'civilian'): Character {
+  const n = sim.world.walk.nodes[from]!;
+  const c = sim.spawnCharacter(role, n.x, n.z);
+  c.owner = 'ped';
+  const b = makeBrain('wander');
+  b.fromNode = from;
+  b.toNode = to;
+  b.speedMul = 1;
+  c.brain = b;
+  return c;
+}
+
+describe('the bench seat', () => {
+  it('the simulation seats people where the drawn bench has its seat, their soles on the ground in reach', () => {
+    expect(BENCH_SIT.hipZ).toBeGreaterThan(BENCH_SEAT.back);
+    expect(BENCH_SIT.hipZ).toBeLessThan(BENCH_SEAT.front);
+    // The hip joints a thigh's half thickness (5 to 10 cm) over the slats.
+    expect(BENCH_SIT.hipY - BENCH_SEAT.top).toBeGreaterThan(0.05);
+    expect(BENCH_SIT.hipY - BENCH_SEAT.top).toBeLessThan(0.1);
+    // Both seats between the bench's iron sides (at +-0.78 m), with a hip's width to spare.
+    for (const x of BENCH_SIT.seats) expect(Math.abs(x) + 0.2).toBeLessThan(0.78);
+    // The soles ahead of the seat's front edge, and in reach of the shortest and the tallest (0.9 to 1.07).
+    expect(BENCH_SIT.footZ).toBeGreaterThan(BENCH_SEAT.front + 0.15);
+    for (const s of [0.9, 1.07]) {
+      const reach = Math.hypot(BENCH_SIT.hipY - SKELETON.ankleY * s, BENCH_SIT.footZ - BENCH_SIT.hipZ, BENCH_SIT.footX - SKELETON.hipX);
+      expect(reach).toBeLessThan((SKELETON.thigh + SKELETON.shin) * s);
+    }
+  });
+
+  it('every bench people use has its stand points clear, dry and off the road, and its way in from the walk open', () => {
+    const sim = makeSim({ world: world(), ambient: false, police: false });
+    const L = life(sim);
+    const all = world().layout.props.filter((p) => p.kind === 'bench').length;
+    console.log(`[benches] ${L.benches.length} of ${all} benches used, ${L.benches.length - new Set([...L.benchesByEdge.values()].flat()).size} of them in parks and squares; ${L.windows.length} shop window spots`);
+    expect(L.benches.length).toBeGreaterThan(all * 0.7);
+    for (const b of L.benches) {
+      for (const seat of [0, 1]) {
+        const s = seatAt(b, seat, 1);
+        expect(sim.world.isFree(s.x, s.z, 0.35), `bench ${b.prop}`).toBe(true);
+        expect(sim.world.isOnRoad(s.x, s.z)).toBe(false);
+        expect(sim.world.waterDepth(s.x, s.z)).toBeLessThan(-0.2);
+      }
+    }
+  });
+});
+
+describe('sitting on a bench', () => {
+  it('a passer-by sits down on the bench on his stretch, sits, gets up and walks on', () => {
+    const { sim, bench } = benchScene();
+    let c: Character | null = null;
+    for (let k = 0; k < 60 && !c; k++) {
+      const w = walker(sim, bench.edgeA, bench.edgeB);
+      if (sim.peds.life.choose(w, w.brain!) && w.brain!.mode === 'sit') c = w;
+      else sim.removeCharacter(w);
+    }
+    expect(c, 'nobody sat down').not.toBeNull();
+    const b = c!.brain!;
+    const seat = seatAt(bench, b.seat);
+    let t = 0;
+    for (; t < 60 && c!.sit < 1; t += DT) sim.update(DT, input());
+    expect(c!.sit).toBe(1);
+    // On his seat, facing out of it, his bench no obstacle to him.
+    expect(Math.hypot(c!.pos.x - seat.x, c!.pos.z - seat.z)).toBeLessThan(0.02);
+    expect(Math.abs(Math.atan2(Math.sin(c!.heading - Math.atan2(bench.fx, bench.fz)), Math.cos(c!.heading - Math.atan2(bench.fx, bench.fz))))).toBeLessThan(0.01);
+    b.modeTimer = 3;
+    step(sim, 2);
+    expect(Math.hypot(c!.pos.x - seat.x, c!.pos.z - seat.z)).toBeLessThan(0.02);
+    step(sim, 2.5);
+    expect(c!.sit).toBe(0);
+    expect(c!.seatProp).toBe(-1);
+    // Up off it and on his way along the walk.
+    step(sim, 4);
+    expect(b.mode).toBe('wander');
+    expect(c!.speed).toBeGreaterThan(1);
+    expect(Math.hypot(c!.pos.x - seat.x, c!.pos.z - seat.z)).toBeGreaterThan(1.5);
+  });
+
+  it('a second sits beside the first, never on the same seat, and someone shoving past does not move them', () => {
+    const { sim, bench } = benchScene();
+    const a = seated(sim, bench);
+    const b = seated(sim, bench, a);
+    expect(a).not.toBe(b);
+    expect(a.brain!.seat).not.toBe(b.brain!.seat);
+    const sa = seatAt(bench, a.brain!.seat);
+    // The player walks right through where they sit.
+    const p = sim.player;
+    p.pos.x = sa.x + bench.fx * 0.3;
+    p.pos.z = sa.z + bench.fz * 0.3;
+    step(sim, 1);
+    expect(Math.hypot(a.pos.x - sa.x, a.pos.z - sa.z)).toBeLessThan(0.02);
+    expect(a.sit).toBe(1);
+  });
+
+  it('gets up and runs from gunfire', () => {
+    const { sim, bench } = benchScene();
+    const c = seated(sim, bench);
+    const stand = seatAt(bench, c.brain!.seat, 1);
+    sim.player.inventory.give('pistol', 50);
+    sim.peds.onViolence(sim.player.pos.x, sim.player.pos.z, sim.player, 34);
+    expect(c.brain!.mode).toBe('flee');
+    step(sim, 0.4);
+    expect(c.sit).toBe(0);
+    // Up at his stand point, clear of the bench, not thrown out of its back.
+    expect(Math.hypot(c.pos.x - stand.x, c.pos.z - stand.z)).toBeLessThan(0.3);
+    const d0 = Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z);
+    step(sim, 2);
+    expect(c.speed).toBeGreaterThan(4);
+    expect(Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z)).toBeGreaterThan(d0 + 5);
+  });
+
+  it('gets up and runs from a car coming at the bench, and is not hit', () => {
+    const { sim, bench } = benchScene();
+    const c = seated(sim, bench);
+    const seat = seatAt(bench, c.brain!.seat);
+    // A car on the pavement 30 m off, driven straight at him at 30 km/h.
+    const x0 = seat.x + bench.fx * 2 - bench.ax * 30;
+    const z0 = seat.z + bench.fz * 2 - bench.az * 30;
+    const car = sim.spawnVehicle('sedan', x0, z0, Math.atan2(seat.x - x0, seat.z - z0));
+    placeInCar(sim, car);
+    const ux = (seat.x - x0) / Math.hypot(seat.x - x0, seat.z - z0);
+    const uz = (seat.z - z0) / Math.hypot(seat.x - x0, seat.z - z0);
+    let hit = false;
+    const was = sim.onCharacterHitByVehicle.bind(sim);
+    sim.onCharacterHitByVehicle = (q, v, rel, nx, nz) => {
+      if (q === c) hit = true;
+      return was(q, v, rel, nx, nz);
+    };
+    let fled = false;
+    for (let t = 0; t < 4 && !fled; t += DT) {
+      car.vel.x = ux * 8.3;
+      car.vel.z = uz * 8.3;
+      car.angVel = 0;
+      sim.update(DT, input());
+      fled = c.brain!.mode === 'flee';
+    }
+    expect(fled).toBe(true);
+    // Noticed in time: still more than his notice distance's worth of a second away.
+    expect(Math.hypot(car.pos.x - c.pos.x, car.pos.z - c.pos.z)).toBeGreaterThan(5);
+    car.vel.x = 0;
+    car.vel.z = 0;
+    step(sim, 2);
+    expect(hit).toBe(false);
+    expect(c.sit).toBe(0);
+  });
+
+  it('gets up and runs when the bench is knocked over', () => {
+    const { sim, bench } = benchScene();
+    const c = seated(sim, bench);
+    const col = sim.world.grid.colliders.find((q) => q.propIndex === bench.prop)!;
+    col.broken = true;
+    sim.events.emit('propBroken', { index: bench.prop, dirX: 1, dirZ: 0 });
+    step(sim, 1);
+    col.broken = false;
+    expect(c.brain!.mode).toBe('flee');
+    expect(c.sit).toBe(0);
+  });
+
+  it('gets up and walks on when it rains, and nobody sits down in the rain', () => {
+    const { sim, bench } = benchScene();
+    const c = seated(sim, bench);
+    sim.weather.override('rain', 0);
+    step(sim, 1.5);
+    expect(c.sit).toBe(0);
+    expect(sim.peds.life.spawnSeated(0, true)).toBe(false);
+    const w = walker(sim, bench.edgeA, bench.edgeB);
+    expect(sim.peds.life.choose(w, w.brain!) && w.brain!.mode === 'sit').toBe(false);
+    step(sim, 3);
+    expect(c.brain!.mode).toBe('wander');
+  });
+
+  it('is drawn seated: feet on the ground ahead of him, hands on his thighs, hips on the seat', () => {
+    const { sim, bench } = benchScene();
+    const c = seated(sim, bench);
+    const crowd = new CrowdView();
+    crowd.sync([c], c.pos.x + bench.fx * 4, c.pos.z + bench.fz * 4, DT);
+    const parts = (crowd as unknown as { parts: Record<string, { mesh: THREE.InstancedMesh }> }).parts;
+    const m = new THREE.Matrix4();
+    const at = (name: string, i: number) => {
+      parts[name]!.mesh.getMatrixAt(i, m);
+      const v = new THREE.Vector3().setFromMatrixPosition(m);
+      const dx = v.x - c.pos.x;
+      const dz = v.z - c.pos.z;
+      for (const e of m.elements) expect(Number.isFinite(e)).toBe(true);
+      return { fwd: dx * bench.fx + dz * bench.fz, up: v.y - c.pos.y };
+    };
+    expect(at('hips', 0).up).toBeCloseTo(BENCH_SIT.hipY, 3);
+    for (const i of [0, 1]) {
+      const shoe = at('shoe', i);
+      expect(shoe.up).toBeLessThan(0.1);
+      expect(shoe.fwd).toBeGreaterThan(0.3);
+      const hand = at('hand', i);
+      expect(hand.up).toBeGreaterThan(0.5);
+      expect(hand.up).toBeLessThan(0.7);
+      expect(hand.fwd).toBeGreaterThan(0.1);
+    }
+    // His head under the top of the volume he is hit by (combat.ts SIT_TOP: 0.83 of his height), and not far under it.
+    parts.head!.mesh.getMatrixAt(0, m);
+    const head = new THREE.Vector3(0, 0.15, 0).applyMatrix4(m);
+    // (The crown of the head and its hair are 0.15 m of his height over the head's centre.)
+    const top = head.y + 0.16 * c.appearance.height;
+    expect(top - c.pos.y).toBeLessThan(0.83 * c.height);
+    expect(top - c.pos.y).toBeGreaterThan(0.79 * c.height);
+    // Hit where he sits: a round through his chest from the side.
+    const r = sim.combat.castRay(c.pos.x + bench.ax * 5, c.pos.y + 1.05, c.pos.z + bench.az * 5, -bench.ax, 0, -bench.az, 10, null);
+    expect(r.character).toBe(c);
+    // A round over his head (through where a standing man's head would be) misses him.
+    const over = sim.combat.castRay(c.pos.x + bench.ax * 5, c.pos.y + 0.87 * c.height, c.pos.z + bench.az * 5, -bench.ax, 0, -bench.az, 10, null);
+    expect(over.character).toBeNull();
+  });
+
+  it('a multiplayer client learns how far down onto the bench he is from the snapshot', () => {
+    const { sim, bench } = benchScene();
+    const c = seated(sim, bench);
+    c.sit = 0.5;
+    const remote = sim.spawnCharacter('civilian', 0, 0);
+    applyCharacterUpdate(remote, { ...captureCharacter(c), id: remote.id }, () => null);
+    expect(remote.sit).toBe(0.5);
+  });
+
+  it('streams seated people in at benches out of view, as the hour and the district have them', () => {
+    const sim = makeSim({ world: world(), ambient: true, police: false, startHour: 12, seed: 5 });
+    const L = life(sim);
+    // Round Azura Park's fountain at noon: its benches are 28 m from any walk.
+    const p = sim.player;
+    p.pos.x = 214;
+    p.pos.z = 75;
+    p.pos.y = sim.world.groundHeight(214, 75);
+    sim.populate();
+    step(sim, 60);
+    const park = L.benches.filter((b) => Math.hypot(b.x - 214, b.z - 44) < 12);
+    const sat = park.reduce((n, b) => n + b.seats.filter((s) => s && s.sit > 0).length, 0);
+    console.log(`[park] ${sat} seated on ${park.length} benches round the fountain at noon`);
+    expect(sat).toBeGreaterThan(0);
+    // At three in the morning hardly anybody.
+    sim.clock.hours = 3;
+    let want = 0;
+    for (const b of L.benches) want += L.want(b);
+    expect(want).toBeLessThan(L.benches.length * 0.1);
+  });
+});
+
+describe('standing together', () => {
+  /** Two people met on a stretch of pavement with room off its walking line, and the group they form. */
+  function pair(sim: Sim): Character[] {
+    const walk = sim.world.walk;
+    for (const [a, b] of walk.walkEdges) {
+      const na = walk.nodes[a]!;
+      const nb = walk.nodes[b]!;
+      if (Math.hypot(nb.x - na.x, nb.z - na.z) < 40 || sim.world.districtAt(na.x, na.z) !== 'midtown') continue;
+      const c = walker(sim, a, b);
+      const o = walker(sim, a, b);
+      o.pos.x += 1;
+      if (life(sim).startGroup(c, c.brain!)) {
+        const p = sim.player;
+        p.pos.x = na.x + (nb.x - na.x) * 0.5;
+        p.pos.z = na.z + (nb.z - na.z) * 0.5;
+        return [c, o];
+      }
+      sim.removeCharacter(c);
+      sim.removeCharacter(o);
+    }
+    throw new Error('no stretch of pavement for a group');
+  }
+
+  it('they stand facing each other off the walking line, and a walker passes them without being stopped', () => {
+    const sim = makeSim({ world: world(), ambient: false, police: false, startHour: 12 });
+    const [a, b] = pair(sim);
+    // However long the walkers take.
+    (sim.peds.life as unknown as { groups: Map<number, { until: number }> }).groups.get(a.brain!.group)!.until = Infinity;
+    step(sim, 6);
+    for (const c of [a, b]) {
+      expect(c.brain!.mode).toBe('chat');
+      expect(c.speed).toBeLessThan(0.1);
+    }
+    // Facing each other.
+    const ab = Math.atan2(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+    expect(Math.abs(Math.atan2(Math.sin(a.heading - ab), Math.cos(a.heading - ab)))).toBeLessThan(0.2);
+    // Off the walking line by more than the walkers' 0.6 m and their own and a walker's girth.
+    const from = sim.world.walk.nodes[a.brain!.fromNode]!;
+    const to = sim.world.walk.nodes[a.brain!.toNode]!;
+    const off = (c: Character) => Math.abs(((c.pos.x - from.x) * (to.z - from.z) - (c.pos.z - from.z) * (to.x - from.x)) / Math.hypot(to.x - from.x, to.z - from.z));
+    for (const c of [a, b]) expect(off(c)).toBeGreaterThan(1.1);
+    // People walking by on either side of the line, both ways, are never held up long enough to turn back.
+    for (const lateral of [-0.4, 0.6]) {
+      for (const [f, t] of [[a.brain!.fromNode, a.brain!.toNode], [a.brain!.toNode, a.brain!.fromNode]] as const) {
+        const w = walker(sim, f, t);
+        w.brain!.lateral = lateral;
+        let worst = 0;
+        for (let k = 0; k < 120 * 60 && w.brain!.toNode === t; k++) {
+          sim.update(DT, input());
+          worst = Math.max(worst, w.brain!.stuckTimer);
+        }
+        expect(w.brain!.fromNode, `lateral ${lateral}`).toBe(t);
+        expect(worst, `lateral ${lateral}`).toBeLessThan(0.8);
+        sim.removeCharacter(w);
+      }
+    }
+    expect(a.brain!.mode).toBe('chat');
+  });
+
+  it('they part for the player shoving through, and for gunfire', () => {
+    const sim = makeSim({ world: world(), ambient: false, police: false, startHour: 12 });
+    const [a, b] = pair(sim);
+    step(sim, 6);
+    // The player walks into one of them.
+    const p = sim.player;
+    p.pos.x = a.pos.x - 2;
+    p.pos.z = a.pos.z;
+    const dx = a.pos.x - p.pos.x;
+    const dz = a.pos.z - p.pos.z;
+    for (let t = 0; t < 2 && a.brain!.mode === 'chat'; t += DT) sim.update(DT, input({ moveX: 0, moveZ: 1, cameraYaw: Math.atan2(dx, dz) }));
+    step(sim, 0.1);
+    expect(a.brain!.mode).toBe('wander');
+    expect(b.brain!.mode).toBe('wander');
+    const [c, d] = pair(sim);
+    step(sim, 6);
+    sim.peds.onViolence(c.pos.x + 10, c.pos.z, null, 45);
+    step(sim, 0.1);
+    expect(c.brain!.mode).toBe('flee');
+    expect(d.brain!.mode).toBe('flee');
+  });
+});
+
+describe('waiting to cross', () => {
+  it('at a red walk signal he waits at the kerb facing over the road, and sets off a moment after it changes', () => {
+    const sim = makeSim({ world: world(), ambient: false, police: false, startHour: 12 });
+    const walk = sim.world.walk;
+    let from = -1;
+    let to = -1;
+    for (const n of walk.nodes) {
+      const e = n.edges.find((q) => q.crosswalk && q.roadNode >= 0 && sim.roads.nodes[q.roadNode]!.signal && q.length > 12);
+      if (e && !sim.roads.pedCanCross(e.roadNode, e.axis!, sim.time + 1)) {
+        from = n.id;
+        to = e.to;
+        break;
+      }
+    }
+    expect(from).toBeGreaterThanOrEqual(0);
+    const e = walk.edge(from, to)!;
+    const n = walk.nodes[from]!;
+    const m = walk.nodes[to]!;
+    // Walking up to the corner along the pavement.
+    const prev = n.edges.find((q) => !q.crosswalk)!;
+    const c = walker(sim, prev.to, from);
+    c.pos.x = n.x + (walk.nodes[prev.to]!.x - n.x) * (3 / prev.length);
+    c.pos.z = n.z + (walk.nodes[prev.to]!.z - n.z) * (3 / prev.length);
+    // Make sure he takes the crossing at the corner.
+    const was = sim.rng.pick.bind(sim.rng);
+    sim.rng.pick = (<T,>(items: readonly T[]) => (items.includes(e as unknown as T) ? (e as unknown as T) : was(items))) as typeof sim.rng.pick;
+    for (let t = 0; t < 5 && c.brain!.mode !== 'cross'; t += DT) sim.update(DT, input());
+    sim.rng.pick = was;
+    expect(c.brain!.mode).toBe('cross');
+    step(sim, 3);
+    if (c.brain!.mode === 'cross') {
+      const across = Math.atan2(m.x - n.x, m.z - n.z);
+      expect(Math.abs(Math.atan2(Math.sin(c.heading - across), Math.cos(c.heading - across)))).toBeLessThan(0.1);
+      // At the kerb: within a metre and a half of the road, not on it.
+      const ux = Math.sin(across);
+      const uz = Math.cos(across);
+      let kerb = 0;
+      while (!sim.world.isOnRoad(c.pos.x + ux * kerb, c.pos.z + uz * kerb) && kerb < 4) kerb += 0.05;
+      expect(kerb).toBeLessThan(1.5);
+      expect(sim.world.isOnRoad(c.pos.x, c.pos.z)).toBe(false);
+    }
+    // The walk signal: off within a second of it.
+    let t = 0;
+    while (!sim.roads.pedCanCross(e.roadNode, e.axis!, sim.time) && t < 40) {
+      sim.update(DT, input());
+      t += DT;
+    }
+    let after = 0;
+    while (c.brain!.mode === 'cross' && after < 3) {
+      sim.update(DT, input());
+      after += DT;
+    }
+    expect(after).toBeLessThan(1);
+    expect(c.brain!.mode).toBe('wander');
+  });
+
+  it('someone still on a crossing as the walk signal runs out goes at a jog to be over before the traffic gets its green', () => {
+    const sim = makeSim({ world: world(), ambient: false, police: false, startHour: 12 });
+    const walk = sim.world.walk;
+    for (const n of walk.nodes) {
+      const e = n.edges.find((q) => q.crosswalk && q.roadNode >= 0 && sim.roads.nodes[q.roadNode]!.signal && q.length > 14);
+      if (!e) continue;
+      const left = sim.roads.signalTimeLeft(e.roadNode, e.axis!, sim.time);
+      if (sim.roads.signalState(e.roadNode, e.axis!, sim.time) !== 'red' || left === null || left > 6 || left < 3) continue;
+      const c = walker(sim, n.id, e.to);
+      const pace = (sim.peds as unknown as { pace(c: Character, b: PedBrain): number }).pace(c, c.brain!);
+      expect(pace).toBeGreaterThan(2.5);
+      expect(pace).toBeLessThanOrEqual(3.4);
+      return;
+    }
+    throw new Error('no crossing near the end of its walk');
+  });
+});
+
+describe('who does none of it', () => {
+  it('mission people, gang members and the police never sit, stand together or look in windows', () => {
+    const { sim, bench } = benchScene(12, false);
+    for (let k = 0; k < 30; k++) {
+      const m = walker(sim, bench.edgeA, bench.edgeB);
+      m.owner = 'mission';
+      m.persistent = true;
+      const g = walker(sim, bench.edgeA, bench.edgeB, 'gang');
+      const f = walker(sim, bench.edgeA, bench.edgeB);
+      f.missionTag = 'fare';
+      for (const c of [m, g, f]) {
+        expect(sim.peds.life.choose(c, c.brain!)).toBe(false);
+        expect(c.brain!.mode).toBe('wander');
+      }
+    }
+  });
+
+  it('nothing of it starts while a clock runs, and those at it finish and walk on as one starts', () => {
+    const { sim, bench } = benchScene(12, true);
+    const c = seated(sim, bench);
+    Object.defineProperty(sim.traffic, 'onTheClock', { get: () => true });
+    step(sim, 2);
+    expect(c.sit).toBe(0);
+    expect(sim.peds.life.spawnSeated(0, true)).toBe(false);
+    for (let t = 0; t < 240; t += 0.5) {
+      step(sim, 0.5);
+      for (const q of sim.characters) {
+        if (q.removed || !q.brain) continue;
+        expect(['sit', 'chat', 'browse']).not.toContain(q.brain.mode);
+      }
+    }
+  });
+});
+
+describe('determinism', () => {
+  it('two runs of one seed stop the same people in the same places', () => {
+    const run = () => {
+      const sim = makeSim({ world: world(), ambient: true, police: false, startHour: 12, seed: 9 });
+      const p = sim.player;
+      p.pos.x = -47.5;
+      p.pos.z = -176.9;
+      sim.populate();
+      step(sim, 120, input(), 1 / 30);
+      return sim.characters.filter((c) => !c.removed && c.brain).map((c) => `${c.id}:${c.brain!.mode}:${c.pos.x.toFixed(4)},${c.pos.z.toFixed(4)}:${c.sit}`).join(' ');
+    };
+    const one = run();
+    expect(run()).toBe(one);
+    expect(one).toMatch(/:sit:/);
+    void SIT_DOWN;
+  });
+});

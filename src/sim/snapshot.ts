@@ -89,6 +89,8 @@ export interface CharacterStatus {
   armor: number;
   /** Civilian cowering (brain mode 'cower'), which the renderer poses. */
   cower: boolean;
+  /** How far down onto a bench he is (Character.sit, 0..1, in 255ths on the wire), which the renderer poses. */
+  sit: number;
 }
 
 export interface CharacterCombat {
@@ -210,6 +212,7 @@ export function captureCharacter(c: Character): CapturedCharacter {
       health: c.health,
       armor: c.armor,
       cower: c.brain?.mode === 'cower',
+      sit: c.sit,
     },
     combat: {
       weapon: c.inventory.current,
@@ -299,7 +302,7 @@ export function applyCharacterUpdate(c: Character, u: CharacterUpdate, resolve: 
   if (s) {
     c.state = s.state;
     c.vehicle = s.vehicle ? resolve(s.vehicle) : null;
-    c.seat = s.seat; c.health = s.health; c.armor = s.armor;
+    c.seat = s.seat; c.health = s.health; c.armor = s.armor; c.sit = s.sit;
   }
   const k = u.combat;
   if (k) {
