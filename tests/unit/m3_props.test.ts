@@ -723,7 +723,7 @@ describe('VAL-PRP-011 street trees and lamps: shape and triangle budget per kind
     const budget: Array<[string, number, number]> = [
       ['tree trunk', triangles(treeTrunkGeometry()), 250],
       ['cypress trunk', triangles(cypressTrunkGeometry()), 60],
-      ['tree canopy', triangles(broadleafGeometry('tree')), LEAF_CARDS.tree * 4],
+      ['tree canopy', triangles(broadleafGeometry('tree')), 600],
       ['palm', triangles(palmTrunkGeometry()) + triangles(palmFrondsGeometry()), 2300],
       ['lamp', triangles(lampPoleGeometry(LAMP_HEAD)) + triangles(lampHeadGeometry(LAMP_HEAD)) + triangles(lampLensGeometry(LAMP_HEAD)), 720],
     ];
@@ -864,18 +864,24 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
       expect(props.drawnFar(i), `${kind} inside ${LOD_FAR} m`).toBe(false);
     }
     expect(count()).toBe(before);
-    // Below High every trunk draws its far model, near ones too; the lamps and the leaves keep the distance rule.
+    // Below High every trunk draws its far model, near ones too; the leaves draw their near model, far crowns too (the
+    // fewer cards were paid for by the coverage boost, High's alone); the lamps keep the distance rule.
     const tree = W.layout.props.findIndex((p) => p.kind === 'tree');
     const lamp = W.layout.props.findIndex((p) => p.kind === 'lamp');
-    const at = (i: number) => props.cull(W.layout.props[i]!.x, W.layout.props[i]!.z, Infinity, Infinity);
-    props.setDetail(false);
-    at(tree);
-    expect(props.drawnFar(tree), 'tree below High').toBe(true);
-    at(lamp);
-    expect(props.drawnFar(lamp), 'lamp below High').toBe(false);
+    const bush = W.layout.props.findIndex((p) => p.kind === 'bush');
+    const at = (i: number, d = 0) => props.cull(W.layout.props[i]!.x + d, W.layout.props[i]!.z + d, Infinity, Infinity);
+    for (const [high, far] of [[false, 5000], [false, 0], [true, 5000], [true, 0]] as const) {
+      props.setDetail(high);
+      for (const i of [tree, bush]) {
+        at(i, far);
+        const what = `${high ? 'High' : 'below High'}, ${far} m`;
+        expect(props.drawnFar(i, 'leaves'), `${W.layout.props[i]!.kind} leaves ${what}`).toBe(high && far > 0);
+        expect(props.drawnFar(i, 'trunk'), `${W.layout.props[i]!.kind} trunk ${what}`).toBe(i === tree && (!high || far > 0));
+      }
+      at(lamp, far);
+      expect(props.drawnFar(lamp), `lamp ${high ? 'High' : 'below High'}, ${far} m`).toBe(far > 0);
+    }
     props.setDetail(true);
-    at(tree);
-    expect(props.drawnFar(tree), 'tree on High').toBe(false);
     expect(count()).toBe(before);
     // The far models are cheaper, the canopy's its first cards.
     expect(triangles(treeTrunkFarGeometry())).toBeLessThan(triangles(treeTrunkGeometry()) / 3);

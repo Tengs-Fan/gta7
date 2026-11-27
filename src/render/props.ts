@@ -755,7 +755,7 @@ export class PropsView {
   };
   private readonly occluders: Occluder[] = [];
   /** Batches with a far model (pickLods): the near and far geometry and the plan box (min x, min z, max x, max z) of their instances. */
-  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; trunk: boolean }> = [];
+  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; trunk: boolean; leaves: boolean }> = [];
   /** Full detail (High): see setDetail. */
   private detail = true;
   private readonly occByProp = new Map<number, Occluder>();
@@ -855,13 +855,16 @@ export class PropsView {
   /**
    * The distance level: a tree or lamp batch whose every instance stands more than LOD_FAR m from the camera (in plan)
    * draws its far model, the same batch with a cheaper geometry, so no draw is added. A city view's frustum takes 250 to
-   * 700 trees and 250 to 1,000 lamps in whole 256 m cells, most of them far.
+   * 700 trees and 250 to 1,000 lamps in whole 256 m cells, most of them far. The leaves' far model, with fewer cards, is
+   * High's alone (see setDetail).
    */
   private pickLods(x: number, z: number): void {
     for (const l of this.lods) {
       const dx = Math.max(l.box[0] - x, 0, x - l.box[2]);
       const dz = Math.max(l.box[1] - z, 0, z - l.box[3]);
-      const geo = (l.trunk && !this.detail) || dx * dx + dz * dz > LOD_FAR * LOD_FAR ? l.far : l.near;
+      const beyond = dx * dx + dz * dz > LOD_FAR * LOD_FAR;
+      // Below High a trunk always draws its far model, and leaves the near one: the far crown's fewer cards were paid for by the coverage boost, which only High has.
+      const geo = (l.trunk ? !this.detail || beyond : l.leaves ? this.detail && beyond : beyond) ? l.far : l.near;
       if (l.mesh.geometry !== geo) l.mesh.geometry = geo;
     }
   }
@@ -869,17 +872,21 @@ export class PropsView {
   /**
    * High draws the trees in full; Medium, Low and the software tier draw every trunk with its far model (54 triangles,
    * 84 before the trees' pass) and keep the leaves' alpha as the atlas has it, so their trees cost no more than before it:
-   * on the integrated GPU at Medium the full trees cost 2 to 6 fps in the county's tree-heavy scenes. Uniforms and
-   * geometry only: no program changes.
+   * on the integrated GPU at Medium the full trees cost 2 to 6 fps in the county's tree-heavy scenes. Without the coverage
+   * boost a crown of fewer cards thins, so there the leaves always draw their near model. Uniforms and geometry only: no
+   * program changes.
    */
   setDetail(full: boolean): void {
     this.detail = full;
     foliageCoverage.value = full ? 0.25 : 0;
   }
 
-  /** Whether the batch holding prop `index`'s instance draws its far model now (tests). */
-  drawnFar(index: number): boolean {
-    return (this.refs.get(index) ?? []).some((r) => this.lods.some((l) => l.mesh === r.mesh && l.mesh.geometry === l.far));
+  /**
+   * Whether a batch holding prop `index`'s instance draws its far model now (tests): any of its batches, or only those of
+   * one part (a tree's trunk and its leaves are two batches).
+   */
+  drawnFar(index: number, part?: 'trunk' | 'leaves'): boolean {
+    return (this.refs.get(index) ?? []).some((r) => this.lods.some((l) => l.mesh === r.mesh && l.mesh.geometry === l.far && (part === undefined || l[part])));
   }
 
   /**
@@ -903,7 +910,7 @@ export class PropsView {
     if (changed) size.needsUpdate = true;
   }
 
-  private makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, props: number[], matrixFor: (p: Prop, m: THREE.Matrix4) => void, opts: { shadow?: boolean; color?: (p: Prop, c: THREE.Color) => void; track?: boolean; chunked?: boolean; depth?: THREE.Material; far?: THREE.BufferGeometry } = {}): THREE.InstancedMesh | null {
+  private makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, props: number[], matrixFor: (p: Prop, m: THREE.Matrix4) => void, opts: { shadow?: boolean; color?: (p: Prop, c: THREE.Color) => void; track?: boolean; chunked?: boolean; depth?: THREE.Material; far?: THREE.BufferGeometry; leaves?: boolean } = {}): THREE.InstancedMesh | null {
     if (props.length === 0) return null;
     if (!opts.chunked) {
       const buckets = new Map<string, number[]>();
@@ -972,7 +979,7 @@ export class PropsView {
         box[2] = Math.max(box[2], p.x);
         box[3] = Math.max(box[3], p.z);
       }
-      this.lods.push({ mesh, near: geo, far: opts.far, box, trunk: opts.far.name === 'tree-trunk-far' });
+      this.lods.push({ mesh, near: geo, far: opts.far, box, trunk: opts.far.name === 'tree-trunk-far', leaves: opts.leaves ?? false });
     }
     return mesh;
   }
@@ -1056,6 +1063,7 @@ export class PropsView {
     const canopyMat = leafMaterial('broadleaf-canopy');
     this.makeInstanced(canopy, canopyMat, trees, PropsView.standard, {
       far: canopyFar,
+      leaves: true,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.34, 0.52), rng.range(0.42, 0.55)), 0.45),
     });
     const shrub = broadleafGeometry('bush');
@@ -1064,6 +1072,7 @@ export class PropsView {
     this.shrubMat = shrubMat;
     this.makeInstanced(shrub, shrubMat, bushes, PropsView.standard, {
       far: shrubFar,
+      leaves: true,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
     });
@@ -1088,6 +1097,7 @@ export class PropsView {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.03, 0.03), 0.5, rng.range(0.36, 0.44)), 0.5),
       chunked: true,
       far: shrubFar,
+      leaves: true,
     });
     this.makeInstanced(applesGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45 }), orchard, apple, { shadow: false, track: false, chunked: true });
     // The valley's farms' oaks and bushes: the same trunk and leaves, drawn after everything above so no older tree's tint moves.
@@ -1096,12 +1106,14 @@ export class PropsView {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.34, 0.52), rng.range(0.42, 0.55)), 0.45),
       chunked: true,
       far: canopyFar,
+      leaves: true,
     });
     this.makeInstanced(shrub, shrubMat, valleyBushes, PropsView.standard, {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
       chunked: true,
       far: shrubFar,
+      leaves: true,
     });
   }
 
