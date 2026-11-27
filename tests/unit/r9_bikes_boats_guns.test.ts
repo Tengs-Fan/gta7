@@ -672,8 +672,8 @@ describe('boats: hull, waterline, seats and helm where they were', () => {
     near(v(m.sternLamp.at), p.stern, tol, `${kind} stern lamp`);
   });
 
-  /** Each boat's triangles now (the pass took the speedboat from 5,575 to 5,967 and the moored cruiser from 3,147 to 3,447; the boot stripe's rows through the chine added 264 and 328). */
-  const NOW: Record<string, number> = { speedboat: 6231, dinghy: 5831, cruiser: 3775 };
+  /** Each boat's triangles now (the pass took the speedboat from 5,575 to 5,967 and the moored cruiser from 3,147 to 3,447; the boot stripe's rows through the chine added 92 and 136). */
+  const NOW: Record<string, number> = { speedboat: 6059, dinghy: 5831, cruiser: 3583 };
 
   it.each(Object.keys(PINS))('the %s: within 2%% of the triangles it has now', (kind) => {
     const m = boatModel(kind as VehicleKind);

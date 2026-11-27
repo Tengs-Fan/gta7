@@ -127,6 +127,8 @@ const CORNER_MARGIN = 0.003;
 /** A band's row at one station: three points on the skin's left half, the skin's half beam at the band's foot, the sheer's height. */
 export interface BandRow {
   points: THREE.Vector3[];
+  /** Whether the middle point is a corner of the skin lying in the band (otherwise it is on the straight between the others). */
+  corner: boolean;
   footX: number;
   sheerY: number;
 }
@@ -165,7 +167,7 @@ export function skinBand(h: HullSpec, t: number, a: number, b: number, lift: num
     if (p[i]!.y > a + CORNER_MARGIN && p[i]!.y < b - CORNER_MARGIN && (corner < 0 || Math.abs(p[i]!.y - mid) < Math.abs(p[corner]!.y - mid))) corner = i;
   }
   const middle = corner < 0 ? onSkin(mid) : lifted(p[corner]!.x, p[corner]!.y, normal(corner - 1).add(normal(corner)).normalize());
-  return { points: [onSkin(a), middle, onSkin(b)], footX: halfBeam(a).x, sheerY: p[p.length - 1]!.y };
+  return { points: [onSkin(a), middle, onSkin(b)], corner: corner >= 0, footX: halfBeam(a).x, sheerY: p[p.length - 1]!.y };
 }
 
 /**

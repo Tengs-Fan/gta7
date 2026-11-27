@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import type { VehicleKind } from '../sim/specs';
 import { VEHICLE_SPECS } from '../sim/specs';
-import { bandStations, cockpitGeometry, foredeckGeometry, hullSection, hullSkin, skinBand, soundNormals, stations, waterline, type HullSpec } from './hullGeometry';
+import { bandStations, cockpitGeometry, foredeckGeometry, hullSection, hullSkin, skinBand, type BandRow, soundNormals, stations, waterline, type HullSpec } from './hullGeometry';
 import type { RiderSeatLayout } from './riders';
 import { assemble, assemblePainted, assembleShape, block, gridSurface, lathe, loft, mirrorX, rod, sweep, V, type PartList, type Section } from './shapeKit';
 
@@ -129,27 +129,37 @@ const LIFT = 0.006;
 
 /**
  * A stripe laid 6 mm proud of the hull's skin on both sides, between heights y0(t) and y1(t) above the waterline
- * (t 0 transom .. 1 stem), from the transom to where the hull grows narrower than 6 cm at the stripe's foot; each row
- * runs through the skin's corner where one lies in the band.
+ * (t 0 transom .. 1 stem), from the transom to where the hull grows narrower than 6 cm at the stripe's foot. Its rows
+ * are two points, bottom and top, except where one of the skin's corners (the chine) runs through the band: there each
+ * row has the corner as a middle point, and the rows are 3 cm apart (see `bandStations`).
  */
 function hullStripe(h: HullSpec, ts: readonly number[], y0: (t: number) => number, y1: (t: number) => number): THREE.BufferGeometry {
-  const rows: THREE.Vector3[][] = [];
+  const rows: BandRow[] = [];
   for (const t of bandStations(h, y0, y1, ts)) {
-    const tt = Math.min(t, 0.99);
-    const row = skinBand(h, tt, y0(t), y1(t), LIFT);
+    const row = skinBand(h, Math.min(t, 0.99), y0(t), y1(t), LIFT);
     if (row.footX < 0.06 || y1(t) > row.sheerY) break;
-    rows.push(row.points);
+    rows.push(row);
   }
-  const left = gridSurface(rows, V(1, 0, 0));
-  const l = left.index ? left.toNonIndexed() : left;
-  const r = mirrorX(l);
+  // Runs of rows joined by the same kind of quad: those with a corner at either end have a middle column, the rest do not.
+  const left: THREE.BufferGeometry[] = [];
+  for (let i = 0; i + 1 < rows.length; ) {
+    const cornered = rows[i]!.corner || rows[i + 1]!.corner;
+    let j = i + 1;
+    while (j + 1 < rows.length && (rows[j]!.corner || rows[j + 1]!.corner) === cornered) j++;
+    const run = rows.slice(i, j + 1).map((r) => (cornered ? r.points : [r.points[0]!, r.points[2]!]));
+    const g = gridSurface(run, V(1, 0, 0));
+    left.push(g.index ? g.toNonIndexed() : g);
+    i = j;
+  }
   const out = new THREE.BufferGeometry();
   for (const name of ['position', 'normal']) {
-    const x = l.getAttribute(name).array as Float32Array;
-    const y = (r.index ? r.toNonIndexed() : r).getAttribute(name).array as Float32Array;
-    const arr = new Float32Array(x.length + y.length);
-    arr.set(x, 0);
-    arr.set(y, x.length);
+    const sides = [...left, ...left.map((g) => mirrorX(g))].map((g) => (g.index ? g.toNonIndexed() : g).getAttribute(name).array as Float32Array);
+    const arr = new Float32Array(sides.reduce((n, a) => n + a.length, 0));
+    let at = 0;
+    for (const a of sides) {
+      arr.set(a, at);
+      at += a.length;
+    }
     out.setAttribute(name, new THREE.BufferAttribute(arr, 3));
   }
   return out;
