@@ -14,6 +14,7 @@ import { MonorailView, noseRings, shell } from '../../src/render/monorail';
 import { CONTAINER, containerGeometry, ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from '../../src/render/setPieceModels';
 import { CURB_H } from '../../src/world/constants';
 import { PARAPET_H } from '../../src/world/layout';
+import { lookoutRail } from '../../src/world/terrain';
 import { CAR_GAP, CAR_HEIGHT, CAR_LENGTH, CAR_WIDTH } from '../../src/world/monorail';
 import { world } from './helpers';
 
@@ -140,21 +141,28 @@ describe('the Ferris wheel and the containers', () => {
   });
 
   it('the wheel, as it turns, never passes through a cabin hanging from it', () => {
-    // The wheel's frame as PropsView turns it (about z); a cabin hangs straight down from its pivot, its box 2.2 m
-    // across and deep, from 0.58 to 2.6 m under the pivot (shrunk 2 cm: the yoke meets the pivot's cross tube).
+    // The wheel's frame as PropsView turns it (about z). A cabin hangs straight down from its pivot, its body (the yoke
+    // up to the pivot aside) the gondola's own extent at its full size: the lathe's 1.10 m and the sill's 1.14 m, from
+    // its floor up to 0.6 m under the pivot, where the yoke begins. Through the whole 1/16 of a turn that repeats the
+    // wheel (16 cabins, 32 cross tubes, spokes in two sets half a bay apart), 24 steps.
     const R = 22;
+    const body = points(gondolaGeometry()).filter((p) => p.y < -0.6);
+    const half = Math.max(...body.map((p) => Math.max(Math.abs(p.x), Math.abs(p.z))));
+    expect(half).toBeGreaterThan(1.13);
+    const lowest = Math.min(...body.map((p) => p.y));
     const wheel = ferrisWheelGeometry(R, 3.5).toNonIndexed();
     const tri = new THREE.Triangle();
     const hits: string[] = [];
-    for (let step = 0; step < 6; step++) {
-      const ang = (step / 6) * ((Math.PI * 2) / 16);
+    const steps = 24;
+    for (let step = 0; step < steps; step++) {
+      const ang = (step / steps) * ((Math.PI * 2) / 16);
       const g = wheel.clone().rotateZ(ang);
       const p = g.getAttribute('position');
       for (let i = 0; i < 16; i++) {
         const a = ang + (i / 16) * Math.PI * 2;
         const cx = Math.cos(a) * R;
         const cy = Math.sin(a) * R;
-        const box = new THREE.Box3(new THREE.Vector3(cx - 1.08, cy - 2.58, -1.08), new THREE.Vector3(cx + 1.08, cy - 0.6, 1.08));
+        const box = new THREE.Box3(new THREE.Vector3(cx - half, cy + lowest, -half), new THREE.Vector3(cx + half, cy - 0.6, half));
         for (let k = 0; k < p.count; k += 3) {
           tri.set(new THREE.Vector3().fromBufferAttribute(p, k), new THREE.Vector3().fromBufferAttribute(p, k + 1), new THREE.Vector3().fromBufferAttribute(p, k + 2));
           if (box.intersectsTriangle(tri)) {
@@ -193,17 +201,33 @@ describe('the Ferris wheel and the containers', () => {
 });
 
 describe("the bridges' balustrades", () => {
-  it("stand on their parapets' colliders, no higher, with unit normals", () => {
-    const r = { minX: -191, minZ: 10, maxX: -159, maxZ: 10 + 0.35 };
+  /** A parapet's balustrade, checked on its collider `r` standing on `y`: within 6 cm of it, from its foot to its top, unit normals, piers at both ends and every BALUSTRADE.pierGap or less. */
+  const check = (r: { minX: number; minZ: number; maxX: number; maxZ: number }, y: number, label: string) => {
     const g = new GeoBuilder(true);
-    bridgeParapet(g, r, CURB_H);
+    bridgeParapet(g, r, y);
     const geo = g.build();
-    expect(badNormals(geo)).toEqual([]);
-    const out = points(geo).filter((p) => p.x < r.minX - 0.06 || p.x > r.maxX + 0.06 || p.z < r.minZ - 0.06 || p.z > r.maxZ + 0.06 || p.y < CURB_H - 1e-6 || p.y > CURB_H + PARAPET_H + 1e-6);
-    expect(out).toEqual([]);
-    // Piers at both ends and at most BALUSTRADE.pierGap apart: their caps are the only faces at the collider's top.
-    const caps = new Set(points(geo).filter((p) => Math.abs(p.y - (CURB_H + PARAPET_H)) < 1e-6).map((p) => Math.round(p.x * 10)));
-    expect(caps.size).toBeGreaterThanOrEqual(2 * (Math.ceil(32 / BALUSTRADE.pierGap) + 1));
+    expect(badNormals(geo), label).toEqual([]);
+    const out = points(geo).filter((p) => p.x < r.minX - 0.06 || p.x > r.maxX + 0.06 || p.z < r.minZ - 0.06 || p.z > r.maxZ + 0.06 || p.y < y - 1e-6 || p.y > y + PARAPET_H + 1e-6);
+    expect(out.slice(0, 3), label).toEqual([]);
+    // The caps (the only faces at the collider's top) stand at the two ends and no further apart than pierGap, along the long side.
+    const alongX = r.maxX - r.minX >= r.maxZ - r.minZ;
+    const [a0, a1] = alongX ? [r.minX, r.maxX] : [r.minZ, r.maxZ];
+    const caps = [...new Set(points(geo).filter((p) => Math.abs(p.y - (y + PARAPET_H)) < 1e-6).map((p) => Math.round((alongX ? p.x : p.z) * 100) / 100))].sort((m, n) => m - n);
+    expect(caps[0]! - a0, label).toBeLessThan(0.1);
+    expect(a1 - caps[caps.length - 1]!, label).toBeLessThan(0.1);
+    // The caps are 0.56 m across (a pier's 0.5 and 3 cm either side): consecutive piers are where the gaps open up.
+    const piers = caps.filter((c, i) => i === 0 || c - caps[i - 1]! > 0.7);
+    for (let i = 1; i < piers.length; i++) expect(piers[i]! - piers[i - 1]!, label).toBeLessThanOrEqual(BALUSTRADE.pierGap + 0.7);
+    expect(piers.length, label).toBeGreaterThanOrEqual(Math.ceil((a1 - a0) / BALUSTRADE.pierGap) + 1);
+  };
+
+  it("stand on their parapets' colliders, no higher, with unit normals: every parapet of the layout, along x and along z, and the lookout's rail", () => {
+    const layout = world().layout;
+    expect(layout.parapets.some((r) => r.maxX - r.minX < r.maxZ - r.minZ), 'a parapet along z').toBe(true);
+    expect(layout.parapets.some((r) => r.maxX - r.minX >= r.maxZ - r.minZ), 'a parapet along x').toBe(true);
+    for (const r of layout.parapets) check(r, CURB_H, `parapet at ${r.minX},${r.minZ}`);
+    const rail = lookoutRail(layout);
+    check(rail, rail.y, 'the lookout rail');
   });
 });
 
@@ -249,14 +273,21 @@ describe("the city's set pieces", () => {
     expect(mat.customProgramCacheKey()).toBe('gta7-setpieces');
   });
 
-  it('near the ground a crane is only its legs, where their colliders stand; it reaches out over the basin and up past 45 m', () => {
+  it('under 22 m a crane is its legs where their colliders stand, its frames beside the lane, and the spreader out over the basin; it reaches past 45 m and out over the basin', () => {
     const W = world();
     const all = meshes(city.group, 'setpieces').flatMap((m) => points(m.geometry, m.matrixWorld));
     for (const c of W.layout.props.filter((p) => p.kind === 'crane')) {
       const mine = all.filter((p) => Math.abs(p.x - c.x) < 20 && p.z > c.z - 25 && p.z < c.z + 45);
-      const low = mine.filter((p) => p.y < c.y + 11);
-      const off = low.filter((p) => ![[-6, -5], [6, -5], [-6, 5], [6, 5]].some(([lx, lz]) => Math.abs(p.x - c.x - lx!) <= 0.6 + 1e-3 && Math.abs(p.z - c.z - lz!) <= 0.6 + 1e-3));
+      const low = mine.filter((p) => p.y < c.y + 22);
+      expect(low.length, `crane at ${c.x}`).toBeGreaterThan(200);
+      const onLeg = (p: THREE.Vector3) => [[-6, -5], [6, -5], [-6, 5], [6, 5]].some(([lx, lz]) => Math.abs(p.x - c.x - lx!) <= 0.6 + 1e-3 && Math.abs(p.z - c.z - lz!) <= 0.6 + 1e-3);
+      // The frames along the wharf stand on the legs' lines (beams 1.2 m, braces 0.45 m through) clear of the lane between them; the spreader hangs at the trolley (z 14), ropes and all.
+      const inFrame = (p: THREE.Vector3) => Math.abs(Math.abs(p.z - c.z) - 5) <= 0.6 + 1e-3 && Math.abs(p.x - c.x) <= 6.6;
+      const spreader = (p: THREE.Vector3) => Math.abs(p.z - c.z - 14) < 2 && p.y > c.y + 14 && Math.abs(p.x - c.x) <= 6.2;
+      const off = low.filter((p) => !onLeg(p) && !inFrame(p) && !spreader(p));
       expect(off.slice(0, 4).map((p) => p.toArray().map((v) => +v.toFixed(2))), `crane at ${c.x}`).toEqual([]);
+      // The lane between the frames (z within 4.3 m of the middle, the legs 12 m apart along x) is open to 22 m.
+      expect(low.filter((p) => Math.abs(p.z - c.z) < 4.3 && Math.abs(p.x - c.x) < 5.4).length, `crane at ${c.x}`).toBe(0);
       expect(Math.max(...mine.map((p) => p.y))).toBeGreaterThan(c.y + 45);
       expect(Math.max(...mine.map((p) => p.z))).toBeGreaterThan(c.z + 35);
     }
