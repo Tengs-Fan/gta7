@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { rayAabb3 } from '../core/collision';
 import { clamp, damp, dampAngle, smoothstep, wrapAngle, type V3 } from '../core/math';
 import type { Vehicle } from '../sim/entities';
-import { WEAPONS } from '../sim/specs';
+import { isGun, WEAPONS, type WeaponId } from '../sim/specs';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { blocksCamera, makeRayHit, type StaticCollider } from '../world/colliders';
 import { CURB_H, WATER_Y } from '../world/constants';
@@ -31,6 +31,14 @@ const KICK_PEAK = (() => {
   const tp = Math.atan2(wd, KICK_ZETA * KICK_OMEGA) / wd;
   return (Math.exp(-KICK_ZETA * KICK_OMEGA * tp) * Math.sin(wd * tp)) / wd;
 })();
+/**
+ * A shot's kick (addRecoil) at full strength: RECOIL_BACK m back along the view and RECOIL_UP m up at the spring's first
+ * swing, for a shot that hits for RECOIL_REF in all; the push along it held to one RECOIL_MAX kick however fast the shots.
+ */
+const RECOIL_BACK = 0.07;
+const RECOIL_UP = 0.025;
+const RECOIL_REF = 117;
+const RECOIL_MAX = 0.1;
 /**
  * On-foot boom as update() places it at rest: distance back (m) from his head along the view, with the far zoom (V) and
  * aiming; how far out over his right shoulder (m) at rest and aiming; and the pitch after a reset. At 3.2 m on the foot
@@ -485,7 +493,7 @@ export class CameraController {
   private roll = 0;
   private fov = 68;
   private dist = FOOT_BOOM;
-  /** The on-foot boom the camera settles at when not aiming (m), for the zoom, the setting and the water: see markerView. */
+  /** The on-foot boom the camera settles at when not aiming (m), for the zoom, the setting and the water. */
   private restBoom = FOOT_BOOM;
   /** How far (m) the on-foot camera stands over the line back from his head: FOOT_LIFT, FOOT_LIFT_AIM aiming, SWIM_LIFT in the water. */
   private lift = FOOT_LIFT;
@@ -675,6 +683,28 @@ export class CameraController {
     if (this.kickVel.length() > maxVel) this.kickVel.setLength(maxVel);
   }
 
+  /**
+   * A shot of the player's own `weapon`: the camera is knocked back along the view and a little up by the kick spring and
+   * springs back. A gun's strength grows with the square root of what one shot hits for (all its pellets), from about a
+   * third for the SMG to the full RECOIL_BACK and RECOIL_UP for the shotgun, the sniper rifle and the launcher, times
+   * `scale`. However fast it is called, the spring swings out along the recoil little further than one RECOIL_MAX kick: the
+   * SMG or the rifle held down sways 2.5 to 3.5 cm back, a single shotgun blast swings 7 cm. Melee and thrown weapons, a scope's view
+   * and the Camera shake setting off take none.
+   */
+  addRecoil(weapon: WeaponId, scale = 1): void {
+    if (!this.shakeOn || this.scoped || !isGun(weapon) || !(scale > 0)) return;
+    const w = WEAPONS[weapon];
+    const k = Math.min(1, Math.sqrt((w.damage * w.pellets) / RECOIL_REF)) * scale;
+    const d = this.scratch.set(-this.dir.x * RECOIL_BACK, -this.dir.y * RECOIL_BACK + RECOIL_UP, -this.dir.z * RECOIL_BACK);
+    const amp = d.length() * k;
+    d.normalize();
+    // How fast along the recoil the spring may still go, what it is already pushed out counting as speed it would swing
+    // out with: from rest one RECOIL_MAX kick, from RECOIL_MAX out none.
+    const pushed = this.kickPos.dot(d);
+    const most = Math.sqrt(Math.max(0, RECOIL_MAX * RECOIL_MAX - pushed * pushed)) / KICK_PEAK;
+    this.kickVel.addScaledVector(d, clamp(most - this.kickVel.dot(d), 0, amp / KICK_PEAK));
+  }
+
   /** Ray through the centre of the screen. */
   aimRay(): { origin: V3; dir: V3 } {
     return {
@@ -727,11 +757,17 @@ export class CameraController {
 
   /**
    * What the interaction markers fade by (MarkerView.syncMarkers) while the last update() framed him on foot: the view's
-   * heading over the ground and the boom it settles at when not aiming. Null otherwise (in a vehicle, through a scope,
-   * wasted): there they fade by distance from the lens.
+   * heading over the ground and how deep his head stands along it from the camera as it stands this frame (m, over the
+   * ground). Null otherwise (in a vehicle, through a scope, wasted): there they fade by distance from the lens. (The
+   * length the boom settles at, which it used to hand over, faded a marker level with him to nothing whenever the camera
+   * stood nearer him: looking down, aiming, a wall 2 m behind him, the first frame of the far zoom.)
    */
   markerView(): { dx: number; dz: number; boom: number } | null {
-    return this.footView ? { dx: Math.sin(this.yaw), dz: Math.cos(this.yaw), boom: this.restBoom } : null;
+    if (!this.footView) return null;
+    const dx = Math.sin(this.yaw);
+    const dz = Math.cos(this.yaw);
+    const c = this.camera.position;
+    return { dx, dz, boom: (this.target.x - c.x) * dx + (this.target.z - c.z) * dz };
   }
 
   /** Id of the player slot the camera follows. */
