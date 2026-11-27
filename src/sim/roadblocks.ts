@@ -239,14 +239,13 @@ export class RoadblockSystem implements SimSystem {
   }
 
   /**
-   * Places a roadblock on the player's way: mid-block (16 m clear of either junction), at least ROADBLOCK_MIN_AHEAD m
+   * Places a roadblock on the player's way (or at one of `spots`, a mission's): mid-block (16 m clear of either junction), at least ROADBLOCK_MIN_AHEAD m
    * from him and out of his view, the two cruisers clear of buildings, other vehicles and him. Returns it, or null.
    */
-  place(level = this.cur.wanted.level): Roadblock | null {
+  place(level = this.cur.wanted.level, spots = this.route()): Roadblock | null {
     const sim = this.sim;
     const pp = this.cur.pos();
     const slotId = this.cur.id;
-    const spots = this.route();
     // Nearer spots first, a little shuffled so they do not always stand at the same distance.
     const order = spots.map((sp, i) => ({ sp, k: i + this.rng.range(0, 3) })).sort((a, b) => a.k - b.k);
     for (const { sp } of order) {

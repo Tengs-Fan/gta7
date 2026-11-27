@@ -2,6 +2,7 @@
 
 import { rectCX, rectCZ, type ParkingSpot, type Poi } from '../../world/layout';
 import type { Lane } from '../../world/roads';
+import { PASS_Z } from '../../world/country';
 import type { StaticWorld } from '../../world/staticWorld';
 
 export interface MissionSpots {
@@ -153,8 +154,15 @@ export interface Chapter2Spots {
   stealResume: { x: number; z: number; heading: number };
   /** Rush Hour: the three pickups, in order (the last stop is the curb). */
   pickupStops: LaneSpot[];
-  /** Last Call: the evidence box in the impound lot by SAPD Central. */
+  /** Last Call: the evidence box in the impound lot by SAPD Central, and Vera's getaway car on the street outside it, pointing the way out west. */
   evidence: { x: number; z: number };
+  getaway: LaneSpot;
+  /**
+   * Last Call: the Coyote Pass Road westbound just out of the pass's west mouth, in Las Lomas Valley, where the getaway
+   * leads and a retry from the pass starts (the player beside it, a car on it).
+   */
+  passMouth: LaneSpot;
+  passResume: { x: number; z: number; heading: number };
 }
 
 const cache2 = new WeakMap<StaticWorld, Chapter2Spots>();
@@ -222,8 +230,14 @@ export function chapter2Spots(world: StaticWorld): Chapter2Spots {
   if (!police) throw new Error('Missing POI police');
   const lot = found(nearestParking(world, police.x, police.z));
   const evidence = aisleSpot(world, lot);
+  // The street along the lot's north side, westbound: the first leg of the way to the causeway.
+  const getaway = laneAt(world, evidence.x - 12, evidence.z - 17, -Math.PI / 2);
 
-  const spots: Chapter2Spots = { vera, curb, tailStart, tailMeet, tailEnd, tailResume, tailResumeCar, stealCar, stealGuards, stealResume, pickupStops, evidence };
+  // 60 m on from the pass plot's west edge (x -1620), clear of the cut's walls and the boulders at its mouth.
+  const passMouth = laneAt(world, -1680, PASS_Z, -Math.PI / 2);
+  const passResume = besideLane(world, passMouth, 6.5);
+
+  const spots: Chapter2Spots = { vera, curb, tailStart, tailMeet, tailEnd, tailResume, tailResumeCar, stealCar, stealGuards, stealResume, pickupStops, evidence, getaway, passMouth, passResume };
   cache2.set(world, spots);
   return spots;
 }
