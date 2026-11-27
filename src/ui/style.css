@@ -2155,8 +2155,6 @@ body {
   transition: opacity 0.8s;
 }
 
-
-
 .quick-controls.faded {
   opacity: 0;
 }
