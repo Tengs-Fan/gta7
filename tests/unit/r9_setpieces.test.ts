@@ -8,12 +8,12 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { Atlas } from '../../src/render/city/attractions';
-import { BALUSTRADE, bridgeParapet } from '../../src/render/city/coast';
+import { BALUSTRADE, bridgeChains, bridgeParapet, PIERS } from '../../src/render/city/coast';
 import { BOWL } from '../../src/render/city/setPieces';
 import { GeoBuilder } from '../../src/render/geo';
 import { MonorailView, noseRings, shell } from '../../src/render/monorail';
 import { CONTAINER, containerGeometry, ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from '../../src/render/setPieceModels';
-import { CURB_H } from '../../src/world/constants';
+import { CURB_H, SEABED_Y, WATER_Y } from '../../src/world/constants';
 import { PARAPET_H } from '../../src/world/layout';
 import { lookoutRail } from '../../src/world/terrain';
 import { CAR_GAP, CAR_HEIGHT, CAR_LENGTH, CAR_WIDTH } from '../../src/world/monorail';
@@ -333,15 +333,48 @@ describe("the city's set pieces", () => {
     expect(dressing.some((p) => p.y > 5.9 && p.y < 8)).toBe(true);
   });
 
-  it('the High tier alone draws the street level: setQuality shows its material on High and hides them on Medium, Low and the software tier', () => {
-    const mats = meshes(city.group, 'setpieces-detail').map((m) => m.material as THREE.Material);
-    expect(mats.length).toBeGreaterThan(0);
-    expect(city.highDetail.length).toBeGreaterThanOrEqual(1);
+  it('the High tier alone draws the street level and the piers: setQuality shows their materials on High and hides them on Medium, Low and the software tier', () => {
+    const mats = [...meshes(city.group, 'setpieces-detail'), ...meshes(city.group, 'bridge-piers')].map((m) => m.material as THREE.Material);
+    expect(mats.length).toBeGreaterThan(1);
+    expect(city.highDetail.length).toBeGreaterThanOrEqual(2);
     for (const [tier, software, visible] of [['high', false, true], ['medium', false, false], ['low', false, false], ['high', true, false]] as const) {
       city.setQuality(tier, 8, software);
       expect(mats.map((m) => m.visible), `${tier}${software ? ' software' : ''}`).toEqual(mats.map(() => visible));
     }
     city.setQuality('high', 8, false);
+  });
+
+  it("the bridges' piers: a pier every 18 m or so under each bridge, cutwaters out over the water from the seabed to the plinth, arches on the fascias, all in the sea", () => {
+    const W = world();
+    const chains = bridgeChains(W.layout.decks.filter((d) => d.bridge));
+    expect([...new Set(chains.map((c) => c.name))].sort()).toEqual(['Coral Bay', 'Cortez Canal', 'Gull Bay', 'Northshore Bay', 'Pelican Harbor', 'Southgate Bridge']);
+    expect(chains.filter((c) => c.name === 'Cortez Canal').length).toBeGreaterThan(10);
+    const piers = meshes(city.group, 'bridge-piers');
+    expect(piers.length).toBeGreaterThanOrEqual(6);
+    for (const m of piers) expect(badNormals(m.geometry), 'piers').toEqual([]);
+    const all = piers.flatMap((m) => points(m.geometry, m.matrixWorld));
+    expect(all.length / 3).toBeLessThan(30000);
+    for (const c of chains) {
+      const r = c.rect;
+      const alongX = r.maxX - r.minX >= r.maxZ - r.minZ;
+      const mine = all.filter((p) => p.x > r.minX - PIERS.reach - 0.1 && p.x < r.maxX + PIERS.reach + 0.1 && p.z > r.minZ - PIERS.reach - 0.1 && p.z < r.maxZ + PIERS.reach + 0.1);
+      expect(mine.length, c.name).toBeGreaterThan(100);
+      // Not past the deck's length, no further out than a cutwater reaches, from the seabed to 0.4 m over the deck.
+      const [s0, s1] = alongX ? [r.minX, r.maxX] : [r.minZ, r.maxZ];
+      const [c0, c1] = alongX ? [r.minZ, r.maxZ] : [r.minX, r.maxX];
+      const out = mine.filter((p) => {
+        const [s, a] = alongX ? [p.x, p.z] : [p.z, p.x];
+        return s < s0 - 1e-6 || s > s1 + 1e-6 || a < c0 - PIERS.reach - 1e-6 || a > c1 + PIERS.reach + 1e-6 || p.y < SEABED_Y - 1e-6 || p.y > c.y + 0.4 + 1e-6;
+      });
+      expect(out.slice(0, 3).map((p) => p.toArray()), c.name).toEqual([]);
+      // Every foot stands in the sea, and the cutwaters are over the water.
+      const feet = mine.filter((p) => p.y < SEABED_Y + 1e-6);
+      expect(feet.length, c.name).toBeGreaterThan(8);
+      expect(feet.filter((p) => W.baseGround(p.x, p.z) >= WATER_Y).slice(0, 3).map((p) => p.toArray()), c.name).toEqual([]);
+      // Arches: ring and opening on both fascias, within 5 cm of the face, in the slab's depth.
+      const arch = mine.filter((p) => p.y > -0.7 && p.y < 0.4 && (alongX ? p.z : p.x) !== undefined && Math.abs((alongX ? Math.min(Math.abs(p.z - c0), Math.abs(p.z - c1)) : Math.min(Math.abs(p.x - c0), Math.abs(p.x - c1)))) < 0.0501);
+      expect(arch.length, c.name).toBeGreaterThan(40);
+    }
   });
 
   it("the podium's roof is drawn on its collider's top, a ray straight down over the whole box meets a surface everywhere", () => {
