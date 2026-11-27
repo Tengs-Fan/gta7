@@ -1,0 +1,323 @@
+// The look of Las Lomas County's land between things (ground.ts draws its mesh): a map baked over the county at start-up
+// of what grows where, and the grass's and the lake shore's shading from it.
+// - The land map (LAND_STEP m a texel, RGBA): R rough grass, the verges of longer grass and weeds the mower leaves along
+//   the roads' shoulders, the fences, the hedges' feet, the poles and round the fields; G bare dirt, where vehicles turn
+//   off a road into a farm's drive and round the stock tanks; B the forest floor, needles under the pines, as thick as
+//   the pines stand; A how lush the grass is: the farms' pastures and the lake's shore green, the wild ground and the
+//   valley's slopes drier, tawny in the summer as a coastal range is.
+// - The grass (landGrass) takes it once per fragment, with the noise: a macro patchwork of greener and drier grass, the
+//   drier on higher ground, thinning to dirt where the ridge's flanks steepen and to bare rock past 26 degrees (Coyote
+//   Pass's carved walls), the verges a band of taller, yellower grass in clumps, the dirt frayed into the grass, the
+//   forest floor a dark litter of needles with sparse grass. LAND_DETAIL (High) adds the verges' seed heads and finer
+//   clumps; Medium and Low take no more samples than the city's lawn patch the county's grass had (FS_GRASS: nine).
+// - The lake's shore (landShore): its beach is mud by the water, darker and wet in a band up from the waterline, going
+//   to grit and pebbles up the beach and into the grass.
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Rng } from '../../core/rng';
+import { WATER_Y } from '../../world/constants';
+import { boulder } from '../city/coast';
+import { FENCE_RUN } from '../../world/country/farms';
+import type { Rect } from '../../world/layout';
+import type { CountryView } from './index';
+
+/** Metres a texel of the land map. */
+export const LAND_STEP = 2;
+/** The gravel shoulder's width (render/country/roads.ts SHOULDER): the verge starts at its edge. */
+const SHOULDER = 0.9;
+/** A verge's width (m) out from a shoulder, a fence or a field, before it fades into the mown grass over VERGE_FADE. */
+const VERGE = 2.4;
+const VERGE_FADE = 2;
+
+/** The land map: its texels (RGBA, row by row from minZ, each row from minX), size and the box it covers. */
+export interface LandMap {
+  data: Uint8Array;
+  w: number;
+  h: number;
+  box: Rect;
+}
+
+/** A writer of the land map: `paint` takes the strongest of what is already in a channel and `v` at every texel within `reach` of a feature. */
+class Painter {
+  readonly data: Uint8Array;
+  readonly w: number;
+  readonly h: number;
+  constructor(readonly box: Rect) {
+    this.w = Math.ceil((box.maxX - box.minX) / LAND_STEP);
+    this.h = Math.ceil((box.maxZ - box.minZ) / LAND_STEP);
+    this.data = new Uint8Array(this.w * this.h * 4);
+  }
+
+  /** Over the texels within `reach` of the box (x0, z0, x1, z1), `f` of each texel's middle: a value 0 to 1 for channel `ch`, kept if stronger. */
+  each(x0: number, z0: number, x1: number, z1: number, reach: number, ch: number, f: (x: number, z: number) => number, add = false): void {
+    const b = this.box;
+    const i0 = Math.max(0, Math.floor((Math.min(x0, x1) - reach - b.minX) / LAND_STEP));
+    const i1 = Math.min(this.w - 1, Math.ceil((Math.max(x0, x1) + reach - b.minX) / LAND_STEP));
+    const j0 = Math.max(0, Math.floor((Math.min(z0, z1) - reach - b.minZ) / LAND_STEP));
+    const j1 = Math.min(this.h - 1, Math.ceil((Math.max(z0, z1) + reach - b.minZ) / LAND_STEP));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const v = f(b.minX + (i + 0.5) * LAND_STEP, b.minZ + (j + 0.5) * LAND_STEP);
+        if (v <= 0) continue;
+        const k = (j * this.w + i) * 4 + ch;
+        const q = Math.round(Math.min(1, v) * 255);
+        this.data[k] = add ? Math.min(255, this.data[k]! + q) : Math.max(this.data[k]!, q);
+      }
+    }
+  }
+
+  /** Channel `ch` along the segment a to b: `v` within `inner` of it, fading to nothing `fade` past that. */
+  segment(ax: number, az: number, bx: number, bz: number, inner: number, fade: number, ch: number, v = 1, from = 0): void {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const l2 = Math.max(dx * dx + dz * dz, 1e-9);
+    this.each(ax, az, bx, bz, inner + fade, ch, (x, z) => {
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+      const d = Math.hypot(x - ax - t * dx, z - az - t * dz);
+      if (d < from) return 0;
+      return v * (1 - smooth(inner, inner + fade, d));
+    });
+  }
+}
+
+const smooth = (a: number, b: number, x: number): number => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/** Distance from (x, z) to the rectangle r (0 inside). */
+const rectDist = (r: Rect, x: number, z: number): number => Math.hypot(Math.max(r.minX - x, 0, x - r.maxX), Math.max(r.minZ - z, 0, z - r.maxZ));
+
+/** Bakes the county's land map from its roads, fences, hedges, fields, drives, plots and pines. */
+export function landMap(view: CountryView): LandMap {
+  const world = view.world;
+  const c = world.layout.country;
+  const P = new Painter(c.bounds);
+  const R = 0;
+  const G = 1;
+  const B = 2;
+  const A = 3;
+  // How lush: the wild ground and the valley dry, the farm plots' pastures and the town's lawns green.
+  P.each(c.bounds.minX, c.bounds.minZ, c.bounds.maxX, c.bounds.maxZ, 0, A, () => 0.3);
+  for (const plot of c.plots) {
+    const lush = plot.kind === 'farm' ? 0.85 : plot.kind === 'town' ? 0.7 : plot.kind === 'venue' ? 0.55 : 0.3;
+    P.each(plot.rect.minX, plot.rect.minZ, plot.rect.maxX, plot.rect.maxZ, 10, A, (x, z) => lush * (1 - smooth(0, 10, rectDist(plot.rect, x, z))));
+  }
+  // Green down to the lake.
+  P.each(c.lake.minX, c.lake.minZ, c.lake.maxX, c.lake.maxZ, 60, A, (x, z) => 0.95 * (1 - smooth(10, 60, rectDist(c.lake, x, z))));
+  // The verges: along both sides of every road past its shoulder.
+  for (const { road, nodes } of world.roads.outerRoads) {
+    const edge = road.width / 2 + SHOULDER;
+    for (let k = 1; k < nodes.length; k++) {
+      const a = world.roads.nodes[nodes[k - 1]!]!;
+      const b = world.roads.nodes[nodes[k]!]!;
+      P.segment(a.x, a.z, b.x, b.z, edge + VERGE, VERGE_FADE, R, 1, edge - 0.3);
+    }
+  }
+  // Along the fences, round the hedges' feet and the poles, round every field.
+  const props = world.layout.props;
+  for (let i = c.firstProp; i < props.length; i++) {
+    const p = props[i]!;
+    if (p.kind === 'fence') {
+      // A run of fence lies along its local x (props.ts placed): (cos rot, -sin rot).
+      const hx = (Math.cos(p.rot) * FENCE_RUN * p.scale) / 2;
+      const hz = (-Math.sin(p.rot) * FENCE_RUN * p.scale) / 2;
+      P.segment(p.x - hx, p.z - hz, p.x + hx, p.z + hz, 1.1, 1.4, R, 0.95);
+    } else if (p.kind === 'pine') {
+      // Needles under the pines, as thick as they stand.
+      const r = 3.4 * p.scale;
+      P.each(p.x, p.z, p.x, p.z, r + 2, B, (x, z) => 0.6 * (1 - smooth(r * 0.5, r + 2, Math.hypot(x - p.x, z - p.z))), true);
+    } else if (p.kind === 'windpump') {
+      // Trodden mud round the stock tank.
+      P.each(p.x, p.z, p.x, p.z, 8, G, (x, z) => 0.8 * (1 - smooth(3, 8, Math.hypot(x - p.x, z - p.z))));
+    }
+  }
+  for (const pole of c.oddities.poles) P.each(pole.x, pole.z, pole.x, pole.z, 2.5, R, (x, z) => 1 - smooth(0.8, 2.5, Math.hypot(x - pole.x, z - pole.z)));
+  for (const h of [...c.farms.hedges, ...c.valley.hedges]) P.each(h.minX, h.minZ, h.maxX, h.maxZ, 3.5, R, (x, z) => 1 - smooth(1.5, 3.5, rectDist(h, x, z)));
+  for (const f of [...c.farms.fields, ...c.valley.fields]) P.each(f.rect.minX, f.rect.minZ, f.rect.maxX, f.rect.maxZ, 5, R, (x, z) => 0.9 * (1 - smooth(2.5, 5, rectDist(f.rect, x, z))));
+  // Dirt where vehicles turn off the road into a farm: a splay round the drive's mouth, and worn verges along its first metres.
+  const drives: Array<readonly [number, number, number, number]> = [...c.farms.farmsteads.map((f) => f.drive), c.valley.ranch.drive];
+  for (const [ax, az, bx, bz] of drives) {
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len < 1) continue;
+    P.each(ax, az, ax, az, 9, G, (x, z) => 0.9 * (1 - smooth(3, 9, Math.hypot(x - ax, z - az))));
+    P.segment(ax, az, ax + ((bx - ax) / len) * 14, az + ((bz - az) / len) * 14, 3.5, 1.5, G, 0.55);
+  }
+  for (const d of c.valley.drives) {
+    // The valley's drives are rectangles from the loop: the end nearest the road (the loop runs along their short side).
+    P.each(d.minX, d.minZ, d.maxX, d.maxZ, 4, G, (x, z) => 0.5 * (1 - smooth(1, 4, rectDist(d, x, z))));
+  }
+  return { data: P.data, w: P.w, h: P.h, box: c.bounds };
+}
+
+/** The land map as a texture, linear (it is data), mipmapped, clamped at the county's edges. */
+export function landTexture(map: LandMap): THREE.DataTexture {
+  const t = new THREE.DataTexture(map.data, map.w, map.h, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.wrapS = THREE.ClampToEdgeWrapping;
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** The land shading's uniforms: the map, the box it covers (minX, minZ, 1 / width, 1 / depth), the noise. */
+export interface LandUniforms {
+  uLandMap: { value: THREE.Texture };
+  uLandBox: { value: THREE.Vector4 };
+  uGroundNoise: { value: THREE.Texture };
+}
+
+const LAND_PARS = /* glsl */ `
+uniform sampler2D uLandMap;
+uniform vec4 uLandBox;
+uniform sampler2D uGroundNoise;
+varying vec3 vLandPos;
+float lN( vec2 p ) { return texture2D( uGroundNoise, p ).r; }`;
+
+/**
+ * The grass: the PBR set's albedo turned by the land map and the noise. 1 sample of the map and 6 of the noise on every
+ * tier (the lawn patch it replaces took 9), 3 more on High.
+ */
+const LAND_GRASS = /* glsl */ `
+{
+  vec2 lp = vLandPos.xz;
+  vec4 land = texture2D( uLandMap, ( lp - uLandBox.xy ) * uLandBox.zw );
+  float macro = lN( lp * 0.0071 + 0.13 ) * 0.6 + lN( lp * 0.023 + 0.71 ) * 0.4;
+  float mid = lN( lp * 0.11 + 0.37 );
+  float fray = lN( lp * 0.47 + 0.59 );
+  // The slope from the screen-space normal: 0 level, 1 at about 26 degrees.
+  // Its length can be nothing where a pixel's neighbours coincide: divided by at least a little, never normalised to NaN.
+  vec3 lc = cross( dFdx( vLandPos ), dFdy( vLandPos ) );
+  vec3 ln = lc / max( length( lc ), 1e-8 );
+  float slope = clamp( ( 1.0 - abs( ln.y ) ) / 0.1, 0.0, 1.0 );
+  float high = smoothstep( 4.0, 20.0, vLandPos.y );
+  // Dry, tawny grass on the wild ground, the higher ground and the slopes; green on the pastures and by the water.
+  float dry = clamp( ( 1.0 - land.a ) * 0.85 + high * 0.45 + slope * 0.25 + ( macro - 0.5 ) * 0.9, 0.0, 1.0 );
+  vec3 col = diffuseColor.rgb * mix( vec3( 0.92, 1.02, 0.9 ), vec3( 1.85, 1.38, 0.62 ), smoothstep( 0.25, 0.85, dry ) );
+  col *= mix( 0.84, 1.1, mid );
+  // The verges: longer grass, yellower, in clumps darker at their feet.
+  float verge = land.r * smoothstep( 0.25, 0.6, land.r + ( fray - 0.5 ) * 0.5 );
+  float clump = lN( lp * 0.9 + 0.21 );
+  vec3 rough = col * mix( vec3( 0.62, 0.68, 0.5 ), vec3( 1.45, 1.3, 0.78 ), smoothstep( 0.35, 0.7, clump ) );
+#ifdef LAND_DETAIL
+  float heads = smoothstep( 0.72, 0.86, lN( lp * 3.1 + 0.83 ) ) * ( 1.0 - smoothstep( 0.02, 0.08, length( fwidth( lp ) ) ) );
+  rough = mix( rough, vec3( 0.42, 0.36, 0.2 ), heads * 0.5 );
+  rough *= mix( 0.86, 1.08, lN( lp * 2.3 + 0.11 ) );
+  col *= mix( 0.92, 1.05, lN( lp * 1.7 + 0.47 ) );
+#endif
+  col = mix( col, rough, verge );
+  // Bare dirt: where vehicles turn in, round the troughs, and on the ridge's steeper flanks, frayed into the grass.
+  float worn = clamp( land.g + slope * smoothstep( 0.55, 0.8, mid ) * 0.9, 0.0, 1.0 );
+  float dirt = smoothstep( 0.35, 0.65, worn + ( fray - 0.5 ) * 0.6 );
+  col = mix( col, vec3( 0.2, 0.15, 0.1 ) * mix( 0.8, 1.2, mid ), dirt );
+  // The forest floor: needles, dark and russet, sparse grass coming through where the trees stand apart.
+  float needles = smoothstep( 0.3, 0.75, land.b + ( fray - 0.5 ) * 0.4 );
+  col = mix( col, vec3( 0.16, 0.1, 0.06 ) * mix( 0.75, 1.25, clump ), needles * 0.85 );
+  // Ground steeper than a lawn grows on is bare rock, in layers (Coyote Pass's carved walls, up to 48 degrees).
+  float rock = smoothstep( 0.9, 0.8, abs( ln.y ) );
+  float layer = 0.5 + 0.5 * sin( vLandPos.y * 4.4 + 5.0 * macro );
+  col = mix( col, vec3( 0.14, 0.115, 0.09 ) * ( 0.55 + 0.5 * layer * ( 0.5 + mid ) ) * ( 0.7 + 0.6 * fray ), rock );
+  diffuseColor.rgb = col;
+}`;
+
+/**
+ * The lake's beach: mud by the water (wet and dark in a band 1.5 to 3 m up from the waterline, frayed), going to grit and
+ * pebbles and into the grass at the top of the beach.
+ */
+const LAND_SHORE = /* glsl */ `
+{
+  vec2 lp = vLandPos.xz;
+  float up = vLandPos.y - ( ${WATER_Y.toFixed(3)} );
+  float fray = lN( lp * 0.31 + 0.17 ) * 0.6 + lN( lp * 1.3 + 0.4 ) * 0.4;
+  float grit = lN( lp * 2.7 + 0.71 );
+  vec3 mud = vec3( 0.2, 0.16, 0.11 );
+  vec3 col = mix( mud * 0.55, mud, smoothstep( 0.1 + fray * 0.25, 0.45 + fray * 0.3, up ) );
+  vec3 pebbles = mix( vec3( 0.36, 0.33, 0.28 ), vec3( 0.55, 0.52, 0.47 ), smoothstep( 0.45, 0.75, grit ) );
+  col = mix( col, pebbles * mix( 0.8, 1.1, fray ), smoothstep( 0.5, 0.95, up + ( fray - 0.5 ) * 0.4 ) * 0.7 );
+  col = mix( col, diffuseColor.rgb * vec3( 0.55, 0.5, 0.42 ), smoothstep( 1.0, 1.6, up + ( fray - 0.5 ) * 0.5 ) );
+  diffuseColor.rgb = col;
+  roughnessFactor = mix( 0.35, roughnessFactor, smoothstep( 0.1, 0.5 + fray * 0.3, up ) );
+}`;
+
+/** Chains the land's shading onto a ground material; `shore` for the lake's beach. On the software tier it does nothing. */
+export function landPatch(mat: THREE.MeshStandardMaterial, u: LandUniforms, shore: boolean, software: boolean): THREE.MeshStandardMaterial {
+  if (software) return mat;
+  const prior = mat.onBeforeCompile;
+  const priorKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey.bind(mat) : null;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prior.call(mat, shader, renderer);
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLandPos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvLandPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${LAND_PARS}`)
+      .replace(shore ? '#include <roughnessmap_fragment>' : '#include <map_fragment>', shore ? `#include <roughnessmap_fragment>\n${LAND_SHORE}` : `#include <map_fragment>\n${LAND_GRASS}`);
+  };
+  mat.customProgramCacheKey = () => `${priorKey ? priorKey() : ''}|gta7-land-${shore ? 'shore' : 'grass'}`;
+  mat.defines = { ...(mat.defines ?? {}), LAND_DETAIL: '' };
+  return mat;
+}
+
+/** The land materials' detail by tier: LAND_DETAIL on High only. */
+export function setLandTier(mats: readonly THREE.Material[], high: boolean): void {
+  for (const m of mats) {
+    if (('LAND_DETAIL' in (m.defines ?? {})) === high) continue;
+    const d = { ...(m.defines ?? {}) };
+    if (high) d.LAND_DETAIL = '';
+    else delete d.LAND_DETAIL;
+    m.defines = d;
+    m.needsUpdate = true;
+  }
+}
+
+/** The lake's pebbles and stones: how many, their sizes (m), the band of the beach they lie in (m over the water). */
+const STONES = { count: 260, min: 0.1, max: 0.42, low: -0.12, high: 0.8 } as const;
+
+/**
+ * Stones on the lake's beach (High's ring only, CountryView.addFlowers): the foreshore's lumps at their coarsest (20
+ * triangles), grey-brown, a few to a metre of shore in the band just over the waterline, half sunk, in clusters. Placed
+ * by a seeded walk over the lake's box: the beach is where the ground stands in the band.
+ */
+export function shoreStones(view: CountryView): THREE.BufferGeometry {
+  const world = view.world;
+  const lake = world.layout.country.lake;
+  const rng = new Rng(5150);
+  const shapes = Array.from({ length: 4 }, (_, v) => boulder(77 + v, 0));
+  const parts: THREE.BufferGeometry[] = [];
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const rock = new THREE.Color();
+  for (let tries = 0; parts.length < STONES.count && tries < 60000; tries++) {
+    let x = rng.range(lake.minX - 14, lake.maxX + 14);
+    let z = rng.range(lake.minZ - 14, lake.maxZ + 14);
+    const y0 = world.groundHeight(x, z) - WATER_Y;
+    if (y0 < STONES.low || y0 > STONES.high) continue;
+    // A cluster of one to four round the spot.
+    for (let k = 0, n = rng.int(1, 4); k < n && parts.length < STONES.count; k++) {
+      x += rng.range(-0.6, 0.6);
+      z += rng.range(-0.6, 0.6);
+      const y = world.groundHeight(x, z);
+      if (y - WATER_Y < STONES.low - 0.1 || y - WATER_Y > STONES.high + 0.2) continue;
+      const s = STONES.min + (STONES.max - STONES.min) * rng.next() ** 2.2;
+      const g = shapes[rng.int(0, shapes.length - 1)]!.clone();
+      g.applyMatrix4(m.compose(new THREE.Vector3(x, y - s * 0.3, z), q.setFromAxisAngle(up, rng.range(0, Math.PI * 2)), new THREE.Vector3(s, s * rng.range(0.7, 1), s * rng.range(0.8, 1.2))));
+      const geo = g.index ? g.toNonIndexed() : g;
+      geo.computeVertexNormals();
+      rock.setRGB(0.42, 0.4, 0.37).multiplyScalar(rng.range(0.75, 1.15));
+      const n3 = geo.getAttribute('position').count;
+      const col = new Float32Array(n3 * 3);
+      for (let i = 0; i < n3; i++) col.set([rock.r, rock.g, rock.b], i * 3);
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      if (geo.getAttribute('uv')) geo.deleteAttribute('uv');
+      parts.push(geo);
+    }
+  }
+  const out = mergeGeometries(parts, false)!;
+  for (const p of parts) p.dispose();
+  return out;
+}

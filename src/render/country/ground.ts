@@ -16,6 +16,7 @@ import { NO_RECT, setGroundAttribute } from '../city/surfaces';
 import { GeoBuilder, type UvMode } from '../geo';
 import { COUNTRY_CELL } from '../quality';
 import type { CountryView } from './index';
+import { LAND_STEP as LAND_STEP_M, landMap, landPatch, landTexture } from './land';
 
 /** Lattices (m) of the near mesh where a rise reaches its cell and elsewhere (the beaches), and of the far mesh. */
 const SLOPE_STEP = 2;
@@ -68,8 +69,18 @@ export function buildCountryGround(view: CountryView): void {
   const sandUv = { kind: 'world', scale: surfaces.tile('sand') } as const;
   const ground = (x: number, z: number) => world.baseGround(x, z);
   const fog = view.city.buildingU;
-  const grassMat = withTerrainFog(surfaces.patch(surfaces.material('grass'), 'grass'), fog);
+  // The land's own shading (land.ts) over the grass, from a map of what grows where; the lake's beach is mud and pebbles.
+  const map = landMap(view);
+  const u = {
+    uLandMap: { value: landTexture(map) as THREE.Texture },
+    uLandBox: { value: new THREE.Vector4(map.box.minX, map.box.minZ, 1 / (map.w * LAND_STEP_M), 1 / (map.h * LAND_STEP_M)) },
+    uGroundNoise: surfaces.uniforms.uGroundNoise,
+  };
+  const grassMat = withTerrainFog(landPatch(surfaces.material('grass'), u, false, view.software), fog);
   const sandMat = withTerrainFog(surfaces.patch(surfaces.material('sand'), 'sand'), fog);
+  const shoreMat = withTerrainFog(landPatch(surfaces.material('sand'), u, true, view.software), fog);
+  view.land.push(grassMat, shoreMat);
+  const lake = country.lake;
   const b = country.bounds;
   // The beaches and the seabed round the land, short of the causeway's verges.
   const sea = rectsMinus([b], [...country.land, CAUSEWAY]);
@@ -78,8 +89,8 @@ export function buildCountryGround(view: CountryView): void {
     for (let z0 = Math.floor(b.minZ / c) * c; z0 < b.maxZ; z0 += c) {
       const cell = mkRect(x0, z0, x0 + c, z0 + c);
       const sloped = country.rises.some((rise) => rectsOverlap(riseBounds(rise), cell));
-      const near = { grass: new GeoBuilder(false), sand: new GeoBuilder(false) };
-      const far = { grass: new GeoBuilder(false), sand: new GeoBuilder(false) };
+      const near = { grass: new GeoBuilder(false), sand: new GeoBuilder(false), shore: new GeoBuilder(false) };
+      const far = { grass: new GeoBuilder(false), sand: new GeoBuilder(false), shore: new GeoBuilder(false) };
       // Where a rise reaches a piece of land it is meshed on the lattice, and the rest of it flat (a rise is 0 at its bounds).
       for (const r of country.land) {
         const q = clip(r, cell);
@@ -98,11 +109,13 @@ export function buildCountryGround(view: CountryView): void {
       for (const r of sea) {
         const q = clip(r, cell);
         if (!q) continue;
+        // The lake's holes and their beaches are the shore's, the sea's the sand's.
+        const k = rectsOverlap(q, lake) ? 'shore' : 'sand';
         const risen = country.rises.map((rise) => clip(riseBounds(rise), q)).filter((h) => h !== null);
-        for (const h of risen) near.sand.heightGrid(h.minX, h.minZ, h.maxX, h.maxZ, SLOPE_STEP, ground, sandUv);
-        for (const f of rectsMinus([q], risen)) near.sand.heightGrid(f.minX, f.minZ, f.maxX, f.maxZ, NEAR_STEP, ground, sandUv);
-        far.sand.heightGrid(q.minX, q.minZ, q.maxX, q.maxZ, FAR_STEP, ground, sandUv);
-        skirts(far.sand, q, cell, FAR_STEP, ground, sandUv);
+        for (const h of risen) near[k].heightGrid(h.minX, h.minZ, h.maxX, h.maxZ, SLOPE_STEP, ground, sandUv);
+        for (const f of rectsMinus([q], risen)) near[k].heightGrid(f.minX, f.minZ, f.maxX, f.maxZ, NEAR_STEP, ground, sandUv);
+        far[k].heightGrid(q.minX, q.minZ, q.maxX, q.maxZ, FAR_STEP, ground, sandUv);
+        skirts(far[k], q, cell, FAR_STEP, ground, sandUv);
       }
       // The causeway's verges either side of its carriageway, which the roads draw over, in the cells they cross.
       const verge = clip(CAUSEWAY, cell);
@@ -115,8 +128,8 @@ export function buildCountryGround(view: CountryView): void {
       };
       view.addCell(
         cell,
-        [mesh(near.grass, grassMat, 'country-grass'), mesh(near.sand, sandMat, 'country-sand')].filter((m) => m !== null),
-        [mesh(far.grass, grassMat, 'country-grass-far'), mesh(far.sand, sandMat, 'country-sand-far')].filter((m) => m !== null),
+        [mesh(near.grass, grassMat, 'country-grass'), mesh(near.sand, sandMat, 'country-sand'), mesh(near.shore, shoreMat, 'country-shore')].filter((m) => m !== null),
+        [mesh(far.grass, grassMat, 'country-grass-far'), mesh(far.sand, sandMat, 'country-sand-far'), mesh(far.shore, shoreMat, 'country-shore-far')].filter((m) => m !== null),
         sloped,
       );
     }
