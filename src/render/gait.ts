@@ -43,7 +43,7 @@ export function solveTwoBone(
   let dx = tx - rx;
   let dy = ty - ry;
   let dz = tz - rz;
-  const d = Math.hypot(dx, dy, dz);
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
   let ux: number;
   let uy: number;
   let uz: number;
@@ -67,7 +67,7 @@ export function solveTwoBone(
   let wx = px - pd * ux;
   let wy = py - pd * uy;
   let wz = pz - pd * uz;
-  let wl = Math.hypot(wx, wy, wz);
+  let wl = Math.sqrt(wx * wx + wy * wy + wz * wz);
   if (wl < 1e-6) {
     // Pole along the chain: any perpendicular will do.
     if (Math.abs(ux) < 0.9) {
@@ -79,7 +79,7 @@ export function solveTwoBone(
       wy = 0;
       wz = ux;
     }
-    wl = Math.hypot(wx, wy, wz);
+    wl = Math.sqrt(wx * wx + wy * wy + wz * wz);
   }
   wx /= wl;
   wy /= wl;
@@ -121,6 +121,41 @@ export function swingFoot(g: GaitCycle, t: number, scale: number, out: FootTarge
   const low = soleLow(out.y, out.pitch, scale);
   if (low < 0) out.y -= low;
   return out;
+}
+
+/**
+ * Copies a gait cycle field by field (CrowdView poses a hundred people a frame: Object.assign copied through the generic
+ * property path and boxed every number it stored, 15 KB a frame).
+ */
+export function copyCycle(out: GaitCycle, g: Readonly<GaitCycle>): GaitCycle {
+  out.speed = g.speed;
+  out.duty = g.duty;
+  out.half = g.half;
+  out.mx = g.mx;
+  out.mz = g.mz;
+  out.back = g.back;
+  out.pitchIn = g.pitchIn;
+  out.pitchMid = g.pitchMid;
+  out.pitchOut = g.pitchOut;
+  out.rockIn = g.rockIn;
+  out.rockOut = g.rockOut;
+  out.lift = g.lift;
+  out.kick = g.kick;
+  out.walkTop = g.walkTop;
+  out.walkDip = g.walkDip;
+  out.walkLow = g.walkLow;
+  out.runTop = g.runTop;
+  out.runDip = g.runDip;
+  out.run = g.run;
+  return out;
+}
+
+/** Copies a foot target, or a point's x, y and z (its pitch kept). */
+export function copyFoot(out: FootTarget, f: Readonly<FootTarget>): void {
+  out.x = f.x;
+  out.y = f.y;
+  out.z = f.z;
+  out.pitch = f.pitch;
 }
 
 export interface LegPose {
@@ -206,7 +241,7 @@ export function solveLeg(hx: number, hy: number, scale: number, leg: LegPose): L
   const ty = ik.my - hy;
   const tz = ik.mz;
   leg.hipRoll = Math.atan2(tx, -ty);
-  leg.hipPitch = Math.atan2(-tz, Math.hypot(tx, ty));
+  leg.hipPitch = Math.atan2(-tz, Math.sqrt(tx * tx + ty * ty));
   const sx = ik.ex - ik.mx;
   const sy = ik.ey - ik.my;
   const sz = ik.ez - ik.mz;
@@ -249,7 +284,7 @@ export function swingAnkle(leg: LegPose, scale: number, clear = 0): void {
  * for exactly these (sim/pose.ts trunkPose computes it). `style`: the person's own way of walking.
  */
 export function gait(phase: number, speed: number, strafe: number, out: GaitOut, scale = 1, build = 1, cycle: GaitCycle | null = null, style: Readonly<GaitStyle> = PLAIN_GAIT): GaitOut {
-  const g = cycle ? Object.assign(out.cycle, cycle) : gaitCycle(speed, Math.sin(strafe), Math.cos(strafe), scale, out.cycle);
+  const g = cycle ? copyCycle(out.cycle, cycle) : gaitCycle(speed, Math.sin(strafe), Math.cos(strafe), scale, out.cycle);
   const u = cycleFraction(phase);
   const ph = u * Math.PI * 2;
   const v = g.speed;
@@ -407,7 +442,7 @@ function ease(own: GaitCycle, g: GaitCycle, dt: number): void {
   own.kick = damp(own.kick, g.kick, SWING_EASE, dt);
   const mx = damp(own.mx, g.mx, SWING_EASE, dt);
   const mz = damp(own.mz, g.mz, SWING_EASE, dt);
-  const m = Math.hypot(mx, mz);
+  const m = Math.sqrt(mx * mx + mz * mz);
   if (m > 1e-6) {
     own.mx = mx / m;
     own.mz = mz / m;
@@ -432,7 +467,7 @@ export interface HipFrame {
  * the gait has the foot in the air.
  */
 export function seedStride(hold: Foothold, g: GaitCycle, phase: number, ui: number): void {
-  Object.assign(hold.g, g);
+  copyCycle(hold.g, g);
   hold.swing = ui >= g.duty;
   hold.u0 = g.duty;
   hold.from = phase - (ui - g.duty) * TAU;
@@ -460,7 +495,7 @@ export function stride(hold: Foothold, g: GaitCycle, phase: number, ui: number, 
     hold.u0 = landed || was > ui || was < g.duty ? g.duty : ui;
     hold.from = phase - (ui - hold.u0) * TAU;
     hold.swing = true;
-    Object.assign(hold.g, g);
+    copyCycle(hold.g, g);
   }
   leg.planted = !hold.swing;
   if (!hold.swing) {

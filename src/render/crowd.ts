@@ -17,7 +17,7 @@ import { isGun, type VehicleKind, type WeaponId } from '../sim/specs';
 import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, WOMAN, type CharacterPartName } from './characterGeometry';
 import { PAINT, paintShader } from './characterPaint';
 import {
-  carry, clearance, drawn, gait, holdFoot, overGround, settle, makeFoothold, makeGaitOut, makeTwoBone, onHold, pivot, plant, restep, seedStride, soleLow, solveLeg, solveTwoBone, stride,
+  carry, clearance, copyFoot, drawn, gait, holdFoot, overGround, settle, makeFoothold, makeGaitOut, makeTwoBone, onHold, pivot, plant, restep, seedStride, soleLow, solveLeg, solveTwoBone, stride,
   swingAnkle, unplant, type Foothold, type GaitStyle, type Ground, type HipFrame,
 } from './gait';
 import { onDrawn, riderMount } from './riders';
@@ -344,6 +344,11 @@ const HF: HipFrame = { x: 0, y: 0, z: 0, c: 1, s: 0 };
 const SOLE_A = new Float64Array(8);
 const SOLE_B = new Float64Array(8);
 
+/** Length of (x, z) (Math.hypot boxes its arguments in the slower tiers). */
+function flat(x: number, z: number): number {
+  return Math.sqrt(x * x + z * z);
+}
+
 /** The sole of a shoe with its ankle over (x, z) (hip frame), turned `yaw` from the hips, as a rectangle's corners. */
 function sole(x: number, z: number, yaw: number, s: number, out: Float64Array): void {
   const fx = Math.sin(yaw);
@@ -361,12 +366,13 @@ function sole(x: number, z: number, yaw: number, s: number, out: Float64Array): 
 /** How deep two rectangles (sole) overlap (m) along the axis that parts them most easily; 0 apart. */
 function overlap(a: Float64Array, b: Float64Array): number {
   let least = Infinity;
-  for (const poly of [a, b]) {
+  for (let n = 0; n < 2; n++) {
+    const poly = n === 0 ? a : b;
     for (let k = 0; k < 4; k++) {
       const j = (k + 1) % 4;
       let nx = -(poly[2 * j + 1]! - poly[2 * k + 1]!);
       let nz = poly[2 * j]! - poly[2 * k]!;
-      const l = Math.hypot(nx, nz);
+      const l = Math.sqrt(nx * nx + nz * nz);
       nx /= l;
       nz /= l;
       let a0 = Infinity;
@@ -1278,7 +1284,9 @@ export class CrowdView {
     // Set again where the gait has them: first drawn, up again, put back in his stride (a correction from the server), or
     // moved further than he could go (a teleport, a correction of more than a step).
     const turned = wrapAngle(c.animPhase - anim.raw);
-    const moved = Math.hypot(c.pos.x - anim.px, c.pos.z - anim.pz) - Math.max(c.speed, anim.speed) * dt;
+    const mx = c.pos.x - anim.px;
+    const mz = c.pos.z - anim.pz;
+    const moved = Math.sqrt(mx * mx + mz * mz) - Math.max(c.speed, anim.speed) * dt;
     const fresh = anim.held !== this.frame - 1 || turned < -PHASE_BACK || moved > HOLD_JUMP;
     const phase = fresh ? c.animPhase : anim.phase + turned;
     anim.raw = c.animPhase;
@@ -1316,8 +1324,8 @@ export class CrowdView {
     // goes: a steady crawl, part walking and part standing, keeps its feet down.)
     const fl = g.legs[0]!.foot;
     const fr = g.legs[1]!.foot;
-    const wayL = blend ? Math.hypot(fl.x - standLx, fl.z - standLz) : 0;
-    const wayR = blend ? Math.hypot(fr.x + standLx, fr.z - standRz) : 0;
+    const wayL = blend ? flat(fl.x - standLx, fl.z - standLz) : 0;
+    const wayR = blend ? flat(fr.x + standLx, fr.z - standRz) : 0;
     const arc = clamp(anim.shift / 10, 0, 1) * 4 * walk * (1 - walk);
     if (!blend || anim.shift < STEP_SETTLED) anim.stepper = -1;
     else if (anim.stepper < 0) {
@@ -1377,7 +1385,7 @@ export class CrowdView {
           const to = g.legs[i]!.foot;
           const dx = hold.ax - HF.x - (HF.c * to.x + HF.s * to.z);
           const dz = hold.az - HF.z - (-HF.s * to.x + HF.c * to.z);
-          restep(hold, this.stepArc(Math.hypot(dx, dz), s));
+          restep(hold, this.stepArc(flat(dx, dz), s));
         }
       }
     }
@@ -1425,11 +1433,11 @@ export class CrowdView {
         onHold(hold, HF, LIFT_OFF[i]!.pitch - hold.slope, s, HELD[i]!);
         // (A swing carrying a difference of its own lifts its sole by a quarter of it: the swing's own lift starts slowly,
         // and its toe dragged over the ground while a change of direction's 0.4 m was blended out.)
-        const off = Math.hypot(HELD[i]!.x - LIFT_OFF[i]!.x, HELD[i]!.z - LIFT_OFF[i]!.z);
+        const off = flat(HELD[i]!.x - LIFT_OFF[i]!.x, HELD[i]!.z - LIFT_OFF[i]!.z);
         unplant(hold, HF, HELD[i]!, LIFT_OFF[i]!, false, Math.min(0.25 * off, STEP_LIFT * s));
-      } else if (!GROUNDED[i] || entering || !reached) unplant(hold, HF, HELD[i]!, leg.foot, true, this.stepArc(Math.hypot(leg.foot.x - HELD[i]!.x, leg.foot.z - HELD[i]!.z), s));
+      } else if (!GROUNDED[i] || entering || !reached) unplant(hold, HF, HELD[i]!, leg.foot, true, this.stepArc(flat(leg.foot.x - HELD[i]!.x, leg.foot.z - HELD[i]!.z), s));
       else if (standing) {
-        const off = Math.hypot(HELD[i]!.x - leg.foot.x, HELD[i]!.z - leg.foot.z);
+        const off = flat(HELD[i]!.x - leg.foot.x, HELD[i]!.z - leg.foot.z);
         const turned = Math.abs(wrapAngle(hold.yaw - GAIT_YAW[i]!));
         if (off > STEP_SLACK * s || turned > STEP_TURN) WANT[i] = off + 0.2 * turned;
       }
@@ -1441,7 +1449,7 @@ export class CrowdView {
       if (WANT[i]! > 0 && hold.down && other.down && WANT[i]! >= WANT[1 - i]!) {
         this.layOn(hold, g.legs[i]!.foot, GAIT_YAW[i]!, s, dt, true, ground);
         LAID[i] = true;
-        unplant(hold, HF, HELD[i]!, g.legs[i]!.foot, true, this.stepArc(Math.hypot(g.legs[i]!.foot.x - HELD[i]!.x, g.legs[i]!.foot.z - HELD[i]!.z), s));
+        unplant(hold, HF, HELD[i]!, g.legs[i]!.foot, true, this.stepArc(flat(g.legs[i]!.foot.x - HELD[i]!.x, g.legs[i]!.foot.z - HELD[i]!.z), s));
         break;
       }
     }
@@ -1452,7 +1460,7 @@ export class CrowdView {
       const hipX = side * hx + shift;
       const legY = hipY - (side !== st.support ? sag : 0);
       let yaw = hold.yaw;
-      if (hold.down) Object.assign(leg.foot, HELD[i]!);
+      if (hold.down) copyFoot(leg.foot, HELD[i]!);
       else {
         const gy = LAID[i] ? hold.gy - HF.y : this.layOn(hold, leg.foot, GAIT_YAW[i]!, s, dt, reset, ground);
         yaw = carry(hold, HF, leg.foot, GAIT_YAW[i]!, s, gy, ground ? hold.gs : 0);
@@ -1476,7 +1484,9 @@ export class CrowdView {
         swingAnkle(leg, s, clearance(hold) + gy);
         // A foot the gait has down that touches the ground stands there (landing from a jump, its toe turned down onto it).
         if (!hold.swing && hold.done >= 1 && !entering && soleLow(leg.ankle.y - gy, leg.foot.pitch - (ground ? hold.gs : 0), s) <= GROUND_EPS) {
-          Object.assign(leg.foot, leg.ankle);
+          leg.foot.x = leg.ankle.x;
+          leg.foot.y = leg.ankle.y;
+          leg.foot.z = leg.ankle.z;
           this.land(hold, leg.foot, yaw, s, gy, ground);
         }
       }
