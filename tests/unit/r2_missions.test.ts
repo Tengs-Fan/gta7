@@ -573,7 +573,8 @@ describe('retrying a failed mission', () => {
       step(sim, 0.2);
     }
     stepUntil(sim, () => objective(sim) === 'Lose the cops', 3);
-    expect(m.checkpointReached).toBe(1);
+    // A checkpoint for each van burnt: the third is losing the cops.
+    expect(m.checkpointReached).toBe(3);
     sim.cheats.godMode = false;
     sim.combat.damageCharacter(sim.player, 999, null, 'fall', 0, -1, 0);
     step(sim, 6);

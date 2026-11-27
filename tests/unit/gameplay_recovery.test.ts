@@ -160,7 +160,8 @@ describe('pause-menu retry preserves recovery after the quick prompt expires', (
     expect(first.vehicles).toHaveLength(3);
     for (const van of first.vehicles) sim.combat.damageVehicle(van, 100_000, sim.player, 'explosion');
     step(sim, 0.2);
-    expect(first.checkpointReached).toBe(1);
+    // Each van burnt is a checkpoint; with all three gone it is the third, losing the cops.
+    expect(first.checkpointReached).toBe(3);
     expect(first.objectiveText).toBe('Lose the cops');
     first.fail('The crew got away.');
     step(sim, 0.1);
@@ -171,13 +172,13 @@ describe('pause-menu retry preserves recovery after the quick prompt expires', (
     step(sim, 30);
     expect(sim.missions.retryOffer()).toBeNull();
     expect(sim.missions.retryNow()).toBe(false);
-    expect(sim.missions.retryMenuOffer()).toEqual({ id: 'heatwave', title: 'Heatwave', checkpoint: 1, blocked: null });
+    expect(sim.missions.retryMenuOffer()).toEqual({ id: 'heatwave', title: 'Heatwave', checkpoint: 3, blocked: null });
     expect(sim.missions.retryNow(true)).toBe(true);
     expect(sim.missions.retryMenuOffer()).toBeNull();
     step(sim, 0.8);
     const retried = sim.missions.active!;
     expect(retried).not.toBe(first);
-    expect(retried.resume).toBe(1);
+    expect(retried.resume).toBe(3);
     expect(retried.vehicles).toHaveLength(0);
     expect(retried.objectiveText).toBe('Lose the cops');
     expect(sim.player.inventory.total('shotgun')).toBe(shells);
@@ -275,7 +276,7 @@ describe('pause-menu retry preserves recovery after the quick prompt expires', (
     const first = sim.missions.active!;
     for (const van of first.vehicles) sim.combat.damageVehicle(van, 100_000, sim.player, 'explosion');
     step(sim, 0.2);
-    expect(first.checkpointReached).toBe(1);
+    expect(first.checkpointReached).toBe(3);
     first.fail('The crew got away.');
     step(sim, 0.1);
     sim.wanted.clear();
@@ -283,7 +284,7 @@ describe('pause-menu retry preserves recovery after the quick prompt expires', (
     const road = roadPoint(sim);
     const car = sim.spawnVehicle('sedan', road.x, road.z, road.heading);
     placeInCar(sim, car);
-    expect(sim.missions.retryMenuOffer()).toEqual({ id: 'heatwave', title: 'Heatwave', checkpoint: 1, blocked: null });
+    expect(sim.missions.retryMenuOffer()).toEqual({ id: 'heatwave', title: 'Heatwave', checkpoint: 3, blocked: null });
     const fades: number[] = [];
     sim.events.on('fade', (e) => fades.push(e.duration));
     expect(sim.missions.retryNow(true)).toBe(true);
@@ -291,7 +292,7 @@ describe('pause-menu retry preserves recovery after the quick prompt expires', (
     step(sim, 0.8);
     const retried = sim.missions.active!;
     expect(retried).not.toBe(first);
-    expect(retried.resume).toBe(1);
+    expect(retried.resume).toBe(3);
     expect(retried.objectiveText).toBe('Lose the cops');
     expect(retried.objectiveText).not.toBe(firstObjective('heatwave', before));
     expect(sim.player.onFoot).toBe(true);

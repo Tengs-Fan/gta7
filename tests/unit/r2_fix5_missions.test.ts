@@ -126,7 +126,8 @@ function toGoal(sim: Sim, id: string): { m: MissionCtx; meet: () => void; car: V
     return { m, car: null, meet: () => sim.combat.damageCharacter(benny, 500, sim.player, 'bullet', 0, 0, 1) };
   }
   if (id === 'heatwave') {
-    expect(sim.missions.start('heatwave', { resume: 1 })).toBe(true);
+    // Its last checkpoint, every van burnt: losing the cops.
+    expect(sim.missions.start('heatwave', { resume: 3 })).toBe(true);
     step(sim, 0.1);
     const m = sim.missions.active!;
     stepUntil(sim, () => objective(sim) === 'Lose the cops', 2);
