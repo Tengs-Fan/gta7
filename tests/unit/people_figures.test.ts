@@ -187,8 +187,7 @@ describe('the figure', () => {
     expect(girthAt(tf, 0.525).x).toBeLessThan(girthAt(g.torso, 0.535).x - 0.015);
     expect(girthAt(tf, 0.17).x).toBeLessThan(girthAt(g.torso, 0.17).x - 0.015);
     expect(girthAt(second('hips'), -0.01).x).toBeGreaterThan(girthAt(g.hips, -0.01).x);
-    // No other part has a second shape.
-    // Nor do the parts that lie on them, the collar and an untucked hem, lack one; no other part has a second shape.
+    // The parts that lie on them (the collar, an untucked hem) and the head have one too; no other part has.
     for (const name of ['collar', 'hem', 'head'] as const) expect(g[name].getAttribute('positionB').count, name).toBe(g[name].getAttribute('position').count);
     for (const [name, geo] of Object.entries(g)) if (!['torso', 'hips', 'collar', 'hem', 'head'].includes(name)) expect(geo.hasAttribute('positionB'), name).toBe(false);
     // Her jaw is narrower than his.
@@ -524,6 +523,33 @@ describe('the figure in the crowd', () => {
       const p = parts(cv);
       expect(Array.from(p.torso!.style!.slice(0, 2))).toEqual([4, 1]);
       expect(Array.from(p.hips!.style!.slice(0, 2))).toEqual([1, 1]);
+    }
+    // His belt shows under his jacket from the camera behind him: the jacket's hem ends above the belt's top (the
+    // hips' band from 6.8 to 9.4 cm over the hip joints, drawn up to 9.8).
+    {
+      const p = parts(cv);
+      const hem = matrixAt(p.hem!, 0);
+      const torso = matrixAt(p.torso!, 0);
+      const g = characterGeometries().hem;
+      g.computeBoundingBox();
+      const bottom = new THREE.Vector3(0, g.boundingBox!.min.y, 0).applyMatrix4(hem);
+      const pelvis = origin(torso);
+      expect((bottom.y - pelvis.y) / sim.player.appearance.height).toBeGreaterThan(0.098);
+    }
+    // Faces are drawn at their own width, by id: from 0.95 to 1.05 of the head, a woman's a twentieth narrower.
+    {
+      const widths = row(200).people.map((c) => {
+        const v = new CrowdView();
+        v.sync([c], c.pos.x, c.pos.z, 1 / 60);
+        const m = matrixAt(parts(v).head!, 0);
+        return { w: new THREE.Vector3().setFromMatrixColumn(m, 0).length() / new THREE.Vector3().setFromMatrixColumn(m, 1).length(), she: isWoman(c) };
+      });
+      for (const { w, she } of widths) {
+        expect(w).toBeGreaterThanOrEqual((she ? 0.95 : 1) * 0.95 - 1e-6);
+        expect(w).toBeLessThanOrEqual((she ? 0.95 : 1) * 1.05 + 1e-6);
+      }
+      const men = widths.filter((x) => !x.she).map((x) => x.w);
+      expect(Math.max(...men) - Math.min(...men)).toBeGreaterThan(0.07);
     }
     for (const c of row(120, 'cop').people) {
       const d = drawn(c);
