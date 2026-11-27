@@ -796,6 +796,15 @@ describe('the figure in the crowd', () => {
         expect(sh.fragmentShader, name).toContain('float pxFill(');
       }
     }
+    // At night every Standard part takes the light bounced up off the street round it (nightBounce): the lights it
+    // adds up pass through RE_Direct, which also sums what reaches the figure; the software tier has none of it.
+    for (const [name, p] of Object.entries(parts(cv))) {
+      const fs = compile(p.mesh.material as THREE.Material, THREE.ShaderLib.physical).fragmentShader;
+      expect(fs, name).toContain('crowdLight += light.color;');
+      expect(fs, name).toContain('reflectedLight.indirectDiffuse += crowdNight * crowdLight');
+      expect(fs.indexOf('vec3 crowdLight'), name).toBeLessThan(fs.indexOf('#include <lights_fragment_begin>'));
+      expect(compile(parts(soft)[name]!.mesh.material as THREE.Material, THREE.ShaderLib.lambert).fragmentShader, name).not.toContain('crowdLight');
+    }
     // On the software tier the hands take the sun on the face towards it only: lit in the vertices, a double-sided
     // surface takes it on either face, and a hand's back was lit through from the palm.
     const softHand = compile(parts(soft).hand!.mesh.material as THREE.Material, THREE.ShaderLib.lambert);

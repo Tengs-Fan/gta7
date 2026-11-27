@@ -98,6 +98,9 @@ export const SHOULDER_FOLLOW = 0.6;
 export const SHOULDER_BLEND = [-0.11, 0.02] as const;
 /** The heights on a forearm or a shin (m, from the elbow or the knee down) over which it bends from the limb above's frame to its own. */
 export const JOINT_BLEND = [-0.12, 0] as const;
+/** The share of the light reaching a figure at night that comes back to him from below and from the camera's side (nightBounce). */
+const NIGHT_BOUNCE = 0.3;
+const NIGHT_FACING = 0.25;
 /** How much lighter cloth and skin are drawn at a grazing angle (fadeNearLens). */
 const NAP = 0.14;
 
@@ -123,6 +126,38 @@ function fadeNearLens(shader: THREE.WebGLProgramParametersWithUniforms): void {
     `#include <clipping_planes_fragment>
 if ( vViewPosition.z < ${LENS_FADE_FULL.toFixed(2)} && lensBayer4( gl_FragCoord.xy ) >= smoothstep( ${LENS_FADE_GONE.toFixed(2)}, ${LENS_FADE_FULL.toFixed(2)}, vViewPosition.z ) ) discard;`,
   );
+}
+
+/**
+ * Light bounced up off the street and the walls round a figure at night: each lamp's, a car's lamps' and the moon's
+ * light where the figure stands (as it reaches him, whichever way he faces) comes back off the ground and the walls
+ * NIGHT_BOUNCE of it from below and NIGHT_FACING from the side the camera sees, by `night` (0 by day, when the sky's light
+ * stands in for it, to 1). Under a lamp a jacket's seams, a belt and a pair of jeans read on a figure's back, as they
+ * do in a lit street; in a street no lamp reaches there is only the moon's, and he stays dark. (The back of the player
+ * at night, lit from above and from his front, was an unlit slab.) Standard materials only: the software tier lights in
+ * the vertices without it.
+ */
+function nightBounce(shader: THREE.WebGLProgramParametersWithUniforms, night: { value: number }): void {
+  shader.uniforms.crowdNight = night;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float crowdNight;')
+    // Every light three adds up passes through RE_Direct: it also adds up what reaches the figure.
+    .replace(
+      '#include <lights_physical_pars_fragment>',
+      `#include <lights_physical_pars_fragment>
+#undef RE_Direct
+#define RE_Direct( light, position, normal, viewDir, clearcoatNormal, material, reflected ) { RE_Direct_Physical( light, position, normal, viewDir, clearcoatNormal, material, reflected ); crowdLight += light.color; }`,
+    )
+    .replace('#include <lights_fragment_begin>', 'vec3 crowdLight = vec3( 0.0 );\n#include <lights_fragment_begin>')
+    .replace(
+      '#include <lights_fragment_maps>',
+      `#include <lights_fragment_maps>
+if ( crowdNight > 0.0 ) {
+  float crowdBelow = 0.5 - 0.5 * dot( geometryNormal, normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) );
+  float crowdFacing = saturate( dot( geometryNormal, geometryViewDir ) );
+  reflectedLight.indirectDiffuse += crowdNight * crowdLight * ( ${NIGHT_BOUNCE.toFixed(2)} * crowdBelow + ${NIGHT_FACING.toFixed(2)} * crowdFacing ) * BRDF_Lambert( diffuseColor.rgb );
+}`,
+    );
 }
 
 /**
@@ -581,6 +616,10 @@ export class CrowdView {
   private readonly lie = new Map<number, Anim>();
   /** How dark it is, 0 by day to 1 at night (the renderer's: Environment.night): sunglasses come off after dark. */
   night = 0;
+  /** The camera the crowd is drawn for and its drawing buffer's height in pixels (view()); none in a test without one. */
+  private readonly lens = { camera: null as THREE.PerspectiveCamera | null, height: 0 };
+  /** The night's bounced light's share in the crowd's shaders (nightBounce): `night`. */
+  private readonly nightLight = { value: 0 };
   /** Hide this character id (e.g. the player in first-person-ish shots). */
   hiddenId = -1;
   /** Also hidden: the player looking through a rifle scope from his own eye. */
@@ -631,16 +670,15 @@ export class CrowdView {
     this.group.name = 'crowd';
     const mat = (vertexColors: boolean, shaped: boolean, paint?: { name: string; glsl: string; masked: boolean }, held: readonly [number, number] | null = null) => {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors });
-      m.onBeforeCompile = shaped || paint || held
-        ? (shader) => {
-            fadeNearLens(shader);
-            if (shaped) shapeByInstance(shader);
-            if (paint) paintShader(shader, paint.glsl, paint.masked);
-            if (held) heldToParent(shader, held);
-          }
-        : fadeNearLens;
-      // Three keys a program on the text of onBeforeCompile, which is one closure for every painted or held part.
-      if (paint || held) m.customProgramCacheKey = () => `crowd-paint:${paint?.name ?? ''}:${shaped}:${held}`;
+      m.onBeforeCompile = (shader) => {
+        fadeNearLens(shader);
+        nightBounce(shader, this.nightLight);
+        if (shaped) shapeByInstance(shader);
+        if (paint) paintShader(shader, paint.glsl, paint.masked);
+        if (held) heldToParent(shader, held);
+      };
+      // Three keys a program on the text of onBeforeCompile, which is one closure for every part.
+      m.customProgramCacheKey = () => `crowd:${paint?.name ?? ''}:${shaped}:${held}`;
       if (paint?.name === 'hand') {
         m.side = THREE.DoubleSide;
         const base = m.onBeforeCompile;
@@ -868,10 +906,21 @@ export class CrowdView {
   }
 
   /**
+   * What the next sync draws for: the camera, its drawing buffer's height in pixels, and how dark it is (0 by day to 1).
+   * The renderer calls it every frame before sync.
+   */
+  view(camera: THREE.PerspectiveCamera, bufferHeight: number, night: number): void {
+    this.lens.camera = camera;
+    this.lens.height = bufferHeight;
+    this.night = night;
+  }
+
+  /**
    * `localCharacterId` is the id of the character the local player controls. Other players' characters are drawn as
    * ordinary characters in their own appearance.
    */
   sync(chars: readonly Character[], camX: number, camZ: number, dt: number, localCharacterId = -1): void {
+    this.nightLight.value = this.night;
     for (const p of Object.values(this.parts)) p.n = 0;
     for (const p of this.weapons.values()) p.n = 0;
     this.phone.n = 0;
