@@ -13,7 +13,8 @@ import {
   SWIM_HIP, SWIM_TREAD_LEAN, WEAPON_POINTS, seatSide, windowMuzzle, type Trunk, type WeaponPose,
 } from '../sim/pose';
 import { isGun, type VehicleKind, type WeaponId } from '../sim/specs';
-import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, WOMAN, type CharacterPartName } from './characterGeometry';
+import type { QualityTier } from './quality';
+import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
 import { PAINT, paintShader } from './characterPaint';
 import { gait, makeGaitOut, makeTwoBone, soleLow, solveLeg, solveTwoBone, type GaitStyle, type LegPose } from './gait';
 import { onDrawn, riderMount } from './riders';
@@ -274,6 +275,102 @@ function characterDepthMaterial(shaped = false, held: readonly [number, number] 
   return m;
 }
 
+/**
+ * The far figure (characterGeometry's farFigure): someone less than FAR_PIXELS tall on screen is drawn as it, 824
+ * triangles in one batch for the whole crowd and its shadow, in place of his 3,400 or more in twenty-odd. At 60 pixels
+ * a pixel is three centimetres of him, finer than any seam, button or face the near figure has: on High at 1600 x 900
+ * (a 900-pixel drawing buffer, the foot camera's 68-degree lens) that is 20 m off, where a busy street has nine in ten
+ * of its people. Medium and Low bring it in sooner, at 78 and 90 pixels (13 m on Medium's 765-pixel buffer, 9 m on
+ * Low's 603), which takes two thirds of a busy street's crowd's triangles on Medium from either camera; further off
+ * through a narrower lens (aiming, a scope) and nearer through a wider one (a fast car's).
+ * Height is measured as he stands (FIGURE_TALL, times his own), by depth along the view; someone off to the side or
+ * behind the camera by his distance times the cosine of the frame's corner, so turning the camera never shows a far
+ * figure large. He goes far under FAR_PIXELS and comes back over FAR_PIXELS x FAR_BACK, and changes over FAR_FADE
+ * seconds through the fade's dither, the far figure taking the pixels the near one leaves.
+ */
+export const FAR_PIXELS: Readonly<Record<QualityTier, number>> = { high: 60, medium: 78, low: 90 };
+export const FAR_BACK = 1.15;
+export const FAR_FADE = 0.3;
+const FIGURE_TALL = 1.85;
+/** Texels a far person takes in the bones' texture: three rows a bone, a colour a slot, and one of flags (64). */
+const FAR_COLOURS = FAR_BONES * 3;
+const FAR_FLAGS = FAR_COLOURS + FAR_SLOTS;
+const FAR_TEXELS = FAR_FLAGS + 1;
+
+/**
+ * The far figure's own shader: each vertex in its bone's frame for the person (`farBones`, a texture of a row of
+ * FAR_TEXELS per instance: three rows of an affine matrix a bone, a colour a slot, flags), the woman's shape blended in
+ * by `instanceShape`, coloured by its slot, and long hair collapsed on whoever wears none. It is drawn through the fade's
+ * dither from `instanceNear` to `instanceFade`: the share of the person's pixels the near figure does not draw.
+ */
+function farShader(shader: THREE.WebGLProgramParametersWithUniforms, bones: THREE.DataTexture): void {
+  shader.uniforms.farBones = { value: bones };
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+uniform highp sampler2D farBones;
+attribute float farBone;
+attribute float farSlot;
+attribute float farShow;
+attribute vec3 positionB;
+attribute vec3 normalB;
+attribute float instanceShape;
+attribute float instanceNear;
+varying float vFarNear;
+vec4 farTexel( int i ) {
+  return texelFetch( farBones, ivec2( i, gl_InstanceID ), 0 );
+}`,
+    )
+    .replace(
+      'void main() {',
+      `void main() {
+	int farB = int( farBone + 0.5 ) * 3;
+	vec4 farR0 = farTexel( farB );
+	vec4 farR1 = farTexel( farB + 1 );
+	vec4 farR2 = farTexel( farB + 2 );
+	mat3 farM = mat3( farR0.x, farR1.x, farR2.x, farR0.y, farR1.y, farR2.y, farR0.z, farR1.z, farR2.z );
+	bool farShown = farShow < 0.5 || farTexel( ${FAR_FLAGS} ).x > 0.5;
+	vFarNear = instanceNear;`,
+    )
+    .replace(
+      '#include <beginnormal_vertex>',
+      `#include <beginnormal_vertex>
+objectNormal = mix( objectNormal, normalB, instanceShape );
+{
+  // (A bone nobody's part was put in is all zeros: its pieces are collapsed and lit straight up, never divided by nothing.)
+  vec3 s = vec3( dot( farM[ 0 ], farM[ 0 ] ), dot( farM[ 1 ], farM[ 1 ] ), dot( farM[ 2 ], farM[ 2 ] ) );
+  objectNormal = s.x * s.y * s.z > 1e-12 ? farM * ( objectNormal / s ) : vec3( 0.0, 1.0, 0.0 );
+}`,
+    )
+    .replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+transformed = mix( transformed, positionB, instanceShape );
+{
+  vec4 p = vec4( transformed, 1.0 );
+  transformed = farShown ? vec3( dot( farR0, p ), dot( farR1, p ), dot( farR2, p ) ) : vec3( 0.0 );
+}`,
+    )
+    .replace('#include <color_vertex>', `#include <color_vertex>
+vColor *= farTexel( ${FAR_COLOURS} + int( farSlot + 0.5 ) ).rgb;`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vFarNear;')
+    .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif ( lensBayer4( gl_FragCoord.xy ) < vFarNear ) discard;');
+}
+
+/** The crowd's far figures (farShader): their batch, how many are drawn, and per instance its texture row, fades and shape. */
+interface FarFigures {
+  mesh: THREE.Mesh;
+  geometry: THREE.InstancedBufferGeometry;
+  n: number;
+  bones: THREE.DataTexture;
+  data: Float32Array;
+  fade: Float32Array;
+  near: Float32Array;
+  shape: Float32Array;
+}
+
 /** A character coming into view fades in over this long (s); one removed in view fades out over PED_FADE_OUT. */
 export const PED_FADE_IN = 0.5;
 export const PED_FADE_OUT = 0.6;
@@ -287,6 +384,9 @@ interface Fade {
   frame: number;
   /** Last drawn on foot (a rider removed with his car does not linger). */
   foot: boolean;
+  /** How far he is drawn as the far figure (0 near, 1 far: FAR_PIXELS), and whether that has been worked out yet. */
+  far: number;
+  farKnown: boolean;
 }
 
 function box(w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry {
@@ -301,6 +401,8 @@ interface Part {
   /** For a painted part (characterPaint): each instance's second colour (linear rgb) and style. */
   trim?: Float32Array;
   style?: Float32Array;
+  /** The near figure's part it is, for a body part (the far figure's bones and colours are filled by name). */
+  name?: PartName;
   /** For a part held to the frame above it (heldToParent): each instance's second frame, three rows of four. */
   parent?: [Float32Array, Float32Array, Float32Array];
 }
@@ -389,6 +491,8 @@ const S = {
   // The right hand and elbow as last posed, for a bat, knife or throwable held in it.
   heldHand: V(),
   heldElbow: V(),
+  // A far figure's right hand, unmirrored (CrowdView.toFar).
+  farHand: new THREE.Matrix4(),
   // The shoulder frame an upper arm's top is held in (CrowdView.shoulderFrame).
   held: new THREE.Matrix4(),
   heldAt: V(),
@@ -616,8 +720,24 @@ export class CrowdView {
   private readonly lie = new Map<number, Anim>();
   /** How dark it is, 0 by day to 1 at night (the renderer's: Environment.night): sunglasses come off after dark. */
   night = 0;
-  /** The camera the crowd is drawn for and its drawing buffer's height in pixels (view()); none in a test without one. */
-  private readonly lens = { camera: null as THREE.PerspectiveCamera | null, height: 0 };
+  /**
+   * The camera the crowd is drawn for, its drawing buffer's height in pixels and the tier (view()); no camera in a test
+   * without one.
+   */
+  private readonly lens = { camera: null as THREE.PerspectiveCamera | null, height: 0, tier: 'high' as QualityTier };
+  /** This frame's lens, worked out once (sync): the camera's place and way, pixels per metre at a metre, the frame's corner's cosine. */
+  private readonly lensNow = { at: new THREE.Vector3(), way: new THREE.Vector3(), focal: 0, corner: 1 };
+  /** The far figures (farShader). */
+  private readonly far: FarFigures;
+  /**
+   * The person being posed: his far figure's instance (-1 for none), and the share of his pixels the near figure draws;
+   * how many of each paired part he has put, the far parts he wears that only colour others, and their colours.
+   */
+  private farAt = -1;
+  private nearShare = 1;
+  private readonly farPaired = new Map<PartName, number>();
+  private readonly farWorn = new Set<PartName>();
+  private readonly farColour = new THREE.Color();
   /** The night's bounced light's share in the crowd's shaders (nightBounce): `night`. */
   private readonly nightLight = { value: 0 };
   /** Hide this character id (e.g. the player in first-person-ish shots). */
@@ -726,8 +846,10 @@ export class CrowdView {
     this.parts = Object.fromEntries(Object.entries(geometry).map(([name, geo]) => {
       const p = make(geo, MAX * (pairs.has(name as PartName) ? 2 : 1), name as PartName);
       p.mesh.name = 'character-' + name;
+      p.name = name as PartName;
       return [name, p];
     })) as Record<PartName, Part>;
+    this.far = this.makeFar();
     // Modelled guns (weaponModels.ts): muzzle, grip and stock on the WEAPON_POINTS of sim/pose.ts.
     const weaponGeo = Object.fromEntries(GUN_IDS.map((g) => [g, gunGeometry(g)])) as Partial<Record<Gun, THREE.BufferGeometry>>;
     this.phone = make(box(0.05, 0.1, 0.016, 0, 0.03, 0), MAX);
@@ -748,7 +870,7 @@ export class CrowdView {
     }
   }
 
-  /** Where every head drawn last frame turns (the neck pivot, the head's origin), for tests and browser checks. */
+  /** Where every head drawn last frame turns (the neck pivot, the head's origin), near and far, for tests and browser checks. */
   drawnHeads(): THREE.Vector3[] {
     const out: THREE.Vector3[] = [];
     const head = this.parts.head.mesh;
@@ -759,7 +881,51 @@ export class CrowdView {
         out.push(new THREE.Vector3().setFromMatrixPosition(m));
       }
     }
+    const d = this.far.data;
+    for (let i = 0; i < this.far.n; i++) {
+      const o = (i * FAR_TEXELS + FAR_BONE.head * 3) * 4;
+      out.push(new THREE.Vector3(d[o + 3], d[o + 7], d[o + 11]));
+    }
     return out;
+  }
+
+  /** The far figures: a batch drawing one per instance, its bones and colours in a texture a row of FAR_TEXELS each. */
+  private makeFar(): FarFigures {
+    const geometry = new THREE.InstancedBufferGeometry().copy(farFigure() as THREE.InstancedBufferGeometry);
+    geometry.instanceCount = 0;
+    const fade = new Float32Array(MAX);
+    const near = new Float32Array(MAX);
+    const shape = new Float32Array(MAX);
+    geometry.setAttribute('instanceFade', new THREE.InstancedBufferAttribute(fade, 1).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute('instanceNear', new THREE.InstancedBufferAttribute(near, 1).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute('instanceShape', new THREE.InstancedBufferAttribute(shape, 1).setUsage(THREE.DynamicDrawUsage));
+    const data = new Float32Array(FAR_TEXELS * MAX * 4);
+    const bones = new THREE.DataTexture(data, FAR_TEXELS, MAX, THREE.RGBAFormat, THREE.FloatType);
+    bones.minFilter = bones.magFilter = THREE.NearestFilter;
+    bones.generateMipmaps = false;
+    bones.needsUpdate = true;
+    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors: true });
+    m.onBeforeCompile = (shader) => {
+      fadeNearLens(shader);
+      nightBounce(shader, this.nightLight);
+      farShader(shader, bones);
+    };
+    m.customProgramCacheKey = () => 'crowd-far';
+    m.userData.contactShadow = false;
+    const depth = new THREE.MeshDepthMaterial();
+    depth.onBeforeCompile = (shader) => {
+      fadeByInstance(shader);
+      farShader(shader, bones);
+    };
+    depth.customProgramCacheKey = () => 'crowd-far-depth';
+    const mesh = new THREE.Mesh(geometry, m);
+    mesh.name = 'character-far';
+    mesh.customDepthMaterial = depth;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
+    return { mesh, geometry, n: 0, bones, data, fade, near, shape };
   }
 
   /** The drawn gun of `gun`; a weapon with no model of its own is drawn as the pistol. */
@@ -827,9 +993,15 @@ export class CrowdView {
       color = this.dress.shoe;
       this.paint(this.dress.sole, 0);
     }
+    // A body part of someone drawn far fills his far figure, and is drawn near only for the share of him the near
+    // figure still draws (FAR_FADE); what he holds is drawn as it is.
+    if (part.name) {
+      if (this.farAt >= 0) this.toFar(part.name, m, color);
+      if (this.nearShare <= 0) return;
+    }
     part.mesh.setMatrixAt(part.n, m);
     part.mesh.setColorAt(part.n, colorOf(color));
-    (part.mesh.geometry.getAttribute('instanceFade').array as Float32Array)[part.n] = this.drawFade;
+    (part.mesh.geometry.getAttribute('instanceFade').array as Float32Array)[part.n] = this.drawFade * (part.name ? this.nearShare : 1);
     // A hand is a fist round what it holds (its second shape), else open; the right one is the mirrored one.
     if (part === this.parts.hand) part.shape![part.n] = this.posing && gripping(this.posing, m.determinant() < 0, this.wp) ? 1 : 0;
     else if (part.shape) part.shape[part.n] = this.drawShape;
@@ -886,6 +1058,175 @@ export class CrowdView {
     }
   }
 
+  /**
+   * How far `c` is drawn as the far figure this frame (0 near, 1 far), moving towards whichever he is by his height on
+   * screen (FAR_PIXELS) over FAR_FADE seconds; at once the first time he is drawn. Near with no lens (sync without
+   * view(), as in a test), and always for the local player.
+   */
+  private farShare(c: Character, fade: Fade, dt: number): number {
+    const L = this.lensNow;
+    if (!L.focal || c === this.player) {
+      fade.far = 0;
+      fade.farKnown = true;
+      return 0;
+    }
+    const s = c.appearance.height;
+    const dx = c.pos.x - L.at.x;
+    const dy = c.pos.y + 0.9 * s - L.at.y;
+    const dz = c.pos.z - L.at.z;
+    const depth = Math.max(dx * L.way.x + dy * L.way.y + dz * L.way.z, Math.hypot(dx, dy, dz) * L.corner);
+    const tall = (L.focal * FIGURE_TALL * s) / Math.max(depth, 1e-3);
+    const want = tall < FAR_PIXELS[this.lens.tier] * (fade.far >= 0.5 ? FAR_BACK : 1) ? 1 : 0;
+    if (!fade.farKnown) fade.far = want;
+    else fade.far = clamp(fade.far + (want ? dt : -dt) / FAR_FADE, 0, 1);
+    fade.farKnown = true;
+    return fade.far;
+  }
+
+  /** Starts the far figure of the person about to be posed, drawn `far` of the way (farShare). */
+  private beginFar(far: number): void {
+    this.nearShare = 1 - far;
+    this.farAt = -1;
+    const f = this.far;
+    if (far <= 0 || f.n >= MAX) {
+      this.nearShare = 1;
+      return;
+    }
+    const i = f.n++;
+    this.farAt = i;
+    f.data.fill(0, i * FAR_TEXELS * 4, (i + 1) * FAR_TEXELS * 4);
+    f.fade[i] = this.drawFade;
+    f.near[i] = this.drawFade * this.nearShare;
+    f.shape[i] = 0;
+    this.farPaired.clear();
+    this.farWorn.clear();
+  }
+
+  /** Finishes the far figure begun by beginFar: what he does not wear takes the colour of what it would cover. */
+  private endFar(): void {
+    const i = this.farAt;
+    this.farAt = -1;
+    this.nearShare = 1;
+    if (i < 0) return;
+    const d = this.far.data;
+    const at = (k: number) => (i * FAR_TEXELS + FAR_COLOURS + k) * 4;
+    const copy = (to: number, from: number) => d.copyWithin(at(to), at(from), at(from) + 4);
+    if (!this.farWorn.has('sleeve')) copy(FAR_SLOT.sleeve, FAR_SLOT.arm);
+    if (!this.farWorn.has('shortLeg')) copy(FAR_SLOT.shorts, FAR_SLOT.thigh);
+    if (this.farWorn.has('hem')) {
+      copy(FAR_SLOT.waist, FAR_SLOT.top);
+      copy(FAR_SLOT.belt, FAR_SLOT.top);
+    } else copy(FAR_SLOT.waist, FAR_SLOT.pants);
+  }
+
+  /** One of the far person's parts, put at `m` in `color` (and the paint's second colour and style): his far figure's bone and colours. */
+  private toFar(name: PartName, m: THREE.Matrix4, color: number): void {
+    const i = this.farAt;
+    const d = this.far.data;
+    const row = i * FAR_TEXELS * 4;
+    const col = colorOf(color);
+    const trim = colorOf(this.drawTrim);
+    const style = this.drawStyle[0]!;
+    const slot = (k: number, c: THREE.Color) => {
+      const o = row + (FAR_COLOURS + k) * 4;
+      d[o] = c.r;
+      d[o + 1] = c.g;
+      d[o + 2] = c.b;
+      d[o + 3] = 1;
+    };
+    const bone = (b: number, f: THREE.Matrix4) => {
+      const e = f.elements;
+      const o = row + b * 12;
+      for (let r = 0; r < 3; r++) {
+        d[o + r * 4] = e[r]!;
+        d[o + r * 4 + 1] = e[4 + r]!;
+        d[o + r * 4 + 2] = e[8 + r]!;
+        d[o + r * 4 + 3] = e[12 + r]!;
+      }
+    };
+    const paired = (first: number): boolean => {
+      const k = this.farPaired.get(name) ?? 0;
+      if (k > 1) return false;
+      this.farPaired.set(name, k + 1);
+      bone(first + k, m);
+      return true;
+    };
+    const F = this.farColour;
+    switch (name) {
+      case 'torso':
+        bone(FAR_BONE.torso, m);
+        slot(FAR_SLOT.top, col);
+        // The opening of a V neck (the skin) or of a jacket (the shirt under it).
+        slot(FAR_SLOT.inner, style === 1 || style === 4 ? trim : col);
+        this.far.shape[i] = this.drawShape;
+        break;
+      case 'hips':
+        bone(FAR_BONE.hips, m);
+        slot(FAR_SLOT.pants, col);
+        slot(FAR_SLOT.belt, style === 1 ? trim : F.copy(col).multiplyScalar(0.84));
+        break;
+      case 'head': {
+        bone(FAR_BONE.head, m);
+        slot(FAR_SLOT.skin, col);
+        // A beard's share of the jaw (characterPaint's FACE: stubble, a moustache, a short beard, a goatee).
+        slot(FAR_SLOT.jaw, F.copy(col).lerp(trim, [0, 0.33, 0.15, 0.85, 0.45][Math.round(style)] ?? 0));
+        // The sockets, eyes and brows, a shade across the face at their height.
+        slot(FAR_SLOT.eyes, F.copy(col).lerp(trim, 0.35).multiplyScalar(0.7));
+        break;
+      }
+      case 'hat':
+        this.farWorn.add('hat');
+        slot(FAR_SLOT.crown, col);
+        break;
+      case 'hair':
+      case 'hairLong':
+      case 'hairFull':
+        slot(FAR_SLOT.hair, col);
+        if (!this.farWorn.has('hat')) slot(FAR_SLOT.crown, col);
+        if (name !== 'hair') d[row + FAR_FLAGS * 4] = 1;
+        break;
+      case 'hem':
+      case 'sleeve':
+      case 'shortLeg':
+        this.farWorn.add(name);
+        if (name === 'sleeve') slot(FAR_SLOT.sleeve, col);
+        if (name === 'shortLeg') slot(FAR_SLOT.shorts, col);
+        break;
+      case 'upperArm':
+        if (paired(FAR_BONE.upperArm)) slot(FAR_SLOT.arm, col);
+        break;
+      case 'forearm':
+        if (paired(FAR_BONE.forearm)) slot(FAR_SLOT.forearm, col);
+        break;
+      case 'hand': {
+        // The right hand is the left mirrored; the far one is the same either way round, so it is drawn unmirrored.
+        const k = this.farPaired.get(name) ?? 0;
+        if (k > 1) break;
+        this.farPaired.set(name, k + 1);
+        const h = S.farHand.copy(m);
+        if (h.determinant() < 0) for (let e = 0; e < 3; e++) h.elements[e] = -h.elements[e]!;
+        bone(FAR_BONE.hand + k, h);
+        slot(FAR_SLOT.hand, col);
+        break;
+      }
+      case 'thigh':
+        if (paired(FAR_BONE.thigh)) slot(FAR_SLOT.thigh, col);
+        break;
+      case 'shin':
+        if (paired(FAR_BONE.shin)) slot(FAR_SLOT.shin, col);
+        break;
+      case 'shoe':
+        if (paired(FAR_BONE.shoe)) {
+          slot(FAR_SLOT.shoe, col);
+          slot(FAR_SLOT.sole, trim);
+        }
+        break;
+      default:
+        // The face, the neck (the trunk's own), a collar, a badge, glasses: too small to show.
+        break;
+    }
+  }
+
   /** The second colour and style the next painted parts are put with (characterPaint). */
   private paint(trim: number, x: number, y = 0, z = 0): void {
     this.drawTrim = trim;
@@ -909,9 +1250,10 @@ export class CrowdView {
    * What the next sync draws for: the camera, its drawing buffer's height in pixels, and how dark it is (0 by day to 1).
    * The renderer calls it every frame before sync.
    */
-  view(camera: THREE.PerspectiveCamera, bufferHeight: number, night: number): void {
+  view(camera: THREE.PerspectiveCamera, bufferHeight: number, night: number, tier: QualityTier = 'high'): void {
     this.lens.camera = camera;
     this.lens.height = bufferHeight;
+    this.lens.tier = tier;
     this.night = night;
   }
 
@@ -921,6 +1263,17 @@ export class CrowdView {
    */
   sync(chars: readonly Character[], camX: number, camZ: number, dt: number, localCharacterId = -1): void {
     this.nightLight.value = this.night;
+    const cam = this.lens.camera;
+    const L = this.lensNow;
+    L.focal = 0;
+    if (cam && this.lens.height > 0) {
+      cam.getWorldPosition(L.at);
+      cam.getWorldDirection(L.way);
+      const tan = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) / cam.zoom;
+      L.focal = this.lens.height / (2 * tan);
+      L.corner = 1 / Math.sqrt(1 + tan * tan * (1 + cam.aspect * cam.aspect));
+    }
+    this.far.n = 0;
     for (const p of Object.values(this.parts)) p.n = 0;
     for (const p of this.weapons.values()) p.n = 0;
     this.phone.n = 0;
@@ -946,7 +1299,9 @@ export class CrowdView {
         this.drawFade = v.spec.class === 'car' ? 1 : (riderMount(v)?.level ?? 1);
         this.trackShot(c);
         this.posing = c;
+        this.beginFar(this.farShare(c, this.fades.get(c)!, dt));
         this.seated(c, v);
+        this.endFar();
         continue;
       }
       if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > 200 * 200) continue;
@@ -956,7 +1311,9 @@ export class CrowdView {
       this.drawFade = fade.f;
       this.trackShot(c);
       this.posing = c;
+      this.beginFar(this.farShare(c, fade, dt));
       this.poseOnFoot(c, dt);
+      this.endFar();
     }
     // Characters removed while drawn on foot (a body or a despawned ped) fade out where they were; the rest are gone.
     for (const [c, s] of this.fades) {
@@ -970,7 +1327,9 @@ export class CrowdView {
       s.frame = this.frame;
       this.drawFade = s.f;
       this.posing = c;
+      this.beginFar(s.far);
       this.poseOnFoot(c, dt);
+      this.endFar();
     }
     this.drawFade = 1;
     for (const [id, a] of this.lie) if (a.frame !== this.frame) this.lie.delete(id);
@@ -1000,6 +1359,12 @@ export class CrowdView {
     for (const p of Object.values(this.parts)) finish(p);
     for (const p of this.weapons.values()) finish(p);
     finish(this.phone);
+    const far = this.far;
+    far.geometry.instanceCount = far.n;
+    if (far.n) {
+      for (const name of ['instanceFade', 'instanceNear', 'instanceShape']) upload(far.geometry.getAttribute(name) as THREE.BufferAttribute, far.n);
+      far.bones.needsUpdate = true;
+    }
   }
 
   /**
@@ -1009,7 +1374,7 @@ export class CrowdView {
   private fadeFor(c: Character, whole: boolean, dt: number): Fade {
     let s = this.fades.get(c);
     if (!s) {
-      s = { f: whole ? 1 : 0, out: false, frame: this.frame, foot: false };
+      s = { f: whole ? 1 : 0, out: false, frame: this.frame, foot: false, far: 0, farKnown: false };
       this.fades.set(c, s);
       if (!whole) {
         this.firstDrawn.push({ id: c.id, x: c.pos.x, z: c.pos.z, fade: 0, frame: this.frame });

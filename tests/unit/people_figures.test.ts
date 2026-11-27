@@ -385,12 +385,12 @@ describe('the figure', () => {
     }
   });
 
-  it('a person costs about what he did: under 3,600 triangles dressed plainly, 4,600 at most (no distance level draws him cheaper)', () => {
+  it('a person near costs about what he did: under 3,600 triangles dressed plainly, 4,600 at most (far off he is the far figure: people_far)', () => {
     const t = (name: keyof typeof g): number => tris(g[name]);
     const plain = t('torso') + t('hips') + t('head') + t('face') + t('hair') + t('neck') + 2 * (t('upperArm') + t('forearm') + t('hand') + t('thigh') + t('shin') + t('shoe'));
     // (A hat is worn over the cap of hair, or over long hair instead of it.)
     const most = plain + 2 * (t('sleeve') + t('shortLeg')) + Math.max(t('hairLong'), t('hairTail'), t('hairFull'), t('hairSweep'), t('hat'), t('hat') + t('hairLong') - t('hair')) + t('collar') + t('hem') + t('glasses');
-    console.log(`[people] ${plain} triangles dressed plainly, ${most} at most (2,884 before round 9, 3,308 and 3,900 after its first pass)`);
+    console.log(`[people] ${plain} triangles dressed plainly, ${most} at most (2,884 before round 9, 3,308 and 3,900 after its first pass, 3,716 after its second)`);
     expect(plain).toBeLessThan(3600);
     expect(most).toBeLessThanOrEqual(4600);
   });

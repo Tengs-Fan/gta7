@@ -58,6 +58,18 @@ const TORSO_F: readonly Ring[] = [
   [.602, .162, .088, -.006], [.630, .096, .07, -.006], [.648, .058, .058, -.004, .66],
 ];
 
+/** Narrows the seat's front to the fly under the hip joints, and its back into the backs of the legs (the hips' positions). */
+function crotch(q: THREE.BufferAttribute): void {
+  for (let i = 0; i < q.count; i++) {
+    const k = 1 - THREE.MathUtils.smoothstep(q.getY(i), -.06, .03);
+    const front = Math.max(0, q.getZ(i)) / .1;
+    // Behind, the seat's lower curve runs into the backs of the legs a little lower down.
+    const seat = 1 - THREE.MathUtils.smoothstep(q.getY(i), -.085, -.015);
+    const back = Math.max(0, -q.getZ(i)) / .1;
+    q.setX(i, q.getX(i) * (1 - .72 * k * Math.min(1, front) - .5 * seat * Math.min(1, back)));
+  }
+}
+
 /** A ring at height y between the two of `rings` round it (clamped to the ends). */
 function ringAt(rings: readonly Ring[], y: number): Ring {
   let j = 1;
@@ -268,17 +280,7 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   );
   // Under the hip joints the front of the trousers narrows to the fly between the legs, and the legs take over: a full
   // seat in front, as wide as both thighs, read from the street as a pair of briefs worn over the trousers (round 9).
-  for (const name of ['position', 'positionB'] as const) {
-    const q = hips.getAttribute(name);
-    for (let i = 0; i < q.count; i++) {
-      const k = 1 - THREE.MathUtils.smoothstep(q.getY(i), -.06, .03);
-      const front = Math.max(0, q.getZ(i)) / .1;
-      // Behind, the seat's lower curve runs into the backs of the legs a little lower down.
-      const seat = 1 - THREE.MathUtils.smoothstep(q.getY(i), -.085, -.015);
-      const back = Math.max(0, -q.getZ(i)) / .1;
-      q.setX(i, q.getX(i) * (1 - .72 * k * Math.min(1, front) - .5 * seat * Math.min(1, back)));
-    }
-  }
+  for (const name of ['position', 'positionB'] as const) crotch(hips.getAttribute(name) as THREE.BufferAttribute);
   hips.computeVertexNormals();
   {
     const b = new THREE.BufferGeometry();
@@ -637,3 +639,114 @@ export const SMOOTH: readonly CharacterPartName[] = [
   'torso', 'hips', 'head', 'hair', 'hairSweep', 'neck', 'upperArm', 'forearm', 'hand', 'thigh', 'shin', 'sleeve', 'shortLeg',
   'hairLong', 'hairTail', 'hairFull', 'collar', 'hem',
 ];
+
+/**
+ * The far figure's bones (farFigure): each piece of it is drawn in one of these frames, the part the near figure
+ * draws there (CrowdView puts a far person's parts' frames into them, the second of a pair after the first).
+ */
+export const FAR_BONE = {
+  torso: 0, hips: 1, head: 2, upperArm: 3, forearm: 5, hand: 7, thigh: 9, shin: 11, shoe: 13,
+} as const;
+export const FAR_BONES = 15;
+
+/**
+ * The far figure's colours (farFigure): each vertex takes one, which CrowdView fills per person from the near figure's
+ * parts and paint: the top, the trousers, the skin, the crown of the head (the cap's or the hair's), the hair, the jaw (a
+ * beard's share in it), the opening of a V neck or a jacket (the skin or the shirt under it), the belt or waistband, the
+ * waist (an untucked top's hem, else the trousers), the upper arm (a sleeve's or the skin), its top (a short sleeve's),
+ * the forearm, the hand, the thigh, its top (shorts'), the shin, the shoe and its sole, and the shade of the eyes and
+ * brows across the face.
+ */
+export const FAR_SLOT = {
+  top: 0, pants: 1, skin: 2, crown: 3, hair: 4, jaw: 5, inner: 6, belt: 7, waist: 8, arm: 9, sleeve: 10, forearm: 11,
+  hand: 12, thigh: 13, shorts: 14, shin: 15, shoe: 16, sole: 17, eyes: 18,
+} as const;
+export const FAR_SLOTS = 19;
+
+/**
+ * The far figure: the whole person in one geometry of 800 or so triangles, drawn for someone too far off to show the
+ * near figure's detail (CrowdView's far figure, under FAR_PIXELS tall), in one batch for the whole crowd. Each piece is a
+ * part of the near figure cut on few sides (eight round the trunk, six round the head, five round a limb), with the near part's
+ * frame (`farBone`), its colour from the person's (`farSlot`, a shade of it in `color`), and the woman's shape for the
+ * trunk (`positionB`, `normalB`); long hair (`farShow` 1) is drawn only on someone who wears it. Seams, buttons and the
+ * face are not drawn: at 60 pixels tall a pixel is three centimetres of him.
+ */
+export function farFigure(): THREE.BufferGeometry {
+  const S = FAR_SLOT;
+  const B = FAR_BONE;
+  const K = SKELETON;
+  const pieces: THREE.BufferGeometry[] = [];
+  const add = (a: THREE.BufferGeometry, b: THREE.BufferGeometry | null, bone: number, slot: (x: number, y: number, z: number, ring: number) => number, show = 0): void => {
+    const q = a.getAttribute('position');
+    const n = q.count;
+    const ring = (i: number) => Math.floor(i / Math.max(1, (a.userData.segs ?? 0) + 1));
+    a.deleteAttribute('uv');
+    a.setAttribute('positionB', (b ?? a).getAttribute('position').clone());
+    a.setAttribute('normalB', (b ?? a).getAttribute('normal').clone());
+    a.setAttribute('farBone', new THREE.Float32BufferAttribute(new Float32Array(n).fill(bone), 1));
+    a.setAttribute('farSlot', new THREE.Float32BufferAttribute(Float32Array.from({ length: n }, (_, i) => slot(q.getX(i), q.getY(i), q.getZ(i), ring(i))), 1));
+    a.setAttribute('farShow', new THREE.Float32BufferAttribute(new Float32Array(n).fill(show), 1));
+    if (!a.hasAttribute('color')) paint(a, 0xffffff);
+    pieces.push(weldNormals(a));
+  };
+  const cut = (rings: readonly Ring[], segs: number, round: number): THREE.BufferGeometry => {
+    const g = profile(rings, segs, round);
+    g.userData.segs = segs;
+    return g;
+  };
+  // A limb's end rounded off by one ring three quarters of the way out to its ball and a flat cap.
+  const ends = (rings: readonly Ring[], bottom: number, top: number): Ring[] => {
+    const end = (r: Ring, h: number, sign: number): Ring => [r[0] + sign * h * .75, r[1] * .66, r[2] * .66, r[3] ?? 0, r[4] ?? 1, (r[5] ?? r[2]) * .66];
+    return [...(bottom ? [end(rings[0]!, bottom, -1)] : []), ...rings, ...(top ? [end(rings[rings.length - 1]!, top, 1)] : [])];
+  };
+
+  // The trunk to the neck: the torso's rings at six heights, and the neck above in the skin's colour.
+  const trunk = (rings: readonly Ring[]): Ring[] => [
+    ...[.02, .42, .56, .61, .648].map((y) => ringAt(rings, y)), [.668, .05, .05], [.7, .046, .047],
+  ];
+  add(cut(trunk(TORSO), 8, TORSO_ROUND), cut(trunk(TORSO_F), 8, .88), B.torso, (x, y, z, r) => {
+    if (y > .66) return S.skin;
+    // The opening of a V neck or a jacket: the middle of the collar's ring and of the shoulders' below it.
+    if ((r === 3 || r === 4) && z > 0 && Math.abs(x) < 1e-6) return S.inner;
+    return S.top;
+  });
+  // The seat and the waistband, the belt in the middle of it; the trousers narrow to the fly in front as the near
+  // figure's do.
+  const hipsOf = (rings: readonly Ring[], round: number): THREE.BufferGeometry => {
+    const g = cut(rings, 8, round);
+    crotch(g.getAttribute('position') as THREE.BufferAttribute);
+    g.computeVertexNormals();
+    return g;
+  };
+  add(
+    hipsOf([[-.075, .085, .106, 0, 1, .09], [-.01, .182, .112, 0, 1, .124], [.064, .174, .12], [.081, .177, .125], [.098, .166, .117]], .84),
+    hipsOf([[-.075, .09, .106, 0, 1, .096], [-.01, .19, .11, 0, 1, .128], [.064, .168, .114, 0, 1, .116], [.081, .171, .118], [.098, .157, .11]], .88),
+    B.hips, (_x, y) => (y < .03 ? S.pants : y > .07 && y < .09 ? S.belt : S.waist),
+  );
+  // The head with the hair close on it: the crown in the cap's or the hair's colour, the back of the head the hair's
+  // down to the nape's hairline, the jaw with a beard's share of the hair's.
+  add(cut([
+    [.03, .03, .022, .05, .9, .02], [.08, .08, .084, .017, 1, .08], [.18, .11, .11, -.003, 1, .114],
+    [.245, .107, .1, -.008, 1, .11], [.285, .07, .062, -.01, 1, .072], [.31, .03, .028, -.01, 1, .032],
+  ], 6, 2.3), null, B.head, (x, y, z) => (y > .24 ? S.crown : y > .17 && z < -.02 ? S.hair : y > .17 && z > .05 && Math.abs(x) < 1e-6 ? S.eyes : y < .1 && z > .02 ? S.jaw : S.skin));
+  // Long hair, on whoever wears it (or a full head of it).
+  add(cut([[-.075, .094, .058, -.056, .85], [.06, .124, .082, -.04], [.225, .118, .103, -.018], [.27, .094, .093, -.012]], 5, .9), null, B.head, () => S.hair, 1);
+  // The limbs, a pair of each: their tops in a short sleeve's or a pair of shorts' colour where those are worn.
+  for (let k = 0; k < 2; k++) {
+    add(cut(ends([[-K.upperArm, .042, .044], [-.15, .05, .054, .003], [-.12, .051, .055, .003], [0, .055, .058]], .042, .04), 5, 1), null,
+      B.upperArm + k, (_x, y) => (y > -.135 ? S.sleeve : S.arm));
+    add(cut(ends([[-K.forearm, .028, .03], [0, .042, .044]], .02, .03), 5, 1), null, B.forearm + k, () => S.forearm);
+    const hand = paint(new THREE.SphereGeometry(1, 5, 3).scale(.02, .06, .036).translate(-.002, -.012, .01), 0xffffff);
+    hand.userData.segs = 5;
+    add(hand, null, B.hand + k, () => S.hand);
+    add(cut(ends([[-K.thigh, .064, .067, .002], [-.3, .075, .082, .005], [-.27, .077, .085, .005], [0, .083, .108, .006, 1, .1]], .05, .05), 5, .9), null,
+      B.thigh + k, (_x, y) => (y > -.285 ? S.shorts : S.thigh));
+    add(cut(ends([[-K.shin - .02, .053, .056, 0, .6], [-.19, .061, .067, -.008], [0, .064, .067, .002]], 0, .05), 5, .9), null, B.shin + k, () => S.shin);
+    add(cut([[-K.ankleY, .072, (K.heel + K.toe) / 2, (K.toe - K.heel) / 2], [-.047, .07, .126, .06], [0, .062, .105, .045], [.024, .049, .07, .005, .92]], 5, .7), null,
+      B.shoe + k, (_x, y) => (y < -.04 ? S.sole : S.shoe));
+  }
+  const g = mergeGeometries(pieces, false);
+  if (!g) throw new Error('The far figure\'s pieces must match');
+  for (const p of pieces) p.dispose();
+  return g;
+}
