@@ -5,7 +5,7 @@ import { formatMoney } from '../../core/math';
 import { makeBrain } from '../brains';
 import type { Character, Vehicle } from '../entities';
 import { places } from './places';
-import { activityRecords } from './records';
+import { activityRecords, perkEarned } from './records';
 import { awayStatus, letOut, outOfVehicle, releasePerson } from './service';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
@@ -156,8 +156,10 @@ function updateAmbulance(host: ActivityHost, j: AmbulanceJob, dt: number): void 
     sim.progress.addMoney(reward);
     sim.events.emit('money', { amount: reward });
     j.completed = j.level;
+    const perk = perkEarned('health', rec.ambulanceLevel, j.level);
     rec.ambulanceLevel = Math.max(rec.ambulanceLevel, j.level);
-    sim.events.emit('big', { text: `PARAMEDIC LEVEL ${j.level}`, sub: formatMoney(reward), style: 'passed', duration: 2.5 });
+    sim.events.emit('big', { text: `PARAMEDIC LEVEL ${j.level}`, sub: perk ? `${formatMoney(reward)} · ${perk.sub}` : formatMoney(reward), style: 'passed', duration: perk ? 4 : 2.5 });
+    if (perk) host.say(perk.text, 6);
     sim.events.emit('activityMilestone', { kind: 'ambulance', reward });
     j.level++;
     j.pause = 2;

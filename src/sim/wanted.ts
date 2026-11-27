@@ -309,13 +309,13 @@ export class WantedSystem {
   }
 
   /**
-   * What losing the stars now pays: GETAWAY_PER_STAR a star from GETAWAY_MIN_STARS, for a getaway out of the search area
-   * (the evade clock, not the longer wait hidden inside it: hiding in Hollister Farm's barn from three stars clears them
-   * in 94 s with no risk at all) from stars all earned by crimes in free roam. Nothing otherwise, and nothing for a
-   * respray, a bust, a death or CHILLOUT, which clear the stars another way.
+   * What losing the stars now pays: GETAWAY_PER_STAR a star from GETAWAY_MIN_STARS, for stars all earned by crimes in
+   * free roam. Nothing otherwise, and nothing for a respray, a bust, a death or CHILLOUT, which clear the stars another
+   * way. Waiting three stars out hidden pays too: it is no safer than driving (in Hollister Farm's barn the police find
+   * and bust the player in 6 of 12 runs, in its corn maze 6 of 12, in the open all 12).
    */
   private getawayPay(): number {
-    if (this.level < GETAWAY_MIN_STARS || this.unearned || this.evadeClock < this.evadeTime()) return 0;
+    if (this.level < GETAWAY_MIN_STARS || this.unearned) return 0;
     return GETAWAY_PER_STAR * this.level;
   }
 

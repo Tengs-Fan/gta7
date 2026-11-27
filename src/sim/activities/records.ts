@@ -4,6 +4,7 @@
 import type { Progress } from '../progress';
 import { registerStatRow, type CompletionView } from '../statRows';
 import { registerSaveCodec } from '../saveExt';
+import { registerSystem } from '../systems';
 
 export interface ActivityRecords {
   ambulanceLevel: number;
@@ -72,3 +73,58 @@ registerStatRow({ id: 'courierRuns', label: 'Courier runs', value: (v) => String
 registerStatRow({ id: 'parcelsDelivered', label: 'Parcels delivered', value: (v) => String(rec(v).parcelsDelivered) });
 registerStatRow({ id: 'exportCars', label: 'Export cars delivered', value: (v) => String(rec(v).exportCars) });
 registerStatRow({ id: 'exportLists', label: 'Export lists completed', value: (v) => String(rec(v).exportLists) });
+
+// ---------------------------------------------------------------------------
+// Perks: what a side job's level PERK_LEVEL earns for good, read off the highest level saved (an old save at that level
+// has them as it loads, and nothing new is saved for them).
+
+/** The side-job level that earns its perk. */
+export const PERK_LEVEL = 5;
+/** The paramedic perk's maximum health (a player's is 100 without it). */
+export const PERK_MAX_HEALTH = 150;
+
+export type Perk = 'health' | 'fireproof' | 'keepGuns';
+
+/** Each perk's job, the level record it is read from, and how the STATS screen and its announcement name it. */
+export const PERKS: Readonly<Record<Perk, { job: string; level(p: Progress): number; name: string; earned: string }>> = {
+  health: { job: 'Paramedic', level: (p) => activityRecords(p).ambulanceLevel, name: `${PERK_MAX_HEALTH} health`, earned: `Your maximum health is ${PERK_MAX_HEALTH} from now on.` },
+  fireproof: { job: 'Firefighter', level: (p) => activityRecords(p).fireLevel, name: 'Fireproof', earned: 'Fire no longer hurts you.' },
+  keepGuns: { job: 'Vigilante', level: (p) => p.stats.vigilanteLevel, name: 'Keep guns when busted', earned: 'A bust no longer costs you your guns.' },
+};
+
+export function hasPerk(p: Progress, perk: Perk): boolean {
+  return PERKS[perk].level(p) >= PERK_LEVEL;
+}
+
+/**
+ * The announcement for a job level just completed: its perk's, when `level` is PERK_LEVEL and `before` (the highest
+ * level saved until now) was under it; else null. The job shows it in place of the level's own banner.
+ */
+export function perkEarned(perk: Perk, before: number, level: number): { sub: string; text: string } | null {
+  if (before >= PERK_LEVEL || level < PERK_LEVEL) return null;
+  const d = PERKS[perk];
+  return { sub: `PERK: ${d.name.toUpperCase()}`, text: `${d.job} level ${PERK_LEVEL}: ${d.earned}` };
+}
+
+registerStatRow({
+  id: 'perks',
+  label: 'Perks',
+  value: (v) => (Object.keys(PERKS) as Perk[]).filter((k) => hasPerk(v.player.progress, k)).map((k) => PERKS[k].name).join(', ') || '-',
+});
+
+/**
+ * The paramedic perk raises every player's maximum health who has it, and fills the extra health as it does (a new
+ * character, a loaded save, the perk just earned); the respawn fills it like any other.
+ */
+registerSystem({
+  id: 'perkHealth',
+  slot: 'late',
+  update(sim) {
+    for (const slot of sim.players) {
+      const c = slot.character;
+      if (c.maxHealth >= PERK_MAX_HEALTH || !hasPerk(slot.progress, 'health')) continue;
+      if (c.alive && !slot.down) c.health += PERK_MAX_HEALTH - c.maxHealth;
+      c.maxHealth = PERK_MAX_HEALTH;
+    }
+  },
+});

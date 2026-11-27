@@ -1,6 +1,7 @@
 import { formatMoney } from '../../core/math';
 import { makeBrain } from '../brains';
 import type { Character, Vehicle } from '../entities';
+import { perkEarned } from './records';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
 export interface VigilanteJob {
@@ -60,9 +61,11 @@ function updateVigilante(host: ActivityHost, j: VigilanteJob, dt: number): void 
   if (neutralised) {
     const reward = 250 * j.level;
     sim.progress.addMoney(reward);
+    const perk = perkEarned('keepGuns', sim.progress.stats.vigilanteLevel, j.level);
     sim.progress.stats.vigilanteLevel = Math.max(sim.progress.stats.vigilanteLevel, j.level);
     sim.events.emit('money', { amount: reward });
-    sim.events.emit('big', { text: 'CRIMINAL STOPPED', sub: formatMoney(reward), style: 'passed', duration: 2.5 });
+    sim.events.emit('big', { text: 'CRIMINAL STOPPED', sub: perk ? `${formatMoney(reward)} · ${perk.sub}` : formatMoney(reward), style: 'passed', duration: perk ? 4 : 2.5 });
+    if (perk) host.say(perk.text, 6);
     releaseVehicle(t);
     releaseSuspect(host, j);
     j.target = null;

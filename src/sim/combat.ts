@@ -14,6 +14,7 @@ import type { PlayerSlot } from './playerSlot';
 import { cowerCrouched } from './peds';
 import { makeWeaponPose, reloading, seatSide, SKELETON, upright, weaponPose, weaponPoseInto, windowMuzzle, type WeaponPose } from './pose';
 import type { Sim } from './sim';
+import { hasPerk } from './activities/records';
 import { FireSystem, BURN_DPS } from './fire';
 import { isGun, weaponKindOf, WEAPONS, type WeaponId, type WeaponSpec } from './specs';
 import { ThrowSystem } from './throwables';
@@ -320,7 +321,8 @@ export class CombatSystem {
           if (c.bleedTimer <= 0) c.bleedBy = null;
         }
         if (c.burnTimer > 0 && c.alive) {
-          if (c.state === 'swimming' || c.state === 'inVehicle') c.burnTimer = 0;
+          // The firefighter perk: flames go out on him at once.
+          if (c.state === 'swimming' || c.state === 'inVehicle' || this.fireproof(c)) c.burnTimer = 0;
           else {
             const t = Math.min(dt, c.burnTimer);
             c.burnTimer -= dt;
@@ -1156,11 +1158,17 @@ export class CombatSystem {
    * flames of a car someone set alight): it counts for the kill only, not for the hit or the victim's reaction to it.
    * Returns whether the hit was applied.
    */
+  /** A player with the firefighter perk (activities/records.ts): fire does him no harm. */
+  private fireproof(c: Character): boolean {
+    return c.isPlayer && hasPerk(this.slotFor(c).progress, 'fireproof');
+  }
+
   damageCharacter(c: Character, amount: number, attacker: Character | null, kind: DamageKind, dx: number, _dy: number, dz: number, zone: HitZone = 'body', credit: Character | null = null): boolean {
     const sim = this.sim;
     if (c.removed || !c.alive || !(amount > 0)) return false;
     if (c.isPlayer && this.slotFor(c).down) return false;
     if (c.isPlayer && this.slotFor(c).cheats.godMode) return false;
+    if (kind === 'fire' && this.fireproof(c)) return false;
     // A stray round or blast (a cruiser the chase shot burning) of the police after one player never hurts another.
     if (attacker?.isLaw && c.isPlayer && sim.players.length > 1 && sim.police.targetSlotOf(attacker) !== this.slotFor(c).id) return false;
     // One crew never hurts its own (a stray round or a punch in the crowd round the player): no damage, no blood.

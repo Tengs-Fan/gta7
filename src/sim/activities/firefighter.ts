@@ -7,7 +7,7 @@ import { VEHICLE_SPECS, type VehicleKind } from '../specs';
 import { clearOfVehicles } from '../vehicleRoom';
 import { jetReaches, waterJetOf } from '../waterCannon';
 import { places } from './places';
-import { activityRecords } from './records';
+import { activityRecords, perkEarned } from './records';
 import { awayStatus, outOfVehicle } from './service';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
@@ -162,8 +162,10 @@ function updateFire(host: ActivityHost, j: FireJob, dt: number): void {
   sim.progress.addMoney(reward);
   sim.events.emit('money', { amount: reward });
   j.completed = j.level;
+  const perk = perkEarned('fireproof', rec.fireLevel, j.level);
   rec.fireLevel = Math.max(rec.fireLevel, j.level);
-  sim.events.emit('big', { text: `FIREFIGHTER LEVEL ${j.level}`, sub: formatMoney(reward), style: 'passed', duration: 2.5 });
+  sim.events.emit('big', { text: `FIREFIGHTER LEVEL ${j.level}`, sub: perk ? `${formatMoney(reward)} · ${perk.sub}` : formatMoney(reward), style: 'passed', duration: perk ? 4 : 2.5 });
+  if (perk) host.say(perk.text, 6);
   sim.events.emit('activityMilestone', { kind: 'firefighter', reward });
   j.fires = [];
   j.level++;
