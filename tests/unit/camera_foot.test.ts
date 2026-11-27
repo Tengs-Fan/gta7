@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CameraController, FOOT_BOOM, FOOT_BOOM_AIM, FOOT_BOOM_FAR, FOOT_FOV_AIM, FOOT_FOV_FAR, FOOT_FOV_REST, footBoom, footFov } from '../../src/render/camera';
 import { CrowdView } from '../../src/render/crowd';
+import { markerFade } from '../../src/render/markers';
 import type { PlayerInput } from '../../src/sim/input';
 import type { Sim } from '../../src/sim/sim';
 import { input, makeSim, placeInCar, teleport } from './helpers';
@@ -411,5 +412,26 @@ describe('a shot kicks the camera (addRecoil)', () => {
     r.cam.addRecoil('sniper');
     for (let i = 0; i < 10; i++) frame(r);
     expect(kick(r).length()).toBe(0);
+  });
+});
+
+describe('the interaction markers fade by where he stands in this frame (markerView)', () => {
+  it('hands over his depth along the heading from the camera as it stands, so a marker beside him stays drawn however the view is', () => {
+    const r = openRoad();
+    const p = r.sim.player;
+    p.inventory.give('pistol', 50);
+    p.inventory.current = 'pistol';
+    // A marker 3 m to his left and level with him.
+    const mx = p.pos.x + Math.cos(r.h) * 3;
+    const mz = p.pos.z - Math.sin(r.h) * 3;
+    for (const [pitch, aim] of [[-0.12, false], [0.6, false], [-0.7, false], [-1.0, false], [-0.12, true]] as const) {
+      r.cam.pitch = pitch;
+      for (let i = 0; i < 60; i++) frame(r, {}, aim);
+      const view = r.cam.markerView()!;
+      const c = r.cam.camera.position;
+      const t = (r.cam as unknown as { target: THREE.Vector3 }).target;
+      expect(view.boom, `pitch ${pitch}${aim ? ', aiming' : ''}`).toBeCloseTo((t.x - c.x) * view.dx + (t.z - c.z) * view.dz, 9);
+      expect(markerFade(c, mx, mz, view), `pitch ${pitch}${aim ? ', aiming' : ''}`).toBe(1);
+    }
   });
 });

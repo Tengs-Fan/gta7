@@ -493,7 +493,7 @@ export class CameraController {
   private roll = 0;
   private fov = 68;
   private dist = FOOT_BOOM;
-  /** The on-foot boom the camera settles at when not aiming (m), for the zoom, the setting and the water: see markerView. */
+  /** The on-foot boom the camera settles at when not aiming (m), for the zoom, the setting and the water. */
   private restBoom = FOOT_BOOM;
   /** How far (m) the on-foot camera stands over the line back from his head: FOOT_LIFT, FOOT_LIFT_AIM aiming, SWIM_LIFT in the water. */
   private lift = FOOT_LIFT;
@@ -757,11 +757,17 @@ export class CameraController {
 
   /**
    * What the interaction markers fade by (MarkerView.syncMarkers) while the last update() framed him on foot: the view's
-   * heading over the ground and the boom it settles at when not aiming. Null otherwise (in a vehicle, through a scope,
-   * wasted): there they fade by distance from the lens.
+   * heading over the ground and how deep his head stands along it from the camera as it stands this frame (m, over the
+   * ground). Null otherwise (in a vehicle, through a scope, wasted): there they fade by distance from the lens. (The
+   * length the boom settles at, which it used to hand over, faded a marker level with him to nothing whenever the camera
+   * stood nearer him: looking down, aiming, a wall 2 m behind him, the first frame of the far zoom.)
    */
   markerView(): { dx: number; dz: number; boom: number } | null {
-    return this.footView ? { dx: Math.sin(this.yaw), dz: Math.cos(this.yaw), boom: this.restBoom } : null;
+    if (!this.footView) return null;
+    const dx = Math.sin(this.yaw);
+    const dz = Math.cos(this.yaw);
+    const c = this.camera.position;
+    return { dx, dz, boom: (this.target.x - c.x) * dx + (this.target.z - c.z) * dz };
   }
 
   /** Id of the player slot the camera follows. */
