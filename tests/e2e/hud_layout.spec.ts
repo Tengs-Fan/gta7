@@ -173,7 +173,10 @@ function bodyBox(): { x: number; y: number; w: number; h: number } {
     const sn = Math.sin(v.heading);
     for (const a of [-hl, hl]) for (const b of [-hw, hw]) for (const y of [0.3, v.spec.height]) pts.push(proj(v.pos.x + sn * a + cs * b, v.pos.y + y, v.pos.z + cs * a - sn * b));
   } else {
-    for (const a of [-0.3, 0.3]) for (const b of [-0.3, 0.3]) for (const y of [0, 1.8]) pts.push(proj(c.pos.x + a, c.pos.y + y, c.pos.z + b));
+    // His outline as the camera sees it: shoulder to shoulder across the view, sole to crown.
+    const M = cam.matrixWorld.elements;
+    const rl = Math.hypot(M[0], M[2]) || 1;
+    for (const a of [-0.3, 0.3]) for (const y of [0, 1.8]) pts.push(proj(c.pos.x + (M[0] / rl) * a, c.pos.y + y, c.pos.z + (M[2] / rl) * a));
   }
   const x = Math.min(...pts.map((p) => p.x));
   const y = Math.min(...pts.map((p) => p.y));
