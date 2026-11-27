@@ -365,9 +365,15 @@ export class Debris {
       n++;
     }
     this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-    this.iShape.needsUpdate = true;
+    // Only the live pieces go up to the GPU, and nothing while there are none.
+    if (n > 0) {
+      for (const [at, size] of [[this.mesh.instanceMatrix, 16], [this.mesh.instanceColor, 3], [this.iShape, 1]] as const) {
+        if (!at) continue;
+        at.clearUpdateRanges();
+        at.addUpdateRange(0, n * size);
+        at.needsUpdate = true;
+      }
+    }
   }
 
   /** World lowest point, centre and ground height of each live piece (tests and the debug hook). */

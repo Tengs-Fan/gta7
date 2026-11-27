@@ -342,3 +342,30 @@ describe('cost', () => {
     expect(PuffKind.Fireball).toBe(3);
   });
 });
+
+describe('uploads', () => {
+  it('an idle puff pool and debris pool flag nothing for upload; a busy one only what is alive', () => {
+    const fx = new Effects();
+    fx.bindWorld(flat);
+    const priv = fx as unknown as { puffs: { mesh: THREE.Mesh }; parts: { mesh: THREE.InstancedMesh } };
+    const puffAttrs = ['iPos', 'iParam', 'iTint', 'iLook', 'iAxis'].map((n) => priv.puffs.mesh.geometry.getAttribute(n) as THREE.InstancedBufferAttribute);
+    const parts = priv.parts.mesh;
+    const debrisAttrs = [parts.instanceMatrix, parts.instanceColor!, parts.geometry.getAttribute('iShape') as THREE.InstancedBufferAttribute];
+    const versions = () => [...puffAttrs, ...debrisAttrs].map((a) => a.version);
+    const eye = new THREE.Vector3(0, 2, 10);
+    fx.update(DT, 0, eye);
+    const idle = versions();
+    for (let i = 1; i < 30; i++) fx.update(DT, i * DT, eye);
+    expect(versions()).toEqual(idle);
+    // Busy: each attribute's range covers the live instances only.
+    fx.vehicleSmoke(0, 0.8, 0, 0.15, false, false, 0.5, -1);
+    fx.update(DT, 1, eye);
+    const n = (priv.puffs.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount;
+    expect(n).toBeGreaterThan(0);
+    for (const a of puffAttrs) expect(a.updateRanges).toEqual([{ start: 0, count: n * a.itemSize }]);
+    const sim = makeSim();
+    fx.vehicleExploded(sim.spawnVehicle('sedan', 0, 0, 0));
+    fx.update(DT, 1.1, eye);
+    expect(parts.instanceMatrix.updateRanges).toEqual([{ start: 0, count: parts.count * 16 }]);
+  });
+});

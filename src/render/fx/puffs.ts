@@ -661,7 +661,15 @@ export class PuffLayer {
     this.extraCount = 0;
     if (eye && n > 1) this.sort(n, ex, ey, ez);
     this.geo.instanceCount = n;
-    for (const [name] of ATTR) (this.geo.getAttribute(name) as THREE.InstancedBufferAttribute).needsUpdate = true;
+    // Only what is alive goes up to the GPU, and nothing at all while nothing is (instanceCount 0 draws none of it).
+    if (n > 0) {
+      for (const [name, size] of ATTR) {
+        const at = this.geo.getAttribute(name) as THREE.InstancedBufferAttribute;
+        at.clearUpdateRanges();
+        at.addUpdateRange(0, n * size);
+        at.needsUpdate = true;
+      }
+    }
   }
 
   /** Reorders the first n instances far to near (blending needs it). */
