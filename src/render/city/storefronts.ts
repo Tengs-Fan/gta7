@@ -288,39 +288,19 @@ export function shopDressing(front: GeoBuilder, decor: GeoBuilder, f: ShopFronta
     const d = P(o0, yt);
     front.quad(...shift(b, -t), ...shift(a, -t), ...shift(d, -t), ...shift(c, -t), [u0, v0, u1, v0, u1, v1, u0, v1]);
     front.quad(...shift(a, t), ...shift(b, t), ...shift(c, t), ...shift(d, t), [u0, v0, u1, v0, u1, v1, u0, v1]);
-    // The bracket: an arm from the wall over the sign, and a rod at its foot.
-    boxAlong(decor, px, pz, ux, uz, 0, o1 + 0.06, yt + 0.02, yt + 0.07, 0.05, BRACKET);
-    boxAlong(decor, px, pz, ux, uz, 0, BLADE_OFF, yb + 0.1, yb + 0.14, 0.04, BRACKET);
+    // The bracket: an arm from the wall over the sign, and a stay at its foot.
+    rod(decor, P(0, yt + 0.05), P(o1 + 0.06, yt + 0.05), ux, uz, 0.05, BRACKET);
+    rod(decor, P(0, yb + 0.12), P(BLADE_OFF, yb + 0.12), ux, uz, 0.04, BRACKET);
   }
   if (f.awning === 'slope' || f.awning === 'striped') {
-    // The awning's frame: a rod along its front edge under the valance, and the two arms from the wall up to it.
+    // The awning's frame: the two arms from the wall up to its front edge, and a rod along that edge under the valance.
     const depth = Math.min(1.5, Math.max(0.8, gap + 0.3));
     const top = y0 + (y1 - y0) * (1 - SHOP_AWNING_TOP / CELL_DESIGN.shop.h);
     const low = top - 0.45;
     const m = 0.22;
-    for (const s of [m + 0.03, len - m - 0.03]) {
-      const px = ax + ux * s;
-      const pz = az + uz * s;
-      // A diagonal arm from 0.5 m under the awning's foot at the wall out to its front edge.
-      const steps = 4;
-      for (let k = 0; k < steps; k++) {
-        const o = ((k + 0.5) / steps) * depth;
-        const y = top - 0.55 + ((k + 0.5) / steps) * (low - (top - 0.55));
-        boxAlong(decor, px, pz, ux, uz, o - depth / steps / 2 - 0.01, o + depth / steps / 2 + 0.01, y - 0.02, y + 0.02, 0.03, FRAME);
-      }
-    }
-    const fx = ax + ux * (len / 2) + nx * (depth - 0.03);
-    const fz = az + uz * (len / 2) + nz * (depth - 0.03);
-    const along = len - 2 * m;
-    decor.box(
-      Math.min(fx - (ux * along) / 2, fx + (ux * along) / 2) - Math.abs(nx) * 0.02,
-      low - 0.3,
-      Math.min(fz - (uz * along) / 2, fz + (uz * along) / 2) - Math.abs(nz) * 0.02,
-      Math.max(fx - (ux * along) / 2, fx + (ux * along) / 2) + Math.abs(nx) * 0.02,
-      low - 0.26,
-      Math.max(fz - (uz * along) / 2, fz + (uz * along) / 2) + Math.abs(nz) * 0.02,
-      { uv: { kind: 'world', scale: 1 }, color: FRAME, bottom: true, top: false },
-    );
+    const at = (s: number, o: number, y: number): [number, number, number] => [ax + ux * s + nx * o, y, az + uz * s + nz * o];
+    for (const s of [m + 0.03, len - m - 0.03]) rod(decor, at(s, 0, top - 0.6), at(s, depth - 0.02, low - 0.02), ux, uz, 0.035, FRAME);
+    rod(decor, at(m, depth - 0.02, low - 0.3), at(len - m, depth - 0.02, low - 0.3), ux, uz, 0.035, FRAME);
   }
   if (hasStep(f)) {
     const doorS = DOOR_U[f.shop]! * len;
@@ -328,20 +308,33 @@ export function shopDressing(front: GeoBuilder, decor: GeoBuilder, f: ShopFronta
     const w = (DOOR_OPENING[f.shop]!.x1 - DOOR_OPENING[f.shop]!.x0) * (len / CELL_DESIGN.shop.w) + 0.3;
     const px = ax + ux * doorS;
     const pz = az + uz * doorS;
-    boxAlong(decor, px - (ux * w) / 2, pz - (uz * w) / 2, ux, uz, 0, 0.32, y0 - 0.02, y0 + 0.12, w, STEP, true);
+    boxAlong(decor, px - (ux * w) / 2, pz - (uz * w) / 2, ux, uz, 0, 0.32, y0 - 0.02, y0 + 0.12, w, STEP);
   }
 }
 
 /**
- * A box out from the wall: `w` m along it from (px, pz) when `alongFromStart`, else centred there, from `o0` to `o1` m
- * out along the normal and from `ya` to `yb` m up.
+ * A thin rod from a to b as two crossed strips `w` m wide (the decor is drawn double-sided): one upright, one lying
+ * across the wall's direction `ux`, `uz` or along it, whichever the rod does not run along.
  */
-function boxAlong(g: GeoBuilder, px: number, pz: number, ux: number, uz: number, o0: number, o1: number, ya: number, yb: number, w: number, color: RGB, alongFromStart = false): void {
+function rod(g: GeoBuilder, a: readonly [number, number, number], b: readonly [number, number, number], ux: number, uz: number, w: number, color: RGB): void {
+  const dx = b[0] - a[0];
+  const dz = b[2] - a[2];
+  const runsAlong = Math.abs(dx * ux + dz * uz) > Math.hypot(dx, dz) * 0.7;
+  // The flat strip's sideways direction: across the rod in plan.
+  const sx = runsAlong ? -uz : ux;
+  const sz = runsAlong ? ux : uz;
+  const h = w / 2;
+  const uv = [0, 0, 1, 0, 1, 1, 0, 1];
+  g.quad(a[0], a[1] - h, a[2], b[0], b[1] - h, b[2], b[0], b[1] + h, b[2], a[0], a[1] + h, a[2], uv, color);
+  g.quad(a[0] - sx * h, a[1], a[2] - sz * h, b[0] - sx * h, b[1], b[2] - sz * h, b[0] + sx * h, b[1], b[2] + sz * h, a[0] + sx * h, a[1], a[2] + sz * h, uv, color);
+}
+
+/** A box out from the wall, `w` m along it from (px, pz), from `o0` to `o1` m out along the normal and from `ya` to `yb` m up. */
+function boxAlong(g: GeoBuilder, px: number, pz: number, ux: number, uz: number, o0: number, o1: number, ya: number, yb: number, w: number, color: RGB): void {
   const nx = -uz;
   const nz = ux;
-  const c0 = alongFromStart ? 0 : -w / 2;
-  const xs = [px + ux * c0 + nx * o0, px + ux * (c0 + w) + nx * o0, px + ux * c0 + nx * o1, px + ux * (c0 + w) + nx * o1];
-  const zs = [pz + uz * c0 + nz * o0, pz + uz * (c0 + w) + nz * o0, pz + uz * c0 + nz * o1, pz + uz * (c0 + w) + nz * o1];
+  const xs = [px + nx * o0, px + ux * w + nx * o0, px + nx * o1, px + ux * w + nx * o1];
+  const zs = [pz + nz * o0, pz + uz * w + nz * o0, pz + nz * o1, pz + uz * w + nz * o1];
   g.box(Math.min(...xs), ya, Math.min(...zs), Math.max(...xs), yb, Math.max(...zs), { uv: { kind: 'world', scale: 1 }, color, bottom: false });
 }
 
