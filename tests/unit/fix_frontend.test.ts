@@ -3812,6 +3812,9 @@ describe('R2 onboarding: Mama Lou calls on New Game', () => {
     expect(game.sim.missions.active).toBe(null);
     expect(showing('objective')).toBe(true);
     expect(el('objective').textContent).toBe('Mama Lou has work: find the L on your radar');
+    // The welcome he would have had without the call names F.
+    expect(showing('help')).toBe(true);
+    expect(unglued(el('help').innerHTML)).toContain('Steal a ride with <kbd>F</kbd>.');
     // Once only: losing the stars later does not bring the call back.
     game.sim.wanted.clear();
     seconds(3);
@@ -5689,5 +5692,66 @@ describe('retained mission retries in the pause menu', () => {
     expect(sim.missions.active?.retrying).toBe(true);
     expect(sim.missions.active?.objectiveText).toBe('Steal a car');
     expect(game.isCrashed).toBe(false);
+  });
+});
+
+describe('HUD third pass: the game feeds the HUD', () => {
+  it('a new player who starts a street run from the title gets the next-step line once the run is over', async () => {
+    const { game, seconds, el, showing } = onboardingGame();
+    game.startStreetRun();
+    await flush();
+    game.sim.cheats.godMode = true;
+    seconds(6);
+    expect(game.sim.activities.job?.kind).toBe('streetRun');
+    expect(el('objective').classList.contains('next')).toBe(false);
+    game.sim.activities.toggleJob();
+    seconds(2);
+    expect(game.sim.activities.job).toBe(null);
+    expect(showing('objective')).toBe(true);
+    expect(el('objective').textContent).toBe('Mama Lou has work: find the L on your radar');
+  });
+
+  it("the job key's offer comes up only once the welcome has gone; the vehicle's own prompt shows beside it", async () => {
+    const { game, seconds, prompt, showing } = onboardingGame();
+    game.newGame({ intro: false });
+    await flush();
+    const sim = game.sim;
+    sim.cheats.godMode = true;
+    // Hints off: only the welcome stands in the help box.
+    game.settings.hints = false;
+    const rp = roadPoint(sim);
+    const car = sim.spawnVehicle('sedan', rp.x, rp.z, rp.heading);
+    placeInCar(sim, car);
+    seconds(1);
+    expect(sim.activities.jobPrompt()).toBe('Press T to start a street run');
+    expect(showing('help')).toBe(true);
+    expect(prompt()).toBe(null);
+    seconds(9);
+    expect(showing('help')).toBe(false);
+    expect(unglued(prompt() ?? '')).toBe('Press <kbd>T</kbd> to start a street run');
+  });
+
+  it("the incoming call's card stands in the HUD's top-left column, under the help box and the prompt", () => {
+    const { game } = onboardingGame();
+    const column = game.hud.messageColumn as unknown as FakeElement;
+    expect(column.classList.contains('hud-left')).toBe(true);
+    expect(column.children.map((c) => c.dataset.el ?? c.classList.contains('phone-call'))).toEqual(['help', 'prompt', true]);
+  });
+});
+
+describe('a keycap and its words', () => {
+  it('keeps a keycap with the word after it, or with the word before it and its full stop', async () => {
+    const { formatKeys, keepKeysWithWords } = await import('../../src/ui/glyphs');
+    expect(formatKeys('Hold <kbd>Space</kbd> for the handbrake. <kbd>R</kbd> changes the radio station.', 'kb')).toBe(
+      'Hold <span class="kw"><kbd>Space</kbd> for</span> the handbrake. <span class="kw"><kbd>R</kbd> changes</span> the radio station.',
+    );
+    expect(formatKeys('Right-click to aim, left-click to shoot. <kbd>R</kbd> reloads.', 'kb')).toBe('Right-click to aim, left-click to shoot. <span class="kw"><kbd>R</kbd> reloads.</span>');
+    expect(formatKeys('Steal a ride with <kbd>F</kbd>.', 'kb')).toBe('Steal a ride <span class="kw">with <kbd>F</kbd>.</span>');
+    // A pad's D-pad glyph is one keycap, its drawing and all.
+    const pad = formatKeys('Press E to retry', 'pad');
+    expect(pad).toMatch(/^Press <span class="kw"><kbd class="pad dpad"[^]*<\/kbd> to<\/span> retry$/);
+    // Two keycaps in a row stay with the word after them; text without keys is left alone.
+    expect(keepKeysWithWords('<kbd>W</kbd><kbd>S</kbd> Drive')).toBe('<span class="kw"><kbd>W</kbd><kbd>S</kbd> Drive</span>');
+    expect(keepKeysWithWords('No keys <b>here</b>.')).toBe('No keys <b>here</b>.');
   });
 });

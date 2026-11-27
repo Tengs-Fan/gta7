@@ -2302,6 +2302,12 @@ body {
   .drive-condition { margin-top: 3px; }
   .hud.in-vehicle .zone { bottom: 184px; }
   .help { font-size: 15px; }
+  /* The offer card, compact enough to end above the radar (126 px from 26 px up) in a 400 px window. */
+  .hud-left { top: 58px; }
+  .prompt.card { padding: 9px 14px 9px 12px; }
+  .prompt .card-title { font-size: 23px; margin: 0 0 2px; }
+  .prompt .card-blurb { font-size: 16px; line-height: 1.25; }
+  .prompt .card-start { margin-top: 6px; font-size: 17px; }
   .subtitle { font-size: 19px; }
   /* A crowded cluster (armour, a job line, stars with the evade bar and a four-line DISPATCH) must still leave room
      for the newest toast above the vehicle panel. */

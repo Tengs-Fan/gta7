@@ -56,10 +56,15 @@ test.describe('GTA 7 onboarding', () => {
     await refusePointerLock(page);
     const errors = await boot(page);
     await newGame(page);
-    await expect(page.locator('.objective.next')).toContainText('Mama Lou has work: follow the route to the L on your radar');
+    // On screen, not only in the page: both keep their text after they fade.
+    const strip = page.locator('.objective.next.show:not(.held)');
+    await expect(strip).toHaveText('Mama Lou has work: find the L on your radar');
+    await expect.poll(() => strip.evaluate((e) => Number(getComputedStyle(e).opacity))).toBeGreaterThan(0.5);
     // The welcome says hello and names the key; it leaves Lou to the line.
-    await expect(page.locator('.help')).toContainText('Welcome to San Azura. Steal a ride with');
-    await expect(page.locator('.help')).not.toContainText('Lou');
+    const help = page.locator('.help.show');
+    await expect(help).toContainText('Welcome to San Azura. Steal a ride with');
+    await expect.poll(() => help.evaluate((e) => Number(getComputedStyle(e).opacity))).toBeGreaterThan(0.5);
+    await expect(help).not.toContainText('Lou');
     const hud = await page.evaluate(() => {
       const h = (window as Api).__gta7.game.hud;
       return { waypoint: h.waypoint, color: h.routeColor, route: h.route.length };
@@ -68,6 +73,46 @@ test.describe('GTA 7 onboarding', () => {
     expect(hud.route).toBeGreaterThan(2);
     await page.waitForTimeout(10_000);
     expect((await state(page)).mission).toBe(null);
+    expect(errors).toEqual([]);
+  });
+
+  test('the next-step line keeps to two lines at 768-900 px wide and steps aside for a line of dialogue', async ({ page }) => {
+    await refusePointerLock(page);
+    await page.setViewportSize({ width: 800, height: 600 });
+    const errors = await boot(page);
+    await newGame(page);
+    const strip = page.locator('.objective.next');
+    await expect(strip).toHaveClass(/show/);
+    await expect(strip).toHaveText('Mama Lou has work: find the L on your radar');
+    // Lou's line, and the longest contact's, in the narrowest band of the 220 px radar's layout.
+    for (const [w, text] of [
+      [800, 'Mama Lou has work: find the L on your radar'],
+      [768, 'Vera Salgado has work: find the V on your radar'],
+      [898, 'Vera Salgado has work: find the V on your radar'],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: 600 });
+      await page.evaluate((t) => (document.querySelector('.objective')!.textContent = t), text);
+      await settle(page);
+      const lines = await strip.evaluate((e) => {
+        const r = document.createRange();
+        r.selectNodeContents(e);
+        return new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size;
+      });
+      expect(lines, `${w} px: ${text}`).toBeLessThanOrEqual(2);
+    }
+    await page.setViewportSize({ width: 800, height: 600 });
+    // Lou's longest kind of line: the strip waits under it, unseen; the line stands where it was.
+    await page.evaluate(() =>
+      (window as Api).__gta7.sim.events.emit('subtitle', { speaker: 'Mama Lou', text: 'Kai Navarro! Six years inside and not one postcard. You need money, I need cars. Bring me one, baby!', duration: 3 }),
+    );
+    await expect(strip).toHaveClass(/held/);
+    await expect.poll(() => strip.evaluate((e) => Number(getComputedStyle(e).opacity))).toBeLessThan(0.05);
+    const sub = (await page.locator('.subtitle').boundingBox())!;
+    expect(sub.y + sub.height).toBeLessThanOrEqual(600);
+    // Back after the line, in the place the line had: the two never show over each other.
+    await expect(strip).not.toHaveClass(/held/, { timeout: 5000 });
+    await expect.poll(() => strip.evaluate((e) => Number(getComputedStyle(e).opacity))).toBeGreaterThan(0.5);
+    expect(await page.locator('.subtitle').evaluate((e) => Number(getComputedStyle(e).opacity))).toBeLessThan(0.05);
     expect(errors).toEqual([]);
   });
 
@@ -173,7 +218,10 @@ test.describe('GTA 7 onboarding', () => {
       expect(overlap(sub, title) || overlap(sub, titleSub), `subtitle vs title card at ${at}`).toBe(false);
       expect(overlap(sub, radar), `subtitle vs radar at ${at}`).toBe(false);
       expect(overlap(obj, radar), `objective vs radar at ${at}`).toBe(false);
-      expect(overlap(obj, sub), `objective vs subtitle at ${at}`).toBe(false);
+      // The line has the bottom centre: the objective waits under it, unseen, or stands clear of it.
+      const objSeen = await page.locator('.objective').evaluate((e) => e.classList.contains('show') && !e.classList.contains('held'));
+      if (objSeen) expect(overlap(obj, sub), `objective vs subtitle at ${at}`).toBe(false);
+      await expect(page.locator('.objective.held'), at).toHaveCount(1);
       // Inside the window.
       expect(sub.x).toBeGreaterThanOrEqual(0);
       expect(sub.x + sub.width).toBeLessThanOrEqual(width);
@@ -196,14 +244,12 @@ test.describe('GTA 7 onboarding', () => {
         expect(overlap(prompt, radar), `${sel} vs radar at ${at}`).toBe(false);
         expect(prompt.y, at).toBeGreaterThanOrEqual(0);
       }
-      // The line gone, the prompt is back in its own place.
+      // The line gone, the prompt has not moved: it stands at the top left, under the district's name.
       await page.evaluate(() => (window as Api).__gta7.sim.events.emit('subtitle', { speaker: '', text: '', duration: 0 }));
-      const own = sel === '.prompt' ? 160 : 150;
-      const bottom = async () => {
-        const prompt = await box('.prompt');
-        return Math.round(SIZES[SIZES.length - 1]![1] - (prompt.y + prompt.height));
-      };
-      await expect.poll(bottom, { message: 'prompt back at its bottom' }).toBe(own);
+      const prompt = await box('.prompt');
+      expect(prompt.x).toBeLessThanOrEqual(26);
+      expect(prompt.y).toBeGreaterThanOrEqual(50);
+      expect(prompt.y).toBeLessThan(80);
     }
     expect(errors).toEqual([]);
   });
@@ -248,8 +294,13 @@ test.describe('GTA 7 onboarding', () => {
       await settle(page);
       await expect(page.locator('.prompt.card')).toContainText('Wheels');
       const d = await drawn();
-      expect(overlap(d.title, d.prompt), `title vs offer card at ${at}`).toBe(false);
-      expect(overlap(d.sub, d.prompt), `title sub-line vs offer card at ${at}`).toBe(false);
+      // Beside the card, below it, or (where it fits nowhere) with the card stepped aside while the title is up.
+      const yielded = await page.locator('.hud-left.yield').count();
+      if (!yielded) {
+        expect(overlap(d.title, d.prompt), `title vs offer card at ${at}`).toBe(false);
+        expect(overlap(d.sub, d.prompt), `title sub-line vs offer card at ${at}`).toBe(false);
+      }
+      if (width >= 1024 && height >= 600) expect(yielded, `the card stays up at ${at}`).toBe(0);
       expect(d.title.y, at).toBeGreaterThanOrEqual(0);
     }
     expect(errors).toEqual([]);
