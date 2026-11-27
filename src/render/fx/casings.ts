@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { uploadLive } from './upload';
 
 export const CASE_GRAVITY = 9.8;
 /** How long a case lies before it shrinks (s), and how long that takes. */
@@ -180,8 +181,8 @@ export class Casings {
     this.active = n;
     this.mesh.count = n;
     this.mesh.visible = n > 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.iShape.needsUpdate = true;
+    uploadLive(this.mesh.instanceMatrix, n);
+    uploadLive(this.iShape, n);
   }
 
   /** Where every live case is and whether it lies still (tests). */

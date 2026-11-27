@@ -20,6 +20,7 @@ import { FLASH_STYLE, Flashes, type FlashStyle } from './fx/flash';
 import { ejectDelay } from './fx/gunMotion';
 import { EJECT_PORT } from './fx/gunParts';
 import { Marks, marks } from './fx/marks';
+import { uploadItem, uploadLive } from './fx/upload';
 import { surfaceAt, type Surface, type SurfaceWorld } from './fx/surfaces';
 
 /** Muzzle flash size (m, across the star) per weapon: WeaponSpec.flashSize, DEFAULT_FLASH_SIZE for a weapon without. */
@@ -407,10 +408,11 @@ class ParticleLayer {
     }
     this.active = n;
     this.geo.instanceCount = n;
-    (this.geo.getAttribute('iPos') as THREE.InstancedBufferAttribute).needsUpdate = true;
-    (this.geo.getAttribute('iColor') as THREE.InstancedBufferAttribute).needsUpdate = true;
-    (this.geo.getAttribute('iSizeRot') as THREE.InstancedBufferAttribute).needsUpdate = true;
-    if (this.iVel) (this.geo.getAttribute('iVel') as THREE.InstancedBufferAttribute).needsUpdate = true;
+    // The live part only; nothing from an idle layer.
+    uploadLive(this.geo.getAttribute('iPos') as THREE.InstancedBufferAttribute, n);
+    uploadLive(this.geo.getAttribute('iColor') as THREE.InstancedBufferAttribute, n);
+    uploadLive(this.geo.getAttribute('iSizeRot') as THREE.InstancedBufferAttribute, n);
+    if (this.iVel) uploadLive(this.geo.getAttribute('iVel') as THREE.InstancedBufferAttribute, n);
   }
 
   /** The tier's cap; particles past a lowered cap go at once. */
@@ -521,8 +523,14 @@ class SkidMarks {
     const g = this.mesh.geometry;
     g.setDrawRange(0, this.count * 6);
     this.mesh.visible = true;
-    (g.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
-    (g.getAttribute('aBirth') as THREE.BufferAttribute).needsUpdate = true;
+    // The one segment written.
+    uploadItem(g.getAttribute('position') as THREE.BufferAttribute, i * 4);
+    uploadItem(g.getAttribute('position') as THREE.BufferAttribute, i * 4 + 1);
+    uploadItem(g.getAttribute('position') as THREE.BufferAttribute, i * 4 + 2);
+    uploadItem(g.getAttribute('position') as THREE.BufferAttribute, i * 4 + 3);
+    const birth = g.getAttribute('aBirth') as THREE.BufferAttribute;
+    birth.addUpdateRange(i * 4, 4);
+    birth.needsUpdate = true;
     this.last.set(key, { x, y, z, t: now });
   }
 
@@ -715,8 +723,8 @@ class Tracers {
     }
     this.active = n;
     this.geo.instanceCount = n;
-    (this.geo.getAttribute('iFrom') as THREE.InstancedBufferAttribute).needsUpdate = true;
-    (this.geo.getAttribute('iTo') as THREE.InstancedBufferAttribute).needsUpdate = true;
+    uploadLive(this.geo.getAttribute('iFrom') as THREE.InstancedBufferAttribute, n);
+    uploadLive(this.geo.getAttribute('iTo') as THREE.InstancedBufferAttribute, n);
   }
 
   clear(): void {

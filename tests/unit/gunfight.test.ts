@@ -525,3 +525,45 @@ describe('the flash', () => {
     expect(f2.glowCount).toBe(2);
   });
 });
+
+describe('the effects send the GPU only what is alive', () => {
+  type Attr = THREE.BufferAttribute;
+  /** Every per-instance buffer of the effects' particle layers, tracers, flashes and cases. */
+  const buffers = (fx: Effects): Attr[] => {
+    const f = fx as unknown as Record<string, { mesh: THREE.Mesh }>;
+    const out: Attr[] = [];
+    for (const k of ['glow', 'smoke', 'tracers', 'flashes', 'casings']) {
+      const g = f[k]!.mesh.geometry;
+      for (const [name, a] of Object.entries(g.attributes)) if ((a as THREE.InstancedBufferAttribute).isInstancedBufferAttribute || name === 'instanceMatrix') out.push(a as Attr);
+    }
+    out.push((f.casings!.mesh as THREE.InstancedMesh).instanceMatrix);
+    return out;
+  };
+
+  it('an idle pool costs nothing a frame; a live one sends its live part only', () => {
+    const fx = new Effects();
+    const flat = { groundHeight: () => 0, waterDepth: () => -1 };
+    fx.bindWorld(flat);
+    const all = buffers(fx);
+    for (let i = 0; i < 3; i++) fx.update(DT, i * DT);
+    const v0 = all.map((a) => a.version);
+    for (let i = 0; i < 5; i++) fx.update(DT, (3 + i) * DT);
+    expect(all.map((a) => a.version)).toEqual(v0);
+    // Some sparks and a tracer: their layers send as many items as are alive, out of thousands of slots.
+    fx.impact(0, 0.6, 0, 0, 0, 1, 'vehicle');
+    fx.tracer(0, 1, 0, 0, 1, 30);
+    fx.update(DT, 1);
+    const glow = (fx as unknown as { glow: { mesh: THREE.Mesh } }).glow.mesh.geometry.getAttribute('iPos') as Attr;
+    expect(glow.updateRanges).toEqual([{ start: 0, count: fx.glowCount * 3 }]);
+    expect(fx.glowCount).toBeLessThan(50);
+  });
+
+  it("the crowd's guns send their action and magazine for the guns drawn, nothing for a gun nobody holds", () => {
+    const { c, cv } = aimer('pistol');
+    const attr = (g: GunId) => weapons(cv).get(g)!.mesh.geometry.getAttribute('instanceAction') as Attr;
+    const v = attr('rifle').version;
+    frame(cv, c);
+    expect(attr('rifle').version).toBe(v);
+    expect(attr('pistol').updateRanges).toEqual([{ start: 0, count: 2 }]);
+  });
+});

@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { SURFACES, type Surface } from './surfaces';
+import { uploadItem } from './upload';
 
 export const MARK_LIFE = 40;
 const MARK_FADE = 5;
@@ -183,10 +184,11 @@ export class Marks {
     this.newest = now;
     this.mesh.count = this.used;
     this.mesh.visible = true;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.iLook.needsUpdate = true;
-    this.iHole.needsUpdate = true;
-    this.iRing.needsUpdate = true;
+    // The one slot written.
+    uploadItem(this.mesh.instanceMatrix, i);
+    uploadItem(this.iLook, i);
+    uploadItem(this.iHole, i);
+    uploadItem(this.iRing, i);
   }
 
   update(now: number): void {

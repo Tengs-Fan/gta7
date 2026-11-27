@@ -9,6 +9,7 @@
 // a thin band spreading over FLASH_LIFE.
 
 import * as THREE from 'three';
+import { uploadLive } from './upload';
 
 /** How long a flash burns (s): two frames at 60 fps, one at 30; its first is drawn whole whatever the frame time. */
 export const FLASH_LIFE = 0.03;
@@ -274,7 +275,7 @@ export class Flashes {
     this.active = n;
     this.geo.instanceCount = n;
     this.mesh.visible = n > 0;
-    for (const name of ATTRS) (this.geo.getAttribute(name) as THREE.InstancedBufferAttribute).needsUpdate = true;
+    for (const name of ATTRS) uploadLive(this.geo.getAttribute(name) as THREE.InstancedBufferAttribute, n);
   }
 
   setCap(cap: number): void {

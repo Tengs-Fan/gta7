@@ -21,6 +21,7 @@ import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { cabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat } from './vehicleView';
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
+import { uploadLive } from './fx/upload';
 import { GUN_IDS, gunGeometry, heldModel, HELD_IDS, type GunId } from './weaponModels';
 
 const MAX = 240;
@@ -935,9 +936,10 @@ export class CrowdView {
     };
     for (const p of Object.values(this.parts)) finish(p);
     for (const p of this.weapons.values()) finish(p);
+    // The guns' action and magazine offsets: the instances drawn, nothing for a gun nobody holds.
     for (const p of this.gunParts.keys()) {
-      p.mesh.geometry.getAttribute('instanceAction').needsUpdate = true;
-      p.mesh.geometry.getAttribute('instanceMag').needsUpdate = true;
+      uploadLive(p.mesh.geometry.getAttribute('instanceAction') as THREE.BufferAttribute, p.n);
+      uploadLive(p.mesh.geometry.getAttribute('instanceMag') as THREE.BufferAttribute, p.n);
     }
     finish(this.phone);
   }
