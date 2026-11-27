@@ -462,7 +462,7 @@ function scooterModel(): BikeModel {
   const handL = handOn(gripL, V(-0.015, -0.369, 0.43));
   const seats: RiderSeatLayout[] = [
     { hip: P(0, 0.86, -0.1), recline: 0.05, hands: [P(handL.x, handL.y, handL.z), P(-handL.x, handL.y, handL.z)], feet: [P(0.13, 0.311, 0.18), P(-0.13, 0.311, 0.18)] },
-    { hip: P(0, 0.9, -0.55), recline: 0.1, hands: [P(0.18, 0.98, -0.24), P(-0.18, 0.98, -0.24)], feet: [P(0.25, 0.4, -0.32), P(-0.25, 0.4, -0.32)] },
+    { hip: P(0, 0.9, -0.55), recline: 0.1, hands: [P(0.18, 1.07, -0.24), P(-0.18, 1.07, -0.24)], feet: [P(0.25, 0.4, -0.32), P(-0.25, 0.4, -0.32)] },
   ];
 
   // The leg shield: a slab rising from the floorboard's front to the steering column, narrowing as it goes.

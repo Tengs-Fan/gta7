@@ -444,14 +444,14 @@ function dinghy(kind: VehicleKind): BoatModel {
   };
 }
 
-/** The shadow of a boat: a coarse hull to its sheer, a block for the outboard and one for what stands in the cockpit. */
+/** The shadow of a boat: a coarse hull to its sheer, a block for the outboard and one for what stands in the cockpit (its stem's normals made sound like the hull's: the shadow pass offsets each vertex along its normal). */
 function shadowProxy(h: HullSpec, motor: THREE.Vector3[], sizes: number[], tubes = false): THREE.BufferGeometry {
   const ts = stations(8);
   const skin = hullSkin(h, ts);
   const parts = [skin.topsides, skin.bottom, skin.transom, block(0.5 * sizes[0]! * 2, 0.6 * sizes[0]! * 2, 0.6 * sizes[0]! * 2, motor[0]!.x, motor[0]!.y, motor[0]!.z, 4, 6)];
   if (tubes) parts.push(block(h.beam + 0.4, sizes[1]! * 0.5, h.length * 0.85, 0, 0.3, -0.1, 4, 8));
   else parts.push(block(h.beam * 0.8, sizes[1]!, 1.2, motor[1]!.x, motor[1]!.y + 0.4, motor[1]!.z, 4, 6));
-  return assembleShape(parts);
+  return soundNormals(assembleShape(parts));
 }
 
 const STYLES: Partial<Record<VehicleKind, BoatStyle>> = { speedboat: 'speedboat', dinghy: 'dinghy' };

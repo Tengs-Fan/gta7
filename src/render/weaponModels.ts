@@ -212,8 +212,9 @@ function pistol(): Piece[] {
   const slide = slab([[-0.01, -0.0155], [0.204, -0.0155], [0.204, 0.011], [0.197, 0.0165], [-0.004, 0.0165], [-0.01, 0.01]], 0.027, 0.0035);
   const out: Piece[] = [
     { geo: slide, color: GUNMETAL, role: 'stock' },
-    // Barrel crown standing out of the slide's front, hollow.
-    ...bore(0.0078, 0.0046, 0.198, 0.21, 0, 0, 0.012, STEEL, 10),
+    // Barrel crown standing out of the slide's front, hollow: its bore ends on the slide's front face (z 0.204), 0.5 mm
+    // ahead of it, so the bore's floor is black, not the slide's grey face seen through it.
+    ...bore(0.0078, 0.0046, 0.198, 0.21, 0, 0, 0.0055, STEEL, 10),
     // Ejection port on the right (-x) side and over the top, the barrel's hood showing in it.
     { geo: panel('-x', [-0.01355, 0.006, 0.096], 0.042, 0.012), color: PORT },
     { geo: panel('-x', [-0.0137, 0.0068, 0.096], 0.032, 0.007), color: STEEL },
@@ -368,12 +369,12 @@ function sniper(): Piece[] {
     { geo: disc(0.017, 0, 0, -0.02, 10, true), color: STEEL },
     { geo: box(0.04, 0.007, 0.007, -0.03, -0.002, 0.02), color: STEEL },
     { geo: box(0.016, 0.016, 0.016, -0.05, -0.006, 0.02), color: STEEL },
-    // Long tapered barrel and a muzzle brake with ports on both sides.
+    // Long tapered barrel and a muzzle brake with ports on both sides; the bore ends on the brake's front face (z 1.006).
     { geo: rod(0.012, 0.0095, 0.26, 0.975, 0, 0, 8, true), color: BLUED },
     { geo: slab([[0.965, -0.012], [1.0, -0.012], [1.006, -0.006], [1.006, 0.008], [1.0, 0.012], [0.965, 0.012]], 0.03, 0.003), color: STEEL },
     ...sides(0.0302, 0, 0.977, 0.007, 0.014, BORE),
     ...sides(0.0302, 0, 0.99, 0.007, 0.014, BORE),
-    ...bore(0.0115, 0.0065, 0.995, 1.02, 0, 0, 0.03, STEEL, 8),
+    ...bore(0.0115, 0.0065, 0.995, 1.02, 0, 0, 0.0135, STEEL, 8),
     // The stock: a forend under the barrel (where the off hand holds), a pistol grip, and the butt with a raised cheek
     // rest and its pad.
     { geo: slab([[-0.02, -0.014], [0.5, -0.014], [0.52, -0.02], [0.52, -0.032], [0.49, -0.045], [-0.02, -0.045]], 0.048, 0.007), color: OLIVE, role: 'fore' },
