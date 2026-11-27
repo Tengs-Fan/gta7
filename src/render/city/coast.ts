@@ -48,20 +48,23 @@ export function buildCoast(view: CityView): void {
   view.add(walls.build(), view.surface('concrete', 1, 3), { name: 'quay' });
 
   // The bridges over the canal and the bays: concrete slabs (the road's asphalt is drawn on the carriageway), each
-  // footway's parapet a balustrade on its collider (bridgeParapet), the lookout's rail the same. Two meshes, each drawn
-  // only where it is in view: the west's (the canal and Pelican Harbor) and the north shore's (the bays and the
-  // lookout). As one mesh their 21,000 triangles went with every view of the city, and in the city's 256 m cells the
-  // canal alone took four draws.
+  // footway's parapet a balustrade on its collider (bridgeParapet), the lookout's rail the same. One mesh to each bridge
+  // name in each 512 m cell, drawn only where it is in view. Split by x alone, the canal's and Pelican Harbor's against
+  // the rest, the two meshes spanned the whole city (the "north" one held Coral Bay on the south shore and the lookout,
+  // the "west" one the county's Southgate Bridge) and nearly every view drew both, 21,000 triangles.
   const groups = new Map<string, GeoBuilder>();
+  const decks = view.world.layout.decks.filter((d) => d.bridge);
   const group = (r: Rect) => {
-    const key = r.maxX <= CANAL_X1 ? 'west' : 'north';
+    // A parapet goes with the deck it lies along; the lookout's rail, on no deck, with its own cell.
+    const deck = decks.find((d) => r.minX < d.rect.maxX + 0.5 && r.maxX > d.rect.minX - 0.5 && r.minZ < d.rect.maxZ + 0.5 && r.maxZ > d.rect.minZ - 0.5);
+    const at = deck?.rect ?? r;
+    const key = `${deck?.name ?? 'lookout'}@${Math.floor((at.minX + at.maxX) / 2 / BRIDGE_CELL)},${Math.floor((at.minZ + at.maxZ) / 2 / BRIDGE_CELL)}`;
     let g = groups.get(key);
     if (!g) groups.set(key, (g = new GeoBuilder(true)));
     return g;
   };
   const concrete = { uv: { kind: 'world', scale: 3 }, bottom: true, color: [1, 1, 1] } as const;
-  for (const d of view.world.layout.decks) {
-    if (!d.bridge) continue;
+  for (const d of decks) {
     // The carriageway's top stays just under the asphalt; a footway's top is its paving.
     group(d.rect).box(d.rect.minX, d.y - 0.7, d.rect.minZ, d.rect.maxX, d.y > 0 ? d.y : d.y - 0.02, d.rect.maxZ, concrete);
   }
@@ -99,8 +102,8 @@ export function buildCoast(view: CityView): void {
   }
 }
 
-/** Cortez Canal's bridges and Pelican Harbor's lie west of this x (m); the bays' and the lookout's east of it. */
-const CANAL_X1 = -158;
+/** The size (m) of the cells a bridge's mesh is split into. */
+const BRIDGE_CELL = 512;
 
 /** A balustrade's piers stand at most this far apart (m), and its parts' heights over its foot. */
 export const BALUSTRADE = { pierGap: 5, plinth: 0.6, coping: 0.7, pier: 1.2, rail: [0.84, 0.99] } as const;

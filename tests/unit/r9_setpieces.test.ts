@@ -222,6 +222,23 @@ describe("the city's set pieces", () => {
     }
   });
 
+  it("the bridges are a mesh to a bridge and cell, none spanning the city: the canal's two halves, each bay's, Pelican Harbor's, Southgate's and the lookout's", () => {
+    const list = meshes(city.group, 'bridges');
+    expect(list.length).toBeGreaterThanOrEqual(8);
+    for (const m of list) {
+      const b = new THREE.Box3().setFromPoints(points(m.geometry, m.matrixWorld));
+      const size = b.getSize(new THREE.Vector3());
+      expect(Math.max(size.x, size.z), `at ${b.min.x},${b.min.z}`).toBeLessThan(530);
+      expect(size.x * size.z, `at ${b.min.x},${b.min.z}`).toBeLessThan(25000);
+    }
+    // The bays on the north shore and Coral Bay on the south are never one mesh, nor the canal with Southgate's.
+    const hasPoint = (m: THREE.Mesh, f: (p: THREE.Vector3) => boolean) => points(m.geometry, m.matrixWorld).some(f);
+    for (const m of list) {
+      expect(hasPoint(m, (p) => p.z > 400 && p.x > 200) && hasPoint(m, (p) => p.z < -400), 'Coral Bay with the north shore').toBe(false);
+      expect(hasPoint(m, (p) => p.x < -500 && p.z > 250 && p.z < 290) && hasPoint(m, (p) => p.x > -200 && p.x < -150), 'Southgate with the canal').toBe(false);
+    }
+  });
+
   it("the set pieces' material takes the skyline's fog, as the buildings' do", () => {
     const mat = meshes(city.group, 'setpieces')[0]!.material as THREE.MeshStandardMaterial;
     const shader = { uniforms: {} as Record<string, unknown>, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <fog_fragment>' };
