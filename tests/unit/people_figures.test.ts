@@ -188,9 +188,11 @@ describe('the figure', () => {
     expect(girthAt(tf, 0.525).x).toBeLessThan(girthAt(g.torso, 0.535).x - 0.015);
     expect(girthAt(tf, 0.17).x).toBeLessThan(girthAt(g.torso, 0.17).x - 0.015);
     expect(girthAt(second('hips'), -0.01).x).toBeGreaterThan(girthAt(g.hips, -0.01).x);
-    // The parts that lie on them (the collar, an untucked hem), the head and the hand (a fist) have one too; no other part has.
-    for (const name of ['collar', 'hem', 'head', 'hand'] as const) expect(g[name].getAttribute('positionB').count, name).toBe(g[name].getAttribute('position').count);
-    for (const [name, geo] of Object.entries(g)) if (!['torso', 'hips', 'collar', 'hem', 'head', 'hand'].includes(name)) expect(geo.hasAttribute('positionB'), name).toBe(false);
+    // The parts that lie on them (the collar, an untucked hem, a hood), the head, the hand (a fist) and the bag (a backpack
+    // or a bag at the hip) have one too; no other part has.
+    const two = ['torso', 'hips', 'collar', 'hem', 'hood', 'head', 'hand', 'bag'];
+    for (const name of two) expect(g[name as keyof typeof g].getAttribute('positionB').count, name).toBe(g[name as keyof typeof g].getAttribute('position').count);
+    for (const [name, geo] of Object.entries(g)) if (!two.includes(name)) expect(geo.hasAttribute('positionB'), name).toBe(false);
     // Her jaw is narrower than his.
     const jaw = (attr: 'position' | 'positionB'): number => {
       const q = g.head.getAttribute(attr);
@@ -385,14 +387,18 @@ describe('the figure', () => {
     }
   });
 
-  it('a person near costs about what he did: under 3,600 triangles dressed plainly, 4,600 at most (far off he is the far figure: people_far)', () => {
+  it('a person near costs about what he did: under 3,600 triangles dressed plainly, 4,800 at most (far off he is the far figure: people_far)', () => {
     const t = (name: keyof typeof g): number => tris(g[name]);
     const plain = t('torso') + t('hips') + t('head') + t('face') + t('hair') + t('neck') + 2 * (t('upperArm') + t('forearm') + t('hand') + t('thigh') + t('shin') + t('shoe'));
     // (A hat is worn over the cap of hair, or over long hair instead of it.)
-    const most = plain + 2 * (t('sleeve') + t('shortLeg')) + Math.max(t('hairLong'), t('hairTail'), t('hairFull'), t('hairSweep'), t('hat'), t('hat') + t('hairLong') - t('hair')) + t('collar') + t('hem') + t('glasses');
+    // (Short sleeves and shorts, a hat or long hair, a collar or a hood, a hem, glasses and a bag: a skirt is worn
+    // instead of shorts.)
+    const most = plain + 2 * t('sleeve') + Math.max(2 * t('shortLeg'), t('skirt')) + Math.max(t('hairLong'), t('hairTail'), t('hairFull'), t('hairSweep'), t('hat'), t('hat') + t('hairLong') - t('hair')) + Math.max(t('collar'), t('hood')) + t('hem') + t('glasses') + t('bag');
     console.log(`[people] ${plain} triangles dressed plainly, ${most} at most (2,884 before round 9, 3,308 and 3,900 after its first pass, 3,716 after its second)`);
     expect(plain).toBeLessThan(3600);
-    expect(most).toBeLessThanOrEqual(4600);
+    // (4,600 until round 10, when a hood, a skirt and a bag joined what one person can wear at most: drawn only on the
+    // handful near enough to show them, the rest being far figures of 824.)
+    expect(most).toBeLessThanOrEqual(4800);
   });
 });
 
@@ -467,6 +473,10 @@ describe('the figure in the crowd', () => {
     let bare = 0;
     let shorts = 0;
     const hair: Record<string, number> = { hairSweep: 0, hairLong: 0, hairTail: 0, hairFull: 0 };
+    let skirts = 0;
+    let hoods = 0;
+    let bags = 0;
+    let ties = 0;
     for (const c of people) {
       const d = drawn(c);
       // Colour for colour and style for style, whoever is the local player.
@@ -513,10 +523,24 @@ describe('the figure in the crowd', () => {
       }
       // The top of each arm is held to its shoulder: a frame at the arm's own joint, whatever his build or hers.
       for (const i of [0, 1]) expect(new THREE.Vector3(arm.parent![0][i * 4 + 3], arm.parent![1][i * 4 + 3], arm.parent![2][i * 4 + 3]).distanceTo(origin(matrixAt(arm, i)))).toBeLessThan(1e-6);
-      if (d.shortLeg) expect(colourAt(parts(cv).shin!, 0)).toBe(c.appearance.skin);
+      // Bare legs under shorts or a skirt; a skirt is a woman's, in the trousers' colour or (a dress) the top's.
+      if (d.skirt) {
+        expect(isWoman(c)).toBe(true);
+        expect([c.appearance.pants, c.appearance.shirt]).toContain(colourAt(parts(cv).skirt!, 0));
+        expect(colourAt(parts(cv).hips!, 0)).toBe(colourAt(parts(cv).skirt!, 0));
+        skirts++;
+      }
+      if (d.shortLeg || d.skirt) expect(colourAt(parts(cv).shin!, 0)).toBe(c.appearance.skin);
       else expect(colourAt(parts(cv).shin!, 0)).toBe(c.appearance.pants);
+      if (d.hood) hoods++;
+      if (d.bag) bags++;
+      if (parts(cv).torso!.style![2]) ties++;
     }
-    console.log(`[people] of 400 civilians: ${women} women, ${bare} in short sleeves, ${shorts} in shorts; hair ${JSON.stringify(hair)}`);
+    console.log(`[people] of 400 civilians: ${women} women, ${bare} in short sleeves, ${shorts} in shorts, ${skirts} in skirts or dresses, ${hoods} hoodies, ${ties} suits, ${bags} bags or backpacks; hair ${JSON.stringify(hair)}`);
+    for (const [what, n] of [['skirts', skirts], ['hoods', hoods], ['bags', bags], ['ties', ties]] as const) {
+      expect(n, what).toBeGreaterThan(10);
+      expect(n, what).toBeLessThan(80);
+    }
     expect(women).toBeGreaterThan(150);
     expect(women).toBeLessThan(250);
     expect(bare).toBeGreaterThan(170);

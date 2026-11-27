@@ -11,7 +11,7 @@ import { SKELETON } from '../sim/pose';
 export type CharacterPartName =
   | 'torso' | 'hips' | 'head' | 'face' | 'hair' | 'hairSweep' | 'hat' | 'neck' | 'upperArm' | 'forearm' | 'hand' | 'thigh' | 'shin' | 'shoe'
   | 'badge' | 'glasses' | 'sleeve' | 'shortLeg' | 'collar' | 'hem'
-  | 'hairLong' | 'hairTail' | 'hairFull';
+  | 'hairLong' | 'hairTail' | 'hairFull' | 'hood' | 'skirt' | 'bag';
 
 /** A woman's shoulders, arms and legs against a man's (CrowdView): the drawn spread of the shoulders and the limbs' girth. */
 export const WOMAN = { shoulders: 0.9, arm: 0.88, leg: 0.94, badge: { x: 0.975, z: 0.95 } } as const;
@@ -24,6 +24,12 @@ export const WOMAN = { shoulders: 0.9, arm: 0.88, leg: 0.94, badge: { x: 0.975, 
 export const DRAWN_SHOULDER = { x: 0.185, pad: 0.045, drop: 0.05 } as const;
 /** The close-cropped hair's hairline: its height on the head (m, over the neck's pivot) every 22.5 degrees from the front round to the back. */
 export const HAIRLINE = [.234, .229, .214, .195, .186, .168, .146, .132, .127] as const;
+
+/**
+ * A skirt (CrowdView.putSkirt): its hem's half-depth at a standing woman's hips (m), and the girth of a thigh in front
+ * of the line between the knees it must cover besides (the skirt is drawn deeper as the knees go apart).
+ */
+export const SKIRT = { hem: .2, thigh: .1 } as const;
 
 /** A fist: the knuckles' height on the hand (m, from its centre), the radius the fingers roll round, and how far (rad). */
 const FIST = { knuckle: -.02, r: .016, roll: 2.9 } as const;
@@ -609,7 +615,30 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     ]),
     sole(box(.03, .004, .005, 0, .186, .12, 0xffffff), 0),
   ]);
-  const parts = { torso, hips, head, face, hair, hairSweep, hat, neck, upperArm, forearm, hand, thigh, shin, shoe, badge, glasses, sleeve, shortLeg, hairLong, hairTail, hairFull, collar, hem };
+  // A hoodie's hood lying down behind the neck: a roll round the back of the collar, the hood's bag flat on the upper
+  // back below it, clear of the torso (a man's and a woman's).
+  const hoodOf = (rings: readonly Ring[], k: number): THREE.BufferGeometry => {
+    const back = (y: number) => torsoZ(0, y, true, rings);
+    const roll = new THREE.TorusGeometry(1, .38, 6, 10, Math.PI * 1.25).rotateZ(-Math.PI * .125).rotateX(Math.PI / 2)
+      .scale(.094 * k, .034, .085).translate(0, .64, -.01);
+    // (The arc runs round the back: its half-turn and a quarter is turned to face behind.)
+    roll.rotateY(Math.PI);
+    const bag = new THREE.SphereGeometry(1, 8, 5).scale(.11 * k, .095, .02).translate(0, .54, back(.54) - .012);
+    return paint(merge([roll, bag]), 0xffffff);
+  };
+  const hood = second(hoodOf(TORSO, 1), hoodOf(TORSO_F, .92));
+  // A skirt from its waistband over the trousers' (and into the torso above them: crossing steeply, in one clean line)
+  // to above the knee, flaring, a shade darker at its hem; a woman's shape alone.
+  const skirt = profile([
+    [-.3, .215, .19, 0, .72], [-.285, .214, .188], [-.17, .204, .168], [-.05, .193, .145, 0, 1, .135], [.03, .189, .124, 0, 1, .132],
+    [.085, .174, .125, 0, .85, .124], [.1, .152, .111, 0, .85],
+  ], 14, .88, true);
+  // A backpack on the upper back, and (its second shape) a bag at the left hip, the same rounded box placed and sized for
+  // each, clear of the torso and the hips.
+  const pack = (y0: number, y1: number, w: number, d: number, x: number, z: number): THREE.BufferGeometry =>
+    profile([[y0, w * .8, d * .8, z], [y0 + .015, w, d, z], [y1 - .015, w, d, z], [y1, w * .8, d * .8, z]], 10, 3).translate(x, 0, 0);
+  const bag = second(pack(.27, .55, .125, .055, 0, torsoZ(0, .42, true) - .06), pack(-.02, .17, .04, .11, .23, .02));
+  const parts = { torso, hips, head, face, hair, hairSweep, hat, neck, upperArm, forearm, hand, thigh, shin, shoe, badge, glasses, sleeve, shortLeg, hairLong, hairTail, hairFull, collar, hem, hood, skirt, bag };
   // Smooth parts only: the boxes on a shoe, a badge, a cap and a pair of glasses keep their edges.
   for (const name of SMOOTH) weldNormals(parts[name]);
   // A limb is lit as the round it is, not as the slope of its taper: two limbs' balls meet at a knee or an elbow, one
@@ -637,7 +666,7 @@ export const LIMB_TILT = 0.25;
 /** The parts that are one smooth surface (weldNormals), against those that carry boxes with edges meant to show. */
 export const SMOOTH: readonly CharacterPartName[] = [
   'torso', 'hips', 'head', 'hair', 'hairSweep', 'neck', 'upperArm', 'forearm', 'hand', 'thigh', 'shin', 'sleeve', 'shortLeg',
-  'hairLong', 'hairTail', 'hairFull', 'collar', 'hem',
+  'hairLong', 'hairTail', 'hairFull', 'collar', 'hem', 'hood', 'skirt', 'bag',
 ];
 
 /**

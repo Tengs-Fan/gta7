@@ -74,6 +74,16 @@ if ( top < 0.5 ) {
   float epaulette = pxFill( abs( p.z ) - 0.021 ) * step( 0.085, abs( p.x ) ) * step( 0.55, p.y );
   col = mix( col, base * 0.7, epaulette * worn );
   col = mix( col, base * 0.66, pxLine( p.y - 0.535 + 0.25 * p.x * p.x, 0.0018 ) * behind );
+} else if ( top > 4.5 ) {
+  // A hoodie: the neck plain (its hood lies down behind: a part), two drawstrings, a pocket across the belly and a
+  // ribbed band at the hem.
+  col = mix( col, base * 0.8, crew * ( 1.0 - behind ) );
+  float strings = min( pxSegment( p.xy, vec2( 0.026, 0.615 ), vec2( 0.03, 0.5 ) ), pxSegment( p.xy, vec2( -0.026, 0.615 ), vec2( -0.03, 0.51 ) ) );
+  col = mix( col, mix( base, vec3( 0.85, 0.84, 0.8 ), 0.55 ), pxLine( strings, 0.0028 ) * front );
+  float kanga = max( pxBox( p.xy, vec2( 0.0, 0.17 ), vec2( 0.115, 0.07 ) ), abs( p.x ) - 0.115 + ( p.y - 0.1 ) * 0.35 );
+  col = mix( col, base * 0.62, pxLine( kanga, 0.0018 ) * front );
+  col = mix( col, base * 0.82, pxFill( p.y - 0.07 ) );
+  col = mix( col, base * 0.6, pxLine( p.y - 0.07, 0.0014 ) );
 } else {
   float w = mix( 0.008, 0.08, clamp( ( p.y - 0.37 ) / 0.27, 0.0, 1.0 ) );
   float open = abs( p.x ) - w;
@@ -82,6 +92,14 @@ if ( top < 0.5 ) {
   col = mix( col, base * 1.14 + 0.015, pxFill( open - 0.03 ) * front * step( 0.45, p.y ) );
   col = mix( col, base * 0.5, pxLine( open - 0.03, 0.0016 ) * front * step( 0.45, p.y ) * step( 0.0, open ) );
   col = mix( col, inner, pxFill( open ) * front * upper );
+  // A suit's tie (vStyle.z: which, from TIES), knotted at the collar and down to its point over the top button.
+  if ( vStyle.z > 0.5 ) {
+    vec3 tie = vStyle.z < 1.5 ? vec3( 0.32, 0.03, 0.04 ) : vStyle.z < 2.5 ? vec3( 0.03, 0.06, 0.2 ) : vStyle.z < 3.5 ? vec3( 0.13, 0.13, 0.14 ) : vec3( 0.24, 0.17, 0.05 );
+    float tw = mix( 0.02, 0.011, clamp( ( p.y - 0.42 ) / 0.2, 0.0, 1.0 ) );
+    float tieD = max( abs( p.x ) - tw, 0.405 - p.y + abs( p.x ) * 0.9 );
+    col = mix( col, tie, pxFill( tieD ) * front * step( p.y, 0.632 ) );
+    col = mix( col, tie * 0.6, pxLine( p.y - 0.6, 0.0012 ) * step( abs( p.x ), 0.012 ) * front );
+  }
   col = mix( col, base * 0.45, pxLine( open, 0.0022 ) * front * upper );
   if ( vStyle.y > 0.5 ) {
     col = mix( col, vec3( 0.6, 0.6, 0.58 ), pxLine( p.x, 0.0024 ) * front * ( 1.0 - upper ) );
@@ -94,6 +112,16 @@ if ( top < 0.5 ) {
   col = mix( col, pxSeam( base ), pxLine( p.y - 0.47, 0.0022 ) * behind );
   col = mix( col, pxSeam( base ), pxLine( p.x, 0.002 ) * behind * step( p.y, 0.47 ) );
   col = mix( col, pxSeam( base ), pxLine( abs( p.x ) - 0.105 + 0.15 * ( 0.47 - p.y ), 0.0018 ) * behind * step( p.y, 0.47 ) * step( 0.12, p.y ) );
+}
+// What is carried (vStyle.w): a backpack's straps over both shoulders and down the chest, or a bag's strap across the
+// body from the right shoulder to the left hip.
+vec3 strap = vec3( 0.05, 0.045, 0.04 );
+if ( vStyle.w > 0.5 && vStyle.w < 1.5 ) {
+  float s = abs( abs( p.x ) - 0.1 + ( 0.62 - p.y ) * 0.08 );
+  col = mix( col, strap, pxLine( s, 0.012 ) * step( 0.36, p.y ) * ( 1.0 - behind ) );
+} else if ( vStyle.w > 1.5 ) {
+  float s = pxSegment( p.xy, vec2( -0.13, 0.66 ), vec2( 0.2, 0.08 ) );
+  col = mix( col, strap, pxLine( s, 0.011 ) );
 }`;
 
 /**

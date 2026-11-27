@@ -14,7 +14,7 @@ import {
 } from '../sim/pose';
 import { isGun, type VehicleKind, type WeaponId } from '../sim/specs';
 import type { QualityTier } from './quality';
-import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
+import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, SKIRT, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
 import { PAINT, paintShader } from './characterPaint';
 import { gait, makeGaitOut, makeTwoBone, soleLow, solveLeg, solveTwoBone, type GaitStyle, type LegPose } from './gait';
 import { onDrawn, riderMount } from './riders';
@@ -491,6 +491,12 @@ const S = {
   // The right hand and elbow as last posed, for a bat, knife or throwable held in it.
   heldHand: V(),
   heldElbow: V(),
+  // A skirt's frame, the knees and the hips it hangs from (CrowdView.putSkirt).
+  skirt: new THREE.Matrix4(),
+  skirtL: V(),
+  skirtR: V(),
+  skirtMid: V(),
+  skirtAt: V(),
   // A far figure's right hand, unmirrored (CrowdView.toFar).
   farHand: new THREE.Matrix4(),
   // The shoulder frame an upper arm's top is held in (CrowdView.shoulderFrame).
@@ -611,7 +617,20 @@ interface Dress {
   jeans: boolean;
   shoe: number;
   sole: number;
+  /** A suit's tie under a jacket: 0 none, else which (characterPaint's TOP). */
+  tie: number;
+  /** A skirt (1, in the trousers' colour) or a dress (2, the top's), over bare legs; 0 trousers or shorts. */
+  skirt: number;
+  /** What is carried: 0 nothing, 1 a backpack, 2 a bag on the left hip from the right shoulder; and its colour. */
+  carry: number;
+  bag: number;
 }
+
+/** Ties: red, navy, charcoal, mustard (characterPaint's TOP draws them by number). Bags: black, navy, olive, tan, red. */
+const TIES = 4;
+const BAGS = [0x18191b, 0x1d2a44, 0x4a4f2c, 0x8a6a42, 0x7d2520];
+/** A suit's shirt, under its jacket. */
+const SUIT_SHIRT = 0xe8e6df;
 
 /** Belts: dark brown, black, tan. */
 const BELTS = [0x2e1f15, 0x141414, 0x6e4c2c];
@@ -648,21 +667,39 @@ function beardOf(c: Character): number {
 function dressOf(c: Character, out: Dress): Dress {
   const id = c.id;
   if (c.role === 'player') {
-    Object.assign(out, { top: 4, inner: 0xc8c7bc, zip: true, untucked: true, collar: true, belt: BELTS[0]!, jeans: true, shoe: 0x272d34, sole: 0xe4e4e2 });
+    Object.assign(out, { top: 4, inner: 0xc8c7bc, zip: true, untucked: true, collar: true, belt: BELTS[0]!, jeans: true, shoe: 0x272d34, sole: 0xe4e4e2, tie: 0, skirt: 0, carry: 0, bag: 0 });
     return out;
   }
   if (c.isLaw) {
-    Object.assign(out, { top: 3, inner: 0, zip: false, untucked: false, collar: true, belt: BELTS[1]!, jeans: false, shoe: 0x141518, sole: 0x141518 });
+    Object.assign(out, { top: 3, inner: 0, zip: false, untucked: false, collar: true, belt: BELTS[1]!, jeans: false, shoe: 0x141518, sole: 0x141518, tie: 0, skirt: 0, carry: 0, bag: 0 });
     return out;
   }
   const short = shortSleeved(c, false);
   const t = seeded(id, 50);
   out.top = !short && seeded(id, 21) > 0.55 ? 4 : t < 0.5 ? 0 : t < 0.75 ? 1 : 2;
-  out.inner = out.top === 1 ? c.appearance.skin : seeded(id, 22) > 0.5 ? 0xe1ddd0 : 0x283b48;
-  out.zip = seeded(id, 51) < 0.5;
-  out.untucked = out.top === 4 || seeded(id, 52) < (out.top === 2 ? 0.35 : 0.65);
+  // A hoodie on some in long sleeves; a suit (a jacket buttoned over a pale shirt and a tie) on a third of the jackets.
+  if (!short && out.top !== 4 && seeded(id, 64) < 0.3) out.top = 5;
+  out.tie = out.top === 4 && seeded(id, 61) < 0.35 ? 1 + Math.floor(seeded(id, 65) * TIES) : 0;
+  out.inner = out.tie ? SUIT_SHIRT : out.top === 1 ? c.appearance.skin : seeded(id, 22) > 0.5 ? 0xe1ddd0 : 0x283b48;
+  out.zip = !out.tie && seeded(id, 51) < 0.5;
+  out.untucked = out.top === 4 || out.top === 5 || seeded(id, 52) < (out.top === 2 ? 0.35 : 0.65);
   out.collar = out.top === 2 || out.top === 4;
   out.belt = seeded(id, 53) < 0.7 ? BELTS[Math.floor(seeded(id, 54) * BELTS.length)]! : 0;
+  // A skirt or a dress on some women, over bare legs: a dress is the top's colour down to the hem, and no belt.
+  const k62 = seeded(id, 62);
+  out.skirt = isWoman(c) && c.role === 'civilian' && !inShorts(c, false) ? (k62 < 0.2 ? 1 : k62 < 0.3 ? 2 : 0) : 0;
+  if (out.skirt) {
+    out.untucked = false;
+    if (out.skirt === 2) {
+      out.top = out.top === 1 ? 1 : 0;
+      out.collar = false;
+      out.belt = 0;
+    }
+  }
+  // A backpack or a bag on some.
+  const k63 = seeded(id, 63);
+  out.carry = c.role === 'civilian' ? (k63 < 0.12 ? 1 : k63 < 0.22 ? 2 : 0) : 0;
+  out.bag = BAGS[Math.floor(seeded(id, 66) * BAGS.length)]!;
   out.jeans = DENIM.has(c.appearance.pants) && seeded(id, 55) < 0.75;
   let k = seeded(id, 56);
   let shoe = SHOES[SHOES.length - 1]!;
@@ -705,6 +742,11 @@ function gripping(c: Character, right: boolean, w: WeaponPose): boolean {
   return right && (weapon !== 'fists' || c.phoneTimer > 0);
 }
 
+/** Whether `c` wears a skirt or a dress (dressOf): the same cases, read without the rest of what he wears. */
+function skirtOf(c: Character): boolean {
+  return c.role === 'civilian' && isWoman(c) && !inShorts(c, false) && seeded(c.id, 62) < 0.3;
+}
+
 /** Recoil strength 0..1 from the time left on the shot timer. */
 export function kickAmount(shotTimer: number): number {
   return shotTimer > 0 ? clamp(shotTimer / KICK_HOLD, 0, 1) : 0;
@@ -738,6 +780,9 @@ export class CrowdView {
   private readonly farPaired = new Map<PartName, number>();
   private readonly farWorn = new Set<PartName>();
   private readonly farColour = new THREE.Color();
+  /** The person being posed wears a skirt (putSkirt): the thighs' count before his, and its colour; -1 for none. */
+  private skirtAt = -1;
+  private skirtColour = 0;
   /** The night's bounced light's share in the crowd's shaders (nightBounce): `night`. */
   private readonly nightLight = { value: 0 };
   /** Hide this character id (e.g. the player in first-person-ish shots). */
@@ -779,7 +824,7 @@ export class CrowdView {
   private chestOf: Character | null = null;
   /** The player's shortened jacket hem (torso()). */
   private readonly hemMatrix = new THREE.Matrix4();
-  private readonly dress: Dress = { top: 0, inner: 0, zip: false, untucked: false, collar: false, belt: 0, jeans: false, shoe: 0, sole: 0 };
+  private readonly dress: Dress = { top: 0, inner: 0, zip: false, untucked: false, collar: false, belt: 0, jeans: false, shoe: 0, sole: 0, tie: 0, skirt: 0, carry: 0, bag: 0 };
   /**
    * The latest characters drawn for the first time (on foot): id, place, and the fade of that first frame. For checks
    * in the browser (`__gta7.game.renderer.crowd.firstDrawn`); holds the last FIRST_DRAWN_LOG.
@@ -1104,10 +1149,19 @@ export class CrowdView {
 
   /** Finishes the far figure begun by beginFar: what he does not wear takes the colour of what it would cover. */
   private endFar(): void {
+    if (this.skirtAt >= 0) this.putSkirt();
     const i = this.farAt;
     this.farAt = -1;
     this.nearShare = 1;
-    if (i < 0) return;
+    if (i < 0) {
+      this.skirtAt = -1;
+      return;
+    }
+    if (this.skirtAt >= 0) {
+      // A skirt or a dress: the tops of the far figure's thighs in its colour.
+      this.toFar('shortLeg', S.inst, this.skirtColour);
+      this.skirtAt = -1;
+    }
     const d = this.far.data;
     const at = (k: number) => (i * FAR_TEXELS + FAR_COLOURS + k) * 4;
     const copy = (to: number, from: number) => d.copyWithin(at(to), at(from), at(from) + 4);
@@ -1117,6 +1171,42 @@ export class CrowdView {
       copy(FAR_SLOT.waist, FAR_SLOT.top);
       copy(FAR_SLOT.belt, FAR_SLOT.top);
     } else copy(FAR_SLOT.waist, FAR_SLOT.pants);
+  }
+
+  /**
+   * A skirt or a dress's skirt, put after the legs it covers: on the hips, its axis from between the hip joints to
+   * between the knees and as deep as the knees are apart, so a stride swings it and a seat lays it along the thighs,
+   * and no thigh comes through it.
+   */
+  private putSkirt(): void {
+    const t = this.parts.thigh;
+    const h = this.parts.hips;
+    if (t.n - this.skirtAt !== 2 || !h.n) return;
+    const m = S.skirt;
+    const kl = S.skirtL;
+    const kr = S.skirtR;
+    t.mesh.getMatrixAt(t.n - 2, m);
+    const mid = S.skirtMid.setFromMatrixPosition(m);
+    kl.set(0, -SKELETON.thigh, 0).applyMatrix4(m);
+    t.mesh.getMatrixAt(t.n - 1, m);
+    mid.add(S.skirtAt.setFromMatrixPosition(m)).multiplyScalar(0.5);
+    kr.set(0, -SKELETON.thigh, 0).applyMatrix4(m);
+    h.mesh.getMatrixAt(h.n - 1, m);
+    const sx = S.skirtAt.setFromMatrixColumn(m, 0).length();
+    const sy = S.skirtAt.setFromMatrixColumn(m, 1).length();
+    const sz = S.skirtAt.setFromMatrixColumn(m, 2).length();
+    const X = S.bx.setFromMatrixColumn(m, 0).normalize();
+    const Y = S.by.copy(mid).sub(S.skirtAt.copy(kl).add(kr).multiplyScalar(0.5)).normalize();
+    X.addScaledVector(Y, -X.dot(Y)).normalize();
+    const Z = S.bz.crossVectors(X, Y);
+    const spread = Math.abs(S.skirtAt.subVectors(kl, kr).dot(Z)) / 2 / sz;
+    const deep = Math.max(1, (spread + SKIRT.thigh) / SKIRT.hem);
+    S.skirtAt.setFromMatrixPosition(m);
+    m.makeBasis(X.multiplyScalar(sx), Y.multiplyScalar(sy), Z.multiplyScalar(sz * deep)).setPosition(S.skirtAt);
+    const shape = this.drawShape;
+    this.drawShape = 0;
+    this.put(this.parts.skirt, m, this.skirtColour);
+    this.drawShape = shape;
   }
 
   /** One of the far person's parts, put at `m` in `color` (and the paint's second colour and style): his far figure's bone and colours. */
@@ -1228,11 +1318,12 @@ export class CrowdView {
   }
 
   /** The second colour and style the next painted parts are put with (characterPaint). */
-  private paint(trim: number, x: number, y = 0, z = 0): void {
+  private paint(trim: number, x: number, y = 0, z = 0, w = 0): void {
     this.drawTrim = trim;
     this.drawStyle[0] = x;
     this.drawStyle[1] = y;
     this.drawStyle[2] = z;
+    this.drawStyle[3] = w;
   }
 
   /** The fade (0..1) `c` was last drawn with, or undefined when it was not drawn. */
@@ -1454,8 +1545,10 @@ export class CrowdView {
     const a = c.appearance;
     const local = c === this.player;
     const g = woman(c, local) ? WOMAN.leg : 1;
-    if (inShorts(c, local)) {
-      this.bone(this.parts.shortLeg, hip, knee, side, s, a.pants, g);
+    const shorts = inShorts(c, local);
+    // (Bare legs under shorts, or under a skirt or a dress: CrowdView.skirt.)
+    if (shorts || skirtOf(c)) {
+      if (shorts) this.bone(this.parts.shortLeg, hip, knee, side, s, a.pants, g);
       this.bone(this.parts.thigh, hip, knee, side, s, a.skin, BARE_LEG * g);
       if (ankle) this.bone(this.parts.shin, knee, ankle, side, s, a.skin, BARE_LEG * g);
     } else {
@@ -1520,8 +1613,16 @@ export class CrowdView {
     const d = dressOf(c, this.dress);
     S.inst.copy(S.body).scale(S.sc.set(a.build, s, a.build)).setPosition(pelvis);
     this.drawShape = she ? 1 : 0;
-    this.paint(d.inner, d.top, d.zip ? 1 : 0);
+    this.paint(d.inner, d.top, d.zip ? 1 : 0, d.tie, d.carry);
     this.put(this.parts.torso, S.inst, a.shirt);
+    // A hoodie's hood lies down behind the neck; a backpack on the back or a bag at the left hip (the bag's second shape).
+    if (d.top === 5) this.put(this.parts.hood, S.inst, a.shirt);
+    if (d.carry) {
+      const shape = this.drawShape;
+      this.drawShape = d.carry === 2 ? 1 : 0;
+      this.put(this.parts.bag, S.inst, d.bag);
+      this.drawShape = shape;
+    }
     if (d.untucked && player) {
       // The player's jacket ends at a ribbed band over his belt, which shows under it from the camera behind him.
       this.hemMatrix.copy(S.inst).multiply(S.rot.makeTranslation(0, PLAYER_HEM.y - 0.035 * PLAYER_HEM.k, 0)).multiply(S.rot2.makeScale(1, PLAYER_HEM.k, 1));
@@ -1529,7 +1630,9 @@ export class CrowdView {
     } else if (d.untucked) this.put(this.parts.hem, S.inst, a.shirt);
     if (d.collar) this.put(this.parts.collar, S.inst, a.shirt);
     this.paint(d.belt, d.belt ? 1 : 0, d.jeans ? 1 : 0);
-    this.put(this.parts.hips, S.inst, a.pants);
+    this.put(this.parts.hips, S.inst, d.skirt === 2 ? a.shirt : a.pants);
+    this.skirtAt = d.skirt ? this.parts.thigh.n : -1;
+    this.skirtColour = d.skirt === 2 ? a.shirt : a.pants;
     this.drawShape = 0;
     this.put(this.parts.neck, S.inst, a.skin);
     if (c.isLaw) {
