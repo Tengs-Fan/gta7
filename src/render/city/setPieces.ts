@@ -158,8 +158,9 @@ function stadium(g: GeoBuilder, atlas: Atlas, r: Rect, b: Bands): void {
     { x0: r.maxX, z0: r.maxZ, ux: -1, uz: 0, len: r.maxX - r.minX, nx: 0, nz: 1, front: true },
     { x0: r.minX, z0: r.maxZ, ux: 0, uz: -1, len: r.maxZ - r.minZ, nx: -1, nz: 0, front: false },
   ];
-  const name = atlas.board([['AZURA BOWL', 200, '#ff4fa3']], '#f3f1ec', 200);
-  const gates = 'ABCDEFGHJK'.split('').map((l) => atlas.board([[`GATE ${l}`, 150, '#ffffff']], '#0b7f87', 200));
+  // Lit: the name and the gates' letters glow after dark, as the building sign they replace did.
+  const name = atlas.board([['AZURA BOWL', 200, '#ff4fa3']], '#f3f1ec', 200, '', true);
+  const gates = 'ABCDEFGHJK'.split('').map((l) => atlas.board([[`GATE ${l}`, 150, '#ffffff']], '#0b7f87', 200, '', true));
   let gate = 0;
   for (const w of walls) {
     const P = (u: number, y: number, out = 0): V => [w.x0 + w.ux * u + w.nx * out, y, w.z0 + w.uz * u + w.nz * out];

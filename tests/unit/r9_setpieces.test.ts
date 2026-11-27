@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
+import { Atlas } from '../../src/render/city/attractions';
 import { BALUSTRADE, bridgeParapet } from '../../src/render/city/coast';
 import { GeoBuilder } from '../../src/render/geo';
 import { MonorailView } from '../../src/render/monorail';
@@ -259,6 +260,25 @@ describe("the city's set pieces", () => {
       expect(y, `${x},${z}`).toBeGreaterThanOrEqual(st.height);
       expect(y, `${x},${z}`).toBeLessThan(st.height + 0.05);
     }
+  });
+});
+
+describe('the boards that light up after dark', () => {
+  it("an atlas board paints the glow's band only when it is lit", () => {
+    const atlas = new Atlas(1024);
+    const band = vi.spyOn(atlas, 'band');
+    atlas.board([['A', 100, '#fff']], '#000');
+    atlas.board([['B', 100, '#fff']], '#000', 256, '', true);
+    expect(band.mock.calls.map((c) => c[2])).toEqual([false, true]);
+  });
+
+  it('the Azura Bowl\'s name and its gates are lit boards', () => {
+    const board = vi.spyOn(Atlas.prototype, 'board');
+    new CityView(world());
+    const lit = (text: string) => board.mock.calls.filter((c) => c[0][0]![0] === text).map((c) => c[4]);
+    expect(lit('AZURA BOWL')).toEqual([true]);
+    expect(lit('GATE A')).toEqual([true]);
+    board.mockRestore();
   });
 });
 
