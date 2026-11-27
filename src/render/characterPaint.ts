@@ -104,7 +104,7 @@ if ( top < 0.5 ) {
 const TROUSERS = /* glsl */ `
 float jeans = vStyle.y;
 vec3 thread = mix( base * 0.6, mix( base, vec3( 0.66, 0.46, 0.22 ), 0.75 ), jeans );
-float band = step( 0.068, p.y ) * step( p.y, 0.095 );
+float band = pxFill( max( 0.068 - p.y, p.y - 0.095 ) );
 float ax = abs( p.x );
 col = mix( col, mix( base * 0.84, vTrim, vStyle.x ), band );
 col = mix( col, base * 0.55, ( pxLine( p.y - 0.068, 0.0012 ) + pxLine( p.y - 0.095, 0.0012 ) ) * ( 1.0 - vStyle.x ) );
@@ -133,16 +133,16 @@ float a = pxAtan( p.x, p.z );
 float r = length( p.xz );
 float seam = ( fract( a * 0.9549297 + 0.5 ) - 0.5 ) * 1.0471976 * r;
 col = mix( col, base * 0.62, pxLine( seam, 0.0014 ) * step( 0.29, p.y ) * step( p.y, 0.356 ) );
-col = mix( col, base * 0.6, step( 0.355, p.y ) );
+col = mix( col, base * 0.6, pxFill( 0.355 - p.y ) );
 col = mix( col, base * 0.55, pxLine( p.y - 0.29, 0.0014 ) * step( p.z, 0.08 ) );
-col = mix( col, base * 0.5, step( p.y, 0.27 ) * step( 0.128, p.z ) );`;
+col = mix( col, base * 0.5, pxFill( max( p.y - 0.27, 0.128 - p.z ) ) );`;
 
 /**
  * Sleeves and arms, by vStyle.x 1 for cloth (bare arms are not painted): a cuff at the wrist; and on an officer
  * (vStyle.z 1) a patch in vTrim on the outside of the upper arm (vStyle.y: which side is out, 1 the left arm).
  */
 const FOREARM = /* glsl */ `
-float cuff = step( p.y, -0.226 ) * vStyle.x;
+float cuff = pxFill( p.y + 0.226 ) * vStyle.x;
 col = mix( col, base * 0.78, cuff );
 col = mix( col, base * 0.55, pxLine( p.y + 0.226, 0.0014 ) * vStyle.x );`;
 const UPPER_ARM = /* glsl */ `
@@ -175,14 +175,14 @@ col = mix( col, vTrim * 0.85, pxFill( brow ) * face );
 vec3 lip = col * mix( vec3( 0.86, 0.66, 0.62 ), vec3( 0.8, 0.44, 0.44 ), she );
 float upper = length( vec2( p.x / 0.022, ( p.y - 0.0915 ) / 0.0042 ) ) - 1.0;
 col = mix( col, lip, pxFill( upper * 0.005 ) * face );
-float lower = step( p.y, 0.087 ) * step( 0.077, p.y ) * step( ax, 0.03 ) * step( 0.096, p.z );
-col = mix( col, lip, lower );
+float lower = ( length( vec2( p.x / 0.022, ( p.y - 0.082 ) / 0.005 ) ) - 1.0 ) * 0.005;
+col = mix( col, lip, pxFill( lower ) * face );
 col = mix( col, col * 0.4, pxLine( p.y - 0.0875 - 6.0 * p.x * p.x, 0.0011 ) * step( ax, 0.022 ) * face );
 float beard = vStyle.x;
-float mouth = step( ax, 0.025 ) * step( 0.076, p.y ) * step( p.y, 0.0965 );
-float jaw = step( p.y, 0.095 + max( ax - 0.03, 0.0 ) * 0.5 ) * step( -0.03, p.z ) * step( ax, 0.098 ) * ( 1.0 - mouth );
-float tache = step( ax, 0.03 - ( p.y - 0.095 ) * 0.6 ) * step( 0.0955, p.y ) * step( p.y, 0.106 ) * face;
-float chin = step( ax, 0.032 ) * step( p.y, 0.077 ) * face;
+float mouth = pxFill( pxBox( vec2( ax, p.y ), vec2( 0.0, 0.08625 ), vec2( 0.025, 0.01025 ) ) );
+float jaw = pxFill( max( p.y - 0.095 - max( ax - 0.03, 0.0 ) * 0.5, max( -0.03 - p.z, ax - 0.098 ) ) ) * ( 1.0 - mouth );
+float tache = pxFill( max( ax - 0.03 + ( p.y - 0.095 ) * 0.6, max( 0.0955 - p.y, p.y - 0.106 ) ) ) * face;
+float chin = pxFill( max( ax - 0.032, p.y - 0.077 ) ) * face;
 float cover = beard < 0.5 ? 0.0 : beard < 1.5 ? max( jaw, tache ) * 0.33 : beard < 2.5 ? tache * 0.92 : beard < 3.5 ? max( jaw, tache ) * 0.9 : max( chin, tache ) * 0.9;
 col = mix( col, vTrim, cover );`;
 
