@@ -206,7 +206,7 @@ function sportModel(): BikeModel {
   const forearm = V(0, -0.455, 0.301);
   const handL = handOn(gripL, forearm);
   const seats: RiderSeatLayout[] = [
-    { hip: P(0, 1.06, -0.24), recline: -0.6, hands: [P(handL.x, handL.y, handL.z), P(-handL.x, handL.y, handL.z)], feet: [P(0.2, 0.44, -0.16), P(-0.2, 0.44, -0.16)] },
+    { hip: P(0, 1.06, -0.24), recline: -0.6, hands: [P(handL.x, handL.y, handL.z), P(-handL.x, handL.y, handL.z)], feet: [P(0.21, 0.44, -0.16), P(-0.21, 0.44, -0.16)] },
     { hip: P(0, 1.14, -0.56), recline: -0.25, hands: [P(0.17, 1.2, -0.3), P(-0.17, 1.2, -0.3)], feet: [P(0.21, 0.5, -0.46), P(-0.21, 0.5, -0.46)] },
   ];
 
@@ -256,7 +256,7 @@ function sportModel(): BikeModel {
     frame.push([`axleBlock${s > 0 ? 'L' : 'R'}`, block(0.02, 0.04, 0.06, s * 0.125, 0.31, -0.7), 'alloyDark']);
     // Rearsets: a hanger plate and the peg.
     frame.push([`hanger${s > 0 ? 'L' : 'R'}`, block(0.012, 0.13, 0.07, s * 0.135, 0.49, -0.19), 'alloy']);
-    frame.push([`peg${s > 0 ? 'L' : 'R'}`, rod(V(s * 0.135, 0.44, -0.16), V(s * 0.235, 0.44, -0.16), 0.011, 6), 'steel']);
+    frame.push([`peg${s > 0 ? 'L' : 'R'}`, rod(V(s * 0.135, 0.44, -0.16), V(s * 0.245, 0.44, -0.16), 0.011, 6), 'steel']);
     frame.push([`pillionPeg${s > 0 ? 'L' : 'R'}`, rod(V(s * 0.1, 0.52, -0.44), V(s * 0.24, 0.5, -0.46), 0.01, 5), 'steel']);
   }
   frame.push(['swingarmBrace', rod(V(0.11, 0.46, -0.38), V(-0.11, 0.46, -0.38), 0.018, 6), 'alloy']);
@@ -294,21 +294,23 @@ function sportModel(): BikeModel {
   [0.105, 0.035, -0.035, -0.105].forEach((x, i) => {
     frame.push([`header${i}`, sweep([V(x, 0.66, 0.31), V(x * 1.05, 0.5, 0.42), V(x * 0.8, 0.24, 0.36), V(x * 0.35, 0.18, 0.12), V(-0.05, 0.2, -0.04)], 0.017, 5, { segments: 5 }), 'steel']);
   });
-  // From the collector a link pipe rises on the right to a silencer slung under the tail, where the chase camera sees
-  // it past the rider's leg (an underslung one was hidden there), on its hanger from the subframe.
-  frame.push(['linkPipe', sweep([V(-0.05, 0.2, -0.04), V(-0.11, 0.24, -0.2), V(-0.155, 0.4, -0.31), V(-0.17, 0.52, -0.37)], 0.024, 8, { segments: 8 }), 'steel']);
+  // From the collector a link pipe runs back low on the right, under the pillion's peg and sole (its top 4 cm under the
+  // sole), to a silencer that starts behind the pillion's heel (z -0.53) and rises to the tail, slung under it where the
+  // chase camera sees it past the rider's leg (an underslung one was hidden there), on its hanger from the subframe.
+  const canY = (z: number) => 0.5 - (z + 0.56) * 0.69;
+  frame.push(['linkPipe', sweep([V(-0.05, 0.2, -0.04), V(-0.12, 0.25, -0.2), V(-0.17, 0.33, -0.34), V(-0.2, 0.42, -0.46), V(-0.18, 0.455, -0.55), V(-0.17, 0.47, -0.585)], 0.024, 8, { segments: 10 }), 'steel']);
   frame.push(['silencer', loft([
-    { z: -0.745, y: 0.672, x: -0.17, w: 0.048, up: 0.048, down: 0.048, n: 2.4 },
-    { z: -0.72, y: 0.665, x: -0.17, w: 0.066, up: 0.066, down: 0.066, n: 2.4 },
-    { z: -0.42, y: 0.565, x: -0.17, w: 0.068, up: 0.068, down: 0.068, n: 2.4 },
-    { z: -0.36, y: 0.545, x: -0.17, w: 0.05, up: 0.05, down: 0.05, n: 2.4 },
+    { z: -0.56, y: canY(-0.56), x: -0.17, w: 0.05, up: 0.05, down: 0.05, n: 2.4 },
+    { z: -0.6, y: canY(-0.6), x: -0.17, w: 0.068, up: 0.068, down: 0.068, n: 2.4 },
+    { z: -0.81, y: canY(-0.81), x: -0.17, w: 0.066, up: 0.066, down: 0.066, n: 2.4 },
+    { z: -0.835, y: canY(-0.835), x: -0.17, w: 0.048, up: 0.048, down: 0.048, n: 2.4 },
   ], 14), 'alloy']);
   frame.push(['silencerCap', loft([
-    { z: -0.76, y: 0.677, x: -0.17, w: 0.05, up: 0.05, down: 0.05, n: 2.4 },
-    { z: -0.735, y: 0.669, x: -0.17, w: 0.062, up: 0.062, down: 0.062, n: 2.4 },
+    { z: -0.85, y: canY(-0.85), x: -0.17, w: 0.05, up: 0.05, down: 0.05, n: 2.4 },
+    { z: -0.825, y: canY(-0.825), x: -0.17, w: 0.062, up: 0.062, down: 0.062, n: 2.4 },
   ], 14), 'black']);
-  frame.push(['silencerTip', cylinder(-0.012, 0.03, 0.02, 10, 0.014).rotateY(Math.PI / 2).translate(-0.17, 0.68, -0.785), 'steel']);
-  frame.push(['silencerHanger', rod(V(-0.08, 0.88, -0.62), V(-0.165, 0.7, -0.6), 0.01, 5), 'alloyDark']);
+  frame.push(['silencerTip', cylinder(-0.012, 0.03, 0.02, 10, 0.014).rotateY(Math.PI / 2).translate(-0.17, canY(-0.875), -0.875), 'steel']);
+  frame.push(['silencerHanger', rod(V(-0.075, 0.9, -0.7), V(-0.165, canY(-0.7) + 0.058, -0.7), 0.01, 5), 'alloyDark']);
   // Chain: top and bottom runs between the sprockets (left side).
   frame.push(['chainTop', rod(V(0.085, 0.425, -0.15), V(0.085, 0.41, -0.7), 0.007, 4), 'steel']);
   frame.push(['chainBottom', rod(V(0.085, 0.335, -0.15), V(0.085, 0.21, -0.7), 0.007, 4), 'steel']);
@@ -423,7 +425,7 @@ function sportModel(): BikeModel {
     seats,
     handsOnBars: [V(handL.x, handL.y, handL.z).applyMatrix4(inv), V(-handL.x, handL.y, handL.z).applyMatrix4(inv)],
     grips: [gripL.clone().applyMatrix4(inv), V(-gripL.x, gripL.y, gripL.z).applyMatrix4(inv)],
-    pegs: [V(0.2, 0.44, -0.16), V(-0.2, 0.44, -0.16)],
+    pegs: [V(0.21, 0.44, -0.16), V(-0.21, 0.44, -0.16)],
     seatTop: [1.05, 1.125],
     spokes: 6,
     lugs: LUGS,
@@ -459,7 +461,7 @@ function scooterModel(): BikeModel {
   const handL = handOn(gripL, V(-0.015, -0.369, 0.43));
   const seats: RiderSeatLayout[] = [
     { hip: P(0, 0.86, -0.1), recline: 0.05, hands: [P(handL.x, handL.y, handL.z), P(-handL.x, handL.y, handL.z)], feet: [P(0.13, 0.311, 0.18), P(-0.13, 0.311, 0.18)] },
-    { hip: P(0, 0.9, -0.55), recline: 0.1, hands: [P(0.18, 0.98, -0.24), P(-0.18, 0.98, -0.24)], feet: [P(0.17, 0.35, -0.32), P(-0.17, 0.35, -0.32)] },
+    { hip: P(0, 0.9, -0.55), recline: 0.1, hands: [P(0.18, 0.98, -0.24), P(-0.18, 0.98, -0.24)], feet: [P(0.25, 0.4, -0.32), P(-0.25, 0.4, -0.32)] },
   ];
 
   // The leg shield: a slab rising from the floorboard's front to the steering column, narrowing as it goes.
@@ -527,7 +529,7 @@ function scooterModel(): BikeModel {
   frame.push(['grabRail', sweep([V(0.13, 0.8, -0.56), V(0.12, 0.84, -0.78), V(0, 0.855, -0.87), V(-0.12, 0.84, -0.78), V(-0.13, 0.8, -0.56)], 0.012, 6, { segments: 16 }), 'chrome']);
   frame.push(['tailLampHousing', block(0.15, 0.06, 0.03, 0, 0.67, -0.872, 4, 10), 'black']);
   frame.push(['plate', block(0.16, 0.11, 0.006, 0, 0.5, -0.865, 8, 8), 'plate']);
-  for (const s of [1, -1]) frame.push([`pillionPeg${s > 0 ? 'L' : 'R'}`, rod(V(s * 0.16, 0.35, -0.32), V(s * 0.24, 0.35, -0.32), 0.012, 5), 'black']);
+  for (const s of [1, -1]) frame.push([`pillionPeg${s > 0 ? 'L' : 'R'}`, rod(V(s * 0.16, 0.4, -0.32), V(s * 0.3, 0.4, -0.32), 0.012, 5), 'black']);
   frame.push(['stand', rod(V(0, 0.18, -0.25), V(0, 0.06, -0.34), 0.012, 5), 'black']);
   frame.push(['headTube', rod(V(0, 0.98, 0.46), V(0, 0.84, 0.49), 0.035, 8), 'black']);
 

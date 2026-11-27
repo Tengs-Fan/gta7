@@ -7,9 +7,10 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { bikeModel } from '../../src/render/bikeModels';
 import { boatModel, mooredBoatGeometry } from '../../src/render/boatModels';
-import { triangles } from '../../src/render/shapeKit';
+import { makeTwoBone, solveTwoBone } from '../../src/render/gait';
+import { partsOf, triangles } from '../../src/render/shapeKit';
 import { GUN_IDS, gunModel, heldModel, HELD_IDS, pickupModel } from '../../src/render/weaponModels';
-import { WEAPON_POINTS } from '../../src/sim/pose';
+import { hipSpread, SKELETON, WEAPON_POINTS } from '../../src/sim/pose';
 import type { VehicleKind } from '../../src/sim/specs';
 
 await vi.hoisted(async () => {
@@ -109,12 +110,12 @@ describe('bikes: where the riders sit, hold and stand, and the lamps', () => {
     sportbike: {
       dims: [0.31, -0.7, 0.72, 0.98, 0.5, 0.3173, 0.7052],
       seats: [
-        { hip: [0, 1.06, -0.24], recline: -0.6, hands: [[0.29, 1.1001, 0.3998], [-0.29, 1.1001, 0.3998]], feet: [[0.2, 0.44, -0.16], [-0.2, 0.44, -0.16]] },
+        { hip: [0, 1.06, -0.24], recline: -0.6, hands: [[0.29, 1.1001, 0.3998], [-0.29, 1.1001, 0.3998]], feet: [[0.21, 0.44, -0.16], [-0.21, 0.44, -0.16]] },
         { hip: [0, 1.14, -0.56], recline: -0.25, hands: [[0.17, 1.2, -0.3], [-0.17, 1.2, -0.3]], feet: [[0.21, 0.5, -0.46], [-0.21, 0.5, -0.46]] },
       ],
       handsOnBars: [[0.29, 0.1454, -0.0577], [-0.29, 0.1454, -0.0577]],
       grips: [[0.29, 0.1695, -0.0643], [-0.29, 0.1695, -0.0643]],
-      pegs: [[0.2, 0.44, -0.16], [-0.2, 0.44, -0.16]],
+      pegs: [[0.21, 0.44, -0.16], [-0.21, 0.44, -0.16]],
       seatTop: [1.05, 1.125],
       head: [[-0.05, 0.85, 0.845, 0.07, 0.04, 0.03, -0.55, 1], [0.05, 0.85, 0.845, 0.07, 0.04, 0.03, 0.55, 1]],
       tail: [0, 1.03, -0.88, 0.08, 0.035, 0.02],
@@ -124,7 +125,7 @@ describe('bikes: where the riders sit, hold and stand, and the lamps', () => {
       dims: [0.22, -0.6, 0.62, 0.92, 0.48, 0.1974, 0.7139],
       seats: [
         { hip: [0, 0.86, -0.1], recline: 0.05, hands: [[0.2693, 1.0897, 0.3], [-0.2693, 1.0897, 0.3]], feet: [[0.13, 0.311, 0.18], [-0.13, 0.311, 0.18]] },
-        { hip: [0, 0.9, -0.55], recline: 0.1, hands: [[0.18, 0.98, -0.24], [-0.18, 0.98, -0.24]], feet: [[0.17, 0.35, -0.32], [-0.17, 0.35, -0.32]] },
+        { hip: [0, 0.9, -0.55], recline: 0.1, hands: [[0.18, 0.98, -0.24], [-0.18, 0.98, -0.24]], feet: [[0.25, 0.4, -0.32], [-0.25, 0.4, -0.32]] },
       ],
       handsOnBars: [[0.2693, 0.2017, -0.1433], [-0.2693, 0.2017, -0.1433]],
       grips: [[0.27, 0.2214, -0.1587], [-0.27, 0.2214, -0.1587]],
@@ -166,6 +167,120 @@ describe('bikes: where the riders sit, hold and stand, and the lamps', () => {
     const total = triangles(m.painted) + triangles(m.frame) + triangles(m.steer) + 2 * triangles(m.tyre) + triangles(m.frontRim) + triangles(m.rearRim);
     console.log(`[r9] ${kind}: ${PINS[kind]!.tris} -> ${total} triangles (painted ${triangles(m.painted)}, frame ${triangles(m.frame)}, steer ${triangles(m.steer)}, tyre ${triangles(m.tyre)} x2, rims ${triangles(m.frontRim)}/${triangles(m.rearRim)}), shadow proxy ${triangles(m.shadow)}`);
     expect(total).toBeLessThanOrEqual(Math.floor(PINS[kind]!.tris * 1.4));
+  });
+});
+
+/** One part of a model's merged frame as triangles, with its box (to skip far parts quickly). */
+interface SolidPart {
+  name: string;
+  tris: THREE.Triangle[];
+  box: THREE.Box3;
+}
+
+function solidParts(g: THREE.BufferGeometry): SolidPart[] {
+  const p = g.getAttribute('position');
+  return partsOf(g).map((r) => {
+    const tris: THREE.Triangle[] = [];
+    const box = new THREE.Box3();
+    for (let t = r.start; t < r.start + r.count; t++) {
+      const tri = new THREE.Triangle(new THREE.Vector3().fromBufferAttribute(p, t * 3), new THREE.Vector3().fromBufferAttribute(p, t * 3 + 1), new THREE.Vector3().fromBufferAttribute(p, t * 3 + 2));
+      tris.push(tri);
+      box.expandByPoint(tri.a).expandByPoint(tri.b).expandByPoint(tri.c);
+    }
+    return { name: r.name, tris, box };
+  });
+}
+
+const RAY = new THREE.Vector3(0.577, 0.0123, 0.8165).normalize();
+const closest = new THREE.Vector3();
+const hit = new THREE.Vector3();
+
+/** Distance from `q` to a closed part's surface, negative inside it (a ray's crossings, odd inside), or +Infinity beyond `reach` of its box. */
+function signedDistance(part: SolidPart, q: THREE.Vector3, reach: number): number {
+  if (part.box.distanceToPoint(q) > reach) return Infinity;
+  let d = Infinity;
+  const ray = new THREE.Ray(q, RAY);
+  let crossings = 0;
+  for (const t of part.tris) {
+    t.closestPointToPoint(q, closest);
+    d = Math.min(d, closest.distanceTo(q));
+    if (ray.intersectTriangle(t.a, t.b, t.c, false, hit)) crossings++;
+  }
+  return crossings % 2 === 1 ? -d : d;
+}
+
+describe('bikes: every rider and pillion keeps shins, soles and pegs clear of the frame', () => {
+  /** The trouser leg's half width, 5.3 cm at the ankle to 6.4 cm at the knee (characterGeometry's shin), and the shoe's half width. */
+  const shinR = (k: number) => 0.053 + 0.011 * k;
+  const SHOE_HALF = 0.04;
+  const CLEAR = 0.01;
+  const ik = makeTwoBone();
+  // The shin is sampled from the ankle up half way to the knee: above it the leg
+  // presses the tank and the spars, as a rider grips them with his knees.
+
+  /** The pegs and the floor a foot stands on: the sole rests on its own, which the shoe may touch. */
+  const standsOn = (name: string): boolean => /^(pegL|pegR|pillionPegL|pillionPegR|floorMat)$/.test(name);
+
+  it.each(['sportbike', 'scooter'] as const)('%s: signed distance from each shin and sole to every part but the one underfoot is a centimetre or more', (kind) => {
+    const m = bikeModel(kind);
+    const parts = solidParts(m.frame);
+    const worst: string[] = [];
+    for (const build of [0.88, 1, 1.18]) {
+      for (const height of [0.9, 1, 1.08]) {
+        m.seats.forEach((seat, si) => {
+          for (const sd of [1, -1]) {
+            const f = seat.feet[sd > 0 ? 0 : 1];
+            const hip = new THREE.Vector3(seat.hip.x + sd * hipSpread(build), seat.hip.y, seat.hip.z);
+            const ankle0 = new THREE.Vector3(f.x, f.y + SKELETON.ankleY * height, f.z);
+            // The pole crowd.riding gives the knee: forward and out to the leg's side.
+            solveTwoBone(hip.x, hip.y, hip.z, ankle0.x, ankle0.y, ankle0.z, SKELETON.thigh * height, SKELETON.shin * height, sd * 0.35, 0, 1, ik);
+            const knee = new THREE.Vector3(ik.mx, ik.my, ik.mz);
+            const ankle = new THREE.Vector3(ik.ex, ik.ey, ik.ez);
+            for (const part of parts) {
+              if (standsOn(part.name)) continue;
+              let shin = Infinity;
+              let at = 0;
+              for (let k = 0; k <= 10; k++) {
+                const d = signedDistance(part, ankle.clone().lerp(knee, k / 20), shinR(k / 20) + CLEAR + 0.05) - shinR(k / 20);
+                if (d < shin) { shin = d; at = k / 20; }
+              }
+              let sole = Infinity;
+              const soleY = ankle.y - SKELETON.ankleY * height;
+              for (let k = 0; k <= 8; k++) {
+                for (const dx of [-SHOE_HALF, 0, SHOE_HALF]) {
+                  const z = ankle.z - SKELETON.heel * height + ((SKELETON.heel + SKELETON.toe) * height * k) / 8;
+                  sole = Math.min(sole, signedDistance(part, new THREE.Vector3(ankle.x + dx, soleY, z), CLEAR + 0.05));
+                }
+              }
+              const who = `seat ${si} ${sd > 0 ? 'left' : 'right'} build ${build} height ${height} against ${part.name}`;
+              if (shin < CLEAR) worst.push(`${who}: shin ${(shin * 1000).toFixed(0)} mm at ${at} of the way to the knee`);
+              if (sole < CLEAR) worst.push(`${who}: sole ${(sole * 1000).toFixed(0)} mm`);
+            }
+          }
+        });
+      }
+    }
+    expect(worst, worst.join('\n')).toEqual([]);
+  });
+
+  it.each(['sportbike', 'scooter'] as const)('%s: each peg, beyond its first 3 cm where it is mounted, is a centimetre clear of every other part', (kind) => {
+    const m = bikeModel(kind);
+    const parts = solidParts(m.frame);
+    const bad: string[] = [];
+    for (const peg of parts.filter((p) => /^(pegL|pegR|pillionPegL|pillionPegR)$/.test(p.name))) {
+      // Its root is the vertex end nearest the bike's centre line; the outer vertices lie further than 3 cm from it.
+      const verts = peg.tris.flatMap((t) => [t.a, t.b, t.c]);
+      const root = verts.reduce((a, b) => (Math.abs(b.x) < Math.abs(a.x) ? b : a));
+      const outer = verts.filter((q) => q.distanceTo(root) > 0.03);
+      for (const part of parts) {
+        if (part === peg) continue;
+        for (const q of outer) {
+          const d = signedDistance(part, q, CLEAR);
+          if (d < CLEAR) bad.push(`${peg.name} against ${part.name}: ${(d * 1000).toFixed(0)} mm at ${q.toArray().map((x) => x.toFixed(2))}`);
+        }
+      }
+    }
+    expect(bad, bad.slice(0, 12).join('\n')).toEqual([]);
   });
 });
 
