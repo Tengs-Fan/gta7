@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { BLOOM_CEIL, bloomShare, GameRenderer } from '../../src/render/renderer';
 import { BLOOM_THRESHOLD } from '../../src/render/lightSprites';
-import { cascadeChunks, cascadeInstalled, installCascadeShadows, LAMP_SHADOWS, LampShadows, FAR_AHEAD, NEAR_AHEAD, NEAR_SIZE, NEAR_SPAN, NearCascade, snapToTexels } from '../../src/render/shadowCascade';
+import { cascadeChunks, cascadeInstalled, installCascadeShadows, LAMP_SHADOWS, LampShadows, FAR_AHEAD, NEAR_AHEAD, NEAR_SIZE, NEAR_SPAN, NearCascade, SHADOW_DEPTH, snapToTexels } from '../../src/render/shadowCascade';
 import type { Sim } from '../../src/sim/sim';
 import { makeSim, world } from './helpers';
 
@@ -181,9 +181,9 @@ describe('the near shadow cascade (High)', () => {
     lights = directional(r.scene);
     expect(lights).toEqual([r.env.sun]);
     expect(r.stats().shadowMaps).toEqual({ sun: 1024, near: 0 });
-    // Medium's sun map keeps the bias and offset it had.
-    expect(r.env.sun.shadow.bias).toBe(-0.0004);
-    expect(r.env.sun.shadow.normalBias).toBe(0.04);
+    // Medium's sun map: 6 cm along the light (it was 20 cm, which lifted shoes' shadows off the pavement).
+    expect(-r.env.sun.shadow.bias * SHADOW_DEPTH).toBeCloseTo(0.06, 6);
+    expect(r.env.sun.shadow.normalBias).toBe(0.08);
     r.setQuality('low');
     expect(directional(r.scene).filter((l) => l.castShadow)).toEqual([]);
     expect(r.stats().shadowMaps).toEqual({ sun: 0, near: 0 });
@@ -314,10 +314,14 @@ describe('the street lamps\' shadows (High, at night)', () => {
     expect(ls[1]!.position.x).toBe(60);
     expect(ls.map((l) => l.position.x).sort((a, b) => a - b)).toEqual(before.map((b) => b.p.x));
     for (const l of ls) expect(l.target.position.x).toBe(l.position.x);
-    // No map is drawn while the lamps are dark.
+    // No map is drawn while the lamps are dark, once each has one (a shadowed light without a map fails every draw).
     for (const l of ls) l.intensity = 0;
     sh.update(new THREE.Vector3(0, 1, 0));
+    expect(ls.slice(0, LAMP_SHADOWS).every((l) => l.shadow.autoUpdate)).toBe(true);
+    for (const l of ls.slice(0, LAMP_SHADOWS)) (l.shadow as { map: unknown }).map = {};
+    sh.update(new THREE.Vector3(0, 1, 0));
     expect(ls.slice(0, LAMP_SHADOWS).every((l) => !l.shadow.autoUpdate)).toBe(true);
+    for (const l of ls.slice(0, LAMP_SHADOWS)) (l.shadow as { map: unknown }).map = null;
     sh.setEnabled(false);
     expect(ls.every((l) => !l.castShadow)).toBe(true);
   });

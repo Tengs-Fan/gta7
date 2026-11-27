@@ -117,6 +117,8 @@ It takes ten samples along each streak on High and five on Medium (ten cost the 
 
 What reaches the bloom is capped at `BLOOM_CEIL` (6, scene-linear, hue kept; `capBloom` patches `UnrealBloomPass`'s high-pass shader and throws if three's shader no longer has the line).
 The sun's highlight on a car's clearcoat is a few pixels dozens of times brighter than anything else in the frame, and uncapped it bloomed into a white blob that hid the car.
+Only the light over the threshold (`BLOOM_THRESHOLD`, 2.6) goes into the blur, eased in over `BLOOM_KNEE` (1) either side (`bloomShare`); three's high pass sent the whole colour of anything over the threshold and nothing under it, so a shop window at 2.7 sent all of its 2.7 and came out a white haze over the street, and one at 2.5 none.
+The strength is 0.75 (it was 0.6), which keeps a lamp's halo close to what it was.
 
 ## Chase camera
 
@@ -218,6 +220,19 @@ Garage interiors and the foot of walls are patched once into three's lighting ch
 | AO and contact shadows | GTAO + wall-foot occlusion + foot contact shadows | wall-foot occlusion + foot contact shadows | wall-foot occlusion + foot contact shadows | foot contact shadows |
 
 `LIGHTING_TIERS` in `src/render/quality.ts` holds the same table; `tests/unit/lit_lighting.test.ts` checks it against what each tier's renderer builds and against this page. Tier switches change uniforms only. The lighting features compile no program during play (time of day, weather, garages) and come back after a WebGL context restore (`tests/e2e/lighting.spec.ts`).
+
+### Shadows
+
+The sun (or the moon) casts its shadow from one 150 m map (`Environment.sun`, 2048 texels on High, 1024 on Medium), centred `FAR_AHEAD` (45 m) ahead of the camera along the view and at the player's height, so it covers from 26 m behind the lens to 116 m ahead; centred between the camera and the player it spent half its texels behind the camera and ended 75 m ahead.
+On High a near cascade (`NearCascade` in `src/render/shadowCascade.ts`) covers `NEAR_SPAN` (32 m) round a point `NEAR_AHEAD` (10 m) ahead of the camera at 2048 texels, 1.6 cm a texel against the sun map's 7.3 cm: an unlit directional light added after the sun, so three counts it second among the shadowed directional lights, whose shadow the patched lighting loop blends into the sun's across the last fifth of its half width and whose own light it skips.
+Both maps are snapped to whole texels from a point on a 64 m grid, as the sun map always was, so a static edge does not crawl as the player walks or turns (`tests/unit/shadow_cascade.test.ts`).
+High filters both with one contact-hardening kernel in metres (`gta7Shadow`): six taps over the widest edge find whether anything shades the point and how much of it stands more than `PENUMBRA_STEP` (0.6 m) nearer the light, which sets the edge's half width between `PENUMBRA_MIN` (1.2 cm, a shoe on the pavement) and `PENUMBRA_MAX` (8.5 cm, a head 5 m off at 17:00); only the edge takes the ten filtering taps, and each tap compares against the receiver's own plane, so the wide kernel does not shade a sunlit pavement with its own slope.
+A figure's shadow is sharp at his feet and soft at his head, and the same kernel in metres on both maps leaves no seam where they meet.
+The sun map's bias on High is 6 cm along the light (`FAR_BIAS_M`) and the near cascade's 2 cm; three's -0.0004 of the 499 m depth range was 20 cm, which let the light through under shoes, sills and cars.
+Medium keeps three's five-tap kernel and the sun map's own bias.
+Its shadows fade out over the sun map's last stretch instead of ending in a line.
+
+On High at night the two street lamps that light the player most of the six lit near the camera cast shadows (`LampShadows`, 512-texel maps): the first two of StreetLighting's spot lights always cast, so no program is rebuilt, and each frame the lamps nearest the player are moved onto them; by day, with the lamps dark, no lamp map is drawn.
 
 ## Props, foliage and dressing
 

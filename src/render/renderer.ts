@@ -83,9 +83,13 @@ const BOAT_WAKE_RANGE = 150;
 const NO_WIND = { x: 0, z: 0 } as const;
 /** The near cascade's camera stands this far from its target towards the light (m), as the sun map's does. */
 const NEAR_REACH = 220;
-/** Medium's sun-map bias and normal offset, as Environment set them: 0.2 m of its 499 m depth range, and 4 cm. */
-const MEDIUM_SHADOW_BIAS = -0.0004;
-const MEDIUM_NORMAL_BIAS = 0.04;
+/**
+ * Medium's sun-map bias (6 cm of its 499 m depth range) and normal offset (8 cm, about half its 14.6 cm texel). Environment's
+ * 0.2 m let the light through under shoes and sills; at 6 cm with this offset the 17:00 sun draws no acne on people
+ * or pavements (tried against 0.2 m, 12 cm and a 4 cm offset).
+ */
+const MEDIUM_SHADOW_BIAS = -0.06 / SHADOW_DEPTH;
+const MEDIUM_NORMAL_BIAS = 0.08;
 /** A street lamp's wet-road streak against its halo's colour: the lamp's own light pool already brightens the road. */
 const LAMP_STREAK = 0.3;
 
@@ -607,8 +611,8 @@ export class GameRenderer {
       (shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
       shadow.mapSize.set(t.shadowSize, t.shadowSize);
     }
-    // High: the near cascade round the player, and the sun map's bias in metres for its 7.3 cm texel. Medium keeps the
-    // sun map's own (its 14.6 cm texel and three's five-tap kernel).
+    // High: the near cascade round the player, and the sun map's bias in metres for its 7.3 cm texel; Medium's for its
+    // 14.6 cm texel and three's five-tap kernel.
     const cascade = !this.software && q === 'high' && t.shadows;
     this.nearCascade.setEnabled(cascade);
     shadow.bias = cascade ? -FAR_BIAS_M / SHADOW_DEPTH : MEDIUM_SHADOW_BIAS;

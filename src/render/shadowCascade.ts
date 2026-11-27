@@ -317,7 +317,8 @@ export class LampShadows {
         l.intensity = s.intensity;
       }
     }
-    // A dark lamp draws no shadow map.
-    for (let i = 0; i < LAMP_SHADOWS && i < ls.length; i++) ls[i]!.shadow.autoUpdate = ls[i]!.intensity > 0;
+    // A dark lamp draws no shadow map once it has one: without any, three binds a depth texture it never uploaded to
+    // the shadow sampler, and every lit draw fails (GL_INVALID_OPERATION, a mismatch of texture and sampler type).
+    for (let i = 0; i < LAMP_SHADOWS && i < ls.length; i++) ls[i]!.shadow.autoUpdate = ls[i]!.intensity > 0 || !ls[i]!.shadow.map;
   }
 }
