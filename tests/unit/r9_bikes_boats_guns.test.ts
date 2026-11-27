@@ -682,6 +682,31 @@ describe('a thrown molotov: its flame burns on its rag', () => {
   });
 });
 
+describe('the thrown-things view uploads only what is drawn', () => {
+  const idle = { combat: { throws: { list: [] } }, characters: [], roadblocks: { strips: [] } };
+  const me = { inventory: { current: 'fists' }, aimZoom: false } as never;
+  const fx = { groundFire: () => undefined } as never;
+  const meshes = (view: ThrowView): THREE.InstancedMesh[] => view.group.children.filter((o) => (o as THREE.InstancedMesh).isInstancedMesh && !(o as THREE.InstancedMesh).name.includes('dots')) as THREE.InstancedMesh[];
+
+  it('an idle view flags no buffer for upload, frame after frame', () => {
+    const view = new ThrowView();
+    for (let f = 0; f < 3; f++) {
+      for (const m of view.group.children) if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).instanceMatrix.version = 0;
+      view.sync(idle as never, me, { x: 0, y: 0, z: 1 }, fx, 0.016, 0, new THREE.Vector3());
+      for (const m of view.group.children) if ((m as THREE.InstancedMesh).isInstancedMesh) expect((m as THREE.InstancedMesh).instanceMatrix.version, `${m.name} flagged`).toBe(0);
+    }
+  });
+
+  it('with one molotov in the air only its matrix is flagged: one range of 16 floats', () => {
+    const view = new ThrowView();
+    const t = { id: 3, weapon: 'molotov', removed: false, resting: false, inWater: false, age: 0.3, pos: { x: 1, y: 2, z: 3 } };
+    view.sync({ ...idle, combat: { throws: { list: [t] } } } as never, me, { x: 0, y: 0, z: 1 }, fx, 0.016, 0, new THREE.Vector3());
+    const flagged = meshes(view).filter((m) => m.instanceMatrix.version > 0);
+    expect(flagged.length).toBe(1);
+    expect(flagged[0]!.instanceMatrix.updateRanges).toEqual([{ start: 0, count: 16 }]);
+  });
+});
+
 describe('boats: hull, waterline, seats and helm where they were', () => {
   const PINS: Record<string, { hull: Record<string, number>; dims: number[]; waterline: number[]; seats: Array<{ hip: P3; recline: number; hands: P3[]; feet: P3[] }>; helm: P3[]; bow: P3; stern: P3; tris: number }> = {
     speedboat: {

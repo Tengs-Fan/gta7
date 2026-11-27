@@ -23,6 +23,18 @@ const FIRE_LIGHT = 9;
 /** A fire scorches the ground this far round (m) when first seen, and again once it has spread past that. */
 const FIRE_SCORCH = 2.2;
 
+/**
+ * Flags the matrices of the first `count` instances of `mesh` for upload, and only those: nothing is flagged when none is
+ * drawn (the buffers held 24 KB, uploaded every frame with nothing in the air).
+ */
+function upload(mesh: THREE.InstancedMesh): void {
+  const a = mesh.instanceMatrix;
+  a.clearUpdateRanges();
+  if (mesh.count === 0) return;
+  a.addUpdateRange(0, mesh.count * 16);
+  a.needsUpdate = true;
+}
+
 export class ThrowView {
   readonly group = new THREE.Group();
   private readonly grenades: THREE.InstancedMesh;
@@ -120,8 +132,8 @@ export class ThrowView {
     }
     this.grenades.count = Math.min(ng, MAX_THROWN);
     this.molotovs.count = Math.min(nm, MAX_THROWN);
-    this.grenades.instanceMatrix.needsUpdate = true;
-    this.molotovs.instanceMatrix.needsUpdate = true;
+    upload(this.grenades);
+    upload(this.molotovs);
 
     // Fires: flames on every burning patch and person, one light at the fire nearest the camera.
     const fires = view.combat.fire?.areas ?? [];
@@ -209,7 +221,7 @@ export class ThrowView {
     }
     this.s.set(1, 1, 1);
     this.dots.count = nd;
-    this.dots.instanceMatrix.needsUpdate = true;
+    upload(this.dots);
     const end = arc.points[n - 1]!;
     this.arcEnd.set(end.x, end.y, end.z);
     if (arc.landing) {
@@ -246,8 +258,8 @@ export class ThrowView {
     }
     this.stripPlates.count = np;
     this.stripSpikes.count = ns;
-    this.stripPlates.instanceMatrix.needsUpdate = true;
-    this.stripSpikes.instanceMatrix.needsUpdate = true;
+    upload(this.stripPlates);
+    upload(this.stripSpikes);
   }
 
   private place(t: Thrown): void {
