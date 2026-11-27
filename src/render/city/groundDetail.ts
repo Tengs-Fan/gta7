@@ -128,7 +128,7 @@ ${high ? /* glsl */ `
     float branch = onL * step( bh, 0.33 ) * step( 0.0, bal ) * ( 1.0 - smoothstep( blen - 0.25, blen, bal ) ) * gBand( dot( bq, vec2( - bdir.y, bdir.x ) ), 0.007, gpx );
     crk = max( crk, segK * branch );
     // Alligator cracking: where a worn zone meets a wheel path (or anywhere worn on boxes and lots), a net of cells
-    // about 0.3 m across, faded to its mean darkening once the cells are a few pixels.
+    // about 0.3 m across, faded out once the cells are a few pixels (where their mean darkening is under 4 %).
     float soff = ca - ${n(LANE_W)} * ( min( floor( ca / ${n(LANE_W)} ), clanes - 1.0 ) + 0.5 );
     float tq = ( abs( soff ) - 0.85 ) / 0.45;
     float apath = mix( 0.6, exp( - tq * tq ), segK );
