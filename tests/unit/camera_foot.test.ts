@@ -265,6 +265,23 @@ describe('the on-foot camera moves with him', () => {
       expect(most, sprint ? 'sprint' : 'walk').toBeLessThan(0.06);
     }
   });
+
+  it('nor in mid-air: a flick of the view in a sprint\'s jump, where his velocity does not follow it, swings nothing, in the air or on landing', () => {
+    const r = openRoad();
+    for (let i = 0; i < 90; i++) frame(r, { moveZ: 1, sprint: true });
+    const g0 = r.sim.player.pos.y;
+    let air = 0;
+    let most = 0;
+    for (let i = 0; i < 60; i++) {
+      if (i < 30) r.cam.look(-(Math.PI / 2) / 30 / 0.0024, 0);
+      frame(r, { moveZ: 1, sprint: true, jump: i === 0 });
+      if (r.sim.player.pos.y > g0 + 0.02) air++;
+      most = Math.max(most, (r.cam as unknown as { swayNow: THREE.Vector3 }).swayNow.length());
+    }
+    expect(air).toBeGreaterThan(10);
+    // (It swung 0.18 m in the air and 0.22 m on landing.)
+    expect(most).toBeLessThan(0.06);
+  });
 });
 
 describe('aiming over the shoulder', () => {

@@ -524,6 +524,8 @@ export class CameraController {
   private readonly sway = new THREE.Vector3();
   private readonly swayVel = new THREE.Vector3();
   private readonly lastVel = new THREE.Vector3();
+  /** How much of the view's turn (rad) his velocity has not followed yet (in the air), see stepSway. */
+  private turnOwed = 0;
   /** The view's yaw when lastVel was taken. */
   private lastVelYaw = 0;
   private swayOn = 0;
@@ -1243,9 +1245,24 @@ export class CameraController {
       v.set(0, 0, 0);
       this.swayOn = off ? 0 : 1;
       this.swayFresh = false;
+      this.turnOwed = 0;
     } else if (dt > 0) {
-      // Last frame's velocity turned with the view since.
-      const a = wrapAngle(this.yaw - this.lastVelYaw);
+      // Last frame's velocity turned with the view since, as far as his own velocity turned that way, then or later: on
+      // the ground it follows the view, in the air it does not until he lands (turned by the view's whole turn, a
+      // quarter-turn flick in a sprint's jump swung the camera 0.18 m sideways in the air and 0.22 m on landing).
+      const turn = wrapAngle(this.yaw - this.lastVelYaw);
+      const was = Math.hypot(this.lastVel.x, this.lastVel.z);
+      const now = Math.hypot(vel.x, vel.z);
+      const own = was > 0.5 && now > 0.5 ? wrapAngle(Math.atan2(vel.x, vel.z) - Math.atan2(this.lastVel.x, this.lastVel.z)) : turn;
+      if (own === turn) this.turnOwed = 0;
+      let a = own * turn > 0 ? Math.sign(turn) * Math.min(Math.abs(turn), Math.abs(own)) : 0;
+      this.turnOwed = clamp(this.turnOwed + turn - a, -Math.PI, Math.PI);
+      const rest = own - a;
+      if (rest * this.turnOwed > 0) {
+        const caught = Math.sign(rest) * Math.min(Math.abs(rest), Math.abs(this.turnOwed));
+        a += caught;
+        this.turnOwed -= caught;
+      }
       const ca = Math.cos(a);
       const sa = Math.sin(a);
       const lx = this.lastVel.x * ca + this.lastVel.z * sa;
