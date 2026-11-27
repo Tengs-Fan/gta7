@@ -1358,24 +1358,26 @@ describe('the crowd draws the local player by id', () => {
   };
   const near = (p: THREE.Vector3, c: Character): boolean => Math.hypot(p.x - c.pos.x, p.z - c.pos.z) < 1.5;
 
-  it('dresses the local player as the player even when another player character comes first', () => {
+  // (Revised, round 10: a room sees each player as he sees himself. Only the local player wore the jacket, so each
+  // player saw himself in it and everyone else saw what his id drew.)
+  it('dresses every player character as the player, whichever comes first', () => {
     const { local, other } = twoPlayers();
     for (const order of [[other, local], [local, other]]) {
       const cv = new CrowdView();
       cv.sync(order, local.pos.x, local.pos.z, 1 / 60, local.id);
       const found = insets(cv);
-      expect(found.length).toBe(1);
-      expect(near(found[0]!, local)).toBe(true);
+      expect(found.length).toBe(2);
+      expect(found.filter((p) => near(p, local)).length).toBe(1);
+      expect(found.filter((p) => near(p, other)).length).toBe(1);
     }
   });
 
-  it('follows the id it is given: the other player is the local one for the other screen', () => {
+  it('dresses them the same on the other screen: the jacket does not follow the id it is given', () => {
     const { local, other } = twoPlayers();
     const cv = new CrowdView();
     cv.sync([other, local], other.pos.x, other.pos.z, 1 / 60, other.id);
-    // The local player's jacket now sits on the other character; the first one (by chance, no jacket) has none of its own.
-    const found = insets(cv).filter((p) => near(p, other));
-    expect(found.length).toBe(1);
+    expect(insets(cv).filter((p) => near(p, other)).length).toBe(1);
+    expect(insets(cv).filter((p) => near(p, local)).length).toBe(1);
   });
 
   it('draws a player character that is not the local one as an ordinary character in its own appearance', () => {
