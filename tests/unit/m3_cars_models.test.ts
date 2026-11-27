@@ -32,6 +32,8 @@ import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 
 const KINDS = (Object.keys(VEHICLE_SPECS) as VehicleKind[]).filter((k) => VEHICLE_SPECS[k].class === 'car');
 const MODEL_KINDS = KINDS.filter((k) => modelIdFor(k) !== null);
+/** The models whose refined paint is rounded off (vehicleModels SMOOTHED). */
+const ROUNDED: ReadonlySet<VehicleKind> = new Set(['compact', 'sports', 'police']);
 /** The kit pieces each model's paint leaves room for (the compact's foot and the pickup's tail have none of some). */
 const PIECES: Readonly<Record<string, ReadonlyArray<'sill' | 'panel' | 'grille'>>> = { compact: ['panel', 'grille'], sedan: ['sill', 'panel', 'grille'], taxi: ['sill', 'panel', 'grille'], police: ['sill', 'panel', 'grille'], muscle: ['sill', 'panel', 'grille'], sports: ['sill', 'panel', 'grille'], pickup: ['sill', 'grille'] };
 
@@ -221,25 +223,34 @@ describe('imported car bodies', () => {
       const fn = m.paint.getAttribute('normal');
       let worst = 0;
       let checked = 0;
+      let rounded = 0;
       for (let i = 0; i < fp.count; i += 7) {
         p.fromBufferAttribute(fp, i);
         n.fromBufferAttribute(fn, i);
         // The coarse face the corner lies on whose interpolated normal is nearest its own (a corner on an edge lies on both).
+        // (Revised, round 10: the compact's, the sports car's and the cruiser's refined paint is rounded off between the
+        // model's smooth faces, up to a few centimetres off them: the face nearest, within 6 cm.)
+        const off = ROUNDED.has(kind) ? 0.06 ** 2 : 1e-8;
         let best = Infinity;
+        let nearest = Infinity;
         for (const t of coarse) {
           tri.set(new THREE.Vector3().fromBufferAttribute(cp, t * 3), new THREE.Vector3().fromBufferAttribute(cp, t * 3 + 1), new THREE.Vector3().fromBufferAttribute(cp, t * 3 + 2));
           tri.closestPointToPoint(p, closest);
-          if (closest.distanceToSquared(p) > 1e-8) continue;
-          tri.getBarycoord(p, bary);
+          if (closest.distanceToSquared(p) > off) continue;
+          nearest = Math.min(nearest, closest.distanceTo(p));
+          tri.getBarycoord(closest, bary);
           const want = new THREE.Vector3();
           for (let k = 0; k < 3; k++) want.addScaledVector(new THREE.Vector3().fromBufferAttribute(cn, t * 3 + k), [bary.x, bary.y, bary.z][k]!);
           best = Math.min(best, want.normalize().angleTo(n));
         }
         expect(best, `${kind} corner ${i} lies on a coarse face`).toBeLessThan(Infinity);
         worst = Math.max(worst, best);
+        rounded = Math.max(rounded, nearest);
         checked++;
       }
-      rows.push(`${kind}: ${checked} refined corners, worst ${THREE.MathUtils.radToDeg(worst).toFixed(2)} deg off the coarse shading`);
+      rows.push(`${kind}: ${checked} refined corners, worst ${THREE.MathUtils.radToDeg(worst).toFixed(2)} deg off the coarse shading, ${(rounded * 100).toFixed(1)} cm off its faces`);
+      // The rounded-off models' outlines leave the model's flat faces by a centimetre and more where they curve.
+      if (ROUNDED.has(kind)) expect(rounded, kind).toBeGreaterThan(0.01);
       expect(THREE.MathUtils.radToDeg(worst), kind).toBeLessThan(2);
     }
     console.log(rows.join('\n'));
@@ -755,7 +766,8 @@ describe('imported car bodies', () => {
       const fp = m.farTrim.getAttribute('position');
       let lifted = 0;
       for (let i = 0; i < fp.count; i++) if (!near.has(key(fp, i))) lifted++;
-      expect(lifted, `${kind} far fittings off the near ones`).toBe(0);
+      // (The rounded-off models' near fittings follow their rounded paint; their far ones lie on the far paint.)
+      if (!ROUNDED.has(kind)) expect(lifted, `${kind} far fittings off the near ones`).toBe(0);
       const v = view(kind);
       const car = new Vehicle(1, kind, 0, 0, 0, 0, 0x2e86c1);
       v.bind(car);

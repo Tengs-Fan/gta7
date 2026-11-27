@@ -82,6 +82,13 @@ const MODELS: Readonly<Partial<Record<VehicleKind, ModelSpec>>> = (() => {
   };
 })();
 
+/**
+ * The models whose outline the refinement rounds off (refine's `smooth`): where the chase camera saw facets in their
+ * rear decks' corners, roof edges and arches. The sedan's (and the taxi's), the muscle car's and the pickup's read well
+ * as they are and keep their own.
+ */
+const SMOOTHED: ReadonlySet<VehicleKind> = new Set(['compact', 'sports', 'police']);
+
 /** Longest edge of the fitted, refined body (m): dents move vertices this far apart smoothly. */
 const MAX_EDGE = 0.22;
 /** Drawn wheel centres: the physics' axles, as fractions of the length (as vehicleView's AXLE). */
@@ -287,15 +294,42 @@ function lengthWarp(half: number, zr: number, zf: number, a: number): (z: number
  * of the model's faces. (Normals computed on the refined mesh instead are flat over the middle of every original face
  * and bend only in a band one refined edge wide along its edges, which drew the low-poly facets as wavy blotches.)
  */
-function refine(positions: THREE.Vector3[], tris: Array<[number, number, number]>, parts: Part[], normals: Float32Array, maxEdge: number): { positions: THREE.Vector3[]; tris: Array<[number, number, number]>; parts: Part[]; normals: Float32Array } {
+function refine(positions: THREE.Vector3[], tris: Array<[number, number, number]>, parts: Part[], normals: Float32Array, maxEdge: number, smooth = false): { positions: THREE.Vector3[]; flat: THREE.Vector3[]; tris: Array<[number, number, number]>; parts: Part[]; normals: Float32Array } {
   let T = tris;
   let P = parts;
   let N: ArrayLike<number> = normals;
   const max2 = maxEdge * maxEdge;
+  // Where each vertex would be without the smoothing (the edges are split by these, so the pieces are the same).
+  const flat = positions.map((p) => p.clone());
+  const nu = new THREE.Vector3();
+  const nv = new THREE.Vector3();
+  const d = new THREE.Vector3();
   for (let pass = 0; pass < 12; pass++) {
     const mid = new Map<string, number>();
     const key = (a: number, b: number): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
-    const long = (a: number, b: number): boolean => positions[a]!.distanceToSquared(positions[b]!) > max2;
+    const long = (a: number, b: number): boolean => flat[a]!.distanceToSquared(flat[b]!) > max2;
+    // A painted edge two painted triangles share with the same corner normals at both its ends (inside the crease
+    // angle, cornerNormals) is smooth: its middle goes onto the curve those normals describe.
+    const edges = new Map<string, { n: number; ok: boolean; u: number; nu: number[]; nv: number[] }>();
+    if (smooth) {
+      T.forEach(([a, b, c], t) => {
+        const painted = P[t] === 'paint' || P[t] === 'livery';
+        const at = (k: number): number[] => [N[t * 9 + k * 3]!, N[t * 9 + k * 3 + 1]!, N[t * 9 + k * 3 + 2]!];
+        ([[a, b, 0, 1], [b, c, 1, 2], [c, a, 2, 0]] as const).forEach(([u, v, ku, kv]) => {
+          const k = key(u, v);
+          const e = edges.get(k);
+          const lo = u < v;
+          const n0 = lo ? at(ku) : at(kv);
+          const n1 = lo ? at(kv) : at(ku);
+          if (!e) edges.set(k, { n: 1, ok: painted, u: Math.min(u, v), nu: n0, nv: n1 });
+          else {
+            e.n++;
+            const same = (p: number[], q: number[]): boolean => p[0]! * q[0]! + p[1]! * q[1]! + p[2]! * q[2]! > 0.9995;
+            e.ok &&= painted && same(e.nu, n0) && same(e.nv, n1);
+          }
+        });
+      });
+    }
     let any = false;
     for (const [a, b, c] of T) {
       for (const [u, v] of [[a, b], [b, c], [c, a]] as const) {
@@ -303,7 +337,18 @@ function refine(positions: THREE.Vector3[], tris: Array<[number, number, number]
         const k = key(u, v);
         if (!mid.has(k)) {
           mid.set(k, positions.length);
-          positions.push(positions[u]!.clone().add(positions[v]!).multiplyScalar(0.5));
+          const m = positions[u]!.clone().add(positions[v]!).multiplyScalar(0.5);
+          const e = edges.get(k);
+          if (e && e.n === 2 && e.ok) {
+            // The cubic (PN triangle) edge's middle: (p0 + p1) / 2 - ((p1 - p0).n0 n0 + (p0 - p1).n1 n1) / 8.
+            const [p0, p1] = e.u === u ? [positions[u]!, positions[v]!] : [positions[v]!, positions[u]!];
+            nu.fromArray(e.nu);
+            nv.fromArray(e.nv);
+            d.subVectors(p1, p0);
+            m.addScaledVector(nu, -d.dot(nu) / 8).addScaledVector(nv, d.dot(nv) / 8);
+          }
+          positions.push(m);
+          flat.push(flat[u]!.clone().add(flat[v]!).multiplyScalar(0.5));
           any = true;
         }
       }
@@ -370,7 +415,7 @@ function refine(positions: THREE.Vector3[], tris: Array<[number, number, number]
     P = NP;
     N = NN;
   }
-  return { positions, tris: T, parts: P, normals: Float32Array.from(N) };
+  return { positions, flat, tris: T, parts: P, normals: Float32Array.from(N) };
 }
 
 /** Welds the triangles by position into an indexed list. */
@@ -1625,9 +1670,11 @@ function withKit(trim: THREE.BufferGeometry, kit: THREE.BufferGeometry, follow?:
 
 /**
  * Anchors every vertex of `kit` to the painted triangle of the refined body nearest it (its corners and the vertex's
- * barycentric weights in it), so the fitting bends with that triangle in a dent.
+ * barycentric weights in it), so the fitting bends with that triangle in a dent. The kit was laid on the body as it
+ * was before smoothing (`flat`): each vertex is found there and carried with its triangle onto the smoothed body
+ * (`positions`), so it stands as far off it as it was laid.
  */
-function anchorKit(kit: THREE.BufferGeometry, positions: readonly THREE.Vector3[], tris: ReadonlyArray<readonly [number, number, number]>, parts: readonly Part[]): FollowSurface {
+function anchorKit(kit: THREE.BufferGeometry, positions: readonly THREE.Vector3[], flat: readonly THREE.Vector3[], tris: ReadonlyArray<readonly [number, number, number]>, parts: readonly Part[]): FollowSurface {
   const CELL = 0.25;
   const key = (i: number, j: number, k: number): string => `${i},${j},${k}`;
   const cells = new Map<string, number[]>();
@@ -1635,7 +1682,7 @@ function anchorKit(kit: THREE.BufferGeometry, positions: readonly THREE.Vector3[
   const boxes: THREE.Box3[] = [];
   tris.forEach((t, i) => {
     if (parts[i] !== 'paint' && parts[i] !== 'livery') return;
-    const b = new THREE.Box3().setFromPoints(t.map((k) => positions[k]!));
+    const b = new THREE.Box3().setFromPoints(t.map((k) => flat[k]!));
     boxes[i] = b;
     for (let x = Math.floor(b.min.x / CELL); x <= Math.floor(b.max.x / CELL); x++) {
       for (let y = Math.floor(b.min.y / CELL); y <= Math.floor(b.max.y / CELL); y++) {
@@ -1670,6 +1717,8 @@ function anchorKit(kit: THREE.BufferGeometry, positions: readonly THREE.Vector3[
   const bary = new THREE.Vector3();
   // (The kit's corners repeat from triangle to triangle: each place is looked up once.)
   const done = new Map<string, number>();
+  const shift = new Float32Array(p.count * 3);
+  const moved = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const vk = `${Math.round(v.x * 1e5)},${Math.round(v.y * 1e5)},${Math.round(v.z * 1e5)}`;
@@ -1677,6 +1726,7 @@ function anchorKit(kit: THREE.BufferGeometry, positions: readonly THREE.Vector3[
     if (same !== undefined) {
       index.copyWithin(i * 3, same * 3, same * 3 + 3);
       weights.copyWithin(i * 3, same * 3, same * 3 + 3);
+      shift.copyWithin(i * 3, same * 3, same * 3 + 3);
       continue;
     }
     done.set(vk, i);
@@ -1692,7 +1742,7 @@ function anchorKit(kit: THREE.BufferGeometry, positions: readonly THREE.Vector3[
             for (const t of cells.get(key(x, y, z)) ?? []) {
               if (boxes[t]!.distanceToPoint(v) ** 2 >= best) continue;
               const [a, b, c] = tris[t]!;
-              tri.set(positions[a]!, positions[b]!, positions[c]!);
+              tri.set(flat[a]!, flat[b]!, flat[c]!);
               tri.closestPointToPoint(v, at);
               const d = at.distanceToSquared(v);
               if (d < best) {
@@ -1707,12 +1757,16 @@ function anchorKit(kit: THREE.BufferGeometry, positions: readonly THREE.Vector3[
     // (A piece out of reach of any paint keeps to the dents themselves.)
     if (pick < 0) continue;
     const [a, b, c] = tris[pick]!;
-    tri.set(positions[a]!, positions[b]!, positions[c]!);
+    tri.set(flat[a]!, flat[b]!, flat[c]!);
     tri.closestPointToPoint(v, at);
     tri.getBarycoord(at, bary);
     index.set([pointOf(a), pointOf(b), pointOf(c)], i * 3);
     weights.set([bary.x, bary.y, bary.z], i * 3);
+    moved.set(0, 0, 0);
+    [a, b, c].forEach((k, j) => moved.addScaledVector(positions[k]!, bary.getComponent(j)).addScaledVector(flat[k]!, -bary.getComponent(j)));
+    shift.set([moved.x, moved.y, moved.z], i * 3);
   }
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + shift[i * 3]!, p.getY(i) + shift[i * 3 + 1]!, p.getZ(i) + shift[i * 3 + 2]!);
   return { points: Float32Array.from(points), index, weights };
 }
 
@@ -1819,7 +1873,7 @@ function buildModel(kind: VehicleKind, spec: ModelSpec, scene: THREE.Object3D, s
   const kept = [...tris.filter((t) => t.part !== 'head' && t.part !== 'tail' && t.part !== 'drop'), ...plateTris];
   const coarse = weld(kept);
   const coarseNormals = cornerNormals(coarse.positions, coarse.tris, coarse.parts);
-  const fine = refine(coarse.positions.map((v) => v.clone()), coarse.tris, coarse.parts, coarseNormals, MAX_EDGE);
+  const fine = refine(coarse.positions.map((v) => v.clone()), coarse.tris, coarse.parts, coarseNormals, MAX_EDGE, SMOOTHED.has(kind));
   const fineNormals = fine.normals;
   const make = (w: typeof coarse, parts: Part[], kindOf: 'paint' | 'trim' | 'glass'): THREE.BufferGeometry => geometryOf(w.positions, w.tris, w.parts, parts, kindOf, w === fine ? fineNormals : coarseNormals, plates);
   const hasLivery = kept.some((t) => t.part === 'livery');
@@ -1838,7 +1892,7 @@ function buildModel(kind: VehicleKind, spec: ModelSpec, scene: THREE.Object3D, s
   const kit = modelKit(kind, tris, frame);
   modelDetail(kind, kit, tris, frame);
   const nearKit = kit.build(false);
-  const trimKit = withKit(make(fine, ['dark', 'metal', 'plate'], 'trim'), nearKit, anchorKit(nearKit, fine.positions, fine.tris, fine.parts));
+  const trimKit = withKit(make(fine, ['dark', 'metal', 'plate'], 'trim'), nearKit, anchorKit(nearKit, fine.positions, fine.flat, fine.tris, fine.parts));
   return {
     kind,
     id: spec.id,
