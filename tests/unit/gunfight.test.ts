@@ -47,3 +47,21 @@ describe('riders who shot and then took up something that is no gun', () => {
     }
   });
 });
+
+describe('a shooter behind dark windows', () => {
+  it.each([0, 1] as const)('in a van, seat %i, reaches out of his own window with the hand on that side', (seat) => {
+    const { v, c } = ridden('van', seat);
+    c.inventory.give('pistol', 30);
+    c.inventory.current = 'pistol';
+    c.aimYaw = v.heading + (seat === 0 ? Math.PI / 2 : -Math.PI / 2);
+    c.shotTimer = 0.05;
+    const cv = new CrowdView();
+    cv.sync([c], v.pos.x + 4, v.pos.z, 1 / 60);
+    const hands = (cv as unknown as { parts: Record<string, { mesh: THREE.InstancedMesh }> }).parts.hand!.mesh;
+    expect(hands.count).toBe(1);
+    const m = new THREE.Matrix4();
+    hands.getMatrixAt(0, m);
+    // The right hand is the left one mirrored: a negative determinant. The driver (seat 0) sits on the left.
+    expect(Math.sign(m.determinant())).toBe(seat === 0 ? 1 : -1);
+  });
+});

@@ -1632,9 +1632,11 @@ export class CrowdView {
       const lx = Math.cos(v.heading);
       const lz = -Math.sin(v.heading);
       S.vleft.set(lx, 0, lz);
-      S.shR.set(grip.x - lx * side * 0.42 * s, grip.y - 0.15 * s, grip.z - lz * side * 0.42 * s);
+      // The arm on the window's side: the left hand out of a left window (arm() draws the hand by its shoulder).
+      const sh = side > 0 ? S.shL : S.shR;
+      sh.set(grip.x - lx * side * 0.42 * s, grip.y - 0.15 * s, grip.z - lz * side * 0.42 * s);
       S.pole.set(0, -1, 0).addScaledVector(S.vleft, side * 0.3);
-      this.armTo(S.shR, S.d1.set(grip.x, grip.y, grip.z), S.pole, S.vleft, c);
+      this.armTo(sh, S.d1.set(grip.x, grip.y, grip.z), S.pole, S.vleft, c);
     }
     const kick = this.kickOf(c);
     this.put(this.weaponPart(gun), this.weaponMatrix(w, kick * gunKick(gun), pts.grip, KICK_BACK * kick), 0xffffff);
