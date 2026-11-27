@@ -77,6 +77,25 @@ function row(n: number, role: 'civilian' | 'cop' | 'swat' | 'gang' = 'civilian')
   return { sim, people };
 }
 
+/** Everything one character is drawn in, part by part: the count, and each instance's colour, shape, second colour and style. */
+function outfit(c: Character, local = -1, others: Character[] = []): Record<string, unknown> {
+  const cv = new CrowdView();
+  cv.sync([c, ...others], c.pos.x, c.pos.z, 1 / 60, local);
+  const out: Record<string, unknown> = {};
+  for (const [k, p] of Object.entries(parts(cv))) {
+    const n = p.mesh.count;
+    if (!n) continue;
+    out[k] = {
+      n,
+      colours: Array.from({ length: n }, (_, i) => colourAt(p, i)),
+      shape: p.shape ? Array.from(p.shape.slice(0, n)) : null,
+      trim: p.trim ? Array.from(p.trim.slice(0, n * 3)) : null,
+      style: p.style ? Array.from(p.style.slice(0, n * 4)) : null,
+    };
+  }
+  return out;
+}
+
 /** One character drawn alone: the parts he put, by name, with their counts. */
 function drawn(c: Character, local = -1): Record<string, number> {
   const cv = new CrowdView();
@@ -392,7 +411,10 @@ describe('the figure in the crowd', () => {
     const hair: Record<string, number> = { hairSweep: 0, hairLong: 0, hairTail: 0, hairFull: 0 };
     for (const c of people) {
       const d = drawn(c);
-      expect(drawn(c)).toEqual(d);
+      // Colour for colour and style for style, whoever is the local player.
+      const look = outfit(c);
+      expect(outfit(c)).toEqual(look);
+      expect(outfit(c, people[0] === c ? people[1]!.id : people[0]!.id)).toEqual(look);
       // One body: a torso, hips, a head and a face, two of every limb, a cap of hair or a hat.
       expect([d.torso, d.hips, d.head, d.face, d.neck]).toEqual([1, 1, 1, 1, 1]);
       expect([d.upperArm, d.forearm, d.hand, d.thigh, d.shin, d.shoe]).toEqual([2, 2, 2, 2, 2, 2]);
@@ -452,6 +474,11 @@ describe('the figure in the crowd', () => {
   it('the player and the law are covered: his jacket and jeans, their uniforms with trousers, a riot squad in long sleeves', () => {
     const sim = makeSim({ world: world() });
     const me = drawn(sim.player, sim.player.id);
+    // A room sees each player as he sees himself: his jacket, jeans, stubble and cropped hair, on his screen and on
+    // another player's.
+    expect(outfit(sim.player, -1)).toEqual(outfit(sim.player, sim.player.id));
+    const other = sim.spawnCharacter('player', sim.player.pos.x + 3, sim.player.pos.z);
+    expect(outfit(sim.player, other.id)).toEqual(outfit(sim.player, sim.player.id));
     expect([me.sleeve, me.shortLeg, me.collar, me.hem]).toEqual([0, 0, 1, 1]);
     const cv = new CrowdView();
     cv.sync([sim.player], sim.player.pos.x, sim.player.pos.z, 1 / 60, sim.player.id);

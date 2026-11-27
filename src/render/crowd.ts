@@ -424,15 +424,16 @@ const PLAYER_HEM = { y: 0.1, k: 0.55 } as const;
  * A man's beard, by his id (characterPaint's FACE, vStyle.x): none for most, stubble, a moustache, a short beard or
  * a goatee. The player has stubble.
  */
-function beardOf(id: number, local: boolean): number {
-  if (local) return 1;
+function beardOf(c: Character): number {
+  if (c.role === 'player') return 1;
+  const id = c.id;
   const b = seeded(id, 59);
   return b < 0.55 ? 0 : b < 0.7 ? 1 : b < 0.8 ? 2 : b < 0.92 ? 3 : 4;
 }
 
-function dressOf(c: Character, local: boolean, out: Dress): Dress {
+function dressOf(c: Character, out: Dress): Dress {
   const id = c.id;
-  if (local) {
+  if (c.role === 'player') {
     Object.assign(out, { top: 4, inner: 0xc8c7bc, zip: true, untucked: true, collar: true, belt: BELTS[0]!, jeans: true, shoe: 0x272d34, sole: 0xe4e4e2 });
     return out;
   }
@@ -440,7 +441,7 @@ function dressOf(c: Character, local: boolean, out: Dress): Dress {
     Object.assign(out, { top: 3, inner: 0, zip: false, untucked: false, collar: true, belt: BELTS[1]!, jeans: false, shoe: 0x141518, sole: 0x141518 });
     return out;
   }
-  const short = shortSleeved(c, local);
+  const short = shortSleeved(c, false);
   const t = seeded(id, 50);
   out.top = !short && seeded(id, 21) > 0.55 ? 4 : t < 0.5 ? 0 : t < 0.75 ? 1 : 2;
   out.inner = out.top === 1 ? c.appearance.skin : seeded(id, 22) > 0.5 ? 0xe1ddd0 : 0x283b48;
@@ -924,14 +925,16 @@ export class CrowdView {
   private torso(c: Character, pelvis: THREE.Vector3, headPitch: number, headYaw = 0): void {
     const a = c.appearance;
     const s = a.height;
-    const local = c === this.player;
-    const she = woman(c, local);
-    const d = dressOf(c, local, this.dress);
+    // Everyone in a player's character (his own and the other players' in a room) is dressed as the player, so a room
+    // sees each player as he sees himself.
+    const player = c.role === 'player';
+    const she = woman(c, c === this.player);
+    const d = dressOf(c, this.dress);
     S.inst.copy(S.body).scale(S.sc.set(a.build, s, a.build)).setPosition(pelvis);
     this.drawShape = she ? 1 : 0;
     this.paint(d.inner, d.top, d.zip ? 1 : 0);
     this.put(this.parts.torso, S.inst, a.shirt);
-    if (d.untucked && local) {
+    if (d.untucked && player) {
       // The player's jacket ends at a ribbed band over his belt, which shows under it from the camera behind him.
       this.hemMatrix.copy(S.inst).multiply(S.rot.makeTranslation(0, PLAYER_HEM.y - 0.035 * PLAYER_HEM.k, 0)).multiply(S.rot2.makeScale(1, PLAYER_HEM.k, 1));
       this.put(this.parts.hem, this.hemMatrix, a.shirt);
@@ -953,7 +956,7 @@ export class CrowdView {
     S.inst.copy(S.body).multiply(S.rot.makeRotationFromEuler(S.e)).scale(S.sc.set(s * wide, s, s)).setPosition(S.neck);
     // Brows in the hair's colour, heavier or lighter by his id, and a beard on some men (characterPaint's FACE).
     this.drawShape = she ? 1 : 0;
-    this.paint(a.hair, she ? 0 : beardOf(c.id, local), she ? 1 : 0, seeded(c.id, 58));
+    this.paint(a.hair, she ? 0 : beardOf(c), she ? 1 : 0, seeded(c.id, 58));
     this.put(this.parts.head, S.inst, a.skin);
     this.drawShape = 0;
     this.put(this.parts.face, S.inst, 0xffffff);
@@ -966,7 +969,7 @@ export class CrowdView {
       this.put(she && h < 0.7 ? this.parts.hairLong : this.parts.hair, S.inst, a.hair);
     } else {
       this.put(this.parts.hair, S.inst, a.hair);
-      if (local) {
+      if (player) {
         // The player's is cropped.
       } else if (she) {
         if (h < 0.45) this.put(this.parts.hairLong, S.inst, a.hair);
@@ -976,7 +979,7 @@ export class CrowdView {
       } else if (h > 0.86) this.put(this.parts.hairFull, S.inst, a.hair);
       else if (h > 0.45) this.put(this.parts.hairSweep, S.inst, a.hair);
     }
-    if (!local && seeded(c.id, 24) > 0.72) this.put(this.parts.glasses, S.inst, 0xffffff);
+    if (!player && seeded(c.id, 24) > 0.72) this.put(this.parts.glasses, S.inst, 0xffffff);
   }
 
   /** Body frame axes into S.left/up/fwd and the shoulder joints into S.shL/shR. */
