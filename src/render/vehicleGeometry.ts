@@ -469,7 +469,7 @@ export function addPrism(b: GeoBuilder, profile: readonly Pt[], o: PrismOptions)
         const C = [inner, q[1], q[0]];
         const D = [inner, p[1], p[0]];
         // Into the hole is left of p -> q on a counter-clockwise outline (s, t); the side's mirror flips the turn.
-        if (ccw === side > 0) {
+        if (ccw !== side > 0) {
           b.tri(A, B, C, [0, 0], [1, 0], [1, 1], o.holeShade ?? 1);
           b.tri(A, C, D, [0, 0], [1, 1], [0, 1], o.holeShade ?? 1);
         } else {

@@ -220,6 +220,27 @@ describe('High: the working vehicles\' near detail', () => {
     expect(Math.max(...bars)).toBeLessThan(Math.max(...old) - 0.08);
   });
 
+  it('opens the bus\'s windows on its saloon: the window\'s head, sill and back wall all face the glass', () => {
+    const { view: w } = view('bus');
+    const g = mesh(w, 'body').geometry;
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    const faces = { head: [] as number[], sill: [] as number[], back: [] as number[] };
+    for (let i = 0; i < p.count; i += 3) {
+      const cx = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3;
+      const cy = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3;
+      const cz = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3;
+      if (Math.abs(cz) > 5) continue;
+      if (Math.abs(cx) > 0.75 && Math.abs(cx) < 1.25 && Math.abs(cy - 2.752) < 0.005) faces.head.push(n.getY(i));
+      if (Math.abs(cx) > 0.75 && Math.abs(cx) < 1.25 && Math.abs(cy - 1.344) < 0.005) faces.sill.push(n.getY(i));
+      if (Math.abs(Math.abs(cx) - 0.68) < 0.002 && cy > 1.4 && cy < 2.7) faces.back.push(n.getX(i) * Math.sign(cx));
+    }
+    for (const [k, a] of Object.entries(faces)) expect(a.length, k).toBeGreaterThan(10);
+    expect(Math.max(...faces.head)).toBeLessThan(-0.99);
+    expect(Math.min(...faces.sill)).toBeGreaterThan(0.99);
+    expect(Math.min(...faces.back)).toBeGreaterThan(0.99);
+  });
+
   it('keeps the seat frame and the bus\'s middle door where the sim seats riders and lets them in', () => {
     for (const kind of ['firetruck', 'ambulance'] as const) {
       const layout = cabinLayout(kind)!;
