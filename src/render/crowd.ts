@@ -82,9 +82,12 @@ const KICK_BACK = 0.05;
 /**
  * Characters dissolve right in front of the camera, by depth along the view (m): nothing nearer than LENS_FADE_GONE is
  * drawn, and they are whole again from LENS_FADE_FULL. The near plane (0.3 m) then never cuts one open into a hollow
- * shell, whether a wall has pulled the camera in to the player's head or a passer-by brushes the lens.
+ * shell, whether a wall has pulled the camera in to the player's head or a passer-by brushes the lens. The dissolve is
+ * 20 cm deep: over 45 cm (to 0.9 m) a passer-by beside the lens was a screen-door ghost of a head for a stride, and at
+ * night, a dark figure's pattern on a lit street behind it, the plainest thing on the screen.
  */
-export const LENS_FADE_GONE = 0.45;
+export const LENS_FADE_GONE = 0.42;
+export const LENS_FADE_FULL = 0.62;
 /**
  * How far the shoulder's frame turns from the arm's towards the chest's (heldToParent), and the heights on the upper
  * arm (m, from the shoulder joint down) between which its vertices go from the arm's frame to the shoulder's. Wholly the
@@ -97,7 +100,6 @@ export const SHOULDER_BLEND = [-0.11, 0.02] as const;
 export const JOINT_BLEND = [-0.12, 0] as const;
 /** How much lighter cloth and skin are drawn at a grazing angle (fadeNearLens). */
 const NAP = 0.14;
-export const LENS_FADE_FULL = 0.9;
 
 /**
  * Makes a character material dissolve near the lens (LENS_FADE_GONE .. LENS_FADE_FULL of depth) through a 4x4 Bayer
