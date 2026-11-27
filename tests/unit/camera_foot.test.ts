@@ -336,3 +336,80 @@ describe('getting out of a car', () => {
     expect(booms[30]!).toBeCloseTo(FOOT_BOOM, 1);
   });
 });
+
+describe('a shot kicks the camera (addRecoil)', () => {
+  const kick = (r: Run) => (r.cam as unknown as { kickPos: THREE.Vector3 }).kickPos;
+
+  it('back along the view and a little up, by the weapon, and back to rest within half a second', () => {
+    const swing = (weapon: 'pistol' | 'smg' | 'shotgun' | 'fists' | 'grenade') => {
+      const r = openRoad();
+      for (let i = 0; i < 60; i++) frame(r);
+      const d = r.cam.camera.getWorldDirection(new THREE.Vector3());
+      r.cam.addRecoil(weapon);
+      let back = 0;
+      let up = 0;
+      for (let i = 0; i < 30; i++) {
+        frame(r);
+        back = Math.max(back, -kick(r).dot(d));
+        up = Math.max(up, kick(r).y);
+      }
+      expect(kick(r).length(), weapon).toBeLessThan(0.005);
+      return { back, up };
+    };
+    const pistol = swing('pistol');
+    const smg = swing('smg');
+    const shotgun = swing('shotgun');
+    expect(shotgun.back).toBeGreaterThan(0.06);
+    expect(shotgun.back).toBeLessThan(0.1);
+    expect(pistol.back).toBeLessThan(shotgun.back * 0.7);
+    expect(smg.back).toBeLessThan(pistol.back);
+    expect(smg.back).toBeGreaterThan(0.015);
+    expect(pistol.up).toBeGreaterThan(0.005);
+    expect(pistol.up).toBeLessThan(pistol.back);
+    expect(swing('fists').back).toBe(0);
+    expect(swing('grenade').back).toBe(0);
+  });
+
+  it('every shot of an automatic weapon held down stays a small kick, never building up', () => {
+    for (const weapon of ['smg', 'rifle'] as const) {
+      const r = openRoad();
+      for (let i = 0; i < 60; i++) frame(r);
+      let most = 0;
+      let next = 0;
+      for (let i = 0; i < 240; i++) {
+        if (i * DT >= next) {
+          r.cam.addRecoil(weapon);
+          next += 1 / (weapon === 'smg' ? 11 : 7);
+        }
+        frame(r);
+        most = Math.max(most, kick(r).length());
+      }
+      expect(most, weapon).toBeLessThan(0.06);
+      // Even called every frame.
+      for (let i = 0; i < 120; i++) {
+        r.cam.addRecoil('shotgun');
+        frame(r);
+        most = Math.max(most, kick(r).length());
+      }
+      expect(most, weapon).toBeLessThan(0.12);
+    }
+  });
+
+  it('none through a scope or with the Camera shake setting off', () => {
+    const r = openRoad();
+    for (let i = 0; i < 60; i++) frame(r);
+    r.cam.shakeEnabled = false;
+    r.cam.addRecoil('shotgun');
+    frame(r);
+    expect(kick(r).length()).toBe(0);
+    r.cam.shakeEnabled = true;
+    const p = r.sim.player;
+    p.inventory.give('sniper', 10);
+    p.inventory.current = 'sniper';
+    for (let i = 0; i < 10; i++) frame(r, {}, true);
+    expect(r.cam.scoped).toBe(true);
+    r.cam.addRecoil('sniper');
+    for (let i = 0; i < 10; i++) frame(r);
+    expect(kick(r).length()).toBe(0);
+  });
+});
