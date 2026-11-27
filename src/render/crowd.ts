@@ -340,6 +340,54 @@ const ik = makeTwoBone();
 /** The legs being posed: the hip frame, each planted foot drawn on its hold, and per foot (left first) how far its swing
  * went this frame, the shoe's yaw the gait gives it, whether the gait has it on the ground and how much it wants a step. */
 const HF: HipFrame = { x: 0, y: 0, z: 0, c: 1, s: 0 };
+/** Two shoes' soles as rectangles on the ground (hip frame x, z of each corner in turn), for passBy. */
+const SOLE_A = new Float64Array(8);
+const SOLE_B = new Float64Array(8);
+
+/** The sole of a shoe with its ankle over (x, z) (hip frame), turned `yaw` from the hips, as a rectangle's corners. */
+function sole(x: number, z: number, yaw: number, s: number, out: Float64Array): void {
+  const fx = Math.sin(yaw);
+  const fz = Math.cos(yaw);
+  const back = -SKELETON.heel * s;
+  const front = SKELETON.toe * s;
+  for (let k = 0; k < 4; k++) {
+    const along = k < 2 ? back : front;
+    const across = k === 0 || k === 3 ? -SHOE_HALF : SHOE_HALF;
+    out[2 * k] = x + fx * along + fz * across;
+    out[2 * k + 1] = z + fz * along - fx * across;
+  }
+}
+
+/** How deep two rectangles (sole) overlap (m) along the axis that parts them most easily; 0 apart. */
+function overlap(a: Float64Array, b: Float64Array): number {
+  let least = Infinity;
+  for (const poly of [a, b]) {
+    for (let k = 0; k < 4; k++) {
+      const j = (k + 1) % 4;
+      let nx = -(poly[2 * j + 1]! - poly[2 * k + 1]!);
+      let nz = poly[2 * j]! - poly[2 * k]!;
+      const l = Math.hypot(nx, nz);
+      nx /= l;
+      nz /= l;
+      let a0 = Infinity;
+      let a1 = -Infinity;
+      let b0 = Infinity;
+      let b1 = -Infinity;
+      for (let m = 0; m < 4; m++) {
+        const pa = a[2 * m]! * nx + a[2 * m + 1]! * nz;
+        const pb = b[2 * m]! * nx + b[2 * m + 1]! * nz;
+        a0 = Math.min(a0, pa);
+        a1 = Math.max(a1, pa);
+        b0 = Math.min(b0, pb);
+        b1 = Math.max(b1, pb);
+      }
+      const o = Math.min(a1, b1) - Math.max(a0, b0);
+      if (o <= 0) return 0;
+      least = Math.min(least, o);
+    }
+  }
+  return least;
+}
 const HELD = [makeFootTarget(), makeFootTarget()] as const;
 const SWUNG = new Float64Array(2);
 const GAIT_YAW = new Float64Array(2);
@@ -1408,6 +1456,7 @@ export class CrowdView {
       else {
         const gy = LAID[i] ? hold.gy - HF.y : this.layOn(hold, leg.foot, GAIT_YAW[i]!, s, dt, reset, ground);
         yaw = carry(hold, HF, leg.foot, GAIT_YAW[i]!, s, gy, ground ? hold.gs : 0);
+        this.passBy(leg.foot, yaw, feet[1 - i]!, side, hipYaw, s);
         // Down where the gait has it, once the difference it left the ground with is gone (the last few millimetres at once).
         if (hold.done >= 1 && GROUNDED[i] && !entering) {
           const pitch = leg.foot.pitch - (ground ? hold.gs : 0);
@@ -1606,6 +1655,27 @@ export class CrowdView {
   private land(hold: Foothold, foot: FootTarget, yaw: number, s: number, gy: number, ground: Ground | null): void {
     plant(hold, HF, foot, yaw, s, HF.y + gy, ground ? hold.gs : 0);
     if (ground) settle(hold, ground, s);
+  }
+
+  /**
+   * Keeps a foot in the air (`foot`, hip frame, its shoe facing `yaw`, on side `side`) clear of the other foot as last
+   * drawn: their soles (as rectangles on the ground) a centimetre apart, the one in the air moved out to its own side.
+   * A planted foot stays where it is as the hips turn over it, and a step's straight way back to its place crossed it:
+   * turning on the spot the soles overlapped by up to 15 cm.
+   */
+  private passBy(foot: FootTarget, yaw: number, other: Foothold, side: number, hipYaw: number, s: number): void {
+    const wx = other.ax - HF.x;
+    const wz = other.az - HF.z;
+    const ox = HF.c * wx - HF.s * wz;
+    const oz = HF.s * wx + HF.c * wz;
+    if ((foot.x - ox) ** 2 + (foot.z - oz) ** 2 > 0.4 * 0.4 * s * s) return;
+    sole(ox, oz, other.ayaw - hipYaw, s, SOLE_B);
+    for (let k = 0; k < 6; k++) {
+      sole(foot.x, foot.z, yaw - hipYaw, s, SOLE_A);
+      const deep = overlap(SOLE_A, SOLE_B);
+      if (deep <= 0) return;
+      foot.x += side * (deep + 0.01);
+    }
   }
 
   /** The arc a foot is lifted on stepping `way` (m): a quarter of the way, 2 to STEP_LIFT cm. */

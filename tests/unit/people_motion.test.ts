@@ -548,6 +548,53 @@ describe('planted feet stay where they are planted', () => {
   });
 });
 
+describe('the feet pass each other', () => {
+  /** How deep two soles, as rectangles on the ground, overlap (m); 0 apart. */
+  const overlap = (a: THREE.Vector3[], b: THREE.Vector3[]): number => {
+    const ring = [0, 1, 3, 2];
+    let least = Infinity;
+    for (const poly of [a, b]) {
+      for (let k = 0; k < 4; k++) {
+        const p = poly[ring[k]!]!;
+        const q = poly[ring[(k + 1) % 4]!]!;
+        const n = new THREE.Vector2(-(q.z - p.z), q.x - p.x).normalize();
+        const pa = a.map((v) => v.x * n.x + v.z * n.y);
+        const pb = b.map((v) => v.x * n.x + v.z * n.y);
+        const o = Math.min(Math.max(...pa), Math.max(...pb)) - Math.max(Math.min(...pa), Math.min(...pb));
+        if (o <= 0) return 0;
+        least = Math.min(least, o);
+      }
+    }
+    return least;
+  };
+  const towards = (a: number, b: number, step: number) => a + Math.sign(wrapAngle(b - a)) * Math.min(step, Math.abs(wrapAngle(b - a)));
+  it.each([
+    ['turning on the spot half round', 0, (_f: number, c: Character) => (c.heading = towards(c.heading, Math.PI - 0.01, 9 / 60))],
+    ['turning on the spot a quarter and back', 0, (f: number, c: Character) => (c.heading = towards(c.heading, f < 40 ? Math.PI / 2 : 0, 9 / 60))],
+    ['walking round a corner', 1.45, (_f: number, c: Character) => {
+      c.heading = towards(c.heading, Math.PI / 2, 9 / 60);
+      c.moveX = Math.sin(c.heading);
+      c.moveZ = Math.cos(c.heading);
+    }],
+  ] as const)('%s, the broadest build’s soles near the ground never pass through each other', (_name, speed, each) => {
+    let worst = 0;
+    for (const id of [1, 2, 3, 4, 5]) {
+      const c = person(id, 1, 1.18);
+      const cv = new CrowdView();
+      settleAt(c, cv, speed, 60, 1 + id * 0.08);
+      for (let f = 0; f < 90; f++) {
+        each(f, c);
+        for (let k = 0; k < 4; k++) stepCharacter(c, 1 / 240, flat);
+        cv.sync([c], c.pos.x, c.pos.z, 1 / 60);
+        const [a, b] = [0, 1].map((i) => SOLE.map((q) => q.clone().applyMatrix4(matrixAt(parts(cv).shoe!, i))));
+        if (Math.max(...a!.map((q) => q.y), ...b!.map((q) => q.y)) < 0.12) worst = Math.max(worst, overlap(a!, b!));
+      }
+    }
+    // (Held where they came down as the hips turned over them, they overlapped by up to 15 cm.)
+    expect(worst).toBeLessThan(0.012);
+  });
+});
+
 describe('feet on uneven ground', () => {
   const ground = (step: number, slope: number) => (_x: number, z: number) => (z > 3 ? step : 0) + slope * z;
   const host = (g: (x: number, z: number) => number): CharacterPhysicsHost => ({ ...flat, world: { ...flat.world, groundHeight: g } as unknown as StaticWorld });
