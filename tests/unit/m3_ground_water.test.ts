@@ -13,7 +13,7 @@ import { anisotropyFor, ASPHALT_AO, decodeKerb, KERB_DECODE_GLSL, LAWN_OVERHANG,
 import { RIPPLE_B } from '../../src/render/environment';
 import { WATER_TILE, waterNormalData } from '../../src/render/textures';
 import { GameRenderer } from '../../src/render/renderer';
-import { CITY_STREAKS, CREST_GLOW, FOAM_SKY_LIFT, MAX_PILING_DECKS, PILING_FOAM, PILING_FOAM_FAR, PILING_FOAM_PX, PILING_INSET, PILING_RADIUS, PILING_START, PILING_STEP, pilingCentres, RIPPLE_A_TILE, RIPPLE_AB_GAIN, RIPPLE_AB_TILE, RIPPLE_C, RIPPLE_CUBIC_NEAR_PX, RIPPLE_CUBIC_TEXELS, RIPPLE_D, rippleCubicTaps, RIPPLE_E, RIPPLE_FADE, RIPPLE_SEA_BASE, RIPPLE_SEA_GAIN, SEA_F0, SEA_GLINT_MAX, SEA_MID, SEA_MOON_PATH, SEA_NIGHT_GLOW, SEA_NIGHT_SKY, SEA_ROUGHNESS, SHELF_SLOPE, SHELF_START, SHORE_GLSL, SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_GLOW, SKY_SUN_HALO, SOFTWARE_BODY, SURF_BAND_FADE, seaDepthCpu, seaDrawnDepth, seaShelfDepth, seaUniforms, surfPhases, WHITECAP_LACE_PX, WHITECAP_MOST, WHITECAP_SPREAD, WHITECAP_STEEP } from '../../src/render/sea';
+import { CITY_STREAKS, CREST_GLOW, FOAM_SKY_LIFT, MAX_PILING_DECKS, PILING_FOAM, PILING_FOAM_FAR, PILING_FOAM_PX, PILING_INSET, PILING_RADIUS, PILING_START, PILING_STEP, pilingCentres, RIPPLE_A_TILE, RIPPLE_AB_GAIN, RIPPLE_AB_TILE, RIPPLE_C, RIPPLE_CUBIC_NEAR_PX, RIPPLE_CUBIC_TEXELS, RIPPLE_D, rippleCubicTaps, RIPPLE_E, RIPPLE_FADE, RIPPLE_SEA_BASE, RIPPLE_SEA_GAIN, SEA_BED, SEA_F0, SEA_GLINT_MAX, SEA_MID, SEA_MOON_PATH, SEA_NIGHT_GLOW, SEA_NIGHT_SKY, SEA_ROUGHNESS, SHELF_SLOPE, SHELF_START, SHORE_GLSL, SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_GLOW, SKY_SUN_HALO, SOFTWARE_BODY, SURF_BAND_FADE, seaDepthCpu, seaDrawnDepth, seaShelfDepth, seaUniforms, surfPhases, WHITECAP_LACE_PX, WHITECAP_MOST, WHITECAP_SPREAD, WHITECAP_STEEP } from '../../src/render/sea';
 import { CALM_SEA, SEA_GRIDS, SEA_WAVES_GLSL, WAVE_K, WAVES, waveAmps, waveDisplacement, wavePhases } from '../../src/render/waves';
 import { coverWetness, puddleMask, WET_DARKEN, WET_FLATTEN, WET_ROUGHNESS } from '../../src/render/wetGround';
 import { BEACH_W, CROSSWALK_W, CURB_H, LANE_W, SAND_DROP, SEABED_Y, SIDEWALK_W, WATER_Y } from '../../src/world/constants';
@@ -574,6 +574,20 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     expect(fs).toContain('if ( cubic >= 1.0 ) return seaTileCubic( uv, gx, gy );\n  vec4 c = textureGrad( normalMap, uv, gx, gy );');
     expect(fs).toContain(`smoothstep( ${RIPPLE_CUBIC_TEXELS[0]}, ${RIPPLE_CUBIC_TEXELS[1]}.0, texels )`);
     expect(r.env.sea.uSeaNear).toBe(compiled(r.env.water.material as THREE.MeshStandardMaterial).uniforms.uSeaNear);
+  });
+
+  it('on High the bed shows through the shallows: the sun netted on it by the ripples, hidden by depth, Medium and Low untouched', () => {
+    const fs = compiled(renderer('high').env.water.material as THREE.MeshStandardMaterial).fragmentShader;
+    expect(fs).toContain(`if ( uSeaNear > 0.5 && seaDepth > 0.0 && seaDepth < ${SEA_BED.depth} ) {`);
+    // Its samples' steps are taken before the branch (derivatives need uniform control flow), its reads are cubics.
+    expect(fs.indexOf('vec2 bedAx = dFdx( bedA );')).toBeLessThan(fs.indexOf('if ( uSeaNear > 0.5 && seaDepth > 0.0'));
+    expect(fs).toContain('seaTileCubic( bedA, bedAx, bedAy )');
+    expect(fs).toContain(`float through = exp( - seaDepth * ${1 / SEA_BED.clear} )`);
+    expect(fs).toContain(`seaBody *= 1.0 + through * ( ${SEA_BED.gain} * lines - ${SEA_BED.shade} );`);
+    expect(fs).toContain('diffuseColor.rgb = mix( seaBody, vec3( 0.82, 0.86, 0.86 ), seaFoamAmt );');
+    // Never darker than black, never more than doubled: a line adds at most gain (two lines meeting, twice), a gap takes shade.
+    expect(1 - SEA_BED.shade).toBeGreaterThan(0);
+    expect(1 + 2 * SEA_BED.gain - SEA_BED.shade).toBeLessThan(3);
   });
 
   it('the cubic\'s two bilinear taps sum the B-spline of the four texels round a point, and bend nowhere at a texel\'s edge', () => {
