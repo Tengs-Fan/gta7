@@ -13,7 +13,7 @@ import { FX_BUDGETS, FX_POOL_SIZES, type FxBudget, type FxTier } from './fx/budg
 import { Debris, type DebrisShape, type DebrisWorld } from './fx/debris';
 import { FIREBALL_LIFE, FIREBALL_SCALE, fireballLobes, lobeAt, type FireballLobe, type LobeState } from './fx/fireball';
 import { hash01 } from './fx/noise';
-import { PuffKind, PuffLayer } from './fx/puffs';
+import { PuffLayer } from './fx/puffs';
 import { ScorchDecals, type ScorchGround } from './fx/scorch';
 
 /** Muzzle flash size (m, across the star) per weapon: WeaponSpec.flashSize, DEFAULT_FLASH_SIZE for a weapon without. */
@@ -710,9 +710,6 @@ const PART_FADE = 1;
 const DEBRIS_LIFE = 12;
 const DEBRIS_FADE = 1.5;
 const BURNT_COLOR = 0x1d1b19;
-/** Wreck smoke and flames thin out over this last stretch of the sim's burn (wreckTime < 25). */
-const WRECK_BURN = 25;
-const WRECK_THIN = 15;
 /** Drift of smoke plumes (m/s): a light sea breeze. */
 const WIND_X = 0.55;
 const WIND_Z = 0.25;
@@ -868,9 +865,10 @@ export class Effects {
    * The scene's light level relative to noon (Environment.smokeLight): smoke, spray, dust, debris, blood
    * and skid marks are drawn in it, while fire, sparks, flashes and tracers glow by themselves.
    */
-  setLight(c: THREE.Color): void {
+  setLight(c: THREE.Color, sun: THREE.Vector3 | null = null, wind: { x: number; z: number } | null = null): void {
     this.smoke.light!.copy(c);
     this.puffs.light.copy(c);
+    this.puffs.setAir(sun, wind);
     this.skids.light.copy(c);
     this.foam.light.copy(c);
     this.wakes.light.copy(c);
@@ -1014,14 +1012,12 @@ export class Effects {
 
   /** A flame tongue at (x, y, z) `size` m across, rising and cooling into a wisp of smoke. */
   private flame(x: number, y: number, z: number, size: number, vy: number, life: number, ground: number): void {
-    const c = this.tmpColor.setRGB(0.06, 0.055, 0.05);
-    this.puffs.emit(PuffKind.Flame, x, y, z, this.r(-0.25, 0.25), vy, this.r(-0.25, 0.25), life, size, size * this.r(0.45, 0.7), this.r(0.85, 1.05), this.r(0.05, 0.2), 0.95, c, this.rng.next(), this.r(0, 6.28), this.r(-1.5, 1.5), 0.8, -1.2, ground);
+    this.puffs.flame(x, y, z, size, vy, life, ground);
   }
 
   /** A puff of thick dark smoke at (x, y, z), `s0` -> `s1` m across over `life` s. */
   private smokePuff(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, s0: number, s1: number, alpha: number, grey: number, ground: number, heat = 0): void {
-    const c = this.tmpColor.setRGB(grey, grey * 0.96, grey * 0.92);
-    this.puffs.emit(PuffKind.Smoke, x, y, z, vx, vy, vz, life, s0, s1, heat, 0, alpha, c, this.rng.next(), this.r(0, 6.28), this.r(-0.25, 0.25), 0.18, -0.32, ground);
+    this.puffs.smoke(x, y, z, vx, vy, vz, life, s0, s1, alpha, grey, ground, heat);
   }
 
   /** The surface under (x, z): ground, a deck, or the sea's surface over water. */
@@ -1145,13 +1141,8 @@ export class Effects {
       const sp = this.r(7, 17) * Math.sqrt(s);
       this.glow.emit(x, y + 0.5, z, Math.cos(a) * sp, this.r(4, 14), Math.sin(a) * sp, this.r(0.3, 0.6), this.r(0.3, 0.5) * Math.sqrt(s), 0.1, 0xfff4cc, 0xff6010, 1, 16, 0.4, 0, 6, 0, SPARK_STYLE);
     }
-    // Dust and grit thrown along the ground in a ring (not off the sea's surface).
-    const dust = this.tmpColor2.setRGB(0.22, 0.2, 0.17);
-    for (let i = this.overWater(x, z) ? 10 : 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + this.r(-0.2, 0.2);
-      const sp = this.r(6, 10) * s;
-      this.puffs.emit(PuffKind.Dust, x + Math.cos(a) * 0.8 * s, ground + 0.5 * s, z + Math.sin(a) * 0.8 * s, Math.cos(a) * sp, this.r(0.3, 1.2), Math.sin(a) * sp, this.r(1.3, 2.2), 1.2 * s, 3.4 * s, 0, 0, 0.42, dust, this.rng.next(), this.r(0, 6.28), this.r(-0.4, 0.4), 2.6, -0.1, ground);
-    }
+    // The flash on the street round it, and dust and grit thrown along the ground in a ring (not off the sea's surface).
+    this.puffs.blastDust(x, y, z, ground, s, this.overWater(x, z), this.world);
     // The first of the smoke: dark, still warm, rolling up through the fireball.
     for (let i = 0; i < 8; i++) {
       this.smokePuff(x + this.r(-1.2, 1.2) * s, y + this.r(1.5, 3.5) * s, z + this.r(-1.2, 1.2) * s, this.r(-1, 1) + WIND_X, this.r(3, 5.5), this.r(-1, 1) + WIND_Z, this.r(3.5, 5.5), this.r(2, 3) * s, this.r(5.5, 8) * s, 0.85, this.r(0.03, 0.055), ground, this.r(0.08, 0.14));
@@ -1277,7 +1268,7 @@ export class Effects {
       const px = x + dx * k;
       const py = y + dy * k;
       const pz = z + dz * k;
-      this.smoke.emit(px, py, pz, this.r(-0.25, 0.25), this.r(0.1, 0.5), this.r(-0.25, 0.25), this.r(1.2, 2), 0.3, 1.6, 0xe2ded6, 0x9a968e, 0.55, -0.2, 1.2, this.r(-0.5, 0.5));
+      this.puffs.trail(px, py, pz, dx / len, dy / len, dz / len);
       this.glow.emit(px, py, pz, 0, 0, 0, 0.1, 0.35, 0.12, 0xffe0a0, 0xff6a10, 0.9);
     }
     return len - (d - ROCKET_PUFF);
@@ -1309,27 +1300,17 @@ export class Effects {
     for (let i = this.count(12 * k, dt); i > 0; i--) this.smokePuff(x + this.r(-0.6, 0.6), y + this.r(0.3, 1), z + this.r(-0.6, 0.6), this.r(-0.4, 0.4) + WIND_X, this.r(1, 2.5), this.r(-0.4, 0.4) + WIND_Z, this.r(4, 5.5), 1.8, 6.5, 0.88, this.r(0.03, 0.05), ground);
   }
 
-  /** Damaged / burning vehicle emitters (called per frame). */
-  /** `wreckAge`: seconds since it blew up, or -1 when it has not. */
-  vehicleSmoke(x: number, y: number, z: number, condition: number, burning: boolean, wreck: boolean, dt: number, wreckAge = -1): void {
-    if (burning || wreck) {
-      if (this.rng.next() < dt * (wreck ? 18 : 40)) this.glow.emit(x + this.r(-0.5, 0.5), y + this.r(0, 0.3), z + this.r(-0.5, 0.5), this.r(-0.4, 0.4), this.r(1.5, 3.2), this.r(-0.4, 0.4), this.r(0.4, 0.8), this.r(0.6, 1.0), this.r(0.2, 0.4), 0xffc040, 0xd02000, 1, -0.5, 1, this.r(-1, 1));
-      // A burnt-out wreck burns hard, then dies down over its last WRECK_THIN..WRECK_BURN seconds; a car on fire burns smaller.
-      const k = this.budget.plumeRate * (wreck ? Math.max(0.15, Math.min(1, (WRECK_BURN - wreckAge) / (WRECK_BURN - WRECK_THIN))) : 0.55);
-      const ground = y - 1.2;
-      for (let i = this.count(16 * k, dt); i > 0; i--) this.flame(x + this.r(-0.7, 0.7), y + this.r(-0.2, 0.3), z + this.r(-0.7, 0.7), this.r(0.9, 1.4), this.r(1.8, 3), this.r(0.55, 0.9), ground);
-      // The plume: thick, dark, rising well above the wreck and widening as it goes.
-      for (let i = this.count(10 * k, dt); i > 0; i--) {
-        this.smokePuff(x + this.r(-0.5, 0.5), y + this.r(0.8, 1.4), z + this.r(-0.5, 0.5), this.r(-0.8, 0.8) + WIND_X, this.r(3.8, 4.8), this.r(-0.8, 0.8) + WIND_Z, this.r(6.5, 8), this.r(1.5, 2.2), this.r(8.5, 12), 0.92, this.r(0.03, 0.055), ground);
-      }
-    } else if (wreckAge >= WRECK_BURN) {
-      // Burnt out: the last thin wisps for a few seconds, then nothing (not a damaged car's grey smoke).
-      const k = Math.max(0, 1 - (wreckAge - WRECK_BURN) / 6);
-      if (k > 0 && this.rng.next() < dt * 4 * k) this.smokePuff(x + this.r(-0.4, 0.4), y + 0.6, z + this.r(-0.4, 0.4), WIND_X, this.r(1.5, 2.2), WIND_Z, this.r(3, 4), 0.8, 3.5, 0.45 * k, 0.07, y - 1.2);
-    } else if (condition < 0.45) {
-      const dark = condition < 0.25;
-      if (this.rng.next() < dt * (dark ? 16 : 7)) this.smoke.emit(x + this.r(-0.3, 0.3), y, z + this.r(-0.3, 0.3), this.r(-0.3, 0.3), this.r(0.9, 1.8), this.r(-0.3, 0.3), this.r(1.2, 2.2), 0.4, 1.8, dark ? 0x3a3836 : 0x9a9894, dark ? 0x55524e : 0xb8b6b2, dark ? 0.6 : 0.4, -0.2, 0.6);
-    }
+  /**
+   * Damaged, burning and burnt-out vehicle smoke and fire (called per frame, fx/puffs.ts PuffLayer.vehicle), at its bonnet
+   * (its middle once wrecked) moving at (vx, vz). `wreckAge`: seconds since it blew up, or -1 when it has not.
+   */
+  vehicleSmoke(x: number, y: number, z: number, condition: number, burning: boolean, wreck: boolean, dt: number, wreckAge = -1, vx = 0, vz = 0): void {
+    this.puffs.vehicle(x, y, z, condition, burning, wreck, dt, wreckAge, vx, vz, this.budget.plumeRate);
+  }
+
+  /** Dust off unpaved ground behind a driving vehicle's wheels, and its exhaust pulling away (fx/puffs.ts PuffLayer.driving). */
+  driving(v: Vehicle, dt: number): void {
+    this.puffs.driving(v, this.world, dt, this.budget.plumeRate);
   }
 
   /**
@@ -1348,22 +1329,7 @@ export class Effects {
    * from points across it, and a little dark smoke. `strength` 0..1 thins the flames as the patch dies down.
    */
   groundFire(x: number, y: number, z: number, r: number, dt: number, strength = 1): void {
-    let n = dt * (14 + 12 * r) * strength;
-    for (; n > 0; n--) {
-      if (n < 1 && this.rng.next() >= n) break;
-      const a = this.r(0, Math.PI * 2);
-      const d = Math.sqrt(this.rng.next()) * r * 0.85;
-      this.glow.emit(x + Math.sin(a) * d, y + this.r(0, 0.15), z + Math.cos(a) * d, this.r(-0.3, 0.3), this.r(1.2, 2.6), this.r(-0.3, 0.3), this.r(0.35, 0.7), this.r(0.45, 0.8) * (0.6 + 0.4 * strength), this.r(0.15, 0.3), 0xffc040, 0xd02000, 1, -0.5, 1, this.r(-1, 1));
-    }
-    if (this.rng.next() < dt * 3 * r * strength) this.smoke.emit(x + this.r(-r, r) * 0.5, y + 1, z + this.r(-r, r) * 0.5, this.r(-0.4, 0.4), this.r(1.2, 2), this.r(-0.4, 0.4), this.r(2, 3.2), 0.6, 2.6, 0x1a1816, 0x3a3836, 0.55, -0.3, 0.3);
-    // Flame tongues and a smaller dark plume (a molotov's fire is flames, not a fireball).
-    const k = this.budget.plumeRate * strength;
-    for (let i = this.count((4 + 6 * r) * k, dt); i > 0; i--) {
-      const a = this.r(0, Math.PI * 2);
-      const d = Math.sqrt(this.rng.next()) * r * 0.8;
-      this.flame(x + Math.sin(a) * d, y + 0.2, z + Math.cos(a) * d, this.r(0.5, 0.85) * (0.55 + 0.45 * Math.min(1, r)), this.r(1.2, 2.2), this.r(0.4, 0.7), y);
-    }
-    if (r > 0.3) for (let i = this.count(2.2 * r * k, dt); i > 0; i--) this.smokePuff(x + this.r(-r, r) * 0.4, y + 1.2, z + this.r(-r, r) * 0.4, this.r(-0.3, 0.3) + WIND_X * 0.6, this.r(1.8, 2.6), this.r(-0.3, 0.3) + WIND_Z * 0.6, this.r(3.5, 4.5), 0.9, 3.6, 0.8, this.r(0.04, 0.06), y);
+    this.puffs.groundFire(x, y, z, r, dt, strength, this.budget.plumeRate);
   }
 
   /**
@@ -1451,7 +1417,7 @@ export class Effects {
   }
 
   tireSmoke(x: number, y: number, z: number): void {
-    this.smoke.emit(x + this.r(-0.2, 0.2), y + 0.15, z + this.r(-0.2, 0.2), this.r(-0.6, 0.6), this.r(0.4, 1.0), this.r(-0.6, 0.6), this.r(0.8, 1.6), 0.5, 2.2, 0xd8d8d8, 0xeeeeee, 0.32, -0.1, 0.8);
+    this.puffs.tyre(x, y, z, this.world);
   }
 
   /** One puff of a plume the countryside lets off (render/country/life): crop spray, the combine's dust. On the smoke layer, in the scene's light. */
@@ -1698,6 +1664,7 @@ export class Effects {
   /** Bits thrown up from (x, y, z) and falling back: grey by default (a knocked lamp), in any colour (a smashed pumpkin). */
   debris(x: number, y: number, z: number, color0 = 0x555555, color1 = 0x333333): void {
     for (let i = 0; i < 8; i++) this.smoke.emit(x, y + 0.8, z, this.r(-3, 3), this.r(2, 5), this.r(-3, 3), this.r(0.4, 0.8), 0.12, 0.08, color0, color1, 1, 16);
+    this.puffs.burst(x, y, z, this.groundAt(x, y, z));
   }
 
   /** Every drawn lobe of the live fireballs: world centre, quad size, heat and opacity. */
@@ -1769,7 +1736,7 @@ export class Effects {
     this.updateFireballs(dt);
     this.puffs.update(dt, eye);
     this.scorch.update(dt);
-    this.parts.update(dt);
+    this.parts.update(dt, this.puffs);
     this.foam.update(dt);
     this.wakes.update(now);
     this.tracers.update(dt);

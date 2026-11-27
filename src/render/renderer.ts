@@ -1062,8 +1062,9 @@ export class GameRenderer {
       if (!v.inWater && (v.burning || (v.destroyed && v.wreckTime < 25) || v.condition < 0.45)) {
         // A boat's smoke rises from its hull as drawn on the swell.
         const s = onDrawn(v, this.smokeFrom.set(v.destroyed ? v.pos.x : hx, v.pos.y + v.spec.height * 0.55, v.destroyed ? v.pos.z : hz));
-        fx.vehicleSmoke(s.x, s.y, s.z, v.condition, v.burning, v.destroyed && v.wreckTime < 25, dt, v.destroyed ? v.wreckTime : -1);
+        fx.vehicleSmoke(s.x, s.y, s.z, v.condition, v.burning, v.destroyed && v.wreckTime < 25, dt, v.destroyed ? v.wreckTime : -1, v.vel.x, v.vel.z);
       }
+      if (d2 < 120 * 120) fx.driving(v, dt);
       if (v.spec.class === 'boat') {
         // Foam and spray on the tiers that draw tyre spray; a boat in its own view rides the drawn swell.
         const sea = WATER_Y + seaHeightAt(this.env.sea, v.pos.x, v.pos.z);
@@ -1200,7 +1201,7 @@ export class GameRenderer {
     this.flashAge += dt;
     if (!this.lightningFlashes) this.flashAge = Infinity;
     this.env.update(hours, focus, cam, this.time, this.renderer, weather, lightningFlash(this.flashAge));
-    this.effects.setLight(this.env.smokeLight);
+    this.effects.setLight(this.env.smokeLight, this.env.sunDir, weather?.wind ?? NO_WIND);
     this.wet = weather?.wet ?? 0;
     const rain = weather?.rain ?? 0;
     this.city.wet.update(this.wet, rain, this.time);

@@ -6,11 +6,15 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash01 } from './noise';
+import type { PuffLayer } from './puffs';
 
 export const DEBRIS_SHAPES = ['panel', 'bumper', 'wheel', 'chunk', 'strut', 'mirror'] as const;
 export type DebrisShape = (typeof DEBRIS_SHAPES)[number];
 
 export const DEBRIS_GRAVITY = 12;
+/** A piece in flight leaves a puff of its smoke trail every this many metres, for its first DEBRIS_TRAIL_TIME s. */
+export const DEBRIS_TRAIL = 0.35;
+const DEBRIS_TRAIL_TIME = 1.6;
 
 /** The ground and walls a piece moves among (StaticWorld has both). */
 export interface DebrisWorld {
@@ -150,6 +154,8 @@ interface Piece {
   life: number;
   fade: number;
   resting: boolean;
+  /** Distance flown since its trail's last puff (m). */
+  trail: number;
   ground: (x: number, z: number) => number;
   world: DebrisWorld | null;
 }
@@ -197,7 +203,7 @@ export class Debris {
     this.mesh.name = 'fx-debris';
     this.cap = max;
     for (let i = 0; i < max; i++) {
-      this.free.push({ shape: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), spin: new THREE.Vector3(), scale: 1, color: new THREE.Color(), age: 0, life: 0, fade: 1, resting: false, ground: () => 0, world: null });
+      this.free.push({ shape: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), spin: new THREE.Vector3(), scale: 1, color: new THREE.Color(), age: 0, life: 0, fade: 1, resting: false, trail: 0, ground: () => 0, world: null });
     }
   }
 
@@ -240,6 +246,7 @@ export class Debris {
     p.life = life;
     p.fade = fade;
     p.resting = false;
+    p.trail = 0;
     if (typeof world === 'function') {
       p.ground = world;
       p.world = null;
@@ -287,7 +294,8 @@ export class Debris {
     return this.q.setFromUnitVectors(this.axis, e[k * 4 + 1]! >= 0 ? UP : DOWN).multiply(p.quat);
   }
 
-  update(dt: number): void {
+  /** Moves and settles the pieces; given `trails`, the pieces in flight leave smoke there (PuffLayer.debrisTrail). */
+  update(dt: number, trails: PuffLayer | null = null): void {
     for (let i = this.pieces.length - 1; i >= 0; i--) {
       const p = this.pieces[i]!;
       p.age += dt;
@@ -308,6 +316,18 @@ export class Debris {
           p.vel.z *= -0.35;
           p.pos.y = ny;
         } else {
+          if (trails && p.age < DEBRIS_TRAIL_TIME) {
+            // Puffs every DEBRIS_TRAIL m along the way it flew this frame, so the trail is even at any frame rate.
+            const step = Math.hypot(nx - p.pos.x, ny - p.pos.y, nz - p.pos.z);
+            let d = DEBRIS_TRAIL - p.trail;
+            for (; d <= step; d += DEBRIS_TRAIL) {
+              const k = d / step;
+              const tx = p.pos.x + (nx - p.pos.x) * k;
+              const tz = p.pos.z + (nz - p.pos.z) * k;
+              trails.debrisTrail(tx, p.pos.y + (ny - p.pos.y) * k, tz, p.age, p.ground(tx, tz));
+            }
+            p.trail = step - (d - DEBRIS_TRAIL);
+          }
           p.pos.set(nx, ny, nz);
         }
         const w = p.spin.length();
