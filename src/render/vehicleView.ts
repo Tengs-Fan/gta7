@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { burntMaterial } from './fx/burnt';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp } from '../core/math';
 import type { Vehicle } from '../sim/entities';
 import { lampsLit, lampsPowered } from '../sim/lamps';
@@ -12,7 +12,7 @@ import { SHERIFF_COLOR, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind
 import { chaseOffset, CHASE_TARGET_Y } from './camera';
 import type { LampGlow } from './lightSprites';
 import { taxiSignTexture } from './textures';
-import { addPanel, addPrism, bendNormals, DentedGeometry, displace, GeoBuilder, LAMP_ID, leanRoomFor, spanAt, topAt, type DentLike, type FollowSurface, type Pt } from './vehicleGeometry';
+import { addPanel, addPrism, bendNormals, DentedGeometry, DentedPoints, displace, GeoBuilder, LAMP_ID, leanRoomFor, spanAt, topAt, type DentLike, type FollowSurface, type Pt } from './vehicleGeometry';
 import { asFittings, keepsPatches, LENS_AMBER, ownFittings, plateText, setLamp, setLensDetail, setPlate, shareFittings } from './vehicleLamps';
 import { TurnSignals } from './vehicleSignals';
 import { crackedGlassTexture, exteriorTextures, GLASS_TINT } from './vehicleTextures';
@@ -1367,6 +1367,9 @@ const shadowBodies = new Map<string, THREE.BufferGeometry>();
 /**
  * The one shadow caster of a detailed vehicle of `kind`: its body, fittings, glass and tyres at rest merged into one
  * geometry, so a car costs one draw in the shadow pass. A burnt-out wreck has lost its glass and tyres.
+ * Positions only, welded and indexed (the depth pass reads nothing else): a dented car moves each corner once in its
+ * own copy (DentedPoints), the first `userData.dentable` of them (its tyres, last, never dent). Unwelded, with normals,
+ * re-denting it was 35 to 45 % of what a dent cost.
  */
 export function shadowBody(kind: VehicleKind, burnt: boolean): THREE.BufferGeometry {
   const key = `${shapeKey(kind)}:${burnt}`;
@@ -1375,20 +1378,24 @@ export function shadowBody(kind: VehicleKind, burnt: boolean): THREE.BufferGeome
   const a = kindAssets(kind);
   const s = VEHICLE_SPECS[kind];
   const parts = [positionsOnly(a.body), positionsOnly(a.exterior)];
+  if (!burnt) parts.push(positionsOnly(a.cabin));
+  const shell = mergeVertices(mergeGeometries(parts)!, 1e-4);
+  for (const p of parts) p.dispose();
+  const wheels: THREE.BufferGeometry[] = [];
   if (!burnt) {
-    parts.push(positionsOnly(a.cabin));
     for (const front of [true, false]) {
       const z = (front ? a.prof.wheelFront : a.prof.wheelRear) * s.length;
-      for (const side of [-1, 1]) parts.push(positionsOnly(front ? a.wheel : a.rearWheel, new THREE.Matrix4().makeTranslation(side * wheelTrack(kind, front), wheelRadius(a.prof, front), z)));
+      for (const side of [-1, 1]) wheels.push(positionsOnly(front ? a.wheel : a.rearWheel, new THREE.Matrix4().makeTranslation(side * wheelTrack(kind, front), wheelRadius(a.prof, front), z)));
     }
   }
-  g = mergeGeometries(parts)!;
-  for (const p of parts) p.dispose();
-  // Flat normals let a dented car bend its own copy (DentedGeometry), so its shadow shows the dent too. (A sliver with
-  // no area gets an upward one: it casts only depth, but no normal anywhere may be zero, which shades NaN.)
-  g.computeVertexNormals();
-  const n = g.getAttribute('normal');
-  for (let i = 0; i < n.count; i++) if (!(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) > 0.5)) n.setXYZ(i, 0, 1, 0);
+  const tyres = wheels.length ? mergeVertices(mergeGeometries(wheels)!, 1e-4) : null;
+  for (const p of wheels) p.dispose();
+  g = tyres ? mergeGeometries([shell, tyres])! : shell;
+  g.userData.dentable = shell.getAttribute('position').count;
+  if (tyres) {
+    shell.dispose();
+    tyres.dispose();
+  }
   g.computeBoundingBox();
   g.computeBoundingSphere();
   shadowBodies.set(key, g);
@@ -1877,7 +1884,7 @@ export class VehicleView {
   private dentGlass: DentedGeometry | null = null;
   private dentExterior: DentedGeometry | null = null;
   /** The dented copy of the shadow body (of the shadow body it was made from), so the shadow shows the dents too. */
-  private dentShadow: DentedGeometry | null = null;
+  private dentShadow: DentedPoints | null = null;
   /** The vehicle this view shows (null while pooled). */
   vehicle: Vehicle | null = null;
   color = -1;
@@ -2243,7 +2250,7 @@ export class VehicleView {
     }
     if (this.dentShadow?.source !== src) {
       this.dentShadow?.dispose();
-      this.dentShadow = new DentedGeometry(src, false);
+      this.dentShadow = new DentedPoints(src);
     }
     this.dentShadow.update(dents);
     this.shadowCaster.geometry = this.dentShadow.geometry;
@@ -2504,7 +2511,6 @@ export class VehicleView {
     this.applyVisibility();
   }
 
-  /** `glow`: whether bloom draws halos round bright lights (GameRenderer: on the tiers with bloom), which picks the light bars' colours (SIREN). */
   /**
    * Draws the tier's detail (setVehicleDetail): High's near parts (interior in the fittings, repeaters, the glass's band)
    * or the others'. A switch puts the shape back to the kind's (its dents come back at the next sync).
@@ -2526,6 +2532,7 @@ export class VehicleView {
     }
   }
 
+  /** `glow`: whether bloom draws halos round bright lights (GameRenderer: on the tiers with bloom), which picks the light bars' colours (SIREN). */
   sync(v: Vehicle, dt: number, time: number, night: number, glow = true): void {
     this.ensureDetail();
     const s = v.spec;

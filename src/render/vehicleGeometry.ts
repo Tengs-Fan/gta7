@@ -883,3 +883,85 @@ export class DentedGeometry {
     g.dispose();
   }
 }
+
+/**
+ * A per-view copy of a shared, indexed, positions-only geometry (a car's shadow body) that dents bend: its own
+ * positions, its index shared. A change moves only the points within reach of the dents that changed (a grid finds
+ * them), each once, among the first `source.userData.dentable` (the rest never dent). Uploaded whole, as DentedGeometry.
+ */
+export class DentedPoints {
+  readonly geometry: THREE.BufferGeometry;
+  private readonly src: ArrayLike<number>;
+  private readonly cells = new Map<number, number[]>();
+  private readonly bounds: THREE.Box3;
+  private shown: DentLike[] = [];
+  private readonly stamp: Uint32Array;
+  private pass = 0;
+  /** Points moved by the last update. */
+  touched = 0;
+
+  constructor(readonly source: THREE.BufferGeometry) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', (source.getAttribute('position') as THREE.BufferAttribute).clone());
+    g.setIndex(source.index);
+    g.boundingBox = source.boundingBox?.clone() ?? null;
+    g.boundingSphere = source.boundingSphere?.clone() ?? null;
+    this.geometry = g;
+    this.src = source.getAttribute('position').array as ArrayLike<number>;
+    const n = Math.min((source.userData.dentable as number | undefined) ?? Infinity, this.src.length / 3);
+    for (let i = 0; i < n; i++) {
+      const k = cellKey(Math.floor(this.src[i * 3]! / CELL), Math.floor(this.src[i * 3 + 1]! / CELL), Math.floor(this.src[i * 3 + 2]! / CELL));
+      const list = this.cells.get(k);
+      if (list) list.push(i);
+      else this.cells.set(k, [i]);
+    }
+    if (!source.boundingBox) source.computeBoundingBox();
+    this.bounds = source.boundingBox!.clone();
+    this.stamp = new Uint32Array(n);
+  }
+
+  /** Shows `dents`; returns whether any point may have moved. */
+  update(dents: readonly DentLike[]): boolean {
+    const changed: DentLike[] = [];
+    const n = Math.max(dents.length, this.shown.length);
+    for (let i = 0; i < n; i++) {
+      const a = this.shown[i];
+      const b = dents[i];
+      if (a && b && a.lx === b.lx && a.ly === b.ly && a.lz === b.lz && a.nx === b.nx && a.nz === b.nz && a.depth === b.depth) continue;
+      if (a) changed.push(a);
+      if (b) changed.push(b);
+    }
+    this.shown = dents.map((d) => ({ lx: d.lx, ly: d.ly, lz: d.lz, nx: d.nx, nz: d.nz, depth: d.depth }));
+    this.touched = 0;
+    if (changed.length === 0) return false;
+    this.pass = (this.pass + 1) >>> 0 || 1;
+    const attr = this.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const pos = attr.array as Float32Array;
+    const src = this.src;
+    for (const d of changed) {
+      const r = dentRadius(d);
+      const b = this.bounds;
+      if (d.lx + r < b.min.x || d.lx - r > b.max.x || d.ly + r < b.min.y || d.ly - r > b.max.y || d.lz + r < b.min.z || d.lz - r > b.max.z) continue;
+      for (let i = Math.floor((d.lx - r) / CELL); i <= Math.floor((d.lx + r) / CELL); i++) {
+        for (let j = Math.floor((d.ly - r) / CELL); j <= Math.floor((d.ly + r) / CELL); j++) {
+          for (let k = Math.floor((d.lz - r) / CELL); k <= Math.floor((d.lz + r) / CELL); k++) {
+            for (const v of this.cells.get(cellKey(i, j, k)) ?? []) {
+              if (this.stamp[v] === this.pass) continue;
+              this.stamp[v] = this.pass;
+              displacePoint(src[v * 3]!, src[v * 3 + 1]!, src[v * 3 + 2]!, this.shown, pos, v * 3);
+              this.touched++;
+            }
+          }
+        }
+      }
+    }
+    attr.needsUpdate = true;
+    return this.touched > 0;
+  }
+
+  /** Frees the copy's own positions (the index stays with the source, which still draws with it). */
+  dispose(): void {
+    this.geometry.setIndex(null);
+    this.geometry.dispose();
+  }
+}
