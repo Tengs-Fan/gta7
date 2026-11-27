@@ -5,7 +5,8 @@
 //   node scripts/playtest.mjs --video --script scripts/playtests/nightclips.mjs --out /tmp/nightclips
 
 export default async function (t) {
-  const t0 = Date.now();
+  // Seconds into the video (it starts with the page; a batch run sets the start for all its scripts).
+  const t0 = globalThis.__nightVideoT0 ?? Date.now();
   const at = () => ((Date.now() - t0) / 1000).toFixed(1);
   const marks = [];
   await t.boot();
