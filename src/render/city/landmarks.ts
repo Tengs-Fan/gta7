@@ -366,9 +366,9 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
         const yb = ya + rise * 0.7;
         // The sloped pane, then the riser at its back up to the next step.
         // The glass roof's panes and risers lit from inside, brighter up the steps.
-        glazing(0.2 + 0.1 * k);
-        faced(P(pa, q1, ya), P(pa, q0, ya), P(pb, q0, yb), P(pb, q1, yb), up(dirP(-1), 1), slate);
         glazing(0.4 + 0.12 * k);
+        faced(P(pa, q1, ya), P(pa, q0, ya), P(pb, q0, yb), P(pb, q1, yb), up(dirP(-1), 1), slate);
+        glazing(0.7 + 0.1 * k);
         if (k < n - 1) faced(P(pb, q1, yb), P(pb, q0, yb), P(pb, q0, ya + rise), P(pb, q1, ya + rise), dirP(-1), scaleRgb(slate, 1.35));
         // The side walls under this step, at both ends of the slope.
         flood(y);

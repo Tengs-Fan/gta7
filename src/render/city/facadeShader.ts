@@ -41,6 +41,11 @@ const BUILDING_FOG = /* glsl */ `
     }
   #endif
   gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+  #ifdef GTA7_GLOW_THROUGH_FOG
+    // Light of its own (lit windows, floodlit crowns, beacons) carries through the haze: it keeps 60% of what the fog
+    // takes from it, so the towers' lights still draw the skyline from across the bay.
+    gl_FragColor.rgb += totalEmissiveRadiance * fogFactor * 0.6;
+  #endif
 #endif`;
 
 /** Adds the building fog to a shader (vertex world height varying, the uSkyline uniform, the fog chunk). */
@@ -622,7 +627,7 @@ export function shaderWindowFit(style: FacadeStyle, cellY0: number, roofY: numbe
 /**
  * Each style's night habits: `occ` scales the share of windows lit, `floors` is the share of floors lit or dark as a
  * whole (offices), `late` how fast its lights go out after the evening's peak (the share is multiplied by the
- * occupancy's fall from its peak to this power, times 0.6 to 1.5 by building: offices empty early, hotels stay up),
+ * occupancy's fall from its peak to this power, times 0.6 to 1.5 by building: offices empty first, hotels last),
  * `stair` the share of buildings with a stairwell lit all night, `tints` the cumulative shares of warm, warm white and
  * neutral rooms (the rest cool), `tv` whether some rooms flicker with a television.
  */
@@ -639,12 +644,12 @@ const HOMES = [0.42, 0.72, 0.88] as const;
 const WORK = [0.06, 0.22, 0.55] as const;
 
 export const FACADE_STYLE_NIGHT: Record<FacadeStyle, FacadeNight> = {
-  glassBlue: { occ: 0.8, floors: 0.5, late: 1.6, stair: 0, tints: WORK, tv: false },
-  glassTeal: { occ: 0.8, floors: 0.5, late: 1.6, stair: 0, tints: WORK, tv: false },
-  office: { occ: 0.85, floors: 0.5, late: 1.6, stair: 0.35, tints: WORK, tv: false },
-  brick: { occ: 1, floors: 0, late: 0.8, stair: 0.55, tints: HOMES, tv: true },
-  stucco: { occ: 1, floors: 0, late: 0.8, stair: 0.55, tints: HOMES, tv: true },
-  house: { occ: 1.05, floors: 0, late: 1, stair: 0, tints: HOMES, tv: true },
+  glassBlue: { occ: 0.85, floors: 0.5, late: 1, stair: 0, tints: WORK, tv: false },
+  glassTeal: { occ: 0.85, floors: 0.5, late: 1, stair: 0, tints: WORK, tv: false },
+  office: { occ: 0.85, floors: 0.5, late: 1, stair: 0.35, tints: WORK, tv: false },
+  brick: { occ: 1, floors: 0, late: 0.6, stair: 0.55, tints: HOMES, tv: true },
+  stucco: { occ: 1, floors: 0, late: 0.6, stair: 0.55, tints: HOMES, tv: true },
+  house: { occ: 1.05, floors: 0, late: 0.9, stair: 0, tints: HOMES, tv: true },
   warehouse: { occ: 0.35, floors: 0, late: 0.3, stair: 0, tints: [0.1, 0.3, 0.5], tv: false },
   hotel: { occ: 1.1, floors: 0, late: 0.4, stair: 0.6, tints: [0.3, 0.8, 0.92], tv: true },
 };
@@ -754,6 +759,7 @@ export function createFacadeMaterial(style: FacadeStyle, seed: number, night: Fa
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(fNW, 0.0)).xyz);')
       .replace('#include <emissivemap_fragment>', FACADE_NIGHT);
     patchBuildingFog(shader, bu);
+    shader.fragmentShader = '#define GTA7_GLOW_THROUGH_FOG\n' + shader.fragmentShader;
   };
   mat.customProgramCacheKey = () => FACADE_PROGRAM;
   return mat;
@@ -836,6 +842,7 @@ export function withTrimGlow<T extends THREE.Material>(mat: T, night: { value: n
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nflat varying float vTGlow;\nvarying float vTWorldY;\nuniform float uGlowNight;\nuniform float uGlowTime;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${TRIM_GLOW_GLSL}`);
+    shader.fragmentShader = '#define GTA7_GLOW_THROUGH_FOG\n' + shader.fragmentShader;
   };
   mat.customProgramCacheKey = () => `${prevKey()}|gta7-trim-glow`;
   return mat;
