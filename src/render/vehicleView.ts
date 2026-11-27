@@ -12,10 +12,12 @@ import { SHERIFF_COLOR, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind
 import { chaseOffset, CHASE_TARGET_Y } from './camera';
 import type { LampGlow } from './lightSprites';
 import { taxiSignTexture } from './textures';
-import { addPanel, addPrism, bendNormals, DentedGeometry, displace, GeoBuilder, leanRoomFor, spanAt, topAt, type DentLike, type Pt } from './vehicleGeometry';
+import { addPanel, addPrism, bendNormals, DentedGeometry, displace, GeoBuilder, LAMP_ID, leanRoomFor, spanAt, topAt, type DentLike, type FollowSurface, type Pt } from './vehicleGeometry';
+import { asFittings, LENS_AMBER, ownFittings, plateText, setLamp, setLensDetail, setPlate, shareFittings } from './vehicleLamps';
+import { TurnSignals } from './vehicleSignals';
 import { crackedGlassTexture, exteriorTextures, GLASS_TINT } from './vehicleTextures';
 import { alloyGeometry, EndRounding, exteriorGeometry, lensGeometry, lugTireGeometry, sculptBody, tailLamp, taperCabin, tireGeometry } from './vehicleDetails';
-import { carModel, type CarModel, type ModelLamp } from './vehicleModels';
+import { carModel, LENS_UV, type CarModel, type ModelLamp } from './vehicleModels';
 import type { Suspension } from './suspension';
 import { PART_LAYER, SHADOW_LAYER, type VehiclePartBatches } from './vehicleBatches';
 
@@ -65,6 +67,16 @@ const TAIL_OFF = 0.62;
 /** The off tail lens's glow: red with a touch of orange (dim pure red is too dark to read next to the white heads). */
 const TAIL_GLIMMER = new THREE.Color(0xff3a1a);
 const TAIL_LIT = new THREE.Color(0xff0000);
+const HEAD_LIT = new THREE.Color(0xfff2c8);
+/**
+ * The red segment of a near tail lens while braking: brighter than the whole lens's BRAKE_GLOW, as the segment is a
+ * part of the lens and must read in the sun.
+ */
+const BRAKE_LENS = 3.2;
+const REVERSE_GLOW = 4;
+/** An indicator's flash: amber (LENS_AMBER), bright enough to read by day. */
+const AMBER = new THREE.Color(...LENS_AMBER);
+const INDICATOR_GLOW = 2.6;
 
 /**
  * The head lens's emissive intensity at a `night` (sim/lamps.ts lampDarkness). Parked, wrecked or switched off it only
@@ -746,6 +758,110 @@ const MODEL_LENS_PROUD = 0.004;
 /** The one lamp lens shape every vehicle shares, scaled per lamp (its instances are drawn in one batch). */
 export const LAMP_LENS = lensGeometry();
 
+/** Where a lamp lens of a car stands: its LAMP_ID, the side it is on (+1 left, -1 right, 0 middle) and its transform. */
+interface LampPlace {
+  readonly id: number;
+  readonly role: 'head' | 'tail' | 'reverse';
+  readonly side: number;
+  readonly position: THREE.Vector3;
+  readonly quaternion: THREE.Quaternion;
+  readonly scale: THREE.Vector3;
+}
+
+/**
+ * The places of a kind's lamp lenses: on a procedural body, on its nose and tail (turned square to the rounded end where
+ * they sit); on an imported body, on its own lamps, square to each lamp's face and mostly sunk into it (its face stands
+ * MODEL_LENS_PROUD off the model's), with the made-up reverse lamp where the model has none.
+ */
+function lampPlaces(kind: VehicleKind, prof: Profile, round: EndRounding, lamp: LensSize, reverse: LensSize, model: CarModel | null): LampPlace[] {
+  const s = VEHICLE_SPECS[kind];
+  const out: LampPlace[] = [];
+  const ly = prof.lightY * s.height;
+  // Lenses stand just proud of the body's end faces (at +-length / 2), facing out of each end.
+  const front = s.length / 2 + 0.005;
+  const onEnd = (id: number, role: LampPlace['role'], side: number, x: number, y: number, rear: boolean, size: LensSize): void => {
+    const yaw = rear ? Math.PI - round.yaw(x, false) : round.yaw(x, true);
+    out.push({ id, role, side, position: round.apply(new THREE.Vector3(x, y, rear ? -front : front)), quaternion: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), scale: new THREE.Vector3(...size) });
+  };
+  const onLamp = (id: number, role: LampPlace['role'], side: number, l: ModelLamp): void => {
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(l.across, new THREE.Vector3().crossVectors(l.normal, l.across), l.normal));
+    out.push({ id, role, side, position: l.at.clone().addScaledVector(l.normal, MODEL_LENS_PROUD - MODEL_LENS_DEPTH / 2), quaternion: q, scale: new THREE.Vector3(l.size[0], l.size[1], MODEL_LENS_DEPTH) });
+  };
+  for (const side of [-1, 1]) {
+    const head = side > 0 ? LAMP_ID.headLeft : LAMP_ID.headRight;
+    const tail = side > 0 ? LAMP_ID.tailLeft : LAMP_ID.tailRight;
+    if (model) {
+      // (The model's lamps are listed left (+x) first.)
+      onLamp(head, 'head', side, model.head[side > 0 ? 0 : Math.min(1, model.head.length - 1)]!);
+      onLamp(tail, 'tail', side, model.tail[side > 0 ? 0 : Math.min(1, model.tail.length - 1)]!);
+    } else {
+      // (On the body's ends: a tractor's are its narrow hood and cab.)
+      const bodyHalf = (prof.bodyW ?? s.width) / 2;
+      onEnd(head, 'head', side, side * (bodyHalf - 0.32), ly, false, lamp);
+      const tl = tailLamp(kind, bodyHalf, ly);
+      onEnd(tail, 'tail', side, side * tl.x, tl.y, true, [tl.w, tl.h, lamp[2]]);
+    }
+  }
+  if (model) onLamp(LAMP_ID.reverse, 'reverse', 0, model.reverse);
+  else onEnd(LAMP_ID.reverse, 'reverse', 0, 0, ly - 0.05, true, reverse);
+  return out;
+}
+
+/**
+ * Lenses of the shared lens shape at `places`, as faces of a car's fittings: each vertex with its lamp's id and where
+ * it lies across the lens (from its inner edge to its outer one) and up it.
+ */
+function lensPieces(places: readonly LampPlace[]): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  const m = new THREE.Matrix4();
+  const axis = new THREE.Vector3();
+  for (const p of places) {
+    const g = LAMP_LENS.clone();
+    const local = g.getAttribute('position');
+    // Outer: towards the lamp's side of the car.
+    axis.set(1, 0, 0).applyQuaternion(p.quaternion);
+    const outer = (Math.sign(axis.x) || 1) * (p.side || 1);
+    const lamp = new Float32Array(local.count * 4);
+    for (let i = 0; i < local.count; i++) lamp.set([p.id, 0.5 + local.getX(i) * outer, 0.5 + local.getY(i), p.scale.x / p.scale.y], i * 4);
+    g.setAttribute('lamp', new THREE.BufferAttribute(lamp, 4));
+    const [cu, cv] = LENS_UV[p.id]!;
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(local.count * 2).map((_, k) => (k % 2 ? cv : cu)), 2));
+    g.applyMatrix4(m.compose(p.position, p.quaternion, p.scale));
+    out.push(g);
+  }
+  return out;
+}
+
+/**
+ * A car's near fittings with its lenses merged in (one draw): every vertex gets the `lamp` attribute (0 off the lenses),
+ * and the follow data (FollowSurface) is carried over, the lenses following the dents themselves.
+ */
+function withLenses(base: THREE.BufferGeometry, lenses: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const src = base.index ? base.toNonIndexed() : base;
+  const plain = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv'] as const) plain.setAttribute(name, src.getAttribute(name));
+  const n = src.getAttribute('position').count;
+  plain.setAttribute('lamp', new THREE.BufferAttribute(new Float32Array(n * 4), 4));
+  const pieces = [plain, ...lenses.map((l) => {
+    const g = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv', 'lamp'] as const) g.setAttribute(name, l.getAttribute(name));
+    return g;
+  })];
+  const out = mergeGeometries(pieces)!;
+  const follow = base.userData.follow as FollowSurface | undefined;
+  if (follow) {
+    const total = out.getAttribute('position').count;
+    const index = new Uint32Array(total * 3);
+    const weights = new Float32Array(total * 3);
+    index.set(follow.index);
+    weights.set(follow.weights);
+    out.userData.follow = { points: follow.points, index, weights } satisfies FollowSurface;
+  }
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
+}
+
 const assets = new Map<string, KindAssets>();
 
 function kindAssets(kind: VehicleKind, coarse = false): KindAssets {
@@ -872,10 +988,12 @@ function kindAssets(kind: VehicleKind, coarse = false): KindAssets {
     // (The rim's face out on the broad tyre's.)
     rearRim = alloyGeometry(rearR, kind).translate((REAR_TYRE_BROAD - 1) * TYRE_HALF, 0, 0);
   }
-  const exterior = coarse ? new THREE.BufferGeometry() : round.geometry(exteriorGeometry(kind, { ...prof, paneOut: BEVEL + GLASS_LIFT }), false);
+  const farExterior = coarse ? new THREE.BufferGeometry() : round.geometry(exteriorGeometry(kind, { ...prof, paneOut: BEVEL + GLASS_LIFT }), false);
   const lamp: LensSize = [0.36, kind === 'sports' ? 0.085 : 0.14, 0.05];
   const reverse: LensSize = [0.18, 0.08, 0.04];
-  a = { body, cabin, exterior, wheel, rim, rearWheel, rearRim, lamp, reverse, prof, round, farBody: body, farCabin: cabin, farExterior: exterior, model: null };
+  // The near fittings carry the lenses (the far version draws them through the part batches).
+  const exterior = coarse ? farExterior : withLenses(farExterior, lensPieces(lampPlaces(kind, prof, round, lamp, reverse, null)));
+  a = { body, cabin, exterior, wheel, rim, rearWheel, rearRim, lamp, reverse, prof, round, farBody: body, farCabin: cabin, farExterior, model: null };
   assets.set(key, a);
   return a;
 }
@@ -939,10 +1057,15 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean): KindAsset
     const [fb, , , rb] = m.cabin as [Pt, Pt, Pt, Pt];
     // (Split every 20 cm, so a deep dent in the nose or tail bends them with the paint: whole, a 40 cm dent in the
     // compact's tail pushed the paint in past its bulkhead, which stood through the crumpled tail.)
-    for (const z of [fb[0] - 0.02, rb[0] + 0.02]) bb.box(-half, m.bottom + 0.05, z - 0.02, half, m.beltY + 0.04, z + 0.02, DARK, 0, DENT_CELL);
+    // (Ahead of the tail lamps' lenses, whose faces reach into the compact's hatch: one through them hid them.)
+    let lampIn = -Infinity;
+    const lp = m.lens.getAttribute('position');
+    for (let i = 0; i < lp.count; i++) if (lp.getZ(i) < 0) lampIn = Math.max(lampIn, lp.getZ(i));
+    const rear = Math.max(rb[0] + 0.02, lampIn + 0.04);
+    for (const z of [fb[0] - 0.02, rear]) bb.box(-half, m.bottom + 0.05, z - 0.02, half, m.beltY + 0.04, z + 0.02, DARK, 0, DENT_CELL);
     // And the parcel shelf under the rear window, filled down to the floor pan, so no look passes under its foot.
     const rw = m.rearWindow;
-    if (rw && rw.z < rb[0] - 0.05) bb.box(-half, m.bottom + 0.05, rw.z - 0.03, half, rw.y - 0.01, rb[0], DARK, 0, DENT_CELL);
+    if (rw && rw.z < rb[0] - 0.05) bb.box(-half, m.bottom + 0.05, Math.max(rw.z - 0.03, lampIn + 0.02), half, rw.y - 0.01, rear, DARK, 0, DENT_CELL);
     const interior = bb.build();
     // The paint, the cabin's dark lining (seen through the windows) and the interior, in the body's one draw.
     // The lining last: a camera inside the body (pressed against a wall) leaves it out (hideLiningInside).
@@ -958,18 +1081,23 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean): KindAsset
   const wheel = coarse ? new THREE.CylinderGeometry(m.wheelR, m.wheelR, 0.26, 6) : tireGeometry(m.wheelR);
   if (coarse) wheel.rotateZ(Math.PI / 2);
   const rim = alloyGeometry(m.wheelR, kind);
+  const lamp: LensSize = [0.36, 0.14, 0.05];
+  const reverse: LensSize = [0.18, 0.08, 0.04];
+  const round = new EndRounding(kind, prof, ARCH_GAP, true);
+  // The near fittings carry the model's own lamp faces as its lenses (and the made-up reverse lamp's, where it has none).
+  const made = m.ownReverse ? [] : lensPieces(lampPlaces(kind, prof, round, lamp, reverse, m).filter((p) => p.role === 'reverse'));
   return {
     body,
     cabin: coarse ? m.farGlass : m.glass,
-    exterior: coarse ? new THREE.BufferGeometry() : m.trim,
+    exterior: coarse ? new THREE.BufferGeometry() : withLenses(m.trim, [m.lens, ...made]),
     wheel,
     rim,
     rearWheel: wheel,
     rearRim: rim,
-    lamp: [0.36, 0.14, 0.05],
-    reverse: [0.18, 0.08, 0.04],
+    lamp,
+    reverse,
     prof,
-    round: new EndRounding(kind, prof, ARCH_GAP, true),
+    round,
     farBody: m.farPaint,
     farCabin: m.farGlass,
     farExterior: m.farTrim,
@@ -1122,13 +1250,15 @@ const tireMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8
 tireMat.name = 'vehicle-tyre';
 const rimMat = new THREE.MeshStandardMaterial({ color: 0xc4c6c8, roughness: 0.24, metalness: 0.92, vertexColors: true });
 const exteriorMaps = exteriorTextures();
-const exteriorMat = new THREE.MeshStandardMaterial({ map: exteriorMaps.color, roughnessMap: exteriorMaps.surface, metalnessMap: exteriorMaps.surface, roughness: 1, metalness: 1 });
+/** The fittings (vehicleLamps): each car draws its own copy (its plate and lamps); this one stands for them in shared draws. */
+const exteriorMat = asFittings(new THREE.MeshStandardMaterial({ map: exteriorMaps.color, roughnessMap: exteriorMaps.surface, metalnessMap: exteriorMaps.surface, roughness: 1, metalness: 1 }));
+exteriorMat.name = 'vehicle-fittings';
 /**
  * The fittings of a car drawn as the far version (in the part batches, or a dented one's own): pulled towards the camera
  * by a polygon offset, which keeps shut lines and sills laid a few millimetres off the paint clear of it at any
  * distance (the depth buffer's step is 2 mm at 100 m and 8 mm at 200 m), and as close to it up close as the near ones.
  */
-const farFittingsMat = exteriorMat.clone();
+const farFittingsMat = asFittings(exteriorMat.clone());
 farFittingsMat.name = 'vehicle-far-fittings';
 farFittingsMat.polygonOffset = true;
 farFittingsMat.polygonOffsetFactor = -1;
@@ -1304,8 +1434,19 @@ export function fadeMaterial(m: THREE.Material): THREE.Material {
   // clone() drops shader patches (the glass's Fresnel): the fade copy keeps them, on the same program family.
   c.onBeforeCompile = m.onBeforeCompile;
   c.customProgramCacheKey = m.customProgramCacheKey;
+  // (A car's fittings copy keeps its plate and lamps.)
+  shareFittings(m, c);
   if (!m.transparent) c.alphaHash = true;
   return c;
+}
+
+/** Whether the cars are drawn in High's detail (setVehicleDetail). */
+let richDetail = false;
+
+/** The tier's detail for the cars: High's lenses with depth and its other near detail, or Medium's and Low's. */
+export function setVehicleDetail(high: boolean): void {
+  richDetail = high;
+  setLensDetail(high);
 }
 
 /** While set, batched parts skip three's per-frame world-matrix update: drawParts places their instances itself. */
@@ -1373,7 +1514,7 @@ export class VehicleView {
   /** `r`: its radius, which it spins by. */
   private readonly wheels: Array<{ pivot: THREE.Group; tire: THREE.Mesh; rim: THREE.Mesh; front: boolean; base: THREE.Vector3; flat: number; r: number }> = [];
   /** Head, tail and reverse lamps with their working material (smashed and burnt ones swap theirs out) and place. */
-  private readonly lamps: Array<{ mesh: THREE.Mesh; mat: THREE.Material; broken: boolean; base: THREE.Vector3; head: boolean; role: 'head' | 'tail' | 'reverse' }> = [];
+  private readonly lamps: Array<{ mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; broken: boolean; base: THREE.Vector3; head: boolean; role: 'head' | 'tail' | 'reverse'; id: number; side: number }> = [];
   /** Separate parts on the body (lamps, roof gear) and where they sit undamaged: dents carry them along. */
   private readonly attached: Array<{ obj: THREE.Object3D; base: THREE.Vector3 }> = [];
   /** Livery and roof gear that char with a wreck (police stripe, light bar, taxi sign), with what they wear intact. */
@@ -1384,6 +1525,12 @@ export class VehicleView {
   private readonly headMat = new THREE.MeshStandardMaterial({ color: 0xa9b1b8, emissive: 0xfff2c8, emissiveIntensity: 0, roughness: 0.5, metalness: 0.2 });
   private readonly tailMat = new THREE.MeshStandardMaterial({ color: 0x9a0c0c, emissive: 0xff0000, emissiveIntensity: 0, roughness: 0.16, metalness: 0.2 });
   private readonly reverseMat = new THREE.MeshStandardMaterial({ color: 0xa8acae, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.14, metalness: 0.45 });
+  /** This car's fittings material (vehicleLamps): its plate's characters and what its lenses show. */
+  private readonly fittings = ownFittings(exteriorMat);
+  /** The lamp meshes among lensParts (drawn in the batches only while the fittings are not drawn: far). */
+  private readonly lampMeshes = new Set<THREE.Object3D>();
+  /** Its turn signals and hazards. */
+  readonly signals = new TurnSignals();
   private sirenRed: THREE.MeshStandardMaterial | null = null;
   private sirenBlue: THREE.MeshStandardMaterial | null = null;
   private sirenLenses: { red: THREE.Mesh; blue: THREE.Mesh } | null = null;
@@ -1442,7 +1589,7 @@ export class VehicleView {
     this.body = new THREE.Mesh(a.body, bodyMaterial(0xffffff));
     if (a.model) hideLiningInside(this.body);
     this.cabin = new THREE.Mesh(a.cabin, glassMat);
-    this.exterior = new THREE.Mesh(a.exterior, exteriorMat);
+    this.exterior = new THREE.Mesh(a.exterior, this.fittings);
     this.exterior.name = 'exterior';
     this.exterior.receiveShadow = true;
     this.body.name = 'body';
@@ -1485,60 +1632,24 @@ export class VehicleView {
     this.room = leanRoom(kind);
     this.noseRoom = Math.max(NOSE_DROP, a.prof.body[0]![1] - BEVEL - NOSE_CLEAR) / (s.length / 2);
     this.leanAxis = new THREE.Vector3(0, 2 * a.prof.wheelR, 0);
-    // Lenses stand just proud of the body's end faces (at +-length / 2), facing out of each end.
-    const ly = a.prof.lightY * s.height;
-    const front = s.length / 2 + 0.005;
-    const lens = (size: LensSize, mat: THREE.Material, rear: boolean): THREE.Mesh => {
+    // The lamp lenses' places (the near version draws them in its fittings; these meshes stand for them in the part
+    // batches, in the light glows and in tests). Each has a material of its own: its colour, glow and finish go into the
+    // lens batch per instance, and a side's indicator lights its lenses amber there.
+    const lensMat = { head: this.headMat, tail: this.tailMat, reverse: this.reverseMat } as const;
+    for (const place of lampPlaces(kind, a.prof, a.round, a.lamp, a.reverse, a.model)) {
+      const mat = lensMat[place.role].clone();
       const m = new THREE.Mesh(LAMP_LENS, mat);
-      m.scale.set(...size);
-      if (rear) m.rotation.y = Math.PI;
+      m.position.copy(place.position);
+      m.quaternion.copy(place.quaternion);
+      m.scale.copy(place.scale);
       m.name = 'lamp';
-      return m;
-    };
-    // On the rounded nose and tail (EndRounding), turned square to the face where they sit.
-    const onEnd = (m: THREE.Mesh, x: number, y: number, rear: boolean): void => {
-      m.position.copy(a.round.apply(new THREE.Vector3(x, y, rear ? -front : front)));
-      m.rotation.y = rear ? Math.PI - a.round.yaw(x, false) : a.round.yaw(x, true);
-    };
-    // An imported body's lenses sit on its own lamps, square to each lamp's face and a little proud of it.
-    const onLamp = (l: ModelLamp, mat: THREE.Material): THREE.Mesh => {
-      const m = new THREE.Mesh(LAMP_LENS, mat);
-      m.scale.set(l.size[0], l.size[1], MODEL_LENS_DEPTH);
-      m.quaternion.setFromRotationMatrix(this.partTmp.makeBasis(l.across, this.leanTmp.crossVectors(l.normal, l.across), l.normal));
-      // Mostly sunk into the lamp it covers: its face stands MODEL_LENS_PROUD off the model's.
-      m.position.copy(l.at).addScaledVector(l.normal, MODEL_LENS_PROUD - MODEL_LENS_DEPTH / 2);
-      m.name = 'lamp';
-      return m;
-    };
-    const model = a.model;
-    for (const side of [-1, 1]) {
-      let h: THREE.Mesh;
-      let t: THREE.Mesh;
-      if (model) {
-        // (The model's lamps are listed left (+x) first.)
-        h = onLamp(model.head[side > 0 ? 0 : Math.min(1, model.head.length - 1)]!, this.headMat);
-        t = onLamp(model.tail[side > 0 ? 0 : Math.min(1, model.tail.length - 1)]!, this.tailMat);
-      } else {
-        // (On the body's ends: a tractor's are its narrow hood and cab.)
-        const bodyHalf = (a.prof.bodyW ?? s.width) / 2;
-        h = lens(a.lamp, this.headMat, false);
-        onEnd(h, side * (bodyHalf - 0.32), ly, false);
-        const tl = tailLamp(kind, bodyHalf, ly);
-        t = lens([tl.w, tl.h, a.lamp[2]], this.tailMat, true);
-        onEnd(t, side * tl.x, tl.y, true);
-      }
-      this.group.add(h, t);
-      this.lamps.push({ mesh: h, mat: this.headMat, broken: false, base: h.position.clone(), head: true, role: 'head' }, { mesh: t, mat: this.tailMat, broken: false, base: t.position.clone(), head: false, role: 'tail' });
+      this.group.add(m);
+      this.lamps.push({ mesh: m, mat, broken: false, base: m.position.clone(), head: place.role === 'head', role: place.role, id: place.id, side: place.side });
     }
-    let rev: THREE.Mesh;
-    if (model) rev = onLamp(model.reverse, this.reverseMat);
-    else {
-      rev = lens(a.reverse, this.reverseMat, true);
-      onEnd(rev, 0, ly - 0.05, true);
-    }
-    this.group.add(rev);
-    this.lamps.push({ mesh: rev, mat: this.reverseMat, broken: false, base: rev.position.clone(), head: false, role: 'reverse' });
+    this.fittings.polygonOffsetFactor = farFittingsMat.polygonOffsetFactor;
+    this.fittings.polygonOffsetUnits = farFittingsMat.polygonOffsetUnits;
     for (const l of this.lamps) {
+      this.lampMeshes.add(l.mesh);
       this.attached.push({ obj: l.mesh, base: l.base });
       markPart(l.mesh);
       this.lensParts.push(l.mesh);
@@ -1649,6 +1760,8 @@ export class VehicleView {
     this.wreckRoll = (Math.imul(v.id, 0x9e3779b1) >>> 16) & 1 ? WRECK_ROLL : -WRECK_ROLL;
     this.vehicle = v;
     this.lit = { lights: false, siren: null };
+    this.signals.reset();
+    setPlate(this.fittings, plateText(v.id));
     this.group.visible = true;
     // Taken as it is at the first sync (not faded in).
     this.underLevel = -1;
@@ -1791,7 +1904,11 @@ export class VehicleView {
     this.exterior.visible = near || bent;
     this.exterior.userData.contactShadow = near ? undefined : false;
     // (A fading view keeps the fade copy it wears.)
-    if (!this.fadeState) this.exterior.material = this.burnt ? burntMat : bent ? farFittingsMat : exteriorMat;
+    if (!this.fadeState) {
+      this.exterior.material = this.burnt ? burntMat : this.fittings;
+      // (Drawn at a far car's distance, its fittings take the far ones' polygon offset.)
+      this.fittings.polygonOffset = bent;
+    }
     this.cabin.visible = near && !this.burnt;
     this.shadowCaster.visible = near;
     this.syncShadow();
@@ -1855,9 +1972,9 @@ export class VehicleView {
       }
       if (!this.burnt) batches.add(a.farCabin, this.cabin.material as THREE.Material, m, {}, undefined, fade);
       if (!this.exterior.visible) {
-        // The near fittings on a far car near the eye (the drive-in's), the far ones otherwise.
+        // The near fittings on a far car near the eye (the drive-in's) on High, the far ones otherwise.
         const eye = batches.eye;
-        const close = eye !== null && (m.elements[12]! - eye.x) ** 2 + (m.elements[14]! - eye.z) ** 2 < NEAR_TRIM_RANGE * NEAR_TRIM_RANGE;
+        const close = richDetail && eye !== null && (m.elements[12]! - eye.x) ** 2 + (m.elements[14]! - eye.z) ** 2 < NEAR_TRIM_RANGE * NEAR_TRIM_RANGE;
         batches.add(close ? a.exterior : a.farExterior, this.burnt ? burntMat : farFittingsMat, m, FAR_FITTINGS, undefined, fade);
       }
       if (this.stripe && !this.stripe.mesh.visible) batches.add(stripeGeometry(this.kind), this.stripe.mesh.material as THREE.Material, m, {}, undefined, fade);
@@ -1868,8 +1985,10 @@ export class VehicleView {
       const g = (p.geometry as THREE.BoxGeometry).parameters;
       batches.addBox(p.material as THREE.Material, this.partTmp.multiplyMatrices(m, p.matrix), g.width, g.height, g.depth, fade);
     }
+    // (While the car draws its own fittings, its lenses are in them.)
+    const lensesOwn = this.exterior.visible;
     for (const p of this.lensParts) {
-      if (!p.visible) continue;
+      if (!p.visible || (lensesOwn && this.lampMeshes.has(p))) continue;
       p.updateMatrix();
       batches.addShaped(p.geometry, p.material as THREE.Material, this.partTmp.multiplyMatrices(m, p.matrix), fade);
     }
@@ -2172,10 +2291,28 @@ export class VehicleView {
     const powered = lampsPowered(v);
     const lightsOn = lampsLit(v, night);
     // Unlit lenses only glimmer after dark (none by day, so a parked car's lamps are not lit at noon).
-    this.headMat.emissiveIntensity = headGlow(v, night);
-    this.tailMat.emissiveIntensity = v.destroyed ? 0 : v.braking ? BRAKE_GLOW : lightsOn ? TAIL_RUNNING : TAIL_OFF * night;
-    this.tailMat.emissive.copy(v.braking || lightsOn ? TAIL_LIT : TAIL_GLIMMER);
-    this.reverseMat.emissiveIntensity = v.reversing && v.driver ? 4 : 0;
+    const head = headGlow(v, night);
+    const red = v.destroyed ? 0 : v.braking ? BRAKE_GLOW : lightsOn ? TAIL_RUNNING : TAIL_OFF * night;
+    const reverse = v.reversing && v.driver ? REVERSE_GLOW : 0;
+    this.signals.update(v, dt, time);
+    for (const l of this.lamps) {
+      // A side's indicators (the signal's -1 is the car's left, +x: side 1).
+      const ind = l.side !== 0 && !v.destroyed && this.signals.lit(l.side > 0 ? -1 : 1, time) ? INDICATOR_GLOW : 0;
+      const m = l.mat;
+      // The lens batch (the far version) lights a signalling lamp's whole lens amber.
+      if (l.role === 'head') {
+        m.emissive.copy(ind ? AMBER : HEAD_LIT);
+        m.emissiveIntensity = ind || head;
+        setLamp(this.fittings, l.id, head, 0, ind, l.broken);
+      } else if (l.role === 'tail') {
+        m.emissive.copy(ind ? AMBER : v.braking || lightsOn ? TAIL_LIT : TAIL_GLIMMER);
+        m.emissiveIntensity = ind || red;
+        setLamp(this.fittings, l.id, v.braking ? BRAKE_LENS : red, reverse, ind, l.broken);
+      } else {
+        m.emissiveIntensity = reverse;
+        setLamp(this.fittings, l.id, reverse, 0, 0, l.broken);
+      }
+    }
     // A tractor's beacon turns once a second while its engine runs: a flash as its lamp sweeps past.
     if (this.beacon) this.beacon.emissiveIntensity = powered ? 0.4 + 3 * Math.max(0, Math.sin(time * Math.PI * 2)) ** 4 : 0;
     this.lit.lights = lightsOn;

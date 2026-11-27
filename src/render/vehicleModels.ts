@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { assets } from './assets';
-import { leanRoomFor, type FollowSurface, type Pt } from './vehicleGeometry';
+import { LAMP_ID, leanRoomFor, type FollowSurface, type Pt } from './vehicleGeometry';
 
 /** What each triangle of a model becomes. */
 type Part = 'paint' | 'livery' | 'dark' | 'metal' | 'plate' | 'glass' | 'head' | 'tail' | 'drop';
@@ -121,6 +121,13 @@ export interface CarModel {
   readonly farPaint: THREE.BufferGeometry;
   readonly farTrim: THREE.BufferGeometry;
   readonly farGlass: THREE.BufferGeometry;
+  /**
+   * The lamps' lenses, the model's own lamp faces 3 mm proud of where they were (with walls back to them), with the
+   * `lamp` attribute (LAMP_ID, across, up) the fittings' material lights them by; drawn near, in the fittings' draw.
+   */
+  readonly lens: THREE.BufferGeometry;
+  /** Whether the reverse lamp is the model's own white lamp (in `lens`), or one the view makes up. */
+  readonly ownReverse: boolean;
   /** Lamps: left (+x) then right, and one reverse lamp. */
   readonly head: readonly ModelLamp[];
   readonly tail: readonly ModelLamp[];
@@ -986,6 +993,132 @@ interface KitFrame {
   readonly rearWindow: { readonly z: number; readonly y: number } | null;
   /** The mirrors' housings (placeMirrors): their glass goes on their backs. */
   readonly mirrors: readonly Mirror[];
+  /** Each lamp's own faces (a bezel goes round them). */
+  readonly lamps: readonly LampFaces[];
+}
+
+/** A lamp of the model: its faces, its frame and the id its lens is lit by. */
+interface LampFaces {
+  readonly id: number;
+  readonly lamp: ModelLamp;
+  readonly tris: readonly Tri[];
+  /** The bezel's finish: satin round the head lamps, dark round the rest. */
+  readonly cell: Cell;
+}
+
+/** How far a lens's face stands off the model's lamp face, and a bezel's width round it (m). */
+const LENS_PROUD = 0.003;
+const BEZEL = 0.016;
+
+/** Atlas texture coordinates of each lens's colour in the fittings atlas (for the software tier's plain stand-ins). */
+export const LENS_UV: Readonly<Record<number, readonly [number, number]>> = {
+  [LAMP_ID.headLeft]: [0.578, 0.922],
+  [LAMP_ID.headRight]: [0.578, 0.922],
+  [LAMP_ID.tailLeft]: [0.922, 0.922],
+  [LAMP_ID.tailRight]: [0.922, 0.922],
+  [LAMP_ID.reverse]: [0.922, 0.578],
+  [LAMP_ID.sideLeft]: [0.578, 0.578],
+  [LAMP_ID.sideRight]: [0.578, 0.578],
+};
+
+/** The model's lamps by side and end: head lamps, tail lamps and its own white rear lamps, each with its id. */
+function lampFaces(tris: readonly Tri[], head: readonly ModelLamp[], tail: readonly ModelLamp[], white: readonly ModelLamp[]): LampFaces[] {
+  const out: LampFaces[] = [];
+  const group = (part: Part, front: boolean, lamps: readonly ModelLamp[], ids: readonly [number, number], cell: Cell): void => {
+    for (const side of [1, -1]) {
+      const own = tris.filter((t) => {
+        if (t.part !== part) return false;
+        const cx = (t.p[0].x + t.p[1].x + t.p[2].x) / 3;
+        const cz = (t.p[0].z + t.p[1].z + t.p[2].z) / 3;
+        return cx * side >= 0 && cz > 0 === front;
+      });
+      const lamp = lamps.find((l) => l.at.x * side >= 0);
+      if (own.length > 0 && lamp) out.push({ id: side > 0 ? ids[0] : ids[1], lamp, tris: own, cell });
+    }
+  };
+  group('head', true, head, [LAMP_ID.headLeft, LAMP_ID.headRight], 'metal');
+  group('tail', false, tail, [LAMP_ID.tailLeft, LAMP_ID.tailRight], 'dark');
+  group('head', false, white, [LAMP_ID.reverse, LAMP_ID.reverse], 'dark');
+  return out;
+}
+
+/** A lamp's frame: where a point lies across it from its inner edge to its outer one, and up it (0..1). */
+function lampCoords(l: ModelLamp): (p: THREE.Vector3) => [number, number] {
+  const up = new THREE.Vector3().crossVectors(l.normal, l.across);
+  // Outer: towards the flank.
+  const flip = l.across.x * Math.sign(l.at.x || 1) < 0;
+  const d = new THREE.Vector3();
+  return (p) => {
+    d.subVectors(p, l.at);
+    const u = THREE.MathUtils.clamp(d.dot(l.across) / l.size[0] + 0.5, 0, 1);
+    return [flip ? 1 - u : u, THREE.MathUtils.clamp(d.dot(up) / l.size[1] + 0.5, 0, 1)];
+  };
+}
+
+/** The open edges of a set of triangles (used by one of them), each in its triangle's winding. */
+function openEdges(tris: readonly Tri[]): Array<[THREE.Vector3, THREE.Vector3]> {
+  const key = (p: THREE.Vector3): string => `${Math.round(p.x * 1e4)},${Math.round(p.y * 1e4)},${Math.round(p.z * 1e4)}`;
+  const uses = new Map<string, { a: THREE.Vector3; b: THREE.Vector3; n: number }>();
+  for (const t of tris) {
+    for (let k = 0; k < 3; k++) {
+      const a = t.p[k]!;
+      const b = t.p[(k + 1) % 3]!;
+      const ka = key(a);
+      const kb = key(b);
+      const e = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+      const u = uses.get(e);
+      if (u) u.n++;
+      else uses.set(e, { a, b, n: 1 });
+    }
+  }
+  return [...uses.values()].filter((u) => u.n === 1).map((u) => [u.a, u.b]);
+}
+
+/**
+ * The lenses of a model's lamps: each lamp's own faces moved LENS_PROUD out along its normal, with walls from their
+ * open edges back to the model's surface, every vertex carrying its lamp's id and place across and up it.
+ */
+function lensGeometry(lamps: readonly LampFaces[]): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const lamp: number[] = [];
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  for (const g of lamps) {
+    const at = lampCoords(g.lamp);
+    const lift = g.lamp.normal.clone().multiplyScalar(LENS_PROUD);
+    const [cu, cv] = LENS_UV[g.id]!;
+    const emit = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3): void => {
+      n.crossVectors(ab.subVectors(b, a), ac.subVectors(c, a));
+      if (n.lengthSq() < 1e-14) return;
+      n.normalize();
+      for (const p of [a, b, c]) {
+        pos.push(p.x, p.y, p.z);
+        nor.push(n.x, n.y, n.z);
+        uv.push(cu, cv);
+        const [u, v] = at(p);
+        // (Its width over its height: the patterns are drawn round on it.)
+        lamp.push(g.id, u, v, g.lamp.size[0] / g.lamp.size[1]);
+      }
+    };
+    for (const t of g.tris) emit(t.p[0].clone().add(lift), t.p[1].clone().add(lift), t.p[2].clone().add(lift));
+    for (const [a, b] of openEdges(g.tris)) {
+      const a1 = a.clone().add(lift);
+      const b1 = b.clone().add(lift);
+      emit(a, b, b1);
+      emit(a, b1, a1);
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  out.setAttribute('lamp', new THREE.Float32BufferAttribute(lamp, 4));
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
 }
 
 /** A door mirror: which side, the housing's box (vehicle frame) and where its arm meets the door (|x|). */
@@ -1334,17 +1467,34 @@ function modelDetail(kind: VehicleKind, kit: Kit, tris: readonly Tri[], f: KitFr
   // wall, and the line ran on into the wheel well.)
   const onFlank = (h: Hit | null): h is Hit => PAINTED(h) && Math.abs(h.normal.x) > 0.5;
   for (const side of [-1, 1]) for (const z of edges) lineAcross(fromSide(side), z, low + 0.14, f.beltY - 0.02, SHUT, SHUT_LIFT, onFlank);
-  // A housing round every lamp, standing a little prouder than its lens: satin round the head lamps, dark round the tail.
-  for (const [l, cell] of [...f.head.map((l) => [l, 'metal'] as const), ...f.tail.map((l) => [l, 'dark'] as const)]) {
-    const upv = new THREE.Vector3().crossVectors(l.normal, l.across);
-    // (Its rays run along the lamp's normal, off the axes: cast at the faces round the lamp only.)
-    const round = surfaceCast(tris, (t) => t.p.some((p) => p.distanceTo(l.at) < Math.max(l.size[0], l.size[1]) + 0.3));
-    const at = (u: number, v: number): Hit | null => round(l.at.clone().addScaledVector(l.across, u).addScaledVector(upv, v).addScaledVector(l.normal, 0.5), l.normal.clone().negate());
-    const w = l.size[0] / 2 + 0.018;
-    const h = l.size[1] / 2 + 0.018;
-    // (Clear of the lens's rectangle: the housing stands prouder than the lens face, and over its rim hid 5 % of it.)
-    const offLens = (p: THREE.Vector3): boolean => onLens(l, p) || (keepClear?.(p) ?? false);
-    kit.patch(steps(-h, h, 0.012).map((v) => steps(-w, w, 0.02).map((u) => at(u, v))), 0.007, cell, false, 0, offLens);
+  // A bezel round every lamp's lens, following its outline: from the lens's rim (6 mm proud) out over the paint to 4 mm
+  // off it, satin round the head lamps, dark round the rest. (A housing patched over the paint round the lamp on the
+  // kit's grid ran in steps round a slanted lamp, which with a rectangular lens over it read as a torn white shape.)
+  for (const g of f.lamps) {
+    const n = g.lamp.normal;
+    const round = surfaceCast(tris, (t) => t.part !== 'head' && t.part !== 'tail' && t.p.some((p) => p.distanceTo(g.lamp.at) < Math.max(g.lamp.size[0], g.lamp.size[1]) + 0.3));
+    const edges = openEdges(g.tris);
+    // Each open vertex's outward direction in the lamp's plane: the mean of its edges' (their right, seen from outside).
+    const key = (p: THREE.Vector3): string => `${Math.round(p.x * 1e4)},${Math.round(p.y * 1e4)},${Math.round(p.z * 1e4)}`;
+    const outward = new Map<string, THREE.Vector3>();
+    for (const [a, b] of edges) {
+      const o = new THREE.Vector3().subVectors(b, a).cross(n).normalize();
+      for (const p of [a, b]) {
+        const k = key(p);
+        const v = outward.get(k);
+        if (v) v.add(o);
+        else outward.set(k, o.clone());
+      }
+    }
+    const rim = (p: THREE.Vector3): THREE.Vector3 => p.clone().addScaledVector(n, LENS_PROUD + 0.003);
+    const outer = (p: THREE.Vector3): THREE.Vector3 => {
+      const o = outward.get(key(p))!;
+      const l = o.length();
+      const q = p.clone().addScaledVector(o, l > 1e-6 ? BEZEL / Math.max(0.5, l / 2) / l : 0);
+      const h = round(q.clone().addScaledVector(n, 0.3), n.clone().negate());
+      return h && h.at.distanceTo(q) < 0.05 ? h.at.addScaledVector(h.normal, 0.004) : q.addScaledVector(n, 0.004);
+    };
+    for (const [a, b] of edges) kit.quad(rim(a), rim(b), outer(b), outer(a), n, g.cell);
   }
   // Drip rails along the roof's edges, where it turns down to the side glass.
   const zMid = (ft + rt) / 2;
@@ -1683,7 +1833,8 @@ function buildModel(kind: VehicleKind, spec: ModelSpec, scene: THREE.Object3D, s
     }
   }
   const wheelX = (front ? Math.abs(front[0] - cx) : s.width / 2 - 0.15) * sx;
-  const frame: KitFrame = { head, tail, reverse, ownReverse: white.length > 0, plates, low, half, hw: s.width / 2, wheelR: wheelRadius * sy, beltY: yLo, doors: doorEdges(glassPts, cabinHalf, yLo, fb, rb, spec.doors), cabinZ: [fb, ft, rt, rb], roofTopY, rearWindow: Number.isFinite(rwZ) ? { z: rwZ, y: rwY } : null, mirrors };
+  const lamps = lampFaces(tris, head, tail, white);
+  const frame: KitFrame = { head, tail, reverse, ownReverse: white.length > 0, plates, low, half, hw: s.width / 2, wheelR: wheelRadius * sy, beltY: yLo, doors: doorEdges(glassPts, cabinHalf, yLo, fb, rb, spec.doors), cabinZ: [fb, ft, rt, rb], roofTopY, rearWindow: Number.isFinite(rwZ) ? { z: rwZ, y: rwY } : null, mirrors, lamps };
   const kit = modelKit(kind, tris, frame);
   modelDetail(kind, kit, tris, frame);
   const nearKit = kit.build(false);
@@ -1696,6 +1847,8 @@ function buildModel(kind: VehicleKind, spec: ModelSpec, scene: THREE.Object3D, s
     paint: withMirrors(make(fine, ['paint'], 'paint'), mirrors),
     livery: hasLivery ? make(fine, ['livery'], 'paint') : null,
     trim: trimKit,
+    lens: lensGeometry(lamps),
+    ownReverse: white.length > 0,
     glass: make(fine, ['glass'], 'glass'),
     // Everything from under the beltline up, along the whole car: through the windows a look reaches the bonnet's and
     // the boot lid's insides too.

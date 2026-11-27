@@ -27,6 +27,12 @@ export function exteriorTextures(): { color: THREE.Texture; surface: THREE.Textu
     mat.fillStyle = `rgb(255,${Math.round(cell.roughness * 255)},${Math.round(cell.metalness * 255)})`;
     mat.fillRect(x, y, 256, 256);
   }
+  // The lenses' colours in the mirror cell's corners (vehicleModels LENS_UV), clear of its middle where the mirrors
+  // sample it: what the software tier's plain stand-ins show of a lens (the hardware tiers shade lenses themselves).
+  for (const [x, y, color] of [[296, 40, '#c9d0d6'], [472, 40, '#9a0c0c'], [296, 216, '#d9862a'], [472, 216, '#e8eaec']] as const) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x - 20, y - 20, 40, 40);
+  }
   // Registration enamel; even at the chase-camera distance the dark type and warm inset give the car scale.
   ctx.strokeStyle = '#34454a';
   ctx.lineWidth = 5;

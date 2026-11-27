@@ -531,6 +531,13 @@ export function leanRoomFor(kind: VehicleKind, wheelR: number): number {
   return LEAN_ARCH_ROOM * (wheelR / LEAN_WHEEL_R) * Math.max(s.pitchGain, s.rollGain);
 }
 
+/**
+ * What a lamp lens drawn in a car's fittings is (its vertices' `lamp` attribute: id, then across from its inner edge
+ * to its outer one and up it, 0..1). 0 is no lamp.
+ */
+export const LAMP_ID = { headLeft: 1, headRight: 2, tailLeft: 3, tailRight: 4, reverse: 5, sideLeft: 6, sideRight: 7 } as const;
+export const LAMP_IDS = 8;
+
 export interface DentLike {
   lx: number;
   ly: number;

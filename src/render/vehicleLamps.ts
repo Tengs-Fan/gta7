@@ -1,0 +1,287 @@
+// The cars' fittings material: the fittings atlas (rubber, satin metal, plates, mirrors) with each car's own number
+// plate characters and its lamps' lenses drawn in the same draw. A car's lenses are faces of its fittings carrying a
+// `lamp` attribute (LAMP_ID, across, up, aspect); each car's material copy holds what its lamps show (lit, braking,
+// signalling, smashed) and its plate's characters as uniforms, on one program shared by every car.
+//
+// On High (lampDetail 1) a lens shows what lies behind its glass: a head lamp's two reflector bowls with a projector in
+// each and an amber indicator at its outer end, a tail lamp's red, amber and white segments behind ribbed glass, seen
+// with parallax as the eye moves (each pattern sits 1.5 to 2.5 cm behind the lens). On Medium and Low the same segments
+// are flat.
+
+import * as THREE from 'three';
+import { LAMP_IDS } from './vehicleGeometry';
+
+/** What a car's fittings material shows of it: four numbers per lamp id (see setLamp), and its plate's glyphs. */
+interface ExteriorUniforms {
+  lampState: { value: Float32Array };
+  plateGlyph: { value: Float32Array };
+}
+
+const uniforms = new WeakMap<THREE.Material, ExteriorUniforms>();
+
+/** Shared by every car's copy: the lens detail of the tier (1 on High) and the plate glyph atlas. */
+const lampDetail = { value: 0 };
+
+/** The plate characters' glyphs: 0-9 then A-Z, six to a row. */
+export const PLATE_GLYPHS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+/** Letters a plate draws its letters from: no vowels, so no plate spells a word. */
+const PLATE_LETTERS = 'BCDFGHJKLMNPRSTVWXZ';
+
+/**
+ * The plate characters of vehicle `id`: a digit, two letters, a space and three digits ("7KX 284"), from a hash of the
+ * id, so every client draws the same plate on the same car.
+ */
+export function plateText(id: number): string {
+  let h = Math.imul(id ^ 0x5bd1e995, 0x9e3779b1) >>> 0;
+  const next = (n: number): number => {
+    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+    h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
+    return (h >>> 8) % n;
+  };
+  const d = (): string => String(1 + next(9));
+  const l = (): string => PLATE_LETTERS[next(PLATE_LETTERS.length)]!;
+  return `${d()}${l()}${l()} ${String(next(10))}${String(next(10))}${String(next(10))}`;
+}
+
+let font: THREE.Texture | null = null;
+
+/** The glyph atlas: 36 bold characters, white on black, in a 6 x 6 grid (ink is its red channel). */
+function plateFont(): THREE.Texture {
+  if (font) return font;
+  const size = 384;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 54px monospace';
+    for (let i = 0; i < PLATE_GLYPHS.length; i++) ctx.fillText(PLATE_GLYPHS[i]!, (i % 6) * 64 + 32, Math.floor(i / 6) * 64 + 35);
+  }
+  font = new THREE.CanvasTexture(c);
+  font.anisotropy = 4;
+  return font;
+}
+
+/**
+ * The plate's character band in the fittings atlas (u0, v0, width, height): where the atlas's own "SA 86" stands, which
+ * the shader paints over with the car's own characters (the software tier's stand-ins keep the atlas's).
+ */
+const PLATE_BAND = [0.045, 0.668, 0.41, 0.122] as const;
+/** Plate enamel and ink (linear). */
+const PLATE_BG = [0.879, 0.823, 0.651] as const;
+const PLATE_INK = [0.009, 0.027, 0.042] as const;
+
+const v3 = (c: readonly number[]): string => `vec3( ${c.map((x) => x.toFixed(4)).join(', ')} )`;
+
+/**
+ * Lens colours: lit white (a head lamp's warm white), red (pure: ACES spreads any green in a lamp this bright into an
+ * orange core), amber, and the reverse lamp's white; and their glass unlit.
+ */
+export const LENS_AMBER = [1, 0.34, 0.02] as const;
+
+function patch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
+  const u = uniformsOf(this);
+  shader.uniforms.lampState = u.lampState;
+  shader.uniforms.plateGlyph = u.plateGlyph;
+  shader.uniforms.lampDetail = lampDetail;
+  shader.uniforms.plateFont = { value: plateFont() };
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute vec4 lamp;\nvarying vec4 vLamp;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = lamp;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+varying vec4 vLamp;
+uniform vec4 lampState[ ${LAMP_IDS} ];
+uniform float plateGlyph[ 7 ];
+uniform float lampDetail;
+uniform sampler2D plateFont;`,
+    )
+    .replace(
+      '#include <map_fragment>',
+      `#ifdef USE_MAP
+  vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+  {
+    // The car's own plate characters over the atlas's.
+    vec2 pc = ( vMapUv - vec2( ${PLATE_BAND[0]}, ${PLATE_BAND[1]} ) ) / vec2( ${PLATE_BAND[2]}, ${PLATE_BAND[3]} );
+    if ( plateGlyph[ 0 ] > -1.5 && pc.x >= 0.0 && pc.x < 1.0 && pc.y >= 0.0 && pc.y < 1.0 ) {
+      sampledDiffuseColor.rgb = ${v3(PLATE_BG)};
+      int slot = int( clamp( floor( pc.x * 7.0 ), 0.0, 6.0 ) );
+      float g = plateGlyph[ slot ];
+      if ( g >= 0.0 ) {
+        vec2 local = vec2( fract( pc.x * 7.0 ) * 1.1 - 0.05, pc.y * 1.05 - 0.02 );
+        vec2 cell = vec2( mod( g, 6.0 ), floor( g / 6.0 ) );
+        vec2 guv = vec2( ( cell.x + clamp( local.x, 0.0, 1.0 ) ) / 6.0, 1.0 - ( cell.y + 1.0 - clamp( local.y, 0.0, 1.0 ) ) / 6.0 );
+        vec2 gx = dFdx( pc * vec2( 7.0, 1.0 ) ) / 6.0;
+        vec2 gy = dFdy( pc * vec2( 7.0, 1.0 ) ) / 6.0;
+        float ink = textureGrad( plateFont, guv, gx, gy ).r;
+        sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, ${v3(PLATE_INK)}, ink );
+      }
+    }
+  }
+  diffuseColor *= sampledDiffuseColor;
+#endif`,
+    )
+    .replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+if ( vLamp.x > 0.5 ) {
+  int id = int( vLamp.x + 0.5 );
+  vec4 st = lampState[ id ];
+  vec2 at = vLamp.yz;
+  // Behind the glass, with parallax on High: the point of the pattern a look through the lens meets DEPTH m behind it.
+  float depth = id <= 2 ? 0.025 : 0.015;
+  if ( lampDetail > 0.5 ) {
+    vec3 dp1 = dFdx( -vViewPosition );
+    vec3 dp2 = dFdy( -vViewPosition );
+    vec2 du1 = dFdx( at );
+    vec2 du2 = dFdy( at );
+    float det = dot( normal, cross( dp1, dp2 ) );
+    if ( abs( det ) > 1e-14 ) {
+      vec3 gu = ( cross( dp2, normal ) * du1.x + cross( normal, dp1 ) * du2.x ) / det;
+      vec3 gv = ( cross( dp2, normal ) * du1.y + cross( normal, dp1 ) * du2.y ) / det;
+      vec3 V = normalize( vViewPosition + vec3( 0.0, 0.0, 1e-6 ) );
+      float vn = max( dot( V, normal ), 0.3 );
+      vec3 lateral = -( V - vn * normal ) * ( depth / vn );
+      at += clamp( vec2( dot( gu, lateral ), dot( gv, lateral ) ), vec2( -0.3 ), vec2( 0.3 ) );
+    }
+  }
+  float u = at.x;
+  float v = at.y;
+  float aspect = max( vLamp.w, 0.3 );
+  vec3 base = vec3( 0.5 );
+  vec3 glow = vec3( 0.0 );
+  float rough = 0.1;
+  float metal = 0.0;
+  if ( id <= 2 ) {
+    // Head: the main lamp, and the amber indicator at the outer end.
+    if ( u > 0.76 ) {
+      base = vec3( 0.42, 0.24, 0.08 );
+      glow = ${v3(LENS_AMBER)} * st.z;
+      if ( lampDetail > 0.5 ) base *= 0.75 + 0.25 * step( 0.5, fract( v * 5.0 ) );
+    } else {
+      base = vec3( 0.5, 0.53, 0.56 );
+      metal = 0.65;
+      rough = 0.14;
+      float light = 1.0;
+      if ( lampDetail > 0.5 ) {
+        // Two reflector bowls, each a projector at its middle: rings down to a dark lens, a bright rim round it.
+        float c = u < 0.38 ? 0.19 : 0.57;
+        float r = length( vec2( ( u - c ) * aspect, v - 0.5 ) ) / 0.46;
+        float ring = 0.78 + 0.22 * cos( r * 22.0 );
+        base *= mix( ring, 0.55, smoothstep( 0.85, 1.05, r ) );
+        float lens = 1.0 - smoothstep( 0.26, 0.3, r );
+        base = mix( base, vec3( 0.05, 0.06, 0.08 ), lens );
+        light = mix( 0.45 + 0.55 * ( 1.0 - smoothstep( 0.0, 1.0, r ) ), 1.6, lens );
+      }
+      glow = vec3( 1.0, 0.95, 0.82 ) * st.x * light;
+    }
+  } else if ( id <= 4 ) {
+    // Tail: red outboard, amber, then the white reverse segment inboard, behind ribbed glass.
+    float ribs = lampDetail > 0.5 ? 0.72 + 0.28 * smoothstep( 0.2, 0.5, abs( fract( v * 7.0 ) - 0.5 ) * 2.0 ) : 1.0;
+    if ( u > 0.5 ) {
+      base = vec3( 0.32, 0.012, 0.01 ) * ribs;
+      glow = vec3( 1.0, 0.0, 0.0 ) * st.x * ribs;
+    } else if ( u > 0.27 ) {
+      base = vec3( 0.42, 0.15, 0.01 ) * ribs;
+      glow = ${v3(LENS_AMBER)} * st.z * ribs;
+    } else {
+      base = vec3( 0.55 ) * ribs;
+      metal = 0.4;
+      glow = vec3( 1.0 ) * st.y * ribs;
+    }
+  } else if ( id == 5 ) {
+    base = vec3( 0.58 );
+    metal = 0.45;
+    glow = vec3( 1.0 ) * st.x;
+  } else {
+    // A side repeater: amber.
+    base = vec3( 0.42, 0.2, 0.04 );
+    glow = ${v3(LENS_AMBER)} * st.z;
+  }
+  // A dark rim round each lens's edge, where the glass meets the housing.
+  float edge = smoothstep( 0.0, 0.04, min( min( vLamp.y, 1.0 - vLamp.y ), min( vLamp.z, 1.0 - vLamp.z ) * aspect ) );
+  base *= 0.45 + 0.55 * edge;
+  // Smashed: dark broken glass, never lit.
+  if ( st.w > 0.5 ) {
+    base = vec3( 0.04 );
+    glow = vec3( 0.0 );
+    rough = 0.6;
+    metal = 0.0;
+  }
+  diffuseColor.rgb = base;
+  totalEmissiveRadiance = glow;
+  roughnessFactor = rough;
+  metalnessFactor = metal;
+}`,
+    );
+}
+
+/** The uniforms of a fittings material (made the first time they are asked for: a shared material shows plain lamps). */
+function uniformsOf(m: THREE.Material): ExteriorUniforms {
+  let u = uniforms.get(m);
+  if (!u) {
+    // (A plate glyph below -1.5 keeps the atlas's own characters.)
+    u = { lampState: { value: new Float32Array(LAMP_IDS * 4) }, plateGlyph: { value: new Float32Array(7).fill(-2) } };
+    uniforms.set(m, u);
+  }
+  return u;
+}
+
+const PROGRAM = 'vehicle-fittings';
+
+/** Makes `m` a fittings material: its plate and lenses drawn by the patch above. */
+export function asFittings<T extends THREE.Material>(m: T): T {
+  m.onBeforeCompile = patch;
+  m.customProgramCacheKey = () => PROGRAM;
+  return m;
+}
+
+/** A car's own copy of the fittings material `base`, with its own lamps and plate. */
+export function ownFittings(base: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const m = asFittings(base.clone());
+  m.name = 'vehicle-fittings-own';
+  uniformsOf(m);
+  return m;
+}
+
+/** A fade copy `copy` of a fittings material shows what `from` does (the same uniforms). */
+export function shareFittings(from: THREE.Material, copy: THREE.Material): void {
+  const u = uniforms.get(from);
+  if (u) uniforms.set(copy, u);
+}
+
+/** Sets lamp `id` of the car drawn with `m`: its main glow, its second (brake or reverse), its indicator, and smashed. */
+export function setLamp(m: THREE.Material, id: number, main: number, second: number, indicator: number, broken: boolean): void {
+  const s = uniformsOf(m).lampState.value;
+  s[id * 4] = main;
+  s[id * 4 + 1] = second;
+  s[id * 4 + 2] = indicator;
+  s[id * 4 + 3] = broken ? 1 : 0;
+}
+
+/** Sets the plate characters of the car drawn with `m`. */
+export function setPlate(m: THREE.Material, text: string): void {
+  const g = uniformsOf(m).plateGlyph.value;
+  for (let i = 0; i < 7; i++) {
+    const c = text[i] ?? ' ';
+    g[i] = PLATE_GLYPHS.indexOf(c);
+  }
+}
+
+/** The lamp state of lamp `id` on the car drawn with `m` (tests). */
+export function lampOf(m: THREE.Material, id: number): readonly [number, number, number, number] {
+  const s = uniformsOf(m).lampState.value;
+  return [s[id * 4]!, s[id * 4 + 1]!, s[id * 4 + 2]!, s[id * 4 + 3]!];
+}
+
+/** The lenses' detail for the tier: patterned with depth on High, flat segments otherwise. */
+export function setLensDetail(high: boolean): void {
+  lampDetail.value = high ? 1 : 0;
+}

@@ -398,8 +398,11 @@ describe('VAL-CAR-003 rebuilt bodies', () => {
       for (const t of tails) expect(t.scale.y, `${kind} tail lamp taller than wide`).toBeGreaterThan(t.scale.x * 2);
       // Nothing of the doors (hinges, handles) over a lens, further out than its face.
       const ext = mesh(v, 'exterior').geometry.getAttribute('position');
+      // (The lenses are the fittings' own faces with a lamp id: revised round 10, they are drawn in the fittings' draw.)
+      const lamp = mesh(v, 'exterior').geometry.getAttribute('lamp');
       for (const t of tails) {
         for (let i = 0; i < ext.count; i++) {
+          if (lamp && lamp.getX(i) > 0) continue;
           if (Math.abs(ext.getX(i) - t.position.x) < t.scale.x / 2 && Math.abs(ext.getY(i) - t.position.y) < t.scale.y / 2) expect(ext.getZ(i), `${kind} fitting over a tail lamp`).toBeGreaterThan(t.position.z - t.scale.z / 2);
         }
       }
