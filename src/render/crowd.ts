@@ -257,6 +257,9 @@ const S = {
   rot2: new THREE.Matrix4(),
   /** Drawn weapon matrix. */
   weapon: new THREE.Matrix4(),
+  /** The move from the simulation's chest to the drawn one (carried). */
+  carry: new THREE.Matrix4(),
+  carry2: new THREE.Matrix4(),
   q: new THREE.Quaternion(),
   e: new THREE.Euler(0, 0, 0, 'YXZ'),
   sc: V(),
@@ -1127,10 +1130,13 @@ export class CrowdView {
     }
 
     // Turning (anim.turn, see pose), the head goes first, then the chest, and someone moving leans into the turn; the
-    // hips follow the heading. Nothing added here moves the trunk of someone with a gun in hand: it is where the
-    // simulation has it from the frame he draws (an aim pressed mid-turn drops the lean at once; it is back over a
-    // fifth of a second when he puts the gun away).
-    anim.loose = armed ? 0 : damp(anim.loose, 1, LOOSE_EASE, dt);
+    // hips follow the heading. Nothing added here moves the trunk of someone with a gun up or just fired: it is where
+    // the simulation has it from the frame he aims (an aim pressed mid-turn drops the lean at once; it is back over a
+    // fifth of a second when he lowers the gun or puts it away). A lowered gun never fires (a shot raises it first:
+    // sim/player.ts and CombatSystem.raiseGun set aiming), so a gun drawn and carried lowered keeps the drawn trunk and
+    // goes with it (see `carried` below): drawn mid-turn at 9 rad/s, the chest used to tip back 7 degrees in a frame.
+    const pinned = armed && (aimed(c) || c.shotTimer > 0);
+    anim.loose = pinned ? 0 : damp(anim.loose, 1, LOOSE_EASE, dt);
     const aim = aimed(c);
     const loose = anim.loose;
     chestYaw += loose * clamp(TURN_CHEST * anim.turn, -TURN_CHEST_MAX, TURN_CHEST_MAX);
@@ -1214,6 +1220,7 @@ export class CrowdView {
       const gun = w.weapon;
       // The muzzle kicks up about the grip (pistol) or the shoulder (long guns, launcher) and pushes back.
       const m = this.weaponMatrix(w, kick * gunKick(gun), gun === 'pistol' ? WEAPON_POINTS.pistol.grip : WEAPON_POINTS[gun].stock, KICK_BACK * kick);
+      if (!pinned) this.carried(m, c, t, P);
       this.put(this.weaponPart(gun), m, 0xffffff);
       const grip = S.targetR.set(WEAPON_POINTS[gun].grip.x, WEAPON_POINTS[gun].grip.y, WEAPON_POINTS[gun].grip.z).applyMatrix4(m);
       pole.copy(up).negate().addScaledVector(left, w.mode === 'lowered' ? -0.4 : -0.8).addScaledVector(fwd, w.mode === 'lowered' ? -0.6 : -0.2);
@@ -1303,6 +1310,18 @@ export class CrowdView {
       }
     }
     if (held) this.heldItem(held, punch, S.heldHand, S.heldElbow, up, fwd);
+  }
+
+  /**
+   * Moves a gun carried lowered (`m`, placed by the simulation's trunk `t`) with the chest as drawn (S.body at the
+   * pelvis `P`): what the renderer adds to the trunk of someone not aiming (the lean into a turn, his carriage, his
+   * stance) carries the gun and the arms holding it, which would otherwise hang where the simulation has the chest.
+   */
+  private carried(m: THREE.Matrix4, c: Character, t: Trunk, P: THREE.Vector3): void {
+    S.e.set(t.lean, t.chestYaw, 0, 'YXZ');
+    const sim = S.carry2.makeRotationFromEuler(S.e).setPosition(c.pos.x, c.pos.y + t.y, c.pos.z).invert();
+    S.carry.copy(S.body).setPosition(P).multiply(sim);
+    m.premultiply(S.carry);
   }
 
   /**

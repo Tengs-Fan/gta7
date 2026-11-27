@@ -143,10 +143,12 @@ describe('standing about', () => {
     expect(women).toBeLessThan(IDS.length * 0.75);
   });
 
-  it('with a gun in hand his trunk is where the simulation has it, his feet still set as he stands', () => {
+  it('with a gun up his trunk is where the simulation has it, his feet still set as he stands', () => {
     const c = person(4);
     c.inventory.give('pistol', 30);
     c.inventory.current = 'pistol';
+    c.aiming = true;
+    c.aimYaw = c.heading;
     const cv = new CrowdView();
     for (let i = 0; i < 120; i++) cv.sync([c], 0, 0, 1 / 60);
     const t = trunkPose(c, makeTrunk());
@@ -158,8 +160,8 @@ describe('standing about', () => {
   });
 });
 
-describe('a gun in hand pins the trunk', () => {
-  it('drawing a gun after standing about, the very next frame his trunk is the simulation’s', () => {
+describe('a gun up pins the trunk', () => {
+  it('raising a gun after standing about, the very next frame his trunk is the simulation’s', () => {
     const c = person(6);
     const cv = new CrowdView();
     for (let i = 0; i < 90; i++) cv.sync([c], 0, 0, 1 / 60);
@@ -168,9 +170,58 @@ describe('a gun in hand pins the trunk', () => {
     expect(Math.hypot(rest.x - c.pos.x, rest.z - c.pos.z)).toBeGreaterThan(0.03);
     c.inventory.give('pistol', 30);
     c.inventory.current = 'pistol';
+    // Drawn and carried lowered, the gun goes with the trunk as drawn; the frame it comes up, the trunk is the sim's.
+    for (let i = 0; i < 20; i++) cv.sync([c], 0, 0, 1 / 60);
+    c.aiming = true;
+    c.aimYaw = c.heading;
     cv.sync([c], 0, 0, 1 / 60);
     const t = trunkPose(c, makeTrunk());
     expect(origin(matrixAt(parts(cv).torso!, 0)).distanceTo(new THREE.Vector3(c.pos.x, c.pos.y + t.y, c.pos.z))).toBeLessThan(1e-6);
+  });
+
+  it('a shot leaving a gun he has not raised still leaves from the simulation’s trunk and barrel', () => {
+    const c = person(6);
+    c.inventory.give('pistol', 30);
+    c.inventory.current = 'pistol';
+    const cv = new CrowdView();
+    for (let i = 0; i < 90; i++) cv.sync([c], 0, 0, 1 / 60);
+    c.shotTimer = 0.07;
+    cv.sync([c], 0, 0, 1 / 60);
+    const t = trunkPose(c, makeTrunk());
+    expect(origin(matrixAt(parts(cv).torso!, 0)).distanceTo(new THREE.Vector3(c.pos.x, c.pos.y + t.y, c.pos.z))).toBeLessThan(1e-6);
+  });
+
+  it('drawing a gun mid-turn, the upper body does not lurch: the torso turns by under a degree a frame', () => {
+    for (const speed of [4.3, 7.4]) {
+      const c = person(3);
+      const cv = new CrowdView();
+      walk(c, speed, 0.25, () => {}, cv);
+      const up = () => new THREE.Vector3().setFromMatrixColumn(matrixAt(parts(cv).torso!, 0), 1).normalize();
+      const head = () => origin(matrixAt(parts(cv).head!, 0)).sub(c.pos);
+      let worst = 0;
+      let jump = 0;
+      let was: THREE.Vector3 | null = null;
+      let headWas: THREE.Vector3 | null = null;
+      for (let i = 0; i < 60; i++) {
+        if (i === 20) {
+          c.inventory.give('pistol', 30);
+          c.inventory.current = 'pistol';
+        }
+        c.heading += 9 / 240;
+        c.moveX = Math.sin(c.heading);
+        c.moveZ = Math.cos(c.heading);
+        stepCharacter(c, 1 / 240, flat);
+        cv.sync([c], c.pos.x, c.pos.z, 1 / 240);
+        const now = up();
+        const h = head();
+        if (was && i >= 20) worst = Math.max(worst, deg(now.angleTo(was)));
+        if (headWas && i >= 20) jump = Math.max(jump, h.distanceTo(headWas));
+        was = now;
+        headWas = h;
+      }
+      expect(worst, `${speed} m/s`).toBeLessThan(1);
+      expect(jump, `${speed} m/s`).toBeLessThan(0.03);
+    }
   });
 });
 
@@ -326,12 +377,18 @@ describe('everyone his own way', () => {
 
 describe('turning', () => {
   it('the head leads a turn, the chest follows it ahead of the hips and he leans into it; with a gun the chest is the simulation’s', () => {
-    const turn = (armed: boolean, speed = 1.45) => {
+    const turn = (armed: boolean, speed = 1.45, aimedUp = false) => {
       const c = person(3);
       if (armed) {
         c.inventory.give('pistol', 30);
         c.inventory.current = 'pistol';
       }
+      // A gun up: aimed along the way he goes.
+      const up = () => {
+        if (!aimedUp) return;
+        c.aiming = true;
+        c.aimYaw = c.heading;
+      };
       const cv = new CrowdView();
       let head = 0;
       let chest = 0;
@@ -342,6 +399,7 @@ describe('turning', () => {
         c.heading += 9 / 240;
         c.moveX = Math.sin(c.heading);
         c.moveZ = Math.cos(c.heading);
+        up();
         stepCharacter(c, 1 / 240, flat);
         cv.sync([c], c.pos.x, c.pos.z, 1 / 240);
       }
@@ -362,10 +420,13 @@ describe('turning', () => {
     // Moving, he leans into the turn (his chest tips to his left, the way he turns); faster, further.
     expect(free.bank).toBeGreaterThan(0.01);
     expect(turn(false, 4.3).bank).toBeGreaterThan(free.bank);
-    const armed = turn(true);
-    expect(armed.head).toBeGreaterThan(0.2);
-    expect(Math.abs(armed.chest)).toBeLessThan(1e-6);
-    expect(Math.abs(armed.bank)).toBeLessThan(0.02);
+    // A gun carried lowered turns with him as he does unarmed; a gun up holds the chest where the simulation has it.
+    const lowered = turn(true);
+    expect(lowered.head).toBeGreaterThan(0.2);
+    expect(lowered.chest).toBeGreaterThan(0.08);
+    const raised = turn(true, 1.45, true);
+    expect(Math.abs(raised.chest)).toBeLessThan(1e-6);
+    expect(Math.abs(raised.bank)).toBeLessThan(0.02);
   });
 
   /** His head's turn relative to his hips (rad), as drawn. */
@@ -403,17 +464,24 @@ describe('turning', () => {
     }
   });
 
-  it('putting a gun away mid-turn, the lean comes back over a few frames, not in one', () => {
+  it('lowering a gun mid-turn and putting it away, the lean comes back over a few frames, not in one', () => {
     const c = person(3);
     c.inventory.give('pistol', 30);
     c.inventory.current = 'pistol';
+    c.aiming = true;
     const cv = new CrowdView();
-    walk(c, 4.3, 0.25, () => {}, cv);
+    walk(c, 4.3, 0.25, () => {
+      c.aimYaw = c.heading;
+    }, cv);
     const bank = () => local(c, new THREE.Vector3().setFromMatrixColumn(matrixAt(parts(cv).torso!, 0), 1).add(c.pos)).x;
     let worst = 0;
     let was = NaN;
     for (let i = 0; i < 60; i++) {
-      if (i === 10) c.inventory.current = 'fists';
+      if (i === 10) {
+        c.aiming = false;
+        c.inventory.current = 'fists';
+      }
+      c.aimYaw = c.heading;
       c.heading += 9 / 240;
       c.moveX = Math.sin(c.heading);
       c.moveZ = Math.cos(c.heading);

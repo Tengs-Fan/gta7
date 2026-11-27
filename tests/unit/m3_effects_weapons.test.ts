@@ -14,6 +14,7 @@ import { FIREBALL_LIFE, fireballProfile } from '../../src/render/fx/fireball';
 import { SCORCH_FADE, SCORCH_LIFE, ScorchDecals } from '../../src/render/fx/scorch';
 import { SoftwareMaterials } from '../../src/render/softwareMaterials';
 import { makeSim, step } from './helpers';
+import { chestMove } from '../support/carried';
 import { GUN_IDS, gunModel, type GunId } from '../../src/render/weaponModels';
 import { Character, type Appearance } from '../../src/sim/entities';
 import type { WeaponId } from '../../src/sim/specs';
@@ -95,10 +96,12 @@ describe('VAL-FXW-001: every gun is a modelled gun whose sockets sit on WEAPON_P
       const mat = new THREE.Matrix4();
       part.mesh.getMatrixAt(0, mat);
       const w = weaponPose(c);
+      // Lowered, the gun goes with the chest as drawn (CrowdView.carried); raised, it is the simulation's pose.
+      const move = aim ? new THREE.Matrix4() : chestMove(cv, c);
       const tip = gunModel(id).sockets.muzzle.clone().applyMatrix4(mat);
-      expect(cm(tip, v3(w.tip))).toBeLessThanOrEqual(1);
+      expect(cm(tip, v3(w.tip).applyMatrix4(move))).toBeLessThanOrEqual(1);
       const axis = gunModel(id).sockets.axis.clone().transformDirection(mat);
-      expect(THREE.MathUtils.radToDeg(axis.angleTo(v3(w.dir)))).toBeLessThanOrEqual(2);
+      expect(THREE.MathUtils.radToDeg(axis.angleTo(v3(w.dir).transformDirection(move)))).toBeLessThanOrEqual(2);
       const grip = gunModel(id).sockets.grip.clone().applyMatrix4(mat);
       const want = new THREE.Vector3(WEAPON_POINTS[id].grip.x, WEAPON_POINTS[id].grip.y, WEAPON_POINTS[id].grip.z).applyMatrix4(mat);
       expect(cm(grip, want)).toBeLessThanOrEqual(1);

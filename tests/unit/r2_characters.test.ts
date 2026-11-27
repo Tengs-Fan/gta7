@@ -18,6 +18,7 @@ import type { Sim } from '../../src/sim/sim';
 import { VEHICLE_SPECS, type VehicleKind, type WeaponId } from '../../src/sim/specs';
 import { WATER_Y } from '../../src/world/constants';
 import type { StaticWorld } from '../../src/world/staticWorld';
+import { chestMove } from '../support/carried';
 import { CROWD_SAMPLES, recordCrowdScene, type CrowdBaseline } from '../support/crowdScene';
 import { makeSim, world } from './helpers';
 
@@ -623,7 +624,7 @@ describe('the muzzle is the drawn barrel tip', () => {
     ['rifle', true, 4.3],
     ['rifle', false, 4.3],
     ['shotgun', false, 7.4],
-  ] as const)('the drawn %s barrel stays on the simulated tip while walking (aiming %s, %f m/s)', (w, aim, speed) => {
+  ] as const)('the drawn %s barrel stays on the simulated tip while walking (aiming %s, %f m/s; lowered, carried with the drawn chest)', (w, aim, speed) => {
     const cv = new CrowdView();
     const c = person();
     c.inventory.give(w, 100);
@@ -644,7 +645,10 @@ describe('the muzzle is the drawn barrel tip', () => {
       const part = weaponPart(cv, w);
       const end = faceCentre(part.mesh.geometry, true).applyMatrix4(matrixAt(part, 0));
       const tip = weaponPose(c).tip;
-      worst = Math.max(worst, end.distanceTo(new THREE.Vector3(tip.x, tip.y, tip.z)));
+      // A gun up is where the simulation has it; a lowered one goes with the chest as drawn (it never fires lowered).
+      const want = new THREE.Vector3(tip.x, tip.y, tip.z);
+      if (!aim) want.applyMatrix4(chestMove(cv, c));
+      worst = Math.max(worst, end.distanceTo(want));
       // The tip really moves with the stride (bob and counter-twist), so the match is not trivial.
       const rel = new THREE.Vector3(tip.x - c.pos.x, tip.y - c.pos.y, tip.z - c.pos.z);
       if (prev) travel = Math.max(travel, rel.distanceTo(prev));
