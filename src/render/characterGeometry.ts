@@ -683,17 +683,22 @@ export const FAR_BONES = 15;
  * parts and paint: the top, the trousers, the skin, the crown of the head (the cap's or the hair's), the hair, the jaw (a
  * beard's share in it), the opening of a V neck or a jacket (the skin or the shirt under it), the belt or waistband, the
  * waist (an untucked top's hem, else the trousers), the upper arm (a sleeve's or the skin), its top (a short sleeve's),
- * the forearm, the hand, the thigh, its top (shorts'), the shin, the shoe and its sole, and the shade of the eyes and
- * brows across the face.
+ * the forearm, the hand, the thigh, its top (shorts' or a skirt's), the shin, the shoe and its sole, the shade of the
+ * eyes and brows across the face, and a bag's.
  */
 export const FAR_SLOT = {
   top: 0, pants: 1, skin: 2, crown: 3, hair: 4, jaw: 5, inner: 6, belt: 7, waist: 8, arm: 9, sleeve: 10, forearm: 11,
-  hand: 12, thigh: 13, shorts: 14, shin: 15, shoe: 16, sole: 17, eyes: 18,
+  hand: 12, thigh: 13, shorts: 14, shin: 15, shoe: 16, sole: 17, eyes: 18, bag: 19,
 } as const;
-export const FAR_SLOTS = 19;
+export const FAR_SLOTS = 20;
+/**
+ * The far figure's pieces drawn only on someone who wears them (`farShow`, CrowdView's flags for the person): long hair
+ * (or a full head of it), a backpack, a bag at the hip, a skirt.
+ */
+export const FAR_SHOW = { hair: 1, backpack: 2, bag: 3, skirt: 4 } as const;
 
 /**
- * The far figure: the whole person in one geometry of 800 or so triangles, drawn for someone too far off to show the
+ * The far figure: the whole person in one geometry of under 900 triangles, drawn for someone too far off to show the
  * near figure's detail (CrowdView's far figure, under FAR_PIXELS tall), in one batch for the whole crowd. Each piece is a
  * part of the near figure cut on few sides (eight round the trunk, six round the head, five round a limb), with the near part's
  * frame (`farBone`), its colour from the person's (`farSlot`, a shade of it in `color`), and the woman's shape for the
@@ -759,14 +764,22 @@ export function farFigure(): THREE.BufferGeometry {
     [.245, .107, .1, -.008, 1, .11], [.285, .07, .062, -.01, 1, .072], [.31, .03, .028, -.01, 1, .032],
   ], 6, 2.3), null, B.head, (x, y, z) => (y > .24 ? S.crown : y > .17 && z < -.02 ? S.hair : y > .17 && z > .05 && Math.abs(x) < 1e-6 ? S.eyes : y < .1 && z > .02 ? S.jaw : S.skin));
   // Long hair, on whoever wears it (or a full head of it).
-  add(cut([[-.075, .094, .058, -.056, .85], [.06, .124, .082, -.04], [.225, .118, .103, -.018], [.27, .094, .093, -.012]], 5, .9), null, B.head, () => S.hair, 1);
+  add(cut([[-.075, .094, .058, -.056, .85], [.06, .124, .082, -.04], [.225, .118, .103, -.018], [.27, .094, .093, -.012]], 5, .9), null, B.head, () => S.hair, FAR_SHOW.hair);
+  // A backpack, a bag at the left hip and a skirt, on whoever wears them.
+  add(cut([[.28, .125, .055, torsoZ(0, .42, true) - .06], [.54, .125, .055, torsoZ(0, .42, true) - .06]], 4, 1), null, B.torso, () => S.bag, FAR_SHOW.backpack);
+  add(cut([[0, .04, .11, .02], [.16, .04, .11, .02]], 4, 1).translate(.23, 0, 0), null, B.torso, () => S.bag, FAR_SHOW.bag);
+  {
+    const skirt = profile([[-.3, .215, .2, 0, .75], [.03, .189, .13], [.1, .152, .111]], 8, .88, true);
+    skirt.userData.segs = 8;
+    add(skirt, null, B.hips, () => S.shorts, FAR_SHOW.skirt);
+  }
   // The limbs, a pair of each: their tops in a short sleeve's or a pair of shorts' colour where those are worn.
   for (let k = 0; k < 2; k++) {
     add(cut(ends([[-K.upperArm, .042, .044], [-.15, .05, .054, .003], [-.12, .051, .055, .003], [0, .055, .058]], .042, .04), 5, 1), null,
       B.upperArm + k, (_x, y) => (y > -.135 ? S.sleeve : S.arm));
     add(cut(ends([[-K.forearm, .028, .03], [0, .042, .044]], .02, .03), 5, 1), null, B.forearm + k, () => S.forearm);
-    const hand = paint(new THREE.SphereGeometry(1, 5, 3).scale(.02, .06, .036).translate(-.002, -.012, .01), 0xffffff);
-    hand.userData.segs = 5;
+    const hand = paint(new THREE.SphereGeometry(1, 4, 3).scale(.02, .06, .036).translate(-.002, -.012, .01), 0xffffff);
+    hand.userData.segs = 4;
     add(hand, null, B.hand + k, () => S.hand);
     add(cut(ends([[-K.thigh, .064, .067, .002], [-.3, .075, .082, .005], [-.27, .077, .085, .005], [0, .083, .108, .006, 1, .1]], .05, .05), 5, .9), null,
       B.thigh + k, (_x, y) => (y > -.285 ? S.shorts : S.thigh));

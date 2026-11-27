@@ -34,6 +34,7 @@ interface Far {
 const parts = (cv: CrowdView): Record<string, Part> => (cv as unknown as { parts: Record<string, Part> }).parts;
 const far = (cv: CrowdView): Far => (cv as unknown as { far: Far }).far;
 const TEXELS = FAR_BONE.shoe * 3 + 6 + FAR_SLOTS + 1;
+
 const tris = (g: THREE.BufferGeometry): number => (g.getIndex()?.count ?? g.getAttribute('position').count) / 3;
 
 /** The crowd's cost as drawn: triangles and draw batches, colour pass and (on a tier with shadows) the shadow pass. */
@@ -220,6 +221,50 @@ describe('the far figure', () => {
     expect(farView.drawnHeads().length).toBe(12);
   });
 
+  it('wears what he wears near: sleeves, shorts, a skirt or a dress, a hem over the belt, a V or a jacket open, a backpack or a bag', () => {
+    const { sim, people, cam } = row(80, 40);
+    const worn = { sleeve: 0, shortLeg: 0, skirt: 0, hem: 0, bag: 0, inner: 0 };
+    const colourOf = (p: Part, k = 0): number => {
+      const c = new THREE.Color();
+      p.mesh.getColorAt(k, c);
+      return c.getHex();
+    };
+    for (const c of people) {
+      const near = new CrowdView();
+      near.sync([c], cam.position.x, cam.position.z, 1 / 60, sim.player.id);
+      const fv = new CrowdView();
+      fv.view(cam, 900, 0, 'high');
+      fv.sync([c], cam.position.x, cam.position.z, 1 / 60, sim.player.id);
+      const f = far(fv);
+      expect(f.n).toBe(1);
+      const P = parts(near);
+      const slot = (s: number): number => {
+        const o = (FAR_BONE.shoe * 3 + 6 + s) * 4;
+        return new THREE.Color(f.data[o]!, f.data[o + 1]!, f.data[o + 2]!).getHex();
+      };
+      const flag = (k: number): number => f.data[(TEXELS - 1) * 4 + k]!;
+      const label = `person ${c.id}`;
+      expect(slot(FAR_SLOT.sleeve), label).toBe(P.sleeve!.mesh.count ? colourOf(P.sleeve!) : colourOf(P.upperArm!));
+      const shorts = P.skirt!.mesh.count ? P.skirt! : P.shortLeg!.mesh.count ? P.shortLeg! : P.thigh!;
+      expect(slot(FAR_SLOT.shorts), label).toBe(colourOf(shorts));
+      expect(slot(FAR_SLOT.waist), label).toBe(P.hem!.mesh.count ? colourOf(P.torso!) : colourOf(P.hips!));
+      expect(flag(3), label).toBe(P.skirt!.mesh.count ? 1 : 0);
+      if (P.bag!.mesh.count) {
+        expect(slot(FAR_SLOT.bag), label).toBe(colourOf(P.bag!));
+        expect(flag(P.bag!.shape![0]! > 0.5 ? 2 : 1), label).toBe(1);
+        worn.bag++;
+      }
+      const top = (P.torso!.mesh.geometry.getAttribute('instanceStyle').array as Float32Array)[0];
+      if (top === 1 || top === 4) worn.inner++;
+      if (P.sleeve!.mesh.count) worn.sleeve++;
+      if (P.shortLeg!.mesh.count) worn.shortLeg++;
+      if (P.skirt!.mesh.count) worn.skirt++;
+      if (P.hem!.mesh.count) worn.hem++;
+    }
+    // Every case met at least once in the row.
+    for (const [k, n] of Object.entries(worn)) expect(n, k).toBeGreaterThan(0);
+  });
+
   it('crosses over through the fade: the near figure keeps a share of his pixels and the far one takes the rest', () => {
     const at = (900 * 1.85) / (2 * Math.tan(THREE.MathUtils.degToRad(34)) * FAR_PIXELS.high);
     const { sim, people, cam } = row(1, at * 0.8);
@@ -294,17 +339,23 @@ describe("the far figure on a busy street's crowd", () => {
         const cam = camera(sim, chase);
         const h = Math.floor(900 * pixelRatioFor(tier, 1, 1600, 900));
         const before = new CrowdView();
+        // The far figure alone: everyone within 200 m posed, as before (inSight culls the rest: the next test).
         const after = new CrowdView();
+        (after as unknown as { inSight: () => boolean }).inSight = () => true;
+        const culled = new CrowdView();
         for (let i = 0; i < 3; i++) {
           before.sync(sim.characters, cam.position.x, cam.position.z, 1 / 60, sim.player.id);
           after.view(cam, h, 0, tier);
           after.sync(sim.characters, cam.position.x, cam.position.z, 1 / 60, sim.player.id);
+          culled.view(cam, h, 0, tier, new THREE.Vector3(0.4, 0.8, 0.45).normalize());
+          culled.sync(sim.characters, cam.position.x, cam.position.z, 1 / 60, sim.player.id);
         }
         const shadows = QUALITY[tier].shadows;
         const a = cost(before, shadows);
         const b = cost(after, shadows);
+        const c = cost(culled, shadows);
         const saved = 1 - b.triangles / a.triangles;
-        lines.push(`${chase ? 'chase' : 'foot'} ${tier}: ${a.triangles} -> ${b.triangles} triangles (${Math.round(saved * 100)}% fewer), ${a.batches} -> ${b.batches} batches, ${far(after).n} far of ${far(after).n + parts(after).torso!.mesh.count}`);
+        lines.push(`${chase ? 'chase' : 'foot'} ${tier}: ${a.triangles} -> ${b.triangles} triangles (${Math.round(saved * 100)}% fewer), ${a.batches} -> ${b.batches} batches, ${far(after).n} far of ${far(after).n + parts(after).torso!.mesh.count}; posing only who can show, ${c.triangles} (${Math.round((1 - c.triangles / a.triangles) * 100)}% fewer), ${c.batches} batches, ${far(culled).n + parts(culled).torso!.mesh.count} posed`);
         results.push([`${chase} ${tier}`, saved, tier === 'high' ? 0.5 : 2 / 3, a.batches, b.batches]);
       }
     }
