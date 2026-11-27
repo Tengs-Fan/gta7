@@ -680,6 +680,7 @@ const STORE_ROOM = /* glsl */ `
   float ch = S_RC[rl].x;
   vec3 ctrC = S_CTR[rl];
   vec3 ctrT = S_CTOP[rl];
+  float ctrTop = 0.0;
   // A lobby's quads each show one feature of the building's look or of every lobby, by the quad's place along the wall:
   // the look's own (its desk before it) on about half, else a lift lobby, art, a directory board or a bookcase, with a
   // sofa, a bench or a planter in front.
