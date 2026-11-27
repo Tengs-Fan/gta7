@@ -943,6 +943,28 @@ describe('the signals look at their junctions only when a show can change', () =
   });
 });
 
+describe('the Ferris wheel', () => {
+  it('keeps one bound that holds every cabin at every turn of the wheel, and does not recompute it', () => {
+    const props = new PropsView(W);
+    const f = (props as unknown as { ferris: { gondolas: THREE.InstancedMesh } }).ferris;
+    expect(f).toBeTruthy();
+    const sphere = f.gondolas.boundingSphere!;
+    const kept = sphere.clone();
+    const m = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    for (let t = 0; t < 400; t += 7.3) {
+      props.update(t, 0.5, t);
+      for (let i = 0; i < 16; i++) {
+        f.gondolas.getMatrixAt(i, m);
+        p.setFromMatrixPosition(m);
+        expect(sphere.distanceToPoint(p), `cabin ${i} at ${t}`).toBeLessThanOrEqual(0);
+      }
+      expect(f.gondolas.boundingSphere, 'the same bound').toBe(sphere);
+      expect(sphere.equals(kept)).toBe(true);
+    }
+  });
+});
+
 describe('roof props', () => {
   it('stand on roofs, not on a landmark tower\'s crown: nothing of the layout\'s units, tanks and antennas on its roof', () => {
     const towers = landmarkTowers(W.layout);

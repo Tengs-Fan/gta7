@@ -765,6 +765,11 @@ export class PropsView {
   private antennaLights: THREE.InstancedMesh | null = null;
   private readonly antennaMat = new THREE.MeshBasicMaterial({ color: 0x220000 });
   private readonly tmpM = new THREE.Matrix4();
+  private readonly ferrisQ = new THREE.Quaternion();
+  private readonly ferrisUp = new THREE.Vector3(0, 1, 0);
+  private readonly ferrisLocal = new THREE.Vector3();
+  private readonly ferrisAt = new THREE.Vector3();
+  private readonly ferrisOne = new THREE.Vector3(1, 1, 1);
   private readonly tmpC = new THREE.Color();
   /** Whether a bloom pass draws halos round bright lights, which picks the warning lights' colour (see WARNING). */
   private glow = true;
@@ -1653,6 +1658,9 @@ export class PropsView {
     legMesh.rotation.y = p.rot;
     legMesh.castShadow = true;
     this.group.add(legMesh);
+    // The cabins ride a circle of FERRIS_R about the hub, whichever way the wheel has turned: one bound for every position.
+    gondolas.geometry.computeBoundingSphere();
+    gondolas.boundingSphere = new THREE.Sphere(new THREE.Vector3(p.x, hubY, p.z), FERRIS_R + gondolas.geometry.boundingSphere!.radius);
     this.ferris = { wheel, gondolas, lights, halos, x: p.x, y: hubY, z: p.z, rot: p.rot };
   }
 
@@ -2166,15 +2174,14 @@ export class PropsView {
       const ang = time * 0.06;
       f.wheel.rotation.z = ang;
       const R = FERRIS_R;
-      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), f.rot);
+      const q = this.ferrisQ.setFromAxisAngle(this.ferrisUp, f.rot);
       for (let i = 0; i < 16; i++) {
         const a = ang + (i / 16) * Math.PI * 2;
-        const local = new THREE.Vector3(Math.cos(a) * R, Math.sin(a) * R, 0).applyQuaternion(q);
-        this.tmpM.compose(new THREE.Vector3(f.x + local.x, f.y + local.y, f.z + local.z), q, new THREE.Vector3(1, 1, 1));
+        const local = this.ferrisLocal.set(Math.cos(a) * R, Math.sin(a) * R, 0).applyQuaternion(q);
+        this.tmpM.compose(this.ferrisAt.set(f.x + local.x, f.y + local.y, f.z + local.z), q, this.ferrisOne);
         f.gondolas.setMatrixAt(i, this.tmpM);
       }
       f.gondolas.instanceMatrix.needsUpdate = true;
-      f.gondolas.computeBoundingSphere();
       const lit = night > 0.2;
       const halo = f.halos.geometry.getAttribute('color') as THREE.BufferAttribute;
       for (let i = 0; i < FERRIS_LIGHTS; i++) {
