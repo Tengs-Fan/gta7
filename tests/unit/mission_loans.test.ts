@@ -321,3 +321,46 @@ describe('mission weapons are on loan', () => {
     expect(inv.total('pistol')).toBe(78);
   });
 });
+
+describe('a player who never visits a shop', () => {
+  it('can take out Benny in Loose Lips with his fists once he has him stopped: pulled out of his car and beaten', () => {
+    const sim = setup(before('loose_lips'));
+    sim.cheats.godMode = true;
+    const inv = sim.player.inventory;
+    expect(inv.owned()).toEqual(['fists']);
+    const m = startMission(sim, 'loose_lips');
+    stepUntil(sim, () => objective(sim) === 'Take out Benny', 20);
+    const benny = m.characters[0]!;
+    const car = benny.vehicle!;
+    // Rammed to a stop against the kerb: his car stands still for the moment it takes to reach his door.
+    const hold = () => {
+      car.vel.x = 0;
+      car.vel.z = 0;
+      car.angVel = 0;
+    };
+    hold();
+    const sx = Math.cos(car.heading);
+    const sz = -Math.sin(car.heading);
+    teleport(sim, car.pos.x - sx * (car.halfW + 0.7), car.pos.z - sz * (car.halfW + 0.7));
+    for (let i = 0; i < 60 * 4 && benny.vehicle; i++) {
+      hold();
+      sim.update(1 / 60, input({ enterExit: i % 10 === 0 }));
+    }
+    expect(benny.vehicle, 'pulled out of his car').toBeNull();
+    if (sim.player.vehicle) sim.playerCtl.ejectPlayer(true);
+    // After him on foot, fists only.
+    let punches = 0;
+    for (let i = 0; i < 60 * 40 && benny.alive; i++) {
+      const d = Math.hypot(benny.pos.x - sim.player.pos.x, benny.pos.z - sim.player.pos.z);
+      if (d > 1.2) teleport(sim, benny.pos.x - Math.sin(benny.heading) * 0.9, benny.pos.z - Math.cos(benny.heading) * 0.9);
+      sim.player.heading = Math.atan2(benny.pos.x - sim.player.pos.x, benny.pos.z - sim.player.pos.z);
+      const hit = i % 24 === 0;
+      if (hit) punches++;
+      sim.update(1 / 60, input({ fire: hit, firePressed: hit, cameraYaw: sim.player.heading }));
+    }
+    console.log(`[loans] Benny down after ${punches} punches`);
+    expect(benny.alive).toBe(false);
+    stepUntil(sim, () => sim.missions.active === null, 40);
+    expect(sim.progress.missionsDone).toContain('loose_lips');
+  });
+});
