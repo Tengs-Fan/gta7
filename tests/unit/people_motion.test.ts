@@ -568,9 +568,12 @@ describe('running tall', () => {
     expect(Math.max(...walking.map((y, k) => Math.abs(y - jogging[k]!)))).toBeLessThan(0.06);
   });
 
-  it('a swinging foot is bent up no further than an ankle goes', () => {
-    // (Carried level through the swing, it was bent up 62 degrees at a jog and 86 at a sprint as the heel kicked up.)
-    expect(run(4.3, 1).swingDorsi).toBeLessThan(28);
-    for (const speed of [1.45, 2.8, 5.4, 7.4]) expect(run(speed, 1.07).swingDorsi, `${speed} m/s`).toBeLessThan(40);
+  it('a swinging foot is bent up no further than an ankle goes, 20 degrees, all through the swing', () => {
+    // (Carried level through the swing, it was bent up 62 degrees at a jog and 86 at a sprint as the heel kicked up;
+    // with the bound eased in over the first and last 30% of the swing, 23 to 25 degrees at a jog and 31 to 35 at a
+    // sprint.)
+    for (const height of [0.92, 1.07]) {
+      for (const speed of [1.45, 2.8, 4.3, 5.4, 7.4]) expect(run(speed, height).swingDorsi, `${speed} m/s, height ${height}`).toBeLessThan(20.5);
+    }
   });
 });

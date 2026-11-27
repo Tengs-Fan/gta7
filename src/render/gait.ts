@@ -225,16 +225,18 @@ const TOE_REACH = Math.hypot(SKELETON.toe, SKELETON.ankleY);
 const TOE_ANGLE = Math.atan2(SKELETON.ankleY, SKELETON.toe);
 
 /**
- * Turns a swinging foot's toe down as far as the ankle needs (SWING_DORSI), in the middle of the swing: it leaves the
- * ground and lands at the pitch the stance gives it. Never through the ground: a low ankle keeps the toe above it.
+ * Turns a swinging foot's toe down as far as the ankle needs (SWING_DORSI), all through the swing. The stance hands the
+ * foot over inside that bound (bent up 7 to 15 degrees at lift-off, toe up from it -28 to 5 degrees at touch-down, from a
+ * walk to a sprint), so the bound starts and ends without a turn of the foot; eased in over the first and last 30% of
+ * the swing instead, it let the foot bend up 23 to 25 degrees at a jog and 31 to 35 at a sprint as the heel kicked up.
+ * Never through the ground: a low ankle keeps the toe above it.
  */
-function swingAnkle(leg: LegPose, t: number, scale: number): void {
+export function swingAnkle(leg: LegPose, scale: number): void {
   const f = leg.foot;
   // The shin's lean (+ the knee ahead of the ankle): a foot square to it is pitched toe down by as much.
   const shin = Math.atan2(leg.knee.z - leg.ankle.z, leg.knee.y - leg.ankle.y);
-  const most = SWING_DORSI - shin;
-  if (f.pitch <= most) return;
-  let pitch = lerp(f.pitch, most, smoothstep(0, 0.3, t) * smoothstep(1, 0.7, t));
+  let pitch = SWING_DORSI - shin;
+  if (f.pitch <= pitch) return;
   const y = leg.ankle.y / (TOE_REACH * scale);
   if (y < 1) pitch = Math.max(pitch, TOE_ANGLE - Math.asin(y));
   f.pitch = Math.min(f.pitch, pitch);
@@ -265,7 +267,7 @@ export function gait(phase: number, speed: number, strafe: number, out: GaitOut,
     else swingFoot(g, t, scale, leg.foot);
     leg.foot.x += side * hx * style.width;
     solveLeg(side * hx, out.hipY, scale, leg);
-    if (!leg.planted) swingAnkle(leg, t, scale);
+    if (!leg.planted) swingAnkle(leg, scale);
   }
   // Arms swing against the legs, the right arm forward with the left leg, about a point relative to the chest (+ forward,
   // rad): a walker's a little forward of hanging, so with his lean they swing 20 degrees either side of plumb; a jogger's
