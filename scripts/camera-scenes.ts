@@ -49,6 +49,10 @@ for (const sc of scenes(world)) {
     v.persistent = true;
   }
   const p = sim.player;
+  if (sc.weapon) {
+    p.inventory.give(sc.weapon, 100);
+    p.inventory.current = sc.weapon;
+  }
   p.pos.x = sc.at.x;
   p.pos.z = sc.at.z;
   p.pos.y = world.groundHeight(sc.at.x, sc.at.z);

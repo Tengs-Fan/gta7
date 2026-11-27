@@ -5,7 +5,7 @@
 //
 // `scenes(world)` uses nothing but the world it is given, so the page can run it from its source text.
 //
-// A scene: { name, at: { x, z, heading, yaw, pitch }, cars?: [{ kind, x, z, heading }], steps }. A step lasts `f` frames
+// A scene: { name, at: { x, z, heading, yaw, pitch }, cars?: [{ kind, x, z, heading }], weapon?, steps }. A step lasts `f` frames
 // and holds `move` ([x, z]: right, forward), `sprint`, `aim`, and turns the view at `pan` (rad/s, + to his right) and
 // `tilt` (rad/s, + up); `press: 'F'` is the enter/exit key pressed at its start.
 
@@ -87,6 +87,20 @@ export function scenes(world) {
     name: 'alley',
     at: { x: alley.x, z: alley.z0 + 2, heading: 0, yaw: 0, pitch: -0.12 },
     steps: [{ f: 30 }, { f: 90, move: [0, 1] }, { f: 60, move: [0, 1], pan: 1.5 }, { f: 60, move: [0, 1], pan: -3 }, { f: 60, move: [0, 1], pan: 1.5 }, { f: 30 }],
+  });
+
+  // Aiming a pistol: in the open on the sidewalk, then his back 1.2 m from the shop front, the view panning a little.
+  out.push({
+    name: 'aim',
+    weapon: 'pistol',
+    at: { x: sx, z: n.z + n.halfZ + 6, heading: 0, yaw: 0, pitch: -0.05 },
+    steps: [{ f: 60, aim: true }, { f: 60, aim: true, pan: 0.5 }, { f: 60, aim: true, pan: -0.5 }, { f: 30, aim: true }],
+  });
+  out.push({
+    name: 'aim-wall',
+    weapon: 'pistol',
+    at: { x: wx - 1.2, z: wz, heading: west, yaw: west, pitch: -0.05 },
+    steps: [{ f: 60, aim: true }, { f: 60, aim: true, pan: 0.5 }, { f: 60, aim: true, pan: -0.5 }, { f: 30, aim: true }],
   });
 
   // Getting into and out of a car, a bike and a boat: him a step off the driver's side, the view on it from behind him

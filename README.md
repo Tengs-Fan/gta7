@@ -217,7 +217,8 @@ To play with friends on your network, run the optional multiplayer server (see [
 - **On foot and in the water.** Walk, sprint and jump (long falls hurt).
   The camera stands close behind you over your right shoulder on a lens a little longer than the Field of view setting, so you fill about half the frame's height with the street close round you; V steps it back to a wider view on the full setting, and aiming draws it in over the shoulder.
   It keeps up with you at any pace, sprinting opens the lens a little, and it has a little weight as you set off, stop and turn, without bob or roll.
-  With your back to a wall the camera rises over your shoulder and looks down at you, aiming or not (the crosshair stays where the drawn view points; the sniper scope is still your eye). Swim in deep water: there is no drowning, but no shooting, weapon switching or getting into cars either.
+  With a wall or a car behind you the camera draws in toward your shoulder at your own pitch and slides along the wall as you turn the view, aiming or not (the crosshair stays where the drawn view points; the sniper scope is still your eye); getting into or out of a vehicle, it swings round to the chase camera and back.
+  Swim in deep water: there is no drowning, but no shooting, weapon switching or getting into cars either.
 - **Street runs.** Four repeatable timed courses with a launch countdown, ordered checkpoints, turn directions, bronze/silver/gold medals, cash payouts and saved personal bests. Take the fast avenues of Magnolia Rush, the long coastal sweep of Coastline Circuit, the tight corners of Dockside Switchback, twice over the canal, or the Las Lomas Loop, 3 km out over the causeway, round the county's highway and home over the Southgate Bridge.
   On the water, the Gull Regatta runs from the Marina through Turbine Row and round Smuggler's Key and the lighthouse (see [The Gull Regatta](#the-gull-regatta)).
 - **Combat.** Fists, Pistol, SMG, Shotgun, Assault Rifle and Rocket Launcher, and a Baseball Bat and Combat Knife (combos: the bat floors people, the knife makes them bleed), Grenades and Molotov cocktails (hold right mouse for the throwing arc; grenades bounce and blow 3 s later, molotovs start a spreading fire that sets people and cars alight) and a Sniper Rifle (right mouse for the scope, the wheel zooms), sold at Bang Bang Guns and found around the city.
@@ -423,7 +424,8 @@ All of these are minor; the most noticeable come first.
 
 **Camera**
 
-- Swimming a couple of meters off a quay or a Marina pier, swinging the camera over the edge makes it hop up in one frame; right against a pier a fast swing with the far camera (V) can make it jump for a frame, and near the edge a wall, a crane leg or a change of camera distance can make it dive in toward you and back out.
+- With your back right against a wall the camera has no room behind you: it stands at your shoulder and you fade out near the lens until you step away or turn the view.
+- Swimming right against a pier, a fast swing with the far camera (V) can make it jump for a frame, and near the edge a wall, a crane leg or a change of camera distance can make it dive in toward you and back out.
 
 **Traffic and driving**
 
@@ -663,6 +665,7 @@ node scripts/playtest.mjs --script my-steps.mjs --url http://localhost:4173/
 `report.json` gets a summary per segment and the samples, and with `--video` the run to look at.
 `scripts/playtests/footcam.mjs` does the same on foot with the real keys: standing, the far zoom, walking, sprinting, stopping, turning, aiming a pistol at someone 9 m and 3 m off and shooting, a wall at his back, a shop's awning, a doorway, parked cars, a crowd, and a car got into and out of (`FOOTCAM_HOUR=22` runs it at night, `FOOTCAM_SHORT=1` leaves out the tight places).
 It logs how tall the player stands in the frame, whether his soles are in it, the camera's distance and lens, every frame's jolt of his head on screen and the people dissolving at the lens and coming back within a quarter second.
+`scripts/playtests/tightcam.mjs` plays the camera's tight places for clips (his back to a wall, along it, round a shop's corner, under an awning, a doorway, between parked cars, an alley, aiming with room and against a wall), getting into and out of a car, a bike and a boat, and off a beach and a quay into the sea; the scenes are `scripts/playtests/tightcam-scenes.mjs`, which `npx tsx scripts/camera-scenes.ts` plays in Node at a fixed step to measure, per scene, the largest change of the view's pitch and of the camera's place in a frame, how much of the time he is in the frame, and how often the view is over 30 degrees steeper than the look.
 `scripts/playtests/firstjob.mjs` plays a new player's first job with the real keys: New Game with Lou's call, a walk to the nearest standing car, F, and the drive across town to her garage with a driver that brakes for people (run it with `--intro`).
 Its notes give the seconds each step took, every person the car hit (with the three seconds before the hit: where he was, what he was about, what the driver was doing), every crime charged, how many people jumped clear and whether "Wheels" was passed; the one step it does not play is lining the car up with her door, which the debug hook does.
 Its driver is a crude one: it goes round cars at speed and takes no notice of a red light, and its runs differ from one to the next, so use it to compare builds over several runs, not as a player's score.

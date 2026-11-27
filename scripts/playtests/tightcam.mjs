@@ -122,12 +122,24 @@ export default async function (t) {
         const v = sim.spawnVehicle(c.kind, c.x, c.z, c.heading, 0x2e6b8f);
         v.persistent = true;
       }
+      if (sc.weapon) {
+        g.give(sc.weapon, 100);
+        p.inventory.current = sc.weapon;
+      } else p.inventory.current = 'fists';
       g.teleport(sc.at.x, sc.at.z);
       p.heading = sc.at.heading;
       g.setCamera(sc.at.yaw, sc.at.pitch);
     }, sc);
     await t.wait(1200);
+    // (A scene that aims holds the aim button through all of it.)
+    const aims = sc.steps.some((st) => st.aim);
+    if (aims) {
+      await t.page.mouse.move(800, 450);
+      await t.page.mouse.down({ button: 'right' });
+    }
     const m = await t.game((g, sc, src) => new Function(`return (${src})`)()(g, sc), sc, play.toString());
+    if (aims) await t.shot(`${sc.name}-held`);
+    if (aims) await t.page.mouse.up({ button: 'right' });
     results.push({ scene: sc.name, video: [+m.start.toFixed(2), +m.end.toFixed(2)], frames: m.frames, dPitchMax: +m.dPitch.toFixed(2), dPosMax: +m.dPos.toFixed(3), inFrame: +(m.inFrame / m.frames).toFixed(3), steep: m.foot ? +(m.steep / m.foot).toFixed(3) : 0 });
     await t.shot(sc.name);
   }
