@@ -13,12 +13,14 @@ export const CONTACT_INTENSITY = 0.65;
 /**
  * While the camera moves faster than this (m/s, or turns faster than CONTACT_FAST_TURN rad/s) the occlusion fades out
  * over CONTACT_FADE_OUT s and the pass is skipped; it fades back in over CONTACT_FADE_IN s once the camera is below
- * CONTACT_SLOW_SPEED and CONTACT_SLOW_TURN. Driving, the contact shading under passing cars is lost in the motion.
+ * CONTACT_SLOW_SPEED and CONTACT_SLOW_TURN. Driving, the contact shading under passing cars is lost in the motion. The
+ * turn is a flick of the view (a half turn in under a second): at the 1.6 rad/s it was, an ordinary look round on foot
+ * faded the shade out of the doorways and off the kerbs and back.
  */
 export const CONTACT_FAST_SPEED = 8;
 export const CONTACT_SLOW_SPEED = 6;
-export const CONTACT_FAST_TURN = 1.6;
-export const CONTACT_SLOW_TURN = 1.1;
+export const CONTACT_FAST_TURN = 3.5;
+export const CONTACT_SLOW_TURN = 2.6;
 export const CONTACT_FADE_OUT = 0.25;
 export const CONTACT_FADE_IN = 0.3;
 /**

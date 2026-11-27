@@ -13,6 +13,7 @@ import { rectContains } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { CameraController } from './camera';
 import { ContactShadows, FootShadows } from './contactShadows';
+import { FAR_AHEAD, FAR_BIAS_M, FAR_NORMAL_BIAS, installCascadeShadows, LampShadows, NEAR_AHEAD, NEAR_SIZE, NearCascade, SHADOW_DEPTH } from './shadowCascade';
 import { installInteriorLight, interiorsOf, wallFieldOf, wallFieldTexture } from './interiorLight';
 import { LightSprites, BLOOM_THRESHOLD, STREAK_RANGE, type LampGlow } from './lightSprites';
 import { LocalReflections } from './localReflections';
@@ -80,6 +81,11 @@ const TYRE_SPRAY_RANGE = 60;
 /** A boat's wake is drawn within this range (m) of the camera. */
 const BOAT_WAKE_RANGE = 150;
 const NO_WIND = { x: 0, z: 0 } as const;
+/** The near cascade's camera stands this far from its target towards the light (m), as the sun map's does. */
+const NEAR_REACH = 220;
+/** Medium's sun-map bias and normal offset, as Environment set them: 0.2 m of its 499 m depth range, and 4 cm. */
+const MEDIUM_SHADOW_BIAS = -0.0004;
+const MEDIUM_NORMAL_BIAS = 0.04;
 /** A street lamp's wet-road streak against its halo's colour: the lamp's own light pool already brightens the road. */
 const LAMP_STREAK = 0.3;
 
@@ -165,11 +171,32 @@ export function seaCrossing(world: StaticWorld, fx: number, fy: number, fz: numb
  * hid the car. Patches UnrealBloomPass's high-pass shader, and throws if three's shader no longer has the line.
  */
 export const BLOOM_CEIL = 6;
+/**
+ * What passes the threshold is only the light above it, eased in over BLOOM_KNEE either side (a quadratic knee), so a
+ * surface just over BLOOM_THRESHOLD glows a little and a lamp's lens a lot. three's high pass sends the whole colour of
+ * anything over the threshold and nothing under it: a shop window at 2.7 sent all of its 2.7 into the blur and came
+ * out a white haze, one at 2.5 none. BLOOM_STRENGTH is raised to keep a lamp's halo (about 10, which now sends 7.4)
+ * close to what it was.
+ */
+export const BLOOM_KNEE = 1;
+export const BLOOM_STRENGTH = 0.75;
+/** The share of a colour of luminance `v` the bloom's high pass keeps (the shader's maths, for tests). */
+export function bloomShare(v: number, threshold = BLOOM_THRESHOLD, knee = BLOOM_KNEE): number {
+  const soft = Math.min(Math.max(v - threshold + knee, 0), 2 * knee);
+  return Math.max((soft * soft) / (4 * knee), v - threshold) / Math.max(v, 1e-4);
+}
 const BLOOM_TEXEL = 'vec4 texel = texture2D( tDiffuse, vUv );';
+const BLOOM_MIX = 'gl_FragColor = mix( outputColor, texel, alpha );';
 function capBloom(bloom: UnrealBloomPass): void {
   const m = (bloom as unknown as { materialHighPassFilter: THREE.ShaderMaterial }).materialHighPassFilter;
-  if (!m.fragmentShader.includes(BLOOM_TEXEL)) throw new Error("GameRenderer: the bloom cap no longer applies; check three's LuminosityHighPassShader");
-  m.fragmentShader = m.fragmentShader.replace(BLOOM_TEXEL, `${BLOOM_TEXEL}\n\t\t\ttexel.rgb *= min( 1.0, ${BLOOM_CEIL.toFixed(1)} / max( max( texel.r, max( texel.g, texel.b ) ), 1e-4 ) );`);
+  if (!m.fragmentShader.includes(BLOOM_TEXEL) || !m.fragmentShader.includes(BLOOM_MIX)) throw new Error("GameRenderer: the bloom cap no longer applies; check three's LuminosityHighPassShader");
+  const knee = BLOOM_KNEE.toFixed(3);
+  m.fragmentShader = m.fragmentShader
+    .replace(BLOOM_TEXEL, `${BLOOM_TEXEL}\n\t\t\ttexel.rgb *= min( 1.0, ${BLOOM_CEIL.toFixed(1)} / max( max( texel.r, max( texel.g, texel.b ) ), 1e-4 ) );`)
+    .replace(
+      BLOOM_MIX,
+      `float soft = clamp( v - luminosityThreshold + ${knee}, 0.0, ${(2 * BLOOM_KNEE).toFixed(3)} );\n\t\t\tfloat share = max( soft * soft / ${(4 * BLOOM_KNEE).toFixed(3)}, v - luminosityThreshold ) / max( v, 1e-4 );\n\t\t\tgl_FragColor = vec4( texel.rgb * share, texel.a );`,
+    );
   m.needsUpdate = true;
 }
 
@@ -231,6 +258,12 @@ export class GameRenderer {
   /** Fade copies compiled by the warm-up and kept, so their programs stay alive for the fades of the session. */
   private fadeKeepers: THREE.Material[] = [];
   private readonly headlight: THREE.SpotLight;
+  /** High's near shadow cascade round the player (see shadowCascade.ts). */
+  readonly nearCascade = new NearCascade();
+  private readonly shadowFocus = new THREE.Vector3();
+  /** The street lamps' shadows on High at night (see shadowCascade.ts). */
+  readonly lampShadows: LampShadows;
+  private readonly nearFocus = new THREE.Vector3();
   private readonly siren: THREE.PointLight;
   private bloom: UnrealBloomPass | null = null;
   private contactShadows: ContactShadows | null = null;
@@ -282,6 +315,7 @@ export class GameRenderer {
     const field = this.software ? null : wallFieldOf(world.layout);
     this.wallField = field ? wallFieldTexture(field) : null;
     installInteriorLight(interiorsOf(world.layout.garages, (x, z) => world.groundHeight(x, z)), field && this.wallField ? { texture: this.wallField, field } : null);
+    installCascadeShadows();
     // MSAA is a context attribute that also sizes three's internal HDR scene target, so it can only
     // be chosen here, from the starting tier. Hardware tiers keep the HDR output pass. Software
     // GPUs use an LDR canvas, with the same tone mapping/sRGB conversion in each material shader.
@@ -318,6 +352,7 @@ export class GameRenderer {
     this.city = new CityView(world, chunk, this.software);
     this.props = new PropsView(world, chunk);
     this.streetLighting = new StreetLighting(world);
+    this.lampShadows = new LampShadows(this.streetLighting.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight));
     this.sites = new SiteView(world);
     this.turbines = new TurbineView(world);
     this.turbines.foam.bindSea(this.env.sea);
@@ -353,6 +388,8 @@ export class GameRenderer {
     this.scene.add(this.rain.mesh);
     this.city.wet.setCover(this.rain.cover, this.rain.coverRect);
 
+    // After the sun (added by Environment), so three orders the cascade second among the shadowed directional lights.
+    this.scene.add(this.nearCascade.light, this.nearCascade.light.target);
     this.headlight = new THREE.SpotLight(0xfff4dc, 0, 70, 0.55, 0.55, 2);
     this.scene.add(this.headlight, this.headlight.target);
     this.siren = new THREE.PointLight(0xff2020, 0, SIREN_RANGE, SIREN_DECAY);
@@ -570,6 +607,12 @@ export class GameRenderer {
       (shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
       shadow.mapSize.set(t.shadowSize, t.shadowSize);
     }
+    // High: the near cascade round the player, and the sun map's bias in metres for its 7.3 cm texel. Medium keeps the
+    // sun map's own (its 14.6 cm texel and three's five-tap kernel).
+    const cascade = !this.software && q === 'high' && t.shadows;
+    this.nearCascade.setEnabled(cascade);
+    shadow.bias = cascade ? -FAR_BIAS_M / SHADOW_DEPTH : MEDIUM_SHADOW_BIAS;
+    shadow.normalBias = cascade ? FAR_NORMAL_BIAS : MEDIUM_NORMAL_BIAS;
     this.setPost(t);
     this.effects.setTier(this.software ? 'software' : q);
     // Without a bloom halo the coloured lamps (traffic lights) must carry their hue in the lamp itself.
@@ -594,6 +637,7 @@ export class GameRenderer {
     this.city.setQuality(q, maxAnisotropy, this.software);
     this.env.setWaterGrid(!this.software && t.waterGrid, t.waterRings);
     this.streetLighting.group.visible = !this.software && q === 'high';
+    this.lampShadows.setEnabled(cascade);
     if (q !== 'high') this.clearLocalReflections();
     this.resize();
     // Compile the new light / shadow variants now rather than when each object first shows up.
@@ -617,7 +661,7 @@ export class GameRenderer {
       if (!this.bloom) {
         const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
         // Threshold sits above sun-lit albedo so only emissive lights, the sun and explosions bloom.
-        this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.6, 0.5, BLOOM_THRESHOLD);
+        this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), BLOOM_STRENGTH, 0.5, BLOOM_THRESHOLD);
         capBloom(this.bloom);
       }
     } else {
@@ -1194,12 +1238,26 @@ export class GameRenderer {
     const riding = sim ? monorailRide(sim, this.me(sim)) : null;
     // Riding AzuraLink he waits out of sight at the far station: the shadows follow the train the camera rides beside.
     const subject = sim && this.cameraCtl.mode === 'play' ? (riding ? this.cameraCtl.occlusionSubject()! : this.me(sim).pos()) : null;
-    const focus = subject ? new THREE.Vector3(cam.position.x * 0.5 + subject.x * 0.5, 0, cam.position.z * 0.5 + subject.z * 0.5) : new THREE.Vector3(cam.position.x * 0.3, 0, cam.position.z * 0.3);
+    // The sun map is centred FAR_AHEAD m ahead of the camera along the view, at the player's height; the near cascade
+    // NEAR_AHEAD m ahead. The title flyover keeps the map over the city it circles.
+    const focus = this.shadowFocus;
+    const fwd = cam.getWorldDirection(this.tmpV);
+    const flat = Math.hypot(fwd.x, fwd.z);
+    const fx = flat > 0.1 ? fwd.x / flat : 0;
+    const fz = flat > 0.1 ? fwd.z / flat : 0;
+    if (subject) {
+      focus.set(cam.position.x + fx * FAR_AHEAD, subject.y, cam.position.z + fz * FAR_AHEAD);
+      this.nearFocus.set(cam.position.x + fx * NEAR_AHEAD, subject.y, cam.position.z + fz * NEAR_AHEAD);
+    } else {
+      focus.set(cam.position.x * 0.3, 0, cam.position.z * 0.3);
+      this.nearFocus.copy(focus);
+    }
     const weather = sim?.weather.state;
     this.weatherDim = weather?.dim ?? 0;
     this.flashAge += dt;
     if (!this.lightningFlashes) this.flashAge = Infinity;
     this.env.update(hours, focus, cam, this.time, this.renderer, weather, lightningFlash(this.flashAge));
+    if (this.nearCascade.light.visible) this.nearCascade.place(this.nearFocus, this.env.keyDir, this.env.sun.shadow.intensity, NEAR_REACH);
     this.effects.setLight(this.env.smokeLight);
     this.wet = weather?.wet ?? 0;
     const rain = weather?.rain ?? 0;
@@ -1210,6 +1268,7 @@ export class GameRenderer {
     const night = this.env.night;
     this.lightSprites.haze.update(night, rain, this.bufferSize.y / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));
     this.streetLighting.update(cam.position, night, dt);
+    this.lampShadows.update(subject ? this.tmpV.set(subject.x, subject.y + 1, subject.z) : cam.position);
     this.city.update(night, hours, this.time);
     // Off the city's land (Las Lomas County and the links to it), a prop, an activity site's sign or an interaction
     // marker past the fog's far end and the county's margin is fully fogged: it is not drawn, as the county's own cells
@@ -1316,9 +1375,11 @@ export class GameRenderer {
     this.localReflections = null;
   }
 
-  stats(): { calls: number; triangles: number; programs: number; particles: number; effects: Record<string, number | string>; vehicles: number; localReflections: boolean; glows: number; pools: number; streaks: number; rainDrops: number; wet: number; waterGrid: boolean; wakeBoats: number; wakeSprites: number; footShadows: number; lampHaze: number } {
+  stats(): { calls: number; triangles: number; programs: number; particles: number; effects: Record<string, number | string>; vehicles: number; localReflections: boolean; glows: number; pools: number; streaks: number; rainDrops: number; wet: number; waterGrid: boolean; wakeBoats: number; wakeSprites: number; footShadows: number; lampHaze: number; shadowMaps: { sun: number; near: number } } {
     const info = this.renderer.info;
-    return { calls: info.render.calls, triangles: info.render.triangles, programs: info.programs?.length ?? 0, particles: this.effects.particleCount, effects: this.effects.stats(), wakeBoats: this.effects.wakeBoats, wakeSprites: this.effects.wakeSprites, vehicles: this.vehicleViews.size, localReflections: this.localReflections?.ready ?? false, ...this.lightSprites.counts, rainDrops: this.rain.drops, wet: this.wet, waterGrid: this.env.waterGrid, footShadows: this.footShadows.count, lampHaze: this.lightSprites.haze.points?.visible ? this.lightSprites.haze.gain : 0 };
+    const shadows = this.renderer.shadowMap.enabled && this.env.sun.castShadow;
+    const shadowMaps = { sun: shadows ? this.env.sun.shadow.mapSize.x : 0, near: shadows && this.nearCascade.light.castShadow ? NEAR_SIZE : 0 };
+    return { calls: info.render.calls, triangles: info.render.triangles, programs: info.programs?.length ?? 0, particles: this.effects.particleCount, effects: this.effects.stats(), wakeBoats: this.effects.wakeBoats, wakeSprites: this.effects.wakeSprites, vehicles: this.vehicleViews.size, localReflections: this.localReflections?.ready ?? false, ...this.lightSprites.counts, rainDrops: this.rain.drops, wet: this.wet, waterGrid: this.env.waterGrid, footShadows: this.footShadows.count, lampHaze: this.lightSprites.haze.points?.visible ? this.lightSprites.haze.gain : 0, shadowMaps };
   }
 
   /** True between 'webglcontextlost' and 'webglcontextrestored'; nothing can be drawn meanwhile. */
