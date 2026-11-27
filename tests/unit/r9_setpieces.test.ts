@@ -10,11 +10,11 @@ import { CityView } from '../../src/render/city';
 import { Atlas } from '../../src/render/city/attractions';
 import { BALUSTRADE, bridgeParapet } from '../../src/render/city/coast';
 import { GeoBuilder } from '../../src/render/geo';
-import { MonorailView } from '../../src/render/monorail';
+import { MonorailView, noseRings, shell } from '../../src/render/monorail';
 import { CONTAINER, containerGeometry, ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from '../../src/render/setPieceModels';
 import { CURB_H } from '../../src/world/constants';
 import { PARAPET_H } from '../../src/world/layout';
-import { CAR_HEIGHT, CAR_WIDTH } from '../../src/world/monorail';
+import { CAR_GAP, CAR_HEIGHT, CAR_LENGTH, CAR_WIDTH } from '../../src/world/monorail';
 import { world } from './helpers';
 
 vi.hoisted(() => {
@@ -328,6 +328,25 @@ describe('the boards that light up after dark', () => {
 });
 
 describe('AzuraLink', () => {
+  const hw = CAR_WIDTH / 2;
+  /** The train's z where its first car's nose begins, and its half-width at z (the shell's side, noses narrowing). */
+  const bodyEnd = (CAR_LENGTH + CAR_GAP) + CAR_LENGTH / 2 - 2.2;
+  const sideAt = (z: number) => {
+    const rings = noseRings(0, 1);
+    const along = Math.abs(z) - bodyEnd;
+    if (along <= 0) return hw;
+    const i = rings.findIndex((r) => r.z * 1 >= along);
+    const [a, b] = [rings[Math.max(0, i - 1)]!, rings[Math.max(0, i)]!];
+    const f = b.z === a.z ? 0 : (along - a.z) / (b.z - a.z);
+    return hw * (a.sx + (b.sx - a.sx) * f);
+  };
+  const train = () => meshes(new MonorailView(world()).group, 'train-body')[0]!;
+  /** The vertices of `geo` painted `color`, as points. */
+  const painted = (geo: THREE.BufferGeometry, color: readonly [number, number, number]) => {
+    const c = geo.getAttribute('color');
+    return points(geo).filter((_, i) => Math.abs(c.getX(i) - color[0]) + Math.abs(c.getY(i) - color[1]) + Math.abs(c.getZ(i) - color[2]) < 1e-4);
+  };
+
   it("its train's shell and the beam with its pylon heads have unit normals, the cars within their width and height", () => {
     const view = new MonorailView(world());
     const body = meshes(view.group, 'train-body')[0]!;
@@ -337,5 +356,52 @@ describe('AzuraLink', () => {
     const b = new THREE.Box3().setFromPoints(points(body.geometry));
     expect(Math.max(-b.min.x, b.max.x)).toBeLessThanOrEqual(CAR_WIDTH / 2 + 0.05);
     expect(b.max.y).toBeLessThanOrEqual(y + CAR_HEIGHT + 0.33);
+  });
+
+  it("the livery's stripe and the skirts keep to the shell's side along the noses, which narrow", () => {
+    const geo = train().geometry;
+    // The stripe's colour (TEAL) stands 4 cm proud of the side, the skirt's (the dark grey) is no wider than it.
+    const stripe = painted(geo, [0.02, 0.55, 0.6]);
+    expect(stripe.length).toBeGreaterThan(40);
+    const off = stripe.filter((p) => Math.abs(p.x) < sideAt(p.z) - 1e-4 || Math.abs(p.x) > sideAt(p.z) + 0.04 + 1e-4);
+    expect(off.slice(0, 4).map((p) => p.toArray().map((v) => +v.toFixed(3)))).toEqual([]);
+    // Over the front 2.2 m the stripe is narrower than at the middle of the car: it follows the nose.
+    expect(Math.min(...stripe.filter((p) => Math.abs(p.z) > bodyEnd + 1.5).map((p) => Math.abs(p.x)))).toBeLessThan(hw - 0.1);
+    const skirt = painted(geo, [0.16, 0.18, 0.2]).filter((p) => Math.abs(p.x) > 0.5 && p.y < world().layout.monorail.beamY + 0.1);
+    expect(skirt.length).toBeGreaterThan(40);
+    const wide = skirt.filter((p) => Math.abs(p.x) > sideAt(p.z) + 1e-4);
+    expect(wide.slice(0, 4).map((p) => p.toArray().map((v) => +v.toFixed(3)))).toEqual([]);
+  });
+
+  it('a ray straight up from the canal, between the beam and a skirt, meets the car\'s floor, not the culled inside of its shell', () => {
+    const y = world().layout.monorail.beamY;
+    const down = new Downward(trianglesOf(train().geometry), 1);
+    const pitch = CAR_LENGTH + CAR_GAP;
+    const missed: string[] = [];
+    for (let k = -1; k <= 1; k++) {
+      for (let z = k * pitch - CAR_LENGTH / 2 + 0.05; z < k * pitch + CAR_LENGTH / 2; z += 0.1) {
+        for (const x of [-0.54, -0.5, -0.46, 0.46, 0.5, 0.54]) {
+          const low = Math.min(...down.hits(x, z));
+          if (!(low > y && low < y + 0.1)) missed.push(`${x},${z.toFixed(2)}: ${low}`);
+        }
+      }
+    }
+    expect(missed.slice(0, 5)).toEqual([]);
+  });
+
+  it("a nose shades like the body where they meet: the first ring's normals are the body's", () => {
+    const paint = () => [1, 1, 1] as const;
+    const body = shell([{ z: 0, sx: 1, top: CAR_HEIGHT }, { z: 5, sx: 1, top: CAR_HEIGHT }], hw, 0, paint);
+    const nose = shell(noseRings(5, 1), hw, 0, paint);
+    const [bp, bn, np, nn] = [body.getAttribute('position'), body.getAttribute('normal'), nose.getAttribute('position'), nose.getAttribute('normal')];
+    let joined = 0;
+    for (let i = 0; i < np.count; i++) {
+      if (Math.abs(np.getZ(i) - 5) > 1e-6 || nn.getY(i) < -0.5) continue;
+      const j = Array.from({ length: bp.count }, (_, k) => k).find((k) => Math.abs(bp.getZ(k) - 5) < 1e-6 && Math.abs(bp.getX(k) - np.getX(i)) < 1e-5 && Math.abs(bp.getY(k) - np.getY(i)) < 1e-5 && bn.getY(k) > -0.5);
+      expect(j, `vertex ${i}`).toBeDefined();
+      expect(new THREE.Vector3(bn.getX(j!), bn.getY(j!), bn.getZ(j!)).distanceTo(new THREE.Vector3(nn.getX(i), nn.getY(i), nn.getZ(i))), `vertex ${i}`).toBeLessThan(1e-4);
+      joined++;
+    }
+    expect(joined).toBeGreaterThan(8);
   });
 });
