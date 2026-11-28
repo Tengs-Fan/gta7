@@ -362,6 +362,30 @@ describe("the city's set pieces", () => {
     expect(dressing.some((p) => p.y > 5.9 && p.y < 8)).toBe(true);
   });
 
+  it('no two faces of the street level lie in one plane facing one way over each other (they would flicker)', () => {
+    const detail = meshes(city.group, 'setpieces-detail').flatMap((m) => trianglesOf(m.geometry, m.matrixWorld));
+    const planes = new Map<string, THREE.Triangle[]>();
+    const n = new THREE.Vector3();
+    for (const tri of detail) {
+      if (tri.getArea() < 1e-9) continue;
+      tri.getNormal(n);
+      const d = n.dot(tri.a);
+      const key = [n.x, n.y, n.z, d].map((v) => Math.round(v * 200)).join(',');
+      const list = planes.get(key);
+      if (list) list.push(tri);
+      else planes.set(key, [tri]);
+    }
+    const clashes: string[] = [];
+    const c = new THREE.Vector3();
+    for (const list of planes.values()) {
+      for (const a of list) {
+        a.getMidpoint(c);
+        for (const b of list) if (a !== b && b.containsPoint(c)) clashes.push(c.toArray().map((v) => v.toFixed(2)).join(','));
+      }
+    }
+    expect(clashes.slice(0, 4)).toEqual([]);
+  });
+
   it('the High tier alone draws the street level and the piers: setQuality shows their materials on High and hides them on Medium, Low and the software tier', () => {
     const mats = [...meshes(city.group, 'setpieces-detail'), ...meshes(city.group, 'bridge-piers')].map((m) => m.material as THREE.Material);
     expect(mats.length).toBeGreaterThan(1);

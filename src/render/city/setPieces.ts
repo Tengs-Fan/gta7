@@ -231,6 +231,8 @@ function streetLevel(hi: GeoBuilder, w: Wall, P: (u: number, y: number, out?: nu
     face(hi, P(u0, y0, d0), P(u1, y0, d0), P(u1, y0, d1), P(u0, y0, d1), [0, -1, 0], c, uv);
     face(hi, P(u0, y0, d0), P(u0, y1, d0), P(u0, y1, d1), P(u0, y0, d1), [-w.ux, 0, -w.uz], c, uv);
     face(hi, P(u1, y0, d0), P(u1, y1, d0), P(u1, y1, d1), P(u1, y0, d1), [w.ux, 0, w.uz], c, uv);
+    // A box standing clear of the wall shows its back too.
+    if (d0 > 0) face(hi, P(u0, y0, d0), P(u1, y0, d0), P(u1, y1, d0), P(u0, y1, d0), [-w.nx, 0, -w.nz], c, uv);
   };
   // Seen from outside a wall's u runs right to left: a board's u runs the other way.
   const board = (v: readonly [number, number]) => [1, v[0], 0, v[0], 0, v[1], 1, v[1]];
@@ -238,14 +240,14 @@ function streetLevel(hi: GeoBuilder, w: Wall, P: (u: number, y: number, out?: nu
   const PLINTH: RGB = [0.2, 0.2, 0.21];
   const main = w.front ? (gateAt.length - 1) / 2 : -1;
   gateAt.forEach((u, k) => {
-    box(u - 2.5, u - 2.2, base, 3.8, 0, 0.05, WHITE);
-    box(u + 2.2, u + 2.5, base, 3.8, 0, 0.05, WHITE);
+    box(u - 2.5, u - 2.2, base, 3.6, 0, 0.05, WHITE);
+    box(u + 2.2, u + 2.5, base, 3.6, 0, 0.05, WHITE);
     box(u - 2.5, u + 2.5, 3.6, 3.8, 0, 0.05, WHITE);
     box(u - 2.2, u + 2.2, 3.35, 3.6, 0.02, 0.04, WHITE, b.lamp);
     for (let i = 0; i < 4; i++) {
       const c = u + (i - 1.5);
-      box(c - 0.14, c + 0.14, base, base + 1.1, 0.025, 0.07, STEEL);
-      q(c - 0.05, c + 0.05, base + 0.98, base + 1.08, 0.072, WHITE, b.lamp);
+      box(c - 0.14, c + 0.14, base, base + 1.1, 0.025, 0.065, STEEL);
+      q(c - 0.05, c + 0.05, base + 0.98, base + 1.08, 0.075, WHITE, b.lamp);
       box(c - 0.45, c + 0.45, base + 0.82, base + 0.88, 0.03, 0.075, DARK);
     }
     // The canopy over the gate: a white slab, its teal fascia, lamps in its underside; two masts on it flying pennants.
@@ -269,7 +271,7 @@ function streetLevel(hi: GeoBuilder, w: Wall, P: (u: number, y: number, out?: nu
     // The main gate's name, lit, in a dark box over its canopy.
     if (k === main) {
       box(u - 4.7, u + 4.7, 6, 8, 0, 0.25, DARK);
-      q(u - 4.5, u + 4.5, 6.12, 7.88, 0.255, [1, 1, 1], board(d.name));
+      q(u - 4.5, u + 4.5, 6.12, 7.88, 0.28, [1, 1, 1], board(d.name));
     }
   });
   // The spans between the gates: from the wall's end (1.2 m in from a corner) to a gate's surround.
@@ -285,8 +287,9 @@ function streetLevel(hi: GeoBuilder, w: Wall, P: (u: number, y: number, out?: nu
       if (tickets && Math.abs(c - mid) < 3.9 + 1.2) continue;
       const v = (wi * 7 + si * 3 + i) % BANNERS;
       const [ua, ub] = [(v * BANNER_STEP + (BANNER_STEP - BANNER_ART) / 2) / 1024, (v * BANNER_STEP + (BANNER_STEP + BANNER_ART) / 2) / 1024];
-      q(c - 0.7, c + 0.7, 0.9, 4.4, 0.04, [1, 1, 1], [ub, d.banners[0], ua, d.banners[0], ua, d.banners[1], ub, d.banners[1]]);
-      box(c - 0.8, c + 0.8, 4.4, 4.48, 0, 0.06, DARK);
+      // Hung from a rod just under the teal line's course (4.4 m up), so no two faces of the two share a plane.
+      q(c - 0.7, c + 0.7, 0.9, 4.37, 0.045, [1, 1, 1], [ub, d.banners[0], ua, d.banners[0], ua, d.banners[1], ub, d.banners[1]]);
+      box(c - 0.8, c + 0.8, 4.37, 4.45, 0, 0.06, DARK);
     }
     if (!tickets) return;
     box(mid - 3.9, mid + 3.9, 0.75, 2.6, 0, 0.04, WHITE);
