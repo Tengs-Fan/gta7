@@ -369,7 +369,7 @@ describe("the city's set pieces", () => {
     expect(low.filter((p) => proud(p) > 0.0751).slice(0, 4).map((p) => p.toArray().map((v) => +v.toFixed(2)))).toEqual([]);
     expect(Math.max(...dressing.map(proud))).toBeGreaterThan(3);
     // Gate letters (lit), ticket windows and the name over the main gate are boards painted on the atlas.
-    expect(dressing.some((p) => p.y > 5.9 && p.y < 8)).toBe(true);
+    expect(dressing.some((p) => p.y > 8.5 && p.y < 9.1)).toBe(true);
   });
 
   it('no two faces of the street level lie in one plane facing one way over each other (they would flicker)', () => {

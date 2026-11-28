@@ -268,10 +268,10 @@ function streetLevel(hi: GeoBuilder, w: Wall, P: (u: number, y: number, out?: nu
         pennant(hi, P(um, y1, out - 0.5), P(um, y1 - 0.8, out - 0.5), P(um + side * 2, y1 - 0.4, out - 0.5), [w.nx, 0, w.nz], (k + i + (side > 0 ? 1 : 0)) % 3 === 0 ? TEAL : (k + i) % 3 === 1 ? PENNANT : WHITE, b.plain);
       }
     }
-    // The main gate's name, lit, in a dark box over its canopy.
+    // The main gate's name, lit, in a dark box over its canopy and its masts' lowest pennants (from the street the canopy hid the sign's foot at 6 m).
     if (k === main) {
-      box(u - 4.7, u + 4.7, 6, 8, 0, 0.25, DARK);
-      q(u - 4.5, u + 4.5, 6.12, 7.88, 0.28, [1, 1, 1], board(d.name));
+      box(u - 4.7, u + 4.7, 7, 9, 0, 0.25, DARK);
+      q(u - 4.5, u + 4.5, 7.12, 8.88, 0.28, [1, 1, 1], board(d.name));
     }
   });
   // The spans between the gates: from the wall's end (1.2 m in from a corner) to a gate's surround.
