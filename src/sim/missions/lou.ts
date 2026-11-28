@@ -234,6 +234,10 @@ const delivery: MissionDef = {
   },
 };
 
+/** Repo Man: delivered below this condition, Lou pays REPO_SCRAP_PAY of the reward. */
+const REPO_CONDITION = 0.5;
+const REPO_SCRAP_PAY = 0.6;
+
 const repo: MissionDef = {
   id: 'repo',
   title: 'Repo Man',
@@ -252,6 +256,12 @@ const repo: MissionDef = {
     const car = m.spawnVehicle('sports', spots.repoCar.x, spots.repoCar.z, spots.repoCar.heading, 0xc0392b);
     for (const g of spots.repoGuards) m.spawnCharacter('gang', g.x, g.z, 'guard', 'pistol');
     const wreck = m.failIf(() => car.destroyed || car.removed || car.inWater, 'The Nightjar was wrecked.');
+    // The car's condition on the HUD while he drives it, as Showroom Condition shows it, and what it costs in the objective.
+    const condition = m.watch(() => {
+      m.counter = sim.player.vehicle === car ? `NIGHTJAR CONDITION ${Math.round(car.condition * 100)}%` : null;
+    });
+    const scrap = Math.round(m.def.reward * REPO_SCRAP_PAY);
+    const bring = `Bring the Nightjar to Lou's garage (below ${Math.round(REPO_CONDITION * 100)}% she pays $${scrap.toLocaleString('en-US')})`;
     // Whenever the player is out of the Nightjar, point back at it instead of at the garage.
     let stolen = false;
     let chasers = -1;
@@ -268,17 +278,19 @@ const repo: MissionDef = {
         const cars = [sendChaser(m, 'muscle', 100, 160), sendChaser(m, 'sedan', 100, 160)].filter((v): v is Vehicle => !!v);
         chasers = markChasers(m, cars);
       }
-      const delivered = yield* toLouGarage(m, "Bring the Nightjar to Lou's garage", { vehicle: car, maxSpeed: 5, abortIf: () => sim.player.vehicle !== car });
+      const delivered = yield* toLouGarage(m, bring, { vehicle: car, maxSpeed: 5, abortIf: () => sim.player.vehicle !== car });
       if (delivered) break;
     }
     // Lou pays less for a battered car (set before complete, which pays it).
-    const condition = car.condition;
-    if (condition < 0.5) m.reward = Math.round(m.def.reward * 0.6);
+    const delivered = car.condition;
+    if (delivered < REPO_CONDITION) m.reward = scrap;
+    m.unwatch(condition);
+    m.counter = null;
     m.complete();
     // Lou has the car now: whatever happens to it afterwards is her problem.
     m.clearFail(wreck);
     yield* handOver(m, car);
-    yield* m.say(MAMA_LOU, condition < 0.5 ? 'You call this a delivery? I pay for cars, not scrap. Less money.' : "Look at that paint. You're my favorite now.");
+    yield* m.say(MAMA_LOU, delivered < REPO_CONDITION ? 'You call this a delivery? I pay for cars, not scrap. Less money.' : "Look at that paint. You're my favorite now.");
     yield* m.say(MAMA_LOU, "A friend of mine, Dex Moreau, wants to meet you. Moreau Tower, downtown. Be nice to him.");
   },
 };
