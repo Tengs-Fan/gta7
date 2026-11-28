@@ -117,7 +117,7 @@ export interface RamRun {
   /** Seconds from getting into the Dustrunner to the end. */
   seconds: number;
   /** Per target: seconds from its spawn to its first hit by the truck, and to off the road (-1: never), and the farthest it got (m) once it had seen him. */
-  targets: Array<{ firstHit: number; down: number; peak: number; seen: boolean }>;
+  targets: Array<{ firstHit: number; down: number; peak: number; seen: boolean; truck0: number; truck1: number }>;
   /** Seconds of the drive out before the first target (0 on main, where it spawns at once). */
   driveOut: number;
   where: string;
@@ -157,12 +157,15 @@ export function ramRun(seed: number, max = 420): RamRun {
   while (sim.time - t0 < max && !m.won && !ended) {
     const t = target();
     if (t !== cur) {
-      if (cur && targets.length) targets[targets.length - 1]!.down = sim.time - born;
+      if (cur && targets.length) {
+        targets[targets.length - 1]!.down = sim.time - born;
+        targets[targets.length - 1]!.truck1 = truck.condition;
+      }
       cur = t;
       if (t) {
         if (driveOut < 0) driveOut = sim.time - t0;
         born = sim.time;
-        targets.push({ firstHit: -1, down: -1, peak: 0, seen: false });
+        targets.push({ firstHit: -1, down: -1, peak: 0, seen: false, truck0: truck.condition, truck1: -1 });
       }
     }
     if (cur) {
@@ -175,7 +178,10 @@ export function ramRun(seed: number, max = 420): RamRun {
     if (sim.player.vehicle !== truck) break;
     sim.update(1 / 60, cur ? ram() : out());
   }
-  if (m.won && cur && targets.length) targets[targets.length - 1]!.down = sim.time - born;
+  if (cur && targets.length) {
+    if (m.won) targets[targets.length - 1]!.down = sim.time - born;
+    targets[targets.length - 1]!.truck1 = truck.condition;
+  }
   const p = sim.playerPos();
   const outcome = m.won || ended === 'passed' ? 'passed' : /escaped/.test(reason) ? 'escaped' : reason ? reason : sim.player.vehicle !== truck ? 'wrecked' : 'timeout';
   return { seed, outcome, seconds: sim.time - t0, targets, driveOut: Math.max(0, driveOut), where: sim.world.zoneName(p.x, p.z) };
@@ -183,9 +189,9 @@ export function ramRun(seed: number, max = 420): RamRun {
 
 export function ramTable(runs: RamRun[]): string {
   const f = (x: number) => (x < 0 ? '-' : x.toFixed(0));
-  const rows = runs.map((r) => `| ${r.seed} | ${r.outcome} | ${r.seconds.toFixed(0)} | ${f(r.driveOut)} | ${r.targets.map((t) => `${f(t.firstHit)} / ${f(t.down)} / ${t.peak.toFixed(0)} m`).join('; ')} | ${r.where} |`);
+  const rows = runs.map((r) => `| ${r.seed} | ${r.outcome} | ${r.seconds.toFixed(0)} | ${f(r.driveOut)} | ${r.targets.map((t) => `${f(t.firstHit)} / ${f(t.down)} / ${t.peak.toFixed(0)} m / truck ${Math.round(t.truck0 * 100)}-${Math.round(Math.max(0, t.truck1) * 100)}%`).join('; ')} | ${r.where} |`);
   const passed = runs.filter((r) => r.outcome === 'passed');
   const secs = passed.map((r) => r.seconds).sort((a, b) => a - b);
   const med = secs.length ? secs[Math.floor(secs.length / 2)]!.toFixed(0) : '-';
-  return ['| seed | outcome | s in the truck | s driving out | per target: s to the first hit / s to off the road / farthest | where |', '| --- | --- | --- | --- | --- | --- |', ...rows, '', `passed ${passed.length}/${runs.length}, median ${med} s, range ${secs.length ? `${secs[0]!.toFixed(0)}-${secs[secs.length - 1]!.toFixed(0)}` : '-'} s`].join('\n');
+  return ['| seed | outcome | s in the truck | s driving out | per target: s to the first hit / s to off the road / farthest once seen / the truck condition | where |', '| --- | --- | --- | --- | --- | --- |', ...rows, '', `passed ${passed.length}/${runs.length}, median ${med} s, range ${secs.length ? `${secs[0]!.toFixed(0)}-${secs[secs.length - 1]!.toFixed(0)}` : '-'} s`].join('\n');
 }

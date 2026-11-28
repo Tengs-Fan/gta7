@@ -275,7 +275,9 @@ export function ramDriver(sim: Sim, truck: Vehicle, target: () => Vehicle | null
     const fz = Math.cos(truck.heading);
     const closing = -((t.vel.x * dx + t.vel.z * dz) / Math.max(d, 1));
     const oncoming = t.speed > 8 && closing > 8 && (t.vel.x * fx + t.vel.z * fz) / t.speed < -0.3 && d > 25;
-    const county = truck.pos.x < sim.world.bounds.landMinX;
+    // Dry Creek is a town: its streets are driven as the city's are.
+    const town = sim.world.layout.country.plots.find((p) => p.kind === 'town')?.rect;
+    const county = truck.pos.x < sim.world.bounds.landMinX && !(town && truck.pos.x > town.minX && truck.pos.x < town.maxX && truck.pos.z > town.minZ && truck.pos.z < town.maxZ);
     // By sight within reach; farther off, on the road behind him, as the lanes lead.
     const direct = d < (county ? RAM_DIRECT : RAM_DIRECT_CITY);
     // In the open country he is in sight, or behind a rise at most; in the city, round a corner is out of the way.
@@ -307,10 +309,12 @@ export function ramDriver(sim: Sim, truck: Vehicle, target: () => Vehicle | null
       // Heading grows turning left; a positive steer turns right.
       steer = Math.max(-1, Math.min(1, -diff * 2.5));
       const turning = Math.abs(diff) > 1.2;
-      // Turning round from speed: off the throttle, the handbrake on, and round on the spot.
+      // Turning round from speed: braked down first (a tall pickup thrown round at speed rolls over), then round on
+      // the handbrake.
       throttle = turning && truck.speed > 10 ? 0 : Math.abs(diff) > 1.6 ? 0.6 : 1;
       brake = turning && truck.speed > 16 ? 1 : 0;
-      handbrake = turning && truck.speed > 6;
+      handbrake = turning && truck.speed > 6 && truck.speed < 16;
+      if (turning && truck.speed > 16) steer *= 0.3;
       // Nose to his tail at his speed it only pushes him (a hit does damage from 2.5 m/s up): drop back and hit again.
       pushing = d < 7 && closing < 3 && !oncoming ? pushing + dt : 0;
       if (pushing > 0.8) {
