@@ -747,7 +747,12 @@ export class PropsView {
   private signalNext: Float64Array = new Float64Array(0);
   private signalOffsets: Float64Array = new Float64Array(0);
   private signalClock = -Infinity;
-  private signalHeld = '';
+  private signalHeld = 0;
+  private holdHash = 0;
+  /** Folds one held junction into holdHash (a number, so a hold that lasts costs no string or closure a frame). */
+  private readonly foldHold = (axis: string, node: number): void => {
+    this.holdHash = (this.holdHash * 31 + node * 2 + (axis === 'NS' ? 0 : 1)) >>> 0;
+  };
   /** The show of the signal being looked at (showOf). */
   private readonly scratch = showScratch();
   /** The lit quads' palette by LIT entry and the faint grid of their unlit LEDs. */
@@ -1668,9 +1673,10 @@ export class PropsView {
     legMesh.rotation.y = p.rot;
     legMesh.castShadow = true;
     this.group.add(legMesh);
-    // The cabins ride a circle of FERRIS_R about the hub, whichever way the wheel has turned: one bound for every position.
+    // The cabins ride a circle of FERRIS_R about the hub, whichever way the wheel has turned, and hang from their pivots (the
+    // geometry's centre is 1.27 m below it): one bound for every position.
     gondolas.geometry.computeBoundingSphere();
-    gondolas.boundingSphere = new THREE.Sphere(new THREE.Vector3(p.x, hubY, p.z), FERRIS_R + gondolas.geometry.boundingSphere!.radius);
+    gondolas.boundingSphere = new THREE.Sphere(new THREE.Vector3(p.x, hubY, p.z), FERRIS_R + gondolas.geometry.boundingSphere!.center.length() + gondolas.geometry.boundingSphere!.radius);
     this.ferris = { wheel, gondolas, lights, halos, x: p.x, y: hubY, z: p.z, rot: p.rot };
   }
 
@@ -2147,9 +2153,11 @@ export class PropsView {
       const out: [number, number] = [0, 0];
       let changed = false;
       // A hold (a mission's, the junction kept green) is the roads' and changes with no schedule: noticed by what is held.
-      const held = this.world.roads.heldSignals.size === 0 ? '' : [...this.world.roads.heldSignals].join(';');
-      if (held !== this.signalHeld || signalTime < this.signalClock) {
-        this.signalHeld = held;
+      const held = this.world.roads.heldSignals.size;
+      this.holdHash = held;
+      if (held > 0) this.world.roads.heldSignals.forEach(this.foldHold);
+      if (this.holdHash !== this.signalHeld || signalTime < this.signalClock) {
+        this.signalHeld = this.holdHash;
         this.signalNext.fill(0);
       }
       this.signalClock = signalTime;
