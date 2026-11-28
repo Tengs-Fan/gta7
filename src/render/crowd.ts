@@ -1268,7 +1268,7 @@ export class CrowdView {
         // A beard's share of the jaw (characterPaint's FACE: stubble, a moustache, a short beard, a goatee).
         this.farSlot(FAR_SLOT.jaw, F.copy(col).lerp(trim, BEARD_SHARE[Math.round(style)] ?? 0));
         // The sockets, eyes and brows, a shade across the face at their height.
-        this.farSlot(FAR_SLOT.eyes, F.copy(col).lerp(trim, 0.35).multiplyScalar(0.7));
+        this.farSlot(FAR_SLOT.eyes, F.copy(col).lerp(trim, 0.5).multiplyScalar(0.55));
         break;
       case 'hat':
         this.farWorn.add('hat');
