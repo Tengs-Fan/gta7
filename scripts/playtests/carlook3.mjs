@@ -106,6 +106,10 @@ async function look(base, prefix, url, at) {
     await base.page.waitForFunction(() => window.__gta7 && window.__gta7.state().frames > 20, null, { timeout: 90_000 });
   } else await t.boot();
   await t.newGame();
+  // The tier is set, not left to the game's choice (CARLOOK3_TIER, High by default), and recorded with the stills.
+  await t.game((g, tier) => g.game.applySettings({ ...g.game.settings, quality: tier }, false), process.env.CARLOOK3_TIER ?? 'high');
+  await t.wait(1500);
+  await t.snap('tier');
   await t.game((g) => {
     g.godMode(true);
     g.setClockRate(0);
