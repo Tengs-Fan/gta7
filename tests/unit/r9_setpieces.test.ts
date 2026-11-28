@@ -21,8 +21,13 @@ import { world } from './helpers';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
-  const ctx2d = (): unknown => {
+  /** Every fillText the canvases saw: the text and the width of the canvas it went to (the atlas's glow twin is a quarter as wide). */
+  const texts: Array<{ text: string; width: number }> = [];
+  g.__texts = texts;
+  const ctx2d = (c: Record<string, unknown>): unknown => {
     const store: Record<string | symbol, unknown> = {
+      canvas: c,
+      fillText: (text: string) => texts.push({ text, width: c.width as number }),
       getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
       createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
       measureText: () => ({ width: 100 }),
@@ -37,16 +42,19 @@ vi.hoisted(() => {
       },
     });
   };
-  const canvas = (): Record<string, unknown> => ({
-    width: 300,
-    height: 150,
-    clientWidth: 1280,
-    clientHeight: 720,
-    style: {},
-    getContext: (kind: string) => (kind === '2d' ? ctx2d() : null),
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  });
+  const canvas = (): Record<string, unknown> => {
+    const c: Record<string, unknown> = {
+      width: 300,
+      height: 150,
+      clientWidth: 1280,
+      clientHeight: 720,
+      style: {},
+      getContext: (kind: string) => (kind === '2d' ? ctx2d(c) : null),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    return c;
+  };
   g.document ??= { createElement: canvas, createElementNS: canvas };
   g.window ??= { devicePixelRatio: 1, innerWidth: 1280, innerHeight: 720, addEventListener: () => {} };
 });
@@ -192,13 +200,13 @@ describe('the Ferris wheel and the containers', () => {
     const gaps: string[] = [];
     for (let x = -wid / 2 + 0.005; x < wid / 2; x += 0.01) {
       for (let z = -len / 2 + 0.005; z < len / 2; z += 0.05) {
-        const top = down.top(x, z);
+        const top = down.top(x, z, 1);
         if (!(top >= h - 0.035)) gaps.push(`${x.toFixed(3)},${z.toFixed(2)}: ${top}`);
       }
     }
     expect(gaps.slice(0, 5)).toEqual([]);
     // Under the top rails (the 10 cm across the side, the end's across the door): a surface at the rail's underside, not the sky.
-    const under = (x: number, z: number) => down.hits(x, z).some((y) => Math.abs(y - (h - 0.12)) < 1e-6 || Math.abs(y - (h - 0.14)) < 1e-6);
+    const under = (x: number, z: number) => down.hits(x, z, -1).some((y) => Math.abs(y - (h - 0.12)) < 1e-6 || Math.abs(y - (h - 0.14)) < 1e-6);
     for (const x of [0.5, -0.5]) expect(under(Math.sign(x) * (wid / 2 - 0.075), x * 4), `side rail at ${x}`).toBe(true);
     for (const z of [-1, 1]) expect(under(0.4, z * (len / 2 - 0.05)), `end rail at ${z}`).toBe(true);
   });
@@ -277,7 +285,7 @@ describe("the city's set pieces", () => {
     expect(mat.customProgramCacheKey()).toBe('gta7-setpieces');
   });
 
-  it('under 22 m a crane is its legs where their colliders stand, its frames beside the lane, and the spreader out over the basin; it reaches past 45 m and out over the basin', () => {
+  it('under 11 m a crane is only its legs, where their colliders stand; under 22 m also its frames beside the lane and the spreader out over the basin; it reaches past 45 m and out over the basin', () => {
     const W = world();
     const all = meshes(city.group, 'setpieces').flatMap((m) => points(m.geometry, m.matrixWorld));
     for (const c of W.layout.props.filter((p) => p.kind === 'crane')) {
@@ -288,6 +296,8 @@ describe("the city's set pieces", () => {
       // The frames along the wharf stand on the legs' lines (beams 1.2 m, braces 0.45 m through) clear of the lane between them; the spreader hangs at the trolley (z 14), ropes and all.
       const inFrame = (p: THREE.Vector3) => Math.abs(Math.abs(p.z - c.z) - 5) <= 0.6 + 1e-3 && Math.abs(p.x - c.x) <= 6.6;
       const spreader = (p: THREE.Vector3) => Math.abs(p.z - c.z - 14) < 2 && p.y > c.y + 14 && Math.abs(p.x - c.x) <= 6.2;
+      // The assertion this test began with, still true: under 11 m a crane is only its legs, where their colliders stand (the frames' braces and beams begin at 11.6 m, the spreader at 14.6 m).
+      expect(all.filter((p) => Math.abs(p.x - c.x) < 20 && p.z > c.z - 25 && p.z < c.z + 45 && p.y < c.y + 11 && !onLeg(p)).slice(0, 4).map((p) => p.toArray().map((v) => +v.toFixed(2))), `crane at ${c.x}, under 11 m`).toEqual([]);
       const off = low.filter((p) => !onLeg(p) && !inFrame(p) && !spreader(p));
       expect(off.slice(0, 4).map((p) => p.toArray().map((v) => +v.toFixed(2))), `crane at ${c.x}`).toEqual([]);
       // The lane between the frames (z within 4.3 m of the middle, the legs 12 m apart along x) is open to 22 m.
@@ -470,21 +480,27 @@ describe("the city's set pieces", () => {
 });
 
 describe('the boards that light up after dark', () => {
-  it("an atlas board paints the glow's band only when it is lit", () => {
+  const glowTexts = () => ((globalThis as Record<string, unknown>).__texts as Array<{ text: string; width: number }>).filter((t) => t.width < 1024).map((t) => t.text);
+
+  it("an atlas board puts its letters on the glow canvas only when it is lit", () => {
     const atlas = new Atlas(1024);
-    const band = vi.spyOn(atlas, 'band');
-    atlas.board([['A', 100, '#fff']], '#000');
-    atlas.board([['B', 100, '#fff']], '#000', 256, '', true);
-    expect(band.mock.calls.map((c) => c[2])).toEqual([false, true]);
+    atlas.board([['DAYBOARD', 100, '#fff']], '#000');
+    atlas.board([['NIGHTBOARD', 100, '#fff']], '#000', 256, '', true);
+    expect(glowTexts()).toContain('NIGHTBOARD');
+    expect(glowTexts()).not.toContain('DAYBOARD');
   });
 
-  it('the Azura Bowl\'s name and its gates are lit boards', () => {
-    const board = vi.spyOn(Atlas.prototype, 'board');
-    new CityView(world());
-    const lit = (text: string) => board.mock.calls.filter((c) => c[0][0]![0] === text).map((c) => c[4]);
-    expect(lit('AZURA BOWL')).toEqual([true]);
-    expect(lit('GATE A')).toEqual([true]);
-    board.mockRestore();
+  it("the Azura Bowl's name, its gates' letters and the tickets glow by night: their letters are on the glow canvas, and the set pieces' material emits more at night than by day", () => {
+    const view = new CityView(world());
+    for (const text of ['AZURA BOWL', 'GATE A', 'GATE K', 'TICKETS']) expect(glowTexts(), text).toContain(text);
+    view.group.updateMatrixWorld(true);
+    const mats = ['setpieces', 'setpieces-detail'].map((name) => meshes(view.group, name)[0]!.material as THREE.MeshStandardMaterial);
+    for (const m of mats) expect(m.emissiveMap, m.name).toBeTruthy();
+    view.update(0, 12, 0);
+    const day = mats.map((m) => m.emissiveIntensity);
+    view.update(1, 23, 0);
+    const night = mats.map((m) => m.emissiveIntensity);
+    night.forEach((v, i) => expect(v, mats[i]!.name).toBeGreaterThan(day[i]! * 5));
   });
 });
 
@@ -542,7 +558,7 @@ describe('AzuraLink', () => {
     for (let k = -1; k <= 1; k++) {
       for (let z = k * pitch - CAR_LENGTH / 2 + 0.05; z < k * pitch + CAR_LENGTH / 2; z += 0.1) {
         for (const x of [-0.54, -0.5, -0.46, 0.46, 0.5, 0.54]) {
-          const low = Math.min(...down.hits(x, z));
+          const low = Math.min(...down.hits(x, z, -1));
           if (!(low > y && low < y + 0.1)) missed.push(`${x},${z.toFixed(2)}: ${low}`);
         }
       }
