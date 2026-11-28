@@ -142,9 +142,29 @@ describe('High\'s near detail', () => {
       const glass = mesh(hi, 'glass');
       expect((glass.material as THREE.Material).name, kind).toBe('vehicle-glass-high');
       const top = glass.geometry.getAttribute('glassTop');
-      let band = 0;
-      for (let i = 0; i < top.count; i++) if (top.getX(i) < 100) band++;
-      expect(band, kind).toBeGreaterThan(9);
+      const p = glass.geometry.getAttribute('position');
+      // The band's top is the screen's: the glass's highest point over the middle of the car's front half.
+      let screenTop = -Infinity;
+      for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < 0.3 && p.getZ(i) > 0) screenTop = Math.max(screenTop, p.getY(i));
+      const tops = new Set<number>();
+      for (let i = 0; i < top.count; i++) if (top.getX(i) < 100) tops.add(top.getX(i));
+      expect(tops.size, kind).toBe(1);
+      const y = [...tops][0]!;
+      expect(Math.abs(y - screenTop), `${kind} band top ${y.toFixed(3)} against the screen's ${screenTop.toFixed(3)}`).toBeLessThan(0.03);
+      // And every forward-facing triangle of the front glass within the band carries it.
+      const a = new THREE.Vector3();
+      const b = new THREE.Vector3();
+      const c = new THREE.Vector3();
+      let missing = 0;
+      for (let t = 0; t + 2 < p.count; t += 3) {
+        a.fromBufferAttribute(p, t);
+        b.fromBufferAttribute(p, t + 1);
+        c.fromBufferAttribute(p, t + 2);
+        const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
+        const cy = (a.y + b.y + c.y) / 3;
+        if (n.z > 0.2 && Math.abs(n.x) < 0.4 && (a.z + b.z + c.z) / 3 > 0.1 && cy > y - 0.15 && top.getX(t) > 100) missing++;
+      }
+      expect(missing, `${kind} band triangles left out`).toBe(0);
       const lo = view(kind, false).v;
       expect((mesh(lo, 'glass').material as THREE.Material).name, kind).toBe('vehicle-glass');
     }

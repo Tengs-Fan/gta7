@@ -1053,7 +1053,7 @@ const NO_BAND = 1000;
 
 /**
  * A glass geometry with the windscreen's shade band (High's glass material darkens it): `glassTop`, the windscreen's top
- * edge, on its triangles (those facing forward in the front half), and far above everything else.
+ * edge, on its triangles (those facing forward, not sideways, in the front half), and far above everything else.
  */
 function withShadeBand(glass: THREE.BufferGeometry): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -1072,7 +1072,9 @@ function withShadeBand(glass: THREE.BufferGeometry): THREE.BufferGeometry {
     const n = ab.fromBufferAttribute(p, t + 1).sub(a).cross(ac.fromBufferAttribute(p, t + 2).sub(a));
     if (n.lengthSq() < 1e-14) continue;
     n.normalize();
-    if (n.z > 0.35 && a.z > 0) {
+    // (All the forward-facing glass of the front half: the sports car's raked screen faces as little as 0.3 forward at its
+    // top, and a stricter cut left the band's top halfway up it.)
+    if (n.z > 0.1 && Math.abs(n.x) < 0.5 && a.z > 0) {
       screen.push(t);
       for (let k = 0; k < 3; k++) y = Math.max(y, p.getY(t + k));
     }
