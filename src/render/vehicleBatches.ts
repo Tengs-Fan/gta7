@@ -216,6 +216,8 @@ export class VehiclePartBatches {
 
   constructor() {
     this.group.name = 'vehicle-parts';
+    // (It and its draws stand at the origin: their instances carry where each part is.)
+    this.group.matrixAutoUpdate = false;
     this.lamps = this.bucket(UNIT_BOX, this.lampMat, {}, true, '');
   }
 
@@ -431,6 +433,7 @@ export class VehiclePartBatches {
     if (style.first) mesh.renderOrder = -1;
     // Instances span the whole city; GameRenderer only adds the parts of cars in view.
     mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
     mesh.count = 0;
     mesh.visible = false;
     this.changed = true;

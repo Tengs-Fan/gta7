@@ -2077,6 +2077,14 @@ export class VehicleView {
     for (const m of [this.body, this.cabin, this.exterior, this.shadowCaster, this.stripe?.mesh]) if (m) m.matrixAutoUpdate = false;
     // Includes roof gear (light bar, taxi sign), so a car on its roof rests on it.
     this.pivotY = new THREE.Box3().setFromObject(this.group).max.y / 2;
+    // three's walk of the scene recomposes no matrix of a car's own: the group is placed by sync (place), its wheels by
+    // sync too (animate), and the parts dents move (lamps, roof gear) where they move them (applyDents, restoreShape);
+    // the rest never move. (Of a street's 3,500 objects 2,300 did not move, about 1,300 of them parts of cars: the walk went
+    // from 0.17 to 0.07 ms.)
+    this.group.traverse((o) => {
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    });
   }
 
   bind(v: Vehicle): void {
@@ -2293,7 +2301,6 @@ export class VehicleView {
     if (this.underLevel > 0.02) batches.add(UNDER_GEOMETRY, underShadeMat, this.under, UNDER_STYLE, this.underHalf, fade * this.underLevel);
     if (this.distant !== 'coarse') {
       for (const w of this.wheels) {
-        w.pivot.updateMatrix();
         const pm = this.partTmp.multiplyMatrices(m, w.pivot.matrix);
         this.addWheelPart(batches, pm, w.tire, fade);
         this.addWheelPart(batches, pm, w.rim, fade);
@@ -2320,7 +2327,6 @@ export class VehicleView {
     }
     for (const p of this.boxParts) {
       if (!p.visible) continue;
-      p.updateMatrix();
       const g = (p.geometry as THREE.BoxGeometry).parameters;
       batches.addBox(p.material as THREE.Material, this.partTmp.multiplyMatrices(m, p.matrix), g.width, g.height, g.depth, fade);
     }
@@ -2328,7 +2334,6 @@ export class VehicleView {
     const lensesOwn = this.exterior.visible;
     for (const p of this.lensParts) {
       if (!p.visible || (lensesOwn && this.lampMeshes.has(p))) continue;
-      p.updateMatrix();
       batches.addShaped(p.geometry, p.material as THREE.Material, this.partTmp.multiplyMatrices(m, p.matrix), fade);
     }
   }
@@ -2411,7 +2416,6 @@ export class VehicleView {
 
   private addWheelPart(batches: VehiclePartBatches, pivot: THREE.Matrix4, part: THREE.Mesh, fade: number): void {
     if (!part.visible) return;
-    part.updateMatrix();
     batches.add(part.geometry, part.material as THREE.Material, this.partTmp2.multiplyMatrices(pivot, part.matrix), PLAIN, undefined, fade);
   }
 
@@ -2432,7 +2436,10 @@ export class VehicleView {
       this.dentExterior.dispose();
       this.dentExterior = null;
     }
-    for (const a of this.attached) a.obj.position.copy(a.base);
+    for (const a of this.attached) {
+      a.obj.position.copy(a.base);
+      a.obj.updateMatrix();
+    }
     if (this.stripe && this.stripeBent) {
       const pos = this.stripe.geo.getAttribute('position') as THREE.BufferAttribute;
       (pos.array as Float32Array).set(this.stripe.base);
@@ -2484,6 +2491,7 @@ export class VehicleView {
     for (const part of this.attached) {
       displace([part.base.x, part.base.y, part.base.z], p3, v.dents);
       part.obj.position.set(p3[0]!, p3[1]!, p3[2]!);
+      part.obj.updateMatrix();
     }
     if (this.stripe) {
       const pos = this.stripe.geo.getAttribute('position') as THREE.BufferAttribute;
@@ -2703,6 +2711,9 @@ export class VehicleView {
       const flat = v.flat[w.flat] === true;
       w.pivot.scale.set(flat ? 1.08 : 1, flat ? 0.62 : 1, 1);
       if (flat) w.pivot.position.y -= w.r * 0.38;
+      w.pivot.updateMatrix();
+      w.tire.updateMatrix();
+      w.rim.updateMatrix();
     }
     // Parked, abandoned and wrecked cars keep their lights off (a deployed police car keeps its siren running).
     const powered = lampsPowered(v);
