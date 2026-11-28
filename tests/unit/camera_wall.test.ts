@@ -759,3 +759,71 @@ describe('looking up with a wall behind him, at 30, 60, 144 and 240 Hz', () => {
     }
   });
 });
+
+describe('raised ground: a stunt ramp, a deck, a quay, at 30, 60, 144 and 240 Hz', () => {
+  it('walking over a ramp and turning by its back face, the boom eases in and out of the ground rather than cutting', () => {
+    const W = world();
+    for (const hz of [30, 60, 144, 240]) {
+      for (const rp of W.layout.ramps.slice(0, 2)) {
+        for (const dir of [1, -1]) {
+          const fx = Math.sin(rp.heading) * dir;
+          const fz = Math.cos(rp.heading) * dir;
+          const r = standAt(W, rp.x - fx * (rp.length / 2 + 4), rp.z - fz * (rp.length / 2 + 4), Math.atan2(fx, fz));
+          const dt = 1 / hz;
+          for (let t = 0; t < 0.5; t += dt) frame(r, {}, false, dt);
+          let prev = r.cam.camera.position.clone();
+          let most = 0;
+          let turning = 0;
+          const n = Math.round(((rp.length + 8) / 4) * hz);
+          const label = `${hz} Hz, ramp ${rp.id}, ${dir > 0 ? 'up it' : 'to its back'}`;
+          for (let k = 0; k < n + 2 * hz; k++) {
+            if (k >= n) r.cam.look(-(1.5 * dt) / 0.0024, 0);
+            frame(r, k < n ? { moveZ: 1 } : {}, false, dt);
+            const c = r.cam.camera.position;
+            // Never in the ground, and never through it to his head.
+            expect(c.y, `${label}, frame ${k}`).toBeGreaterThan(W.groundHeight(c.x, c.z) + 0.3);
+            if (k > 0 && k < n) most = Math.max(most, c.distanceTo(prev));
+            if (k > n) turning = Math.max(turning, c.distanceTo(prev));
+            prev = c.clone();
+          }
+          // (Applied after the boom's easing, a ramp's crest cut it 3.2 to 1.5 m in a frame and its back face to nothing.
+          // Off the ramp's 2.2 m lip he lands at 9.5 m/s, and the camera moves 0.45 m in that frame. Turning at 1.5 rad/s
+          // with his back to the ramp's 2.2 m face the boom draws in at up to 14 m/s and its last 0.2 m is a cut, at any
+          // rate: the face stands right behind him.)
+          expect(most, label).toBeLessThan(0.5);
+          expect(turning, label).toBeLessThan(Math.max(0.25, 15 / hz));
+        }
+      }
+    }
+  });
+
+  it('turning on the edge of the west quay, the sea behind him, and on a Marina deck', () => {
+    const W = world();
+    const b = W.layout.bounds;
+    let qx = b.landMinX + 6;
+    const qz = -364;
+    while (W.groundHeight(qx - 0.25, qz) > -1) qx -= 0.25;
+    const m = W.layout.pois.find((p) => p.id === 'marina')!;
+    let mz = m.z;
+    while (W.groundHeight(m.x, mz + 0.25) > -1) mz += 0.25;
+    for (const hz of [30, 60, 144, 240]) {
+      for (const [x, z, heading] of [[qx + 0.5, qz, Math.PI / 2], [m.x, mz - 0.5, Math.PI]] as const) {
+        const r = standAt(W, x, z, heading);
+        const dt = 1 / hz;
+        for (let t = 0; t < 0.5; t += dt) frame(r, {}, false, dt);
+        let prev = r.cam.camera.position.clone();
+        let most = 0;
+        for (let k = 0; k < 4 * hz; k++) {
+          r.cam.look(-(Math.PI / 2) * dt / 0.0024, 0);
+          frame(r, {}, false, dt);
+          const c = r.cam.camera.position;
+          expect(c.y, `${hz} Hz, frame ${k}`).toBeGreaterThan(Math.max(W.groundHeight(c.x, c.z), -1) + 0.3);
+          expectSoundView(r, `${hz} Hz, frame ${k}`);
+          if (k > 0) most = Math.max(most, (c.distanceTo(prev) * hz) / 60);
+          prev = c.clone();
+        }
+        expect(most, `${hz} Hz at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeLessThan(0.3);
+      }
+    }
+  });
+});

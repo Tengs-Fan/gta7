@@ -1092,11 +1092,6 @@ export class CameraController {
         [this.hugging, this.huggingNow] = [this.huggingNow, this.hugging];
         this.freshBoom = false;
         reach = Math.min(reach, this.trunkReach);
-        // Raised ground between him and the camera stops the boom as a wall would (in the water: liftSight).
-        if (!lookOver) {
-          const seen = this.sightReach(sim.world, lookFrom, d, reach, 0, ZERO);
-          if (seen < reach) reach = Math.max(0, seen - TERRAIN_GAP);
-        }
       } else if (sim.world.grid.raycast(lookFrom.x, lookFrom.y, lookFrom.z, d.x, d.y, d.z, len, hit, blocksCamera)) {
         reach = Math.max(0.35, hit.t - 0.3);
       }
@@ -1127,8 +1122,11 @@ export class CameraController {
     const moved = Math.hypot(mx, mz);
     let floor = ground;
     if (moved <= 3 && dt > 0 && Number.isFinite(this.floorY)) {
-      const k = FLOOR_LEAD / dt;
-      spring(this.floorY, this.floorVel, Math.max(ground, floorOf(this.desired.x + mx * k, this.desired.z + mz * k)), FLOOR_EASE, dt, this.eased);
+      // (On foot on land footStop keeps the camera above the floor along its boom and it seldom passes over a step up, so
+      // the floor does not look ahead there: rising ahead of a camera that would not pass over it, it lifted the camera
+      // 0.9 m off its boom in a frame beside a ramp's back face. It still sinks gently, off a ramp's lip say.)
+      const ahead = onFoot && !lookOver ? ground : floorOf(this.desired.x + mx * (FLOOR_LEAD / dt), this.desired.z + mz * (FLOOR_LEAD / dt));
+      spring(this.floorY, this.floorVel, Math.max(ground, ahead), FLOOR_EASE, dt, this.eased);
       floor = Math.max(ground, this.eased.x);
       this.floorVel = this.eased.x < ground ? 0 : this.eased.v;
     } else {
@@ -1597,11 +1595,22 @@ export class CameraController {
    * plane (see nearClear): from there it is drawn in by NEAR_STEP until the near plane is clear, then to the centimetre.
    * The view is taken to look back along `d`, or along `view` (a unit vector) where given.
    */
-  private footStop(sim: ViewState, from: V3, d: V3, len: number, view?: V3): number {
+  private footStop(sim: ViewState, from: V3, d: V3, len: number, view?: V3, sight = true): number {
     let stop = len;
     if (sim.world.grid.raycast(from.x, from.y, from.z, d.x, d.y, d.z, len, hit, blocksCamera)) stop = Math.max(0, hit.t - WALL_SKIN);
     stop = Math.min(stop, Math.max(0, this.vehicleHit(sim, from, d, len) - BODY_SKIN));
-    if (this.onLand) stop = Math.min(stop, this.floorStop(sim.world, from, d, stop));
+    if (this.onLand) {
+      stop = Math.min(stop, this.floorStop(sim.world, from, d, stop));
+      // Raised ground (a ramp, a deck, a quay) between his head and the lens: the boom is drawn in short of it (in the
+      // water: liftSight), short of it by TERRAIN_GAP, or by less where that leaves under 0.3 m (a face of it right
+      // behind him is a wall). It hides him rather than cutting the camera open, so footReach eases in to it rather than
+      // taking it as a hard stop (`sight` false): taken after the easing, a ramp's crest cut the boom 3.2 to 1.5 m in a
+      // frame, and its back face to nothing; taken as a hard stop, falling off a ramp's lip cut it 0.7 m in a frame.
+      if (sight) {
+        const seen = this.sightReach(sim.world, from, d, stop, 0, ZERO);
+        if (seen < stop) stop = Math.max(Math.min(seen, 0.3), seen - TERRAIN_GAP);
+      }
+    }
     if (this.nearClear(sim, from, d, stop, view)) return stop;
     let r = stop;
     while (r > 0 && !this.nearClear(sim, from, d, (r = Math.max(0, r - NEAR_STEP)), view));
@@ -1617,23 +1626,24 @@ export class CameraController {
   }
 
   /**
-   * How far (m, up to `len`) the line from `from` along the unit vector `d` runs before it dips under the camera's floor
+   * The longest boom (m, up to `len`) from `from` along the unit vector `d` whose camera point is above the camera's floor
    * (the ground 0.35 m up, see floorAt): looking up, the boom goes down behind him, and the floor's clamp lifting the
    * camera straight up from under the ground put it inside a wall 0.6 to 2.6 m behind him (64 of 600 cases, up to 0.53 m
-   * in), and in a car beside him. A root already under its floor (a swimmer's) does not stop it.
+   * in), and in a car beside him. Ground the line only passes through (a ramp's lip as he drops off it) hides him and is
+   * left to the eased stop (see footStop's `sight`). A root already under its floor (a swimmer's) does not stop it.
    */
   private floorStop(world: StaticWorld, from: V3, d: V3, len: number): number {
     const ex = from.x + d.x * len;
     const ez = from.z + d.z * len;
     if (Math.min(from.y, from.y + d.y * len) > terrainTop(world, Math.min(from.x, ex), Math.min(from.z, ez), Math.max(from.x, ex), Math.max(from.z, ez)) + 0.35) return len;
     const under = (t: number) => from.y + d.y * t < floorAt(world, from.x + d.x * t, from.z + d.z * t);
-    if (under(0)) return len;
+    if (under(0) || !under(len)) return len;
     const n = Math.ceil(len / SIGHT_STEP);
-    for (let i = 1; i <= n; i++) {
+    for (let i = n - 1; i >= 0; i--) {
       const t = (len * i) / n;
-      if (!under(t)) continue;
-      let lo = (len * (i - 1)) / n;
-      let hi = t;
+      if (under(t)) continue;
+      let lo = t;
+      let hi = (len * (i + 1)) / n;
       for (let k = 0; k < 10; k++) {
         const m = (lo + hi) / 2;
         if (under(m)) hi = m;
@@ -1641,7 +1651,7 @@ export class CameraController {
       }
       return lo;
     }
-    return len;
+    return 0;
   }
 
   /**
@@ -1686,12 +1696,12 @@ export class CameraController {
    * there is room (see BOOM_IN). A `fresh` boom (after a reset, a scope, a car) starts where it stops.
    */
   private footReach(sim: ViewState, from: V3, d: V3, len: number, vel: V3, dt: number, fresh: boolean): number {
-    const hard = this.footStop(sim, from, d, len);
+    const hard = this.footStop(sim, from, d, len, undefined, false);
     this.boomHeld = hard < len - 1e-3;
-    let soft = hard;
+    let soft = this.onLand ? Math.min(hard, this.footStop(sim, from, d, hard)) : hard;
     const turn = clamp(this.yawRate * BOOM_LEAD, -BOOM_LEAD_MAX, BOOM_LEAD_MAX);
     const speed = Math.hypot(vel.x, vel.z);
-    if (!fresh && (Math.abs(turn) > 0.01 || speed > 0.3)) {
+    if (!fresh && (Math.abs(turn) > 0.01 || speed > 0.3 || Math.abs(vel.y) > 0.3)) {
       // The boom a moment on: its root carried with him (as far as nothing stops him), turned with the view.
       let go = speed * BOOM_LEAD_MOVE;
       if (go > 0.01 && sim.world.grid.raycast(from.x, from.y, from.z, vel.x / speed, 0, vel.z / speed, go + SIDE_CLEAR, hit, blocksCamera)) go = Math.max(0, hit.t - SIDE_CLEAR);
@@ -1701,7 +1711,7 @@ export class CameraController {
       // `d` turned by `turn` as yaw turns: x' = x cos a + z sin a, z' = z cos a - x sin a; the root on the view's right then.
       const t = this.target;
       const out = this.shoulder * this.pivotK;
-      const lf = this.leadFrom.set(t.x - Math.cos(this.yaw + turn) * out + vel.x * k, from.y, t.z + Math.sin(this.yaw + turn) * out + vel.z * k);
+      const lf = this.leadFrom.set(t.x - Math.cos(this.yaw + turn) * out + vel.x * k, from.y + vel.y * BOOM_LEAD, t.z + Math.sin(this.yaw + turn) * out + vel.z * k);
       const ld = this.leadDir.set(d.x * ca + d.z * sa, d.y, d.z * ca - d.x * sa);
       soft = Math.min(soft, this.footStop(sim, lf, ld, len));
     }
