@@ -528,6 +528,42 @@ describe('bikes: every rider and pillion keeps shins, soles and pegs clear of th
   });
 });
 
+describe('bikes: the front mudguard clears the fairing and the headers, and the link pipe ends in the silencer', () => {
+  it('the sport bike\'s mudguard is 5 mm or more off the fairing and every header at five steering angles (full lock either way)', () => {
+    const m = bikeModel('sportbike');
+    const guard = solidParts(m.steer).find((p) => p.name === 'mudguard')!;
+    const targets = [...solidParts(m.painted).filter((p) => p.name === 'fairing'), ...solidParts(m.frame).filter((p) => /^header/.test(p.name))];
+    expect(targets.length).toBe(5);
+    const H = headFrame(m.headY, m.headZ, m.rake);
+    const bad: string[] = [];
+    for (const angle of [-0.55, -0.275, 0, 0.275, 0.55]) {
+      const to = H.clone().multiply(new THREE.Matrix4().makeRotationY(angle));
+      for (const t of guard.tris) {
+        for (const [a, b] of [[t.a, t.b], [t.b, t.c], [t.c, t.a]] as const) {
+          const q = a.clone().add(b).multiplyScalar(0.5).applyMatrix4(to);
+          for (const part of targets) {
+            const d = signedDistance(part, q, 0.005);
+            if (d < 0.005) bad.push(`${part.name} at steering ${angle}: ${(d * 1000).toFixed(1)} mm`);
+          }
+        }
+      }
+    }
+    expect([...new Set(bad)], [...new Set(bad)].slice(0, 10).join('\n')).toEqual([]);
+  });
+
+  it('the link pipe\'s far end is inside the silencer: its end cap lies wholly within it', () => {
+    const m = bikeModel('sportbike');
+    const parts = solidParts(m.frame);
+    const pipe = parts.find((p) => p.name === 'linkPipe')!;
+    const silencer = parts.find((p) => p.name === 'silencer')!;
+    const verts = pipe.tris.flatMap((t) => [t.a, t.b, t.c]);
+    const rearmost = Math.min(...verts.map((q) => q.z));
+    const ends = verts.filter((q) => q.z < rearmost + 0.003);
+    expect(ends.length).toBeGreaterThanOrEqual(5);
+    for (const q of ends) expect(signedDistance(silencer, q, 1), `pipe vertex ${q.toArray().map((x) => x.toFixed(3))}`).toBeLessThan(0);
+  });
+});
+
 describe('bikes: the seats, grips, pegs and hands the riders use are measured on the geometry', () => {
   /** Distance from a point to the surface of one part (unsigned). */
   const surfaceDistance = (part: SolidPart, q: THREE.Vector3): number => {

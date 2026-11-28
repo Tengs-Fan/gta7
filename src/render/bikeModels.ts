@@ -298,7 +298,7 @@ function sportModel(): BikeModel {
   // sole), to a silencer that starts behind the pillion's heel (z -0.53) and rises to the tail, slung under it where the
   // chase camera sees it past the rider's leg (an underslung one was hidden there), on its hanger from the subframe.
   const canY = (z: number) => 0.5 - (z + 0.56) * 0.69;
-  frame.push(['linkPipe', sweep([V(-0.05, 0.2, -0.04), V(-0.12, 0.25, -0.2), V(-0.17, 0.33, -0.34), V(-0.2, 0.42, -0.46), V(-0.18, 0.455, -0.55), V(-0.17, 0.47, -0.585)], 0.024, 8, { segments: 10 }), 'steel']);
+  frame.push(['linkPipe', sweep([V(-0.05, 0.2, -0.04), V(-0.12, 0.25, -0.2), V(-0.17, 0.33, -0.34), V(-0.2, 0.42, -0.46), V(-0.18, 0.455, -0.55), V(-0.17, canY(-0.6), -0.6)], 0.024, 8, { segments: 10 }), 'steel']);
   frame.push(['silencer', loft([
     { z: -0.56, y: canY(-0.56), x: -0.17, w: 0.05, up: 0.05, down: 0.05, n: 2.4 },
     { z: -0.6, y: canY(-0.6), x: -0.17, w: 0.068, up: 0.068, down: 0.068, n: 2.4 },
@@ -387,14 +387,15 @@ function sportModel(): BikeModel {
   steer.push(['topClamp', block(0.26, 0.028, 0.07, 0, 0.075, -0.012, 4, 12), 'alloy']);
   steer.push(['bottomClamp', block(0.26, 0.04, 0.08, 0, -0.11, -0.012, 4, 12), 'alloyDark']);
   steer.push(['reservoir', block(0.04, 0.035, 0.04, -0.15, 0.135, -0.03, 3, 8), 'black']);
-  // The mudguard: an arc over the tyre about the axle, in the wheel's plane, its inner face 1 cm off the crown lugs.
+  // The mudguard: a thin arc over the tyre about the axle, in the wheel's plane, its inner face (0.012 under the arc's
+  // centre line) 1.3 cm off the crown lugs and its top clear of the fairing's chin and the headers.
   const axleB = V(0, wheelR, frontZ);
   const arc: THREE.Vector3[] = [];
   for (let k = 0; k <= 6; k++) {
-    const th = -0.75 + (k / 6) * 1.75;
-    arc.push(axleB.clone().add(V(0, Math.cos(th) * (wheelR + 0.04), -Math.sin(th) * (wheelR + 0.04))).applyMatrix4(inv));
+    const th = -0.75 + (k / 6) * 1.6;
+    arc.push(axleB.clone().add(V(0, Math.cos(th) * (wheelR + 0.025), -Math.sin(th) * (wheelR + 0.025))).applyMatrix4(inv));
   }
-  steer.push(['mudguard', sweep(arc, 0.075, 8, { segments: 8, flat: 0.38 }), 'plastic']);
+  steer.push(['mudguard', sweep(arc, 0.075, 8, { segments: 8, flat: 0.16 }), 'plastic']);
 
   const front: RimSpec = { rimR: 0.216, hw: 0.062, hubR: 0.045, hubW: 0.07, spokes: 6, split: true, spokeR: 0.013, finish: 'gold', discs: [[0.074, 0.155], [-0.074, 0.155]] };
   const rear: RimSpec = { rimR: 0.216, hw: 0.092, hubR: 0.05, hubW: 0.09, spokes: 6, split: true, spokeR: 0.015, finish: 'gold', discs: [[-0.085, 0.11]], sprocket: [0.085, 0.105] };
