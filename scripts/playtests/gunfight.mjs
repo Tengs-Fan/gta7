@@ -117,6 +117,10 @@ export default async function (t) {
     return find(g);
   }, findStage.toString());
   if (!st) throw new Error('no stage found');
+  // The tier is set, not left to the game (GF_TIER, High by default), and recorded with the shots.
+  await t.game((g, tier) => g.game.applySettings({ ...g.game.settings, quality: tier }, false), process.env.GF_TIER ?? 'high');
+  await t.wait(1500);
+  await t.snap(`tier-${process.env.GF_TIER ?? 'high'}`);
   t.note(`stage ${JSON.stringify(st)}`);
   const stage = (opts = { car: true, ped: false }) => t.game((g, st, opts, src, pedSrc) => {
     window.pedAt = new Function(`return (${pedSrc})`)();
