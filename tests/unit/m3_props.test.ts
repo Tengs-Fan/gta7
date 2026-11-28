@@ -17,7 +17,7 @@ import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeomet
 import { CityView } from '../../src/render/city';
 import { landmarkTowers } from '../../src/render/city/landmarks';
 import { OCCLUDER_AXIS, occluderOpacity } from '../../src/render/occluderFade';
-import { foliageSpheres, LAMP_HEAD, LOD_FAR, LOD_NEAR, PLANTER_CARDS, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
+import { CROWNS_BELOW_HIGH, foliageSpheres, LAMP_HEAD, LOD_FAR, LOD_NEAR, PLANTER_CARDS, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
 import { SiteView } from '../../src/render/siteView';
 import { HARDWARE_CHUNK_SIZE, spatialKey } from '../../src/render/spatial';
 import { SHADOW_LAYER } from '../../src/render/vehicleBatches';
@@ -1234,7 +1234,7 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
       for (const i of [tree, bush]) {
         at(i, far);
         const what = `${high ? 'High' : 'below High'}, ${far} m`;
-        expect(props.drawnFar(i, 'near'), `${W.layout.props[i]!.kind} leaves ${what}`).toBe(high && far > 0);
+        expect(props.drawnFar(i, CROWNS_BELOW_HIGH), `${W.layout.props[i]!.kind} leaves ${what}`).toBe(high ? far > 0 : CROWNS_BELOW_HIGH === 'far');
         expect(props.drawnFar(i, 'far'), `${W.layout.props[i]!.kind} trunk ${what}`).toBe(i === tree && (!high || far > 0));
       }
       at(lamp, far);

@@ -74,6 +74,13 @@ export const FOLIAGE_FADE_FAR = 2.5;
  * whole cell of a hundred trees every frame.
  */
 export const LOD_NEAR = 55;
+/**
+ * What the leaves of trees and shrubs draw below High (Medium, Low, software): 'near', the full cards at any distance,
+ * since the far crown's fewer cards were paid for by a coverage boost only High has; 'far' puts them back on the far
+ * model past the distance level at the cost of thinner far crowns (leaf triangles on Medium and Low: 1.30 M with 'near',
+ * 0.91 M on the build before this).
+ */
+export const CROWNS_BELOW_HIGH: 'near' | 'far' = 'near';
 export const LOD_FAR = 65;
 
 /** The leaf cards of a street planter's shrub (PropsView.buildPlanterShrubs): High's, and the far model's that every lower tier draws. */
@@ -1128,7 +1135,7 @@ export class PropsView {
     const canopyMat = leafMaterial('broadleaf-canopy');
     this.makeInstanced(canopy, canopyMat, trees, PropsView.standard, {
       far: canopyFar,
-      below: 'near',
+      below: CROWNS_BELOW_HIGH,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.34, 0.52), rng.range(0.42, 0.55)), 0.45),
     });
     const shrub = broadleafGeometry('bush');
@@ -1137,7 +1144,7 @@ export class PropsView {
     this.shrubMat = shrubMat;
     this.makeInstanced(shrub, shrubMat, bushes, PropsView.standard, {
       far: shrubFar,
-      below: 'near',
+      below: CROWNS_BELOW_HIGH,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
     });
@@ -1162,7 +1169,7 @@ export class PropsView {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.03, 0.03), 0.5, rng.range(0.36, 0.44)), 0.5),
       chunked: true,
       far: shrubFar,
-      below: 'near',
+      below: CROWNS_BELOW_HIGH,
     });
     this.makeInstanced(applesGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45 }), orchard, apple, { shadow: false, track: false, chunked: true });
     // The valley's farms' oaks and bushes: the same trunk and leaves, drawn after everything above so no older tree's tint moves.
@@ -1171,14 +1178,14 @@ export class PropsView {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.34, 0.52), rng.range(0.42, 0.55)), 0.45),
       chunked: true,
       far: canopyFar,
-      below: 'near',
+      below: CROWNS_BELOW_HIGH,
     });
     this.makeInstanced(shrub, shrubMat, valleyBushes, PropsView.standard, {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
       chunked: true,
       far: shrubFar,
-      below: 'near',
+      below: CROWNS_BELOW_HIGH,
     });
   }
 

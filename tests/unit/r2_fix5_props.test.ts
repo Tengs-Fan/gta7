@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { LAMP_HEAD, PropsView } from '../../src/render/props';
+import { CROWNS_BELOW_HIGH, LAMP_HEAD, PropsView } from '../../src/render/props';
 import { GameRenderer } from '../../src/render/renderer';
 import { LEG_VERTICES } from '../../src/render/setPieceModels';
 import { VEHICLE_SPECS } from '../../src/sim/specs';
@@ -285,7 +285,7 @@ describe('the renderer drives the props view\'s distance level', () => {
         for (const d of [0, 5000]) {
           r.props.cull(W.layout.props[tree]!.x + d, W.layout.props[tree]!.z, Infinity, Infinity);
           expect(r.props.drawnFar(tree, 'far'), `${gpu.renderer || 'GPU'} ${tier} trunk at ${d} m`).toBe(!full || d > 0);
-          expect(r.props.drawnFar(tree, 'near'), `${gpu.renderer || 'GPU'} ${tier} crown at ${d} m`).toBe(full && d > 0);
+          expect(r.props.drawnFar(tree, CROWNS_BELOW_HIGH), `${gpu.renderer || 'GPU'} ${tier} crown at ${d} m`).toBe(full ? d > 0 : CROWNS_BELOW_HIGH === 'far');
         }
       }
       r.dispose();
