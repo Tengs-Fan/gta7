@@ -680,9 +680,9 @@ describe('bikes: the hugger and the mudguards clear the tyre', () => {
 });
 
 describe('a thrown molotov: its flame burns on its rag', () => {
-  /** The tip of the modelled rag in the held model's frame: its topmost vertex (the bottle's mouth is 4.5 cm lower). */
-  const ragTip = (): THREE.Vector3 => {
-    const p = heldModel('molotov').getAttribute('position');
+  /** The tip of the modelled rag in a geometry's own frame: its topmost vertex (the bottle's mouth is 4.5 cm lower). */
+  const ragTip = (g: THREE.BufferGeometry): THREE.Vector3 => {
+    const p = g.getAttribute('position');
     let best = 0;
     for (let i = 1; i < p.count; i++) if (p.getY(i) > p.getY(best)) best = i;
     return new THREE.Vector3(p.getX(best), p.getY(best), p.getZ(best));
@@ -692,10 +692,8 @@ describe('a thrown molotov: its flame burns on its rag', () => {
     const view = new ThrowView();
     const molotovCount = heldModel('molotov').getAttribute('position').count;
     const mesh = view.group.children.find((o) => (o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).geometry.getAttribute('position').count === molotovCount) as THREE.InstancedMesh;
-    const tip = ragTip();
-    // The mesh's geometry is the held model moved to its centre.
-    const box = new THREE.Box3().setFromBufferAttribute(heldModel('molotov').getAttribute('position') as THREE.BufferAttribute);
-    const centre = box.getCenter(new THREE.Vector3());
+    // The rag's tip on the geometry the mesh draws, and below, carried by the matrix the mesh draws it with.
+    const tip = ragTip(mesh.geometry);
     const flames: THREE.Vector3[] = [];
     const fx = { groundFire: (x: number, y: number, z: number) => flames.push(new THREE.Vector3(x, y, z)) };
     const matrix = new THREE.Matrix4();
@@ -707,7 +705,7 @@ describe('a thrown molotov: its flame burns on its rag', () => {
         const state = { combat: { throws: { list: [t] } }, characters: [], roadblocks: { strips: [] } };
         view.sync(state as never, { inventory: { current: 'fists' }, aimZoom: false } as never, { x: 0, y: 0, z: 1 }, fx as never, 0.016, 0, new THREE.Vector3());
         mesh.getMatrixAt(0, matrix);
-        const want = tip.clone().sub(centre).applyMatrix4(matrix);
+        const want = tip.clone().applyMatrix4(matrix);
         expect(flames.length).toBe(1);
         expect(flames[0]!.distanceTo(want), `age ${age.toFixed(2)} resting ${resting}`).toBeLessThan(0.02);
         farthestFromOld = Math.max(farthestFromOld, Math.hypot(flames[0]!.x - t.pos.x, flames[0]!.y - (t.pos.y + 0.1), flames[0]!.z - t.pos.z));
