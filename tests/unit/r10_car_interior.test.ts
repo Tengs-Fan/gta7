@@ -23,6 +23,8 @@ vi.hoisted(() => {
 });
 
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
+import { LAMP_ID } from '../../src/render/vehicleGeometry';
+import { lampOf } from '../../src/render/vehicleLamps';
 import { carModel } from '../../src/render/vehicleModels';
 import { cabinLayout, dustOf, riderSeat, setVehicleDetail, VehicleView } from '../../src/render/vehicleView';
 import { Vehicle } from '../../src/sim/entities';
@@ -80,6 +82,27 @@ describe('High\'s near detail', () => {
       for (let i = 0; i < n.count; i++) expect(Math.abs(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) - 1), kind).toBeLessThan(1e-3);
     }
     console.log(rows.join('\n'));
+  });
+
+  it('High\'s side repeaters flash with their side\'s signal, and only then', () => {
+    const { v, car } = view('sedan', true);
+    car.driver = { isPlayer: true } as never;
+    car.forwardSpeed = 4;
+    car.steer = 0.8;
+    const fit = (): THREE.Material => mesh(v, 'exterior').material as THREE.Material;
+    let right = 0;
+    let left = 0;
+    let head = 0;
+    let t = 0;
+    for (let k = 0; k < 200; k++) {
+      v.sync(car, 1 / 60, (t += 1 / 60), 0);
+      if (lampOf(fit(), LAMP_ID.sideRight)[2] > 0) right++;
+      if (lampOf(fit(), LAMP_ID.sideLeft)[2] > 0) left++;
+      if (lampOf(fit(), LAMP_ID.headRight)[2] > 0) head++;
+    }
+    expect(head).toBeGreaterThan(60);
+    expect(right).toBe(head);
+    expect(left).toBe(0);
   });
 
   it('the interior stays inside the body, under the glass, and clear of every seated rider\'s head', () => {

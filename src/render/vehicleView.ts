@@ -996,6 +996,8 @@ function withLenses(base: THREE.BufferGeometry, lenses: readonly THREE.BufferGeo
   return out;
 }
 
+/** The side repeaters' lamp ids and the signal side each flashes with (-1 the car's left, +x). */
+const REPEATER_SIDES = [[LAMP_ID.sideLeft, -1], [LAMP_ID.sideRight, 1]] as const;
 /** A side repeater's size (m): long, low and thin, on each front wing behind the wheel arch. */
 const REPEATER = [0.075, 0.03, 0.01] as const;
 
@@ -2741,6 +2743,8 @@ export class VehicleView {
         setLamp(this.fittings, l.id, reverse, 0, 0, l.broken);
       }
     }
+    // High's side repeaters (on the front wings: no lamp mesh of their own) flash with their side.
+    for (const [id, side] of REPEATER_SIDES) setLamp(this.fittings, id, 0, 0, !v.destroyed && this.signals.lit(side, time) ? INDICATOR_GLOW : 0, false);
     // A tractor's beacon turns once a second while its engine runs: a flash as its lamp sweeps past.
     if (this.beacon) this.beacon.emissiveIntensity = powered ? 0.4 + 3 * Math.max(0, Math.sin(time * Math.PI * 2)) ** 4 : 0;
     this.lit.lights = lightsOn;
