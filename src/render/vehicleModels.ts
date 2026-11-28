@@ -305,12 +305,13 @@ function refine(positions: THREE.Vector3[], tris: Array<[number, number, number]
   const nv = new THREE.Vector3();
   const d = new THREE.Vector3();
   for (let pass = 0; pass < 12; pass++) {
-    const mid = new Map<string, number>();
-    const key = (a: number, b: number): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
+    const mid = new Map<number, number>();
+    // (An edge as one number: the lesser vertex index times 2^21 plus the greater; a body has far fewer vertices.)
+    const key = (a: number, b: number): number => (a < b ? a * 2097152 + b : b * 2097152 + a);
     const long = (a: number, b: number): boolean => flat[a]!.distanceToSquared(flat[b]!) > max2;
     // A painted edge two painted triangles share with the same corner normals at both its ends (inside the crease
     // angle, cornerNormals) is smooth: its middle goes onto the curve those normals describe.
-    const edges = new Map<string, { n: number; ok: boolean; u: number; nu: number[]; nv: number[] }>();
+    const edges = new Map<number, { n: number; ok: boolean; u: number; nu: number[]; nv: number[] }>();
     if (smooth) {
       T.forEach(([a, b, c], t) => {
         const painted = P[t] === 'paint' || P[t] === 'livery';
@@ -358,30 +359,42 @@ function refine(positions: THREE.Vector3[], tris: Array<[number, number, number]
     const NP: Part[] = [];
     const NN: number[] = [];
     const n = new THREE.Vector3();
+    // The triangle's corner normals by vertex, with its split edges' middles: up to six, in flat arrays (a map a
+    // triangle was most of the refinement's time).
+    const ids = [0, 0, 0, -1, -1, -1];
+    const cn = new Float64Array(18);
+    const at = (k: number): number => {
+      for (let i = 0; i < 6; i++) if (ids[i] === k) return i * 3;
+      return 0;
+    };
     T.forEach(([a, b, c], t) => {
       const part = P[t]!;
       const ab = mid.get(key(a, b));
       const bc = mid.get(key(b, c));
       const ca = mid.get(key(c, a));
-      // The triangle's corner normals by vertex, with its split edges' midpoints.
-      const corner = new Map<number, readonly number[]>([
-        [a, [N[t * 9]!, N[t * 9 + 1]!, N[t * 9 + 2]!]],
-        [b, [N[t * 9 + 3]!, N[t * 9 + 4]!, N[t * 9 + 5]!]],
-        [c, [N[t * 9 + 6]!, N[t * 9 + 7]!, N[t * 9 + 8]!]],
-      ]);
-      for (const [m, u, v] of [[ab, a, b], [bc, b, c], [ca, c, a]] as const) {
-        if (m === undefined) continue;
-        const nu = corner.get(u)!;
-        const nv = corner.get(v)!;
-        n.set(nu[0]! + nv[0]!, nu[1]! + nv[1]!, nu[2]! + nv[2]!);
-        if (n.lengthSq() < 1e-12) n.set(nu[0]!, nu[1]!, nu[2]!);
+      ids[0] = a;
+      ids[1] = b;
+      ids[2] = c;
+      for (let i = 0; i < 9; i++) cn[i] = N[t * 9 + i]!;
+      ([[ab, a, b], [bc, b, c], [ca, c, a]] as const).forEach(([m, u, v], e) => {
+        ids[3 + e] = m ?? -1;
+        if (m === undefined) return;
+        const iu = at(u);
+        const iv = at(v);
+        n.set(cn[iu]! + cn[iv]!, cn[iu + 1]! + cn[iv + 1]!, cn[iu + 2]! + cn[iv + 2]!);
+        if (n.lengthSq() < 1e-12) n.set(cn[iu]!, cn[iu + 1]!, cn[iu + 2]!);
         n.normalize();
-        corner.set(m, [n.x, n.y, n.z]);
-      }
+        cn[9 + e * 3] = n.x;
+        cn[10 + e * 3] = n.y;
+        cn[11 + e * 3] = n.z;
+      });
       const emit = (x: number, y: number, z: number): void => {
         NT.push([x, y, z]);
         NP.push(part);
-        for (const k of [x, y, z]) NN.push(...corner.get(k)!);
+        for (const k of [x, y, z]) {
+          const i = at(k);
+          NN.push(cn[i]!, cn[i + 1]!, cn[i + 2]!);
+        }
       };
       if (ab !== undefined && bc !== undefined && ca !== undefined) {
         emit(a, ab, ca);
@@ -1670,9 +1683,11 @@ function withKit(trim: THREE.BufferGeometry, kit: THREE.BufferGeometry, follow?:
  * (`positions`), so it stands as far off it as it was laid.
  */
 function anchorKit(kit: THREE.BufferGeometry, positions: readonly THREE.Vector3[], flat: readonly THREE.Vector3[], tris: ReadonlyArray<readonly [number, number, number]>, parts: readonly Part[]): FollowSurface {
-  const CELL = 0.25;
-  const key = (i: number, j: number, k: number): string => `${i},${j},${k}`;
-  const cells = new Map<string, number[]>();
+  // (Cells of 12 cm, searched a ring at a time out to three: the kit lies a few millimetres off the paint, and in 25 cm
+  // cells every look took in hundreds of triangles.)
+  const CELL = 0.12;
+  const key = (i: number, j: number, k: number): number => ((i + 512) * 1024 + (j + 512)) * 1024 + (k + 512);
+  const cells = new Map<number, number[]>();
   // Each triangle's bounds: a triangle whose box is further than the nearest found so far is skipped untested.
   const boxes: THREE.Box3[] = [];
   tris.forEach((t, i) => {
@@ -1730,7 +1745,7 @@ function anchorKit(kit: THREE.BufferGeometry, positions: readonly THREE.Vector3[
     const cz = Math.floor(v.z / CELL);
     let best = Infinity;
     let pick = -1;
-    for (let reach = 1; reach <= 2 && pick < 0; reach++) {
+    for (let reach = 1; reach <= 3 && pick < 0; reach++) {
       for (let x = cx - reach; x <= cx + reach; x++) {
         for (let y = cy - reach; y <= cy + reach; y++) {
           for (let z = cz - reach; z <= cz + reach; z++) {
