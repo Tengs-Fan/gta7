@@ -179,26 +179,54 @@ describe('placement', () => {
     expect(n).toBe(roads.segments.length * 4);
   });
 
-  it('oil gathers in the lanes coming in to a stop line, behind it, inside the lane', () => {
+  it('oil gathers in the lanes coming in to a stop line (the half its paint spans), behind it, inside the lane', () => {
+    // aRoadSide as the shader reads it: each segment vertex's, -1 on the vertical segments and 1 on the others.
     const geo = mesh('roads').geometry;
+    const pos = geo.getAttribute('position');
+    const g = geo.getAttribute('aGround');
     const side = geo.getAttribute('aRoadSide');
+    // Votes of the vertices that fit the segment's own coordinates (a corner can coincide with another segment's).
+    const sideAt = (s: (typeof roads.segments)[number]): number => {
+      let votes = 0;
+      for (let i = 0; i < pos.count; i++) {
+        if (g.getW(i) <= 0) continue;
+        const x = pos.getX(i);
+        const z = pos.getZ(i);
+        if (x >= s.minX - 1e-3 && x <= s.maxX + 1e-3 && z >= s.minZ - 1e-3 && z <= s.maxZ + 1e-3 && Math.abs(g.getW(i) - s.line.width / 2) < 1e-4 && Math.abs(g.getX(i) - ((s.vertical ? x : z) - s.line.pos)) < 1e-3 && Math.abs(g.getY(i) - ((s.vertical ? z : x) - (s.vertical ? s.minZ : s.minX))) < 1e-3) votes += side.getX(i);
+      }
+      return Math.sign(votes);
+    };
+    // The stop lines' paint (PAINT_STOP quads in the white markings): which half each covers at each end of a segment.
+    const paint = mesh('markings-white').geometry;
+    const pp = paint.getAttribute('position');
+    const pa = paint.getAttribute('aGround');
+    const stopHalf = (s: (typeof roads.segments)[number], atStart: boolean): number => {
+      const at = atStart ? (s.vertical ? s.minZ : s.minX) + CROSSWALK_W + 0.3 : (s.vertical ? s.maxZ : s.maxX) - CROSSWALK_W - 0.3;
+      let sum = 0;
+      for (let i = 0; i < pp.count; i++) {
+        if (pa.getW(i) !== PAINT_STOP) continue;
+        const along = s.vertical ? pp.getZ(i) : pp.getX(i);
+        const across = (s.vertical ? pp.getX(i) : pp.getZ(i)) - s.line.pos;
+        if (Math.abs(along - at) < 0.3 && Math.abs(across) <= s.line.width / 2) sum += across;
+      }
+      return Math.sign(sum);
+    };
     let blots = 0;
-    roads.segments.forEach((s) => {
-      // aRoadSide is the shader's: the segment's four vertices from roads.ts.
-      const sd = s.vertical ? -1 : 1;
-      expect([...Array(side.count).keys()].some((i) => side.getX(i) === sd)).toBe(true);
+    for (const s of roads.segments) {
+      const sd = sideAt(s);
+      expect(sd).toBe(s.vertical ? -1 : 1);
       const len = s.vertical ? s.maxZ - s.minZ : s.maxX - s.minX;
+      const half = { start: stopHalf(s, true), end: stopHalf(s, false) };
       for (const o of stopOils(segmentSeed(s), s.line.width / 2, sd)) {
         blots++;
-        // The stop line spans the half coming in (roads.ts): at the start the half where across * side < 0.
-        expect(Math.sign(o.across) * (o.atStart ? -sd : sd)).toBe(1);
+        expect(Math.sign(o.across)).toBe(o.atStart ? half.start : half.end);
         const ext = 1 + OIL_FRAY;
         expect(o.e - o.re * ext).toBeGreaterThan(CROSSWALK_W + 0.3 + 0.225);
         expect(o.e + o.re * ext).toBeLessThan(len / 2 + 6.6);
         const laneC = LANE_W * (o.lane + 0.5);
         expect(Math.abs(Math.abs(o.across) - laneC) + o.ra * ext).toBeLessThan(LANE_W / 2);
       }
-    });
+    }
     expect(blots).toBeGreaterThan(roads.segments.length * 4);
     expect(STOP_OIL_FIRST).toBeGreaterThan(CROSSWALK_W + 0.3 + 1.5);
   });

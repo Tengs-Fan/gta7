@@ -128,11 +128,12 @@ ${high ? /* glsl */ `
     float branch = onL * step( bh, 0.33 ) * step( 0.0, bal ) * ( 1.0 - smoothstep( blen - 0.25, blen, bal ) ) * gBand( dot( bq, vec2( - bdir.y, bdir.x ) ), 0.007, gpx );
     crk = max( crk, segK * branch );
     // Alligator cracking: where a worn zone meets a wheel path (or anywhere worn on boxes and lots), a net of cells
-    // about 0.3 m across, faded out once the cells are a few pixels (where their mean darkening is under 4 %).
+    // about 0.3 m across, faded out once the cells are a few pixels (where their mean darkening is under 4 %); worn patches are where
+    // the repairs' noise (br) runs high.
     float soff = ca - ${n(LANE_W)} * ( min( floor( ca / ${n(LANE_W)} ), clanes - 1.0 ) + 0.5 );
     float tq = ( abs( soff ) - 0.85 ) / 0.45;
     float apath = mix( 0.6, exp( - tq * tq ), segK );
-    float allig = smoothstep( 0.58, 0.66, macro ) * apath * smoothstep( 0.45, 0.6, w2 ) * ( 1.0 - smoothstep( 0.03, 0.06, gpx ) );
+    float allig = smoothstep( 0.58, 0.66, macro ) * apath * smoothstep( 0.5, 0.62, br ) * ( 1.0 - smoothstep( 0.06, 0.12, gpx ) );
     if ( allig > 0.0 ) {
       vec2 vp = gp / 0.3;
       vec2 vi = floor( vp );
@@ -156,8 +157,9 @@ ${high ? /* glsl */ `
     seal = segK * ( sealed * onL * gBand( jd, 0.065, gpx ) + sealedT * onT * gBand( cs - tpos + 0.25 * ( w2 - 0.5 ), 0.075, gpx ) );
     crk *= 1.0 - 0.6 * seal;` : ''}
   }
-  // Cracks fade out with distance (past about 35 m at 1080p), sealed tar a little later.
-  crk *= 1.0 - smoothstep( 0.02, 0.05, gpx );
+  // Cracks fade out where a pixel spans 6 to 15 cm (gpx is its footprint's long side, which grows fast at the grazing
+  // angles of the on-foot camera: about 4 cm 8 m off); below that gBand has already spread them to their mean.
+  crk *= 1.0 - smoothstep( 0.06, 0.15, gpx );
   tone *= ( 1.0 - 0.72 * crk ) * ( 1.0 - 0.55 * seal );
   gRough -= 0.28 * seal;`;
 }
@@ -385,7 +387,7 @@ export const LOT_HIGH_GLSL = /* glsl */ `
 
 /**
  * Gum and stains, shared by the pavements and plazas (High): in one in eight 0.22 m cells a flattened gum spot 1.6 to
- * 3.2 cm across, black-grey; in one in seven 1.6 m cells a blot 0.15 to 0.45 m across, its edge frayed by the noise, of
+ * 3.2 cm across, black-grey; in one in seven 1.6 m cells a blot 0.24 to 0.68 m across, its edge frayed by the noise, of
  * spilt coffee (warm) or drink (grey). Returns the albedo multiplier; `more` raises the gum's share (by the kerb).
  */
 export const STREET_WEAR_GLSL = /* glsl */ `
@@ -398,8 +400,9 @@ vec3 gStreetWear( vec2 p, float px, float nz, float more ) {
   vec2 sc = floor( p / 1.6 + 0.5 );
   float s0 = gH( vec3( sc, 21.0 ) );
   float s1 = gH( vec3( sc, 22.0 ) );
-  vec2 spos = ( sc - 0.25 + 0.5 * vec2( s1, gH( vec3( sc, 23.0 ) ) ) ) * 1.6;
-  float sd = length( p - spos ) / ( 0.15 + 0.3 * s1 ) + 0.7 * ( nz - 0.5 );
+  // Within 0.32 m of its cell's centre and at most 0.46 m across with its frayed edge: never cut by the cell's side.
+  vec2 spos = ( sc - 0.2 + 0.4 * vec2( s1, gH( vec3( sc, 23.0 ) ) ) ) * 1.6;
+  float sd = length( p - spos ) / ( 0.12 + 0.22 * fract( s0 * 29.7 ) ) + 0.7 * ( nz - 0.5 );
   float stain = step( s0, 0.14 ) * ( 1.0 - smoothstep( 0.55, 1.0, sd ) );
   vec3 sCol = fract( s0 * 13.7 ) > 0.5 ? vec3( 0.8, 0.75, 0.68 ) : vec3( 0.76, 0.76, 0.78 );
   return mix( vec3( 1.0 ), sCol, stain ) * ( 1.0 - 0.6 * gum );
@@ -489,7 +492,7 @@ ${city ? /* glsl */ `
     sw = perim > 0.5 ? 1.0 : sw;
     vec2 toEye = cameraPosition.xz - gp;
     float view = dot( toEye, axis ) / max( length( toEye ), 1e-3 );
-    float stripes = park * sw * ( 0.04 + 0.18 * view ) * ( 1.0 - smoothstep( 0.3, 0.8, gpx ) );
+    float stripes = park * sw * ( 0.22 * view + 0.05 * sign( view ) ) * ( 1.0 - smoothstep( 0.3, 0.8, gpx ) );
     diffuseColor.rgb *= 1.0 + stripes;
     // Worn earth where the paths meet (a park lawn's corners), trodden grass along its edges.
     float worn = verge ? 0.0 : step( 18.0, lmin );
@@ -558,11 +561,11 @@ export const SAND_HIGH_GLSL = /* glsl */ `
     float dT = trail > 0.5 ? length( fo / vec2( 0.13, 0.05 ) ) : 1e3;
     float fd = min( dR, dT );
     vec2 fw = dT < dR ? fo : to;
-    float printK = ( 1.0 - smoothstep( 0.7, 1.0, fd ) ) * ( 1.0 - smoothstep( 0.02, 0.05, gpx ) );
+    float printK = ( 1.0 - smoothstep( 0.7, 1.0, fd ) ) * ( 1.0 - smoothstep( 0.04, 0.1, gpx ) );
     gPrint = printK;
     gPrintN = fw / max( length( fw ), 1e-4 ) * smoothstep( 0.2, 1.0, fd );
     // Inside a print the sand is turned over, darker; its rim is thrown up, paler.
-    float rim = ( smoothstep( 0.75, 0.95, fd ) - smoothstep( 1.0, 1.3, fd ) ) * ( 1.0 - smoothstep( 0.02, 0.05, gpx ) ) * step( fd, 2.0 );
+    float rim = ( smoothstep( 0.75, 0.95, fd ) - smoothstep( 1.0, 1.3, fd ) ) * ( 1.0 - smoothstep( 0.04, 0.1, gpx ) ) * step( fd, 2.0 );
     diffuseColor.rgb *= ( 1.0 - 0.17 * printK * ( 1.0 - smoothstep( 0.6, 0.9, fd ) ) - 0.05 * top ) * ( 1.0 + 0.08 * rim );
     gTrample = top;
   }`;
@@ -626,7 +629,7 @@ export const PAINT_HIGH_GLSL = /* glsl */ `
   float chip = 1.0 - smoothstep( wear - 0.03, wear + 0.03, pn );
   // The noise mix's spread is about 0.12 about 0.5: a smoothstep over 2.2 of them either side stands for its distribution.
   float chipMean = smoothstep( 0.24, 0.76, wear );
-  chip = mix( chipMean, chip, 1.0 - smoothstep( 0.012, 0.04, gpx ) );
+  chip = mix( chipMean, chip, 1.0 - smoothstep( 0.03, 0.08, gpx ) );
   diffuseColor.rgb *= mix( 0.84, 1.0, gN( gp * 0.37 + 0.2 ) ) * ( 1.0 - 0.15 * wheel * crossed );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.045, 0.046, 0.05 ), chip * 0.92 );
 }`;
