@@ -77,10 +77,15 @@ export function remainingRows(view: ViewState, me: PlayerView): CompletionRow[] 
   return completionRows(view, me).filter((r) => r.group !== 'story' && r.done < r.total);
 }
 
+/** How many of what is left STATS' row names; the checklist below it lists them all. */
+export const REMAINING_SHOWN = 5;
+
 /** STATS' list of what is left (the hint at the story's end points there), with how far along each is. */
 export function remainingText(view: ViewState, me: PlayerView): string {
   const rows = remainingRows(view, me);
-  return rows.length > 0 ? rows.map((r) => `${r.label} ${r.done}/${r.total}`).join(' · ') : 'Nothing: all done';
+  if (rows.length === 0) return 'Nothing: all done';
+  const more = rows.length - REMAINING_SHOWN;
+  return rows.slice(0, REMAINING_SHOWN).map((r) => `${r.label} ${r.done}/${r.total}`).join(' · ') + (more > 0 ? ` + ${more} more` : '');
 }
 
 registerStatRow({ id: 'stillToDo', label: 'Still to do', value: ({ sim, player }) => remainingText(sim, player) });

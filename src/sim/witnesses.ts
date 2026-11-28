@@ -26,8 +26,9 @@ const INCIDENT_DIST = 30;
 export const CALLER_COLOR = 0xffa31a;
 
 /**
- * The civilians on the phone to the police right now (Character.phoneTimer), whom the player can still stop. Only a
- * single-player sim sets phoneTimer: a multiplayer client's mirror is not sent it, so it marks none.
+ * The civilians on the phone to the police right now (Character.phoneTimer), whom the player can still stop: the one
+ * accessor the radar, the arrow and the hint read. A multiplayer client's mirror is not sent phoneTimer yet, so it marks
+ * none until its snapshot carries who is phoning about its player (then it sets phoneTimer > 0 on those).
  */
 export function callers(view: { readonly characters: readonly Character[] }): Character[] {
   return view.characters.filter((c) => c.phoneTimer > 0 && c.alive && !c.removed);

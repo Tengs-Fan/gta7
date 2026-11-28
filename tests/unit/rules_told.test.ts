@@ -271,6 +271,9 @@ describe('when no contact has work', () => {
     expect(rows.every((r) => r.group !== 'story' && r.done < r.total)).toBe(true);
     const text = remainingText(sim, me);
     expect(text).toContain('Hidden packages 0/20');
+    // The first five, and how many more: the checklist below it on STATS has them all.
+    expect(text.split(' · ')).toHaveLength(5);
+    expect(text.endsWith(` + ${rows.length - 5} more`)).toBe(true);
     expect(statRows().find((r) => r.id === 'stillToDo')!.value({ sim, player: me })).toBe(text);
     console.log(`[rules] Still to do: ${text}`);
     sim.progress.packages.push(0, 1, 2);
