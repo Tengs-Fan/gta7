@@ -77,21 +77,29 @@ export function completionRows(view: ViewState, me: PlayerView): CompletionRow[]
   return rows.map((r, i) => ({ r, i })).sort((a, b) => order(a.r.group) - order(b.r.group) || a.i - b.i).map((x) => x.r);
 }
 
-/** Game completion (whole percent): each weighted entry's done over total, times its weight. */
+/**
+ * Game completion (whole percent): each weighted entry's done over total, times its weight, out of the weights of the
+ * entries this player has rows in (all of them in single player; the properties are slot 0's alone in multiplayer).
+ */
 export function completionPercent(view: ViewState, me: PlayerView): number {
   let sum = 0;
+  let weights = 0;
   for (const e of entries) {
     if (!e.weight) continue;
     const rows = e.rows(view, me);
     if (e.equalRows) {
       const counted = rows.filter((r) => r.total > 0);
-      if (counted.length > 0) sum += (counted.reduce((a, r) => a + Math.min(1, r.done / r.total), 0) / counted.length) * e.weight;
+      if (counted.length === 0) continue;
+      sum += (counted.reduce((a, r) => a + Math.min(1, r.done / r.total), 0) / counted.length) * e.weight;
+      weights += e.weight;
       continue;
     }
     const total = rows.reduce((a, r) => a + r.total, 0);
-    if (total > 0) sum += (rows.reduce((a, r) => a + r.done, 0) / total) * e.weight;
+    if (total === 0) continue;
+    sum += (rows.reduce((a, r) => a + r.done, 0) / total) * e.weight;
+    weights += e.weight;
   }
-  return Math.round(sum * 100);
+  return weights > 0 ? Math.round((sum / weights) * 100) : 0;
 }
 
 registerCompletion({

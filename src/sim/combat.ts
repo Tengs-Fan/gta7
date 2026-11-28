@@ -1150,19 +1150,20 @@ export class CombatSystem {
   // ---------------------------------------------------------------------------
   // Damage
 
-  /**
-   * Applies a hit (armour first, except for falls and drowning) and emits a 'damage' event for it,
-   * also when the armour took all of it.
-   * Ignored, with no event, on the dead, the removed, and the player in god mode or while wasted / busted.
-   * (dx, dz) is the direction the hit travels in. `credit` is who answers for a death by a hit with no attacker (the
-   * flames of a car someone set alight): it counts for the kill only, not for the hit or the victim's reaction to it.
-   * Returns whether the hit was applied.
-   */
   /** A player with the firefighter perk (activities/records.ts): fire does him no harm. */
   private fireproof(c: Character): boolean {
     return c.isPlayer && hasPerk(this.slotFor(c).progress, 'fireproof');
   }
 
+  /**
+   * Applies a hit (armour first, except for falls and drowning) and emits a 'damage' event for it,
+   * also when the armour took all of it.
+   * Ignored, with no event, on the dead, the removed, the player in god mode or while wasted / busted, and fire on a
+   * fireproof player.
+   * (dx, dz) is the direction the hit travels in. `credit` is who answers for a death by a hit with no attacker (the
+   * flames of a car someone set alight): it counts for the kill only, not for the hit or the victim's reaction to it.
+   * Returns whether the hit was applied.
+   */
   damageCharacter(c: Character, amount: number, attacker: Character | null, kind: DamageKind, dx: number, _dy: number, dz: number, zone: HitZone = 'body', credit: Character | null = null): boolean {
     const sim = this.sim;
     if (c.removed || !c.alive || !(amount > 0)) return false;

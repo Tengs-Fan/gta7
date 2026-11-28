@@ -357,7 +357,10 @@ registerCompletion({
   group: 'properties',
   weight: 0.1,
   equalRows: true,
+  // Only slot 0 owns properties: for another player of a multiplayer game they are no rows, and the completion shares
+  // of the rest are counted out of what he can do (completionPercent).
   rows: (_view, me) => {
+    if (me.id !== 0) return [];
     const s = propertyState(me.progress);
     return [
       { id: 'garage', group: 'properties', label: 'Safehouse garage', done: Number(s.garage), total: 1 },

@@ -7,8 +7,10 @@ import { describe, expect, it } from 'vitest';
 import { activityRecords, hasPerk, PERK_LEVEL, PERK_MAX_HEALTH, perkEarned } from '../../src/sim/activities/records';
 import { medalLine, medalPay, prizeLeft } from '../../src/sim/activities/shared';
 import { applySimCheat } from '../../src/sim/cheats';
+import { completionPercent, completionRows } from '../../src/sim/completion';
+import { PACKAGE_COUNT } from '../../src/sim/pickups';
 import { BUSINESS_CAP_DAYS, BUSINESS_DAILY, BUSINESS_PRICE, GARAGE_PRICE, gameHours, propertyState } from '../../src/sim/properties';
-import { applySave, parseSave, serialize } from '../../src/sim/progress';
+import { applySave, parseSave, type Progress, serialize } from '../../src/sim/progress';
 import { applyExt, serializeExt } from '../../src/sim/saveExt';
 import type { Sim } from '../../src/sim/sim';
 import { statRows } from '../../src/sim/statRows';
@@ -283,5 +285,38 @@ describe('stunt jumps', () => {
     expect(bonuses[1]).toBe(0);
     expect(sim.progress.stats.stuntBonuses).toBe(1);
     expect(subs.at(-1)).toMatch(/^STUNT\|.* · {2}bonus already won$/);
+  });
+});
+
+describe('completion in multiplayer', () => {
+  /** Everything a player can do, done, in `p`. */
+  function doAll(sim: Sim, slot: { progress: Progress }): void {
+    const p = slot.progress;
+    for (const d of sim.missions.defs) p.markDone(d.id);
+    p.packages.splice(0, p.packages.length, ...Array.from({ length: PACKAGE_COUNT }, (_v, i) => i));
+    p.stunts.splice(0, p.stunts.length, ...sim.world.layout.ramps.filter((r) => r.stunt).map((r) => r.id));
+    p.rampages.splice(0, p.rampages.length, 'rampage:0', 'rampage:1', 'rampage:2');
+    p.stats.taxiFares = 10;
+    p.stats.vigilanteLevel = 5;
+    for (const c of sim.activities.streetRunCourses()) p.streetRuns[c.id] = { bestTime: c.gold, medal: 'gold', finishes: 1 };
+    Object.assign(activityRecords(p), { ambulanceLevel: 5, fireLevel: 5, courierRuns: 1, exportLists: 1, regattaBest: 125_000, hillClimbBest: 15_200, scrambleBest: 130_000 });
+  }
+
+  it('the properties are slot 0 alone: another player has no rows for them and still reaches 100%', () => {
+    const sim = makeSim({ ambient: false, multiplayer: true });
+    const other = sim.addPlayer(sim.player.pos.x + 4, sim.player.pos.z);
+    const host = sim.players[0]!;
+    doAll(sim, host);
+    doAll(sim, other);
+    expect(completionRows(sim, other).some((r) => r.group === 'properties')).toBe(false);
+    expect(completionPercent(sim, other)).toBe(100);
+    // Slot 0 still has them to do: 90% without, 100% with.
+    expect(completionPercent(sim, host)).toBe(90);
+    propertyState(host.progress).garage = true;
+    propertyState(host.progress).business = true;
+    expect(completionPercent(sim, host)).toBe(100);
+    // Half of the rest for the other player: half of everything he can do.
+    other.progress.stats.taxiFares = 5;
+    expect(completionPercent(sim, other)).toBe(Math.round((1 - 0.05 / 3 / 2 / 0.9) * 100));
   });
 });
