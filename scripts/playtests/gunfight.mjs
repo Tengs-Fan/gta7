@@ -204,11 +204,13 @@ export default async function (t) {
       await stage({ car: false, ped: false });
       await t.game((g, at, h, src) => {
         window.__ped = new Function(`return (${src})`)()(g, at, h);
+        // 1.4 m in front of him, facing him.
         const p = g.sim.player;
-        g.place(at.x - Math.sin(h) * 1.4, at.z - Math.cos(h) * 1.4, h + Math.PI);
+        g.place(at.x + Math.sin(h) * 1.4, at.z + Math.cos(h) * 1.4, h + Math.PI);
         p.heading = h + Math.PI;
       }, st.ped, st.heading + Math.PI, pedAt.toString());
-      await t.game((g, h) => g.setCamera(h, -0.1), st.heading);
+      // Seen from the side, the swing across the view.
+      await t.game((g, h) => g.setCamera(h + Math.PI / 2, -0.12), st.heading);
       await mark(`day-${id}`);
       await t.game((g, id) => g.give(id, 1), id);
       await t.wait(800);
@@ -350,6 +352,32 @@ export default async function (t) {
         await step(false, 20);
         await t.wait(150);
         await t.shot(`still-${when}-${gun}-25`);
+        if (when === 'day') {
+          // Through a reload (by its fraction), then a switch to the pistol and back: the gun coming up from the hip.
+          const reload = await t.game((g) => {
+            g.sim.combat.startReload(g.sim.player);
+            return g.sim.player.reloadTimer;
+          });
+          let done = 0;
+          for (const f of [0.15, 0.45, 0.75, 0.92]) {
+            const n = Math.max(1, Math.round((f * reload - done) * 60));
+            await step(false, n);
+            done += n / 60;
+            await t.wait(150);
+            await t.shot(`still-${when}-${gun}-reload-${Math.round(f * 100)}`);
+          }
+          await step(false, Math.round((reload - done) * 60) + 30);
+          await t.game((g, gun) => {
+            g.sim.player.inventory.current = gun === 'pistol' ? 'smg' : 'pistol';
+          }, gun);
+          await step(false, 30);
+          await t.game((g, gun) => {
+            g.sim.player.inventory.current = gun;
+          }, gun);
+          await step(false, 4);
+          await t.wait(150);
+          await t.shot(`still-${when}-${gun}-raise-4`);
+        }
         await t.game(() => {
           window.__gf.frozen = false;
         });

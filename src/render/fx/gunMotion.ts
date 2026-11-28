@@ -39,7 +39,7 @@ export const RECOIL: Readonly<Record<Gun, Recoil>> = {
   pistol: { pitch: 0.22, back: 0.03, yaw: 0.03, roll: 0.06, time: 0.19, fall: 2.6, pivot: 'grip', lean: 0.012, twist: 0.02 },
   smg: { pitch: 0.1, back: 0.035, yaw: 0.05, roll: 0.09, time: 0.085, fall: 1.6, pivot: 'stock', lean: 0.012, twist: 0.015 },
   rifle: { pitch: 0.12, back: 0.04, yaw: 0.035, roll: 0.06, time: 0.13, fall: 1.8, pivot: 'stock', lean: 0.025, twist: 0.025 },
-  shotgun: { pitch: 0.3, back: 0.075, yaw: 0.03, roll: 0.05, time: 0.25, fall: 2.2, pivot: 'stock', lean: 0.075, twist: 0.07 },
+  shotgun: { pitch: 0.23, back: 0.075, yaw: 0.03, roll: 0.05, time: 0.25, fall: 2.2, pivot: 'stock', lean: 0.075, twist: 0.07 },
   sniper: { pitch: 0.24, back: 0.065, yaw: 0.02, roll: 0.03, time: 0.25, fall: 2.2, pivot: 'stock', lean: 0.055, twist: 0.05 },
   rocket: { pitch: 0.1, back: 0.06, yaw: 0.02, roll: 0.02, time: 0.25, fall: 2, pivot: 'stock', lean: 0.045, twist: 0.03 },
 };

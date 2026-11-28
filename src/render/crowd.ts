@@ -1764,7 +1764,8 @@ export class CrowdView {
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const release = S.pb.set(c.pos.x + fx * 0.25 - fz * 0.22, c.pos.y + c.height * 0.92, c.pos.z + fz * 0.25 + fx * 0.22);
-    const cocked = S.pa.copy(S.shR).addScaledVector(up, 0.15 * s).addScaledVector(fwd, -0.25 * s).addScaledVector(left, -0.05);
+    // Drawn back and up off his right shoulder, clear of his head (the elbow out to the side, as an overarm throw is).
+    const cocked = S.pa.copy(S.shR).addScaledVector(up, 0.12 * s).addScaledVector(fwd, -0.28 * s).addScaledVector(left, -0.2 * s);
     const across = S.hold2.copy(C).addScaledVector(left, 0.2 * s).addScaledVector(fwd, 0.3 * s).addScaledVector(up, -0.35 * s);
     const hang = S.holdEnd.copy(S.shR).addScaledVector(fwd, 0.12 * s).addScaledVector(up, -0.5 * s);
     if (u < 0) H.copy(cocked);

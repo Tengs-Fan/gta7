@@ -1186,12 +1186,22 @@ export class Effects {
     }
     if (!near || !shooter) return;
     if (weapon === 'rocket') {
-      // The back blast: flame and smoke out of the tube's rear.
+      // The back blast out of the tube's rear: a short flare and a spreading cloud thrown back and out to the
+      // shooter's left, away from the camera over his right shoulder (straight back, its first puffs filled the view).
       const bx = x - dx * 1.2;
       const by = y - dy * 1.2;
       const bz = z - dz * 1.2;
-      this.glow.emit(bx, by, bz, -dx * 4, -dy * 4, -dz * 4, 0.12, 0.6, 1.2, 0xffd890, 0xff7020, 0.9, 0, 0, 0, 1, 0, { instant: true });
-      if (this.budget.gunSmoke) for (let i = 0; i < 6; i++) this.smokePuff(bx, by, bz, -dx * this.r(3, 7) + this.r(-0.8, 0.8), this.r(0, 1), -dz * this.r(3, 7) + this.r(-0.8, 0.8), this.r(1.2, 2), 0.4, this.r(1.8, 2.6), 0.6, this.r(0.45, 0.6), this.groundAt(bx, by, bz));
+      // His left, level: (dz, -dx) turned a quarter from the shot.
+      const lx = dz;
+      const lz = -dx;
+      this.glow.emit(bx, by, bz, -dx * 3, 0, -dz * 3, 0.08, 0.3, 0.7, 0xffd890, 0xff7020, 0.6, 0, 0, 0, 1, 0, { instant: true });
+      if (this.budget.gunSmoke) {
+        for (let i = 0; i < 5; i++) {
+          const back = this.r(2, 4);
+          const out = this.r(2.5, 5);
+          this.smokePuff(bx + lx * 0.4, by, bz + lz * 0.4, -dx * back + lx * out, this.r(0, 0.8), -dz * back + lz * out, this.r(1.2, 1.8), 0.3, this.r(1.2, 1.8), 0.35, this.r(0.5, 0.62), this.groundAt(bx, by, bz));
+        }
+      }
     }
     const delay = ejectDelay(weapon);
     if (this.budget.casings > 0 && delay !== null && CASE_OF[weapon]) {
