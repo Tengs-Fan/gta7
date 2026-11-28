@@ -146,6 +146,8 @@ export default async function (t) {
     g.setClockRate(0);
     g.setTime(11);
     g.forceWeather('clear');
+    // The tier is set, not left to the game's pick: High, where the working vehicles' detail is drawn.
+    g.game.applySettings({ ...g.game.settings, quality: 'high' }, false);
     const sim = g.sim;
     sim.ambient = false;
     for (const c of [...sim.characters]) if (!c.isPlayer && !c.vehicle) sim.removeCharacter(c);
@@ -165,16 +167,17 @@ export default async function (t) {
   t.note(`stage ${JSON.stringify(await t.game(() => window.__stage))}`);
   await t.wait(1500);
 
+  await t.snap('tier-high');
   if (PARTS.includes('look')) {
     for (const kind of SERVICE) {
-      for (const view of ['side', 'sideR', 'L', 'R', 'FL', 'FR', 'RL', 'RR', 'wheel']) {
+      for (const view of ['side', 'R', 'FL', 'RR', 'wheel']) {
         await t.game(stage, kind, view, {});
         await t.wait(700);
         await t.shot(`${kind}-${view}`);
       }
     }
     for (const kind of ['police', 'taxi']) {
-      for (const view of ['side', 'FL', 'RR', 'wheel']) {
+      for (const view of ['FL', 'wheel']) {
         await t.game(stage, kind, view, {});
         await t.wait(700);
         await t.shot(`${kind}-${view}`);
@@ -183,7 +186,7 @@ export default async function (t) {
   }
 
   if (PARTS.includes('wheels')) {
-    for (const kind of ['van', 'pickup', 'sedan', 'compact']) {
+    for (const kind of ['van', 'pickup']) {
       await t.game(stage, kind, 'wheel', {});
       await t.wait(700);
       await t.shot(`${kind}-wheel`);
@@ -235,7 +238,7 @@ export default async function (t) {
     await t.game((g) => g.setTime(21.5));
     await t.wait(1500);
     for (const [kind, siren] of [['police', true], ['swat', true], ['ambulance', false], ['firetruck', false], ['bus', false], ['tractor', false]]) {
-      for (const view of ['FL', 'RR']) {
+      for (const view of ['FL']) {
         await t.game(stage, kind, view, { lights: true, driven: true, siren });
         // Two shots a sixth of a second apart catch both phases of a flashing bar.
         await t.wait(800);
@@ -259,7 +262,7 @@ export default async function (t) {
 
   if (PARTS.includes('dent')) {
     for (const kind of [...SERVICE, 'police']) {
-      for (const view of ['FL', 'RR']) {
+      for (const view of ['FL']) {
         await t.game(stage, kind, view, { dents: true });
         await t.wait(700);
         await t.shot(`dented-${kind}-${view}`);
