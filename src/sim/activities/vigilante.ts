@@ -17,8 +17,8 @@ export interface VigilanteJob {
 
 /**
  * Pay for stopping level L's suspect: $250 a level, up to the perk's level ($1,250 from level 5). Growing for ever it
- * paid $2,500 a suspect at level 10, stopped in 30 to 50 s with the cruiser kept on his tail (round10/economy/
- * reach-route.mts, LEVELS=10): over $3,000 a minute, twice the story's rate.
+ * paid $2,500 a suspect at level 10, stopped in 30 to 50 s by a scripted player kept on his tail: over $3,000 a
+ * minute, twice the story's rate.
  */
 export function rewardFor(level: number): number {
   return 250 * Math.min(level, PERK_LEVEL);

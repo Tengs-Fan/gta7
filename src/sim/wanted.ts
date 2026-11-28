@@ -95,7 +95,7 @@ const EVADE_TIME = [0, 10, 18, 28, 40, 55] as const;
  * A getaway from GETAWAY_MIN_STARS or more pays GETAWAY_PER_STAR a star when the stars clear (see WantedSystem.update).
  * The flee bot, earning three stars by murders and running in a sports car with arrests on, loses them in 23 of 42 runs
  * (a median 62 s, 12 s more to earn them) and is busted or wasted in the rest: about $500 a minute after the bail and the
- * bills, between a taxi's $180 and the story's $1,300 to $1,700 (round10/economy/getaway.mts).
+ * bills, between a taxi's $180 and the story's $1,300 to $1,700.
  */
 export const GETAWAY_PER_STAR = 500;
 export const GETAWAY_MIN_STARS = 3;
@@ -128,7 +128,7 @@ export class WantedSystem {
    * This chase's getaway pays nothing: its stars were not all earned by crimes in free roam (something set the level: a
    * mission, a cheat such as COPMAGNET, the debug tools; a mission pinned a floor under it, or ran while it lasted), or
    * the player took to the sea during it, where no police unit follows (a Marlin from the Marina loses three stars in
-   * 53 s with no risk at all: $1,400 a minute, round10/economy/tricks.mts). Cleared as a new chase starts from no stars.
+   * 53 s with no risk at all: $1,400 a minute). Cleared as a new chase starts from no stars.
    */
   private unearned = false;
 
@@ -311,10 +311,10 @@ export class WantedSystem {
 
   /**
    * What losing the stars now pays: GETAWAY_PER_STAR a star from GETAWAY_MIN_STARS, for stars all earned by crimes in
-   * free roam and lost on land. Nothing otherwise, and nothing for a respray, a bust, a death or CHILLOUT, which clear the stars another
-   * way. Waiting three stars out hidden pays too: it is no safer than driving (round10/economy/tricks.mts: in Hollister
-   * Farm's barn the police bust the player in 6 of 12 runs, in its corn maze 6 of 12 end busted or wasted and 3 never
-   * clear, in the open all 12 are busted).
+   * free roam and lost on land. Nothing otherwise, and nothing for a respray, a bust, a death or CHILLOUT, which clear
+   * the stars another way. Waiting three stars out hidden pays too: it is no safer than driving (in Hollister Farm's
+   * barn the police bust the player in 6 of 12 runs, in its corn maze 6 of 12 end busted or wasted and 3 never clear,
+   * in the open all 12 are busted).
    */
   private getawayPay(): number {
     if (this.level < GETAWAY_MIN_STARS || this.unearned) return 0;
