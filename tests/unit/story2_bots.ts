@@ -232,9 +232,17 @@ export function routeBot(sim: Sim, car: Vehicle, goal: () => { x: number; z: num
   return Object.assign(bot, { ai, dbg, target: () => target });
 }
 
+/** Off the Road's ram bot steers by eye within this range (m): in the county's open country (where the lanes have no U-turn and a player does), and in the city's streets (where the buildings' corners are in the way). */
+const RAM_DIRECT = 450;
+const RAM_DIRECT_CITY = 40;
+
 /**
- * Off the Road's ram bot: the truck driven by a pursuit DriverAI after `target()` (it follows the lanes to him and goes
- * straight at him once close and in sight, as the police's do), with the flee bot's lift on the lane limits.
+ * Off the Road's ram bot, driving as a player does: a target coming at it down the road within RAM_DIRECT m, it turns
+ * round to his way of going before he passes (the handbrake, from speed); otherwise within RAM_DIRECT m in the county
+ * (RAM_DIRECT_CITY in the city) and in sight, it goes straight for where he will be (a lead of up to a second), round
+ * whatever stands in that line; farther off, a pursuit DriverAI follows the lanes to him, with the flee bot's lift on
+ * the lane limits.
+ * Stood still against something, it backs off a second and comes again.
  */
 export function ramDriver(sim: Sim, truck: Vehicle, target: () => Vehicle | null) {
   const ai = new DriverAI(sim, truck, 'chase');
@@ -242,6 +250,11 @@ export function ramDriver(sim: Sim, truck: Vehicle, target: () => Vehicle | null
   ai.cornering = 11 / 9;
   ai.maxSpeed = truck.spec.maxSpeed;
   let was: Vehicle | null = null;
+  let still = 0;
+  let backing = 0;
+  let backSteer = 0;
+  let pushing = 0;
+  let easeOff = 0;
   return (dt = 1 / 60) => {
     const t = target();
     if (t !== was) {
@@ -250,9 +263,82 @@ export function ramDriver(sim: Sim, truck: Vehicle, target: () => Vehicle | null
       was = t;
     }
     if (!t) return input({ brake: 1, ...chaseCamera(truck) });
-    ai.update(dt);
-    const c = truck.controls;
-    return input({ throttle: c.throttle, brake: c.brake, steer: c.steer, handbrake: c.handbrake, ...chaseCamera(truck) });
+    if (backing > 0) {
+      backing -= dt;
+      return input({ brake: 1, steer: backSteer, ...chaseCamera(truck) });
+    }
+    const dx = t.pos.x - truck.pos.x;
+    const dz = t.pos.z - truck.pos.z;
+    const d = Math.hypot(dx, dz);
+    // Coming at him down the road: turn round to his way of going before he passes, and let him come up alongside.
+    const fx = Math.sin(truck.heading);
+    const fz = Math.cos(truck.heading);
+    const closing = -((t.vel.x * dx + t.vel.z * dz) / Math.max(d, 1));
+    const oncoming = t.speed > 8 && closing > 8 && (t.vel.x * fx + t.vel.z * fz) / t.speed < -0.3 && d > 25;
+    const county = truck.pos.x < sim.world.bounds.landMinX;
+    // By sight within reach; farther off, on the road behind him, as the lanes lead.
+    const direct = d < (county ? RAM_DIRECT : RAM_DIRECT_CITY);
+    // In the open country he is in sight, or behind a rise at most; in the city, round a corner is out of the way.
+    const seen = direct && (county || sim.world.lineOfSight(truck.pos.x, truck.pos.y + 1.2, truck.pos.z, t.pos.x, t.pos.y + 1.2, t.pos.z));
+    let throttle = 0;
+    let brake = 0;
+    let steer = 0;
+    let handbrake = false;
+    let open = false;
+    if (seen) {
+      const lead = Math.min(1, d / 30);
+      let a = oncoming ? Math.atan2(t.vel.x, t.vel.z) : Math.atan2(dx + t.vel.x * lead, dz + t.vel.z * lead);
+      // Round a pole, a fence or a tree on the way: the smallest turn off that line whose next stretch is clear.
+      const look = Math.min(d - 3, 10 + truck.speed * 0.7);
+      const clear = (h: number) => {
+        for (let k = 4; k < look; k += 3) if (!sim.world.isFree(truck.pos.x + Math.sin(h) * k, truck.pos.z + Math.cos(h) * k, truck.halfW + 0.3)) return false;
+        return true;
+      };
+      for (const off of [0, 0.25, -0.25, 0.5, -0.5, 0.85, -0.85]) {
+        if (clear(a + off)) {
+          a += off;
+          open = true;
+          break;
+        }
+      }
+      let diff = a - truck.heading;
+      while (diff > Math.PI) diff -= 2 * Math.PI;
+      while (diff < -Math.PI) diff += 2 * Math.PI;
+      // Heading grows turning left; a positive steer turns right.
+      steer = Math.max(-1, Math.min(1, -diff * 2.5));
+      const turning = Math.abs(diff) > 1.2;
+      // Turning round from speed: off the throttle, the handbrake on, and round on the spot.
+      throttle = turning && truck.speed > 10 ? 0 : Math.abs(diff) > 1.6 ? 0.6 : 1;
+      brake = turning && truck.speed > 16 ? 1 : 0;
+      handbrake = turning && truck.speed > 6;
+      // Nose to his tail at his speed it only pushes him (a hit does damage from 2.5 m/s up): drop back and hit again.
+      pushing = d < 7 && closing < 3 && !oncoming ? pushing + dt : 0;
+      if (pushing > 0.8) {
+        pushing = 0;
+        easeOff = 1.2;
+      }
+      if (easeOff > 0) {
+        easeOff -= dt;
+        throttle = 0;
+        brake = 0.4;
+      }
+    }
+    // Out of sight, too far, or every straight way blocked (the shore, a town's walls): as the lanes lead.
+    if (!direct || !seen || !open) {
+      ai.update(dt);
+      const c = truck.controls;
+      throttle = c.throttle;
+      brake = c.brake;
+      steer = c.steer;
+      handbrake = c.handbrake;
+    }
+    still = truck.speed < 1.5 && throttle > 0.5 ? still + dt : 0;
+    if (still > 1) {
+      still = 0;
+      backing = 1;
+      backSteer = -steer;
+    }
+    return input({ throttle, brake, steer, handbrake, ...chaseCamera(truck) });
   };
 }
 

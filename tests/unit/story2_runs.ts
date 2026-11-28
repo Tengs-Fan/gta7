@@ -1,10 +1,11 @@
 // The seeds' runs of Last Call's finale and Off the Road's interception (story2_bots.ts drives them), as tables.
 
 import { chapter2Spots } from '../../src/sim/missions/spots';
+import { RAM_SEEN } from '../../src/sim/missions/vera';
 import type { Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
 import { input, teleport } from './helpers';
-import { gameSim, person, routeBot } from './story2_bots';
+import { boardCar, gameSim, person, ramDriver, routeBot } from './story2_bots';
 
 export interface FinaleRun {
   seed: number;
@@ -107,4 +108,84 @@ export function finaleRun(seed: number, max = 480): FinaleRun {
       return bot();
     };
   }, () => pass);
+}
+
+export interface RamRun {
+  seed: number;
+  /** passed, escaped (a target got away), wasted, busted, wrecked (the truck out of action), or timeout. */
+  outcome: string;
+  /** Seconds from getting into the Dustrunner to the end. */
+  seconds: number;
+  /** Per target: seconds from its spawn to its first hit by the truck, and to off the road (-1: never), and the farthest it got (m) once it had seen him. */
+  targets: Array<{ firstHit: number; down: number; peak: number; seen: boolean }>;
+  /** Seconds of the drive out before the first target (0 on main, where it spawns at once). */
+  driveOut: number;
+  where: string;
+}
+
+/** Off the Road from Vera's marker: into the Dustrunner, then ramDriver after each Tiburones car in turn. */
+export function ramRun(seed: number, max = 420): RamRun {
+  const sim = gameSim('off_the_road', seed);
+  const mk = sim.interactions.markers.find((m) => m.kind === 'mission' && m.ref === 'off_the_road')!;
+  teleport(sim, mk.x, mk.z);
+  sim.update(1 / 60, input());
+  sim.update(1 / 60, input({ interact: true }));
+  skipIntro(sim, () => sim.missions.active?.objectiveText === 'Get in the Dustrunner');
+  const m = sim.missions.active!;
+  const truck = m.vehicles[0]!;
+  boardCar(sim, truck);
+  const t0 = sim.time;
+  // The marked target: a mission car with a red marker on it.
+  const target = () => m.markers.find((o) => o.vehicle && o.vehicle !== truck && o.color === 0xff3b3b)?.vehicle ?? null;
+  const ram = ramDriver(sim, truck, target);
+  // With no target yet, the drive out: the GPS marker, as a player follows it.
+  const marker = () => m.markers.find((o) => !o.vehicle && !o.character) ?? null;
+  const out = routeBot(sim, truck, () => marker());
+  let ended = '';
+  sim.events.on('missionEnded', (e) => (ended = e.passed ? 'passed' : 'failed'));
+  let reason = '';
+  sim.events.on('big', (e) => {
+    if (e.text === 'MISSION FAILED') reason = e.sub;
+  });
+  const targets: RamRun['targets'] = [];
+  let cur: Vehicle | null = null;
+  let born = 0;
+  let driveOut = -1;
+  sim.events.on('impact', (e) => {
+    if (cur && e.vehicle === cur && targets.length && targets[targets.length - 1]!.firstHit < 0 && Math.hypot(truck.pos.x - cur.pos.x, truck.pos.z - cur.pos.z) < 8) targets[targets.length - 1]!.firstHit = sim.time - born;
+  });
+  while (sim.time - t0 < max && !m.won && !ended) {
+    const t = target();
+    if (t !== cur) {
+      if (cur && targets.length) targets[targets.length - 1]!.down = sim.time - born;
+      cur = t;
+      if (t) {
+        if (driveOut < 0) driveOut = sim.time - t0;
+        born = sim.time;
+        targets.push({ firstHit: -1, down: -1, peak: 0, seen: false });
+      }
+    }
+    if (cur) {
+      const r = targets[targets.length - 1]!;
+      const d = Math.hypot(truck.pos.x - cur.pos.x, truck.pos.z - cur.pos.z);
+      // The farthest it got once it had seen him (RAM_SEEN), as the escape counts it.
+      if (d < RAM_SEEN) r.seen = true;
+      if (r.seen) r.peak = Math.max(r.peak, d);
+    }
+    if (sim.player.vehicle !== truck) break;
+    sim.update(1 / 60, cur ? ram() : out());
+  }
+  if (m.won && cur && targets.length) targets[targets.length - 1]!.down = sim.time - born;
+  const p = sim.playerPos();
+  const outcome = m.won || ended === 'passed' ? 'passed' : /escaped/.test(reason) ? 'escaped' : reason ? reason : sim.player.vehicle !== truck ? 'wrecked' : 'timeout';
+  return { seed, outcome, seconds: sim.time - t0, targets, driveOut: Math.max(0, driveOut), where: sim.world.zoneName(p.x, p.z) };
+}
+
+export function ramTable(runs: RamRun[]): string {
+  const f = (x: number) => (x < 0 ? '-' : x.toFixed(0));
+  const rows = runs.map((r) => `| ${r.seed} | ${r.outcome} | ${r.seconds.toFixed(0)} | ${f(r.driveOut)} | ${r.targets.map((t) => `${f(t.firstHit)} / ${f(t.down)} / ${t.peak.toFixed(0)} m`).join('; ')} | ${r.where} |`);
+  const passed = runs.filter((r) => r.outcome === 'passed');
+  const secs = passed.map((r) => r.seconds).sort((a, b) => a - b);
+  const med = secs.length ? secs[Math.floor(secs.length / 2)]!.toFixed(0) : '-';
+  return ['| seed | outcome | s in the truck | s driving out | per target: s to the first hit / s to off the road / farthest | where |', '| --- | --- | --- | --- | --- | --- |', ...rows, '', `passed ${passed.length}/${runs.length}, median ${med} s, range ${secs.length ? `${secs[0]!.toFixed(0)}-${secs[secs.length - 1]!.toFixed(0)}` : '-'} s`].join('\n');
 }

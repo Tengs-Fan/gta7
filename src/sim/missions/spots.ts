@@ -2,7 +2,7 @@
 
 import { rectCX, rectCZ, type ParkingSpot, type Poi } from '../../world/layout';
 import type { Lane } from '../../world/roads';
-import { PASS_Z } from '../../world/country';
+import { COUNTY_JUNCTIONS, PASS_Z } from '../../world/country';
 import type { StaticWorld } from '../../world/staticWorld';
 
 export interface MissionSpots {
@@ -163,6 +163,12 @@ export interface Chapter2Spots {
    */
   passMouth: LaneSpot;
   passResume: { x: number; z: number; heading: number };
+  /**
+   * Off the Road: the Lomas Highway westbound past the Creek T, where the drive out from the Southgate Bridge ends and
+   * the Tiburones' cars come the other way, and where a retry starts (the player beside it, the Dustrunner on it).
+   */
+  highwayMeet: LaneSpot;
+  highwayResume: { x: number; z: number; heading: number };
 }
 
 const cache2 = new WeakMap<StaticWorld, Chapter2Spots>();
@@ -237,7 +243,11 @@ export function chapter2Spots(world: StaticWorld): Chapter2Spots {
   const passMouth = laneAt(world, -1680, PASS_Z, -Math.PI / 2);
   const passResume = besideLane(world, passMouth, 6.5);
 
-  const spots: Chapter2Spots = { vera, curb, tailStart, tailMeet, tailEnd, tailResume, tailResumeCar, stealCar, stealGuards, stealResume, pickupStops, evidence, getaway, passMouth, passResume };
+  const [cx, cz] = COUNTY_JUNCTIONS.creek;
+  const highwayMeet = laneAt(world, cx - 160, cz, -Math.PI / 2);
+  const highwayResume = besideLane(world, highwayMeet, 6.5);
+
+  const spots: Chapter2Spots = { vera, curb, tailStart, tailMeet, tailEnd, tailResume, tailResumeCar, stealCar, stealGuards, stealResume, pickupStops, evidence, getaway, passMouth, passResume, highwayMeet, highwayResume };
   cache2.set(world, spots);
   return spots;
 }

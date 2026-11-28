@@ -4,6 +4,7 @@ import type { Character, Vehicle } from '../entities';
 import type { Sim } from '../sim';
 import type { VehicleKind, WeaponId } from '../specs';
 import { COUNTY_JUNCTIONS, inValley, PASS_Z } from '../../world/country';
+import { rectContains } from '../../world/layout';
 import type { Lane } from '../../world/roads';
 import { ROADBLOCK_LEVEL } from '../roadblocks';
 import { SHERIFF_COLOR } from '../specs';
@@ -34,11 +35,20 @@ export const WAVES = [3, 4, 5];
 /** Showroom Condition: delivered below this condition, the collector pays half. */
 export const SHOWROOM_CONDITION = 0.7;
 
-/** Off the Road: a target at or below this condition is off the road; farther than ESCAPE_DIST for ESCAPE_GRACE, it got away. */
-export const RAM_DISABLED = 0.4;
-export const RAM_ESCAPE_DIST = 260;
+/**
+ * Off the Road: a target at or below this condition is off the road. Once it has seen the player (within RAM_SEEN m),
+ * farther than RAM_ESCAPE_DIST for RAM_ESCAPE_GRACE s, it got away: on the county's open road it stays in sight much
+ * farther than in the city's streets, where this was 260.
+ */
+export const RAM_DISABLED = 0.5;
+export const RAM_ESCAPE_DIST = 400;
 export const RAM_ESCAPE_GRACE = 5;
 export const RAM_TARGETS = 2;
+export const RAM_SEEN = 60;
+/** Off the Road: a target starts this far (m) down the highway from the player, nearest RAM_SPAWN_AT: beyond his sight. */
+export const RAM_SPAWN_NEAR = 330;
+export const RAM_SPAWN_FAR = 440;
+export const RAM_SPAWN_AT = 360;
 
 /** The county's east shore (x, m): west of it, off the causeway, the police are the sheriff's. */
 const COUNTY_EAST = -700;
@@ -396,11 +406,57 @@ const showroom: MissionDef = {
   },
 };
 
-// --- 4. Off the Road: chase and ram the targets off the road --------------------
+// --- 4. Off the Road: intercept two cars on the Lomas Highway and ram them off it ---
 
 /** A target is off the road: wrecked, flipped or sunk, battered down to RAM_DISABLED, or its driver gone. */
 export function rammedOff(v: Vehicle, driver: Character): boolean {
   return v.removed || !v.drivable || v.condition <= RAM_DISABLED || !driver.alive || driver.vehicle !== v;
+}
+
+/** The Lomas Highway's name on its lanes (and the Magnolia Causeway's, its way into the city). */
+const HIGHWAY = 'Lomas Highway';
+
+/**
+ * Where a Tiburones car comes down the Lomas Highway at the player: on a highway lane heading his way, RAM_SPAWN_NEAR
+ * to RAM_SPAWN_FAR m off, ahead of him when he is on the move and out of his sight (Sim.isVisible looks 320 m), the
+ * spot nearest RAM_SPAWN_AT. Scanned every 10 m along every lane, in order: nothing is drawn. Null when none will do.
+ */
+function highwaySpot(m: MissionCtx): { lane: Lane; s: number } | null {
+  const sim = m.sim;
+  const pp = sim.playerPos();
+  const v = sim.player.vehicle;
+  const moving = !!v && v.speed > 5;
+  let best: { lane: Lane; s: number } | null = null;
+  let bd = Infinity;
+  for (const ahead of moving ? [true, false] : [false]) {
+    for (const lane of sim.roads.lanes) {
+      if (lane.line.name !== HIGHWAY || lane.line.index >= 0) continue;
+      for (let s = 8; s < lane.length - 8; s += 10) {
+        const x = lane.sx + lane.dx * s;
+        const z = lane.sz + lane.dz * s;
+        const d = Math.hypot(x - pp.x, z - pp.z);
+        if (d < RAM_SPAWN_NEAR || d > RAM_SPAWN_FAR || Math.abs(d - RAM_SPAWN_AT) >= bd) continue;
+        // Coming his way, and with him on the move in front of him.
+        if ((pp.x - x) * lane.dx + (pp.z - z) * lane.dz < 0) continue;
+        if (ahead && v && ((x - pp.x) * v.vel.x + (z - pp.z) * v.vel.z) / (d * v.speed) < 0.5) continue;
+        if (sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 9)) continue;
+        best = { lane, s };
+        bd = Math.abs(d - RAM_SPAWN_AT);
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+/** On the Lomas Highway outside Dry Creek (its town's streets are no place to meet a car head on), in a vehicle. */
+function onOpenHighway(m: MissionCtx): boolean {
+  const sim = m.sim;
+  const v = sim.player.vehicle;
+  if (!v) return false;
+  const near = sim.roads.nearestLane(v.pos.x, v.pos.z);
+  const town = sim.world.layout.country.plots.find((p) => p.id === 'drycreek')!.rect;
+  return near.dist < 10 && near.lane.line.name === HIGHWAY && !rectContains(town, v.pos.x, v.pos.z);
 }
 
 const offTheRoad: MissionDef = {
@@ -409,20 +465,39 @@ const offTheRoad: MissionDef = {
   giver: 'vera',
   reward: 10000,
   requires: ['big_score', 'showroom'],
-  blurb: 'Run two Tiburones cars carrying the sergeant\'s money off the road.',
+  blurb: "Intercept two Tiburones cars carrying the sergeant's money on the Lomas Highway and run them off the road.",
+  // Out on the highway already: the player beside the Dustrunner past the Creek T.
+  retryAt(world, resume) {
+    return resume >= 1 ? chapter2Spots(world).highwayResume : undefined;
+  },
   outro: { text: 'SPECIAL DELIVERY', sub: "The sergeant's money is Vera's now", duration: 4 },
   *run(m) {
     const sim = m.sim;
+    const spots = chapter2Spots(sim.world);
     clearLeftovers(m);
     yield* m.intro([
       [VERA, 'The Tiburones pay the sergeant tonight. Two cars, one envelope of cash in each.'],
       [VERA, 'The Dustrunner outside is heavier than anything they drive. Push them off the road.'],
     ]);
-    const truck = curbCar(m, 'pickup', 0x7d6608);
+    const meet = spots.highwayMeet;
+    const truck = m.resume < 1 ? curbCar(m, 'pickup', 0x7d6608) : m.spawnVehicle('pickup', meet.x, meet.z, meet.heading, 0x7d6608);
     yield* getIn(m, truck, 'Dustrunner');
-    for (let i = m.resume; i < RAM_TARGETS; i++) {
-      const spot = m.laneSpotNear(110, 170);
-      const target = spot ? m.spawnDriver('sedan', spot.lane, spot.s, 'gang', 'traffic') : null;
+    if (m.resume < 1) {
+      m.objective("Drive out to the Lomas Highway: the Tiburones' cars come in across Las Lomas County");
+      yield* m.goTo(meet.x, meet.z, { radius: 25, label: 'Lomas Highway', vehicle: 'any' });
+      m.checkpoint(1);
+    }
+    for (let i = Math.max(0, m.resume - 1); i < RAM_TARGETS; i++) {
+      if (!onOpenHighway(m)) {
+        // The first chase ended in Dry Creek or off the road: the next car comes down the open highway.
+        m.objective('Get back out on the Lomas Highway: the second car is coming');
+        const mk = m.mark(meet, 'Lomas Highway', 0xffd23d, 25);
+        yield m.until(() => onOpenHighway(m));
+        m.unmark(mk);
+      }
+      const spot = highwaySpot(m) ?? m.laneSpotNear(110, 170);
+      // Into the city over the Southgate Bridge, the way the sergeant's money goes.
+      const target = spot ? m.spawnDriver('sedan', spot.lane, spot.s, 'gang', 'route', { x: COUNTY_EAST + 230, z: COUNTY_JUNCTIONS.creek[1] }) : null;
       if (!target) {
         // Nowhere clear to put one (never so far): the mission cannot go on.
         m.failIf(() => true, 'The Tiburones changed their plans.');
@@ -434,20 +509,22 @@ const offTheRoad: MissionDef = {
       // "He has seen you! Do not let him get away."
       driver.man = true;
       const mk = m.mark(target, 'Tiburones car');
-      m.objective(`Ram the Tiburones car off the road (${i + 1}/${RAM_TARGETS})`);
+      m.objective(i === 0 ? `Intercept the Tiburones car coming down the highway and ram it off the road (${i + 1}/${RAM_TARGETS})` : `Ram the Tiburones car off the road (${i + 1}/${RAM_TARGETS})`);
       const dist = () => {
         const p = sim.playerPos();
         return Math.hypot(p.x - target.pos.x, p.z - target.pos.z);
       };
       let far = 0;
+      let fleeing = false;
+      // Gone once it has seen him and run, or driven on past where it started from him without ever meeting him.
       const escape = m.failIf((dt) => {
-        far = dist() > RAM_ESCAPE_DIST ? far + dt : 0;
+        far = dist() > (fleeing ? RAM_ESCAPE_DIST : RAM_SPAWN_FAR + 60) ? far + dt : 0;
         return far > RAM_ESCAPE_GRACE;
       }, 'The Tiburones car escaped.');
-      let fleeing = false;
       const chase = m.watch(() => {
-        m.counter = `TARGET ${Math.round(target.condition * 100)}%`;
-        if (!fleeing && dist() < 60 && target.ai) {
+        const d = dist();
+        m.counter = `TARGET ${Math.round(target.condition * 100)}%${fleeing ? ` - ${Math.round(d)} m${d > RAM_ESCAPE_DIST - 80 ? ' - GETTING AWAY' : ''}` : ''}`;
+        if (!fleeing && d < RAM_SEEN && target.ai) {
           fleeing = true;
           target.ai.setPolicy('flee');
           target.ai.target = sim.player;
@@ -464,8 +541,8 @@ const offTheRoad: MissionDef = {
         if (target.ai && !target.removed) target.ai.hold = true;
       });
       if (i + 1 < RAM_TARGETS) {
-        sim.events.emit('message', { text: 'One down. The second car is on its way.', duration: 3 });
-        m.checkpoint(i + 1);
+        sim.events.emit('message', { text: 'One down. The second car is coming down the highway.', duration: 3 });
+        m.checkpoint(i + 2);
       }
     }
     m.complete();
