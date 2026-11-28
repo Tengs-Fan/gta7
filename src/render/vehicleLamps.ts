@@ -136,6 +136,8 @@ if ( vLamp.x > 0.5 ) {
   vec4 st = lampState[ id ];
   vec2 at = vLamp.yz;
   // Behind the glass, with parallax on High: the point of the pattern a look through the lens meets DEPTH m behind it.
+  // (Under the software tier's Lambert stand-in there is no per-fragment normal, roughness or metalness: flat lenses.)
+#ifdef STANDARD
   float depth = id <= 2 ? 0.025 : 0.015;
   if ( lampDetail > 0.5 ) {
     vec3 dp1 = dFdx( -vViewPosition );
@@ -152,6 +154,7 @@ if ( vLamp.x > 0.5 ) {
       at += clamp( vec2( dot( gu, lateral ), dot( gv, lateral ) ), vec2( -0.3 ), vec2( 0.3 ) );
     }
   }
+#endif
   float u = at.x;
   float v = at.y;
   float aspect = max( vLamp.w, 0.3 );
@@ -217,8 +220,10 @@ if ( vLamp.x > 0.5 ) {
   }
   diffuseColor.rgb = base;
   totalEmissiveRadiance = glow;
+#ifdef STANDARD
   roughnessFactor = rough;
   metalnessFactor = metal;
+#endif
 }`,
     );
 }
