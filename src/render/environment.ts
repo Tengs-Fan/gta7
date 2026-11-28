@@ -1280,7 +1280,7 @@ export class Environment {
     const bounce = u.uCloudBounce!.value as THREE.Color;
     bounce.copy(GROUND_BOUNCE).multiplyScalar((0.06 + 0.32 * dayK) * darken).add(this.tmpNight.copy(NIGHT_UNDERSIDE).multiplyScalar(night));
     // The city's sodium light on the undersides, stronger off a full deck.
-    (u.uCityUnder!.value as THREE.Color).copy(CITY_UNDERSIDE).multiplyScalar(cityGlow(hours) * (0.6 + 0.8 * cloud));
+    (u.uCityUnder!.value as THREE.Color).copy(CITY_UNDERSIDE).multiplyScalar(cityGlow(hours) * (0.5 + 0.6 * cloud));
     (u.uCityRel!.value as THREE.Vector2).set(this.cityCentre.x - x, this.cityCentre.y - z);
     u.uCityReach!.value = this.cityReach;
 

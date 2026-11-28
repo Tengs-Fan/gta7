@@ -49,7 +49,7 @@ export function cloudDeck(cloud: number, rain: number, storm: number, out: { bas
   const s = clamp(storm, 0, 1);
   out.base = CLOUD_DECK.base + (CLOUD_DECK.overcastBase - CLOUD_DECK.base) * c - CLOUD_DECK.rainDrop * Math.max(r, s);
   out.thick = CLOUD_DECK.thick + (CLOUD_DECK.overcastThick - CLOUD_DECK.thick) * c + CLOUD_DECK.rainThick * r + CLOUD_DECK.stormThick * s;
-  out.flat = smoothstep(0.35, 0.95, c) * (1 - 0.65 * s);
+  out.flat = smoothstep(0.35, 0.95, c) * (1 - 0.3 * s);
   return out;
 }
 
@@ -278,9 +278,10 @@ float lodAt(float dist, float tile, float pix, float graze) {
   return max(0.0, log2(max(dist * pix * graze * TEXELS / tile, 1e-6)));
 }
 
-// A column's height (share of the slab) over a base value: a dome over the threshold, a level deck as uCloudFlat rises.
-float column(float e) {
-  float dome = sqrt(clamp(e, 0.0, 1.0));
+// A column's height (share of the slab) over a base value: a dome over the threshold, as tall as the broad noise read
+// with it (\`g\`) lets that cloud grow, so neighbours stand to different heights; a level deck as uCloudFlat rises.
+float column(float e, float g) {
+  float dome = sqrt(clamp(e / 1.4, 0.0, 1.0)) * clamp(0.3 + 1.1 * (g - 0.3), 0.3, 1.0);
   return mix(dome, clamp(e * 3.0, 0.0, 1.0) * 0.4, uCloudFlat);
 }
 
@@ -338,12 +339,14 @@ vec4 cumulus(vec3 d, vec2 hz, float pix, float toSun, out float dist) {
   dist = below / d.y;
   vec4 b = textureLod(uSkyNoise, uOffBase + w / BASE_TILE, lodAt(dist, BASE_TILE, pix, graze));
   float eFine = (b.r - uCloudT - stormCarve(b.g, dist)) / uCloudW;
+  float gHit = b.g;
   bool side = false;
   float hitY = eFine > 0.0 ? 0.0 : -1.0;
   vec2 hitW = w;
   float climbHit = below;
   float hitLod = 0.0;
-  if (hitY < 0.0 && n > 1) {
+  // A deck (overcast, rain, a storm's) is drawn by its base alone: its few gaps open on the sky, not on walls.
+  if (hitY < 0.0 && n > 1 && uCloudFlat < 0.5) {
     float stepY = 1.0 / float(n - 1);
     // A step's run across the ground, in texels of the field: the blur that keeps a column twice a step wide.
     float stepLod = log2(max(2.0 * H * stepY * length(run) * TEXELS / BASE_TILE, 1.0));
@@ -358,7 +361,7 @@ vec4 cumulus(vec3 d, vec2 hz, float pix, float toSun, out float dist) {
       float di = climb / d.y;
       float lod = max(lodAt(di, BASE_TILE, pix, graze), stepLod);
       vec4 bi = textureLod(uSkyNoise, uOffBase + wi / BASE_TILE, lod);
-      float g = column((bi.r - uCloudT - stormCarve(bi.g, di)) / uCloudW) - y;
+      float g = column((bi.r - uCloudT - stormCarve(bi.g, di)) / uCloudW, bi.g) - y;
       if (g > 0.0) {
         float k = i == 1 ? 1.0 : prevG / (prevG - g);
         hitY = mix(prevY, y, k);
@@ -374,14 +377,16 @@ vec4 cumulus(vec3 d, vec2 hz, float pix, float toSun, out float dist) {
     }
     if (side) {
       dist = climbHit / d.y;
-      eFine = (textureLod(uSkyNoise, uOffBase + hitW / BASE_TILE, lodAt(dist, BASE_TILE, pix, graze)).r - uCloudT) / uCloudW;
+      vec4 bh = textureLod(uSkyNoise, uOffBase + hitW / BASE_TILE, lodAt(dist, BASE_TILE, pix, graze) + 1.0);
+      eFine = (bh.r - uCloudT) / uCloudW;
+      gHit = bh.g;
     }
   }
   if (hitY < 0.0) return vec4(0.0);
   // The edges: small billows eat into the base's rim and fray the sides.
-  float det = textureLod(uSkyNoise, uOffDetail + hitW / DETAIL_TILE, lodAt(dist, DETAIL_TILE, pix, graze)).b;
+  float det = textureLod(uSkyNoise, uOffDetail + hitW / DETAIL_TILE, lodAt(dist, DETAIL_TILE, pix, graze) + (side ? 1.0 : 0.0)).b;
   float fray = 0.5 * (det - 0.6) * (1.0 - 0.6 * uCloudFlat);
-  float a = side ? smoothstep(-0.3, 0.05, eFine + fray) : smoothstep(0.0, 0.2, eFine + fray + 0.6 * column(eFine));
+  float a = side ? smoothstep(-0.55, -0.1, eFine + fray) : mix(smoothstep(0.0, 0.2, eFine + fray + 0.6 * column(eFine, gHit)), smoothstep(-0.05, 0.6, eFine + fray), uCloudFlat);
   a *= smoothstep(0.012, 0.05, d.y);
   // The surface's normal: down on the base; on a side, up the dome's slope from the field's (the blurred field's
   // slope in the layer's frame, turned back into the world's).
@@ -389,7 +394,7 @@ vec4 cumulus(vec3 d, vec2 hz, float pix, float toSun, out float dist) {
   float wall = 0.0;
   if (side) {
     vec2 sl = (textureLod(uSkySlope, uOffBase + hitW / BASE_TILE, hitLod).rg - 0.5) / SLOPE_GAIN * TEXELS / BASE_TILE;
-    float eC = column(eFine + 0.02) - column(eFine - 0.02);
+    float eC = column(eFine + 0.02, gHit) - column(eFine - 0.02, gHit);
     vec2 grad = sl * (eC / 0.04) / uCloudW * H;
     vec2 gw = grad.x * uWindDir + grad.y * vec2(-uWindDir.y, uWindDir.x);
     nrm = normalize(vec3(-gw.x, 1.0, -gw.y));
@@ -401,7 +406,7 @@ vec4 cumulus(vec3 d, vec2 hz, float pix, float toSun, out float dist) {
   vec2 lxz = uLightDir.xz + vec2(1e-4, 0.0);
   float lh = length(lxz);
   float rise = uLightDir.y / max(lh, 0.08);
-  float thick = clamp(mix(column(eFine + 0.5 * fray), max(eFine, 0.0) * 0.6, uCloudFlat), 0.0, 1.0);
+  float thick = clamp(mix(column(eFine + 0.5 * fray, gHit), max(eFine, 0.0) * 0.6, uCloudFlat), 0.0, 1.0);
   float depth = max(thick - hitY, 0.0) * H;
   float through = exp(-depth / max(uLightDir.y, 0.1) / 380.0);
   float blocked = 0.0;
@@ -411,8 +416,8 @@ vec4 cumulus(vec3 d, vec2 hz, float pix, float toSun, out float dist) {
       if (k > uLightTaps) break;
       float reach = float(k) * 420.0;
       vec2 tw = hitW + lw * reach;
-      float tb = textureLod(uSkyNoise, uOffBase + tw / BASE_TILE, lodAt(dist, BASE_TILE, pix, graze) + 0.5).r;
-      float tc = column((tb - uCloudT) / uCloudW) * H;
+      vec2 tb = textureLod(uSkyNoise, uOffBase + tw / BASE_TILE, lodAt(dist, BASE_TILE, pix, graze) + 0.5).rg;
+      float tc = column((tb.x - uCloudT) / uCloudW, tb.y) * H;
       blocked = max(blocked, clamp((tc - hitY * H - rise * reach) / (0.3 * H + 150.0), 0.0, 1.0) / float(k));
     }
   }
