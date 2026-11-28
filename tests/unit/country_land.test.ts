@@ -126,8 +126,14 @@ describe('the land\'s shading', () => {
 describe('the verges\' tall grass', () => {
   it('stands in the band past every road\'s shoulder, on the land and off the roads, the fields and the yards, drawn on High only', async () => {
     const { VERGE_RING } = await import('../../src/render/country/verges');
+    const view = new CountryView(W, new CityView(W), wind);
     expect(VERGE_RING.high).toBeGreaterThan(0);
     expect([VERGE_RING.medium, VERGE_RING.low, VERGE_RING.software]).toEqual([0, 0, 0]);
+    // Built the first time High is chosen, and only then.
+    expect(view.group.children.some((o) => o.name === 'verge-grass')).toBe(false);
+    view.setTier('medium');
+    expect(view.group.children.some((o) => o.name === 'verge-grass')).toBe(false);
+    view.setTier('high');
     const cells = view.group.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh && o.name === 'verge-grass');
     expect(cells.length).toBeGreaterThan(5);
     let tufts = 0;

@@ -70,6 +70,9 @@ export class CountryView {
   readonly valley: ValleyView;
   /** The ranch's horses and sheep (ranch.ts). */
   readonly ranch: RanchView;
+  /** The wildflowers' material, which the verges' tufts share, and whether High's own layers are built (setTier). */
+  private readonly flowers: THREE.Material;
+  private highBuilt = false;
   /** The land's materials (land.ts: the grass and the lake's shore), their detail compiled by tier. */
   readonly land: THREE.Material[] = [];
   /** Where the camera is, for the animators (update). */
@@ -124,16 +127,21 @@ export class CountryView {
     this.animated.push(buildLake(this, lakeKit, wind));
     // The verges' tufts share the wildflowers' cards; upright and pale by the roads, they take the headlights by the
     // crops' rule, wildflowers and all (lightSprites.ts lightGround).
-    const flowers = buildWoods(this, lakeKit, wind);
-    this.addFlowers(vergeGeometry(this), flowers, 'verge');
-    this.fields.crops.push(flowers as THREE.MeshStandardMaterial);
-    this.addFlowers(shoreStones(this), rockMaterial(this), 'verge', 'shore-stones', true);
+    this.flowers = buildWoods(this, lakeKit, wind);
+    this.fields.crops.push(this.flowers as THREE.MeshStandardMaterial);
     lakeKit.finish(this);
     this.camp = new Campfire(this);
   }
 
   /** The tier's crops near the camera (quality.ts CROP_RING). */
   setTier(tier: QualityTier | 'software'): void {
+    // The verges' tufts and the lake's stones are drawn on High alone: built the first time High is chosen (about 35 ms),
+    // never on a machine that plays on Medium or Low.
+    if (tier === 'high' && !this.highBuilt) {
+      this.highBuilt = true;
+      this.addFlowers(vergeGeometry(this), this.flowers, 'verge');
+      this.addFlowers(shoreStones(this), rockMaterial(this), 'verge', 'shore-stones', true);
+    }
     this.fields.setTier(CROP_RING[tier], tier);
     setLandTier(this.land, tier === 'high');
     this.life.setTier(tier);

@@ -99,7 +99,7 @@ export function landMap(view: CountryView): LandMap {
   const B = 2;
   const A = 3;
   // How lush: the wild ground and the valley dry, the farm plots' pastures and the town's lawns green.
-  P.each(c.bounds.minX, c.bounds.minZ, c.bounds.maxX, c.bounds.maxZ, 0, A, () => 0.3);
+  for (let k = A; k < P.data.length; k += 4) P.data[k] = 77;
   for (const plot of c.plots) {
     const lush = plot.kind === 'farm' ? 0.85 : plot.kind === 'town' ? 0.7 : plot.kind === 'venue' ? 0.55 : 0.3;
     P.each(plot.rect.minX, plot.rect.minZ, plot.rect.maxX, plot.rect.maxZ, 10, A, (x, z) => lush * (1 - smooth(0, 10, rectDist(plot.rect, x, z))));

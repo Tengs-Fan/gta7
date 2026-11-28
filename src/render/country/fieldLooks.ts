@@ -96,8 +96,11 @@ function grain(ctx: CanvasRenderingContext2D, w: number, h: number, rng: Rng, am
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
   if (amount > 0) {
+    // A small linear congruential sequence seeded from the layer's: the grain of 1.5 million pixels in a few milliseconds.
+    let q = (rng.next() * 0x7fffffff) | 0;
     for (let i = 0; i < d.length; i += 4) {
-      const n = (rng.next() - 0.5) * amount;
+      q = (Math.imul(q, 1103515245) + 12345) | 0;
+      const n = (((q >>> 16) & 0x7fff) / 0x7fff - 0.5) * amount;
       d[i] = d[i]! + n;
       d[i + 1] = d[i + 1]! + n;
       d[i + 2] = d[i + 2]! + n;
@@ -118,7 +121,13 @@ function speckle(ctx: CanvasRenderingContext2D, rng: Rng, n: number, w: number, 
     let y = rng.range(0, FIELD_TILE_V);
     if (rows) y = (Math.floor(y / rows.pitch) + 0.5) * rows.pitch + rng.range(-rows.spread, rows.spread);
     ctx.fillStyle = col(rng);
-    for (const dx of [0, -FIELD_TILE_U]) for (const dy of [0, -FIELD_TILE_V]) if (x + dx + w > 0 && y + dy + h > -h) ctx.fillRect(x + dx, y + dy, w, h);
+    ctx.fillRect(x, y, w, h);
+    // Again round the other side where it runs over the tile's edge, so the tile wraps.
+    const ox = x + w > FIELD_TILE_U;
+    const oy = y + h > FIELD_TILE_V;
+    if (ox) ctx.fillRect(x - FIELD_TILE_U, y, w, h);
+    if (oy) ctx.fillRect(x, y - FIELD_TILE_V, w, h);
+    if (ox && oy) ctx.fillRect(x - FIELD_TILE_U, y - FIELD_TILE_V, w, h);
   }
 }
 

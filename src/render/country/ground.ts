@@ -67,7 +67,19 @@ export function buildCountryGround(view: CountryView): void {
   const surfaces = view.city.ground;
   const grassUv = { kind: 'world', scale: surfaces.tile('grass') } as const;
   const sandUv = { kind: 'world', scale: surfaces.tile('sand') } as const;
-  const ground = (x: number, z: number) => world.baseGround(x, z);
+  // The lattices sample the ground at their vertices and half a step either side of each for its normal, so a point is
+  // asked for by up to three vertices: each point on the quarter-metre grid is worked out once (the county's ground loops
+  // over its rises and rounds the lake's shore, about 1.1 million asks for 0.4 million points).
+  const memo = new Map<number, number>();
+  const ground = (x: number, z: number) => {
+    const qx = x * 4;
+    const qz = z * 4;
+    if (qx !== Math.round(qx) || qz !== Math.round(qz)) return world.baseGround(x, z);
+    const key = (qx + 20000) * 40000 + (qz + 20000);
+    let y = memo.get(key);
+    if (y === undefined) memo.set(key, (y = world.baseGround(x, z)));
+    return y;
+  };
   const fog = view.city.buildingU;
   // The land's own shading (land.ts) over the grass, from a map of what grows where; the lake's beach is mud and pebbles.
   const map = landMap(view);

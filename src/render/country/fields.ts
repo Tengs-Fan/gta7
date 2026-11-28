@@ -552,7 +552,7 @@ export class FieldsView {
       for (const m of cc.mown) {
         for (const [r, inward] of [[m.r1, true], [m.r0, false]] as const) {
           if (r <= 0) continue;
-          const n = Math.max(12, Math.ceil((r * Math.PI * 2) / 1.5));
+          const n = Math.max(12, Math.ceil((r * Math.PI * 2) / 2.5));
           for (let i = 0; i < n; i++) {
             const a0 = (i / n) * Math.PI * 2;
             const a1 = ((i + 1) / n) * Math.PI * 2;
