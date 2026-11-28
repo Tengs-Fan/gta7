@@ -913,8 +913,10 @@ function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, al
   const lz = cz + uz * side * 0.85;
   const sd = seed - Math.floor(seed);
   lampLens(lights, lx, y0 + 2.2, lz, nx, nz, 0.16, 0.26, 0.14);
-  lights.halos.push({ cls: 'porch', x: lx + nx * 0.2, y: y0 + 2.2, z: lz + nz * 0.2, size: 0.8, seed: sd, color: [0.9, 0.6, 0.3] });
-  lights.pools.push({ cls: 'porch', x: cx, y: deckTop + 0.02, z: cz, nx, nz, w: 3.2, reach: deckD + 2.4, seed: sd, color: POOL_COLOR.porch });
+  lights.halos.push({ cls: 'porch', x: lx + nx * 0.2, y: y0 + 2.2, z: lz + nz * 0.2, size: 1.1, seed: sd, color: [0.9, 0.6, 0.3] });
+  // On the ground: the deck hides it under itself, and it lies on the step, the path and the lawn beyond (laid on the
+  // deck's top it hung in the air past the deck's edge).
+  lights.pools.push({ cls: 'porch', x: cx, y: y0 + 0.03, z: cz, nx, nz, w: 3.6, reach: deckD + 2.6, seed: sd, color: POOL_COLOR.porch });
 }
 
 /** A sheet-metal hood over a loading-bay door. */
