@@ -20,6 +20,13 @@ export default async function (t) {
     await t.shot(label);
   };
   await mean('all');
+  rows.push(JSON.stringify(await t.game((g) => {
+    const c = g.game.renderer.city.cityLights;
+    const h = c.halos;
+    let parentsVisible = true;
+    for (let o = c.group; o; o = o.parent) parentsVisible &&= o.visible;
+    return { group: c.group.visible, parentsVisible, halos: h.visible, pools: c.pools.visible, haloCount: h.geometry.getAttribute('position').count, poolCount: c.pools.count, night: h.material.uniforms.uNight.value, occ: h.material.uniforms.uOccupancy.value, ppm: h.material.uniforms.uPixelsPerMetre.value, tier: g.game.renderer.currentQuality, programs: g.game.renderer.renderer.info.programs.map((p) => p.name).filter((n) => /city|halo|pool/.test(n)) };
+  })));
   const groups = ['city-halos', 'city-pools', 'architectural-trim', 'facade-', 'storefronts', 'street-lighting', 'light-sprites'];
   for (const name of groups) {
     await t.game((g, n) => {
