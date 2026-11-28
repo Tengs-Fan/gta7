@@ -658,6 +658,7 @@ const STORE_ROOM = /* glsl */ `
   float bedD = S_RA[rl].w;
   int pat = int(S_RA[rl].x + 0.5);
   vec3 wallC = S_WALL[rl];
+  float surfK = rl > S_BANK_ROOM ? 0.28 : 0.4;
   vec3 ro = vec3(p, 0.0);
   vec3 vs = vec3(abs(Vt.x) < 1e-4 ? 1e-4 : Vt.x, abs(Vt.y) < 1e-4 ? -1e-4 : Vt.y, Vt.z);
   vec3 inv = 1.0 / vs;
@@ -692,9 +693,11 @@ const STORE_ROOM = /* glsl */ `
     float qs = mod(qk * 17.0 + vSK * 3.0 + 40000.0, 65536.0);
     float qh = sRnd(qs, 41.0);
     float qh2 = sRnd(qs, 42.0);
-    if (qh >= 0.45) {
+    // The building's own shade of its look's walls.
+    wallC *= mix(vec3(1.0), vec3(sRnd(vSK, 50.0), sRnd(vSK, 51.0), sRnd(vSK, 52.0)) * 0.5 + 0.75, 0.6);
+    if (qh >= 0.35) {
       int common_ = int(qh2 * 4.0);
-      feat = common_ == 0 ? 2 : common_ == 1 ? 3 : common_ == 2 ? 4 : 12;
+      feat = common_ <= 1 ? 13 : common_ == 2 ? (qh2 < 0.62 ? 2 : 3) : 12;
       float fx = 0.12 + 0.45 * sRnd(qs, 43.0);
       float fz = 1.0 + 1.4 * sRnd(qs, 44.0);
       float kind = sRnd(qs, 45.0);
@@ -878,7 +881,11 @@ const STORE_ROOM = /* glsl */ `
       // A lobby or banking hall: stone panels, and a feature by the look.
       c = wallC * (0.9 + 0.1 * step(0.02, fract(w.x / 1.2)) * step(0.02, fract(w.y / 0.8)));
       float mid = W * 0.5;
-      if (feat == 12) {
+      if (feat == 13) {
+        // The painted lobby (seating, shelves, art, a counter) on the back wall, in the building's shade.
+        vec2 bp = clamp(vec2(w.x, w.y - drop), vec2(0.05), size - 0.05);
+        c = textureGrad(uIntMap, R.xy + bp / scale, sDux, sDuy).rgb * (wallC / max(S_WALL[rl], vec3(0.05)));
+      } else if (feat == 12) {
         // A bookcase across the middle of the wall.
         float bc = clamp(0.5 + min(1.4 - abs(w.x - mid), 2.3 - w.y) / fp, 0.0, 1.0);
         float fy = fract(w.y / 0.42);
@@ -1008,7 +1015,7 @@ const STORE_ROOM = /* glsl */ `
   float depthK = clamp(hit.z / D, 0.0, 1.0);
   lit *= mix(1.0, 0.7, depthK) * (0.75 + 0.25 * smoothstep(-drop, ceilY, hit.y));
   vec3 L = S_LIGHT[rl];
-  vec3 em = c * L * lit * mix(0.4, 0.16, disp) + L * lamp * (1.0 - disp);
+  vec3 em = c * L * lit * mix(surfK, 0.16, disp) + L * lamp * (1.0 - disp);
   sAlb = mix(sAlb, c * 0.3, nearK);
   sHiEm = em * nearK;
   sHiK = nearK;
