@@ -32,6 +32,8 @@ import { SKELETON } from '../../src/sim/pose';
 import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 
 const COMMON: VehicleKind[] = ['sedan', 'taxi', 'police', 'compact', 'muscle', 'sports', 'pickup', 'van'];
+/** The interior's triangles a kind (cabinInterior). */
+const INTERIOR_TRIS = 300;
 
 beforeAll(async () => {
   await loadAssetsFromDisk({ filter: (e) => e.kind === 'vehicle' });
@@ -70,8 +72,15 @@ describe('High\'s near detail', () => {
       const added = tris(ext) - tris(mesh(lo, 'exterior').geometry);
       rows.push(`${kind}: interior ${interior} tris, repeaters ${repeaters}, fittings +${added}, body ${tris(mesh(lo, 'body').geometry)} -> ${tris(mesh(hi, 'body').geometry)}`);
       if (cabinLayout(kind)) {
-        expect(interior, kind).toBeGreaterThan(200);
+        // INTERIOR_TRIS a kind (the brief allows 600 with the repeaters).
+        expect(interior, kind).toBe(INTERIOR_TRIS);
         expect(interior + repeaters, kind).toBeLessThanOrEqual(600);
+        // Its lowest point inside the body, over its floor pan.
+        const p = ext.getAttribute('position');
+        let low = Infinity;
+        for (let i = start!; i < p.count; i++) low = Math.min(low, p.getY(i));
+        const bottom = new THREE.Box3().setFromBufferAttribute(mesh(hi, 'body').geometry.getAttribute('position') as THREE.BufferAttribute).min.y;
+        expect(low, `${kind} interior's bottom ${low.toFixed(3)} over the body's ${bottom.toFixed(3)}`).toBeGreaterThan(bottom + 0.05);
         // The plain interior leaves the body on High.
         expect(tris(mesh(hi, 'body').geometry), kind).toBeLessThan(tris(mesh(lo, 'body').geometry));
       } else expect(interior, kind).toBe(0);

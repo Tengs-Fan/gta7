@@ -706,7 +706,7 @@ const HEADREST_H = 0.13;
 
 /**
  * High's interior inside a glass cabin, laid out by the seat frame (cabinLayout) and drawn in the fittings' draw in the
- * fittings atlas's cloth, dark plastic and rubber: a floor; front seats (cushion, reclined back, headrest) and a rear
+ * fittings atlas's cloth, dark plastic and rubber: a floor; front seats (a reclined back and a headrest) and a rear
  * bench with two headrests; a dashboard with a cowl over the driver's instruments; a steering wheel on its column; door
  * cards with armrests; a centre console; and on a procedural body a rear shelf. Its vertices carry the fittings' `lamp`
  * attribute (0). About 450 triangles a kind, shared by every car of it.
@@ -745,15 +745,17 @@ function cabinInterior(prof: Profile, kind: VehicleKind, c: CabinLayout, shelf: 
   const floor = c.floor;
   const fl = spanAt(prof.cabin, floor + 0.01);
   if (!fl) return new THREE.BufferGeometry();
-  // The floor over the body's top inside the cabin.
-  box(-(cabinHalf - 0.03), lo - 0.03, fl[0] + 0.03, cabinHalf - 0.03, floor - 0.25, fl[1] - 0.03, DASH_UV);
+  // A floor 25 cm under the waistline (over the floor pan, where the riders' thighs rest), under the door cards and seat
+  // backs: what a look down through a side window meets.
+  const deck = Math.max(floor - 0.25, c.seatLow - THIGH_LOW + 0.03);
+  box(-(cabinHalf - 0.03), deck - 0.02, fl[0] + 0.03, cabinHalf - 0.03, deck, fl[1] - 0.03, DASH_UV);
   const w = c.wheel;
   // The dashboard ahead of the wheel (low, so the hands on the rim stay in view), and a cowl over the instruments.
   const dashTop = floor + 0.05;
   const dash = spanAt(prof.cabin, dashTop);
   const dashFront = dash ? dash[1] - 0.03 : w.z + 0.15;
   if (dashFront > w.z + 0.12) {
-    box(-(cabinHalf - 0.05), floor - 0.2, w.z + 0.06, cabinHalf - 0.05, dashTop, dashFront, DASH_UV);
+    box(-(cabinHalf - 0.05), deck, w.z + 0.06, cabinHalf - 0.05, dashTop, dashFront, DASH_UV);
     const cowl = spanAt(prof.cabin, dashTop + 0.06);
     if (cowl && cowl[1] - 0.04 > w.z + 0.14) box(w.x - 0.17, dashTop - 0.01, w.z + 0.09, w.x + 0.17, dashTop + 0.055, Math.min(cowl[1] - 0.04, w.z + 0.26), DASH_UV, 0, 0.15);
   }
@@ -763,22 +765,20 @@ function cabinInterior(prof: Profile, kind: VehicleKind, c: CabinLayout, shelf: 
   add(new THREE.CylinderGeometry(0.055, 0.06, 0.04, 8).rotateX(Math.PI / 2), tilt.clone().multiply(M().makeTranslation(0, 0, 0.02)), RUBBER_UV);
   const colLen = 0.3;
   add(new THREE.CylinderGeometry(0.025, 0.032, colLen, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, colLen / 2 + 0.03), tilt, DASH_UV);
-  // Seats: cushions under the riders' hips, backs reclined like the rider, their front face just behind the back of a
+  // Seats: backs reclined like the rider, their front face just behind the back of a
   // rider of average size (as the plain interior's), and headrests above them.
   const ref: RiderSeat = { y: 0, z: 0, recline: 0 };
   const seat = (rear: boolean, x0: number, x1: number, rests: readonly number[]): void => {
     riderSeat(c, rear, 1, false, ref);
     const r = ref.recline;
     const depth = 0.125 * 1.08;
-    const y0 = floor - 0.25;
+    const y0 = deck;
     const t0 = (y0 - ref.y + depth * Math.sin(r)) / Math.cos(r);
     const zBack = ref.z - t0 * Math.sin(r) - depth * Math.cos(r) - 0.015 / Math.cos(r);
     const zc = zBack - 0.05;
     const h = (floor + SEAT_BACK_TOP - y0) / Math.cos(r);
     if (!(zc - 0.06 > fl[0] && zBack < fl[1])) return;
     box(x0, y0, zc - 0.05, x1, y0 + h, zc + 0.05, CLOTH_UV, -r, 0.08);
-    // The cushion, from the back forward under the thighs.
-    box(x0, ref.y - 0.2, zBack - 0.04, x1, ref.y - 0.09, Math.min(fl[1] - 0.05, zBack + 0.46), CLOTH_UV, 0, 0.05);
     // Headrests: the back's line carried on up past its top, a little further back (a tall rider leans back further).
     for (const x of rests) {
       const top = y0 + h * Math.cos(r);
@@ -791,12 +791,12 @@ function cabinInterior(prof: Profile, kind: VehicleKind, c: CabinLayout, shelf: 
   seat(false, -side - 0.24, -side + 0.24, [-side]);
   if (c.rearZ !== null) seat(true, -(cabinHalf - 0.12), cabinHalf - 0.12, [side, -side]);
   // The centre console between the front seats.
-  box(-0.09, floor - 0.22, c.frontZ - 0.25, 0.09, floor - 0.07, Math.min(w.z + 0.05, fl[1] - 0.05), DASH_UV);
+  box(-0.09, deck, c.frontZ - 0.25, 0.09, Math.max(deck + 0.05, floor - 0.07), Math.min(w.z + 0.05, fl[1] - 0.05), DASH_UV);
   // Door cards inside each door under the window, with an armrest along them.
   for (const sd of [-1, 1]) {
     const x0 = sd * (cabinHalf - 0.06);
     const x1 = sd * (cabinHalf - 0.02);
-    box(Math.min(x0, x1), floor - 0.3, fl[0] + 0.05, Math.max(x0, x1), floor - 0.01, fl[1] - 0.05, CLOTH_UV);
+    box(Math.min(x0, x1), deck, fl[0] + 0.05, Math.max(x0, x1), floor - 0.01, fl[1] - 0.05, CLOTH_UV);
     const a0 = sd * (cabinHalf - 0.12);
     box(Math.min(a0, x0), floor - 0.13, fl[0] + 0.15, Math.max(a0, x0), floor - 0.09, fl[1] - 0.15, DASH_UV);
   }
