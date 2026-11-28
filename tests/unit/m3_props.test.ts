@@ -952,12 +952,15 @@ describe('the Ferris wheel', () => {
     const kept = sphere.clone();
     const m = new THREE.Matrix4();
     const p = new THREE.Vector3();
+    const pos = f.gondolas.geometry.getAttribute('position');
     for (let t = 0; t < 400; t += 7.3) {
       props.update(t, 0.5, t);
+      // Every vertex of every cabin, hanging below its pivot, not only the pivots.
       for (let i = 0; i < 16; i++) {
         f.gondolas.getMatrixAt(i, m);
-        p.setFromMatrixPosition(m);
-        expect(sphere.distanceToPoint(p), `cabin ${i} at ${t}`).toBeLessThanOrEqual(0);
+        let worst = -Infinity;
+        for (let v = 0; v < pos.count; v++) worst = Math.max(worst, sphere.distanceToPoint(p.fromBufferAttribute(pos, v).applyMatrix4(m)));
+        expect(worst, `cabin ${i} at ${t}`).toBeLessThanOrEqual(1e-6);
       }
       expect(f.gondolas.boundingSphere, 'the same bound').toBe(sphere);
       expect(sphere.equals(kept)).toBe(true);
