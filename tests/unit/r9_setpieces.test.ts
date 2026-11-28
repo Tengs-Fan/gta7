@@ -101,11 +101,14 @@ class Downward {
     }
   }
 
-  hits(x: number, z: number): number[] {
+  /** `facing`: 1 keeps the faces that look up (a ray from above sees them), -1 those that look down, 0 either. */
+  hits(x: number, z: number, facing: -1 | 0 | 1 = 0): number[] {
     const out: number[] = [];
     for (const t of this.cells.get(`${Math.floor(x / this.cell)},${Math.floor(z / this.cell)}`) ?? []) {
       const d = (t.b.z - t.c.z) * (t.a.x - t.c.x) + (t.c.x - t.b.x) * (t.a.z - t.c.z);
       if (Math.abs(d) < 1e-9) continue;
+      // The winding's normal has y = -d / 2 (a counter-clockwise triangle seen from above has d < 0 here).
+      if (facing !== 0 && Math.sign(-d) !== facing) continue;
       const u = ((t.b.z - t.c.z) * (x - t.c.x) + (t.c.x - t.b.x) * (z - t.c.z)) / d;
       const v = ((t.c.z - t.a.z) * (x - t.c.x) + (t.a.x - t.c.x) * (z - t.c.z)) / d;
       const w = 1 - u - v;
@@ -116,8 +119,8 @@ class Downward {
   }
 
   /** The highest surface at (x, z), or -Infinity where the ray meets nothing. */
-  top(x: number, z: number): number {
-    return Math.max(-Infinity, ...this.hits(x, z));
+  top(x: number, z: number, facing: -1 | 0 | 1 = 0): number {
+    return Math.max(-Infinity, ...this.hits(x, z, facing));
   }
 }
 
@@ -313,6 +316,32 @@ describe("the city's set pieces", () => {
     expect(sign).toBe(0);
   });
 
+  it("from the podium's roof the parapet is solid: a ray from the roof outward at parapet height meets a face looking in, on all four sides, and the roof is seen from above everywhere", () => {
+    const r = world().layout.stadium!;
+    const st = world().layout.buildings.find((b) => b.special === 'stadium')!;
+    const tris = meshes(city.group, 'setpieces').flatMap((m) => trianglesOf(m.geometry, m.matrixWorld)).filter((t) => t.a.x > r.minX - 3 && t.a.x < r.maxX + 3 && t.a.z > r.minZ - 3 && t.a.z < r.maxZ + 3);
+    const cx = (r.minX + r.maxX) / 2;
+    const cz = (r.minZ + r.maxZ) / 2;
+    const ray = new THREE.Ray();
+    const hit = new THREE.Vector3();
+    let n = 0;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      for (let k = -8; k <= 8; k++) {
+        // From the roof, 1.2 m in from the wall (between the rim and the wall), at 0.3, 0.6 and 0.85 m over it.
+        const along = k * 4;
+        const [ox, oz] = dx !== 0 ? [dx > 0 ? r.maxX - 1.2 : r.minX + 1.2, cz + along] : [cx + along, dz > 0 ? r.maxZ - 1.2 : r.minZ + 1.2];
+        for (const h of [0.3, 0.6, 0.85]) {
+          ray.set(new THREE.Vector3(ox, st.height + h, oz), new THREE.Vector3(dx, 0, dz));
+          // Backface culled: only a face that looks back at the ray counts, as the renderer sees it.
+          const met = tris.some((t) => ray.intersectTriangle(t.a, t.b, t.c, true, hit) !== null && hit.distanceTo(ray.origin) < 2);
+          expect(met, `from ${ox.toFixed(1)},${oz.toFixed(1)} at +${h} toward ${dx},${dz}`).toBe(true);
+          n++;
+        }
+      }
+    }
+    expect(n).toBe(4 * 17 * 3);
+  });
+
   it("the stadium's street level is its own High-tier mesh: gates with turnstile bays and canopies, ticket windows, banners and the name; under 5 m it stands no more than 7 cm off the box's faces", () => {
     const r = world().layout.stadium!;
     const st = world().layout.buildings.find((b) => b.special === 'stadium')!;
@@ -387,7 +416,7 @@ describe("the city's set pieces", () => {
     for (let x = r.minX + 0.013; x < r.maxX; x += 0.25) {
       for (let z = r.minZ + 0.013; z < r.maxZ; z += 0.25) {
         n++;
-        const y = down.top(x, z);
+        const y = down.top(x, z, 1);
         if (!(y >= st.height - 1e-6)) holes.push(`${x.toFixed(2)},${z.toFixed(2)}: ${y}`);
       }
     }
@@ -397,7 +426,7 @@ describe("the city's set pieces", () => {
     const cx = (r.minX + r.maxX) / 2;
     const cz = (r.minZ + r.maxZ) / 2;
     for (const [x, z] of [[r.maxX - 1.2, cz], [r.minX + 1.2, cz], [cx, r.maxZ - 1.2], [cx, r.minZ + 1.2]] as const) {
-      const y = down.top(x, z);
+      const y = down.top(x, z, 1);
       expect(y, `${x},${z}`).toBeGreaterThanOrEqual(st.height);
       expect(y, `${x},${z}`).toBeLessThan(st.height + 0.05);
     }

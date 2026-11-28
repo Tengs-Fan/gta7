@@ -360,6 +360,8 @@ function stadium(g: GeoBuilder, hi: GeoBuilder, atlas: Atlas, r: Rect, b: Bands)
     slab(0, w.len, 5, 5.3, 0.18, WHITE);
     slab(0, w.len, 11.2, 11.7, 0.18, WHITE);
     slab(0, w.len, top + 0.6, top + 0.9, 0.3, [0.8, 0.8, 0.78]);
+    // The parapet's inner face, from the roof up to its coping: from the roof the wall and its cornice are seen from behind.
+    face(g, P(0, top + 0.02, 0), P(w.len, top + 0.02, 0), P(w.len, top + 0.9, 0), P(0, top + 0.9, 0), [-w.nx, 0, -w.nz], [0.8, 0.8, 0.78], b.plain);
     if (w.front) wall(w.len / 2 - nameW / 2, w.len / 2 + nameW / 2, top - 2.4, top + 0.4, [1, 1, 1], 0.02, [1, name[0], 0, name[0], 0, name[1], 1, name[1]]);
   }
   // The bowl. Rings round it: the pitch's edge, the stands' foot (a 1.2 m wall up from the apron), each row, the rim.
