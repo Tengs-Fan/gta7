@@ -75,9 +75,12 @@ function sendChaser(m: MissionCtx, kind: 'muscle' | 'sedan', minD: number, maxD:
   return v;
 }
 
-/** The car is still after the player: in one piece and driven by the crew it was sent with. */
+/** Cars that gave up on the player (Hot Delivery's tail, lost for good). */
+const calledOff = new WeakSet<Vehicle>();
+
+/** The car is still after the player: in one piece, driven by the crew it was sent with, and not called off. */
 function chasing(v: Vehicle | null, crew: Character | null): boolean {
-  return !!v && !!crew && !v.removed && v.drivable && v.driver === crew && crew.alive;
+  return !!v && !!crew && !v.removed && v.drivable && v.driver === crew && crew.alive && !calledOff.has(v);
 }
 
 /** Red markers on cars sent after the player, each taken off once its car is out of the chase. */
@@ -182,18 +185,21 @@ const TAIL_BACK_MAX = 70;
 /** Its top speed against the car the player drives: it presses him, and flat out he pulls away. */
 const TAIL_TOP = 0.95;
 /** The gap (m) it keeps behind him while it sees him: close enough to press, too far to ram. */
-const TAIL_GAP = 28;
+const TAIL_GAP = 35;
 /** It sees him within this distance (m) along a clear line of sight, and loses him after this long (s) out of it. */
 const TAIL_SIGHT = 90;
-const TAIL_BLIND = 1.5;
+const TAIL_BLIND = 0.8;
 /** How hard (m/s² sideways) it takes a corner. */
 const TAIL_CORNERING = 9;
-/** Once it has lost him, it picks him up again only this close (m). */
+/** Once it has lost him, it picks him up again only this close (m), and gives up after this long (s) without. */
 const TAIL_REGAIN = 50;
+const TAIL_GIVE_UP = 6;
 /** The tail is on him while within this distance (m): the buyer does not deal with it in tow. */
 const TAILED_DIST = 60;
 /** With no tail in tow and the player this close (m) to him, the buyer has seen him and the clock stops. */
 const BUYER_SEES = 55;
+/** ...pulled up at the kerb or on foot: under this speed (m/s), not driving past. */
+const BUYER_SLOW = 6;
 /** On foot after the pickup this long (s), he gets a tail anyway: sent after him from out of view. */
 const TAIL_ON_FOOT = 12;
 
@@ -259,8 +265,8 @@ function driveTail(m: MissionCtx, tail: Vehicle): number {
   // on along its own lanes, straight on or a turn it guesses, and the turn he took out of its sight is the one it misses.
   const ahead = { x: 0, z: 0 };
   let aheadNode = -1;
-  return m.watch((dt) => {
-    if (tail.ai !== ai) return;
+  const id = m.watch((dt) => {
+    if (tail.ai !== ai || calledOff.has(tail)) return;
     const pv = sim.player.vehicle;
     if (pv) top = TAIL_TOP * pv.spec.maxSpeed;
     const p = sim.playerPos();
@@ -271,8 +277,13 @@ function driveTail(m: MissionCtx, tail: Vehicle): number {
       sees = d < (lost ? TAIL_REGAIN : TAIL_SIGHT) && sim.world.lineOfSight(tail.pos.x, tail.pos.y + 1.2, tail.pos.z, p.x, p.y + 1.2, p.z);
     }
     seen = sees ? 0 : seen + dt;
-    if (sees) {
-      const node = sim.roads.nodes[sim.roads.nearestLane(p.x, p.z, pv?.heading ?? sim.player.heading).lane.to]!;
+    // The lane he is on, once he is down it: through a junction, where it would have to see which way he turns, it
+    // goes on making for the junction, and takes its own way through it unless it sees him on his new road in time.
+    const h = pv?.heading ?? sim.player.heading;
+    const on = sim.roads.nearestLane(p.x, p.z, h);
+    const down = on.dist < 3 && Math.abs(wrapAngle(h - on.lane.heading)) < 0.35;
+    if (sees && (down || lost)) {
+      const node = sim.roads.nodes[on.lane.to]!;
       if (lost || node.id !== aheadNode) {
         lost = false;
         aheadNode = node.id;
@@ -282,16 +293,24 @@ function driveTail(m: MissionCtx, tail: Vehicle): number {
         ai.dest = ahead;
         ai.resetPath();
       }
-    } else if (!lost && seen > TAIL_BLIND) {
+    } else if (!sees && !lost && seen > TAIL_BLIND) {
       lost = true;
       aheadNode = -1;
       ai.target = null;
       ai.dest = null;
       ai.resetPath();
+    } else if (lost && seen > TAIL_GIVE_UP) {
+      // Lost for good: they drive on as any car would, and the delivery is clear of them.
+      calledOff.add(tail);
+      ai.setPolicy('traffic');
+      m.unwatch(id);
+      sim.events.emit('message', { text: 'You lost the tail.', duration: 3 });
+      return;
     }
     const ps = pv ? Math.max(0, pv.forwardSpeed) : 0;
     ai.maxSpeed = lost ? top : clamp(ps + (d - TAIL_GAP) * 0.6, 0, top);
   });
+  return id;
 }
 
 const delivery: MissionDef = {
@@ -358,7 +377,8 @@ const delivery: MissionDef = {
         m.objective(handing ? handIn : deliver);
       }
       // Within sight of the buyer with no tail in tow: he has seen the car, and waits for the package.
-      if (!handing && !losing && m.timer && sim.distToPlayer(drop.x, drop.z) < BUYER_SEES) {
+      const slow = (sim.player.vehicle?.speed ?? 0) < BUYER_SLOW;
+      if (!handing && !losing && m.timer && slow && sim.distToPlayer(drop.x, drop.z) < BUYER_SEES) {
         handing = true;
         m.clearTimer();
         m.objective(handIn);
