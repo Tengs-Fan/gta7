@@ -1033,6 +1033,11 @@ export class PuffLayer {
     this.c0.setRGB(6, 3.6, 1.6);
     this.emit(PuffKind.Flame, x, y + 1.2 * s, z, 0, 0, 0, 0.16, 11 * s, 16 * s, 0, 0, 1, this.c0, 0.5, 0, 0, 0, 0, ground, st);
     if (water) return;
+    // Dark smoke lingering low over the blast and rising slowly, so the cloud the blast throws up stands on a stem of
+    // its own smoke and does not float off as a ball.
+    for (let i = Math.round(6 * Math.max(0.5, this.rate)); i > 0; i--) {
+      this.smoke(x + this.range(-1, 1) * s, ground + this.range(0.6, 1.4) * s, z + this.range(-1, 1) * s, this.range(-0.4, 0.4), this.range(0.8, 2), this.range(-0.4, 0.4), this.range(3, 4.2), 1.6 * s, 4.6 * s, 0.75, this.range(0.04, 0.06), ground, 0, 0.6);
+    }
     if (!dustAt(world, x, z, this.c0)) this.c0.setRGB(0.2, 0.19, 0.17);
     const ds = this.look(0, 0.5, 0.4);
     ds.ay = 0.5;
