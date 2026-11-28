@@ -185,7 +185,7 @@ const TAIL_BACK_MAX = 70;
 /** Its top speed against the car the player drives: it presses him, and flat out he pulls away. */
 const TAIL_TOP = 0.95;
 /** The gap (m) it keeps behind him while it sees him: close enough to press, too far to ram. */
-const TAIL_GAP = 45;
+const TAIL_GAP = 35;
 /** It sees him within this distance (m) along a clear line of sight, and loses him after this long (s) out of it. */
 const TAIL_SIGHT = 90;
 const TAIL_BLIND = 0.8;
