@@ -13,6 +13,24 @@
 
 const CASES = (process.env.FX_CASES ?? 'light,heavy,glass,burning,explode,wreck,drive,handbrake,rocket,grenade,molotov,crash,dirt,boat,pump,perf').split(',');
 const HOURS = (process.env.FX_HOURS ?? '12,22').split(',').map(Number);
+/** The quality tier every case is shot on (the perf case goes through all three). */
+const TIER = process.env.FX_TIER ?? 'high';
+
+/**
+ * Runs in the page: stops the game's own frame loop and steps it by fixed `dt` (s) `n` times, so stills taken between
+ * calls are at known times after an event whatever the frame rate the browser manages; `resume` restarts the loop.
+ */
+function stepGame(g, dt, n, resume = false) {
+  const game = g.game;
+  if (resume) {
+    game.running = true;
+    game.last = performance.now();
+    requestAnimationFrame(game.frame);
+    return;
+  }
+  game.running = false;
+  for (let i = 0; i < n; i++) game.step(dt, game.input.poll(dt));
+}
 
 /** Runs in the page: holds the camera at window.__fixed ({ pos, at, fov }) while it is set; null hands it back. */
 function installCamera(g) {
@@ -101,6 +119,9 @@ export default async function (t) {
   };
   await t.boot();
   await t.newGame();
+  await t.game((g, q) => g.game.applySettings({ ...g.game.settings, quality: q }, false), TIER);
+  await t.wait(1500);
+  t.note(`tier ${await t.game((g) => g.state().render.tier)}`);
   await t.game((g) => {
     g.godMode(true);
     g.setClockRate(0);
@@ -184,6 +205,11 @@ export default async function (t) {
         await t.game((g, id) => g.sim.combat.igniteVehicle(g.sim.vehicles.find((q) => q.id === id), 60), id);
         await t.game(look, 'near', 0, 0, 1.8);
         await t.wait(1500);
+        for (const at of [0.5, 1, 1.5, 2]) {
+          await t.game(stepGame, 1 / 30, 15);
+          await t.shot(`${tod}-burning-${TIER}-+${at.toFixed(1)}s`);
+        }
+        await t.game(stepGame, 0, 0, true);
         await film(`${tod}-burning-5m`, 5000);
         await t.game(look, 'far', 0, 0, 1.8);
         await t.wait(600);
@@ -198,11 +224,28 @@ export default async function (t) {
           const id = await t.game(car);
           await t.game(look, view, 0, 0, 1.8);
           await t.wait(1200);
+          if (view === 'near') {
+            // Stills at fixed times after the blast (the game stepped by 1/30 s between them), then the clip.
+            await t.game((g, id) => g.sim.combat.explodeVehicle(g.sim.vehicles.find((q) => q.id === id)), id);
+            for (const [k, at] of [0.03, 0.1, 0.2, 0.35, 0.6, 1, 1.5, 2.2, 3.5].entries()) {
+              const prev = [0, 0.03, 0.1, 0.2, 0.35, 0.6, 1, 1.5, 2.2][k];
+              await t.game(stepGame, 1 / 30, Math.max(1, Math.round((at - prev) * 30)));
+              await t.shot(`${tod}-explode-${TIER}-${at.toFixed(2)}s`);
+            }
+            await t.game(stepGame, 0, 0, true);
+            await t.game(clear);
+            const id2 = await t.game(car);
+            await t.wait(1200);
+            const a2 = (Date.now() - T0) / 1000;
+            await t.game((g, id) => g.sim.combat.explodeVehicle(g.sim.vehicles.find((q) => q.id === id)), id2);
+            await t.wait(6000);
+            clips.push({ name: `${tod}-explode-5m`, a: a2 - 0.5, b: (Date.now() - T0) / 1000 });
+            t.note(`clip ${JSON.stringify(clips.at(-1))}`);
+            continue;
+          }
           const a = (Date.now() - T0) / 1000;
           await t.game((g, id) => g.sim.combat.explodeVehicle(g.sim.vehicles.find((q) => q.id === id)), id);
-          await t.wait(400);
-          if (view === 'near') await t.shot(`${tod}-explode-0.4s`);
-          await t.wait(5600);
+          await t.wait(6000);
           clips.push({ name: `${tod}-explode-${view === 'near' ? '5m' : '40m'}`, a: a - 0.5, b: (Date.now() - T0) / 1000 });
           t.note(`clip ${JSON.stringify(clips.at(-1))}`);
         }

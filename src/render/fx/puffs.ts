@@ -278,17 +278,17 @@ export function dustAt(from: object | null, x: number, z: number, out: THREE.Col
   const d = world.districtAt(x, z);
   if (d === 'sea' || world.isOnRoad(x, z)) return false;
   if (d === 'country') {
-    out.setRGB(0.3, 0.235, 0.16);
+    out.setRGB(0.5, 0.42, 0.31);
     return true;
   }
   if (d === 'beach') {
-    out.setRGB(0.5, 0.43, 0.32);
+    out.setRGB(0.62, 0.55, 0.43);
     return true;
   }
   for (const g of world.layout?.ground ?? []) {
     const r = g.rect;
     if (g.kind === 'dirt' && x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) {
-      out.setRGB(0.27, 0.22, 0.16);
+      out.setRGB(0.46, 0.39, 0.29);
       return true;
     }
   }
@@ -973,7 +973,7 @@ export class PuffLayer {
     st.g1 = Math.min(1, this.c0.g * 1.25);
     st.b1 = Math.min(1, this.c0.b * 1.25);
     const v = this.vary(0.4);
-    this.emit(dusty ? PuffKind.Dust : PuffKind.Smoke, x + this.range(-0.2, 0.2), y + 0.25, z + this.range(-0.2, 0.2), this.range(-0.6, 0.6), this.range(0.2, 0.5), this.range(-0.6, 0.6), this.range(1.8, 2.6), 0.6 * v, 2.8 * v, 0, 0, dusty ? 0.45 : 0.36, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.3, 0.3), 1.3, 0.04, y, st);
+    this.emit(dusty ? PuffKind.Dust : PuffKind.Smoke, x + this.range(-0.2, 0.2), y + 0.25, z + this.range(-0.2, 0.2), this.range(-0.6, 0.6), this.range(0.2, 0.5), this.range(-0.6, 0.6), this.range(1.8, 2.6), 0.7 * v, 3 * v, 0, 0, dusty ? 0.5 : 0.42, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.3, 0.3), 1.3, 0.04, y, st);
   }
 
   /**
@@ -991,9 +991,9 @@ export class PuffLayer {
     if (go > 0 && dustAt(world, v.pos.x - fx * v.halfL, v.pos.z - fz * v.halfL, this.c1)) {
       const st = this.look(0, 0.7, 0.6);
       st.ay = 0.7;
-      st.r1 = this.c1.r * 1.3;
-      st.g1 = this.c1.g * 1.3;
-      st.b1 = this.c1.b * 1.3;
+      st.r1 = this.c1.r * 1.15;
+      st.g1 = this.c1.g * 1.15;
+      st.b1 = this.c1.b * 1.15;
       for (const side of [1, -1]) {
         const wx = v.pos.x - fx * v.halfL * 0.62 + lx * (v.halfW - 0.18) * side;
         const wz = v.pos.z - fz * v.halfL * 0.62 + lz * (v.halfW - 0.18) * side;
@@ -1001,7 +1001,7 @@ export class PuffLayer {
           const lag = this.range(0, dt);
           const out = this.range(0.2, 1);
           const s = this.vary(0.4);
-          this.emit(PuffKind.Dust, wx - v.vel.x * lag, v.pos.y + 0.3, wz - v.vel.z * lag, v.vel.x * 0.2 + lx * side * out, this.range(0.4, 1.1) * (0.5 + 0.5 * go), v.vel.z * 0.2 + lz * side * out, this.range(1.8, 2.8), 0.6 * s, (2.2 + 1.6 * go) * s, 0, 0, 0.4 * (0.5 + 0.5 * go), this.c1, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.3, 0.3), 1.4, 0.05, v.pos.y, st);
+          this.emit(PuffKind.Dust, wx - v.vel.x * lag, v.pos.y + 0.35, wz - v.vel.z * lag, v.vel.x * 0.2 + lx * side * out, this.range(0.6, 1.6) * (0.5 + 0.5 * go), v.vel.z * 0.2 + lz * side * out, this.range(2.4, 3.4), 0.7 * s, (2.6 + 2 * go) * s, 0, 0, 0.5 * (0.5 + 0.5 * go), this.c1, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.3, 0.3), 1.1, 0.03, v.pos.y, st);
         }
       }
     }
@@ -1084,10 +1084,10 @@ export class PuffLayer {
     st.r1 = 0.5;
     st.g1 = 0.48;
     st.b1 = 0.45;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 9; i++) {
       const a = this.range(0, Math.PI * 2);
       const v = this.vary(0.4);
-      this.emit(PuffKind.Dust, x + Math.cos(a) * 0.4, Math.max(ground + 0.3, y - 0.3), z + Math.sin(a) * 0.4, Math.cos(a) * this.range(1.5, 3.5), this.range(0.3, 1.2), Math.sin(a) * this.range(1.5, 3.5), this.range(1.2, 2), 0.5 * v, 2 * v, 0, 0, 0.38, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.4, 0.4), 2.2, 0.15, ground, st);
+      this.emit(PuffKind.Dust, x + Math.cos(a) * 0.4, Math.max(ground + 0.3, y - 0.3), z + Math.sin(a) * 0.4, Math.cos(a) * this.range(1.5, 3.5), this.range(0.3, 1.2), Math.sin(a) * this.range(1.5, 3.5), this.range(1.6, 2.6), 0.7 * v, 2.8 * v, 0, 0, 0.5, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.4, 0.4), 2.2, 0.15, ground, st);
     }
   }
 }

@@ -254,6 +254,8 @@ describe('dust and tyre smoke', () => {
       const fx = new Effects();
       fx.bindWorld(W);
       for (let t = 0; t < 1; t += DT) {
+        v.pos.x += v.vel.x * DT;
+        v.pos.z += v.vel.z * DT;
         fx.driving(v, DT);
         fx.update(DT, t, new THREE.Vector3(p.x, 3, p.z + 15));
       }
