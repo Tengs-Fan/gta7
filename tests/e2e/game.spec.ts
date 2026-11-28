@@ -175,6 +175,15 @@ test.describe('GTA 7', () => {
     await page.getByRole('button', { name: 'STATS', exact: true }).click();
     await expect(page.locator('.panel h2:visible')).toHaveText('STATS');
     await expect(page.locator('.stat-grid')).toContainText('Story missions');
+    // A long value (a list of what is still to do) wraps in its cell: the table stays inside its panel.
+    const fits = await page.evaluate(() => {
+      const grid = document.querySelector('.stat-grid')!;
+      grid.insertAdjacentHTML('beforeend', '<span>Still to do</span><span>Wheels, Hot Delivery, Repo Man, Loose Lips, Heatwave + 9 more</span>');
+      const panel = grid.closest('.panel')!.getBoundingClientRect();
+      const cell = grid.lastElementChild!.getBoundingClientRect();
+      return { inside: cell.right <= panel.right + 0.5 && cell.left >= panel.left - 0.5, wraps: cell.height > 30, grid: grid.scrollWidth <= grid.clientWidth + 1 };
+    });
+    expect(fits).toEqual({ inside: true, wraps: true, grid: true });
     await page.getByRole('button', { name: 'BACK', exact: true }).click();
     await page.getByRole('button', { name: 'SETTINGS', exact: true }).click();
     await expect(page.locator('.panel h2:visible')).toHaveText('SETTINGS');
