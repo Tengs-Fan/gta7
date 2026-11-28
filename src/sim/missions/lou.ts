@@ -185,7 +185,7 @@ const TAIL_BACK_MAX = 70;
 /** Its top speed against the car the player drives: it presses him, and flat out he pulls away. */
 const TAIL_TOP = 0.95;
 /** The gap (m) it keeps behind him while it sees him: close enough to press, too far to ram. */
-const TAIL_GAP = 35;
+const TAIL_GAP = 45;
 /** It sees him within this distance (m) along a clear line of sight, and loses him after this long (s) out of it. */
 const TAIL_SIGHT = 90;
 const TAIL_BLIND = 0.8;
@@ -194,6 +194,12 @@ const TAIL_CORNERING = 9;
 /** Once it has lost him, it picks him up again only this close (m), and gives up after this long (s) without. */
 const TAIL_REGAIN = 50;
 const TAIL_GIVE_UP = 6;
+/**
+ * A tail does not sit behind its mark: with him stopped this long (s, under TAIL_STOPPED m/s) it drives on past
+ * and is done, as one that will not be made does. Pulling over loses it too, at the clock's cost.
+ */
+const TAIL_PASS = 5;
+const TAIL_STOPPED = 1.5;
 /** The tail is on him while within this distance (m): the buyer does not deal with it in tow. */
 const TAILED_DIST = 60;
 /** With no tail in tow and the player this close (m) to him, the buyer has seen him and the clock stops. */
@@ -258,6 +264,7 @@ function driveTail(m: MissionCtx, tail: Vehicle): number {
   ai.cornering = TAIL_CORNERING / 3;
   let top = TAIL_TOP * (sim.player.vehicle?.spec.maxSpeed ?? tail.spec.maxSpeed);
   let seen = 0;
+  let still = 0;
   let look = 0;
   let sees = true;
   let lost = false;
@@ -299,15 +306,21 @@ function driveTail(m: MissionCtx, tail: Vehicle): number {
       ai.target = null;
       ai.dest = null;
       ai.resetPath();
-    } else if (lost && seen > TAIL_GIVE_UP) {
-      // Lost for good: they drive on as any car would, and the delivery is clear of them.
-      calledOff.add(tail);
-      ai.setPolicy('traffic');
-      m.unwatch(id);
-      sim.events.emit('message', { text: 'You lost the tail.', duration: 3 });
-      return;
     }
     const ps = pv ? Math.max(0, pv.forwardSpeed) : 0;
+    still = !lost && (pv?.speed ?? 0) < TAIL_STOPPED ? still + dt : 0;
+    if ((lost && seen > TAIL_GIVE_UP) || still > TAIL_PASS) {
+      // Lost for good, or driving on past him: the delivery is clear of them. They keep the chase's driving (round
+      // whatever stands in the way) on no one's trail.
+      calledOff.add(tail);
+      ai.target = null;
+      ai.dest = null;
+      ai.maxSpeed = top;
+      ai.resetPath();
+      m.unwatch(id);
+      sim.events.emit('message', { text: lost ? 'You lost the tail.' : 'The tail drove on past you.', duration: 3 });
+      return;
+    }
     ai.maxSpeed = lost ? top : clamp(ps + (d - TAIL_GAP) * 0.6, 0, top);
   });
   return id;
