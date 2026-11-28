@@ -317,11 +317,13 @@ function roofUnder(v: Vehicle, vehicles: readonly Vehicle[], y: number): typeof 
 }
 
 const NO_FLATS = { grip: 1, speed: 1, drag: 0, pull: 0 };
+const FLATS = { grip: 1, speed: 1, drag: 0, pull: 0 };
 
 /**
  * What flat tyres (a police spike strip, Vehicle.flat) do to a car: a share of its grip (a flat front tyre costs the
  * most, it steers on its rim), of its top speed, extra rolling drag (m/s^2), and a pull (rad/s at speed) towards the
  * side with more flats.
+ * The result is read at once and not kept: a car with flats gets the one shared object, written again by the next call.
  */
 export function flatTyreEffect(v: Vehicle): { grip: number; speed: number; drag: number; pull: number } {
   const f = v.flat;
@@ -332,7 +334,11 @@ export function flatTyreEffect(v: Vehicle): { grip: number; speed: number; drag:
   const right = (f[1] ? 1 : 0) + (f[3] ? 1 : 0);
   const n = front + rear;
   // Positive yaw turns left (see the bicycle model: positive steer is right and gives negative yaw).
-  return { grip: 1 - 0.28 * Math.min(front, 1) - 0.06 * Math.max(front - 1, 0) - 0.05 * rear, speed: 1 - 0.035 * n, drag: 0.25 * n, pull: 0.05 * (left - right) };
+  FLATS.grip = 1 - 0.28 * Math.min(front, 1) - 0.06 * Math.max(front - 1, 0) - 0.05 * rear;
+  FLATS.speed = 1 - 0.035 * n;
+  FLATS.drag = 0.25 * n;
+  FLATS.pull = 0.05 * (left - right);
+  return FLATS;
 }
 
 /** The last arguments and result of speedOf (x, z, hypot): in an array, since a module-level `let` number is boxed at every assignment. */
@@ -770,7 +776,7 @@ let pairRadius = new Float64Array(64);
 
 /**
  * Pairwise vehicle collisions (brute force with a cheap radius test).
- * A vehicle's radius is taken once per call: `Math.hypot` allocates in V8, and in the pair loop it ran
+ * A vehicle's radius is taken once per call: `Math.hypot` allocates in V8, and inside the pair loop it would run
  * about 2,350 times a frame with 49 vehicles (some 105 KB of garbage a frame).
  */
 export function collideVehicles(vehicles: Vehicle[], host: VehiclePhysicsHost): void {

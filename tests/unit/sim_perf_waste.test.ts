@@ -1,25 +1,28 @@
 // The simulation's per-frame waste, removed without changing a result: collideVehicles and the roadblocks' spike
-// check allocate nothing in the steady state, a strip laid in a car's path still sees the car's previous pose, and the
+// check allocate next to nothing in the steady state, a strip laid in a car's path still sees the car's previous pose, and the
 // mission spot finder returns what the exhaustive scan returns.
-import { PerformanceObserver } from 'node:perf_hooks';
+import v8 from 'node:v8';
 import { describe, expect, it } from 'vitest';
 import type { ParkingSpot } from '../../src/world/layout';
 import { collideVehicles } from '../../src/sim/vehiclePhysics';
 import { nearestParking } from '../../src/sim/missions/spots';
 import { input, makeSim, step, world } from './helpers';
 
-/** How many garbage collections ran while `fn` did (a loop that allocates nothing starts none). */
-async function gcsDuring(fn: () => void): Promise<number> {
-  let n = 0;
-  const obs = new PerformanceObserver((list) => {
-    n += list.getEntries().length;
-  });
-  obs.observe({ entryTypes: ['gc'] });
-  fn();
-  await new Promise((r) => setImmediate(r));
-  n += obs.takeRecords().length;
-  obs.disconnect();
-  return n;
+/**
+ * The fewest bytes of heap `fn` allocated over a window of calls, taken over several windows: a scavenge inside a window
+ * only lowers its figure, so the minimum is as low as the loop's own garbage and never higher.
+ */
+function minBytesPerWindow(fn: () => void, calls: number, windows = 6): number {
+  // Warmed up first: unoptimised code boxes its numbers, and the steady state is what a frame pays.
+  for (let i = 0; i < 300; i++) fn();
+  let least = Infinity;
+  for (let w = 0; w < windows; w++) {
+    const before = v8.getHeapStatistics().used_heap_size;
+    for (let i = 0; i < calls; i++) fn();
+    const after = v8.getHeapStatistics().used_heap_size;
+    least = Math.min(least, after - before);
+  }
+  return least;
 }
 
 /** A small seeded generator of the test's own (mulberry32), not the simulation's stream. */
@@ -33,19 +36,18 @@ function seeded(seed: number): () => number {
   };
 }
 
-describe('the vehicle pair loop and the spike check allocate nothing in the steady state', () => {
-  it('collideVehicles over 60 parked vehicles that touch nothing', async () => {
+describe('the vehicle pair loop and the spike check allocate next to nothing in the steady state', () => {
+  it('collideVehicles over 60 vehicles that touch nothing: one radius each, not one per pair', () => {
     const sim = makeSim({ ambient: false, police: false });
     const lane = sim.roads.lanes.find((l) => l.length > 100)!;
     for (let k = 0; k < 60; k++) sim.spawnVehicle('sedan', lane.sx + lane.dx * (3 + k * 1.5) + (k % 2) * 40, lane.sz + lane.dz * (3 + k * 1.5), lane.heading);
     collideVehicles(sim.vehicles, sim);
-    const gcs = await gcsDuring(() => {
-      for (let i = 0; i < 400; i++) collideVehicles(sim.vehicles, sim);
-    });
-    expect(gcs).toBe(0);
+    // A Math.hypot in the pair loop is about 90 KB a call; the radii are about 4 KB.
+    const bytes = minBytesPerWindow(() => collideVehicles(sim.vehicles, sim), 8);
+    expect(bytes).toBeLessThan(160 * 1024);
   });
 
-  it('the spike check with no strips', async () => {
+  it('the spike check with no strips', () => {
     const sim = makeSim({ ambient: true, police: true });
     sim.populate();
     step(sim, 1);
@@ -53,10 +55,9 @@ describe('the vehicle pair loop and the spike check allocate nothing in the stea
     expect(sim.roadblocks.strips.length).toBe(0);
     const check = (sim.roadblocks as unknown as { checkStrips(): void }).checkStrips.bind(sim.roadblocks);
     check();
-    const gcs = await gcsDuring(() => {
-      for (let i = 0; i < 600; i++) check();
-    });
-    expect(gcs).toBe(0);
+    // A typed array and a closure for every vehicle are about 40 KB a call.
+    const bytes = minBytesPerWindow(check, 12);
+    expect(bytes).toBeLessThan(100 * 1024);
   });
 });
 

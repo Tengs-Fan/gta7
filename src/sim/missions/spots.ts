@@ -39,7 +39,7 @@ export function nearestParking(world: StaticWorld, x: number, z: number, opts: {
   let bd = Infinity;
   for (const s of world.layout.parking) {
     // The distance first: a spot no nearer than the best so far is never chosen, and the free, zone and lane
-    // tests (the first mission of a page ran them on every spot: 12 to 15 ms) have no side effects.
+    // tests have no side effects (run on every spot they cost the first mission of a page 12 to 15 ms).
     const d = Math.hypot(s.x - x, s.z - z);
     if (!(d < bd)) continue;
     if (opts.exclude?.some((e) => Math.hypot(e.x - s.x, e.z - s.z) < 30)) continue;
