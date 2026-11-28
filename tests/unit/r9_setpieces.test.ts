@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { Atlas } from '../../src/render/city/attractions';
-import { BALUSTRADE, bridgeChains, bridgeParapet, PIERS } from '../../src/render/city/coast';
+import { BALUSTRADE, bridgeChains, bridgeParapet, NAVIGABLE, PIERS, STEEL_ARCH } from '../../src/render/city/coast';
 import { BOWL } from '../../src/render/city/setPieces';
 import { GeoBuilder } from '../../src/render/geo';
 import { MonorailView, noseRings, shell } from '../../src/render/monorail';
@@ -373,20 +373,25 @@ describe("the city's set pieces", () => {
     city.setQuality('high', 8, false);
   });
 
-  it("the bridges' piers: a pier every 18 m or so under each bridge, cutwaters out over the water from the seabed to the plinth, arches on the fascias, all in the sea", () => {
+  it("the bridges' piers: every 18 m or so under the bays' bridges, in the sea, a cutwater reaching 30 cm; none in the canal's channel nor under the steel arch; arches on the fascias, under the slab", () => {
     const W = world();
     const chains = bridgeChains(W.layout.decks.filter((d) => d.bridge));
     expect([...new Set(chains.map((c) => c.name))].sort()).toEqual(['Coral Bay', 'Cortez Canal', 'Gull Bay', 'Northshore Bay', 'Pelican Harbor', 'Southgate Bridge']);
     expect(chains.filter((c) => c.name === 'Cortez Canal').length).toBeGreaterThan(10);
     const piers = meshes(city.group, 'bridge-piers');
-    expect(piers.length).toBeGreaterThanOrEqual(6);
+    expect(piers.length).toBeGreaterThanOrEqual(5);
     for (const m of piers) expect(badNormals(m.geometry), 'piers').toEqual([]);
     const all = piers.flatMap((m) => points(m.geometry, m.matrixWorld));
-    expect(all.length / 3).toBeLessThan(30000);
+    expect(all.length / 3).toBeLessThan(12000);
     for (const c of chains) {
       const r = c.rect;
       const alongX = r.maxX - r.minX >= r.maxZ - r.minZ;
       const mine = all.filter((p) => p.x > r.minX - PIERS.reach - 0.1 && p.x < r.maxX + PIERS.reach + 0.1 && p.z > r.minZ - PIERS.reach - 0.1 && p.z < r.maxZ + PIERS.reach + 0.1);
+      const under = c.y - 0.7;
+      if (STEEL_ARCH.includes(c.name)) {
+        expect(mine, c.name).toEqual([]);
+        continue;
+      }
       expect(mine.length, c.name).toBeGreaterThan(100);
       // Not past the deck's length, no further out than a cutwater reaches, from the seabed to 0.4 m over the deck.
       const [s0, s1] = alongX ? [r.minX, r.maxX] : [r.minZ, r.maxZ];
@@ -396,13 +401,20 @@ describe("the city's set pieces", () => {
         return s < s0 - 1e-6 || s > s1 + 1e-6 || a < c0 - PIERS.reach - 1e-6 || a > c1 + PIERS.reach + 1e-6 || p.y < SEABED_Y - 1e-6 || p.y > c.y + 0.4 + 1e-6;
       });
       expect(out.slice(0, 3).map((p) => p.toArray()), c.name).toEqual([]);
-      // Every foot stands in the sea, and the cutwaters are over the water.
       const feet = mine.filter((p) => p.y < SEABED_Y + 1e-6);
-      expect(feet.length, c.name).toBeGreaterThan(8);
-      expect(feet.filter((p) => W.baseGround(p.x, p.z) >= WATER_Y).slice(0, 3).map((p) => p.toArray()), c.name).toEqual([]);
-      // Arches: ring and opening on both fascias, within 5 cm of the face, in the slab's depth.
-      const arch = mine.filter((p) => p.y > -0.7 && p.y < 0.4 && (alongX ? p.z : p.x) !== undefined && Math.abs((alongX ? Math.min(Math.abs(p.z - c0), Math.abs(p.z - c1)) : Math.min(Math.abs(p.x - c0), Math.abs(p.x - c1)))) < 0.0501);
+      if (NAVIGABLE.includes(c.name)) {
+        // The canal's boats sail under the deck's edge: nothing below the slab at all, from bank to bank.
+        expect(mine.filter((p) => p.y < under - 1e-6).slice(0, 3).map((p) => p.toArray()), c.name).toEqual([]);
+        expect(feet, c.name).toEqual([]);
+      } else {
+        expect(feet.length, c.name).toBeGreaterThan(8);
+        expect(feet.filter((p) => W.baseGround(p.x, p.z) >= WATER_Y).slice(0, 3).map((p) => p.toArray()), c.name).toEqual([]);
+      }
+      // Arches: ring and opening on both fascias, within 5 cm of the face, from the slab's underside up (not below it).
+      const faceDist = (p: THREE.Vector3) => (alongX ? Math.min(Math.abs(p.z - c0), Math.abs(p.z - c1)) : Math.min(Math.abs(p.x - c0), Math.abs(p.x - c1)));
+      const arch = mine.filter((p) => p.y > under + 0.01 && p.y < c.y + 0.4 && faceDist(p) < 0.0501);
       expect(arch.length, c.name).toBeGreaterThan(40);
+      expect(Math.min(...arch.map((p) => p.y)), c.name).toBeGreaterThanOrEqual(under - 1e-6);
     }
   });
 

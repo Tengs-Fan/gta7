@@ -79,11 +79,13 @@ export function buildCoast(view: CityView): void {
   // High tier: piers with cutwaters under each bridge and arches on its fascias (bridgePiers).
   const piers = new Map<string, GeoBuilder>();
   for (const bridge of bridgeChains(decks)) {
+    // The county's Southgate Bridge carries its deck on a steel arch, with no pier under its span.
+    if (STEEL_ARCH.includes(bridge.name)) continue;
     const at = bridge.rect;
     const key = `${bridge.name}@${Math.floor((at.minX + at.maxX) / 2 / BRIDGE_CELL)},${Math.floor((at.minZ + at.maxZ) / 2 / BRIDGE_CELL)}`;
     let g = piers.get(key);
     if (!g) piers.set(key, (g = new GeoBuilder(true)));
-    bridgePiers(g, at, bridge.y, (x, z) => view.world.baseGround(x, z));
+    bridgePiers(g, at, bridge.y, (x, z) => view.world.baseGround(x, z), !NAVIGABLE.includes(bridge.name));
   }
   const pierMat = view.surface('concrete', 1, 3);
   pierMat.vertexColors = true;
@@ -137,8 +139,14 @@ export function bridgeChains(decks: ReadonlyArray<{ name: string; rect: Rect; y:
   return chains;
 }
 
-/** A bridge's piers stand about this far apart (m), a cutwater's half-width at the fascia and its reach out (m). */
-export const PIERS = { span: 18, half: 1.1, reach: 1.5, tip: 0.12 } as const;
+/** The bridge that stands on a steel arch, and the bridges over a channel boats sail (the canal): a pier there would be a hazard with no collider. */
+export const STEEL_ARCH: readonly string[] = ['Southgate Bridge'];
+export const NAVIGABLE: readonly string[] = ['Cortez Canal'];
+/**
+ * A bridge's piers stand about this far apart (m), a cutwater's half-width at the fascia and its reach out (m: the piers
+ * have no colliders, so a boat's bow, which stops at the deck's edge, sinks no further than this into one), and its tip's half-width.
+ */
+export const PIERS = { span: 18, half: 1.1, reach: 0.3, tip: 0.12 } as const;
 const PIER_TINT: RGB = [0.86, 0.86, 0.84];
 const RING_TINT: RGB = [1, 1, 1];
 const OPENING_TINT: RGB = [0.3, 0.31, 0.33];
@@ -146,13 +154,13 @@ const OPENING_TINT: RGB = [0.3, 0.31, 0.33];
 /**
  * A bridge's piers and arches, drawn only (boats cannot pass under a bridge, so nothing about its colliders changes):
  * a pier under the deck at every PIERS.span m along its length, a wall as wide as the deck from the seabed to the slab,
- * with a cutwater at each fascia (a prism of four sides pointed out over the water, 1.5 m, rising from the seabed to a
+ * with a cutwater at each fascia (a prism of four sides pointed out over the water, PIERS.reach, rising from the seabed to a
  * sloped cap against the parapet's plinth), and between the piers on both fascias a shallow arch: a light ring 5 cm
- * proud of the face over a darker opening, rising from the slab's underside at a pier to 0.55 m over the middle of the
- * span. `rect` is the bridge's decks as one rect and `y` the top of its highest; where the ground is not under the
- * sea at a pier's place (`ground`), the pier is left out. About 300 triangles a pier.
+ * proud of the face over a darker opening, rising from the slab's underside (0.7 m under `y`) at a pier to 0.55 m over the
+ * middle of the span. `rect` is the bridge's decks as one rect and `y` the top of its highest; where the ground is not
+ * under the sea at a pier's place (`ground`), or `piers` is false (a channel boats sail: arches only), the pier is left out. About 300 triangles a pier.
  */
-export function bridgePiers(g: GeoBuilder, rect: Rect, y: number, ground: (x: number, z: number) => number): void {
+export function bridgePiers(g: GeoBuilder, rect: Rect, y: number, ground: (x: number, z: number) => number, piers = true): void {
   const alongX = rect.maxX - rect.minX >= rect.maxZ - rect.minZ;
   const [s0, s1] = alongX ? [rect.minX, rect.maxX] : [rect.minZ, rect.maxZ];
   const [c0, c1] = alongX ? [rect.minZ, rect.maxZ] : [rect.minX, rect.maxX];
@@ -167,10 +175,10 @@ export function bridgePiers(g: GeoBuilder, rect: Rect, y: number, ground: (x: nu
   const stations: number[] = [s0];
   for (let i = 1; i < n; i++) {
     const s = s0 + ((s1 - s0) * i) / n;
-    if (ground(...(alongX ? [s, (c0 + c1) / 2] : [(c0 + c1) / 2, s]) as [number, number]) < WATER_Y - 0.5) stations.push(s);
+    if (piers && ground(...(alongX ? [s, (c0 + c1) / 2] : [(c0 + c1) / 2, s]) as [number, number]) < WATER_Y - 0.5) stations.push(s);
   }
   stations.push(s1);
-  const under = -0.7;
+  const under = y - 0.7;
   const top = y + 0.4;
   for (let i = 1; i + 1 < stations.length; i++) {
     const s = stations[i]!;
