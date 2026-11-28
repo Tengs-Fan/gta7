@@ -151,7 +151,7 @@ describe('turn signals', () => {
     expect(sig.side).toBe(-1);
   });
 
-  it('a lane change at speed signals the way the car moves over: its heading drawn away from the one it held', () => {
+  it('a lane change at speed signals the way the car moves over; a steady bend at speed does not', () => {
     const sim = makeSim();
     const v = sim.spawnVehicle('sedan', 0, 0, 0);
     sim.seat(sim.player, v, 0);
@@ -160,13 +160,39 @@ describe('turn signals', () => {
     v.steer = 0;
     let t = run(sig, v, 3);
     expect(sig.side).toBe(0);
-    // Heading drawn up (a left turn: positive yaw turns left) by 0.12 rad over half a second.
-    t = run(sig, v, 0.5, t, () => (v.heading += 0.12 / 30));
-    expect(sig.side).toBe(-1);
-    // Back straight on its new course, the signal cancels.
-    v.steer = 0;
+    // A lane change to the left: the heading drawn up (positive yaw turns left) by 0.1 rad over 0.6 s, and back.
+    let seen = 0;
+    t = run(sig, v, 0.6, t, () => {
+      v.angVel = 0.1 / 0.6;
+      v.heading += v.angVel * DT;
+    });
+    t = run(sig, v, 0.6, t, () => {
+      v.angVel = -0.1 / 0.6;
+      v.heading += v.angVel * DT;
+      if (sig.side === -1) seen++;
+    });
+    expect(seen).toBeGreaterThan(10);
+    // Straight on its new line, it cancels.
+    v.angVel = 0;
     run(sig, v, 6, t);
     expect(sig.side).toBe(0);
+    // Steady bends at speed: 150 m round at 15 m/s, 500 m at 20 m/s, for 12 s each, either way.
+    for (const [speed, radius] of [[15, 150], [20, 500]] as const) {
+      for (const way of [-1, 1]) {
+        const s = new TurnSignals();
+        const car = sim.spawnVehicle('sedan', 0, 0, 0);
+        sim.seat(sim.spawnCharacter('civilian', 0, 0, { ...sim.player.appearance }), car, 0);
+        car.forwardSpeed = speed;
+        car.steer = way * 0.08;
+        let on = 0;
+        run(s, car, 12, 0, () => {
+          car.angVel = (-way * speed) / radius;
+          car.heading += car.angVel * DT;
+          if (s.side !== 0) on++;
+        });
+        expect(on, `${speed} m/s on ${radius} m`).toBe(0);
+      }
+    }
   });
 
   it('hazards: a standing traffic car its driver left, and a car standing while a fare gets out; not a parked car or the player\'s own', () => {

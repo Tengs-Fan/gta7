@@ -4,8 +4,8 @@
 // - A car with a driver AI (traffic, police, the host's own cars) signals the turn its planned route takes at the next
 //   junction, from SIGNAL_AHEAD before it until it is through.
 // - A car without one (the player's, and every car on a multiplayer client, whose mirrored vehicles have no AI) signals
-//   from its steering: held to one side at a junction's pace, or a lane change at speed (the heading drawing away from the
-//   one it held), and cancels once it runs straight again. Its signal so starts as the turn does, where the host's starts
+//   from its steering: held to one side at a junction's pace, or a lane change at speed (the heading drawn away from the
+//   one it held and swinging back to it: a steady bend is no lane change), and cancels once it runs straight again. Its signal so starts as the turn does, where the host's starts
 //   before it.
 // - A car standing with nobody at the wheel that was out driving (an angry driver got out, a car whose driver was pulled
 //   out or killed), and a car standing while someone gets in or out of it (a taxi taking or dropping a fare), shows
@@ -25,6 +25,8 @@ const STEER_HOLD = 0.25;
 const LANE_DRIFT = 0.06;
 const LANE_TAU = 2;
 const LANE_SPEED = 6;
+/** ...counted once the yaw has turned back against the drift faster than this (rad/s): the car pulling straight again. */
+const LANE_YAW = 0.03;
 /** A signal from the steering cancels after running this straight for this long (s). */
 const CANCEL_STEER = 0.1;
 const CANCEL_DRIFT = 0.025;
@@ -108,7 +110,11 @@ export class TurnSignals {
     } else {
       // From the steering (+1 is right) and from a lane change (a heading drawn to the left is a positive drift).
       this.steerHeld = Math.abs(v.steer) > STEER_TURN && speed < STEER_SPEED ? this.steerHeld + dt : 0;
-      const lane = speed > LANE_SPEED && Math.abs(drift) > LANE_DRIFT ? (drift > 0 ? -1 : 1) : 0;
+      // (A lane change only once the car swings back towards its old heading, the yaw against the drift: through a
+      // steady bend the heading stays drawn from the held one by about twice the yaw rate, and that signalled on 94 % of
+      // a 150 m bend taken at 15 m/s.)
+      const back = v.angVel * drift < 0 && Math.abs(v.angVel) > LANE_YAW;
+      const lane = speed > LANE_SPEED && Math.abs(drift) > LANE_DRIFT && back ? (drift > 0 ? -1 : 1) : 0;
       if (this.steerHeld > STEER_HOLD) this.side = v.steer > 0 ? 1 : -1;
       else if (lane !== 0 && this.side === 0) this.side = lane;
       this.straight = Math.abs(v.steer) < CANCEL_STEER && Math.abs(drift) < CANCEL_DRIFT ? this.straight + dt : 0;
