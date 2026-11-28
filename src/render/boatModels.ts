@@ -13,7 +13,7 @@ import type { VehicleKind } from '../sim/specs';
 import { VEHICLE_SPECS } from '../sim/specs';
 import { bandStations, cockpitGeometry, foredeckGeometry, hullSection, hullSkin, skinBand, type BandRow, soundNormals, stations, waterline, type HullSpec } from './hullGeometry';
 import type { RiderSeatLayout } from './riders';
-import { assemble, assemblePainted, assembleShape, block, gridSurface, lathe, loft, mirrorX, rod, sweep, V, type PartList, type Section } from './shapeKit';
+import { assemble, assemblePainted, assembleShape, block, gridSurface, lathe, loft, mirrorX, rod, sheet, sweep, V, type PartList, type Section } from './shapeKit';
 
 export type BoatStyle = 'speedboat' | 'dinghy';
 
@@ -140,26 +140,39 @@ function hullStripe(h: HullSpec, ts: readonly number[], y0: (t: number) => numbe
     if (row.footX < 0.06 || y1(t) > row.sheerY) break;
     rows.push(row);
   }
-  // Runs of rows joined by the same kind of quad: those with a corner at either end have a middle column, the rest do not.
-  const left: THREE.BufferGeometry[] = [];
-  for (let i = 0; i + 1 < rows.length; ) {
-    const cornered = rows[i]!.corner || rows[i + 1]!.corner;
-    let j = i + 1;
-    while (j + 1 < rows.length && (rows[j]!.corner || rows[j + 1]!.corner) === cornered) j++;
-    const run = rows.slice(i, j + 1).map((r) => (cornered ? r.points : [r.points[0]!, r.points[2]!]));
-    const g = gridSurface(run, V(1, 0, 0));
-    left.push(g.index ? g.toNonIndexed() : g);
-    i = j;
+  // A row has a middle point where a quad next to it has a corner at either end (see `bandStations`); a quad between a
+  // row with one and a row without is cut into three triangles that share the middle point, so the two meet without a crack.
+  const three = rows.map((r, i) => (i > 0 && (rows[i - 1]!.corner || r.corner)) || (i + 1 < rows.length && (r.corner || rows[i + 1]!.corner)));
+  const pos: number[] = [];
+  const at: number[][] = [];
+  rows.forEach((r, i) => {
+    const pts = three[i] ? r.points : [r.points[0]!, r.points[2]!];
+    at.push(pts.map((q) => pos.push(q.x, q.y, q.z) / 3 - 1));
+  });
+  const idx: number[] = [];
+  for (let i = 0; i + 1 < rows.length; i++) {
+    const R = at[i]!;
+    const S = at[i + 1]!;
+    if (R.length === S.length) {
+      for (let j = 0; j + 1 < R.length; j++) idx.push(R[j]!, R[j + 1]!, S[j]!, R[j + 1]!, S[j + 1]!, S[j]!);
+    } else if (R.length === 3) {
+      // a = R[0], b = R[2] (the middle R[1] on the edge between them), c = S[0], d = S[1].
+      idx.push(R[0]!, R[1]!, S[0]!, R[1]!, R[2]!, S[0]!, R[2]!, S[1]!, S[0]!);
+    } else {
+      // a = R[0], b = R[1], c = S[0], d = S[2] (the middle S[1] on the edge between c and d).
+      idx.push(R[0]!, R[1]!, S[0]!, R[1]!, S[2]!, S[1]!, R[1]!, S[1]!, S[0]!);
+    }
   }
+  const left = sheet(pos, idx, V(1, 0, 0));
+  const l = left.index ? left.toNonIndexed() : left;
+  const r = mirrorX(l);
   const out = new THREE.BufferGeometry();
   for (const name of ['position', 'normal']) {
-    const sides = [...left, ...left.map((g) => mirrorX(g))].map((g) => (g.index ? g.toNonIndexed() : g).getAttribute(name).array as Float32Array);
-    const arr = new Float32Array(sides.reduce((n, a) => n + a.length, 0));
-    let at = 0;
-    for (const a of sides) {
-      arr.set(a, at);
-      at += a.length;
-    }
+    const x = l.getAttribute(name).array as Float32Array;
+    const y = (r.index ? r.toNonIndexed() : r).getAttribute(name).array as Float32Array;
+    const arr = new Float32Array(x.length + y.length);
+    arr.set(x, 0);
+    arr.set(y, x.length);
     out.setAttribute(name, new THREE.BufferAttribute(arr, 3));
   }
   return out;

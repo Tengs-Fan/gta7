@@ -804,8 +804,8 @@ describe('boats: hull, waterline, seats and helm where they were', () => {
     near(v(m.sternLamp.at), p.stern, tol, `${kind} stern lamp`);
   });
 
-  /** Each boat's triangles now (the pass took the speedboat from 5,575 to 5,967 and the moored cruiser from 3,147 to 3,447; the boot stripe's rows through the chine added 92 and 136). */
-  const NOW: Record<string, number> = { speedboat: 6059, dinghy: 5831, cruiser: 3583 };
+  /** Each boat's triangles now (the pass took the speedboat from 5,575 to 5,967 and the moored cruiser from 3,147 to 3,447; the boot stripe's rows through the chine added 100 and 142). */
+  const NOW: Record<string, number> = { speedboat: 6067, dinghy: 5831, cruiser: 3589 };
 
   it.each(Object.keys(PINS))('the %s: within 2%% of the triangles it has now', (kind) => {
     const m = boatModel(kind as VehicleKind);
@@ -828,8 +828,9 @@ describe('boats: the stripes stand proud of the skin they are laid on', () => {
   const tris = (g: THREE.BufferGeometry, name?: string): THREE.Triangle[] => (name ? solidParts(g).find((p) => p.name === name)!.tris : solidParts(g).flatMap((p) => p.tris));
 
   /** Rays from each stripe's vertices, edge midpoints and centre back down its normal to the skin: the least height it stands proud (m). */
-  const leastProud = (stripe: THREE.Triangle[], skin: THREE.Triangle[]): { least: number; samples: number } => {
+  const leastProud = (stripe: THREE.Triangle[], skin: THREE.Triangle[]): { least: number; most: number; samples: number } => {
     let least = Infinity;
+    let most = -Infinity;
     let samples = 0;
     const n = new THREE.Vector3();
     const at = new THREE.Vector3();
@@ -843,10 +844,11 @@ describe('boats: the stripes stand proud of the skin they are laid on', () => {
         for (const u of skin) if (ray.intersectTriangle(u.a, u.b, u.c, false, at)) best = Math.min(best, at.distanceTo(ray.origin));
         expect(Number.isFinite(best), 'a stripe sample with no skin under it').toBe(true);
         least = Math.min(least, best - 0.1);
+        most = Math.max(most, best - 0.1);
         samples++;
       }
     }
-    return { least, samples };
+    return { least, most, samples };
   };
 
   it('the speedboat: the sheer and boot stripes stand at least 0.5 mm off the skin at every sample, over the chine as well', () => {
@@ -856,6 +858,7 @@ describe('boats: the stripes stand proud of the skin they are laid on', () => {
       const r = leastProud(tris(m.fittings, name), skin);
       expect(r.samples, name).toBeGreaterThan(500);
       expect(r.least, `${name} least height off the skin, ${(r.least * 1000).toFixed(1)} mm`).toBeGreaterThanOrEqual(0.0005);
+      expect(r.most, `${name} most height off the skin, ${(r.most * 1000).toFixed(1)} mm`).toBeLessThanOrEqual(0.015);
     }
   });
 
@@ -866,6 +869,38 @@ describe('boats: the stripes stand proud of the skin they are laid on', () => {
       const r = leastProud(tris(c.fittings, name), skin);
       expect(r.samples, name).toBeGreaterThan(500);
       expect(r.least, `${name} least height off the skin, ${(r.least * 1000).toFixed(1)} mm`).toBeGreaterThanOrEqual(0.0005);
+      expect(r.most, `${name} most height off the skin, ${(r.most * 1000).toFixed(1)} mm`).toBeLessThanOrEqual(0.015);
+    }
+  });
+
+  /** Vertices lying within 2 mm of the inside of a triangle's edge they are not on: where two runs of quads meet with a gap. */
+  const crackVertices = (g: THREE.BufferGeometry, name: string): string[] => {
+    const all = tris(g, name);
+    const key = (q: THREE.Vector3) => `${q.x.toFixed(5)},${q.y.toFixed(5)},${q.z.toFixed(5)}`;
+    const verts = new Map<string, THREE.Vector3>();
+    for (const t of all) for (const q of [t.a, t.b, t.c]) verts.set(key(q), q);
+    const found: string[] = [];
+    const line = new THREE.Line3();
+    const at = new THREE.Vector3();
+    for (const t of all) {
+      for (const [a, b] of [[t.a, t.b], [t.b, t.c], [t.c, t.a]] as const) {
+        line.set(a, b);
+        for (const q of verts.values()) {
+          if (q.distanceTo(a) < 1e-5 || q.distanceTo(b) < 1e-5) continue;
+          const f = line.closestPointToPointParameter(q, true);
+          if (f <= 0.02 || f >= 0.98) continue;
+          if (line.at(f, at).distanceTo(q) < 0.002) found.push(`${name}: ${key(q)} on an edge, ${(at.distanceTo(q) * 1000).toFixed(2)} mm off`);
+        }
+      }
+    }
+    return found;
+  };
+
+  it('the stripes have no cracks: no vertex lies within 2 mm of the inside of another triangle\'s edge', () => {
+    const m = boatModel('speedboat');
+    const c = mooredBoatGeometry();
+    for (const [g, name] of [[m.fittings, 'bootStripe'], [c.fittings, 'bootStripe'], [m.fittings, 'sheerStripe'], [c.fittings, 'sheerStripe']] as const) {
+      expect(crackVertices(g, name), name).toEqual([]);
     }
   });
 });
