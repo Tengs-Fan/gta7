@@ -301,13 +301,18 @@ describe('melee and throws', () => {
     throw new Error('no right hand');
   };
 
-  it.each(['grenade', 'molotov'] as const)('a %s leaves the hand: on the frame it is thrown the right hand is at the point it leaves from', (id) => {
+  it.each([
+    ['grenade', true],
+    ['molotov', true],
+    ['grenade', false],
+  ] as const)('a %s leaves the hand (aimed %s): on the frame it is thrown the right hand is at the point it leaves from', (id, aim) => {
     const sim = makeSim({ world: world() });
     const c = sim.player;
     c.inventory.give(id, 5);
     c.inventory.current = id;
-    c.aiming = true;
-    c.aimYaw = c.heading;
+    c.aiming = aim;
+    // From the hip he throws along the camera, which need not be the way he faces (sim/player.ts sets aimYaw from it).
+    c.aimYaw = c.heading + (aim ? 0 : 0.6);
     const cv = new CrowdView();
     for (let i = 0; i < 30; i++) cv.sync([c], c.pos.x, c.pos.z, DT, c.id);
     const l = throwLaunch(sim.world, c, { x: Math.sin(c.aimYaw), y: 0, z: Math.cos(c.aimYaw) }, WEAPONS[id].thrown!);
