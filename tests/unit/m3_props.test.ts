@@ -17,7 +17,7 @@ import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeomet
 import { CityView } from '../../src/render/city';
 import { landmarkTowers } from '../../src/render/city/landmarks';
 import { OCCLUDER_AXIS, occluderOpacity } from '../../src/render/occluderFade';
-import { CROWNS_BELOW_HIGH, foliageSpheres, LAMP_HEAD, LOD_FAR, LOD_NEAR, PLANTER_CARDS, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
+import { CROWNS_BELOW_HIGH, foliageSpheres, LAMP_HEAD, LOD_FAR, LOD_NEAR, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
 import { SiteView } from '../../src/render/siteView';
 import { HARDWARE_CHUNK_SIZE, spatialKey } from '../../src/render/spatial';
 import { SHADOW_LAYER } from '../../src/render/vehicleBatches';
@@ -871,42 +871,89 @@ describe('street planters: a box with a rim in two tones, and leaf shrubs in it'
     }
   });
 
-  it('PropsView plants them in one batch, with 24 of the bush\'s 72 cards on High and 12 below it, within the prop batch cap', () => {
+  it('PropsView plants each in a leaf batch its cell, or the nearest cell, already has: no batch is added', () => {
+    const plain = new PropsView(W, HARDWARE_CHUNK_SIZE);
     const props = new PropsView(W, HARDWARE_CHUNK_SIZE, city.planters);
-    const meshes = props.group.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && o.userData.planterShrubs === true);
-    expect(meshes.length).toBe(1);
-    const m = meshes[0]!;
-    expect(m.count).toBe(city.planters.length);
-    expect((m.material as THREE.Material).name).toBe('broadleaf-shrub');
-    let all = 0;
-    props.group.traverse((o) => { if (o instanceof THREE.Mesh) all++; });
-    expect(all).toBeLessThanOrEqual(Math.floor(387 * 1.5) + 80);
-    const cards = () => m.geometry.getAttribute('position').count / 12;
-    props.cull(0, 0, Infinity, Infinity);
-    props.setDetail(true);
-    props.cull(0, 0, Infinity, Infinity);
-    expect(cards()).toBe(PLANTER_CARDS.near);
-    props.setDetail(false);
-    props.cull(0, 0, Infinity, Infinity);
-    expect(cards()).toBe(PLANTER_CARDS.far);
-    // 0.7 m across, 0.5 m tall, centred over its spot with its lowest leaves on the soil, whichever model is drawn.
-    for (const high of [true, false]) {
-      props.setDetail(high);
-      props.cull(0, 0, Infinity, Infinity);
-      const b = new THREE.Box3().setFromBufferAttribute(m.geometry.getAttribute('position') as THREE.BufferAttribute);
-      const size = b.getSize(new THREE.Vector3());
-      const c = b.getCenter(new THREE.Vector3());
-      expect(Math.max(size.x, size.z), `width, High ${high}`).toBeLessThan(0.8);
-      expect(Math.max(size.x, size.z), `width, High ${high}`).toBeGreaterThan(0.5);
-      expect(size.y, `height, High ${high}`).toBeGreaterThan(0.4);
-      expect(size.y, `height, High ${high}`).toBeLessThan(0.55);
-      expect(b.min.y, `foot, High ${high}`).toBeLessThan(0.06);
-      expect(b.min.y, `foot, High ${high}`).toBeGreaterThanOrEqual(-1e-6);
-      expect(Math.hypot(c.x, c.z), `centre, High ${high}`).toBeLessThan(0.06);
+    const count = (v: PropsView) => { let n = 0; v.group.traverse((o) => { if (o instanceof THREE.Mesh) n++; }); return n; };
+    expect(count(props)).toBe(count(plain));
+    expect(count(props)).toBeLessThanOrEqual(Math.floor(387 * 1.5) + 80);
+    const hosts: THREE.InstancedMesh[] = [];
+    props.group.traverse((o) => { if (o instanceof THREE.InstancedMesh && (o.userData.planterShrubs as number) > 0) hosts.push(o); });
+    expect(hosts.length).toBeGreaterThan(3);
+    expect(hosts.reduce((n, m) => n + (m.userData.planterShrubs as number), 0)).toBe(city.planters.length);
+    for (const m of hosts) expect((m.material as THREE.Material).name, m.name).toBe('broadleaf-shrub');
+    // Each shrub: 1.1 m along its planter, 0.5 m deep and tall, its foot on the soil, its leaves short of the wall behind (0.365 m behind its spot).
+    const bad: string[] = [];
+    const m = new THREE.Matrix4();
+    for (const h of hosts) {
+      h.geometry.computeBoundingBox();
+      const own = h.count - (h.userData.planterShrubs as number);
+      for (let k = 0; k < (h.userData.planterShrubs as number); k++) {
+        h.getMatrixAt(own + k, m);
+        const box = h.geometry.boundingBox!.clone().applyMatrix4(m);
+        const c = new THREE.Vector3().setFromMatrixPosition(m);
+        const sp = city.planters.find((q) => Math.hypot(q.x - c.x, q.z - c.z) < 0.5 && Math.abs(q.y - c.y) < 0.6)!;
+        if (!sp) { bad.push(`no spot at ${c.x.toFixed(2)}, ${c.z.toFixed(2)}`); continue; }
+        const corners = [box.min.x, box.max.x].flatMap((x) => [box.min.z, box.max.z].map((z) => new THREE.Vector3(x, 0, z)));
+        // The bounding box of a turned box is wider than the box: measure the matrix's own axes instead.
+        const along = new THREE.Vector3(m.elements[0], m.elements[1], m.elements[2]).length() * (h.geometry.boundingBox!.max.x - h.geometry.boundingBox!.min.x);
+        const high = new THREE.Vector3(m.elements[4], m.elements[5], m.elements[6]).length() * (h.geometry.boundingBox!.max.y - h.geometry.boundingBox!.min.y);
+        const deep = new THREE.Vector3(m.elements[8], m.elements[9], m.elements[10]).length() * (h.geometry.boundingBox!.max.z - h.geometry.boundingBox!.min.z);
+        if (Math.abs(along - 1.1) > 0.25 || Math.abs(deep - 0.5) > 0.12 || Math.abs(high - 0.5) > 0.12) bad.push(`size ${along.toFixed(2)} x ${deep.toFixed(2)} x ${high.toFixed(2)} at ${sp.x.toFixed(1)}, ${sp.z.toFixed(1)}`);
+        if (Math.abs(box.min.y - sp.y) > 0.01) bad.push(`foot ${box.min.y.toFixed(3)} on soil ${sp.y.toFixed(3)}`);
+        // Its back edge from the spot toward the wall: the spot is 0.365 m from it.
+        const backward = new THREE.Vector3(sp.uz, 0, -sp.ux);
+        const reach = (deep / 2) + Math.abs(new THREE.Vector3(c.x - sp.x, 0, c.z - sp.z).dot(backward));
+        if (reach > 0.365 - 0.06) bad.push(`leaves reach ${reach.toFixed(2)} m back at ${sp.x.toFixed(1)}, ${sp.z.toFixed(1)}`);
+        void corners;
+      }
     }
-    for (const g of [m.geometry, (props as unknown as { lods: Array<{ mesh: THREE.Mesh; near: THREE.BufferGeometry }> }).lods.find((l) => l.mesh === m)!.near]) {
-      const n = g.getAttribute('normal');
-      for (let i = 0; i < n.count; i++) expect(Math.abs(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) - 1)).toBeLessThan(1e-3);
+    expect(bad.slice(0, 5)).toEqual([]);
+  });
+
+  it('a camera in the county draws none of them and one at the city\'s edge only the cells near it; a host\'s bounds are a cell\'s and a neighbour\'s', () => {
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE, city.planters);
+    const hosts: THREE.InstancedMesh[] = [];
+    props.group.traverse((o) => { if (o instanceof THREE.InstancedMesh && (o.userData.planterShrubs as number) > 0) hosts.push(o); });
+    const drawn = () => hosts.filter((h) => h.visible).reduce((n, h) => n + (h.userData.planterShrubs as number), 0);
+    const total = city.planters.length;
+    // No host's bounds hold the city (729 m across when they were one batch): a cell and a neighbour's planters at most.
+    for (const h of hosts) expect(h.boundingSphere!.radius, h.name).toBeLessThan(520);
+    // The county, 2 km from the core: beyond any reach the renderer gives the city's props.
+    props.cull(2500, -1500, 400, 400);
+    expect(drawn()).toBe(0);
+    // The west end of the city with a 100 m reach: the nearest cells' batches, not the core's (which has no batch of its own and is
+    // drawn from the one cell beside it that has).
+    props.cull(-412, -324, 100, 100);
+    expect(drawn()).toBeGreaterThan(0);
+    expect(drawn()).toBeLessThan(total / 3);
+    props.cull(0, 0, 100, 100);
+    expect(drawn()).toBeGreaterThan(0);
+    expect(drawn()).toBeLessThan(total);
+    props.cull(0, -60, Infinity, Infinity);
+    expect(drawn()).toBe(total);
+    // The frustum: from the county no host's sphere is within 1 km of the camera.
+    for (const h of hosts) expect(Math.hypot(h.boundingSphere!.center.x - 2500, h.boundingSphere!.center.z + 1500) - h.boundingSphere!.radius, h.name).toBeGreaterThan(1000);
+  });
+
+  it('the hosts with a far model draw it on High past the distance level, and the full crowns below High: the shrubs ride along', () => {
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE, city.planters);
+    const lods = (props as unknown as { lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: number[] }> }).lods;
+    const hosted = lods.filter((l) => (l.mesh.userData.planterShrubs as number) > 0);
+    expect(hosted.length).toBeGreaterThan(0);
+    for (const l of hosted) {
+      // The box holds the shrubs too, so the level measures from them.
+      const cx = (l.box[0]! + l.box[2]!) / 2;
+      const spotsIn = city.planters.filter((s) => s.x >= l.box[0]! - 1e-6 && s.x <= l.box[2]! + 1e-6 && s.z >= l.box[1]! - 1e-6 && s.z <= l.box[3]! + 1e-6);
+      expect(spotsIn.length, `batch at ${cx.toFixed(0)}`).toBeGreaterThanOrEqual(l.mesh.userData.planterShrubs as number);
+      props.setDetail(true);
+      props.cull(l.box[2]! + 300, (l.box[1]! + l.box[3]!) / 2, Infinity, Infinity);
+      expect(l.mesh.geometry, 'High, far').toBe(l.far);
+      props.cull((l.box[0]! + l.box[2]!) / 2, (l.box[1]! + l.box[3]!) / 2, Infinity, Infinity);
+      expect(l.mesh.geometry, 'High, in the cell').toBe(l.near);
+      props.setDetail(false);
+      props.cull(l.box[2]! + 300, (l.box[1]! + l.box[3]!) / 2, Infinity, Infinity);
+      expect(l.mesh.geometry, 'below High, far').toBe(CROWNS_BELOW_HIGH === 'near' ? l.near : l.far);
     }
   });
 });
@@ -1189,16 +1236,24 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
       const box = props.lodBox(tree, 'far')!;
       const meshes: THREE.Mesh[] = [];
       props.group.traverse((o) => { if (o instanceof THREE.Mesh && o.userData.propIndices) meshes.push(o); });
+      props.cull((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, Infinity, Infinity);
       const last = new Map<THREE.Mesh, THREE.BufferGeometry>();
+      const per = new Map<THREE.Mesh, number>();
       let switches = 0;
       for (let f = 0; f < 400; f++) {
         props.cull(box[2] + LOD_FAR + 3 * Math.sin(f * 1.7), (box[1] + box[3]) / 2, Infinity, Infinity);
         for (const m of meshes) {
-          if (last.has(m) && last.get(m) !== m.geometry) switches++;
+          if (last.has(m) && last.get(m) !== m.geometry) {
+            switches++;
+            per.set(m, (per.get(m) ?? 0) + 1);
+          }
           last.set(m, m.geometry);
         }
       }
-      expect(switches).toBeLessThanOrEqual(meshes.length);
+      expect(switches).toBeGreaterThan(0);
+      // Without the band the batches at the edge flip every other frame (hundreds of switches); with it each flips at most once, when the camera first crosses LOD_FAR.
+      expect(Math.max(0, ...per.values())).toBeLessThanOrEqual(1);
+      expect(switches).toBeLessThan(20);
     }
     expect(count()).toBe(before);
     // A far model with an instanced attribute is refused (each cell would read the first cell's values).

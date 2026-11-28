@@ -731,7 +731,7 @@ export const PLANTER_DEPTH = 0.55;
 
 /**
  * A planter box, `w` m long, its back against the wall at (cx, cz): a darker plinth, the body, a lighter rim and the soil
- * under the shrubs, which PropsView draws as leaf cards (`spots`: the foot of each).
+ * under the shrubs, which PropsView draws as leaf cards (`spots`: where each stands).
  */
 function planter(g: GeoBuilder, spots: PlanterSpot[], cx: number, cz: number, ux: number, uz: number, y0: number, w: number, r: number): void {
   const nx = -uz;
@@ -749,10 +749,11 @@ function planter(g: GeoBuilder, spots: PlanterSpot[], cx: number, cz: number, ux
   boxAround(g, px + nx * 0.02, pz + nz * 0.02, sx, sz, y0 + 0.44, y0 + 0.52, scaleRgb(body, 1.18));
   [sx, sz] = span(w - 0.1, d - 0.1);
   boxAround(g, px, pz, sx, sz, y0 + 0.52, y0 + 0.545, [0.17, 0.12, 0.08]);
-  const n = Math.max(2, Math.round(w / 0.9));
+  // One shrub to a metre of box, a little forward of the soil's middle so its leaves stop short of the wall behind.
+  const n = Math.max(1, Math.round(w / 1.1));
   for (let k = 0; k < n; k++) {
     const t = (k + 0.5) / n - 0.5;
-    spots.push({ x: px + ux * t * w, y: y0 + 0.545, z: pz + uz * t * w, hash: (r * 7.3 + k * 0.371) % 1 });
+    spots.push({ x: px + ux * t * w + nx * 0.06, y: y0 + 0.545, z: pz + uz * t * w + nz * 0.06, ux, uz, hash: (r * 7.3 + k * 0.371) % 1 });
   }
 }
 

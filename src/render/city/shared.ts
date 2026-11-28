@@ -26,11 +26,13 @@ export interface Entrance {
   z: number;
 }
 
-/** Where a shrub stands in a street planter (city/buildings.ts), drawn as leaf cards by PropsView: its foot, and a hash for its turn, size and green. */
+/** Where a shrub stands in a street planter (city/buildings.ts), drawn as leaf cards by PropsView: its foot, the unit vector along the planter's front, and a hash for its size and green. */
 export interface PlanterSpot {
   x: number;
   y: number;
   z: number;
+  ux: number;
+  uz: number;
   hash: number;
 }
 
