@@ -242,7 +242,8 @@ At dusk and dawn the horizon warms towards the sun and cools away from it, the s
 The gradient meets the fog's colour at the horizon (`uFog` is `scene.fog.color` itself), so the distant city, the hills and the sea fade into the sky's own haze at every hour; the night's and the city's glows and the sun's are light added over it, as before.
 By day the dome's gradient is `main`'s (`pow(h, 0.55)` from the palette's horizon to its top), which the sea's reflection regrades to.
 
-Texture reads per sky pixel at worst, against `main`'s 14 on High, 11 on Medium and 4 on Low (plus 8 for the far hills on every tier): High 15, Medium 11, Low 4, plus 2 for the hills.
+Texture reads per sky pixel at worst, against `main`'s 14 on High, 11 on Medium and 4 on Low (plus 8 for the far hills on every tier): High 16, Medium 11, Low 4, plus 2 for the hills (`SKY_STEPS` in `environment.ts` counts them).
+The cirrus and the scud never show together, so no pixel reads both.
 
 ## Props, foliage and dressing
 

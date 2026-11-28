@@ -624,9 +624,11 @@ const SHADOW_REACH = 220;
 type SkyQuality = 'low' | 'medium' | 'high';
 
 /**
- * Samples up the cumulus slab per tier. Texture reads per sky pixel (worst case, against main's 14, 11 and 4 plus 8 for
- * the hills): High 8 + 1 detail + 2 light taps + 2 cirrus (or 1 scud) + 1 rain shaft or 1 star band; Medium 4 + 1 + 1 +
- * 2 + 1; Low 1 + 1 + 1 + 1; and 2 for the hills on every tier.
+ * Samples up the cumulus slab per tier. Texture reads per sky pixel at worst (main: 14 on High, 11 on Medium, 4 on Low,
+ * plus 8 for the hills): the base 1, the slab's steps SKY_STEPS - 1, at a side its full detail and its slope 2, the
+ * fraying detail 1 and the taps towards the light (2, 1, 0); then the cirrus 2 (1 on Low) or the scud 1, and one of the
+ * stars' band (at night) or a rain shaft (near the horizon in rain) and a storm's tower (not on Low). High 16, Medium
+ * 11, Low 4; and 2 for the hills on every tier.
  */
 export const SKY_STEPS: Readonly<Record<SkyQuality, number>> = { high: 8, medium: 4, low: 1 };
 
@@ -1251,8 +1253,9 @@ export class Environment {
     u.uStormCells!.value = storm;
     // Cirrus comes and goes over a day or so, and hides above any deck.
     const cirrus = clamp(0.45 + 0.35 * Math.sin((T / 29) * Math.PI * 2) + 0.2 * Math.sin((T / 11.3) * Math.PI * 2), 0.1, 1);
-    u.uHighAmt!.value = cirrus * (1 - smoothstep(0.3, 0.9, cloud));
-    u.uScud!.value = Math.max(rain, storm) * deck.flat;
+    // The cirrus and the scud never show together (the cirrus is gone before a deck closes), so a pixel reads one or the other.
+    u.uHighAmt!.value = cirrus * (1 - smoothstep(0.3, 0.85, cloud));
+    u.uScud!.value = Math.max(rain, storm) * smoothstep(0.85, 1, cloud);
     u.uRainShaft!.value = rain;
 
     // The clouds' light. The cumulus see the sun until it is some 2.5 degrees under the horizon, the cirrus until 4.

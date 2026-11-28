@@ -280,6 +280,13 @@ describe('the sky', () => {
     r.at(12);
     expect(r.u.uHighAmt!.value).toBeGreaterThan(0);
     expect(r.u.uScud!.value).toBe(0);
+    // Through any change of weather a pixel reads the cirrus or the scud, never both (the tiers' read budget).
+    for (let k = 0; k <= 1.0001; k += 0.05) {
+      for (const w of [{ cloud: k, rain: k }, { cloud: 0.9 + 0.1 * k, rain: k, storm: k }, { cloud: k, rain: k, storm: k }]) {
+        r.at(15, { weather: w });
+        expect((r.u.uHighAmt!.value as number) > 0 && (r.u.uScud!.value as number) > 0, JSON.stringify(w)).toBe(false);
+      }
+    }
     // The tiers' samples up the slab.
     expect(SKY_STEPS).toEqual({ high: 8, medium: 4, low: 1 });
   });
