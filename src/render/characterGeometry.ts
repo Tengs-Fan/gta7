@@ -233,6 +233,29 @@ export function weldNormals(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
+/** An ear on side `side` (1 the left, -1 the right) of the head. */
+function ear(side: number): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(1, 8, 6);
+  const q = g.getAttribute('position');
+  const shade = new Float32Array(q.count * 3);
+  for (let i = 0; i < q.count; i++) {
+    const x = q.getX(i);
+    const y = q.getY(i);
+    const z = q.getZ(i);
+    const rim = Math.hypot(y, z);
+    // The outer face (+x) pressed in towards the middle; the lobe (low) a little fuller.
+    const out = x > 0 ? x * (0.35 + 0.65 * rim) : x;
+    q.setXYZ(i, out, y, z * (y < -0.3 ? 1.08 : 1));
+    const k = x > 0 ? THREE.MathUtils.lerp(0.84, 1, THREE.MathUtils.smoothstep(rim, 0.45, 0.9)) : 0.95;
+    shade[i * 3] = shade[i * 3 + 1] = shade[i * 3 + 2] = k * 0.95;
+  }
+  g.computeVertexNormals();
+  g.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+  // (The right ear is the left turned round, not mirrored: a mirrored shell would face inwards.)
+  if (side < 0) g.rotateY(Math.PI);
+  return g.scale(.013, .034, .022).rotateY(.45 * side).translate(.112 * side, .15, -.008);
+}
+
 function merge(gs: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const g = mergeGeometries(gs, false);
   if (!g) throw new Error('Character geometry attributes must match');
@@ -324,9 +347,10 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   ];
   const head = merge([
     profile(cranium, 14, 2.3),
-    // Ears standing off the side of the head, turned to face forward, their rims a shade lighter than the hollow.
-    paint(new THREE.SphereGeometry(1, 6, 4).scale(.013, .034, .022).rotateY(-.45).translate(-.112, .15, -.008), 0xeee4da),
-    paint(new THREE.SphereGeometry(1, 6, 4).scale(.013, .034, .022).rotateY(.45).translate(.112, .15, -.008), 0xeee4da),
+    // Ears standing off the side of the head, turned to face forward: a shell, its outer face pressed into a hollow a
+    // shade darker than its rim, fuller at the lobe.
+    ear(-1),
+    ear(1),
     // The nose: a wedge from the bridge between the eyes to its tip, its wings either side of the base.
     profile([[.118, .013, .01, .104, .86], [.124, .02, .016, .111], [.135, .015, .02, .119], [.15, .01, .016, .117], [.17, .008, .012, .11], [.19, .007, .006, .103]], 6),
     ellipsoid(.029, .006, .007, 0, .083, .101, 0xc7aaa0, 8, 4),
