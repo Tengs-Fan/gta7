@@ -34,6 +34,26 @@ export default async function (t) {
       });
     }, name);
   }
-  await t.game((g) => g.setPost({ grade: false }));
+  await t.game((g) => (g.game.renderer.streetLighting.group.visible = false));
+  await mean('no-lamp-spots');
+  await t.game((g) => (g.game.renderer.streetLighting.group.visible = true));
+  for (const h of [21, 2]) {
+    await t.game((g, a) => g.setTime(a), h);
+    await mean(`all-${h}`);
+  }
+  // At 02:00 from the shallows (black there on High as well), with the city lights hidden and shown.
+  const x = await t.game((g) => Math.max(...g.sim.world.layout.vLines.map((l) => l.pos)) + 90);
+  await t.game((g, a) => {
+    g.teleport(a, -30);
+    g.setCamera(-Math.PI / 2 + 0.05, 0.16);
+  }, x);
+  await t.wait(2000);
+  await mean('shallows-02');
+  await t.game((g) => (g.game.renderer.city.cityLights.group.visible = false));
+  await mean('shallows-02-no-city-lights');
+  await t.game((g) => (g.game.renderer.city.cityLights.group.visible = true));
+  await t.game((g) => g.game.applySettings({ ...g.game.settings, quality: 'medium' }, false));
+  await t.wait(2000);
+  await mean('shallows-02-medium');
   t.note(rows.join('\n'));
 }
