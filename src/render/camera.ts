@@ -621,6 +621,8 @@ export class CameraController {
   private lenNow = 0;
   /** Whether something stopped the on-foot boom short this frame (not only its easing back out). */
   private boomHeld = false;
+  /** On land (not in the water): footStop also stops the boom where its line meets the floor (see floorStop). */
+  private onLand = true;
   private readonly eased = { x: 0, v: 0 };
   /** footStop's scratch: the boom a moment ahead (BOOM_LEAD), its root and the start of a corner's ray. */
   private readonly leadFrom = new THREE.Vector3();
@@ -1066,6 +1068,7 @@ export class CameraController {
     if (len > 0.01) {
       d.divideScalar(len);
       if (onFoot) {
+        this.onLand = !lookOver;
         reach = this.footReach(sim, lookFrom, d, len, me.character.vel, dt, fresh);
         this.huggingNow.clear();
         const stop = trunkStop(sim, lookFrom, d, len, this.hugging, this.stillFor < HUG_HOLD, this.heldBy, this.huggingNow);
@@ -1598,6 +1601,7 @@ export class CameraController {
     let stop = len;
     if (sim.world.grid.raycast(from.x, from.y, from.z, d.x, d.y, d.z, len, hit, blocksCamera)) stop = Math.max(0, hit.t - WALL_SKIN);
     stop = Math.min(stop, Math.max(0, this.vehicleHit(sim, from, d, len) - BODY_SKIN));
+    if (this.onLand) stop = Math.min(stop, this.floorStop(sim.world, from, d, stop));
     if (this.nearClear(sim, from, d, stop, view)) return stop;
     let r = stop;
     while (r > 0 && !this.nearClear(sim, from, d, (r = Math.max(0, r - NEAR_STEP)), view));
@@ -1610,6 +1614,34 @@ export class CameraController {
       else hi = m;
     }
     return lo;
+  }
+
+  /**
+   * How far (m, up to `len`) the line from `from` along the unit vector `d` runs before it dips under the camera's floor
+   * (the ground 0.35 m up, see floorAt): looking up, the boom goes down behind him, and the floor's clamp lifting the
+   * camera straight up from under the ground put it inside a wall 0.6 to 2.6 m behind him (64 of 600 cases, up to 0.53 m
+   * in), and in a car beside him. A root already under its floor (a swimmer's) does not stop it.
+   */
+  private floorStop(world: StaticWorld, from: V3, d: V3, len: number): number {
+    const ex = from.x + d.x * len;
+    const ez = from.z + d.z * len;
+    if (Math.min(from.y, from.y + d.y * len) > terrainTop(world, Math.min(from.x, ex), Math.min(from.z, ez), Math.max(from.x, ex), Math.max(from.z, ez)) + 0.35) return len;
+    const under = (t: number) => from.y + d.y * t < floorAt(world, from.x + d.x * t, from.z + d.z * t);
+    if (under(0)) return len;
+    const n = Math.ceil(len / SIGHT_STEP);
+    for (let i = 1; i <= n; i++) {
+      const t = (len * i) / n;
+      if (!under(t)) continue;
+      let lo = (len * (i - 1)) / n;
+      let hi = t;
+      for (let k = 0; k < 10; k++) {
+        const m = (lo + hi) / 2;
+        if (under(m)) hi = m;
+        else lo = m;
+      }
+      return lo;
+    }
+    return len;
   }
 
   /**

@@ -724,3 +724,38 @@ describe('getting out of a car parked against a wall, in an alley or between car
     expect(exits).toBeGreaterThan(8);
   });
 });
+
+/** Whether `p` lies inside a collider the camera stops at. */
+function insideWall(w: StaticWorld, p: THREE.Vector3): boolean {
+  let inside = false;
+  w.grid.query(p.x - 0.01, p.z - 0.01, p.x + 0.01, p.z + 0.01, (c) => {
+    if (!blocksCamera(c) || c.broken || p.y < c.y0 || p.y > c.y1) return;
+    if (c.circle ? Math.hypot(p.x - c.cx, p.z - c.cz) < c.r : p.x > c.minX && p.x < c.maxX && p.z > c.minZ && p.z < c.maxZ) inside = true;
+  });
+  return inside;
+}
+
+describe('looking up with a wall behind him, at 30, 60, 144 and 240 Hz', () => {
+  it('the boom stops where its line meets the ground instead of the camera rising inside the wall', () => {
+    const W = world();
+    const faces = openFaces(W).slice(0, 2);
+    for (const hz of [30, 60, 144, 240]) {
+      for (const f of faces) {
+        for (const pitch of [0.6, 1.0, 1.3]) {
+          for (const gap of [0.6, 1.2, 1.8, 2.6]) {
+            const r = standAt(W, f.x + f.ox * gap, f.z + f.oz * gap, Math.atan2(f.ox, f.oz), 0, pitch);
+            for (let t = 0; t < 0.7; t += 1 / hz) frame(r, {}, false, 1 / hz);
+            const label = `${hz} Hz, ${f.side} face, pitch ${pitch}, wall ${gap} m behind`;
+            const c = r.cam.camera.position;
+            // (On main and before this, 64 of 600 such cases put the camera up to 0.53 m inside the wall, lifted straight
+            // up from under the ground.)
+            expect((c.x - f.x) * f.ox + (c.z - f.z) * f.oz, label).toBeGreaterThan(0);
+            expect(insideWall(W, c), label).toBe(false);
+            expectOnBoom(r, label);
+            expectSoundView(r, label);
+          }
+        }
+      }
+    }
+  });
+});
