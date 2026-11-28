@@ -407,12 +407,19 @@ describe('VAL-PRP-006 beaches and yards are dressed, visual only', () => {
     expect(dressed / lots.length).toBeGreaterThanOrEqual(0.8);
   });
 
-  it('Hollister Farm\'s farmhouse is no town house: it has no yard of shrubs, planter or mailbox, none stands in its porch', () => {
+  it('Hollister Farm\'s farmhouse keeps its mailbox, wheelie bin and fences, and has no shrub or planter, none stands in its porch', () => {
     const farm = attractionOf(W.layout, 'farm').anchors;
     const house = W.layout.buildings.find((b) => b.id === farm.house)!;
     expect(house.style).toBe('house');
-    expect(houseLots(W).some((l) => l.building.id === farm.house)).toBe(false);
-    expect(items.filter((it) => it.owner === farm.house && it.area === 'yard')).toEqual([]);
+    expect(houseLots(W).some((l) => l.building.id === farm.house)).toBe(true);
+    const own = items.filter((it) => it.owner === farm.house && it.area === 'yard');
+    const kinds = new Map<string, number>();
+    for (const it of own) kinds.set(it.kind, (kinds.get(it.kind) ?? 0) + 1);
+    expect(kinds.get('mailbox'), 'mailbox').toBe(1);
+    expect(kinds.get('wheelie'), 'wheelie bin').toBe(1);
+    expect(kinds.get('fence') ?? 0, 'fence runs').toBeGreaterThanOrEqual(10);
+    expect(kinds.get('shrub') ?? 0).toBe(0);
+    expect(kinds.get('planter') ?? 0).toBe(0);
     // The porch is drawn across the front of the house and 1.9 m out (HOLLISTER_PORCH); the old shrubs stood at x -144.15 and -146.6, z -382.25.
     const r = house.rect;
     for (const it of items) {
