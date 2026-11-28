@@ -5,8 +5,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { activityRecords, hasPerk, PERK_LEVEL, PERK_MAX_HEALTH, perkEarned } from '../../src/sim/activities/records';
+import { rewardFor as ambulanceReward } from '../../src/sim/activities/ambulance';
+import { rewardFor as fireReward } from '../../src/sim/activities/firefighter';
 import { REGATTA_START } from '../../src/sim/activities/regatta';
 import { medalLine, medalPay, prizeLeft } from '../../src/sim/activities/shared';
+import { rewardFor as vigilanteReward } from '../../src/sim/activities/vigilante';
 import { applySimCheat } from '../../src/sim/cheats';
 import { completionPercent, completionRows } from '../../src/sim/completion';
 import { PACKAGE_COUNT } from '../../src/sim/pickups';
@@ -272,6 +275,14 @@ describe('property prices', () => {
     sim.clock.advance(24);
     step(sim, 0.1);
     expect(s.uncollected).toBe(BUSINESS_DAILY);
+  });
+});
+
+describe('side-job pay', () => {
+  it('grows with the level up to level 5 and holds there', () => {
+    expect([1, 2, 3, 4, 5, 6, 10].map(vigilanteReward)).toEqual([250, 500, 750, 1000, 1250, 1250, 1250]);
+    expect([1, 2, 3, 4, 5, 6, 10].map(ambulanceReward)).toEqual([200, 400, 600, 700, 800, 800, 800]);
+    expect([1, 2, 3, 4, 5, 6, 10].map(fireReward)).toEqual([300, 600, 900, 1200, 1500, 1500, 1500]);
   });
 });
 

@@ -7,7 +7,7 @@ import { VEHICLE_SPECS, type VehicleKind } from '../specs';
 import { clearOfVehicles } from '../vehicleRoom';
 import { jetReaches, waterJetOf } from '../waterCannon';
 import { places } from './places';
-import { activityRecords, perkEarned } from './records';
+import { activityRecords, PERK_LEVEL, perkEarned } from './records';
 import { awayStatus, outOfVehicle } from './service';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
@@ -45,9 +45,9 @@ export function timeFor(level: number): number {
   return 50 + 30 * firesFor(level);
 }
 
-/** Pay once a level's fires are all out: $200 a fire plus $100 a level. */
+/** Pay once a level's fires are all out: $200 a fire plus $100 a level, up to the perk's level ($1,500 from level 5). */
 export function rewardFor(level: number): number {
-  return 200 * firesFor(level) + 100 * level;
+  return 200 * firesFor(level) + 100 * Math.min(level, PERK_LEVEL);
 }
 
 /** Strength a fire loses per second of water: a full one takes 1 / EXTINGUISH_RATE = 2.5 s. */

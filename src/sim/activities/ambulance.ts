@@ -5,7 +5,7 @@ import { formatMoney } from '../../core/math';
 import { makeBrain } from '../brains';
 import type { Character, Vehicle } from '../entities';
 import { places } from './places';
-import { activityRecords, perkEarned } from './records';
+import { activityRecords, PERK_LEVEL, perkEarned } from './records';
 import { awayStatus, letOut, outOfVehicle, releasePerson } from './service';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
@@ -40,9 +40,12 @@ export function timeFor(level: number): number {
   return Math.max(45, 40 + 30 * patientsFor(level) - 5 * (level - 1));
 }
 
-/** Pay for delivering a level's patients: $100 a level plus $100 a patient. */
+/**
+ * Pay for delivering a level's patients: $100 a level, up to the perk's level, plus $100 a patient ($800 from level 5),
+ * held there as the other jobs' pay is (vigilante.ts rewardFor says why).
+ */
 export function rewardFor(level: number): number {
-  return 100 * level + 100 * patientsFor(level);
+  return 100 * Math.min(level, PERK_LEVEL) + 100 * patientsFor(level);
 }
 
 /** A patient boards once the ambulance has stood this long (s) within LOAD_RANGE (m) of him, slower than LOAD_SPEED (m/s). */
