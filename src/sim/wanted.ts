@@ -311,8 +311,9 @@ export class WantedSystem {
   /**
    * What losing the stars now pays: GETAWAY_PER_STAR a star from GETAWAY_MIN_STARS, for stars all earned by crimes in
    * free roam. Nothing otherwise, and nothing for a respray, a bust, a death or CHILLOUT, which clear the stars another
-   * way. Waiting three stars out hidden pays too: it is no safer than driving (in Hollister Farm's barn the police find
-   * and bust the player in 6 of 12 runs, in its corn maze 6 of 12, in the open all 12).
+   * way. Waiting three stars out hidden pays too: it is no safer than driving (round10/economy/tricks.mts: in Hollister
+   * Farm's barn the police bust the player in 6 of 12 runs, in its corn maze 6 of 12 end busted or wasted and 3 never
+   * clear, in the open all 12 are busted).
    */
   private getawayPay(): number {
     if (this.level < GETAWAY_MIN_STARS || this.unearned) return 0;

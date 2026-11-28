@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { activityRecords, hasPerk, PERK_LEVEL, PERK_MAX_HEALTH, perkEarned } from '../../src/sim/activities/records';
+import { medalLine, medalPay, prizeLeft } from '../../src/sim/activities/shared';
 import { applySimCheat } from '../../src/sim/cheats';
 import { BUSINESS_CAP_DAYS, BUSINESS_DAILY, BUSINESS_PRICE, GARAGE_PRICE, gameHours, propertyState } from '../../src/sim/properties';
 import { applySave, parseSave, serialize } from '../../src/sim/progress';
@@ -228,6 +229,9 @@ describe('property prices', () => {
     s.business = true;
     s.accrueFrom = gameHours(sim);
     step(sim, 0.1);
+    // A new game's reset drops the properties' runtime and builds another: still one shift per respawn.
+    sim.resetSystems();
+    step(sim, 0.1);
     // Twenty deaths are 120 skipped hours, five days of takings at the old rule.
     for (let k = 0; k < 20; k++) {
       sim.playerDied();
@@ -235,11 +239,25 @@ describe('property prices', () => {
       expect(sim.playerDown).toBe(false);
     }
     expect(gameHours(sim) - s.accrueFrom).toBeLessThan(24);
+    expect(s.accrueFrom).toBeLessThanOrEqual(gameHours(sim));
     expect(s.uncollected).toBe(0);
     // Played time still counts.
     sim.clock.advance(24);
     step(sim, 0.1);
     expect(s.uncollected).toBe(BUSINESS_DAILY);
+  });
+});
+
+describe('medal pay', () => {
+  it('pays a medal once: the prize less the best medal already paid', () => {
+    expect(medalPay(1000, 'gold', null)).toBe(1000);
+    expect(medalPay(1000, 'gold', 'gold')).toBe(0);
+    expect(medalPay(1000, 'silver', 'bronze')).toBe(250);
+    expect(medalPay(1000, 'bronze', 'silver')).toBe(0);
+    expect(medalLine('gold', 1000, null)).toBe('Gold: $1,000');
+    expect(medalLine('gold', 0, 'gold')).toBe('Gold again');
+    expect(medalLine('bronze', 0, 'gold')).toBe('Bronze · gold already won');
+    expect(prizeLeft(1500, 'silver')).toBe('$450 more for gold');
   });
 });
 

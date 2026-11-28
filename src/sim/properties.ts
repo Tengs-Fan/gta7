@@ -85,7 +85,9 @@ function rt(sim: Sim): GarageRuntime {
     // with no stars ($100) would earn $375 of them, a farm of $1,000 a minute.
     sim.events.on('respawn', (e) => {
       const s = propertyState(sim.progress);
-      if ((e.playerId ?? 0) === 0 && s.business) s.accrueFrom += Math.max(0, gameHours(sim) - fresh.lastHours);
+      // A runtime dropped by a new game's reset leaves its listener behind: only the live one counts.
+      if (runtime.get(sim) !== fresh || (e.playerId ?? 0) !== 0 || !s.business) return;
+      s.accrueFrom += Math.max(0, gameHours(sim) - fresh.lastHours);
     });
     r = fresh;
     runtime.set(sim, r);
