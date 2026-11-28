@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { activityRecords, hasPerk, PERK_LEVEL, PERK_MAX_HEALTH, perkEarned } from '../../src/sim/activities/records';
+import { REGATTA_START } from '../../src/sim/activities/regatta';
 import { medalLine, medalPay, prizeLeft } from '../../src/sim/activities/shared';
 import { applySimCheat } from '../../src/sim/cheats';
 import { completionPercent, completionRows } from '../../src/sim/completion';
@@ -51,8 +52,12 @@ function earn(sim: Sim, stars: number): void {
 function getAway(sim: Sim): void {
   // The units called in know where he is for the response phase.
   for (let i = 0; i < 60 * 20 && sim.wanted.inResponse; i++) sim.update(1 / 60, input());
+  // On dry land beyond the search area (east of the hospital lies the beach).
   const c = sim.wanted.searchCenter;
-  teleport(sim, c.x + sim.wanted.searchRadius() + 200, c.z);
+  const r = sim.wanted.searchRadius() + 200;
+  const a = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => (k * Math.PI) / 4).find((t) => sim.world.waterDepth(c.x + Math.sin(t) * r, c.z + Math.cos(t) * r) < -0.5)!;
+  teleport(sim, c.x + Math.sin(a) * r, c.z + Math.cos(a) * r);
+  expect(sim.player.state).toBe('normal');
   for (let i = 0; i < 60 * 120 && sim.wanted.level > 0; i++) sim.update(1 / 60, input());
 }
 
@@ -99,6 +104,26 @@ describe('getaway pay', () => {
     earn(sim, 3);
     getAway(sim);
     expect(sim.progress.money - money).toBe(3 * GETAWAY_PER_STAR);
+  });
+
+  it('pays nothing for a chase that took to the sea, where no unit follows', () => {
+    const { sim } = quiet();
+    sim.cheats.godMode = true;
+    sim.missions.noBust = true;
+    earn(sim, 3);
+    // Out in a Marlin off the Marina for a moment, then ashore and away.
+    const boat = sim.spawnVehicle('speedboat', REGATTA_START.x, REGATTA_START.z, REGATTA_START.heading);
+    placeInCar(sim, boat);
+    sim.update(1 / 60, input());
+    expect(sim.player.vehicle).toBe(boat);
+    sim.unseat(sim.player);
+    const poi = sim.world.layout.pois.find((q) => q.id === 'hospital')!;
+    teleport(sim, poi.x, poi.z);
+    sim.player.state = 'normal';
+    const money = sim.progress.money;
+    getAway(sim);
+    expect(sim.wanted.level).toBe(0);
+    expect(sim.progress.money).toBe(money);
   });
 
   it('pays nothing for stars earned while a mission runs', () => {

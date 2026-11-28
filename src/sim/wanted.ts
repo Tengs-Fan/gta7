@@ -125,9 +125,10 @@ export class WantedSystem {
   /** How many times the player has shaken the police off. */
   evasions = 0;
   /**
-   * This chase's stars were not all earned by crimes in free roam: something set the level (a mission, a cheat such as
-   * COPMAGNET, the debug tools), a mission pinned a floor under it, or a mission ran while it lasted. Its getaway pays
-   * nothing. Cleared as a new chase starts from no stars.
+   * This chase's getaway pays nothing: its stars were not all earned by crimes in free roam (something set the level: a
+   * mission, a cheat such as COPMAGNET, the debug tools; a mission pinned a floor under it, or ran while it lasted), or
+   * the player took to the sea during it, where no police unit follows (a Marlin from the Marina loses three stars in
+   * 53 s with no risk at all: $1,400 a minute, round10/economy/tricks.mts). Cleared as a new chase starts from no stars.
    */
   private unearned = false;
 
@@ -310,7 +311,7 @@ export class WantedSystem {
 
   /**
    * What losing the stars now pays: GETAWAY_PER_STAR a star from GETAWAY_MIN_STARS, for stars all earned by crimes in
-   * free roam. Nothing otherwise, and nothing for a respray, a bust, a death or CHILLOUT, which clear the stars another
+   * free roam and lost on land. Nothing otherwise, and nothing for a respray, a bust, a death or CHILLOUT, which clear the stars another
    * way. Waiting three stars out hidden pays too: it is no safer than driving (round10/economy/tricks.mts: in Hollister
    * Farm's barn the police bust the player in 6 of 12 runs, in its corn maze 6 of 12 end busted or wasted and 3 never
    * clear, in the open all 12 are busted).
@@ -324,7 +325,8 @@ export class WantedSystem {
     const sim = this.sim;
     if (this.floor > this.level && !this.slot.down) this.setLevel(this.floor);
     if (this.level === 0 || this.slot.down) return;
-    if (this.floor > 0 || (this.slot.id === 0 && sim.missions.active)) this.unearned = true;
+    const c = this.slot.character;
+    if (this.floor > 0 || (this.slot.id === 0 && sim.missions.active) || c.state === 'swimming' || c.vehicle?.spec.class === 'boat') this.unearned = true;
     const pp = this.slot.pos();
     if (sim.time < this.responseUntil) {
       // The units just called in are told where he is.
