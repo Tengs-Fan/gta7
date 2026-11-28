@@ -1,9 +1,10 @@
 // Mama Lou's missions.
 
-import { clamp } from '../../core/math';
+import { clamp, pointSegDist, wrapAngle } from '../../core/math';
 import type { Objective } from '../activities';
 import type { Character, Vehicle } from '../entities';
 import type { Sim } from '../sim';
+import type { Lane } from '../../world/roads';
 import { guideOnFoot, secureCar, TIBURONES } from './helpers';
 import type { MissionCtx, MissionDef, Script, Wait } from './runner';
 import { missionSpots } from './spots';
@@ -175,6 +176,124 @@ const wheels: MissionDef = {
   },
 };
 
+/** Hot Delivery's tail starts this far (m) behind the player on his own road, in his mirrors. */
+const TAIL_BACK_MIN = 40;
+const TAIL_BACK_MAX = 70;
+/** Its top speed against the car the player drives: it presses him, and flat out he pulls away. */
+const TAIL_TOP = 0.95;
+/** The gap (m) it keeps behind him while it sees him: close enough to press, too far to ram. */
+const TAIL_GAP = 28;
+/** It sees him within this distance (m) along a clear line of sight, and loses him after this long (s) out of it. */
+const TAIL_SIGHT = 90;
+const TAIL_BLIND = 1.5;
+/** How hard (m/s² sideways) it takes a corner. */
+const TAIL_CORNERING = 9;
+/** Once it has lost him, it picks him up again only this close (m). */
+const TAIL_REGAIN = 50;
+/** The tail is on him while within this distance (m): the buyer does not deal with it in tow. */
+const TAILED_DIST = 60;
+/** With no tail in tow and the player this close (m) to him, the buyer has seen him and the clock stops. */
+const BUYER_SEES = 55;
+/** On foot after the pickup this long (s), he gets a tail anyway: sent after him from out of view. */
+const TAIL_ON_FOOT = 12;
+
+/** The point `back` m behind `s` along `lane`, back through the lanes that lead straight on into it (null if none). */
+function laneBehind(sim: Sim, lane: Lane, s: number, back: number): { lane: Lane; s: number } | null {
+  let l = lane;
+  let at = s - back;
+  for (let hops = 0; at < 6 && hops < 4; hops++) {
+    const prev = sim.roads.lanes.find((o) => o.to === l.from && o.turns.some((t) => t.to === l && t.kind === 'straight'));
+    if (!prev) return null;
+    at += prev.length;
+    l = prev;
+  }
+  return at >= 6 && at <= l.length - 6 ? { lane: l, s: at } : null;
+}
+
+/** A Tiburones muscle car TAIL_BACK_MIN-TAIL_BACK_MAX m behind the player's car on his own road, or null. */
+function sendTail(m: MissionCtx): Vehicle | null {
+  const sim = m.sim;
+  const v = sim.player.vehicle;
+  if (!v) return null;
+  const near = sim.roads.nearestLane(v.pos.x, v.pos.z, v.heading);
+  // Under way down a lane, not pulling out across it: behind him on it is behind him on his road.
+  if (near.dist > 3 || Math.abs(wrapAngle(v.heading - near.lane.heading)) > 0.35) return null;
+  for (let back = TAIL_BACK_MIN; back <= TAIL_BACK_MAX; back += 5) {
+    const at = laneBehind(sim, near.lane, near.s, back);
+    if (!at) continue;
+    const x = at.lane.sx + at.lane.dx * at.s;
+    const z = at.lane.sz + at.lane.dz * at.s;
+    if (!sim.traffic.isClear(x, z, 9) || !sim.world.lineOfSight(x, v.pos.y + 1.2, z, v.pos.x, v.pos.y + 1.2, v.pos.z)) continue;
+    // Nothing between it and him: a car queued in the way would hold it back out of the chase before it starts.
+    if (sim.vehicles.some((o) => o !== v && !o.removed && pointSegDist(o.pos.x, o.pos.z, x, z, v.pos.x, v.pos.z) < 3.5)) continue;
+    const tail = m.spawnDriver('muscle', at.lane, at.s, 'gang', 'chase');
+    tail.color = TIBURONES;
+    tail.ai!.target = sim.player;
+    // Already rolling at his speed: it has been on his heels since the lot.
+    const speed = Math.max(0, v.forwardSpeed);
+    tail.vel.x = at.lane.dx * speed;
+    tail.vel.z = at.lane.dz * speed;
+    return tail;
+  }
+  return null;
+}
+
+/**
+ * Drives the tail as one: it keeps TAIL_GAP m behind the player while it sees him, no faster than TAIL_TOP of the
+ * car he drives, so it never closes in to ram; out of his sight for TAIL_BLIND s it has lost him, and goes on as
+ * its own lanes take it (straight on, or a turn it guesses) until it sees him again within TAIL_REGAIN m.
+ */
+function driveTail(m: MissionCtx, tail: Vehicle): number {
+  const sim = m.sim;
+  const ai = tail.ai!;
+  // Lane limits off, as a getaway driver takes them, and corners a little slower than he can (9 m/s² sideways
+  // where the chase policy's 11 is a police driver's): a sharp turn taken at speed gains on it.
+  ai.speedMul = 3;
+  ai.cornering = TAIL_CORNERING / 3;
+  let top = TAIL_TOP * (sim.player.vehicle?.spec.maxSpeed ?? tail.spec.maxSpeed);
+  let seen = 0;
+  let look = 0;
+  let sees = true;
+  let lost = false;
+  // While it sees him it makes for the end of the lane he is on: the turns it takes are his. Out of his sight it goes
+  // on along its own lanes, straight on or a turn it guesses, and the turn he took out of its sight is the one it misses.
+  const ahead = { x: 0, z: 0 };
+  let aheadNode = -1;
+  return m.watch((dt) => {
+    if (tail.ai !== ai) return;
+    const pv = sim.player.vehicle;
+    if (pv) top = TAIL_TOP * pv.spec.maxSpeed;
+    const p = sim.playerPos();
+    const d = Math.hypot(p.x - tail.pos.x, p.z - tail.pos.z);
+    look -= dt;
+    if (look <= 0) {
+      look = 0.25;
+      sees = d < (lost ? TAIL_REGAIN : TAIL_SIGHT) && sim.world.lineOfSight(tail.pos.x, tail.pos.y + 1.2, tail.pos.z, p.x, p.y + 1.2, p.z);
+    }
+    seen = sees ? 0 : seen + dt;
+    if (sees) {
+      const node = sim.roads.nodes[sim.roads.nearestLane(p.x, p.z, pv?.heading ?? sim.player.heading).lane.to]!;
+      if (lost || node.id !== aheadNode) {
+        lost = false;
+        aheadNode = node.id;
+        ahead.x = node.x;
+        ahead.z = node.z;
+        ai.target = sim.player;
+        ai.dest = ahead;
+        ai.resetPath();
+      }
+    } else if (!lost && seen > TAIL_BLIND) {
+      lost = true;
+      aheadNode = -1;
+      ai.target = null;
+      ai.dest = null;
+      ai.resetPath();
+    }
+    const ps = pv ? Math.max(0, pv.forwardSpeed) : 0;
+    ai.maxSpeed = lost ? top : clamp(ps + (d - TAIL_GAP) * 0.6, 0, top);
+  });
+}
+
 const delivery: MissionDef = {
   id: 'delivery',
   title: 'Hot Delivery',
@@ -203,16 +322,32 @@ const delivery: MissionDef = {
     m.unwatch(collectGuide);
     m.unmark(mk);
     m.setTimer('DELIVERY', deliveryTime(sim, pick, drop), 'The buyer walked.');
-    // The Tiburones saw the pickup: a car comes after the package. The buyer won't deal with it in tow.
-    const tail = sendChaser(m, 'muscle', 80, 140);
-    const crew = tail?.driver ?? null;
-    const tailed = () => chasing(tail, crew) && sim.distToPlayer(tail!.pos.x, tail!.pos.z) < 60;
+    // The Tiburones saw the pickup: a car comes after the package, on his road behind him once he drives off. The
+    // buyer won't deal with it in tow.
+    let tail: Vehicle | null = null;
+    let crew: Character | null = null;
+    let marks = -1;
+    let drive = -1;
+    let afoot = 0;
+    const tailed = () => chasing(tail, crew) && sim.distToPlayer(tail!.pos.x, tail!.pos.z) < TAILED_DIST;
     const deliver = 'Deliver the package to Hillcrest';
+    const handIn = 'Hand the package to the buyer';
+    let handing = false;
     m.objective(deliver);
-    const marks = tail ? markChasers(m, [tail]) : -1;
     let losing = false;
     let clear = 0;
     const lose = m.watch((dt) => {
+      if (!tail) {
+        const v = sim.player.vehicle;
+        afoot = v ? 0 : afoot + dt;
+        if (v && v.speed > 8) tail = sendTail(m);
+        else if (afoot > TAIL_ON_FOOT) tail = sendChaser(m, 'muscle', 80, 140);
+        if (tail) {
+          crew = tail.driver;
+          marks = markChasers(m, [tail]);
+          if (sim.player.vehicle) drive = driveTail(m, tail);
+        }
+      }
       const near = tailed();
       clear = near ? 0 : clear + dt;
       if (near && !losing) {
@@ -220,7 +355,13 @@ const delivery: MissionDef = {
         m.objective('Lose the tail');
       } else if (losing && (clear > 1.5 || !chasing(tail, crew))) {
         losing = false;
-        m.objective(deliver);
+        m.objective(handing ? handIn : deliver);
+      }
+      // Within sight of the buyer with no tail in tow: he has seen the car, and waits for the package.
+      if (!handing && !losing && m.timer && sim.distToPlayer(drop.x, drop.z) < BUYER_SEES) {
+        handing = true;
+        m.clearTimer();
+        m.objective(handIn);
       }
     });
     yield* m.goTo(drop.x, drop.z, { radius: DROP_RADIUS, label: 'Buyer', hold: tailed });
@@ -228,7 +369,8 @@ const delivery: MissionDef = {
     // Delivered: what happens to the buyer now is his own business.
     m.clearFail(deal);
     m.unwatch(lose);
-    m.unwatch(marks);
+    if (marks >= 0) m.unwatch(marks);
+    if (drive >= 0) m.unwatch(drive);
     m.clearTimer();
     yield* m.say(MAMA_LOU, "Buyer's happy, I'm happy. Here's your cut.");
   },
