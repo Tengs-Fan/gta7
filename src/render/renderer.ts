@@ -1300,8 +1300,10 @@ export class GameRenderer {
       // High where the source image has enough pixels, while retaining a cheaper version below.
       // Geometry and materials now carry the art direction. Keep the final pass as a restrained
       // silhouette aid instead of flattening every surface into the old heavy-ink poster look.
-      this.finish.setOutline(this.quality === 'high' ? 0.12 : this.quality === 'medium' ? 0.1 : 0.08);
-      this.finish.setPalette(this.quality === 'high' ? 0.05 : this.quality === 'medium' ? 0.04 : 0.03);
+      // Let the rebuilt materials carry the silhouette. The old heavy ink and poster quantisation made every new
+      // facade read like the previous art direction, especially in the bright downtown view.
+      this.finish.setOutline(this.quality === 'high' ? 0.035 : this.quality === 'medium' ? 0.028 : 0.02);
+      this.finish.setPalette(0.0);
     }
     this.contactShadows?.track(dt);
     // The batches draw the vehicles' part meshes: no pass need walk them or update their matrices.
