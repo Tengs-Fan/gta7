@@ -849,8 +849,10 @@ void main() {
       // Clear daylight keeps a little more of the ridge's green-blue body. At night the old
       // haze values remain, so the city still falls away into its warm atmospheric band.
       float hillDay = 1.0 - uNight;
-      col = mix(col, mix(land, horizon, mix(0.74, 0.62, hillDay)), far);
-      vec3 nearCol = mix(land * 0.8, horizon, mix(0.52, 0.38, hillDay));
+      // Keep the county's layered ridges readable in daylight. The previous horizon blend left the
+      // far country as a nearly empty strip of sky, which flattened the whole landscape at a glance.
+      col = mix(col, mix(land, horizon, mix(0.74, 0.45, hillDay)), far);
+      vec3 nearCol = mix(land * 0.8, horizon, mix(0.52, 0.28, hillDay));
       // A few house lights on the nearer hills at night, a few pixels apart.
       float lights = smoothstep(0.5, 0.9, uNight);
       if (lights > 0.0 && near > 0.0) {
