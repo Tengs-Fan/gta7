@@ -1317,10 +1317,8 @@ export class Environment {
     if (cloud > 0) weatherTint(this.hemi.color, luminance(this.hemi.color), 0.6 * cloud, 1);
 
     this.fog.color.copy(s.horizon).lerp(NIGHT_HORIZON_GLOW, dark * FOG_GLOW_STRENGTH * (1 - FOG_GLOW_AWAY * away)).lerp(s.top, 0.15 * (1 - night));
-    // Hardware keeps a longer atmospheric runway so the city reads as a layered skyline.
-    // The close boundary stays tight enough to separate the player from the background.
-    this.fog.near = (this.software ? lerp(70, 50, night) : lerp(125, 75, night)) * (1 - (1 - HAZE_NEAR) * haze);
-    this.fog.far = (this.software ? 220 : lerp(1050, 700, night)) * (1 - (1 - HAZE_FAR) * haze);
+    this.fog.near = (this.software ? lerp(70, 50, night) : lerp(180, 90, night)) * (1 - (1 - HAZE_NEAR) * haze);
+    this.fog.far = (this.software ? 220 : lerp(780, 520, night)) * (1 - (1 - HAZE_FAR) * haze);
     const envI = envIntensity(night);
     // The baked sky's sun, which sets with the sky's own (sunVisibility).
     const envSun = this.envSun.copy(s.sun).multiplyScalar(Math.min(1.5, s.sunI / 2) * sunVis);
