@@ -431,7 +431,9 @@ if (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {
   vec3 tint = vec3(1.0, 0.56, 0.22);
   if (ht > 0.75) tint = vec3(0.5, 0.78, 1.0);
   if (ht > 0.95) tint = vec3(0.2, 0.42, 1.0) * (0.6 + 0.4 * sin(uTime * 7.0 + ht * 60.0) * sin(uTime * 2.3 + ht * 17.0));
-  float bright = 0.42 + 0.25 * nightHash(cell * 0.73 + vec2(9.0, s));
+  // Give occupied panes enough HDR headroom to read through rain and bloom, while keeping every window's
+  // deterministic variation so the skyline does not become a flat glowing grid.
+  float bright = 0.52 + 0.32 * nightHash(cell * 0.73 + vec2(9.0, s));
   totalEmissiveRadiance *= lit * bright * tint;
 }`;
 
