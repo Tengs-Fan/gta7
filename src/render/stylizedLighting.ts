@@ -9,8 +9,8 @@ export function installStylizedLighting(): void {
   THREE.ShaderChunk.lights_fragment_end = `${chunk}
     // ${MARKER}: preserve material colour while grouping direct light into authored bands.
     float gta7LightLuma = dot( reflectedLight.directDiffuse, vec3( 0.2126, 0.7152, 0.0722 ) );
-    float gta7Band = floor( clamp( gta7LightLuma * 2.4, 0.0, 1.0 ) * 4.0 ) / 4.0;
+    float gta7Band = floor( clamp( gta7LightLuma * 2.4, 0.0, 1.0 ) * 5.0 ) / 5.0;
     float gta7BandScale = gta7Band / max( gta7LightLuma, 1e-4 );
-    reflectedLight.directDiffuse *= mix( 1.0, gta7BandScale, 0.38 );`;
+    reflectedLight.directDiffuse *= mix( 1.0, gta7BandScale, 0.62 );`;
 }
 

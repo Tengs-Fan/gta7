@@ -119,7 +119,7 @@ It takes ten samples along each streak on High and five on Medium (ten cost the 
 
 The refreshed visual style adds an image-space silhouette pass after sharpening. It samples the resolved luminance breaks and darkens only strong edges, giving the low-poly city a deliberate graphic outline across imported vehicles, procedural geometry and characters without a second outline scene or extra geometry.
 
-Hardware materials now also use `stylizedLighting.ts`, which groups direct diffuse illumination into four authored bands before the normal PBR finish. This changes the shape of light on the geometry itself, so façades, vehicles, people and props have deliberate planes of light instead of the previous continuous grey shading.
+Hardware materials now also use `stylizedLighting.ts`, which groups direct diffuse illumination into five authored bands before the normal PBR finish. This changes the shape of light on the geometry itself, so façades, vehicles, people and props have deliberate planes of light instead of the previous continuous grey shading.
 
 The same pass applies a controlled ten-step tonal palette after grading. Its blend is tier-scaled so High keeps HDR highlights and material texture while compressing the mid-tones into a more authored illustration palette; Medium and Low use lighter blends to preserve readability at reduced render scales.
 
