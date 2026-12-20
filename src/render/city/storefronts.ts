@@ -214,7 +214,9 @@ float sNearK = 0.0;
     }
   }
 }
-diffuseColor.rgb *= sAlb;
+  diffuseColor.rgb *= sAlb;
+  float storefrontWetAngle = 1.0 - abs( dot( normalize( vSNormal ), normalize( cameraPosition - vSWorld ) ) );
+  diffuseColor.rgb += vec3( 0.016, 0.028, 0.07 ) * uRain * ( 0.32 + 0.68 * storefrontWetAngle );
 `;
 
 const STORE_EMISSIVE = /* glsl */ `
@@ -272,7 +274,7 @@ export function createStorefrontMaterial(atlas: StorefrontAtlas, uniforms: Recor
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nflat varying float vSeed;\nvarying vec3 vSWorld;\nvarying vec3 vSNormal;\nuniform sampler2D uIntMap;\nuniform vec4 uSRect[${ATLAS_CELLS}];\nuniform vec4 uSRoom[${ATLAS_CELLS}];\nuniform float uParallax;\n${decl}\n${nightHash}`)
       .replace('#include <map_fragment>', STORE_MAIN)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.08, sGlass);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(roughness, 0.08, sGlass), 0.2, uRain * 0.35);')
       .replace('#include <emissivemap_fragment>', `${STORE_EMISSIVE}\nif (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) ${night}`);
     patchBuildingFog(shader, bu);
   };

@@ -31,7 +31,7 @@ export class CityView {
   readonly entrances = new Map<number, Entrance>();
   /** The design of every shop frontage, by frontKey(building, side, quad). */
   readonly storefronts = new Map<string, ShopFrontage>();
-  readonly nightU: NightUniforms = { occupancy: { value: 0 }, shopOccupancy: { value: 0 }, time: { value: 0 } };
+  readonly nightU: NightUniforms = { occupancy: { value: 0 }, shopOccupancy: { value: 0 }, time: { value: 0 }, rain: { value: 0 } };
   /** Tier switches of the building shading (uniforms: no program changes). */
   readonly buildingU: BuildingUniforms = { parallax: { value: 1 }, skyline: { value: 1 } };
   readonly visibility = new StaticVisibility();
@@ -127,11 +127,12 @@ export class CityView {
   }
 
   /** Night factor 0..1, the time of day in hours (lit windows and shops) and the render time in seconds (TV flicker). */
-  update(night: number, hours: number, time: number): void {
+  update(night: number, hours: number, time: number, rain = 0): void {
     this.nightU.occupancy.value = occupancy(hours);
     this.nightU.shopOccupancy.value = shopOccupancy(hours);
     // Wrapped daily: float precision stays fine for the flicker, and it jumps once a day at most.
     this.nightU.time.value = time % 86400;
+    this.nightU.rain.value = Math.max(0, Math.min(1, rain));
     this.ground.update(time, this.world.layout.bounds.beachStartX);
     for (const m of this.materials.facades.values()) m.emissiveIntensity = night * 1.4;
     if (this.materials.storefront) this.materials.storefront.emissiveIntensity = night * 2.8;

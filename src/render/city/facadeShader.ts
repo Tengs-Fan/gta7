@@ -134,6 +134,7 @@ uniform float uGlassScale;
 uniform float uParallax;
 uniform float uOccupancy;
 uniform float uTime;
+uniform float uRain;
 uniform float uStyleOcc;
 uniform float uFloorShare;
 uniform vec4 uTop;
@@ -408,6 +409,10 @@ vec2 fCell;
     fEm = mix(fEm, eNear, nearK);
   }
   diffuseColor.rgb *= fAlb;
+  // Rain puts a cool, low-energy reflection on oblique facade planes. The angle term keeps front-lit walls stable while
+  // glass edges and side walls catch the same city-blue sheen as the wet street below.
+  float facadeWetAngle = 1.0 - abs( dot( normalize( vFNormal ), normalize( cameraPosition - vFWorld ) ) );
+  diffuseColor.rgb += vec3( 0.012, 0.022, 0.052 ) * uRain * ( 0.28 + 0.72 * facadeWetAngle );
 }`;
 
 /**
@@ -489,6 +494,7 @@ export function facadeMaps(style: FacadeStyle): FacadeMaps {
 export interface FacadeMaterialUniforms {
   occupancy: { value: number };
   time: { value: number };
+  rain?: { value: number };
 }
 
 const linear = (hex: number): THREE.Color => new THREE.Color(hex);
@@ -531,6 +537,7 @@ export function createFacadeMaterial(style: FacadeStyle, seed: number, night: Fa
     uParallax: bu.parallax,
     uOccupancy: night.occupancy,
     uTime: night.time,
+    uRain: night.rain ?? { value: 0 },
     uStyleOcc: { value: sn.occ },
     uFloorShare: { value: sn.floors },
     uTop: { value: new THREE.Vector4(top.headroom, top.minH > 0 ? 1 : 0, top.sill, top.minH) },
@@ -547,7 +554,7 @@ export function createFacadeMaterial(style: FacadeStyle, seed: number, night: Fa
       .replace('#include <common>', '#include <common>\nflat varying float vSeed;')
       .replace('void main() {', `${FACADE_PARS}\nvoid main() {`)
       .replace('#include <map_fragment>', FACADE_MAIN)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fRough;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(fRough, 0.22, uRain * 0.35);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = fMetal;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(fNW, 0.0)).xyz);')
       .replace('#include <emissivemap_fragment>', FACADE_NIGHT)

@@ -17,6 +17,7 @@ export interface NightUniforms {
   occupancy: { value: number };
   shopOccupancy: { value: number };
   time: { value: number };
+  rain: { value: number };
 }
 
 /** The drawn main door of a building: the wall it is in and its centre at the foot of that wall. */

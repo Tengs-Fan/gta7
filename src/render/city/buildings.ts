@@ -362,7 +362,7 @@ export function buildBuildings(view: CityView): void {
   withBuildingFog(roofMat, 'gta7-roof', bu);
   view.add(roofs.build(), roofMat, { shadow: true, name: 'roofs' });
 
-  const frontMat = createStorefrontMaterial(atlas, { uOccupancy: nu.occupancy, uShopOcc: nu.shopOccupancy }, FRONT_FRAG_MAIN, NIGHT_HASH, bu);
+  const frontMat = createStorefrontMaterial(atlas, { uOccupancy: nu.occupancy, uShopOcc: nu.shopOccupancy, uRain: nu.rain }, FRONT_FRAG_MAIN, NIGHT_HASH, bu);
   view.materials.storefront = frontMat;
   view.add(front.build(), frontMat, { shadow: true, name: 'storefronts' });
   const decorMat = withBuildingFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide }), DECOR_PROGRAM, bu);
