@@ -119,6 +119,8 @@ It takes ten samples along each streak on High and five on Medium (ten cost the 
 
 The refreshed visual style adds an image-space silhouette pass after sharpening. It samples the resolved luminance breaks and darkens only strong edges, giving the low-poly city a deliberate graphic outline across imported vehicles, procedural geometry and characters without a second outline scene or extra geometry.
 
+The same pass applies a controlled ten-step tonal palette after grading. Its blend is tier-scaled so High keeps HDR highlights and material texture while compressing the mid-tones into a more authored illustration palette; Medium and Low use lighter blends to preserve readability at reduced render scales.
+
 The finish pass also applies a restrained cinematic lens response on every hardware tier. `setLens` drives three uniform-only controls from quality, rain, storm and vehicle speed. A small red/blue edge separation suggests real glass without outlining the scene, a bounded four-tap unsharp mask restores detail lost to render scale and FXAA, and animated film grain breaks up flat gradients (strongest in storms). The effect is near zero at the centre of the frame and never changes shader programs while playing.
 
 What reaches the bloom is capped at `BLOOM_CEIL` (6, scene-linear, hue kept; `capBloom` patches `UnrealBloomPass`'s high-pass shader and throws if three's shader no longer has the line).

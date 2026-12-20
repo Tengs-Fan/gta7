@@ -46,6 +46,7 @@ const GRADE = /* glsl */ `
 		uniform float uSharpen;
 		uniform float uTime;
 		uniform float uOutline;
+		uniform float uPalette;
 
 		const vec3 LUMA = vec3( 0.2126, 0.7152, 0.0722 );
 
@@ -125,6 +126,12 @@ const GRADE = /* glsl */ `
 			return mix( c, c * vec3( 0.42, 0.45, 0.5 ), mask );
 		}
 
+		vec3 Palette( vec3 c ) {
+			if ( uPalette < 0.0001 ) return c;
+			vec3 poster = floor( max( c, 0.0 ) * 9.0 + 0.5 ) / 9.0;
+			return mix( c, poster, uPalette );
+		}
+
 		void main() {
 			vec4 col;
 			if ( uFxaa > 0.5 ) col = ApplyFXAA( tDiffuse, resolution.xy, vUv );
@@ -138,6 +145,7 @@ const GRADE = /* glsl */ `
 				col.rgb *= 1.0 + noise * uGrain;
 			}
 			if ( uGrade > 0.5 ) col.rgb = Grade( col.rgb, vUv );
+			col.rgb = Palette( col.rgb );
 			gl_FragColor = col;
 		}`;
 
@@ -185,6 +193,7 @@ export class FinishPass extends Pass {
         uSharpen: { value: 0 },
         uTime: { value: 0 },
         uOutline: { value: 0 },
+        uPalette: { value: 0 },
       },
       vertexShader: FXAAShader.vertexShader,
       fragmentShader: finishFragmentShader,
@@ -231,6 +240,11 @@ export class FinishPass extends Pass {
   /** Strength of the image-space silhouette pass used by the refreshed visual style. */
   setOutline(strength: number): void {
     this.material.uniforms.uOutline!.value = Math.min(1, Math.max(0, strength));
+  }
+
+  /** Amount of controlled tonal posterisation for the refreshed graphic palette. */
+  setPalette(strength: number): void {
+    this.material.uniforms.uPalette!.value = Math.min(1, Math.max(0, strength));
   }
 
   /** How many samples the rush of speed takes along each streak (see Rush in the shader). */
