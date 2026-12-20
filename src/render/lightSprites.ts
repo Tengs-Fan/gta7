@@ -793,7 +793,12 @@ export class LampHaze {
     const u = this.material.uniforms;
     u.uSize!.value = size;
     u.uPixelsPerMetre!.value = pixelsPerMetre;
-    (u.uColor!.value as THREE.Color).setRGB(HAZE_COLOR[0] * gain, HAZE_COLOR[1] * gain, HAZE_COLOR[2] * gain);
+    const rainCool = 0.28 * Math.max(0, Math.min(1, rain));
+    (u.uColor!.value as THREE.Color).setRGB(
+      ((1 - rainCool) * HAZE_COLOR[0] + rainCool * 0.24) * gain,
+      ((1 - rainCool) * HAZE_COLOR[1] + rainCool * 0.31) * gain,
+      ((1 - rainCool) * HAZE_COLOR[2] + rainCool * 0.48) * gain,
+    );
     if (this.points) this.points.visible = gain > 0.005;
   }
 
