@@ -292,7 +292,7 @@ varying vec3 vColor;
 void main() {
   float s = abs( vUv.x - 0.5 ) * 2.0;
   float t = abs( vUv.y - 0.5 ) * 2.0;
-  float a = ( 1.0 - smoothstep( 0.08, 0.78, s ) ) * ( 1.0 - smoothstep( 0.3, 0.72, t ) );
+  float a = ( 1.0 - smoothstep( 0.16, 0.70, s ) ) * ( 1.0 - smoothstep( 0.18, 0.66, t ) );
   ${FOG_FADE}
   gl_FragColor = vec4( vColor * a, 1.0 );
   #include <tonemapping_fragment>
