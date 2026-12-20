@@ -297,7 +297,10 @@ void main() {
   float along = 1.0 - smoothstep( 0.18, 0.66, t );
   // Wet reflections taper at both ends, with a soft hot centre instead of reading as a solid neon column.
   float ends = pow( max( 0.0, sin( 3.14159265 * vUv.y ) ), 0.7 );
-  float a = across * along * ends;
+  // Water breaks the reflection into uneven bands as the surface ripples. This keeps the decal luminous while removing
+  // the perfectly uniform pillar that a flat additive quad produces in the foreground.
+  float breakup = 0.74 + 0.26 * ( 0.5 + 0.5 * sin( vUv.y * 31.0 + vColor.r * 4.0 + vColor.b * 2.0 ) );
+  float a = across * along * ends * breakup * 0.78;
   ${FOG_FADE}
   gl_FragColor = vec4( vColor * a, 1.0 );
   #include <tonemapping_fragment>
