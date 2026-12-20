@@ -711,7 +711,7 @@ export class LightSprites {
  * HAZE_RAIN_GAIN. It shares the lamp halos' position and on/off attributes (a knocked-over lamp's goes dark with its
  * halo), so it is one static batch, one draw call, on every tier. Depth-tested: a lamp behind a building shows none.
  */
-export const HAZE_SIZE = 2.7;
+export const HAZE_SIZE = 2.1;
 export const HAZE_COLOR: Rgb = [0.34, 0.27, 0.17];
 export const HAZE_RAIN_SIZE = 1.3;
 export const HAZE_RAIN_GAIN = 1.3;
