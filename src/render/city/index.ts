@@ -135,7 +135,7 @@ export class CityView {
     this.nightU.rain.value = Math.max(0, Math.min(1, rain));
     this.ground.update(time, this.world.layout.bounds.beachStartX);
     for (const m of this.materials.facades.values()) m.emissiveIntensity = night * 1.4;
-    if (this.materials.storefront) this.materials.storefront.emissiveIntensity = night * 2.8;
+    if (this.materials.storefront) this.materials.storefront.emissiveIntensity = night * 2.3;
     for (const m of this.materials.signs) m.emissiveIntensity = 0.35 + night * 3.2;
     this.hillSign.update(night);
   }
