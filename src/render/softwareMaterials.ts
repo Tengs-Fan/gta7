@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cloudNoiseTexture } from './textures';
 
 /**
  * Software rasterisers benefit far more from simple surface lighting than from a blurry canvas.
@@ -13,7 +14,16 @@ export class SoftwareMaterials {
     uSoftSun: { value: new THREE.Vector3() }, uSoftUp: { value: new THREE.Vector3() },
     uSoftSunColor: { value: new THREE.Color() }, uSoftSky: { value: new THREE.Color() },
     uSoftGround: { value: new THREE.Color() },
+    uCloudNoise: { value: cloudNoiseTexture() }, uCloudOffset: { value: new THREE.Vector2() }, uCloudShadow: { value: 0 },
   };
+
+  /** Updates the broad, animated cloud shadows used by the LDR fallback renderer. */
+  clouds(cover: number, time: number, wind = { x: 1, z: 0.35 }): void {
+    const k = Math.max(0, Math.min(1, cover));
+    this.light.uCloudShadow.value = k * 0.42;
+    const offset = this.light.uCloudOffset.value as THREE.Vector2;
+    offset.set(time * wind.x * 0.00018, time * wind.z * 0.00018);
+  }
 
   lighting(sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight, fill: THREE.HemisphereLight | null, camera: THREE.Camera): void {
     camera.updateMatrixWorld();
@@ -53,7 +63,11 @@ export class SoftwareMaterials {
         Object.assign(shader.uniforms, this.light);
         shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
           varying vec3 vSoftLight;
-          uniform vec3 uSoftSun, uSoftUp, uSoftSunColor, uSoftSky, uSoftGround;`)
+          varying vec3 vSoftWorld;
+          uniform vec3 uSoftSun, uSoftUp, uSoftSunColor, uSoftSky, uSoftGround;
+          uniform sampler2D uCloudNoise;
+          uniform vec2 uCloudOffset;
+          uniform float uCloudShadow;`)
           .replace('#include <normal_vertex>', `#include <normal_vertex>
             vec3 softN = normalize(transformedNormal);
             float softSun = dot(softN, uSoftSun);
@@ -61,13 +75,20 @@ export class SoftwareMaterials {
               softSun = abs(softSun);
             #endif
             vSoftLight = mix(uSoftGround, uSoftSky, dot(softN, uSoftUp) * 0.5 + 0.5)
-              + uSoftSunColor * max(softSun, 0.0);`);
+              + uSoftSunColor * max(softSun, 0.0);
+            vec4 softWorld = vec4(transformed, 1.0);
+            #ifdef USE_INSTANCING
+              softWorld = instanceMatrix * softWorld;
+            #endif
+            vSoftWorld = (modelMatrix * softWorld).xyz;`)
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vSoftLight;')
+          .replace('#include <common>', '#include <common>\nvarying vec3 vSoftLight;\nvarying vec3 vSoftWorld;\nuniform sampler2D uCloudNoise;\nuniform vec2 uCloudOffset;\nuniform float uCloudShadow;')
           .replace('#include <normal_fragment_begin>', '')
           .replace('#include <normal_fragment_maps>', '')
           .replace('#include <lights_lambert_fragment>', '')
-          .replace('#include <lights_fragment_begin>', 'reflectedLight.directDiffuse = diffuseColor.rgb * vSoftLight;')
+          .replace('#include <lights_fragment_begin>', `float cloud = texture2D( uCloudNoise, fract( vSoftWorld.xz * 0.0025 + uCloudOffset ) ).r;
+            float cloudLight = mix( 1.0, mix( 0.78, 1.0, smoothstep( 0.34, 0.68, cloud ) ), uCloudShadow );
+            reflectedLight.directDiffuse = diffuseColor.rgb * vSoftLight * cloudLight;`)
           .replace('#include <lights_fragment_maps>', '')
           .replace('#include <lights_fragment_end>', '');
         source.onBeforeCompile(shader, renderer);

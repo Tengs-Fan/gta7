@@ -110,6 +110,8 @@ Every hardware tier ends its effects with `FinishPass` (`src/render/finishPass.t
 
 High and Medium keep 4x MSAA from the WebGL context. Low uses FXAA inside the same pass: three's `FXAAShader`, patched to detect edges and blend in a reversible tone-mapped proxy (`c / (1 + max(c))`), so edges against bright lamps are not biased toward the light and HDR values are not clamped. The module throws on load if the patch no longer matches three's shader. Software renderers and GPUs without half-float targets have an LDR output where three allows no effects, so they get neither FXAA nor the grade. Tier switches only change the pass's uniforms (no shader rebuild). `__gta7.setPost({ aa, grade, vignette })` overrides it until the next quality change, and `state().render.post` reports `{ aa, grade, vignette }`.
 
+The software fallback receives animated cloud-shadow modulation in its shared vertex-lit materials. A single tiled noise texture moves with the weather wind and darkens broad portions of streets, roofs, cars and terrain under cloud cover, without adding a draw call or shader variant during play. Clear skies leave the previous lighting unchanged.
+
 On the M4 Pro at 1920x1080 High the perf playtest stayed at 60 fps in all four segments (final frames 5.3–6.8 ms).
 
 The pass also draws the rush of speed (`FinishPass.rush`, `rushAt(speed)`): in the player's car from 90 km/h, full from 205 km/h, the frame streaks towards the point the road runs to, not at all in the tall oval that holds the car and the street ahead and most at the edges.
