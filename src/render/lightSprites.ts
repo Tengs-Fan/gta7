@@ -657,11 +657,14 @@ export class LightSprites {
         const c = Math.max(0.2, cam.y - gy);
         const t = h / (h + c);
         const length = Math.min(9, dist * 0.4, 1 + h * 4);
+        // Near-camera reflections stay narrow so a wet street reads as a surface instead of a stack of neon columns.
+        // Distant lamps can widen back out because their projected footprint is naturally smaller.
+        const width = 0.22 + 0.2 * THREE.MathUtils.smoothstep(8, 40, dist);
         const heading = Math.atan2(dx, dz);
         const mx = x + dx * t;
         const mz = z + dz * t;
         this.q.setFromEuler(this.e.set(0, heading, 0, 'YXZ'));
-        this.m.compose(this.p.set(mx - (Math.sin(heading) * length) / 2, ground(mx, mz) + 0.04, mz - (Math.cos(heading) * length) / 2), this.q, this.s.set(0.42, 1, length));
+        this.m.compose(this.p.set(mx - (Math.sin(heading) * length) / 2, ground(mx, mz) + 0.04, mz - (Math.cos(heading) * length) / 2), this.q, this.s.set(width, 1, length));
         s.setMatrixAt(n, this.m);
         // The camera sees the mirror point (h + c) down over `dist` across, so at that angle off the vertical.
         const fresnel = Math.min(1, waterFresnel((h + c) / Math.hypot(dist, h + c)) / STREAK_FRESNEL);
