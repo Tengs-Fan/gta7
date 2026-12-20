@@ -749,8 +749,8 @@ vec4 clouds(vec3 d) {
     float tap = smoothstep(uCloudT - uCloudW, uCloudT + uCloudW, fbm(q1 + toward, uOctaves));
     lit = clamp(0.62 + (dens - tap) * 1.1 * uLightAmt, 0.0, 1.0);
   }
-  vec3 bright = mix(vec3(1.0), uSunColor, 0.35) * 1.12;
-  vec3 shade = mix(uTop, vec3(0.72, 0.74, 0.78), 0.55) * 0.78;
+  vec3 bright = mix(vec3(1.0), uSunColor, 0.35) * 1.18;
+  vec3 shade = mix(uTop, vec3(0.72, 0.74, 0.78), 0.55) * 0.68;
   // Low sun: undersides and edges take its orange.
   shade = mix(shade, uSunColor * vec3(1.0, 0.6, 0.42) * 0.95, uGolden);
   bright = mix(bright, mix(uSunColor, vec3(1.0, 0.86, 0.7), 0.35) * 1.2, uGolden);
