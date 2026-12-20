@@ -58,7 +58,8 @@ void main() {
   float d = length( toCam );
   vec3 side = cross( dir, toCam );
   side /= max( length( side ), 0.0001 );
-  float w = max( ${STREAK_WIDTH}, d * uPx * 0.75 );
+  float widthJitter = mix( 0.72, 1.28, fract( aSeed.w * 19.31 + aSeed.x * 7.17 ) );
+  float w = max( ${STREAK_WIDTH} * widthJitter, d * uPx * 0.75 );
   q += side * position.x * w;
   float hd = length( p.xz - uCam.xz );
   float top = base.y + BOX.y;
