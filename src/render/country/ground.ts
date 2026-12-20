@@ -68,7 +68,12 @@ export function buildCountryGround(view: CountryView): void {
   const sandUv = { kind: 'world', scale: surfaces.tile('sand') } as const;
   const ground = (x: number, z: number) => world.baseGround(x, z);
   const fog = view.city.buildingU;
-  const grassMat = withTerrainFog(surfaces.patch(surfaces.material('grass'), 'grass'), fog);
+  // County grass sits under much broader sky light than the city lawns. Keep its PBR detail, while
+  // pulling the albedo toward a deeper field green so the open land has shape at noon instead of
+  // clipping into a single fluorescent plane.
+  const countyGrass = surfaces.material('grass');
+  countyGrass.color.multiplyScalar(0.72);
+  const grassMat = withTerrainFog(surfaces.patch(countyGrass, 'grass'), fog);
   const sandMat = withTerrainFog(surfaces.patch(surfaces.material('sand'), 'sand'), fog);
   const b = country.bounds;
   // The beaches and the seabed round the land, short of the causeway's verges.
