@@ -347,6 +347,7 @@ export function buildBuildings(view: CityView): void {
       for (const it of rooftopItems(b)) drawRooftopItem(relief, it);
     }
     if (b.sign) addSign(view, b, b.sign.text, b.sign.color, b.sign.side);
+    else addOrdinaryIdentitySign(view, b);
   }
 
   const nu = view.nightU;
@@ -379,6 +380,19 @@ export function buildBuildings(view: CityView): void {
   reliefMat.roughness = 0.78;
   withBuildingFog(reliefMat, 'gta7-building-trim', bu);
   view.add(relief.build(), reliefMat, { shadow: true, name: 'architectural-trim' });
+}
+
+/** A small share of ordinary downtown blocks carry a tenant sign, so the avenue has recognizable places between landmarks. */
+function addOrdinaryIdentitySign(view: CityView, b: Building): void {
+  if (b.district !== 'downtown' || b.groundSides.length === 0 || b.height < 12) return;
+  if (!['office', 'brick', 'hotel', 'stucco'].includes(b.style)) return;
+  const seed = hashInts(b.id, 0x51a9) / 4294967296;
+  if (seed > 0.24) return;
+  const names = b.style === 'hotel' ? ['MARINA', 'VELA', 'NOVA'] : b.style === 'brick' ? ['CINDER', 'UNION', 'MOTIF'] : ['AZURA', 'NORTH', 'LUMA'];
+  const colors = b.style === 'brick' ? ['#f0b64c', '#e36d45', '#8ed1c2'] : ['#39d9e8', '#f4bd54', '#ff6f9d'];
+  const i = Math.floor((hashInts(b.id, 0x51aa) / 4294967296) * names.length);
+  const side = b.groundSides[Math.floor((hashInts(b.id, 0x51ab) / 4294967296) * b.groundSides.length)]!;
+  addSign(view, b, names[i]!, colors[i]!, side);
 }
 
 /** A small stepped crown on taller ordinary blocks, giving the skyline a designed profile before the loose roof gear. */
