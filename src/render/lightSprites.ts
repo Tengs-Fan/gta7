@@ -83,7 +83,7 @@ export const POOL_WIDTH = 9;
  * night), in three's light units: the ground there gains its albedo / pi times this, as from any other light, so the
  * same headlights add the same light to a dark county road and to lamp-lit asphalt. Warm, so the light is a little yellow.
  */
-export const POOL_LIGHT: Rgb = [12, 10.3, 7.6];
+export const POOL_LIGHT: Rgb = [14.5, 12.2, 8.8];
 /** The colour a painted pool (the software tier's) adds at a `poolShape` of 1, at full strength. */
 export const POOL_PAINT: Rgb = [0.17, 0.15, 0.11];
 /**
@@ -110,7 +110,7 @@ const POOL_BAND = 1.5;
  * the decal's length and dies away from `taper` of it to the far end; the sides fade out from `side` of the half width,
  * which is POOL_WIDTH / 2 at the bumper and `widen` more per metre of d. `peak` scales the sum of the two lobes.
  */
-const POOL_SHAPE = { lobe: 0.22, spread: 0.05, reach: 30, power: 4, rise: 0.12, taper: 0.75, side: 0.6, peak: 0.36, widen: 0.08 };
+const POOL_SHAPE = { lobe: 0.22, spread: 0.05, reach: 30, power: 4, rise: 0.12, taper: 0.75, side: 0.6, peak: 0.42, widen: 0.08 };
 /** The painted pool's decal is as wide as the light is at the far end, where it ends. */
 const POOL_DECAL_WIDTH = POOL_WIDTH + 2 * POOL_SHAPE.widen * (POOL_START + POOL_LENGTH);
 /** The half width (m) of the pool at `d` m ahead of the bumper. */
