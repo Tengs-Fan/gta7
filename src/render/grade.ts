@@ -39,7 +39,8 @@ interface Key {
 /** Night black level (Grade.lift) at full night. */
 export const NIGHT_LIFT = 0.0165;
 
-const NIGHT = { sat: 0.92, contrast: 1.06, tint: [0.95, 0.99, 1.06], vignette: 0.26, splitTone: 0.04, lift: NIGHT_LIFT } as const;
+// Night keeps cool shadow structure while letting sodium lamps and taillights stay warm.
+const NIGHT = { sat: 0.92, contrast: 1.06, tint: [0.95, 0.99, 1.06], vignette: 0.26, splitTone: 0.07, lift: NIGHT_LIFT } as const;
 // The day is graded like a postcard of the coast it is set on: fuller colour, a firmer curve, sunlit faces a little
 // warm against shadows a little cool. Ungraded (it was all but neutral) the city read as a model of itself.
 const DAY = { sat: 1.12, contrast: 1.08, tint: [1.02, 1, 0.975], vignette: 0.12, splitTone: 0.05, lift: 0 } as const;
