@@ -42,8 +42,8 @@ interface PbrSpec {
  */
 export const ASPHALT_AO = 0.1;
 export const PBR_SURFACES: Readonly<Partial<Record<GroundDetail, PbrSpec>>> = {
-  road: { set: 'worn_asphalt', tile: 4, tint: [0.76, 1.12, 1.65], normalScale: 1, ao: ASPHALT_AO },
-  lot: { set: 'worn_asphalt', tile: 4, tint: [0.76, 1.12, 1.65], normalScale: 1, ao: ASPHALT_AO },
+  road: { set: 'worn_asphalt', tile: 4, tint: [0.9, 1.0, 1.12], normalScale: 1, ao: ASPHALT_AO },
+  lot: { set: 'worn_asphalt', tile: 4, tint: [0.9, 1.0, 1.12], normalScale: 1, ao: ASPHALT_AO },
   grass: { set: 'leafy_grass', tile: 3, tint: [0.52, 1.02, 0.56], normalScale: 1 },
   sand: { set: 'coast_sand_01', tile: 4, tint: [2.02, 2.10, 2.24], normalScale: 0.8 },
 };
