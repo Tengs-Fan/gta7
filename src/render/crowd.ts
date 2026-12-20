@@ -527,10 +527,14 @@ export class CrowdView {
             fadeNearLens(shader);
             if (shaped) shapeByInstance(shader);
             if (paint) paintShader(shader, paint.glsl, paint.masked);
+            crowdRim(shader);
           }
-        : fadeNearLens;
+        : (shader) => {
+            fadeNearLens(shader);
+            crowdRim(shader);
+          };
       // Three keys a program on the text of onBeforeCompile, which is one closure for every painted part.
-      if (paint) m.customProgramCacheKey = () => `crowd-paint:${paint.name}:${shaped}`;
+      m.customProgramCacheKey = () => paint ? `crowd-paint:${paint.name}:${shaped}:${CROWD_RIM_PROGRAM}` : CROWD_RIM_PROGRAM;
       if (paint?.name === 'hand') {
         m.side = THREE.DoubleSide;
         const base = m.onBeforeCompile;
@@ -1619,4 +1623,17 @@ export class CrowdView {
     const kick = this.kickOf(c);
     this.put(this.weaponPart(gun), this.weaponMatrix(w, kick * gunKick(gun), pts.grip, KICK_BACK * kick), 0xffffff);
   }
+}
+const CROWD_RIM_PROGRAM = 'gta7-crowd-rim-v1';
+
+function crowdRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <output_fragment>',
+    `{
+  float gta7CrowdFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+  float gta7CrowdRim = pow( 1.0 - clamp( gta7CrowdFacing, 0.0, 1.0 ), 3.0 );
+  outgoingLight += vec3( 0.028, 0.072, 0.14 ) * gta7CrowdRim;
+}
+#include <output_fragment>`,
+  );
 }
