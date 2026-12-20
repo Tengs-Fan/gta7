@@ -571,6 +571,8 @@ function haloMaterial(map: THREE.Texture | null, size: number, occluder: Occlude
   const mat = new THREE.PointsMaterial({ size, map, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
   const span = { value: new THREE.Vector2(OCCLUDER_AXIS.signal.from, OCCLUDER_AXIS.signal.to) };
   mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aLampTint;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= aLampTint;');
     shader.vertexShader = shader.vertexShader.replace(
       '#include <fog_vertex>',
       `#include <fog_vertex>
@@ -1343,6 +1345,13 @@ export class PropsView {
     const haloGeo = new THREE.BufferGeometry();
     haloGeo.setAttribute('position', new THREE.BufferAttribute(haloPos, 3));
     haloGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(lamps.length * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage));
+    const lampTints = new Float32Array(lamps.length * 3);
+    const tint = new THREE.Color();
+    lamps.forEach((pi, k) => {
+      lampTint(this.world.layout.props[pi]!, tint);
+      lampTints.set([tint.r, tint.g, tint.b], k * 3);
+    });
+    haloGeo.setAttribute('aLampTint', new THREE.BufferAttribute(lampTints, 3));
     const halos = new THREE.Points(haloGeo, haloMaterial(null, LAMP_HALO));
     halos.name = 'lampHalos';
     halos.visible = false;
@@ -1436,6 +1445,7 @@ export class PropsView {
     const haloGeo = new THREE.BufferGeometry();
     haloGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(halos), 3));
     haloGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(halos.length), 3).setUsage(THREE.DynamicDrawUsage));
+    haloGeo.setAttribute('aLampTint', new THREE.BufferAttribute(new Float32Array(halos.length).fill(1), 3));
     haloGeo.setAttribute('aFacing', new THREE.BufferAttribute(new Float32Array(facing), 3));
     haloGeo.setAttribute('aFoot', new THREE.BufferAttribute(new Float32Array(feet), 3));
     const glow = new THREE.Points(haloGeo, haloMaterial(signalGlowTexture(atlas), SIGNAL_HALO, this.occUniforms));
@@ -1594,6 +1604,7 @@ export class PropsView {
     const haloGeo = new THREE.BufferGeometry();
     haloGeo.setAttribute('position', new THREE.BufferAttribute(haloPos, 3));
     haloGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(FERRIS_LIGHTS * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    haloGeo.setAttribute('aLampTint', new THREE.BufferAttribute(new Float32Array(FERRIS_LIGHTS * 3).fill(1), 3));
     const halos = new THREE.Points(haloGeo, haloMaterial(null, FERRIS_HALO));
     halos.name = 'ferrisHalos';
     wheel.add(halos);
