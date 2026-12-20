@@ -85,6 +85,7 @@ export function gradeAt(hours: number, weather: Readonly<GradeWeather> = CLEAR_W
   g.vignette = lerp(a.vignette, b.vignette, t) + 0.05 * rain + 0.03 * storm;
   g.splitTone = lerp(a.splitTone, b.splitTone, t);
   // A cloud deck lit by the city is already brighter than a clear night sky: a little less lift under it.
-  g.lift = lerp(a.lift, b.lift, t) * (1 - 0.1 * cloud);
+  // Rain fills the air with a cool city glow. Lift the road just enough to retain wet texture and lane detail without flattening the night.
+  g.lift = lerp(a.lift, b.lift, t) * (1 - 0.1 * cloud) + 0.0035 * rain;
   return g;
 }
