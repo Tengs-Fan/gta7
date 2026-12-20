@@ -193,6 +193,20 @@ export const FOLIAGE_COVERAGE = /* glsl */ `
 }
 #endif`;
 
+const FOLIAGE_RIM_PROGRAM = 'gta7-foliage-rim-v1';
+
+function foliageRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <output_fragment>',
+    `{
+  float gta7LeafFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+  float gta7LeafRim = pow( 1.0 - clamp( gta7LeafFacing, 0.0, 1.0 ), 2.2 );
+  outgoingLight += vec3( 0.018, 0.045, 0.028 ) * gta7LeafRim;
+}
+#include <output_fragment>`,
+  );
+}
+
 /** The wind every foliage material shares (wind.ts), and where one material's foliage hangs from. */
 export interface WindUniforms {
   uWindTime: { value: number };
@@ -1047,7 +1061,12 @@ export class PropsView {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: broadleafTexture(), alphaTest: 0.5, roughness: 0.86 });
       m.name = name;
       fadeNearCamera(m, { shared: this.windUniforms, pivot: new THREE.Vector4(0, 0, 0, 0) });
-      m.customProgramCacheKey = () => 'gta7-foliage-leaves';
+      const fade = m.onBeforeCompile;
+      m.onBeforeCompile = (shader, renderer) => {
+        fade.call(m, shader, renderer);
+        foliageRim(shader);
+      };
+      m.customProgramCacheKey = () => FOLIAGE_RIM_PROGRAM;
       return m;
     };
     const tint = new THREE.Color();
