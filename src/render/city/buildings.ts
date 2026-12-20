@@ -388,7 +388,7 @@ function addOrdinaryIdentitySign(view: CityView, b: Building): void {
   if (b.district !== 'downtown' || b.groundSides.length === 0 || b.height < 12) return;
   if (!['office', 'brick', 'hotel', 'stucco'].includes(b.style)) return;
   const seed = hashInts(b.id, 0x51a9) / 4294967296;
-  if (seed > 0.24) return;
+  if (seed > 0.42) return;
   const names = b.style === 'hotel' ? ['MARINA', 'VELA', 'NOVA'] : b.style === 'brick' ? ['CINDER', 'UNION', 'MOTIF'] : ['AZURA', 'NORTH', 'LUMA'];
   const colors = b.style === 'brick' ? ['#f0b64c', '#e36d45', '#8ed1c2'] : ['#39d9e8', '#f4bd54', '#ff6f9d'];
   const i = Math.floor((hashInts(b.id, 0x51aa) / 4294967296) * names.length);
