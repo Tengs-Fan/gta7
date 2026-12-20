@@ -86,6 +86,8 @@ describe('FinishPass', () => {
     expect(u.uGrain!.value).toBe(0);
     expect(u.uSharpen!.value).toBeCloseTo(0.35, 8);
     expect(u.uTime!.value).toBe(12.5);
+    pass.setRain(0.8);
+    expect(u.uRain!.value).toBe(0.8);
     pass.setLens(0.2, 0.1, 4, Number.NaN);
     expect(u.uLens!.value).toBeCloseTo(0.2, 8);
     expect(u.uGrain!.value).toBeCloseTo(0.1, 8);

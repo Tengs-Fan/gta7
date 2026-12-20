@@ -45,6 +45,7 @@ const GRADE = /* glsl */ `
 		uniform float uGrain;
 		uniform float uSharpen;
 		uniform float uTime;
+		uniform float uRain;
 		uniform float uOutline;
 		uniform float uPalette;
 
@@ -94,6 +95,30 @@ const GRADE = /* glsl */ `
 			return vec3( sampleR.r, c.g, sampleB.b );
 		}
 
+		// Sparse droplets on the camera glass. The drops drift slowly and only refract a small area, so the
+		// world rain remains the primary motion cue and the image never turns into a uniform fogged filter.
+		vec3 RainLens( vec3 c, vec2 uv ) {
+			if ( uRain < 0.001 ) return c;
+			float mask = 0.0;
+			float band = floor( uTime * 0.18 );
+			for ( int i = 0; i < 8; i ++ ) {
+				float fi = float( i );
+				vec2 p = fract( vec2(
+					sin( fi * 17.13 + band * 3.71 ) * 43758.5453,
+					sin( fi * 29.47 + band * 5.19 ) * 24634.6345
+				) );
+				p.y = fract( p.y - uTime * ( 0.008 + 0.003 * fract( fi * 0.37 ) ) );
+				vec2 q = ( uv - p ) * vec2( 1.0, 1.65 );
+				float d2 = dot( q, q );
+				mask = max( mask, 1.0 - smoothstep( 0.00003, 0.00048, d2 ) );
+			}
+			if ( mask < 0.001 ) return c;
+			vec2 q = uv - 0.5;
+			vec2 offset = normalize( q + vec2( 1e-4, -1e-4 ) ) * mask * 0.0025;
+			vec3 refracted = texture( tDiffuse, uv + offset ).rgb;
+			return mix( c, mix( c, refracted * vec3( 0.92, 0.97, 1.08 ), 0.55 ), mask * uRain * 0.22 );
+		}
+
 		// Four-tap unsharp masking is deliberately bounded. It restores detail lost to the render
 		// scale and FXAA while leaving bright bloom and silhouettes soft.
 		vec3 Sharpen( vec3 c, vec2 uv ) {
@@ -138,6 +163,7 @@ const GRADE = /* glsl */ `
 			else col = texture( tDiffuse, vUv );
 			if ( uRush > 0.004 ) col.rgb = Rush( col.rgb, vUv );
 			col.rgb = Lens( col.rgb, vUv );
+			col.rgb = RainLens( col.rgb, vUv );
 			col.rgb = Sharpen( col.rgb, vUv );
 			col.rgb = Outline( col.rgb, vUv );
 			if ( uGrain > 0.0001 ) {
@@ -192,6 +218,7 @@ export class FinishPass extends Pass {
         uGrain: { value: 0 },
         uSharpen: { value: 0 },
         uTime: { value: 0 },
+        uRain: { value: 0 },
         uOutline: { value: 0 },
         uPalette: { value: 0 },
       },
@@ -235,6 +262,11 @@ export class FinishPass extends Pass {
     u.uGrain!.value = Math.min(1, Math.max(0, grain));
     u.uSharpen!.value = Math.min(1, Math.max(0, sharpen));
     u.uTime!.value = Number.isFinite(time) ? time : 0;
+  }
+
+  /** Wet camera glass response, driven by the current rain intensity. */
+  setRain(rain: number): void {
+    this.material.uniforms.uRain!.value = Math.min(1, Math.max(0, rain));
   }
 
   /** Strength of the image-space silhouette pass used by the refreshed visual style. */

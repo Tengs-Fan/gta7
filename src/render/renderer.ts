@@ -1295,6 +1295,7 @@ export class GameRenderer {
       const grain = (this.quality === 'high' ? 0.018 : this.quality === 'medium' ? 0.012 : 0.008) + storm * 0.008;
       const sharpen = this.quality === 'high' ? 0.2 : this.quality === 'medium' ? 0.14 : 0.1;
       this.finish.setLens(lens, grain, sharpen, this.time);
+      this.finish.setRain(rain);
       // The refreshed art direction uses a visible silhouette language. Keep it strongest on
       // High where the source image has enough pixels, while retaining a cheaper version below.
       this.finish.setOutline(this.quality === 'high' ? 0.7 : this.quality === 'medium' ? 0.52 : 0.34);
