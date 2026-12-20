@@ -87,7 +87,9 @@ export class SoftwareMaterials {
             #ifdef DOUBLE_SIDED
               softSun = abs(softSun);
             #endif
-            vec4 softWorld = vec4(transformed, 1.0);
+            // normal_vertex runs before three declares transformed, so use the source
+            // position here. This keeps the software shader valid on SwiftShader and LDR GPUs.
+            vec4 softWorld = vec4(position, 1.0);
             #ifdef USE_INSTANCING
               softWorld = instanceMatrix * softWorld;
             #endif
