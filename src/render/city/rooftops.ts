@@ -40,10 +40,10 @@ export function storeys(b: Building): number {
 }
 
 const KIND_WEIGHTS: Record<string, Array<[RooftopKind, number]>> = {
-  tower: [['hvac', 4], ['stair', 2], ['vent', 2], ['antenna', 1], ['tank', 1], ['billboard', 1]],
-  brick: [['tank', 3], ['stair', 2], ['vent', 2], ['hvac', 2], ['billboard', 1]],
-  homey: [['garden', 3], ['hvac', 2], ['tank', 2], ['vent', 1], ['stair', 1], ['billboard', 1]],
-  industrial: [['vent', 3], ['hvac', 3], ['tank', 1], ['billboard', 1]],
+  tower: [['hvac', 4], ['stair', 2], ['vent', 2], ['antenna', 1], ['tank', 1], ['billboard', 3]],
+  brick: [['tank', 3], ['stair', 2], ['vent', 2], ['hvac', 2], ['billboard', 2]],
+  homey: [['garden', 3], ['hvac', 2], ['tank', 2], ['vent', 1], ['stair', 1], ['billboard', 2]],
+  industrial: [['vent', 3], ['hvac', 3], ['tank', 1], ['billboard', 2]],
 };
 
 function family(b: Building): keyof typeof KIND_WEIGHTS {
@@ -295,7 +295,7 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
     }
     case 'billboard': {
       // A back-lit advertising panel gives low and mid-rise roofs a human scale landmark from long streets.
-      const panel = [0.86 + s * 0.08, 0.58 + s * 0.08, 0.34 + s * 0.08] as RGB;
+      const panel = s < 0.33 ? [0.16, 0.62 + s * 0.18, 0.72] as RGB : s < 0.66 ? [0.86, 0.34 + s * 0.18, 0.22] as RGB : [0.72, 0.36, 0.82] as RGB;
       const frame = [0.12, 0.14, 0.16] as RGB;
       boxC(g, cx - w * 0.48, y, cz - 0.1, cx - w * 0.38, it.y1, cz + 0.1, frame);
       boxC(g, cx + w * 0.38, y, cz - 0.1, cx + w * 0.48, it.y1, cz + 0.1, frame);
