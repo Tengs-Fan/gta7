@@ -759,8 +759,10 @@ vec4 clouds(vec3 d) {
   shade = mix(shade, vec3(0.4, 0.42, 0.46), uOvercast) * (1.0 - 1.2 * uStormDark);
   // Night: dim moonlit tops; low clouds catch the city's glow from below.
   vec3 glowLit = max(uGlow + 0.5 * uCityGlow, vec3(0.0)) * exp(-d.y * 5.0);
-  bright = mix(bright, vec3(0.04, 0.044, 0.058) + glowLit * 0.6, uNight);
-  shade = mix(shade, vec3(0.02, 0.021, 0.028) + glowLit * 0.9, uNight);
+  // Keep storm clouds in the moonlit blue palette. The old near-neutral values turned the rain deck muddy after
+  // tone mapping, which made the skyline and the wet street feel disconnected from the night sky.
+  bright = mix(bright, vec3(0.032, 0.052, 0.11) + glowLit * 0.6, uNight);
+  shade = mix(shade, vec3(0.012, 0.022, 0.055) + glowLit * 0.9, uNight);
   vec3 col = mix(shade, bright, lit);
   // An overcast night: the deck takes the city's light from below, a little brighter than the sky behind it.
   vec3 under = mix(uHorizon + uGlow, uTop, pow(clamp(d.y, 0.0, 1.0), 0.55)) * 1.15 + glowLit * 0.5;
