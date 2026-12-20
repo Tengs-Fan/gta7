@@ -497,7 +497,7 @@ export const LAMP_HEAD = { y: 6.3, reach: 1.55 } as const;
 export const LAMP_LIGHT = { color: 0xffd09a, intensity: 55, angle: 1.12, penumbra: 0.75 } as const;
 /** The light pool under a lamp: LAMP_POOL m across, at full night LAMP_POOL_GAIN of LAMP_LIGHT's colour at its centre. */
 export const LAMP_POOL = 18;
-const LAMP_POOL_GAIN = 0.21;
+const LAMP_POOL_GAIN = 0.17;
 
 /**
  * The lamp's light on flat ground `r` m from straight under its head, 1 there: from a point LAMP_HEAD.y up, falling as the
