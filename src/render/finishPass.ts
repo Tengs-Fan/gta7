@@ -41,6 +41,10 @@ const GRADE = /* glsl */ `
 		uniform float uLift;
 		uniform float uRush;
 		uniform int uRushTaps;
+		uniform float uLens;
+		uniform float uGrain;
+		uniform float uSharpen;
+		uniform float uTime;
 
 		const vec3 LUMA = vec3( 0.2126, 0.7152, 0.0722 );
 
@@ -75,11 +79,47 @@ const GRADE = /* glsl */ `
 			return sum / ( taps + 1.0 );
 		}
 
+		// A tiny lens response keeps the image crisp at the edge of the frame without turning the
+		// stylised world into a game of coloured outlines. The centre channel stays anchored while
+		// red and blue drift in opposite directions only in the outer third of the lens.
+		vec3 Lens( vec3 c, vec2 uv ) {
+			if ( uLens < 0.0001 ) return c;
+			vec2 q = uv - 0.5;
+			float edge = smoothstep( 0.18, 0.72, dot( q, q ) * 2.0 );
+			vec2 offset = q * edge * uLens * 0.0035;
+			vec3 sampleR = texture( tDiffuse, uv + offset ).rgb;
+			vec3 sampleB = texture( tDiffuse, uv - offset ).rgb;
+			return vec3( sampleR.r, c.g, sampleB.b );
+		}
+
+		// Four-tap unsharp masking is deliberately bounded. It restores detail lost to the render
+		// scale and FXAA while leaving bright bloom and silhouettes soft.
+		vec3 Sharpen( vec3 c, vec2 uv ) {
+			if ( uSharpen < 0.0001 ) return c;
+			vec2 px = resolution;
+			vec3 neighbours = texture( tDiffuse, uv + vec2( px.x, 0.0 ) ).rgb;
+			neighbours += texture( tDiffuse, uv - vec2( px.x, 0.0 ) ).rgb;
+			neighbours += texture( tDiffuse, uv + vec2( 0.0, px.y ) ).rgb;
+			neighbours += texture( tDiffuse, uv - vec2( 0.0, px.y ) ).rgb;
+			return max( c + ( c - neighbours * 0.25 ) * uSharpen, 0.0 );
+		}
+
+		float FilmNoise( vec2 p ) {
+			p += vec2( uTime * 17.0, uTime * 11.0 );
+			return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+		}
+
 		void main() {
 			vec4 col;
 			if ( uFxaa > 0.5 ) col = ApplyFXAA( tDiffuse, resolution.xy, vUv );
 			else col = texture( tDiffuse, vUv );
 			if ( uRush > 0.004 ) col.rgb = Rush( col.rgb, vUv );
+			col.rgb = Lens( col.rgb, vUv );
+			col.rgb = Sharpen( col.rgb, vUv );
+			if ( uGrain > 0.0001 ) {
+				float noise = FilmNoise( gl_FragCoord.xy ) - 0.5;
+				col.rgb *= 1.0 + noise * uGrain;
+			}
 			if ( uGrade > 0.5 ) col.rgb = Grade( col.rgb, vUv );
 			gl_FragColor = col;
 		}`;
@@ -123,6 +163,10 @@ export class FinishPass extends Pass {
         uLift: { value: 0 },
         uRush: { value: 0 },
         uRushTaps: { value: 10 },
+        uLens: { value: 0 },
+        uGrain: { value: 0 },
+        uSharpen: { value: 0 },
+        uTime: { value: 0 },
       },
       vertexShader: FXAAShader.vertexShader,
       fragmentShader: finishFragmentShader,
@@ -155,6 +199,15 @@ export class FinishPass extends Pass {
 
   set rush(k: number) {
     this.material.uniforms.uRush!.value = Math.min(1, Math.max(0, k));
+  }
+
+  /** Edge lens separation, film grain and unsharp mask, all kept in restrained 0..1 ranges. */
+  setLens(lens: number, grain: number, sharpen: number, time = 0): void {
+    const u = this.material.uniforms;
+    u.uLens!.value = Math.min(1, Math.max(0, lens));
+    u.uGrain!.value = Math.min(1, Math.max(0, grain));
+    u.uSharpen!.value = Math.min(1, Math.max(0, sharpen));
+    u.uTime!.value = Number.isFinite(time) ? time : 0;
   }
 
   /** How many samples the rush of speed takes along each streak (see Rush in the shader). */

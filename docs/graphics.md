@@ -115,6 +115,8 @@ On the M4 Pro at 1920x1080 High the perf playtest stayed at 60 fps in all four s
 The pass also draws the rush of speed (`FinishPass.rush`, `rushAt(speed)`): in the player's car from 90 km/h, full from 205 km/h, the frame streaks towards the point the road runs to, not at all in the tall oval that holds the car and the street ahead and most at the edges.
 It takes ten samples along each streak on High and five on Medium (ten cost the Radeon iGPU 3 fps), started at a per-pixel offset so their spacing shows as grain; there is none on Low, nor with Camera shake off.
 
+The finish pass also applies a restrained cinematic lens response on every hardware tier. `setLens` drives three uniform-only controls from quality, rain, storm and vehicle speed. A small red/blue edge separation suggests real glass without outlining the scene, a bounded four-tap unsharp mask restores detail lost to render scale and FXAA, and animated film grain breaks up flat gradients (strongest in storms). The effect is near zero at the centre of the frame and never changes shader programs while playing.
+
 What reaches the bloom is capped at `BLOOM_CEIL` (6, scene-linear, hue kept; `capBloom` patches `UnrealBloomPass`'s high-pass shader and throws if three's shader no longer has the line).
 The sun's highlight on a car's clearcoat is a few pixels dozens of times brighter than anything else in the frame, and uncapped it bloomed into a white blob that hid the car.
 

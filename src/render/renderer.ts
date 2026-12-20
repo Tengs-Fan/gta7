@@ -1280,6 +1280,14 @@ export class GameRenderer {
       // The rush of speed in the player's car (not on Low, whose finish pass stays one tap, nor with camera shake off).
       const rush = car && this.quality !== 'low' && this.cameraCtl.mode === 'play' && this.cameraCtl.shakeEnabled ? rushAt(car.speed) : 0;
       this.finish.rush = dt > 0 ? damp(this.finish.rush, rush, 4, dt) : this.finish.rush;
+      // The final lens pass is strongest where the image has the most motion or moisture. It stays
+      // deliberately restrained at rest, so the colour separation reads as glass rather than an effect.
+      const rain = weather?.rain ?? 0;
+      const storm = weather?.storm ?? 0;
+      const lens = (this.quality === 'high' ? 0.45 : this.quality === 'medium' ? 0.28 : 0.16) + rush * 0.55 + rain * 0.12;
+      const grain = (this.quality === 'high' ? 0.018 : this.quality === 'medium' ? 0.012 : 0.008) + storm * 0.008;
+      const sharpen = this.quality === 'high' ? 0.2 : this.quality === 'medium' ? 0.14 : 0.1;
+      this.finish.setLens(lens, grain, sharpen, this.time);
     }
     this.contactShadows?.track(dt);
     // The batches draw the vehicles' part meshes: no pass need walk them or update their matrices.
