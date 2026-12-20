@@ -486,7 +486,7 @@ const FERRIS_HALO_I = 0.9;
  * edge-on, 1-2 px tall at 30 m, so a glow that hung on the bloom pass catching it switched on and off as the camera moved.
  * The bulb (see update) and its halo together stay under the bloom threshold (2.6), so bloom no longer toggles on a lamp.
  */
-const LAMP_HALO = 1.35;
+const LAMP_HALO = 1.05;
 /**
  * A street lamp's luminaire in the prop's frame (before its scale): the underside of its lens `y` m up, `reach` m out
  * along the arm (local +z). The halo, the light pool and StreetLighting's spot all hang off this point.
