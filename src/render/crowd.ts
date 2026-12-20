@@ -1637,7 +1637,7 @@ function crowdRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
   // Keep the graphic silhouette present in wet night streets even when a character's back
   // receives almost no direct key light. The lift stays cool and small, while the edge still
   // carries the stronger blue rim.
-  outgoingLight += vec3( 0.032, 0.068, 0.13 ) + vec3( 0.08, 0.20, 0.42 ) * gta7CrowdRim;
+  outgoingLight += vec3( 0.045, 0.09, 0.17 ) + vec3( 0.10, 0.25, 0.52 ) * gta7CrowdRim;
 }
 #include <output_fragment>`,
   );
