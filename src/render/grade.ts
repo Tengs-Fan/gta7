@@ -54,7 +54,7 @@ const KEYS: readonly Key[] = [
   { h: 6, sat: 1.04, contrast: 1.03, tint: [1.03, 1.01, 0.95], vignette: 0.18, splitTone: 0.03, lift: 0.002 },
   { h: 9, ...DAY },
   { h: 16, ...DAY },
-  { h: 18.4, sat: 0.98, contrast: 1.04, tint: [0.97, 1.08, 0.91], vignette: 0.15, splitTone: 0.02, lift: 0 },
+  { h: 18.4, sat: 0.98, contrast: 1.04, tint: [0.97, 1.08, 0.91], vignette: 0.15, splitTone: 0.02, lift: 0.0015 },
   { h: 19, sat: 0.94 + 0.04 / 3, contrast: 1.05 - 0.01 / 3, tint: [0.945, 1.105, 0.935], vignette: 0.19 - 0.04 / 3, splitTone: 0.03 - 0.01 / 3, lift: 0.002 },
   { h: 19.3, sat: 0.94, contrast: 1.05, tint: [0.955, 1.09, 0.95], vignette: 0.19, splitTone: 0.03, lift: 0.003 },
   { h: 21.2, ...NIGHT },
