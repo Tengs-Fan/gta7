@@ -68,7 +68,8 @@ void main() {
     * smoothstep( 0.6, 2.0, d )
     * smoothstep( 0.0, 3.0, p.y - base.y ) * smoothstep( 0.0, 3.0, top - p.y )
     * ( 1.0 + 0.35 * ( 1.0 - smoothstep( 5.0, 16.0, d ) ) )
-    * ( 0.55 + 0.45 * uRain );
+    * ( 0.55 + 0.45 * uRain )
+    * mix( 0.62, 1.24, fract( aSeed.x * 13.17 + aSeed.z * 5.91 ) );
   vec4 mvPosition = viewMatrix * vec4( q, 1.0 );
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
