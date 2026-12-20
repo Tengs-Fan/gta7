@@ -292,7 +292,11 @@ varying vec3 vColor;
 void main() {
   float s = abs( vUv.x - 0.5 ) * 2.0;
   float t = abs( vUv.y - 0.5 ) * 2.0;
-  float a = ( 1.0 - smoothstep( 0.16, 0.70, s ) ) * ( 1.0 - smoothstep( 0.18, 0.66, t ) );
+  float across = 1.0 - smoothstep( 0.16, 0.70, s );
+  float along = 1.0 - smoothstep( 0.18, 0.66, t );
+  // Wet reflections taper at both ends, with a soft hot centre instead of reading as a solid neon column.
+  float ends = pow( max( 0.0, sin( 3.14159265 * vUv.y ) ), 0.7 );
+  float a = across * along * ends;
   ${FOG_FADE}
   gl_FragColor = vec4( vColor * a, 1.0 );
   #include <tonemapping_fragment>
