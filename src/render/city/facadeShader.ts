@@ -439,7 +439,7 @@ const FACADE_RIM = /* glsl */ `
 // A restrained cool edge keeps rooflines and corners legible against the sky and dark glass.
 float facadeFacing = abs( dot( normalize( normal ), normalize( vViewPosition ) ) );
 float facadeRim = pow( 1.0 - clamp( facadeFacing, 0.0, 1.0 ), 3.0 );
-outgoingLight += vec3( 0.022, 0.044, 0.085 ) * facadeRim;
+outgoingLight += vec3( 0.032, 0.064, 0.12 ) * facadeRim;
 `;
 
 const FACADE_STYLE_NIGHT: Record<FacadeStyle, { occ: number; floors: number }> = {
