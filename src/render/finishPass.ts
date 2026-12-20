@@ -101,7 +101,7 @@ const GRADE = /* glsl */ `
 			if ( uRain < 0.001 ) return c;
 			float mask = 0.0;
 			float band = floor( uTime * 0.18 );
-			for ( int i = 0; i < 8; i ++ ) {
+			for ( int i = 0; i < 12; i ++ ) {
 				float fi = float( i );
 				vec2 p = fract( vec2(
 					sin( fi * 17.13 + band * 3.71 ) * 43758.5453,
@@ -110,13 +110,13 @@ const GRADE = /* glsl */ `
 				p.y = fract( p.y - uTime * ( 0.008 + 0.003 * fract( fi * 0.37 ) ) );
 				vec2 q = ( uv - p ) * vec2( 1.0, 1.65 );
 				float d2 = dot( q, q );
-				mask = max( mask, 1.0 - smoothstep( 0.00003, 0.00048, d2 ) );
+				mask = max( mask, 1.0 - smoothstep( 0.00005, 0.00072, d2 ) );
 			}
 			if ( mask < 0.001 ) return c;
 			vec2 q = uv - 0.5;
 			vec2 offset = normalize( q + vec2( 1e-4, -1e-4 ) ) * mask * 0.0025;
 			vec3 refracted = texture( tDiffuse, uv + offset ).rgb;
-			return mix( c, mix( c, refracted * vec3( 0.92, 0.97, 1.08 ), 0.55 ), mask * uRain * 0.22 );
+			return mix( c, mix( c, refracted * vec3( 0.92, 0.97, 1.08 ), 0.58 ), mask * uRain * 0.30 );
 		}
 
 		// Four-tap unsharp masking is deliberately bounded. It restores detail lost to the render
