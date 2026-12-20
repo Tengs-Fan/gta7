@@ -1632,7 +1632,7 @@ function crowdRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
     `{
   float gta7CrowdFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
   float gta7CrowdRim = pow( 1.0 - clamp( gta7CrowdFacing, 0.0, 1.0 ), 3.0 );
-  outgoingLight += vec3( 0.004, 0.009, 0.018 ) + vec3( 0.028, 0.072, 0.14 ) * gta7CrowdRim;
+  outgoingLight += vec3( 0.018, 0.04, 0.08 ) + vec3( 0.08, 0.20, 0.42 ) * gta7CrowdRim;
 }
 #include <output_fragment>`,
   );
