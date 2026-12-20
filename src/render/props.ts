@@ -516,6 +516,14 @@ export function lampPoolDecal(u: number): number {
 
 const LAMP_HALO_Y = LAMP_HEAD.y - 0.08;
 const LAMP_HALO_COLOR = new THREE.Color(0.65, 0.52, 0.33);
+
+/** A small deterministic fixture variation keeps long streets from reading as one cloned light source. */
+function lampTint(p: Prop, c: THREE.Color): void {
+  const variant = Math.abs(hashInts(Math.round(p.x), Math.round(p.z))) % 10;
+  if (variant < 2) c.setRGB(0.78, 0.9, 1.0); // cooler retrofit
+  else if (variant === 2) c.setRGB(1.0, 0.78, 0.52); // older amber bulb
+  else c.setRGB(1.0, 0.92, 0.78);
+}
 /**
  * A lit signal lens's glow at night: its own additive halo SIGNAL_HALO m across (never under HALO_MIN_PX pixels), as a
  * street lamp's, in the lens's colour at full night (red, yellow, green), but a ring round the lens (the atlas's glow tile)
@@ -787,7 +795,7 @@ export class PropsView {
   /** `chunk`: the cell size instances are batched in (one draw per prop shape and cell). */
   constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE) {
     this.group.name = 'props';
-    this.poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(lampPoolDecal), color: LAMP_LIGHT.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(lampPoolDecal), color: LAMP_LIGHT.color, vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     clipToRect(this.poolMat);
     const byKind = new Map<PropKind, number[]>();
     world.layout.props.forEach((p, i) => {
@@ -1324,7 +1332,7 @@ export class PropsView {
       const h = (dx: number, dz: number) => riseAt(rises, x + dx, z + dz);
       const slope = new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(h(-1, 0) - h(1, 0), 2, h(0, -1) - h(0, 1)).normalize());
       m.compose(new THREE.Vector3(x, p.y + 0.04 + h(0, 0) - riseAt(rises, p.x, p.z), z), slope, new THREE.Vector3(LAMP_POOL, 1, LAMP_POOL));
-    }, { shadow: false });
+    }, { shadow: false, color: lampTint });
     // Each lamp's halo (LAMP_HALO), just under its bulb; a knocked-over lamp's goes dark (breakProp).
     if (lamps.length === 0) return;
     const haloPos = new Float32Array(lamps.length * 3);
