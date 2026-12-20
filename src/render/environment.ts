@@ -836,8 +836,11 @@ void main() {
       vec3 land = vec3(0.2, 0.27, 0.21) * lightK;
       float far = ridge(h, hz, 6000.0, 120.0, 420.0, present, pix, 11.0);
       float near = ridge(h, hz, 3500.0, 42.0, 150.0, present, pix, 3.0);
-      col = mix(col, mix(land, horizon, 0.74), far);
-      vec3 nearCol = mix(land * 0.8, horizon, 0.52);
+      // Clear daylight keeps a little more of the ridge's green-blue body. At night the old
+      // haze values remain, so the city still falls away into its warm atmospheric band.
+      float hillDay = 1.0 - uNight;
+      col = mix(col, mix(land, horizon, mix(0.74, 0.62, hillDay)), far);
+      vec3 nearCol = mix(land * 0.8, horizon, mix(0.52, 0.38, hillDay));
       // A few house lights on the nearer hills at night, a few pixels apart.
       float lights = smoothstep(0.5, 0.9, uNight);
       if (lights > 0.0 && near > 0.0) {
