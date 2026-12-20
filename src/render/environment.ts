@@ -860,6 +860,16 @@ void main() {
   }
   // Lightning lights the whole sky, the clouds most.
   col += vec3(0.55, 0.6, 0.75) * uFlash * (0.6 + 0.6 * c.a);
+  // A thin procedural bolt gives the flash a visible source. It stays in the upper sky, branches once, and costs no
+  // geometry or additional pass because it is evaluated in the existing dome fragment.
+  if (uFlash > 0.01) {
+    vec2 bolt = d.xz / max(d.y, 0.08);
+    float trunk = abs(bolt.x - 0.16 - 0.035 * sin(bolt.y * 7.0));
+    float branch = abs(bolt.x + 0.02 - 0.08 * sin(bolt.y * 11.0 + 1.7));
+    float span = smoothstep(1.8, 0.25, abs(bolt.y));
+    float strike = (1.0 - smoothstep(0.002, 0.018, trunk)) + 0.65 * (1.0 - smoothstep(0.002, 0.014, branch));
+    col += vec3(2.8, 3.0, 3.4) * strike * span * uFlash;
+  }
   gl_FragColor = vec4(col, 1.0);
   // No-ops when three draws into its HDR target (its output pass tone-maps); else this is the output.
   #include <tonemapping_fragment>
