@@ -74,13 +74,15 @@ export class SoftwareMaterials {
             #ifdef DOUBLE_SIDED
               softSun = abs(softSun);
             #endif
-            vSoftLight = mix(uSoftGround, uSoftSky, dot(softN, uSoftUp) * 0.5 + 0.5)
-              + uSoftSunColor * max(softSun, 0.0);
             vec4 softWorld = vec4(transformed, 1.0);
             #ifdef USE_INSTANCING
               softWorld = instanceMatrix * softWorld;
             #endif
-            vSoftWorld = (modelMatrix * softWorld).xyz;`)
+            vec3 softWorldPosition = (modelMatrix * softWorld).xyz;
+            float softRim = pow(1.0 - max(dot(softN, normalize(cameraPosition - softWorldPosition)), 0.0), 3.0);
+            vSoftLight = mix(uSoftGround, uSoftSky, dot(softN, uSoftUp) * 0.5 + 0.5)
+              + uSoftSunColor * max(softSun, 0.0) + uSoftSky * softRim * 0.08;
+            vSoftWorld = softWorldPosition;`)
         shader.fragmentShader = shader.fragmentShader
           .replace('#include <common>', '#include <common>\nvarying vec3 vSoftLight;\nvarying vec3 vSoftWorld;\nuniform sampler2D uCloudNoise;\nuniform vec2 uCloudOffset;\nuniform float uCloudShadow;')
           .replace('#include <normal_fragment_begin>', '')
