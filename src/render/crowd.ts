@@ -86,7 +86,9 @@ const KICK_BACK = 0.05;
  */
 export const LENS_FADE_GONE = 0.45;
 /** How much lighter cloth and skin are drawn at a grazing angle (fadeNearLens). */
-const NAP = 0.14;
+// A stronger cloth nap keeps the player's jacket and trousers readable when the camera faces away
+// from the key light. It is still a grazing-angle lift, so lit fronts retain their original colour.
+const NAP = 0.24;
 export const LENS_FADE_FULL = 0.9;
 
 /**
@@ -1632,7 +1634,10 @@ function crowdRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
     `{
   float gta7CrowdFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
   float gta7CrowdRim = pow( 1.0 - clamp( gta7CrowdFacing, 0.0, 1.0 ), 3.0 );
-  outgoingLight += vec3( 0.018, 0.04, 0.08 ) + vec3( 0.08, 0.20, 0.42 ) * gta7CrowdRim;
+  // Keep the graphic silhouette present in wet night streets even when a character's back
+  // receives almost no direct key light. The lift stays cool and small, while the edge still
+  // carries the stronger blue rim.
+  outgoingLight += vec3( 0.032, 0.068, 0.13 ) + vec3( 0.08, 0.20, 0.42 ) * gta7CrowdRim;
 }
 #include <output_fragment>`,
   );
