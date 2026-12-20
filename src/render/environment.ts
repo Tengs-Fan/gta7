@@ -1318,7 +1318,10 @@ export class Environment {
 
     this.fog.color.copy(s.horizon).lerp(NIGHT_HORIZON_GLOW, dark * FOG_GLOW_STRENGTH * (1 - FOG_GLOW_AWAY * away)).lerp(s.top, 0.15 * (1 - night));
     this.fog.near = (this.software ? lerp(70, 50, night) : lerp(180, 90, night)) * (1 - (1 - HAZE_NEAR) * haze);
-    this.fog.far = (this.software ? 220 : lerp(780, 520, night)) * (1 - (1 - HAZE_FAR) * haze);
+    // Clear daylight in the county needs a longer atmospheric runway so the far fields and ridge
+    // settle into blue distance instead of collapsing into a pale strip at the camera's horizon.
+    // Night keeps the tighter range that gives the city its lamp-and-neon depth.
+    this.fog.far = (this.software ? 220 : lerp(960, 520, night)) * (1 - (1 - HAZE_FAR) * haze);
     const envI = envIntensity(night);
     // The baked sky's sun, which sets with the sky's own (sunVisibility).
     const envSun = this.envSun.copy(s.sun).multiplyScalar(Math.min(1.5, s.sunI / 2) * sunVis);
