@@ -10,7 +10,7 @@ import {
   type Block, type Building, type FacadeStyle, type Side, type Tier,
 } from '../../world/layout';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
-import { balconies, facadeMechanical, facadeRelief, fireEscape, houseShutters, trimColors, windowSunshades } from '../cityArchitecture';
+import { balconies, facadeMechanical, facadeRelief, fireEscape, houseShutters, trimColors, windowFrames, windowSunshades } from '../cityArchitecture';
 import { drawLandmark, landmarkTowers } from './landmarks';
 import { COPING_H, PARAPET_H, drawRooftopItem, parapetThickness, rooftopItems } from './rooftops';
 import { createStorefrontMaterial, frontKey, storefrontPlan, type AwningStyle } from './storefronts';
@@ -303,6 +303,7 @@ export function buildBuildings(view: CityView): void {
       if (t === b.tiers[0] && block && street.size > 0) groundTier(view, tg, front, decor, relief, b, block, t, street, uv, tc, style);
       else tg.box(t.minX, t.y0, t.minZ, t.maxX, t.y1, t.maxZ, { uv, color: tc, top: false });
       facadeRelief(relief, b, t, baseY, tc, style);
+      windowFrames(relief, b, t, baseY, style);
       const plainSides = plainStreetSides(b);
       if (balconyEvery > 0 && !landmarks.has(b.id)) balconies(decor, b, t, baseY, plainSides, wallTone(b, color), balconyEvery);
       if (!landmarks.has(b.id)) windowSunshades(decor, b, t, baseY, plainSides, wallTone(b, color));

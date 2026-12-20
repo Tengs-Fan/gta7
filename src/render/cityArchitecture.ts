@@ -136,6 +136,42 @@ export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number,
   }
 }
 
+/** Projecting window surrounds on masonry and hotel walls. They are sparse enough to keep the atlas visible, but deep
+ * enough to throw real shadows so upper floors stop reading as a flat repeated texture. */
+export function windowFrames(g: GeoBuilder, b: Building, t: Tier, baseY: number, style: FacadeStyle = b.style): number {
+  if (!['office', 'brick', 'stucco', 'hotel'].includes(style)) return 0;
+  const cell = FACADE_CELL[style];
+  const win = FACADE_WINDOW[style];
+  const { trim } = trimColors(b, [0.82, 0.8, 0.76], style);
+  const floor0 = Math.max(1, Math.ceil((t.y0 - baseY) / cell.h - 1e-6));
+  let count = 0;
+  for (const wl of tierWalls(t)) {
+    for (const c of wholeCells(wl, cell.w, 0.3)) {
+      for (let floor = floor0; baseY + floor * cell.h < t.y1 - 0.55; floor++) {
+        // Keep a deliberate rhythm instead of outlining every atlas cell. Hotel walls are more regular and get the
+        // denser treatment, while masonry alternates bays and floors.
+        const salt = hashInts(b.id, floor, c, wl.side.charCodeAt(0), 0x77f1);
+        const stride = style === 'hotel' ? 2 : 3;
+        if (salt % stride !== 0) continue;
+        if (!facadeWindowAt(style, ((c % 8) + 8) % 8, ((7 - floor) % 8 + 8) % 8)) continue;
+        const fit = facadeWindowFit(style, baseY + floor * cell.h, t.y1);
+        if (!fit) continue;
+        const s0 = c * cell.w - wl.u + cell.w * win.x0;
+        const s1 = c * cell.w - wl.u + cell.w * win.x1;
+        const y0 = baseY + floor * cell.h + fit.y0;
+        const y1 = baseY + floor * cell.h + fit.y1;
+        const frame = style === 'brick' ? scaleRgb(trim, 1.12) : trim;
+        wallBox(g, wl, s0 - 0.045, s0 + 0.045, 0.01, 0.095, y0 - 0.02, y1 + 0.02, frame, true);
+        wallBox(g, wl, s1 - 0.045, s1 + 0.045, 0.01, 0.095, y0 - 0.02, y1 + 0.02, frame, true);
+        wallBox(g, wl, s0 - 0.04, s1 + 0.04, 0.01, 0.12, y1 - 0.045, y1 + 0.045, frame, true);
+        wallBox(g, wl, s0 - 0.06, s1 + 0.06, 0.02, 0.16, y0 - 0.04, y0 + 0.035, scaleRgb(frame, 1.08), true);
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
 /** Stone of the houses' plinths. */
 const PLINTH: RGB = [0.37, 0.34, 0.29];
 
