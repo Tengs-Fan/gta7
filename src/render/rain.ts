@@ -79,7 +79,7 @@ varying vec2 vUv;
 varying float vAlpha;
 #include <fog_pars_fragment>
 void main() {
-  float a = vAlpha * ( 1.0 - abs( vUv.x ) ) * sin( 3.14159265 * vUv.y ) * 0.55;
+  float a = vAlpha * ( 1.0 - abs( vUv.x ) ) * sin( 3.14159265 * vUv.y ) * 0.72;
 #ifdef USE_FOG
   #ifdef FOG_EXP2
     a *= exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
