@@ -619,7 +619,10 @@ export class GameRenderer {
       if (!this.bloom) {
         const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
         // Threshold sits above sun-lit albedo so only emissive lights, the sun and explosions bloom.
-        this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.6, 0.5, BLOOM_THRESHOLD);
+        // Give the wet night scene a visible light transport layer. The old 0.6 strength left bright windows and
+        // lamp cores looking like flat decals at the game's native exposure. Keep the threshold and cap unchanged so
+        // the pass still selects emissive sources, then let the halo carry their colour into the rain and wet asphalt.
+        this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.82, 0.62, BLOOM_THRESHOLD);
         capBloom(this.bloom);
       }
     } else {
