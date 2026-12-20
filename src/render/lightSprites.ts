@@ -742,7 +742,7 @@ void main() {
   vec2 hazeShape = c * vec2( 0.82, 1.12 );
   float r2 = dot( hazeShape, hazeShape );
   if ( r2 >= 1.0 || vOn < 0.5 ) discard;
-  float a = exp( - r2 * 4.5 ) * ( 1.0 - r2 );
+  float a = exp( - r2 * 6.5 ) * pow( max( 0.0, 1.0 - r2 ), 1.6 );
   ${FOG_FADE}
   gl_FragColor = vec4( uColor * a, 1.0 );
   #include <tonemapping_fragment>
