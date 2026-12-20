@@ -45,6 +45,7 @@ import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
 import { fadeMaterial, freezeVehicleParts, VehicleView } from './vehicleView';
 import { assets } from './assets';
+import { installStylizedLighting } from './stylizedLighting';
 
 export type Quality = QualityTier;
 
@@ -275,6 +276,7 @@ export class GameRenderer {
   constructor(canvas: HTMLCanvasElement, private readonly world: StaticWorld, settings: RenderSettings) {
     const gpu = settings.gpu ?? probeGpu();
     this.software = gpuClass(gpu.renderer) === 'software';
+    if (!this.software) installStylizedLighting();
     this.softwareMaterials = this.software ? new SoftwareMaterials() : null;
     this.hdr = gpu.halfFloat && !this.software;
     this.lightSprites = new LightSprites(this.software);
