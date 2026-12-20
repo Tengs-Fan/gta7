@@ -421,6 +421,11 @@ vec2 fCell;
   float finishTone = nightHash(floor(cc * 0.18) + vec2(31.0, 13.0));
   vec3 finishShift = mix(vec3(0.94, 0.96, 0.98), vec3(1.035, 1.01, 0.96), finishTone);
   fAlb *= mix(finishShift, vec3(1.0), cov * 0.65);
+  // A broad view-dependent sky reflection gives curtain walls a real material response. It is kept below the pane tint
+  // so the buildings retain their authored colours instead of becoming mirrors.
+  float glassFacing = 1.0 - abs(dot(N, normalize(cameraPosition - vFWorld)));
+  float glassEdge = pow(clamp(glassFacing, 0.0, 1.0), 3.2) * cov;
+  fAlb += vec3(0.035, 0.075, 0.12) * glassEdge;
   diffuseColor.rgb *= fAlb;
   // Rain puts a cool, low-energy reflection on oblique facade planes. The angle term keeps front-lit walls stable while
   // glass edges and side walls catch the same city-blue sheen as the wet street below.
