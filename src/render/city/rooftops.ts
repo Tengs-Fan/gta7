@@ -105,7 +105,9 @@ export function rooftopItems(b: Building, landmark = false): RooftopItem[] {
   const area = (maxX - minX) * (maxZ - minZ);
   // Treat the roof as part of the skyline. Large roofs need enough separate masses to read as a working building,
   // instead of a single slab with one decorative prop.
-  const want = Math.max(2, Math.min(9, 1 + Math.floor(area / 110)));
+  // Roofs are part of the skyline, so broad downtown plates need several distinct silhouettes instead of one isolated
+  // HVAC box. Keep the cap bounded so the extra identity does not turn into a draw-call or shadow-map tax.
+  const want = Math.max(3, Math.min(14, 2 + Math.floor(area / 78)));
   // The layout's roof props stand on the top roof too: keep clear of them (and of a helipad's whole pad).
   const blocked = b.roofProps.filter((p) => Math.abs(p.y - t.y1) < 0.5).map((p) => {
     const h = Math.max(p.w, p.d) / 2 + (p.kind === 'helipad' ? 1.5 : 0.4);
