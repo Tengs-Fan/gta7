@@ -172,6 +172,7 @@ float fadeBayer4( vec2 frag ) {
       )
       .replace('#include <alphatest_fragment>', `${FOLIAGE_COVERAGE}\n#include <alphatest_fragment>`);
     shader.uniforms.uFoliageCoverage = foliageCoverage;
+    foliageRim(shader);
   };
 }
 
@@ -1061,12 +1062,7 @@ export class PropsView {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: broadleafTexture(), alphaTest: 0.5, roughness: 0.86 });
       m.name = name;
       fadeNearCamera(m, { shared: this.windUniforms, pivot: new THREE.Vector4(0, 0, 0, 0) });
-      const fade = m.onBeforeCompile;
-      m.onBeforeCompile = (shader, renderer) => {
-        fade.call(m, shader, renderer);
-        foliageRim(shader);
-      };
-      m.customProgramCacheKey = () => FOLIAGE_RIM_PROGRAM;
+      m.customProgramCacheKey = () => 'gta7-foliage-leaves';
       return m;
     };
     const tint = new THREE.Color();
