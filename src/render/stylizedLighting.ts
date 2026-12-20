@@ -18,6 +18,11 @@ export function installStylizedLighting(): void {
       reflectedLight.directDiffuse,
       reflectedLight.directDiffuse * vec3( 0.58, 0.68, 0.9 ),
       gta7Shadow * 0.24
-    );`;
+    );
+  // Paint, glass and wet asphalt use stepped highlights instead of a smooth plastic sheen.
+  float gta7SpecLuma = dot( reflectedLight.directSpecular, vec3( 0.2126, 0.7152, 0.0722 ) );
+  float gta7SpecBand = floor( clamp( gta7SpecLuma * 3.2, 0.0, 1.0 ) * 4.0 ) / 4.0;
+  float gta7SpecScale = gta7SpecBand / max( gta7SpecLuma, 1e-4 );
+  reflectedLight.directSpecular *= mix( 1.0, gta7SpecScale, 0.72 );`;
 }
 
