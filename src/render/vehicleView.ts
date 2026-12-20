@@ -1268,7 +1268,7 @@ function vehiclePaintRim(shader: THREE.WebGLProgramParametersWithUniforms): void
     `{
   float gta7PaintFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
   float gta7PaintRim = pow( 1.0 - clamp( gta7PaintFacing, 0.0, 1.0 ), 3.0 );
-  outgoingLight += vec3( 0.018, 0.045, 0.085 ) * gta7PaintRim;
+  outgoingLight += vec3( 0.03, 0.07, 0.14 ) * gta7PaintRim;
 }
 #include <output_fragment>`,
   );
