@@ -406,7 +406,7 @@ const NIGHT_SKY_LIGHT = new THREE.Color(0.36, 0.46, 0.8);
 const NIGHT_GROUND_LIGHT = new THREE.Color(0.35, 0.27, 0.18);
 const NIGHT_HORIZON_GLOW = new THREE.Color(0.16, 0.11, 0.08);
 /** The hemisphere fill's floor at full night: the city's light scattered back down from the sky and the facades. */
-const NIGHT_FILL = 0.45;
+const NIGHT_FILL = 0.55;
 /** How much of that glow the night sky takes on at the horizon. */
 const GLOW_STRENGTH = 0.45;
 /** ...and the fog: less, so the sea and distant buildings stay darker than the glowing sky above them. */
