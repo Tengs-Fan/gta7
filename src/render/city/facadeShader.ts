@@ -323,6 +323,11 @@ vec2 fCell;
   // Keep the authored pane tint present even on close facades. The raw atlas is strongly blue and otherwise
   // overwhelms the daylight balance before reflections and tone mapping can contribute.
   vec3 farGlass = mix(mix(sampledGlass, uGlassAvg, 0.22), uGlassAvg, big);
+  // Keep curtain walls from collapsing into one blue texture. Each bay gets a restrained tint shift, like different
+  // glass coatings and blinds catching the same sky at different angles.
+  float paneTone = nightHash(cid * 0.37 + vec2(19.0, 7.0));
+  vec3 paneShift = mix(vec3(0.72, 0.9, 1.04), vec3(0.5, 0.78, 0.88), paneTone);
+  farGlass *= paneShift;
   fAlb = mix(deco, farGlass, cov);
   fRough = mix(wallRough, uGlassLook.x, cov);
   fMetal = mix(uGlassLook.w, uGlassLook.y, cov);
@@ -411,6 +416,11 @@ vec2 fCell;
     fNW = normalize(mix(fNW, normalize(mix(sN, nN, open)), nearK));
     fEm = mix(fEm, eNear, nearK);
   }
+  // A low-frequency finish variation breaks the repeated atlas rows on masonry and office walls without adding a new
+  // texture fetch. It is deliberately broad so it reads as changed panels and weathering instead of pixel noise.
+  float finishTone = nightHash(floor(cc * 0.18) + vec2(31.0, 13.0));
+  vec3 finishShift = mix(vec3(0.94, 0.96, 0.98), vec3(1.035, 1.01, 0.96), finishTone);
+  fAlb *= mix(finishShift, vec3(1.0), cov * 0.65);
   diffuseColor.rgb *= fAlb;
   // Rain puts a cool, low-energy reflection on oblique facade planes. The angle term keeps front-lit walls stable while
   // glass edges and side walls catch the same city-blue sheen as the wet street below.
