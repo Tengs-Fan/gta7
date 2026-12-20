@@ -136,7 +136,10 @@ export class CityView {
     this.ground.update(time, this.world.layout.bounds.beachStartX);
     for (const m of this.materials.facades.values()) m.emissiveIntensity = night * 1.4;
     if (this.materials.storefront) this.materials.storefront.emissiveIntensity = night * 2.3;
-    for (const m of this.materials.signs) m.emissiveIntensity = 0.35 + night * 3.2;
+    this.materials.signs.forEach((m, i) => {
+      const pulse = 0.92 + 0.08 * Math.sin(time * (2.1 + (i % 5) * 0.17) + i * 1.73);
+      m.emissiveIntensity = 0.35 + night * 3.8 * pulse;
+    });
     this.hillSign.update(night);
   }
 }
