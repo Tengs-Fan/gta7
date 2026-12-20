@@ -661,10 +661,12 @@ export class LightSprites {
         const h = Math.max(0.05, y - gy);
         const c = Math.max(0.2, cam.y - gy);
         const t = h / (h + c);
-        const length = Math.min(6, dist * 0.28, 0.8 + h * 3);
+        // Keep the mirror compact in the foreground. A long decal projects as a vertical neon column from the chase
+        // camera, especially for red and green signals. Farther lamps still stretch naturally through perspective.
+        const length = Math.min(4.2, dist * 0.18, 0.55 + h * 2.1);
         // Keep reflections compact enough to read as wet patches on the asphalt instead of a stack of neon columns.
         // Distant lamps can widen back out because their projected footprint is naturally smaller.
-        const width = 0.22 + 0.2 * THREE.MathUtils.smoothstep(8, 40, dist);
+        const width = 0.14 + 0.12 * THREE.MathUtils.smoothstep(8, 40, dist);
         const heading = Math.atan2(dx, dz);
         const mx = x + dx * t;
         const mz = z + dz * t;
