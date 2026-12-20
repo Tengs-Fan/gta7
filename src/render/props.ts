@@ -523,7 +523,7 @@ const LAMP_HALO_COLOR = new THREE.Color(0.65, 0.52, 0.33);
  * so a cross street's lights glow at their own traffic, not at you.
  */
 const SIGNAL_HALO = 1.1;
-const SIGNAL_HALO_COLORS: readonly Rgb[] = [[0.85, 0.05, 0.02], [0.8, 0.4, 0.02], [0.03, 0.7, 0.35]];
+const SIGNAL_HALO_COLORS: readonly Rgb[] = [[0.94, 0.04, 0.015], [0.8, 0.4, 0.02], [0.03, 0.7, 0.35]];
 const NO_HALO: Rgb = [0, 0, 0];
 
 /**

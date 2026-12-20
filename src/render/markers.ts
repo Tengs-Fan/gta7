@@ -23,7 +23,7 @@ const SPOT_FADE = 4;
  * night it makes out what is within twice the pool's radius of its centre, wanted.ts SPOT_SEE, besides what is close
  * below the helicopter), dim enough that an unlit player in it is no black silhouette.
  */
-const SPOT_POOL = 0.22;
+const SPOT_POOL = 0.18;
 const SPOT_CORE = 0.6;
 /** Points on the pool's rim where syncHelis samples the ground. */
 const POOL_RIM: ReadonlyArray<readonly [number, number]> = Array.from({ length: 8 }, (_, k) => [Math.cos((k * Math.PI) / 4) * SPOT_RADIUS * 0.9, Math.sin((k * Math.PI) / 4) * SPOT_RADIUS * 0.9] as const);
