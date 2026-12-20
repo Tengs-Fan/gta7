@@ -341,7 +341,10 @@ export function buildBuildings(view: CityView): void {
     }
     const lm = landmarks.get(b.id);
     if (lm) drawLandmark(gb, relief, b, lm, { kind: 'facade', w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU, offV, baseY }, color, night);
-    else for (const it of rooftopItems(b)) drawRooftopItem(relief, it);
+    else {
+      skylineCrown(roofs, relief, b, color);
+      for (const it of rooftopItems(b)) drawRooftopItem(relief, it);
+    }
     if (b.sign) addSign(view, b, b.sign.text, b.sign.color, b.sign.side);
   }
 
@@ -375,6 +378,37 @@ export function buildBuildings(view: CityView): void {
   reliefMat.roughness = 0.78;
   withBuildingFog(reliefMat, 'gta7-building-trim', bu);
   view.add(relief.build(), reliefMat, { shadow: true, name: 'architectural-trim' });
+}
+
+/** A small stepped crown on taller ordinary blocks, giving the skyline a designed profile before the loose roof gear. */
+function skylineCrown(roofs: GeoBuilder, relief: GeoBuilder, b: Building, color: RGB): void {
+  if (b.roof === 'gable' || b.tiers.length === 0 || b.height < 24) return;
+  if (!['office', 'hotel', 'brick', 'stucco', 'warehouse'].includes(b.style)) return;
+  const t = b.tiers[b.tiers.length - 1]!;
+  const w = t.maxX - t.minX;
+  const d = t.maxZ - t.minZ;
+  if (w < 7 || d < 7) return;
+  const seed = hashInts(b.id, 0xc701) / 4294967296;
+  if (seed < 0.28) return;
+  const inset = Math.min(2.2, Math.max(1.1, Math.min(w, d) * (0.12 + seed * 0.06)));
+  const x0 = t.minX + inset;
+  const x1 = t.maxX - inset;
+  const z0 = t.minZ + inset;
+  const z1 = t.maxZ - inset;
+  const h0 = 1.2 + seed * 0.9;
+  const h1 = 0.8 + seed * 0.7;
+  const dark = scaleRgb(color, 0.66);
+  const cap = scaleRgb(color, 0.9);
+  roofs.box(x0, t.y1, z0, x1, t.y1 + h0, z1, { uv: { kind: 'world', scale: 4 }, color: dark });
+  const inset2 = Math.min(1.5, Math.max(0.7, inset * 0.55));
+  relief.box(x0 + inset2, t.y1 + h0, z0 + inset2, x1 - inset2, t.y1 + h0 + 0.12, z1 - inset2, { uv: { kind: 'world', scale: 3 }, color: cap });
+  if (seed > 0.62) {
+    const sx0 = x0 + (x1 - x0) * 0.28;
+    const sx1 = x1 - (x1 - x0) * 0.28;
+    const sz0 = z0 + (z1 - z0) * 0.28;
+    const sz1 = z1 - (z1 - z0) * 0.28;
+    roofs.box(sx0, t.y1 + h0 + 0.12, sz0, sx1, t.y1 + h0 + h1, sz1, { uv: { kind: 'world', scale: 4 }, color: scaleRgb(dark, 0.92) });
+  }
 }
 
 /**
