@@ -57,7 +57,7 @@ export const SKY_SUN_GLOW = { pow: 24, gain: 2.5, taken: 0.7 } as const;
  * angle from it, a tight and a wide part, as the sun shows (sunVisibility). The sea mirrors it, so the water round the
  * sun's glitter is lit as the sky round the sun is.
  */
-export const SKY_SUN_HALO = { tight: { pow: 12, gain: 0.35 }, wide: { pow: 3, gain: 0.12 } } as const;
+export const SKY_SUN_HALO = { tight: { pow: 12, gain: 0.35 }, wide: { pow: 3, gain: 0.15 } } as const;
 /**
  * The sky dome's glows (Environment's sky) fall off with the sine of the elevation at these rates: the night's glow
  * all round the horizon, and the city's light over it (half strength about 6 degrees up). The environment map holds
