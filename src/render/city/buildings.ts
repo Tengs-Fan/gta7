@@ -388,12 +388,14 @@ function addOrdinaryIdentitySign(view: CityView, b: Building): void {
   if (b.district !== 'downtown' || b.groundSides.length === 0 || b.height < 12) return;
   if (!['office', 'brick', 'hotel', 'stucco'].includes(b.style)) return;
   const seed = hashInts(b.id, 0x51a9) / 4294967296;
-  if (seed > 0.42) return;
+  if (seed > 0.62) return;
   const names = b.style === 'hotel' ? ['MARINA', 'VELA', 'NOVA'] : b.style === 'brick' ? ['CINDER', 'UNION', 'MOTIF'] : ['AZURA', 'NORTH', 'LUMA'];
   const colors = b.style === 'brick' ? ['#f0b64c', '#e36d45', '#8ed1c2'] : ['#39d9e8', '#f4bd54', '#ff6f9d'];
   const i = Math.floor((hashInts(b.id, 0x51aa) / 4294967296) * names.length);
   const side = b.groundSides[Math.floor((hashInts(b.id, 0x51ab) / 4294967296) * b.groundSides.length)]!;
-  addSign(view, b, names[i]!, colors[i]!, side);
+  // Taller downtown blocks carry a second, elevated tenant mark. This gives the avenue a visible identity above the
+  // storefront band instead of leaving every upper facade as an anonymous slab.
+  addSign(view, b, names[i]!, colors[i]!, side, b.height > 28 && seed > 0.34);
 }
 
 /** A small stepped crown on taller ordinary blocks, giving the skyline a designed profile before the loose roof gear. */
@@ -1000,7 +1002,7 @@ function gable(roofs: GeoBuilder, relief: GeoBuilder, decor: GeoBuilder, t: Tier
   }
 }
 
-export function addSign(view: CityView, b: Building, text: string, color: string, side: Side): void {
+export function addSign(view: CityView, b: Building, text: string, color: string, side: Side, elevated = false): void {
   const tex = signTexture(text, color);
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.4, roughness: 0.6, transparent: false });
   view.materials.signs.push(mat);
@@ -1019,7 +1021,7 @@ export function addSign(view: CityView, b: Building, text: string, color: string
   m.name = 'sign';
   m.userData.building = b.id;
   // Above the ground floor (lobby, shops) when there is one, else from 6 m up.
-  const bottom = b.ground !== 'none' ? CURB_H + b.groundH + 0.3 : 6;
+  const bottom = elevated ? Math.min(b.height * 0.56, b.height - h - 1.2) : b.ground !== 'none' ? CURB_H + b.groundH + 0.3 : 6;
   const y = Math.min(b.height - h / 2 - 0.3, bottom + h / 2);
   const off = 0.08;
   switch (side) {

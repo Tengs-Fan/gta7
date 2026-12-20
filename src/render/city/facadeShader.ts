@@ -425,7 +425,13 @@ vec2 fCell;
   // so the buildings retain their authored colours instead of becoming mirrors.
   float glassFacing = 1.0 - abs(dot(N, normalize(cameraPosition - vFWorld)));
   float glassEdge = pow(clamp(glassFacing, 0.0, 1.0), 3.2) * cov;
-  fAlb += vec3(0.035, 0.075, 0.12) * glassEdge;
+  fAlb += vec3(0.065, 0.14, 0.23) * glassEdge;
+  // Long, soft sky bands keep a curtain wall from reading as a repeated blue bitmap. The highlight follows the
+  // surface normal and view direction, so it travels across the avenue as the camera turns instead of sticking to UVs.
+  vec3 viewDir = normalize(cameraPosition - vFWorld);
+  vec3 skyDir = normalize(vec3(-0.38, 0.78, 0.5));
+  float skyGlint = pow(clamp(dot(reflect(-viewDir, N), skyDir), 0.0, 1.0), 18.0) * cov;
+  fAlb += vec3(0.12, 0.24, 0.38) * skyGlint;
   diffuseColor.rgb *= fAlb;
   // Rain puts a cool, low-energy reflection on oblique facade planes. The angle term keeps front-lit walls stable while
   // glass edges and side walls catch the same city-blue sheen as the wet street below.
