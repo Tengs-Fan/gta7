@@ -121,6 +121,8 @@ The refreshed visual style adds an image-space silhouette pass after sharpening.
 
 The same pass applies a controlled ten-step tonal palette after grading. Its blend is tier-scaled so High keeps HDR highlights and material texture while compressing the mid-tones into a more authored illustration palette; Medium and Low use lighter blends to preserve readability at reduced render scales.
 
+The grade's cool-shadow / warm-highlight split is amplified for the refreshed direction and mirrored in the software material fallback. Shadows now lean toward the sky's blue while sunlit and emissive surfaces retain a warm bias, giving the palette separation that the original neutral treatment lacked.
+
 The finish pass also applies a restrained cinematic lens response on every hardware tier. `setLens` drives three uniform-only controls from quality, rain, storm and vehicle speed. A small red/blue edge separation suggests real glass without outlining the scene, a bounded four-tap unsharp mask restores detail lost to render scale and FXAA, and animated film grain breaks up flat gradients (strongest in storms). The effect is near zero at the centre of the frame and never changes shader programs while playing.
 
 What reaches the bloom is capped at `BLOOM_CEIL` (6, scene-linear, hue kept; `capBloom` patches `UnrealBloomPass`'s high-pass shader and throws if three's shader no longer has the line).

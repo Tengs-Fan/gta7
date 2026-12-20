@@ -16,7 +16,7 @@ export class SoftwareMaterials {
     uSoftSunColor: { value: new THREE.Color() }, uSoftSky: { value: new THREE.Color() },
     uSoftGround: { value: new THREE.Color() },
     uCloudNoise: { value: cloudNoiseTexture() }, uCloudOffset: { value: new THREE.Vector2() }, uCloudShadow: { value: 0 },
-    uSoftTint: { value: new THREE.Vector3(1, 1, 1) }, uSoftSat: { value: 1 }, uSoftContrast: { value: 1 }, uSoftLift: { value: 0 },
+    uSoftTint: { value: new THREE.Vector3(1, 1, 1) }, uSoftSat: { value: 1 }, uSoftContrast: { value: 1 }, uSoftLift: { value: 0 }, uSoftSplit: { value: 0 },
   };
 
   /** Applies the time/weather grade inside LDR materials when the HDR finish stack is unavailable. */
@@ -25,6 +25,7 @@ export class SoftwareMaterials {
     this.light.uSoftSat.value = g.sat;
     this.light.uSoftContrast.value = g.contrast;
     this.light.uSoftLift.value = g.lift;
+    this.light.uSoftSplit.value = g.splitTone;
   }
 
   /** Updates the broad, animated cloud shadows used by the LDR fallback renderer. */
@@ -79,7 +80,7 @@ export class SoftwareMaterials {
           uniform vec2 uCloudOffset;
           uniform float uCloudShadow;
           uniform vec3 uSoftTint;
-          uniform float uSoftSat, uSoftContrast, uSoftLift;`)
+          uniform float uSoftSat, uSoftContrast, uSoftLift, uSoftSplit;`)
           .replace('#include <normal_vertex>', `#include <normal_vertex>
             vec3 softN = normalize(transformedNormal);
             float softSun = dot(softN, uSoftSun);
@@ -96,7 +97,7 @@ export class SoftwareMaterials {
               + uSoftSunColor * max(softSun, 0.0) + uSoftSky * softRim * 0.08;
             vSoftWorld = softWorldPosition;`)
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vSoftLight;\nvarying vec3 vSoftWorld;\nuniform sampler2D uCloudNoise;\nuniform vec2 uCloudOffset;\nuniform float uCloudShadow;')
+          .replace('#include <common>', '#include <common>\nvarying vec3 vSoftLight;\nvarying vec3 vSoftWorld;\nuniform sampler2D uCloudNoise;\nuniform vec2 uCloudOffset;\nuniform float uCloudShadow;\nuniform vec3 uSoftTint;\nuniform float uSoftSat, uSoftContrast, uSoftLift, uSoftSplit;')
           .replace('#include <normal_fragment_begin>', '')
           .replace('#include <normal_fragment_maps>', '')
           .replace('#include <lights_lambert_fragment>', '')
@@ -108,6 +109,9 @@ export class SoftwareMaterials {
             float softLuma = dot( softColour, softLumaWeights );
             softColour = max( mix( vec3( softLuma ), softColour, uSoftSat ), 0.0 );
             softColour = 0.18 * pow( max( softColour, 1e-6 ) / 0.18, vec3( uSoftContrast ) );
+            float splitK = smoothstep( -2.5, 2.5, log2( max( softLuma, 1e-6 ) / 0.18 ) );
+            vec3 splitTone = mix( vec3( 0.92, 0.98, 1.1 ), vec3( 1.08, 1.0, 0.9 ), splitK );
+            softColour *= mix( vec3( 1.0 ), splitTone / dot( splitTone, softLumaWeights ), clamp( uSoftSplit * 1.7, 0.0, 1.0 ) );
             softColour += uSoftLift * vec3( 0.92, 0.98, 1.1 );
             reflectedLight.directDiffuse = softColour;`)
           .replace('#include <lights_fragment_maps>', '')
