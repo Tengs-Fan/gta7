@@ -167,7 +167,8 @@ void main() {
   if ( r2 >= 1.0 ) discard;
   // A bright core in a soft skirt; 1 at the centre, so the centre colour is GLOW's.
   float skirt = ( 1.0 - r2 ) * ( 1.0 - r2 );
-  float a = skirt * ( 0.3 + 0.7 * exp( - r2 * 9.0 ) );
+  // Keep a compact hot bulb inside a broader, low-energy halo so street lights read as sources instead of flat discs.
+  float a = skirt * ( 0.22 + 0.78 * exp( - r2 * 12.0 ) );
   ${FOG_FADE}
   gl_FragColor = vec4( vColor * a, 1.0 );
   #include <tonemapping_fragment>
