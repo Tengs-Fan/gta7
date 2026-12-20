@@ -771,6 +771,10 @@ vec4 clouds(vec3 d) {
   // An overcast night: the deck takes the city's light from below, a little brighter than the sky behind it.
   vec3 under = mix(uHorizon + uGlow, uTop, pow(clamp(d.y, 0.0, 1.0), 0.55)) * 1.15 + glowLit * 0.5;
   col = mix(col, under, uOvercast * uNight);
+  // A thin, cool rim where cloud density turns over catches the city's reflected light and keeps the deck from reading
+  // as a single opaque cutout. It remains subtle in daylight and disappears on a clear sky.
+  float rim = smoothstep(0.18, 0.48, dens) * (1.0 - smoothstep(0.58, 0.9, dens));
+  col += (uGlow * 0.12 + vec3(0.006, 0.01, 0.026)) * rim * (0.25 + 0.75 * uNight) * (0.45 + 0.55 * uOvercast);
   float sd = max(dot(d, uSunDir), 0.0);
   col += uSunColor * pow(sd, 10.0) * (1.0 - dens) * 0.9 * (1.0 - uNight);
   vec3 highCol = mix(bright, uHorizon, 0.25);
