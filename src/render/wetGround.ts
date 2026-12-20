@@ -44,7 +44,7 @@ export function puddleMask(wetK: number, n: number): number {
 
 /** CPU mirror of the gain the shader puts on the rain rings' slope (zero outside puddles or when dry above). */
 export function rippleGain(puddle: number, rain: number): number {
-  return puddle > 0 && rain > 0.01 ? 0.6 * puddle * rain : 0;
+  return puddle > 0 && rain > 0.01 ? 0.8 * puddle * rain : 0;
 }
 
 /** CPU mirror of the shader's puddle noise at (x, z), sampled bilinearly from the base level of cloudNoiseData(). */
@@ -113,7 +113,7 @@ if ( uWet > 0.001 ) {
         wetRipple += dv / max( dd, 0.001 ) * pulse * ( 1.0 - ph );
         wetRipplePulse += abs( pulse ) * ( 1.0 - ph );
       }
-      wetRipple *= 0.6 * wetPuddle * uRainNow;
+      wetRipple *= 0.8 * wetPuddle * uRainNow;
     }
   }
   diffuseColor.rgb *= 1.0 - ${WET_DARKEN} * wetK - ${PUDDLE_DARKEN} * wetPuddle;
