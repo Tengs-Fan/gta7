@@ -232,6 +232,34 @@ export function windowSunshades(g: GeoBuilder, b: Building, t: Tier, baseY: numb
   return n;
 }
 
+/** Wall-mounted air conditioners and service conduits on selected upper bays, adding street-scale mechanical detail. */
+export function facadeMechanical(g: GeoBuilder, b: Building, t: Tier, baseY: number, sides: readonly Side[], color: RGB): number {
+  if (!['office', 'glassBlue', 'glassTeal', 'brick'].includes(b.style)) return 0;
+  const cell = FACADE_CELL[b.style];
+  const win = FACADE_WINDOW[b.style];
+  const unit = b.style === 'brick' ? [0.26, 0.29, 0.3] as RGB : [0.18, 0.23, 0.28] as RGB;
+  const pipe = scaleRgb(color, 0.42);
+  const floor0 = Math.max(1, Math.ceil((t.y0 - baseY) / cell.h - 1e-6));
+  let n = 0;
+  for (const wl of tierWalls(t)) {
+    if (!sides.includes(wl.side) || wl.len < cell.w + 1) continue;
+    for (let floor = floor0 + 1; baseY + (floor + 1) * cell.h <= t.y1 - 0.7; floor++) {
+      if ((floor + hashInts(b.id, wl.side.charCodeAt(0), 0x6c01)) % 5 !== 0) continue;
+      for (const c of wholeCells(wl, cell.w, 0.4)) {
+        if ((c + floor + hashInts(b.id, 0x6c02)) % 5 !== 0) continue;
+        const s0 = c * cell.w - wl.u + cell.w * (win.x0 + 0.08);
+        const s1 = c * cell.w - wl.u + cell.w * (win.x0 + 0.32);
+        const y = baseY + floor * cell.h + cell.h * 0.28;
+        wallBox(g, wl, s0, s1, 0.06, 0.62, y, y + 0.46, unit, true);
+        wallBox(g, wl, s0 + 0.04, s1 - 0.04, 0.62, 0.69, y + 0.07, y + 0.14, pipe);
+        wallBox(g, wl, s1 - 0.03, s1 + 0.04, 0.08, 0.65, y - 0.42, y + 0.05, pipe);
+        n++;
+      }
+    }
+  }
+  return n;
+}
+
 /**
  * One wall of a tier, walked counter-clockwise from above as GeoBuilder.box walks it, so `u` (metres round the
  * footprint to its start) is where the facade's window grid stands on it: its cells' edges fall at whole multiples of

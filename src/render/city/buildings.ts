@@ -10,7 +10,7 @@ import {
   type Block, type Building, type FacadeStyle, type Side, type Tier,
 } from '../../world/layout';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
-import { balconies, facadeRelief, fireEscape, houseShutters, trimColors, windowSunshades } from '../cityArchitecture';
+import { balconies, facadeMechanical, facadeRelief, fireEscape, houseShutters, trimColors, windowSunshades } from '../cityArchitecture';
 import { drawLandmark, landmarkTowers } from './landmarks';
 import { COPING_H, PARAPET_H, drawRooftopItem, parapetThickness, rooftopItems } from './rooftops';
 import { createStorefrontMaterial, frontKey, storefrontPlan, type AwningStyle } from './storefronts';
@@ -306,6 +306,7 @@ export function buildBuildings(view: CityView): void {
       const plainSides = plainStreetSides(b);
       if (balconyEvery > 0 && !landmarks.has(b.id)) balconies(decor, b, t, baseY, plainSides, wallTone(b, color), balconyEvery);
       if (!landmarks.has(b.id)) windowSunshades(decor, b, t, baseY, plainSides, wallTone(b, color));
+      if (!landmarks.has(b.id)) facadeMechanical(decor, b, t, baseY, plainSides, wallTone(b, color));
       if (escape && t === b.tiers[0]) fireEscape(decor, b, t, baseY, plainSides);
       if (b.style === 'house' && b.district !== 'country') houseShutters(relief, t, baseY, b.groundSides, offU * FACADE_COLS, offV * FACADE_ROWS);
       if (b.roof === 'gable' && t === b.tiers[b.tiers.length - 1]) gable(roofs, relief, decor, t, b, color);
