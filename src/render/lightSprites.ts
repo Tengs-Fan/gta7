@@ -656,12 +656,12 @@ export class LightSprites {
         const h = Math.max(0.05, y - gy);
         const c = Math.max(0.2, cam.y - gy);
         const t = h / (h + c);
-        const length = Math.min(12, dist * 0.5, 1 + h * 5);
+        const length = Math.min(9, dist * 0.4, 1 + h * 4);
         const heading = Math.atan2(dx, dz);
         const mx = x + dx * t;
         const mz = z + dz * t;
         this.q.setFromEuler(this.e.set(0, heading, 0, 'YXZ'));
-        this.m.compose(this.p.set(mx - (Math.sin(heading) * length) / 2, ground(mx, mz) + 0.04, mz - (Math.cos(heading) * length) / 2), this.q, this.s.set(0.55, 1, length));
+        this.m.compose(this.p.set(mx - (Math.sin(heading) * length) / 2, ground(mx, mz) + 0.04, mz - (Math.cos(heading) * length) / 2), this.q, this.s.set(0.42, 1, length));
         s.setMatrixAt(n, this.m);
         // The camera sees the mirror point (h + c) down over `dist` across, so at that angle off the vertical.
         const fresnel = Math.min(1, waterFresnel((h + c) / Math.hypot(dist, h + c)) / STREAK_FRESNEL);
