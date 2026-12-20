@@ -733,7 +733,9 @@ varying float vOn;
 #include <fog_pars_fragment>
 void main() {
   vec2 c = gl_PointCoord * 2.0 - 1.0;
-  float r2 = dot( c, c );
+  // Rain stretches the scattered lamp haze vertically, keeping the halo atmospheric instead of perfectly circular.
+  vec2 hazeShape = c * vec2( 0.82, 1.12 );
+  float r2 = dot( hazeShape, hazeShape );
   if ( r2 >= 1.0 || vOn < 0.5 ) discard;
   float a = exp( - r2 * 4.5 ) * ( 1.0 - r2 );
   ${FOG_FADE}
