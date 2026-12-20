@@ -91,6 +91,18 @@ export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number,
     }
   }
 
+  // Office towers get intermediate structural piers, so their broad street walls carry a readable vertical rhythm
+  // instead of looking like one uninterrupted painted plane.
+  if (style === 'office') {
+    const stride = FACADE_CELL[style].w * 2;
+    for (const wl of tierWalls(t)) {
+      const offset = Math.ceil((wl.u + 0.5) / stride) * stride - wl.u;
+      for (let d = offset; d < wl.len - 0.5; d += stride) {
+        wallBox(g, wl, d - 0.1, d + 0.1, 0.01, 0.2, bottom, t.y1 - 0.16, trim);
+      }
+    }
+  }
+
   if (!glass && style !== 'warehouse') return;
   // External mullions on the cell edges, on the same continuous perimeter coordinate as the facade UV so corners
   // align: a fin 0.3 m deep on every bay of the teal curtain walls, whose glass runs floor to floor, so they read as
@@ -188,6 +200,31 @@ export function balconies(g: GeoBuilder, b: Building, t: Tier, baseY: number, si
         wallBox(g, wl, s0, s1, depth - 0.07, depth, fy, fy + BALCONY_FRONT, wall);
         wallBox(g, wl, s0, s0 + 0.07, 0, depth - 0.07, fy, fy + BALCONY_FRONT, wall);
         wallBox(g, wl, s1 - 0.07, s1, 0, depth - 0.07, fy, fy + BALCONY_FRONT, wall);
+        n++;
+      }
+    }
+  }
+  return n;
+}
+
+/** Projecting sunshades on selected upper window bays, giving office and brick walls a real light-and-shadow rhythm. */
+export function windowSunshades(g: GeoBuilder, b: Building, t: Tier, baseY: number, sides: readonly Side[], color: RGB): number {
+  if (b.style !== 'office' && b.style !== 'brick') return 0;
+  const cell = FACADE_CELL[b.style];
+  const win = FACADE_WINDOW[b.style];
+  const shade = scaleRgb(color, b.style === 'brick' ? 0.72 : 0.58);
+  const floor0 = Math.max(1, Math.ceil((t.y0 - baseY) / cell.h - 1e-6));
+  let n = 0;
+  for (const wl of tierWalls(t)) {
+    if (!sides.includes(wl.side) || wl.len < cell.w + 1) continue;
+    for (let floor = floor0; baseY + (floor + 1) * cell.h <= t.y1 - 0.7; floor++) {
+      if ((floor + hashInts(b.id, wl.side.charCodeAt(0), 0x5ade)) % 3 !== 0) continue;
+      for (const c of wholeCells(wl, cell.w, 0.35)) {
+        if ((c + floor + hashInts(b.id, 0x5adf)) % 4 !== 0) continue;
+        const s0 = c * cell.w - wl.u + cell.w * (win.x0 - 0.04);
+        const s1 = c * cell.w - wl.u + cell.w * (win.x1 + 0.04);
+        const y = baseY + floor * cell.h + cell.h * (1 - win.y1) + 0.02;
+        wallBox(g, wl, s0, s1, 0.02, b.style === 'brick' ? 0.58 : 0.72, y, y + 0.1, shade, true);
         n++;
       }
     }
