@@ -698,12 +698,12 @@ export class LightSprites {
  * HAZE_RAIN_GAIN. It shares the lamp halos' position and on/off attributes (a knocked-over lamp's goes dark with its
  * halo), so it is one static batch, one draw call, on every tier. Depth-tested: a lamp behind a building shows none.
  */
-export const HAZE_SIZE = 4.2;
+export const HAZE_SIZE = 3.4;
 export const HAZE_COLOR: Rgb = [0.34, 0.27, 0.17];
-export const HAZE_RAIN_SIZE = 1.4;
-export const HAZE_RAIN_GAIN = 1.6;
+export const HAZE_RAIN_SIZE = 1.25;
+export const HAZE_RAIN_GAIN = 1.45;
 /** The haze never draws larger than this many pixels across (a lamp next to the camera would fill the screen). */
-const HAZE_MAX_PX = 420;
+const HAZE_MAX_PX = 300;
 const HAZE_PULL = 0.6;
 
 const HAZE_VS = /* glsl */ `
