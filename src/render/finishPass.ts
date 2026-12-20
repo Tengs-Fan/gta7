@@ -45,6 +45,7 @@ const GRADE = /* glsl */ `
 		uniform float uGrain;
 		uniform float uSharpen;
 		uniform float uTime;
+		uniform float uOutline;
 
 		const vec3 LUMA = vec3( 0.2126, 0.7152, 0.0722 );
 
@@ -109,6 +110,21 @@ const GRADE = /* glsl */ `
 			return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
 		}
 
+		// A restrained ink pass gives the refreshed art direction a clear silhouette language. It
+		// detects luminance breaks in the resolved image, so it follows imported models and
+		// procedural geometry alike without maintaining a second outline scene.
+		vec3 Outline( vec3 c, vec2 uv ) {
+			if ( uOutline < 0.0001 ) return c;
+			vec2 px = resolution * 1.35;
+			vec3 l = texture( tDiffuse, uv - vec2( px.x, 0.0 ) ).rgb;
+			vec3 r = texture( tDiffuse, uv + vec2( px.x, 0.0 ) ).rgb;
+			vec3 d = texture( tDiffuse, uv - vec2( 0.0, px.y ) ).rgb;
+			vec3 u = texture( tDiffuse, uv + vec2( 0.0, px.y ) ).rgb;
+			float edge = length( ( r - l ) + ( u - d ) );
+			float mask = smoothstep( 0.08, 0.34, edge ) * uOutline;
+			return mix( c, c * vec3( 0.42, 0.45, 0.5 ), mask );
+		}
+
 		void main() {
 			vec4 col;
 			if ( uFxaa > 0.5 ) col = ApplyFXAA( tDiffuse, resolution.xy, vUv );
@@ -116,6 +132,7 @@ const GRADE = /* glsl */ `
 			if ( uRush > 0.004 ) col.rgb = Rush( col.rgb, vUv );
 			col.rgb = Lens( col.rgb, vUv );
 			col.rgb = Sharpen( col.rgb, vUv );
+			col.rgb = Outline( col.rgb, vUv );
 			if ( uGrain > 0.0001 ) {
 				float noise = FilmNoise( gl_FragCoord.xy ) - 0.5;
 				col.rgb *= 1.0 + noise * uGrain;
@@ -167,6 +184,7 @@ export class FinishPass extends Pass {
         uGrain: { value: 0 },
         uSharpen: { value: 0 },
         uTime: { value: 0 },
+        uOutline: { value: 0 },
       },
       vertexShader: FXAAShader.vertexShader,
       fragmentShader: finishFragmentShader,
@@ -208,6 +226,11 @@ export class FinishPass extends Pass {
     u.uGrain!.value = Math.min(1, Math.max(0, grain));
     u.uSharpen!.value = Math.min(1, Math.max(0, sharpen));
     u.uTime!.value = Number.isFinite(time) ? time : 0;
+  }
+
+  /** Strength of the image-space silhouette pass used by the refreshed visual style. */
+  setOutline(strength: number): void {
+    this.material.uniforms.uOutline!.value = Math.min(1, Math.max(0, strength));
   }
 
   /** How many samples the rush of speed takes along each streak (see Rush in the shader). */
