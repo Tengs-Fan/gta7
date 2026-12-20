@@ -433,9 +433,9 @@ if (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {
   float wholeFloor = step(nightHash(vec2(cell.y + 41.0, s + 3.0)), uFloorShare);
   float lit = step(mix(hCell, hFloor, wholeFloor), uOccupancy * uStyleOcc);
   float ht = nightHash(cell * 1.71 + vec2(s * 0.37 + 5.0, 9.0));
-  vec3 tint = vec3(1.0, 0.56, 0.22);
-  if (ht > 0.75) tint = vec3(0.5, 0.78, 1.0);
-  if (ht > 0.95) tint = vec3(0.2, 0.42, 1.0) * (0.6 + 0.4 * sin(uTime * 7.0 + ht * 60.0) * sin(uTime * 2.3 + ht * 17.0));
+  vec3 tint = vec3(1.0, 0.42, 0.12);
+  if (ht > 0.75) tint = vec3(0.32, 0.68, 1.0);
+  if (ht > 0.95) tint = vec3(0.08, 0.3, 1.0) * (0.6 + 0.4 * sin(uTime * 7.0 + ht * 60.0) * sin(uTime * 2.3 + ht * 17.0));
   // Give occupied panes enough HDR headroom to read through rain and bloom, while keeping every window's
   // deterministic variation so the skyline does not become a flat glowing grid.
   float bright = 0.52 + 0.32 * nightHash(cell * 0.73 + vec2(9.0, s));
