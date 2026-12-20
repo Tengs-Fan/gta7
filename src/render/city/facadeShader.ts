@@ -319,7 +319,10 @@ vec2 fCell;
   }
   // Far glass: the painted panes while a cell still spans a few pixels, their mean colour beyond.
   vec2 lower = vec2(0.0, shiftM / (uCellM.y * ${ROWS}));
-  vec3 farGlass = mix(textureGrad(uWinMap, vFUv + lower, dux, duy).rgb * uGlassScale, uGlassAvg, big);
+  vec3 sampledGlass = textureGrad(uWinMap, vFUv + lower, dux, duy).rgb * uGlassScale;
+  // Keep the authored pane tint present even on close facades. The raw atlas is strongly blue and otherwise
+  // overwhelms the daylight balance before reflections and tone mapping can contribute.
+  vec3 farGlass = mix(mix(sampledGlass, uGlassAvg, 0.22), uGlassAvg, big);
   fAlb = mix(deco, farGlass, cov);
   fRough = mix(wallRough, uGlassLook.x, cov);
   fMetal = mix(uGlassLook.w, uGlassLook.y, cov);
