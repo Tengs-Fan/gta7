@@ -710,8 +710,8 @@ export class LightSprites {
  */
 export const HAZE_SIZE = 2.7;
 export const HAZE_COLOR: Rgb = [0.34, 0.27, 0.17];
-export const HAZE_RAIN_SIZE = 1.16;
-export const HAZE_RAIN_GAIN = 1.12;
+export const HAZE_RAIN_SIZE = 1.3;
+export const HAZE_RAIN_GAIN = 1.3;
 /** The haze never draws larger than this many pixels across (a lamp next to the camera would fill the screen). */
 const HAZE_MAX_PX = 300;
 const HAZE_PULL = 0.6;
