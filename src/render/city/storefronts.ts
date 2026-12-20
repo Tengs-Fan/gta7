@@ -222,6 +222,12 @@ const STORE_EMISSIVE = /* glsl */ `
   vec3 sEm = textureGrad(emissiveMap, sEmUv, sDux, sDuy).rgb;
   // Inside a lit room the light shows the room's own colours rather than a flat glow.
   sEm = mix(sEm, sEm * (0.55 + sAlb * 1.3), sNearK);
+  // Give the night frontage a small authored neon identity per bay instead of a city of white rectangles.
+  float neonBand = fract(vSeed * 7.13);
+  vec3 neonTint = neonBand < 0.34
+    ? vec3(1.0, 0.42, 0.18)
+    : (neonBand < 0.67 ? vec3(0.22, 0.72, 1.0) : vec3(0.82, 0.3, 1.0));
+  sEm *= mix(vec3(1.0), neonTint, 0.34);
   totalEmissiveRadiance *= sEm * sRoomLight;
 #endif`;
 
