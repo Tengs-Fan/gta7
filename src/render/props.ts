@@ -194,8 +194,6 @@ export const FOLIAGE_COVERAGE = /* glsl */ `
 }
 #endif`;
 
-const FOLIAGE_RIM_PROGRAM = 'gta7-foliage-rim-v1';
-
 function foliageRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <output_fragment>',
