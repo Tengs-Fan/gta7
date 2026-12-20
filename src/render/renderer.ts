@@ -1265,6 +1265,7 @@ export class GameRenderer {
       this.city.cull(cam, 230);
       this.props.cull(cam.position.x, cam.position.z, 110, 110);
       this.softwareMaterials?.clouds(weather?.cloud ?? 0, this.time, weather?.wind ?? NO_WIND);
+      this.softwareMaterials?.grade(gradeAt(hours, weather, this.gradeNow));
       this.softwareMaterials?.lighting(this.env.sun, this.env.hemi, this.env.envFill, cam);
       this.softwareMaterials?.sync();
     }

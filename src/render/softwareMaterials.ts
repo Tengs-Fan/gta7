@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { cloudNoiseTexture } from './textures';
+import type { Grade } from './grade';
 
 /**
  * Software rasterisers benefit far more from simple surface lighting than from a blurry canvas.
@@ -15,7 +16,16 @@ export class SoftwareMaterials {
     uSoftSunColor: { value: new THREE.Color() }, uSoftSky: { value: new THREE.Color() },
     uSoftGround: { value: new THREE.Color() },
     uCloudNoise: { value: cloudNoiseTexture() }, uCloudOffset: { value: new THREE.Vector2() }, uCloudShadow: { value: 0 },
+    uSoftTint: { value: new THREE.Vector3(1, 1, 1) }, uSoftSat: { value: 1 }, uSoftContrast: { value: 1 }, uSoftLift: { value: 0 },
   };
+
+  /** Applies the time/weather grade inside LDR materials when the HDR finish stack is unavailable. */
+  grade(g: Readonly<Grade>): void {
+    (this.light.uSoftTint.value as THREE.Vector3).set(g.tint[0], g.tint[1], g.tint[2]);
+    this.light.uSoftSat.value = g.sat;
+    this.light.uSoftContrast.value = g.contrast;
+    this.light.uSoftLift.value = g.lift;
+  }
 
   /** Updates the broad, animated cloud shadows used by the LDR fallback renderer. */
   clouds(cover: number, time: number, wind = { x: 1, z: 0.35 }): void {
@@ -67,7 +77,9 @@ export class SoftwareMaterials {
           uniform vec3 uSoftSun, uSoftUp, uSoftSunColor, uSoftSky, uSoftGround;
           uniform sampler2D uCloudNoise;
           uniform vec2 uCloudOffset;
-          uniform float uCloudShadow;`)
+          uniform float uCloudShadow;
+          uniform vec3 uSoftTint;
+          uniform float uSoftSat, uSoftContrast, uSoftLift;`)
           .replace('#include <normal_vertex>', `#include <normal_vertex>
             vec3 softN = normalize(transformedNormal);
             float softSun = dot(softN, uSoftSun);
@@ -90,7 +102,14 @@ export class SoftwareMaterials {
           .replace('#include <lights_lambert_fragment>', '')
           .replace('#include <lights_fragment_begin>', `float cloud = texture2D( uCloudNoise, fract( vSoftWorld.xz * 0.0025 + uCloudOffset ) ).r;
             float cloudLight = mix( 1.0, mix( 0.78, 1.0, smoothstep( 0.34, 0.68, cloud ) ), uCloudShadow );
-            reflectedLight.directDiffuse = diffuseColor.rgb * vSoftLight * cloudLight;`)
+            vec3 softColour = diffuseColor.rgb * vSoftLight * cloudLight;
+            const vec3 softLumaWeights = vec3( 0.2126, 0.7152, 0.0722 );
+            softColour *= uSoftTint / max( dot( uSoftTint, softLumaWeights ), 1e-4 );
+            float softLuma = dot( softColour, softLumaWeights );
+            softColour = max( mix( vec3( softLuma ), softColour, uSoftSat ), 0.0 );
+            softColour = 0.18 * pow( max( softColour, 1e-6 ) / 0.18, vec3( uSoftContrast ) );
+            softColour += uSoftLift * vec3( 0.92, 0.98, 1.1 );
+            reflectedLight.directDiffuse = softColour;`)
           .replace('#include <lights_fragment_maps>', '')
           .replace('#include <lights_fragment_end>', '');
         source.onBeforeCompile(shader, renderer);
