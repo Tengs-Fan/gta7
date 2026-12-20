@@ -1298,8 +1298,8 @@ export class GameRenderer {
       this.finish.setRain(rain);
       // The refreshed art direction uses a visible silhouette language. Keep it strongest on
       // High where the source image has enough pixels, while retaining a cheaper version below.
-      this.finish.setOutline(this.quality === 'high' ? 0.7 : this.quality === 'medium' ? 0.52 : 0.34);
-      this.finish.setPalette(this.quality === 'high' ? 0.36 : this.quality === 'medium' ? 0.27 : 0.18);
+      this.finish.setOutline(this.quality === 'high' ? 0.5 : this.quality === 'medium' ? 0.4 : 0.28);
+      this.finish.setPalette(this.quality === 'high' ? 0.24 : this.quality === 'medium' ? 0.2 : 0.14);
     }
     this.contactShadows?.track(dt);
     // The batches draw the vehicles' part meshes: no pass need walk them or update their matrices.
