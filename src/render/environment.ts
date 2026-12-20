@@ -404,7 +404,7 @@ export function skyPath(hours: number, sunDir: THREE.Vector3, moonDir: THREE.Vec
 /** Night colours: a moonlit blue sky light, sodium-lit streets bouncing up, and the city's warm glow on the horizon. */
 const NIGHT_SKY_LIGHT = new THREE.Color(0.36, 0.46, 0.8);
 const NIGHT_GROUND_LIGHT = new THREE.Color(0.35, 0.27, 0.18);
-const NIGHT_HORIZON_GLOW = new THREE.Color(0.16, 0.11, 0.08);
+const NIGHT_HORIZON_GLOW = new THREE.Color(0.14, 0.10, 0.12);
 /** The hemisphere fill's floor at full night: the city's light scattered back down from the sky and the facades. */
 const NIGHT_FILL = 0.55;
 /** How much of that glow the night sky takes on at the horizon. */
