@@ -66,6 +66,7 @@ void main() {
     * ( 1.0 - smoothstep( 15.0, ${(RAIN_BOX.x / 2 - 0.5).toFixed(1)}, hd ) )
     * smoothstep( 0.6, 2.0, d )
     * smoothstep( 0.0, 3.0, p.y - base.y ) * smoothstep( 0.0, 3.0, top - p.y )
+    * ( 1.0 + 0.35 * ( 1.0 - smoothstep( 5.0, 16.0, d ) ) )
     * ( 0.55 + 0.45 * uRain );
   vec4 mvPosition = viewMatrix * vec4( q, 1.0 );
   gl_Position = projectionMatrix * mvPosition;
