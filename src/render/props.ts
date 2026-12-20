@@ -200,7 +200,9 @@ function foliageRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
     `{
   float gta7LeafFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
   float gta7LeafRim = pow( 1.0 - clamp( gta7LeafFacing, 0.0, 1.0 ), 2.2 );
-  outgoingLight += vec3( 0.018, 0.045, 0.028 ) * gta7LeafRim;
+  // Give broadleaf canopies a small green fill before the grazing-angle rim. This keeps street
+  // trees legible against dark storefronts without turning the alpha-tested leaves into emissive blobs.
+  outgoingLight += vec3( 0.012, 0.024, 0.014 ) + vec3( 0.018, 0.045, 0.028 ) * gta7LeafRim;
 }
 #include <output_fragment>`,
   );
