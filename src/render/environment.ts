@@ -739,7 +739,7 @@ vec4 clouds(vec3 d) {
   // then soften its edge and break the body with a higher-frequency field so the cloud mass has layered structure.
   float dens = smoothstep(uCloudT - 1.35 * uCloudW, uCloudT + 1.35 * uCloudW, n1);
   float breakup = fbm0(q1 * 3.2 + vec2(11.7, -4.6), min(uOctaves, 4));
-  dens *= mix(0.76, 1.0, smoothstep(0.22, 0.78, breakup));
+  dens *= mix(0.86, 1.0, smoothstep(0.22, 0.78, breakup));
   // Thin high streaks.
   vec2 q2 = (uCamXZ + p * 2400.0) / 400.0 * vec2(0.45, 1.0) + uWind2;
   float n2 = fbm(q2 + vec2(5.2, 1.3), uHighOctaves);
