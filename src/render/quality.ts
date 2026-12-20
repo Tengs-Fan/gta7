@@ -112,9 +112,9 @@ export interface FlowerRing {
 }
 
 export const FLOWER_RING: Readonly<Record<QualityTier | 'software', Readonly<FlowerRing>>> = {
-  high: { patch: 400, tussock: 250 },
-  medium: { patch: 260, tussock: 160 },
-  low: { patch: 160, tussock: 100 },
+  high: { patch: 600, tussock: 380 },
+  medium: { patch: 360, tussock: 230 },
+  low: { patch: 220, tussock: 140 },
   software: { patch: 0, tussock: 0 },
 };
 
