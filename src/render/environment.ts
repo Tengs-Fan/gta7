@@ -871,7 +871,9 @@ void main() {
   // A thin procedural bolt gives the flash a visible source. It stays in the upper sky, branches once, and costs no
   // geometry or additional pass because it is evaluated in the existing dome fragment.
   if (uFlash > 0.01) {
-    vec2 bolt = d.xz / max(d.y, 0.08);
+    // Use elevation for the bolt's vertical axis so it stays in the camera-facing sky instead of drifting beyond the
+    // visible dome when the player turns. The world-space x direction still gives every strike a lateral offset.
+    vec2 bolt = vec2(d.x / max(d.y, 0.12), (d.y - 0.42) * 4.0);
     float trunk = abs(bolt.x - 0.16 - 0.035 * sin(bolt.y * 7.0));
     float branch = abs(bolt.x + 0.02 - 0.08 * sin(bolt.y * 11.0 + 1.7));
     float span = smoothstep(1.8, 0.25, abs(bolt.y));
