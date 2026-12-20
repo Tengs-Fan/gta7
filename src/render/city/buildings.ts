@@ -116,7 +116,7 @@ const SIDE_INDEX: Record<Side, number> = { N: 0, E: 1, S: 2, W: 3 };
 const PAWN = SHOPS.findIndex((s) => s.name === 'PAWN');
 const WHITE: RGB = [1, 1, 1];
 
-function linearRgb(hex: number): RGB {
+function linearRgb(hex: number | string): RGB {
   const c = new THREE.Color(hex);
   return [c.r, c.g, c.b];
 }
@@ -613,6 +613,9 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         cls = FRONT_SHOP;
         if (plan && plan.awning !== 'none') awning(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, linearRgb(plan.color), plan.awning);
         else if (rnd(6) < 0.5) planter(decor, ax + ux * seg * 0.5, az + uz * seg * 0.5, ux, uz, y0, Math.min(1.6, seg * 0.3), rnd(7));
+        // A few shops carry a projecting blade sign above the glazing. These small coloured panels add a readable
+        // street rhythm between the larger storefront textures and keep long blocks from becoming blank walls.
+        if (rnd(18) < 0.28) bladeSign(decor, ax, az, bx, bz, ux, uz, y0, y1, linearRgb(plan?.color ?? '#36c9d8'), rnd(19));
         break;
       }
       case 'lobby': {
@@ -774,6 +777,22 @@ function awning(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, u
   const ez = sz + uz * len;
   g.tri(sx, top, sz, sx + nx * depth, low, sz + nz * depth, sx + nx * depth, low - val, sz + nz * depth, [0, 0, 1, 0, 1, 1], color);
   g.tri(ex + nx * depth, low - val, ez + nz * depth, ex + nx * depth, low, ez + nz * depth, ex, top, ez, [0, 0, 1, 0, 1, 1], color);
+}
+
+/** A narrow sign panel mounted perpendicular to a shop wall. */
+function bladeSign(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, ux: number, uz: number, y0: number, y1: number, color: RGB, seed: number): void {
+  const nx = -uz;
+  const nz = ux;
+  const len = Math.hypot(bx - ax, bz - az);
+  const along = len * (0.28 + seed * 0.44);
+  const cx = ax + ux * along;
+  const cz = az + uz * along;
+  const w = Math.min(0.92, Math.max(0.62, len * 0.12));
+  const h = Math.min(1.25, Math.max(0.82, (y1 - y0) * 0.19));
+  const bottom = y0 + (y1 - y0) * 0.58;
+  const out = 0.075;
+  const c = scaleRgb(color, 0.85 + seed * 0.3);
+  quadUv(g, cx - ux * w / 2 + nx * out, cz - uz * w / 2 + nz * out, cx + ux * w / 2 + nx * out, cz + uz * w / 2 + nz * out, bottom, bottom + h, [0, 0, 1, 1], c);
 }
 
 /** Depth (m) of a planter standing against a wall. */
