@@ -656,8 +656,8 @@ export class LightSprites {
         const h = Math.max(0.05, y - gy);
         const c = Math.max(0.2, cam.y - gy);
         const t = h / (h + c);
-        const length = Math.min(9, dist * 0.4, 1 + h * 4);
-        // Near-camera reflections stay narrow so a wet street reads as a surface instead of a stack of neon columns.
+        const length = Math.min(6, dist * 0.28, 0.8 + h * 3);
+        // Keep reflections compact enough to read as wet patches on the asphalt instead of a stack of neon columns.
         // Distant lamps can widen back out because their projected footprint is naturally smaller.
         const width = 0.22 + 0.2 * THREE.MathUtils.smoothstep(8, 40, dist);
         const heading = Math.atan2(dx, dz);
