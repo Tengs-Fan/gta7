@@ -73,6 +73,9 @@ export function buildCountryGround(view: CountryView): void {
   // clipping into a single fluorescent plane.
   const countyGrass = surfaces.material('grass');
   countyGrass.color.multiplyScalar(0.72);
+  // County grass is exposed to the wide daylight sky and otherwise blooms into a saturated game-green.
+  // Bias it toward a dry coastal olive so the terrain has depth against the blue road and distant haze.
+  countyGrass.color.multiply(new THREE.Color(1.12, 0.72, 0.95));
   const grassMat = withTerrainFog(surfaces.patch(countyGrass, 'grass'), fog);
   const sandMat = withTerrainFog(surfaces.patch(surfaces.material('sand'), 'sand'), fog);
   const b = country.bounds;
