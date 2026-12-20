@@ -89,6 +89,7 @@ const FS_ALBEDO = /* glsl */ `
 float wetK = 0.0;
 float wetPuddle = 0.0;
 vec2 wetRipple = vec2( 0.0 );
+float wetRipplePulse = 0.0;
 if ( uWet > 0.001 ) {
   wetK = uWet;
   if ( uWetMode > 0.5 ) {
@@ -108,12 +109,15 @@ if ( uWet > 0.001 ) {
         vec2 dv = fract( q ) - 0.5 - ( h - 0.5 ) * 0.4;
         float dd = length( dv );
         float x = ( dd - ph * 0.3 ) / 0.035;
-        wetRipple += dv / max( dd, 0.001 ) * ( - x * exp( - x * x ) ) * ( 1.0 - ph );
+        float pulse = - x * exp( - x * x );
+        wetRipple += dv / max( dd, 0.001 ) * pulse * ( 1.0 - ph );
+        wetRipplePulse += abs( pulse ) * ( 1.0 - ph );
       }
       wetRipple *= 0.6 * wetPuddle * uRainNow;
     }
   }
   diffuseColor.rgb *= 1.0 - ${WET_DARKEN} * wetK - ${PUDDLE_DARKEN} * wetPuddle;
+  diffuseColor.rgb += vec3( 0.018, 0.024, 0.032 ) * wetRipplePulse * wetPuddle * uRainNow;
 }`;
 
 const FS_ROUGHNESS = /* glsl */ `
