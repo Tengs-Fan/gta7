@@ -435,6 +435,13 @@ if (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {
   totalEmissiveRadiance *= lit * bright * tint;
 }`;
 
+const FACADE_RIM = /* glsl */ `
+// A restrained cool edge keeps rooflines and corners legible against the sky and dark glass.
+float facadeFacing = abs( dot( normalize( normal ), normalize( vViewPosition ) ) );
+float facadeRim = pow( 1.0 - clamp( facadeFacing, 0.0, 1.0 ), 3.0 );
+outgoingLight += vec3( 0.014, 0.026, 0.05 ) * facadeRim;
+`;
+
 const FACADE_STYLE_NIGHT: Record<FacadeStyle, { occ: number; floors: number }> = {
   glassBlue: { occ: 0.8, floors: 0.5 },
   glassTeal: { occ: 0.8, floors: 0.5 },
@@ -541,7 +548,8 @@ export function createFacadeMaterial(style: FacadeStyle, seed: number, night: Fa
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = fMetal;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(fNW, 0.0)).xyz);')
-      .replace('#include <emissivemap_fragment>', FACADE_NIGHT);
+      .replace('#include <emissivemap_fragment>', FACADE_NIGHT)
+      .replace('#include <output_fragment>', `${FACADE_RIM}\n#include <output_fragment>`);
     patchBuildingFog(shader, bu);
   };
   mat.customProgramCacheKey = () => FACADE_PROGRAM;
