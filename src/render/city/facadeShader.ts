@@ -546,7 +546,8 @@ export function createFacadeMaterial(style: FacadeStyle, seed: number, night: Fa
     uWallBase: { value: linear(look.base) },
     uGlassLook: { value: new THREE.Vector4(look.glassRoughness, look.glassMetalness, look.roughness, look.metalness) },
     uGlassAvg: { value: linear(look.glassAlbedo) },
-    uGlassScale: { value: style === 'glassBlue' || style === 'glassTeal' ? 0.55 : 0.75 },
+    // Daylight should reveal the pane tint and reflections instead of turning every upper floor into one dark slab.
+    uGlassScale: { value: style === 'glassBlue' || style === 'glassTeal' ? 0.72 : 0.86 },
     uParallax: bu.parallax,
     uOccupancy: night.occupancy,
     uTime: night.time,
