@@ -9,11 +9,11 @@ import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import type { Store, StoreKind, TownAnchors } from '../../world/country/places';
 import { hashInts, rectContains, type FacadeStyle } from '../../world/layout';
-import { boxC, face, tri, type V } from '../city/attractions';
+import { boxC, face, tri, type V } from './parts';
 import { prism } from '../city/rooftops';
 import { box, cyl, ModelBuilder } from '../furniture';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
-import { FACADE_CELL, FACADE_COLS, FACADE_ROWS } from '../textures/facade';
+import { FACADE_CELL, FACADE_COLS, FACADE_ROWS, facadeSeed } from '../textures/facade';
 import { canvas, toTexture } from '../textures/misc';
 import type { CountryView } from './index';
 import { beam, paddedBand, TIN_TILE, tinBand } from './farms';
@@ -337,9 +337,12 @@ function drawStore(view: CountryView, kit: PlacesKit, p: PlacePieces, facades: M
   const uv = { kind: 'facade' as const, w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU: (h % FACADE_COLS) / FACADE_COLS, offV: ((h >>> 8) % FACADE_ROWS) / FACADE_ROWS, baseY: SHOP_TOP + 0.1 };
   let gb = facades.get(b.style);
   if (!gb) facades.set(b.style, (gb = new GeoBuilder(true, true)));
-  gb.seed = (hashInts(b.id, 0x5eed) % 1000) / 1000;
+  // The seed's whole part is the wall's roof (facadeSeed), under which the facade shader keeps the windows.
+  const night = (hashInts(b.id, 0x5eed) % 1000) / 1000;
   const wall = L.wall;
+  gb.seed = facadeSeed(s.top, night);
   gb.box(slab.minX, 0, slab.minZ, slab.maxX, s.top, slab.maxZ, { uv, color: wall, top: false });
+  gb.seed = facadeSeed(s.eaves, night);
   gb.box(body.minX, 0, body.minZ, body.maxX, s.eaves, body.maxZ, { uv, color: wall, top: false });
   // The gable runs back from the false front, low enough to hide behind it.
   const w = body.maxX - body.minX;
@@ -353,16 +356,19 @@ function drawStore(view: CountryView, kit: PlacesKit, p: PlacePieces, facades: M
       const ex = sx < 0 ? body.minX - 0.3 : body.maxX + 0.3;
       face(p.painted, [ex, s.eaves - 0.05, z0], [ex, s.eaves - 0.05, z1], [cx, s.eaves + rise, z1], [cx, s.eaves + rise, z0], [sx, 1, 0], TIN, [0, tin[0], run, tin[0], run, tin[1], 0, tin[1]]);
       face(p.plain, [ex, s.eaves - 0.08, z0], [ex, s.eaves - 0.08, z1], [cx, s.eaves + rise - 0.03, z1], [cx, s.eaves + rise - 0.03, z0], [-sx, -1, 0], scaleRgb(WOOD, 0.8));
+      // The slope's edges between the tin and the boards under it: along the eave, and up each end.
+      face(p.plain, [ex, s.eaves - 0.08, z0], [ex, s.eaves - 0.08, z1], [ex, s.eaves - 0.05, z1], [ex, s.eaves - 0.05, z0], [sx, 0, 0], scaleRgb(WOOD, 0.8));
+      for (const [z, sz] of [[z0, -1], [z1, 1]] as const) face(p.plain, [ex, s.eaves - 0.08, z], [cx, s.eaves + rise - 0.03, z], [cx, s.eaves + rise, z], [ex, s.eaves - 0.05, z], [0, 0, sz], scaleRgb(WOOD, 0.8));
     }
     for (const [z, sz] of [[body.minZ, -1], [body.maxZ, 1]] as const) tri(p.plain, [body.minX, s.eaves, z], [body.maxX, s.eaves, z], [cx, s.eaves + rise - 0.05, z], [0, 0, sz], scaleRgb(wall, 0.92));
     beam(p.plain, [cx, s.eaves + rise + 0.02, z0], [cx, s.eaves + rise + 0.02, z1], 0.14, scaleRgb(TIN, 0.7));
   }
   const fz = south ? slab.maxZ : slab.minZ;
   const out = south ? 1 : -1;
-  /** A box on the front from x0 to x1, y0 to y1, standing `d` m proud of it. */
-  const onFront = (x0: number, y0: number, x1: number, y1: number, d: number, c: RGB) => boxC(p.plain, x0, y0, Math.min(fz, fz + out * d), x1, y1, Math.max(fz, fz + out * d), c);
+  /** A box on the front from x0 to x1, y0 to y1, standing `d` m proud of it, its underside closed unless it stands on the ground. */
+  const onFront = (x0: number, y0: number, x1: number, y1: number, d: number, c: RGB) => boxC(p.plain, x0, y0, Math.min(fz, fz + out * d), x1, y1, Math.max(fz, fz + out * d), c, y0 > 0);
   // The false front's cap, a cornice on brackets under it, the corner boards up its edges.
-  boxC(p.plain, slab.minX - 0.12, s.top, slab.minZ - 0.12, slab.maxX + 0.12, s.top + 0.22, slab.maxZ + 0.12, L.trim);
+  boxC(p.plain, slab.minX - 0.12, s.top, slab.minZ - 0.12, slab.maxX + 0.12, s.top + 0.22, slab.maxZ + 0.12, L.trim, true);
   const dark = scaleRgb(L.trim, 0.82);
   onFront(slab.minX - 0.05, s.top - 0.3, slab.maxX + 0.05, s.top, 0.3, L.trim);
   const corbels = Math.max(2, Math.round((slab.maxX - slab.minX) / 1.6));
@@ -427,15 +433,19 @@ function porchRoof(p: PlacePieces, tin: [number, number], slab: { minX: number; 
   const run = (xb - xa) / TIN_TILE;
   const top: V[] = [[xa, ph.high, fz], [xb, ph.high, fz], [xb, ph.low, edge + out * 0.15], [xa, ph.low, edge + out * 0.15]];
   face(p.painted, top[3]!, top[2]!, top[1]!, top[0]!, [0, 1, out * 0.2], TIN, [0, tin[0], run, tin[0], run, tin[1], 0, tin[1]]);
-  face(p.plain, [xa, ph.high - 0.05, fz], [xb, ph.high - 0.05, fz], [xb, ph.low - 0.05, edge], [xa, ph.low - 0.05, edge], [0, -1, 0], scaleRgb(WOOD, 0.8));
+  // The boards under the tin out to its edge, and a fascia across its front: the drip edge seen from the boardwalk.
+  const lip = ph.low - 0.05 - ((ph.high - ph.low) / 3) * 0.15;
+  face(p.plain, [xa, ph.high - 0.05, fz], [xb, ph.high - 0.05, fz], [xb, lip, edge + out * 0.15], [xa, lip, edge + out * 0.15], [0, -1, 0], scaleRgb(WOOD, 0.8));
+  face(p.plain, [xa, lip, edge + out * 0.15], [xb, lip, edge + out * 0.15], [xb, ph.low, edge + out * 0.15], [xa, ph.low, edge + out * 0.15], [0, 0, out], trim);
+  for (const [x, sx] of [[xa, -1], [xb, 1]] as const) face(p.plain, [x, ph.high - 0.05, fz], [x, lip, edge + out * 0.15], [x, ph.low, edge + out * 0.15], [x, ph.high, fz], [sx, 0, 0], trim);
   // Joists under the boards, from a ledger on the front to the beam.
   const zr = (a: number, b: number): [number, number] => [Math.min(fz + out * a, fz + out * b), Math.max(fz + out * a, fz + out * b)];
   const [la, lb] = zr(0, 0.12);
-  boxC(p.plain, xa, ph.high - 0.25, la, xb, ph.high - 0.05, lb, scaleRgb(WOOD, 0.7));
+  boxC(p.plain, xa, ph.high - 0.25, la, xb, ph.high - 0.05, lb, scaleRgb(WOOD, 0.7), true);
   for (let x = xa + 0.6; x < xb - 0.3; x += 1.2) beam(p.plain, [x, ph.high - 0.12, fz + out * 0.12], [x, ph.low - 0.12, edge - out * 0.12], 0.09, scaleRgb(WOOD, 0.7));
   // The beam on the posts' heads, 2.8 m out, just under the boards there.
   const [ea, eb] = zr(2.66, 2.94);
-  boxC(p.plain, xa, ph.low - 0.26, ea, xb, ph.low - 0.02, eb, trim);
+  boxC(p.plain, xa, ph.low - 0.26, ea, xb, ph.low - 0.02, eb, trim, true);
   const posts = Math.max(2, Math.round((slab.maxX - slab.minX) / ph.gap) + 1);
   const pz = edge - out * 0.2;
   for (let k = 0; k < posts; k++) {
@@ -609,7 +619,7 @@ export function buildTown(view: CountryView, kit: PlacesKit): (night: number, ti
   // Gas & Grits' canopy: a white slab on red posts, its name round the fascia and lit panels underneath.
   const c = town.canopy;
   const [y0, y1] = town.canopyY;
-  boxC(p.plain, c.minX, y0, c.minZ, c.maxX, y1, c.maxZ, WHITE);
+  boxC(p.plain, c.minX, y0, c.minZ, c.maxX, y1, c.maxZ, WHITE, true);
   for (const [x, z] of [[-796, -284], [-796, -296], [-784, -284], [-784, -296]] as const) boxC(p.plain, x - 0.2, 0, z - 0.2, x + 0.2, y0, z + 0.2, [0.78, 0.12, 0.12]);
   const fascia = sign(kit, [['GAS & GRITS', 70]], '#ffffff', '#c41f1f', 96);
   const cxm = (c.minX + c.maxX) / 2;

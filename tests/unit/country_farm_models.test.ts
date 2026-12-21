@@ -11,6 +11,7 @@ import { farmhouseFront, porchRect } from '../../src/render/country/farms';
 import { dogRun } from '../../src/render/country/life/dog';
 import { crowSites } from '../../src/render/country/life/flocks';
 import { HEDGE_H } from '../../src/world/country/farms';
+import { GARAGE_ROOF } from '../../src/world/staticWorld';
 import { mkRect, rectContains, rectsOverlap, type Rect } from '../../src/world/layout';
 import { world } from './helpers';
 
@@ -175,6 +176,35 @@ describe('the farms\' meshes', () => {
     expect(meshes('farmsteads').length).toBe(1);
     expect(meshes('hedgerows').length).toBe(1);
     expect(meshes('lazy-q-ranch').length).toBe(1);
+  });
+});
+
+describe('the barns\' hay hoods', () => {
+  it('are small gables of the roof over the loft door, nothing standing up through them: the end\'s rake boards stop at their eaves', () => {
+    const pos = meshes('farmsteads')[0]!.geometry.getAttribute('position');
+    for (const f of L.country.farms.farmsteads) {
+      const r = f.barn;
+      const alongX = f.door === 'E' || f.door === 'W';
+      const front = f.door === 'E' ? r.maxX : f.door === 'W' ? r.minX : f.door === 'S' ? r.maxZ : r.minZ;
+      const out = f.door === 'E' || f.door === 'S' ? 1 : -1;
+      const c = alongX ? (r.minZ + r.maxZ) / 2 : (r.minX + r.maxX) / 2;
+      const hoodW = Math.min(1.9, ((alongX ? r.maxZ - r.minZ : r.maxX - r.minX) / 2) * 0.3);
+      // In the hood's frame: o out from the end wall, a across it, y up.
+      const pts: Array<[number, number, number]> = [];
+      for (let i = 0; i < pos.count; i++) {
+        const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+        const o = out * ((alongX ? x : z) - front);
+        const a = (alongX ? z : x) - c;
+        if (o > -0.2 && o < 2 && Math.abs(a) < hoodW + 0.5) pts.push([o, a, y]);
+      }
+      // The hood's ridge is the roof's: its upper pitches meet hw 0.86 over the eaves on the garage's roof slab; only the
+      // ridge cap (5 cm) stands over its slopes.
+      const gar = L.garages.find((q) => q.poi === `${f.id}_barn`)!;
+      const ridge = gar.height + GARAGE_ROOF + ((alongX ? r.maxZ - r.minZ : r.maxX - r.minX) / 2) * 0.86;
+      expect(pts.some(([o, a, y]) => o > 1.6 && Math.abs(a) < 0.1 && Math.abs(y - ridge) < 0.1), f.id).toBe(true);
+      const through = pts.filter(([o, a, y]) => o > 0.2 && o < 1.5 && Math.abs(a) < hoodW - 0.2 && y > ridge - 0.4 * Math.abs(a) + 0.08);
+      expect(through.map(([o, a, y]) => `${o.toFixed(2)} ${a.toFixed(2)} ${y.toFixed(2)}`), f.id).toEqual([]);
+    }
   });
 });
 

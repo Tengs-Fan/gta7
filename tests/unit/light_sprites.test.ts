@@ -491,12 +491,14 @@ describe("a headlight pool's light", () => {
     r.country.group.traverse((o) => {
       if (o instanceof THREE.InstancedMesh && o.name.startsWith('crops-')) plants.push(o.material as THREE.Material);
     });
-    // Corn, wheat and sunflowers: each pool's material is one of the fields' crops, with Sunset Vineyard's vines, which the
+    // Corn, wheat and sunflowers: each pool's material is one of the fields' crops, with the walls of stalks round the
+    // standing crops, the stubble's bales, Sunset Vineyard's vines and the wildflowers' and verges' tufts, which the
     // headlights light by the same rule.
     expect(plants).toHaveLength(3);
-    expect(fields.crops.map((m) => m.name).sort()).toEqual(['county-corn', 'county-sunflowers', 'county-wheat', 'vineyard-vines']);
+    expect(fields.crops.map((m) => m.name).sort()).toEqual(['county-corn', 'county-sunflowers', 'county-wheat', 'field-bales', 'field-walls', 'vineyard-vines', 'wildflowers']);
     for (const mat of plants) expect(fields.crops, mat.name).toContain(mat);
-    expect(fields.ground.map((m) => m.name).sort()).toEqual(['crop-circle', 'field-furrow', 'field-lettuce', 'field-soil', 'field-wheat']);
+    // Every field's ground and canopy are one material (render/country/fields.ts), the crop circle's straw another.
+    expect(fields.ground.map((m) => m.name).sort()).toEqual(['crop-circle', 'field-ground']);
     for (const mat of [...fields.ground, ...fields.crops]) {
       const { vertexShader: vs, fragmentShader: fs } = compiled(mat);
       expect(mat.customProgramCacheKey().split('gta7-headlights').length - 1, mat.name).toBe(1);
@@ -512,10 +514,10 @@ describe("a headlight pool's light", () => {
       // An instanced plant's world position carries its instance's matrix: the light follows each plant, not the mesh's origin.
       expect(vs, mat.name).toContain('headWorld = instanceMatrix * headWorld;');
     }
-    // The wheat's ripples stay under the new patch.
-    const wheat = fields.ground.find((m) => m.name === 'field-wheat')!;
+    // The wheat canopy's ripples stay under the new patch.
+    const wheat = fields.ground.find((m) => m.name === 'field-ground')!;
     expect(compiled(wheat).fragmentShader).toContain('uWindAmp');
-    expect(wheat.customProgramCacheKey()).toContain('gta7-wheat-field');
+    expect(wheat.customProgramCacheKey()).toContain('gta7-field-ground');
     // The city's ground keeps the road's rule and the spot.
     for (const mat of [...r.city.ground.materials, ...r.city.wet.materials]) {
       const { fragmentShader: fs } = compiled(mat);
@@ -550,21 +552,21 @@ describe("a headlight pool's light", () => {
     }
     expect(unlit).toEqual([]);
     // The walk finds what it should: the roads and their ironwork, tracks, fields, ramps and the lawns and sand.
-    for (const name of ['roads', 'street-ironwork', 'sidewalks', 'country-roads', 'country-grass', 'beach', 'farm-dirt', 'field-wheat', 'field-soil', 'ramps']) expect([...ground.keys()], name).toContain(name);
+    for (const name of ['roads', 'street-ironwork', 'sidewalks', 'country-roads', 'country-grass', 'beach', 'farm-dirt', 'field-ground', 'ramps']) expect([...ground.keys()], name).toContain(name);
     for (const [name, mat] of ground) {
       if (name in dark) continue;
       const { fragmentShader: fs } = compiled(mat);
       expect(fs.split('float headE').length - 1, name).toBe(1);
       expect(mat.customProgramCacheKey().split('gta7-headlights').length - 1, name).toBe(1);
     }
-    // The patches already there stay: the road's wetness and surface detail, the ironwork's wetness, the wheat's ripples.
+    // The patches already there stay: the road's wetness and surface detail, the ironwork's wetness, the wheat canopy's ripples.
     const road = compiled(ground.get('roads')!).fragmentShader;
     expect(road).toContain('wetK');
     expect(road).toContain('gRough');
     expect(compiled(ground.get('street-ironwork')!).fragmentShader).toContain('wetK');
-    const wheat = ground.get('field-wheat')!;
+    const wheat = ground.get('field-ground')!;
     expect(compiled(wheat).fragmentShader).toContain('uWindAmp');
-    expect(wheat.customProgramCacheKey()).toContain('gta7-wheat-field');
+    expect(wheat.customProgramCacheKey()).toContain('gta7-field-ground');
     r.dispose();
   });
 

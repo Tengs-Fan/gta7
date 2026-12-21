@@ -12,7 +12,7 @@ import { LAKE_CENTRE } from '../../world/country';
 import { EAVES_Y, RIDGE_Y } from '../../world/country/lake';
 import type { CountyLakeland, LakeCabin, LakeSign, Table, Tent } from '../../world/country/lakeland';
 import { WATER_Y } from '../../world/constants';
-import { boxC, face, pitched, tri, type V } from '../city/attractions';
+import { boxC, face, pitched, tri, type V } from './parts';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import { fadeNearCamera, type WindUniforms } from '../props';
@@ -346,7 +346,11 @@ function extrude(g: GeoBuilder, f: ReturnType<typeof frame>, pts: ReadonlyArray<
  * chairs under it.
  */
 function drawVan(g: GeoBuilder, van: { x: number; z: number; rot: number }): void {
-  const f = frame(van.x, van.z, van.rot);
+  // The model is drawn 5% smaller than it was laid out, and the spare wheel set in against its back: its bumpers and its
+  // spare reached 0.12 to 0.24 m past its collider (2.6 m from its middle each way along it, 1.05 m across).
+  const k = 0.95;
+  const at0 = frame(van.x, van.z, van.rot);
+  const f = (lx: number, ly: number, lz: number): V => at0(lx * k, ly, lz * k);
   const teal: RGB = [0.22, 0.55, 0.55];
   const cream: RGB = [0.92, 0.88, 0.76];
   const glass: RGB = [0.12, 0.16, 0.19];
@@ -381,8 +385,8 @@ function drawVan(g: GeoBuilder, van: { x: number; z: number; rot: number }): voi
   }
   qbox(g, f, -1.05, 0.3, 2.52, 1.05, 0.46, 2.72, [0.75, 0.76, 0.78]);
   qbox(g, f, -1.05, 0.3, -2.72, 1.05, 0.46, -2.52, [0.75, 0.76, 0.78]);
-  put(g, new THREE.CylinderGeometry(0.34, 0.34, 0.2, 12).rotateX(Math.PI / 2), [0.1, 0.1, 0.11], at(f(0, 0.95, -2.72)));
-  put(g, new THREE.CylinderGeometry(0.2, 0.2, 0.22, 12).rotateX(Math.PI / 2), cream, at(f(0, 0.95, -2.73)));
+  put(g, new THREE.CylinderGeometry(0.34, 0.34, 0.18, 12).rotateX(Math.PI / 2), [0.1, 0.1, 0.11], at(f(0, 0.95, -2.6)));
+  put(g, new THREE.CylinderGeometry(0.2, 0.2, 0.2, 12).rotateX(Math.PI / 2), cream, at(f(0, 0.95, -2.62)));
   for (const sx of [-1, 1]) for (const z of [-1.55, 1.55]) {
     const c = f(sx * 0.98, 0.36, z);
     put(g, new THREE.CylinderGeometry(0.36, 0.36, 0.22, 14).rotateZ(Math.PI / 2), [0.1, 0.1, 0.11], at(c));

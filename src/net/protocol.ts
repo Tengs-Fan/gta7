@@ -23,7 +23,7 @@ import { ProtocolError, Reader, Writer } from './wire';
 export { ProtocolError, Reader, Writer } from './wire';
 
 export const MAGIC = 0x47;
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 export const HEADER_BYTES = 3;
 
 export const MESSAGE_TYPES = ['hello', 'welcome', 'reject', 'input', 'snapshot', 'event', 'cmd', 'ping', 'pong', 'bye'] as const;
@@ -65,8 +65,14 @@ export interface RosterEntry { playerId: number; characterId: number; slot: numb
 /**
  * The receiving player's own HUD numbers, from his slot: stars, money and the rounds of the weapon in his hand; and
  * whether the server holds him (down: wasted or busted; locked: his controls are), when nothing of his may be predicted.
+ * `starCause`: why his chase's first star came, as an index into STAR_CAUSES (0 none: no chase, or
+ * stars a mission or a cheat set; 1 an officer saw the crime, 2 a witness phoned it in, 3 a crime always reported),
+ * two bits of the HUD flags; absent reads as 0.
  */
-export interface Hud { wanted: number; searching: boolean; money: number; clip: number; ammo: number; down: 'wasted' | 'busted' | null; locked: boolean }
+export interface Hud { wanted: number; searching: boolean; money: number; clip: number; ammo: number; down: 'wasted' | 'busted' | null; locked: boolean; starCause?: number }
+
+/** What Hud.starCause indexes (WantedSystem.starCause). */
+export const STAR_CAUSES = [null, 'seen', 'phoned', 'always'] as const;
 
 /** A job objective marker (Activities' Objective) with its followed entity as an id (0: a fixed point). */
 export interface NetObjective { x: number; z: number; label: string; color: number; radius: number; vehicle: number; character: number }
@@ -390,9 +396,11 @@ const characterStatus: Codec<CharacterStatus> = {
     w.f32(fin(c.health));
     w.f32(fin(c.armor));
     wBool(w, c.cower);
+    w.u8(clampInt(fin(c.sit) * 255, 0, 255));
+    wBool(w, c.phoning);
   },
   r(r) {
-    return { state: rEnum(r, CHAR_STATES) as CharState, vehicle: r.varu(), seat: r.u8(), health: rFinite(r, r.f32), armor: rFinite(r, r.f32), cower: rBool(r) };
+    return { state: rEnum(r, CHAR_STATES) as CharState, vehicle: r.varu(), seat: r.u8(), health: rFinite(r, r.f32), armor: rFinite(r, r.f32), cower: rBool(r), sit: r.u8() / 255, phoning: rBool(r) };
   },
 };
 
@@ -806,7 +814,8 @@ export function writeSnapshotHead(w: Writer, h: SnapshotHead): void {
   flagsOut(w, [h.full, h.roster !== null, h.weather !== null, h.signalHolds !== null, h.job !== null]);
   writeClock(w, h.clock);
   w.u8(clampInt(h.hud.wanted, 0, 255));
-  flagsOut(w, [h.hud.searching, h.hud.down === 'wasted', h.hud.down === 'busted', h.hud.locked]);
+  const cause = clampInt(h.hud.starCause ?? 0, 0, 3);
+  flagsOut(w, [h.hud.searching, h.hud.down === 'wasted', h.hud.down === 'busted', h.hud.locked, (cause & 1) !== 0, (cause & 2) !== 0]);
   w.varu(clampInt(h.hud.money, 0, 0xffffffff));
   w.varu(clampInt(h.hud.clip, 0, 0xffffffff));
   w.varu(clampInt(h.hud.ammo, 0, 0xffffffff));
@@ -950,9 +959,9 @@ function decodeBody(type: MessageType, r: Reader): Message {
       const [full, hasRoster, hasWeather, hasHolds, hasJob] = flagsIn(r, 5) as [boolean, boolean, boolean, boolean, boolean];
       const clock = readClock(r);
       const wanted = r.u8();
-      const [searching, wasted, busted, locked] = flagsIn(r, 4) as [boolean, boolean, boolean, boolean];
+      const [searching, wasted, busted, locked, cause1, cause2] = flagsIn(r, 6) as [boolean, boolean, boolean, boolean, boolean, boolean];
       if (wasted && busted) throw new ProtocolError('value', 'wasted and busted at once');
-      const hud: Hud = { wanted, searching, money: r.varu(), clip: r.varu(), ammo: r.varu(), down: wasted ? 'wasted' : busted ? 'busted' : null, locked };
+      const hud: Hud = { wanted, searching, money: r.varu(), clip: r.varu(), ammo: r.varu(), down: wasted ? 'wasted' : busted ? 'busted' : null, locked, starCause: (cause1 ? 1 : 0) + (cause2 ? 2 : 0) };
       const job = hasJob ? readJobHud(r) : null;
       let roster: RosterEntry[] | null = null;
       if (hasRoster) {

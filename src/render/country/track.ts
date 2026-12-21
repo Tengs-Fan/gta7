@@ -5,7 +5,7 @@
 // places' (kit.dirt); the rest is the track's piece of the places' atlas.
 
 import { prism } from '../city/rooftops';
-import { boxC, face, tri, type V } from '../city/attractions';
+import { boxC, face, tri, type V } from './parts';
 import type { GeoBuilder, RGB } from '../geo';
 import type { CountryView } from './index';
 import { DIRT_Y, type PlacesKit } from './kit';

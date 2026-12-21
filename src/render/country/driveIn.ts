@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { FILMS, reelAt, type Reel, type ReelId, type Scene } from '../../sim/driveIn';
 import type { ViewState } from '../../sim/viewState';
 import { rectContains } from '../../world/layout';
-import { boxC } from '../city/attractions';
+import { boxC } from './parts';
 import { prism } from '../city/rooftops';
 import { box, cyl, ModelBuilder } from '../furniture';
 import type { RGB } from '../geo';

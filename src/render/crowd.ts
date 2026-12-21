@@ -21,7 +21,8 @@ import {
   carry, clearance, copyFoot, drawn, gait, holdFoot, overGround, settle, makeFoothold, makeGaitOut, makeTwoBone, onHold, pivot, plant, restep, seedStride, soleLow, solveLeg, solveTwoBone, stride,
   swingAnkle, unplant, type Foothold, type GaitStyle, type Ground, type HipFrame,
 } from './gait';
-import { onDrawn, riderMount } from './riders';
+import { onDrawn, riderMount, type RiderMount } from './riders';
+import { makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { cabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat } from './vehicleView';
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
@@ -90,6 +91,10 @@ const TURN_EASE = 14;
 const FLINCH_LEAN = 0.34;
 const FLINCH_TWIST = 0.24;
 const FLINCH_DROP = 0.06;
+/** Killed on a bench: how far he folds forward over his knees (rad), his head's nod past that, and where his hands hang. */
+const SLUMP_LEAN = -1.05;
+const SLUMP_NOD = 0.45;
+const SLUMP_HAND = { y: 0.2, z: 0.42 };
 /** Seated drivers and passengers are drawn within this distance of the camera. */
 export const OCCUPANT_RANGE = 60;
 /**
@@ -547,6 +552,8 @@ interface Anim {
   held: number;
   /** His feet were going to where he stands (the simulation had him standing still), not where the gait has them. */
   still: boolean;
+  /** 0 .. 1: how far someone killed on a bench has slumped over his knees (onBench). */
+  slump: number;
 }
 
 type P3 = { readonly x: number; readonly y: number; readonly z: number };
@@ -1045,6 +1052,8 @@ export class CrowdView {
   /** Height each vehicle kind's view rotates about (see VehicleView). */
   private readonly pivots = new Map<VehicleKind, number>();
   private readonly seat: RiderSeat = { y: 0, z: 0, recline: 0 };
+  /** Someone on a bench is drawn as a rider on the seat the simulation's sitPose gives, in his own frame (onBench). */
+  private readonly bench: RiderMount & { frame: THREE.Object3D } = { frame: new THREE.Object3D(), seats: [makeSitPose()] };
   private readonly muzzle = { x: 0, y: 0, z: 0 };
   /** Fades by character (object identity: ids start again in a new session). */
   private readonly fades = new Map<Character, Fade>();
@@ -1848,10 +1857,11 @@ export class CrowdView {
   private poseOnFoot(c: Character, dt: number): void {
     let anim = this.lie.get(c.id);
     if (!anim) {
-      anim = { lie: c.state === 'dead' || c.state === 'knocked' ? 1 : 0, walk: c.speed > 0.3 ? 1 : 0, air: c.onGround ? 0 : 1, ease: 0, frame: 0, yaw: c.heading, turn: 0, shift: 0, stepper: -1, loose: 1, feet: [makeFoothold(), makeFoothold()], raw: c.animPhase, phase: c.animPhase, px: c.pos.x, pz: c.pos.z, speed: c.speed, held: -1, still: false };
+      anim = { lie: c.state === 'dead' || c.state === 'knocked' ? 1 : 0, walk: c.speed > 0.3 ? 1 : 0, air: c.onGround ? 0 : 1, ease: 0, frame: 0, yaw: c.heading, turn: 0, shift: 0, stepper: -1, loose: 1, feet: [makeFoothold(), makeFoothold()], raw: c.animPhase, phase: c.animPhase, px: c.pos.x, pz: c.pos.z, speed: c.speed, held: -1, still: false, slump: c.state === 'dead' ? 1 : 0 };
       this.lie.set(c.id, anim);
     }
     anim.frame = this.frame;
+    if (c.sit > 0 && (c.state === 'normal' || (c.state === 'dead' && c.sit > SLUMP_FROM))) return this.onBench(c, anim, dt);
     this.pose(c, anim, dt);
   }
 
@@ -3220,8 +3230,7 @@ export class CrowdView {
    * seat says, the hands on the bars, wheel or tiller and the soles on the pegs or the deck, all carried by the body as
    * drawn (a bike's lean and wheelie). A shooter holds his gun out to his side instead of the grip on that side.
    */
-  private riding(c: Character, v: Vehicle): void {
-    const mount = riderMount(v);
+  private riding(c: Character, v: Vehicle | null, mount = v ? riderMount(v) : null, nod = 0): void {
     if (!mount || mount.seats.length === 0) return;
     const seat = mount.seats[Math.min(c.seat, mount.seats.length - 1)]!;
     const a = c.appearance;
@@ -3234,7 +3243,7 @@ export class CrowdView {
     const P = S.pelvis.set(seat.hip.x, seat.hip.y, seat.hip.z).applyMatrix4(frame);
     S.body.copy(vrot).multiply(S.rot2.makeRotationX(-seat.recline));
     // Leaning forward over the bars he lifts his head to look ahead; leaning back he tips it forward.
-    this.torso(c, P, seat.recline * 0.85);
+    this.torso(c, P, seat.recline * 0.85 + nod);
     this.shoulders(c, P);
     const hx = hipSpread(a.build);
     for (const sd of [1, -1] as const) {
@@ -3253,7 +3262,7 @@ export class CrowdView {
     const side = seatSide(c.seat);
     let busy = 0;
     // Only a gun is held out (a bat or a grenade switched to just after a shot has no barrel to hold out).
-    if (isGun(weapon) && c.shotTimer > 0) {
+    if (v && isGun(weapon) && c.shotTimer > 0) {
       busy = side;
       this.windowGun(c, v, weapon as Gun, side > 0 ? S.shL : S.shR, side);
     }
@@ -3264,6 +3273,29 @@ export class CrowdView {
       S.pole.copy(S.vup).negate().addScaledVector(S.vleft, sd * 0.6).addScaledVector(S.vfwd, -0.3);
       this.armTo(sd > 0 ? S.shL : S.shR, target, S.pole, S.left, c);
     }
+  }
+
+  /**
+   * Sitting on a bench, sitting down onto it or getting up (Character.sit): his feet on the ground, his hands on his
+   * thighs. Killed there, he folds over his knees with his head and arms hanging.
+   */
+  private onBench(c: Character, anim: Anim, dt: number): void {
+    const f = this.bench.frame;
+    f.position.set(c.pos.x, c.pos.y, c.pos.z);
+    f.rotation.set(0, c.heading, 0);
+    f.updateMatrixWorld();
+    const seat = sitPose(c.sit, c.appearance.height, this.bench.seats[0] as SitPose);
+    anim.slump = clamp(anim.slump + (c.state === 'dead' ? 3 : -3) * dt, 0, 1);
+    const k = anim.slump * anim.slump * (3 - 2 * anim.slump);
+    seat.recline = lerp(seat.recline, SLUMP_LEAN, k);
+    for (const h of seat.hands) {
+      h.x *= 1 + 0.6 * k;
+      h.y = lerp(h.y, SLUMP_HAND.y, k);
+      h.z = lerp(h.z, SLUMP_HAND.z, k);
+    }
+    // Knocked off it he falls from about the height he sits at (the lying pose has its hips there half way down).
+    anim.lie = 0.5 * c.sit;
+    this.riding(c, null, this.bench, SLUMP_NOD * k);
   }
 
   /**

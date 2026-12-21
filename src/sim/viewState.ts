@@ -20,7 +20,7 @@ import type { WeatherSystem } from './weather';
 
 /** What the screens read of one player's wanted record. */
 export type WantedView = Pick<WantedSystem, 'level' | 'searching' | 'floor' | 'searchCenter' | 'searchRadius' | 'evadeProgress' | 'lastSeenX' | 'lastSeenZ'> &
-  /** Single player's (a multiplayer client's mirror has none): why the first star came, which a hint explains. */
+  /** Why the first star came, which a hint explains. */
   Partial<Pick<WantedSystem, 'starCause'>>;
 
 /** One player's seat, as the presentation sees it. PlayerSlot satisfies it. */

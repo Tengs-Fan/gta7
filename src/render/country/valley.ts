@@ -12,10 +12,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../core/rng';
 import type { Shelter, ValleyFarms } from '../../world/country/valley';
 import { hashInts, rectCZ, type Rect } from '../../world/layout';
-import { Atlas, boxC, face, pitched, tri, type V } from '../city/attractions';
+import { Atlas, boxC, face, pitched, tri, type V } from './parts';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
-import { FACADE_CELL, FACADE_COLS, FACADE_ROWS } from '../textures/facade';
+import { FACADE_CELL, FACADE_COLS, FACADE_ROWS, facadeSeed } from '../textures/facade';
 import { canvas, glowTexture, toTexture } from '../textures/misc';
 import type { WindUniforms } from '../props';
 import { barn, beam, DOOR_U, farmBands, mailbox, sign, TIN_TILE, WOOD, type FarmBands } from './farms';
@@ -428,8 +428,9 @@ export class ValleyView {
     const cell = FACADE_CELL.house;
     const facade = new GeoBuilder(true, true);
     const h = hashInts(house.id, 0x7c1);
-    facade.seed = (hashInts(house.id, 0x5eed) % 1000) / 1000;
     const wallH = 3.4;
+    // The seed's whole part is the wall's roof (facadeSeed), under which the facade shader keeps the windows.
+    facade.seed = facadeSeed(wallH, (hashInts(house.id, 0x5eed) % 1000) / 1000);
     facade.box(hr.minX, 0, hr.minZ, hr.maxX, wallH, hr.maxZ, {
       uv: { kind: 'facade', w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU: (h % FACADE_COLS) / FACADE_COLS, offV: ((h >>> 8) % FACADE_ROWS) / FACADE_ROWS, baseY: 0 },
       color: [0.98, 0.94, 0.84],
@@ -519,6 +520,8 @@ function ranchRoof(p: Pieces, tin: readonly [number, number], r: Rect, wallH: nu
       const ya = wallH + (rise * k) / courses;
       const yb = wallH + (rise * (k + 1)) / courses;
       const c = scaleRgb(CREAM, k % 2 === 0 ? 1 : 0.95);
+      // The course's foot stands 3.5 cm proud of the one below: closed underneath, or the step is a slit into the roof space.
+      face(p.plain, [pe, ya, cz - at(ya)], [pe + s * 0.035, ya, cz - at(ya)], [pe + s * 0.035, ya, cz + at(ya)], [pe, ya, cz + at(ya)], [0, -1, 0], scaleRgb(c, 0.8));
       // The top course comes to the apex: a triangle, since a quad with two corners on one point has no normal to light it by.
       if (k === courses - 1) tri(p.plain, [pe + s * 0.035, ya, cz - at(ya)], [pe + s * 0.035, ya, cz + at(ya)], [pe + s * 0.005, yb, cz], out, c);
       else face(p.plain, [pe + s * 0.035, ya, cz - at(ya)], [pe + s * 0.035, ya, cz + at(ya)], [pe + s * 0.005, yb, cz + at(yb)], [pe + s * 0.005, yb, cz - at(yb)], out, c);

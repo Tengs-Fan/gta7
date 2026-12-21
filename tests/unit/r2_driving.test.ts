@@ -658,7 +658,7 @@ const rayHit = makeRayHit();
 
 /** A foliage material: fadeNearCamera's shader (its varying), or the pines' own program, which wraps it with the occluder dissolve. */
 function fadesNearCamera(mat: THREE.Material): boolean {
-  return mat.onBeforeCompile.toString().includes('vFadeWorld') || mat.customProgramCacheKey() === 'gta7-pine';
+  return mat.onBeforeCompile.toString().includes('vFadeWorld') || mat.customProgramCacheKey().startsWith('gta7-pine');
 }
 
 /** Share of the screen showing foliage, by rays through a pixel grid: building occlusion and the near-camera dissolve included. */
@@ -889,8 +889,9 @@ describe('the camera and street trees (P21)', () => {
     for (const mesh of foliage) {
       const mat = mesh.material as THREE.MeshStandardMaterial;
       expect(mat.transparent).toBe(false);
-      // Shadows come from the default depth material.
-      expect(mesh.customDepthMaterial).toBeUndefined();
+      // Shadows come from the default depth material, but for the pines', which takes each tree's shape (pineModels.ts).
+      if (mesh.geometry.name === 'pine') expect(mesh.customDepthMaterial?.customProgramCacheKey()).toBe('gta7-pine-depth');
+      else expect(mesh.customDepthMaterial).toBeUndefined();
       // The injection anchors exist in this three.js version's standard shader.
       const shader = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader, uniforms: {} } as unknown as THREE.WebGLProgramParametersWithUniforms;
       mat.onBeforeCompile(shader, null as unknown as THREE.WebGLRenderer);

@@ -27,6 +27,12 @@ const MAX_IMPACTS = 0.6;
 // laps start after eight seconds of free roaming on the fuller streets, and what is in view then stays. Over 24 seeds
 // that leaves the bot where it was (17 golds from 18, 4.8 s of crawling a lap from 4.7); these six happen to hold a
 // lap that waits behind a queue at the first corner, and measure 6.3 s.
+// Round 10's people who sit, stand and wait about before the clock starts leave the laps where they were, over seeds 1 to
+// 72 before and with them: magnolia 71 golds and 71, 0.9 s of crawling a lap and 0.9 s; coastline 72 and 72, 0.8 s and
+// 1.0 s (it was 7 laps in 24 that crawled for a second or more against 3, until someone hurrying over a crossing as the
+// clock starts was let finish it at his pace, PedSystem.pace); dockside 45 golds and 38, 20 silvers and 30, 5 bronzes
+// and 4, and 2 laps not finished and none, 6.8 s and 6.4 s (its times differ by 0.5 s a lap, -1.8 to 2.7 at 95%). The
+// six seeds here give 1.0 s, 0.3 s and 6.2 s.
 const MAX_CRAWL: Readonly<Record<string, number>> = { magnolia: 3, coastline: 3, dockside: 7 };
 
 interface Lap {

@@ -381,10 +381,12 @@ describe('drawing the fire road and Lookout Point', () => {
   it('draws the ground near on the sim\'s own heights and far on a 16 m lattice whose skirts cover what it misses at the edges', () => {
     const meshes = view.group.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh);
     const tris = (name: string) => meshes.filter((m) => m.name === name).reduce((n, m) => n + m.geometry.index!.count / 3, 0);
-    console.log(`[country_hills] ground: near ${tris('country-grass') + tris('country-sand')} triangles, far ${tris('country-grass-far') + tris('country-sand-far')}`);
-    expect(tris('country-grass-far') + tris('country-sand-far')).toBeLessThan((tris('country-grass') + tris('country-sand')) / 8);
+    const near = tris('country-grass') + tris('country-sand') + tris('country-shore');
+    const far = tris('country-grass-far') + tris('country-sand-far') + tris('country-shore-far');
+    console.log(`[country_hills] ground: near ${near} triangles, far ${far}`);
+    expect(far).toBeLessThan(near / 8);
     let skirts = 0;
-    for (const m of meshes.filter((q) => q.name.startsWith('country-grass') || q.name.startsWith('country-sand'))) {
+    for (const m of meshes.filter((q) => q.name.startsWith('country-grass') || q.name.startsWith('country-sand') || q.name.startsWith('country-shore'))) {
       const pos = m.geometry.getAttribute('position');
       for (let i = 0; i < pos.count; i++) {
         // The causeway's verge ends on the promenade's edge, a kerb higher.

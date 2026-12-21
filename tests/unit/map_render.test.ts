@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
+import { VERGE_RING } from '../../src/render/country/verges';
 import { COUNTRY_CELL, COUNTRY_FOG_MARGIN, COUNTRY_NEAR, FLOWER_RING } from '../../src/render/quality';
 import { MapImage, MAP_SCALE } from '../../src/ui/mapRender';
 import { BRIDGE_ARCH } from '../../src/world/country';
@@ -153,8 +154,8 @@ describe('drawing Las Lomas County', () => {
   it('hides each cell past the fog\'s far end and the margin, the ground near or far by distance and the rises\' outline kept', () => {
     // The ground's own cells (ground.ts): the near meshes within COUNTRY_NEAR, the far ones beyond, and those under a rise
     // past the cull too (country_hills.test.ts).
-    const near = new Set(['country-grass', 'country-sand']);
-    const far = new Set(['country-grass-far', 'country-sand-far']);
+    const near = new Set(['country-grass', 'country-sand', 'country-shore']);
+    const far = new Set(['country-grass-far', 'country-sand-far', 'country-shore-far']);
     const check = (x: number, z: number) => {
       view.cull(x, z, 780);
       for (const m of meshes) {
@@ -166,7 +167,8 @@ describe('drawing Las Lomas County', () => {
         const reach = d <= 780 + COUNTRY_FOG_MARGIN;
         const rise = W.layout.country.rises.some((r) => r.bounds.minX < box.maxX && r.bounds.maxX > box.minX && r.bounds.minZ < box.maxZ && r.bounds.maxZ > box.minZ);
         // (Pinewood's wildflowers and tussocks are drawn within High's FLOWER_RING of the camera, not out to the fog.)
-        const ring = m.name === 'wildflowers' ? FLOWER_RING.high.patch : m.name === 'tussocks' ? FLOWER_RING.high.tussock : Infinity;
+        // (and the verges' tufts and the lake's stones within VERGE_RING.)
+        const ring = m.name === 'wildflowers' ? FLOWER_RING.high.patch : m.name === 'tussocks' ? FLOWER_RING.high.tussock : m.name === 'verge-grass' || m.name === 'shore-stones' ? VERGE_RING.high : Infinity;
         const want = near.has(m.name) ? d < COUNTRY_NEAR && reach : far.has(m.name) ? d >= COUNTRY_NEAR && (reach || rise) : reach && d <= ring;
         expect(m.visible, `${m.name} ${d.toFixed(0)} m off at ${x}, ${z}`).toBe(want);
       }

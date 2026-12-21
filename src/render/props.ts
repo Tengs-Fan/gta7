@@ -33,7 +33,7 @@ import { CORN_H, cornGeometry, cornTexture, headstoneGeometry, HEADSTONE_SHAPES,
 import { speakerGeometry } from './country/driveIn';
 import { applesGeometry, baleTexture, COW_NECK, cowGeometry, cowTexture, farmFenceGeometry, propaneGeometry, scarecrowGeometry } from './country/farmModels';
 import { roadsideAtlas, roadsideGeometry } from './country/roadside';
-import { PINE_H, pineGeometry } from './country/pineModels';
+import { PINE_H, patchPine, pineDepthMaterial, pineGeometry } from './country/pineModels';
 import { stopSignGeometry } from './country/stopSign';
 import { pumpGeometry } from './country/town';
 
@@ -198,7 +198,6 @@ float fadeBayer4( vec2 frag ) {
       )
       .replace('#include <alphatest_fragment>', `${FOLIAGE_COVERAGE}\n#include <alphatest_fragment>`);
     shader.uniforms.uFoliageCoverage = foliageCoverage;
-    foliageRim(shader);
   };
 }
 
@@ -219,20 +218,6 @@ export const FOLIAGE_COVERAGE = /* glsl */ `
   diffuseColor.a *= 1.0 + uFoliageCoverage * coverageLod;
 }
 #endif`;
-
-function foliageRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
-  shader.fragmentShader = shader.fragmentShader.replace(
-    '#include <output_fragment>',
-    `{
-  float gta7LeafFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
-  float gta7LeafRim = pow( 1.0 - clamp( gta7LeafFacing, 0.0, 1.0 ), 2.2 );
-  // Give broadleaf canopies a small green fill before the grazing-angle rim. This keeps street
-  // trees legible against dark storefronts without turning the alpha-tested leaves into emissive blobs.
-  outgoingLight += vec3( 0.012, 0.024, 0.014 ) + vec3( 0.018, 0.045, 0.028 ) * gta7LeafRim;
-}
-#include <output_fragment>`,
-  );
-}
 
 /** The wind every foliage material shares (wind.ts), and where one material's foliage hangs from. */
 export interface WindUniforms {
@@ -1287,6 +1272,8 @@ export class PropsView {
       occ.call(mat, shader, renderer);
     };
     mat.customProgramCacheKey = () => 'gta7-pine';
+    patchPine(mat);
+    const depth = pineDepthMaterial();
     const tint = new THREE.Color();
     // In cells of half the usual side: a batch is drawn whole (the camera's frustum and the sun's shadow take the batch or leave
     // it) and a pine is a hundred triangles, so the forest's batches are kept to a few hundred pines.
@@ -1303,6 +1290,7 @@ export class PropsView {
       this.makeInstanced(geo, mat, cell, PropsView.standard, {
         color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.37 + rng.range(-0.04, 0.03), rng.range(0.3, 0.5), rng.range(0.4, 0.52)), 0.3),
         chunked: true,
+        depth,
       });
     }
   }

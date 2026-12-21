@@ -82,9 +82,11 @@ export const COUNTRY_NEAR = 450;
 /**
  * Las Lomas County's crops near the camera (render/country/fields.ts): within `ring` m of it the corn and sunflowers are
  * drawn plant by plant from pools of these sizes (a corn instance is a 2 m row of ten stalks), the wheat within
- * `wheatRing`; past them, the fields' blocks and ground. The pools about halve on Medium and quarter on Low, the rings
- * with them, and each holds every plant of its crop in its ring wherever the camera is (Medium's sunflowers, 3219 at
- * most, take a little more than half); the software tier draws the blocks alone.
+ * `wheatRing`; past them, the fields' canopies at the crops' height and their walls. Each pool holds every plant of its
+ * crop within its ring of any point of the 8 m cell the camera is in (fields.ts poolRadius), wherever that is: on High
+ * at most 2823 corn rows, 7436 wheat tufts and 5118 sunflowers, on Medium 1348, 2689 and 2777, on Low 743, 1337 and
+ * 1447. Medium's and Low's rings are thin, the canopies carrying the crop from 24 and 16 m (the wheat from 18 and 11 m);
+ * the software tier draws the canopies alone.
  */
 export interface CropRing {
   ring: number;
@@ -95,9 +97,9 @@ export interface CropRing {
 }
 
 export const CROP_RING: Readonly<Record<QualityTier | 'software', Readonly<CropRing>>> = {
-  high: { ring: 44, wheatRing: 40, corn: 4096, wheat: 8192, sunflower: 6144 },
-  medium: { ring: 32, wheatRing: 28, corn: 2048, wheat: 4096, sunflower: 3584 },
-  low: { ring: 22, wheatRing: 20, corn: 1024, wheat: 2048, sunflower: 1536 },
+  high: { ring: 38, wheatRing: 34, corn: 4096, wheat: 8192, sunflower: 6144 },
+  medium: { ring: 24, wheatRing: 18, corn: 1536, wheat: 3072, sunflower: 3072 },
+  low: { ring: 16, wheatRing: 11, corn: 1024, wheat: 1536, sunflower: 1536 },
   software: { ring: 0, wheatRing: 0, corn: 0, wheat: 0, sunflower: 0 },
 };
 
@@ -113,8 +115,8 @@ export interface FlowerRing {
 
 export const FLOWER_RING: Readonly<Record<QualityTier | 'software', Readonly<FlowerRing>>> = {
   high: { patch: 600, tussock: 380 },
-  medium: { patch: 360, tussock: 230 },
-  low: { patch: 220, tussock: 140 },
+  medium: { patch: 260, tussock: 160 },
+  low: { patch: 160, tussock: 100 },
   software: { patch: 0, tussock: 0 },
 };
 

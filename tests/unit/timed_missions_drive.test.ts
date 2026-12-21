@@ -3,7 +3,8 @@
 // filled them. Round 8 as it first landed left the fuller traffic in place as the clock started, and over 24 seeds the
 // bot reached the buyer's street with a median of 26.2 s left where it had 38.0 s. Now a clock sends the streets back to
 // what it was set on at once (TrafficSystem.onTheClock: the old numbers of cars and people, those over them out of
-// view let go, nobody jumping clear), and the median is 37.7 s.
+// view let go, nobody jumping clear), and the 24 seeds had a median of 37.7 s again. (Those medians are a lucky lot's: see
+// HOT_SEEDS for what the drive is held to.)
 // Vera's Rush Hour, three envelopes and the way back on a 185 s clock, is driven the same way. Its stops are five
 // metres wide and the bot's lane is not always the stop's (left to itself it gets home in 3 or 4 of 24 seeds on any
 // build), so it is set down on each stop it comes within ten metres of. Home with 15 s or more to spare: 12 of 24
@@ -19,6 +20,12 @@ import { fleeBot } from './r2_police_helpers';
 import { CHAPTER1 } from './story2_helpers';
 
 const SEEDS = Array.from({ length: 24 }, (_, k) => k + 1);
+/**
+ * Hot Delivery's seeds: three times as many. What a seed leaves on the clock has two humps, about 25 s and about 40 s
+ * (caught by a light or not), and the median jumps from one to the other with a handful of seeds: over the twelve lots
+ * of 24 in seeds 1 to 288 it runs from 24.5 to 37.7 s on one and the same build, and 19 to 23 of a lot make it.
+ */
+const HOT_SEEDS = Array.from({ length: 72 }, (_, k) => k + 1);
 const DT = 1 / 60;
 /** The bot's top speed (m/s): a player in no great hurry, not the racer the street runs are tuned on. */
 const CRUISE = 22;
@@ -89,7 +96,7 @@ describe('a mission against the clock leaves room on the fuller streets', () => 
   it("Hot Delivery: the drive from the package to the buyer's street is done with the clock to spare", () => {
     const rows: string[] = [];
     const spare: number[] = [];
-    for (const seed of SEEDS) {
+    for (const seed of HOT_SEEDS) {
       const sim = setup(seed, ['wheels']);
       const spots = missionSpots(sim.world);
       startMission(sim, 'delivery');
@@ -116,13 +123,20 @@ describe('a mission against the clock leaves room on the fuller streets', () => 
       spare.push(near() ? left : -1);
     }
     console.log(`[timed] Hot Delivery, bot at ${CRUISE} m/s at most:\n${rows.join('\n')}\n[timed] Hot Delivery summary: ${summary(spare)}`);
-    // As before round 8 (20 of 24 made it, a median of 38.0 s left, none under 15 s): the bot wrecks its car in a
-    // few seeds on any streets, and the rest keep over half the clock for the last 38 m to the buyer.
+    // Two numbers that tell the streets apart, over four lots of 72 seeds (1 to 288) each: the mean left, a seed that
+    // did not make it counting 0, and how many have 35 s or more left.
+    //                                            mean left (s)             35 s or more left     made it
+    //   main before people sat and stood about    26.1 24.8 27.7 25.2       29 25 31 25           63 60 64 65
+    //   with them (round 10)                      23.0 26.3 27.1 24.9       21 26 28 21           59 63 63 67
+    //   the fuller streets left as they are as    19.5 20.1 19.9 19.9       14 12 14 8            52 58 56 56
+    //   the clock starts (onTheClock false)
+    // The bot wrecks its car or is held up past the clock in one seed in eight on any of them.
     const s = stats(spare);
-    expect(s.made).toBeGreaterThanOrEqual(20);
-    expect(s.median).toBeGreaterThanOrEqual(32);
-    expect(s.tight).toBeLessThanOrEqual(3);
-  }, 240_000);
+    const mean = spare.reduce((a, x) => a + Math.max(0, x), 0) / spare.length;
+    expect(s.made).toBeGreaterThanOrEqual(54);
+    expect(mean).toBeGreaterThanOrEqual(21.5);
+    expect(spare.filter((x) => x >= 35).length).toBeGreaterThanOrEqual(17);
+  }, 600_000);
 
   it('Rush Hour: three envelopes and the way back, the bot set down on each stop it comes within 10 m of', () => {
     const rows: string[] = [];
