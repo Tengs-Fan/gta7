@@ -1272,6 +1272,8 @@ export class Environment {
     if (!useMoon) {
       cloudSun.lerp(this.tmpNight.copy(dawn ? DAWN_ROSE : AFTERGLOW).multiplyScalar(cuSun), 0.75 * smoothstep(0.05, -0.03, sunY));
     }
+    // Sunlight through a closing sky is white: left warm, the walls of the last gaps look like sandstone.
+    cloudSun.lerp(this.tmpNight.setScalar(luminance(cloudSun)), 0.8 * cloud);
     const highSun = u.uHighSun!.value as THREE.Color;
     highSun.copy(s.sun).lerp(AFTERGLOW, smoothstep(0.0, -0.05, sunY)).multiplyScalar(0.9 * smoothstep(-0.075, 0.0, sunY));
     if (useMoon) highSun.copy(cloudSun);

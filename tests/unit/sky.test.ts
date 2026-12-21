@@ -305,10 +305,20 @@ describe('the sky', () => {
     expect(r.u.uStars!.value).toBe(0);
   });
 
-  it('raises no negative number to a power: black specks opposite the sun', () => {
+  it('draws no NaN: no negative number to a power opposite the sun, no infinite haze at the horizon', () => {
     // Opposite the sun dot(hz, sun) comes out a rounding error under -1, and pow of the negative remainder is NaN, which
     // the bloom spreads over a rectangle of the frame.
-    expect(rig().fs).toContain('float warm = clamp(0.5 + 0.5 * toSun, 0.0, 1.0);');
+    const fs = rig().fs;
+    expect(fs).toContain('float warm = clamp(0.5 + 0.5 * toSun, 0.0, 1.0);');
+    // Nor does a layer's haze run off to infinity under the horizon (a black line along it in the rain): each layer
+    // leaves before its distance is taken, and none is hazed outside its own function.
+    const main = fs.slice(fs.indexOf('void main()'));
+    expect(main).not.toContain('CLOUD_HAZE');
+    for (const layer of ['vec3 layClouds(', 'vec3 scud(']) {
+      const body = fs.slice(fs.indexOf(layer));
+      expect(body.indexOf('if (d.y <= 0.012) return sky;')).toBeGreaterThan(0);
+      expect(body.indexOf('if (d.y <= 0.012) return sky;')).toBeLessThan(body.indexOf('/ d.y'));
+    }
   });
 });
 

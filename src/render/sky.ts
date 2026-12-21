@@ -132,8 +132,11 @@ export function sunDiscPeak(sunY: number): number {
 export const HAZE_BAND = 0.045;
 /** Distance (m) over which a cloud sinks into the haze by 1 - 1/e: 15 km out (8 degrees up) a third of it is haze. */
 export const CLOUD_HAZE = 36000;
-/** How the sky's own gradient climbs (the exponent of the elevation): main's 0.55 by day; dusk narrows it away from the sun. */
-const GRADIENT_POW = 0.55;
+/**
+ * How the sky's own gradient climbs (the exponent of the elevation): at the horizon as the sea regrades its reflection
+ * (sea.ts), and faster from some ten degrees up, so the sky between the clouds is blue; dusk narrows it away from the sun.
+ */
+const GRADIENT_POW = { low: 0.55, high: 0.42 } as const;
 
 /** Channels in a strike: the one the thunder comes from, and two further round the sky, so one of them stands in most views of the street. */
 export const BOLTS = 3;
@@ -379,13 +382,13 @@ vec4 cirrus(vec3 d, float pix) {
 }
 
 // Scud under a rain deck: low ragged cloud, darker than the deck and racing under it.
-vec4 scud(vec3 d, float pix) {
-  if (d.y <= 0.012) return vec4(0.0);
+vec3 scud(vec3 sky, vec3 d, vec3 haze, float pix) {
+  if (d.y <= 0.012) return sky;
   float dist = max(SCUD_ALT - uCamY, 40.0) / d.y;
   vec2 w = frameOf(d.xz * dist, uWindDir);
   float det = textureLod(uSkyNoise, uOffScud + w / SCUD_TILE, lodAt(dist, SCUD_TILE, pix, mix(1.0, 1.0 / d.y, 0.5))).b;
   float a = smoothstep(0.5, 0.95, det) * uScud * 0.6 * smoothstep(0.012, 0.09, d.y);
-  return vec4(uCloudAmb * 0.62 + uCloudBounce * 0.3, a);
+  return mix(sky, mix(uCloudAmb * 0.62 + uCloudBounce * 0.3, haze, 1.0 - exp(-dist / CLOUD_HAZE)), a);
 }
 
 // A channel's sideways wander (m) at a height (m): straight runs between random kinks, in three sizes.
@@ -465,7 +468,7 @@ void main() {
   // The sky's gradient. At dusk and dawn the horizon's colour hugs the horizon away from the sun, where it cools, and
   // climbs towards it.
   vec3 horizon = mix(uHorizon, mix(uHorizonSun, uHorizonAway, 1.0 - warm * warm), uDusk);
-  float t = pow(clamp(h, 0.0, 1.0), ${f(GRADIENT_POW, 2)});
+  float t = mix(pow(hp, ${f(GRADIENT_POW.low, 2)}), pow(hp, ${f(GRADIENT_POW.high, 2)}), smoothstep(0.03, 0.2, hp));
   t = mix(t, 1.0 - exp(-hp / mix(0.12, 0.2, warm * warm)), uDusk);
   vec3 col = mix(horizon, uTop, t);
   // After sunset the earth's shadow rises in the east as a blue-grey band, with the pink of the sunlit air above it.
@@ -546,10 +549,7 @@ void main() {
     col += vec3(${SKY_MOON_HALO.color.map((x) => x.toFixed(2)).join(', ')}) * uHalo * uMoon * ci.a * exp(-ring * ring);
   }
   col = layClouds(col, d, hazeCol, pix);
-  if (uScud > 0.0) {
-    vec4 sc = scud(d, pix);
-    col = mix(col, mix(sc.rgb, hazeCol, 1.0 - exp(-max(SCUD_ALT - uCamY, 40.0) / d.y / CLOUD_HAZE)), sc.a);
-  }
+  if (uScud > 0.0) col = scud(col, d, hazeCol, pix);
   // Rain hangs in grey shafts from the deck to the horizon.
   if (uRainShaft > 0.0 && h < 0.16) {
     // Two reads round the horizon in whole turns of different length, leaning with the wind: no shaft comes round twice.
