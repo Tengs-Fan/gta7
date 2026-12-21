@@ -1059,7 +1059,7 @@ export class PuffLayer {
 
   /**
    * A blast's dust and flash at (x, y, z) over ground `ground`, `s` its size (1: a car's 7.5 m blast): a flash that lights
-   * the street round it for a moment (a pool of light on the ground and a glow that blooms, behind whatever stands in
+   * the street round it for a moment (a pool of light on the ground and a glow, behind whatever stands in
    * front of it), and a ring of dust in the ground's colour rolling out low along it (none off the sea).
    */
   blastDust(x: number, y: number, z: number, ground: number, s: number, water: boolean, world: object | null): void {
