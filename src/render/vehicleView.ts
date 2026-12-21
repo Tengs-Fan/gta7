@@ -1437,7 +1437,7 @@ const GLASS_EDGE = 1 / GLASS_OPACITY;
 const GLASS = { transparent: true, opacity: GLASS_OPACITY, depthWrite: false, roughness: 0.04, metalness: 0, side: THREE.DoubleSide } as const;
 const GLASS_PROGRAM = 'vehicle-glass-fresnel';
 /** Extra share of the environment reflection the glass adds on top of the standard BRDF's. */
-const GLASS_SHEEN = 2;
+const GLASS_SHEEN = 2.5;
 
 /**
  * The glass's Fresnel term (Schlick, power 4) on its opacity. It reads only varyings every lit material declares, so it

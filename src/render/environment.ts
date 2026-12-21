@@ -404,9 +404,9 @@ export function skyPath(hours: number, sunDir: THREE.Vector3, moonDir: THREE.Vec
 /** Night colours: a moonlit blue sky light, sodium-lit streets bouncing up, and the city's warm glow on the horizon. */
 const NIGHT_SKY_LIGHT = new THREE.Color(0.36, 0.46, 0.8);
 const NIGHT_GROUND_LIGHT = new THREE.Color(0.35, 0.27, 0.18);
-const NIGHT_HORIZON_GLOW = new THREE.Color(0.16, 0.11, 0.08);
+const NIGHT_HORIZON_GLOW = new THREE.Color(0.14, 0.10, 0.12);
 /** The hemisphere fill's floor at full night: the city's light scattered back down from the sky and the facades. */
-const NIGHT_FILL = 0.45;
+const NIGHT_FILL = 0.55;
 /** How much of that glow the night sky takes on at the horizon. */
 const GLOW_STRENGTH = 0.45;
 /** ...and the fog: less, so the sea and distant buildings stay darker than the glowing sky above them. */
@@ -735,7 +735,11 @@ vec4 clouds(vec3 d) {
   vec2 q1 = (uCamXZ + p * 1500.0) / 900.0 + uWind1;
   // uCloudT is the fbm value that exactly uCloudCover of the sky exceeds (see cloudThreshold).
   float n1 = fbm(q1, uOctaves);
-  float dens = smoothstep(uCloudT - uCloudW, uCloudT + uCloudW, n1);
+  // A single thresholded fbm made storm decks read as cut-out shapes at the horizon. Keep the same coverage target,
+  // then soften its edge and break the body with a higher-frequency field so the cloud mass has layered structure.
+  float dens = smoothstep(uCloudT - 1.35 * uCloudW, uCloudT + 1.35 * uCloudW, n1);
+  float breakup = fbm0(q1 * 3.2 + vec2(11.7, -4.6), min(uOctaves, 4));
+  dens *= mix(0.86, 1.0, smoothstep(0.22, 0.78, breakup));
   // Thin high streaks.
   vec2 q2 = (uCamXZ + p * 2400.0) / 400.0 * vec2(0.45, 1.0) + uWind2;
   float n2 = fbm(q2 + vec2(5.2, 1.3), uHighOctaves);
@@ -749,8 +753,8 @@ vec4 clouds(vec3 d) {
     float tap = smoothstep(uCloudT - uCloudW, uCloudT + uCloudW, fbm(q1 + toward, uOctaves));
     lit = clamp(0.62 + (dens - tap) * 1.1 * uLightAmt, 0.0, 1.0);
   }
-  vec3 bright = mix(vec3(1.0), uSunColor, 0.35) * 1.12;
-  vec3 shade = mix(uTop, vec3(0.72, 0.74, 0.78), 0.55) * 0.78;
+  vec3 bright = mix(vec3(1.0), uSunColor, 0.35) * 1.18;
+  vec3 shade = mix(uTop, vec3(0.72, 0.74, 0.78), 0.55) * 0.68;
   // Low sun: undersides and edges take its orange.
   shade = mix(shade, uSunColor * vec3(1.0, 0.6, 0.42) * 0.95, uGolden);
   bright = mix(bright, mix(uSunColor, vec3(1.0, 0.86, 0.7), 0.35) * 1.2, uGolden);
@@ -759,12 +763,18 @@ vec4 clouds(vec3 d) {
   shade = mix(shade, vec3(0.4, 0.42, 0.46), uOvercast) * (1.0 - 1.2 * uStormDark);
   // Night: dim moonlit tops; low clouds catch the city's glow from below.
   vec3 glowLit = max(uGlow + 0.5 * uCityGlow, vec3(0.0)) * exp(-d.y * 5.0);
-  bright = mix(bright, vec3(0.04, 0.044, 0.058) + glowLit * 0.6, uNight);
-  shade = mix(shade, vec3(0.02, 0.021, 0.028) + glowLit * 0.9, uNight);
+  // Keep storm clouds in the moonlit blue palette. The old near-neutral values turned the rain deck muddy after
+  // tone mapping, which made the skyline and the wet street feel disconnected from the night sky.
+  bright = mix(bright, vec3(0.032, 0.052, 0.11) + glowLit * 0.6, uNight);
+  shade = mix(shade, vec3(0.012, 0.022, 0.055) + glowLit * 0.9, uNight);
   vec3 col = mix(shade, bright, lit);
   // An overcast night: the deck takes the city's light from below, a little brighter than the sky behind it.
   vec3 under = mix(uHorizon + uGlow, uTop, pow(clamp(d.y, 0.0, 1.0), 0.55)) * 1.15 + glowLit * 0.5;
   col = mix(col, under, uOvercast * uNight);
+  // A thin, cool rim where cloud density turns over catches the city's reflected light and keeps the deck from reading
+  // as a single opaque cutout. It remains subtle in daylight and disappears on a clear sky.
+  float rim = smoothstep(0.18, 0.48, dens) * (1.0 - smoothstep(0.58, 0.9, dens));
+  col += (uGlow * 0.12 + vec3(0.006, 0.01, 0.026)) * rim * (0.25 + 0.75 * uNight) * (0.45 + 0.55 * uOvercast);
   float sd = max(dot(d, uSunDir), 0.0);
   col += uSunColor * pow(sd, 10.0) * (1.0 - dens) * 0.9 * (1.0 - uNight);
   vec3 highCol = mix(bright, uHorizon, 0.25);
@@ -836,8 +846,13 @@ void main() {
       vec3 land = vec3(0.2, 0.27, 0.21) * lightK;
       float far = ridge(h, hz, 6000.0, 120.0, 420.0, present, pix, 11.0);
       float near = ridge(h, hz, 3500.0, 42.0, 150.0, present, pix, 3.0);
-      col = mix(col, mix(land, horizon, 0.74), far);
-      vec3 nearCol = mix(land * 0.8, horizon, 0.52);
+      // Clear daylight keeps a little more of the ridge's green-blue body. At night the old
+      // haze values remain, so the city still falls away into its warm atmospheric band.
+      float hillDay = 1.0 - uNight;
+      // Keep the county's layered ridges readable in daylight. The previous horizon blend left the
+      // far country as a nearly empty strip of sky, which flattened the whole landscape at a glance.
+      col = mix(col, mix(land, horizon, mix(0.74, 0.45, hillDay)), far);
+      vec3 nearCol = mix(land * 0.8, horizon, mix(0.52, 0.28, hillDay));
       // A few house lights on the nearer hills at night, a few pixels apart.
       float lights = smoothstep(0.5, 0.9, uNight);
       if (lights > 0.0 && near > 0.0) {
@@ -855,6 +870,18 @@ void main() {
   }
   // Lightning lights the whole sky, the clouds most.
   col += vec3(0.55, 0.6, 0.75) * uFlash * (0.6 + 0.6 * c.a);
+  // A thin procedural bolt gives the flash a visible source. It stays in the upper sky, branches once, and costs no
+  // geometry or additional pass because it is evaluated in the existing dome fragment.
+  if (uFlash > 0.01) {
+    // Use elevation for the bolt's vertical axis so it stays in the camera-facing sky instead of drifting beyond the
+    // visible dome when the player turns. The world-space x direction still gives every strike a lateral offset.
+    vec2 bolt = vec2(d.x / max(d.y, 0.12), (d.y - 0.42) * 4.0);
+    float trunk = abs(bolt.x - 0.16 - 0.035 * sin(bolt.y * 7.0));
+    float branch = abs(bolt.x + 0.02 - 0.08 * sin(bolt.y * 11.0 + 1.7));
+    float span = smoothstep(1.8, 0.25, abs(bolt.y));
+    float strike = (1.0 - smoothstep(0.002, 0.018, trunk)) + 0.65 * (1.0 - smoothstep(0.002, 0.014, branch));
+    col += vec3(2.8, 3.0, 3.4) * strike * span * uFlash;
+  }
   gl_FragColor = vec4(col, 1.0);
   // No-ops when three draws into its HDR target (its output pass tone-maps); else this is the output.
   #include <tonemapping_fragment>
@@ -1318,7 +1345,10 @@ export class Environment {
 
     this.fog.color.copy(s.horizon).lerp(NIGHT_HORIZON_GLOW, dark * FOG_GLOW_STRENGTH * (1 - FOG_GLOW_AWAY * away)).lerp(s.top, 0.15 * (1 - night));
     this.fog.near = (this.software ? lerp(70, 50, night) : lerp(180, 90, night)) * (1 - (1 - HAZE_NEAR) * haze);
-    this.fog.far = (this.software ? 220 : lerp(780, 520, night)) * (1 - (1 - HAZE_FAR) * haze);
+    // Clear daylight in the county needs a longer atmospheric runway so the far fields and ridge
+    // settle into blue distance instead of collapsing into a pale strip at the camera's horizon.
+    // Night keeps the tighter range that gives the city its lamp-and-neon depth.
+    this.fog.far = (this.software ? 220 : lerp(960, 520, night)) * (1 - (1 - HAZE_FAR) * haze);
     const envI = envIntensity(night);
     // The baked sky's sun, which sets with the sky's own (sunVisibility).
     const envSun = this.envSun.copy(s.sun).multiplyScalar(Math.min(1.5, s.sunI / 2) * sunVis);

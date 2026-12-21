@@ -131,7 +131,7 @@ export class LocalReflections {
         old?.local.dispose();
         const local = source.clone();
         local.envMap = texture;
-        local.envMapIntensity = 1;
+        local.envMapIntensity = 1.18;
         finish = { source, local };
         this.finishes.set(mesh, finish);
       }

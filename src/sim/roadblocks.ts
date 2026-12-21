@@ -109,8 +109,15 @@ export class RoadblockSystem implements SimSystem {
   private st: SlotState = { timer: ROADBLOCK_FIRST, lastPlaced: -Infinity, wasLevel: 0 };
   /** Cruisers parked in a roadblock (see isParked). */
   private readonly parked = new WeakSet<Vehicle>();
-  /** Last wheel positions per vehicle, for strips crossed between two frames. */
-  private readonly wheels = new WeakMap<Vehicle, Float64Array>();
+  /**
+   * Where each vehicle stood (and faced) at the last check, for strips crossed between two frames.
+   * The wheel points are a function of that pose, so they are computed only for a vehicle near a strip.
+   */
+  private readonly lastPose = new WeakMap<Vehicle, { x: number; z: number; heading: number }>();
+  /** Scratch for the strips that are live in this check, and the wheel points before and after the frame. */
+  private readonly live: SpikeStrip[] = [];
+  private readonly prevWheels = new Float64Array(8);
+  private readonly curWheels = new Float64Array(8);
   /** Officers that wait at their cruisers, and until when. */
   private readonly posted = new Map<Character, number>();
 
@@ -449,22 +456,41 @@ export class RoadblockSystem implements SimSystem {
   /** Bursts the tyres of every vehicle (but a strip's own roadblock cruisers) whose wheel crossed a strip since the last frame. */
   private checkStrips(): void {
     const sim = this.sim;
-    const live = this.strips.filter((s) => !s.removed);
+    const live = this.live;
+    live.length = 0;
+    for (const s of this.strips) if (!s.removed) live.push(s);
+    const prevW = this.prevWheels;
+    const curW = this.curWheels;
     for (const v of sim.vehicles) {
       if (v.removed) continue;
-      const cur = wheelPoints(v);
-      const prev = this.wheels.get(v);
-      this.wheels.set(v, cur);
-      if (!prev || live.length === 0 || v.airborne || v.inWater || this.parked.has(v)) continue;
+      let pose = this.lastPose.get(v);
+      const had = pose !== undefined;
+      if (!pose) {
+        pose = { x: 0, z: 0, heading: 0 };
+        this.lastPose.set(v, pose);
+      }
+      const px = pose.x;
+      const pz = pose.z;
+      const ph = pose.heading;
+      pose.x = v.pos.x;
+      pose.z = v.pos.z;
+      pose.heading = v.heading;
+      if (!had || live.length === 0 || v.airborne || v.inWater || this.parked.has(v)) continue;
+      let wheelsKnown = false;
       for (const s of live) {
         if (Math.abs(v.pos.x - s.x) > s.halfLen + 8 && Math.abs(v.pos.z - s.z) > s.halfLen + 8) continue;
         if (Math.hypot(v.pos.x - s.x, v.pos.z - s.z) > s.halfLen + 8) continue;
+        if (!wheelsKnown) {
+          wheelPointsAt(prevW, px, pz, ph, v);
+          wheelPointsAt(curW, v.pos.x, v.pos.z, v.heading, v);
+          wheelsKnown = true;
+        }
         for (let w = 0; w < 4; w++) {
           if (v.flat[w]) continue;
-          if (crosses(s, prev[w * 2]!, prev[w * 2 + 1]!, cur[w * 2]!, cur[w * 2 + 1]!)) {
+          if (crosses(s, prevW[w * 2]!, prevW[w * 2 + 1]!, curW[w * 2]!, curW[w * 2 + 1]!)) {
             v.flat[w] = true;
             s.bursts++;
-            sim.events.emit('tyreBurst', { vehicle: v, wheel: w, x: cur[w * 2]!, y: v.pos.y, z: cur[w * 2 + 1]! });
+            sim.events.emit('tyreBurst', { vehicle: v, wheel: w, x: curW[w * 2]!, y: v.pos.y, z: curW[w * 2 + 1]! });
           }
         }
       }
@@ -481,23 +507,28 @@ export class RoadblockSystem implements SimSystem {
 
 /** The four wheel contact points of `v` (x, z pairs): front left, front right, rear left, rear right. */
 export function wheelPoints(v: Vehicle): Float64Array {
-  const fx = Math.sin(v.heading);
-  const fz = Math.cos(v.heading);
+  const out = new Float64Array(8);
+  wheelPointsAt(out, v.pos.x, v.pos.z, v.heading, v);
+  return out;
+}
+
+/** The wheel points of `v`'s body (its size) standing at (x, z) facing `heading`, written into `out`. */
+function wheelPointsAt(out: Float64Array, x: number, z: number, heading: number, v: Vehicle): void {
+  const fx = Math.sin(heading);
+  const fz = Math.cos(heading);
   // Left of the heading (see vehiclePhysics: right is (-fz, fx)).
   const lx = fz;
   const lz = -fx;
   const a = v.halfL * 0.62;
   const b = v.halfW * 0.85;
-  const out = new Float64Array(8);
-  const put = (i: number, f: number, l: number) => {
-    out[i * 2] = v.pos.x + fx * a * f + lx * b * l;
-    out[i * 2 + 1] = v.pos.z + fz * a * f + lz * b * l;
-  };
-  put(0, 1, 1);
-  put(1, 1, -1);
-  put(2, -1, 1);
-  put(3, -1, -1);
-  return out;
+  out[0] = x + fx * a * 1 + lx * b * 1;
+  out[1] = z + fz * a * 1 + lz * b * 1;
+  out[2] = x + fx * a * 1 + lx * b * -1;
+  out[3] = z + fz * a * 1 + lz * b * -1;
+  out[4] = x + fx * a * -1 + lx * b * 1;
+  out[5] = z + fz * a * -1 + lz * b * 1;
+  out[6] = x + fx * a * -1 + lx * b * -1;
+  out[7] = z + fz * a * -1 + lz * b * -1;
 }
 
 /** Did a wheel going from (ax, az) to (bx, bz) cross, or stand on, strip `s`? */

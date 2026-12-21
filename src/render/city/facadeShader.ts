@@ -134,6 +134,7 @@ uniform float uGlassScale;
 uniform float uParallax;
 uniform float uOccupancy;
 uniform float uTime;
+uniform float uRain;
 uniform float uStyleOcc;
 uniform float uFloorShare;
 uniform vec4 uTop;
@@ -318,7 +319,15 @@ vec2 fCell;
   }
   // Far glass: the painted panes while a cell still spans a few pixels, their mean colour beyond.
   vec2 lower = vec2(0.0, shiftM / (uCellM.y * ${ROWS}));
-  vec3 farGlass = mix(textureGrad(uWinMap, vFUv + lower, dux, duy).rgb * uGlassScale, uGlassAvg, big);
+  vec3 sampledGlass = textureGrad(uWinMap, vFUv + lower, dux, duy).rgb * uGlassScale;
+  // Keep the authored pane tint present even on close facades. The raw atlas is strongly blue and otherwise
+  // overwhelms the daylight balance before reflections and tone mapping can contribute.
+  vec3 farGlass = mix(mix(sampledGlass, uGlassAvg, 0.22), uGlassAvg, big);
+  // Keep curtain walls from collapsing into one blue texture. Each bay gets a restrained tint shift, like different
+  // glass coatings and blinds catching the same sky at different angles.
+  float paneTone = nightHash(cid * 0.37 + vec2(19.0, 7.0));
+  vec3 paneShift = mix(vec3(0.72, 0.9, 1.04), vec3(0.5, 0.78, 0.88), paneTone);
+  farGlass *= paneShift;
   fAlb = mix(deco, farGlass, cov);
   fRough = mix(wallRough, uGlassLook.x, cov);
   fMetal = mix(uGlassLook.w, uGlassLook.y, cov);
@@ -407,7 +416,27 @@ vec2 fCell;
     fNW = normalize(mix(fNW, normalize(mix(sN, nN, open)), nearK));
     fEm = mix(fEm, eNear, nearK);
   }
+  // A low-frequency finish variation breaks the repeated atlas rows on masonry and office walls without adding a new
+  // texture fetch. It is deliberately broad so it reads as changed panels and weathering instead of pixel noise.
+  float finishTone = nightHash(floor(cc * 0.18) + vec2(31.0, 13.0));
+  vec3 finishShift = mix(vec3(0.94, 0.96, 0.98), vec3(1.035, 1.01, 0.96), finishTone);
+  fAlb *= mix(finishShift, vec3(1.0), cov * 0.65);
+  // A broad view-dependent sky reflection gives curtain walls a real material response. It is kept below the pane tint
+  // so the buildings retain their authored colours instead of becoming mirrors.
+  float glassFacing = 1.0 - abs(dot(N, normalize(cameraPosition - vFWorld)));
+  float glassEdge = pow(clamp(glassFacing, 0.0, 1.0), 3.2) * cov;
+  fAlb += vec3(0.065, 0.14, 0.23) * glassEdge;
+  // Long, soft sky bands keep a curtain wall from reading as a repeated blue bitmap. The highlight follows the
+  // surface normal and view direction, so it travels across the avenue as the camera turns instead of sticking to UVs.
+  vec3 viewDir = normalize(cameraPosition - vFWorld);
+  vec3 skyDir = normalize(vec3(-0.38, 0.78, 0.5));
+  float skyGlint = pow(clamp(dot(reflect(-viewDir, N), skyDir), 0.0, 1.0), 18.0) * cov;
+  fAlb += vec3(0.12, 0.24, 0.38) * skyGlint;
   diffuseColor.rgb *= fAlb;
+  // Rain puts a cool, low-energy reflection on oblique facade planes. The angle term keeps front-lit walls stable while
+  // glass edges and side walls catch the same city-blue sheen as the wet street below.
+  float facadeWetAngle = 1.0 - abs( dot( normalize( vFNormal ), normalize( cameraPosition - vFWorld ) ) );
+  diffuseColor.rgb += vec3( 0.012, 0.022, 0.052 ) * uRain * ( 0.28 + 0.72 * facadeWetAngle );
 }`;
 
 /**
@@ -428,12 +457,21 @@ if (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {
   float wholeFloor = step(nightHash(vec2(cell.y + 41.0, s + 3.0)), uFloorShare);
   float lit = step(mix(hCell, hFloor, wholeFloor), uOccupancy * uStyleOcc);
   float ht = nightHash(cell * 1.71 + vec2(s * 0.37 + 5.0, 9.0));
-  vec3 tint = vec3(1.0, 0.66, 0.36);
-  if (ht > 0.75) tint = vec3(0.75, 0.86, 1.0);
-  if (ht > 0.95) tint = vec3(0.32, 0.5, 1.0) * (0.6 + 0.4 * sin(uTime * 7.0 + ht * 60.0) * sin(uTime * 2.3 + ht * 17.0));
-  float bright = 0.7 + 0.3 * nightHash(cell * 0.73 + vec2(9.0, s));
+  vec3 tint = vec3(1.0, 0.42, 0.12);
+  if (ht > 0.75) tint = vec3(0.32, 0.68, 1.0);
+  if (ht > 0.95) tint = vec3(0.08, 0.3, 1.0) * (0.6 + 0.4 * sin(uTime * 7.0 + ht * 60.0) * sin(uTime * 2.3 + ht * 17.0));
+  // Give occupied panes enough HDR headroom to read through rain and bloom, while keeping every window's
+  // deterministic variation so the skyline does not become a flat glowing grid.
+  float bright = 0.52 + 0.32 * nightHash(cell * 0.73 + vec2(9.0, s));
   totalEmissiveRadiance *= lit * bright * tint;
 }`;
+
+const FACADE_RIM = /* glsl */ `
+// A restrained cool edge keeps rooflines and corners legible against the sky and dark glass.
+float facadeFacing = abs( dot( normalize( normal ), normalize( vViewPosition ) ) );
+float facadeRim = pow( 1.0 - clamp( facadeFacing, 0.0, 1.0 ), 3.0 );
+outgoingLight += vec3( 0.032, 0.064, 0.12 ) * facadeRim;
+`;
 
 const FACADE_STYLE_NIGHT: Record<FacadeStyle, { occ: number; floors: number }> = {
   glassBlue: { occ: 0.8, floors: 0.5 },
@@ -480,6 +518,7 @@ export function facadeMaps(style: FacadeStyle): FacadeMaps {
 export interface FacadeMaterialUniforms {
   occupancy: { value: number };
   time: { value: number };
+  rain?: { value: number };
 }
 
 const linear = (hex: number): THREE.Color => new THREE.Color(hex);
@@ -518,10 +557,12 @@ export function createFacadeMaterial(style: FacadeStyle, seed: number, night: Fa
     uWallBase: { value: linear(look.base) },
     uGlassLook: { value: new THREE.Vector4(look.glassRoughness, look.glassMetalness, look.roughness, look.metalness) },
     uGlassAvg: { value: linear(look.glassAlbedo) },
-    uGlassScale: { value: style === 'glassBlue' || style === 'glassTeal' ? 0.55 : 0.75 },
+    // Daylight should reveal the pane tint and reflections instead of turning every upper floor into one dark slab.
+    uGlassScale: { value: style === 'glassBlue' || style === 'glassTeal' ? 0.72 : 0.86 },
     uParallax: bu.parallax,
     uOccupancy: night.occupancy,
     uTime: night.time,
+    uRain: night.rain ?? { value: 0 },
     uStyleOcc: { value: sn.occ },
     uFloorShare: { value: sn.floors },
     uTop: { value: new THREE.Vector4(top.headroom, top.minH > 0 ? 1 : 0, top.sill, top.minH) },
@@ -538,10 +579,11 @@ export function createFacadeMaterial(style: FacadeStyle, seed: number, night: Fa
       .replace('#include <common>', '#include <common>\nflat varying float vSeed;')
       .replace('void main() {', `${FACADE_PARS}\nvoid main() {`)
       .replace('#include <map_fragment>', FACADE_MAIN)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fRough;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(fRough, 0.22, uRain * 0.35);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = fMetal;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(fNW, 0.0)).xyz);')
-      .replace('#include <emissivemap_fragment>', FACADE_NIGHT);
+      .replace('#include <emissivemap_fragment>', FACADE_NIGHT)
+      .replace('#include <output_fragment>', `${FACADE_RIM}\n#include <output_fragment>`);
     patchBuildingFog(shader, bu);
   };
   mat.customProgramCacheKey = () => FACADE_PROGRAM;

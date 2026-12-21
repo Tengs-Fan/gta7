@@ -379,6 +379,16 @@ describe('headlight switch toast', () => {
     expect(el.help!.classList.contains('show')).toBe(true);
   });
 
+  it("shows a message as text: markup in a multiplayer player's name is not parsed", () => {
+    const { sim, internals, el, run } = drive(23);
+    sim.events.emit('message', { text: '<img src=x onerror=f()> killed you.', duration: 5 });
+    run(sim, 0.1);
+    expect((internals as unknown as { helpCur: { text: string } | null }).helpCur?.text).toBe('&lt;img src=x onerror=f()&gt; killed you.');
+    expect(el.help!.classList.contains('show')).toBe(true);
+    // The box's HTML made no element of it.
+    expect(el.help!.children).toHaveLength(0);
+  });
+
   it('is silent for getting into another car, the dusk lighting the lamps by itself and getting out', () => {
     const { sim, v, run, shown } = drive(12);
     const b = sim.world.layout.bounds;

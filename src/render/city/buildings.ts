@@ -10,7 +10,7 @@ import {
   type Block, type Building, type FacadeStyle, type Side, type Tier,
 } from '../../world/layout';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
-import { balconies, facadeRelief, fireEscape, houseShutters, trimColors } from '../cityArchitecture';
+import { balconies, facadeMechanical, facadeRelief, fireEscape, houseShutters, trimColors, windowFrames, windowSunshades } from '../cityArchitecture';
 import { drawLandmark, landmarkTowers } from './landmarks';
 import { COPING_H, PARAPET_H, drawRooftopItem, parapetThickness, rooftopItems } from './rooftops';
 import { createStorefrontMaterial, frontKey, storefrontPlan, type AwningStyle } from './storefronts';
@@ -19,6 +19,7 @@ import {
   CELLS, CELL_DESIGN, DOOR_OPENING, DOOR_U, FACADE_LOOK, LOBBY_GLASS, FACADE_CELL, FACADE_COLS, FACADE_ROWS, HOUSE_SILL, SHOP_AWNING_TOP, SHOP_FASCIA_FRAC, SHOPS, SWATCHES,
   BANK_STEP_TOP, facadeSeed, signTexture, storefrontAtlas, storefrontUv, swatchUv, type DoorOpening,
 } from '../textures';
+import type { PlanterSpot } from './shared';
 import type { CityView } from './index';
 
 const STYLES: FacadeStyle[] = ['glassBlue', 'glassTeal', 'office', 'brick', 'stucco', 'house', 'warehouse', 'hotel'];
@@ -116,7 +117,7 @@ const SIDE_INDEX: Record<Side, number> = { N: 0, E: 1, S: 2, W: 3 };
 const PAWN = SHOPS.findIndex((s) => s.name === 'PAWN');
 const WHITE: RGB = [1, 1, 1];
 
-function linearRgb(hex: number): RGB {
+function linearRgb(hex: number | string): RGB {
   const c = new THREE.Color(hex);
   return [c.r, c.g, c.b];
 }
@@ -259,6 +260,7 @@ export function buildBuildings(view: CityView): void {
   const landmarks = new Map(landmarkTowers(layout).map((l) => [l.id, l]));
   const atlas = storefrontAtlas();
   view.storefronts.clear();
+  view.planters.length = 0;
   for (const f of storefrontPlan(layout)) view.storefronts.set(frontKey(f.building, f.side, f.index), f);
 
   for (const b of layout.buildings) {
@@ -303,8 +305,11 @@ export function buildBuildings(view: CityView): void {
       if (t === b.tiers[0] && block && street.size > 0) groundTier(view, tg, front, decor, relief, b, block, t, street, uv, tc, style);
       else tg.box(t.minX, t.y0, t.minZ, t.maxX, t.y1, t.maxZ, { uv, color: tc, top: false });
       facadeRelief(relief, b, t, baseY, tc, style);
+      windowFrames(relief, b, t, baseY, style);
       const plainSides = plainStreetSides(b);
       if (balconyEvery > 0 && !landmarks.has(b.id)) balconies(decor, b, t, baseY, plainSides, wallTone(b, color), balconyEvery);
+      if (!landmarks.has(b.id)) windowSunshades(decor, b, t, baseY, plainSides, wallTone(b, color));
+      if (!landmarks.has(b.id)) facadeMechanical(decor, b, t, baseY, plainSides, wallTone(b, color));
       if (escape && t === b.tiers[0]) fireEscape(decor, b, t, baseY, plainSides);
       if (b.style === 'house' && b.district !== 'country') houseShutters(relief, t, baseY, b.groundSides, offU * FACADE_COLS, offV * FACADE_ROWS);
       if (b.roof === 'gable' && t === b.tiers[b.tiers.length - 1]) gable(roofs, relief, decor, t, b, color);
@@ -341,8 +346,12 @@ export function buildBuildings(view: CityView): void {
     }
     const lm = landmarks.get(b.id);
     if (lm) drawLandmark(gb, relief, b, lm, { kind: 'facade', w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU, offV, baseY }, color, night);
-    else for (const it of rooftopItems(b)) drawRooftopItem(relief, it);
+    else {
+      skylineCrown(roofs, relief, b, color);
+      for (const it of rooftopItems(b)) drawRooftopItem(relief, it);
+    }
     if (b.sign) addSign(view, b, b.sign.text, b.sign.color, b.sign.side);
+    else addOrdinaryIdentitySign(view, b);
   }
 
   const nu = view.nightU;
@@ -362,7 +371,7 @@ export function buildBuildings(view: CityView): void {
   withBuildingFog(roofMat, 'gta7-roof', bu);
   view.add(roofs.build(), roofMat, { shadow: true, name: 'roofs' });
 
-  const frontMat = createStorefrontMaterial(atlas, { uOccupancy: nu.occupancy, uShopOcc: nu.shopOccupancy }, FRONT_FRAG_MAIN, NIGHT_HASH, bu);
+  const frontMat = createStorefrontMaterial(atlas, { uOccupancy: nu.occupancy, uShopOcc: nu.shopOccupancy, uRain: nu.rain }, FRONT_FRAG_MAIN, NIGHT_HASH, bu);
   view.materials.storefront = frontMat;
   view.add(front.build(), frontMat, { shadow: true, name: 'storefronts' });
   const decorMat = withBuildingFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide }), DECOR_PROGRAM, bu);
@@ -375,6 +384,52 @@ export function buildBuildings(view: CityView): void {
   reliefMat.roughness = 0.78;
   withBuildingFog(reliefMat, 'gta7-building-trim', bu);
   view.add(relief.build(), reliefMat, { shadow: true, name: 'architectural-trim' });
+}
+
+/** A small share of ordinary downtown blocks carry a tenant sign, so the avenue has recognizable places between landmarks. */
+function addOrdinaryIdentitySign(view: CityView, b: Building): void {
+  if (b.district !== 'downtown' || b.groundSides.length === 0 || b.height < 12) return;
+  if (!['office', 'brick', 'hotel', 'stucco'].includes(b.style)) return;
+  const seed = hashInts(b.id, 0x51a9) / 4294967296;
+  if (seed > 0.62) return;
+  const names = b.style === 'hotel' ? ['MARINA', 'VELA', 'NOVA'] : b.style === 'brick' ? ['CINDER', 'UNION', 'MOTIF'] : ['AZURA', 'NORTH', 'LUMA'];
+  const colors = b.style === 'brick' ? ['#f0b64c', '#e36d45', '#8ed1c2'] : ['#39d9e8', '#f4bd54', '#ff6f9d'];
+  const i = Math.floor((hashInts(b.id, 0x51aa) / 4294967296) * names.length);
+  const side = b.groundSides[Math.floor((hashInts(b.id, 0x51ab) / 4294967296) * b.groundSides.length)]!;
+  // Taller downtown blocks carry a second, elevated tenant mark. This gives the avenue a visible identity above the
+  // storefront band instead of leaving every upper facade as an anonymous slab.
+  addSign(view, b, names[i]!, colors[i]!, side, b.height > 28 && seed > 0.34);
+}
+
+/** A small stepped crown on taller ordinary blocks, giving the skyline a designed profile before the loose roof gear. */
+function skylineCrown(roofs: GeoBuilder, relief: GeoBuilder, b: Building, color: RGB): void {
+  if (b.roof === 'gable' || b.tiers.length === 0 || b.height < 24) return;
+  if (!['office', 'hotel', 'brick', 'stucco', 'warehouse'].includes(b.style)) return;
+  const t = b.tiers[b.tiers.length - 1]!;
+  const w = t.maxX - t.minX;
+  const d = t.maxZ - t.minZ;
+  if (w < 7 || d < 7) return;
+  const seed = hashInts(b.id, 0xc701) / 4294967296;
+  if (seed < 0.28) return;
+  const inset = Math.min(2.2, Math.max(1.1, Math.min(w, d) * (0.12 + seed * 0.06)));
+  const x0 = t.minX + inset;
+  const x1 = t.maxX - inset;
+  const z0 = t.minZ + inset;
+  const z1 = t.maxZ - inset;
+  const h0 = 1.2 + seed * 0.9;
+  const h1 = 0.8 + seed * 0.7;
+  const dark = scaleRgb(color, 0.66);
+  const cap = scaleRgb(color, 0.9);
+  roofs.box(x0, t.y1, z0, x1, t.y1 + h0, z1, { uv: { kind: 'world', scale: 4 }, color: dark });
+  const inset2 = Math.min(1.5, Math.max(0.7, inset * 0.55));
+  relief.box(x0 + inset2, t.y1 + h0, z0 + inset2, x1 - inset2, t.y1 + h0 + 0.12, z1 - inset2, { uv: { kind: 'world', scale: 3 }, color: cap });
+  if (seed > 0.62) {
+    const sx0 = x0 + (x1 - x0) * 0.28;
+    const sx1 = x1 - (x1 - x0) * 0.28;
+    const sz0 = z0 + (z1 - z0) * 0.28;
+    const sz1 = z1 - (z1 - z0) * 0.28;
+    roofs.box(sx0, t.y1 + h0 + 0.12, sz0, sx1, t.y1 + h0 + h1, sz1, { uv: { kind: 'world', scale: 4 }, color: scaleRgb(dark, 0.92) });
+  }
 }
 
 /**
@@ -560,14 +615,17 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         cell = plan?.shop ?? 0;
         cls = FRONT_SHOP;
         if (plan && plan.awning !== 'none') awning(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, linearRgb(plan.color), plan.awning);
-        else if (rnd(6) < 0.5) planter(decor, ax + ux * seg * 0.5, az + uz * seg * 0.5, ux, uz, y0, Math.min(1.6, seg * 0.3), rnd(7));
+        else if (rnd(6) < 0.5) planter(decor, view.planters, ax + ux * seg * 0.5, az + uz * seg * 0.5, ux, uz, y0, Math.min(1.6, seg * 0.3), rnd(7));
+        // A few shops carry a projecting blade sign above the glazing. These small coloured panels add a readable
+        // street rhythm between the larger storefront textures and keep long blocks from becoming blank walls.
+        if (rnd(18) < 0.28) bladeSign(decor, ax, az, bx, bz, ux, uz, y0, y1, linearRgb(plan?.color ?? '#36c9d8'), rnd(19));
         break;
       }
       case 'lobby': {
         // The plain lobby glass takes its three designs in turn, so neighbours never match.
         cell = door ? doorCell : LOBBY_GLASS[(i + (hashInts(b.id, sideIx, 0x10bb) % 3)) % 3]!;
         cls = FRONT_LOBBY;
-        if (!door && i % 2 === 0) planter(decor, ax + ux * seg * 0.5, az + uz * seg * 0.5, ux, uz, y0, Math.min(2.2, seg * 0.36), rnd(7));
+        if (!door && i % 2 === 0) planter(decor, view.planters, ax + ux * seg * 0.5, az + uz * seg * 0.5, ux, uz, y0, Math.min(2.2, seg * 0.36), rnd(7));
         if (door && special === 'bank') steps(decor, ax, az, bx, bz, ux, uz, y0);
         else if (door) canopy(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, special);
         break;
@@ -724,27 +782,50 @@ function awning(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, u
   g.tri(ex + nx * depth, low - val, ez + nz * depth, ex + nx * depth, low, ez + nz * depth, ex, top, ez, [0, 0, 1, 0, 1, 1], color);
 }
 
+/** A narrow sign panel mounted perpendicular to a shop wall. */
+function bladeSign(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, ux: number, uz: number, y0: number, y1: number, color: RGB, seed: number): void {
+  const nx = -uz;
+  const nz = ux;
+  const len = Math.hypot(bx - ax, bz - az);
+  const along = len * (0.28 + seed * 0.44);
+  const cx = ax + ux * along;
+  const cz = az + uz * along;
+  const w = Math.min(0.92, Math.max(0.62, len * 0.12));
+  const h = Math.min(1.25, Math.max(0.82, (y1 - y0) * 0.19));
+  const bottom = y0 + (y1 - y0) * 0.58;
+  const out = 0.075;
+  const c = scaleRgb(color, 0.85 + seed * 0.3);
+  quadUv(g, cx - ux * w / 2 + nx * out, cz - uz * w / 2 + nz * out, cx + ux * w / 2 + nx * out, cz + uz * w / 2 + nz * out, bottom, bottom + h, [0, 0, 1, 1], c);
+}
+
 /** Depth (m) of a planter standing against a wall. */
 export const PLANTER_DEPTH = 0.55;
 
-/** A planter box with clipped shrubs, `w` m long, its back against the wall at (cx, cz). */
-function planter(g: GeoBuilder, cx: number, cz: number, ux: number, uz: number, y0: number, w: number, r: number): void {
+/**
+ * A planter box, `w` m long, its back against the wall at (cx, cz): a darker plinth, the body, a lighter rim and the soil
+ * under the shrubs, which PropsView draws as leaf cards (`spots`: where each stands).
+ */
+function planter(g: GeoBuilder, spots: PlanterSpot[], cx: number, cz: number, ux: number, uz: number, y0: number, w: number, r: number): void {
   const nx = -uz;
   const nz = ux;
   const d = PLANTER_DEPTH;
-  const box = r < 0.5 ? ([0.56, 0.36, 0.26] as RGB) : ([0.6, 0.6, 0.58] as RGB);
+  const body = r < 0.5 ? ([0.56, 0.36, 0.26] as RGB) : ([0.6, 0.6, 0.58] as RGB);
   const px = cx + nx * (0.03 + d / 2);
   const pz = cz + nz * (0.03 + d / 2);
   const span = (a: number, b: number): [number, number] => [Math.abs(ux) * a + Math.abs(nx) * b, Math.abs(uz) * a + Math.abs(nz) * b];
-  let [sx, sz] = span(w, d);
-  boxAround(g, px, pz, sx, sz, y0 - 0.02, y0 + 0.5, box);
-  const n = Math.max(2, Math.round(w / 0.5));
+  let [sx, sz] = span(w + 0.04, d + 0.04);
+  boxAround(g, px, pz, sx, sz, y0 - 0.02, y0 + 0.12, scaleRgb(body, 0.72));
+  [sx, sz] = span(w, d);
+  boxAround(g, px, pz, sx, sz, y0 + 0.12, y0 + 0.44, body);
+  [sx, sz] = span(w + 0.08, d + 0.06);
+  boxAround(g, px + nx * 0.02, pz + nz * 0.02, sx, sz, y0 + 0.44, y0 + 0.52, scaleRgb(body, 1.18));
+  [sx, sz] = span(w - 0.1, d - 0.1);
+  boxAround(g, px, pz, sx, sz, y0 + 0.52, y0 + 0.545, [0.17, 0.12, 0.08]);
+  // One shrub to a metre of box, a little forward of the soil's middle so its leaves stop short of the wall behind.
+  const n = Math.max(1, Math.round(w / 1.1));
   for (let k = 0; k < n; k++) {
     const t = (k + 0.5) / n - 0.5;
-    const h = 0.35 + 0.25 * (((k * 7 + Math.floor(r * 13)) % 5) / 4);
-    const green: RGB = [0.15 + 0.05 * (k % 3), 0.34 + 0.06 * ((k + 1) % 3), 0.13];
-    [sx, sz] = span(w / n - 0.04, d - 0.12);
-    boxAround(g, px + ux * t * w, pz + uz * t * w, sx, sz, y0 + 0.5, y0 + 0.5 + h, green);
+    spots.push({ x: px + ux * t * w + nx * 0.06, y: y0 + 0.545, z: pz + uz * t * w + nz * 0.06, ux, uz, hash: (r * 7.3 + k * 0.371) % 1 });
   }
 }
 
@@ -950,7 +1031,7 @@ function gable(roofs: GeoBuilder, relief: GeoBuilder, decor: GeoBuilder, t: Tier
   }
 }
 
-export function addSign(view: CityView, b: Building, text: string, color: string, side: Side): void {
+export function addSign(view: CityView, b: Building, text: string, color: string, side: Side, elevated = false): void {
   const tex = signTexture(text, color);
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.4, roughness: 0.6, transparent: false });
   view.materials.signs.push(mat);
@@ -969,7 +1050,7 @@ export function addSign(view: CityView, b: Building, text: string, color: string
   m.name = 'sign';
   m.userData.building = b.id;
   // Above the ground floor (lobby, shops) when there is one, else from 6 m up.
-  const bottom = b.ground !== 'none' ? CURB_H + b.groundH + 0.3 : 6;
+  const bottom = elevated ? Math.min(b.height * 0.56, b.height - h - 1.2) : b.ground !== 'none' ? CURB_H + b.groundH + 0.3 : 6;
   const y = Math.min(b.height - h / 2 - 0.3, bottom + h / 2);
   const off = 0.08;
   switch (side) {

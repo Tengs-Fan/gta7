@@ -75,8 +75,8 @@ const SEAM: RGB = [0.18, 0.18, 0.18];
 
 /**
  * A 40 ft container, its foot's middle at the origin and its length along z: corrugated walls set 5 cm into a frame of
- * corner posts and top and bottom rails, the doors at +z with their seam and four locking bars and handles, a roof. The
- * instance colour paints it, the frame a shade darker. 182 triangles (the plain box's 12), inside its collider's box.
+ * corner posts and top and bottom rails, the doors at +z with their seam and four locking bars and handles, a roof that runs out to the top rails. The
+ * instance colour paints it, the frame a shade darker. 180 triangles (the plain box's 12), inside its collider's box.
  */
 export function containerGeometry(): THREE.BufferGeometry {
   const g = new GeoBuilder(true);
@@ -95,7 +95,7 @@ export function containerGeometry(): THREE.BufferGeometry {
     face(g, [x, 0.16, -hz + post], [x, 0.16, hz - post], [x, h - 0.12, hz - post], [x, h - 0.12, -hz + post], [s, 0, 0], WALL, wallUv(ru));
   }
   face(g, [-hx + post, 0.16, -hz + t], [hx - post, 0.16, -hz + t], [hx - post, h - 0.12, -hz + t], [-hx + post, h - 0.12, -hz + t], [0, 0, -1], WALL, wallUv(eu));
-  face(g, [-hx + post, h - 0.03, -hz + post], [hx - post, h - 0.03, -hz + post], [hx - post, h - 0.03, hz - post], [-hx + post, h - 0.03, hz - post], [0, 1, 0], [0.92, 0.92, 0.92], [0, 0, eu, 0, eu, WALL_V * 0.5, 0, WALL_V * 0.5]);
+  face(g, [-hx + 0.1, h - 0.03, -hz + 0.1], [hx - 0.1, h - 0.03, -hz + 0.1], [hx - 0.1, h - 0.03, hz - 0.1], [-hx + 0.1, h - 0.03, hz - 0.1], [0, 1, 0], [0.92, 0.92, 0.92], [0, 0, eu, 0, eu, WALL_V * 0.5, 0, WALL_V * 0.5]);
   // The doors: two leaves ribbed like the walls, the seam between them and the locking bars with their handles.
   const dz = hz - t;
   face(g, [-hx + post, 0.16, dz], [hx - post, 0.16, dz], [hx - post, h - 0.12, dz], [-hx + post, h - 0.12, dz], [0, 0, 1], WALL, wallUv(eu));
@@ -111,13 +111,13 @@ export function containerGeometry(): THREE.BufferGeometry {
     for (const sz of [-1, 1]) block(g, sx > 0 ? hx - post : -hx, 0, sz > 0 ? hz - post : -hz, sx > 0 ? hx : -hx + post, h, sz > 0 ? hz : -hz + post, FRAME, FLAT_UV, 'y');
     const x0 = sx > 0 ? hx - 0.1 : -hx;
     const x1 = sx > 0 ? hx : -hx + 0.1;
-    block(g, x0, h - 0.12, -hz + post, x1, h, hz - post, FRAME, FLAT_UV, 'zZy');
+    block(g, x0, h - 0.12, -hz + post, x1, h, hz - post, FRAME, FLAT_UV, 'zZ');
     block(g, x0, 0, -hz + post, x1, 0.16, hz - post, FRAME, FLAT_UV, 'zZy');
   }
   for (const sz of [-1, 1]) {
     const z0 = sz > 0 ? hz - 0.1 : -hz;
     const z1 = sz > 0 ? hz : -hz + 0.1;
-    block(g, -hx + post, h - 0.14, z0, hx - post, h, z1, FRAME, FLAT_UV, 'xXy');
+    block(g, -hx + post, h - 0.14, z0, hx - post, h, z1, FRAME, FLAT_UV, 'xX');
     block(g, -hx + post, 0, z0, hx - post, 0.16, z1, FRAME, FLAT_UV, 'xXy');
   }
   const geo = g.build();
