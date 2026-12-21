@@ -179,6 +179,22 @@ describe('fire', () => {
     }
   });
 
+  // The pool is one quad the vertex shader lays on the ground; wound towards the ground it is culled and never seen.
+  it('a light pool\'s quad faces up, as the vertex shader lays it down', () => {
+    const fx = new Effects();
+    const mesh = (fx as unknown as { puffs: { mesh: THREE.Mesh } }).puffs.mesh;
+    const mat = mesh.material as THREE.ShaderMaterial;
+    const laid = /vec4\((iPos\.x [^,]+), (iPos\.y), (iPos\.z [^,]+), 1\.0\)/.exec(mat.vertexShader)!;
+    const at = new Function('iPos', 'q', 'c', 's', `return [${laid[1]}, ${laid[2]}, ${laid[3]}];`) as (...a: unknown[]) => [number, number, number];
+    const pos = mesh.geometry.getAttribute('position');
+    const index = mesh.geometry.index!;
+    for (const turn of [0, 1, 4]) {
+      const p = [0, 1, 2].map((k) => new THREE.Vector3(...at({ x: 0, y: 0, z: 0 }, { x: pos.getX(index.getX(k)), y: pos.getY(index.getX(k)) }, Math.cos(turn), Math.sin(turn))));
+      expect(p[1]!.sub(p[0]!).cross(p[2]!.sub(p[0]!)).y).toBeGreaterThan(0);
+    }
+    expect(mat.side).toBe(THREE.FrontSide);
+  });
+
   it('paused, a fire on the ground keeps its light and emits nothing new', () => {
     const fx = new Effects();
     fx.bindWorld(flat);

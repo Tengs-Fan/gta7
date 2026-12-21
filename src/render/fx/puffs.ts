@@ -47,8 +47,9 @@ void main() {
   // A flame: hot and stretched upright.
   vFlame = step(0.02, iParam.y) * step(1.2, iAxis.y);
   if (iLook.z > 1.5) {
-    // A pool of light lying on the ground, turned by rot.
-    mvPosition = modelViewMatrix * vec4(iPos.x + q.x * c - q.y * s, iPos.y, iPos.z + q.x * s + q.y * c, 1.0);
+    // A pool of light lying on the ground, turned by rot. The quad's up runs towards -z, so that it faces up: towards
+    // +z it faced the ground and was culled from above.
+    mvPosition = modelViewMatrix * vec4(iPos.x + q.x * c - q.y * s, iPos.y, iPos.z - q.x * s - q.y * c, 1.0);
     vAbove = 1.0;
     vNear = 1.0;
   } else {
@@ -816,7 +817,7 @@ export class PuffLayer {
    * A fire's light this frame: a flickering orange pool on the ground under it (`r` m round) and a soft glow over it,
    * drawn towards the eye so it lies over the near side of what burns. Light only: nothing is lit for real.
    */
-  private fireLight(x: number, y: number, z: number, ground: number, r: number, strength: number): void {
+  private fireLight(x: number, y: number, z: number, ground: number, r: number, strength: number, poolShare = 1): void {
     const T = this.clock;
     const ph = (x * 3.1 + z * 1.7) % 6.283;
     const flick = 0.78 + 0.22 * Math.sin(T * 21 + ph) * Math.sin(T * 7.7 + ph * 2);
@@ -833,11 +834,11 @@ export class PuffLayer {
       pool.size = r * 2;
       pool.rot = ph;
       pool.heat = 0;
-      pool.alpha = strength * flick;
+      pool.alpha = strength * flick * poolShare;
       pool.seed = (ph / 6.283 + 1) % 1;
-      pool.r = 0.42;
-      pool.g = 0.15;
-      pool.b = 0.04;
+      pool.r = 0.28;
+      pool.g = 0.1;
+      pool.b = 0.028;
       pool.ground = ground;
     }
     // The glow over it on High only (Medium and Low keep the pool).
@@ -984,7 +985,8 @@ export class PuffLayer {
       this.flame(x + Math.sin(a) * d, y + 0.15, z + Math.cos(a) * d, this.range(0.5, 0.85) * (0.55 + 0.45 * Math.min(1, r)), this.range(1.2, 2.2), this.range(0.4, 0.7), y);
     }
     for (let i = this.count(3 * r * k, dt); i > 0; i--) this.ember(x + this.range(-r, r) * 0.6, y + 0.3, z + this.range(-r, r) * 0.6, y);
-    if (r > 0.2) this.fireLight(x, y + 0.2, z, y, 1.3 + 2.2 * r, 0.6 * strength);
+    // A molotov burns in up to 26 patches whose pools overlap: each is small and faint, and together they light the ground.
+    if (r > 0.2) this.fireLight(x, y + 0.2, z, y, 0.9 + 1.5 * r, 0.6 * strength, 0.35);
     if (r > 0.3) {
       for (let i = this.count(2.4 * r * k, dt); i > 0; i--) {
         this.smoke(x + this.range(-r, r) * 0.4, y + 1.2, z + this.range(-r, r) * 0.4, this.range(-0.3, 0.3), this.range(1.8, 2.6), this.range(-0.3, 0.3), this.range(3.5, 4.5), 0.9, 3.6, 0.8, this.range(0.035, 0.055), y);
@@ -1061,7 +1063,7 @@ export class PuffLayer {
   blastDust(x: number, y: number, z: number, ground: number, s: number, water: boolean, world: object | null): void {
     const st = this.look(0, 0, 0);
     st.mode = PuffMode.Pool;
-    this.c0.setRGB(1.6, 0.85, 0.4);
+    this.c0.setRGB(0.6, 0.32, 0.15);
     this.emit(PuffKind.Flame, x, ground + 0.08, z, 0, 0, 0, 0.35, 26 * s, 30 * s, 0, 0, 1, this.c0, 0.5, this.turn(), 0, 0, 0, ground, st);
     st.mode = PuffMode.Glow;
     this.c0.setRGB(6, 3.6, 1.6);

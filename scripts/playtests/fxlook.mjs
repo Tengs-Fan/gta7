@@ -295,7 +295,12 @@ export default async function (t) {
           await t.game(clear);
           const id = await t.game(car, kind);
           await t.game((g, id) => g.sim.combat.igniteVehicle(g.sim.vehicles.find((q) => q.id === id), 60), id);
-          await t.game(look, 'near', 3, -2, 0.4);
+          await t.game(() => {
+            const st = window.__stage;
+            const h = st.heading;
+            const w = (x, y, z) => [st.x + x * Math.cos(h) + z * Math.sin(h), st.y + y, st.z - x * Math.sin(h) + z * Math.cos(h)];
+            window.__fixed = { pos: w(8, 4.5, -6), at: w(0, 0.3, 0), fov: 60 };
+          });
           for (const q of ['high', 'medium', 'low']) {
             await t.game((g, q) => g.game.applySettings({ ...g.game.settings, quality: q }, false), q);
             await t.wait(2000);
@@ -331,12 +336,14 @@ export default async function (t) {
         await t.wait(1200);
         const a = (Date.now() - T0) / 1000;
         await t.page.keyboard.down('KeyW');
-        await t.wait(2200);
+        await t.wait(1500);
         await t.page.keyboard.down('Space');
         await t.page.keyboard.down('KeyA');
-        await t.wait(1000);
+        await t.wait(350);
         await t.shot(`${tod}-handbrake-${TIER}`);
-        await t.wait(400);
+        await t.wait(450);
+        await t.shot(`${tod}-handbrake-${TIER}-b`);
+        await t.wait(600);
         await t.page.keyboard.up('KeyA');
         await t.page.keyboard.up('Space');
         await t.page.keyboard.up('KeyW');
