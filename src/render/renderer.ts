@@ -787,6 +787,7 @@ export class GameRenderer {
     const ev = sim.events;
     fx.bindWorld(sim.world);
     fx.trackMuzzles((c) => this.crowd.muzzleOf(c));
+    fx.trackGuns((c) => this.crowd.gunFrameOf(c));
     this.unsub.push(
       ev.on('vehicleDestroyed', (e) => {
         if (!e.vehicle.inWater) fx.vehicleExploded(e.vehicle);
@@ -796,6 +797,7 @@ export class GameRenderer {
         const p = this.drawnShot(e.shooter, this.shotFrom.set(e.x, e.y, e.z));
         fx.muzzleFlash(p.x, p.y, p.z, flashSize(e.weapon), e);
         if (e.weapon === 'rocket') fx.rocketLaunched(p.x, p.y, p.z);
+        if (e.shooter && e.shooter === this.me(sim).character) this.cameraCtl.addRecoil(e.weapon);
       }),
       // Every bullet or pellet: its tracer and its impact.
       ev.on('shot', (e) => {
@@ -823,7 +825,7 @@ export class GameRenderer {
         }
         if (traced) fx.tracer(f.x, f.y, f.z, e.tx, e.ty, e.tz);
         // Flesh hits bleed through 'blood', except helicopter rounds, which come without one.
-        if (e.hit === 'world' || e.hit === 'vehicle' || (e.hit === 'flesh' && !e.shooter)) fx.impact(e.tx, e.ty, e.tz, e.nx, e.ny, e.nz, e.hit);
+        if (e.hit === 'world' || e.hit === 'vehicle' || (e.hit === 'flesh' && !e.shooter)) fx.impact(e.tx, e.ty, e.tz, e.nx, e.ny, e.nz, e.hit, e.fx, e.fy, e.fz);
       }),
       ev.on('explosion', (e) => {
         // A blast at the sim's flat sea goes off on the drawn one.

@@ -756,8 +756,9 @@ describe('P31b: flashes and tracers', () => {
       sim.update(DT, aimAt(sim, { x: p.pos.x + f.fx * 8, y: p.pos.y + 1.2, z: p.pos.z + f.fz * 8 }, { fire: true, firePressed: true, aim: true }));
       R.render(DT, true);
       expect(R.effects.tracerCount).toBe(9);
-      // Two flash sprites, and 4 sparks per pellet hitting the wall.
-      expect(R.effects.glowCount).toBe(2 + 9 * 4);
+      // Two flash sprites (this renderer is on Low: High draws a shaped flash instead), six burning grains thrown
+      // ahead of a shotgun, and the sparks of each pellet on a wall (2 off concrete: fx/surfaces.ts, effects.ts IMPACT).
+      expect(R.effects.glowCount).toBe(2 + 6 + 9 * 2);
       settle();
       // A flesh 'shot' draws its tracer but no impact; the 'blood' event that comes with it does.
       sim.events.emit('shot', { shooter: p, weapon: 'pistol', fx: 0, fy: 1, fz: 0, tx: 0, ty: 1, tz: 10, hit: 'flesh', nx: 0, ny: 0, nz: -1, pellet: 0 });
@@ -1474,8 +1475,11 @@ describe('a foot shooter raises the gun through the target: the shot leaves from
     for (const gun of GUNS) {
       cop.inventory.give(gun, 99);
       cop.inventory.current = gun;
-      // In hand already: no swap time.
+      // In hand already: no swap time, and drawn up from the hip already (CrowdView raises a gun just taken in hand
+      // over the swap time; this test fires at once and hides the shot from the crowd by zeroing the shot timer).
       cop.drawnWeapon = gun;
+      cop.aiming = true;
+      for (let i = 0; i < 20; i++) cv.sync([cop], cop.pos.x, cop.pos.z, DT);
       for (const dist of [0.5, 0.75, 1, 1.2, 1.5, 2, 3, 5, 8, 15, 30]) {
         for (const elev of [-60, -30, 0, 30, 60]) {
           for (const [yawOff, pitch0] of [[0, 0], [0.6, -0.5]] as const) {

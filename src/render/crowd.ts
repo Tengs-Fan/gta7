@@ -9,11 +9,11 @@ import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { cowerHandsUp } from '../sim/peds';
 import {
-  aimed, aimFrame, anchor, cycleFraction, hipSpread, makeFootTarget, makeTrunk, makeWeaponPose, SKELETON, stanceFoot, trunkPose, weaponPoint,
-  weaponPoseInto,
+  aimed, aimFrame, anchor, cycleFraction, hipSpread, makeFootTarget, makeTrunk, makeWeaponPose, reloading, SKELETON, stanceFoot, trunkPose,
+  weaponPoint, weaponPoseInto,
   SWIM_HIP, SWIM_TREAD_LEAN, WEAPON_POINTS, seatSide, windowMuzzle, type FootTarget, type Trunk, type WeaponPose,
 } from '../sim/pose';
-import { isGun, type VehicleKind, type WeaponId } from '../sim/specs';
+import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import type { QualityTier } from './quality';
 import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, SKIRT, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
 import { PAINT, paintShader } from './characterPaint';
@@ -24,7 +24,10 @@ import {
 import { onDrawn, riderMount } from './riders';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { cabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat } from './vehicleView';
-import { GUN_IDS, gunGeometry, heldModel, HELD_IDS } from './weaponModels';
+import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
+import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
+import { uploadLive } from './fx/upload';
+import { GUN_IDS, gunGeometry, heldModel, HELD_IDS, type GunId } from './weaponModels';
 
 const MAX = 240;
 /**
@@ -97,16 +100,60 @@ const WHEEL_LOCK = 0.5;
 
 type Gun = Exclude<WeaponId, 'fists'>;
 /**
- * Recoil kick (rad) of each weapon just after a shot; it is drawn only, never part of the muzzle. The frame a shot is
- * fired on shows the gun as the shot left it, the flash and tracer on its barrel end; the kick comes in from the next.
+ * What CombatSystem sets a shooter's shotTimer to on each shot (s): a character first seen with the timer running is
+ * taken to have fired that long ago.
  */
-export const KICK: Readonly<Partial<Record<Gun, number>>> = { pistol: 0.12, smg: 0.06, shotgun: 0.3, rifle: 0.1, rocket: 0.15, sniper: 0.2 };
-/** The kick of a weapon with no entry in KICK. */
-const DEFAULT_KICK = 0.1;
-const gunKick = (gun: Gun): number => KICK[gun] ?? DEFAULT_KICK;
-/** The kick is at full strength while shotTimer is above this, then dies away with it. */
-const KICK_HOLD = 0.05;
-const KICK_BACK = 0.05;
+const SHOT_TIMER = 0.07;
+/**
+ * A gun drawn from the hip comes up to where the simulation holds it over RAISE_TIME (s): within the 0.25 s a weapon
+ * change keeps it from firing (CombatSystem's SWAP_TIME), so a shot never leaves a gun still on its way up. A change of
+ * hold (lowered, raised, reloading) eases over HOLD_EASE. A shot ends either at once: the frame it leaves shows the gun
+ * where the simulation fired it.
+ */
+const RAISE_TIME = 0.22;
+const HOLD_EASE = 0.12;
+/**
+ * A swing of the bat or knife and a throw are drawn over the punch timer CombatSystem sets on the press (s), and a throw
+ * keeps the hand at its release point for this much of it (two frames at 60 fps).
+ */
+const SWING_TIME = 0.32;
+const THROW_RELEASE = 0.08;
+
+/**
+ * Per character drawn with a gun state: his shot timer last frame and the value it had on the frame of his latest shot,
+ * the frame he was last seen and the frame of another player's latest shot event (kickOf); the time since his latest
+ * shot and how many he has fired (the kick, the action and the shudder: fx/gunMotion.ts); the gun and hold he had last
+ * frame, the pose an ease runs from (his hip frame) and how long it has run (eased); a reload begun on an empty gun (a
+ * pistol's slide stays back until it is racked); and the gun as drawn this frame (Effects reads its muzzle and port).
+ */
+interface GunState {
+  last: number;
+  fired: number;
+  frame: number;
+  event?: number;
+  age: number;
+  n: number;
+  weapon: WeaponId;
+  raise: boolean;
+  mode: string;
+  from: THREE.Matrix4;
+  ease: number;
+  easeTime: number;
+  held: THREE.Matrix4;
+  hasHeld: boolean;
+  reloading: boolean;
+  empty: boolean;
+  gun: THREE.Matrix4;
+  muzzle: THREE.Vector3;
+  drawn: number;
+}
+
+function makeGunState(): GunState {
+  return {
+    last: 0, fired: NaN, frame: 0, age: Infinity, n: 0, weapon: 'fists', raise: false, mode: '', from: new THREE.Matrix4(), ease: Infinity, easeTime: 1,
+    held: new THREE.Matrix4(), hasHeld: false, reloading: false, empty: false, gun: new THREE.Matrix4(), muzzle: new THREE.Vector3(), drawn: -1,
+  };
+}
 
 /**
  * Characters dissolve right in front of the camera, by depth along the view (m): nothing nearer than LENS_FADE_GONE is
@@ -459,7 +506,7 @@ interface Part {
 type PartName = CharacterPartName;
 
 /** The parts whose tops are held to the frame above them (heldToParent), and over what heights. */
-const HELD: Partial<Record<PartName, readonly [number, number]>> = { upperArm: SHOULDER_BLEND, sleeve: SHOULDER_BLEND, forearm: JOINT_BLEND, shin: JOINT_BLEND };
+const PARENTED: Partial<Record<PartName, readonly [number, number]>> = { upperArm: SHOULDER_BLEND, sleeve: SHOULDER_BLEND, forearm: JOINT_BLEND, shin: JOINT_BLEND };
 
 /** Per-character smoothing between poses. */
 interface Anim {
@@ -519,6 +566,9 @@ const S = {
   rot2: new THREE.Matrix4(),
   /** Drawn weapon matrix. */
   weapon: new THREE.Matrix4(),
+  /** The move from the simulation's chest to the drawn one (carried). */
+  carry: new THREE.Matrix4(),
+  carry2: new THREE.Matrix4(),
   q: new THREE.Quaternion(),
   e: new THREE.Euler(0, 0, 0, 'YXZ'),
   sc: V(),
@@ -574,6 +624,27 @@ const S = {
   heldScale: V(),
   heldTurn: new THREE.Quaternion(),
   heldOwn: new THREE.Quaternion(),
+  // Guns: his hip frame, the ease's poses, the off hand's target and the magazine's offset in the weapon frame, the
+  // hip pouch, the action and the shudder, and the keys of a reload's path.
+  hip: new THREE.Matrix4(),
+  inv: new THREE.Matrix4(),
+  qa: new THREE.Quaternion(),
+  qb: new THREE.Quaternion(),
+  pa: V(),
+  pb: V(),
+  one: V(),
+  off: V(),
+  mag: V(),
+  pouch: V(),
+  act: { back: 0, up: 0 } as Action,
+  shake: { yaw: 0, roll: 0 },
+  keys: Array.from({ length: 10 }, V),
+  // Held things: the hand's target and the thing's direction, the chest, a spare point.
+  hold: V(),
+  holdDir: V(),
+  holdEnd: V(),
+  hold2: V(),
+  chest: V(),
 };
 
 const ik = makeTwoBone();
@@ -884,10 +955,34 @@ function skirtOf(c: Character): boolean {
   return c.role === 'civilian' && isWoman(c) && !inShorts(c, false) && seeded(c.id, 62) < 0.3;
 }
 
-/** Recoil strength 0..1 from the time left on the shot timer. */
-export function kickAmount(shotTimer: number): number {
-  return shotTimer > 0 ? clamp(shotTimer / KICK_HOLD, 0, 1) : 0;
+/** Smoothstep of t over 0..1. */
+const ease01 = (t: number): number => {
+  const u = clamp(t, 0, 1);
+  return u * u * (3 - 2 * u);
+};
+
+/**
+ * Moves `out` along the path through `ps` at fractions `fs` (ascending, from 0 to 1), eased between keys, to where
+ * it is at `f`.
+ */
+function along(f: number, fs: readonly number[], ps: readonly THREE.Vector3[], out: THREE.Vector3): THREE.Vector3 {
+  // (`ps` may be longer than `fs`: only its first fs.length keys are the path.)
+  for (let i = 1; i < fs.length; i++) {
+    if (f <= fs[i]! || i === fs.length - 1) return out.copy(ps[i - 1]!).lerp(ps[i]!, ease01((f - fs[i - 1]!) / Math.max(1e-6, fs[i]! - fs[i - 1]!)));
+  }
+  return out.copy(ps[fs.length - 1]!);
 }
+
+/** A magazine-fed gun's reload (smg, rifle, sniper): to the magazine, out, to the pouch, back, in, the cocking handle, home. */
+const MAG_RELOAD = [0, 0.12, 0.24, 0.42, 0.52, 0.7, 0.8, 0.88, 0.94, 1] as const;
+/** A pistol's: under the grip as the magazine drops, to the pouch, back and up into the grip, over the slide and rack it. */
+const PISTOL_RELOAD = [0, 0.15, 0.35, 0.45, 0.65, 0.76, 0.84, 1] as const;
+/** The launcher's: to the pouch for a rocket, behind the tube, push it in, back to the foregrip. */
+const ROCKET_RELOAD = [0, 0.25, 0.35, 0.6, 0.8, 1] as const;
+/** A shotgun's: shells fed one by one into the loading port between these fractions, then the pump is worked. */
+const SHELLS = 4;
+const SHELLS_FROM = 0.06;
+const SHELLS_TO = 0.84;
 
 export class CrowdView {
   readonly group = new THREE.Group();
@@ -942,11 +1037,11 @@ export class CrowdView {
   private readonly wp: WeaponPose = makeWeaponPose();
   /** The sea whose drawn waves swimmers ride (bindSea). */
   private sea: SeaWaveUniforms | null = null;
-  /**
-   * Per character drawn: its shot timer last frame, the value the timer had on the frame of its latest shot (it went
-   * up: a shot was fired), and the frame it was last drawn. See kickOf.
-   */
-  private readonly shots = new Map<number, { last: number; fired: number; frame: number; event?: number }>();
+  /** Per character drawn: his gun's state (GunState), and spare states. */
+  private readonly guns = new Map<number, GunState>();
+  private readonly spareGuns: GunState[] = [];
+  /** Per gun kind's part: each instance's action (back, up) and magazine offset (fx/gunParts.ts). */
+  private readonly gunParts = new Map<Part, { action: Float32Array; mag: Float32Array }>();
   /** Height each vehicle kind's view rotates about (see VehicleView). */
   private readonly pivots = new Map<VehicleKind, number>();
   private readonly seat: RiderSeat = { y: 0, z: 0, recline: 0 };
@@ -1014,7 +1109,7 @@ export class CrowdView {
         geo.setAttribute('instanceStyle', new THREE.InstancedBufferAttribute(style, 4).setUsage(THREE.DynamicDrawUsage));
       }
       const paint = name && glsl ? { name, glsl, masked: geo.hasAttribute('trimMask') } : undefined;
-      const held = (name && HELD[name]) || null;
+      const held = (name && PARENTED[name]) || null;
       const parent = held ? ([0, 1, 2].map(() => new Float32Array(count * 4)) as [Float32Array, Float32Array, Float32Array]) : undefined;
       parent?.forEach((rows, k) => geo.setAttribute(`instanceParent${k}`, new THREE.InstancedBufferAttribute(rows, 4).setUsage(THREE.DynamicDrawUsage)));
       const mesh = new THREE.InstancedMesh(geo, mat(geo.hasAttribute('color'), shaped, paint, held), count);
@@ -1050,12 +1145,26 @@ export class CrowdView {
       this.weapons.set(id, p);
     }
     for (const [id, geo] of Object.entries(weaponGeo) as Array<[Gun, THREE.BufferGeometry]>) {
+      // The action and the magazine move on their own (fx/gunParts.ts), per instance.
+      geo.setAttribute('aPart', new THREE.BufferAttribute(gunPartMask(id as GunId, geo), 1));
+      const action = new Float32Array(MAX * 2);
+      const mag = new Float32Array(MAX * 3);
+      geo.setAttribute('instanceAction', new THREE.InstancedBufferAttribute(action, 2).setUsage(THREE.DynamicDrawUsage));
+      geo.setAttribute('instanceMag', new THREE.InstancedBufferAttribute(mag, 3).setUsage(THREE.DynamicDrawUsage));
       const p = make(geo, MAX);
       // The model's vertex colours carry its finish (steel, polymer, wood); the material only shades it.
       p.mesh.name = 'gun-' + id;
-      (p.mesh.material as THREE.MeshStandardMaterial).metalness = 0.45;
-      (p.mesh.material as THREE.MeshStandardMaterial).roughness = 0.5;
+      const m = p.mesh.material as THREE.MeshStandardMaterial;
+      m.metalness = 0.45;
+      m.roughness = 0.5;
+      const base = m.onBeforeCompile;
+      m.onBeforeCompile = (shader, renderer) => {
+        base.call(m, shader, renderer);
+        gunPartsShader(shader);
+      };
+      m.customProgramCacheKey = () => 'crowd-gun';
       this.weapons.set(id, p);
+      this.gunParts.set(p, { action, mag });
     }
   }
 
@@ -1123,57 +1232,105 @@ export class CrowdView {
     return this.weapons.get(gun) ?? this.weapons.get('pistol')!;
   }
 
-  /** Notes `c`'s shot timer for this frame: one that went up since the last frame is a shot fired on this one. */
-  private trackShot(c: Character): void {
+  /**
+   * Notes `c`'s gun for this frame: a shot timer that went up since the last frame is a shot fired on this one (its
+   * age 0); otherwise the time since his last shot runs on by dt. A gun come into his hand since the last frame is
+   * raised from his hip (eased); a reload noted as it starts, on an empty gun or not.
+   */
+  private trackShot(c: Character, dt: number): void {
     const t = c.shotTimer;
-    const s = this.shots.get(c.id);
+    let s = this.guns.get(c.id);
     if (!s) {
-      // First seen: nothing to compare with, so not taken for a shot frame.
-      this.shots.set(c.id, { last: t, fired: NaN, frame: this.frame });
+      // First seen: nothing to compare with, so not taken for a shot frame (a timer already running is a shot that
+      // long ago), and the gun is where the simulation holds it.
+      s = this.spareGuns.pop() ?? makeGunState();
+      this.guns.set(c.id, s);
+      s.last = t;
+      s.fired = NaN;
+      s.event = undefined;
+      s.age = t > 0 ? Math.max(0, SHOT_TIMER - t) : Infinity;
+      s.n = 0;
+      s.weapon = c.inventory.current;
+      s.raise = false;
+      s.mode = '';
+      s.ease = Infinity;
+      s.hasHeld = false;
+      s.reloading = reloading(c);
+      s.empty = false;
+      s.drawn = -1;
+      s.frame = this.frame;
       return;
     }
     if (s.frame === this.frame) return;
-    if (t > s.last) s.fired = t;
+    if (t > s.last) {
+      s.fired = t;
+      s.age = 0;
+      s.n++;
+    } else s.age += dt;
     s.last = t;
     s.frame = this.frame;
+    s.ease += dt;
+    const w = c.inventory.current;
+    if (w !== s.weapon) {
+      s.weapon = w;
+      s.raise = isGun(w);
+    }
+    const r = reloading(c);
+    if (r && !s.reloading) s.empty = c.inventory.slot().clip === 0;
+    s.reloading = r;
   }
 
   /**
-   * The recoil drawn on `c`'s gun this frame (0..1 of KICK): none while his shot timer still reads what it did on the
-   * frame he fired (also while paused there), so the flash and the tracer start at the barrel end as drawn; then
-   * kickAmount.
+   * How much of the kick is on `c`'s gun this frame (0..1, fx/gunMotion.ts recoilEnvelope): none on the frame he fires
+   * (also while paused there), so the flash and the tracer start at the barrel end as drawn, full on the next, home
+   * within its time.
    */
   private kickOf(c: Character): number {
-    const t = c.shotTimer;
-    const s = this.shots.get(c.id);
+    const s = this.guns.get(c.id);
+    if (!s) return 0;
     // Another player's shot timer comes in his snapshots, which can run ahead of the shot itself: his gun kicks
     // only once the frame that draws his tracer is past, so that tracer too leaves the barrel end as drawn.
-    if (this.player && c.role === 'player' && c !== this.player && (s?.event === undefined || this.frame <= s.event + 1)) return 0;
-    return t > 0 && t === s?.fired ? 0 : kickAmount(t);
+    if (this.player && c.role === 'player' && c !== this.player && (s.event === undefined || this.frame <= s.event + 1)) return 0;
+    return recoilEnvelope(recoilOf(c.inventory.current), s.age);
   }
 
   private readonly muzzlePose = makeWeaponPose();
   private readonly muzzleOut = new THREE.Vector3();
 
   /**
-   * Where `c`'s drawn gun has its muzzle this frame: the sim's barrel end moved by the drawn recoil (kickOf), for a
-   * character on foot; null without a gun. Effects keeps a muzzle flash on it while the gun kicks.
+   * Where `c`'s drawn gun has its muzzle this frame: as drawn, when he was drawn with it this frame; otherwise the
+   * sim's barrel end moved by the kick. Null without a gun, in a vehicle or swimming. Effects keeps a muzzle flash on
+   * it while the gun kicks.
    */
   muzzleOf(c: Character): THREE.Vector3 | null {
     const gun = c.inventory.current;
     if (!isGun(gun) || c.removed || c.state === 'inVehicle' || c.state === 'swimming') return null;
+    const s = this.guns.get(c.id);
+    if (s && s.drawn === this.frame) return this.muzzleOut.copy(s.muzzle);
     const w = weaponPoseInto(c, this.muzzlePose);
     const g = gun as Gun;
     const pts = WEAPON_POINTS[g];
-    const kick = this.kickOf(c);
-    const m = this.weaponMatrix(w, kick * gunKick(g), g === 'pistol' ? pts.grip : pts.stock, KICK_BACK * kick);
+    const m = this.kicked(this.gunBasis(w, S.weapon), g, c, this.kickOf(c), s?.n ?? 0);
     return this.muzzleOut.set(pts.tip.x, pts.tip.y, pts.tip.z).applyMatrix4(m);
+  }
+
+  /**
+   * The weapon frame of `c`'s gun as drawn this frame (x to the gun's left, y up, z along the barrel), on foot, in the
+   * water or out of a window; null when he was not drawn with a gun. Effects ejects his cases from it.
+   */
+  gunFrameOf(c: Character): THREE.Matrix4 | null {
+    const s = this.guns.get(c.id);
+    return s && s.drawn === this.frame && isGun(c.inventory.current) ? s.gun : null;
   }
 
   /** A shot by character `id` is drawn from the next frame (the renderer's shot events): see kickOf. */
   noteShot(id: number): void {
-    const s = this.shots.get(id);
-    if (s) s.event = this.frame;
+    const s = this.guns.get(id);
+    if (!s) return;
+    s.event = this.frame;
+    // Another player's gun may still be coming up or changing hold as his shot arrives: it is drawn where it fired.
+    s.ease = Infinity;
+    s.raise = false;
   }
 
   private put(part: Part, m: THREE.Matrix4, color: number): void {
@@ -1580,8 +1737,8 @@ export class CrowdView {
         // A bike's or boat's riders fade with it (riders.ts RiderMount.level).
         this.drawFade = v.spec.class === 'car' ? 1 : (riderMount(v)?.level ?? 1);
         const share = this.farShare(c, this.fades.get(c)!, dt);
+        this.trackShot(c, dt);
         if (c !== this.player && !this.inSight(v.pos.x, v.pos.y, v.pos.z, c.appearance.height)) continue;
-        this.trackShot(c);
         this.posing = c;
         this.beginFar(share);
         this.seated(c, v);
@@ -1594,9 +1751,11 @@ export class CrowdView {
       fade.foot = true;
       this.drawFade = fade.f;
       const share = this.farShare(c, fade, dt);
-      // (His fade goes on out of sight; he is posed afresh the frame he comes into it: see inSight.)
-      if (c !== this.player && !this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) continue;
-      this.trackShot(c);
+      this.trackShot(c, dt);
+      if (c !== this.player && !this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) {
+        this.poseUnseen(c, dt);
+        continue;
+      }
       this.posing = c;
       this.beginFar(share);
       this.poseOnFoot(c, dt);
@@ -1612,7 +1771,10 @@ export class CrowdView {
         continue;
       }
       s.frame = this.frame;
-      if (!this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) continue;
+      if (!this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) {
+        this.poseUnseen(c, dt);
+        continue;
+      }
       this.drawFade = s.f;
       this.posing = c;
       this.beginFar(s.far);
@@ -1621,36 +1783,37 @@ export class CrowdView {
     }
     this.drawFade = 1;
     for (const [id, a] of this.lie) if (a.frame !== this.frame) this.lie.delete(id);
-    for (const [id, s] of this.shots) if (s.frame !== this.frame) this.shots.delete(id);
-    // Each per-instance buffer uploads the instances drawn, and nothing when there are none (the whole of every
-    // buffer went up every frame: some 87 KB of second colours and styles alone, with nobody in sight).
-    const upload = (a: THREE.BufferAttribute | null | undefined, n: number) => {
-      if (!a) return;
-      a.clearUpdateRanges();
-      a.addUpdateRange(0, n * a.itemSize);
-      a.needsUpdate = true;
-    };
+    for (const [id, s] of this.guns) {
+      if (s.frame === this.frame) continue;
+      this.guns.delete(id);
+      this.spareGuns.push(s);
+    }
     const finish = (p: Part) => {
       p.mesh.count = p.n;
       if (!p.n) return;
       const geo = p.mesh.geometry;
-      upload(p.mesh.instanceMatrix, p.n);
-      upload(p.mesh.instanceColor, p.n);
-      upload(geo.getAttribute('instanceFade') as THREE.BufferAttribute, p.n);
-      if (p.shape) upload(geo.getAttribute('instanceShape') as THREE.BufferAttribute, p.n);
+      uploadLive(p.mesh.instanceMatrix, p.n);
+      if (p.mesh.instanceColor) uploadLive(p.mesh.instanceColor, p.n);
+      uploadLive(geo.getAttribute('instanceFade') as THREE.BufferAttribute, p.n);
+      if (p.shape) uploadLive(geo.getAttribute('instanceShape') as THREE.BufferAttribute, p.n);
       if (p.trim) {
-        upload(geo.getAttribute('instanceTrim') as THREE.BufferAttribute, p.n);
-        upload(geo.getAttribute('instanceStyle') as THREE.BufferAttribute, p.n);
+        uploadLive(geo.getAttribute('instanceTrim') as THREE.BufferAttribute, p.n);
+        uploadLive(geo.getAttribute('instanceStyle') as THREE.BufferAttribute, p.n);
       }
-      if (p.parent) for (let k = 0; k < 3; k++) upload(geo.getAttribute(`instanceParent${k}`) as THREE.BufferAttribute, p.n);
+      if (p.parent) for (let k = 0; k < 3; k++) uploadLive(geo.getAttribute(`instanceParent${k}`) as THREE.BufferAttribute, p.n);
     };
     for (const p of this.partList) finish(p);
     for (const p of this.weapons.values()) finish(p);
+    // The guns' action and magazine offsets: the instances drawn, nothing for a gun nobody holds.
+    for (const p of this.gunParts.keys()) {
+      uploadLive(p.mesh.geometry.getAttribute('instanceAction') as THREE.BufferAttribute, p.n);
+      uploadLive(p.mesh.geometry.getAttribute('instanceMag') as THREE.BufferAttribute, p.n);
+    }
     finish(this.phone);
     const far = this.far;
     far.geometry.instanceCount = far.n;
     if (far.n) {
-      for (const name of FAR_ATTRIBUTES) upload(far.geometry.getAttribute(name) as THREE.BufferAttribute, far.n);
+      for (const name of FAR_ATTRIBUTES) uploadLive(far.geometry.getAttribute(name) as THREE.BufferAttribute, far.n);
       // The rows of the texture the people drawn are in, and of the last only as much as they take.
       const end = far.n * FAR_TEXELS * 4;
       far.bones.clearUpdateRanges();
@@ -1896,28 +2059,137 @@ export class CrowdView {
     this.chestOf = c;
   }
 
-  /**
-   * The drawn weapon matrix (into S.weapon): the pose frame, with the muzzle kicked up by `angle` about the
-   * weapon-local `pivot` and pushed back by `back`.
-   */
-  private weaponMatrix(w: WeaponPose, angle: number, pivot: P3, back: number): THREE.Matrix4 {
-    const m = S.weapon;
+  /** The weapon pose's frame as a matrix (into `out`): x its left, y up, z along the barrel, at its origin. */
+  private gunBasis(w: WeaponPose, out: THREE.Matrix4): THREE.Matrix4 {
     S.bx.set(w.left.x, w.left.y, w.left.z);
     S.by.set(w.up.x, w.up.y, w.up.z);
     S.bz.set(w.dir.x, w.dir.y, w.dir.z);
-    m.makeBasis(S.bx, S.by, S.bz).setPosition(w.origin.x, w.origin.y, w.origin.z);
-    if (angle === 0 && back === 0) return m;
-    // Weapon-local: about the pivot, pitch the muzzle up (a negative turn about x), then push along -z.
-    m.multiply(S.rot.makeTranslation(pivot.x, pivot.y, pivot.z - back))
-      .multiply(S.rot2.makeRotationX(-angle))
-      .multiply(S.rot.makeTranslation(-pivot.x, -pivot.y, -pivot.z));
+    return out.makeBasis(S.bx, S.by, S.bz).setPosition(w.origin.x, w.origin.y, w.origin.z);
+  }
+
+  /**
+   * `m` kicked by `e` (0..1) of `gun`'s recoil (fx/gunMotion.ts): about its pivot the muzzle thrown up, turned aside
+   * and rolled by the shudder of shot `n`, and pushed back along the barrel.
+   */
+  private kicked(m: THREE.Matrix4, gun: Gun, c: Character, e: number, n: number): THREE.Matrix4 {
+    if (!(e > 0)) return m;
+    const r = recoilOf(gun);
+    const pts = WEAPON_POINTS[gun as GunId] ?? WEAPON_POINTS.pistol;
+    const pv: P3 = r.pivot === 'grip' ? pts.grip : pts.stock;
+    shudder(c.id, n, S.shake);
+    S.e.set(-r.pitch * e, r.yaw * S.shake.yaw * e, r.roll * S.shake.roll * e, 'YXZ');
+    m.multiply(S.rot.makeTranslation(pv.x, pv.y, pv.z - r.back * e))
+      .multiply(S.rot2.makeRotationFromEuler(S.e))
+      .multiply(S.rot.makeTranslation(-pv.x, -pv.y, -pv.z));
     return m;
+  }
+
+  /**
+   * Eases `c`'s gun (`m`, the base pose, in place) out of where it was: on a change of hold, from the pose drawn last
+   * frame, over HOLD_EASE; from his hip over RAISE_TIME when a gun has just come into his hand. Both run in his hip
+   * frame (they move with him), and a shot ends them at once. Keeps this frame's pose for the next change.
+   */
+  private eased(m: THREE.Matrix4, c: Character, t: Trunk, st: GunState, gun: Gun, mode: string): void {
+    const H = S.hip.makeRotationY(t.hipYaw).setPosition(c.pos.x, c.pos.y, c.pos.z);
+    if (st.raise) {
+      this.holster(gun, c, st.from);
+      st.ease = 0;
+      st.easeTime = RAISE_TIME;
+      st.raise = false;
+    } else if (st.hasHeld && mode !== st.mode) {
+      st.from.copy(st.held);
+      st.ease = 0;
+      st.easeTime = HOLD_EASE;
+    }
+    st.mode = mode;
+    if (st.age === 0 && c.shotTimer > 0) st.ease = Infinity;
+    if (st.ease < st.easeTime) {
+      const u = ease01(st.ease / st.easeTime);
+      S.inv.multiplyMatrices(H, st.from).decompose(S.pa, S.qa, S.one);
+      m.decompose(S.pb, S.qb, S.one);
+      m.compose(S.pa.lerp(S.pb, u), S.qa.slerp(S.qb, u), S.one.set(1, 1, 1));
+    }
+    st.held.multiplyMatrices(S.inv.copy(H).invert(), m);
+    st.hasHeld = true;
+  }
+
+  /**
+   * Where a gun comes up from (`out`, in his hip frame: x left, y up, z ahead): a pistol out of the holster at his
+   * right hip pointing at the ground, a long gun low at the right hip pointing down and ahead across him.
+   */
+  private holster(gun: Gun, c: Character, out: THREE.Matrix4): void {
+    const s = c.appearance.height;
+    const x = -(hipSpread(c.appearance.build) + 0.09);
+    const pistol = gun === 'pistol';
+    const dir = S.bz.set(pistol ? 0 : 0.3, pistol ? -0.97 : -0.6, pistol ? 0.25 : 0.74).normalize();
+    const left = S.bx.set(1, 0, 0).addScaledVector(dir, -dir.x).normalize();
+    const up = S.by.crossVectors(dir, left);
+    out.makeBasis(left, up, dir);
+    const g = (WEAPON_POINTS[gun as GunId] ?? WEAPON_POINTS.pistol).grip;
+    const gx = x + (pistol ? 0 : 0.03);
+    const gy = (pistol ? 0.86 : 0.9) * s;
+    const gz = (pistol ? 0.03 : 0.16) * s;
+    out.setPosition(gx - (left.x * g.x + up.x * g.y + dir.x * g.z), gy - (left.y * g.x + up.y * g.y + dir.y * g.z), gz - (left.z * g.x + up.z * g.y + dir.z * g.z));
+  }
+
+  /**
+   * Puts gun `gun` at `m` with its action `act` (back, up) and its magazine moved by `mag` (weapon frame), and keeps
+   * it as drawn for `st` (muzzleOf, gunFrameOf).
+   */
+  private putGun(gun: Gun, m: THREE.Matrix4, act: Action | null, mag: THREE.Vector3 | null, st: GunState | undefined): void {
+    const part = this.weaponPart(gun);
+    const a = this.gunParts.get(part);
+    const i = part.n;
+    if (a && i < part.mesh.instanceMatrix.count) {
+      a.action[i * 2] = act?.back ?? 0;
+      a.action[i * 2 + 1] = act?.up ?? 0;
+      a.mag[i * 3] = mag?.x ?? 0;
+      a.mag[i * 3 + 1] = mag?.y ?? 0;
+      a.mag[i * 3 + 2] = mag?.z ?? 0;
+    }
+    this.put(part, m, 0xffffff);
+    if (st) {
+      const tip = (WEAPON_POINTS[gun as GunId] ?? WEAPON_POINTS.pistol).tip;
+      st.gun.copy(m);
+      st.muzzle.set(tip.x, tip.y, tip.z).applyMatrix4(m);
+      st.drawn = this.frame;
+    }
   }
 
   // ---------------------------------------------------------------------------
   // Poses
 
   private pose(c: Character, anim: Anim, dt: number): void {
+    this.turnAndFall(c, anim, dt);
+    if (c.state === 'swimming') this.swim(c);
+    else if (anim.lie > 0.001) this.lying(c, anim.lie);
+    else this.upright(c, anim, dt);
+  }
+
+  /**
+   * Someone out of sight (inSight) is not posed, but what his pose keeps from frame to frame goes on, so the frame he
+   * comes into view he is as he would have been: his turn and his fall, the pace his stride eases to, how far he has
+   * settled into standing, his feet where they stand if he has not moved (upright() sets them again if he has), and
+   * his gun up and in its present hold (trackShot counts his shots and reload in sight or out of it).
+   */
+  private poseUnseen(c: Character, dt: number): void {
+    const gun = this.guns.get(c.id);
+    if (gun) gun.raise = gun.hasHeld = false;
+    const anim = this.lie.get(c.id);
+    if (!anim) return;
+    anim.frame = this.frame;
+    this.turnAndFall(c, anim, dt);
+    const moving = c.speed > 0.3;
+    if (c.state !== 'swimming' && anim.lie <= 0.001) {
+      anim.walk = damp(anim.walk, moving ? 1 : 0, 10, dt);
+      anim.air = damp(anim.air, c.onGround ? 0 : 1, 14, dt);
+      if (moving) anim.ease = damp(anim.ease, 0, IDLE_EASE, dt);
+      if (anim.held >= 0 && anim.still && !moving && c.pos.x === anim.px && c.pos.z === anim.pz) anim.held = this.frame;
+    }
+  }
+
+  /** How fast he turns, how far he is down, and no stride while he lies or swims. */
+  private turnAndFall(c: Character, anim: Anim, dt: number): void {
     // The rate his heading turns at, kept in every pose (a heading set while lying, swimming or paused is no turn).
     const upright = c.state !== 'swimming' && anim.lie <= 0.001 && c.state !== 'dead' && c.state !== 'knocked';
     if (dt > 0 && upright) anim.turn = damp(anim.turn, clamp(wrapAngle(c.heading - anim.yaw) / dt, -20, 20), TURN_EASE, dt);
@@ -1931,14 +2203,7 @@ export class CrowdView {
       anim.shift = 0;
       anim.stepper = -1;
     }
-    if (c.state === 'swimming') {
-      anim.lie = 0;
-      this.swim(c);
-    } else if (anim.lie > 0.001) {
-      this.lying(c, anim.lie);
-    } else {
-      this.upright(c, anim, dt);
-    }
+    if (c.state === 'swimming') anim.lie = 0;
   }
 
   /** Standing, walking, running, jumping, aiming, punching, cowering and climbing into a car. */
@@ -1970,8 +2235,10 @@ export class CrowdView {
     const crouch = cower && !handsUp;
     const weapon = c.inventory.current;
     const armed = isGun(weapon) && !cower && !entering;
-    const fists = !isGun(weapon) && !cower && !entering && (c.punchTimer > 0 || aimed(c));
+    const fists = weapon === 'fists' && !cower && !entering && (c.punchTimer > 0 || aimed(c));
     const held = !isGun(weapon) && weapon !== 'fists' && !cower && !entering ? weapon : null;
+    // A swing of the bat or knife, or a throw, from the press (0) to ready again (1); -1 between.
+    const swingAt = held && c.punchTimer > 0 ? clamp(1 - c.punchTimer / SWING_TIME, 0, 1) : -1;
     const punch = fists && c.punchTimer > 0 ? Math.sin(Math.PI * clamp(1 - c.punchTimer / 0.32, 0, 1)) : 0;
     // Place of the punch in the combo: CombatSystem.melee counts meleeCombo on before the punch is thrown.
     const combo = (((c.meleeCombo + 2) % 3) + 3) % 3;
@@ -1992,6 +2259,7 @@ export class CrowdView {
       drop = 0.35 * s;
       lean = 0.85;
     }
+    if (held) chestYaw += this.heldTwist(held, swingAt, aimed(c), combo);
     if (punch > 0) {
       if (combo === 2) {
         // The hook turns the shoulders through and steps the lead (left) foot in.
@@ -2000,7 +2268,12 @@ export class CrowdView {
         step = 0.1 * punch;
       } else chestYaw += (combo === 0 ? 0.18 : -0.14) * punch;
     }
-    if (kick > 0) lean -= 0.04 * kick * (gunKick(this.wp.weapon) / 0.12);
+    if (kick > 0) {
+      // The shot rocks his chest back and turns his gun shoulder back with it (fx/gunMotion.ts Recoil.lean, twist).
+      const r = recoilOf(this.wp.weapon);
+      lean -= r.lean * kick;
+      chestYaw -= r.twist * kick;
+    }
     // Hit: the trunk snaps back and to one side (by his id: a row of people does not flinch as one) and sinks a little,
     // and comes up again over the HURT_TIME the sim keeps him hurt; under a burst he stays rocked back. A bullet that
     // drew only a puff of red left him standing like a signpost.
@@ -2031,10 +2304,13 @@ export class CrowdView {
     }
 
     // Turning (anim.turn, see pose), the head goes first, then the chest, and someone moving leans into the turn; the
-    // hips follow the heading. Nothing added here moves the trunk of someone with a gun in hand: it is where the
-    // simulation has it from the frame he draws (an aim pressed mid-turn drops the lean at once; it is back over a
-    // fifth of a second when he puts the gun away).
-    anim.loose = armed ? 0 : damp(anim.loose, 1, LOOSE_EASE, dt);
+    // hips follow the heading. Nothing added here moves the trunk of someone with a gun up or just fired: it is where
+    // the simulation has it from the frame he aims (an aim pressed mid-turn drops the lean at once; it is back over a
+    // fifth of a second when he lowers the gun or puts it away). A lowered gun never fires (a shot raises it first:
+    // sim/player.ts and CombatSystem.raiseGun set aiming), so a gun drawn and carried lowered keeps the drawn trunk and
+    // goes with it (see `carried` below): drawn mid-turn at 9 rad/s, the chest used to tip back 7 degrees in a frame.
+    const pinned = armed && (aimed(c) || c.shotTimer > 0 || (this.guns.get(c.id)?.age ?? Infinity) < RECOIL_TRUNK_TIME);
+    anim.loose = pinned ? 0 : damp(anim.loose, 1, LOOSE_EASE, dt);
     const aim = aimed(c);
     const loose = anim.loose;
     chestYaw += loose * clamp(TURN_CHEST * anim.turn, -TURN_CHEST_MAX, TURN_CHEST_MAX);
@@ -2298,21 +2574,40 @@ export class CrowdView {
     if (armed) {
       const w = this.wp;
       const gun = w.weapon;
-      // The muzzle kicks up about the grip (pistol) or the shoulder (long guns, launcher) and pushes back.
-      const m = this.weaponMatrix(w, kick * gunKick(gun), gun === 'pistol' ? WEAPON_POINTS.pistol.grip : WEAPON_POINTS[gun].stock, KICK_BACK * kick);
-      this.put(this.weaponPart(gun), m, 0xffffff);
-      const grip = S.targetR.set(WEAPON_POINTS[gun].grip.x, WEAPON_POINTS[gun].grip.y, WEAPON_POINTS[gun].grip.z).applyMatrix4(m);
+      const st = this.guns.get(c.id)!;
+      const pts = WEAPON_POINTS[gun];
+      // The simulation's pose (carried with the drawn chest while lowered), eased out of the last hold or up from the
+      // hip, then kicked about the grip (pistol) or the shoulder (long guns, launcher).
+      const m = this.gunBasis(w, S.weapon);
+      if (!pinned) this.carried(m, c, t, P);
+      this.eased(m, c, t, st, gun, w.mode);
+      this.kicked(m, gun, c, kick, st.n);
+      // The action after the shot, and the off hand's work: on the pump as it is worked, through a reload's moves.
+      const act = actionAt(gun, st.age, S.act);
+      const mag = S.mag.set(0, 0, 0);
+      const off = S.off.set(w.offLocal.x, w.offLocal.y, w.offLocal.z);
+      if (gun === 'shotgun') off.z -= act.back;
+      if (w.mode === 'reload') this.reloadHands(c, gun, m, st, off, mag, act);
+      this.putGun(gun, m, act, mag, st);
+      // The right hand on the grip, or on a sniper rifle's bolt while it is worked.
+      const grip = S.targetR.set(pts.grip.x, pts.grip.y, pts.grip.z);
+      if (gun === 'sniper') {
+        const k = plateau(st.age, BOLT_TIMES[0] - 0.12, BOLT_TIMES[0], BOLT_TIMES[2], BOLT_TIMES[2] + 0.12);
+        if (k > 0) grip.lerp(S.pa.set(-0.05, -0.006 + act.up, 0.02 - act.back), k);
+      }
+      grip.applyMatrix4(m);
       pole.copy(up).negate().addScaledVector(left, w.mode === 'lowered' ? -0.4 : -0.8).addScaledVector(fwd, w.mode === 'lowered' ? -0.6 : -0.2);
       this.armTo(S.shR, grip, pole, left, c);
       rightDone = true;
       if (w.twoHands) {
-        // Reloading, the off hand works the magazine or the pump.
-        const work = w.mode === 'reload' ? 0.025 * Math.sin(this.time * 9) : 0;
-        const off = S.targetL.set(w.offLocal.x, w.offLocal.y, w.offLocal.z + work).applyMatrix4(m);
+        off.applyMatrix4(m);
         pole.copy(up).negate().addScaledVector(left, 0.7).addScaledVector(fwd, -0.2);
-        this.armTo(S.shL, off, pole, left, c);
+        this.armTo(S.shL, S.targetL.copy(off), pole, left, c);
         leftDone = true;
       }
+    } else if (held && (held === 'bat' || held === 'knife' || swingAt >= 0 || aimed(c))) {
+      leftDone = this.heldArms(c, held, swingAt, combo);
+      rightDone = true;
     } else if (fists) {
       // Guard up; punches alternate by combo: right jab, left jab, right hook with a twist and a step.
       for (const side of [1, -1]) {
@@ -2388,7 +2683,251 @@ export class CrowdView {
         S.heldElbow.copy(S.elbow);
       }
     }
-    if (held) this.heldItem(held, punch, S.heldHand, S.heldElbow, up, fwd);
+    if (held && !rightDone) this.heldItem(held, punch, S.heldHand, S.heldElbow, up, fwd);
+  }
+
+  /**
+   * The off hand through `c`'s reload of `gun` (at `m`), by how far through it he is: its target `off` and the
+   * magazine's offset `mag` in the weapon frame, and the action `act` where the hand works it. A magazine is taken out,
+   * carried to the pouch on his left hip and back, and pushed home, then the action is worked; a shotgun is fed shell by
+   * shell from the pouch through its loading port and pumped; the launcher is loaded from behind.
+   */
+  private reloadHands(c: Character, gun: Gun, m: THREE.Matrix4, st: GunState, off: THREE.Vector3, mag: THREE.Vector3, act: Action): void {
+    const spec = WEAPONS[gun];
+    const f = clamp(1 - c.reloadTimer / Math.max(1e-3, spec.reload), 0, 1);
+    const pts = WEAPON_POINTS[gun];
+    const s = c.appearance.height;
+    // The pouch on his left hip, in the weapon frame.
+    const P = S.pouch.copy(S.pelvis).addScaledVector(S.left, (hipSpread(c.appearance.build) + 0.05) * c.appearance.build).addScaledVector(S.fwd, 0.08 * s).addScaledVector(S.up, -0.02 * s);
+    P.applyMatrix4(S.inv.copy(m).invert());
+    const k = S.keys;
+    const F = k[0]!.set(pts.fore.x, pts.fore.y, pts.fore.z);
+    const grab = MAG_GRAB[gun as GunId];
+    if (gun === 'pistol') {
+      // Under the grip, the pouch, up into the grip, over the slide's rear and racked back.
+      k[1]!.set(0, -0.125, -0.005);
+      k[2]!.copy(P);
+      k[3]!.copy(P).add(S.pa.set(0, 0.03, 0));
+      k[4]!.copy(k[1]!);
+      const R0 = k[5]!.set(0, 0.026, 0.012);
+      k[6]!.set(0, 0.026, 0.012 - SLIDE);
+      k[7]!.copy(F);
+      along(f, PISTOL_RELOAD, k, off);
+      // Empty, the slide stays back until it is racked; racked, it goes with the hand and runs home.
+      const rack = f > PISTOL_RELOAD[5] && f < PISTOL_RELOAD[6] ? clamp(R0.z - off.z, 0, SLIDE) : 0;
+      act.back = Math.max(act.back, st.empty && f < PISTOL_RELOAD[6] ? SLIDE : rack);
+    } else if (grab) {
+      const G = k[1]!.set(grab[0], grab[1], grab[2]);
+      k[2]!.copy(G).add(S.pa.set(0, -0.12, 0));
+      k[3]!.copy(P);
+      k[4]!.copy(P).add(S.pa.set(0, 0.03, 0));
+      k[5]!.copy(G).add(S.pa.set(0, -0.09, 0));
+      k[6]!.copy(G);
+      // The cocking handle: the SMG's knob on its left, the rifle's at the back of its receiver; the sniper's bolt is
+      // the right hand's.
+      const C = k[7]!;
+      if (gun === 'smg') C.set(0.034, 0.016, 0.205);
+      else if (gun === 'rifle') C.set(0, 0.03, -0.02);
+      else C.copy(F);
+      k[8]!.copy(C).add(S.pa.set(0, 0, gun === 'sniper' ? 0 : -0.05));
+      k[9]!.copy(F);
+      along(f, MAG_RELOAD, k, off);
+      if (f > MAG_RELOAD[1] && f < MAG_RELOAD[6]) mag.copy(off).sub(G);
+      if (gun === 'smg' && f > MAG_RELOAD[7] && f < MAG_RELOAD[9]) act.back = Math.max(act.back, clamp(C.z - off.z, 0, KNOB));
+    } else if (gun === 'shotgun') {
+      const L = k[1]!.set(0, -0.05, 0.06);
+      const Q = k[2]!.copy(P);
+      if (f < SHELLS_FROM) off.copy(F).lerp(L, ease01(f / SHELLS_FROM));
+      else if (f < SHELLS_TO) {
+        // Each shell: to the pouch, a moment there, back to the port, and pushed in.
+        const u = (((f - SHELLS_FROM) / (SHELLS_TO - SHELLS_FROM)) * SHELLS) % 1;
+        off.copy(L).lerp(Q, u < 0.4 ? ease01(u / 0.4) : u < 0.5 ? 1 : 1 - ease01((u - 0.5) / 0.4));
+      } else if (f < 0.9) off.copy(L).lerp(F, ease01((f - SHELLS_TO) / (0.9 - SHELLS_TO)));
+      else {
+        // The pump worked to chamber the first.
+        act.back = PUMP * plateau(f, 0.9, 0.95, 0.95, 1);
+        off.copy(F);
+        off.z -= act.back;
+      }
+    } else {
+      // The launcher: a rocket from the pouch, behind the tube, pushed in.
+      k[1]!.copy(P);
+      k[2]!.copy(P).add(S.pa.set(0, 0.03, 0));
+      k[4]!.set(pts.reload.x, pts.reload.y, pts.reload.z);
+      k[3]!.copy(k[4]!).add(S.pa.set(0, 0, -0.3));
+      k[5]!.copy(F);
+      along(f, ROCKET_RELOAD, k, off);
+    }
+  }
+
+  /**
+   * Moves a gun carried lowered (`m`, placed by the simulation's trunk `t`) with the chest as drawn (S.body at the
+   * pelvis `P`): what the renderer adds to the trunk of someone not aiming (the lean into a turn, his carriage, his
+   * stance) carries the gun and the arms holding it, which would otherwise hang where the simulation has the chest.
+   */
+  private carried(m: THREE.Matrix4, c: Character, t: Trunk, P: THREE.Vector3): void {
+    S.e.set(t.lean, t.chestYaw, 0, 'YXZ');
+    const sim = S.carry2.makeRotationFromEuler(S.e).setPosition(c.pos.x, c.pos.y + t.y, c.pos.z).invert();
+    S.carry.copy(S.body).setPosition(P).multiply(sim);
+    m.premultiply(S.carry);
+  }
+
+  /**
+   * How far a swing or a throw turns the chest (rad, + to his left): a bat cocked over his right shoulder turns him
+   * right, comes round through the strike and follows through to his left; a slash of the knife sweeps him right to
+   * left and a stab turns his right shoulder in; a throw is wound up side-on (held aimed) and unwinds through the
+   * release. `u` is the swing's progress (swingAt), -1 between.
+   */
+  private heldTwist(id: WeaponId, u: number, aim: boolean, combo: number): number {
+    const rest = aim ? (id === 'bat' ? -0.3 : id === 'grenade' || id === 'molotov' ? -0.45 : 0) : 0;
+    if (u < 0) return rest;
+    if (id === 'bat') return u < 0.1 ? lerp(-0.3, 0.1, ease01(u / 0.1)) : u < 0.45 ? lerp(0.1, 0.55, ease01((u - 0.1) / 0.35)) : lerp(0.55, rest, ease01((u - 0.45) / 0.55));
+    if (id === 'knife') {
+      if (combo === 2) return u < 0.12 ? lerp(0, -0.3, u / 0.12) : u < 0.45 ? lerp(-0.3, 0.45, ease01((u - 0.12) / 0.33)) : lerp(0.45, 0, ease01((u - 0.45) / 0.55));
+      return 0.25 * Math.sin(Math.PI * Math.min(1, u / 0.6));
+    }
+    return u < THROW_RELEASE ? -0.1 : u < 0.5 ? lerp(-0.1, 0.4, ease01((u - THROW_RELEASE) / (0.5 - THROW_RELEASE))) : lerp(0.4, rest, ease01((u - 0.5) / 0.5));
+  }
+
+  /**
+   * The arms and what they hold for a bat, a knife or a throw (the chest already turned by heldTwist). The bat is held
+   * in both fists on its handle: carried over the right shoulder, cocked up behind it when aimed, swung flat round in
+   * front of him (the strike within a frame or two of the press, when the simulation lands it) and followed through to
+   * his left, then brought back up. The knife is held low ahead along the forearm's line, thrust forward or slashed
+   * across. A grenade or a bottle is drawn back behind his head while he aims, its free arm pointing ahead; the throw's
+   * hand is at the point it leaves from (sim/throwables.ts throwLaunch) on the frame it is thrown, then follows through
+   * across him, empty until the next one is in hand. Returns whether the left arm was posed.
+   */
+  private heldArms(c: Character, id: WeaponId, u: number, combo: number): boolean {
+    const s = c.appearance.height;
+    const left = S.left;
+    const up = S.up;
+    const fwd = S.fwd;
+    const pole = S.pole;
+    const aim = aimed(c);
+    const H = S.hold.set(0, 0, 0);
+    const D = S.holdDir.set(0, 1, 0);
+    // The middle of his chest at shoulder height.
+    const C = S.chest.copy(S.pelvis).addScaledVector(up, SKELETON.shoulderY * 0.85 * s);
+    if (id === 'bat') {
+      if (u < 0) this.batReady(aim, s, H, D);
+      else if (u < 0.1) {
+        const k = ease01(u / 0.1);
+        this.batReady(aim, s, H, D);
+        this.batArc(s, lerp(-1.3, 0, k), 0, S.pa, S.pb);
+        H.lerp(S.pa, k);
+        D.lerp(S.pb, k).normalize();
+      } else if (u < 0.45) {
+        const k = ease01((u - 0.1) / 0.35);
+        this.batArc(s, lerp(0, 1.5, k), 0.3 * k, H, D);
+      } else {
+        const k = ease01((u - 0.45) / 0.55);
+        this.batArc(s, 1.5, 0.3, H, D);
+        this.batReady(aim, s, S.pa, S.pb);
+        H.lerp(S.pa, k);
+        // Brought back up over the top (from pointing to his left to up behind his shoulder, never back along his arm).
+        D.lerp(S.pb, k).addScaledVector(up, Math.sin(Math.PI * k)).normalize();
+      }
+      pole.copy(up).negate().addScaledVector(left, -0.6).addScaledVector(fwd, -0.2);
+      this.armTo(S.shR, H, pole, left, c);
+      const hand = S.heldHand.copy(S.hand);
+      // In both hands on the handle when aimed or swinging; carried on the shoulder in the right alone.
+      const both = aim || u >= 0;
+      if (both) {
+        S.targetL.copy(hand).addScaledVector(D, -0.085);
+        pole.copy(up).negate().addScaledVector(left, 0.6).addScaledVector(fwd, -0.2);
+        this.armTo(S.shL, S.targetL, pole, left, c);
+      }
+      this.heldAlong(id, hand, D, fwd);
+      return both;
+    }
+    if (id === 'knife') {
+      // Low ahead, the blade along the forearm's line.
+      const ready = S.pa.copy(S.shR).addScaledVector(fwd, 0.3 * s).addScaledVector(up, -0.33 * s).addScaledVector(left, 0.03);
+      H.copy(ready);
+      D.copy(fwd).multiplyScalar(0.9).addScaledVector(up, -0.25).normalize();
+      if (u >= 0 && combo === 2) {
+        // A slash from his right across to his left, the blade flat along it.
+        const from = S.pb.copy(S.shR).addScaledVector(fwd, 0.35 * s).addScaledVector(left, -0.12).addScaledVector(up, 0.04 * s);
+        const to = S.chest.addScaledVector(fwd, 0.35 * s).addScaledVector(left, 0.35 * s).addScaledVector(up, -0.06 * s);
+        if (u < 0.12) H.lerp(from, ease01(u / 0.12));
+        else if (u < 0.45) H.copy(from).lerp(to, ease01((u - 0.12) / 0.33));
+        else H.copy(to).lerp(ready, ease01((u - 0.45) / 0.55));
+        if (u >= 0.12 && u < 0.45) D.copy(left).multiplyScalar(0.8).addScaledVector(fwd, 0.6).normalize();
+      } else if (u >= 0) {
+        // A thrust straight ahead from the hip.
+        const k = u < 0.15 ? ease01(u / 0.15) : u < 0.3 ? 1 : 1 - ease01((u - 0.3) / 0.7);
+        H.lerp(S.pb.copy(S.shR).addScaledVector(fwd, 0.55 * s).addScaledVector(up, -0.12 * s).addScaledVector(left, 0.12), k);
+        D.lerp(fwd, k).normalize();
+      }
+      pole.copy(up).negate().addScaledVector(left, -0.7).addScaledVector(fwd, -0.3);
+      this.armTo(S.shR, H, pole, left, c);
+      this.heldAlong(id, S.hand, D, fwd);
+      return false;
+    }
+    // A grenade or a bottle, thrown along his aim (the player's follows the camera, aiming or not: sim/player.ts).
+    const yaw = c.aimYaw;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const release = S.pb.set(c.pos.x + fx * 0.25 - fz * 0.22, c.pos.y + c.height * 0.92, c.pos.z + fz * 0.25 + fx * 0.22);
+    // Drawn back and up off his right shoulder, clear of his head (the elbow out to the side, as an overarm throw is).
+    const cocked = S.pa.copy(S.shR).addScaledVector(up, 0.12 * s).addScaledVector(fwd, -0.28 * s).addScaledVector(left, -0.2 * s);
+    const across = S.hold2.copy(C).addScaledVector(left, 0.2 * s).addScaledVector(fwd, 0.3 * s).addScaledVector(up, -0.35 * s);
+    const hang = S.holdEnd.copy(S.shR).addScaledVector(fwd, 0.12 * s).addScaledVector(up, -0.5 * s);
+    if (u < 0) H.copy(cocked);
+    else if (u < THROW_RELEASE) H.copy(release);
+    else if (u < 0.5) H.copy(release).lerp(across, ease01((u - THROW_RELEASE) / (0.5 - THROW_RELEASE)));
+    else H.copy(across).lerp(aim ? cocked : hang, ease01((u - 0.5) / 0.5));
+    pole.copy(up).negate().addScaledVector(left, -0.8).addScaledVector(fwd, u < 0 ? -0.6 : 0.2);
+    this.armTo(S.shR, H, pole, left, c);
+    // The free arm points the way while he aims, and is pulled in through the throw.
+    let leftArm = false;
+    if (aim || (u >= 0 && u < 0.5)) {
+      S.targetL.copy(S.shL).addScaledVector(fwd, 0.5 * s).addScaledVector(up, 0.08 * s);
+      if (u >= 0) S.targetL.lerp(S.pa.copy(C).addScaledVector(left, 0.25 * s).addScaledVector(up, -0.3 * s).addScaledVector(fwd, 0.05 * s), ease01(u / 0.5));
+      pole.copy(up).negate().addScaledVector(left, 0.8);
+      this.armTo(S.shL, S.targetL, pole, left, c);
+      leftArm = true;
+    }
+    // In hand until it is thrown, and again once the next is (the throw's last quarter).
+    if (u < 0 || u > 0.75) this.heldAlong(id, S.hand, D.copy(up).multiplyScalar(0.7).addScaledVector(fwd, 0.4).normalize(), fwd);
+    return leftArm;
+  }
+
+  /**
+   * A bat ready (`h` the hands, `d` along it, from the drawn chest S.chest and shoulders): cocked up behind his right
+   * shoulder when aimed, carried on it otherwise.
+   */
+  private batReady(aim: boolean, s: number, h: THREE.Vector3, d: THREE.Vector3): void {
+    const { left, up, fwd } = S;
+    if (aim) {
+      h.copy(S.chest).addScaledVector(left, -0.17).addScaledVector(fwd, 0.2 * s).addScaledVector(up, 0.02 * s);
+      d.copy(up).multiplyScalar(0.9).addScaledVector(fwd, -0.3).addScaledVector(left, -0.3).normalize();
+    } else {
+      h.copy(S.shR).addScaledVector(fwd, 0.2 * s).addScaledVector(up, -0.28 * s).addScaledVector(left, 0.06);
+      d.copy(up).multiplyScalar(0.8).addScaledVector(fwd, -0.5).addScaledVector(left, -0.12).normalize();
+    }
+  }
+
+  /** A bat round in front of him at `phi` (rad, + to his left): the hands on an arc at chest height, the bat flat and leading them. */
+  private batArc(s: number, phi: number, drop: number, h: THREE.Vector3, d: THREE.Vector3): void {
+    const { left, up, fwd } = S;
+    h.copy(S.chest).addScaledVector(fwd, Math.cos(phi) * 0.36 * s).addScaledVector(left, Math.sin(phi) * 0.36 * s).addScaledVector(up, -0.08 * s);
+    const psi = phi * 1.1 + 0.15;
+    d.copy(fwd).multiplyScalar(Math.cos(psi)).addScaledVector(left, Math.sin(psi)).addScaledVector(up, -0.1 - drop).normalize();
+  }
+
+  /** Puts held item `id` in the fist at `hand`, along the unit `dir` (its +y), turned square to `fwd`. */
+  private heldAlong(id: WeaponId, hand: THREE.Vector3, dir: THREE.Vector3, fwd: THREE.Vector3): void {
+    const part = this.weapons.get(id);
+    if (!part) return;
+    const Y = S.by.copy(dir);
+    const X = S.bx.copy(fwd).cross(Y);
+    if (X.lengthSq() < 1e-8) X.set(1, 0, 0).cross(Y);
+    X.normalize();
+    const Z = S.bz.crossVectors(X, Y);
+    S.inst.makeBasis(X, Y, Z).setPosition(hand);
+    this.put(part, S.inst, 0xffffff);
   }
 
   /**
@@ -2545,10 +3084,11 @@ export class CrowdView {
     if (shooting) {
       const w = weaponPoseInto(c, this.wp);
       const gun = w.weapon;
-      const kick = this.kickOf(c);
-      const m = this.weaponMatrix(w, kick * gunKick(gun), WEAPON_POINTS[gun].grip, KICK_BACK * kick);
+      const st = this.guns.get(c.id);
+      if (st) st.hasHeld = false;
+      const m = this.kicked(this.gunBasis(w, S.weapon), gun, c, this.kickOf(c), st?.n ?? 0);
       m.elements[13]! += lift;
-      this.put(this.weaponPart(gun), m, 0xffffff);
+      this.putGun(gun, m, null, null, st);
       const g = WEAPON_POINTS[gun].grip;
       S.pole.copy(S.up).negate().addScaledVector(S.left, -0.6);
       this.armTo(S.shR, S.targetR.set(g.x, g.y, g.z).applyMatrix4(m), S.pole, S.left, c);
@@ -2707,9 +3247,10 @@ export class CrowdView {
     const weapon = c.inventory.current;
     const side = seatSide(c.seat);
     let busy = 0;
-    if (weapon !== 'fists' && c.shotTimer > 0) {
+    // Only a gun is held out (a bat or a grenade switched to just after a shot has no barrel to hold out).
+    if (isGun(weapon) && c.shotTimer > 0) {
       busy = side;
-      this.windowGun(c, v, weapon, side > 0 ? S.shL : S.shR, side);
+      this.windowGun(c, v, weapon as Gun, side > 0 ? S.shL : S.shR, side);
     }
     for (const sd of [1, -1] as const) {
       if (sd === busy) continue;
@@ -2746,11 +3287,14 @@ export class CrowdView {
       const lx = Math.cos(v.heading);
       const lz = -Math.sin(v.heading);
       S.vleft.set(lx, 0, lz);
-      S.shR.set(grip.x - lx * side * 0.42 * s, grip.y - 0.15 * s, grip.z - lz * side * 0.42 * s);
+      // The arm on the window's side: the left hand out of a left window (arm() draws the hand by its shoulder).
+      const sh = side > 0 ? S.shL : S.shR;
+      sh.set(grip.x - lx * side * 0.42 * s, grip.y - 0.15 * s, grip.z - lz * side * 0.42 * s);
       S.pole.set(0, -1, 0).addScaledVector(S.vleft, side * 0.3);
-      this.armTo(S.shR, S.d1.set(grip.x, grip.y, grip.z), S.pole, S.vleft, c);
+      this.armTo(sh, S.d1.set(grip.x, grip.y, grip.z), S.pole, S.vleft, c);
     }
-    const kick = this.kickOf(c);
-    this.put(this.weaponPart(gun), this.weaponMatrix(w, kick * gunKick(gun), pts.grip, KICK_BACK * kick), 0xffffff);
+    const st = this.guns.get(c.id);
+    if (st) st.hasHeld = false;
+    this.putGun(gun, this.kicked(this.gunBasis(w, S.weapon), gun, c, this.kickOf(c), st?.n ?? 0), null, null, st);
   }
 }
