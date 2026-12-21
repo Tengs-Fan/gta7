@@ -81,7 +81,7 @@ export class Campfire {
   sync(fx: Effects, dt: number, cam: V3, time: number, taken: boolean): void {
     const { x, y, z } = this.at;
     const near = Math.hypot(cam.x - x, cam.z - z) < FLAME_RANGE && this.lit > 0.05;
-    if (near && dt > 0) fx.groundFire(x, y + 0.12, z, 0.3, dt, this.lit);
+    if (near) fx.groundFire(x, y + 0.12, z, 0.3, dt, this.lit);
     const want = near && !taken;
     if (want) this.holding = fx.fireLight(x, y + 0.9, z, FIRE_LIGHT * this.lit * this.flicker(time));
     else if (this.holding) {

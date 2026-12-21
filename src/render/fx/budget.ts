@@ -57,7 +57,7 @@ export const FX_POOL_SIZES = {
 export const FX_TIERS: Readonly<Record<string, Readonly<Record<FxTier, string>>>> = {
   guns: { high: 'modelled, lit, shadows', medium: 'modelled, lit, shadows', low: 'modelled, lit', software: 'modelled, vertex-lit' },
   fireball: { high: '14 noise puffs, HDR core', medium: '11 noise puffs, HDR core', low: '8 noise puffs', software: '6 noise puffs' },
-  flames: { high: 'noise puffs + embers', medium: 'noise puffs (0.7x) + embers', low: 'noise puffs (0.45x) + embers', software: 'noise puffs (0.3x) + embers' },
+  flames: { high: 'flame tongues + embers, light pool and glow', medium: 'flame tongues (0.7x) + embers, light pool', low: 'flame tongues (0.45x) + embers, light pool', software: 'flame tongues (0.3x) + embers, light pool' },
   smoke: { high: 'dense plume, 1600 puffs cap', medium: 'plume 0.7x, 1100 cap', low: 'plume 0.45x, 650 cap', software: 'plume 0.3x, 360 cap' },
   debris: { high: '12 per car, 64 cap, shadows', medium: '10 per car, 48 cap, shadows', low: '9 per car, 32 cap', software: '8 per car, 20 cap' },
   sparks: { high: 'streaks, 2500 cap', medium: 'streaks, 2000 cap', low: 'streaks, 1300 cap', software: 'streaks, 800 cap' },

@@ -1,7 +1,8 @@
 // The fireball of a blast: a cluster of volume puffs whose sizes, heat and opacity are pure functions of their age and
 // of a presentation seed (never sim.rng), so the same seed always gives the same fireball. The cluster blooms to its
-// full size within FIREBALL_GROW (+ the last lobe's delay), burns white-yellow to orange, cools into dark smoke that
-// rises, and is gone by FIREBALL_LIFE; the smoke column and the wreck fire carry on as simulated puffs.
+// full size within FIREBALL_GROW (+ the last lobe's delay), burns white-yellow to orange, rolls its outer lobes up and
+// over as it rises, cools into dark smoke lit from below by what still burns, and is gone by FIREBALL_LIFE; the smoke
+// column and the wreck fire carry on as simulated puffs.
 
 import { hash01 } from './noise';
 
@@ -12,6 +13,8 @@ export const FIREBALL_DELAY = 0.08;
 export const FIREBALL_LIFE = 1.85;
 /** Fireball radius (m) per metre of blast radius: a car (7.5 m) burns about 3.4 m round. */
 export const FIREBALL_SCALE = 0.45;
+/** How far (rad) the outer lobes roll up and over as the ball rises. */
+export const FIREBALL_ROLL = 0.7;
 
 export interface FireballLobe {
   /** Offset direction (unit) and how far out it ends, in fireball radii. */
@@ -85,9 +88,17 @@ export function lobeAt(l: FireballLobe, R: number, age: number, out: LobeState):
   const reach = l.dist * R * (0.35 + 0.65 * grow);
   // The whole ball rises, faster as it cools (buoyant), the outer lobes a little less.
   const rise = R * (0.22 * age + 0.32 * age * age) * (1 - 0.25 * l.dist);
-  out.x = l.dx * reach;
-  out.y = l.dy * reach * 0.8 + rise;
-  out.z = l.dz * reach;
+  // The outer lobes roll up the sides and in over the top as it rises (a rising fireball turns over like a smoke ring):
+  // their offset turns about the horizontal through the centre, by up to FIREBALL_ROLL.
+  const roll = l.dist > 0.3 ? FIREBALL_ROLL * (1 - Math.exp(-1.6 * age)) : 0;
+  const side = Math.hypot(l.dx, l.dz);
+  const h = side * reach;
+  const v = l.dy * reach * 0.8;
+  const hr = h * Math.cos(roll) - Math.abs(v) * Math.sin(roll) * 0.5;
+  const vr = v * Math.cos(roll) + h * Math.sin(roll);
+  out.x = side > 1e-6 ? (l.dx / side) * hr : 0;
+  out.y = vr + rise;
+  out.z = side > 1e-6 ? (l.dz / side) * hr : 0;
   out.size = started * l.size * R * (0.3 + 0.7 * grow) * (1 + 0.04 * a);
   const c = Math.max(0, 1 - a / l.cool);
   out.heat = started * l.hot * c * Math.sqrt(c);

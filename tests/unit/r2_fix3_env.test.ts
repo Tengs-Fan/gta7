@@ -274,13 +274,15 @@ describe('effects', () => {
     R.cameraCtl.reset(sim);
   }
 
-  /** Drawn colour of a fresh puff of tyre smoke and of a fresh spark at a time of day. */
+  /** Drawn colour of a fresh puff of pale smoke and of a fresh spark at a time of day. */
   function puffAndSpark(sim: Sim, hours: number): { smoke: THREE.Color; spark: THREE.Color; skid: THREE.Color } {
     attachPlay(sim); // a clean slate: the puff and the spark are the first particles of their layers
     sim.clock.set(hours);
     sim.clock.rate = 0;
     const p = sim.playerPos();
-    R.effects.tireSmoke(p.x + 3, p.y, p.z + 3);
+    // A pale puff on the smoke layer (the countryside's spray and dust; tyre smoke is a volume puff in fx/puffs.ts,
+    // lit through the same smoke light: m3_effects_weapons covers it).
+    R.effects.puff(p.x + 3, p.y + 0.15, p.z + 3, 0, 0.7, 0, 1.2, 0.5, 2.2, 0xd8d8d8, 0xeeeeee, 0.32, -0.1, 0.8);
     R.effects.sparks(p.x + 3, p.y + 0.5, p.z + 3, 1);
     R.render(DT, false);
     const fx = R.effects as unknown as FxPriv;
@@ -288,7 +290,7 @@ describe('effects', () => {
     return { smoke: drawnColor(fx.smoke), spark: drawnColor(fx.glow), skid: skidLight.clone().multiplyScalar(0.04) };
   }
 
-  it('tyre smoke, spray and dust are lit by the scene: dim and bluish at night, as they were at noon by day', () => {
+  it('smoke, spray and dust are lit by the scene: dim and bluish at night, as they were at noon by day', () => {
     const sim = makeSim({ world: W });
     const noon = puffAndSpark(sim, 12);
     const night = puffAndSpark(sim, 22);
