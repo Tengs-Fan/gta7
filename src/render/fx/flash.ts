@@ -95,12 +95,15 @@ void main() {
     // A petal: a tongue of flame, widest a third of the way out, ragged at its edges.
     float u = vUv.x;
     float v = abs(vUv.y);
-    float w = pow(sin(3.14159 * pow(clamp(u, 0.0, 1.0), 0.6)), 0.9) * (1.0 - 0.45 * u);
+    // (At the tip the sine is a rounding error either side of nothing, and pow of a negative is a NaN the bloom would
+    // spread over the frame; at the root the width is nothing, and smoothstep between equal edges divides 0 by 0.)
+    float w = pow(max(sin(3.14159 * pow(clamp(u, 0.0, 1.0), 0.6)), 0.0), 0.9) * (1.0 - 0.45 * u);
     float lobes = style > 2.5 && style < 3.5 ? 7.0 : 4.0;
     w *= 0.72 + 0.28 * sin(u * lobes * 6.2831 + vSeed * 40.0 + vQuad * 2.1);
     // A rifle's flash hider splits it into thin prongs; a brake throws its fire out of the sides, not ahead.
     if (style > 1.5 && style < 2.5) w *= 0.55 + 0.45 * smoothstep(0.3, 0.9, abs(sin(u * 3.0 + vQuad)));
     if (style > 3.5 && style < 4.5) w *= 1.0 - 0.6 * u;
+    w = max(w, 1e-3);
     a = smoothstep(w, w * 0.35, v) * smoothstep(1.0, 0.55, u);
     t = clamp(u * 0.9 + v * 0.6, 0.0, 1.0);
   } else {
@@ -129,7 +132,7 @@ void main() {
       a *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);
     #endif
   #endif
-  if (a < 0.003) discard;
+  if (!(a >= 0.003)) discard;
   gl_FragColor = vec4(col * a, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

@@ -47,8 +47,8 @@ const FLASH_LIGHT_CLEAR = 0.15;
  */
 const FLASH_HEAD_LIGHT = 6;
 /**
- * A shot farther than this from the camera (m) is drawn cheaper: its flash, its tracer and its impacts, but no light,
- * no cases and no smoke.
+ * A shot farther than this from the camera (m) is drawn cheaper: its flash, its tracer and its impacts, no cases and no
+ * smoke, and the light only when no nearer flash holds it.
  */
 export const GUNFIRE_NEAR = 30;
 /** How hot a shot leaves a gun (fx gun smoke: it smokes while the heat is over GUN_SMOKE_HEAT, cooling over GUN_COOL s). */
@@ -1274,7 +1274,8 @@ export class Effects {
       if (!e.shooter) continue;
       e.t -= dt;
       if (e.t > 0) continue;
-      if (!e.shooter.removed) this.ejectCase(e.shooter, e.weapon);
+      // (Not out of a gun taken up since, nor on a tier switched to that draws no cases.)
+      if (!e.shooter.removed && this.budget.casings > 0 && e.shooter.inventory.current === e.weapon) this.ejectCase(e.shooter, e.weapon);
       e.shooter = null;
     }
     if (!(dt > 0)) return;

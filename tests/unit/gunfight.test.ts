@@ -432,6 +432,12 @@ describe('where the round lands', () => {
   });
 });
 
+/** Puts `gun` in his hand. */
+function hold(c: Character, gun: WeaponId): void {
+  c.inventory.give(gun, 30);
+  c.inventory.current = gun;
+}
+
 describe('casings', () => {
   const flat = { groundHeight: () => 0, waterDepth: () => -1 };
   /** A gun frame for a shooter at the origin aiming along +z, the gun 1.4 m up. */
@@ -442,6 +448,7 @@ describe('casings', () => {
     fx.bindWorld(flat);
     const c = new Character(1, 'civilian', 0, 0, 0, { ...LOOK });
     fx.trackGuns(() => gunAt);
+    hold(c, gun);
     fx.muzzleFlash(0, 1.4, 0.5, 0.3, { dx: 0, dy: 0, dz: 1, shooter: c, weapon: gun });
     fx.update(DT, 0);
     fx.update(DT, DT);
@@ -467,6 +474,7 @@ describe('casings', () => {
     fx.bindWorld(flat);
     const c = new Character(1, 'civilian', 0, 0, 0, { ...LOOK });
     fx.trackGuns(() => gunAt);
+    hold(c, 'shotgun');
     fx.muzzleFlash(0, 1.4, 0.5, 0.5, { dx: 0, dy: 0, dz: 1, shooter: c, weapon: 'shotgun' });
     let at = -1;
     for (let t = 0; t < 0.6; t += DT) {
@@ -479,6 +487,7 @@ describe('casings', () => {
     f2.bindWorld(flat);
     f2.setTier('medium');
     f2.trackGuns(() => gunAt);
+    hold(c, 'pistol');
     f2.muzzleFlash(0, 1.4, 0.5, 0.3, { dx: 0, dy: 0, dz: 1, shooter: c, weapon: 'pistol' });
     for (let t = 0; t < 0.5; t += DT) f2.update(DT, t);
     expect(f2.casings.probe().length).toBe(0);
@@ -489,6 +498,7 @@ describe('casings', () => {
     fx.bindWorld(flat);
     const c = new Character(1, 'civilian', 0, 0, 0, { ...LOOK });
     fx.trackGuns(() => gunAt);
+    hold(c, 'pistol');
     fx.update(DT, 0, new THREE.Vector3(0, 2, 40));
     fx.muzzleFlash(0, 1.4, 0.5, 0.3, { dx: 0, dy: 0, dz: 1, shooter: c, weapon: 'pistol' });
     for (let t = 0; t < 0.3; t += DT) fx.update(DT, t, new THREE.Vector3(0, 2, 40));
@@ -504,9 +514,33 @@ describe('casings', () => {
     const n = fx.casings.mesh.geometry.getAttribute('normal');
     for (let i = 0; i < n.count; i++) expect(Math.abs(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) - 1)).toBeLessThan(1e-4);
   });
+
+  it('a hull still to come is not thrown out of a gun taken up since, nor on a tier that draws none', () => {
+    for (const change of ['switch', 'tier'] as const) {
+      const fx = new Effects();
+      fx.bindWorld(flat);
+      const c = new Character(1, 'civilian', 0, 0, 0, { ...LOOK });
+      hold(c, 'shotgun');
+      fx.trackGuns(() => gunAt);
+      fx.muzzleFlash(0, 1.4, 0.5, 0.5, { dx: 0, dy: 0, dz: 1, shooter: c, weapon: 'shotgun' });
+      fx.update(DT, 0);
+      if (change === 'switch') hold(c, 'pistol');
+      else fx.setTier('medium');
+      for (let t = 0; t < 0.6; t += DT) fx.update(DT, t);
+      expect(fx.casings.probe().length, change).toBe(0);
+    }
+  });
 });
 
 describe('the flash', () => {
+  it("its petal's width has no pow of a negative, no equal edges and no NaN let through at the discard", () => {
+    const src = (new Effects() as unknown as { flashes: { mesh: { material: THREE.ShaderMaterial } } }).flashes.mesh.material.fragmentShader;
+    expect(src).toContain('pow(max(sin(');
+    expect(src).toContain('w = max(w, 1e-3);');
+    expect(src).toContain('if (!(a >= 0.003)) discard;');
+  });
+
+
   it('on High a shot is a shaped flash for a frame or two that rides the kicking gun; Medium and Low draw the glow sprites', () => {
     const fx = new Effects();
     const c = new Character(1, 'civilian', 0, 0, 0, { ...LOOK });
