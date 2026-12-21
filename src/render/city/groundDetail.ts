@@ -670,7 +670,7 @@ export const PLAIN_HIGH_GLSL = /* glsl */ `
   }`;
 
 /** How far into the noise paint is chipped: its base, more at a stripe's edges, more under the wheels on a bar. */
-export const PAINT_WEAR = { base: 0.28, edge: 0.14, wheel: 0.16 } as const;
+export const PAINT_WEAR = { base: 0.25, edge: 0.12, wheel: 0.14 } as const;
 
 /** Paint kinds in a marking's attribute (vGround.w). */
 export const PAINT_LANE = 0;
