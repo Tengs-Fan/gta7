@@ -247,18 +247,21 @@ const FS_CURB = /* glsl */ `
   diffuseColor.rgb *= ( 1.0 - 0.5 * cjoint ) * mix( 1.0, 1.12, face * smoothstep( 0.06, 0.14, vGroundPos.y ) );
 }`;
 
+/**
+ * Las Lomas County's fields only: broad bands where the ground holds no water, desaturated toward straw, so the open
+ * country is not one green tile. The city's lawns and parks are watered.
+ */
+const COUNTY_DRY_GLSL = /* glsl */ `
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.82, 0.76, 0.68 ), smoothstep( 0.54, 0.82, gN( gp * 0.012 + 0.73 ) ) * 0.32 );`;
+
 /** Lawns: dry and lush patches, and where a lawn meets a sidewalk (the rectangle vGround) a soil band and a frayed overhang. */
 const FS_GRASS = (high: boolean, city: boolean) => /* glsl */ `
 {
   float m1 = gN( gp * 0.061 + 0.21 );
   float m2 = gN( gp * 0.19 + 0.66 );
-  // Broad moisture bands keep large lawns and county fields from collapsing into one repeating green tile.
-  // The dry side is desaturated toward straw, while the wet side keeps the deeper field green.
-  float macro = gN( gp * 0.012 + 0.73 );
-  float dry = smoothstep( 0.54, 0.82, macro );
   float clover = smoothstep( 0.52, 0.68, gN( gp * 0.93 + 0.27 ) );
   diffuseColor.rgb *= mix( vec3( 0.86, 1.04, 0.86 ), vec3( 1.22, 1.06, 0.7 ), smoothstep( 0.4, 0.78, m1 ) ) * mix( 0.58, 1.38, m2 ) * mix( vec3( 1.0 ), vec3( 0.6, 0.78, 0.55 ), clover );
-  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.82, 0.76, 0.68 ), dry * 0.32 );
+${city ? '' : COUNTY_DRY_GLSL}
   float f = gRect( gp );
   float ne = gN( gp * 1.9 + 0.4 ) * 0.65 + gN( gp * 4.3 + 0.8 ) * 0.35;
   if ( f < - ${n(LAWN_OVERHANG)} * smoothstep( 0.3, 0.7, ne ) ) discard;

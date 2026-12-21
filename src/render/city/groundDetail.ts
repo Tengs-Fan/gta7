@@ -481,7 +481,7 @@ export function stripeSheen(view: number): number {
 export function grassHighGlsl(city: boolean): string {
   return /* glsl */ `
   {
-    float c1 = gN( gp * 0.41 + 0.13 + ${n(LAWN_WARP)} * ( vec2( m1, macro ) - 0.5 ) );
+    float c1 = gN( gp * 0.41 + 0.13 + vec2( ${n(LAWN_WARP)}, ${n(LAWN_WARP_FINE)} ) * ( vec2( m1, m2 ) - 0.5 ) );
     float c2 = gN( gp * 1.7 + 0.71 );
     float c3 = gN( gp * 0.093 + 0.37 );
     float rough = 1.0;
@@ -561,12 +561,13 @@ export function wrackWeed(noise: (u: number, v: number) => number, x: number, z:
  * two copies are alike.
  */
 export const LAWN_WARP = 0.4;
+export const LAWN_WARP_FINE = 0.12;
 export const CHIP_WARP = 0.5;
-/** CPU mirror of the lawn's 15 cm clumps at (x, z), given the noise tile's sampler (m1 and macro as FS_GRASS reads them). */
+/** CPU mirror of the lawn's 15 cm clumps at (x, z), given the noise tile's sampler (m1 and m2 as FS_GRASS reads them). */
 export function lawnClump(noise: (u: number, v: number) => number, x: number, z: number): number {
   const m1 = noise(x * 0.061 + 0.21, z * 0.061 + 0.21);
-  const macro = noise(x * 0.012 + 0.73, z * 0.012 + 0.73);
-  return noise(x * 0.41 + 0.13 + LAWN_WARP * (m1 - 0.5), z * 0.41 + 0.13 + LAWN_WARP * (macro - 0.5));
+  const m2 = noise(x * 0.19 + 0.66, z * 0.19 + 0.66);
+  return noise(x * 0.41 + 0.13 + LAWN_WARP * (m1 - 0.5), z * 0.41 + 0.13 + LAWN_WARP_FINE * (m2 - 0.5));
 }
 
 /**

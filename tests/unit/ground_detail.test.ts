@@ -431,7 +431,7 @@ describe('the two halves of a road', () => {
   it('the lawn\'s clumps, 2.44 m apart', () => {
     const f = (x: number, z: number) => lawnClump(noise, x, z);
     expect(differs(f, 1 / 0.41)).toBeGreaterThan(0.6 * differs(f, 0.9));
-    expect(atTier(true, () => compiled(mat('ground-grass')).fragmentShader)).toContain('vec2( m1, macro )');
+    expect(atTier(true, () => compiled(mat('ground-grass')).fragmentShader)).toContain('vec2( m1, m2 )');
   });
 });
 
@@ -458,5 +458,18 @@ describe('footprint trails', () => {
 describe("the alligator cracking's net", () => {
   it('is not worked out where its mask is too faint to see', () => {
     expect(atTier(true, () => compiled(mat('roads')).fragmentShader)).toContain('allig > 0.01');
+  });
+});
+
+describe('dry ground', () => {
+  it("browns the county's fields, not the city's lawns and parks", () => {
+    const county = new Set<THREE.Material>();
+    country.group.traverse((o) => {
+      if (o instanceof THREE.Mesh && (o.material as THREE.Material).name === 'ground-grass') county.add(o.material as THREE.Material);
+    });
+    for (const high of [true, false]) {
+      for (const g of county) expect(atTier(high, () => compiled(g).fragmentShader)).toContain('gp * 0.012 + 0.73');
+      expect(atTier(high, () => compiled(mat('ground-grass')).fragmentShader)).not.toContain('gp * 0.012 + 0.73');
+    }
   });
 });
