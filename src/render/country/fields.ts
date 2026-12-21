@@ -20,7 +20,7 @@
 
 import * as THREE from 'three';
 import { hashInts } from '../../world/layout';
-import type { Crop, Field } from '../../world/country/farms';
+import { TALL_CROPS, type Crop, type Field } from '../../world/country/farms';
 import { isMown, type CropCircle } from '../../world/country/oddities';
 import { CORN_H, CORN_LEN, cornGeometry, cornTexture } from '../attractionModels';
 import { GeoBuilder } from '../geo';
@@ -220,6 +220,12 @@ class FieldBuilder {
   readonly uv: number[] = [];
   readonly field: number[] = [];
   readonly col: number[] = [];
+
+  /** The same quad seen from its other side: its corners turned round, its normal reversed. */
+  back(p: ReadonlyArray<readonly [number, number, number]>, n: readonly [number, number, number], uv: ReadonlyArray<readonly [number, number]>, field: readonly [number, number, number, number], tint: THREE.Color = WHITE): void {
+    const turn = <T>(a: ReadonlyArray<T>) => [a[0]!, a[3]!, a[2]!, a[1]!];
+    this.quad(turn(p), [-n[0], -n[1], -n[2]], turn(uv), field, tint);
+  }
 
   /** A quad a, b, c, d (counter-clockwise seen from the side it faces), its normal n, uvs per corner. */
   quad(p: ReadonlyArray<readonly [number, number, number]>, n: readonly [number, number, number], uv: ReadonlyArray<readonly [number, number]>, field: readonly [number, number, number, number], tint: THREE.Color = WHITE): void {
@@ -502,12 +508,15 @@ export class FieldsView {
       const { ux, uz, vx, vz } = frame(f);
       const r = f.rect;
       const uv = (x: number, z: number): [number, number] => [(x * ux + z * uz) / FIELD_TILE_U, (x * vx + z * vz) / FIELD_TILE_V];
-      const quad = (b: FieldBuilder, y: number, field: [number, number, number, number]) => {
+      const quad = (b: FieldBuilder, y: number, field: [number, number, number, number], under = false) => {
         const pts: Array<[number, number, number]> = [[r.minX, y, r.maxZ], [r.maxX, y, r.maxZ], [r.maxX, y, r.minZ], [r.minX, y, r.minZ]];
         b.quad(pts, [0, 1, 0], pts.map(([x, , z]) => uv(x, z)), field);
+        if (under) b.back(pts, [0, 1, 0], pts.map(([x, , z]) => uv(x, z)), field);
       };
       const top = CANOPY[state];
-      if (top) quad(canopies, top.y, [groundLayer(top.top), f.crop === 'wheat' ? RING_WHEAT : RING_TALL, top.sway, this.circle.field === k ? FLAG_CIRCLE : FLAG_CANOPY]);
+      // The corn and the sunflowers stand over the camera on foot: their canopy has an underside too, or past the ring
+      // the field is open to the sky.
+      if (top) quad(canopies, top.y, [groundLayer(top.top), f.crop === 'wheat' ? RING_WHEAT : RING_TALL, top.sway, this.circle.field === k ? FLAG_CIRCLE : FLAG_CANOPY], TALL_CROPS.has(f.crop));
       quad(floors, SLAB_Y, [groundLayer(floorLayer(state)), RING_NONE, 0, 0]);
     });
     const geo = mergeBuilt([canopies.build(false), floors.build(false)]);
@@ -521,7 +530,7 @@ export class FieldsView {
 
   /**
    * The walls of the standing crops' stalks round each field, from the ground to a ragged top over its canopy, facing
-   * out; and round the crop circle the wheat left standing, facing in to the mown ground: wherever a boundary of its
+   * out (the corn's and the sunflowers' in too, seen from among them); and round the crop circle the wheat left standing, facing in to the mown ground: wherever a boundary of its
    * pattern has standing wheat on one side and none on the other. Each keeps out of its ring.
    */
   private buildWalls(view: CountryView): void {
@@ -541,7 +550,7 @@ export class FieldsView {
         const [ax, az] = corners[s]!;
         const [bx, bz] = corners[(s + 1) % 4]!;
         const len = Math.hypot(bx - ax, bz - az) / 4;
-        wall(b, ax, az, bx, bz, h, u, u + len, [wallLayer(top.wall), ring, 0, 0], tint);
+        wall(b, ax, az, bx, bz, h, u, u + len, [wallLayer(top.wall), ring, 0, 0], tint, TALL_CROPS.has(f.crop));
         u += len;
       }
     });
@@ -791,11 +800,14 @@ vec3 sunTurn( vec3 v ) {
 }
 
 /** A wall of stalks from (ax, az) to (bx, bz), facing to the right of that way, `h` tall, u from u0 to u1. */
-function wall(b: FieldBuilder, ax: number, az: number, bx: number, bz: number, h: number, u0: number, u1: number, field: readonly [number, number, number, number], tint: THREE.Color): void {
+function wall(b: FieldBuilder, ax: number, az: number, bx: number, bz: number, h: number, u0: number, u1: number, field: readonly [number, number, number, number], tint: THREE.Color, inside = false): void {
   const len = Math.hypot(bx - ax, bz - az);
   // Facing right of a to b, seen from above with x right and z down: (b - a) x up.
   const n: [number, number, number] = [-(bz - az) / len, 0, (bx - ax) / len];
-  b.quad([[ax, 0, az], [bx, 0, bz], [bx, h, bz], [ax, h, az]], n, [[u0, 0], [u1, 0], [u1, 1], [u0, 1]], field, tint);
+  const p = [[ax, 0, az], [bx, 0, bz], [bx, h, bz], [ax, h, az]] as const;
+  const uv = [[u0, 0], [u1, 0], [u1, 1], [u0, 1]] as const;
+  b.quad(p, n, uv, field, tint);
+  if (inside) b.back(p, n, uv, field, tint);
 }
 
 /** A small bale at (x, z), its length along `yaw`, `k` of the usual size: five faces (none under it) in the straw layer. */

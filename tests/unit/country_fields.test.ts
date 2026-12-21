@@ -328,7 +328,28 @@ describe('Las Lomas County: drawing the fields', () => {
         if (!rectContains({ minX: f.rect.minX - 0.01, minZ: f.rect.minZ - 0.01, maxX: f.rect.maxX + 0.01, maxZ: f.rect.maxZ + 0.01 }, x, z)) continue;
         const mx = (wp.getX(i) + wp.getX(i + 1)) / 2 - rectCX(f.rect);
         const mz = (wp.getZ(i) + wp.getZ(i + 1)) / 2 - rectCZ(f.rect);
-        expect(mx * wn.getX(i) + mz * wn.getZ(i)).toBeGreaterThan(0);
+        // Out of the field; a tall crop's walls have a second face, into it.
+        if (!TALL_CROPS.has(f.crop)) expect(mx * wn.getX(i) + mz * wn.getZ(i)).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('closes the corn and the sunflowers over and round a camera standing among them: their canopies and walls have a face each way', () => {
+    for (const name of ['field-ground', 'field-walls']) {
+      const g = (view.group.getObjectByName(name) as THREE.Mesh).geometry;
+      const p = g.getAttribute('position');
+      for (const f of allFields.filter((q) => TALL_CROPS.has(q.crop))) {
+        const x = rectCX(f.rect);
+        const z = rectCZ(f.rect);
+        // From the middle of the field at a walker's eye, rays up and out to each side, with the faces culled as drawn.
+        const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.FrontSide }));
+        const rays = name === 'field-ground' ? [[0, 1, 0]] : [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+        for (const [dx, dy, dz] of rays) {
+          const hit = new THREE.Raycaster(new THREE.Vector3(x + 0.13, 1.2, z + 0.17), new THREE.Vector3(dx, dy, dz)).intersectObject(mesh);
+          expect(hit.length, `${name} ${f.crop} ${dx},${dy},${dz}`).toBeGreaterThan(0);
+          expect(rectContains({ minX: f.rect.minX - 0.01, minZ: f.rect.minZ - 0.01, maxX: f.rect.maxX + 0.01, maxZ: f.rect.maxZ + 0.01 }, hit[0]!.point.x, hit[0]!.point.z), `${name} ${f.crop}`).toBe(true);
+        }
+        expect(p.count).toBeGreaterThan(0);
       }
     }
   });
