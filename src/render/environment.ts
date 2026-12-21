@@ -1025,11 +1025,12 @@ export class Environment {
 
   private boltTime = 0;
 
-  /** Lightning at (x, z), seen from `from`: its channels stand there, and light the clouds they come from, while the flash lasts. */
-  strike(x: number, z: number, from: THREE.Vector3): void {
+  /** Lightning at (x, z), seen by `camera`: its channels stand there, and light the clouds they come from, while the flash lasts. */
+  strike(x: number, z: number, camera: THREE.Camera): void {
     const u = this.skyMat.uniforms;
     const bolts = u.uBolt!.value as THREE.Vector4[];
-    boltChannels(x, z, from.x, from.z, bolts);
+    const look = camera.getWorldDirection(this.tmpLook);
+    boltChannels(x, z, camera.position.x, camera.position.z, Math.atan2(look.x, look.z), bolts);
     const first = bolts[0]!;
     (u.uBoltTop!.value as THREE.Vector3).set(first.x * first.z, this.deck.base, first.y * first.z).normalize();
   }
@@ -1351,6 +1352,7 @@ export class Environment {
   }
 
   private readonly tmpWind = new THREE.Vector2();
+  private readonly tmpLook = new THREE.Vector3();
   private readonly tmpOff = new THREE.Vector2();
   private readonly tmpEx = new THREE.Vector3();
   private readonly tmpEy = new THREE.Vector3();

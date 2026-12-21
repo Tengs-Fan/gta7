@@ -405,27 +405,24 @@ describe('the clouds\' maps', () => {
 });
 
 describe('lightning', () => {
-  it('stands where the strike is, is the same for every client there, and shows a channel in most views of the street', () => {
+  it('stands where the strike is, is the same for every client there, and drops a channel into the strip of sky at the end of the street looked down', () => {
     const four = () => Array.from({ length: BOLTS }, () => new THREE.Vector4());
     for (let i = 0; i < 40; i++) {
       const a = i * 0.7;
       const x = 100 + Math.sin(a) * 900;
       const z = -50 + Math.cos(a) * 900;
       const c = four();
-      boltChannels(x, z, 100, -50, c);
+      const facing = i * 1.3;
+      boltChannels(x, z, 100, -50, facing, c);
       expect(c[0]!.x).toBeCloseTo(Math.sin(a), 6);
       expect(c[0]!.y).toBeCloseTo(Math.cos(a), 6);
       expect(c[0]!.z).toBeCloseTo(900, 6);
       const again = four();
-      boltChannels(x, z, 100, -50, again);
-      expect(again).toEqual(c);
-      // Round the whole circle, at least three bearings in five have a channel within the 45 degrees either side of a view.
-      let seen = 0;
-      for (let v = 0; v < 360; v++) {
-        const t = (v / 180) * Math.PI;
-        if (c.some((b) => b.x * Math.sin(t) + b.y * Math.cos(t) > Math.SQRT1_2)) seen++;
-      }
-      expect(seen / 360).toBeGreaterThan(0.6);
+      boltChannels(x, z, 100, -50, facing + 2, again);
+      expect(again[0]).toEqual(c[0]);
+      // Downtown's towers leave some ten degrees of sky open along a street.
+      expect(c[1]!.x * Math.sin(facing) + c[1]!.y * Math.cos(facing)).toBeGreaterThan(Math.cos((5 * Math.PI) / 180));
+      expect(c[2]!.x * Math.sin(facing) + c[2]!.y * Math.cos(facing)).toBeLessThan(0);
     }
   });
 
@@ -433,7 +430,7 @@ describe('lightning', () => {
     const r = rig();
     const weather = { cloud: 1, rain: 1, storm: 1 };
     r.at(15, { weather });
-    r.env.strike(300, 600, new THREE.Vector3());
+    r.env.strike(300, 600, new THREE.PerspectiveCamera());
     expect(r.u.uBoltGlow!.value).toBe(0);
     r.at(15, { weather, time: 10, flash: 1 });
     expect(r.u.uBoltGlow!.value).toBe(1);

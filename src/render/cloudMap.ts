@@ -148,14 +148,17 @@ float depthIn(vec3 p, float lod, out float top, out float y, out float lump) {
   float sway = textureLod(uNoise, uOffSway + TURN * p.xz / ${f(tile.sway)}, 0.0).g;
   float e = (m.r + ${f(FIELD_SWAY, 2)} * (sway - 0.5) - uThreshold) / ${f(tile.rise, 3)};
   float grown = clamp(0.4 + 1.3 * (m.g - 0.25), 0.4, 1.0);
-  top = mix(pow(clamp(e / 1.4, 0.0, 1.0), 0.75) * grown, clamp(e * 1.6, 0.0, 1.0) * (0.25 + 0.5 * m.g), uFlat);
+  // The sides rise steeply and the crown levels off: a dome, where a height in step with the distance in is a tent.
+  float crown = 0.4 * pow(clamp(e / 0.8, 0.0, 1.0), 0.35) + 0.6 * pow(clamp(e / 1.5, 0.0, 1.0), 1.3);
+  top = mix(crown * grown, clamp(e * 1.6, 0.0, 1.0) * (0.25 + 0.5 * m.g), uFlat);
   // A deck sags where it is thick, so its underside has relief to take the light by.
   float low = uBase - uFlat * 420.0 * (m.g - 0.35) * clamp(e, 0.0, 1.0);
   y = (p.y - low) / uThick;
   float s = min((top - y) * uThick, e * 700.0);
   float n = textureLod(uBillows, uOffHeads + p / ${f(BILLOW_TILE.heads)}, max(0.0, lod - 1.0)).r;
   lump = (m.g - 0.5) * 0.9 + (n - 0.47);
-  s += (n - 0.5) * 640.0 * mix(smoothstep(-0.02, 0.3, y) * 0.85 + 0.15, 0.35, uFlat);
+  // The heads swell above the base, so the crumbling below does not whittle a small cloud to a point.
+  s += mix((n - 0.5) * 640.0 * (0.6 + 0.4 * smoothstep(0.0, 0.3, y)) + 90.0 * smoothstep(0.0, 0.12, y), (n - 0.5) * 224.0, uFlat);
   return min(s, (p.y - low) * 1.6);
 }
 
@@ -172,8 +175,6 @@ void main() {
   float end = min((uBase + uThick * 1.08 - uCamY) / d.y, ${f(FAR)});
   if (t >= end) return;
   float ds = (end - t) / float(uSteps);
-  // Neighbouring texels start at different places in their step, which breaks up the steps' edges.
-  t += ds * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float through = 1.0;
   vec3 sum = vec3(0.0);
   float tWas = t;

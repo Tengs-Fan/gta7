@@ -849,7 +849,7 @@ export class GameRenderer {
       ev.on('driveInShush', () => this.country.shush(this.time)),
       ev.on('lightning', (e) => {
         if (this.lightningFlashes) this.flashAge = 0;
-        this.env.strike(e.x, e.z, this.cameraCtl.camera.position);
+        this.env.strike(e.x, e.z, this.cameraCtl.camera);
       }),
       ev.on('blood', (e) => fx.impact(e.x, e.y, e.z, -e.dx, -e.dy, -e.dz, 'flesh')),
     );

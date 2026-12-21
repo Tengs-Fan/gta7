@@ -138,24 +138,25 @@ export const CLOUD_HAZE = 36000;
  */
 const GRADIENT_POW = { low: 0.55, high: 0.4 } as const;
 
-/** Channels in a strike: the one the thunder comes from, and two further round the sky, so one of them stands in most views of the street. */
+/** Channels in a strike: the one the thunder comes from, one ahead of the viewer and one behind. */
 export const BOLTS = 3;
 
 /**
  * A strike's channels, seen from (camX, camZ), for the shader (unit bearing xz, distance in m, seed): the first where the
- * strike is, the others about a third of the way round to each side and somewhat further off. Seeds come from the
- * strike's place, so every client draws the same bolts.
+ * strike is, the second within a few degrees of where the viewer looks (`facing`, the camera's heading), so it falls
+ * into the strip of sky a street leaves open, and the third behind them. Seeds come from the strike's place, so the
+ * first is the same bolt for every client.
  */
-export function boltChannels(x: number, z: number, camX: number, camZ: number, out: THREE.Vector4[]): void {
+export function boltChannels(x: number, z: number, camX: number, camZ: number, facing: number, out: THREE.Vector4[]): void {
   const dx = x - camX;
   const dz = z - camZ;
   const dist = clamp(Math.hypot(dx, dz), 450, 1600);
   const bearing = Math.atan2(dx, dz);
   const seed = frac(x * 0.0137 + z * 0.0291) * 50 + 1;
   for (let i = 0; i < BOLTS; i++) {
-    const turn = i === 0 ? 0 : (i === 1 ? 1 : -1) * (1.8 + 0.6 * frac(seed * 3.17 * i));
-    const far = i === 0 ? dist : 1000 + 700 * frac(seed * 1.73 * i);
-    out[i]!.set(Math.sin(bearing + turn), Math.cos(bearing + turn), far, seed + 17 * i);
+    const at = i === 0 ? bearing : i === 1 ? facing + 0.12 * (frac(seed * 3.17) - 0.5) : facing + Math.PI + 1.2 * (frac(seed * 6.34) - 0.5);
+    const far = i === 0 ? dist : 900 + 500 * frac(seed * 1.73 * i);
+    out[i]!.set(Math.sin(at), Math.cos(at), far, seed + 17 * i);
   }
 }
 
@@ -408,7 +409,7 @@ float kinks(float y, float seed) {
 }
 
 // Lightning: channels from the clouds' base to the ground, each kinked, with three forks that die out on their way down.
-// A channel is a few metres wide and never under a pixel and a half, with a faint glow round it.
+// A channel is a few metres wide and never under two pixels and a half, with a faint glow round it.
 vec3 bolts(vec3 d, vec2 hz, float pix) {
   float level = max(length(d.xz), 1e-3);
   float light = 0.0;
@@ -419,8 +420,8 @@ vec3 bolts(vec3 d, vec2 hz, float pix) {
     float X = (hz.y * B.x - hz.x * B.y) / ahead * B.z;
     float Y = d.y / level / ahead * B.z + uCamY;
     if (Y < 0.0 || Y > uCloudBase + 60.0 || abs(X) > 700.0) continue;
-    float w = max(1.5 * pix * B.z, 1.6);
-    float dim = b == 0 ? 1.0 : 0.6;
+    float w = max(2.4 * pix * B.z, 2.4);
+    float dim = b == 0 ? 1.0 : 0.85;
     float r = abs(X - kinks(Y, B.w));
     float up = smoothstep(uCloudBase + 60.0, uCloudBase - 60.0, Y);
     light += dim * up * ((1.0 - smoothstep(0.5 * w, 1.5 * w, r)) + 0.1 * exp(-r / 22.0) * smoothstep(0.0, 40.0, Y));

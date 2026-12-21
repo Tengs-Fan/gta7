@@ -276,8 +276,8 @@ Every change follows the weather's own ramp.
 
 The software tier has no maps: its dome draws the clouds' plan alone, flat, in one read.
 
-A strike (`Environment.strike`, from the sim's `lightning` event) draws three channels from the clouds' base to the ground (`boltChannels`): the first where the event is, so the thunder comes from it, and two about a third of the way round the sky to each side, so that most views of a street have one in them.
-Each is kinked in three sizes with three forks that die out, a pixel and a half wide or more, and glows with the flash and 0.2 s beyond its dips; the clouds light up from inside, most round the strike.
+A strike (`Environment.strike`, from the sim's `lightning` event) draws three channels from the clouds' base to the ground (`boltChannels`): the first where the event is, so the thunder comes from it, one within a few degrees of where the viewer looks, so it falls into the strip of sky a street leaves open, and one behind them.
+Each is kinked in three sizes with three forks that die out, two pixels and a half wide or more, and glows with the flash and 0.2 s beyond its dips; the clouds light up from inside, most round the strike.
 With Lightning flashes off none of it shows.
 
 All of it moves with the game's clock (`skyHours(day, hours)`), never with a client's frame time: the layers drift on a heading of their own (`CLOUD_HEADING`; the street's wind swings too fast for clouds ten kilometres off to follow it) at a fixed speed in game time (12 m/s at the default clock for the cumulus), their offsets wrapped to one tile in double precision on the CPU (`layerOffset`), so every client sharing the clock and the weather draws the same clouds, stars and moon.
