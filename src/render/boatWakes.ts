@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { WATER_Y } from '../world/constants';
-import { seaWaveUniforms, waveUniformsOf, type SeaWaveUniforms } from './sea';
+import { seaWaveUniforms, waveUniformsOf, type SeaUniforms, type SeaWaveUniforms } from './sea';
 import { SEA_WAVES_GLSL, WAVE_UNIFORMS } from './waves';
 
 /** How long a stretch of wake lasts (s): the churned trail fades first, the arms by then. */
@@ -28,9 +28,15 @@ const RIBBONS = 3;
 /** Vertices per ribbon: two per stern point, and two for the head that follows the stern between points. */
 const RIBBON_VERTS = (WAKE_POINTS + 1) * 2;
 
+/**
+ * The churned water right behind the stern (the propeller's wash) boils for this long (s) after it was left, white
+ * across the hull's width, before it settles into the trail's patches.
+ */
+export const WAKE_BOIL = 2.5;
+
 const WAKE_VS = /* glsl */ `
-attribute vec3 aFoam;
-varying vec3 vFoam;
+attribute vec4 aFoam;
+varying vec4 vFoam;
 varying vec2 vXZ;
 #include <common>
 #include <fog_pars_vertex>
@@ -46,9 +52,11 @@ void main() {
 }`;
 
 const WAKE_FS = /* glsl */ `
-varying vec3 vFoam;
+varying vec4 vFoam;
 varying vec2 vXZ;
 uniform vec3 uLight;
+uniform float uTime;
+uniform float uSeaNear;
 #include <common>
 #include <fog_pars_fragment>
 float wakeHash(vec2 p) {
@@ -63,7 +71,7 @@ float wakeNoise(vec2 p) {
   return mix(mix(wakeHash(i), wakeHash(i + vec2(1.0, 0.0)), f.x), mix(wakeHash(i + vec2(0.0, 1.0)), wakeHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 void main() {
-  // vFoam: strength, across the ribbon (-1..1), and 0 for the trail or 1 for an arm.
+  // vFoam: strength, across the ribbon (-1..1), 0 for the trail or 1 for an arm, and the age (s) of the water.
   float u = abs(vFoam.y);
   // The churned trail is fullest down its middle; an arm is a narrow line of broken water along its crest.
   float across = mix(1.0 - u * u, 1.0 - smoothstep(0.1, 1.0, u), vFoam.z);
@@ -71,6 +79,17 @@ void main() {
   // it fades only its densest patches are left. Under the trail's foam the churned, aerated water shows pale turquoise.
   float fine = wakeNoise(vXZ * 19.0 + 1.7);
   float n = wakeNoise(vXZ * 0.9) * 0.45 + wakeNoise(vXZ * 2.6 + 7.1) * 0.3 + wakeNoise(vXZ * 7.3 + 3.3) * 0.15 + fine * 0.1;
+  // Behind the stern the wash boils (WAKE_BOIL; with the sea's near detail, on High): its own finer foam, rolling over
+  // itself, two samples that slide apart and cross-fade each 0.77 s, so it churns without ever jumping; it whitens the
+  // trail's middle as it settles.
+  float boil = uSeaNear * (1.0 - smoothstep(0.0, ${WAKE_BOIL.toFixed(1)}, vFoam.w)) * (1.0 - vFoam.z) * vFoam.x;
+  if (boil > 0.0) {
+    float ta = fract(uTime * 1.3);
+    float tb = fract(uTime * 1.3 + 0.5);
+    vec2 roll = vec2(1.9, -1.3);
+    float churn = mix(wakeNoise(vXZ * 4.1 + roll * ta), wakeNoise(vXZ * 4.1 + 11.3 + roll * tb), abs(ta * 2.0 - 1.0));
+    n = mix(n, 0.55 + 0.45 * churn + 0.2 * fine, boil * (1.0 - u * u));
+  }
   float edge = 0.62 - 0.5 * vFoam.x * across;
   float foam = smoothstep(edge, edge + 0.16, n);
   float churn = 0.4 * vFoam.x * across * (1.0 - vFoam.z);
@@ -127,7 +146,7 @@ export class BoatWakes {
   constructor() {
     const verts = WAKE_BOATS * RIBBONS * RIBBON_VERTS;
     this.pos = new Float32Array(verts * 3);
-    this.foam = new Float32Array(verts * 3);
+    this.foam = new Float32Array(verts * 4);
     const index = new Uint16Array(WAKE_BOATS * RIBBONS * WAKE_POINTS * 6);
     let k = 0;
     for (let r = 0; r < WAKE_BOATS * RIBBONS; r++) {
@@ -140,12 +159,12 @@ export class BoatWakes {
     }
     this.geo = new THREE.BufferGeometry();
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    this.geo.setAttribute('aFoam', new THREE.BufferAttribute(this.foam, 3).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('aFoam', new THREE.BufferAttribute(this.foam, 4).setUsage(THREE.DynamicDrawUsage));
     this.geo.setIndex(new THREE.BufferAttribute(index, 1));
     this.mat = new THREE.ShaderMaterial({
       vertexShader: WAKE_VS,
       fragmentShader: WAKE_FS,
-      uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uLight: { value: new THREE.Color(1, 1, 1) } }]), ...waveUniformsOf(seaWaveUniforms()) },
+      uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uLight: { value: new THREE.Color(1, 1, 1) }, uTime: { value: 0 }, uSeaNear: { value: 0 } }]), ...waveUniformsOf(seaWaveUniforms()) },
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -162,16 +181,21 @@ export class BoatWakes {
     }
   }
 
-  /** Shares the sea's wave uniforms, so the wakes ride the waves the sea draws. Before the first render. */
-  bindSea(u: SeaWaveUniforms): void {
+  /**
+   * Shares the sea's wave uniforms, so the wakes ride the waves the sea draws, and its near detail's switch (High's
+   * boiling wash) where it has one. Before the first render.
+   */
+  bindSea(u: SeaWaveUniforms & Partial<Pick<SeaUniforms, 'uSeaNear'>>): void {
     for (const k of WAVE_UNIFORMS) this.mat.uniforms[k] = u[k];
+    if (u.uSeaNear) this.mat.uniforms.uSeaNear = u.uSeaNear;
   }
 
   /**
    * Boat `id`, its stern at (x, z) going along the unit (dx, dz) at `speed` m/s with wake strength `k` (boatWakeLevel)
-   * and half its hull's width `halfW`, is under way this frame. The point is taken in the next update.
+   * and half its hull's width `halfW`, is under way this frame. The point is taken in the next update. With `evict`
+   * false (a swimmer's) it takes no slot whose wake still shows: none of its own then, rather than a boat's.
    */
-  feed(id: number, x: number, z: number, dx: number, dz: number, speed: number, k: number, halfW: number): void {
+  feed(id: number, x: number, z: number, dx: number, dz: number, speed: number, k: number, halfW: number, evict = true): void {
     let slot: WakeSlot | null = null;
     // Its own slot, else the one whose boat fed longest ago (its wake has faded, or will be the least missed); a slot
     // taken this frame counts as the oldest until the update, so a second newcomer this frame takes it over.
@@ -181,6 +205,7 @@ export class BoatWakes {
       if (s.seen < oldest.seen) oldest = s;
     }
     if (!slot) {
+      if (!evict && (oldest.drawn > 0 || oldest.fed)) return;
       slot = oldest;
       slot.id = id;
       slot.count = 0;
@@ -211,6 +236,8 @@ export class BoatWakes {
     }
     this.points = drawn;
     this.mesh.visible = drawn > 0;
+    // The boil's cross-fade repeats every 1 / 1.3 s, so the clock wraps there without a jump (and stays precise).
+    this.mat.uniforms.uTime!.value = now % (1 / 1.3);
     if (drawn > 0) {
       (this.geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
       (this.geo.getAttribute('aFoam') as THREE.BufferAttribute).needsUpdate = true;
@@ -279,18 +306,18 @@ export class BoatWakes {
       const trailW = s.halfW * 0.7 + 0.3 * age;
       const out = s.halfW * 0.85 + KELVIN * speed * age;
       const armW = 0.3 + 0.1 * age;
-      this.vertex(b, 0, j, x, z, -dz * trailW, dx * trailW, trail, 0);
-      this.vertex(b, 1, j, x - dz * out, z + dx * out, -dz * armW, dx * armW, arm, 1);
-      this.vertex(b, 2, j, x + dz * out, z - dx * out, -dz * armW, dx * armW, arm, 1);
+      this.vertex(b, 0, j, x, z, -dz * trailW, dx * trailW, trail, 0, age);
+      this.vertex(b, 1, j, x - dz * out, z + dx * out, -dz * armW, dx * armW, arm, 1, age);
+      this.vertex(b, 2, j, x + dz * out, z - dx * out, -dz * armW, dx * armW, arm, 1, age);
     }
     // The rest collapse onto the last point drawn; with none drawn the slot was collapsed already.
-    if (n > 0 || s.drawn > 0) for (let j = n; j <= WAKE_POINTS; j++) for (let r = 0; r < RIBBONS; r++) this.vertex(b, r, j, x, z, 0, 0, 0, 0);
+    if (n > 0 || s.drawn > 0) for (let j = n; j <= WAKE_POINTS; j++) for (let r = 0; r < RIBBONS; r++) this.vertex(b, r, j, x, z, 0, 0, 0, 0, WAKE_LIFE);
     s.drawn = n;
     return n;
   }
 
-  /** Point j of ribbon r of boat slot b: its two edges at (x, z) +- (wx, wz), with strength k, on the trail (0) or an arm (1). */
-  private vertex(b: number, r: number, j: number, x: number, z: number, wx: number, wz: number, k: number, kind: number): void {
+  /** Point j of ribbon r of boat slot b: its two edges at (x, z) +- (wx, wz), with strength k, on the trail (0) or an arm (1), left `age` s ago. */
+  private vertex(b: number, r: number, j: number, x: number, z: number, wx: number, wz: number, k: number, kind: number, age: number): void {
     const v = (b * RIBBONS + r) * RIBBON_VERTS + j * 2;
     const p = this.pos;
     const f = this.foam;
@@ -298,12 +325,14 @@ export class BoatWakes {
     p[v * 3 + 2] = z + wz;
     p[v * 3 + 3] = x - wx;
     p[v * 3 + 5] = z - wz;
-    f[v * 3] = k;
-    f[v * 3 + 1] = 1;
-    f[v * 3 + 2] = kind;
-    f[v * 3 + 3] = k;
-    f[v * 3 + 4] = -1;
-    f[v * 3 + 5] = kind;
+    f[v * 4] = k;
+    f[v * 4 + 1] = 1;
+    f[v * 4 + 2] = kind;
+    f[v * 4 + 3] = age;
+    f[v * 4 + 4] = k;
+    f[v * 4 + 5] = -1;
+    f[v * 4 + 6] = kind;
+    f[v * 4 + 7] = age;
   }
 
   /** Forgets every boat's wake (a new session). */

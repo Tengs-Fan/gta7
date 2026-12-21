@@ -97,6 +97,8 @@ export interface SeaGridSpec {
   readonly snap: number;
   /** Whether the sea's shading leaves out what the water cannot show where it is deep (the surf past SURF_REACH, the quays' foam far from a quay). */
   readonly skip: boolean;
+  /** Whether the sea draws its near detail, which costs more per pixel round the camera (sea.ts uSeaNear). */
+  readonly near: boolean;
   readonly fadeStart: readonly number[];
   readonly fadeEnd: readonly number[];
 }
@@ -111,7 +113,7 @@ export type SeaGridName = 'fine' | 'coarse';
  * swell, and only the waves it can sample (four vertices a wavelength) displace: the 9 and 4 m chop only shade.
  */
 export const SEA_GRIDS: Readonly<Record<SeaGridName, SeaGridSpec>> = {
-  fine: { rings: SEA_RINGS, snap: SEA_SNAP, skip: false, fadeStart: WAVES.map((w) => w.fadeStart), fadeEnd: WAVES.map((w) => w.fadeEnd) },
+  fine: { rings: SEA_RINGS, snap: SEA_SNAP, skip: false, near: true, fadeStart: WAVES.map((w) => w.fadeStart), fadeEnd: WAVES.map((w) => w.fadeEnd) },
   coarse: {
     rings: [
       { cell: 4, extent: 64 },
@@ -119,6 +121,7 @@ export const SEA_GRIDS: Readonly<Record<SeaGridName, SeaGridSpec>> = {
     ],
     snap: 8,
     skip: true,
+    near: false,
     fadeStart: [90, 90, 90, 90, 90, 40, -1, -1],
     fadeEnd: [124, 124, 124, 124, 124, 62, 0, 0],
   },

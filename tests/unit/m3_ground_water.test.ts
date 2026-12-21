@@ -11,8 +11,9 @@ import { CityView } from '../../src/render/city';
 import { MANHOLE_R, manholesOf, TYRE_MARK_W, tyreMarksOf } from '../../src/render/city/roads';
 import { anisotropyFor, ASPHALT_AO, decodeKerb, KERB_DECODE_GLSL, LAWN_OVERHANG, PBR_SURFACES, WET_SAND_BAND, WET_SAND_DARKEN, WET_SAND_ROUGHNESS } from '../../src/render/city/surfaces';
 import { RIPPLE_B } from '../../src/render/environment';
+import { WATER_TILE, waterNormalData } from '../../src/render/textures';
 import { GameRenderer } from '../../src/render/renderer';
-import { CITY_STREAKS, CREST_GLOW, FOAM_SKY_LIFT, MAX_PILING_DECKS, PILING_FOAM, PILING_FOAM_FAR, PILING_FOAM_PX, PILING_INSET, PILING_RADIUS, PILING_START, PILING_STEP, pilingCentres, RIPPLE_A_TILE, RIPPLE_AB_GAIN, RIPPLE_AB_TILE, RIPPLE_C, RIPPLE_D, RIPPLE_E, RIPPLE_FADE, RIPPLE_SEA_BASE, RIPPLE_SEA_GAIN, SEA_F0, SEA_GLINT_MAX, SEA_MID, SEA_MOON_PATH, SEA_NIGHT_GLOW, SEA_NIGHT_SKY, SEA_ROUGHNESS, SHELF_SLOPE, SHELF_START, SHORE_GLSL, SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_GLOW, SKY_SUN_HALO, SOFTWARE_BODY, SURF_BAND_FADE, seaDepthCpu, seaDrawnDepth, seaShelfDepth, seaUniforms, surfPhases, WHITECAP_LACE_PX, WHITECAP_MOST, WHITECAP_SPREAD, WHITECAP_STEEP } from '../../src/render/sea';
+import { CITY_STREAKS, CREST_GLOW, FOAM_SKY_LIFT, MAX_PILING_DECKS, PILING_FOAM, PILING_FOAM_FAR, PILING_FOAM_PX, PILING_INSET, PILING_RADIUS, PILING_START, PILING_STEP, pilingCentres, RIPPLE_A_TILE, RIPPLE_AB_GAIN, RIPPLE_AB_TILE, RIPPLE_C, RIPPLE_CUBIC_NEAR_PX, RIPPLE_CUBIC_TEXELS, RIPPLE_D, rippleCubicTaps, RIPPLE_E, RIPPLE_FADE, RIPPLE_SEA_BASE, RIPPLE_SEA_GAIN, SEA_BED, SEA_F0, SEA_GLINT_MAX, SEA_MID, SEA_MOON_PATH, SEA_NIGHT_GLOW, SEA_NIGHT_SKY, SEA_ROUGHNESS, SHELF_SLOPE, SHELF_START, SHORE_GLSL, SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_GLOW, SKY_SUN_HALO, SOFTWARE_BODY, SURF_BAND_FADE, seaDepthCpu, seaDrawnDepth, seaShelfDepth, seaUniforms, surfPhases, WHITECAP_LACE_PX, WHITECAP_MOST, WHITECAP_SPREAD, WHITECAP_STEEP } from '../../src/render/sea';
 import { CALM_SEA, SEA_GRIDS, SEA_WAVES_GLSL, WAVE_K, WAVES, waveAmps, waveDisplacement, wavePhases } from '../../src/render/waves';
 import { coverWetness, puddleMask, WET_DARKEN, WET_FLATTEN, WET_ROUGHNESS } from '../../src/render/wetGround';
 import { BEACH_W, CROSSWALK_W, CURB_H, LANE_W, SAND_DROP, SEABED_Y, SIDEWALK_W, WATER_Y } from '../../src/world/constants';
@@ -557,6 +558,107 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     expect(fs).toContain(`vec2 seaNormalScaleAB = seaNormalScale * ${RIPPLE_AB_GAIN} * seaKeptAB;`);
     expect(fs).toContain('#define normalScale seaNormalScaleAB');
     expect(fs).toContain('vec2 seaEuv = mat2(');
+  });
+
+  it('near the camera on High the ripple tile is read as a cubic B-spline, every sample of it; Medium and Low read it bilinearly as before', () => {
+    expect(renderer('high').env.sea.uSeaNear.value).toBe(1);
+    expect(renderer('medium').env.sea.uSeaNear.value).toBe(0);
+    expect(renderer('low').env.sea.uSeaNear.value).toBe(0);
+    expect(SEA_GRIDS.fine.near).toBe(true);
+    expect(SEA_GRIDS.coarse.near).toBe(false);
+    const r = renderer('high');
+    const fs = compiled(r.env.water.material as THREE.MeshStandardMaterial).fragmentShader;
+    // The five layers: the environment's two through the redefined texture2D, the sea's three through seaTile.
+    expect(fs).toContain('#define texture2D( map, uv ) seaTile( uv )');
+    expect(fs).toContain('#undef texture2D\n#define texture2D texture\n#endif\n#include <clearcoat_normal_fragment_begin>');
+    expect(fs.indexOf('#define texture2D( map, uv ) seaTile( uv )')).toBeLessThan(fs.indexOf('vec3 rippleA = texture2D( normalMap, vNormalMapUv + uRippleA )'));
+    for (const uv of ['seaCuv', 'seaDuv', 'seaEuv']) expect(fs, uv).toContain(`seaTile( ${uv} ).xy`);
+    // The slow samples (warp, strength, foam noise) as cubics near the camera only; the lace as a ripple layer.
+    expect(fs).toContain(`float seaSlowCubic = 1.0 - smoothstep( ${RIPPLE_CUBIC_NEAR_PX[0]}, ${RIPPLE_CUBIC_NEAR_PX[1]}, seaPx );`);
+    expect(fs.split(", seaSlowCubic )").length - 1).toBe(5);
+    expect(fs).toContain('float seaLace = seaTile(');
+    // On High only seaTileNear reads the tile itself (its one tap with the pixel's steps, or the cubic's four in its
+    // place); the rest are the environment's two redirected samples and the two bilinear stand-ins without SEA_NEAR.
+    expect(fs.match(/texture2D\( normalMap/g)?.length).toBe(4);
+    expect(fs).toContain('if ( cubic >= 1.0 ) return seaTileCubic( uv, gx, gy );\n  vec4 c = textureGrad( normalMap, uv, gx, gy );');
+    expect(fs).toContain(`smoothstep( ${RIPPLE_CUBIC_TEXELS[0]}, ${RIPPLE_CUBIC_TEXELS[1]}.0, texels )`);
+    expect(r.env.sea.uSeaNear).toBe(compiled(r.env.water.material as THREE.MeshStandardMaterial).uniforms.uSeaNear);
+    // Without SEA_NEAR every read is the one bilinear tap, the environment's two samples are untouched and nothing of
+    // the near detail is compiled: Medium's and Low's programs are as they were.
+    expect(fs).toContain('#else\n#define seaTile( uv ) texture2D( normalMap, uv )\n#define seaTileNear( uv, cubic ) texture2D( normalMap, uv )\n#endif');
+    expect(fs).toContain('#ifdef SEA_NEAR\n// The environment\'s two ripple samples');
+    expect(fs).toContain('#if defined( USE_NORMALMAP ) && defined( SEA_NEAR )\n  {\n    // On High the bed');
+  });
+
+  it('the near detail is its own program, High\'s: the sea material switches it with the tier before it draws', () => {
+    const r = renderer('high');
+    const mat = r.env.water.material as THREE.MeshStandardMaterial;
+    const draw = () => (mat.onBeforeRender as () => void)();
+    const v0 = mat.version;
+    draw();
+    expect(mat.defines!.SEA_NEAR).toBe('');
+    expect(mat.version).toBe(v0 + 1);
+    // Drawn again on the same tier, no rebuild.
+    draw();
+    expect(mat.version).toBe(v0 + 1);
+    r.env.setWaterGrid(true, 'coarse');
+    expect(r.env.sea.uSeaNear.value).toBe(0);
+    draw();
+    expect('SEA_NEAR' in mat.defines!).toBe(false);
+    expect(mat.version).toBe(v0 + 2);
+    expect(mat.defines!.STANDARD).toBe('');
+  });
+
+  it('on High the bed shows through the shallows: the sun netted on it by the ripples, hidden by depth, Medium and Low untouched', () => {
+    const fs = compiled(renderer('high').env.water.material as THREE.MeshStandardMaterial).fragmentShader;
+    expect(fs).toContain(`if ( seaDepth > 0.0 && seaDepth < ${SEA_BED.depth} ) {`);
+    // Its samples' steps are taken before the branch (derivatives need uniform control flow), its reads are cubics.
+    expect(fs.indexOf('vec2 bedAx = dFdx( bedA );')).toBeLessThan(fs.indexOf('if ( seaDepth > 0.0 && seaDepth <'));
+    // Two nets crossing are no brighter than one line.
+    expect(fs).toContain('float lines = min( pow(');
+    expect(fs).toContain('seaTileCubic( bedA, bedAx, bedAy )');
+    expect(fs).toContain(`float through = exp( - seaDepth * ${1 / SEA_BED.clear} )`);
+    expect(fs).toContain(`seaBody *= 1.0 + through * ( ${SEA_BED.gain} * lines - ${SEA_BED.shade} );`);
+    expect(fs).toContain('diffuseColor.rgb = mix( seaBody, vec3( 0.82, 0.86, 0.86 ), seaFoamAmt );');
+    // Never darker than black, never more than doubled: a line adds at most gain, a gap takes shade.
+    expect(1 - SEA_BED.shade).toBeGreaterThan(0);
+    expect(1 + SEA_BED.gain - SEA_BED.shade).toBeLessThanOrEqual(2);
+  });
+
+  it('the cubic\'s two bilinear taps sum the B-spline of the four texels round a point, and bend nowhere at a texel\'s edge', () => {
+    const bspline = (t: number) => {
+      const a = Math.abs(t);
+      return a < 1 ? (4 - 6 * a * a + 3 * a * a * a) / 6 : a < 2 ? (2 - a) ** 3 / 6 : 0;
+    };
+    const d = waterNormalData();
+    const S = WATER_TILE;
+    // One row of the tile's x slope (texel k's centre at k + 0.5), wrapped.
+    const row = (k: number) => d[(((k % S) + S) % S) * 4]! / 255;
+    const bilinear = (x: number) => {
+      const s = x - 0.5;
+      const i = Math.floor(s);
+      return row(i) + (row(i + 1) - row(i)) * (s - i);
+    };
+    const cubic = (x: number) => {
+      const t = rippleCubicTaps(x);
+      return t.g0 * bilinear(t.p0) + t.g1 * bilinear(t.p1);
+    };
+    for (const x of [3.5, 3.7, 10.01, 77.49, 128.93, 200.5]) {
+      let direct = 0;
+      for (let k = Math.floor(x - 0.5) - 2; k <= Math.floor(x - 0.5) + 3; k++) direct += row(k) * bspline(x - 0.5 - k);
+      expect(cubic(x), `x ${x}`).toBeCloseTo(direct, 9);
+    }
+    // Along the row in sixteenths of a texel: the bilinear read bends at every texel's edge (its second difference spikes
+    // there and is nothing between), the cubic's is a sixteenth of that or less everywhere.
+    const h = 1 / 16;
+    let lin = 0;
+    let cub = 0;
+    for (let x = 20; x < 60; x += h) {
+      lin = Math.max(lin, Math.abs(bilinear(x - h) - 2 * bilinear(x) + bilinear(x + h)));
+      cub = Math.max(cub, Math.abs(cubic(x - h) - 2 * cubic(x) + cubic(x + h)));
+    }
+    expect(lin).toBeGreaterThan(0);
+    expect(cub).toBeLessThan(lin / 16);
   });
 
   it('ripples fade out as a pixel spans a fair share of their tile, and what they lose goes into the roughness', () => {
