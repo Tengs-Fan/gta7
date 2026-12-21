@@ -1399,9 +1399,9 @@ describe('the crowd draws the local player by id', () => {
 
   // (Recorded at 72d0b98, before the crowd drew the local player by id, and matched to the element until round 9
   // redrew the figures; recorded again then, when round 9 changed how they stand, walk and run, and when a runner's
-  // hips rose to near standing height and his swinging foot stopped bending up past what an ankle does; and in round 10,
-  // when the arms were drawn from 1.5 cm lower with their tops held to the shoulder and the deltoid caps went, and when
-  // glasses took their frames' colours, and when a hood, a skirt and a bag joined the parts (nobody here wears one):
+  // hips rose to near standing height and his swinging foot stopped bending up past what an ankle does; and in round
+  // 11, over round 10's arms drawn from 1.5 cm lower with their tops held to the shoulder and no deltoid caps, glasses
+  // in frames, planted feet held where they came down, and a lowered gun carried by the drawn chest:
   // scripts/record-crowd-baseline.test.ts.)
   it('with a single player the crowd reproduces the output on record', () => {
     const baseline = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'crowd_sp.json'), 'utf8')) as CrowdBaseline;

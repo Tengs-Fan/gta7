@@ -315,6 +315,7 @@ export class GameRenderer {
     this.pool.bindSea(this.env.sea);
     this.cameraCtl.bindSea(this.env.sea);
     this.crowd.bindSea(this.env.sea);
+    this.crowd.bindGround((x, z) => world.groundHeight(x, z));
     this.pool.bindGround(world);
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.city = new CityView(world, chunk, this.software);
