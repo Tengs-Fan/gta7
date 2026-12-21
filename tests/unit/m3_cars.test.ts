@@ -626,9 +626,18 @@ describe('VAL-CAR-009 far versions, fades and shadows agree', () => {
       const car = new Vehicle(1, kind, 0, 0, 0, 0, 0x2e86c1);
       v.bind(car);
       v.sync(car, 1 / 60, 0, 0);
+      const near = box(mesh(v, 'body').geometry);
+      v.setDistant(true);
+      // Revised (round 10, the working vehicles): the bus and the fire engine draw their own detail near on High, and
+      // the base body far (as on Medium); the far body is the one the view shows once far, and its outline is the near
+      // one's within the bus's roof pod (6.5 cm) and the crew cab's reshaping.
       const body = mesh(v, 'body').geometry;
       const glass = mesh(v, 'glass');
-      v.setDistant(true);
+      const far = box(body);
+      for (const axis of ['x', 'y', 'z'] as const) {
+        expect(Math.abs(far.max[axis] - near.max[axis]), `${kind} ${axis}`).toBeLessThanOrEqual(0.07);
+        expect(Math.abs(far.min[axis] - near.min[axis]), `${kind} ${axis}`).toBeLessThanOrEqual(0.07);
+      }
       batches.begin();
       v.drawParts(batches);
       batches.end();

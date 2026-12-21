@@ -353,6 +353,11 @@ export interface PrismOptions {
   /** Polygons cut out of both caps and filled with `holeShade` (window backings). */
   holes?: readonly (readonly Pt[])[];
   holeShade?: number;
+  /**
+   * How far in from the caps the hole fills stand (0: in the caps), the hole's edges walled back to them in the fill's
+   * shade: a window open on a room behind it.
+   */
+  holeDepth?: number;
   /** Shade of the side face over profile segment (a -> b) at width position x (default 1). */
   sideShade?: (a: Pt, b: Pt, x: number) => number;
 }
@@ -440,9 +445,9 @@ export function addPrism(b: GeoBuilder, profile: readonly Pt[], o: PrismOptions)
   const spacing = o.steiner ?? 0.3;
   const caps = triangulate(pts, holes, spacing);
   const fills = holes.map((h) => triangulate(h, [], spacing));
+  const depth = o.holeDepth ?? 0;
   for (const side of [-1, 1]) {
-    const x = side * half;
-    const put = (tris: Pt[][], shade: number): void => {
+    const put = (tris: Pt[][], shade: number, x: number): void => {
       for (const [p, q, r] of tris) {
         const P = [x, p![1], p![0]];
         const Q = [x, q![1], q![0]];
@@ -451,8 +456,31 @@ export function addPrism(b: GeoBuilder, profile: readonly Pt[], o: PrismOptions)
         else b.tri(P, R, Q, p!, r!, q!, shade);
       }
     };
-    put(caps, 1);
-    for (const f of fills) put(f, o.holeShade ?? 1);
+    put(caps, 1, side * half);
+    for (const f of fills) put(f, o.holeShade ?? 1, side * (half - depth));
+    if (depth <= 0) continue;
+    // The reveals: from each edge of the hole in the cap back to the fill, facing into the hole.
+    for (const h of holes) {
+      const ccw = signedArea(h) > 0;
+      for (let i = 0; i < h.length; i++) {
+        const p = h[i]!;
+        const q = h[(i + 1) % h.length]!;
+        const outer = side * half;
+        const inner = side * (half - depth);
+        const A = [outer, p[1], p[0]];
+        const B = [outer, q[1], q[0]];
+        const C = [inner, q[1], q[0]];
+        const D = [inner, p[1], p[0]];
+        // Into the hole is left of p -> q on a counter-clockwise outline (s, t); the side's mirror flips the turn.
+        if (ccw !== side > 0) {
+          b.tri(A, B, C, [0, 0], [1, 0], [1, 1], o.holeShade ?? 1);
+          b.tri(A, C, D, [0, 0], [1, 1], [0, 1], o.holeShade ?? 1);
+        } else {
+          b.tri(A, C, B, [0, 0], [1, 1], [1, 0], o.holeShade ?? 1);
+          b.tri(A, D, C, [0, 0], [0, 1], [1, 1], o.holeShade ?? 1);
+        }
+      }
+    }
   }
 }
 
