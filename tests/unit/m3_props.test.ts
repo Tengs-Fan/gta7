@@ -7,14 +7,17 @@ import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { assets } from '../../src/render/assets';
+import { attractionOf } from '../../src/world/attractions';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { DRESSING_SIZE, DressingRules, dressingItems, footprint, GARAGE_ITEM_HEIGHT, garageSpecs, houseLots, type DressingItem } from '../../src/render/dressing';
 import {
   broadleafClusters, broadleafGeometry, broadleafTexture, BROADLEAF_SCALE, cypressTrunkGeometry, LEAF_ATLAS_ID, LEAF_CARDS, LEAF_CARDS_FAR, LEAF_TILES, PALM_RING, palmCurve, palmFrondsGeometry, palmTrunkGeometry, TREE_FORKS, TREE_LIMBS, treeTrunkFarGeometry, treeTrunkGeometry,
 } from '../../src/render/foliage';
-import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceGeometry, hydrantGeometry, mailboxGeometry, planterGeometry, lampHeadGeometry, lampLensGeometry, lampPoleGeometry, lampShadowGeometry, lensAt, railGeometry, signalGeometry, signalLayout, triangles } from '../../src/render/furniture';
+import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, mailboxGeometry, planterGeometry, lampHeadGeometry, lampLensGeometry, lampPoleGeometry, lampShadowGeometry, lensAt, railGeometry, signalGeometry, signalLayout, triangles } from '../../src/render/furniture';
+import { CityView } from '../../src/render/city';
+import { landmarkTowers } from '../../src/render/city/landmarks';
 import { OCCLUDER_AXIS, occluderOpacity } from '../../src/render/occluderFade';
-import { foliageSpheres, LAMP_HEAD, LOD_FAR, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
+import { CROWNS_BELOW_HIGH, foliageSpheres, LAMP_HEAD, LOD_FAR, LOD_NEAR, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
 import { SiteView } from '../../src/render/siteView';
 import { HARDWARE_CHUNK_SIZE, spatialKey } from '../../src/render/spatial';
 import { SHADOW_LAYER } from '../../src/render/vehicleBatches';
@@ -242,11 +245,27 @@ describe('VAL-PRP-003 trees have branches and leaf cards', () => {
     }
   });
 
-  it('the trunk splits into at least 3 branches below the canopy', () => {
+  it('the trunk splits into at least 3 branches below the canopy: the drawn geometry leaves the trunk in three directions under the lowest cluster, near and far', () => {
     const lowest = Math.min(...broadleafClusters('tree').map(({ at, scale }) => at[1] - scale[1]));
-    const below = TREE_LIMBS.filter((l) => l.from[1] < lowest && Math.hypot(l.to[0] - l.from[0], l.to[2] - l.from[2]) > 0.5);
     expect(lowest).toBeGreaterThan(2.5);
-    expect(below.length).toBeGreaterThanOrEqual(3);
+    for (const [name, g] of [['near', treeTrunkGeometry()], ['far', treeTrunkFarGeometry()]] as const) {
+      const pos = g.getAttribute('position');
+      // What the trunk cannot reach (0.13 m round at 2.5 m, less above) is a branch: its direction, how far it runs out and the lowest it leaves the trunk.
+      const reaches: Array<{ angle: number; out: number; y: number }> = [];
+      for (let i = 0; i < pos.count; i++) {
+        const out = Math.hypot(pos.getX(i), pos.getZ(i));
+        if (pos.getY(i) > 2 && out > 0.2) reaches.push({ angle: Math.atan2(pos.getZ(i), pos.getX(i)), out, y: pos.getY(i) });
+      }
+      const sectors = new Map<number, { out: number; low: number }>();
+      for (const r of reaches) {
+        const k = Math.floor(((r.angle + Math.PI) / (2 * Math.PI)) * 6);
+        const e = sectors.get(k) ?? { out: 0, low: Infinity };
+        sectors.set(k, { out: Math.max(e.out, r.out), low: Math.min(e.low, r.y) });
+      }
+      // (The far trunk's limbs are straight tubes with a ring at each end: their foot is inside the trunk, so only the near one says where it leaves.)
+      const branches = [...sectors.values()].filter((e) => e.out > 0.5 && (name === 'far' || e.low < lowest));
+      expect(branches.length, `${name} branches under ${lowest.toFixed(2)} m`).toBeGreaterThanOrEqual(3);
+    }
   });
 });
 
@@ -386,6 +405,27 @@ describe('VAL-PRP-006 beaches and yards are dressed, visual only', () => {
     console.log(`[props] yards: ${dressed}/${lots.length} house lots with 2+ items (${((100 * dressed) / lots.length).toFixed(1)}%), ${items.filter((i) => i.area === 'yard').length} items`);
     expect(lots.length).toBeGreaterThan(50);
     expect(dressed / lots.length).toBeGreaterThanOrEqual(0.8);
+  });
+
+  it('Hollister Farm\'s farmhouse keeps its mailbox, wheelie bin and fences, and has no shrub or planter, none stands in its porch', () => {
+    const farm = attractionOf(W.layout, 'farm').anchors;
+    const house = W.layout.buildings.find((b) => b.id === farm.house)!;
+    expect(house.style).toBe('house');
+    expect(houseLots(W).some((l) => l.building.id === farm.house)).toBe(true);
+    const own = items.filter((it) => it.owner === farm.house && it.area === 'yard');
+    const kinds = new Map<string, number>();
+    for (const it of own) kinds.set(it.kind, (kinds.get(it.kind) ?? 0) + 1);
+    expect(kinds.get('mailbox'), 'mailbox').toBe(1);
+    expect(kinds.get('wheelie'), 'wheelie bin').toBe(1);
+    expect(kinds.get('fence') ?? 0, 'fence runs').toBeGreaterThanOrEqual(10);
+    expect(kinds.get('shrub') ?? 0).toBe(0);
+    expect(kinds.get('planter') ?? 0).toBe(0);
+    // The porch is drawn across the front of the house and 1.9 m out (HOLLISTER_PORCH); the old shrubs stood at x -144.15 and -146.6, z -382.25.
+    const r = house.rect;
+    for (const it of items) {
+      const inPorch = it.x > r.minX - 0.5 && it.x < r.maxX + 0.5 && it.z > r.maxZ - 0.5 && it.z < r.maxZ + 2.5;
+      expect(inPorch, `${it.kind} at ${it.x.toFixed(2)}, ${it.z.toFixed(2)}`).toBe(false);
+    }
   });
 
   it('nothing on a road, a walking line or crossing, a parked-car slot, a spawn, a POI or marker, or a pickup', () => {
@@ -690,7 +730,7 @@ describe('VAL-PRP-010 props stay instanced within budget', () => {
   });
 
   it('at most 1.5 times the d98da7b prop meshes (387) at the hardware cell size, and no more per kind than cells', () => {
-    const props = new PropsView(W, HARDWARE_CHUNK_SIZE);
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE, new CityView(W, HARDWARE_CHUNK_SIZE).planters);
     let meshes = 0;
     let tris = 0;
     const perGeo = new Map<string, number>();
@@ -713,6 +753,8 @@ describe('VAL-PRP-010 props stay instanced within budget', () => {
     // scenes) and 30 of the lakeland's oaks' trunks and canopies and its bushes (five to each of the 6 cells of the 12 they
     // stand in that held no trees before; they stay in the cells' batches because the lakeland's props come before the farms',
     // outside [valley.firstProp, valley.endProp)). That is draws, 1.70 times the d98da7b 387: the cap is what the props need.
+    // 658 with one for the downtown core's street planters' shrubs (the city's 1,072 of them in one batch: 7 of the 15 cells that
+    // have a planter have no shrub batch, so one batch per cell would be seven more).
     expect(meshes).toBeLessThanOrEqual(Math.floor(387 * 1.5) + 80);
     for (const n of perGeo.values()) expect(n).toBeLessThanOrEqual(cells + 4);
   });
@@ -723,7 +765,7 @@ describe('VAL-PRP-011 street trees and lamps: shape and triangle budget per kind
     const budget: Array<[string, number, number]> = [
       ['tree trunk', triangles(treeTrunkGeometry()), 250],
       ['cypress trunk', triangles(cypressTrunkGeometry()), 60],
-      ['tree canopy', triangles(broadleafGeometry('tree')), LEAF_CARDS.tree * 4],
+      ['tree canopy', triangles(broadleafGeometry('tree')), 600],
       ['palm', triangles(palmTrunkGeometry()) + triangles(palmFrondsGeometry()), 2300],
       ['lamp', triangles(lampPoleGeometry(LAMP_HEAD)) + triangles(lampHeadGeometry(LAMP_HEAD)) + triangles(lampLensGeometry(LAMP_HEAD)), 720],
     ];
@@ -743,12 +785,19 @@ describe('VAL-PRP-011 street trees and lamps: shape and triangle budget per kind
     const clusters = broadleafClusters('tree');
     expect(TREE_FORKS.length).toBe(TREE_LIMBS.length);
     for (const [x, y, z] of TREE_FORKS.flat()) expect(clusters.some(({ at, scale }) => Math.hypot(x - at[0], y - at[1], z - at[2]) < Math.max(...scale))).toBe(true);
+    // Every trunk batch, of the broadleafs and the cypresses, is barked (uv, albedo and normal map), and no leaf batch is.
     const props = new PropsView(W);
-    let barked = 0;
-    props.group.traverse((o) => {
-      if (o instanceof THREE.InstancedMesh && o.geometry.getAttribute('uv') && (o.material as THREE.MeshStandardMaterial).normalMap) barked++;
+    const refs = (props as unknown as { refs: Map<number, Array<{ mesh: THREE.InstancedMesh }>> }).refs;
+    const barked = (m: THREE.InstancedMesh) => !!m.geometry.getAttribute('uv') && !!(m.material as THREE.MeshStandardMaterial).normalMap && !!(m.material as THREE.MeshStandardMaterial).map;
+    const trunks = new Set<THREE.InstancedMesh>();
+    W.layout.props.forEach((p, i) => {
+      if (p.kind !== 'tree' && p.kind !== 'cypress') return;
+      const meshes = refs.get(i)!.map((r) => r.mesh);
+      expect(meshes.filter(barked).length, `${p.kind} ${i}'s barked batches`).toBe(1);
+      for (const m of meshes) if (barked(m)) trunks.add(m);
+      for (const m of meshes.filter((o) => !barked(o))) expect((m.material as THREE.Material).name, `${p.kind} ${i}'s other batch`).toBe('broadleaf-canopy');
     });
-    expect(barked).toBeGreaterThan(0);
+    expect(trunks.size).toBeGreaterThan(20);
   });
 
   it('the luminaire covers its lens from above, and the lens stays at the head point', () => {
@@ -764,6 +813,299 @@ describe('VAL-PRP-011 street trees and lamps: shape and triangle budget per kind
     // Nothing of the head below the lens, where the halo hangs.
     expect(hb.boundingBox!.min.y).toBeGreaterThanOrEqual(LAMP_HEAD.y + 0.02);
     expect(head.z).toBeLessThanOrEqual(1.0);
+  });
+});
+
+/**
+ * The share of a model's triangles that face outward: a ray from just outside a triangle (along its normal) leaves the
+ * model, crossing an even number of its other faces; from inside it crosses an odd number (a tube wound inside out shows
+ * its bore's far wall). Right for closed solids and for tubes open at both ends, not for sheets.
+ */
+function outwardShare(g0: THREE.BufferGeometry): number {
+  const g = g0.index ? g0.toNonIndexed() : g0;
+  const p = g.getAttribute('position');
+  const n = p.count / 3;
+  const v = (i: number) => new THREE.Vector3().fromBufferAttribute(p, i);
+  const tri = Array.from({ length: n }, (_, t) => [v(t * 3), v(t * 3 + 1), v(t * 3 + 2)] as const);
+  const ray = new THREE.Ray();
+  const hit = new THREE.Vector3();
+  let out = 0;
+  let counted = 0;
+  for (let t = 0; t < n; t++) {
+    const [a, b, c] = tri[t]!;
+    const nrm = b.clone().sub(a).cross(c.clone().sub(a));
+    if (nrm.length() < 1e-9) continue;
+    nrm.normalize();
+    ray.set(a.clone().add(b).add(c).divideScalar(3).addScaledVector(nrm, 1e-4), nrm);
+    let hits = 0;
+    for (let u = 0; u < n; u++) if (u !== t && ray.intersectTriangle(tri[u]![0], tri[u]![1], tri[u]![2], false, hit)) hits++;
+    counted++;
+    if (hits % 2 === 0) out++;
+  }
+  return out / counted;
+}
+
+describe('street planters: a box with a rim in two tones, and leaf shrubs in it', () => {
+  const city = new CityView(W, HARDWARE_CHUNK_SIZE);
+
+  it('the city has a shrub spot for every planter, on the soil of a box', () => {
+    expect(city.planters.length).toBeGreaterThan(800);
+    for (const s of city.planters) expect([s.x, s.y, s.z, s.hash].every(Number.isFinite)).toBe(true);
+    // The box under a spot: plinth, body, rim and soil, four tones of one family and no green (the shrubs are the props').
+    const decor: THREE.BufferGeometry[] = [];
+    city.group.traverse((o) => { if (o instanceof THREE.Mesh && o.name === 'ground-decor') decor.push(o.geometry); });
+    expect(decor.length).toBeGreaterThan(0);
+    for (const s of city.planters.filter((_, i) => i % 60 === 0)) {
+      const tones = new Set<string>();
+      for (const g of decor) {
+        const p = g.getAttribute('position');
+        const c = g.getAttribute('color');
+        for (let i = 0; i < p.count; i++) {
+          if (Math.hypot(p.getX(i) - s.x, p.getZ(i) - s.z) > 1.3 || p.getY(i) > s.y + 0.005 || p.getY(i) < s.y - 0.6) continue;
+          const r = c.getX(i), gr = c.getY(i), b = c.getZ(i);
+          expect(gr > r + 0.05 && gr > b + 0.05, `a green vertex in the box at ${s.x.toFixed(1)}, ${s.z.toFixed(1)}`).toBe(false);
+          tones.add([r, gr, b].map((v) => v.toFixed(2)).join());
+        }
+      }
+      expect(tones.size, `tones of the box at ${s.x.toFixed(1)}, ${s.z.toFixed(1)}`).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('PropsView plants each in a leaf batch its cell, or the nearest cell, already has: no batch is added', () => {
+    const plain = new PropsView(W, HARDWARE_CHUNK_SIZE);
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE, city.planters);
+    const count = (v: PropsView) => { let n = 0; v.group.traverse((o) => { if (o instanceof THREE.Mesh) n++; }); return n; };
+    expect(count(props)).toBe(count(plain));
+    expect(count(props)).toBeLessThanOrEqual(Math.floor(387 * 1.5) + 80);
+    const hosts: THREE.InstancedMesh[] = [];
+    props.group.traverse((o) => { if (o instanceof THREE.InstancedMesh && (o.userData.planterShrubs as number) > 0) hosts.push(o); });
+    expect(hosts.length).toBeGreaterThan(3);
+    expect(hosts.reduce((n, m) => n + (m.userData.planterShrubs as number), 0)).toBe(city.planters.length);
+    for (const m of hosts) expect((m.material as THREE.Material).name, m.name).toBe('broadleaf-shrub');
+    // Each shrub: 1.1 m along its planter, 0.5 m deep and tall, its foot on the soil, its leaves short of the wall behind (0.365 m behind its spot).
+    const bad: string[] = [];
+    const m = new THREE.Matrix4();
+    for (const h of hosts) {
+      h.geometry.computeBoundingBox();
+      const own = h.count - (h.userData.planterShrubs as number);
+      for (let k = 0; k < (h.userData.planterShrubs as number); k++) {
+        h.getMatrixAt(own + k, m);
+        const box = h.geometry.boundingBox!.clone().applyMatrix4(m);
+        const c = new THREE.Vector3().setFromMatrixPosition(m);
+        const sp = city.planters.find((q) => Math.hypot(q.x - c.x, q.z - c.z) < 0.5 && Math.abs(q.y - c.y) < 0.6)!;
+        if (!sp) { bad.push(`no spot at ${c.x.toFixed(2)}, ${c.z.toFixed(2)}`); continue; }
+        const corners = [box.min.x, box.max.x].flatMap((x) => [box.min.z, box.max.z].map((z) => new THREE.Vector3(x, 0, z)));
+        // The bounding box of a turned box is wider than the box: measure the matrix's own axes instead.
+        const along = new THREE.Vector3(m.elements[0], m.elements[1], m.elements[2]).length() * (h.geometry.boundingBox!.max.x - h.geometry.boundingBox!.min.x);
+        const high = new THREE.Vector3(m.elements[4], m.elements[5], m.elements[6]).length() * (h.geometry.boundingBox!.max.y - h.geometry.boundingBox!.min.y);
+        const deep = new THREE.Vector3(m.elements[8], m.elements[9], m.elements[10]).length() * (h.geometry.boundingBox!.max.z - h.geometry.boundingBox!.min.z);
+        if (Math.abs(along - 1.1) > 0.25 || Math.abs(deep - 0.5) > 0.12 || Math.abs(high - 0.5) > 0.12) bad.push(`size ${along.toFixed(2)} x ${deep.toFixed(2)} x ${high.toFixed(2)} at ${sp.x.toFixed(1)}, ${sp.z.toFixed(1)}`);
+        if (Math.abs(box.min.y - sp.y) > 0.01) bad.push(`foot ${box.min.y.toFixed(3)} on soil ${sp.y.toFixed(3)}`);
+        // Its back edge from the spot toward the wall: the spot is 0.365 m from it.
+        const backward = new THREE.Vector3(sp.uz, 0, -sp.ux);
+        const reach = (deep / 2) + Math.abs(new THREE.Vector3(c.x - sp.x, 0, c.z - sp.z).dot(backward));
+        if (reach > 0.365 - 0.06) bad.push(`leaves reach ${reach.toFixed(2)} m back at ${sp.x.toFixed(1)}, ${sp.z.toFixed(1)}`);
+        void corners;
+      }
+    }
+    expect(bad.slice(0, 5)).toEqual([]);
+  });
+
+  it('a camera in the county draws none of them and one at the city\'s edge only the cells near it; a host\'s bounds are a cell\'s and a neighbour\'s', () => {
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE, city.planters);
+    const hosts: THREE.InstancedMesh[] = [];
+    props.group.traverse((o) => { if (o instanceof THREE.InstancedMesh && (o.userData.planterShrubs as number) > 0) hosts.push(o); });
+    const drawn = () => hosts.filter((h) => h.visible).reduce((n, h) => n + (h.userData.planterShrubs as number), 0);
+    const total = city.planters.length;
+    // No host's bounds hold the city (729 m across when they were one batch): a cell and a neighbour's planters at most.
+    for (const h of hosts) expect(h.boundingSphere!.radius, h.name).toBeLessThan(520);
+    // The county, 2 km from the core: beyond any reach the renderer gives the city's props.
+    props.cull(2500, -1500, 400, 400);
+    expect(drawn()).toBe(0);
+    // The west end of the city with a 100 m reach: the nearest cells' batches, not the core's (which has no batch of its own and is
+    // drawn from the one cell beside it that has).
+    props.cull(-412, -324, 100, 100);
+    expect(drawn()).toBeGreaterThan(0);
+    expect(drawn()).toBeLessThan(total / 3);
+    props.cull(0, 0, 100, 100);
+    expect(drawn()).toBeGreaterThan(0);
+    expect(drawn()).toBeLessThan(total);
+    props.cull(0, -60, Infinity, Infinity);
+    expect(drawn()).toBe(total);
+    // The frustum: from the county no host's sphere is within 1 km of the camera.
+    for (const h of hosts) expect(Math.hypot(h.boundingSphere!.center.x - 2500, h.boundingSphere!.center.z + 1500) - h.boundingSphere!.radius, h.name).toBeGreaterThan(1000);
+  });
+
+  it('the hosts with a far model draw it on High past the distance level, and the full crowns below High: the shrubs ride along', () => {
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE, city.planters);
+    const lods = (props as unknown as { lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: number[] }> }).lods;
+    const hosted = lods.filter((l) => (l.mesh.userData.planterShrubs as number) > 0);
+    expect(hosted.length).toBeGreaterThan(0);
+    for (const l of hosted) {
+      // The box holds the shrubs too, so the level measures from them.
+      const cx = (l.box[0]! + l.box[2]!) / 2;
+      const spotsIn = city.planters.filter((s) => s.x >= l.box[0]! - 1e-6 && s.x <= l.box[2]! + 1e-6 && s.z >= l.box[1]! - 1e-6 && s.z <= l.box[3]! + 1e-6);
+      expect(spotsIn.length, `batch at ${cx.toFixed(0)}`).toBeGreaterThanOrEqual(l.mesh.userData.planterShrubs as number);
+      props.setDetail(true);
+      props.cull(l.box[2]! + 300, (l.box[1]! + l.box[3]!) / 2, Infinity, Infinity);
+      expect(l.mesh.geometry, 'High, far').toBe(l.far);
+      props.cull((l.box[0]! + l.box[2]!) / 2, (l.box[1]! + l.box[3]!) / 2, Infinity, Infinity);
+      expect(l.mesh.geometry, 'High, in the cell').toBe(l.near);
+      props.setDetail(false);
+      props.cull(l.box[2]! + 300, (l.box[1]! + l.box[3]!) / 2, Infinity, Infinity);
+      expect(l.mesh.geometry, 'below High, far').toBe(CROWNS_BELOW_HIGH === 'near' ? l.near : l.far);
+    }
+  });
+});
+
+describe('the signals look at their junctions only when a show can change', () => {
+  it('draws what asking every signal every frame would, through holds, a knock-over and a clock that runs back, with a fraction of the asks', () => {
+    const props = new PropsView(W);
+    const priv = props as unknown as { signalLit: THREE.InstancedMesh; signalNext: Float64Array; signalPropIndex: number[] };
+    const lit = () => (priv.signalLit.geometry.getAttribute('aLit') as THREE.InstancedBufferAttribute).array as Float32Array;
+    const asks = vi.spyOn(W.roads, 'signalState');
+    const node = W.layout.props[priv.signalPropIndex[3]!]!.node;
+    const knocked = priv.signalPropIndex[7]!;
+    let frames = 0;
+    for (let t = 1000.0; t < 1060; t += 1 / 30) {
+      // Held for ten seconds, a signal knocked over at 1030 and the clock back to 1020 at 1050.
+      if (Math.abs(t - 1010) < 1 / 60) W.roads.holdSignal(node, 'EW');
+      if (Math.abs(t - 1020) < 1 / 60) W.roads.releaseSignal(node);
+      if (Math.abs(t - 1030) < 1 / 60) props.breakProp(knocked, 1, 0);
+      const now = t >= 1050 ? t - 30 : t;
+      props.update(now, 0.5, now);
+      frames++;
+      const shown = lit().slice();
+      const keep = priv.signalNext.slice();
+      priv.signalNext.fill(0);
+      props.update(now, 0.5, now);
+      expect(Array.from(lit()), `at ${now.toFixed(3)} s`).toEqual(Array.from(shown));
+      priv.signalNext.set(keep);
+    }
+    W.roads.clearSignalHolds();
+    props.restoreAll();
+    // What asking every signal costs once, and what the schedule costs over a minute at 60 frames a second.
+    priv.signalNext.fill(0);
+    asks.mockClear();
+    props.update(2000, 0.5, 2000);
+    const full = asks.mock.calls.length;
+    asks.mockClear();
+    for (let t = 2000 + 1 / 60; t < 2060; t += 1 / 60) props.update(t, 0.5, t);
+    // (frames: the 30 a second above, so 2 x full x frames is what 60 a second would ask.)
+    expect(asks.mock.calls.length).toBeLessThan((full * frames * 2) / 8);
+    asks.mockRestore();
+  });
+});
+
+describe('the Ferris wheel', () => {
+  it('keeps one bound that holds every cabin at every turn of the wheel, and does not recompute it', () => {
+    const props = new PropsView(W);
+    const f = (props as unknown as { ferris: { gondolas: THREE.InstancedMesh } }).ferris;
+    expect(f).toBeTruthy();
+    const sphere = f.gondolas.boundingSphere!;
+    const kept = sphere.clone();
+    const m = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    const pos = f.gondolas.geometry.getAttribute('position');
+    for (let t = 0; t < 400; t += 7.3) {
+      props.update(t, 0.5, t);
+      // Every vertex of every cabin, hanging below its pivot, not only the pivots.
+      for (let i = 0; i < 16; i++) {
+        f.gondolas.getMatrixAt(i, m);
+        let worst = -Infinity;
+        for (let v = 0; v < pos.count; v++) worst = Math.max(worst, sphere.distanceToPoint(p.fromBufferAttribute(pos, v).applyMatrix4(m)));
+        expect(worst, `cabin ${i} at ${t}`).toBeLessThanOrEqual(1e-6);
+      }
+      expect(f.gondolas.boundingSphere, 'the same bound').toBe(sphere);
+      expect(sphere.equals(kept)).toBe(true);
+    }
+  });
+});
+
+describe('the matrix walk', () => {
+  it('skips every prop mesh that is not moved through its own matrix, and still turns the wheel and the lighthouse beam', () => {
+    const props = new PropsView(W);
+    const priv = props as unknown as { ferris: { wheel: THREE.Group } | null; lighthouseBeam: THREE.Object3D | null };
+    const moving = new Set<THREE.Object3D>();
+    priv.ferris?.wheel.traverse((o) => moving.add(o));
+    if (priv.lighthouseBeam) moving.add(priv.lighthouseBeam);
+    expect(moving.size).toBeGreaterThan(2);
+    let frozen = 0;
+    props.group.traverse((o) => {
+      if (o === props.group) return;
+      expect(o.matrixAutoUpdate, `${o.name || o.type}`).toBe(moving.has(o));
+      if (!moving.has(o)) frozen++;
+    });
+    expect(frozen).toBeGreaterThan(500);
+    // Frozen where it was put: a prop's world matrix after a frame's walk is what its own matrix says.
+    const wheel = priv.ferris!.wheel;
+    props.update(5, 1, 5);
+    props.group.updateMatrixWorld(true);
+    const before = wheel.matrixWorld.clone();
+    props.update(50, 1, 50);
+    props.group.updateMatrixWorld(true);
+    expect(wheel.matrixWorld.equals(before)).toBe(false);
+    const mesh = props.group.children.find((o) => o instanceof THREE.InstancedMesh)!;
+    expect(mesh.matrixWorld.equals(mesh.matrix)).toBe(true);
+  });
+});
+
+describe('roof props', () => {
+  it('stand on roofs, not on a landmark tower\'s crown: nothing of the layout\'s units, tanks and antennas on its roof', () => {
+    const towers = landmarkTowers(W.layout);
+    expect(towers.length).toBe(4);
+    const props = new PropsView(W);
+    const m = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    let onRoofs = 0;
+    for (const lm of towers) {
+      const b = W.layout.buildings.find((o) => o.id === lm.id)!;
+      props.group.traverse((o) => {
+        if (!(o instanceof THREE.InstancedMesh)) return;
+        for (let i = 0; i < o.count; i++) {
+          o.getMatrixAt(i, m);
+          p.setFromMatrixPosition(m);
+          if (p.x > b.rect.minX && p.x < b.rect.maxX && p.z > b.rect.minZ && p.z < b.rect.maxZ && p.y > b.height - 1) onRoofs++;
+        }
+      });
+    }
+    expect(onRoofs).toBe(0);
+    // The layout does give them some (tower 307 has an antenna and a unit), so this asks something.
+    expect(towers.reduce((n, t) => n + W.layout.buildings.find((o) => o.id === t.id)!.roofProps.length, 0)).toBeGreaterThan(0);
+    // Other towers keep theirs.
+    const others = W.layout.buildings.filter((b) => !towers.some((t) => t.id === b.id) && b.roofProps.length > 0);
+    expect(others.length).toBeGreaterThan(50);
+  });
+});
+
+describe('the luminaire seen from above', () => {
+  /** The head's height at (x, z) seen from straight above, or -Infinity where there is no head. */
+  const topAt = (g: THREE.BufferGeometry, x: number, z: number): number => {
+    const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    mesh.updateMatrixWorld();
+    const hit = new THREE.Raycaster(new THREE.Vector3(x, 20, z), new THREE.Vector3(0, -1, 0), 0, 40).intersectObject(mesh)[0];
+    return hit ? hit.point.y : -Infinity;
+  };
+
+  it('the head, near and far, covers the whole lens from above: every point of its 0.26 by 0.56 m is under the housing', () => {
+    const lens = lampLensGeometry(LAMP_HEAD);
+    lens.computeBoundingBox();
+    const lb = lens.boundingBox!;
+    for (const [name, head] of [['near', lampHeadGeometry(LAMP_HEAD)], ['far', lampHeadGeometry(LAMP_HEAD, true)]] as const) {
+      const bad: string[] = [];
+      for (let i = 0; i <= 8; i++) {
+        for (let j = 0; j <= 8; j++) {
+          const x = lb.min.x + ((lb.max.x - lb.min.x) * i) / 8;
+          const z = lb.min.z + ((lb.max.z - lb.min.z) * j) / 8;
+          // Inside the footprint by a millimetre, so the rim's own edge is not asked.
+          const h = topAt(head, x * 0.995, z - (z - (lb.min.z + lb.max.z) / 2) * 0.005);
+          if (!(h > lb.max.y + 0.01)) bad.push(`(${x.toFixed(2)}, ${z.toFixed(2)})`);
+        }
+      }
+      expect(bad, `${name} head over the lens`).toEqual([]);
+      // The probe sees past the housing too, so a miss means something.
+      expect(topAt(head, lb.max.x + 0.3, LAMP_HEAD.reach), `${name} beside the head`).toBe(-Infinity);
+    }
   });
 });
 
@@ -787,6 +1129,22 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     }
   });
 
+  it('every closed or tubular part of the lamp and the bench faces outward, the arms, the brace and the bench legs among them', () => {
+    // Each part alone (the parts overlap one another where they join, which would upset the count of a whole model).
+    for (const [name, g] of Object.entries({ lampPole: lampPoleGeometry(LAMP_HEAD), lampPoleFar: lampPoleGeometry(LAMP_HEAD, true), bench: benchGeometry() })) {
+      const parts = g.userData.parts as string[];
+      const tris = g.userData.partTriangles as number[];
+      const pos = g.getAttribute('position');
+      let start = 0;
+      parts.forEach((part, k) => {
+        const own = new THREE.BufferGeometry();
+        own.setAttribute('position', new THREE.BufferAttribute(pos.array.slice(start * 9, (start + tris[k]!) * 9), 3));
+        start += tris[k]!;
+        expect(outwardShare(own), `${name} ${part} #${k}`).toBe(1);
+      });
+    }
+  });
+
   it('the bench seat is where it was: the top of its slats at 0.4625 m, from z -0.205 to 0.145', () => {
     expect(BENCH_SEAT).toEqual({ top: 0.4625, front: 0.145, back: -0.205 });
     const g = benchGeometry();
@@ -801,36 +1159,143 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     }
     expect(top).toBeCloseTo(BENCH_SEAT.top, 4);
     expect(front).toBeCloseTo(BENCH_SEAT.front, 2);
-    expect(back).toBeGreaterThanOrEqual(BENCH_SEAT.back - 0.05);
+    expect(back).toBeCloseTo(BENCH_SEAT.back, 2);
   });
 
-  it('a tree or lamp batch draws its far model, the same batch, once every instance is more than LOD_FAR m away', () => {
+  it('the picket fences of the yards draw a 68-triangle run past the distance level instead of the near one\'s 172, in the same batches', () => {
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE);
+    const fences: THREE.InstancedMesh[] = [];
+    props.group.traverse((o) => { if (o instanceof THREE.InstancedMesh && o.userData.dressing === 'fence') fences.push(o); });
+    expect(fences.length).toBeGreaterThan(5);
+    const near = fences[0]!.geometry;
+    expect(triangles(near)).toBe(172);
+    expect(triangles(fenceFarGeometry())).toBe(68);
+    const before = fences.map((m) => m.geometry);
+    const draws = () => { let n = 0; props.group.traverse((o) => { if (o instanceof THREE.Mesh) n++; }); return n; };
+    const n = draws();
+    props.cull(1e6, 1e6, Infinity, Infinity);
+    for (const m of fences) {
+      expect(triangles(m.geometry), 'far fence').toBe(68);
+      expect(Object.keys(m.geometry.attributes).sort()).toEqual(Object.keys(near.attributes).sort());
+      expect(m.geometry.boundingSphere!.radius).toBe(near.boundingSphere!.radius);
+    }
+    // Standing at one: back to the near run, the batch's own geometry.
+    const c = fences[0]!.boundingSphere!.center.clone().applyMatrix4(fences[0]!.matrixWorld);
+    props.cull(c.x, c.z, Infinity, Infinity);
+    expect(fences[0]!.geometry).toBe(before[0]);
+    expect(draws()).toBe(n);
+    // The far run's normals are finite and of unit length, as every model's.
+    const nrm = fenceFarGeometry().getAttribute('normal');
+    for (let i = 0; i < nrm.count; i++) expect(Math.abs(Math.hypot(nrm.getX(i), nrm.getY(i), nrm.getZ(i)) - 1)).toBeLessThan(1e-3);
+  });
+
+  it('a tree or lamp batch draws its far model, the same batch, once every instance is more than LOD_FAR m away, and its near one again inside LOD_NEAR', () => {
+    expect(LOD_NEAR).toBeLessThan(LOD_FAR);
     const props = new PropsView(W, HARDWARE_CHUNK_SIZE);
     const count = () => { let n = 0; props.group.traverse((o) => { if (o instanceof THREE.Mesh) n++; }); return n; };
     const before = count();
-    for (const kind of ['tree', 'lamp'] as const) {
-      const i = W.layout.props.findIndex((p) => p.kind === kind);
-      const p = W.layout.props[i]!;
-      props.cull(p.x, p.z, Infinity, Infinity);
-      expect(props.drawnFar(i), `${kind} near`).toBe(false);
-      props.cull(p.x + 5000, p.z + 5000, Infinity, Infinity);
-      expect(props.drawnFar(i), `${kind} far`).toBe(true);
-      props.cull(p.x + LOD_FAR - 1, p.z, Infinity, Infinity);
-      expect(props.drawnFar(i), `${kind} inside ${LOD_FAR} m`).toBe(false);
+    const tree = W.layout.props.findIndex((p) => p.kind === 'tree');
+    const bush = W.layout.props.findIndex((p) => p.kind === 'bush');
+    const lamp = W.layout.props.findIndex((p) => p.kind === 'lamp');
+    // Every part is asked on its own: a tree's trunk and crown are two batches, and a lamp's pole and head two more.
+    const parts: Array<[string, number, 'far' | 'near' | undefined]> = [['tree trunk', tree, 'far'], ['tree crown', tree, 'near'], ['shrub', bush, 'near'], ['lamp', lamp, undefined]];
+    for (const [name, i, part] of parts) {
+      const box = props.lodBox(i, part)!;
+      expect(box, name).toBeTruthy();
+      // The camera stands `d` m east of the batch's box, level with it, so d is the distance the level measures.
+      const stand = (d: number, zoom = 1) => props.cull(box[2] + d, (box[1] + box[3]) / 2, Infinity, Infinity, zoom);
+      const far = () => props.drawnFar(i, part);
+      stand(0);
+      expect(far(), `${name} inside`).toBe(false);
+      stand(LOD_FAR - 1);
+      expect(far(), `${name} at ${LOD_FAR - 1} m`).toBe(false);
+      stand(LOD_FAR + 1);
+      expect(far(), `${name} at ${LOD_FAR + 1} m`).toBe(true);
+      // Back through the band: it holds what it draws until the camera is inside LOD_NEAR.
+      for (const d of [LOD_FAR - 1, 60, LOD_NEAR + 1]) {
+        stand(d);
+        expect(far(), `${name} at ${d} m coming in`).toBe(true);
+      }
+      stand(LOD_NEAR - 1);
+      expect(far(), `${name} at ${LOD_NEAR - 1} m`).toBe(false);
+      for (const d of [LOD_NEAR + 1, 60, LOD_FAR - 1]) {
+        stand(d);
+        expect(far(), `${name} at ${d} m going out`).toBe(false);
+      }
+      stand(5000);
+      expect(far(), `${name} far away`).toBe(true);
+      // A narrower field of view counts the distance shorter: 80 m through an 8x scope is 10 m.
+      stand(80, 8);
+      expect(far(), `${name} at 80 m through 8x`).toBe(false);
+      stand(80, 1.1);
+      expect(far(), `${name} at 80 m through 1.1x`).toBe(true);
+      stand(0);
+    }
+    // A camera shaking about the edge flips nothing: 3 m either side of LOD_FAR, 400 frames, one switch at most per batch.
+    {
+      const box = props.lodBox(tree, 'far')!;
+      const meshes: THREE.Mesh[] = [];
+      props.group.traverse((o) => { if (o instanceof THREE.Mesh && o.userData.propIndices) meshes.push(o); });
+      props.cull((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, Infinity, Infinity);
+      const last = new Map<THREE.Mesh, THREE.BufferGeometry>();
+      const per = new Map<THREE.Mesh, number>();
+      let switches = 0;
+      for (let f = 0; f < 400; f++) {
+        props.cull(box[2] + LOD_FAR + 3 * Math.sin(f * 1.7), (box[1] + box[3]) / 2, Infinity, Infinity);
+        for (const m of meshes) {
+          if (last.has(m) && last.get(m) !== m.geometry) {
+            switches++;
+            per.set(m, (per.get(m) ?? 0) + 1);
+          }
+          last.set(m, m.geometry);
+        }
+      }
+      expect(switches).toBeGreaterThan(0);
+      // Without the band the batches at the edge flip every other frame (hundreds of switches); with it each flips at most once, when the camera first crosses LOD_FAR.
+      expect(Math.max(0, ...per.values())).toBeLessThanOrEqual(1);
+      expect(switches).toBeLessThan(20);
     }
     expect(count()).toBe(before);
-    // Below High every trunk draws its far model, near ones too; the lamps and the leaves keep the distance rule.
-    const tree = W.layout.props.findIndex((p) => p.kind === 'tree');
-    const lamp = W.layout.props.findIndex((p) => p.kind === 'lamp');
-    const at = (i: number) => props.cull(W.layout.props[i]!.x, W.layout.props[i]!.z, Infinity, Infinity);
-    props.setDetail(false);
-    at(tree);
-    expect(props.drawnFar(tree), 'tree below High').toBe(true);
-    at(lamp);
-    expect(props.drawnFar(lamp), 'lamp below High').toBe(false);
+    // A far model with an instanced attribute is refused (each cell would read the first cell's values).
+    const bad = new THREE.BufferGeometry();
+    bad.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    bad.setAttribute('aClip', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+    const make = (props as unknown as { makeInstanced: (g: THREE.BufferGeometry, m: THREE.Material, p: number[], f: (p: Prop, m: THREE.Matrix4) => void, o: { far: THREE.BufferGeometry }) => unknown }).makeInstanced.bind(props);
+    expect(() => make(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), [tree], () => {}, { far: bad })).toThrow(/far model.*instanced attributes/);
+    // A far model draws with the near model's attributes (the shader reads the same ones) and carries no instanced
+    // attribute of its own: a batch split into cells gives each cell its own copy of the near geometry's, not of the far.
+    const near = new Map<THREE.Mesh, THREE.BufferGeometry>();
+    props.group.traverse((o) => { if (o instanceof THREE.Mesh) near.set(o, o.geometry); });
+    props.cull(1e6, 1e6, Infinity, Infinity);
+    let swapped = 0;
+    for (const [m, g] of near) {
+      if (m.geometry === g) continue;
+      swapped++;
+      expect(Object.keys(m.geometry.attributes).sort(), m.name).toEqual(Object.keys(g.attributes).sort());
+      for (const [k, a] of Object.entries(g.attributes)) {
+        const f = m.geometry.getAttribute(k);
+        expect([f.itemSize, f.normalized, f instanceof THREE.InstancedBufferAttribute], `${m.name} ${k}`).toEqual([a.itemSize, a.normalized, a instanceof THREE.InstancedBufferAttribute]);
+      }
+      expect(Object.values(m.geometry.attributes).some((a) => a instanceof THREE.InstancedBufferAttribute), `${m.name} far model`).toBe(false);
+      expect(m.geometry.boundingSphere?.radius, `${m.name} bounds`).toBe(g.boundingSphere?.radius);
+    }
+    expect(swapped).toBeGreaterThan(0);
+    props.cull(0, 0, Infinity, Infinity);
+    // Below High every trunk draws its far model, near ones too; the leaves draw their near model, far crowns too (the
+    // fewer cards were paid for by the coverage boost, High's alone); the lamps keep the distance rule.
+    const at = (i: number, d = 0) => props.cull(W.layout.props[i]!.x + d, W.layout.props[i]!.z + d, Infinity, Infinity);
+    for (const [high, far] of [[false, 5000], [false, 0], [true, 5000], [true, 0]] as const) {
+      props.setDetail(high);
+      for (const i of [tree, bush]) {
+        at(i, far);
+        const what = `${high ? 'High' : 'below High'}, ${far} m`;
+        expect(props.drawnFar(i, CROWNS_BELOW_HIGH), `${W.layout.props[i]!.kind} leaves ${what}`).toBe(high ? far > 0 : CROWNS_BELOW_HIGH === 'far');
+        expect(props.drawnFar(i, 'far'), `${W.layout.props[i]!.kind} trunk ${what}`).toBe(i === tree && (!high || far > 0));
+      }
+      at(lamp, far);
+      expect(props.drawnFar(lamp), `lamp ${high ? 'High' : 'below High'}, ${far} m`).toBe(far > 0);
+    }
     props.setDetail(true);
-    at(tree);
-    expect(props.drawnFar(tree), 'tree on High').toBe(false);
     expect(count()).toBe(before);
     // The far models are cheaper, the canopy's its first cards.
     expect(triangles(treeTrunkFarGeometry())).toBeLessThan(triangles(treeTrunkGeometry()) / 3);

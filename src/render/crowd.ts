@@ -86,7 +86,9 @@ const KICK_BACK = 0.05;
  */
 export const LENS_FADE_GONE = 0.45;
 /** How much lighter cloth and skin are drawn at a grazing angle (fadeNearLens). */
-const NAP = 0.14;
+// A stronger cloth nap keeps the player's jacket and trousers readable when the camera faces away
+// from the key light. It is still a grazing-angle lift, so lit fronts retain their original colour.
+const NAP = 0.34;
 export const LENS_FADE_FULL = 0.9;
 
 /**
@@ -527,10 +529,14 @@ export class CrowdView {
             fadeNearLens(shader);
             if (shaped) shapeByInstance(shader);
             if (paint) paintShader(shader, paint.glsl, paint.masked);
+            crowdRim(shader);
           }
-        : fadeNearLens;
+        : (shader) => {
+            fadeNearLens(shader);
+            crowdRim(shader);
+          };
       // Three keys a program on the text of onBeforeCompile, which is one closure for every painted part.
-      if (paint) m.customProgramCacheKey = () => `crowd-paint:${paint.name}:${shaped}`;
+      m.customProgramCacheKey = () => paint ? `crowd-paint:${paint.name}:${shaped}:${CROWD_RIM_PROGRAM}` : CROWD_RIM_PROGRAM;
       if (paint?.name === 'hand') {
         m.side = THREE.DoubleSide;
         const base = m.onBeforeCompile;
@@ -1619,4 +1625,22 @@ export class CrowdView {
     const kick = this.kickOf(c);
     this.put(this.weaponPart(gun), this.weaponMatrix(w, kick * gunKick(gun), pts.grip, KICK_BACK * kick), 0xffffff);
   }
+}
+const CROWD_RIM_PROGRAM = 'gta7-crowd-rim-v1';
+
+function crowdRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <output_fragment>',
+    `{
+  float gta7CrowdFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+  float gta7CrowdRim = pow( 1.0 - clamp( gta7CrowdFacing, 0.0, 1.0 ), 2.2 );
+  float gta7CrowdTop = smoothstep( -0.25, 0.65, vNormal.y );
+  // Keep the graphic silhouette present in wet night streets even when a character's back
+  // receives almost no direct key light. The lift stays cool and small, while the edge still
+  // carries the stronger blue rim.
+  outgoingLight += vec3( 0.065, 0.12, 0.23 ) * ( 0.72 + 0.28 * gta7CrowdTop )
+    + vec3( 0.16, 0.38, 0.78 ) * gta7CrowdRim;
+}
+#include <output_fragment>`,
+  );
 }

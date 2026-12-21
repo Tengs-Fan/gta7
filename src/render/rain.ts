@@ -58,7 +58,8 @@ void main() {
   float d = length( toCam );
   vec3 side = cross( dir, toCam );
   side /= max( length( side ), 0.0001 );
-  float w = max( ${STREAK_WIDTH}, d * uPx * 0.75 );
+  float widthJitter = mix( 0.72, 1.28, fract( aSeed.w * 19.31 + aSeed.x * 7.17 ) );
+  float w = max( ${STREAK_WIDTH} * widthJitter, d * uPx * 0.75 );
   q += side * position.x * w;
   float hd = length( p.xz - uCam.xz );
   float top = base.y + BOX.y;
@@ -66,7 +67,9 @@ void main() {
     * ( 1.0 - smoothstep( 15.0, ${(RAIN_BOX.x / 2 - 0.5).toFixed(1)}, hd ) )
     * smoothstep( 0.6, 2.0, d )
     * smoothstep( 0.0, 3.0, p.y - base.y ) * smoothstep( 0.0, 3.0, top - p.y )
-    * ( 0.55 + 0.45 * uRain );
+    * ( 1.0 + 0.35 * ( 1.0 - smoothstep( 5.0, 16.0, d ) ) )
+    * ( 0.55 + 0.45 * uRain )
+    * mix( 0.62, 1.24, fract( aSeed.x * 13.17 + aSeed.z * 5.91 ) );
   vec4 mvPosition = viewMatrix * vec4( q, 1.0 );
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -78,7 +81,7 @@ varying vec2 vUv;
 varying float vAlpha;
 #include <fog_pars_fragment>
 void main() {
-  float a = vAlpha * ( 1.0 - abs( vUv.x ) ) * sin( 3.14159265 * vUv.y ) * 0.55;
+  float a = vAlpha * ( 1.0 - abs( vUv.x ) ) * sin( 3.14159265 * vUv.y ) * 0.72;
 #ifdef USE_FOG
   #ifdef FOG_EXP2
     a *= exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
