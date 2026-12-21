@@ -690,6 +690,8 @@ body {
  */
 .big.info .t {
   white-space: normal;
+  /* Lines of like length, not one word left over. */
+  text-wrap: balance;
 }
 
 .big.show {
