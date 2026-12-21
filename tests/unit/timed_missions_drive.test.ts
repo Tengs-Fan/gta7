@@ -110,8 +110,13 @@ describe('a mission against the clock leaves room on the fuller streets', () => 
       const abreast = { x: end.lane.sx + end.lane.dx * end.s, z: end.lane.sz + end.lane.dz * end.s, heading: end.lane.heading };
       const drive = driver(sim, car, () => abreast, 9);
       const near = () => Math.hypot(car.pos.x - abreast.x, car.pos.z - abreast.z) < 10;
-      for (let t = 0; t < allowed + 30 && !near() && sim.missions.active; t += DT) step(sim, DT, drive(DT));
-      const left = sim.missions.active?.timer ? sim.missions.active.timer.endsAt - sim.time : -1;
+      // What the clock had left when it was last seen running: slowed down within sight of the buyer, it has stopped.
+      let left = -1;
+      for (let t = 0; t < allowed + 30 && !near() && sim.missions.active; t += DT) {
+        step(sim, DT, drive(DT));
+        const running = sim.missions.active?.timer;
+        if (running) left = running.endsAt - sim.time;
+      }
       rows.push(`seed ${seed}: clock ${allowed.toFixed(0)} s, abreast of the buyer with ${left.toFixed(1)} s left${near() ? '' : ` (NOT THERE: ${Math.hypot(car.pos.x - abreast.x, car.pos.z - abreast.z).toFixed(0)} m off, mission ${sim.missions.active?.objectiveText ?? 'over'}, car ${car.health.toFixed(0)}, in car ${sim.player.vehicle === car})`}`);
       spare.push(near() ? left : -1);
     }
