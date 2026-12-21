@@ -190,7 +190,6 @@ float fadeBayer4( vec2 frag ) {
       )
       .replace('#include <alphatest_fragment>', `${FOLIAGE_COVERAGE}\n#include <alphatest_fragment>`);
     shader.uniforms.uFoliageCoverage = foliageCoverage;
-    foliageRim(shader);
   };
 }
 
@@ -211,20 +210,6 @@ export const FOLIAGE_COVERAGE = /* glsl */ `
   diffuseColor.a *= 1.0 + uFoliageCoverage * coverageLod;
 }
 #endif`;
-
-function foliageRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
-  shader.fragmentShader = shader.fragmentShader.replace(
-    '#include <output_fragment>',
-    `{
-  float gta7LeafFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
-  float gta7LeafRim = pow( 1.0 - clamp( gta7LeafFacing, 0.0, 1.0 ), 2.2 );
-  // Give broadleaf canopies a small green fill before the grazing-angle rim. This keeps street
-  // trees legible against dark storefronts without turning the alpha-tested leaves into emissive blobs.
-  outgoingLight += vec3( 0.012, 0.024, 0.014 ) + vec3( 0.018, 0.045, 0.028 ) * gta7LeafRim;
-}
-#include <output_fragment>`,
-  );
-}
 
 /** The wind every foliage material shares (wind.ts), and where one material's foliage hangs from. */
 export interface WindUniforms {
