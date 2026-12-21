@@ -197,6 +197,9 @@ export const TYRE_SIDEWALL = 0.034;
 export const TYRE_LETTERING = 0.16;
 
 /** Adds a tyre with round shoulders, circumferential grooves and a lettered sidewall, keeping the contact radius. */
+/** The tyre closes its wheel with a disc this far out each side of the middle (m): a rim shows only what stands past it. */
+export const TYRE_CAP = 0.114;
+
 export function tireGeometry(radius: number): THREE.BufferGeometry {
   const T = TYRE_TREAD;
   const S = TYRE_SIDEWALL;
@@ -205,7 +208,7 @@ export function tireGeometry(radius: number): THREE.BufferGeometry {
   const wall = (sign: number): Array<[number, number, number]> => {
     const z = (h: number): number => sign * h;
     return [
-      [radius * 0.63, z(0.114), S], [radius * 0.7, z(0.121), S],
+      [radius * 0.63, z(TYRE_CAP), S], [radius * 0.7, z(0.121), S],
       [radius * 0.74, z(0.124), S], [radius * 0.74, z(0.1255), Lt], [radius * 0.8, z(0.1285), Lt], [radius * 0.8, z(0.127), S],
       [radius * 0.84, z(0.13), S], [radius * 0.95, z(0.12), S],
     ];
@@ -215,7 +218,7 @@ export function tireGeometry(radius: number): THREE.BufferGeometry {
     [radius, -0.048, T], [radius, -0.006, T], [radius * 0.985, 0, T], [radius, 0.006, T],
     [radius, 0.048, T], [radius * 0.985, 0.053, T], [radius * 0.985, 0.06, T], [radius, 0.065, T], [radius, 0.09, T],
   ];
-  const section: Array<[number, number, number]> = [[0, -0.114, S], ...wall(-1), ...tread, ...wall(1).reverse(), [0, 0.114, S]];
+  const section: Array<[number, number, number]> = [[0, -TYRE_CAP, S], ...wall(-1), ...tread, ...wall(1).reverse(), [0, TYRE_CAP, S]];
   const g = new THREE.LatheGeometry(section.map(([r, h]) => new THREE.Vector2(r, h)), 28);
   const n = g.getAttribute('position').count;
   const colors = new Float32Array(n * 3);

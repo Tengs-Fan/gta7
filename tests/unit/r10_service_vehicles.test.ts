@@ -24,7 +24,7 @@ vi.hoisted(() => {
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import type { LampGlow } from '../../src/render/lightSprites';
 import { VehiclePartBatches } from '../../src/render/vehicleBatches';
-import { alloyGeometry } from '../../src/render/vehicleDetails';
+import { alloyGeometry, TYRE_CAP } from '../../src/render/vehicleDetails';
 import { BUS_ROUTES, DUAL_REAR, hasDetail, rimGeometry, rimKindOf, routeOf } from '../../src/render/vehicleService';
 import { cabinLayout, LAMP_LENS, setVehicleDetail, VehicleView } from '../../src/render/vehicleView';
 import { Vehicle } from '../../src/sim/entities';
@@ -185,6 +185,24 @@ describe('High: the working vehicles\' near detail', () => {
       w.drawParts(new VehiclePartBatches());
       expect(bent(), `${kind} on Medium`).toBe(true);
       setVehicleDetail(true);
+    }
+  });
+
+  it('shows every rim\'s face past the tyre\'s disc (behind it the tyre hid it: a black disc in a ring)', () => {
+    const ray = new THREE.Raycaster();
+    // (The closed faces; the alloys are openwork, dark between their spokes.)
+    for (const kind of KINDS.filter((k) => ['steel', 'hubcap', 'mag', 'tractor'].includes(rimKindOf(k)))) {
+      const rim = new THREE.Mesh(rimGeometry(0.4, kind), new THREE.MeshBasicMaterial());
+      let hidden = 0;
+      for (let k = 0; k < 24; k++) {
+        for (const r of [0.04, 0.1, 0.16, 0.22]) {
+          const a = (k / 24) * Math.PI * 2 + 0.03;
+          ray.set(new THREE.Vector3(1, r * Math.cos(a), r * Math.sin(a)), new THREE.Vector3(-1, 0, 0));
+          const hit = ray.intersectObject(rim)[0];
+          if (!hit || hit.point.x <= TYRE_CAP) hidden++;
+        }
+      }
+      expect(hidden, `${kind} (${rimKindOf(kind)})`).toBe(0);
     }
   });
 

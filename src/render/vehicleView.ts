@@ -1787,9 +1787,10 @@ const bodyMats = new Map<string, THREE.MeshPhysicalMaterial>();
  * up to DUST_LOW m over the road and gone by DUST_HIGH, on the paint only (not its dark wheel wells or interior).
  */
 const DUST_LEVELS = [0, 0, 0, 0.45, 0.45, 0.8] as const;
-const DUST_LOW = 0.32;
-const DUST_HIGH = 0.62;
-const DUST = '0.36, 0.31, 0.24';
+const DUST_LOW = 0.2;
+const DUST_HIGH = 0.6;
+/** (Linear. Paler or stronger, a black car's lower half read as beige primer.) */
+const DUST = '0.16, 0.135, 0.105';
 
 /** The dust level of vehicle `id` (0 for most). */
 export function dustOf(id: number): number {
@@ -1810,7 +1811,7 @@ float dust = 0.0;
 #ifdef USE_COLOR
 dust = dustAmount * ( 1.0 - smoothstep( ${DUST_LOW.toFixed(2)}, ${DUST_HIGH.toFixed(2)}, vDustY ) ) * step( 0.5, vColor.r );
 #endif
-diffuseColor.rgb = mix( diffuseColor.rgb, vec3( ${DUST} ), dust * 0.75 );`,
+diffuseColor.rgb = mix( diffuseColor.rgb, vec3( ${DUST} ), dust * 0.5 );`,
     )
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.85, dust );')
     .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - 0.85 * dust;\n#endif');

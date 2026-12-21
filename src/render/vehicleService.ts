@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GUN_PORT, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
 import { canvas, toTexture } from './textures/misc';
-import { alloyGeometry } from './vehicleDetails';
+import { alloyGeometry, TYRE_CAP } from './vehicleDetails';
 import { addPanel, type GeoBuilder, type Pt, topAt } from './vehicleGeometry';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -105,6 +105,18 @@ function mergeRim(pieces: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 /**
+ * Presses a rim's dish, modelled from its `deepest` face out to its `lip` (x), into what shows past the tyre's disc:
+ * behind TYRE_CAP the tyre hides it, and the whole wheel read as a black disc in a ring.
+ */
+function proud(g: THREE.BufferGeometry, deepest: number, lip: number): THREE.BufferGeometry {
+  const s = (lip - TYRE_CAP - 0.001) / (lip - deepest);
+  g.translate(-lip, 0, 0).scale(s, 1, 1).translate(lip, 0, 0);
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+/**
  * A painted steel wheel `radius` across its tyre: a rolled lip, a disc dished in to a flat hub plate with ventilation
  * holes round it, eight lug nuts on the plate and the hub's boss in the middle. Deep enough that a dual's outer wheel
  * reads as one. (No more triangles than the alloy it replaces: 720 against 768.)
@@ -118,7 +130,7 @@ function steelGeometry(radius: number): THREE.BufferGeometry {
   const slope = Math.atan2(0.07 - 0.058, R * 0.28);
   pieces.push(...ring(() => tone(new THREE.CircleGeometry(R * 0.085, 6).scale(1, 1.35, 1).rotateY(Math.PI / 2).rotateZ(-slope).translate(0.0665, R * 0.64, 0), 0.06), 8, Math.PI / 8));
   pieces.push(...ring(() => tone(nut(0.058, R * 0.4), 0.95), 8));
-  return mergeRim(pieces);
+  return proud(mergeRim(pieces), 0.058, 0.128);
 }
 
 /** A full hubcap over a black steel wheel: domed, with ten dark vents round it and a badge in the middle (532 triangles). */
@@ -130,7 +142,7 @@ function hubcapGeometry(radius: number): THREE.BufferGeometry {
   pieces.push(tone(rimLathe([[R * 0.97, 0.115], [R * 0.93, 0.124], [R * 0.84, 0.121], [R * 0.6, 0.113], [R * 0.36, 0.117], [R * 0.2, 0.124], [0, 0.127]], 20), 0.92));
   pieces.push(...ring(() => tone(new THREE.BoxGeometry(0.006, R * 0.22, R * 0.07).translate(0.1185, R * 0.71, 0), 0.08), 10));
   pieces.push(tone(new THREE.CircleGeometry(R * 0.13, 12).rotateY(Math.PI / 2).translate(0.1275, 0, 0), 0.35));
-  return mergeRim(pieces);
+  return proud(mergeRim(pieces), 0.113, 0.128);
 }
 
 /**
@@ -182,7 +194,7 @@ function magGeometry(radius: number): THREE.BufferGeometry {
   pieces.push(...ring(() => tone(new THREE.BoxGeometry(0.004, R * 0.3, R * 0.2).rotateZ(-slope).translate(0.1025, R * 0.63, 0), 0.04), 5));
   pieces.push(tone(new THREE.CylinderGeometry(R * 0.16, R * 0.2, 0.024, 12).rotateZ(Math.PI / 2).translate(0.122, 0, 0), 1.1));
   pieces.push(...ring(() => tone(nut(0.104, R * 0.3, 0.011), 0.9), 5, Math.PI / 5));
-  return mergeRim(pieces);
+  return proud(mergeRim(pieces), 0.096, 0.142);
 }
 
 /**
@@ -197,7 +209,7 @@ function tractorRimGeometry(radius: number): THREE.BufferGeometry {
   pieces.push(tone(rimLathe([[R, 0.112], [R * 0.95, 0.1], [R * 0.9, 0.05], [R * 0.58, 0.04], [R * 0.3, 0.04], [R * 0.29, 0.056], [R * 0.15, 0.072], [0, 0.072]], 20), ...cream));
   pieces.push(...ring(() => tone(nut(0.04, R * 0.74, 0.016), 0.35), 6, Math.PI / 6));
   pieces.push(...ring(() => tone(nut(0.04, R * 0.21, 0.013), 0.55), 6));
-  return mergeRim(pieces);
+  return proud(mergeRim(pieces), 0.04, 0.133);
 }
 
 /** The rim of a vehicle `kind`, its tyre `radius` across. */
