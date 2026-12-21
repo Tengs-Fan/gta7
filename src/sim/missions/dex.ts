@@ -50,8 +50,9 @@ const BENNY_START = 450;
 /**
  * Once he has seen the player, Benny drives for his life, but like an informant, not a getaway driver: a tenth over the
  * lane limits (a fleeing driver goes at 1.45 times them), slower through corners (DriverAI.cornering, 11 for a fleeing
- * driver), and no faster than 0.88 of what the player's car does. A bot that chases as a player does (tests/unit/loose_lips_bot.ts)
- * catches him in 181 runs of 216; from 300 m off, in a sound car and driven like a getaway driver's, in 150.
+ * driver), and no faster than 0.88 of what the player's car does. A bot that drives, rams and shoots
+ * (tests/unit/loose_lips_bot.ts) catches him in 181 runs of 216 with a stick's steering; from 300 m off, in a sound car
+ * and driven like a getaway driver's, in 150. With its steering put through the keys it is 56 of 72 against 55.
  */
 const BENNY_LANES = 1.1;
 const BENNY_CORNERING = 7;

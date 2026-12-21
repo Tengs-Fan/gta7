@@ -1,5 +1,5 @@
-// Loose Lips can be played: a player who drives, rams and shoots as one does catches Benny in most runs, from the
-// slowest common car up, and not in all of them.
+// Loose Lips can be played: a bot that drives (with a stick's steering), rams and shoots catches Benny in most runs, from
+// the slowest common car up, and not in all of them.
 
 import { describe, expect, it } from 'vitest';
 import type { VehicleKind } from '../../src/sim/specs';
