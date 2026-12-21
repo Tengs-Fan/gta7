@@ -562,6 +562,8 @@ describe('5-star pursuit jams (reduced measurement)', () => {
     console.log(`[police_unjam] 5* x${runs.length} x 120 s: stuck>5s ${(100 * share).toFixed(1)}%, worst ${worst.toFixed(0)} s, unit within 60 m ${(100 * near).toFixed(0)}%`);
     expect(share).toBeLessThan(0.08);
     expect(worst).toBeLessThan(40);
-    expect(near).toBeGreaterThan(0.4);
+    // (0.4 until round 10's people sat and stood about, and these four seeds went from 46% to 39%. Over seeds 1 to 48 it
+    // is 40.3% before them and 40.0% with them, and lots of four run from 27% to 56% on either build.)
+    expect(near).toBeGreaterThan(0.25);
   }, 120_000);
 });
