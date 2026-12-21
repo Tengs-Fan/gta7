@@ -491,10 +491,10 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   const ELBOW = .042;
   const upperArm = limb([
     [-K.upperArm, ELBOW, ELBOW + .002], [-.24, .045, .048, .002], [-.16, .049, .053, .003],
-    [-.06, .054, .0575, .003], [0, .047, .052, .001],
+    [-.06, .054, .0575, .003], [0, .048, .053, .001],
   ], 8, 1, ELBOW, .03);
   const forearm = limb([
-    [-K.forearm - .014, .027, .029, 0, .8], [-K.forearm - .008, .0285, .0305, 0, .9], [-K.forearm, .028, .03], [-.2, .032, .034, -.001], [-.13, .037, .04, -.002],
+    [-K.forearm - .014, .0265, .0285], [-K.forearm - .008, .0278, .0298], [-K.forearm, .028, .03], [-.2, .032, .034, -.001], [-.13, .037, .04, -.002],
     [-.06, .041, .043, -.002], [0, ELBOW, ELBOW + .002],
   ], 8, 1, 0, ELBOW);
   // A sleeve to above the elbow, worn over a bare arm: its hem a shade darker, its top a ball over the arm's, held to the
@@ -697,6 +697,8 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     const n = hem.getAttribute(name);
     for (let i = 0; i < n.count; i++) {
       const h = Math.hypot(n.getX(i), n.getZ(i));
+      // (A pole, closing its first or last ring, faces straight up or down and has no side to turn to.)
+      if (h < 1e-3) continue;
       const ny = n.getY(i) * LIMB_TILT;
       const out = Math.sqrt(1 - ny * ny) / h;
       n.setXYZ(i, n.getX(i) * out, ny, n.getZ(i) * out);
