@@ -64,6 +64,9 @@ const TORSO_F: readonly Ring[] = [
   [.602, .162, .088, -.006], [.630, .096, .07, -.006], [.648, .058, .058, -.004, .66],
 ];
 
+/** How far from the middle the thighs' axes stand under the seat (m). */
+const THIGH_X = .095;
+
 /** Narrows the seat's front to the fly under the hip joints, and its back into the backs of the legs (the hips' positions). */
 function crotch(q: THREE.BufferAttribute): void {
   for (let i = 0; i < q.count; i++) {
@@ -105,6 +108,13 @@ function torsoZ(x: number, y: number, back = false, rings: readonly Ring[] = TOR
   const side = Math.min(1, Math.abs(x) / w) ** (1 / TORSO_ROUND);
   return z + (back ? -1 : 1) * d * Math.sqrt(1 - side * side) ** TORSO_ROUND;
 }
+
+/**
+ * The middle of a backpack 11 cm deep, its front a few millimetres into a man's back (behind the pack, so it never
+ * shows). On a woman's flatter back CrowdView draws it PACK_IN nearer: a strip of the street showed between.
+ */
+const PACK_Z = torsoZ(0, .42, true) - .048;
+export const PACK_IN = .01;
 
 /**
  * A capped elliptical/superelliptical profile, with smooth normals round each ring. A roundness under 1 squares the
@@ -297,13 +307,13 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   // band from 6.8 to 9.4 cm, a few millimetres proud of the cloth (its colour is the shader's: CrowdView clothShader).
   const hips = second(
     profile([
-      [-.1, .03, .1, 0, 1, .06], [-.075, .085, .106, 0, 1, .09], [-.045, .15, .11, 0, 1, .108],
-      [-.01, .182, .112, 0, 1, .124], [.03, .181, .116, 0, 1, .122], [.064, .174, .12],
+      [-.1, .03, .1, 0, 1, .05], [-.075, .085, .106, 0, 1, .068], [-.045, .15, .11, 0, 1, .084],
+      [-.01, .182, .112, 0, 1, .1], [.03, .181, .116, 0, 1, .119], [.064, .174, .12],
       [.068, .177, .125], [.094, .175, .124], [.098, .166, .117],
     ], 12, .84),
     profile([
-      [-.1, .03, .1, 0, 1, .062], [-.075, .09, .106, 0, 1, .096], [-.045, .158, .11, 0, 1, .114],
-      [-.01, .19, .11, 0, 1, .128], [.03, .184, .112, 0, 1, .122], [.064, .168, .114, 0, 1, .116],
+      [-.1, .03, .1, 0, 1, .052], [-.075, .09, .106, 0, 1, .07], [-.045, .158, .11, 0, 1, .087],
+      [-.01, .19, .11, 0, 1, .104], [.03, .184, .112, 0, 1, .121], [.064, .168, .114, 0, 1, .116],
       [.068, .171, .118], [.094, .165, .117], [.098, .157, .11],
     ], 12, .88),
   );
@@ -319,12 +329,24 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     hips.setAttribute('normalB', b.getAttribute('normal'));
   }
   // Under the hip joints the seat's surface turns down to the crotch while the trouser legs it meets face out: lit as
-  // modelled, it is a dark U between bright thighs. Its normals there face out as the legs' do, so the cloth reads as one.
+  // modelled, it is a dark U between bright thighs, a pair of briefs worn over the trousers, and lit as one round it
+  // still broke from the two rounds of the thighs along that U. Its normals there face out from the nearer leg's axis
+  // (THIGH_X either side), as the legs' do, so the cloth reads as one.
   for (const name of ['normal', 'normalB'] as const) {
     const n = hips.getAttribute(name);
     const y = hips.getAttribute('position');
     for (let i = 0; i < n.count; i++) {
-      const k = THREE.MathUtils.smoothstep(y.getY(i), -.1, .03);
+      const k = THREE.MathUtils.smoothstep(y.getY(i), -.02, .07);
+      const w = 1 - THREE.MathUtils.smoothstep(y.getY(i), -.03, .06);
+      const nx = n.getX(i);
+      const flat = Math.hypot(nx, n.getZ(i));
+      if (flat > 1e-6) {
+        const x = y.getX(i);
+        const lx = (x - THREE.MathUtils.clamp(x, -THIGH_X, THIGH_X)) / THIGH_X;
+        const lz = Math.sign(n.getZ(i)) * Math.sqrt(Math.max(.04, 1 - lx * lx));
+        n.setX(i, THREE.MathUtils.lerp(nx / flat, lx, w) * flat);
+        n.setZ(i, THREE.MathUtils.lerp(n.getZ(i) / flat, lz, w) * flat);
+      }
       const h = Math.hypot(n.getX(i), n.getZ(i));
       // The pole under the crotch faces straight down and has no side to turn to, so it keeps its normal: turned, it is
       // a normal of no length, the triangles round it shade as NaN, and High's bloom spreads one such pixel over a
@@ -458,26 +480,28 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     ellipsoid(.12, .012, .102, 0, .274, .129, 0xd0d0d0, 8, 4),
     box(.055, .028, .006, 0, .316, .123, 0xc9c9c9),
   ]);
-  const neck = profile([[.585, .06, .058, 0, .8], [.64, .051, .052], [.69, .047, .048]], 10);
+  const neck = profile([[.585, .06, .058, 0, .8], [.64, .054, .053], [.69, .052, .052]], 10);
   // Arms: the shoulder's ball and the elbow's on the upper arm, the elbow's and the wrist's on the forearm, tapering all
   // the way from the shoulder to the wrist with no swell either side of the elbow (a forearm fuller below the elbow than
   // the elbow read as a break in a hanging arm). The top of the upper arm is a whole ball, held to the shoulder as the
   // arm turns (CrowdView's heldToShoulder): its flat end turned with the arm and stood above the shoulder line like a
-  // robot's joint. Drawn as a sleeve; bare, CrowdView draws them slimmer.
+  // robot's joint. It narrows over the last six centimetres and ends low, under the torso's own slope: as wide at the
+  // joint as below it and level with the shoulder line, the two arms were a pair of square pads with a notch beside
+  // each from the camera behind the player. Drawn as a sleeve; bare, CrowdView draws them slimmer.
   const ELBOW = .042;
   const upperArm = limb([
     [-K.upperArm, ELBOW, ELBOW + .002], [-.24, .045, .048, .002], [-.16, .049, .053, .003],
-    [-.08, .053, .057, .003], [0, .055, .058],
-  ], 8, 1, ELBOW, .042);
+    [-.06, .054, .0575, .003], [0, .047, .052, .001],
+  ], 8, 1, ELBOW, .03);
   const forearm = limb([
-    [-K.forearm, .028, .03], [-.2, .032, .034, -.001], [-.13, .037, .04, -.002],
+    [-K.forearm - .014, .027, .029, 0, .8], [-K.forearm - .008, .0285, .0305, 0, .9], [-K.forearm, .028, .03], [-.2, .032, .034, -.001], [-.13, .037, .04, -.002],
     [-.06, .041, .043, -.002], [0, ELBOW, ELBOW + .002],
-  ], 8, 1, .028, ELBOW);
+  ], 8, 1, 0, ELBOW);
   // A sleeve to above the elbow, worn over a bare arm: its hem a shade darker, its top a ball over the arm's, held to the
   // shoulder with it.
   const sleeve = limb([
-    [-.135, .06, .064, .003, .7], [-.118, .061, .066, .003], [-.06, .06, .065, .003], [0, .058, .061, .002],
-  ], 8, 1, 0, .047);
+    [-.135, .06, .064, .003, .7], [-.118, .061, .066, .003], [-.05, .06, .065, .003], [0, .052, .057, .002],
+  ], 8, 1, 0, .034);
   // The hand hangs with its palm to the thigh: thin across the body, broad fore and aft, the thumb in front.
   // The left hand, its palm to the body (-x): the fingers a row curled towards the palm below the knuckles (the grooves
   // between them are painted: characterPaint's HAND), the thumb on its own in front. Built along y with the curl as a
@@ -486,7 +510,7 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   // gripping): the fingers rolled into the palm round a bar across it below the knuckles, the thumb laid over them.
   const palm = (): THREE.BufferGeometry => limb([
     [-.072, .033, .009, .016], [-.056, .037, .011, .008], [-.035, .04, .014, .002], [-.018, .04, .017, .001],
-    [.02, .036, .019, 0], [.05, .029, .02, 0],
+    [.02, .034, .019, 0], [.034, .025, .018, 0], [.054, .024, .019, 0],
   ], 6, .85, .008, 0);
   const thumb = (): THREE.BufferGeometry => paint(limb([[-.045, .0085, .0095], [0, .012, .013]], 4, 1, .008, 0), 0xf2e7dd);
   const hand = second(
@@ -600,7 +624,9 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
       for (let k = 0; k < n; k++) {
         const a0 = (i - 1) * n + k;
         const a1 = (i - 1) * n + (k + 1) % n;
-        idx.push(a0, a0 + n, a1, a1, a0 + n, a1 + n);
+        // (Facing out of the band: turned the other way the fold and its points were culled, and the inside of the band
+        // stood round the neck in their place.)
+        idx.push(a0, a1, a0 + n, a1, a1 + n, a0 + n);
       }
     }
     const make = (rings: readonly Ring[], round: number, sx: number, sz: number): THREE.BufferGeometry => {
@@ -661,10 +687,21 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   // each, clear of the torso and the hips.
   const pack = (y0: number, y1: number, w: number, d: number, x: number, z: number): THREE.BufferGeometry =>
     profile([[y0, w * .8, d * .8, z], [y0 + .015, w, d, z], [y1 - .015, w, d, z], [y1, w * .8, d * .8, z]], 10, 3).translate(x, 0, 0);
-  const bag = second(pack(.27, .55, .125, .055, 0, torsoZ(0, .42, true) - .06), pack(-.02, .17, .04, .11, .23, .02));
+  const bag = second(pack(.27, .55, .125, .055, 0, PACK_Z), pack(-.02, .17, .04, .11, .23, .02));
   const parts = { torso, hips, head, face, hair, hairSweep, hat, neck, upperArm, forearm, hand, thigh, shin, shoe, badge, glasses, sleeve, shortLeg, hairLong, hairTail, hairFull, collar, hem, hood, skirt, bag };
   // Smooth parts only: the boxes on a shoe, a badge, a cap and a pair of glasses keep their edges.
   for (const name of SMOOTH) weldNormals(parts[name]);
+  // An untucked hem widens over the belt, and lit as that slope it was a pale band round the waist, a piece of its own:
+  // its normals keep a quarter of their tilt, so the top's shade runs on down it.
+  for (const name of ['normal', 'normalB'] as const) {
+    const n = hem.getAttribute(name);
+    for (let i = 0; i < n.count; i++) {
+      const h = Math.hypot(n.getX(i), n.getZ(i));
+      const ny = n.getY(i) * LIMB_TILT;
+      const out = Math.sqrt(1 - ny * ny) / h;
+      n.setXYZ(i, n.getX(i) * out, ny, n.getZ(i) * out);
+    }
+  }
   // A limb is lit as the round it is, not as the slope of its taper: two limbs' balls meet at a knee or an elbow, one
   // facing down and the other up, and a thigh narrowing to the knee faced down while the calf under it faced up, so a
   // trouser leg was a shade darker above the knee than below it and the joint showed as a seam. Their normals keep a
@@ -790,7 +827,7 @@ export function farFigure(): THREE.BufferGeometry {
   // Long hair, on whoever wears it (or a full head of it).
   add(cut([[-.075, .094, .058, -.056, .85], [.06, .124, .082, -.04], [.225, .118, .103, -.018], [.27, .094, .093, -.012]], 5, .9), null, B.head, () => S.hair, FAR_SHOW.hair);
   // A backpack, a bag at the left hip and a skirt, on whoever wears them.
-  add(cut([[.28, .125, .055, torsoZ(0, .42, true) - .06], [.54, .125, .055, torsoZ(0, .42, true) - .06]], 4, 1), null, B.torso, () => S.bag, FAR_SHOW.backpack);
+  add(cut([[.28, .125, .055, PACK_Z], [.54, .125, .055, PACK_Z]], 4, 1), null, B.torso, () => S.bag, FAR_SHOW.backpack);
   add(cut([[0, .04, .11, .02], [.16, .04, .11, .02]], 4, 1).translate(.23, 0, 0), null, B.torso, () => S.bag, FAR_SHOW.bag);
   {
     const skirt = profile([[-.3, .215, .2, 0, .75], [.03, .189, .13], [.1, .152, .111]], 8, .88, true);

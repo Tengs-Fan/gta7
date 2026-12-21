@@ -15,7 +15,7 @@ import {
 } from '../sim/pose';
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import type { QualityTier } from './quality';
-import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, SKIRT, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
+import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, PACK_IN, SKIRT, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
 import { PAINT, paintShader } from './characterPaint';
 import {
   carry, clearance, copyFoot, drawn, gait, holdFoot, overGround, settle, makeFoothold, makeGaitOut, makeTwoBone, onHold, pivot, plant, restep, seedStride, soleLow, solveLeg, solveTwoBone, stride,
@@ -353,7 +353,7 @@ function characterDepthMaterial(shaped = false, held: readonly [number, number] 
 }
 
 /**
- * The far figure (characterGeometry's farFigure): someone less than FAR_PIXELS tall on screen is drawn as it, 824
+ * The far figure (characterGeometry's farFigure): someone less than FAR_PIXELS tall on screen is drawn as it, 888
  * triangles in one batch for the whole crowd and its shadow, in place of his 3,400 or more in twenty-odd. At 60 pixels
  * a pixel is three centimetres of him, finer than any seam, button or face the near figure has: on High at 1600 x 900
  * (a 900-pixel drawing buffer, the foot camera's 68-degree lens) that is 20 m off, where a busy street has nine in ten
@@ -378,12 +378,12 @@ const POSE_MARGIN = 1.3;
 const SHADOW_REACH = 25;
 /** A beard's share of the far figure's jaw in the hair's colour, by the beard (characterPaint's FACE: none, stubble, a moustache, a short beard, a goatee). */
 const BEARD_SHARE = [0, 0.33, 0.15, 0.85, 0.45];
-/** Texels a far person takes in the bones' texture: three rows a bone, a colour a slot, and one of flags (64). */
+/** Texels a far person takes in the bones' texture: three rows a bone, a colour a slot, and one of flags (66). */
 const FAR_COLOURS = FAR_BONES * 3;
 const FAR_FLAGS = FAR_COLOURS + FAR_SLOTS;
 const FAR_TEXELS = FAR_FLAGS + 1;
 /**
- * The texture's rows hold FAR_PER_ROW people each (1,040 texels wide), so the people drawn go up in a few rows of
+ * The texture's rows hold FAR_PER_ROW people each (1,056 texels wide), so the people drawn go up in a few rows of
  * texels a frame (three's texture update ranges are a row each) rather than all 240 people's.
  */
 const FAR_PER_ROW = 16;
@@ -446,7 +446,7 @@ transformed = mix( transformed, positionB, instanceShape );
 }`,
     )
     .replace('#include <color_vertex>', `#include <color_vertex>
-vColor *= farTexel( ${FAR_COLOURS} + int( farSlot + 0.5 ) ).rgb;`);
+vColor.rgb *= farTexel( ${FAR_COLOURS} + int( farSlot + 0.5 ) ).rgb;`);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vFarNear;')
     .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif ( lensBayer4( gl_FragCoord.xy ) < vFarNear ) discard;');
@@ -1986,7 +1986,8 @@ export class CrowdView {
     if (d.carry) {
       const shape = this.drawShape;
       this.drawShape = d.carry === 2 ? 1 : 0;
-      this.put(this.parts.bag, S.inst, d.bag);
+      const near = she && d.carry === 1 ? S.rot2.copy(S.inst).multiply(S.rot.makeTranslation(0, 0, PACK_IN)) : S.inst;
+      this.put(this.parts.bag, near, d.bag);
       this.drawShape = shape;
     }
     if (d.untucked && player) {
@@ -2020,6 +2021,7 @@ export class CrowdView {
     // How the hair is worn, by his or her id: cropped (the cap alone), swept, long, tied back or full; the cap shows
     // under a hat at the sides and the nape.
     const h = seeded(c.id, 23);
+    this.paint(a.skin, 0);
     if (a.hat) {
       this.put(this.parts.hat, S.inst, a.hat);
       // Long hair shows under a cap; or the cap of hair does.

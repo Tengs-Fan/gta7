@@ -148,11 +148,12 @@ col = mix( col, base * 0.55, pxLine( p.x, 0.0014 ) * front * below );
 float slant = pxSegment( vec2( ax, p.y ), vec2( 0.108, 0.066 ), vec2( 0.162, -0.008 ) );
 col = mix( col, base * 0.5, pxLine( slant, 0.0016 ) * front );
 col = mix( col, thread, pxLine( slant - 0.006, 0.0011 ) * front * jeans );
-float pocket = pxBox( vec2( ax, p.y ), vec2( 0.074, 0.008 ), vec2( 0.04, 0.036 ) );
-pocket = max( pocket, ( p.y + 0.012 ) * 0.6 - ( 0.04 - abs( ax - 0.074 ) ) * 0.45 - 0.004 );
+// A patch pocket each side, its bottom coming to a point (over where the backs of the legs take over from the seat).
+float pocket = pxBox( vec2( ax, p.y ), vec2( 0.078, 0.014 ), vec2( 0.036, 0.028 ) );
+pocket = max( pocket, 0.9 * ( 0.002 - p.y ) - 0.4 * ( 0.036 - abs( ax - 0.078 ) ) );
 col = mix( col, pxSeam( base ), pxLine( pocket, 0.0015 ) * behind * below );
 col = mix( col, thread, pxLine( pocket + 0.005, 0.0011 ) * behind * below * jeans );
-col = mix( col, thread, pxLine( p.y - 0.044 + 0.17 * ( 0.17 - ax ), 0.0011 ) * behind * below * jeans );
+col = mix( col, thread, pxLine( p.y - 0.063 + 0.11 * ( 0.17 - ax ), 0.0011 ) * behind * below * jeans );
 col = mix( col, base * 0.55, pxLine( p.x, 0.0014 ) * behind * below );`;
 
 /** A cap: six panels meeting at a button on the crown, a sweatband and the shade under its bill. */
@@ -184,6 +185,19 @@ const SHOE = /* glsl */ `
 col = mix( col, vSecond, vTrimMask );`;
 
 /**
+ * How far a point of the head is over the cropped hair's edge (HAIRLINE, every 22.5 degrees round from the front), and
+ * how far round to the sides and the nape it is, where the hair is cut in a fade: NAPE of the hair's colour is left at
+ * the edge.
+ */
+const EDGE = /* glsl */ `
+const float NAPE = 0.4;
+const float HL[ 9 ] = float[ 9 ]( ${HAIRLINE.map((h) => h.toFixed(3)).join(', ')} );
+float hu = min( abs( pxAtan( p.x, p.z ) ) / 0.3926991, 7.999 );
+int hi = int( hu );
+float over = p.y - mix( HL[ hi ], HL[ hi + 1 ], hu - float( hi ) );
+float nape = smoothstep( 2.6, 4.2, hu );`;
+
+/**
  * The face on the head (vTrim: the hair's colour; vStyle.x the beard: 0 none, 1 stubble, 2 a moustache, 3 a short
  * beard, 4 a goatee; vStyle.y 1 for a woman; vStyle.z how heavy the brows are): shade in the sockets round the eyes,
  * brows arched over them, thinner and higher on a woman, the lips and the line of the mouth, redder on a woman.
@@ -191,13 +205,9 @@ col = mix( col, vSecond, vTrimMask );`;
  */
 const FACE = /* glsl */ `
 float ax = abs( p.x );
-// Under the hairline (HAIRLINE, the cropped hair's edge, every 22.5 degrees round from the front) the hair thins out
-// over a centimetre and a half: short growth, not the edge of a cap.
-const float HL[ 9 ] = float[ 9 ]( ${HAIRLINE.map((h) => h.toFixed(3)).join(', ')} );
-float hu = min( abs( pxAtan( p.x, p.z ) ) / 0.3926991, 7.999 );
-int hi = int( hu );
-float under = mix( HL[ hi ], HL[ hi + 1 ], hu - float( hi ) ) - p.y;
-col = mix( col, vTrim * 0.9, 0.8 * ( 1.0 - smoothstep( -0.002, 0.015, under ) ) );
+// Under the hairline the hair thins out over a centimetre and a half: short growth, not the edge of a cap.
+${EDGE}
+col = mix( col, vTrim * 0.9, mix( 0.8, NAPE, nape ) * ( 1.0 - smoothstep( -0.002, mix( 0.015, 0.024, nape ), -over ) ) );
 float face = smoothstep( 0.035, 0.07, p.z );
 float she = vStyle.y;
 float socket = length( vec2( ( ax - 0.046 ) / 0.032, ( p.y - 0.183 ) / 0.019 ) );
@@ -235,6 +245,14 @@ col = max( col, vec3( 0.022, 0.018, 0.016 ) );
 col *= 1.0 - 0.14 * seen * ( 0.5 + 0.5 * sin( strands ) );
 col += 0.018 * seen * ( 0.5 + 0.5 * sin( strands * 0.5 + 1.3 ) );`;
 
+/**
+ * The cap of hair every head has (vTrim: his skin): cut in a fade at the sides and the nape, the skin showing through
+ * over five centimetres. One colour down to its edge it read, from the camera behind the player, as a black beret.
+ */
+const HAIR_CAP = /* glsl */ `${HAIR}
+${EDGE}
+col = mix( col, vTrim, ( 1.0 - NAPE ) * nape * ( 1.0 - smoothstep( 0.0, 0.05, over ) ) );`;
+
 /** A hand: the grooves between its four fingers, below the knuckles. */
 const HAND = /* glsl */ `
 float g = min( abs( p.z + 0.0195 ), min( abs( p.z ), abs( p.z - 0.0195 ) ) );
@@ -257,7 +275,7 @@ export const PAINT: Partial<Record<CharacterPartName, string>> = {
   upperArm: UPPER_ARM,
   shoe: SHOE,
   head: FACE,
-  hair: HAIR,
+  hair: HAIR_CAP,
   hairSweep: HAIR,
   hairFull: HAIR,
   hand: HAND,

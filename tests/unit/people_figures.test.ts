@@ -10,7 +10,7 @@ import { CrowdView, SHOULDER_BLEND } from '../../src/render/crowd';
 import { SoftwareMaterials } from '../../src/render/softwareMaterials';
 import { isWoman } from '../../src/sim/appearance';
 import { makeBrain } from '../../src/sim/brains';
-import type { Character } from '../../src/sim/entities';
+import { Character } from '../../src/sim/entities';
 import { shoulderSpread, SKELETON, weaponPose } from '../../src/sim/pose';
 import type { Sim } from '../../src/sim/sim';
 import { makeSim, world } from './helpers';
@@ -313,6 +313,60 @@ describe('the figure', () => {
       }
       expect(lowest, label).toBeLessThan(0.56);
     }
+  });
+
+  it('a collar is drawn from outside: its fold and points face away from the neck, its inside towards it, in both shapes', () => {
+    const idx = g.collar.getIndex()!;
+    for (const pa of ['position', 'positionB'] as const) {
+      const c = g.collar.getAttribute(pa);
+      const out = Array.from({ length: 5 }, () => 0);
+      const [p, q, r] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      for (let t = 0; t < idx.count; t += 3) {
+        const v = [idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)];
+        p.fromBufferAttribute(c, v[0]!);
+        q.fromBufferAttribute(c, v[1]!);
+        r.fromBufferAttribute(c, v[2]!);
+        const n = q.clone().sub(p).cross(r.clone().sub(p));
+        const mid = p.clone().add(q).add(r).divideScalar(3);
+        // Ten triangles a step, two a strip from the inner foot round to the outer edge.
+        out[Math.floor((t / 3 % 10) / 2)]! += n.dot(new THREE.Vector3(mid.x, 0, mid.z).normalize());
+      }
+      // The inner wall, then the fold and its outer edge: the top (1) and the underside (4) face up and down.
+      expect(out[0], `${pa} inside`).toBeLessThan(0);
+      expect(out[2], `${pa} fold`).toBeGreaterThan(0);
+      expect(out[3], `${pa} edge`).toBeGreaterThan(0);
+    }
+  });
+
+  it('a backpack lies on the back it is worn on, a man\'s or a woman\'s, with no strip of street between', () => {
+    let men = 0;
+    let women = 0;
+    for (let id = 1; id < 600; id++) {
+      const c = new Character(id, 'civilian', 0, 0, 0, { skin: 0xc68642, shirt: 0x808080, pants: 0x303030, hair: 0x15110e, hat: 0, height: 1, build: 1 });
+      const cv = new CrowdView();
+      cv.sync([c], 0, 0, 1 / 60);
+      const P = parts(cv);
+      if (!P.bag!.mesh.count || P.bag!.shape![0]! > 0.5) continue;
+      const [torso, pack] = [new THREE.Matrix4(), new THREE.Matrix4()];
+      P.torso!.mesh.getMatrixAt(0, torso);
+      P.bag!.mesh.getMatrixAt(0, pack);
+      // The pack's front in the torso's frame, against the back's midline over its height.
+      const at = torso.clone().invert().multiply(pack);
+      const b = g.bag.getAttribute('position');
+      let front = -Infinity;
+      for (let i = 0; i < b.count; i++) front = Math.max(front, new THREE.Vector3().fromBufferAttribute(b, i).applyMatrix4(at).z);
+      const she = P.torso!.shape![0]! > 0.5;
+      const q = g.torso.getAttribute(she ? 'positionB' : 'position');
+      for (let i = 0; i < q.count; i++) {
+        if (Math.abs(q.getX(i)) > 0.02 || q.getZ(i) > 0 || q.getY(i) < 0.28 || q.getY(i) > 0.54) continue;
+        expect(q.getZ(i) - front, `id ${id} at ${q.getY(i).toFixed(2)}`).toBeLessThan(0.007);
+        expect(q.getZ(i) - front, `id ${id} at ${q.getY(i).toFixed(2)}`).toBeGreaterThan(-0.015);
+      }
+      if (she) women++;
+      else men++;
+    }
+    expect(men).toBeGreaterThan(5);
+    expect(women).toBeGreaterThan(5);
   });
 
   it("an untucked hem is cut on the torso's own sides, so the two cross along one even line, and clears the belt", () => {

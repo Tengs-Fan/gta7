@@ -367,7 +367,7 @@ describe('the far figure', () => {
       expect(sh.fragmentShader, label).toContain('< vFarNear ) discard;');
       expect(sh.fragmentShader, label).toContain('vInstanceFade');
       if (label !== 'shadow') {
-        expect(sh.vertexShader, label).toContain('vColor *= farTexel(');
+        expect(sh.vertexShader, label).toContain('vColor.rgb *= farTexel(');
         expect(sh.vertexShader, label).toContain('objectNormal = s.x * s.y * s.z > 1e-12 ?');
       }
     }
