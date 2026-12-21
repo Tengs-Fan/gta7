@@ -113,7 +113,7 @@ export class SoftwareMaterials {
             softColour = 0.18 * pow( max( softColour, 1e-6 ) / 0.18, vec3( uSoftContrast ) );
             float splitK = smoothstep( -2.5, 2.5, log2( max( softLuma, 1e-6 ) / 0.18 ) );
             vec3 splitTone = mix( vec3( 0.92, 0.98, 1.1 ), vec3( 1.08, 1.0, 0.9 ), splitK );
-            softColour *= mix( vec3( 1.0 ), splitTone / dot( splitTone, softLumaWeights ), clamp( uSoftSplit * 1.7, 0.0, 1.0 ) );
+            softColour *= mix( vec3( 1.0 ), splitTone / dot( splitTone, softLumaWeights ), uSoftSplit );
             softColour += uSoftLift * vec3( 0.92, 0.98, 1.1 );
             reflectedLight.directDiffuse = softColour;`)
           .replace('#include <lights_fragment_maps>', '')

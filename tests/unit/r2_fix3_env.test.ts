@@ -476,6 +476,24 @@ describe('city and prop geometry', () => {
     }
   });
 
+  it('every material that takes vertex colours has them on its mesh (without them WebGL reads black: no street lamp lit the road)', () => {
+    const bare: string[] = [];
+    let seen = 0;
+    for (const root of [props.group, city.group]) {
+      root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh && !(o as THREE.Points).isPoints) return;
+        for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          if (!m.vertexColors) continue;
+          seen++;
+          if (!mesh.geometry.getAttribute('color')) bare.push(o.name || m.name || m.type);
+        }
+      });
+    }
+    expect(seen).toBeGreaterThan(20);
+    expect(bare).toEqual([]);
+  });
+
   it('street-lamp pools stay on the deck or the land under their lamp', () => {
     const W = world();
     const priv = props as unknown as { poolMat: THREE.Material };
