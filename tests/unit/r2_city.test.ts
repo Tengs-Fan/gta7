@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CameraController, FOOT_BOOM, FOOT_BOOM_FAR } from '../../src/render/camera';
-import { CityView, frontageSplit, occupancy, shopOccupancy } from '../../src/render/city';
+import { CityView, frontageSplit, occupancy } from '../../src/render/city';
 import { FOLIAGE_FADE_FAR, PropsView, foliagePoints, foliageSpheres } from '../../src/render/props';
 import { DOOR_U, storefrontUv } from '../../src/render/textures';
 import { FIELD_SWAY, skyNoise } from '../../src/render/skyNoise';
@@ -247,9 +247,9 @@ function drawnDoors(mesh: THREE.Mesh, w: Wall): number[] {
   return out;
 }
 
-/** The sign CityView hung on a building (signs are named 'sign' and tagged with the building id). */
-function signOf(city: CityView, b: Building): THREE.Mesh | undefined {
-  return city.group.children.find((o): o is THREE.Mesh => o instanceof THREE.Mesh && o.name === 'sign' && o.userData.building === b.id);
+/** The sign CityView hung on a building. */
+function signOf(city: CityView, b: Building): CityView['signs'][number] | undefined {
+  return city.signs.find((s) => s.building === b.id);
 }
 
 /** A special building's POI and the side its marker faces. */
@@ -426,9 +426,8 @@ describe('round 2 city: ground-floor geometry', () => {
       if (!b.sign || b.ground === 'none') continue;
       const sign = signOf(city, b)!;
       expect(sign, `sign of ${b.sign.text}`).toBeTruthy();
-      const h = (sign.geometry as THREE.PlaneGeometry).parameters.height;
-      expect(sign.position.y - h / 2, b.sign.text).toBeGreaterThanOrEqual(CURB_H + b.groundH);
-      expect(sign.position.y + h / 2, b.sign.text).toBeLessThan(b.height);
+      expect(sign.y - sign.h / 2, b.sign.text).toBeGreaterThanOrEqual(CURB_H + b.groundH);
+      expect(sign.y + sign.h / 2, b.sign.text).toBeLessThan(b.height);
       checked++;
     }
     // Seven: the stadium's name is on its cornice, drawn with it (render/city/setPieces.ts).
@@ -564,8 +563,8 @@ describe('round 2 fix: entrances where the sim puts them', () => {
       const doors = drawnDoors(front, w);
       expect(doors.length, b.sign.text).toBeGreaterThan(0);
       const d = poi ? doors.reduce((p, q) => (Math.abs(q - alongOf(w, poi.x, poi.z)) < Math.abs(p - alongOf(w, poi.x, poi.z)) ? q : p)) : doors[0]!;
-      const half = (sign.geometry as THREE.PlaneGeometry).parameters.width / 2;
-      const c = alongOf(w, sign.position.x, sign.position.z);
+      const half = sign.w / 2;
+      const c = alongOf(w, sign.x, sign.z);
       // The door is under the sign...
       expect(Math.abs(c - d), b.sign.text).toBeLessThan(half);
       // ...centred on it, or as near as it gets with one end of the sign at the end of the wall.
@@ -647,16 +646,6 @@ describe('round 2 city: night and sky helpers', () => {
       const v = occupancy(h);
       expect(Number.isFinite(v) && v >= 0 && v <= 0.6 + 1e-9).toBe(true);
     }
-  });
-
-  it('shops: about 70% lit from dusk, the last going dark a little after 02:00, none at dawn', () => {
-    expect(shopOccupancy(12)).toBe(0);
-    expect(shopOccupancy(19)).toBeCloseTo(0.7, 5);
-    expect(shopOccupancy(23)).toBeGreaterThan(0.2);
-    expect(shopOccupancy(1)).toBeGreaterThan(shopOccupancy(2));
-    expect(shopOccupancy(2)).toBeLessThan(0.05);
-    expect(shopOccupancy(2.5)).toBe(0);
-    for (let h = 3; h < 17; h += 0.25) expect(shopOccupancy(h), `${h} h`).toBe(0);
   });
 
   it('clouds always cover part of the sky; stars only shine at night', () => {

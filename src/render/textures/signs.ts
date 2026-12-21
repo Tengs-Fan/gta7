@@ -3,30 +3,55 @@
 import * as THREE from 'three';
 import { canvas, toTexture } from './misc';
 
-/** Text sign texture (e.g. "HOSPITAL"). */
-export function signTexture(text: string, color: string, bg = 'rgba(10,10,14,0.92)'): THREE.Texture {
-  const [c, ctx] = canvas(1024, 192);
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 1024, 192);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 8;
-  ctx.strokeRect(8, 8, 1008, 176);
-  ctx.font = '700 112px Anton, Impact, "Arial Black", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = color;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 18;
-  let size = 112;
-  while (ctx.measureText(text).width > 940 && size > 40) {
-    size -= 6;
-    ctx.font = `700 ${size}px Anton, Impact, "Arial Black", sans-serif`;
-  }
-  ctx.fillText(text, 512, 100);
+/** The buildings' name signs on one texture: slots of 1024 x 192, two to a row. */
+const SIGN_SHEET = { w: 2048, h: 2048, slotW: 1024, slotH: 192 };
+/** A name sign's height to its width. */
+export const SIGN_ASPECT = SIGN_SHEET.slotH / SIGN_SHEET.slotW;
+
+/** Where the sign in slot `i` is on the signs texture (u0, v0, u1, v1). */
+export function signUv(i: number): [number, number, number, number] {
+  const x = (i % 2) * SIGN_SHEET.slotW;
+  const y = Math.floor(i / 2) * SIGN_SHEET.slotH;
+  if (y + SIGN_SHEET.slotH > SIGN_SHEET.h) throw new Error(`no room for sign ${i} on the signs texture`);
+  return [(x + 2) / SIGN_SHEET.w, 1 - (y + SIGN_SHEET.slotH - 2) / SIGN_SHEET.h, (x + SIGN_SHEET.slotW - 2) / SIGN_SHEET.w, 1 - (y + 2) / SIGN_SHEET.h];
+}
+
+/** The signs' texture: each name in its colour in a lit frame on a dark board (e.g. "HOSPITAL"), in slot order. */
+export function signsTexture(signs: ReadonlyArray<{ text: string; color: string }>): THREE.Texture {
+  const [c, ctx] = canvas(SIGN_SHEET.w, SIGN_SHEET.h);
+  signs.forEach((s, i) => {
+    ctx.save();
+    ctx.translate((i % 2) * SIGN_SHEET.slotW, Math.floor(i / 2) * SIGN_SHEET.slotH);
+    ctx.fillStyle = '#0a0a0e';
+    ctx.fillRect(0, 0, 1024, 192);
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, 1008, 176);
+    ctx.font = '700 112px Anton, Impact, "Arial Black", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = s.color;
+    ctx.shadowColor = s.color;
+    ctx.shadowBlur = 18;
+    let size = 112;
+    while (ctx.measureText(s.text).width > 940 && size > 40) {
+      size -= 6;
+      ctx.font = `700 ${size}px Anton, Impact, "Arial Black", sans-serif`;
+    }
+    ctx.fillText(s.text, 512, 100);
+    ctx.restore();
+  });
   return toTexture(c, true, false);
 }
 
-const ADS: Array<{ title: string; tag: string; bg: [string, string]; fg: string }> = [
+interface Ad {
+  title: string;
+  tag: string;
+  bg: [string, string];
+  fg: string;
+}
+
+const ADS: Ad[] = [
   { title: 'FIZZ-O', tag: 'The taste of bad decisions', bg: ['#ff3d6e', '#ffb03b'], fg: '#ffffff' },
   { title: 'AZURA AIR', tag: 'Fly away from your problems', bg: ['#1b6ff2', '#62d6ff'], fg: '#ffffff' },
   { title: 'SIZZLE BURGER', tag: 'Now with 40% more grease', bg: ['#ffcc00', '#ff6a00'], fg: '#3b1d00' },
@@ -38,8 +63,13 @@ const ADS: Array<{ title: string; tag: string; bg: [string, string]; fg: string 
 export const AD_COUNT = ADS.length;
 
 export function adTexture(index: number): THREE.Texture {
-  const ad = ADS[index % ADS.length]!;
   const [c, ctx] = canvas(1024, 512);
+  drawAd(ctx, ADS[index % ADS.length]!);
+  return toTexture(c, true, false);
+}
+
+/** Paints an ad over the 1024 x 512 units at the context's origin. */
+function drawAd(ctx: CanvasRenderingContext2D, ad: Ad): void {
   const g = ctx.createLinearGradient(0, 0, 1024, 512);
   g.addColorStop(0, ad.bg[0]);
   g.addColorStop(1, ad.bg[1]);
@@ -62,5 +92,42 @@ export function adTexture(index: number): THREE.Texture {
   ctx.strokeStyle = 'rgba(255,255,255,0.8)';
   ctx.lineWidth = 12;
   ctx.strokeRect(6, 6, 1012, 500);
+}
+
+/** The ads only the rooftop billboards of the city's own blocks carry (rooftops.ts), beside ADS. */
+const ROOF_ADS: Ad[] = [
+  { title: 'KELP & CO', tag: 'Seafood, more or less', bg: ['#0d4f4a', '#38c7a5'], fg: '#f6ffe8' },
+  { title: 'MOTEL ZZZ', tag: 'You will sleep eventually', bg: ['#1d1a4b', '#6a5be0'], fg: '#ffe27a' },
+  { title: 'GRAND PLANK', tag: 'Furniture. Assembly not included', bg: ['#e9dcc0', '#c79a5b'], fg: '#4a2412' },
+  { title: 'RADIO 98.6', tag: 'Slightly feverish hits', bg: ['#b3202c', '#ff7b54'], fg: '#fff3d6' },
+  { title: 'BRISK BANK', tag: 'Your money, briefly', bg: ['#e8eef2', '#9fb8c8'], fg: '#12324a' },
+  { title: 'PALM VALET', tag: 'We will find your car', bg: ['#0a7d6c', '#f2c14e'], fg: '#fffdf2' },
+];
+
+/** The prints texture: every ad, 512 x 256, four to a row. */
+const PRINTS = { w: 2048, h: 768, adW: 512, adH: 256 };
+export const PRINT_ADS = ADS.length + ROOF_ADS.length;
+
+/** Where ad `i` is on the prints texture (u0, v0, u1, v1). */
+export function printAdUv(i: number): [number, number, number, number] {
+  const k = i % PRINT_ADS;
+  const x = (k % 4) * PRINTS.adW;
+  const y = Math.floor(k / 4) * PRINTS.adH;
+  return [(x + 2) / PRINTS.w, 1 - (y + PRINTS.adH - 2) / PRINTS.h, (x + PRINTS.adW - 2) / PRINTS.w, 1 - (y + 2) / PRINTS.h];
+}
+
+/** The rooftop billboards' ads on one texture, so they all draw in one batch. */
+export function printsTexture(): THREE.Texture {
+  const [c, ctx] = canvas(PRINTS.w, PRINTS.h);
+  [...ADS, ...ROOF_ADS].forEach((ad, i) => {
+    ctx.save();
+    ctx.translate((i % 4) * PRINTS.adW, Math.floor(i / 4) * PRINTS.adH);
+    ctx.beginPath();
+    ctx.rect(0, 0, PRINTS.adW, PRINTS.adH);
+    ctx.clip();
+    ctx.scale(PRINTS.adW / 1024, PRINTS.adH / 512);
+    drawAd(ctx, ad);
+    ctx.restore();
+  });
   return toTexture(c, true, false);
 }

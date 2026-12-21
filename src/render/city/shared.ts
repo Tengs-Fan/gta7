@@ -7,6 +7,8 @@ import type { GeoBuilder } from '../geo';
 export interface CityMaterials {
   facades: Map<FacadeStyle, THREE.MeshStandardMaterial>;
   signs: THREE.MeshStandardMaterial[];
+  /** The rooftop billboards' ads (one batch). */
+  prints: THREE.MeshStandardMaterial | null;
   /** Ground floors (shops, lobbies, doors, loading bays) from the storefront atlas. */
   storefront: THREE.MeshStandardMaterial | null;
   /** Awnings, lobby canopies, porches and steps (vertex coloured). */
@@ -14,10 +16,26 @@ export interface CityMaterials {
 }
 
 export interface NightUniforms {
+  /** How dark it is, 0 by day to 1 at night (the scene's night factor). */
+  night: { value: number };
   occupancy: { value: number };
-  shopOccupancy: { value: number };
+  /** The time of day (0 to 24 h), which the shops, the bank and the lamps before them open and shut by. */
+  hour: { value: number };
   time: { value: number };
   rain: { value: number };
+}
+
+/** A sign on a wall (city/buildings.ts addSign): its centre, 8 cm out from the wall, its size and what it says. */
+export interface BuildingSign {
+  building: number;
+  text: string;
+  color: string;
+  side: Side;
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  h: number;
 }
 
 /** The drawn main door of a building: the wall it is in and its centre at the foot of that wall. */

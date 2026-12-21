@@ -510,7 +510,7 @@ export const LAMP_HEAD = { y: 6.3, reach: 1.55 } as const;
 export const LAMP_LIGHT = { color: 0xffd09a, intensity: 55, angle: 1.12, penumbra: 0.75 } as const;
 /** The light pool under a lamp: LAMP_POOL m across, at full night LAMP_POOL_GAIN of LAMP_LIGHT's colour at its centre. */
 export const LAMP_POOL = 18;
-const LAMP_POOL_GAIN = 0.17;
+const LAMP_POOL_GAIN = 0.22;
 
 /**
  * The lamp's light on flat ground `r` m from straight under its head, 1 there: from a point LAMP_HEAD.y up, falling as the
@@ -836,6 +836,7 @@ export class PropsView {
    */
   constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE, planters: readonly PlanterSpot[] = []) {
     this.group.name = 'props';
+    // Each pool's tint is its instance colour; vertexColors would multiply it by a `color` the quad does not have, which reads as black.
     this.poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(lampPoolDecal), color: LAMP_LIGHT.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     clipToRect(this.poolMat);
     const byKind = new Map<PropKind, number[]>();

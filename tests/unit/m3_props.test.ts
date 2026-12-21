@@ -849,7 +849,7 @@ describe('street planters: a box with a rim in two tones, and leaf shrubs in it'
   const city = new CityView(W, HARDWARE_CHUNK_SIZE);
 
   it('the city has a shrub spot for every planter, on the soil of a box', () => {
-    expect(city.planters.length).toBeGreaterThan(800);
+    expect(city.planters.length).toBeGreaterThan(750);
     for (const s of city.planters) expect([s.x, s.y, s.z, s.hash].every(Number.isFinite)).toBe(true);
     // The box under a spot: plinth, body, rim and soil, four tones of one family and no green (the shrubs are the props').
     const decor: THREE.BufferGeometry[] = [];

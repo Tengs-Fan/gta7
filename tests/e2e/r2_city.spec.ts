@@ -99,7 +99,7 @@ test.describe('GTA 7 round 2 city look', () => {
       out['FREE CALL'] = inkRows(4, 4.5, 4.15, 2.75, 5.7, 3.04);
       out['NO QUESTIONS'] = inkRows(13, 4.5, 0.9, 1.85, 2.5, 2.13);
       out['BY THE SLICE'] = inkRows(11, 4.5, 2.7, 1.33, 4.4, 1.75);
-      out['1200'] = inkRows(17, 6.5, 2.25, 3.32, 4.25, 3.67);
+      out['1200'] = inkRows(20, 6.5, 2.25, 3.32, 4.25, 3.67);
       // Round 2 fix 2: the liquor store's COLD BEER and the tattoo parlour's OPEN, neon signs in the
       // right-hand pane (inside their rims), drawn over the grille and clear of the centre bar.
       out['COLD BEER'] = inkRows(7, 4.5, 2.88, 3.09, 4.47, 3.47);
