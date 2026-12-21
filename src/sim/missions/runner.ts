@@ -92,6 +92,8 @@ export class MissionCtx {
   private readonly enemyMarks = new Set<Objective>();
   /** The line of dialogue on screen (see say): when it started and when it ends, in mission time. */
   private line: { start: number; end: number } | null = null;
+  /** What this attempt lent the player per weapon (see givePlayer): rounds, whether the gun too, and rounds fired since. */
+  private readonly loans = new Map<WeaponId, { rounds: number; gun: boolean; fired: number }>();
 
   constructor(
     readonly sim: Sim,
@@ -495,6 +497,8 @@ export class MissionCtx {
   /**
    * Gives a mission weapon, topped up to at least `ammo` rounds (never more on a restart). On a retry the top-up
    * goes against what the player had before the attempt: what he got after the failure stays on top of it.
+   * The rounds it adds, and the gun when he had none, are a loan the contact takes back when the mission ends
+   * (see returnLoans).
    */
   givePlayer(weapon: WeaponId, ammo: number): void {
     const inv = this.sim.player.inventory;
@@ -502,8 +506,66 @@ export class MissionCtx {
     const before = Math.max(0, inv.total(weapon) - kept);
     // Drawn unless he had it before the attempt (a slot only the kept rounds made does not count).
     const had = inv.has(weapon) && (kept === 0 || before > 0);
+    const owned = inv.has(weapon);
+    const total = inv.total(weapon);
     if (ammo > before) inv.give(weapon, ammo - before);
     if (!had) inv.current = weapon;
+    const lent = inv.total(weapon) - total;
+    if (lent <= 0 && owned) return;
+    const loan = this.loans.get(weapon) ?? { rounds: 0, gun: !owned, fired: 0 };
+    loan.rounds += lent;
+    this.loans.set(weapon, loan);
+  }
+
+  /** The player holds `weapon` on loan from this mission (see givePlayer): the gun itself, or rounds of it not yet fired. */
+  onLoan(weapon: WeaponId): boolean {
+    const l = this.loans.get(weapon);
+    return !!l && (l.gun || l.rounds > l.fired);
+  }
+
+  /** The gun `weapon` is lent, not his: a shop sells it to him whole, at its price (see Interactions.buy). */
+  lentGun(weapon: WeaponId): boolean {
+    return this.loans.get(weapon)?.gun ?? false;
+  }
+
+  /** He paid for a gun he held on loan (see lentGun): it stays his when the loan goes back. */
+  bought(weapon: WeaponId): void {
+    const l = this.loans.get(weapon);
+    if (l) l.gun = false;
+  }
+
+  /** The player fired `weapon` once: a loaned gun's rounds are spent before his own. */
+  fired(weapon: WeaponId): void {
+    const l = this.loans.get(weapon);
+    if (l) l.fired++;
+  }
+
+  /**
+   * The contact takes back what is left of the loan, pass or fail: the rounds lent less those fired (spent first), and a
+   * lent gun with none of his own rounds left in it. So each weapon ends with min(what he holds, what he had before the
+   * mission + what he bought or found during it); armour stays. Once: at the goal, before its autosave, else at the end.
+   */
+  returnLoans(): void {
+    const p = this.sim.player;
+    const inv = p.inventory;
+    for (const [id, l] of this.loans) {
+      const s = inv.slots.get(id);
+      // Gone already: the police took it.
+      if (!s) continue;
+      let owed = Math.max(0, l.rounds - l.fired);
+      const reserve = Math.min(owed, s.ammo);
+      s.ammo -= reserve;
+      owed -= reserve;
+      s.clip -= Math.min(owed, s.clip);
+      if (!l.gun || s.ammo + s.clip > 0) continue;
+      inv.slots.delete(id);
+      if (inv.current === id) inv.current = 'fists';
+      if (p.reloadWeapon === id) {
+        p.reloadTimer = 0;
+        p.reloadWeapon = null;
+      }
+    }
+    this.loans.clear();
   }
 
   /** Releases or removes mission entities when the mission ends. */
@@ -543,6 +605,7 @@ export class MissionCtx {
     for (const p of this.pickups) p.removed = true;
     this.markers.length = 0;
     this.enemyMarks.clear();
+    this.returnLoans();
   }
 }
 
@@ -649,6 +712,9 @@ export class MissionSystem {
 
   constructor(private readonly sim: Sim) {
     sim.events.on('respawn', () => this.armRetry());
+    sim.events.on('weaponFired', (e) => {
+      if (e.shooter === sim.player) this.active?.fired(e.weapon);
+    });
   }
 
   available(): MissionDef[] {
@@ -750,6 +816,8 @@ export class MissionSystem {
     if (m.settled) return;
     m.settled = true;
     const sim = this.sim;
+    // The autosave below must not keep the contact's guns.
+    m.returnLoans();
     sim.progress.markDone(m.def.id);
     sim.progress.addMoney(m.reward);
     sim.events.emit('money', { amount: m.reward });

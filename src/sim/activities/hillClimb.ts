@@ -3,13 +3,13 @@
 // the foot gate, T starts it: stop in the gate, a three-second countdown, then six gates in order against the clock, with
 // bronze, silver and gold, cash and a saved best as on the Gull Regatta. Single player only.
 
-import { formatMoney } from '../../core/math';
 import { fireRoadLine, FIRE_ROAD } from '../../world/country/hills';
 import type { Vehicle } from '../entities';
 import { registerStatRow } from '../statRows';
 import { formatRunTime } from '../streetRuns';
 import type { PlayerView } from '../viewState';
 import { activityRecords } from './records';
+import { medalLine, medalPay, paidMedal, prizeLeft } from './shared';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
 declare module './types' {
@@ -173,14 +173,16 @@ function finish(host: ActivityHost, j: HillClimbJob): void {
   const medal = hillClimbMedal(j.elapsed)!;
   const rec = activityRecords(sim.progress);
   const ms = Math.round(j.elapsed * 1000);
+  // The best time's medal is the best one paid (every finish before medals paid once was paid in full).
+  const paid = paidMedal(rec.hillClimbBest, hillClimbMedal);
   const best = rec.hillClimbBest === 0 || ms < rec.hillClimbBest;
   if (best) rec.hillClimbBest = ms;
-  const reward = Math.round(HILL_CLIMB_REWARD * (medal === 'gold' ? 1 : medal === 'silver' ? 0.7 : 0.45));
+  const reward = medalPay(HILL_CLIMB_REWARD, medal, paid);
   sim.progress.addMoney(reward);
   // End before announcing the result: a listener cannot collect it twice.
   host.end('Take in the view. Press T at the foot of the fire road to climb it again.');
-  sim.events.emit('money', { amount: reward });
-  sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `${HILL_CLIMB_NAME} · ${formatRunTime(j.elapsed)} · ${formatMoney(reward)}${best ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
+  if (reward > 0) sim.events.emit('money', { amount: reward });
+  sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `${HILL_CLIMB_NAME} · ${formatRunTime(j.elapsed)} · ${medalLine(medal, reward, paid)}${best ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
   sim.events.emit('activityMilestone', { kind: 'hillClimb', reward });
 }
 
@@ -207,7 +209,7 @@ export const hillClimbActivity: ActivityDef<HillClimbJob> = {
     }
     const j: HillClimbJob = { kind: 'hillClimb', car, stage: 'approach', countdown: 0, elapsed: 0, gate: 0, previousX: car.pos.x, previousZ: car.pos.z };
     host.job = j;
-    sim.events.emit('big', { text: HILL_CLIMB_NAME.toUpperCase(), sub: `${HILL_CLIMB_GATES.length} gates · GOLD ${formatRunTime(HILL_CLIMB_TIMES.gold)} · ${formatMoney(HILL_CLIMB_REWARD)}`, style: 'title', duration: 3 });
+    sim.events.emit('big', { text: HILL_CLIMB_NAME.toUpperCase(), sub: `${HILL_CLIMB_GATES.length} gates · GOLD ${formatRunTime(HILL_CLIMB_TIMES.gold)} · ${prizeLeft(HILL_CLIMB_REWARD, paidMedal(activityRecords(sim.progress).hillClimbBest, hillClimbMedal))}`, style: 'title', duration: 3 });
     if (atStart(j)) beginCountdown(host, j);
     else {
       sim.events.emit('objective', { text: 'Stop in the foot gate of the fire road. T cancels.' });

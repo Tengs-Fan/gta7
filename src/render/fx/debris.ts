@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash01 } from './noise';
 import type { PuffLayer } from './puffs';
+import { uploadLive } from './upload';
 
 export const DEBRIS_SHAPES = ['panel', 'bumper', 'wheel', 'chunk', 'strut', 'mirror'] as const;
 export type DebrisShape = (typeof DEBRIS_SHAPES)[number];
@@ -160,12 +161,6 @@ interface Piece {
   smokes: boolean;
   ground: (x: number, z: number) => number;
   world: DebrisWorld | null;
-}
-
-function upload(at: THREE.InstancedBufferAttribute, count: number): void {
-  at.clearUpdateRanges();
-  at.addUpdateRange(0, count);
-  at.needsUpdate = true;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -376,9 +371,9 @@ export class Debris {
     this.mesh.count = n;
     // Only the live pieces go up to the GPU, and nothing while there are none.
     if (n > 0) {
-      upload(this.mesh.instanceMatrix, n * 16);
-      if (this.mesh.instanceColor) upload(this.mesh.instanceColor, n * 3);
-      upload(this.iShape, n);
+      uploadLive(this.mesh.instanceMatrix, n);
+      if (this.mesh.instanceColor) uploadLive(this.mesh.instanceColor, n);
+      uploadLive(this.iShape, n);
     }
   }
 

@@ -56,7 +56,7 @@ test.describe('graphics quality', () => {
     else await expect(note).toBeHidden();
     let r = await rendererFacts(page);
     expect(r).toMatchObject({ tier: 'low', msaa: builtMsaa, antialias: builtMsaa, shadows: false, point: 0, spot: 0 });
-    expect(r.pixelRatio).toBeCloseTo(0.67, 5);
+    expect(r.pixelRatio).toBeCloseTo(0.75, 5);
     await select.selectOption('high');
     expect((await state(page)).render.tier).toBe('high');
     if (builtMsaa) await expect(note).toBeHidden();
@@ -108,7 +108,7 @@ test.describe('graphics quality', () => {
       expect(r.shadows).toBe(tier !== 'low');
       expect(r.point).toBe(tier === 'low' ? 0 : 2);
       expect(r.spot).toBe(tier === 'low' ? 0 : 1);
-      expect(r.pixelRatio).toBeCloseTo(tier === 'low' ? 0.67 : 0.85, 5);
+      expect(r.pixelRatio).toBeCloseTo(tier === 'low' ? 0.75 : 0.85, 5);
       expect(r.canvasW).toBe(Math.floor(1280 * r.pixelRatio));
       await newGame(page);
       for (const hours of [12, 23]) {

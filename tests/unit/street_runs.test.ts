@@ -265,6 +265,38 @@ describe('street run timing, ordered gates and rewards', () => {
     expect(sim.progress.streetRuns.magnolia).toMatchObject({ bestTime: best, finishes: 2 });
   });
 
+  it('pays each medal once: a second gold pays nothing and says so, and a gold after a bronze pays the difference', () => {
+    const { sim, car, course } = setup();
+    const subs: string[] = [];
+    const paid: number[] = [];
+    sim.events.on('big', (e) => {
+      if (/FINISH$/.test(e.text)) subs.push(e.sub);
+    });
+    sim.events.on('streetRunFinished', (e) => paid.push(e.reward));
+    const lap = () => {
+      car.pos.x = course.start.x;
+      car.pos.z = course.start.z;
+      car.vel.x = car.vel.z = 0;
+      start(sim);
+      finish(sim, car, course);
+    };
+    lap();
+    lap();
+    expect(paid).toEqual([course.reward, 0]);
+    expect(sim.progress.money).toBe(250 + course.reward);
+    expect(subs[0]).toContain('Gold: $1,000');
+    expect(subs[1]).toContain('Gold again');
+    // A saved bronze (paid at 45%) and then a gold: the gold pays the other 55%.
+    const other = setup('dockside');
+    other.sim.progress.streetRuns.dockside = { bestTime: other.course.bronze - 1, medal: 'bronze', finishes: 1 };
+    const got: number[] = [];
+    other.sim.events.on('streetRunFinished', (e) => got.push(e.reward));
+    start(other.sim, 'dockside');
+    finish(other.sim, other.car, other.course);
+    expect(got).toEqual([other.course.reward - Math.round(other.course.reward * 0.45)]);
+    expect(other.sim.progress.streetRuns.dockside).toMatchObject({ medal: 'gold', finishes: 2 });
+  });
+
   it('fails when bronze time expires, with no money or record', () => {
     const { sim, course } = setup();
     start(sim);

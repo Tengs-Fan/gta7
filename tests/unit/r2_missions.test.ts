@@ -465,7 +465,8 @@ describe('retrying a failed mission', () => {
     sim.combat.explodeVehicle(m.vehicles[0]!);
     step(sim, 0.5);
     expect(sim.missions.active).toBeNull();
-    expect(inv.total('pistol')).toBe(67);
+    // The pistol was Lou's loan: it went back with the failure.
+    expect(inv.has('pistol')).toBe(false);
     // The marker beats the retry offer, and starts the mission from scratch.
     startMission(sim, 'repo');
     expect(sim.missions.active!.retrying).toBe(false);
