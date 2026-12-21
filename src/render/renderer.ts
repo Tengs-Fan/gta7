@@ -1327,9 +1327,10 @@ export class GameRenderer {
       this.scene.matrixWorldAutoUpdate = false;
       try {
         // Street furniture is left out with the moving things: in a 128-pixel cube it is a few texels, but it was
-        // about half the draws of every face, and a face is drawn on most frames while driving.
+        // about half the draws of every face, and a face is drawn on most frames while driving. So are the lamp glows:
+        // sized for the player's camera, the car's own brake and warning glows filled a face and washed it red.
         this.localReflections.update(view.group, this.reflectionPosition, hours, this.time,
-          [this.crowd.group, this.effects.group, this.markers.group, this.props.group, this.vehicleParts.group, ...Array.from(this.vehicleViews.values(), (v) => v.group)]);
+          [this.crowd.group, this.effects.group, this.markers.group, this.props.group, this.vehicleParts.group, this.lightSprites.glows, ...Array.from(this.vehicleViews.values(), (v) => v.group)]);
       } finally {
         this.scene.matrixWorldAutoUpdate = matrices;
       }
