@@ -222,7 +222,7 @@ describe('sitting on a bench', () => {
     expect(Math.hypot(c!.pos.x - bench.leaveX, c!.pos.z - bench.leaveZ)).toBeLessThan(1.5);
   });
 
-  it('on a bench set across the axes he steps in to the seat, sits down where he stands, and steps out clear of it again', () => {
+  it.each([60, 30])('on a bench set across the axes he steps in to the seat, sits down where he stands, and steps out clear of it again (%i Hz)', (hz) => {
     const { sim } = benchScene();
     const L = life(sim);
     const bench = L.benches.find((b) => Math.hypot(b.x - 219.3, b.z - 49.3) < 1)!;
@@ -241,8 +241,8 @@ describe('sitting on a bench', () => {
     let most = 0;
     let was = { x: c!.pos.x, z: c!.pos.z };
     const run = (until: () => boolean) => {
-      for (let t = 0; t < 120 && !until(); t += DT) {
-        sim.update(DT, input());
+      for (let t = 0; t < 120 && !until(); t += 1 / hz) {
+        sim.update(1 / hz, input());
         most = Math.max(most, Math.hypot(c!.pos.x - was.x, c!.pos.z - was.z));
         was = { x: c!.pos.x, z: c!.pos.z };
         if (!from && c!.sit > 0) from = was;
@@ -252,11 +252,15 @@ describe('sitting on a bench', () => {
     run(() => c!.sit === 1);
     expect(Math.hypot(from!.x - c!.pos.x, from!.z - c!.pos.z)).toBeLessThan(0.75);
     c!.brain!.modeTimer = 0.5;
+    run(() => c!.sit < 1);
+    const up = sim.time;
+    run(() => c!.brain!.mode === 'wander' || c!.seatProp < 0);
+    expect(sim.time - up).toBeLessThan(3);
     run(() => c!.brain!.mode === 'wander');
     expect(c!.seatProp).toBe(-1);
     run(() => c!.speed > 1);
     // Never put anywhere: no step longer than a walk's.
-    expect(most).toBeLessThan(0.06);
+    expect(most * hz).toBeLessThan(3.6);
   });
 
   it('a second sits beside the first, never on the same seat, and someone shoving past does not move them', () => {

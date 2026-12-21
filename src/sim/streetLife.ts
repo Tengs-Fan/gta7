@@ -614,14 +614,19 @@ export class StreetLife {
       }
       case 4: {
         this.place(c, bench, b.seat, Math.max(0, c.sit - dt / SIT_UP), bench.front);
-        if (c.sit <= 0) b.phase = 5;
+        if (c.sit <= 0) {
+          b.phase = 5;
+          b.waitTimer = 0;
+        }
         break;
       }
       default: {
         // Back to the walk, then on along it the way he was going.
         const s = this.seatPoint(bench, b.seat, 1);
         if (c.seatProp >= 0) {
-          if (this.steer(c, s.x, s.z, walkSpeed, dt) < 0.05) c.seatProp = -1;
+          // (Not for ever: somebody may be stood in the place.)
+          b.waitTimer += dt;
+          if (this.steer(c, s.x, s.z, d2speed(Math.hypot(s.x - c.pos.x, s.z - c.pos.z), walkSpeed), dt) < 0.05 || b.waitTimer > 3) c.seatProp = -1;
           break;
         }
         if (Math.hypot(s.x - bench.leaveX, s.z - bench.leaveZ) <= BENCH_NEAR || this.steer(c, bench.leaveX, bench.leaveZ, walkSpeed, dt) < 0.6) this.walkOn(c, b);
