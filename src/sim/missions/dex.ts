@@ -45,6 +45,26 @@ function makeRun(m: MissionCtx, v: Vehicle, crew: Character[]): void {
   v.ai!.target = sim.player;
 }
 
+/** Loose Lips: Benny starts at least this far (m by road) from the station: some 40 s of driving to catch him in. */
+const BENNY_START = 450;
+/**
+ * Once he has seen the player, Benny drives for his life, but like an informant, not a getaway driver: a tenth over the
+ * lane limits (a fleeing driver goes at 1.45 times them), slower through corners (DriverAI.cornering, 11 for a fleeing
+ * driver), and no faster than 0.88 of what the player's car does. As a getaway driver he outran a Pipsqueak, and a
+ * player's honest chase caught him in half the runs.
+ */
+const BENNY_LANES = 1.1;
+const BENNY_CORNERING = 7;
+const BENNY_TOP = 0.88;
+/** The state Benny's car is in: he has not looked after it, and it is a wreck after a few good hits and a clip of the pistol. */
+const BENNY_CONDITION = 0.7;
+/**
+ * On the run, farther than this (m) from the player for BENNY_GRACE s, he is gone. (Before he has seen the player it is
+ * the station that decides: he used to be gone half a minute in, driving there while the player looked for him.)
+ */
+const BENNY_AWAY = 330;
+const BENNY_GRACE = 15;
+
 const looseLips: MissionDef = {
   id: 'loose_lips',
   title: 'Loose Lips',
@@ -70,11 +90,11 @@ const looseLips: MissionDef = {
     };
     let target: Vehicle | null = null;
     let spare: Vehicle | null = null;
-    for (let tries = 0; tries < 8 && !target; tries++) {
+    for (let tries = 0; tries < 12 && !target; tries++) {
       const v = sim.traffic.trySpawnTraffic(90, 170, 'sedan');
       if (!v) {
         yield* m.wait(0.4);
-      } else if (byRoad(v) >= 300) {
+      } else if (byRoad(v) >= BENNY_START) {
         target = v;
       } else if (!spare || byRoad(v) > byRoad(spare)) {
         // Too close to the station: keep the farthest one in case nothing better turns up.
@@ -100,6 +120,7 @@ const looseLips: MissionDef = {
     target.persistent = true;
     target.missionTag = m.def.id;
     target.color = 0x6c3483;
+    target.health = target.spec.health * BENNY_CONDITION;
     benny.owner = 'mission';
     benny.persistent = true;
     benny.missionTag = m.def.id;
@@ -116,10 +137,11 @@ const looseLips: MissionDef = {
     const mk = m.mark(benny, 'Benny');
     m.objective('Take out Benny');
     let farFor = 0;
+    let running = false;
     const escape = m.failIf((dt) => {
       const p = bennyPos();
-      farFor = !bennyDown() && sim.distToPlayer(p.x, p.z) > 330 ? farFor + dt : 0;
-      return farFor > 10;
+      farFor = running && !bennyDown() && sim.distToPlayer(p.x, p.z) > BENNY_AWAY ? farFor + dt : 0;
+      return farFor > BENNY_GRACE;
     }, 'Benny got away.');
     const singing = m.failIf(() => {
       const p = bennyPos();
@@ -139,13 +161,25 @@ const looseLips: MissionDef = {
     m.unwatch(counter);
     m.counter = null;
     m.clearFail(singing);
+    running = true;
     if (t.ai && !bennyDown() && benny.vehicle === t) {
       t.ai.setPolicy('flee');
       t.ai.dest = null;
       t.ai.target = sim.player;
+      t.ai.speedMul = BENNY_LANES;
+      t.ai.cornering = BENNY_CORNERING;
       sim.events.emit('message', { text: "Benny spotted you! Don't let him escape.", duration: 3 });
     }
+    const own = t.spec.maxSpeed * BENNY_TOP;
+    const flight = m.watch(() => {
+      if (t.ai?.policy === 'flee') t.ai.maxSpeed = Math.min(own, (sim.player.vehicle?.spec.maxSpeed ?? t.spec.maxSpeed) * BENNY_TOP);
+      const p = bennyPos();
+      const d = sim.distToPlayer(p.x, p.z);
+      m.counter = bennyDown() ? null : `BENNY ${Math.round(d / 10) * 10} m${d > BENNY_AWAY - 80 ? ' - GETTING AWAY' : ''}`;
+    });
     yield m.until(bennyDown);
+    m.unwatch(flight);
+    m.counter = null;
     m.complete();
     m.clearFail(escape);
     m.unmark(mk);

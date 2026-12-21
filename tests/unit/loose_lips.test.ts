@@ -1,0 +1,25 @@
+// Loose Lips can be played: a player who drives, rams and shoots as one does catches Benny in most runs, from the
+// slowest common car up, and not in all of them.
+
+import { describe, expect, it } from 'vitest';
+import type { VehicleKind } from '../../src/sim/specs';
+import { looseRun } from './loose_lips_bot';
+
+const SEEDS = 8;
+
+describe('Loose Lips', () => {
+  it(`an honest driver catches Benny in most of ${SEEDS} seeds from each of three cars`, () => {
+    const rows: string[] = [];
+    let passed = 0;
+    for (const kind of ['compact', 'sedan', 'muscle'] satisfies VehicleKind[]) {
+      const runs = Array.from({ length: SEEDS }, (_, k) => looseRun(k + 1, kind));
+      const won = runs.filter((r) => r.outcome === 'passed').length;
+      passed += won;
+      rows.push(`${kind}: ${won}/${SEEDS} (${runs.map((r) => `${r.outcome} ${r.seconds.toFixed(0)} s`).join(', ')})`);
+      expect(won, rows.join('\n')).toBeGreaterThanOrEqual(5);
+    }
+    console.log(rows.join('\n'));
+    // Over 72 seeds a car: 65, 58 and 58 (Benny before he was tuned: about half; ramming alone, without a shot, almost never).
+    expect(passed).toBeGreaterThanOrEqual(18);
+  }, 240_000);
+});

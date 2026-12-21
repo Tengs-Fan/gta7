@@ -89,6 +89,18 @@ function overlapping(sim: Sim, v: Vehicle): Vehicle[] {
   return sim.vehicles.filter((o) => o !== v && !o.removed && obbVsObb(box(v), box(o), ct));
 }
 
+/** With the package in hand, off down the avenue by the lot in a car: returns the tail that comes after him. */
+function driveOff(sim: Sim, m: MissionCtx): Vehicle {
+  const pick = missionSpots(sim.world).packagePickup;
+  const lane = sim.roads.lanes.filter((l) => l.length > 90).reduce((a, b) => (Math.hypot(a.sx - pick.x, a.sz - pick.z) < Math.hypot(b.sx - pick.x, b.sz - pick.z) ? a : b));
+  const car = sim.spawnVehicle('sedan', lane.sx + lane.dx * 80, lane.sz + lane.dz * 80, lane.heading);
+  placeInCar(sim, car);
+  car.vel.x = lane.dx * 12;
+  car.vel.z = lane.dz * 12;
+  stepUntil(sim, () => m.vehicles.length > 0, 1);
+  return m.vehicles[0]!;
+}
+
 /** Plays Hot Delivery up to the parcel being collected (the timer and the tail start then). */
 function collectParcel(sim: Sim): MissionCtx {
   const m = startMission(sim, 'delivery');
@@ -782,14 +794,15 @@ describe('staged missions', () => {
     const seconds = m.timer!.endsAt - sim.time;
     expect(seconds).toBeGreaterThanOrEqual(59.9);
     expect(seconds).toBeLessThanOrEqual(90);
-    // A Tiburones muscle car comes for it, from out of view.
-    const tail = m.vehicles.find((v) => v.kind === 'muscle')!;
+    // A Tiburones muscle car comes for it once he drives off, behind him on his own road.
+    expect(m.vehicles).toEqual([]);
+    const tail = driveOff(sim, m);
     expect(tail.driver?.role).toBe('gang');
     expect(tail.ai?.policy).toBe('chase');
     expect(tail.ai?.target).toBe(sim.player);
     const d = dist(tail.pos, sim.player.pos);
-    expect(d).toBeGreaterThanOrEqual(80);
-    expect(d).toBeLessThanOrEqual(140);
+    expect(d).toBeGreaterThanOrEqual(38);
+    expect(d).toBeLessThanOrEqual(72);
     expect(m.markers[0]!.label).toBe('Buyer');
     expect(m.markers.some((o) => o.vehicle === tail)).toBe(true);
     // The parcel goes with the mission.
@@ -831,7 +844,7 @@ describe('staged missions', () => {
     const spots = missionSpots(sim.world);
     const m = collectParcel(sim);
     const objectives = record(sim, 'objective');
-    const tail = m.vehicles.find((v) => v.kind === 'muscle')!;
+    const tail = driveOff(sim, m);
     const drop = spots.packageDrop;
     teleport(sim, drop.x, drop.z);
     const lane = sim.roads.nearestLane(drop.x, drop.z).lane;
@@ -845,14 +858,14 @@ describe('staged missions', () => {
       tail.vel.z = 0;
       return input();
     };
-    expect(dist(near, sim.player.pos)).toBeLessThan(60);
+    expect(dist(near, drop)).toBeLessThan(60);
     step(sim, 2, hold);
     expect(sim.missions.active).toBe(m);
     expect(objective(sim)).toBe('Lose the tail');
     expect(m.markers.some((o) => o.label === 'Buyer')).toBe(true);
     sim.removeVehicle(tail);
     stepUntil(sim, () => objectives.at(-1)?.text === '', 3);
-    expect(objectives.map((e) => e.text)).toEqual(['Lose the tail', 'Deliver the package to Hillcrest', '']);
+    expect(objectives.map((e) => e.text)).toEqual(['Lose the tail', 'Deliver the package to Hillcrest', 'Hand the package to the buyer', '']);
     stepUntil(sim, () => sim.missions.active === null, 30);
     expect(sim.progress.missionsDone).toContain('delivery');
   });
@@ -1009,7 +1022,7 @@ describe('staged missions', () => {
     }
   });
 
-  it('Loose Lips: once Benny notices the player he flees and the SAPD counter goes', () => {
+  it('Loose Lips: once Benny notices the player he flees, and the counter is how far off he is', () => {
     const sim = setup(before('loose_lips'), { police: false });
     const m = startMission(sim, 'loose_lips');
     stepUntil(sim, () => objective(sim) === 'Take out Benny', 20);
@@ -1019,7 +1032,7 @@ describe('staged missions', () => {
     expect(car.ai!.policy).toBe('flee');
     expect(car.ai!.dest).toBeNull();
     expect(car.ai!.target).toBe(sim.player);
-    expect(m.counter).toBeNull();
+    expect(m.counter).toMatch(/^BENNY \d+ m$/);
   });
 
   it('Heatwave: two SMG guards per van, and the last van runs', () => {

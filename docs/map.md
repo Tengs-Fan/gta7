@@ -489,6 +489,7 @@ A three-car monorail runs along Cortez Canal on a beam 9.6 m up, from Northshore
 - Pedestrians can spawn on the promenade's two crossings at the links' mouths, which keep their places among the walking edges.
 - A pursuit into Las Lomas County thins out: with no buildings to hide them, units are placed only out of sight, and on the long straights a fast car outruns them; its tuning is the county traffic round's.
 - Las Lomas Valley has one way in and out, Coyote Pass: a pursuit that goes in meets its units coming through the pass, so a chase there is easy to pin.
+  In Last Call the police start in the valley on the Pass Road heading in and nowhere else (`PoliceSystem.passOnly`), so the finale's chase always comes from behind; in free roam they start on any valley road.
   From a lane inside the valley `findRoute`, called with the first step back forbidden, finds no route out (a node-to-node search cannot come back through Valley Cross): the GPS then allows the turn back, and the cab starts from a lane with a drive to its fare instead.
 - The Pass Road, the loop, the lake's shore and Pinewood have no pedestrians, since the verges are no spawn ground and nobody spawns in a wood.
 - The lookout tower cannot be climbed, only looked at (the plaque says it is staff only): the view of the lake is from the telescope at the pad's west edge, down the fire break, not from the cab.

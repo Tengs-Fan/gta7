@@ -89,18 +89,26 @@ describe('mission timers run on mission time, not frames', () => {
       expect(Math.abs(sim.time - t0 - 20)).toBeLessThan(0.25);
     });
 
-    it(`Benny gets away after 10 s out of range at ${Math.round(1 / dt)} fps`, () => {
+    it(`Benny, on the run, gets away after 15 s out of range at ${Math.round(1 / dt)} fps`, () => {
       const sim = setup(['wheels', 'delivery', 'repo'], { police: false });
       startMission(sim, 'loose_lips');
       stepUntil(sim, () => objective(sim) === 'Take out Benny', 20);
       const m = sim.missions.active!;
       const benny = m.characters[0]!;
       const far = farCorner(sim, benny.pos.x, benny.pos.z);
+      // Not seen the player yet, he is on his way to the station: nobody has got away from anybody.
       teleport(sim, far.x, far.z);
+      step(sim, 12);
+      expect(sim.missions.active).toBe(m);
+      const car = benny.vehicle!;
+      teleport(sim, car.pos.x + 20, car.pos.z + 20);
+      stepUntil(sim, () => car.ai!.policy === 'flee', 2);
+      const away = farCorner(sim, benny.pos.x, benny.pos.z);
+      teleport(sim, away.x, away.z);
       const t0 = sim.time;
       stepUntil(sim, () => sim.missions.active === null, 40, dt);
       expect(m.failedReason).toBe('Benny got away.');
-      expect(Math.abs(sim.time - t0 - 10)).toBeLessThan(0.25);
+      expect(Math.abs(sim.time - t0 - 15)).toBeLessThan(0.25);
     });
   }
 });
