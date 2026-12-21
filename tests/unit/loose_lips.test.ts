@@ -19,7 +19,7 @@ describe('Loose Lips', () => {
       expect(won, rows.join('\n')).toBeGreaterThanOrEqual(5);
     }
     console.log(rows.join('\n'));
-    // Over 72 seeds a car: 65, 58 and 58 (Benny before he was tuned: about half; ramming alone, without a shot, almost never).
+    // Over 72 seeds a car: 65, 58 and 58 (before Benny was tuned: 54, 50 and 46).
     expect(passed).toBeGreaterThanOrEqual(18);
   }, 240_000);
 });

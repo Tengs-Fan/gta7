@@ -51,7 +51,7 @@ const BENNY_START = 450;
  * Once he has seen the player, Benny drives for his life, but like an informant, not a getaway driver: a tenth over the
  * lane limits (a fleeing driver goes at 1.45 times them), slower through corners (DriverAI.cornering, 11 for a fleeing
  * driver), and no faster than 0.88 of what the player's car does. As a getaway driver he outran a Pipsqueak, and a
- * player's honest chase caught him in half the runs.
+ * player's honest chase (tests/unit/loose_lips_bot.ts) caught him in 150 runs of 216; now in 181.
  */
 const BENNY_LANES = 1.1;
 const BENNY_CORNERING = 7;
