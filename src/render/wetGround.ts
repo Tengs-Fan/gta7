@@ -44,7 +44,7 @@ export function puddleMask(wetK: number, n: number): number {
 
 /** CPU mirror of the gain the shader puts on the rain rings' slope (zero outside puddles or when dry above). */
 export function rippleGain(puddle: number, rain: number): number {
-  return puddle > 0 && rain > 0.01 ? 0.6 * puddle * rain : 0;
+  return puddle > 0 && rain > 0.01 ? 1.15 * puddle * rain : 0;
 }
 
 /** CPU mirror of the shader's puddle noise at (x, z), sampled bilinearly from the base level of cloudNoiseData(). */
@@ -89,6 +89,7 @@ const FS_ALBEDO = /* glsl */ `
 float wetK = 0.0;
 float wetPuddle = 0.0;
 vec2 wetRipple = vec2( 0.0 );
+float wetRipplePulse = 0.0;
 if ( uWet > 0.001 ) {
   wetK = uWet;
   if ( uWetMode > 0.5 ) {
@@ -108,12 +109,18 @@ if ( uWet > 0.001 ) {
         vec2 dv = fract( q ) - 0.5 - ( h - 0.5 ) * 0.4;
         float dd = length( dv );
         float x = ( dd - ph * 0.3 ) / 0.035;
-        wetRipple += dv / max( dd, 0.001 ) * ( - x * exp( - x * x ) ) * ( 1.0 - ph );
+        float pulse = - x * exp( - x * x );
+        wetRipple += dv / max( dd, 0.001 ) * pulse * ( 1.0 - ph );
+        wetRipplePulse += abs( pulse ) * ( 1.0 - ph );
       }
-      wetRipple *= 0.6 * wetPuddle * uRainNow;
+      wetRipple *= 1.15 * wetPuddle * uRainNow;
     }
   }
   diffuseColor.rgb *= 1.0 - ${WET_DARKEN} * wetK - ${PUDDLE_DARKEN} * wetPuddle;
+  // A cool reflected-sky sheen keeps wet asphalt readable between the colored lamp reflections.
+  float wetView = 1.0 - clamp( dot( normalize( cameraPosition - vWetPos ), vec3( 0.0, 1.0, 0.0 ) ), 0.0, 1.0 );
+  diffuseColor.rgb += vec3( 0.082, 0.125, 0.255 ) * wetK * ( 0.55 + 0.45 * wetPuddle ) * mix( 0.68, 1.18, wetView );
+  diffuseColor.rgb += vec3( 0.032, 0.044, 0.064 ) * wetRipplePulse * wetPuddle * uRainNow;
 }`;
 
 const FS_ROUGHNESS = /* glsl */ `

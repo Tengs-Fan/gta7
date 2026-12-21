@@ -11,6 +11,7 @@ import { BEAM_OVERRUN, CAR_GAP, CAR_HEIGHT, CAR_LENGTH, CAR_WIDTH, nextDeparture
 import type { Rect } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { GeoBuilder, type RGB } from './geo';
+import { face } from './setPieceModels';
 import { groundSurface } from './textures';
 import { canvas, toTexture } from './textures/misc';
 
@@ -35,6 +36,8 @@ const TEAL: RGB = [0.02, 0.55, 0.6];
 const SKIRT: RGB = [0.16, 0.18, 0.2];
 const ROOF: RGB = [0.62, 0.65, 0.68];
 const GLASS_DARK: RGB = [0.08, 0.1, 0.12];
+/** The shell's floor, between the skirts: the beam's own concrete is under it, 10 cm clear of each skirt. */
+const FLOOR: RGB = [0.1, 0.11, 0.12];
 /** The nose's windscreen, painted on its shell: near black, as the shell's sheen lifts it (0.08 read light grey). */
 const WINDSCREEN: RGB = [0.008, 0.01, 0.014];
 /** The concrete's tints: the beam and towers, the pylons, a door's dark opening, the platform's yellow line. */
@@ -69,12 +72,22 @@ function bodySection(hw: number): Array<[number, number]> {
   return [[hw - 0.12, 0.05], [hw - 0.02, 0.14], [hw, 0.3], [hw, 2.5], [hw - 0.05, 2.68], [hw - 0.2, 2.86], [hw - 0.45, 2.99], [hw - 0.85, CAR_HEIGHT - 0.02], [0, CAR_HEIGHT]];
 }
 
+/** A nose is this long (m), and its rings' distances along it (0 at the body, 1 at the tip). */
+const NOSE_LEN = 2.2;
+const NOSE_T = [0, 0.3, 0.55, 0.75, 0.9, 1] as const;
+
+/** A nose's rings from the body's end at `zBody` out to `d` (+1 or -1): it narrows a little and its roof falls in a quarter ellipse. */
+export function noseRings(zBody: number, d: number): Array<{ z: number; sx: number; top: number }> {
+  return NOSE_T.map((t) => ({ z: zBody + d * NOSE_LEN * t, sx: 1 - 0.12 * t * t, top: 1.3 + (CAR_HEIGHT - 1.3) * Math.sqrt(Math.max(0, 1 - t * t)) }));
+}
+
 /**
  * The car's shell lofted along z through `rings` (each a z, a scale across, and a height the section's top is squeezed
- * to): the half-section mirrored, smooth across its curve, with a vertex colour from `paint(x, y, ring)`. The shell is
- * open at its ends; the noses close themselves and the gangways cover the rest.
+ * to): the half-section mirrored, smooth across its curve, with a vertex colour from `paint(x, y, ring)`, and a floor
+ * between the skirts (the old box had one: without it the beam's 10 cm clearance to the skirts shows the shell's culled
+ * inside as lines of sky from below). The shell is open at its ends; the noses close themselves and the gangways cover the rest.
  */
-function shell(rings: ReadonlyArray<{ z: number; sx: number; top: number }>, hw: number, y0: number, paint: (x: number, y: number, ring: number) => RGB): THREE.BufferGeometry {
+export function shell(rings: ReadonlyArray<{ z: number; sx: number; top: number }>, hw: number, y0: number, paint: (x: number, y: number, ring: number) => RGB): THREE.BufferGeometry {
   const half = bodySection(hw);
   // Turn round: from the left skirt up over the roof and down to the right skirt.
   const pts: Array<[number, number]> = [...half.map(([x, y]) => [-x, y] as [number, number]), ...half.slice(0, -1).reverse()];
@@ -112,6 +125,20 @@ function shell(rings: ReadonlyArray<{ z: number; sx: number; top: number }>, hw:
       else idx.push(a + k, a + k + 1, b + k, a + k + 1, b + k + 1, b + k);
     }
   });
+  // The floor: each ring's two skirt tops again, facing down.
+  const floor = n * rings.length;
+  rings.forEach((r, ri) => {
+    for (const k of [0, n - 1]) {
+      pos.push(pts[k]![0] * r.sx, y0 + pts[k]![1], r.z);
+      nrm.push(0, -1, 0);
+      col.push(...FLOOR);
+      uv.push(0, 0);
+    }
+    if (ri === 0) return;
+    const [la, ra, lb, rb] = [floor + 2 * (ri - 1), floor + 2 * (ri - 1) + 1, floor + 2 * ri, floor + 2 * ri + 1];
+    if (r.z > rings[ri - 1]!.z) idx.push(la, ra, lb, ra, rb, lb);
+    else idx.push(la, lb, ra, ra, lb, rb);
+  });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
@@ -120,17 +147,39 @@ function shell(rings: ReadonlyArray<{ z: number; sx: number; top: number }>, hw:
   g.setIndex(idx);
   // Along a nose the shell narrows and falls: its normals from the surface itself, so they lean forward (the profile's
   // alone face up there, and the sky's sheen at that grazing angle lit the windscreen light grey). Where the tip's
-  // squeezed rows leave a vertex no area round it, the profile's normal stays.
+  // squeezed rows leave a vertex no area round it, the profile's normal stays; and the first ring, where the nose joins
+  // the body, keeps the profile's too, which is the body's own there, so the two shade alike across the seam.
   if (rings.length > 2) {
     const own = g.getAttribute('normal').clone();
     g.computeVertexNormals();
-    const n = g.getAttribute('normal');
-    for (let i = 0; i < n.count; i++) {
-      const l = Math.hypot(n.getX(i), n.getY(i), n.getZ(i));
-      if (!(l > 0.5)) n.setXYZ(i, own.getX(i), own.getY(i), own.getZ(i));
+    const m = g.getAttribute('normal');
+    for (let i = 0; i < floor; i++) {
+      const l = Math.hypot(m.getX(i), m.getY(i), m.getZ(i));
+      if (i < n || !(l > 0.5)) m.setXYZ(i, own.getX(i), own.getY(i), own.getZ(i));
     }
+    for (let i = floor; i < m.count; i++) m.setXYZ(i, own.getX(i), own.getY(i), own.getZ(i));
   }
   return g;
+}
+
+/**
+ * A run of vertical quads down a nose's side: `line` the shell's side (x out from the middle, z) at the nose's rings, the
+ * face `off` m outside it from `ya` to `yb`, facing out on side `s`, with the face's top and bottom in to x = `inner(x)`
+ * (`null`: left off) and a cap at the run's end, which faces `d` along z.
+ */
+function sideRun(g: GeoBuilder, s: number, line: ReadonlyArray<readonly [number, number]>, off: number, ya: number, yb: number, color: RGB, inner: ((x: number) => number) | null, d: number): void {
+  const zero = [0, 0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i + 1 < line.length; i++) {
+    const [xa, za] = line[i]!;
+    const [xb, zb] = line[i + 1]!;
+    face(g, [s * (xa + off), ya, za], [s * (xb + off), ya, zb], [s * (xb + off), yb, zb], [s * (xa + off), yb, za], [s, 0, 0], color, zero);
+    if (inner === null) continue;
+    face(g, [s * inner(xa), yb, za], [s * (xa + off), yb, za], [s * (xb + off), yb, zb], [s * inner(xb), yb, zb], [0, 1, 0], color, zero);
+    face(g, [s * inner(xa), ya, za], [s * (xa + off), ya, za], [s * (xb + off), ya, zb], [s * inner(xb), ya, zb], [0, -1, 0], color, zero);
+  }
+  const [x, z] = line[line.length - 1]!;
+  const xi = inner ? inner(x) : x;
+  face(g, [s * xi, ya, z], [s * (x + off), ya, z], [s * (x + off), yb, z], [s * xi, yb, z], [0, 0, d], color, zero);
 }
 
 /** What a station's sign says at sim time `t`. */
@@ -419,22 +468,33 @@ export class MonorailView {
       if (!noseB) endCap(body, zb, 1);
       box(body, -0.7, top, cz - 1.6, 0.7, top + 0.32, cz + 1.6, ROOF);
       for (const s of [-1, 1]) {
-        // Skirts down either side of the beam, the livery's stripe, and the window band between the doors.
-        box(body, s * 0.55, y - 0.95, za + 0.4, s * hw, y + 0.05, zb - 0.4, SKIRT);
-        box(body, s * hw, y + 0.8, za + (noseA ? 0.3 : 0.1), s * (hw + 0.04), y + 1.05, zb - (noseB ? 0.3 : 0.1), TEAL);
+        // Skirts down either side of the beam, the livery's stripe, and the window band between the doors: each runs to
+        // the end of the straight body where a nose begins (the nose narrows, so the box would stand out of it; the
+        // nose carries its own, nose()).
+        const z0 = noseA ? ba : za + 0.4;
+        const z1 = noseB ? bb : zb - 0.4;
+        box(body, s * 0.55, y - 0.95, z0, s * hw, y + 0.05, z1, SKIRT);
+        box(body, s * hw, y + 0.8, noseA ? ba : za + 0.1, s * (hw + 0.04), y + 1.05, noseB ? bb : zb - 0.1, TEAL);
         const gaps = [cz - DOOR_AT - LEAF_W - 0.1, cz - DOOR_AT + LEAF_W + 0.1, cz + DOOR_AT - LEAF_W - 0.1, cz + DOOR_AT + LEAF_W + 0.1];
         const panes: Array<[number, number]> = [[ba + 0.4, gaps[0]!], [gaps[1]!, gaps[2]!], [gaps[3]!, bb - 0.4]];
         for (const [p0, p1] of panes) box(win, s * hw, wy0, p0, s * (hw + 0.04), wy1, p1, WHITE);
-        box(glow, s * (hw - 0.1), y - 0.99, za + 0.5, s * (hw + 0.02), y - 0.93, zb - 0.5, WHITE);
+        box(glow, s * (hw - 0.1), y - 0.99, noseA ? ba : za + 0.5, s * (hw + 0.02), y - 0.93, noseB ? bb : zb - 0.5, WHITE);
       }
       for (const [nose, zEnd, zBody, lamps] of [[noseA, za, ba, north], [noseB, zb, bb, south]] as const) {
         if (!nose) continue;
         const d = Math.sign(zEnd - zBody);
         // The nose: the shell drawn on 2.2 m, narrowing a little and its roof falling in a quarter ellipse to the
         // headlamps' panel, the windscreen dark across its upper half; a flat panel closes its tip.
-        const rings = [0, 0.3, 0.55, 0.75, 0.9, 1].map((t) => ({ z: zBody + d * 2.2 * t, sx: 1 - 0.12 * t * t, top: 1.3 + (CAR_HEIGHT - 1.3) * Math.sqrt(Math.max(0, 1 - t * t)) }));
+        const rings = noseRings(zBody, d);
         shells.push(shell(rings, hw, y, (x, yy, ri) => (ri >= 1 && ri <= 4 && yy > 1.5 && Math.abs(x) < hw - 0.25 ? WINDSCREEN : yy > 2.62 ? ROOF : WHITE)));
         endCap(body, zEnd, d, 1 - 0.12, 1.3);
+        // The skirt, the stripe and the underglow follow the nose's side down to 0.9 of its length.
+        const side = rings.slice(0, 5).map((r) => [hw * r.sx, r.z] as const);
+        for (const s of [-1, 1]) {
+          sideRun(body, s, side, 0, y - 0.95, y + 0.05, SKIRT, () => 0.55, d);
+          sideRun(body, s, side, 0.04, y + 0.8, y + 1.05, TEAL, null, d);
+          sideRun(glow, s, side, 0.02, y - 0.99, y - 0.93, WHITE, (x) => x - 0.1, d);
+        }
         for (const s of [-1, 1]) box(lamps, s * 0.6, y + 0.6, zEnd, s * 1.15, y + 0.85, zEnd + d * 0.05);
         box(lamps, -0.35, y + 1.05, zEnd, 0.35, y + 1.2, zEnd + d * 0.05);
       }

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CameraController, FOOT_BOOM, FOOT_BOOM_AIM, FOOT_BOOM_FAR, FOOT_FOV_AIM, FOOT_FOV_FAR, FOOT_FOV_REST, footBoom, footFov } from '../../src/render/camera';
 import { CrowdView } from '../../src/render/crowd';
+import { markerFade } from '../../src/render/markers';
 import type { PlayerInput } from '../../src/sim/input';
 import type { Sim } from '../../src/sim/sim';
 import { input, makeSim, placeInCar, teleport } from './helpers';
@@ -264,6 +265,23 @@ describe('the on-foot camera moves with him', () => {
       expect(most, sprint ? 'sprint' : 'walk').toBeLessThan(0.06);
     }
   });
+
+  it('nor in mid-air: a flick of the view in a sprint\'s jump, where his velocity does not follow it, swings nothing, in the air or on landing', () => {
+    const r = openRoad();
+    for (let i = 0; i < 90; i++) frame(r, { moveZ: 1, sprint: true });
+    const g0 = r.sim.player.pos.y;
+    let air = 0;
+    let most = 0;
+    for (let i = 0; i < 60; i++) {
+      if (i < 30) r.cam.look(-(Math.PI / 2) / 30 / 0.0024, 0);
+      frame(r, { moveZ: 1, sprint: true, jump: i === 0 });
+      if (r.sim.player.pos.y > g0 + 0.02) air++;
+      most = Math.max(most, (r.cam as unknown as { swayNow: THREE.Vector3 }).swayNow.length());
+    }
+    expect(air).toBeGreaterThan(10);
+    // (It swung 0.18 m in the air and 0.22 m on landing.)
+    expect(most).toBeLessThan(0.06);
+  });
 });
 
 describe('aiming over the shoulder', () => {
@@ -334,5 +352,319 @@ describe('getting out of a car', () => {
     expect(booms[0]).toBeGreaterThan(FOOT_BOOM + 1);
     for (let i = 1; i < booms.length; i++) expect(booms[i]!).toBeLessThanOrEqual(booms[i - 1]! + 0.01);
     expect(booms[30]!).toBeCloseTo(FOOT_BOOM, 1);
+  });
+});
+
+describe('a shot kicks the camera (addRecoil)', () => {
+  const kick = (r: Run) => (r.cam as unknown as { kickPos: THREE.Vector3 }).kickPos;
+
+  it('back along the view and a little up, by the weapon, and back to rest within half a second', () => {
+    const swing = (weapon: 'pistol' | 'smg' | 'shotgun' | 'fists' | 'grenade') => {
+      const r = openRoad();
+      for (let i = 0; i < 60; i++) frame(r);
+      const d = r.cam.camera.getWorldDirection(new THREE.Vector3());
+      r.cam.addRecoil(weapon);
+      let back = 0;
+      let up = 0;
+      for (let i = 0; i < 30; i++) {
+        frame(r);
+        back = Math.max(back, -kick(r).dot(d));
+        up = Math.max(up, kick(r).y);
+      }
+      expect(kick(r).length(), weapon).toBeLessThan(0.005);
+      return { back, up };
+    };
+    const pistol = swing('pistol');
+    const smg = swing('smg');
+    const shotgun = swing('shotgun');
+    expect(shotgun.back).toBeGreaterThan(0.06);
+    expect(shotgun.back).toBeLessThan(0.1);
+    expect(pistol.back).toBeLessThan(shotgun.back * 0.7);
+    expect(smg.back).toBeLessThan(pistol.back);
+    expect(smg.back).toBeGreaterThan(0.015);
+    expect(pistol.up).toBeGreaterThan(0.005);
+    expect(pistol.up).toBeLessThan(pistol.back);
+    expect(swing('fists').back).toBe(0);
+    expect(swing('grenade').back).toBe(0);
+  });
+
+  it('every shot of an automatic weapon held down stays a small kick, never building up', () => {
+    for (const weapon of ['smg', 'rifle'] as const) {
+      const r = openRoad();
+      for (let i = 0; i < 60; i++) frame(r);
+      let most = 0;
+      let next = 0;
+      for (let i = 0; i < 240; i++) {
+        if (i * DT >= next) {
+          r.cam.addRecoil(weapon);
+          next += 1 / (weapon === 'smg' ? 11 : 7);
+        }
+        frame(r);
+        most = Math.max(most, kick(r).length());
+      }
+      expect(most, weapon).toBeLessThan(0.06);
+      // Even called every frame.
+      for (let i = 0; i < 120; i++) {
+        r.cam.addRecoil('shotgun');
+        frame(r);
+        most = Math.max(most, kick(r).length());
+      }
+      expect(most, weapon).toBeLessThan(0.12);
+    }
+  });
+
+  it('none through a scope or with the Camera shake setting off', () => {
+    const r = openRoad();
+    for (let i = 0; i < 60; i++) frame(r);
+    r.cam.shakeEnabled = false;
+    r.cam.addRecoil('shotgun');
+    frame(r);
+    expect(kick(r).length()).toBe(0);
+    r.cam.shakeEnabled = true;
+    const p = r.sim.player;
+    p.inventory.give('sniper', 10);
+    p.inventory.current = 'sniper';
+    for (let i = 0; i < 10; i++) frame(r, {}, true);
+    expect(r.cam.scoped).toBe(true);
+    r.cam.addRecoil('sniper');
+    for (let i = 0; i < 10; i++) frame(r);
+    expect(kick(r).length()).toBe(0);
+  });
+});
+
+describe('the interaction markers fade by where he stands in this frame (markerView)', () => {
+  it('hands over his depth along the heading from the camera as it stands, so a marker beside him stays drawn however the view is', () => {
+    const r = openRoad();
+    const p = r.sim.player;
+    p.inventory.give('pistol', 50);
+    p.inventory.current = 'pistol';
+    // A marker 3 m to his left and level with him.
+    const mx = p.pos.x + Math.cos(r.h) * 3;
+    const mz = p.pos.z - Math.sin(r.h) * 3;
+    for (const [pitch, aim] of [[-0.12, false], [0.6, false], [-0.7, false], [-1.0, false], [-0.12, true]] as const) {
+      r.cam.pitch = pitch;
+      for (let i = 0; i < 60; i++) frame(r, {}, aim);
+      const view = r.cam.markerView()!;
+      const c = r.cam.camera.position;
+      const t = (r.cam as unknown as { target: THREE.Vector3 }).target;
+      expect(view.boom, `pitch ${pitch}${aim ? ', aiming' : ''}`).toBeCloseTo((t.x - c.x) * view.dx + (t.z - c.z) * view.dz, 9);
+      expect(markerFade(c, mx, mz, view), `pitch ${pitch}${aim ? ', aiming' : ''}`).toBe(1);
+    }
+  });
+});
+
+describe('aiming, pausing and being moved by a script', () => {
+  it('pressing aim eases the camera out to the aim\'s shoulder, and the menu\'s frame (no aim, no time) leaves it where it is', () => {
+    const r = openRoad();
+    const p = r.sim.player;
+    p.inventory.give('pistol', 50);
+    p.inventory.current = 'pistol';
+    for (let i = 0; i < 60; i++) frame(r);
+    let prev = r.cam.camera.position.clone();
+    let most = 0;
+    for (let i = 0; i < 40; i++) {
+      frame(r, {}, true);
+      const c = r.cam.camera.position;
+      // Across the view: the shoulder's offset going from 0.42 to 0.62 m (it moved 0.2 m in the first frame).
+      most = Math.max(most, Math.abs((c.x - prev.x) * -Math.cos(r.h) + (c.z - prev.z) * Math.sin(r.h)));
+      prev = c.clone();
+    }
+    expect(most).toBeLessThan(0.05);
+    const at = r.cam.camera.position.clone();
+    for (let i = 0; i < 5; i++) r.cam.update(0, r.sim, false);
+    expect(r.cam.camera.position.distanceTo(at)).toBeLessThan(1e-9);
+  });
+
+  it('paused through a scope, the scope\'s view and lens hold behind the menu', () => {
+    const r = openRoad();
+    const p = r.sim.player;
+    p.inventory.give('sniper', 10);
+    p.inventory.current = 'sniper';
+    for (let i = 0; i < 30; i++) frame(r, {}, true);
+    expect(r.cam.scoped).toBe(true);
+    const at = r.cam.camera.position.clone();
+    const fov = r.cam.camera.fov;
+    for (let i = 0; i < 5; i++) r.cam.update(0, r.sim, false);
+    expect(r.cam.camera.position.distanceTo(at)).toBeLessThan(1e-9);
+    expect(r.cam.camera.fov).toBe(fov);
+    expect(r.cam.scoped).toBe(true);
+  });
+
+  it('put somewhere else by a script (no reset), the camera starts again behind him there rather than gliding across', () => {
+    const r = openRoad();
+    const p = r.sim.player;
+    for (let i = 0; i < 60; i++) frame(r);
+    p.pos.x += 40;
+    p.pos.z += 25;
+    frame(r);
+    const head = (r.cam as unknown as { target: THREE.Vector3 }).target;
+    expect(Math.hypot(head.x - p.pos.x, head.z - p.pos.z)).toBeLessThan(0.1);
+    expect(r.cam.camera.position.distanceTo(head)).toBeLessThan(FOOT_BOOM + 0.5);
+    // A sprint is no such move.
+    const r2 = openRoad();
+    for (let i = 0; i < 120; i++) frame(r2, { moveZ: 1, sprint: true });
+    const yaw = r2.cam.yaw;
+    r2.cam.look(-50, 0);
+    const turned = r2.cam.yaw;
+    frame(r2, { moveZ: 1, sprint: true });
+    expect(turned).not.toBe(yaw);
+    expect(r2.cam.yaw).toBe(turned);
+  });
+});
+
+describe('falling and tumbling', () => {
+  it('the follow point keeps up with a fall, and a bail\'s tumble does not open the sprint\'s lens', () => {
+    const r = openRoad();
+    const p = r.sim.player;
+    for (let i = 0; i < 30; i++) frame(r);
+    p.pos.y += 30;
+    r.cam.reset(r.sim);
+    let worst = 0;
+    for (let i = 0; i < 150 && p.pos.y > r.sim.world.groundHeight(p.pos.x, p.pos.z) + 1; i++) {
+      frame(r);
+      const t = (r.cam as unknown as { target: THREE.Vector3 }).target;
+      if (-p.vel.y > 15) worst = Math.max(worst, t.y - (p.pos.y + 1.58 * p.appearance.height));
+    }
+    // (It trailed him by 0.9 m at 20 m/s.)
+    expect(worst).toBeLessThan(0.15);
+    // Knocked down and sliding at 12 m/s: the foot lens, not the sprint's wider one.
+    const k = openRoad();
+    for (let i = 0; i < 60; i++) frame(k);
+    k.sim.player.state = 'knocked';
+    for (let i = 0; i < 20; i++) {
+      k.sim.player.vel.x = Math.sin(k.h) * 12;
+      k.sim.player.vel.z = Math.cos(k.h) * 12;
+      k.cam.update(DT, k.sim, false);
+    }
+    expect(k.cam.camera.fov).toBeCloseTo(68 + FOOT_FOV_REST, 1);
+  });
+});
+
+describe('a multiplayer server correction of the predicted player', () => {
+  /**
+   * Walks him on the open road for a second, then for `frames` frames draws him as the client does after a correction
+   * (net/client.ts writeLocal: the rendered pose, the predicted velocity): his position `shift` m aside, taken up as the
+   * predictor does (net/predictor.ts renderPose: a tenth of a second's decay, at most 0.25 m a frame), and his velocity
+   * `velFor` frames at `vel` instead. The most the camera moves along the ground in a frame, after and before.
+   */
+  function corrected(shift: number, vel: { x: number; z: number } | null, velFor = 0): { before: number; after: number; sway: number } {
+    const r = openRoad();
+    const p = r.sim.player;
+    const last = new THREE.Vector3();
+    const offset = { x: Math.cos(r.h) * shift, z: -Math.sin(r.h) * shift };
+    let before = 0;
+    let after = 0;
+    let sway = 0;
+    for (let i = 0; i < 150; i++) {
+      const ray = r.cam.rayFor();
+      r.sim.update(DT, input({ moveZ: 1, cameraYaw: r.cam.yaw, aimOrigin: ray.origin, aimDir: ray.dir }));
+      const k = i - 90;
+      const saved = { x: p.pos.x, z: p.pos.z, vx: p.vel.x, vz: p.vel.z };
+      if (k >= 0) {
+        // The offset the predictor fades out: exp(-dt / 0.1) a frame, never more than 0.25 m of it at once.
+        const decay = Math.exp(-DT / 0.1);
+        const step = Math.min(0.25, Math.hypot(offset.x, offset.z) * (1 - decay));
+        const len = Math.hypot(offset.x, offset.z);
+        if (len > 0) {
+          offset.x -= (offset.x / len) * step;
+          offset.z -= (offset.z / len) * step;
+        }
+        p.pos.x += offset.x;
+        p.pos.z += offset.z;
+        if (vel && k < velFor) {
+          p.vel.x = vel.x;
+          p.vel.z = vel.z;
+        }
+      } else {
+        // (Before the correction he is drawn where he is: the offset waits.)
+        p.pos.x += offset.x;
+        p.pos.z += offset.z;
+      }
+      r.cam.update(DT, r.sim, false);
+      p.pos.x = saved.x;
+      p.pos.z = saved.z;
+      p.vel.x = saved.vx;
+      p.vel.z = saved.vz;
+      const c = r.cam.camera.position;
+      const mv = Math.hypot(c.x - last.x, c.z - last.z);
+      if (i > 30 && k < 0) before = Math.max(before, mv);
+      if (k >= 0) after = Math.max(after, mv);
+      if (k >= 0) sway = Math.max(sway, (r.cam as unknown as { swayNow: THREE.Vector3 }).swayNow.length());
+      last.copy(c);
+    }
+    return { before, after, sway };
+  }
+
+  it('half a metre aside moves the camera no faster than his walk and the predictor\'s own easing of it', () => {
+    const { before, after } = corrected(0.5, null);
+    // Walking 4.3 m/s (0.072 m a frame) plus the first frame's share of the correction (0.077 m).
+    expect(after).toBeLessThan(before + 0.08);
+  });
+
+  it('a velocity the replay changes for a few frames (him stopped, then walking on) swings the camera no more than stopping does', () => {
+    for (const velFor of [2, 6, 20]) {
+      const { before, after, sway } = corrected(0.5, { x: 0, z: 0 }, velFor);
+      console.log(velFor, before, after, sway);
+      expect(after, `${velFor} frames`).toBeLessThan(before + 0.1);
+    }
+  });
+});
+
+describe('getting into and out of a car or onto and off a bike', () => {
+  /** The camera's distance (m) outside vehicle `v`'s box (negative: inside it). */
+  function outside(r: Run, v: { pos: { x: number; y: number; z: number }; heading: number; halfW: number; halfL: number; spec: { height: number } }): number {
+    const c = r.cam.camera.position;
+    const dx = c.x - v.pos.x;
+    const dz = c.z - v.pos.z;
+    const along = Math.abs(dx * Math.sin(v.heading) + dz * Math.cos(v.heading)) - v.halfL;
+    const across = Math.abs(dx * Math.cos(v.heading) - dz * Math.sin(v.heading)) - v.halfW;
+    const up = c.y - (v.pos.y + v.spec.height);
+    return Math.max(along, across, up);
+  }
+
+  it('the camera goes round to the chase camera and back in half a second, at any frame rate, never through the body', () => {
+    for (const kind of ['sedan', 'sportbike'] as const) {
+      for (const hz of [30, 60, 144]) {
+        const dt = 1 / hz;
+        const r = openRoad();
+        const p = r.sim.player;
+        const v = r.sim.spawnVehicle(kind, p.pos.x + Math.cos(r.h) * 2.2, p.pos.z - Math.sin(r.h) * 2.2, r.h);
+        r.cam.yaw = r.h - 0.6;
+        const step = (over: Partial<PlayerInput> = {}) => {
+          const ray = r.cam.rayFor();
+          r.sim.update(dt, input({ ...over, cameraYaw: r.cam.yaw, aimOrigin: ray.origin, aimDir: ray.dir }));
+          r.cam.update(dt, r.sim, false);
+        };
+        for (let t = 0; t < 0.5; t += dt) step();
+        const label = `${kind} at ${hz} Hz`;
+        let most = 0;
+        let prev = r.cam.camera.position.clone();
+        let seated = -1;
+        step({ enterExit: true });
+        for (let k = 0; k * dt < 4; k++) {
+          step();
+          const c = r.cam.camera.position;
+          most = Math.max(most, (c.distanceTo(prev) * hz) / 60);
+          prev = c.clone();
+          if (p.vehicle === v && seated < 0) seated = k;
+          if (p.vehicle === v) expect(outside(r, v), `${label}, frame ${k}`).toBeGreaterThan(0);
+        }
+        expect(p.vehicle, label).toBe(v);
+        // (Getting in was a cut of 2 to 3.4 m.)
+        expect(most, label).toBeLessThan(0.35);
+        expect(r.sim.playerCtl.exitVehicle(false), label).toBe(true);
+        most = 0;
+        for (let k = 0; k * dt < 1.5; k++) {
+          step();
+          const c = r.cam.camera.position;
+          most = Math.max(most, (c.distanceTo(prev) * hz) / 60);
+          prev = c.clone();
+          expect(outside(r, v), `${label}, out, frame ${k}`).toBeGreaterThan(0);
+        }
+        // (Getting out moved it 1.5 m in its first frame, then 0.5 m a frame.)
+        expect(most, label).toBeLessThan(0.35);
+        expect(r.cam.rayFor().origin.x, label).toBeCloseTo(r.cam.camera.position.x, 6);
+      }
+    }
   });
 });
