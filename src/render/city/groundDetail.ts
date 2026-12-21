@@ -545,7 +545,7 @@ ${city ? /* glsl */ `
  * The wrack's noise: turned off the shore's axis (the tile repeats every 1 / scale m, which along the shore drew the
  * same weed every 1.67 m) and thinned in stretches by a second, 21 m one.
  */
-export const WRACK = { scale: 0.6, cos: 0.798, sin: 0.602, thin: 0.047 } as const;
+export const WRACK = { scale: 0.6, cos: 0.851, sin: 0.525, thin: 0.047 } as const;
 /** CPU mirror of the wrack line's weed at (x, z), given the noise tile's sampler. */
 export function wrackWeed(noise: (u: number, v: number) => number, x: number, z: number): number {
   const s = (e0: number, e1: number, v: number) => {

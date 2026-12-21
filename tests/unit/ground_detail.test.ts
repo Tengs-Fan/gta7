@@ -416,6 +416,8 @@ describe('patterns that must not repeat along a line', () => {
   it('the wrack along the shore', () => {
     const f = (x: number, z: number) => wrackWeed(noise, x, z);
     expect(differs(f, 1 / WRACK.scale)).toBeGreaterThan(0.6 * differs(f, 0.9));
+    // No echo further along either (turned 3-4-5, it came back every 8.3 m).
+    for (const lag of [8.34, 9.52, 15.86, 16.68, 25.4]) expect(differs(f, lag), `${lag} m`).toBeGreaterThan(0.75 * differs(f, 100.37));
     expect(atTier(true, () => compiled(mat('beach')).fragmentShader)).not.toContain('gN( gp * 0.6 + 0.47 )');
   });
 
