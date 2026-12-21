@@ -473,6 +473,18 @@ describe('his back flat to a wall or in a corner with nothing in hand, at 30, 60
     }
   });
 
+  it('looking up to 0.25 rad above level with his back to the wall, he is still whole', () => {
+    const W = world();
+    const f = openFaces(W)[0]!;
+    for (const pitch of [0, 0.15, 0.25]) {
+      const r = standAt(W, f.x + f.ox * 0.36, f.z + f.oz * 0.36, Math.atan2(f.ox, f.oz));
+      r.sim.player.inventory.current = 'fists';
+      r.cam.pitch = pitch;
+      for (let k = 0; k < 90; k++) frame(r);
+      expect(drawn(r.crowd, r.cam.camera).dissolving, `look ${pitch}`).toBe(0);
+    }
+  });
+
   it('with a gun out the view stays the look\'s', () => {
     const W = world();
     const f = openFaces(W)[0]!;

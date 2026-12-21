@@ -218,8 +218,8 @@ const PERCH_BACK = 0.3;
 const PERCH_PITCH = 0.81;
 const PERCH_FOV = 22;
 const PERCH_EASE = 10;
-const PERCH_LOOK = -0.15;
-const PERCH_LOOK_GONE = 0.9;
+const PERCH_LOOK = 0.15;
+const PERCH_LOOK_GONE = 1;
 /**
  * The lens's near plane (m), and what it comes in to on the perch: looking down beside the wall at his back with the
  * view turned, a 0.3 m near plane reaches into it.
