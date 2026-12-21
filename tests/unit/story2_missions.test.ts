@@ -4,9 +4,11 @@ import { describe, expect, it } from 'vitest';
 import type { Vehicle } from '../../src/sim/entities';
 import { chapter2Spots } from '../../src/sim/missions/spots';
 import {
-  HOTEL_FALLS, HOTEL_RADIUS, LAST_CALL_STARS, RAM_DISABLED, RAM_ESCAPE_DIST, RAM_TARGETS, SHOWROOM_CONDITION, TAIL_LOST_DIST, TAIL_SPOT_DIST, VERA_MISSIONS, WAVES,
+  HOTEL_FALLS, HOTEL_RADIUS, LAST_CALL_STARS, RAM_DISABLED, RAM_ESCAPE_DIST, RAM_SPAWN_FAR, RAM_SPAWN_NEAR, RAM_TARGETS, SHOWROOM_CONDITION, TAIL_LOST_DIST, TAIL_SPOT_DIST, VERA_MISSIONS, WAVES,
 } from '../../src/sim/missions/vera';
 import type { Sim } from '../../src/sim/sim';
+import { COUNTY_JUNCTIONS, PASS_Z } from '../../src/world/country';
+import { SHERIFF_COLOR } from '../../src/sim/specs';
 import { input, step, teleport } from './helpers';
 import { active, enterVehicle, gunner, objectiveIs, parkAt, startAtMarker, stepUntil, storySim } from './story2_helpers';
 
@@ -279,8 +281,16 @@ function startRam(sim: Sim): void {
   const m = active(sim);
   expect(m.vehicles[0]!.kind).toBe('pickup');
   enterVehicle(sim, m.vehicles[0]!);
-  stepUntil(sim, objectiveIs(sim, `Ram the Tiburones car off the road (1/${RAM_TARGETS})`), 3);
+  // The drive out: put down on the highway where the marker is.
+  stepUntil(sim, objectiveIs(sim, /^Drive out to the Lomas Highway/), 3);
+  const meet = chapter2Spots(sim.world).highwayMeet;
+  parkAt(sim, meet.x, meet.z, meet.heading);
+  stepUntil(sim, onTarget(sim, 1), 3);
+  expect(m.checkpointReached).toBe(1);
 }
+
+/** The objective names target `n`. */
+const onTarget = (sim: Sim, n: number) => objectiveIs(sim, new RegExp(`(Ram|Intercept) .*\\(${n}/${RAM_TARGETS}\\)$`));
 
 describe('4. Off the Road (chase and ram)', () => {
   it('a ramming bot puts both cars off the road; they flee, and take damage from every hit', () => {
@@ -290,9 +300,18 @@ describe('4. Off the Road (chase and ram)', () => {
     startRam(sim);
     const m = active(sim);
     for (let i = 0; i < RAM_TARGETS; i++) {
-      stepUntil(sim, objectiveIs(sim, `Ram the Tiburones car off the road (${i + 1}/${RAM_TARGETS})`), 5);
+      // (The second comes at once when the first chase ended on the open highway, as this one does.)
+      stepUntil(sim, onTarget(sim, i + 1), 5);
       const target = m.vehicles[m.vehicles.length - 1]!;
       expect(m.markers.some((o) => o.vehicle === target)).toBe(true);
+      // He starts on the highway, down the road and out of sight, coming the player's way.
+      const lane = sim.roads.nearestLane(target.pos.x, target.pos.z, target.heading).lane;
+      const p = sim.playerPos();
+      const off = Math.hypot(target.pos.x - p.x, target.pos.z - p.z);
+      expect(lane.line.name).toBe('Lomas Highway');
+      expect(off).toBeGreaterThan(RAM_SPAWN_NEAR - 10);
+      expect(off).toBeLessThan(RAM_SPAWN_FAR + 10);
+      expect((p.x - target.pos.x) * lane.dx + (p.z - target.pos.z) * lane.dz).toBeGreaterThan(0);
       const health: number[] = [];
       let fled = false;
       const bot = ramBot(sim, () => target);
@@ -319,10 +338,53 @@ describe('4. Off the Road (chase and ram)', () => {
     const fx = target.pos.x - sim.playerPos().x;
     const fz = target.pos.z - sim.playerPos().z;
     const l = Math.hypot(fx, fz);
-    const away = sim.world.findFreeSpot(target.pos.x - (fx / l) * (RAM_ESCAPE_DIST + 60), target.pos.z - (fz / l) * (RAM_ESCAPE_DIST + 60), 2, 30)!;
-    parkAt(sim, away.x, away.z);
-    stepUntil(sim, () => sim.missions.active === null, 30);
+    // Unseen yet, the car has the whole stretch it starts down before it counts as gone; the counter says how far it is.
+    step(sim, 0.1);
+    expect(m.counter).toMatch(/^TARGET 100% - \d+ m$/);
+    const keep = () => {
+      parkAt(sim, target.pos.x - (fx / l) * (RAM_SPAWN_FAR + 90), target.pos.z - (fz / l) * (RAM_SPAWN_FAR + 90));
+      return input();
+    };
+    step(sim, 1, keep);
+    expect(m.counter).toMatch(/GETTING AWAY$/);
+    stepUntil(sim, () => sim.missions.active === null, 10, keep);
     failedWith(sim, shown, /escaped/, 'off_the_road');
+  });
+
+  it('a car that has seen him gets away at RAM_ESCAPE_DIST, not before', () => {
+    const sim = storySim('off_the_road');
+    const shown = cards(sim);
+    startRam(sim);
+    const m = active(sim);
+    const target = m.vehicles[m.vehicles.length - 1]!;
+    parkAt(sim, target.pos.x + 8, target.pos.z + 8);
+    stepUntil(sim, () => target.ai?.policy === 'flee', 2);
+    // Held at a distance from it (the truck floats along with it, over whatever is there).
+    const keep = (d: number) => () => {
+      parkAt(sim, target.pos.x + d, target.pos.z);
+      return input();
+    };
+    step(sim, 8, keep(RAM_ESCAPE_DIST - 40));
+    expect(sim.missions.active).toBe(m);
+    expect(m.counter).toMatch(/GETTING AWAY$/);
+    stepUntil(sim, () => sim.missions.active === null, 8, keep(RAM_ESCAPE_DIST + 40));
+    failedWith(sim, shown, /escaped/, 'off_the_road');
+  });
+
+  it('pulled up beside the highway for the first car, he is sent onto it, for the first car', () => {
+    const sim = storySim('off_the_road');
+    startAtMarker(sim, 'off_the_road');
+    stepUntil(sim, objectiveIs(sim, 'Get in the Dustrunner'), 30);
+    enterVehicle(sim, active(sim).vehicles[0]!);
+    stepUntil(sim, objectiveIs(sim, /^Drive out/), 3);
+    const { highwayMeet: meet } = chapter2Spots(sim.world);
+    // Inside the marker, more than 10 m off any lane of it.
+    const [x, z] = [meet.x, meet.z + 21];
+    expect(sim.roads.nearestLane(x, z).dist).toBeGreaterThan(10);
+    parkAt(sim, x, z);
+    stepUntil(sim, objectiveIs(sim, 'Get on the Lomas Highway: the first car is coming'), 3);
+    parkAt(sim, meet.x, meet.z, meet.heading);
+    stepUntil(sim, onTarget(sim, 1), 3);
   });
 });
 
@@ -384,10 +446,10 @@ describe('6. Last Call (finale)', () => {
     stepUntil(sim, objectiveIs(sim, 'Steal the evidence box from the SAPD impound lot'), 30);
     const ev = chapter2Spots(sim.world).evidence;
     teleport(sim, ev.x, ev.z);
-    stepUntil(sim, objectiveIs(sim, 'Get to a car'), 3);
+    stepUntil(sim, objectiveIs(sim, /^Get to Vera's Thunderhoof/), 3);
   }
 
-  it('the job brings 3 stars, held, and the getaway is losing them', () => {
+  it('the job brings 3 stars, held until the valley, and the getaway is losing them there', () => {
     const sim = storySim('last_call');
     const money = sim.progress.money;
     const saves = autosaves(sim);
@@ -402,22 +464,97 @@ describe('6. Last Call (finale)', () => {
     // CHILLOUT (wanted.clear) cannot drop it while the job holds it.
     sim.wanted.clear();
     expect(sim.wanted.level).toBeGreaterThanOrEqual(LAST_CALL_STARS);
-    const ev = chapter2Spots(sim.world).evidence;
-    const lane = sim.roads.nearestLane(ev.x, ev.z).lane;
-    const car = sim.spawnVehicle('sports', lane.sx + lane.dx * 20, lane.sz + lane.dz * 20, lane.heading);
-    enterVehicle(sim, car);
-    stepUntil(sim, objectiveIs(sim, 'Lose the cops'), 3);
-    expect(sim.missions.active!.won).toBe(false);
+    enterVehicle(sim, active(sim).vehicles.find((v) => v.kind === 'muscle')!);
+    stepUntil(sim, objectiveIs(sim, /^Break out to Las Lomas Valley/), 3);
+    expect(active(sim).checkpointReached).toBe(1);
+    // Nobody after him and nobody who can see him, far longer than losing three stars takes: the alarm holds them.
     sim.police.dismissAll();
-    step(sim, 15);
-    expect(sim.missions.active?.won).toBe(false);
     const far = sim.roads.node(9, 9);
-    teleport(sim, far.x + 12, far.z + 12);
+    parkAt(sim, far.x + 12, far.z + 12);
+    step(sim, 90, () => {
+      sim.police.dismissAll();
+      return input();
+    });
+    expect(sim.wanted.level).toBe(LAST_CALL_STARS);
+    // Short of the pass's west end the pin holds; through it, it is gone, and the clock starts from there.
+    const { passMouth } = chapter2Spots(sim.world);
+    parkAt(sim, passMouth.x + 130, passMouth.z, passMouth.heading);
+    step(sim, 0.2);
+    expect(sim.wanted.floor).toBe(LAST_CALL_STARS);
+    parkAt(sim, passMouth.x, passMouth.z, passMouth.heading);
+    step(sim, 0.2);
+    expect(sim.wanted.floor).toBe(0);
+    expect(sim.wanted.level).toBe(LAST_CALL_STARS);
+    expect(sim.wanted.evadeProgress()).toBeLessThan(0.1);
+    expect(active(sim).checkpointReached).toBe(2);
+    expect(active(sim).objectiveText).toBe('Lose the cops in Las Lomas Valley');
+    expect(active(sim).won).toBe(false);
+    const said: string[] = [];
+    sim.events.on('message', (e) => said.push(e.text));
+    sim.police.dismissAll();
+    parkAt(sim, -1990, -520);
     stepUntil(sim, () => sim.wanted.level === 0, 150);
+    stepUntil(sim, objectiveIs(sim, 'The story ends here: San Azura is yours'), 5);
+    stepUntil(sim, () => said.some((t) => /^That was the story's last mission/.test(t)), 30);
     console.log(`Last Call wanted timeline:\n${timeline.join('\n')}`);
     expect(timeline.some((l) => /: [345]★/.test(l))).toBe(true);
     expectPassed(sim, 'last_call', money, reward('last_call'), saves);
     expect(sim.missions.offers()).toEqual([]);
+  });
+
+  it('the sheriff closes the pass ahead of him, and the roadblock stands until he gets there', () => {
+    const sim = storySim('last_call');
+    sim.streetCrime.roadblocks = true;
+    sim.missions.noBust = true;
+    toTheBox(sim);
+    enterVehicle(sim, active(sim).vehicles.find((v) => v.kind === 'muscle')!);
+    stepUntil(sim, objectiveIs(sim, /^Break out/), 3);
+    let told = 0;
+    sim.events.on('message', (e) => {
+      if (/^The sheriff has closed Coyote Pass/.test(e.text)) told++;
+    });
+    // Down the highway's west leg to the Coyote T at 30 m/s.
+    const [tx, tz] = COUNTY_JUNCTIONS.coyote;
+    const lane = sim.roads.nearestLane(tx, tz - 60, 0).lane;
+    let z = tz - 330;
+    stepUntil(sim, () => z >= tz - 20, 30, () => {
+      z += 0.5;
+      parkAt(sim, lane.sx, z, 0);
+      sim.player.vehicle!.vel.z = 30;
+    });
+    expect(told).toBe(1);
+    const inCut = sim.roadblocks.roadblocks.filter((rb) => rb.removedAt < 0 && Math.abs(rb.z - PASS_Z) < 3 && rb.x < tx && rb.x > -1560);
+    expect(inCut.length).toBe(1);
+    expect(inCut[0]!.cars.every((v) => !v.removed && v.color === SHERIFF_COLOR)).toBe(true);
+    expect(inCut[0]!.strip!.removed).toBe(false);
+  });
+
+  it('starts police in the valley only behind him, on the way in, and gives them back however it ends', () => {
+    const sim = storySim('last_call', { god: false });
+    expect(sim.police.passOnly).toBe(false);
+    toTheBox(sim);
+    expect(sim.police.passOnly).toBe(true);
+    sim.missions.abandon();
+    step(sim, 0.1);
+    expect(sim.police.passOnly).toBe(false);
+    expect(sim.wanted.floor).toBe(0);
+    // A chase deep in the valley starts its units there in free roam, and not while the job holds them to the pass.
+    sim.wanted.setLevel(0);
+    teleport(sim, -2100, -470);
+    const started = () => {
+      let n = 0;
+      for (let k = 0; k < 20; k++) {
+        const v = sim.police.spawnUnit('police', true);
+        if (!v) continue;
+        n++;
+        sim.removeVehicle(v);
+      }
+      return n;
+    };
+    sim.wanted.setLevel(3);
+    expect(started()).toBeGreaterThan(0);
+    sim.police.passOnly = true;
+    expect(started()).toBe(0);
   });
 
   it('fails as BUSTED with the usual bill', () => {
@@ -427,6 +564,7 @@ describe('6. Last Call (finale)', () => {
     sim.bustPlayer();
     step(sim, 0.3);
     failedWith(sim, shown, /busted/, 'last_call');
+    expect(sim.wanted.floor).toBe(0);
     expect(shown).toContainEqual(expect.stringMatching(/^BUSTED/));
   });
 

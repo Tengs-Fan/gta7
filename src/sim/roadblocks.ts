@@ -23,6 +23,8 @@ export const ROADBLOCK_AHEAD_MAX = 340;
 export const ROADBLOCK_MIN_AHEAD = 80;
 /** Removed once behind the player and this far (m) from him. */
 export const ROADBLOCK_REMOVE_BEHIND = 250;
+/** ...and wherever it is, once it is farther than this (m) from him. */
+export const ROADBLOCK_REMOVE_FAR = 400;
 /** First try this long (s) after the stars reach 3, then every ROADBLOCK_RETRY s while none stands; the next one waits ROADBLOCK_GAP s. */
 const ROADBLOCK_FIRST = 4;
 const ROADBLOCK_RETRY = 1.5;
@@ -246,8 +248,9 @@ export class RoadblockSystem implements SimSystem {
   }
 
   /**
-   * Places a roadblock on the player's way (or at one of `spots`, a mission's): mid-block (16 m clear of either junction), at least ROADBLOCK_MIN_AHEAD m
-   * from him and out of his view, the two cruisers clear of buildings, other vehicles and him. Returns it, or null.
+   * Places a roadblock on the player's way (or at one of `spots`, a mission's, which must be within ROADBLOCK_REMOVE_FAR m
+   * of him to stay): mid-block (16 m clear of either junction), at least ROADBLOCK_MIN_AHEAD m from him and out of his
+   * view, the two cruisers clear of buildings, other vehicles and him. Returns it, or null.
    */
   place(level = this.cur.wanted.level, spots = this.route()): Roadblock | null {
     const sim = this.sim;
@@ -356,7 +359,7 @@ export class RoadblockSystem implements SimSystem {
       // Behind him for a moment, not just while a crash spins his car round.
       if (dx * hx + dz * hz < 0) rb.behindFor += dt;
       else rb.behindFor = 0;
-      if ((rb.behindFor > 2 && d > ROADBLOCK_REMOVE_BEHIND) || d > 400) {
+      if ((rb.behindFor > 2 && d > ROADBLOCK_REMOVE_BEHIND) || d > ROADBLOCK_REMOVE_FAR) {
         this.remove(rb);
         continue;
       }
