@@ -416,7 +416,11 @@ describe('sitting on a bench', () => {
     const { draw, head, hips } = drawn(c);
     draw();
     const sat = head();
+    c.cash = 40;
     sim.combat.kill(c, null, 'bullet', 1, 0);
+    // His money on the ground past his feet, not on his back.
+    const money = sim.pickups.find((q) => Math.hypot(q.pos.x - c.pos.x, q.pos.z - c.pos.z) < 3 && !!q.amount)!;
+    expect((money.pos.x - bench.x) * bench.fx + (money.pos.z - bench.z) * bench.fz).toBeGreaterThan(0.8);
     let was = sat;
     let most = 0;
     for (let k = 0; k < 60; k++) {

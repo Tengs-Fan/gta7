@@ -199,8 +199,9 @@ To play with friends on your network, run the optional multiplayer server (see [
   Someone who does jump clear has a word for you, six times in ten ("Use the road!").
   A driver whose car you hit hard may get out to have it out with you with his fists, or run for it, once his car has stopped and yours is no longer coming past his door (he used to step out into the side of a car still passing at 50 km/h, which was a murder charge for a scraped wing); keep moving for six seconds and he lets it go and drives on.
   Not everyone on the pavement is walking somewhere.
-  Passers-by sit down on the benches for a minute or so, one or two to a bench, walking in across the grass to the ones in the middle of the parks and squares; more of the benches are taken at lunchtime in Downtown and Midtown and through the afternoon and the evening in the parks and on the front, and hardly any at night.
+  Passers-by sit down on the benches for a minute or so, up to five in the parks and on the front, one or two to a bench, walking in across the grass to the ones in the middle of the parks and squares; more of the benches are taken at lunchtime in Downtown and Midtown and through the afternoon and the evening in the parks and on the front, and hardly any at night.
   Someone sitting gets up and runs from gunfire, from a car coming at the bench or the bench knocked over, and gets up and walks on when it rains.
+  Shot dead there he stays slumped over his knees, and nobody sits down beside him.
   Two or three stop together on the pavement, out of the walkers' way, face each other for half a minute and go their ways, sooner for a car on the pavement, gunfire or you shoving through; a few stop at the shop windows for a look.
   At a signalised crossing people wait at the kerb facing over the road and set off a moment after the walk signal comes on, not as one; anyone who would still be on the crossing when the traffic gets its green hurries over at a jog, and some cross late at a jog rather than wait out the lights.
   None of it happens on a mission's characters, the police or the gangs, and none of it starts while a clock runs.

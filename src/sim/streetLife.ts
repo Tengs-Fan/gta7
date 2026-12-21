@@ -157,7 +157,7 @@ const BENCH_SLOT = 150;
 /** Of the passers-by on a bench's stretch with a seat it wants filled, this share sit down. */
 const SIT_TAKE = 0.8;
 /**
- * Sitting (s): from SIT_MIN to SIT_MAX, in a park or on the front up to SIT_LONG more (few people pass the benches in
+ * Sitting (s): from SIT_MIN to SIT_MAX, in a park or on the front a quarter of SIT_LONG to all of it more (few people pass the benches in
  * the middle of a park, so one that has emptied stays empty: at a minute more, half of them had by the time a player had
  * been in the park two minutes).
  */
@@ -526,7 +526,7 @@ export class StreetLife {
     const s = this.seatPoint(bench, seat, 1);
     b.waitTimer = -this.walkTime(c, b, s.x, s.z);
     const long = bench.district === 'park' || bench.district === 'beachfront' ? SIT_LONG : 0;
-    b.modeTimer = lerp(SIT_MIN, SIT_MAX + long, hash01(sim.seed, SALT_SIT, c.id, bench.prop));
+    b.modeTimer = lerp(SIT_MIN + long / 4, SIT_MAX + long, hash01(sim.seed, SALT_SIT, c.id, bench.prop));
   }
 
   /** The point on the ground under a sitter's hips on `seat` of `bench` (`out` 1: `far` out in front of it). */
