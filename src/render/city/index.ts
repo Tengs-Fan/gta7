@@ -9,7 +9,7 @@ import { WetGround } from '../wetGround';
 import { groundSurface, type GroundTex } from '../textures';
 import { buildBuildings, buildingTextures, occupancy, shopOccupancy } from './buildings';
 import type { BuildingUniforms } from './facadeShader';
-import type { ShopFrontage } from './storefronts';
+import { setStorefrontClock, setStorefrontDetail, type ShopFrontage } from './storefronts';
 import type { QualityTier } from '../quality';
 import type { CityLights } from '../lightSprites';
 import { buildGround } from './ground';
@@ -130,6 +130,7 @@ export class CityView {
       t.needsUpdate = true;
     }
     this.buildingU.parallax.value = !software && tier !== 'low' ? 1 : 0;
+    if (this.materials.storefront) setStorefrontDetail(this.materials.storefront, !software && tier === 'high');
     this.buildingU.skyline.value = software ? 0 : 1;
     if (this.cityLights) this.cityLights.group.visible = !software && tier === 'high';
     for (const m of this.highDetail) m.visible = !software && tier === 'high';
@@ -150,6 +151,7 @@ export class CityView {
       const pulse = 0.92 + 0.08 * Math.sin(time * (2.1 + (i % 5) * 0.17) + i * 1.73);
       m.emissiveIntensity = 0.35 + night * 3.8 * pulse;
     });
+    if (this.materials.storefront) setStorefrontClock(this.materials.storefront, hours);
     this.hillSign.update(night);
   }
 }
