@@ -251,7 +251,7 @@ describe('Pier Arcade', () => {
     expect(poor.progress.money).toBe(BUSINESS_PRICE - 1);
     const sim = bought();
     expect(sim.progress.money).toBe(30000 - BUSINESS_PRICE);
-    expect(sim.interactions.prompt()).toMatch(/Pier Arcade: yours\. \$500 a day/);
+    expect(sim.interactions.prompt()).toMatch(/Pier Arcade: yours\. \$1,500 a day/);
     step(sim, 0.1);
     sim.update(1 / 60, input({ interact: true }));
     expect(sim.progress.money).toBe(30000 - BUSINESS_PRICE);
@@ -260,7 +260,7 @@ describe('Pier Arcade', () => {
     expect(propertyState(reload(sim).progress).business).toBe(true);
   });
 
-  it('accrues $500 for each full game day, nothing for part of one, up to the cap, and pays it once at the safehouse', () => {
+  it('accrues $1,500 for each full game day, nothing for part of one, up to the cap, and pays it once at the safehouse', () => {
     const sim = bought();
     const s = propertyState(sim.progress);
     const out: string[] = [];
@@ -288,7 +288,7 @@ describe('Pier Arcade', () => {
     step(b, 0.1);
     expect(b.progress.money - money).toBe(3 * BUSINESS_DAILY);
     expect(propertyState(b.progress).uncollected).toBe(0);
-    expect(msgs).toContain('Pier Arcade takings collected: $1,500.');
+    expect(msgs).toContain('Pier Arcade takings collected: $4,500.');
     teleport(b, home.x + 6, home.z + 4);
     step(b, 0.1);
     teleport(b, home.x, home.z);
@@ -463,7 +463,7 @@ describe('mods in the physics: the upgraded car only', () => {
 });
 
 describe('stats and completion registry', () => {
-  it('lists the new activity and property rows and checklist entries, and keeps the old completion values', () => {
+  it('lists the new activity and property rows and checklist entries, and counts the jobs and properties in the completion', () => {
     const sim = makeSim();
     const view = { sim, player: sim.players[0]! };
     const ids = statRows().map((r) => r.id);
@@ -474,33 +474,34 @@ describe('stats and completion registry', () => {
     for (const id of ['packages', 'stunts', 'rampages', 'activity:ambulance', 'activity:firefighter', 'activity:courier', 'activity:carExport', 'garage', 'business']) expect(rowIds).toContain(id);
     expect(rowIds.filter((id) => id.startsWith('story:'))).not.toHaveLength(0);
     const counted = completionEntries().filter((e) => (e.weight ?? 0) > 0);
-    expect(counted.map((e) => e.id).sort()).toEqual(['packages', 'rampages', 'story', 'stunts']);
+    expect(counted.map((e) => e.id).sort()).toEqual(['activities', 'jobs', 'packages', 'properties', 'rampages', 'story', 'stunts']);
     expect(counted.reduce((s, e) => s + (e.weight ?? 0), 0)).toBeCloseTo(1, 12);
-    // The baseline formula, for a legacy save: the same number.
+    // The shares, for a legacy save: story 40%, packages 15%, stunts 10%, rampages 10%, then the taxi, vigilante and
+    // Street Run rows 5% (each a third), the other activities' seven rows 10% and the two properties 10%.
     const save = parseSave(legacy())!;
     applySave(sim.progress, save);
     const p = sim.progress;
     const done = sim.missions.defs.filter((d) => p.hasDone(d.id)).length;
     const stunts = sim.world.layout.ramps.filter((r) => r.stunt);
-    const old = Math.round(((done / sim.missions.defs.length) * 0.5 + (p.packages.length / PACKAGE_COUNT) * 0.2 + (p.stunts.length / stunts.length) * 0.15 + (p.rampages.length / 3) * 0.15) * 100);
-    expect(completionPercent(sim, me)).toBe(old);
+    const jobs = (Math.min(1, p.stats.taxiFares / 10) + Math.min(1, p.stats.vigilanteLevel / 5) + Object.keys(p.streetRuns).length / 4) / 3;
+    const share = Math.round(((done / sim.missions.defs.length) * 0.4 + (p.packages.length / PACKAGE_COUNT) * 0.15 + (p.stunts.length / stunts.length) * 0.1 + (p.rampages.length / 3) * 0.1 + jobs * 0.05) * 100);
+    expect(completionPercent(sim, me)).toBe(share);
     // Everything done: 100%.
     for (const d of sim.missions.defs) p.markDone(d.id);
     p.packages.splice(0, p.packages.length, ...Array.from({ length: PACKAGE_COUNT }, (_v, i) => i));
     p.stunts.splice(0, p.stunts.length, ...stunts.map((r) => r.id));
     p.rampages.splice(0, p.rampages.length, 'rampage:0', 'rampage:1', 'rampage:2');
     Object.assign(activityRecords(p), { ambulanceLevel: 6, fireLevel: 5, courierRuns: 2, exportLists: 1, regattaBest: 125_000, hillClimbBest: 15_200, scrambleBest: 130_000 });
+    p.stats.taxiFares = 12;
+    p.stats.vigilanteLevel = 5;
+    for (const c of sim.activities.streetRunCourses()) p.streetRuns[c.id] = { bestTime: c.gold, medal: 'gold', finishes: 1 };
     propertyState(p).garage = true;
     propertyState(p).business = true;
     farmState(p).smashed = new Set(Array.from({ length: PUMPKIN_COUNT }, (_v, i) => i));
     farmsState(p).knocked = new Set(Array.from({ length: SCARECROW_COUNT }, (_v, i) => i));
     for (let k = 0; k < EPITAPHS.length; k++) epitaphsRead(p).add(k);
     expect(completionPercent(sim, me)).toBe(100);
-    for (const r of completionRows(sim, me)) {
-      // The taxi, vigilante and Street Run rows are older activities this test does not play.
-      if (['taxi', 'vigilante', 'streetRuns'].includes(r.id)) continue;
-      expect(r.done, r.id).toBeGreaterThanOrEqual(r.total);
-    }
+    for (const r of completionRows(sim, me)) expect(r.done, r.id).toBeGreaterThanOrEqual(r.total);
     console.log(statRows().map((r) => `${r.label}: ${r.value(view)}`).join('\n'));
     console.log(completionRows(sim, me).map((r) => `${r.group}/${r.label}: ${r.done}/${r.total}`).join('\n'));
   });

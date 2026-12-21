@@ -3,12 +3,12 @@
 // in the start gate, a three-second countdown, then fourteen gates in order against the clock, with bronze, silver and
 // gold, cash and a saved best as on the street runs. Single player only.
 
-import { formatMoney } from '../../core/math';
 import type { Vehicle } from '../entities';
 import { registerStatRow } from '../statRows';
 import { formatRunTime } from '../streetRuns';
 import type { PlayerView } from '../viewState';
 import { activityRecords } from './records';
+import { medalLine, medalPay, paidMedal, prizeLeft } from './shared';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
 declare module './types' {
@@ -179,14 +179,16 @@ function finish(host: ActivityHost, j: RegattaJob): void {
   const medal = regattaMedal(j.elapsed)!;
   const rec = activityRecords(sim.progress);
   const ms = Math.round(j.elapsed * 1000);
+  // The best time's medal is the best one paid (every finish before medals paid once was paid in full).
+  const paid = paidMedal(rec.regattaBest, regattaMedal);
   const best = rec.regattaBest === 0 || ms < rec.regattaBest;
   if (best) rec.regattaBest = ms;
-  const reward = Math.round(REGATTA_REWARD * (medal === 'gold' ? 1 : medal === 'silver' ? 0.7 : 0.45));
+  const reward = medalPay(REGATTA_REWARD, medal, paid);
   sim.progress.addMoney(reward);
   // End before announcing the result: a listener cannot collect it twice.
   host.end('Press T to sail it again.');
-  sim.events.emit('money', { amount: reward });
-  sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `Gull Regatta · ${formatRunTime(j.elapsed)} · ${formatMoney(reward)}${best ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
+  if (reward > 0) sim.events.emit('money', { amount: reward });
+  sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `Gull Regatta · ${formatRunTime(j.elapsed)} · ${medalLine(medal, reward, paid)}${best ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
   sim.events.emit('activityMilestone', { kind: 'regatta', reward });
 }
 
@@ -213,7 +215,7 @@ export const regattaActivity: ActivityDef<RegattaJob> = {
     }
     const j: RegattaJob = { kind: 'regatta', boat, stage: 'approach', countdown: 0, elapsed: 0, gate: 0, previousX: boat.pos.x, previousZ: boat.pos.z };
     host.job = j;
-    sim.events.emit('big', { text: 'GULL REGATTA', sub: `${REGATTA_GATES.length} gates · GOLD ${formatRunTime(REGATTA_TIMES.gold)} · ${formatMoney(REGATTA_REWARD)}`, style: 'title', duration: 3 });
+    sim.events.emit('big', { text: 'GULL REGATTA', sub: `${REGATTA_GATES.length} gates · GOLD ${formatRunTime(REGATTA_TIMES.gold)} · ${prizeLeft(REGATTA_REWARD, paidMedal(activityRecords(sim.progress).regattaBest, regattaMedal))}`, style: 'title', duration: 3 });
     if (atStart(j)) beginCountdown(host, j);
     else {
       sim.events.emit('objective', { text: 'Stop in the start gate off the Marina. T cancels.' });

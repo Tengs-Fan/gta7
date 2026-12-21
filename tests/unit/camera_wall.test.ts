@@ -797,6 +797,31 @@ describe('raised ground: a stunt ramp, a deck, a quay, at 30, 60, 144 and 240 Hz
     }
   });
 
+  it('walking or sprinting off a ramp\'s lip, the boom is in before the ramp\'s face stops it', () => {
+    const W = world();
+    for (const hz of [60, 144, 240]) {
+      for (const rp of W.layout.ramps.slice(0, 2)) {
+        for (const sprint of [false, true]) {
+          const fx = Math.sin(rp.heading);
+          const fz = Math.cos(rp.heading);
+          const r = standAt(W, rp.x - fx * (rp.length / 2 + 4), rp.z - fz * (rp.length / 2 + 4), rp.heading);
+          const dt = 1 / hz;
+          for (let t = 0; t < 0.5; t += dt) frame(r, {}, false, dt);
+          let prev = r.cam.camera.position.clone();
+          let most = 0;
+          for (let t = 0; t < 5; t += dt) {
+            frame(r, { moveZ: 1, sprint }, false, dt);
+            most = Math.max(most, r.cam.camera.position.distanceTo(prev));
+            prev = r.cam.camera.position.clone();
+          }
+          // (A sprint is 0.12 m a frame at 60 Hz. Led by his velocity alone the boom came in 0.9 m in one frame walking,
+          // at every rate.)
+          expect(most, `${hz} Hz, ramp ${rp.id}${sprint ? ', sprinting' : ''}`).toBeLessThan(hz === 60 ? 0.35 : 0.2);
+        }
+      }
+    }
+  });
+
   it('turning on the edge of the west quay, the sea behind him, and on a Marina deck', () => {
     const W = world();
     const b = W.layout.bounds;

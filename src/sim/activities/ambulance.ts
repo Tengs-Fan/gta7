@@ -5,7 +5,7 @@ import { formatMoney } from '../../core/math';
 import { makeBrain } from '../brains';
 import type { Character, Vehicle } from '../entities';
 import { places } from './places';
-import { activityRecords } from './records';
+import { activityRecords, PERK_LEVEL, perkEarned } from './records';
 import { awayStatus, letOut, outOfVehicle, releasePerson } from './service';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
@@ -40,9 +40,12 @@ export function timeFor(level: number): number {
   return Math.max(45, 40 + 30 * patientsFor(level) - 5 * (level - 1));
 }
 
-/** Pay for delivering a level's patients: $100 a level plus $100 a patient. */
+/**
+ * Pay for delivering a level's patients: $100 a level, up to the perk's level, plus $100 a patient ($800 from level 5),
+ * held there as the other jobs' pay is (vigilante.ts rewardFor says why).
+ */
 export function rewardFor(level: number): number {
-  return 100 * level + 100 * patientsFor(level);
+  return 100 * Math.min(level, PERK_LEVEL) + 100 * patientsFor(level);
 }
 
 /** A patient boards once the ambulance has stood this long (s) within LOAD_RANGE (m) of him, slower than LOAD_SPEED (m/s). */
@@ -156,8 +159,10 @@ function updateAmbulance(host: ActivityHost, j: AmbulanceJob, dt: number): void 
     sim.progress.addMoney(reward);
     sim.events.emit('money', { amount: reward });
     j.completed = j.level;
+    const perk = perkEarned('health', rec.ambulanceLevel, j.level);
     rec.ambulanceLevel = Math.max(rec.ambulanceLevel, j.level);
-    sim.events.emit('big', { text: `PARAMEDIC LEVEL ${j.level}`, sub: formatMoney(reward), style: 'passed', duration: 2.5 });
+    sim.events.emit('big', { text: `PARAMEDIC LEVEL ${j.level}`, sub: perk ? `${formatMoney(reward)} · ${perk.sub}` : formatMoney(reward), style: 'passed', duration: perk ? 4 : 2.5 });
+    if (perk) host.say(perk.text, 6);
     sim.events.emit('activityMilestone', { kind: 'ambulance', reward });
     j.level++;
     j.pause = 2;
@@ -168,7 +173,7 @@ export const ambulanceActivity: ActivityDef<AmbulanceJob> = {
   kind: 'ambulance',
   toggleEndText: 'Paramedic job ended.',
   site: { label: 'A', name: 'Paramedic', at: (world) => places(world).depots.find((d) => d.kind === 'ambulance')! },
-  completion: (_view, me) => ({ label: 'Paramedic level 5', done: Math.min(5, activityRecords(me.progress).ambulanceLevel), total: 5 }),
+  completion: (_view, me) => ({ label: 'Paramedic level 5 (150 health)', done: Math.min(5, activityRecords(me.progress).ambulanceLevel), total: 5 }),
 
   canStart: (_host, _slot, vehicle) => vehicle?.kind === 'ambulance',
 
