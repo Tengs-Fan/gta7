@@ -89,6 +89,10 @@ export interface CharacterStatus {
   armor: number;
   /** Civilian cowering (brain mode 'cower'), which the renderer poses. */
   cower: boolean;
+  /** How far down onto a bench he is (Character.sit, 0..1, in 255ths on the wire), which the renderer poses. */
+  sit: number;
+  /** A witness on the phone to the police (Character.phoneTimer > 0), whom a client marks. */
+  phoning: boolean;
 }
 
 export interface CharacterCombat {
@@ -210,6 +214,8 @@ export function captureCharacter(c: Character): CapturedCharacter {
       health: c.health,
       armor: c.armor,
       cower: c.brain?.mode === 'cower',
+      sit: c.sit,
+      phoning: c.phoneTimer > 0,
     },
     combat: {
       weapon: c.inventory.current,
@@ -299,7 +305,9 @@ export function applyCharacterUpdate(c: Character, u: CharacterUpdate, resolve: 
   if (s) {
     c.state = s.state;
     c.vehicle = s.vehicle ? resolve(s.vehicle) : null;
-    c.seat = s.seat; c.health = s.health; c.armor = s.armor;
+    c.seat = s.seat; c.health = s.health; c.armor = s.armor; c.sit = s.sit;
+    // How long his call has left is the server's to know: over 0 is on the phone (witnesses.ts callers, and the pose).
+    c.phoneTimer = s.phoning ? 1 : 0;
   }
   const k = u.combat;
   if (k) {
@@ -373,10 +381,13 @@ export const DEFAULT_INTEREST: InterestOptions = { radius: 250, keepRadius: 258 
 
 /** Where a character is for distance purposes: its vehicle's position when seated. */
 /** A player's own HUD numbers, from his slot. */
-export function captureHud(slot: PlayerSlot): { wanted: number; searching: boolean; money: number; clip: number; ammo: number; down: 'wasted' | 'busted' | null; locked: boolean } {
+export function captureHud(slot: PlayerSlot): { wanted: number; searching: boolean; money: number; clip: number; ammo: number; down: 'wasted' | 'busted' | null; locked: boolean; starCause: number } {
   const inv = slot.character.inventory;
   const w = inv.slots.get(inv.current);
-  return { wanted: slot.wanted.level, searching: slot.wanted.searching, money: slot.progress.money, clip: w?.clip ?? 0, ammo: w?.ammo ?? 0, down: slot.deathKind, locked: slot.controlLock > 0 };
+  // By its index in protocol.ts STAR_CAUSES.
+  const cause = slot.wanted.starCause;
+  const starCause = cause === 'seen' ? 1 : cause === 'phoned' ? 2 : cause === 'always' ? 3 : 0;
+  return { wanted: slot.wanted.level, searching: slot.wanted.searching, money: slot.progress.money, clip: w?.clip ?? 0, ammo: w?.ammo ?? 0, down: slot.deathKind, locked: slot.controlLock > 0, starCause };
 }
 
 /** A player's own side job for his HUD: kind ('' for none), status line, objective markers (entities by id). */

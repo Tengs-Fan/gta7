@@ -129,6 +129,8 @@ describe('prediction and reconciliation under 100 ms latency, ±15 ms jitter and
     };
     const drive = autopilot(route);
     let distance = 0;
+    /** The server's ticks on which the car was moving at more than 2 m/s. */
+    const moving = new Set<number>();
     let last = { ...sim.player.vehicle!.pos };
     run(mgr, clock, [c], 60, {
       input: () => (c.predictor.vehicle ? drive(c.predictor.vehicle) : neutralInput()),
@@ -138,6 +140,7 @@ describe('prediction and reconciliation under 100 ms latency, ±15 ms jitter and
         if (v) {
           distance += Math.hypot(v.pos.x - last.x, v.pos.z - last.z);
           last = { ...v.pos };
+          if (v.speed > 2) moving.add(room.tick);
         }
       },
       afterFrame: () => {
@@ -146,11 +149,13 @@ describe('prediction and reconciliation under 100 ms latency, ±15 ms jitter and
       },
     });
     const driveErr: number[] = [];
+    let movingErr = 0;
     for (const [t, q] of predicted) {
       const s = server.get(t);
       if (s) driveErr.push(Math.hypot(s.x - q.x, s.y - q.y, s.z - q.z));
+      if (s && moving.has(t)) movingErr++;
     }
-    console.log(`[predict drive] ${(distance / 1000).toFixed(2)} km in 60 s, autopilot ${JSON.stringify(drive.stats)}, ${impacts.length} impacts; ${driveErr.length} ticks compared: p50 ${pct(driveErr, 50).toFixed(3)} m, p95 ${pct(driveErr, 95).toFixed(3)} m, p99 ${pct(driveErr, 99).toFixed(3)} m, max ${pct(driveErr, 100).toFixed(3)} m; hard snaps ${c.predictor.stats.hardSnaps - snapsBefore}; ${JSON.stringify(c.debug().prediction)}`);
+    console.log(`[predict drive] ${(distance / 1000).toFixed(2)} km in 60 s, ${movingErr} ticks compared on the move, autopilot ${JSON.stringify(drive.stats)}, ${impacts.length} impacts; ${driveErr.length} ticks compared: p50 ${pct(driveErr, 50).toFixed(3)} m, p95 ${pct(driveErr, 95).toFixed(3)} m, p99 ${pct(driveErr, 99).toFixed(3)} m, max ${pct(driveErr, 100).toFixed(3)} m; hard snaps ${c.predictor.stats.hardSnaps - snapsBefore}; ${JSON.stringify(c.debug().prediction)}`);
 
     // Stop, get out, walk and jump.
     let pressed = false;

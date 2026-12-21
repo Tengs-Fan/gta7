@@ -90,6 +90,9 @@ Height is measured by depth along the view (by distance times the frame corner's
 On the busy street at the bank the crowd's triangles, shadow pass included, go from 517,404 to 181,084 on High from the foot camera (65% fewer), 377,612 to 107,508 on Medium (72%) and 149,992 to 41,324 on Low (72%), and 66%, 67% and 76% fewer from the chase camera, with no more draw batches (`tests/unit/people_far.test.ts`).
 Only the people who could show are posed (`inSight`: within 1.3 m of the view, or their shadow, out to 25 m away from the key light): the street's crowd then costs 75,944 triangles on High (85% fewer than everyone near), 46,472 on Medium and 20,012 on Low, and the crowd's frame in the profile's harness 0.16 ms and 109 KB of garbage in a street.
 Fades, the camera's lens dissolve (0.42 to 0.62 m) and the foot contact shadows work the same on every tier and on the software renderer; `crowd.drawnHeads()` lists the drawn heads, near and far, for tests.
+Someone on a bench (`Character.sit`, from the simulation's `sitPose` in `src/sim/streetLife.ts`) is drawn the way a rider is (`CrowdView.riding` with a seat in his own frame): his hips on the slats `BENCH_SIT` puts them on, which a test holds to the bench model's `BENCH_SEAT`, his soles on the ground ahead of the seat and his hands on his thighs; sitting down and getting up, his hips sink and rise between standing height and the seat as he moves between the seat and the stand point in front of it.
+Killed in his seat he stays in it and folds over his knees in a third of a second, his head and arms hanging (`Anim.slump`); knocked down off it he starts the fall from the height he sat at, as the simulation (`StreetLife.downed`) takes him off the bench's front and turns him along it, so that he does not lie through the slats.
+A multiplayer client draws him from the byte of his snapshot status that carries `sit`.
 
 ## Buildings
 

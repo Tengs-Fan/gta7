@@ -23,6 +23,14 @@
 // With the police after him or on a Street Run the traffic's numbers are the old ones. Both seeds still end as they did.
 // (Recorded again once the fill let go of the traffic and the crowd left where he died, which had filled the count and
 // left the hospital's street empty.)
+// And for round 10's street life (sim/streetLife.ts and the crossings in peds.ts). It moves from the first people who wait
+// at a red walk signal: they step up to the kerb (seed 11 at frame 60, seed 29 at frame 240), and set off a moment after
+// the signal. From there on people off the clock sit down on benches, stand together, look in shop windows and jog over
+// late; the streets that fill as he comes out of the hospital or the station hold people already seated, who take entity
+// ids and places walkers' draws had filled; and a sitter who runs draws twice from the stream (PedSystem.flee) where a
+// walker who jumped clear of a car drew nothing. The cars, which brake for people, follow from frame 660 and 720, the
+// player from 1500. Both seeds still end as they did, wasted and busted at three stars, and a race started on the clock
+// replays main's to the frame.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
