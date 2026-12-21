@@ -321,7 +321,10 @@ export function sweep(path: readonly THREE.Vector3[], r: number | ((t: number) =
     }
     return solid(indexed(pos, idx));
   }
+  // The open tube winds its faces about its axis the other way from the capped solid, which `solid` turns outward by its
+  // volume: wound as the ring runs, the side faces look in, and a single-sided material draws the bore's far wall.
   const g = indexed(pos, idx);
+  flip(g);
   g.computeVertexNormals();
   return g;
 }
