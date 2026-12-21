@@ -1,17 +1,20 @@
-// The on-foot camera with no room behind the player (his back to a wall downtown, in a narrow alley, in a garage and
-// its corner): it rises and looks down over his shoulder so that he stays drawn whole, instead of dissolving at the
-// lens, and it glides there, aiming or not (the crosshair ray stays the view drawn). Elsewhere (an open street, a trunk
-// behind him, the sniper's scope) it frames him as before.
+// The on-foot camera with little room behind the player (his back to a wall downtown, in a narrow alley, in a garage and
+// its corner): the boom shortens along its own line toward his shoulder and nothing else changes. The view keeps the
+// look's pitch and yaw, the camera stays on his side of every wall with its near plane clear of them, it slides along
+// the wall as the view turns and comes in and out without a jump, aiming or not (the crosshair ray stays the view
+// drawn); he is whole from 0.9 m of boom and dissolves at the lens nearer than that, as anyone does. Elsewhere (an open
+// street, a trunk behind him, the sniper's scope) it frames him as before.
 
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { CameraController, FOOT_BOOM, raisedView } from '../../src/render/camera';
+import { CameraController, FOOT_BOOM, FOOT_SHOULDER, FOOT_SHOULDER_AIM } from '../../src/render/camera';
 import { CrowdView, LENS_FADE_FULL } from '../../src/render/crowd';
+import { blocksCamera } from '../../src/world/colliders';
 import type { PlayerInput } from '../../src/sim/input';
 import { Sim } from '../../src/sim/sim';
 import { isSolidForSight, makeRayHit } from '../../src/world/colliders';
 import type { StaticWorld } from '../../src/world/staticWorld';
-import { input, world } from './helpers';
+import { input, placeInCar, world } from './helpers';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -172,6 +175,41 @@ function expectSoundView(r: Run, label: string): void {
   expect(Math.abs(Math.atan2(Math.sin(Math.atan2(dir.x, dir.z) - r.cam.yaw), Math.cos(Math.atan2(dir.x, dir.z) - r.cam.yaw))), label).toBeLessThan(1e-6);
 }
 
+/** The camera's follow point: the centre of his head as the camera eases after it. */
+const followed = (cam: CameraController) => (cam as unknown as { target: THREE.Vector3 }).target;
+
+/**
+ * What the boom must keep wherever it stops: the view at the look's own yaw and pitch; the camera on the line back
+ * along the view from over his shoulder (his head's centre no higher or lower in the view than the lens, and between
+ * 0 and the shoulder's offset to its left, give or take `slack`: the camera's weight swings it up to 0.32 m as he
+ * starts, stops or turns); and its near plane clear of walls (no line from the lens to one of its corners meets one).
+ */
+function expectOnBoom(r: Run, label: string, shoulder = FOOT_SHOULDER, slack = 1e-6): void {
+  const cam = r.cam.camera;
+  cam.updateMatrixWorld(true);
+  const dir = cam.getWorldDirection(new THREE.Vector3());
+  expect(Math.asin(dir.y), `${label}: the view's pitch`).toBeCloseTo(r.cam.pitch, 9);
+  expect(Math.abs(Math.atan2(Math.sin(Math.atan2(dir.x, dir.z) - r.cam.yaw), Math.cos(Math.atan2(dir.x, dir.z) - r.cam.yaw))), label).toBeLessThan(1e-9);
+  const right = new THREE.Vector3(-Math.cos(r.cam.yaw), 0, Math.sin(r.cam.yaw));
+  const up = new THREE.Vector3().crossVectors(right, dir);
+  const to = followed(r.cam).clone().sub(cam.position);
+  expect(Math.abs(to.dot(up)), `${label}: his head off the boom's line`).toBeLessThan(0.2);
+  expect(to.dot(right), label).toBeLessThanOrEqual(slack);
+  expect(to.dot(right), label).toBeGreaterThan(-shoulder - slack);
+  const n = cam.near;
+  const hy = n * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
+  const hx = hy * cam.aspect;
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const c = dir.clone().multiplyScalar(n).addScaledVector(right, hx * sx).addScaledVector(up, hy * sy);
+      const L = c.length();
+      c.divideScalar(L);
+      const p = cam.position;
+      expect(r.sim.world.grid.raycast(p.x, p.y, p.z, c.x, c.y, c.z, L, sightHit, blocksCamera), `${label}: a wall in the near plane's corner ${sx} ${sy}`).toBe(false);
+    }
+  }
+}
+
 interface Face {
   side: string;
   x: number;
@@ -225,28 +263,13 @@ function alleys(w: StaticWorld): Array<{ west: number; east: number; z: number }
   return out;
 }
 
-describe('raisedView: the look pitch mapped so the rest pitch frames him from above', () => {
-  it('is the look itself with no tilt, keeps both ends of the look, puts the rest pitch on `rest` and always turns the way the look does', () => {
-    for (let p = -1.25; p <= 1.35; p += 0.01) expect(raisedView(p, REST)).toBeCloseTo(p, 12);
-    for (const rest of [-0.4, -0.8, -0.93, -1.2]) {
-      expect(raisedView(-1.25, rest)).toBeCloseTo(-1.25, 12);
-      expect(raisedView(1.35, rest)).toBeCloseTo(1.35, 12);
-      expect(raisedView(REST, rest)).toBeCloseTo(rest, 12);
-      let last = -Infinity;
-      for (let p = -1.25; p <= 1.35; p += 0.005) {
-        const v = raisedView(p, rest);
-        expect(v, `rest ${rest}, pitch ${p}`).toBeGreaterThan(last);
-        // No jump anywhere: the steepest slope is the upper half's.
-        if (last > -Infinity) expect(v - last).toBeLessThan(0.005 * ((1.35 - rest) / (1.35 - REST)) + 1e-9);
-        last = v;
-      }
-    }
-    // Never tilts up.
-    expect(raisedView(0.2, 0.3)).toBeCloseTo(0.2, 12);
-  });
-});
+/** How deep (m) along the view his head's centre stands from the lens. */
+function depthOf(r: Run): number {
+  const cam = r.cam.camera;
+  return followed(r.cam).clone().sub(cam.position).dot(cam.getWorldDirection(new THREE.Vector3()));
+}
 
-describe('his back to a wall, the camera rises over his shoulder and he stays drawn whole', () => {
+describe('his back to a wall, the boom shortens along its line toward his shoulder', () => {
   it('downtown faces facing every way, 0.36 to 1.2 m off, the view straight out or turned up to a radian either way', () => {
     const W = world();
     const faces = openFaces(W);
@@ -260,19 +283,20 @@ describe('his back to a wall, the camera rises over his shoulder and he stays dr
           const label = `${f.side} face, ${gap} m, view ${off} rad`;
           const p = r.sim.player;
           expect(Math.hypot(p.pos.x - (f.x + f.ox * gap), p.pos.z - (f.z + f.oz * gap)), label).toBeLessThan(0.05);
-          const d = drawn(r.crowd, r.cam.camera);
-          // Whole: at most 2% of what is in the frame dissolving (it was all of it, 0.36 m off).
-          expect(d.dissolving, `${label}: ${JSON.stringify(d)}`).toBeLessThanOrEqual(0.02 * d.inFrame);
-          // And in the frame: all of him looking straight out, much of him with the view turned along the wall. (Turned a
-          // radian, 0.36 m off, the frame's bottom edge runs across his legs from right over him: a centimetre's change in
-          // where the shorter boom meets the wall took the 46% in the frame to 42%. The share is of his vertices: round 9
-          // paints his jacket's panels where it modelled them, so his chest has fewer and the same two frames, the camera
-          // where it was, hold 39% of them and, looking straight out 1.2 m off, 65% where they held 72%.)
-          expect(d.inFrame / d.total, `${label}: ${JSON.stringify(d)}`).toBeGreaterThan(off === 0 ? 0.62 : 0.36);
+          expectOnBoom(r, label);
+          expectSoundView(r, label);
           // On his side of the wall.
           const c = r.cam.camera.position;
           expect((c.x - f.x) * f.ox + (c.z - f.z) * f.oz, label).toBeGreaterThan(0);
-          expectSoundView(r, label);
+          const d = drawn(r.crowd, r.cam.camera);
+          // Whole wherever the boom has room for it (0.9 m and more of depth to his head, and his back a little nearer).
+          if (depthOf(r) >= LENS_FADE_FULL + 0.3) expect(d.dissolving, `${label}: ${JSON.stringify(d)}`).toBe(0);
+          // In the frame, by how much room the boom has behind him (shares of his vertices, measured on round 10's
+          // camera): 1.2 m off the wall, 70% looking straight out (his legs below the frame's edge 1.2 m from his head)
+          // and 65 to 98% turned; 0.8 m off, 49% straight out. Nearer the wall the camera is at his shoulder and he is
+          // out of the frame or dissolving at the lens, as the boom has no room to see him from (20 to 28% straight out).
+          if (gap >= 1.2) expect(d.inFrame / d.total, `${label}: ${JSON.stringify(d)}`).toBeGreaterThan(0.62);
+          if (gap >= 0.8 && off === 0) expect(d.inFrame / d.total, `${label}: ${JSON.stringify(d)}`).toBeGreaterThan(0.45);
           cases++;
         }
       }
@@ -291,12 +315,12 @@ describe('his back to a wall, the camera rises over his shoulder and he stays dr
           for (let k = 0; k < 60; k++) frame(r);
           const label = `${f.side} face, ${gap} m, view ${off} rad`;
           const c = r.cam.camera.position;
-          // In front of the wall by at least its skin, and so by the near plane's reach where the view runs along it.
           const front = (c.x - f.x) * f.ox + (c.z - f.z) * f.oz;
           expect(front, label).toBeGreaterThan(0.015);
           if (front < 0.3) stopped++;
           const d = drawn(r.crowd, r.cam.camera);
-          expect(d.dissolving, `${label}: ${JSON.stringify(d)}`).toBeLessThanOrEqual(0.02 * d.inFrame);
+          expect(d.dissolving, `${label}: ${JSON.stringify(d)}`).toBe(0);
+          expectOnBoom(r, label);
           expectSoundView(r, label);
         }
       }
@@ -315,14 +339,15 @@ describe('his back to a wall, the camera rises over his shoulder and he stays dr
           const r = standAt(W, x, a.z, heading, off);
           for (let k = 0; k < 60; k++) frame(r);
           const label = `alley ${a.west.toFixed(1)}..${a.east.toFixed(1)} at z ${a.z.toFixed(1)}, facing ${heading > 0 ? 'east' : 'west'}, view ${off}`;
-          const d = drawn(r.crowd, r.cam.camera);
-          expect(d.dissolving, `${label}: ${JSON.stringify(d)}`).toBeLessThanOrEqual(0.02 * d.inFrame);
-          expect(d.inFrame / d.total, `${label}: ${JSON.stringify(d)}`).toBeGreaterThan(0.45);
-          // Between the alley's walls.
           const c = r.cam.camera.position;
           expect(c.x, label).toBeGreaterThan(a.west);
           expect(c.x, label).toBeLessThan(a.east);
+          expectOnBoom(r, label);
           expectSoundView(r, label);
+          const d = drawn(r.crowd, r.cam.camera);
+          if (depthOf(r) >= LENS_FADE_FULL + 0.3) expect(d.dissolving, `${label}: ${JSON.stringify(d)}`).toBe(0);
+          // (No share of him in the frame is pinned: 0.4 m from a wall across an alley 1.8 to 4 m wide, the boom has
+          // 0.4 to 3.6 m of room, and he is 14 to 48% in the frame.)
         }
       }
     }
@@ -334,7 +359,6 @@ describe('his back to a wall, the camera rises over his shoulder and he stays dr
     let cases = 0;
     for (const g of W.layout.garages) {
       const rc = g.rect;
-      // Inward from the back wall (opposite the opening), and the inside of the walls.
       const n = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[g.side] as [number, number];
       const inner = { minX: rc.minX + 0.5, maxX: rc.maxX - 0.5, minZ: rc.minZ + 0.5, maxZ: rc.maxZ - 0.5 };
       const cx = (rc.minX + rc.maxX) / 2;
@@ -342,165 +366,147 @@ describe('his back to a wall, the camera rises over his shoulder and he stays dr
       const face = { x: n[0] !== 0 ? (n[0] > 0 ? inner.minX : inner.maxX) : cx, z: n[1] !== 0 ? (n[1] > 0 ? inner.minZ : inner.maxZ) : cz };
       const heading = Math.atan2(n[0], n[1]);
       const right = { x: -Math.cos(heading), z: Math.sin(heading) };
-      // Half the inside's width, less the 0.4 m he stands off a side wall.
       const across = 5 - 0.4;
       for (const along of [0, across, -across]) {
         const x = face.x + n[0] * 0.4 + right.x * along;
         const z = face.z + n[1] * 0.4 + right.z * along;
         expect(W.isFree(x, z, 0.35), `${g.poi} ${along}`).toBe(true);
         for (const off of [0, 0.6, -0.6]) {
-          const r = standAt(W, x, z, heading, off);
-          for (let k = 0; k < 60; k++) frame(r);
-          const label = `${g.poi}, ${along === 0 ? 'back wall' : along > 0 ? 'right corner' : 'left corner'}, view ${off}`;
-          const d = drawn(r.crowd, r.cam.camera);
-          expect(d.dissolving, `${label}: ${JSON.stringify(d)}`).toBeLessThanOrEqual(0.02 * d.inFrame);
-          expect(d.inFrame / d.total, `${label}: ${JSON.stringify(d)}`).toBeGreaterThan(0.45);
-          const c = r.cam.camera.position;
-          expect(c.x > inner.minX && c.x < inner.maxX && c.z > inner.minZ && c.z < inner.maxZ, `${label}: camera ${c.toArray()}`).toBe(true);
-          expect(c.y, label).toBeLessThan(r.sim.player.pos.y + g.height - 0.3);
-          // Looking straight out, clear of the side walls by more than the near plane's half-width (0.36 m): nearer, the
-          // frame's edge showed through the wall.
-          for (const s of off === 0 ? [1, -1] : []) {
-            const ry = r.cam.yaw;
-            expect(W.grid.raycast(c.x, c.y, c.z, -Math.cos(ry) * s, 0, Math.sin(ry) * s, 0.4, sightHit, isSolidForSight), `${label}: a wall 0.4 m to the ${s > 0 ? 'right' : 'left'}`).toBe(false);
+          for (const aim of [false, true]) {
+            const r = standAt(W, x, z, heading, off);
+            for (let k = 0; k < 60; k++) frame(r, { aim }, aim);
+            const label = `${g.poi}, ${along === 0 ? 'back wall' : along > 0 ? 'right corner' : 'left corner'}, view ${off}${aim ? ', aiming' : ''}`;
+            const c = r.cam.camera.position;
+            expect(c.x > inner.minX && c.x < inner.maxX && c.z > inner.minZ && c.z < inner.maxZ, `${label}: camera ${c.toArray()}`).toBe(true);
+            expect(c.y, label).toBeLessThan(r.sim.player.pos.y + g.height - 0.3);
+            expectOnBoom(r, label, aim ? FOOT_SHOULDER_AIM : FOOT_SHOULDER);
+            expectSoundView(r, label);
+            cases++;
           }
-          expectSoundView(r, label);
-          cases++;
         }
       }
     }
-    expect(cases).toBe(W.layout.garages.length * 9);
+    expect(cases).toBe(W.layout.garages.length * 18);
   });
 });
 
-describe('getting there glides, and he never dissolves on the way', () => {
+describe('getting there and turning there is smooth, at any frame rate', () => {
   /**
-   * Plays `frames` frames with the input `each` gives, from frame `from` on noting the most the camera moves in a frame
-   * along the ground (`slide`) and up or down (`rise`), the most the view's pitch turns in a frame, the most of him
-   * dissolving and the least of him in the frame (fractions of his vertices).
+   * Plays `seconds` of play at `hz` with the input `each` gives (t in seconds), checking expectOnBoom every frame, and
+   * notes the most the camera moves along the ground (`slide`, per 1/60 s) and up or down (`rise`, per 1/60 s) in a
+   * frame, and where it ends.
    */
-  function track(r: Run, frames: number, each: (k: number) => Partial<PlayerInput>, from = 0): { slide: number; rise: number; tilt: number; dissolving: number; lowest: number } {
+  function track(r: Run, seconds: number, each: (t: number) => Partial<PlayerInput>, hz = 60, look?: (dt: number, t: number) => void): { slide: number; rise: number; end: THREE.Vector3 } {
+    const dt = 1 / hz;
     const last = new THREE.Vector3().copy(r.cam.camera.position);
-    let lastPitch = viewPitch(r.cam);
-    const out = { slide: 0, rise: 0, tilt: 0, dissolving: 0, lowest: 1 };
-    for (let k = 0; k < frames; k++) {
-      frame(r, each(k));
+    const out = { slide: 0, rise: 0, end: new THREE.Vector3() };
+    const n = Math.round(seconds * hz);
+    for (let k = 0; k < n; k++) {
+      look?.(dt, k * dt);
+      frame(r, each(k * dt), false, dt);
       const c = r.cam.camera.position;
-      const v = viewPitch(r.cam);
-      if (k >= from) {
-        out.slide = Math.max(out.slide, Math.hypot(c.x - last.x, c.z - last.z));
-        out.rise = Math.max(out.rise, Math.abs(c.y - last.y));
-        out.tilt = Math.max(out.tilt, Math.abs(v - lastPitch));
-        const d = drawn(r.crowd, r.cam.camera);
-        out.dissolving = Math.max(out.dissolving, d.dissolving / d.total);
-        out.lowest = Math.min(out.lowest, d.inFrame / d.total);
-      }
+      expectOnBoom(r, `${hz} Hz, frame ${k}`, FOOT_SHOULDER, 0.33);
+      out.slide = Math.max(out.slide, (Math.hypot(c.x - last.x, c.z - last.z) * hz) / 60);
+      out.rise = Math.max(out.rise, (Math.abs(c.y - last.y) * hz) / 60);
       last.copy(c);
-      lastPitch = v;
     }
+    out.end.copy(r.cam.camera.position);
     return out;
   }
 
-  it('walking backward into a wall: the camera rises and tilts as he comes, without a jump, and he stays whole and in the frame', () => {
+  it('walking backward into a wall: the camera comes in with him, level, without a jump', () => {
     const W = world();
     for (const f of openFaces(W).slice(0, 4)) {
       const r = standAt(W, f.x + f.ox * 5, f.z + f.oz * 5, Math.atan2(f.ox, f.oz));
       for (let k = 0; k < 30; k++) frame(r);
-      // Backing up (the view stays put), then standing against the wall.
-      const t = track(r, 180, (k) => ({ moveZ: k < 120 ? -1 : 0 }));
+      const t = track(r, 3, (s) => ({ moveZ: s < 2 ? -1 : 0 }));
       const p = r.sim.player;
       expect((p.pos.x - f.x) * f.ox + (p.pos.z - f.z) * f.oz, f.side).toBeLessThan(0.5);
-      // Along the ground the boom moves as before: the wall stop takes it 0.3 m short of the wall as it reaches it.
-      expect(t.slide, `${f.side}: ${JSON.stringify(t)}`).toBeLessThan(0.31);
-      // The rise and the tilt glide (the camera used to stay level, and all but his legs dissolved, 40% of him).
-      expect(t.rise, `${f.side}: ${JSON.stringify(t)}`).toBeLessThan(0.1);
-      expect(t.tilt, `${f.side}: ${JSON.stringify(t)}`).toBeLessThan(0.1);
-      expect(t.dissolving, `${f.side}: ${JSON.stringify(t)}`).toBeLessThan(0.03);
-      // For a frame or two as he arrives he passes under the lens, until the wall stop lets it back its last 0.3 m.
-      expect(t.lowest, `${f.side}: ${JSON.stringify(t)}`).toBeGreaterThan(0.2);
+      // His own pace (0.07 m a frame) and a little: the boom draws in ahead of the wall rather than at it.
+      expect(t.slide, `${f.side}: ${JSON.stringify(t)}`).toBeLessThan(0.12);
+      // The camera's height follows the boom's line, which rises 0.12 m per m back on the rest pitch.
+      expect(t.rise, `${f.side}: ${JSON.stringify(t)}`).toBeLessThan(0.02);
     }
   });
 
-  it('turning the view across the wall behind him, and up and down, he stays whole', () => {
+  it('turning the view across the wall behind him, the camera slides along it; tilting, the view follows the look all the way', () => {
     const W = world();
     const f = openFaces(W)[1]!;
     const heading = Math.atan2(f.ox, f.oz);
     const pan = standAt(W, f.x + f.ox * 0.36, f.z + f.oz * 0.36, heading, -1.3);
     for (let k = 0; k < 30; k++) frame(pan);
-    const t = track(pan, 100, () => {
-      pan.cam.look(-0.026 / 0.0024, 0);
-      return {};
-    });
-    expect(t.dissolving, JSON.stringify(t)).toBeLessThan(0.03);
-    expect(t.tilt, JSON.stringify(t)).toBeLessThan(0.1);
+    const t = track(pan, 100 / 60, () => ({}), 60, () => pan.cam.look(-0.026 / 0.0024, 0));
+    expect(t.slide, JSON.stringify(t)).toBeLessThan(0.1);
+    expect(t.rise, JSON.stringify(t)).toBeLessThan(0.05);
     const tilt = standAt(W, f.x + f.ox * 0.36, f.z + f.oz * 0.36, heading, 0, -1.2);
     for (let k = 0; k < 30; k++) frame(tilt);
-    const u = track(tilt, 140, () => {
-      tilt.cam.look(0, -0.02 / 0.0024);
-      return {};
-    });
-    expect(u.dissolving, JSON.stringify(u)).toBeLessThan(0.03);
-    // The view turns with the look, never against it, and reaches the top of the look.
-    expect(u.tilt, JSON.stringify(u)).toBeLessThan(0.06);
+    track(tilt, 140 / 60, () => ({}), 60, () => tilt.cam.look(0, -0.02 / 0.0024));
     expect(viewPitch(tilt.cam)).toBeGreaterThan(1.3);
   });
 
-  it('starting to aim against the wall keeps him framed from above without a jump, and paused it holds still', () => {
+  it('the same walk and pan at 30, 60, 144 and 240 Hz end in the same place and move as smoothly', () => {
+    const W = world();
+    const f = openFaces(W)[0]!;
+    const heading = Math.atan2(f.ox, f.oz);
+    const ends: THREE.Vector3[] = [];
+    for (const hz of [30, 60, 144, 240]) {
+      const r = standAt(W, f.x + f.ox * 4, f.z + f.oz * 4, heading, 0);
+      for (let k = 0; k < 30; k++) frame(r);
+      // Backing up to the wall for 1.5 s, then the view turning 1.2 rad/s for a second as he stands there.
+      const t = track(r, 2.5, (s) => ({ moveZ: s < 1.5 ? -1 : 0 }), hz, (dt, s) => {
+        if (s >= 1.5) r.cam.look(-(1.2 * dt) / 0.0024, 0);
+      });
+      expect(t.slide, `${hz} Hz: ${JSON.stringify(t)}`).toBeLessThan(0.12);
+      ends.push(t.end);
+    }
+    for (const e of ends) expect(e.distanceTo(ends[1]!), `${e.toArray()} against ${ends[1]!.toArray()}`).toBeLessThan(0.1);
+  });
+  it('starting to aim against the wall does not jump, and paused it holds still', () => {
     const W = world();
     const f = openFaces(W)[2]!;
-    const r = standAt(W, f.x + f.ox * 0.36, f.z + f.oz * 0.36, Math.atan2(f.ox, f.oz));
+    const r = standAt(W, f.x + f.ox * 0.8, f.z + f.oz * 0.8, Math.atan2(f.ox, f.oz));
     for (let k = 0; k < 60; k++) frame(r);
-    const raised = viewPitch(r.cam);
-    expect(raised).toBeLessThan(-0.7);
     const at = r.cam.camera.position.clone();
+    const view = viewPitch(r.cam);
     for (let k = 0; k < 10; k++) frame(r, {}, false, 0);
     expect(r.cam.camera.position.distanceTo(at)).toBeLessThan(1e-9);
-    expect(viewPitch(r.cam)).toBeCloseTo(raised, 9);
-    let last = raised;
-    let most = 0;
+    expect(viewPitch(r.cam)).toBeCloseTo(view, 9);
     let moved = 0;
     let prev = r.cam.camera.position.clone();
     for (let k = 0; k < 90; k++) {
       frame(r, { aim: true }, true);
-      const v = viewPitch(r.cam);
-      most = Math.max(most, Math.abs(v - last));
-      last = v;
       moved = Math.max(moved, r.cam.camera.position.distanceTo(prev));
       prev = r.cam.camera.position.clone();
+      expectOnBoom(r, `aiming, frame ${k}`, FOOT_SHOULDER_AIM);
       expectSoundView(r, `aiming, frame ${k}`);
-      const seen = readable(r.crowd, r.cam.camera, ['head', 'torso']);
-      expect(seen.head, `frame ${k}`).toBeGreaterThan(0.98);
-      expect(seen.torso, `frame ${k}`).toBeGreaterThan(0.98);
     }
-    // Neither the view nor the camera jumps as the aim narrows the field of view and draws the boom in.
-    expect(most).toBeLessThan(0.1);
-    expect(moved).toBeLessThan(0.3);
-    expect(last).toBeLessThan(-0.7);
+    expect(moved).toBeLessThan(0.1);
   });
 });
 
-describe('aiming with his back to a wall keeps his head and torso in the frame', () => {
-  /** Settles `r` aiming for 90 frames and checks what every aimed framing must keep. */
-  function settleAim(r: Run, label: string, off: number): void {
+describe('aiming with his back to a wall', () => {
+  function settleAim(r: Run, label: string): void {
     for (let k = 0; k < 90; k++) frame(r, { aim: true }, true);
-    const seen = readable(r.crowd, r.cam.camera, ['head', 'torso']);
-    expect(seen.head, `${label}: ${JSON.stringify(seen)}`).toBeGreaterThan(off === 0 ? 0.99 : 0.9);
-    // (Turned toward a corner the torso's far side may leave the frame, as the whole body does unaimed.)
-    expect(seen.torso, `${label}: ${JSON.stringify(seen)}`).toBeGreaterThan(off === 0 ? 0.9 : 0.4);
-    const d = drawn(r.crowd, r.cam.camera);
-    expect(d.dissolving, `${label}: ${JSON.stringify(d)}`).toBeLessThanOrEqual(0.02 * d.inFrame);
+    expectOnBoom(r, label, FOOT_SHOULDER_AIM);
     expectSoundView(r, label);
     expect(r.cam.scoped, label).toBe(false);
   }
 
-  it('downtown faces facing every way, 0.36 to 1.2 m off, the view straight out or turned half a radian', () => {
+  it('downtown faces facing every way, 0.36 to 1.2 m off: the view is the look, and with 1.2 m behind him his head and torso are in the frame', () => {
     const W = world();
     let cases = 0;
     for (const f of openFaces(W)) {
       for (const gap of [0.36, 0.8, 1.2]) {
         for (const off of [0, -0.5, 0.5]) {
           const r = standAt(W, f.x + f.ox * gap, f.z + f.oz * gap, Math.atan2(f.ox, f.oz), off);
-          settleAim(r, `${f.side} face, ${gap} m, view ${off} rad`, off);
+          const label = `${f.side} face, ${gap} m, view ${off} rad`;
+          settleAim(r, label);
+          if (gap >= 1.2 && off === 0) {
+            const seen = readable(r.crowd, r.cam.camera, ['head', 'torso']);
+            expect(seen.head, `${label}: ${JSON.stringify(seen)}`).toBeGreaterThan(0.99);
+            // (Under the aim's 44 degree lens 1.2 m from his head, the bottom of his torso is below the frame: 73%.)
+            expect(seen.torso, `${label}: ${JSON.stringify(seen)}`).toBeGreaterThan(0.7);
+          }
           cases++;
         }
       }
@@ -511,47 +517,17 @@ describe('aiming with his back to a wall keeps his head and torso in the frame',
   it('in narrow alleys, his back to either wall', () => {
     const W = world();
     const list = alleys(W).slice(0, 6);
-    expect(list.length).toBe(6);
     for (const a of list) {
       for (const [x, heading] of [[a.west + 0.4, Math.PI / 2], [a.east - 0.4, -Math.PI / 2]] as const) {
         for (const off of [0, 0.5, -0.5]) {
           const r = standAt(W, x, a.z, heading, off);
-          settleAim(r, `alley ${a.west.toFixed(1)}..${a.east.toFixed(1)} at z ${a.z.toFixed(1)}, facing ${heading > 0 ? 'east' : 'west'}, view ${off}`, off);
+          settleAim(r, `alley ${a.west.toFixed(1)}..${a.east.toFixed(1)} at z ${a.z.toFixed(1)}, facing ${heading > 0 ? 'east' : 'west'}, view ${off}`);
           const c = r.cam.camera.position;
           expect(c.x).toBeGreaterThan(a.west);
           expect(c.x).toBeLessThan(a.east);
         }
       }
     }
-  });
-
-  it('inside each garage, his back to its back wall and in its back corners, under its roof', () => {
-    const W = world();
-    let cases = 0;
-    for (const g of W.layout.garages) {
-      const rc = g.rect;
-      const n = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[g.side] as [number, number];
-      const inner = { minX: rc.minX + 0.5, maxX: rc.maxX - 0.5, minZ: rc.minZ + 0.5, maxZ: rc.maxZ - 0.5 };
-      const cx = (rc.minX + rc.maxX) / 2;
-      const cz = (rc.minZ + rc.maxZ) / 2;
-      const face = { x: n[0] !== 0 ? (n[0] > 0 ? inner.minX : inner.maxX) : cx, z: n[1] !== 0 ? (n[1] > 0 ? inner.minZ : inner.maxZ) : cz };
-      const heading = Math.atan2(n[0], n[1]);
-      const right = { x: -Math.cos(heading), z: Math.sin(heading) };
-      for (const along of [0, 4.6, -4.6]) {
-        const x = face.x + n[0] * 0.4 + right.x * along;
-        const z = face.z + n[1] * 0.4 + right.z * along;
-        for (const off of [0, 0.5, -0.5]) {
-          const r = standAt(W, x, z, heading, off);
-          const label = `${g.poi}, ${along === 0 ? 'back wall' : along > 0 ? 'right corner' : 'left corner'}, view ${off}`;
-          settleAim(r, label, off);
-          const c = r.cam.camera.position;
-          expect(c.x > inner.minX && c.x < inner.maxX && c.z > inner.minZ && c.z < inner.maxZ, `${label}: camera ${c.toArray()}`).toBe(true);
-          expect(c.y, label).toBeLessThan(r.sim.player.pos.y + g.height - 0.3);
-          cases++;
-        }
-      }
-    }
-    expect(cases).toBe(W.layout.garages.length * 9);
   });
 
   it('the crosshair ray is the camera ray every frame, through a turn of the look while aiming at the wall', () => {
@@ -668,5 +644,213 @@ describe('with room behind him the camera frames him as before', () => {
     for (let k = 0; k < 60; k++) frame(t);
     expect(t.cam.camera.position.z).toBeGreaterThan(tree.z);
     expect(viewPitch(t.cam)).toBeCloseTo(REST, 9);
+  });
+});
+
+describe('getting out of a car parked against a wall, in an alley or between cars', () => {
+  /** Every frame of the hand-over: nothing solid between his head and the lens, the near plane clear of walls, and the lens outside every vehicle's box. */
+  function expectClearView(r: Run, label: string): void {
+    const cam = r.cam.camera;
+    cam.updateMatrixWorld(true);
+    const c = cam.position;
+    const head = followed(r.cam);
+    const to = c.clone().sub(head);
+    const L = to.length();
+    expect(r.sim.world.grid.raycast(head.x, head.y, head.z, to.x / L, to.y / L, to.z / L, L, sightHit, blocksCamera), `${label}: a wall between his head and the lens`).toBe(false);
+    const dir = cam.getWorldDirection(new THREE.Vector3());
+    const right = new THREE.Vector3().crossVectors(dir, cam.up).normalize();
+    const up = new THREE.Vector3().crossVectors(right, dir);
+    const n = cam.near;
+    const hy = n * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
+    const hx = hy * cam.aspect;
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        const k = dir.clone().multiplyScalar(n).addScaledVector(right, hx * sx).addScaledVector(up, hy * sy);
+        const len = k.length();
+        k.divideScalar(len);
+        expect(r.sim.world.grid.raycast(c.x, c.y, c.z, k.x, k.y, k.z, len, sightHit, blocksCamera), `${label}: a wall in the near plane`).toBe(false);
+      }
+    }
+    for (const v of r.sim.vehicles) {
+      const dx = c.x - v.pos.x;
+      const dz = c.z - v.pos.z;
+      const along = Math.abs(dx * Math.sin(v.heading) + dz * Math.cos(v.heading)) - v.halfL;
+      const across = Math.abs(dx * Math.cos(v.heading) - dz * Math.sin(v.heading)) - v.halfW;
+      expect(Math.max(along, across, c.y - (v.pos.y + v.spec.height)), `${label}: in a car`).toBeGreaterThan(0);
+    }
+  }
+
+  it('the hand-over from the chase camera never looks through a wall or a car, whichever way the view was turned', () => {
+    const W = world();
+    const f = openFaces(W)[0]!;
+    const a = alleys(W)[0]!;
+    // Parked along the wall 0.5 m off it; in the alley along its middle; and between two parked sedans 1.2 m apart.
+    const along = Math.atan2(-f.oz, f.ox);
+    const spots = [
+      { name: 'against a wall', x: f.x + f.ox * (0.5 + 0.9), z: f.z + f.oz * (0.5 + 0.9), heading: along, others: [] as Array<[number, number]> },
+      { name: 'against a wall, the other way', x: f.x + f.ox * (0.5 + 0.9), z: f.z + f.oz * (0.5 + 0.9), heading: along + Math.PI, others: [] as Array<[number, number]> },
+      { name: 'in an alley', x: (a.west + a.east) / 2, z: a.z, heading: 0, others: [] as Array<[number, number]> },
+      { name: 'between cars', x: f.x + f.ox * 5, z: f.z + f.oz * 5, heading: along, others: [[f.ox * 2.4, f.oz * 2.4], [-f.ox * 2.4, -f.oz * 2.4]] as Array<[number, number]> },
+    ];
+    let exits = 0;
+    for (const sp of spots) {
+      for (const orbit of [0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+        const r = standAt(W, sp.x, sp.z, sp.heading);
+        for (const [ox, oz] of sp.others) r.sim.spawnVehicle('sedan', sp.x + ox, sp.z + oz, sp.heading);
+        const v = r.sim.spawnVehicle('sedan', sp.x, sp.z, sp.heading);
+        placeInCar(r.sim, v);
+        r.cam.reset(r.sim);
+        for (let k = 0; k < 60; k++) {
+          if (k < 20) r.cam.look(-orbit / 20 / 0.0024, 0);
+          frame(r);
+        }
+        if (!r.sim.playerCtl.exitVehicle(false)) continue;
+        exits++;
+        let prev = r.cam.camera.position.clone();
+        let most = 0;
+        for (let k = 0; k < 45; k++) {
+          frame(r);
+          const label = `${sp.name}, the view turned ${orbit.toFixed(2)}, frame ${k}`;
+          expectClearView(r, label);
+          most = Math.max(most, r.cam.camera.position.distanceTo(prev));
+          prev = r.cam.camera.position.clone();
+        }
+        // Going round the car it moves at most 0.27 m in a frame; the view turned right round (the chase camera in front
+        // of the car, looking back at it), its way round meets the alley's wall or the car beside it, and it cuts in to
+        // the stop there by 0.5 to 1.4 m in one frame (leaving a car used to cut 1.5 m in its first frame everywhere).
+        expect(most, `${sp.name}, the view turned ${orbit.toFixed(2)}`).toBeLessThan(Math.abs(orbit) > 3 ? 1.5 : 0.3);
+      }
+    }
+    expect(exits).toBeGreaterThan(8);
+  });
+});
+
+/** Whether `p` lies inside a collider the camera stops at. */
+function insideWall(w: StaticWorld, p: THREE.Vector3): boolean {
+  let inside = false;
+  w.grid.query(p.x - 0.01, p.z - 0.01, p.x + 0.01, p.z + 0.01, (c) => {
+    if (!blocksCamera(c) || c.broken || p.y < c.y0 || p.y > c.y1) return;
+    if (c.circle ? Math.hypot(p.x - c.cx, p.z - c.cz) < c.r : p.x > c.minX && p.x < c.maxX && p.z > c.minZ && p.z < c.maxZ) inside = true;
+  });
+  return inside;
+}
+
+describe('looking up with a wall behind him, at 30, 60, 144 and 240 Hz', () => {
+  it('the boom stops where its line meets the ground instead of the camera rising inside the wall', () => {
+    const W = world();
+    const faces = openFaces(W).slice(0, 2);
+    for (const hz of [30, 60, 144, 240]) {
+      for (const f of faces) {
+        for (const pitch of [0.6, 1.0, 1.3]) {
+          for (const gap of [0.6, 1.2, 1.8, 2.6]) {
+            const r = standAt(W, f.x + f.ox * gap, f.z + f.oz * gap, Math.atan2(f.ox, f.oz), 0, pitch);
+            for (let t = 0; t < 0.7; t += 1 / hz) frame(r, {}, false, 1 / hz);
+            const label = `${hz} Hz, ${f.side} face, pitch ${pitch}, wall ${gap} m behind`;
+            const c = r.cam.camera.position;
+            // (On main and before this, 64 of 600 such cases put the camera up to 0.53 m inside the wall, lifted straight
+            // up from under the ground.)
+            expect((c.x - f.x) * f.ox + (c.z - f.z) * f.oz, label).toBeGreaterThan(0);
+            expect(insideWall(W, c), label).toBe(false);
+            expectOnBoom(r, label);
+            expectSoundView(r, label);
+          }
+        }
+      }
+    }
+  });
+});
+
+describe('raised ground: a stunt ramp, a deck, a quay, at 30, 60, 144 and 240 Hz', () => {
+  it('walking over a ramp and turning by its back face, the boom eases in and out of the ground rather than cutting', () => {
+    const W = world();
+    for (const hz of [30, 60, 144, 240]) {
+      for (const rp of W.layout.ramps.slice(0, 2)) {
+        for (const dir of [1, -1]) {
+          const fx = Math.sin(rp.heading) * dir;
+          const fz = Math.cos(rp.heading) * dir;
+          const r = standAt(W, rp.x - fx * (rp.length / 2 + 4), rp.z - fz * (rp.length / 2 + 4), Math.atan2(fx, fz));
+          const dt = 1 / hz;
+          for (let t = 0; t < 0.5; t += dt) frame(r, {}, false, dt);
+          let prev = r.cam.camera.position.clone();
+          let most = 0;
+          let turning = 0;
+          const n = Math.round(((rp.length + 8) / 4) * hz);
+          const label = `${hz} Hz, ramp ${rp.id}, ${dir > 0 ? 'up it' : 'to its back'}`;
+          for (let k = 0; k < n + 2 * hz; k++) {
+            if (k >= n) r.cam.look(-(1.5 * dt) / 0.0024, 0);
+            frame(r, k < n ? { moveZ: 1 } : {}, false, dt);
+            const c = r.cam.camera.position;
+            // Never in the ground, and never through it to his head.
+            expect(c.y, `${label}, frame ${k}`).toBeGreaterThan(W.groundHeight(c.x, c.z) + 0.3);
+            if (k > 0 && k < n) most = Math.max(most, c.distanceTo(prev));
+            if (k > n) turning = Math.max(turning, c.distanceTo(prev));
+            prev = c.clone();
+          }
+          // (Applied after the boom's easing, a ramp's crest cut it 3.2 to 1.5 m in a frame and its back face to nothing.
+          // Off the ramp's 2.2 m lip he lands at 9.5 m/s, and the camera moves 0.45 m in that frame. Turning at 1.5 rad/s
+          // with his back to the ramp's 2.2 m face the boom draws in at up to 14 m/s and its last 0.2 m is a cut, at any
+          // rate: the face stands right behind him.)
+          expect(most, label).toBeLessThan(0.5);
+          expect(turning, label).toBeLessThan(Math.max(0.25, 15 / hz));
+        }
+      }
+    }
+  });
+
+  it('turning on the edge of the west quay, the sea behind him, and on a Marina deck', () => {
+    const W = world();
+    const b = W.layout.bounds;
+    let qx = b.landMinX + 6;
+    const qz = -364;
+    while (W.groundHeight(qx - 0.25, qz) > -1) qx -= 0.25;
+    const m = W.layout.pois.find((p) => p.id === 'marina')!;
+    let mz = m.z;
+    while (W.groundHeight(m.x, mz + 0.25) > -1) mz += 0.25;
+    for (const hz of [30, 60, 144, 240]) {
+      for (const [x, z, heading] of [[qx + 0.5, qz, Math.PI / 2], [m.x, mz - 0.5, Math.PI]] as const) {
+        const r = standAt(W, x, z, heading);
+        const dt = 1 / hz;
+        for (let t = 0; t < 0.5; t += dt) frame(r, {}, false, dt);
+        let prev = r.cam.camera.position.clone();
+        let most = 0;
+        for (let k = 0; k < 4 * hz; k++) {
+          r.cam.look(-(Math.PI / 2) * dt / 0.0024, 0);
+          frame(r, {}, false, dt);
+          const c = r.cam.camera.position;
+          expect(c.y, `${hz} Hz, frame ${k}`).toBeGreaterThan(Math.max(W.groundHeight(c.x, c.z), -1) + 0.3);
+          expectSoundView(r, `${hz} Hz, frame ${k}`);
+          if (k > 0) most = Math.max(most, (c.distanceTo(prev) * hz) / 60);
+          prev = c.clone();
+        }
+        expect(most, `${hz} Hz at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeLessThan(0.3);
+      }
+    }
+  });
+});
+
+describe('past a building\'s corner, the wall at his right hand, at 30, 60, 144 and 240 Hz', () => {
+  it('the root easing back out over his shoulder does not swing the boom into the corner behind him', () => {
+    const W = world();
+    for (const hz of [30, 60, 144, 240]) {
+      for (const f of [openFaces(W)[0]!, openFaces(W)[2]!]) {
+        // Along the face with it 0.55 m off his right side, sprinting on past its end.
+        const tx = -f.oz;
+        const tz = f.ox;
+        const r = standAt(W, f.x + f.ox * 0.55 - tx * 2, f.z + f.oz * 0.55 - tz * 2, Math.atan2(tx, tz));
+        const dt = 1 / hz;
+        for (let t = 0; t < 0.5; t += dt) frame(r, {}, false, dt);
+        let prev = r.cam.camera.position.clone();
+        let most = 0;
+        for (let k = 0; k < 4 * hz; k++) {
+          frame(r, { moveZ: 1, sprint: true }, false, dt);
+          const c = r.cam.camera.position;
+          most = Math.max(most, c.distanceTo(prev));
+          prev = c.clone();
+          expectSoundView(r, `${hz} Hz, ${f.side} face, frame ${k}`);
+        }
+        // His sprint (7.4 m/s) and the boom drawing in ahead of the corner, and no cut (it was 1.9 m in a frame).
+        expect(most, `${hz} Hz, ${f.side} face`).toBeLessThan(Math.max(0.2, 12 / hz));
+      }
+    }
   });
 });

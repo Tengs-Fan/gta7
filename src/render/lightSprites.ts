@@ -83,7 +83,7 @@ export const POOL_WIDTH = 9;
  * night), in three's light units: the ground there gains its albedo / pi times this, as from any other light, so the
  * same headlights add the same light to a dark county road and to lamp-lit asphalt. Warm, so the light is a little yellow.
  */
-export const POOL_LIGHT: Rgb = [12, 10.3, 7.6];
+export const POOL_LIGHT: Rgb = [14.5, 12.2, 8.8];
 /** The colour a painted pool (the software tier's) adds at a `poolShape` of 1, at full strength. */
 export const POOL_PAINT: Rgb = [0.17, 0.15, 0.11];
 /**
@@ -110,7 +110,7 @@ const POOL_BAND = 1.5;
  * the decal's length and dies away from `taper` of it to the far end; the sides fade out from `side` of the half width,
  * which is POOL_WIDTH / 2 at the bumper and `widen` more per metre of d. `peak` scales the sum of the two lobes.
  */
-const POOL_SHAPE = { lobe: 0.22, spread: 0.05, reach: 30, power: 4, rise: 0.12, taper: 0.75, side: 0.6, peak: 0.36, widen: 0.08 };
+const POOL_SHAPE = { lobe: 0.22, spread: 0.05, reach: 30, power: 4, rise: 0.12, taper: 0.75, side: 0.6, peak: 0.42, widen: 0.08 };
 /** The painted pool's decal is as wide as the light is at the far end, where it ends. */
 const POOL_DECAL_WIDTH = POOL_WIDTH + 2 * POOL_SHAPE.widen * (POOL_START + POOL_LENGTH);
 /** The half width (m) of the pool at `d` m ahead of the bumper. */
@@ -167,7 +167,8 @@ void main() {
   if ( r2 >= 1.0 ) discard;
   // A bright core in a soft skirt; 1 at the centre, so the centre colour is GLOW's.
   float skirt = ( 1.0 - r2 ) * ( 1.0 - r2 );
-  float a = skirt * ( 0.3 + 0.7 * exp( - r2 * 9.0 ) );
+  // Keep a compact hot bulb inside a broader, low-energy halo so street lights read as sources instead of flat discs.
+  float a = skirt * ( 0.22 + 0.78 * exp( - r2 * 12.0 ) );
   ${FOG_FADE}
   gl_FragColor = vec4( vColor * a, 1.0 );
   #include <tonemapping_fragment>
@@ -292,7 +293,14 @@ varying vec3 vColor;
 void main() {
   float s = abs( vUv.x - 0.5 ) * 2.0;
   float t = abs( vUv.y - 0.5 ) * 2.0;
-  float a = ( 1.0 - smoothstep( 0.2, 1.0, s ) ) * ( 1.0 - smoothstep( 0.3, 1.0, t ) );
+  float across = 1.0 - smoothstep( 0.16, 0.70, s );
+  float along = 1.0 - smoothstep( 0.18, 0.66, t );
+  // Wet reflections taper at both ends, with a soft hot centre instead of reading as a solid neon column.
+  float ends = pow( max( 0.0, sin( 3.14159265 * vUv.y ) ), 0.7 );
+  // Water breaks the reflection into uneven bands as the surface ripples. This keeps the decal luminous while removing
+  // the perfectly uniform pillar that a flat additive quad produces in the foreground.
+  float breakup = 0.74 + 0.26 * ( 0.5 + 0.5 * sin( vUv.y * 31.0 + vColor.r * 4.0 + vColor.b * 2.0 ) );
+  float a = across * along * ends * breakup * 0.78;
   ${FOG_FADE}
   gl_FragColor = vec4( vColor * a, 1.0 );
   #include <tonemapping_fragment>
@@ -656,12 +664,17 @@ export class LightSprites {
         const h = Math.max(0.05, y - gy);
         const c = Math.max(0.2, cam.y - gy);
         const t = h / (h + c);
-        const length = Math.min(12, dist * 0.5, 1 + h * 5);
+        // Keep the mirror compact in the foreground. A long decal projects as a vertical neon column from the chase
+        // camera, especially for red and green signals. Farther lamps still stretch naturally through perspective.
+        const length = Math.min(4.2, dist * 0.18, 0.55 + h * 2.1);
+        // Keep reflections compact enough to read as wet patches on the asphalt instead of a stack of neon columns.
+        // Distant lamps can widen back out because their projected footprint is naturally smaller.
+        const width = 0.14 + 0.12 * THREE.MathUtils.smoothstep(8, 40, dist);
         const heading = Math.atan2(dx, dz);
         const mx = x + dx * t;
         const mz = z + dz * t;
         this.q.setFromEuler(this.e.set(0, heading, 0, 'YXZ'));
-        this.m.compose(this.p.set(mx - (Math.sin(heading) * length) / 2, ground(mx, mz) + 0.04, mz - (Math.cos(heading) * length) / 2), this.q, this.s.set(0.55, 1, length));
+        this.m.compose(this.p.set(mx - (Math.sin(heading) * length) / 2, ground(mx, mz) + 0.04, mz - (Math.cos(heading) * length) / 2), this.q, this.s.set(width, 1, length));
         s.setMatrixAt(n, this.m);
         // The camera sees the mirror point (h + c) down over `dist` across, so at that angle off the vertical.
         const fresnel = Math.min(1, waterFresnel((h + c) / Math.hypot(dist, h + c)) / STREAK_FRESNEL);
@@ -698,12 +711,12 @@ export class LightSprites {
  * HAZE_RAIN_GAIN. It shares the lamp halos' position and on/off attributes (a knocked-over lamp's goes dark with its
  * halo), so it is one static batch, one draw call, on every tier. Depth-tested: a lamp behind a building shows none.
  */
-export const HAZE_SIZE = 4.2;
+export const HAZE_SIZE = 2.1;
 export const HAZE_COLOR: Rgb = [0.34, 0.27, 0.17];
-export const HAZE_RAIN_SIZE = 1.4;
-export const HAZE_RAIN_GAIN = 1.6;
+export const HAZE_RAIN_SIZE = 1.3;
+export const HAZE_RAIN_GAIN = 1.3;
 /** The haze never draws larger than this many pixels across (a lamp next to the camera would fill the screen). */
-const HAZE_MAX_PX = 420;
+const HAZE_MAX_PX = 300;
 const HAZE_PULL = 0.6;
 
 const HAZE_VS = /* glsl */ `
@@ -725,9 +738,11 @@ varying float vOn;
 #include <fog_pars_fragment>
 void main() {
   vec2 c = gl_PointCoord * 2.0 - 1.0;
-  float r2 = dot( c, c );
+  // Rain stretches the scattered lamp haze vertically, keeping the halo atmospheric instead of perfectly circular.
+  vec2 hazeShape = c * vec2( 0.82, 1.12 );
+  float r2 = dot( hazeShape, hazeShape );
   if ( r2 >= 1.0 || vOn < 0.5 ) discard;
-  float a = exp( - r2 * 4.5 ) * ( 1.0 - r2 );
+  float a = exp( - r2 * 6.5 ) * pow( max( 0.0, 1.0 - r2 ), 1.6 );
   ${FOG_FADE}
   gl_FragColor = vec4( uColor * a, 1.0 );
   #include <tonemapping_fragment>
@@ -783,7 +798,12 @@ export class LampHaze {
     const u = this.material.uniforms;
     u.uSize!.value = size;
     u.uPixelsPerMetre!.value = pixelsPerMetre;
-    (u.uColor!.value as THREE.Color).setRGB(HAZE_COLOR[0] * gain, HAZE_COLOR[1] * gain, HAZE_COLOR[2] * gain);
+    const rainCool = 0.28 * Math.max(0, Math.min(1, rain));
+    (u.uColor!.value as THREE.Color).setRGB(
+      ((1 - rainCool) * HAZE_COLOR[0] + rainCool * 0.24) * gain,
+      ((1 - rainCool) * HAZE_COLOR[1] + rainCool * 0.31) * gain,
+      ((1 - rainCool) * HAZE_COLOR[2] + rainCool * 0.48) * gain,
+    );
     if (this.points) this.points.visible = gain > 0.005;
   }
 

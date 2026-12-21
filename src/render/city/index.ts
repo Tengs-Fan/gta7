@@ -17,7 +17,7 @@ import { buildCoast } from './coast';
 import { buildStructures } from './structures';
 import { HillSign } from './hillSign';
 import { buildAttractionViews } from './attractions';
-import type { CityMaterials, Entrance, NightUniforms } from './shared';
+import type { CityMaterials, Entrance, NightUniforms, PlanterSpot } from './shared';
 import { GroundSurfaces, registerGroundDebug, type AnisoTier } from './surfaces';
 
 export { frontageSplit, occupancy, shopOccupancy } from './buildings';
@@ -31,10 +31,14 @@ export class CityView {
   readonly entrances = new Map<number, Entrance>();
   /** The design of every shop frontage, by frontKey(building, side, quad). */
   readonly storefronts = new Map<string, ShopFrontage>();
-  readonly nightU: NightUniforms = { occupancy: { value: 0 }, shopOccupancy: { value: 0 }, time: { value: 0 } };
+  readonly nightU: NightUniforms = { occupancy: { value: 0 }, shopOccupancy: { value: 0 }, time: { value: 0 }, rain: { value: 0 } };
   /** Tier switches of the building shading (uniforms: no program changes). */
   readonly buildingU: BuildingUniforms = { parallax: { value: 1 }, skyline: { value: 1 } };
   readonly visibility = new StaticVisibility();
+  /** The materials of detail drawn on the High tier only (the set pieces': the stadium's gates, the bridges' piers); setQuality shows them. */
+  readonly highDetail: THREE.Material[] = [];
+  /** The shrubs of the street planters against the shop and lobby fronts, for PropsView to plant (the boxes are drawn here). */
+  readonly planters: PlanterSpot[] = [];
   /** The wet-ground patch on the paved surfaces (roads, markings, pavements, plazas, car parks, boardwalk, piers). */
   readonly wet = new WetGround();
   /** The ground's PBR materials, detail patches and anisotropy (roads, sidewalks, lawns, sand). */
@@ -124,18 +128,23 @@ export class CityView {
     }
     this.buildingU.parallax.value = !software && tier !== 'low' ? 1 : 0;
     this.buildingU.skyline.value = software ? 0 : 1;
+    for (const m of this.highDetail) m.visible = !software && tier === 'high';
   }
 
   /** Night factor 0..1, the time of day in hours (lit windows and shops) and the render time in seconds (TV flicker). */
-  update(night: number, hours: number, time: number): void {
+  update(night: number, hours: number, time: number, rain = 0): void {
     this.nightU.occupancy.value = occupancy(hours);
     this.nightU.shopOccupancy.value = shopOccupancy(hours);
     // Wrapped daily: float precision stays fine for the flicker, and it jumps once a day at most.
     this.nightU.time.value = time % 86400;
+    this.nightU.rain.value = Math.max(0, Math.min(1, rain));
     this.ground.update(time, this.world.layout.bounds.beachStartX);
     for (const m of this.materials.facades.values()) m.emissiveIntensity = night * 1.4;
-    if (this.materials.storefront) this.materials.storefront.emissiveIntensity = night * 2.8;
-    for (const m of this.materials.signs) m.emissiveIntensity = 0.35 + night * 3.2;
+    if (this.materials.storefront) this.materials.storefront.emissiveIntensity = night * 2.3;
+    this.materials.signs.forEach((m, i) => {
+      const pulse = 0.92 + 0.08 * Math.sin(time * (2.1 + (i % 5) * 0.17) + i * 1.73);
+      m.emissiveIntensity = 0.35 + night * 3.8 * pulse;
+    });
     this.hillSign.update(night);
   }
 }

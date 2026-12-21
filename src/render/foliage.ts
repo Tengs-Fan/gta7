@@ -51,13 +51,13 @@ export function leafMargin(y: number): number {
 }
 
 /** Leaf cards per canopy (each a spray of the atlas, drawn from both sides). */
-export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 140, bush: 72 };
+export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 220, bush: 104 };
 /**
  * The cards a canopy keeps when its batch is far from the camera (PropsView's distance level): the first of the list,
  * which mixes rim and body cards. Past 60 m a card is a few pixels, and the coverage boost (FOLIAGE_COVERAGE) keeps
- * the crown as full as the near one.
+ * the crown as full as the near one: High's alone, which has the boost, draws this model.
  */
-export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 96, bush: 50 };
+export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 152, bush: 72 };
 
 /** The atlas: three open sprays (tiles 0-2) and a dense round clump (tile 3) in a 2x2 grid; [u0, v0, u1, v1] with v up. */
 const PAD = 0.004;

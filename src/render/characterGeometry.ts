@@ -34,6 +34,10 @@ const NECKLINE = .024;
 
 /** The torso's cross-section: a superellipse, a little squarer than round. */
 const TORSO_ROUND = 0.84;
+// The crowd is instanced, so a moderate increase in profile resolution costs one shared geometry while removing the
+// faceted silhouette that was most visible on the local player at chase-camera distance.
+const BODY_SEGMENTS = 24;
+const LIMB_SEGMENTS = 12;
 // Waist to collar: it ends inside the trousers' waistband (the hips, below). The shoulders slope from the collar down
 // to the arms (drawn 3.5 cm under the simulation's joints), and the chest is deeper than the waist: seen from behind,
 // where a player sees his own most, it tapers.
@@ -180,7 +184,7 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     b.dispose();
     return g;
   };
-  const torso = second(profile(TORSO, 14, TORSO_ROUND), profile(TORSO_F, 14, .88));
+  const torso = second(profile(TORSO, BODY_SEGMENTS, TORSO_ROUND), profile(TORSO_F, BODY_SEGMENTS, .88));
   // The neckline dips in front, so the throat shows between the collar and the jaw: with the collar level at 64.8 cm
   // over the hips the chin, 2.5 cm above it, hid the neck from the front.
   {
@@ -206,12 +210,12 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
       [-.1, .03, .1, 0, 1, .06], [-.075, .085, .106, 0, 1, .09], [-.045, .15, .11, 0, 1, .108],
       [-.01, .182, .112, 0, 1, .124], [.03, .181, .116, 0, 1, .122], [.064, .174, .12],
       [.068, .177, .125], [.094, .175, .124], [.098, .166, .117],
-    ], 12, .84),
+    ], BODY_SEGMENTS, .84),
     profile([
       [-.1, .03, .1, 0, 1, .062], [-.075, .09, .106, 0, 1, .096], [-.045, .158, .11, 0, 1, .114],
       [-.01, .19, .11, 0, 1, .128], [.03, .184, .112, 0, 1, .122], [.064, .168, .114, 0, 1, .116],
       [.068, .171, .118], [.094, .165, .117], [.098, .157, .11],
-    ], 12, .88),
+    ], BODY_SEGMENTS, .88),
   );
   // Under the hip joints the front of the trousers narrows to the fly between the legs, and the legs take over: a full
   // seat in front, as wide as both thighs, read from the street as a pair of briefs worn over the trousers (round 9).
@@ -262,13 +266,13 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     [.268, .084, .078, -.01, 1, .085], [.285, .06, .054, -.01, 1, .062], [.295, .028, .025, -.01, 1, .03],
   ];
   const head = merge([
-    profile(cranium, 14, 2.3),
+    profile(cranium, BODY_SEGMENTS, 2.3),
     // Ears standing off the side of the head, turned to face forward, their rims a shade lighter than the hollow.
-    paint(new THREE.SphereGeometry(1, 6, 4).scale(.013, .034, .022).rotateY(-.45).translate(-.112, .15, -.008), 0xeee4da),
-    paint(new THREE.SphereGeometry(1, 6, 4).scale(.013, .034, .022).rotateY(.45).translate(.112, .15, -.008), 0xeee4da),
+    paint(new THREE.SphereGeometry(1, 10, 6).scale(.013, .034, .022).rotateY(-.45).translate(-.112, .15, -.008), 0xeee4da),
+    paint(new THREE.SphereGeometry(1, 10, 6).scale(.013, .034, .022).rotateY(.45).translate(.112, .15, -.008), 0xeee4da),
     // The nose: a wedge from the bridge between the eyes to its tip, its wings either side of the base.
-    profile([[.118, .013, .01, .104, .86], [.124, .02, .016, .111], [.135, .015, .02, .119], [.15, .01, .016, .117], [.17, .008, .012, .11], [.19, .007, .006, .103]], 6),
-    ellipsoid(.029, .006, .007, 0, .083, .101, 0xc7aaa0, 8, 4),
+    profile([[.118, .013, .01, .104, .86], [.124, .02, .016, .111], [.135, .015, .02, .119], [.15, .01, .016, .117], [.17, .008, .012, .11], [.19, .007, .006, .103]], 10),
+    ellipsoid(.029, .006, .007, 0, .083, .101, 0xc7aaa0, 10, 6),
   ]);
   // A woman's head, vertex for vertex: a narrower jaw and a smaller chin, a nose standing less far out.
   {
@@ -291,10 +295,10 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   }
   const face = merge([
     // Small, recessed eyes with lids; whites are intentionally subtle rather than toy-like disks.
-    ellipsoid(.022, .009, .006, -.046, .177, .102, 0xd4cabb, 6, 4),
-    ellipsoid(.022, .009, .006, .046, .177, .102, 0xd4cabb, 6, 4),
-    ellipsoid(.008, .008, .004, -.046, .177, .108, 0x201e1b, 6, 3),
-    ellipsoid(.008, .008, .004, .046, .177, .108, 0x201e1b, 6, 3),
+    ellipsoid(.022, .009, .006, -.046, .177, .102, 0xd4cabb, 10, 6),
+    ellipsoid(.022, .009, .006, .046, .177, .102, 0xd4cabb, 10, 6),
+    ellipsoid(.008, .008, .004, -.046, .177, .108, 0x201e1b, 10, 5),
+    ellipsoid(.008, .008, .004, .046, .177, .108, 0x201e1b, 10, 5),
     // Upper lids, a dark line of lashes over each eye (brows and lips are painted: characterPaint's FACE).
     box(.044, .0045, .007, -.046, .1855, .104, 0x2a221e),
     box(.044, .0045, .007, .046, .1855, .104, 0x2a221e),
@@ -319,7 +323,7 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     return [sx * k * w, cz * k * (cz < 0 ? bk : f) + z0, z0];
   };
   const HAIR_ROWS = 5;
-  const HAIR_SEGS = 16;
+  const HAIR_SEGS = 24;
   const hair = profile(Array.from({ length: HAIR_ROWS }, (_, r): Ring => [.2 + r * .01, .1, .1]), HAIR_SEGS, 1, true);
   {
     const hp = hair.getAttribute('position');
@@ -327,7 +331,7 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     for (let row = 0; row < HAIR_ROWS; row++) for (let i = 0; i <= HAIR_SEGS; i++) {
       const a = i / HAIR_SEGS * Math.PI * 2;
       const u = Math.min(i, HAIR_SEGS - i);
-      const edge = HAIRLINE[u]!;
+      const edge = HAIRLINE[Math.round(u * (HAIRLINE.length - 1) / (HAIR_SEGS / 2))]!;
       const r = row / (HAIR_ROWS - 1);
       const y = THREE.MathUtils.lerp(edge, top, Math.sin(r * Math.PI / 2));
       const [x, z, z0] = crSurface(a, y);
@@ -343,18 +347,18 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     hair.computeVertexNormals();
   }
   const hairSweep = merge([
-    profile([[.242, .106, .105, -.005], [.282, .107, .106, -.005], [.32, .081, .085], [.335, .035, .044]], 12),
-    ellipsoid(.028, .072, .055, -.091, .21, -.033),
+    profile([[.242, .106, .105, -.005], [.282, .107, .106, -.005], [.32, .081, .085], [.335, .035, .044]], BODY_SEGMENTS),
+    ellipsoid(.028, .072, .055, -.091, .21, -.033, 0xffffff, 12, 8),
   ]);
   // Worn over the cap of hair every bare head has: what falls from it behind the ears to the shoulders, one mass
   // turning with the head; a tail tied back from the crown down the nape; or a full head of it, standing off the skull
   // all round (and under the roof a rider's head is fitted to).
-  const hairLong = profile([[-.075, .094, .058, -.056, .78], [-.02, .11, .07, -.05, .9], [.06, .12, .082, -.04], [.15, .121, .09, -.03], [.225, .112, .096, -.018], [.27, .09, .086, -.012]], 12, .9);
+  const hairLong = profile([[-.075, .094, .058, -.056, .78], [-.02, .11, .07, -.05, .9], [.06, .12, .082, -.04], [.15, .121, .09, -.03], [.225, .112, .096, -.018], [.27, .09, .086, -.012]], BODY_SEGMENTS, .9);
   const hairTail = merge([
-    paint(new THREE.SphereGeometry(1, 8, 5).scale(.03, .105, .036).rotateX(-.3).translate(0, .14, -.128), 0xffffff),
-    ellipsoid(.034, .03, .034, 0, .245, -.112),
+    paint(new THREE.SphereGeometry(1, 12, 8).scale(.03, .105, .036).rotateX(-.3).translate(0, .14, -.128), 0xffffff),
+    ellipsoid(.034, .03, .034, 0, .245, -.112, 0xffffff, 10, 6),
   ]);
-  const hairFull = profile([[.168, .121, .116, -.012, .82], [.205, .129, .126, -.008], [.25, .127, .124, -.006], [.295, .108, .106, -.006], [.325, .07, .07, -.006], [.337, .02, .022, -.006]], 12, .95, true);
+  const hairFull = profile([[.168, .121, .116, -.012, .82], [.205, .129, .126, -.008], [.25, .127, .124, -.006], [.295, .108, .106, -.006], [.325, .07, .07, -.006], [.337, .02, .022, -.006]], BODY_SEGMENTS, .95, true);
   {
     // Open over the face: the front of its lower rings lifts to the hairline, as the cap's does.
     const q = hairFull.getAttribute('position');
@@ -365,27 +369,27 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     hairFull.computeVertexNormals();
   }
   const hat = merge([
-    profile([[.267, .123, .128, 0, .62], [.285, .124, .129], [.323, .116, .122], [.35, .083, .091], [.36, .032, .036]], 12),
+    profile([[.267, .123, .128, 0, .62], [.285, .124, .129], [.323, .116, .122], [.35, .083, .091], [.36, .032, .036]], BODY_SEGMENTS),
     // A thin curved bill remains below the roof-clearance envelope used by seated riders.
-    ellipsoid(.12, .012, .102, 0, .274, .129, 0xd0d0d0, 8, 4),
+    ellipsoid(.12, .012, .102, 0, .274, .129, 0xd0d0d0, 12, 6),
     box(.055, .028, .006, 0, .316, .123, 0xc9c9c9),
   ]);
-  const neck = profile([[.585, .06, .058, 0, .8], [.64, .051, .052], [.69, .047, .048]], 10);
+  const neck = profile([[.585, .06, .058, 0, .8], [.64, .051, .052], [.69, .047, .048]], 16);
   // Arms: the shoulder's ball and the elbow's on the upper arm, the elbow's and the wrist's on the forearm; a little
   // fuller in front above the elbow and behind below it. Drawn as a sleeve; bare, CrowdView draws them slimmer.
   const ELBOW = .043;
   const upperArm = limb([
     [-K.upperArm, ELBOW, ELBOW + .002], [-.235, .046, .05, .002], [-.14, .052, .057, .004],
     [-.06, .055, .06, .003], [0, .052, .056],
-  ], 8, 1, ELBOW, .012);
+  ], LIMB_SEGMENTS, 1, ELBOW, .012);
   const forearm = limb([
     [-K.forearm, .029, .031], [-.2, .033, .035, -.001], [-.12, .04, .043, -.003],
     [-.05, .044, .047, -.003], [0, ELBOW, ELBOW + .002],
-  ], 8, 1, .029, ELBOW);
+  ], LIMB_SEGMENTS, 1, .029, ELBOW);
   // A sleeve to above the elbow, worn over a bare arm: its hem a shade darker.
   const sleeve = limb([
     [-.135, .06, .064, .003, .7], [-.118, .061, .066, .003], [-.06, .06, .065, .003], [0, .056, .06],
-  ], 8, 1, 0, .014);
+  ], LIMB_SEGMENTS, 1, 0, .014);
   // The hand hangs with its palm to the thigh: thin across the body, broad fore and aft, the thumb in front.
   // The left hand, its palm to the body (-x): the fingers a row curled towards the palm below the knuckles (the grooves
   // between them are painted: characterPaint's HAND), the thumb on its own in front. Built along y with the curl as a
@@ -394,8 +398,8 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
     limb([
       [-.072, .033, .009, .016], [-.056, .037, .011, .008], [-.035, .04, .014, .002], [-.018, .04, .017, .001],
       [.02, .036, .019, 0], [.05, .029, .02, 0],
-    ], 6, .85, .008, 0).rotateY(-Math.PI / 2),
-    paint(limb([[-.045, .0085, .0095], [0, .012, .013]], 4, 1, .008, 0).rotateX(-.55).rotateZ(-.25).translate(-.004, .014, .03), 0xf2e7dd),
+    ], 10, .85, .008, 0).rotateY(-Math.PI / 2),
+    paint(limb([[-.045, .0085, .0095], [0, .012, .013]], 8, 1, .008, 0).rotateX(-.55).rotateZ(-.25).translate(-.004, .014, .03), 0xf2e7dd),
   ]);
   // Legs, as trouser legs: the hip's ball and the knee's on the thigh, the knee's on the shin, the calf behind it.
   const KNEE = .064;
@@ -403,15 +407,15 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   const thigh = limb([
     [-K.thigh, KNEE, KNEE + .003, .002], [-.36, .07, .075, .004], [-.24, .081, .09, .006],
     [-.1, .085, .104, .008, 1, .1], [0, .083, .108, .006, 1, .1],
-  ], 10, .9, KNEE, .06);
+  ], LIMB_SEGMENTS, .9, KNEE, .06);
   const shin = limb([
     [-K.shin - .02, .053, .056, 0, .6], [-K.shin + .012, .054, .058, 0, .82], [-.3, .056, .06, -.003],
     [-.19, .061, .067, -.008], [-.09, .064, .07, -.006], [0, KNEE, KNEE + .003, .002],
-  ], 10, .9, 0, KNEE);
+  ], LIMB_SEGMENTS, .9, 0, KNEE);
   // Shorts' leg, to above the knee, over a bare thigh.
   const shortLeg = limb([
     [-.285, .095, .105, .006, .7], [-.262, .096, .106, .006], [-.1, .092, .106, .006], [0, .086, .102, .004],
-  ], 10, .9, 0, .06);
+  ], LIMB_SEGMENTS, .9, 0, .06);
   // The sole in the second colour (CrowdView's sole), the upper in the first: `trimMask` says which.
   const sole = (g: THREE.BufferGeometry, k: number): THREE.BufferGeometry => {
     g.setAttribute('trimMask', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(k), 1));
@@ -419,23 +423,23 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   };
   const shoe = merge([
     // Flat sole obeys exactly the gait's heel/toe envelope; the uppers taper away from it.
-    sole(paint(profile([[-K.ankleY, .075, (K.heel + K.toe) / 2, (K.toe - K.heel) / 2], [-.055, .075, .13, .06], [-.047, .071, .126, .06]], 12, .6), 0xe4e4e2), 1),
-    sole(profile([[-.047, .068, .122, .058, .9], [-.04, .068, .122, .058], [-.013, .066, .116, .056], [.011, .06, .102, .04], [.024, .049, .07, .005, .92]], 12, .75), 0),
+    sole(paint(profile([[-K.ankleY, .075, (K.heel + K.toe) / 2, (K.toe - K.heel) / 2], [-.055, .075, .13, .06], [-.047, .071, .126, .06]], 18, .6), 0xe4e4e2), 1),
+    sole(profile([[-.047, .068, .122, .058, .9], [-.04, .068, .122, .058], [-.013, .066, .116, .056], [.011, .06, .102, .04], [.024, .049, .07, .005, .92]], 18, .75), 0),
     sole(box(.058, .005, .009, 0, .014, .072, 0x8a8f94), 0),
     sole(box(.054, .005, .009, 0, .02, .052, 0x8a8f94), 0),
     sole(box(.048, .005, .009, 0, .026, .032, 0x8a8f94), 0),
   ]);
   // An untucked top's hem, hanging over the waistband: on the torso's frame, a man's and a woman's shape.
   const hem = second(
-    profile([[.035, .186, .131, 0, .7], [.045, .187, .132], [.1, .181, .128], [.15, .165, .12], [.205, .152, .108]], 12, TORSO_ROUND, true),
-    profile([[.035, .182, .127, 0, .7], [.045, .183, .128], [.1, .17, .121], [.15, .146, .109], [.205, .13, .1]], 12, .88, true),
+    profile([[.035, .186, .131, 0, .7], [.045, .187, .132], [.1, .181, .128], [.15, .165, .12], [.205, .152, .108]], BODY_SEGMENTS, TORSO_ROUND, true),
+    profile([[.035, .182, .127, 0, .7], [.045, .183, .128], [.1, .17, .121], [.15, .146, .109], [.205, .13, .1]], BODY_SEGMENTS, .88, true),
   );
   // A shirt's or a jacket's collar: a band standing round the neck, folded down over itself, open in front where its
   // points lie on the chest. Its cross-section, as it goes round, from the inside foot to the outside edge.
   const collar = (() => {
     const p: number[] = [];
     const idx: number[] = [];
-    const steps = 14;
+    const steps = 20;
     const open = .36;
     const section = (r: number, tip: number): Array<[number, number]> => [
       [r, .628], [r - .003, .668], [r + .004, .676], [r + .022 + .022 * tip, .64 - .068 * tip], [r + .032 + .03 * tip, .626 - .074 * tip],
@@ -470,7 +474,7 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   // dome met the torso's side in a crease and read as a sleeve stuck on.
   const shoulder = profile([
     [-.07, .04, .045], [-.04, .053, .058], [-.015, .06, .064], [0, .056, .061], [.01, .044, .05], [.016, .016, .02],
-  ], 8, .9, true);
+  ], 12, .9, true);
   const badge = merge([
     ellipsoid(.026, .033, .007, .1, .455, torsoZ(.1, .455) + .003, 0xd5b564),
     box(.061, .014, .009, -.1, .455, torsoZ(.1, .455) + .003, 0xb2bfca),

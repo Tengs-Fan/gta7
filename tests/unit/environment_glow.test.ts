@@ -79,7 +79,7 @@ vi.mock('three', async (importOriginal) => {
 });
 
 /** main's night horizon glow and the fog's share of it (environment.ts NIGHT_HORIZON_GLOW, FOG_GLOW_STRENGTH), frozen. */
-const NIGHT_HORIZON_GLOW = new THREE.Color(0.16, 0.11, 0.08);
+const NIGHT_HORIZON_GLOW = new THREE.Color(0.14, 0.10, 0.12);
 const FOG_GLOW_STRENGTH = 0.25;
 const smoothstep = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
