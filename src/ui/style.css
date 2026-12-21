@@ -1713,6 +1713,13 @@ body {
   .hud .quick-controls {
     max-width: 190px;
   }
+  /* Which is three rows of keys, 90 px up at this height: the drive panel and the vehicle's name stand above them. */
+  .hud .drive-panel {
+    bottom: 112px;
+  }
+  .hud.hud.in-vehicle .zone {
+    bottom: 242px;
+  }
 }
 
 /* San Azura: a quiet frame for the city, with warm paper, coral and sea-glass accents. */
