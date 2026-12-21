@@ -318,7 +318,7 @@ export class GameRenderer {
     this.pool.bindGround(world);
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.city = new CityView(world, chunk, this.software);
-    this.props = new PropsView(world, chunk);
+    this.props = new PropsView(world, chunk, this.city.planters);
     this.streetLighting = new StreetLighting(world);
     this.sites = new SiteView(world);
     this.turbines = new TurbineView(world);
@@ -1223,7 +1223,7 @@ export class GameRenderer {
     // at night.
     const reach = this.env.fog.far + COUNTRY_FOG_MARGIN;
     const cityReach = cam.position.x < this.world.bounds.landMinX ? reach : Infinity;
-    if (!this.software) this.props.cull(cam.position.x, cam.position.z, cityReach, reach);
+    if (!this.software) this.props.cull(cam.position.x, cam.position.z, cityReach, reach, this.cameraCtl.baseFov / cam.fov);
     this.sites.cull(cam.position.x, cam.position.z, cityReach);
     // Signals run on the sim clock, the one drivers and pedestrians obey.
     this.props.update(this.time, night, sim ? sim.time : this.time);
@@ -1268,7 +1268,7 @@ export class GameRenderer {
     if (this.software) {
       // Culling ends at the fog horizon, where geometry has already faded into the sky.
       this.city.cull(cam, 230);
-      this.props.cull(cam.position.x, cam.position.z, 110, 110);
+      this.props.cull(cam.position.x, cam.position.z, 110, 110, this.cameraCtl.baseFov / cam.fov);
       this.softwareMaterials?.clouds(weather?.cloud ?? 0, this.time, weather?.wind ?? NO_WIND);
       this.softwareMaterials?.grade(gradeAt(hours, weather, this.gradeNow));
       this.softwareMaterials?.lighting(this.env.sun, this.env.hemi, this.env.envFill, cam);

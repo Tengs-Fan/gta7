@@ -17,7 +17,7 @@ import { buildCoast } from './coast';
 import { buildStructures } from './structures';
 import { HillSign } from './hillSign';
 import { buildAttractionViews } from './attractions';
-import type { CityMaterials, Entrance, NightUniforms } from './shared';
+import type { CityMaterials, Entrance, NightUniforms, PlanterSpot } from './shared';
 import { GroundSurfaces, registerGroundDebug, type AnisoTier } from './surfaces';
 
 export { frontageSplit, occupancy, shopOccupancy } from './buildings';
@@ -37,6 +37,8 @@ export class CityView {
   readonly visibility = new StaticVisibility();
   /** The materials of detail drawn on the High tier only (the set pieces': the stadium's gates, the bridges' piers); setQuality shows them. */
   readonly highDetail: THREE.Material[] = [];
+  /** The shrubs of the street planters against the shop and lobby fronts, for PropsView to plant (the boxes are drawn here). */
+  readonly planters: PlanterSpot[] = [];
   /** The wet-ground patch on the paved surfaces (roads, markings, pavements, plazas, car parks, boardwalk, piers). */
   readonly wet = new WetGround();
   /** The ground's PBR materials, detail patches and anisotropy (roads, sidewalks, lawns, sand). */
