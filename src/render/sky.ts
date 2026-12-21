@@ -5,7 +5,8 @@
 import * as THREE from 'three';
 import { clamp, smoothstep } from '../core/math';
 import { SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_HALO } from './sea';
-import { SKY_NOISE_SIZE, SLOPE_GAIN } from './skyNoise';
+import { CLOUD_MAP_READ } from './cloudMap';
+import { SKY_NOISE_SIZE } from './skyNoise';
 
 /** Game hours since midnight before day 1: the one clock every moving part of the sky runs on, shared by every client. */
 export function skyHours(day: number, hours: number): number {
@@ -16,49 +17,48 @@ export function skyHours(day: number, hours: number): number {
 export const SKY_SECONDS_PER_HOUR = 60;
 
 /**
- * The cloud field's tiles (m across): the cumulus (`base`, billows 750 m to 3 km), what eats into their edges (`detail`),
- * the cirrus's fibres (`fibre`, drawn out FIBRE_STRETCH times along their wind) and where the cirrus lies (`patch`),
- * and the scud under a rain deck (`scud`). Each is the one RGBA tile of skyNoise, read at that scale.
+ * The cloud layers' tiles (m across): the cumulus's plan (`base`, clouds 600 m to 2 km) and the broad noise that fills
+ * some fields and bares others (`sway`, read turned by SWAY_TURN, so the two never line up again within sight), the
+ * crumble on their edges (`detail`), the cirrus's fibres (`fibre`, drawn out FIBRE_STRETCH times along their wind) and
+ * where the cirrus lies (`patch`), and the scud under a rain deck (`scud`). All but the billows are the one tile of skyNoise.
  */
-export const CLOUD_TILE = { base: 12000, detail: 2600, fibre: 16000, patch: 40000, scud: 3200 } as const;
+export const CLOUD_TILE = { base: 9500, sway: 31000, detail: 1300, fibre: 16000, patch: 40000, scud: 3200 } as const;
+export const SWAY_TURN = 0.65;
 export const FIBRE_STRETCH = 3;
+/** The field's values from a cloud's edge to its full height, above the threshold. */
+export const CLOUD_RISE = 0.2;
 /** Height of the cirrus (m above the sea), and of the scud. */
 export const CIRRUS_ALT = 8500;
 export const SCUD_ALT = 550;
 /**
- * How fast each layer drifts (m/s at the default clock): the cumulus with the wind, its detail a little slower and
- * across (so the clouds' edges change as they go), the cirrus faster and CIRRUS_VEER rad off the wind, the scud faster
- * than the deck above it.
+ * How fast each layer drifts (m/s at the default clock): the cumulus, its billows a little slower and rising (so the
+ * heads boil as they go), the cirrus faster and CIRRUS_VEER rad off, the scud faster than the deck above it.
  */
-export const CLOUD_DRIFT = { base: 12, detail: [9.5, 1.8], fibre: 26, scud: 22 } as const;
+export const CLOUD_DRIFT = { base: 12, billow: 10.5, rise: 1.5, fibre: 26, scud: 22 } as const;
 export const CIRRUS_VEER = 0.45;
-/** The clouds' heading when the weather has no wind (rad from +z towards +x, as the weather's own). */
-const CALM_HEADING = 0.9;
+/**
+ * The clouds' heading (rad from +z towards +x), the same always. The street's wind swings up to 15 degrees a game hour
+ * and every change of weather bends it; turning the field with it would swing clouds ten kilometres off sideways at
+ * 45 m/s, so the air up there keeps its own course.
+ */
+export const CLOUD_HEADING = 0.9;
 
 /**
- * The cumulus slab by weather (m): its flat base and how tall a full column stands over it, and how far the columns
- * flatten into a deck. Fair weather: a base at 1500 m and puffs up to 900 m tall; overcast lowers the base and
- * flattens the deck; rain lowers it further; a storm's cells tower 7 km.
+ * The clouds' slab by weather (m): its flat base, how tall a cloud may stand over it, and how far the clouds close into a
+ * deck. Fair weather: a base at 1400 m and heads up to 1100 m over it; overcast lowers and flattens it, rain lowers it
+ * further, and a storm's is the lowest and the deepest.
  */
-export const CLOUD_DECK = { base: 1500, overcastBase: 1100, rainDrop: 380, thick: 900, overcastThick: 600, rainThick: 700, stormThick: 6400 } as const;
+export const CLOUD_DECK = { base: 1400, overcastBase: 1150, rainDrop: 300, stormDrop: 150, thick: 1100, overcastThick: 900, rainThick: 300, stormThick: 700 } as const;
 
 /** The slab's shape for a weather (cloud, rain, storm 0..1): base, thickness, flatness. */
 export function cloudDeck(cloud: number, rain: number, storm: number, out: { base: number; thick: number; flat: number }): { base: number; thick: number; flat: number } {
   const c = clamp(cloud, 0, 1);
   const r = clamp(rain, 0, 1);
   const s = clamp(storm, 0, 1);
-  out.base = CLOUD_DECK.base + (CLOUD_DECK.overcastBase - CLOUD_DECK.base) * c - CLOUD_DECK.rainDrop * Math.max(r, s);
+  out.base = CLOUD_DECK.base + (CLOUD_DECK.overcastBase - CLOUD_DECK.base) * c - CLOUD_DECK.rainDrop * r - CLOUD_DECK.stormDrop * s;
   out.thick = CLOUD_DECK.thick + (CLOUD_DECK.overcastThick - CLOUD_DECK.thick) * c + CLOUD_DECK.rainThick * r + CLOUD_DECK.stormThick * s;
-  out.flat = smoothstep(0.35, 0.95, c) * (1 - 0.3 * s);
+  out.flat = smoothstep(0.35, 0.95, c);
   return out;
-}
-
-/** The clouds' heading (unit xz) from the weather's wind: the way it blows. */
-export function cloudHeading(wind: { x: number; z: number } | undefined, out: THREE.Vector2): THREE.Vector2 {
-  const x = wind?.x ?? 0;
-  const z = wind?.z ?? 0;
-  const l = Math.hypot(x, z);
-  return l > 1e-3 ? out.set(x / l, z / l) : out.set(Math.sin(CALM_HEADING), Math.cos(CALM_HEADING));
 }
 
 /** x mod 1, in 0..1. */
@@ -163,8 +163,8 @@ export function skyFragmentShader(c: { sunLo: number; sunHi: number; starsAway: 
 #define FIBRE_TILE ${f(T.fibre)}
 #define PATCH_TILE ${f(T.patch)}
 #define SCUD_TILE ${f(T.scud)}
+#define CLOUD_RISE ${f(CLOUD_RISE, 3)}
 #define FIBRE_STRETCH ${f(FIBRE_STRETCH)}
-#define SLOPE_GAIN ${f(SLOPE_GAIN)}
 #define CIRRUS_ALT ${f(CIRRUS_ALT)}
 #define SCUD_ALT ${f(SCUD_ALT)}
 #define HAZE_BAND ${HAZE_BAND.toFixed(3)}
@@ -210,29 +210,29 @@ uniform vec3 uEarthShadowCol;
 uniform vec3 uBeltCol;
 // The night's darkest sky: deep blue, never black.
 uniform vec3 uNightFloor;
-// Cumulus: the base value a share of the sky exceeds (baseThreshold), the value range from a column's edge to its full
-// height, the slab (m), its flatness, the samples up through it (1: the base only) and the taps towards the light.
+// The clouds' two maps (cloudMap.ts): red the sun's (or the moon's) light on them, green the sky's, blue the ground's,
+// all times the alpha; how far the second has faded in, where each was drawn from, and the height they are held at.
+uniform sampler2D uCloudA;
+uniform sampler2D uCloudB;
+uniform float uCloudFade;
+uniform vec3 uCloudOffA;
+uniform vec3 uCloudOffB;
+uniform float uCloudHold;
+// The field value a cloud starts at, for the software sky, which draws the plan alone at the slab's base (m).
 uniform float uCloudT;
-uniform float uCloudW;
 uniform float uCloudBase;
-uniform float uCloudThick;
-uniform float uCloudFlat;
-uniform int uSteps;
-uniform int uLightTaps;
-// The clouds' light: the sun (or the moon) on them, the sun low under them, the sky's light from above and the ground's
-// from below; and the light the cirrus takes (it sees the sun longer after sunset).
+// 1 on High and Medium: the cloud's edges crumble and the cirrus lies in patches; Low saves the two reads.
+uniform float uFine;
+// The clouds' light: the sun (or the moon) on them, the sky's light and the ground's; and the light the cirrus takes (it
+// sees the sun longer after sunset).
 uniform vec3 uCloudSun;
-uniform vec3 uCloudUnder;
 uniform vec3 uCloudAmb;
 uniform vec3 uCloudBounce;
 uniform vec3 uHighSun;
 uniform float uHighAmt;
 uniform float uScud;
 uniform float uRainShaft;
-uniform float uStormCells;
 uniform sampler2D uSkyNoise;
-// The cumulus field's slope (skySlopeTexture).
-uniform sampler2D uSkySlope;
 // The layers' frames: the wind's heading (xz) and the cirrus's; each read's offset in its tiles (layerOffset).
 uniform vec2 uWindDir;
 uniform vec2 uHighDir;
@@ -267,6 +267,7 @@ float vnoise(vec2 p) {
   vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
 }
+${CLOUD_MAP_READ}
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
 // A horizontal offset (m, world xz) in a layer's frame: along its heading, and across it.
@@ -276,19 +277,6 @@ vec2 frameOf(vec2 xz, vec2 u) { return vec2(dot(xz, u), dot(xz, vec2(-u.y, u.x))
 // stretched by the grazing angle (half way, so the far clouds keep some shape).
 float lodAt(float dist, float tile, float pix, float graze) {
   return max(0.0, log2(max(dist * pix * graze * TEXELS / tile, 1e-6)));
-}
-
-// A column's height (share of the slab) over a base value: a dome over the threshold, as tall as the broad noise read
-// with it (\`g\`) lets that cloud grow, so neighbours stand to different heights; a level deck as uCloudFlat rises.
-float column(float e, float g) {
-  float dome = sqrt(clamp(e / 1.4, 0.0, 1.0)) * clamp(0.3 + 1.1 * (g - 0.3), 0.3, 1.0);
-  return mix(dome, clamp(e * 3.0, 0.0, 1.0) * 0.4, uCloudFlat);
-}
-
-// The storm's deck ends some 10 to 20 km out (where the broad noise read with the cumulus, \`g\`, says), so the cells
-// standing on the horizon (towers()) show under its edge.
-float stormCarve(float g, float dist) {
-  return uStormCells * smoothstep(9000.0, 21000.0, dist * (0.8 + 0.6 * g)) * 1.6;
 }
 
 // One jittered point star per cell of a cube-face grid, sized in pixels via fwidth so stars stay 1-2 px wide at any
@@ -320,141 +308,33 @@ vec3 stars(vec3 d, float pix, float band) {
   return tint * core * (0.12 + 2.2 * mag) * tw;
 }
 
-// The cumulus. Where the ray meets the base plane the cloud field is read at full detail: a cloud there is its flat
-// base. Elsewhere the ray climbs on through the slab in uSteps - 1 samples of the field blurred to features twice a
-// step wide (so the columns between two samples are never lost and the crossing between them is placed smoothly), and
-// a column whose dome (column()) stands above the ray is the side of a cloud it meets: its normal comes from the
-// blurred field's slope (uSkySlope), its fraying edge from the field read at full detail. rgb colour, a coverage, and
-// the distance (m).
-vec4 cumulus(vec3 d, vec2 hz, float pix, float toSun, out float dist) {
-  dist = 0.0;
-  if (d.y <= 0.012) return vec4(0.0);
-  vec2 run = d.xz / d.y;
-  float graze = mix(1.0, 1.0 / d.y, 0.5);
-  float below = max(uCloudBase - uCamY, 60.0);
-  float H = uCloudThick;
-  int n = max(uSteps, 1);
-  // The base plane, at full detail.
-  vec2 w = frameOf(run * below, uWindDir);
-  dist = below / d.y;
-  vec4 b = textureLod(uSkyNoise, uOffBase + w / BASE_TILE, lodAt(dist, BASE_TILE, pix, graze));
-  float eFine = (b.r - uCloudT - stormCarve(b.g, dist)) / uCloudW;
-  float gHit = b.g;
-  bool side = false;
-  float hitY = eFine > 0.0 ? 0.0 : -1.0;
-  vec2 hitW = w;
-  float climbHit = below;
-  float hitLod = 0.0;
-  // A deck (overcast, rain, a storm's) is drawn by its base alone: its few gaps open on the sky, not on walls.
-  if (hitY < 0.0 && n > 1 && uCloudFlat < 0.5) {
-    float stepY = 1.0 / float(n - 1);
-    // A step's run across the ground, in texels of the field: the blur that keeps a column twice a step wide.
-    float stepLod = log2(max(2.0 * H * stepY * length(run) * TEXELS / BASE_TILE, 1.0));
-    float prevG = -1.0;
-    float prevY = 0.0;
-    vec2 prevW = w;
-    for (int i = 1; i < 12; i++) {
-      if (i >= n) break;
-      float y = float(i) * stepY;
-      float climb = below + y * H;
-      vec2 wi = frameOf(run * climb, uWindDir);
-      float di = climb / d.y;
-      float lod = max(lodAt(di, BASE_TILE, pix, graze), stepLod);
-      vec4 bi = textureLod(uSkyNoise, uOffBase + wi / BASE_TILE, lod);
-      float g = column((bi.r - uCloudT - stormCarve(bi.g, di)) / uCloudW, bi.g) - y;
-      if (g > 0.0) {
-        float k = i == 1 ? 1.0 : prevG / (prevG - g);
-        hitY = mix(prevY, y, k);
-        hitW = mix(prevW, wi, k);
-        climbHit = below + hitY * H;
-        hitLod = lod;
-        side = true;
-        break;
-      }
-      prevG = g;
-      prevY = y;
-      prevW = wi;
-    }
-    if (side) {
-      dist = climbHit / d.y;
-      vec4 bh = textureLod(uSkyNoise, uOffBase + hitW / BASE_TILE, lodAt(dist, BASE_TILE, pix, graze) + 1.0);
-      eFine = (bh.r - uCloudT) / uCloudW;
-      gHit = bh.g;
-    }
+// The clouds along a ray, laid over the sky behind them: the maps' light in this frame's colours.
+vec3 layClouds(vec3 sky, vec3 d, vec3 haze, float pix) {
+  if (d.y <= 0.012) return sky;
+  vec4 m = mix(cloudMap(uCloudA, d, uCloudOffA), cloudMap(uCloudB, d, uCloudOffB), uCloudFade);
+  if (m.a < 0.004) return sky;
+  float dist = (uCloudHold - uCamY) / d.y;
+  vec3 light = m.rgb / m.a;
+  float a = m.a;
+  if (uFine > 0.5) {
+    // The map's texels are up to a tenth of a degree: the edge crumbles below that by a finer noise in the clouds' own place.
+    vec2 w = frameOf(d.xz * dist, uWindDir);
+    float det = textureLod(uSkyNoise, uOffDetail + w / DETAIL_TILE, lodAt(dist, DETAIL_TILE, pix, 1.0)).b;
+    a = clamp(a + (a * (1.0 - a)) * 3.2 * (det - 0.45), 0.0, 1.0);
+    light *= 0.94 + 0.12 * det;
   }
-  if (hitY < 0.0) return vec4(0.0);
-  // The edges: small billows eat into the base's rim and fray the sides.
-  float det = textureLod(uSkyNoise, uOffDetail + hitW / DETAIL_TILE, lodAt(dist, DETAIL_TILE, pix, graze) + (side ? 1.0 : 0.0)).b;
-  float fray = 0.5 * (det - 0.6) * (1.0 - 0.6 * uCloudFlat);
-  float a = side ? smoothstep(-0.55, -0.1, eFine + fray) : mix(smoothstep(0.0, 0.2, eFine + fray + 0.6 * column(eFine, gHit)), smoothstep(-0.05, 0.6, eFine + fray), uCloudFlat);
-  a *= smoothstep(0.012, 0.05, d.y);
-  // The surface's normal: down on the base; on a side, up the dome's slope from the field's (the blurred field's
-  // slope in the layer's frame, turned back into the world's).
-  vec3 nrm = vec3(0.0, -1.0, 0.0);
-  float wall = 0.0;
-  if (side) {
-    vec2 sl = (textureLod(uSkySlope, uOffBase + hitW / BASE_TILE, hitLod).rg - 0.5) / SLOPE_GAIN * TEXELS / BASE_TILE;
-    float eC = column(eFine + 0.02, gHit) - column(eFine - 0.02, gHit);
-    vec2 grad = sl * (eC / 0.04) / uCloudW * H;
-    vec2 gw = grad.x * uWindDir + grad.y * vec2(-uWindDir.y, uWindDir.x);
-    nrm = normalize(vec3(-gw.x, 1.0, -gw.y));
-    // A side seen from below faces back towards the eye at least a little.
-    nrm = normalize(nrm + vec3(-hz.x, 0.0, -hz.y) * 0.35);
-    wall = 1.0 - uCloudFlat * 0.7;
-  }
-  // The light on the point: through the cloud above it (thicker is darker), and blocked by the columns towards it.
-  vec2 lxz = uLightDir.xz + vec2(1e-4, 0.0);
-  float lh = length(lxz);
-  float rise = uLightDir.y / max(lh, 0.08);
-  float thick = clamp(mix(column(eFine + 0.5 * fray, gHit), max(eFine, 0.0) * 0.6, uCloudFlat), 0.0, 1.0);
-  float depth = max(thick - hitY, 0.0) * H;
-  float through = exp(-depth / max(uLightDir.y, 0.1) / 380.0);
-  float blocked = 0.0;
-  if (uLightTaps > 0) {
-    vec2 lw = frameOf(lxz / lh, uWindDir);
-    for (int k = 1; k <= 2; k++) {
-      if (k > uLightTaps) break;
-      float reach = float(k) * 420.0;
-      vec2 tw = hitW + lw * reach;
-      vec2 tb = textureLod(uSkyNoise, uOffBase + tw / BASE_TILE, lodAt(dist, BASE_TILE, pix, graze) + 0.5).rg;
-      float tc = column((tb.x - uCloudT) / uCloudW, tb.y) * H;
-      blocked = max(blocked, clamp((tc - hitY * H - rise * reach) / (0.3 * H + 150.0), 0.0, 1.0) / float(k));
-    }
-  }
-  // A side takes the light by its facing, a base what passes through the cloud.
-  float facing = 0.25 + 0.75 * max(dot(nrm, uLightDir), 0.0);
-  float sunlit = (side ? mix(through, facing, wall) : through) * (1.0 - 0.8 * blocked);
-  // Forward scatter: thin edges towards the light glow.
-  float fwd = pow(max(dot(d, uLightDir), 0.0), 6.0) * (1.0 - smoothstep(0.0, 0.5, eFine + fray));
-  // A low sun lights the undersides, most towards it; the city's sodium light those over it.
-  vec2 hitXZ = run * climbHit;
-  float overCity = 1.0 - smoothstep(uCityReach * 0.5, uCityReach * 1.6, length(hitXZ - uCityRel));
-  float up = 0.5 + 0.5 * nrm.y;
-  float underK = (1.0 - 0.7 * up) * (0.3 + 0.7 * pow(0.5 + 0.5 * toSun, 2.0)) * (1.0 - 0.5 * blocked);
-  // A deck's lighter and darker patches: thin is light, thick dark.
-  float patches = mix(1.0, mix(1.2, 0.72, smoothstep(0.0, 1.4, eFine)), uCloudFlat);
-  vec3 col = (mix(uCloudBounce, uCloudAmb, 0.2 + 0.8 * up) * (0.85 + 0.3 * det) + uCloudSun * (sunlit + 0.9 * fwd)) * patches
-    + uCloudUnder * underK * (0.7 + 0.3 * det)
-    + uCityUnder * overCity * (1.0 - up) * (0.6 + 0.4 * thick);
-  // Lightning lights the deck from inside.
-  col += vec3(0.5, 0.55, 0.72) * uFlash * (0.4 + 0.8 * (1.0 - up));
-  // Stays under the bloom's threshold (only the sun's disc blooms in the sky).
-  col *= min(1.0, 2.2 / max(max(col.r, max(col.g, col.b)), 1e-4));
-  return vec4(col, a);
-}
-
-// The storm's far cells: towers standing on the horizon beyond the deck's edge, their crowns lit and their feet dark,
-// some spreading at the top into an anvil. rgb colour, a coverage.
-vec4 towers(vec2 hz, float h) {
-  if (h > 0.22 || h < -0.01) return vec4(0.0);
-  float az = atan(hz.y, hz.x) * ${f(6 / (2 * Math.PI), 6)};
-  vec4 cell = textureLod(uSkyNoise, vec2(az, 0.37), 0.0);
-  float shape = smoothstep(0.42, 0.72, cell.g);
-  float topH = shape * (0.06 + 0.12 * cell.a);
-  float a = (1.0 - smoothstep(topH - 0.006, topH + 0.004, h)) * step(0.001, shape) * uStormCells;
-  float crown = smoothstep(0.0, max(topH, 1e-3), h);
-  vec3 col = mix(uCloudBounce * 0.8, uCloudAmb * 1.15 + uCloudSun * 0.8 + uCloudUnder * 0.6, crown * crown);
-  return vec4(col, a);
+  // Thin edges towards the light glow (the droplets scatter forwards).
+  float ahead = max(dot(d, uLightDir), 0.0);
+  float ahead2 = ahead * ahead;
+  float sun = light.r * (0.9 + (0.35 + 1.5 * (1.0 - a)) * ahead2 * ahead2 * ahead2);
+  // The city's sodium light on the undersides over it.
+  float overCity = 1.0 - smoothstep(uCityReach * 0.5, uCityReach * 1.6, length(d.xz * dist - uCityRel));
+  vec3 c = uCloudSun * sun + uCloudAmb * light.g + (uCloudBounce + uCityUnder * overCity) * light.b;
+  c += vec3(0.5, 0.55, 0.72) * uFlash * 0.7;
+  // Under the bloom's threshold: in the sky only the sun's disc blooms.
+  c *= min(1.0, 2.2 / max(max(c.r, max(c.g, c.b)), 1e-4));
+  c = mix(c, haze, 1.0 - exp(-dist / CLOUD_HAZE));
+  return mix(sky, c, a * smoothstep(0.012, 0.05, d.y));
 }
 
 // The cirrus: fibres drawn out along their own wind, high and thin, lit long after the sun has left the cumulus.
@@ -464,7 +344,7 @@ vec4 cirrus(vec3 d, float pix) {
   vec2 w = frameOf(d.xz * dist, uHighDir);
   float graze = mix(1.0, 1.0 / d.y, 0.5);
   float fib = textureLod(uSkyNoise, uOffFibre + vec2(w.x / (FIBRE_TILE * FIBRE_STRETCH), w.y / FIBRE_TILE), lodAt(dist, FIBRE_TILE, pix, graze)).a;
-  float field = uSteps > 1 ? textureLod(uSkyNoise, uOffPatch + w / PATCH_TILE, lodAt(dist, PATCH_TILE, pix, graze)).g : 0.6;
+  float field = uFine > 0.5 ? textureLod(uSkyNoise, uOffPatch + w / PATCH_TILE, lodAt(dist, PATCH_TILE, pix, graze)).g : 0.6;
   float a = smoothstep(0.25, 0.75, fib) * smoothstep(0.62 - 0.4 * uHighAmt, 0.85 - 0.2 * uHighAmt, field) * uHighAmt * 0.55;
   vec3 col = uHighSun * (1.0 + 0.8 * pow(max(dot(d, uSunDir), 0.0), 8.0)) + uCloudAmb * 0.5;
   return vec4(col, a * smoothstep(0.02, 0.12, d.y));
@@ -506,7 +386,7 @@ void main() {
   float cityK = mix(1.0, toCity * toCity * toCity, uCityAway);
   // Towards the sun's bearing (1) or away from it (-1).
   float toSun = dot(hz, normalize(uSunDir.xz + vec2(1e-5)));
-  float warm = 0.5 + 0.5 * toSun;
+  float warm = clamp(0.5 + 0.5 * toSun, 0.0, 1.0);
   // The sky's gradient. At dusk and dawn the horizon's colour hugs the horizon away from the sun, where it cools, and
   // climbs towards it.
   vec3 horizon = mix(uHorizon, mix(uHorizonSun, uHorizonAway, 1.0 - warm * warm), uDusk);
@@ -577,10 +457,10 @@ void main() {
   // The clouds over the sky: the cirrus, the cumulus, the scud; further off they sink into the haze.
 #ifdef SOFTWARE_SKY
   vec2 q = uOffBase + frameOf(d.xz / max(d.y, 0.05) * (uCloudBase - uCamY), uWindDir) / BASE_TILE;
-  float e = (texture2D(uSkyNoise, q).r - uCloudT) / uCloudW;
+  float e = (texture2D(uSkyNoise, q).r - uCloudT) / CLOUD_RISE;
   if (h > 0.0) {
     float a = smoothstep(0.0, 0.25, e) * smoothstep(0.01, 0.25, d.y);
-    vec3 cc = mix(uCloudBounce, uCloudAmb, 0.4) + uCloudSun * 0.7 + uCloudUnder * 0.6;
+    vec3 cc = mix(uCloudBounce, uCloudAmb, 0.4) + uCloudSun * 0.55;
     col = mix(col, cc, a);
   }
 #else
@@ -590,13 +470,7 @@ void main() {
     float ring = (length(d - uMoonDir) - 0.384) / 0.02;
     col += vec3(${SKY_MOON_HALO.color.map((x) => x.toFixed(2)).join(', ')}) * uHalo * uMoon * ci.a * exp(-ring * ring);
   }
-  if (uStormCells > 0.0 && uSteps > 1) {
-    vec4 tw = towers(hz, h);
-    col = mix(col, mix(tw.rgb, hazeCol, 0.45), tw.a);
-  }
-  float cuDist;
-  vec4 cu = cumulus(d, hz, pix, toSun, cuDist);
-  col = mix(col, mix(cu.rgb, hazeCol, 1.0 - exp(-cuDist / CLOUD_HAZE)), cu.a);
+  col = layClouds(col, d, hazeCol, pix);
   if (uScud > 0.0) {
     vec4 sc = scud(d, pix);
     col = mix(col, mix(sc.rgb, hazeCol, 1.0 - exp(-max(SCUD_ALT - uCamY, 40.0) / d.y / CLOUD_HAZE)), sc.a);

@@ -11,8 +11,9 @@ import type { StaticWorld } from '../world/staticWorld';
 import { countyShore, patchSeaMaterial, SEA_MID, SEA_RIPPLE, SEA_ROUGHNESS, seaGrid, seaPlane, seaUniforms, setCountyShore, setSeaFade, setSeaShelter, setShore, SKY_SUN_GLOW, snapSea, softwareSeaMaterial, updateSea, type SeaSky, type SeaUniforms } from './sea';
 import { bakeSeaShelter } from './seaShelter';
 import { waterNormalTexture } from './textures';
-import { baseThreshold, skyNoiseTexture, skySlopeTexture } from './skyNoise';
-import { CIRRUS_VEER, CLOUD_DRIFT, CLOUD_TILE, FIBRE_STRETCH, SKY_SECONDS_PER_HOUR, SKY_VS, SUN_DISC, cloudDeck, cloudHeading, layerOffset, moonLit, moonPhaseAngle, skyFragmentShader, skyHours, starRotation, sunDiscPeak, sunLow } from './sky';
+import { fieldThreshold, skyNoiseTexture } from './skyNoise';
+import { CloudMap, cloudHold, newCloudScene, BILLOW_TILE, type CloudMapTier } from './cloudMap';
+import { CIRRUS_VEER, CLOUD_DRIFT, CLOUD_HEADING, CLOUD_RISE, CLOUD_TILE, FIBRE_STRETCH, SKY_SECONDS_PER_HOUR, SKY_VS, SUN_DISC, SWAY_TURN, cloudDeck, layerOffset, moonLit, moonPhaseAngle, skyFragmentShader, skyHours, starRotation, sunDiscPeak, sunLow } from './sky';
 import { CALM_SEA, SEA_GRIDS, type SeaGridName, type SeaGridSpec } from './waves';
 import { assets } from './assets';
 
@@ -332,15 +333,13 @@ export function cloudCover(hours: number): number {
 }
 
 function coverAt(hours: number, night: number): number {
-  return lerp(0.25, 0.35, 1 - night) + 0.03 * Math.sin((hours / 24) * Math.PI * 4);
+  return lerp(0.22, 0.27, 1 - night) + 0.03 * Math.sin((hours / 24) * Math.PI * 4);
 }
 
-/** The cumulus's base value (skyNoise's `base` channel, 0..1) that a share `cover` of the sky exceeds: the sky's uCloudT. */
+/** The cloud field's value that a share `cover` of the sky exceeds: where its clouds begin. */
 export function cloudThreshold(cover: number): number {
-  return baseThreshold(clamp(cover, 0.01, 0.99));
+  return fieldThreshold(clamp(cover, 0.01, 0.99));
 }
-/** The base values from a column's edge to its full height above the threshold (the sky's uCloudW). */
-const CLOUD_RISE = 0.24;
 
 /** 0..1: how strongly a low sun paints the cloud undersides (dusk 17:30-19:30, and a little at dawn). */
 export function goldenHour(hours: number): number {
@@ -485,7 +484,7 @@ function relDiff(a: THREE.Color, b: THREE.Color): number {
 export type EnvWeather = Pick<WeatherState, 'cloud' | 'rain' | 'storm' | 'fog'> & { seaState?: number; wind?: { x: number; z: number } };
 const CLEAR_SKY: Readonly<EnvWeather> = { cloud: 0, rain: 0, storm: 0, fog: 0 };
 /** Extra cloud cover at full cloud. */
-const WEATHER_COVER = 0.6;
+const WEATHER_COVER = 0.68;
 /** How far the sky's colours go to grey at full cloud, and how much rain and storm darken it. */
 const SKY_GREY = 0.8;
 const RAIN_DARK = 0.35;
@@ -621,17 +620,6 @@ const SHADOW_ANCHOR = 64;
 /** The shadow camera stands this far from its target, towards the light (m). */
 const SHADOW_REACH = 220;
 
-type SkyQuality = 'low' | 'medium' | 'high';
-
-/**
- * Samples up the cumulus slab per tier. Texture reads per sky pixel at worst (main: 14 on High, 11 on Medium, 4 on Low,
- * plus 8 for the hills): the base 1, the slab's steps SKY_STEPS - 1, at a side its full detail and its slope 2, the
- * fraying detail 1 and the taps towards the light (2, 1, 0); then the cirrus 2 (1 on Low) or the scud 1, and one of the
- * stars' band (at night) or a rain shaft (near the horizon in rain) and a storm's tower (not on Low). High 16, Medium
- * 11, Low 4; and 2 for the hills on every tier.
- */
-export const SKY_STEPS: Readonly<Record<SkyQuality, number>> = { high: 8, medium: 4, low: 1 };
-
 export class Environment {
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
@@ -656,7 +644,9 @@ export class Environment {
   /** The analytic sky the sea reflects without an environment map, and regrades the map's sky to (see patchSeaMaterial). */
   private readonly skyReflection: SeaSky = { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, intensity: { value: 0 } };
   private readonly skyNoise = skyNoiseTexture();
-  private readonly skySlope = skySlopeTexture();
+  /** What this frame's clouds are drawn from, and their maps (null on the software tier, whose dome draws a flat layer itself). */
+  private readonly cloudScene = newCloudScene();
+  readonly clouds: CloudMap | null;
   /** The PMREM target holding the environment map: allocated by the first bake and refilled by every later one. */
   private envTarget: THREE.WebGLRenderTarget | null = null;
   private cubeTarget: THREE.WebGLCubeRenderTarget | null = null;
@@ -684,6 +674,7 @@ export class Environment {
     // A restored WebGL context has lost the GPU copy of the environment map: re-bake on the next frame.
     this.envHours = Number.NaN;
     this.envSunVis = Number.NaN;
+    this.clouds?.invalidate();
   };
 
   /** `hdr`: whether the GPU renders to half-float targets (probeGpu), which the environment map needs. */
@@ -697,6 +688,7 @@ export class Environment {
     this.fog = new THREE.Fog(0xaed0f2, 180, 760);
     scene.fog = this.fog;
 
+    this.clouds = this.software ? null : new CloudMap(renderer, this.skyNoise, { base: CLOUD_TILE.base, sway: CLOUD_TILE.sway, turn: SWAY_TURN, rise: CLOUD_RISE });
     const v2 = (): { value: THREE.Vector2 } => ({ value: new THREE.Vector2() });
     const col = (): { value: THREE.Color } => ({ value: new THREE.Color() });
     this.skyMat = new THREE.ShaderMaterial({
@@ -737,23 +729,18 @@ export class Environment {
         uBeltCol: col(),
         uNightFloor: col(),
         uCloudT: { value: 0.6 },
-        uCloudW: { value: CLOUD_RISE },
-        uCloudBase: { value: 1500 },
-        uCloudThick: { value: 900 },
-        uCloudFlat: { value: 0 },
-        uSteps: { value: 8 },
-        uLightTaps: { value: 2 },
+        uCloudBase: { value: 1400 },
+        uCloudHold: { value: 1800 },
+        uFine: { value: 1 },
+        ...this.clouds?.uniforms,
         uCloudSun: col(),
-        uCloudUnder: col(),
         uCloudAmb: col(),
         uCloudBounce: col(),
         uHighSun: col(),
         uHighAmt: { value: 0 },
         uScud: { value: 0 },
         uRainShaft: { value: 0 },
-        uStormCells: { value: 0 },
         uSkyNoise: { value: this.skyNoise },
-        uSkySlope: { value: this.skySlope },
         uWindDir: { value: new THREE.Vector2(1, 0) },
         uHighDir: { value: new THREE.Vector2(1, 0) },
         uOffBase: v2(),
@@ -1023,14 +1010,10 @@ export class Environment {
     this.sun.castShadow = on;
   }
 
-  /**
-   * Sky detail per graphics quality: High climbs the cumulus slab in 8 samples with two taps towards the light, Medium in
-   * 4 with one, Low draws the base alone, unshaded, and its cirrus without the patch read.
-   */
-  setQuality(q: SkyQuality): void {
-    const u = this.skyMat.uniforms;
-    u.uSteps!.value = SKY_STEPS[q];
-    u.uLightTaps!.value = q === 'high' ? 2 : q === 'medium' ? 1 : 0;
+  /** Sky detail per graphics quality: the clouds' maps (CLOUD_MAP), and on Low neither their fine edges nor the cirrus's patches. */
+  setQuality(q: CloudMapTier): void {
+    this.clouds?.setTier(q);
+    this.skyMat.uniforms.uFine!.value = q === 'low' ? 0 : 1;
   }
 
   /**
@@ -1096,6 +1079,7 @@ export class Environment {
     u.uCloudT!.value = cloudThreshold(cover);
     u.uCamY!.value = Math.max(0.5, camera.position.y - WATER_Y);
     this.updateSky(u, s, hours, day, camera.position, weather, useMoon, moonUp);
+    this.updateClouds(u, hours, day, camera.position);
     this.sky.position.copy(camera.position);
 
     // Daylight sun, or a dim bluish moon at night.
@@ -1231,15 +1215,13 @@ export class Environment {
     const secs = T * SKY_SECONDS_PER_HOUR;
     const dawn = ((hours % 24) + 24) % 24 < 12;
 
-    // The layers drift with the weather's wind: the cumulus along it, the cirrus veered off it and faster.
-    const wind = cloudHeading(weather.wind, u.uWindDir!.value as THREE.Vector2);
-    const c = Math.cos(CIRRUS_VEER);
-    const sn = Math.sin(CIRRUS_VEER);
-    const high = (u.uHighDir!.value as THREE.Vector2).set(wind.x * c - wind.y * sn, wind.x * sn + wind.y * c);
+    // The dome's own layers; the cumulus drift the same way (updateClouds).
+    const wind = (u.uWindDir!.value as THREE.Vector2).set(Math.sin(CLOUD_HEADING), Math.cos(CLOUD_HEADING));
+    const high = (u.uHighDir!.value as THREE.Vector2).set(Math.sin(CLOUD_HEADING - CIRRUS_VEER), Math.cos(CLOUD_HEADING - CIRRUS_VEER));
     const x = cam.x;
     const z = cam.z;
     layerOffset(x, z, wind, CLOUD_DRIFT.base * secs, 0, CLOUD_TILE.base, CLOUD_TILE.base, u.uOffBase!.value as THREE.Vector2);
-    layerOffset(x, z, wind, CLOUD_DRIFT.detail[0] * secs, CLOUD_DRIFT.detail[1] * secs, CLOUD_TILE.detail, CLOUD_TILE.detail, u.uOffDetail!.value as THREE.Vector2);
+    layerOffset(x, z, wind, CLOUD_DRIFT.base * secs, 0, CLOUD_TILE.detail, CLOUD_TILE.detail, u.uOffDetail!.value as THREE.Vector2);
     layerOffset(x, z, high, CLOUD_DRIFT.fibre * secs, 0, CLOUD_TILE.fibre * FIBRE_STRETCH, CLOUD_TILE.fibre, u.uOffFibre!.value as THREE.Vector2);
     layerOffset(x, z, high, CLOUD_DRIFT.fibre * secs, 0, CLOUD_TILE.patch, CLOUD_TILE.patch, u.uOffPatch!.value as THREE.Vector2);
     layerOffset(x, z, wind, CLOUD_DRIFT.scud * secs, 0, CLOUD_TILE.scud, CLOUD_TILE.scud, u.uOffScud!.value as THREE.Vector2);
@@ -1250,10 +1232,7 @@ export class Environment {
     // The slab, by weather.
     const deck = cloudDeck(cloud, rain, storm, this.deck);
     u.uCloudBase!.value = deck.base;
-    u.uCloudThick!.value = deck.thick;
-    u.uCloudFlat!.value = deck.flat;
-    u.uCloudW!.value = CLOUD_RISE;
-    u.uStormCells!.value = storm;
+    u.uCloudHold!.value = cloudHold(deck);
     // Cirrus comes and goes over a day or so, and hides above any deck.
     const cirrus = clamp(0.45 + 0.35 * Math.sin((T / 29) * Math.PI * 2) + 0.2 * Math.sin((T / 11.3) * Math.PI * 2), 0.1, 1);
     // The cirrus and the scud never show together (the cirrus is gone before a deck closes), so a pixel reads one or the other.
@@ -1269,11 +1248,10 @@ export class Environment {
     const cloudSun = u.uCloudSun!.value as THREE.Color;
     if (useMoon) cloudSun.copy(MOON_ON_CLOUD).multiplyScalar(moonUp * night * (0.25 + 0.75 * lit) * (1 - 0.7 * cloud));
     else cloudSun.copy(s.sun).multiplyScalar(cuSun);
-    // The sun low under the clouds: its orange before it sets, pink and red after; pinker at dawn.
-    const under = u.uCloudUnder!.value as THREE.Color;
-    under.copy(s.sun).lerp(AFTERGLOW, smoothstep(0.02, -0.06, sunY));
-    if (dawn) under.lerp(DAWN_ROSE, 0.35);
-    under.multiplyScalar(0.85 * smoothstep(0.2, 0.02, sunY) * smoothstep(-0.1, -0.015, sunY) * (1 - 0.85 * cloud) * darken);
+    // Once it is down the clouds it still reaches take its red, pinker at dawn.
+    if (!useMoon) {
+      cloudSun.lerp(this.tmpNight.copy(dawn ? DAWN_ROSE : AFTERGLOW).multiplyScalar(cuSun), 0.75 * smoothstep(0.05, -0.03, sunY));
+    }
     const highSun = u.uHighSun!.value as THREE.Color;
     highSun.copy(s.sun).lerp(AFTERGLOW, smoothstep(0.0, -0.05, sunY)).multiplyScalar(0.9 * smoothstep(-0.075, 0.0, sunY));
     if (useMoon) highSun.copy(cloudSun);
@@ -1311,6 +1289,40 @@ export class Environment {
     u.uHalo!.value = MOON_RING * smoothstep(0.05, 0.3, cloud + 0.25 * cirrus);
   }
 
+  /** The clouds' maps for this frame: one more tile of the next, drawn from the sky as it is now, and the two shown put in their place. */
+  private updateClouds(u: Record<string, THREE.IUniform>, hours: number, day: number, cam: THREE.Vector3): void {
+    if (!this.clouds) return;
+    const c = this.cloudScene;
+    const T = skyHours(day, hours);
+    const secs = T * SKY_SECONDS_PER_HOUR;
+    const wind = c.frame.copy(u.uWindDir!.value as THREE.Vector2);
+    c.hours = T;
+    c.camX = cam.x;
+    c.camZ = cam.z;
+    c.camY = u.uCamY!.value as number;
+    c.driftX = CLOUD_DRIFT.base * secs * wind.x;
+    c.driftZ = CLOUD_DRIFT.base * secs * wind.y;
+    c.offBase.copy(u.uOffBase!.value as THREE.Vector2);
+    const turned = this.tmpWind.set(Math.sin(CLOUD_HEADING - SWAY_TURN), Math.cos(CLOUD_HEADING - SWAY_TURN));
+    layerOffset(cam.x, cam.z, turned, CLOUD_DRIFT.base * secs * Math.cos(SWAY_TURN), -CLOUD_DRIFT.base * secs * Math.sin(SWAY_TURN), CLOUD_TILE.sway, CLOUD_TILE.sway, c.offSway);
+    for (const [off, tile] of [[c.offHeads, BILLOW_TILE.heads], [c.offCrumble, BILLOW_TILE.crumble]] as const) {
+      layerOffset(cam.x, cam.z, wind, CLOUD_DRIFT.billow * secs, 0, tile, tile, this.tmpOff);
+      off.set(this.tmpOff.x, -(((CLOUD_DRIFT.rise * secs) / tile) % 1), this.tmpOff.y);
+    }
+    c.threshold = u.uCloudT!.value as number;
+    c.base = this.deck.base;
+    c.thick = this.deck.thick;
+    c.flat = this.deck.flat;
+    // A low sun lights the clouds from beneath: from their height it stands over the edge of a round earth, some five
+    // degrees lower against them than against the street.
+    const L = c.light.copy(u.uLightDir!.value as THREE.Vector3);
+    L.y -= 0.09 * smoothstep(0.3, 0, L.y);
+    L.normalize();
+    this.clouds.update(c);
+  }
+
+  private readonly tmpWind = new THREE.Vector2();
+  private readonly tmpOff = new THREE.Vector2();
   private readonly tmpEx = new THREE.Vector3();
   private readonly tmpEy = new THREE.Vector3();
   private readonly tmpR = new THREE.Vector3();
@@ -1318,7 +1330,7 @@ export class Environment {
   dispose(): void {
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.skyNoise.dispose();
-    this.skySlope.dispose();
+    this.clouds?.dispose();
     this.seaPlane.dispose();
     for (const geo of Object.values(this.seaGridGeos)) geo.dispose();
     this.sea.uCountyDepth.value?.dispose();

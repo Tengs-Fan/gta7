@@ -147,65 +147,118 @@ export function skyNoise(): ReturnType<typeof skyNoiseChannels> {
 }
 
 /**
- * The `base` value (0..1) that a share `cover` of the tile exceeds: the clouds' threshold for a cover, read off the
- * channel's own histogram, so the shader's clouds cover exactly that share of the sky overhead.
+ * How far the broad noise (`fbm`, read on a tile of its own that shares no period with the cumulus's) lifts or sinks the
+ * cumulus field. It makes some fields full and leaves others bare, and because the two tiles never line up again within
+ * sight, the same cloud does not come back at the next tile.
  */
-export function baseThreshold(cover: number): number {
-  if (!quantiles) {
-    const counts = new Float64Array(256);
-    const base = skyNoise().base;
-    for (const v of base) counts[v]!++;
-    // quantiles[v]: the share of texels above v + 0.5 (texel values are byte centres).
-    quantiles = new Float64Array(256);
-    let above = base.length;
-    for (let v = 0; v < 256; v++) {
-      above -= counts[v]!;
-      quantiles[v] = above / base.length;
-    }
-  }
-  const c = Math.min(Math.max(cover, 0), 1);
-  // The first byte level with no more than `cover` above it, interpolated within its step.
-  let v = 0;
-  while (v < 255 && quantiles[v]! > c) v++;
-  const hi = v === 0 ? 1 : quantiles[v - 1]!;
-  const lo = quantiles[v]!;
-  const f = hi > lo ? (hi - c) / (hi - lo) : 0;
-  return (v - 0.5 + f) / 255;
-}
+export const FIELD_SWAY = 0.55;
 
 /**
- * The slope of the `base` channel, per texel across and down the tile, stored as 0.5 + SLOPE_GAIN x slope in two
- * channels: the sky's cumulus take their sides' normals from it, one read where three would difference the field (its
- * mipmaps are the slopes of the field's own, so a blurred field has the matching slopes).
+ * The field value (`base` + FIELD_SWAY x (`fbm` - 0.5)) that a share `cover` of the sky exceeds: the clouds' threshold
+ * for a cover, read off the two channels' own histograms (their reads are independent, so the sum's is their
+ * convolution). The shader's clouds cover that share of the sky.
  */
-export const SLOPE_GAIN = 8;
-
-export function skySlopeData(): Uint8Array {
-  const { base } = skyNoise();
-  const S = SKY_NOISE_SIZE;
-  const out = new Uint8Array(S * S * 2);
-  const at = (i: number, j: number): number => base[((j + S) % S) * S + ((i + S) % S)]! / 255;
-  for (let j = 0; j < S; j++) {
-    for (let i = 0; i < S; i++) {
-      const k = (j * S + i) * 2;
-      out[k] = Math.max(0, Math.min(255, Math.round((0.5 + (SLOPE_GAIN * (at(i + 1, j) - at(i - 1, j))) / 2) * 255)));
-      out[k + 1] = Math.max(0, Math.min(255, Math.round((0.5 + (SLOPE_GAIN * (at(i, j + 1) - at(i, j - 1))) / 2) * 255)));
+export function fieldThreshold(cover: number): number {
+  const N = 512;
+  const LO = -FIELD_SWAY / 2;
+  const HI = 1 + FIELD_SWAY / 2;
+  if (!quantiles) {
+    const { base, fbm } = skyNoise();
+    const hb = new Float64Array(256);
+    const hf = new Float64Array(256);
+    for (const v of base) hb[v]!++;
+    for (const v of fbm) hf[v]!++;
+    const pdf = new Float64Array(N);
+    for (let a = 0; a < 256; a++) {
+      for (let b = 0; b < 256; b++) {
+        const v = a / 255 + FIELD_SWAY * (b / 255 - 0.5);
+        const i = Math.min(N - 1, Math.floor(((v - LO) / (HI - LO)) * N));
+        pdf[i]! += (hb[a]! * hf[b]!) / (base.length * fbm.length);
+      }
     }
+    // quantiles[i]: the share above the bin's lower edge.
+    quantiles = new Float64Array(N + 1);
+    for (let i = N - 1; i >= 0; i--) quantiles[i] = quantiles[i + 1]! + pdf[i]!;
   }
-  return out;
+  const c = Math.min(Math.max(cover, 0), 1);
+  let i = 0;
+  while (i < N && quantiles[i + 1]! > c) i++;
+  const hi = quantiles[i]!;
+  const lo = quantiles[Math.min(i + 1, N)]!;
+  return LO + ((i + (hi > lo ? (hi - c) / (hi - lo) : 0)) / N) * (HI - LO);
 }
 
-/** The base channel's slopes as a repeating, mipmapped two-channel texture. */
-export function skySlopeTexture(): THREE.DataTexture {
-  const S = SKY_NOISE_SIZE;
-  const t = new THREE.DataTexture(skySlopeData(), S, S, THREE.RGFormat, THREE.UnsignedByteType);
+/** Texels along each edge of the billows' cube. */
+export const BILLOW_SIZE = 64;
+let billows: Uint8Array | null = null;
+
+/**
+ * A cube of billows (tileable, BILLOW_SIZE each way): one minus the distance to the nearest of one jittered point per
+ * cell, in three octaves of 4, 8 and 16 cells across. Read in three dimensions it lays the round heads of a cumulus over
+ * its flat plan. The points are drawn once per octave, so the cube takes about 0.1 s where hashing them per texel took 2.
+ */
+export function billowCube(): Uint8Array {
+  if (billows) return billows;
+  const S = BILLOW_SIZE;
+  const sum = new Float32Array(S * S * S);
+  const octaves = [
+    { cells: 4, gain: 1 },
+    { cells: 8, gain: 0.5 },
+    { cells: 16, gain: 0.25 },
+  ];
+  for (const { cells: n, gain } of octaves) {
+    const pts = new Float32Array(n * n * n * 3);
+    for (let i = 0; i < n * n * n; i++) for (let c = 0; c < 3; c++) pts[i * 3 + c] = hash(i, c, 71 + n);
+    // Per axis and texel: the three cells whose points may be nearest, and the texel's place in its own cell.
+    const near = new Int32Array(S * 3);
+    const frac = new Float32Array(S);
+    for (let i = 0; i < S; i++) {
+      const u = ((i + 0.5) / S) * n;
+      const cell = Math.floor(u);
+      frac[i] = u - cell;
+      for (let d = 0; d < 3; d++) near[i * 3 + d] = wrap(cell + d - 1, n);
+    }
+    for (let z = 0; z < S; z++) {
+      for (let y = 0; y < S; y++) {
+        for (let x = 0; x < S; x++) {
+          let best = 9;
+          for (let dz = 0; dz < 3; dz++) {
+            for (let dy = 0; dy < 3; dy++) {
+              const row = (near[z * 3 + dz]! * n + near[y * 3 + dy]!) * n;
+              for (let dx = 0; dx < 3; dx++) {
+                const k = (row + near[x * 3 + dx]!) * 3;
+                const ax = dx - 1 + pts[k]! - frac[x]!;
+                const ay = dy - 1 + pts[k + 1]! - frac[y]!;
+                const az = dz - 1 + pts[k + 2]! - frac[z]!;
+                const r = ax * ax + ay * ay + az * az;
+                if (r < best) best = r;
+              }
+            }
+          }
+          const at = (z * S + y) * S + x;
+          sum[at] = sum[at]! + gain * (1 - Math.min(1, Math.sqrt(best)));
+        }
+      }
+    }
+  }
+  return (billows = normalise(sum));
+}
+
+/** The billows' cube as a repeating, mipmapped one-channel texture. */
+export function billowTexture(): THREE.Data3DTexture {
+  const S = BILLOW_SIZE;
+  const t = new THREE.Data3DTexture(billowCube(), S, S, S);
+  t.format = THREE.RedFormat;
+  t.type = THREE.UnsignedByteType;
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
+  t.wrapR = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
+  t.unpackAlignment = 1;
   t.colorSpace = THREE.NoColorSpace;
-  t.name = 'sky-slope';
+  t.name = 'sky-billows';
   t.needsUpdate = true;
   return t;
 }
