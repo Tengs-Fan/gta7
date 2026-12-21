@@ -62,7 +62,8 @@ const RULES: readonly Rule[] = [
     id: 'wanted',
     text: 'Break line of sight and leave the search area, or drive into a Spray Shack (S on the radar).',
     duration: 8,
-    when: (_sim, me) => me.wanted.level > 0 && !me.down,
+    // Not while a mission pins the stars (WantedSystem.floor): neither way loses them then.
+    when: (_sim, me) => me.wanted.level > 0 && me.wanted.floor === 0 && !me.down,
   },
   {
     id: 'weapon',
