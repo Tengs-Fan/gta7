@@ -206,8 +206,6 @@ const TAILED_DIST = 60;
 const BUYER_SEES = 55;
 /** ...pulled up at the kerb or on foot: under this speed (m/s), not driving past. */
 const BUYER_SLOW = 6;
-/** On foot after the pickup this long (s), he gets a tail anyway: sent after him from out of view. */
-const TAIL_ON_FOOT = 12;
 
 /** The point `back` m behind `s` along `lane`, back through the lanes that lead straight on into it (null if none). */
 function laneBehind(sim: Sim, lane: Lane, s: number, back: number): { lane: Lane; s: number } | null {
@@ -235,7 +233,8 @@ function sendTail(m: MissionCtx): Vehicle | null {
     if (!at) continue;
     const x = at.lane.sx + at.lane.dx * at.s;
     const z = at.lane.sz + at.lane.dz * at.s;
-    if (!sim.traffic.isClear(x, z, 9) || !sim.world.lineOfSight(x, v.pos.y + 1.2, z, v.pos.x, v.pos.y + 1.2, v.pos.z)) continue;
+    // Never out of the air in front of a player who looks back.
+    if (sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 9) || !sim.world.lineOfSight(x, v.pos.y + 1.2, z, v.pos.x, v.pos.y + 1.2, v.pos.z)) continue;
     // Nothing between it and him: a car queued in the way would hold it back out of the chase before it starts.
     if (sim.vehicles.some((o) => o !== v && !o.removed && pointSegDist(o.pos.x, o.pos.z, x, z, v.pos.x, v.pos.z) < 3.5)) continue;
     const tail = m.spawnDriver('muscle', at.lane, at.s, 'gang', 'chase');
@@ -354,13 +353,13 @@ const delivery: MissionDef = {
     m.unwatch(collectGuide);
     m.unmark(mk);
     m.setTimer('DELIVERY', deliveryTime(sim, pick, drop), 'The buyer walked.');
-    // The Tiburones saw the pickup: a car comes after the package, on his road behind him once he drives off. The
-    // buyer won't deal with it in tow.
+    // The Tiburones saw the pickup: a car comes after the package, on his road behind him once he drives off (a player
+    // who runs the 200 m has none: a car sent after a man on foot can only run him down). The buyer won't deal with it
+    // in tow.
     let tail: Vehicle | null = null;
     let crew: Character | null = null;
     let marks = -1;
     let drive = -1;
-    let afoot = 0;
     const tailed = () => chasing(tail, crew) && sim.distToPlayer(tail!.pos.x, tail!.pos.z) < TAILED_DIST;
     const deliver = 'Deliver the package to Hillcrest';
     const handIn = 'Hand the package to the buyer';
@@ -370,14 +369,11 @@ const delivery: MissionDef = {
     let clear = 0;
     const lose = m.watch((dt) => {
       if (!tail) {
-        const v = sim.player.vehicle;
-        afoot = v ? 0 : afoot + dt;
-        if (v && v.speed > 8) tail = sendTail(m);
-        else if (afoot > TAIL_ON_FOOT) tail = sendChaser(m, 'muscle', 80, 140);
+        if ((sim.player.vehicle?.speed ?? 0) > 8) tail = sendTail(m);
         if (tail) {
           crew = tail.driver;
           marks = markChasers(m, [tail]);
-          if (sim.player.vehicle) drive = driveTail(m, tail);
+          drive = driveTail(m, tail);
         }
       }
       const near = tailed();
