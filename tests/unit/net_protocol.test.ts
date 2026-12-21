@@ -37,7 +37,7 @@ function character(id: number): CharacterUpdate {
   return {
     id,
     motion: { x: MAXPOS, y: 0, z: -0.01, vx: -3.3, vy: -59.5, vz: 7.4, heading: 6.28, speed: Math.hypot(-3.3, 7.4), animPhase: 3.14, onGround: false },
-    status: { state: 'swimming', vehicle: 0, seat: 3, health: 99.5, armor: 37.25, cower: true, sit: 51 / 255 },
+    status: { state: 'swimming', vehicle: 0, seat: 3, health: 99.5, armor: 37.25, cower: true, sit: 51 / 255, phoning: true },
     combat: { weapon: 'rocket', reloadWeapon: null, aiming: true, aimZoom: false, aimPitch: -1.2, aimYaw: 0.3, punchTimer: 0.38, shotTimer: 65.535, reloadTimer: 0, meleeCombo: 2 },
     rare: { role: 'swat', appearance: { skin: 0xf1c27d, shirt: 0, pants: 0x1a1a1a, hair: 0xffffff, hat: 0, height: 1.0625, build: 0.88 }, maxHealth: 150 },
   };
@@ -49,7 +49,7 @@ function snapshot(over: Partial<SnapshotMsg> = {}): SnapshotMsg {
   return {
     type: 'snapshot', tick: 0xffffffff, ackSeq: 0, time: 1234.5678, full: true,
     clock: { day: 65535, hours: 23.999, rate: 1 / 60 },
-    hud: { wanted: 5, searching: true, money: 999_999_999, clip: 30, ammo: 9999, down: 'busted', locked: true },
+    hud: { wanted: 5, searching: true, money: 999_999_999, clip: 30, ammo: 9999, down: 'busted', locked: true, starCause: 2 },
     job: { kind: 'taxi', status: 'FARE 3 · $120 · 0:42', objectives: [
       { x: -83886, z: 83886, label: 'Pick up the fare', color: 0x55ccff, radius: 4, vehicle: 0, character: 4_294_967_295 },
       { x: 12.34, z: -5.67, label: 'Zoë 🚗 東京', color: 0xffffffff, radius: 0, vehicle: 7, character: 0 },
@@ -91,8 +91,8 @@ const SAMPLES: { [K in MessageType]: Array<MessageOf<K>> } = {
   ],
   snapshot: [
     snapshot(),
-    snapshot({ full: false, roster: null, weather: null, signalHolds: null, brokenProps: [], vehicles: [], characters: [], projectiles: [], helis: [], pickups: [], removed: [], time: 0, tick: 0, clock: { day: 0, hours: 0, rate: 0 }, hud: { wanted: 0, searching: false, money: 0, clip: 0, ammo: 0, down: null, locked: false }, job: null }),
-    snapshot({ hud: { wanted: 1, searching: false, money: 5, clip: 0, ammo: 0, down: 'wasted', locked: false } }),
+    snapshot({ full: false, roster: null, weather: null, signalHolds: null, brokenProps: [], vehicles: [], characters: [], projectiles: [], helis: [], pickups: [], removed: [], time: 0, tick: 0, clock: { day: 0, hours: 0, rate: 0 }, hud: { wanted: 0, searching: false, money: 0, clip: 0, ammo: 0, down: null, locked: false, starCause: 0 }, job: null }),
+    snapshot({ hud: { wanted: 1, searching: false, money: 5, clip: 0, ammo: 0, down: 'wasted', locked: false, starCause: 3 } }),
     // A full entity list: hundreds of vehicles and characters in one snapshot.
     snapshot({ vehicles: Array.from({ length: 300 }, (_, i) => vehicle(1000 + i, i % 2 ? 1 : -1)), characters: Array.from({ length: 300 }, (_, i) => character(5000 + i)) }),
   ],

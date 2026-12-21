@@ -77,6 +77,8 @@ export interface PedBrain {
   spotX: number;
   spotZ: number;
   spotYaw: number;
+  /** Hurrying over a crossing to be off it before its traffic's green (PedSystem.pace), until the far side. */
+  hurry: boolean;
 }
 
 export function makeBrain(mode: PedMode): PedBrain {
@@ -119,5 +121,6 @@ export function makeBrain(mode: PedMode): PedBrain {
     spotX: 0,
     spotZ: 0,
     spotYaw: 0,
+    hurry: false,
   };
 }

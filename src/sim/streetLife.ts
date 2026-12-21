@@ -2,7 +2,8 @@
 // shop windows (PedSystem hands them over to it; waiting at a crossing stays in peds.ts).
 //
 // Nothing here draws from the simulation's random stream: who stops, where and for how long comes from a hash of
-// his id, the place and the time, so the stream runs as it did wherever nobody stops (the seated people it spawns take
+// his id, the place and the time, so the stream runs as it did wherever nobody stops (the seated people it puts on the
+// benches as the streets fill round an arriving player take
 // their looks from a generator of its own). Nothing starts while a clock runs (TrafficSystem.onTheClock), and the
 // people in one finish it and walk on as one starts: the street runs, the fares and the timed missions are tuned on
 // pavements of people who only walk.
@@ -150,8 +151,7 @@ const SIT_LONG = 60;
 const BENCH_NEAR = 3;
 /** Rain heavier than this sends people from the benches and keeps them off. */
 const RAIN = 0.2;
-/** The seated people streamed in at benches out of view, between these distances (m) from a player. */
-const SEAT_SPAWN_NEAR = 25;
+/** The seated people put on the benches as the streets fill round an arriving player: out to this far (m) from him. */
 const SEAT_SPAWN_FAR = 95;
 
 /** Standing together: how long (s), and how near (m) the others must be to the one who stops. */
@@ -212,9 +212,9 @@ export class StreetLife {
   private readonly windowsByEdge = new Map<number, WindowSpot[]>();
   private readonly groups = new Map<number, Group>();
   private nextGroup = 1;
-  /** Looks and pockets of the seated people streamed in at benches (not the simulation's stream: see the top). */
+  /** Looks and pockets of the seated people put on the benches (not the simulation's stream: see the top). */
   private readonly rng: Rng;
-  /** Where the next look for a bench to stream someone in at starts, so no bench is always first. */
+  /** Where the next look for a bench to seat someone on starts, so no bench is always first. */
   private turn = 0;
 
   constructor(private readonly sim: Sim) {
@@ -611,11 +611,13 @@ export class StreetLife {
   }
 
   /**
-   * Streams one seated person in at a bench that wants one, `near` to SEAT_SPAWN_FAR m from a player and out of every
-   * player's view (in it too while the streets fill as he arrives, `inView`): the parks' and squares' benches are tens
-   * of metres from any walk, and nobody would walk in to sit on them. True if it did.
+   * Seats one person on a bench that wants one, `near` to SEAT_SPAWN_FAR m from a player, in his view or (`inView`
+   * false) out of every player's: as the streets fill round a player arriving (PedSystem.populate), the city going about
+   * its day. (Streamed in like this all along, they took the place of walkers as the streets filled before a street
+   * run's clock started, and twice as many of its laps through traffic on the coastline crawled for a second or more:
+   * 7 in 24 against main's 3; nobody streams in seated now.) True if it did.
    */
-  spawnSeated(near = SEAT_SPAWN_NEAR, inView = false): boolean {
+  spawnSeated(near: number, inView: boolean): boolean {
     const sim = this.sim;
     if (sim.traffic.onTheClock || this.raining || this.benches.length === 0) return false;
     const n = this.benches.length;

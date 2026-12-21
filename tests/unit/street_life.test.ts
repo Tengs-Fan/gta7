@@ -181,6 +181,30 @@ describe('sitting on a bench', () => {
     expect(Math.hypot(c!.pos.x - seat.x, c!.pos.z - seat.z)).toBeGreaterThan(1.5);
   });
 
+  it('a passer-by walks in across the grass to a bench in the middle of a park, sits and walks back out', () => {
+    const sim = makeSim({ world: world(), ambient: false, police: false, startHour: 12 });
+    const L = life(sim);
+    L.want = () => 2;
+    const bench = L.benches.find((b) => Math.hypot(seatAt(b, 0, 1).x - b.leaveX, seatAt(b, 0, 1).z - b.leaveZ) > 20)!;
+    expect(bench, 'a bench far from the walk').toBeDefined();
+    const p = sim.player;
+    p.pos.x = bench.leaveX + 15;
+    p.pos.z = bench.leaveZ + 15;
+    let c: Character | null = null;
+    for (let k = 0; k < 60 && !c; k++) {
+      const w = walker(sim, bench.edgeA, bench.edgeB);
+      if (sim.peds.life.choose(w, w.brain!) && w.brain!.mode === 'sit') c = w;
+      else sim.removeCharacter(w);
+    }
+    expect(c).not.toBeNull();
+    for (let t = 0; t < 120 && c!.sit < 1; t += DT) sim.update(DT, input());
+    expect(c!.sit).toBe(1);
+    c!.brain!.modeTimer = 0.5;
+    for (let t = 0; t < 120 && c!.brain!.mode === 'sit'; t += DT) sim.update(DT, input());
+    expect(c!.brain!.mode).toBe('wander');
+    expect(Math.hypot(c!.pos.x - bench.leaveX, c!.pos.z - bench.leaveZ)).toBeLessThan(1.5);
+  });
+
   it('a second sits beside the first, never on the same seat, and someone shoving past does not move them', () => {
     const { sim, bench } = benchScene();
     const a = seated(sim, bench);
@@ -323,7 +347,7 @@ describe('sitting on a bench', () => {
     expect(remote.sit).toBe(0.5);
   });
 
-  it('streams seated people in at benches out of view, as the hour and the district have them', () => {
+  it('as the streets fill round an arriving player some are already sat on the benches, the parks\' among them, as the hour and the district have them', () => {
     const sim = makeSim({ world: world(), ambient: true, police: false, startHour: 12, seed: 5 });
     const L = life(sim);
     // Round Azura Park's fountain at noon: its benches are 28 m from any walk.
@@ -332,7 +356,6 @@ describe('sitting on a bench', () => {
     p.pos.z = 75;
     p.pos.y = sim.world.groundHeight(214, 75);
     sim.populate();
-    step(sim, 60);
     const park = L.benches.filter((b) => Math.hypot(b.x - 214, b.z - 44) < 12);
     const sat = park.reduce((n, b) => n + b.seats.filter((s) => s && s.sit > 0).length, 0);
     console.log(`[park] ${sat} seated on ${park.length} benches round the fountain at noon`);

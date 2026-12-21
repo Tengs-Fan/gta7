@@ -17,12 +17,12 @@ import { StreetLife } from './streetLife';
 import { vehicleObb } from './vehiclePhysics';
 
 const contact = makeContact();
+const obb = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
 
 /** A hash of a few integers as a fraction in [0, 1). */
 function hash01(...xs: number[]): number {
   return (hashInts(...xs) >>> 0) / 4294967296;
 }
-const obb = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
 
 /**
  * Should a cowering ped put his hands up: the player is aiming a gun at him. Otherwise he crouches with his hands over
@@ -263,11 +263,6 @@ export class PedSystem {
     this.onTheClock = clock;
     this.life.sweep();
     let spawned = 0;
-    // A bench out of view that wants someone on it comes first.
-    if (count < this.targetCount && this.life.spawnSeated()) {
-      spawned++;
-      count++;
-    }
     while (count < this.targetCount && spawned < 4) {
       if (!this.trySpawn(me)) break;
       spawned++;
@@ -307,7 +302,6 @@ export class PedSystem {
     }
     let total = counts.reduce((x, y) => x + y, 0);
     this.life.sweep();
-    if (total < cap && this.life.spawnSeated()) total++;
     groups.forEach((g, gi) => {
       let count = counts[gi]!;
       let spawned = 0;
@@ -732,6 +726,7 @@ export class PedSystem {
     const d = this.steer(c, t.x, t.z, this.pace(c, b), dt);
     this.unstick(c, b, dt);
     if (d < 0.8) {
+      b.hurry = false;
       const node = walk.nodes[b.toNode]!;
       const options = node.edges.filter((e) => e.to !== b.fromNode);
       const pool = options.length > 0 ? options : node.edges;
@@ -845,15 +840,18 @@ export class PedSystem {
   private pace(c: Character, b: PedBrain): number {
     const sim = this.sim;
     const walkPace = 1.45 * b.speedMul;
-    if (sim.traffic.onTheClock) return walkPace;
+    // (One already hurrying over when a clock starts finishes his crossing as he began it, not slowed to a walk on the
+    // road: b.hurry until the far side.)
+    if (sim.traffic.onTheClock && !b.hurry) return walkPace;
     const e = sim.world.walk.edge(b.fromNode, b.toNode);
     if (!e || !e.crosswalk || !sim.roads.nodes[e.roadNode]?.signal) return walkPace;
     const roads = sim.roads;
     const left = roads.signalState(e.roadNode, e.axis!, sim.time) === 'red' ? roads.signalTimeLeft(e.roadNode, e.axis!, sim.time) : 0;
-    if (left === null) return walkPace;
     const to = sim.world.walk.nodes[b.toNode]!;
     const rest = Math.hypot(to.x - c.pos.x, to.z - c.pos.z);
-    if (rest / walkPace <= left - 1.5) return walkPace;
+    if (left === null) return b.hurry ? JOG : walkPace;
+    if (rest / walkPace <= left - 1.5 && !b.hurry) return walkPace;
+    b.hurry = true;
     return clamp(rest / Math.max(0.8, left - 1.5), walkPace, JOG);
   }
 
