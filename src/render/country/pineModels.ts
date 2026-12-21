@@ -25,6 +25,15 @@ const TRUNK_R = [0.24, 0.06] as const;
 /** Dead branches on the trunk under the lowest skirt (shown on the older trees). */
 const DEAD = 4;
 
+/**
+ * The breadth of a young tree and of an old one, of the model's. No broader than 1.08, so a young one's boughs at the
+ * camera's height stay within the reach of its dissolve (occluderFade.ts PINE_REACH and OCCLUDER_CAPSULE_FULL, 2 m).
+ */
+const WIDE_YOUNG = 1.08;
+const WIDE_OLD = 0.84;
+/** The most a tree leans off upright (m a metre of height, along x and along z). */
+const LEAN = 0.025;
+
 /** The parts of the model, in aPine.x: what the vertex shader does to each. */
 const TRUNK = 0;
 const NEEDLES = 1;
@@ -161,9 +170,46 @@ export function pineGeometry(): THREE.BufferGeometry {
   g.setAttribute('aPine', new THREE.Float32BufferAttribute(b.pine, 3));
   g.name = 'pine';
   g.userData.parts = ['trunk', ...PINE_TIERS.map(() => 'needles'), 'dead'];
-  g.computeBoundingBox();
-  g.computeBoundingSphere();
+  boundShapes(g);
   return g;
+}
+
+/**
+ * The geometry's box and sphere over every tree the shader draws from it (PINE_SHAPE: any age, droop, lean and turn of
+ * its skirts), not over the model: an old pine's spire stands 1.6 m over the model's, and a batch of one bounded on the
+ * model lost its tip at the screen's edge. Both lie on the trunk's axis, so an instance's turn does not move them.
+ */
+function boundShapes(g: THREE.BufferGeometry): void {
+  const pos = g.getAttribute('position');
+  const pine = g.getAttribute('aPine');
+  const pts: Array<readonly [number, number]> = [];
+  for (let step = 0; step <= 20; step++) {
+    const age = step / 20;
+    const base = 0.6 + (3.4 - 0.6) * age * age;
+    const tall = 0.82 + (1.14 - 0.82) * age;
+    const wide = WIDE_YOUNG + (WIDE_OLD - WIDE_YOUNG) * age;
+    for (let i = 0; i < pos.count; i++) {
+      const part = pine.getX(i);
+      const out = Math.hypot(pos.getX(i), pos.getZ(i));
+      const y0 = pos.getY(i);
+      // The droop runs 0.5 to 1.6 of the model's.
+      for (const droop of [0.5, 1.6]) {
+        let y = y0 * tall;
+        let r = out;
+        if (part === NEEDLES) {
+          y = base + ((y0 - PINE_TIERS[0]!.y) / (PINE_H - PINE_TIERS[0]!.y)) * (PINE_H * tall - base) - pine.getZ(i) * DROOP * (droop - 1);
+          r = out * wide;
+        } else if (part === DEAD_PART) y = base * (0.25 + 0.7 * y0);
+        pts.push([r + LEAN * Math.SQRT2 * Math.abs(y), y]);
+      }
+    }
+  }
+  const reach = Math.max(...pts.map(([r]) => r));
+  const minY = Math.min(...pts.map(([, y]) => y));
+  const maxY = Math.max(...pts.map(([, y]) => y));
+  const mid = (minY + maxY) / 2;
+  g.boundingBox = new THREE.Box3(new THREE.Vector3(-reach, minY, -reach), new THREE.Vector3(reach, maxY, reach));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, mid, 0), Math.max(...pts.map(([r, y]) => Math.hypot(r, y - mid))));
 }
 
 let pineTex: THREE.Texture | null = null;
@@ -240,7 +286,15 @@ const PINE_VERTEX = /* glsl */ `
 attribute vec3 aPine;
 attribute vec2 aPineUv;
 varying vec2 vPineUv;
-float pineHash( vec2 p, float k ) { return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) + k * 7.31 ) * 43758.5453 ); }
+// An integer hash of the place's own bits: exact on every GPU, so pineHash below is its twin. (A sine of a place two
+// kilometres out keeps none of its fraction in float32.)
+float pineHash( vec2 p, float k ) {
+  uvec2 q = floatBitsToUint( p );
+  uint h = ( q.x * 0x9e3779b1u ) ^ ( q.y * 0x85ebca77u ) ^ ( uint( k + 0.5 ) * 0xc2b2ae3du );
+  h = ( h ^ ( h >> 16 ) ) * 0x7feb352du;
+  h = ( h ^ ( h >> 15 ) ) * 0x846ca68bu;
+  return float( ( h ^ ( h >> 16 ) ) >> 8 ) / 16777216.0;
+}
 struct PineShape { float base; float tall; float wide; float droop; vec2 lean; float dead; };
 PineShape pineShape() {
   vec2 at = vec2( 0.0 );
@@ -252,9 +306,9 @@ PineShape pineShape() {
   // Young: the crown down to 0.6 m, short and broad. Old: a bare trunk to 3.4 m, taller and narrower, dead branches under it.
   s.base = mix( 0.6, 3.4, age * age );
   s.tall = mix( 0.82, 1.14, age );
-  s.wide = mix( 1.16, 0.84, age );
+  s.wide = mix( ${WIDE_YOUNG.toFixed(2)}, ${WIDE_OLD.toFixed(2)}, age );
   s.droop = mix( 0.5, 1.6, pineHash( at, 2.0 ) );
-  s.lean = ( vec2( pineHash( at, 3.0 ), pineHash( at, 4.0 ) ) - 0.5 ) * 0.05;
+  s.lean = ( vec2( pineHash( at, 3.0 ), pineHash( at, 4.0 ) ) - 0.5 ) * ${(2 * LEAN).toFixed(3)};
   s.dead = step( 0.45, age );
   return s;
 }
@@ -267,10 +321,17 @@ float pineSkirtTurn() {
   return aPine.x > 0.5 && aPine.x < 1.5 ? pineHash( at, 5.0 + aPine.y * 6.0 ) * 6.2832 : 0.0;
 }`;
 
-/** The JavaScript twin of the shader's pineHash (to float precision): the tree at (x, z)'s draw `k` (1: its age). */
+const HASH_F = new Float32Array(2);
+const HASH_U = new Uint32Array(HASH_F.buffer);
+
+/** The shader's pineHash, bit for bit: the draw `k` (1: its age) of the tree whose instance stands at (x, z) in float32. */
 export function pineHash(x: number, z: number, k: number): number {
-  const v = Math.sin(x * 12.9898 + z * 78.233 + k * 7.31) * 43758.5453;
-  return v - Math.floor(v);
+  HASH_F[0] = x;
+  HASH_F[1] = z;
+  let h = (Math.imul(HASH_U[0]!, 0x9e3779b1) ^ Math.imul(HASH_U[1]!, 0x85ebca77) ^ Math.imul(k, 0xc2b2ae3d)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 8) / 16777216;
 }
 
 /** A tree's age (0 young to 1 old) and so where its crown starts over its foot (m, at scale 1), as the shader has them. */
@@ -292,9 +353,8 @@ const PINE_SHAPE = /* glsl */ `
     // Through the crown from its lowest hem (0) to the spire (1), stretched from the tree's own base to its own top.
     float t = ( transformed.y - ${CROWN0} ) / ( ${PINE_H_GLSL} - ${CROWN0} );
     float y = ps.base + t * ( top - ps.base );
-    // Broader low down on a young tree, narrower on an old one; the boughs' tips droop as much as this tree's do.
-    float w = ps.wide * mix( 1.0, 1.0 + ( 1.0 - t ) * 0.15, step( ps.base, 1.2 ) );
-    transformed = pineTurn( vec3( transformed.x * w, y - aPine.z * ${DROOP.toFixed(2)} * ( ps.droop - 1.0 ), transformed.z * w ), pineSkirtTurn() );
+    // Broader on a young tree, narrower on an old one; the boughs' tips droop as much as this tree's do.
+    transformed = pineTurn( vec3( transformed.x * ps.wide, y - aPine.z * ${DROOP.toFixed(2)} * ( ps.droop - 1.0 ), transformed.z * ps.wide ), pineSkirtTurn() );
   } else {
     // Dead branches under the crown on an old tree; on the others folded into the trunk, where they draw nothing.
     transformed.y = ps.base * ( 0.25 + 0.7 * transformed.y );
