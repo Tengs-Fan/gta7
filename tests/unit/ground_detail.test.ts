@@ -6,10 +6,11 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
-import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen , wallBack } from '../../src/render/city/groundDetail';
+import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen , wallBack , WRACK , wrackWeed } from '../../src/render/city/groundDetail';
 import { DRAIN_HALF_LONG, DRAIN_HALF_SHORT, drainsOf, gratedTrees, TREE_GRATE_HALF } from '../../src/render/city/roads';
 import { decodeKerb, PIT_REACH, PIT_TEXEL, pitMapData } from '../../src/render/city/surfaces';
 import { lawnPathCorners } from '../../src/render/city/ground';
+import { CLOUD_NOISE_SIZE, cloudNoiseData } from '../../src/render/textures';
 import { CountryView } from '../../src/render/country';
 import { CROSSWALK_W, LANE_W } from '../../src/world/constants';
 import { world } from './helpers';
@@ -381,5 +382,38 @@ describe('worn corners', () => {
     expect(bare).toBeGreaterThan(0);
     expect(lawnPathCorners({ minX: 0, minZ: 0, maxX: 20, maxZ: 20 }, [{ kind: 'plaza', rect: { minX: 20.5, minZ: -5, maxX: 25, maxZ: 3 } }])).toEqual([0, 1, 0, 0]);
     expect(atTier(true, () => compiled(mat('ground-grass')).fragmentShader)).toContain('path * worn');
+  });
+});
+
+describe('patterns that must not repeat along a line', () => {
+  const data = cloudNoiseData();
+  const noise = (u: number, v: number): number => {
+    const S = CLOUD_NOISE_SIZE;
+    const tx = u * S - 0.5;
+    const ty = v * S - 0.5;
+    const x0 = Math.floor(tx);
+    const y0 = Math.floor(ty);
+    const fx = tx - x0;
+    const fy = ty - y0;
+    const at = (i: number, j: number) => data[(((j % S) + S) % S) * S + (((i % S) + S) % S)]! / 255;
+    return (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+  };
+  /** The mean difference between a pattern and itself \`lag\` m along z, over lines 200 m long. */
+  const differs = (f: (x: number, z: number) => number, lag: number): number => {
+    let sum = 0;
+    let n = 0;
+    for (let x = 0; x < 8; x++) {
+      for (let z = 0; z < 200; z += 0.13) {
+        sum += Math.abs(f(400 + x * 0.3, z) - f(400 + x * 0.3, z + lag));
+        n++;
+      }
+    }
+    return sum / n;
+  };
+
+  it('the wrack along the shore', () => {
+    const f = (x: number, z: number) => wrackWeed(noise, x, z);
+    expect(differs(f, 1 / WRACK.scale)).toBeGreaterThan(0.6 * differs(f, 0.9));
+    expect(atTier(true, () => compiled(mat('beach')).fragmentShader)).not.toContain('gN( gp * 0.6 + 0.47 )');
   });
 });

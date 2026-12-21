@@ -536,6 +536,22 @@ ${city ? /* glsl */ `
   }`;
 }
 
+/**
+ * The wrack's noise: turned off the shore's axis (the tile repeats every 1 / scale m, which along the shore drew the
+ * same weed every 1.67 m) and thinned in stretches by a second, 21 m one.
+ */
+export const WRACK = { scale: 0.6, cos: 0.798, sin: 0.602, thin: 0.047 } as const;
+/** CPU mirror of the wrack line's weed at (x, z), given the noise tile's sampler. */
+export function wrackWeed(noise: (u: number, v: number) => number, x: number, z: number): number {
+  const s = (e0: number, e1: number, v: number) => {
+    const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
+  };
+  const u = (WRACK.cos * x - WRACK.sin * z) * WRACK.scale + 0.47;
+  const v = (WRACK.sin * x + WRACK.cos * z) * WRACK.scale + 0.47;
+  return s(0.55, 0.68, noise(u, v)) * s(0.3, 0.5, noise(x * WRACK.thin + 0.19, z * WRACK.thin + 0.19));
+}
+
 /** The city's beach (uGroundBeach: minX, minZ, maxX, maxZ): trodden and tracked within this far (m) of its inland edge. */
 export const BEACH_TRODDEN = 16;
 /** Footprint trails from the promenade to the water: one per TRAIL_CELL m of shore at most; a stride is TRAIL_STRIDE m. */
@@ -556,9 +572,9 @@ export const SAND_HIGH_GLSL = /* glsl */ `
     float peb = step( p0, 0.07 ) * ( 1.0 - gWetSand ) * gBand( length( gp - ppos ), 2.0 * pr, gpx ) * min( 2.0 * pr / gpx, 1.0 );
     vec3 pCol = fract( p0 * 29.3 ) > 0.4 ? vec3( 1.25, 1.2, 1.1 ) : vec3( 0.55, 0.5, 0.46 );
     diffuseColor.rgb *= mix( vec3( 1.0 ), pCol, peb );
-    float wn = gN( gp * 0.6 + 0.47 );
+    float wn = gN( mat2( ${n(WRACK.cos)}, ${n(WRACK.sin)}, ${n(-WRACK.sin)}, ${n(WRACK.cos)} ) * gp * ${n(WRACK.scale)} + 0.47 );
     float tide = 1.0 - smoothstep( 0.0, 0.45, abs( inland - edge - 1.2 + 1.4 * ( edgeN - 0.5 ) ) );
-    float wrack = tide * smoothstep( 0.55, 0.68, wn );
+    float wrack = tide * smoothstep( 0.55, 0.68, wn ) * smoothstep( 0.3, 0.5, gN( gp * ${n(WRACK.thin)} + 0.19 ) );
     diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.42, 0.38, 0.3 ), wrack * 0.85 );
     float onBeach = step( uGroundBeach.x, gp.x ) * step( gp.x, uGroundBeach.z ) * step( uGroundBeach.y, gp.y ) * step( gp.y, uGroundBeach.w );
     // The promenade is the beach's west edge (uGroundBeach.x), the sea to the east.
