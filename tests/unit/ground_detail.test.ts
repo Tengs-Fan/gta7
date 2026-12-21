@@ -6,9 +6,9 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
-import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen } from '../../src/render/city/groundDetail';
+import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen , wallBack } from '../../src/render/city/groundDetail';
 import { DRAIN_HALF_LONG, DRAIN_HALF_SHORT, drainsOf, gratedTrees, TREE_GRATE_HALF } from '../../src/render/city/roads';
-import { PIT_REACH, PIT_TEXEL, pitMapData } from '../../src/render/city/surfaces';
+import { decodeKerb, PIT_REACH, PIT_TEXEL, pitMapData } from '../../src/render/city/surfaces';
 import { CountryView } from '../../src/render/country';
 import { CROSSWALK_W, LANE_W } from '../../src/world/constants';
 import { world } from './helpers';
@@ -320,5 +320,42 @@ describe('mown stripes', () => {
     // And still hold their contrast seen at a slant.
     expect(Math.abs(stripeSheen(0.3))).toBeGreaterThan(0.1);
     expect(atTier(true, () => compiled(mat('ground-grass')).fragmentShader)).not.toContain('sign( view )');
+  });
+});
+
+describe('the dark strip along a wall', () => {
+  it("lies on the blocks' rings, not down the quays nor along the city's outer ring", () => {
+    const geo = mesh('sidewalks').geometry;
+    const pos = geo.getAttribute('position');
+    const a = geo.getAttribute('aGround');
+    const b = W.layout.bounds;
+    let blocks = 0;
+    let quays = 0;
+    let ring = 0;
+    for (let i = 0; i < pos.count; i += 4) {
+      const { pad, kerb } = decodeKerb([a.getX(i), a.getY(i), a.getZ(i), a.getW(i)]);
+      if (pad) continue;
+      let x = 0;
+      let z = 0;
+      for (let j = i; j < i + 4; j++) {
+        x += pos.getX(j) / 4;
+        z += pos.getZ(j) / 4;
+      }
+      const got = wallBack(kerb, x, z);
+      if (W.layout.blocks.some((k) => x > k.rect.minX && x < k.rect.maxX && z > k.rect.minZ && z < k.rect.maxZ)) {
+        blocks++;
+        expect(got).toBe(true);
+      } else if (kerb.some((v) => Math.abs(v) > 5000)) {
+        quays++;
+        expect(got).toBe(false);
+      } else if (x < b.cityMinX || x > b.cityMaxX || z < b.cityMinZ || z > b.cityMaxZ) {
+        ring++;
+        expect(got).toBe(false);
+      }
+    }
+    expect(blocks).toBeGreaterThan(100);
+    expect(quays).toBeGreaterThan(4);
+    expect(ring).toBeGreaterThan(4);
+    expect(atTier(true, () => compiled(mat('sidewalks')).fragmentShader)).toContain('pad ? 0.0 : walled');
   });
 });

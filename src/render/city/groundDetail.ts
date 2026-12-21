@@ -408,6 +408,16 @@ vec3 gStreetWear( vec2 p, float px, float nz, float more ) {
   return mix( vec3( 1.0 ), sCol, stain ) * ( 1.0 - 0.6 * gum );
 }`;
 
+/** A kerb side further out than this (m) is none: a quay's side that meets no road (ground.quayKerb). */
+export const NO_WALL_PAST = 5000;
+/**
+ * CPU mirror of where paving at (x, z) with the kerb rectangle \`k\` may have a wall at its back: a block's ring, inside
+ * its rectangle. A quay strip runs back to the water and the city's outer ring (outside its rectangle) to the promenade.
+ */
+export function wallBack(k: readonly [number, number, number, number], x: number, z: number): boolean {
+  return Math.min(x - k[0], k[2] - x, z - k[1], k[3] - z) >= 0 && Math.max(...k.map(Math.abs)) <= NO_WALL_PAST;
+}
+
 /**
  * High, inside the sidewalk's block (after the flags, kerbstones and grime): gum (more within 1.5 m of the kerb, where
  * people wait to cross), stains, a crack across about one flag in eleven, the paving darker along the wall at a block's
@@ -422,7 +432,9 @@ export const KERB_HIGH_GLSL = /* glsl */ `
     vec2 cdir = vec2( cos( ang ), sin( ang ) );
     vec2 cq = gp - flag - 0.5 - ( gH( vec3( flag, 33.0 ) ) - 0.5 ) * vec2( - cdir.y, cdir.x ) * 0.5;
     float fcrack = step( c0, 0.09 ) * ( 1.0 - stone ) * gBand( dot( cq, vec2( - cdir.y, cdir.x ) ) + 0.015 * ( wn - 0.5 ), 0.005, gpx );
-    float wall = ( pad ? 0.0 : 1.0 ) * smoothstep( ${n(SIDEWALK_W - 0.6)} - 0.25 * nk, ${n(SIDEWALK_W - 0.02)}, d ) * step( d, ${n(SIDEWALK_W + 0.05)} );
+    // Only a block's ring has a wall behind it (wallBack).
+    float walled = step( 0.0, min( min( lo2.x, hi2.x ), min( lo2.y, hi2.y ) ) ) * step( max( max( abs( kr.x ), abs( kr.y ) ), max( abs( kr.z ), abs( kr.w ) ) ), ${n(NO_WALL_PAST)} );
+    float wall = ( pad ? 0.0 : walled ) * smoothstep( ${n(SIDEWALK_W - 0.6)} - 0.25 * nk, ${n(SIDEWALK_W - 0.02)}, d ) * step( d, ${n(SIDEWALK_W + 0.05)} );
     // Soil and leaves round a tree's grate (the pit map), broken up by the noise.
     float pit = texture2D( uGroundPits, ( gp - uGroundPitRect.xy ) * uGroundPitRect.zw ).r;
     float stainP = smoothstep( 0.3, 0.85, pit + 0.35 * ( wn - 0.5 ) );
