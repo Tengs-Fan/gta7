@@ -263,7 +263,7 @@ describe('tier table', () => {
     expect(QUALITY.high.vehicleDistance).toBe(Infinity);
     expect(QUALITY.medium).toMatchObject({ dprCap: 1, renderScale: 0.85, shadows: true, shadowSize: 1024, bloom: true, pointLights: 'few', headlight: true, trafficDensity: 0.8, pedDensity: 0.7 });
     expect(QUALITY.medium).toMatchObject({ aa: 'msaa', grade: true });
-    expect(QUALITY.low).toMatchObject({ dprCap: 1, renderScale: 0.67, msaa: false, aa: 'fxaa', grade: true, shadows: false, bloom: false, pointLights: 'none', headlight: false, trafficDensity: 0.65, pedDensity: 0.55 });
+    expect(QUALITY.low).toMatchObject({ dprCap: 1, renderScale: 0.75, msaa: false, aa: 'fxaa', grade: true, shadows: false, bloom: false, pointLights: 'none', headlight: false, trafficDensity: 0.65, pedDensity: 0.55 });
     // The pixel ratio is dprCap x renderScale on any display at or above the cap.
     for (const q of QUALITY_TIERS) {
       expect(pixelRatioFor(q, 3)).toBeCloseTo(QUALITY[q].dprCap * QUALITY[q].renderScale, 6);
@@ -555,8 +555,8 @@ describe('GameRenderer quality tiers', () => {
     r.setQuality('medium');
     expect(f.pixelRatio).toBeCloseTo(0.85, 6);
     r.setQuality('low');
-    expect(f.pixelRatio).toBeCloseTo(0.67, 6);
-    expect(r.pixelRatio).toBeCloseTo(0.67, 6);
+    expect(f.pixelRatio).toBeCloseTo(0.75, 6);
+    expect(r.pixelRatio).toBeCloseTo(0.75, 6);
     // Dragged to a 1x monitor.
     win.devicePixelRatio = 1;
     r.setQuality('high');

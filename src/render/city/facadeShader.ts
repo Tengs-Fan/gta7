@@ -138,6 +138,7 @@ uniform float uGlassScale;
 uniform float uParallax;
 uniform float uOccupancy;
 uniform float uTime;
+uniform float uRain;
 uniform float uStyleOcc;
 uniform float uFloorShare;
 uniform float uLate;
@@ -495,7 +496,27 @@ vec3 fCloth = vec3(0.0);
     fNW = normalize(mix(fNW, normalize(mix(sN, nN, open)), nearK));
     fEm = mix(fEm, eNear, nearK);
   }
+  // A low-frequency finish variation breaks the repeated atlas rows on masonry and office walls without adding a new
+  // texture fetch. It is deliberately broad so it reads as changed panels and weathering instead of pixel noise.
+  float finishTone = nightHash(floor(cc * 0.18) + vec2(31.0, 13.0));
+  vec3 finishShift = mix(vec3(0.94, 0.96, 0.98), vec3(1.035, 1.01, 0.96), finishTone);
+  fAlb *= mix(finishShift, vec3(1.0), cov * 0.65);
+  // A broad view-dependent sky reflection gives curtain walls a real material response. It is kept below the pane tint
+  // so the buildings retain their authored colours instead of becoming mirrors.
+  float glassFacing = 1.0 - abs(dot(N, normalize(cameraPosition - vFWorld)));
+  float glassEdge = pow(clamp(glassFacing, 0.0, 1.0), 3.2) * cov;
+  fAlb += vec3(0.065, 0.14, 0.23) * glassEdge;
+  // Long, soft sky bands keep a curtain wall from reading as a repeated blue bitmap. The highlight follows the
+  // surface normal and view direction, so it travels across the avenue as the camera turns instead of sticking to UVs.
+  vec3 viewDir = normalize(cameraPosition - vFWorld);
+  vec3 skyDir = normalize(vec3(-0.38, 0.78, 0.5));
+  float skyGlint = pow(clamp(dot(reflect(-viewDir, N), skyDir), 0.0, 1.0), 18.0) * cov;
+  fAlb += vec3(0.12, 0.24, 0.38) * skyGlint;
   diffuseColor.rgb *= fAlb;
+  // Rain puts a cool, low-energy reflection on oblique facade planes. The angle term keeps front-lit walls stable while
+  // glass edges and side walls catch the same city-blue sheen as the wet street below.
+  float facadeWetAngle = 1.0 - abs( dot( normalize( vFNormal ), normalize( cameraPosition - vFWorld ) ) );
+  diffuseColor.rgb += vec3( 0.012, 0.022, 0.052 ) * uRain * ( 0.28 + 0.72 * facadeWetAngle );
 }`;
 
 /** The share of windows lit at the busiest of the evening (`occupancy` in buildings.ts, 18:00 to 20:00). */
@@ -688,6 +709,7 @@ export function facadeMaps(style: FacadeStyle): FacadeMaps {
 export interface FacadeMaterialUniforms {
   occupancy: { value: number };
   time: { value: number };
+  rain?: { value: number };
 }
 
 const linear = (hex: number): THREE.Color => new THREE.Color(hex);
@@ -729,10 +751,12 @@ export function createFacadeMaterial(style: FacadeStyle, seed: number, night: Fa
     uWallBase: { value: linear(look.base) },
     uGlassLook: { value: new THREE.Vector4(look.glassRoughness, look.glassMetalness, look.roughness, look.metalness) },
     uGlassAvg: { value: linear(look.glassAlbedo) },
-    uGlassScale: { value: style === 'glassBlue' || style === 'glassTeal' ? 0.55 : 0.75 },
+    // Daylight should reveal the pane tint and reflections instead of turning every upper floor into one dark slab.
+    uGlassScale: { value: style === 'glassBlue' || style === 'glassTeal' ? 0.72 : 0.86 },
     uParallax: bu.parallax,
     uOccupancy: night.occupancy,
     uTime: night.time,
+    uRain: night.rain ?? { value: 0 },
     uStyleOcc: { value: sn.occ },
     uFloorShare: { value: sn.floors },
     uLate: { value: sn.late },
@@ -754,7 +778,7 @@ export function createFacadeMaterial(style: FacadeStyle, seed: number, night: Fa
       .replace('#include <common>', '#include <common>\nflat varying float vSeed;')
       .replace('void main() {', `${FACADE_PARS}\nvoid main() {`)
       .replace('#include <map_fragment>', FACADE_MAIN)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fRough;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(fRough, 0.22, uRain * 0.35);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = fMetal;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(fNW, 0.0)).xyz);')
       .replace('#include <emissivemap_fragment>', FACADE_NIGHT);

@@ -91,6 +91,18 @@ export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number,
     }
   }
 
+  // Office towers get intermediate structural piers, so their broad street walls carry a readable vertical rhythm
+  // instead of looking like one uninterrupted painted plane.
+  if (style === 'office') {
+    const stride = FACADE_CELL[style].w * 2;
+    for (const wl of tierWalls(t)) {
+      const offset = Math.ceil((wl.u + 0.5) / stride) * stride - wl.u;
+      for (let d = offset; d < wl.len - 0.5; d += stride) {
+        wallBox(g, wl, d - 0.1, d + 0.1, 0.01, 0.2, bottom, t.y1 - 0.16, trim);
+      }
+    }
+  }
+
   if (!glass && style !== 'warehouse') return;
   // External mullions on the cell edges, on the same continuous perimeter coordinate as the facade UV so corners
   // align: a fin 0.3 m deep on every bay of the teal curtain walls, whose glass runs floor to floor, so they read as
