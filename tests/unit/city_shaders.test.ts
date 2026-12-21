@@ -1,6 +1,7 @@
 // The city's patched materials compile: the facades, the shop fronts, the trim with its night light, the lamps' halos and
 // pools, and the plain stand-ins the software tier draws them with.
 
+import { readFileSync, readdirSync } from 'node:fs';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { installCanvasStubs } from '../support/canvasStub';
@@ -52,5 +53,18 @@ describe('the city\'s shaders', () => {
     expect(glow.length).toBeGreaterThan(200);
     expect(f).not.toContain('#include <normal_fragment_begin>');
     expect(glow.slice(0, glow.indexOf('#include'))).not.toMatch(/\bnormal\b/);
+  });
+});
+
+describe('the city\'s shader patches', () => {
+  it('name only chunks three\'s own shaders include, since a replace that matches nothing draws nothing and says nothing', () => {
+    const dir = new URL('../../src/render/city/', import.meta.url);
+    const files = [...readdirSync(dir).map((f) => new URL(f, dir)), new URL('../lightSprites.ts', dir)].filter((f) => f.pathname.endsWith('.ts'));
+    const three = Object.values(THREE.ShaderLib).map((s) => s.vertexShader + s.fragmentShader).join('\n');
+    const patched = files.flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/#include <(\w+)>/g)].map((m) => m[1]!));
+    expect(patched.length).toBeGreaterThan(20);
+    // The storefront's own marker, which its High room replaces.
+    const missing = new Set(patched.filter((c) => c !== 'gta7_store_room' && !three.includes(`#include <${c}>`)));
+    expect([...missing]).toEqual([]);
   });
 });
