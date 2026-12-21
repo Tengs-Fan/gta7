@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { FIELD_LIGHT_MAX, fieldLight, GLOW, glowLuminance, HEADLIGHTS, LightSprites, poolFragment, poolHalfWidth, poolShape, POOL_FADE, POOL_LENGTH, POOL_LIGHT, POOL_PAINT, POOL_RANGE, POOL_START, POOL_WIDTH, waterFresnel, type GlowKind, type LampGlow } from '../../src/render/lightSprites';
+import { FIELD_LIGHT_MAX, fieldLight, GLOW, glowLuminance, HEADLIGHTS, LightSprites, poolFragment, poolHalfWidth, poolShape, POOL_FADE, POOL_LENGTH, POOL_LIGHT, POOL_PAINT, POOL_RANGE, POOL_START, POOL_WIDTH, waterFresnel, type GlowKind, type LampGlow, streakSize } from '../../src/render/lightSprites';
 import { LAMP_HEAD, PropsView } from '../../src/render/props';
 import { COUNTRY_FOG_MARGIN } from '../../src/render/quality';
 import { GameRenderer } from '../../src/render/renderer';
@@ -938,5 +938,18 @@ describe('Las Lomas County at night', () => {
     }
     expect(deeper).toBeGreaterThan(2);
     r.dispose();
+  });
+});
+
+describe('a streak\'s size', () => {
+  it('is a few metres under a street lamp or a signal down the road, narrow, and shorter close by', () => {
+    for (const h of [3.2, 6.2]) {
+      const far = streakSize(h, 25);
+      expect(far.length).toBeGreaterThanOrEqual(6);
+      expect(far.length).toBeLessThanOrEqual(8);
+      expect(far.width).toBeGreaterThan(0.3);
+      expect(far.width).toBeLessThan(0.55);
+      expect(streakSize(h, 8).length).toBeLessThan(3);
+    }
   });
 });
