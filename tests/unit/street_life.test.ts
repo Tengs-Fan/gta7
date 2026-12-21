@@ -152,7 +152,10 @@ describe('the bench seat', () => {
     const all = world().layout.props.filter((p) => p.kind === 'bench').length;
     const far = L.benches.filter((b) => Math.hypot(seatAt(b, 0, 1).x - b.leaveX, seatAt(b, 0, 1).z - b.leaveZ) > 3).length;
     console.log(`[benches] ${L.benches.length} of ${all} benches used, ${far} of them in parks and squares, over 3 m from the walk; ${L.windows.length} shop window spots`);
-    expect(L.benches.length).toBeGreaterThan(all * 0.7);
+    // The rest stand along the promenade over the shore road from the nearest walk, and in the county.
+    expect(L.benches.length).toBeGreaterThan(all * 0.8);
+    // The four round the fountain in Azura Park, which stand across the axes, among them.
+    expect(L.benches.filter((b) => Math.hypot(b.x - 214, b.z - 44) < 12).length).toBe(4);
     for (const b of L.benches) {
       for (const seat of [0, 1]) {
         const s = seatAt(b, seat, 1);
@@ -217,6 +220,43 @@ describe('sitting on a bench', () => {
     for (let t = 0; t < 120 && c!.brain!.mode === 'sit'; t += DT) sim.update(DT, input());
     expect(c!.brain!.mode).toBe('wander');
     expect(Math.hypot(c!.pos.x - bench.leaveX, c!.pos.z - bench.leaveZ)).toBeLessThan(1.5);
+  });
+
+  it('on a bench set across the axes he steps in to the seat, sits down where he stands, and steps out clear of it again', () => {
+    const { sim } = benchScene();
+    const L = life(sim);
+    const bench = L.benches.find((b) => Math.hypot(b.x - 219.3, b.z - 49.3) < 1)!;
+    // Its collider is the upright box round it: people on their feet are kept further out than he sits down from.
+    expect(bench.stand).toBeGreaterThan(1.2);
+    const p = sim.player;
+    p.pos.x = bench.x + 20;
+    p.pos.z = bench.z + 5;
+    let c: Character | null = null;
+    for (let k = 0; k < 60 && !c; k++) {
+      const w = walker(sim, bench.edgeA, bench.edgeB);
+      if (sim.peds.life.choose(w, w.brain!) && w.brain!.mode === 'sit') c = w;
+      else sim.removeCharacter(w);
+    }
+    let from: { x: number; z: number } | null = null;
+    let most = 0;
+    let was = { x: c!.pos.x, z: c!.pos.z };
+    const run = (until: () => boolean) => {
+      for (let t = 0; t < 120 && !until(); t += DT) {
+        sim.update(DT, input());
+        most = Math.max(most, Math.hypot(c!.pos.x - was.x, c!.pos.z - was.z));
+        was = { x: c!.pos.x, z: c!.pos.z };
+        if (!from && c!.sit > 0) from = was;
+      }
+      expect(until()).toBe(true);
+    };
+    run(() => c!.sit === 1);
+    expect(Math.hypot(from!.x - c!.pos.x, from!.z - c!.pos.z)).toBeLessThan(0.75);
+    c!.brain!.modeTimer = 0.5;
+    run(() => c!.brain!.mode === 'wander');
+    expect(c!.seatProp).toBe(-1);
+    run(() => c!.speed > 1);
+    // Never put anywhere: no step longer than a walk's.
+    expect(most).toBeLessThan(0.06);
   });
 
   it('a second sits beside the first, never on the same seat, and someone shoving past does not move them', () => {

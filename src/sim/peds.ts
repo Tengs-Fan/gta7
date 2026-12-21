@@ -484,11 +484,11 @@ export class PedSystem {
       if (c.state !== 'normal' && c.state !== 'swimming') {
         c.moveSpeed = 0;
         c.brain.dodge = 0;
-        if (c.sit > 0) this.life.downed(c, c.brain, dt);
+        if (c.seatProp >= 0) this.life.downed(c, c.brain, dt);
         continue;
       }
       // Whatever has taken someone off his bench (running from gunfire, a witness's call, a fight), he gets up first.
-      if (c.sit > 0 && c.brain.mode !== 'sit' && this.life.rise(c, c.brain, dt)) continue;
+      if (c.seatProp >= 0 && c.brain.mode !== 'sit' && this.life.rise(c, c.brain, dt)) continue;
       if (c.state === 'normal' && this.dodge(c, c.brain, dt)) continue;
       for (const s of aiming) {
         const m = c.brain.mode;

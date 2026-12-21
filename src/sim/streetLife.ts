@@ -99,8 +99,13 @@ interface Bench {
   fz: number;
   ax: number;
   az: number;
-  /** How far out (local z) a sitter stands before he sits and after he gets up: clear of its collider at both seats. */
+  /**
+   * How far out (local z) is clear of its collider at both seats, and how far out a sitter stands to sit down and as he
+   * gets up: SIT_FRONT, or that if it is nearer. A bench set across the axes (the ones round the parks' fountains) has
+   * an upright box round it as its collider, clear only 1.3 m out; from there he would glide back onto the seat.
+   */
   stand: number;
+  front: number;
   district: District;
   collider: StaticCollider | null;
   /** The walking edge it is reached from, and the point on it nearest the stand point. */
@@ -130,6 +135,12 @@ interface Group {
   gather: number;
 }
 
+/** Where someone stands to sit down (m out from the bench's middle), and the furthest out its collider may keep him. */
+const SIT_FRONT = 0.72;
+const STAND_FAR = 1.6;
+/** How far (m) from a bench the walk it is reached from may be. */
+const WAY_FAR = 45;
+
 const SALT_SIT = 0x5eed01;
 const SALT_CHAT = 0x5eed02;
 const SALT_SHOP = 0x5eed03;
@@ -145,10 +156,14 @@ function hash01(...xs: number[]): number {
 const BENCH_SLOT = 150;
 /** Of the passers-by on a bench's stretch with a seat it wants filled, this share sit down. */
 const SIT_TAKE = 0.8;
-/** Sitting (s): from SIT_MIN to SIT_MAX, in a park or on the front up to SIT_LONG more. */
+/**
+ * Sitting (s): from SIT_MIN to SIT_MAX, in a park or on the front up to SIT_LONG more (few people pass the benches in
+ * the middle of a park, so one that has emptied stays empty: at a minute more, half of them had by the time a player had
+ * been in the park two minutes).
+ */
 const SIT_MIN = 30;
 const SIT_MAX = 100;
-const SIT_LONG = 60;
+const SIT_LONG = 240;
 /** A bench further than this (m) from its walking edge is in a park or a square: people walk in to it across the grass. */
 const BENCH_NEAR = 3;
 /**
@@ -184,7 +199,7 @@ const SHOP_LINE = 6.5;
  * benches and shop windows are not used, 0 here and below: its walks are not among the city's, world/sidewalks.ts walkEdges.)
  */
 const BENCH_SHARE: Record<District, number> = {
-  park: 0.75, beachfront: 0.6, midtown: 0.6, downtown: 0.6, hillcrest: 0.4, westside: 0.45, southgate: 0.4, docks: 0.2, country: 0,
+  park: 0.9, beachfront: 0.75, midtown: 0.75, downtown: 0.75, hillcrest: 0.4, westside: 0.45, southgate: 0.4, docks: 0.2, country: 0,
 };
 /** How readily someone stops to talk, and to look in a window, by district (per stretch of pavement walked). */
 const CHAT_RATE: Record<District, number> = {
@@ -249,7 +264,6 @@ export class StreetLife {
 
   private findBenches(): void {
     const world = this.sim.world;
-    const walk = world.walk;
     const props = world.layout.props;
     const colliders = new Map<number, StaticCollider>();
     for (const col of world.grid.colliders) if (col.propIndex >= 0 && col.tag === 'bench') colliders.set(col.propIndex, col);
@@ -261,7 +275,7 @@ export class StreetLife {
       const az = -Math.sin(p.rot);
       // The stand point: the nearest out from the seat that is clear at both seats, on dry level ground off the road.
       let stand = -1;
-      for (let k = 0.7; k <= 1.3 + 1e-6 && stand < 0; k += 0.05) {
+      for (let k = 0.7; k <= STAND_FAR + 1e-6 && stand < 0; k += 0.05) {
         let ok = true;
         for (const sx of BENCH_SIT.seats) {
           const x = p.x + ax * sx + fx * k;
@@ -273,32 +287,12 @@ export class StreetLife {
       if (stand < 0) return;
       const sx = p.x + fx * stand;
       const sz = p.z + fz * stand;
-      let best = Infinity;
-      let ea = -1;
-      let eb = -1;
-      for (const [a, b] of walk.walkEdges) {
-        const na = walk.nodes[a]!;
-        const nb = walk.nodes[b]!;
-        const d = pointSegDist(sx, sz, na.x, na.z, nb.x, nb.z);
-        if (d < best) {
-          best = d;
-          ea = a;
-          eb = b;
-        }
-      }
-      if (ea < 0) return;
-      const na = walk.nodes[ea]!;
-      const nb = walk.nodes[eb]!;
-      const ex = nb.x - na.x;
-      const ez = nb.z - na.z;
-      const t = clamp(((sx - na.x) * ex + (sz - na.z) * ez) / (ex * ex + ez * ez || 1), 0, 1);
-      const lx = na.x + ex * t;
-      const lz = na.z + ez * t;
-      // In a park or a square the way in from the walk must be open all the way.
-      if (!this.open(lx, lz, sx, sz)) return;
+      const way = this.wayIn(sx, sz);
+      if (!way) return;
+      const { a: ea, b: eb, x: lx, z: lz } = way;
       const district = world.districtAt(p.x, p.z);
       const bench: Bench = {
-        prop: i, x: p.x, y: p.y, z: p.z, fx, fz, ax, az, stand,
+        prop: i, x: p.x, y: p.y, z: p.z, fx, fz, ax, az, stand, front: Math.min(stand, SIT_FRONT),
         district: district === 'beach' || district === 'sea' ? 'beachfront' : district,
         collider: colliders.get(i) ?? null,
         edgeA: ea, edgeB: eb, leaveX: lx, leaveZ: lz, seats: BENCH_SIT.seats.map(() => null),
@@ -310,6 +304,32 @@ export class StreetLife {
         else this.benchesByEdge.set(key, [bench]);
       }
     });
+  }
+
+  /**
+   * The point of the pavements from which someone can walk straight to (x, z), and its edge: the nearest point of the
+   * nearest edge as a rule; where the bench itself, a tree or a fountain is in the way, the nearest that has none.
+   */
+  private wayIn(x: number, z: number): { a: number; b: number; x: number; z: number } | null {
+    const walk = this.sim.world.walk;
+    const ways: Array<{ a: number; b: number; x: number; z: number; d: number }> = [];
+    for (const [a, b] of walk.walkEdges) {
+      const na = walk.nodes[a]!;
+      const nb = walk.nodes[b]!;
+      if (pointSegDist(x, z, na.x, na.z, nb.x, nb.z) > WAY_FAR) continue;
+      const ex = nb.x - na.x;
+      const ez = nb.z - na.z;
+      const el = Math.hypot(ex, ez) || 1;
+      const foot = clamp(((x - na.x) * ex + (z - na.z) * ez) / el, 0, el);
+      for (let s = foot % 2; s <= el; s += 2) {
+        const px = na.x + (ex * s) / el;
+        const pz = na.z + (ez * s) / el;
+        const d = Math.hypot(px - x, pz - z);
+        if (d <= WAY_FAR) ways.push({ a, b, x: px, z: pz, d });
+      }
+    }
+    ways.sort((p, q) => p.d - q.d);
+    return ways.find((w) => this.open(w.x, w.z, x, z)) ?? null;
   }
 
   private findWindows(): void {
@@ -509,23 +529,26 @@ export class StreetLife {
     b.modeTimer = lerp(SIT_MIN, SIT_MAX + long, hash01(sim.seed, SALT_SIT, c.id, bench.prop));
   }
 
-  /** The point on the ground under a sitter's hips on `seat` of `bench` (`out` 1: the stand point in front of it). */
-  private seatPoint(bench: Bench, seat: number, out: number): { x: number; z: number } {
+  /** The point on the ground under a sitter's hips on `seat` of `bench` (`out` 1: `far` out in front of it). */
+  private seatPoint(bench: Bench, seat: number, out: number, far = bench.stand): { x: number; z: number } {
     const sx = BENCH_SIT.seats[seat]!;
-    const k = lerp(BENCH_SIT.hipZ, bench.stand, out);
+    const k = lerp(BENCH_SIT.hipZ, far, out);
     return { x: bench.x + bench.ax * sx + bench.fx * k, z: bench.z + bench.az * sx + bench.fz * k };
   }
 
-  /** Down onto or up off his seat to `sit`, placed between the stand point and the seat, facing out of it. */
-  private place(c: Character, bench: Bench, seat: number, sit: number): void {
-    const p = this.seatPoint(bench, seat, 1 - smoothstep(0, 1, sit));
+  /**
+   * Down onto or up off his seat to `sit`, placed between the seat and `far` in front of it: where he sits down from, or
+   * in a hurry clear of the bench.
+   */
+  private place(c: Character, bench: Bench, seat: number, sit: number, far = bench.stand): void {
+    const p = this.seatPoint(bench, seat, 1 - smoothstep(0, 1, sit), far);
     c.pos.x = p.x;
     c.pos.z = p.z;
     c.vel.x = 0;
     c.vel.z = 0;
     c.moveSpeed = 0;
     c.sit = sit;
-    c.seatProp = sit > 0 ? bench.prop : -1;
+    c.seatProp = sit > 0 || far < bench.stand ? bench.prop : -1;
   }
 
   /**
@@ -552,10 +575,12 @@ export class StreetLife {
       }
       case 1: {
         if (leave) return this.walkOn(c, b);
-        const s = this.seatPoint(bench, b.seat, 1);
+        // Clear in front of it, then the last step in to the seat, his bench's collider no obstacle to him.
+        const s = this.seatPoint(bench, b.seat, 1, c.seatProp >= 0 ? bench.front : bench.stand);
         b.waitTimer += dt;
         const d = this.steer(c, s.x, s.z, d2speed(Math.hypot(s.x - c.pos.x, s.z - c.pos.z), walkSpeed), dt);
-        if (d < 0.2) {
+        if (d < 0.2 && c.seatProp < 0 && bench.front < bench.stand) c.seatProp = bench.prop;
+        else if (d < 0.05) {
           b.phase = 2;
           c.moveSpeed = 0;
         } else if (b.waitTimer > LATE) this.walkOn(c, b);
@@ -569,7 +594,7 @@ export class StreetLife {
           break;
         }
         const turned = Math.abs(Math.atan2(Math.sin(c.heading - yaw), Math.cos(c.heading - yaw))) < 0.25;
-        this.place(c, bench, b.seat, turned ? Math.min(1, c.sit + dt / SIT_DOWN) : c.sit);
+        this.place(c, bench, b.seat, turned ? Math.min(1, c.sit + dt / SIT_DOWN) : c.sit, bench.front);
         if (c.sit >= 1) b.phase = 3;
         break;
       }
@@ -582,19 +607,23 @@ export class StreetLife {
           return this.walkOn(c, b);
         }
         c.heading = Math.atan2(bench.fx, bench.fz);
-        this.place(c, bench, b.seat, 1);
+        this.place(c, bench, b.seat, 1, bench.front);
         b.modeTimer -= dt;
         if (b.modeTimer <= 0 || leave) b.phase = 4;
         break;
       }
       case 4: {
-        this.place(c, bench, b.seat, Math.max(0, c.sit - dt / SIT_UP));
+        this.place(c, bench, b.seat, Math.max(0, c.sit - dt / SIT_UP), bench.front);
         if (c.sit <= 0) b.phase = 5;
         break;
       }
       default: {
         // Back to the walk, then on along it the way he was going.
         const s = this.seatPoint(bench, b.seat, 1);
+        if (c.seatProp >= 0) {
+          if (this.steer(c, s.x, s.z, walkSpeed, dt) < 0.05) c.seatProp = -1;
+          break;
+        }
         if (Math.hypot(s.x - bench.leaveX, s.z - bench.leaveZ) <= BENCH_NEAR || this.steer(c, bench.leaveX, bench.leaveZ, walkSpeed, dt) < 0.6) this.walkOn(c, b);
         break;
       }
@@ -607,7 +636,7 @@ export class StreetLife {
    */
   rise(c: Character, b: PedBrain, dt: number): boolean {
     const bench = this.benches[b.bench];
-    if (!bench || c.state !== 'normal') {
+    if (!bench || c.state !== 'normal' || c.sit <= 0) {
       c.sit = 0;
       c.seatProp = -1;
       return false;
@@ -624,7 +653,7 @@ export class StreetLife {
    */
   downed(c: Character, b: PedBrain, dt: number): void {
     const bench = this.benches[b.bench];
-    const at = bench && this.seatPoint(bench, b.seat, 1 - smoothstep(0, 1, c.sit));
+    const at = bench && c.sit > 0 && this.seatPoint(bench, b.seat, 1 - smoothstep(0, 1, c.sit));
     if (!bench || !at || bench.collider?.broken || !c.onGround || Math.hypot(at.x - c.pos.x, at.z - c.pos.z) > 0.4) {
       c.sit = 0;
       c.seatProp = -1;
@@ -645,6 +674,7 @@ export class StreetLife {
     b.phase = 0;
     b.waitTimer = 0;
     c.moveSpeed = 0;
+    c.seatProp = -1;
   }
 
   /**
