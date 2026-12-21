@@ -473,15 +473,57 @@ describe('his back flat to a wall or in a corner with nothing in hand, at 30, 60
     }
   });
 
-  it('looking up to 0.25 rad above level with his back to the wall, he is still whole', () => {
+  it('looking up to 0.7 rad above level with his back to the wall, he never dissolves', () => {
     const W = world();
     const f = openFaces(W)[0]!;
-    for (const pitch of [0, 0.15, 0.25]) {
+    for (const pitch of [0, 0.15, 0.3, 0.45, 0.6, 0.7]) {
       const r = standAt(W, f.x + f.ox * 0.36, f.z + f.oz * 0.36, Math.atan2(f.ox, f.oz));
       r.sim.player.inventory.current = 'fists';
       r.cam.pitch = pitch;
       for (let k = 0; k < 90; k++) frame(r);
       expect(drawn(r.crowd, r.cam.camera).dissolving, `look ${pitch}`).toBe(0);
+    }
+  });
+
+  it('through the pans, tilts and steps of standing at a wall and in a corner, head and shoulders are in frame and whole', () => {
+    const W = world();
+    const f = openFaces(W)[3]!;
+    const g = W.layout.garages[0]!;
+    const n = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[g.side] as [number, number];
+    const rc = g.rect;
+    const heading = Math.atan2(n[0], n[1]);
+    const half = n[0] !== 0 ? (rc.maxZ - rc.minZ) / 2 : (rc.maxX - rc.minX) / 2;
+    const bx = n[0] > 0 ? rc.minX + 0.9 : n[0] < 0 ? rc.maxX - 0.9 : (rc.minX + rc.maxX) / 2;
+    const bz = n[1] > 0 ? rc.minZ + 0.9 : n[1] < 0 ? rc.maxZ - 0.9 : (rc.minZ + rc.maxZ) / 2;
+    type Step = { f: number; pan?: number; tilt?: number; move?: number };
+    const scenes: { name: string; x: number; z: number; heading: number; steps: Step[] }[] = [
+      // Standing at a wall: pans both ways, then looks up to 0.85 rad and back.
+      { name: 'wall', x: f.x + f.ox * 0.4, z: f.z + f.oz * 0.4, heading: Math.atan2(f.ox, f.oz), steps: [{ f: 45 }, { f: 75, pan: 1 }, { f: 150, pan: -1 }, { f: 75, pan: 1 }, { f: 60, tilt: -1.4 }, { f: 90, tilt: 1.4 }, { f: 30, tilt: -1.4 }, { f: 30 }] },
+      // A garage's back corner: the view swung both ways, then out of it and back in.
+      { name: 'corner', x: bx - Math.cos(heading) * (half - 0.9), z: bz + Math.sin(heading) * (half - 0.9), heading, steps: [{ f: 60 }, { f: 45, pan: 1 }, { f: 90, pan: -1 }, { f: 45, pan: 1 }, { f: 60, move: 1 }, { f: 60, move: -1 }, { f: 45 }] },
+    ];
+    for (const sc of scenes) {
+      const r = standAt(W, sc.x, sc.z, sc.heading);
+      r.sim.player.inventory.current = 'fists';
+      let frames = 0;
+      let readably = 0;
+      let run = 0;
+      let longest = 0;
+      for (const st of sc.steps) {
+        for (let k = 0; k < st.f; k++) {
+          r.cam.look((-(st.pan ?? 0) * DT) / 0.0024, (-(st.tilt ?? 0) * DT) / 0.0024);
+          frame(r, st.move ? { moveZ: st.move } : {});
+          const s = seen(r);
+          frames++;
+          if (s.inFrame && !s.fading) readably++;
+          run = s.fading ? run + 1 : 0;
+          longest = Math.max(longest, run);
+        }
+      }
+      process.stdout.write(`${sc.name}: ${readably} of ${frames} readable, longest dissolve ${longest} frames\n`);
+      expect(readably / frames, `${sc.name}: ${readably} of ${frames}`).toBeGreaterThan(0.75);
+      // A passing moment: under half a second.
+      expect(longest, sc.name).toBeLessThan(30);
     }
   });
 

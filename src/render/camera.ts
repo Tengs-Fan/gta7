@@ -207,8 +207,12 @@ const FLOOR_FALL = 9;
  * over to a perch PERCH_RISE above his head and PERCH_BACK behind it, the view tilted down to PERCH_PITCH (rad) and the
  * lens opened by PERCH_FOV (degrees): head and shoulders in the frame, and the
  * middle of his head 0.97 m deep, so none of him is within the lens fade (LENS_FADE_FULL).
- * (Main looked down on him at up to 0.81.) It eases at PERCH_EASE (rad/s, a critically damped spring), and fades out as
- * the player looks up from PERCH_LOOK to PERCH_LOOK_GONE (rad). Only with nothing in hand that has a reticle: with a
+ * (Main looked down on him at up to 0.81.) It eases at PERCH_EASE (rad/s, a critically damped spring).
+ *
+ * As the player looks up, the view goes back to the look from PERCH_LOOK to PERCH_LOOK_GONE (rad) with the camera still
+ * over him, so his head drops out of the bottom of the frame before it is near enough to dissolve; a camera that came
+ * down with the look showed him dithered from 0.3 rad up for as long as it was held. The camera itself goes back to the
+ * boom only from PERCH_LET_GO to PERCH_GONE: that far up the ground shortens the boom in the open too. Only with nothing in hand that has a reticle: with a
  * gun or a throwable out the view is the look's, as the shot goes where the reticle is.
  */
 const PERCH_NEAR = 0.9;
@@ -218,8 +222,10 @@ const PERCH_BACK = 0.3;
 const PERCH_PITCH = 0.81;
 const PERCH_FOV = 22;
 const PERCH_EASE = 10;
-const PERCH_LOOK = 0.15;
-const PERCH_LOOK_GONE = 1;
+const PERCH_LOOK = -0.15;
+const PERCH_LOOK_GONE = 0.9;
+const PERCH_LET_GO = 0.7;
+const PERCH_GONE = 1.2;
 /**
  * The lens's near plane (m), and what it comes in to on the perch: looking down beside the wall at his back with the
  * view turned, a 0.3 m near plane reaches into it.
@@ -1192,7 +1198,6 @@ export class CameraController {
     let perched = 0;
     if (onFoot && !lookOver) perched = this.perchOverShortBoom(sim, reach, aiming, fresh, dt);
     else this.perch = this.perchVel = 0;
-    fovTarget += PERCH_FOV * perched;
     if (perched > 0) {
       cam.near = NEAR + (PERCH_NEAR_PLANE - NEAR) * perched;
       cam.updateProjectionMatrix();
@@ -1219,8 +1224,9 @@ export class CameraController {
 
     cam.position.copy(this.desired);
     this.fov = damp(this.fov, fovTarget, 6, dt);
-    if (Math.abs(cam.fov - this.fov) > 0.01) {
-      cam.fov = this.fov;
+    const lens = this.fov + PERCH_FOV * perched;
+    if (Math.abs(cam.fov - lens) > 0.01) {
+      cam.fov = lens;
       cam.updateProjectionMatrix();
     }
     // The chase camera's lean (see CHASE_ROLL): its up vector tips towards the view's right, (-dir.z, 0, dir.x).
@@ -1254,7 +1260,7 @@ export class CameraController {
       this.perch = this.eased.x;
       this.perchVel = this.eased.v;
     }
-    const k = this.perch * (1 - smoothstep(PERCH_LOOK, PERCH_LOOK_GONE, this.pitch));
+    const k = this.perch * (1 - smoothstep(PERCH_LET_GO, PERCH_GONE, this.pitch));
     if (!(k > 1e-4)) return 0;
     // The perch: over his head, a little behind it (less where something is nearer behind him than that), and no higher
     // than an awning or a ceiling lets it.
@@ -1272,7 +1278,8 @@ export class CameraController {
     this.desired.z += this.perchShift.z;
     this.desired.y += lift;
     this.footLift += lift;
-    const view = this.pitch + Math.min(0, -PERCH_PITCH - this.pitch) * k;
+    const down = k * (1 - smoothstep(PERCH_LOOK, PERCH_LOOK_GONE, this.pitch));
+    const view = this.pitch + Math.min(0, -PERCH_PITCH - this.pitch) * down;
     const cv = Math.cos(view);
     this.dir.set(Math.sin(this.yaw) * cv, Math.sin(view), Math.cos(this.yaw) * cv);
     this.footTilt = view - this.pitch;
@@ -1674,7 +1681,7 @@ export class CameraController {
     if (across < 1e-3) return 1;
     const sgn = shoulder < 0 ? -1 : 1;
     const side = { x: -Math.cos(yaw) * sgn, y: 0, z: Math.sin(yaw) * sgn };
-    const edge = NEAR * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * NEAR_GROW;
+    const edge = NEAR * Math.tan(THREE.MathUtils.degToRad(this.fov) / 2) * NEAR_GROW;
     let wall = across + SIDE_CLEAR;
     for (const dy of [-edge, 0, edge]) {
       const from = { x: head.x, y: head.y + dy, z: head.z };
@@ -1766,7 +1773,9 @@ export class CameraController {
   private nearClear(sim: ViewState, from: V3, d: V3, r: number, view?: V3): boolean {
     const n = NEAR;
     const cam = this.camera;
-    const hy = n * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * NEAR_GROW;
+    // (this.fov, without the perch's opening, which comes with a nearer near plane: with it the rectangle met the wall
+    // and the boom fell from 0.6 m to none in a frame.)
+    const hy = n * Math.tan(THREE.MathUtils.degToRad(this.fov) / 2) * NEAR_GROW;
     const hx = hy * cam.aspect;
     // The view f (-d), its right (-f.z, 0, f.x) and up (right x f).
     const fx = view ? view.x : -d.x;
