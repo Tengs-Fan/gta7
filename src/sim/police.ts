@@ -3,7 +3,7 @@
 
 import { clamp, moveAngleTowards, pointSegDist, wrapAngle } from '../core/math';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
-import { COUNTY_BOUNDS, pastCitySea } from '../world/country';
+import { COUNTY_BOUNDS, inValley, pastCitySea } from '../world/country';
 import { rectContains, type Deck } from '../world/layout';
 import type { Lane } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
@@ -163,6 +163,16 @@ export class Pursuit {
   constructor(sim: Sim, readonly slot: PlayerSlot) {
     this.dispatcher = new DispatchSystem(sim, slot);
   }
+}
+
+/**
+ * Las Lomas Valley has one road in: no police car starts on its roads but the Coyote Pass Road heading in, so a chase
+ * there comes in through the pass behind the player. (Placed on the Valley Loop or the Pass Road ahead of him, cut-off
+ * units met a getaway driver head-on at a closing speed of 80 m/s: Last Call's bot died so in 9 of the 11 runs that
+ * reached the valley.)
+ */
+function valleyWayIn(l: Lane): boolean {
+  return !(inValley(l.sx, l.sz) || inValley(l.ex, l.ez)) || (l.line.name === 'Coyote Pass Road' && l.dx < 0);
 }
 
 export class PoliceSystem {
@@ -619,12 +629,12 @@ export class PoliceSystem {
     if (pursuit && !searching && w.level >= CUT_OFF_LEVEL && this.playerSpeed() > 10 && cutOff) {
       this.aheadTurn = !this.aheadTurn;
       const spot = this.aheadTurn ? (this.cornerAhead() ?? this.laneAhead()) : null;
-      if (spot) return this.placeUnit(kind, true, false, spot.lane, spot.s);
+      if (spot && valleyWayIn(spot.lane)) return this.placeUnit(kind, true, false, spot.lane, spot.s);
     }
     const goal = searching ? { x: w.lastSeenX, z: w.lastSeenZ } : pp;
     // Anywhere the world reached before Las Lomas County every lane of the grid, as ever; out past it those within reach
     // of him, and no unit (nor any draw) when none is.
-    const lanes = pastCitySea(sim.world.layout, pp.x) ? sim.roads.lanes.filter((l) => pointSegDist(pp.x, pp.z, l.sx, l.sz, l.ex, l.ez) < 215) : sim.roads.gridLanes;
+    const lanes = pastCitySea(sim.world.layout, pp.x) ? sim.roads.lanes.filter((l) => pointSegDist(pp.x, pp.z, l.sx, l.sz, l.ex, l.ez) < 215 && valleyWayIn(l)) : sim.roads.gridLanes;
     if (lanes.length === 0) return null;
     // Search reinforcements preferably start a short drive from the search area; failing that, nearer to
     // it than the player is. Either way out of his sight and at least SEARCH_FLOOR from him, well beyond
