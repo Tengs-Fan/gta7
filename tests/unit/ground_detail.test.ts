@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
-import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen , wallBack , WRACK , wrackWeed } from '../../src/render/city/groundDetail';
+import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen , wallBack , WRACK , wrackWeed , lawnClump } from '../../src/render/city/groundDetail';
 import { DRAIN_HALF_LONG, DRAIN_HALF_SHORT, drainsOf, gratedTrees, TREE_GRATE_HALF } from '../../src/render/city/roads';
 import { decodeKerb, PIT_REACH, PIT_TEXEL, pitMapData } from '../../src/render/city/surfaces';
 import { lawnPathCorners } from '../../src/render/city/ground';
@@ -416,7 +416,6 @@ describe('patterns that must not repeat along a line', () => {
     expect(differs(f, 1 / WRACK.scale)).toBeGreaterThan(0.6 * differs(f, 0.9));
     expect(atTier(true, () => compiled(mat('beach')).fragmentShader)).not.toContain('gN( gp * 0.6 + 0.47 )');
   });
-});
 
 describe('the two halves of a road', () => {
   it('carry different streaks: no noise is read at a distance folded across the centre line', () => {
@@ -426,5 +425,12 @@ describe('the two halves of a road', () => {
       expect(reads.length).toBeGreaterThan(5);
       for (const r of reads) expect(r, r).not.toMatch(/\b(ca|sa|ra|ba)\b/);
     }
+  });
+});
+
+  it('the lawn\'s clumps, 2.44 m apart', () => {
+    const f = (x: number, z: number) => lawnClump(noise, x, z);
+    expect(differs(f, 1 / 0.41)).toBeGreaterThan(0.6 * differs(f, 0.9));
+    expect(atTier(true, () => compiled(mat('ground-grass')).fragmentShader)).toContain('vec2( m1, macro )');
   });
 });

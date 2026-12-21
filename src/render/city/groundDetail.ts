@@ -477,7 +477,7 @@ export function stripeSheen(view: number): number {
 export function grassHighGlsl(city: boolean): string {
   return /* glsl */ `
   {
-    float c1 = gN( gp * 0.41 + 0.13 );
+    float c1 = gN( gp * 0.41 + 0.13 + ${n(LAWN_WARP)} * ( vec2( m1, macro ) - 0.5 ) );
     float c2 = gN( gp * 1.7 + 0.71 );
     float c3 = gN( gp * 0.093 + 0.37 );
     float rough = 1.0;
@@ -550,6 +550,19 @@ export function wrackWeed(noise: (u: number, v: number) => number, x: number, z:
   const u = (WRACK.cos * x - WRACK.sin * z) * WRACK.scale + 0.47;
   const v = (WRACK.sin * x + WRACK.cos * z) * WRACK.scale + 0.47;
   return s(0.55, 0.68, noise(u, v)) * s(0.3, 0.5, noise(x * WRACK.thin + 0.19, z * WRACK.thin + 0.19));
+}
+
+/**
+ * The clumps' and the paint chips' noise repeats every few metres: each is pushed about by a slow one already read, so no
+ * two copies are alike.
+ */
+export const LAWN_WARP = 0.4;
+export const CHIP_WARP = 0.5;
+/** CPU mirror of the lawn's 15 cm clumps at (x, z), given the noise tile's sampler (m1 and macro as FS_GRASS reads them). */
+export function lawnClump(noise: (u: number, v: number) => number, x: number, z: number): number {
+  const m1 = noise(x * 0.061 + 0.21, z * 0.061 + 0.21);
+  const macro = noise(x * 0.012 + 0.73, z * 0.012 + 0.73);
+  return noise(x * 0.41 + 0.13 + LAWN_WARP * (m1 - 0.5), z * 0.41 + 0.13 + LAWN_WARP * (macro - 0.5));
 }
 
 /** The city's beach (uGroundBeach: minX, minZ, maxX, maxZ): trodden and tracked within this far (m) of its inland edge. */
@@ -662,8 +675,9 @@ export const PAINT_HIGH_GLSL = /* glsl */ `
   float wheel = exp( - ptq * ptq ) * step( 0.5, phw );
   float kind = vGround.w;
   float crossed = kind > 0.5 && kind < 2.5 ? 1.0 : 0.25;
-  float wear = 0.33 + 0.15 * smoothstep( 0.6, 1.0, abs( vGround.z ) ) + 0.24 * wheel * crossed + 0.14 * ( gN( gp * 0.061 + 0.4 ) - 0.5 );
-  float pn = gN( gp * 0.9 + 0.31 ) * 0.7 + gN( gp * 2.6 + 0.67 ) * 0.3;
+  float slow = gN( gp * 0.061 + 0.4 );
+  float wear = 0.33 + 0.15 * smoothstep( 0.6, 1.0, abs( vGround.z ) ) + 0.24 * wheel * crossed + 0.14 * ( slow - 0.5 );
+  float pn = gN( gp * 0.9 + 0.31 + ${n(CHIP_WARP)} * ( slow - 0.5 ) ) * 0.7 + gN( gp * 2.6 + 0.67 ) * 0.3;
   float chip = 1.0 - smoothstep( wear - 0.03, wear + 0.03, pn );
   // The noise mix's spread is about 0.12 about 0.5: a smoothstep over 2.2 of them either side stands for its distribution.
   float chipMean = smoothstep( 0.24, 0.76, wear );
