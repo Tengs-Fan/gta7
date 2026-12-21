@@ -319,11 +319,7 @@ describe("the city's set pieces", () => {
     const inside = pts.filter((p) => p.x > r.minX + 1 && p.x < r.maxX - 1 && p.z > r.minZ + 1 && p.z < r.maxZ - 1);
     // (The masts' feet are tilted square prisms whose lowest corner is 4.5 cm under their axis, buried in the roof.)
     expect(Math.min(...inside.map((p) => p.y))).toBeGreaterThanOrEqual(st.height - 0.06);
-    let sign = 0;
-    city.group.traverse((o) => {
-      if (o.name === 'sign' && o.userData.building === st.id) sign++;
-    });
-    expect(sign).toBe(0);
+    expect(city.signs.filter((s) => s.building === st.id)).toEqual([]);
   });
 
   it("from the podium's roof the parapet is solid: a ray from the roof outward at parapet height meets a face looking in, on all four sides, and the roof is seen from above everywhere", () => {

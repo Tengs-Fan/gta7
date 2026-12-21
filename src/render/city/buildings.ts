@@ -1,7 +1,7 @@
 // Buildings: facades, storefront frontages, roofs, signs and the night-window shaders.
 
 import * as THREE from 'three';
-import { clamp, clamp01 } from '../../core/math';
+import { clamp } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { attractionOf } from '../../world/attractions';
 import { CURB_H, SIDEWALK_W } from '../../world/constants';
@@ -10,15 +10,16 @@ import {
   type Block, type Building, type FacadeStyle, type Side, type Tier,
 } from '../../world/layout';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
-import { balconies, facadeRelief, fireEscape, houseShutters, trimColors, windowUnits } from '../cityArchitecture';
+import { balconies, facadeRelief, fireEscape, houseShutters, officePiers, trimColors, windowUnits } from '../cityArchitecture';
 import { drawLandmark, landmarkTowers } from './landmarks';
-import { COPING_H, PARAPET_H, drawRooftopItem, parapetThickness, roofBeacons, rooftopItems } from './rooftops';
+import { COPING_H, PARAPET_H, billboardFace, drawRooftopItem, parapetThickness, roofBeacons, rooftopItems } from './rooftops';
 import { CityLights, type CityHalo, type CityLightClass, type CityPool } from '../lightSprites';
-import { createStorefrontMaterial, frontKey, lobbySeed, shopDressing, storefrontPlan, type AwningStyle } from './storefronts';
-import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, trimGlow, withBuildingFog, withTrimGlow } from './facadeShader';
+import { createStorefrontMaterial, frontKey, hasStep, lobbySeed, shopDressing, shopHours, STEP_TOP, storefrontPlan, type AwningStyle } from './storefronts';
+import { BANK_HOURS, packHours } from './openHours';
+import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, lampGlow, withBuildingFog, withTrimGlow } from './facadeShader';
 import {
   CELLS, CELL_DESIGN, DOOR_OPENING, DOOR_U, FACADE_LOOK, LOBBY_GLASS, FACADE_CELL, FACADE_COLS, FACADE_ROWS, HOUSE_SILL, SHOP_AWNING_TOP, SHOP_FASCIA_FRAC, SHOPS, SWATCHES,
-  BANK_STEP_TOP, facadeSeed, signTexture, storefrontAtlas, storefrontUv, swatchUv, type DoorOpening,
+  BANK_STEP_TOP, SIGN_ASPECT, facadeSeed, printAdUv, printsTexture, signUv, signsTexture, storefrontAtlas, storefrontUv, swatchUv, type DoorOpening,
 } from '../textures';
 import type { PlanterSpot } from './shared';
 import type { CityView } from './index';
@@ -68,16 +69,6 @@ const OCCUPANCY_KEYS: ReadonlyArray<readonly [number, number]> = [
   [31.5, 0],
 ];
 
-/**
- * Share of shops still lit: about 70% from dusk until late evening (two thirds at 22:30), closing one by
- * one after that until the last go dark a little after 02:00. Shops keep evening hours only: the early risers before dawn are at home.
- */
-export function shopOccupancy(hours: number): number {
-  const h = ((hours % 24) + 24) % 24;
-  if (h >= 3 && h < 12) return 0;
-  return 0.7 * clamp01((occupancy(h) - 0.2) / 0.25);
-}
-
 /** Storefront classes, stored in the integer part of a frontage's aSeed (the fraction is its random seed). */
 const FRONT_SHOP = 0;
 const FRONT_LOBBY = 1;
@@ -85,18 +76,16 @@ const FRONT_HOME = 2;
 const FRONT_LAMP = 3;
 
 /**
- * Shops switch off one by one through the night (down to a dim night light); lobbies stay lit but dim after the evening;
- * porch lights follow the occupants; loading-bay lamps (and the gun shops) never go out.
+ * Lobbies stay lit but dim after the evening; houses' windows follow their occupants; loading-bay lamps (and the gun shop)
+ * never go out. A shop, and the bank, is lit by its own hours instead (the storefront shader's vSOpen, city/openHours.ts).
  */
 const FRONT_FRAG_MAIN = /* glsl */ `
 {
   float cls = floor(vSeed);
   float sd = fract(vSeed);
   float on = 1.0;
-  // A closed shop keeps a dim night light on behind its glass.
-  if (cls < 0.5) on = mix(0.15, 1.0, step(sd, uShopOcc));
   // Lobbies are big lit rooms: a little dimmer per square metre than a shop window.
-  else if (cls < 1.5) on = 0.75 * (0.3 + 0.7 * clamp(uOccupancy / 0.6, 0.0, 1.0));
+  if (cls < 1.5) on = 0.75 * lobbyDim(uOccupancy);
   else if (cls < 2.5) on = step(sd, uOccupancy * 1.3);
   totalEmissiveRadiance *= on;
 }`;
@@ -124,11 +113,11 @@ const BEACON_HALO = { size: 3, color: [1.9, 0.07, 0.03] as const };
 
 /**
  * A lamp's lens in the trim: one face `w` by `h` m centred at (x, y, z), `out` m out from a wall whose outward normal is
- * (nx, nz) and facing out of it, lit after dark (two triangles: there are about two thousand).
+ * (nx, nz) and facing out of it, lit after dark as `glow` says (two triangles: there are about two thousand).
  */
-function lampLens(lights: NightLights, x: number, y: number, z: number, nx: number, nz: number, w: number, h: number, out: number): void {
+function lampLens(lights: NightLights, x: number, y: number, z: number, nx: number, nz: number, w: number, h: number, out: number, glow = lampGlow('lamp')): void {
   const g = lights.relief;
-  g.seed = trimGlow('lamp');
+  g.seed = glow;
   // Right as seen from in front of the wall.
   const rx = (nz * w) / 2;
   const rz = (-nx * w) / 2;
@@ -264,7 +253,7 @@ function entranceCell(b: Building, sideIx: number): number {
     case 'house':
       return r < 0.5 ? CELLS.houseDoorA : CELLS.houseDoorB;
     case 'shops':
-      // Every gun shop quad is a barred pawn-shop front with its door; the entrance one is placed.
+      // Every gun shop quad is a barred gun-shop front with its door; the entrance one is placed.
       return b.special === 'gunshop' ? GUNS : -1;
     default:
       return -1;
@@ -294,6 +283,9 @@ export function buildBuildings(view: CityView): void {
   const decor = new GeoBuilder(true);
   // Seeded: the trim's own light after dark (TRIM_GLOW), 0 where it has none.
   const relief = new GeoBuilder(true, true);
+  // The rooftop billboards' ads: one draw.
+  const prints = new GeoBuilder();
+  let ads = 0;
   const rng = new Rng(4242);
   const farmhouses = new Set(layout.country.farms.farmsteads.map((f) => f.house));
   const landmarks = new Map(landmarkTowers(layout).map((l) => [l.id, l]));
@@ -344,7 +336,7 @@ export function buildBuildings(view: CityView): void {
       const uv = { kind: 'facade' as const, w: tcell.w * FACADE_COLS, h: tcell.h * FACADE_ROWS, offU, offV, baseY };
       if (t === b.tiers[0] && block && street.size > 0) groundTier(view, tg, front, decor, relief, b, block, t, street, uv, tc, style, lights);
       else tg.box(t.minX, t.y0, t.minZ, t.maxX, t.y1, t.maxZ, { uv, color: tc, top: false });
-      facadeRelief(relief, b, t, baseY, tc, style);
+      facadeRelief(relief, b, t, baseY, tc, style, officePiers(stone ? everyBay(night) : night, Math.round(offU * FACADE_COLS)));
       const plainSides = plainStreetSides(b);
       if (balconyEvery > 0 && !landmarks.has(b.id)) balconies(decor, b, t, baseY, plainSides, wallTone(b, color), balconyEvery);
       if (escape && t === b.tiers[0]) fireEscape(decor, b, t, baseY, plainSides);
@@ -388,14 +380,17 @@ export function buildBuildings(view: CityView): void {
     if (!lm) for (const it of rooftopItems(b)) {
       const tip = drawRooftopItem(relief, it);
       if (tip) beacons.push(tip);
+      if (it.kind === 'billboard') billboardFace(prints, it, printAdUv(ads++));
     }
     for (const [x, y, z, phase] of beacons) lights.halos.push({ cls: 'beacon', x, y: y - 0.3, z, size: BEACON_HALO.size, seed: phase, color: BEACON_HALO.color });
     if (b.sign) addSign(view, b, b.sign.text, b.sign.color, b.sign.side);
-    else addOrdinaryIdentitySign(view, b);
+    else identitySign(view, b);
   }
 
   // A lamp over each garage's door (the header's face, 4.65 m up), lit all night, its light on the apron.
+  // The county's barns are garages too, with open doorways and no marker: none for them.
   for (const g of layout.garages) {
+    if (!layout.pois.some((p) => p.id === g.poi)) continue;
     const r = g.rect;
     const n = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[g.side] as [number, number];
     const x = g.side === 'E' ? r.maxX : g.side === 'W' ? r.minX : (r.minX + r.maxX) / 2;
@@ -427,7 +422,7 @@ export function buildBuildings(view: CityView): void {
   withBuildingFog(roofMat, 'gta7-roof', bu);
   view.add(roofs.build(), roofMat, { shadow: true, name: 'roofs' });
 
-  const frontMat = createStorefrontMaterial(atlas, { uOccupancy: nu.occupancy, uShopOcc: nu.shopOccupancy, uRain: nu.rain }, FRONT_FRAG_MAIN, NIGHT_HASH, bu);
+  const frontMat = createStorefrontMaterial(atlas, { uOccupancy: nu.occupancy, uHour: nu.hour, uRain: nu.rain }, FRONT_FRAG_MAIN, NIGHT_HASH, bu);
   view.materials.storefront = frontMat;
   view.add(front.build(), frontMat, { shadow: true, name: 'storefronts' });
   const decorMat = withBuildingFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide }), DECOR_PROGRAM, bu);
@@ -438,23 +433,30 @@ export function buildBuildings(view: CityView): void {
   reliefMat.map = null;
   reliefMat.vertexColors = true;
   reliefMat.roughness = 0.78;
-  withTrimGlow(withBuildingFog(reliefMat, 'gta7-building-trim', bu), nu.night, nu.time);
+  withTrimGlow(withBuildingFog(reliefMat, 'gta7-building-trim', bu), nu);
   view.add(relief.build(), reliefMat, { shadow: true, name: 'architectural-trim' });
+  const printTex = printsTexture();
+  const printMat = new THREE.MeshStandardMaterial({ map: printTex, emissiveMap: printTex, emissive: 0xffffff, emissiveIntensity: 0.12, roughness: 0.6 });
+  view.materials.prints = printMat;
+  view.add(prints.build(), withBuildingFog(printMat, 'gta7-prints', bu), { name: 'prints' });
 }
 
+/** The names on the signs of a few ordinary downtown blocks, three to a kind of block, and their colours. */
+const BLOCK_NAMES = {
+  hotel: [['MARINA', '#39d9e8'], ['VELA', '#f4bd54'], ['NOVA', '#ff6f9d']],
+  brick: [['CINDER', '#f0b64c'], ['UNION', '#e36d45'], ['MOTIF', '#8ed1c2']],
+  other: [['AZURA', '#39d9e8'], ['NORTH', '#f4bd54'], ['LUMA', '#ff6f9d']],
+} as const;
+
 /** A small share of ordinary downtown blocks carry a tenant sign, so the avenue has recognizable places between landmarks. */
-function addOrdinaryIdentitySign(view: CityView, b: Building): void {
+function identitySign(view: CityView, b: Building): void {
   if (b.district !== 'downtown' || b.groundSides.length === 0 || b.height < 12) return;
   if (!['office', 'brick', 'hotel', 'stucco'].includes(b.style)) return;
   const seed = hashInts(b.id, 0x51a9) / 4294967296;
   if (seed > 0.62) return;
-  const names = b.style === 'hotel' ? ['MARINA', 'VELA', 'NOVA'] : b.style === 'brick' ? ['CINDER', 'UNION', 'MOTIF'] : ['AZURA', 'NORTH', 'LUMA'];
-  const colors = b.style === 'brick' ? ['#f0b64c', '#e36d45', '#8ed1c2'] : ['#39d9e8', '#f4bd54', '#ff6f9d'];
-  const i = Math.floor((hashInts(b.id, 0x51aa) / 4294967296) * names.length);
-  const side = b.groundSides[Math.floor((hashInts(b.id, 0x51ab) / 4294967296) * b.groundSides.length)]!;
-  // Taller downtown blocks carry a second, elevated tenant mark. This gives the avenue a visible identity above the
-  // storefront band instead of leaving every upper facade as an anonymous slab.
-  addSign(view, b, names[i]!, colors[i]!, side, b.height > 28 && seed > 0.34);
+  const [text, color] = BLOCK_NAMES[b.style === 'hotel' || b.style === 'brick' ? b.style : 'other'][hashInts(b.id, 0x51aa) % 3]!;
+  // The taller blocks carry it halfway up, where it is read down the avenue.
+  addSign(view, b, text, color, b.groundSides[hashInts(b.id, 0x51ab) % b.groundSides.length]!, b.height > 28 && seed > 0.34);
 }
 
 /**
@@ -634,7 +636,7 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
           const flip = door && split.mirror;
           const gunDoor = frontQuad(front, ax, az, bx, bz, y0, fascia, flip ? mirrored(display) : display, flip, WHITE, DOOR_OPENING[GUNS], { w: CELL_DESIGN.shop.w, h: CELL_DESIGN.shop.h * (1 - SHOP_FASCIA_FRAC) });
           quadUv(front, ax, az, bx, bz, fascia, y1, swatchUv(SWATCHES.gunFascia), WHITE);
-          frontLight(lights, 'lamp', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, front.seed, gunDoor);
+          frontLight(lights, 'lamp', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, 0, gunDoor);
           continue;
         }
         const plan = view.storefronts.get(frontKey(b.id, wl.side, i));
@@ -673,10 +675,15 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
     // quad is mirrored when that brings its door to its spot.
     const flip = door ? split.mirror : ((LOBBY_GLASS as readonly number[]).includes(cell) || cell === CELLS.houseWindows) && i % 2 === 1;
     const uv = storefrontUv(cell);
-    const doorway = frontQuad(front, ax, az, bx, bz, y0, y1, flip ? mirrored(uv) : uv, flip, tint, DOOR_OPENING[cell], cellDesign(cell));
+    const shopFront = cls === FRONT_SHOP ? view.storefronts.get(frontKey(b.id, wl.side, i)) : undefined;
+    // Behind a door step the doorway's floor is at the step's height.
+    const opening = shopFront && hasStep(shopFront) ? { ...DOOR_OPENING[cell]!, floor: STEP_TOP } : DOOR_OPENING[cell];
+    const doorway = frontQuad(front, ax, az, bx, bz, y0, y1, flip ? mirrored(uv) : uv, flip, tint, opening, cellDesign(cell));
     const kind: CityLightClass = cls === FRONT_SHOP ? 'shop' : cls === FRONT_LOBBY ? 'lobby' : cls === FRONT_HOME ? 'home' : 'lamp';
-    // A house's door has its porch lamp instead; a loading bay its lamp under the hood (hood).
-    frontLight(lights, kind, POOL_COLOR[kind], ax, az, bx, bz, y0, ux, uz, wl.gap, front.seed, cls === FRONT_HOME || cls === FRONT_LAMP ? null : doorway);
+    // The bank's hall keeps hours as a shop does. A house's door has its porch lamp instead of one in the doorway; a loading
+    // bay its lamp under the hood (hood).
+    const hours = shopFront ? shopHours(shopFront.shop, shopFront.seed) : cell === CELLS.bank ? BANK_HOURS : null;
+    frontLight(lights, hours ? 'shop' : kind, POOL_COLOR[kind], ax, az, bx, bz, y0, ux, uz, wl.gap, hours ? packHours(hours) : front.seed - Math.floor(front.seed), cls === FRONT_HOME || cls === FRONT_LAMP ? null : doorway);
     if (b.ground === 'shops') shopDressing(front, decor, view.storefronts.get(frontKey(b.id, wl.side, i)), ax, az, bx, bz, y0, y1, wl.gap);
   }
   return split.edges;
@@ -694,17 +701,17 @@ interface Doorway {
 /**
  * The light of a lit frontage quad from (ax, az) to (bx, bz) on the ground before it (fading over 3 m, or 2 m before a
  * house's windows, short of the kerb), and in its doorway a lamp in the soffit with its halo and a pool on the threshold
- * and the pavement; each goes off with the frontage (`seed`, as FRONT_FRAG_MAIN's).
+ * and the pavement. All go off with the frontage's own glass (`frontLit`: `sd` is a shop's packed hours, else the
+ * frontage's seed).
  */
-function frontLight(lights: NightLights, cls: Exclude<CityLightClass, 'beacon' | 'porch'>, color: readonly [number, number, number], ax: number, az: number, bx: number, bz: number, y0: number, ux: number, uz: number, gap: number, seed: number, doorway: Doorway | null): void {
+function frontLight(lights: NightLights, cls: Exclude<CityLightClass, 'beacon' | 'porch'>, color: readonly [number, number, number], ax: number, az: number, bx: number, bz: number, y0: number, ux: number, uz: number, gap: number, sd: number, doorway: Doorway | null): void {
   const nx = -uz;
   const nz = ux;
-  const sd = seed - Math.floor(seed);
   const seg = Math.hypot(bx - ax, bz - az);
   const reach = Math.min(cls === 'home' ? 2 : 3, gap + SIDEWALK_W - 0.4);
   lights.pools.push({ cls, x: (ax + bx) / 2, y: y0 + 0.03, z: (az + bz) / 2, nx, nz, w: seg - 0.3, reach, seed: sd, color });
   if (!doorway) return;
-  lights.relief.seed = trimGlow('lamp');
+  lights.relief.seed = lampGlow(cls, sd);
   const lx = doorway.x - nx * doorway.depth * 0.5;
   const lz = doorway.z - nz * doorway.depth * 0.5;
   // A downlight in the soffit, within the recess, facing down.
@@ -938,7 +945,7 @@ function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, al
   const lx = cx + ux * side * 0.85;
   const lz = cz + uz * side * 0.85;
   const sd = seed - Math.floor(seed);
-  lampLens(lights, lx, y0 + 2.2, lz, nx, nz, 0.16, 0.26, 0.14);
+  lampLens(lights, lx, y0 + 2.2, lz, nx, nz, 0.16, 0.26, 0.14, lampGlow('porch', sd));
   lights.halos.push({ cls: 'porch', x: lx + nx * 0.2, y: y0 + 2.2, z: lz + nz * 0.2, size: 1.1, seed: sd, color: [0.9, 0.6, 0.3] });
   // On the ground: the deck hides it under itself, and it lies on the step, the path and the lawn beyond (laid on the
   // deck's top it hung in the air past the deck's edge).
@@ -1092,10 +1099,11 @@ function gable(roofs: GeoBuilder, relief: GeoBuilder, decor: GeoBuilder, t: Tier
   }
 }
 
+/**
+ * Hangs a sign on wall `side`, 8 cm out: above the ground floor (lobby, shops) when there is one, else from 6 m up;
+ * halfway up the wall when `elevated`. All are drawn together (buildSigns).
+ */
 export function addSign(view: CityView, b: Building, text: string, color: string, side: Side, elevated = false): void {
-  const tex = signTexture(text, color);
-  const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.4, roughness: 0.6, transparent: false });
-  view.materials.signs.push(mat);
   const r = b.rect;
   const ns = side === 'N' || side === 'S';
   const along = ns ? rectW(r) : rectD(r);
@@ -1105,35 +1113,30 @@ export function addSign(view: CityView, b: Building, text: string, color: string
   let c = along / 2;
   const door = view.entrances.get(b.id);
   if (door && door.side === side) c = clamp(ns ? door.x - r.minX : door.z - r.minZ, Math.min(along / 2, w / 2 + SIGN_MARGIN), Math.max(along / 2, along - w / 2 - SIGN_MARGIN));
-  const h = w * (192 / 1024);
-  const geo = new THREE.PlaneGeometry(w, h);
-  const m = new THREE.Mesh(geo, mat);
-  m.name = 'sign';
-  m.userData.building = b.id;
-  // Above the ground floor (lobby, shops) when there is one, else from 6 m up.
+  const h = w * SIGN_ASPECT;
   const bottom = elevated ? Math.min(b.height * 0.56, b.height - h - 1.2) : b.ground !== 'none' ? CURB_H + b.groundH + 0.3 : 6;
   const y = Math.min(b.height - h / 2 - 0.3, bottom + h / 2);
   const off = 0.08;
-  switch (side) {
-    case 'S':
-      m.position.set(r.minX + c, y, r.maxZ + off);
-      break;
-    case 'N':
-      m.position.set(r.minX + c, y, r.minZ - off);
-      m.rotation.y = Math.PI;
-      break;
-    case 'E':
-      m.position.set(r.maxX + off, y, r.minZ + c);
-      m.rotation.y = Math.PI / 2;
-      break;
-    case 'W':
-      m.position.set(r.minX - off, y, r.minZ + c);
-      m.rotation.y = -Math.PI / 2;
-      break;
+  const x = ns ? r.minX + c : side === 'E' ? r.maxX + off : r.minX - off;
+  const z = ns ? (side === 'S' ? r.maxZ + off : r.minZ - off) : r.minZ + c;
+  view.signs.push({ building: b.id, text, color, side, x, y, z, w, h });
+}
+
+/** Every sign hung on the city's buildings and garages, in one draw. */
+export function buildSigns(view: CityView): void {
+  const names: Array<{ text: string; color: string }> = [];
+  const g = new GeoBuilder();
+  for (const s of view.signs) {
+    let i = names.findIndex((n) => n.text === s.text && n.color === s.color);
+    if (i < 0) i = names.push({ text: s.text, color: s.color }) - 1;
+    const [ux, uz] = { S: [1, 0], N: [-1, 0], E: [0, -1], W: [0, 1] }[s.side] as [number, number];
+    const k = s.w / 2;
+    quadUv(g, s.x - ux * k, s.z - uz * k, s.x + ux * k, s.z + uz * k, s.y - s.h / 2, s.y + s.h / 2, signUv(i), WHITE);
   }
-  m.updateMatrix();
-  m.matrixAutoUpdate = false;
-  view.group.add(m);
+  const tex = signsTexture(names);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.4, roughness: 0.6 });
+  view.materials.signs.push(mat);
+  view.add(g.build(), mat, { name: 'signs' });
 }
 
 /** Vertical quad from (ax, az) to (bx, bz) between heights y0 and y1, facing right of the direction, mapped to an atlas rectangle. */

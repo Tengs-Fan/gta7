@@ -17,7 +17,7 @@ import { corniceProjection } from '../../src/render/cityArchitecture';
 import { HARDWARE_CHUNK_SIZE } from '../../src/render/spatial';
 import { assets } from '../../src/render/assets';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
-import { CELL_DESIGN, CELLS, FACADE_LOOK, FACADE_WINDOW, LOBBY_GLASS, SHOP_DOOR_H, SHOPS, facadeMapIds, storefrontUv } from '../../src/render/textures';
+import { CELL_DESIGN, CELLS, FACADE_LOOK, FACADE_WINDOW, LOBBY_GLASS, PRINT_ADS, SHOP_DOOR_H, SHOPS, facadeMapIds, storefrontUv } from '../../src/render/textures';
 import type { FacadeStyle } from '../../src/world/layout';
 import type { StaticWorld } from '../../src/world/staticWorld';
 import { world } from './helpers';
@@ -325,6 +325,36 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
     expect(meshes(city.group).filter((m) => m.name === 'architectural-trim').length).toBe(1);
   });
 
+  it('prints a real advert on every rooftop billboard, facing the street over the parapet, in one draw', () => {
+    const lm = new Set(landmarkTowers(W.layout).map((l) => l.id));
+    const boards = W.layout.buildings.filter((b) => b.district !== 'country' && b.special !== 'stadium').flatMap((b) => rooftopItems(b, lm.has(b.id)).filter((it) => it.kind === 'billboard').map((it) => ({ b, it })));
+    expect(boards.length).toBeGreaterThan(20);
+    expect(boards.length).toBeLessThan(80);
+    const prints = meshes(city.group).filter((m) => m.name === 'prints');
+    expect(prints.length).toBe(1);
+    const g = prints[0]!.geometry;
+    const [p, n, uv] = [g.getAttribute('position'), g.getAttribute('normal'), g.getAttribute('uv')];
+    expect(p.count).toBe(boards.length * 4);
+    const ads = new Set<string>();
+    boards.forEach(({ b, it }, i) => {
+      const out = { S: [0, 1], N: [0, -1], E: [1, 0], W: [-1, 0] }[it.side!]!;
+      expect(b.groundSides, `building ${b.id}`).toContain(it.side);
+      for (let v = i * 4; v < i * 4 + 4; v++) {
+        // Facing out over the street, inside the panel, its foot over the parapet.
+        expect(Math.hypot(n.getX(v) - out[0]!, n.getY(v), n.getZ(v) - out[1]!)).toBeLessThan(1e-5);
+        expect(p.getY(v)).toBeGreaterThan(it.y0 + PARAPET_H);
+        expect(p.getY(v)).toBeLessThan(it.y1);
+      }
+      // The picture upright and not mirrored: u grows to the reader's right, v upwards.
+      expect(uv.getX(i * 4 + 1)).toBeGreaterThan(uv.getX(i * 4));
+      expect(uv.getY(i * 4 + 2)).toBeGreaterThan(uv.getY(i * 4 + 1));
+      const right = (p.getX(i * 4 + 1) - p.getX(i * 4)) * out[1]! - (p.getZ(i * 4 + 1) - p.getZ(i * 4)) * out[0]!;
+      expect(right).toBeGreaterThan(1);
+      ads.add(`${uv.getX(i * 4).toFixed(3)},${uv.getY(i * 4).toFixed(3)}`);
+    });
+    expect(ads.size).toBe(PRINT_ADS);
+  });
+
   it('crowns at least three landmark towers with distinct silhouettes, two among the tallest 10% (VAL-BLD-005)', () => {
     const lms = landmarkTowers(W.layout);
     const heights = W.layout.buildings.map((b) => b.height).sort((a, b) => b - a);
@@ -497,7 +527,7 @@ describe('m3 buildings: storefronts (VAL-BLD-006/007)', () => {
     const m = city.materials.storefront!;
     const sh = standardShader();
     m.onBeforeCompile(sh, {} as THREE.WebGLRenderer);
-    for (const piece of ['uIntMap', 'float tb = D / Vt.z', 'uShopOcc', 'uParallax']) expect(sh.fragmentShader).toContain(piece);
+    for (const piece of ['uIntMap', 'float tb = D / Vt.z', 'uHour', 'uParallax']) expect(sh.fragmentShader).toContain(piece);
     expect(m.customProgramCacheKey()).toBe(STOREFRONT_PROGRAM);
   });
 });

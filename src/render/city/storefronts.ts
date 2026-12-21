@@ -10,6 +10,7 @@ import {
   bladeUv, digitUv, interiorUv, shopNumberRect, shopWindowRect, type StorefrontAtlas,
 } from '../textures';
 import { patchBuildingFog, type BuildingUniforms } from './facadeShader';
+import { ALWAYS_OPEN, BANK_HOURS, LOBBY_DIM_GLSL, OPEN_AT_GLSL, openAt, type FrontHours } from './openHours';
 import { frontageSplit } from './buildings';
 
 export type AwningStyle = 'none' | 'slope' | 'striped' | 'dome' | 'box';
@@ -168,19 +169,15 @@ export function frontRandom(seed: number, salt: number): number {
 }
 
 /** The hour a front of a kind opens and shuts (the kind's hours, up to half an hour earlier or later to open, an hour to shut). */
-export function shopHours(shop: number, seed: number): { open: number; close: number } {
+export function shopHours(shop: number, seed: number): FrontHours {
   const h = SHOPS[shop]!.hours;
-  if (h.close - h.open >= 24) return { open: 0, close: 24 };
+  if (h.close - h.open >= 24) return ALWAYS_OPEN;
   return { open: h.open + (Math.floor(frontRandom(seed, 1) * 3) - 1) * 0.5, close: h.close + (Math.floor(frontRandom(seed, 2) * 5) - 2) * 0.5 };
 }
 
 /** Whether a front of shop `shop` with seed `seed` is open at `hours` (0-24): lit inside, its OPEN sign on. */
 export function shopOpenAt(shop: number, seed: number, hours: number): boolean {
-  const { open, close } = shopHours(shop, seed);
-  if (close - open >= 24) return true;
-  let t = ((hours % 24) + 24) % 24;
-  if (t < open) t += 24;
-  return t < close;
+  return openAt(shopHours(shop, seed), hours);
 }
 
 /** Hours of the night when a shut front may have its shutter or grille down. */
@@ -197,11 +194,6 @@ export function shutterDown(shop: number, seed: number, hours: number): boolean 
 /** A front whose shutter is down shows an open lattice grille rather than a roller shutter. */
 export function shutterIsGrille(seed: number): boolean {
   return frontRandom(seed, 8) < 0.3;
-}
-
-/** Whether the light from a shop front's window falls on the pavement at `hours`: its room lit while it is open. */
-export function shopLit(f: Pick<ShopFrontage, 'shop' | 'seed'>, hours: number): boolean {
-  return shopOpenAt(f.shop, f.seed, hours);
 }
 
 /** The fascia's colour turn (radians round the grey axis) of a front: a third keep the kind's colours. */
@@ -225,6 +217,8 @@ export function hasBlade(f: Pick<ShopFrontage, 'shop' | 'seed'>): boolean {
   return SHOPS[f.shop]!.blade && frontRandom(f.seed, 9) < 0.38;
 }
 
+/** Height (m) of a shop's door step over the pavement, and of the doorway's floor behind it. */
+export const STEP_TOP = 0.12;
 /** Whether a shop's door has a step up to it: about half of them. */
 export function hasStep(f: Pick<ShopFrontage, 'seed'>): boolean {
   return frontRandom(f.seed, 10) < 0.5;
@@ -308,7 +302,7 @@ export function shopDressing(front: GeoBuilder, decor: GeoBuilder, f: ShopFronta
     const w = (DOOR_OPENING[f.shop]!.x1 - DOOR_OPENING[f.shop]!.x0) * (len / CELL_DESIGN.shop.w) + 0.3;
     const px = ax + ux * doorS;
     const pz = az + uz * doorS;
-    stepBlock(decor, px - (ux * w) / 2, pz - (uz * w) / 2, ux, uz, 0.32, y0 - 0.02, y0 + 0.12, w, STEP);
+    stepBlock(decor, px - (ux * w) / 2, pz - (uz * w) / 2, ux, uz, 0.32, y0 - 0.02, y0 + STEP_TOP, w, STEP);
   }
 }
 
@@ -369,10 +363,6 @@ const int S_BLADE0 = ${CELLS.blades};
 const vec4 S_DIGITS = vec4(${f4(dig.u0)}, ${f4(dig.v0)}, ${f4(dig.v1)}, ${(dig.du).toFixed(6)});
 const int S_BLADE_KIND[16] = int[](${bladeKinds().join(', ')});
 const vec3 S_HOURS[S_SHOPS] = vec3[](\n  ${SHOPS.map((s) => `vec3(${f4(s.hours.open)}, ${f4(s.hours.close)}, ${f4(s.hours.shutter)})`).join(',\n  ')});
-const vec4 S_DOOR[S_SHOPS] = vec4[](\n  ${vec4s(SHOPS.map((_, i) => {
-    const o = DOOR_OPENING[i]!;
-    return [o.x0, CELL_DESIGN.shop.h - o.y1, o.x1, CELL_DESIGN.shop.h - o.y0] as const;
-  }))});
 const vec4 S_WIN[S_SHOPS] = vec4[](\n  ${vec4s(SHOPS.map((_, i) => mrect(shopWindowRect(i))))});
 const vec4 S_OPEN[S_SHOPS] = vec4[](\n  ${vec4s(SHOPS.map((_, i) => mrect(OPEN_SIGN[i])))});
 const vec4 S_NUM[S_SHOPS] = vec4[](\n  ${vec4s(SHOPS.map((_, i) => mrect(shopNumberRect(i))))});
@@ -394,7 +384,7 @@ ${arr3('S_LIGHT', (r) => r.light)}
 }
 
 /** GLSL shared by the storefront shader's vertex and fragment stages: the hash and the hours. */
-const STORE_COMMON = /* glsl */ `
+const STORE_COMMON = /* glsl */ `${OPEN_AT_GLSL}${LOBBY_DIM_GLSL}
 uint sHash(uint x) {
   x ^= x >> 16u;
   x *= 0x7feb352du;
@@ -430,22 +420,17 @@ const STORE_VERTEX = /* glsl */ `
   vSKind = float(kind);
   vSOpen = 1.0;
   vSShut = 0.0;
-  float hour = mod(uSHour, 24.0);
+  float hour = mod(uHour, 24.0);
   if (cls < 0.5 && kind >= 0) {
     vec3 hr = S_HOURS[kind];
-    if (hr.y - hr.x < 24.0) {
-      float o = hr.x + (floor(sRnd(vSK, 1.0) * 3.0) - 1.0) * 0.5;
-      float c = hr.y + (floor(sRnd(vSK, 2.0) * 5.0) - 2.0) * 0.5;
-      float t = hour < o ? hour + 24.0 : hour;
-      vSOpen = t < c ? 1.0 : 0.0;
-    }
+    if (hr.y - hr.x < 24.0) vSOpen = openAt(hr.xy + (floor(vec2(sRnd(vSK, 1.0) * 3.0, sRnd(vSK, 2.0) * 5.0)) - vec2(1.0, 2.0)) * 0.5, hour);
     // The shutter (or a grille, 1.5) down over a shut front's glass at night.
     if (vSOpen < 0.5 && (hour >= ${SHUTTER_FROM.toFixed(1)} || hour < ${SHUTTER_TO.toFixed(1)}) && sRnd(vSK, 4.0) < hr.z) vSShut = sRnd(vSK, 8.0) < 0.3 ? 1.5 : 1.0;
   }
   // A lobby's room is lit all day, and dimmer once the evening is over, as its class is.
-  if (cls > 0.5 && cls < 1.5 && (hour < 7.0 || hour >= 19.0)) vSOpen = 0.3 + 0.7 * clamp(uOccupancy / 0.6, 0.0, 1.0);
+  if (cls > 0.5 && cls < 1.5 && (hour < 7.0 || hour >= 19.0)) vSOpen = lobbyDim(uOccupancy);
   // The bank keeps banking hours.
-  if (idx == S_BANK_CELL) vSOpen = hour >= 9.0 && hour < 17.0 ? 1.0 : 0.0;
+  if (idx == S_BANK_CELL) vSOpen = openAt(vec2(${BANK_HOURS.open.toFixed(1)}, ${BANK_HOURS.close.toFixed(1)}), hour);
 }`;
 
 /** Fragment block run where three samples the colour map: the room behind a storefront's glass. */
@@ -480,10 +465,9 @@ if (sShopCell) {
   sBoardIn = sLm.x > S_BOARD.x && sLm.x < S_BOARD.z && sLm.y > S_BOARD.y && sLm.y < S_BOARD.w ? 1.0 : 0.0;
   if (vSShut > 0.5) {
     vec4 wr = S_WIN[idx];
-    vec4 dr = S_DOOR[idx];
-    float inWin = sLm.x > wr.x - 0.06 && sLm.x < wr.z + 0.06 && sLm.y > wr.y - 0.04 && sLm.y < wr.w + 0.04 ? 1.0 : 0.0;
-    float inDoor = sLm.x > dr.x && sLm.x < dr.z && sLm.y > wr.y && sLm.y < dr.w ? 1.0 : 0.0;
-    float inSh = max(inWin, inDoor);
+    // Over the display window only: the door stands back in its recess, whose sides, soffit and floor show the door's
+    // part of the cell and would carry the shutter too.
+    float inSh = sLm.x > wr.x - 0.06 && sLm.x < wr.z + 0.06 && sLm.y > wr.y - 0.04 && sLm.y < wr.w + 0.04 ? 1.0 : 0.0;
     if (inSh > 0.5) {
       float fp = max(length(sDuy * sCellM), 1e-4);
       if (vSShut > 1.25) {
@@ -534,6 +518,8 @@ if (sShopCell) {
   vec3 Uw = vec3(N.z, 0.0, -N.x);
   float sgn = dot(dFdx(vSWorld), Uw) * sDux.x + dot(dFdy(vSWorld), Uw) * sDuy.x;
   sgn = sgn < 0.0 ? -1.0 : 1.0;
+  // World metres along the wall per unit of the cell's u (a quad is drawn wider or narrower than its cell's design).
+  float mPerU = length(vec2(dot(dFdx(vSWorld), Uw), dot(dFdy(vSWorld), Uw))) / max(length(vec2(sDux.x, sDuy.x)), 1e-9);
   float dist = length(vSWorld - cameraPosition);
   float nearK = (1.0 - smoothstep(55.0, 85.0, dist)) * uParallax * sGlass * (1.0 - step(0.99, sCover));
   if (nearK > 0.001 && idx >= 0 && idx < ${ATLAS_CELLS}) {
@@ -689,7 +675,7 @@ const STORE_ROOM = /* glsl */ `
   int feat = lk;
   if (lk > 0) {
     float along = dot(vSWorld.xz, Uw.xz);
-    float qk = floor((along - sgn * p.x) / 3.0 + 0.5);
+    float qk = floor((along - sgn * (vMapUv.x - R.x) * mPerU) / 3.0 + 0.5);
     float qs = mod(qk * 17.0 + vSK * 3.0 + 40000.0, 65536.0);
     float qh = sRnd(qs, 41.0);
     float qh2 = sRnd(qs, 42.0);
@@ -1050,8 +1036,8 @@ export const STOREFRONT_PROGRAM = 'gta7-storefront-v4';
 /**
  * The storefront material: the colour atlas, its emissive atlas and the interior atlas. `night` is the block that
  * decides per frontage (aSeed) whether a lobby's, house's or lamp's lights are on; a shop's follow its hours.
- * `userData.hour` (the time of day) and `userData.detail` (1 on High: the drawn rooms, shutters, wear, numbers) are
- * set through setStorefrontClock and setStorefrontDetail.
+ * `uniforms.uHour` is the time of day; `userData.detail` (1 on High: the drawn rooms, shutters, wear, numbers) is set
+ * through setStorefrontDetail.
  */
 export function createStorefrontMaterial(atlas: StorefrontAtlas, uniforms: Record<string, { value: number }>, night: string, nightHash: string, bu: BuildingUniforms): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
@@ -1065,9 +1051,7 @@ export function createStorefrontMaterial(atlas: StorefrontAtlas, uniforms: Recor
   });
   mat.name = 'storefronts';
   mat.userData.interior = atlas.interior;
-  const hour = { value: 12 };
   const detail = { value: 1 };
-  mat.userData.hour = hour;
   mat.userData.detail = detail;
   const rects: THREE.Vector4[] = [];
   const rooms: THREE.Vector4[] = [];
@@ -1082,31 +1066,26 @@ export function createStorefrontMaterial(atlas: StorefrontAtlas, uniforms: Recor
       rooms.push(new THREE.Vector4());
     }
   }
-  const all = { ...uniforms, uIntMap: { value: atlas.interior }, uSRect: { value: rects }, uSRoom: { value: rooms }, uParallax: bu.parallax, uSHour: hour, uSDetail: detail };
+  const all = { ...uniforms, uIntMap: { value: atlas.interior }, uSRect: { value: rects }, uSRoom: { value: rooms }, uParallax: bu.parallax, uSDetail: detail };
   const decl = Object.keys(uniforms).map((k) => `uniform float ${k};`).join('\n');
   const tables = shaderTables();
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, all);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute float aSeed;\nflat varying float vSeed;\nflat varying float vSK;\nflat varying float vSKind;\nflat varying float vSOpen;\nflat varying float vSShut;\nvarying vec3 vSWorld;\nvarying vec3 vSNormal;\nuniform float uSHour;\n${decl}\n${tables}\n${STORE_COMMON}`)
+      .replace('#include <common>', `#include <common>\nattribute float aSeed;\nflat varying float vSeed;\nflat varying float vSK;\nflat varying float vSKind;\nflat varying float vSOpen;\nflat varying float vSShut;\nvarying vec3 vSWorld;\nvarying vec3 vSNormal;\n${decl}\n${tables}\n${STORE_COMMON}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvSeed = aSeed;\nvSWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSNormal = normalize(mat3(modelMatrix) * objectNormal);\n${STORE_VERTEX}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nflat varying float vSeed;\nflat varying float vSK;\nflat varying float vSKind;\nflat varying float vSOpen;\nflat varying float vSShut;\nvarying vec3 vSWorld;\nvarying vec3 vSNormal;\nuniform sampler2D uIntMap;\nuniform vec4 uSRect[${ATLAS_CELLS}];\nuniform vec4 uSRoom[${ATLAS_CELLS}];\nuniform float uParallax;\nuniform float uSDetail;\n${decl}\n${nightHash}\n${tables}\n${STORE_COMMON}`)
       .replace('#include <map_fragment>', STORE_MAIN.replace('#include <gta7_store_room>', STORE_ROOM))
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.08, sGlass);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = min(mix(roughness, 0.08, sGlass), mix(1.0, 0.2, uRain * 0.8));')
       .replace(
         '#include <emissivemap_fragment>',
-        `${STORE_EMISSIVE}\nif (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {\n  if (vSeed >= 1.0) ${night}\n  else totalEmissiveRadiance *= mix(0.15, 1.0, vSOpen);\n}\n${STORE_AFTER}`,
+        `${STORE_EMISSIVE}\nif (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {\n  if (vSeed >= 1.0 && idx != S_BANK_CELL) ${night}\n  else if (idx != S_BANK_CELL || sGlass > 0.5) totalEmissiveRadiance *= mix(0.15, 1.0, vSOpen);\n}\n${STORE_AFTER}`,
       );
     patchBuildingFog(shader, bu);
   };
   mat.customProgramCacheKey = () => STOREFRONT_PROGRAM;
   return mat;
-}
-
-/** Sets the time of day (hours) the storefront material opens and shuts its shops by. */
-export function setStorefrontClock(mat: THREE.Material, hours: number): void {
-  (mat.userData.hour as { value: number }).value = hours;
 }
 
 /** Turns the High tier's storefront detail (the drawn rooms, shutters, wear, numbers, fascia colours) on or off. */

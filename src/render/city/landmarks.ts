@@ -148,16 +148,19 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
     trim.seed = trimGlow(lm.kind === 'stepped' ? 'warmFlood' : 'coolFlood', base * 10);
   };
   const beacons: Array<[number, number, number, number]> = [];
-  /** An aircraft beacon's lamp round a mast or spire just under its tip at (bx, top, bz): a red box 0.6 m across. */
-  const beacon = (bx: number, top: number, bz: number) => {
+  /** An aircraft beacon's lamp round a mast or spire just under its tip at (bx, top, bz): a red box 2 `r` m across. */
+  const beacon = (bx: number, top: number, bz: number, r = 0.3) => {
     const phase = (hashInts(b.id, beacons.length, 0xbeac) % 1000) / 1000;
     trim.seed = trimGlow('beacon', phase * 1000);
-    trim.box(bx - 0.3, top - 1.0, bz - 0.3, bx + 0.3, top - 0.4, bz + 0.3, { uv: W, color: [0.5, 0.06, 0.04] });
+    trim.box(bx - r, top - 1.0, bz - r, bx + r, top - 0.4, bz + r, { uv: W, color: [0.5, 0.06, 0.04] });
     beacons.push([bx, top - 0.4, bz, phase]);
   };
-  /** The four corners of the tower's top roof carry a beacon each, its top `top` m up (on the parapet, or the rail). */
-  const cornerBeacons = (top = y + 1.6) => {
-    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) beacon(cx + sx * (w / 2 - 0.4), top, cz + sz * (d / 2 - 0.4));
+  /**
+   * The four corners of the tower's top roof carry a beacon each, standing on the parapet: `r` its half width, `inset` how
+   * far in from the walls it stands (a slim one at the edge where the crown's own walls or rail start 0.3 m in).
+   */
+  const cornerBeacons = (r = 0.3, inset = 0.4) => {
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) beacon(cx + sx * (w / 2 - inset), y + 1.6, cz + sz * (d / 2 - inset), r);
   };
   /** Light of their own from inside, `k` of full. */
   const glazing = (k: number) => {
@@ -278,7 +281,7 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
       prism(trim, cx, cz, Math.min(w, d) * k * 0.6, 0, y + h + 2.5, y + h + 4.5, 4, metal);
       prism(trim, cx, cz, 0.3, 0.1, y + h + 4.5, y + h + lm.spire, 6, metal);
       beacon(cx, y + h + lm.spire, cz);
-      cornerBeacons(y + base + 1.0);
+      cornerBeacons(0.13, 0.15);
       break;
     }
     case 'crown': {
@@ -392,7 +395,7 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
       const [mx, , mz] = P(L - 0.3, bq + bl, 0);
       prism(trim, mx, mz, 0.25, 0.08, yr + 7, yr + 7 + lm.spire, 6, [0.85, 0.85, 0.86]);
       beacon(mx, yr + 7 + lm.spire, mz);
-      cornerBeacons();
+      cornerBeacons(0.13, 0.15);
       break;
     }
   }

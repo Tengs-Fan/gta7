@@ -1,5 +1,6 @@
 // Shallow, batched facade relief. Building footprints, roof heights and street
 // clearances still come from the simulation; these are architectural finishes.
+import { CURB_H } from '../world/constants';
 import { hashInts, type Building, type FacadeStyle, type Side, type Tier } from '../world/layout';
 import { COPING_H, PARAPET_H } from './city/rooftops';
 import { GeoBuilder, scaleRgb, type RGB } from './geo';
@@ -37,9 +38,20 @@ export function trimColors(b: Building, color: RGB, style: FacadeStyle = b.style
   return { trim, cap: glass ? [0.3, 0.36, 0.39] : scaleRgb(trim, 1.12) };
 }
 
-/** Sills, cornices and structural piers give the window atlases a real silhouette. */
-/** `style` is the facade the tier is drawn in (a glass tower's podium is in stone). */
-export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number, color: RGB, style: FacadeStyle = b.style): void {
+/**
+ * The piers the facade shader paints between an office block's bays: at the left edge of the window columns c where
+ * (c + offset) % every is 0, none (a ribbon of glass) with `every` 0. `night` is the walls' night seed and `offset` the
+ * columns their atlas is shifted by.
+ */
+export function officePiers(night: number, offset: number): { every: number; offset: number } {
+  return { every: [0, 2, 1][Math.round(night * 1000) % 3]!, offset };
+}
+
+/**
+ * Sills, cornices and structural piers give the window atlases a real silhouette. `style` is the facade the tier is drawn
+ * in (a glass tower's podium is in stone); `piers` where an office block's painted piers stand.
+ */
+export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number, color: RGB, style: FacadeStyle = b.style, piers: { every: number; offset: number } | null = null): void {
   const width = t.maxX - t.minX;
   const depth = t.maxZ - t.minZ;
   if (Math.min(width, depth) < 3) return;
@@ -91,14 +103,13 @@ export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number,
     }
   }
 
-  // Office towers get intermediate structural piers, so their broad street walls carry a readable vertical rhythm
-  // instead of looking like one uninterrupted painted plane.
-  if (style === 'office') {
-    const stride = FACADE_CELL[style].w * 2;
+  // A pilaster up each pier the facade shader paints between an office block's bays, so a broad street wall has a real
+  // vertical rhythm; none on a block of ribbon windows, whose glass runs on past the cells' edges.
+  if (style === 'office' && piers && piers.every > 0) {
+    const w = FACADE_CELL[style].w;
     for (const wl of tierWalls(t)) {
-      const offset = Math.ceil((wl.u + 0.5) / stride) * stride - wl.u;
-      for (let d = offset; d < wl.len - 0.5; d += stride) {
-        wallBox(g, wl, d - 0.1, d + 0.1, 0.01, 0.2, bottom, t.y1 - 0.16, trim);
+      for (let c = Math.ceil((wl.u + 0.5) / w); c * w - wl.u < wl.len - 0.5; c++) {
+        if ((c + piers.offset) % piers.every === 0) wallBox(g, wl, c * w - wl.u - 0.1, c * w - wl.u + 0.1, 0.01, 0.2, bottom, t.y1 - 0.16, trim);
       }
     }
   }
@@ -385,6 +396,8 @@ export function windowUnits(g: GeoBuilder, b: Building, t: Tier, baseY: number, 
     if (skip.includes(wl.side)) continue;
     for (const c of wholeCells(wl, cell.w, 0.3)) {
       for (let k = Math.max(0, Math.ceil((t.y0 - baseY) / cell.h - 1e-6)); baseY + (k + 1) * cell.h < t.y1; k++) {
+        // The ground floor of a block without shops: a unit there would stand over the pavement at knee height.
+        if (baseY + k * cell.h < CURB_H + cell.h - 0.01) continue;
         if (hashInts(b.id, c, k, 0xac) / 4294967296 >= WINDOW_UNIT_SHARE) continue;
         const fit = facadeWindowFit(b.style, baseY + k * cell.h, t.y1);
         const fitN = facadeWindowFit(b.style, baseY + (k + 1) * cell.h, t.y1);
@@ -394,7 +407,7 @@ export function windowUnits(g: GeoBuilder, b: Building, t: Tier, baseY: number, 
         const mid = c * cell.w - wl.u + ((win.x0 + win.x1) / 2) * cell.w;
         const grey: RGB = hashInts(b.id, c, k, 0xad) % 2 === 0 ? [0.62, 0.62, 0.6] : [0.74, 0.73, 0.69];
         wallBox(g, wl, mid - 0.31, mid + 0.31, -0.2, 0.32, y + 0.01, y + 0.43, grey, true);
-        wallQuad(g, wl, [[mid - 0.26, 0.325, y + 0.06], [mid + 0.26, 0.325, y + 0.06], [mid + 0.26, 0.325, y + 0.38], [mid - 0.26, 0.325, y + 0.38]], [0.2, 0.21, 0.21]);
+        wallQuad(g, wl, [[mid - 0.26, 0.34, y + 0.06], [mid + 0.26, 0.34, y + 0.06], [mid + 0.26, 0.34, y + 0.38], [mid - 0.26, 0.34, y + 0.38]], [0.2, 0.21, 0.21]);
         n++;
       }
     }

@@ -7,11 +7,12 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import {
-  FRONT_REPEAT_DISTANCE, STOREFRONT_PROGRAM, boardTurn, frontRandom, frontSeed, frontWear, hasBlade, lobbySeed, setStorefrontDetail, shopOpenAt, shutterDown, storefrontPlan, streetNumber,
+  FRONT_REPEAT_DISTANCE, STEP_TOP, STOREFRONT_PROGRAM, boardTurn, frontRandom, frontSeed, frontWear, hasBlade, hasStep, lobbySeed, setStorefrontDetail, shopOpenAt, shutterDown, storefrontPlan, streetNumber,
 } from '../../src/render/city/storefronts';
 import {
   ATLAS_CELLS, ATLAS_SIZE, BANK_ROOM, CELLS, INTERIORS, LOBBY_GLASS, OPEN_SIGN, ROOM_LOOK, ROOM_PATTERN, SHOP_CELLS, SHOPS, bladeUv, storefrontAtlas, storefrontUv,
 } from '../../src/render/textures';
+import { CURB_H } from '../../src/world/constants';
 import type { StaticWorld } from '../../src/world/staticWorld';
 import { world } from './helpers';
 
@@ -189,6 +190,24 @@ describe('the city\'s shop fronts', () => {
     }
     // Two faces of four vertices each.
     expect(faces).toBe(blades * 8);
+  });
+
+  it('lays the floor of a doorway behind a step at the step\'s height', () => {
+    const front = city.group.getObjectByName('storefronts') as THREE.Mesh;
+    const p = front.geometry.getAttribute('position');
+    const nr = front.geometry.getAttribute('normal');
+    // The floors' corners (quads facing up), hashed by the half metre.
+    const floors = new Map<string, number>();
+    for (let i = 0; i < p.count; i++) if (nr.getY(i) > 0.99) floors.set(`${Math.round(p.getX(i))},${Math.round(p.getZ(i))}`, p.getY(i));
+    const heights = { step: new Set<number>(), flat: new Set<number>() };
+    for (const f of storefrontPlan(W.layout)) {
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        const y = floors.get(`${Math.round(f.x) + dx},${Math.round(f.z) + dz}`);
+        if (y !== undefined) heights[hasStep(f) ? 'step' : 'flat'].add(Math.round((y - CURB_H) * 1000));
+      }
+    }
+    expect([...heights.step]).toContain(STEP_TOP * 1000);
+    expect([...heights.flat]).toContain(6);
   });
 
   it('marks the hospital, police and hotel lobbies for their rooms, and switches the High detail by uniform alone', () => {

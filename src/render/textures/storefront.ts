@@ -2080,5 +2080,7 @@ export function storefrontAtlas(): StorefrontAtlas {
   const emissive = toTexture(ce, true, false);
   const interior = toTexture(ci, true, false);
   interior.name = 'storefront-interior';
+  // 11 MB that only the painting needs.
+  sinkCanvas = null;
   return { map, emissive, interior };
 }

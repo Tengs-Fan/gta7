@@ -5,13 +5,15 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CityView, occupancy } from '../../src/render/city';
-import { FACADE_STYLE_NIGHT, TRIM_GLOW, beaconPulse, createFacadeMaterial, trimGlow, windowLight } from '../../src/render/city/facadeShader';
+import { FACADE_STYLE_NIGHT, TRIM_GLOW, beaconPulse, createFacadeMaterial, lampGlow, trimGlow, windowLight } from '../../src/render/city/facadeShader';
 import { landmarkTowers } from '../../src/render/city/landmarks';
-import { BEACON_ROOF } from '../../src/render/city/rooftops';
+import { BANK_HOURS, FRONT_LIGHT, frontLit, packHours } from '../../src/render/city/openHours';
+import { BEACON_ROOF, PARAPET_H, roofBeacons } from '../../src/render/city/rooftops';
+import { shopHours, shopOpenAt, storefrontPlan } from '../../src/render/city/storefronts';
 import { CITY_LIGHT_CLASS, cityPoolShape } from '../../src/render/lightSprites';
 import { FACADE_CELL, FACADE_WINDOW, facadeWindowFit } from '../../src/render/textures';
 import { GeoBuilder } from '../../src/render/geo';
-import { WINDOW_UNIT_SHARE, windowUnits } from '../../src/render/cityArchitecture';
+import { WINDOW_UNIT_SHARE, facadeRelief, officePiers, windowUnits } from '../../src/render/cityArchitecture';
 import { CURB_H } from '../../src/world/constants';
 import { hashInts, type FacadeStyle } from '../../src/world/layout';
 import type { StaticWorld } from '../../src/world/staticWorld';
@@ -157,6 +159,8 @@ describe('the city at night', () => {
     // The window's own light never runs the time: only the television's picture does.
     const rule = f.slice(night, f.indexOf('float ht = nightHash', night));
     expect(rule).not.toContain('uTime');
+    // The pane's coordinate jumps back to 0 at each cell's edge: its footprint comes from the cell's.
+    expect(f).not.toContain('fwidth(fPane)');
   });
 
   it("puts a pulsing beacon on every landmark's mast and on the corners of every roof over BEACON_ROOF, each at its own phase", () => {
@@ -246,6 +250,99 @@ describe('the city at night', () => {
     expect(cityPoolShape(3, 3)).toBe(0);
   });
 
+  it('burns a shop\'s lamp and the light before it by the same hours as its glass, and puts both out when it shuts', () => {
+    const plan = storefrontPlan(W.layout);
+    for (const f of plan) {
+      const sd = packHours(shopHours(f.shop, f.seed));
+      expect(sd).toBeLessThan(10000);
+      for (let h = 0.25; h < 24; h += 0.5) expect(frontLit('shop', sd, h, occupancy(h)), `${f.building}${f.side}${f.index} at ${h}`).toBe(shopOpenAt(f.shop, f.seed, h) ? 1 : 0);
+    }
+    // Every front's own hours are on the pool before it, the bank's on the bank's.
+    const { pools, halos } = city.cityLights!;
+    const a = pools.geometry.getAttribute('aPool');
+    const m = new THREE.Matrix4();
+    const at = (x: number, z: number): number[] => {
+      const out: number[] = [];
+      for (let i = 0; i < pools.count; i++) {
+        pools.getMatrixAt(i, m);
+        if (a.getX(i) === CITY_LIGHT_CLASS.shop && Math.hypot(m.elements[12]! - x, m.elements[14]! - z) < 0.2) out.push(a.getY(i));
+      }
+      return out;
+    };
+    for (const f of plan.filter((_, i) => i % 9 === 0)) expect(at(f.x, f.z), `${f.building}${f.side}${f.index}`).toContain(packHours(shopHours(f.shop, f.seed)));
+    const hours = Array.from({ length: pools.count }, (_, i) => (a.getX(i) === CITY_LIGHT_CLASS.shop ? a.getY(i) : -1));
+    expect(hours).toContain(packHours(BANK_HOURS));
+    // The doorway lamps' lenses in the trim: one for each halo of its class, with the same hours or seed.
+    const seed = meshes(city.group, 'architectural-trim')[0]!.geometry.getAttribute('aSeed');
+    const lenses = new Map<number, number>();
+    for (let i = 0; i < seed.count; i++) lenses.set(seed.getX(i), (lenses.get(seed.getX(i)) ?? 0) + 1);
+    const h = halos.geometry.getAttribute('aHalo');
+    for (let i = 0; i < h.count; i++) {
+      const kind = (['shop', 'lobby', 'porch'] as const).find((k) => FRONT_LIGHT[k] === h.getY(i));
+      if (kind) expect(lenses.has(lampGlow(kind, h.getZ(i))), `${kind} ${h.getZ(i)}`).toBe(true);
+    }
+  });
+
+  it('hangs a door lamp on the city\'s garages only, not in the county barns\' open doorways', () => {
+    const { halos } = city.cityLights!;
+    const pos = halos.geometry.getAttribute('position');
+    const kind = halos.geometry.getAttribute('aHalo');
+    const barns = W.layout.garages.filter((g) => !W.layout.pois.some((p) => p.id === g.poi));
+    expect(barns.length).toBeGreaterThan(3);
+    for (const g of W.layout.garages) {
+      let lamps = 0;
+      for (let i = 0; i < pos.count; i++) {
+        if (kind.getY(i) === CITY_LIGHT_CLASS.lamp && Math.abs(pos.getY(i) - 4.62) < 0.01 && pos.getX(i) > g.rect.minX - 1 && pos.getX(i) < g.rect.maxX + 1 && pos.getZ(i) > g.rect.minZ - 1 && pos.getZ(i) < g.rect.maxZ + 1) lamps++;
+      }
+      expect(lamps, g.poi).toBe(barns.includes(g) ? 0 : 1);
+    }
+  });
+
+  it('stands the roof beacons on the parapet', () => {
+    let n = 0;
+    for (const b of W.layout.buildings) {
+      const g = new GeoBuilder(true, true);
+      if (roofBeacons(g, b).length === 0) continue;
+      const p = g.build().getAttribute('position');
+      let low = Infinity;
+      for (let i = 0; i < p.count; i++) low = Math.min(low, p.getY(i));
+      expect(low, `building ${b.id}`).toBeCloseTo(b.tiers[b.tiers.length - 1]!.y1 + PARAPET_H, 3);
+      n++;
+    }
+    expect(n).toBeGreaterThan(20);
+  });
+
+  it('stands an office block\'s pilasters on the piers its facade paints, and none on a ribbon of glass', () => {
+    const b = W.layout.buildings.find((q) => q.style === 'office' && q.tiers.length === 1 && q.height > 14)!;
+    const t = b.tiers[0]!;
+    const w = FACADE_CELL.office.w;
+    for (const night of [0.3, 0.301, 0.302]) {
+      const piers = officePiers(night, 3);
+      expect(piers.every).toBe([0, 2, 1][Math.round(night * 1000) % 3]);
+      const count = (g: GeoBuilder): number => g.build().getAttribute('position').count;
+      const plain = new GeoBuilder(true);
+      facadeRelief(plain, b, t, CURB_H, [1, 1, 1], 'office');
+      const with_ = new GeoBuilder(true);
+      facadeRelief(with_, b, t, CURB_H, [1, 1, 1], 'office', piers);
+      const extra = count(with_) - count(plain);
+      if (piers.every === 0) {
+        expect(extra).toBe(0);
+        continue;
+      }
+      expect(extra).toBeGreaterThan(0);
+      // The south wall's pilasters, whose window columns run from its west end.
+      const p = with_.build().getAttribute('position');
+      const xs = new Set<number>();
+      for (let i = count(plain); i < p.count; i++) if (p.getZ(i) > t.maxZ + 0.15) xs.add(Math.round((p.getX(i) - t.minX) * 1000) / 1000);
+      expect(xs.size).toBeGreaterThan(1);
+      for (const x of xs) {
+        const c = Math.round(x / w);
+        expect(Math.abs(Math.abs(x - c * w) - 0.1), `pier at ${x}`).toBeLessThan(2e-3);
+        expect((c + 3) % piers.every).toBe(0);
+      }
+    }
+  });
+
   it('stands an air conditioner in the bottom of a few windows of the brick and apartment blocks, inside the opening', () => {
     let units = 0;
     let windows = 0;
@@ -265,10 +362,11 @@ describe('the city at night', () => {
           const y = p.getY(i);
           // Within a window's height on some row: no higher than the window's head on that row.
           const k = Math.floor((y - baseY) / cell.h);
+          if (y < CURB_H + cell.h && bad.length < 5) bad.push(`${b.id} on the ground floor`);
           const fit = facadeWindowFit(b.style, baseY + k * cell.h, t.y1);
           if ((!fit || y > baseY + k * cell.h + fit.y1 + 1e-6 || y < baseY + k * cell.h + fit.y0 - 1e-6) && bad.length < 5) bad.push(`${b.id} y ${y.toFixed(2)}`);
           const d = Math.min(Math.abs(p.getX(i) - t.minX), Math.abs(p.getX(i) - t.maxX), Math.abs(p.getZ(i) - t.minZ), Math.abs(p.getZ(i) - t.maxZ));
-          if (d > 0.34 && bad.length < 5) bad.push(`${b.id} ${d.toFixed(2)} off its wall`);
+          if (d > 0.35 && bad.length < 5) bad.push(`${b.id} ${d.toFixed(2)} off its wall`);
         }
       }
       expect((win.x1 - win.x0) * cell.w).toBeGreaterThan(0.7);

@@ -4,6 +4,7 @@
 // the software tier, which has no such shading, they are a painted batch.
 
 import * as THREE from 'three';
+import { FRONT_LIGHT, FRONT_LIT_GLSL, type FrontLight } from './city/openHours';
 
 /** UnrealBloomPass's luminance threshold (GameRenderer). Every glow stays under it, so bloom never toggles on one. */
 export const BLOOM_THRESHOLD = 2.6;
@@ -817,12 +818,12 @@ export class LampHaze {
  * The city's fixed lights after dark, on High: a halo round each lamp that the city's geometry lights by its own glow
  * (aircraft beacons, porch lamps, the lamps over the garage doors and in the shops' doorways), and the light that falls
  * on the ground in front of a lit shop window, a doorway, a porch or a garage door, an additive decal fading over two or
- * three metres. Each class goes on and off as the windows and shops do (`cityLightOn`), so the pool in front of a closed
- * shop goes down with its glass. Two draws in all (the halos' points and the pools' instances), static: nothing is
+ * three metres. Each goes on and off with the glass and the lamp it belongs to (`frontLit`, city/openHours.ts), so there is
+ * no pool in front of a closed shop. Two draws in all (the halos' points and the pools' instances), static: nothing is
  * written per frame. Medium and Low draw the lamps' own glow (the trim's) without them.
  */
-export type CityLightClass = 'shop' | 'lobby' | 'home' | 'lamp' | 'porch' | 'beacon';
-export const CITY_LIGHT_CLASS: Readonly<Record<CityLightClass, number>> = { shop: 0, lobby: 1, home: 2, lamp: 3, porch: 4, beacon: 5 };
+export type CityLightClass = FrontLight | 'beacon';
+export const CITY_LIGHT_CLASS: Readonly<Record<CityLightClass, number>> = { ...FRONT_LIGHT, beacon: 5 };
 
 /** A pool of light on the ground before a wall: its middle at the wall's foot, `w` m along the wall, `reach` m out along (nx, nz). */
 export interface CityPool {
@@ -834,7 +835,7 @@ export interface CityPool {
   nz: number;
   w: number;
   reach: number;
-  /** 0..1: when it goes off (as the frontage's seed), or for a beacon its phase. */
+  /** When it goes off: a shop's packed hours (packHours), else the frontage's seed 0..1; for a beacon its phase. */
   seed: number;
   color: Rgb;
 }
@@ -856,18 +857,15 @@ export const CITY_POOL_CAP = 8192;
 /** Beacons fog as if this much nearer: they are meant to be seen across the bay. */
 const BEACON_FOG = 0.4;
 
-/** A frontage's light: the facade shader's FRONT_FRAG_MAIN rule for its class, porches, beacons' pulses. */
+/** A frontage's light by its hours or seed, or a beacon's pulse. */
 const CITY_LIGHT_ON = /* glsl */ `
 uniform float uNight;
 uniform float uOccupancy;
-uniform float uShopOcc;
+uniform float uHour;
 uniform float uTime;
+${FRONT_LIT_GLSL}
 float cityLightOn(float cls, float sd) {
-  if (cls < 0.5) return mix(0.15, 1.0, step(sd, uShopOcc));
-  if (cls < 1.5) return 0.75 * (0.3 + 0.7 * clamp(uOccupancy / 0.6, 0.0, 1.0));
-  if (cls < 2.5) return step(sd, uOccupancy * 1.3);
-  if (cls < 3.5) return 1.0;
-  if (cls < 4.5) return step(sd, 0.45 + uOccupancy);
+  if (cls < 4.5) return frontLit(cls, sd, uHour, uOccupancy);
   float x = fract(uTime / (2.6 + 0.8 * sd) + sd);
   return 0.06 + smoothstep(0.0, 0.06, x) * (1.0 - smoothstep(0.22, 0.45, x));
 }`;
@@ -928,8 +926,11 @@ varying vec3 vColor;
 #include <fog_pars_fragment>
 void main() {
   float across = abs( vUv.x - 0.5 ) * 2.0;
+  // Clamped: with multisampling a pixel's centre may lie outside the triangle that covers one of its samples, and on a
+  // pool seen edge on from across the bay the uv there runs to hundreds below 0, whose exp is infinite.
+  float out01 = clamp( vUv.y, 0.0, 1.0 );
   // Strongest at the wall, about a third of it 1.2 m out on a 3 m reach, nothing at its end; soft at the window's ends.
-  float a = ( 1.0 - smoothstep( 0.55, 1.0, across ) ) * exp( - 2.6 * vUv.y ) * ( 1.0 - smoothstep( 0.6, 1.0, vUv.y ) );
+  float a = ( 1.0 - smoothstep( 0.55, 1.0, across ) ) * exp( - 2.6 * out01 ) * ( 1.0 - smoothstep( 0.6, 1.0, out01 ) );
   ${FOG_FADE}
   gl_FragColor = vec4( vColor * a, 1.0 );
   #include <tonemapping_fragment>
@@ -946,7 +947,7 @@ export function cityPoolShape(out: number, reach: number): number {
 export interface CityLightUniforms {
   night: { value: number };
   occupancy: { value: number };
-  shopOccupancy: { value: number };
+  hour: { value: number };
   time: { value: number };
 }
 
@@ -959,7 +960,7 @@ export class CityLights {
   constructor(halos: readonly CityHalo[], pools: readonly CityPool[], u: CityLightUniforms) {
     if (halos.length > CITY_HALO_CAP || pools.length > CITY_POOL_CAP) throw new Error(`city lights over their caps: ${halos.length} halos, ${pools.length} pools`);
     this.group.name = 'city-lights';
-    const shared = { uNight: u.night, uOccupancy: u.occupancy, uShopOcc: u.shopOccupancy, uTime: u.time };
+    const shared = { uNight: u.night, uOccupancy: u.occupancy, uHour: u.hour, uTime: u.time };
     const geo = new THREE.BufferGeometry();
     const hp = new Float32Array(halos.length * 3);
     const hc = new Float32Array(halos.length * 3);
