@@ -233,14 +233,15 @@ describe('the near shadow cascade (High)', () => {
     for (const L of [new THREE.Vector3(0.3, 0.9, 0.2), new THREE.Vector3(-0.8, 0.25, 0.5), new THREE.Vector3(0.1, 0.12, -0.95)]) {
       L.normalize();
       const base = new THREE.Vector3(128, 2, -192);
-      c.place(base, L, 1, 220);
+      const eye = base.clone();
+      c.place(base, L, 1, 220, eye);
       const p = new THREE.Vector3(131, 3.5, -188);
       const t0 = texelOf(c.light, p);
       for (let k = 1; k <= 40; k++) {
         // A walk and a turn: the centre swings round the camera by NEAR_AHEAD.
         const yaw = k * 0.37;
         const f = base.clone().add(new THREE.Vector3(Math.sin(k * 1.7) * 3 + Math.sin(yaw) * NEAR_AHEAD, 0, Math.cos(k * 2.3) * 3 + Math.cos(yaw) * NEAR_AHEAD));
-        c.place(f, L, 1, 220);
+        c.place(f, L, 1, 220, eye.copy(base).add(new THREE.Vector3(Math.sin(k * 1.7) * 3, 0, Math.cos(k * 2.3) * 3)));
         const t = texelOf(c.light, p);
         worst = Math.max(worst, fracErr(t.x - t0.x), fracErr(t.y - t0.y));
       }
@@ -249,13 +250,32 @@ describe('the near shadow cascade (High)', () => {
     expect(NEAR_SPAN / NEAR_SIZE).toBeLessThan(0.02);
   });
 
+  it('a look round in place never shifts the sun map by part of a texel, wherever the player stands (the focus swings 45 m)', () => {
+    const texel = 150 / 1024;
+    const L = new THREE.Vector3(-0.8, 0.25, 0.5).normalize();
+    const ex = new THREE.Vector3(L.z, 0, -L.x).normalize();
+    const ey = new THREE.Vector3().crossVectors(L, ex);
+    const eye = new THREE.Vector3(20, 3, -14);
+    const at = (yaw: number) => snapToTexels(new THREE.Vector3(eye.x + Math.sin(yaw) * FAR_AHEAD, 1, eye.z + Math.cos(yaw) * FAR_AHEAD), L, texel, eye, new THREE.Vector3());
+    const t0 = at(0);
+    let worst = 0;
+    for (let yaw = 0.1; yaw < 6.3; yaw += 0.1) {
+      const d = at(yaw).sub(t0);
+      for (const e of [ex, ey]) {
+        const n = d.dot(e) / texel;
+        worst = Math.max(worst, Math.abs(n - Math.round(n)));
+      }
+    }
+    expect(worst).toBeLessThan(1e-3);
+  });
+
   it('snapToTexels moves the target by whole texels and keeps it within half a texel of the focus across the light', () => {
     const L = new THREE.Vector3(0.4, 0.5, -0.3).normalize();
     const out = new THREE.Vector3();
     const texel = NEAR_SPAN / NEAR_SIZE;
     for (let k = 0; k < 20; k++) {
       const f = new THREE.Vector3(37.3 * k, 4.2, -11.9 * k);
-      snapToTexels(f, L, texel, out);
+      snapToTexels(f, L, texel, f, out);
       const d = f.clone().sub(out);
       // What is left is along the light (moving along it changes nothing on the map) plus under a texel across it.
       d.addScaledVector(L, -d.dot(L));
@@ -324,6 +344,33 @@ describe('the street lamps\' shadows (High, at night)', () => {
     for (const l of ls.slice(0, LAMP_SHADOWS)) (l.shadow as { map: unknown }).map = null;
     sh.setEnabled(false);
     expect(ls.every((l) => !l.castShadow)).toBe(true);
+  });
+
+  it('a shadow fades in with its lamp\'s lead, so lamps change places without a pop', () => {
+    const ls = [0, 1, 2, 3].map(() => new THREE.SpotLight(0xffffff, 55));
+    const sh = new LampShadows(ls);
+    sh.setEnabled(true);
+    // Lamps every 25 m along a street; the player walks past them. The shadow each lamp throws, whatever light carries it.
+    const strength = (x: number) => {
+      ls.forEach((l, i) => {
+        l.position.set(i * 25, 6, 0);
+        l.intensity = 55;
+      });
+      sh.update(new THREE.Vector3(x, 1, 2));
+      return [0, 1, 2, 3].map((i) => {
+        const at = ls.findIndex((l) => l.position.x === i * 25);
+        return at < LAMP_SHADOWS ? ls[at]!.shadow.intensity : 0;
+      });
+    };
+    let last = strength(0);
+    let worst = 0;
+    for (let x = 0.05; x <= 75; x += 0.05) {
+      const now = strength(x);
+      now.forEach((v, i) => { worst = Math.max(worst, Math.abs(v - last[i]!)); });
+      last = now;
+    }
+    expect(worst).toBeLessThan(0.05);
+    expect(Math.max(...strength(25))).toBe(1);
   });
 
   it('only High casts them', () => {

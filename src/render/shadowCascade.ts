@@ -178,18 +178,24 @@ export function cascadeInstalled(): boolean {
   return installed && c.shadowmap_pars_fragment!.includes(MARK) && c.lights_fragment_begin!.includes('gta7CascadeShadow');
 }
 
+/** Spacing (m) of the grid of world points the shadow maps' texels are measured from. */
+const SNAP_GRID = 64;
 /**
- * Snaps an orthographic shadow camera's target to whole texels of its map, measured from a point on a 64 m grid near
- * `focus` (as Environment.placeShadow does for the sun map): the light aims along -L with +Y up, so the texel rows and
- * columns run along ex = Y x L and ey = L x ex. Writes the target into `out`.
+ * Snaps an orthographic shadow camera's target to whole texels of its map in the shadow camera's own frame, so static
+ * shadow edges are not re-rasterised as the camera moves: three aims that camera along -L with +Y up, so its texel rows
+ * and columns run along ex = Y x L and ey = L x ex. The texels are measured from the point of the 64 m grid nearest
+ * `eye` (the camera), not from the origin, as the light turns all the time with the sun and slides them under the scene
+ * in proportion to the distance from that point; and not from the point nearest `focus`, which swings 45 m round the
+ * camera as the player looks about and would jump every edge by up to half a texel (7 cm on Medium) at each grid line.
+ * Moving the target along L changes nothing on the map. Writes the target into `out`.
  */
-export function snapToTexels(focus: THREE.Vector3, L: THREE.Vector3, texel: number, out: THREE.Vector3): THREE.Vector3 {
+export function snapToTexels(focus: THREE.Vector3, L: THREE.Vector3, texel: number, eye: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
   const ex = new THREE.Vector3(L.z, 0, -L.x);
   if (ex.lengthSq() < 1e-12) ex.set(1, 0, 0);
   else ex.normalize();
   const ey = new THREE.Vector3().crossVectors(L, ex);
-  const ax = Math.round(focus.x / 64) * 64;
-  const az = Math.round(focus.z / 64) * 64;
+  const ax = Math.round(eye.x / SNAP_GRID) * SNAP_GRID;
+  const az = Math.round(eye.z / SNAP_GRID) * SNAP_GRID;
   const r = new THREE.Vector3(focus.x - ax, focus.y, focus.z - az);
   const u = Math.round(r.dot(ex) / texel) * texel;
   const v = Math.round(r.dot(ey) / texel) * texel;
@@ -232,10 +238,10 @@ export class NearCascade {
     }
   }
 
-  /** Follows the key light (direction L, shadow strength `intensity`) round `centre`, snapped to the map's texels. */
-  place(centre: THREE.Vector3, L: THREE.Vector3, intensity: number, reach: number): void {
+  /** Follows the key light (direction L, shadow strength `intensity`) round `centre`, snapped to the map's texels as seen from `eye`. */
+  place(centre: THREE.Vector3, L: THREE.Vector3, intensity: number, reach: number, eye: THREE.Vector3): void {
     const texel = NEAR_SPAN / NEAR_SIZE;
-    snapToTexels(centre, L, texel, this.target);
+    snapToTexels(centre, L, texel, eye, this.target);
     this.light.target.position.copy(this.target);
     this.light.position.copy(this.target).addScaledVector(L, reach);
     this.light.target.updateMatrixWorld();
@@ -247,6 +253,8 @@ export class NearCascade {
 /** How many of the street lamps' spot lights (High) cast shadows, and their maps' size. */
 export const LAMP_SHADOWS = 2;
 export const LAMP_SHADOW_SIZE = 512;
+/** A lamp's shadow is at full strength once the lamp lights the player this much (a share) more than the best lamp without one. */
+export const LAMP_SHADOW_LEAD = 0.5;
 
 interface SpotState {
   position: THREE.Vector3;
@@ -316,6 +324,11 @@ export class LampShadows {
         l.target.updateMatrixWorld();
         l.intensity = s.intensity;
       }
+    }
+    // A shadow is as strong as its lamp's lead over the best lamp without one, so it has faded out when they change places.
+    const rival = ls.length > LAMP_SHADOWS ? score(LAMP_SHADOWS) : 0;
+    for (let i = 0; i < LAMP_SHADOWS && i < ls.length; i++) {
+      ls[i]!.shadow.intensity = rival > 0 ? THREE.MathUtils.clamp((score(i) / rival - 1) / LAMP_SHADOW_LEAD, 0, 1) : 1;
     }
     // A dark lamp draws no shadow map once it has one: without any, three binds a depth texture it never uploaded to
     // the shadow sampler, and every lit draw fails (GL_INVALID_OPERATION, a mismatch of texture and sampler type).

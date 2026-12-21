@@ -41,13 +41,6 @@ const GRADE = /* glsl */ `
 		uniform float uLift;
 		uniform float uRush;
 		uniform int uRushTaps;
-		uniform float uLens;
-		uniform float uGrain;
-		uniform float uSharpen;
-		uniform float uTime;
-		uniform float uRain;
-		uniform float uOutline;
-		uniform float uPalette;
 
 		const vec3 LUMA = vec3( 0.2126, 0.7152, 0.0722 );
 
@@ -58,7 +51,7 @@ const GRADE = /* glsl */ `
 			c = 0.18 * pow( max( c, 1e-6 ) / 0.18, vec3( uContrast ) );
 			float k = smoothstep( -2.5, 2.5, log2( max( dot( c, LUMA ), 1e-6 ) / 0.18 ) );
 			vec3 tone = mix( vec3( 0.92, 0.98, 1.1 ), vec3( 1.08, 1.0, 0.9 ), k );
-			c *= mix( vec3( 1.0 ), tone / dot( tone, LUMA ), clamp( uSplit * 1.7, 0.0, 1.0 ) );
+			c *= mix( vec3( 1.0 ), tone / dot( tone, LUMA ), uSplit );
 			// Night black level: a cool grey floor under what the ACES toe would crush (uLift, 0 by day). It fades out
 			// above a few times the lift, so lit facades and the sky keep their brightness (and the curve stays monotonic).
 			c += uLift * vec3( 0.92, 0.98, 1.1 ) * exp( - dot( c, LUMA ) / max( 3.0 * uLift, 1e-6 ) );
@@ -82,96 +75,12 @@ const GRADE = /* glsl */ `
 			return sum / ( taps + 1.0 );
 		}
 
-		// A tiny lens response keeps the image crisp at the edge of the frame without turning the
-		// stylised world into a game of coloured outlines. The centre channel stays anchored while
-		// red and blue drift in opposite directions only in the outer third of the lens.
-		vec3 Lens( vec3 c, vec2 uv ) {
-			if ( uLens < 0.0001 ) return c;
-			vec2 q = uv - 0.5;
-			float edge = smoothstep( 0.18, 0.72, dot( q, q ) * 2.0 );
-			vec2 offset = q * edge * uLens * 0.0035;
-			vec3 sampleR = texture( tDiffuse, uv + offset ).rgb;
-			vec3 sampleB = texture( tDiffuse, uv - offset ).rgb;
-			return vec3( sampleR.r, c.g, sampleB.b );
-		}
-
-		// Sparse droplets on the camera glass. The drops drift slowly and only refract a small area, so the
-		// world rain remains the primary motion cue and the image never turns into a uniform fogged filter.
-		vec3 RainLens( vec3 c, vec2 uv ) {
-			if ( uRain < 0.001 ) return c;
-			float mask = 0.0;
-			float band = floor( uTime * 0.18 );
-			for ( int i = 0; i < 12; i ++ ) {
-				float fi = float( i );
-				vec2 p = fract( vec2(
-					sin( fi * 17.13 + band * 3.71 ) * 43758.5453,
-					sin( fi * 29.47 + band * 5.19 ) * 24634.6345
-				) );
-				p.y = fract( p.y - uTime * ( 0.008 + 0.003 * fract( fi * 0.37 ) ) );
-				vec2 q = ( uv - p ) * vec2( 1.0, 1.65 );
-				float d2 = dot( q, q );
-				mask = max( mask, 1.0 - smoothstep( 0.00005, 0.00072, d2 ) );
-			}
-			if ( mask < 0.001 ) return c;
-			vec2 q = uv - 0.5;
-			vec2 offset = normalize( q + vec2( 1e-4, -1e-4 ) ) * mask * 0.0025;
-			vec3 refracted = texture( tDiffuse, uv + offset ).rgb;
-			return mix( c, mix( c, refracted * vec3( 0.92, 0.97, 1.08 ), 0.58 ), mask * uRain * 0.30 );
-		}
-
-		// Four-tap unsharp masking is deliberately bounded. It restores detail lost to the render
-		// scale and FXAA while leaving bright bloom and silhouettes soft.
-		vec3 Sharpen( vec3 c, vec2 uv ) {
-			if ( uSharpen < 0.0001 ) return c;
-			vec2 px = resolution;
-			vec3 neighbours = texture( tDiffuse, uv + vec2( px.x, 0.0 ) ).rgb;
-			neighbours += texture( tDiffuse, uv - vec2( px.x, 0.0 ) ).rgb;
-			neighbours += texture( tDiffuse, uv + vec2( 0.0, px.y ) ).rgb;
-			neighbours += texture( tDiffuse, uv - vec2( 0.0, px.y ) ).rgb;
-			return max( c + ( c - neighbours * 0.25 ) * uSharpen, 0.0 );
-		}
-
-		float FilmNoise( vec2 p ) {
-			p += vec2( uTime * 17.0, uTime * 11.0 );
-			return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
-		}
-
-		// A restrained ink pass gives the refreshed art direction a clear silhouette language. It
-		// detects luminance breaks in the resolved image, so it follows imported models and
-		// procedural geometry alike without maintaining a second outline scene.
-		vec3 Outline( vec3 c, vec2 uv ) {
-			if ( uOutline < 0.0001 ) return c;
-			vec2 px = resolution * 1.35;
-			vec3 l = texture( tDiffuse, uv - vec2( px.x, 0.0 ) ).rgb;
-			vec3 r = texture( tDiffuse, uv + vec2( px.x, 0.0 ) ).rgb;
-			vec3 d = texture( tDiffuse, uv - vec2( 0.0, px.y ) ).rgb;
-			vec3 u = texture( tDiffuse, uv + vec2( 0.0, px.y ) ).rgb;
-			float edge = length( ( r - l ) + ( u - d ) );
-			float mask = smoothstep( 0.08, 0.34, edge ) * uOutline;
-			return mix( c, c * vec3( 0.42, 0.45, 0.5 ), mask );
-		}
-
-		vec3 Palette( vec3 c ) {
-			if ( uPalette < 0.0001 ) return c;
-			vec3 poster = floor( max( c, 0.0 ) * 9.0 + 0.5 ) / 9.0;
-			return mix( c, poster, uPalette );
-		}
-
 		void main() {
 			vec4 col;
 			if ( uFxaa > 0.5 ) col = ApplyFXAA( tDiffuse, resolution.xy, vUv );
 			else col = texture( tDiffuse, vUv );
 			if ( uRush > 0.004 ) col.rgb = Rush( col.rgb, vUv );
-			col.rgb = Lens( col.rgb, vUv );
-			col.rgb = RainLens( col.rgb, vUv );
-			col.rgb = Sharpen( col.rgb, vUv );
-			col.rgb = Outline( col.rgb, vUv );
-			if ( uGrain > 0.0001 ) {
-				float noise = FilmNoise( gl_FragCoord.xy ) - 0.5;
-				col.rgb *= 1.0 + noise * uGrain;
-			}
 			if ( uGrade > 0.5 ) col.rgb = Grade( col.rgb, vUv );
-			col.rgb = Palette( col.rgb );
 			gl_FragColor = col;
 		}`;
 
@@ -214,13 +123,6 @@ export class FinishPass extends Pass {
         uLift: { value: 0 },
         uRush: { value: 0 },
         uRushTaps: { value: 10 },
-        uLens: { value: 0 },
-        uGrain: { value: 0 },
-        uSharpen: { value: 0 },
-        uTime: { value: 0 },
-        uRain: { value: 0 },
-        uOutline: { value: 0 },
-        uPalette: { value: 0 },
       },
       vertexShader: FXAAShader.vertexShader,
       fragmentShader: finishFragmentShader,
@@ -253,30 +155,6 @@ export class FinishPass extends Pass {
 
   set rush(k: number) {
     this.material.uniforms.uRush!.value = Math.min(1, Math.max(0, k));
-  }
-
-  /** Edge lens separation, film grain and unsharp mask, all kept in restrained 0..1 ranges. */
-  setLens(lens: number, grain: number, sharpen: number, time = 0): void {
-    const u = this.material.uniforms;
-    u.uLens!.value = Math.min(1, Math.max(0, lens));
-    u.uGrain!.value = Math.min(1, Math.max(0, grain));
-    u.uSharpen!.value = Math.min(1, Math.max(0, sharpen));
-    u.uTime!.value = Number.isFinite(time) ? time : 0;
-  }
-
-  /** Wet camera glass response, driven by the current rain intensity. */
-  setRain(rain: number): void {
-    this.material.uniforms.uRain!.value = Math.min(1, Math.max(0, rain));
-  }
-
-  /** Strength of the image-space silhouette pass used by the refreshed visual style. */
-  setOutline(strength: number): void {
-    this.material.uniforms.uOutline!.value = Math.min(1, Math.max(0, strength));
-  }
-
-  /** Amount of controlled tonal posterisation for the refreshed graphic palette. */
-  setPalette(strength: number): void {
-    this.material.uniforms.uPalette!.value = Math.min(1, Math.max(0, strength));
   }
 
   /** How many samples the rush of speed takes along each streak (see Rush in the shader). */

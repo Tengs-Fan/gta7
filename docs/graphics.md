@@ -104,6 +104,9 @@ All of it rides in the existing trim, decor, roof and storefront batches, so the
 
 The sky's image-based light (the baked environment map) is re-baked whenever the analytic sky colours change by about 2 % or the sun has fully set or risen, never less than half a real second after the previous bake, and at once after a jump in time (or every quarter game hour otherwise). Between bakes `scene.environmentIntensity` is scaled by the ratio of the sky's current to its baked irradiance (clamped to 0.5–2), so dawn and dusk brighten and darken every frame instead of in steps. This applies to every hardware tier with half-float targets; without them (and on software renderers) the sky light is an analytic hemisphere fill that was already continuous. The player car's local reflection probe recaptures after 0.05 game hours, still at most one capture start per half second. `__gta7.setClockRate(r)` and `__gta7.envStats()` help check this in the browser.
 
+By day the light the sky gives is greyer than the sky that is drawn (`skyLightTop`, `SKY_LIGHT_GREY` 0.7, luminance kept): the drawn zenith is 27 times as blue as it is red at noon where a clear sky's light is about three, and as light it turned shaded pavement and asphalt violet.
+The environment map, the hemisphere fill and the sky light of GPUs without half-float targets take that colour; the dome, the fog and the sea's reflection keep the drawn one, and at night the two are the same.
+
 ## Finish pass: colour grade and anti-aliasing
 
 Every hardware tier ends its effects with `FinishPass` (`src/render/finishPass.ts`): High runs contact shadows, bloom, finish; Medium bloom, finish; Low finish alone. It works in linear HDR before three's own ACES and sRGB output, so tone mapping and colours stay the same pipeline on every tier. The grade (`gradeAt(hours, weather?)` in `src/render/grade.ts`) is keyframed over the day: the day (9:00 to 16:00) has fuller colour and a firmer curve (saturation 1.12, contrast 1.08), sunlit faces a little warm against shadows a little cool (it was all but neutral, and the city read as a model of itself), golden hour (18:24) is warmer, and night is cooler, slightly desaturated, with a stronger vignette. It applies a luminance-normalised white balance, saturation, contrast in log space around mid grey, a small split tone and a vignette; no parameter moves more than 1e-3 per game minute, midnight included. Cloud lowers saturation and contrast and rain deepens the vignette, from the sim's weather.
@@ -117,15 +120,7 @@ On the M4 Pro at 1920x1080 High the perf playtest stayed at 60 fps in all four s
 The pass also draws the rush of speed (`FinishPass.rush`, `rushAt(speed)`): in the player's car from 90 km/h, full from 205 km/h, the frame streaks towards the point the road runs to, not at all in the tall oval that holds the car and the street ahead and most at the edges.
 It takes ten samples along each streak on High and five on Medium (ten cost the Radeon iGPU 3 fps), started at a per-pixel offset so their spacing shows as grain; there is none on Low, nor with Camera shake off.
 
-The refreshed visual style adds an image-space silhouette pass after sharpening. It samples the resolved luminance breaks and darkens only strong edges, giving the low-poly city a deliberate graphic outline across imported vehicles, procedural geometry and characters without a second outline scene or extra geometry.
-
-Hardware materials now also use `stylizedLighting.ts`, which groups direct diffuse illumination into five authored bands before the normal PBR finish. This changes the shape of light on the geometry itself, so façades, vehicles, people and props have deliberate planes of light instead of the previous continuous grey shading.
-
-The same pass applies a controlled ten-step tonal palette after grading. Its blend is tier-scaled so High keeps HDR highlights and material texture while compressing the mid-tones into a more authored illustration palette; Medium and Low use lighter blends to preserve readability at reduced render scales.
-
-The grade's cool-shadow / warm-highlight split is amplified for the refreshed direction and mirrored in the software material fallback. Shadows now lean toward the sky's blue while sunlit and emissive surfaces retain a warm bias, giving the palette separation that the original neutral treatment lacked.
-
-The finish pass also applies a restrained cinematic lens response on every hardware tier. `setLens` drives three uniform-only controls from quality, rain, storm and vehicle speed. A small red/blue edge separation suggests real glass without outlining the scene, a bounded four-tap unsharp mask restores detail lost to render scale and FXAA, and animated film grain breaks up flat gradients (strongest in storms). The effect is near zero at the centre of the frame and never changes shader programs while playing.
+That is all the pass does: it reads the frame once a pixel on High and Medium when the car is not fast, and Low adds FXAA's own reads.
 
 What reaches the bloom is capped at `BLOOM_CEIL` (6, scene-linear, hue kept; `capBloom` patches `UnrealBloomPass`'s high-pass shader and throws if three's shader no longer has the line).
 The sun's highlight on a car's clearcoat is a few pixels dozens of times brighter than anything else in the frame, and uncapped it bloomed into a white blob that hid the car.
@@ -256,14 +251,15 @@ Garage interiors and the foot of walls are patched once into three's lighting ch
 
 The sun (or the moon) casts its shadow from one 150 m map (`Environment.sun`, 2048 texels on High, 1024 on Medium), centred `FAR_AHEAD` (45 m) ahead of the camera along the view and at the player's height, so it covers from 26 m behind the lens to 116 m ahead; centred between the camera and the player it spent half its texels behind the camera and ended 75 m ahead.
 On High a near cascade (`NearCascade` in `src/render/shadowCascade.ts`) covers `NEAR_SPAN` (32 m) round a point `NEAR_AHEAD` (10 m) ahead of the camera at 2048 texels, 1.6 cm a texel against the sun map's 7.3 cm: an unlit directional light added after the sun, so three counts it second among the shadowed directional lights, whose shadow the patched lighting loop blends into the sun's across the last fifth of its half width and whose own light it skips.
-Both maps are snapped to whole texels from a point on a 64 m grid, as the sun map always was, so a static edge does not crawl as the player walks or turns (`tests/unit/shadow_cascade.test.ts`).
+Both maps are snapped to whole texels (`snapToTexels`) from the point of a 64 m grid nearest the camera, so a static edge does not crawl as the player walks or jump as he looks about (`tests/unit/shadow_cascade.test.ts`).
 High filters both with one contact-hardening kernel in metres (`gta7Shadow`): six taps over the widest edge find whether anything shades the point and how much of it stands more than `PENUMBRA_STEP` (0.6 m) nearer the light, which sets the edge's half width between `PENUMBRA_MIN` (1.2 cm, a shoe on the pavement) and `PENUMBRA_MAX` (8.5 cm, a head 5 m off at 17:00); only the edge takes the ten filtering taps, and each tap compares against the receiver's own plane, so the wide kernel does not shade a sunlit pavement with its own slope.
 A figure's shadow is sharp at his feet and soft at his head, and the same kernel in metres on both maps leaves no seam where they meet.
 The sun map's bias on High is 6 cm along the light (`FAR_BIAS_M`) and the near cascade's 2 cm; three's -0.0004 of the 499 m depth range was 20 cm, which let the light through under shoes, sills and cars.
-Medium keeps three's five-tap kernel and the sun map's own bias.
-Its shadows fade out over the sun map's last stretch instead of ending in a line.
+On High the sun map's shadow fades out over its last stretch instead of ending in a line.
+Medium keeps three's five-tap kernel, with a 6 cm bias and an 8 cm normal offset for its 14.6 cm texel.
 
 On High at night the two street lamps that light the player most of the six lit near the camera cast shadows (`LampShadows`, 512-texel maps): the first two of StreetLighting's spot lights always cast, so no program is rebuilt, and each frame the lamps nearest the player are moved onto them; by day, with the lamps dark, no lamp map is drawn.
+A lamp's shadow is as strong as its lead over the best lamp without one (full at `LAMP_SHADOW_LEAD`, half as much light again), so it has faded out when two lamps change places.
 
 ## Props, foliage and dressing
 

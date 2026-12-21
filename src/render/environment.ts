@@ -13,6 +13,7 @@ import { bakeSeaShelter } from './seaShelter';
 import { CLOUD_NOISE_CELLS, CLOUD_NOISE_SCALE, cloudNoiseTexture, waterNormalTexture } from './textures';
 import { CALM_SEA, SEA_GRIDS, type SeaGridName, type SeaGridSpec } from './waves';
 import { assets } from './assets';
+import { snapToTexels } from './shadowCascade';
 
 interface Key {
   h: number;
@@ -413,10 +414,23 @@ const GLOW_STRENGTH = 0.45;
 const FOG_GLOW_STRENGTH = 0.25;
 const WHITE = new THREE.Color(0xffffff);
 
+/**
+ * By day the light the sky gives is this far on its way from the drawn sky's colour to a grey of the same luminance. The
+ * drawn zenith is a poster blue, 27 times as blue as it is red at noon where a clear sky's is about three, and as light
+ * it turned everything out of the sun violet: a grey pavement in shade came out at sRGB 101, 117, 164, and now about
+ * 115, 118, 133. The dome, the fog and the sea's reflection keep the drawn colour, and so does the night's moonlit blue.
+ */
+export const SKY_LIGHT_GREY = 0.7;
+/** The zenith's colour as light, at a darkness (see SKY_LIGHT_GREY); its luminance is the drawn zenith's. */
+export function skyLightTop(top: THREE.Color, night: number, out: THREE.Color): THREE.Color {
+  const l = luminance(top);
+  return out.copy(top).lerp(cA.setRGB(l, l, l), SKY_LIGHT_GREY * (1 - night));
+}
+
 /** The hemisphere fill for a palette sample and darkness: its sky and ground colours, and its intensity. */
 function hemiLight(s: { top: THREE.Color; hemiI: number }, night: number, sky: THREE.Color, ground: THREE.Color): number {
   // Night fill: walls never go pitch black (moonlit sky above, sodium-lit streets below).
-  sky.copy(s.top).lerp(WHITE, 0.45).lerp(NIGHT_SKY_LIGHT, night);
+  skyLightTop(s.top, night, sky).lerp(WHITE, 0.45).lerp(NIGHT_SKY_LIGHT, night);
   ground.setRGB(0.32, 0.28, 0.24).multiplyScalar(0.6 + 0.4 * (1 - night)).lerp(NIGHT_GROUND_LIGHT, night);
   return Math.max(s.hemiI, NIGHT_FILL * night);
 }
@@ -587,8 +601,6 @@ function twoLayerRipples(mat: THREE.MeshStandardMaterial, offsetA: { value: THRE
   mat.customProgramCacheKey = () => 'gta7-sea-ripples';
 }
 
-/** The shadow map's texel grid is measured from a world point on a grid this coarse (m): see Environment.placeShadow. */
-const SHADOW_ANCHOR = 64;
 /** The shadow camera stands this far from its target, towards the light (m). */
 const SHADOW_REACH = 220;
 
@@ -1097,6 +1109,7 @@ export class Environment {
   private bakedRatio = 1;
   private ratioNow = 1;
   private bakedHourForTint = 12;
+  private readonly lightTop = new THREE.Color();
   private readonly tmpGrad = new THREE.Color();
   private readonly tmpTop = new THREE.Color();
   private readonly tmpHor = new THREE.Color();
@@ -1136,6 +1149,7 @@ export class Environment {
    * rendered with one reused cube camera into one cube target, then prefiltered into the PMREM
    * target of the first bake, so scene.environment never changes identity and the env-mapped
    * materials never re-resolve their programs. Never without half-float targets (no PMREM then).
+   * `s` is the sky as light (skyLightTop), not the drawn sky.
    */
   private refreshEnv(s: { top: THREE.Color; horizon: THREE.Color }, sun: THREE.Color, sunDir: THREE.Vector3): void {
     if (!this.pmrem) return;
@@ -1338,7 +1352,7 @@ export class Environment {
     this.keyLight.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
     // Under cloud the light is diffuse: softer shadows.
     this.sun.shadow.intensity = 1 - (1 - CLOUD_SHADOW) * cloud;
-    this.placeShadow(focus, lightDir);
+    this.placeShadow(focus, lightDir, camera.position);
 
     this.hemi.intensity = hemiLight(s, night, this.hemi.color, this.hemi.groundColor) * (1 + 0.25 * cloud) * (1 - 0.15 * rain - 0.15 * storm) + FLASH_HEMI * flash;
     if (cloud > 0) weatherTint(this.hemi.color, luminance(this.hemi.color), 0.6 * cloud, 1);
@@ -1352,7 +1366,8 @@ export class Environment {
     const envI = envIntensity(night);
     // The baked sky's sun, which sets with the sky's own (sunVisibility).
     const envSun = this.envSun.copy(s.sun).multiplyScalar(Math.min(1.5, s.sunI / 2) * sunVis);
-    skyIrradiance(s.top, s.horizon, envSun, sunDir.y, this.envUp, this.envDown);
+    const skyLight = { top: skyLightTop(s.top, night, this.lightTop), horizon: s.horizon };
+    skyIrradiance(skyLight.top, s.horizon, envSun, sunDir.y, this.envUp, this.envDown);
     this.upNow.copy(this.envUp);
     if (this.hdri && !this.envFill) {
       // The map's up-facing light with the HDRI part brightened or dimmed to the smoothed curve (see iblSmoothing).
@@ -1391,7 +1406,7 @@ export class Environment {
         this.bakedHdriMix = this.hdriMixNow;
         this.bakedRatio = this.ratioNow;
         this.bakedHourForTint = hours;
-        this.refreshEnv(s, envSun, sunDir);
+        this.refreshEnv(skyLight, envSun, sunDir);
       }
       // Between bakes the map holds an older sky: scale its light by how much brighter the sky is now,
       // so the scene brightens and darkens every frame rather than in a step at each bake.
@@ -1410,29 +1425,11 @@ export class Environment {
     updateSea(this.sea, time, weather.seaState ?? CALM_SEA, ox, oz);
   }
 
-  /**
-   * Centres the shadow frustum on the focus, snapped to whole shadow-map texels in the shadow camera's
-   * own frame, so static shadow edges are not re-rasterized as the camera moves. three aims that camera
-   * along -L with +Y up, so its texel rows and columns run along ex = Y x L and ey = L x ex, and a texel
-   * is the frustum's width over the live map size (1024 on Medium). The snap is measured from a world
-   * point on a SHADOW_ANCHOR grid near the focus rather than from the origin: the light turns all the
-   * time with the sun, which slides the texel grid under the scene in proportion to the distance from
-   * that point. Moving the target along L changes nothing on the map.
-   */
-  private placeShadow(focus: THREE.Vector3, L: THREE.Vector3): void {
+  /** Centres the sun's shadow map on the focus, snapped to whole texels (the live map size's: 1024 on Medium) as seen from `eye` (snapToTexels). */
+  private placeShadow(focus: THREE.Vector3, L: THREE.Vector3, eye: THREE.Vector3): void {
     const shadow = this.sun.shadow;
     const sc = shadow.camera;
-    const texel = (sc.right - sc.left) / Math.max(1, shadow.mapSize.x);
-    const ex = this.tmpEx.set(L.z, 0, -L.x);
-    if (ex.lengthSq() < 1e-12) ex.set(1, 0, 0);
-    else ex.normalize();
-    const ey = this.tmpEy.crossVectors(L, ex);
-    const ax = Math.round(focus.x / SHADOW_ANCHOR) * SHADOW_ANCHOR;
-    const az = Math.round(focus.z / SHADOW_ANCHOR) * SHADOW_ANCHOR;
-    const r = this.tmpR.set(focus.x - ax, focus.y, focus.z - az);
-    const u = Math.round(r.dot(ex) / texel) * texel;
-    const v = Math.round(r.dot(ey) / texel) * texel;
-    const target = this.sun.target.position.set(ax, 0, az).addScaledVector(ex, u).addScaledVector(ey, v).addScaledVector(L, r.dot(L));
+    const target = snapToTexels(focus, L, (sc.right - sc.left) / Math.max(1, shadow.mapSize.x), eye, this.sun.target.position);
     this.sun.position.copy(target).addScaledVector(L, SHADOW_REACH);
     this.sun.target.updateMatrixWorld();
   }
@@ -1446,9 +1443,6 @@ export class Environment {
     if (lum < SMOKE_FLOOR) c.multiplyScalar(SMOKE_FLOOR / Math.max(lum, 1e-6));
   }
 
-  private readonly tmpEx = new THREE.Vector3();
-  private readonly tmpEy = new THREE.Vector3();
-  private readonly tmpR = new THREE.Vector3();
 
   dispose(): void {
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);

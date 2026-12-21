@@ -78,21 +78,12 @@ describe('FinishPass', () => {
     pass.dispose();
   });
 
-  it('keeps the cinematic lens controls bounded and time-dependent', () => {
-    const pass = new FinishPass();
-    pass.setLens(2, -1, 0.35, 12.5);
-    const u = pass.material.uniforms;
-    expect(u.uLens!.value).toBe(1);
-    expect(u.uGrain!.value).toBe(0);
-    expect(u.uSharpen!.value).toBeCloseTo(0.35, 8);
-    expect(u.uTime!.value).toBe(12.5);
-    pass.setRain(0.8);
-    expect(u.uRain!.value).toBe(0.8);
-    pass.setLens(0.2, 0.1, 4, Number.NaN);
-    expect(u.uLens!.value).toBeCloseTo(0.2, 8);
-    expect(u.uGrain!.value).toBeCloseTo(0.1, 8);
-    expect(u.uSharpen!.value).toBe(1);
-    expect(u.uTime!.value).toBe(0);
-    pass.dispose();
+  it('reads the frame once with the rush and FXAA off, on every tier alike', () => {
+    // Outside FXAA (Low) and the rush (behind uRush), one read: chromatic lens, rain drops, sharpening and an outline
+    // had made it ten or more a pixel on every tier.
+    const main = finishFragmentShader.slice(finishFragmentShader.indexOf('void main()'));
+    expect(main.match(/texture\( tDiffuse/g)).toHaveLength(1);
+    expect(main.match(/\b(ApplyFXAA|Rush|Grade)\(/g)).toEqual(['ApplyFXAA(', 'Rush(', 'Grade(']);
+    expect(main.match(/\b[A-Z]\w*\(/g)).toHaveLength(3);
   });
 });
