@@ -634,7 +634,7 @@ export class FieldsView {
         ctx.arc(px, pz, m.r0 * scale, 0, Math.PI * 2, true);
       }
     }
-    ctx.fillStyle = '#f5ecc0';
+    ctx.fillStyle = '#c9ae6a';
     ctx.fill();
     // Stalks laid round in a swirl: strokes along each point's tangent about the pattern's centre, light and dark.
     ctx.save();

@@ -194,9 +194,11 @@ const LAND_GRASS = /* glsl */ `
   vec3 ln = lc / max( length( lc ), 1e-8 );
   float slope = clamp( ( 1.0 - abs( ln.y ) ) / 0.1, 0.0, 1.0 );
   float high = smoothstep( 4.0, 20.0, vLandPos.y );
-  // Dry, tawny grass on the wild ground, the higher ground and the slopes; green on the pastures and by the water.
-  float dry = clamp( ( 1.0 - land.a ) * 0.85 + high * 0.45 + slope * 0.25 + ( macro - 0.5 ) * 0.9, 0.0, 1.0 );
-  vec3 col = diffuseColor.rgb * mix( vec3( 0.92, 1.02, 0.9 ), vec3( 1.85, 1.38, 0.62 ), smoothstep( 0.25, 0.85, dry ) );
+  // Dry, tawny grass on the wild ground, the higher ground and the slopes; a deeper green on the pastures and by the
+  // water, with dry patches some metres across through it. The county lies under the whole sky: at the lawn's own albedo
+  // it blooms into one bright plane at noon.
+  float dry = clamp( ( 1.0 - land.a ) * 0.85 + high * 0.45 + slope * 0.25 + ( macro - 0.5 ) * 0.9 + smoothstep( 0.52, 0.72, mid ) * 0.4, 0.0, 1.0 );
+  vec3 col = diffuseColor.rgb * mix( vec3( 0.74, 0.72, 0.74 ), vec3( 1.35, 0.9, 0.58 ), smoothstep( 0.2, 0.85, dry ) );
   col *= mix( 0.84, 1.1, mid );
   // The verges: longer grass, yellower, in clumps darker at their feet.
   float verge = land.r * smoothstep( 0.25, 0.6, land.r + ( fray - 0.5 ) * 0.5 );
@@ -244,7 +246,11 @@ const LAND_SHORE = /* glsl */ `
 
 /** Chains the land's shading onto a ground material; `shore` for the lake's beach. On the software tier it does nothing. */
 export function landPatch(mat: THREE.MeshStandardMaterial, u: LandUniforms, shore: boolean, software: boolean): THREE.MeshStandardMaterial {
-  if (software) return mat;
+  // The software tier takes the county's deeper green as a flat tint.
+  if (software) {
+    if (!shore) mat.color.multiply(new THREE.Color(0.85, 0.75, 0.75));
+    return mat;
+  }
   const prior = mat.onBeforeCompile;
   const priorKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey.bind(mat) : null;
   mat.onBeforeCompile = (shader, renderer) => {
