@@ -827,3 +827,30 @@ describe('raised ground: a stunt ramp, a deck, a quay, at 30, 60, 144 and 240 Hz
     }
   });
 });
+
+describe('past a building\'s corner, the wall at his right hand, at 30, 60, 144 and 240 Hz', () => {
+  it('the root easing back out over his shoulder does not swing the boom into the corner behind him', () => {
+    const W = world();
+    for (const hz of [30, 60, 144, 240]) {
+      for (const f of [openFaces(W)[0]!, openFaces(W)[2]!]) {
+        // Along the face with it 0.55 m off his right side, sprinting on past its end.
+        const tx = -f.oz;
+        const tz = f.ox;
+        const r = standAt(W, f.x + f.ox * 0.55 - tx * 2, f.z + f.oz * 0.55 - tz * 2, Math.atan2(tx, tz));
+        const dt = 1 / hz;
+        for (let t = 0; t < 0.5; t += dt) frame(r, {}, false, dt);
+        let prev = r.cam.camera.position.clone();
+        let most = 0;
+        for (let k = 0; k < 4 * hz; k++) {
+          frame(r, { moveZ: 1, sprint: true }, false, dt);
+          const c = r.cam.camera.position;
+          most = Math.max(most, c.distanceTo(prev));
+          prev = c.clone();
+          expectSoundView(r, `${hz} Hz, ${f.side} face, frame ${k}`);
+        }
+        // His sprint (7.4 m/s) and the boom drawing in ahead of the corner, and no cut (it was 1.9 m in a frame).
+        expect(most, `${hz} Hz, ${f.side} face`).toBeLessThan(Math.max(0.2, 12 / hz));
+      }
+    }
+  });
+});

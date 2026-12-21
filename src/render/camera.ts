@@ -157,7 +157,7 @@ const LENS = 0.5;
  * The boom's root stops SIDE_CLEAR (m) short of a wall beside him on the shoulder's side, as far in as his head: the
  * near plane reaches 0.31 m to either side on the foot lens, so the camera may never stand nearer a wall beside it.
  */
-const SIDE_CLEAR = 0.4;
+const SIDE_CLEAR = 0.45;
 /**
  * The lens stops WALL_SKIN (m) short of a wall behind it and BODY_SKIN short of a car's box (padded by VEHICLE_PAD),
  * and draws in further, by NEAR_STEP at a time, while its near plane (grown by NEAR_GROW) still cuts into a wall or a
@@ -178,7 +178,7 @@ const VEHICLE_PAD = 0.16;
  */
 const BOOM_LEAD = 0.35;
 const BOOM_LEAD_MAX = 0.6;
-const BOOM_LEAD_MOVE = 0.15;
+const BOOM_LEAD_MOVE = 0.3;
 const BOOM_IN = 12;
 const BOOM_OUT = 4;
 /**
@@ -588,8 +588,9 @@ export class CameraController {
   /** How far out (m) the shoulder the boom runs from stands, eased between FOOT_SHOULDER and FOOT_SHOULDER_AIM. */
   private across = FOOT_SHOULDER;
   private pivotK = 1;
-  /** How fast pivotK moves (1/s, see BOOM_IN). */
+  /** How fast pivotK moves (1/s, see BOOM_IN), and where it is going. */
   private pivotVel = 0;
+  private pivotTo = 1;
   private boom = 1;
   private footLift = 0;
   private footTilt = 0;
@@ -1007,13 +1008,25 @@ export class CameraController {
       if (this.freshBoom || dt <= 0) {
         this.pivotK = Math.min(room, this.freshBoom ? room : this.pivotK);
         this.pivotVel = 0;
+        this.pivotTo = this.pivotK;
       } else {
         const turn = clamp(this.yawRate * BOOM_LEAD, -BOOM_LEAD_MAX, BOOM_LEAD_MAX);
         const ahead = this.leadFrom.set(this.target.x + p.vel.x * BOOM_LEAD_MOVE, this.target.y, this.target.z + p.vel.z * BOOM_LEAD_MOVE);
         const soft = Math.min(room, this.sideRoom(sim, ahead, this.yaw + turn, shoulder));
+        this.pivotTo = soft;
         spring(this.pivotK, this.pivotVel, soft, soft < this.pivotK ? BOOM_IN : BOOM_OUT, dt, this.eased);
-        this.pivotK = Math.min(this.eased.x, room);
-        this.pivotVel = this.eased.x > room ? 0 : this.eased.v;
+        let k = Math.min(this.eased.x, room);
+        // Going back out, never so far that the boom from there is shorter than the boom now: past a building's corner
+        // with the wall at his right hand, the root easing back out swung the boom into the corner behind him and cut it
+        // 1.9 m in a frame. It waits there until there is room.
+        if (k > this.pivotK && Number.isFinite(this.reachNow) && this.reachNow > 0.05) {
+          const o = shoulder * k;
+          const from = this.leadFrom.set(this.target.x + rx * o, this.target.y, this.target.z + rz * o);
+          const back = this.leadDir.set(-this.dir.x, -this.dir.y, -this.dir.z);
+          if (this.footStop(sim, from, back, this.reachNow, undefined, false) < this.reachNow - 0.01) k = this.pivotK;
+        }
+        this.pivotVel = k === this.eased.x ? this.eased.v : 0;
+        this.pivotK = k;
       }
       const out = shoulder * this.pivotK;
       lookFrom = new THREE.Vector3(this.target.x + rx * out, this.target.y, this.target.z + rz * out);
@@ -1121,11 +1134,12 @@ export class CameraController {
     const mz = this.desired.z - cam.position.z;
     const moved = Math.hypot(mx, mz);
     let floor = ground;
-    if (moved <= 3 && dt > 0 && Number.isFinite(this.floorY)) {
-      // (On foot on land footStop keeps the camera above the floor along its boom and it seldom passes over a step up, so
-      // the floor does not look ahead there: rising ahead of a camera that would not pass over it, it lifted the camera
-      // 0.9 m off its boom in a frame beside a ramp's back face. It still sinks gently, off a ramp's lip say.)
-      const ahead = onFoot && !lookOver ? ground : floorOf(this.desired.x + mx * (FLOOR_LEAD / dt), this.desired.z + mz * (FLOOR_LEAD / dt));
+    // (On foot on land footStop keeps the camera's point above the floor along its boom, so the floor is only the
+    // ground: rising ahead of a camera that would not pass over it, it lifted the camera 0.9 m off its boom in a frame
+    // beside a ramp's back face, and sinking slowly behind him as he dropped off a ramp's lip it held the camera 2 m
+    // over its boom until the boom cut in.)
+    if (moved <= 3 && dt > 0 && Number.isFinite(this.floorY) && !(onFoot && !lookOver)) {
+      const ahead = floorOf(this.desired.x + mx * (FLOOR_LEAD / dt), this.desired.z + mz * (FLOOR_LEAD / dt));
       spring(this.floorY, this.floorVel, Math.max(ground, ahead), FLOOR_EASE, dt, this.eased);
       floor = Math.max(ground, this.eased.x);
       this.floorVel = this.eased.x < ground ? 0 : this.eased.v;
@@ -1701,8 +1715,10 @@ export class CameraController {
     let soft = this.onLand ? Math.min(hard, this.footStop(sim, from, d, hard)) : hard;
     const turn = clamp(this.yawRate * BOOM_LEAD, -BOOM_LEAD_MAX, BOOM_LEAD_MAX);
     const speed = Math.hypot(vel.x, vel.z);
-    if (!fresh && (Math.abs(turn) > 0.01 || speed > 0.3 || Math.abs(vel.y) > 0.3)) {
-      // The boom a moment on: its root carried with him (as far as nothing stops him), turned with the view.
+    if (!fresh && (Math.abs(turn) > 0.01 || speed > 0.3 || Math.abs(vel.y) > 0.3 || this.pivotTo > this.pivotK + 0.01)) {
+      // The boom a moment on: its root carried with him (as far as nothing stops him) and out over his shoulder as far
+      // as it is going (past a building's corner with the wall at his right hand, the root easing back out swung the
+      // boom into the corner behind him and cut it 1.9 m in a frame), turned with the view.
       let go = speed * BOOM_LEAD_MOVE;
       if (go > 0.01 && sim.world.grid.raycast(from.x, from.y, from.z, vel.x / speed, 0, vel.z / speed, go + SIDE_CLEAR, hit, blocksCamera)) go = Math.max(0, hit.t - SIDE_CLEAR);
       const k = speed > 0 ? go / speed : 0;
@@ -1710,7 +1726,7 @@ export class CameraController {
       const sa = Math.sin(turn);
       // `d` turned by `turn` as yaw turns: x' = x cos a + z sin a, z' = z cos a - x sin a; the root on the view's right then.
       const t = this.target;
-      const out = this.shoulder * this.pivotK;
+      const out = this.shoulder * Math.max(this.pivotK, this.pivotTo);
       const lf = this.leadFrom.set(t.x - Math.cos(this.yaw + turn) * out + vel.x * k, from.y + vel.y * BOOM_LEAD, t.z + Math.sin(this.yaw + turn) * out + vel.z * k);
       const ld = this.leadDir.set(d.x * ca + d.z * sa, d.y, d.z * ca - d.x * sa);
       soft = Math.min(soft, this.footStop(sim, lf, ld, len));
