@@ -77,14 +77,18 @@ function frame(sim: Sim, cam: CameraController, over: Parameters<typeof input>[0
 // Issue 1: the marker he just stepped off, right in front of the aiming camera
 
 describe('a marker he has just stepped off is not drawn right in front of the aiming camera', () => {
-  /** What the view draws of `m`: its beam's opacity, its icon's scale, and the icon's distance from the lens. */
-  function drawn(view: MarkerView, m: Marker, sim: Sim, cam: CameraController): { alpha: number; icon: number; lens: number } {
-    view.syncMarkers([m], 0, cam.camera.position, sim.playerPos(), false, Infinity, cam.markerView() ?? undefined);
+  /**
+   * What the view draws of `m`: how much of it (`fade`, of the form its share of the frame gives it: marker_cover.test.ts),
+   * its beam's opacity, its icon's scale, and the icon's distance from the lens.
+   */
+  function drawn(view: MarkerView, m: Marker, sim: Sim, cam: CameraController): { fade: number; alpha: number; icon: number; lens: number } {
+    view.syncMarkers([m], 0, cam.camera, sim.playerPos(), false, Infinity, cam.markerView() ?? undefined);
     const g = view.group.children[0]!;
     g.updateMatrixWorld(true);
     const icon = g.getObjectByName('icon')!;
     const beam = g.getObjectByName('beam') as THREE.Mesh;
     return {
+      fade: g.visible ? (g.userData.fade as number) : 0,
       alpha: g.visible ? (beam.material as THREE.MeshBasicMaterial).opacity : 0,
       icon: g.visible ? icon.scale.x : 0,
       lens: new THREE.Vector3().setFromMatrixPosition(icon.matrixWorld).distanceTo(cam.camera.position),
@@ -137,19 +141,22 @@ describe('a marker he has just stepped off is not drawn right in front of the ai
       // be a lit column half a metre from the lens: the camera now stands 1.6 m from its axis, the beam 1.1 m round it.)
       let s = besideSave(1.6, heading);
       for (let k = 0; k < 60; k++) frame(s.sim, s.cam);
+      // (Checked by its fade, the share of it drawn: its diamond's scale also carries its largest size on screen,
+      // MARKER_DIAMOND_MAX, which 3 m from the lens is a third of its own: marker_cover.test.ts.)
       const out = drawn(new MarkerView(), s.m, s.sim, s.cam);
-      expect(out.icon).toBeGreaterThan(0.5);
+      expect(out.fade).toBeGreaterThan(0.5);
       // The same step with the view along the marker's edge (the camera clear of it, beside it): all of it.
       s = besideSave(1.6, heading);
       s.cam.yaw = heading + Math.PI / 2;
       for (let k = 0; k < 60; k++) frame(s.sim, s.cam);
-      expect(drawn(new MarkerView(), s.m, s.sim, s.cam).icon).toBe(1);
+      expect(drawn(new MarkerView(), s.m, s.sim, s.cam).fade).toBe(1);
       // In it (1 m from its centre), even aiming with the camera close: all of it.
       s = besideSave(1, heading);
       for (let k = 0; k < 60; k++) frame(s.sim, s.cam, { aim: true }, true);
       const inIt = drawn(new MarkerView(), s.m, s.sim, s.cam);
-      expect(inIt.icon).toBe(1);
-      expect(inIt.alpha).toBe(0.28);
+      // (Its ring, close under the aiming camera, keeps at least nine tenths of the beam's opacity: MARKER_COVER_DIM.)
+      expect(inIt.fade).toBe(1);
+      expect(inIt.alpha).toBeGreaterThan(0.9 * 0.28);
     }
   });
 
@@ -158,8 +165,10 @@ describe('a marker he has just stepped off is not drawn right in front of the ai
       const { sim, m, cam } = besideSave(0.6, heading);
       const view = new MarkerView();
       for (let k = 0; k < 40; k++) frame(sim, cam, { aim: true }, true);
-      let prev = drawn(view, m, sim, cam).alpha;
-      expect(prev).toBe(0.28);
+      const start = drawn(view, m, sim, cam);
+      let prev = start.alpha;
+      expect(start.fade).toBe(1);
+      expect(prev).toBeGreaterThan(0.9 * 0.28);
       let worst = 0;
       let gone = false;
       for (let k = 0; k < 90; k++) {
@@ -323,7 +332,7 @@ describe('panned round a swimmer by a quay or deck edge, the camera glides inste
 // ---------------------------------------------------------------------------
 // Issue 3: his back to a wall, the view turned toward the camera's shoulder
 
-describe('his back to a wall with the view turned, the camera stays on his side of it and rises over him', () => {
+describe('his back to a wall with the view turned, the camera stays on his side of it at the look\'s own pitch', () => {
   /** Faces of building tiers (two a side) with open ground 6 m out in front of their middle and no prop near. */
   function openFaces(w: StaticWorld): Array<{ side: string; x: number; z: number; ox: number; oz: number }> {
     const out: Array<{ side: string; x: number; z: number; ox: number; oz: number }> = [];
@@ -391,8 +400,9 @@ describe('his back to a wall with the view turned, the camera stays on his side 
             const to = c.clone().sub(head);
             const L = to.length();
             expect(W.grid.raycast(head.x, head.y, head.z, to.x / L, to.y / L, to.z / L, L, sightHit, isSolidForSight), label).toBe(false);
-            // Close to him, it has risen over his head: from inside the wall it could not, and stayed below it.
-            if (L < 0.7) expect(c.y - head.y, label).toBeGreaterThan(0.2);
+            // At the look's own pitch: the boom shortens along its line toward his shoulder rather than rising over him
+            // (round 10; it used to rise over his head and look down on it).
+            expect(Math.asin(cam.camera.getWorldDirection(new THREE.Vector3()).y), label).toBeCloseTo(-0.12, 9);
             // The crosshair ray rebuilt for the next frame is the view this frame drew.
             const ray = cam.rayFor();
             expect(Math.hypot(ray.origin.x - c.x, ray.origin.y - c.y, ray.origin.z - c.z), label).toBeLessThan(1e-6);

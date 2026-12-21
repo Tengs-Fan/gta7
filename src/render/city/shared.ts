@@ -17,6 +17,7 @@ export interface NightUniforms {
   occupancy: { value: number };
   shopOccupancy: { value: number };
   time: { value: number };
+  rain: { value: number };
 }
 
 /** The drawn main door of a building: the wall it is in and its centre at the foot of that wall. */
@@ -24,6 +25,16 @@ export interface Entrance {
   side: Side;
   x: number;
   z: number;
+}
+
+/** Where a shrub stands in a street planter (city/buildings.ts), drawn as leaf cards by PropsView: its foot, the unit vector along the planter's front, and a hash for its size and green. */
+export interface PlanterSpot {
+  x: number;
+  y: number;
+  z: number;
+  ux: number;
+  uz: number;
+  hash: number;
 }
 
 /** Thin horizontal strip between two points (for markings). */
