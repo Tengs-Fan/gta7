@@ -9,7 +9,7 @@ import { WetGround } from '../wetGround';
 import { groundSurface, type GroundTex } from '../textures';
 import { buildBuildings, buildSigns, buildingTextures, occupancy } from './buildings';
 import type { BuildingUniforms } from './facadeShader';
-import { setStorefrontDetail, type ShopFrontage } from './storefronts';
+import { setStorefrontDetail, STORE_NIGHT, type ShopFrontage } from './storefronts';
 import type { QualityTier } from '../quality';
 import type { CityLights } from '../lightSprites';
 import { buildGround } from './ground';
@@ -149,7 +149,7 @@ export class CityView {
     this.nightU.rain.value = Math.max(0, Math.min(1, rain));
     this.ground.update(time, this.world.layout.bounds.beachStartX);
     for (const m of this.materials.facades.values()) m.emissiveIntensity = night * 1.4;
-    if (this.materials.storefront) this.materials.storefront.emissiveIntensity = night * 2.3;
+    if (this.materials.storefront) this.materials.storefront.emissiveIntensity = night * STORE_NIGHT;
     if (this.materials.prints) this.materials.prints.emissiveIntensity = 0.12 + night * 1.1;
     this.materials.signs.forEach((m, i) => {
       const pulse = 0.92 + 0.08 * Math.sin(time * (2.1 + (i % 5) * 0.17) + i * 1.73);

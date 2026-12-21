@@ -444,6 +444,8 @@ vec2 sEmUv = vMapUv;
 float sGlass = step(0.5, sInt.a);
 float sRoomLight = 1.0;
 float sNearK = 0.0;
+// The painted room behind the glass (Medium's, Low's, and High's far view), lit by day as well (STORE_AFTER).
+vec3 sRoom = sInt.rgb;
 // The High tier's room: its light, added by day and night; how much of the pixel it is.
 vec3 sHiEm = vec3(0.0);
 float sHiK = 0.0;
@@ -588,6 +590,7 @@ if (sShopCell) {
         // A little dimmer deep inside and towards the room's edges.
         c *= mix(1.0, 0.78, depthK);
         sAlb = mix(sAlb, c, nearK);
+        sRoom = mix(sRoom, c, nearK);
         sEmUv = mix(vMapUv, emUv, nearK);
         sRoomLight = mix(1.0, emK, nearK);
         sNearK = nearK;
@@ -989,11 +992,19 @@ const STORE_ROOM = /* glsl */ `
   // The things in the window, on a plane 0.3 m behind the glass, in front of whatever the ray met.
   float tD = 0.3 / vs.z;
   float disp = 0.0;
-  if (tD < t) {
+  if (tD < t && idx < S_SHOPS) {
     vec2 dp = p + vs.xy * tD;
     if (dp.x > 0.0 && dp.x < size.x && dp.y > 0.0 && dp.y < size.y) {
       vec4 di = textureGrad(uIntMap, R.xy + dp / scale, sDux, sDuy);
       disp = step(0.4, di.a) * (1.0 - step(0.85, di.a));
+      // Filtered between open glass (1) and a mullion (0) the alpha passes through a thing's own (DISPLAY_ALPHA), which drew
+      // a thin line beside every mullion: not a thing where the atlas goes from one to the other across this pixel.
+      if (disp > 0.5) {
+        vec2 off = max(vec2(1.5) / vec2(${ATLAS_SIZE.w.toFixed(1)}, ${ATLAS_SIZE.h.toFixed(1)}), abs(sDux) + abs(sDuy));
+        float da = textureGrad(uIntMap, R.xy + dp / scale + off, sDux, sDuy).a - textureGrad(uIntMap, R.xy + dp / scale - off, sDux, sDuy).a;
+        float db = textureGrad(uIntMap, R.xy + dp / scale + off * vec2(1.0, -1.0), sDux, sDuy).a - textureGrad(uIntMap, R.xy + dp / scale - off * vec2(1.0, -1.0), sDux, sDuy).a;
+        disp *= 1.0 - step(0.75, max(abs(da), abs(db)));
+      }
       c = mix(c, di.rgb, disp);
     }
   }
@@ -1023,9 +1034,19 @@ const STORE_EMISSIVE = /* glsl */ `
   totalEmissiveRadiance *= sEm * sRoomLight;
 #endif`;
 
-/** After the night block: the High room's light, and an open shop's OPEN sign lit by day too (dark once it shuts). */
+/** The storefront material's emissive intensity at full dark. */
+export const STORE_NIGHT = 2.3;
+
+/** How much of a painted room's colour a shop's or lobby's own lamps give out by day (scene-linear). */
+const DAY_ROOM = 0.25;
+
+/** After the night block: the High room's light, the painted rooms' by day (their emissive map is the night's), and an open shop's OPEN sign lit by day too (dark once it shuts). */
 const STORE_AFTER = /* glsl */ `
-totalEmissiveRadiance += sHiEm * mix(0.12, 1.0, vSOpen);
+// The emissive uniform is the night's strength: 0 by day, STORE_NIGHT at full dark.
+float sDark = clamp(emissive.r / ${STORE_NIGHT.toFixed(1)}, 0.0, 1.0);
+// Against a dark street the High room is a brighter window than by day; its lamps stay under the bloom's threshold.
+totalEmissiveRadiance += min(sHiEm * (1.0 + 0.9 * sDark), max(sHiEm, vec3(2.0))) * mix(0.12, 1.0, vSOpen);
+if (vSeed < 2.0) totalEmissiveRadiance += sRoom * (${DAY_ROOM} * sGlass * (1.0 - sHiK) * (1.0 - sCover) * vSOpen * (1.0 - sDark));
 #ifdef USE_EMISSIVEMAP
 if (sOpenIn > 0.5) totalEmissiveRadiance = vSOpen > 0.5 ? max(totalEmissiveRadiance, sEmTex * 1.6) : vec3(0.0);
 #endif
