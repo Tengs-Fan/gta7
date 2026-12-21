@@ -323,7 +323,7 @@ describe('panned round a swimmer by a quay or deck edge, the camera glides inste
 // ---------------------------------------------------------------------------
 // Issue 3: his back to a wall, the view turned toward the camera's shoulder
 
-describe('his back to a wall with the view turned, the camera stays on his side of it and rises over him', () => {
+describe('his back to a wall with the view turned, the camera stays on his side of it at the look\'s own pitch', () => {
   /** Faces of building tiers (two a side) with open ground 6 m out in front of their middle and no prop near. */
   function openFaces(w: StaticWorld): Array<{ side: string; x: number; z: number; ox: number; oz: number }> {
     const out: Array<{ side: string; x: number; z: number; ox: number; oz: number }> = [];
@@ -391,8 +391,9 @@ describe('his back to a wall with the view turned, the camera stays on his side 
             const to = c.clone().sub(head);
             const L = to.length();
             expect(W.grid.raycast(head.x, head.y, head.z, to.x / L, to.y / L, to.z / L, L, sightHit, isSolidForSight), label).toBe(false);
-            // Close to him, it has risen over his head: from inside the wall it could not, and stayed below it.
-            if (L < 0.7) expect(c.y - head.y, label).toBeGreaterThan(0.2);
+            // At the look's own pitch: the boom shortens along its line toward his shoulder rather than rising over him
+            // (round 10; it used to rise over his head and look down on it).
+            expect(Math.asin(cam.camera.getWorldDirection(new THREE.Vector3()).y), label).toBeCloseTo(-0.12, 9);
             // The crosshair ray rebuilt for the next frame is the view this frame drew.
             const ray = cam.rayFor();
             expect(Math.hypot(ray.origin.x - c.x, ray.origin.y - c.y, ray.origin.z - c.z), label).toBeLessThan(1e-6);
