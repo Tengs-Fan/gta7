@@ -5,11 +5,12 @@
 
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { Environment, skyPath, sunVisibility, SKY_STEPS } from '../../src/render/environment';
+import { Environment, skyPath, sunVisibility } from '../../src/render/environment';
 import { BLOOM_CEIL } from '../../src/render/renderer';
 import { BLOOM_THRESHOLD } from '../../src/render/lightSprites';
 import { SKY_SUN_HALO } from '../../src/render/sea';
-import { CLOUD_DRIFT, CLOUD_TILE, HAZE_BAND, MOON_CYCLE, MOON_MAX_PHASE, SKY_SECONDS_PER_HOUR, SUN_DISC, cloudDeck, layerOffset, moonLit, moonPhaseAngle, skyHours, sunDiscPeak } from '../../src/render/sky';
+import { CLOUD_MAP, cloudHold } from '../../src/render/cloudMap';
+import { BOLTS, CLOUD_DRIFT, CLOUD_HEADING, CLOUD_TILE, HAZE_BAND, MOON_CYCLE, MOON_MAX_PHASE, SKY_SECONDS_PER_HOUR, SUN_DISC, boltChannels, cloudDeck, layerOffset, moonLit, moonPhaseAngle, skyHours, sunDiscPeak } from '../../src/render/sky';
 import { clearWeather, type WeatherState } from '../../src/sim/weather';
 
 vi.hoisted(() => {
@@ -85,10 +86,10 @@ function rig() {
   const cam = new THREE.PerspectiveCamera();
   const u = (env.sky.material as THREE.ShaderMaterial).uniforms;
   const fs = (env.sky.material as THREE.ShaderMaterial).fragmentShader;
-  const at = (hours: number, opts: { day?: number; time?: number; x?: number; z?: number; weather?: Partial<WeatherState> } = {}) => {
+  const at = (hours: number, opts: { day?: number; time?: number; x?: number; z?: number; flash?: number; weather?: Partial<WeatherState> } = {}) => {
     cam.position.set(opts.x ?? 0, 2, opts.z ?? 0);
     const w = { ...clearWeather(), wind: { x: 3, z: -2 }, ...opts.weather };
-    env.update(hours, new THREE.Vector3(cam.position.x, 0, cam.position.z), cam, opts.time ?? 10, renderer, w, 0, opts.day ?? 1);
+    env.update(hours, new THREE.Vector3(cam.position.x, 0, cam.position.z), cam, opts.time ?? 10, renderer, w, opts.flash ?? 0, opts.day ?? 1);
   };
   return { env, u, fs, at };
 }
@@ -158,7 +159,7 @@ describe('the sky', () => {
     expect(r.fs).toContain('if (h < 0.0) col = mix(uFog, uFog * 0.55, clamp(-h * 4.0, 0.0, 1.0));');
     expect(r.fs.indexOf(blend)).toBeLessThan(r.fs.indexOf('col = max(col + uGlow * exp('));
     expect(r.fs.indexOf(blend)).toBeLessThan(r.fs.indexOf('col += uSunColor * ('));
-    expect(r.fs).toContain('col = mix(col, mix(land, uFog, 0.74), far);');
+    expect(r.fs).toContain('col = mix(col, mix(land, uFog, mix(0.74, 0.45, day)), far);');
     expect(HAZE_BAND).toBeLessThan(0.06);
     // By day nothing glows there, so the dome's horizon is the fog's colour exactly.
     for (const kind of [{}, { cloud: 0.45 }, { cloud: 1, rain: 1 }, { cloud: 1, rain: 1, storm: 1 }]) {
@@ -203,9 +204,11 @@ describe('the sky', () => {
         a.at(hours, { day, time: 3.5, weather, x: 120, z: -40 });
         b.at(hours, { day, time: 9876.25, weather, x: 120, z: -40 });
         for (const k of Object.keys(a.u)) {
-          if (k === 'uSkyNoise' || k === 'uSkySlope') continue;
-          expect(plain(b.u[k]!.value), `${k} at ${hours} h, day ${day}`).toEqual(plain(a.u[k]!.value));
+          if (k === 'uSkyNoise' || k === 'uCloudA' || k === 'uCloudB') continue;
+          expect(k === 'uBolt' ? 0 : plain(b.u[k]!.value), `${k} at ${hours} h, day ${day}`).toEqual(k === 'uBolt' ? 0 : plain(a.u[k]!.value));
         }
+        // The clouds' maps are drawn from the same scene too.
+        expect(b.env.clouds!.drawnFrom).toEqual(a.env.clouds!.drawnFrom);
       }
     }
   });
@@ -230,23 +233,22 @@ describe('the sky', () => {
     expect(q[1]).toBeCloseTo(p[1]!, 9);
   });
 
-  it('drifts the clouds with the weather\'s wind, in game time', () => {
+  it('drifts the clouds on a course of their own, in game time, whatever the street\'s wind does', () => {
     const r = rig();
-    const wind = { x: 4, z: 3 };
-    r.at(15, { weather: { wind } });
+    r.at(15, { weather: { wind: { x: 4, z: 3 } } });
     const dir = (r.u.uWindDir!.value as THREE.Vector2).clone();
-    expect(dir.x).toBeCloseTo(0.8, 9);
-    expect(dir.y).toBeCloseTo(0.6, 9);
+    expect(dir.x).toBeCloseTo(Math.sin(CLOUD_HEADING), 9);
     const o0 = (r.u.uOffBase!.value as THREE.Vector2).clone();
-    // Six game minutes later the field has moved downwind by the drift: the camera's place in it has gone back.
-    r.at(15.1, { weather: { wind } });
+    // Six game minutes later, the wind having swung round, the field has moved downwind by the drift and has not turned.
+    r.at(15.1, { weather: { wind: { x: -5, z: 1 } } });
+    expect((r.u.uWindDir!.value as THREE.Vector2).toArray()).toEqual(dir.toArray());
     const o1 = r.u.uOffBase!.value as THREE.Vector2;
     const moved = (CLOUD_DRIFT.base * 0.1 * SKY_SECONDS_PER_HOUR) / CLOUD_TILE.base;
     const du = o0.x - o1.x;
     expect(du - Math.round(du - moved)).toBeCloseTo(moved, 9);
     expect(o1.y).toBeCloseTo(o0.y, 9);
     // The offsets wrap within one tile however long the game.
-    r.at(13, { day: 400, weather: { wind } });
+    r.at(13, { day: 400 });
     for (const k of ['uOffBase', 'uOffDetail', 'uOffFibre', 'uOffPatch', 'uOffScud']) {
       const o = r.u[k]!.value as THREE.Vector2;
       expect(o.x >= 0 && o.x < 1 && o.y >= 0 && o.y < 1, k).toBe(true);
@@ -257,7 +259,7 @@ describe('the sky', () => {
     expect(out.y).toBeCloseTo(0.05, 12);
   });
 
-  it('lowers and flattens the deck with cloud and rain, and towers it in a storm', () => {
+  it('lowers and flattens the deck with cloud and rain, and most in a storm', () => {
     const d = (c: number, r: number, s: number) => ({ ...cloudDeck(c, r, s, { base: 0, thick: 0, flat: 0 }) });
     const clear = d(0, 0, 0);
     const cloudy = d(0.45, 0, 0);
@@ -269,11 +271,12 @@ describe('the sky', () => {
     expect(overcast.base).toBeLessThan(cloudy.base);
     expect(overcast.flat).toBeGreaterThan(0.9);
     expect(rain.base).toBeLessThan(overcast.base);
-    expect(storm.thick).toBeGreaterThan(5 * clear.thick);
-    expect(storm.flat).toBeLessThan(rain.flat);
+    expect(storm.base).toBeLessThan(rain.base);
+    expect(storm.thick).toBeGreaterThan(rain.thick);
+    // Never down among the towers: the city's tallest roof is under 300 m.
+    expect(storm.base).toBeGreaterThan(500);
     const r = rig();
     r.at(12, { weather: { cloud: 1, rain: 1, storm: 1 } });
-    expect(r.u.uStormCells!.value).toBe(1);
     expect(r.u.uScud!.value).toBeGreaterThan(0);
     expect(r.u.uRainShaft!.value).toBe(1);
     expect(r.u.uHighAmt!.value).toBe(0);
@@ -287,8 +290,6 @@ describe('the sky', () => {
         expect((r.u.uHighAmt!.value as number) > 0 && (r.u.uScud!.value as number) > 0, JSON.stringify(w)).toBe(false);
       }
     }
-    // The tiers' samples up the slab.
-    expect(SKY_STEPS).toEqual({ high: 8, medium: 4, low: 1 });
   });
 
   it('keeps the night sky deep blue, never black, and the stars out of the day', () => {
@@ -302,5 +303,134 @@ describe('the sky', () => {
     r.at(12);
     expect((r.u.uNightFloor!.value as THREE.Color).toArray()).toEqual([0, 0, 0]);
     expect(r.u.uStars!.value).toBe(0);
+  });
+
+  it('raises no negative number to a power: black specks opposite the sun', () => {
+    // Opposite the sun dot(hz, sun) comes out a rounding error under -1, and pow of the negative remainder is NaN, which
+    // the bloom spreads over a rectangle of the frame.
+    expect(rig().fs).toContain('float warm = clamp(0.5 + 0.5 * toSun, 0.0, 1.0);');
+  });
+});
+
+describe('the clouds\' maps', () => {
+  const HOUR = 1 / SKY_SECONDS_PER_HOUR; // a real second at the default clock
+
+  it('draws a whole sky at once at the start and after a jump, else a tile a frame, and fades each new map in', () => {
+    const r = rig();
+    const c = r.env.clouds!;
+    const u = c.uniforms;
+    r.env.setQuality('medium');
+    r.at(15);
+    expect(c.redraws).toBe(1);
+    expect(u.uCloudA.value).toBe(u.uCloudB.value);
+    expect(u.uCloudFade.value).toBe(0);
+    const tiles = CLOUD_MAP.medium.cols * CLOUD_MAP.medium.rows;
+    let T = 15;
+    let b = u.uCloudB.value;
+    let turns = 0;
+    let fade = 0;
+    for (let i = 0; i < tiles * 3; i++) {
+      T += HOUR / 60;
+      r.at(T, { x: i * 0.8 });
+      if (u.uCloudB.value !== b) {
+        // The map that had faded in whole is now the older of the two, so nothing changes in the frame maps change hands.
+        expect(u.uCloudA.value).toBe(b);
+        expect(u.uCloudFade.value).toBe(0);
+        expect(fade).toBeGreaterThan(0.98);
+        b = u.uCloudB.value;
+        turns++;
+      }
+      fade = u.uCloudFade.value;
+    }
+    expect(turns).toBe(3);
+    expect(c.redraws).toBe(1);
+    // A clock set, a weather imposed at once and a trip across the county each redraw; so do a tier and a lost context.
+    r.at(20);
+    expect(c.redraws).toBe(2);
+    r.at(20, { weather: { cloud: 1, rain: 1, storm: 1 } });
+    expect(c.redraws).toBe(3);
+    r.at(20, { weather: { cloud: 1, rain: 1, storm: 1 }, x: -1500 });
+    expect(c.redraws).toBe(4);
+    r.env.setQuality('low');
+    r.at(20, { weather: { cloud: 1, rain: 1, storm: 1 }, x: -1500 });
+    expect(c.redraws).toBe(5);
+    c.invalidate();
+    r.at(20, { weather: { cloud: 1, rain: 1, storm: 1 }, x: -1500 });
+    expect(c.redraws).toBe(6);
+  });
+
+  it('does not redraw the whole sky for a weather coming on in forty seconds, or for the sun handing over to the moon', () => {
+    const r = rig();
+    const c = r.env.clouds!;
+    r.at(14);
+    for (let i = 0; i <= 40 * 60; i++) {
+      const k = i / (40 * 60);
+      r.at(14 + (i / 60) * HOUR, { weather: { cloud: k, rain: k, storm: k } });
+    }
+    expect(c.redraws).toBe(1);
+    r.at(18.5);
+    const n = c.redraws;
+    for (let h = 18.5; h < 21; h += HOUR / 30) r.at(h);
+    expect(c.redraws).toBe(n);
+  });
+
+  it('holds a cloud still against the world while the camera and the wind move under a map', () => {
+    const r = rig();
+    r.at(15);
+    const hold = cloudHold(cloudDeck(0, 0, 0, { base: 0, thick: 0, flat: 0 }));
+    // A cloud at (1800, -900) when the map was drawn; 1.5 s on it has drifted, and the camera has driven 60 m.
+    const s = 1.5;
+    const cx = 1800 + CLOUD_DRIFT.base * s * Math.sin(CLOUD_HEADING);
+    const cz = -900 + CLOUD_DRIFT.base * s * Math.cos(CLOUD_HEADING);
+    r.at(15 + s * HOUR, { x: 60 });
+    const off = r.env.clouds!.uniforms.uCloudOffB.value;
+    // The dome's read (CLOUD_MAP_READ) along the direction the cloud is seen in now is the direction it was drawn in.
+    const camY = r.u.uCamY!.value as number;
+    const d = new THREE.Vector3(cx - 60, hold - camY, cz).normalize();
+    const k = (hold - camY) / d.y;
+    const p = new THREE.Vector3(d.x * k + off.x, hold - off.y, d.z * k + off.z).normalize();
+    const then = new THREE.Vector3(1800, hold - camY, -900).normalize();
+    expect(p.distanceTo(then)).toBeLessThan(1e-6);
+  });
+});
+
+describe('lightning', () => {
+  it('stands where the strike is, is the same for every client there, and shows a channel in most views of the street', () => {
+    const four = () => Array.from({ length: BOLTS }, () => new THREE.Vector4());
+    for (let i = 0; i < 40; i++) {
+      const a = i * 0.7;
+      const x = 100 + Math.sin(a) * 900;
+      const z = -50 + Math.cos(a) * 900;
+      const c = four();
+      boltChannels(x, z, 100, -50, c);
+      expect(c[0]!.x).toBeCloseTo(Math.sin(a), 6);
+      expect(c[0]!.y).toBeCloseTo(Math.cos(a), 6);
+      expect(c[0]!.z).toBeCloseTo(900, 6);
+      const again = four();
+      boltChannels(x, z, 100, -50, again);
+      expect(again).toEqual(c);
+      // Round the whole circle, at least three bearings in five have a channel within the 45 degrees either side of a view.
+      let seen = 0;
+      for (let v = 0; v < 360; v++) {
+        const t = (v / 180) * Math.PI;
+        if (c.some((b) => b.x * Math.sin(t) + b.y * Math.cos(t) > Math.SQRT1_2)) seen++;
+      }
+      expect(seen / 360).toBeGreaterThan(0.6);
+    }
+  });
+
+  it('glows only while a flash does', () => {
+    const r = rig();
+    const weather = { cloud: 1, rain: 1, storm: 1 };
+    r.at(15, { weather });
+    r.env.strike(300, 600, new THREE.Vector3());
+    expect(r.u.uBoltGlow!.value).toBe(0);
+    r.at(15, { weather, time: 10, flash: 1 });
+    expect(r.u.uBoltGlow!.value).toBe(1);
+    // In the dip between the two strokes the channel still glows; after the flash, or with flashes off, nothing does.
+    r.at(15, { weather, time: 10.08, flash: 0.2 });
+    expect(r.u.uBoltGlow!.value).toBeGreaterThan(0.5);
+    r.at(15, { weather, time: 10.6, flash: 0 });
+    expect(r.u.uBoltGlow!.value).toBe(0);
   });
 });

@@ -302,6 +302,11 @@ export class CloudMap {
     this.scene.add(this.quad);
   }
 
+  /** What the newer of the two maps shown was drawn from. */
+  get drawnFrom(): Readonly<CloudScene> {
+    return this.scenes[1]!;
+  }
+
   setTier(tier: CloudMapTier): void {
     if (tier === this.tier && this.targets.length > 0) return;
     this.tier = tier;
