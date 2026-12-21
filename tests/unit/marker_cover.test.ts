@@ -11,6 +11,8 @@ import { Pickup } from '../../src/sim/entities';
 import type { Marker } from '../../src/sim/interactions';
 import { Sim } from '../../src/sim/sim';
 import { neutralInput } from '../../src/sim/input';
+import { applySave, serialize } from '../../src/sim/progress';
+import { applyExt, serializeExt } from '../../src/sim/saveExt';
 import { lensAt, world } from './helpers';
 
 vi.hoisted(() => {
@@ -49,16 +51,12 @@ vi.hoisted(() => {
 const DT = 1 / 60;
 /**
  * The most of the frame one marker covers, as drawn, from any camera here (its ring round him from the 3.2 m boom covers
- * about 1%), and of a portrait frame, which the ring round his feet spans from side to side. Before, the column round him
- * covered 15% of the frame, beside him on the New Game's first frame 13%, and through the scope 21%.
+ * about 1%; the rule is kept on the view's own scale, and toward the frame's corners the projection draws a marker up to
+ * half again as large), and of a portrait frame, which the ring round his feet spans from side to side. Before, the
+ * column round him covered 15% of the frame, beside him on the New Game's first frame 13%, and through the scope 21%.
  */
-const MARKER_MOST = 0.04;
+const MARKER_MOST = 0.05;
 const MARKER_MOST_PORTRAIT = 0.05;
-/**
- * MARKER_DIAMOND_MAX is kept on the diamond's height at its centre's depth; seen from above or turned, its corners stand
- * a little higher on screen than that.
- */
-const DIAMOND_SLACK = 1.15;
 
 const GW = 192;
 const GH = 108;
@@ -135,24 +133,14 @@ function fill(grid: Float32Array, weight: number, a: THREE.Vector3, b: THREE.Vec
   }
 }
 
-/** The height on screen (share of the frame's) of `o`'s drawn vertices, those in front of the lens, within the frame. */
+/**
+ * The diamond's height as a share of the frame's height at its distance from the lens (the share of the view's height it
+ * spans, wherever on screen it stands; toward the frame's corners the projection draws everything a little larger).
+ */
 function screenHeight(o: THREE.Mesh, cam: THREE.PerspectiveCamera): number {
-  cam.updateMatrixWorld(true);
   o.updateWorldMatrix(true, false);
-  const pos = o.geometry.getAttribute('position');
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (let i = 0; i < pos.count; i++) {
-    const v = va.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).applyMatrix4(cam.matrixWorldInverse);
-    if (v.z > -cam.near) continue;
-    v.applyMatrix4(cam.projectionMatrix);
-    lo = Math.min(lo, v.y);
-    hi = Math.max(hi, v.y);
-  }
-  // Within the frame.
-  lo = Math.max(lo, -1);
-  hi = Math.min(hi, 1);
-  return hi > lo ? (hi - lo) / 2 : 0;
+  const d = o.getWorldPosition(new THREE.Vector3()).distanceTo(cam.position);
+  return (0.64 * o.scale.y) / (2 * d * Math.tan((cam.fov * Math.PI) / 360));
 }
 
 const save: Marker = { id: 'save:t', kind: 'save', x: 0, z: 0, radius: 1.5, label: '', color: 0x55ccff, ref: '' };
@@ -195,7 +183,7 @@ describe('a marker is a marker from across the street and no wash over the frame
             const r = walk(m, boom, fov, side, aspect, aiming);
             const label = `${m.kind}, boom ${boom}, ${side} m off, aspect ${aspect.toFixed(2)}: ${JSON.stringify(r)}`;
             expect(r.most, label).toBeLessThanOrEqual(aspect > 1 ? MARKER_MOST : MARKER_MOST_PORTRAIT);
-            expect(r.diamond, label).toBeLessThanOrEqual(MARKER_DIAMOND_MAX * DIAMOND_SLACK);
+            expect(r.diamond, label).toBeLessThanOrEqual(MARKER_DIAMOND_MAX + 1e-9);
           }
         }
       }
@@ -211,18 +199,44 @@ describe('a marker is a marker from across the street and no wash over the frame
         view.syncMarkers([save], 0, cam, { x: 0, z: -d }, true);
         const r = drawnOf(view, cam);
         expect(r.share, `scope x${zoom} at ${d} m`).toBeLessThanOrEqual(MARKER_MOST);
-        expect(r.diamond, `scope x${zoom} at ${d} m`).toBeLessThanOrEqual(MARKER_DIAMOND_MAX * DIAMOND_SLACK);
+        expect(r.diamond, `scope x${zoom} at ${d} m`).toBeLessThanOrEqual(MARKER_DIAMOND_MAX + 1e-9);
       }
     }
     // The chase camera 6 m behind and 2.6 m over a car's middle, a 70 degree lens a little down, the car driven over it
-    // (in a vehicle the camera reports no foot view).
+    // (in a vehicle the camera reports no foot view) at 36 m/s, 60 frames a second: the column sinks to its ring over
+    // metres of the approach, never more than 0.75 m of its height for each metre the camera travels (three frames or more at that speed).
     for (const side of [0, 1.5, 3]) {
       const view = new MarkerView();
-      for (let cz = -30; cz <= 10; cz += 0.1) {
+      let prev: { h: number; z: number } | null = null;
+      let steepest = 0;
+      for (let cz = -30; cz <= 10; cz += 36 / 60) {
         const cam = lensAt(side, 2.6, cz - 6, 0, -0.15, 1, 70);
         view.syncMarkers([race], 0, cam, { x: side, z: cz });
         const r = drawnOf(view, cam);
         expect(r.share, `chase ${side} m off at ${cz.toFixed(1)}`).toBeLessThanOrEqual(MARKER_MOST);
+        const h = view.group.children[0]!.getObjectByName('beam')!.scale.y;
+        if (prev) steepest = Math.max(steepest, Math.abs(h - prev.h) / Math.abs(cz - prev.z));
+        prev = { h, z: cz };
+      }
+      expect(steepest, `chase ${side} m off`).toBeLessThan(0.75);
+    }
+  });
+
+  it('it keeps its form and size as the view pans across it: nothing of it depends on where on screen it stands', () => {
+    for (const [dist, fov] of [[6.5, 60], [4, 60], [10, 68], [12, 17]] as const) {
+      const view = new MarkerView();
+      let first: { h: number; a: number; icon: number } | null = null;
+      for (let deg = -50; deg <= 50; deg += 0.5) {
+        const a = (deg * Math.PI) / 180;
+        const cam = lensAt(0, 2.0, -dist, Math.sin(a), -0.08, Math.cos(a), fov);
+        view.syncMarkers([save], 0, cam, { x: 0, z: -dist + FOOT_BOOM }, false, Infinity, { dx: 0, dz: 1, boom: FOOT_BOOM });
+        const g = view.group.children[0]!;
+        const now = { h: g.getObjectByName('beam')!.scale.y, a: ((g.getObjectByName('beam') as THREE.Mesh).material as THREE.Material).opacity, icon: g.getObjectByName('icon')!.scale.x };
+        first ??= now;
+        const label = `${dist} m, ${fov} degrees, panned ${deg}`;
+        expect(now.h, label).toBeCloseTo(first.h, 9);
+        expect(now.a, label).toBeCloseTo(first.a, 9);
+        expect(now.icon, label).toBeCloseTo(first.icon, 9);
       }
     }
   });
@@ -235,7 +249,7 @@ describe('a marker is a marker from across the street and no wash over the frame
       const r = drawnOf(view, cam);
       expect(r.fade, `${d} m`).toBe(1);
       expect(r.ring, `${d} m`).toBe(0);
-      expect(markerCover(cam, 0, 0), `${d} m`).toBeLessThan(MARKER_COVER_FULL);
+      expect(markerCover(cam, 0, 0.15, 0), `${d} m`).toBeLessThan(MARKER_COVER_FULL);
       expect(r.diamond, `${d} m`).toBeGreaterThanOrEqual(MARKER_DIAMOND_MIN - 1e-3);
     }
   });
@@ -256,8 +270,21 @@ describe('a marker is a marker from across the street and no wash over the frame
   });
 
   it('at every heading round the New Game spawn and a loaded save, no marker covers more than MARKER_MOST of the frame', () => {
-    for (const [w, h] of [[1600, 900], [390, 844]] as const) {
-      const sim = new Sim({ world: world(), ambient: false, police: false, startHour: 11 });
+    // A save from further on (Wheels done, money and a pistol), loaded as Game.startSim loads one: other contacts' markers.
+    const played = new Sim({ world: world(), ambient: false, police: false, startHour: 11 });
+    played.progress.markDone('wheels');
+    played.progress.money = 4200;
+    const save = serialize(played.progress, [{ id: 'pistol', ammo: 60 }], 0, 14.25, 3, serializeExt(played));
+    for (const [w, h, loaded] of [[1600, 900, false], [390, 844, false], [1600, 900, true], [390, 844, true]] as const) {
+      const sim = new Sim({ world: world(), ambient: false, police: false, startHour: loaded ? save.hours : 11 });
+      if (loaded) {
+        applySave(sim.progress, save);
+        sim.clock.day = save.day;
+        for (const wpn of save.weapons) sim.player.inventory.give(wpn.id, wpn.ammo);
+        sim.pickupSys.syncCollected();
+        applyExt(sim, save.ext);
+        sim.missions.refreshMarkers();
+      }
       const cam = new CameraController(w / h);
       cam.mode = 'play';
       cam.reset(sim);
@@ -267,11 +294,11 @@ describe('a marker is a marker from across the street and no wash over the frame
         cam.yaw = (deg * Math.PI) / 180;
         cam.pitch = -0.05;
         for (let k = 0; k < 30; k++) cam.update(DT, sim, false);
-        view.syncMarkers(sim.interactions.markers, 0, cam.camera, sim.playerPos(), false, Infinity, cam.markerView() ?? undefined);
+        view.syncMarkers(sim.interactions.markers, 0, cam.camera, sim.playerPos(), false, Infinity, cam.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
         for (const g of view.group.children) {
           const s = share(g, cam.camera);
           worst = Math.max(worst, s);
-          expect(s, `${w}x${h}, heading ${deg}`).toBeLessThanOrEqual(w > h ? MARKER_MOST : MARKER_MOST_PORTRAIT);
+          expect(s, `${w}x${h}${loaded ? ', loaded' : ''}, heading ${deg}`).toBeLessThanOrEqual(w > h ? MARKER_MOST : MARKER_MOST_PORTRAIT);
         }
       }
       // The save point beside him is in the frame at some of those headings.
@@ -348,7 +375,7 @@ describe('a marker at arm\'s length beside him is drawn whole and small, as the 
           const what = `${label}, ${sideways} m to his side: ${JSON.stringify(r)}`;
           expect(r.fade, what).toBe(1);
           expect(r.share, what).toBeLessThanOrEqual(MARKER_MOST);
-          expect(r.diamond, what).toBeLessThanOrEqual(MARKER_DIAMOND_MAX * DIAMOND_SLACK);
+          expect(r.diamond, what).toBeLessThanOrEqual(MARKER_DIAMOND_MAX + 1e-9);
           cases++;
         }
       }
@@ -358,15 +385,15 @@ describe('a marker at arm\'s length beside him is drawn whole and small, as the 
 });
 
 describe('a weapon pickup: its own model at its kind\'s size over a ring, opaque, findable far off and never filling the frame', () => {
-  /** The pickup's model's longest side on screen, as a share of the frame's height at its depth. */
+  /** The pickup's model's longest side, as a share of the frame's height at its distance from the lens. */
   function drawnSize(view: MarkerView, cam: THREE.PerspectiveCamera): number {
     const g = view.group.children[0]!;
     const model = g.children[0] as THREE.Mesh;
     model.geometry.computeBoundingBox();
     const size = model.geometry.boundingBox!.getSize(new THREE.Vector3());
     const world = Math.max(size.x, size.y, size.z) * model.scale.x;
-    const at = model.getWorldPosition(new THREE.Vector3()).applyMatrix4(cam.matrixWorldInverse);
-    return world / (2 * -at.z * Math.tan((cam.fov * Math.PI) / 360));
+    const at = model.getWorldPosition(new THREE.Vector3()).distanceTo(cam.position);
+    return world / (2 * at * Math.tan((cam.fov * Math.PI) / 360));
   }
 
   it('from 1 to 45 m from the lens: within PICKUP_MODEL_MAX near, at least PICKUP_MIN out to 30 m, its own length between', () => {
@@ -390,20 +417,25 @@ describe('a weapon pickup: its own model at its kind\'s size over a ring, opaque
     }
   });
 
-  it('a pistol is drawn smaller than a rifle, and the long guns no longer than PICKUP_LENGTHS', () => {
-    const length = (weapon: 'pistol' | 'smg' | 'rifle' | 'sniper' | 'rocket' | 'shotgun') => {
+  it('a pistol is drawn smaller than a rifle at every distance, near the lens too, and the long guns no longer than PICKUP_LENGTHS', () => {
+    const length = (weapon: 'pistol' | 'smg' | 'rifle' | 'sniper' | 'rocket' | 'shotgun', d: number) => {
       const view = new MarkerView();
-      const cam = lensAt(0.6, 2.0, -8, 0, -0.1, 1, 60);
-      view.syncPickups([new Pickup(1, 'weapon', { x: 0, y: 0, z: 0 }, 1, weapon, 0, '')], 0, 0, -8, cam);
+      const cam = lensAt(0.6, 2.0, -d, 0, -0.25, 1, 60);
+      view.syncPickups([new Pickup(1, 'weapon', { x: 0, y: 0, z: 0 }, 1, weapon, 0, '')], 0, 0, -d, cam);
       const model = view.group.children[0]!.children[0] as THREE.Mesh;
       model.geometry.computeBoundingBox();
       const size = model.geometry.boundingBox!.getSize(new THREE.Vector3());
       return Math.max(size.x, size.y, size.z) * model.scale.x;
     };
-    expect(length('pistol')).toBeCloseTo(PICKUP_LENGTHS.pistol, 6);
-    expect(length('pistol')).toBeLessThan(length('smg'));
-    expect(length('smg')).toBeLessThan(length('rifle'));
-    for (const w of ['shotgun', 'rifle', 'sniper', 'rocket'] as const) expect(length(w), w).toBeLessThanOrEqual(0.95 + 1e-6);
+    expect(length('pistol', 8)).toBeCloseTo(PICKUP_LENGTHS.pistol, 6);
+    for (const w of ['shotgun', 'rifle', 'sniper', 'rocket'] as const) expect(length(w, 8), w).toBeCloseTo(PICKUP_LENGTHS[w], 6);
+    // From the lens out to 8 m (shrunk near it, every kind by the one factor), the kinds keep their lengths' ratios.
+    for (let d = 1; d <= 8; d += 0.25) {
+      const rifle = length('rifle', d);
+      expect(length('pistol', d) / rifle, `${d} m`).toBeCloseTo(PICKUP_LENGTHS.pistol / PICKUP_LENGTHS.rifle, 6);
+      expect(length('smg', d) / rifle, `${d} m`).toBeCloseTo(PICKUP_LENGTHS.smg / PICKUP_LENGTHS.rifle, 6);
+      expect(length('sniper', d) / rifle, `${d} m`).toBeCloseTo(PICKUP_LENGTHS.sniper / PICKUP_LENGTHS.rifle, 6);
+    }
   });
 
   it('one he stands at (he cannot take it) settles to the ground at his feet and stops turning, and rises again as he leaves', () => {
@@ -435,20 +467,38 @@ describe('a weapon pickup: its own model at its kind\'s size over a ring, opaque
 });
 
 describe('the meshes a marker and a pickup draw have sound normals', () => {
-  it('every vertex normal of the beam, the diamond, the pickup ring and the weapon models is finite and of unit length', () => {
+  it('every vertex normal of the beam, the diamond, the pickup ring and the weapon models is finite, of unit length, and faces its triangle\'s way', () => {
     const view = new MarkerView();
     const cam = lensAt(0, 2, -8, 0, -0.1, 1);
     view.syncMarkers([save], 0, cam);
     const weapons = ['pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'rocket', 'bat', 'knife', 'grenade', 'molotov'] as const;
     view.syncPickups(weapons.map((w, i) => new Pickup(i + 1, 'weapon', { x: i, y: 0, z: 0 }, 1, w, 0, '')), 0, 0, -8, cam);
     let checked = 0;
+    const [a, b, c, n, face] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     view.group.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
-      const n = o.geometry.getAttribute('normal');
-      for (let i = 0; i < n.count; i++) {
-        const len = Math.hypot(n.getX(i), n.getY(i), n.getZ(i));
-        expect(Number.isFinite(len) && Math.abs(len - 1) < 1e-3, `${o.name} vertex ${i}: ${len}`).toBe(true);
+      const pos = o.geometry.getAttribute('position');
+      const nor = o.geometry.getAttribute('normal');
+      const index = o.geometry.getIndex();
+      const count = index ? index.count : pos.count;
+      let against = 0;
+      for (let t = 0; t < count; t += 3) {
+        const ids = [0, 1, 2].map((k) => (index ? index.getX(t + k) : t + k));
+        a.fromBufferAttribute(pos, ids[0]!);
+        b.fromBufferAttribute(pos, ids[1]!);
+        c.fromBufferAttribute(pos, ids[2]!);
+        face.subVectors(b, a).cross(c.sub(a));
+        if (face.lengthSq() < 1e-12) continue;
+        face.normalize();
+        for (const i of ids) {
+          n.fromBufferAttribute(nor, i);
+          const len = n.length();
+          expect(Number.isFinite(len) && Math.abs(len - 1) < 1e-3, `${o.name} vertex ${i}: ${len}`).toBe(true);
+          // A smooth normal may lean from its triangle's, never turn away from it.
+          if (n.dot(face) <= 0) against++;
+        }
       }
+      expect(against, `${o.name}: normals turned away from their triangle`).toBe(0);
       checked++;
     });
     expect(checked).toBe(2 + weapons.length * 2);

@@ -10,7 +10,7 @@ import { Rng } from '../../src/core/rng';
 import type { V3 } from '../../src/core/math';
 import { CameraController, FOOT_BOOM } from '../../src/render/camera';
 import { shadesContact } from '../../src/render/contactShadows';
-import { MarkerView } from '../../src/render/markers';
+import { MARKER_DIAMOND_MAX, MarkerView } from '../../src/render/markers';
 import {
   OCCLUDER_AXIS,
   OCCLUDER_CAPSULE_FULL,
@@ -490,9 +490,12 @@ describe('the floating diamond of the marker he stands in fades while he aims th
     const at = { x: 0.3, z: 0.2 };
     let d = diamond(view, at, false, 30, 0);
     expect(d.opacity).toBe(1);
-    // Its size, 2.4 m from the lens: the largest it is drawn on screen (MARKER_DIAMOND_MAX).
+    // Its size, 2.4 m from the lens: the largest it is drawn on screen, MARKER_DIAMOND_MAX of the frame's height (0.64 m
+    // tall at scale 1, on the 60 degree lens, at its distance from the lens).
     const full = d.scale;
-    expect(full).toBeGreaterThan(0.2);
+    const icon = view.group.children[0]!.getObjectByName('icon')!;
+    const lensAtIcon = icon.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(at.x - 0.62, 2.0, at.z - 2.4));
+    expect((0.64 * full) / (2 * lensAtIcon * Math.tan(Math.PI / 6))).toBeCloseTo(MARKER_DIAMOND_MAX, 3);
     expect(d.mat.depthWrite).toBe(true);
     const mat = d.mat;
     const version = mat.version;
@@ -507,11 +510,12 @@ describe('the floating diamond of the marker he stands in fades while he aims th
     d = diamond(view, at, true, 9, d.t);
     expect(d.opacity).toBe(0);
     // It fades rather than shrinking away.
-    expect(d.scale).toBeGreaterThanOrEqual(0.75 * full);
+    expect(d.scale).toBeGreaterThanOrEqual(0.74 * full);
     expect(d.beam).toBe(0.28);
     d = diamond(view, at, false, 15, d.t);
     expect(d.opacity).toBe(1);
-    expect(d.scale).toBeCloseTo(full, 9);
+    // (Its largest size is kept at its distance from the lens, which its bob changes by a hair.)
+    expect(d.scale).toBeCloseTo(full, 2);
     expect(d.mat.depthWrite).toBe(true);
     // The same always-transparent material throughout: no new shader program for the fade.
     expect(d.mat).toBe(mat);

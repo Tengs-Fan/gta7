@@ -131,6 +131,11 @@ export const MARKER_FADE_NEAR = 1.1;
 export const MARKER_FADE_FAR = 0.1;
 /** With no view given (a test, the title) the depth is the distance from the lens, against a boom of this length (m). */
 export const MARKER_BOOM = 4.3;
+/**
+ * A fade under this is none: the New Game's save marker stood 6 mm on the drawn side of the fade's zero, drawn at 1e-4
+ * of itself and cut by the frame's edge.
+ */
+export const MARKER_FADE_ZERO = 1e-3;
 /** What syncMarkers needs of the view beyond the camera's position: its heading over the ground (a unit vector) and its boom (m). */
 export interface MarkerFrame {
   dx: number;
@@ -156,6 +161,10 @@ export const MARKER_LEAVE = 1;
  */
 export const MARKER_LENS_NEAR = 1.2;
 export const MARKER_LENS_FAR = 2;
+/**
+ * The beam's opacity, the column's and the ring's alike: a brighter ring changed it by 0.071 in a frame stepping off a
+ * marker at a sprint, where 0.05 shows no pop.
+ */
 export const MARKER_ALPHA = 0.28;
 /**
  * Aiming in a marker swings the short aiming boom round its axis, its floating diamond hanging in front of the lens: while
@@ -172,29 +181,27 @@ export const BEAM_RADIUS = 1.1;
 export const BEAM_HEIGHT = 1.3;
 const BEAM_FOOT = 0.15;
 /**
- * A marker reads as a marker from across a street and is no wash over the scene at arm's length. What it covers is
- * measured as its walls' share of the frame (markerCover: both walls, as the see-through, additive beam draws both): its
- * column stands whole while, whole, it would cover at most MARKER_COVER_FULL, and as that grows to MARKER_COVER_RING it
- * sinks into a ring on the ground MARKER_RING_HEIGHT tall (the same open cylinder, so no new mesh or draw). On the 60
- * degree foot lens at 16:9 the whole column's walls cover 4% of the frame from 8 m and 10% from 5 m; from the 3.2 m
- * boom with him standing in it they covered 25%, and the New Game's save marker beside him was a translucent quarter of
- * the first frame. The share is the frame's, so the same rule holds on the far zoom, aiming, through a scope and from
- * the chase camera.
+ * A marker reads as a marker from across a street and is no wash over the scene at arm's length. How much of the frame
+ * it takes is markerCover: its walls' area on screen (near wall and far wall both, as the see-through, additive beam
+ * draws both) for its distance and the lens, wherever on screen it stands. Its column stands whole while, whole, it would
+ * take at most MARKER_COVER_FULL, and as that grows to MARKER_COVER_RING it sinks into a ring on the ground
+ * MARKER_RING_HEIGHT tall (the same open cylinder, so no new mesh or draw). On the 60 degree foot lens at 16:9 that is
+ * whole from 9.8 m and a ring within 6.1 m; from the 3.2 m boom with him standing in it the column took 25%, and the New
+ * Game's save marker beside him was a translucent quarter of the first frame. The same rule holds on the far zoom,
+ * aiming, through a scope and from the chase camera. (Kept on the view's own scale, a marker toward the frame's corners
+ * is drawn up to half again as large as the rule counts it, as everything there is: so the ring comes in from this far.)
+ * It costs a few multiplications a marker, so it is worked out for every marker every frame: there is nothing to skip.
  */
-export const MARKER_COVER_FULL = 0.035;
-export const MARKER_COVER_RING = 0.09;
+export const MARKER_COVER_FULL = 0.025;
+export const MARKER_COVER_RING = 0.065;
 export const MARKER_RING_HEIGHT = 0.16;
 /**
- * What is drawn fades out as its walls' share grows from MARKER_COVER_DIM to MARKER_COVER_RING: a ring that still
- * fills the frame (through a scope, a few metres off) is not drawn. Standing in one, his ring covers 2% from the foot
- * camera.
+ * What is drawn fades out as its own walls, seen along the sight line's slope, take from MARKER_COVER_DIM to
+ * MARKER_COVER_GONE: a ring that would still fill the frame (through a scope a few metres off) is not drawn. Standing in
+ * one, his ring takes 2% from the foot camera and 4% aiming over his shoulder.
  */
-export const MARKER_COVER_DIM = 0.03;
-/**
- * The ring's opacity: higher than the column's (MARKER_ALPHA), being a thin band where the column was a wall; it covers
- * well under 1% of the frame from the foot camera behind him standing in it.
- */
-export const MARKER_RING_ALPHA = 0.28;
+export const MARKER_COVER_DIM = 0.035;
+export const MARKER_COVER_GONE = 0.08;
 /**
  * The floating diamond is at most this share of the frame's height (0.64 m tall, it is that from 8.5 m on the foot
  * lens): beside the New Game spawn it was a fifth of the frame's height.
@@ -213,118 +220,57 @@ const DIAMOND_SIZE = 0.64;
 const DIAMOND_Y = 1.7;
 const DIAMOND_Y_RING = 2.35;
 
-const coverQ = new THREE.Quaternion();
-const coverP = new THREE.Vector3();
-/** Sides of the polygon markerCover takes for the column's round wall. */
-const COVER_SIDES = 16;
-const RIM: ReadonlyArray<readonly [number, number]> = Array.from({ length: COVER_SIDES + 1 }, (_, k) => [Math.cos((2 * k * Math.PI) / COVER_SIDES), Math.sin((2 * k * Math.PI) / COVER_SIDES)] as const);
-/** A wall quad in view space, clipped to the near plane, and on screen, clipped to the frame (x, y pairs). */
-const quadV: number[] = [];
-const clipV: number[] = [];
-let poly: number[] = [];
-let polyNext: number[] = [];
-
-/** `p` (world, m) in `camera`'s view space, from its position and orientation (current even before its matrices are). */
-function toView(camera: THREE.PerspectiveCamera, x: number, y: number, z: number): THREE.Vector3 {
-  coverQ.copy(camera.quaternion).invert();
-  return coverP.set(x - camera.position.x, y - camera.position.y, z - camera.position.z).applyQuaternion(coverQ);
-}
-
-/** Clips the screen polygon `poly` to the side of the line where `k` (0-3: x >= -1, x <= 1, y >= -1, y <= 1) holds. */
-function clipEdge(k: number): void {
-  polyNext.length = 0;
-  const axis = k >> 1;
-  const sign = k & 1 ? 1 : -1;
-  const n = poly.length / 2;
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    const a = poly[i * 2 + axis]! * sign;
-    const b = poly[j * 2 + axis]! * sign;
-    if (a <= 1) polyNext.push(poly[i * 2]!, poly[i * 2 + 1]!);
-    if (a <= 1 !== b <= 1) {
-      const t = (1 - a) / (b - a);
-      polyNext.push(poly[i * 2]! + (poly[j * 2]! - poly[i * 2]!) * t, poly[i * 2 + 1]! + (poly[j * 2 + 1]! - poly[i * 2 + 1]!) * t);
-    }
-  }
-  [poly, polyNext] = [polyNext, poly];
-}
-
-/** The frame's share (0-1) of the quad in quadV (view space, 4 corners): clipped to the near plane, then to the frame. */
-function quadShare(camera: THREE.PerspectiveCamera): number {
-  const near = camera.near;
-  clipV.length = 0;
-  for (let i = 0; i < 4; i++) {
-    const j = (i + 1) % 4;
-    const az = quadV[i * 3 + 2]!;
-    const bz = quadV[j * 3 + 2]!;
-    if (az <= -near) clipV.push(quadV[i * 3]!, quadV[i * 3 + 1]!, az);
-    if (az <= -near !== bz <= -near) {
-      const t = (-near - az) / (bz - az);
-      clipV.push(quadV[i * 3]! + (quadV[j * 3]! - quadV[i * 3]!) * t, quadV[i * 3 + 1]! + (quadV[j * 3 + 1]! - quadV[i * 3 + 1]!) * t, -near);
-    }
-  }
-  if (clipV.length < 9) return 0;
-  const e = camera.projectionMatrix.elements;
-  poly.length = 0;
-  for (let i = 0; i < clipV.length; i += 3) {
-    const w = -clipV[i + 2]!;
-    poly.push((e[0]! * clipV[i]! + e[8]! * clipV[i + 2]!) / w, (e[5]! * clipV[i + 1]! + e[9]! * clipV[i + 2]!) / w);
-  }
-  for (let k = 0; k < 4 && poly.length >= 6; k++) clipEdge(k);
-  let area = 0;
-  const n = poly.length / 2;
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    area += poly[i * 2]! * poly[j * 2 + 1]! - poly[j * 2]! * poly[i * 2 + 1]!;
-  }
-  // The frame is 2 by 2 on screen.
-  return Math.abs(area) / 8;
-}
-
 /**
- * The share of `camera`'s frame covered by the walls of a marker's column at (x, z) standing `height` m tall: the sum of
- * its sides' areas on screen (near wall and far wall both, as the beam draws both), clipped to the near plane and the
- * frame; at most 1.
+ * The share of `camera`'s frame (0-1) that the walls of a marker's column at (x, z), its foot at `foot`, `height` m tall,
+ * take: both walls' area across the line of sight (2 R H each) over the square of the distance to its middle, times the
+ * lens's scale (the projection's x and y scales over the frame's 2 by 2). It does not depend on where on screen the
+ * marker stands, so it does not change as the view pans (the clipped area on screen grew and shrank the column by up to
+ * 0.26 m a degree of pan); within a radius of its middle it counts as a radius away. Seen from above it counts as from
+ * the side (a camera passing over one sees the far wall's inside through its open top), unless `tilted` asks for the
+ * walls as seen along the sight line's slope.
  */
-export function markerCover(camera: THREE.PerspectiveCamera, x: number, z: number, height = BEAM_HEIGHT): number {
-  let sum = 0;
-  for (let k = 0; k < COVER_SIDES; k++) {
-    const [c0, s0] = RIM[k]!;
-    const [c1, s1] = RIM[k + 1]!;
-    quadV.length = 0;
-    for (const [c, s, y] of [[c0, s0, BEAM_FOOT], [c1, s1, BEAM_FOOT], [c1, s1, BEAM_FOOT + height], [c0, s0, BEAM_FOOT + height]] as const) {
-      const p = toView(camera, x + c * BEAM_RADIUS, y, z + s * BEAM_RADIUS);
-      quadV.push(p.x, p.y, p.z);
-    }
-    sum += quadShare(camera);
-  }
-  return Math.min(1, sum);
+export function markerCover(camera: THREE.PerspectiveCamera, x: number, foot: number, z: number, height = BEAM_HEIGHT, tilted = false): number {
+  const c = camera.position;
+  const across = (x - c.x) ** 2 + (z - c.z) ** 2;
+  const up = (foot + height / 2 - c.y) ** 2;
+  const d2 = Math.max(BEAM_RADIUS * BEAM_RADIUS, across + up);
+  const e = camera.projectionMatrix.elements;
+  // `tilted`: the walls' height as seen along the sight line's slope (a low ring seen from over it is a thin band).
+  const slope = tilted ? Math.sqrt(across / Math.max(1e-12, across + up)) : 1;
+  return Math.min(1, (BEAM_RADIUS * height * slope * e[0]! * e[5]!) / d2);
 }
 
 /**
  * The scale of a diamond at (x, y, z) for `camera`: 1, but no more than MARKER_DIAMOND_MAX of the frame's height near
- * the lens, and no less than MARKER_DIAMOND_MIN of it far off (up to MARKER_DIAMOND_GROW).
+ * the lens, and no less than MARKER_DIAMOND_MIN of it far off (up to MARKER_DIAMOND_GROW). The frame's height is taken
+ * at the diamond's distance from the lens, so it keeps its size as the view pans.
  */
 export function diamondScale(camera: THREE.PerspectiveCamera, x: number, y: number, z: number): number {
-  // The frame is 2 * depth / e[5] tall at that depth: the scale at which the diamond is all of it.
-  const frame = (2 * Math.max(0, -toView(camera, x, y, z).z)) / (camera.projectionMatrix.elements[5]! * DIAMOND_SIZE);
+  const c = camera.position;
+  // The scale at which the diamond is all of the frame's height.
+  const frame = (2 * Math.hypot(x - c.x, y - c.y, z - c.z)) / (camera.projectionMatrix.elements[5]! * DIAMOND_SIZE);
   return Math.min(MARKER_DIAMOND_MAX * frame, THREE.MathUtils.clamp(MARKER_DIAMOND_MIN * frame, 1, MARKER_DIAMOND_GROW));
 }
 
-/** The distance from a camera at `cam` to the axis of a marker at (x, z), 0.15-2.3 m up, where its beam and icon are. */
-function axisDist(cam: { x: number; y: number; z: number }, x: number, z: number): number {
-  return Math.hypot(cam.x - x, Math.max(0, 0.15 - cam.y, cam.y - 2.3), cam.z - z);
+/** How far over its foot (m) a marker's beam and diamond reach. */
+const MARKER_TOP = 2.15;
+
+/** The distance from a camera at `cam` to the axis of a marker at (x, z) from its foot at `foot` to MARKER_TOP over it. */
+function axisDist(cam: { x: number; y: number; z: number }, x: number, z: number, foot: number): number {
+  return Math.hypot(cam.x - x, Math.max(0, foot - cam.y, cam.y - foot - MARKER_TOP), cam.z - z);
 }
 
 /**
- * How much of an interaction marker at (x, z) is drawn for a camera at `cam` looking along `view` (see MARKER_FADE_NEAR):
- * by how deep its axis lies along the view, or with no view by its distance from the lens; a camera above its top or
- * below its foot counts that height too (high over it, it is far from it).
+ * How much of an interaction marker at (x, z), its foot at `foot`, is drawn for a camera at `cam` looking along `view`
+ * (see MARKER_FADE_NEAR): by how deep its axis lies along the view, or with no view by its distance from the lens; a
+ * camera above its top or below its foot counts that height too (high over it, it is far from it). Under
+ * MARKER_FADE_ZERO it is none.
  */
-export function markerFade(cam: { x: number; y: number; z: number }, x: number, z: number, view?: MarkerFrame): number {
+export function markerFade(cam: { x: number; y: number; z: number }, x: number, z: number, view?: MarkerFrame, foot = BEAM_FOOT): number {
   const boom = view?.boom ?? MARKER_BOOM;
-  const deep = view ? Math.max((x - cam.x) * view.dx + (z - cam.z) * view.dz, cam.y - 2.3, 0.15 - cam.y) : axisDist(cam, x, z);
-  return smooth(boom - MARKER_FADE_NEAR, boom - MARKER_FADE_FAR, deep);
+  const deep = view ? Math.max((x - cam.x) * view.dx + (z - cam.z) * view.dz, cam.y - foot - MARKER_TOP, foot - cam.y) : axisDist(cam, x, z, foot);
+  const f = smooth(boom - MARKER_FADE_NEAR, boom - MARKER_FADE_FAR, deep);
+  return f < MARKER_FADE_ZERO ? 0 : f;
 }
 
 function beamMaterial(color: number, opacity: number): THREE.MeshBasicMaterial {
@@ -366,8 +312,10 @@ function iconGeometry(kind: PickupKind): THREE.BufferGeometry {
 
 /**
  * A pickup near the lens (one he cannot take, walked over with the camera following, or one between the camera and him)
- * is drawn at most PICKUP_MODEL_MAX of the frame's height: on the foot lens a rifle keeps its size until it is nearer
- * the lens than he stands.
+ * is drawn so that the longest of them (PICKUP_LONGEST) would be at most PICKUP_MODEL_MAX of the frame's height: every
+ * kind by the one factor, so near the lens a pistol is still smaller than a rifle (capped each by its own length, the
+ * shotgun, the rifle, the sniper rifle and the launcher were all drawn one length). On the foot lens a rifle keeps its
+ * size until it is nearer the lens than he stands.
  */
 export const PICKUP_MODEL_MAX = 0.2;
 /**
@@ -396,9 +344,15 @@ export const PICKUP_LENGTHS: Readonly<Record<WeaponId, number>> = {
   sniper: 0.95,
   rocket: 0.95,
 };
-/** Within PICKUP_SETTLE_NEAR of him (m) a pickup has settled to the ground at his feet; from PICKUP_SETTLE_FAR it turns in the air. */
-export const PICKUP_SETTLE_NEAR = 0.6;
-export const PICKUP_SETTLE_FAR = 1.4;
+/** The longest pickup (m): the near-lens factor is taken from it. */
+const PICKUP_LONGEST = 0.95;
+/**
+ * Within PICKUP_SETTLE_NEAR of him (m) a pickup has settled to the ground at his feet; from PICKUP_SETTLE_FAR it turns
+ * in the air. Half the longest (0.48 m) and his own radius (0.35 m) clear of him: settling from 0.6 m, the long guns'
+ * tips swept 3 to 8 cm into his shins.
+ */
+export const PICKUP_SETTLE_NEAR = 0.95;
+export const PICKUP_SETTLE_FAR = 1.7;
 /**
  * A pickup's ring on the ground, in its colour: its width is the model's size and this margin (m). It replaced a soft
  * white sphere of light 1.6 m across round the model, which looked larger than the gun and, additive over it, made the
@@ -471,9 +425,10 @@ export class MarkerView {
    * Mirrors the interaction markers. Given the camera (and its `view`), each fades out near it (see markerFade), except
    * one the player (at `player`) stands in or has just stepped off (MARKER_LEAVE, MARKER_LENS_NEAR), and one farther than
    * `reach` m from it, fully fogged, is not drawn; what is drawn of it takes the form its share of the frame allows (a
-   * column, sinking to a ring as it nears: MARKER_COVER_FULL) with its diamond no larger than MARKER_DIAMOND_MAX.
+   * column, sinking to a ring as it nears: MARKER_COVER_FULL) with its diamond no larger than MARKER_DIAMOND_MAX. Each
+   * stands on the ground `groundAt` gives under it (a pier's deck, a quay), or on the sidewalk's height without it.
    */
-  syncMarkers(markers: readonly Marker[], time: number, camera?: THREE.PerspectiveCamera, player?: { x: number; z: number }, aiming = false, reach = Infinity, view?: MarkerFrame): void {
+  syncMarkers(markers: readonly Marker[], time: number, camera?: THREE.PerspectiveCamera, player?: { x: number; z: number }, aiming = false, reach = Infinity, view?: MarkerFrame, groundAt?: (x: number, z: number) => number): void {
     const cam = camera?.position;
     const seen = new Set<string>();
     const dt = Math.min(0.1, Math.max(0, time - this.markerTime));
@@ -500,28 +455,30 @@ export class MarkerView {
         this.markerViews.set(m.id, g);
         this.group.add(g);
       }
-      g.position.set(m.x, BEAM_FOOT, m.z);
+      const foot = groundAt ? groundAt(m.x, m.z) : BEAM_FOOT;
+      g.position.set(m.x, foot, m.z);
       let fade = 1;
       if (cam) {
-        const d = axisDist(cam, m.x, m.z);
+        const d = axisDist(cam, m.x, m.z, foot);
         // In the marker or stepping off it (none of this without a player)...
         const away = player === undefined ? Infinity : Math.hypot(player.x - m.x, player.z - m.z);
         const kept = 1 - smooth(m.radius - 0.3, m.radius + MARKER_LEAVE, away);
         // ...but not right in front of the lens once he is past its edge: the lesser of the two, and the lens's share linear
         // in the distance (see MARKER_LENS_NEAR).
         const lens = Math.max(1 - smooth(m.radius - 0.3, m.radius, away), THREE.MathUtils.clamp((d - MARKER_LENS_NEAR) / (MARKER_LENS_FAR - MARKER_LENS_NEAR), 0, 1));
-        fade = Math.max(markerFade(cam, m.x, m.z, view), Math.min(kept, lens));
-        if (Math.hypot(cam.x - m.x, cam.z - m.z) > reach) fade = 0;
+        fade = Math.max(markerFade(cam, m.x, m.z, view, foot), Math.min(kept, lens));
+        if (fade < MARKER_FADE_ZERO || Math.hypot(cam.x - m.x, cam.z - m.z) > reach) fade = 0;
       }
       g.visible = fade > 0;
-      // The column sinks to a ring as its share of the frame grows; with no camera (the title, a test) it stands whole.
-      // A form still filling the frame fades (MARKER_COVER_DIM).
-      const ring = camera && fade > 0 ? smooth(MARKER_COVER_FULL, MARKER_COVER_RING, markerCover(camera, m.x, m.z)) : 0;
+      // The column sinks to a ring as its share of the frame grows (also while it is not drawn, so it comes back in the form
+      // it would have had); with no camera (the title, a test) it stands whole. A form still filling the frame fades
+      // (MARKER_COVER_DIM).
+      const ring = camera ? smooth(MARKER_COVER_FULL, MARKER_COVER_RING, markerCover(camera, m.x, foot, m.z)) : 0;
       const height = THREE.MathUtils.lerp(BEAM_HEIGHT, MARKER_RING_HEIGHT, ring);
-      const dim = camera && fade > 0 ? 1 - smooth(MARKER_COVER_DIM, MARKER_COVER_RING, markerCover(camera, m.x, m.z, height)) : 1;
+      const dim = camera ? 1 - smooth(MARKER_COVER_DIM, MARKER_COVER_GONE, markerCover(camera, m.x, foot, m.z, height, true)) : 1;
       const beam = g.getObjectByName('beam') as THREE.Mesh;
       beam.scale.y = height;
-      (beam.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.lerp(MARKER_ALPHA, MARKER_RING_ALPHA, ring) * fade * dim;
+      (beam.material as THREE.MeshBasicMaterial).opacity = MARKER_ALPHA * fade * dim;
       g.userData.fade = fade;
       g.userData.ring = ring;
       g.userData.dim = dim;
@@ -537,7 +494,7 @@ export class MarkerView {
         icon.rotation.y = time * 2;
         // Over a ring it floats over his head: at the column's 1.7 m it hid his head when he stood in it.
         icon.position.y = THREE.MathUtils.lerp(DIAMOND_Y, DIAMOND_Y_RING, ring) + Math.sin(time * 3) * 0.12;
-        const cap = camera ? diamondScale(camera, m.x, BEAM_FOOT + icon.position.y, m.z) : 1;
+        const cap = camera ? diamondScale(camera, m.x, foot + icon.position.y, m.z) : 1;
         icon.scale.setScalar(fade * cap * (1 - MARKER_AIM_SHRINK * k));
         mat.opacity = 1 - k;
         // Solid, it writes depth as an opaque diamond would; fading, it must not hide the beam or what is behind it.
@@ -693,9 +650,11 @@ export class MarkerView {
       icon.rotation.y = icon.userData.spin as number;
       let k = 1;
       if (camera) {
-        // The frame's height (m) at the model's depth, and the model's scale against it.
-        const frame = (2 * Math.max(0, -toView(camera, p.pos.x, p.pos.y + PICKUP_Y, p.pos.z).z)) / camera.projectionMatrix.elements[5]!;
-        k = Math.min((PICKUP_MODEL_MAX * frame) / shape.size, THREE.MathUtils.clamp((PICKUP_MIN * frame) / shape.size, 1, PICKUP_GROW));
+        // The frame's height (m) at the model's distance from the lens (so it keeps its size as the view pans), and the
+        // model's scale against it: near, the one factor for every kind; far, at least its own PICKUP_MIN.
+        const c = camera.position;
+        const frame = (2 * Math.hypot(p.pos.x - c.x, p.pos.y + PICKUP_Y - c.y, p.pos.z - c.z)) / camera.projectionMatrix.elements[5]!;
+        k = Math.min((PICKUP_MODEL_MAX * frame) / PICKUP_LONGEST, THREE.MathUtils.clamp((PICKUP_MIN * frame) / shape.size, 1, PICKUP_GROW));
       }
       icon.scale.setScalar(shape.scale * k);
       icon.position.y = THREE.MathUtils.lerp(PICKUP_Y + Math.sin(time * 2.5 + p.bob) * 0.12, shape.half * k + 0.02, settle);

@@ -507,45 +507,50 @@ describe('in the water with his back to a quay, the pier or a marina deck, the p
 // Low: walking through an interaction marker
 
 describe('an interaction marker he walks through fades out behind him instead of vanishing', () => {
-  it('at a walk, a run and a sprint, the camera FOOT_BOOM behind him: no frame changes the beam by more than 0.05', () => {
-    const view = new MarkerView();
+  it('at a walk, a run and a sprint, the camera FOOT_BOOM behind him, at 30 to 240 frames a second: the beam changes by no more than 0.05 a sixtieth of a second', () => {
     const m = { id: 'save:t', kind: 'save' as const, x: 0, z: 0, radius: 1.5, label: '', color: 0x55ccff, ref: '' };
     // The camera looks along +z on the foot boom (the frame CameraController.markerView gives), a little down.
     const along = { dx: 0, dz: 1, boom: FOOT_BOOM };
     const lens = (x: number, z: number, dz = 1) => lensAt(x, 2.0, z, 0, -0.1, dz);
-    for (const speed of [2, 4, 7]) {
+    for (const [rate, speed] of [30, 60, 144, 240].flatMap((r) => [2, 4, 7].map((v) => [r, v] as const))) {
+      const view = new MarkerView();
       let prev = -1;
       let prevH = -1;
       let worst = 0;
       let worstH = 0;
       let at = '';
       let drawn = 0;
-      // Along +z through the marker's middle, the camera behind his right shoulder; then far out of it.
-      for (let i = 0; i <= Math.ceil((14 * 60) / speed); i++) {
-        const pz = -4 + (speed * i) / 60;
-        view.syncMarkers([m], i / 60, lens(-FOOT_SHOULDER, pz - FOOT_BOOM), { x: 0, z: pz }, false, Infinity, along);
+      // Along +z through the marker's middle, the camera behind his right shoulder; then far out of it. Every frame is
+      // compared with the one before, drawn or not (its form is kept while it is not drawn).
+      for (let i = 0; i <= Math.ceil((14 * rate) / speed); i++) {
+        const pz = -4 + (speed * i) / rate;
+        view.syncMarkers([m], i / rate, lens(-FOOT_SHOULDER, pz - FOOT_BOOM), { x: 0, z: pz }, false, Infinity, along);
         const g = view.group.children[0]!;
         const beam = g.getObjectByName('beam') as THREE.Mesh;
         const a = g.visible ? (beam.material as THREE.MeshBasicMaterial).opacity : 0;
         if (g.userData.fade === 1) drawn++;
-        if (prev >= 0 && Math.abs(a - prev) > worst) {
-          worst = Math.abs(a - prev);
+        // Per sixtieth of a second.
+        const step = (Math.abs(a - prev) * rate) / 60;
+        if (prev >= 0 && step > worst) {
+          worst = step;
           at = `${pz.toFixed(2)} m: ${prev.toFixed(3)} -> ${a.toFixed(3)}`;
         }
-        // Nor does the column sink to its ring in a jump while drawn.
-        if (prevH >= 0 && g.visible) worstH = Math.max(worstH, Math.abs(beam.scale.y - prevH));
+        // Nor does the column sink to its ring in a jump: at most 0.1 m of its height a sixtieth of a second.
+        if (prevH >= 0) worstH = Math.max(worstH, (Math.abs(beam.scale.y - prevH) * rate) / 60);
         prev = a;
-        prevH = g.visible ? beam.scale.y : -1;
+        prevH = beam.scale.y;
       }
-      expect(worst, `${speed} m/s, worst at ${at}`).toBeLessThanOrEqual(0.05);
-      expect(worstH, `${speed} m/s`).toBeLessThan(0.1);
+      const label = `${rate} Hz, ${speed} m/s`;
+      expect(worst, `${label}, worst at ${at}`).toBeLessThanOrEqual(0.05);
+      expect(worstH, label).toBeLessThan(0.1);
       // Still drawn in full while he is in it; once he and the camera are well past it is behind the lens (not drawn), and
       // turning round to look back at it shows it in full.
-      expect(drawn, `${speed} m/s`).toBeGreaterThan(0);
-      expect(prev, `${speed} m/s`).toBe(0);
+      expect(drawn, label).toBeGreaterThan(0);
+      expect(prev, label).toBe(0);
       view.syncMarkers([m], 15, lens(-FOOT_SHOULDER, 10 - FOOT_BOOM, -1), { x: 0, z: 10 }, false, Infinity, { dx: 0, dz: -1, boom: FOOT_BOOM });
-      expect(view.group.children[0]!.userData.fade, `${speed} m/s`).toBe(1);
+      expect(view.group.children[0]!.userData.fade, label).toBe(1);
     }
+    const view = new MarkerView();
     // In it with the camera right on top of it: in full. A step outside, more than half of it with the camera behind him as
     // on that walk (it then stands half a metre off the beam, so not most of it as from the 4.3 m boom), but none of it
     // with the camera right on top of it (r2_fix4_actors); 1 m outside, gone.

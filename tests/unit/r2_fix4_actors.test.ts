@@ -141,6 +141,8 @@ describe('a marker he has just stepped off is not drawn right in front of the ai
       // be a lit column half a metre from the lens: the camera now stands 1.6 m from its axis, the beam 1.1 m round it.)
       let s = besideSave(1.6, heading);
       for (let k = 0; k < 60; k++) frame(s.sim, s.cam);
+      // (Checked by its fade, the share of it drawn: its diamond's scale also carries its largest size on screen,
+      // MARKER_DIAMOND_MAX, which 3 m from the lens is a third of its own: marker_cover.test.ts.)
       const out = drawn(new MarkerView(), s.m, s.sim, s.cam);
       expect(out.fade).toBeGreaterThan(0.5);
       // The same step with the view along the marker's edge (the camera clear of it, beside it): all of it.
@@ -152,8 +154,9 @@ describe('a marker he has just stepped off is not drawn right in front of the ai
       s = besideSave(1, heading);
       for (let k = 0; k < 60; k++) frame(s.sim, s.cam, { aim: true }, true);
       const inIt = drawn(new MarkerView(), s.m, s.sim, s.cam);
+      // (Its ring, close under the aiming camera, keeps at least nine tenths of the beam's opacity: MARKER_COVER_DIM.)
       expect(inIt.fade).toBe(1);
-      expect(inIt.alpha).toBe(0.28);
+      expect(inIt.alpha).toBeGreaterThan(0.9 * 0.28);
     }
   });
 
@@ -162,8 +165,10 @@ describe('a marker he has just stepped off is not drawn right in front of the ai
       const { sim, m, cam } = besideSave(0.6, heading);
       const view = new MarkerView();
       for (let k = 0; k < 40; k++) frame(sim, cam, { aim: true }, true);
-      let prev = drawn(view, m, sim, cam).alpha;
-      expect(prev).toBe(0.28);
+      const start = drawn(view, m, sim, cam);
+      let prev = start.alpha;
+      expect(start.fade).toBe(1);
+      expect(prev).toBeGreaterThan(0.9 * 0.28);
       let worst = 0;
       let gone = false;
       for (let k = 0; k < 90; k++) {
