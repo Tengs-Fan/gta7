@@ -184,7 +184,7 @@ export class Game {
     this.input.guardNavigation = () => this.mode === 'game' && !this.crashed;
     this.hud = new Hud(ui, this.mapImage, this.input.labels);
     this.hud.setVisible(false);
-    this.phoneCard = new PhoneWidget(this.hud.root);
+    this.phoneCard = new PhoneWidget(this.hud.messageColumn);
     this.scope = new ScopeOverlay(ui);
     this.menus = new Menus(ui, this.menuHost(), this.mapImage, this.input.labels);
     this.exportList = new ExportListWidget(ui);
@@ -494,8 +494,11 @@ export class Game {
     if (this.introTimer > 0) return;
     // Once only: a running mission or job, a wanted level or a finished Wheels call it off.
     if (!sim.missions.active && !sim.activities.busy && sim.wanted.level === 0) sim.missions.start('wheels');
-    // Called off: the next-step line points the player to Lou instead.
-    if (!sim.missions.active) this.showNextStep();
+    // Called off: the welcome he would have had without the call (on foot), and the next-step line points him to Lou.
+    if (!sim.missions.active) {
+      if (!sim.player.vehicle) this.hud.help(WELCOME, 9);
+      this.showNextStep();
+    }
   }
 
   /** Loads slot `slot` (absent: the current slot), which this game then saves to. */
@@ -864,9 +867,10 @@ export class Game {
     this.countUnmute(dt);
     this.updateIntro(dt);
     this.hints.update(dt, sim, { device: fi.device, mouseFree: !this.input.pointerLocked && this.input.lockAvailable });
-    const prompt = sim.interactions.prompt(sim.players[this.localPlayerId]) ?? sim.activities.jobPrompt(sim.players[this.localPlayerId]);
+    // What stands where he is, and apart from it the job key's offer in his vehicle, which ranks below everything.
+    const me = sim.players[this.localPlayerId]!;
     this.hud.device = fi.device;
-    this.hud.update(dt, sim, cam.yaw, aiming, prompt, this.renderer.time);
+    this.hud.update(dt, sim, cam.yaw, aiming, sim.interactions.prompt(me), this.renderer.time, sim.activities.jobPrompt(me));
     this.exportList.update(sim, this.localPlayerId);
     this.updateCalls(dt, fi.device);
     const down = sim.deathKind;

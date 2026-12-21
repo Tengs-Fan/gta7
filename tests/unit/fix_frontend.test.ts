@@ -495,6 +495,8 @@ function pull(pad: Pad, i: number, v: number): void {
 
 const newInput = () => new Input(new FakeElement('canvas') as unknown as HTMLCanvasElement);
 const quickSim = () => new Sim({ world: world(), ambient: false, police: false });
+/** HUD markup without the spans that keep a keycap on a line with its words (glyphs.ts keepKeysWithWords). */
+const unglued = (html: string) => html.replace(/<span class="kw">([\s\S]*?)<\/span>/g, '$1');
 
 // ---------------------------------------------------------------------------
 
@@ -835,19 +837,20 @@ describe('HUD', () => {
     expect(el.objective!.classList.contains('show')).toBe(false);
   });
 
-  it('keeps the title card above a subtitle and the prompt, measuring them only when they change', () => {
+  it('keeps the title card above a subtitle, measuring it only when it changes; the prompt at the top left is not in its way', () => {
     const { hud, el } = makeHud();
     const sim = quickSim();
     hud.bind(sim);
-    // The fake DOM lays nothing out: record the custom properties the HUD sets, and give the line and the
-    // prompt their boxes in the 720 px window (a long line's top 250 px up, the prompt's 330 px up).
+    // The fake DOM lays nothing out: record the custom properties the HUD sets, and give the line its box in the
+    // 720 px window (a long line's top 250 px up).
     const props: Record<string, string> = {};
     const root = (hud as unknown as { root: FakeElement }).root;
     (root.style as unknown as { setProperty: (k: string, v: string) => void }).setProperty = (k, v) => {
       props[k] = v;
     };
-    el.subtitle!.getBoundingClientRect = () => ({ left: 340, top: 720 - 250, width: 600, height: 130 });
-    const promptBox = vi.fn(() => ({ left: 430, top: 720 - 330, width: 420, height: 60 }));
+    const lineBox = vi.fn(() => ({ left: 340, top: 720 - 250, width: 600, height: 130 }));
+    el.subtitle!.getBoundingClientRect = lineBox;
+    const promptBox = vi.fn(() => ({ left: 26, top: 66, width: 420, height: 60 }));
     el.prompt!.getBoundingClientRect = promptBox;
     const frame = (prompt: string | null) => hud.update(1 / 60, sim, 0, false, prompt, 0);
     frame(null);
@@ -855,22 +858,20 @@ describe('HUD', () => {
     sim.events.emit('subtitle', { speaker: 'Mama Lou', text: 'A long line, wrapped to four lines in a short window.', duration: 6 });
     frame(null);
     expect(props['--stack-top']).toBe('250px');
-    // The prompt slot above it: measured once when it appears, not on every frame it stays.
+    const measured = lineBox.mock.calls.length;
+    // A prompt coming and going stands at the top left: nothing at the bottom is measured again.
     for (let i = 0; i < 10; i++) frame('Press E to enter');
-    expect(props['--stack-top']).toBe('330px');
-    expect(promptBox).toHaveBeenCalledTimes(1);
-    // A new prompt is measured again, and so is the same one after the window changes size.
-    frame('Press E to buy');
-    expect(promptBox).toHaveBeenCalledTimes(2);
+    frame(null);
+    expect(lineBox).toHaveBeenCalledTimes(measured);
+    expect(promptBox).not.toHaveBeenCalled();
+    expect(props['--stack-top']).toBe('250px');
+    // The window changing size: measured again.
     const win = dom.win as unknown as { innerHeight: number };
     win.innerHeight = 600;
-    frame('Press E to buy');
-    expect(promptBox).toHaveBeenCalledTimes(3);
-    win.innerHeight = 720;
-    frame('Press E to buy');
-    // The prompt gone, the line alone; the line gone (after its fade), nothing.
     frame(null);
-    expect(props['--stack-top']).toBe('250px');
+    expect(lineBox).toHaveBeenCalledTimes(measured + 1);
+    win.innerHeight = 720;
+    // The line gone (after its fade), nothing.
     for (let t = 0; t < 7; t += 1 / 60) frame(null);
     expect(props['--stack-top']).toBe('0px');
   });
@@ -1502,22 +1503,22 @@ describe('key names follow the keyboard layout', () => {
     const sim = quickSim();
     hud.bind(sim);
     hud.update(1 / 60, sim, 0, false, 'Press E to shop at Bang Bang Guns', 0);
-    expect(el.prompt!.innerHTML).toBe('Press <kbd>E</kbd> to shop at Bang Bang Guns'); // 'e' is on a free key: the alias works
+    expect(unglued(el.prompt!.innerHTML)).toBe('Press <kbd>E</kbd> to shop at Bang Bang Guns'); // 'e' is on a free key: the alias works
     hud.update(1 / 60, sim, 0, false, 'Press T to start a taxi job', 0);
-    expect(el.prompt!.innerHTML).toBe('Press <kbd>B</kbd> to start a taxi job');
+    expect(unglued(el.prompt!.innerHTML)).toBe('Press <kbd>B</kbd> to start a taxi job');
     sim.events.emit('message', { text: 'Jobs: drive a taxi or a police car and press T.', duration: 3 });
-    expect(el.help!.innerHTML).toBe('Jobs: drive a taxi or a police car and press <kbd>B</kbd>.');
+    expect(unglued(el.help!.innerHTML)).toBe('Jobs: drive a taxi or a police car and press <kbd>B</kbd>.');
     // The sim's own burning-car warning, end to end: it names the enter/exit key, printed T here.
     const rp = roadPoint(sim);
     const car = sim.spawnVehicle('sedan', rp.x, rp.z, rp.heading);
     placeInCar(sim, car);
     sim.combat.igniteVehicle(car, 4);
-    expect(el.help!.innerHTML).toBe('Your vehicle is on fire! Press <kbd>T</kbd> to get out!');
-    expect(controls().tips).toContain('Steal any car with <kbd>T</kbd>');
+    expect(unglued(el.help!.innerHTML)).toBe('Your vehicle is on fire! Press <kbd>T</kbd> to get out!');
+    expect(unglued(controls().tips)).toContain('Steal any car with <kbd>T</kbd>');
     const menus = new Menus(new FakeElement('div') as unknown as HTMLElement, stubHost({ sim: () => sim }), new MapImage(world()), inp.labels);
     menus.showMap();
     const hint = (menus.top!.el as unknown as FakeElement).children.find((c) => c.classList.contains('map-hint'))!;
-    expect(hint.innerHTML).toContain('<kbd>H</kbd>/<kbd>Esc</kbd> to close');
+    expect(unglued(hint.innerHTML)).toContain('<kbd>H</kbd>/<kbd>Esc</kbd> to close');
   });
 
   it('the game wires the layout into its HUD and menus', async () => {
@@ -1528,7 +1529,7 @@ describe('key names follow the keyboard layout', () => {
     game.menus.showControls();
     expect((game.menus.top!.el as unknown as FakeElement).all().find((c) => c.classList.contains('panel'))!.innerHTML).toContain('<span>Move / Drive</span><span>W A R S</span>');
     game.newGame({ intro: false });
-    expect(uiRoot.all().find((e) => e.dataset.el === 'help')!.innerHTML).toContain('Steal a ride with <kbd>T</kbd>.');
+    expect(unglued(uiRoot.all().find((e) => e.dataset.el === 'help')!.innerHTML)).toContain('Steal a ride with <kbd>T</kbd>.');
   });
 
   it('without the Keyboard API the names are learned from key presses', () => {
@@ -2814,7 +2815,7 @@ describe('police HUD: evade bar and dispatch scanner', () => {
     sim.events.emit('dispatch', { text: 'All units, shots fired reported in Downtown. Suspect on foot.' });
     run(0.1);
     expect(el.scanner!.classList.contains('show')).toBe(true);
-    expect(el.scanner!.textContent).toBe('DISPATCH: All units, shots fired reported in Downtown. Suspect on foot.');
+    expect(el.scannerText!.textContent).toBe('All units, shots fired reported in Downtown. Suspect on foot.');
     expect(el.subtitle!.innerHTML).toBe(subtitle);
     expect(el.subtitle!.classList.contains('show')).toBe(true);
     run(4.5);
@@ -2828,7 +2829,7 @@ describe('police HUD: evade bar and dispatch scanner', () => {
     sim.wanted.setLevel(2);
     run(0.5);
     expect(el.scanner!.classList.contains('show')).toBe(true);
-    expect(el.scanner!.textContent).toContain(`DISPATCH: All units, a disturbance reported in ${sim.world.zoneName(sim.player.pos.x, sim.player.pos.z)}.`);
+    expect(el.scannerText!.textContent).toContain(`All units, a disturbance reported in ${sim.world.zoneName(sim.player.pos.x, sim.player.pos.z)}.`);
   });
 });
 
@@ -3810,7 +3811,10 @@ describe('R2 onboarding: Mama Lou calls on New Game', () => {
     seconds(0.6);
     expect(game.sim.missions.active).toBe(null);
     expect(showing('objective')).toBe(true);
-    expect(el('objective').textContent).toBe('Mama Lou has work: follow the route to the L on your radar');
+    expect(el('objective').textContent).toBe('Mama Lou has work: find the L on your radar');
+    // The welcome he would have had without the call names F.
+    expect(showing('help')).toBe(true);
+    expect(unglued(el('help').innerHTML)).toContain('Steal a ride with <kbd>F</kbd>.');
     // Once only: losing the stars later does not bring the call back.
     game.sim.wanted.clear();
     seconds(3);
@@ -3821,7 +3825,7 @@ describe('R2 onboarding: Mama Lou calls on New Game', () => {
     const a = onboardingGame();
     a.game.newGame({ intro: false });
     expect(a.showing('help')).toBe(true);
-    expect(a.el('help').innerHTML).toContain('Welcome to San Azura. Steal a ride with <kbd>F</kbd>.');
+    expect(unglued(a.el('help').innerHTML)).toContain('Welcome to San Azura. Steal a ride with <kbd>F</kbd>.');
     expect(a.el('help').innerHTML).not.toContain('Lou');
     expect(a.el('help').innerHTML).not.toContain('route');
   });
@@ -3866,7 +3870,7 @@ describe('R2 onboarding: Mama Lou calls on New Game', () => {
     c.seconds(3);
     expect(c.showing('objective')).toBe(true);
     expect(c.el('objective').classList.contains('next')).toBe(true);
-    expect(c.el('objective').textContent).toBe('Mama Lou has work: follow the route to the L on your radar');
+    expect(c.el('objective').textContent).toBe('Mama Lou has work: find the L on your radar');
     // The card steps aside while the line says it, and comes back once it is gone.
     expect(c.el('navigation').classList.contains('hidden')).toBe(true);
     c.seconds(5.5);
@@ -4016,8 +4020,8 @@ describe('R2 onboarding: the GPS route leads to the contact and the L stays on t
 describe('R2 onboarding: key glyphs for the active device', () => {
   it('converts the three literal key forms, and nothing else, for keyboard and pad', async () => {
     const { formatKeys } = await import('../../src/ui/glyphs');
-    const kb = (s: string) => formatKeys(s, 'kb');
-    const pad = (s: string, inVehicle = false) => formatKeys(s, 'pad', { inVehicle });
+    const kb = (s: string) => unglued(formatKeys(s, 'kb'));
+    const pad = (s: string, inVehicle = false) => unglued(formatKeys(s, 'pad', { inVehicle }));
     expect(kb('Press E to shop at Bang Bang Guns')).toBe('Press <kbd>E</kbd> to shop at Bang Bang Guns');
     expect(kb('drive a taxi and press T.')).toBe('drive a taxi and press <kbd>T</kbd>.');
     expect(kb('Steal a ride with <kbd>F</kbd>.')).toBe('Steal a ride with <kbd>F</kbd>.');
@@ -4055,7 +4059,7 @@ describe('R2 onboarding: key glyphs for the active device', () => {
     // Colemak: the F binding sits on the key printed T, the T binding on the key printed G.
     const typed: Array<[string, string]> = [['KeyE', 'f'], ['KeyF', 't'], ['KeyT', 'g'], ['KeyG', 'd']];
     for (const [code, key] of typed) labels.learn({ code, key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, getModifierState: () => false } as unknown as KeyboardEvent);
-    expect(formatKeys('<kbd>F</kbd>, then Press T and (T)', 'kb', { labels })).toBe('<kbd>T</kbd>, then Press <kbd>G</kbd> and <kbd>G</kbd>');
+    expect(unglued(formatKeys('<kbd>F</kbd>, then Press T and (T)', 'kb', { labels }))).toBe('<kbd>T</kbd>, then Press <kbd>G</kbd> and <kbd>G</kbd>');
   });
 
   it("the HUD draws Lou's start prompt with a D-pad glyph on a pad and her E keycap on a keyboard", () => {
@@ -4071,12 +4075,12 @@ describe('R2 onboarding: key glyphs for the active device', () => {
     expect(prompt).toBe('Press E to start "Wheels"');
     hud.device = 'pad';
     hud.update(1 / 60, sim, 0, false, prompt, 0);
-    expect(el.prompt!.innerHTML).toContain('<kbd class="pad dpad" aria-label="D-pad up">');
-    expect(el.prompt!.innerHTML).not.toContain('<kbd>E</kbd>');
+    expect(unglued(el.prompt!.innerHTML)).toContain('<kbd class="pad dpad" aria-label="D-pad up">');
+    expect(unglued(el.prompt!.innerHTML)).not.toContain('<kbd>E</kbd>');
     hud.device = 'kb';
     hud.update(1 / 60, sim, 0, false, prompt, 0);
-    expect(el.prompt!.innerHTML).toContain('Press <kbd>E</kbd> to start');
-    expect(el.prompt!.innerHTML).not.toContain('pad');
+    expect(unglued(el.prompt!.innerHTML)).toContain('Press <kbd>E</kbd> to start');
+    expect(unglued(el.prompt!.innerHTML)).not.toContain('pad');
   });
 
   it('the HUD draws the vehicle prompt with the key bound to enter / exit, and with Y on a pad', () => {
@@ -4090,13 +4094,13 @@ describe('R2 onboarding: key glyphs for the active device', () => {
     const prompt = sim.interactions.prompt();
     expect(prompt).toBe(`Press F to carjack the ${v.spec.name}`);
     hud.update(1 / 60, sim, 0, false, prompt, 0);
-    expect(el.prompt!.innerHTML).toBe(`Press <kbd>F</kbd> to carjack the ${v.spec.name}`);
+    expect(unglued(el.prompt!.innerHTML)).toBe(`Press <kbd>F</kbd> to carjack the ${v.spec.name}`);
     labels.keymap.set({ ...DEFAULT_BINDINGS, enterExit: 'KeyG' });
     hud.update(1 / 60, sim, 0, false, prompt, 0);
-    expect(el.prompt!.innerHTML).toBe(`Press <kbd>G</kbd> to carjack the ${v.spec.name}`);
+    expect(unglued(el.prompt!.innerHTML)).toBe(`Press <kbd>G</kbd> to carjack the ${v.spec.name}`);
     hud.device = 'pad';
     hud.update(1 / 60, sim, 0, false, prompt, 0);
-    expect(el.prompt!.innerHTML).toBe(`Press <kbd class="pad pad-y">Y</kbd> to carjack the ${v.spec.name}`);
+    expect(unglued(el.prompt!.innerHTML)).toBe(`Press <kbd class="pad pad-y">Y</kbd> to carjack the ${v.spec.name}`);
   });
 
   it('a showing help box is redrawn when the player switches device', () => {
@@ -4105,10 +4109,10 @@ describe('R2 onboarding: key glyphs for the active device', () => {
     const sim = quickSim();
     hud.bind(sim);
     sim.events.emit('message', { text: 'Your vehicle is on fire! Press F to get out!', duration: 3 });
-    expect(el.help!.innerHTML).toBe('Your vehicle is on fire! Press <kbd>F</kbd> to get out!');
+    expect(unglued(el.help!.innerHTML)).toBe('Your vehicle is on fire! Press <kbd>F</kbd> to get out!');
     hud.device = 'pad';
     hud.update(1 / 60, sim, 0, false, null, 0);
-    expect(el.help!.innerHTML).toBe('Your vehicle is on fire! Press <kbd class="pad pad-y">Y</kbd> to get out!');
+    expect(unglued(el.help!.innerHTML)).toBe('Your vehicle is on fire! Press <kbd class="pad pad-y">Y</kbd> to get out!');
   });
 
   it('the game hands the device of the last input to the HUD', async () => {
@@ -4446,7 +4450,7 @@ describe('R2 onboarding: the mission offer card', () => {
     expect(lou.classList.contains('card')).toBe(true);
     expect(lou.classList.contains('lou')).toBe(true);
     for (const s of ['Wheels', 'Mama Lou needs a car', '$500', 'Mama Lou']) expect(lou.textContent).toContain(s);
-    expect(lou.innerHTML).toContain('<div class="card-start">Press <kbd>E</kbd> to start</div>');
+    expect(unglued(lou.innerHTML)).toContain('<div class="card-start">Press <kbd>E</kbd> to start</div>');
     // Wanted: the card stays and says why it can't start yet.
     sim.wanted.setLevel(1);
     hud.update(1 / 60, sim, 0, false, sim.interactions.prompt(), 0);
@@ -4454,7 +4458,7 @@ describe('R2 onboarding: the mission offer card', () => {
     sim.wanted.clear();
     const shop = at(sim.interactions.markers.find((m) => m.kind === 'gunshop')!);
     expect(shop.classList.contains('card')).toBe(false);
-    expect(shop.innerHTML).toBe('Press <kbd>E</kbd> to shop at Bang Bang Guns');
+    expect(unglued(shop.innerHTML)).toBe('Press <kbd>E</kbd> to shop at Bang Bang Guns');
     // Dex's card wears his colour.
     for (const id of ['wheels', 'delivery', 'repo']) sim.progress.markDone(id);
     sim.missions.refreshMarkers();
@@ -4489,7 +4493,7 @@ describe('R2 onboarding: objectives clear', () => {
     hud.device = 'pad';
     sim.events.emit('big', { text: 'MISSION FAILED', sub: "The buyer walked. - Press E to retry", style: 'failed', duration: 4 });
     hud.update(1 / 60, sim, 0, false, null, 0);
-    expect(el.bigS!.innerHTML).toContain('The buyer walked. - Press <kbd class="pad dpad" aria-label="D-pad up">');
+    expect(unglued(el.bigS!.innerHTML)).toContain('The buyer walked. - Press <kbd class="pad dpad" aria-label="D-pad up">');
   });
 });
 
@@ -4966,7 +4970,7 @@ describe('San Azura driving HUD', () => {
     sim.unseat(sim.player);
     update();
     expect(el.drive!.classList.contains('hidden')).toBe(true);
-    expect(el.quickControls!.innerHTML).toContain('Enter car');
+    expect(unglued(el.quickControls!.innerHTML)).toContain('Enter car');
     expect(el.quickControls!.innerHTML).not.toContain('Handbrake');
   });
 
@@ -4997,11 +5001,11 @@ describe('San Azura driving HUD', () => {
     const { el, sim, update } = rig();
     const faded = () => el.quickControls!.classList.contains('faded');
     update();
-    expect(el.quickControls!.innerHTML).toContain('Enter car');
+    expect(unglued(el.quickControls!.innerHTML)).toContain('Enter car');
     update(3);
     sim.player.state = 'swimming';
     update();
-    expect(el.quickControls!.innerHTML).not.toContain('Enter car');
+    expect(unglued(el.quickControls!.innerHTML)).not.toContain('Enter car');
     expect(el.quickControls!.innerHTML).not.toContain('Sprint');
     expect(el.quickControls!.innerHTML).toContain('Map');
     expect(faded()).toBe(false);
@@ -5009,7 +5013,7 @@ describe('San Azura driving HUD', () => {
     expect(faded()).toBe(true);
     sim.player.state = 'normal';
     update();
-    expect(el.quickControls!.innerHTML).toContain('Enter car');
+    expect(unglued(el.quickControls!.innerHTML)).toContain('Enter car');
     expect(faded()).toBe(true);
   });
 
@@ -5075,7 +5079,7 @@ describe('San Azura driving HUD', () => {
     hud.routeContact = 'dex';
     hud.showNextStep(sim);
     update();
-    expect(el.objective!.textContent).toBe('Dex Moreau has work: follow the route to the D on your radar');
+    expect(el.objective!.textContent).toBe('Dex Moreau has work: find the D on your radar');
     expect(el.navigation!.classList.contains('hidden')).toBe(true);
     expect((hud as unknown as { routeColor: string }).routeColor).toBe('#38e1d2');
     update(8.1);
@@ -5111,9 +5115,15 @@ describe('San Azura driving HUD', () => {
     const rp = roadPoint(sim);
     placeInCar(sim, sim.spawnVehicle('sedan', rp.x, rp.z, rp.heading));
     step(sim, 0.2);
+    // Lou's lines over (the objective line waits under dialogue, and the card names the place meanwhile).
     update();
+    expect(el.objective!.classList.contains('held')).toBe(true);
+    expect(unnamed()).toBe(false);
+    update(10);
+    update(1);
     expect(el.objective!.textContent).toBe("Drive it into Lou's garage");
     expect(el.objective!.classList.contains('show')).toBe(true);
+    expect(el.objective!.classList.contains('held')).toBe(false);
     expect(el.navLabel!.textContent).toBe('MISSION ROUTE');
     expect(el.navigation!.classList.contains('hidden')).toBe(false);
     expect(unnamed()).toBe(true);
@@ -5184,7 +5194,7 @@ describe('San Azura driving HUD', () => {
     expect(el.navigation!.classList.contains('quiet')).toBe(true);
     hud.showNextStep(sim);
     update();
-    expect(el.objective!.textContent).toBe('Mama Lou has work: follow the route to the L on your radar');
+    expect(el.objective!.textContent).toBe('Mama Lou has work: find the L on your radar');
     expect(el.navigation!.classList.contains('hidden')).toBe(true);
     update(8.1);
     update();
@@ -5682,5 +5692,68 @@ describe('retained mission retries in the pause menu', () => {
     expect(sim.missions.active?.retrying).toBe(true);
     expect(sim.missions.active?.objectiveText).toBe('Steal a car');
     expect(game.isCrashed).toBe(false);
+  });
+});
+
+describe('HUD third pass: the game feeds the HUD', () => {
+  it('a new player who starts a street run from the title gets the next-step line once the run is over', async () => {
+    const { game, seconds, el, showing } = onboardingGame();
+    game.startStreetRun();
+    await flush();
+    game.sim.cheats.godMode = true;
+    seconds(6);
+    expect(game.sim.activities.job?.kind).toBe('streetRun');
+    expect(el('objective').classList.contains('next')).toBe(false);
+    game.sim.activities.toggleJob();
+    seconds(2);
+    expect(game.sim.activities.job).toBe(null);
+    expect(showing('objective')).toBe(true);
+    expect(el('objective').textContent).toBe('Mama Lou has work: find the L on your radar');
+  });
+
+  it("the job key's offer stands under the welcome and under a hint, and waits only for a title card", async () => {
+    const { game, seconds, prompt, showing } = onboardingGame();
+    game.newGame({ intro: false });
+    await flush();
+    const sim = game.sim;
+    sim.cheats.godMode = true;
+    // Hints off: only the welcome stands in the help box.
+    game.settings.hints = false;
+    const rp = roadPoint(sim);
+    const car = sim.spawnVehicle('sedan', rp.x, rp.z, rp.heading);
+    placeInCar(sim, car);
+    seconds(1);
+    expect(sim.activities.jobPrompt()).toBe('Press T to start a street run');
+    expect(showing('help')).toBe(true);
+    expect(unglued(prompt() ?? '')).toBe('Press <kbd>T</kbd> to start a street run');
+    sim.events.emit('big', { text: 'CAR EXPORTED', sub: '', style: 'info', duration: 2 });
+    seconds(0.1);
+    expect(prompt()).toBe(null);
+    seconds(3);
+    expect(unglued(prompt() ?? '')).toBe('Press <kbd>T</kbd> to start a street run');
+  });
+
+  it("the incoming call's card stands in the HUD's top-left column, under the help box and the prompt", () => {
+    const { game } = onboardingGame();
+    const column = game.hud.messageColumn as unknown as FakeElement;
+    expect(column.classList.contains('hud-left')).toBe(true);
+    expect(column.children.map((c) => c.dataset.el ?? c.classList.contains('phone-call'))).toEqual(['help', 'prompt', true]);
+  });
+});
+
+describe('a keycap and its words', () => {
+  it('keeps a keycap with the word after it, or with the word before it and its full stop', async () => {
+    const { formatKeys, keepKeysWithWords } = await import('../../src/ui/glyphs');
+    expect(formatKeys('Hold <kbd>Space</kbd> for the handbrake. <kbd>R</kbd> changes the radio station.', 'kb')).toBe(
+      'Hold <span class="kw"><kbd>Space</kbd> for</span> the handbrake. <span class="kw"><kbd>R</kbd> changes</span> the radio station.',
+    );
+    expect(formatKeys('Right-click to aim, left-click to shoot. <kbd>R</kbd> reloads.', 'kb')).toBe('Right-click to aim, left-click to shoot. <span class="kw"><kbd>R</kbd> reloads.</span>');
+    expect(formatKeys('Steal a ride with <kbd>F</kbd>.', 'kb')).toBe('Steal a ride <span class="kw">with <kbd>F</kbd>.</span>');
+    // A pad's D-pad glyph is one keycap, its drawing and all.
+    const pad = formatKeys('Press E to retry', 'pad');
+    expect(pad).toMatch(/^Press <span class="kw"><kbd class="pad dpad"[^]*<\/kbd> to<\/span> retry$/);
+    // Two keycaps in a row stay with the word after them; text without keys is left alone.
+    expect(keepKeysWithWords('<kbd>W</kbd><kbd>S</kbd> Drive')).toBe('<span class="kw"><kbd>W</kbd><kbd>S</kbd> Drive</span>');
+    expect(keepKeysWithWords('No keys <b>here</b>.')).toBe('No keys <b>here</b>.');
   });
 });

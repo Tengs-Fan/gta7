@@ -38,6 +38,16 @@ test.describe('AzuraLink', () => {
     expect(aboard.shadow).toBeLessThan(10);
     await expect(page.locator('.quick-controls')).toContainText('Skip ride');
     await expect(page.locator('.quick-controls')).not.toContainText('Enter car');
+    // He waits at the far station meanwhile: its district does not come up as the ride starts.
+    const zone = (i: number) =>
+      page.evaluate((k) => {
+        const g = (window as Api).__gta7;
+        const f = g.sim.world.layout.monorail.stations[k].foot;
+        return g.sim.world.zoneName(f.x, f.z);
+      }, i);
+    const [from, to] = [await zone(0), await zone(1)];
+    expect(to).not.toBe(from);
+    await expect(page.locator('.district b')).toHaveText(from);
     expect((await state(page)).money).toBe(money - 5);
     // F: off at Seaview's foot at once, walking again.
     await page.keyboard.press('KeyF');
@@ -50,6 +60,8 @@ test.describe('AzuraLink', () => {
     });
     expect(off.d).toBeLessThan(1);
     expect(off.locked).toBe(false);
+    // Off at Seaview: its district comes up now.
+    await expect(page.locator('.district.show b')).toHaveText(to);
     await expect(page.locator('.quick-controls')).toContainText('Enter car');
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => (window as Api).__gta7.game.renderer.crowd.scopeHiddenId)).toBe(-1);

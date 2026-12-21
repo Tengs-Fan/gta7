@@ -105,10 +105,8 @@
   color: var(--muted);
   text-align: center;
 }
+/* In the HUD's top-left column (Hud.messageColumn), under the help box and the prompt. */
 .phone-call {
-  position: absolute;
-  left: 26px;
-  bottom: 300px;
   width: 240px;
   padding: 9px 12px;
   background: var(--panel);

@@ -295,17 +295,31 @@ body {
   transition: width 0.15s linear;
 }
 
+/*
+ * The dispatch line: its own panel under the cluster, in plain sentences, as wide as it needs up to 320 px (reaching
+ * left of the 190 px column; Hud.fitTitle keeps a title card clear of it), and narrow enough to stay right of the radio
+ * line centred at the top.
+ */
 .scanner {
-  max-width: 100%;
+  width: max-content;
+  max-width: min(320px, calc(50vw - 130px));
+  padding: 6px 12px 7px;
+  background: var(--panel);
+  border-right: 2px solid var(--accent2);
   text-align: right;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
-  color: var(--accent2);
-  text-shadow: var(--outline);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
   opacity: 0;
   transition: opacity 0.25s;
+}
+
+.scanner span {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  color: var(--accent2);
 }
 
 .scanner.show {
@@ -336,12 +350,31 @@ body {
   display: block;
 }
 
-/* Messages */
-.help {
+/*
+ * The top-left column under the district's name: the help box (a message or a hint), the prompt slot under it (what F
+ * or E does where he stands, an offer card at a contact's marker) and an incoming call. The camera keeps the player and
+ * his vehicle in the middle of the frame, from about its middle down, at either distance: nothing here covers them.
+ * Its width leaves the top-right column (190 px at 26 px from the edge) and a gap clear.
+ */
+.hud-left {
   position: absolute;
   top: 66px;
   left: 26px;
-  max-width: min(350px, calc(100vw - 260px));
+  width: min(420px, calc(100vw - 268px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* A title card that cannot stand below the column at all (Hud.fitTitle): the column steps aside while it is up. */
+.hud-left.yield {
+  visibility: hidden;
+}
+
+/* Messages */
+.help {
+  max-width: min(350px, 100%);
   background: var(--panel);
   border-left: 2px solid var(--accent);
   padding: 9px 12px;
@@ -349,14 +382,24 @@ body {
   font-weight: 600;
   line-height: 1.25;
   border-radius: 0;
+  /* Gone, it takes no room in the column: the prompt moves up into its place once it has faded out. */
+  display: none;
   opacity: 0;
   transform: translateX(-10px);
-  transition: opacity 0.25s, transform 0.25s;
+  transition: opacity 0.25s, transform 0.25s, display 0.25s allow-discrete;
 }
 
 .help.show {
+  display: block;
   opacity: 1;
   transform: none;
+}
+
+@starting-style {
+  .help.show {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
 }
 
 /* Tutorial hints (src/ui/hints.ts) wear the second accent; messages keep the first. */
@@ -365,13 +408,7 @@ body {
 }
 
 .prompt {
-  position: absolute;
-  left: 50%;
-  /* Above a showing subtitle, which a long line wraps up into this slot (Hud sets --sub-top, its top edge). */
-  bottom: max(160px, calc(var(--sub-top, 0px) + 12px));
-  /* Centred, and narrow enough to clear the radar (22 + 220 px, its ring and a gap: 260 px) on both sides. */
-  max-width: calc(100vw - 520px);
-  transform: translateX(-50%);
+  max-width: 100%;
   background: var(--panel);
   padding: 8px 16px;
   border-radius: 2px;
@@ -379,6 +416,11 @@ body {
   font-weight: 700;
   letter-spacing: 0.5px;
   border: 1px solid var(--line);
+}
+
+/* A keycap and the word it belongs with (glyphs.ts formatKeys): a line never breaks between them. */
+#ui .kw {
+  white-space: nowrap;
 }
 
 /* Keycaps anywhere in the UI: HUD text, the menus' tips, the map's and the gun shop's instructions. */
@@ -459,8 +501,7 @@ body {
 
 /* A mission offer at a contact's marker. */
 .prompt.card {
-  bottom: max(150px, calc(var(--sub-top, 0px) + 12px));
-  width: min(420px, calc(100vw - 520px));
+  width: 100%;
   padding: 12px 18px 12px 16px;
   border-left: 4px solid var(--card, var(--accent));
   font-weight: 600;
@@ -519,10 +560,15 @@ body {
   font-weight: 700;
 }
 
+/*
+ * The bottom centre, under the player's feet and his car's bumper at either camera distance: a line of dialogue, and
+ * when none is up the objective line in the same place (Hud holds it while a line is up). Below 768 px wide the radar
+ * leaves no room beside it, so both stand above it instead.
+ */
 .subtitle {
   position: absolute;
   left: 50%;
-  bottom: 88px;
+  bottom: 20px;
   transform: translateX(-50%);
   /* Centred, and narrow enough to clear the radar (22 + 220 px plus its ring) on both sides. */
   width: min(900px, max(280px, calc(100vw - 580px)));
@@ -555,7 +601,7 @@ body {
 .objective {
   position: absolute;
   left: 50%;
-  /* Level with the radar's foot, so even two wrapped lines stay under the subtitle (bottom 88 px). */
+  /* Level with the radar's foot, where a subtitle stands while it holds this line. */
   bottom: 20px;
   transform: translateX(-50%);
   width: max-content;
@@ -591,12 +637,17 @@ body {
   opacity: 0.85;
 }
 
+/* A line of dialogue has the bottom centre (Hud.update): the objective waits under it, unseen. */
+.objective.show.held {
+  opacity: 0;
+}
+
 .big {
   position: absolute;
   left: 0;
   right: 0;
   top: 0;
-  /* Down to just above what stands at the bottom centre, a subtitle or the prompt slot (Hud measures its top edge into --stack-top). */
+  /* Down to just above what stands at the bottom centre, a line of dialogue (Hud measures its top edge into --stack-top). */
   bottom: calc(var(--stack-top, 0px) + 12px);
   /* Clear of the top-right column where it reaches down beside the card (Hud.fitTitle). */
   padding-left: var(--title-left, 0px);
@@ -611,13 +662,36 @@ body {
 }
 
 /*
- * The card's slot above it: 34% down, higher in a low window (where its text also shrinks with the height),
- * and higher still when a long line or the prompt below needs the room, though not up into the messages.
+ * The card's slot above it: 24% down, so that the card ends above the player's head (about 43% down at either camera
+ * distance), higher in a low window (where its text also shrinks with the height), and higher still when a long line
+ * below needs the room, though not up into the messages. Below the top-left column where that reaches down beside the
+ * card and the title does not fit beside it (Hud.fitTitle sets --title-top).
  */
 .big::before {
   content: '';
-  flex: 0 1 min(34vh, calc(100vh - 290px));
+  flex: 0 1 max(min(24vh, calc(100vh - 290px)), var(--title-top, 0px));
   min-height: 64px;
+}
+
+/* As wide as their text, for Hud.fitTitle to measure where the words stand; a headline stays on one line. */
+.big .t,
+.big .s {
+  align-self: center;
+  max-width: 100%;
+}
+
+.big .t {
+  white-space: nowrap;
+}
+
+/*
+ * An information card can be a whole sentence: a cemetery epitaph runs to 64 characters, up to 1650 px on one line, so
+ * it wraps within its band instead of running out of the window.
+ */
+.big.info .t {
+  white-space: normal;
+  /* Lines of like length, not one word left over. */
+  text-wrap: balance;
 }
 
 .big.show {
@@ -751,19 +825,19 @@ body {
 }
 
 /*
- * Windows under 1100 px wide: the station name, centred at the top, would run into a help box at the top
- * left (its right edge up to 442 px in; the widest name, DOCKSIDE DUB 92.3, is under 200 px wide, so 1100 px leaves a
- * gap; the tag line under it is shorter).
- * While one shows, the name goes 9 px below it, however many lines it has (the help box is the anchor;
- * it comes first in the HUD). Without anchor(): below three lines, the longest messages (109 px down).
+ * Windows under 1100 px wide: the station name, centred at the top, would run into the top-left column (its right edge
+ * up to 446 px in; the widest name, DOCKSIDE DUB 92.3, is under 200 px wide, so 1100 px leaves a gap; the tag line under
+ * it is shorter).
+ * While the column shows something, the name goes 9 px below it, however many lines it has (the column is the anchor;
+ * it comes first in the HUD). Without anchor(): below three lines of the longest messages (109 px down).
  */
 @media (max-width: 1099.98px) {
-  .help {
-    anchor-name: --help;
+  .hud-left {
+    anchor-name: --left;
   }
-  .hud:has(.help.show) .radio {
+  .hud:has(.hud-left :is(.help.show, .prompt:not(.hidden), .phone-call:not(.hidden))) .radio {
     top: 118px;
-    top: calc(anchor(--help bottom, 109px) + 9px);
+    top: calc(anchor(--left bottom, 109px) + 9px);
   }
 }
 
@@ -1187,11 +1261,12 @@ body {
 }
 
 .stat-grid span:nth-child(2n) {
-  /* A list (STATS' "Still to do") wraps in its column instead of widening it and squeezing every label. */
-  max-width: 12em;
   font-weight: 700;
   color: #ffe3a0;
   text-align: right;
+  /* A long value (a list of what is still to do) wraps in its cell instead of widening the table past the panel. */
+  max-width: 24em;
+  overflow-wrap: anywhere;
 }
 
 /*
@@ -1206,6 +1281,21 @@ body {
   .stat-grid span:nth-child(4n + 3) {
     padding-left: 14px;
     border-left: 1px solid var(--line);
+  }
+  .stat-grid span:nth-child(2n) {
+    max-width: 14em;
+  }
+  /* A long value takes a row of its own, so it does not squeeze the labels of its column onto two lines. */
+  .stat-grid span.wide {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .stat-grid span.wide:nth-child(2n + 1) {
+    grid-column: 1;
+  }
+  .stat-grid span.wide:nth-child(2n) {
+    grid-column: 2 / -1;
+    max-width: none;
   }
 }
 
@@ -1569,8 +1659,8 @@ body {
 /*
  * Narrow windows (below 768 px, where a 280 px column centred beside the 220 px radar would touch it):
  * a smaller radar, the subtitle just above it at nearly the full width (fewer lines, still well under
- * the title card at top 34%), and the objective, the prompt and the offer card narrow enough to clear
- * the radar (22 + 150 px, its ring and a gap: 190 px) on both sides.
+ * the title card's slot), and the objective narrow enough to clear the radar (22 + 150 px, its ring
+ * and a gap: 190 px) on both sides.
  */
 @media (max-width: 767.98px) {
   .radar {
@@ -1581,12 +1671,8 @@ body {
     bottom: 184px;
     width: min(900px, calc(100vw - 32px));
   }
-  .objective,
-  .prompt {
+  .objective {
     max-width: max(200px, calc(100vw - 380px));
-  }
-  .prompt.card {
-    width: min(420px, max(200px, calc(100vw - 380px)));
   }
   .bars {
     width: 130px;
@@ -1601,8 +1687,7 @@ body {
 
 /*
  * Narrow windows (below 820 px): a smaller title card, so that a long title ('MISSION PASSED') stays clear
- * of the money and the stars in the top right also where the card has to move up past a long line or the
- * prompt.
+ * of the money and the stars in the top right also where the card has to move up past a long line.
  */
 @media (max-width: 819.98px) {
   .big .t {
@@ -1612,10 +1697,9 @@ body {
 
 /*
  * Short windows (below 560 px) not wide enough for a readable column beside the 220 px radar (768-899 px:
- * 280-320 px, a long line in five lines): the smaller radar, and the subtitle, the prompt and the offer card
- * wider beside it (22 + 150 px, its ring and a gap: 193 px for the subtitle, as below 768 px 190 px for the
- * prompt). The objective keeps its width: one long line would run under the zone or vehicle name flashed
- * at the bottom right, while wrapped in two it stays under the subtitle (88 px up).
+ * 280-320 px, a long line in five lines): the smaller radar, and the subtitle wider beside it, short of the keys line
+ * on the right (26 + 190 px and a gap: 224 px each side). The objective keeps its width: one long line would run under the vehicle's name flashed at the
+ * bottom right.
  */
 @media (min-width: 768px) and (max-width: 899.98px) and (max-height: 559.98px) {
   .radar {
@@ -1623,13 +1707,18 @@ body {
     height: 150px;
   }
   .subtitle {
-    width: min(900px, max(280px, calc(100vw - 386px)));
+    width: min(900px, max(280px, calc(100vw - 448px)));
   }
-  .prompt {
-    max-width: calc(100vw - 380px);
+  /* Below 520 px tall the keys may run to 220 px; here the line needs that room. */
+  .hud .quick-controls {
+    max-width: 190px;
   }
-  .prompt.card {
-    width: min(420px, calc(100vw - 380px));
+  /* Which is three rows of keys, 90 px up at this height: the drive panel and the vehicle's name stand above them. */
+  .hud .drive-panel {
+    bottom: 112px;
+  }
+  .hud.hud.in-vehicle .zone {
+    bottom: 242px;
   }
 }
 
@@ -1875,15 +1964,20 @@ body {
   outline-offset: 4px;
 }
 
+/*
+ * The district's name, up for a few seconds as he enters it (hud.ts DISTRICT_SECONDS); the map names them all. On the
+ * help box's backing: a shadow alone lost it against a bright noon sky and a pink dusk.
+ */
 .district {
   position: absolute;
   left: 26px;
   top: 22px;
   display: flex;
   align-items: baseline;
-  gap: 12px;
-  text-shadow: 0 2px 5px #142024;
-  /* Up for a few seconds as he enters a district (hud.ts DISTRICT_SECONDS); the map names them all. */
+  gap: 10px;
+  padding: 3px 12px 4px;
+  background: var(--panel);
+  border-left: 2px solid var(--accent2);
   opacity: 0;
   transition: opacity 0.6s;
 }
@@ -1895,8 +1989,8 @@ body {
 .district span {
   color: var(--accent2);
   font-weight: 700;
-  font-size: 10px;
-  letter-spacing: 2px;
+  font-size: 12px;
+  letter-spacing: 1.5px;
 }
 
 .district b {
@@ -1937,10 +2031,11 @@ body {
 
 .nav-copy span {
   display: block;
-  font-size: 9px;
-  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.15;
+  color: #c4cfca;
   font-weight: 700;
-  letter-spacing: 1.3px;
+  letter-spacing: 1px;
 }
 
 .nav-copy b {
@@ -1966,16 +2061,11 @@ body {
   margin-top: 3px;
 }
 
-/* The contact who has work (no task running): a line of text over the street rather than a panel. */
+/* The contact who has work (no task running): a lighter panel without the gold edge, readable over any street. */
 .navigation.quiet {
   width: auto;
-  background: none;
+  background: rgba(14, 23, 27, 0.7);
   border-left-color: transparent;
-  text-shadow: var(--outline);
-}
-
-.navigation.quiet .nav-arrow svg {
-  filter: drop-shadow(0 0 1.5px #000);
 }
 
 /* A mission's or a job's next stop while the objective line names it: the way and the distance, no name. */
@@ -2017,7 +2107,8 @@ body {
 .drive-panel {
   position: absolute;
   right: 26px;
-  bottom: 74px;
+  /* Above the keys line: two rows of keys on their backing reach 82 px up. */
+  bottom: 90px;
   width: 174px;
   padding: 12px 15px;
   background: linear-gradient(135deg, rgba(14, 23, 27, 0.84), rgba(14, 23, 27, 0.65));
@@ -2041,7 +2132,7 @@ body {
 
 .drive-speed span {
   color: var(--accent);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 1px;
   font-weight: 700;
 }
@@ -2051,15 +2142,15 @@ body {
   justify-content: space-between;
   align-items: center;
   margin: 6px 0;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
-  color: var(--muted);
-  letter-spacing: 1px;
+  color: #c4cfca;
+  letter-spacing: 0.5px;
 }
 
 .drive-condition b {
   color: var(--text);
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0;
 }
 
@@ -2085,6 +2176,7 @@ body {
   letter-spacing: 0;
 }
 
+/* The keys for the moment, on the help box's backing: a shadow alone was lost over a light pavement. */
 .quick-controls {
   position: absolute;
   right: 26px;
@@ -2092,13 +2184,14 @@ body {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 7px 12px;
+  gap: 5px 12px;
   max-width: 230px;
-  font-size: 13px;
+  padding: 5px 10px;
+  background: var(--panel);
+  font-size: 14px;
   line-height: 1.5;
   font-weight: 600;
   color: var(--text);
-  text-shadow: 0 1px 4px #142024;
   transition: opacity 0.8s;
 }
 
@@ -2113,7 +2206,7 @@ body {
 #ui .quick-controls kbd {
   min-width: 19px;
   padding: 0 4px;
-  font-size: 11px;
+  font-size: 12px;
   background: rgba(14, 23, 27, 0.85);
   border: 1px solid rgba(246, 238, 219, 0.32);
   color: var(--text);
@@ -2121,7 +2214,7 @@ body {
 }
 
 .hud.in-vehicle .zone {
-  bottom: 220px;
+  bottom: 236px;
   max-width: 240px;
   font-size: 23px;
 }
@@ -2158,9 +2251,9 @@ body {
   .title-input-note { display: none; }
   .navigation { bottom: 190px; }
   .radar { width: 150px; height: 150px; }
-  .drive-panel { bottom: 72px; }
+  .drive-panel { bottom: 90px; }
   .drive-speed strong { font-size: 42px; }
-  .hud.in-vehicle .zone { bottom: 202px; }
+  .hud.in-vehicle .zone { bottom: 220px; }
   .runs-panel h2 { font-size: 35px; }
   .runs-panel .runs-intro { font-size: 16px; margin-bottom: 12px; }
   .course-menu button[data-description] { padding-top: 6px; padding-bottom: 7px; font-size: 22px; }
@@ -2181,11 +2274,12 @@ body {
   .navigation { width: 210px; }
   .navigation.race { width: 270px; }
   .navigation.race .nav-copy b { font-size: 21px; }
-  .help { max-width: min(330px, calc(100vw - 240px)); }
+  .help { max-width: min(330px, 100%); }
   .district b { font-size: 17px; }
-  .drive-panel { width: 150px; }
-  .quick-controls { max-width: 180px; font-size: 12px; gap: 6px 9px; }
-  .hud.in-vehicle .zone { max-width: 185px; font-size: 21px; }
+  /* At 190 px wide the keys take three rows, 104 px up. */
+  .drive-panel { width: 150px; bottom: 112px; }
+  .quick-controls { max-width: 190px; font-size: 13px; gap: 4px 9px; }
+  .hud.in-vehicle .zone { bottom: 242px; max-width: 185px; font-size: 21px; }
 }
 
 @media (max-width: 767.98px) {
@@ -2195,7 +2289,8 @@ body {
   .title-eyebrow { font-size: 10px; }
   .district { left: 18px; }
   .district span { display: none; }
-  .help { left: 18px; top: 56px; font-size: 15px; max-width: calc(100vw - 216px); }
+  .hud-left { left: 18px; top: 56px; width: min(420px, calc(100vw - 200px)); }
+  .help { font-size: 15px; }
   .hud-right { right: 18px; width: 148px; }
   .hud-tr { min-width: 148px; width: 148px; padding: 9px 11px; }
   .toast, .toast-prev { font-size: 15px; padding: 6px 10px; }
@@ -2215,12 +2310,12 @@ body {
   .nav-detail { font-size: 12px; }
   .nav-arrow { width: 19px; height: 19px; flex-basis: 19px; }
   .subtitle { bottom: 254px; font-size: 20px; }
-  .drive-panel { right: 18px; width: 135px; bottom: 81px; padding: 9px 11px; }
+  .drive-panel { right: 18px; width: 135px; bottom: 134px; padding: 9px 11px; }
   .drive-speed strong { font-size: 36px; }
   .drive-speed { gap: 6px; }
-  .drive-condition { letter-spacing: 0; font-size: 9px; }
+  .drive-condition { letter-spacing: 0; font-size: 12px; }
   .quick-controls { right: 18px; bottom: 26px; max-width: 152px; }
-  .hud.in-vehicle .zone { right: 18px; bottom: 204px; max-width: 160px; font-size: 19px; }
+  .hud.in-vehicle .zone { right: 18px; bottom: 257px; max-width: 160px; font-size: 19px; }
   .objective { font-size: 18px; padding: 5px 10px; }
   .objective.next { font-size: 16px; }
   .keys { grid-template-columns: 1fr; }
@@ -2240,19 +2335,25 @@ body {
   .title-world-caption strong { font-size: 58px; }
   .radar { width: 126px; height: 126px; }
   .navigation { bottom: 168px; }
-  .quick-controls { font-size: 11px; max-width: 220px; bottom: 14px; gap: 4px 8px; }
-  .drive-panel { bottom: 69px; }
+  .quick-controls { font-size: 13px; max-width: 220px; bottom: 14px; gap: 3px 8px; }
+  .drive-panel { bottom: 76px; }
   .drive-speed strong { font-size: 32px; }
   .drive-condition { margin-top: 3px; }
-  .hud.in-vehicle .zone { bottom: 184px; }
+  .hud.in-vehicle .zone { bottom: 191px; }
   .help { font-size: 15px; }
+  /* The offer card, compact enough to end above the radar (126 px from 26 px up) in a 400 px window. */
+  .hud-left { top: 58px; }
+  .prompt.card { padding: 9px 14px 9px 12px; }
+  .prompt .card-title { font-size: 23px; margin: 0 0 2px; }
+  .prompt .card-blurb { font-size: 16px; line-height: 1.25; }
+  .prompt .card-start { margin-top: 6px; font-size: 17px; }
   .subtitle { font-size: 19px; }
   /* A crowded cluster (armour, a job line, stars with the evade bar and a four-line DISPATCH) must still leave room
      for the newest toast above the vehicle panel. */
   .hud-right { top: 14px; gap: 6px; }
   .hud-tr { padding: 8px 12px; gap: 3px; }
   .weapon { height: 32px; }
-  .scanner { font-size: 12px; letter-spacing: 1px; line-height: 1.25; }
+  .scanner { font-size: 14px; padding: 4px 10px 5px; }
   .toasts { gap: 4px; }
   .toast, .toast-prev { font-size: 15px; padding: 5px 10px; }
   .runs-panel .runs-intro { display: none; }

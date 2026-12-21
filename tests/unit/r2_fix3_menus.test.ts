@@ -4,6 +4,7 @@
 // Node has no DOM: the browser pieces run on the small fakes below (as in fix_frontend.test.ts), and the
 // WebGL renderer is mocked.
 
+import { registerStatRow } from '../../src/sim/statRows';
 import { DEFAULT_BINDINGS } from '../../src/input/bindings';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Game } from '../../src/game';
@@ -535,6 +536,22 @@ describe('a full localStorage keeps the save reachable (medium)', () => {
     game.sim.events.emit('saveRequested', { poi: 'safehouse' });
     button('SLOT 1')!.click();
     expect(toast()).toBe('Could not save: browser storage is unavailable');
+  });
+});
+
+describe('STATS with a long value', () => {
+  it('puts it last, label and value marked to take a row of their own', () => {
+    // A row's id is its own: another registration replaces it, so this leaves the others as they are.
+    registerStatRow({ id: 'test-long', label: 'Still to do', value: () => 'Wheels, Hot Delivery, Repo Man, Loose Lips + 9 more' });
+    registerStatRow({ id: 'test-short', label: 'Short', value: () => '1' });
+    const sim = new Sim({ world: world(), ambient: false, police: false });
+    const { menus, top } = makeMenus({ sim: () => sim });
+    menus.showStats();
+    const panel = top().children.find((c) => c.classList.contains('panel'))!;
+    const html = panel.innerHTML;
+    expect(html).toContain('<span class="wide">Still to do</span><span class="wide">Wheels,');
+    expect(html.indexOf('>Short<')).toBeLessThan(html.indexOf('>Still to do<'));
+    expect(html).toContain('<span>Short</span><span>1</span>');
   });
 });
 

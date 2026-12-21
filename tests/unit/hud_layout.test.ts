@@ -226,12 +226,13 @@ describe('toast stack', () => {
     expect(shown()).toEqual([]);
   });
 
-  it('stacks under the status cluster in the same column', () => {
+  it('stacks under the status cluster and the dispatch line in the same column', () => {
     const { el } = makeHud();
     const column = el.column!;
     expect(column.classList.contains('hud-right')).toBe(true);
     expect(column.children[0]!.classList.contains('hud-tr')).toBe(true);
-    const stack = column.children[1]!;
+    expect(column.children[1]).toBe(el.scanner);
+    const stack = column.children[2]!;
     expect(stack.classList.contains('toasts')).toBe(true);
     expect(stack.children).toEqual([el.toast2, el.toast1, el.toast]);
     // One element is the newest toast (`.toast`); the older ones are `.toast-prev`.
@@ -319,7 +320,7 @@ describe('the controls line and what stands round it', () => {
       hud.update(1 / 60, sim, 0, false, null, sim.time);
     }
     expect(monorailRide(sim, sim.players[0]!)).not.toBeNull();
-    expect(line).toContain('Skip ride');
+    expect(line.replace(/<span class="kw">([\s\S]*?)<\/span>/g, '$1')).toContain('Skip ride');
     expect(el.quickControls!.classList.contains('faded')).toBe(false);
   });
 
@@ -457,7 +458,8 @@ describe('title card beside the column', () => {
   }
 
   it('stays centred where the column ends above it', () => {
-    expect(setup(1280, 200)).toMatchObject({ left: '0px', right: '0px' });
+    // The card's slot starts 24% down: 173 px in a 720 px window.
+    expect(setup(1280, 140)).toMatchObject({ left: '0px', right: '0px' });
   });
 
   it('keeps centred but clear of a column reaching down beside it in a wide window', () => {
@@ -556,5 +558,215 @@ describe('radar route', () => {
     expect(worstUntrimmed).toBeGreaterThan(20);
     expect(plans).toBeGreaterThanOrEqual(Math.floor(seconds) - 1);
     expect(plans).toBeLessThanOrEqual(Math.ceil(seconds) + 1);
+  });
+});
+
+describe('the top-left column and a title card', () => {
+  /**
+   * A `w` x 600 window: the right column ends at 122 px (above the card's slot, 144 px down), the left column shows an
+   * offer card 420 px wide from 66 px down to `leftBottom`, and the title (`titleW` px wide on one line, 75 px tall
+   * with its sub-line) stands centred in its slot.
+   */
+  function setup(w: number, leftBottom: number, titleW: number, sub: { line?: number } = {}) {
+    const { hud, el, internals, run } = makeHud();
+    const sim = quickSim();
+    hud.bind(sim);
+    vi.stubGlobal('window', { innerWidth: w, innerHeight: 600 });
+    internals.root.box = { left: 0, top: 0, width: w, height: 600 };
+    el.column!.box = { left: w - 26 - 190, top: 22, width: 190, height: 100 };
+    el.left!.box = { left: 26, top: 66, width: 420, height: leftBottom - 66 };
+    el.bigT!.box = { left: w / 2 - titleW / 2, top: 144, width: titleW, height: 50 };
+    el.bigS!.box = { left: w / 2 - 60, top: 194, width: 120, height: 25 };
+    if (sub.line) {
+      el.subtitle!.box = { left: 200, top: 600 - sub.line, width: 600, height: sub.line - 20 };
+      sim.events.emit('subtitle', { speaker: 'Mama Lou', text: 'A line.', duration: 5 });
+    }
+    internals.showBig({ text: 'MISSION PASSED', sub: '$500', style: 'passed', duration: 3 });
+    run(sim, 1 / 60);
+    run(sim, 1 / 60);
+    const props = el.big!.style.props;
+    return {
+      hud,
+      left: props.get('--title-left') ?? '0px',
+      right: props.get('--title-clear') ?? '0px',
+      top: props.get('--title-top') ?? '0px',
+      yielded: el.left!.classList.contains('yield'),
+      run,
+      sim,
+      el,
+    };
+  }
+
+  it('stays where it is when the column ends above its slot', () => {
+    expect(setup(1024, 130, 465)).toMatchObject({ left: '0px', right: '0px', top: '0px', yielded: false });
+  });
+
+  it('keeps centred, clear of the column on both sides, in a wide window', () => {
+    // 26 + 420 + 8 = 454 px each side of a 1600 px window leaves 692 px for a 620 px title.
+    expect(setup(1600, 280, 620)).toMatchObject({ left: '454px', right: '454px', top: '0px', yielded: false });
+  });
+
+  it('goes into the band right of the column when it does not fit centred', () => {
+    // A 465 px title fits in 1024 - 454 = 570 px.
+    expect(setup(1024, 280, 465)).toMatchObject({ left: '454px', right: '0px', top: '0px', yielded: false });
+  });
+
+  it('goes below the column when it fits beside it in no band, while it still clears a subtitle', () => {
+    // A 600 px title: below the column (280 + 8) it ends at 363 px, above the floor.
+    expect(setup(1024, 280, 600)).toMatchObject({ left: '0px', right: '0px', top: '288px', yielded: false });
+  });
+
+  it('the column steps aside while the card is up when the card fits nowhere else, and comes back after it', () => {
+    // A long subtitle reaching 260 px up: below the column (288 px) the card would end at 363 px, past 328.
+    const r = setup(1024, 280, 600, { line: 260 });
+    expect(r).toMatchObject({ top: '0px', yielded: true });
+    r.run(r.sim, 3.2);
+    expect(r.el.left!.classList.contains('yield')).toBe(false);
+  });
+
+  it("a message in a column that stepped aside keeps its time until the column is back", () => {
+    const r = setup(1024, 280, 600, { line: 260 });
+    r.hud.help('Saved.', 1);
+    r.run(r.sim, 2);
+    expect(r.el.help!.classList.contains('show')).toBe(true);
+    expect(r.el.left!.classList.contains('yield')).toBe(true);
+    r.run(r.sim, 1.2);
+    expect(r.el.left!.classList.contains('yield')).toBe(false);
+    r.run(r.sim, 0.5);
+    expect(r.el.help!.classList.contains('show')).toBe(true);
+    r.run(r.sim, 1);
+    expect(r.el.help!.classList.contains('show')).toBe(false);
+  });
+});
+
+describe('the third pass: what the bottom centre, the legend and the district say', () => {
+  it('a line of dialogue holds the objective line (and its time) and gives it back a moment after the line goes', () => {
+    const { hud, el, run } = makeHud();
+    const sim = quickSim();
+    hud.bind(sim);
+    const o = el.objective!;
+    hud.showNextStep(sim);
+    run(sim, 2);
+    expect(o.classList.contains('next')).toBe(true);
+    expect(o.classList.contains('held')).toBe(false);
+    sim.events.emit('subtitle', { speaker: 'Mama Lou', text: 'Kai Navarro!', duration: 4 });
+    run(sim, 1 / 60);
+    expect(o.classList.contains('held')).toBe(true);
+    // Held through the line and the pause after it; its eight seconds do not run meanwhile.
+    run(sim, 4.4);
+    expect(o.classList.contains('held')).toBe(true);
+    run(sim, 0.3);
+    expect(o.classList.contains('held')).toBe(false);
+    expect(o.classList.contains('show')).toBe(true);
+    run(sim, 5.5);
+    expect(o.classList.contains('show')).toBe(true);
+    run(sim, 0.6);
+    expect(o.classList.contains('show')).toBe(false);
+  });
+
+  it('a passenger is offered only the door and the map', () => {
+    const { hud, el, run } = makeHud();
+    let line = '';
+    Object.defineProperty(el.quickControls!, 'innerHTML', { set: (v: string) => void (line = v), get: () => line });
+    const sim = quickSim();
+    hud.bind(sim);
+    const rp = { x: 700, z: -300 };
+    const cab = sim.spawnVehicle('taxi', rp.x, rp.z, 0);
+    const driver = sim.spawnCharacter('civilian', rp.x + 3, rp.z);
+    sim.seat(driver, cab, 0);
+    sim.seat(sim.player, cab, 1);
+    run(sim, 1 / 60);
+    const text = line.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    expect(text).toBe('F Exit M Map');
+    // At the wheel: the driving keys.
+    sim.unseat(driver);
+    sim.unseat(sim.player);
+    sim.seat(sim.player, cab, 0);
+    run(sim, 1 / 60);
+    expect(line).toContain('Handbrake');
+    expect(line).toContain('Drive');
+  });
+
+  it('on an AzuraLink ride the district comes up on arrival, not as the ride starts', () => {
+    const { hud, el } = makeHud();
+    const sim = makeSim({ police: false });
+    const m = sim.world.layout.monorail;
+    const foot = m.stations[0]!.foot;
+    teleport(sim, foot.x, foot.z);
+    step(sim, 0.1);
+    hud.bind(sim);
+    const frame = (inp = input()) => {
+      step(sim, 1 / 60, inp);
+      hud.update(1 / 60, sim, 0, false, null, sim.time);
+    };
+    frame();
+    const here = el.district!.textContent;
+    const there = sim.world.zoneName(m.stations[1]!.foot.x, m.stations[1]!.foot.z);
+    expect(there).not.toBe(here);
+    frame(input({ interact: true }));
+    for (let i = 0; i < trainPeriod(m) * 60 && !monorailRide(sim, sim.players[0]!); i++) frame();
+    expect(monorailRide(sim, sim.players[0]!)).not.toBeNull();
+    for (let i = 0; i < 6 * 60; i++) frame();
+    expect(monorailRide(sim, sim.players[0]!)).not.toBeNull();
+    expect(el.district!.textContent).toBe(here);
+    // F: off at the far station, whose district comes up.
+    frame(input({ enterExit: true }));
+    for (let i = 0; i < 30 && monorailRide(sim, sim.players[0]!); i++) frame();
+    frame();
+    expect(el.district!.textContent).toBe(there);
+    expect(el.place!.classList.contains('show')).toBe(true);
+  });
+
+  it("on a contact's marker the offer card names her: the next-contact card steps aside", () => {
+    const { hud, el } = makeHud();
+    const sim = quickSim();
+    hud.bind(sim);
+    sim.missions.refreshMarkers();
+    hud.update(1 / 60, sim, 0, false, null, 0);
+    expect(el.navigation!.classList.contains('hidden')).toBe(false);
+    const marker = sim.interactions.markers.find((mk) => mk.kind === 'mission' && mk.ref === 'wheels')!;
+    sim.player.pos.x = marker.x;
+    sim.player.pos.z = marker.z;
+    hud.update(1 / 60, sim, 0, false, sim.interactions.prompt(), 0);
+    expect(el.prompt!.classList.contains('card')).toBe(true);
+    expect(el.navigation!.classList.contains('hidden')).toBe(true);
+  });
+
+  it("the job key's offer stands under a message and waits for a title card; what stands where he is does not", () => {
+    const { hud, el, internals } = makeHud();
+    const sim = quickSim();
+    hud.bind(sim);
+    const up = () => !el.prompt!.classList.contains('hidden');
+    const frame = (prompt: string | null, job: string | null) => hud.update(1 / 60, sim, 0, false, prompt, 0, job);
+    frame(null, 'Press T to start a street run');
+    expect(up()).toBe(true);
+    hud.help('Welcome to San Azura. Steal a ride with <kbd>F</kbd>.', 3);
+    frame(null, 'Press T to start a street run');
+    expect(up()).toBe(true);
+    frame('Press F to get in the Velora', 'Press T to start a street run');
+    expect(up()).toBe(true);
+    for (let t = 0; t < 3.1; t += 1 / 60) frame(null, 'Press T to start a street run');
+    expect(up()).toBe(true);
+    internals.showBig({ text: 'TAXI DRIVER', sub: '', style: 'info', duration: 2 });
+    frame(null, 'Press T to start a street run');
+    expect(up()).toBe(false);
+    frame('Press F to get in the Velora', 'Press T to start a street run');
+    expect(up()).toBe(true);
+  });
+});
+
+describe('a street run result', () => {
+  it('names the prize when one is paid, and none for a medal already paid for', () => {
+    const { hud, el } = makeHud();
+    let sub = '';
+    Object.defineProperty(el.bigS!, 'innerHTML', { set: (v: string) => void (sub = v), get: () => sub });
+    const sim = quickSim();
+    hud.bind(sim);
+    const id = sim.activities.streetRunCourses()[0]!.id;
+    sim.events.emit('streetRunFinished', { id, time: 61.5, medal: 'gold', personalBest: true, reward: 2500 });
+    expect(sub).toContain('· $2,500 · NEW PERSONAL BEST');
+    sim.events.emit('streetRunFinished', { id, time: 62, medal: 'gold', personalBest: false, reward: 0 });
+    expect(sub).not.toContain('$');
+    expect(sub).not.toMatch(/·\s*</);
   });
 });
