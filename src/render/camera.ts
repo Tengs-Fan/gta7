@@ -1136,8 +1136,8 @@ export class CameraController {
     const mz = this.desired.z - cam.position.z;
     const moved = Math.hypot(mx, mz);
     let floor = ground;
-    // (On foot on land footStop keeps the camera's point above the floor along its boom, so the floor is only the
-    // ground: rising ahead of a camera that would not pass over it, it lifted the camera 0.9 m off its boom in a frame
+    // (On foot on land the floor is only the ground, with no look-ahead: footStop keeps the boom's end above it, save
+    // where the line dips through raised ground and comes out again, where the camera rides on top. Rising ahead of a camera that would not pass over it, it lifted the camera 0.9 m off its boom in a frame
     // beside a ramp's back face, and sinking slowly behind him as he dropped off a ramp's lip it held the camera 2 m
     // over its boom until the boom cut in.)
     if (moved <= 3 && dt > 0 && Number.isFinite(this.floorY) && !(onFoot && !lookOver)) {
@@ -1724,14 +1724,15 @@ export class CameraController {
       // The boom a moment on: its root carried with him (as far as nothing stops him) and out over his shoulder as far
       // as it is going (past a building's corner with the wall at his right hand, the root easing back out swung the
       // boom into the corner behind him and cut it 1.9 m in a frame), turned with the view.
-      // Falling on land, "a moment on" is where and when he lands, the root no lower than it will be then: off a ramp's
-      // lip the boom is in by the time he is down (led by his speed alone, it went under the ground, which stops no boom,
-      // then came 0.7 m in at once as he landed: the camera moved 1.0 m in a frame at 30 Hz).
+      // Falling on land, "a moment on" is when he lands, if that is later, the root carried down to the ground or sea
+      // there and no lower: walking off a ramp's lip, the stop steps from the full boom to the ramp's face in one frame
+      // as he drops, so the boom has to be on its way in before (led below the ground, which stops no boom, it was not).
       let ahead = BOOM_LEAD_MOVE;
       let rise = vel.y * BOOM_LEAD;
       if (this.onLand && vel.y < 0) {
-        const drop = Math.max(0, who.pos.y - sim.world.groundHeight(who.pos.x + vel.x * BOOM_LEAD, who.pos.z + vel.z * BOOM_LEAD));
-        ahead = (vel.y + Math.sqrt(vel.y * vel.y + 2 * GRAVITY * drop)) / GRAVITY;
+        const under = sim.world.groundHeight(who.pos.x + vel.x * BOOM_LEAD, who.pos.z + vel.z * BOOM_LEAD);
+        const drop = Math.max(0, who.pos.y - Math.max(under, WATER_Y));
+        ahead = Math.max(ahead, (vel.y + Math.sqrt(vel.y * vel.y + 2 * GRAVITY * drop)) / GRAVITY);
         rise = -drop;
       }
       let go = speed * ahead;
