@@ -565,7 +565,7 @@ export class GameRenderer {
     const t = QUALITY[this.software ? 'low' : q];
     this.renderer.shadowMap.enabled = t.shadows;
     this.env.setShadows(t.shadows);
-    // The sky's cloud octaves and light tap follow the tier (compiled by the warm-up below).
+    // The size and samples of the sky's cloud maps follow the tier.
     this.env.setQuality(q);
     const shadow = this.env.sun.shadow;
     if (!t.shadows || shadow.mapSize.x !== t.shadowSize) {
@@ -852,8 +852,9 @@ export class GameRenderer {
       }),
       ev.on('splash', (e) => fx.splash(e.x, e.y + seaHeightAt(this.env.sea, e.x, e.z), e.z, e.big)),
       ev.on('driveInShush', () => this.country.shush(this.time)),
-      ev.on('lightning', () => {
+      ev.on('lightning', (e) => {
         if (this.lightningFlashes) this.flashAge = 0;
+        this.env.strike(e.x, e.z, this.cameraCtl.camera);
       }),
       ev.on('blood', (e) => fx.impact(e.x, e.y, e.z, -e.dx, -e.dy, -e.dz, 'flesh')),
     );
@@ -1210,7 +1211,7 @@ export class GameRenderer {
     this.weatherDim = weather?.dim ?? 0;
     this.flashAge += dt;
     if (!this.lightningFlashes) this.flashAge = Infinity;
-    this.env.update(hours, focus, cam, this.time, this.renderer, weather, lightningFlash(this.flashAge));
+    this.env.update(hours, focus, cam, this.time, this.renderer, weather, lightningFlash(this.flashAge), sim ? sim.clock.day : 1);
     this.effects.setLight(this.env.smokeLight, this.env.sunDir, weather?.wind ?? NO_WIND);
     this.wet = weather?.wet ?? 0;
     const rain = weather?.rain ?? 0;
