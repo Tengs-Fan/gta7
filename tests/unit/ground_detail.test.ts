@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
-import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen , wallBack , WRACK , wrackWeed , lawnClump , beachTrail } from '../../src/render/city/groundDetail';
+import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen , wallBack , WRACK , wrackWeed , lawnClump , beachTrail , PAINT_WEAR } from '../../src/render/city/groundDetail';
 import { DRAIN_HALF_LONG, DRAIN_HALF_SHORT, drainsOf, gratedTrees, TREE_GRATE_HALF } from '../../src/render/city/roads';
 import { decodeKerb, PIT_REACH, PIT_TEXEL, pitMapData } from '../../src/render/city/surfaces';
 import { lawnPathCorners } from '../../src/render/city/ground';
@@ -473,5 +473,18 @@ describe('dry ground', () => {
       for (const g of county) expect(atTier(high, () => compiled(g).fragmentShader)).toContain('gp * 0.012 + 0.73');
       expect(atTier(high, () => compiled(mat('ground-grass')).fragmentShader)).not.toContain('gp * 0.012 + 0.73');
     }
+  });
+});
+
+describe('worn paint', () => {
+  it('keeps most of a zebra bar under the wheels: chips, not speckle all over', () => {
+    // The shader's chipMean, the share gone once the chips are smaller than a pixel.
+    const gone = (wear: number) => {
+      const t = Math.max(0, Math.min(1, (wear - 0.24) / 0.52));
+      return t * t * (3 - 2 * t);
+    };
+    expect(gone(PAINT_WEAR.base + PAINT_WEAR.wheel)).toBeLessThan(0.25);
+    expect(gone(PAINT_WEAR.base + PAINT_WEAR.wheel)).toBeGreaterThan(0.08);
+    expect(gone(PAINT_WEAR.base + PAINT_WEAR.edge + PAINT_WEAR.wheel)).toBeLessThan(0.55);
   });
 });

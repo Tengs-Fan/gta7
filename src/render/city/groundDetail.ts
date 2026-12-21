@@ -669,6 +669,9 @@ export const PLAIN_HIGH_GLSL = /* glsl */ `
     gRough -= 0.06 * damp;
   }`;
 
+/** How far into the noise paint is chipped: its base, more at a stripe's edges, more under the wheels on a bar. */
+export const PAINT_WEAR = { base: 0.28, edge: 0.14, wheel: 0.16 } as const;
+
 /** Paint kinds in a marking's attribute (vGround.w). */
 export const PAINT_LANE = 0;
 export const PAINT_ZEBRA = 1;
@@ -692,7 +695,7 @@ export const PAINT_HIGH_GLSL = /* glsl */ `
   float kind = vGround.w;
   float crossed = kind > 0.5 && kind < 2.5 ? 1.0 : 0.25;
   float slow = gN( gp * 0.061 + 0.4 );
-  float wear = 0.33 + 0.15 * smoothstep( 0.6, 1.0, abs( vGround.z ) ) + 0.24 * wheel * crossed + 0.14 * ( slow - 0.5 );
+  float wear = ${n(PAINT_WEAR.base)} + ${n(PAINT_WEAR.edge)} * smoothstep( 0.6, 1.0, abs( vGround.z ) ) + ${n(PAINT_WEAR.wheel)} * wheel * crossed + 0.14 * ( slow - 0.5 );
   float pn = gN( gp * 0.9 + 0.31 + ${n(CHIP_WARP)} * ( slow - 0.5 ) ) * 0.7 + gN( gp * 2.6 + 0.67 ) * 0.3;
   float chip = 1.0 - smoothstep( wear - 0.03, wear + 0.03, pn );
   // The noise mix's spread is about 0.12 about 0.5: a smoothstep over 2.2 of them either side stands for its distribution.
