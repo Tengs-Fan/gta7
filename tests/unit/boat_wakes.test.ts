@@ -133,7 +133,7 @@ describe('swimmers\' ripples', () => {
   const swimmer = (id: number, x: number, vx: number) => ({ id, state: 'swimming', pos: { x, z: 0 }, vel: { x: vx, z: 0 }, heading: Math.PI / 2 });
   const fx = () => ({ foam: new FoamRings(), wakes: new BoatWakes() });
 
-  it('a swimmer under way rings the water each stroke and trails a small wake; treading water, slower and wider rings', () => {
+  it('a swimmer under way rings the water each stroke and tows no foam wake; treading water, slower and wider rings', () => {
     const f = fx();
     const sea = { uSeaNear: { value: 1 } };
     let t = 0;
@@ -142,9 +142,9 @@ describe('swimmers\' ripples', () => {
       f.foam.update(DT);
       f.wakes.update((t += DT));
     }
-    // A ring a stroke (they last longer than a stroke, so several at once) and a wake behind him.
+    // A ring a stroke (they last longer than a stroke, so several at once).
     expect(f.foam.active).toBeGreaterThanOrEqual(Math.floor(1.4 / SWIM_STROKE) - 1);
-    expect(f.wakes.points).toBeGreaterThan(0);
+    expect(f.wakes.points).toBe(0);
     const still = fx();
     for (let k = 0; k < 2 / DT; k++) {
       swimRipples([swimmer(5, 0, 0)], still, sea, DT, { x: 0, z: -5 });
@@ -167,7 +167,7 @@ describe('swimmers\' ripples', () => {
     on.foam.update(DT);
     on.wakes.update(1);
     expect(on.foam.active).toBe(SWIM_MAX);
-    expect(on.wakes.points).toBeGreaterThan(0);
+    expect(on.wakes.points).toBe(0);
     const far = fx();
     for (let k = 0; k < 60; k++) swimRipples([swimmer(30, 500, 1.2)], far, { uSeaNear: { value: 1 } }, DT, { x: 0, z: 0 });
     far.foam.update(DT);

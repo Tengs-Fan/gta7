@@ -3,7 +3,6 @@
 
 import * as THREE from 'three';
 import { WATER_Y } from '../world/constants';
-import type { BoatWakes } from './boatWakes';
 import { seaWaveUniforms, waveUniformsOf, type SeaWaveUniforms } from './sea';
 import { SEA_WAVES_GLSL, WAVE_UNIFORMS } from './waves';
 
@@ -150,13 +149,13 @@ export const SWIM_MAX = 3;
 /**
  * A swimmer's strokes: one arm then the other enters the water every SWIM_STROKE s under way (a ring spreading to
  * SWIM_RING m over SWIM_RING_LIFE s off his shoulder), and treading water he pushes a wider, fainter ring out every
- * SWIM_TREAD s. Under way he trails a small V like a slow boat's (BoatWakes), as strong as his speed over SWIM_WAKE_FULL.
+ * SWIM_TREAD s.
+ * He trails no wake: the boats' foam ribbons drew him towing white slabs.
  */
 export const SWIM_STROKE = 0.55;
 export const SWIM_RING = 0.9;
 export const SWIM_RING_LIFE = 1.4;
 export const SWIM_TREAD = 1.6;
-export const SWIM_WAKE_FULL = 6;
 
 /** The swimmers near the camera: how far each is through his stroke (0..1, a ring goes out as it passes 1), and his strokes so far. */
 const strokes = new Map<number, { phase: number; n: number }>();
@@ -174,10 +173,10 @@ interface SwimmerLike {
 
 /**
  * Ripples round the swimmers near the camera (`cam`), on the tiers that draw the sea's near detail (`sea.uSeaNear`):
- * a foam ring off each stroke and a slow boat's wake under way (`fx`'s foam rings and wakes, which ride the drawn sea).
+ * a foam ring off each stroke (`fx`'s foam rings, which ride the drawn sea).
  * Per frame, `dt` s.
  */
-export function swimRipples(characters: readonly SwimmerLike[], fx: { foam: FoamRings; wakes: BoatWakes }, sea: { uSeaNear: { value: number } }, dt: number, cam: { x: number; z: number }): void {
+export function swimRipples(characters: readonly SwimmerLike[], fx: { foam: FoamRings }, sea: { uSeaNear: { value: number } }, dt: number, cam: { x: number; z: number }): void {
   if (sea.uSeaNear.value < 0.5 || !(dt > 0)) return;
   near.length = 0;
   for (const c of characters) {
@@ -208,8 +207,5 @@ export function swimRipples(characters: readonly SwimmerLike[], fx: { foam: Foam
         fx.foam.add(c.pos.x, c.pos.z, SWIM_RING * 1.6, SWIM_RING_LIFE * 1.5, 0.22);
       }
     }
-    // A wake slot apart from the boats' (their ids are vehicles', from 0 up; -1 marks a free slot), and only a free or
-    // faded one: a swimmer never takes a boat's live wake.
-    if (moving) fx.wakes.feed(-2 - c.id, c.pos.x, c.pos.z, c.vel.x / speed, c.vel.z / speed, speed, Math.min(1, speed / SWIM_WAKE_FULL), 0.3, false);
   }
 }
