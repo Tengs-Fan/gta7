@@ -1063,10 +1063,11 @@ export class PuffLayer {
   blastDust(x: number, y: number, z: number, ground: number, s: number, water: boolean, world: object | null): void {
     const st = this.look(0, 0, 0);
     st.mode = PuffMode.Pool;
-    this.c0.setRGB(0.6, 0.32, 0.15);
+    this.c0.setRGB(0.3, 0.16, 0.075);
     this.emit(PuffKind.Flame, x, ground + 0.08, z, 0, 0, 0, 0.35, 26 * s, 30 * s, 0, 0, 1, this.c0, 0.5, this.turn(), 0, 0, 0, ground, st);
     st.mode = PuffMode.Glow;
-    this.c0.setRGB(6, 3.6, 1.6);
+    // At four times this, and the pool at twice, the night bloom washed half the frame white.
+    this.c0.setRGB(1.6, 0.95, 0.42);
     this.emit(PuffKind.Flame, x, y + 1.2 * s, z, 0, 0, 0, 0.16, 11 * s, 16 * s, 0, 0, 1, this.c0, 0.5, 0, 0, 0, 0, ground, st);
     if (water) return;
     // Dark smoke lingering low over the blast and rising slowly, so the cloud the blast throws up stands on a stem of
