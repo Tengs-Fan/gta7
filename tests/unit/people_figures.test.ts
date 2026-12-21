@@ -452,7 +452,7 @@ describe('the figure', () => {
     console.log(`[people] ${plain} triangles dressed plainly, ${most} at most (2,884 before round 9, 3,308 and 3,900 after its first pass, 3,716 after its second)`);
     expect(plain).toBeLessThan(3600);
     // (4,600 until round 10, when a hood, a skirt and a bag joined what one person can wear at most: drawn only on the
-    // handful near enough to show them, the rest being far figures of 824.)
+    // handful near enough to show them, the rest being far figures of 888.)
     expect(most).toBeLessThanOrEqual(4800);
   });
 });

@@ -178,20 +178,24 @@ function profile(rings: readonly Ring[], segments = 12, roundness = 1, openBotto
   return g;
 }
 
+/** How far up a limb's rounded end its rings stand (of its height), and a shoulder's: one more, near its top, which shows. */
+const DOME = [.55, .9];
+const SHOULDER = [.45, .78, .96];
+
 /**
  * A limb: rings in ascending y, its ends rounded off by a dome `bottom` and `top` high (0: capped flat). A dome as
  * high as the end ring is wide is a ball on that ring's centre, which is how two limbs share a joint.
  */
-function limb(rings: readonly Ring[], segments: number, roundness: number, bottom: number, top: number): THREE.BufferGeometry {
-  const dome = (r: Ring, h: number, sign: number): Ring[] =>
-    [0.55, 0.9].map((t) => {
+function limb(rings: readonly Ring[], segments: number, roundness: number, bottom: number, top: number, crown: readonly number[] = DOME): THREE.BufferGeometry {
+  const dome = (r: Ring, h: number, sign: number, steps: readonly number[]): Ring[] =>
+    steps.map((t) => {
       const k = Math.sqrt(1 - t * t);
       return [r[0] + sign * h * t, r[1] * k, r[2] * k, r[3] ?? 0, r[4] ?? 1, (r[5] ?? r[2]) * k] as const;
     });
   const out: Ring[] = [];
-  if (bottom > 0) out.push(...dome(rings[0]!, bottom, -1).reverse());
+  if (bottom > 0) out.push(...dome(rings[0]!, bottom, -1, DOME).reverse());
   out.push(...rings);
-  if (top > 0) out.push(...dome(rings[rings.length - 1]!, top, 1));
+  if (top > 0) out.push(...dome(rings[rings.length - 1]!, top, 1, crown));
   return profile(out, segments, roundness);
 }
 
@@ -485,23 +489,23 @@ export function characterGeometries(): Record<CharacterPartName, THREE.BufferGeo
   // the way from the shoulder to the wrist with no swell either side of the elbow (a forearm fuller below the elbow than
   // the elbow read as a break in a hanging arm). The top of the upper arm is a whole ball, held to the shoulder as the
   // arm turns (CrowdView's heldToShoulder): its flat end turned with the arm and stood above the shoulder line like a
-  // robot's joint. It narrows over the last six centimetres and ends low, under the torso's own slope: as wide at the
-  // joint as below it and level with the shoulder line, the two arms were a pair of square pads with a notch beside
-  // each from the camera behind the player. Drawn as a sleeve; bare, CrowdView draws them slimmer.
+  // robot's joint. It rounds over in a half ball that carries on the torso's own slope: domed in two steps its top was
+  // flat, and the two arms were a pair of square pads with a notch beside each from the camera behind the player.
+  // Drawn as a sleeve; bare, CrowdView draws them slimmer.
   const ELBOW = .042;
   const upperArm = limb([
     [-K.upperArm, ELBOW, ELBOW + .002], [-.24, .045, .048, .002], [-.16, .049, .053, .003],
-    [-.06, .054, .0575, .003], [0, .048, .053, .001],
-  ], 8, 1, ELBOW, .03);
+    [-.05, .0535, .0575, .003], [0, .05, .055, .001],
+  ], 8, 1, ELBOW, .042, SHOULDER);
   const forearm = limb([
-    [-K.forearm - .014, .0265, .0285], [-K.forearm - .008, .0278, .0298], [-K.forearm, .028, .03], [-.2, .032, .034, -.001], [-.13, .037, .04, -.002],
+    [-K.forearm - .014, .0265, .0285], [-K.forearm, .028, .03], [-.2, .032, .034, -.001], [-.13, .037, .04, -.002],
     [-.06, .041, .043, -.002], [0, ELBOW, ELBOW + .002],
   ], 8, 1, 0, ELBOW);
   // A sleeve to above the elbow, worn over a bare arm: its hem a shade darker, its top a ball over the arm's, held to the
   // shoulder with it.
   const sleeve = limb([
-    [-.135, .06, .064, .003, .7], [-.118, .061, .066, .003], [-.05, .06, .065, .003], [0, .052, .057, .002],
-  ], 8, 1, 0, .034);
+    [-.135, .06, .064, .003, .7], [-.118, .061, .066, .003], [-.05, .06, .065, .003], [0, .055, .06, .002],
+  ], 8, 1, 0, .046, SHOULDER);
   // The hand hangs with its palm to the thigh: thin across the body, broad fore and aft, the thumb in front.
   // The left hand, its palm to the body (-x): the fingers a row curled towards the palm below the knuckles (the grooves
   // between them are painted: characterPaint's HAND), the thumb on its own in front. Built along y with the curl as a
