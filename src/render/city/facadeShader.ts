@@ -557,7 +557,7 @@ if (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {
   float ht = nightHash(cell * 1.71 + vec2(s * 0.37 + 5.0, 9.0));
   float pick = clamp(ht + (fract(hB * 7.13) - 0.5) * 0.5, 0.0, 1.0);
   // Stronger than the lamps' own colours: the tone mapping takes much of a bright window's colour away.
-  vec3 tint = pick < uTints.x ? vec3(1.0, 0.48, 0.17) : pick < uTints.y ? vec3(1.0, 0.65, 0.33) : pick < uTints.z ? vec3(0.97, 0.85, 0.65) : vec3(0.5, 0.76, 1.0);
+  vec3 tint = pick < uTints.x ? vec3(1.0, 0.48, 0.17) : pick < uTints.y ? vec3(1.0, 0.65, 0.33) : pick < uTints.z ? vec3(1.0, 0.82, 0.56) : vec3(0.42, 0.7, 1.0);
   float hb = fHW;
   // One room in five or so lit only by a lamp somewhere inside.
   float bright = hb < 0.22 ? 0.25 + hb : 0.72 + 0.4 * (hb - 0.22);
@@ -567,7 +567,7 @@ if (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {
     bright = 0.55;
   } else if (wholeFloor > 0.5) {
     // An office floor lit edge to edge: one light, one level.
-    tint = mix(vec3(1.0, 0.8, 0.54), vec3(0.58, 0.79, 1.0), step(0.45, fract(hFloor * 9.1)));
+    tint = mix(vec3(1.0, 0.68, 0.36), vec3(0.46, 0.72, 1.0), step(0.45, fract(hFloor * 9.1)));
     bright = 0.92;
   } else if (uTV > 0.5 && fract(ht * 17.3) < 0.07) {
     // A television in a dark room: blue-white, changing with the picture.

@@ -1038,7 +1038,7 @@ const STORE_EMISSIVE = /* glsl */ `
 export const STORE_NIGHT = 2.3;
 
 /** How much of a painted room's colour a shop's or lobby's own lamps give out by day (scene-linear). */
-const DAY_ROOM = 0.25;
+const DAY_ROOM = 0.4;
 
 /** After the night block: the High room's light, the painted rooms' by day (their emissive map is the night's), and an open shop's OPEN sign lit by day too (dark once it shuts). */
 const STORE_AFTER = /* glsl */ `
