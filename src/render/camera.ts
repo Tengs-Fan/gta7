@@ -179,6 +179,8 @@ const VEHICLE_PAD = 0.16;
 const BOOM_LEAD = 0.35;
 const BOOM_LEAD_MAX = 0.6;
 const BOOM_LEAD_MOVE = 0.3;
+/** Falling, the moments on that the boom is led to, evenly spaced down to the landing. */
+const FALL_STEPS = 4;
 const BOOM_IN = 12;
 const BOOM_OUT = 4;
 /**
@@ -1724,28 +1726,33 @@ export class CameraController {
       // The boom a moment on: its root carried with him (as far as nothing stops him) and out over his shoulder as far
       // as it is going (past a building's corner with the wall at his right hand, the root easing back out swung the
       // boom into the corner behind him and cut it 1.9 m in a frame), turned with the view.
-      // Falling on land, "a moment on" is when he lands, if that is later, the root carried down to the ground or sea
-      // there and no lower: walking off a ramp's lip, the stop steps from the full boom to the ramp's face in one frame
-      // as he drops, so the boom has to be on its way in before (led below the ground, which stops no boom, it was not).
+      // Falling on land, the moments on are the way down to where he lands, the root carried to the ground or sea there
+      // and no lower: off a ramp's lip the stop steps from the full boom to the ramp's face in one frame as he drops,
+      // so the boom is led to the nearest stop on the way down (led below the ground, which stops no boom, it was not).
       let ahead = BOOM_LEAD_MOVE;
-      let rise = vel.y * BOOM_LEAD;
+      let drop = 0;
+      let steps = 1;
       if (this.onLand && vel.y < 0) {
         const under = sim.world.groundHeight(who.pos.x + vel.x * BOOM_LEAD, who.pos.z + vel.z * BOOM_LEAD);
-        const drop = Math.max(0, who.pos.y - Math.max(under, WATER_Y));
-        ahead = Math.max(ahead, (vel.y + Math.sqrt(vel.y * vel.y + 2 * GRAVITY * drop)) / GRAVITY);
-        rise = -drop;
+        drop = Math.max(0, who.pos.y - Math.max(under, WATER_Y));
+        ahead = (vel.y + Math.sqrt(vel.y * vel.y + 2 * GRAVITY * drop)) / GRAVITY;
+        steps = FALL_STEPS;
       }
-      let go = speed * ahead;
-      if (go > 0.01 && sim.world.grid.raycast(from.x, from.y, from.z, vel.x / speed, 0, vel.z / speed, go + SIDE_CLEAR, hit, blocksCamera)) go = Math.max(0, hit.t - SIDE_CLEAR);
-      const k = speed > 0 ? go / speed : 0;
       const ca = Math.cos(turn);
       const sa = Math.sin(turn);
       // `d` turned by `turn` as yaw turns: x' = x cos a + z sin a, z' = z cos a - x sin a; the root on the view's right then.
       const t = this.target;
       const out = this.shoulder * Math.max(this.pivotK, this.pivotTo);
-      const lf = this.leadFrom.set(t.x - Math.cos(this.yaw + turn) * out + vel.x * k, from.y + rise, t.z + Math.sin(this.yaw + turn) * out + vel.z * k);
       const ld = this.leadDir.set(d.x * ca + d.z * sa, d.y, d.z * ca - d.x * sa);
-      soft = Math.min(soft, this.footStop(sim, lf, ld, len));
+      for (let i = 1; i <= steps; i++) {
+        const at = (ahead * i) / steps;
+        let go = speed * at;
+        if (go > 0.01 && sim.world.grid.raycast(from.x, from.y, from.z, vel.x / speed, 0, vel.z / speed, go + SIDE_CLEAR, hit, blocksCamera)) go = Math.max(0, hit.t - SIDE_CLEAR);
+        const k = speed > 0 ? go / speed : 0;
+        const rise = this.onLand && vel.y < 0 ? Math.max(-drop, vel.y * at - (GRAVITY * at * at) / 2) : vel.y * BOOM_LEAD;
+        const lf = this.leadFrom.set(t.x - Math.cos(this.yaw + turn) * out + vel.x * k, from.y + rise, t.z + Math.sin(this.yaw + turn) * out + vel.z * k);
+        soft = Math.min(soft, this.footStop(sim, lf, ld, len));
+      }
     }
     let r: number;
     if (fresh || !Number.isFinite(this.reachNow)) {
