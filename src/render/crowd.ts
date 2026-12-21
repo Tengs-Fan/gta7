@@ -1771,6 +1771,8 @@ export class CrowdView {
         continue;
       }
       s.frame = this.frame;
+      // (The gun in his hand is posed from its state, which goes on until he is gone.)
+      this.trackShot(c, dt);
       if (!this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) {
         this.poseUnseen(c, dt);
         continue;

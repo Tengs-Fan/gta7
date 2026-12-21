@@ -572,3 +572,92 @@ describe('the effects send the GPU only what is alive', () => {
     expect(attr('pistol').updateRanges).toEqual([{ start: 0, count: 2 }]);
   });
 });
+
+describe('someone with a gun taken out of the world while he is drawn', () => {
+  it.each([true, false])('fades out over the frames after (aiming: %s)', (aiming) => {
+    for (const gun of GUN_IDS) {
+      const { c, cv } = aimer(gun);
+      c.aiming = aiming;
+      frame(cv, c);
+      c.removed = true;
+      let drawn = 0;
+      for (let i = 0; i < 60; i++) {
+        cv.sync([], 0, 0, DT);
+        if (weapons(cv).get(gun)!.mesh.count > 0) drawn++;
+      }
+      expect(drawn, gun).toBeGreaterThan(3);
+      expect(weapons(cv).get(gun)!.mesh.count, gun).toBe(0);
+    }
+  });
+});
+
+describe('someone the camera looks away from', () => {
+  /** A camera 6 m in front of him that looks at him, or away. */
+  function watched(gun: WeaponId): { c: Character; cv: CrowdView; look: (at: boolean) => void } {
+    const c = new Character(1, 'civilian', 0, 0, 0, { ...LOOK });
+    c.inventory.give(gun, 300);
+    c.inventory.current = gun;
+    const cv = new CrowdView();
+    const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.3, 500);
+    const look = (at: boolean): void => {
+      cam.position.set(0, 1.6, 6);
+      cam.lookAt(0, 1.6, at ? 0 : 12);
+      cam.updateMatrixWorld(true);
+      cv.view(cam, 900, 0);
+    };
+    look(true);
+    return { c, cv, look };
+  }
+  const body = (cv: CrowdView): number => parts(cv).torso!.mesh.count;
+
+  it('goes on with his reload: back in view the gun and its slide are where they would have been', () => {
+    const kept = watched('pistol');
+    const always = watched('pistol');
+    for (const w of [kept, always]) {
+      w.c.inventory.slot().clip = 0;
+      for (let i = 0; i < 20; i++) w.cv.sync([w.c], 0, 6, DT);
+      w.c.reloadTimer = WEAPONS.pistol.reload;
+      w.c.reloadWeapon = 'pistol';
+    }
+    for (let i = 0; i < 40; i++) {
+      for (const w of [kept, always]) {
+        w.look(w === always || i < 10 || i >= 30);
+        w.cv.sync([w.c], 0, 6, DT);
+        w.c.reloadTimer = Math.max(0, w.c.reloadTimer - DT);
+      }
+      expect(body(kept.cv), `frame ${i}`).toBe(i < 10 || i >= 30 ? 1 : 0);
+    }
+    const a = matrixAt(weapons(kept.cv).get('pistol')!).elements;
+    const b = matrixAt(weapons(always.cv).get('pistol')!).elements;
+    for (let k = 0; k < 16; k++) expect(a[k]).toBeCloseTo(b[k]!, 3);
+    // Begun on an empty gun, the slide stays back until it is racked.
+    const slide = (cv: CrowdView): number => weapons(cv).get('pistol')!.mesh.geometry.getAttribute('instanceAction').getX(0);
+    expect(Math.abs(slide(always.cv))).toBeGreaterThan(0);
+    expect(slide(kept.cv)).toBeCloseTo(slide(always.cv), 4);
+  });
+
+  it('is as he was, standing about, when it looks back: feet where they stood, the chest where it would be', () => {
+    const kept = watched('fists');
+    const always = watched('fists');
+    for (let i = 0; i < 200; i++) for (const w of [kept, always]) {
+      w.look(w === always || i < 120 || i >= 180);
+      w.cv.sync([w.c], 0, 6, DT);
+    }
+    for (const name of ['torso', 'head', 'shoe']) for (let n = 0; n < (name === 'shoe' ? 2 : 1); n++) {
+      const a = matrixAt(parts(kept.cv)[name]!, n).elements;
+      const b = matrixAt(parts(always.cv)[name]!, n).elements;
+      for (let k = 0; k < 16; k++) expect(a[k], `${name} ${n}`).toBeCloseTo(b[k]!, 4);
+    }
+  });
+
+  it('knocked down out of sight, he is lying when it looks back', () => {
+    const { c, cv, look } = watched('fists');
+    for (let i = 0; i < 20; i++) cv.sync([c], 0, 6, DT);
+    look(false);
+    c.state = 'knocked';
+    for (let i = 0; i < 60; i++) cv.sync([c], 0, 6, DT);
+    look(true);
+    cv.sync([c], 0, 6, DT);
+    expect(origin(matrixAt(parts(cv).head!)).y).toBeLessThan(0.6);
+  });
+});
