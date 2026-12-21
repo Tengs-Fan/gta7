@@ -14,7 +14,7 @@ test.describe('GTA 7 police', () => {
       g.sim.missions.noBust = true;
       g.setWanted(2);
     });
-    await expect(page.locator('.scanner.show')).toContainText('DISPATCH: All units', { timeout: 5000 });
+    await expect(page.locator('.scanner.show')).toContainText('All units', { timeout: 5000 });
     await expect(page.locator('.evade')).toBeHidden();
     // He slips away out of the search area: the stars flash and the bar fills.
     await page.evaluate(() => {

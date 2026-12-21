@@ -40,12 +40,12 @@ interface BigMsg {
  *    it is over (OBJECTIVE_RETURN), and a hint waits while a line is up. A title card (MISSION PASSED, WASTED) stands
  *    above them; where it meets the top-left column and fits nowhere else, the column waits under it (fitTitle).
  * 2. What the player can act on now: the prompt slot at the top left (a marker's prompt, the vehicle in reach, an offer
- *    card), shown as soon as it applies, under the help box; and a message, which takes the help box at once.
+ *    card, else the job key's offer: "Press T to start a taxi job"), shown as soon as it applies, under the help box;
+ *    and a message, which takes the help box at once. The job key's offer alone waits for a title card.
  * 3. A rule's one-time hint: queued (MAX_QUEUED_HINTS; a rule whose hint is refused asks again next frame) and shown in
  *    the help box when no message, hint or line of dialogue is up; dropped only once what it explains is over.
- * 4. Ambient text: the job key's offer ("Press T to start a street run") waits for the help box and any title card;
- *    the district's name, the vehicle's and the radio station's flash in their own corners and fade; the keys line
- *    fades once read.
+ * 4. Ambient text: the district's name, the vehicle's and the radio station's flash in their own corners and fade;
+ *    the keys line fades once read.
  */
 
 /** A message (sim or game news) shows at once; a hint (tutorial) waits for a quiet moment. */
@@ -1100,9 +1100,9 @@ export class Hud {
       this.timers.district = DISTRICT_SECONDS;
     }
 
-    // The prompt slot, under the help box at the top left: what stands where he is, else the job key's offer, the
-    // quietest thing on screen, which waits for any message, hint or title card to go.
-    const shownPrompt = prompt ?? (jobPrompt && !this.helpCur && !this.bigCur && this.bigQueue.length === 0 ? jobPrompt : null);
+    // The prompt slot, under the help box at the top left: what stands where he is, else the job key's offer, which
+    // waits for a title card (the card may need the column's room) but not for the help box above it.
+    const shownPrompt = prompt ?? (jobPrompt && !this.bigCur && this.bigQueue.length === 0 ? jobPrompt : null);
     if (shownPrompt) {
       this.renderPrompt(sim, shownPrompt);
       el.prompt!.classList.remove('hidden');

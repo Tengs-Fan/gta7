@@ -717,7 +717,7 @@ describe('the third pass: what the bottom centre, the legend and the district sa
     expect(el.navigation!.classList.contains('hidden')).toBe(true);
   });
 
-  it("the job key's offer waits for a message, a hint and a title card; what stands where he is does not", () => {
+  it("the job key's offer stands under a message and waits for a title card; what stands where he is does not", () => {
     const { hud, el, internals } = makeHud();
     const sim = quickSim();
     hud.bind(sim);
@@ -727,7 +727,7 @@ describe('the third pass: what the bottom centre, the legend and the district sa
     expect(up()).toBe(true);
     hud.help('Welcome to San Azura. Steal a ride with <kbd>F</kbd>.', 3);
     frame(null, 'Press T to start a street run');
-    expect(up()).toBe(false);
+    expect(up()).toBe(true);
     frame('Press F to get in the Velora', 'Press T to start a street run');
     expect(up()).toBe(true);
     for (let t = 0; t < 3.1; t += 1 / 60) frame(null, 'Press T to start a street run');
@@ -735,6 +735,8 @@ describe('the third pass: what the bottom centre, the legend and the district sa
     internals.showBig({ text: 'TAXI DRIVER', sub: '', style: 'info', duration: 2 });
     frame(null, 'Press T to start a street run');
     expect(up()).toBe(false);
+    frame('Press F to get in the Velora', 'Press T to start a street run');
+    expect(up()).toBe(true);
   });
 });
 

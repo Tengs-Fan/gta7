@@ -5711,7 +5711,7 @@ describe('HUD third pass: the game feeds the HUD', () => {
     expect(el('objective').textContent).toBe('Mama Lou has work: find the L on your radar');
   });
 
-  it("the job key's offer comes up only once the welcome has gone; the vehicle's own prompt shows beside it", async () => {
+  it("the job key's offer stands under the welcome and under a hint, and waits only for a title card", async () => {
     const { game, seconds, prompt, showing } = onboardingGame();
     game.newGame({ intro: false });
     await flush();
@@ -5725,9 +5725,11 @@ describe('HUD third pass: the game feeds the HUD', () => {
     seconds(1);
     expect(sim.activities.jobPrompt()).toBe('Press T to start a street run');
     expect(showing('help')).toBe(true);
+    expect(unglued(prompt() ?? '')).toBe('Press <kbd>T</kbd> to start a street run');
+    sim.events.emit('big', { text: 'CAR EXPORTED', sub: '', style: 'info', duration: 2 });
+    seconds(0.1);
     expect(prompt()).toBe(null);
-    seconds(9);
-    expect(showing('help')).toBe(false);
+    seconds(3);
     expect(unglued(prompt() ?? '')).toBe('Press <kbd>T</kbd> to start a street run');
   });
 
