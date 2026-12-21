@@ -1076,7 +1076,7 @@ const GLASS_EDGE = 1 / GLASS_OPACITY;
 const GLASS = { transparent: true, opacity: GLASS_OPACITY, depthWrite: false, roughness: 0.04, metalness: 0, side: THREE.DoubleSide } as const;
 const GLASS_PROGRAM = 'vehicle-glass-fresnel';
 /** Extra share of the environment reflection the glass adds on top of the standard BRDF's. */
-const GLASS_SHEEN = 2;
+const GLASS_SHEEN = 2.5;
 
 /**
  * The glass's Fresnel term (Schlick, power 4) on its opacity. It reads only varyings every lit material declares, so it
@@ -1259,12 +1259,28 @@ function stripeGeometry(kind: VehicleKind): THREE.BufferGeometry {
 const shadowOnlyMat = new THREE.MeshBasicMaterial();
 
 const bodyMats = new Map<number, THREE.MeshPhysicalMaterial>();
+const BODY_PAINT_PROGRAM = 'gta7-vehicle-paint-rim-v1';
+
+/** Gives vehicle silhouettes a cool edge response at night without adding another post effect. */
+function vehiclePaintRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <output_fragment>',
+    `{
+  float gta7PaintFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+  float gta7PaintRim = pow( 1.0 - clamp( gta7PaintFacing, 0.0, 1.0 ), 3.0 );
+  outgoingLight += vec3( 0.03, 0.07, 0.14 ) * gta7PaintRim;
+}
+#include <output_fragment>`,
+  );
+}
 
 /** Body paint; the geometry's vertex shade darkens the interior and wheel wells within the same draw. */
 function bodyMaterial(color: number): THREE.MeshPhysicalMaterial {
   let m = bodyMats.get(color);
   if (!m) {
     m = new THREE.MeshPhysicalMaterial({ color, ...PAINT });
+    m.onBeforeCompile = vehiclePaintRim;
+    m.customProgramCacheKey = () => BODY_PAINT_PROGRAM;
     bodyMats.set(color, m);
   }
   return m;

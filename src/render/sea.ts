@@ -57,7 +57,7 @@ export const SKY_SUN_GLOW = { pow: 24, gain: 2.5, taken: 0.7 } as const;
  * angle from it, a tight and a wide part, as the sun shows (sunVisibility). The sea mirrors it, so the water round the
  * sun's glitter is lit as the sky round the sun is.
  */
-export const SKY_SUN_HALO = { tight: { pow: 12, gain: 0.35 }, wide: { pow: 3, gain: 0.12 } } as const;
+export const SKY_SUN_HALO = { tight: { pow: 12, gain: 0.35 }, wide: { pow: 3, gain: 0.15 } } as const;
 /**
  * The sky dome's glows (Environment's sky) fall off with the sine of the elevation at these rates: the night's glow
  * all round the horizon, and the city's light over it (half strength about 6 degrees up). The environment map holds
@@ -966,7 +966,10 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   iblIrradiance += getIBLIrradiance( geometryNormal );
 #endif
 #ifdef RE_IndirectSpecular
-  radiance += seaSkyRadiance( geometryViewDir, geometryNormal, material.roughness );
+  // Inland water is calmer and carries less of the bright sky column than open sea. Without this
+  // separation Lake Lomas turns into a white, noisy mirror at sunset instead of reading as a deep
+  // freshwater body.
+  radiance += seaSkyRadiance( geometryViewDir, geometryNormal, material.roughness ) * mix( 1.0, 0.56, seaInLake( vSeaXZ ) );
   // The ripples faded into the roughness blur the sky they mirror but do not dim it: drawn as normals near the camera,
   // the same slopes reflect by Schlick's Fresnel, unmasked, so the far sea is weighed at the water's own roughness too.
   material.dfg = texture2D( dfgLUT, vec2( ${n(SEA_ROUGHNESS)}, dotNVms ) ).rg;
@@ -976,6 +979,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
         '#include <color_fragment>',
         `#include <color_fragment>
   float seaDepth = seaDepthAt( vSeaXZ );
+  float lake = seaInLake( vSeaXZ );
   // Metres of water per screen pixel.
   float seaPx = length( fwidth( vSeaXZ ) );
   float seaFoamAmt = 0.0;
@@ -991,7 +995,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   {
     vec2 fuv = vSeaXZ * 0.031 + uFoamDrift;
     float seaNoise = texture2D( normalMap, fuv ).x * 0.6 + texture2D( normalMap, fuv * 2.37 + 0.31 ).y * 0.4;
-    seaFoamAmt = seaFoam( vSeaXZ, seaDepth, seaSh, seaBrk, seaW.surfDepth, seaNoise, uSeaAmp, seaPx, seaCyc, seaW.deep );
+    seaFoamAmt = seaFoam( vSeaXZ, seaDepth, seaSh, seaBrk, seaW.surfDepth, seaNoise, uSeaAmp, seaPx, seaCyc, seaW.deep ) * mix( 1.0, 0.18, lake );
     float seaLace = texture2D( normalMap, vSeaXZ * 0.21 + uFoamDrift.yx * 4.0 ).y;
     seaFoamAmt = max( seaFoamAmt, seaWhitecap( seaW.steep, seaW.spread, seaW.most, seaNoise, seaLace, seaPx ) * smoothstep( 0.5, 2.0, seaDepth ) );
   }
@@ -1010,7 +1014,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   vec2 seaWarp = ( texture2D( normalMap, vSeaXZ * ${n(RIPPLE_WARP.a)} + vec2( 0.21, 0.57 ) ).xy - 0.5 ) * ${n(RIPPLE_WARP.gainA)}
     + ( texture2D( normalMap, vSeaXZ * ${n(RIPPLE_WARP.b)} + vec2( 0.63, 0.12 ) ).yx - 0.5 ) * ${n(RIPPLE_WARP.gainB)};
   vec2 seaRippleUv = vNormalMapUv + seaWarp;
-  vec2 seaNormalScale = normalScale * ( 0.85 + 0.3 * smoothstep( 0.4, 0.6, texture2D( normalMap, vSeaXZ * ${n(RIPPLE_WARP.macro)} + vec2( 0.4, 0.9 ) ).x ) )
+    vec2 seaNormalScale = normalScale * mix( 1.0, 0.38, seaInLake( vSeaXZ ) ) * ( 0.85 + 0.3 * smoothstep( 0.4, 0.6, texture2D( normalMap, vSeaXZ * ${n(RIPPLE_WARP.macro)} + vec2( 0.4, 0.9 ) ).x ) )
     * ( ${n(RIPPLE_SEA_BASE)} + ${n(RIPPLE_SEA_GAIN)} * uSeaAmp );
   float seaKeptAB = ${kept(RIPPLE_AB_TILE)};
   vec2 seaNormalScaleAB = seaNormalScale * ${n(RIPPLE_AB_GAIN)} * seaKeptAB;
