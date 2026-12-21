@@ -434,3 +434,12 @@ describe('the two halves of a road', () => {
     expect(atTier(true, () => compiled(mat('ground-grass')).fragmentShader)).toContain('vec2( m1, macro )');
   });
 });
+
+describe('the streets\' seeds', () => {
+  it('differ between the streets along x and along z', () => {
+    const along = new Set(W.roads.segments.filter((s) => !s.vertical).map(segmentSeed));
+    const across = W.roads.segments.filter((s) => s.vertical).map(segmentSeed);
+    for (const s of across) expect(along.has(s)).toBe(false);
+    expect(atTier(true, () => compiled(mat('roads')).fragmentShader)).toContain('40009.0 * step( vRoadSide');
+  });
+});

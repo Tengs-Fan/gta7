@@ -169,13 +169,17 @@ export const STOP_OIL_FIRST = CROSSWALK_W + 0.3 + 2.7;
 export const STOP_OIL_GAP = 6.6;
 export const STOP_OIL_SLOTS = 3;
 
+/** Added to a vertical segment's seed: centre line plus midpoint alone is the same for many a street and a cross street. */
+export const SEED_VERTICAL = 40009;
+
 /**
  * The seed a city segment's detail is hashed with, as the shader finds it (rseed, cseed): its centre line's coordinate
- * plus its midpoint's along it, in quarter metres.
+ * plus its midpoint's along it, in quarter metres, and SEED_VERTICAL for one along z. The cracks' seed (cseed) leaves that
+ * out, being placed alike on every tier and Medium's and Low's programs having no direction to read.
  */
 export function segmentSeed(s: { minX: number; minZ: number; maxX: number; maxZ: number; vertical: boolean; line: { pos: number } }): number {
   const mid = s.vertical ? (s.minZ + s.maxZ) / 2 : (s.minX + s.maxX) / 2;
-  return Math.floor((s.line.pos + mid) * 4 + 0.5);
+  return Math.floor((s.line.pos + mid) * 4 + 0.5) + (s.vertical ? SEED_VERTICAL : 0);
 }
 
 export interface StopOil {
@@ -235,7 +239,7 @@ export function cityRoadGlsl(): string {
     float rhw = max( vGround.w, 0.5 );
     float rlanes = rhw > 6.5 ? 2.0 : 1.0;
     float rk = min( floor( ra / ${n(LANE_W)} ), rlanes - 1.0 );
-    float rseed = floor( ( gp.x + gp.y + 0.5 * ( vGround.y + vGround.z ) - vGround.y - vGround.x ) * 4.0 + 0.5 );
+    float rseed = floor( ( gp.x + gp.y + 0.5 * ( vGround.y + vGround.z ) - vGround.y - vGround.x ) * 4.0 + 0.5 ) + ${n(SEED_VERTICAL)} * step( vRoadSide, - 0.5 );
     // Oil where cars wait: up to three cars' engines in each lane coming in, the nearest the darkest.
     float atStart = step( vGround.y, vGround.z );
     float e = min( vGround.y, vGround.z );
