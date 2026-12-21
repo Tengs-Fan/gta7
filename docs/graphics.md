@@ -270,8 +270,8 @@ Every change follows the weather's own ramp.
 | --- | --- | --- | --- |
 | Map (`CLOUD_MAP`) | 4096 x 768 | 2048 x 512 | 1536 x 384 |
 | Texels drawn a frame | 24576 | 8192 | 4608 |
-| Reads a texel, fair weather / storm (mean) | 116 / 199 | 83 / 164 | 63 / 136 |
-| Reads a frame for the map, fair weather / storm | 2.9 / 4.9 million | 0.7 / 1.3 million | 0.3 / 0.6 million |
+| Reads a texel, fair weather / storm (mean) | 127 / 201 | 94 / 166 | 74 / 138 |
+| Reads a frame for the map, fair weather / storm | 3.1 / 4.9 million | 0.8 / 1.4 million | 0.3 / 0.6 million |
 | Reads a sky pixel in the dome, at most | 6, and 2 for the hills | 6 and 2 | 5 and 2 |
 
 The software tier has no maps: its dome draws the clouds' plan alone, flat, in one read.
