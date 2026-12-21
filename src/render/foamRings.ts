@@ -208,7 +208,8 @@ export function swimRipples(characters: readonly SwimmerLike[], fx: { foam: Foam
         fx.foam.add(c.pos.x, c.pos.z, SWIM_RING * 1.6, SWIM_RING_LIFE * 1.5, 0.22);
       }
     }
-    // A wake slot apart from the boats' (their ids are vehicles', from 0 up; -1 marks a free slot).
-    if (moving) fx.wakes.feed(-2 - c.id, c.pos.x, c.pos.z, c.vel.x / speed, c.vel.z / speed, speed, Math.min(1, speed / SWIM_WAKE_FULL), 0.3);
+    // A wake slot apart from the boats' (their ids are vehicles', from 0 up; -1 marks a free slot), and only a free or
+    // faded one: a swimmer never takes a boat's live wake.
+    if (moving) fx.wakes.feed(-2 - c.id, c.pos.x, c.pos.z, c.vel.x / speed, c.vel.z / speed, speed, Math.min(1, speed / SWIM_WAKE_FULL), 0.3, false);
   }
 }

@@ -565,29 +565,55 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     expect(fs.indexOf('#define texture2D( map, uv ) seaTile( uv )')).toBeLessThan(fs.indexOf('vec3 rippleA = texture2D( normalMap, vNormalMapUv + uRippleA )'));
     for (const uv of ['seaCuv', 'seaDuv', 'seaEuv']) expect(fs, uv).toContain(`seaTile( ${uv} ).xy`);
     // The slow samples (warp, strength, foam noise) as cubics near the camera only; the lace as a ripple layer.
-    expect(fs).toContain(`float seaSlowCubic = uSeaNear * ( 1.0 - smoothstep( ${RIPPLE_CUBIC_NEAR_PX[0]}, ${RIPPLE_CUBIC_NEAR_PX[1]}, seaPx ) );`);
+    expect(fs).toContain(`float seaSlowCubic = 1.0 - smoothstep( ${RIPPLE_CUBIC_NEAR_PX[0]}, ${RIPPLE_CUBIC_NEAR_PX[1]}, seaPx );`);
     expect(fs.split(", seaSlowCubic )").length - 1).toBe(5);
     expect(fs).toContain('float seaLace = seaTile(');
-    // Only seaTileNear reads the tile itself (its one tap with the pixel's steps, or the cubic's four in its place),
-    // besides the environment's two redirected samples.
-    expect(fs.match(/texture2D\( normalMap/g)?.length).toBe(2);
+    // On High only seaTileNear reads the tile itself (its one tap with the pixel's steps, or the cubic's four in its
+    // place); the rest are the environment's two redirected samples and the two bilinear stand-ins without SEA_NEAR.
+    expect(fs.match(/texture2D\( normalMap/g)?.length).toBe(4);
     expect(fs).toContain('if ( cubic >= 1.0 ) return seaTileCubic( uv, gx, gy );\n  vec4 c = textureGrad( normalMap, uv, gx, gy );');
     expect(fs).toContain(`smoothstep( ${RIPPLE_CUBIC_TEXELS[0]}, ${RIPPLE_CUBIC_TEXELS[1]}.0, texels )`);
     expect(r.env.sea.uSeaNear).toBe(compiled(r.env.water.material as THREE.MeshStandardMaterial).uniforms.uSeaNear);
+    // Without SEA_NEAR every read is the one bilinear tap, the environment's two samples are untouched and nothing of
+    // the near detail is compiled: Medium's and Low's programs are as they were.
+    expect(fs).toContain('#else\n#define seaTile( uv ) texture2D( normalMap, uv )\n#define seaTileNear( uv, cubic ) texture2D( normalMap, uv )\n#endif');
+    expect(fs).toContain('#ifdef SEA_NEAR\n// The environment\'s two ripple samples');
+    expect(fs).toContain('#if defined( USE_NORMALMAP ) && defined( SEA_NEAR )\n  {\n    // On High the bed');
+  });
+
+  it('the near detail is its own program, High\'s: the sea material switches it with the tier before it draws', () => {
+    const r = renderer('high');
+    const mat = r.env.water.material as THREE.MeshStandardMaterial;
+    const draw = () => (mat.onBeforeRender as () => void)();
+    const v0 = mat.version;
+    draw();
+    expect(mat.defines!.SEA_NEAR).toBe('');
+    expect(mat.version).toBe(v0 + 1);
+    // Drawn again on the same tier, no rebuild.
+    draw();
+    expect(mat.version).toBe(v0 + 1);
+    r.env.setWaterGrid(true, 'coarse');
+    expect(r.env.sea.uSeaNear.value).toBe(0);
+    draw();
+    expect('SEA_NEAR' in mat.defines!).toBe(false);
+    expect(mat.version).toBe(v0 + 2);
+    expect(mat.defines!.STANDARD).toBe('');
   });
 
   it('on High the bed shows through the shallows: the sun netted on it by the ripples, hidden by depth, Medium and Low untouched', () => {
     const fs = compiled(renderer('high').env.water.material as THREE.MeshStandardMaterial).fragmentShader;
-    expect(fs).toContain(`if ( uSeaNear > 0.5 && seaDepth > 0.0 && seaDepth < ${SEA_BED.depth} ) {`);
+    expect(fs).toContain(`if ( seaDepth > 0.0 && seaDepth < ${SEA_BED.depth} ) {`);
     // Its samples' steps are taken before the branch (derivatives need uniform control flow), its reads are cubics.
-    expect(fs.indexOf('vec2 bedAx = dFdx( bedA );')).toBeLessThan(fs.indexOf('if ( uSeaNear > 0.5 && seaDepth > 0.0'));
+    expect(fs.indexOf('vec2 bedAx = dFdx( bedA );')).toBeLessThan(fs.indexOf('if ( seaDepth > 0.0 && seaDepth <'));
+    // Two nets crossing are no brighter than one line.
+    expect(fs).toContain('float lines = min( pow(');
     expect(fs).toContain('seaTileCubic( bedA, bedAx, bedAy )');
     expect(fs).toContain(`float through = exp( - seaDepth * ${1 / SEA_BED.clear} )`);
     expect(fs).toContain(`seaBody *= 1.0 + through * ( ${SEA_BED.gain} * lines - ${SEA_BED.shade} );`);
     expect(fs).toContain('diffuseColor.rgb = mix( seaBody, vec3( 0.82, 0.86, 0.86 ), seaFoamAmt );');
-    // Never darker than black, never more than doubled: a line adds at most gain (two lines meeting, twice), a gap takes shade.
+    // Never darker than black, never more than doubled: a line adds at most gain, a gap takes shade.
     expect(1 - SEA_BED.shade).toBeGreaterThan(0);
-    expect(1 + 2 * SEA_BED.gain - SEA_BED.shade).toBeLessThan(3);
+    expect(1 + SEA_BED.gain - SEA_BED.shade).toBeLessThanOrEqual(2);
   });
 
   it('the cubic\'s two bilinear taps sum the B-spline of the four texels round a point, and bend nowhere at a texel\'s edge', () => {

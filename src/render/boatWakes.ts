@@ -192,9 +192,10 @@ export class BoatWakes {
 
   /**
    * Boat `id`, its stern at (x, z) going along the unit (dx, dz) at `speed` m/s with wake strength `k` (boatWakeLevel)
-   * and half its hull's width `halfW`, is under way this frame. The point is taken in the next update.
+   * and half its hull's width `halfW`, is under way this frame. The point is taken in the next update. With `evict`
+   * false (a swimmer's) it takes no slot whose wake still shows: none of its own then, rather than a boat's.
    */
-  feed(id: number, x: number, z: number, dx: number, dz: number, speed: number, k: number, halfW: number): void {
+  feed(id: number, x: number, z: number, dx: number, dz: number, speed: number, k: number, halfW: number, evict = true): void {
     let slot: WakeSlot | null = null;
     // Its own slot, else the one whose boat fed longest ago (its wake has faded, or will be the least missed); a slot
     // taken this frame counts as the oldest until the update, so a second newcomer this frame takes it over.
@@ -204,6 +205,7 @@ export class BoatWakes {
       if (s.seen < oldest.seen) oldest = s;
     }
     if (!slot) {
+      if (!evict && (oldest.drawn > 0 || oldest.fed)) return;
       slot = oldest;
       slot.id = id;
       slot.count = 0;

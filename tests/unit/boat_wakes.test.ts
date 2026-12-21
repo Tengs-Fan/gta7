@@ -173,4 +173,19 @@ describe('swimmers\' ripples', () => {
     far.foam.update(DT);
     expect(far.foam.active).toBe(0);
   });
+
+  it('a swimmer never takes a boat\'s live wake: with every slot showing one, he leaves none of his own', () => {
+    const f = fx();
+    let t = 0;
+    for (let k = 0; k < 60; k++) {
+      t += DT;
+      for (let id = 0; id < WAKE_BOATS; id++) f.wakes.feed(id, id * 30, 12 * t, 0, 1, 12, 1, 1);
+      swimRipples([swimmer(4, 500, 1.2)], f, { uSeaNear: { value: 1 } }, DT, { x: 500, z: 0 });
+      f.wakes.update(t);
+    }
+    // Every boat's wake has run on unbroken (each slot holds a full second of points).
+    expect(f.wakes.points).toBeGreaterThanOrEqual(WAKE_BOATS * Math.floor(12 / WAKE_STEP));
+    const pos = f.wakes.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) expect(pos.getX(i)).toBeLessThan(400);
+  });
 });

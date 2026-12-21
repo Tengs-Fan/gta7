@@ -962,12 +962,15 @@ export function rippleCubicTaps(st: number): { p0: number; p1: number; g0: numbe
  * The ripple tile (the material's normalMap, WATER_TILE texels square) read smoothly however near it is seen.
  * seaTileCubic(uv, gx, gy): its cubic B-spline at uv from four bilinear taps (each tap's weights make the bilinear
  * filter sum two texels in the spline's proportion), with the pixel's UV steps gx, gy so a tap that is minified one way
- * still filters that way. seaTile(uv): the tile, as that cubic on High where a pixel spans less than a texel
- * (RIPPLE_CUBIC_TEXELS), else as the one filtered tap it always was (the cubic's four taps in place of it, not on top). seaTileNear(uv, cubic): the tile, as the cubic by the
- * share cubic (for the tile's slow samples, magnified everywhere). Call them in uniform control flow (their derivatives).
+ * still filters that way. seaTile(uv): the tile, as that cubic where a pixel spans less than a texel (RIPPLE_CUBIC_TEXELS),
+ * else as the one filtered tap it always was (the cubic's four taps in place of it, not on top). seaTileNear(uv, cubic):
+ * the tile, as the cubic by the share cubic (for the tile's slow samples, magnified everywhere). Call them in uniform
+ * control flow (their derivatives). Compiled only into High's program (SEA_NEAR, see patchSeaMaterial): elsewhere both
+ * are the one bilinear read, so Medium's and Low's shaders are as they were.
  */
 const SEA_TILE_GLSL = /* glsl */ `
 uniform float uSeaNear;
+#ifdef SEA_NEAR
 vec4 seaTileCubic( vec2 uv, vec2 gx, vec2 gy ) {
   vec2 st = uv * ${n(WATER_TILE)} - 0.5;
   vec2 i = floor( st );
@@ -994,8 +997,12 @@ vec4 seaTileNear( vec2 uv, float cubic ) {
 }
 vec4 seaTile( vec2 uv ) {
   float texels = ${n(WATER_TILE)} * sqrt( min( dot( dFdx( uv ), dFdx( uv ) ), dot( dFdy( uv ), dFdy( uv ) ) ) );
-  return seaTileNear( uv, uSeaNear * ( 1.0 - smoothstep( ${n(RIPPLE_CUBIC_TEXELS[0])}, ${n(RIPPLE_CUBIC_TEXELS[1])}, texels ) ) );
+  return seaTileNear( uv, 1.0 - smoothstep( ${n(RIPPLE_CUBIC_TEXELS[0])}, ${n(RIPPLE_CUBIC_TEXELS[1])}, texels ) );
 }
+#else
+#define seaTile( uv ) texture2D( normalMap, uv )
+#define seaTileNear( uv, cubic ) texture2D( normalMap, uv )
+#endif
 `;
 
 /**
@@ -1006,7 +1013,8 @@ vec4 seaTile( vec2 uv ) {
  * ripple normal, the shallows' colour and foam, water's reflectance (SEA_F0), its direct light (SEA_DIRECT_GLSL) and the sky
  * it reflects (SEA_SKY_GLSL; `sky`, the analytic sky's colours). Three's lighting then splits each pixel by
  * Fresnel between the dark body looking down and the sky towards the horizon. Only uniforms change at runtime: the
- * grid on or off and the sea state never rebuild the program.
+ * grid on or off and the sea state never rebuild the program. The near detail (SEA_NEAR: the cubic ripple tile and the
+ * shallows' bed) is compiled into High's program only, so Medium's and Low's read the tile as they did.
  */
 export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms, sky: SeaSky): void {
   const ripples = mat.onBeforeCompile.bind(mat);
@@ -1058,8 +1066,10 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   float seaDepth = seaDepthAt( vSeaXZ );
   // Metres of water per screen pixel.
   float seaPx = length( fwidth( vSeaXZ ) );
+#ifdef SEA_NEAR
   // How much of the tile's slow samples (the foam's noise, the ripples' warp and strength) are read as cubics.
-  float seaSlowCubic = uSeaNear * ( 1.0 - smoothstep( ${n(RIPPLE_CUBIC_NEAR_PX[0])}, ${n(RIPPLE_CUBIC_NEAR_PX[1])}, seaPx ) );
+  float seaSlowCubic = 1.0 - smoothstep( ${n(RIPPLE_CUBIC_NEAR_PX[0])}, ${n(RIPPLE_CUBIC_NEAR_PX[1])}, seaPx );
+#endif
   float seaFoamAmt = 0.0;
   SeaWave seaW = seaWave( vSeaXZ, dFdx( vSeaXZ ), dFdy( vSeaXZ ), uSeaSkip * step( ${n(SURF_REACH)}, seaDepth ) );
   vec4 seaSh = seaShelterAt( vSeaXZ );
@@ -1082,7 +1092,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   float seaFace = 0.0;
   if ( seaW.deep < 0.5 ) seaFace = ${n(SURF_FACE)} * seaSurfFace( seaBrk, seaW.surfDepth, seaCyc ) * seaSurfShelve( seaSh ) * seaOnBeach( vSeaXZ );
   vec3 seaBody = seaShallows( diffuseColor.rgb, seaDepth, vSeaXZ ) * ( 1.0 - seaFace );
-#ifdef USE_NORMALMAP
+#if defined( USE_NORMALMAP ) && defined( SEA_NEAR )
   {
     // On High the bed shows through the shallows (SEA_BED): the surface's ripples focus the sun into a net of bright
     // lines on it, two drifting samples of the tile whose zero crossings are the lines (whole tiles a wrap of uFoamDrift).
@@ -1092,10 +1102,11 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
     vec2 bedAy = dFdy( bedA );
     vec2 bedBx = dFdx( bedB );
     vec2 bedBy = dFdy( bedB );
-    if ( uSeaNear > 0.5 && seaDepth > 0.0 && seaDepth < ${n(SEA_BED.depth)} ) {
+    if ( seaDepth > 0.0 && seaDepth < ${n(SEA_BED.depth)} ) {
       float a = seaTileCubic( bedA, bedAx, bedAy ).x * 2.0 - 1.0;
       float b = seaTileCubic( bedB, bedBx, bedBy ).y * 2.0 - 1.0;
-      float lines = pow( saturate( 1.0 - abs( a ) * ${n(SEA_BED.sharp)} ), 6.0 ) + pow( saturate( 1.0 - abs( b ) * ${n(SEA_BED.sharp)} ), 6.0 );
+      // Where the two nets cross, no brighter than one line (twice it sparkled past the bloom's threshold at noon).
+      float lines = min( pow( saturate( 1.0 - abs( a ) * ${n(SEA_BED.sharp)} ), 6.0 ) + pow( saturate( 1.0 - abs( b ) * ${n(SEA_BED.sharp)} ), 6.0 ), 1.0 );
       // Seen through less water the more of it there is, and blurred away as a pixel outgrows the lines.
       float through = exp( - seaDepth * ${n(1 / SEA_BED.clear)} ) * smoothstep( 0.0, 0.04, seaDepth ) * ( 1.0 - smoothstep( 0.02, 0.06, seaPx ) );
       seaBody *= 1.0 + through * ( ${n(SEA_BED.gain)} * lines - ${n(SEA_BED.shade)} );
@@ -1104,7 +1115,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
 #endif
   diffuseColor.rgb = mix( seaBody, vec3( 0.82, 0.86, 0.86 ), seaFoamAmt );`,
       )
-      .replace('#include <clearcoat_normal_fragment_begin>', '#ifdef USE_NORMALMAP\n#undef texture2D\n#define texture2D texture\n#endif\n#include <clearcoat_normal_fragment_begin>')
+      .replace('#include <clearcoat_normal_fragment_begin>', '#if defined( USE_NORMALMAP ) && defined( SEA_NEAR )\n#undef texture2D\n#define texture2D texture\n#endif\n#include <clearcoat_normal_fragment_begin>')
       .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= 1.0 + ${n(FOAM_SKY_LIFT)} * seaFoamAmt;\n#include <aomap_fragment>`)
       .replace(
         '#include <normal_fragment_begin>',
@@ -1120,10 +1131,12 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   vec2 seaNormalScaleAB = seaNormalScale * ${n(RIPPLE_AB_GAIN)} * seaKeptAB;
 #define vNormalMapUv seaRippleUv
 #define normalScale seaNormalScaleAB
+#ifdef SEA_NEAR
 // The environment's two ripple samples (twoLayerRipples, the next step) read through seaTile too; three's texture2D
 // (WebGL 2's texture) is back for what follows.
 #undef texture2D
 #define texture2D( map, uv ) seaTile( uv )
+#endif
 #endif`,
       )
       .replace(
@@ -1159,6 +1172,15 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
       );
   };
   mat.customProgramCacheKey = () => `${key()}-waves`;
+  // The near detail is compiled into its own program, High's (uSeaNear): switching tier switches program.
+  mat.onBeforeRender = () => {
+    const near = u.uSeaNear.value > 0.5;
+    const defines = (mat.defines ??= {});
+    if (near === 'SEA_NEAR' in defines) return;
+    if (near) defines.SEA_NEAR = '';
+    else delete defines.SEA_NEAR;
+    mat.needsUpdate = true;
+  };
 }
 
 /**
