@@ -337,3 +337,23 @@ test("a full-width line of dialogue stays clear of the keys in a short, narrow w
   expect(line.right).toBeLessThanOrEqual(keys.left);
   expect(errors).toEqual([]);
 });
+
+for (const [w, h] of [
+  [1600, 900],
+  [800, 600],
+  [800, 500],
+  [700, 600],
+] as const) {
+  test(`the drive panel stands clear of the keys line at ${w}x${h}`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    const errors = await boot(page);
+    await newGame(page);
+    await page.evaluate(() => (window as Api).__gta7.spawnVehicle('sedan', true));
+    await expect(page.locator('.drive-panel')).toBeVisible();
+    await page.waitForTimeout(600);
+    const [drive, keys] = await Promise.all(['.drive-panel', '.quick-controls'].map((s) => page.locator(s).evaluate((e) => e.getBoundingClientRect().toJSON())));
+    expect(keys.height).toBeGreaterThan(0);
+    expect(drive.bottom).toBeLessThanOrEqual(keys.top);
+    expect(errors).toEqual([]);
+  });
+}

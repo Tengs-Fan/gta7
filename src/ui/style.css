@@ -2094,7 +2094,8 @@ body {
 .drive-panel {
   position: absolute;
   right: 26px;
-  bottom: 74px;
+  /* Above the keys line: two rows of keys on their backing reach 82 px up. */
+  bottom: 90px;
   width: 174px;
   padding: 12px 15px;
   background: linear-gradient(135deg, rgba(14, 23, 27, 0.84), rgba(14, 23, 27, 0.65));
@@ -2200,7 +2201,7 @@ body {
 }
 
 .hud.in-vehicle .zone {
-  bottom: 220px;
+  bottom: 236px;
   max-width: 240px;
   font-size: 23px;
 }
@@ -2237,9 +2238,9 @@ body {
   .title-input-note { display: none; }
   .navigation { bottom: 190px; }
   .radar { width: 150px; height: 150px; }
-  .drive-panel { bottom: 72px; }
+  .drive-panel { bottom: 90px; }
   .drive-speed strong { font-size: 42px; }
-  .hud.in-vehicle .zone { bottom: 202px; }
+  .hud.in-vehicle .zone { bottom: 220px; }
   .runs-panel h2 { font-size: 35px; }
   .runs-panel .runs-intro { font-size: 16px; margin-bottom: 12px; }
   .course-menu button[data-description] { padding-top: 6px; padding-bottom: 7px; font-size: 22px; }
@@ -2262,9 +2263,10 @@ body {
   .navigation.race .nav-copy b { font-size: 21px; }
   .help { max-width: min(330px, 100%); }
   .district b { font-size: 17px; }
-  .drive-panel { width: 150px; }
+  /* At 190 px wide the keys take three rows, 104 px up. */
+  .drive-panel { width: 150px; bottom: 112px; }
   .quick-controls { max-width: 190px; font-size: 13px; gap: 4px 9px; }
-  .hud.in-vehicle .zone { max-width: 185px; font-size: 21px; }
+  .hud.in-vehicle .zone { bottom: 242px; max-width: 185px; font-size: 21px; }
 }
 
 @media (max-width: 767.98px) {
@@ -2295,12 +2297,12 @@ body {
   .nav-detail { font-size: 12px; }
   .nav-arrow { width: 19px; height: 19px; flex-basis: 19px; }
   .subtitle { bottom: 254px; font-size: 20px; }
-  .drive-panel { right: 18px; width: 135px; bottom: 81px; padding: 9px 11px; }
+  .drive-panel { right: 18px; width: 135px; bottom: 134px; padding: 9px 11px; }
   .drive-speed strong { font-size: 36px; }
   .drive-speed { gap: 6px; }
   .drive-condition { letter-spacing: 0; font-size: 12px; }
   .quick-controls { right: 18px; bottom: 26px; max-width: 152px; }
-  .hud.in-vehicle .zone { right: 18px; bottom: 204px; max-width: 160px; font-size: 19px; }
+  .hud.in-vehicle .zone { right: 18px; bottom: 257px; max-width: 160px; font-size: 19px; }
   .objective { font-size: 18px; padding: 5px 10px; }
   .objective.next { font-size: 16px; }
   .keys { grid-template-columns: 1fr; }
@@ -2321,10 +2323,10 @@ body {
   .radar { width: 126px; height: 126px; }
   .navigation { bottom: 168px; }
   .quick-controls { font-size: 13px; max-width: 220px; bottom: 14px; gap: 3px 8px; }
-  .drive-panel { bottom: 69px; }
+  .drive-panel { bottom: 76px; }
   .drive-speed strong { font-size: 32px; }
   .drive-condition { margin-top: 3px; }
-  .hud.in-vehicle .zone { bottom: 184px; }
+  .hud.in-vehicle .zone { bottom: 191px; }
   .help { font-size: 15px; }
   /* The offer card, compact enough to end above the radar (126 px from 26 px up) in a 400 px window. */
   .hud-left { top: 58px; }
