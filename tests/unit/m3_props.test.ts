@@ -961,6 +961,17 @@ describe('street planters: a box with a rim in two tones, and leaf shrubs in it'
     expect(shown()).toBeGreaterThan(bare);
     props.cull(at.x + 5000, at.z, Infinity, Infinity);
     expect(shown()).toBe(0);
+    // A new game puts the props back and bounds the batches again with none of the shrubs picked: they still hold them all,
+    // or the batch is culled with the planters in front of the camera.
+    props.restoreAll();
+    for (const s of city.planters) expect(hosts.some((h) => h.boundingSphere!.containsPoint(new THREE.Vector3(s.x, s.y, s.z)))).toBe(true);
+    props.cull(at.x, at.z, Infinity, Infinity);
+    for (const [i, h] of hosts.entries()) {
+      for (let k = own[i]!; k < h.count; k++) {
+        h.getMatrixAt(k, m);
+        expect(h.boundingSphere!.containsPoint(new THREE.Vector3().setFromMatrixPosition(m))).toBe(true);
+      }
+    }
   });
 
   it('the hosts with a far model draw it on High past the distance level, and the full crowns below High: the shrubs ride along', () => {

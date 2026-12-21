@@ -959,6 +959,9 @@ export class PropsView {
       mesh.setMatrixAt(own + k, e.m);
       mesh.setColorAt(own + k, e.c);
     });
+    const bounds = new THREE.Sphere().setFromPoints(shrubs.map((e) => new THREE.Vector3().setFromMatrixPosition(e.m)));
+    bounds.radius += PLANTER_SHRUB.along;
+    mesh.userData.planterBounds = bounds;
     this.planterHosts.push({ mesh, own, shrubs });
   }
 
@@ -1130,6 +1133,9 @@ export class PropsView {
     for (const mesh of meshes) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
+      // The planter shrubs it draws are only those near the camera (pickPlanters): its bounds hold all of them.
+      const shrubs = mesh.userData.planterBounds as THREE.Sphere | undefined;
+      if (shrubs) mesh.boundingSphere!.union(shrubs);
     }
   }
 
