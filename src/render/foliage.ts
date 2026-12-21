@@ -51,13 +51,13 @@ export function leafMargin(y: number): number {
 }
 
 /** Leaf cards per canopy (each a spray of the atlas, drawn from both sides). */
-export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 220, bush: 104 };
+export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 150, bush: 76 };
 /**
  * The cards a canopy keeps when its batch is far from the camera (PropsView's distance level): the first of the list,
  * which mixes rim and body cards. Past 60 m a card is a few pixels, and the coverage boost (FOLIAGE_COVERAGE) keeps
  * the crown as full as the near one: High's alone, which has the boost, draws this model.
  */
-export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 152, bush: 72 };
+export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 104, bush: 52 };
 
 /** The atlas: three open sprays (tiles 0-2) and a dense round clump (tile 3) in a 2x2 grid; [u0, v0, u1, v1] with v up. */
 const PAD = 0.004;
@@ -126,7 +126,9 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
   // the radius rather than along it), so a crown's outline seen from any side breaks into sprays of leaves.
   const volume = clusters.map(({ scale }) => scale[0] * scale[1] * scale[2]);
   const total = volume.reduce((a, b) => a + b, 0);
-  const half = kind === 'tree' ? [0.28, 0.41] : [0.17, 0.26];
+  // A card's half side: large enough that the cards cover a crown thickly (half their area again over 140 and 72 cards
+  // of 0.28-0.41 and 0.17-0.26 m) within the triangle budget of a tree drawn hundreds of times a street.
+  const half = kind === 'tree' ? [0.33, 0.47] : [0.2, 0.29];
   // The crown's height, for its shading: a crown is darker underneath, where the leaves above shade it.
   const bottom = Math.min(...clusters.map(({ at, scale }) => at[1] - scale[1]));
   const top = Math.max(...clusters.map(({ at, scale }) => at[1] + scale[1]));

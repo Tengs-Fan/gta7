@@ -5,10 +5,10 @@ import * as THREE from 'three';
 import { rayAabb3 } from '../core/collision';
 import { clamp, damp, dampAngle, smoothstep, wrapAngle, type V3 } from '../core/math';
 import type { Vehicle } from '../sim/entities';
-import { isGun, WEAPONS, type WeaponId } from '../sim/specs';
+import { isGun, weaponKindOf, WEAPONS, type WeaponId } from '../sim/specs';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { blocksCamera, makeRayHit, type StaticCollider } from '../world/colliders';
-import { CURB_H, WATER_Y } from '../world/constants';
+import { CURB_H, GRAVITY, WATER_Y } from '../world/constants';
 import { CAR_GAP, CAR_LENGTH, trainAt } from '../world/monorail';
 import type { StaticWorld } from '../world/staticWorld';
 import { riseTop } from '../world/terrain';
@@ -147,12 +147,11 @@ const LENS = 0.5;
 /**
  * The on-foot boom runs from his shoulder (FOOT_SHOULDER out from his head, at its height) back along the view, so the
  * crosshair ray passes over that shoulder however short the boom is. Whatever comes between (a wall, a car, a trunk,
- * raised ground) shortens it along that line, toward the shoulder, and nothing else changes: the view keeps the
- * player's pitch and yaw, and the camera slides along a wall as the view turns rather than rising over him. With his
- * back right against a wall the boom is as long as the room behind him (0.34 m from his centre 0.36 m off it) and he
- * dissolves at the lens (crowd.ts LENS_FADE_GONE .. LENS_FADE_FULL) as anyone that near it does; from 0.9 m of boom
- * he is whole. (The camera used to rise over him instead and look down on the top of his head: with his back to a
- * shop front, a doorway or an awning's wall the view flipped to a plan of his head 47 degrees under the look.)
+ * raised ground) shortens it along that line, toward the shoulder, and the view keeps the player's pitch and yaw: the
+ * camera slides along a wall as the view turns. With a gun or a throwable out that is all: with his back right against a
+ * wall the boom is as long as the room behind him (0.34 m from his centre 0.36 m off it) and he dissolves at the lens
+ * (crowd.ts LENS_FADE_GONE .. LENS_FADE_FULL) as anyone that near it does; from 0.8 m of boom he is whole. With nothing
+ * in hand that has a reticle the camera goes up over him where the boom is that short (see PERCH_RISE).
  *
  * The boom's root stops SIDE_CLEAR (m) short of a wall beside him on the shoulder's side, as far in as his head: the
  * near plane reaches 0.31 m to either side on the foot lens, so the camera may never stand nearer a wall beside it.
@@ -179,6 +178,8 @@ const VEHICLE_PAD = 0.16;
 const BOOM_LEAD = 0.35;
 const BOOM_LEAD_MAX = 0.6;
 const BOOM_LEAD_MOVE = 0.3;
+/** Falling, the moments on that the boom is led to, evenly spaced down to the landing. */
+const FALL_STEPS = 4;
 const BOOM_IN = 12;
 const BOOM_OUT = 4;
 /**
@@ -198,6 +199,39 @@ const ENTRY_TIME = 0.5;
  */
 const FLOOR_EASE = 12;
 const FLOOR_LEAD = 0.25;
+/** On foot on land the floor has no spring: it rises with the ground at once and falls no faster than this (m/s). */
+const FLOOR_FALL = 9;
+/**
+ * With little room behind him (his back to a wall, in a corner) the boom leaves the camera at his shoulder, his head at
+ * the lens: dissolved, or out of the frame. So as the boom shortens from PERCH_FAR to PERCH_NEAR (m) the camera goes
+ * over to a perch PERCH_RISE above his head and PERCH_BACK behind it, the view tilted down to PERCH_PITCH (rad) and the
+ * lens opened by PERCH_FOV (degrees): head and shoulders in the frame, and the
+ * middle of his head 0.97 m deep, so none of him is within the lens fade (LENS_FADE_FULL).
+ * (Main looked down on him at up to 0.81.) It eases at PERCH_EASE (rad/s, a critically damped spring).
+ *
+ * As the player looks up, the view goes back to the look from PERCH_LOOK to PERCH_LOOK_GONE (rad) with the camera still
+ * over him, so his head drops out of the bottom of the frame before it is near enough to dissolve; a camera that came
+ * down with the look showed him dithered from 0.3 rad up for as long as it was held. The camera itself goes back to the
+ * boom only from PERCH_LET_GO to PERCH_GONE: that far up the ground shortens the boom in the open too. Only with nothing in hand that has a reticle: with a
+ * gun or a throwable out the view is the look's, as the shot goes where the reticle is.
+ */
+const PERCH_NEAR = 0.9;
+const PERCH_FAR = 1.5;
+const PERCH_RISE = 1.05;
+const PERCH_BACK = 0.3;
+const PERCH_PITCH = 0.81;
+const PERCH_FOV = 22;
+const PERCH_EASE = 10;
+const PERCH_LOOK = -0.15;
+const PERCH_LOOK_GONE = 0.9;
+const PERCH_LET_GO = 0.7;
+const PERCH_GONE = 1.2;
+/**
+ * The lens's near plane (m), and what it comes in to on the perch: looking down beside the wall at his back with the
+ * view turned, a 0.3 m near plane reaches into it.
+ */
+const NEAR = 0.3;
+const PERCH_NEAR_PLANE = 0.06;
 /** A move of the player (or his vehicle) of more than this (m) in a frame, beyond his pace, is a cut: see update(). */
 const TELEPORT = 8;
 /** The look's pitch limits (rad, + up). */
@@ -594,6 +628,14 @@ export class CameraController {
   private boom = 1;
   private footLift = 0;
   private footTilt = 0;
+  /** How far (0..1) the camera has risen over a short boom (see PERCH_RISE), and its spring's velocity. */
+  private perch = 0;
+  private perchVel = 0;
+  /** How far the perch moved the camera over the ground from its boom (m), for rayFor. */
+  private readonly perchShift = { x: 0, z: 0 };
+  /** Where the camera stood and looked on the perch as he died, for the death camera to glide from. */
+  private readonly perchHeld = new THREE.Vector3();
+  private readonly perchHeldDir = new THREE.Vector3();
   private floorY = -Infinity;
   private floorVel = 0;
   /** The sea whose drawn waves the camera stays above and follows a swimmer or a boat on (bindSea). */
@@ -658,7 +700,7 @@ export class CameraController {
   private swayPitch = 0;
 
   constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(68, aspect, 0.3, 2400);
+    this.camera = new THREE.PerspectiveCamera(68, aspect, NEAR, 2400);
     this.camera.position.set(0, 80, 200);
   }
 
@@ -802,7 +844,7 @@ export class CameraController {
     const view = this.pitch + this.footTilt;
     const cv = Math.cos(view);
     return {
-      origin: { x: lx + (px - lx) * k, y: Math.max(t.y + (py - t.y) * k + this.footLift, this.floorY), z: lz + (pz - lz) * k },
+      origin: { x: lx + (px - lx) * k + this.perchShift.x, y: Math.max(t.y + (py - t.y) * k + this.footLift, this.floorY), z: lz + (pz - lz) * k + this.perchShift.z },
       dir: { x: Math.sin(this.yaw) * cv, y: Math.sin(view), z: Math.cos(this.yaw) * cv },
     };
   }
@@ -839,6 +881,12 @@ export class CameraController {
     this.footView = false;
     this.footLift = 0;
     this.footTilt = 0;
+    this.perchShift.x = this.perchShift.z = 0;
+    // (The near plane comes in only over a short boom on foot: see perchOverShortBoom.)
+    if (this.camera.near !== NEAR) {
+      this.camera.near = NEAR;
+      this.camera.updateProjectionMatrix();
+    }
     if (this.mode === 'title') {
       this.updateTitle(dt);
       return;
@@ -897,6 +945,10 @@ export class CameraController {
     let lookOver = false;
     this.rumbleAmt = 0;
     if (me.down && me.deathKind === 'wasted') {
+      if (this.deathT === 0 && this.perch > 0) {
+        this.perchHeld.copy(cam.position);
+        cam.getWorldDirection(this.perchHeldDir);
+      }
       this.deathT += dt;
       const tx = p.pos.x;
       const tz = p.pos.z;
@@ -1082,7 +1134,7 @@ export class CameraController {
       d.divideScalar(len);
       if (onFoot) {
         this.onLand = !lookOver;
-        reach = this.footReach(sim, lookFrom, d, len, me.character.vel, dt, fresh);
+        reach = this.footReach(sim, lookFrom, d, len, me.character, dt, fresh);
         this.huggingNow.clear();
         const stop = trunkStop(sim, lookFrom, d, len, this.hugging, this.stillFor < HUG_HOLD, this.heldBy, this.huggingNow);
         const cur = Math.min(this.trunkReach, len);
@@ -1134,8 +1186,8 @@ export class CameraController {
     const mz = this.desired.z - cam.position.z;
     const moved = Math.hypot(mx, mz);
     let floor = ground;
-    // (On foot on land footStop keeps the camera's point above the floor along its boom, so the floor is only the
-    // ground: rising ahead of a camera that would not pass over it, it lifted the camera 0.9 m off its boom in a frame
+    // (On foot on land the floor is only the ground, with no look-ahead: footStop keeps the boom's end above it, save
+    // where the line dips through raised ground and comes out again, where the camera rides on top. Rising ahead of a camera that would not pass over it, it lifted the camera 0.9 m off its boom in a frame
     // beside a ramp's back face, and sinking slowly behind him as he dropped off a ramp's lip it held the camera 2 m
     // over its boom until the boom cut in.)
     if (moved <= 3 && dt > 0 && Number.isFinite(this.floorY) && !(onFoot && !lookOver)) {
@@ -1145,9 +1197,19 @@ export class CameraController {
       this.floorVel = this.eased.x < ground ? 0 : this.eased.v;
     } else {
       this.floorVel = 0;
+      // (Off a ramp's lip the ground under a camera that rode its top is gone in one step: 0.7 m down in a frame at 30 Hz.)
+      if (onFoot && moved <= 3 && dt > 0 && Number.isFinite(this.floorY)) floor = Math.max(ground, this.floorY - FLOOR_FALL * dt);
     }
     if (this.desired.y < floor) this.desired.y = floor;
     this.floorY = floor;
+    let perched = 0;
+    if (onFoot && !lookOver) perched = this.perchOverShortBoom(sim, reach, aiming, fresh, dt);
+    else if (!v && this.perch > 0) perched = this.leavePerch(dt);
+    else this.perch = this.perchVel = 0;
+    if (perched > 0) {
+      cam.near = NEAR + (PERCH_NEAR_PLANE - NEAR) * perched;
+      cam.updateProjectionMatrix();
+    }
     // Out of a vehicle: from the chase camera round it to the boom (see ENTRY_TIME).
     if (!v && this.leftCar) {
       if (this.leftCar.removed || this.entryT >= ENTRY_TIME || !this.footView) this.leftCar = null;
@@ -1170,8 +1232,9 @@ export class CameraController {
 
     cam.position.copy(this.desired);
     this.fov = damp(this.fov, fovTarget, 6, dt);
-    if (Math.abs(cam.fov - this.fov) > 0.01) {
-      cam.fov = this.fov;
+    const lens = this.fov + PERCH_FOV * perched;
+    if (Math.abs(cam.fov - lens) > 0.01) {
+      cam.fov = lens;
       cam.updateProjectionMatrix();
     }
     // The chase camera's lean (see CHASE_ROLL): its up vector tips towards the view's right, (-dir.z, 0, dir.x).
@@ -1187,6 +1250,61 @@ export class CameraController {
     else cam.up.set(0, 1, 0);
     cam.lookAt(cam.position.x + this.dir.x, cam.position.y + this.dir.y, cam.position.z + this.dir.z);
     this.subject.copy(this.footView ? this.head : this.target);
+  }
+
+  /**
+   * Takes the camera from a boom left `reach` m long to the perch over him (see PERCH_RISE), and returns how far over it
+   * is (0..1).
+   */
+  private perchOverShortBoom(sim: ViewState, reach: number, aiming: boolean, fresh: boolean, dt: number): number {
+    const p = this.me(sim).character;
+    const reticle = weaponKindOf(p.inventory.current) !== 'melee';
+    const want = reticle || aiming || p.state !== 'normal' ? 0 : 1 - smoothstep(PERCH_NEAR, PERCH_FAR, reach);
+    if (fresh) {
+      this.perch = want;
+      this.perchVel = 0;
+    } else if (dt > 0) {
+      spring(this.perch, this.perchVel, want, PERCH_EASE, dt, this.eased);
+      this.perch = this.eased.x;
+      this.perchVel = this.eased.v;
+    }
+    const k = this.perch * (1 - smoothstep(PERCH_LET_GO, PERCH_GONE, this.pitch));
+    if (!(k > 1e-4)) return 0;
+    // The perch: over his head, a little behind it (less where something is nearer behind him than that), and no higher
+    // than an awning or a ceiling lets it.
+    const head = this.target;
+    const bx = -Math.sin(this.yaw);
+    const bz = -Math.cos(this.yaw);
+    let back = PERCH_BACK;
+    if (sim.world.grid.raycast(head.x, head.y, head.z, bx, 0, bz, back + 0.1, hit, blocksCamera)) back = Math.max(0, hit.t - 0.1);
+    const at = this.leadFrom.set(head.x + bx * back, head.y, head.z + bz * back);
+    at.y += this.headroom(sim.world, at, PERCH_RISE);
+    const lift = (at.y - this.desired.y) * k;
+    this.perchShift.x = (at.x - this.desired.x) * k;
+    this.perchShift.z = (at.z - this.desired.z) * k;
+    this.desired.x += this.perchShift.x;
+    this.desired.z += this.perchShift.z;
+    this.desired.y += lift;
+    this.footLift += lift;
+    const down = k * (1 - smoothstep(PERCH_LOOK, PERCH_LOOK_GONE, this.pitch));
+    const view = this.pitch + Math.min(0, -PERCH_PITCH - this.pitch) * down;
+    const cv = Math.cos(view);
+    this.dir.set(Math.sin(this.yaw) * cv, Math.sin(view), Math.cos(this.yaw) * cv);
+    this.footTilt = view - this.pitch;
+    return k;
+  }
+
+  /**
+   * He died on the perch: the death camera, against the wall he had his back to, stands a metre under it, looks 30
+   * degrees flatter and has a 22 degrees narrower lens, so it glides there rather than cutting.
+   */
+  private leavePerch(dt: number): number {
+    spring(this.perch, this.perchVel, 0, PERCH_EASE, dt, this.eased);
+    this.perch = this.eased.x > 1e-4 ? this.eased.x : 0;
+    this.perchVel = this.perch > 0 ? this.eased.v : 0;
+    this.desired.lerp(this.perchHeld, this.perch);
+    this.dir.lerp(this.perchHeldDir, this.perch).normalize();
+    return this.perch;
   }
 
   /**
@@ -1584,7 +1702,7 @@ export class CameraController {
     if (across < 1e-3) return 1;
     const sgn = shoulder < 0 ? -1 : 1;
     const side = { x: -Math.cos(yaw) * sgn, y: 0, z: Math.sin(yaw) * sgn };
-    const edge = this.camera.near * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * NEAR_GROW;
+    const edge = NEAR * Math.tan(THREE.MathUtils.degToRad(this.fov) / 2) * NEAR_GROW;
     let wall = across + SIDE_CLEAR;
     for (const dy of [-edge, 0, edge]) {
       const from = { x: head.x, y: head.y + dy, z: head.z };
@@ -1674,9 +1792,11 @@ export class CameraController {
    * nothing.
    */
   private nearClear(sim: ViewState, from: V3, d: V3, r: number, view?: V3): boolean {
+    const n = NEAR;
     const cam = this.camera;
-    const n = cam.near;
-    const hy = n * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * NEAR_GROW;
+    // (this.fov, without the perch's opening, which comes with a nearer near plane: with it the rectangle met the wall
+    // and the boom fell from 0.6 m to none in a frame.)
+    const hy = n * Math.tan(THREE.MathUtils.degToRad(this.fov) / 2) * NEAR_GROW;
     const hx = hy * cam.aspect;
     // The view f (-d), its right (-f.z, 0, f.x) and up (right x f).
     const fx = view ? view.x : -d.x;
@@ -1706,10 +1826,11 @@ export class CameraController {
 
   /**
    * The on-foot boom's reach (m) this frame from `from` along the unit vector `d` (`len` long in full) for him moving at
-   * `vel`: never longer than footStop allows now, easing in toward where it will stop BOOM_LEAD s on and back out once
+   * `who.vel`: never longer than footStop allows now, easing in toward where it will stop BOOM_LEAD s on and back out once
    * there is room (see BOOM_IN). A `fresh` boom (after a reset, a scope, a car) starts where it stops.
    */
-  private footReach(sim: ViewState, from: V3, d: V3, len: number, vel: V3, dt: number, fresh: boolean): number {
+  private footReach(sim: ViewState, from: V3, d: V3, len: number, who: { pos: V3; vel: V3 }, dt: number, fresh: boolean): number {
+    const vel = who.vel;
     const hard = this.footStop(sim, from, d, len, undefined, false);
     this.boomHeld = hard < len - 1e-3;
     let soft = this.onLand ? Math.min(hard, this.footStop(sim, from, d, hard)) : hard;
@@ -1719,17 +1840,33 @@ export class CameraController {
       // The boom a moment on: its root carried with him (as far as nothing stops him) and out over his shoulder as far
       // as it is going (past a building's corner with the wall at his right hand, the root easing back out swung the
       // boom into the corner behind him and cut it 1.9 m in a frame), turned with the view.
-      let go = speed * BOOM_LEAD_MOVE;
-      if (go > 0.01 && sim.world.grid.raycast(from.x, from.y, from.z, vel.x / speed, 0, vel.z / speed, go + SIDE_CLEAR, hit, blocksCamera)) go = Math.max(0, hit.t - SIDE_CLEAR);
-      const k = speed > 0 ? go / speed : 0;
+      // Falling on land, the moments on are the way down to where he lands, the root carried to the ground or sea there
+      // and no lower: off a ramp's lip the stop steps from the full boom to the ramp's face in one frame as he drops,
+      // so the boom is led to the nearest stop on the way down (led below the ground, which stops no boom, it was not).
+      let ahead = BOOM_LEAD_MOVE;
+      let drop = 0;
+      let steps = 1;
+      if (this.onLand && vel.y < 0) {
+        const under = sim.world.groundHeight(who.pos.x + vel.x * BOOM_LEAD, who.pos.z + vel.z * BOOM_LEAD);
+        drop = Math.max(0, who.pos.y - Math.max(under, WATER_Y));
+        ahead = (vel.y + Math.sqrt(vel.y * vel.y + 2 * GRAVITY * drop)) / GRAVITY;
+        steps = FALL_STEPS;
+      }
       const ca = Math.cos(turn);
       const sa = Math.sin(turn);
       // `d` turned by `turn` as yaw turns: x' = x cos a + z sin a, z' = z cos a - x sin a; the root on the view's right then.
       const t = this.target;
       const out = this.shoulder * Math.max(this.pivotK, this.pivotTo);
-      const lf = this.leadFrom.set(t.x - Math.cos(this.yaw + turn) * out + vel.x * k, from.y + vel.y * BOOM_LEAD, t.z + Math.sin(this.yaw + turn) * out + vel.z * k);
       const ld = this.leadDir.set(d.x * ca + d.z * sa, d.y, d.z * ca - d.x * sa);
-      soft = Math.min(soft, this.footStop(sim, lf, ld, len));
+      for (let i = 1; i <= steps; i++) {
+        const at = (ahead * i) / steps;
+        let go = speed * at;
+        if (go > 0.01 && sim.world.grid.raycast(from.x, from.y, from.z, vel.x / speed, 0, vel.z / speed, go + SIDE_CLEAR, hit, blocksCamera)) go = Math.max(0, hit.t - SIDE_CLEAR);
+        const k = speed > 0 ? go / speed : 0;
+        const rise = this.onLand && vel.y < 0 ? Math.max(-drop, vel.y * at - (GRAVITY * at * at) / 2) : vel.y * BOOM_LEAD;
+        const lf = this.leadFrom.set(t.x - Math.cos(this.yaw + turn) * out + vel.x * k, from.y + rise, t.z + Math.sin(this.yaw + turn) * out + vel.z * k);
+        soft = Math.min(soft, this.footStop(sim, lf, ld, len));
+      }
     }
     let r: number;
     if (fresh || !Number.isFinite(this.reachNow)) {
@@ -1853,6 +1990,7 @@ export class CameraController {
     this.lastPitch = this.pitch;
     this.stillFor = Infinity;
     this.floorY = -Infinity;
+    this.perch = this.perchVel = 0;
     this.reachNow = Infinity;
     this.reachVel = 0;
     this.entryT = Infinity;

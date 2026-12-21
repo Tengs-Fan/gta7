@@ -7,7 +7,7 @@
 //
 // Every snippet reads `base` (the part's colour as the instance and its vertex colours make it), `p` (the point on
 // the part), `front` and `behind` (0..1, which side of the part it is on), vTrim and vStyle, and writes `col`.
-import type { CharacterPartName } from './characterGeometry';
+import { HAIRLINE, type CharacterPartName } from './characterGeometry';
 
 /** The common declarations: a filled shape from a signed distance, a line about a distance, a box's signed distance. */
 const HELPERS = /* glsl */ `
@@ -29,6 +29,9 @@ float pxBox( vec2 p, vec2 c, vec2 h ) {
 vec3 pxSeam( vec3 b ) {
   return dot( b, vec3( 0.3, 0.59, 0.11 ) ) < 0.05 ? b * 1.9 + 0.022 : b * 0.62;
 }
+float pxAtan( float y, float x ) {
+  return atan( y, x + step( abs( x ) + abs( y ), 1e-6 ) );
+}
 float pxSegment( vec2 p, vec2 a, vec2 b ) {
   vec2 pa = p - a;
   vec2 ba = b - a;
@@ -44,9 +47,6 @@ float pxSegment( vec2 p, vec2 a, vec2 b ) {
  */
 const TOP = /* glsl */ `
 float top = vStyle.x;
-// A restrained woven breakup keeps clothing from reading as flat plastic while staying stable at crowd distance.
-float weave = 0.5 + 0.5 * sin( p.x * 170.0 + p.y * 91.0 ) * sin( p.z * 145.0 - p.y * 73.0 );
-col *= mix( 0.965, 1.035, weave );
 float neck = length( vec2( p.x, p.z * 1.2 ) );
 float crew = pxFill( neck - 0.097 ) * step( 0.6, p.y );
 if ( top < 0.5 ) {
@@ -74,6 +74,16 @@ if ( top < 0.5 ) {
   float epaulette = pxFill( abs( p.z ) - 0.021 ) * step( 0.085, abs( p.x ) ) * step( 0.55, p.y );
   col = mix( col, base * 0.7, epaulette * worn );
   col = mix( col, base * 0.66, pxLine( p.y - 0.535 + 0.25 * p.x * p.x, 0.0018 ) * behind );
+} else if ( top > 4.5 ) {
+  // A hoodie: the neck plain (its hood lies down behind: a part), two drawstrings, a pocket across the belly and a
+  // ribbed band at the hem.
+  col = mix( col, base * 0.8, crew * ( 1.0 - behind ) );
+  float strings = min( pxSegment( p.xy, vec2( 0.026, 0.615 ), vec2( 0.03, 0.5 ) ), pxSegment( p.xy, vec2( -0.026, 0.615 ), vec2( -0.03, 0.51 ) ) );
+  col = mix( col, mix( base, vec3( 0.85, 0.84, 0.8 ), 0.55 ), pxLine( strings, 0.0028 ) * front );
+  float kanga = max( pxBox( p.xy, vec2( 0.0, 0.17 ), vec2( 0.115, 0.07 ) ), abs( p.x ) - 0.115 + ( p.y - 0.1 ) * 0.35 );
+  col = mix( col, base * 0.62, pxLine( kanga, 0.0018 ) * front );
+  col = mix( col, base * 0.82, pxFill( p.y - 0.07 ) );
+  col = mix( col, base * 0.6, pxLine( p.y - 0.07, 0.0014 ) );
 } else {
   float w = mix( 0.008, 0.08, clamp( ( p.y - 0.37 ) / 0.27, 0.0, 1.0 ) );
   float open = abs( p.x ) - w;
@@ -82,6 +92,14 @@ if ( top < 0.5 ) {
   col = mix( col, base * 1.14 + 0.015, pxFill( open - 0.03 ) * front * step( 0.45, p.y ) );
   col = mix( col, base * 0.5, pxLine( open - 0.03, 0.0016 ) * front * step( 0.45, p.y ) * step( 0.0, open ) );
   col = mix( col, inner, pxFill( open ) * front * upper );
+  // A suit's tie (vStyle.z: which, from TIES), knotted at the collar and down to its point over the top button.
+  if ( vStyle.z > 0.5 ) {
+    vec3 tie = vStyle.z < 1.5 ? vec3( 0.32, 0.03, 0.04 ) : vStyle.z < 2.5 ? vec3( 0.03, 0.06, 0.2 ) : vStyle.z < 3.5 ? vec3( 0.13, 0.13, 0.14 ) : vec3( 0.24, 0.17, 0.05 );
+    float tw = mix( 0.02, 0.011, clamp( ( p.y - 0.42 ) / 0.2, 0.0, 1.0 ) );
+    float tieD = max( abs( p.x ) - tw, 0.405 - p.y + abs( p.x ) * 0.9 );
+    col = mix( col, tie, pxFill( tieD ) * front * step( p.y, 0.632 ) );
+    col = mix( col, tie * 0.6, pxLine( p.y - 0.6, 0.0012 ) * step( abs( p.x ), 0.012 ) * front );
+  }
   col = mix( col, base * 0.45, pxLine( open, 0.0022 ) * front * upper );
   if ( vStyle.y > 0.5 ) {
     col = mix( col, vec3( 0.6, 0.6, 0.58 ), pxLine( p.x, 0.0024 ) * front * ( 1.0 - upper ) );
@@ -94,6 +112,16 @@ if ( top < 0.5 ) {
   col = mix( col, pxSeam( base ), pxLine( p.y - 0.47, 0.0022 ) * behind );
   col = mix( col, pxSeam( base ), pxLine( p.x, 0.002 ) * behind * step( p.y, 0.47 ) );
   col = mix( col, pxSeam( base ), pxLine( abs( p.x ) - 0.105 + 0.15 * ( 0.47 - p.y ), 0.0018 ) * behind * step( p.y, 0.47 ) * step( 0.12, p.y ) );
+}
+// What is carried (vStyle.w): a backpack's straps over both shoulders and down the chest, or a bag's strap across the
+// body from the right shoulder to the left hip.
+vec3 strap = vec3( 0.05, 0.045, 0.04 );
+if ( vStyle.w > 0.5 && vStyle.w < 1.5 ) {
+  float s = abs( abs( p.x ) - 0.1 + ( 0.62 - p.y ) * 0.08 );
+  col = mix( col, strap, pxLine( s, 0.012 ) * step( 0.36, p.y ) * ( 1.0 - behind ) );
+} else if ( vStyle.w > 1.5 ) {
+  float s = pxSegment( p.xy, vec2( -0.13, 0.66 ), vec2( 0.2, 0.08 ) );
+  col = mix( col, strap, pxLine( s, 0.011 ) );
 }`;
 
 /**
@@ -103,10 +131,8 @@ if ( top < 0.5 ) {
  */
 const TROUSERS = /* glsl */ `
 float jeans = vStyle.y;
-float denimGrain = 0.5 + 0.5 * sin( p.x * 155.0 - p.y * 117.0 ) * sin( p.z * 131.0 + p.y * 83.0 );
-col *= mix( 0.96, 1.04, denimGrain );
 vec3 thread = mix( base * 0.6, mix( base, vec3( 0.66, 0.46, 0.22 ), 0.75 ), jeans );
-float band = step( 0.068, p.y ) * step( p.y, 0.095 );
+float band = pxFill( max( 0.068 - p.y, p.y - 0.095 ) );
 float ax = abs( p.x );
 col = mix( col, mix( base * 0.84, vTrim, vStyle.x ), band );
 col = mix( col, base * 0.55, ( pxLine( p.y - 0.068, 0.0012 ) + pxLine( p.y - 0.095, 0.0012 ) ) * ( 1.0 - vStyle.x ) );
@@ -122,29 +148,30 @@ col = mix( col, base * 0.55, pxLine( p.x, 0.0014 ) * front * below );
 float slant = pxSegment( vec2( ax, p.y ), vec2( 0.108, 0.066 ), vec2( 0.162, -0.008 ) );
 col = mix( col, base * 0.5, pxLine( slant, 0.0016 ) * front );
 col = mix( col, thread, pxLine( slant - 0.006, 0.0011 ) * front * jeans );
-float pocket = pxBox( vec2( ax, p.y ), vec2( 0.074, 0.008 ), vec2( 0.04, 0.036 ) );
-pocket = max( pocket, ( p.y + 0.012 ) * 0.6 - ( 0.04 - abs( ax - 0.074 ) ) * 0.45 - 0.004 );
+// A patch pocket each side, its bottom coming to a point (over where the backs of the legs take over from the seat).
+float pocket = pxBox( vec2( ax, p.y ), vec2( 0.078, 0.014 ), vec2( 0.036, 0.028 ) );
+pocket = max( pocket, 0.9 * ( 0.002 - p.y ) - 0.4 * ( 0.036 - abs( ax - 0.078 ) ) );
 col = mix( col, pxSeam( base ), pxLine( pocket, 0.0015 ) * behind * below );
 col = mix( col, thread, pxLine( pocket + 0.005, 0.0011 ) * behind * below * jeans );
-col = mix( col, thread, pxLine( p.y - 0.044 + 0.17 * ( 0.17 - ax ), 0.0011 ) * behind * below * jeans );
+col = mix( col, thread, pxLine( p.y - 0.063 + 0.11 * ( 0.17 - ax ), 0.0011 ) * behind * below * jeans );
 col = mix( col, base * 0.55, pxLine( p.x, 0.0014 ) * behind * below );`;
 
 /** A cap: six panels meeting at a button on the crown, a sweatband and the shade under its bill. */
 const CAP = /* glsl */ `
-float a = atan( p.x, p.z );
+float a = pxAtan( p.x, p.z );
 float r = length( p.xz );
 float seam = ( fract( a * 0.9549297 + 0.5 ) - 0.5 ) * 1.0471976 * r;
 col = mix( col, base * 0.62, pxLine( seam, 0.0014 ) * step( 0.29, p.y ) * step( p.y, 0.356 ) );
-col = mix( col, base * 0.6, step( 0.355, p.y ) );
+col = mix( col, base * 0.6, pxFill( 0.355 - p.y ) );
 col = mix( col, base * 0.55, pxLine( p.y - 0.29, 0.0014 ) * step( p.z, 0.08 ) );
-col = mix( col, base * 0.5, step( p.y, 0.27 ) * step( 0.128, p.z ) );`;
+col = mix( col, base * 0.5, pxFill( max( p.y - 0.27, 0.128 - p.z ) ) );`;
 
 /**
  * Sleeves and arms, by vStyle.x 1 for cloth (bare arms are not painted): a cuff at the wrist; and on an officer
  * (vStyle.z 1) a patch in vTrim on the outside of the upper arm (vStyle.y: which side is out, 1 the left arm).
  */
 const FOREARM = /* glsl */ `
-float cuff = step( p.y, -0.226 ) * vStyle.x;
+float cuff = pxFill( p.y + 0.226 ) * vStyle.x;
 col = mix( col, base * 0.78, cuff );
 col = mix( col, base * 0.55, pxLine( p.y + 0.226, 0.0014 ) * vStyle.x );`;
 const UPPER_ARM = /* glsl */ `
@@ -158,6 +185,19 @@ const SHOE = /* glsl */ `
 col = mix( col, vSecond, vTrimMask );`;
 
 /**
+ * How far a point of the head is over the cropped hair's edge (HAIRLINE, every 22.5 degrees round from the front), and
+ * how far round to the sides and the nape it is, where the hair is cut in a fade: NAPE of the hair's colour is left at
+ * the edge.
+ */
+const EDGE = /* glsl */ `
+const float NAPE = 0.4;
+const float HL[ 9 ] = float[ 9 ]( ${HAIRLINE.map((h) => h.toFixed(3)).join(', ')} );
+float hu = min( abs( pxAtan( p.x, p.z ) ) / 0.3926991, 7.999 );
+int hi = int( hu );
+float over = p.y - mix( HL[ hi ], HL[ hi + 1 ], hu - float( hi ) );
+float nape = smoothstep( 2.6, 4.2, hu );`;
+
+/**
  * The face on the head (vTrim: the hair's colour; vStyle.x the beard: 0 none, 1 stubble, 2 a moustache, 3 a short
  * beard, 4 a goatee; vStyle.y 1 for a woman; vStyle.z how heavy the brows are): shade in the sockets round the eyes,
  * brows arched over them, thinner and higher on a woman, the lips and the line of the mouth, redder on a woman.
@@ -165,6 +205,9 @@ col = mix( col, vSecond, vTrimMask );`;
  */
 const FACE = /* glsl */ `
 float ax = abs( p.x );
+// Under the hairline the hair thins out over a centimetre and a half: short growth, not the edge of a cap.
+${EDGE}
+col = mix( col, vTrim * 0.9, mix( 0.8, NAPE, nape ) * ( 1.0 - smoothstep( -0.002, mix( 0.015, 0.024, nape ), -over ) ) );
 float face = smoothstep( 0.035, 0.07, p.z );
 float she = vStyle.y;
 float socket = length( vec2( ( ax - 0.046 ) / 0.032, ( p.y - 0.183 ) / 0.019 ) );
@@ -177,27 +220,50 @@ col = mix( col, vTrim * 0.85, pxFill( brow ) * face );
 vec3 lip = col * mix( vec3( 0.86, 0.66, 0.62 ), vec3( 0.8, 0.44, 0.44 ), she );
 float upper = length( vec2( p.x / 0.022, ( p.y - 0.0915 ) / 0.0042 ) ) - 1.0;
 col = mix( col, lip, pxFill( upper * 0.005 ) * face );
-float lower = step( p.y, 0.087 ) * step( 0.077, p.y ) * step( ax, 0.03 ) * step( 0.096, p.z );
-col = mix( col, lip, lower );
+float lower = ( length( vec2( p.x / 0.022, ( p.y - 0.082 ) / 0.005 ) ) - 1.0 ) * 0.005;
+col = mix( col, lip, pxFill( lower ) * face );
 col = mix( col, col * 0.4, pxLine( p.y - 0.0875 - 6.0 * p.x * p.x, 0.0011 ) * step( ax, 0.022 ) * face );
 float beard = vStyle.x;
-float mouth = step( ax, 0.025 ) * step( 0.076, p.y ) * step( p.y, 0.0965 );
-float jaw = step( p.y, 0.095 + max( ax - 0.03, 0.0 ) * 0.5 ) * step( -0.03, p.z ) * step( ax, 0.098 ) * ( 1.0 - mouth );
-float tache = step( ax, 0.03 - ( p.y - 0.095 ) * 0.6 ) * step( 0.0955, p.y ) * step( p.y, 0.106 ) * face;
-float chin = step( ax, 0.032 ) * step( p.y, 0.077 ) * face;
+float mouth = pxFill( pxBox( vec2( ax, p.y ), vec2( 0.0, 0.08625 ), vec2( 0.025, 0.01025 ) ) );
+float jaw = pxFill( max( p.y - 0.095 - max( ax - 0.03, 0.0 ) * 0.5, max( -0.03 - p.z, ax - 0.098 ) ) ) * ( 1.0 - mouth );
+float tache = pxFill( max( ax - 0.03 + ( p.y - 0.095 ) * 0.6, max( 0.0955 - p.y, p.y - 0.106 ) ) ) * face;
+float chin = pxFill( max( ax - 0.032, p.y - 0.077 ) ) * face;
 float cover = beard < 0.5 ? 0.0 : beard < 1.5 ? max( jaw, tache ) * 0.33 : beard < 2.5 ? tache * 0.92 : beard < 3.5 ? max( jaw, tache ) * 0.9 : max( chin, tache ) * 0.9;
 col = mix( col, vTrim, cover );`;
 
-/** Hair: fine strands from the hairline to the crown, faded out where they are finer than a pixel. */
+/**
+ * Hair: fine strands from the hairline to the crown, faded out where they are finer than a pixel. How fine is measured
+ * on an angle that does not wrap where the strands' does (at the back), or the wrap's jump read as a column of pixels
+ * where the strands fade, a line down the back of every head.
+ */
 const HAIR = /* glsl */ `
-float strands = atan( p.x, p.z ) * 34.0 + p.y * 30.0;
-float seen = clamp( 1.6 - fwidth( strands ), 0.0, 1.0 );
-col *= 1.0 - 0.14 * seen * ( 0.5 + 0.5 * sin( strands ) );`;
+float strands = pxAtan( p.x, p.z ) * 34.0 + p.y * 30.0;
+float turn = min( fwidth( pxAtan( p.x, p.z ) ), fwidth( pxAtan( -p.x, -p.z ) ) );
+float seen = clamp( 1.6 - 34.0 * turn - 30.0 * fwidth( p.y ), 0.0, 1.0 );
+// Black hair is not black paint: lifted a little, its strands catch a little light, or a dark head read as a ball.
+col = max( col, vec3( 0.022, 0.018, 0.016 ) );
+col *= 1.0 - 0.14 * seen * ( 0.5 + 0.5 * sin( strands ) );
+col += 0.018 * seen * ( 0.5 + 0.5 * sin( strands * 0.5 + 1.3 ) );`;
+
+/**
+ * The cap of hair every head has (vTrim: his skin): cut in a fade at the sides and the nape, the skin showing through
+ * over five centimetres. One colour down to its edge it read, from the camera behind the player, as a black beret.
+ */
+const HAIR_CAP = /* glsl */ `${HAIR}
+${EDGE}
+col = mix( col, vTrim, ( 1.0 - NAPE ) * nape * ( 1.0 - smoothstep( 0.0, 0.05, over ) ) );`;
 
 /** A hand: the grooves between its four fingers, below the knuckles. */
 const HAND = /* glsl */ `
 float g = min( abs( p.z + 0.0195 ), min( abs( p.z ), abs( p.z - 0.0195 ) ) );
 col = mix( col, base * 0.58, pxLine( g, 0.0011 ) * step( p.y, -0.036 ) );`;
+
+/** A pair of glasses' lenses (the `trimMask` vertices): clear, not drawn, or a pair of sunglasses' (vStyle.x 1), dark. */
+const GLASSES = /* glsl */ `
+if ( vTrimMask > 0.5 ) {
+  if ( vStyle.x < 0.5 ) discard;
+  col = vec3( 0.016, 0.02, 0.024 );
+}`;
 
 /** Which parts are painted, and how. */
 export const PAINT: Partial<Record<CharacterPartName, string>> = {
@@ -209,10 +275,11 @@ export const PAINT: Partial<Record<CharacterPartName, string>> = {
   upperArm: UPPER_ARM,
   shoe: SHOE,
   head: FACE,
-  hair: HAIR,
+  hair: HAIR_CAP,
   hairSweep: HAIR,
   hairFull: HAIR,
   hand: HAND,
+  glasses: GLASSES,
 };
 
 /**

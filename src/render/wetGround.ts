@@ -117,9 +117,6 @@ if ( uWet > 0.001 ) {
     }
   }
   diffuseColor.rgb *= 1.0 - ${WET_DARKEN} * wetK - ${PUDDLE_DARKEN} * wetPuddle;
-  // A cool reflected-sky sheen keeps wet asphalt readable between the colored lamp reflections.
-  float wetView = 1.0 - clamp( dot( normalize( cameraPosition - vWetPos ), vec3( 0.0, 1.0, 0.0 ) ), 0.0, 1.0 );
-  diffuseColor.rgb += vec3( 0.082, 0.125, 0.255 ) * wetK * ( 0.55 + 0.45 * wetPuddle ) * mix( 0.68, 1.18, wetView );
   diffuseColor.rgb += vec3( 0.032, 0.044, 0.064 ) * wetRipplePulse * wetPuddle * uRainNow;
 }`;
 

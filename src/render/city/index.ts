@@ -7,31 +7,34 @@ import type { StaticWorld } from '../../world/staticWorld';
 import { CulledStaticMesh, spatialGeometry, StaticVisibility } from '../spatial';
 import { WetGround } from '../wetGround';
 import { groundSurface, type GroundTex } from '../textures';
-import { buildBuildings, buildingTextures, occupancy, shopOccupancy } from './buildings';
+import { buildBuildings, buildSigns, buildingTextures, occupancy } from './buildings';
 import type { BuildingUniforms } from './facadeShader';
-import type { ShopFrontage } from './storefronts';
+import { setStorefrontDetail, STORE_NIGHT, type ShopFrontage } from './storefronts';
 import type { QualityTier } from '../quality';
+import type { CityLights } from '../lightSprites';
 import { buildGround } from './ground';
 import { buildRoads } from './roads';
 import { buildCoast } from './coast';
 import { buildStructures } from './structures';
 import { HillSign } from './hillSign';
 import { buildAttractionViews } from './attractions';
-import type { CityMaterials, Entrance, NightUniforms, PlanterSpot } from './shared';
+import type { BuildingSign, CityMaterials, Entrance, NightUniforms, PlanterSpot } from './shared';
 import { GroundSurfaces, registerGroundDebug, type AnisoTier } from './surfaces';
 
-export { frontageSplit, occupancy, shopOccupancy } from './buildings';
+export { frontageSplit, occupancy } from './buildings';
 export type { FrontageSplit } from './buildings';
 export type { CityMaterials, Entrance } from './shared';
 
 export class CityView {
   readonly group = new THREE.Group();
-  readonly materials: CityMaterials = { facades: new Map(), signs: [], storefront: null, decor: null };
+  readonly materials: CityMaterials = { facades: new Map(), signs: [], prints: null, storefront: null, decor: null };
   /** The drawn main door of every building with one, by building id (a special's stands in front of its POI marker). */
   readonly entrances = new Map<number, Entrance>();
+  /** The signs on the buildings and garages. */
+  readonly signs: BuildingSign[] = [];
   /** The design of every shop frontage, by frontKey(building, side, quad). */
   readonly storefronts = new Map<string, ShopFrontage>();
-  readonly nightU: NightUniforms = { occupancy: { value: 0 }, shopOccupancy: { value: 0 }, time: { value: 0 }, rain: { value: 0 } };
+  readonly nightU: NightUniforms = { night: { value: 0 }, occupancy: { value: 0 }, hour: { value: 12 }, time: { value: 0 }, rain: { value: 0 } };
   /** Tier switches of the building shading (uniforms: no program changes). */
   readonly buildingU: BuildingUniforms = { parallax: { value: 1 }, skyline: { value: 1 } };
   readonly visibility = new StaticVisibility();
@@ -45,6 +48,8 @@ export class CityView {
   readonly ground: GroundSurfaces;
   /** The SAN AZURA letters and the viewpoints' dressing. */
   readonly hillSign: HillSign;
+  /** The fixed night lights' halos and pools (buildings.ts), drawn on High only. */
+  cityLights: CityLights | null = null;
   private readonly softwareMeshes: CulledStaticMesh[] = [];
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
@@ -58,6 +63,7 @@ export class CityView {
     buildRoads(this);
     buildCoast(this);
     buildStructures(this);
+    buildSigns(this);
     this.hillSign = new HillSign(this);
     buildAttractionViews(this);
     this.group.traverse((o) => {
@@ -127,20 +133,24 @@ export class CityView {
       t.needsUpdate = true;
     }
     this.buildingU.parallax.value = !software && tier !== 'low' ? 1 : 0;
+    if (this.materials.storefront) setStorefrontDetail(this.materials.storefront, !software && tier === 'high');
     this.buildingU.skyline.value = software ? 0 : 1;
+    if (this.cityLights) this.cityLights.group.visible = !software && tier === 'high';
     for (const m of this.highDetail) m.visible = !software && tier === 'high';
   }
 
   /** Night factor 0..1, the time of day in hours (lit windows and shops) and the render time in seconds (TV flicker). */
   update(night: number, hours: number, time: number, rain = 0): void {
+    this.nightU.night.value = night;
     this.nightU.occupancy.value = occupancy(hours);
-    this.nightU.shopOccupancy.value = shopOccupancy(hours);
+    this.nightU.hour.value = ((hours % 24) + 24) % 24;
     // Wrapped daily: float precision stays fine for the flicker, and it jumps once a day at most.
     this.nightU.time.value = time % 86400;
     this.nightU.rain.value = Math.max(0, Math.min(1, rain));
     this.ground.update(time, this.world.layout.bounds.beachStartX);
     for (const m of this.materials.facades.values()) m.emissiveIntensity = night * 1.4;
-    if (this.materials.storefront) this.materials.storefront.emissiveIntensity = night * 2.3;
+    if (this.materials.storefront) this.materials.storefront.emissiveIntensity = night * STORE_NIGHT;
+    if (this.materials.prints) this.materials.prints.emissiveIntensity = 0.12 + night * 1.1;
     this.materials.signs.forEach((m, i) => {
       const pulse = 0.92 + 0.08 * Math.sin(time * (2.1 + (i % 5) * 0.17) + i * 1.73);
       m.emissiveIntensity = 0.35 + night * 3.8 * pulse;

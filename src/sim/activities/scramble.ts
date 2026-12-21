@@ -3,7 +3,6 @@
 // whoops and the tabletops. In anything with wheels at the gate, T starts it: stop in the start box, a three-second
 // countdown, then bronze, silver and gold, cash and a saved best as on the street runs. Single player only.
 
-import { formatMoney } from '../../core/math';
 import { TRACK_GATE_R } from '../../world/country/places';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { Vehicle } from '../entities';
@@ -11,6 +10,7 @@ import { registerStatRow } from '../statRows';
 import { formatRunTime } from '../streetRuns';
 import type { PlayerView } from '../viewState';
 import { activityRecords } from './records';
+import { medalLine, medalPay, paidMedal, prizeLeft } from './shared';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
 declare module './types' {
@@ -172,14 +172,16 @@ function finish(host: ActivityHost, j: ScrambleJob): void {
   const medal = scrambleMedal(j.elapsed)!;
   const rec = activityRecords(sim.progress);
   const ms = Math.round(j.elapsed * 1000);
+  // The best time's medal is the best one paid (every finish before medals paid once was paid in full).
+  const paid = paidMedal(rec.scrambleBest, scrambleMedal);
   const best = rec.scrambleBest === 0 || ms < rec.scrambleBest;
   if (best) rec.scrambleBest = ms;
-  const reward = Math.round(SCRAMBLE_REWARD * (medal === 'gold' ? 1 : medal === 'silver' ? 0.7 : 0.45));
+  const reward = medalPay(SCRAMBLE_REWARD, medal, paid);
   sim.progress.addMoney(reward);
   // End before announcing the result: a listener cannot collect it twice.
   host.end('Press T to ride it again.');
-  sim.events.emit('money', { amount: reward });
-  sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `Gravel Gulch · ${formatRunTime(j.elapsed)} · ${formatMoney(reward)}${best ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
+  if (reward > 0) sim.events.emit('money', { amount: reward });
+  sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `Gravel Gulch · ${formatRunTime(j.elapsed)} · ${medalLine(medal, reward, paid)}${best ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
   sim.events.emit('activityMilestone', { kind: 'scramble', reward });
 }
 
@@ -215,7 +217,7 @@ export const scrambleActivity: ActivityDef<ScrambleJob> = {
       gate: 0, previousX: vehicle.pos.x, previousZ: vehicle.pos.z,
     };
     host.job = j;
-    sim.events.emit('big', { text: 'GRAVEL GULCH SCRAMBLE', sub: `${SCRAMBLE_LAPS} laps · GOLD ${formatRunTime(SCRAMBLE_TIMES.gold)} · ${formatMoney(SCRAMBLE_REWARD)}`, style: 'title', duration: 3 });
+    sim.events.emit('big', { text: 'GRAVEL GULCH SCRAMBLE', sub: `${SCRAMBLE_LAPS} laps · GOLD ${formatRunTime(SCRAMBLE_TIMES.gold)} · ${prizeLeft(SCRAMBLE_REWARD, paidMedal(activityRecords(sim.progress).scrambleBest, scrambleMedal))}`, style: 'title', duration: 3 });
     if (atStart(j)) beginCountdown(host, j);
     else {
       sim.events.emit('objective', { text: 'Stop in the start box at the Gravel Gulch gate. T cancels.' });

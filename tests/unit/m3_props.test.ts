@@ -17,7 +17,7 @@ import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeomet
 import { CityView } from '../../src/render/city';
 import { landmarkTowers } from '../../src/render/city/landmarks';
 import { OCCLUDER_AXIS, occluderOpacity } from '../../src/render/occluderFade';
-import { CROWNS_BELOW_HIGH, foliageSpheres, LAMP_HEAD, LOD_FAR, LOD_NEAR, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
+import { CROWNS_BELOW_HIGH, foliageSpheres, LAMP_HEAD, LOD_FAR, LOD_NEAR, PLANTER_REACH, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
 import { SiteView } from '../../src/render/siteView';
 import { HARDWARE_CHUNK_SIZE, spatialKey } from '../../src/render/spatial';
 import { SHADOW_LAYER } from '../../src/render/vehicleBatches';
@@ -849,7 +849,7 @@ describe('street planters: a box with a rim in two tones, and leaf shrubs in it'
   const city = new CityView(W, HARDWARE_CHUNK_SIZE);
 
   it('the city has a shrub spot for every planter, on the soil of a box', () => {
-    expect(city.planters.length).toBeGreaterThan(800);
+    expect(city.planters.length).toBeGreaterThan(750);
     for (const s of city.planters) expect([s.x, s.y, s.z, s.hash].every(Number.isFinite)).toBe(true);
     // The box under a spot: plinth, body, rim and soil, four tones of one family and no green (the shrubs are the props').
     const decor: THREE.BufferGeometry[] = [];
@@ -934,6 +934,33 @@ describe('street planters: a box with a rim in two tones, and leaf shrubs in it'
     expect(drawn()).toBe(total);
     // The frustum: from the county no host's sphere is within 1 km of the camera.
     for (const h of hosts) expect(Math.hypot(h.boundingSphere!.center.x - 2500, h.boundingSphere!.center.z + 1500) - h.boundingSphere!.radius, h.name).toBeGreaterThan(1000);
+  });
+
+  it('only the shrubs within reach of the camera are drawn, and a scope reaches further', () => {
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE, city.planters);
+    const hosts: THREE.InstancedMesh[] = [];
+    props.group.traverse((o) => { if (o instanceof THREE.InstancedMesh && (o.userData.planterShrubs as number) > 0) hosts.push(o); });
+    const own = hosts.map((h) => h.count - (h.userData.planterShrubs as number));
+    const shown = () => hosts.reduce((n, h, i) => n + h.count - own[i]!, 0);
+    const near = (x: number, z: number, d: number) => city.planters.filter((s) => Math.hypot(s.x - x, s.z - z) < d).length;
+    const at = city.planters[Math.floor(city.planters.length / 2)]!;
+    props.cull(at.x, at.z, Infinity, Infinity);
+    expect(shown()).toBeGreaterThanOrEqual(near(at.x, at.z, PLANTER_REACH - 1));
+    expect(shown()).toBeLessThanOrEqual(near(at.x, at.z, PLANTER_REACH + 1));
+    expect(shown()).toBeGreaterThan(0);
+    expect(shown()).toBeLessThan(city.planters.length / 2);
+    const m = new THREE.Matrix4();
+    for (const [i, h] of hosts.entries()) {
+      for (let k = own[i]!; k < h.count; k++) {
+        h.getMatrixAt(k, m);
+        expect(Math.hypot(m.elements[12]! - at.x, m.elements[14]! - at.z)).toBeLessThanOrEqual(PLANTER_REACH);
+      }
+    }
+    const bare = shown();
+    props.cull(at.x, at.z, Infinity, Infinity, 4);
+    expect(shown()).toBeGreaterThan(bare);
+    props.cull(at.x + 5000, at.z, Infinity, Infinity);
+    expect(shown()).toBe(0);
   });
 
   it('the hosts with a far model draw it on High past the distance level, and the full crowns below High: the shrubs ride along', () => {

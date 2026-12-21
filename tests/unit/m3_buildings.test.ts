@@ -7,17 +7,17 @@ import { resolve } from 'node:path';
 import sharp from 'sharp';
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CityView, shopOccupancy } from '../../src/render/city';
+import { CityView } from '../../src/render/city';
 import { DECOR_PROGRAM, FACADE_PROGRAM, createFacadeMaterial } from '../../src/render/city/facadeShader';
 import { landmarkTowers } from '../../src/render/city/landmarks';
 import { PARAPET_H, ROOF_ITEM_CLEARANCE, parapetThickness, rooftopItems, storeys } from '../../src/render/city/rooftops';
-import { FRONT_REPEAT_DISTANCE, STOREFRONT_PROGRAM, storefrontPlan } from '../../src/render/city/storefronts';
+import { FRONT_REPEAT_DISTANCE, STOREFRONT_PROGRAM, shopOpenAt, storefrontPlan } from '../../src/render/city/storefronts';
 import { awningDepth } from '../../src/render/city/buildings';
 import { corniceProjection } from '../../src/render/cityArchitecture';
 import { HARDWARE_CHUNK_SIZE } from '../../src/render/spatial';
 import { assets } from '../../src/render/assets';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
-import { CELL_DESIGN, FACADE_LOOK, FACADE_WINDOW, LOBBY_GLASS, SHOP_DOOR_H, SHOPS, facadeMapIds } from '../../src/render/textures';
+import { CELL_DESIGN, CELLS, FACADE_LOOK, FACADE_WINDOW, LOBBY_GLASS, PRINT_ADS, SHOP_DOOR_H, SHOPS, facadeMapIds, storefrontUv } from '../../src/render/textures';
 import type { FacadeStyle } from '../../src/world/layout';
 import type { StaticWorld } from '../../src/world/staticWorld';
 import { world } from './helpers';
@@ -258,22 +258,29 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
     const lanes = [...W.layout.vLines, ...W.layout.hLines];
     // Strictly inside a line's width, on a road that exists (superblocks build over the streets they close).
     const onRoad = (x: number, z: number): boolean => W.isOnRoad(x, z) && lanes.some((l) => Math.abs((l.vertical ? x : z) - l.pos) < l.width / 2 - 1e-3);
-    const check = (names: string[], margin: number) => {
+    // A shop's blade sign stands out over the pavement on its bracket: its faces are mapped to the two blade cells.
+    const blades = [storefrontUv(CELLS.blades), storefrontUv(CELLS.blades + 1)];
+    const onBlade = (u: number, v: number) => blades.some(([u0, v0, u1, v1]) => u >= u0 - 1e-6 && u <= u1 + 1e-6 && v >= v0 - 1e-6 && v <= v1 + 1e-6);
+    const check = (names: string[], margin: number, bladeMargin = margin) => {
       let n = 0;
       const bad: string[] = [];
       for (const m of meshes(city.group).filter((o) => names.some((s) => o.name.startsWith(s)))) {
         const p = m.geometry.getAttribute('position');
+        const uv = m.geometry.getAttribute('uv');
         for (let i = 0; i < p.count; i++) {
           const x = p.getX(i);
           const z = p.getZ(i);
           n++;
-          if (!inside(x, z, margin) && bad.length < 5) bad.push(`${m.name} ${x.toFixed(2)},${z.toFixed(2)}`);
+          // The lamps over the garages' doors are in the trim, on the garages' fronts.
+          const garage = W.layout.garages.some((g) => x >= g.rect.minX - margin && x <= g.rect.maxX + margin && z >= g.rect.minZ - margin && z <= g.rect.maxZ + margin);
+          const allow = uv && onBlade(uv.getX(i), uv.getY(i)) ? bladeMargin : margin;
+          if (!inside(x, z, allow) && !garage && bad.length < 5) bad.push(`${m.name} ${x.toFixed(2)},${z.toFixed(2)}`);
           if (onRoad(x, z) && bad.length < 5) bad.push(`${m.name} on road ${x.toFixed(2)},${z.toFixed(2)}`);
         }
       }
       return { n, bad };
     };
-    const walls = check(['facade-', 'storefronts'], 0.05);
+    const walls = check(['facade-', 'storefronts'], 0.05, 0.75);
     const trim = check(['architectural-trim', 'roofs'], 0.6);
     const decor = check(['ground-decor'], 2.5);
     console.log(`[VAL-BLD-010] wall vertices ${walls.n} (0.05 m), trim/roof ${trim.n} (0.6 m), decor ${decor.n} (2.5 m); failures ${walls.bad.length + trim.bad.length + decor.bad.length}`);
@@ -318,6 +325,36 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
     expect(meshes(city.group).filter((m) => m.name === 'architectural-trim').length).toBe(1);
   });
 
+  it('prints a real advert on every rooftop billboard, facing the street over the parapet, in one draw', () => {
+    const lm = new Set(landmarkTowers(W.layout).map((l) => l.id));
+    const boards = W.layout.buildings.filter((b) => b.district !== 'country' && b.special !== 'stadium').flatMap((b) => rooftopItems(b, lm.has(b.id)).filter((it) => it.kind === 'billboard').map((it) => ({ b, it })));
+    expect(boards.length).toBeGreaterThan(20);
+    expect(boards.length).toBeLessThan(80);
+    const prints = meshes(city.group).filter((m) => m.name === 'prints');
+    expect(prints.length).toBe(1);
+    const g = prints[0]!.geometry;
+    const [p, n, uv] = [g.getAttribute('position'), g.getAttribute('normal'), g.getAttribute('uv')];
+    expect(p.count).toBe(boards.length * 4);
+    const ads = new Set<string>();
+    boards.forEach(({ b, it }, i) => {
+      const out = { S: [0, 1], N: [0, -1], E: [1, 0], W: [-1, 0] }[it.side!]!;
+      expect(b.groundSides, `building ${b.id}`).toContain(it.side);
+      for (let v = i * 4; v < i * 4 + 4; v++) {
+        // Facing out over the street, inside the panel, its foot over the parapet.
+        expect(Math.hypot(n.getX(v) - out[0]!, n.getY(v), n.getZ(v) - out[1]!)).toBeLessThan(1e-5);
+        expect(p.getY(v)).toBeGreaterThan(it.y0 + PARAPET_H);
+        expect(p.getY(v)).toBeLessThan(it.y1);
+      }
+      // The picture upright and not mirrored: u grows to the reader's right, v upwards.
+      expect(uv.getX(i * 4 + 1)).toBeGreaterThan(uv.getX(i * 4));
+      expect(uv.getY(i * 4 + 2)).toBeGreaterThan(uv.getY(i * 4 + 1));
+      const right = (p.getX(i * 4 + 1) - p.getX(i * 4)) * out[1]! - (p.getZ(i * 4 + 1) - p.getZ(i * 4)) * out[0]!;
+      expect(right).toBeGreaterThan(1);
+      ads.add(`${uv.getX(i * 4).toFixed(3)},${uv.getY(i * 4).toFixed(3)}`);
+    });
+    expect(ads.size).toBe(PRINT_ADS);
+  });
+
   it('crowns at least three landmark towers with distinct silhouettes, two among the tallest 10% (VAL-BLD-005)', () => {
     const lms = landmarkTowers(W.layout);
     const heights = W.layout.buildings.map((b) => b.height).sort((a, b) => b - a);
@@ -344,6 +381,32 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
       const b = lmB[i]!;
       const blockers = W.layout.buildings.filter((o) => o !== b && o.rect.minX > b.rect.maxX && o.height >= b.height - 4 && Math.min(o.rect.maxZ, b.rect.maxZ) - Math.max(o.rect.minZ, b.rect.minZ) > 0.5 * (b.rect.maxZ - b.rect.minZ));
       expect(blockers.map((o) => o.id), `towers in front of landmark ${b.id} from the sea`).toEqual([]);
+    }
+    // What is drawn, not only what describe() says: over each landmark's top roof the trim and facade reach the crown's
+    // top, and at 90% of the way up the drawn silhouette is no wider than the metadata claims.
+    const drawn = meshes(city.group).filter((m) => m.name === 'architectural-trim' || m.name.startsWith('facade-'));
+    for (const l of lms) {
+      const b = W.layout.buildings.find((q) => q.id === l.id)!;
+      const t = b.tiers[b.tiers.length - 1]!;
+      const base = Math.min(b.tiers[0]!.maxX - b.tiers[0]!.minX, b.tiers[0]!.maxZ - b.tiers[0]!.minZ);
+      let top = -Infinity;
+      const high: Array<[number, number]> = [];
+      for (const m of drawn) {
+        const p = m.geometry.getAttribute('position');
+        for (let i = 0; i < p.count; i++) {
+          const x = p.getX(i);
+          const z = p.getZ(i);
+          if (x < t.minX - 0.5 || x > t.maxX + 0.5 || z < t.minZ - 0.5 || z > t.maxZ + 0.5) continue;
+          top = Math.max(top, p.getY(i));
+          if (p.getY(i) >= l.roof + 0.9 * (l.top - l.roof)) high.push([x, z]);
+        }
+      }
+      expect(top, `landmark ${l.kind}`).toBeCloseTo(l.top, 1);
+      const xs = high.map((h) => h[0]);
+      const zs = high.map((h) => h[1]);
+      const width = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+      // A beacon's lamp (0.6 m) round the tip of a mast is allowed for.
+      expect(width, `landmark ${l.kind}`).toBeLessThanOrEqual(l.taper90 * base + 0.65);
     }
   });
 
@@ -453,25 +516,18 @@ describe('m3 buildings: storefronts (VAL-BLD-006/007)', () => {
     expect(green).toBeGreaterThan(500);
   });
 
-  it('lights 40-95% of the shops at 22:30, from the per-frontage seeds, and shows rooms behind the glass', () => {
-    const front = city.group.getObjectByName('storefronts') as THREE.Mesh;
-    const seed = front.geometry.getAttribute('aSeed');
-    const occ = shopOccupancy(22.5);
-    let shops = 0;
-    let lit = 0;
-    for (let i = 0; i < seed.count; i += 4) {
-      const s = seed.getX(i);
-      if (Math.floor(s) !== 0) continue;
-      shops++;
-      if (s - Math.floor(s) <= occ) lit++;
-    }
-    console.log(`[VAL-BLD-007] uShopOcc(22:30) ${occ.toFixed(3)}, shop quads ${shops}, lit ${lit} (${((lit / shops) * 100).toFixed(1)}%)`);
+  it('lights 40-95% of the shops at 22:30, from the per-frontage seeds and their hours, and shows rooms behind the glass', () => {
+    // A shop is lit while it is open (storefronts.ts shopOpenAt): its kind's hours, moved by its seed.
+    const plan = storefrontPlan(W.layout);
+    const lit = plan.filter((f) => shopOpenAt(f.shop, f.seed, 22.5)).length;
+    const shops = plan.length;
+    console.log(`[VAL-BLD-007] shop fronts ${shops}, open at 22:30 ${lit} (${((lit / shops) * 100).toFixed(1)}%)`);
     expect(lit / shops).toBeGreaterThanOrEqual(0.4);
     expect(lit / shops).toBeLessThanOrEqual(0.95);
     const m = city.materials.storefront!;
     const sh = standardShader();
     m.onBeforeCompile(sh, {} as THREE.WebGLRenderer);
-    for (const piece of ['uIntMap', 'float tb = D / Vt.z', 'uShopOcc', 'uParallax']) expect(sh.fragmentShader).toContain(piece);
+    for (const piece of ['uIntMap', 'float tb = D / Vt.z', 'uHour', 'uParallax']) expect(sh.fragmentShader).toContain(piece);
     expect(m.customProgramCacheKey()).toBe(STOREFRONT_PROGRAM);
   });
 });

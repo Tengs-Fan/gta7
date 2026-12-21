@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../core/rng';
 import { ROADSIDE, SIGN_TEXT } from '../../world/country/oddities';
-import { Atlas } from '../city/attractions';
+import { Atlas } from './parts';
 import { bar, box, cyl, ModelBuilder } from '../furniture';
 import { toTexture } from '../textures/misc';
 

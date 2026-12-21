@@ -7,7 +7,7 @@ import { VEHICLE_SPECS, type VehicleKind } from '../specs';
 import { clearOfVehicles } from '../vehicleRoom';
 import { jetReaches, waterJetOf } from '../waterCannon';
 import { places } from './places';
-import { activityRecords } from './records';
+import { activityRecords, PERK_LEVEL, perkEarned } from './records';
 import { awayStatus, outOfVehicle } from './service';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
@@ -45,9 +45,9 @@ export function timeFor(level: number): number {
   return 50 + 30 * firesFor(level);
 }
 
-/** Pay once a level's fires are all out: $200 a fire plus $100 a level. */
+/** Pay once a level's fires are all out: $200 a fire plus $100 a level, up to the perk's level ($1,500 from level 5). */
 export function rewardFor(level: number): number {
-  return 200 * firesFor(level) + 100 * level;
+  return 200 * firesFor(level) + 100 * Math.min(level, PERK_LEVEL);
 }
 
 /** Strength a fire loses per second of water: a full one takes 1 / EXTINGUISH_RATE = 2.5 s. */
@@ -162,8 +162,10 @@ function updateFire(host: ActivityHost, j: FireJob, dt: number): void {
   sim.progress.addMoney(reward);
   sim.events.emit('money', { amount: reward });
   j.completed = j.level;
+  const perk = perkEarned('fireproof', rec.fireLevel, j.level);
   rec.fireLevel = Math.max(rec.fireLevel, j.level);
-  sim.events.emit('big', { text: `FIREFIGHTER LEVEL ${j.level}`, sub: formatMoney(reward), style: 'passed', duration: 2.5 });
+  sim.events.emit('big', { text: `FIREFIGHTER LEVEL ${j.level}`, sub: perk ? `${formatMoney(reward)} · ${perk.sub}` : formatMoney(reward), style: 'passed', duration: perk ? 4 : 2.5 });
+  if (perk) host.say(perk.text, 6);
   sim.events.emit('activityMilestone', { kind: 'firefighter', reward });
   j.fires = [];
   j.level++;
@@ -174,7 +176,7 @@ export const firefighterActivity: ActivityDef<FireJob> = {
   kind: 'firefighter',
   toggleEndText: 'Firefighter job ended.',
   site: { label: 'F', name: 'Firefighter', at: (world) => places(world).depots.find((d) => d.kind === 'firetruck')! },
-  completion: (_view, me) => ({ label: 'Firefighter level 5', done: Math.min(5, activityRecords(me.progress).fireLevel), total: 5 }),
+  completion: (_view, me) => ({ label: 'Firefighter level 5 (fireproof)', done: Math.min(5, activityRecords(me.progress).fireLevel), total: 5 }),
 
   canStart: (_host, _slot, vehicle) => vehicle?.kind === 'firetruck',
 

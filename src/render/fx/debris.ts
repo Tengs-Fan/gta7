@@ -6,11 +6,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash01 } from './noise';
+import type { PuffLayer } from './puffs';
+import { uploadLive } from './upload';
 
 export const DEBRIS_SHAPES = ['panel', 'bumper', 'wheel', 'chunk', 'strut', 'mirror'] as const;
 export type DebrisShape = (typeof DEBRIS_SHAPES)[number];
 
 export const DEBRIS_GRAVITY = 12;
+/** A piece in flight leaves a puff of its smoke trail every this many metres, for its first DEBRIS_TRAIL_TIME s. */
+export const DEBRIS_TRAIL = 0.9;
+const DEBRIS_TRAIL_TIME = 1.6;
 
 /** The ground and walls a piece moves among (StaticWorld has both). */
 export interface DebrisWorld {
@@ -150,6 +155,10 @@ interface Piece {
   life: number;
   fade: number;
   resting: boolean;
+  /** Distance flown since its trail's last puff (m). */
+  trail: number;
+  /** Whether it trails smoke as it flies (every other piece a blast throws; not a part knocked off in a crash). */
+  smokes: boolean;
   ground: (x: number, z: number) => number;
   world: DebrisWorld | null;
 }
@@ -197,7 +206,7 @@ export class Debris {
     this.mesh.name = 'fx-debris';
     this.cap = max;
     for (let i = 0; i < max; i++) {
-      this.free.push({ shape: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), spin: new THREE.Vector3(), scale: 1, color: new THREE.Color(), age: 0, life: 0, fade: 1, resting: false, ground: () => 0, world: null });
+      this.free.push({ shape: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), spin: new THREE.Vector3(), scale: 1, color: new THREE.Color(), age: 0, life: 0, fade: 1, resting: false, trail: 0, smokes: false, ground: () => 0, world: null });
     }
   }
 
@@ -227,7 +236,7 @@ export class Debris {
    * coloured `color` (linear, multiplied into the shape's own tones), for `life` s then a `fade` s shrink. A full pool
    * recycles its oldest piece.
    */
-  spawn(shape: DebrisShape, x: number, y: number, z: number, vx: number, vy: number, vz: number, spin: THREE.Vector3, scale: number, color: THREE.Color, life: number, fade: number, world: DebrisWorld | ((x: number, z: number) => number)): void {
+  spawn(shape: DebrisShape, x: number, y: number, z: number, vx: number, vy: number, vz: number, spin: THREE.Vector3, scale: number, color: THREE.Color, life: number, fade: number, world: DebrisWorld | ((x: number, z: number) => number), smokes = false): void {
     const p = this.pieces.length >= this.cap ? this.pieces.shift()! : this.free.pop() ?? this.pieces.shift()!;
     p.shape = DEBRIS_SHAPES.indexOf(shape);
     p.pos.set(x, y, z);
@@ -240,6 +249,8 @@ export class Debris {
     p.life = life;
     p.fade = fade;
     p.resting = false;
+    p.trail = 0;
+    p.smokes = smokes;
     if (typeof world === 'function') {
       p.ground = world;
       p.world = null;
@@ -287,7 +298,8 @@ export class Debris {
     return this.q.setFromUnitVectors(this.axis, e[k * 4 + 1]! >= 0 ? UP : DOWN).multiply(p.quat);
   }
 
-  update(dt: number): void {
+  /** Moves and settles the pieces; given `trails`, the pieces in flight leave smoke there (PuffLayer.debrisTrail). */
+  update(dt: number, trails: PuffLayer | null = null): void {
     for (let i = this.pieces.length - 1; i >= 0; i--) {
       const p = this.pieces[i]!;
       p.age += dt;
@@ -308,6 +320,18 @@ export class Debris {
           p.vel.z *= -0.35;
           p.pos.y = ny;
         } else {
+          if (trails && p.smokes && p.age < DEBRIS_TRAIL_TIME) {
+            // Puffs every DEBRIS_TRAIL m along the way it flew this frame, so the trail is even at any frame rate.
+            const step = Math.hypot(nx - p.pos.x, ny - p.pos.y, nz - p.pos.z);
+            let d = DEBRIS_TRAIL - p.trail;
+            for (; d <= step; d += DEBRIS_TRAIL) {
+              const k = d / step;
+              const tx = p.pos.x + (nx - p.pos.x) * k;
+              const tz = p.pos.z + (nz - p.pos.z) * k;
+              trails.debrisTrail(tx, p.pos.y + (ny - p.pos.y) * k, tz, (nx - p.pos.x) / step, (ny - p.pos.y) / step, (nz - p.pos.z) / step, p.age, p.ground(tx, tz));
+            }
+            p.trail = step - (d - DEBRIS_TRAIL);
+          }
           p.pos.set(nx, ny, nz);
         }
         const w = p.spin.length();
@@ -345,9 +369,12 @@ export class Debris {
       n++;
     }
     this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-    this.iShape.needsUpdate = true;
+    // Only the live pieces go up to the GPU, and nothing while there are none.
+    if (n > 0) {
+      uploadLive(this.mesh.instanceMatrix, n);
+      if (this.mesh.instanceColor) uploadLive(this.mesh.instanceColor, n);
+      uploadLive(this.iShape, n);
+    }
   }
 
   /** World lowest point, centre and ground height of each live piece (tests and the debug hook). */

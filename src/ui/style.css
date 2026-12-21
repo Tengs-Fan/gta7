@@ -1187,6 +1187,8 @@ body {
 }
 
 .stat-grid span:nth-child(2n) {
+  /* A list (STATS' "Still to do") wraps in its column instead of widening it and squeezing every label. */
+  max-width: 12em;
   font-weight: 700;
   color: #ffe3a0;
   text-align: right;

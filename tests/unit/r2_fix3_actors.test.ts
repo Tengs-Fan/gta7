@@ -176,6 +176,9 @@ describe('the camera with his back to a wall, and his car parked against one', (
       p.pos.z = face.z + gap;
       p.pos.y = W.groundHeight(p.pos.x, p.pos.z);
       p.heading = 0;
+      // (A gun out: with nothing in hand the camera goes up over a boom this short, see camera_wall.)
+      p.inventory.give('pistol', 50);
+      p.inventory.current = 'pistol';
       const cam = playCamera();
       cam.reset(sim);
       cam.yaw = 0;
@@ -718,7 +721,8 @@ describe('on the frame a shot is fired the gun is drawn where the shot left it',
         play(sim, cam, crowd, DT, input({ aim: true }), true);
         expect(drawnTip(crowd, gun).distanceTo(new THREE.Vector3(e.x, e.y, e.z)), label).toBeGreaterThan(0.02);
         if (last) {
-          play(sim, cam, crowd, 6 * DT, input({ aim: true }), true);
+          // The gun eases in for the reload (CrowdView HOLD_EASE) once the last round has left it.
+          play(sim, cam, crowd, 14 * DT, input({ aim: true }), true);
           expect(drawnTip(crowd, gun).distanceTo(new THREE.Vector3(e.x, e.y, e.z)), label).toBeGreaterThan(0.1);
         }
       }

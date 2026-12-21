@@ -122,14 +122,14 @@ test.describe('mission 3 buildings', () => {
         const out = [];
         for (let k = 0; k < 10; k++) {
           ${frames(1)}
-          out.push([R.city.nightU.shopOccupancy.value, R.city.materials.storefront.emissiveIntensity, g.state().render.programs]);
+          out.push([R.city.nightU.hour.value, R.city.materials.storefront.emissiveIntensity, g.state().render.programs]);
         }
         return out;
       })()`) as () => Promise<number[][]>,
     );
     for (const row of r) expect(row).toEqual(r[0]);
-    expect(r[0]![0]).toBeGreaterThanOrEqual(0.4);
-    expect(r[0]![0]).toBeLessThanOrEqual(0.95);
+    expect(r[0]![0]).toBeCloseTo(22.5, 1);
+    expect(r[0]![1]).toBeGreaterThan(1);
     expect(errors).toEqual([]);
   });
 });

@@ -423,10 +423,12 @@ describe('a retry keeps what the player got after a failure', () => {
     sim.combat.explodeVehicle(m.vehicles[0]!);
     step(sim, 0.5);
     expect(m.failedReason).toBe('The Nightjar was wrecked.');
+    // Lou's pistol went back with the failure: the shop sells him one of his own.
+    expect(inv.has('pistol')).toBe(false);
     const money = sim.progress.money;
     expect(sim.interactions.buy('buy:pistol')).toBeNull();
-    expect(sim.progress.money).toBe(money - 60);
-    expect(inv.total('pistol')).toBe(120);
+    expect(sim.progress.money).toBe(money - 250);
+    expect(inv.total('pistol')).toBe(48);
     inv.current = 'fists';
     offMarker(sim);
     takeRetry(sim, 'Steal the Nightjar GT');
@@ -512,10 +514,11 @@ describe('a retry keeps what the player got after a failure', () => {
     sim.combat.explodeVehicle(m.vehicles[0]!);
     step(sim, 0.5);
     expect(sim.interactions.buy('buy:pistol')).toBeNull();
-    expect(inv.total('pistol')).toBe(120);
+    // His own 48 (Lou's pistol went back with the failure), topped up to the mission's 72.
+    expect(inv.total('pistol')).toBe(48);
     startMission(sim, 'repo');
     stepUntil(sim, () => objective(sim) === 'Steal the Nightjar GT', 20);
-    expect(inv.total('pistol')).toBe(120);
+    expect(inv.total('pistol')).toBe(72);
   });
 });
 

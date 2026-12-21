@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { burntMaterial } from './fx/burnt';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp } from '../core/math';
 import type { Vehicle } from '../sim/entities';
 import { lampsLit, lampsPowered } from '../sim/lamps';
@@ -12,10 +12,13 @@ import { SHERIFF_COLOR, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind
 import { chaseOffset, CHASE_TARGET_Y } from './camera';
 import type { LampGlow } from './lightSprites';
 import { taxiSignTexture } from './textures';
-import { addPanel, addPrism, bendNormals, DentedGeometry, displace, GeoBuilder, spanAt, topAt, type DentLike, type Pt } from './vehicleGeometry';
+import { addPanel, addPrism, bendNormals, DentedGeometry, DentedPoints, displace, GeoBuilder, LAMP_ID, leanRoomFor, spanAt, topAt, type DentLike, type FollowSurface, type Pt } from './vehicleGeometry';
+import { asFittings, keepsPatches, LENS_AMBER, ownFittings, plateText, setLamp, setLensDetail, setPlate, shareFittings } from './vehicleLamps';
+import { TurnSignals } from './vehicleSignals';
 import { crackedGlassTexture, exteriorTextures, GLASS_TINT } from './vehicleTextures';
-import { alloyGeometry, EndRounding, exteriorGeometry, lensGeometry, lugTireGeometry, sculptBody, tailLamp, taperCabin, tireGeometry } from './vehicleDetails';
-import { carModel, type CarModel, type ModelLamp } from './vehicleModels';
+import { EndRounding, exteriorGeometry, lensGeometry, lugTireGeometry, sculptBody, tailLamp, taperCabin, tireGeometry } from './vehicleDetails';
+import { carModel, LENS_UV, type CarModel, type ModelLamp } from './vehicleModels';
+import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, paintedRim, rimGeometry, routeOf, routeTexture, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearRole } from './vehicleService';
 import type { Suspension } from './suspension';
 import { PART_LAYER, SHADOW_LAYER, type VehiclePartBatches } from './vehicleBatches';
 
@@ -28,22 +31,11 @@ const DARK = 0.08;
  */
 const ARCH_GAP = 0.11;
 /**
- * How far the body of a sedan (wheel radius 0.34, gains 1) may come down onto a planted wheel as it leans: the arch's
- * clearance over the tyre (about 4 cm once the body's bevel is counted) and 2 cm of the tyre tucking into its well as
- * the springs compress. Other classes travel in proportion to their wheels and how soft P42 makes them (leanRoom).
- */
-const LEAN_ARCH_ROOM = 0.06;
-const LEAN_WHEEL_R = 0.34;
-
-/**
- * How far the body of a `kind` may come down onto a planted wheel as it leans (m): a stiff sports car on its low-profile
- * tyres a few centimetres, a soft van, pickup or bus on its big wheels about twice a sedan's. Long-travel classes so keep
- * the extra lean P42 gives them (rollGain, pitchGain) in hard braking and cornering instead of all meeting one limit,
- * and no tyre comes up through the bodywork over it.
+ * How far the body of a `kind` may come down onto a planted wheel as it leans (m): see leanRoomFor (vehicleGeometry),
+ * for the wheels this kind is drawn with.
  */
 export function leanRoom(kind: VehicleKind): number {
-  const s = VEHICLE_SPECS[kind];
-  return LEAN_ARCH_ROOM * (profile(kind).wheelR / LEAN_WHEEL_R) * Math.max(s.pitchGain, s.rollGain);
+  return leanRoomFor(kind, profile(kind).wheelR);
 }
 /** Glass panels float this far above the bevelled body surface. */
 const GLASS_LIFT = 0.015;
@@ -76,6 +68,16 @@ const TAIL_OFF = 0.62;
 /** The off tail lens's glow: red with a touch of orange (dim pure red is too dark to read next to the white heads). */
 const TAIL_GLIMMER = new THREE.Color(0xff3a1a);
 const TAIL_LIT = new THREE.Color(0xff0000);
+const HEAD_LIT = new THREE.Color(0xfff2c8);
+/**
+ * The red segment of a near tail lens while braking: brighter than the whole lens's BRAKE_GLOW, as the segment is a
+ * part of the lens and must read in the sun.
+ */
+const BRAKE_LENS = 3.2;
+const REVERSE_GLOW = 4;
+/** An indicator's flash: amber (LENS_AMBER), bright enough to read by day. */
+const AMBER = new THREE.Color(...LENS_AMBER);
+const INDICATOR_GLOW = 2.6;
 
 /**
  * The head lens's emissive intensity at a `night` (sim/lamps.ts lampDarkness). Parked, wrecked or switched off it only
@@ -222,6 +224,24 @@ function headOver(c: CabinLayout, y: number, z: number, r: number, s: number, ha
  * his head where the roof comes down in front of it (a raked windscreen): the least recline that does best is taken.
  */
 export function riderSeat(c: CabinLayout, rear: boolean, height: number, hat: boolean, out: RiderSeat): RiderSeat {
+  // (Worked out once per finished cabin and rider: CrowdView asks every frame for every seated rider, the same answer
+  // while he sits, 21 KB of closures a frame on a street. computeLayout, which changes the cabin as it goes, asks
+  // seatFor itself.)
+  let byRider = seats.get(c);
+  if (!byRider) seats.set(c, (byRider = new Map()));
+  const key = Math.round(height * 1e5) * 4 + (rear ? 2 : 0) + (hat ? 1 : 0);
+  let seat = byRider.get(key);
+  if (!seat) byRider.set(key, (seat = seatFor(c, rear, height, hat, { y: 0, z: 0, recline: 0 })));
+  out.y = seat.y;
+  out.z = seat.z;
+  out.recline = seat.recline;
+  return out;
+}
+
+/** The seats worked out so far, per cabin layout, by rider (riderSeat). */
+const seats = new WeakMap<CabinLayout, Map<number, Readonly<RiderSeat>>>();
+
+function seatFor(c: CabinLayout, rear: boolean, height: number, hat: boolean, out: RiderSeat): RiderSeat {
   const s = height;
   const z = rear && c.rearZ !== null ? c.rearZ : c.frontZ;
   const hipFor = (r: number): number => c.floor + SEAT_SHOULDER_CLEAR - SKELETON.shoulderY * s * Math.cos(r);
@@ -301,7 +321,7 @@ function computeLayout(kind: VehicleKind, prof: Profile, model: CarModel | null)
   // further off). Where the roof runs too far back for CHASE_HEAD of the back of his head to show under it, its painted
   // panel stops short and the glass under it carries on as a glass roof: 0.2-0.5 m of it on the cars, 1 m on the
   // compact hatchback, none on the pickup.
-  const ref = riderSeat(layout, false, REF_RIDER, false, { y: 0, z: 0, recline: 0 });
+  const ref = seatFor(layout, false, REF_RIDER, false, { y: 0, z: 0, recline: 0 });
   const neckY = ref.y + SKELETON.neckY * REF_RIDER * Math.cos(ref.recline);
   const neckZ = ref.z - SKELETON.neckY * REF_RIDER * Math.sin(ref.recline);
   const zt = neckZ - 0.12 * REF_RIDER;
@@ -314,7 +334,7 @@ function computeLayout(kind: VehicleKind, prof: Profile, model: CarModel | null)
   const gear = s.police ? -0.1 * s.length - 0.25 : kind === 'taxi' ? -0.08 * s.length - 0.25 : Infinity;
   layout.roof.z0 = Math.min(layout.roof.z1 - 0.6, gear, Math.max(layout.roof.z0, edge));
   // The wheel within WHEEL_REACH of the reference driver's shoulders, seated under the finished roof.
-  const drv = riderSeat(layout, false, REF_RIDER, false, { y: 0, z: 0, recline: 0 });
+  const drv = seatFor(layout, false, REF_RIDER, false, { y: 0, z: 0, recline: 0 });
   if (drv.recline > SEAT_RECLINE + 1e-9) layout.wheel = { ...wheel, z: Math.min(wheel.z, drv.z - SKELETON.shoulderY * REF_RIDER * Math.sin(drv.recline) + WHEEL_REACH) };
   return layout;
 }
@@ -433,14 +453,27 @@ const FIRE_ENGINE: VehicleBodyProfile = {
   straightSides: true,
 };
 
-function baseProfile(kind: VehicleKind): Profile {
+/** The drawn profile of a kind's near detail: its own (vehicleService.serviceProfile) where that reshapes the body. */
+const detailProfiles = new Map<VehicleKind, Profile>();
+function detailProfile(kind: VehicleKind): Profile {
+  const over = serviceProfile(kind);
+  if (!over) return profile(kind);
+  let p = detailProfiles.get(kind);
+  if (!p) {
+    p = fitProfile(kind, baseProfile(kind, over));
+    detailProfiles.set(kind, p);
+  }
+  return p;
+}
+
+function baseProfile(kind: VehicleKind, over?: VehicleBodyProfile): Profile {
   const s = VEHICLE_SPECS[kind];
   const L = s.length;
   const H = s.height;
   const hw = s.width / 2;
   const P = (pts: Array<[number, number]>): Pt[] => pts.map(([x, y]) => [x * L, y * H]);
   const base = { panes: [] as Pane[], ports: [] as Pt[][], rearSeats: false, drop: 0 };
-  const data = kind === 'firetruck' ? FIRE_ENGINE : s.bodyProfile;
+  const data = over ?? (kind === 'firetruck' ? FIRE_ENGINE : s.bodyProfile);
   if (data) return { ...base, rearSeats: !!data.rearSeats, body: P(data.body.map(([x, y]) => [x, y])), cabin: P(data.cabin.map(([x, y]) => [x, y])), cabinInset: data.cabinInset, wheelR: data.wheelR, wheelFront: data.wheelFront, wheelRear: data.wheelRear, lightY: data.lightY, rearR: data.rearWheelR, bodyW: data.bodyWidth };
   switch (kind) {
     case 'compact':
@@ -678,6 +711,122 @@ function addInterior(b: GeoBuilder, prof: Profile, kind: VehicleKind, c: CabinLa
   if (c.rearZ !== null) back(true, -(cabinHalf - 0.12), cabinHalf - 0.12);
 }
 
+/** Atlas cells of the interior's finishes (vehicleTextures): seat cloth, the dashboard's dark plastic, rubber. */
+const CLOTH_UV = [0.078, 0.422] as const;
+const DASH_UV = [0.422, 0.422] as const;
+const RUBBER_UV = [0.25, 0.25] as const;
+/** The headrests' height over the seat backs' tops and their depth (m): low, so the back of a rider's head shows over them. */
+const HEADREST_H = 0.13;
+
+/**
+ * High's interior inside a glass cabin, laid out by the seat frame (cabinLayout) and drawn in the fittings' draw in the
+ * fittings atlas's cloth, dark plastic and rubber: a floor; front seats (a reclined back and a headrest) and a rear
+ * bench with two headrests; a dashboard with a cowl over the driver's instruments; a steering wheel on its column; door
+ * cards with armrests; a centre console; and on a procedural body a rear shelf. Its vertices carry the fittings' `lamp`
+ * attribute (0). About 450 triangles a kind, shared by every car of it.
+ */
+function cabinInterior(prof: Profile, kind: VehicleKind, c: CabinLayout, shelf: boolean): THREE.BufferGeometry {
+  const s = VEHICLE_SPECS[kind];
+  const hw = s.width / 2;
+  const cabinHalf = hw - prof.cabinInset;
+  const pieces: THREE.BufferGeometry[] = [];
+  const add = (g: THREE.BufferGeometry, m: THREE.Matrix4, cell: readonly [number, number]): void => {
+    const flat = g.index ? g.toNonIndexed() : g;
+    if (flat !== g) g.dispose();
+    flat.applyMatrix4(m);
+    for (const name of Object.keys(flat.attributes)) if (name !== 'position') flat.deleteAttribute(name);
+    flat.computeVertexNormals();
+    const n = flat.getAttribute('position').count;
+    flat.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2).map((_, k) => (k % 2 ? cell[1] : cell[0])), 2));
+    flat.setAttribute('lamp', new THREE.Float32BufferAttribute(new Float32Array(n * 4), 4));
+    pieces.push(flat);
+  };
+  const M = (): THREE.Matrix4 => new THREE.Matrix4();
+  /** A box from (x0, y0, z0) to (x1, y1, z1), tilted about x through its bottom middle; its top drawn in by `taper`. */
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, cell: readonly [number, number], tilt = 0, taper = 0): void => {
+    const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+    g.translate(0, (y1 - y0) / 2, 0);
+    if (taper) {
+      const p = g.getAttribute('position');
+      for (let i = 0; i < p.count; i++) if (p.getY(i) > (y1 - y0) / 2) p.setX(i, p.getX(i) * (1 - taper));
+    }
+    add(g, M().makeTranslation((x0 + x1) / 2, y0, (z0 + z1) / 2).multiply(M().makeRotationX(tilt)), cell);
+  };
+  const c0 = Math.min(...prof.cabin.map((p) => p[0]));
+  const c1 = Math.max(...prof.cabin.map((p) => p[0]));
+  let lo = Infinity;
+  for (let k = 0; k <= 24; k++) lo = Math.min(lo, topAt(prof.body, c0 + ((c1 - c0) * k) / 24) + BEVEL);
+  const floor = c.floor;
+  const fl = spanAt(prof.cabin, floor + 0.01);
+  if (!fl) return new THREE.BufferGeometry();
+  // A floor 25 cm under the waistline (over the floor pan, where the riders' thighs rest), under the door cards and seat
+  // backs: what a look down through a side window meets.
+  const deck = Math.max(floor - 0.25, c.seatLow - THIGH_LOW + 0.03);
+  box(-(cabinHalf - 0.03), deck - 0.02, fl[0] + 0.03, cabinHalf - 0.03, deck, fl[1] - 0.03, DASH_UV);
+  const w = c.wheel;
+  // The dashboard ahead of the wheel (low, so the hands on the rim stay in view), and a cowl over the instruments.
+  const dashTop = floor + 0.05;
+  const dash = spanAt(prof.cabin, dashTop);
+  const dashFront = dash ? dash[1] - 0.03 : w.z + 0.15;
+  if (dashFront > w.z + 0.12) {
+    box(-(cabinHalf - 0.05), deck, w.z + 0.06, cabinHalf - 0.05, dashTop, dashFront, DASH_UV);
+    const cowl = spanAt(prof.cabin, dashTop + 0.06);
+    if (cowl && cowl[1] - 0.04 > w.z + 0.14) box(w.x - 0.17, dashTop - 0.01, w.z + 0.09, w.x + 0.17, dashTop + 0.055, Math.min(cowl[1] - 0.04, w.z + 0.26), DASH_UV, 0, 0.15);
+  }
+  // The steering wheel: rim, hub and the column down into the dash.
+  const tilt = M().makeTranslation(w.x, w.y, w.z).multiply(M().makeRotationX(w.tilt));
+  add(new THREE.TorusGeometry(w.radius, 0.02, 4, 14), tilt, RUBBER_UV);
+  add(new THREE.CylinderGeometry(0.055, 0.06, 0.04, 8).rotateX(Math.PI / 2), tilt.clone().multiply(M().makeTranslation(0, 0, 0.02)), RUBBER_UV);
+  const colLen = 0.3;
+  add(new THREE.CylinderGeometry(0.025, 0.032, colLen, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, colLen / 2 + 0.03), tilt, DASH_UV);
+  // Seats: backs reclined like the rider, their front face just behind the back of a
+  // rider of average size (as the plain interior's), and headrests above them.
+  const ref: RiderSeat = { y: 0, z: 0, recline: 0 };
+  const seat = (rear: boolean, x0: number, x1: number, rests: readonly number[]): void => {
+    riderSeat(c, rear, 1, false, ref);
+    const r = ref.recline;
+    const depth = 0.125 * 1.08;
+    const y0 = deck;
+    const t0 = (y0 - ref.y + depth * Math.sin(r)) / Math.cos(r);
+    const zBack = ref.z - t0 * Math.sin(r) - depth * Math.cos(r) - 0.015 / Math.cos(r);
+    const zc = zBack - 0.05;
+    const h = (floor + SEAT_BACK_TOP - y0) / Math.cos(r);
+    if (!(zc - 0.06 > fl[0] && zBack < fl[1])) return;
+    box(x0, y0, zc - 0.05, x1, y0 + h, zc + 0.05, CLOTH_UV, -r, 0.08);
+    // Headrests: the back's line carried on up past its top, a little further back (a tall rider leans back further).
+    for (const x of rests) {
+      const top = y0 + h * Math.cos(r);
+      const z = zc - h * Math.sin(r) - 0.03;
+      box(x - 0.12, top + 0.03, z - 0.04, x + 0.12, top + 0.03 + HEADREST_H, z + 0.04, CLOTH_UV, -r, 0.12);
+    }
+  };
+  const side = hw * 0.45;
+  seat(false, side - 0.24, side + 0.24, [side]);
+  seat(false, -side - 0.24, -side + 0.24, [-side]);
+  if (c.rearZ !== null) seat(true, -(cabinHalf - 0.12), cabinHalf - 0.12, [side, -side]);
+  // The centre console between the front seats.
+  box(-0.09, deck, c.frontZ - 0.25, 0.09, Math.max(deck + 0.05, floor - 0.07), Math.min(w.z + 0.05, fl[1] - 0.05), DASH_UV);
+  // Door cards inside each door under the window, with an armrest along them.
+  for (const sd of [-1, 1]) {
+    const x0 = sd * (cabinHalf - 0.06);
+    const x1 = sd * (cabinHalf - 0.02);
+    box(Math.min(x0, x1), deck, fl[0] + 0.05, Math.max(x0, x1), floor - 0.01, fl[1] - 0.05, CLOTH_UV);
+    const a0 = sd * (cabinHalf - 0.12);
+    box(Math.min(a0, x0), floor - 0.13, fl[0] + 0.15, Math.max(a0, x0), floor - 0.09, fl[1] - 0.15, DASH_UV);
+  }
+  // A shelf behind the rear seats under the rear window (an imported body has its own parcel shelf).
+  if (shelf && c.rearZ !== null) {
+    const [, , , rb] = prof.cabin as [Pt, Pt, Pt, Pt];
+    riderSeat(c, true, 1, false, ref);
+    const z0 = rb[0] + 0.04;
+    const z1 = ref.z - 0.25;
+    if (z1 - z0 > 0.1) box(-(cabinHalf - 0.06), floor - 0.03, z0, cabinHalf - 0.06, floor + 0.01, z1, DASH_UV);
+  }
+  const g = mergeGeometries(pieces)!;
+  for (const piece of pieces) piece.dispose();
+  return g;
+}
+
 /**
  * Painted roof and window pillars over a glass cabin (merged into the body), so the see-through glass reads as windows
  * in a car body; a burnt-out wreck, whose glass is gone, keeps them as an empty frame. The cabin profile runs
@@ -757,20 +906,239 @@ const MODEL_LENS_PROUD = 0.004;
 /** The one lamp lens shape every vehicle shares, scaled per lamp (its instances are drawn in one batch). */
 export const LAMP_LENS = lensGeometry();
 
+/** Where a lamp lens of a car stands: its LAMP_ID, the side it is on (+1 left, -1 right, 0 middle) and its transform. */
+interface LampPlace {
+  readonly id: number;
+  readonly role: 'head' | 'tail' | 'reverse';
+  readonly side: number;
+  readonly position: THREE.Vector3;
+  readonly quaternion: THREE.Quaternion;
+  readonly scale: THREE.Vector3;
+}
+
+/**
+ * The places of a kind's lamp lenses: on a procedural body, on its nose and tail (turned square to the rounded end where
+ * they sit); on an imported body, on its own lamps, square to each lamp's face and mostly sunk into it (its face stands
+ * MODEL_LENS_PROUD off the model's), with the made-up reverse lamp where the model has none.
+ */
+function lampPlaces(kind: VehicleKind, prof: Profile, round: EndRounding, lamp: LensSize, reverse: LensSize, model: CarModel | null): LampPlace[] {
+  const s = VEHICLE_SPECS[kind];
+  const out: LampPlace[] = [];
+  const ly = prof.lightY * s.height;
+  // Lenses stand just proud of the body's end faces (at +-length / 2), facing out of each end.
+  const front = s.length / 2 + 0.005;
+  const onEnd = (id: number, role: LampPlace['role'], side: number, x: number, y: number, rear: boolean, size: LensSize): void => {
+    const yaw = rear ? Math.PI - round.yaw(x, false) : round.yaw(x, true);
+    out.push({ id, role, side, position: round.apply(new THREE.Vector3(x, y, rear ? -front : front)), quaternion: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), scale: new THREE.Vector3(...size) });
+  };
+  const onLamp = (id: number, role: LampPlace['role'], side: number, l: ModelLamp): void => {
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(l.across, new THREE.Vector3().crossVectors(l.normal, l.across), l.normal));
+    out.push({ id, role, side, position: l.at.clone().addScaledVector(l.normal, MODEL_LENS_PROUD - MODEL_LENS_DEPTH / 2), quaternion: q, scale: new THREE.Vector3(l.size[0], l.size[1], MODEL_LENS_DEPTH) });
+  };
+  for (const side of [-1, 1]) {
+    const head = side > 0 ? LAMP_ID.headLeft : LAMP_ID.headRight;
+    const tail = side > 0 ? LAMP_ID.tailLeft : LAMP_ID.tailRight;
+    if (model) {
+      // (The model's lamps are listed left (+x) first.)
+      onLamp(head, 'head', side, model.head[side > 0 ? 0 : Math.min(1, model.head.length - 1)]!);
+      onLamp(tail, 'tail', side, model.tail[side > 0 ? 0 : Math.min(1, model.tail.length - 1)]!);
+    } else {
+      // (On the body's ends: a tractor's are its narrow hood and cab.)
+      const bodyHalf = (prof.bodyW ?? s.width) / 2;
+      onEnd(head, 'head', side, side * (bodyHalf - 0.32), ly, false, lamp);
+      const tl = tailLamp(kind, bodyHalf, ly);
+      onEnd(tail, 'tail', side, side * tl.x, tl.y, true, [tl.w, tl.h, lamp[2]]);
+    }
+  }
+  if (model) onLamp(LAMP_ID.reverse, 'reverse', 0, model.reverse);
+  else onEnd(LAMP_ID.reverse, 'reverse', 0, 0, ly - 0.05, true, reverse);
+  return out;
+}
+
+/**
+ * Lenses of the shared lens shape at `places`, as faces of a car's fittings: each vertex with its lamp's id and where
+ * it lies across the lens (from its inner edge to its outer one) and up it.
+ */
+function lensPieces(places: readonly LampPlace[]): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  const m = new THREE.Matrix4();
+  const axis = new THREE.Vector3();
+  for (const p of places) {
+    const g = LAMP_LENS.clone();
+    const local = g.getAttribute('position');
+    // Outer: towards the lamp's side of the car.
+    axis.set(1, 0, 0).applyQuaternion(p.quaternion);
+    const outer = (Math.sign(axis.x) || 1) * (p.side || 1);
+    const lamp = new Float32Array(local.count * 4);
+    for (let i = 0; i < local.count; i++) lamp.set([p.id, 0.5 + local.getX(i) * outer, 0.5 + local.getY(i), p.scale.x / p.scale.y], i * 4);
+    g.setAttribute('lamp', new THREE.BufferAttribute(lamp, 4));
+    const [cu, cv] = LENS_UV[p.id]!;
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(local.count * 2).map((_, k) => (k % 2 ? cv : cu)), 2));
+    g.applyMatrix4(m.compose(p.position, p.quaternion, p.scale));
+    out.push(g);
+  }
+  return out;
+}
+
+/**
+ * A car's near fittings with its lenses merged in (one draw): every vertex gets the `lamp` attribute (0 off the lenses),
+ * and the follow data (FollowSurface) is carried over, the lenses following the dents themselves.
+ */
+function withLenses(base: THREE.BufferGeometry, lenses: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const src = base.index ? base.toNonIndexed() : base;
+  const plain = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv'] as const) plain.setAttribute(name, src.getAttribute(name));
+  const n = src.getAttribute('position').count;
+  plain.setAttribute('lamp', new THREE.BufferAttribute(new Float32Array(n * 4), 4));
+  const pieces = [plain, ...lenses.map((l) => {
+    const g = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv', 'lamp'] as const) g.setAttribute(name, l.getAttribute(name));
+    return g;
+  })];
+  const out = mergeGeometries(pieces)!;
+  const follow = base.userData.follow as FollowSurface | undefined;
+  if (follow) {
+    const total = out.getAttribute('position').count;
+    const index = new Uint32Array(total * 3);
+    const weights = new Float32Array(total * 3);
+    index.set(follow.index);
+    weights.set(follow.weights);
+    out.userData.follow = { points: follow.points, index, weights } satisfies FollowSurface;
+  }
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
+}
+
+/** The side repeaters' lamp ids and the signal side each flashes with (-1 the car's left, +x). */
+const REPEATER_SIDES = [[LAMP_ID.sideLeft, -1], [LAMP_ID.sideRight, 1]] as const;
+/** A side repeater's size (m): long, low and thin, on each front wing behind the wheel arch. */
+const REPEATER = [0.075, 0.03, 0.01] as const;
+
+/**
+ * The side repeaters' lenses (LAMP_ID sideLeft and sideRight): an amber lozenge on each front wing behind its wheel
+ * arch, on the body's surface there (found by a ray at `body`), facing out.
+ */
+function repeaterPieces(kind: VehicleKind, body: THREE.BufferGeometry, wheelR: number): THREE.BufferGeometry[] {
+  const s = VEHICLE_SPECS[kind];
+  const z = AXLE * s.length - wheelR - 0.16;
+  const y = 2 * wheelR + 0.1;
+  const mesh = new THREE.Mesh(body, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  const out: THREE.BufferGeometry[] = [];
+  for (const side of [1, -1]) {
+    const hit = new THREE.Raycaster(new THREE.Vector3(side * (s.width / 2 + 1), y, z), new THREE.Vector3(-side, 0, 0)).intersectObject(mesh, false)[0];
+    if (!hit || hit.point.x * side < s.width / 2 - 0.25) continue;
+    const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 8, 1);
+    g.rotateZ(Math.PI / 2);
+    const flat = g.toNonIndexed();
+    g.dispose();
+    flat.deleteAttribute('uv');
+    flat.deleteAttribute('normal');
+    flat.scale(REPEATER[2], REPEATER[1], REPEATER[0]);
+    flat.translate(hit.point.x + side * (REPEATER[2] / 2 + 0.002), y, z);
+    flat.computeVertexNormals();
+    const p = flat.getAttribute('position');
+    const id = side > 0 ? LAMP_ID.sideLeft : LAMP_ID.sideRight;
+    const lamp = new Float32Array(p.count * 4);
+    for (let i = 0; i < p.count; i++) lamp.set([id, 0.5 + (p.getZ(i) - z) / REPEATER[0], 0.5 + (p.getY(i) - y) / REPEATER[1], REPEATER[0] / REPEATER[1]], i * 4);
+    flat.setAttribute('lamp', new THREE.BufferAttribute(lamp, 4));
+    const [cu, cv] = LENS_UV[id]!;
+    flat.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.count * 2).map((_, k) => (k % 2 ? cv : cu)), 2));
+    out.push(flat);
+  }
+  (mesh.material as THREE.Material).dispose();
+  return out;
+}
+
+/**
+ * High's near fittings: the plain ones with the lenses, the side repeaters (on the common cars) and the interior, which
+ * goes last: a camera inside the body (pressed against a wall) draws them without it (hideLiningInside, `linerStart`).
+ */
+function richFittings(base: THREE.BufferGeometry, lenses: readonly THREE.BufferGeometry[], kind: VehicleKind, body: THREE.BufferGeometry, interior: THREE.BufferGeometry | null): THREE.BufferGeometry {
+  const extra = REPEATERS.has(kind) ? repeaterPieces(kind, body, profile(kind).wheelR) : [];
+  const inside = interior && interior.getAttribute('position') ? [interior] : [];
+  const g = withLenses(base, [...lenses, ...extra, ...inside]);
+  if (inside.length) g.userData.linerStart = g.getAttribute('position').count - inside[0]!.getAttribute('position').count;
+  return g;
+}
+
+/** `glassTop` off the windscreen: no band. */
+const NO_BAND = 1000;
+
+/**
+ * A glass geometry with the windscreen's shade band (High's glass material darkens it): `glassTop`, the windscreen's top
+ * edge, on its triangles (those facing forward, not sideways, in the front half), and far above everything else.
+ */
+function withShadeBand(glass: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(glass.attributes)) g.setAttribute(name, a);
+  g.setIndex(glass.index);
+  const p = glass.getAttribute('position');
+  const top = new Float32Array(p.count).fill(NO_BAND);
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const a = new THREE.Vector3();
+  const screen: number[] = [];
+  let y = -Infinity;
+  // (The glass is non-indexed: three corners a triangle.)
+  for (let t = 0; !glass.index && t + 2 < p.count; t += 3) {
+    a.fromBufferAttribute(p, t);
+    const n = ab.fromBufferAttribute(p, t + 1).sub(a).cross(ac.fromBufferAttribute(p, t + 2).sub(a));
+    if (n.lengthSq() < 1e-14) continue;
+    n.normalize();
+    // (All the forward-facing glass of the front half: the sports car's raked screen faces as little as 0.3 forward at its
+    // top, and a stricter cut left the band's top halfway up it.)
+    if (n.z > 0.1 && Math.abs(n.x) < 0.5 && a.z > 0) {
+      screen.push(t);
+      for (let k = 0; k < 3; k++) y = Math.max(y, p.getY(t + k));
+    }
+  }
+  for (const t of screen) top.fill(y, t, t + 3);
+  g.setAttribute('glassTop', new THREE.BufferAttribute(top, 1));
+  g.boundingBox = glass.boundingBox?.clone() ?? null;
+  g.boundingSphere = glass.boundingSphere?.clone() ?? null;
+  return g;
+}
+
 const assets = new Map<string, KindAssets>();
 
-function kindAssets(kind: VehicleKind, coarse = false): KindAssets {
-  const key = `${shapeKey(kind)}:${coarse}`;
+/** The common cars, which High gives side repeaters. */
+const REPEATERS: ReadonlySet<VehicleKind> = new Set(['sedan', 'taxi', 'police', 'compact', 'muscle', 'sports', 'pickup', 'van']);
+
+/** Rims, shared by all of a kind's versions (one batch draw for every wheel of the kind). */
+const rims = new Map<string, THREE.BufferGeometry>();
+function rimFor(kind: VehicleKind, radius: number, offset = 0): THREE.BufferGeometry {
+  const key = `${kind}:${radius}:${offset}`;
+  let g = rims.get(key);
+  if (!g) {
+    g = rimGeometry(radius, kind).translate(offset, 0, 0);
+    rims.set(key, g);
+  }
+  return g;
+}
+
+/**
+ * A kind's drawn parts. `coarse`: the software tier's far version. `high`: High's near detail, which is one of two
+ * things. A car gets its interior in the fittings, side repeaters and the glass's shade band. A working vehicle
+ * (vehicleService.hasDetail) gets its own fittings, painted parts and glass over the base ones, and shares the base's
+ * tyres, rims and far versions, so its far version draws exactly the base.
+ */
+function kindAssets(kind: VehicleKind, coarse = false, high = false): KindAssets {
+  high &&= !coarse;
+  const key = `${shapeKey(kind)}:${coarse}:${high}`;
   let a = assets.get(key);
   if (a) return a;
   const model = carModel(kind);
+  const detailed = high && !model && hasDetail(kind);
+  const rich = high && !detailed;
   if (model) {
-    a = modelAssets(kind, model, coarse);
+    a = modelAssets(kind, model, coarse, rich);
     assets.set(key, a);
     return a;
   }
+  const base = detailed ? kindAssets(kind) : null;
   const s = VEHICLE_SPECS[kind];
-  const prof = profile(kind);
+  const prof = detailed ? detailProfile(kind) : profile(kind);
   const hw = s.width / 2;
   const { pts, arches } = withArches(withPaneVertices(prof.body, prof.panes), prof, s.length);
   const onArch = (p: Pt, q: Pt): boolean => {
@@ -800,6 +1168,8 @@ function kindAssets(kind: VehicleKind, coarse = false): KindAssets {
     // Side windows of box-shaped vehicles: dark backing behind the glass, cut into the flanks.
     holes: box ? [prof.cabin, ...prof.ports] : [],
     holeShade: DARK,
+    // The bus's detailed windows are open on a saloon (its seats and rails are in the fittings).
+    holeDepth: detailed && kind === 'bus' ? BUS_SALOON : 0,
     sideShade: (p, q, x) => (onArch(p, q) || inPane(p, q, x) ? DARK : 1),
   });
   if (kind === 'pickup') {
@@ -829,7 +1199,8 @@ function kindAssets(kind: VehicleKind, coarse = false): KindAssets {
     for (const side of [-1, 1]) bb.box(side * 0.84 - 0.02, deck + 0.06, zc - 0.2, side * 0.84 + 0.02, deck + 0.2, zc + 0.17, 1);
   }
   if (kind === 'van') addVanRibs(bb, prof, s.length, hw);
-  if (prof.bodyW !== undefined) {
+  // (The tractor's detailed mudguards are curved: vehicleService.serviceBody.)
+  if (prof.bodyW !== undefined && !detailed) {
     // Mudguards over the big rear wheels, out from the body to the spec width: a plate over the tyre's top and one
     // down either end of it.
     const wz = prof.wheelRear * s.length;
@@ -848,9 +1219,13 @@ function kindAssets(kind: VehicleKind, coarse = false): KindAssets {
   if (!coarse) addArchLips(bb, arches, kind, s.width / 2);
   const layout = cabinLayout(kind);
   if (layout) {
-    if (!coarse) addInterior(bb, prof, kind, layout);
-    addRoof(bb, prof, kind, layout, coarse);
+    // A longer detailed cab (the fire engine's crew cab) is roofed back to its own rear window; the riders sit in the
+    // base layout, under the same roof.
+    const roofed = detailed && prof.cabin[2]![0] < layout.roof.z0 + 0.03 ? { ...layout, roof: { ...layout.roof, z0: prof.cabin[2]![0] - 0.03 } } : layout;
+    if (!coarse && !rich) addInterior(bb, prof, kind, roofed);
+    addRoof(bb, prof, kind, roofed, coarse);
   }
+  if (detailed) serviceBody(bb, kind, { ...prof, leanRoom: leanRoom(kind), rearR: wheelRadius(prof, false) });
   const round = new EndRounding(kind, prof, ARCH_GAP);
   const body = round.geometry(coarse ? bb.build() : sculptBody(bb.build(), kind, prof));
   const gb = new GeoBuilder();
@@ -866,12 +1241,24 @@ function kindAssets(kind: VehicleKind, coarse = false): KindAssets {
     const v = new THREE.Vector3(0, dy, dx);
     addPanel(gb, o, u, v, Math.max(1, Math.ceil(u.length() / spacing)), Math.max(1, Math.ceil(len / spacing)), 1);
   }
+  if (detailed) serviceGlass(gb, kind, prof);
   const cabin = gb.build();
   if (!coarse) taperCabin(cabin, kind);
   round.geometry(cabin);
+  const paneOut = BEVEL + GLASS_LIFT;
+  const lamp: LensSize = [0.36, kind === 'sports' ? 0.085 : 0.14, 0.05];
+  const reverse: LensSize = [0.18, 0.08, 0.04];
+  // The near fittings carry the lenses (the far version draws them through the part batches).
+  const lenses = lensPieces(lampPlaces(kind, prof, round, lamp, reverse, null));
+  if (base) {
+    const kit = mergeKit(exteriorGeometry(kind, { ...prof, paneOut }, DETAIL_CELL, false, DETAIL_CELL), serviceKit(kind, { ...prof, paneOut, rearR: wheelRadius(prof, false) }, DETAIL_CELL));
+    a = { ...base, body, cabin: withShadeBand(cabin), exterior: withLenses(round.geometry(kit, false), lenses), prof, round };
+    assets.set(key, a);
+    return a;
+  }
   const wheel = coarse ? new THREE.CylinderGeometry(prof.wheelR, prof.wheelR, 0.26, 6) : tireGeometry(prof.wheelR);
   if (coarse) wheel.rotateZ(Math.PI / 2);
-  const rim = alloyGeometry(prof.wheelR, kind);
+  const rim = rimFor(kind, prof.wheelR);
   // Big rear wheels are broader too.
   const rearR = wheelRadius(prof, false);
   let rearWheel = wheel;
@@ -881,18 +1268,41 @@ function kindAssets(kind: VehicleKind, coarse = false): KindAssets {
     if (coarse) rearWheel.rotateZ(Math.PI / 2);
     rearWheel.scale(REAR_TYRE_BROAD, 1, 1);
     // (The rim's face out on the broad tyre's.)
-    rearRim = alloyGeometry(rearR, kind).translate((REAR_TYRE_BROAD - 1) * TYRE_HALF, 0, 0);
+    rearRim = rimFor(kind, rearR, (REAR_TYRE_BROAD - 1) * TYRE_HALF);
   }
-  const exterior = coarse ? new THREE.BufferGeometry() : round.geometry(exteriorGeometry(kind, { ...prof, paneOut: BEVEL + GLASS_LIFT }), false);
-  const lamp: LensSize = [0.36, kind === 'sports' ? 0.085 : 0.14, 0.05];
-  const reverse: LensSize = [0.18, 0.08, 0.04];
-  a = { body, cabin, exterior, wheel, rim, rearWheel, rearRim, lamp, reverse, prof, round, farBody: body, farCabin: cabin, farExterior: exterior, model: null };
+  const farExterior = coarse ? new THREE.BufferGeometry() : round.geometry(exteriorGeometry(kind, { ...prof, paneOut }), false);
+  // (High's fittings carry the interior too.)
+  const exterior = coarse ? farExterior : rich ? richFittings(farExterior, lenses, kind, body, layout ? cabinInterior(prof, kind, layout, true) : null) : withLenses(farExterior, lenses);
+  a = { body, cabin: rich ? withShadeBand(cabin) : cabin, exterior, wheel, rim, rearWheel, rearRim, lamp, reverse, prof, round, farBody: body, farCabin: cabin, farExterior, model: null };
   assets.set(key, a);
   return a;
 }
 
+/** The base fittings and a detail kit in one geometry (one draw), both in the fittings' attributes. */
+function mergeKit(base: THREE.BufferGeometry, kit: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (kit.getAttribute('position').count === 0) return base;
+  const g = mergeGeometries([base, kit])!;
+  base.dispose();
+  kit.dispose();
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+/**
+ * The longest edge of a detailed kit's subdivision (m): the bus body's spacing. A dent bends a fitting by its vertices;
+ * at this spacing a working vehicle's detailed fittings, body and glass have no more vertices to bend and upload than
+ * its base ones on main (the bus 43,644 against 43,956).
+ */
+const DETAIL_CELL = 0.45;
+
+/** How deep the bus's detailed side windows open on its saloon (m in from the flank). */
+const BUS_SALOON = 0.62;
+
 const camLocal = new THREE.Vector3();
 const bodyInverse = new THREE.Matrix4();
+/** The longest piece of a box inside an imported body (its bulkheads), so dents bend it (m). */
+const DENT_CELL = 0.3;
 /** How far round its box a camera counts as inside an imported body (m). */
 const INSIDE_MARGIN = 0.1;
 
@@ -933,23 +1343,30 @@ function shaded(g: THREE.BufferGeometry, shade: number): THREE.BufferGeometry {
  * interior (floor, seats, dash and steering wheel, laid out by cabinLayout) merged in, its windows as the glass, its trim
  * as the fittings, and the unrefined parts for the far versions. Tyres and rims are the view's own, at the model's size.
  */
-function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean): KindAssets {
+function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: boolean): KindAssets {
   const prof = profile(kind);
   const layout = cabinLayout(kind);
   let body: THREE.BufferGeometry;
   if (coarse) body = mergeGeometries([shaded(m.farPaint, 1), shaded(m.farTrim, 0.12)])!;
   else {
     const bb = new GeoBuilder();
-    if (layout) addInterior(bb, prof, kind, layout);
+    if (layout && !rich) addInterior(bb, prof, kind, layout);
     // Dark bulkheads closing the cabin off from the bonnet and the boot below the windows: the model's panels are
     // single surfaces facing out, so a look through the windscreen down past the rear seats saw out of the boot.
     // (Inside the glass's own half width: the body draws in above the beltline, and wider they showed through it.)
     const half = m.cabinHalf - 0.06;
     const [fb, , , rb] = m.cabin as [Pt, Pt, Pt, Pt];
-    for (const z of [fb[0] - 0.02, rb[0] + 0.02]) bb.box(-half, m.bottom + 0.05, z - 0.02, half, m.beltY + 0.04, z + 0.02, DARK);
+    // (Split every 30 cm, so a deep dent in the nose or tail bends them with the paint: whole, a 40 cm dent in the
+    // compact's tail pushed the paint in past its bulkhead, which stood through the crumpled tail.)
+    // (Ahead of the tail lamps' lenses, whose faces reach into the compact's hatch: one through them hid them.)
+    let lampIn = -Infinity;
+    const lp = m.lens.getAttribute('position');
+    for (let i = 0; i < lp.count; i++) if (lp.getZ(i) < 0) lampIn = Math.max(lampIn, lp.getZ(i));
+    const rear = Math.max(rb[0] + 0.02, lampIn + 0.04);
+    for (const z of [fb[0] - 0.02, rear]) bb.box(-half, m.bottom + 0.05, z - 0.02, half, m.beltY + 0.04, z + 0.02, DARK, 0, DENT_CELL);
     // And the parcel shelf under the rear window, filled down to the floor pan, so no look passes under its foot.
     const rw = m.rearWindow;
-    if (rw && rw.z < rb[0] - 0.05) bb.box(-half, m.bottom + 0.05, rw.z - 0.03, half, rw.y - 0.01, rb[0], DARK);
+    if (rw && rw.z < rb[0] - 0.05) bb.box(-half, m.bottom + 0.05, Math.max(rw.z - 0.03, lampIn + 0.02), half, rw.y - 0.01, rear, DARK, 0, DENT_CELL);
     const interior = bb.build();
     // The paint, the cabin's dark lining (seen through the windows) and the interior, in the body's one draw.
     // The lining last: a camera inside the body (pressed against a wall) leaves it out (hideLiningInside).
@@ -964,19 +1381,24 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean): KindAsset
   }
   const wheel = coarse ? new THREE.CylinderGeometry(m.wheelR, m.wheelR, 0.26, 6) : tireGeometry(m.wheelR);
   if (coarse) wheel.rotateZ(Math.PI / 2);
-  const rim = alloyGeometry(m.wheelR, kind);
+  const rim = rimFor(kind, m.wheelR);
+  const lamp: LensSize = [0.36, 0.14, 0.05];
+  const reverse: LensSize = [0.18, 0.08, 0.04];
+  const round = new EndRounding(kind, prof, ARCH_GAP, true);
+  // The near fittings carry the model's own lamp faces as its lenses (and the made-up reverse lamp's, where it has none).
+  const made = m.ownReverse ? [] : lensPieces(lampPlaces(kind, prof, round, lamp, reverse, m).filter((p) => p.role === 'reverse'));
   return {
     body,
-    cabin: coarse ? m.farGlass : m.glass,
-    exterior: coarse ? new THREE.BufferGeometry() : m.trim,
+    cabin: coarse ? m.farGlass : rich ? withShadeBand(m.glass) : m.glass,
+    exterior: coarse ? new THREE.BufferGeometry() : rich ? richFittings(m.trim, [m.lens, ...made], kind, body, layout ? cabinInterior(prof, kind, layout, false) : null) : withLenses(m.trim, [m.lens, ...made]),
     wheel,
     rim,
     rearWheel: wheel,
     rearRim: rim,
-    lamp: [0.36, 0.14, 0.05],
-    reverse: [0.18, 0.08, 0.04],
+    lamp,
+    reverse,
     prof,
-    round: new EndRounding(kind, prof, ARCH_GAP, true),
+    round,
     farBody: m.farPaint,
     farCabin: m.farGlass,
     farExterior: m.farTrim,
@@ -1035,6 +1457,9 @@ const shadowBodies = new Map<string, THREE.BufferGeometry>();
 /**
  * The one shadow caster of a detailed vehicle of `kind`: its body, fittings, glass and tyres at rest merged into one
  * geometry, so a car costs one draw in the shadow pass. A burnt-out wreck has lost its glass and tyres.
+ * Positions only, welded and indexed (the depth pass reads nothing else): a dented car moves each corner once in its
+ * own copy (DentedPoints), the first `userData.dentable` of them (its tyres, last, never dent). Unwelded, with normals,
+ * re-denting it was 35 to 45 % of what a dent cost.
  */
 export function shadowBody(kind: VehicleKind, burnt: boolean): THREE.BufferGeometry {
   const key = `${shapeKey(kind)}:${burnt}`;
@@ -1043,20 +1468,24 @@ export function shadowBody(kind: VehicleKind, burnt: boolean): THREE.BufferGeome
   const a = kindAssets(kind);
   const s = VEHICLE_SPECS[kind];
   const parts = [positionsOnly(a.body), positionsOnly(a.exterior)];
+  if (!burnt) parts.push(positionsOnly(a.cabin));
+  const shell = mergeVertices(mergeGeometries(parts)!, 1e-4);
+  for (const p of parts) p.dispose();
+  const wheels: THREE.BufferGeometry[] = [];
   if (!burnt) {
-    parts.push(positionsOnly(a.cabin));
     for (const front of [true, false]) {
       const z = (front ? a.prof.wheelFront : a.prof.wheelRear) * s.length;
-      for (const side of [-1, 1]) parts.push(positionsOnly(front ? a.wheel : a.rearWheel, new THREE.Matrix4().makeTranslation(side * wheelTrack(kind, front), wheelRadius(a.prof, front), z)));
+      for (const side of [-1, 1]) wheels.push(positionsOnly(front ? a.wheel : a.rearWheel, new THREE.Matrix4().makeTranslation(side * wheelTrack(kind, front), wheelRadius(a.prof, front), z)));
     }
   }
-  g = mergeGeometries(parts)!;
-  for (const p of parts) p.dispose();
-  // Flat normals let a dented car bend its own copy (DentedGeometry), so its shadow shows the dent too. (A sliver with
-  // no area gets an upward one: it casts only depth, but no normal anywhere may be zero, which shades NaN.)
-  g.computeVertexNormals();
-  const n = g.getAttribute('normal');
-  for (let i = 0; i < n.count; i++) if (!(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) > 0.5)) n.setXYZ(i, 0, 1, 0);
+  const tyres = wheels.length ? mergeVertices(mergeGeometries(wheels)!, 1e-4) : null;
+  for (const p of wheels) p.dispose();
+  g = tyres ? mergeGeometries([shell, tyres])! : shell;
+  g.userData.dentable = shell.getAttribute('position').count;
+  if (tyres) {
+    shell.dispose();
+    tyres.dispose();
+  }
   g.computeBoundingBox();
   g.computeBoundingSphere();
   shadowBodies.set(key, g);
@@ -1103,6 +1532,49 @@ function glassMaterial(color: number, map: THREE.Texture): THREE.MeshStandardMat
   m.forceSinglePass = true;
   m.onBeforeCompile = glassFresnel;
   m.customProgramCacheKey = () => GLASS_PROGRAM;
+  return keepsPatches(m);
+}
+
+/** High's shade band: how far below the windscreen's top it starts and is full (m), and its dark blue-grey (linear). */
+const BAND_FROM = 0.17;
+const BAND_FULL = 0.05;
+const BAND_TINT = '0.012, 0.03, 0.05';
+/** High's glass mirrors the sky this much more at grazing angles (times its Fresnel term) than face on. */
+const GLASS_GRAZE = 3;
+
+/**
+ * High's intact glass: the tinted glass with a sky reflection that brightens towards grazing angles (Schlick on the
+ * environment's reflection, not only on the opacity) and a darker band along the top of the windscreen (`glassTop`,
+ * withShadeBand: the band runs BAND_FROM to BAND_FULL under it), nearly opaque.
+ */
+function richGlassMaterial(color: number, map: THREE.Texture): THREE.MeshStandardMaterial {
+  const m = glassMaterial(color, map);
+  m.name = 'vehicle-glass-high';
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float glassTop;\nvarying float vGlassBand;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlassBand = position.y - glassTop;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vGlassBand;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+float glassBand = smoothstep( -${BAND_FROM.toFixed(3)}, -${BAND_FULL.toFixed(3)}, vGlassBand );
+diffuseColor.rgb = mix( diffuseColor.rgb, vec3( ${BAND_TINT} ), glassBand );`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+  float glassFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+  float glassFresnel = pow( 1.0 - clamp( glassFacing, 0.0, 1.0 ), 4.0 );
+  diffuseColor.a = min( 1.0, diffuseColor.a * mix( 1.0, ${GLASS_EDGE.toFixed(4)}, glassFresnel ) );
+  diffuseColor.a = mix( diffuseColor.a, 0.96, glassBand );
+  outgoingLight += reflectedLight.indirectSpecular * ( ${GLASS_SHEEN.toFixed(1)} + ${GLASS_GRAZE.toFixed(1)} * glassFresnel ) * ( 1.0 - 0.4 * glassBand );
+}
+#include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => `${GLASS_PROGRAM}-high`;
   return m;
 }
 
@@ -1121,6 +1593,8 @@ function plainTexture(): THREE.Texture {
 }
 
 const glassMat = glassMaterial(GLASS_TINT, plainTexture());
+/** High's intact glass (on the rich kinds' glass, which carries the shade band's attribute). */
+const richGlassMat = richGlassMaterial(GLASS_TINT, glassMat.map!);
 /** Cracked (condition < 0.55) and shattered (< 0.25) glass; the tint is part of the texture. */
 const crackedGlassMat = glassMaterial(0xffffff, crackedGlassTexture(false));
 const shatteredGlassMat = glassMaterial(0xffffff, crackedGlassTexture(true));
@@ -1128,8 +1602,54 @@ const shatteredGlassMat = glassMaterial(0xffffff, crackedGlassTexture(true));
 const tireMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, vertexColors: true });
 tireMat.name = 'vehicle-tyre';
 const rimMat = new THREE.MeshStandardMaterial({ color: 0xc4c6c8, roughness: 0.24, metalness: 0.92, vertexColors: true });
+/** Painted steel wheels (vehicleService.paintedRim): satin paint, not polished alloy; the geometry's tones colour them. */
+const steelRimMat = new THREE.MeshStandardMaterial({ color: 0xd4d6d8, roughness: 0.42, metalness: 0.35, vertexColors: true });
+/** The working vehicles' gear in fixed colours (vehicleService.GearRole): an unlit clear lens, the liveries. */
+const GEAR_MATS: Partial<Record<GearRole, THREE.MeshStandardMaterial>> = {
+  clear: new THREE.MeshStandardMaterial({ color: 0xd6d9dc, roughness: 0.18, metalness: 0.35 }),
+  stripeRed: new THREE.MeshStandardMaterial({ color: 0xc01818, roughness: 0.45, metalness: 0.1 }),
+  stripeBlue: new THREE.MeshStandardMaterial({ color: 0x1b469c, roughness: 0.45, metalness: 0.1 }),
+  stripeWhite: new THREE.MeshStandardMaterial({ color: 0xf2f2f0, emissive: 0x1a1a1a, emissiveIntensity: 1, roughness: 0.35, metalness: 0.2 }),
+  chevronRed: new THREE.MeshStandardMaterial({ color: 0xc01818, emissive: 0x200000, emissiveIntensity: 1, roughness: 0.35, metalness: 0.15 }),
+  chevronLime: new THREE.MeshStandardMaterial({ color: 0xcdee1c, emissive: 0x2a3200, emissiveIntensity: 1, roughness: 0.35, metalness: 0.15 }),
+  emblemBlue: new THREE.MeshStandardMaterial({ color: 0x1b469c, roughness: 0.4, metalness: 0.1 }),
+  emblemWhite: new THREE.MeshStandardMaterial({ color: 0xf6f6f4, roughness: 0.4, metalness: 0.1 }),
+};
+/** The bus routes' lit destination signs (vehicleService.BUS_ROUTES), one material each, made when first needed. */
+const routeMats: THREE.MeshStandardMaterial[] = [];
+function routeMaterial(route: number): THREE.MeshStandardMaterial {
+  let m = routeMats[route];
+  if (!m) {
+    const t = routeTexture(route);
+    m = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.5 });
+    m.name = 'bus-route-sign';
+    routeMats[route] = m;
+  }
+  return m;
+}
+/** A warning lens flashing in a light bar or beacon: its lit glow (linear RGB) and the dim one between flashes. */
+const FLASH_RED: Rgb = [13, 0.4, 0.1];
+const FLASH_WHITE: Rgb = [7, 6.4, 5.6];
+const FLASH_FLAT_RED: Rgb = [1, 0.02, 0.01];
+const FLASH_FLAT_WHITE: Rgb = [1.2, 1.15, 1.05];
+/** The bus saloon's ceiling lights after dark (times the night factor). */
+const CABIN_LIGHT = 1.6;
 const exteriorMaps = exteriorTextures();
-const exteriorMat = new THREE.MeshStandardMaterial({ map: exteriorMaps.color, roughnessMap: exteriorMaps.surface, metalnessMap: exteriorMaps.surface, roughness: 1, metalness: 1 });
+/** The fittings (vehicleLamps): each car draws its own copy (its plate and lamps); this one stands for them in shared draws. */
+const exteriorMat = asFittings(new THREE.MeshStandardMaterial({ map: exteriorMaps.color, roughnessMap: exteriorMaps.surface, metalnessMap: exteriorMaps.surface, roughness: 1, metalness: 1 }));
+exteriorMat.name = 'vehicle-fittings';
+/**
+ * The fittings of a car drawn as the far version (in the part batches, or a dented one's own): pulled towards the camera
+ * by a polygon offset, which keeps shut lines and sills laid a few millimetres off the paint clear of it at any
+ * distance (the depth buffer's step is 2 mm at 100 m and 8 mm at 200 m), and as close to it up close as the near ones.
+ */
+const farFittingsMat = exteriorMat.clone();
+farFittingsMat.name = 'vehicle-far-fittings';
+farFittingsMat.polygonOffset = true;
+farFittingsMat.polygonOffsetFactor = -1;
+farFittingsMat.polygonOffsetUnits = -2;
+/** A far car this near (a parked car in the drive-in's lot, drawn far however near) draws the near fittings. */
+const NEAR_TRIM_RANGE = 40;
 /** Soot, char and bare metal (fx/burnt.ts), shared by every wreck. */
 const burntMat = burntMaterial();
 /** A smashed lamp: dark, never lit. */
@@ -1186,6 +1706,8 @@ farPaintMat.name = 'vehicle-far-paint';
 const FAR_BODY = { castShadow: true, receiveShadow: true, noContact: true } as const;
 const FAR_PAINT = { ...FAR_BODY, tinted: true } as const;
 const FAR_FITTINGS = { receiveShadow: true, noContact: true } as const;
+/** A part drawn plain (one object for every frame's adds). */
+const PLAIN = {} as const;
 
 /**
  * The shade under a car. The ground beneath it sees almost none of the sky, which neither the sun's shadow (none in a
@@ -1258,30 +1780,59 @@ function stripeGeometry(kind: VehicleKind): THREE.BufferGeometry {
 /** The shadow body is only ever drawn into the shadow map (SHADOW_LAYER), with three's depth material. */
 const shadowOnlyMat = new THREE.MeshBasicMaterial();
 
-const bodyMats = new Map<number, THREE.MeshPhysicalMaterial>();
-const BODY_PAINT_PROGRAM = 'gta7-vehicle-paint-rim-v1';
+const bodyMats = new Map<string, THREE.MeshPhysicalMaterial>();
 
-/** Gives vehicle silhouettes a cool edge response at night without adding another post effect. */
-function vehiclePaintRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
-  shader.fragmentShader = shader.fragmentShader.replace(
-    '#include <output_fragment>',
-    `{
-  float gta7PaintFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
-  float gta7PaintRim = pow( 1.0 - clamp( gta7PaintFacing, 0.0, 1.0 ), 3.0 );
-  outgoingLight += vec3( 0.03, 0.07, 0.14 ) * gta7PaintRim;
-}
-#include <output_fragment>`,
-  );
+/**
+ * Road dust on High: a film low on the flanks of some cars (DUST_LEVELS, by a hash of the car's id), dull and pale, full
+ * up to DUST_LOW m over the road and gone by DUST_HIGH, on the paint only (not its dark wheel wells or interior).
+ */
+const DUST_LEVELS = [0, 0, 0, 0.45, 0.45, 0.8] as const;
+const DUST_LOW = 0.2;
+const DUST_HIGH = 0.6;
+/** (Linear. Paler or stronger, a black car's lower half read as beige primer.) */
+const DUST = '0.16, 0.135, 0.105';
+
+/** The dust level of vehicle `id` (0 for most). */
+export function dustOf(id: number): number {
+  return DUST_LEVELS[(Math.imul(id ^ 0x2545f491, 0x9e3779b1) >>> 24) % DUST_LEVELS.length]!;
 }
 
-/** Body paint; the geometry's vertex shade darkens the interior and wheel wells within the same draw. */
-function bodyMaterial(color: number): THREE.MeshPhysicalMaterial {
-  let m = bodyMats.get(color);
+function dustPatch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.uniforms.dustAmount = { value: (this.userData.dust as number | undefined) ?? 0 };
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying float vDustY;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDustY = position.y;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vDustY;\nuniform float dustAmount;')
+    .replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+float dust = 0.0;
+#ifdef USE_COLOR
+dust = dustAmount * ( 1.0 - smoothstep( ${DUST_LOW.toFixed(2)}, ${DUST_HIGH.toFixed(2)}, vDustY ) ) * step( 0.5, vColor.r );
+#endif
+diffuseColor.rgb = mix( diffuseColor.rgb, vec3( ${DUST} ), dust * 0.5 );`,
+    )
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.85, dust );')
+    .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - 0.85 * dust;\n#endif');
+}
+
+/**
+ * Body paint; the geometry's vertex shade darkens the interior and wheel wells within the same draw. On High (`rich`)
+ * every body is drawn with the dust patch (one program: a clean car's dust is 0).
+ */
+function bodyMaterial(color: number, dust = 0, rich = false): THREE.MeshPhysicalMaterial {
+  const key = `${color}:${rich ? dust : 0}:${rich}`;
+  let m = bodyMats.get(key);
   if (!m) {
     m = new THREE.MeshPhysicalMaterial({ color, ...PAINT });
-    m.onBeforeCompile = vehiclePaintRim;
-    m.customProgramCacheKey = () => BODY_PAINT_PROGRAM;
-    bodyMats.set(color, m);
+    if (rich) {
+      m.userData.dust = dust;
+      m.onBeforeCompile = dustPatch;
+      m.customProgramCacheKey = () => 'vehicle-paint-dust';
+      keepsPatches(m);
+    }
+    bodyMats.set(key, m);
   }
   return m;
 }
@@ -1315,8 +1866,19 @@ export function fadeMaterial(m: THREE.Material): THREE.Material {
   // clone() drops shader patches (the glass's Fresnel): the fade copy keeps them, on the same program family.
   c.onBeforeCompile = m.onBeforeCompile;
   c.customProgramCacheKey = m.customProgramCacheKey;
+  // (A car's fittings copy keeps its plate and lamps.)
+  shareFittings(m, c);
   if (!m.transparent) c.alphaHash = true;
   return c;
+}
+
+/** Whether vehicles are drawn in High's detail (setVehicleDetail). */
+let richDetail = false;
+
+/** The tier's detail: High's lenses with depth, the cars' interiors and the working vehicles' near parts, or Medium's and Low's. */
+export function setVehicleDetail(high: boolean): void {
+  richDetail = high;
+  setLensDetail(high);
 }
 
 /** While set, batched parts skip three's per-frame world-matrix update: drawParts places their instances itself. */
@@ -1356,7 +1918,24 @@ export class VehicleView {
   private readonly body: THREE.Mesh;
   private readonly cabin: THREE.Mesh;
   private readonly exterior: THREE.Mesh;
-  private readonly kindAssets: KindAssets;
+  private kindAssets: KindAssets;
+  /** Whether the view draws High's near assets, and High's roof gear (ensureDetail). */
+  private rich = false;
+  private detailed = false;
+  /** Gear drawn by one version only: true, the detailed one's (High, near); false, the base one's. */
+  private readonly tierOf = new Map<THREE.Object3D, boolean>();
+  /** The rims' material: polished alloy and hubcaps, or painted steel. */
+  private readonly rimMaterial: THREE.Material;
+  /** Warning lenses that flash while the vehicle is powered (fire engine, ambulance): two red phases, a white one, the spec gear's lit boxes (base version), and the lens the glow is drawn at. */
+  private flash: { a: THREE.MeshStandardMaterial; b: THREE.MeshStandardMaterial; white: THREE.MeshStandardMaterial; base: THREE.MeshStandardMaterial[]; glow: THREE.Mesh | null } | null = null;
+  /** The bus saloon's ceiling lights. */
+  private cabinLight: THREE.MeshStandardMaterial | null = null;
+  /** The bus's destination signs (their route's material is set at bind). */
+  private readonly signs: THREE.Mesh[] = [];
+  /** Lenses of the detailed gear: smashed by a dent like the lamps, charred with a wreck. */
+  private readonly gearLenses: Array<{ mesh: THREE.Mesh; mat: THREE.Material; base: THREE.Vector3; broken: boolean }> = [];
+  /** The light bar's red and blue lenses the glow is drawn at: the base bar's and the detailed one's. */
+  private sirenSets: { base: { red: THREE.Mesh; blue: THREE.Mesh } | null; detail: { red: THREE.Mesh; blue: THREE.Mesh } | null } = { base: null, detail: null };
   /** Casts the car's shadow in one draw (shadowBody); the meshes the camera sees cast none. */
   private readonly shadowCaster: THREE.Mesh;
   private distantMesh: THREE.Mesh | null = null;
@@ -1382,9 +1961,10 @@ export class VehicleView {
   /** Wheels with their pivot's place on the body: they stay planted on the road while the body leans. */
   /** `flat`: the wheel's index in Vehicle.flat (front left, front right, rear left, rear right). */
   /** `r`: its radius, which it spins by. */
-  private readonly wheels: Array<{ pivot: THREE.Group; tire: THREE.Mesh; rim: THREE.Mesh; front: boolean; base: THREE.Vector3; flat: number; r: number }> = [];
+  /** `inner`: the inner tyre of a dual rear wheel (High, near). */
+  private readonly wheels: Array<{ pivot: THREE.Group; tire: THREE.Mesh; rim: THREE.Mesh; inner: THREE.Mesh | null; front: boolean; base: THREE.Vector3; flat: number; r: number }> = [];
   /** Head, tail and reverse lamps with their working material (smashed and burnt ones swap theirs out) and place. */
-  private readonly lamps: Array<{ mesh: THREE.Mesh; mat: THREE.Material; broken: boolean; base: THREE.Vector3; head: boolean; role: 'head' | 'tail' | 'reverse' }> = [];
+  private readonly lamps: Array<{ mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; broken: boolean; base: THREE.Vector3; head: boolean; role: 'head' | 'tail' | 'reverse'; id: number; side: number }> = [];
   /** Separate parts on the body (lamps, roof gear) and where they sit undamaged: dents carry them along. */
   private readonly attached: Array<{ obj: THREE.Object3D; base: THREE.Vector3 }> = [];
   /** Livery and roof gear that char with a wreck (police stripe, light bar, taxi sign), with what they wear intact. */
@@ -1395,9 +1975,18 @@ export class VehicleView {
   private readonly headMat = new THREE.MeshStandardMaterial({ color: 0xa9b1b8, emissive: 0xfff2c8, emissiveIntensity: 0, roughness: 0.5, metalness: 0.2 });
   private readonly tailMat = new THREE.MeshStandardMaterial({ color: 0x9a0c0c, emissive: 0xff0000, emissiveIntensity: 0, roughness: 0.16, metalness: 0.2 });
   private readonly reverseMat = new THREE.MeshStandardMaterial({ color: 0xa8acae, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.14, metalness: 0.45 });
+  /** This car's fittings material (vehicleLamps): its plate's characters and what its lenses show. */
+  private readonly fittings = ownFittings(exteriorMat);
+  /** The lamp meshes among lensParts (drawn in the batches only while the fittings are not drawn: far). */
+  private readonly lampMeshes = new Set<THREE.Object3D>();
+  /** Its turn signals and hazards. */
+  readonly signals = new TurnSignals();
   private sirenRed: THREE.MeshStandardMaterial | null = null;
   private sirenBlue: THREE.MeshStandardMaterial | null = null;
-  private sirenLenses: { red: THREE.Mesh; blue: THREE.Mesh } | null = null;
+  /** The light bar's lenses the glow is drawn at, of the version drawn. */
+  private get sirenLenses(): { red: THREE.Mesh; blue: THREE.Mesh } | null {
+    return (this.detailed ? this.sirenSets.detail : null) ?? this.sirenSets.base;
+  }
   /** A tractor's amber beacon, turning while its engine runs. */
   private beacon: THREE.MeshStandardMaterial | null = null;
   /** A cruiser's gold star, worn on the sheriff's tan ones (SHERIFF_COLOR) in place of the white doors. */
@@ -1439,7 +2028,7 @@ export class VehicleView {
   private dentGlass: DentedGeometry | null = null;
   private dentExterior: DentedGeometry | null = null;
   /** The dented copy of the shadow body (of the shadow body it was made from), so the shadow shows the dents too. */
-  private dentShadow: DentedGeometry | null = null;
+  private dentShadow: DentedPoints | null = null;
   /** The vehicle this view shows (null while pooled). */
   vehicle: Vehicle | null = null;
   color = -1;
@@ -1449,12 +2038,15 @@ export class VehicleView {
   constructor(readonly kind: VehicleKind) {
     const a = kindAssets(kind);
     this.kindAssets = a;
+    this.rimMaterial = paintedRim(kind) ? steelRimMat : rimMat;
     const s = VEHICLE_SPECS[kind];
     this.body = new THREE.Mesh(a.body, bodyMaterial(0xffffff));
     if (a.model) hideLiningInside(this.body);
     this.cabin = new THREE.Mesh(a.cabin, glassMat);
-    this.exterior = new THREE.Mesh(a.exterior, exteriorMat);
+    this.exterior = new THREE.Mesh(a.exterior, this.fittings);
     this.exterior.name = 'exterior';
+    // (High's interior is the last of the fittings: a camera inside the body draws them without it.)
+    hideLiningInside(this.exterior);
     this.exterior.receiveShadow = true;
     this.body.name = 'body';
     this.cabin.name = 'glass';
@@ -1475,7 +2067,7 @@ export class VehicleView {
         // Inset so the tyre's outer face stays inside the body outline; the wheel arch shows it.
         pivot.position.set(side * wheelTrack(kind, front), wheelRadius(a.prof, front), z);
         const tire = new THREE.Mesh(front ? a.wheel : a.rearWheel, tireMat);
-        const rim = new THREE.Mesh(front ? a.rim : a.rearRim, rimMat);
+        const rim = new THREE.Mesh(front ? a.rim : a.rearRim, this.rimMaterial);
         tire.name = 'tire';
         rim.name = 'rim';
         // The alloy face is on the rim's +x side: the right-hand wheels (-x) turn theirs round to face out.
@@ -1484,10 +2076,20 @@ export class VehicleView {
         pivot.add(tire, rim);
         markPart(tire);
         markPart(rim);
+        // A heavy vehicle's rear wheels are twinned on High: a second tyre inboard of the first (the same batch draw).
+        let inner: THREE.Mesh | null = null;
+        if (!front && DUAL_REAR.has(kind)) {
+          inner = new THREE.Mesh(a.rearWheel, tireMat);
+          inner.name = 'tire-inner';
+          inner.position.x = -side * DUAL_OFFSET;
+          inner.visible = false;
+          pivot.add(inner);
+          markPart(inner);
+        }
         pivot.updateMatrixWorld = updateUnlessFrozen;
         this.group.add(pivot);
         // The view's +x is the car's left.
-        this.wheels.push({ pivot, tire, rim, front, base: pivot.position.clone(), flat: (front ? 0 : 2) + (side > 0 ? 0 : 1), r: wheelRadius(a.prof, front) });
+        this.wheels.push({ pivot, tire, rim, inner, front, base: pivot.position.clone(), flat: (front ? 0 : 2) + (side > 0 ? 0 : 1), r: wheelRadius(a.prof, front) });
       }
     }
     // As the body leans, the arch over the furthest axle and the outer track comes down the most.
@@ -1496,60 +2098,24 @@ export class VehicleView {
     this.room = leanRoom(kind);
     this.noseRoom = Math.max(NOSE_DROP, a.prof.body[0]![1] - BEVEL - NOSE_CLEAR) / (s.length / 2);
     this.leanAxis = new THREE.Vector3(0, 2 * a.prof.wheelR, 0);
-    // Lenses stand just proud of the body's end faces (at +-length / 2), facing out of each end.
-    const ly = a.prof.lightY * s.height;
-    const front = s.length / 2 + 0.005;
-    const lens = (size: LensSize, mat: THREE.Material, rear: boolean): THREE.Mesh => {
+    // The lamp lenses' places (the near version draws them in its fittings; these meshes stand for them in the part
+    // batches, in the light glows and in tests). Each has a material of its own: its colour, glow and finish go into the
+    // lens batch per instance, and a side's indicator lights its lenses amber there.
+    const lensMat = { head: this.headMat, tail: this.tailMat, reverse: this.reverseMat } as const;
+    for (const place of lampPlaces(kind, a.prof, a.round, a.lamp, a.reverse, a.model)) {
+      const mat = lensMat[place.role].clone();
       const m = new THREE.Mesh(LAMP_LENS, mat);
-      m.scale.set(...size);
-      if (rear) m.rotation.y = Math.PI;
+      m.position.copy(place.position);
+      m.quaternion.copy(place.quaternion);
+      m.scale.copy(place.scale);
       m.name = 'lamp';
-      return m;
-    };
-    // On the rounded nose and tail (EndRounding), turned square to the face where they sit.
-    const onEnd = (m: THREE.Mesh, x: number, y: number, rear: boolean): void => {
-      m.position.copy(a.round.apply(new THREE.Vector3(x, y, rear ? -front : front)));
-      m.rotation.y = rear ? Math.PI - a.round.yaw(x, false) : a.round.yaw(x, true);
-    };
-    // An imported body's lenses sit on its own lamps, square to each lamp's face and a little proud of it.
-    const onLamp = (l: ModelLamp, mat: THREE.Material): THREE.Mesh => {
-      const m = new THREE.Mesh(LAMP_LENS, mat);
-      m.scale.set(l.size[0], l.size[1], MODEL_LENS_DEPTH);
-      m.quaternion.setFromRotationMatrix(this.partTmp.makeBasis(l.across, this.leanTmp.crossVectors(l.normal, l.across), l.normal));
-      // Mostly sunk into the lamp it covers: its face stands MODEL_LENS_PROUD off the model's.
-      m.position.copy(l.at).addScaledVector(l.normal, MODEL_LENS_PROUD - MODEL_LENS_DEPTH / 2);
-      m.name = 'lamp';
-      return m;
-    };
-    const model = a.model;
-    for (const side of [-1, 1]) {
-      let h: THREE.Mesh;
-      let t: THREE.Mesh;
-      if (model) {
-        // (The model's lamps are listed left (+x) first.)
-        h = onLamp(model.head[side > 0 ? 0 : Math.min(1, model.head.length - 1)]!, this.headMat);
-        t = onLamp(model.tail[side > 0 ? 0 : Math.min(1, model.tail.length - 1)]!, this.tailMat);
-      } else {
-        // (On the body's ends: a tractor's are its narrow hood and cab.)
-        const bodyHalf = (a.prof.bodyW ?? s.width) / 2;
-        h = lens(a.lamp, this.headMat, false);
-        onEnd(h, side * (bodyHalf - 0.32), ly, false);
-        const tl = tailLamp(kind, bodyHalf, ly);
-        t = lens([tl.w, tl.h, a.lamp[2]], this.tailMat, true);
-        onEnd(t, side * tl.x, tl.y, true);
-      }
-      this.group.add(h, t);
-      this.lamps.push({ mesh: h, mat: this.headMat, broken: false, base: h.position.clone(), head: true, role: 'head' }, { mesh: t, mat: this.tailMat, broken: false, base: t.position.clone(), head: false, role: 'tail' });
+      this.group.add(m);
+      this.lamps.push({ mesh: m, mat, broken: false, base: m.position.clone(), head: place.role === 'head', role: place.role, id: place.id, side: place.side });
     }
-    let rev: THREE.Mesh;
-    if (model) rev = onLamp(model.reverse, this.reverseMat);
-    else {
-      rev = lens(a.reverse, this.reverseMat, true);
-      onEnd(rev, 0, ly - 0.05, true);
-    }
-    this.group.add(rev);
-    this.lamps.push({ mesh: rev, mat: this.reverseMat, broken: false, base: rev.position.clone(), head: false, role: 'reverse' });
+    this.fittings.polygonOffsetFactor = farFittingsMat.polygonOffsetFactor;
+    this.fittings.polygonOffsetUnits = farFittingsMat.polygonOffsetUnits;
     for (const l of this.lamps) {
+      this.lampMeshes.add(l.mesh);
       this.attached.push({ obj: l.mesh, base: l.base });
       markPart(l.mesh);
       this.lensParts.push(l.mesh);
@@ -1576,10 +2142,11 @@ export class VehicleView {
       frame[1]!.position.set(-(s.width * 0.35 - 0.0175), roofY + 0.14, barZ);
       frame[2]!.position.set(s.width * 0.35 - 0.0175, roofY + 0.14, barZ);
       this.group.add(base, r, b, ...frame);
-      this.sirenLenses = { red: r, blue: b };
+      this.sirenSets.base = { red: r, blue: b };
       for (const m of [base, r, b, ...frame]) {
         this.attached.push({ obj: m, base: m.position.clone() });
         this.livery.push({ mesh: m, mat: m.material as THREE.Material });
+        this.tierOf.set(m, false);
       }
       if (kind === 'police') {
         // White doors livery stripe.
@@ -1609,16 +2176,20 @@ export class VehicleView {
       this.livery.push({ mesh: sign, mat: taxiSignMat });
     }
     // The service vehicles' gear (spec data) are plain boxes too, so the loop below batches them.
+    const flashBase: THREE.MeshStandardMaterial[] = [];
     for (const gear of s.gear ?? []) {
       const mat = new THREE.MeshStandardMaterial({ color: gear.color, emissive: gear.emissive ?? 0x000000, emissiveIntensity: gear.emissive === undefined ? 0 : 1.6, roughness: 0.4, metalness: 0.3 });
       if (kind === 'tractor') this.beacon = mat;
+      else if (gear.emissive !== undefined) flashBase.push(mat);
       const m = new THREE.Mesh(new THREE.BoxGeometry(...gear.size), mat);
       m.position.set(...gear.at);
       m.castShadow = true;
       this.group.add(m);
       this.attached.push({ obj: m, base: m.position.clone() });
       this.livery.push({ mesh: m, mat });
+      if (gearReplaced(kind, gear)) this.tierOf.set(m, false);
     }
+    if (hasGearDetail(kind)) this.addDetailGear(kind, a, flashBase);
     if (kind === 'tractor') {
       // The orange SLOW MOVING VEHICLE triangle in its red border, on the back of the cab under the rear window, drawn
       // with the lamp lenses (one batch per shape).
@@ -1646,9 +2217,93 @@ export class VehicleView {
     for (const m of [this.body, this.cabin, this.exterior, this.shadowCaster, this.stripe?.mesh]) if (m) m.matrixAutoUpdate = false;
     // Includes roof gear (light bar, taxi sign), so a car on its roof rests on it.
     this.pivotY = new THREE.Box3().setFromObject(this.group).max.y / 2;
+    // three's walk of the scene recomposes no matrix of a car's own: the group is placed by sync (place), its wheels by
+    // sync too (animate), and the parts dents move (lamps, roof gear) where they move them (applyDents, restoreShape);
+    // the rest never move. (Of a street's 3,500 objects 2,300 did not move, about 1,300 of them parts of cars: the walk went
+    // from 0.17 to 0.07 ms.)
+    this.group.traverse((o) => {
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    });
+    this.ensureDetail();
+  }
+
+  /** The detailed roof gear and livery of a kind (vehicleService.gearPieces), drawn near on High in place of the base gear. */
+  private addDetailGear(kind: VehicleKind, a: KindAssets, flashBase: THREE.MeshStandardMaterial[]): void {
+    const s = VEHICLE_SPECS[kind];
+    const prof = hasDetail(kind) ? detailProfile(kind) : a.prof;
+    const roof = kind === 'swat' ? topAt(prof.body, 0.3 * s.length) + BEVEL - 0.01 : roofTop(kind);
+    const pieces = gearPieces(kind, { ...prof, paneOut: BEVEL + GLASS_LIFT }, roof);
+    if (pieces.some((p) => p.role.startsWith('flash')) || flashBase.length > 0) {
+      const lens = (c: number): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: c, emissive: 0x000000, emissiveIntensity: 1, roughness: 0.3 });
+      this.flash = { a: lens(0x400000), b: lens(0x400000), white: lens(0x9a9a9a), base: flashBase, glow: null };
+    }
+    if (pieces.some((p) => p.role === 'cabinLight')) this.cabinLight = new THREE.MeshStandardMaterial({ color: 0xe8e4d8, emissive: 0xfff0d0, emissiveIntensity: 0, roughness: 0.5 });
+    const reds: THREE.Mesh[] = [];
+    const blues: THREE.Mesh[] = [];
+    for (const piece of pieces) {
+      const mat = this.gearMaterial(piece.role);
+      const m = new THREE.Mesh(piece.shape === 'box' ? sharedBox(...piece.size) : piece.shape === 'lens' ? LAMP_LENS : piece.shape, mat);
+      if (piece.shape === 'lens') m.scale.set(...piece.size);
+      m.position.set(...piece.at);
+      if (piece.turn) m.rotation.set(...piece.turn);
+      m.name = 'gear';
+      m.visible = false;
+      this.group.add(m);
+      this.attached.push({ obj: m, base: m.position.clone() });
+      this.tierOf.set(m, true);
+      const lens = piece.role === 'sirenRed' || piece.role === 'sirenBlue' || piece.role === 'clear' || piece.role.startsWith('flash');
+      if (lens) this.gearLenses.push({ mesh: m, mat, base: m.position.clone(), broken: false });
+      else this.livery.push({ mesh: m, mat });
+      // (Boxes join the box parts with the rest at the end of the constructor.)
+      if (piece.shape !== 'box') {
+        markPart(m);
+        this.lensParts.push(m);
+      }
+      if (piece.role === 'sign') this.signs.push(m);
+      if (piece.role === 'sirenRed') reds.push(m);
+      if (piece.role === 'sirenBlue') blues.push(m);
+      if (piece.role === 'flashRedA' && this.flash && !this.flash.glow) this.flash.glow = m;
+    }
+    if (reds.length > 0 && blues.length > 0) this.sirenSets.detail = { red: reds[reds.length >> 1]!, blue: blues[blues.length >> 1]! };
+  }
+
+  /** Whether a part is drawn by the version shown (gear of one version only shows with it). */
+  private shows(o: THREE.Object3D): boolean {
+    const t = this.tierOf.get(o);
+    return t === undefined || t === this.detailed;
+  }
+
+  private gearMaterial(role: GearRole): THREE.Material {
+    switch (role) {
+      case 'housing':
+        return barBaseMat;
+      case 'sirenRed':
+        return this.sirenRed!;
+      case 'sirenBlue':
+        return this.sirenBlue!;
+      case 'flashRedA':
+        return this.flash!.a;
+      case 'flashRedB':
+        return this.flash!.b;
+      case 'flashWhite':
+        return this.flash!.white;
+      case 'cabinLight':
+        return this.cabinLight!;
+      case 'sign':
+        return routeMaterial(0);
+      default:
+        return GEAR_MATS[role]!;
+    }
   }
 
   bind(v: Vehicle): void {
+    // The bus shows its route (the same for a vehicle every run).
+    if (this.signs.length > 0) {
+      const mat = routeMaterial(routeOf(v.id));
+      for (const m of this.signs) m.material = mat;
+      for (const l of this.livery) if (this.signs.includes(l.mesh)) l.mat = mat;
+    }
     this.restoreShape();
     this.setBurnt(false);
     this.color = -1;
@@ -1660,6 +2315,11 @@ export class VehicleView {
     this.wreckRoll = (Math.imul(v.id, 0x9e3779b1) >>> 16) & 1 ? WRECK_ROLL : -WRECK_ROLL;
     this.vehicle = v;
     this.lit = { lights: false, siren: null };
+    this.signals.reset();
+    setPlate(this.fittings, plateText(v.id));
+    // (Animated whole at its first sync.)
+    this.idle = null;
+    this.drawnSync = this.syncs;
     this.group.visible = true;
     // Taken as it is at the first sync (not faded in).
     this.underLevel = -1;
@@ -1722,6 +2382,7 @@ export class VehicleView {
     }
     const lens = this.sirenLenses;
     if (lens && this.lit.siren) add(this.lit.siren === 'red' ? lens.red : lens.blue, this.lit.siren === 'red' ? 'sirenRed' : 'sirenBlue', 0);
+    else if (this.flash?.glow && this.lit.siren === 'red') add(this.flash.glow, 'sirenRed', 0);
     return n;
   }
 
@@ -1787,6 +2448,7 @@ export class VehicleView {
       this.group.add(this.distantMesh);
     }
     this.distant = mode;
+    this.ensureDetail();
     this.applyVisibility();
   }
 
@@ -1801,6 +2463,12 @@ export class VehicleView {
     this.body.userData.contactShadow = near ? undefined : false;
     this.exterior.visible = near || bent;
     this.exterior.userData.contactShadow = near ? undefined : false;
+    // (A fading view keeps the fade copy it wears.)
+    if (!this.fadeState) {
+      this.exterior.material = this.burnt ? burntMat : this.fittings;
+      // (Drawn at a far car's distance, its fittings take the far ones' polygon offset.)
+      this.fittings.polygonOffset = bent;
+    }
     this.cabin.visible = near && !this.burnt;
     this.shadowCaster.visible = near;
     this.syncShadow();
@@ -1812,6 +2480,7 @@ export class VehicleView {
     for (const w of this.wheels) {
       w.pivot.visible = !coarse;
       w.tire.visible = !this.burnt;
+      if (w.inner) w.inner.visible = !this.burnt && this.detailed;
     }
     if (this.distantMesh) {
       this.distantMesh.visible = coarse;
@@ -1831,7 +2500,7 @@ export class VehicleView {
     }
     if (this.dentShadow?.source !== src) {
       this.dentShadow?.dispose();
-      this.dentShadow = new DentedGeometry(src);
+      this.dentShadow = new DentedPoints(src);
     }
     this.dentShadow.update(dents);
     this.shadowCaster.geometry = this.dentShadow.geometry;
@@ -1843,15 +2512,18 @@ export class VehicleView {
    * merged in).
    */
   drawParts(batches: VehiclePartBatches): void {
+    this.ensureDetail();
+    this.catchUp();
+    this.drawnSync = this.syncs;
     const m = this.group.matrix;
     const fade = this.fadeLeft;
     if (this.underLevel > 0.02) batches.add(UNDER_GEOMETRY, underShadeMat, this.under, UNDER_STYLE, this.underHalf, fade * this.underLevel);
     if (this.distant !== 'coarse') {
       for (const w of this.wheels) {
-        w.pivot.updateMatrix();
         const pm = this.partTmp.multiplyMatrices(m, w.pivot.matrix);
         this.addWheelPart(batches, pm, w.tire, fade);
         this.addWheelPart(batches, pm, w.rim, fade);
+        if (w.inner) this.addWheelPart(batches, pm, w.inner, fade);
       }
     }
     if (this.distant === 'far') {
@@ -1862,19 +2534,26 @@ export class VehicleView {
         if (this.burnt) batches.add(a.farBody, burntMat, m, FAR_BODY, undefined, fade);
         else batches.add(a.farBody, farPaintMat, m, FAR_PAINT, paint.color, fade);
       }
-      if (!this.burnt) batches.add(a.farCabin, this.cabin.material as THREE.Material, m, {}, undefined, fade);
-      if (!this.exterior.visible) batches.add(a.farExterior, this.exterior.material as THREE.Material, m, FAR_FITTINGS, undefined, fade);
-      if (this.stripe && !this.stripe.mesh.visible) batches.add(stripeGeometry(this.kind), this.stripe.mesh.material as THREE.Material, m, {}, undefined, fade);
+      // (High's glass wants its near geometry's shade band: far, the plain glass.)
+      const glass = this.cabin.material === richGlassMat ? glassMat : (this.cabin.material as THREE.Material);
+      if (!this.burnt) batches.add(a.farCabin, glass, m, PLAIN, undefined, fade);
+      if (!this.exterior.visible) {
+        // The near fittings on a far car near the eye (the drive-in's) on High, the far ones otherwise.
+        const eye = batches.eye;
+        const close = richDetail && eye !== null && (m.elements[12]! - eye.x) ** 2 + (m.elements[14]! - eye.z) ** 2 < NEAR_TRIM_RANGE * NEAR_TRIM_RANGE;
+        batches.add(close ? a.exterior : a.farExterior, this.burnt ? burntMat : farFittingsMat, m, FAR_FITTINGS, undefined, fade);
+      }
+      if (this.stripe && !this.stripe.mesh.visible) batches.add(stripeGeometry(this.kind), this.stripe.mesh.material as THREE.Material, m, PLAIN, undefined, fade);
     }
     for (const p of this.boxParts) {
       if (!p.visible) continue;
-      p.updateMatrix();
       const g = (p.geometry as THREE.BoxGeometry).parameters;
       batches.addBox(p.material as THREE.Material, this.partTmp.multiplyMatrices(m, p.matrix), g.width, g.height, g.depth, fade);
     }
+    // (While the car draws its own fittings, its lenses are in them.)
+    const lensesOwn = this.exterior.visible;
     for (const p of this.lensParts) {
-      if (!p.visible) continue;
-      p.updateMatrix();
+      if (!p.visible || (lensesOwn && this.lampMeshes.has(p))) continue;
       batches.addShaped(p.geometry, p.material as THREE.Material, this.partTmp.multiplyMatrices(m, p.matrix), fade);
     }
   }
@@ -1949,16 +2628,16 @@ export class VehicleView {
       for (const b of this.lensParts) b.visible = false;
     } else {
       for (let i = 0; i < this.wheels.length; i++) this.wheels[i]!.pivot.visible = shown[i] === 1;
-      for (const b of this.boxParts) b.visible = true;
-      for (const b of this.lensParts) b.visible = true;
+      // (Gear of one version only shows with it.)
+      for (const b of this.boxParts) b.visible = this.shows(b);
+      for (const b of this.lensParts) b.visible = this.shows(b);
       if (this.star) this.star.visible = this.sheriff;
     }
   }
 
   private addWheelPart(batches: VehiclePartBatches, pivot: THREE.Matrix4, part: THREE.Mesh, fade: number): void {
     if (!part.visible) return;
-    part.updateMatrix();
-    batches.add(part.geometry, part.material as THREE.Material, this.partTmp2.multiplyMatrices(pivot, part.matrix), {}, undefined, fade);
+    batches.add(part.geometry, part.material as THREE.Material, this.partTmp2.multiplyMatrices(pivot, part.matrix), PLAIN, undefined, fade);
   }
 
   /** Back to the kind's shared, undamaged geometry and working lamps. */
@@ -1978,7 +2657,10 @@ export class VehicleView {
       this.dentExterior.dispose();
       this.dentExterior = null;
     }
-    for (const a of this.attached) a.obj.position.copy(a.base);
+    for (const a of this.attached) {
+      a.obj.position.copy(a.base);
+      a.obj.updateMatrix();
+    }
     if (this.stripe && this.stripeBent) {
       const pos = this.stripe.geo.getAttribute('position') as THREE.BufferAttribute;
       (pos.array as Float32Array).set(this.stripe.base);
@@ -1989,6 +2671,7 @@ export class VehicleView {
       this.stripeBent = false;
     }
     for (const l of this.lamps) l.broken = false;
+    for (const g of this.gearLenses) g.broken = false;
     this.dentVersion = -1;
     this.applyLampMaterials();
     this.applyVisibility();
@@ -2030,6 +2713,7 @@ export class VehicleView {
     for (const part of this.attached) {
       displace([part.base.x, part.base.y, part.base.z], p3, v.dents);
       part.obj.position.set(p3[0]!, p3[1]!, p3[2]!);
+      part.obj.updateMatrix();
     }
     if (this.stripe) {
       const pos = this.stripe.geo.getAttribute('position') as THREE.BufferAttribute;
@@ -2040,7 +2724,7 @@ export class VehicleView {
       nor.needsUpdate = true;
       this.stripeBent = true;
     }
-    for (const l of this.lamps) {
+    for (const l of [...this.lamps, ...this.gearLenses]) {
       const p = l.base;
       l.broken = v.dents.some((d) => Math.hypot(p.x - d.lx, p.y - d.ly, p.z - d.lz) < lampBreakRadius(d.depth));
     }
@@ -2049,7 +2733,7 @@ export class VehicleView {
   }
 
   private applyLampMaterials(): void {
-    for (const l of this.lamps) l.mesh.material = this.burnt ? burntMat : l.broken ? brokenLampMat : l.mat;
+    for (const l of [...this.lamps, ...this.gearLenses]) l.mesh.material = this.burnt ? burntMat : l.broken ? brokenLampMat : l.mat;
   }
 
   /** The renderer's warm-up draws each kind burnt out too (its wreck parts' programs); a bound view never calls this. */
@@ -2071,8 +2755,7 @@ export class VehicleView {
     this.burnt = b;
     // The glass of a burnt-out wreck is gone, and its livery, light bar and taxi sign are charred with the rest.
     this.cabin.material = glassMat;
-    this.exterior.material = b ? burntMat : exteriorMat;
-    for (const w of this.wheels) w.rim.material = b ? burntMat : rimMat;
+    for (const w of this.wheels) w.rim.material = b ? burntMat : this.rimMaterial;
     for (const l of this.livery) l.mesh.material = b ? burntMat : l.mat;
     // Views are pooled, so the lamps must also be restored when b is false.
     this.applyLampMaterials();
@@ -2083,16 +2766,48 @@ export class VehicleView {
     this.applyVisibility();
   }
 
+  /**
+   * Draws what the tier and the distance call for (setVehicleDetail). On High a car wears its rich assets at any
+   * distance (they carry the plain far ones), a working vehicle its detailed assets only near, and the detailed roof
+   * gear shows only near. A change of assets bends the new ones by the car's dents at once, so none shows unbent.
+   */
+  private ensureDetail(): void {
+    const near = this.distant === false;
+    const rich = richDetail && (near || !hasDetail(this.kind));
+    const detailed = richDetail && near && hasGearDetail(this.kind);
+    if (this.rich === rich && this.detailed === detailed) return;
+    this.detailed = detailed;
+    for (const [o, detail] of this.tierOf) o.visible = detail === detailed;
+    if (this.rich === rich) {
+      this.applyVisibility();
+      return;
+    }
+    this.restoreShape();
+    this.rich = rich;
+    const a = kindAssets(this.kind, false, rich);
+    this.kindAssets = a;
+    this.body.geometry = a.body;
+    this.cabin.geometry = a.cabin;
+    this.exterior.geometry = a.exterior;
+    if (this.cabin.material === richGlassMat || this.cabin.material === glassMat) this.cabin.material = this.rich ? richGlassMat : glassMat;
+    // The paint again at the next sync (High's carries the dust).
+    if (!this.burnt) {
+      this.body.material = bodyMaterial(this.color < 0 ? 0xffffff : this.color, this.vehicle ? dustOf(this.vehicle.id) : 0, this.rich);
+      if (this.distantMesh) this.distantMesh.material = this.body.material;
+    }
+    if (this.vehicle) this.applyDents(this.vehicle);
+  }
+
   /** `glow`: whether bloom draws halos round bright lights (GameRenderer: on the tiers with bloom), which picks the light bars' colours (SIREN). */
   sync(v: Vehicle, dt: number, time: number, night: number, glow = true): void {
-    const s = v.spec;
+    this.ensureDetail();
     this.vehicle = v;
     drawing.set(v, this);
     // A car that drowned is destroyed too, but not burnt out; a wreck that is already burnt stays so.
     if (v.destroyed && !v.inWater) this.setBurnt(true);
     else if (!this.burnt && this.color !== v.color) {
       this.setBurnt(false);
-      this.body.material = bodyMaterial(v.color);
+      this.body.material = bodyMaterial(v.color, dustOf(v.id), this.rich);
       this.color = v.color;
       if (this.stripe) {
         this.sheriff = v.color === SHERIFF_COLOR;
@@ -2103,9 +2818,82 @@ export class VehicleView {
     if (this.distantMesh) this.distantMesh.material = this.body.material;
     if (v.dentVersion !== this.dentVersion) this.applyDents(v);
     if (!this.burnt) {
-      const glass = glassFor(v.condition);
+      const glass = this.rich && v.condition >= 0.55 ? richGlassMat : glassFor(v.condition);
       if (this.cabin.material !== glass) this.cabin.material = glass;
     }
+    // A far car the last frame did not draw (out of the view: its parts were not batched) is only placed where it is,
+    // its lean, springs, wheels and lamps left as they were; the time it skipped is caught up the next time it is drawn
+    // (drawParts), so it comes into view leaning and lit as if it had never stopped. Of a street's 49 cars about 9 are in
+    // view. A far car out of the view casts no shadow into it (its body is in the batches only when drawn), and one that
+    // draws its own dented body keeps the whole sync.
+    this.syncs++;
+    if (this.distant !== false && this.syncs - this.drawnSync > 1 && !this.body.visible && !this.fadeState) {
+      const idle = (this.idle ??= { dt: 0, time, night, glow });
+      idle.dt += dt;
+      idle.time = time;
+      idle.night = night;
+      idle.glow = glow;
+      this.place(v, null);
+      return;
+    }
+    if (this.idle) {
+      dt += this.idle.dt;
+      this.idle = null;
+    }
+    this.animate(v, dt, time, night, glow);
+  }
+
+  /** The frames a far car out of the view skipped (sync), caught up when it is drawn again. */
+  private idle: { dt: number; time: number; night: number; glow: boolean } | null = null;
+  /** Syncs so far, and the sync after which the view's parts were last drawn (drawParts). */
+  private syncs = 0;
+  private drawnSync = -10;
+
+  /** Catches a far car up on what it skipped out of the view (see sync), before it is drawn. */
+  private catchUp(): void {
+    const v = this.vehicle;
+    const idle = this.idle;
+    if (!v || !idle) return;
+    this.idle = null;
+    this.animate(v, idle.dt, idle.time, idle.night, idle.glow);
+  }
+
+  /**
+   * Places the body where the vehicle is (heading, pitch, roll, a wreck's sag) with its lean on its springs as it is, and
+   * the shade under it.
+   */
+  private place(v: Vehicle, sus: { rotX: number; rotZ: number } | null): void {
+    const onGround = !v.airborne && !v.inWater;
+    const upright = this.burnt ? Math.max(0, Math.cos(v.roll)) * Math.max(0, Math.cos(v.pitch)) : 0;
+    const bodyRoll = v.roll + this.wreckRoll * upright;
+    this.qPlanted.setFromEuler(this.euler.set(-v.pitch, v.heading, bodyRoll, 'YXZ'));
+    const flat = onGround ? Math.max(0, Math.cos(v.roll)) * Math.max(0, Math.cos(v.pitch)) : 0;
+    if (this.underLevel < 0) this.underLevel = flat;
+    this.under.compose(this.underAt.set(v.pos.x, v.pos.y + UNDER_LIFT, v.pos.z), this.qPlanted, this.underScale);
+    const c = this.centre.set(0, this.pivotY, 0).applyQuaternion(this.qPlanted);
+    const px = v.pos.x - c.x;
+    const py = v.pos.y + this.pivotY - c.y - WRECK_SAG * upright;
+    const pz = v.pos.z - c.z;
+    const rot = this.group.rotation;
+    if (sus) {
+      this.susX = sus.rotX;
+      this.susZ = sus.rotZ;
+    }
+    rot.set(-v.pitch + this.leanX + this.susX, v.heading, bodyRoll + this.leanZ + this.susZ);
+    this.qBody.setFromEuler(rot);
+    const lean = this.leanAxis;
+    const a = this.centre.copy(lean).applyQuaternion(this.qPlanted);
+    const b = this.leanTmp.copy(lean).applyQuaternion(this.qBody);
+    this.group.position.set(px + a.x - b.x, py + a.y - b.y, pz + a.z - b.z);
+    this.group.updateMatrix();
+  }
+  /** The springs' last turn of the body (suspension.ts), kept for the frames place() runs without them. */
+  private susX = 0;
+  private susZ = 0;
+
+  /** Lean, springs, wheels and lamps: what a car in view or near shows of its motion and its lamps. */
+  private animate(v: Vehicle, dt: number, time: number, night: number, glow: boolean): void {
+    const s = v.spec;
     // Body lean from acceleration and cornering, scaled per vehicle class, and never so far that a wheel arch comes
     // down onto a tyre (long and tall vehicles reach that sooner).
     const acc = dt > 0 ? (v.forwardSpeed - this.lastSpeed) / dt : 0;
@@ -2128,31 +2916,15 @@ export class VehicleView {
     pitch = clamp(pitch, -this.noseRoom, this.noseRoom);
     this.leanX = damp(this.leanX, onGround ? pitch : 0, 8, dt);
     this.leanZ = damp(this.leanZ, onGround ? roll : 0, 8, dt);
-    // A burnt-out wreck sits low on its rims, tilted, while it stands on its wheels; on its roof or side it rests on that.
-    const upright = this.burnt ? Math.max(0, Math.cos(v.roll)) * Math.max(0, Math.cos(v.pitch)) : 0;
-    const bodyRoll = v.roll + this.wreckRoll * upright;
-    // The planted pose rotates about the body centre, not the wheel contact point at v.pos: a car on its roof (roll = PI)
-    // then rests on the road instead of being mirrored underneath it.
-    this.qPlanted.setFromEuler(this.euler.set(-v.pitch, v.heading, bodyRoll, 'YXZ'));
     // The shade under the car lies on the road, square to the ground it stands on, and goes as it lifts off or rolls over.
     const flat = onGround ? Math.max(0, Math.cos(v.roll)) * Math.max(0, Math.cos(v.pitch)) : 0;
     this.underLevel = this.underLevel < 0 ? flat : damp(this.underLevel, flat, 10, dt);
-    this.under.compose(this.underAt.set(v.pos.x, v.pos.y + UNDER_LIFT, v.pos.z), this.qPlanted, this.underScale);
-    const c = this.centre.set(0, this.pivotY, 0).applyQuaternion(this.qPlanted);
-    const px = v.pos.x - c.x;
-    const py = v.pos.y + this.pivotY - c.y - WRECK_SAG * upright;
-    const pz = v.pos.z - c.z;
-    // The body leans on its springs about the axis through its tyres' tops, so the wheel arches stay over the planted
-    // tyres instead of swinging off them sideways.
-    const rot = this.group.rotation;
-    const sus = this.suspension?.update(v, dt);
-    rot.set(-v.pitch + this.leanX + (sus?.rotX ?? 0), v.heading, bodyRoll + this.leanZ + (sus?.rotZ ?? 0));
-    this.qBody.setFromEuler(rot);
+    // The planted pose rotates about the body centre, not the wheel contact point at v.pos: a car on its roof (roll = PI)
+    // then rests on the road instead of being mirrored underneath it (a burnt-out wreck sits low on its rims, tilted,
+    // while it stands on its wheels). The body leans on its springs about the axis through its tyres' tops, so the
+    // wheel arches stay over the planted tyres instead of swinging off them sideways.
+    this.place(v, this.suspension?.update(v, dt) ?? NO_SPRINGS);
     const lean = this.leanAxis;
-    const a = this.centre.copy(lean).applyQuaternion(this.qPlanted);
-    const b = this.leanTmp.copy(lean).applyQuaternion(this.qBody);
-    this.group.position.set(px + a.x - b.x, py + a.y - b.y, pz + a.z - b.z);
-    this.group.updateMatrix();
     // The wheels stay where the planted body would put them: on the road (the lean is the body on its springs).
     const undo = this.qBody.invert().multiply(this.qPlanted);
 
@@ -2172,19 +2944,56 @@ export class VehicleView {
       const flat = v.flat[w.flat] === true;
       w.pivot.scale.set(flat ? 1.08 : 1, flat ? 0.62 : 1, 1);
       if (flat) w.pivot.position.y -= w.r * 0.38;
+      w.pivot.updateMatrix();
+      w.tire.updateMatrix();
+      w.rim.updateMatrix();
     }
     // Parked, abandoned and wrecked cars keep their lights off (a deployed police car keeps its siren running).
     const powered = lampsPowered(v);
     const lightsOn = lampsLit(v, night);
     // Unlit lenses only glimmer after dark (none by day, so a parked car's lamps are not lit at noon).
-    this.headMat.emissiveIntensity = headGlow(v, night);
-    this.tailMat.emissiveIntensity = v.destroyed ? 0 : v.braking ? BRAKE_GLOW : lightsOn ? TAIL_RUNNING : TAIL_OFF * night;
-    this.tailMat.emissive.copy(v.braking || lightsOn ? TAIL_LIT : TAIL_GLIMMER);
-    this.reverseMat.emissiveIntensity = v.reversing && v.driver ? 4 : 0;
+    const head = headGlow(v, night);
+    const red = v.destroyed ? 0 : v.braking ? BRAKE_GLOW : lightsOn ? TAIL_RUNNING : TAIL_OFF * night;
+    const reverse = v.reversing && v.driver ? REVERSE_GLOW : 0;
+    this.signals.update(v, dt, time);
+    for (const l of this.lamps) {
+      // A side's indicators (the signal's -1 is the car's left, +x: side 1).
+      const ind = l.side !== 0 && !v.destroyed && this.signals.lit(l.side > 0 ? -1 : 1, time) ? INDICATOR_GLOW : 0;
+      const m = l.mat;
+      // The lens batch (the far version) lights a signalling lamp's whole lens amber.
+      if (l.role === 'head') {
+        m.emissive.copy(ind ? AMBER : HEAD_LIT);
+        m.emissiveIntensity = ind || head;
+        setLamp(this.fittings, l.id, head, 0, ind, l.broken);
+      } else if (l.role === 'tail') {
+        m.emissive.copy(ind ? AMBER : v.braking || lightsOn ? TAIL_LIT : TAIL_GLIMMER);
+        m.emissiveIntensity = ind || red;
+        setLamp(this.fittings, l.id, v.braking ? BRAKE_LENS : red, reverse, ind, l.broken);
+      } else {
+        m.emissiveIntensity = reverse;
+        setLamp(this.fittings, l.id, reverse, 0, 0, l.broken);
+      }
+    }
+    // High's side repeaters (on the front wings: no lamp mesh of their own) flash with their side.
+    for (const [id, side] of REPEATER_SIDES) setLamp(this.fittings, id, 0, 0, !v.destroyed && this.signals.lit(side, time) ? INDICATOR_GLOW : 0, false);
     // A tractor's beacon turns once a second while its engine runs: a flash as its lamp sweeps past.
     if (this.beacon) this.beacon.emissiveIntensity = powered ? 0.4 + 3 * Math.max(0, Math.sin(time * Math.PI * 2)) ** 4 : 0;
+    if (this.cabinLight) this.cabinLight.emissiveIntensity = powered ? CABIN_LIGHT * night : 0;
     this.lit.lights = lightsOn;
     this.lit.siren = null;
+    if (this.flash) {
+      // The fire engine's and ambulance's warning lenses flash while it is powered (driven), in the cruisers' two
+      // phases: the A reds, then the B reds with the whites.
+      const f = this.flash;
+      const phase = Math.floor(time * 6) % 2 === 0;
+      const red = glow ? FLASH_RED : FLASH_FLAT_RED;
+      const white = glow ? FLASH_WHITE : FLASH_FLAT_WHITE;
+      f.a.emissive.setRGB(...(powered && phase ? red : ([0.1, 0, 0] as const)));
+      f.b.emissive.setRGB(...(powered && !phase ? red : ([0.1, 0, 0] as const)));
+      f.white.emissive.setRGB(...(powered && !phase ? white : ([0.04, 0.04, 0.04] as const)));
+      for (const m of f.base) m.emissiveIntensity = powered ? (phase ? 1.6 : 0.4) : 0.3;
+      if (powered && phase && this.detailed) this.lit.siren = 'red';
+    }
     if (this.sirenRed && this.sirenBlue) {
       const on = v.siren && !v.destroyed;
       const phase = Math.floor(time * 6) % 2 === 0;
@@ -2197,6 +3006,9 @@ export class VehicleView {
     }
   }
 }
+
+/** A body with no springs to turn it (tests, without a world to read). */
+const NO_SPRINGS = { rotX: 0, rotZ: 0 } as const;
 
 /** Whether a dent reaches into a geometry's bounding box. */
 function reaches(d: DentLike, g: THREE.BufferGeometry): boolean {

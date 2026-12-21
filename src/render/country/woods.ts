@@ -24,6 +24,9 @@ const HUES: Readonly<Record<FlowerHue, { column: number; bloom: readonly string[
   grass: { column: 5, bloom: ['#c9b458', '#d8c66a', '#b0a04a'], spike: false },
 };
 const COLUMNS = 6;
+/** The flower atlas's columns, and the column a hue's tuft is in (the verges' tufts take the grass's and a few flowers'). */
+export const FLOWER_COLUMNS = COLUMNS;
+export const flowerColumn = (hue: FlowerHue): number => HUES[hue].column;
 const TUFT = 128;
 
 /** The wildflower atlas: a tuft of each hue, grass blades and stems with blooms, on a transparent ground (alpha-tested). */
@@ -144,7 +147,8 @@ function flowerGeometry(view: CountryView, patches: readonly FlowerPatch[]): THR
   return g;
 }
 
-export function buildWoods(view: CountryView, kit: PlacesKit, wind: WindUniforms): void {
+/** Builds the wood and the valley's north; returns the wildflowers' material, which the verges' tufts share. */
+export function buildWoods(view: CountryView, kit: PlacesKit, wind: WindUniforms): THREE.Material {
   const world = view.world;
   const land: CountyLakeland = world.layout.country.lakeland;
   const ground = (x: number, z: number) => world.groundHeight(x, z);
@@ -207,7 +211,9 @@ export function buildWoods(view: CountryView, kit: PlacesKit, wind: WindUniforms
 
   // The wildflowers: tufts of two crossed cards, alpha-tested, swaying on the wind, drawn within the tier's ring of the camera.
   const flowerMat = new THREE.MeshStandardMaterial({ map: flowerAtlas(), vertexColors: true, alphaTest: 0.5, roughness: 0.9, side: THREE.DoubleSide });
+  flowerMat.name = 'wildflowers';
   swayOnWind(flowerMat, wind, 1.4);
-  view.addFlowers(flowerGeometry(view, land.flowers), flowerMat, false);
-  view.addFlowers(flowerGeometry(view, land.tussocks), flowerMat, true);
+  view.addFlowers(flowerGeometry(view, land.flowers), flowerMat, 'patch');
+  view.addFlowers(flowerGeometry(view, land.tussocks), flowerMat, 'tussock');
+  return flowerMat;
 }

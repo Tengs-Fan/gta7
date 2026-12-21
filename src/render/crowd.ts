@@ -9,17 +9,26 @@ import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { cowerHandsUp } from '../sim/peds';
 import {
-  aimed, aimFrame, anchor, hipSpread, makeTrunk, makeWeaponPose, SKELETON, trunkPose, weaponPoint, weaponPoseInto,
-  SWIM_HIP, SWIM_TREAD_LEAN, WEAPON_POINTS, seatSide, windowMuzzle, type Trunk, type WeaponPose,
+  aimed, aimFrame, anchor, cycleFraction, hipSpread, makeFootTarget, makeTrunk, makeWeaponPose, reloading, SKELETON, stanceFoot, trunkPose,
+  weaponPoint, weaponPoseInto,
+  SWIM_HIP, SWIM_TREAD_LEAN, WEAPON_POINTS, seatSide, windowMuzzle, type FootTarget, type Trunk, type WeaponPose,
 } from '../sim/pose';
-import { isGun, type VehicleKind, type WeaponId } from '../sim/specs';
-import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, WOMAN, type CharacterPartName } from './characterGeometry';
+import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
+import type { QualityTier } from './quality';
+import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, PACK_IN, SKIRT, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
 import { PAINT, paintShader } from './characterPaint';
-import { gait, makeGaitOut, makeTwoBone, soleLow, solveLeg, solveTwoBone, type GaitStyle, type LegPose } from './gait';
-import { onDrawn, riderMount } from './riders';
+import {
+  carry, clearance, copyFoot, drawn, gait, holdFoot, overGround, settle, makeFoothold, makeGaitOut, makeTwoBone, onHold, pivot, plant, restep, seedStride, soleLow, solveLeg, solveTwoBone, stride,
+  swingAnkle, unplant, type Foothold, type GaitStyle, type Ground, type HipFrame,
+} from './gait';
+import { onDrawn, riderMount, type RiderMount } from './riders';
+import { makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { cabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat } from './vehicleView';
-import { GUN_IDS, gunGeometry, heldModel, HELD_IDS } from './weaponModels';
+import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
+import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
+import { uploadLive } from './fx/upload';
+import { GUN_IDS, gunGeometry, heldModel, HELD_IDS, type GunId } from './weaponModels';
 
 const MAX = 240;
 /**
@@ -39,6 +48,30 @@ const IDLE_EASE = 5;
  */
 const STEP_LIFT = 0.08;
 const STEP_SETTLED = 0.05;
+/**
+ * Footholds (gait.ts): a foot the gait or the stance has within GROUND_EPS (m) of the ground stands on it. Standing, a
+ * planted foot steps (one at a time, STEP_TIME s, lifted on an arc a quarter of the way it goes) once its stance place
+ * is STEP_SLACK (m, height 1) or STEP_TURN (rad) away from it; at any pace, once the leg cannot reach it even on its
+ * toes. Turned further than HOLD_TURN from the hips, a planted foot pivots with them. A foot left further than HOLD_FAR
+ * (m) from him has not been stepped away from: he was moved (a teleport, a correction from the server), and his feet
+ * are set again where the gait has them.
+ */
+const GROUND_EPS = 0.003;
+const STEP_TIME = 0.22;
+const STEP_SLACK = 0.07;
+const STEP_TURN = 0.45;
+const HOLD_TURN = 0.9;
+const HOLD_FAR = 1.5;
+/**
+ * He has not walked there but been put there: moved this much (m) further than his speed takes him in a frame, or his
+ * gait phase set back by more than PHASE_BACK (rad). A client's snapshot corrects the phase by hundredths of a radian.
+ */
+const HOLD_JUMP = 0.5;
+const PHASE_BACK = 0.3;
+/** On his feet again after more than this many frames (lying, swimming, walking on out of sight), his feet are set again. */
+const HOLD_GAP = 3;
+/** Feet stand on the ground under them (a kerb, a slope) within this distance of the camera (m). */
+const FEET_NEAR = 40;
 /** How fast the stance and the lean into turns come back after he puts a gun away (1/s). */
 const LOOSE_EASE = 10;
 /**
@@ -58,6 +91,10 @@ const TURN_EASE = 14;
 const FLINCH_LEAN = 0.34;
 const FLINCH_TWIST = 0.24;
 const FLINCH_DROP = 0.06;
+/** Killed on a bench: how far he folds forward over his knees (rad), his head's nod past that, and where his hands hang. */
+const SLUMP_LEAN = -1.05;
+const SLUMP_NOD = 0.45;
+const SLUMP_HAND = { y: 0.2, z: 0.42 };
 /** Seated drivers and passengers are drawn within this distance of the camera. */
 export const OCCUPANT_RANGE = 60;
 /**
@@ -68,28 +105,87 @@ const WHEEL_LOCK = 0.5;
 
 type Gun = Exclude<WeaponId, 'fists'>;
 /**
- * Recoil kick (rad) of each weapon just after a shot; it is drawn only, never part of the muzzle. The frame a shot is
- * fired on shows the gun as the shot left it, the flash and tracer on its barrel end; the kick comes in from the next.
+ * What CombatSystem sets a shooter's shotTimer to on each shot (s): a character first seen with the timer running is
+ * taken to have fired that long ago.
  */
-export const KICK: Readonly<Partial<Record<Gun, number>>> = { pistol: 0.12, smg: 0.06, shotgun: 0.3, rifle: 0.1, rocket: 0.15, sniper: 0.2 };
-/** The kick of a weapon with no entry in KICK. */
-const DEFAULT_KICK = 0.1;
-const gunKick = (gun: Gun): number => KICK[gun] ?? DEFAULT_KICK;
-/** The kick is at full strength while shotTimer is above this, then dies away with it. */
-const KICK_HOLD = 0.05;
-const KICK_BACK = 0.05;
+const SHOT_TIMER = 0.07;
+/**
+ * A gun drawn from the hip comes up to where the simulation holds it over RAISE_TIME (s): within the 0.25 s a weapon
+ * change keeps it from firing (CombatSystem's SWAP_TIME), so a shot never leaves a gun still on its way up. A change of
+ * hold (lowered, raised, reloading) eases over HOLD_EASE. A shot ends either at once: the frame it leaves shows the gun
+ * where the simulation fired it.
+ */
+const RAISE_TIME = 0.22;
+const HOLD_EASE = 0.12;
+/**
+ * A swing of the bat or knife and a throw are drawn over the punch timer CombatSystem sets on the press (s), and a throw
+ * keeps the hand at its release point for this much of it (two frames at 60 fps).
+ */
+const SWING_TIME = 0.32;
+const THROW_RELEASE = 0.08;
+
+/**
+ * Per character drawn with a gun state: his shot timer last frame and the value it had on the frame of his latest shot,
+ * the frame he was last seen and the frame of another player's latest shot event (kickOf); the time since his latest
+ * shot and how many he has fired (the kick, the action and the shudder: fx/gunMotion.ts); the gun and hold he had last
+ * frame, the pose an ease runs from (his hip frame) and how long it has run (eased); a reload begun on an empty gun (a
+ * pistol's slide stays back until it is racked); and the gun as drawn this frame (Effects reads its muzzle and port).
+ */
+interface GunState {
+  last: number;
+  fired: number;
+  frame: number;
+  event?: number;
+  age: number;
+  n: number;
+  weapon: WeaponId;
+  raise: boolean;
+  mode: string;
+  from: THREE.Matrix4;
+  ease: number;
+  easeTime: number;
+  held: THREE.Matrix4;
+  hasHeld: boolean;
+  reloading: boolean;
+  empty: boolean;
+  gun: THREE.Matrix4;
+  muzzle: THREE.Vector3;
+  drawn: number;
+}
+
+function makeGunState(): GunState {
+  return {
+    last: 0, fired: NaN, frame: 0, age: Infinity, n: 0, weapon: 'fists', raise: false, mode: '', from: new THREE.Matrix4(), ease: Infinity, easeTime: 1,
+    held: new THREE.Matrix4(), hasHeld: false, reloading: false, empty: false, gun: new THREE.Matrix4(), muzzle: new THREE.Vector3(), drawn: -1,
+  };
+}
 
 /**
  * Characters dissolve right in front of the camera, by depth along the view (m): nothing nearer than LENS_FADE_GONE is
  * drawn, and they are whole again from LENS_FADE_FULL. The near plane (0.3 m) then never cuts one open into a hollow
- * shell, whether a wall has pulled the camera in to the player's head or a passer-by brushes the lens.
+ * shell, whether a wall has pulled the camera in to the player's head or a passer-by brushes the lens. The dissolve is
+ * 20 cm deep: over 45 cm (to 0.9 m) a passer-by beside the lens was a screen-door ghost of a head for a stride, and at
+ * night, a dark figure's pattern on a lit street behind it, the plainest thing on the screen.
  */
-export const LENS_FADE_GONE = 0.45;
+export const LENS_FADE_GONE = 0.42;
+export const LENS_FADE_FULL = 0.62;
+/**
+ * How far the shoulder's frame turns from the arm's towards the chest's (heldToParent), and the heights on the upper
+ * arm (m, from the shoulder joint down) between which its vertices go from the arm's frame to the shoulder's. Wholly the
+ * chest's, the top of an arm raised over the head would fold through itself (two frames half a turn apart blend to
+ * nothing); six tenths keeps them at most 108 degrees apart, and a hanging or swinging arm's top all but still.
+ */
+export const SHOULDER_FOLLOW = 0.6;
+export const SHOULDER_BLEND = [-0.11, 0.02] as const;
+/** The heights on a forearm or a shin (m, from the elbow or the knee down) over which it bends from the limb above's frame to its own. */
+export const JOINT_BLEND = [-0.12, 0] as const;
+/** The most a forearm's or a shin's top is turned to the limb above (rad): a hundred degrees of an elbow's or a knee's bend. */
+const JOINT_FOLD = (100 * Math.PI) / 180;
+/** The share of the light reaching a figure at night that comes back to him from below and from the camera's side (nightBounce). */
+const NIGHT_BOUNCE = 0.3;
+const NIGHT_FACING = 0.25;
 /** How much lighter cloth and skin are drawn at a grazing angle (fadeNearLens). */
-// A stronger cloth nap keeps the player's jacket and trousers readable when the camera faces away
-// from the key light. It is still a grazing-angle lift, so lit fronts retain their original colour.
-const NAP = 0.34;
-export const LENS_FADE_FULL = 0.9;
+const NAP = 0.14;
 
 /**
  * Makes a character material dissolve near the lens (LENS_FADE_GONE .. LENS_FADE_FULL of depth) through a 4x4 Bayer
@@ -113,6 +209,38 @@ function fadeNearLens(shader: THREE.WebGLProgramParametersWithUniforms): void {
     `#include <clipping_planes_fragment>
 if ( vViewPosition.z < ${LENS_FADE_FULL.toFixed(2)} && lensBayer4( gl_FragCoord.xy ) >= smoothstep( ${LENS_FADE_GONE.toFixed(2)}, ${LENS_FADE_FULL.toFixed(2)}, vViewPosition.z ) ) discard;`,
   );
+}
+
+/**
+ * Light bounced up off the street and the walls round a figure at night: each lamp's, a car's lamps' and the moon's
+ * light where the figure stands (as it reaches him, whichever way he faces) comes back off the ground and the walls
+ * NIGHT_BOUNCE of it from below and NIGHT_FACING from the side the camera sees, by `night` (0 by day, when the sky's light
+ * stands in for it, to 1). Under a lamp a jacket's seams, a belt and a pair of jeans read on a figure's back, as they
+ * do in a lit street; in a street no lamp reaches there is only the moon's, and he stays dark. (The back of the player
+ * at night, lit from above and from his front, was an unlit slab.) Standard materials only: the software tier lights in
+ * the vertices without it.
+ */
+function nightBounce(shader: THREE.WebGLProgramParametersWithUniforms, night: { value: number }): void {
+  shader.uniforms.crowdNight = night;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float crowdNight;')
+    // Every light three adds up passes through RE_Direct: it also adds up what reaches the figure.
+    .replace(
+      '#include <lights_physical_pars_fragment>',
+      `#include <lights_physical_pars_fragment>
+#undef RE_Direct
+#define RE_Direct( light, position, normal, viewDir, clearcoatNormal, material, reflected ) { RE_Direct_Physical( light, position, normal, viewDir, clearcoatNormal, material, reflected ); crowdLight += light.color; }`,
+    )
+    .replace('#include <lights_fragment_begin>', 'vec3 crowdLight = vec3( 0.0 );\n#include <lights_fragment_begin>')
+    .replace(
+      '#include <lights_fragment_maps>',
+      `#include <lights_fragment_maps>
+if ( crowdNight > 0.0 ) {
+  float crowdBelow = 0.5 - 0.5 * dot( geometryNormal, normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) );
+  float crowdFacing = saturate( dot( geometryNormal, geometryViewDir ) );
+  reflectedLight.indirectDiffuse += crowdNight * crowdLight * ( ${NIGHT_BOUNCE.toFixed(2)} * crowdBelow + ${NIGHT_FACING.toFixed(2)} * crowdFacing ) * BRDF_Lambert( diffuseColor.rgb );
+}`,
+    );
 }
 
 /**
@@ -154,11 +282,55 @@ function shapeByInstance(shader: THREE.WebGLProgramParametersWithUniforms): void
 }
 
 /**
+ * The top of a limb held to the frame it hangs from: each instance carries a second frame, `instanceParent` (three rows
+ * of an affine matrix), and its vertices are drawn in a blend of the two, wholly in the second at the top of the limb
+ * and wholly in its own from `range[0]` down, as skin is drawn over two bones.
+ *
+ * An upper arm's (or a short sleeve's) second frame is its shoulder's: at its joint, turned SHOULDER_FOLLOW of the way
+ * from the arm's to the chest's, so its ball stays sunk in the shoulder however the arm swings or is raised and the
+ * sleeve starts below the shoulder line in every pose. (Its rounded end turned with the arm stood out over the shoulder
+ * line like a robot's joint; a cap over it on the chest's frame read as two square pads from behind.) A forearm's and a
+ * shin's is the upper arm's or the thigh's at the elbow or the knee: their tops meet the limb above ring for ring and
+ * bend over JOINT_BLEND below it, so a bent elbow or knee is one surface lit as one, not two balls in one place, one
+ * facing up and one down, with a seam between their shades.
+ */
+function heldToParent(shader: THREE.WebGLProgramParametersWithUniforms, range: readonly [number, number]): void {
+  const swap = (chunk: string) => chunk.replaceAll('instanceMatrix', 'crowdArm');
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+attribute vec4 instanceParent0;
+attribute vec4 instanceParent1;
+attribute vec4 instanceParent2;
+mat4 crowdHeld() {
+  float w = smoothstep( ${range[0].toFixed(3)}, ${range[1].toFixed(3)}, position.y );
+  mat4 p = mat4(
+    instanceParent0.x, instanceParent1.x, instanceParent2.x, 0.0,
+    instanceParent0.y, instanceParent1.y, instanceParent2.y, 0.0,
+    instanceParent0.z, instanceParent1.z, instanceParent2.z, 0.0,
+    instanceParent0.w, instanceParent1.w, instanceParent2.w, 1.0 );
+  return instanceMatrix + ( p - instanceMatrix ) * w;
+}`,
+    )
+    .replace('void main() {', 'void main() {\n\tmat4 crowdArm = crowdHeld();')
+    .replace('#include <defaultnormal_vertex>', swap(THREE.ShaderChunk.defaultnormal_vertex)
+      // (A blend of two frames is no rotation: keep its columns from dividing by nothing.)
+      .replace('transformedNormal /= vec3( dot( im[ 0 ], im[ 0 ] ), dot( im[ 1 ], im[ 1 ] ), dot( im[ 2 ], im[ 2 ] ) );', 'transformedNormal /= max( vec3( dot( im[ 0 ], im[ 0 ] ), dot( im[ 1 ], im[ 1 ] ), dot( im[ 2 ], im[ 2 ] ) ), vec3( 1e-6 ) );'))
+    .replace('#include <project_vertex>', swap(THREE.ShaderChunk.project_vertex))
+    .replace('#include <worldpos_vertex>', swap(THREE.ShaderChunk.worldpos_vertex));
+}
+
+/**
  * The hands, one geometry for both: the right one is drawn mirrored (a negative scale across), which turns its faces
  * inside out to the rasteriser. Drawn from both sides, a mirrored instance's faces count as its front, its normals
  * the right way out (three's instanced normal transform mirrors them with the hand).
  */
 function mirroredHand(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  // The software tier lights in the vertices, and a double-sided surface there takes the sun on either face; the
+  // hands' normals are the right way out on both (three's instanced normal mirrors them with the hand), so they take
+  // it on the face towards the sun only, not lit through from behind.
+  shader.vertexShader = shader.vertexShader.replace('softSun = abs(softSun);', '');
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying float vMirror;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMirror = sign( determinant( mat3( instanceMatrix ) ) );');
@@ -174,15 +346,130 @@ function mirroredHand(shader: THREE.WebGLProgramParametersWithUniforms): void {
  * The characters' shadow: three's depth material with the same per-instance fade (dithered in the shadow map), and no
  * lens fade, so a player dissolved by the camera keeps his shadow. `shaped`: for a part with two shapes.
  */
-function characterDepthMaterial(shaped = false): THREE.MeshDepthMaterial {
+function characterDepthMaterial(shaped = false, held: readonly [number, number] | null = null): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial();
-  m.onBeforeCompile = shaped
-    ? (shader) => {
-        fadeByInstance(shader);
-        shapeByInstance(shader);
-      }
-    : fadeByInstance;
+  m.onBeforeCompile = (shader) => {
+    fadeByInstance(shader);
+    if (shaped) shapeByInstance(shader);
+    if (held) heldToParent(shader, held);
+  };
+  m.customProgramCacheKey = () => `crowd-depth:${shaped}:${held}`;
   return m;
+}
+
+/**
+ * The far figure (characterGeometry's farFigure): someone less than FAR_PIXELS tall on screen is drawn as it, 888
+ * triangles in one batch for the whole crowd and its shadow, in place of his 3,400 or more in twenty-odd. At 60 pixels
+ * a pixel is three centimetres of him, finer than any seam, button or face the near figure has: on High at 1600 x 900
+ * (a 900-pixel drawing buffer, the foot camera's 68-degree lens) that is 20 m off, where a busy street has nine in ten
+ * of its people. Medium and Low bring it in sooner, at 78 and 90 pixels (13 m on Medium's 765-pixel buffer, 9 m on
+ * Low's 603), which takes two thirds of a busy street's crowd's triangles on Medium from either camera; further off
+ * through a narrower lens (aiming, a scope) and nearer through a wider one (a fast car's).
+ * Height is measured as he stands (FIGURE_TALL, times his own), by depth along the view; someone off to the side or
+ * behind the camera by his distance times the cosine of the frame's corner, so turning the camera never shows a far
+ * figure large. He goes far under FAR_PIXELS and comes back over FAR_PIXELS x FAR_BACK, and changes over FAR_FADE
+ * seconds through the fade's dither, the far figure taking the pixels the near one leaves.
+ */
+export const FAR_PIXELS: Readonly<Record<QualityTier, number>> = { high: 60, medium: 78, low: 90 };
+export const FAR_BACK = 1.15;
+export const FAR_FADE = 0.3;
+const FIGURE_TALL = 1.85;
+/**
+ * Someone is posed only if he or his shadow could show (CrowdView.inSight): within this many metres (times his height)
+ * of the camera's view, his arms and what he holds included, and his shadow out to this far from his feet (a low sun's
+ * shadow of a man 1.85 m tall reaches 20 m at 5 degrees up).
+ */
+const POSE_MARGIN = 1.3;
+const SHADOW_REACH = 25;
+/** A beard's share of the far figure's jaw in the hair's colour, by the beard (characterPaint's FACE: none, stubble, a moustache, a short beard, a goatee). */
+const BEARD_SHARE = [0, 0.33, 0.15, 0.85, 0.45];
+/** Texels a far person takes in the bones' texture: three rows a bone, a colour a slot, and one of flags (66). */
+const FAR_COLOURS = FAR_BONES * 3;
+const FAR_FLAGS = FAR_COLOURS + FAR_SLOTS;
+const FAR_TEXELS = FAR_FLAGS + 1;
+/**
+ * The texture's rows hold FAR_PER_ROW people each (1,056 texels wide), so the people drawn go up in a few rows of
+ * texels a frame (three's texture update ranges are a row each) rather than all 240 people's.
+ */
+const FAR_PER_ROW = 16;
+const FAR_WIDTH = FAR_TEXELS * FAR_PER_ROW;
+
+/**
+ * The far figure's own shader: each vertex in its bone's frame for the person (`farBones`, a texture of a row of
+ * FAR_TEXELS per instance: three rows of an affine matrix a bone, a colour a slot, flags), the woman's shape blended in
+ * by `instanceShape`, coloured by its slot, and long hair collapsed on whoever wears none. It is drawn through the fade's
+ * dither from `instanceNear` to `instanceFade`: the share of the person's pixels the near figure does not draw.
+ */
+function farShader(shader: THREE.WebGLProgramParametersWithUniforms, bones: THREE.DataTexture): void {
+  shader.uniforms.farBones = { value: bones };
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+uniform highp sampler2D farBones;
+attribute float farBone;
+attribute float farSlot;
+attribute float farShow;
+attribute vec3 positionB;
+attribute vec3 normalB;
+attribute float instanceShape;
+attribute float instanceNear;
+varying float vFarNear;
+vec4 farTexel( int i ) {
+  int t = gl_InstanceID * ${FAR_TEXELS} + i;
+  return texelFetch( farBones, ivec2( t % ${FAR_WIDTH}, t / ${FAR_WIDTH} ), 0 );
+}`,
+    )
+    .replace(
+      'void main() {',
+      `void main() {
+	int farB = int( farBone + 0.5 ) * 3;
+	vec4 farR0 = farTexel( farB );
+	vec4 farR1 = farTexel( farB + 1 );
+	vec4 farR2 = farTexel( farB + 2 );
+	mat3 farM = mat3( farR0.x, farR1.x, farR2.x, farR0.y, farR1.y, farR2.y, farR0.z, farR1.z, farR2.z );
+	bool farShown = farShow < 0.5 || farTexel( ${FAR_FLAGS} )[ int( farShow - 0.5 ) ] > 0.5;
+	vFarNear = instanceNear;`,
+    )
+    .replace(
+      '#include <beginnormal_vertex>',
+      `#include <beginnormal_vertex>
+objectNormal = mix( objectNormal, normalB, instanceShape );
+{
+  // (A bone nobody's part was put in is all zeros: its pieces are collapsed and lit straight up, never divided by nothing.)
+  vec3 s = vec3( dot( farM[ 0 ], farM[ 0 ] ), dot( farM[ 1 ], farM[ 1 ] ), dot( farM[ 2 ], farM[ 2 ] ) );
+  objectNormal = s.x * s.y * s.z > 1e-12 ? farM * ( objectNormal / s ) : vec3( 0.0, 1.0, 0.0 );
+}`,
+    )
+    .replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+transformed = mix( transformed, positionB, instanceShape );
+{
+  vec4 p = vec4( transformed, 1.0 );
+  transformed = farShown ? vec3( dot( farR0, p ), dot( farR1, p ), dot( farR2, p ) ) : vec3( 0.0 );
+}`,
+    )
+    .replace('#include <color_vertex>', `#include <color_vertex>
+vColor.rgb *= farTexel( ${FAR_COLOURS} + int( farSlot + 0.5 ) ).rgb;`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vFarNear;')
+    .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif ( lensBayer4( gl_FragCoord.xy ) < vFarNear ) discard;');
+}
+
+/** The far figures' per-instance attributes. */
+const FAR_ATTRIBUTES = ['instanceFade', 'instanceNear', 'instanceShape'] as const;
+
+/** The crowd's far figures (farShader): their batch, how many are drawn, and per instance its texture row, fades and shape. */
+interface FarFigures {
+  mesh: THREE.Mesh;
+  geometry: THREE.InstancedBufferGeometry;
+  n: number;
+  bones: THREE.DataTexture;
+  data: Float32Array;
+  fade: Float32Array;
+  near: Float32Array;
+  shape: Float32Array;
 }
 
 /** A character coming into view fades in over this long (s); one removed in view fades out over PED_FADE_OUT. */
@@ -198,6 +485,9 @@ interface Fade {
   frame: number;
   /** Last drawn on foot (a rider removed with his car does not linger). */
   foot: boolean;
+  /** How far he is drawn as the far figure (0 near, 1 far: FAR_PIXELS), and whether that has been worked out yet. */
+  far: number;
+  farKnown: boolean;
 }
 
 function box(w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry {
@@ -212,9 +502,16 @@ interface Part {
   /** For a painted part (characterPaint): each instance's second colour (linear rgb) and style. */
   trim?: Float32Array;
   style?: Float32Array;
+  /** The near figure's part it is, for a body part (the far figure's bones and colours are filled by name). */
+  name?: PartName;
+  /** For a part held to the frame above it (heldToParent): each instance's second frame, three rows of four. */
+  parent?: [Float32Array, Float32Array, Float32Array];
 }
 
 type PartName = CharacterPartName;
+
+/** The parts whose tops are held to the frame above them (heldToParent), and over what heights. */
+const PARENTED: Partial<Record<PartName, readonly [number, number]>> = { upperArm: SHOULDER_BLEND, sleeve: SHOULDER_BLEND, forearm: JOINT_BLEND, shin: JOINT_BLEND };
 
 /** Per-character smoothing between poses. */
 interface Anim {
@@ -240,6 +537,23 @@ interface Anim {
    * once when he takes a gun in hand (it is held where the simulation has his chest), back over a few frames after.
    */
   loose: number;
+  /** Each foot's hold on the ground (gait.ts), left first. */
+  feet: [Foothold, Foothold];
+  /**
+   * The gait phase he was last drawn at as he has it (a client's snapshots set it back into 0 .. 2 pi, and correct it),
+   * and as his feet count it, never wrapped; where he was then (x, z) and how fast he was going; and the frame he was
+   * last drawn standing on his feet (-1: not yet).
+   */
+  raw: number;
+  phase: number;
+  px: number;
+  pz: number;
+  speed: number;
+  held: number;
+  /** His feet were going to where he stands (the simulation had him standing still), not where the gait has them. */
+  still: boolean;
+  /** 0 .. 1: how far someone killed on a bench has slumped over his knees (onBench). */
+  slump: number;
 }
 
 type P3 = { readonly x: number; readonly y: number; readonly z: number };
@@ -259,6 +573,9 @@ const S = {
   rot2: new THREE.Matrix4(),
   /** Drawn weapon matrix. */
   weapon: new THREE.Matrix4(),
+  /** The move from the simulation's chest to the drawn one (carried). */
+  carry: new THREE.Matrix4(),
+  carry2: new THREE.Matrix4(),
   q: new THREE.Quaternion(),
   e: new THREE.Euler(0, 0, 0, 'YXZ'),
   sc: V(),
@@ -295,9 +612,116 @@ const S = {
   // The right hand and elbow as last posed, for a bat, knife or throwable held in it.
   heldHand: V(),
   heldElbow: V(),
+  // The camera's view, its matrix and a figure and the end of his shadow being tested against it (CrowdView.inSight).
+  sight: new THREE.Frustum(),
+  sightM: new THREE.Matrix4(),
+  sightA: V(),
+  sightB: V(),
+  // A skirt's frame, the knees and the hips it hangs from (CrowdView.putSkirt).
+  skirt: new THREE.Matrix4(),
+  skirtL: V(),
+  skirtR: V(),
+  skirtMid: V(),
+  skirtAt: V(),
+  // A far figure's right hand, unmirrored (CrowdView.toFar).
+  farHand: new THREE.Matrix4(),
+  // The shoulder frame an upper arm's top is held in (CrowdView.shoulderFrame).
+  held: new THREE.Matrix4(),
+  heldAt: V(),
+  heldScale: V(),
+  heldTurn: new THREE.Quaternion(),
+  heldOwn: new THREE.Quaternion(),
+  // Guns: his hip frame, the ease's poses, the off hand's target and the magazine's offset in the weapon frame, the
+  // hip pouch, the action and the shudder, and the keys of a reload's path.
+  hip: new THREE.Matrix4(),
+  inv: new THREE.Matrix4(),
+  qa: new THREE.Quaternion(),
+  qb: new THREE.Quaternion(),
+  pa: V(),
+  pb: V(),
+  one: V(),
+  off: V(),
+  mag: V(),
+  pouch: V(),
+  act: { back: 0, up: 0 } as Action,
+  shake: { yaw: 0, roll: 0 },
+  keys: Array.from({ length: 10 }, V),
+  // Held things: the hand's target and the thing's direction, the chest, a spare point.
+  hold: V(),
+  holdDir: V(),
+  holdEnd: V(),
+  hold2: V(),
+  chest: V(),
 };
 
 const ik = makeTwoBone();
+/** The legs being posed: the hip frame, each planted foot drawn on its hold, and per foot (left first) how far its swing
+ * went this frame, the shoe's yaw the gait gives it, whether the gait has it on the ground and how much it wants a step. */
+const HF: HipFrame = { x: 0, y: 0, z: 0, c: 1, s: 0 };
+/** Two shoes' soles as rectangles on the ground (hip frame x, z of each corner in turn), for passBy. */
+const SOLE_A = new Float64Array(8);
+const SOLE_B = new Float64Array(8);
+
+/** Length of (x, z) (Math.hypot boxes its arguments in the slower tiers). */
+function flat(x: number, z: number): number {
+  return Math.sqrt(x * x + z * z);
+}
+
+/** The sole of a shoe with its ankle over (x, z) (hip frame), turned `yaw` from the hips, as a rectangle's corners. */
+function sole(x: number, z: number, yaw: number, s: number, out: Float64Array): void {
+  const fx = Math.sin(yaw);
+  const fz = Math.cos(yaw);
+  const back = -SKELETON.heel * s;
+  const front = SKELETON.toe * s;
+  for (let k = 0; k < 4; k++) {
+    const along = k < 2 ? back : front;
+    const across = k === 0 || k === 3 ? -SHOE_HALF : SHOE_HALF;
+    out[2 * k] = x + fx * along + fz * across;
+    out[2 * k + 1] = z + fz * along - fx * across;
+  }
+}
+
+/** How deep two rectangles (sole) overlap (m) along the axis that parts them most easily; 0 apart. */
+function overlap(a: Float64Array, b: Float64Array): number {
+  let least = Infinity;
+  for (let n = 0; n < 2; n++) {
+    const poly = n === 0 ? a : b;
+    for (let k = 0; k < 4; k++) {
+      const j = (k + 1) % 4;
+      let nx = -(poly[2 * j + 1]! - poly[2 * k + 1]!);
+      let nz = poly[2 * j]! - poly[2 * k]!;
+      const l = Math.sqrt(nx * nx + nz * nz);
+      nx /= l;
+      nz /= l;
+      let a0 = Infinity;
+      let a1 = -Infinity;
+      let b0 = Infinity;
+      let b1 = -Infinity;
+      for (let m = 0; m < 4; m++) {
+        const pa = a[2 * m]! * nx + a[2 * m + 1]! * nz;
+        const pb = b[2 * m]! * nx + b[2 * m + 1]! * nz;
+        a0 = Math.min(a0, pa);
+        a1 = Math.max(a1, pa);
+        b0 = Math.min(b0, pb);
+        b1 = Math.max(b1, pb);
+      }
+      const o = Math.min(a1, b1) - Math.max(a0, b0);
+      if (o <= 0) return 0;
+      least = Math.min(least, o);
+    }
+  }
+  return least;
+}
+const HELD = [makeFootTarget(), makeFootTarget()] as const;
+const SWUNG = new Float64Array(2);
+const GAIT_YAW = new Float64Array(2);
+const GROUNDED = [false, false];
+const WANT = new Float64Array(2);
+/** Per foot: set over the ground under it this frame (overGround). */
+const LAID = [false, false];
+/** Per foot: the gait lifted it this frame, and where the gait (and the stance) had it as it left the ground. */
+const LIFTED = [false, false];
+const LIFT_OFF = [makeFootTarget(), makeFootTarget()] as const;
 
 /** Packed colours converted to the working colour space once (setHex does it with three pow calls). */
 const colors = new Map<number, THREE.Color>();
@@ -408,7 +832,20 @@ interface Dress {
   jeans: boolean;
   shoe: number;
   sole: number;
+  /** A suit's tie under a jacket: 0 none, else which (characterPaint's TOP). */
+  tie: number;
+  /** A skirt (1, in the trousers' colour) or a dress (2, the top's), over bare legs; 0 trousers or shorts. */
+  skirt: number;
+  /** What is carried: 0 nothing, 1 a backpack, 2 a bag on the left hip from the right shoulder; and its colour. */
+  carry: number;
+  bag: number;
 }
+
+/** Ties: red, navy, charcoal, mustard (characterPaint's TOP draws them by number). Bags: black, navy, olive, tan, red. */
+const TIES = 4;
+const BAGS = [0x18191b, 0x1d2a44, 0x4a4f2c, 0x8a6a42, 0x7d2520];
+/** A suit's shirt, under its jacket. */
+const SUIT_SHIRT = 0xe8e6df;
 
 /** Belts: dark brown, black, tan. */
 const BELTS = [0x2e1f15, 0x141414, 0x6e4c2c];
@@ -419,6 +856,15 @@ const SHOES: ReadonlyArray<readonly [number, number, number]> = [
 /** Pants colours drawn as denim, which takes the stitching of jeans on some (sim/appearance.ts PANTS). */
 const DENIM = new Set([0x2c3e50, 0x34495e, 0x2e4053, 0x154360]);
 
+/**
+ * Who wears glasses, by seeded(id, 24): over GLASSES_FROM a pair with clear lenses (about 18 in a hundred), between it and
+ * SUNGLASSES_FROM sunglasses, by day only (about 11 more); and their frames' colours: black, tortoiseshell, steel and navy
+ * (sunglasses' black or steel).
+ */
+const GLASSES_FROM = 0.79;
+const SUNGLASSES_FROM = 0.72;
+const FRAMES = [0x1c1c1e, 0x4a2f1d, 0x8b8e92, 0x23283d];
+
 /** The player's jacket hem: its lower edge 10 cm over the hip joints, above the belt, and 0.55 of a hem's height. */
 const PLAYER_HEM = { y: 0.1, k: 0.55 } as const;
 
@@ -426,30 +872,49 @@ const PLAYER_HEM = { y: 0.1, k: 0.55 } as const;
  * A man's beard, by his id (characterPaint's FACE, vStyle.x): none for most, stubble, a moustache, a short beard or
  * a goatee. The player has stubble.
  */
-function beardOf(id: number, local: boolean): number {
-  if (local) return 1;
+function beardOf(c: Character): number {
+  if (c.role === 'player') return 1;
+  const id = c.id;
   const b = seeded(id, 59);
   return b < 0.55 ? 0 : b < 0.7 ? 1 : b < 0.8 ? 2 : b < 0.92 ? 3 : 4;
 }
 
-function dressOf(c: Character, local: boolean, out: Dress): Dress {
+function dressOf(c: Character, out: Dress): Dress {
   const id = c.id;
-  if (local) {
-    Object.assign(out, { top: 4, inner: 0xc8c7bc, zip: true, untucked: true, collar: true, belt: BELTS[0]!, jeans: true, shoe: 0x272d34, sole: 0xe4e4e2 });
+  if (c.role === 'player') {
+    Object.assign(out, { top: 4, inner: 0xc8c7bc, zip: true, untucked: true, collar: true, belt: BELTS[0]!, jeans: true, shoe: 0x272d34, sole: 0xe4e4e2, tie: 0, skirt: 0, carry: 0, bag: 0 });
     return out;
   }
   if (c.isLaw) {
-    Object.assign(out, { top: 3, inner: 0, zip: false, untucked: false, collar: true, belt: BELTS[1]!, jeans: false, shoe: 0x141518, sole: 0x141518 });
+    Object.assign(out, { top: 3, inner: 0, zip: false, untucked: false, collar: true, belt: BELTS[1]!, jeans: false, shoe: 0x141518, sole: 0x141518, tie: 0, skirt: 0, carry: 0, bag: 0 });
     return out;
   }
-  const short = shortSleeved(c, local);
+  const short = shortSleeved(c, false);
   const t = seeded(id, 50);
   out.top = !short && seeded(id, 21) > 0.55 ? 4 : t < 0.5 ? 0 : t < 0.75 ? 1 : 2;
-  out.inner = out.top === 1 ? c.appearance.skin : seeded(id, 22) > 0.5 ? 0xe1ddd0 : 0x283b48;
-  out.zip = seeded(id, 51) < 0.5;
-  out.untucked = out.top === 4 || seeded(id, 52) < (out.top === 2 ? 0.35 : 0.65);
+  // A hoodie on some in long sleeves; a suit (a jacket buttoned over a pale shirt and a tie) on a third of the jackets.
+  if (!short && out.top !== 4 && seeded(id, 64) < 0.3) out.top = 5;
+  out.tie = out.top === 4 && seeded(id, 61) < 0.35 ? 1 + Math.floor(seeded(id, 65) * TIES) : 0;
+  out.inner = out.tie ? SUIT_SHIRT : out.top === 1 ? c.appearance.skin : seeded(id, 22) > 0.5 ? 0xe1ddd0 : 0x283b48;
+  out.zip = !out.tie && seeded(id, 51) < 0.5;
+  out.untucked = out.top === 4 || out.top === 5 || seeded(id, 52) < (out.top === 2 ? 0.35 : 0.65);
   out.collar = out.top === 2 || out.top === 4;
   out.belt = seeded(id, 53) < 0.7 ? BELTS[Math.floor(seeded(id, 54) * BELTS.length)]! : 0;
+  // A skirt or a dress on some women, over bare legs: a dress is the top's colour down to the hem, and no belt.
+  const k62 = seeded(id, 62);
+  out.skirt = isWoman(c) && c.role === 'civilian' && !inShorts(c, false) ? (k62 < 0.2 ? 1 : k62 < 0.3 ? 2 : 0) : 0;
+  if (out.skirt) {
+    out.untucked = false;
+    if (out.skirt === 2) {
+      out.top = out.top === 1 ? 1 : 0;
+      out.collar = false;
+      out.belt = 0;
+    }
+  }
+  // A backpack or a bag on some.
+  const k63 = seeded(id, 63);
+  out.carry = c.role === 'civilian' ? (k63 < 0.12 ? 1 : k63 < 0.22 ? 2 : 0) : 0;
+  out.bag = BAGS[Math.floor(seeded(id, 66) * BAGS.length)]!;
   out.jeans = DENIM.has(c.appearance.pants) && seeded(id, 55) < 0.75;
   let k = seeded(id, 56);
   let shoe = SHOES[SHOES.length - 1]!;
@@ -465,21 +930,108 @@ function dressOf(c: Character, local: boolean, out: Dress): Dress {
   return out;
 }
 
-/** Recoil strength 0..1 from the time left on the shot timer. */
-export function kickAmount(shotTimer: number): number {
-  return shotTimer > 0 ? clamp(shotTimer / KICK_HOLD, 0, 1) : 0;
+/**
+ * Whether `c`'s right (or left) hand is drawn closed round something: the wheel or the bars he rides with, a gun (the
+ * left hand too on one held in both), a bat, a knife, a phone, a punch or a guard, a door's handle. Open otherwise:
+ * hanging, swinging, up in surrender or for a cab, in a passenger's lap. The same cases the poses reach for them in
+ * (CrowdView.upright, seated, riding, swim); `w` is the weapon pose upright() has just made.
+ */
+function gripping(c: Character, right: boolean, w: WeaponPose): boolean {
+  const weapon = c.inventory.current;
+  const gun = isGun(weapon);
+  if (c.state === 'inVehicle') {
+    const v = c.vehicle;
+    if (!v) return false;
+    // A shooter's hand on his side holds the gun out of his window.
+    const shooting = weapon !== 'fists' && c.shotTimer > 0 && (seatSide(c.seat) > 0) !== right;
+    if (v.spec.class !== 'car') return true;
+    return c.seat === 0 || shooting;
+  }
+  if (c.state === 'swimming') return right && gun && (c.aiming || c.shotTimer > 0);
+  if (c.state === 'dead' || c.state === 'knocked') return false;
+  const cower = c.brain?.mode === 'cower' && c.state === 'normal';
+  if (cower) return false;
+  if (c.state === 'entering') return right;
+  if (gun) return right || w.twoHands;
+  if (c.punchTimer > 0 || aimed(c)) return true;
+  return right && (weapon !== 'fists' || c.phoneTimer > 0);
 }
+
+/** Whether `c` wears a skirt or a dress (dressOf): the same cases, read without the rest of what he wears. */
+function skirtOf(c: Character): boolean {
+  return c.role === 'civilian' && isWoman(c) && !inShorts(c, false) && seeded(c.id, 62) < 0.3;
+}
+
+/** Smoothstep of t over 0..1. */
+const ease01 = (t: number): number => {
+  const u = clamp(t, 0, 1);
+  return u * u * (3 - 2 * u);
+};
+
+/**
+ * Moves `out` along the path through `ps` at fractions `fs` (ascending, from 0 to 1), eased between keys, to where
+ * it is at `f`.
+ */
+function along(f: number, fs: readonly number[], ps: readonly THREE.Vector3[], out: THREE.Vector3): THREE.Vector3 {
+  // (`ps` may be longer than `fs`: only its first fs.length keys are the path.)
+  for (let i = 1; i < fs.length; i++) {
+    if (f <= fs[i]! || i === fs.length - 1) return out.copy(ps[i - 1]!).lerp(ps[i]!, ease01((f - fs[i - 1]!) / Math.max(1e-6, fs[i]! - fs[i - 1]!)));
+  }
+  return out.copy(ps[fs.length - 1]!);
+}
+
+/** A magazine-fed gun's reload (smg, rifle, sniper): to the magazine, out, to the pouch, back, in, the cocking handle, home. */
+const MAG_RELOAD = [0, 0.12, 0.24, 0.42, 0.52, 0.7, 0.8, 0.88, 0.94, 1] as const;
+/** A pistol's: under the grip as the magazine drops, to the pouch, back and up into the grip, over the slide and rack it. */
+const PISTOL_RELOAD = [0, 0.15, 0.35, 0.45, 0.65, 0.76, 0.84, 1] as const;
+/** The launcher's: to the pouch for a rocket, behind the tube, push it in, back to the foregrip. */
+const ROCKET_RELOAD = [0, 0.25, 0.35, 0.6, 0.8, 1] as const;
+/** A shotgun's: shells fed one by one into the loading port between these fractions, then the pump is worked. */
+const SHELLS = 4;
+const SHELLS_FROM = 0.06;
+const SHELLS_TO = 0.84;
 
 export class CrowdView {
   readonly group = new THREE.Group();
   private readonly parts: Record<PartName, Part>;
+  /** The same, as a list (sync walks it twice a frame). */
+  private readonly partList: Part[];
   private readonly weapons = new Map<WeaponId, Part>();
   /** A witness's phone held to his ear (Character.phoneTimer). */
   private readonly phone: Part;
   /** Per-character pose smoothing: the lying angle, and the gait and airborne weights. */
   private readonly lie = new Map<number, Anim>();
+  /** How dark it is, 0 by day to 1 at night (the renderer's: Environment.night): sunglasses come off after dark. */
+  night = 0;
+  /**
+   * The camera the crowd is drawn for, its drawing buffer's height in pixels and the tier (view()); no camera in a test
+   * without one.
+   */
+  private readonly lens = { camera: null as THREE.PerspectiveCamera | null, height: 0, tier: 'high' as QualityTier, light: null as THREE.Vector3 | null };
+  /** This frame's lens, worked out once (sync): the camera's place and way, pixels per metre at a metre, the frame's corner's cosine. */
+  private readonly lensNow = { at: new THREE.Vector3(), way: new THREE.Vector3(), focal: 0, corner: 1, shadow: new THREE.Vector3() };
+  /** The far figures (farShader). */
+  private readonly far: FarFigures;
+  /**
+   * The person being posed: his far figure's instance (-1 for none), and the share of his pixels the near figure draws;
+   * how many of each paired part he has put, the far parts he wears that only colour others, and their colours.
+   */
+  private farAt = -1;
+  private nearShare = 1;
+  private readonly farPaired = new Map<PartName, number>();
+  private readonly farWorn = new Set<PartName>();
+  private readonly farColour = new THREE.Color();
+  /** The person being posed wears a skirt (putSkirt): the thighs' count before his, and its colour; -1 for none. */
+  private skirtAt = -1;
+  private skirtColour = 0;
+  /** The night's bounced light's share in the crowd's shaders (nightBounce): `night`. */
+  private readonly nightLight = { value: 0 };
   /** Hide this character id (e.g. the player in first-person-ish shots). */
   hiddenId = -1;
+  /** The ground's height at (x, z) for feet to stand on (bindGround); none, and feet stand at the height of the ground under him. */
+  private ground: Ground | null = null;
+  private camX = 0;
+  private camZ = 0;
   /** Also hidden: the player looking through a rifle scope from his own eye. */
   scopeHiddenId = -1;
   private frame = 0;
@@ -492,14 +1044,16 @@ export class CrowdView {
   private readonly wp: WeaponPose = makeWeaponPose();
   /** The sea whose drawn waves swimmers ride (bindSea). */
   private sea: SeaWaveUniforms | null = null;
-  /**
-   * Per character drawn: its shot timer last frame, the value the timer had on the frame of its latest shot (it went
-   * up: a shot was fired), and the frame it was last drawn. See kickOf.
-   */
-  private readonly shots = new Map<number, { last: number; fired: number; frame: number; event?: number }>();
+  /** Per character drawn: his gun's state (GunState), and spare states. */
+  private readonly guns = new Map<number, GunState>();
+  private readonly spareGuns: GunState[] = [];
+  /** Per gun kind's part: each instance's action (back, up) and magazine offset (fx/gunParts.ts). */
+  private readonly gunParts = new Map<Part, { action: Float32Array; mag: Float32Array }>();
   /** Height each vehicle kind's view rotates about (see VehicleView). */
   private readonly pivots = new Map<VehicleKind, number>();
   private readonly seat: RiderSeat = { y: 0, z: 0, recline: 0 };
+  /** Someone on a bench is drawn as a rider on the seat the simulation's sitPose gives, in his own frame (onBench). */
+  private readonly bench: RiderMount & { frame: THREE.Object3D } = { frame: new THREE.Object3D(), seats: [makeSitPose()] };
   private readonly muzzle = { x: 0, y: 0, z: 0 };
   /** Fades by character (object identity: ids start again in a new session). */
   private readonly fades = new Map<Character, Fade>();
@@ -511,9 +1065,13 @@ export class CrowdView {
   private drawTrim = 0;
   private readonly drawStyle = [0, 0, 0, 0];
   /** What the character being posed wears (dressOf, in torso(), which every pose draws first). */
+  /** The character being posed, and the chest's turn at the shoulders of the one shoulders() last drew. */
+  private posing: Character | null = null;
+  private readonly chestTurn = new THREE.Quaternion();
+  private chestOf: Character | null = null;
   /** The player's shortened jacket hem (torso()). */
   private readonly hemMatrix = new THREE.Matrix4();
-  private readonly dress: Dress = { top: 0, inner: 0, zip: false, untucked: false, collar: false, belt: 0, jeans: false, shoe: 0, sole: 0 };
+  private readonly dress: Dress = { top: 0, inner: 0, zip: false, untucked: false, collar: false, belt: 0, jeans: false, shoe: 0, sole: 0, tie: 0, skirt: 0, carry: 0, bag: 0 };
   /**
    * The latest characters drawn for the first time (on foot): id, place, and the fade of that first frame. For checks
    * in the browser (`__gta7.game.renderer.crowd.firstDrawn`); holds the last FIRST_DRAWN_LOG.
@@ -522,21 +1080,17 @@ export class CrowdView {
 
   constructor() {
     this.group.name = 'crowd';
-    const mat = (vertexColors: boolean, shaped: boolean, paint?: { name: string; glsl: string; masked: boolean }) => {
+    const mat = (vertexColors: boolean, shaped: boolean, paint?: { name: string; glsl: string; masked: boolean }, held: readonly [number, number] | null = null) => {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors });
-      m.onBeforeCompile = shaped || paint
-        ? (shader) => {
-            fadeNearLens(shader);
-            if (shaped) shapeByInstance(shader);
-            if (paint) paintShader(shader, paint.glsl, paint.masked);
-            crowdRim(shader);
-          }
-        : (shader) => {
-            fadeNearLens(shader);
-            crowdRim(shader);
-          };
-      // Three keys a program on the text of onBeforeCompile, which is one closure for every painted part.
-      m.customProgramCacheKey = () => paint ? `crowd-paint:${paint.name}:${shaped}:${CROWD_RIM_PROGRAM}` : CROWD_RIM_PROGRAM;
+      m.onBeforeCompile = (shader) => {
+        fadeNearLens(shader);
+        nightBounce(shader, this.nightLight);
+        if (shaped) shapeByInstance(shader);
+        if (paint) paintShader(shader, paint.glsl, paint.masked);
+        if (held) heldToParent(shader, held);
+      };
+      // Three keys a program on the text of onBeforeCompile, which is one closure for every part.
+      m.customProgramCacheKey = () => `crowd:${paint?.name ?? ''}:${shaped}:${held}`;
       if (paint?.name === 'hand') {
         m.side = THREE.DoubleSide;
         const base = m.onBeforeCompile;
@@ -550,6 +1104,7 @@ export class CrowdView {
     };
     const depth = characterDepthMaterial();
     const depthShaped = characterDepthMaterial(true);
+    const depthHeld = new Map<readonly [number, number], THREE.MeshDepthMaterial>([SHOULDER_BLEND, JOINT_BLEND].map((r) => [r, characterDepthMaterial(false, r)]));
     const make = (geo: THREE.BufferGeometry, count: number, name?: PartName): Part => {
       geo.setAttribute('instanceFade', new THREE.InstancedBufferAttribute(new Float32Array(count).fill(1), 1).setUsage(THREE.DynamicDrawUsage));
       const shaped = geo.hasAttribute('positionB');
@@ -563,9 +1118,12 @@ export class CrowdView {
         geo.setAttribute('instanceStyle', new THREE.InstancedBufferAttribute(style, 4).setUsage(THREE.DynamicDrawUsage));
       }
       const paint = name && glsl ? { name, glsl, masked: geo.hasAttribute('trimMask') } : undefined;
-      const mesh = new THREE.InstancedMesh(geo, mat(geo.hasAttribute('color'), shaped, paint), count);
+      const held = (name && PARENTED[name]) || null;
+      const parent = held ? ([0, 1, 2].map(() => new Float32Array(count * 4)) as [Float32Array, Float32Array, Float32Array]) : undefined;
+      parent?.forEach((rows, k) => geo.setAttribute(`instanceParent${k}`, new THREE.InstancedBufferAttribute(rows, 4).setUsage(THREE.DynamicDrawUsage)));
+      const mesh = new THREE.InstancedMesh(geo, mat(geo.hasAttribute('color'), shaped, paint, held), count);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.customDepthMaterial = shaped ? depthShaped : depth;
+      mesh.customDepthMaterial = shaped ? depthShaped : held ? depthHeld.get(held)! : depth;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
@@ -573,15 +1131,18 @@ export class CrowdView {
       // Allocate the colour buffer up front.
       mesh.setColorAt(0, new THREE.Color(1, 1, 1));
       this.group.add(mesh);
-      return { mesh, n: 0, shape, trim, style };
+      return { mesh, n: 0, shape, trim, style, parent };
     };
     const geometry = characterGeometries();
-    const pairs = new Set<PartName>(['upperArm', 'forearm', 'hand', 'thigh', 'shin', 'shoe', 'sleeve', 'shortLeg', 'shoulder']);
+    const pairs = new Set<PartName>(['upperArm', 'forearm', 'hand', 'thigh', 'shin', 'shoe', 'sleeve', 'shortLeg']);
     this.parts = Object.fromEntries(Object.entries(geometry).map(([name, geo]) => {
       const p = make(geo, MAX * (pairs.has(name as PartName) ? 2 : 1), name as PartName);
       p.mesh.name = 'character-' + name;
+      p.name = name as PartName;
       return [name, p];
     })) as Record<PartName, Part>;
+    this.partList = Object.values(this.parts);
+    this.far = this.makeFar();
     // Modelled guns (weaponModels.ts): muzzle, grip and stock on the WEAPON_POINTS of sim/pose.ts.
     const weaponGeo = Object.fromEntries(GUN_IDS.map((g) => [g, gunGeometry(g)])) as Partial<Record<Gun, THREE.BufferGeometry>>;
     this.phone = make(box(0.05, 0.1, 0.016, 0, 0.03, 0), MAX);
@@ -593,16 +1154,30 @@ export class CrowdView {
       this.weapons.set(id, p);
     }
     for (const [id, geo] of Object.entries(weaponGeo) as Array<[Gun, THREE.BufferGeometry]>) {
+      // The action and the magazine move on their own (fx/gunParts.ts), per instance.
+      geo.setAttribute('aPart', new THREE.BufferAttribute(gunPartMask(id as GunId, geo), 1));
+      const action = new Float32Array(MAX * 2);
+      const mag = new Float32Array(MAX * 3);
+      geo.setAttribute('instanceAction', new THREE.InstancedBufferAttribute(action, 2).setUsage(THREE.DynamicDrawUsage));
+      geo.setAttribute('instanceMag', new THREE.InstancedBufferAttribute(mag, 3).setUsage(THREE.DynamicDrawUsage));
       const p = make(geo, MAX);
       // The model's vertex colours carry its finish (steel, polymer, wood); the material only shades it.
       p.mesh.name = 'gun-' + id;
-      (p.mesh.material as THREE.MeshStandardMaterial).metalness = 0.45;
-      (p.mesh.material as THREE.MeshStandardMaterial).roughness = 0.5;
+      const m = p.mesh.material as THREE.MeshStandardMaterial;
+      m.metalness = 0.45;
+      m.roughness = 0.5;
+      const base = m.onBeforeCompile;
+      m.onBeforeCompile = (shader, renderer) => {
+        base.call(m, shader, renderer);
+        gunPartsShader(shader);
+      };
+      m.customProgramCacheKey = () => 'crowd-gun';
       this.weapons.set(id, p);
+      this.gunParts.set(p, { action, mag });
     }
   }
 
-  /** Where every head drawn last frame turns (the neck pivot, the head's origin), for tests and browser checks. */
+  /** Where every head drawn last frame turns (the neck pivot, the head's origin), near and far, for tests and browser checks. */
   drawnHeads(): THREE.Vector3[] {
     const out: THREE.Vector3[] = [];
     const head = this.parts.head.mesh;
@@ -613,7 +1188,52 @@ export class CrowdView {
         out.push(new THREE.Vector3().setFromMatrixPosition(m));
       }
     }
+    const d = this.far.data;
+    for (let i = 0; i < this.far.n; i++) {
+      const o = (i * FAR_TEXELS + FAR_BONE.head * 3) * 4;
+      out.push(new THREE.Vector3(d[o + 3], d[o + 7], d[o + 11]));
+    }
     return out;
+  }
+
+  /** The far figures: a batch drawing one per instance, its bones and colours in a texture a row of FAR_TEXELS each. */
+  private makeFar(): FarFigures {
+    const geometry = new THREE.InstancedBufferGeometry().copy(farFigure() as THREE.InstancedBufferGeometry);
+    geometry.instanceCount = 0;
+    const fade = new Float32Array(MAX);
+    const near = new Float32Array(MAX);
+    const shape = new Float32Array(MAX);
+    geometry.setAttribute('instanceFade', new THREE.InstancedBufferAttribute(fade, 1).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute('instanceNear', new THREE.InstancedBufferAttribute(near, 1).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute('instanceShape', new THREE.InstancedBufferAttribute(shape, 1).setUsage(THREE.DynamicDrawUsage));
+    const rows = Math.ceil(MAX / FAR_PER_ROW);
+    const data = new Float32Array(FAR_WIDTH * rows * 4);
+    const bones = new THREE.DataTexture(data, FAR_WIDTH, rows, THREE.RGBAFormat, THREE.FloatType);
+    bones.minFilter = bones.magFilter = THREE.NearestFilter;
+    bones.generateMipmaps = false;
+    bones.needsUpdate = true;
+    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors: true });
+    m.onBeforeCompile = (shader) => {
+      fadeNearLens(shader);
+      nightBounce(shader, this.nightLight);
+      farShader(shader, bones);
+    };
+    m.customProgramCacheKey = () => 'crowd-far';
+    m.userData.contactShadow = false;
+    const depth = new THREE.MeshDepthMaterial();
+    depth.onBeforeCompile = (shader) => {
+      fadeByInstance(shader);
+      farShader(shader, bones);
+    };
+    depth.customProgramCacheKey = () => 'crowd-far-depth';
+    const mesh = new THREE.Mesh(geometry, m);
+    mesh.name = 'character-far';
+    mesh.customDepthMaterial = depth;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
+    return { mesh, geometry, n: 0, bones, data, fade, near, shape };
   }
 
   /** The drawn gun of `gun`; a weapon with no model of its own is drawn as the pistol. */
@@ -621,57 +1241,105 @@ export class CrowdView {
     return this.weapons.get(gun) ?? this.weapons.get('pistol')!;
   }
 
-  /** Notes `c`'s shot timer for this frame: one that went up since the last frame is a shot fired on this one. */
-  private trackShot(c: Character): void {
+  /**
+   * Notes `c`'s gun for this frame: a shot timer that went up since the last frame is a shot fired on this one (its
+   * age 0); otherwise the time since his last shot runs on by dt. A gun come into his hand since the last frame is
+   * raised from his hip (eased); a reload noted as it starts, on an empty gun or not.
+   */
+  private trackShot(c: Character, dt: number): void {
     const t = c.shotTimer;
-    const s = this.shots.get(c.id);
+    let s = this.guns.get(c.id);
     if (!s) {
-      // First seen: nothing to compare with, so not taken for a shot frame.
-      this.shots.set(c.id, { last: t, fired: NaN, frame: this.frame });
+      // First seen: nothing to compare with, so not taken for a shot frame (a timer already running is a shot that
+      // long ago), and the gun is where the simulation holds it.
+      s = this.spareGuns.pop() ?? makeGunState();
+      this.guns.set(c.id, s);
+      s.last = t;
+      s.fired = NaN;
+      s.event = undefined;
+      s.age = t > 0 ? Math.max(0, SHOT_TIMER - t) : Infinity;
+      s.n = 0;
+      s.weapon = c.inventory.current;
+      s.raise = false;
+      s.mode = '';
+      s.ease = Infinity;
+      s.hasHeld = false;
+      s.reloading = reloading(c);
+      s.empty = false;
+      s.drawn = -1;
+      s.frame = this.frame;
       return;
     }
     if (s.frame === this.frame) return;
-    if (t > s.last) s.fired = t;
+    if (t > s.last) {
+      s.fired = t;
+      s.age = 0;
+      s.n++;
+    } else s.age += dt;
     s.last = t;
     s.frame = this.frame;
+    s.ease += dt;
+    const w = c.inventory.current;
+    if (w !== s.weapon) {
+      s.weapon = w;
+      s.raise = isGun(w);
+    }
+    const r = reloading(c);
+    if (r && !s.reloading) s.empty = c.inventory.slot().clip === 0;
+    s.reloading = r;
   }
 
   /**
-   * The recoil drawn on `c`'s gun this frame (0..1 of KICK): none while his shot timer still reads what it did on the
-   * frame he fired (also while paused there), so the flash and the tracer start at the barrel end as drawn; then
-   * kickAmount.
+   * How much of the kick is on `c`'s gun this frame (0..1, fx/gunMotion.ts recoilEnvelope): none on the frame he fires
+   * (also while paused there), so the flash and the tracer start at the barrel end as drawn, full on the next, home
+   * within its time.
    */
   private kickOf(c: Character): number {
-    const t = c.shotTimer;
-    const s = this.shots.get(c.id);
+    const s = this.guns.get(c.id);
+    if (!s) return 0;
     // Another player's shot timer comes in his snapshots, which can run ahead of the shot itself: his gun kicks
     // only once the frame that draws his tracer is past, so that tracer too leaves the barrel end as drawn.
-    if (this.player && c.role === 'player' && c !== this.player && (s?.event === undefined || this.frame <= s.event + 1)) return 0;
-    return t > 0 && t === s?.fired ? 0 : kickAmount(t);
+    if (this.player && c.role === 'player' && c !== this.player && (s.event === undefined || this.frame <= s.event + 1)) return 0;
+    return recoilEnvelope(recoilOf(c.inventory.current), s.age);
   }
 
   private readonly muzzlePose = makeWeaponPose();
   private readonly muzzleOut = new THREE.Vector3();
 
   /**
-   * Where `c`'s drawn gun has its muzzle this frame: the sim's barrel end moved by the drawn recoil (kickOf), for a
-   * character on foot; null without a gun. Effects keeps a muzzle flash on it while the gun kicks.
+   * Where `c`'s drawn gun has its muzzle this frame: as drawn, when he was drawn with it this frame; otherwise the
+   * sim's barrel end moved by the kick. Null without a gun, in a vehicle or swimming. Effects keeps a muzzle flash on
+   * it while the gun kicks.
    */
   muzzleOf(c: Character): THREE.Vector3 | null {
     const gun = c.inventory.current;
     if (!isGun(gun) || c.removed || c.state === 'inVehicle' || c.state === 'swimming') return null;
+    const s = this.guns.get(c.id);
+    if (s && s.drawn === this.frame) return this.muzzleOut.copy(s.muzzle);
     const w = weaponPoseInto(c, this.muzzlePose);
     const g = gun as Gun;
     const pts = WEAPON_POINTS[g];
-    const kick = this.kickOf(c);
-    const m = this.weaponMatrix(w, kick * gunKick(g), g === 'pistol' ? pts.grip : pts.stock, KICK_BACK * kick);
+    const m = this.kicked(this.gunBasis(w, S.weapon), g, c, this.kickOf(c), s?.n ?? 0);
     return this.muzzleOut.set(pts.tip.x, pts.tip.y, pts.tip.z).applyMatrix4(m);
+  }
+
+  /**
+   * The weapon frame of `c`'s gun as drawn this frame (x to the gun's left, y up, z along the barrel), on foot, in the
+   * water or out of a window; null when he was not drawn with a gun. Effects ejects his cases from it.
+   */
+  gunFrameOf(c: Character): THREE.Matrix4 | null {
+    const s = this.guns.get(c.id);
+    return s && s.drawn === this.frame && isGun(c.inventory.current) ? s.gun : null;
   }
 
   /** A shot by character `id` is drawn from the next frame (the renderer's shot events): see kickOf. */
   noteShot(id: number): void {
-    const s = this.shots.get(id);
-    if (s) s.event = this.frame;
+    const s = this.guns.get(id);
+    if (!s) return;
+    s.event = this.frame;
+    // Another player's gun may still be coming up or changing hold as his shot arrives: it is drawn where it fired.
+    s.ease = Infinity;
+    s.raise = false;
   }
 
   private put(part: Part, m: THREE.Matrix4, color: number): void {
@@ -681,24 +1349,314 @@ export class CrowdView {
       color = this.dress.shoe;
       this.paint(this.dress.sole, 0);
     }
+    // A body part of someone drawn far fills his far figure, and is drawn near only for the share of him the near
+    // figure still draws (FAR_FADE); what he holds is drawn as it is.
+    if (part.name) {
+      if (this.farAt >= 0) this.toFar(part.name, m, color);
+      if (this.nearShare <= 0) return;
+    }
     part.mesh.setMatrixAt(part.n, m);
     part.mesh.setColorAt(part.n, colorOf(color));
-    (part.mesh.geometry.getAttribute('instanceFade').array as Float32Array)[part.n] = this.drawFade;
-    if (part.shape) part.shape[part.n] = this.drawShape;
+    (part.mesh.geometry.getAttribute('instanceFade').array as Float32Array)[part.n] = this.drawFade * (part.name ? this.nearShare : 1);
+    // A hand is a fist round what it holds (its second shape), else open; the right one is the mirrored one.
+    if (part === this.parts.hand) part.shape![part.n] = this.posing && gripping(this.posing, m.determinant() < 0, this.wp) ? 1 : 0;
+    else if (part.shape) part.shape[part.n] = this.drawShape;
     if (part.trim && part.style) {
       const t = colorOf(this.drawTrim);
-      part.trim.set([t.r, t.g, t.b], part.n * 3);
-      part.style.set(this.drawStyle, part.n * 4);
+      const k = part.n * 3;
+      part.trim[k] = t.r;
+      part.trim[k + 1] = t.g;
+      part.trim[k + 2] = t.b;
+      const j = part.n * 4;
+      for (let i = 0; i < 4; i++) part.style[j + i] = this.drawStyle[i]!;
     }
+    if (part.parent) this.parentFrame(part, m);
     part.n++;
   }
 
+  /**
+   * The frame the top of a limb put at `m` is held in (heldToParent), written as `part`'s next instance's: an upper
+   * arm's (or its sleeve's) at its shoulder joint, its girth and length, turned SHOULDER_FOLLOW of the way from the arm's
+   * to the chest's; a forearm's or a shin's, the upper arm's or the thigh's moved to its end. An arm put from no
+   * shoulder of the chest's (a shooter's arm reaching out of a van's dark window), and a limb that does not hang from the
+   * one put before it, is its own.
+   */
+  private parentFrame(part: Part, m: THREE.Matrix4): void {
+    const f = S.held;
+    f.copy(m);
+    if (part === this.parts.upperArm || part === this.parts.sleeve) {
+      const at = S.heldAt.setFromMatrixPosition(m);
+      const side = at.distanceToSquared(S.shL) < 1e-12 || at.distanceToSquared(S.shR) < 1e-12;
+      if (side && this.chestOf === this.posing) {
+        m.decompose(S.heldAt, S.heldTurn, S.heldScale);
+        S.heldTurn.slerp(this.chestTurn, SHOULDER_FOLLOW);
+        f.compose(S.heldAt, S.heldTurn, S.heldScale);
+      }
+    } else {
+      // The forearm or the shin put just after its upper arm or thigh (arm() and leg() put a limb from the top down).
+      const above = part === this.parts.forearm ? this.parts.upperArm : this.parts.thigh;
+      const length = part === this.parts.forearm ? SKELETON.upperArm : SKELETON.thigh;
+      if (above.n > 0) {
+        above.mesh.getMatrixAt(above.n - 1, f);
+        f.multiply(S.rot2.makeTranslation(0, -length, 0));
+        // Only where it does hang from it: its joint is the other's end.
+        if (S.heldAt.setFromMatrixPosition(f).distanceToSquared(S.heldScale.setFromMatrixPosition(m)) > 1e-4) f.copy(m);
+        else {
+          // Folded further than JOINT_FOLD (hands clasped on the head, a crouch), the frame turns that far only: two
+          // frames half a turn apart blend to nothing, and a normal divided by nothing shades as NaN.
+          f.decompose(S.heldAt, S.heldTurn, S.heldScale);
+          m.decompose(S.heldAt, S.heldOwn, S.heldScale);
+          if (S.heldOwn.angleTo(S.heldTurn) > JOINT_FOLD) f.compose(S.heldAt, S.heldOwn.rotateTowards(S.heldTurn, JOINT_FOLD), S.heldScale);
+        }
+      }
+    }
+    const rows = part.parent!;
+    const e = f.elements;
+    const o = part.n * 4;
+    for (let r = 0; r < 3; r++) {
+      rows[r]![o] = e[r]!;
+      rows[r]![o + 1] = e[4 + r]!;
+      rows[r]![o + 2] = e[8 + r]!;
+      rows[r]![o + 3] = e[12 + r]!;
+    }
+  }
+
+  /**
+   * How far `c` is drawn as the far figure this frame (0 near, 1 far), moving towards whichever he is by his height on
+   * screen (FAR_PIXELS) over FAR_FADE seconds; at once the first time he is drawn. Near with no lens (sync without
+   * view(), as in a test), and always for the local player.
+   */
+  private farShare(c: Character, fade: Fade, dt: number): number {
+    const L = this.lensNow;
+    if (!L.focal || c === this.player) {
+      fade.far = 0;
+      fade.farKnown = true;
+      return 0;
+    }
+    const s = c.appearance.height;
+    const dx = c.pos.x - L.at.x;
+    const dy = c.pos.y + 0.9 * s - L.at.y;
+    const dz = c.pos.z - L.at.z;
+    const depth = Math.max(dx * L.way.x + dy * L.way.y + dz * L.way.z, Math.hypot(dx, dy, dz) * L.corner);
+    const tall = (L.focal * FIGURE_TALL * s) / Math.max(depth, 1e-3);
+    const want = tall < FAR_PIXELS[this.lens.tier] * (fade.far >= 0.5 ? FAR_BACK : 1) ? 1 : 0;
+    if (!fade.farKnown) fade.far = want;
+    else fade.far = clamp(fade.far + (want ? dt : -dt) / FAR_FADE, 0, 1);
+    fade.farKnown = true;
+    return fade.far;
+  }
+
+  /** Starts the far figure of the person about to be posed, drawn `far` of the way (farShare). */
+  private beginFar(far: number): void {
+    this.nearShare = 1 - far;
+    this.farAt = -1;
+    const f = this.far;
+    if (far <= 0 || f.n >= MAX) {
+      this.nearShare = 1;
+      return;
+    }
+    const i = f.n++;
+    this.farAt = i;
+    f.data.fill(0, i * FAR_TEXELS * 4, (i + 1) * FAR_TEXELS * 4);
+    f.fade[i] = this.drawFade;
+    f.near[i] = this.drawFade * this.nearShare;
+    f.shape[i] = 0;
+    this.farPaired.clear();
+    this.farWorn.clear();
+  }
+
+  /** Finishes the far figure begun by beginFar: what he does not wear takes the colour of what it would cover. */
+  private endFar(): void {
+    if (this.skirtAt >= 0) {
+      this.putSkirt();
+      // A skirt or a dress: the far figure's own, in its colour.
+      if (this.farAt >= 0) this.toFar('skirt', S.inst, this.skirtColour);
+      this.skirtAt = -1;
+    }
+    const i = this.farAt;
+    this.farAt = -1;
+    this.nearShare = 1;
+    if (i < 0) return;
+    const d = this.far.data;
+    const at = (i * FAR_TEXELS + FAR_COLOURS) * 4;
+    if (!this.farWorn.has('sleeve')) d.copyWithin(at + FAR_SLOT.sleeve * 4, at + FAR_SLOT.arm * 4, at + FAR_SLOT.arm * 4 + 4);
+    if (!this.farWorn.has('shortLeg')) d.copyWithin(at + FAR_SLOT.shorts * 4, at + FAR_SLOT.thigh * 4, at + FAR_SLOT.thigh * 4 + 4);
+    const waist = this.farWorn.has('hem') ? FAR_SLOT.top : FAR_SLOT.pants;
+    d.copyWithin(at + FAR_SLOT.waist * 4, at + waist * 4, at + waist * 4 + 4);
+    if (waist === FAR_SLOT.top) d.copyWithin(at + FAR_SLOT.belt * 4, at + waist * 4, at + waist * 4 + 4);
+  }
+
+  /**
+   * A skirt or a dress's skirt, put after the legs it covers: on the hips, its axis from between the hip joints to
+   * between the knees and as deep as the knees are apart, so a stride swings it and a seat lays it along the thighs,
+   * and no thigh comes through it.
+   */
+  private putSkirt(): void {
+    const t = this.parts.thigh;
+    const h = this.parts.hips;
+    if (t.n - this.skirtAt !== 2 || !h.n) return;
+    const m = S.skirt;
+    const kl = S.skirtL;
+    const kr = S.skirtR;
+    t.mesh.getMatrixAt(t.n - 2, m);
+    const mid = S.skirtMid.setFromMatrixPosition(m);
+    kl.set(0, -SKELETON.thigh, 0).applyMatrix4(m);
+    t.mesh.getMatrixAt(t.n - 1, m);
+    mid.add(S.skirtAt.setFromMatrixPosition(m)).multiplyScalar(0.5);
+    kr.set(0, -SKELETON.thigh, 0).applyMatrix4(m);
+    h.mesh.getMatrixAt(h.n - 1, m);
+    const sx = S.skirtAt.setFromMatrixColumn(m, 0).length();
+    const sy = S.skirtAt.setFromMatrixColumn(m, 1).length();
+    const sz = S.skirtAt.setFromMatrixColumn(m, 2).length();
+    const X = S.bx.setFromMatrixColumn(m, 0).normalize();
+    const Y = S.by.copy(mid).sub(S.skirtAt.copy(kl).add(kr).multiplyScalar(0.5)).normalize();
+    X.addScaledVector(Y, -X.dot(Y)).normalize();
+    const Z = S.bz.crossVectors(X, Y);
+    const spread = Math.abs(S.skirtAt.subVectors(kl, kr).dot(Z)) / 2 / sz;
+    const deep = Math.max(1, (spread + SKIRT.thigh) / SKIRT.hem);
+    S.skirtAt.setFromMatrixPosition(m);
+    m.makeBasis(X.multiplyScalar(sx), Y.multiplyScalar(sy), Z.multiplyScalar(sz * deep)).setPosition(S.skirtAt);
+    const shape = this.drawShape;
+    this.drawShape = 0;
+    this.put(this.parts.skirt, m, this.skirtColour);
+    this.drawShape = shape;
+  }
+
+  /** One of the far person's parts, put at `m` in `color` (and the paint's second colour and style): his far figure's bone and colours. */
+  private toFar(name: PartName, m: THREE.Matrix4, color: number): void {
+    const i = this.farAt;
+    const col = colorOf(color);
+    const trim = colorOf(this.drawTrim);
+    const style = this.drawStyle[0]!;
+    const F = this.farColour;
+    switch (name) {
+      case 'torso':
+        this.farBone(FAR_BONE.torso, m);
+        this.farSlot(FAR_SLOT.top, col);
+        // The opening of a V neck (the skin) or of a jacket (the shirt under it).
+        this.farSlot(FAR_SLOT.inner, style === 1 || style === 4 ? trim : col);
+        this.far.shape[i] = this.drawShape;
+        break;
+      case 'hips':
+        this.farBone(FAR_BONE.hips, m);
+        this.farSlot(FAR_SLOT.pants, col);
+        this.farSlot(FAR_SLOT.belt, style === 1 ? trim : F.copy(col).multiplyScalar(0.84));
+        break;
+      case 'head':
+        this.farBone(FAR_BONE.head, m);
+        this.farSlot(FAR_SLOT.skin, col);
+        // A beard's share of the jaw (characterPaint's FACE: stubble, a moustache, a short beard, a goatee).
+        this.farSlot(FAR_SLOT.jaw, F.copy(col).lerp(trim, BEARD_SHARE[Math.round(style)] ?? 0));
+        // The sockets, eyes and brows, a shade across the face at their height.
+        this.farSlot(FAR_SLOT.eyes, F.copy(col).lerp(trim, 0.5).multiplyScalar(0.55));
+        break;
+      case 'hat':
+        this.farWorn.add('hat');
+        this.farSlot(FAR_SLOT.crown, col);
+        break;
+      case 'hair':
+      case 'hairLong':
+      case 'hairFull':
+        this.farSlot(FAR_SLOT.hair, col);
+        if (!this.farWorn.has('hat')) this.farSlot(FAR_SLOT.crown, col);
+        if (name !== 'hair') this.farFlag(0);
+        break;
+      case 'hem':
+        this.farWorn.add(name);
+        break;
+      case 'sleeve':
+        this.farWorn.add(name);
+        this.farSlot(FAR_SLOT.sleeve, col);
+        break;
+      case 'shortLeg':
+        this.farWorn.add(name);
+        this.farSlot(FAR_SLOT.shorts, col);
+        break;
+      case 'skirt':
+        this.farWorn.add('shortLeg');
+        this.farSlot(FAR_SLOT.shorts, col);
+        this.farFlag(3);
+        break;
+      case 'bag':
+        // A backpack (the bag's first shape) or a bag at the hip (its second).
+        this.farSlot(FAR_SLOT.bag, col);
+        this.farFlag(this.drawShape > 0.5 ? 2 : 1);
+        break;
+      case 'upperArm':
+        if (this.farPair(name, FAR_BONE.upperArm, m)) this.farSlot(FAR_SLOT.arm, col);
+        break;
+      case 'forearm':
+        if (this.farPair(name, FAR_BONE.forearm, m)) this.farSlot(FAR_SLOT.forearm, col);
+        break;
+      case 'hand': {
+        // The right hand is the left mirrored; the far one is the same either way round, so it is drawn unmirrored.
+        const h = S.farHand.copy(m);
+        if (h.determinant() < 0) for (let e = 0; e < 3; e++) h.elements[e] = -h.elements[e]!;
+        if (this.farPair(name, FAR_BONE.hand, h)) this.farSlot(FAR_SLOT.hand, col);
+        break;
+      }
+      case 'thigh':
+        if (this.farPair(name, FAR_BONE.thigh, m)) this.farSlot(FAR_SLOT.thigh, col);
+        break;
+      case 'shin':
+        if (this.farPair(name, FAR_BONE.shin, m)) this.farSlot(FAR_SLOT.shin, col);
+        break;
+      case 'shoe':
+        if (this.farPair(name, FAR_BONE.shoe, m)) {
+          this.farSlot(FAR_SLOT.shoe, col);
+          this.farSlot(FAR_SLOT.sole, trim);
+        }
+        break;
+      default:
+        // The face, the neck (the trunk's own), a collar, a hood, a badge, glasses: too small to show.
+        break;
+    }
+  }
+
+  /** The far person's bone `b` (three rows of an affine matrix) from `m`. */
+  private farBone(b: number, m: THREE.Matrix4): void {
+    const d = this.far.data;
+    const e = m.elements;
+    const o = this.farAt * FAR_TEXELS * 4 + b * 12;
+    for (let r = 0; r < 3; r++) {
+      d[o + r * 4] = e[r]!;
+      d[o + r * 4 + 1] = e[4 + r]!;
+      d[o + r * 4 + 2] = e[8 + r]!;
+      d[o + r * 4 + 3] = e[12 + r]!;
+    }
+  }
+
+  /** The far person's colour `k`. */
+  private farSlot(k: number, c: THREE.Color): void {
+    const d = this.far.data;
+    const o = (this.farAt * FAR_TEXELS + FAR_COLOURS + k) * 4;
+    d[o] = c.r;
+    d[o + 1] = c.g;
+    d[o + 2] = c.b;
+    d[o + 3] = 1;
+  }
+
+  /** Shows the far person's piece of FAR_SHOW `k + 1` (characterGeometry). */
+  private farFlag(k: number): void {
+    this.far.data[(this.farAt * FAR_TEXELS + FAR_FLAGS) * 4 + k] = 1;
+  }
+
+  /** The next of a pair of the far person's bones from `first` (the second of a pair after the first); false past two. */
+  private farPair(name: PartName, first: number, m: THREE.Matrix4): boolean {
+    const k = this.farPaired.get(name) ?? 0;
+    if (k > 1) return false;
+    this.farPaired.set(name, k + 1);
+    this.farBone(first + k, m);
+    return true;
+  }
+
   /** The second colour and style the next painted parts are put with (characterPaint). */
-  private paint(trim: number, x: number, y = 0, z = 0): void {
+  private paint(trim: number, x: number, y = 0, z = 0, w = 0): void {
     this.drawTrim = trim;
     this.drawStyle[0] = x;
     this.drawStyle[1] = y;
     this.drawStyle[2] = z;
+    this.drawStyle[3] = w;
   }
 
   /** The fade (0..1) `c` was last drawn with, or undefined when it was not drawn. */
@@ -713,11 +1671,58 @@ export class CrowdView {
   }
 
   /**
+   * What the next sync draws for: the camera, its drawing buffer's height in pixels, and how dark it is (0 by day to 1).
+   * The renderer calls it every frame before sync.
+   */
+  view(camera: THREE.PerspectiveCamera, bufferHeight: number, night: number, tier: QualityTier = 'high', light: THREE.Vector3 | null = null): void {
+    this.lens.camera = camera;
+    this.lens.height = bufferHeight;
+    this.lens.tier = tier;
+    this.lens.light = light;
+    this.night = night;
+  }
+
+  /**
+   * Whether someone of height `s` standing at (x, y, z) could show this frame: he, or his shadow on the ground away from
+   * the key light (up to SHADOW_REACH m), is within POSE_MARGIN of the camera's view. Nobody else is posed (the pose is
+   * most of the crowd's time: in a street a third of the 60-odd people within 200 m are in view). Everyone is posed
+   * without a lens (sync without view()).
+   */
+  private inSight(x: number, y: number, z: number, s: number): boolean {
+    const L = this.lensNow;
+    if (!L.focal) return true;
+    const r = POSE_MARGIN * s;
+    const a = S.sightA.set(x, y + 0.9 * s, z);
+    const b = S.sightB.set(x + L.shadow.x * s, y, z + L.shadow.z * s);
+    for (const plane of S.sight.planes) if (plane.distanceToPoint(a) < -r && plane.distanceToPoint(b) < -r) return false;
+    return true;
+  }
+
+  /**
    * `localCharacterId` is the id of the character the local player controls. Other players' characters are drawn as
    * ordinary characters in their own appearance.
    */
   sync(chars: readonly Character[], camX: number, camZ: number, dt: number, localCharacterId = -1): void {
-    for (const p of Object.values(this.parts)) p.n = 0;
+    this.nightLight.value = this.night;
+    const cam = this.lens.camera;
+    const L = this.lensNow;
+    L.focal = 0;
+    if (cam && this.lens.height > 0) {
+      cam.getWorldPosition(L.at);
+      cam.getWorldDirection(L.way);
+      const tan = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) / cam.zoom;
+      L.focal = this.lens.height / (2 * tan);
+      L.corner = 1 / Math.sqrt(1 + tan * tan * (1 + cam.aspect * cam.aspect));
+      S.sight.setFromProjectionMatrix(S.sightM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      // Where the top of a figure 1 m tall throws its shadow on the ground, from his feet.
+      const k = this.lens.light;
+      L.shadow.set(0, 0, 0);
+      if (k && k.y > 1e-3) L.shadow.set(-k.x, 0, -k.z).multiplyScalar(FIGURE_TALL / k.y).clampLength(0, SHADOW_REACH);
+    }
+    this.far.n = 0;
+    for (const p of this.partList) p.n = 0;
+    this.camX = camX;
+    this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
     this.phone.n = 0;
     this.frame++;
@@ -740,8 +1745,13 @@ export class CrowdView {
         if ((v.pos.x - camX) ** 2 + (v.pos.z - camZ) ** 2 > OCCUPANT_RANGE * OCCUPANT_RANGE) continue;
         // A bike's or boat's riders fade with it (riders.ts RiderMount.level).
         this.drawFade = v.spec.class === 'car' ? 1 : (riderMount(v)?.level ?? 1);
-        this.trackShot(c);
+        const share = this.farShare(c, this.fades.get(c)!, dt);
+        this.trackShot(c, dt);
+        if (c !== this.player && !this.inSight(v.pos.x, v.pos.y, v.pos.z, c.appearance.height)) continue;
+        this.posing = c;
+        this.beginFar(share);
         this.seated(c, v);
+        this.endFar();
         continue;
       }
       if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > 200 * 200) continue;
@@ -749,8 +1759,16 @@ export class CrowdView {
       const fade = this.fadeFor(c, c === this.player || c.role === 'player', dt);
       fade.foot = true;
       this.drawFade = fade.f;
-      this.trackShot(c);
+      const share = this.farShare(c, fade, dt);
+      this.trackShot(c, dt);
+      if (c !== this.player && !this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) {
+        this.poseUnseen(c, dt);
+        continue;
+      }
+      this.posing = c;
+      this.beginFar(share);
       this.poseOnFoot(c, dt);
+      this.endFar();
     }
     // Characters removed while drawn on foot (a body or a despawned ped) fade out where they were; the rest are gone.
     for (const [c, s] of this.fades) {
@@ -762,26 +1780,57 @@ export class CrowdView {
         continue;
       }
       s.frame = this.frame;
+      // (The gun in his hand is posed from its state, which goes on until he is gone.)
+      this.trackShot(c, dt);
+      if (!this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) {
+        this.poseUnseen(c, dt);
+        continue;
+      }
       this.drawFade = s.f;
+      this.posing = c;
+      this.beginFar(s.far);
       this.poseOnFoot(c, dt);
+      this.endFar();
     }
     this.drawFade = 1;
     for (const [id, a] of this.lie) if (a.frame !== this.frame) this.lie.delete(id);
-    for (const [id, s] of this.shots) if (s.frame !== this.frame) this.shots.delete(id);
+    for (const [id, s] of this.guns) {
+      if (s.frame === this.frame) continue;
+      this.guns.delete(id);
+      this.spareGuns.push(s);
+    }
     const finish = (p: Part) => {
       p.mesh.count = p.n;
-      p.mesh.instanceMatrix.needsUpdate = true;
-      if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
-      p.mesh.geometry.getAttribute('instanceFade').needsUpdate = true;
-      if (p.shape) p.mesh.geometry.getAttribute('instanceShape').needsUpdate = true;
+      if (!p.n) return;
+      const geo = p.mesh.geometry;
+      uploadLive(p.mesh.instanceMatrix, p.n);
+      if (p.mesh.instanceColor) uploadLive(p.mesh.instanceColor, p.n);
+      uploadLive(geo.getAttribute('instanceFade') as THREE.BufferAttribute, p.n);
+      if (p.shape) uploadLive(geo.getAttribute('instanceShape') as THREE.BufferAttribute, p.n);
       if (p.trim) {
-        p.mesh.geometry.getAttribute('instanceTrim').needsUpdate = true;
-        p.mesh.geometry.getAttribute('instanceStyle').needsUpdate = true;
+        uploadLive(geo.getAttribute('instanceTrim') as THREE.BufferAttribute, p.n);
+        uploadLive(geo.getAttribute('instanceStyle') as THREE.BufferAttribute, p.n);
       }
+      if (p.parent) for (let k = 0; k < 3; k++) uploadLive(geo.getAttribute(`instanceParent${k}`) as THREE.BufferAttribute, p.n);
     };
-    for (const p of Object.values(this.parts)) finish(p);
+    for (const p of this.partList) finish(p);
     for (const p of this.weapons.values()) finish(p);
+    // The guns' action and magazine offsets: the instances drawn, nothing for a gun nobody holds.
+    for (const p of this.gunParts.keys()) {
+      uploadLive(p.mesh.geometry.getAttribute('instanceAction') as THREE.BufferAttribute, p.n);
+      uploadLive(p.mesh.geometry.getAttribute('instanceMag') as THREE.BufferAttribute, p.n);
+    }
     finish(this.phone);
+    const far = this.far;
+    far.geometry.instanceCount = far.n;
+    if (far.n) {
+      for (const name of FAR_ATTRIBUTES) uploadLive(far.geometry.getAttribute(name) as THREE.BufferAttribute, far.n);
+      // The rows of the texture the people drawn are in, and of the last only as much as they take.
+      const end = far.n * FAR_TEXELS * 4;
+      far.bones.clearUpdateRanges();
+      for (let at = 0; at < end; at += FAR_WIDTH * 4) far.bones.addUpdateRange(at, Math.min(FAR_WIDTH * 4, end - at));
+      far.bones.needsUpdate = true;
+    }
   }
 
   /**
@@ -791,7 +1840,7 @@ export class CrowdView {
   private fadeFor(c: Character, whole: boolean, dt: number): Fade {
     let s = this.fades.get(c);
     if (!s) {
-      s = { f: whole ? 1 : 0, out: false, frame: this.frame, foot: false };
+      s = { f: whole ? 1 : 0, out: false, frame: this.frame, foot: false, far: 0, farKnown: false };
       this.fades.set(c, s);
       if (!whole) {
         this.firstDrawn.push({ id: c.id, x: c.pos.x, z: c.pos.z, fade: 0, frame: this.frame });
@@ -808,10 +1857,11 @@ export class CrowdView {
   private poseOnFoot(c: Character, dt: number): void {
     let anim = this.lie.get(c.id);
     if (!anim) {
-      anim = { lie: c.state === 'dead' || c.state === 'knocked' ? 1 : 0, walk: c.speed > 0.3 ? 1 : 0, air: c.onGround ? 0 : 1, ease: 0, frame: 0, yaw: c.heading, turn: 0, shift: 0, stepper: -1, loose: 1 };
+      anim = { lie: c.state === 'dead' || c.state === 'knocked' ? 1 : 0, walk: c.speed > 0.3 ? 1 : 0, air: c.onGround ? 0 : 1, ease: 0, frame: 0, yaw: c.heading, turn: 0, shift: 0, stepper: -1, loose: 1, feet: [makeFoothold(), makeFoothold()], raw: c.animPhase, phase: c.animPhase, px: c.pos.x, pz: c.pos.z, speed: c.speed, held: -1, still: false, slump: c.state === 'dead' ? 1 : 0 };
       this.lie.set(c.id, anim);
     }
     anim.frame = this.frame;
+    if (c.sit > 0 && (c.state === 'normal' || (c.state === 'dead' && c.sit > SLUMP_FROM))) return this.onBench(c, anim, dt);
     this.pose(c, anim, dt);
   }
 
@@ -871,8 +1921,10 @@ export class CrowdView {
     const a = c.appearance;
     const local = c === this.player;
     const g = woman(c, local) ? WOMAN.leg : 1;
-    if (inShorts(c, local)) {
-      this.bone(this.parts.shortLeg, hip, knee, side, s, a.pants, g);
+    const shorts = inShorts(c, local);
+    // (Bare legs under shorts, or under a skirt or a dress: CrowdView.skirt.)
+    if (shorts || skirtOf(c)) {
+      if (shorts) this.bone(this.parts.shortLeg, hip, knee, side, s, a.pants, g);
       this.bone(this.parts.thigh, hip, knee, side, s, a.skin, BARE_LEG * g);
       if (ankle) this.bone(this.parts.shin, knee, ankle, side, s, a.skin, BARE_LEG * g);
     } else {
@@ -930,21 +1982,34 @@ export class CrowdView {
   private torso(c: Character, pelvis: THREE.Vector3, headPitch: number, headYaw = 0): void {
     const a = c.appearance;
     const s = a.height;
-    const local = c === this.player;
-    const she = woman(c, local);
-    const d = dressOf(c, local, this.dress);
+    // Everyone in a player's character (his own and the other players' in a room) is dressed as the player, so a room
+    // sees each player as he sees himself.
+    const player = c.role === 'player';
+    const she = woman(c, c === this.player);
+    const d = dressOf(c, this.dress);
     S.inst.copy(S.body).scale(S.sc.set(a.build, s, a.build)).setPosition(pelvis);
     this.drawShape = she ? 1 : 0;
-    this.paint(d.inner, d.top, d.zip ? 1 : 0);
+    this.paint(d.inner, d.top, d.zip ? 1 : 0, d.tie, d.carry);
     this.put(this.parts.torso, S.inst, a.shirt);
-    if (d.untucked && local) {
+    // A hoodie's hood lies down behind the neck; a backpack on the back or a bag at the left hip (the bag's second shape).
+    if (d.top === 5) this.put(this.parts.hood, S.inst, a.shirt);
+    if (d.carry) {
+      const shape = this.drawShape;
+      this.drawShape = d.carry === 2 ? 1 : 0;
+      const near = she && d.carry === 1 ? S.rot2.copy(S.inst).multiply(S.rot.makeTranslation(0, 0, PACK_IN)) : S.inst;
+      this.put(this.parts.bag, near, d.bag);
+      this.drawShape = shape;
+    }
+    if (d.untucked && player) {
       // The player's jacket ends at a ribbed band over his belt, which shows under it from the camera behind him.
       this.hemMatrix.copy(S.inst).multiply(S.rot.makeTranslation(0, PLAYER_HEM.y - 0.035 * PLAYER_HEM.k, 0)).multiply(S.rot2.makeScale(1, PLAYER_HEM.k, 1));
       this.put(this.parts.hem, this.hemMatrix, a.shirt);
     } else if (d.untucked) this.put(this.parts.hem, S.inst, a.shirt);
     if (d.collar) this.put(this.parts.collar, S.inst, a.shirt);
     this.paint(d.belt, d.belt ? 1 : 0, d.jeans ? 1 : 0);
-    this.put(this.parts.hips, S.inst, a.pants);
+    this.put(this.parts.hips, S.inst, d.skirt === 2 ? a.shirt : a.pants);
+    this.skirtAt = d.skirt ? this.parts.thigh.n : -1;
+    this.skirtColour = d.skirt === 2 ? a.shirt : a.pants;
     this.drawShape = 0;
     this.put(this.parts.neck, S.inst, a.skin);
     if (c.isLaw) {
@@ -959,20 +2024,21 @@ export class CrowdView {
     S.inst.copy(S.body).multiply(S.rot.makeRotationFromEuler(S.e)).scale(S.sc.set(s * wide, s, s)).setPosition(S.neck);
     // Brows in the hair's colour, heavier or lighter by his id, and a beard on some men (characterPaint's FACE).
     this.drawShape = she ? 1 : 0;
-    this.paint(a.hair, she ? 0 : beardOf(c.id, local), she ? 1 : 0, seeded(c.id, 58));
+    this.paint(a.hair, she ? 0 : beardOf(c), she ? 1 : 0, seeded(c.id, 58));
     this.put(this.parts.head, S.inst, a.skin);
     this.drawShape = 0;
     this.put(this.parts.face, S.inst, 0xffffff);
     // How the hair is worn, by his or her id: cropped (the cap alone), swept, long, tied back or full; the cap shows
     // under a hat at the sides and the nape.
     const h = seeded(c.id, 23);
+    this.paint(a.skin, 0);
     if (a.hat) {
       this.put(this.parts.hat, S.inst, a.hat);
       // Long hair shows under a cap; or the cap of hair does.
       this.put(she && h < 0.7 ? this.parts.hairLong : this.parts.hair, S.inst, a.hair);
     } else {
       this.put(this.parts.hair, S.inst, a.hair);
-      if (local) {
+      if (player) {
         // The player's is cropped.
       } else if (she) {
         if (h < 0.45) this.put(this.parts.hairLong, S.inst, a.hair);
@@ -982,7 +2048,13 @@ export class CrowdView {
       } else if (h > 0.86) this.put(this.parts.hairFull, S.inst, a.hair);
       else if (h > 0.45) this.put(this.parts.hairSweep, S.inst, a.hair);
     }
-    if (!local && seeded(c.id, 24) > 0.72) this.put(this.parts.glasses, S.inst, 0xffffff);
+    // Glasses on some (clear lenses in a frame of their own colour), and sunglasses on a few more, by day.
+    const specs = player ? 0 : seeded(c.id, 24);
+    if (specs > GLASSES_FROM || (specs > SUNGLASSES_FROM && this.night < 0.5)) {
+      const sun = specs <= GLASSES_FROM;
+      this.paint(0, sun ? 1 : 0);
+      this.put(this.parts.glasses, S.inst, sun ? FRAMES[Math.floor(seeded(c.id, 60) * 2) * 2]! : FRAMES[Math.floor(seeded(c.id, 60) * FRAMES.length)]!);
+    }
   }
 
   /** Body frame axes into S.left/up/fwd and the shoulder joints into S.shL/shR. */
@@ -996,36 +2068,142 @@ export class CrowdView {
     const shY = (SKELETON.shoulderY - DRAWN_SHOULDER.drop) * s;
     S.shL.copy(pelvis).addScaledVector(S.up, shY).addScaledVector(S.left, sx);
     S.shR.copy(pelvis).addScaledVector(S.up, shY).addScaledVector(S.left, -sx);
-    // The deltoids over the tops of the arms, on the chest's frame.
-    const g = woman(c, c === this.player) ? WOMAN.arm : 1;
-    for (const sh of [S.shL, S.shR]) {
-      S.inst.copy(S.body).scale(S.sc.set(s * g, s, s * g)).setPosition(sh);
-      this.put(this.parts.shoulder, S.inst, c.appearance.shirt);
-    }
+    // The tops of the arms are held to the chest's turn here (shoulderFrame).
+    this.chestTurn.setFromRotationMatrix(S.body);
+    this.chestOf = c;
   }
 
-  /**
-   * The drawn weapon matrix (into S.weapon): the pose frame, with the muzzle kicked up by `angle` about the
-   * weapon-local `pivot` and pushed back by `back`.
-   */
-  private weaponMatrix(w: WeaponPose, angle: number, pivot: P3, back: number): THREE.Matrix4 {
-    const m = S.weapon;
+  /** The weapon pose's frame as a matrix (into `out`): x its left, y up, z along the barrel, at its origin. */
+  private gunBasis(w: WeaponPose, out: THREE.Matrix4): THREE.Matrix4 {
     S.bx.set(w.left.x, w.left.y, w.left.z);
     S.by.set(w.up.x, w.up.y, w.up.z);
     S.bz.set(w.dir.x, w.dir.y, w.dir.z);
-    m.makeBasis(S.bx, S.by, S.bz).setPosition(w.origin.x, w.origin.y, w.origin.z);
-    if (angle === 0 && back === 0) return m;
-    // Weapon-local: about the pivot, pitch the muzzle up (a negative turn about x), then push along -z.
-    m.multiply(S.rot.makeTranslation(pivot.x, pivot.y, pivot.z - back))
-      .multiply(S.rot2.makeRotationX(-angle))
-      .multiply(S.rot.makeTranslation(-pivot.x, -pivot.y, -pivot.z));
+    return out.makeBasis(S.bx, S.by, S.bz).setPosition(w.origin.x, w.origin.y, w.origin.z);
+  }
+
+  /**
+   * `m` kicked by `e` (0..1) of `gun`'s recoil (fx/gunMotion.ts): about its pivot the muzzle thrown up, turned aside
+   * and rolled by the shudder of shot `n`, and pushed back along the barrel.
+   */
+  private kicked(m: THREE.Matrix4, gun: Gun, c: Character, e: number, n: number): THREE.Matrix4 {
+    if (!(e > 0)) return m;
+    const r = recoilOf(gun);
+    const pts = WEAPON_POINTS[gun as GunId] ?? WEAPON_POINTS.pistol;
+    const pv: P3 = r.pivot === 'grip' ? pts.grip : pts.stock;
+    shudder(c.id, n, S.shake);
+    S.e.set(-r.pitch * e, r.yaw * S.shake.yaw * e, r.roll * S.shake.roll * e, 'YXZ');
+    m.multiply(S.rot.makeTranslation(pv.x, pv.y, pv.z - r.back * e))
+      .multiply(S.rot2.makeRotationFromEuler(S.e))
+      .multiply(S.rot.makeTranslation(-pv.x, -pv.y, -pv.z));
     return m;
+  }
+
+  /**
+   * Eases `c`'s gun (`m`, the base pose, in place) out of where it was: on a change of hold, from the pose drawn last
+   * frame, over HOLD_EASE; from his hip over RAISE_TIME when a gun has just come into his hand. Both run in his hip
+   * frame (they move with him), and a shot ends them at once. Keeps this frame's pose for the next change.
+   */
+  private eased(m: THREE.Matrix4, c: Character, t: Trunk, st: GunState, gun: Gun, mode: string): void {
+    const H = S.hip.makeRotationY(t.hipYaw).setPosition(c.pos.x, c.pos.y, c.pos.z);
+    if (st.raise) {
+      this.holster(gun, c, st.from);
+      st.ease = 0;
+      st.easeTime = RAISE_TIME;
+      st.raise = false;
+    } else if (st.hasHeld && mode !== st.mode) {
+      st.from.copy(st.held);
+      st.ease = 0;
+      st.easeTime = HOLD_EASE;
+    }
+    st.mode = mode;
+    if (st.age === 0 && c.shotTimer > 0) st.ease = Infinity;
+    if (st.ease < st.easeTime) {
+      const u = ease01(st.ease / st.easeTime);
+      S.inv.multiplyMatrices(H, st.from).decompose(S.pa, S.qa, S.one);
+      m.decompose(S.pb, S.qb, S.one);
+      m.compose(S.pa.lerp(S.pb, u), S.qa.slerp(S.qb, u), S.one.set(1, 1, 1));
+    }
+    st.held.multiplyMatrices(S.inv.copy(H).invert(), m);
+    st.hasHeld = true;
+  }
+
+  /**
+   * Where a gun comes up from (`out`, in his hip frame: x left, y up, z ahead): a pistol out of the holster at his
+   * right hip pointing at the ground, a long gun low at the right hip pointing down and ahead across him.
+   */
+  private holster(gun: Gun, c: Character, out: THREE.Matrix4): void {
+    const s = c.appearance.height;
+    const x = -(hipSpread(c.appearance.build) + 0.09);
+    const pistol = gun === 'pistol';
+    const dir = S.bz.set(pistol ? 0 : 0.3, pistol ? -0.97 : -0.6, pistol ? 0.25 : 0.74).normalize();
+    const left = S.bx.set(1, 0, 0).addScaledVector(dir, -dir.x).normalize();
+    const up = S.by.crossVectors(dir, left);
+    out.makeBasis(left, up, dir);
+    const g = (WEAPON_POINTS[gun as GunId] ?? WEAPON_POINTS.pistol).grip;
+    const gx = x + (pistol ? 0 : 0.03);
+    const gy = (pistol ? 0.86 : 0.9) * s;
+    const gz = (pistol ? 0.03 : 0.16) * s;
+    out.setPosition(gx - (left.x * g.x + up.x * g.y + dir.x * g.z), gy - (left.y * g.x + up.y * g.y + dir.y * g.z), gz - (left.z * g.x + up.z * g.y + dir.z * g.z));
+  }
+
+  /**
+   * Puts gun `gun` at `m` with its action `act` (back, up) and its magazine moved by `mag` (weapon frame), and keeps
+   * it as drawn for `st` (muzzleOf, gunFrameOf).
+   */
+  private putGun(gun: Gun, m: THREE.Matrix4, act: Action | null, mag: THREE.Vector3 | null, st: GunState | undefined): void {
+    const part = this.weaponPart(gun);
+    const a = this.gunParts.get(part);
+    const i = part.n;
+    if (a && i < part.mesh.instanceMatrix.count) {
+      a.action[i * 2] = act?.back ?? 0;
+      a.action[i * 2 + 1] = act?.up ?? 0;
+      a.mag[i * 3] = mag?.x ?? 0;
+      a.mag[i * 3 + 1] = mag?.y ?? 0;
+      a.mag[i * 3 + 2] = mag?.z ?? 0;
+    }
+    this.put(part, m, 0xffffff);
+    if (st) {
+      const tip = (WEAPON_POINTS[gun as GunId] ?? WEAPON_POINTS.pistol).tip;
+      st.gun.copy(m);
+      st.muzzle.set(tip.x, tip.y, tip.z).applyMatrix4(m);
+      st.drawn = this.frame;
+    }
   }
 
   // ---------------------------------------------------------------------------
   // Poses
 
   private pose(c: Character, anim: Anim, dt: number): void {
+    this.turnAndFall(c, anim, dt);
+    if (c.state === 'swimming') this.swim(c);
+    else if (anim.lie > 0.001) this.lying(c, anim.lie);
+    else this.upright(c, anim, dt);
+  }
+
+  /**
+   * Someone out of sight (inSight) is not posed, but what his pose keeps from frame to frame goes on, so the frame he
+   * comes into view he is as he would have been: his turn and his fall, the pace his stride eases to, how far he has
+   * settled into standing, his feet where they stand if he has not moved (upright() sets them again if he has), and
+   * his gun up and in its present hold (trackShot counts his shots and reload in sight or out of it).
+   */
+  private poseUnseen(c: Character, dt: number): void {
+    const gun = this.guns.get(c.id);
+    if (gun) gun.raise = gun.hasHeld = false;
+    const anim = this.lie.get(c.id);
+    if (!anim) return;
+    anim.frame = this.frame;
+    this.turnAndFall(c, anim, dt);
+    const moving = c.speed > 0.3;
+    if (c.state !== 'swimming' && anim.lie <= 0.001) {
+      anim.walk = damp(anim.walk, moving ? 1 : 0, 10, dt);
+      anim.air = damp(anim.air, c.onGround ? 0 : 1, 14, dt);
+      if (moving) anim.ease = damp(anim.ease, 0, IDLE_EASE, dt);
+      if (anim.held >= 0 && anim.still && !moving && c.pos.x === anim.px && c.pos.z === anim.pz) anim.held = this.frame;
+    }
+  }
+
+  /** How fast he turns, how far he is down, and no stride while he lies or swims. */
+  private turnAndFall(c: Character, anim: Anim, dt: number): void {
     // The rate his heading turns at, kept in every pose (a heading set while lying, swimming or paused is no turn).
     const upright = c.state !== 'swimming' && anim.lie <= 0.001 && c.state !== 'dead' && c.state !== 'knocked';
     if (dt > 0 && upright) anim.turn = damp(anim.turn, clamp(wrapAngle(c.heading - anim.yaw) / dt, -20, 20), TURN_EASE, dt);
@@ -1033,14 +2211,13 @@ export class CrowdView {
     anim.yaw = c.heading;
     const lying = c.state === 'dead' || c.state === 'knocked';
     anim.lie += clamp((lying ? 1 : 0) - anim.lie, -dt * 3, dt * (c.onGround ? 5 : 2.2));
-    if (c.state === 'swimming') {
-      anim.lie = 0;
-      this.swim(c);
-    } else if (anim.lie > 0.001) {
-      this.lying(c, anim.lie);
-    } else {
-      this.upright(c, anim, dt);
+    if (c.state === 'swimming' || anim.lie > 0.001) {
+      // Lying or swimming he has no stride: up again, he stands and sets off from his feet.
+      anim.walk = 0;
+      anim.shift = 0;
+      anim.stepper = -1;
     }
+    if (c.state === 'swimming') anim.lie = 0;
   }
 
   /** Standing, walking, running, jumping, aiming, punching, cowering and climbing into a car. */
@@ -1072,8 +2249,10 @@ export class CrowdView {
     const crouch = cower && !handsUp;
     const weapon = c.inventory.current;
     const armed = isGun(weapon) && !cower && !entering;
-    const fists = !isGun(weapon) && !cower && !entering && (c.punchTimer > 0 || aimed(c));
+    const fists = weapon === 'fists' && !cower && !entering && (c.punchTimer > 0 || aimed(c));
     const held = !isGun(weapon) && weapon !== 'fists' && !cower && !entering ? weapon : null;
+    // A swing of the bat or knife, or a throw, from the press (0) to ready again (1); -1 between.
+    const swingAt = held && c.punchTimer > 0 ? clamp(1 - c.punchTimer / SWING_TIME, 0, 1) : -1;
     const punch = fists && c.punchTimer > 0 ? Math.sin(Math.PI * clamp(1 - c.punchTimer / 0.32, 0, 1)) : 0;
     // Place of the punch in the combo: CombatSystem.melee counts meleeCombo on before the punch is thrown.
     const combo = (((c.meleeCombo + 2) % 3) + 3) % 3;
@@ -1094,6 +2273,7 @@ export class CrowdView {
       drop = 0.35 * s;
       lean = 0.85;
     }
+    if (held) chestYaw += this.heldTwist(held, swingAt, aimed(c), combo);
     if (punch > 0) {
       if (combo === 2) {
         // The hook turns the shoulders through and steps the lead (left) foot in.
@@ -1102,7 +2282,12 @@ export class CrowdView {
         step = 0.1 * punch;
       } else chestYaw += (combo === 0 ? 0.18 : -0.14) * punch;
     }
-    if (kick > 0) lean -= 0.04 * kick * (gunKick(this.wp.weapon) / 0.12);
+    if (kick > 0) {
+      // The shot rocks his chest back and turns his gun shoulder back with it (fx/gunMotion.ts Recoil.lean, twist).
+      const r = recoilOf(this.wp.weapon);
+      lean -= r.lean * kick;
+      chestYaw -= r.twist * kick;
+    }
     // Hit: the trunk snaps back and to one side (by his id: a row of people does not flinch as one) and sinks a little,
     // and comes up again over the HURT_TIME the sim keeps him hurt; under a burst he stays rocked back. A bullet that
     // drew only a puff of red left him standing like a signpost.
@@ -1133,10 +2318,13 @@ export class CrowdView {
     }
 
     // Turning (anim.turn, see pose), the head goes first, then the chest, and someone moving leans into the turn; the
-    // hips follow the heading. Nothing added here moves the trunk of someone with a gun in hand: it is where the
-    // simulation has it from the frame he draws (an aim pressed mid-turn drops the lean at once; it is back over a
-    // fifth of a second when he puts the gun away).
-    anim.loose = armed ? 0 : damp(anim.loose, 1, LOOSE_EASE, dt);
+    // hips follow the heading. Nothing added here moves the trunk of someone with a gun up or just fired: it is where
+    // the simulation has it from the frame he aims (an aim pressed mid-turn drops the lean at once; it is back over a
+    // fifth of a second when he lowers the gun or puts it away). A lowered gun never fires (a shot raises it first:
+    // sim/player.ts and CombatSystem.raiseGun set aiming), so a gun drawn and carried lowered keeps the drawn trunk and
+    // goes with it (see `carried` below): drawn mid-turn at 9 rad/s, the chest used to tip back 7 degrees in a frame.
+    const pinned = armed && (aimed(c) || c.shotTimer > 0 || (this.guns.get(c.id)?.age ?? Infinity) < RECOIL_TRUNK_TIME);
+    anim.loose = pinned ? 0 : damp(anim.loose, 1, LOOSE_EASE, dt);
     const aim = aimed(c);
     const loose = anim.loose;
     chestYaw += loose * clamp(TURN_CHEST * anim.turn, -TURN_CHEST_MAX, TURN_CHEST_MAX);
@@ -1160,11 +2348,46 @@ export class CrowdView {
     this.torso(c, P, headPitch, aim ? wrapAngle(t.armYaw - chestYaw) : glance + lead);
     this.shoulders(c, P);
 
-    // Legs: planted gait feet, blended with standing feet, the crouch and the airborne tuck.
+    // Legs: planted gait feet, blended with standing feet, the crouch and the airborne tuck, each planted foot held
+    // where it came down (gait.ts Foothold).
     const hipLeft = S.hipLeft.set(hc, 0, -hs);
     const hx = hipSpread(bw);
     const hipY = t.y - drop;
     const blend = walk < 0.999 || anim.air > 0.001 || drop > 0 || step > 0;
+    const feet = anim.feet;
+    // Set again where the gait has them: first drawn, up again, posed again after he went unposed for a while (off
+    // screen, he walked on meanwhile), put back in his stride (a correction from the server), or moved further than he
+    // could go (a teleport, a correction of more than a step).
+    const turned = wrapAngle(c.animPhase - anim.raw);
+    const gap = this.frame - anim.held;
+    const mx = c.pos.x - anim.px;
+    const mz = c.pos.z - anim.pz;
+    const moved = Math.sqrt(mx * mx + mz * mz) - Math.max(c.speed, anim.speed) * dt * gap;
+    const fresh = anim.held < 0 || gap > HOLD_GAP || turned < -PHASE_BACK || moved > HOLD_JUMP;
+    const phase = fresh ? c.animPhase : anim.phase + turned;
+    anim.raw = c.animPhase;
+    anim.px = c.pos.x;
+    anim.pz = c.pos.z;
+    anim.speed = c.speed;
+    // Each foot's own stride: off the ground when the gait lifts it, down at the gait's next touch-down.
+    const u = cycleFraction(phase);
+    const uWas = cycleFraction(anim.phase);
+    for (let i = 0; i < 2; i++) {
+      const hold = feet[i]!;
+      const ui = i === 0 ? u : (u + 0.5) % 1;
+      SWUNG[i] = 0;
+      const was = hold.swing;
+      if (idle) {
+        hold.swing = false;
+        g.legs[i]!.planted = true;
+      } else if (fresh || entering) seedStride(hold, g.cycle, phase, ui);
+      else SWUNG[i] = stride(hold, g.cycle, phase, ui, i === 0 ? uWas : (uWas + 0.5) % 1, dt, s, (i === 0 ? 1 : -1) * hx * st.width, g.legs[i]!);
+      LIFTED[i] = hold.swing && (!was || SWUNG[i]! > hold.s + 1e-9);
+      // Where the gait's planted foot is now, carried on with the ground past its lift-off (which a frame catches up to a
+      // frame late): a held foot differs from it by what the swing has to carry.
+      if (LIFTED[i]) stanceFoot(g.cycle, 1 + (ui - hold.u0) / g.cycle.duty, s, LIFT_OFF[i]!).x += (i === 0 ? 1 : -1) * hx * st.width;
+    }
+    anim.phase = phase;
     // Toes turned out standing, less so walking.
     const toe = lerp(st.toe, 0.06, walk);
     // Standing: feet a little apart, the free one forward (x to the left, z ahead of the point under each hip).
@@ -1177,8 +2400,8 @@ export class CrowdView {
     // goes: a steady crawl, part walking and part standing, keeps its feet down.)
     const fl = g.legs[0]!.foot;
     const fr = g.legs[1]!.foot;
-    const wayL = blend ? Math.hypot(fl.x - standLx, fl.z - standLz) : 0;
-    const wayR = blend ? Math.hypot(fr.x + standLx, fr.z - standRz) : 0;
+    const wayL = blend ? flat(fl.x - standLx, fl.z - standLz) : 0;
+    const wayR = blend ? flat(fr.x + standLx, fr.z - standRz) : 0;
     const arc = clamp(anim.shift / 10, 0, 1) * 4 * walk * (1 - walk);
     if (!blend || anim.shift < STEP_SETTLED) anim.stepper = -1;
     else if (anim.stepper < 0) {
@@ -1186,17 +2409,165 @@ export class CrowdView {
       const pr = g.legs[1]!.planted;
       anim.stepper = pl !== pr ? (pl ? 1 : 0) : wayL >= wayR ? 0 : 1;
     }
+    // Where the gait and the stance put each foot (hip frame), and the way its shoe faces. Once the simulation has him
+    // standing still his feet go to where he stands, each in a step of its own: eased there along the stride, a foot in
+    // the air came down onto its place creeping the last few millimetres over the ground.
+    const still = t.move === 0 && grounded && !entering;
+    const feetWalk = still ? 0 : walk;
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? 1 : -1;
       const leg = g.legs[i]!;
       const slack = side !== st.support;
-      const hipX = side * hx + shift;
-      const legY = hipY - (slack ? sag : 0);
       if (blend) {
         const way = i === 0 ? wayL : wayR;
-        const lift = i === anim.stepper ? Math.min(STEP_LIFT * s, 0.2 * way) * arc : 0;
-        this.blendLeg(leg, side, hipX, legY, s, walk, anim.air, step, side * standLx, i === 0 ? standLz : standRz, lift);
+        const lift = i === anim.stepper && !still ? Math.min(STEP_LIFT * s, 0.2 * way) * arc : 0;
+        this.blendLeg(leg.foot, side, side * hx + shift, hipY - (slack ? sag : 0), s, feetWalk, anim.air, step, side * standLx, i === 0 ? standLz : standRz, lift);
+        if (LIFTED[i]) this.blendLeg(LIFT_OFF[i]!, side, side * hx + shift, hipY - (slack ? sag : 0), s, feetWalk, anim.air, step, side * standLx, i === 0 ? standLz : standRz, lift);
       }
+      GAIT_YAW[i] = hipYaw + side * toe * (slack ? 0.6 : 1);
+      GROUNDED[i] = soleLow(leg.foot.y, leg.foot.pitch, s) <= GROUND_EPS;
+    }
+    // The feet's holds: a planted foot stays put while the gait or the stance has it on the ground, steps when it must
+    // and lifts with the gait; a foot in the air comes down where the gait has it. Near the camera each stands on the
+    // ground under it (a kerb, a slope); further off on the ground under him.
+    // (In the air his height is not the ground's: measured from there, the ground pulled the tucked legs straight down.)
+    const ground = this.ground && c.onGround && (c.pos.x - this.camX) ** 2 + (c.pos.z - this.camZ) ** 2 < FEET_NEAR * FEET_NEAR ? this.ground : null;
+    HF.x = c.pos.x;
+    HF.y = c.pos.y;
+    HF.z = c.pos.z;
+    HF.c = hc;
+    HF.s = hs;
+    let reset = fresh || entering;
+    for (let i = 0; i < 2 && !reset; i++) {
+      const hold = feet[i]!;
+      if (hold.down && (hold.x - c.pos.x) ** 2 + (hold.z - c.pos.z) ** 2 > HOLD_FAR * HOLD_FAR) reset = true;
+    }
+    if (reset) {
+      for (let i = 0; i < 2; i++) {
+        const hold = feet[i]!;
+        hold.yaw = GAIT_YAW[i]!;
+        if (GROUNDED[i]) {
+          plant(hold, HF, g.legs[i]!.foot, GAIT_YAW[i]!, s, HF.y, 0);
+          if (ground) settle(hold, ground, s);
+        } else {
+          unplant(hold, HF, g.legs[i]!.foot, g.legs[i]!.foot, false, 0);
+          hold.done = 1;
+        }
+      }
+    }
+    if (still !== anim.still && !reset) {
+      for (let i = 0; i < 2; i++) {
+        const hold = feet[i]!;
+        if (!hold.down) {
+          const to = g.legs[i]!.foot;
+          const dx = hold.ax - HF.x - (HF.c * to.x + HF.s * to.z);
+          const dz = hold.az - HF.z - (-HF.s * to.x + HF.c * to.z);
+          restep(hold, this.stepArc(flat(dx, dz), s));
+        }
+      }
+    }
+    anim.still = still;
+    // Climbing into a car he is walked to the door faster than his stride: his feet are drawn where the gait has them.
+    anim.held = entering ? -1 : this.frame;
+    const standing = still;
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? 1 : -1;
+      const leg = g.legs[i]!;
+      const hold = feet[i]!;
+      const hipX = side * hx + shift;
+      const legY = hipY - (side !== st.support ? sag : 0);
+      WANT[i] = 0;
+      LAID[i] = false;
+      if (!hold.down) {
+        hold.done = Math.min(1, hold.done + Math.max(dt / STEP_TIME, SWUNG[i]!));
+        continue;
+      }
+      // A planted foot turned too far from the hips pivots with them, on its ball. With no ground to stand it on it is at
+      // the height of the ground under him, as all of him is.
+      const turn = wrapAngle(hold.yaw - GAIT_YAW[i]!);
+      if (Math.abs(turn) > HOLD_TURN) {
+        pivot(hold, GAIT_YAW[i]! + Math.sign(turn) * HOLD_TURN, s);
+        if (ground) settle(hold, ground, s);
+      }
+      if (!ground || hold.flat) {
+        hold.y = ground ? Math.max(HF.y, hold.under) : HF.y;
+        hold.slope = 0;
+      }
+      const reached = holdFoot(hold, HF, (LIFTED[i] ? LIFT_OFF[i]! : leg.foot).pitch, hipX, legY, s, HELD[i]!);
+      const lifts = LIFTED[i] || !GROUNDED[i] || entering || !reached;
+      if (lifts) {
+        // Off the ground it goes over the ground under where the gait has it.
+        const gy = this.layOn(hold, leg.foot, GAIT_YAW[i]!, s, dt, true, ground);
+        if (LIFTED[i]) {
+          LIFT_OFF[i]!.y += gy;
+          LIFT_OFF[i]!.pitch += hold.gs;
+        }
+        LAID[i] = true;
+      }
+      // Lifted by the gait it swings from where it stood; lifted otherwise (setting off, a jump) it steps.
+      if (LIFTED[i]) {
+        // (Where it stands against where the gait's foot stands: not what the leg reaching it later would make of it.)
+        onHold(hold, HF, LIFT_OFF[i]!.pitch - hold.slope, s, HELD[i]!);
+        // (A swing carrying a difference of its own lifts its sole by a quarter of it: the swing's own lift starts slowly,
+        // and its toe dragged over the ground while a change of direction's 0.4 m was blended out.)
+        const off = flat(HELD[i]!.x - LIFT_OFF[i]!.x, HELD[i]!.z - LIFT_OFF[i]!.z);
+        unplant(hold, HF, HELD[i]!, LIFT_OFF[i]!, false, Math.min(0.25 * off, STEP_LIFT * s));
+      } else if (!GROUNDED[i] || entering || !reached) unplant(hold, HF, HELD[i]!, leg.foot, c.onGround, this.stepArc(flat(leg.foot.x - HELD[i]!.x, leg.foot.z - HELD[i]!.z), s));
+      else if (standing) {
+        const off = flat(HELD[i]!.x - leg.foot.x, HELD[i]!.z - leg.foot.z);
+        const turned = Math.abs(wrapAngle(hold.yaw - GAIT_YAW[i]!));
+        if (off > STEP_SLACK * s || turned > STEP_TURN) WANT[i] = off + 0.2 * turned;
+      }
+    }
+    // Standing, one foot steps at a time: the one further from its place, once the other is down.
+    for (let i = 0; i < 2; i++) {
+      const hold = feet[i]!;
+      const other = feet[1 - i]!;
+      if (WANT[i]! > 0 && hold.down && other.down && WANT[i]! >= WANT[1 - i]!) {
+        this.layOn(hold, g.legs[i]!.foot, GAIT_YAW[i]!, s, dt, true, ground);
+        LAID[i] = true;
+        unplant(hold, HF, HELD[i]!, g.legs[i]!.foot, true, this.stepArc(flat(g.legs[i]!.foot.x - HELD[i]!.x, g.legs[i]!.foot.z - HELD[i]!.z), s));
+        break;
+      }
+    }
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? 1 : -1;
+      const leg = g.legs[i]!;
+      const hold = feet[i]!;
+      const hipX = side * hx + shift;
+      const legY = hipY - (side !== st.support ? sag : 0);
+      let yaw = hold.yaw;
+      if (hold.down) copyFoot(leg.foot, HELD[i]!);
+      else {
+        const gy = LAID[i] ? hold.gy - HF.y : this.layOn(hold, leg.foot, GAIT_YAW[i]!, s, dt, reset, ground);
+        yaw = carry(hold, HF, leg.foot, GAIT_YAW[i]!, s, gy, ground ? hold.gs : 0, ground !== null);
+        this.passBy(leg.foot, yaw, feet[1 - i]!, side, hipYaw, s);
+        // Down where the gait has it, once the difference it left the ground with is gone (the last few millimetres at once).
+        if (hold.done >= 1 && GROUNDED[i] && !entering) {
+          const pitch = leg.foot.pitch - (ground ? hold.gs : 0);
+          this.land(hold, leg.foot, yaw, s, gy, ground);
+          if (!holdFoot(hold, HF, pitch, hipX, legY, s, leg.foot) && ground) {
+            hold.flat = true;
+            hold.under = hold.y;
+            hold.y = Math.max(HF.y, hold.under);
+            hold.slope = 0;
+            holdFoot(hold, HF, pitch, hipX, legY, s, leg.foot);
+          }
+        }
+      }
+      solveLeg(hipX, legY, s, leg);
+      if (!hold.down) {
+        const gy = ground ? hold.gy - HF.y : 0;
+        swingAnkle(leg, s, clearance(hold) + gy);
+        // A foot the gait has down that touches the ground stands there (landing from a jump, its toe turned down onto it).
+        if (!hold.swing && hold.done >= 1 && !entering && soleLow(leg.ankle.y - gy, leg.foot.pitch - (ground ? hold.gs : 0), s) <= GROUND_EPS) {
+          leg.foot.x = leg.ankle.x;
+          leg.foot.y = leg.ankle.y;
+          leg.foot.z = leg.ankle.z;
+          this.land(hold, leg.foot, yaw, s, gy, ground);
+        }
+      }
+      drawn(hold, HF, leg.ankle, leg.foot.pitch, yaw);
       // Hip frame (yaw only, origin on the ground under the hips) to world.
       const hip = (i === 0 ? S.hipL : S.hipR).set(c.pos.x + hc * hipX, c.pos.y + legY, c.pos.z - hs * hipX);
       const k = leg.knee;
@@ -1204,7 +2575,7 @@ export class CrowdView {
       S.knee.set(c.pos.x + hc * k.x + hs * k.z, c.pos.y + k.y, c.pos.z - hs * k.x + hc * k.z);
       S.ankle.set(c.pos.x + hc * f.x + hs * f.z, c.pos.y + f.y, c.pos.z - hs * f.x + hc * f.z);
       this.leg(hip, S.knee, S.ankle, hipLeft, c);
-      this.shoe(S.ankle, hipYaw + side * toe * (slack ? 0.6 : 1), leg.foot.pitch, s);
+      this.shoe(S.ankle, yaw, leg.foot.pitch, s);
     }
 
     // Arms.
@@ -1218,21 +2589,40 @@ export class CrowdView {
     if (armed) {
       const w = this.wp;
       const gun = w.weapon;
-      // The muzzle kicks up about the grip (pistol) or the shoulder (long guns, launcher) and pushes back.
-      const m = this.weaponMatrix(w, kick * gunKick(gun), gun === 'pistol' ? WEAPON_POINTS.pistol.grip : WEAPON_POINTS[gun].stock, KICK_BACK * kick);
-      this.put(this.weaponPart(gun), m, 0xffffff);
-      const grip = S.targetR.set(WEAPON_POINTS[gun].grip.x, WEAPON_POINTS[gun].grip.y, WEAPON_POINTS[gun].grip.z).applyMatrix4(m);
+      const st = this.guns.get(c.id)!;
+      const pts = WEAPON_POINTS[gun];
+      // The simulation's pose (carried with the drawn chest while lowered), eased out of the last hold or up from the
+      // hip, then kicked about the grip (pistol) or the shoulder (long guns, launcher).
+      const m = this.gunBasis(w, S.weapon);
+      if (!pinned) this.carried(m, c, t, P);
+      this.eased(m, c, t, st, gun, w.mode);
+      this.kicked(m, gun, c, kick, st.n);
+      // The action after the shot, and the off hand's work: on the pump as it is worked, through a reload's moves.
+      const act = actionAt(gun, st.age, S.act);
+      const mag = S.mag.set(0, 0, 0);
+      const off = S.off.set(w.offLocal.x, w.offLocal.y, w.offLocal.z);
+      if (gun === 'shotgun') off.z -= act.back;
+      if (w.mode === 'reload') this.reloadHands(c, gun, m, st, off, mag, act);
+      this.putGun(gun, m, act, mag, st);
+      // The right hand on the grip, or on a sniper rifle's bolt while it is worked.
+      const grip = S.targetR.set(pts.grip.x, pts.grip.y, pts.grip.z);
+      if (gun === 'sniper') {
+        const k = plateau(st.age, BOLT_TIMES[0] - 0.12, BOLT_TIMES[0], BOLT_TIMES[2], BOLT_TIMES[2] + 0.12);
+        if (k > 0) grip.lerp(S.pa.set(-0.05, -0.006 + act.up, 0.02 - act.back), k);
+      }
+      grip.applyMatrix4(m);
       pole.copy(up).negate().addScaledVector(left, w.mode === 'lowered' ? -0.4 : -0.8).addScaledVector(fwd, w.mode === 'lowered' ? -0.6 : -0.2);
       this.armTo(S.shR, grip, pole, left, c);
       rightDone = true;
       if (w.twoHands) {
-        // Reloading, the off hand works the magazine or the pump.
-        const work = w.mode === 'reload' ? 0.025 * Math.sin(this.time * 9) : 0;
-        const off = S.targetL.set(w.offLocal.x, w.offLocal.y, w.offLocal.z + work).applyMatrix4(m);
+        off.applyMatrix4(m);
         pole.copy(up).negate().addScaledVector(left, 0.7).addScaledVector(fwd, -0.2);
-        this.armTo(S.shL, off, pole, left, c);
+        this.armTo(S.shL, S.targetL.copy(off), pole, left, c);
         leftDone = true;
       }
+    } else if (held && (held === 'bat' || held === 'knife' || swingAt >= 0 || aimed(c))) {
+      leftDone = this.heldArms(c, held, swingAt, combo);
+      rightDone = true;
     } else if (fists) {
       // Guard up; punches alternate by combo: right jab, left jab, right hook with a twist and a step.
       for (const side of [1, -1]) {
@@ -1308,7 +2698,251 @@ export class CrowdView {
         S.heldElbow.copy(S.elbow);
       }
     }
-    if (held) this.heldItem(held, punch, S.heldHand, S.heldElbow, up, fwd);
+    if (held && !rightDone) this.heldItem(held, punch, S.heldHand, S.heldElbow, up, fwd);
+  }
+
+  /**
+   * The off hand through `c`'s reload of `gun` (at `m`), by how far through it he is: its target `off` and the
+   * magazine's offset `mag` in the weapon frame, and the action `act` where the hand works it. A magazine is taken out,
+   * carried to the pouch on his left hip and back, and pushed home, then the action is worked; a shotgun is fed shell by
+   * shell from the pouch through its loading port and pumped; the launcher is loaded from behind.
+   */
+  private reloadHands(c: Character, gun: Gun, m: THREE.Matrix4, st: GunState, off: THREE.Vector3, mag: THREE.Vector3, act: Action): void {
+    const spec = WEAPONS[gun];
+    const f = clamp(1 - c.reloadTimer / Math.max(1e-3, spec.reload), 0, 1);
+    const pts = WEAPON_POINTS[gun];
+    const s = c.appearance.height;
+    // The pouch on his left hip, in the weapon frame.
+    const P = S.pouch.copy(S.pelvis).addScaledVector(S.left, (hipSpread(c.appearance.build) + 0.05) * c.appearance.build).addScaledVector(S.fwd, 0.08 * s).addScaledVector(S.up, -0.02 * s);
+    P.applyMatrix4(S.inv.copy(m).invert());
+    const k = S.keys;
+    const F = k[0]!.set(pts.fore.x, pts.fore.y, pts.fore.z);
+    const grab = MAG_GRAB[gun as GunId];
+    if (gun === 'pistol') {
+      // Under the grip, the pouch, up into the grip, over the slide's rear and racked back.
+      k[1]!.set(0, -0.125, -0.005);
+      k[2]!.copy(P);
+      k[3]!.copy(P).add(S.pa.set(0, 0.03, 0));
+      k[4]!.copy(k[1]!);
+      const R0 = k[5]!.set(0, 0.026, 0.012);
+      k[6]!.set(0, 0.026, 0.012 - SLIDE);
+      k[7]!.copy(F);
+      along(f, PISTOL_RELOAD, k, off);
+      // Empty, the slide stays back until it is racked; racked, it goes with the hand and runs home.
+      const rack = f > PISTOL_RELOAD[5] && f < PISTOL_RELOAD[6] ? clamp(R0.z - off.z, 0, SLIDE) : 0;
+      act.back = Math.max(act.back, st.empty && f < PISTOL_RELOAD[6] ? SLIDE : rack);
+    } else if (grab) {
+      const G = k[1]!.set(grab[0], grab[1], grab[2]);
+      k[2]!.copy(G).add(S.pa.set(0, -0.12, 0));
+      k[3]!.copy(P);
+      k[4]!.copy(P).add(S.pa.set(0, 0.03, 0));
+      k[5]!.copy(G).add(S.pa.set(0, -0.09, 0));
+      k[6]!.copy(G);
+      // The cocking handle: the SMG's knob on its left, the rifle's at the back of its receiver; the sniper's bolt is
+      // the right hand's.
+      const C = k[7]!;
+      if (gun === 'smg') C.set(0.034, 0.016, 0.205);
+      else if (gun === 'rifle') C.set(0, 0.03, -0.02);
+      else C.copy(F);
+      k[8]!.copy(C).add(S.pa.set(0, 0, gun === 'sniper' ? 0 : -0.05));
+      k[9]!.copy(F);
+      along(f, MAG_RELOAD, k, off);
+      if (f > MAG_RELOAD[1] && f < MAG_RELOAD[6]) mag.copy(off).sub(G);
+      if (gun === 'smg' && f > MAG_RELOAD[7] && f < MAG_RELOAD[9]) act.back = Math.max(act.back, clamp(C.z - off.z, 0, KNOB));
+    } else if (gun === 'shotgun') {
+      const L = k[1]!.set(0, -0.05, 0.06);
+      const Q = k[2]!.copy(P);
+      if (f < SHELLS_FROM) off.copy(F).lerp(L, ease01(f / SHELLS_FROM));
+      else if (f < SHELLS_TO) {
+        // Each shell: to the pouch, a moment there, back to the port, and pushed in.
+        const u = (((f - SHELLS_FROM) / (SHELLS_TO - SHELLS_FROM)) * SHELLS) % 1;
+        off.copy(L).lerp(Q, u < 0.4 ? ease01(u / 0.4) : u < 0.5 ? 1 : 1 - ease01((u - 0.5) / 0.4));
+      } else if (f < 0.9) off.copy(L).lerp(F, ease01((f - SHELLS_TO) / (0.9 - SHELLS_TO)));
+      else {
+        // The pump worked to chamber the first.
+        act.back = PUMP * plateau(f, 0.9, 0.95, 0.95, 1);
+        off.copy(F);
+        off.z -= act.back;
+      }
+    } else {
+      // The launcher: a rocket from the pouch, behind the tube, pushed in.
+      k[1]!.copy(P);
+      k[2]!.copy(P).add(S.pa.set(0, 0.03, 0));
+      k[4]!.set(pts.reload.x, pts.reload.y, pts.reload.z);
+      k[3]!.copy(k[4]!).add(S.pa.set(0, 0, -0.3));
+      k[5]!.copy(F);
+      along(f, ROCKET_RELOAD, k, off);
+    }
+  }
+
+  /**
+   * Moves a gun carried lowered (`m`, placed by the simulation's trunk `t`) with the chest as drawn (S.body at the
+   * pelvis `P`): what the renderer adds to the trunk of someone not aiming (the lean into a turn, his carriage, his
+   * stance) carries the gun and the arms holding it, which would otherwise hang where the simulation has the chest.
+   */
+  private carried(m: THREE.Matrix4, c: Character, t: Trunk, P: THREE.Vector3): void {
+    S.e.set(t.lean, t.chestYaw, 0, 'YXZ');
+    const sim = S.carry2.makeRotationFromEuler(S.e).setPosition(c.pos.x, c.pos.y + t.y, c.pos.z).invert();
+    S.carry.copy(S.body).setPosition(P).multiply(sim);
+    m.premultiply(S.carry);
+  }
+
+  /**
+   * How far a swing or a throw turns the chest (rad, + to his left): a bat cocked over his right shoulder turns him
+   * right, comes round through the strike and follows through to his left; a slash of the knife sweeps him right to
+   * left and a stab turns his right shoulder in; a throw is wound up side-on (held aimed) and unwinds through the
+   * release. `u` is the swing's progress (swingAt), -1 between.
+   */
+  private heldTwist(id: WeaponId, u: number, aim: boolean, combo: number): number {
+    const rest = aim ? (id === 'bat' ? -0.3 : id === 'grenade' || id === 'molotov' ? -0.45 : 0) : 0;
+    if (u < 0) return rest;
+    if (id === 'bat') return u < 0.1 ? lerp(-0.3, 0.1, ease01(u / 0.1)) : u < 0.45 ? lerp(0.1, 0.55, ease01((u - 0.1) / 0.35)) : lerp(0.55, rest, ease01((u - 0.45) / 0.55));
+    if (id === 'knife') {
+      if (combo === 2) return u < 0.12 ? lerp(0, -0.3, u / 0.12) : u < 0.45 ? lerp(-0.3, 0.45, ease01((u - 0.12) / 0.33)) : lerp(0.45, 0, ease01((u - 0.45) / 0.55));
+      return 0.25 * Math.sin(Math.PI * Math.min(1, u / 0.6));
+    }
+    return u < THROW_RELEASE ? -0.1 : u < 0.5 ? lerp(-0.1, 0.4, ease01((u - THROW_RELEASE) / (0.5 - THROW_RELEASE))) : lerp(0.4, rest, ease01((u - 0.5) / 0.5));
+  }
+
+  /**
+   * The arms and what they hold for a bat, a knife or a throw (the chest already turned by heldTwist). The bat is held
+   * in both fists on its handle: carried over the right shoulder, cocked up behind it when aimed, swung flat round in
+   * front of him (the strike within a frame or two of the press, when the simulation lands it) and followed through to
+   * his left, then brought back up. The knife is held low ahead along the forearm's line, thrust forward or slashed
+   * across. A grenade or a bottle is drawn back behind his head while he aims, its free arm pointing ahead; the throw's
+   * hand is at the point it leaves from (sim/throwables.ts throwLaunch) on the frame it is thrown, then follows through
+   * across him, empty until the next one is in hand. Returns whether the left arm was posed.
+   */
+  private heldArms(c: Character, id: WeaponId, u: number, combo: number): boolean {
+    const s = c.appearance.height;
+    const left = S.left;
+    const up = S.up;
+    const fwd = S.fwd;
+    const pole = S.pole;
+    const aim = aimed(c);
+    const H = S.hold.set(0, 0, 0);
+    const D = S.holdDir.set(0, 1, 0);
+    // The middle of his chest at shoulder height.
+    const C = S.chest.copy(S.pelvis).addScaledVector(up, SKELETON.shoulderY * 0.85 * s);
+    if (id === 'bat') {
+      if (u < 0) this.batReady(aim, s, H, D);
+      else if (u < 0.1) {
+        const k = ease01(u / 0.1);
+        this.batReady(aim, s, H, D);
+        this.batArc(s, lerp(-1.3, 0, k), 0, S.pa, S.pb);
+        H.lerp(S.pa, k);
+        D.lerp(S.pb, k).normalize();
+      } else if (u < 0.45) {
+        const k = ease01((u - 0.1) / 0.35);
+        this.batArc(s, lerp(0, 1.5, k), 0.3 * k, H, D);
+      } else {
+        const k = ease01((u - 0.45) / 0.55);
+        this.batArc(s, 1.5, 0.3, H, D);
+        this.batReady(aim, s, S.pa, S.pb);
+        H.lerp(S.pa, k);
+        // Brought back up over the top (from pointing to his left to up behind his shoulder, never back along his arm).
+        D.lerp(S.pb, k).addScaledVector(up, Math.sin(Math.PI * k)).normalize();
+      }
+      pole.copy(up).negate().addScaledVector(left, -0.6).addScaledVector(fwd, -0.2);
+      this.armTo(S.shR, H, pole, left, c);
+      const hand = S.heldHand.copy(S.hand);
+      // In both hands on the handle when aimed or swinging; carried on the shoulder in the right alone.
+      const both = aim || u >= 0;
+      if (both) {
+        S.targetL.copy(hand).addScaledVector(D, -0.085);
+        pole.copy(up).negate().addScaledVector(left, 0.6).addScaledVector(fwd, -0.2);
+        this.armTo(S.shL, S.targetL, pole, left, c);
+      }
+      this.heldAlong(id, hand, D, fwd);
+      return both;
+    }
+    if (id === 'knife') {
+      // Low ahead, the blade along the forearm's line.
+      const ready = S.pa.copy(S.shR).addScaledVector(fwd, 0.3 * s).addScaledVector(up, -0.33 * s).addScaledVector(left, 0.03);
+      H.copy(ready);
+      D.copy(fwd).multiplyScalar(0.9).addScaledVector(up, -0.25).normalize();
+      if (u >= 0 && combo === 2) {
+        // A slash from his right across to his left, the blade flat along it.
+        const from = S.pb.copy(S.shR).addScaledVector(fwd, 0.35 * s).addScaledVector(left, -0.12).addScaledVector(up, 0.04 * s);
+        const to = S.chest.addScaledVector(fwd, 0.35 * s).addScaledVector(left, 0.35 * s).addScaledVector(up, -0.06 * s);
+        if (u < 0.12) H.lerp(from, ease01(u / 0.12));
+        else if (u < 0.45) H.copy(from).lerp(to, ease01((u - 0.12) / 0.33));
+        else H.copy(to).lerp(ready, ease01((u - 0.45) / 0.55));
+        if (u >= 0.12 && u < 0.45) D.copy(left).multiplyScalar(0.8).addScaledVector(fwd, 0.6).normalize();
+      } else if (u >= 0) {
+        // A thrust straight ahead from the hip.
+        const k = u < 0.15 ? ease01(u / 0.15) : u < 0.3 ? 1 : 1 - ease01((u - 0.3) / 0.7);
+        H.lerp(S.pb.copy(S.shR).addScaledVector(fwd, 0.55 * s).addScaledVector(up, -0.12 * s).addScaledVector(left, 0.12), k);
+        D.lerp(fwd, k).normalize();
+      }
+      pole.copy(up).negate().addScaledVector(left, -0.7).addScaledVector(fwd, -0.3);
+      this.armTo(S.shR, H, pole, left, c);
+      this.heldAlong(id, S.hand, D, fwd);
+      return false;
+    }
+    // A grenade or a bottle, thrown along his aim (the player's follows the camera, aiming or not: sim/player.ts).
+    const yaw = c.aimYaw;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const release = S.pb.set(c.pos.x + fx * 0.25 - fz * 0.22, c.pos.y + c.height * 0.92, c.pos.z + fz * 0.25 + fx * 0.22);
+    // Drawn back and up off his right shoulder, clear of his head (the elbow out to the side, as an overarm throw is).
+    const cocked = S.pa.copy(S.shR).addScaledVector(up, 0.12 * s).addScaledVector(fwd, -0.28 * s).addScaledVector(left, -0.2 * s);
+    const across = S.hold2.copy(C).addScaledVector(left, 0.2 * s).addScaledVector(fwd, 0.3 * s).addScaledVector(up, -0.35 * s);
+    const hang = S.holdEnd.copy(S.shR).addScaledVector(fwd, 0.12 * s).addScaledVector(up, -0.5 * s);
+    if (u < 0) H.copy(cocked);
+    else if (u < THROW_RELEASE) H.copy(release);
+    else if (u < 0.5) H.copy(release).lerp(across, ease01((u - THROW_RELEASE) / (0.5 - THROW_RELEASE)));
+    else H.copy(across).lerp(aim ? cocked : hang, ease01((u - 0.5) / 0.5));
+    pole.copy(up).negate().addScaledVector(left, -0.8).addScaledVector(fwd, u < 0 ? -0.6 : 0.2);
+    this.armTo(S.shR, H, pole, left, c);
+    // The free arm points the way while he aims, and is pulled in through the throw.
+    let leftArm = false;
+    if (aim || (u >= 0 && u < 0.5)) {
+      S.targetL.copy(S.shL).addScaledVector(fwd, 0.5 * s).addScaledVector(up, 0.08 * s);
+      if (u >= 0) S.targetL.lerp(S.pa.copy(C).addScaledVector(left, 0.25 * s).addScaledVector(up, -0.3 * s).addScaledVector(fwd, 0.05 * s), ease01(u / 0.5));
+      pole.copy(up).negate().addScaledVector(left, 0.8);
+      this.armTo(S.shL, S.targetL, pole, left, c);
+      leftArm = true;
+    }
+    // In hand until it is thrown, and again once the next is (the throw's last quarter).
+    if (u < 0 || u > 0.75) this.heldAlong(id, S.hand, D.copy(up).multiplyScalar(0.7).addScaledVector(fwd, 0.4).normalize(), fwd);
+    return leftArm;
+  }
+
+  /**
+   * A bat ready (`h` the hands, `d` along it, from the drawn chest S.chest and shoulders): cocked up behind his right
+   * shoulder when aimed, carried on it otherwise.
+   */
+  private batReady(aim: boolean, s: number, h: THREE.Vector3, d: THREE.Vector3): void {
+    const { left, up, fwd } = S;
+    if (aim) {
+      h.copy(S.chest).addScaledVector(left, -0.17).addScaledVector(fwd, 0.2 * s).addScaledVector(up, 0.02 * s);
+      d.copy(up).multiplyScalar(0.9).addScaledVector(fwd, -0.3).addScaledVector(left, -0.3).normalize();
+    } else {
+      h.copy(S.shR).addScaledVector(fwd, 0.2 * s).addScaledVector(up, -0.28 * s).addScaledVector(left, 0.06);
+      d.copy(up).multiplyScalar(0.8).addScaledVector(fwd, -0.5).addScaledVector(left, -0.12).normalize();
+    }
+  }
+
+  /** A bat round in front of him at `phi` (rad, + to his left): the hands on an arc at chest height, the bat flat and leading them. */
+  private batArc(s: number, phi: number, drop: number, h: THREE.Vector3, d: THREE.Vector3): void {
+    const { left, up, fwd } = S;
+    h.copy(S.chest).addScaledVector(fwd, Math.cos(phi) * 0.36 * s).addScaledVector(left, Math.sin(phi) * 0.36 * s).addScaledVector(up, -0.08 * s);
+    const psi = phi * 1.1 + 0.15;
+    d.copy(fwd).multiplyScalar(Math.cos(psi)).addScaledVector(left, Math.sin(psi)).addScaledVector(up, -0.1 - drop).normalize();
+  }
+
+  /** Puts held item `id` in the fist at `hand`, along the unit `dir` (its +y), turned square to `fwd`. */
+  private heldAlong(id: WeaponId, hand: THREE.Vector3, dir: THREE.Vector3, fwd: THREE.Vector3): void {
+    const part = this.weapons.get(id);
+    if (!part) return;
+    const Y = S.by.copy(dir);
+    const X = S.bx.copy(fwd).cross(Y);
+    if (X.lengthSq() < 1e-8) X.set(1, 0, 0).cross(Y);
+    X.normalize();
+    const Z = S.bz.crossVectors(X, Y);
+    S.inst.makeBasis(X, Y, Z).setPosition(hand);
+    this.put(part, S.inst, 0xffffff);
   }
 
   /**
@@ -1333,11 +2967,10 @@ export class CrowdView {
   }
 
   /**
-   * Blends a gait leg towards a standing foot at (sx, sz) (hip frame), the airborne tuck and the hook's step, and
-   * re-solves it from its hip joint at (hipX, hipY).
+   * Blends a gait foot towards a standing foot at (sx, sz) (hip frame), the airborne tuck (towards the hip joint at
+   * (hipX, hipY)) and the hook's step.
    */
-  private blendLeg(leg: LegPose, side: number, hipX: number, hipY: number, s: number, walk: number, air: number, step: number, sx: number, sz: number, lift: number): void {
-    const f = leg.foot;
+  private blendLeg(f: FootTarget, side: number, hipX: number, hipY: number, s: number, walk: number, air: number, step: number, sx: number, sz: number, lift: number): void {
     f.x = lerp(sx, f.x, walk);
     f.y = lerp(SKELETON.ankleY * s, f.y, walk);
     f.z = lerp(sz, f.z, walk) + (side > 0 ? step : 0);
@@ -1353,7 +2986,51 @@ export class CrowdView {
     // Easing a foot rolled up on its toes or heel towards a flat one can tip that edge under the ground: lift it back.
     const low = soleLow(f.y, f.pitch, s);
     if (low < 0) f.y -= low;
-    solveLeg(hipX, hipY, s, leg);
+  }
+
+  /**
+   * Sets a foot in the air over the ground under where the gait has it (`foot`, hip frame, flat ground under him),
+   * eased or (`snap`) at once, and returns that ground's height above his.
+   */
+  private layOn(hold: Foothold, foot: FootTarget, yaw: number, s: number, dt: number, snap: boolean, ground: Ground | null): number {
+    if (!ground) return 0;
+    overGround(hold, HF, foot, yaw, ground, s, dt, snap);
+    const gy = hold.gy - HF.y;
+    foot.y += gy;
+    foot.pitch += hold.gs;
+    return gy;
+  }
+
+  /** Plants a foot in the air where it is drawn (`foot`, hip frame, `gy` over his ground), on the ground under it. */
+  private land(hold: Foothold, foot: FootTarget, yaw: number, s: number, gy: number, ground: Ground | null): void {
+    plant(hold, HF, foot, yaw, s, HF.y + gy, ground ? hold.gs : 0);
+    if (ground) settle(hold, ground, s);
+  }
+
+  /**
+   * Keeps a foot in the air (`foot`, hip frame, its shoe facing `yaw`, on side `side`) clear of the other foot as last
+   * drawn: their soles (as rectangles on the ground) a centimetre apart, the one in the air moved out to its own side.
+   * A planted foot stays where it is as the hips turn over it, and a step's straight way back to its place crossed it:
+   * turning on the spot the soles overlapped by up to 15 cm.
+   */
+  private passBy(foot: FootTarget, yaw: number, other: Foothold, side: number, hipYaw: number, s: number): void {
+    const wx = other.ax - HF.x;
+    const wz = other.az - HF.z;
+    const ox = HF.c * wx - HF.s * wz;
+    const oz = HF.s * wx + HF.c * wz;
+    if ((foot.x - ox) ** 2 + (foot.z - oz) ** 2 > 0.4 * 0.4 * s * s) return;
+    sole(ox, oz, other.ayaw - hipYaw, s, SOLE_B);
+    for (let k = 0; k < 6; k++) {
+      sole(foot.x, foot.z, yaw - hipYaw, s, SOLE_A);
+      const deep = overlap(SOLE_A, SOLE_B);
+      if (deep <= 0) return;
+      foot.x += side * (deep + 0.01);
+    }
+  }
+
+  /** The arc a foot is lifted on stepping `way` (m): a quarter of the way, 2 to STEP_LIFT cm. */
+  private stepArc(way: number, s: number): number {
+    return clamp(0.25 * way, 0.02 * s, STEP_LIFT * s);
   }
 
   /** Knocked down, dead, or getting back up: on the back, limbs posed by angle. */
@@ -1392,6 +3069,11 @@ export class CrowdView {
     }
   }
 
+  /** The ground people's feet stand on: a kerb's step, a slope (StaticWorld.groundHeight). */
+  bindGround(ground: Ground): void {
+    this.ground = ground;
+  }
+
   /** Shares the sea's wave uniforms, so swimmers ride the waves the sea draws. */
   bindSea(u: SeaWaveUniforms): void {
     this.sea = u;
@@ -1417,10 +3099,11 @@ export class CrowdView {
     if (shooting) {
       const w = weaponPoseInto(c, this.wp);
       const gun = w.weapon;
-      const kick = this.kickOf(c);
-      const m = this.weaponMatrix(w, kick * gunKick(gun), WEAPON_POINTS[gun].grip, KICK_BACK * kick);
+      const st = this.guns.get(c.id);
+      if (st) st.hasHeld = false;
+      const m = this.kicked(this.gunBasis(w, S.weapon), gun, c, this.kickOf(c), st?.n ?? 0);
       m.elements[13]! += lift;
-      this.put(this.weaponPart(gun), m, 0xffffff);
+      this.putGun(gun, m, null, null, st);
       const g = WEAPON_POINTS[gun].grip;
       S.pole.copy(S.up).negate().addScaledVector(S.left, -0.6);
       this.armTo(S.shR, S.targetR.set(g.x, g.y, g.z).applyMatrix4(m), S.pole, S.left, c);
@@ -1547,8 +3230,7 @@ export class CrowdView {
    * seat says, the hands on the bars, wheel or tiller and the soles on the pegs or the deck, all carried by the body as
    * drawn (a bike's lean and wheelie). A shooter holds his gun out to his side instead of the grip on that side.
    */
-  private riding(c: Character, v: Vehicle): void {
-    const mount = riderMount(v);
+  private riding(c: Character, v: Vehicle | null, mount = v ? riderMount(v) : null, nod = 0): void {
     if (!mount || mount.seats.length === 0) return;
     const seat = mount.seats[Math.min(c.seat, mount.seats.length - 1)]!;
     const a = c.appearance;
@@ -1561,7 +3243,7 @@ export class CrowdView {
     const P = S.pelvis.set(seat.hip.x, seat.hip.y, seat.hip.z).applyMatrix4(frame);
     S.body.copy(vrot).multiply(S.rot2.makeRotationX(-seat.recline));
     // Leaning forward over the bars he lifts his head to look ahead; leaning back he tips it forward.
-    this.torso(c, P, seat.recline * 0.85);
+    this.torso(c, P, seat.recline * 0.85 + nod);
     this.shoulders(c, P);
     const hx = hipSpread(a.build);
     for (const sd of [1, -1] as const) {
@@ -1579,9 +3261,10 @@ export class CrowdView {
     const weapon = c.inventory.current;
     const side = seatSide(c.seat);
     let busy = 0;
-    if (weapon !== 'fists' && c.shotTimer > 0) {
+    // Only a gun is held out (a bat or a grenade switched to just after a shot has no barrel to hold out).
+    if (v && isGun(weapon) && c.shotTimer > 0) {
       busy = side;
-      this.windowGun(c, v, weapon, side > 0 ? S.shL : S.shR, side);
+      this.windowGun(c, v, weapon as Gun, side > 0 ? S.shL : S.shR, side);
     }
     for (const sd of [1, -1] as const) {
       if (sd === busy) continue;
@@ -1590,6 +3273,29 @@ export class CrowdView {
       S.pole.copy(S.vup).negate().addScaledVector(S.vleft, sd * 0.6).addScaledVector(S.vfwd, -0.3);
       this.armTo(sd > 0 ? S.shL : S.shR, target, S.pole, S.left, c);
     }
+  }
+
+  /**
+   * Sitting on a bench, sitting down onto it or getting up (Character.sit): his feet on the ground, his hands on his
+   * thighs. Killed there, he folds over his knees with his head and arms hanging.
+   */
+  private onBench(c: Character, anim: Anim, dt: number): void {
+    const f = this.bench.frame;
+    f.position.set(c.pos.x, c.pos.y, c.pos.z);
+    f.rotation.set(0, c.heading, 0);
+    f.updateMatrixWorld();
+    const seat = sitPose(c.sit, c.appearance.height, this.bench.seats[0] as SitPose);
+    anim.slump = clamp(anim.slump + (c.state === 'dead' ? 3 : -3) * dt, 0, 1);
+    const k = anim.slump * anim.slump * (3 - 2 * anim.slump);
+    seat.recline = lerp(seat.recline, SLUMP_LEAN, k);
+    for (const h of seat.hands) {
+      h.x *= 1 + 0.6 * k;
+      h.y = lerp(h.y, SLUMP_HAND.y, k);
+      h.z = lerp(h.z, SLUMP_HAND.z, k);
+    }
+    // Knocked off it he falls from about the height he sits at (the lying pose has its hips there half way down).
+    anim.lie = 0.5 * c.sit;
+    this.riding(c, null, this.bench, SLUMP_NOD * k);
   }
 
   /**
@@ -1618,29 +3324,14 @@ export class CrowdView {
       const lx = Math.cos(v.heading);
       const lz = -Math.sin(v.heading);
       S.vleft.set(lx, 0, lz);
-      S.shR.set(grip.x - lx * side * 0.42 * s, grip.y - 0.15 * s, grip.z - lz * side * 0.42 * s);
+      // The arm on the window's side: the left hand out of a left window (arm() draws the hand by its shoulder).
+      const sh = side > 0 ? S.shL : S.shR;
+      sh.set(grip.x - lx * side * 0.42 * s, grip.y - 0.15 * s, grip.z - lz * side * 0.42 * s);
       S.pole.set(0, -1, 0).addScaledVector(S.vleft, side * 0.3);
-      this.armTo(S.shR, S.d1.set(grip.x, grip.y, grip.z), S.pole, S.vleft, c);
+      this.armTo(sh, S.d1.set(grip.x, grip.y, grip.z), S.pole, S.vleft, c);
     }
-    const kick = this.kickOf(c);
-    this.put(this.weaponPart(gun), this.weaponMatrix(w, kick * gunKick(gun), pts.grip, KICK_BACK * kick), 0xffffff);
+    const st = this.guns.get(c.id);
+    if (st) st.hasHeld = false;
+    this.putGun(gun, this.kicked(this.gunBasis(w, S.weapon), gun, c, this.kickOf(c), st?.n ?? 0), null, null, st);
   }
-}
-const CROWD_RIM_PROGRAM = 'gta7-crowd-rim-v1';
-
-function crowdRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
-  shader.fragmentShader = shader.fragmentShader.replace(
-    '#include <output_fragment>',
-    `{
-  float gta7CrowdFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
-  float gta7CrowdRim = pow( 1.0 - clamp( gta7CrowdFacing, 0.0, 1.0 ), 2.2 );
-  float gta7CrowdTop = smoothstep( -0.25, 0.65, vNormal.y );
-  // Keep the graphic silhouette present in wet night streets even when a character's back
-  // receives almost no direct key light. The lift stays cool and small, while the edge still
-  // carries the stronger blue rim.
-  outgoingLight += vec3( 0.065, 0.12, 0.23 ) * ( 0.72 + 0.28 * gta7CrowdTop )
-    + vec3( 0.16, 0.38, 0.78 ) * gta7CrowdRim;
-}
-#include <output_fragment>`,
-  );
 }

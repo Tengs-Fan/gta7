@@ -10,6 +10,7 @@ import { bustStation } from '../world/country/places';
 import type { RoadNetwork } from '../world/roads';
 import { StaticWorld } from '../world/staticWorld';
 import { Activities } from './activities';
+import { hasPerk } from './activities/records';
 import { randomAppearance } from './appearance';
 import {
   collideCharacters, collideCharactersVehicles, collideCharacterStatic, stepCharacter, type CharacterPhysicsHost,
@@ -1003,11 +1004,11 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     if (p.vehicle) this.unseat(p);
     p.state = 'normal';
     p.health = p.maxHealth;
-    // Bail is $100 + $150 a star, and from 2 stars the police keep the guns; the hospital bill is
+    // Bail is $100 + $150 a star, and from 2 stars the police keep the guns (not from a level-5 vigilante); the hospital bill is
     // $100 + $100 a star, and the doctors keep the armour.
     const stars = slot.deathLevel;
     const armed = p.inventory.owned().length > 1;
-    const confiscated = busted && stars >= 2;
+    const confiscated = busted && stars >= 2 && !hasPerk(slot.progress, 'keepGuns');
     if (confiscated) p.inventory.clear();
     if (!busted) p.armor = 0;
     p.knockTimer = 0;

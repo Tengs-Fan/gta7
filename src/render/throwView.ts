@@ -147,7 +147,7 @@ export class ThrowView {
       for (const p of a.patches) {
         if (p.age >= p.life) continue;
         const left = p.life - p.age;
-        if (dt > 0) fx.groundFire(p.x, p.y, p.z, p.r, dt, Math.min(1, left / 1.5) * Math.min(1, 0.4 + p.age * 1.5));
+        fx.groundFire(p.x, p.y, p.z, p.r, dt, Math.min(1, left / 1.5) * Math.min(1, 0.4 + p.age * 1.5));
       }
       // A burnt patch under it, and a wider one once it spreads.
       const laid = this.scorched.get(a.id) ?? 0;
@@ -159,12 +159,10 @@ export class ThrowView {
         best = a;
       }
     }
-    if (dt > 0) {
-      for (const c of view.characters) {
-        if (c.removed || !(c.burnTimer > 0) || c.state === 'inVehicle') continue;
-        const lying = c.state === 'knocked' || c.state === 'dead';
-        fx.groundFire(c.pos.x, c.pos.y + (lying ? 0.2 : 0.7), c.pos.z, lying ? 0.6 : 0.35, dt, 0.8);
-      }
+    for (const c of view.characters) {
+      if (c.removed || !(c.burnTimer > 0) || c.state === 'inVehicle') continue;
+      const lying = c.state === 'knocked' || c.state === 'dead';
+      fx.groundFire(c.pos.x, c.pos.y + (lying ? 0.2 : 0.7), c.pos.z, lying ? 0.6 : 0.35, dt, 0.8);
     }
     // The fire light borrows the explosion flash light (Effects.fireLight); dark on tiers without dynamic lights.
     this.fireLit = false;

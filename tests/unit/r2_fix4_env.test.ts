@@ -847,7 +847,7 @@ describe('lit smoke and skid marks, through their shaders', () => {
       R = new GameRenderer(document.createElement('canvas') as unknown as HTMLCanvasElement, W, { quality: 'low', fov: 68 });
     });
 
-    /** Drawn colours of a fresh puff of tyre smoke, a fresh spark and a skid mark at a time of day, by their shaders. */
+    /** Drawn colours of a fresh puff of pale smoke, a fresh spark and a skid mark at a time of day, by their shaders. */
     function drawn(sim: Sim, hours: number): { smoke: THREE.Color; spark: THREE.Color; skid: THREE.Color } {
       R.attach(sim); // a clean slate: the puff and the spark are the first particles of their layers
       R.cameraCtl.mode = 'play';
@@ -855,7 +855,9 @@ describe('lit smoke and skid marks, through their shaders', () => {
       sim.clock.set(hours);
       sim.clock.rate = 0;
       const p = sim.playerPos();
-      R.effects.tireSmoke(p.x + 3, p.y, p.z + 3);
+      // A pale puff on the smoke layer (the countryside's spray and dust; tyre smoke is a volume puff in fx/puffs.ts,
+      // lit through the same smoke light: m3_effects_weapons covers it).
+      R.effects.puff(p.x + 3, p.y + 0.15, p.z + 3, 0, 0.7, 0, 1.2, 0.5, 2.2, 0xd8d8d8, 0xeeeeee, 0.32, -0.1, 0.8);
       R.effects.sparks(p.x + 3, p.y + 0.5, p.z + 3, 1);
       R.render(DT, false);
       const fx = R.effects as unknown as FxPriv;

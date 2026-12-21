@@ -2,7 +2,7 @@
 // its corner): the boom shortens along its own line toward his shoulder and nothing else changes. The view keeps the
 // look's pitch and yaw, the camera stays on his side of every wall with its near plane clear of them, it slides along
 // the wall as the view turns and comes in and out without a jump, aiming or not (the crosshair ray stays the view
-// drawn); he is whole from 0.9 m of boom and dissolves at the lens nearer than that, as anyone does. Elsewhere (an open
+// drawn); he is whole from 0.8 m of boom and dissolves at the lens nearer than that, as anyone does (with a gun out: with nothing in hand the camera goes up over a boom that short). Elsewhere (an open
 // street, a trunk behind him, the sniper's scope) it frames him as before.
 
 import * as THREE from 'three';
@@ -387,6 +387,187 @@ describe('his back to a wall, the boom shortens along its line toward his should
       }
     }
     expect(cases).toBe(W.layout.garages.length * 18);
+  });
+});
+
+describe('his back flat to a wall or in a corner with nothing in hand, at 30, 60, 144 and 240 Hz', () => {
+  /** Whether his head and both shoulders are in the frame, and whether any of him in it is dissolving at the lens. */
+  function seen(r: Run): { inFrame: boolean; fading: boolean } {
+    const cam = r.cam.camera;
+    cam.updateMatrixWorld(true);
+    const head = headCentre(r.crowd);
+    const right = new THREE.Vector3(Math.cos(r.sim.player.heading), 0, -Math.sin(r.sim.player.heading));
+    const points = [head, head.clone().addScaledVector(right, 0.22).setY(head.y - 0.27), head.clone().addScaledVector(right, -0.22).setY(head.y - 0.27)];
+    const inFrame = points.every((q) => {
+      const v = q.clone().project(cam);
+      return Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && v.z < 1;
+    });
+    // Every drawn vertex, not the head's centre: the lens dissolves by the pixel, and the hair facing a camera above him
+    // is 0.14 m nearer than the centre.
+    return { inFrame, fading: drawn(r.crowd, cam).dissolving > 0 };
+  }
+
+  it('the camera rises over the short boom: head and shoulders in frame, whole, no steeper than 47 degrees, clear of the wall', () => {
+    const W = world();
+    const places = openFaces(W).map((f) => ({ label: `${f.side} face`, x: f.x + f.ox * 0.36, z: f.z + f.oz * 0.36, heading: Math.atan2(f.ox, f.oz), height: Infinity }));
+    for (const g of W.layout.garages) {
+      // The back corners: the back wall behind him and a side wall beside him.
+      const n = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[g.side] as [number, number];
+      const rc = g.rect;
+      const heading = Math.atan2(n[0], n[1]);
+      const back = { x: n[0] > 0 ? rc.minX + 0.9 : n[0] < 0 ? rc.maxX - 0.9 : (rc.minX + rc.maxX) / 2, z: n[1] > 0 ? rc.minZ + 0.9 : n[1] < 0 ? rc.maxZ - 0.9 : (rc.minZ + rc.maxZ) / 2 };
+      for (const side of [1, -1]) {
+        const half = Math.abs(n[0]) > 0 ? (rc.maxZ - rc.minZ) / 2 : (rc.maxX - rc.minX) / 2;
+        const a = side * (half - 0.9);
+        places.push({ label: `${g.poi} corner ${side}`, x: back.x - Math.cos(heading) * a, z: back.z + Math.sin(heading) * a, heading, height: g.height });
+      }
+    }
+    let frames = 0;
+    let framed = 0;
+    for (const at of places) {
+      for (const off of [0, 0.5, -0.5, 1, -1]) {
+        const r = standAt(W, at.x, at.z, at.heading, off);
+        r.sim.player.inventory.current = 'fists';
+        for (let k = 0; k < 60; k++) frame(r);
+        const label = `${at.label}, view ${off}`;
+        const s = seen(r);
+        frames++;
+        if (s.inFrame) framed++;
+        expect(s.fading, label).toBe(false);
+        expect(viewPitch(r.cam), label).toBeGreaterThan(-0.82);
+        const c = r.cam.camera.position;
+        expect(insideWall(W, c), label).toBe(false);
+        if (Number.isFinite(at.height)) expect(c.y, label).toBeLessThan(r.sim.player.pos.y + at.height - 0.1);
+        // The crosshair ray is the view drawn.
+        const ray = r.cam.rayFor();
+        expect(ray.dir.y, label).toBeCloseTo(Math.sin(viewPitch(r.cam)), 6);
+        expect(Math.hypot(ray.origin.x - c.x, ray.origin.y - c.y, ray.origin.z - c.z), label).toBeLessThan(1e-6);
+      }
+    }
+    expect(framed / frames, `${framed} of ${frames}`).toBeGreaterThan(0.9);
+  });
+
+  it('walking back into the wall, panning there and walking off, it moves without a jump at any rate', () => {
+    const W = world();
+    for (const hz of [30, 60, 144, 240]) {
+      for (const f of openFaces(W).slice(0, 4)) {
+        const r = standAt(W, f.x + f.ox * 3, f.z + f.oz * 3, Math.atan2(f.ox, f.oz));
+        r.sim.player.inventory.current = 'fists';
+        const dt = 1 / hz;
+        for (let t = 0; t < 0.5; t += dt) frame(r, {}, false, dt);
+        let prev = r.cam.camera.position.clone();
+        let pitch = viewPitch(r.cam);
+        let most = 0;
+        let turn = 0;
+        for (let t = 0; t < 7; t += dt) {
+          if (t >= 1.5 && t < 4.5) r.cam.look(-((t < 2.5 || t >= 3.5 ? 1 : -1) * dt) / 0.0024, 0);
+          frame(r, t < 1.5 ? { moveZ: -1 } : t >= 5 ? { moveZ: 1 } : {}, false, dt);
+          most = Math.max(most, (r.cam.camera.position.distanceTo(prev) * hz) / 60);
+          turn = Math.max(turn, (Math.abs(viewPitch(r.cam) - pitch) * hz) / 60);
+          prev = r.cam.camera.position.clone();
+          pitch = viewPitch(r.cam);
+        }
+        expect(most, `${hz} Hz, ${f.side} face`).toBeLessThan(0.2);
+        expect(turn, `${hz} Hz, ${f.side} face`).toBeLessThan(0.08);
+      }
+    }
+  });
+
+  it('tilting up and down at the wall, and dying there, it moves without a jump at any rate', () => {
+    const W = world();
+    const f = openFaces(W)[3]!;
+    for (const hz of [30, 60, 144, 240]) {
+      for (const dies of [false, true]) {
+        const r = standAt(W, f.x + f.ox * 0.4, f.z + f.oz * 0.4, Math.atan2(f.ox, f.oz));
+        r.sim.player.inventory.current = 'fists';
+        const dt = 1 / hz;
+        for (let t = 0; t < 1; t += dt) frame(r, {}, false, dt);
+        if (dies) r.sim.combat.damageCharacter(r.sim.player, 1000, null, 'fall', 0, 0, 0);
+        const cam = r.cam.camera;
+        let prev = cam.position.clone();
+        let pitch = viewPitch(r.cam);
+        let fov = cam.fov;
+        let most = 0;
+        let turn = 0;
+        let lens = 0;
+        for (let t = 0; t < 3.5; t += dt) {
+          if (!dies) r.cam.look(0, ((t < 1 || (t >= 2.5 && t < 3) ? 1.4 : t < 2.5 ? -1.4 : 0) * dt) / 0.0024);
+          frame(r, {}, false, dt);
+          most = Math.max(most, (cam.position.distanceTo(prev) * hz) / 60);
+          turn = Math.max(turn, (Math.abs(viewPitch(r.cam) - pitch) * hz) / 60);
+          lens = Math.max(lens, (Math.abs(cam.fov - fov) * hz) / 60);
+          prev = cam.position.clone();
+          pitch = viewPitch(r.cam);
+          fov = cam.fov;
+        }
+        const label = `${hz} Hz, ${dies ? 'dying' : 'tilting'}`;
+        expect(most, label).toBeLessThan(0.2);
+        expect(turn, label).toBeLessThan(0.08);
+        expect(lens, label).toBeLessThan(3);
+      }
+    }
+  });
+
+  it('looking up to 0.7 rad above level with his back to the wall, he never dissolves', () => {
+    const W = world();
+    const f = openFaces(W)[0]!;
+    for (const pitch of [0, 0.15, 0.3, 0.45, 0.6, 0.7]) {
+      const r = standAt(W, f.x + f.ox * 0.36, f.z + f.oz * 0.36, Math.atan2(f.ox, f.oz));
+      r.sim.player.inventory.current = 'fists';
+      r.cam.pitch = pitch;
+      for (let k = 0; k < 90; k++) frame(r);
+      expect(drawn(r.crowd, r.cam.camera).dissolving, `look ${pitch}`).toBe(0);
+    }
+  });
+
+  it('through the pans, tilts and steps of standing at a wall and in a corner, head and shoulders are in frame and whole', () => {
+    const W = world();
+    const f = openFaces(W)[3]!;
+    const g = W.layout.garages[0]!;
+    const n = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[g.side] as [number, number];
+    const rc = g.rect;
+    const heading = Math.atan2(n[0], n[1]);
+    const half = n[0] !== 0 ? (rc.maxZ - rc.minZ) / 2 : (rc.maxX - rc.minX) / 2;
+    const bx = n[0] > 0 ? rc.minX + 0.9 : n[0] < 0 ? rc.maxX - 0.9 : (rc.minX + rc.maxX) / 2;
+    const bz = n[1] > 0 ? rc.minZ + 0.9 : n[1] < 0 ? rc.maxZ - 0.9 : (rc.minZ + rc.maxZ) / 2;
+    type Step = { f: number; pan?: number; tilt?: number; move?: number };
+    const scenes: { name: string; x: number; z: number; heading: number; steps: Step[] }[] = [
+      // Standing at a wall: pans both ways, then looks up to 0.85 rad and back.
+      { name: 'wall', x: f.x + f.ox * 0.4, z: f.z + f.oz * 0.4, heading: Math.atan2(f.ox, f.oz), steps: [{ f: 45 }, { f: 75, pan: 1 }, { f: 150, pan: -1 }, { f: 75, pan: 1 }, { f: 60, tilt: -1.4 }, { f: 90, tilt: 1.4 }, { f: 30, tilt: -1.4 }, { f: 30 }] },
+      // A garage's back corner: the view swung both ways, then out of it and back in.
+      { name: 'corner', x: bx - Math.cos(heading) * (half - 0.9), z: bz + Math.sin(heading) * (half - 0.9), heading, steps: [{ f: 60 }, { f: 45, pan: 1 }, { f: 90, pan: -1 }, { f: 45, pan: 1 }, { f: 60, move: 1 }, { f: 60, move: -1 }, { f: 45 }] },
+    ];
+    for (const sc of scenes) {
+      const r = standAt(W, sc.x, sc.z, sc.heading);
+      r.sim.player.inventory.current = 'fists';
+      let frames = 0;
+      let readably = 0;
+      let run = 0;
+      let longest = 0;
+      for (const st of sc.steps) {
+        for (let k = 0; k < st.f; k++) {
+          r.cam.look((-(st.pan ?? 0) * DT) / 0.0024, (-(st.tilt ?? 0) * DT) / 0.0024);
+          frame(r, st.move ? { moveZ: st.move } : {});
+          const s = seen(r);
+          frames++;
+          if (s.inFrame && !s.fading) readably++;
+          run = s.fading ? run + 1 : 0;
+          longest = Math.max(longest, run);
+        }
+      }
+      process.stdout.write(`${sc.name}: ${readably} of ${frames} readable, longest dissolve ${longest} frames\n`);
+      expect(readably / frames, `${sc.name}: ${readably} of ${frames}`).toBeGreaterThan(0.75);
+      // A passing moment: under half a second.
+      expect(longest, sc.name).toBeLessThan(30);
+    }
+  });
+
+  it('with a gun out the view stays the look\'s', () => {
+    const W = world();
+    const f = openFaces(W)[0]!;
+    const r = standAt(W, f.x + f.ox * 0.36, f.z + f.oz * 0.36, Math.atan2(f.ox, f.oz));
+    for (let k = 0; k < 60; k++) frame(r);
+    expect(viewPitch(r.cam)).toBeCloseTo(REST, 9);
   });
 });
 
@@ -792,6 +973,31 @@ describe('raised ground: a stunt ramp, a deck, a quay, at 30, 60, 144 and 240 Hz
           // rate: the face stands right behind him.)
           expect(most, label).toBeLessThan(0.5);
           expect(turning, label).toBeLessThan(Math.max(0.25, 15 / hz));
+        }
+      }
+    }
+  });
+
+  it('walking or sprinting off a ramp\'s lip, the boom is in before the ramp\'s face stops it', () => {
+    const W = world();
+    for (const hz of [60, 144, 240]) {
+      for (const rp of W.layout.ramps.slice(0, 2)) {
+        for (const sprint of [false, true]) {
+          const fx = Math.sin(rp.heading);
+          const fz = Math.cos(rp.heading);
+          const r = standAt(W, rp.x - fx * (rp.length / 2 + 4), rp.z - fz * (rp.length / 2 + 4), rp.heading);
+          const dt = 1 / hz;
+          for (let t = 0; t < 0.5; t += dt) frame(r, {}, false, dt);
+          let prev = r.cam.camera.position.clone();
+          let most = 0;
+          for (let t = 0; t < 5; t += dt) {
+            frame(r, { moveZ: 1, sprint }, false, dt);
+            most = Math.max(most, r.cam.camera.position.distanceTo(prev));
+            prev = r.cam.camera.position.clone();
+          }
+          // (A sprint is 0.12 m a frame at 60 Hz. Led by his velocity alone the boom came in 0.9 m in one frame walking,
+          // at every rate.)
+          expect(most, `${hz} Hz, ramp ${rp.id}${sprint ? ', sprinting' : ''}`).toBeLessThan(hz === 60 ? 0.35 : 0.2);
         }
       }
     }

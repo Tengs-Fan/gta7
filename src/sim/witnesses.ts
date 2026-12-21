@@ -1,9 +1,12 @@
 // Witnesses: a crime the police did not see (WantedSystem.crime, a 'cop' witness crime) that a civilian did is phoned
 // in by him a few seconds later, and then counts as if the police had seen it. Stopping him first (killing or knocking
-// him down) loses the call; running away from the scene does not. One call per incident, however many saw it.
-// Runs only while sim.streetCrime.witnesses is on, from its own random generator.
+// him down) loses the call, though killing him is a murder, which is always reported; running away from the scene, or
+// scaring him into running, does not. One call per incident, however many saw it. A caller is marked (callers) on the
+// radar and over his head, and a hint says what he is doing. Runs only while sim.streetCrime.witnesses is on, from its
+// own random generator.
 
 import { Rng } from '../core/rng';
+import type { Objective } from './activities/types';
 import type { Character } from './entities';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
@@ -18,6 +21,23 @@ export const CALL_MAX = 7.5;
 /** Further crimes by the same player this soon (s) and this close (m) to a call under way are the same incident. */
 const INCIDENT_TIME = 12;
 const INCIDENT_DIST = 30;
+
+/** A caller's mark: the arrow over his head and his blip on the radar (amber, apart from the objectives' yellow). */
+export const CALLER_COLOR = 0xffa31a;
+
+/**
+ * The civilians on the phone to the police right now (Character.phoneTimer), whom the player can still stop: the one
+ * accessor the radar, the arrow and the hint read. A multiplayer client marks everyone in its snapshot who is phoning,
+ * whichever player the call is about.
+ */
+export function callers(view: { readonly characters: readonly Character[] }): Character[] {
+  return view.characters.filter((c) => c.phoneTimer > 0 && c.alive && !c.removed);
+}
+
+/** The callers as objective markers, which the renderer draws as an arrow over each one's head. */
+export function callerMarks(view: { readonly characters: readonly Character[] }): Objective[] {
+  return callers(view).map((c) => ({ x: c.pos.x, z: c.pos.z, label: '', color: CALLER_COLOR, radius: 0, character: c }));
+}
 
 export interface WitnessCall {
   id: number;

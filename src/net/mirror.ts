@@ -24,7 +24,7 @@ import type { StaticWorld } from '../world/staticWorld';
 import { emptySample, MotionTrack, RenderClock, type MotionSample } from './interp';
 import { multiplayerInteractions } from './mpPlaces';
 import type { Objective } from '../sim/activities/types';
-import type { EventMsg, Hud, JobHud, NetEvent, NetRef, RosterEntry, SnapshotMsg, WelcomeMsg } from './protocol';
+import { STAR_CAUSES, type EventMsg, type Hud, type JobHud, type NetEvent, type NetRef, type RosterEntry, type SnapshotMsg, type WelcomeMsg } from './protocol';
 
 /** Event fields that must resolve to a known entity; an event missing one is dropped (its effect has no subject). */
 const REQUIRED_REFS: Readonly<Record<string, readonly string[]>> = {
@@ -54,6 +54,7 @@ class NetWanted implements WantedView {
   level = 0;
   searching = false;
   floor = 0;
+  starCause: (typeof STAR_CAUSES)[number] = null;
   lastSeenX = 0;
   lastSeenZ = 0;
 
@@ -805,6 +806,7 @@ export class Mirror implements ViewState {
     }
     me.wanted.level = this.hud.wanted;
     me.wanted.searching = this.hud.searching;
+    me.wanted.starCause = STAR_CAUSES[this.hud.starCause ?? 0] ?? null;
     // The rounds of the gun in his hand (snapshots carry no inventories, only the weapon held).
     const c = this.localCharacter;
     if (c && this.slot >= 0 && c.inventory.current !== 'fists') {

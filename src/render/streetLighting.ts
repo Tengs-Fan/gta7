@@ -23,6 +23,11 @@ export class StreetLighting {
   /** Each signal's lenses in the world, a head after a head (the heads facing its traffic: the one on its pole, those over the road), red, yellow, green each. */
   private readonly lenses: Float32Array[];
   private readonly slots: Array<{ light: THREE.SpotLight; lamp: number; fade: number }> = [];
+  /** Each lamp's foot (x, z), in the order of `lamps`. */
+  private readonly lampXZ: Float64Array;
+  /** This frame's nearest lamps (prop indices) and their squared distances, nearest first: as many as there are slots. */
+  private readonly near: Int32Array;
+  private readonly nearD: Float64Array;
 
   constructor(private readonly world: StaticWorld) {
     this.group.name = 'street-lighting';
@@ -33,6 +38,9 @@ export class StreetLighting {
       const heads = signalLayout(signalStyle(world.roads, p)).heads.filter((h) => h.turn === 0);
       return Float32Array.from(heads.flatMap((h) => [0, 1, 2].flatMap((k) => placed(p, ...lensAt(h, k)))));
     });
+    this.lampXZ = Float64Array.from(this.lamps.flatMap((i) => [world.layout.props[i]!.x, world.layout.props[i]!.z]));
+    this.near = new Int32Array(6);
+    this.nearD = new Float64Array(6);
     for (let i = 0; i < 6; i++) {
       const light = new THREE.SpotLight(LAMP_LIGHT.color, 0, 22, LAMP_LIGHT.angle, LAMP_LIGHT.penumbra, 2);
       this.group.add(light, light.target);
@@ -41,20 +49,37 @@ export class StreetLighting {
   }
   update(camera: THREE.Vector3, night: number, dt: number): void {
     if (!this.group.visible) return;
-    const nearby = this.lamps.map((i) => {
-      const p = this.world.layout.props[i]!;
-      return { i, d: (p.x - camera.x) ** 2 + (p.z - camera.z) ** 2 };
-    }).filter(({ i, d }) => d < 44 * 44 && !this.broken(i)).sort((a, b) => a.d - b.d).slice(0, this.slots.length);
-    const wanted = new Set(nearby.map(({ i }) => i));
-    const assigned = new Set(this.slots.map((s) => s.lamp));
+    // The standing lamps within 44 m, nearest first (of two as near, the earlier lamp), one pass with nothing allocated.
+    const near = this.near;
+    const nearD = this.nearD;
+    const cap = this.slots.length;
+    let n = 0;
+    for (let k = 0; k < this.lamps.length; k++) {
+      const d = (this.lampXZ[k * 2]! - camera.x) ** 2 + (this.lampXZ[k * 2 + 1]! - camera.z) ** 2;
+      if (d >= 44 * 44 || (n === cap && d >= nearD[n - 1]!)) continue;
+      const i = this.lamps[k]!;
+      if (this.broken(i)) continue;
+      let j = Math.min(n, cap - 1);
+      while (j > 0 && nearD[j - 1]! > d) {
+        near[j] = near[j - 1]!;
+        nearD[j] = nearD[j - 1]!;
+        j--;
+      }
+      near[j] = i;
+      nearD[j] = d;
+      if (n < cap) n++;
+    }
     for (const slot of this.slots) {
-      const keep = wanted.has(slot.lamp);
+      const keep = this.isNear(slot.lamp, n);
       // A broken lamp goes out immediately; normal pool changes cross-fade without popping.
       slot.fade = this.broken(slot.lamp) ? 0 : THREE.MathUtils.clamp(slot.fade + (keep ? 1 : -1) * dt * 3, 0, 1);
       if (!keep && slot.fade === 0) {
-        assigned.delete(slot.lamp);
-        slot.lamp = nearby.find(({ i }) => !assigned.has(i))?.i ?? -1;
-        assigned.add(slot.lamp);
+        slot.lamp = -1;
+        for (let j = 0; j < n; j++) {
+          if (this.isAssigned(near[j]!)) continue;
+          slot.lamp = near[j]!;
+          break;
+        }
       }
       if (slot.lamp < 0) {
         slot.light.intensity = 0;
@@ -89,6 +114,18 @@ export class StreetLighting {
       const lenses = this.lenses[k]!;
       for (let o = LENS[st] * 3; o < lenses.length; o += 9) sprites.offerStreakLight(lenses[o]!, lenses[o + 1]!, lenses[o + 2]!, c[0], c[1], c[2]);
     });
+  }
+
+  /** Whether lamp `lamp` is among this frame's `n` nearest. */
+  private isNear(lamp: number, n: number): boolean {
+    for (let j = 0; j < n; j++) if (this.near[j] === lamp) return true;
+    return false;
+  }
+
+  /** Whether a slot has lamp `lamp`. */
+  private isAssigned(lamp: number): boolean {
+    for (const s of this.slots) if (s.lamp === lamp) return true;
+    return false;
   }
 
   private broken(i: number): boolean {

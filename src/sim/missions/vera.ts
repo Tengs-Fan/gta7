@@ -720,7 +720,6 @@ function* finale(m: MissionCtx): Script {
   sim.events.emit('message', { text: "Vera's people meet you on the road and take the box.", duration: 4 });
   yield* m.wait(2);
   yield* m.say(VERA_PHONE, 'The ledger is in my safe and the sergeant is on a plane. San Azura is ours, Kai.');
-  sim.events.emit('message', { text: "That was the story's last mission. The rest of San Azura is still yours: street runs, side jobs, Lou's export list, the hidden packages and more on the map's checklist (M).", duration: 12 });
 }
 
 const lastCall: MissionDef = {

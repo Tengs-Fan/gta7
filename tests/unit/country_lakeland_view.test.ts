@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
 import { lakeLamps } from '../../src/render/country/lake';
-import { PINE_H, pineGeometry } from '../../src/render/country/pineModels';
+import { PINE_H, pineAge, pineGeometry, pineHash } from '../../src/render/country/pineModels';
 import { PropsView } from '../../src/render/props';
 import { FLOWER_RING } from '../../src/render/quality';
 import { HARDWARE_CHUNK_SIZE } from '../../src/render/spatial';
@@ -36,13 +36,112 @@ const tris = (g: THREE.BufferGeometry) => (g.index?.count ?? g.getAttribute('pos
 describe('the pine', () => {
   it('is a slender spire of seven needle skirts on a bare trunk, about a hundred triangles, 11.7 m tall, nothing like a broadleaf crown', () => {
     const g = pineGeometry();
-    g.computeBoundingBox();
-    expect(g.boundingBox!.max.y).toBeCloseTo(PINE_H, 1);
-    expect(g.boundingBox!.min.y).toBeCloseTo(0, 6);
-    expect(Math.max(g.boundingBox!.max.x, g.boundingBox!.max.z)).toBeLessThan(2.2);
+    // The model's own box, not the geometry's, which holds every tree the shader makes of it.
+    const box = new THREE.Box3().setFromBufferAttribute(g.getAttribute('position') as THREE.BufferAttribute);
+    expect(box.max.y).toBeCloseTo(PINE_H, 1);
+    expect(box.min.y).toBeCloseTo(0, 6);
+    expect(Math.max(box.max.x, box.max.z)).toBeLessThan(2.2);
     expect(g.userData.parts.filter((p: string) => p === 'needles').length).toBe(7);
     expect(tris(g)).toBeLessThan(120);
     expect(tris(g)).toBeGreaterThan(60);
+  });
+
+  it('lights every vertex by a unit normal, and colours its needles from dark by the trunk to light at the tips', () => {
+    const g = pineGeometry();
+    const n = g.getAttribute('normal');
+    const c = g.getAttribute('color');
+    const part = g.getAttribute('aPine');
+    for (let i = 0; i < n.count; i++) {
+      const l = Math.hypot(n.getX(i), n.getY(i), n.getZ(i));
+      expect(Number.isFinite(l) && Math.abs(l - 1) < 1e-5, `vertex ${i}`).toBe(true);
+    }
+    let tips = 0;
+    let inner = 0;
+    let nt = 0;
+    let ni = 0;
+    for (let i = 0; i < c.count; i++) {
+      if (part.getX(i) !== 1) continue;
+      const y = c.getX(i) * 0.2126 + c.getY(i) * 0.7152 + c.getZ(i) * 0.0722;
+      if (part.getZ(i) === 1) (tips += y), nt++;
+      else (inner += y), ni++;
+    }
+    expect(tips / nt).toBeGreaterThan(1.6 * (inner / ni));
+    // Within the pines' triangle budget on every tier: the same model draws on all of them.
+    expect(tris(g)).toBeLessThanOrEqual(110);
+  });
+
+  it('grows each tree its own age by a hash of its place: young ones full to the ground, old ones over a long bare trunk with dead branches', () => {
+    const pines = W.layout.props.filter((p) => p.kind === 'pine');
+    const ages = pines.map((p) => pineAge(p.x, p.z));
+    const share = (f: (a: (typeof ages)[number]) => boolean) => ages.filter(f).length / ages.length;
+    // Four ages in about even shares, so a wood is not one tree repeated.
+    for (const [lo, hi] of [[0, 0.25], [0.25, 0.5], [0.5, 0.75], [0.75, 1]] as const) expect(share((a) => a.age >= lo && a.age < hi), `${lo}`).toBeGreaterThan(0.2);
+    expect(share((a) => a.base < 1)).toBeGreaterThan(0.15);
+    expect(share((a) => a.base > 2.5)).toBeGreaterThan(0.15);
+    expect(share((a) => a.dead)).toBeGreaterThan(0.4);
+    // The shader's shape is chained on the pines' material and their shadow.
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE);
+    let batch: THREE.InstancedMesh | null = null;
+    props.group.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh && o.geometry.name === 'pine') batch = o;
+    });
+    const m = batch! as THREE.InstancedMesh;
+    for (const mat of [m.material as THREE.Material, m.customDepthMaterial!]) {
+      const shader = { uniforms: {} as Record<string, THREE.IUniform>, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader, defines: {} };
+      mat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+      expect(shader.vertexShader).toContain('PineShape ps = pineShape();');
+      expect(shader.vertexShader).toContain('mix( 0.6, 3.4, age * age )');
+    }
+  });
+
+  it('keeps every tree the shader draws inside its batch\'s bounds, and its young boughs within reach of the camera\'s dissolve', () => {
+    const props = new PropsView(W, HARDWARE_CHUNK_SIZE);
+    const batches: THREE.InstancedMesh[] = [];
+    props.group.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh && o.geometry.name === 'pine') batches.push(o);
+    });
+    const g = batches[0]!.geometry;
+    const pos = g.getAttribute('position');
+    const pine = g.getAttribute('aPine');
+    const m = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    let past = 0;
+    let breadth = 0;
+    for (const batch of batches) {
+      for (let k = 0; k < batch.count; k++) {
+        batch.getMatrixAt(k, m);
+        const [x, z] = [m.elements[12]!, m.elements[14]!];
+        // The shader's PINE_SHAPE with this tree's own draws.
+        const age = pineHash(x, z, 1);
+        const base = 0.6 + 2.8 * age * age;
+        const tall = 0.82 + 0.32 * age;
+        const wide = 1.08 - 0.24 * age;
+        const droop = 0.5 + 1.1 * pineHash(x, z, 2);
+        const lean = [(pineHash(x, z, 3) - 0.5) * 0.05, (pineHash(x, z, 4) - 0.5) * 0.05];
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i);
+          const part = pine.getX(i);
+          if (part === 0) v.y *= tall;
+          else if (part === 1) {
+            const t = (v.y - 1.7) / (PINE_H - 1.7);
+            const a = pineHash(x, z, Math.round(5 + pine.getY(i) * 6)) * 6.2832;
+            const [px, pz] = [v.x * wide, v.z * wide];
+            v.set(px * Math.cos(a) + pz * Math.sin(a), base + t * (PINE_H * tall - base) - pine.getZ(i) * 0.22 * (droop - 1), -px * Math.sin(a) + pz * Math.cos(a));
+            // A young tree's boughs where the camera looks through them (about 2 m up).
+            if (age < 0.25 && v.y > 1.6 && v.y < 2.4) breadth = Math.max(breadth, Math.hypot(v.x, v.z));
+          } else {
+            v.y = base * (0.25 + 0.7 * v.y);
+            if (age < 0.45) (v.x = 0), (v.z = 0);
+          }
+          v.x += lean[0]! * v.y;
+          v.z += lean[1]! * v.y;
+          v.applyMatrix4(m);
+          past = Math.max(past, batch.boundingSphere!.distanceToPoint(v));
+        }
+      }
+    }
+    expect(past).toBeLessThanOrEqual(1e-3);
+    expect(breadth).toBeLessThanOrEqual(2);
   });
 
   it('is instanced one batch to a half cell, so a batch the frustum or the sun\'s shadow takes is a few hundred pines, each pine its tint', () => {

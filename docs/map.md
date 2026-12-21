@@ -234,10 +234,11 @@ The fields are data: a rectangle, a crop (corn, wheat, sunflower, furrow or lett
 The corn and the sunflowers are cover (`StaticWorld.coverAt`, as Hollister Farm's maze is), and a car whose centre is in them drags through them at a quarter of wading's drag (`cropAt`); they have no colliders, so people walk through them.
 They are drawn at a cost set by what the camera sees (`src/render/country/fields.ts`):
 
-- Every field's ground is a slab over the grass with its crop's rows, turned along them; the wheat's ripples in the wind.
-- Within a ring round the camera (44 m on High, smaller on Medium and Low, none on the software tier), the plants themselves come from fixed pools: Hollister Farm's ten-stalk corn cards on its sway, wheat tufts, and sunflowers whose heads turn with the sun.
-  The pools are refilled when the camera moves into another 16 m cell, each plant at its own place on its field's lattice, so none of them moves between refills.
-- Past the ring, the corn and the sunflowers are a block each: a top textured as the crop from above and sides of stalks with a ragged top, drawn from outside only (from inside too on the software tier, which has no plants); plants and blocks dither into each other over the ring's edge.
+- Each field is drawn in a state of its own (`render/country/fieldLooks.ts`): the corn and the sunflowers stand, as the sim's cover needs, and so does Halfmoon Acres' wheat with the combine and the crop circle in it; the other wheat is ripe, green or cut to stubble with its straw in small bales, and the furrows fresh ploughing, a harrowed seedbed or a fallow of rough grass, picked by a hash of the field's rectangle (the valley's two wheat fields stubble and green, the furrows ploughed by the dairy, harrowed at Halfmoon and fallow in the valley).
+- Every field's ground is a slab over the grass and over a standing crop its canopy at the crop's height, its rows turned along the field's, with tramlines every 24 m and the stubble's 6 m passes painted in; the wheat's canopy ripples in the wind.
+  A standing crop has a wall of its stalks round its edge, and the wheat round the crop circle stands in walls round the mown pattern.
+- Within a ring round the camera (38 m on High, the wheat's 34; 24 and 18 on Medium; 16 and 11 on Low; none on the software tier), the plants themselves come from fixed pools: Hollister Farm's ten-stalk corn cards on its sway, wheat tufts (short and green in the green wheat, none in the tramlines), and sunflowers whose heads turn with the sun.
+  The pools are refilled when the camera moves into another 8 m cell, each holding the ring round any point of the cell, each plant at its own place on its field's lattice, so none of them moves between refills; the ring itself moves with the camera, and the plants and the canopy dither into each other over its edge at the crop's height.
   Far from the fields, the empty pools are neither refilled nor drawn.
 
 The cows and the twenty scarecrows are breakable props kept by index.

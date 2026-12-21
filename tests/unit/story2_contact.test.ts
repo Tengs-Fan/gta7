@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { CONTACTS, contactById, contactColorNumber } from '../../src/sim/missions/contacts';
 import { STORY } from '../../src/sim/missions/index';
 import { VERA_MISSIONS } from '../../src/sim/missions/vera';
+import { activityRecords } from '../../src/sim/activities/records';
 import { applySave, parseSave, serialize } from '../../src/sim/progress';
+import { propertyState } from '../../src/sim/properties';
 import { PACKAGE_COUNT } from '../../src/sim/pickups';
 import type { Sim } from '../../src/sim/sim';
 import { missionCard, offerCardClass } from '../../src/ui/hud';
@@ -191,26 +193,33 @@ describe('completion counts 12 story missions', () => {
     expect(s).toEqual({ completion: '0%', story: '0 / 12' });
   });
 
-  it('shows 25% and 6 / 12 for a mission 1 save with the whole first story done', () => {
+  it('shows 20% and 6 / 12 for a mission 1 save with the whole first story done', () => {
     const sim = loaded(legacy([...CHAPTER1]));
     expect(sim.progress.missionsDone).toEqual(CHAPTER1);
     const s = statsOf(sim);
     console.log('old save, chapter 1 done:', s);
-    expect(s).toEqual({ completion: '25%', story: '6 / 12' });
+    expect(s).toEqual({ completion: '20%', story: '6 / 12' });
     // ...and Vera has work for it.
     step(sim, 0.1);
     expect(sim.missions.offers().map((d) => d.id)).toEqual(['shadow_play']);
   });
 
-  it('shows 50% with all 12 done and nothing else, 100% with everything', () => {
+  it('shows 40% with all 12 done and nothing else (the story is 40% of it), 100% with everything', () => {
     const sim = loaded(legacy([...CHAPTER1, ...CHAPTER2]));
     const half = statsOf(sim);
     console.log('all 12 missions:', half);
-    expect(half).toEqual({ completion: '50%', story: '12 / 12' });
+    expect(half).toEqual({ completion: '40%', story: '12 / 12' });
     const p = sim.progress;
     p.packages = Array.from({ length: PACKAGE_COUNT }, (_, i) => i);
     p.stunts = sim.world.layout.ramps.filter((r) => r.stunt).map((r) => r.id);
     p.rampages = ['a', 'b', 'c'];
+    // The jobs, the activities' rows and the properties.
+    p.stats.taxiFares = 10;
+    p.stats.vigilanteLevel = 5;
+    for (const c of sim.activities.streetRunCourses()) p.streetRuns[c.id] = { bestTime: c.gold, medal: 'gold', finishes: 1 };
+    Object.assign(activityRecords(p), { ambulanceLevel: 5, fireLevel: 5, courierRuns: 1, exportLists: 1, regattaBest: 125_000, hillClimbBest: 15_200, scrambleBest: 130_000 });
+    propertyState(p).garage = true;
+    propertyState(p).business = true;
     const full = statsOf(sim);
     console.log('everything:', full);
     expect(full).toEqual({ completion: '100%', story: '12 / 12' });

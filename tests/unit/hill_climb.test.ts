@@ -181,6 +181,28 @@ describe('Coyote Ridge Hill Climb', () => {
     expect([row.label, row.done, row.total]).toEqual(['Hill Climb medal', 1, 1]);
   });
 
+  it('pays a gold after a silver the difference, and a gold again nothing', () => {
+    const r = inCar();
+    activityRecords(r.sim.progress).hillClimbBest = Math.round((HILL_CLIMB_TIMES.gold + 1) * 1000);
+    const subs: string[] = [];
+    r.sim.events.on('big', (e) => subs.push(`${e.text}|${e.sub}`));
+    const money = r.sim.progress.money;
+    launched(r);
+    expect(subs.at(-1)).toContain('$300 more for gold');
+    run(r.sim, r.car);
+    expect(r.sim.progress.money - money).toBe(HILL_CLIMB_REWARD - Math.round(HILL_CLIMB_REWARD * 0.7));
+    expect(subs.at(-1)).toMatch(/^GOLD FINISH\|.* · Gold: \$300 · NEW BEST$/);
+    const back = inCar();
+    Object.assign(activityRecords(back.sim.progress), activityRecords(r.sim.progress));
+    back.sim.events.on('big', (e) => subs.push(`${e.text}|${e.sub}`));
+    launched(back);
+    expect(subs.at(-1)).toContain('gold won');
+    const before = back.sim.progress.money;
+    run(back.sim, back.car);
+    expect(back.sim.progress.money).toBe(before);
+    expect(subs.at(-1)).toMatch(/^GOLD FINISH\|.* · Gold again/);
+  });
+
   it('keeps the gates the size of the road and a little over', () => {
     expect(HILL_CLIMB_GATE_R).toBeGreaterThan(3);
     expect(HILL_CLIMB_GATE_R).toBeLessThan(10);

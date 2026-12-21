@@ -227,10 +227,14 @@ describe('vehicle models', () => {
     expect(count('sedan')).toEqual({ camera: 3, parts: 13, casters: 1 });
     // (The cruiser's parts include the gold star it wears as the sheriff's, and, revised in round 9, its light bar's
     // divider and two end caps.)
-    expect(count('police')).toEqual({ camera: 4, parts: 20, casters: 1 });
+    // Revised (round 10): a view keeps main's light bar and the detailed one High draws near (one shown at a time:
+    // eight more parts), the heavy vehicles the inner tyres of their twinned rear wheels (two), and the bus its three
+    // destination signs and two saloon lights.
+    expect(count('police')).toEqual({ camera: 4, parts: 28, casters: 1 });
     expect(count('taxi')).toEqual({ camera: 3, parts: 14, casters: 1 });
-    expect(count('swat')).toEqual({ camera: 3, parts: 19, casters: 1 });
-    for (const kind of ['compact', 'sports', 'muscle', 'pickup', 'van', 'bus'] as const) expect(count(kind), kind).toEqual({ camera: 3, parts: 13, casters: 1 });
+    expect(count('swat')).toEqual({ camera: 3, parts: 29, casters: 1 });
+    expect(count('bus')).toEqual({ camera: 3, parts: 20, casters: 1 });
+    for (const kind of ['compact', 'sports', 'muscle', 'pickup', 'van'] as const) expect(count(kind), kind).toEqual({ camera: 3, parts: 13, casters: 1 });
     // Named for tests and tools.
     const names = new Set<string>();
     view('sedan').group.traverse((o) => {

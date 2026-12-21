@@ -33,7 +33,7 @@ import { CORN_H, cornGeometry, cornTexture, headstoneGeometry, HEADSTONE_SHAPES,
 import { speakerGeometry } from './country/driveIn';
 import { applesGeometry, baleTexture, COW_NECK, cowGeometry, cowTexture, farmFenceGeometry, propaneGeometry, scarecrowGeometry } from './country/farmModels';
 import { roadsideAtlas, roadsideGeometry } from './country/roadside';
-import { PINE_H, pineGeometry } from './country/pineModels';
+import { PINE_H, patchPine, pineDepthMaterial, pineGeometry } from './country/pineModels';
 import { stopSignGeometry } from './country/stopSign';
 import { pumpGeometry } from './country/town';
 
@@ -85,6 +85,14 @@ export const LOD_FAR = 65;
 
 /** A street planter's shrub (PropsView.planterInstances): its length along the planter's front, its depth, its height, in metres. */
 const PLANTER_SHRUB = { along: 1.1, deep: 0.5, high: 0.5 } as const;
+/**
+ * A planter's shrub is drawn within this distance (m, in plan) of the camera, where it is half a metre tall and so about
+ * 5 pixels. They ride in other shrubs' batches, which are culled by the cell, and drew 300,000 triangles in a downtown
+ * view with every one of them in it.
+ */
+export const PLANTER_REACH = 80;
+/** The camera's move (m) after which the shrubs within reach are picked again. */
+const PLANTER_STEP = 4;
 
 /** A view of `g` (its own attributes, shared) that draws only its first `vertices`, with g's bounds. */
 function firstOf(g: THREE.BufferGeometry, vertices: number): THREE.BufferGeometry {
@@ -190,7 +198,6 @@ float fadeBayer4( vec2 frag ) {
       )
       .replace('#include <alphatest_fragment>', `${FOLIAGE_COVERAGE}\n#include <alphatest_fragment>`);
     shader.uniforms.uFoliageCoverage = foliageCoverage;
-    foliageRim(shader);
   };
 }
 
@@ -211,20 +218,6 @@ export const FOLIAGE_COVERAGE = /* glsl */ `
   diffuseColor.a *= 1.0 + uFoliageCoverage * coverageLod;
 }
 #endif`;
-
-function foliageRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
-  shader.fragmentShader = shader.fragmentShader.replace(
-    '#include <output_fragment>',
-    `{
-  float gta7LeafFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
-  float gta7LeafRim = pow( 1.0 - clamp( gta7LeafFacing, 0.0, 1.0 ), 2.2 );
-  // Give broadleaf canopies a small green fill before the grazing-angle rim. This keeps street
-  // trees legible against dark storefronts without turning the alpha-tested leaves into emissive blobs.
-  outgoingLight += vec3( 0.012, 0.024, 0.014 ) + vec3( 0.018, 0.045, 0.028 ) * gta7LeafRim;
-}
-#include <output_fragment>`,
-  );
-}
 
 /** The wind every foliage material shares (wind.ts), and where one material's foliage hangs from. */
 export interface WindUniforms {
@@ -517,7 +510,7 @@ export const LAMP_HEAD = { y: 6.3, reach: 1.55 } as const;
 export const LAMP_LIGHT = { color: 0xffd09a, intensity: 55, angle: 1.12, penumbra: 0.75 } as const;
 /** The light pool under a lamp: LAMP_POOL m across, at full night LAMP_POOL_GAIN of LAMP_LIGHT's colour at its centre. */
 export const LAMP_POOL = 18;
-const LAMP_POOL_GAIN = 0.17;
+const LAMP_POOL_GAIN = 0.22;
 
 /**
  * The lamp's light on flat ground `r` m from straight under its head, 1 there: from a point LAMP_HEAD.y up, falling as the
@@ -843,7 +836,8 @@ export class PropsView {
    */
   constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE, planters: readonly PlanterSpot[] = []) {
     this.group.name = 'props';
-    this.poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(lampPoolDecal), color: LAMP_LIGHT.color, vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    // Each pool's tint is its instance colour; vertexColors would multiply it by a `color` the quad does not have, which reads as black.
+    this.poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(lampPoolDecal), color: LAMP_LIGHT.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     clipToRect(this.poolMat);
     const byKind = new Map<PropKind, number[]>();
     world.layout.props.forEach((p, i) => {
@@ -932,6 +926,40 @@ export class PropsView {
     this.countyVisibility.update(x, z, county);
     this.cullSignalQuads();
     this.pickLods(x, z, zoom);
+    this.pickPlanters(x, z, zoom);
+  }
+
+  /** Draws the planter shrubs within PLANTER_REACH of (x, z), by the zoom as pickLods has it: each host's own instances, then those. */
+  private pickPlanters(x: number, z: number, zoom: number): void {
+    const at = this.plantersAt;
+    if (Math.hypot(x - at.x, z - at.z) < PLANTER_STEP && zoom === at.zoom) return;
+    at.x = x;
+    at.z = z;
+    at.zoom = zoom;
+    const reach = PLANTER_REACH * Math.max(1, zoom);
+    for (const h of this.planterHosts) {
+      let n = h.own;
+      for (const e of h.shrubs) {
+        if (Math.hypot(e.m.elements[12]! - x, e.m.elements[14]! - z) > reach) continue;
+        h.mesh.setMatrixAt(n, e.m);
+        h.mesh.setColorAt(n, e.c);
+        n++;
+      }
+      h.mesh.count = n;
+      if (n === h.own) continue;
+      h.mesh.instanceMatrix.needsUpdate = true;
+      h.mesh.instanceColor!.needsUpdate = true;
+    }
+  }
+
+  /** Puts the planter shrubs `shrubs` after `mesh`'s `own` instances (all of them, for the batch's bounds; pickPlanters picks). */
+  private hostPlanters(mesh: THREE.InstancedMesh, own: number, shrubs: ReadonlyArray<{ m: THREE.Matrix4; c: THREE.Color }>): void {
+    if (shrubs.length === 0) return;
+    shrubs.forEach((e, k) => {
+      mesh.setMatrixAt(own + k, e.m);
+      mesh.setColorAt(own + k, e.c);
+    });
+    this.planterHosts.push({ mesh, own, shrubs });
   }
 
   /**
@@ -1068,10 +1096,7 @@ export class PropsView {
         l.push({ mesh, index: k, base: m.clone() });
       }
     });
-    extra.forEach((e, k) => {
-      mesh.setMatrixAt(props.length + k, e.m);
-      mesh.setColorAt(props.length + k, e.c);
-    });
+    this.hostPlanters(mesh, props.length, extra);
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
@@ -1248,6 +1273,8 @@ export class PropsView {
       occ.call(mat, shader, renderer);
     };
     mat.customProgramCacheKey = () => 'gta7-pine';
+    patchPine(mat);
+    const depth = pineDepthMaterial();
     const tint = new THREE.Color();
     // In cells of half the usual side: a batch is drawn whole (the camera's frustum and the sun's shadow take the batch or leave
     // it) and a pine is a hundred triangles, so the forest's batches are kept to a few hundred pines.
@@ -1264,6 +1291,7 @@ export class PropsView {
       this.makeInstanced(geo, mat, cell, PropsView.standard, {
         color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.37 + rng.range(-0.04, 0.03), rng.range(0.3, 0.5), rng.range(0.4, 0.52)), 0.3),
         chunked: true,
+        depth,
       });
     }
   }
@@ -1908,10 +1936,7 @@ export class PropsView {
           else c.setHex(it.color);
           mesh.setColorAt(k, c);
         });
-        extra.forEach((e, k) => {
-          mesh.setMatrixAt(cell.length + k, e.m);
-          mesh.setColorAt(cell.length + k, e.c);
-        });
+        this.hostPlanters(mesh, cell.length, extra);
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         mesh.computeBoundingSphere();
@@ -1926,6 +1951,9 @@ export class PropsView {
     }
   }
 
+  /** The batches that draw planter shrubs, after their own instances, and where the camera stood when they were last picked. */
+  private readonly planterHosts: Array<{ mesh: THREE.InstancedMesh; own: number; shrubs: ReadonlyArray<{ m: THREE.Matrix4; c: THREE.Color }> }> = [];
+  private readonly plantersAt = { x: Infinity, z: Infinity, zoom: 0 };
   /** The shrubs of the street planters by the cell batch that draws them, and which kind of batch it is (assignPlanters). */
   private readonly planterBush = new Map<string, PlanterSpot[]>();
   private readonly planterDress = new Map<string, PlanterSpot[]>();

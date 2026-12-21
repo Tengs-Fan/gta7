@@ -1,37 +1,41 @@
 // Las Lomas County's fields (world/country/farms.ts) at field scale, priced by what the camera sees:
-// - every field's ground is a slab just over the grass with its crop's row texture (render/textures/ground.ts), turned
-//   along its rows; wheat's ripples in the wind;
-// - corn and sunflowers are one block each beyond the ring round the camera: an opaque top textured as the crop seen
-//   from above and sides of stalks with a ragged top, front faces only, so from inside a field only the plants show
-//   (on the software tier, which has no plants, both faces: from inside a field the corn stands round you);
-// - within the ring (quality.ts CROP_RING: smaller on Medium and Low, none in software or from RING_TOP up), the plants, from
-//   fixed pools: Hollister Farm's corn (its ten-stalk cards, swaying on the props' wind), wheat tufts and sunflowers,
-//   whose heads turn with the sun. The pools are refilled when the camera crosses into another FIELD_CELL cell, each
-//   plant at its own spot of its field's lattice (hashed, so nothing swims between refills), the ring centred on the
-//   cell; across the ring's edge the plants and the blocks dither into each other;
-// - the crop circle (world/country/oddities.ts) is mown into one wheat field: its tufts are left out where it is flat, and
-//   a decal of flattened straw, swirled, lies over the field's slab there.
+// - each field is drawn in its state (fieldLooks.ts: the tall crops and Halfmoon's wheat as they are, the other wheat
+//   ripe, green or in stubble with its straw baled, the furrows ploughed, harrowed or fallow), so the farmland is a
+//   patchwork;
+// - every field's ground is a slab just over the grass, and over a standing crop its canopy at the crop's height: one
+//   mesh for every field, its layer of an array texture (the rows, the tramlines every 24 m, the stubble's passes) and
+//   what it does (its ring, its sway in the wind) per vertex, the canopies first so the ground under them is never shaded;
+//   the ripe and the green wheat's canopy ripples, bands of sheen rolling downwind across it;
+// - round a standing crop a wall of its stalks from the ground to a ragged top, and round the crop circle the wheat left
+//   standing, one alpha-tested mesh; the stubble's small bales one more;
+// - within the ring round the camera (quality.ts CROP_RING: smaller on Medium and Low, none in software or from RING_TOP
+//   up), the plants, from fixed pools: Hollister Farm's corn (its ten-stalk cards, swaying on the props' wind), wheat tufts
+//   (short and green in the green wheat) and sunflowers, whose heads turn with the sun. The pools are refilled when the
+//   camera crosses into another FIELD_CELL cell, each plant at its own spot of its field's lattice (hashed, so nothing
+//   swims between refills; none in the tramlines), the pool holding the ring round any point of the cell; the ring the
+//   plants are drawn in, and the canopies and walls are not, is round the camera itself, so it moves with it and does
+//   not jump at a refill, and across its edge the plants and the canopy dither into each other at the crop's height;
+// - the crop circle (world/country/oddities.ts) is mown into Halfmoon's wheat: its plants are left out and its canopy
+//   cut where it is flat, the wheat round it stands in walls, and a decal of flattened straw, swirled, lies on the ground.
 
 import * as THREE from 'three';
 import { hashInts } from '../../world/layout';
-import type { Crop, Field } from '../../world/country/farms';
+import { TALL_CROPS, type Crop, type Field } from '../../world/country/farms';
 import { isMown, type CropCircle } from '../../world/country/oddities';
 import { CORN_H, CORN_LEN, cornGeometry, cornTexture } from '../attractionModels';
 import { GeoBuilder } from '../geo';
 import { fadeNearCamera, type WindUniforms } from '../props';
-import { CROP_RING, type CropRing } from '../quality';
+import { CROP_RING, type CropRing, type QualityTier } from '../quality';
 import { canvas, toTexture } from '../textures/misc';
-import { CROP_TILE, cropTexture, type CropTex } from '../textures/ground';
+import { fieldGroundTexture, fieldState, fieldWallTexture, FIELD_TILE_U, FIELD_TILE_V, floorLayer, groundLayer, standing, TRAMLINE, wallLayer, type FieldState, type GroundLayer, type WallLayer } from './fieldLooks';
 import type { CountryView } from './index';
 
 /** The pools are refilled when the camera crosses into another cell of this side (m). */
-export const FIELD_CELL = 16;
-/** Width (m) of the band at the ring's edge where plants and blocks dither into each other. */
+export const FIELD_CELL = 8;
+/** Width (m) of the band at the ring's edge where plants and canopies dither into each other. */
 const RING_FADE = 6;
-/** Above this height (m) the camera looks down on the fields from too high for plants seen side on: blocks alone. */
+/** Above this height (m) the camera looks down on the fields from too high for plants seen side on: canopies alone. */
 const RING_TOP = 30;
-/** The blocks' tops (m): a little under the plants' own, which reach past it. */
-const BLOCK_H: Partial<Record<Crop, number>> = { corn: 2.45, sunflower: 1.9 };
 /** Each crop's lattice: metres between plants along a row and between rows. */
 const LATTICE: Partial<Record<Crop, { along: number; across: number }>> = {
   corn: { along: CORN_LEN, across: 1 },
@@ -44,7 +48,29 @@ const WHEAT_H = 0.95;
 const SUN_HEAD_Y = 1.75;
 const SUN_HEAD_R = 0.3;
 const SLAB_Y = 0.02;
-const SLAB_TEX: Readonly<Record<Crop, CropTex>> = { corn: 'soil', sunflower: 'soil', wheat: 'wheat', furrow: 'furrow', lettuce: 'lettuce' };
+/**
+ * A standing crop's canopy: its height (m: a little under its plants' own tops, which reach past it, where their ears
+ * or tassels and leaves are thick), its top's layer, the wall's, how far the wall's ragged top stands over the canopy,
+ * and how much of the wind's sheen it takes. The green wheat's plants are drawn GREEN_WHEAT of the ripe's height.
+ */
+const CANOPY: Partial<Record<FieldState, { y: number; top: GroundLayer; wall: WallLayer; lift: number; sway: number }>> = {
+  corn: { y: 2.45, top: 'corn-top', wall: 'corn', lift: 0.3, sway: 0 },
+  sunflower: { y: 1.9, top: 'sunflower-top', wall: 'sunflower', lift: 0.3, sway: 0 },
+  ripe: { y: 0.78, top: 'ripe-top', wall: 'wheat', lift: 0.2, sway: 1 },
+  green: { y: 0.42, top: 'green-top', wall: 'wheat', lift: 0.1, sway: 0.7 },
+};
+const GREEN_WHEAT = 0.5;
+/** The tint of the green wheat's plants and walls over the ripe straw they share. */
+const GREEN_TINT = new THREE.Color(0.5, 0.86, 0.36);
+/** A small square bale of straw left on the stubble (m): its length, width and height. */
+const BALE = { len: 0.92, w: 0.46, h: 0.36 } as const;
+/** The bales lie down the middle of every other 6 m pass of the combine, one every BALE_EVERY m or so along it. */
+const BALE_EVERY = 14;
+
+/** Where the pool of a ring of `ring` m must reach from its cell's middle to hold the ring round any point of the cell. */
+export function poolRadius(ring: number): number {
+  return ring > 0 ? ring + FIELD_CELL * Math.SQRT1_2 : 0;
+}
 
 /** The row frame of a field: u along its rows, v across them. */
 function frame(f: Field): { ux: number; uz: number; vx: number; vz: number } {
@@ -65,23 +91,101 @@ float cropRing( vec2 p, vec4 ring ) {
   return clamp( ( distance( p, ring.xy ) - ( ring.z - ring.w ) ) / ring.w, 0.0, 1.0 );
 }`;
 
-/** A block's material: drawn only outside the ring (the plants are inside it), dithered over the ring's edge. */
-function outsideRing(mat: THREE.Material, ring: { value: THREE.Vector4 }, key: string): void {
+/**
+ * The wheat's ripple: bright and dark bands rolling downwind across the field with the wind's strength. FIELD_DETAIL
+ * (High) adds gusts, patches of the noise drifting downwind that lighten the ears they pass over, as a gust lays the
+ * stalks over and shows their paler sides.
+ */
+const RIPPLE_GLSL = /* glsl */ `
+float cropWave( vec2 p ) {
+  float along = dot( p, uWindDir );
+  return sin( along * 0.21 - uWindTime * 1.7 ) * 0.6 + sin( along * 0.47 + dot( p, vec2( - uWindDir.y, uWindDir.x ) ) * 0.13 - uWindTime * 2.6 ) * 0.4;
+}`;
+
+/**
+ * The fields' ground and canopies (FieldsView.buildGround), on top of a MeshStandardMaterial: each fragment takes its
+ * layer of the array, a canopy keeps out of the ring round the camera (its plants are there) and out of the crop circle,
+ * and sways; a canopy's normal as the headlights see it (nonPerturbedNormal, which lights nothing else here) faces the
+ * camera, as the stalks at the canopy's top would, so a canopy over the lamps' height still takes their light.
+ */
+function fieldGround(mat: THREE.MeshStandardMaterial, u: FieldUniforms, wind: WindUniforms): void {
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uCropRing = ring;
+    Object.assign(shader.uniforms, wind, u);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vCropXZ;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvCropXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 aField;\nattribute vec2 aFieldUv;\nvarying vec4 vField;\nvarying vec2 vFieldUv;\nvarying vec2 vFieldXZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvFieldXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;\nvField = aField;\nvFieldUv = aFieldUv;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vCropXZ;\nuniform vec4 uCropRing;\n${BAYER_GLSL}\n${RING_GLSL}`)
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif ( cropRing( vCropXZ, uCropRing ) < cropBayer4( gl_FragCoord.xy ) ) discard;');
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec4 vField;
+varying vec2 vFieldUv;
+varying vec2 vFieldXZ;
+uniform highp sampler2DArray uFieldTex;
+uniform sampler2D uCircleTex;
+uniform vec4 uCircleBox;
+uniform vec4 uTallRing;
+uniform vec4 uWheatRing;
+uniform float uWindTime;
+uniform float uWindAmp;
+uniform vec2 uWindDir;
+#ifdef FIELD_DETAIL
+uniform sampler2D uGroundNoise;
+#endif
+${BAYER_GLSL}
+${RING_GLSL}
+${RIPPLE_GLSL}`,
+      )
+      .replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+if ( vField.y > 0.5 && cropRing( vFieldXZ, vField.y > 1.5 ? uWheatRing : uTallRing ) < cropBayer4( gl_FragCoord.xy ) ) discard;
+if ( vField.w > 1.5 ) {
+  vec2 cuv = ( vFieldXZ - uCircleBox.xy ) * uCircleBox.z;
+  if ( all( greaterThan( cuv, vec2( 0.0 ) ) ) && all( lessThan( cuv, vec2( 1.0 ) ) ) && texture2D( uCircleTex, cuv ).a > 0.5 ) discard;
+}`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `diffuseColor *= texture( uFieldTex, vec3( vFieldUv, floor( vField.x + 0.5 ) ) );
+if ( vField.z > 0.0 ) {
+  float wave = cropWave( vFieldXZ );
+  float k = 0.05 + 0.9 * uWindAmp;
+#ifdef FIELD_DETAIL
+  // Gusts: the noise drifting downwind at the wind's pace, a patch of it laying the ears over and lightening them.
+  vec2 drift = vFieldXZ * 0.018 - uWindDir * uWindTime * 0.09;
+  float gust = smoothstep( 0.45, 0.8, texture2D( uGroundNoise, drift ).r * 0.65 + texture2D( uGroundNoise, drift * 2.3 + 0.37 ).r * 0.35 );
+  diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.22, 1.18, 1.08 ) + vec3( 0.03, 0.028, 0.015 ), gust * vField.z * ( 0.25 + 0.75 * uWindAmp ) );
+#endif
+  diffuseColor.rgb *= 1.0 + wave * k * vField.z;
+}`,
+      )
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif ( vField.w > 0.5 ) nonPerturbedNormal = normalize( mix( nonPerturbedNormal, vec3( 0.0, 0.0, 1.0 ), 0.8 ) );');
   };
-  mat.customProgramCacheKey = () => key;
+  mat.customProgramCacheKey = () => 'gta7-field-ground';
+}
+
+/**
+ * The walls of stalks and the bales' straw (FieldsView.buildWalls): each fragment its layer, alpha-tested; a wall keeps
+ * out of its ring as its canopy does.
+ */
+function fieldWalls(mat: THREE.MeshStandardMaterial, u: FieldUniforms): void {
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aField;\nattribute vec2 aFieldUv;\nvarying vec4 vField;\nvarying vec2 vFieldUv;\nvarying vec2 vFieldXZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvFieldXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;\nvField = aField;\nvFieldUv = aFieldUv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec4 vField;\nvarying vec2 vFieldUv;\nvarying vec2 vFieldXZ;\nuniform highp sampler2DArray uWallTex;\nuniform vec4 uTallRing;\nuniform vec4 uWheatRing;\n${BAYER_GLSL}\n${RING_GLSL}`)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif ( vField.y > 0.5 && cropRing( vFieldXZ, vField.y > 1.5 ? uWheatRing : uTallRing ) < cropBayer4( gl_FragCoord.xy ) ) discard;')
+      .replace('#include <map_fragment>', 'diffuseColor *= texture( uWallTex, vec3( vFieldUv, floor( vField.x + 0.5 ) ) );');
+  };
+  mat.customProgramCacheKey = () => 'gta7-field-walls';
 }
 
 /**
  * A plant pool's material on top of the foliage's near-camera dissolve (props.ts fadeNearCamera, which gives the world
- * position vFadeWorld): drawn only inside its ring, the blocks' dither turned round. `vertex` patches the vertex shader
+ * position vFadeWorld): drawn only inside its ring, the canopies' dither turned round. `vertex` patches the vertex shader
  * further (wheat's ripple, a sunflower's turn to the sun).
  */
 function insideRing(mat: THREE.Material, ring: { value: THREE.Vector4 }, key: string, wind?: WindUniforms, vertex?: (s: THREE.WebGLProgramParametersWithUniforms) => void): void {
@@ -98,94 +202,62 @@ function insideRing(mat: THREE.Material, ring: { value: THREE.Vector4 }, key: st
   mat.customProgramCacheKey = () => key;
 }
 
-/** A row of plants seen side on: the corn's card drawn over and over, or sunflowers' stalks and heads, ragged at the top. */
-function wallTexture(crop: Crop): THREE.Texture {
-  const W = 512;
-  const H = 256;
-  const [c, ctx] = canvas(W, H);
-  ctx.clearRect(0, 0, W, H);
-  if (crop === 'corn') {
-    const card = cornTexture().image as HTMLCanvasElement;
-    for (let k = 0; k < 26; k++) {
-      const x = (k / 26) * W + ((k * 37) % 11) - 30;
-      const h = H * (0.9 + ((k * 53) % 9) * 0.012);
-      // The card's plant fills its height; drawn twice side by side so the wall wraps (it repeats along u).
-      for (const dx of [0, -W, W]) ctx.drawImage(card, x + dx, H - h, 60, h);
-    }
-  } else {
-    for (let k = 0; k < 18; k++) {
-      const x = (k + 0.5) * (W / 18);
-      const top = H * (0.08 + ((k * 29) % 7) * 0.01);
-      ctx.fillStyle = '#4f7a2c';
-      ctx.fillRect(x - 3, top, 6, H - top);
-      for (let l = 0; l < 4; l++) {
-        ctx.fillStyle = l % 2 ? '#5d8c34' : '#47722a';
-        ctx.beginPath();
-        ctx.ellipse(x + (l % 2 ? 12 : -12), top + 60 + l * 40, 16, 8, l % 2 ? 0.5 : -0.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = '#f2c230';
-      ctx.beginPath();
-      ctx.arc(x, top + 12, 13, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#5a3a1a';
-      ctx.beginPath();
-      ctx.arc(x, top + 12, 6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // The field's depth behind the first row: leaves down to the ground.
-    ctx.fillStyle = 'rgba(52,84,30,0.95)';
-    ctx.fillRect(0, H * 0.45, W, H * 0.55);
-  }
-  const t = toTexture(c);
-  t.wrapT = THREE.ClampToEdgeWrapping;
-  return t;
+/** The fields' shared uniforms: their textures, the crop circle's box, the rings round the camera. */
+interface FieldUniforms {
+  uFieldTex: { value: THREE.Texture };
+  uWallTex: { value: THREE.Texture };
+  uCircleTex: { value: THREE.Texture | null };
+  uCircleBox: { value: THREE.Vector4 };
+  uTallRing: { value: THREE.Vector4 };
+  uWheatRing: { value: THREE.Vector4 };
+  uGroundNoise: { value: THREE.Texture };
 }
 
-/** A field of tall crops seen from above: corn's leaves and tassels, or sunflowers' heads among their leaves. */
-function topTexture(crop: Crop): THREE.Texture {
-  const S = 256;
-  const [c, ctx] = canvas(S, S);
-  ctx.fillStyle = crop === 'corn' ? '#4b6b2a' : '#3f6626';
-  ctx.fillRect(0, 0, S, S);
-  // The rows, a metre apart across the tile (as the soil's, ground.ts CROP_TILE), darker between the plants.
-  for (let k = 0; k < CROP_TILE; k++) {
-    ctx.fillStyle = 'rgba(28,40,14,0.55)';
-    ctx.fillRect(0, k * (S / CROP_TILE) + 2, S, 10);
+/** Vertices with the fields' attributes: a position, a normal, the layer's uv and aField (layer, ring, sway, flags). */
+class FieldBuilder {
+  readonly pos: number[] = [];
+  readonly nrm: number[] = [];
+  readonly uv: number[] = [];
+  readonly field: number[] = [];
+  readonly col: number[] = [];
+
+  /** The same quad seen from its other side: its corners turned round, its normal reversed. */
+  back(p: ReadonlyArray<readonly [number, number, number]>, n: readonly [number, number, number], uv: ReadonlyArray<readonly [number, number]>, field: readonly [number, number, number, number], tint: THREE.Color = WHITE): void {
+    const turn = <T>(a: ReadonlyArray<T>) => [a[0]!, a[3]!, a[2]!, a[1]!];
+    this.quad(turn(p), [-n[0], -n[1], -n[2]], turn(uv), field, tint);
   }
-  for (let k = 0; k < 900; k++) {
-    const x = (hashInts(k, 1) % 1024) / 4;
-    const y = (hashInts(k, 2) % 1024) / 4;
-    const a = ((hashInts(k, 3) % 628) / 100);
-    const g = 90 + (hashInts(k, 4) % 70);
-    ctx.strokeStyle = `rgb(${Math.round(g * 0.6)},${g},${Math.round(g * 0.32)})`;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.cos(a) * 9, y + Math.sin(a) * 9);
-    ctx.stroke();
-  }
-  for (let k = 0; k < (crop === 'corn' ? 160 : 70); k++) {
-    const x = (hashInts(k, 5) % 1024) / 4;
-    const y = (hashInts(k, 6) % 1024) / 4;
-    if (crop === 'corn') {
-      ctx.fillStyle = 'rgba(216,183,90,0.85)';
-      ctx.fillRect(x, y, 3, 3);
-    } else {
-      ctx.fillStyle = '#efbf2c';
-      ctx.beginPath();
-      ctx.arc(x, y, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#5a3a1a';
-      ctx.beginPath();
-      ctx.arc(x, y, 3, 0, Math.PI * 2);
-      ctx.fill();
+
+  /** A quad a, b, c, d (counter-clockwise seen from the side it faces), its normal n, uvs per corner. */
+  quad(p: ReadonlyArray<readonly [number, number, number]>, n: readonly [number, number, number], uv: ReadonlyArray<readonly [number, number]>, field: readonly [number, number, number, number], tint: THREE.Color = WHITE): void {
+    for (const i of [0, 1, 2, 0, 2, 3]) {
+      this.pos.push(...p[i]!);
+      this.nrm.push(...n);
+      this.uv.push(...uv[i]!);
+      this.field.push(...field);
+      this.col.push(tint.r, tint.g, tint.b);
     }
   }
-  return toTexture(c);
+
+  build(colors: boolean): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
+    g.setAttribute('aFieldUv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('aField', new THREE.Float32BufferAttribute(this.field, 4));
+    if (colors) g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    return g;
+  }
 }
 
-/** A wheat tuft's card: a dozen stems with their heads and awns, on a transparent ground. */
+const WHITE = new THREE.Color(1, 1, 1);
+/** aField.y: the ring a piece keeps out of. */
+const RING_NONE = 0;
+const RING_TALL = 1;
+const RING_WHEAT = 2;
+/** aField.w: the ground (0), a canopy (1), a canopy the crop circle is cut out of (2). */
+const FLAG_CANOPY = 1;
+const FLAG_CIRCLE = 2;
+
 function wheatTexture(): THREE.Texture {
   const [c, ctx] = canvas(128, 128);
   ctx.clearRect(0, 0, 128, 128);
@@ -268,7 +340,7 @@ function mergeAll(parts: THREE.BufferGeometry[], name: string): THREE.BufferGeom
   return g;
 }
 
-/** A plant of a pool: where it stands, how far from the ring's centre, its turn, height and size, and its tint. */
+/** A plant of a pool: where it stands, how far from the ring's centre, its turn, height and size, its tint, and whether it is green wheat. */
 export interface Plant {
   x: number;
   z: number;
@@ -277,18 +349,30 @@ export interface Plant {
   h: number;
   s: number;
   tint: number;
+  green: boolean;
+}
+
+/** Whether the point `v` m across a field's rows lies on one of its tramlines' wheel tracks, where nothing grows. */
+export function inTramline(v: number): boolean {
+  const t = ((v % FIELD_TILE_V) + FIELD_TILE_V) % FIELD_TILE_V;
+  return Math.abs(Math.abs(t - TRAMLINE.at) - TRAMLINE.track) < TRAMLINE.width / 2 + 0.05;
 }
 
 /**
  * Every plant of `crop` within `radius` of (ox, oz), each at its own spot of its field's lattice (the field's index in
- * `fields` seeds the hash), however many: FieldsView.fill keeps the nearest its pool holds. None stands where `mown` is flat.
+ * `fields` seeds the hash), however many: FieldsView.fill keeps the nearest its pool holds. None stands where `mown` is
+ * flat, nor in a field whose state (`states`, by index; all standing if none given) has nothing standing, nor in the
+ * wheat's tramlines; a green wheat field's plants are `green`.
  */
-export function cropPlants(fields: readonly Field[], crop: Crop, radius: number, ox: number, oz: number, mown?: CropCircle): Plant[] {
+export function cropPlants(fields: readonly Field[], crop: Crop, radius: number, ox: number, oz: number, mown?: CropCircle, states?: readonly FieldState[]): Plant[] {
   const out: Plant[] = [];
   const lat = LATTICE[crop]!;
   fields.forEach((f, k) => {
     const r = f.rect;
     if (f.crop !== crop || radius <= 0 || ox + radius < r.minX || ox - radius > r.maxX || oz + radius < r.minZ || oz - radius > r.maxZ) return;
+    const state = states?.[k];
+    if (state && !standing(state)) return;
+    const green = state === 'green';
     const { ux, uz, vx, vz } = frame(f);
     const uc = ox * ux + oz * uz;
     const vc = ox * vx + oz * vz;
@@ -303,6 +387,7 @@ export function cropPlants(fields: readonly Field[], crop: Crop, radius: number,
         const jv = (((h >>> 8) & 0xff) / 255 - 0.5) * lat.across * (crop === 'corn' ? 0.3 : 0.5);
         const u = (i + shift + 0.5) * lat.along + ju;
         const vv = v + jv;
+        if (crop === 'wheat' && inTramline(vv)) continue;
         const x = u * ux + vv * vx;
         const z = u * uz + vv * vz;
         if (x < r.minX + 0.4 || x > r.maxX - 0.4 || z < r.minZ + 0.4 || z > r.maxZ - 0.4) continue;
@@ -310,37 +395,62 @@ export function cropPlants(fields: readonly Field[], crop: Crop, radius: number,
         const d = Math.hypot(x - ox, z - oz);
         if (d > radius) continue;
         const yaw = crop === 'corn' ? f.rowAngle - Math.PI / 2 + (((h >>> 16) & 0xff) / 255 - 0.5) * 0.12 : (((h >>> 16) & 0xff) / 255) * Math.PI * 2;
-        out.push({ x, z, d, yaw, h: 0.92 + (((h >>> 24) & 0xff) / 255) * 0.14, s: 0.9 + ((h % 97) / 97) * 0.2, tint: (h >>> 4) & 0xff });
+        out.push({ x, z, d, yaw, h: 0.92 + (((h >>> 24) & 0xff) / 255) * 0.14, s: 0.9 + ((h % 97) / 97) * 0.2, tint: (h >>> 4) & 0xff, green });
       }
     }
   });
   return out;
 }
 
-/** One pool of plants: an instanced mesh of `capacity`, refilled from the fields of its crop within its ring. */
+/** Where the small bales lie on a field of stubble: down the middle of every other pass, about BALE_EVERY m apart, each a little askew. */
+export function fieldBales(f: Field, k: number): Array<{ x: number; z: number; yaw: number }> {
+  const { ux, uz, vx, vz } = frame(f);
+  const r = f.rect;
+  const corners = [[r.minX, r.minZ], [r.maxX, r.minZ], [r.minX, r.maxZ], [r.maxX, r.maxZ]] as const;
+  const us = corners.map(([x, z]) => x * ux + z * uz);
+  const vs = corners.map(([x, z]) => x * vx + z * vz);
+  const out: Array<{ x: number; z: number; yaw: number }> = [];
+  for (let p = Math.ceil(Math.min(...vs) / 12); p * 12 < Math.max(...vs); p++) {
+    const v = p * 12 + 3;
+    for (let u = Math.min(...us) + 4 + (hashInts(k, p, 3) % 700) / 100; u < Math.max(...us) - 3; u += BALE_EVERY * (0.7 + (hashInts(k, p, Math.round(u)) % 600) / 1000)) {
+      const h = hashInts(k, p, Math.round(u * 10), 5);
+      const vv = v + ((h & 0xff) / 255 - 0.5) * 1.4;
+      const x = u * ux + vv * vx;
+      const z = u * uz + vv * vz;
+      if (x < r.minX + 2 || x > r.maxX - 2 || z < r.minZ + 2 || z > r.maxZ - 2) continue;
+      out.push({ x, z, yaw: f.rowAngle + (((h >>> 8) & 0xff) / 255 - 0.5) * 0.5 });
+    }
+  }
+  return out;
+}
+
+/** One pool of plants: an instanced mesh of `capacity`, refilled from the fields of its crop within its pool's reach. */
 interface Pool {
   crop: Crop;
   mesh: THREE.InstancedMesh;
+  /** The ring (round the camera) it is drawn in. */
   ring: { value: THREE.Vector4 };
 }
 
 export class FieldsView {
-  /** The slabs' materials: the ground the headlights light (the renderer's lightGround), as they are neither wet nor detailed. */
+  /** The ground's materials: the ground the headlights light (the renderer's lightGround), as it is neither wet nor detailed. */
   readonly ground: THREE.MeshStandardMaterial[] = [];
-  /** The plants' materials, which the headlights light as they do the slabs, in the same shading (the renderer's lightGround). */
+  /** The plants' materials, the walls' and the bales', which the headlights light as they do the ground, in the same shading (the renderer's lightGround). */
   readonly crops: THREE.MeshStandardMaterial[] = [];
+  /** Each field's state, by its index in the farms' fields and then the valley's. */
+  readonly states: readonly FieldState[];
   private readonly fields: readonly Field[];
   private readonly circle: CropCircle;
   private readonly pools: Pool[] = [];
-  /** The box round every field, grown by the largest ring: no refill when the camera is far outside it. */
+  /** The box round every field, grown by the largest pool: no refill when the camera is far outside it. */
   private readonly near: { minX: number; minZ: number; maxX: number; maxZ: number };
   private ring: CropRing = CROP_RING.high;
   private cellX = NaN;
   private cellZ = NaN;
   private high = false;
-  /** The ring the blocks keep out of (x, z, radius, fade), shared by every block and the corn and sunflower pools. */
-  private readonly tallRing = { value: new THREE.Vector4(0, 0, 0, RING_FADE) };
-  private readonly wheatRing = { value: new THREE.Vector4(0, 0, 0, RING_FADE) };
+  private far = true;
+  private readonly u: FieldUniforms;
+  private readonly groundMat: THREE.MeshStandardMaterial;
   /** The sun's bearing (rad, as a heading: 0 towards +z) the sunflowers face. */
   private readonly sunYaw = { value: 0 };
   private readonly m = new THREE.Matrix4();
@@ -349,64 +459,159 @@ export class FieldsView {
   private readonly s = new THREE.Vector3();
   private readonly c = new THREE.Color();
   private readonly up = new THREE.Vector3(0, 1, 0);
+  private circleTex: { value: THREE.Texture | null };
+  private circleBox: { value: THREE.Vector4 };
 
   constructor(view: CountryView, wind: WindUniforms) {
     const country = view.world.layout.country;
     this.fields = [...country.farms.fields, ...country.valley.fields];
-    this.circle = view.world.layout.country.oddities.cropCircle;
-    const pad = Math.max(...Object.values(CROP_RING).map((r) => r.ring)) + FIELD_CELL;
+    this.circle = country.oddities.cropCircle;
+    // Halfmoon's wheat (the first, the farms') stands: the combine's circuit and the crop circle are in it.
+    const halfmoon = country.farms.fields.findIndex((f) => f.crop === 'wheat');
+    this.states = this.fields.map((f, k) => fieldState(f, k === halfmoon));
+    const pad = poolRadius(Math.max(...Object.values(CROP_RING).map((r) => r.ring))) + FIELD_CELL;
     this.near = {
       minX: Math.min(...this.fields.map((f) => f.rect.minX)) - pad,
       minZ: Math.min(...this.fields.map((f) => f.rect.minZ)) - pad,
       maxX: Math.max(...this.fields.map((f) => f.rect.maxX)) + pad,
       maxZ: Math.max(...this.fields.map((f) => f.rect.maxZ)) + pad,
     };
-    this.buildSlabs(view, wind);
+    this.u = {
+      uFieldTex: { value: fieldGroundTexture() },
+      uWallTex: { value: fieldWallTexture(cornTexture().image as HTMLCanvasElement) },
+      uCircleTex: { value: null },
+      uCircleBox: { value: new THREE.Vector4() },
+      uTallRing: { value: new THREE.Vector4(0, 0, 0, RING_FADE) },
+      uWheatRing: { value: new THREE.Vector4(0, 0, 0, RING_FADE) },
+      uGroundNoise: view.city.ground.uniforms.uGroundNoise,
+    };
+    this.circleTex = this.u.uCircleTex;
+    this.circleBox = this.u.uCircleBox;
     this.buildCircle(view);
-    this.buildBlocks(view);
+    this.groundMat = this.buildGround(view, wind);
+    this.buildWalls(view);
+    this.buildBales(view);
     this.buildPools(view, wind);
   }
 
-  /** Every field's ground, one mesh per texture, the rows turned along the field's. */
-  private buildSlabs(view: CountryView, wind: WindUniforms): void {
-    const by = new Map<CropTex, GeoBuilder>();
-    for (const f of this.fields) {
-      const kind = SLAB_TEX[f.crop];
-      let g = by.get(kind);
-      if (!g) by.set(kind, (g = new GeoBuilder(false)));
+  /**
+   * Every field's ground and every standing crop's canopy, one mesh: per field a quad of its floor's layer just over the
+   * grass and, if it stands, a quad of its top's layer at its height that keeps out of its ring (and, over Halfmoon's
+   * wheat, out of the crop circle), its rows along the field's. The canopies come first, so the ground under them is hidden
+   * before it is shaded. Seen from inside too on the software tier, which has no plants.
+   */
+  private buildGround(view: CountryView, wind: WindUniforms): THREE.MeshStandardMaterial {
+    const canopies = new FieldBuilder();
+    const floors = new FieldBuilder();
+    this.fields.forEach((f, k) => {
+      const state = this.states[k]!;
       const { ux, uz, vx, vz } = frame(f);
       const r = f.rect;
-      const uv = (x: number, z: number) => [(x * ux + z * uz) / CROP_TILE, (x * vx + z * vz) / CROP_TILE];
-      g.quad(r.minX, SLAB_Y, r.maxZ, r.maxX, SLAB_Y, r.maxZ, r.maxX, SLAB_Y, r.minZ, r.minX, SLAB_Y, r.minZ, [...uv(r.minX, r.maxZ), ...uv(r.maxX, r.maxZ), ...uv(r.maxX, r.minZ), ...uv(r.minX, r.minZ)]);
-    }
-    for (const [kind, g] of by) {
-      const mat = new THREE.MeshStandardMaterial({ map: cropTexture(kind), roughness: kind === 'lettuce' ? 0.8 : 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-      mat.name = `field-${kind}`;
-      this.ground.push(mat);
-      // Wheat ripples: brighter and darker bands rolling downwind across the field, with the wind's strength.
-      if (kind === 'wheat') {
-        mat.onBeforeCompile = (shader) => {
-          Object.assign(shader.uniforms, wind);
-          shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nvarying vec2 vWheatXZ;')
-            .replace('#include <project_vertex>', '#include <project_vertex>\nvWheatXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
-          shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', '#include <common>\nvarying vec2 vWheatXZ;\nuniform float uWindTime;\nuniform float uWindAmp;\nuniform vec2 uWindDir;')
-            .replace(
-              '#include <map_fragment>',
-              `#include <map_fragment>
-{
-  float along = dot( vWheatXZ, uWindDir );
-  float wave = sin( along * 0.21 - uWindTime * 1.7 ) * 0.6 + sin( along * 0.47 + dot( vWheatXZ, vec2( -uWindDir.y, uWindDir.x ) ) * 0.13 - uWindTime * 2.6 ) * 0.4;
-  diffuseColor.rgb *= 1.0 + wave * ( 0.05 + 0.9 * uWindAmp );
-}`,
-            );
-        };
-        mat.customProgramCacheKey = () => 'gta7-wheat-field';
-      }
-      view.add(g.build(), mat, { name: `field-${kind}`, split: false });
-    }
+      const uv = (x: number, z: number): [number, number] => [(x * ux + z * uz) / FIELD_TILE_U, (x * vx + z * vz) / FIELD_TILE_V];
+      const quad = (b: FieldBuilder, y: number, field: [number, number, number, number], under = false) => {
+        const pts: Array<[number, number, number]> = [[r.minX, y, r.maxZ], [r.maxX, y, r.maxZ], [r.maxX, y, r.minZ], [r.minX, y, r.minZ]];
+        b.quad(pts, [0, 1, 0], pts.map(([x, , z]) => uv(x, z)), field);
+        if (under) b.back(pts, [0, 1, 0], pts.map(([x, , z]) => uv(x, z)), field);
+      };
+      const top = CANOPY[state];
+      // The corn and the sunflowers stand over the camera on foot: their canopy has an underside too, or past the ring
+      // the field is open to the sky.
+      if (top) quad(canopies, top.y, [groundLayer(top.top), f.crop === 'wheat' ? RING_WHEAT : RING_TALL, top.sway, this.circle.field === k ? FLAG_CIRCLE : FLAG_CANOPY], TALL_CROPS.has(f.crop));
+      quad(floors, SLAB_Y, [groundLayer(floorLayer(state)), RING_NONE, 0, 0]);
+    });
+    const geo = mergeBuilt([canopies.build(false), floors.build(false)]);
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: view.software ? THREE.DoubleSide : THREE.FrontSide });
+    mat.name = 'field-ground';
+    fieldGround(mat, this.u, wind);
+    this.ground.push(mat);
+    view.add(geo, mat, { name: 'field-ground', split: false });
+    return mat;
   }
+
+  /**
+   * The walls of the standing crops' stalks round each field, from the ground to a ragged top over its canopy, facing
+   * out (the corn's and the sunflowers' in too, seen from among them); and round the crop circle the wheat left standing, facing in to the mown ground: wherever a boundary of its
+   * pattern has standing wheat on one side and none on the other. Each keeps out of its ring.
+   */
+  private buildWalls(view: CountryView): void {
+    const b = new FieldBuilder();
+    this.fields.forEach((f, k) => {
+      const state = this.states[k]!;
+      const top = CANOPY[state];
+      if (!top) return;
+      const { minX, minZ, maxX, maxZ } = f.rect;
+      const h = top.y + top.lift;
+      const ring = f.crop === 'wheat' ? RING_WHEAT : RING_TALL;
+      const tint = state === 'green' ? GREEN_TINT : WHITE;
+      // The sides, walked counter-clockwise from above so each faces out; the texture is 4 m along.
+      const corners: Array<[number, number]> = [[minX, maxZ], [maxX, maxZ], [maxX, minZ], [minX, minZ]];
+      let u = 0;
+      for (let s = 0; s < 4; s++) {
+        const [ax, az] = corners[s]!;
+        const [bx, bz] = corners[(s + 1) % 4]!;
+        const len = Math.hypot(bx - ax, bz - az) / 4;
+        wall(b, ax, az, bx, bz, h, u, u + len, [wallLayer(top.wall), ring, 0, 0], tint, TALL_CROPS.has(f.crop));
+        u += len;
+      }
+    });
+    const cc = this.circle;
+    const f = this.fields[cc.field];
+    if (f && CANOPY[this.states[cc.field]!]) {
+      const h = CANOPY.ripe!.y + CANOPY.ripe!.lift;
+      for (const m of cc.mown) {
+        for (const [r, inward] of [[m.r1, true], [m.r0, false]] as const) {
+          if (r <= 0) continue;
+          const n = Math.max(12, Math.ceil((r * Math.PI * 2) / 2.5));
+          for (let i = 0; i < n; i++) {
+            const a0 = (i / n) * Math.PI * 2;
+            const a1 = ((i + 1) / n) * Math.PI * 2;
+            const am = (a0 + a1) / 2;
+            // Standing wheat just outside this edge and mown ground just inside it: a wall facing the mown side.
+            const out = r + (inward ? 0.3 : -0.3);
+            const inn = r + (inward ? -0.3 : 0.3);
+            const sx = m.cx + Math.cos(am) * out;
+            const sz = m.cz + Math.sin(am) * out;
+            const ix = m.cx + Math.cos(am) * inn;
+            const iz = m.cz + Math.sin(am) * inn;
+            if (isMown(cc, sx, sz) || !isMown(cc, ix, iz)) continue;
+            if (sx < f.rect.minX || sx > f.rect.maxX || sz < f.rect.minZ || sz > f.rect.maxZ) continue;
+            const p0 = [m.cx + Math.cos(a0) * r, m.cz + Math.sin(a0) * r] as const;
+            const p1 = [m.cx + Math.cos(a1) * r, m.cz + Math.sin(a1) * r] as const;
+            const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 4;
+            // A wall faces to the right of its way: from a0 to a1 (the angle rising) it faces the circle's middle, the
+            // mown side of its outer edge; turned round, out, the mown side of an inner one.
+            if (inward) wall(b, p0[0], p0[1], p1[0], p1[1], h, i * len, (i + 1) * len, [wallLayer('wheat'), RING_WHEAT, 0, 0], WHITE);
+            else wall(b, p1[0], p1[1], p0[0], p0[1], h, i * len, (i + 1) * len, [wallLayer('wheat'), RING_WHEAT, 0, 0], WHITE);
+          }
+        }
+      }
+    }
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, alphaTest: 0.5, roughness: 0.9, side: view.software ? THREE.DoubleSide : THREE.FrontSide });
+    mat.name = 'field-walls';
+    fieldWalls(mat, this.u);
+    this.crops.push(mat);
+    view.add(b.build(true), mat, { name: 'field-walls', split: false });
+  }
+
+  /** The small bales on every field of stubble (fieldBales): boxes of straw, one mesh casting shadows. */
+  private buildBales(view: CountryView): void {
+    const b = new FieldBuilder();
+    let any = false;
+    this.fields.forEach((f, k) => {
+      if (this.states[k] !== 'stubble') return;
+      for (const q of fieldBales(f, k)) {
+        any = true;
+        bale(b, q.x, q.z, q.yaw, 0.85 + ((hashInts(Math.round(q.x * 10), Math.round(q.z * 10)) & 0xff) / 255) * 0.2);
+      }
+    });
+    if (!any) return;
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+    mat.name = 'field-bales';
+    fieldWalls(mat, this.u);
+    this.crops.push(mat);
+    view.add(b.build(true), mat, { name: 'field-bales', split: false, shadow: true });
+  }
+
 
   /**
    * The crop circle's mown ground: its pattern painted as flattened straw, swirled the way the stalks were laid, on a square
@@ -429,7 +634,7 @@ export class FieldsView {
         ctx.arc(px, pz, m.r0 * scale, 0, Math.PI * 2, true);
       }
     }
-    ctx.fillStyle = '#f5ecc0';
+    ctx.fillStyle = '#c9ae6a';
     ctx.fill();
     // Stalks laid round in a swirl: strokes along each point's tangent about the pattern's centre, light and dark.
     ctx.save();
@@ -453,6 +658,9 @@ export class FieldsView {
     }
     ctx.restore();
     const tex = toTexture(c, true, false);
+    // The canopy over Halfmoon's wheat is cut away where this pattern is (fieldGround's circle).
+    this.circleTex.value = tex;
+    this.circleBox.value.set(cc.cx - side / 2, cc.cz - side / 2, 1 / side, 1);
     const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     mat.name = 'crop-circle';
     this.ground.push(mat);
@@ -460,55 +668,19 @@ export class FieldsView {
     view.add(geo, mat, { name: 'crop-circle', split: false });
   }
 
-  /**
-   * Corn and sunflowers past the ring: per crop one mesh of every field's block, tops and sides, seen from inside too on
-   * the software tier.
-   */
-  private buildBlocks(view: CountryView): void {
-    for (const crop of ['corn', 'sunflower'] as const) {
-      const top = new GeoBuilder(false);
-      const side = new GeoBuilder(false);
-      const h = BLOCK_H[crop]!;
-      for (const f of this.fields) {
-        if (f.crop !== crop) continue;
-        const { minX, minZ, maxX, maxZ } = f.rect;
-        const { ux, uz, vx, vz } = frame(f);
-        const uv = (x: number, z: number) => [(x * ux + z * uz) / CROP_TILE, (x * vx + z * vz) / CROP_TILE];
-        top.quad(minX, h, maxZ, maxX, h, maxZ, maxX, h, minZ, minX, h, minZ, [...uv(minX, maxZ), ...uv(maxX, maxZ), ...uv(maxX, minZ), ...uv(minX, minZ)]);
-        // The sides, walked counter-clockwise from above so each faces out; the wall texture is 4 m wide.
-        const corners: Array<[number, number]> = [[minX, maxZ], [maxX, maxZ], [maxX, minZ], [minX, minZ]];
-        let u = 0;
-        for (let k = 0; k < 4; k++) {
-          const [ax, az] = corners[k]!;
-          const [bx, bz] = corners[(k + 1) % 4]!;
-          const len = Math.hypot(bx - ax, bz - az) / 4;
-          side.quad(ax, 0, az, bx, 0, bz, bx, h + 0.3, bz, ax, h + 0.3, az, [u, 0, u + len, 0, u + len, 1, u, 1]);
-          u += len;
-        }
-      }
-      const faces = view.software ? THREE.DoubleSide : THREE.FrontSide;
-      const topMat = new THREE.MeshStandardMaterial({ map: topTexture(crop), roughness: 0.9, side: faces });
-      outsideRing(topMat, this.tallRing, `gta7-crop-top`);
-      view.add(top.build(), topMat, { name: `crop-top-${crop}`, split: false });
-      const sideMat = new THREE.MeshStandardMaterial({ map: wallTexture(crop), alphaTest: 0.5, roughness: 0.9, side: faces });
-      outsideRing(sideMat, this.tallRing, `gta7-crop-side`);
-      view.add(side.build(), sideMat, { name: `crop-side-${crop}`, split: false });
-    }
-  }
-
   private buildPools(view: CountryView, wind: WindUniforms): void {
     const corn = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: cornTexture(), alphaTest: 0.5, roughness: 0.86 });
     corn.name = 'county-corn';
-    insideRing(corn, this.tallRing, 'gta7-county-corn', wind);
+    insideRing(corn, this.u.uTallRing, 'gta7-county-corn', wind);
     const wheat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: wheatTexture(), alphaTest: 0.5, roughness: 0.9, side: THREE.DoubleSide });
     wheat.name = 'county-wheat';
-    insideRing(wheat, this.wheatRing, 'gta7-county-wheat', wind, (shader) => {
+    insideRing(wheat, this.u.uWheatRing, 'gta7-county-wheat', wind, (shader) => {
       Object.assign(shader.uniforms, wind);
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWindTime;\nuniform float uWindAmp;\nuniform vec2 uWindDir;').replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
 {
-  // The ripple the field's ground shows (buildSlabs), the tops leaning downwind with it.
+  // The ripple the canopy shows (fieldGround), the tops leaning downwind with it.
   vec2 at = ( modelMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xz;
   float along = dot( at, uWindDir );
   float wave = sin( along * 0.21 - uWindTime * 1.7 ) * 0.6 + sin( along * 0.47 + dot( at, vec2( -uWindDir.y, uWindDir.x ) ) * 0.13 - uWindTime * 2.6 ) * 0.4;
@@ -521,7 +693,7 @@ export class FieldsView {
     const sun = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, side: THREE.DoubleSide });
     sun.name = 'county-sunflowers';
     const yaw = this.sunYaw;
-    insideRing(sun, this.tallRing, 'gta7-county-sunflowers', undefined, (shader) => {
+    insideRing(sun, this.u.uTallRing, 'gta7-county-sunflowers', undefined, (shader) => {
       shader.uniforms.uSunYaw = yaw;
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -550,39 +722,50 @@ vec3 sunTurn( vec3 v ) {
       this.pools.push({ crop, mesh, ring });
     };
     const most = CROP_RING.high;
-    make('corn', cornGeometry(), corn, this.tallRing, most.corn, true);
-    make('wheat', wheatGeometry(), wheat, this.wheatRing, most.wheat, false);
-    make('sunflower', sunflowerGeometry(), sun, this.tallRing, most.sunflower, true);
+    make('corn', cornGeometry(), corn, this.u.uTallRing, most.corn, true);
+    make('wheat', wheatGeometry(), wheat, this.u.uWheatRing, most.wheat, false);
+    make('sunflower', sunflowerGeometry(), sun, this.u.uTallRing, most.sunflower, true);
   }
 
-  /** The tier's ring and pools (CROP_RING); software draws the blocks alone. */
-  setTier(ring: CropRing): void {
+  /** The tier's rings and pools (CROP_RING), and on High the canopies' gusts; software draws the canopies alone. */
+  setTier(ring: CropRing, tier: QualityTier | 'software'): void {
     this.ring = ring;
     this.cellX = NaN;
+    const detail = tier === 'high';
+    if ((this.groundMat.defines?.FIELD_DETAIL !== undefined) !== detail) {
+      this.groundMat.defines = detail ? { FIELD_DETAIL: '' } : {};
+      this.groundMat.needsUpdate = true;
+    }
   }
 
   /**
-   * Each frame, with the camera at (x, y, z): the sunflowers to the sun (its direction's x and z), the pools refilled on
-   * a new cell or when the camera rises past RING_TOP or comes back down.
+   * Each frame, with the camera at (x, y, z): the rings round it, the sunflowers to the sun (its direction's x and z),
+   * the pools refilled on a new cell or when the camera rises past RING_TOP or comes back down.
    */
   update(x: number, y: number, z: number, sunX: number, sunZ: number): void {
     this.sunYaw.value = Math.atan2(sunX, sunZ);
     const cx = Math.floor(x / FIELD_CELL);
     const cz = Math.floor(z / FIELD_CELL);
     const high = y > RING_TOP;
-    if (cx === this.cellX && cz === this.cellZ && high === this.high) return;
+    if (cx !== this.cellX || cz !== this.cellZ || high !== this.high) this.refill(x, z, cx, cz, high);
+    this.u.uTallRing.value.set(x, z, this.far ? 0 : this.ring.ring, RING_FADE);
+    this.u.uWheatRing.value.set(x, z, this.far ? 0 : this.ring.wheatRing, RING_FADE);
+  }
+
+  private refill(x: number, z: number, cx: number, cz: number, high: boolean): void {
     this.cellX = cx;
     this.cellZ = cz;
     this.high = high;
     const n = this.near;
-    const far = high || x < n.minX || x > n.maxX || z < n.minZ || z > n.maxZ;
+    this.far = high || x < n.minX || x > n.maxX || z < n.minZ || z > n.maxZ;
+    // Far from every field (the city) with the pools emptied already, there is nothing to refill.
+    if (this.far && this.pools.every((p) => p.mesh.count === 0)) return;
     const ox = (cx + 0.5) * FIELD_CELL;
     const oz = (cz + 0.5) * FIELD_CELL;
-    this.tallRing.value.set(ox, oz, far ? 0 : this.ring.ring, RING_FADE);
-    this.wheatRing.value.set(ox, oz, far ? 0 : this.ring.wheatRing, RING_FADE);
-    // Far from every field (the city) with the pools emptied already, there is nothing to refill.
-    if (far && this.pools.every((p) => p.mesh.count === 0)) return;
-    for (const pool of this.pools) this.fill(pool, far ? 0 : pool.ring.value.z, ox, oz, far ? 0 : this.ring[pool.crop as 'corn' | 'wheat' | 'sunflower']);
+    for (const pool of this.pools) {
+      const ring = pool.crop === 'wheat' ? this.ring.wheatRing : this.ring.ring;
+      this.fill(pool, this.far ? 0 : poolRadius(ring), ox, oz, this.far ? 0 : this.ring[pool.crop as 'corn' | 'wheat' | 'sunflower']);
+    }
   }
 
   /**
@@ -590,17 +773,19 @@ vec3 sunTurn( vec3 v ) {
    * drawn, and only the instances it holds go up to the GPU.
    */
   private fill(pool: Pool, radius: number, ox: number, oz: number, cap: number): void {
-    const out = cropPlants(this.fields, pool.crop, radius, ox, oz, this.circle);
+    const out = cropPlants(this.fields, pool.crop, radius, ox, oz, this.circle, this.states);
     if (out.length > cap) out.sort((a, b) => a.d - b.d).length = cap;
     const mesh = pool.mesh;
     out.forEach((o, n) => {
       this.q.setFromAxisAngle(this.up, o.yaw);
-      this.m.compose(this.p.set(o.x, 0, o.z), this.q, this.s.set(o.s, o.s * o.h, o.s));
+      const tall = o.green ? GREEN_WHEAT : 1;
+      this.m.compose(this.p.set(o.x, 0, o.z), this.q, this.s.set(o.s, o.s * o.h * tall, o.s));
       mesh.setMatrixAt(n, this.m);
       const t = o.tint / 255;
       if (pool.crop === 'corn') this.c.setRGB(0.9 + t * 0.08, 0.93 + t * 0.05, 0.86);
       else if (pool.crop === 'wheat') this.c.setRGB(0.92 + t * 0.12, 0.88 + t * 0.1, 0.8);
       else this.c.setRGB(0.9 + t * 0.1, 0.9 + t * 0.1, 0.9);
+      if (o.green) this.c.multiply(GREEN_TINT);
       mesh.setColorAt(n, this.c);
     });
     mesh.count = out.length;
@@ -612,4 +797,57 @@ vec3 sunTurn( vec3 v ) {
       a.needsUpdate = true;
     }
   }
+}
+
+/** A wall of stalks from (ax, az) to (bx, bz), facing to the right of that way, `h` tall, u from u0 to u1. */
+function wall(b: FieldBuilder, ax: number, az: number, bx: number, bz: number, h: number, u0: number, u1: number, field: readonly [number, number, number, number], tint: THREE.Color, inside = false): void {
+  const len = Math.hypot(bx - ax, bz - az);
+  // Facing right of a to b, seen from above with x right and z down: (b - a) x up.
+  const n: [number, number, number] = [-(bz - az) / len, 0, (bx - ax) / len];
+  const p = [[ax, 0, az], [bx, 0, bz], [bx, h, bz], [ax, h, az]] as const;
+  const uv = [[u0, 0], [u1, 0], [u1, 1], [u0, 1]] as const;
+  b.quad(p, n, uv, field, tint);
+  if (inside) b.back(p, n, uv, field, tint);
+}
+
+/** A small bale at (x, z), its length along `yaw`, `k` of the usual size: five faces (none under it) in the straw layer. */
+function bale(b: FieldBuilder, x: number, z: number, yaw: number, k: number): void {
+  const l = (BALE.len * k) / 2;
+  const w = (BALE.w * k) / 2;
+  const h = BALE.h * k;
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  // Local (along, across) to world: along is (sin yaw, cos yaw), across (cos yaw, -sin yaw).
+  const P = (a: number, q: number, y: number): [number, number, number] => [x + a * s + q * c, y, z + a * c - q * s];
+  const field: [number, number, number, number] = [wallLayer('bale'), RING_NONE, 0, 0];
+  const ends = new THREE.Color(1.12, 1.08, 0.98);
+  // Walked so that each faces out (a quad faces right of its foot's way).
+  const sides: Array<[number, number, number, number, THREE.Color]> = [
+    [l, w, -l, w, WHITE],
+    [-l, w, -l, -w, ends],
+    [-l, -w, l, -w, WHITE],
+    [l, -w, l, w, ends],
+  ];
+  for (const [a0, q0, a1, q1, tint] of sides) {
+    const p0 = P(a0, q0, 0);
+    const p1 = P(a1, q1, 0);
+    const dx = p1[0] - p0[0];
+    const dz = p1[2] - p0[2];
+    const len = Math.hypot(dx, dz);
+    b.quad([p0, p1, P(a1, q1, h), P(a0, q0, h)], [-dz / len, 0, dx / len], [[0, 0], [len / 4, 0], [len / 4, 0.36], [0, 0.36]], field, tint);
+  }
+  b.quad([P(l, -w, h), P(l, w, h), P(-l, w, h), P(-l, -w, h)], [0, 1, 0], [[0, 0.4], [0, 0.6], [l / 2, 0.6], [l / 2, 0.4]], field, new THREE.Color(1.05, 1.03, 0.96));
+}
+
+/** Non-indexed geometries with the same attributes, one after the other. */
+function mergeBuilt(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const name of Object.keys(parts[0]!.attributes)) {
+    const size = parts[0]!.getAttribute(name).itemSize;
+    const all: number[] = [];
+    for (const p of parts) all.push(...(p.getAttribute(name).array as Float32Array));
+    g.setAttribute(name, new THREE.Float32BufferAttribute(all, size));
+  }
+  for (const p of parts) p.dispose();
+  return g;
 }

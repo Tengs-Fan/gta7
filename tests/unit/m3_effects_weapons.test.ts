@@ -11,9 +11,11 @@ import { burntMaterial, burntPatch } from '../../src/render/fx/burnt';
 import { FX_BUDGETS, FX_POOL_SIZES, FX_TIERS, type FxTier } from '../../src/render/fx/budget';
 import { DEBRIS_SHAPES, debrisGeometry } from '../../src/render/fx/debris';
 import { FIREBALL_LIFE, fireballProfile } from '../../src/render/fx/fireball';
+import { WRECK_BURN, WRECK_SMOULDER } from '../../src/render/fx/puffs';
 import { SCORCH_FADE, SCORCH_LIFE, ScorchDecals } from '../../src/render/fx/scorch';
 import { SoftwareMaterials } from '../../src/render/softwareMaterials';
 import { makeSim, step } from './helpers';
+import { chestMove } from '../support/carried';
 import { GUN_IDS, gunModel, type GunId } from '../../src/render/weaponModels';
 import { Character, type Appearance } from '../../src/sim/entities';
 import type { WeaponId } from '../../src/sim/specs';
@@ -95,10 +97,12 @@ describe('VAL-FXW-001: every gun is a modelled gun whose sockets sit on WEAPON_P
       const mat = new THREE.Matrix4();
       part.mesh.getMatrixAt(0, mat);
       const w = weaponPose(c);
+      // Lowered, the gun goes with the chest as drawn (CrowdView.carried); raised, it is the simulation's pose.
+      const move = aim ? new THREE.Matrix4() : chestMove(cv, c);
       const tip = gunModel(id).sockets.muzzle.clone().applyMatrix4(mat);
-      expect(cm(tip, v3(w.tip))).toBeLessThanOrEqual(1);
+      expect(cm(tip, v3(w.tip).applyMatrix4(move))).toBeLessThanOrEqual(1);
       const axis = gunModel(id).sockets.axis.clone().transformDirection(mat);
-      expect(THREE.MathUtils.radToDeg(axis.angleTo(v3(w.dir)))).toBeLessThanOrEqual(2);
+      expect(THREE.MathUtils.radToDeg(axis.angleTo(v3(w.dir).transformDirection(move)))).toBeLessThanOrEqual(2);
       const grip = gunModel(id).sockets.grip.clone().applyMatrix4(mat);
       const want = new THREE.Vector3(WEAPON_POINTS[id].grip.x, WEAPON_POINTS[id].grip.y, WEAPON_POINTS[id].grip.z).applyMatrix4(mat);
       expect(cm(grip, want)).toBeLessThanOrEqual(1);
@@ -269,7 +273,8 @@ describe('VAL-FXW-004: debris and sparks', () => {
   it.each(['vehicle', 'world'] as const)('bullet hits on a %s and every explosion emit spark streaks that fall and are gone within 0.6 s', (kind) => {
     const fx = new Effects();
     fx.bindWorld(flat);
-    fx.impact(0, 1, 0, 0, 0, 1, kind);
+    // (A car's body, under its glass: a round through a window throws shards, not sparks.)
+    fx.impact(0, kind === 'vehicle' ? 0.6 : 1, 0, 0, 0, 1, kind);
     fx.update(DT, 0);
     expect(fx.glowCount).toBeGreaterThan(0);
     const glow = (fx as unknown as { glow: { mesh: THREE.Mesh } }).glow.mesh.geometry as THREE.InstancedBufferGeometry;
@@ -316,7 +321,7 @@ describe('VAL-FXW-004: debris and sparks', () => {
 });
 
 describe('VAL-FXW-005: wreck smoke plumes', () => {
-  it('a burning wreck makes a dense dark plume that rises above 8 m within 3 s, widens with height, and stops once burnt out', () => {
+  it('a burning wreck makes a dense dark plume that rises above 8 m within 3 s, widens with height, smoulders once burnt out and then is cold', () => {
     const fx = new Effects();
     fx.bindWorld(flat);
     const eye = new THREE.Vector3(0, 2, 20);
@@ -341,12 +346,22 @@ describe('VAL-FXW-005: wreck smoke plumes', () => {
     console.log(`plume top ${top.toFixed(1)} m at 3 s, puff size low ${(lowSize / lowN).toFixed(2)} m, high ${(highSize / highN).toFixed(2)} m`);
     expect(top).toBeGreaterThan(8.8);
     expect(highSize / highN).toBeGreaterThan((lowSize / lowN) * 1.5);
-    // Burnt out (wreckTime past 25 s): it stops.
-    for (let t = 25; t < 45; t += 0.1) {
+    // Burnt out (wreckTime past 25 s): it smoulders, a thin smoke and a few embers, then is cold.
+    let smoulder = 0;
+    let embers = 0;
+    for (let t = 25; t < WRECK_BURN + WRECK_SMOULDER + 10; t += 0.1) {
       fx.vehicleSmoke(0, 0.8, 0, 0, false, false, 0.1, t);
       fx.update(0.1, t, eye);
+      if (t > 35 && t < 40) {
+        smoulder = Math.max(smoulder, fx.stats().smokePuffs as number);
+        embers = Math.max(embers, fx.stats().flamePuffs as number);
+      }
     }
+    expect(smoulder).toBeGreaterThan(0);
+    expect(smoulder).toBeLessThan(30);
+    expect(embers).toBeGreaterThan(0);
     expect(fx.stats().smokePuffs).toBe(0);
+    expect(fx.stats().flamePuffs).toBe(0);
   });
 
   it('Low draws the plume with fewer particles', () => {

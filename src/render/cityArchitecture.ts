@@ -1,5 +1,6 @@
 // Shallow, batched facade relief. Building footprints, roof heights and street
 // clearances still come from the simulation; these are architectural finishes.
+import { CURB_H } from '../world/constants';
 import { hashInts, type Building, type FacadeStyle, type Side, type Tier } from '../world/layout';
 import { COPING_H, PARAPET_H } from './city/rooftops';
 import { GeoBuilder, scaleRgb, type RGB } from './geo';
@@ -37,9 +38,20 @@ export function trimColors(b: Building, color: RGB, style: FacadeStyle = b.style
   return { trim, cap: glass ? [0.3, 0.36, 0.39] : scaleRgb(trim, 1.12) };
 }
 
-/** Sills, cornices and structural piers give the window atlases a real silhouette. */
-/** `style` is the facade the tier is drawn in (a glass tower's podium is in stone). */
-export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number, color: RGB, style: FacadeStyle = b.style): void {
+/**
+ * The piers the facade shader paints between an office block's bays: at the left edge of the window columns c where
+ * (c + offset) % every is 0, none (a ribbon of glass) with `every` 0. `night` is the walls' night seed and `offset` the
+ * columns their atlas is shifted by.
+ */
+export function officePiers(night: number, offset: number): { every: number; offset: number } {
+  return { every: [0, 2, 1][Math.round(night * 1000) % 3]!, offset };
+}
+
+/**
+ * Sills, cornices and structural piers give the window atlases a real silhouette. `style` is the facade the tier is drawn
+ * in (a glass tower's podium is in stone); `piers` where an office block's painted piers stand.
+ */
+export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number, color: RGB, style: FacadeStyle = b.style, piers: { every: number; offset: number } | null = null): void {
   const width = t.maxX - t.minX;
   const depth = t.maxZ - t.minZ;
   if (Math.min(width, depth) < 3) return;
@@ -91,14 +103,13 @@ export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number,
     }
   }
 
-  // Office towers get intermediate structural piers, so their broad street walls carry a readable vertical rhythm
-  // instead of looking like one uninterrupted painted plane.
-  if (style === 'office') {
-    const stride = FACADE_CELL[style].w * 2;
+  // A pilaster up each pier the facade shader paints between an office block's bays, so a broad street wall has a real
+  // vertical rhythm; none on a block of ribbon windows, whose glass runs on past the cells' edges.
+  if (style === 'office' && piers && piers.every > 0) {
+    const w = FACADE_CELL[style].w;
     for (const wl of tierWalls(t)) {
-      const offset = Math.ceil((wl.u + 0.5) / stride) * stride - wl.u;
-      for (let d = offset; d < wl.len - 0.5; d += stride) {
-        wallBox(g, wl, d - 0.1, d + 0.1, 0.01, 0.2, bottom, t.y1 - 0.16, trim);
+      for (let c = Math.ceil((wl.u + 0.5) / w); c * w - wl.u < wl.len - 0.5; c++) {
+        if ((c + piers.offset) % piers.every === 0) wallBox(g, wl, c * w - wl.u - 0.1, c * w - wl.u + 0.1, 0.01, 0.2, bottom, t.y1 - 0.16, trim);
       }
     }
   }
@@ -134,42 +145,6 @@ export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number,
       g.box(x0, bottom, z0, x1, t.y1 - 0.16, z1, { uv: UV, color: cap });
     }
   }
-}
-
-/** Projecting window surrounds on masonry and hotel walls. They are sparse enough to keep the atlas visible, but deep
- * enough to throw real shadows so upper floors stop reading as a flat repeated texture. */
-export function windowFrames(g: GeoBuilder, b: Building, t: Tier, baseY: number, style: FacadeStyle = b.style): number {
-  if (!['office', 'brick', 'stucco', 'hotel'].includes(style)) return 0;
-  const cell = FACADE_CELL[style];
-  const win = FACADE_WINDOW[style];
-  const { trim } = trimColors(b, [0.82, 0.8, 0.76], style);
-  const floor0 = Math.max(1, Math.ceil((t.y0 - baseY) / cell.h - 1e-6));
-  let count = 0;
-  for (const wl of tierWalls(t)) {
-    for (const c of wholeCells(wl, cell.w, 0.3)) {
-      for (let floor = floor0; baseY + floor * cell.h < t.y1 - 0.55; floor++) {
-        // Keep a deliberate rhythm instead of outlining every atlas cell. Hotel walls are more regular and get the
-        // denser treatment, while masonry alternates bays and floors.
-        const salt = hashInts(b.id, floor, c, wl.side.charCodeAt(0), 0x77f1);
-        const stride = style === 'hotel' ? 2 : 3;
-        if (salt % stride !== 0) continue;
-        if (!facadeWindowAt(style, ((c % 8) + 8) % 8, ((7 - floor) % 8 + 8) % 8)) continue;
-        const fit = facadeWindowFit(style, baseY + floor * cell.h, t.y1);
-        if (!fit) continue;
-        const s0 = c * cell.w - wl.u + cell.w * win.x0;
-        const s1 = c * cell.w - wl.u + cell.w * win.x1;
-        const y0 = baseY + floor * cell.h + fit.y0;
-        const y1 = baseY + floor * cell.h + fit.y1;
-        const frame = style === 'brick' ? scaleRgb(trim, 1.12) : trim;
-        wallBox(g, wl, s0 - 0.045, s0 + 0.045, 0.01, 0.095, y0 - 0.02, y1 + 0.02, frame, true);
-        wallBox(g, wl, s1 - 0.045, s1 + 0.045, 0.01, 0.095, y0 - 0.02, y1 + 0.02, frame, true);
-        wallBox(g, wl, s0 - 0.04, s1 + 0.04, 0.01, 0.12, y1 - 0.045, y1 + 0.045, frame, true);
-        wallBox(g, wl, s0 - 0.06, s1 + 0.06, 0.02, 0.16, y0 - 0.04, y0 + 0.035, scaleRgb(frame, 1.08), true);
-        count++;
-      }
-    }
-  }
-  return count;
 }
 
 /** Stone of the houses' plinths. */
@@ -236,59 +211,6 @@ export function balconies(g: GeoBuilder, b: Building, t: Tier, baseY: number, si
         wallBox(g, wl, s0, s1, depth - 0.07, depth, fy, fy + BALCONY_FRONT, wall);
         wallBox(g, wl, s0, s0 + 0.07, 0, depth - 0.07, fy, fy + BALCONY_FRONT, wall);
         wallBox(g, wl, s1 - 0.07, s1, 0, depth - 0.07, fy, fy + BALCONY_FRONT, wall);
-        n++;
-      }
-    }
-  }
-  return n;
-}
-
-/** Projecting sunshades on selected upper window bays, giving office and brick walls a real light-and-shadow rhythm. */
-export function windowSunshades(g: GeoBuilder, b: Building, t: Tier, baseY: number, sides: readonly Side[], color: RGB): number {
-  if (b.style !== 'office' && b.style !== 'brick') return 0;
-  const cell = FACADE_CELL[b.style];
-  const win = FACADE_WINDOW[b.style];
-  const shade = scaleRgb(color, b.style === 'brick' ? 0.72 : 0.58);
-  const floor0 = Math.max(1, Math.ceil((t.y0 - baseY) / cell.h - 1e-6));
-  let n = 0;
-  for (const wl of tierWalls(t)) {
-    if (!sides.includes(wl.side) || wl.len < cell.w + 1) continue;
-    for (let floor = floor0; baseY + (floor + 1) * cell.h <= t.y1 - 0.7; floor++) {
-      if ((floor + hashInts(b.id, wl.side.charCodeAt(0), 0x5ade)) % 3 !== 0) continue;
-      for (const c of wholeCells(wl, cell.w, 0.35)) {
-        if ((c + floor + hashInts(b.id, 0x5adf)) % 4 !== 0) continue;
-        const s0 = c * cell.w - wl.u + cell.w * (win.x0 - 0.04);
-        const s1 = c * cell.w - wl.u + cell.w * (win.x1 + 0.04);
-        const y = baseY + floor * cell.h + cell.h * (1 - win.y1) + 0.02;
-        wallBox(g, wl, s0, s1, 0.02, b.style === 'brick' ? 0.58 : 0.72, y, y + 0.1, shade, true);
-        n++;
-      }
-    }
-  }
-  return n;
-}
-
-/** Wall-mounted air conditioners and service conduits on selected upper bays, adding street-scale mechanical detail. */
-export function facadeMechanical(g: GeoBuilder, b: Building, t: Tier, baseY: number, sides: readonly Side[], color: RGB): number {
-  if (!['office', 'glassBlue', 'glassTeal', 'brick'].includes(b.style)) return 0;
-  const cell = FACADE_CELL[b.style];
-  const win = FACADE_WINDOW[b.style];
-  const unit = b.style === 'brick' ? [0.26, 0.29, 0.3] as RGB : [0.18, 0.23, 0.28] as RGB;
-  const pipe = scaleRgb(color, 0.42);
-  const floor0 = Math.max(1, Math.ceil((t.y0 - baseY) / cell.h - 1e-6));
-  let n = 0;
-  for (const wl of tierWalls(t)) {
-    if (!sides.includes(wl.side) || wl.len < cell.w + 1) continue;
-    for (let floor = floor0 + 1; baseY + (floor + 1) * cell.h <= t.y1 - 0.7; floor++) {
-      if ((floor + hashInts(b.id, wl.side.charCodeAt(0), 0x6c01)) % 5 !== 0) continue;
-      for (const c of wholeCells(wl, cell.w, 0.4)) {
-        if ((c + floor + hashInts(b.id, 0x6c02)) % 5 !== 0) continue;
-        const s0 = c * cell.w - wl.u + cell.w * (win.x0 + 0.08);
-        const s1 = c * cell.w - wl.u + cell.w * (win.x0 + 0.32);
-        const y = baseY + floor * cell.h + cell.h * 0.28;
-        wallBox(g, wl, s0, s1, 0.06, 0.62, y, y + 0.46, unit, true);
-        wallBox(g, wl, s0 + 0.04, s1 - 0.04, 0.62, 0.69, y + 0.07, y + 0.14, pipe);
-        wallBox(g, wl, s1 - 0.03, s1 + 0.04, 0.08, 0.65, y - 0.42, y + 0.05, pipe);
         n++;
       }
     }
@@ -448,6 +370,44 @@ export function houseShutters(g: GeoBuilder, t: Tier, baseY: number, sides: read
         const sw = (e - a) * 0.42;
         wallBox(g, wl, a - sw - 0.03, a - 0.03, -0.02, 0.05, wy0, wy1, SHUTTER);
         wallBox(g, wl, e + 0.03, e + sw + 0.03, -0.02, 0.05, wy0, wy1, SHUTTER);
+        n++;
+      }
+    }
+  }
+  return n;
+}
+
+/** Share of the windows of a brick or apartment block with an air conditioner in them. */
+export const WINDOW_UNIT_SHARE = 0.05;
+
+/**
+ * Air conditioners standing in the bottom of some windows of a brick or apartment block (none on the ground floor, the
+ * top floor or a wall with balconies or a fire escape: `skip` lists those walls): a grey box 0.62 m wide and 0.42 m tall
+ * on the sill, reaching from inside the reveal to 0.32 m out, a darker grille on its face (14 triangles; about 700 in the
+ * city). The decor's material is double-sided. Placed by a hash of the
+ * building and the window, as the facade's grid lays the windows. Returns how many it drew.
+ */
+export function windowUnits(g: GeoBuilder, b: Building, t: Tier, baseY: number, skip: readonly Side[]): number {
+  if (b.style !== 'brick' && b.style !== 'stucco') return 0;
+  const cell = FACADE_CELL[b.style];
+  const win = FACADE_WINDOW[b.style];
+  let n = 0;
+  for (const wl of tierWalls(t)) {
+    if (skip.includes(wl.side)) continue;
+    for (const c of wholeCells(wl, cell.w, 0.3)) {
+      for (let k = Math.max(0, Math.ceil((t.y0 - baseY) / cell.h - 1e-6)); baseY + (k + 1) * cell.h < t.y1; k++) {
+        // The ground floor of a block without shops: a unit there would stand over the pavement at knee height.
+        if (baseY + k * cell.h < CURB_H + cell.h - 0.01) continue;
+        if (hashInts(b.id, c, k, 0xac) / 4294967296 >= WINDOW_UNIT_SHARE) continue;
+        const fit = facadeWindowFit(b.style, baseY + k * cell.h, t.y1);
+        const fitN = facadeWindowFit(b.style, baseY + (k + 1) * cell.h, t.y1);
+        if (!fit || !fitN) continue;
+        const y = baseY + k * cell.h + fit.y0;
+        if (y < t.y0 + 0.5) continue;
+        const mid = c * cell.w - wl.u + ((win.x0 + win.x1) / 2) * cell.w;
+        const grey: RGB = hashInts(b.id, c, k, 0xad) % 2 === 0 ? [0.62, 0.62, 0.6] : [0.74, 0.73, 0.69];
+        wallBox(g, wl, mid - 0.31, mid + 0.31, -0.2, 0.32, y + 0.01, y + 0.43, grey, true);
+        wallQuad(g, wl, [[mid - 0.26, 0.34, y + 0.06], [mid + 0.26, 0.34, y + 0.06], [mid + 0.26, 0.34, y + 0.38], [mid - 0.26, 0.34, y + 0.38]], [0.2, 0.21, 0.21]);
         n++;
       }
     }

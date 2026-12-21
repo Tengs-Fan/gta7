@@ -177,11 +177,19 @@ function release(g: THREE.BufferGeometry, part: THREE.BufferGeometry): void {
 }
 
 const styleKey = (s: PartStyle): string => `${s.receiveShadow ? 'r' : ''}${s.castShadow ? 'c' : ''}${s.noContact ? 'n' : ''}${s.tinted ? 't' : ''}${s.first ? 'f' : ''}`;
+/** A style as a number (0..31), for finding a bucket without building its key. */
+const styleBits = (s: PartStyle): number => (s.receiveShadow ? 1 : 0) | (s.castShadow ? 2 : 0) | (s.noContact ? 4 : 0) | (s.tinted ? 8 : 0) | (s.first ? 16 : 0);
+const NO_STYLE: PartStyle = {};
 
 export class VehiclePartBatches {
   readonly group = new THREE.Group();
   /** Buckets drawing a part's own (shared) material, by geometry, material and style. */
   private readonly shared = new Map<string, Bucket>();
+  /**
+   * The same by the objects themselves (geometry, then material, then style bits), so a frame's thousands of adds find
+   * theirs without building a key string from two ids each (22 KB of strings a frame on a street).
+   */
+  private readonly found = new WeakMap<THREE.BufferGeometry, WeakMap<THREE.Material, Array<Bucket | undefined>>>();
   /** All plain box parts (smashed and charred gear, light bars, service gear). */
   private readonly lamps: Bucket;
   /**
@@ -208,24 +216,40 @@ export class VehiclePartBatches {
 
   constructor() {
     this.group.name = 'vehicle-parts';
+    // (It and its draws stand at the origin: their instances carry where each part is.)
+    this.group.matrixAutoUpdate = false;
     this.lamps = this.bucket(UNIT_BOX, this.lampMat, {}, true, '');
   }
 
-  /** Starts a frame: every bucket empties, and those of disposed parts are freed. */
-  begin(): void {
+  /** Where the frame is drawn from (begin), or null when unknown (the warm-up). */
+  eye: THREE.Vector3 | null = null;
+
+  /** Starts a frame, drawn from `eye`: every bucket empties, and those of disposed parts are freed. */
+  begin(eye: THREE.Vector3 | null = null): void {
+    this.eye = eye;
     for (const b of this.retiring) this.retire(b);
     this.retiring.clear();
     for (const b of this.all()) b.n = 0;
   }
 
   /** Adds one instance of `geometry` drawn with `material` at `matrix` (world); `tint` for a tinted style; `fade` 0..1. */
-  add(geometry: THREE.BufferGeometry, material: THREE.Material, matrix: THREE.Matrix4, style: PartStyle = {}, tint?: THREE.Color, fade = 1): void {
-    const key = `${geometry.uuid}:${material.uuid}:${styleKey(style)}`;
-    let b = this.shared.get(key);
-    if (!b) {
-      b = this.bucket(geometry, material, style, false, key);
-      this.shared.set(key, b);
-      this.buckets = null;
+  add(geometry: THREE.BufferGeometry, material: THREE.Material, matrix: THREE.Matrix4, style: PartStyle = NO_STYLE, tint?: THREE.Color, fade = 1): void {
+    let byMaterial = this.found.get(geometry);
+    if (!byMaterial) this.found.set(geometry, (byMaterial = new WeakMap()));
+    let byStyle = byMaterial.get(material);
+    if (!byStyle) byMaterial.set(material, (byStyle = []));
+    const bits = styleBits(style);
+    let b = byStyle[bits];
+    // (A retired bucket is no longer among the shared ones.)
+    if (!b || this.shared.get(b.key) !== b) {
+      const key = `${geometry.uuid}:${material.uuid}:${styleKey(style)}`;
+      b = this.shared.get(key);
+      if (!b) {
+        b = this.bucket(geometry, material, style, false, key);
+        this.shared.set(key, b);
+        this.buckets = null;
+      }
+      byStyle[bits] = b;
     }
     const i = b.n;
     this.push(b, matrix, fade);
@@ -246,7 +270,7 @@ export class VehiclePartBatches {
     e[9]! *= sz;
     e[10]! *= sz;
     if (!isPlainPart(material)) {
-      this.add(UNIT_BOX, material, m, {}, undefined, fade);
+      this.add(UNIT_BOX, material, m, NO_STYLE, undefined, fade);
       return;
     }
     this.pushPlain(this.lamps, material, m, fade);
@@ -258,7 +282,7 @@ export class VehiclePartBatches {
    */
   addShaped(geometry: THREE.BufferGeometry, material: THREE.Material, matrix: THREE.Matrix4, fade = 1): void {
     if (!isPlainPart(material)) {
-      this.add(geometry, material, matrix, {}, undefined, fade);
+      this.add(geometry, material, matrix, NO_STYLE, undefined, fade);
       return;
     }
     let b = this.shaped.get(geometry);
@@ -409,6 +433,7 @@ export class VehiclePartBatches {
     if (style.first) mesh.renderOrder = -1;
     // Instances span the whole city; GameRenderer only adds the parts of cars in view.
     mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
     mesh.count = 0;
     mesh.visible = false;
     this.changed = true;

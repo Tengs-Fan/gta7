@@ -4,10 +4,11 @@
 
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
-import { hashInts, rectD, rectW, type Building, type Tier } from '../../world/layout';
+import { hashInts, rectD, rectW, type Building, type Side, type Tier } from '../../world/layout';
 import { scaleRgb, type GeoBuilder, type RGB } from '../geo';
 import { clamp } from '../../core/math';
 import { FACADE_CELL } from '../textures';
+import { trimGlow } from './facadeShader';
 
 export type RooftopKind = 'hvac' | 'stair' | 'tank' | 'vent' | 'antenna' | 'garden' | 'plant' | 'monitor' | 'billboard';
 
@@ -22,6 +23,8 @@ export interface RooftopItem {
   y1: number;
   /** 0..1, per item, for its colour and details. */
   seed: number;
+  /** The street side a billboard faces. */
+  side?: Side;
 }
 
 /** Parapet round every flat roof: its height above the roof and its thickness (thinner on narrow roofs). */
@@ -40,10 +43,10 @@ export function storeys(b: Building): number {
 }
 
 const KIND_WEIGHTS: Record<string, Array<[RooftopKind, number]>> = {
-  tower: [['hvac', 4], ['stair', 2], ['vent', 2], ['antenna', 1], ['tank', 1], ['billboard', 3]],
-  brick: [['tank', 3], ['stair', 2], ['vent', 2], ['hvac', 2], ['billboard', 2]],
-  homey: [['garden', 3], ['hvac', 2], ['tank', 2], ['vent', 1], ['stair', 1], ['billboard', 2]],
-  industrial: [['vent', 3], ['hvac', 3], ['tank', 1], ['billboard', 2]],
+  tower: [['hvac', 4], ['stair', 2], ['vent', 2], ['antenna', 1], ['tank', 1]],
+  brick: [['tank', 3], ['stair', 2], ['vent', 2], ['hvac', 2]],
+  homey: [['garden', 3], ['hvac', 2], ['tank', 2], ['vent', 1], ['stair', 1]],
+  industrial: [['vent', 3], ['hvac', 3], ['tank', 1]],
 };
 
 function family(b: Building): keyof typeof KIND_WEIGHTS {
@@ -84,11 +87,29 @@ function sizeOf(kind: RooftopKind, rng: Rng): [number, number, number] {
       return [rng.range(2.4, 5), rng.range(1.0, 1.6), 1.1];
     case 'plant':
       return [rng.range(4, 8), rng.range(4, 8), rng.range(4, 5.5)];
+    case 'billboard':
+      return [BOARD_W, BOARD_DEPTH, BOARD_LIFT + BOARD_W / 2];
     case 'monitor':
       return [rng.range(8, 16), rng.range(2.5, 5), rng.range(1.6, 2.2)];
-    case 'billboard':
-      return [rng.range(4.5, 8), rng.range(0.8, 1.2), rng.range(4.5, 7.5)];
   }
+}
+
+/** A rooftop billboard's panel is up to this wide (m), twice as wide as tall, its foot this high over the roof. */
+const BOARD_W = 8;
+const BOARD_LIFT = 1.5;
+const BOARD_DEPTH = 0.5;
+/** Share of the low and middling street roofs that carry one (the layout stands 28 of its own on others). */
+const BOARD_SHARE = 0.2;
+
+/**
+ * The wall a building's rooftop billboard faces out over, or null: on some flat street roofs between 10 and 45 m up, where
+ * a pavement across the road sees over the parapet, never beside a board or a helipad of the layout's or a sign.
+ */
+function boardSide(b: Building, t: Tier): Side | null {
+  if (b.special || b.sign || b.groundSides.length === 0 || b.style === 'house' || t.y1 < 10 || t.y1 > 45) return null;
+  if (b.roofProps.some((p) => p.kind === 'billboard' || p.kind === 'helipad')) return null;
+  if (hashInts(b.id, 0xad5) / 4294967296 >= BOARD_SHARE) return null;
+  return b.groundSides[hashInts(b.id, 0xad6) % b.groundSides.length]!;
 }
 
 /** The rooftop items of a building (none on pitched roofs, landmarks or roofs too small to stand on). */
@@ -103,11 +124,8 @@ export function rooftopItems(b: Building, landmark = false): RooftopItem[] {
   if (maxX - minX < 1.2 || maxZ - minZ < 1.2) return [];
   const rng = new Rng(hashInts(b.id, 0x700f));
   const area = (maxX - minX) * (maxZ - minZ);
-  // Treat the roof as part of the skyline. Large roofs need enough separate masses to read as a working building,
-  // instead of a single slab with one decorative prop.
-  // Roofs are part of the skyline, so broad downtown plates need several distinct silhouettes instead of one isolated
-  // HVAC box. Keep the cap bounded so the extra identity does not turn into a draw-call or shadow-map tax.
-  const want = Math.max(3, Math.min(14, 2 + Math.floor(area / 78)));
+  // Two to eight by the roof's size: a broad roof needs several masses to read as a working building on the skyline.
+  const want = Math.max(2, Math.min(8, 1 + Math.floor(area / 120)));
   // The layout's roof props stand on the top roof too: keep clear of them (and of a helipad's whole pad).
   const blocked = b.roofProps.filter((p) => Math.abs(p.y - t.y1) < 0.5).map((p) => {
     const h = Math.max(p.w, p.d) / 2 + (p.kind === 'helipad' ? 1.5 : 0.4);
@@ -144,6 +162,16 @@ export function rooftopItems(b: Building, landmark = false): RooftopItem[] {
       if (!blocked.some(hit(box))) out.push({ kind: 'monitor', ...box, y0: t.y1, y1: t.y1 + rng.range(1.6, 2.2), seed: rng.next() });
     }
   }
+  // A printed billboard along the street edge of some roofs, half a metre in from the parapet.
+  const side = boardSide(b, t);
+  if (side) {
+    const alongX = side === 'N' || side === 'S';
+    const L = Math.min(BOARD_W, (alongX ? maxX - minX : maxZ - minZ) - 1);
+    const m = alongX ? (minX + maxX) / 2 : (minZ + maxZ) / 2;
+    const o = side === 'S' ? maxZ - 0.5 : side === 'N' ? minZ + 0.5 + BOARD_DEPTH : side === 'E' ? maxX - 0.5 : minX + 0.5 + BOARD_DEPTH;
+    const box = alongX ? { minX: m - L / 2, maxX: m + L / 2, minZ: o - BOARD_DEPTH, maxZ: o } : { minX: o - BOARD_DEPTH, maxX: o, minZ: m - L / 2, maxZ: m + L / 2 };
+    if (L >= 5 && !blocked.some(hit(box)) && !out.some(hit(box))) out.push({ kind: 'billboard', ...box, y0: t.y1, y1: t.y1 + BOARD_LIFT + L / 2, seed: rng.next(), side });
+  }
   const weights = KIND_WEIGHTS[family(b)]!;
   for (let attempt = 0; attempt < want * 8 && out.length < want; attempt++) {
     let kind = pick(rng, weights);
@@ -162,6 +190,38 @@ export function rooftopItems(b: Building, landmark = false): RooftopItem[] {
 }
 
 const UVW = { kind: 'world' as const, scale: 3 };
+
+/** Roofs (m) from which an antenna's tip, and the roof's corners, carry aircraft beacons. */
+export const BEACON_ROOF = 70;
+
+/** A beacon's red lamp, 0.6 m across, its top at (x, top, z); `phase` 0..1 sets where its pulse is. */
+export function beaconLamp(g: GeoBuilder, x: number, top: number, z: number, phase: number): void {
+  const prev = g.seed;
+  g.seed = trimGlow('beacon', phase * 1000);
+  g.box(x - 0.3, top - 0.6, z - 0.3, x + 0.3, top, z + 0.3, { uv: UVW, color: [0.5, 0.06, 0.04] });
+  g.seed = prev;
+}
+
+/**
+ * Aircraft beacons on the two opposite corners of a tower's top roof (one over BEACON_ROOF that is not a landmark, which
+ * has its own), standing on the parapet; each pulses at its own phase. Returns the lamps' tops and phases.
+ */
+export function roofBeacons(g: GeoBuilder, b: Building): Array<[number, number, number, number]> {
+  if (b.roof === 'gable' || b.tiers.length === 0) return [];
+  const t = b.tiers[b.tiers.length - 1]!;
+  if (t.y1 < BEACON_ROOF) return [];
+  const flip = hashInts(b.id, 0xbea) % 2 === 0;
+  const out: Array<[number, number, number, number]> = [];
+  for (const s of [-1, 1]) {
+    const x = s < 0 ? t.minX + 0.4 : t.maxX - 0.4;
+    const z = (s < 0) === flip ? t.minZ + 0.4 : t.maxZ - 0.4;
+    const top = t.y1 + PARAPET_H + 0.6;
+    const phase = (hashInts(b.id, s + 2, 0xbeac) % 1000) / 1000;
+    beaconLamp(g, x, top, z, phase);
+    out.push([x, top, z, phase]);
+  }
+  return out;
+}
 
 function boxC(g: GeoBuilder, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, c: RGB): void {
   g.box(x0, y0, z0, x1, y1, z1, { uv: UVW, color: c });
@@ -183,7 +243,8 @@ export function prism(g: GeoBuilder, cx: number, cz: number, r0: number, r1: num
   }
 }
 
-export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
+/** Draws a rooftop item; returns its beacon's top and phase when it carries one (an antenna on a roof over BEACON_ROOF). */
+export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): [number, number, number, number] | null {
   const s = it.seed;
   const grey: RGB = [0.6 + s * 0.12, 0.61 + s * 0.12, 0.62 + s * 0.1];
   const dark: RGB = [0.12, 0.13, 0.14];
@@ -243,6 +304,11 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
       boxC(g, cx - 0.35, y, cz - 0.35, cx + 0.35, y + 0.3, cz + 0.35, [0.4, 0.4, 0.42]);
       boxC(g, cx - 0.06, y + 0.3, cz - 0.06, cx + 0.06, it.y1, cz + 0.06, [0.75, 0.75, 0.76]);
       for (const k of [0.55, 0.8]) boxC(g, cx - 0.4, y + h * k, cz - 0.03, cx + 0.4, y + h * k + 0.06, cz + 0.03, [0.7, 0.7, 0.72]);
+      // On a roof over BEACON_ROOF an aircraft beacon at the mast's tip.
+      if (y >= BEACON_ROOF) {
+        beaconLamp(g, cx, it.y1 + 0.5, cz, s);
+        return [cx, it.y1 + 0.5, cz, s];
+      }
       break;
     }
     case 'plant': {
@@ -267,7 +333,10 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
         const bx = ax + ux * len;
         const bz = az + uz * len;
         const band = (y0: number, y1: number, k: number, c: RGB) => g.quad(ax + nx * k, y0, az + nz * k, bx + nx * k, y0, bz + nz * k, bx + nx * k, y1, bz + nz * k, ax + nx * k, y1, az + nz * k, [0, 0, 1, 0, 1, 1, 0, 1], c);
+        // The slots behind the blades, lit faintly from inside after dark.
+        g.seed = trimGlow('louvre');
         band(l0, l1, 1, [0.07, 0.075, 0.08]);
+        g.seed = 0;
         for (let k = 0; k < blades; k++) {
           const by = l0 + ((l1 - l0) * (k + 0.5)) / blades;
           band(by - 0.08, by + 0.08, 2, [0.42, 0.43, 0.44]);
@@ -284,6 +353,8 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
       const g0 = y + 0.45;
       const g1 = it.y1 - 0.3;
       const pane: RGB = [0.08, 0.11, 0.14];
+      // The shed's working lights seen dimly through the glazing after dark.
+      g.seed = trimGlow('glazing', 120);
       if (along) {
         g.quad(it.minX + 0.3, g0, it.maxZ + 0.02, it.maxX - 0.3, g0, it.maxZ + 0.02, it.maxX - 0.3, g1, it.maxZ + 0.02, it.minX + 0.3, g1, it.maxZ + 0.02, [0, 0, 1, 0, 1, 1, 0, 1], pane);
         g.quad(it.maxX - 0.3, g0, it.minZ - 0.02, it.minX + 0.3, g0, it.minZ - 0.02, it.minX + 0.3, g1, it.minZ - 0.02, it.maxX - 0.3, g1, it.minZ - 0.02, [0, 0, 1, 0, 1, 1, 0, 1], pane);
@@ -291,17 +362,21 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
         g.quad(it.maxX + 0.02, g0, it.maxZ - 0.3, it.maxX + 0.02, g0, it.minZ + 0.3, it.maxX + 0.02, g1, it.minZ + 0.3, it.maxX + 0.02, g1, it.maxZ - 0.3, [0, 0, 1, 0, 1, 1, 0, 1], pane);
         g.quad(it.minX - 0.02, g0, it.minZ + 0.3, it.minX - 0.02, g0, it.maxZ - 0.3, it.minX - 0.02, g1, it.maxZ - 0.3, it.minX - 0.02, g1, it.minZ + 0.3, [0, 0, 1, 0, 1, 1, 0, 1], pane);
       }
+      g.seed = 0;
       break;
     }
     case 'billboard': {
-      // A back-lit advertising panel gives low and mid-rise roofs a human scale landmark from long streets.
-      const panel = s < 0.33 ? [0.16, 0.62 + s * 0.18, 0.72] as RGB : s < 0.66 ? [0.86, 0.34 + s * 0.18, 0.22] as RGB : [0.72, 0.36, 0.82] as RGB;
-      const frame = [0.12, 0.14, 0.16] as RGB;
-      boxC(g, cx - w * 0.48, y, cz - 0.1, cx - w * 0.38, it.y1, cz + 0.1, frame);
-      boxC(g, cx + w * 0.38, y, cz - 0.1, cx + w * 0.48, it.y1, cz + 0.1, frame);
-      boxC(g, it.minX, y + h * 0.12, it.minZ, it.maxX, it.y1 - h * 0.08, it.maxZ, frame);
-      boxC(g, it.minX + 0.14, y + h * 0.23, it.minZ - 0.035, it.maxX - 0.14, it.y1 - h * 0.2, it.minZ + 0.035, panel);
-      boxC(g, cx - 0.55, y, cz - 0.14, cx + 0.55, y + 0.18, cz + 0.14, [0.2, 0.22, 0.24]);
+      // Two posts and the panel's steel back; its printed face is the building pass's (billboardFace).
+      const alongX = it.side === 'N' || it.side === 'S';
+      const steel: RGB = [0.2, 0.21, 0.23];
+      for (const k of [-0.33, 0.33]) {
+        const px = alongX ? cx + w * k : cx;
+        const pz = alongX ? cz : cz + d * k;
+        boxC(g, px - 0.1, y, pz - 0.1, px + 0.1, y + BOARD_LIFT, pz + 0.1, steel);
+      }
+      const q = 0.12;
+      if (alongX) boxC(g, it.minX, y + BOARD_LIFT, cz - q, it.maxX, it.y1, cz + q, steel);
+      else boxC(g, cx - q, y + BOARD_LIFT, it.minZ, cx + q, it.y1, it.maxZ, steel);
       break;
     }
     case 'garden': {
@@ -318,4 +393,18 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
       break;
     }
   }
+  return null;
+}
+
+/** The printed face of a rooftop billboard: its picture's rectangle `uv` on the prints atlas, inside the panel's steel edge. */
+export function billboardFace(g: GeoBuilder, it: RooftopItem, uv: readonly [number, number, number, number]): void {
+  const m = 0.12;
+  const y0 = it.y0 + BOARD_LIFT + m;
+  const y1 = it.y1 - m;
+  const cx = (it.minX + it.maxX) / 2;
+  const cz = (it.minZ + it.maxZ) / 2;
+  const o = 0.14;
+  // Left to right as read from the street.
+  const [ax, az, bx, bz] = it.side === 'S' ? [it.minX + m, cz + o, it.maxX - m, cz + o] : it.side === 'N' ? [it.maxX - m, cz - o, it.minX + m, cz - o] : it.side === 'E' ? [cx + o, it.maxZ - m, cx + o, it.minZ + m] : [cx - o, it.minZ + m, cx - o, it.maxZ - m];
+  g.quad(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az, [uv[0], uv[1], uv[2], uv[1], uv[2], uv[3], uv[0], uv[3]]);
 }

@@ -1,10 +1,11 @@
 // Landmark towers: four of the tallest downtown towers with a flat roof get a crown of their own above the roof (visual only:
 // footprints, heights and colliders stay those of the layout, and every addition stands inside the top tier's plan).
 
-import { rectD, rectW, type Building, type CityLayout } from '../../world/layout';
+import { hashInts, rectD, rectW, type Building, type CityLayout } from '../../world/layout';
 import { scaleRgb, type GeoBuilder, type RGB, type UvMode } from '../geo';
 import { facadeSeed } from '../textures';
 import { prism } from './rooftops';
+import { trimGlow } from './facadeShader';
 
 export type LandmarkKind = 'stepped' | 'pyramid' | 'crown' | 'wedge';
 
@@ -104,9 +105,10 @@ function describe(b: Building, kind: LandmarkKind): Landmark {
 /**
  * Draws a landmark's crown: the stepped crown's tiers in the tower's own facade (`facade`, with its facade UVs so
  * the window grid carries on, each step's walls seeded with its roof and the building's `night` seed), everything else
- * in the trim batch.
+ * in the trim batch, the crown floodlit and its masts and roof corners carrying aircraft beacons after dark (TRIM_GLOW).
+ * Returns the beacons' tops and phases.
  */
-export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, lm: Landmark, uv: UvMode, color: RGB, night: number): void {
+export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, lm: Landmark, uv: UvMode, color: RGB, night: number): Array<[number, number, number, number]> {
   const t = b.tiers[b.tiers.length - 1]!;
   const cx = (t.minX + t.maxX) / 2;
   const cz = (t.minZ + t.maxZ) / 2;
@@ -141,6 +143,29 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
     trim.box(px - r, py, pz - r, px + r, py + h * 0.25, pz + r, { uv: W, color: c });
     prism(trim, px, pz, r * 1.1, 0, py + h * 0.25, py + h, 4, c);
   };
+  /** Floodlit from the roof at `base` (m) after dark: warm on the stepped crown, cool white on the others. */
+  const flood = (base: number) => {
+    trim.seed = trimGlow(lm.kind === 'stepped' ? 'warmFlood' : 'coolFlood', base * 10);
+  };
+  const beacons: Array<[number, number, number, number]> = [];
+  /** An aircraft beacon's lamp round a mast or spire just under its tip at (bx, top, bz): a red box 2 `r` m across. */
+  const beacon = (bx: number, top: number, bz: number, r = 0.3) => {
+    const phase = (hashInts(b.id, beacons.length, 0xbeac) % 1000) / 1000;
+    trim.seed = trimGlow('beacon', phase * 1000);
+    trim.box(bx - r, top - 1.0, bz - r, bx + r, top - 0.4, bz + r, { uv: W, color: [0.5, 0.06, 0.04] });
+    beacons.push([bx, top - 0.4, bz, phase]);
+  };
+  /**
+   * The four corners of the tower's top roof carry a beacon each, standing on the parapet: `r` its half width, `inset` how
+   * far in from the walls it stands (a slim one at the edge where the crown's own walls or rail start 0.3 m in).
+   */
+  const cornerBeacons = (r = 0.3, inset = 0.4) => {
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) beacon(cx + sx * (w / 2 - inset), y + 1.6, cz + sz * (d / 2 - inset), r);
+  };
+  /** Light of their own from inside, `k` of full. */
+  const glazing = (k: number) => {
+    trim.seed = trimGlow('glazing', k * 1000);
+  };
   switch (lm.kind) {
     case 'stepped': {
       // An Art Deco crown: three setbacks in the tower's facade, each with a capping cornice, piers up the middle of
@@ -152,6 +177,7 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
         const h = STEP_H[i]!;
         facade.seed = facadeSeed(y0 + h, night);
         facade.box(cx - hw, y0, cz - hd, cx + hw, y0 + h, cz + hd, { uv, color, top: false });
+        flood(y0);
         trim.box(cx - hw - 0.2, y0 + h - 0.3, cz - hd - 0.2, cx + hw + 0.2, y0 + h, cz + hd + 0.2, { uv: W, color: cap });
         // Two piers on each face, rising a little past the cornice.
         const pw = 0.35;
@@ -169,8 +195,11 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
         y0 += h;
       });
       const r = Math.min(w, d) * 0.15;
-      // The lantern: an octagonal drum with a gold band, a ribbed dome, then the spire with two rings.
+      // The lantern: an octagonal drum with a gold band, a ribbed dome, then the spire with two rings. The drum glows from
+      // inside; the rest is floodlit from the top step's roof.
+      glazing(0.9);
       prism(trim, cx, cz, r, r, y0, y0 + 2.6, 8, metal);
+      flood(y0);
       prism(trim, cx, cz, r * 1.08, r * 1.08, y0 + 2.6, y0 + 3.0, 8, gold);
       prism(trim, cx, cz, r * 1.02, r * 0.45, y0 + 3.0, y0 + 4.6, 8, metal);
       prism(trim, cx, cz, r * 0.45, 0, y0 + 4.6, y0 + lm.spire, 8, metal);
@@ -179,6 +208,8 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
         const rr = r * 0.45 * (1 - k) + 0.12;
         prism(trim, cx, cz, rr, rr, ry, ry + 0.35, 8, gold);
       }
+      beacon(cx, y0 + lm.spire - 0.6, cz);
+      cornerBeacons();
       break;
     }
     case 'pyramid': {
@@ -192,6 +223,7 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
       const z1 = t.maxZ - i0;
       const base = 1.6;
       // The parapet: posts round the roof, a rail over them.
+      flood(y);
       const step = 2.4;
       for (const [ax, az, bx, bz] of [[x0, z1, x1, z1], [x1, z1, x1, z0], [x1, z0, x0, z0], [x0, z0, x0, z1]] as const) {
         const len = Math.hypot(bx - ax, bz - az);
@@ -217,6 +249,9 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
         const f1 = (j + 1) / bands;
         const glass = j % 2 === 0;
         const c: RGB = glass ? [0.22, 0.32, 0.42] : slate;
+        // The glass bands lit softly from inside, the slate floodlit.
+        if (glass) glazing(0.22);
+        else flood(y);
         const X0 = (f: number) => lerp(x0, tx0, f);
         const X1 = (f: number) => lerp(x1, tx1, f);
         const Z0 = (f: number) => lerp(z0, tz0, f);
@@ -228,6 +263,7 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
         trim.quad(X0(f0), Y(f0), Z0(f0), X0(f0), Y(f0), Z1(f0), X0(f1), Y(f1), Z1(f1), X0(f1), Y(f1), Z0(f1), uv4, scaleRgb(c, 1.15));
       }
       // Hip ribs: a ridge of two narrow faces along each hip, standing 0.25 m off it.
+      flood(y);
       for (const [bx, bz, ex, ez] of [[x0, z1, tx0, tz1], [x1, z1, tx1, tz1], [x1, z0, tx1, tz0], [x0, z0, tx0, tz0]] as const) {
         const ox = Math.sign(bx - cx) * 0.25;
         const oz = Math.sign(bz - cz) * 0.25;
@@ -238,10 +274,14 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
         faced([bx + rx, yb, bz + rz], [bx - ox, yb, bz + oz], [ex - ox * 0.5, y + h, ez + oz * 0.5], [ex + rx * 0.5, y + h, ez + rz * 0.5], [ox, 0.3, oz], metal);
       }
       // The lantern: a glazed box under a small hipped cap, and the mast.
+      glazing(1);
       trim.box(tx0, y + h, tz0, tx1, y + h + 2.2, tz1, { uv: W, color: [0.3, 0.42, 0.5] });
+      flood(y);
       trim.box(tx0 - 0.15, y + h + 2.2, tz0 - 0.15, tx1 + 0.15, y + h + 2.5, tz1 + 0.15, { uv: W, color: metal });
       prism(trim, cx, cz, Math.min(w, d) * k * 0.6, 0, y + h + 2.5, y + h + 4.5, 4, metal);
       prism(trim, cx, cz, 0.3, 0.1, y + h + 4.5, y + h + lm.spire, 6, metal);
+      beacon(cx, y + h + lm.spire, cz);
+      cornerBeacons(0.13, 0.15);
       break;
     }
     case 'crown': {
@@ -253,6 +293,7 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
       const rh = 1.8;
       const rd = 0.8;
       const mid = 0.6;
+      flood(y);
       for (const fx of [t.minX + i0, t.maxX - i0 - fin]) {
         for (const fz of [t.minZ + i0, t.maxZ - i0 - fin]) {
           trim.box(fx, y, fz, fx + fin, y + ht, fz + fin, { uv: W, color: steel });
@@ -292,8 +333,12 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
       for (const s of [-1, 1]) {
         const mx = long ? cx + s * off : cx;
         const mz = long ? cz : cz + s * off;
+        flood(y);
         prism(trim, mx, mz, 0.6, 0.15, y, y + lm.spire * (s > 0 ? 1 : 0.8), 6, [0.85, 0.85, 0.86]);
+        beacon(mx, y + lm.spire * (s > 0 ? 1 : 0.8), mz);
       }
+      // On the corner pylons' caps.
+      for (const fx of [t.minX + i0, t.maxX - i0 - fin]) for (const fz of [t.minZ + i0, t.maxZ - i0 - fin]) beacon(fx + fin / 2, y + ht + 3.9, fz + fin / 2);
       break;
     }
     case 'wedge': {
@@ -323,9 +368,13 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
         const ya = y + rise * k;
         const yb = ya + rise * 0.7;
         // The sloped pane, then the riser at its back up to the next step.
+        // The glass roof's panes and risers lit from inside, brighter up the steps.
+        glazing(0.4 + 0.12 * k);
         faced(P(pa, q1, ya), P(pa, q0, ya), P(pb, q0, yb), P(pb, q1, yb), up(dirP(-1), 1), slate);
+        glazing(0.7 + 0.1 * k);
         if (k < n - 1) faced(P(pb, q1, yb), P(pb, q0, yb), P(pb, q0, ya + rise), P(pb, q1, ya + rise), dirP(-1), scaleRgb(slate, 1.35));
         // The side walls under this step, at both ends of the slope.
+        flood(y);
         for (const [qq, sgn] of [[q0, -1], [q1, 1]] as const) faced(P(pa, qq, y), P(pb, qq, y), P(pb, qq, k < n - 1 ? ya + rise : yb), P(pa, qq, ya), dirQ(sgn), steel);
       }
       // The high end's wall, facing out.
@@ -345,7 +394,11 @@ export function drawLandmark(facade: GeoBuilder, trim: GeoBuilder, b: Building, 
       faced(P(L - 0.3 - bt, bq - bl, yr), P(L - 0.3 + bt, bq - bl, yr), P(L - 0.3 + bt, bq + bl, yr + 7), P(L - 0.3 - bt, bq + bl, yr + 7), up(dirQ(-1), 0.4), steel);
       const [mx, , mz] = P(L - 0.3, bq + bl, 0);
       prism(trim, mx, mz, 0.25, 0.08, yr + 7, yr + 7 + lm.spire, 6, [0.85, 0.85, 0.86]);
+      beacon(mx, yr + 7 + lm.spire, mz);
+      cornerBeacons(0.13, 0.15);
       break;
     }
   }
+  trim.seed = 0;
+  return beacons;
 }

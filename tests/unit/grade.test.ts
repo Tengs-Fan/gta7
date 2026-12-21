@@ -62,6 +62,16 @@ describe('gradeAt', () => {
     }
   });
 
+  it('keeps blacks at night: the grey floor stays under sRGB 13, and rain does not raise it', () => {
+    // A floor of 0.012 is sRGB 9, 10, 12 after ACES; at 0.025 (25) the county and a storm were one grey veil.
+    for (const h of [22, 0, 2]) {
+      expect(gradeAt(h).lift, `${h} h`).toBeGreaterThan(0);
+      expect(gradeAt(h).lift, `${h} h`).toBeLessThanOrEqual(0.012);
+      expect(gradeAt(h, { cloud: 1, rain: 1, storm: 1 }).lift).toBeLessThanOrEqual(gradeAt(h).lift);
+    }
+    expect(gradeAt(12).lift).toBe(0);
+  });
+
   it('is continuous in the weather inputs', () => {
     const keys: Array<keyof GradeWeather> = ['cloud', 'rain', 'storm'];
     let worst = 0;

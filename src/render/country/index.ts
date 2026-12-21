@@ -23,7 +23,8 @@ import { buildDriveIn } from './driveIn';
 import { FarmsView } from './farms';
 import { FieldsView } from './fields';
 import { buildCountryGround } from './ground';
-import { buildHills } from './hills';
+import { buildHills, rockMaterial } from './hills';
+import { setLandTier, shoreStones } from './land';
 import { CountryLife } from './life';
 import { PlacesKit } from './kit';
 import { buildLake } from './lake';
@@ -35,7 +36,11 @@ import { buildCountryRoads } from './roads';
 import { buildTown } from './town';
 import { buildTrack } from './track';
 import { ValleyView } from './valley';
+import { vergeGeometry, VERGE_RING } from './verges';
 import { buildWoods } from './woods';
+
+/** The kinds of tufts drawn within a ring of the camera. */
+export type FlowerKind = 'patch' | 'tussock' | 'verge';
 
 /** Where the camera is, as the frame's updates see it. */
 export interface Camera {
@@ -54,8 +59,9 @@ export class CountryView {
   /** The ground's cells, each drawn by its near or its far meshes (addCell). */
   private readonly cells: Array<{ bounds: Rect; near: THREE.Mesh[]; far: THREE.Mesh[]; silhouette: boolean }> = [];
   /** The wildflower and tussock cells, hidden past the tier's FLOWER_RING (setTier, cull). */
-  private readonly flowerCells: Array<{ mesh: THREE.Mesh; bounds: THREE.Box3; tussock: boolean }> = [];
+  private readonly flowerCells: Array<{ mesh: THREE.Mesh; bounds: THREE.Box3; kind: FlowerKind }> = [];
   private flowerRing: FlowerRing = FLOWER_RING.high;
+  private vergeRing: number = VERGE_RING.high;
   readonly farms: FarmsView;
   readonly fields: FieldsView;
   /** The crows, the dairy's dog, the crop-duster, the combine and the balloon: the renderer drives it each frame (life/index.ts). */
@@ -64,6 +70,16 @@ export class CountryView {
   readonly valley: ValleyView;
   /** The ranch's horses and sheep (ranch.ts). */
   readonly ranch: RanchView;
+  /** The wildflowers' material, which the verges' tufts share, and whether High's own layers are built (setTier). */
+  private readonly flowers: THREE.Material;
+  private highBuilt = false;
+  /**
+   * The lake's stones' material, made with the county though the stones are not: the renderer hands the county's wet
+   * materials to the headlights before it chooses a tier.
+   */
+  private readonly stone: THREE.Material;
+  /** The land's materials (land.ts: the grass and the lake's shore), their detail compiled by tier. */
+  readonly land: THREE.Material[] = [];
   /** Where the camera is, for the animators (update). */
   private readonly cam: Camera = { x: 0, y: 0, z: 0 };
   private readonly sun = new THREE.Vector3();
@@ -91,6 +107,7 @@ export class CountryView {
     buildCountryRoads(this);
     buildBridge(this);
     buildHills(this);
+    this.stone = rockMaterial(this);
     this.reflectors = new Reflectors(this);
     buildPoles(this);
     this.farms = new FarmsView(this);
@@ -114,16 +131,28 @@ export class CountryView {
     // Lake Lomas and Pinewood: a kit of their own (their signs and windows need their own atlas), as the farms have.
     const lakeKit = new PlacesKit();
     this.animated.push(buildLake(this, lakeKit, wind));
-    buildWoods(this, lakeKit, wind);
+    // The verges' tufts share the wildflowers' cards; upright and pale by the roads, they take the headlights by the
+    // crops' rule, wildflowers and all (lightSprites.ts lightGround).
+    this.flowers = buildWoods(this, lakeKit, wind);
+    this.fields.crops.push(this.flowers as THREE.MeshStandardMaterial);
     lakeKit.finish(this);
     this.camp = new Campfire(this);
   }
 
   /** The tier's crops near the camera (quality.ts CROP_RING). */
   setTier(tier: QualityTier | 'software'): void {
-    this.fields.setTier(CROP_RING[tier]);
+    // The verges' tufts and the lake's stones are drawn on High alone: built the first time High is chosen (about 35 ms),
+    // never on a machine that plays on Medium or Low.
+    if (tier === 'high' && !this.highBuilt) {
+      this.highBuilt = true;
+      this.addFlowers(vergeGeometry(this), this.flowers, 'verge');
+      this.addFlowers(shoreStones(this), this.stone, 'verge', 'shore-stones', true);
+    }
+    this.fields.setTier(CROP_RING[tier], tier);
+    setLandTier(this.land, tier === 'high');
     this.life.setTier(tier);
     this.flowerRing = FLOWER_RING[tier];
+    this.vergeRing = VERGE_RING[tier];
   }
 
   /**
@@ -160,12 +189,15 @@ export class CountryView {
     if (parts[0] !== geo) geo.dispose();
   }
 
-  /** The wildflowers (or, with `tussock`, the tussocks) as `add` cuts them, each cell drawn only within the tier's ring of the camera. */
-  addFlowers(geo: THREE.BufferGeometry, mat: THREE.Material, tussock: boolean): void {
+  /**
+   * The wildflowers, the tussocks or the verges' tufts (`kind`; the lake's pebbles are drawn as the verges are) as `add`
+   * cuts them, each cell drawn only within the tier's ring of the camera (FLOWER_RING; the verges' VERGE_RING).
+   */
+  addFlowers(geo: THREE.BufferGeometry, mat: THREE.Material, kind: FlowerKind, name = kind === 'patch' ? 'wildflowers' : kind === 'tussock' ? 'tussocks' : 'verge-grass', shadow = false): void {
     const before = this.group.children.length;
-    this.add(geo, mat, { name: tussock ? 'tussocks' : 'wildflowers', receive: false });
+    this.add(geo, mat, { name, receive: shadow, shadow });
     for (const mesh of this.group.children.slice(before) as THREE.Mesh[]) {
-      this.flowerCells.push({ mesh, bounds: new THREE.Box3().setFromObject(mesh), tussock });
+      this.flowerCells.push({ mesh, bounds: new THREE.Box3().setFromObject(mesh), kind });
     }
   }
 
@@ -189,8 +221,8 @@ export class CountryView {
     this.visibility.update(x, z, reach);
     this.farms.cull(x, z, reach);
     this.valley.cull(x, z, reach);
-    for (const { mesh, bounds, tussock } of this.flowerCells) {
-      const ring = tussock ? this.flowerRing.tussock : this.flowerRing.patch;
+    for (const { mesh, bounds, kind } of this.flowerCells) {
+      const ring = kind === 'verge' ? this.vergeRing : this.flowerRing[kind];
       const d = Math.hypot(Math.max(bounds.min.x - x, 0, x - bounds.max.x), Math.max(bounds.min.z - z, 0, z - bounds.max.z));
       mesh.visible = mesh.visible && ring > 0 && d <= ring;
     }

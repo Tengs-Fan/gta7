@@ -348,8 +348,10 @@ export class Interactions {
     const item = shopItems().find((i) => i.id === itemId);
     if (!item) return 'Unknown item.';
     const p = slot.character;
+    // A gun held only on a contact's loan is not his: it sells whole, and is his from then on.
+    const lent = !!item.weapon && slot.id === 0 && !!sim.missions.active?.lentGun(item.weapon);
     let price = item.price;
-    if (item.weapon && p.inventory.has(item.weapon)) price = WEAPONS[item.weapon].ammoPrice;
+    if (item.weapon && p.inventory.has(item.weapon) && !lent) price = WEAPONS[item.weapon].ammoPrice;
     if (item.id === 'armor' && p.armor >= 100) return 'You are already wearing armor.';
     if (item.id === 'health' && p.health >= p.maxHealth) return 'You are already healthy.';
     // A bat or a knife is bought once: there is no ammo to top up.
@@ -360,6 +362,7 @@ export class Interactions {
       const had = p.inventory.has(item.weapon);
       p.inventory.give(item.weapon, item.ammo);
       if (!had) p.inventory.current = item.weapon;
+      if (lent) sim.missions.active!.bought(item.weapon);
     } else if (item.id === 'armor') {
       p.armor = 100;
     } else if (item.id === 'health') {
@@ -371,7 +374,7 @@ export class Interactions {
 
   /** Price the shop shows for an item right now (ammo refill if already owned). */
   priceOf(item: ShopItem, slot: PlayerView = this.sim.players[0]!): number {
-    if (item.weapon && slot.character.inventory.has(item.weapon)) return WEAPONS[item.weapon].ammoPrice;
+    if (item.weapon && slot.character.inventory.has(item.weapon) && !(slot.id === 0 && this.sim.missions.active?.lentGun(item.weapon))) return WEAPONS[item.weapon].ammoPrice;
     return item.price;
   }
 

@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CONTACT_FADE_IN, CONTACT_INTENSITY, ContactShadows } from '../../src/render/contactShadows';
 import { HIGH_PIXEL_BUDGET, pixelRatioFor, QUALITY, QUALITY_TIERS } from '../../src/render/quality';
 import { PART_LAYER, SHADOW_LAYER, VehiclePartBatches } from '../../src/render/vehicleBatches';
+import { lampOf } from '../../src/render/vehicleLamps';
 import { VehicleView } from '../../src/render/vehicleView';
 import { makeSim } from './helpers';
 import type { Vehicle } from '../../src/sim/entities';
@@ -84,8 +85,10 @@ describe('vehicle part batches', () => {
     const at30 = batches.counts;
     // Tyres, rims, and every head, tail and reverse lamp in one more draw. Revised (mission 3 cars, VAL-CAR-006):
     // plus the shade under every car, one more instanced draw for all of them (it does not grow with the cars either).
+    // Revised (round 10): a near car's lenses are faces of its own fittings (vehicleLamps), drawn in the draw it had
+    // anyway; the lens batch draws far cars' lenses.
     expect(at30.meshes).toBe(at10.meshes);
-    expect(at30.meshes).toBe(4);
+    expect(at30.meshes).toBe(3);
     const s = ten[0]!.view.group;
     const tire = s.getObjectByName('tire') as THREE.Mesh;
     const rim = s.getObjectByName('rim') as THREE.Mesh;
@@ -94,7 +97,7 @@ describe('vehicle part batches', () => {
     // Cars removed from the frame hold no slots.
     frame(batches, thirty.slice(0, 3));
     expect(batches.instancesOf(tire.geometry)).toBe(12);
-    expect(batches.counts.instances).toBe(3 * 14);
+    expect(batches.counts.instances).toBe(3 * 9);
     frame(batches, []);
     expect(batches.counts).toMatchObject({ meshes: 0, instances: 0 });
     for (const m of batches.group.children) expect(m.visible).toBe(false);
@@ -121,7 +124,15 @@ describe('vehicle part batches', () => {
       if (o instanceof THREE.Mesh && o.layers.isEnabled(PART_LAYER) && o.visible) parts.push(o);
     });
     // Revised (round 9 cars): and the light bar's divider and two end caps.
-    expect(parts.length).toBe(19);
+    // Revised (round 10): its five lamps' lenses are drawn in its own fittings, not in the batches (see below).
+    const lamps = parts.filter((p) => p.name === 'lamp');
+    expect(lamps.length).toBe(5);
+    parts.splice(0, parts.length, ...parts.filter((p) => p.name !== 'lamp'));
+    expect(parts.length).toBe(14);
+    const ids = new Set<number>();
+    const lampAttr = (view.group.getObjectByName('exterior') as THREE.Mesh).geometry.getAttribute('lamp');
+    for (let i = 0; i < lampAttr.count; i++) ids.add(lampAttr.getX(i));
+    expect([...ids].sort()).toEqual([0, 1, 2, 3, 4, 5]);
     const inst = new THREE.Matrix4();
     for (const p of parts) {
       const want = p.matrixWorld.clone();
@@ -173,14 +184,23 @@ describe('vehicle part batches', () => {
     dented.v.dents.push({ lx: 0.6, ly: 0.3, lz: dented.v.spec.length / 2, nx: 0, nz: -1, depth: 0.25 } as never);
     dented.v.dentVersion++;
     dented.view.sync(dented.v, 1 / 60, 0, 0);
+    // Revised (round 10): near, a car's lenses are its fittings' own faces: the wreck's are charred with them, the
+    // dented one's smashed lamp dark in its fittings; the lens batch draws a far car's.
+    const fittings = (view: VehicleView): THREE.Material => (view.group.getObjectByName('exterior') as THREE.Mesh).material as THREE.Material;
+    expect((fittings(wreck.view) as THREE.MeshStandardMaterial).color.getHex()).toBe(0x1d1b19);
+    expect([1, 2, 3, 4, 5].filter((id) => lampOf(fittings(dented.view), id)[3] === 1).length).toBeGreaterThan(0);
+    const smashed = dented.view.group.children.filter((o): o is THREE.Mesh => o.name === 'lamp' && o instanceof THREE.Mesh && (o.material as THREE.MeshStandardMaterial).color.getHex() === 0x161616);
+    expect(smashed.length).toBeGreaterThan(0);
+    for (const { view } of list) view.setDistant(true);
     frame(batches, list);
     const tire = wreck.view.group.getObjectByName('tire') as THREE.Mesh;
     expect(batches.instancesOf(tire.geometry)).toBe(4);
     const live = (batches.group.children as THREE.InstancedMesh[]).filter((m) => m.count > 0);
     // Charred rims are drawn with the wreck's burnt material.
     expect(live.some((m) => (m.material as THREE.MeshStandardMaterial).color.getHex() === 0x1d1b19 && batches.partOf(m)?.geometry === (wreck.view.group.getObjectByName('rim') as THREE.Mesh).geometry)).toBe(true);
-    // The lamps share one draw; the smashed one is dark and unlit, the charred ones too.
-    // (Revised, mission 3 cars: the under-car shade is tinted per instance too; the lamps' draw carries their glow.)
+    // The far wreck's lamps share one draw, charred and unlit (the dented one, bent, draws its lenses in its own
+    // fittings). (Revised, mission 3 cars: the under-car shade is tinted per instance too; the lamps' draw carries
+    // their glow.)
     const lamps = live.find((m) => m.geometry.getAttribute('partEmissive'))!;
     const colours = new Set<number>();
     const glows: number[] = [];
@@ -191,10 +211,9 @@ describe('vehicle part batches', () => {
       colours.add(c.getHex());
       glows.push(em.getX(i) + em.getY(i) + em.getZ(i));
     }
-    expect(lamps.count).toBe(10);
-    expect(colours.has(0x161616)).toBe(true);
-    expect(colours.has(0x1d1b19)).toBe(true);
-    expect(glows.filter((g) => g === 0).length).toBeGreaterThanOrEqual(6);
+    expect(lamps.count).toBe(5);
+    expect([...colours]).toEqual([0x1d1b19]);
+    expect(glows.every((g) => g === 0)).toBe(true);
     batches.dispose();
   });
 
@@ -217,9 +236,10 @@ describe('vehicle part batches', () => {
     }
     // Tyres, rims and one draw for every lamp, whatever state each is in. Revised (mission 3 cars): the lamps are lens
     // shapes in a batch of their own, so the box parts' bucket stays empty on a sedan, and the shade under the cars is
-    // one more shared draw (5 buckets, 4 draws).
-    expect(most).toBe(4);
-    expect(buckets).toBe(5);
+    // one more shared draw (5 buckets, 4 draws). Revised (round 10): near, the lenses are in each car's own fittings,
+    // lit by its fittings' state, so the lamps add no draw at all (4 buckets, 3 draws).
+    expect(most).toBe(3);
+    expect(buckets).toBe(4);
     batches.dispose();
   });
 });
@@ -260,7 +280,8 @@ describe('vehicle draw structure', () => {
       frame(batches, list);
       const body = view.group.getObjectByName('body') as THREE.Mesh;
       const glass = view.group.getObjectByName('glass') as THREE.Mesh;
-      const exterior = view.group.getObjectByName('exterior') as THREE.Mesh;
+      // (Revised, round 10: the far fittings are the near ones without the lenses, which the lens batch draws far.)
+      const exterior = { geometry: (view as unknown as { kindAssets: { farExterior: THREE.BufferGeometry } }).kindAssets.farExterior };
       expect(batches.instancesOf(body.geometry), kind).toBe(3);
       expect(batches.instancesOf(glass.geometry), kind).toBe(3);
       expect(batches.instancesOf(exterior.geometry), kind).toBe(3);

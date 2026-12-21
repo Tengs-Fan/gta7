@@ -269,36 +269,3 @@ export function cloudNoiseTexture(): THREE.DataTexture {
   t.needsUpdate = true;
   return t;
 }
-
-/**
- * The sky shader's fbm over the cloud noise, evaluated on the CPU (bilinear, full resolution):
- * octaves rotated and doubled each step, mean 0.5. Used to calibrate cloud cover.
- */
-export function cloudFbm(data: Uint8Array, px: number, py: number, octaves: number): number {
-  const S = CLOUD_NOISE_SIZE;
-  const sample = (qx: number, qy: number) => {
-    const tx = (qx / CLOUD_NOISE_CELLS) * S - 0.5;
-    const ty = (qy / CLOUD_NOISE_CELLS) * S - 0.5;
-    const x0 = Math.floor(tx);
-    const y0 = Math.floor(ty);
-    const fx = tx - x0;
-    const fy = ty - y0;
-    const at = (x: number, y: number) => data[(((y % S) + S) % S) * S + (((x % S) + S) % S)]! / 255;
-    const top = at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx;
-    const bot = at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx;
-    return (top * (1 - fy) + bot * fy - 0.5) / CLOUD_NOISE_SCALE;
-  };
-  let a = 0.5;
-  let s = 0;
-  let n = 0;
-  for (let i = 0; i < octaves; i++) {
-    s += a * sample(px, py);
-    n += a;
-    const nx = 1.6 * px - 1.2 * py + 17.1;
-    const ny = 1.2 * px + 1.6 * py + 9.3;
-    px = nx;
-    py = ny;
-    a *= 0.5;
-  }
-  return 0.5 + s / n;
-}

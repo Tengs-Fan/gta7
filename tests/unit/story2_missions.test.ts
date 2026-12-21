@@ -495,7 +495,7 @@ describe('6. Last Call (finale)', () => {
     parkAt(sim, -1990, -520);
     stepUntil(sim, () => sim.wanted.level === 0, 150);
     stepUntil(sim, objectiveIs(sim, 'The story ends here: San Azura is yours'), 5);
-    stepUntil(sim, () => said.some((t) => /^That was the story's last mission/.test(t)), 30);
+    stepUntil(sim, () => said.some((t) => /^Vera's people meet you/.test(t)), 5);
     console.log(`Last Call wanted timeline:\n${timeline.join('\n')}`);
     expect(timeline.some((l) => /: [345]★/.test(l))).toBe(true);
     expectPassed(sim, 'last_call', money, reward('last_call'), saves);
