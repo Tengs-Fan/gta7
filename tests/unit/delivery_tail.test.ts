@@ -114,7 +114,7 @@ describe("Hot Delivery's tail", () => {
     left.sort((a, b) => a - b);
     const median = left[left.length >> 1]!;
     console.log(`${rows.join('\n')}\nengaged ${engaged}, passed ${passed} of ${SEEDS}; median ${median.toFixed(1)} s left`);
-    // Over 72 seeds: engaged in 62, passed 71; median 37.5 s left (with the car it was before, sent from round a corner: 50, 48 and 34.2).
+    // Over 72 seeds: engaged in 62, passed 71; median 37.5 s left.
     expect(engaged).toBeGreaterThanOrEqual(18);
     expect(passed).toBeGreaterThanOrEqual(22);
     expect(median).toBeGreaterThan(25);
