@@ -417,10 +417,11 @@ const WHITE = new THREE.Color(0xffffff);
 /**
  * By day the light the sky gives is this far on its way from the drawn sky's colour to a grey of the same luminance. The
  * drawn zenith is a poster blue, 27 times as blue as it is red at noon where a clear sky's is about three, and as light
- * it turned everything out of the sun violet: a grey pavement in shade came out at sRGB 101, 117, 164, and now about
- * 115, 118, 133. The dome, the fog and the sea's reflection keep the drawn colour, and so does the night's moonlit blue.
+ * it turned everything out of the sun violet: downtown's shaded pavement at 11:00 read sRGB 128, 140, 174. At 0.45 it
+ * reads about 137, 140, 155, still cool; at 0.7 it is grey, and brown at 17:00. The dome, the fog and the sea's
+ * reflection keep the drawn colour, and so does the night's moonlit blue.
  */
-export const SKY_LIGHT_GREY = 0.7;
+export const SKY_LIGHT_GREY = 0.45;
 /** The zenith's colour as light, at a darkness (see SKY_LIGHT_GREY); its luminance is the drawn zenith's. */
 export function skyLightTop(top: THREE.Color, night: number, out: THREE.Color): THREE.Color {
   const l = luminance(top);

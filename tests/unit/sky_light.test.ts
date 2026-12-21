@@ -9,12 +9,12 @@ const lum = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 describe('the sky as light', () => {
   const noon = new THREE.Color(0x2b6cd4);
 
-  it('by day keeps the drawn sky\'s luminance and a slight cool cast (a clear sky is about three times as blue as red)', () => {
+  it('by day keeps the drawn sky\'s luminance and a slight cool cast (it was 27 times as blue as red)', () => {
     const c = skyLightTop(noon, 0, new THREE.Color());
     expect(lum(c)).toBeCloseTo(lum(noon), 6);
     expect(noon.b / noon.r).toBeGreaterThan(20);
-    expect(c.b / c.r).toBeGreaterThan(1.5);
-    expect(c.b / c.r).toBeLessThan(4);
+    expect(c.b / c.r).toBeGreaterThan(3);
+    expect(c.b / c.r).toBeLessThan(6);
     expect(c.g).toBeGreaterThan(c.r);
   });
 
