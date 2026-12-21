@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
-import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen , wallBack , WRACK , wrackWeed , lawnClump } from '../../src/render/city/groundDetail';
+import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen , wallBack , WRACK , wrackWeed , lawnClump , beachTrail } from '../../src/render/city/groundDetail';
 import { DRAIN_HALF_LONG, DRAIN_HALF_SHORT, drainsOf, gratedTrees, TREE_GRATE_HALF } from '../../src/render/city/roads';
 import { decodeKerb, PIT_REACH, PIT_TEXEL, pitMapData } from '../../src/render/city/surfaces';
 import { lawnPathCorners } from '../../src/render/city/ground';
@@ -441,5 +441,16 @@ describe('the streets\' seeds', () => {
     const across = W.roads.segments.filter((s) => s.vertical).map(segmentSeed);
     for (const s of across) expect(along.has(s)).toBe(false);
     expect(atTier(true, () => compiled(mat('roads')).fragmentShader)).toContain('40009.0 * step( vRoadSide');
+  });
+});
+
+describe('footprint trails', () => {
+  it('each step to their own beat and end where their walker stopped', () => {
+    const drawn = Array.from({ length: 80 }, (_, i) => beachTrail(i - 40)).filter((t) => t.drawn);
+    expect(new Set(drawn.map((t) => Math.round(t.reach))).size).toBeGreaterThan(8);
+    expect(new Set(drawn.map((t) => Math.round((t.shift % 0.68) * 20))).size).toBeGreaterThan(5);
+    const fs = atTier(true, () => compiled(mat('beach')).fragmentShader);
+    expect(fs).toContain('gp.x + z0 * 3.1');
+    expect(fs).toContain('vec3( zc, 123.0, 0.0 )');
   });
 });

@@ -569,16 +569,25 @@ export function lawnClump(noise: (u: number, v: number) => number, x: number, z:
   return noise(x * 0.41 + 0.13 + LAWN_WARP * (m1 - 0.5), z * 0.41 + 0.13 + LAWN_WARP * (macro - 0.5));
 }
 
+/**
+ * A walker's trail in the band \`zc\` of shore: whether there is one, how far (m) its strides are shifted, and how far (m)
+ * out from the promenade it goes before it ends.
+ */
+export function beachTrail(zc: number): { drawn: boolean; shift: number; reach: number } {
+  const z0 = groundHash(zc, 121, 0);
+  return { drawn: z0 < 0.55, shift: z0 * 3.1, reach: BEACH_W * (0.15 + 0.4 * groundHash(zc, 123, 0)) };
+}
+
 /** The city's beach (uGroundBeach: minX, minZ, maxX, maxZ): trodden and tracked within this far (m) of its inland edge. */
 export const BEACH_TRODDEN = 16;
-/** Footprint trails from the promenade to the water: one per TRAIL_CELL m of shore at most; a stride is TRAIL_STRIDE m. */
+/** Footprint trails out from the promenade: one per TRAIL_CELL m of shore at most; a stride is TRAIL_STRIDE m. */
 export const TRAIL_CELL = 7;
 export const TRAIL_STRIDE = 0.68;
 
 /**
  * High, sand (city and county): shells and pebbles flecked over the dry sand, and a wrack line of dark weed bits at the
  * wet band's inland edge; on the city's beach the sand near the promenade trodden into dents and footprint trails
- * leading down to the water. Sets gPrint and gPrintN (a print's depth and slope) for the normal chunk.
+ * leading out across the sand. Sets gPrint and gPrintN (a print's depth and slope) for the normal chunk.
  */
 export const SAND_HIGH_GLSL = /* glsl */ `
   {
@@ -605,14 +614,15 @@ export const SAND_HIGH_GLSL = /* glsl */ `
     vec2 to = gp - tpos;
     float tsz = 0.8 + 0.4 * fract( t0 * 7.3 );
     float dR = step( t0, 0.45 * top ) > 0.5 ? length( vec2( dot( to, tdir ) / 0.13, dot( to, vec2( - tdir.y, tdir.x ) ) / 0.055 ) ) / tsz : 1e3;
-    // Trails: in some TRAIL_CELL m bands of shore a walker's prints, left and right, run from the promenade to the sea.
+    // Trails: in some TRAIL_CELL m bands of shore a walker's prints, left and right, lead out from the promenade, each its own stride and length.
     float zc = floor( gp.y / ${n(TRAIL_CELL)} );
     float z0 = gH( vec3( zc, 121.0, 0.0 ) );
     float tz = ( zc + 0.5 + ( z0 - 0.5 ) * 0.5 ) * ${n(TRAIL_CELL)} + 2.2 * ( gN( vec2( gp.x * 0.021, zc * 0.37 + 0.2 ) ) - 0.5 );
-    float fi = floor( gp.x / ${n(TRAIL_STRIDE)} );
+    float walkX = gp.x + z0 * 3.1;
+    float fi = floor( walkX / ${n(TRAIL_STRIDE)} );
     float fside = mod( fi, 2.0 ) * 2.0 - 1.0;
-    vec2 fo = gp - vec2( ( fi + 0.5 ) * ${n(TRAIL_STRIDE)}, tz + fside * 0.12 );
-    float trail = onBeach * step( z0, 0.55 ) * step( gp.x - uGroundBeach.x, ${n(BEACH_W * 0.45)} );
+    vec2 fo = vec2( walkX - ( fi + 0.5 ) * ${n(TRAIL_STRIDE)}, gp.y - tz - fside * 0.12 );
+    float trail = onBeach * step( z0, 0.55 ) * step( gp.x - uGroundBeach.x, ${n(BEACH_W)} * ( 0.15 + 0.4 * gH( vec3( zc, 123.0, 0.0 ) ) ) );
     float dT = trail > 0.5 ? length( fo / vec2( 0.13, 0.05 ) ) : 1e3;
     float fd = min( dR, dT );
     vec2 fw = dT < dR ? fo : to;
