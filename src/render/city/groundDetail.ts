@@ -74,7 +74,7 @@ export function crackGlsl(lanes: boolean, high: boolean): string {
     float cseed = kerbedC > 0.5 ? floor( ( gp.x + gp.y + 0.5 * ( vGround.y + vGround.z ) - vGround.y - vGround.x ) * 4.0 + 0.5 ) : floor( ( vGround.y + vGround.z ) * 4.0 + 0.5 ) + 7919.0 * floor( chw * 4.0 + 0.5 );
     float w1 = gN( segK > 0.5 ? vec2( cs * 0.13, 0.31 + cside * 0.43 ) : gp * 0.29 + 0.17 );
     float tcell = floor( cs / ${n(TRANS_CELL)} );
-    float w2 = gN( segK > 0.5 ? vec2( ca * 0.27, 0.61 + tcell * 0.37 ) : gp.yx * 0.23 + 0.61 );
+    float w2 = gN( segK > 0.5 ? vec2( vGround.x * 0.27, 0.61 + tcell * 0.37 ) : gp.yx * 0.23 + 0.61 );
     float clanes = chw > 6.5 ? 2.0 : 1.0;
     float aw = ca + 0.1 * ( w1 - 0.5 );
     float jd = 1e3;
@@ -276,8 +276,8 @@ export function cityRoadGlsl(): string {
     vec2 bwheel = exp( - btq * btq );
     vec2 bmq = boff / 0.65;
     vec2 bmid = exp( - bmq * bmq );
-    float bst = gN( vec2( bp.x * 0.031, ba.x * 1.07 ) + 0.27 );
-    float bst2 = gN( vec2( bp.y * 0.031, ba.y * 1.07 ) + 0.57 );
+    float bst = gN( vec2( bp.x * 0.031, bp.y * 1.07 ) + 0.27 );
+    float bst2 = gN( vec2( bp.y * 0.031, bp.x * 1.07 ) + 0.57 );
     float bd = min( bhx - abs( bp.x ), bhz - abs( bp.y ) );
     float bseam = gBand( bd - 0.09, 0.08, gpx );
     float btone = mix( 0.84, 1.08, gH( vec3( floor( gp - bp + 0.5 ), 7.0 ) ) );
@@ -301,7 +301,7 @@ export const ROAD_HIGH_GLSL = /* glsl */ `
     float wheel = exp( - tq * tq );
     float mq = soff / 0.65;
     float mid = exp( - mq * mq );
-    float st = gN( vec2( vGround.y * 0.031, sa * 1.07 ) + 0.27 ) * 0.6 + gN( vec2( vGround.y * 0.0093, sa * 0.29 ) + 0.63 ) * 0.4;
+    float st = gN( vec2( vGround.y * 0.031, vGround.x * 1.07 ) + 0.27 ) * 0.6 + gN( vec2( vGround.y * 0.0093, vGround.x * 0.29 ) + 0.63 ) * 0.4;
     tone *= 1.0 + segK * ( 0.14 * wheel - 0.26 * mid * ( 0.55 + 0.9 * st ) + 0.5 * ( st - 0.5 ) * ( 0.35 + wheel + mid ) );
     gRough -= segK * 0.05 * wheel;
   }`;

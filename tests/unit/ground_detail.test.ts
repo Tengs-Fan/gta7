@@ -417,3 +417,14 @@ describe('patterns that must not repeat along a line', () => {
     expect(atTier(true, () => compiled(mat('beach')).fragmentShader)).not.toContain('gN( gp * 0.6 + 0.47 )');
   });
 });
+
+describe('the two halves of a road', () => {
+  it('carry different streaks: no noise is read at a distance folded across the centre line', () => {
+    for (const name of ['roads', 'country-roads']) {
+      const fs = atTier(true, () => compiled(mat(name)).fragmentShader);
+      const reads = fs.match(/gN\([^;]*;/g)!;
+      expect(reads.length).toBeGreaterThan(5);
+      for (const r of reads) expect(r, r).not.toMatch(/\b(ca|sa|ra|ba)\b/);
+    }
+  });
+});
