@@ -131,6 +131,11 @@ export class WantedSystem {
    * 53 s with no risk at all: $1,400 a minute). Cleared as a new chase starts from no stars.
    */
   private unearned = false;
+  /**
+   * Why this chase's first star came (what the first-star hint explains): an officer saw the crime, a witness phoned it
+   * in, or it is one always reported (CRIMES' witness 'none'). Null at 0 stars, and for stars a mission or a cheat set.
+   */
+  starCause: 'seen' | 'phoned' | 'always' | null = null;
 
   constructor(private readonly sim: Sim, readonly slot: PlayerSlot) {}
 
@@ -156,18 +161,19 @@ export class WantedSystem {
       if (sim.streetCrime.witnesses) sim.witnesses.witnessed(type, x, z, this.slot);
       return;
     }
-    this.commit(type, x, z);
+    this.commit(type, x, z, def.witness === 'none' ? 'always' : 'seen');
   }
 
   /** A crime a witness phoned in (see WitnessSystem): it counts as if the police had seen it, where it happened. */
   reported(type: CrimeType, x: number, z: number): void {
     if (!this.sim.policeEnabled || this.slot.cheats.neverWanted || this.slot.down) return;
-    this.commit(type, x, z);
+    this.commit(type, x, z, 'phoned');
   }
 
-  private commit(type: CrimeType, x: number, z: number): void {
+  private commit(type: CrimeType, x: number, z: number, cause: 'seen' | 'phoned' | 'always'): void {
     const sim = this.sim;
     const def = CRIMES[type];
+    if (this.level === 0) this.starCause = cause;
     if (this.lastCrime === null || this.lastCrimeFrame !== sim.frame || def.heat >= CRIMES[this.lastCrime].heat) {
       this.lastCrime = type;
       this.lastCrimeFrame = sim.frame;
@@ -226,6 +232,7 @@ export class WantedSystem {
     } else if (level === 0) {
       this.responseUntil = -Infinity;
       this.lastCrime = null;
+      this.starCause = null;
     }
     if (level > this.slot.progress.stats.maxWanted) this.slot.progress.stats.maxWanted = level;
     sim.events.emit('wanted', { level, previous: prev, ...this.slot.tag });

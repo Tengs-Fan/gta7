@@ -42,7 +42,7 @@ function blipsOfEverySim(): Blip[][] {
   mission.missions.active!.mark({ x: car.pos.x + 30, z: car.pos.z }, 'Somewhere');
   mission.missions.active!.mark(car, 'That car');
   both(mission);
-  // Wanted, in a taxi a pedestrian waves down: a police car, an officer on foot, the helicopter, the fare.
+  // Wanted, in a taxi a pedestrian waves down: a police car, an officer on foot, the helicopter, the fare, a witness calling.
   const wanted = makeSim({ ambient: false });
   const p = wanted.player.pos;
   const taxi = wanted.spawnVehicle('taxi', p.x, p.z, 0);
@@ -55,6 +55,8 @@ function blipsOfEverySim(): Blip[][] {
   wanted.spawnVehicle('police', p.x + 30, p.z, 0).owner = 'police';
   wanted.spawnCharacter('cop', p.x - 12, p.z);
   wanted.helis.push(new Helicopter(wanted.newId(), p.x + 12, 40, p.z + 12));
+  // A witness on the phone to the police (witnesses.ts callers).
+  wanted.spawnCharacter('civilian', p.x - 6, p.z + 4).phoneTimer = 4;
   both(wanted);
   return out;
 }
