@@ -342,7 +342,9 @@ export class Hud {
         // Checkpoint sound + the gate pulse confirm progress; the navigation
         // card already names the next turn, so don't repeat it in the help box.
         if (job?.kind === 'streetRun' && job.stage === 'racing' && /^CHECKPOINT \d+\//.test(e.text)) return;
-        this.help(e.text, e.duration);
+        // A message is text, and the help box takes HTML (the hints' keycaps): a multiplayer server's "X killed you."
+        // carries a name its player chose, which must not be read as markup.
+        this.help(escapeHtml(e.text), e.duration);
       }),
       ev.on('subtitle', (e) => {
         if (!this.mine(e)) return;
