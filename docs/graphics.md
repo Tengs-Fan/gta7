@@ -289,7 +289,7 @@ The sun's disc is drawn along the sun's direction, which is the key light's whil
 High in the sky its centre (4.2 times its colour) passes the bloom's threshold and stays under its cap (`BLOOM_CEIL`), so the bloom draws a small glow round it; on the horizon it is a soft orange disc that does not bloom, and the glow round it (the sea mirrors `SKY_SUN_HALO`) stays under the threshold.
 At dusk and dawn the horizon warms towards the sun and cools away from it, the sky over it turns deep blue within some ten degrees of the horizon, and after sunset the earth's shadow rises in the east as a blue-grey band with the pink of the sunlit air above it.
 The gradient meets the fog's colour at the horizon (`uFog` is `scene.fog.color` itself), so the distant city, the hills and the sea fade into the sky's own haze at every hour; the night's and the city's glows and the sun's are light added over it, as before.
-By day the dome's gradient climbs from the palette's horizon to its top as `pow(h, 0.55)` near the horizon, which the sea's reflection regrades to, and as `pow(h, 0.42)` from about 10 degrees up, so the sky between the clouds is blue in the afternoon too.
+By day the dome's gradient climbs from the palette's horizon to its top as `pow(h, 0.55)` up to 17 degrees, which the sea's reflection regrades to, and towards `pow(h, 0.4)` above, so the sky between the clouds is blue in the afternoon too.
 
 ## Props, foliage and dressing
 

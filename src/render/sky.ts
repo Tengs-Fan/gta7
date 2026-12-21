@@ -133,10 +133,10 @@ export const HAZE_BAND = 0.045;
 /** Distance (m) over which a cloud sinks into the haze by 1 - 1/e: 15 km out (8 degrees up) a third of it is haze. */
 export const CLOUD_HAZE = 36000;
 /**
- * How the sky's own gradient climbs (the exponent of the elevation): at the horizon as the sea regrades its reflection
- * (sea.ts), and faster from some ten degrees up, so the sky between the clouds is blue; dusk narrows it away from the sun.
+ * How the sky's own gradient climbs (the exponent of the elevation): up to 17 degrees as the sea regrades its reflection
+ * (sea.ts), and faster above, so the sky between the clouds is blue; dusk narrows it away from the sun.
  */
-const GRADIENT_POW = { low: 0.55, high: 0.42 } as const;
+const GRADIENT_POW = { low: 0.55, high: 0.4 } as const;
 
 /** Channels in a strike: the one the thunder comes from, and two further round the sky, so one of them stands in most views of the street. */
 export const BOLTS = 3;
@@ -468,7 +468,8 @@ void main() {
   // The sky's gradient. At dusk and dawn the horizon's colour hugs the horizon away from the sun, where it cools, and
   // climbs towards it.
   vec3 horizon = mix(uHorizon, mix(uHorizonSun, uHorizonAway, 1.0 - warm * warm), uDusk);
-  float t = mix(pow(hp, ${f(GRADIENT_POW.low, 2)}), pow(hp, ${f(GRADIENT_POW.high, 2)}), smoothstep(0.03, 0.2, hp));
+  float t = pow(clamp(h, 0.0, 1.0), ${f(GRADIENT_POW.low, 2)});
+  t = mix(t, pow(hp, ${f(GRADIENT_POW.high, 2)}), smoothstep(0.3, 0.55, hp));
   t = mix(t, 1.0 - exp(-hp / mix(0.12, 0.2, warm * warm)), uDusk);
   vec3 col = mix(horizon, uTop, t);
   // After sunset the earth's shadow rises in the east as a blue-grey band, with the pink of the sunlit air above it.
