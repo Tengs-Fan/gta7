@@ -847,8 +847,9 @@ export class GameRenderer {
       }),
       ev.on('splash', (e) => fx.splash(e.x, e.y + seaHeightAt(this.env.sea, e.x, e.z), e.z, e.big)),
       ev.on('driveInShush', () => this.country.shush(this.time)),
-      ev.on('lightning', () => {
+      ev.on('lightning', (e) => {
         if (this.lightningFlashes) this.flashAge = 0;
+        this.env.strike(e.x, e.z, this.cameraCtl.camera.position);
       }),
       ev.on('blood', (e) => fx.impact(e.x, e.y, e.z, -e.dx, -e.dy, -e.dz, 'flesh')),
     );

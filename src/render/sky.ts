@@ -135,6 +135,27 @@ export const CLOUD_HAZE = 36000;
 /** How the sky's own gradient climbs (the exponent of the elevation): main's 0.55 by day; dusk narrows it away from the sun. */
 const GRADIENT_POW = 0.55;
 
+/** Channels in a strike: the one the thunder comes from, and two further round the sky, so one of them stands in most views of the street. */
+export const BOLTS = 3;
+
+/**
+ * A strike's channels, seen from (camX, camZ), for the shader (unit bearing xz, distance in m, seed): the first where the
+ * strike is, the others about a third of the way round to each side and somewhat further off. Seeds come from the
+ * strike's place, so every client draws the same bolts.
+ */
+export function boltChannels(x: number, z: number, camX: number, camZ: number, out: THREE.Vector4[]): void {
+  const dx = x - camX;
+  const dz = z - camZ;
+  const dist = clamp(Math.hypot(dx, dz), 450, 1600);
+  const bearing = Math.atan2(dx, dz);
+  const seed = frac(x * 0.0137 + z * 0.0291) * 50 + 1;
+  for (let i = 0; i < BOLTS; i++) {
+    const turn = i === 0 ? 0 : (i === 1 ? 1 : -1) * (1.8 + 0.6 * frac(seed * 3.17 * i));
+    const far = i === 0 ? dist : 1000 + 700 * frac(seed * 1.73 * i);
+    out[i]!.set(Math.sin(bearing + turn), Math.cos(bearing + turn), far, seed + 17 * i);
+  }
+}
+
 export const SKY_VS = /* glsl */ `
 varying vec3 vDir;
 void main() {
@@ -155,6 +176,7 @@ const f = (x: number, d = 1): string => x.toFixed(d);
 export function skyFragmentShader(c: { sunLo: number; sunHi: number; starsAway: number }): string {
   const T = CLOUD_TILE;
   return /* glsl */ `
+#define BOLTS ${BOLTS}
 #define SUN_LO ${c.sunLo.toFixed(4)}
 #define SUN_HI ${c.sunHi.toFixed(4)}
 #define TEXELS ${f(SKY_NOISE_SIZE)}
@@ -198,10 +220,11 @@ uniform float uMoonPhase;
 uniform float uHalo;
 uniform float uNight;
 uniform float uGolden;
-// Dusk and dawn: how strongly the horizon warms towards the sun and cools away from it, the horizon's colour towards
-// the sun (pinker at dawn) and away from it, the earth's shadow on the eastern sky after sunset (strength, its top as a sine, its colour) and the pink
+// Dusk and dawn: how strongly the horizon warms towards the sun and cools away from it, the gold along the
+// horizon towards it, the horizon's colour towards the sun (pinker at dawn) and away from it, the earth's shadow on the eastern sky after sunset (strength, its top as a sine, its colour) and the pink
 // band above it.
 uniform float uDusk;
+uniform vec3 uDuskGlow;
 uniform vec3 uHorizonSun;
 uniform vec3 uHorizonAway;
 uniform float uEarthShadow;
@@ -221,7 +244,7 @@ uniform float uCloudHold;
 // The field value a cloud starts at, for the software sky, which draws the plan alone at the slab's base (m).
 uniform float uCloudT;
 uniform float uCloudBase;
-// 1 on High and Medium: the cloud's edges crumble and the cirrus lies in patches; Low saves the two reads.
+// 1 on High and Medium, whose clouds' edges crumble finer than their maps' texels; Low saves the read.
 uniform float uFine;
 // The clouds' light: the sun (or the moon) on them, the sky's light and the ground's; and the light the cirrus takes (it
 // sees the sun longer after sunset).
@@ -249,6 +272,11 @@ uniform float uCamY;
 uniform float uOvercast;
 uniform float uStormDark;
 uniform float uFlash;
+// The strike's channels: each one's bearing (unit xz), how far off it stands (m) and its seed; how brightly they glow
+// (they outlast the flash a little); and where the first enters the clouds, which light up most round it.
+uniform vec4 uBolt[BOLTS];
+uniform float uBoltGlow;
+uniform vec3 uBoltTop;
 varying vec3 vDir;
 
 float hash12(vec2 p) {
@@ -299,13 +327,13 @@ vec3 stars(vec3 d, float pix, float band) {
   if (face < 1.5) s = vec3(face < 0.5 ? 1.0 : -1.0, c.y, c.x);
   else if (face < 3.5) s = vec3(c.x, face < 2.5 ? 1.0 : -1.0, c.y);
   else s = vec3(c.x, c.y, face < 4.5 ? 1.0 : -1.0);
-  float mag = pow(hash12(key * 1.7 + 3.1), 6.0);
+  float mag = pow(hash12(key * 1.7 + 3.1), 9.0);
   float r = length(d - normalize(s)) / pix;
-  float core = 1.0 - smoothstep(0.4 + 0.5 * mag, 1.1 + 0.9 * mag, r);
+  float core = 1.0 - smoothstep(0.25 + 0.4 * mag, 0.85 + 0.75 * mag, r);
   float tw = 0.75 + 0.25 * sin(uTwinkle * (1.5 + 3.0 * jit.x) + jit.y * 40.0);
   float temp = hash12(key * 2.3);
   vec3 tint = temp < 0.55 ? mix(vec3(0.66, 0.76, 1.0), vec3(1.0, 0.97, 0.92), temp / 0.55) : mix(vec3(1.0, 0.97, 0.92), vec3(1.0, 0.72, 0.45), (temp - 0.55) / 0.45);
-  return tint * core * (0.12 + 2.2 * mag) * tw;
+  return tint * core * (0.07 + 2.2 * mag) * tw;
 }
 
 // The clouds along a ray, laid over the sky behind them: the maps' light in this frame's colours.
@@ -330,7 +358,9 @@ vec3 layClouds(vec3 sky, vec3 d, vec3 haze, float pix) {
   // The city's sodium light on the undersides over it.
   float overCity = 1.0 - smoothstep(uCityReach * 0.5, uCityReach * 1.6, length(d.xz * dist - uCityRel));
   vec3 c = uCloudSun * sun + uCloudAmb * light.g + (uCloudBounce + uCityUnder * overCity) * light.b;
-  c += vec3(0.5, 0.55, 0.72) * uFlash * 0.7;
+  // Lightning lights the clouds from inside, most round the strike.
+  float near = max(dot(d, uBoltTop), 0.0);
+  c += vec3(0.5, 0.55, 0.72) * uFlash * (0.2 + 0.9 * near * near * near * near) * (0.2 + 1.0 * light.g);
   // Under the bloom's threshold: in the sky only the sun's disc blooms.
   c *= min(1.0, 2.2 / max(max(c.r, max(c.g, c.b)), 1e-4));
   c = mix(c, haze, 1.0 - exp(-dist / CLOUD_HAZE));
@@ -344,7 +374,7 @@ vec4 cirrus(vec3 d, float pix) {
   vec2 w = frameOf(d.xz * dist, uHighDir);
   float graze = mix(1.0, 1.0 / d.y, 0.5);
   float fib = textureLod(uSkyNoise, uOffFibre + vec2(w.x / (FIBRE_TILE * FIBRE_STRETCH), w.y / FIBRE_TILE), lodAt(dist, FIBRE_TILE, pix, graze)).a;
-  float field = uFine > 0.5 ? textureLod(uSkyNoise, uOffPatch + w / PATCH_TILE, lodAt(dist, PATCH_TILE, pix, graze)).g : 0.6;
+  float field = textureLod(uSkyNoise, uOffPatch + w / PATCH_TILE, lodAt(dist, PATCH_TILE, pix, graze)).g;
   float a = smoothstep(0.25, 0.75, fib) * smoothstep(0.62 - 0.4 * uHighAmt, 0.85 - 0.2 * uHighAmt, field) * uHighAmt * 0.55;
   vec3 col = uHighSun * (1.0 + 0.8 * pow(max(dot(d, uSunDir), 0.0), 8.0)) + uCloudAmb * 0.5;
   return vec4(col, a * smoothstep(0.02, 0.12, d.y));
@@ -356,8 +386,55 @@ vec4 scud(vec3 d, float pix) {
   float dist = max(SCUD_ALT - uCamY, 40.0) / d.y;
   vec2 w = frameOf(d.xz * dist, uWindDir);
   float det = textureLod(uSkyNoise, uOffScud + w / SCUD_TILE, lodAt(dist, SCUD_TILE, pix, mix(1.0, 1.0 / d.y, 0.5))).b;
-  float a = smoothstep(0.6, 0.85, det) * uScud * 0.8;
+  float a = smoothstep(0.5, 0.95, det) * uScud * 0.6 * smoothstep(0.012, 0.09, d.y);
   return vec4(uCloudAmb * 0.62 + uCloudBounce * 0.3, a);
+}
+
+// A channel's sideways wander (m) at a height (m): straight runs between random kinks, in three sizes.
+float kinks(float y, float seed) {
+  float s = 0.0;
+  float amp = 62.0;
+  float cell = 170.0;
+  for (int i = 0; i < 3; i++) {
+    float u = y / cell + seed * 7.0;
+    float k = floor(u);
+    s += amp * (mix(hash12(vec2(k, seed)), hash12(vec2(k + 1.0, seed)), u - k) - 0.5);
+    amp *= 0.36;
+    cell *= 0.31;
+    seed += 3.7;
+  }
+  return s * 2.0;
+}
+
+// Lightning: channels from the clouds' base to the ground, each kinked, with three forks that die out on their way down.
+// A channel is a few metres wide and never under a pixel and a half, with a faint glow round it.
+vec3 bolts(vec3 d, vec2 hz, float pix) {
+  float level = max(length(d.xz), 1e-3);
+  float light = 0.0;
+  for (int b = 0; b < BOLTS; b++) {
+    vec4 B = uBolt[b];
+    float ahead = dot(hz, B.xy);
+    if (ahead < 0.3) continue;
+    float X = (hz.y * B.x - hz.x * B.y) / ahead * B.z;
+    float Y = d.y / level / ahead * B.z + uCamY;
+    if (Y < 0.0 || Y > uCloudBase + 60.0 || abs(X) > 700.0) continue;
+    float w = max(1.5 * pix * B.z, 1.6);
+    float dim = b == 0 ? 1.0 : 0.6;
+    float r = abs(X - kinks(Y, B.w));
+    float up = smoothstep(uCloudBase + 60.0, uCloudBase - 60.0, Y);
+    light += dim * up * ((1.0 - smoothstep(0.5 * w, 1.5 * w, r)) + 0.1 * exp(-r / 22.0) * smoothstep(0.0, 40.0, Y));
+    for (int k = 0; k < 3; k++) {
+      float seed = B.w + 11.0 * float(k + 1);
+      float from = uCloudBase * (0.9 - 0.27 * float(k) + 0.12 * hash12(vec2(seed, 1.0)));
+      float span = uCloudBase * (0.24 + 0.22 * hash12(vec2(seed, 2.0)));
+      float down = (from - Y) / span;
+      if (down < 0.0 || down > 1.0) continue;
+      float side = hash12(vec2(seed, 3.0)) < 0.5 ? -1.0 : 1.0;
+      float x = kinks(from, B.w) + side * (from - Y) * (0.5 + 0.6 * hash12(vec2(seed, 4.0))) + (kinks(Y, seed) - kinks(from, seed)) * 0.6;
+      light += dim * 0.55 * (1.0 - down) * (1.0 - smoothstep(0.35 * w, 1.1 * w, abs(X - x)));
+    }
+  }
+  return vec3(3.6, 3.9, 4.6) * min(light, 1.0) * uBoltGlow;
 }
 
 // A ridge of hills at a distance (metres) with heights (metres above the sea) between lo and hi:
@@ -391,7 +468,7 @@ void main() {
   // climbs towards it.
   vec3 horizon = mix(uHorizon, mix(uHorizonSun, uHorizonAway, 1.0 - warm * warm), uDusk);
   float t = pow(clamp(h, 0.0, 1.0), ${f(GRADIENT_POW, 2)});
-  t = mix(t, 1.0 - exp(-hp / mix(0.07, 0.3, warm * warm)), uDusk);
+  t = mix(t, 1.0 - exp(-hp / mix(0.12, 0.2, warm * warm)), uDusk);
   vec3 col = mix(horizon, uTop, t);
   // After sunset the earth's shadow rises in the east as a blue-grey band, with the pink of the sunlit air above it.
   if (uEarthShadow > 0.0) {
@@ -412,7 +489,7 @@ void main() {
   float sunUp = smoothstep(SUN_LO, SUN_HI, uSunDir.y);
   col += uSunColor * (pow(sd, ${f(SKY_SUN_HALO.tight.pow)}) * ${f(SKY_SUN_HALO.tight.gain, 2)} + pow(sd, ${f(SKY_SUN_HALO.wide.pow)}) * ${f(SKY_SUN_HALO.wide.gain, 2)}) * sunUp;
   // At dusk and dawn the sky glows along the horizon towards the sun.
-  col += uSunColor * uDusk * 0.32 * pow(warm, 5.0) * exp(-hp * 7.0);
+  col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 5.0) * (0.3 * exp(-hp * 7.0) + 0.55 * exp(-hp * 22.0) * warm);
   // The disc: limb-darkened, larger, flatter and softer low down.
   vec3 sv = d - uSunDir;
   sv.y *= 1.0 + 0.5 * uSunLow;
@@ -477,9 +554,10 @@ void main() {
   }
   // Rain hangs in grey shafts from the deck to the horizon.
   if (uRainShaft > 0.0 && h < 0.16) {
-    float az = atan(hz.y, hz.x) * ${f(16 / (2 * Math.PI), 6)};
-    float streak = textureLod(uSkyNoise, vec2(az + uShaftOff, h * 0.6), 1.0).g;
-    float veil = uRainShaft * smoothstep(0.16, 0.01, h) * smoothstep(0.45, 0.7, streak);
+    // Two reads round the horizon in whole turns of different length, leaning with the wind: no shaft comes round twice.
+    float az = atan(hz.y, hz.x) * 0.15915494;
+    float streak = textureLod(uSkyNoise, vec2(az * 5.0 + uShaftOff + h * 0.35, 0.31 + h * 0.25), 1.0).g + 0.45 * textureLod(uSkyNoise, vec2(az * 12.0 + uShaftOff * 2.0 + h * 0.6, 0.77 + h * 0.4), 1.0).g;
+    float veil = uRainShaft * smoothstep(0.16, 0.01, h) * smoothstep(0.62, 0.95, streak);
     col = mix(col, mix(uFog, uCloudAmb * 0.7, 0.5), veil * 0.55);
   }
 #endif
@@ -488,12 +566,14 @@ void main() {
   if (h < 0.12) {
     float present = 1.0 - smoothstep(0.05, 0.85, hz.x);
     if (present > 0.0) {
-      float lightK = 1.0 - 0.92 * uNight;
+      float lightK = (1.0 - 0.92 * uNight) * (1.0 - 0.45 * uOvercast);
       vec3 land = vec3(0.2, 0.27, 0.21) * lightK;
       float far = ridge(h, hz, 6000.0, 120.0, 420.0, present, pix, 11.0);
       float near = ridge(h, hz, 3500.0, 42.0, 150.0, present, pix, 3.0);
-      col = mix(col, mix(land, uFog, 0.74), far);
-      vec3 nearCol = mix(land * 0.8, uFog, 0.52);
+      // By day the hills keep their own green-blue under the haze; by night they fall back into it.
+      float day = 1.0 - uNight;
+      col = mix(col, mix(land, uFog, mix(0.74, 0.45, day)), far);
+      vec3 nearCol = mix(land * 0.8, uFog, mix(0.52, 0.28, day));
       // A few house lights on the nearer hills at night, a few pixels apart.
       float lights = smoothstep(0.5, 0.9, uNight);
       if (lights > 0.0 && near > 0.0) {
@@ -509,8 +589,9 @@ void main() {
       col = mix(col, nearCol, near);
     }
   }
+  if (uBoltGlow > 0.004) col += bolts(d, hz, pix);
   // Lightning lights the whole sky.
-  col += vec3(0.55, 0.6, 0.75) * uFlash * 0.6;
+  col += vec3(0.55, 0.6, 0.75) * uFlash * 0.22;
   gl_FragColor = vec4(col, 1.0);
   // No-ops when three draws into its HDR target (its output pass tone-maps); else this is the output.
   #include <tonemapping_fragment>

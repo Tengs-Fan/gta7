@@ -13,9 +13,9 @@ import { BILLOW_SIZE, FIELD_SWAY, SKY_NOISE_SIZE, billowTexture } from './skyNoi
 
 /** The tiers' maps: size, the tiles a map is drawn in (one a frame), samples through the slab, and samples towards the light. */
 export const CLOUD_MAP = {
-  high: { width: 4096, height: 768, cols: 16, rows: 6, steps: 64, taps: 5 },
-  medium: { width: 2048, height: 512, cols: 8, rows: 8, steps: 44, taps: 4 },
-  low: { width: 1536, height: 384, cols: 8, rows: 8, steps: 32, taps: 3 },
+  high: { width: 4096, height: 768, cols: 16, rows: 8, steps: 64, taps: 5 },
+  medium: { width: 2048, height: 512, cols: 16, rows: 8, steps: 44, taps: 4 },
+  low: { width: 1536, height: 384, cols: 16, rows: 8, steps: 32, taps: 3 },
 } as const;
 export type CloudMapTier = keyof typeof CLOUD_MAP;
 
@@ -139,9 +139,10 @@ varying vec2 vUv;
 const mat2 TURN = mat2(${f(Math.cos(tile.turn), 6)}, ${f(-Math.sin(tile.turn), 6)}, ${f(Math.sin(tile.turn), 6)}, ${f(Math.cos(tile.turn), 6)});
 
 // The cloud round a point (m; xz from the camera in the field's frame, y over the sea): how deep the point lies in it
-// (m, negative outside), before the crumble; \`top\` how far up the slab the cloud there stands, \`y\` how far up the point is.
+// (m, negative outside), before the crumble; \`top\` how far up the slab the cloud there stands, \`y\` how far up the point is,
+// \`lump\` how heavy a deck hangs there (about -0.5 to 0.5).
 // The plan comes from the flat tile and the round heads from the cube, over a base kept flat.
-float depthIn(vec3 p, float lod, out float top, out float y) {
+float depthIn(vec3 p, float lod, out float top, out float y, out float lump) {
   vec2 m = textureLod(uNoise, uOffBase + p.xz / ${f(tile.base)}, lod + 2.5).rg;
   float sway = textureLod(uNoise, uOffSway + TURN * p.xz / ${f(tile.sway)}, 0.0).g;
   float e = (m.r + ${f(FIELD_SWAY, 2)} * (sway - 0.5) - uThreshold) / ${f(tile.rise, 3)};
@@ -152,6 +153,7 @@ float depthIn(vec3 p, float lod, out float top, out float y) {
   y = (p.y - low) / uThick;
   float s = min((top - y) * uThick, e * 700.0);
   float n = textureLod(uBillows, uOffHeads + p / ${f(BILLOW_TILE.heads)}, max(0.0, lod - 1.0)).r;
+  lump = (m.g - 0.5) * 0.9 + (n - 0.47);
   s += (n - 0.5) * 640.0 * mix(smoothstep(-0.02, 0.3, y) * 0.85 + 0.15, 0.35, uFlat);
   return min(s, (p.y - low) * 1.6);
 }
@@ -173,21 +175,37 @@ void main() {
   t += ds * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float through = 1.0;
   vec3 sum = vec3(0.0);
+  float tWas = t;
+  float sWas = -1.0;
+  bool inside = false;
   for (int i = 0; i < 160; i++) {
     if (t > end || through < 0.02) break;
     vec3 p = vec3(0.0, uCamY, 0.0) + r * t;
     float lod = max(0.0, log2(t * uTexel * ${f(SKY_NOISE_SIZE / tile.base, 6)}));
     float top;
     float y;
-    float s = depthIn(p, lod, top, y);
-    if (s < -20.0) {
+    float lump;
+    float s = depthIn(p, lod, top, y, lump);
+    if (s < -40.0) {
+      inside = false;
+      tWas = t;
+      sWas = s;
       // Clear air: on by a share of the way to the nearest cloud.
       t += clamp(-s * 0.6, max(14.0, t * uTexel), ds * 2.0);
       continue;
     }
     float crumble = textureLod(uBillows, uOffCrumble + p / ${f(BILLOW_TILE.crumble)}, max(0.0, log2(t * uTexel * ${f(BILLOW_SIZE / BILLOW_TILE.crumble, 6)}))).r;
-    s -= (0.62 - crumble) * 170.0 * (1.0 - 0.6 * uFlat);
-    float step = clamp(abs(s) * 0.5, max(14.0, t * uTexel * 0.8), max(14.0, ds * 0.5));
+    s -= (0.62 - crumble) * 170.0 * mix(0.35, 1.0, smoothstep(0.0, 0.25, y)) * (1.0 - 0.5 * uFlat);
+    if (s > 0.0 && !inside) {
+      // The first step into a cloud goes back to its skin: where a step happens to land inside would show as grain.
+      inside = true;
+      t = mix(tWas, t, sWas / (sWas - s));
+      continue;
+    }
+    tWas = t;
+    sWas = min(s, -0.01);
+    // Fine steps through the cloud's skin, longer ones once little of what lies behind shows.
+    float step = max(14.0, t * uTexel * 0.8) * (1.0 + 3.0 * (1.0 - through));
     if (s > 0.0) {
       float dens = smoothstep(0.0, 80.0, s);
       float a = 1.0 - exp(-dens * step * 0.03);
@@ -200,16 +218,19 @@ void main() {
         reach += hop;
         float t1;
         float y1;
-        float s1 = depthIn(p + L * reach, lod, t1, y1);
+        float l1;
+        float s1 = depthIn(p + L * reach, lod, t1, y1, l1);
         tau += smoothstep(-20.0, 90.0, s1) * hop;
         hop *= 1.9;
       }
       // Light scattered many times goes deeper than light scattered once: three falls of it.
       float sun = 0.62 * exp(-tau * 0.022) + 0.28 * exp(-tau * 0.006) + 0.1 * exp(-tau * 0.0018);
       float over = max(top - y, 0.0) * uThick;
-      float sky = 0.25 + 0.75 * exp(-over / 420.0 - (0.5 - min(crumble, 0.5)) * 0.6);
+      float sky = 0.18 + 0.82 * exp(-over / 420.0 - (0.5 - min(crumble, 0.5)) * 0.6);
+      // A deck is lit through: light where it is thin, dark where it hangs heavy.
+      sky = mix(sky, clamp(0.5 - 1.5 * lump, 0.08, 1.2) * (0.85 + 0.3 * crumble), uFlat);
       float ground = exp(-max(y, 0.0) * uThick / 380.0);
-      sum += through * a * vec3(sun, sky, ground);
+      sum += through * a * vec3(sun, min(sky, 1.0), ground);
       through *= 1.0 - a;
     }
     t += step;

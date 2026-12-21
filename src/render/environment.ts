@@ -13,7 +13,7 @@ import { bakeSeaShelter } from './seaShelter';
 import { waterNormalTexture } from './textures';
 import { fieldThreshold, skyNoiseTexture } from './skyNoise';
 import { CloudMap, cloudHold, newCloudScene, BILLOW_TILE, type CloudMapTier } from './cloudMap';
-import { CIRRUS_VEER, CLOUD_DRIFT, CLOUD_HEADING, CLOUD_RISE, CLOUD_TILE, FIBRE_STRETCH, SKY_SECONDS_PER_HOUR, SKY_VS, SUN_DISC, SWAY_TURN, cloudDeck, layerOffset, moonLit, moonPhaseAngle, skyFragmentShader, skyHours, starRotation, sunDiscPeak, sunLow } from './sky';
+import { BOLTS, CIRRUS_VEER, CLOUD_DRIFT, CLOUD_HEADING, CLOUD_RISE, CLOUD_TILE, FIBRE_STRETCH, SKY_SECONDS_PER_HOUR, SKY_VS, SUN_DISC, SWAY_TURN, boltChannels, cloudDeck, layerOffset, moonLit, moonPhaseAngle, skyFragmentShader, skyHours, starRotation, sunDiscPeak, sunLow } from './sky';
 import { CALM_SEA, SEA_GRIDS, type SeaGridName, type SeaGridSpec } from './waves';
 import { assets } from './assets';
 
@@ -499,6 +499,8 @@ const HAZE_NEAR = 0.5;
 const CLOUD_EXPOSURE = 0.1;
 /** Lightning: what a full flash adds to the hemisphere fill and to the sky (linear). */
 const FLASH_HEMI = 1.0;
+/** Seconds in which a bolt's glow falls by 1 - 1/e. */
+const BOLT_COOL = 0.2;
 
 /** How much rain and storm darken the sky's clouds (the sky's uStormDark). */
 function stormDarkOf(rain: number, storm: number): number {
@@ -512,14 +514,16 @@ function stormDarkOf(rain: number, storm: number): number {
  * light on the clouds' undersides by day, and the night's; the city's sodium light on them; the night's darkest sky,
  * a deep blue (about sRGB 14, 22, 40 after the tone curve) rather than black; and the thin cloud's 22-degree ring.
  */
-const MOON_ON_CLOUD = new THREE.Color(0.05, 0.058, 0.08);
+const MOON_ON_CLOUD = new THREE.Color(0.036, 0.054, 0.1);
 const AFTERGLOW = new THREE.Color(1.0, 0.36, 0.42);
+const DUSK_GOLD = new THREE.Color(1.0, 0.5, 0.15);
 const DAWN_ROSE = new THREE.Color(1.0, 0.5, 0.62);
 const DUSK_AWAY = new THREE.Color(0.74, 0.6, 0.86);
 const DAWN_AWAY = new THREE.Color(0.6, 0.66, 0.9);
 const GROUND_BOUNCE = new THREE.Color(0.34, 0.32, 0.29);
-const NIGHT_UNDERSIDE = new THREE.Color(0.004, 0.005, 0.009);
-const CITY_UNDERSIDE = new THREE.Color(0.075, 0.034, 0.008);
+const NIGHT_UNDERSIDE = new THREE.Color(0.004, 0.0065, 0.016);
+const NIGHT_DECK = new THREE.Color(0.011, 0.017, 0.036);
+const CITY_UNDERSIDE = new THREE.Color(0.04, 0.024, 0.016);
 const NIGHT_FLOOR = new THREE.Color(0.0042, 0.0072, 0.019);
 const MOON_RING = 0.12;
 
@@ -721,6 +725,7 @@ export class Environment {
         uMoonPhase: { value: 0 },
         uHalo: { value: 0 },
         uDusk: { value: 0 },
+        uDuskGlow: col(),
         uHorizonSun: col(),
         uHorizonAway: col(),
         uEarthShadow: { value: 0 },
@@ -755,6 +760,9 @@ export class Environment {
         uOvercast: { value: 0 },
         uStormDark: { value: 0 },
         uFlash: { value: 0 },
+        uBolt: { value: Array.from({ length: BOLTS }, () => new THREE.Vector4(0, 1, 1000, 1)) },
+        uBoltGlow: { value: 0 },
+        uBoltTop: { value: new THREE.Vector3(0, 1, 0) },
       },
       side: THREE.BackSide,
       // Drawn after the opaque scene at the far plane: pixels already covered fail the depth test
@@ -1010,10 +1018,21 @@ export class Environment {
     this.sun.castShadow = on;
   }
 
-  /** Sky detail per graphics quality: the clouds' maps (CLOUD_MAP), and on Low neither their fine edges nor the cirrus's patches. */
+  /** Sky detail per graphics quality: the clouds' maps (CLOUD_MAP), and on Low no crumble on their edges. */
   setQuality(q: CloudMapTier): void {
     this.clouds?.setTier(q);
     this.skyMat.uniforms.uFine!.value = q === 'low' ? 0 : 1;
+  }
+
+  private boltTime = 0;
+
+  /** Lightning at (x, z), seen from `from`: its channels stand there, and light the clouds they come from, while the flash lasts. */
+  strike(x: number, z: number, from: THREE.Vector3): void {
+    const u = this.skyMat.uniforms;
+    const bolts = u.uBolt!.value as THREE.Vector4[];
+    boltChannels(x, z, from.x, from.z, bolts);
+    const first = bolts[0]!;
+    (u.uBoltTop!.value as THREE.Vector3).set(first.x * first.z, this.deck.base, first.y * first.z).normalize();
   }
 
   /**
@@ -1075,6 +1094,9 @@ export class Environment {
     u.uOvercast!.value = cloud;
     u.uStormDark!.value = stormDarkOf(rain, storm);
     u.uFlash!.value = flash;
+    // The channels cool a little slower than the flash fades, and glow only with one: with flashes turned off neither shows.
+    u.uBoltGlow!.value = Math.max(flash, flash > 0 ? (u.uBoltGlow!.value as number) * Math.exp(-Math.max(time - this.boltTime, 0) / BOLT_COOL) : 0);
+    this.boltTime = time;
     const cover = Math.min(0.97, coverAt(hours, night) + WEATHER_COVER * cloud);
     u.uCloudT!.value = cloudThreshold(cover);
     u.uCamY!.value = Math.max(0.5, camera.position.y - WATER_Y);
@@ -1260,17 +1282,20 @@ export class Environment {
     amb.copy(s.top).lerp(s.horizon, 0.45).multiplyScalar(0.85).addScalar(0.1 * dayK * (1 - 0.4 * cloud)).multiplyScalar(darken);
     const bounce = u.uCloudBounce!.value as THREE.Color;
     bounce.copy(GROUND_BOUNCE).multiplyScalar((0.06 + 0.32 * dayK) * darken).add(this.tmpNight.copy(NIGHT_UNDERSIDE).multiplyScalar(night));
+    // Rain clouds at night keep a moonlit blue: lit by nothing but the city they turned muddy after the tone curve.
+    amb.add(this.tmpNight.copy(NIGHT_DECK).multiplyScalar(night * cloud));
     // The city's sodium light on the undersides, stronger off a full deck.
     (u.uCityUnder!.value as THREE.Color).copy(CITY_UNDERSIDE).multiplyScalar(cityGlow(hours) * (0.5 + 0.6 * cloud));
     (u.uCityRel!.value as THREE.Vector2).set(this.cityCentre.x - x, this.cityCentre.y - z);
     u.uCityReach!.value = this.cityReach;
 
     // Dusk and dawn: the horizon warm towards the sun, cool away; the earth's shadow and the pink band above it after sunset.
-    u.uDusk!.value = smoothstep(0.32, 0.06, sunY) * smoothstep(-0.42, -0.2, sunY) * (1 - 0.8 * cloud);
+    u.uDusk!.value = smoothstep(0.32, 0.06, sunY) * smoothstep(-0.55, -0.33, sunY) * (1 - 0.8 * cloud);
     const awayCol = u.uHorizonAway!.value as THREE.Color;
     awayCol.copy(s.horizon).lerp(s.top, 0.55);
     const al = luminance(awayCol);
     awayCol.lerp(this.tmpNight.copy(dawn ? DAWN_AWAY : DUSK_AWAY).multiplyScalar(al / luminance(dawn ? DAWN_AWAY : DUSK_AWAY)), 0.6);
+    (u.uDuskGlow!.value as THREE.Color).copy(s.sun).lerp(DUSK_GOLD, 0.7 * smoothstep(0.2, 0, sunY));
     const sunSide = (u.uHorizonSun!.value as THREE.Color).copy(s.horizon);
     if (dawn) sunSide.lerp(this.tmpNight.copy(DAWN_ROSE).multiplyScalar(luminance(s.horizon) / luminance(DAWN_ROSE)), 0.3);
     u.uEarthShadow!.value = smoothstep(0.015, -0.025, sunY) * smoothstep(-0.2, -0.1, sunY) * (1 - cloud);
