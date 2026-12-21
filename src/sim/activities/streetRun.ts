@@ -1,7 +1,7 @@
-import { formatMoney } from '../../core/math';
 import type { Vehicle } from '../entities';
 import type { Sim } from '../sim';
 import { allStreetRunCourses, formatRunTime, greenWave, runMedal, type StreetRunCourse } from '../streetRuns';
+import { medalLine, medalPay, prizeLeft } from './shared';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
 export interface StreetRunJob {
@@ -145,7 +145,8 @@ function finish(host: ActivityHost, j: StreetRunJob): void {
   if (!medal || host.job !== j) return;
   const previous = sim.progress.streetRuns[j.course.id];
   const personalBest = !previous || j.elapsed < previous.bestTime;
-  const reward = Math.round(j.course.reward * (medal === 'gold' ? 1 : medal === 'silver' ? 0.7 : 0.45));
+  // The saved medal is the best one, and every finish before medals paid once was paid in full: it is the one paid.
+  const reward = medalPay(j.course.reward, medal, previous?.medal ?? null);
   sim.progress.streetRuns[j.course.id] = {
     bestTime: personalBest ? j.elapsed : previous.bestTime,
     medal: personalBest ? medal : previous.medal,
@@ -154,8 +155,8 @@ function finish(host: ActivityHost, j: StreetRunJob): void {
   sim.progress.addMoney(reward);
   // End before emitting the result: a listener cannot collect it twice.
   host.end('Press T to race again. Find other runs near Ocean Drive and the docks.');
-  sim.events.emit('money', { amount: reward });
-  sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `${j.course.name} · ${formatRunTime(j.elapsed)} · ${formatMoney(reward)}${personalBest ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
+  if (reward > 0) sim.events.emit('money', { amount: reward });
+  sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `${j.course.name} · ${formatRunTime(j.elapsed)} · ${medalLine(medal, reward, previous?.medal ?? null)}${personalBest ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
   sim.events.emit('streetRunFinished', { id: j.course.id, time: j.elapsed, medal, personalBest, reward });
 }
 
@@ -189,7 +190,7 @@ export const streetRunActivity: ActivityDef<StreetRunJob> = {
     if (!course) return false;
     const j: StreetRunJob = { kind: 'streetRun', car, course, stage: 'approach', countdown: 0, elapsed: 0, checkpoint: 0, previousX: car.pos.x, previousZ: car.pos.z };
     host.job = j;
-    sim.events.emit('big', { text: course.name.toUpperCase(), sub: `${(course.distance / 1000).toFixed(1)} km · GOLD ${formatRunTime(course.gold)} · ${formatMoney(course.reward)}`, style: 'title', duration: 3 });
+    sim.events.emit('big', { text: course.name.toUpperCase(), sub: `${(course.distance / 1000).toFixed(1)} km · GOLD ${formatRunTime(course.gold)} · ${prizeLeft(course.reward, sim.progress.streetRuns[course.id]?.medal ?? null)}`, style: 'title', duration: 3 });
     if (atStart(j)) beginCountdown(host, j);
     else {
       sim.events.emit('objective', { text: `Stop in the start gate for ${course.name}. T cancels.` });

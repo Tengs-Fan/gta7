@@ -1,7 +1,7 @@
 // Wanted level: crimes generate heat, heat maps to stars, and breaking line of
 // sight with the police for long enough clears it.
 
-import { clamp } from '../core/math';
+import { clamp, formatMoney } from '../core/math';
 import { darkness } from './clock';
 import type { Character, Helicopter } from './entities';
 import type { PlayerSlot } from './playerSlot';
@@ -91,6 +91,14 @@ export const SPOT_SEE = 2 * SPOT_RADIUS;
  * 9 + 5 per star left 1-star escapes sticky (a flee-bot median of 29-30 s over 21 seeds, at the 30 s bound).
  */
 const EVADE_TIME = [0, 10, 18, 28, 40, 55] as const;
+/**
+ * A getaway from GETAWAY_MIN_STARS or more pays GETAWAY_PER_STAR a star when the stars clear (see WantedSystem.update).
+ * The flee bot, earning three stars by murders and running in a sports car with arrests on, loses them in 23 of 42 runs
+ * (a median 62 s, 12 s more to earn them) and is busted or wasted in the rest: about $500 a minute after the bail and the
+ * bills, between a taxi's $180 and the story's $1,300 to $1,700.
+ */
+export const GETAWAY_PER_STAR = 500;
+export const GETAWAY_MIN_STARS = 3;
 
 export class WantedSystem {
   level = 0;
@@ -116,6 +124,18 @@ export class WantedSystem {
   private lastRiseAt = -Infinity;
   /** How many times the player has shaken the police off. */
   evasions = 0;
+  /**
+   * This chase's getaway pays nothing: its stars were not all earned by crimes in free roam (something set the level: a
+   * mission, a cheat such as COPMAGNET, the debug tools; a mission pinned a floor under it, or ran while it lasted), or
+   * the player took to the sea during it, where no police unit follows (a Marlin from the Marina loses three stars in
+   * 53 s with no risk at all: $1,400 a minute). Cleared as a new chase starts from no stars.
+   */
+  private unearned = false;
+  /**
+   * Why this chase's first star came (what the first-star hint explains): an officer saw the crime, a witness phoned it
+   * in, or it is one always reported (CRIMES' witness 'none'). Null at 0 stars, and for stars a mission or a cheat set.
+   */
+  starCause: 'seen' | 'phoned' | 'always' | null = null;
 
   constructor(private readonly sim: Sim, readonly slot: PlayerSlot) {}
 
@@ -141,18 +161,19 @@ export class WantedSystem {
       if (sim.streetCrime.witnesses) sim.witnesses.witnessed(type, x, z, this.slot);
       return;
     }
-    this.commit(type, x, z);
+    this.commit(type, x, z, def.witness === 'none' ? 'always' : 'seen');
   }
 
   /** A crime a witness phoned in (see WitnessSystem): it counts as if the police had seen it, where it happened. */
   reported(type: CrimeType, x: number, z: number): void {
     if (!this.sim.policeEnabled || this.slot.cheats.neverWanted || this.slot.down) return;
-    this.commit(type, x, z);
+    this.commit(type, x, z, 'phoned');
   }
 
-  private commit(type: CrimeType, x: number, z: number): void {
+  private commit(type: CrimeType, x: number, z: number, cause: 'seen' | 'phoned' | 'always'): void {
     const sim = this.sim;
     const def = CRIMES[type];
+    if (this.level === 0) this.starCause = cause;
     if (this.lastCrime === null || this.lastCrimeFrame !== sim.frame || def.heat >= CRIMES[this.lastCrime].heat) {
       this.lastCrime = type;
       this.lastCrimeFrame = sim.frame;
@@ -170,6 +191,7 @@ export class WantedSystem {
     const pp = this.slot.pos();
     this.see(pp.x, pp.z);
     this.apply(lvl, true);
+    if (lvl > 0) this.unearned = true;
   }
 
   /** Drops the wanted level, but never below a mission's floor (missions reset the floor themselves). */
@@ -203,12 +225,14 @@ export class WantedSystem {
     const sim = this.sim;
     this.level = level;
     this.searching = false;
+    if (prev === 0) this.unearned = false;
     if (level > prev) {
       this.lastRiseAt = sim.time;
       this.responseUntil = sim.time + RESPONSE_BASE + RESPONSE_PER_STAR * level;
     } else if (level === 0) {
       this.responseUntil = -Infinity;
       this.lastCrime = null;
+      this.starCause = null;
     }
     if (level > this.slot.progress.stats.maxWanted) this.slot.progress.stats.maxWanted = level;
     sim.events.emit('wanted', { level, previous: prev, ...this.slot.tag });
@@ -292,10 +316,24 @@ export class WantedSystem {
     return sim.world.lineOfSight(h.pos.x, h.pos.y - 1.5, h.pos.z, x, gy, z);
   }
 
+  /**
+   * What losing the stars now pays: GETAWAY_PER_STAR a star from GETAWAY_MIN_STARS, for stars all earned by crimes in
+   * free roam and lost on land. Nothing otherwise, and nothing for a respray, a bust, a death or CHILLOUT, which clear
+   * the stars another way. Waiting three stars out hidden pays too: it is no safer than driving (in Hollister Farm's
+   * barn the police bust the player in 6 of 12 runs, in its corn maze 6 of 12 end busted or wasted and 3 never clear,
+   * in the open all 12 are busted).
+   */
+  private getawayPay(): number {
+    if (this.level < GETAWAY_MIN_STARS || this.unearned) return 0;
+    return GETAWAY_PER_STAR * this.level;
+  }
+
   update(dt: number): void {
     const sim = this.sim;
     if (this.floor > this.level && !this.slot.down) this.setLevel(this.floor);
     if (this.level === 0 || this.slot.down) return;
+    const c = this.slot.character;
+    if (this.floor > 0 || (this.slot.id === 0 && sim.missions.active) || c.state === 'swimming' || c.vehicle?.spec.class === 'boat') this.unearned = true;
     const pp = this.slot.pos();
     if (sim.time < this.responseUntil) {
       // The units just called in are told where he is.
@@ -316,10 +354,15 @@ export class WantedSystem {
     // around their last known position (or after a long time hiding).
     if (this.outside) this.evadeClock += dt;
     if (this.evadeRatio() >= 1 && this.floor === 0) {
+      const pay = this.getawayPay();
       this.heat = 0;
       this.evasions++;
       this.apply(0, true);
-      sim.events.emit('message', { text: 'You lost the cops.', duration: 3, ...this.slot.tag });
+      if (pay > 0) {
+        this.slot.progress.addMoney(pay);
+        sim.events.emit('money', { amount: pay, ...this.slot.tag });
+      }
+      sim.events.emit('message', { text: pay > 0 ? `You lost the cops. Getaway: ${formatMoney(pay)}.` : 'You lost the cops.', duration: 3, ...this.slot.tag });
     }
   }
 }

@@ -12,6 +12,7 @@ import { playerColor } from '../sim/appearance';
 import { packageIndex } from '../sim/pickups';
 import { BUSINESS_DAILY, BUSINESS_NAME, BUSINESS_PRICE, GARAGE_PRICE, GARAGE_SLOTS } from '../sim/properties';
 import { HELI_SIGHT } from '../sim/wanted';
+import { CALLER_COLOR, callers } from '../sim/witnesses';
 import { WATER_Y } from '../world/constants';
 import { LAKE_RECTS } from '../world/country';
 import { FIRE_ROAD_W, fireRoadLine } from '../world/country/hills';
@@ -308,6 +309,7 @@ const KINDS: Record<string, BlipKind> = {
   objective: { name: 'Objective', color: '#ffd23d', label: '', shape: 'circle' },
   target: { name: 'Objective (person or vehicle)', color: '#ffd23d', label: '', shape: 'square' },
   fare: { name: 'Hailing your taxi', color: '#3dd9ff', label: '', shape: 'pip' },
+  witness: { name: 'Witness calling the police', color: `#${CALLER_COLOR.toString(16)}`, label: '!', shape: 'circle' },
   player: { name: 'Another player', color: '#ffffff', label: '', shape: 'player' },
   // The police flash red and blue.
   policeUnit: { name: 'Police unit', color: '#ff3030', label: '', shape: 'dot' },
@@ -477,6 +479,7 @@ export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, op
   if (me.vehicle?.kind === 'taxi' && me.vehicle.driver === me) {
     for (const c of sim.characters) if (c.hailTimer > 0 && c.owner === 'ped' && c.alive && !c.removed) out.push(blipOf('fare', c.pos.x, c.pos.z));
   }
+  for (const c of callers(sim)) out.push(blipOf('witness', c.pos.x, c.pos.z, { sticky: true }));
   out.push(...otherPlayerBlips(sim, localPlayerId));
   if (playerOf(sim, localPlayerId).wanted.level > 0) {
     const blink = Math.floor(time * 4) % 2 === 0;
