@@ -205,20 +205,22 @@ const FLOOR_FALL = 9;
  * With little room behind him (his back to a wall, in a corner) the boom leaves the camera at his shoulder, his head at
  * the lens: dissolved, or out of the frame. So as the boom shortens from PERCH_FAR to PERCH_NEAR (m) the camera goes
  * over to a perch PERCH_RISE above his head and PERCH_BACK behind it, the view tilted down to PERCH_PITCH (rad) and the
- * lens opened by PERCH_FOV (degrees): his head 0.9 m deep (LENS_FADE_FULL: whole), head and shoulders in the frame.
+ * lens opened by PERCH_FOV (degrees): head and shoulders in the frame, and every vertex of him at least 0.9 m deep
+ * (LENS_FADE_FULL). The lens dissolves by the pixel, so it is the hair facing the camera that must be that deep, 0.14 m
+ * nearer than the middle of his head: from 1.05 m above him it was 0.83 m and he showed through for as long as he stood.
  * (Main looked down on him at up to 0.81.) It eases at PERCH_EASE (rad/s, a critically damped spring), and fades out as
  * the player looks up from PERCH_LOOK to PERCH_LOOK_GONE (rad). Only with nothing in hand that has a reticle: with a
  * gun or a throwable out the view is the look's, as the shot goes where the reticle is.
  */
-const PERCH_NEAR = 0.9;
-const PERCH_FAR = 1.5;
-const PERCH_RISE = 1.05;
+const PERCH_NEAR = 1.05;
+const PERCH_FAR = 1.6;
+const PERCH_RISE = 1.35;
 const PERCH_BACK = 0.3;
 const PERCH_PITCH = 0.81;
 const PERCH_FOV = 22;
 const PERCH_EASE = 10;
-const PERCH_LOOK = -0.15;
-const PERCH_LOOK_GONE = 0.9;
+const PERCH_LOOK = 0;
+const PERCH_LOOK_GONE = 1.05;
 /**
  * The lens's near plane (m), and what it comes in to on the perch: looking down beside the wall at his back with the
  * view turned, a 0.3 m near plane reaches into it.

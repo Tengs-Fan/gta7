@@ -391,7 +391,7 @@ describe('his back to a wall, the boom shortens along its line toward his should
 });
 
 describe('his back flat to a wall or in a corner with nothing in hand, at 30, 60, 144 and 240 Hz', () => {
-  /** Whether his head and both shoulders are in the frame, and whether his head is nearer the lens than it is drawn whole. */
+  /** Whether his head and both shoulders are in the frame, and whether any of him in it is dissolving at the lens. */
   function seen(r: Run): { inFrame: boolean; fading: boolean } {
     const cam = r.cam.camera;
     cam.updateMatrixWorld(true);
@@ -402,8 +402,9 @@ describe('his back flat to a wall or in a corner with nothing in hand, at 30, 60
       const v = q.clone().project(cam);
       return Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && v.z < 1;
     });
-    const depth = head.clone().sub(cam.position).dot(cam.getWorldDirection(new THREE.Vector3()));
-    return { inFrame, fading: depth < LENS_FADE_FULL - 0.05 };
+    // Every drawn vertex, not the head's centre: the lens dissolves by the pixel, and the hair facing a camera above him
+    // is 0.14 m nearer than the centre.
+    return { inFrame, fading: drawn(r.crowd, cam).dissolving > 0 };
   }
 
   it('the camera rises over the short boom: head and shoulders in frame, whole, no steeper than 47 degrees, clear of the wall', () => {
