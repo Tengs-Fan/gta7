@@ -172,8 +172,10 @@ describe('tier switches at night in the rain', () => {
     // The grid's buffers were freed on leaving High; the same geometry object comes back.
     expect(gridDispose).toHaveBeenCalled();
     expect(r.env.water.geometry).toBe(gridGeo);
-    expect(shapes[1]).toEqual(shapes[0]);
-    expect(shapes[2]).toEqual(shapes[0]);
+    // A car hidden through a switch keeps the old tier's version until it is next drawn (VehicleView.ensureDetail),
+    // so the first High round may count a version more; nothing grows after it.
+    for (const k of ['objects', 'geometries', 'materials'] as const) expect(shapes[1]![k], k).toBeLessThanOrEqual(shapes[0]![k]);
+    expect(shapes[2]).toEqual(shapes[1]);
     r.dispose();
   });
 
