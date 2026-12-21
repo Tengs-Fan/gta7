@@ -454,3 +454,9 @@ describe('footprint trails', () => {
     expect(fs).toContain('vec3( zc, 123.0, 0.0 )');
   });
 });
+
+describe("the alligator cracking's net", () => {
+  it('is not worked out where its mask is too faint to see', () => {
+    expect(atTier(true, () => compiled(mat('roads')).fragmentShader)).toContain('allig > 0.01');
+  });
+});

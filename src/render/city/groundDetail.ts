@@ -128,13 +128,13 @@ ${high ? /* glsl */ `
     float branch = onL * step( bh, 0.33 ) * step( 0.0, bal ) * ( 1.0 - smoothstep( blen - 0.25, blen, bal ) ) * gBand( dot( bq, vec2( - bdir.y, bdir.x ) ), 0.007, gpx );
     crk = max( crk, segK * branch );
     // Alligator cracking: where a worn zone meets a wheel path (or anywhere worn on boxes and lots), a net of cells
-    // about 0.3 m across, faded out once the cells are a few pixels (where their mean darkening is under 4 %); worn patches are where
-    // the repairs' noise (br) runs high.
+    // about 0.3 m across, faded out from 5 to 2.5 pixels a cell; worn patches are where the repairs' noise (br) runs high.
     float soff = ca - ${n(LANE_W)} * ( min( floor( ca / ${n(LANE_W)} ), clanes - 1.0 ) + 0.5 );
     float tq = ( abs( soff ) - 0.85 ) / 0.45;
     float apath = mix( 0.6, exp( - tq * tq ), segK );
     float allig = smoothstep( 0.58, 0.66, macro ) * apath * smoothstep( 0.5, 0.62, br ) * ( 1.0 - smoothstep( 0.06, 0.12, gpx ) );
-    if ( allig > 0.0 ) {
+    // Past the path's edge the mask's tail is too faint to see: no net is worked out there.
+    if ( allig > 0.01 ) {
       vec2 vp = gp / 0.3;
       vec2 vi = floor( vp );
       vec2 vf = vp - vi;
@@ -404,7 +404,7 @@ vec3 gStreetWear( vec2 p, float px, float nz, float more ) {
   vec2 sc = floor( p / 1.6 + 0.5 );
   float s0 = gH( vec3( sc, 21.0 ) );
   float s1 = gH( vec3( sc, 22.0 ) );
-  // Within 0.32 m of its cell's centre and at most 0.46 m across with its frayed edge: never cut by the cell's side.
+  // Within 0.32 m of its cell's centre and at most 0.46 m in radius with its frayed edge: never cut by the cell's side.
   vec2 spos = ( sc - 0.2 + 0.4 * vec2( s1, gH( vec3( sc, 23.0 ) ) ) ) * 1.6;
   float sd = length( p - spos ) / ( 0.12 + 0.22 * fract( s0 * 29.7 ) ) + 0.7 * ( nz - 0.5 );
   float stain = step( s0, 0.14 ) * ( 1.0 - smoothstep( 0.55, 1.0, sd ) );
