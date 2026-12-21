@@ -570,8 +570,8 @@ void main() {
       vec3 land = vec3(0.2, 0.27, 0.21) * lightK;
       float far = ridge(h, hz, 6000.0, 120.0, 420.0, present, pix, 11.0);
       float near = ridge(h, hz, 3500.0, 42.0, 150.0, present, pix, 3.0);
-      // By day the hills keep their own green-blue under the haze; by night they fall back into it.
-      float day = 1.0 - uNight;
+      // By day the hills keep their own green-blue under the haze; by night and under a deck they fall back into it.
+      float day = (1.0 - uNight) * (1.0 - uOvercast);
       col = mix(col, mix(land, uFog, mix(0.74, 0.45, day)), far);
       vec3 nearCol = mix(land * 0.8, uFog, mix(0.52, 0.28, day));
       // A few house lights on the nearer hills at night, a few pixels apart.

@@ -1279,9 +1279,9 @@ export class Environment {
     if (useMoon) highSun.copy(cloudSun);
     // From above the sky's light; from below the ground's by day and the night's blue.
     const amb = u.uCloudAmb!.value as THREE.Color;
-    amb.copy(s.top).lerp(s.horizon, 0.45).multiplyScalar(0.85).addScalar(0.1 * dayK * (1 - 0.4 * cloud)).multiplyScalar(darken);
+    amb.copy(s.top).lerp(s.horizon, 0.45).multiplyScalar(0.85).addScalar(0.1 * dayK * (1 - 0.4 * cloud)).multiplyScalar(darken * (1 + 0.25 * storm));
     const bounce = u.uCloudBounce!.value as THREE.Color;
-    bounce.copy(GROUND_BOUNCE).multiplyScalar((0.06 + 0.32 * dayK) * darken).add(this.tmpNight.copy(NIGHT_UNDERSIDE).multiplyScalar(night));
+    bounce.copy(GROUND_BOUNCE).multiplyScalar((0.06 + 0.32 * dayK) * darken * (1 - 0.7 * cloud)).add(this.tmpNight.copy(NIGHT_UNDERSIDE).multiplyScalar(night));
     // Rain clouds at night keep a moonlit blue: lit by nothing but the city they turned muddy after the tone curve.
     amb.add(this.tmpNight.copy(NIGHT_DECK).multiplyScalar(night * cloud));
     // The city's sodium light on the undersides, stronger off a full deck.
