@@ -44,6 +44,9 @@ float pxSegment( vec2 p, vec2 a, vec2 b ) {
  */
 const TOP = /* glsl */ `
 float top = vStyle.x;
+// A restrained woven breakup keeps clothing from reading as flat plastic while staying stable at crowd distance.
+float weave = 0.5 + 0.5 * sin( p.x * 170.0 + p.y * 91.0 ) * sin( p.z * 145.0 - p.y * 73.0 );
+col *= mix( 0.965, 1.035, weave );
 float neck = length( vec2( p.x, p.z * 1.2 ) );
 float crew = pxFill( neck - 0.097 ) * step( 0.6, p.y );
 if ( top < 0.5 ) {
@@ -100,6 +103,8 @@ if ( top < 0.5 ) {
  */
 const TROUSERS = /* glsl */ `
 float jeans = vStyle.y;
+float denimGrain = 0.5 + 0.5 * sin( p.x * 155.0 - p.y * 117.0 ) * sin( p.z * 131.0 + p.y * 83.0 );
+col *= mix( 0.96, 1.04, denimGrain );
 vec3 thread = mix( base * 0.6, mix( base, vec3( 0.66, 0.46, 0.22 ), 0.75 ), jeans );
 float band = step( 0.068, p.y ) * step( p.y, 0.095 );
 float ax = abs( p.x );

@@ -9,7 +9,7 @@ import { scaleRgb, type GeoBuilder, type RGB } from '../geo';
 import { clamp } from '../../core/math';
 import { FACADE_CELL } from '../textures';
 
-export type RooftopKind = 'hvac' | 'stair' | 'tank' | 'vent' | 'antenna' | 'garden' | 'plant' | 'monitor';
+export type RooftopKind = 'hvac' | 'stair' | 'tank' | 'vent' | 'antenna' | 'garden' | 'plant' | 'monitor' | 'billboard';
 
 export interface RooftopItem {
   kind: RooftopKind;
@@ -40,10 +40,10 @@ export function storeys(b: Building): number {
 }
 
 const KIND_WEIGHTS: Record<string, Array<[RooftopKind, number]>> = {
-  tower: [['hvac', 4], ['stair', 2], ['vent', 2], ['antenna', 1], ['tank', 1]],
-  brick: [['tank', 3], ['stair', 2], ['vent', 2], ['hvac', 2]],
-  homey: [['garden', 3], ['hvac', 2], ['tank', 2], ['vent', 1], ['stair', 1]],
-  industrial: [['vent', 3], ['hvac', 3], ['tank', 1]],
+  tower: [['hvac', 4], ['stair', 2], ['vent', 2], ['antenna', 1], ['tank', 1], ['billboard', 3]],
+  brick: [['tank', 3], ['stair', 2], ['vent', 2], ['hvac', 2], ['billboard', 2]],
+  homey: [['garden', 3], ['hvac', 2], ['tank', 2], ['vent', 1], ['stair', 1], ['billboard', 2]],
+  industrial: [['vent', 3], ['hvac', 3], ['tank', 1], ['billboard', 2]],
 };
 
 function family(b: Building): keyof typeof KIND_WEIGHTS {
@@ -86,6 +86,8 @@ function sizeOf(kind: RooftopKind, rng: Rng): [number, number, number] {
       return [rng.range(4, 8), rng.range(4, 8), rng.range(4, 5.5)];
     case 'monitor':
       return [rng.range(8, 16), rng.range(2.5, 5), rng.range(1.6, 2.2)];
+    case 'billboard':
+      return [rng.range(4.5, 8), rng.range(0.8, 1.2), rng.range(4.5, 7.5)];
   }
 }
 
@@ -101,7 +103,11 @@ export function rooftopItems(b: Building, landmark = false): RooftopItem[] {
   if (maxX - minX < 1.2 || maxZ - minZ < 1.2) return [];
   const rng = new Rng(hashInts(b.id, 0x700f));
   const area = (maxX - minX) * (maxZ - minZ);
-  const want = Math.max(1, Math.min(6, 1 + Math.floor(area / 160)));
+  // Treat the roof as part of the skyline. Large roofs need enough separate masses to read as a working building,
+  // instead of a single slab with one decorative prop.
+  // Roofs are part of the skyline, so broad downtown plates need several distinct silhouettes instead of one isolated
+  // HVAC box. Keep the cap bounded so the extra identity does not turn into a draw-call or shadow-map tax.
+  const want = Math.max(3, Math.min(14, 2 + Math.floor(area / 78)));
   // The layout's roof props stand on the top roof too: keep clear of them (and of a helipad's whole pad).
   const blocked = b.roofProps.filter((p) => Math.abs(p.y - t.y1) < 0.5).map((p) => {
     const h = Math.max(p.w, p.d) / 2 + (p.kind === 'helipad' ? 1.5 : 0.4);
@@ -285,6 +291,17 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): void {
         g.quad(it.maxX + 0.02, g0, it.maxZ - 0.3, it.maxX + 0.02, g0, it.minZ + 0.3, it.maxX + 0.02, g1, it.minZ + 0.3, it.maxX + 0.02, g1, it.maxZ - 0.3, [0, 0, 1, 0, 1, 1, 0, 1], pane);
         g.quad(it.minX - 0.02, g0, it.minZ + 0.3, it.minX - 0.02, g0, it.maxZ - 0.3, it.minX - 0.02, g1, it.maxZ - 0.3, it.minX - 0.02, g1, it.minZ + 0.3, [0, 0, 1, 0, 1, 1, 0, 1], pane);
       }
+      break;
+    }
+    case 'billboard': {
+      // A back-lit advertising panel gives low and mid-rise roofs a human scale landmark from long streets.
+      const panel = s < 0.33 ? [0.16, 0.62 + s * 0.18, 0.72] as RGB : s < 0.66 ? [0.86, 0.34 + s * 0.18, 0.22] as RGB : [0.72, 0.36, 0.82] as RGB;
+      const frame = [0.12, 0.14, 0.16] as RGB;
+      boxC(g, cx - w * 0.48, y, cz - 0.1, cx - w * 0.38, it.y1, cz + 0.1, frame);
+      boxC(g, cx + w * 0.38, y, cz - 0.1, cx + w * 0.48, it.y1, cz + 0.1, frame);
+      boxC(g, it.minX, y + h * 0.12, it.minZ, it.maxX, it.y1 - h * 0.08, it.maxZ, frame);
+      boxC(g, it.minX + 0.14, y + h * 0.23, it.minZ - 0.035, it.maxX - 0.14, it.y1 - h * 0.2, it.minZ + 0.035, panel);
+      boxC(g, cx - 0.55, y, cz - 0.14, cx + 0.55, y + 0.18, cz + 0.14, [0.2, 0.22, 0.24]);
       break;
     }
     case 'garden': {

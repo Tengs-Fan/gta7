@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { V3 } from '../../src/core/math';
 import type { Character, Vehicle } from '../../src/sim/entities';
 import { neutralInput, type PlayerInput } from '../../src/sim/input';
@@ -254,4 +255,16 @@ export function frozenNearestLane(roads: RoadNetwork, x: number, z: number, head
 export function laneScore(lane: Lane, dist: number, heading?: number): number {
   if (heading === undefined) return dist;
   return dist + (1 - (Math.sin(heading) * lane.dx + Math.cos(heading) * lane.dz)) * 6;
+}
+
+/**
+ * A camera at (x, y, z) looking along (dx, dy, dz), on the foot camera's resting lens (60 degrees, 16:9 unless given):
+ * what MarkerView.syncMarkers takes as the camera.
+ */
+export function lensAt(x: number, y: number, z: number, dx: number, dy: number, dz: number, fov = 60, aspect = 16 / 9): THREE.PerspectiveCamera {
+  const c = new THREE.PerspectiveCamera(fov, aspect, 0.1, 3000);
+  c.position.set(x, y, z);
+  c.lookAt(x + dx, y + dy, z + dz);
+  c.updateMatrixWorld();
+  return c;
 }

@@ -547,7 +547,7 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     const fs = compiled(r.env.water.material as THREE.MeshStandardMaterial).fragmentShader;
     expect(fs).toContain('vec2 seaRippleUv = vNormalMapUv + seaWarp;');
     expect(fs).toContain('#define vNormalMapUv seaRippleUv');
-    expect(fs).toContain('vec2 seaNormalScale = normalScale * ( 0.85 + 0.3 * smoothstep(');
+    expect(fs).toContain('vec2 seaNormalScale = normalScale * mix( 1.0, 0.38, seaInLake( vSeaXZ ) ) * ( 0.85 + 0.3 * smoothstep(');
     expect(fs).toContain('vec2 seaCuv = mat2(');
     // The second layer turns 37 degrees; the third layer turns another way and drifts with uFoamDrift (whole tiles at wrap).
     expect(Math.atan2(RIPPLE_B.sin, RIPPLE_B.cos)).not.toBeCloseTo(Math.atan2(RIPPLE_C.sin, RIPPLE_C.cos), 2);
@@ -724,7 +724,7 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     expect(fs.indexOf(weight)).toBeGreaterThan(fs.indexOf('#include <lights_fragment_begin>'));
     expect(fs.indexOf(weight)).toBeLessThan(fs.indexOf('#include <lights_fragment_end>'));
     // The sky is still looked up at the faded roughness, so the far sea's reflection blurs.
-    expect(fs).toContain('radiance += seaSkyRadiance( geometryViewDir, geometryNormal, material.roughness );');
+    expect(fs).toContain('radiance += seaSkyRadiance( geometryViewDir, geometryNormal, material.roughness ) * mix( 1.0, 0.56, seaInLake( vSeaXZ ) );');
   });
 
   it('crests glow towards the light, steep ones more, and whitecaps break on the steep ones: in a storm, not on a calm day', () => {

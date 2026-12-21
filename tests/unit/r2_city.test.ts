@@ -11,7 +11,7 @@ import { CityView, frontageSplit, occupancy, shopOccupancy } from '../../src/ren
 import { FOLIAGE_FADE_FAR, PropsView, foliagePoints, foliageSpheres } from '../../src/render/props';
 import { DOOR_U, cloudFbm, cloudNoiseData, storefrontUv } from '../../src/render/textures';
 import { CLOUD_SD, Environment, cloudCover, cloudThreshold, starIntensity } from '../../src/render/environment';
-import { MARKER_BOOM, MARKER_FADE_FAR, MARKER_FADE_NEAR, MarkerView, markerFade } from '../../src/render/markers';
+import { MARKER_ALPHA, MARKER_BOOM, MARKER_FADE_FAR, MARKER_FADE_NEAR, MarkerView, markerFade } from '../../src/render/markers';
 import { GameRenderer } from '../../src/render/renderer';
 import { Sim } from '../../src/sim/sim';
 import { isSolidForSight, makeRayHit } from '../../src/world/colliders';
@@ -19,7 +19,7 @@ import { Helicopter } from '../../src/sim/entities';
 import { CURB_H } from '../../src/world/constants';
 import { SPECIALS, blockOf, frontages, generateCity, insetRect, mkRect, rectContains, sideHeading, type Building, type Garage, type Prop, type Side } from '../../src/world/layout';
 import { GARAGE_EAVE, GARAGE_ROOF, type StaticWorld } from '../../src/world/staticWorld';
-import { input, makeSim, placeInCar, step, teleport, world } from './helpers';
+import { input, lensAt, makeSim, placeInCar, step, teleport, world } from './helpers';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -1302,20 +1302,20 @@ describe('round 2 fix 2: trunk cuts with hysteresis', () => {
 
 describe('round 2 fix 2: markers fade out next to the camera', () => {
   /**
-   * The ids of the drawn markers that the frame's edge cuts within 6 m of the camera: of the vertices of
-   * their visible beam and icon within 6 m, some are in the frame and some out of it (or behind the camera).
+   * The drawn markers that the frame's edge cuts within 6 m of the camera: of the vertices of their visible beam and icon
+   * (any opacity above none) within 6 m, some are in the frame and some out of it (or behind the camera).
    */
-  function cutMarkers(view: MarkerView, cam: THREE.PerspectiveCamera): string[] {
+  function cutMarkers(view: MarkerView, cam: THREE.PerspectiveCamera): THREE.Object3D[] {
     cam.updateMatrixWorld(true);
     view.group.updateMatrixWorld(true);
-    const out: string[] = [];
+    const out: THREE.Object3D[] = [];
     const v = new THREE.Vector3();
     for (const g of view.group.children) {
       if (!g.visible) continue;
       let inside = 0;
       let outside = 0;
       for (const o of g.children) {
-        if (!(o instanceof THREE.Mesh) || !o.visible || o.scale.x < 1e-3 || (o.material as THREE.Material).opacity < 0.01) continue;
+        if (!(o instanceof THREE.Mesh) || !o.visible || o.scale.x <= 0 || (o.material as THREE.Material).opacity <= 0) continue;
         const pos = o.geometry.getAttribute('position');
         for (let i = 0; i < pos.count; i++) {
           v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
@@ -1325,63 +1325,89 @@ describe('round 2 fix 2: markers fade out next to the camera', () => {
           else outside++;
         }
       }
-      if (inside > 0 && outside > 0) out.push(g.uuid);
+      if (inside > 0 && outside > 0) out.push(g);
     }
     return out;
   }
 
-  it('the first frame of a new game draws no marker cut by the frame close to the camera, landscape and portrait', () => {
+  it('the first frame of a new game, turned up to 5 degrees either way, cuts no column by the frame near the camera: a ring on the ground at most', () => {
+    let cut = 0;
     for (const [w, h] of [[1280, 720], [1600, 900], [800, 600], [390, 844]] as const) {
-      const sim = new Sim({ world: world(), ambient: false, police: false, startHour: 15.5 });
-      const cam = new CameraController(w / h);
-      cam.mode = 'play';
-      cam.reset(sim);
-      cam.update(DT, sim, false);
-      const view = new MarkerView();
-      view.syncMarkers(sim.interactions.markers, 0, cam.camera.position, sim.playerPos(), false, Infinity, cam.markerView() ?? undefined);
-      // The safehouse save marker is 3.2 m from the spawn: drawn, it filled the right edge of a landscape frame.
-      expect(sim.interactions.markers.some((m) => m.kind === 'save' && Math.hypot(m.x - sim.player.pos.x, m.z - sim.player.pos.z) < 4)).toBe(true);
-      expect(cutMarkers(view, cam.camera), `${w}x${h}`).toEqual([]);
+      for (let deg = -5; deg <= 5; deg += 0.5) {
+        const sim = new Sim({ world: world(), ambient: false, police: false, startHour: 15.5 });
+        const cam = new CameraController(w / h);
+        cam.mode = 'play';
+        cam.reset(sim);
+        cam.yaw += (deg * Math.PI) / 180;
+        cam.update(DT, sim, false);
+        const view = new MarkerView();
+        view.syncMarkers(sim.interactions.markers, 0, cam.camera, sim.playerPos(), false, Infinity, cam.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
+        // The safehouse save marker is 3.2 m from the spawn: drawn whole there, it filled the right edge of a landscape frame.
+        expect(sim.interactions.markers.some((m) => m.kind === 'save' && Math.hypot(m.x - sim.player.pos.x, m.z - sim.player.pos.z) < 4)).toBe(true);
+        for (const g of cutMarkers(view, cam.camera)) {
+          const beam = g.getObjectByName('beam')!;
+          const label = `${w}x${h}, ${deg} degrees: fade ${g.userData.fade}, ring ${g.userData.ring}`;
+          // Drawn at all, it is drawn: no sliver of a fade.
+          expect(g.userData.fade as number, label).toBeGreaterThanOrEqual(1e-3);
+          // A ring on the ground, its wall no taller than the ring's.
+          expect(beam.scale.y, label).toBeLessThan(0.2);
+          cut++;
+        }
+      }
     }
+    // (Turned a few degrees toward it, the save marker's ring is cut by the frame's edge: it is in the frame at some of these.)
+    expect(cut).toBeGreaterThan(0);
   });
 
   it('a marker fades out only once the camera is about to pass through it', () => {
     const view = new MarkerView();
     const m = { id: 'save:t', kind: 'save' as const, x: 10, z: 20, radius: 1.5, label: '', color: 0x55ccff, ref: '' };
     // The camera `back` m from it looking at it along +x, on the foot boom (the frame CameraController.markerView gives).
-    const drawn = (back: number): { visible: boolean; alpha: number; icon: number } => {
-      view.syncMarkers([m], 0, { x: m.x - back, y: 2.0, z: m.z }, undefined, false, Infinity, { dx: 1, dz: 0, boom: FOOT_BOOM });
+    // `fade` is how much of it is drawn, of the form its share of the frame gives it (marker_cover.test.ts).
+    const drawn = (back: number): { visible: boolean; fade: number } => {
+      view.syncMarkers([m], 0, lensAt(m.x - back, 2.0, m.z, 1, 0, 0), undefined, false, Infinity, { dx: 1, dz: 0, boom: FOOT_BOOM });
       const g = view.group.children[0]!;
-      const beam = g.getObjectByName('beam') as THREE.Mesh;
-      return { visible: g.visible, alpha: (beam.material as THREE.MeshBasicMaterial).opacity, icon: g.getObjectByName('icon')!.scale.x };
+      return { visible: g.visible, fade: g.visible ? (g.userData.fade as number) : 0 };
     };
+    // The fade draws that share of the form: the camera held where it is, his depth (the view's boom) moved so the marker
+    // stands at the fade's middle, the beam's opacity and the diamond's size are half of what they are drawn in full.
+    const at = (boom: number) => {
+      view.syncMarkers([m], 0, lensAt(m.x - FOOT_BOOM, 2.0, m.z, 1, 0, 0), undefined, false, Infinity, { dx: 1, dz: 0, boom });
+      const g = view.group.children[0]!;
+      return { alpha: ((g.getObjectByName('beam') as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity, icon: g.getObjectByName('icon')!.scale.x };
+    };
+    const whole = at(FOOT_BOOM + MARKER_FADE_FAR);
+    const halfWay = at(FOOT_BOOM + (MARKER_FADE_NEAR + MARKER_FADE_FAR) / 2);
+    expect(whole.alpha).toBeGreaterThan(0.1);
+    expect(halfWay.alpha / whole.alpha).toBeCloseTo(0.5, 6);
+    expect(halfWay.icon / whole.icon).toBeCloseTo(0.5, 6);
     // As deep in the view as he would be standing in it, the camera a boom behind him: drawn in full, as it is a little nearer.
-    expect(drawn(FOOT_BOOM)).toEqual({ visible: true, alpha: 0.28, icon: 1 });
-    expect(drawn(FOOT_BOOM - MARKER_FADE_FAR)).toEqual({ visible: true, alpha: 0.28, icon: 1 });
+    expect(drawn(FOOT_BOOM)).toEqual({ visible: true, fade: 1 });
+    expect(drawn(FOOT_BOOM - MARKER_FADE_FAR)).toEqual({ visible: true, fade: 1 });
     // Fading on the way in...
     const half = drawn(FOOT_BOOM - (MARKER_FADE_NEAR + MARKER_FADE_FAR) / 2);
     expect(half.visible).toBe(true);
-    expect(half.alpha).toBeCloseTo(0.14, 6);
-    expect(half.icon).toBeCloseTo(0.5, 6);
+    expect(half.fade).toBeCloseTo(0.5, 6);
     // ...and gone MARKER_FADE_NEAR nearer the lens than he is, as in the New Game frame (the safehouse marker 1.7 m deep).
     expect(drawn(FOOT_BOOM - MARKER_FADE_NEAR).visible).toBe(false);
     expect(drawn(1.7).visible).toBe(false);
     expect(drawn(0.5).visible).toBe(false);
-    // On the far zoom's longer boom the same marker fades further out; with no view (a test, the title) by its distance
-    // from the lens against MARKER_BOOM.
-    view.syncMarkers([m], 0, { x: m.x - FOOT_BOOM, y: 2.0, z: m.z }, undefined, false, Infinity, { dx: 1, dz: 0, boom: FOOT_BOOM_FAR });
+    // On the far zoom's longer boom the same marker fades further out; with no view (the chase camera, the scope) by its
+    // distance from the lens against MARKER_BOOM.
+    view.syncMarkers([m], 0, lensAt(m.x - FOOT_BOOM, 2.0, m.z, 1, 0, 0), undefined, false, Infinity, { dx: 1, dz: 0, boom: FOOT_BOOM_FAR });
     expect(view.group.children[0]!.visible).toBe(false);
-    view.syncMarkers([m], 0, { x: m.x - MARKER_BOOM, y: 2.0, z: m.z });
-    expect((((view.group.children[0]!.getObjectByName('beam') as THREE.Mesh).material) as THREE.MeshBasicMaterial).opacity).toBe(0.28);
-    // Without a camera (title screen, tests) every marker is drawn in full...
+    view.syncMarkers([m], 0, lensAt(m.x - MARKER_BOOM, 2.0, m.z, 1, 0, 0));
+    expect(view.group.children[0]!.userData.fade).toBe(1);
+    // Without a camera (title screen, tests) every marker is drawn in full, a whole column...
     view.syncMarkers([m], 0);
     expect(view.group.children[0]!.visible).toBe(true);
+    expect((((view.group.children[0]!.getObjectByName('beam') as THREE.Mesh).material) as THREE.MeshBasicMaterial).opacity).toBe(MARKER_ALPHA);
     // ...and so is the one he stands in, the camera pulled in close by a wall or an aim.
-    view.syncMarkers([m], 0, { x: m.x - 2.4, y: 2.3, z: m.z }, { x: m.x - 0.6, z: m.z });
+    view.syncMarkers([m], 0, lensAt(m.x - 2.4, 2.3, m.z, 1, 0, 0), { x: m.x - 0.6, z: m.z });
     expect(view.group.children[0]!.visible).toBe(true);
-    expect((((view.group.children[0]!.getObjectByName('beam') as THREE.Mesh).material) as THREE.MeshBasicMaterial).opacity).toBe(0.28);
+    expect(view.group.children[0]!.userData.fade).toBe(1);
     // Stepping off it, it fades out over the next metre of his walk (r2_fix3_actors), not in one frame.
-    view.syncMarkers([m], 0, { x: m.x - 2.4, y: 2.3, z: m.z }, { x: m.x - 2.6, z: m.z });
+    view.syncMarkers([m], 0, lensAt(m.x - 2.4, 2.3, m.z, 1, 0, 0), { x: m.x - 2.6, z: m.z });
     expect(view.group.children[0]!.visible).toBe(false);
     // High above it, as close over the ground: far from the marker itself.
     expect(markerFade({ x: m.x, y: 30, z: m.z }, m.x, m.z)).toBe(1);
