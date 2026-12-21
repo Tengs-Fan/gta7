@@ -114,9 +114,9 @@ export interface FlowerRing {
 }
 
 export const FLOWER_RING: Readonly<Record<QualityTier | 'software', Readonly<FlowerRing>>> = {
-  high: { patch: 400, tussock: 250 },
-  medium: { patch: 260, tussock: 160 },
-  low: { patch: 160, tussock: 100 },
+  high: { patch: 600, tussock: 380 },
+  medium: { patch: 360, tussock: 230 },
+  low: { patch: 220, tussock: 140 },
   software: { patch: 0, tussock: 0 },
 };
 
@@ -128,7 +128,8 @@ export const QUALITY: Readonly<Record<QualityTier, Readonly<TierSpec>>> = {
   high: { dprCap: 1.5, renderScale: 1, msaa: true, aa: 'msaa', grade: true, shadows: true, shadowSize: 2048, bloom: true, pointLights: 'all', headlight: true, rainDrops: 6000, wetGround: 'full', tyreSpray: true, waterGrid: true, waterRings: 'fine', railGlow: true, vehicleDistance: Infinity, trafficDensity: 1, pedDensity: 1 },
   medium: { dprCap: 1, renderScale: 0.85, msaa: true, aa: 'msaa', grade: true, shadows: true, shadowSize: 1024, bloom: true, pointLights: 'few', headlight: true, rainDrops: 3500, wetGround: 'full', tyreSpray: true, waterGrid: true, waterRings: 'coarse', railGlow: true, vehicleDistance: Infinity, trafficDensity: 0.8, pedDensity: 0.7 },
   // Tone mapping and the output colour space are untouched, so Low keeps the same colours.
-  low: { dprCap: 1, renderScale: 0.67, msaa: false, aa: 'fxaa', grade: true, shadows: false, shadowSize: 1024, bloom: false, pointLights: 'none', headlight: false, rainDrops: 1500, wetGround: 'simple', tyreSpray: false, waterGrid: false, waterRings: 'coarse', railGlow: false, vehicleDistance: 150, trafficDensity: 0.65, pedDensity: 0.55 },
+  // Low keeps the feature cuts, but retains enough source pixels for a clean 720p image.
+  low: { dprCap: 1, renderScale: 0.75, msaa: false, aa: 'fxaa', grade: true, shadows: false, shadowSize: 1024, bloom: false, pointLights: 'none', headlight: false, rainDrops: 1500, wetGround: 'simple', tyreSpray: false, waterGrid: false, waterRings: 'coarse', railGlow: false, vehicleDistance: 150, trafficDensity: 0.65, pedDensity: 0.55 },
 };
 
 /**

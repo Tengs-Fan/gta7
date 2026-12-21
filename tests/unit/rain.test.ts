@@ -355,7 +355,7 @@ describe('wet ground', () => {
     expect(open).not.toBeNull();
     expect(open!.wetK).toBe(1);
     expect(open!.puddle).toBe(1);
-    expect(open!.ripple).toBeCloseTo(0.6, 6);
+    expect(open!.ripple).toBeCloseTo(1.15, 6);
     expect(rippleGain(open!.puddle, 0)).toBe(0);
     // Puddles fade in as the ground first gets wet rather than appearing whole.
     expect(puddleMask(0.05, open!.n)).toBeCloseTo(0.4, 6);
@@ -367,7 +367,7 @@ describe('wet ground', () => {
     expect(s.fragmentShader).toContain('if ( roof > vWetPos.y + 0.3 ) wetK = 0.0;');
     expect(s.fragmentShader).toContain('wetPuddle = smoothstep( th, th + 0.05, n ) * min( 1.0, wetK * 8.0 );');
     expect(s.fragmentShader).toContain('texture2D( uPuddleTex, vWetPos.xz * 0.045 ).r * 0.65 + texture2D( uPuddleTex, vWetPos.xz * 0.13 + 0.37 ).r * 0.35');
-    expect(s.fragmentShader).toContain('wetRipple *= 0.6 * wetPuddle * uRainNow;');
+    expect(s.fragmentShader).toContain('wetRipple *= 1.15 * wetPuddle * uRainNow;');
     r.dispose();
   });
 

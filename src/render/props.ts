@@ -9,6 +9,8 @@ import { smoothstep, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
 import { SEABED_Y } from '../world/constants';
 import { attractionOf } from '../world/attractions';
+import { landmarkTowers } from './city/landmarks';
+import type { PlanterSpot } from './city/shared';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
 import { FERRIS_HUB, FERRIS_LEG_X, FERRIS_LEG_Z, type StaticWorld } from '../world/staticWorld';
 import { riseAt } from '../world/terrain';
@@ -18,7 +20,7 @@ import { spatialKey, STATIC_CHUNK_SIZE, StaticVisibility } from './spatial';
 import { OCCLUDER_AXIS, OCCLUDER_FADE_EDGES, OCCLUDER_GLSL, OCCLUDER_LENS_FAR, OCCLUDER_SEGMENTS, PINE_REACH, occluderAxisPoints, occluderOpacityPath, type OccluderKind } from './occluderFade';
 import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, PALM_CROWN, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry } from './foliage';
 import {
-  benchGeometry, binGeometry, bollardGeometry, drumGeometry, fenceGeometry, hydrantGeometry, jackGeometry, lampHeadGeometry, lampHousingGeometry, lampLensGeometry, lampShadowGeometry,
+  benchGeometry, binGeometry, bollardGeometry, drumGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, jackGeometry, lampHeadGeometry, lampHousingGeometry, lampLensGeometry, lampShadowGeometry,
   lampPoleGeometry, lampTubeGeometry, lifeguardGeometry, loungerGeometry, mailboxGeometry, planterGeometry, posterGeometry, railGeometry, shelvingGeometry, shrubGeometry,
   signalGeometry, signalLayout, surfboardGeometry, toolChestGeometry, toolWallGeometry, towelGeometry, tyreRackGeometry, tyreStackGeometry, umbrellaGeometry,
   volleyballGeometry, wheelieBinGeometry, workbenchGeometry,
@@ -65,8 +67,24 @@ function cyl(rt: number, rb: number, h: number, seg: number, x = 0, y = 0, z = 0
 
 /** Foliage dissolves within this distance (m) of the camera, completely nearer than FADE_NEAR. */
 export const FOLIAGE_FADE_FAR = 2.5;
-/** Past this distance (m, in plan) from every instance of a tree or lamp batch, the batch draws its far model (PropsView.pickLods). */
-export const LOD_FAR = 60;
+/**
+ * The distance level's two edges (m, in plan, as the camera sees it at its base field of view): a tree or lamp batch
+ * draws its far model once every instance is past LOD_FAR and its near one again once one is inside LOD_NEAR
+ * (PropsView.pickLods). Between them it keeps what it draws: a camera turning or shaking at 60 m would otherwise flip a
+ * whole cell of a hundred trees every frame.
+ */
+export const LOD_NEAR = 55;
+/**
+ * What the leaves of trees and shrubs draw below High (Medium, Low, software): 'near', the full cards at any distance,
+ * since the far crown's fewer cards were paid for by a coverage boost only High has; 'far' puts them back on the far
+ * model past the distance level at the cost of thinner far crowns (leaf triangles on Medium and Low: 1.30 M with 'near',
+ * 0.91 M on the build before this).
+ */
+export const CROWNS_BELOW_HIGH: 'near' | 'far' = 'near';
+export const LOD_FAR = 65;
+
+/** A street planter's shrub (PropsView.planterInstances): its length along the planter's front, its depth, its height, in metres. */
+const PLANTER_SHRUB = { along: 1.1, deep: 0.5, high: 0.5 } as const;
 
 /** A view of `g` (its own attributes, shared) that draws only its first `vertices`, with g's bounds. */
 function firstOf(g: THREE.BufferGeometry, vertices: number): THREE.BufferGeometry {
@@ -172,6 +190,7 @@ float fadeBayer4( vec2 frag ) {
       )
       .replace('#include <alphatest_fragment>', `${FOLIAGE_COVERAGE}\n#include <alphatest_fragment>`);
     shader.uniforms.uFoliageCoverage = foliageCoverage;
+    foliageRim(shader);
   };
 }
 
@@ -192,6 +211,20 @@ export const FOLIAGE_COVERAGE = /* glsl */ `
   diffuseColor.a *= 1.0 + uFoliageCoverage * coverageLod;
 }
 #endif`;
+
+function foliageRim(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <output_fragment>',
+    `{
+  float gta7LeafFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+  float gta7LeafRim = pow( 1.0 - clamp( gta7LeafFacing, 0.0, 1.0 ), 2.2 );
+  // Give broadleaf canopies a small green fill before the grazing-angle rim. This keeps street
+  // trees legible against dark storefronts without turning the alpha-tested leaves into emissive blobs.
+  outgoingLight += vec3( 0.012, 0.024, 0.014 ) + vec3( 0.018, 0.045, 0.028 ) * gta7LeafRim;
+}
+#include <output_fragment>`,
+  );
+}
 
 /** The wind every foliage material shares (wind.ts), and where one material's foliage hangs from. */
 export interface WindUniforms {
@@ -471,7 +504,7 @@ const FERRIS_HALO_I = 0.9;
  * edge-on, 1-2 px tall at 30 m, so a glow that hung on the bloom pass catching it switched on and off as the camera moved.
  * The bulb (see update) and its halo together stay under the bloom threshold (2.6), so bloom no longer toggles on a lamp.
  */
-const LAMP_HALO = 2.2;
+const LAMP_HALO = 1.05;
 /**
  * A street lamp's luminaire in the prop's frame (before its scale): the underside of its lens `y` m up, `reach` m out
  * along the arm (local +z). The halo, the light pool and StreetLighting's spot all hang off this point.
@@ -484,7 +517,7 @@ export const LAMP_HEAD = { y: 6.3, reach: 1.55 } as const;
 export const LAMP_LIGHT = { color: 0xffd09a, intensity: 55, angle: 1.12, penumbra: 0.75 } as const;
 /** The light pool under a lamp: LAMP_POOL m across, at full night LAMP_POOL_GAIN of LAMP_LIGHT's colour at its centre. */
 export const LAMP_POOL = 18;
-const LAMP_POOL_GAIN = 0.21;
+const LAMP_POOL_GAIN = 0.17;
 
 /**
  * The lamp's light on flat ground `r` m from straight under its head, 1 there: from a point LAMP_HEAD.y up, falling as the
@@ -503,6 +536,14 @@ export function lampPoolDecal(u: number): number {
 
 const LAMP_HALO_Y = LAMP_HEAD.y - 0.08;
 const LAMP_HALO_COLOR = new THREE.Color(0.65, 0.52, 0.33);
+
+/** A small deterministic fixture variation keeps long streets from reading as one cloned light source. */
+function lampTint(p: Prop, c: THREE.Color): void {
+  const variant = Math.abs(hashInts(Math.round(p.x), Math.round(p.z))) % 10;
+  if (variant < 2) c.setRGB(0.78, 0.9, 1.0); // cooler retrofit
+  else if (variant === 2) c.setRGB(1.0, 0.78, 0.52); // older amber bulb
+  else c.setRGB(1.0, 0.92, 0.78);
+}
 /**
  * A lit signal lens's glow at night: its own additive halo SIGNAL_HALO m across (never under HALO_MIN_PX pixels), as a
  * street lamp's, in the lens's colour at full night (red, yellow, green), but a ring round the lens (the atlas's glow tile)
@@ -510,7 +551,7 @@ const LAMP_HALO_COLOR = new THREE.Color(0.65, 0.52, 0.33);
  * so a cross street's lights glow at their own traffic, not at you.
  */
 const SIGNAL_HALO = 1.1;
-const SIGNAL_HALO_COLORS: readonly Rgb[] = [[0.85, 0.05, 0.02], [0.8, 0.4, 0.02], [0.03, 0.7, 0.35]];
+const SIGNAL_HALO_COLORS: readonly Rgb[] = [[0.94, 0.04, 0.015], [0.8, 0.4, 0.02], [0.03, 0.7, 0.35]];
 const NO_HALO: Rgb = [0, 0, 0];
 
 /**
@@ -550,6 +591,8 @@ function haloMaterial(map: THREE.Texture | null, size: number, occluder: Occlude
   const mat = new THREE.PointsMaterial({ size, map, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
   const span = { value: new THREE.Vector2(OCCLUDER_AXIS.signal.from, OCCLUDER_AXIS.signal.to) };
   mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aLampTint;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= aLampTint;');
     shader.vertexShader = shader.vertexShader.replace(
       '#include <fog_vertex>',
       `#include <fog_vertex>
@@ -727,6 +770,21 @@ export class PropsView {
   /** A halo round every signal lens (SIGNAL_HALO), from each signal's slot `halo` on, three to a head; dark unless lit. */
   private signalHalos: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | null = null;
   private signalKeys: Float64Array = new Float64Array(0);
+  /**
+   * When each signal's show is next looked at (sim time): a show changes at multiples of half a second of its junction's
+   * own clock (the cycle's phases and the countdowns' digits are whole seconds after its offset) and of the sim's (the
+   * walk hands flash twice a second), so between two such edges nothing needs asking. Reset by a hold, a knock-over,
+   * a restore and a clock that runs back.
+   */
+  private signalNext: Float64Array = new Float64Array(0);
+  private signalOffsets: Float64Array = new Float64Array(0);
+  private signalClock = -Infinity;
+  private signalHeld = 0;
+  private holdHash = 0;
+  /** Folds one held junction into holdHash (a number, so a hold that lasts costs no string or closure a frame). */
+  private readonly foldHold = (axis: string, node: number): void => {
+    this.holdHash = (this.holdHash * 31 + node * 2 + (axis === 'NS' ? 0 : 1)) >>> 0;
+  };
   /** The show of the signal being looked at (showOf). */
   private readonly scratch = showScratch();
   /** The lit quads' palette by LIT entry and the faint grid of their unlit LEDs. */
@@ -744,6 +802,11 @@ export class PropsView {
   private antennaLights: THREE.InstancedMesh | null = null;
   private readonly antennaMat = new THREE.MeshBasicMaterial({ color: 0x220000 });
   private readonly tmpM = new THREE.Matrix4();
+  private readonly ferrisQ = new THREE.Quaternion();
+  private readonly ferrisUp = new THREE.Vector3(0, 1, 0);
+  private readonly ferrisLocal = new THREE.Vector3();
+  private readonly ferrisAt = new THREE.Vector3();
+  private readonly ferrisOne = new THREE.Vector3(1, 1, 1);
   private readonly tmpC = new THREE.Color();
   /** Whether a bloom pass draws halos round bright lights, which picks the warning lights' colour (see WARNING). */
   private glow = true;
@@ -754,8 +817,11 @@ export class PropsView {
     uOccFade: { value: new THREE.Vector4(...OCCLUDER_OFF) },
   };
   private readonly occluders: Occluder[] = [];
-  /** Batches with a far model (pickLods): the near and far geometry and the plan box (min x, min z, max x, max z) of their instances. */
-  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; trunk: boolean }> = [];
+  /**
+   * Batches with a far model (pickLods): the near and far geometry, the plan box (min x, min z, max x, max z) of their
+   * instances, and what they draw below High whatever the distance (`below`: a trunk its far model, leaves their near one).
+   */
+  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; below: 'far' | 'near' | null; beyond: boolean }> = [];
   /** Full detail (High): see setDetail. */
   private detail = true;
   private readonly occByProp = new Map<number, Occluder>();
@@ -771,10 +837,13 @@ export class PropsView {
   /** The dressing's instanced meshes by kind (beach, yards, decks, garages). */
   readonly dressing = new Map<DressingKind, THREE.InstancedMesh[]>();
 
-  /** `chunk`: the cell size instances are batched in (one draw per prop shape and cell). */
-  constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE) {
+  /**
+   * `chunk`: the cell size instances are batched in (one draw per prop shape and cell). `planters`: the shrubs of the
+   * city's street planters (CityView.planters), drawn as one more batch.
+   */
+  constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE, planters: readonly PlanterSpot[] = []) {
     this.group.name = 'props';
-    this.poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(lampPoolDecal), color: LAMP_LIGHT.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(lampPoolDecal), color: LAMP_LIGHT.color, vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     clipToRect(this.poolMat);
     const byKind = new Map<PropKind, number[]>();
     world.layout.props.forEach((p, i) => {
@@ -791,6 +860,8 @@ export class PropsView {
     // between its first and its end. (The lakeland's oaks and bushes, appended before it, stay in the cells' batches.)
     const { firstProp, endProp } = world.layout.country.valley;
     const ofValley = (list: number[], mine: boolean) => list.filter((i) => (i >= firstProp && i < endProp) === mine);
+    const dressItems = dressingItems(world);
+    this.assignPlanters(planters, ofValley(get('bush'), false), dressItems);
     this.buildTrees(ofValley(get('tree'), false), ofValley(get('bush'), false), get('cypress'), get('orchardTree'), ofValley(get('tree'), true), ofValley(get('bush'), true));
     this.buildPalms(get('palm'));
     this.buildLamps(get('lamp'));
@@ -819,7 +890,7 @@ export class PropsView {
     this.makeInstanced(speakerGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.3 }), get('speaker'), PropsView.standard, { chunked: true });
     this.buildPines(get('pine'));
     this.buildRoofProps();
-    this.buildDressing(dressingItems(world));
+    this.buildDressing(dressItems);
     world.layout.props.forEach((p, i) => {
       if (p.kind !== 'lamp' && p.kind !== 'signal' && p.kind !== 'tree' && p.kind !== 'palm' && p.kind !== 'pine') return;
       const o: Occluder = { index: i, kind: p.kind, base: { x: 0, y: 0, z: 0 }, top: { x: 0, y: 0, z: 0 }, path: [], hidden: false, fallen: false };
@@ -839,29 +910,47 @@ export class PropsView {
       const county = (o.userData.propIndices as number[] | undefined)?.every((i) => i >= first && i < end) ?? false;
       (county ? this.countyVisibility : this.visibility).add(o, 8);
     });
+    // Nothing in the view is moved through its own matrix but the Ferris wheel's turn and the lighthouse beam's (a knocked-over
+    // prop is drawn through its instance matrix), so three's matrix walk need not recompose the rest every frame: 675 meshes.
+    const moving = new Set<THREE.Object3D>();
+    this.ferris?.wheel.traverse((o) => moving.add(o));
+    if (this.lighthouseBeam) moving.add(this.lighthouseBeam);
+    this.group.traverse((o) => {
+      if (o === this.group || moving.has(o)) return;
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    });
   }
 
   /**
    * Each frame: hides the batches farther than `city` m from (x, z), and those of Las Lomas County's props alone farther
-   * than `county` m.
+   * than `county` m. `zoom` is how much narrower the camera's field of view is than its base (a scope's 8x): the distance
+   * level sees a tree 80 m off through it as 10 m away.
    */
-  cull(x: number, z: number, city: number, county: number): void {
+  cull(x: number, z: number, city: number, county: number, zoom = 1): void {
     this.visibility.update(x, z, city);
     this.countyVisibility.update(x, z, county);
     this.cullSignalQuads();
-    this.pickLods(x, z);
+    this.pickLods(x, z, zoom);
   }
 
   /**
    * The distance level: a tree or lamp batch whose every instance stands more than LOD_FAR m from the camera (in plan)
    * draws its far model, the same batch with a cheaper geometry, so no draw is added. A city view's frustum takes 250 to
-   * 700 trees and 250 to 1,000 lamps in whole 256 m cells, most of them far.
+   * 700 trees and 250 to 1,000 lamps in whole 256 m cells, most of them far. The leaves' far model, with fewer cards, is
+   * High's alone (see setDetail). The distance is divided by `zoom` (a scope shows a tree 80 m off as it would at 10 m;
+   * a wider field of view than the base counts as 1) and has hysteresis (LOD_NEAR, LOD_FAR).
    */
-  private pickLods(x: number, z: number): void {
+  private pickLods(x: number, z: number, zoom: number): void {
+    const k = 1 / Math.max(1, zoom);
     for (const l of this.lods) {
       const dx = Math.max(l.box[0] - x, 0, x - l.box[2]);
       const dz = Math.max(l.box[1] - z, 0, z - l.box[3]);
-      const geo = (l.trunk && !this.detail) || dx * dx + dz * dz > LOD_FAR * LOD_FAR ? l.far : l.near;
+      const d = Math.hypot(dx, dz) * k;
+      if (d > LOD_FAR) l.beyond = true;
+      else if (d < LOD_NEAR) l.beyond = false;
+      // Below High a trunk always draws its far model, and leaves the near one: the far crown's fewer cards were paid for by the coverage boost, which only High has.
+      const geo = (this.detail || !l.below ? l.beyond : l.below === 'far') ? l.far : l.near;
       if (l.mesh.geometry !== geo) l.mesh.geometry = geo;
     }
   }
@@ -869,17 +958,30 @@ export class PropsView {
   /**
    * High draws the trees in full; Medium, Low and the software tier draw every trunk with its far model (54 triangles,
    * 84 before the trees' pass) and keep the leaves' alpha as the atlas has it, so their trees cost no more than before it:
-   * on the integrated GPU at Medium the full trees cost 2 to 6 fps in the county's tree-heavy scenes. Uniforms and
-   * geometry only: no program changes.
+   * on the integrated GPU at Medium the full trees cost 2 to 6 fps in the county's tree-heavy scenes. Without the coverage
+   * boost a crown of fewer cards thins, so there the leaves always draw their near model. Uniforms and geometry only: no
+   * program changes.
    */
   setDetail(full: boolean): void {
     this.detail = full;
     foliageCoverage.value = full ? 0.25 : 0;
   }
 
-  /** Whether the batch holding prop `index`'s instance draws its far model now (tests). */
-  drawnFar(index: number): boolean {
-    return (this.refs.get(index) ?? []).some((r) => this.lods.some((l) => l.mesh === r.mesh && l.mesh.geometry === l.far));
+  /**
+   * Whether a batch holding prop `index`'s instance draws its far model now (tests): any of its batches, or only those
+   * that draw (`below`) their far model (a tree's trunk) or their near one (its leaves) below High.
+   */
+  drawnFar(index: number, below?: 'far' | 'near'): boolean {
+    return (this.refs.get(index) ?? []).some((r) => this.lods.some((l) => l.mesh === r.mesh && l.mesh.geometry === l.far && (below === undefined || l.below === below)));
+  }
+
+  /** The plan box (min x, min z, max x, max z) of the batch a part of prop `index` is drawn in, as the distance level measures it (tests). */
+  lodBox(index: number, below?: 'far' | 'near'): readonly [number, number, number, number] | undefined {
+    for (const r of this.refs.get(index) ?? []) {
+      const l = this.lods.find((o) => o.mesh === r.mesh && (below === undefined || o.below === below));
+      if (l) return l.box;
+    }
+    return undefined;
   }
 
   /**
@@ -903,8 +1005,11 @@ export class PropsView {
     if (changed) size.needsUpdate = true;
   }
 
-  private makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, props: number[], matrixFor: (p: Prop, m: THREE.Matrix4) => void, opts: { shadow?: boolean; color?: (p: Prop, c: THREE.Color) => void; track?: boolean; chunked?: boolean; depth?: THREE.Material; far?: THREE.BufferGeometry } = {}): THREE.InstancedMesh | null {
+  private makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, props: number[], matrixFor: (p: Prop, m: THREE.Matrix4) => void, opts: { shadow?: boolean; color?: (p: Prop, c: THREE.Color) => void; track?: boolean; chunked?: boolean; depth?: THREE.Material; far?: THREE.BufferGeometry; below?: 'far' | 'near'; planters?: ReadonlyMap<string, PlanterSpot[]> } = {}): THREE.InstancedMesh | null {
     if (props.length === 0) return null;
+    if (opts.far && Object.values(opts.far.attributes).some((a) => a instanceof THREE.InstancedBufferAttribute)) {
+      throw new Error(`the far model of ${geo.name || 'a batch'} has instanced attributes: a batch split into cells gives each cell its own copy of the near geometry's values, and the far model would read the first cell's`);
+    }
     if (!opts.chunked) {
       const buckets = new Map<string, number[]>();
       props.forEach((pi, i) => {
@@ -935,8 +1040,12 @@ export class PropsView {
         return first;
       }
     }
-    const mesh = new THREE.InstancedMesh(geo, mat, props.length);
+    // The street planters' shrubs this cell's batch draws, after its props' own instances (assignPlanters).
+    const lead = this.world.layout.props[props[0]!]!;
+    const extra = this.planterInstances(opts.planters?.get(spatialKey(lead.x, lead.z, this.chunk)) ?? [], geo);
+    const mesh = new THREE.InstancedMesh(geo, mat, props.length + extra.length);
     mesh.userData.propIndices = props;
+    mesh.userData.planterShrubs = extra.length;
     mesh.castShadow = opts.shadow ?? true;
     mesh.receiveShadow = true;
     if (opts.depth) mesh.customDepthMaterial = opts.depth;
@@ -959,6 +1068,10 @@ export class PropsView {
         l.push({ mesh, index: k, base: m.clone() });
       }
     });
+    extra.forEach((e, k) => {
+      mesh.setMatrixAt(props.length + k, e.m);
+      mesh.setColorAt(props.length + k, e.c);
+    });
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
@@ -972,7 +1085,13 @@ export class PropsView {
         box[2] = Math.max(box[2], p.x);
         box[3] = Math.max(box[3], p.z);
       }
-      this.lods.push({ mesh, near: geo, far: opts.far, box, trunk: opts.far.name === 'tree-trunk-far' });
+      for (const sp of opts.planters?.get(spatialKey(lead.x, lead.z, this.chunk)) ?? []) {
+        box[0] = Math.min(box[0], sp.x);
+        box[1] = Math.min(box[1], sp.z);
+        box[2] = Math.max(box[2], sp.x);
+        box[3] = Math.max(box[3], sp.z);
+      }
+      this.lods.push({ mesh, near: geo, far: opts.far, box, below: opts.below ?? null, beyond: false });
     }
     return mesh;
   }
@@ -1037,7 +1156,7 @@ export class PropsView {
     // Far batches (pickLods) draw a 54-triangle trunk and the canopies' first cards.
     const trunkGeo = treeTrunkGeometry();
     const trunkFar = boundedAs(treeTrunkFarGeometry(), trunkGeo);
-    this.makeInstanced(trunkGeo, trunk, trees, PropsView.standard, { far: trunkFar });
+    this.makeInstanced(trunkGeo, trunk, trees, PropsView.standard, { far: trunkFar, below: 'far' });
     this.makeInstanced(cypressTrunkGeometry(), trunk, cypresses, (p, m) => {
       PropsView.standard(p, m);
       m.multiply(this.tmpM.makeScale(0.6, 0.4, 0.6));
@@ -1056,6 +1175,7 @@ export class PropsView {
     const canopyMat = leafMaterial('broadleaf-canopy');
     this.makeInstanced(canopy, canopyMat, trees, PropsView.standard, {
       far: canopyFar,
+      below: CROWNS_BELOW_HIGH,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.34, 0.52), rng.range(0.42, 0.55)), 0.45),
     });
     const shrub = broadleafGeometry('bush');
@@ -1063,7 +1183,9 @@ export class PropsView {
     const shrubMat = leafMaterial('broadleaf-shrub');
     this.shrubMat = shrubMat;
     this.makeInstanced(shrub, shrubMat, bushes, PropsView.standard, {
+      planters: this.planterBush,
       far: shrubFar,
+      below: CROWNS_BELOW_HIGH,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
     });
@@ -1080,7 +1202,7 @@ export class PropsView {
     this.makeInstanced(treeTrunkGeometry(), trunk, orchard, (p, m) => {
       apple(p, m);
       m.multiply(this.tmpM.makeScale(0.5, 0.42, 0.5));
-    }, { chunked: true, far: trunkFar });
+    }, { chunked: true, far: trunkFar, below: 'far' });
     this.makeInstanced(shrub, shrubMat, orchard, (p, m) => {
       apple(p, m);
       m.multiply(this.tmpM.makeTranslation(0, 1.55, 0)).multiply(this.tmpM.makeScale(1.85, 2.1, 1.85));
@@ -1088,20 +1210,23 @@ export class PropsView {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.03, 0.03), 0.5, rng.range(0.36, 0.44)), 0.5),
       chunked: true,
       far: shrubFar,
+      below: CROWNS_BELOW_HIGH,
     });
     this.makeInstanced(applesGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45 }), orchard, apple, { shadow: false, track: false, chunked: true });
     // The valley's farms' oaks and bushes: the same trunk and leaves, drawn after everything above so no older tree's tint moves.
-    this.makeInstanced(treeTrunkGeometry(), trunk, valleyTrees, PropsView.standard, { chunked: true, far: trunkFar });
+    this.makeInstanced(treeTrunkGeometry(), trunk, valleyTrees, PropsView.standard, { chunked: true, far: trunkFar, below: 'far' });
     this.makeInstanced(canopy, canopyMat, valleyTrees, PropsView.standard, {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.34, 0.52), rng.range(0.42, 0.55)), 0.45),
       chunked: true,
       far: canopyFar,
+      below: CROWNS_BELOW_HIGH,
     });
     this.makeInstanced(shrub, shrubMat, valleyBushes, PropsView.standard, {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
       chunked: true,
       far: shrubFar,
+      below: CROWNS_BELOW_HIGH,
     });
   }
 
@@ -1314,7 +1439,7 @@ export class PropsView {
       const h = (dx: number, dz: number) => riseAt(rises, x + dx, z + dz);
       const slope = new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(h(-1, 0) - h(1, 0), 2, h(0, -1) - h(0, 1)).normalize());
       m.compose(new THREE.Vector3(x, p.y + 0.04 + h(0, 0) - riseAt(rises, p.x, p.z), z), slope, new THREE.Vector3(LAMP_POOL, 1, LAMP_POOL));
-    }, { shadow: false });
+    }, { shadow: false, color: lampTint });
     // Each lamp's halo (LAMP_HALO), just under its bulb; a knocked-over lamp's goes dark (breakProp).
     if (lamps.length === 0) return;
     const haloPos = new Float32Array(lamps.length * 3);
@@ -1325,6 +1450,13 @@ export class PropsView {
     const haloGeo = new THREE.BufferGeometry();
     haloGeo.setAttribute('position', new THREE.BufferAttribute(haloPos, 3));
     haloGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(lamps.length * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage));
+    const lampTints = new Float32Array(lamps.length * 3);
+    const tint = new THREE.Color();
+    lamps.forEach((pi, k) => {
+      lampTint(this.world.layout.props[pi]!, tint);
+      lampTints.set([tint.r, tint.g, tint.b], k * 3);
+    });
+    haloGeo.setAttribute('aLampTint', new THREE.BufferAttribute(lampTints, 3));
     const halos = new THREE.Points(haloGeo, haloMaterial(null, LAMP_HALO));
     halos.name = 'lampHalos';
     halos.visible = false;
@@ -1415,9 +1547,12 @@ export class PropsView {
     this.group.add(mesh);
     this.signalLit = mesh;
     this.signalKeys = new Float64Array(signals.length).fill(-1);
+    this.signalNext = new Float64Array(signals.length);
+    this.signalOffsets = Float64Array.from(signals, (pi) => this.world.roads.nodes[this.world.layout.props[pi]!.node!]!.offset);
     const haloGeo = new THREE.BufferGeometry();
     haloGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(halos), 3));
     haloGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(halos.length), 3).setUsage(THREE.DynamicDrawUsage));
+    haloGeo.setAttribute('aLampTint', new THREE.BufferAttribute(new Float32Array(halos.length).fill(1), 3));
     haloGeo.setAttribute('aFacing', new THREE.BufferAttribute(new Float32Array(facing), 3));
     haloGeo.setAttribute('aFoot', new THREE.BufferAttribute(new Float32Array(feet), 3));
     const glow = new THREE.Points(haloGeo, haloMaterial(signalGlowTexture(atlas), SIGNAL_HALO, this.occUniforms));
@@ -1576,6 +1711,7 @@ export class PropsView {
     const haloGeo = new THREE.BufferGeometry();
     haloGeo.setAttribute('position', new THREE.BufferAttribute(haloPos, 3));
     haloGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(FERRIS_LIGHTS * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    haloGeo.setAttribute('aLampTint', new THREE.BufferAttribute(new Float32Array(FERRIS_LIGHTS * 3).fill(1), 3));
     const halos = new THREE.Points(haloGeo, haloMaterial(null, FERRIS_HALO));
     halos.name = 'ferrisHalos';
     wheel.add(halos);
@@ -1597,6 +1733,10 @@ export class PropsView {
     legMesh.rotation.y = p.rot;
     legMesh.castShadow = true;
     this.group.add(legMesh);
+    // The cabins ride a circle of FERRIS_R about the hub, whichever way the wheel has turned, and hang from their pivots (the
+    // geometry's centre is 1.27 m below it): one bound for every position.
+    gondolas.geometry.computeBoundingSphere();
+    gondolas.boundingSphere = new THREE.Sphere(new THREE.Vector3(p.x, hubY, p.z), FERRIS_R + gondolas.geometry.boundingSphere!.center.length() + gondolas.geometry.boundingSphere!.radius);
     this.ferris = { wheel, gondolas, lights, halos, x: p.x, y: hubY, z: p.z, rot: p.rot };
   }
 
@@ -1628,7 +1768,9 @@ export class PropsView {
   private readonly adMaterials: THREE.MeshStandardMaterial[] = [];
 
   private buildRoofProps(): void {
-    const all = this.world.layout.buildings.flatMap((b) => b.roofProps);
+    // A landmark's roof is the crown's (render/city/landmarks.ts): the layout's units and antennas stood where the crown rises (on tower 307 a 7.5 m antenna in a pyramid whose surface is 5.8 m up there).
+    const crowned = new Set(landmarkTowers(this.world.layout).map((l) => l.id));
+    const all = this.world.layout.buildings.filter((b) => !crowned.has(b.id)).flatMap((b) => b.roofProps);
     const ac = all.filter((r) => r.kind === 'ac');
     const tanks = all.filter((r) => r.kind === 'tank');
     const antennas = all.filter((r) => r.kind === 'antenna');
@@ -1731,6 +1873,10 @@ export class PropsView {
     const c = new THREE.Color();
     const c2 = new THREE.Color();
     // The yards' shrubs are the parks' bushes, leaf cards on the bushes' material, 1.2 m across and 0.9 m tall, as the lumps they replace.
+    // They cast no contact shadow, as no foliage does: the contact pass redraws the frame's opaque draws with a normal material
+    // that has neither the leaves' alpha test nor their near-camera dissolve (fadeNearCamera opts the material out), so a shrub
+    // would enter it as 72 opaque cards, and a stand-in (the old lumps, drawn under the leaves) is one more batch in each of
+    // the cells with yards, when the cap on prop batches has two to spare.
     const leafy = (k: DressingKind): boolean => k === 'shrub' && this.shrubMat !== null;
     for (const [kind, list] of byKind) {
       const geo = leafy(kind) ? broadleafGeometry('bush').scale(0.55, 0.75, 0.55) : builders[kind]();
@@ -1744,8 +1890,14 @@ export class PropsView {
         cell.push(it);
       }
       const meshes: THREE.InstancedMesh[] = [];
+      // A picket fence draws its cheaper run past the distance level, as a tree or lamp batch does.
+      const farFence = kind === 'fence' ? boundedAs(fenceFarGeometry(), geo) : null;
       for (const cell of cells.values()) {
-        const mesh = new THREE.InstancedMesh(geo, mat, cell.length);
+        // The street planters' shrubs this cell's yard shrubs' batch draws (assignPlanters).
+        const key = spatialKey(cell[0]!.x, cell[0]!.z, this.chunk);
+        const extra = leafy(kind) ? this.planterInstances(this.planterDress.get(key) ?? [], geo) : [];
+        const mesh = new THREE.InstancedMesh(geo, mat, cell.length + extra.length);
+        mesh.userData.planterShrubs = extra.length;
         mesh.name = `dress-${kind}`;
         mesh.userData.dressing = kind;
         mesh.castShadow = !shadowless.has(kind);
@@ -1759,14 +1911,81 @@ export class PropsView {
           else c.setHex(it.color);
           mesh.setColorAt(k, c);
         });
+        extra.forEach((e, k) => {
+          mesh.setMatrixAt(cell.length + k, e.m);
+          mesh.setColorAt(cell.length + k, e.c);
+        });
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         mesh.computeBoundingSphere();
         this.group.add(mesh);
         meshes.push(mesh);
+        if (farFence) {
+          const box = [Math.min(...cell.map((it) => it.x)), Math.min(...cell.map((it) => it.z)), Math.max(...cell.map((it) => it.x)), Math.max(...cell.map((it) => it.z))] as [number, number, number, number];
+          this.lods.push({ mesh, near: geo, far: farFence, box, below: null, beyond: false });
+        }
       }
       this.dressing.set(kind, meshes);
     }
+  }
+
+  /** The shrubs of the street planters by the cell batch that draws them, and which kind of batch it is (assignPlanters). */
+  private readonly planterBush = new Map<string, PlanterSpot[]>();
+  private readonly planterDress = new Map<string, PlanterSpot[]>();
+
+  /**
+   * Gives each street planter's shrub (CityView.planters: the shop and lobby fronts') to a batch of leaf cards that already
+   * exists, the shrubs' own: the parks' bushes of its cell, else the yards' shrubs of its cell, else the nearest cell's
+   * (seven of the fifteen cells with a planter have neither, in the downtown core, and a batch of their own each would be
+   * seven over the cap on prop batches). A batch is culled by its bounds, which hold its planters' shrubs, so a camera in the
+   * county or a street away from them draws none.
+   */
+  private assignPlanters(spots: readonly PlanterSpot[], bushes: readonly number[], items: readonly DressingItem[]): void {
+    const cellOf = (x: number, z: number) => spatialKey(x, z, this.chunk);
+    const bush = new Set(bushes.map((i) => cellOf(this.world.layout.props[i]!.x, this.world.layout.props[i]!.z)));
+    const dress = new Set(items.filter((it) => it.kind === 'shrub').map((it) => cellOf(it.x, it.z)));
+    const hosts = [...new Set([...bush, ...dress])].map((k) => [k, ...k.split(',').map(Number)] as const);
+    for (const sp of spots) {
+      const key = cellOf(sp.x, sp.z);
+      let host = key;
+      if (!bush.has(key) && !dress.has(key)) {
+        const [i, j] = key.split(',').map(Number) as [number, number];
+        let best = Infinity;
+        for (const [k, hi, hj] of hosts) {
+          const d = Math.hypot(hi! - i, hj! - j);
+          if (d < best) {
+            best = d;
+            host = k;
+          }
+        }
+      }
+      const into = bush.has(host) ? this.planterBush : this.planterDress;
+      let list = into.get(host);
+      if (!list) into.set(host, list = []);
+      list.push(sp);
+    }
+  }
+
+  /** One instance matrix and green for each planter shrub of `spots`, for a batch whose geometry is `geo` (a bush's or a yard shrub's cards): 1.1 m along the planter's front, 0.55 m deep, 0.5 m tall, on the soil. */
+  private planterInstances(spots: readonly PlanterSpot[], geo: THREE.BufferGeometry): Array<{ m: THREE.Matrix4; c: THREE.Color }> {
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const b = geo.boundingBox!;
+    const size = b.getSize(new THREE.Vector3());
+    const c0 = b.getCenter(new THREE.Vector3());
+    const out: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
+    const tint = new THREE.Color();
+    for (const sp of spots) {
+      // The geometry's own long axis is x: turned so it runs along the planter, centred on its spot, its foot on the soil.
+      const k = new THREE.Vector3(PLANTER_SHRUB.along / size.x, PLANTER_SHRUB.high / size.y, PLANTER_SHRUB.deep / size.z).multiplyScalar(0.9 + 0.2 * ((sp.hash * 13) % 1));
+      const m = new THREE.Matrix4().compose(
+        new THREE.Vector3(sp.x, sp.y, sp.z),
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(sp.ux, sp.uz) - Math.PI / 2),
+        k,
+      );
+      m.multiply(new THREE.Matrix4().makeTranslation(-c0.x, -b.min.y, -c0.z));
+      out.push({ m, c: new THREE.Color(1, 1, 1).lerp(tint.setHSL(0.26 + sp.hash * 0.05, 0.45, 0.34 + ((sp.hash * 7) % 1) * 0.1), 0.5) });
+    }
+    return out;
   }
 
   /** The bushes' leaf material, which the yards' shrubs share (buildDressing). */
@@ -1802,7 +2021,11 @@ export class PropsView {
       moved.add(r.mesh);
     }
     PropsView.moved(moved);
-    if (p.kind === 'signal') this.brokenSignals.add(index);
+    if (p.kind === 'signal') {
+      this.brokenSignals.add(index);
+      const k = this.signalPropIndex.indexOf(index);
+      if (k >= 0) this.signalNext[k] = 0;
+    }
     const occ = this.occByProp.get(index);
     if (occ) {
       this.standUp(occ);
@@ -1946,6 +2169,7 @@ export class PropsView {
     }
     PropsView.moved(moved);
     this.brokenSignals.clear();
+    this.signalNext.fill(0);
     for (const o of this.occFallen) this.standUp(o);
     this.occFallen.clear();
     for (const o of this.occluders) o.hidden = false;
@@ -1991,7 +2215,19 @@ export class PropsView {
       const halo = glow.geometry.getAttribute('color') as THREE.BufferAttribute;
       const out: [number, number] = [0, 0];
       let changed = false;
+      // A hold (a mission's, the junction kept green) is the roads' and changes with no schedule: noticed by what is held.
+      const held = this.world.roads.heldSignals.size;
+      this.holdHash = held;
+      if (held > 0) this.world.roads.heldSignals.forEach(this.foldHold);
+      if (this.holdHash !== this.signalHeld || signalTime < this.signalClock) {
+        this.signalHeld = this.holdHash;
+        this.signalNext.fill(0);
+      }
+      this.signalClock = signalTime;
+      const edge = (x: number) => (Math.floor(x * 2) + 1) / 2;
       for (let i = 0; i < this.signalSlots.length; i++) {
+        if (signalTime < this.signalNext[i]!) continue;
+        this.signalNext[i] = Math.min(edge(signalTime), edge(signalTime + this.signalOffsets[i]!) - this.signalOffsets[i]!);
         const slot = this.signalSlots[i]!;
         const show = this.showOf(i, signalTime);
         const key = showKey(show);
@@ -2019,15 +2255,14 @@ export class PropsView {
       const ang = time * 0.06;
       f.wheel.rotation.z = ang;
       const R = FERRIS_R;
-      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), f.rot);
+      const q = this.ferrisQ.setFromAxisAngle(this.ferrisUp, f.rot);
       for (let i = 0; i < 16; i++) {
         const a = ang + (i / 16) * Math.PI * 2;
-        const local = new THREE.Vector3(Math.cos(a) * R, Math.sin(a) * R, 0).applyQuaternion(q);
-        this.tmpM.compose(new THREE.Vector3(f.x + local.x, f.y + local.y, f.z + local.z), q, new THREE.Vector3(1, 1, 1));
+        const local = this.ferrisLocal.set(Math.cos(a) * R, Math.sin(a) * R, 0).applyQuaternion(q);
+        this.tmpM.compose(this.ferrisAt.set(f.x + local.x, f.y + local.y, f.z + local.z), q, this.ferrisOne);
         f.gondolas.setMatrixAt(i, this.tmpM);
       }
       f.gondolas.instanceMatrix.needsUpdate = true;
-      f.gondolas.computeBoundingSphere();
       const lit = night > 0.2;
       const halo = f.halos.geometry.getAttribute('color') as THREE.BufferAttribute;
       for (let i = 0; i < FERRIS_LIGHTS; i++) {

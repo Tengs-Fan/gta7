@@ -149,10 +149,10 @@ export class Atlas {
     }, true);
   }
 
-  /** A board of painted text: lines of [text, size in px, colour] on `bg`. */
-  board(lines: ReadonlyArray<readonly [string, number, string]>, bg: string, h = 256, frame = ''): [number, number] {
+  /** A board of painted text: lines of [text, size in px, colour] on `bg`; `lit` boards glow after dark in their letters (the glow's ground is black). */
+  board(lines: ReadonlyArray<readonly [string, number, string]>, bg: string, h = 256, frame = '', lit = false): [number, number] {
     return this.band(h, (ctx) => {
-      ctx.fillStyle = bg;
+      ctx.fillStyle = lit && ctx.canvas.width < 1024 ? '#000' : bg;
       ctx.fillRect(0, 0, 1024, h);
       if (frame) {
         ctx.strokeStyle = frame;
@@ -174,7 +174,7 @@ export class Atlas {
         ctx.fillText(text, 512, y + (size * 1.15) / 2);
         y += size * 1.15;
       }
-    });
+    }, lit);
   }
 
   /** Hay bales in rows seen from above: golden straw, twine across each bale, dark seams between them. */

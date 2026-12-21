@@ -93,7 +93,7 @@ const WADE_FULL_SPEED = 14;
 /** Tyre spray on a wet road (Effects.tyreSpray): from this speed (m/s), full at TYRE_SPRAY_FULL, particles a second per wheel. */
 export const TYRE_SPRAY_SPEED = 8;
 const TYRE_SPRAY_FULL = 28;
-const TYRE_SPRAY_RATE = 45;
+const TYRE_SPRAY_RATE = 60;
 
 /**
  * A boat under way (Effects.boatWake) leaves foam behind its stern and throws spray off its bow: from BOAT_WAKE_MIN m/s,
@@ -1675,7 +1675,7 @@ export class Effects {
           1.1 + 0.9 * k,
           0xe6edf2,
           0xc8d2da,
-          0.16 + 0.16 * k,
+          0.20 + 0.18 * k,
           1.5,
           1.6,
           this.r(-0.5, 0.5),
