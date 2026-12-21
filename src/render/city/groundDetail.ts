@@ -448,6 +448,13 @@ export const PAVING_HIGH_GLSL = /* glsl */ `
     diffuseColor.rgb *= gStreetWear( gp, gpx, gN( gp * 0.7 + 0.9 ), 0.0 );
   }`;
 
+/** The mown stripes' sheen: \`view\` along the stripe's axis, \`flip\` more that turns over within 1 / \`soft\` of side on. */
+export const STRIPE_SHEEN = { view: 0.22, flip: 0.05, soft: 6 } as const;
+/** CPU mirror of a stripe's contrast for the cosine \`view\` between the line to the eye and the stripe's axis. */
+export function stripeSheen(view: number): number {
+  return STRIPE_SHEEN.view * view + STRIPE_SHEEN.flip * Math.max(-1, Math.min(1, view * STRIPE_SHEEN.soft));
+}
+
 /**
  * High, every lawn (city and county): clumps at two scales (15 cm and 4 cm) lighter and yellower or darker and bluer,
  * mean-preserving, and flecks of daisies and yellow flowers in patches; on the city's lawns (vLawn: the lawn's own
@@ -492,7 +499,7 @@ ${city ? /* glsl */ `
     sw = perim > 0.5 ? 1.0 : sw;
     vec2 toEye = cameraPosition.xz - gp;
     float view = dot( toEye, axis ) / max( length( toEye ), 1e-3 );
-    float stripes = park * sw * ( 0.22 * view + 0.05 * sign( view ) ) * ( 1.0 - smoothstep( 0.3, 0.8, gpx ) );
+    float stripes = park * sw * ( ${n(STRIPE_SHEEN.view)} * view + ${n(STRIPE_SHEEN.flip)} * clamp( view * ${n(STRIPE_SHEEN.soft)}, - 1.0, 1.0 ) ) * ( 1.0 - smoothstep( 0.3, 0.8, gpx ) );
     diffuseColor.rgb *= 1.0 + stripes;
     // Worn earth where the paths meet (a park lawn's corners), trodden grass along its edges.
     float worn = verge ? 0.0 : step( 18.0, lmin );

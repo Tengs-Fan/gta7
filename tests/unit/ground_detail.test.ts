@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
-import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils } from '../../src/render/city/groundDetail';
+import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen } from '../../src/render/city/groundDetail';
 import { DRAIN_HALF_LONG, DRAIN_HALF_SHORT, drainsOf, gratedTrees, TREE_GRATE_HALF } from '../../src/render/city/roads';
 import { PIT_REACH, PIT_TEXEL, pitMapData } from '../../src/render/city/surfaces';
 import { CountryView } from '../../src/render/country';
@@ -311,5 +311,14 @@ describe('the same pattern on every client', () => {
       for (const k of ['uWetTime', 'uTime', 'random']) expect(detail.slice(0, detail.indexOf('float wetK')), `${name} ${k}`).not.toContain(k);
     }
     expect(pitMapData([{ x: 1.5, z: 1.5 }], 0.6, 0, 0, 4, 4)).toEqual(pitMapData([{ x: 1.5, z: 1.5 }], 0.6, 0, 0, 4, 4));
+  });
+});
+
+describe('mown stripes', () => {
+  it('turn over with the view without a step where the camera stands level with them', () => {
+    for (let v = -1; v < 1; v += 0.001) expect(Math.abs(stripeSheen(v + 0.001) - stripeSheen(v))).toBeLessThan(0.002);
+    // And still hold their contrast seen at a slant.
+    expect(Math.abs(stripeSheen(0.3))).toBeGreaterThan(0.1);
+    expect(atTier(true, () => compiled(mat('ground-grass')).fragmentShader)).not.toContain('sign( view )');
   });
 });
