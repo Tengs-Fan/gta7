@@ -982,8 +982,10 @@ export class Hud {
     const nextLine = el.objective!.classList.contains('next') && this.timers.objective > 0;
     const reading = !this.menuOpen && this.timers.subtitle <= 0 && !this.helpCur && !nextLine;
     const held = this.dialogue;
-    for (const k of Object.keys(this.timers) as Array<keyof typeof this.timers>) if (this.timers[k] > 0 && (k !== 'controls' || reading) && (k !== 'objective' || !held)) this.timers[k] -= dt;
-    this.updateHelp(dt);
+    // A column that stepped aside for a title card (fitTitle) is not being read either: its message keeps its time.
+    const hidden = el.left!.classList.contains('yield');
+    for (const k of Object.keys(this.timers) as Array<keyof typeof this.timers>) if (this.timers[k] > 0 && (k !== 'controls' || reading) && (k !== 'objective' || !held) && (k !== 'help' || !hidden)) this.timers[k] -= dt;
+    if (!hidden) this.updateHelp(dt);
     this.updateSubtitle(dt);
     if (this.timers.zone <= 0) el.zone!.classList.remove('show');
     if (this.timers.district <= 0) el.place!.classList.remove('show');

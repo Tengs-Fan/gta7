@@ -7,6 +7,9 @@ import { formatRunTime } from '../../sim/streetRuns';
 import { escapeHtml } from '../hud';
 import { h, localPlayer, pushScrolling, type MenuCtx } from './shared';
 
+/** Characters past which a value no longer fits its column in the two-pair layout (14 em). */
+const WIDE_VALUE = 30;
+
 export function showStats(ctx: MenuCtx): void {
   const sim = ctx.host.sim();
   const me = localPlayer(ctx.host);
@@ -46,6 +49,9 @@ export function showStats(ctx: MenuCtx): void {
     // Rows other features registered (sim/statRows.ts).
     ...statRows().map((r): [string, string] => [r.label, r.value(view)]),
   ];
+  // Values too long for half the table (a list of what is still to do) go last, each on a row of its own.
+  const wide = (value: string) => value.length > WIDE_VALUE;
+  rows.sort((a, b) => Number(wide(a[1])) - Number(wide(b[1])));
   const el = h('div', 'screen dim');
   const panel = h('div', 'panel');
   const runs = sim.activities.streetRunCourses().map((c) => {
@@ -56,6 +62,9 @@ export function showStats(ctx: MenuCtx): void {
   const checklist = completionRows(sim, me)
     .map((r) => `<span>${escapeHtml(`${COMPLETION_GROUP_NAMES[r.group] ?? r.group}: ${r.label}`)}</span><span>${r.done} / ${r.total}</span>`)
     .join('');
-  panel.innerHTML = `<h2>STATS</h2><div class="stat-grid">${rows.map(([a, b]) => `<span>${escapeHtml(a)}</span><span>${escapeHtml(b)}</span>`).join('')}</div><h3>Checklist</h3><div class="stat-checklist">${checklist}</div><h3>Street run records</h3><div class="run-records">${runs}</div>`;
+  panel.innerHTML = `<h2>STATS</h2><div class="stat-grid">${rows.map(([a, b]) => {
+    const cls = wide(b) ? ' class="wide"' : '';
+    return `<span${cls}>${escapeHtml(a)}</span><span${cls}>${escapeHtml(b)}</span>`;
+  }).join('')}</div><h3>Checklist</h3><div class="stat-checklist">${checklist}</div><h3>Street run records</h3><div class="run-records">${runs}</div>`;
   pushScrolling(ctx, el, panel);
 }

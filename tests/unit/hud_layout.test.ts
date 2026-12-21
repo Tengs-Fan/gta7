@@ -586,6 +586,7 @@ describe('the top-left column and a title card', () => {
     run(sim, 1 / 60);
     const props = el.big!.style.props;
     return {
+      hud,
       left: props.get('--title-left') ?? '0px',
       right: props.get('--title-clear') ?? '0px',
       top: props.get('--title-top') ?? '0px',
@@ -621,6 +622,20 @@ describe('the top-left column and a title card', () => {
     expect(r).toMatchObject({ top: '0px', yielded: true });
     r.run(r.sim, 3.2);
     expect(r.el.left!.classList.contains('yield')).toBe(false);
+  });
+
+  it("a message in a column that stepped aside keeps its time until the column is back", () => {
+    const r = setup(1024, 280, 600, { line: 260 });
+    r.hud.help('Saved.', 1);
+    r.run(r.sim, 2);
+    expect(r.el.help!.classList.contains('show')).toBe(true);
+    expect(r.el.left!.classList.contains('yield')).toBe(true);
+    r.run(r.sim, 1.2);
+    expect(r.el.left!.classList.contains('yield')).toBe(false);
+    r.run(r.sim, 0.5);
+    expect(r.el.help!.classList.contains('show')).toBe(true);
+    r.run(r.sim, 1);
+    expect(r.el.help!.classList.contains('show')).toBe(false);
   });
 });
 

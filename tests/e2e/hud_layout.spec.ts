@@ -302,3 +302,38 @@ test("a mission's clock stays on one line, in the wide cluster and the narrow on
   }
   expect(errors).toEqual([]);
 });
+
+test("the longest cemetery epitaph wraps inside the window", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  const errors = await boot(page);
+  await newGame(page);
+  for (const [w, h] of [
+    [800, 600],
+    [1280, 720],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.evaluate(() => (window as Api).__gta7.game.hud.showBig({ text: 'FINALLY GOT THROUGH ON THE AZURA TALK CALL-IN LINE. CHET HUNG UP.', sub: 'EPITAPHS 1/12', style: 'info', duration: 4 }));
+    await page.waitForTimeout(600);
+    // The words' own boxes, not the element's: text that overflows its box runs out past its right edge.
+    const words = await page.locator('.big .t').evaluate((e) => {
+      const r = document.createRange();
+      r.selectNodeContents(e);
+      const all = [...r.getClientRects()];
+      return { left: Math.min(...all.map((b) => b.left)), right: Math.max(...all.map((b) => b.right)) };
+    });
+    expect(words.left, `${w}x${h}`).toBeGreaterThanOrEqual(0);
+    expect(words.right, `${w}x${h}`).toBeLessThanOrEqual(w);
+  }
+  expect(errors).toEqual([]);
+});
+
+test("a full-width line of dialogue stays clear of the keys in a short, narrow window", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 500 });
+  const errors = await boot(page);
+  await newGame(page);
+  await page.evaluate(() => (window as Api).__gta7.sim.events.emit('subtitle', { speaker: 'Mama Lou', text: 'Kai Navarro! Six years inside and not one postcard. You need money, I need cars. Bring me one, baby!', duration: 8 }));
+  await page.waitForTimeout(600);
+  const [line, keys] = await Promise.all(['.subtitle', '.quick-controls'].map((s) => page.locator(s).evaluate((e) => e.getBoundingClientRect().toJSON())));
+  expect(line.right).toBeLessThanOrEqual(keys.left);
+  expect(errors).toEqual([]);
+});

@@ -562,7 +562,8 @@ body {
 
 /*
  * The bottom centre, under the player's feet and his car's bumper at either camera distance: a line of dialogue, and
- * when none is up the objective line in the same place (Hud holds it while a line is up).
+ * when none is up the objective line in the same place (Hud holds it while a line is up). Below 768 px wide the radar
+ * leaves no room beside it, so both stand above it instead.
  */
 .subtitle {
   position: absolute;
@@ -646,7 +647,7 @@ body {
   left: 0;
   right: 0;
   top: 0;
-  /* Down to just above what stands at the bottom centre, a subtitle or the prompt slot (Hud measures its top edge into --stack-top). */
+  /* Down to just above what stands at the bottom centre, a line of dialogue (Hud measures its top edge into --stack-top). */
   bottom: calc(var(--stack-top, 0px) + 12px);
   /* Clear of the top-right column where it reaches down beside the card (Hud.fitTitle). */
   padding-left: var(--title-left, 0px);
@@ -672,7 +673,7 @@ body {
   min-height: 64px;
 }
 
-/* As wide as their text, for Hud.fitTitle to measure where the words stand; the title on one line. */
+/* As wide as their text, for Hud.fitTitle to measure where the words stand; a headline stays on one line. */
 .big .t,
 .big .s {
   align-self: center;
@@ -681,6 +682,14 @@ body {
 
 .big .t {
   white-space: nowrap;
+}
+
+/*
+ * An information card can be a whole sentence: a cemetery epitaph runs to 64 characters, up to 1650 px on one line, so
+ * it wraps within its band instead of running out of the window.
+ */
+.big.info .t {
+  white-space: normal;
 }
 
 .big.show {
@@ -1274,6 +1283,18 @@ body {
   .stat-grid span:nth-child(2n) {
     max-width: 14em;
   }
+  /* A long value takes a row of its own, so it does not squeeze the labels of its column onto two lines. */
+  .stat-grid span.wide {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .stat-grid span.wide:nth-child(2n + 1) {
+    grid-column: 1;
+  }
+  .stat-grid span.wide:nth-child(2n) {
+    grid-column: 2 / -1;
+    max-width: none;
+  }
 }
 
 .setting {
@@ -1636,8 +1657,8 @@ body {
 /*
  * Narrow windows (below 768 px, where a 280 px column centred beside the 220 px radar would touch it):
  * a smaller radar, the subtitle just above it at nearly the full width (fewer lines, still well under
- * the title card at top 34%), and the objective, the prompt and the offer card narrow enough to clear
- * the radar (22 + 150 px, its ring and a gap: 190 px) on both sides.
+ * the title card's slot), and the objective narrow enough to clear the radar (22 + 150 px, its ring
+ * and a gap: 190 px) on both sides.
  */
 @media (max-width: 767.98px) {
   .radar {
@@ -1664,8 +1685,7 @@ body {
 
 /*
  * Narrow windows (below 820 px): a smaller title card, so that a long title ('MISSION PASSED') stays clear
- * of the money and the stars in the top right also where the card has to move up past a long line or the
- * prompt.
+ * of the money and the stars in the top right also where the card has to move up past a long line.
  */
 @media (max-width: 819.98px) {
   .big .t {
@@ -1675,8 +1695,8 @@ body {
 
 /*
  * Short windows (below 560 px) not wide enough for a readable column beside the 220 px radar (768-899 px:
- * 280-320 px, a long line in five lines): the smaller radar, and the subtitle wider beside it (22 + 150 px, its ring
- * and a gap: 193 px). The objective keeps its width: one long line would run under the vehicle's name flashed at the
+ * 280-320 px, a long line in five lines): the smaller radar, and the subtitle wider beside it, short of the keys line
+ * on the right (26 + 190 px and a gap: 224 px each side). The objective keeps its width: one long line would run under the vehicle's name flashed at the
  * bottom right.
  */
 @media (min-width: 768px) and (max-width: 899.98px) and (max-height: 559.98px) {
@@ -1685,7 +1705,7 @@ body {
     height: 150px;
   }
   .subtitle {
-    width: min(900px, max(280px, calc(100vw - 386px)));
+    width: min(900px, max(280px, calc(100vw - 448px)));
   }
 }
 
