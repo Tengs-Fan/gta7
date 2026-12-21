@@ -38,7 +38,7 @@ export const SHOWROOM_CONDITION = 0.7;
 /**
  * Off the Road: a target at or below this condition is off the road. Once it has seen the player (within RAM_SEEN m),
  * farther than RAM_ESCAPE_DIST for RAM_ESCAPE_GRACE s, it got away: on the county's open road it stays in sight much
- * farther than in the city's streets, where this was 260.
+ * farther than it would in the city's streets.
  */
 export const RAM_DISABLED = 0.5;
 export const RAM_ESCAPE_DIST = 400;

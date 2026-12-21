@@ -50,8 +50,8 @@ const BENNY_START = 450;
 /**
  * Once he has seen the player, Benny drives for his life, but like an informant, not a getaway driver: a tenth over the
  * lane limits (a fleeing driver goes at 1.45 times them), slower through corners (DriverAI.cornering, 11 for a fleeing
- * driver), and no faster than 0.88 of what the player's car does. As a getaway driver he outran a Pipsqueak, and a
- * player's honest chase (tests/unit/loose_lips_bot.ts) caught him in 150 runs of 216; now in 181.
+ * driver), and no faster than 0.88 of what the player's car does. A bot that chases as a player does (tests/unit/loose_lips_bot.ts)
+ * catches him in 181 runs of 216; from 300 m off, in a sound car and driven like a getaway driver's, in 150.
  */
 const BENNY_LANES = 1.1;
 const BENNY_CORNERING = 7;
@@ -59,8 +59,8 @@ const BENNY_TOP = 0.88;
 /** The state Benny's car is in: he has not looked after it, and it is a wreck after a few good hits and a clip of the pistol. */
 const BENNY_CONDITION = 0.7;
 /**
- * On the run, farther than this (m) from the player for BENNY_GRACE s, he is gone. (Before he has seen the player it is
- * the station that decides: he used to be gone half a minute in, driving there while the player looked for him.)
+ * On the run, farther than this (m) from the player for BENNY_GRACE s, he is gone. Before he has seen the player only
+ * the station decides: a player still looking for him has not lost him.
  */
 const BENNY_AWAY = 330;
 const BENNY_GRACE = 15;
