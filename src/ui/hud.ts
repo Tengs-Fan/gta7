@@ -669,7 +669,8 @@ export class Hud {
   private updateHelp(dt: number): void {
     const cur = this.helpCur;
     if (cur && this.timers.help > 0) {
-      cur.shown += dt;
+      // Not while the column has stepped aside: a hint nobody sees is not read.
+      if (!this.el.left!.classList.contains('yield')) cur.shown += dt;
       // A hint whose situation is over (out of the car, the health back, wasted) goes, and unless it was read already it
       // can come back when it applies again.
       if (cur.kind === 'hint' && cur.hint?.valid) {
@@ -985,7 +986,7 @@ export class Hud {
     // A column that stepped aside for a title card (fitTitle) is not being read either: its message keeps its time.
     const hidden = el.left!.classList.contains('yield');
     for (const k of Object.keys(this.timers) as Array<keyof typeof this.timers>) if (this.timers[k] > 0 && (k !== 'controls' || reading) && (k !== 'objective' || !held) && (k !== 'help' || !hidden)) this.timers[k] -= dt;
-    if (!hidden) this.updateHelp(dt);
+    this.updateHelp(dt);
     this.updateSubtitle(dt);
     if (this.timers.zone <= 0) el.zone!.classList.remove('show');
     if (this.timers.district <= 0) el.place!.classList.remove('show');
