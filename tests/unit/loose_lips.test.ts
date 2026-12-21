@@ -19,7 +19,7 @@ describe('Loose Lips', () => {
       expect(won, rows.join('\n')).toBeGreaterThanOrEqual(5);
     }
     console.log(rows.join('\n'));
-    // Over 72 seeds a car: 65, 58 and 58.
+    // Over 144 seeds a car: 121, 115 and 106.
     expect(passed).toBeGreaterThanOrEqual(18);
   }, 240_000);
 
