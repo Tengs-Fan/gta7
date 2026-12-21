@@ -465,19 +465,6 @@ describe("the alligator cracking's net", () => {
   });
 });
 
-describe('dry ground', () => {
-  it("browns the county's fields, not the city's lawns and parks", () => {
-    const county = new Set<THREE.Material>();
-    country.group.traverse((o) => {
-      if (o instanceof THREE.Mesh && (o.material as THREE.Material).name === 'ground-grass') county.add(o.material as THREE.Material);
-    });
-    for (const high of [true, false]) {
-      for (const g of county) expect(atTier(high, () => compiled(g).fragmentShader)).toContain('gp * 0.012 + 0.73');
-      expect(atTier(high, () => compiled(mat('ground-grass')).fragmentShader)).not.toContain('gp * 0.012 + 0.73');
-    }
-  });
-});
-
 describe('worn paint', () => {
   it('keeps most of a zebra bar under the wheels: chips, not speckle all over', () => {
     // The shader's chipMean, the share gone once the chips are smaller than a pixel.

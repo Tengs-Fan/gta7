@@ -1140,7 +1140,7 @@ export class GameRenderer {
         const s = onDrawn(v, this.smokeFrom.set(v.destroyed ? v.pos.x : hx, v.pos.y + v.spec.height * 0.55, v.destroyed ? v.pos.z : hz));
         fx.vehicleSmoke(s.x, s.y, s.z, v.condition, v.burning, v.destroyed && v.wreckTime < 25, dt, v.destroyed ? v.wreckTime : -1, v.vel.x, v.vel.z, s.y - v.spec.height * 0.55);
       }
-      if (d2 < 120 * 120) fx.driving(v, dt);
+      if (d2 < 120 * 120) fx.driving(v, dt, this.wet > TYRE_SPRAY_WET);
       if (v.spec.class === 'boat') {
         // Foam and spray on the tiers that draw tyre spray; a boat in its own view rides the drawn swell.
         const sea = WATER_Y + seaHeightAt(this.env.sea, v.pos.x, v.pos.z);

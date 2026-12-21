@@ -1599,9 +1599,9 @@ export class Effects {
     this.puffs.vehicle(x, y, z, condition, burning, wreck, dt, wreckAge, vx, vz, this.budget.plumeRate, ground);
   }
 
-  /** Dust off unpaved ground behind a driving vehicle's wheels, and its exhaust pulling away (fx/puffs.ts PuffLayer.driving). */
-  driving(v: Vehicle, dt: number): void {
-    this.puffs.driving(v, this.world, dt, this.budget.plumeRate);
+  /** Dust off unpaved ground behind a driving vehicle's wheels, unless it is wet, and its exhaust pulling away (fx/puffs.ts PuffLayer.driving). */
+  driving(v: Vehicle, dt: number, wet = false): void {
+    this.puffs.driving(v, wet ? null : this.world, dt, this.budget.plumeRate);
   }
 
   /**

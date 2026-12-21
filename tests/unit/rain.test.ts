@@ -494,7 +494,8 @@ describe('tyre spray', () => {
     const calls = spray.mock.calls.length;
     const particles = r.stats().particles;
     r.dispose();
-    return { calls, particles };
+    const { dustPuffs } = r.stats().effects;
+    return { calls, particles, dustPuffs };
   }
 
   it('fast cars on a wet road throw spray on High; none on a dry road, when slow, or on Low', () => {
@@ -503,7 +504,10 @@ describe('tyre spray', () => {
     expect(wetFast.particles).toBeGreaterThan(20);
     const dry = drive('high', 0, 20);
     expect(dry.calls).toBe(0);
-    expect(dry.particles).toBeLessThan(wetFast.particles / 4);
+    // The test's car runs on bare ground: dust when dry, none off a soaked field.
+    expect(dry.particles).toBe(dry.dustPuffs);
+    expect(dry.dustPuffs).toBeGreaterThan(0);
+    expect(wetFast.dustPuffs).toBe(0);
     expect(drive('high', 0.8, 5).calls).toBe(0);
     expect(drive('high', 0.2, 20).calls).toBe(0);
     expect(drive('low', 0.8, 20).calls).toBe(0);
