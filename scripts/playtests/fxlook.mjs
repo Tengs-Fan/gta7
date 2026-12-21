@@ -11,7 +11,7 @@
 // report.json gets one note per filmed segment, "clip <json>" with its name and its start and end (s) from the
 // script's start, which is within a few tenths of a second of the video's.
 
-const CASES = (process.env.FX_CASES ?? 'light,heavy,glass,burning,explode,wreck,burnwreck,pool,drive,handbrake,rocket,grenade,molotov,crash,dirt,boat,pump,perf').split(',');
+const CASES = (process.env.FX_CASES ?? 'light,heavy,glass,burning,explode,wreck,burnwreck,pool,chaseburn,drive,handbrake,rocket,grenade,molotov,crash,dirt,boat,pump,perf').split(',');
 const HOURS = (process.env.FX_HOURS ?? '12,22').split(',').map(Number);
 /** The quality tier every case is shot on (the perf case goes through all three). */
 const TIER = process.env.FX_TIER ?? 'high';
@@ -309,6 +309,23 @@ export default async function (t) {
           }
           await t.game((g, q) => g.game.applySettings({ ...g.game.settings, quality: q }, false), TIER);
         }
+      });
+    }
+
+    if (CASES.includes('chaseburn')) {
+      await run('chaseburn', async () => {
+        // The player's own car on fire, driven off, from the chase camera.
+        await t.game(clear);
+        await t.game(drive, 'sedan', 1, -45);
+        await t.wait(1000);
+        await t.game((g) => g.sim.combat.igniteVehicle(g.sim.player.vehicle, 30));
+        const a = (Date.now() - T0) / 1000;
+        await t.page.keyboard.down('KeyW');
+        await t.wait(2200);
+        await t.shot(`${tod}-chaseburn-${TIER}`);
+        await t.page.keyboard.up('KeyW');
+        clips.push({ name: `${tod}-chaseburn`, a, b: (Date.now() - T0) / 1000 });
+        t.note(`clip ${JSON.stringify(clips.at(-1))}`);
       });
     }
 

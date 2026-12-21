@@ -356,7 +356,6 @@ describe('explosions', () => {
     for (let t = 0; t < 0.6; t += DT) fx2.update(DT, t, eye);
     const trail = smokeOf(fx2).filter((p) => Math.hypot(p.x, p.z) > 2);
     expect(trail.length).toBeGreaterThan(10);
-    expect(fx2.stats().flamePuffs as number).toBeGreaterThan(0);
   });
 });
 

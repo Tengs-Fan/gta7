@@ -774,19 +774,19 @@ export class PuffLayer {
    * A flame tongue at (x, y, z) `size` m across, rising at vy and cooling into a wisp of smoke over `life` s: stretched
    * upward and narrowing, its noise licking up, now and then a small tongue breaking off its top.
    */
-  flame(x: number, y: number, z: number, size: number, vy: number, life: number, ground: number): void {
+  flame(x: number, y: number, z: number, size: number, vy: number, life: number, ground: number, vx = 0, vz = 0): void {
     const st = this.look(0, 0.3, 1.2);
     const tall = this.range(1.5, 2.3);
     st.ay = tall;
     this.c0.setRGB(0.06, 0.055, 0.05);
     st.r1 = st.g1 = st.b1 = 0.14;
     const s = size * this.vary(0.3);
-    this.emit(PuffKind.Flame, x, y, z, this.range(-0.25, 0.25), vy, this.range(-0.25, 0.25), life, s, s * this.range(0.45, 0.65), this.range(0.9, 1.05), this.range(0.05, 0.15), 0.95, this.c0, hash01(this.serial * 7 + 1), this.range(-0.2, 0.2), 0, 0.8, -1.2, ground, st);
+    this.emit(PuffKind.Flame, x, y, z, vx + this.range(-0.25, 0.25), vy, vz + this.range(-0.25, 0.25), life, s, s * this.range(0.45, 0.65), this.range(0.9, 1.05), this.range(0.05, 0.15), 0.95, this.c0, hash01(this.serial * 7 + 1), this.range(-0.2, 0.2), 0, 0.8, -1.2, ground, st);
     if (this.h() < 0.3) {
       // A tongue breaking off the top, rising faster and burning out.
       st.ay = 1.6;
       const b = s * this.range(0.3, 0.42);
-      this.emit(PuffKind.Flame, x, y + s * tall * 0.4, z, this.range(-0.3, 0.3), vy * 1.6, this.range(-0.3, 0.3), life * this.range(0.4, 0.55), b, b * 0.5, 0.85, 0, 0.9, this.c0, hash01(this.serial * 7 + 1), this.range(-0.25, 0.25), 0, 0.6, -2, ground, st);
+      this.emit(PuffKind.Flame, x, y + s * tall * 0.4, z, vx + this.range(-0.3, 0.3), vy * 1.6, vz + this.range(-0.3, 0.3), life * this.range(0.4, 0.55), b, b * 0.5, 0.85, 0, 0.9, this.c0, hash01(this.serial * 7 + 1), this.range(-0.25, 0.25), 0, 0.6, -2, ground, st);
     }
   }
 
@@ -836,9 +836,9 @@ export class PuffLayer {
       pool.heat = 0;
       pool.alpha = strength * flick * poolShare;
       pool.seed = (ph / 6.283 + 1) % 1;
-      pool.r = 0.28;
-      pool.g = 0.1;
-      pool.b = 0.028;
+      pool.r = 0.36;
+      pool.g = 0.13;
+      pool.b = 0.036;
       pool.ground = ground;
     }
     // The glow over it on High only (Medium and Low keep the pool).
@@ -864,12 +864,13 @@ export class PuffLayer {
 
   /**
    * A fire `scale` across (1: a car) at (x, y, z) over ground `ground`: flame tongues, embers and the light, at `k` of a
-   * car fire's rate (the tier's and the fire's own strength).
+   * car fire's rate (the tier's and the fire's own strength). A fire on the move takes its flames with it at (vx, vz):
+   * left where they were lit, they stood between a chasing camera and the car.
    */
-  fire(x: number, y: number, z: number, scale: number, k: number, dt: number, ground: number): void {
+  fire(x: number, y: number, z: number, scale: number, k: number, dt: number, ground: number, vx = 0, vz = 0): void {
     const spread = 0.7 * scale;
     for (let i = this.count(16 * k * scale, dt); i > 0; i--) {
-      this.flame(x + this.range(-spread, spread), y + this.range(-0.2, 0.3), z + this.range(-spread, spread), this.range(0.9, 1.4) * Math.sqrt(scale), this.range(1.8, 3), this.range(0.55, 0.9), ground);
+      this.flame(x + this.range(-spread, spread), y + this.range(-0.2, 0.3), z + this.range(-spread, spread), this.range(0.9, 1.4) * Math.sqrt(scale), this.range(1.8, 3), this.range(0.55, 0.9), ground, vx, vz);
     }
     for (let i = this.count(8 * k * scale, dt); i > 0; i--) this.ember(x + this.range(-spread, spread), y + this.range(0, 0.5), z + this.range(-spread, spread), ground);
     this.fireLight(x, y, z, ground, 3.2 * Math.sqrt(scale), Math.min(1, 0.35 + k));
@@ -890,14 +891,15 @@ export class PuffLayer {
     const speed = Math.hypot(vx, vz);
     if (burning || wreck) {
       const k = plume * (wreck ? Math.max(0.15, Math.min(1, (WRECK_BURN - wreckAge) / (WRECK_BURN - WRECK_THIN))) : 0.55);
-      this.fire(x, y, z, 1, k, dt, ground);
+      this.fire(x, y, z, 1, k, dt, ground, vx, vz);
       // The plume: thick, dark, rising well above the car and widening as it goes. Eight puffs a second at full burn
       // (ten, less the share the old ring overwrote mid-life at the cap), shorter-lived on the lower tiers, so a street of
       // wrecks costs no more fill than it did.
       const life = 0.6 + 0.4 * this.rate;
       const wide = 0.85 + 0.15 * this.rate;
-      const fade = 1 + speed * 0.14;
-      const thin = 1 + speed * 0.05;
+      // Harder on the lower tiers, whose fill is the dearer: the chase camera looks through the whole trail.
+      const fade = 1 + (speed * 0.2) / this.rate;
+      const thin = 1 + (speed * 0.05) / this.rate;
       for (let i = this.count(8 * k + Math.min(speed, 8) * plume, dt); i > 0; i--) {
         const lag = this.range(0, dt);
         this.smoke(x - vx * lag + this.range(-0.5, 0.5), y + this.range(0.8, 1.4), z - vz * lag + this.range(-0.5, 0.5), vx * 0.3 + this.range(-0.8, 0.8), this.range(3.8, 4.8), vz * 0.3 + this.range(-0.8, 0.8), (this.range(6.5, 8) * life) / fade, this.range(1.5, 2.2), (this.range(8.5, 12) * wide) / thin, 0.92, this.range(0.028, 0.05), ground, 0, 1);
@@ -1105,21 +1107,13 @@ export class PuffLayer {
   }
 
   /**
-   * A piece of debris in flight at (x, y, z), `age` s after it was thrown: a dark smoke trail, burning for its first
-   * moments. Called every DEBRIS_TRAIL m of its flight.
+   * A piece of debris in flight at (x, y, z), `age` s after it was thrown: a dark smoke trail (flames on it read as
+   * loose orange balls in the sky). Called every DEBRIS_TRAIL m of its flight.
    */
   debrisTrail(x: number, y: number, z: number, dx: number, dy: number, dz: number, age: number, ground: number): void {
     // High only: on the lower tiers the trails would be most of a blast's puffs.
     if (this.rate < 0.9) return;
     // Each puff is drawn out along the flight (dx, dy, dz), so puffs a metre apart still make one line.
-    if (age < 0.35) {
-      const st = this.look(0, 0.3, 0.6);
-      this.c0.setRGB(0.05, 0.045, 0.04);
-      st.ax = dx * 2.6;
-      st.ay = dy * 2.6;
-      st.az = dz * 2.6;
-      this.emit(PuffKind.Flame, x, y, z, 0, 0.6, 0, this.range(0.18, 0.3), 0.4, 0.25, 0.9 * (1 - age), 0, 0.9, this.c0, hash01(this.serial * 7 + 1), this.range(-0.1, 0.1), 0, 1, -0.5, ground, st);
-    }
     const st = this.look(0.4, 1, 0.5);
     st.ax = dx * 2.2;
     st.ay = dy * 2.2;
