@@ -1707,6 +1707,10 @@ body {
   .subtitle {
     width: min(900px, max(280px, calc(100vw - 448px)));
   }
+  /* Below 520 px tall the keys may run to 220 px; here the line needs that room. */
+  .hud .quick-controls {
+    max-width: 190px;
+  }
 }
 
 /* San Azura: a quiet frame for the city, with warm paper, coral and sea-glass accents. */
