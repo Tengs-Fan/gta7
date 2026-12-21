@@ -153,6 +153,8 @@ export function collideCharacterStatic(c: Character, world: StaticWorld): void {
   const top = c.pos.y + c.height;
   world.grid.query(c.pos.x - r, c.pos.z - r, c.pos.x + r, c.pos.z + r, (col) => {
     if (col.y1 < bottom || col.y0 > top) return;
+    // Sitting on a bench is being inside its collider.
+    if (c.seatProp >= 0 && col.propIndex === c.seatProp) return;
     let hit: boolean;
     if (col.circle) {
       const dx = c.pos.x - col.cx;
@@ -241,8 +243,9 @@ export function collideCharacters(chars: Character[]): void {
       const nx = d > 1e-6 ? dx / d : 1;
       const nz = d > 1e-6 ? dz / d : 0;
       const push = (rr - d) * 0.5;
-      // The player is pushed less, so crowds cannot shove them around.
-      const wa = a.isPlayer ? 0.25 : b.isPlayer ? 1.75 : 1;
+      // The player is pushed less, so crowds cannot shove them around; someone on a bench not at all (it is where he
+      // sits that is in the way).
+      const wa = a.sit > 0 ? 0 : b.sit > 0 ? 2 : a.isPlayer ? 0.25 : b.isPlayer ? 1.75 : 1;
       const wb = 2 - wa;
       a.pos.x += nx * push * wa;
       a.pos.z += nz * push * wa;

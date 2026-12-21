@@ -192,6 +192,12 @@ export class Character {
   phoneTimer = 0;
   /** Waving down a taxi (activities/taxiHail.ts), or a fare waiting for his cab: > 0 while his arm is up, 0 otherwise. */
   hailTimer = 0;
+  /**
+   * How far down onto a bench he is (streetLife.ts): 0 on his feet, 1 seated, between while he sits down or gets up;
+   * CrowdView draws him seated by it. While above 0, the prop he sits on (its index) does not push him off it.
+   */
+  sit = 0;
+  seatProp = -1;
 
   constructor(
     readonly id: number,

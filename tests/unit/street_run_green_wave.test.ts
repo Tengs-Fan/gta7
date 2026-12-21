@@ -383,6 +383,8 @@ describe('street run green wave', () => {
 describe('pedestrians at a held junction', () => {
   it('wait at the kerb for as long as the junction is held, and cross once it is released', () => {
     const sim = new Sim({ world: freshWorld(), ambient: false, police: false });
+    // A junction is held only during a street run, which is on the clock: he waits where he stopped, not at the kerb.
+    Object.defineProperty(sim.traffic, 'onTheClock', { get: () => true });
     const walk = sim.world.walk;
     const from = walk.nodes.find((n) => n.edges.some((e) => e.crosswalk && sim.roads.nodes[e.roadNode]!.signal))!;
     const edge = from.edges.find((e) => e.crosswalk && sim.roads.nodes[e.roadNode]!.signal)!;

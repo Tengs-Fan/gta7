@@ -32,7 +32,7 @@ describe('locked contact on the static map screen', () => {
   it('keeps the completion denominator at 12 missions while locked', () => {
     const sim = makeSim({ ambient: false });
     for (const id of CHAPTER1.slice(0, 5)) sim.progress.markDone(id);
-    expect(completionPercent(sim, sim.players[0]!)).toBe(Math.round((5 / 12) * 0.5 * 100));
+    expect(completionPercent(sim, sim.players[0]!)).toBe(Math.round((5 / 12) * 0.4 * 100));
   });
 
   it('shows her once The Big Score is done', () => {

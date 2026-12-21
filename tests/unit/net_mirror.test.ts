@@ -2,6 +2,7 @@
 // the player (VAL-MPCL-002), events come back once each with their entities resolved, a lost snapshot is repaired by a
 // resync, and remote entities are drawn smoothly from the interpolation buffer (VAL-MPCL-003, unit part).
 
+import { callers } from '../../src/sim/witnesses';
 import { describe, expect, it } from 'vitest';
 import { Connection, type ConnectionOptions } from '../../server/connection';
 import { RoomManager } from '../../server/rooms';
@@ -394,4 +395,33 @@ describe('remote entities move smoothly between snapshots (VAL-MPCL-003, unit)',
       expect(meanDelay).toBeLessThanOrEqual(150);
     });
   }
+});
+
+describe('a witness and the first star on a client', () => {
+  it('who is on the phone, and why the star came, reach the mirror and go again', () => {
+    const h = harness();
+    const room = h.mgr.room('mir')!;
+    const sim = room.sim;
+    const me = sim.players.find((s) => !s.parked)!;
+    const w = sim.spawnCharacter('civilian', me.character.pos.x + 6, me.character.pos.z);
+    w.persistent = true;
+    const run = (phone: number) => {
+      for (let i = 0; i < 12; i++) {
+        w.phoneTimer = phone;
+        room.step();
+      }
+      h.apply();
+    };
+    run(0);
+    expect(callers(h.mirror)).toEqual([]);
+    run(5);
+    expect(callers(h.mirror).map((c) => c.id)).toEqual([w.id]);
+    run(0);
+    expect(callers(h.mirror)).toEqual([]);
+    expect(h.mirror.me.wanted.starCause).toBeNull();
+    me.wanted.reported('murder', me.character.pos.x, me.character.pos.z);
+    run(0);
+    expect(h.mirror.me.wanted.level).toBeGreaterThan(0);
+    expect(h.mirror.me.wanted.starCause).toBe('phoned');
+  });
 });

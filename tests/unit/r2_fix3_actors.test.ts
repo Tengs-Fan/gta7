@@ -718,7 +718,8 @@ describe('on the frame a shot is fired the gun is drawn where the shot left it',
         play(sim, cam, crowd, DT, input({ aim: true }), true);
         expect(drawnTip(crowd, gun).distanceTo(new THREE.Vector3(e.x, e.y, e.z)), label).toBeGreaterThan(0.02);
         if (last) {
-          play(sim, cam, crowd, 6 * DT, input({ aim: true }), true);
+          // The gun eases in for the reload (CrowdView HOLD_EASE) once the last round has left it.
+          play(sim, cam, crowd, 14 * DT, input({ aim: true }), true);
           expect(drawnTip(crowd, gun).distanceTo(new THREE.Vector3(e.x, e.y, e.z)), label).toBeGreaterThan(0.1);
         }
       }

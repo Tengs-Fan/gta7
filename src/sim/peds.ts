@@ -3,6 +3,8 @@
 import { circleVsObb, makeContact } from '../core/collision';
 import { clamp, moveAngleTowards } from '../core/math';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
+import { hashInts } from '../world/layout';
+import type { WalkEdge } from '../world/sidewalks';
 import { makeBrain, type PedBrain } from './brains';
 import { MAX_STEP } from './characterPhysics';
 import type { Character, Vehicle } from './entities';
@@ -11,10 +13,16 @@ import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
 import { clusterTarget, mpBudget, playerClusters } from './traffic';
 import { isGun } from './specs';
+import { StreetLife } from './streetLife';
 import { vehicleObb } from './vehiclePhysics';
 
 const contact = makeContact();
 const obb = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
+
+/** A hash of a few integers as a fraction in [0, 1). */
+function hash01(...xs: number[]): number {
+  return (hashInts(...xs) >>> 0) / 4294967296;
+}
 
 /**
  * Should a cowering ped put his hands up: the player is aiming a gun at him. Otherwise he crouches with his hands over
@@ -99,6 +107,27 @@ const DODGE_REST = 2.5;
 const DODGE_CLEAR = 6;
 const DODGE_REST_MAX = 8;
 
+/**
+ * At a signalised crossing people wait at the kerb, WAIT_KERB m back from it (a second row WAIT_ROW m further), facing
+ * across, and set off WAIT_REACT s or so after the walk signal comes on, not as one. Someone on the crossing who would
+ * not be over at his walk before the crossed road's traffic gets its green goes at what pace gets him over a second and
+ * a half before it, up to JOG m/s; and some, with time in hand after the walk signal has gone, cross late at that jog
+ * rather than wait out the cycle (HURRIER of them, LATE_SPARE s or more before that green). Not while a clock runs.
+ */
+const WAIT_KERB = 0.55;
+const WAIT_ROW = 0.6;
+const WAIT_REACT = 0.7;
+const JOG = 3.4;
+const HURRIER = 0.22;
+const LATE_SPARE = 3;
+const SALT_CROSS = 0x5eed10;
+
+/** People who are just out (walking, or stopped on their walk), whom the streaming may let go out of view. */
+function justOut(c: Character): boolean {
+  const m = c.brain?.mode;
+  return (m === 'wander' || m === 'sit' || m === 'chat' || m === 'browse') && !c.brain!.angryCar;
+}
+
 /** As a clock starts, people over the count go from this far (m) out, out of view. */
 const CLOCK_NEAR = 30;
 /** populate(): nobody starts nearer the arriving player than this (m), and those further than ARRIVE_FAR m from him are let go first. */
@@ -117,8 +146,11 @@ export class PedSystem {
   density = 1;
   /** Turns through a group's players for its spawns (multiplayer). */
   private turn = 0;
+  /** The benches, the people standing together and the shop windows. */
+  readonly life: StreetLife;
 
   constructor(private readonly sim: Sim) {
+    this.life = new StreetLife(sim);
     // Once per trigger pull (a shotgun blast is one bang, not nine), from the muzzle.
     sim.events.on('weaponFired', (e) => {
       if (e.shooter && e.weapon !== 'fists') this.onViolence(e.x, e.z, e.shooter, e.weapon === 'pistol' ? 34 : 45);
@@ -170,6 +202,8 @@ export class PedSystem {
         if (Math.hypot(c.pos.x - pp.x, c.pos.z - pp.z) > ARRIVE_FAR) sim.removeCharacter(c);
         else count++;
       }
+      // Some of them sat on the benches round him (a fifth of the crowd at most).
+      for (let k = Math.round(this.targetCount / 5); k > 0 && count < this.targetCount && this.life.spawnSeated(ARRIVE_NEAR, true); k--) count++;
       for (let tries = this.targetCount * 3; count < this.targetCount && tries > 0; tries--) if (this.trySpawn(me)) count++;
     } finally {
       this.arriving = false;
@@ -202,7 +236,7 @@ export class PedSystem {
       }
       // Far away, or out of view and either well off or left behind by a player driving on (see AHEAD_SPEED): those
       // just out walking, not one with business in hand (a driver he has angered, on his way back to his car).
-      const behind = driving && d > AHEAD_BEHIND && c.brain?.mode === 'wander' && !c.brain.angryCar && (c.pos.x - pp.x) * dir.x + (c.pos.z - pp.z) * dir.z < 0;
+      const behind = driving && d > AHEAD_BEHIND && justOut(c) && (c.pos.x - pp.x) * dir.x + (c.pos.z - pp.z) * dir.z < 0;
       if (d > 150 || ((d > 110 || behind) && !sim.isVisible(c.pos.x, c.pos.y, c.pos.z))) {
         sim.removeCharacter(c);
         continue;
@@ -215,7 +249,7 @@ export class PedSystem {
     if (clock && !this.onTheClock && count > this.targetCount) {
       const out: Array<{ c: Character; d: number }> = [];
       for (const c of sim.characters) {
-        if (c.removed || c.persistent || c.isPlayer || !c.alive || c.owner !== 'ped' || c.brain?.mode !== 'wander' || c.brain.angryCar) continue;
+        if (c.removed || c.persistent || c.isPlayer || !c.alive || c.owner !== 'ped' || !justOut(c)) continue;
         const d = Math.hypot(c.pos.x - pp.x, c.pos.z - pp.z);
         if (d > CLOCK_NEAR && !sim.isVisible(c.pos.x, c.pos.y, c.pos.z)) out.push({ c, d });
       }
@@ -227,6 +261,7 @@ export class PedSystem {
       }
     }
     this.onTheClock = clock;
+    this.life.sweep();
     let spawned = 0;
     while (count < this.targetCount && spawned < 4) {
       if (!this.trySpawn(me)) break;
@@ -266,6 +301,7 @@ export class PedSystem {
       if (c.owner === 'ped') counts[groupOf.get(near) ?? 0]!++;
     }
     let total = counts.reduce((x, y) => x + y, 0);
+    this.life.sweep();
     groups.forEach((g, gi) => {
       let count = counts[gi]!;
       let spawned = 0;
@@ -448,11 +484,15 @@ export class PedSystem {
       if (c.state !== 'normal' && c.state !== 'swimming') {
         c.moveSpeed = 0;
         c.brain.dodge = 0;
+        if (c.seatProp >= 0) this.life.downed(c, c.brain, dt);
         continue;
       }
+      // Whatever has taken someone off his bench (running from gunfire, a witness's call, a fight), he gets up first.
+      if (c.seatProp >= 0 && c.brain.mode !== 'sit' && this.life.rise(c, c.brain, dt)) continue;
       if (c.state === 'normal' && this.dodge(c, c.brain, dt)) continue;
       for (const s of aiming) {
-        if (c.brain.mode !== 'wander' && c.brain.mode !== 'idle' && c.brain.mode !== 'cross') break;
+        const m = c.brain.mode;
+        if (m !== 'wander' && m !== 'idle' && m !== 'cross' && m !== 'sit' && m !== 'chat' && m !== 'browse') break;
         this.checkAimedAt(c, s);
       }
       this.think(c, c.brain, dt);
@@ -513,7 +553,8 @@ export class PedSystem {
       return false;
     }
     if (b.dodge === 0) {
-      if (this.oncoming.length === 0 || (b.mode !== 'wander' && b.mode !== 'cross' && b.mode !== 'idle')) return false;
+      const m = b.mode;
+      if (this.oncoming.length === 0 || (m !== 'wander' && m !== 'cross' && m !== 'idle' && m !== 'sit' && m !== 'chat' && m !== 'browse')) return false;
       const notice = DODGE_NOTICE + ((c.id % 5) / 4) * DODGE_NOTICE_SPREAD;
       const reach = DODGE_RUN * DODGE_TIME;
       for (const o of this.oncoming) {
@@ -563,6 +604,12 @@ export class PedSystem {
           nx = -nx;
           nz = -nz;
           if (sim.world.waterDepth(c.pos.x + nx * reach, c.pos.z + nz * reach) > -0.2) continue;
+        }
+        // Someone on a bench gets up and runs from it instead (he would need longer than a dash to be out of its way).
+        if (this.life.seated(c)) {
+          this.flee(c, o.v.pos.x, o.v.pos.z, o.v.driver);
+          c.moveSpeed = 0;
+          return true;
         }
         b.dodge = DODGE_TIME;
         b.dodgeX = nx;
@@ -618,6 +665,15 @@ export class PedSystem {
         b.modeTimer -= dt;
         if (c.phoneTimer <= 0 || b.modeTimer <= 0) b.mode = 'wander';
         break;
+      case 'sit':
+        this.life.sit(c, b, dt);
+        break;
+      case 'chat':
+        this.life.chat(c, b, dt);
+        break;
+      case 'browse':
+        this.life.browse(c, b, dt);
+        break;
       case 'stand':
       case 'chase':
       case 'return':
@@ -625,6 +681,11 @@ export class PedSystem {
         c.moveSpeed = 0;
         break;
     }
+  }
+
+  /** Walks or runs `c` towards (tx, tz) at `speed`, turning to it; the distance left (StreetLife's people use it too). */
+  steerTo(c: Character, tx: number, tz: number, speed: number, dt: number): number {
+    return this.steer(c, tx, tz, speed, dt);
   }
 
   private steer(c: Character, tx: number, tz: number, speed: number, dt: number): number {
@@ -661,9 +722,10 @@ export class PedSystem {
       b.fromNode = b.toNode;
     }
     const t = this.nodeTarget(b);
-    const d = this.steer(c, t.x, t.z, 1.45 * b.speedMul, dt);
+    const d = this.steer(c, t.x, t.z, this.pace(c, b), dt);
     this.unstick(c, b, dt);
     if (d < 0.8) {
+      b.hurry = false;
       const node = walk.nodes[b.toNode]!;
       const options = node.edges.filter((e) => e.to !== b.fromNode);
       const pool = options.length > 0 ? options : node.edges;
@@ -671,18 +733,20 @@ export class PedSystem {
       const e = sim.rng.pick(pool);
       b.fromNode = b.toNode;
       b.toNode = e.to;
+      const clock = sim.traffic.onTheClock;
       if (e.crosswalk) {
         b.lateral = sim.rng.range(-1.1, 1.1);
-        if (!sim.roads.pedCanCross(e.roadNode, e.axis!, sim.time)) {
+        if (!sim.roads.pedCanCross(e.roadNode, e.axis!, sim.time) && (clock || !this.crossLate(c, e))) {
           b.mode = 'cross';
           b.waitTimer = 0;
+          b.phase = -1;
         }
       } else {
         b.lateral = sim.rng.range(-0.4, 0.6);
         if (sim.rng.chance(0.06)) {
           b.mode = 'idle';
           b.modeTimer = sim.rng.range(2, 6);
-        }
+        } else if (!clock) this.life.choose(c, b);
       }
     }
   }
@@ -692,9 +756,106 @@ export class PedSystem {
     c.moveSpeed = 0;
     b.waitTimer += dt;
     const e = sim.world.walk.edge(b.fromNode, b.toNode);
-    if (!e || !e.crosswalk || sim.roads.pedCanCross(e.roadNode, e.axis!, sim.time)) b.mode = 'wander';
+    const go = !e || !e.crosswalk || sim.roads.pedCanCross(e.roadNode, e.axis!, sim.time);
     // Tired of a broken light, a pedestrian crosses anyway; not at a junction held for a racer coming through.
-    else if (b.waitTimer > 40 && sim.roads.signalHold(e.roadNode) === null) b.mode = 'wander';
+    const tired = !go && b.waitTimer > 40 && sim.roads.signalHold(e!.roadNode) === null;
+    if (sim.traffic.onTheClock) {
+      // Where he stopped, as people waited before round 10. (One who came to the crossing on the clock has no place at
+      // the kerb yet, phase -1: he takes it below if he is still waiting as the clock stops.)
+      if (go || tired) b.mode = 'wander';
+      return;
+    }
+    if (go) {
+      // The walk signal: he sets off a moment after it, by who he is.
+      if (b.phase !== 1) {
+        b.phase = 1;
+        b.modeTimer = WAIT_REACT * (0.2 + hash01(sim.seed, SALT_CROSS, c.id, 1));
+      }
+      b.modeTimer -= dt;
+      if (b.modeTimer <= 0) b.mode = 'wander';
+    } else if (tired) b.mode = 'wander';
+    if (b.mode !== 'cross') {
+      b.phase = 0;
+      return;
+    }
+    // Up to the kerb, and facing across.
+    if (b.phase < 0) {
+      this.waitSpot(c, b);
+      b.phase = 0;
+    }
+    const d = Math.hypot(b.spotX - c.pos.x, b.spotZ - c.pos.z);
+    if (d > 0.25 && b.phase === 0) this.steer(c, b.spotX, b.spotZ, Math.max(0.5, Math.min(1.2 * b.speedMul, d * 1.6)), dt);
+    else c.heading = moveAngleTowards(c.heading, b.spotYaw, 4 * dt);
+  }
+
+  /**
+   * Where `c`, stopped at the crossing b.fromNode to b.toNode, waits for his signal (b.spotX, spotZ, facing spotYaw):
+   * at the kerb, WAIT_KERB m back from it (or a row behind), as far along it as his line over the crossing is; where he
+   * stands if that is not clear.
+   */
+  private waitSpot(c: Character, b: PedBrain): void {
+    const sim = this.sim;
+    const walk = sim.world.walk;
+    const from = walk.nodes[b.fromNode]!;
+    const to = walk.nodes[b.toNode]!;
+    const ex = to.x - from.x;
+    const ez = to.z - from.z;
+    const el = Math.hypot(ex, ez) || 1;
+    const ux = ex / el;
+    const uz = ez / el;
+    b.spotYaw = Math.atan2(ux, uz);
+    b.spotX = c.pos.x;
+    b.spotZ = c.pos.z;
+    let kerb = -1;
+    for (let s = 0.25; s <= 4; s += 0.25) {
+      if (sim.world.isOnRoad(from.x + ux * s, from.z + uz * s)) {
+        kerb = s;
+        break;
+      }
+    }
+    if (kerb < 0) return;
+    const back = WAIT_KERB + (hash01(sim.seed, SALT_CROSS, c.id, 2) < 0.35 ? WAIT_ROW : 0);
+    const along = Math.max(0, kerb - back);
+    const x = from.x + ux * along - uz * b.lateral * 0.9;
+    const z = from.z + uz * along + ux * b.lateral * 0.9;
+    if (!sim.world.isFree(x, z, 0.36) || sim.world.isOnRoad(x, z)) return;
+    b.spotX = x;
+    b.spotZ = z;
+  }
+
+  /**
+   * Someone come to a crossing whose walk signal has gone who crosses late at a jog all the same (HURRIER of people,
+   * with LATE_SPARE s in hand at JOG before the crossed road's green): true if he goes.
+   */
+  private crossLate(c: Character, e: WalkEdge): boolean {
+    const sim = this.sim;
+    const roads = sim.roads;
+    if (!roads.nodes[e.roadNode]?.signal || hash01(sim.seed, SALT_CROSS, c.id, 3) >= HURRIER) return false;
+    if (roads.signalState(e.roadNode, e.axis!, sim.time) !== 'red') return false;
+    const left = roads.signalTimeLeft(e.roadNode, e.axis!, sim.time);
+    return left !== null && left >= e.length / JOG + LATE_SPARE;
+  }
+
+  /**
+   * His walking pace; on a signalised crossing, off the clock, as fast as gets him over (up to JOG) a second and a half
+   * before the crossed road's traffic gets its green.
+   */
+  private pace(c: Character, b: PedBrain): number {
+    const sim = this.sim;
+    const walkPace = 1.45 * b.speedMul;
+    // (One already hurrying over when a clock starts finishes his crossing as he began it, not slowed to a walk on the
+    // road: b.hurry until the far side.)
+    if (sim.traffic.onTheClock && !b.hurry) return walkPace;
+    const e = sim.world.walk.edge(b.fromNode, b.toNode);
+    if (!e || !e.crosswalk || !sim.roads.nodes[e.roadNode]?.signal) return walkPace;
+    const roads = sim.roads;
+    const left = roads.signalState(e.roadNode, e.axis!, sim.time) === 'red' ? roads.signalTimeLeft(e.roadNode, e.axis!, sim.time) : 0;
+    const to = sim.world.walk.nodes[b.toNode]!;
+    const rest = Math.hypot(to.x - c.pos.x, to.z - c.pos.z);
+    if (left === null) return b.hurry ? JOG : walkPace;
+    if (rest / walkPace <= left - 1.5 && !b.hurry) return walkPace;
+    b.hurry = true;
+    return clamp(rest / Math.max(0.8, left - 1.5), walkPace, JOG);
   }
 
   private doFlee(c: Character, b: PedBrain, dt: number): void {

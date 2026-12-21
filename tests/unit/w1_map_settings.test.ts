@@ -245,7 +245,7 @@ describe('completion checklist', () => {
 
   const table = (sim: ReturnType<typeof makeSim>) => completionRows(sim, sim.players[0]!).map((r) => `${r.group}/${r.label}: ${r.done}/${r.total}`);
 
-  it('counts story per contact, packages, stunts, rampages and activities; the percentage is the old formula', () => {
+  it('counts story per contact, packages, stunts, rampages, activities and properties by their shares', () => {
     const fresh = makeSim({ ambient: false });
     const played = makeSim({ ambient: false });
     const p = played.progress;
@@ -259,7 +259,8 @@ describe('completion checklist', () => {
     const old = (sim: ReturnType<typeof makeSim>) => {
       const q = sim.progress;
       const done = sim.missions.defs.filter((d) => q.hasDone(d.id)).length;
-      return Math.round(((done / sim.missions.defs.length) * 0.5 + (q.packages.length / PACKAGE_COUNT) * 0.2 + (q.stunts.length / sim.world.layout.ramps.filter((r) => r.stunt).length) * 0.15 + (q.rampages.length / 3) * 0.15) * 100);
+      // The taxi row is a third of the jobs' 5%; nothing else of the activities or properties is done here.
+      return Math.round(((done / sim.missions.defs.length) * 0.4 + (q.packages.length / PACKAGE_COUNT) * 0.15 + (q.stunts.length / sim.world.layout.ramps.filter((r) => r.stunt).length) * 0.1 + (q.rampages.length / 3) * 0.1 + (Math.min(1, q.stats.taxiFares / 10) / 3) * 0.05) * 100);
     };
     expect(completionPercent(played, played.players[0]!)).toBe(old(played));
     expect(completionPercent(fresh, fresh.players[0]!)).toBe(0);

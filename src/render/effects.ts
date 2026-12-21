@@ -15,6 +15,13 @@ import { FIREBALL_LIFE, FIREBALL_SCALE, fireballLobes, lobeAt, type FireballLobe
 import { hash01 } from './fx/noise';
 import { PuffKind, PuffLayer } from './fx/puffs';
 import { ScorchDecals, type ScorchGround } from './fx/scorch';
+import { Casings } from './fx/casings';
+import { FLASH_STYLE, Flashes, type FlashStyle } from './fx/flash';
+import { ejectDelay } from './fx/gunMotion';
+import { EJECT_PORT } from './fx/gunParts';
+import { Marks, marks } from './fx/marks';
+import { uploadItem, uploadLive } from './fx/upload';
+import { surfaceAt, type Surface, type SurfaceWorld } from './fx/surfaces';
 
 /** Muzzle flash size (m, across the star) per weapon: WeaponSpec.flashSize, DEFAULT_FLASH_SIZE for a weapon without. */
 export const flashSize = flashSizeOf;
@@ -39,13 +46,33 @@ const FLASH_LIGHT_CLEAR = 0.15;
  * The light is dimmed to keep under it, so a short gun held close to the face does not burn the head out to white.
  */
 const FLASH_HEAD_LIGHT = 6;
+/**
+ * A shot farther than this from the camera (m) is drawn cheaper: its flash, its tracer and its impacts, no cases and no
+ * smoke, and the light only when no nearer flash holds it.
+ */
+export const GUNFIRE_NEAR = 30;
+/** How hot a shot leaves a gun (fx gun smoke: it smokes while the heat is over GUN_SMOKE_HEAT, cooling over GUN_COOL s). */
+const GUN_HEAT: Readonly<Partial<Record<WeaponId, number>>> = { pistol: 0.22, smg: 0.12, rifle: 0.14, shotgun: 0.6, sniper: 0.5, rocket: 1 };
+const GUN_SMOKE_HEAT = 0.3;
+const GUN_COOL = 1.4;
+/** Wisps a second off a gun at a heat of 1. */
+const GUN_SMOKE_RATE = 16;
+/** A spent case per gun: how far across (times the pistol's 11 mm), how much longer, and whether a shotgun hull. */
+const CASE_OF: Readonly<Partial<Record<WeaponId, { scale: number; stretch: number; hull: boolean }>>> = {
+  pistol: { scale: 0.9, stretch: 0.85, hull: false },
+  smg: { scale: 0.9, stretch: 0.85, hull: false },
+  rifle: { scale: 0.85, stretch: 1.8, hull: false },
+  sniper: { scale: 1.1, stretch: 2.6, hull: false },
+  shotgun: { scale: 1, stretch: 1, hull: true },
+};
 
-/** Which way a shot went and who fired it, for placing its muzzle light (a 'weaponFired' event fits). */
+/** Which way a shot went, who fired it and with what, for its flash, light and cases (a 'weaponFired' event fits). */
 export interface FlashAim {
   dx: number;
   dy: number;
   dz: number;
   shooter: Character | null;
+  weapon?: WeaponId;
 }
 
 /** Where a shooter's head is, near enough for lighting: over his feet when standing, over his seat when riding. */
@@ -381,10 +408,11 @@ class ParticleLayer {
     }
     this.active = n;
     this.geo.instanceCount = n;
-    (this.geo.getAttribute('iPos') as THREE.InstancedBufferAttribute).needsUpdate = true;
-    (this.geo.getAttribute('iColor') as THREE.InstancedBufferAttribute).needsUpdate = true;
-    (this.geo.getAttribute('iSizeRot') as THREE.InstancedBufferAttribute).needsUpdate = true;
-    if (this.iVel) (this.geo.getAttribute('iVel') as THREE.InstancedBufferAttribute).needsUpdate = true;
+    // The live part only; nothing from an idle layer.
+    uploadLive(this.geo.getAttribute('iPos') as THREE.InstancedBufferAttribute, n);
+    uploadLive(this.geo.getAttribute('iColor') as THREE.InstancedBufferAttribute, n);
+    uploadLive(this.geo.getAttribute('iSizeRot') as THREE.InstancedBufferAttribute, n);
+    if (this.iVel) uploadLive(this.geo.getAttribute('iVel') as THREE.InstancedBufferAttribute, n);
   }
 
   /** The tier's cap; particles past a lowered cap go at once. */
@@ -495,8 +523,14 @@ class SkidMarks {
     const g = this.mesh.geometry;
     g.setDrawRange(0, this.count * 6);
     this.mesh.visible = true;
-    (g.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
-    (g.getAttribute('aBirth') as THREE.BufferAttribute).needsUpdate = true;
+    // The one segment written.
+    uploadItem(g.getAttribute('position') as THREE.BufferAttribute, i * 4);
+    uploadItem(g.getAttribute('position') as THREE.BufferAttribute, i * 4 + 1);
+    uploadItem(g.getAttribute('position') as THREE.BufferAttribute, i * 4 + 2);
+    uploadItem(g.getAttribute('position') as THREE.BufferAttribute, i * 4 + 3);
+    const birth = g.getAttribute('aBirth') as THREE.BufferAttribute;
+    birth.addUpdateRange(i * 4, 4);
+    birth.needsUpdate = true;
     this.last.set(key, { x, y, z, t: now });
   }
 
@@ -689,8 +723,8 @@ class Tracers {
     }
     this.active = n;
     this.geo.instanceCount = n;
-    (this.geo.getAttribute('iFrom') as THREE.InstancedBufferAttribute).needsUpdate = true;
-    (this.geo.getAttribute('iTo') as THREE.InstancedBufferAttribute).needsUpdate = true;
+    uploadLive(this.geo.getAttribute('iFrom') as THREE.InstancedBufferAttribute, n);
+    uploadLive(this.geo.getAttribute('iTo') as THREE.InstancedBufferAttribute, n);
   }
 
   clear(): void {
@@ -731,7 +765,7 @@ interface Fireball {
 }
 
 /** The world the effects land in: ground height, water, walls (StaticWorld). */
-export type EffectsWorld = DebrisWorld & ScorchGround;
+export type EffectsWorld = DebrisWorld & ScorchGround & SurfaceWorld;
 
 // Rocket parts, shared by every rocket view. The body points along local +Z.
 const rocketBodyGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.62, 8).rotateX(Math.PI / 2);
@@ -744,6 +778,22 @@ const rocketFlameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 4
 const ROCKET_FWD = new THREE.Vector3(0, 0, 1);
 /** Distance between trail puffs, so the trail is continuous at any frame rate. */
 const ROCKET_PUFF = 0.6;
+
+/**
+ * How a round's impact looks on each surface: sparks, chips (how many, how big, their colours, and how many times longer
+ * than wide: a splinter, a shard), dust puffs (how many, their colour and size), and whether metal rings.
+ */
+const IMPACT: Readonly<Record<Surface, { sparks: number; chips: number; chip: number; chipColor: number; chipColor2: number; stretch: number; dust: number; dustColor: number; dustSize: number; ring: boolean }>> = {
+  brick: { sparks: 1, chips: 7, chip: 0.04, chipColor: 0x9c5a40, chipColor2: 0x6e3c2a, stretch: 1, dust: 2, dustColor: 0xa77a62, dustSize: 0.55, ring: false },
+  concrete: { sparks: 2, chips: 6, chip: 0.035, chipColor: 0xa9a59c, chipColor2: 0x77736c, stretch: 1, dust: 2, dustColor: 0xb4b0a6, dustSize: 0.5, ring: false },
+  plaster: { sparks: 1, chips: 6, chip: 0.04, chipColor: 0xe6dfd0, chipColor2: 0xb8b0a0, stretch: 1, dust: 2, dustColor: 0xddd6c8, dustSize: 0.55, ring: false },
+  glass: { sparks: 0, chips: 0, chip: 0, chipColor: 0, chipColor2: 0, stretch: 1, dust: 0, dustColor: 0, dustSize: 0, ring: false },
+  metal: { sparks: 8, chips: 0, chip: 0, chipColor: 0, chipColor2: 0, stretch: 1, dust: 0, dustColor: 0, dustSize: 0, ring: true },
+  wood: { sparks: 0, chips: 7, chip: 0.06, chipColor: 0xc9a06a, chipColor2: 0x8a6a42, stretch: 4, dust: 1, dustColor: 0xa48868, dustSize: 0.4, ring: false },
+  asphalt: { sparks: 2, chips: 5, chip: 0.03, chipColor: 0x3c3b39, chipColor2: 0x262524, stretch: 1, dust: 1, dustColor: 0x8a857c, dustSize: 0.5, ring: false },
+  dirt: { sparks: 0, chips: 7, chip: 0.04, chipColor: 0x6a5238, chipColor2: 0x4a3826, stretch: 1, dust: 2, dustColor: 0x8c7556, dustSize: 0.75, ring: false },
+  leaves: { sparks: 0, chips: 8, chip: 0.05, chipColor: 0x4f7a32, chipColor2: 0x3a5a24, stretch: 1.5, dust: 0, dustColor: 0, dustSize: 0, ring: false },
+};
 
 interface RocketView {
   group: THREE.Group;
@@ -775,12 +825,29 @@ export class Effects {
   private readonly tmpColor2 = new THREE.Color();
   private readonly tmpSpin = new THREE.Vector3();
   /** Peaks of the per-type counters since the last stats read (debug, budgets). */
-  private readonly peak = { fireballs: 0, puffs: 0, debris: 0, sparks: 0, scorches: 0 };
+  private readonly peak = { fireballs: 0, puffs: 0, debris: 0, sparks: 0, scorches: 0, flashes: 0, casings: 0, marks: 0 };
   /** The latest muzzle flash: its sprites and point, kept on the shooter's drawn muzzle while it kicks (trackMuzzles). */
-  private readonly flashTrack = { shooter: null as Character | null, a: 0, b: 0, x: 0, y: 0, z: 0, age: 0 };
+  private readonly flashTrack = { shooter: null as Character | null, a: 0, b: 0, f: -1, x: 0, y: 0, z: 0, age: 0 };
   private shadowProbeGroup: THREE.Group | null = null;
   private warmupProbeGroup: THREE.Group | null = null;
   private muzzleOf: ((c: Character) => { x: number; y: number; z: number } | null) | null = null;
+  /** The weapon frame of a character's gun as drawn (CrowdView.gunFrameOf), for where his cases leave. */
+  private gunFrameOf: ((c: Character) => THREE.Matrix4 | null) | null = null;
+  /** Shaped muzzle flashes and metal's rings (High), cases, and bullet marks. */
+  private readonly flashes = new Flashes(FX_POOL_SIZES.flashes);
+  readonly casings = new Casings(FX_POOL_SIZES.casings);
+  readonly marks = new Marks(FX_POOL_SIZES.marks);
+  /** Cases still to leave their guns (a shotgun's after the pump, a sniper's after the bolt): a fixed pool. */
+  private readonly ejects = Array.from({ length: 16 }, () => ({ shooter: null as Character | null, weapon: 'pistol' as WeaponId, t: 0 }));
+  /** Guns hot from firing, smoking at the muzzle (gunSmoke): a fixed pool. */
+  private readonly hot = Array.from({ length: 6 }, () => ({ shooter: null as Character | null, heat: 0, since: 0, acc: 0 }));
+  /** The camera, as last given to update (how near a shot is; every shot is near until one is given). */
+  private readonly eye = new THREE.Vector3();
+  private eyeKnown = false;
+  private readonly frameScratch = new THREE.Vector3();
+  /** Rings and flashes struck so far, and impacts by surface (tests, the debug hook). */
+  readonly struck: Partial<Record<Surface, number>> = {};
+  private time = 0;
   readonly foam = new FoamRings();
   /** The trails and Kelvin wakes of boats under way (boatWake feeds them). */
   readonly wakes = new BoatWakes();
@@ -814,6 +881,7 @@ export class Effects {
   constructor() {
     this.group.add(this.glow.mesh, this.smoke.mesh, this.skids.mesh, this.tracers.mesh);
     this.group.add(this.parts.mesh, this.foam.mesh, this.wakes.mesh, this.puffs.mesh, this.scorch.mesh);
+    this.group.add(this.flashes.mesh, this.casings.mesh, this.marks.mesh);
     for (let i = 0; i < FX_POOL_SIZES.fireballs; i++) this.fireballPool.push({ x: 0, y: 0, z: 0, ground: 0, R: 1, age: 0, fresh: false, lobes: [] });
     this.flash = new THREE.PointLight(0xffa040, 0, 40, 1.6);
     this.muzzle = new THREE.PointLight(0xffd080, 0, 12, 2);
@@ -839,6 +907,11 @@ export class Effects {
     this.wakeBoats = this.wakeSprites = this.wakeBoatsOpen = this.wakeSpritesOpen = 0;
     this.syncRockets([]);
     this.tracers.clear();
+    this.flashes.clear();
+    this.casings.clear();
+    this.marks.clear();
+    for (const e of this.ejects) e.shooter = null;
+    for (const h of this.hot) h.shooter = null;
     this.parts.clear();
     this.puffs.clear();
     this.scorch.clear();
@@ -862,6 +935,7 @@ export class Effects {
     this.pull.aimed = false;
     this.pull.shooter = null;
     this.flashTrack.shooter = null;
+    this.flashTrack.f = -1;
   }
 
   /**
@@ -874,6 +948,7 @@ export class Effects {
     this.skids.light.copy(c);
     this.foam.light.copy(c);
     this.wakes.light.copy(c);
+    this.marks.light.copy(c);
   }
 
   private r(a: number, b: number): number {
@@ -888,6 +963,12 @@ export class Effects {
     this.parts.setCap(this.budget.debris, this.budget.debrisShadows);
     this.scorch.setCap(this.budget.scorches);
     this.glow.setCap(this.budget.sparks);
+    if (this.budget.flashes > 0) this.flashes.setCap(this.budget.flashes);
+    else this.flashes.clear();
+    if (this.budget.casings > 0) this.casings.setCap(this.budget.casings);
+    else this.casings.clear();
+    if (this.budget.marks > 0) this.marks.setCap(this.budget.marks);
+    else this.marks.clear();
     while (this.fireballs.length > this.budget.fireballs) this.fireballPool.push(this.fireballs.shift()!);
   }
 
@@ -898,6 +979,11 @@ export class Effects {
   /** Where a character's drawn gun has its muzzle now (CrowdView.muzzleOf): flashes and held tracers follow its recoil. */
   trackMuzzles(fn: ((c: Character) => { x: number; y: number; z: number } | null) | null): void {
     this.muzzleOf = fn;
+  }
+
+  /** Where a character's drawn gun is (CrowdView.gunFrameOf): his cases leave its port. */
+  trackGuns(fn: ((c: Character) => THREE.Matrix4 | null) | null): void {
+    this.gunFrameOf = fn;
   }
 
   /** Keeps the latest flash's sprites and held tracers on its shooter's drawn muzzle as the gun kicks. */
@@ -915,8 +1001,11 @@ export class Effects {
     const dy = p.y - t.y;
     const dz = p.z - t.z;
     if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 1e-6 || Math.hypot(dx, dy, dz) > 0.6) return;
-    this.glow.shift(t.a, dx, dy, dz);
-    this.glow.shift(t.b, dx, dy, dz);
+    if (t.f >= 0) this.flashes.follow(t.f, dx, dy, dz);
+    else {
+      this.glow.shift(t.a, dx, dy, dz);
+      this.glow.shift(t.b, dx, dy, dz);
+    }
     this.tracers.shiftHeld(t.x, t.y, t.z, dx, dy, dz);
     // The light stays where the shot placed it (shotLanded, the shooter's head limit).
     t.x = p.x;
@@ -933,7 +1022,7 @@ export class Effects {
   stats(): Record<string, number | string> {
     const b = this.budget;
     const c = this.puffs.counts;
-    const live = { fireballs: this.fireballs.length, puffs: this.puffs.active, debris: this.parts.active, sparks: this.glow.active, scorches: this.scorch.live };
+    const live = { fireballs: this.fireballs.length, puffs: this.puffs.active, debris: this.parts.active, sparks: this.glow.active, scorches: this.scorch.live, flashes: this.flashes.active, casings: this.casings.active, marks: this.marks.live };
     for (const k of Object.keys(live) as Array<keyof typeof live>) this.peak[k] = Math.max(this.peak[k], live[k]);
     return {
       tier: this.tierName,
@@ -942,6 +1031,8 @@ export class Effects {
       fireballCap: b.fireballs, puffCap: this.puffs.capacity, debrisCap: this.parts.capacity, sparkCap: this.glow.capacity, scorchCap: this.scorch.capacity,
       peakFireballs: this.peak.fireballs, peakPuffs: this.peak.puffs, peakDebris: this.peak.debris, peakSparks: this.peak.sparks, peakScorches: this.peak.scorches,
       scorchesPlaced: this.scorch.placed,
+      flashCap: b.flashes, casingCap: b.casings, markCap: b.marks, marksPlaced: this.marks.placed,
+      peakFlashes: this.peak.flashes, peakCasings: this.peak.casings,
     };
   }
 
@@ -1043,16 +1134,30 @@ export class Effects {
    */
   muzzleFlash(x: number, y: number, z: number, size: number, aim: FlashAim | null = null): void {
     if (size <= 0) return;
-    const rot = Math.random() * Math.PI;
-    const ids = [rot, rot + Math.PI / 2].map((r) => this.glow.emit(x, y, z, 0, 0, 0, FLASH_LIFE, size, size * 1.3, 0xfff0b0, 0xff8020, 1, 0, 0, 0, 3, r));
     const tr = this.flashTrack;
+    const l0 = aim ? Math.hypot(aim.dx, aim.dy, aim.dz) : 0;
+    const weapon = aim?.weapon;
+    const near = !this.eyeKnown || this.eye.distanceToSquared(this.frameScratch.set(x, y, z)) < GUNFIRE_NEAR * GUNFIRE_NEAR;
+    const seed = this.rng.next();
+    if (this.budget.flashes > 0 && l0 > 1e-6 && weapon) {
+      // Shaped by the gun (fx/flash.ts), along the shot.
+      const style: FlashStyle = weapon && weapon in FLASH_STYLE ? FLASH_STYLE[weapon as keyof typeof FLASH_STYLE] : FLASH_STYLE.pistol;
+      tr.f = this.flashes.add(style, x, y, z, aim!.dx / l0, aim!.dy / l0, aim!.dz / l0, size, seed, near ? 5 : 3);
+      tr.a = tr.b = -1;
+    } else {
+      const rot = seed * Math.PI;
+      tr.a = this.glow.emit(x, y, z, 0, 0, 0, FLASH_LIFE, size, size * 1.3, 0xfff0b0, 0xff8020, 1, 0, 0, 0, 3, rot);
+      tr.b = this.glow.emit(x, y, z, 0, 0, 0, FLASH_LIFE, size, size * 1.3, 0xfff0b0, 0xff8020, 1, 0, 0, 0, 3, rot + Math.PI / 2);
+      tr.f = -1;
+    }
+    if (aim && l0 > 1e-6 && weapon) this.gunfire(x, y, z, aim.dx / l0, aim.dy / l0, aim.dz / l0, weapon, aim.shooter, near);
     tr.shooter = aim?.shooter ?? null;
-    tr.a = ids[0]!;
-    tr.b = ids[1]!;
     tr.x = x;
     tr.y = y;
     tr.z = z;
     tr.age = 0;
+    // A shot far off does not take the light from a nearer one still lit.
+    if (!near && this.muzzleAge < FLASH_LIFE) return;
     const p = this.pull;
     p.x = x;
     p.y = y;
@@ -1068,6 +1173,129 @@ export class Effects {
     this.placeMuzzleLight();
     this.muzzleAge = 0;
     this.muzzleFresh = true;
+  }
+
+  /**
+   * What a shot of `weapon` along the unit (dx, dy, dz) from (x, y, z) does besides its flash, near the camera on
+   * High: its case leaves the port (now, or after the pump or the bolt), the gun heats and smokes after the burst, a
+   * shotgun throws burning grains ahead, the launcher's back blast.
+   */
+  private gunfire(x: number, y: number, z: number, dx: number, dy: number, dz: number, weapon: WeaponId, shooter: Character | null, near: boolean): void {
+    if (weapon === 'shotgun') {
+      for (let i = 0; i < 6; i++) this.glow.emit(x, y, z, dx * this.r(9, 16) + this.r(-1.5, 1.5), dy * 12 + this.r(-1, 1.5), dz * this.r(9, 16) + this.r(-1.5, 1.5), this.r(0.08, 0.16), 0.05, 0.02, 0xfff0c0, 0xff7010, 1, 4, 1, 0, 5, 0, SPARK_STYLE);
+    }
+    if (!near || !shooter) return;
+    if (weapon === 'rocket') {
+      // The back blast out of the tube's rear: a short flare and a spreading cloud thrown back and out to the
+      // shooter's left, away from the camera over his right shoulder (straight back, its first puffs filled the view).
+      const bx = x - dx * 1.2;
+      const by = y - dy * 1.2;
+      const bz = z - dz * 1.2;
+      // His left, level: (dz, -dx) turned a quarter from the shot.
+      const lx = dz;
+      const lz = -dx;
+      this.glow.emit(bx, by, bz, -dx * 3, 0, -dz * 3, 0.08, 0.3, 0.7, 0xffd890, 0xff7020, 0.6, 0, 0, 0, 1, 0, { instant: true });
+      if (this.budget.gunSmoke) {
+        for (let i = 0; i < 5; i++) {
+          const back = this.r(2, 4);
+          const out = this.r(2.5, 5);
+          this.smokePuff(bx + lx * 0.4, by, bz + lz * 0.4, -dx * back + lx * out, this.r(0, 0.8), -dz * back + lz * out, this.r(1.2, 1.8), 0.3, this.r(1.2, 1.8), 0.35, this.r(0.5, 0.62), this.groundAt(bx, by, bz));
+        }
+      }
+    }
+    const delay = ejectDelay(weapon);
+    if (this.budget.casings > 0 && delay !== null && CASE_OF[weapon]) {
+      // A free slot, or the one due soonest.
+      let e = this.ejects[0]!;
+      for (const q of this.ejects) {
+        if (!q.shooter) {
+          e = q;
+          break;
+        }
+        if (q.t < e.t) e = q;
+      }
+      e.shooter = shooter;
+      e.weapon = weapon;
+      e.t = delay;
+    }
+    if (this.budget.gunSmoke) {
+      const heat = GUN_HEAT[weapon] ?? 0.2;
+      // His gun's slot, or a free one, or the coolest.
+      let h = this.hot[0]!;
+      let mine = false;
+      for (const q of this.hot) {
+        if (q.shooter === shooter) {
+          h = q;
+          mine = true;
+          break;
+        }
+        if (!q.shooter ? h.shooter !== null : h.shooter !== null && q.heat < h.heat) h = q;
+      }
+      if (!mine) {
+        h.shooter = shooter;
+        h.heat = 0;
+        h.acc = 0;
+      }
+      h.heat = Math.min(2, h.heat + heat);
+      h.since = 0;
+      // A puff of the shot's own smoke at the muzzle, thrown ahead.
+      if (heat >= 0.4) this.smokePuff(x + dx * 0.2, y + dy * 0.2, z + dz * 0.2, dx * 2.5, 0.3, dz * 2.5, this.r(0.7, 1.1), 0.12, 0.7, 0.32, 0.6, y - 1.5);
+    }
+  }
+
+  /** The case of a shot of `weapon` leaves `shooter`'s gun as drawn now: to its right, up and back, tumbling. */
+  private ejectCase(shooter: Character, weapon: WeaponId): void {
+    const m = this.gunFrameOf?.(shooter);
+    const port = EJECT_PORT[weapon as keyof typeof EJECT_PORT];
+    const kind = CASE_OF[weapon];
+    if (!m || !port || !kind || !this.world) return;
+    const e = m.elements;
+    // Weapon frame columns: x its left, y up, z along the barrel.
+    const px = e[0]! * port[0] + e[4]! * port[1] + e[8]! * port[2] + e[12]!;
+    const py = e[1]! * port[0] + e[5]! * port[1] + e[9]! * port[2] + e[13]!;
+    const pz = e[2]! * port[0] + e[6]! * port[1] + e[10]! * port[2] + e[14]!;
+    const right = this.r(2, 3.2);
+    const up = this.r(1.3, 2.3);
+    const back = this.r(0.2, 0.8);
+    const vx = -e[0]! * right + e[4]! * up - e[8]! * back + shooter.vel.x;
+    const vy = -e[1]! * right + e[5]! * up - e[9]! * back;
+    const vz = -e[2]! * right + e[6]! * up - e[10]! * back + shooter.vel.z;
+    // Tumbling end over end about a turn of the gun's up axis.
+    const sx = e[4]! + this.r(-0.3, 0.3);
+    const sy = e[5]! + this.r(-0.3, 0.3);
+    const sz = e[6]! + this.r(-0.3, 0.3);
+    const sl = Math.hypot(sx, sy, sz) || 1;
+    this.casings.eject(kind.hull ? 'hull' : 'case', px, py, pz, vx, vy, vz, -e[0]!, -e[1]!, -e[2]!, sx / sl, sy / sl, sz / sl, this.r(18, 32), kind.scale, kind.stretch, this.world);
+  }
+
+  /** Cases due to leave, and the smoke off hot guns. */
+  private updateGunfire(dt: number): void {
+    for (const e of this.ejects) {
+      if (!e.shooter) continue;
+      e.t -= dt;
+      if (e.t > 0) continue;
+      // (Not out of a gun taken up since, nor on a tier switched to that draws no cases.)
+      if (!e.shooter.removed && this.budget.casings > 0 && e.shooter.inventory.current === e.weapon) this.ejectCase(e.shooter, e.weapon);
+      e.shooter = null;
+    }
+    if (!(dt > 0)) return;
+    for (const h of this.hot) {
+      if (!h.shooter) continue;
+      h.since += dt;
+      h.heat *= Math.exp(-dt / GUN_COOL);
+      if (h.heat < 0.05 || h.shooter.removed) {
+        h.shooter = null;
+        continue;
+      }
+      // Wisps while the gun is hot and not firing.
+      if (h.since < 0.1 || h.heat < GUN_SMOKE_HEAT) continue;
+      const p = this.muzzleOf?.(h.shooter);
+      if (!p) continue;
+      h.acc += dt * GUN_SMOKE_RATE * Math.min(1, h.heat);
+      for (; h.acc >= 1; h.acc--) {
+        this.smokePuff(p.x + this.r(-0.02, 0.02), p.y + 0.02, p.z + this.r(-0.02, 0.02), WIND_X * 0.4 + this.r(-0.1, 0.1), this.r(0.25, 0.5), WIND_Z * 0.4 + this.r(-0.1, 0.1), this.r(1.2, 1.9), 0.05, this.r(0.3, 0.45), 0.22 * Math.min(1, h.heat), 0.62, p.y - 1.5);
+      }
+    }
   }
 
   /**
@@ -1111,15 +1339,78 @@ export class Effects {
     this.tracers.add(fx, fy, fz, tx, ty, tz);
   }
 
-  impact(x: number, y: number, z: number, nx: number, ny: number, nz: number, kind: 'world' | 'vehicle' | 'flesh'): void {
+  /**
+   * A round struck at (x, y, z), facing (nx, ny, nz), fired from (fx, fy, fz) when known. A person bleeds (a spatter
+   * and a fine red mist, in the game's mild tone); the world and vehicles by what the round struck (fx/surfaces.ts):
+   * chips and dust off brick, concrete and plaster, grit and a low puff off asphalt or dirt, splinters off wood, leaves
+   * off a hedge, shards off glass, sparks off metal and off cars with a ring of light on High, and on High a mark
+   * left where it struck (fx/marks.ts; not on cars). A ricochet's sparks glance off along the round's way.
+   */
+  impact(x: number, y: number, z: number, nx: number, ny: number, nz: number, kind: 'world' | 'vehicle' | 'flesh', fx = NaN, fy = NaN, fz = NaN): void {
+    const near = !this.eyeKnown || this.eye.distanceToSquared(this.frameScratch.set(x, y, z)) < GUNFIRE_NEAR * GUNFIRE_NEAR;
     if (kind === 'flesh') {
       for (let i = 0; i < 6; i++) this.smoke.emit(x, y, z, nx * 1.5 + this.r(-1, 1), ny + this.r(0, 1.5), nz * 1.5 + this.r(-1, 1), this.r(0.3, 0.6), 0.12, 0.35, 0x8a0e0e, 0x4a0606, 0.9, 6, 1);
+      if (near) {
+        // A fine mist hanging a moment where he was hit, and a few drops falling away.
+        for (let i = 0; i < 2; i++) this.smoke.emit(x + this.r(-0.05, 0.05), y + this.r(-0.05, 0.05), z + this.r(-0.05, 0.05), nx * 0.6, ny * 0.3 + 0.2, nz * 0.6, this.r(0.35, 0.55), 0.1, 0.45, 0x7a1010, 0x3a0808, 0.35, 0, 3);
+        for (let i = 0; i < 3; i++) this.smoke.emit(x, y, z, nx * 2 + this.r(-0.8, 0.8), this.r(0.5, 1.8), nz * 2 + this.r(-0.8, 0.8), this.r(0.4, 0.7), 0.035, 0.025, 0x6e0b0b, 0x420606, 0.95, 9.8, 0.3, 0, 3, 0, DROPLET_STYLE);
+      }
       return;
     }
-    const n = kind === 'vehicle' ? 7 : 4;
-    // Spark streaks off the hit, falling and gone within 0.45 s.
-    for (let i = 0; i < n; i++) this.glow.emit(x + nx * 0.03, y + ny * 0.03, z + nz * 0.03, nx * 4 + this.r(-2.5, 2.5), ny * 4 + this.r(0.5, 3.5), nz * 4 + this.r(-2.5, 2.5), this.r(0.18, 0.4), this.r(0.18, 0.28), 0.06, 0xfff0c0, 0xff6a00, 1, 14, 0.6, 0, 4, 0, SPARK_STYLE);
-    if (kind === 'world') for (let i = 0; i < 3; i++) this.smoke.emit(x, y, z, nx + this.r(-0.4, 0.4), ny * 0.6 + this.r(0, 0.6), nz + this.r(-0.4, 0.4), this.r(0.5, 0.9), 0.15, 0.7, 0x9a958a, 0x7a766e, 0.55, 0, 1.5);
+    const surface = surfaceAt(this.world, x, y, z, nx, ny, nz, kind === 'vehicle');
+    this.struck[surface] = (this.struck[surface] ?? 0) + 1;
+    // The way the round went, for a glancing spray; along the normal when not known.
+    let dx = x - fx;
+    let dy = y - fy;
+    let dz = z - fz;
+    const dl = Math.hypot(dx, dy, dz);
+    if (dl > 1e-6) {
+      dx /= dl;
+      dy /= dl;
+      dz /= dl;
+    } else {
+      dx = -nx;
+      dy = -ny;
+      dz = -nz;
+    }
+    // The bounce off the face: the round's way mirrored in it.
+    const dn = dx * nx + dy * ny + dz * nz;
+    const rx = dx - 2 * dn * nx;
+    const ry = dy - 2 * dn * ny;
+    const rz = dz - 2 * dn * nz;
+    const ox = x + nx * 0.03;
+    const oy = y + ny * 0.03;
+    const oz = z + nz * 0.03;
+    const look = IMPACT[surface];
+    const k = near ? 1 : 0.5;
+    // Sparks: many off metal, a few off masonry, none off wood, dirt or leaves.
+    for (let i = Math.round(look.sparks * k); i > 0; i--) {
+      const sp = this.r(3, 7);
+      this.glow.emit(ox, oy, oz, (rx * 0.6 + nx * 0.5) * sp + this.r(-1.5, 1.5), (ry * 0.6 + ny * 0.5) * sp + this.r(0, 2), (rz * 0.6 + nz * 0.5) * sp + this.r(-1.5, 1.5), this.r(0.12, 0.3), this.r(0.14, 0.24), 0.05, 0xfff0c0, 0xff6a00, 1, 12, 0.6, 0, 5, 0, SPARK_STYLE);
+    }
+    // Chips, grit, splinters, shards or leaves thrown out of it, falling.
+    for (let i = Math.round(look.chips * k); i > 0; i--) {
+      const sp = this.r(1.5, 4);
+      this.smoke.emit(ox, oy, oz, (nx * 0.8 + rx * 0.4) * sp + this.r(-0.8, 0.8), (ny * 0.8 + ry * 0.4) * sp + this.r(0.3, 1.8), (nz * 0.8 + rz * 0.4) * sp + this.r(-0.8, 0.8), this.r(0.35, 0.7), look.chip, look.chip * 0.7, look.chipColor, look.chipColor2, 1, 9.8, 0.4, this.r(-12, 12), look.stretch, this.r(0, 6.28), look.stretch > 1 ? DROPLET_STYLE : undefined);
+    }
+    // Dust: a puff off the face, hanging and settling (High: on the tiers below, the chips alone).
+    if (look.dust > 0 && this.budget.gunSmoke) {
+      const ground = this.groundAt(x, y, z);
+      const c = this.tmpColor2.setHex(look.dustColor);
+      for (let i = 0; i < look.dust; i++) {
+        this.puffs.emit(PuffKind.Dust, ox + nx * 0.05, oy + ny * 0.05, oz + nz * 0.05, nx * this.r(0.6, 1.4) + this.r(-0.2, 0.2), ny * 0.8 + this.r(0.05, 0.35), nz * this.r(0.6, 1.4) + this.r(-0.2, 0.2), this.r(0.7, 1.2), look.dustSize * 0.35, look.dustSize * this.r(0.9, 1.3), 0, 0, 0.5, c, this.rng.next(), this.r(0, 6.28), this.r(-0.5, 0.5), 1.8, -0.05, ground);
+      }
+    }
+    if (surface === 'glass') this.glassChips(ox, oy, oz, nx, nz, near ? 8 : 4);
+    if (!near) return;
+    // A ring of light off metal (High).
+    if (look.ring && this.budget.flashes > 0) this.flashes.add(FLASH_STYLE.ring, ox, oy, oz, nx, ny, nz, 0.35, this.rng.next(), 2.2);
+    if (kind === 'world' && this.budget.marks > 0 && marks(surface)) this.marks.add(surface, x, y, z, nx, ny, nz, this.rng.next(), this.time);
+  }
+
+  /** A few bright shards of glass falling off a struck pane. */
+  private glassChips(x: number, y: number, z: number, nx: number, nz: number, n: number): void {
+    for (let i = 0; i < n; i++) this.smoke.emit(x, y, z, nx * this.r(0.5, 2.5) + this.r(-0.8, 0.8), this.r(0, 1.5), nz * this.r(0.5, 2.5) + this.r(-0.8, 0.8), this.r(0.5, 0.9), this.r(0.03, 0.06), 0.03, 0xf0f8ff, 0xa8cde6, 0.95, 9.8, 0.5, this.r(-9, 9));
   }
 
   /**
@@ -1749,6 +2040,15 @@ export class Effects {
   }
 
   update(dt: number, now: number, eye: THREE.Vector3 | null = null): void {
+    if (eye) {
+      this.eye.copy(eye);
+      this.eyeKnown = true;
+    }
+    this.time = now;
+    this.updateGunfire(dt);
+    this.flashes.update(dt);
+    this.casings.update(dt, this.world);
+    this.marks.update(now);
     for (let i = this.sprays.length - 1; i >= 0; i--) {
       const s = this.sprays[i]!;
       s.t -= dt;

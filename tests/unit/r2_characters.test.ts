@@ -15,9 +15,10 @@ import { stepCharacter, SWIM_FLOAT, type CharacterPhysicsHost } from '../../src/
 import { Character, type Appearance, type Vehicle } from '../../src/sim/entities';
 import { strideLength, weaponPose, WEAPON_POINTS } from '../../src/sim/pose';
 import type { Sim } from '../../src/sim/sim';
-import { VEHICLE_SPECS, type VehicleKind, type WeaponId } from '../../src/sim/specs';
+import { VEHICLE_SPECS, WEAPONS, type VehicleKind, type WeaponId } from '../../src/sim/specs';
 import { WATER_Y } from '../../src/world/constants';
 import type { StaticWorld } from '../../src/world/staticWorld';
+import { chestMove } from '../support/carried';
 import { CROWD_SAMPLES, recordCrowdScene, type CrowdBaseline } from '../support/crowdScene';
 import { makeSim, world } from './helpers';
 
@@ -497,7 +498,7 @@ describe('action poses', () => {
     expect(pitch(cv) - still).toBeGreaterThanOrEqual(kick);
   });
 
-  it.each(['pistol', 'smg', 'rifle', 'shotgun'] as const)('reloading the %s brings the off hand to the weapon, aiming or not', (w) => {
+  it.each(['pistol', 'smg', 'rifle', 'shotgun'] as const)('reloading the %s brings the off hand to the weapon, aiming or not, and to the pouch on his hip between', (w) => {
     const { c } = armed(w);
     const torsoYaw = (cv: CrowdView) => {
       const f = new THREE.Vector3(0, 0, 1).transformDirection(matrixAt(parts(cv).torso!, 0));
@@ -505,17 +506,33 @@ describe('action poses', () => {
     };
     c.aiming = true;
     const stance = torsoYaw(drawn(c));
+    const reload = WEAPONS[w].reload;
     for (const aim of [false, true]) {
       c.aiming = aim;
-      c.reloadTimer = 1;
-      c.reloadWeapon = w;
+      // Through the reload: on the gun as it starts and ends; out at the pouch on his left hip between (the pistol's
+      // hand is there at 0.35 to 0.45 of it, the magazine guns' at 0.42 to 0.52, a shotgun's mid-way through a shell).
+      const away = w === 'shotgun' ? 0.343 : w === 'pistol' ? 0.4 : 0.47;
+      for (const [f, onGun] of [[0.03, true], [away, false], [0.985, true]] as const) {
+        c.reloadTimer = reload * (1 - f);
+        c.reloadWeapon = w;
+        const cv = drawn(c);
+        const wm = matrixAt(weaponPart(cv, w), 0);
+        const geo = weaponPart(cv, w).mesh.geometry;
+        geo.computeBoundingBox();
+        const { hands } = arms(cv, c);
+        const inWeapon = hands.left.clone().applyMatrix4(wm.clone().invert());
+        const label = `${w} aim ${aim} at ${f}`;
+        if (onGun) expect(geo.boundingBox!.distanceToPoint(inWeapon), label).toBeLessThan(0.15);
+        else {
+          // Down by his left hip: below and to the left of the chest.
+          const l = local(c, hands.left);
+          expect(l.y, label).toBeLessThan(1.05 * c.appearance.height);
+          expect(geo.boundingBox!.distanceToPoint(inWeapon), label).toBeGreaterThan(0.12);
+        }
+      }
+      c.reloadTimer = reload * 0.5;
       const cv = drawn(c);
       const wm = matrixAt(weaponPart(cv, w), 0);
-      const geo = weaponPart(cv, w).mesh.geometry;
-      geo.computeBoundingBox();
-      const { hands } = arms(cv, c);
-      const inWeapon = hands.left.clone().applyMatrix4(wm.clone().invert());
-      expect(geo.boundingBox!.distanceToPoint(inWeapon)).toBeLessThan(0.15);
       // Lowered and tilted compared with aiming.
       const dir = new THREE.Vector3().setFromMatrixColumn(wm, 2).normalize();
       expect(Math.asin(dir.y)).toBeLessThan(-0.3);
@@ -623,7 +640,7 @@ describe('the muzzle is the drawn barrel tip', () => {
     ['rifle', true, 4.3],
     ['rifle', false, 4.3],
     ['shotgun', false, 7.4],
-  ] as const)('the drawn %s barrel stays on the simulated tip while walking (aiming %s, %f m/s)', (w, aim, speed) => {
+  ] as const)('the drawn %s barrel stays on the simulated tip while walking (aiming %s, %f m/s; lowered, carried with the drawn chest)', (w, aim, speed) => {
     const cv = new CrowdView();
     const c = person();
     c.inventory.give(w, 100);
@@ -644,7 +661,10 @@ describe('the muzzle is the drawn barrel tip', () => {
       const part = weaponPart(cv, w);
       const end = faceCentre(part.mesh.geometry, true).applyMatrix4(matrixAt(part, 0));
       const tip = weaponPose(c).tip;
-      worst = Math.max(worst, end.distanceTo(new THREE.Vector3(tip.x, tip.y, tip.z)));
+      // A gun up is where the simulation has it; a lowered one goes with the chest as drawn (it never fires lowered).
+      const want = new THREE.Vector3(tip.x, tip.y, tip.z);
+      if (!aim) want.applyMatrix4(chestMove(cv, c));
+      worst = Math.max(worst, end.distanceTo(want));
       // The tip really moves with the stride (bob and counter-twist), so the match is not trivial.
       const rel = new THREE.Vector3(tip.x - c.pos.x, tip.y - c.pos.y, tip.z - c.pos.z);
       if (prev) travel = Math.max(travel, rel.distanceTo(prev));
@@ -1358,24 +1378,26 @@ describe('the crowd draws the local player by id', () => {
   };
   const near = (p: THREE.Vector3, c: Character): boolean => Math.hypot(p.x - c.pos.x, p.z - c.pos.z) < 1.5;
 
-  it('dresses the local player as the player even when another player character comes first', () => {
+  // (Revised, round 10: a room sees each player as he sees himself. Only the local player wore the jacket, so each
+  // player saw himself in it and everyone else saw what his id drew.)
+  it('dresses every player character as the player, whichever comes first', () => {
     const { local, other } = twoPlayers();
     for (const order of [[other, local], [local, other]]) {
       const cv = new CrowdView();
       cv.sync(order, local.pos.x, local.pos.z, 1 / 60, local.id);
       const found = insets(cv);
-      expect(found.length).toBe(1);
-      expect(near(found[0]!, local)).toBe(true);
+      expect(found.length).toBe(2);
+      expect(found.filter((p) => near(p, local)).length).toBe(1);
+      expect(found.filter((p) => near(p, other)).length).toBe(1);
     }
   });
 
-  it('follows the id it is given: the other player is the local one for the other screen', () => {
+  it('dresses them the same on the other screen: the jacket does not follow the id it is given', () => {
     const { local, other } = twoPlayers();
     const cv = new CrowdView();
     cv.sync([other, local], other.pos.x, other.pos.z, 1 / 60, other.id);
-    // The local player's jacket now sits on the other character; the first one (by chance, no jacket) has none of its own.
-    const found = insets(cv).filter((p) => near(p, other));
-    expect(found.length).toBe(1);
+    expect(insets(cv).filter((p) => near(p, other)).length).toBe(1);
+    expect(insets(cv).filter((p) => near(p, local)).length).toBe(1);
   });
 
   it('draws a player character that is not the local one as an ordinary character in its own appearance', () => {
@@ -1397,7 +1419,9 @@ describe('the crowd draws the local player by id', () => {
 
   // (Recorded at 72d0b98, before the crowd drew the local player by id, and matched to the element until round 9
   // redrew the figures; recorded again then, when round 9 changed how they stand, walk and run, and when a runner's
-  // hips rose to near standing height and his swinging foot stopped bending up past what an ankle does:
+  // hips rose to near standing height and his swinging foot stopped bending up past what an ankle does; and in round
+  // 11, over round 10's arms drawn from 1.5 cm lower with their tops held to the shoulder and no deltoid caps, glasses
+  // in frames, planted feet held where they came down, and a lowered gun carried by the drawn chest:
   // scripts/record-crowd-baseline.test.ts.)
   it('with a single player the crowd reproduces the output on record', () => {
     const baseline = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'crowd_sp.json'), 'utf8')) as CrowdBaseline;

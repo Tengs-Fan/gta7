@@ -8,6 +8,7 @@ import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/
 import type { Character, Vehicle } from '../sim/entities';
 import { lampDarkness, lampsLit } from '../sim/lamps';
 import { VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
+import { callerMarks } from '../sim/witnesses';
 import { WATER_Y } from '../world/constants';
 import { rectContains } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -315,6 +316,7 @@ export class GameRenderer {
     this.pool.bindSea(this.env.sea);
     this.cameraCtl.bindSea(this.env.sea);
     this.crowd.bindSea(this.env.sea);
+    this.crowd.bindGround((x, z) => world.groundHeight(x, z));
     this.pool.bindGround(world);
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.city = new CityView(world, chunk, this.software);
@@ -786,6 +788,7 @@ export class GameRenderer {
     const ev = sim.events;
     fx.bindWorld(sim.world);
     fx.trackMuzzles((c) => this.crowd.muzzleOf(c));
+    fx.trackGuns((c) => this.crowd.gunFrameOf(c));
     this.unsub.push(
       ev.on('vehicleDestroyed', (e) => {
         if (!e.vehicle.inWater) fx.vehicleExploded(e.vehicle);
@@ -795,6 +798,7 @@ export class GameRenderer {
         const p = this.drawnShot(e.shooter, this.shotFrom.set(e.x, e.y, e.z));
         fx.muzzleFlash(p.x, p.y, p.z, flashSize(e.weapon), e);
         if (e.weapon === 'rocket') fx.rocketLaunched(p.x, p.y, p.z);
+        if (e.shooter && e.shooter === this.me(sim).character) this.cameraCtl.addRecoil(e.weapon);
       }),
       // Every bullet or pellet: its tracer and its impact.
       ev.on('shot', (e) => {
@@ -822,7 +826,7 @@ export class GameRenderer {
         }
         if (traced) fx.tracer(f.x, f.y, f.z, e.tx, e.ty, e.tz);
         // Flesh hits bleed through 'blood', except helicopter rounds, which come without one.
-        if (e.hit === 'world' || e.hit === 'vehicle' || (e.hit === 'flesh' && !e.shooter)) fx.impact(e.tx, e.ty, e.tz, e.nx, e.ny, e.nz, e.hit);
+        if (e.hit === 'world' || e.hit === 'vehicle' || (e.hit === 'flesh' && !e.shooter)) fx.impact(e.tx, e.ty, e.tz, e.nx, e.ny, e.nz, e.hit, e.fx, e.fy, e.fz);
       }),
       ev.on('explosion', (e) => {
         // A blast at the sim's flat sea goes off on the drawn one.
@@ -1245,12 +1249,13 @@ export class GameRenderer {
       this.monorail.update(sim.time, lights);
       // Scoped, or riding AzuraLink (he waits out of sight at the far station), the player is not drawn.
       this.crowd.scopeHiddenId = this.cameraCtl.scoped || riding ? this.me(sim).character.id : -1;
+      this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
       this.crowd.sync(sim.characters, cam.position.x, cam.position.z, dt, this.me(sim).character.id);
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId);
       // A cow's marker only takes the E beside her: it has no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
       this.markers.syncMarkers(sim.interactions.markers.filter((m) => m.kind !== 'cow' && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
-      const objectives = [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives()];
+      const objectives = [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives(), ...callerMarks(sim)];
       // One out on the sea (a regatta gate) stands on its surface, not the seabed.
       this.markers.syncObjectives(objectives, (x, z) => Math.max(WATER_Y + seaHeightAt(this.env.sea, x, z), sim.world.groundHeight(x, z)), this.time);
       this.regatta.sync(sim, this.time);

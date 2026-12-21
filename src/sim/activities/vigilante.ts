@@ -1,6 +1,7 @@
 import { formatMoney } from '../../core/math';
 import { makeBrain } from '../brains';
 import type { Character, Vehicle } from '../entities';
+import { PERK_LEVEL, perkEarned } from './records';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
 export interface VigilanteJob {
@@ -12,6 +13,15 @@ export interface VigilanteJob {
   suspect: Character | null;
   timer: number;
   pause: number;
+}
+
+/**
+ * Pay for stopping level L's suspect: $250 a level, up to the perk's level ($1,250 from level 5). Growing for ever it
+ * paid $2,500 a suspect at level 10, stopped in 30 to 50 s by a scripted player kept on his tail: over $3,000 a
+ * minute, twice the story's rate.
+ */
+export function rewardFor(level: number): number {
+  return 250 * Math.min(level, PERK_LEVEL);
 }
 
 function spawnSuspect(host: ActivityHost, j: VigilanteJob): void {
@@ -58,11 +68,13 @@ function updateVigilante(host: ActivityHost, j: VigilanteJob, dt: number): void 
   }
   const neutralised = t.destroyed || t.removed || !t.driver || !t.driver.alive;
   if (neutralised) {
-    const reward = 250 * j.level;
+    const reward = rewardFor(j.level);
     sim.progress.addMoney(reward);
+    const perk = perkEarned('keepGuns', sim.progress.stats.vigilanteLevel, j.level);
     sim.progress.stats.vigilanteLevel = Math.max(sim.progress.stats.vigilanteLevel, j.level);
     sim.events.emit('money', { amount: reward });
-    sim.events.emit('big', { text: 'CRIMINAL STOPPED', sub: formatMoney(reward), style: 'passed', duration: 2.5 });
+    sim.events.emit('big', { text: 'CRIMINAL STOPPED', sub: perk ? `${formatMoney(reward)} · ${perk.sub}` : formatMoney(reward), style: 'passed', duration: perk ? 4 : 2.5 });
+    if (perk) host.say(perk.text, 6);
     releaseVehicle(t);
     releaseSuspect(host, j);
     j.target = null;
