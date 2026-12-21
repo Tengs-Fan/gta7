@@ -49,9 +49,11 @@ export class ModelBuilder {
     }
     const m = mergeGeometries(this.geos, false);
     if (!m) throw new Error(`${name}: mergeGeometries failed`);
+    const triangles = this.geos.map((g) => g.getAttribute('position').count / 3);
     for (const g of this.geos) g.dispose();
     m.name = name;
     m.userData.parts = [...this.parts];
+    m.userData.partTriangles = triangles;
     m.computeBoundingBox();
     m.computeBoundingSphere();
     return m;
@@ -737,6 +739,31 @@ export function fenceGeometry(): THREE.BufferGeometry {
   for (let k = 0; k < 8; k++) b.add('picket', board.clone().translate(-FENCE_RUN / 2 + 0.17 + k * 0.235, 0, 0), white, k % 3 === 1 ? 0.96 : 1);
   board.dispose();
   return b.build('fence');
+}
+
+/**
+ * The fence run a far batch draws (PropsView's distance level): flat boards seen from both sides, a box post, two rails and
+ * eight pointed pickets, 68 triangles to the near run's 172. A fence is a few pixels' width past 65 m, and the
+ * 835 runs of the yards were 87,000 triangles more than before the boards had thickness on every tier.
+ */
+export function fenceFarGeometry(): THREE.BufferGeometry {
+  const b = new ModelBuilder();
+  const white = 0xf3f1ea;
+  const board = (part: string, g: THREE.BufferGeometry, shade: number) => {
+    b.add(part, g.clone(), white, shade);
+    b.add(part, flipped(g), white, shade * 0.9);
+  };
+  b.add('post', box(0.08, 1.0, 0.08, -FENCE_RUN / 2 + 0.04, 0.5, 0), white, 0.92);
+  for (const y of [0.32, 0.78]) board('rail', new THREE.PlaneGeometry(FENCE_RUN, 0.07).translate(0, y, -0.025), 0.86);
+  const picket = new THREE.Shape();
+  picket.moveTo(-0.0375, 0);
+  picket.lineTo(0.0375, 0);
+  picket.lineTo(0.0375, 0.86);
+  picket.lineTo(0, 0.95);
+  picket.lineTo(-0.0375, 0.86);
+  picket.closePath();
+  for (let k = 0; k < 8; k++) board('picket', new THREE.ShapeGeometry(picket).translate(-FENCE_RUN / 2 + 0.17 + k * 0.235, 0, 0), 1);
+  return b.build('fence-far');
 }
 
 /** A kerbside mailbox: a post on a foot, an arm under the box, the rounded box with its door at the front (+z) and the flag. */

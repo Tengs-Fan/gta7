@@ -269,6 +269,8 @@ export function houseLots(world: StaticWorld): Array<{ building: Building; lot: 
 
 /** Yards: a fence down one side, a mailbox at the front edge, shrubs and a planter along the front wall, a wheelie bin. */
 function yards(world: StaticWorld, rules: DressingRules, out: DressingItem[]): void {
+  // Hollister Farm's farmhouse stands in a lot like any, but the attraction draws its porch across the front wall (render/city/attractions.ts): no shrubs or planter there.
+  const farmhouse = attractionOf(world.layout, 'farm').anchors.house;
   for (const { building: b, lot, front } of houseLots(world)) {
     const id = b.id;
     const fp = b.rect;
@@ -299,7 +301,7 @@ function yards(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
     const [mx, mz] = place(edge - 0.55, ma);
     add(item('mailbox', 'yard', mx, ground(mx, mz), mz, facing, PALETTE[Math.floor(h(2) * PALETTE.length)]!, id));
     // Shrubs along the front wall, leaving the door path in the middle clear.
-    for (const s of [-1, 1]) {
+    for (const s of id === farmhouse ? [] : [-1, 1]) {
       for (const f of [0.45, 0.8]) {
         if (f === 0.8 && half < 4) continue;
         const [sx, sz] = place(wall + 0.75, s * half * f);
@@ -308,7 +310,7 @@ function yards(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
     }
     // A planter by the door.
     const [px, pz] = place(wall + 0.6, (h(3) < 0.5 ? -1 : 1) * 1.05);
-    add(item('planter', 'yard', px, ground(px, pz), pz, 0, 0xffffff, id));
+    if (id !== farmhouse) add(item('planter', 'yard', px, ground(px, pz), pz, 0, 0xffffff, id));
     // A wheelie bin beside the house, at its front corner.
     const side = h(4) < 0.5 ? -1 : 1;
     const [bx, bz] = place(wall - 0.9, side * (half + 0.75));

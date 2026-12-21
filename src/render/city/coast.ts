@@ -9,6 +9,7 @@ import { bluffRise, lookoutRail, type Rise } from '../../world/terrain';
 import type { StaticWorld } from '../../world/staticWorld';
 import { GeoBuilder, type RGB } from '../geo';
 import { pilingCentres, PILING_RADIUS } from '../sea';
+import { face, type V } from '../setPieceModels';
 import type { CityView } from './index';
 import { setGroundAttribute } from './surfaces';
 
@@ -48,20 +49,23 @@ export function buildCoast(view: CityView): void {
   view.add(walls.build(), view.surface('concrete', 1, 3), { name: 'quay' });
 
   // The bridges over the canal and the bays: concrete slabs (the road's asphalt is drawn on the carriageway), each
-  // footway's parapet a balustrade on its collider (bridgeParapet), the lookout's rail the same. Two meshes, each drawn
-  // only where it is in view: the west's (the canal and Pelican Harbor) and the north shore's (the bays and the
-  // lookout). As one mesh their 21,000 triangles went with every view of the city, and in the city's 256 m cells the
-  // canal alone took four draws.
+  // footway's parapet a balustrade on its collider (bridgeParapet), the lookout's rail the same. One mesh to each bridge
+  // name in each 512 m cell, drawn only where it is in view. Split by x alone, the canal's and Pelican Harbor's against
+  // the rest, the two meshes spanned the whole city (the "north" one held Coral Bay on the south shore and the lookout,
+  // the "west" one the county's Southgate Bridge) and nearly every view drew both, 21,000 triangles.
   const groups = new Map<string, GeoBuilder>();
+  const decks = view.world.layout.decks.filter((d) => d.bridge);
   const group = (r: Rect) => {
-    const key = r.maxX <= CANAL_X1 ? 'west' : 'north';
+    // A parapet goes with the deck it lies along; the lookout's rail, on no deck, with its own cell.
+    const deck = decks.find((d) => r.minX < d.rect.maxX + 0.5 && r.maxX > d.rect.minX - 0.5 && r.minZ < d.rect.maxZ + 0.5 && r.maxZ > d.rect.minZ - 0.5);
+    const at = deck?.rect ?? r;
+    const key = `${deck?.name ?? 'lookout'}@${Math.floor((at.minX + at.maxX) / 2 / BRIDGE_CELL)},${Math.floor((at.minZ + at.maxZ) / 2 / BRIDGE_CELL)}`;
     let g = groups.get(key);
     if (!g) groups.set(key, (g = new GeoBuilder(true)));
     return g;
   };
   const concrete = { uv: { kind: 'world', scale: 3 }, bottom: true, color: [1, 1, 1] } as const;
-  for (const d of view.world.layout.decks) {
-    if (!d.bridge) continue;
+  for (const d of decks) {
     // The carriageway's top stays just under the asphalt; a footway's top is its paving.
     group(d.rect).box(d.rect.minX, d.y - 0.7, d.rect.minZ, d.rect.maxX, d.y > 0 ? d.y : d.y - 0.02, d.rect.maxZ, concrete);
   }
@@ -72,6 +76,23 @@ export function buildCoast(view: CityView): void {
   bridgeMat.vertexColors = true;
   const wetBridges = view.wet.patch(bridgeMat);
   for (const g of groups.values()) view.add(g.build(), wetBridges, { shadow: true, name: 'bridges', split: false });
+  // High tier: piers with cutwaters under each bridge and arches on its fascias (bridgePiers).
+  const piers = new Map<string, GeoBuilder>();
+  for (const bridge of bridgeChains(decks)) {
+    // The county's Southgate Bridge carries its deck on a steel arch, with no pier under its span.
+    if (STEEL_ARCH.includes(bridge.name)) continue;
+    const at = bridge.rect;
+    const key = `${bridge.name}@${Math.floor((at.minX + at.maxX) / 2 / BRIDGE_CELL)},${Math.floor((at.minZ + at.maxZ) / 2 / BRIDGE_CELL)}`;
+    let g = piers.get(key);
+    if (!g) piers.set(key, (g = new GeoBuilder(true)));
+    bridgePiers(g, at, bridge.y, (x, z) => view.world.baseGround(x, z), !NAVIGABLE.includes(bridge.name));
+  }
+  const pierMat = view.surface('concrete', 1, 3);
+  pierMat.vertexColors = true;
+  pierMat.visible = false;
+  view.highDetail.push(pierMat);
+  const wetPiers = view.wet.patch(pierMat);
+  for (const g of piers.values()) view.add(g.build(), wetPiers, { shadow: true, name: 'bridge-piers', split: false });
 
   // Piers.
   const deck = new GeoBuilder(false);
@@ -99,8 +120,105 @@ export function buildCoast(view: CityView): void {
   }
 }
 
-/** Cortez Canal's bridges and Pelican Harbor's lie west of this x (m); the bays' and the lookout's east of it. */
-const CANAL_X1 = -158;
+/** The size (m) of the cells a bridge's mesh is split into. */
+const BRIDGE_CELL = 512;
+
+/** A bridge: the decks of one name that touch each other, as one rect, and the highest of their tops. */
+export function bridgeChains(decks: ReadonlyArray<{ name: string; rect: Rect; y: number }>): Array<{ name: string; rect: Rect; y: number }> {
+  const chains: Array<{ name: string; rect: Rect; y: number }> = [];
+  for (const d of decks) {
+    const touching = chains.filter((c) => c.name === d.name && d.rect.minX <= c.rect.maxX + 0.5 && d.rect.maxX >= c.rect.minX - 0.5 && d.rect.minZ <= c.rect.maxZ + 0.5 && d.rect.maxZ >= c.rect.minZ - 0.5);
+    const merged = { name: d.name, rect: { ...d.rect }, y: d.y };
+    for (const c of touching) {
+      merged.rect = { minX: Math.min(merged.rect.minX, c.rect.minX), minZ: Math.min(merged.rect.minZ, c.rect.minZ), maxX: Math.max(merged.rect.maxX, c.rect.maxX), maxZ: Math.max(merged.rect.maxZ, c.rect.maxZ) };
+      merged.y = Math.max(merged.y, c.y);
+      chains.splice(chains.indexOf(c), 1);
+    }
+    chains.push(merged);
+  }
+  return chains;
+}
+
+/** The bridge that stands on a steel arch, and the bridges over a channel boats sail (the canal): a pier there would be a hazard with no collider. */
+export const STEEL_ARCH: readonly string[] = ['Southgate Bridge'];
+export const NAVIGABLE: readonly string[] = ['Cortez Canal'];
+/**
+ * A bridge's piers stand about this far apart (m), a cutwater's half-width at the fascia and its reach out (m: the piers
+ * have no colliders, so a boat's bow, which stops at the deck's edge, sinks no further than this into one), and its tip's half-width.
+ */
+export const PIERS = { span: 18, half: 1.1, reach: 0.3, tip: 0.12 } as const;
+const PIER_TINT: RGB = [0.86, 0.86, 0.84];
+const RING_TINT: RGB = [1, 1, 1];
+const OPENING_TINT: RGB = [0.3, 0.31, 0.33];
+
+/**
+ * A bridge's piers and arches, drawn only (boats cannot pass under a bridge, so nothing about its colliders changes):
+ * a pier under the deck at every PIERS.span m along its length, a wall as wide as the deck from the seabed to the slab,
+ * with a cutwater at each fascia (a prism of four sides pointed out over the water, PIERS.reach, rising from the seabed to a
+ * sloped cap against the parapet's plinth), and between the piers on both fascias a shallow arch: a light ring 5 cm
+ * proud of the face over a darker opening, rising from the slab's underside (0.7 m under `y`) at a pier to 0.55 m over the
+ * middle of the span. `rect` is the bridge's decks as one rect and `y` the top of its highest; where the ground is not
+ * under the sea at a pier's place (`ground`), or `piers` is false (a channel boats sail: arches only), the pier is left out. About 300 triangles a pier.
+ */
+export function bridgePiers(g: GeoBuilder, rect: Rect, y: number, ground: (x: number, z: number) => number, piers = true): void {
+  const alongX = rect.maxX - rect.minX >= rect.maxZ - rect.minZ;
+  const [s0, s1] = alongX ? [rect.minX, rect.maxX] : [rect.minZ, rect.maxZ];
+  const [c0, c1] = alongX ? [rect.minZ, rect.maxZ] : [rect.minX, rect.maxX];
+  const pt = (s: number, h: number, c: number): V => (alongX ? [s, h, c] : [c, h, s]);
+  /** A concrete quad: its uvs the world's, at the concrete's 3 m scale, in the plane it faces. */
+  const quad = (a: V, b: V, c: V, d: V, toward: V, color: RGB) => {
+    const flat = Math.abs(toward[1]) > Math.abs(toward[0]) && Math.abs(toward[1]) > Math.abs(toward[2]);
+    const uv = [a, b, c, d].flatMap((p) => (flat ? [p[0] / 3, p[2] / 3] : Math.abs(toward[0]) > Math.abs(toward[2]) ? [p[2] / 3, p[1] / 3] : [p[0] / 3, p[1] / 3]));
+    face(g, a, b, c, d, toward, color, uv);
+  };
+  const n = Math.max(2, Math.round((s1 - s0) / PIERS.span));
+  const stations: number[] = [s0];
+  for (let i = 1; i < n; i++) {
+    const s = s0 + ((s1 - s0) * i) / n;
+    if (piers && ground(...(alongX ? [s, (c0 + c1) / 2] : [(c0 + c1) / 2, s]) as [number, number]) < WATER_Y - 0.5) stations.push(s);
+  }
+  stations.push(s1);
+  const under = y - 0.7;
+  const top = y + 0.4;
+  for (let i = 1; i + 1 < stations.length; i++) {
+    const s = stations[i]!;
+    // The pier under the deck, from the seabed to the slab's underside.
+    const [a, e] = [s - PIERS.half, s + PIERS.half];
+    for (const [p, r, toward] of [[a, a, -1], [e, e, 1]] as const) quad(pt(p, SEABED_Y, c0), pt(r, SEABED_Y, c1), pt(r, under, c1), pt(p, under, c0), alongX ? [toward, 0, 0] : [0, 0, toward], PIER_TINT);
+    for (const [c, toward] of [[c0, -1], [c1, 1]] as const) quad(pt(a, SEABED_Y, c), pt(e, SEABED_Y, c), pt(e, under, c), pt(a, under, c), alongX ? [0, 0, toward] : [toward, 0, 0], PIER_TINT);
+    // The cutwaters.
+    for (const [c, toward] of [[c0, -1], [c1, 1]] as const) {
+      const tip = c + toward * PIERS.reach;
+      const lift = top - 0.45;
+      const [ta, te] = [s - PIERS.tip, s + PIERS.tip];
+      const out = (ds: number): V => (alongX ? [ds, 0, toward] : [toward, 0, ds]);
+      quad(pt(a, SEABED_Y, c), pt(ta, SEABED_Y, tip), pt(ta, lift, tip), pt(a, top, c), out(-1), PIER_TINT);
+      quad(pt(te, SEABED_Y, tip), pt(e, SEABED_Y, c), pt(e, top, c), pt(te, lift, tip), out(1), PIER_TINT);
+      quad(pt(ta, SEABED_Y, tip), pt(te, SEABED_Y, tip), pt(te, lift, tip), pt(ta, lift, tip), alongX ? [0, 0, toward] : [toward, 0, 0], PIER_TINT);
+      quad(pt(a, top, c), pt(e, top, c), pt(te, lift, tip), pt(ta, lift, tip), alongX ? [0, 1, toward * 0.6] : [toward * 0.6, 1, 0], PIER_TINT);
+    }
+  }
+  // The arches, on both fascias between the piers (and the abutments at the ends).
+  const arcs = 12;
+  for (let i = 0; i + 1 < stations.length; i++) {
+    const a = stations[i]! + (i > 0 ? PIERS.half : 0);
+    const e = stations[i + 1]! - (i + 2 < stations.length ? PIERS.half : 0);
+    if (e - a < 3) continue;
+    const rise = Math.min(0.55, (e - a) * 0.04);
+    const spring = under + 0.06;
+    const arc = (t: number) => spring + rise * (1 - (2 * t - 1) ** 2);
+    for (const [c, toward] of [[c0, -1], [c1, 1]] as const) {
+      const nrm: V = alongX ? [0, 0, toward] : [toward, 0, 0];
+      for (let j = 0; j < arcs; j++) {
+        const [ta, tb] = [j / arcs, (j + 1) / arcs];
+        const [sa, sb] = [a + (e - a) * ta, a + (e - a) * tb];
+        quad(pt(sa, under + 0.02, c + toward * 0.02), pt(sb, under + 0.02, c + toward * 0.02), pt(sb, arc(tb), c + toward * 0.02), pt(sa, arc(ta), c + toward * 0.02), nrm, OPENING_TINT);
+        quad(pt(sa, arc(ta), c + toward * 0.05), pt(sb, arc(tb), c + toward * 0.05), pt(sb, arc(tb) + 0.26, c + toward * 0.05), pt(sa, arc(ta) + 0.26, c + toward * 0.05), nrm, RING_TINT);
+        quad(pt(sa, arc(ta), c + toward * 0.05), pt(sb, arc(tb), c + toward * 0.05), pt(sb, arc(tb), c + toward * 0.02), pt(sa, arc(ta), c + toward * 0.02), [0, -1, 0], RING_TINT);
+      }
+    }
+  }
+}
 
 /** A balustrade's piers stand at most this far apart (m), and its parts' heights over its foot. */
 export const BALUSTRADE = { pierGap: 5, plinth: 0.6, coping: 0.7, pier: 1.2, rail: [0.84, 0.99] } as const;

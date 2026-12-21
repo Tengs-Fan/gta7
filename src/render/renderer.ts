@@ -45,6 +45,7 @@ import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
 import { fadeMaterial, freezeVehicleParts, VehicleView } from './vehicleView';
 import { assets } from './assets';
+import { installStylizedLighting } from './stylizedLighting';
 
 export type Quality = QualityTier;
 
@@ -275,6 +276,7 @@ export class GameRenderer {
   constructor(canvas: HTMLCanvasElement, private readonly world: StaticWorld, settings: RenderSettings) {
     const gpu = settings.gpu ?? probeGpu();
     this.software = gpuClass(gpu.renderer) === 'software';
+    if (!this.software) installStylizedLighting();
     this.softwareMaterials = this.software ? new SoftwareMaterials() : null;
     this.hdr = gpu.halfFloat && !this.software;
     this.lightSprites = new LightSprites(this.software);
@@ -316,7 +318,7 @@ export class GameRenderer {
     this.pool.bindGround(world);
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.city = new CityView(world, chunk, this.software);
-    this.props = new PropsView(world, chunk);
+    this.props = new PropsView(world, chunk, this.city.planters);
     this.streetLighting = new StreetLighting(world);
     this.sites = new SiteView(world);
     this.turbines = new TurbineView(world);
@@ -617,7 +619,10 @@ export class GameRenderer {
       if (!this.bloom) {
         const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
         // Threshold sits above sun-lit albedo so only emissive lights, the sun and explosions bloom.
-        this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.6, 0.5, BLOOM_THRESHOLD);
+        // Give the wet night scene a visible light transport layer. The old 0.6 strength left bright windows and
+        // lamp cores looking like flat decals at the game's native exposure. Keep the threshold and cap unchanged so
+        // the pass still selects emissive sources, then let the halo carry their colour into the rain and wet asphalt.
+        this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.82, 0.62, BLOOM_THRESHOLD);
         capBloom(this.bloom);
       }
     } else {
@@ -1210,7 +1215,7 @@ export class GameRenderer {
     const night = this.env.night;
     this.lightSprites.haze.update(night, rain, this.bufferSize.y / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));
     this.streetLighting.update(cam.position, night, dt);
-    this.city.update(night, hours, this.time);
+    this.city.update(night, hours, this.time, rain);
     // Off the city's land (Las Lomas County and the links to it), a prop, an activity site's sign or an interaction
     // marker past the fog's far end and the county's margin is fully fogged: it is not drawn, as the county's own cells
     // are not (the software tier culls props nearer, below). On the land only the county's own props are culled so; the
@@ -1218,7 +1223,7 @@ export class GameRenderer {
     // at night.
     const reach = this.env.fog.far + COUNTRY_FOG_MARGIN;
     const cityReach = cam.position.x < this.world.bounds.landMinX ? reach : Infinity;
-    if (!this.software) this.props.cull(cam.position.x, cam.position.z, cityReach, reach);
+    if (!this.software) this.props.cull(cam.position.x, cam.position.z, cityReach, reach, this.cameraCtl.baseFov / cam.fov);
     this.sites.cull(cam.position.x, cam.position.z, cityReach);
     // Signals run on the sim clock, the one drivers and pedestrians obey.
     this.props.update(this.time, night, sim ? sim.time : this.time);
@@ -1245,12 +1250,12 @@ export class GameRenderer {
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId);
       // A cow's marker only takes the E beside her: it has no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
-      this.markers.syncMarkers(sim.interactions.markers.filter((m) => m.kind !== 'cow' && !(busy && m.kind === 'mission')), this.time, cam.position, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined);
+      this.markers.syncMarkers(sim.interactions.markers.filter((m) => m.kind !== 'cow' && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
       const objectives = [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives()];
       // One out on the sea (a regatta gate) stands on its surface, not the seabed.
       this.markers.syncObjectives(objectives, (x, z) => Math.max(WATER_Y + seaHeightAt(this.env.sea, x, z), sim.world.groundHeight(x, z)), this.time);
       this.regatta.sync(sim, this.time);
-      this.markers.syncPickups(sim.pickups, this.time, cam.position.x, cam.position.z);
+      this.markers.syncPickups(sim.pickups, this.time, cam.position.x, cam.position.z, cam, this.me(sim).pos());
       this.markers.syncHelis(sim.helis, night, (x, z) => sim.world.groundHeight(x, z));
       // Paused (dt 0), nothing new is emitted.
       if (dt > 0) for (const h of sim.helis) if (h.crashing && !h.removed) this.effects.heliCrash(h.pos.x, h.pos.y, h.pos.z, dt);
@@ -1264,7 +1269,9 @@ export class GameRenderer {
     if (this.software) {
       // Culling ends at the fog horizon, where geometry has already faded into the sky.
       this.city.cull(cam, 230);
-      this.props.cull(cam.position.x, cam.position.z, 110, 110);
+      this.props.cull(cam.position.x, cam.position.z, 110, 110, this.cameraCtl.baseFov / cam.fov);
+      this.softwareMaterials?.clouds(weather?.cloud ?? 0, this.time, weather?.wind ?? NO_WIND);
+      this.softwareMaterials?.grade(gradeAt(hours, weather, this.gradeNow));
       this.softwareMaterials?.lighting(this.env.sun, this.env.hemi, this.env.envFill, cam);
       this.softwareMaterials?.sync();
     }
@@ -1281,6 +1288,23 @@ export class GameRenderer {
       // The rush of speed in the player's car (not on Low, whose finish pass stays one tap, nor with camera shake off).
       const rush = car && this.quality !== 'low' && this.cameraCtl.mode === 'play' && this.cameraCtl.shakeEnabled ? rushAt(car.speed) : 0;
       this.finish.rush = dt > 0 ? damp(this.finish.rush, rush, 4, dt) : this.finish.rush;
+      // The final lens pass is strongest where the image has the most motion or moisture. It stays
+      // deliberately restrained at rest, so the colour separation reads as glass rather than an effect.
+      const rain = weather?.rain ?? 0;
+      const storm = weather?.storm ?? 0;
+      const lens = (this.quality === 'high' ? 0.45 : this.quality === 'medium' ? 0.28 : 0.16) + rush * 0.55 + rain * 0.12;
+      const grain = (this.quality === 'high' ? 0.018 : this.quality === 'medium' ? 0.012 : 0.008) + storm * 0.008;
+      const sharpen = this.quality === 'high' ? 0.2 : this.quality === 'medium' ? 0.14 : 0.1;
+      this.finish.setLens(lens, grain, sharpen, this.time);
+      this.finish.setRain(rain);
+      // The refreshed art direction uses a visible silhouette language. Keep it strongest on
+      // High where the source image has enough pixels, while retaining a cheaper version below.
+      // Geometry and materials now carry the art direction. Keep the final pass as a restrained
+      // silhouette aid instead of flattening every surface into the old heavy-ink poster look.
+      // Let the rebuilt materials carry the silhouette. The old heavy ink and poster quantisation made every new
+      // facade read like the previous art direction, especially in the bright downtown view.
+      this.finish.setOutline(this.quality === 'high' ? 0.035 : this.quality === 'medium' ? 0.028 : 0.02);
+      this.finish.setPalette(0.0);
     }
     this.contactShadows?.track(dt);
     // The batches draw the vehicles' part meshes: no pass need walk them or update their matrices.

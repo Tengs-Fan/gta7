@@ -5,13 +5,13 @@
 
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { LAMP_HEAD, PropsView } from '../../src/render/props';
+import { CROWNS_BELOW_HIGH, LAMP_HEAD, PropsView } from '../../src/render/props';
 import { GameRenderer } from '../../src/render/renderer';
 import { LEG_VERTICES } from '../../src/render/setPieceModels';
 import { VEHICLE_SPECS } from '../../src/sim/specs';
 import { WATER_Y } from '../../src/world/constants';
 import type { Prop } from '../../src/world/layout';
-import { world } from './helpers';
+import { makeSim, world } from './helpers';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -269,5 +269,51 @@ describe('the Ferris wheel as drawn', () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+});
+
+describe('the renderer drives the props view\'s distance level', () => {
+  const W = world();
+  const tree = W.layout.props.findIndex((p) => p.kind === 'tree');
+
+  it('every tier but High, and the software tier, draws every trunk with its far model and every crown with its near one (setDetail)', () => {
+    for (const [gpu, tiers] of [[{ renderer: '', halfFloat: true }, ['high', 'medium', 'low', 'high']], [{ renderer: 'Google SwiftShader', halfFloat: true }, ['low']]] as const) {
+      const r = new GameRenderer(document.createElement('canvas') as unknown as HTMLCanvasElement, W, { quality: 'high', fov: 68, gpu });
+      for (const tier of tiers) {
+        r.setQuality(tier);
+        const full = !r.software && tier === 'high';
+        for (const d of [0, 5000]) {
+          r.props.cull(W.layout.props[tree]!.x + d, W.layout.props[tree]!.z, Infinity, Infinity);
+          expect(r.props.drawnFar(tree, 'far'), `${gpu.renderer || 'GPU'} ${tier} trunk at ${d} m`).toBe(!full || d > 0);
+          expect(r.props.drawnFar(tree, CROWNS_BELOW_HIGH), `${gpu.renderer || 'GPU'} ${tier} crown at ${d} m`).toBe(full ? d > 0 : CROWNS_BELOW_HIGH === 'far');
+        }
+      }
+      r.dispose();
+    }
+  });
+
+  it('each frame passes the camera\'s zoom, its base field of view over its own, to the cull', () => {
+    for (const software of [false, true]) {
+      const r = new GameRenderer(document.createElement('canvas') as unknown as HTMLCanvasElement, W, { quality: 'high', fov: 68, gpu: { renderer: software ? 'Google SwiftShader' : '', halfFloat: true } });
+      const sim = makeSim({ world: W });
+      r.attach(sim);
+      r.cameraCtl.mode = 'play';
+      r.cameraCtl.reset(sim);
+      // A base field of view twice the camera's own, as a scope narrows it, is a zoom of 2.
+      r.setFov(r.cameraCtl.camera.fov * 2);
+      const seen: Array<[number, number]> = [];
+      const cull = r.props.cull.bind(r.props);
+      vi.spyOn(r.props, 'cull').mockImplementation((...a) => {
+        seen.push([a[4] ?? 1, r.cameraCtl.baseFov / r.cameraCtl.camera.fov]);
+        cull(...a);
+      });
+      r.render(0, false);
+      expect(seen.length, `software ${software}`).toBeGreaterThan(0);
+      for (const [passed, zoom] of seen) {
+        expect(passed, `software ${software}`).toBeCloseTo(zoom, 6);
+        expect(passed, `software ${software}`).toBeGreaterThan(1.5);
+      }
+      r.dispose();
+    }
   });
 });
