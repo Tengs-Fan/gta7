@@ -39,27 +39,9 @@ const DOOR_HAZARD = 4;
 export const FLASH_HZ = 1.5;
 const FLASH_DUTY = 0.55;
 
-/** What the planned route of a driver AI looks like from here: its path's pieces and how far along the first it is. */
-interface PlannedPath {
-  readonly segs: ReadonlyArray<{ readonly length: number; readonly turn: { readonly kind: 'straight' | 'left' | 'right' } | null }>;
-  readonly s: number;
-}
-
-/**
- * The turn a driver AI will take next, -1 left, 1 right or 0 (none within reach, or straight on). It reads the AI's
- * path (DriverAI.segs and .s, which it keeps to itself: read here, never changed).
- */
+/** The turn a driver AI signals: -1 left, 1 right or 0 (no AI, none within reach, or straight on). */
 export function plannedTurn(v: Vehicle): -1 | 0 | 1 {
-  const plan = v.ai as unknown as PlannedPath | null;
-  if (!plan || !Array.isArray(plan.segs)) return 0;
-  const reach = Math.max(SIGNAL_AHEAD, Math.abs(v.forwardSpeed) * SIGNAL_SECONDS);
-  let d = -plan.s;
-  for (const seg of plan.segs) {
-    if (d > reach) break;
-    if (seg.turn) return seg.turn.kind === 'left' ? -1 : seg.turn.kind === 'right' ? 1 : 0;
-    d += seg.length;
-  }
-  return 0;
+  return v.ai?.plannedTurn(Math.max(SIGNAL_AHEAD, Math.abs(v.forwardSpeed) * SIGNAL_SECONDS)) ?? 0;
 }
 
 /** One vehicle's signals: its memory of the frames before (what it steered, held and who was aboard). */

@@ -566,6 +566,17 @@ export class DriverAI {
     return left + field.endLen[lane.id]!;
   }
 
+  /** The turn the planned path takes next, if it starts within `reach` m ahead: -1 left, 1 right, 0 none or straight on. */
+  plannedTurn(reach: number): -1 | 0 | 1 {
+    let d = -this.s;
+    for (const seg of this.segs) {
+      if (d > reach) break;
+      if (seg.turn) return seg.turn.kind === 'left' ? -1 : seg.turn.kind === 'right' ? 1 : 0;
+      d += seg.length;
+    }
+    return 0;
+  }
+
   /** Snap onto the nearest lane in the vehicle's travel direction. */
   resetPath(): void {
     this.repath = false;
