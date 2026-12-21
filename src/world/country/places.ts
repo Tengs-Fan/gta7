@@ -322,12 +322,6 @@ function buildDryCreek(layout: CityLayout, rng: Rng, places: CountyPlaces): void
   // Street lamps along the north kerb, their heads over the main street, clear of the crossroads' corners.
   for (const x of [-922, -894, -866, -814, -786, -758]) addProp(layout, 'lamp', x, -277, 0, 1, ground(x, -277));
 
-  // A small windbreak at the town's outer edge gives Dry Creek a lived-in silhouette and frames the road
-  // without narrowing the street or blocking the storefronts.
-  for (const [x, z, scale] of [[-920, -238, 1.18], [-760, -238, 1.08], [-920, -321, 1.26], [-760, -321, 1.12]] as const) {
-    addProp(layout, 'tree', x, z, 0.25 * (x + z), scale, ground(x, z));
-  }
-
   // Benches against the store fronts, clear of the walking lines.
   for (const s of town.stores) {
     if (s.kind === 'gas') continue;
