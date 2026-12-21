@@ -37,11 +37,11 @@ interface Key {
 }
 
 /**
- * Night black level (Grade.lift) at full night: black comes out at sRGB 7 to 9. The night is made readable by what lights
+ * Night black level (Grade.lift) at full night: black comes out at sRGB 9 to 12. The night is made readable by what lights
  * it (the lamps, the hemisphere's fill, which keeps each surface's colour), not by this grey floor: at 0.025 black was
  * 24, 25, 28, and over the county and in a storm the whole frame was one grey veil with the player lost in it.
  */
-export const NIGHT_LIFT = 0.01;
+export const NIGHT_LIFT = 0.012;
 
 // Night keeps cool shadow structure while letting sodium lamps and taillights stay warm.
 const NIGHT = { sat: 0.92, contrast: 1.06, tint: [0.95, 0.99, 1.06], vignette: 0.26, splitTone: 0.12, lift: NIGHT_LIFT } as const;

@@ -843,7 +843,7 @@ export class PropsView {
    */
   constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE, planters: readonly PlanterSpot[] = []) {
     this.group.name = 'props';
-    this.poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(lampPoolDecal), color: LAMP_LIGHT.color, vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(lampPoolDecal), color: LAMP_LIGHT.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     clipToRect(this.poolMat);
     const byKind = new Map<PropKind, number[]>();
     world.layout.props.forEach((p, i) => {

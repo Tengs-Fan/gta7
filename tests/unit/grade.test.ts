@@ -62,8 +62,8 @@ describe('gradeAt', () => {
     }
   });
 
-  it('keeps blacks at night: the grey floor stays under sRGB 10, and rain does not raise it', () => {
-    // A floor of 0.012 is sRGB 10 after ACES; at 0.025 (25) the county and a storm were one grey veil.
+  it('keeps blacks at night: the grey floor stays under sRGB 13, and rain does not raise it', () => {
+    // A floor of 0.012 is sRGB 9, 10, 12 after ACES; at 0.025 (25) the county and a storm were one grey veil.
     for (const h of [22, 0, 2]) {
       expect(gradeAt(h).lift, `${h} h`).toBeGreaterThan(0);
       expect(gradeAt(h).lift, `${h} h`).toBeLessThanOrEqual(0.012);
