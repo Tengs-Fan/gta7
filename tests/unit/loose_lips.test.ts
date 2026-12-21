@@ -22,4 +22,9 @@ describe('Loose Lips', () => {
     // Over 72 seeds a car: 65, 58 and 58.
     expect(passed).toBeGreaterThanOrEqual(18);
   }, 240_000);
+
+  it('starts when the car kept in reserve for Benny is gone from traffic by the time it is needed', () => {
+    // Seed 100: every car found starts too near the station, and the farthest is recycled during the search.
+    expect(() => looseRun(100, 'sedan', 60)).not.toThrow();
+  }, 60_000);
 });

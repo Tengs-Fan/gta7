@@ -93,6 +93,8 @@ const looseLips: MissionDef = {
     let spare: Vehicle | null = null;
     for (let tries = 0; tries < 12 && !target; tries++) {
       const v = sim.traffic.trySpawnTraffic(90, 170, 'sedan');
+      // The one kept is traffic like any other while the search waits: recycled, or its driver gone, it is no use.
+      if (spare && (spare.removed || !spare.driver)) spare = null;
       if (!v) {
         yield* m.wait(0.4);
       } else if (byRoad(v) >= BENNY_START) {
@@ -105,6 +107,7 @@ const looseLips: MissionDef = {
         sim.removeVehicle(v);
       }
     }
+    if (spare && (spare.removed || !spare.driver)) spare = null;
     if (target && spare) sim.removeVehicle(spare);
     // Fallback: any clear lane point in range, even if the player can see it.
     target = target ?? spare ?? sim.traffic.spawnTrafficAnywhere(60, 260, 'sedan');
