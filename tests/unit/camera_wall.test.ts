@@ -473,6 +473,41 @@ describe('his back flat to a wall or in a corner with nothing in hand, at 30, 60
     }
   });
 
+  it('tilting up and down at the wall, and dying there, it moves without a jump at any rate', () => {
+    const W = world();
+    const f = openFaces(W)[3]!;
+    for (const hz of [30, 60, 144, 240]) {
+      for (const dies of [false, true]) {
+        const r = standAt(W, f.x + f.ox * 0.4, f.z + f.oz * 0.4, Math.atan2(f.ox, f.oz));
+        r.sim.player.inventory.current = 'fists';
+        const dt = 1 / hz;
+        for (let t = 0; t < 1; t += dt) frame(r, {}, false, dt);
+        if (dies) r.sim.combat.damageCharacter(r.sim.player, 1000, null, 'fall', 0, 0, 0);
+        const cam = r.cam.camera;
+        let prev = cam.position.clone();
+        let pitch = viewPitch(r.cam);
+        let fov = cam.fov;
+        let most = 0;
+        let turn = 0;
+        let lens = 0;
+        for (let t = 0; t < 3.5; t += dt) {
+          if (!dies) r.cam.look(0, ((t < 1 || (t >= 2.5 && t < 3) ? 1.4 : t < 2.5 ? -1.4 : 0) * dt) / 0.0024);
+          frame(r, {}, false, dt);
+          most = Math.max(most, (cam.position.distanceTo(prev) * hz) / 60);
+          turn = Math.max(turn, (Math.abs(viewPitch(r.cam) - pitch) * hz) / 60);
+          lens = Math.max(lens, (Math.abs(cam.fov - fov) * hz) / 60);
+          prev = cam.position.clone();
+          pitch = viewPitch(r.cam);
+          fov = cam.fov;
+        }
+        const label = `${hz} Hz, ${dies ? 'dying' : 'tilting'}`;
+        expect(most, label).toBeLessThan(0.2);
+        expect(turn, label).toBeLessThan(0.08);
+        expect(lens, label).toBeLessThan(3);
+      }
+    }
+  });
+
   it('looking up to 0.7 rad above level with his back to the wall, he never dissolves', () => {
     const W = world();
     const f = openFaces(W)[0]!;

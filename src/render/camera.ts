@@ -633,6 +633,9 @@ export class CameraController {
   private perchVel = 0;
   /** How far the perch moved the camera over the ground from its boom (m), for rayFor. */
   private readonly perchShift = { x: 0, z: 0 };
+  /** Where the camera stood and looked on the perch as he died, for the death camera to glide from. */
+  private readonly perchHeld = new THREE.Vector3();
+  private readonly perchHeldDir = new THREE.Vector3();
   private floorY = -Infinity;
   private floorVel = 0;
   /** The sea whose drawn waves the camera stays above and follows a swimmer or a boat on (bindSea). */
@@ -942,6 +945,10 @@ export class CameraController {
     let lookOver = false;
     this.rumbleAmt = 0;
     if (me.down && me.deathKind === 'wasted') {
+      if (this.deathT === 0 && this.perch > 0) {
+        this.perchHeld.copy(cam.position);
+        cam.getWorldDirection(this.perchHeldDir);
+      }
       this.deathT += dt;
       const tx = p.pos.x;
       const tz = p.pos.z;
@@ -1197,6 +1204,7 @@ export class CameraController {
     this.floorY = floor;
     let perched = 0;
     if (onFoot && !lookOver) perched = this.perchOverShortBoom(sim, reach, aiming, fresh, dt);
+    else if (!v && this.perch > 0) perched = this.leavePerch(dt);
     else this.perch = this.perchVel = 0;
     if (perched > 0) {
       cam.near = NEAR + (PERCH_NEAR_PLANE - NEAR) * perched;
@@ -1284,6 +1292,19 @@ export class CameraController {
     this.dir.set(Math.sin(this.yaw) * cv, Math.sin(view), Math.cos(this.yaw) * cv);
     this.footTilt = view - this.pitch;
     return k;
+  }
+
+  /**
+   * He died on the perch: the death camera, against the wall he had his back to, stands a metre under it, looks 30
+   * degrees flatter and has a 22 degrees narrower lens, so it glides there rather than cutting.
+   */
+  private leavePerch(dt: number): number {
+    spring(this.perch, this.perchVel, 0, PERCH_EASE, dt, this.eased);
+    this.perch = this.eased.x > 1e-4 ? this.eased.x : 0;
+    this.perchVel = this.perch > 0 ? this.eased.v : 0;
+    this.desired.lerp(this.perchHeld, this.perch);
+    this.dir.lerp(this.perchHeldDir, this.perch).normalize();
+    return this.perch;
   }
 
   /**
