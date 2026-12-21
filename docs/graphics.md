@@ -229,7 +229,7 @@ The baked environment map (the image-based light) blends a reduced, sun-clamped 
 
 At night the sky takes a warm city glow over the horizon (`cityGlow(hours)`, keyed on the clock, 0 by day, with no step larger than 0.5 % of its maximum per 0.01 h), and the cloud deck catches it from below.
 Off the city's land the glow gathers over the city: `uCityAway` rises from 0 on the land (its beach and its headlands, Azura Point and Smuggler's Key, included; not the causeway) to 1 at 600 m out, narrowing the glow to the cube of the cosine of the angle away from the city's centre (`uCityGlowDir`), brightening the stars up to 2.5 times and taking 70% of the night glow out of the fog; at 0 every factor is exactly 1, so the city's frames are unchanged.
-The finish pass lifts the night black level (`Grade.lift`, `NIGHT_LIFT`) with a cool grey floor that fades out above a few times its size, so dark asphalt reads as a surface while lit facades and the sky keep their brightness, and the hemisphere fill keeps a stronger night floor (`NIGHT_FILL` 0.45).
+The finish pass lifts the night black level (`Grade.lift`, `NIGHT_LIFT`) with a cool grey floor that fades out above a few times its size, so dark asphalt reads as a surface while lit facades and the sky keep their brightness, and the hemisphere fill keeps a stronger night floor (`NIGHT_FILL` 0.55).
 The golden hour's key light leans golden and the grade towards yellow instead of magenta; noon stays neutral.
 
 Street lamps get a wide haze around their heads at night (`LampHaze` in `src/render/lightSprites.ts`), 1.4 times larger and 1.6 times brighter in rain, sharing the lamp halos' positions and on/off attribute (a knocked-down lamp has neither); it is depth-tested, one draw call, and compiled by the warm-up. Wet-road streaks take the colour of their light: lamps stay warm white, tail lamps red, and the lit bulb of every standing traffic signal near the camera (`StreetLighting.offerSignalStreaks`) adds a red, amber or green streak.
@@ -251,19 +251,36 @@ Garage interiors and the foot of walls are patched once into three's lighting ch
 
 ### Sky
 
-The sky dome (`src/render/sky.ts`, drawn by `Environment` after the opaque scene at the far plane) is one full-screen pass with its clouds, sun, moon and stars in it; it reads one generated noise tile (`src/render/skyNoise.ts`: 256 x 256 RGBA, each channel a whole fractal, built from hashes of the lattice once per page) and that tile's slopes.
-The cumulus stand in a slab over a flat base (1500 m in fair weather, up to 900 m tall).
-Where the view ray meets the base the field is read at full detail and a cloud there is its flat base, lit by what passes through the cloud above it, so thick middles are dark and thin rims light.
-Elsewhere the ray climbs through the slab in a few samples of the field blurred to features twice a step wide (`SKY_STEPS`: 8 on High, 4 on Medium, the base alone on Low), and a column whose dome stands above the ray is a cloud's side, its normal from the blurred field's slope (`skySlopeTexture`), lit by its facing and shaded where the columns towards the light stand above it (two taps on High, one on Medium).
-Neighbouring clouds grow to different heights (the broad noise read with the field sets each one's), so a field of them is not one level.
-A deck (overcast, rain, a storm) is drawn by its base alone, its few gaps opening on the sky rather than on walls.
-Small billows fray every edge, thin edges towards the sun glow, and a low sun lights the undersides in its own colour, pink and red once it has set (`AFTERGLOW`), rosier at dawn.
-High cirrus fibres drift above them, faster and 0.45 rad off the wind; they come and go over a day or so and hide above any deck.
-The weather's fields shape the slab (`cloudDeck`): cloud adds cover (`cloudThreshold`, read off the tile's own histogram, so the cover asked is the cover drawn), lowers the base and flattens the columns into a deck with lighter and darker patches; rain lowers and darkens it further, with ragged scud racing under it and grey shafts hanging to the horizon; a storm's deck ends 10 to 20 km out, so its dark cells tower on the horizon under the deck's edge.
-Every change follows the weather's own ramp, so the sky changes over the time the weather does.
-At night the moon lights the clouds faintly and the city's sodium light their undersides over it.
+The sky dome (`src/render/sky.ts`, drawn by `Environment` after the opaque scene at the far plane) is one full-screen pass with its sky, sun, moon, stars, cirrus, scud and lightning in it.
+Its clouds come out of a map (`src/render/cloudMap.ts`): a panorama of the whole sky seen from the camera, marched through a volume of cloud and laid over the dome at two texture reads a pixel.
+A cloud needs a hundred reads or more to look like one, which no tier can pay at every pixel of every frame, but clouds change slowly, so the map pays them a tile a frame over 128 frames.
+It stores light, not colour (red how much of the sun reaches the cloud there, green of the sky, blue of the ground, alpha how much cloud there is), and the dome colours it every frame, so a sunset does not wait for the next map.
+Two finished maps are shown at once, the newer fading in while a third is drawn; each is read where its clouds have got to since (`uCloudOffA`, `uCloudOffB`), so neither the camera's travel, the drift nor the change of map moves a cloud against the world.
+A jump between two frames (a clock set, a weather imposed at once, a trip across the county), a change of tier and a restored context draw a whole map in one frame.
 
-All of it moves with the game's clock (`skyHours(day, hours)`), never with a client's frame time: the layers drift with the weather's wind at a fixed speed in game time (12 m/s at the default clock for the cumulus), their offsets wrapped to one tile in double precision on the CPU (`layerOffset`), and the field turns with the wind's heading, so every client sharing the clock and the weather draws the same clouds, stars and moon.
+The clouds' plan is one read of a generated noise tile (`src/render/skyNoise.ts`, 256 x 256 RGBA, 9.5 km across), swayed by its broad channel read turned and on a 31 km tile (`FIELD_SWAY`), so that the same field does not come round again within sight; the round heads and the crumble on them are two reads of a 64-texel cube of billows (`billowCube`).
+Both are built from hashes once per page, in about 0.4 s together.
+The cumulus stand on a flat base at 1400 m, up to 1100 m tall; every sample inside one looks towards the light through the cloud in between, so heads shade the bodies behind them and undersides are dark.
+The clouds' sun stands up to five degrees lower than the street's when it is low, because from their height it is over the edge of a round earth: it lights them from beneath at sunset and for a while after it, red and then pink (`AFTERGLOW`), rosier at dawn.
+The weather's fields shape the slab (`cloudDeck`): cloud adds cover (`cloudThreshold`, read off the noise's own histograms, so the cover asked is the cover drawn), lowers the base and closes the clouds into a deck lit through where it is thin and dark where it hangs heavy; rain lowers it further, with ragged scud racing under it and grey shafts hanging to the horizon; a storm's is the lowest and darkest.
+At night the moon lights the clouds a deep blue, and the city's light their undersides over it.
+Every change follows the weather's own ramp.
+
+| | High | Medium | Low |
+| --- | --- | --- | --- |
+| Map (`CLOUD_MAP`) | 4096 x 768 | 2048 x 512 | 1536 x 384 |
+| Texels drawn a frame | 24576 | 8192 | 4608 |
+| Reads a texel, fair weather / storm (mean) | 116 / 199 | 83 / 164 | 63 / 136 |
+| Reads a frame for the map, fair weather / storm | 2.9 / 4.9 million | 0.7 / 1.3 million | 0.3 / 0.6 million |
+| Reads a sky pixel in the dome, at most | 6, and 2 for the hills | 6 and 2 | 5 and 2 |
+
+The software tier has no maps: its dome draws the clouds' plan alone, flat, in one read.
+
+A strike (`Environment.strike`, from the sim's `lightning` event) draws three channels from the clouds' base to the ground (`boltChannels`): the first where the event is, so the thunder comes from it, and two about a third of the way round the sky to each side, so that most views of a street have one in them.
+Each is kinked in three sizes with three forks that die out, a pixel and a half wide or more, and glows with the flash and 0.2 s beyond its dips; the clouds light up from inside, most round the strike.
+With Lightning flashes off none of it shows.
+
+All of it moves with the game's clock (`skyHours(day, hours)`), never with a client's frame time: the layers drift on a heading of their own (`CLOUD_HEADING`; the street's wind swings too fast for clouds ten kilometres off to follow it) at a fixed speed in game time (12 m/s at the default clock for the cumulus), their offsets wrapped to one tile in double precision on the CPU (`layerOffset`), so every client sharing the clock and the weather draws the same clouds, stars and moon.
 The stars turn about the pole once a sidereal day and twinkle in game time; they are points of a few pixels at most, of different brightness and colour from blue-white to orange, denser along a faint band with a glow of its own, fading towards the horizon, hidden by cloud and drowned where the sky is bright (the city's glow, the moon's halo).
 The moon's phase runs a 29.5-day cycle from a waxing gibbous on the first night (`moonPhaseAngle`), its lit limb towards the sun, never thinner than a crescent (the night's moonlight does not wane with it); thin cloud round it shows a faint 22-degree ring.
 The darkest night sky is a deep blue floor (`NIGHT_FLOOR`), never black.
@@ -273,9 +290,6 @@ High in the sky its centre (4.2 times its colour) passes the bloom's threshold a
 At dusk and dawn the horizon warms towards the sun and cools away from it, the sky over it turns deep blue within some ten degrees of the horizon, and after sunset the earth's shadow rises in the east as a blue-grey band with the pink of the sunlit air above it.
 The gradient meets the fog's colour at the horizon (`uFog` is `scene.fog.color` itself), so the distant city, the hills and the sea fade into the sky's own haze at every hour; the night's and the city's glows and the sun's are light added over it, as before.
 By day the dome's gradient is `main`'s (`pow(h, 0.55)` from the palette's horizon to its top), which the sea's reflection regrades to.
-
-Texture reads per sky pixel at worst, against `main`'s 14 on High, 11 on Medium and 4 on Low (plus 8 for the far hills on every tier): High 16, Medium 11, Low 4, plus 2 for the hills (`SKY_STEPS` in `environment.ts` counts them).
-The cirrus and the scud never show together, so no pixel reads both.
 
 ## Props, foliage and dressing
 
@@ -318,7 +332,7 @@ Budget on hardware GPUs: 514 prop meshes (387 at d98da7b; 660 on the merged head
 
 `src/sim/weather.ts` (no three.js or DOM) schedules the weather per world seed: eight three-hour slots a day, each kind picked by a stateless hash of (seed, day, slot) with weights clear 45, cloudy 25, overcast 12, rain 12, storm 6. A storm only comes out of rain or overcast, rain clears through cloud, and day 1 is always clear. Changes ramp over 45 game minutes from the slot's start; ground wetness looks back over the earlier rain and dries over about 1.5 game hours. The schedule never touches `sim.rng`, and a save restores it from the saved day and hour (no save change). `SimOptions.weather` defaults to `'clear'`, so headless sims stay clear; gameplay sims use the Weather setting. Overrides (RAINDANCE, debug hooks) ramp over 20 real seconds by default (6 for the cheat) and are not saved. In storms one strike may fall per quarter game minute (a `lightning` sim event `{ x, z, dist }`, 300–1500 m from the player), deterministic for the seed and time.
 
-`Environment.update` takes the weather on every tier: cloud adds up to 0.6 cover and turns the cloud deck and sky grey (rain and storms darken them; at night the deck takes the city's glow from below), the sun and moon lose up to 80 % of their light, shadows soften to 0.4 intensity, the hemisphere fill rises slightly and greys, fog closes in to 45 % of its clear distance in a storm, and exposure rises up to 10 % under cloud. The env map re-bakes through the existing colour trigger. Lightning adds a two-stroke flash (gone within 0.5 s) to the sky's `uFlash` and the hemisphere light; with Lightning flashes off nothing drawn changes. Hooks: `setWeather(kind | fields, { instant })`, `weather()`, `clearWeather()`, `lightning(x?, z?)`, `forceWeather(mode | null)` (the e2e helpers force clear). On the M4 Pro at 1920x1080 High the perf playtest stayed at 60/60/58/60 fps, and storm at night, in a car, and rain at noon at 60 fps (frames 5.6–6.7 ms).
+`Environment.update` takes the weather on every tier: cloud adds up to 0.68 cover and turns the cloud deck and sky grey (rain and storms darken them; at night the deck takes the city's glow from below), the sun and moon lose up to 80 % of their light, shadows soften to 0.4 intensity, the hemisphere fill rises slightly and greys, fog closes in to 45 % of its clear distance in a storm, and exposure rises up to 10 % under cloud. The env map re-bakes through the existing colour trigger. Lightning adds a two-stroke flash (gone within 0.5 s) to the sky's `uFlash` and the hemisphere light, and bolts from the clouds to the ground at the strike (see Sky); with Lightning flashes off nothing drawn changes. Hooks: `setWeather(kind | fields, { instant })`, `weather()`, `clearWeather()`, `lightning(x?, z?)`, `forceWeather(mode | null)` (the e2e helpers force clear). On the M4 Pro at 1920x1080 High the perf playtest stayed at 60/60/58/60 fps, and storm at night, in a car, and rain at noon at 60 fps (frames 5.6–6.7 ms).
 
 ### Rain
 

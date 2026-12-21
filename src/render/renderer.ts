@@ -563,7 +563,7 @@ export class GameRenderer {
     const t = QUALITY[this.software ? 'low' : q];
     this.renderer.shadowMap.enabled = t.shadows;
     this.env.setShadows(t.shadows);
-    // The sky's cloud octaves and light tap follow the tier (compiled by the warm-up below).
+    // The size and samples of the sky's cloud maps follow the tier.
     this.env.setQuality(q);
     const shadow = this.env.sun.shadow;
     if (!t.shadows || shadow.mapSize.x !== t.shadowSize) {

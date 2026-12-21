@@ -17,6 +17,5 @@ export {
   CLOUD_NOISE_SCALE,
   cloudNoiseData,
   cloudNoiseTexture,
-  cloudFbm,
   barkTextures,
 } from './textures/misc';

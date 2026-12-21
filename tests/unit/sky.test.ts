@@ -359,13 +359,13 @@ describe('the clouds\' maps', () => {
     expect(c.redraws).toBe(6);
   });
 
-  it('does not redraw the whole sky for a weather coming on in forty seconds, or for the sun handing over to the moon', () => {
+  it('does not redraw the whole sky for a weather coming on in six seconds, or for the sun handing over to the moon', () => {
     const r = rig();
     const c = r.env.clouds!;
     r.at(14);
-    for (let i = 0; i <= 40 * 60; i++) {
-      const k = i / (40 * 60);
-      r.at(14 + (i / 60) * HOUR, { weather: { cloud: k, rain: k, storm: k } });
+    for (let i = 0; i <= 6 * 20; i++) {
+      const k = i / (6 * 20);
+      r.at(14 + (i / 20) * HOUR, { weather: { cloud: k, rain: k, storm: k } });
     }
     expect(c.redraws).toBe(1);
     r.at(18.5);

@@ -80,15 +80,16 @@ function copyScene(to: CloudScene, from: CloudScene): void {
 }
 
 /**
- * Whether the sky has jumped since a map's scene, rather than drifted on from it: a clock set, a weather imposed at once,
- * a trip across the county. The maps are then drawn anew within the frame, since fading would show the old sky.
+ * Whether the sky jumped between two frames (a clock set, a weather imposed at once, a trip across the county), where
+ * the clock's own pace, a weather coming on in six seconds and the fastest aircraft change it a hundredth as much a
+ * frame. The maps are then drawn anew within the frame, since fading would show the old sky.
  */
 export function sceneJumped(was: CloudScene, now: CloudScene): boolean {
   return (
-    !(Math.abs(now.hours - was.hours) < 0.5) ||
-    Math.hypot(now.camX - was.camX, now.camZ - was.camZ) > 700 ||
-    Math.abs(now.threshold - was.threshold) > 0.12 ||
-    Math.abs(now.flat - was.flat) > 0.3
+    !(Math.abs(now.hours - was.hours) < 0.15) ||
+    Math.hypot(now.camX - was.camX, now.camZ - was.camZ) > 300 ||
+    Math.abs(now.threshold - was.threshold) > 0.03 ||
+    Math.abs(now.flat - was.flat) > 0.1
   );
 }
 
@@ -256,6 +257,8 @@ export class CloudMap {
   private targets: THREE.WebGLRenderTarget[] = [];
   /** The scene each target was drawn from. */
   private readonly scenes = [newCloudScene(), newCloudScene(), newCloudScene()];
+  /** The sky a frame ago (see sceneJumped). */
+  private readonly last = newCloudScene();
   /** Tiles drawn of the map in progress (targets[2]). */
   private tile = 0;
   private stale = true;
@@ -330,7 +333,9 @@ export class CloudMap {
       }
       this.stale = true;
     }
-    if (this.stale || sceneJumped(this.scenes[1]!, now)) {
+    const jumped = sceneJumped(this.last, now);
+    copyScene(this.last, now);
+    if (this.stale || jumped) {
       this.stale = false;
       this.redraws++;
       this.tile = 0;
