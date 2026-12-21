@@ -1005,6 +1005,7 @@ export class Environment {
     for (const geo of Object.values(this.seaGridGeos)) if (geo !== this.water.geometry) geo.dispose();
     this.sea.uDisplace.value = grid ? 1 : 0;
     this.sea.uSeaSkip.value = grid && this.gridSpec.skip ? 1 : 0;
+    this.sea.uSeaNear.value = grid && this.gridSpec.near ? 1 : 0;
     setSeaFade(this.sea, this.gridSpec);
   }
 

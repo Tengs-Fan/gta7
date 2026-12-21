@@ -12,6 +12,7 @@ import { cloudNoiseTexture, groundSurface, type GroundTex } from '../textures';
 import { countyShore, seaDrawnDepth, surfPhases, type CountyShore } from '../sea';
 import { SURF_SWASH_GLSL } from '../waves';
 import { KERBSTONE_W, LAWN_OVERHANG } from './verges';
+import { cityRoadGlsl, crackGlsl, DETAIL_PARS_GLSL, grassHighGlsl, KERB_HIGH_GLSL, LOT_HIGH_GLSL, PAINT_HIGH_GLSL, PAVING_HIGH_GLSL, PLAIN_HIGH_GLSL, ROAD_HIGH_GLSL, SAND_HIGH_GLSL, SAND_NORMAL_HIGH_GLSL, STREET_WEAR_GLSL } from './groundDetail';
 
 export type GroundDetail = 'road' | 'lot' | 'kerb' | 'curb' | 'grass' | 'sand' | 'paving' | 'plain';
 export type AnisoTier = 'high' | 'medium' | 'low' | 'software';
@@ -76,7 +77,22 @@ varying vec3 vGroundPos;
 float gN( vec2 p ) { return texture2D( uGroundNoise, p ).r; }
 float gHash( vec2 c ) { return fract( sin( dot( c, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 /** Signed distance (m) inside the rectangle vGround (minX, minZ, maxX, maxZ): positive inside, negative outside. */
-float gRect( vec2 p ) { return min( min( p.x - vGround.x, vGround.z - p.x ), min( p.y - vGround.y, vGround.w - p.y ) ); }`;
+float gRect( vec2 p ) { return min( min( p.x - vGround.x, vGround.z - p.x ), min( p.y - vGround.y, vGround.w - p.y ) ); }
+${DETAIL_PARS_GLSL}`;
+
+/** High only: the city's beach rectangle and the pavements' gum and stains. */
+const FS_PARS_HIGH = /* glsl */ `
+uniform vec4 uGroundBeach;
+uniform sampler2D uGroundPits;
+uniform vec4 uGroundPitRect;
+${STREET_WEAR_GLSL}`;
+
+/** High only, the city's variants: which half of a road comes in at its start (roads), a lawn's own rectangle (grass). */
+const CITY_VS: Partial<Record<GroundDetail, { pars: string; main: string }>> = {
+  road: { pars: 'attribute float aRoadSide;\nvarying float vRoadSide;', main: 'vRoadSide = aRoadSide;' },
+  grass: { pars: 'attribute vec4 aLawn;\nattribute vec4 aLawnPaths;\nvarying vec4 vLawn;\nvarying vec4 vLawnPaths;', main: 'vLawn = aLawn;\nvLawnPaths = aLawnPaths;' },
+};
+const CITY_FS: Partial<Record<GroundDetail, string>> = { road: 'varying float vRoadSide;', grass: 'varying vec4 vLawn;\nvarying vec4 vLawnPaths;' };
 
 /** Shared head of every albedo chunk: declares what the roughness and normal chunks read later in main(). */
 const FS_HEAD = /* glsl */ `
@@ -85,6 +101,12 @@ float gWetSand = 0.0;
 float gFoam = 0.0;
 vec2 gp = vGroundPos.xz;
 float gpx = max( length( fwidth( gp ) ), 1e-4 );`;
+
+/** High: a footprint's depth and slope on the sand, and how trodden it is, for the normal chunk. */
+const FS_HEAD_HIGH = /* glsl */ `
+float gPrint = 0.0;
+vec2 gPrintN = vec2( 0.0 );
+float gTrample = 0.0;`;
 
 /**
  * A second sample of the albedo, turned and at a scale no whole number away, averaged in: the set's own repeat (its
@@ -98,14 +120,16 @@ const FS_UNTILE = /* glsl */ `
 }
 #endif`;
 
-/** Asphalt: macro tone, repair patches with sealed seams, cracks, and on road segments lane wear (vGround: across, from start, to end, half width). */
-const FS_ASPHALT = (lanes: boolean) => /* glsl */ `
+/**
+ * Asphalt: macro tone, repair patches with sealed seams, cracks (groundDetail.crackGlsl), and on road segments lane wear
+ * (vGround: across, from start, to end, half width). High adds the wear of groundDetail: streaks along the wheel paths,
+ * and on the city's roads (`city`) oil before the stop lines, trenches and the junction boxes' detail, and in its car parks
+ * the bays' oil.
+ */
+const FS_ASPHALT = (lanes: boolean, high: boolean, city: boolean) => /* glsl */ `
 {
   float macro = gN( gp * 0.0113 ) * 0.6 + gN( gp * 0.0291 + 0.37 ) * 0.4;
   float tone = mix( 0.68, 1.3, smoothstep( 0.25, 0.75, macro ) ) * mix( 0.82, 1.15, gN( gp * 0.137 + 0.61 ) );
-  float cn = gN( gp * 0.071 + 0.13 ) * 0.62 + gN( gp * 0.173 + 0.71 ) * 0.38;
-  float zone = smoothstep( 0.45, 0.55, gN( gp * 0.0197 + 0.53 ) );
-  float cfw = max( fwidth( cn ), 1e-5 );
   float br = gN( gp * 0.093 + 0.29 );
   float oilN = gN( gp * 0.21 + 0.47 );
   // Repairs: about a third of the 9 m cells hold a rectangle of fresher, darker asphalt with a sealed seam.
@@ -122,11 +146,7 @@ const FS_ASPHALT = (lanes: boolean) => /* glsl */ `
     tone *= mix( 1.0, 0.66, inside ) * ( 1.0 - 0.5 * seam );
     gRough -= 0.08 * inside;
   }
-  // Cracks: thin meanders along an iso-line of two incommensurate noise samples, in worn zones, faded out once thinner than a pixel.
-  float wpx = 0.02 / gpx;
-  float dpx = abs( cn - 0.5 ) / cfw;
-  float crack = zone * min( wpx, 1.0 ) * ( 1.0 - smoothstep( 0.5 * max( wpx, 1.0 ), 0.5 * max( wpx, 1.0 ) + 1.0, dpx ) ) * ( 1.0 - smoothstep( 0.015, 0.04, gpx ) );
-  tone *= 1.0 - 0.7 * crack;
+${crackGlsl(lanes, high)}
 ${lanes ? `  if ( vGround.w > 0.5 ) {
     // Lane wear: polished wheel paths either side of each lane's centre, and a dark oil strip mid-lane, heaviest near the junctions.
     float a = abs( vGround.x );
@@ -143,6 +163,9 @@ ${lanes ? `  if ( vGround.w > 0.5 ) {
     tone *= ( 1.0 + 0.12 * track ) * ( 1.0 - 0.32 * oil ) * ( 1.0 + 0.16 * grit );
     gRough -= 0.1 * track + 0.14 * oil - 0.06 * grit;
   }` : ''}
+${high && lanes ? ROAD_HIGH_GLSL : ''}
+${high && lanes && city ? cityRoadGlsl() : ''}
+${high && !lanes && city ? LOT_HIGH_GLSL : ''}
   diffuseColor.rgb *= tone;
 }`;
 
@@ -171,7 +194,7 @@ export function decodeKerb(v: readonly [number, number, number, number]): { pad:
  * next (a few relaid, a few weathered), grime gathered along the kerb, and faint stains. A tactile pad where a crossing
  * lands (ground.ts) is drawn as buff paving studded with domes.
  */
-const FS_KERB = /* glsl */ `
+const FS_KERB = (high: boolean) => /* glsl */ `
 {
 ${KERB_DECODE_GLSL}
   vec2 lo2 = gp - kr.xy;
@@ -204,6 +227,7 @@ ${KERB_DECODE_GLSL}
   float grime = clamp( ( 1.0 - smoothstep( 0.1, 0.42 + 0.3 * nk, d ) ) * ( 0.75 + 0.5 * nk ), 0.0, 1.0 ) * ( 1.0 - 0.45 * relaid ) * ( 1.0 - 0.65 * stone );
   float macro = gN( gp * 0.043 + 0.77 );
   diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.5, 0.46, 0.4 ), grime * 0.8 ) * mix( 0.94, 1.05, macro );
+${high ? KERB_HIGH_GLSL : ''}
 }`;
 
 /**
@@ -223,23 +247,27 @@ const FS_CURB = /* glsl */ `
   diffuseColor.rgb *= ( 1.0 - 0.5 * cjoint ) * mix( 1.0, 1.12, face * smoothstep( 0.06, 0.14, vGroundPos.y ) );
 }`;
 
+/**
+ * Las Lomas County's fields only: broad bands where the ground holds no water, desaturated toward straw, so the open
+ * country is not one green tile. The city's lawns and parks are watered.
+ */
+const COUNTY_DRY_GLSL = /* glsl */ `
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.82, 0.76, 0.68 ), smoothstep( 0.54, 0.82, gN( gp * 0.012 + 0.73 ) ) * 0.32 );`;
+
 /** Lawns: dry and lush patches, and where a lawn meets a sidewalk (the rectangle vGround) a soil band and a frayed overhang. */
-const FS_GRASS = /* glsl */ `
+const FS_GRASS = (high: boolean, city: boolean) => /* glsl */ `
 {
   float m1 = gN( gp * 0.061 + 0.21 );
   float m2 = gN( gp * 0.19 + 0.66 );
-  // Broad moisture bands keep large lawns and county fields from collapsing into one repeating green tile.
-  // The dry side is desaturated toward straw, while the wet side keeps the deeper field green.
-  float macro = gN( gp * 0.012 + 0.73 );
-  float dry = smoothstep( 0.54, 0.82, macro );
   float clover = smoothstep( 0.52, 0.68, gN( gp * 0.93 + 0.27 ) );
   diffuseColor.rgb *= mix( vec3( 0.86, 1.04, 0.86 ), vec3( 1.22, 1.06, 0.7 ), smoothstep( 0.4, 0.78, m1 ) ) * mix( 0.58, 1.38, m2 ) * mix( vec3( 1.0 ), vec3( 0.6, 0.78, 0.55 ), clover );
-  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.82, 0.76, 0.68 ), dry * 0.32 );
+${city ? '' : COUNTY_DRY_GLSL}
   float f = gRect( gp );
   float ne = gN( gp * 1.9 + 0.4 ) * 0.65 + gN( gp * 4.3 + 0.8 ) * 0.35;
   if ( f < - ${n(LAWN_OVERHANG)} * smoothstep( 0.3, 0.7, ne ) ) discard;
   float ns = gN( gp * 0.83 + 0.15 );
   float soil = ( 1.0 - smoothstep( 0.0, 0.06 + 0.32 * ns, f ) ) * step( 0.0, f ) * 0.8;
+${high ? grassHighGlsl(city) : ''}
   diffuseColor.rgb = mix( diffuseColor.rgb * mix( 1.0, 0.72, step( f, 0.0 ) ), vec3( 0.16, 0.115, 0.075 ), soil );
   // Ground steeper than a lawn grows on is bare rock, in layers: the carved walls of Coyote Pass (up to 48 degrees), where
   // the ridge's own flanks (under 20) stay green.
@@ -252,7 +280,7 @@ const FS_GRASS = /* glsl */ `
 }`;
 
 /** Sand: colour variation, a wet band from the waterline inland with a frayed edge, and the surf's lace running up and back. */
-const FS_SAND = /* glsl */ `
+const FS_SAND = (high: boolean) => /* glsl */ `
 {
   float inland = ( vGroundPos.y - ( ${n(WATER_Y)} ) ) * ${n(BEACH_W / SAND_DROP)};
   float m1 = gN( gp * 0.037 + 0.15 );
@@ -274,6 +302,7 @@ const FS_SAND = /* glsl */ `
   float behind = ( 1.0 - smoothstep( 0.0, max( reach, 0.2 ), inland ) ) * 0.4;
   float bubbles = mix( 0.5, smoothstep( 0.38, 0.68, lace ), laceFade );
   gFoam = clamp( ( rim * 0.85 + behind ) * bubbles, 0.0, 1.0 ) * step( - 0.2, inland );
+${high ? SAND_HIGH_GLSL : ''}
   diffuseColor.rgb *= 1.0 - ${n(WET_SAND_DARKEN)} * gWetSand;
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.78, 0.8, 0.8 ), gFoam );
 }`;
@@ -282,18 +311,20 @@ const FS_SAND = /* glsl */ `
  * Plazas, forecourts and park paths: the texture's 0.75 m pavers each take their own tone, about one in twenty-five
  * weathered darker and warmer, under the plain surface's broad variation; the per-paver tone fades out before it would shimmer.
  */
-const FS_PAVING = /* glsl */ `
+const FS_PAVING = (high: boolean) => /* glsl */ `
 {
   vec2 pv = floor( gp / 0.75 );
   float fade = 1.0 - smoothstep( 0.2, 0.45, gpx );
   float stain = step( 0.96, gHash( pv + 4.2 ) );
   vec3 tone = mix( 0.88, 1.08, gHash( pv ) ) * mix( vec3( 1.03, 1.0, 0.95 ), vec3( 0.96, 0.99, 1.04 ), gHash( pv + 2.7 ) ) * mix( vec3( 1.0 ), vec3( 0.84, 0.8, 0.74 ), stain );
   diffuseColor.rgb *= mix( vec3( 1.0 ), tone, fade ) * mix( 0.9, 1.06, gN( gp * 0.05 + 0.3 ) ) * mix( 0.95, 1.03, gN( gp * 0.21 + 0.8 ) );
+${high ? PAVING_HIGH_GLSL : ''}
 }`;
 
-const FS_PLAIN = /* glsl */ `
+const FS_PLAIN = (high: boolean) => /* glsl */ `
 {
   diffuseColor.rgb *= mix( 0.92, 1.06, gN( gp * 0.05 + 0.3 ) ) * mix( 0.96, 1.03, gN( gp * 0.21 + 0.8 ) );
+${high ? PLAIN_HIGH_GLSL : ''}
 }`;
 
 const FS_ROUGH_ALL = /* glsl */ `
@@ -304,27 +335,38 @@ roughnessFactor = mix( roughnessFactor, ${n(WET_SAND_ROUGHNESS)}, gWetSand );
 roughnessFactor = mix( roughnessFactor, 0.75, gFoam );`;
 
 /** Wind ripples on dry sand: a warped crest train whose slope tilts the normal, faded where it would alias and on wet sand. */
-const FS_NORMAL_SAND = /* glsl */ `
+const FS_NORMAL_SAND = (high: boolean) => /* glsl */ `
 {
   vec2 rw = vec2( gN( gp * 0.019 + 0.1 ), gN( gp * 0.019 + 0.6 ) ) - 0.5;
   float field = smoothstep( 0.3, 0.6, gN( gp * 0.029 + 0.42 ) );
   vec2 rdir = vec2( 0.929, 0.37 );
   float ph = ${n((2 * Math.PI) / 0.46)} * dot( gp + rw * 2.2, rdir ) + gN( gp * 0.11 + 0.3 ) * 2.5;
-  float fade = ( 1.0 - smoothstep( 0.035, 0.1, gpx ) ) * ( 0.35 + 0.65 * field ) * ( 1.0 - 0.8 * gWetSand );
+  float fade = ( 1.0 - smoothstep( 0.035, 0.1, gpx ) ) * ( 0.35 + 0.65 * field ) * ( 1.0 - 0.8 * gWetSand );${high ? '\n  fade *= 1.0 - 0.75 * gTrample;' : ''}
   float s = ( cos( ph ) + 0.5 * cos( 2.0 * ph + 1.2 ) ) * 0.22 * fade;
   normal = normalize( normal + mat3( viewMatrix ) * vec3( - rdir.x * s, 0.0, - rdir.y * s ) );
-}`;
+}${high ? SAND_NORMAL_HIGH_GLSL : ''}`;
 
-const ALBEDO: Record<GroundDetail, string> = {
-  road: FS_ASPHALT(true),
-  lot: FS_ASPHALT(false),
-  kerb: FS_KERB,
-  curb: FS_CURB,
-  grass: FS_GRASS,
-  sand: FS_SAND,
-  paving: FS_PAVING,
-  plain: FS_PLAIN,
-};
+/** A surface's albedo chunk for the tier (High or not) and the variant (the city's or the shared one). */
+export function albedoGlsl(detail: GroundDetail, high: boolean, city: boolean): string {
+  switch (detail) {
+    case 'road':
+      return FS_ASPHALT(true, high, city);
+    case 'lot':
+      return FS_ASPHALT(false, high, city);
+    case 'kerb':
+      return FS_KERB(high);
+    case 'curb':
+      return FS_CURB;
+    case 'grass':
+      return FS_GRASS(high, city);
+    case 'sand':
+      return FS_SAND(high);
+    case 'paving':
+      return FS_PAVING(high);
+    case 'plain':
+      return FS_PLAIN(high);
+  }
+}
 
 /** Fallback procedural tile per surface, and its metres per repeat (as at d98da7b). */
 const FALLBACK: Record<GroundDetail, { tex: GroundTex; tile: number }> = {
@@ -344,6 +386,40 @@ export interface GroundUniforms {
   uGroundSurf: { value: THREE.Vector3 };
   /** The rectangle (minX, minZ, maxX, maxZ) whose roads have gutters and kerbs, so grit by the kerb (the city's; set by buildRoads). */
   uGroundKerbed: { value: THREE.Vector4 };
+  /** The city's beach (minX, minZ, maxX, maxZ), its promenade along minX: trodden sand and trails (High; set by buildGround). */
+  uGroundBeach: { value: THREE.Vector4 };
+  /** Round the tree grates, the soil and leaf stain on the paving (setPits: 1 at a grate's edge, 0 PIT_REACH m out). */
+  uGroundPits: { value: THREE.Texture };
+  /** The pit map's world rectangle: minX, minZ, 1 / width, 1 / depth. */
+  uGroundPitRect: { value: THREE.Vector4 };
+}
+
+/** The pit map's texel (m), and how far (m) past a grate's edge its stain reaches. */
+export const PIT_TEXEL = 1;
+export const PIT_REACH = 1;
+
+/**
+ * The pit map's values (row-major, `w` x `h` texels of PIT_TEXEL m from (minX, minZ)): at each texel centre, 1 at the
+ * edge of the nearest grate of half side `half` (and inside it) falling linearly to 0 PIT_REACH m out (square, as the
+ * grates are).
+ */
+export function pitMapData(points: ReadonlyArray<{ x: number; z: number }>, half: number, minX: number, minZ: number, w: number, h: number): Uint8Array {
+  const data = new Uint8Array(w * h);
+  const r = half + PIT_REACH;
+  for (const p of points) {
+    const i0 = Math.max(0, Math.floor((p.x - r - minX) / PIT_TEXEL));
+    const i1 = Math.min(w - 1, Math.ceil((p.x + r - minX) / PIT_TEXEL));
+    const j0 = Math.max(0, Math.floor((p.z - r - minZ) / PIT_TEXEL));
+    const j1 = Math.min(h - 1, Math.ceil((p.z + r - minZ) / PIT_TEXEL));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const d = Math.max(Math.abs(minX + (i + 0.5) * PIT_TEXEL - p.x), Math.abs(minZ + (j + 0.5) * PIT_TEXEL - p.z));
+        const v = Math.round(255 * Math.max(0, Math.min(1, 1 - (d - half) / PIT_REACH)));
+        if (v > data[j * w + i]!) data[j * w + i] = v;
+      }
+    }
+  }
+  return data;
 }
 
 export class GroundSurfaces {
@@ -355,9 +431,36 @@ export class GroundSurfaces {
   readonly manholes: Array<{ x: number; z: number; segment: number }> = [];
   readonly tyreMarks: Array<{ node: number; points: Array<{ x: number; z: number }> }> = [];
   private anisotropy = 0;
+  /** High's detail is compiled in (setDetail); Medium and Low compile the shared chunks only. */
+  private high = false;
+  /** Every material patch() or paint() touched: recompiled when the tier crosses High. */
+  private readonly patched: THREE.Material[] = [];
 
   constructor(readonly software: boolean) {
-    this.uniforms = { uGroundNoise: { value: cloudNoiseTexture() }, uGroundSurf: { value: new THREE.Vector3() }, uGroundKerbed: { value: new THREE.Vector4() } };
+    this.uniforms = { uGroundNoise: { value: cloudNoiseTexture() }, uGroundSurf: { value: new THREE.Vector3() }, uGroundKerbed: { value: new THREE.Vector4() }, uGroundBeach: { value: new THREE.Vector4() }, uGroundPits: { value: GroundSurfaces.noPits() }, uGroundPitRect: { value: new THREE.Vector4(0, 0, 1, 1) } };
+  }
+
+  private static noPits(): THREE.DataTexture {
+    const t = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+    t.needsUpdate = true;
+    return t;
+  }
+
+  /**
+   * The tree grates' stain on the paving (High's sidewalks read it): a map of PIT_TEXEL m over `rect` (the city with its
+   * sidewalk ring), about 0.9 MB for the whole city.
+   */
+  setPits(points: ReadonlyArray<{ x: number; z: number }>, half: number, rect: { minX: number; minZ: number; maxX: number; maxZ: number }): void {
+    const w = Math.ceil((rect.maxX - rect.minX) / PIT_TEXEL);
+    const h = Math.ceil((rect.maxZ - rect.minZ) / PIT_TEXEL);
+    const t = new THREE.DataTexture(pitMapData(points, half, rect.minX, rect.minZ, w, h), w, h, THREE.RedFormat, THREE.UnsignedByteType);
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    t.needsUpdate = true;
+    this.uniforms.uGroundPits.value.dispose();
+    this.uniforms.uGroundPits.value = t;
+    this.uniforms.uGroundPitRect.value.set(rect.minX, rect.minZ, 1 / (w * PIT_TEXEL), 1 / (h * PIT_TEXEL));
   }
 
   /** The PBR set of a surface when it loaded (never on the software tier). */
@@ -404,8 +507,13 @@ export class GroundSurfaces {
     return mat;
   }
 
-  /** Adds the surface's detail patch (no-op on the software tier). Chains any patch already on the material. */
-  patch(mat: THREE.MeshStandardMaterial, detail: GroundDetail): THREE.MeshStandardMaterial {
+  /**
+   * Adds the surface's detail patch (no-op on the software tier). Chains any patch already on the material. `city`: the
+   * city's own variant, whose High detail reads the city's attributes (aRoadSide on its roads, aLawn on its lawns) and
+   * draws what belongs to a kerbed street (oil at the stop lines, trenches, junction boxes, car parks' bays, mown parks);
+   * Las Lomas County's materials never take it. Below High both variants compile the same program.
+   */
+  patch(mat: THREE.MeshStandardMaterial, detail: GroundDetail, city = false): THREE.MeshStandardMaterial {
     if (this.software) return mat;
     const prior = mat.onBeforeCompile;
     const priorKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey.bind(mat) : null;
@@ -414,23 +522,68 @@ export class GroundSurfaces {
     const untile = detail === 'sand' && this.pbr(detail) !== null;
     mat.onBeforeCompile = (shader, renderer) => {
       prior.call(mat, shader, renderer);
+      const high = this.high;
+      const cityVs = high && city ? CITY_VS[detail] : undefined;
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>${VS_PARS}${cityVs ? `\n${cityVs.pars}` : ''}`)
+        .replace('#include <project_vertex>', `#include <project_vertex>${VS_MAIN}${cityVs ? `\n${cityVs.main}` : ''}`);
+      let fs = shader.fragmentShader
+        .replace('#include <common>', `#include <common>${FS_PARS}${high ? FS_PARS_HIGH : ''}${cityVs ? `\n${CITY_FS[detail]}` : ''}`)
+        .replace('#include <map_fragment>', `#include <map_fragment>${FS_HEAD}${high ? FS_HEAD_HIGH : ''}${untile ? FS_UNTILE : ''}${albedoGlsl(detail, high, city)}`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${FS_ROUGH_ALL}${detail === 'sand' ? FS_ROUGH_SAND : ''}`);
+      if (detail === 'sand') fs = fs.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${FS_NORMAL_SAND(high)}`);
+      shader.fragmentShader = fs;
+    };
+    mat.customProgramCacheKey = () => `${priorKey ? priorKey() : ''}|gta7-ground-${detail}${this.high ? (city ? '-high-city' : '-high') : ''}`;
+    this.patched.push(mat);
+    return mat;
+  }
+
+  /**
+   * The city's road paint on High: chips and wear (groundDetail PAINT_HIGH_GLSL), reading the marking's own aGround
+   * (across, the road's half width, the stripe's -1..1 across, kind). Below High the paint is left as it is.
+   */
+  paint(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+    if (this.software) return mat;
+    const prior = mat.onBeforeCompile;
+    const priorKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey.bind(mat) : null;
+    const uniforms = this.uniforms;
+    mat.onBeforeCompile = (shader, renderer) => {
+      prior.call(mat, shader, renderer);
+      if (!this.high) return;
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>${VS_PARS}`)
         .replace('#include <project_vertex>', `#include <project_vertex>${VS_MAIN}`);
-      let fs = shader.fragmentShader
+      shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>${FS_PARS}`)
-        .replace('#include <map_fragment>', `#include <map_fragment>${FS_HEAD}${untile ? FS_UNTILE : ''}${ALBEDO[detail]}`)
-        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${FS_ROUGH_ALL}${detail === 'sand' ? FS_ROUGH_SAND : ''}`);
-      if (detail === 'sand') fs = fs.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${FS_NORMAL_SAND}`);
-      shader.fragmentShader = fs;
+        .replace('#include <map_fragment>', `#include <map_fragment>${FS_HEAD}${PAINT_HIGH_GLSL}`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${FS_ROUGH_ALL}`);
     };
-    mat.customProgramCacheKey = () => `${priorKey ? priorKey() : ''}|gta7-ground-${detail}`;
+    mat.customProgramCacheKey = () => `${priorKey ? priorKey() : ''}${this.high ? '|gta7-ground-paint-high' : ''}`;
+    this.patched.push(mat);
     return mat;
   }
 
-  /** Sets every ground texture's anisotropic filtering for a tier; textures re-upload once when it changes (no program changes). */
+  /** Whether High's detail is compiled in; a change marks every patched material for a recompile (no mesh changes). */
+  setDetail(high: boolean): void {
+    if (high === this.high) return;
+    this.high = high;
+    for (const m of this.patched) m.needsUpdate = true;
+  }
+
+  get detailHigh(): boolean {
+    return this.high;
+  }
+
+  /**
+   * Sets the tier: High's detail (setDetail, which recompiles the ground's programs once when it crosses High) and every
+   * ground texture's anisotropic filtering (re-uploaded once when it changes).
+   */
   setAnisotropy(tier: AnisoTier, maxAnisotropy: number): number {
+    // The tier's detail first: High to Medium must not wait on the anisotropy changing too.
+    this.setDetail(tier === 'high');
     const a = anisotropyFor(tier, maxAnisotropy);
     if (a === this.anisotropy) return a;
     this.anisotropy = a;
@@ -463,10 +616,11 @@ export class GroundSurfaces {
 
   dispose(): void {
     this.uniforms.uGroundNoise.value.dispose();
+    this.uniforms.uGroundPits.value.dispose();
   }
 }
 
-/** The per-vertex detail attribute (vec4) for a geometry built from ranges of vertices; `fill` gives the value at a vertex. */
+/** A per-vertex detail attribute (aGround, a vec4, unless named otherwise) for a geometry built from ranges of vertices; `fill` gives the value at a vertex. */
 export interface GroundRange {
   start: number;
   end: number;
@@ -476,18 +630,19 @@ export interface GroundRange {
 /** A rectangle so far out that no point is near its edges (vertices outside every range). */
 export const NO_RECT: readonly [number, number, number, number] = [-1e5, -1e5, 1e5, 1e5];
 
-export function setGroundAttribute(geo: THREE.BufferGeometry, ranges: readonly GroundRange[], fallback: readonly number[] = [0, 0, 0, 0]): THREE.BufferGeometry {
+export function setGroundAttribute(geo: THREE.BufferGeometry, ranges: readonly GroundRange[], fallback: readonly number[] = [0, 0, 0, 0], name = 'aGround'): THREE.BufferGeometry {
   const pos = geo.getAttribute('position');
-  const values = new Float32Array(pos.count * 4);
-  for (let i = 0; i < pos.count; i++) values.set(fallback, i * 4);
-  const tmp = [0, 0, 0, 0];
+  const size = fallback.length;
+  const values = new Float32Array(pos.count * size);
+  for (let i = 0; i < pos.count; i++) values.set(fallback, i * size);
+  const tmp = [...fallback];
   for (const r of ranges) {
     for (let i = r.start; i < r.end; i++) {
       r.fill(pos.getX(i), pos.getY(i), pos.getZ(i), tmp);
-      values.set(tmp, i * 4);
+      values.set(tmp.slice(0, size), i * size);
     }
   }
-  geo.setAttribute('aGround', new THREE.BufferAttribute(values, 4));
+  geo.setAttribute(name, new THREE.BufferAttribute(values, size));
   return geo;
 }
 

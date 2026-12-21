@@ -12,7 +12,7 @@ import { GameRenderer } from '../../src/render/renderer';
 import type { Sim } from '../../src/sim/sim';
 import { WATER_Y } from '../../src/world/constants';
 import { cloudNoiseData } from '../../src/render/textures';
-import { coverWetness, puddleMask, puddleNoise, rippleGain } from '../../src/render/wetGround';
+import { coverWetness, puddleMask, puddleNoise, rippleGain, WetGround } from '../../src/render/wetGround';
 import { rectD, rectW, type Rect } from '../../src/world/layout';
 import type { StaticWorld } from '../../src/world/staticWorld';
 import { freshWorld, input, makeSim, placeInCar, teleport, world } from './helpers';
@@ -540,5 +540,18 @@ describe('rain is visual only', () => {
     expect(clear.moved).toBeGreaterThan(30);
     expect(rain.trace).toEqual(clear.trace);
     expect(storm.trace).toEqual(clear.trace);
+  });
+});
+
+describe('a wet road stays dark', () => {
+  it('adds no light of its own to the albedo but the rain rings: the sky it shows is the environment map\'s', () => {
+    const wet = new WetGround();
+    const mat = wet.patch(new THREE.MeshStandardMaterial());
+    const shader = { vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader, uniforms: {} as Record<string, THREE.IUniform> };
+    mat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+    const added = shader.fragmentShader.match(/diffuseColor\.rgb \+= [^;]*;/g) ?? [];
+    expect(added).toHaveLength(1);
+    expect(added[0]).toContain('wetRipplePulse');
+    wet.dispose();
   });
 });

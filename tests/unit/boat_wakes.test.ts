@@ -4,7 +4,8 @@
 
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { BoatWakes, KELVIN, WAKE_BOATS, WAKE_LIFE, WAKE_POINTS, WAKE_STEP } from '../../src/render/boatWakes';
+import { BoatWakes, KELVIN, WAKE_BOIL, WAKE_BOATS, WAKE_LIFE, WAKE_POINTS, WAKE_STEP } from '../../src/render/boatWakes';
+import { FoamRings, SWIM_MAX, SWIM_STROKE, SWIM_TREAD, swimRipples } from '../../src/render/foamRings';
 import { seaWaveUniforms } from '../../src/render/sea';
 import { WAVE_UNIFORMS } from '../../src/render/waves';
 
@@ -109,5 +110,82 @@ describe('boat wakes', () => {
     expect(mat.transparent).toBe(true);
     expect(mat.depthWrite).toBe(false);
     expect(w.mesh).toBeInstanceOf(THREE.Mesh);
+  });
+
+  it('the wash behind the stern boils for WAKE_BOIL s: each vertex carries the age of its water, and the clock wraps with the boil\'s cross-fade', () => {
+    const w = new BoatWakes();
+    const t = run(w, 2, 0, 0, 12, 4);
+    const foam = w.mesh.geometry.getAttribute('aFoam') as THREE.BufferAttribute;
+    expect(foam.itemSize).toBe(4);
+    const ages: number[] = [];
+    for (let i = 0; i < foam.count; i++) if (foam.getX(i) > 0) ages.push(foam.getW(i));
+    // The head is fresh, the oldest point as old as the run (less a step), and some of the trail is still boiling.
+    expect(Math.min(...ages)).toBe(0);
+    expect(Math.max(...ages)).toBeGreaterThan(3);
+    expect(ages.some((a) => a > 0 && a < WAKE_BOIL)).toBe(true);
+    const mat = w.mesh.material as THREE.ShaderMaterial;
+    expect(mat.uniforms.uTime!.value).toBeCloseTo(t % (1 / 1.3), 9);
+    expect(mat.fragmentShader).toContain('fract(uTime * 1.3)');
+  });
+});
+
+describe('swimmers\' ripples', () => {
+  const swimmer = (id: number, x: number, vx: number) => ({ id, state: 'swimming', pos: { x, z: 0 }, vel: { x: vx, z: 0 }, heading: Math.PI / 2 });
+  const fx = () => ({ foam: new FoamRings(), wakes: new BoatWakes() });
+
+  it('a swimmer under way rings the water each stroke and tows no foam wake; treading water, slower and wider rings', () => {
+    const f = fx();
+    const sea = { uSeaNear: { value: 1 } };
+    let t = 0;
+    for (let k = 0; k < 2 / DT; k++) {
+      swimRipples([swimmer(4, 0, 1.2)], f, sea, DT, { x: 0, z: -5 });
+      f.foam.update(DT);
+      f.wakes.update((t += DT));
+    }
+    // A ring a stroke (they last longer than a stroke, so several at once).
+    expect(f.foam.active).toBeGreaterThanOrEqual(Math.floor(1.4 / SWIM_STROKE) - 1);
+    expect(f.wakes.points).toBe(0);
+    const still = fx();
+    for (let k = 0; k < 2 / DT; k++) {
+      swimRipples([swimmer(5, 0, 0)], still, sea, DT, { x: 0, z: -5 });
+      still.foam.update(DT);
+      still.wakes.update((t += DT));
+    }
+    expect(still.foam.active).toBe(Math.floor(2 / SWIM_TREAD));
+    expect(still.wakes.points).toBe(0);
+  });
+
+  it('only on the tiers with the near detail, only the nearest few in range, and nothing while paused', () => {
+    const many = Array.from({ length: SWIM_MAX + 3 }, (_, i) => swimmer(10 + i, i * 3, 1.2));
+    const off = fx();
+    for (let k = 0; k < 60; k++) swimRipples(many, off, { uSeaNear: { value: 0 } }, DT, { x: 0, z: 0 });
+    off.foam.update(DT);
+    expect(off.foam.active).toBe(0);
+    const on = fx();
+    for (let k = 0; k < 60; k++) swimRipples(many, on, { uSeaNear: { value: 1 } }, DT, { x: 0, z: 0 });
+    for (let k = 0; k < 60; k++) swimRipples(many, on, { uSeaNear: { value: 1 } }, 0, { x: 0, z: 0 });
+    on.foam.update(DT);
+    on.wakes.update(1);
+    expect(on.foam.active).toBe(SWIM_MAX);
+    expect(on.wakes.points).toBe(0);
+    const far = fx();
+    for (let k = 0; k < 60; k++) swimRipples([swimmer(30, 500, 1.2)], far, { uSeaNear: { value: 1 } }, DT, { x: 0, z: 0 });
+    far.foam.update(DT);
+    expect(far.foam.active).toBe(0);
+  });
+
+  it('a swimmer never takes a boat\'s live wake: with every slot showing one, he leaves none of his own', () => {
+    const f = fx();
+    let t = 0;
+    for (let k = 0; k < 60; k++) {
+      t += DT;
+      for (let id = 0; id < WAKE_BOATS; id++) f.wakes.feed(id, id * 30, 12 * t, 0, 1, 12, 1, 1);
+      swimRipples([swimmer(4, 500, 1.2)], f, { uSeaNear: { value: 1 } }, DT, { x: 500, z: 0 });
+      f.wakes.update(t);
+    }
+    // Every boat's wake has run on unbroken (each slot holds a full second of points).
+    expect(f.wakes.points).toBeGreaterThanOrEqual(WAKE_BOATS * Math.floor(12 / WAKE_STEP));
+    const pos = f.wakes.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) expect(pos.getX(i)).toBeLessThan(400);
   });
 });
