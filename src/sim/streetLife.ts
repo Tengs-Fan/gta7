@@ -1,12 +1,12 @@
 // What people on the pavements do besides walk: sit on the benches, stand together in twos and threes, and look in the
 // shop windows (PedSystem hands them over to it; waiting at a crossing stays in peds.ts).
 //
-// Nothing here draws from the simulation's random stream: who stops, where and for how long comes from a hash of
-// his id, the place and the time, so the stream runs as it did wherever nobody stops (the seated people it puts on the
-// benches as the streets fill round an arriving player take
-// their looks from a generator of its own). Nothing starts while a clock runs (TrafficSystem.onTheClock), and the
-// people in one finish it and walk on as one starts: the street runs, the fares and the timed missions are tuned on
-// pavements of people who only walk.
+// Who stops, where and for how long comes from a hash of his id, the place and the time, not from the simulation's random
+// stream, so the stream runs as it did wherever nobody stops (the seated people put on the benches as the streets fill
+// round an arriving player take their looks from a generator of their own). Someone who gets up and runs (from gunfire,
+// a car, his bench going over) draws from the stream as anyone running does (PedSystem.flee: how long, and which side of
+// the pavement). Nothing starts while a clock runs (TrafficSystem.onTheClock), and the people in one finish it and walk
+// on as one starts: the street runs, the fares and the timed missions are tuned on pavements of people who only walk.
 
 import { clamp, lerp, moveAngleTowards, pointSegDist, smoothstep } from '../core/math';
 import { Rng } from '../core/rng';
@@ -43,6 +43,8 @@ export const BENCH_SIT = {
 export const SIT_DOWN = 0.9;
 export const SIT_UP = 0.7;
 export const RISE_FAST = 0.35;
+/** Killed further down onto a bench than this (Character.sit), he slumps where he sits; not so far, he falls off it. */
+export const SLUMP_FROM = 0.5;
 
 type P3 = { x: number; y: number; z: number };
 
@@ -149,6 +151,12 @@ const SIT_MAX = 100;
 const SIT_LONG = 60;
 /** A bench further than this (m) from its walking edge is in a park or a square: people walk in to it across the grass. */
 const BENCH_NEAR = 3;
+/**
+ * Someone not at the bench or the window he has chosen this long (s) after the walk there should have taken him goes on
+ * his way (PedBrain.waitTimer counts up to it from minus that walk: they are chosen from up to 75 m off, at the far end
+ * of the stretch, and with a flat 30 s two in five of those making for a window turned away on the way).
+ */
+const LATE = 12;
 /** Rain heavier than this sends people from the benches and keeps them off. */
 const RAIN = 0.2;
 /** The seated people put on the benches as the streets fill round an arriving player: out to this far (m) from him. */
@@ -171,16 +179,19 @@ const SHOP_STEP = 5;
 const SHOP_OUT = 0.75;
 const SHOP_LINE = 6.5;
 
-/** How busy the benches are: the share of benches wanted occupied by district, at the height of the day. */
+/**
+ * How busy the benches are: the share of benches wanted occupied by district, at the height of the day. (The county's
+ * benches and shop windows are not used, 0 here and below: its walks are not among the city's, world/sidewalks.ts walkEdges.)
+ */
 const BENCH_SHARE: Record<District, number> = {
-  park: 0.75, beachfront: 0.6, midtown: 0.6, downtown: 0.6, hillcrest: 0.4, westside: 0.45, southgate: 0.4, docks: 0.2, country: 0.4,
+  park: 0.75, beachfront: 0.6, midtown: 0.6, downtown: 0.6, hillcrest: 0.4, westside: 0.45, southgate: 0.4, docks: 0.2, country: 0,
 };
 /** How readily someone stops to talk, and to look in a window, by district (per stretch of pavement walked). */
 const CHAT_RATE: Record<District, number> = {
   park: 0.25, beachfront: 0.25, midtown: 0.3, downtown: 0.25, hillcrest: 0.15, westside: 0.25, southgate: 0.25, docks: 0.1, country: 0.15,
 };
 const SHOP_RATE: Record<District, number> = {
-  park: 0, beachfront: 0.3, midtown: 0.4, downtown: 0.3, hillcrest: 0.2, westside: 0.3, southgate: 0.3, docks: 0, country: 0.2,
+  park: 0, beachfront: 0.3, midtown: 0.4, downtown: 0.3, hillcrest: 0.2, westside: 0.3, southgate: 0.3, docks: 0, country: 0,
 };
 
 /**
@@ -365,11 +376,6 @@ export class StreetLife {
     return true;
   }
 
-  /** How many benches and window spots there are (tests). */
-  get counts(): { benches: number; parkBenches: number; windows: number } {
-    return { benches: this.benches.length, parkBenches: this.benches.filter((b) => !this.benchesByEdge.has(this.edgeKey(b.edgeA, b.edgeB))).length, windows: this.windows.length };
-  }
-
   // ---------------------------------------------------------------------------
   // Who
 
@@ -424,12 +430,17 @@ export class StreetLife {
           b.spotYaw = s.yaw;
           b.phase = 0;
           b.modeTimer = lerp(SHOP_MIN, SHOP_MAX, hash01(sim.seed, SALT_SHOP, c.id, 1));
-          b.waitTimer = 0;
+          b.waitTimer = -this.walkTime(c, b, s.x, s.z);
           return true;
         }
       }
     }
     return false;
+  }
+
+  /** How long (s) the walk to (x, z) takes him at his pace. */
+  private walkTime(c: Character, b: PedBrain, x: number, z: number): number {
+    return Math.hypot(x - c.pos.x, z - c.pos.z) / (1.45 * b.speedMul);
   }
 
   private steer(c: Character, x: number, z: number, speed: number, dt: number): number {
@@ -448,17 +459,19 @@ export class StreetLife {
   private want(bench: Bench): number {
     const sim = this.sim;
     if (this.raining || bench.collider?.broken) return 0;
+    // Nobody sits down beside a body.
+    if (bench.seats.some((c) => c && !c.alive && this.holds(c, bench))) return 0;
     const slot = Math.floor(sim.time / BENCH_SLOT);
     const share = BENCH_SHARE[bench.district] * dayShare(sim.clock.hours, bench.district);
     if (hash01(sim.seed, SALT_WANT, bench.prop, slot) >= share) return 0;
     return hash01(sim.seed, SALT_WANT, bench.prop, slot, 2) < 0.45 ? 2 : 1;
   }
 
-  /** Whether `c` still has a seat on `bench` (on his way to it, on it, or getting up off it). */
+  /** Whether `c` still has a seat on `bench` (on his way to it, on it, getting up off it, or dead on it). */
   private holds(c: Character, bench: Bench): boolean {
     const b = c.brain;
-    if (c.removed || !c.alive || !b || this.benches[b.bench] !== bench) return false;
-    return b.mode === 'sit' || c.sit > 0;
+    if (c.removed || !b || this.benches[b.bench] !== bench) return false;
+    return c.sit > 0 || (c.alive && b.mode === 'sit');
   }
 
   private taken(bench: Bench): number {
@@ -490,7 +503,8 @@ export class StreetLife {
     b.bench = this.benches.indexOf(bench);
     b.seat = seat;
     b.phase = phase;
-    b.waitTimer = 0;
+    const s = this.seatPoint(bench, seat, 1);
+    b.waitTimer = -this.walkTime(c, b, s.x, s.z);
     const long = bench.district === 'park' || bench.district === 'beachfront' ? SIT_LONG : 0;
     b.modeTimer = lerp(SIT_MIN, SIT_MAX + long, hash01(sim.seed, SALT_SIT, c.id, bench.prop));
   }
@@ -544,7 +558,7 @@ export class StreetLife {
         if (d < 0.2) {
           b.phase = 2;
           c.moveSpeed = 0;
-        } else if (b.waitTimer > 40) this.walkOn(c, b);
+        } else if (b.waitTimer > LATE) this.walkOn(c, b);
         break;
       }
       case 2: {
@@ -600,6 +614,29 @@ export class StreetLife {
     }
     this.place(c, bench, b.seat, Math.max(0, c.sit - dt / RISE_FAST));
     return c.sit > 0;
+  }
+
+  /**
+   * A sitter killed or knocked down. Killed in his seat he stays in it, slumped over his knees (CrowdView.onBench). One
+   * knocked down, or killed half way up, comes off its front and falls along it, his feet towards its middle: he falls
+   * on his back, and facing out as he sat he would lie through the bench. A blast or a car that has thrown him, or his
+   * bench going from under him, takes him as it does anyone.
+   */
+  downed(c: Character, b: PedBrain, dt: number): void {
+    const bench = this.benches[b.bench];
+    const at = bench && this.seatPoint(bench, b.seat, 1 - smoothstep(0, 1, c.sit));
+    if (!bench || !at || bench.collider?.broken || !c.onGround || Math.hypot(at.x - c.pos.x, at.z - c.pos.z) > 0.4) {
+      c.sit = 0;
+      c.seatProp = -1;
+      return;
+    }
+    if (!c.alive && c.sit > SLUMP_FROM) {
+      this.place(c, bench, b.seat, Math.min(1, c.sit + dt / SIT_DOWN));
+      return;
+    }
+    this.place(c, bench, b.seat, Math.max(0, c.sit - dt / RISE_FAST));
+    const side = b.seat === 0 ? 1 : -1;
+    c.heading = moveAngleTowards(c.heading, Math.atan2(side * bench.ax, side * bench.az), 6 * dt);
   }
 
   /** Done with whatever he stopped for: on along his edge. */
@@ -791,7 +828,7 @@ export class StreetLife {
       b.waitTimer += dt;
       if (d > 0.25) {
         this.steer(c, b.spotX, b.spotZ, d2speed(d, 1.45 * b.speedMul), dt);
-        if (b.waitTimer > 30) this.walkOn(c, b);
+        if (b.waitTimer > LATE) this.walkOn(c, b);
         return;
       }
       b.phase = 1;

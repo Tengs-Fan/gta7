@@ -163,11 +163,11 @@ function headReach(lean: number, s: number): number {
   return s * (SKELETON.neckY * Math.sin(lean) + HEAD_CENTRE * Math.sin(HEAD_PITCH * lean));
 }
 
+const headAt = { x: 0, z: 0 };
 /**
  * The axis of a standing character's head cylinder (shared scratch object): his own, moved forward by as much more
  * than a walk's lean puts his drawn head ahead of it (see HEAD_CENTRE).
  */
-const headAt = { x: 0, z: 0 };
 function headAxis(c: Character): typeof headAt {
   headAt.x = c.pos.x;
   headAt.z = c.pos.z;

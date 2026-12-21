@@ -11,6 +11,7 @@ import { BENCH_SEAT } from '../../src/render/furniture';
 import { CrowdView } from '../../src/render/crowd';
 import { makeBrain, type PedBrain } from '../../src/sim/brains';
 import type { Character } from '../../src/sim/entities';
+import { decodeMessage, encodeMessage } from '../../src/net/protocol';
 import { SKELETON } from '../../src/sim/pose';
 import type { Sim } from '../../src/sim/sim';
 import { captureCharacter, applyCharacterUpdate } from '../../src/sim/snapshot';
@@ -103,6 +104,18 @@ function seated(sim: Sim, bench: BenchView, not: Character | null = null): Chara
   throw new Error('nobody sat down on the bench');
 }
 
+/** `c` drawn on his own, frame by frame: the middle of his head and his hips in the world. */
+function drawn(c: Character): { draw: () => void; head: () => THREE.Vector3; hips: () => THREE.Vector3 } {
+  const crowd = new CrowdView();
+  const parts = (crowd as unknown as { parts: Record<string, { mesh: THREE.InstancedMesh }> }).parts;
+  const at = (name: string, y: number) => {
+    const m = new THREE.Matrix4();
+    parts[name]!.mesh.getMatrixAt(0, m);
+    return new THREE.Vector3(0, y, 0).applyMatrix4(m);
+  };
+  return { draw: () => crowd.sync([c], c.pos.x + 4, c.pos.z + 4, DT), head: () => at('head', 0.15), hips: () => at('hips', 0) };
+}
+
 /** A civilian walking down the bench's edge from its start, just out (owner 'ped'). */
 function walker(sim: Sim, from: number, to: number, role: 'civilian' | 'gang' = 'civilian'): Character {
   const n = sim.world.walk.nodes[from]!;
@@ -137,7 +150,8 @@ describe('the bench seat', () => {
     const sim = makeSim({ world: world(), ambient: false, police: false });
     const L = life(sim);
     const all = world().layout.props.filter((p) => p.kind === 'bench').length;
-    console.log(`[benches] ${L.benches.length} of ${all} benches used, ${L.benches.length - new Set([...L.benchesByEdge.values()].flat()).size} of them in parks and squares; ${L.windows.length} shop window spots`);
+    const far = L.benches.filter((b) => Math.hypot(seatAt(b, 0, 1).x - b.leaveX, seatAt(b, 0, 1).z - b.leaveZ) > 3).length;
+    console.log(`[benches] ${L.benches.length} of ${all} benches used, ${far} of them in parks and squares, over 3 m from the walk; ${L.windows.length} shop window spots`);
     expect(L.benches.length).toBeGreaterThan(all * 0.7);
     for (const b of L.benches) {
       for (const seat of [0, 1]) {
@@ -343,8 +357,92 @@ describe('sitting on a bench', () => {
     const c = seated(sim, bench);
     c.sit = 0.5;
     const remote = sim.spawnCharacter('civilian', 0, 0);
-    applyCharacterUpdate(remote, { ...captureCharacter(c), id: remote.id }, () => null);
-    expect(remote.sit).toBe(0.5);
+    // Through the wire's bytes: in 255ths.
+    const msg = decodeMessage(encodeMessage({
+      type: 'snapshot', tick: 1, ackSeq: 0, time: 0, full: false, clock: { day: 0, hours: 12, rate: 0 },
+      hud: { wanted: 0, searching: false, money: 0, clip: 0, ammo: 0, down: null, locked: false }, job: null,
+      roster: null, weather: null, signalHolds: null, brokenProps: [], vehicles: [], characters: [{ ...captureCharacter(c), id: remote.id }],
+      projectiles: [], helis: [], pickups: [], removed: [],
+    }));
+    if (msg.type !== 'snapshot') throw new Error(msg.type);
+    applyCharacterUpdate(remote, msg.characters[0]!, () => null);
+    expect(Math.abs(remote.sit - 0.5)).toBeLessThanOrEqual(1 / 255);
+  });
+
+  it('killed on a bench he folds over his knees where he sits, a little more each frame, and nobody takes the seats while he is there', () => {
+    const { sim, bench } = benchScene();
+    const c = seated(sim, bench);
+    const seat = seatAt(bench, c.brain!.seat);
+    const { draw, head, hips } = drawn(c);
+    draw();
+    const sat = head();
+    sim.combat.kill(c, null, 'bullet', 1, 0);
+    let was = sat;
+    let most = 0;
+    for (let k = 0; k < 60; k++) {
+      sim.update(DT, input());
+      draw();
+      const now = head();
+      most = Math.max(most, was.distanceTo(now));
+      was = now;
+      // Never up off the seat, never through it.
+      expect(hips().y - c.pos.y).toBeCloseTo(BENCH_SIT.hipY, 2);
+    }
+    // No frame's step of his head over a fifth of the way it goes.
+    expect(sat.distanceTo(was)).toBeGreaterThan(0.4);
+    expect(most).toBeLessThan(sat.distanceTo(was) / 5);
+    expect(sat.y - was.y).toBeGreaterThan(0.2);
+    expect(Math.hypot(c.pos.x - seat.x, c.pos.z - seat.z)).toBeLessThan(0.02);
+    delete (sim.peds.life as unknown as { want?: unknown }).want;
+    let wanted = 0;
+    for (let t = 0; t < 40; t++) {
+      sim.time += 150;
+      wanted += life(sim).want(bench);
+    }
+    expect(wanted).toBe(0);
+  });
+
+  it('knocked down on a bench he comes off its front and falls along it, not through it', () => {
+    for (const seat of [0, 1]) {
+      const { sim, bench } = benchScene();
+      let c = seated(sim, bench);
+      if (c.brain!.seat !== seat) c = seated(sim, bench, c);
+      expect(c.brain!.seat).toBe(seat);
+      const { draw, head, hips } = drawn(c);
+      draw();
+      c.state = 'knocked';
+      c.knockTimer = 3;
+      let was = hips();
+      for (let k = 0; k < 60; k++) {
+        sim.update(DT, input());
+        draw();
+        const now = hips();
+        // Off the seat and down over a third of a second. (The first frame takes his hips back 25 cm, to where the
+        // lying pose has them half way down; flat at once would be 60 cm.)
+        expect(was.distanceTo(now), `seat ${seat} frame ${k}`).toBeLessThan(k === 0 ? 0.35 : 0.15);
+        was = now;
+      }
+      expect(c.sit).toBe(0);
+      const out = (p: THREE.Vector3) => (p.x - bench.x) * bench.fx + (p.z - bench.z) * bench.fz;
+      for (const p of [head(), hips()]) {
+        expect(p.y - c.pos.y).toBeLessThan(0.4);
+        expect(out(p), `seat ${seat}`).toBeGreaterThan(BENCH_SEAT.front + 0.25);
+      }
+    }
+  });
+
+  it('a blast throws him off the bench as it would anyone', () => {
+    const { sim, bench } = benchScene();
+    const c = seated(sim, bench);
+    c.state = 'knocked';
+    c.knockTimer = 2;
+    c.onGround = false;
+    c.vel.x = bench.fx * 8;
+    c.vel.z = bench.fz * 8;
+    c.vel.y = 5;
+    step(sim, 0.4);
+    expect(c.sit).toBe(0);
+    expect(Math.hypot(c.pos.x - bench.x, c.pos.z - bench.z)).toBeGreaterThan(1.5);
   });
 
   it('as the streets fill round an arriving player some are already sat on the benches, the parks\' among them, as the hour and the district have them', () => {
@@ -521,6 +619,130 @@ describe('waiting to cross', () => {
       return;
     }
     throw new Error('no crossing near the end of its walk');
+  });
+});
+
+describe('waiting as a clock starts and stops', () => {
+  it('people who came to a red crossing on the clock stay there as it stops, up to the kerb and no further, and none of them on the road', () => {
+    for (const seed of [5, 7]) {
+      const sim = makeSim({ world: world(), ambient: true, police: false, seed, startHour: 12 });
+      let clock = false;
+      Object.defineProperty(sim.traffic, 'onTheClock', { get: () => clock });
+      step(sim, 40);
+      clock = true;
+      step(sim, 40);
+      const waiting = new Map(sim.characters.filter((c) => !c.removed && c.brain?.mode === 'cross').map((c) => [c, { x: c.pos.x, z: c.pos.z }]));
+      expect(waiting.size).toBeGreaterThan(1);
+      clock = false;
+      const spread: string[] = [];
+      for (let t = 0; t < 15; t += DT) {
+        sim.update(DT, input());
+        for (const [c, at] of waiting) {
+          if (c.brain?.mode !== 'cross' || c.brain.dodge !== 0) {
+            waiting.delete(c);
+            continue;
+          }
+          // From where he stopped by the corner's walking node to the kerb is 2 to 3 m.
+          const d = Math.hypot(c.pos.x - at.x, c.pos.z - at.z);
+          if (d > 3.5) spread.push(`seed ${seed} ped ${c.id} ${d.toFixed(1)} m`);
+          if (sim.world.isOnRoad(c.pos.x, c.pos.z)) spread.push(`seed ${seed} ped ${c.id} on the road`);
+        }
+      }
+      expect([...new Set(spread)]).toEqual([]);
+    }
+  });
+
+  it('on the clock he waits where he stopped', () => {
+    const sim = makeSim({ world: world(), ambient: true, police: false, seed: 5, startHour: 12 });
+    Object.defineProperty(sim.traffic, 'onTheClock', { get: () => true });
+    let seen = 0;
+    const at = new Map<Character, { x: number; z: number }>();
+    for (let t = 0; t < 60; t += DT) {
+      sim.update(DT, input());
+      for (const c of sim.characters) {
+        if (c.removed || c.brain?.mode !== 'cross') {
+          at.delete(c);
+          continue;
+        }
+        const was = at.get(c);
+        if (!was) {
+          at.set(c, { x: c.pos.x, z: c.pos.z });
+          seen++;
+        } else expect(c.moveSpeed).toBe(0);
+      }
+    }
+    expect(seen).toBeGreaterThan(3);
+  });
+});
+
+describe('looking in shop windows', () => {
+  interface Spot { x: number; z: number; yaw: number; by: Character | null }
+  /** `n` people who have each chosen a window on one stretch of pavement with more than one, in the middle of the day. */
+  function lookers(n: number): { sim: Sim; at: Array<{ c: Character; s: Spot }> } {
+    const sim = makeSim({ world: world(), ambient: false, police: false, startHour: 12 });
+    const L = sim.peds.life as unknown as { windowsByEdge: Map<number, Spot[]>; choose(c: Character, b: PedBrain): boolean };
+    const N = sim.world.walk.nodes.length;
+    for (const [key, spots] of L.windowsByEdge) {
+      const a = Math.floor(key / N);
+      const b = key % N;
+      if (spots.length < n + 1 || sim.world.districtAt(spots[0]!.x, spots[0]!.z) !== 'midtown') continue;
+      const p = sim.player;
+      p.pos.x = spots[0]!.x + 20;
+      p.pos.z = spots[0]!.z + 20;
+      const at: Array<{ c: Character; s: Spot }> = [];
+      for (let k = 0; k < 200 && at.length < n; k++) {
+        const c = walker(sim, a, b);
+        if (L.choose(c, c.brain!) && c.brain!.mode === 'browse') at.push({ c, s: spots.find((s) => s.by === c)! });
+        else sim.removeCharacter(c);
+      }
+      if (at.length === n) return { sim, at };
+      for (const { c } of at) sim.removeCharacter(c);
+    }
+    throw new Error('no stretch of shop windows');
+  }
+
+  it('each has a window of his own, stands at it facing in for a few seconds, and walks on', () => {
+    const { sim, at } = lookers(2);
+    expect(at[0]!.s).not.toBe(at[1]!.s);
+    const looked = new Map(at.map(({ c }) => [c, 0]));
+    const facing = new Map(at.map(({ c }) => [c, 0]));
+    for (let t = 0; t < 80; t += DT) {
+      sim.update(DT, input());
+      for (const { c, s } of at) {
+        const b = c.brain!;
+        if (b.mode !== 'browse' || b.phase !== 1) continue;
+        looked.set(c, looked.get(c)! + DT);
+        expect(Math.hypot(c.pos.x - s.x, c.pos.z - s.z)).toBeLessThan(0.3);
+        if (Math.abs(Math.atan2(Math.sin(c.heading - s.yaw), Math.cos(c.heading - s.yaw))) < 0.1) facing.set(c, facing.get(c)! + DT);
+      }
+    }
+    for (const { c } of at) {
+      expect(looked.get(c)!).toBeGreaterThan(4.9);
+      expect(looked.get(c)!).toBeLessThan(15.1);
+      // Turned to it within a second.
+      expect(looked.get(c)! - facing.get(c)!).toBeLessThan(1);
+      expect(c.brain!.mode).toBe('wander');
+      expect(c.speed).toBeGreaterThan(1);
+    }
+  });
+
+  it('one who cannot get to his window gives it up, and nobody looks in one on the clock', () => {
+    const { sim, at } = lookers(1);
+    const { c, s } = at[0]!;
+    const walk = Math.hypot(s.x - c.pos.x, s.z - c.pos.z) / 1.45;
+    for (let t = 0; t < walk + 13; t += DT) {
+      sim.update(DT, input());
+      // Held off it.
+      if (c.brain!.mode === 'browse') {
+        c.pos.x = s.x - Math.sin(s.yaw) * 2;
+        c.pos.z = s.z - Math.cos(s.yaw) * 2;
+      }
+    }
+    expect(c.brain!.mode).toBe('wander');
+    const two = lookers(1);
+    Object.defineProperty(two.sim.traffic, 'onTheClock', { get: () => true });
+    step(two.sim, 0.1);
+    expect(two.at[0]!.c.brain!.mode).toBe('wander');
   });
 });
 

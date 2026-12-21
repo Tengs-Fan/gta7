@@ -484,8 +484,7 @@ export class PedSystem {
       if (c.state !== 'normal' && c.state !== 'swimming') {
         c.moveSpeed = 0;
         c.brain.dodge = 0;
-        c.sit = 0;
-        c.seatProp = -1;
+        if (c.sit > 0) this.life.downed(c, c.brain, dt);
         continue;
       }
       // Whatever has taken someone off his bench (running from gunfire, a witness's call, a fight), he gets up first.
@@ -740,7 +739,7 @@ export class PedSystem {
         if (!sim.roads.pedCanCross(e.roadNode, e.axis!, sim.time) && (clock || !this.crossLate(c, e))) {
           b.mode = 'cross';
           b.waitTimer = 0;
-          b.phase = 0;
+          b.phase = -1;
         }
       } else {
         b.lateral = sim.rng.range(-0.4, 0.6);
@@ -761,13 +760,14 @@ export class PedSystem {
     // Tired of a broken light, a pedestrian crosses anyway; not at a junction held for a racer coming through.
     const tired = !go && b.waitTimer > 40 && sim.roads.signalHold(e!.roadNode) === null;
     if (sim.traffic.onTheClock) {
-      // Where he stopped, as people waited before round 10.
+      // Where he stopped, as people waited before round 10. (One who came to the crossing on the clock has no place at
+      // the kerb yet, phase -1: he takes it below if he is still waiting as the clock stops.)
       if (go || tired) b.mode = 'wander';
       return;
     }
     if (go) {
       // The walk signal: he sets off a moment after it, by who he is.
-      if (b.phase === 0) {
+      if (b.phase !== 1) {
         b.phase = 1;
         b.modeTimer = WAIT_REACT * (0.2 + hash01(sim.seed, SALT_CROSS, c.id, 1));
       }
@@ -778,8 +778,11 @@ export class PedSystem {
       b.phase = 0;
       return;
     }
-    // Up to the kerb, and facing across (one set waiting with no place at the kerb yet takes his now).
-    if (b.phase === 0 && b.waitTimer <= dt) this.waitSpot(c, b);
+    // Up to the kerb, and facing across.
+    if (b.phase < 0) {
+      this.waitSpot(c, b);
+      b.phase = 0;
+    }
     const d = Math.hypot(b.spotX - c.pos.x, b.spotZ - c.pos.z);
     if (d > 0.25 && b.phase === 0) this.steer(c, b.spotX, b.spotZ, Math.max(0.5, Math.min(1.2 * b.speedMul, d * 1.6)), dt);
     else c.heading = moveAngleTowards(c.heading, b.spotYaw, 4 * dt);

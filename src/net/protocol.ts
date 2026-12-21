@@ -65,9 +65,7 @@ export interface RosterEntry { playerId: number; characterId: number; slot: numb
 /**
  * The receiving player's own HUD numbers, from his slot: stars, money and the rounds of the weapon in his hand; and
  * whether the server holds him (down: wasted or busted; locked: his controls are), when nothing of his may be predicted.
- */
-/**
- * The viewer's HUD. `starCause`: why his chase's first star came, as an index into STAR_CAUSES (0 none: no chase, or
+ * `starCause`: why his chase's first star came, as an index into STAR_CAUSES (0 none: no chase, or
  * stars a mission or a cheat set; 1 an officer saw the crime, 2 a witness phoned it in, 3 a crime always reported),
  * two bits of the HUD flags; absent reads as 0.
  */

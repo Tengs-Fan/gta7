@@ -154,7 +154,8 @@ describe('busy scene budget', () => {
     // 9: none of the wire's bytes, but a runner's pose (sim/pose.ts gaitCycle): his hips ride 7 to 10 cm higher above 2.8
     // m/s, and with them the muzzle a client predicts his own shots from.
     // 10: round 10's people sitting on benches (a byte of each character's status: how far down onto one he is, which a
-    // client draws him by), and a runner's head hit where it is drawn (combat.ts headAxis), which a client's shots and
+    // client draws him by), who is on the phone to the police (a flag beside it) and why the first star came (two bits
+    // of the HUD's flags), and a runner's head hit where it is drawn (combat.ts headAxis), which a client's shots and
     // the server's must agree on.
     expect(PROTOCOL_VERSION).toBe(10);
     room.close();

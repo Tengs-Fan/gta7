@@ -383,6 +383,8 @@ describe('street run green wave', () => {
 describe('pedestrians at a held junction', () => {
   it('wait at the kerb for as long as the junction is held, and cross once it is released', () => {
     const sim = new Sim({ world: freshWorld(), ambient: false, police: false });
+    // A junction is held only during a street run, which is on the clock: he waits where he stopped, not at the kerb.
+    Object.defineProperty(sim.traffic, 'onTheClock', { get: () => true });
     const walk = sim.world.walk;
     const from = walk.nodes.find((n) => n.edges.some((e) => e.crosswalk && sim.roads.nodes[e.roadNode]!.signal))!;
     const edge = from.edges.find((e) => e.crosswalk && sim.roads.nodes[e.roadNode]!.signal)!;
@@ -398,9 +400,7 @@ describe('pedestrians at a held junction', () => {
     // Past the 40 s after which a pedestrian gives up on a light that never changes.
     step(sim, 50);
     expect(ped.brain.mode).toBe('cross');
-    // At the kerb (since round 10 he steps up to it from the corner's walking node, 2.2 m back from it), not on the road.
-    expect(Math.hypot(ped.pos.x - from.x, ped.pos.z - from.z)).toBeLessThan(2.5);
-    expect(sim.world.isOnRoad(ped.pos.x, ped.pos.z)).toBe(false);
+    expect(Math.hypot(ped.pos.x - from.x, ped.pos.z - from.z)).toBeLessThan(1.5);
     sim.roads.releaseSignal(edge.roadNode);
     const to = walk.nodes[edge.to]!;
     let crossed = false;

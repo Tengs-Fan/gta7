@@ -67,8 +67,9 @@ export interface PedBrain {
   dodgeX: number;
   dodgeZ: number;
   /**
-   * Stopped somewhere on his walk (streetLife.ts, and waiting at a crossing): the step he is at, the bench (by
-   * StreetLife's index) and seat he has, the group he stands with, and the place he makes for and the way he faces there.
+   * Stopped somewhere on his walk (streetLife.ts, and waiting at a crossing): the step he is at (-1: at a crossing with
+   * no place at the kerb yet), the bench (by StreetLife's index) and seat he has, the group he stands with, and the
+   * place he makes for and the way he faces there.
    */
   phase: number;
   bench: number;
@@ -114,7 +115,7 @@ export function makeBrain(mode: PedMode): PedBrain {
     dodge: 0,
     dodgeX: 0,
     dodgeZ: 0,
-    phase: 0,
+    phase: -1,
     bench: -1,
     seat: 0,
     group: -1,
