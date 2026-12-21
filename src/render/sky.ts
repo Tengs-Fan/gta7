@@ -219,7 +219,6 @@ uniform float uMoon;
 uniform float uMoonPhase;
 uniform float uHalo;
 uniform float uNight;
-uniform float uGolden;
 // Dusk and dawn: how strongly the horizon warms towards the sun and cools away from it, the gold along the
 // horizon towards it, the horizon's colour towards the sun (pinker at dawn) and away from it, the earth's shadow on the eastern sky after sunset (strength, its top as a sine, its colour) and the pink
 // band above it.
@@ -268,9 +267,8 @@ uniform float uShaftOff;
 uniform mat3 uStarRot;
 uniform float uTwinkle;
 uniform float uCamY;
-// Weather: cloud greyness 0..1, darkening of rain clouds 0..1, lightning flash 0..1.
+// Weather: cloud greyness 0..1, lightning flash 0..1.
 uniform float uOvercast;
-uniform float uStormDark;
 uniform float uFlash;
 // The strike's channels: each one's bearing (unit xz), how far off it stands (m) and its seed; how brightly they glow
 // (they outlast the flash a little); and where the first enters the clouds, which light up most round it.

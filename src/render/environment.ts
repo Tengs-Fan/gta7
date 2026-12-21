@@ -502,7 +502,7 @@ const FLASH_HEMI = 1.0;
 /** Seconds in which a bolt's glow falls by 1 - 1/e. */
 const BOLT_COOL = 0.2;
 
-/** How much rain and storm darken the sky's clouds (the sky's uStormDark). */
+/** How much rain and storm darken the sky's clouds. */
 function stormDarkOf(rain: number, storm: number): number {
   return RAIN_DARK * rain + STORM_DARK * storm;
 }
@@ -758,7 +758,6 @@ export class Environment {
         uTwinkle: { value: 0 },
         uCamY: { value: 2 },
         uOvercast: { value: 0 },
-        uStormDark: { value: 0 },
         uFlash: { value: 0 },
         uBolt: { value: Array.from({ length: BOLTS }, () => new THREE.Vector4(0, 1, 1000, 1)) },
         uBoltGlow: { value: 0 },
@@ -1092,7 +1091,6 @@ export class Environment {
     u.uMoon!.value = smoothstep(0.3, 0.85, night) * (1 - 0.8 * cloud);
     u.uNight!.value = night;
     u.uOvercast!.value = cloud;
-    u.uStormDark!.value = stormDarkOf(rain, storm);
     u.uFlash!.value = flash;
     // The channels cool a little slower than the flash fades, and glow only with one: with flashes turned off neither shows.
     u.uBoltGlow!.value = Math.max(flash, flash > 0 ? (u.uBoltGlow!.value as number) * Math.exp(-Math.max(time - this.boltTime, 0) / BOLT_COOL) : 0);
@@ -1330,10 +1328,8 @@ export class Environment {
     c.offBase.copy(u.uOffBase!.value as THREE.Vector2);
     const turned = this.tmpWind.set(Math.sin(CLOUD_HEADING - SWAY_TURN), Math.cos(CLOUD_HEADING - SWAY_TURN));
     layerOffset(cam.x, cam.z, turned, CLOUD_DRIFT.base * secs * Math.cos(SWAY_TURN), -CLOUD_DRIFT.base * secs * Math.sin(SWAY_TURN), CLOUD_TILE.sway, CLOUD_TILE.sway, c.offSway);
-    for (const [off, tile] of [[c.offHeads, BILLOW_TILE.heads], [c.offCrumble, BILLOW_TILE.crumble]] as const) {
-      layerOffset(cam.x, cam.z, wind, CLOUD_DRIFT.billow * secs, 0, tile, tile, this.tmpOff);
-      off.set(this.tmpOff.x, -(((CLOUD_DRIFT.rise * secs) / tile) % 1), this.tmpOff.y);
-    }
+    this.billowOffset(cam, wind, secs, BILLOW_TILE.heads, c.offHeads);
+    this.billowOffset(cam, wind, secs, BILLOW_TILE.crumble, c.offCrumble);
     c.threshold = u.uCloudT!.value as number;
     c.base = this.deck.base;
     c.thick = this.deck.thick;
@@ -1344,6 +1340,12 @@ export class Environment {
     L.y -= 0.09 * smoothstep(0.3, 0, L.y);
     L.normalize();
     this.clouds.update(c);
+  }
+
+  /** The billows' offset in tiles: they drift a little slower than the plan of the clouds and rise through them. */
+  private billowOffset(cam: THREE.Vector3, wind: THREE.Vector2, secs: number, tile: number, out: THREE.Vector3): void {
+    const o = layerOffset(cam.x, cam.z, wind, CLOUD_DRIFT.billow * secs, 0, tile, tile, this.tmpOff);
+    out.set(o.x, -(((CLOUD_DRIFT.rise * secs) / tile) % 1), o.y);
   }
 
   private readonly tmpWind = new THREE.Vector2();
