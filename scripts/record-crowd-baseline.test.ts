@@ -2,7 +2,7 @@
 // as a vitest file outside the normal suite (tsx is not installed):
 //   CROWD_OUT=/tmp/out.json npx vitest run --root <worktree> --config scripts/record-crowd.vitest.config.ts
 // The committed fixture tests/unit/fixtures/crowd_sp.json was recorded this way: first in a scratch worktree at 72d0b98
-// (to hold the crowd to its output through the change to drawing the local player by id), and again when round 9
+// (to hold the crowd to its output through the change to drawing the local player by id), and again when rounds 9 and 11
 // redrew the figures. Record it again whenever what the crowd draws is meant to change.
 
 import { writeFileSync } from 'node:fs';
