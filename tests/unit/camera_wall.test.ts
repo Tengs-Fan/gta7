@@ -2,7 +2,7 @@
 // its corner): the boom shortens along its own line toward his shoulder and nothing else changes. The view keeps the
 // look's pitch and yaw, the camera stays on his side of every wall with its near plane clear of them, it slides along
 // the wall as the view turns and comes in and out without a jump, aiming or not (the crosshair ray stays the view
-// drawn); he is whole from 0.9 m of boom and dissolves at the lens nearer than that, as anyone does (with a gun out: with nothing in hand the camera goes up over a boom that short). Elsewhere (an open
+// drawn); he is whole from 0.8 m of boom and dissolves at the lens nearer than that, as anyone does (with a gun out: with nothing in hand the camera goes up over a boom that short). Elsewhere (an open
 // street, a trunk behind him, the sniper's scope) it frames him as before.
 
 import * as THREE from 'three';

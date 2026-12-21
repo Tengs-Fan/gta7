@@ -150,7 +150,7 @@ const LENS = 0.5;
  * raised ground) shortens it along that line, toward the shoulder, and the view keeps the player's pitch and yaw: the
  * camera slides along a wall as the view turns. With a gun or a throwable out that is all: with his back right against a
  * wall the boom is as long as the room behind him (0.34 m from his centre 0.36 m off it) and he dissolves at the lens
- * (crowd.ts LENS_FADE_GONE .. LENS_FADE_FULL) as anyone that near it does; from 0.9 m of boom he is whole. With nothing
+ * (crowd.ts LENS_FADE_GONE .. LENS_FADE_FULL) as anyone that near it does; from 0.8 m of boom he is whole. With nothing
  * in hand that has a reticle the camera goes up over him where the boom is that short (see PERCH_RISE).
  *
  * The boom's root stops SIDE_CLEAR (m) short of a wall beside him on the shoulder's side, as far in as his head: the
@@ -205,22 +205,21 @@ const FLOOR_FALL = 9;
  * With little room behind him (his back to a wall, in a corner) the boom leaves the camera at his shoulder, his head at
  * the lens: dissolved, or out of the frame. So as the boom shortens from PERCH_FAR to PERCH_NEAR (m) the camera goes
  * over to a perch PERCH_RISE above his head and PERCH_BACK behind it, the view tilted down to PERCH_PITCH (rad) and the
- * lens opened by PERCH_FOV (degrees): head and shoulders in the frame, and every vertex of him at least 0.9 m deep
- * (LENS_FADE_FULL). The lens dissolves by the pixel, so it is the hair facing the camera that must be that deep, 0.14 m
- * nearer than the middle of his head: from 1.05 m above him it was 0.83 m and he showed through for as long as he stood.
+ * lens opened by PERCH_FOV (degrees): head and shoulders in the frame, and the
+ * middle of his head 0.97 m deep, so none of him is within the lens fade (LENS_FADE_FULL).
  * (Main looked down on him at up to 0.81.) It eases at PERCH_EASE (rad/s, a critically damped spring), and fades out as
  * the player looks up from PERCH_LOOK to PERCH_LOOK_GONE (rad). Only with nothing in hand that has a reticle: with a
  * gun or a throwable out the view is the look's, as the shot goes where the reticle is.
  */
-const PERCH_NEAR = 1.05;
-const PERCH_FAR = 1.6;
-const PERCH_RISE = 1.35;
+const PERCH_NEAR = 0.9;
+const PERCH_FAR = 1.5;
+const PERCH_RISE = 1.05;
 const PERCH_BACK = 0.3;
 const PERCH_PITCH = 0.81;
 const PERCH_FOV = 22;
 const PERCH_EASE = 10;
-const PERCH_LOOK = 0;
-const PERCH_LOOK_GONE = 1.05;
+const PERCH_LOOK = -0.15;
+const PERCH_LOOK_GONE = 0.9;
 /**
  * The lens's near plane (m), and what it comes in to on the perch: looking down beside the wall at his back with the
  * view turned, a 0.3 m near plane reaches into it.
