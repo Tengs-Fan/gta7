@@ -711,6 +711,83 @@ describe('feet on uneven ground', () => {
   });
 });
 
+describe('feet over ground he is not standing on', () => {
+  it.each([0, 4.3])('jumping at %f m/s his legs tuck as he rises and never pop, with the ground under him bound', (speed) => {
+    for (const bound of [true, false]) {
+      const c = person(1);
+      const cv = new CrowdView();
+      if (bound) cv.bindGround(() => 0);
+      if (speed) {
+        c.moveZ = 1;
+        c.moveSpeed = speed;
+      }
+      let apex = 0;
+      let tucked = 0;
+      let jump = 0;
+      let last: number[] | null = null;
+      for (let f = 0; f < 180; f++) {
+        if (f === 60) c.wantJump = true;
+        for (let k = 0; k < 4; k++) stepCharacter(c, 1 / 240, flat);
+        cv.sync([c], c.pos.x, c.pos.z, 1 / 60);
+        const lift = [0, 1].map((i) => origin(matrixAt(parts(cv).shoe!, i)).y - c.pos.y);
+        if (c.pos.y > apex) {
+          apex = c.pos.y;
+          tucked = Math.min(...lift);
+        }
+        // (How far a shoe moves in his frame between two frames of the jump: 18 to 30 cm where the tuck popped in.)
+        if (last && !c.onGround) for (let i = 0; i < 2; i++) jump = Math.max(jump, Math.abs(lift[i]! - last[i]!));
+        last = lift;
+      }
+      expect(apex).toBeGreaterThan(0.8);
+      expect(tucked, `bound ${bound}`).toBeGreaterThan(0.25);
+      expect(jump, `bound ${bound}`).toBeLessThan(0.09);
+    }
+  });
+
+  it.each([0.6, 1, 2, 2.6])('pushing against a face %f m high he keeps his feet on the ground before it', (face) => {
+    const g = (_x: number, z: number): number => (z > 3 ? face : 0);
+    const host: CharacterPhysicsHost = { ...flat, world: { ...flat.world, groundHeight: g } as unknown as StaticWorld };
+    for (const speed of [1.45, 4.3]) {
+      const c = person(1);
+      const cv = new CrowdView();
+      cv.bindGround(g);
+      c.moveZ = 1;
+      c.moveSpeed = speed;
+      let knee = -Infinity;
+      for (let f = 0; f < 360; f++) {
+        // Walks away again at the end: nothing of the wall stays in his legs.
+        if (f === 260) c.moveZ = -1;
+        for (let k = 0; k < 4; k++) stepCharacter(c, 1 / 240, host);
+        cv.sync([c], c.pos.x, c.pos.z, 1 / 60);
+        for (const name of ['thigh', 'shin', 'shoe']) for (let i = 0; i < 2; i++) {
+          for (const e of matrixAt(parts(cv)[name]!, i).elements) if (!Number.isFinite(e)) expect.fail(`${name} at frame ${f}, ${speed} m/s`);
+        }
+        const l = limbs(cv, c);
+        for (const leg of l.legs) knee = Math.max(knee, leg.knee.y - leg.hip.y);
+      }
+      expect(c.pos.y).toBe(0);
+      expect(knee, `${speed} m/s`).toBeLessThan(0);
+    }
+  });
+
+  it('beside the edge of a pier no foot reaches for the bottom', () => {
+    const g = (x: number): number => (x > 0.05 ? -8 : 0);
+    const host: CharacterPhysicsHost = { ...flat, world: { ...flat.world, groundHeight: () => 0 } as unknown as StaticWorld };
+    const c = person(1);
+    const cv = new CrowdView();
+    cv.bindGround(g);
+    c.moveZ = 1;
+    c.moveSpeed = 1.45;
+    let low = Infinity;
+    for (let f = 0; f < 200; f++) {
+      for (let k = 0; k < 4; k++) stepCharacter(c, 1 / 240, host);
+      cv.sync([c], c.pos.x, c.pos.z, 1 / 60);
+      for (let i = 0; i < 2; i++) low = Math.min(low, soleLow(matrixAt(parts(cv).shoe!, i)));
+    }
+    expect(low).toBeGreaterThan(-0.01);
+  });
+});
+
 describe('getting up', () => {
   it.each([4.3, 7.4])('knocked down at %f m/s, he gets up onto both feet set as he stands, not into the stride he fell in', (speed) => {
     for (const id of [1, 2, 3]) {

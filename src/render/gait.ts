@@ -273,7 +273,7 @@ export function swingAnkle(leg: LegPose, scale: number, clear = 0): void {
   let pitch = SWING_DORSI - shin;
   if (f.pitch <= pitch) return;
   const y = (leg.ankle.y - clear) / (TOE_REACH * scale);
-  if (y < 1) pitch = Math.max(pitch, TOE_ANGLE - Math.asin(y));
+  if (y < 1) pitch = Math.max(pitch, TOE_ANGLE - Math.asin(Math.max(-1, y)));
   f.pitch = Math.min(f.pitch, pitch);
 }
 
@@ -672,14 +672,25 @@ export interface Ground {
   (x: number, z: number): number;
 }
 
+/**
+ * Ground further than this above or below him (m, the most the simulation lets him step) is not what his foot stands on:
+ * the face of a ramp or a ledge he cannot climb, the seabed beside a pier. A foot swung ahead over a 2 m ramp's face was
+ * lifted onto its top, further than the leg reaches, and one beside the edge of a pier reached for the bottom.
+ */
+const GROUND_REACH = 0.55;
+const near = (ground: Ground, x: number, z: number, y: number): number => {
+  const g = ground(x, z);
+  return Math.abs(g - y) > GROUND_REACH ? y : g;
+};
+
 /** Sets a planted foot's height and slope from the ground under its heel and toe. */
 export function settle(hold: Foothold, ground: Ground, scale: number): void {
   const fx = Math.sin(hold.yaw);
   const fz = Math.cos(hold.yaw);
   const heel = SKELETON.heel * scale;
   const toe = SKELETON.toe * scale;
-  const back = ground(hold.x - fx * heel, hold.z - fz * heel);
-  const front = ground(hold.x + fx * toe, hold.z + fz * toe);
+  const back = near(ground, hold.x - fx * heel, hold.z - fz * heel, hold.y);
+  const front = near(ground, hold.x + fx * toe, hold.z + fz * toe, hold.y);
   if (Math.abs(front - back) > EDGE) {
     hold.slope = 0;
     hold.y = Math.max(back, front);
@@ -710,8 +721,8 @@ export function overGround(hold: Foothold, f: HipFrame, foot: FootTarget, yaw: n
   const fz = Math.cos(yaw);
   const heel = SKELETON.heel * scale;
   const toe = SKELETON.toe * scale;
-  const back = ground(wx - fx * heel, wz - fz * heel);
-  const front = ground(wx + fx * toe, wz + fz * toe);
+  const back = near(ground, wx - fx * heel, wz - fz * heel, f.y);
+  const front = near(ground, wx + fx * toe, wz + fz * toe, f.y);
   const edge = Math.abs(front - back) > EDGE;
   const y = edge ? Math.max(back, front) : back + ((front - back) * heel) / (heel + toe);
   const slope = edge ? 0 : Math.atan2(front - back, heel + toe);

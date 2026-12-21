@@ -67,7 +67,7 @@ const HOLD_FAR = 1.5;
  */
 const HOLD_JUMP = 0.5;
 const PHASE_BACK = 0.3;
-/** Posed again after more than this many frames, his feet are set again: someone posed every other frame keeps them. */
+/** On his feet again after more than this many frames (lying, swimming, walking on out of sight), his feet are set again. */
 const HOLD_GAP = 3;
 /** Feet stand on the ground under them (a kerb, a slope) within this distance of the camera (m). */
 const FEET_NEAR = 40;
@@ -2418,7 +2418,8 @@ export class CrowdView {
     // The feet's holds: a planted foot stays put while the gait or the stance has it on the ground, steps when it must
     // and lifts with the gait; a foot in the air comes down where the gait has it. Near the camera each stands on the
     // ground under it (a kerb, a slope); further off on the ground under him.
-    const ground = this.ground && (c.pos.x - this.camX) ** 2 + (c.pos.z - this.camZ) ** 2 < FEET_NEAR * FEET_NEAR ? this.ground : null;
+    // (In the air his height is not the ground's: measured from there, the ground pulled the tucked legs straight down.)
+    const ground = this.ground && c.onGround && (c.pos.x - this.camX) ** 2 + (c.pos.z - this.camZ) ** 2 < FEET_NEAR * FEET_NEAR ? this.ground : null;
     HF.x = c.pos.x;
     HF.y = c.pos.y;
     HF.z = c.pos.z;
@@ -2499,7 +2500,7 @@ export class CrowdView {
         // and its toe dragged over the ground while a change of direction's 0.4 m was blended out.)
         const off = flat(HELD[i]!.x - LIFT_OFF[i]!.x, HELD[i]!.z - LIFT_OFF[i]!.z);
         unplant(hold, HF, HELD[i]!, LIFT_OFF[i]!, false, Math.min(0.25 * off, STEP_LIFT * s));
-      } else if (!GROUNDED[i] || entering || !reached) unplant(hold, HF, HELD[i]!, leg.foot, true, this.stepArc(flat(leg.foot.x - HELD[i]!.x, leg.foot.z - HELD[i]!.z), s));
+      } else if (!GROUNDED[i] || entering || !reached) unplant(hold, HF, HELD[i]!, leg.foot, c.onGround, this.stepArc(flat(leg.foot.x - HELD[i]!.x, leg.foot.z - HELD[i]!.z), s));
       else if (standing) {
         const off = flat(HELD[i]!.x - leg.foot.x, HELD[i]!.z - leg.foot.z);
         const turned = Math.abs(wrapAngle(hold.yaw - GAIT_YAW[i]!));
