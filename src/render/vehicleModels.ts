@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { assets } from './assets';
-import type { FollowSurface, Pt } from './vehicleGeometry';
+import { LAMP_ID, leanRoomFor, type FollowSurface, type Pt } from './vehicleGeometry';
 
 /** What each triangle of a model becomes. */
 type Part = 'paint' | 'livery' | 'dark' | 'metal' | 'plate' | 'glass' | 'head' | 'tail' | 'drop';
@@ -82,6 +82,13 @@ const MODELS: Readonly<Partial<Record<VehicleKind, ModelSpec>>> = (() => {
   };
 })();
 
+/**
+ * The models whose outline the refinement rounds off (refine's `smooth`): where the chase camera saw facets in their
+ * rear decks' corners, roof edges and arches. The sedan's (and the taxi's), the muscle car's and the pickup's read well
+ * as they are and keep their own.
+ */
+const SMOOTHED: ReadonlySet<VehicleKind> = new Set(['compact', 'sports', 'police']);
+
 /** Longest edge of the fitted, refined body (m): dents move vertices this far apart smoothly. */
 const MAX_EDGE = 0.22;
 /** Drawn wheel centres: the physics' axles, as fractions of the length (as vehicleView's AXLE). */
@@ -121,6 +128,13 @@ export interface CarModel {
   readonly farPaint: THREE.BufferGeometry;
   readonly farTrim: THREE.BufferGeometry;
   readonly farGlass: THREE.BufferGeometry;
+  /**
+   * The lamps' lenses, the model's own lamp faces 3 mm proud of where they were, with the
+   * `lamp` attribute (LAMP_ID, across, up) the fittings' material lights them by; drawn near, in the fittings' draw.
+   */
+  readonly lens: THREE.BufferGeometry;
+  /** Whether the reverse lamp is the model's own white lamp (in `lens`), or one the view makes up. */
+  readonly ownReverse: boolean;
   /** Lamps: left (+x) then right, and one reverse lamp. */
   readonly head: readonly ModelLamp[];
   readonly tail: readonly ModelLamp[];
@@ -280,15 +294,43 @@ function lengthWarp(half: number, zr: number, zf: number, a: number): (z: number
  * of the model's faces. (Normals computed on the refined mesh instead are flat over the middle of every original face
  * and bend only in a band one refined edge wide along its edges, which drew the low-poly facets as wavy blotches.)
  */
-function refine(positions: THREE.Vector3[], tris: Array<[number, number, number]>, parts: Part[], normals: Float32Array, maxEdge: number): { positions: THREE.Vector3[]; tris: Array<[number, number, number]>; parts: Part[]; normals: Float32Array } {
+function refine(positions: THREE.Vector3[], tris: Array<[number, number, number]>, parts: Part[], normals: Float32Array, maxEdge: number, smooth = false): { positions: THREE.Vector3[]; flat: THREE.Vector3[]; tris: Array<[number, number, number]>; parts: Part[]; normals: Float32Array } {
   let T = tris;
   let P = parts;
   let N: ArrayLike<number> = normals;
   const max2 = maxEdge * maxEdge;
+  // Where each vertex would be without the smoothing (the edges are split by these, so the pieces are the same).
+  const flat = positions.map((p) => p.clone());
+  const nu = new THREE.Vector3();
+  const nv = new THREE.Vector3();
+  const d = new THREE.Vector3();
   for (let pass = 0; pass < 12; pass++) {
-    const mid = new Map<string, number>();
-    const key = (a: number, b: number): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
-    const long = (a: number, b: number): boolean => positions[a]!.distanceToSquared(positions[b]!) > max2;
+    const mid = new Map<number, number>();
+    // (An edge as one number: the lesser vertex index times 2^21 plus the greater; a body has far fewer vertices.)
+    const key = (a: number, b: number): number => (a < b ? a * 2097152 + b : b * 2097152 + a);
+    const long = (a: number, b: number): boolean => flat[a]!.distanceToSquared(flat[b]!) > max2;
+    // A painted edge two painted triangles share with the same corner normals at both its ends (inside the crease
+    // angle, cornerNormals) is smooth: its middle goes onto the curve those normals describe.
+    const edges = new Map<number, { n: number; ok: boolean; u: number; nu: number[]; nv: number[] }>();
+    if (smooth) {
+      T.forEach(([a, b, c], t) => {
+        const painted = P[t] === 'paint' || P[t] === 'livery';
+        const at = (k: number): number[] => [N[t * 9 + k * 3]!, N[t * 9 + k * 3 + 1]!, N[t * 9 + k * 3 + 2]!];
+        ([[a, b, 0, 1], [b, c, 1, 2], [c, a, 2, 0]] as const).forEach(([u, v, ku, kv]) => {
+          const k = key(u, v);
+          const e = edges.get(k);
+          const lo = u < v;
+          const n0 = lo ? at(ku) : at(kv);
+          const n1 = lo ? at(kv) : at(ku);
+          if (!e) edges.set(k, { n: 1, ok: painted, u: Math.min(u, v), nu: n0, nv: n1 });
+          else {
+            e.n++;
+            const same = (p: number[], q: number[]): boolean => p[0]! * q[0]! + p[1]! * q[1]! + p[2]! * q[2]! > 0.9995;
+            e.ok &&= painted && same(e.nu, n0) && same(e.nv, n1);
+          }
+        });
+      });
+    }
     let any = false;
     for (const [a, b, c] of T) {
       for (const [u, v] of [[a, b], [b, c], [c, a]] as const) {
@@ -296,7 +338,18 @@ function refine(positions: THREE.Vector3[], tris: Array<[number, number, number]
         const k = key(u, v);
         if (!mid.has(k)) {
           mid.set(k, positions.length);
-          positions.push(positions[u]!.clone().add(positions[v]!).multiplyScalar(0.5));
+          const m = positions[u]!.clone().add(positions[v]!).multiplyScalar(0.5);
+          const e = edges.get(k);
+          if (e && e.n === 2 && e.ok) {
+            // The cubic (PN triangle) edge's middle: (p0 + p1) / 2 - ((p1 - p0).n0 n0 + (p0 - p1).n1 n1) / 8.
+            const [p0, p1] = e.u === u ? [positions[u]!, positions[v]!] : [positions[v]!, positions[u]!];
+            nu.fromArray(e.nu);
+            nv.fromArray(e.nv);
+            d.subVectors(p1, p0);
+            m.addScaledVector(nu, -d.dot(nu) / 8).addScaledVector(nv, d.dot(nv) / 8);
+          }
+          positions.push(m);
+          flat.push(flat[u]!.clone().add(flat[v]!).multiplyScalar(0.5));
           any = true;
         }
       }
@@ -306,30 +359,42 @@ function refine(positions: THREE.Vector3[], tris: Array<[number, number, number]
     const NP: Part[] = [];
     const NN: number[] = [];
     const n = new THREE.Vector3();
+    // The triangle's corner normals by vertex, with its split edges' middles: up to six, in flat arrays (a map a
+    // triangle was most of the refinement's time).
+    const ids = [0, 0, 0, -1, -1, -1];
+    const cn = new Float64Array(18);
+    const at = (k: number): number => {
+      for (let i = 0; i < 6; i++) if (ids[i] === k) return i * 3;
+      return 0;
+    };
     T.forEach(([a, b, c], t) => {
       const part = P[t]!;
       const ab = mid.get(key(a, b));
       const bc = mid.get(key(b, c));
       const ca = mid.get(key(c, a));
-      // The triangle's corner normals by vertex, with its split edges' midpoints.
-      const corner = new Map<number, readonly number[]>([
-        [a, [N[t * 9]!, N[t * 9 + 1]!, N[t * 9 + 2]!]],
-        [b, [N[t * 9 + 3]!, N[t * 9 + 4]!, N[t * 9 + 5]!]],
-        [c, [N[t * 9 + 6]!, N[t * 9 + 7]!, N[t * 9 + 8]!]],
-      ]);
-      for (const [m, u, v] of [[ab, a, b], [bc, b, c], [ca, c, a]] as const) {
-        if (m === undefined) continue;
-        const nu = corner.get(u)!;
-        const nv = corner.get(v)!;
-        n.set(nu[0]! + nv[0]!, nu[1]! + nv[1]!, nu[2]! + nv[2]!);
-        if (n.lengthSq() < 1e-12) n.set(nu[0]!, nu[1]!, nu[2]!);
+      ids[0] = a;
+      ids[1] = b;
+      ids[2] = c;
+      for (let i = 0; i < 9; i++) cn[i] = N[t * 9 + i]!;
+      ([[ab, a, b], [bc, b, c], [ca, c, a]] as const).forEach(([m, u, v], e) => {
+        ids[3 + e] = m ?? -1;
+        if (m === undefined) return;
+        const iu = at(u);
+        const iv = at(v);
+        n.set(cn[iu]! + cn[iv]!, cn[iu + 1]! + cn[iv + 1]!, cn[iu + 2]! + cn[iv + 2]!);
+        if (n.lengthSq() < 1e-12) n.set(cn[iu]!, cn[iu + 1]!, cn[iu + 2]!);
         n.normalize();
-        corner.set(m, [n.x, n.y, n.z]);
-      }
+        cn[9 + e * 3] = n.x;
+        cn[10 + e * 3] = n.y;
+        cn[11 + e * 3] = n.z;
+      });
       const emit = (x: number, y: number, z: number): void => {
         NT.push([x, y, z]);
         NP.push(part);
-        for (const k of [x, y, z]) NN.push(...corner.get(k)!);
+        for (const k of [x, y, z]) {
+          const i = at(k);
+          NN.push(cn[i]!, cn[i + 1]!, cn[i + 2]!);
+        }
       };
       if (ab !== undefined && bc !== undefined && ca !== undefined) {
         emit(a, ab, ca);
@@ -363,7 +428,7 @@ function refine(positions: THREE.Vector3[], tris: Array<[number, number, number]
     P = NP;
     N = NN;
   }
-  return { positions, tris: T, parts: P, normals: Float32Array.from(N) };
+  return { positions, flat, tris: T, parts: P, normals: Float32Array.from(N) };
 }
 
 /** Welds the triangles by position into an indexed list. */
@@ -774,18 +839,62 @@ interface Hit {
 /** Casts a ray (origin, unit direction) at the body's triangles that `keep` passes (its glass alone with `glass`, else never its glass). */
 type SurfaceCast = (origin: THREE.Vector3, dir: THREE.Vector3) => Hit | null;
 
+/** Bins (m) of the grids that find the triangles under a ray along an axis. */
+const CAST_BIN = 0.1;
+
 function surfaceCast(tris: readonly Tri[], keep: (t: Tri) => boolean, glass = false): SurfaceCast {
   const list = tris.filter((t) => (t.part === 'glass') === glass && keep(t));
   const ray = new THREE.Ray();
   const at = new THREE.Vector3();
   const ab = new THREE.Vector3();
   const ac = new THREE.Vector3();
+  // A ray along an axis meets only the triangles whose bounds across it hold its origin: one grid per axis, by the
+  // other two coordinates, finds them (the kit's thousands of rays each tested every triangle, 100-200 ms a model).
+  const grids: Array<Map<number, Tri[]> | undefined> = [];
+  const coords = (axis: number): [number, number] => (axis === 0 ? [1, 2] : axis === 1 ? [0, 2] : [0, 1]);
+  const binKey = (i: number, j: number): number => (i + 4096) * 8192 + (j + 4096);
+  const gridOf = (axis: number): Map<number, Tri[]> => {
+    let g = grids[axis];
+    if (g) return g;
+    g = new Map();
+    const [u, v] = coords(axis);
+    for (const t of list) {
+      let u0 = Infinity;
+      let u1 = -Infinity;
+      let v0 = Infinity;
+      let v1 = -Infinity;
+      for (const p of t.p) {
+        const a = p.getComponent(u);
+        const b = p.getComponent(v);
+        u0 = Math.min(u0, a);
+        u1 = Math.max(u1, a);
+        v0 = Math.min(v0, b);
+        v1 = Math.max(v1, b);
+      }
+      for (let i = Math.floor(u0 / CAST_BIN); i <= Math.floor(u1 / CAST_BIN); i++) {
+        for (let j = Math.floor(v0 / CAST_BIN); j <= Math.floor(v1 / CAST_BIN); j++) {
+          const k = binKey(i, j);
+          const cell = g.get(k);
+          if (cell) cell.push(t);
+          else g.set(k, [t]);
+        }
+      }
+    }
+    grids[axis] = g;
+    return g;
+  };
   return (origin, dir) => {
     ray.set(origin, dir);
+    const axis = Math.abs(dir.x) === 1 ? 0 : Math.abs(dir.y) === 1 ? 1 : Math.abs(dir.z) === 1 ? 2 : -1;
+    let candidates: readonly Tri[] = list;
+    if (axis >= 0) {
+      const [u, v] = coords(axis);
+      candidates = gridOf(axis).get(binKey(Math.floor(origin.getComponent(u) / CAST_BIN), Math.floor(origin.getComponent(v) / CAST_BIN))) ?? [];
+    }
     let best = Infinity;
     let hit: Tri | null = null;
     const p = new THREE.Vector3();
-    for (const t of list) {
+    for (const t of candidates) {
       if (!ray.intersectTriangle(t.p[0], t.p[1], t.p[2], false, at)) continue;
       const d = at.distanceToSquared(origin);
       if (d >= best) continue;
@@ -820,11 +929,11 @@ class Kit {
     const [p, q] = n.dot(out) >= 0 ? [b, c] : [c, b];
     n.normalize().multiplyScalar(Math.sign(n.dot(out)) || 1);
     const [u, v] = cell === 'mirror' ? MIRROR_UV : TRIM_UV[cell]!;
+    // (The far copy is drawn with a polygon offset that keeps it clear of the paint at any distance: vehicleView's
+    // farFittingsMat.)
     for (const k of far ? [0, 1] : [0]) {
-      // The far copy stands FAR_LIFT further out, clear of the depth buffer's precision at 100 m and more.
-      const lift = k === 1 ? FAR_LIFT : 0;
       for (const x of [a, p, q]) {
-        this.pos[k]!.push(x.x + n.x * lift, x.y + n.y * lift, x.z + n.z * lift);
+        this.pos[k]!.push(x.x, x.y, x.z);
         this.nor[k]!.push(n.x, n.y, n.z);
         this.uv[k]!.push(u, v);
       }
@@ -854,6 +963,10 @@ class Kit {
     for (const h of cells) {
       const out = h.reduce((v, x) => v.add(x.normal), new THREE.Vector3());
       const [a, b, c, d] = h.map(up) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
+      // A cell whose corners lie on two surfaces at different depths (a step in the body, a panel's edge over a wheel
+      // arch's wall) stands across the surface as a fin: none is drawn.
+      const across = new THREE.Vector3().subVectors(c, a).cross(new THREE.Vector3().subVectors(d, b));
+      if (Math.abs(across.normalize().dot(out.clone().normalize())) < 0.5) continue;
       this.tri(a, b, c, out, cell, far);
       this.tri(a, c, d, out, cell, far);
     }
@@ -936,11 +1049,246 @@ interface KitFrame {
   readonly cabinZ: readonly [number, number, number, number];
   readonly roofTopY: number;
   readonly rearWindow: { readonly z: number; readonly y: number } | null;
+  /** The mirrors' housings (placeMirrors): their glass goes on their backs. */
+  readonly mirrors: readonly Mirror[];
+  /** Each lamp's own faces (a bezel goes round them). */
+  readonly lamps: readonly LampFaces[];
 }
 
-/** How much further out the far version's fittings stand than the near ones (m). */
-const FAR_LIFT = 0.01;
+/** A lamp of the model: its faces, its frame and the id its lens is lit by. */
+interface LampFaces {
+  readonly id: number;
+  readonly lamp: ModelLamp;
+  readonly tris: readonly Tri[];
+  /** The bezel's finish: satin round the head lamps, dark round the rest. */
+  readonly cell: Cell;
+}
 
+/** How far a lens's face stands off the model's lamp face, and a bezel's width round it (m). */
+const LENS_PROUD = 0.003;
+const BEZEL = 0.016;
+
+/** Atlas texture coordinates of each lens's colour in the fittings atlas (for the software tier's plain stand-ins). */
+export const LENS_UV: Readonly<Record<number, readonly [number, number]>> = {
+  [LAMP_ID.headLeft]: [0.578, 0.922],
+  [LAMP_ID.headRight]: [0.578, 0.922],
+  [LAMP_ID.tailLeft]: [0.922, 0.922],
+  [LAMP_ID.tailRight]: [0.922, 0.922],
+  [LAMP_ID.reverse]: [0.922, 0.578],
+  [LAMP_ID.sideLeft]: [0.578, 0.578],
+  [LAMP_ID.sideRight]: [0.578, 0.578],
+};
+
+/** The model's lamps by side and end: head lamps, tail lamps and its own white rear lamps, each with its id. */
+function lampFaces(tris: readonly Tri[], head: readonly ModelLamp[], tail: readonly ModelLamp[], white: readonly ModelLamp[]): LampFaces[] {
+  const out: LampFaces[] = [];
+  const group = (part: Part, front: boolean, lamps: readonly ModelLamp[], ids: readonly [number, number], cell: Cell): void => {
+    for (const side of [1, -1]) {
+      const own = tris.filter((t) => {
+        if (t.part !== part) return false;
+        const cx = (t.p[0].x + t.p[1].x + t.p[2].x) / 3;
+        const cz = (t.p[0].z + t.p[1].z + t.p[2].z) / 3;
+        return cx * side >= 0 && cz > 0 === front;
+      });
+      const lamp = lamps.find((l) => l.at.x * side >= 0);
+      if (own.length > 0 && lamp) out.push({ id: side > 0 ? ids[0] : ids[1], lamp, tris: own, cell });
+    }
+  };
+  group('head', true, head, [LAMP_ID.headLeft, LAMP_ID.headRight], 'metal');
+  group('tail', false, tail, [LAMP_ID.tailLeft, LAMP_ID.tailRight], 'dark');
+  group('head', false, white, [LAMP_ID.reverse, LAMP_ID.reverse], 'dark');
+  return out;
+}
+
+/** A lamp's frame: where a point lies across it from its inner edge to its outer one, and up it (0..1). */
+function lampCoords(l: ModelLamp): (p: THREE.Vector3) => [number, number] {
+  const up = new THREE.Vector3().crossVectors(l.normal, l.across);
+  // Outer: towards the flank.
+  const flip = l.across.x * Math.sign(l.at.x || 1) < 0;
+  const d = new THREE.Vector3();
+  return (p) => {
+    d.subVectors(p, l.at);
+    const u = THREE.MathUtils.clamp(d.dot(l.across) / l.size[0] + 0.5, 0, 1);
+    return [flip ? 1 - u : u, THREE.MathUtils.clamp(d.dot(up) / l.size[1] + 0.5, 0, 1)];
+  };
+}
+
+/** The open edges of a set of triangles (used by one of them), each in its triangle's winding. */
+function openEdges(tris: readonly Tri[]): Array<[THREE.Vector3, THREE.Vector3]> {
+  const key = (p: THREE.Vector3): string => `${Math.round(p.x * 1e4)},${Math.round(p.y * 1e4)},${Math.round(p.z * 1e4)}`;
+  const uses = new Map<string, { a: THREE.Vector3; b: THREE.Vector3; n: number }>();
+  for (const t of tris) {
+    for (let k = 0; k < 3; k++) {
+      const a = t.p[k]!;
+      const b = t.p[(k + 1) % 3]!;
+      const ka = key(a);
+      const kb = key(b);
+      const e = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+      const u = uses.get(e);
+      if (u) u.n++;
+      else uses.set(e, { a, b, n: 1 });
+    }
+  }
+  return [...uses.values()].filter((u) => u.n === 1).map((u) => [u.a, u.b]);
+}
+
+/**
+ * The lenses of a model's lamps: each lamp's own faces moved LENS_PROUD out along its normal, every vertex carrying its
+ * lamp's id and place across and up it.
+ */
+function lensGeometry(lamps: readonly LampFaces[]): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const lamp: number[] = [];
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  for (const g of lamps) {
+    const at = lampCoords(g.lamp);
+    const lift = g.lamp.normal.clone().multiplyScalar(LENS_PROUD);
+    const [cu, cv] = LENS_UV[g.id]!;
+    const emit = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3): void => {
+      n.crossVectors(ab.subVectors(b, a), ac.subVectors(c, a));
+      if (n.lengthSq() < 1e-14) return;
+      n.normalize();
+      for (const p of [a, b, c]) {
+        pos.push(p.x, p.y, p.z);
+        nor.push(n.x, n.y, n.z);
+        uv.push(cu, cv);
+        const [u, v] = at(p);
+        // (Its width over its height: the patterns are drawn round on it.)
+        lamp.push(g.id, u, v, g.lamp.size[0] / g.lamp.size[1]);
+      }
+    };
+    // (No walls back to the paint: the bezel's rim stands over the lens's edge.)
+    for (const t of g.tris) emit(t.p[0].clone().add(lift), t.p[1].clone().add(lift), t.p[2].clone().add(lift));
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  out.setAttribute('lamp', new THREE.Float32BufferAttribute(lamp, 4));
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
+}
+
+/** A door mirror: which side, the housing's box (vehicle frame) and where its arm meets the door (|x|). */
+interface Mirror {
+  readonly side: number;
+  readonly box: THREE.Box3;
+  readonly doorX: number;
+}
+
+/** A mirror housing's size up and along the car (m), and how far past the body's half width it may reach. */
+const MIRROR_H = 0.1;
+const MIRROR_D = 0.1;
+const MIRROR_REACH = 0.024;
+
+/**
+ * Where the door mirrors go: just ahead of each side window's front foot, at the foot of the windscreen's pillar, a
+ * wedge reaching out from the door to the body's width and 2.4 cm past it (VAL-CAR-002 holds the drawn car's width to
+ * the sim's within 3 %, both mirrors together). Each model's own mirror (a painted block a little forward, which read
+ * as a black cube on the cruiser's wing once housed in dark trim) is dropped: its triangles become 'drop'.
+ */
+function placeMirrors(tris: Tri[], hw: number, glass: readonly THREE.Vector3[], cabinHalf: number, beltY: number, band: number, fb: number): Mirror[] {
+  const paint = surfaceCast(tris, (t) => (t.part === 'paint' || t.part === 'livery') && t.p.some((p) => Math.abs(p.y - beltY) < 0.5));
+  // (The nearer of the body and the glass.)
+  const body = (o: THREE.Vector3, d: THREE.Vector3): Hit | null => {
+    const a = paintCast(o, d);
+    const b = glassCast(o, d);
+    return !a ? b : !b ? a : a.at.distanceToSquared(o) <= b.at.distanceToSquared(o) ? a : b;
+  };
+  const paintCast = surfaceCast(tris, (t) => t.part !== 'head' && t.part !== 'tail' && t.p.some((p) => Math.abs(p.y - beltY) < 0.5));
+  const glassCast = surfaceCast(tris, () => true, true);
+  // The side glass's front foot: its foremost point near the beltline, out at the side.
+  let zs = -Infinity;
+  for (const p of glass) if (Math.abs(p.x) > cabinHalf - 0.12 && p.y < beltY + band) zs = Math.max(zs, p.z);
+  const out: Mirror[] = [];
+  for (const side of [-1, 1]) {
+    const door = paint(new THREE.Vector3(side * (hw + 1), beltY - 0.08, fb - 0.45), new THREE.Vector3(-side, 0, 0));
+    if (door) {
+      const doorX = Math.abs(door.at.x);
+      const own: Tri[] = [];
+      const box = new THREE.Box3();
+      for (const t of tris) {
+        if (t.part !== 'paint' && t.part !== 'livery') continue;
+        if (t.p.every((p) => p.x * side > doorX + 0.02 && p.y > beltY - 0.04 && p.y < beltY + 0.3 && p.z > fb - 0.45 && p.z < fb + 0.2)) {
+          own.push(t);
+          for (const p of t.p) box.expandByPoint(p);
+        }
+      }
+      // (Anything bigger than a mirror there is a wing or a door, not a mirror.)
+      const found = box.getSize(new THREE.Vector3());
+      if (!box.isEmpty() && found.x <= 0.25 && found.y <= 0.2 && found.z <= 0.3) for (const t of own) t.part = 'drop';
+    }
+    const z = Number.isFinite(zs) ? zs - 0.03 - MIRROR_D / 2 : fb - 0.45;
+    const y = beltY + 0.03 + MIRROR_H / 2;
+    // Where its arm meets the car: the sail of the side glass's front corner at the housing's height (the glass draws
+    // in above the beltline, so a mirror there reaches out further than one off the door below it would).
+    let foot: Hit | null = null;
+    for (const dy of [0, 0.03, -0.03]) foot ??= body(new THREE.Vector3(side * (hw + 1), y + dy, z), new THREE.Vector3(-side, 0, 0));
+    if (!foot) continue;
+    const doorX = Math.abs(foot.at.x);
+    const x1 = hw + MIRROR_REACH;
+    const x0 = Math.max(doorX + 0.02, x1 - 0.16);
+    if (x1 - x0 < 0.05) continue;
+    const box = new THREE.Box3(new THREE.Vector3(side > 0 ? x0 : -x1, y - MIRROR_H / 2, z - MIRROR_D / 2), new THREE.Vector3(side > 0 ? x1 : -x0, y + MIRROR_H / 2, z + MIRROR_D / 2));
+    out.push({ side, box, doorX });
+  }
+  return out;
+}
+
+/**
+ * The mirrors' painted shells merged into a painted part (`g`, with its attributes): a wedge whose back is square (the
+ * glass's) and whose front draws in and down to a rounded nose, and an arm from the door to it.
+ */
+function withMirrors(g: THREE.BufferGeometry, mirrors: readonly Mirror[]): THREE.BufferGeometry {
+  if (mirrors.length === 0) return g;
+  const pieces: THREE.BufferGeometry[] = [g];
+  for (const m of mirrors) {
+    const size = m.box.getSize(new THREE.Vector3());
+    const c = m.box.getCenter(new THREE.Vector3());
+    const shell = new THREE.BoxGeometry(size.x, size.y, size.z, 2, 2, 2);
+    const p = shell.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      // Front (+z) half drawn in: lower and narrower towards the nose, its outer end swept back.
+      const f = Math.max(0, p.getZ(i) / (size.z / 2));
+      const x = p.getX(i);
+      const out = x * m.side > 0 ? 1 : 0;
+      p.setXYZ(i, x - m.side * out * f * 0.03, p.getY(i) * (1 - 0.35 * f) - 0.01 * f, p.getZ(i));
+    }
+    shell.translate(c.x, c.y, c.z);
+    const armLen = Math.abs(c.x) - size.x / 2 - m.doorX + 0.02;
+    const arm = new THREE.BoxGeometry(armLen, 0.03, 0.05);
+    arm.translate(m.side * (m.doorX - 0.02 + armLen / 2), c.y - size.y * 0.2, c.z - 0.01);
+    for (const piece of [shell, arm]) {
+      const flat = piece.toNonIndexed();
+      piece.dispose();
+      flat.computeVertexNormals();
+      const n = flat.getAttribute('position').count;
+      flat.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2));
+      flat.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+      pieces.push(flat);
+    }
+  }
+  const out = mergeGeometries(pieces)!;
+  for (const piece of pieces) piece.dispose();
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
+}
+
+/**
+ * Whether a patch cell centred at `p` may reach over the lens of lamp `l`: its middle within the lens's rectangle in
+ * the lamp's plane or 12 mm round it (half a cell of the kit's grids, so no corner of the cell reaches over it).
+ */
+function onLens(l: ModelLamp, p: THREE.Vector3): boolean {
+  const d = p.clone().sub(l.at);
+  const up = new THREE.Vector3().crossVectors(l.normal, l.across);
+  return Math.abs(d.dot(l.across)) < l.size[0] / 2 + 0.012 && Math.abs(d.dot(up)) < l.size[1] / 2 + 0.012;
+}
 
 /**
  * The fittings an imported body is given where its paint runs on (it has none of its own there): a dark grille with
@@ -1001,7 +1349,8 @@ function modelKit(kind: VehicleKind, tris: readonly Tri[], f: KitFrame): Kit {
   const tBot = Math.max(tailY - tailH * 0.3, rp.y1 + 0.03);
   // (Clear of the model's own white reverse lamp, whose lens stands only 4 mm proud.)
   const rv = f.reverse;
-  const offReverse = f.ownReverse ? (p: THREE.Vector3): boolean => Math.abs(p.x - rv.at.x) < rv.size[0] / 2 + 0.03 && Math.abs(p.y - rv.at.y) < rv.size[1] / 2 + 0.03 : undefined;
+  // (And clear of the tail lamps' lenses, whose faces stand 4 mm off the model: the panel's 8 mm hid their inner edges.)
+  const offReverse = (p: THREE.Vector3): boolean => (f.ownReverse && Math.abs(p.x - rv.at.x) < rv.size[0] / 2 + 0.03 && Math.abs(p.y - rv.at.y) < rv.size[1] / 2 + 0.03) || f.tail.some((l) => onLens(l, p));
   if (f.tail.length > 1 && tIn > 0.15 && tTop - tBot > 0.04) {
     kit.patch(band(atRear, -tIn, tIn, tBot, tTop), 0.008, 'dark', true, 0.95, offReverse);
     kit.patch(band(atRear, -tIn, tIn, tTop - 0.002, tTop + 0.02), 0.013, 'metal', true, 0.95, offReverse);
@@ -1095,12 +1444,12 @@ function modelDetail(kind: VehicleKind, kit: Kit, tris: readonly Tri[], f: KitFr
   // (Everything clear of the model's own white reverse lamp, whose lens stands only 4 mm proud.)
   const rv = f.reverse;
   const keepClear = f.ownReverse ? (p: THREE.Vector3): boolean => p.z < 0 && Math.abs(p.x - rv.at.x) < rv.size[0] / 2 + 0.03 && Math.abs(p.y - rv.at.y) < rv.size[1] / 2 + 0.03 : undefined;
-  const line = (at: (u: number, v: number) => Hit | null, u0: number, u1: number, v: number, width = SHUT, lift = SHUT_LIFT, cell: Cell = 'dark', minShare = 0.5): void => {
+  const line = (at: (u: number, v: number) => Hit | null, u0: number, u1: number, v: number, width = SHUT, lift = SHUT_LIFT, cell: Cell = 'dark', minShare = 0.5, on: (h: Hit | null) => h is Hit = PAINTED): void => {
     const us = steps(u0, u1, 0.04);
-    kit.patch([v - width / 2, v + width / 2].map((w) => us.map((u) => at(u, w))), lift, cell, false, minShare, keepClear);
+    kit.patch([v - width / 2, v + width / 2].map((w) => us.map((u) => at(u, w))), lift, cell, false, minShare, keepClear, on);
   };
   /** The same across: from (u, v0) to (u, v1). */
-  const lineAcross = (at: (u: number, v: number) => Hit | null, u: number, v0: number, v1: number, width = SHUT, lift = SHUT_LIFT): void => line((a, b) => at(b, a), v0, v1, u, width, lift);
+  const lineAcross = (at: (u: number, v: number) => Hit | null, u: number, v0: number, v1: number, width = SHUT, lift = SHUT_LIFT, on: (h: Hit | null) => h is Hit = PAINTED): void => line((a, b) => at(b, a), v0, v1, u, width, lift, 'dark', 0.5, on);
   const up = (h: Hit | null): boolean => PAINTED(h) && h.normal.y > 0.55;
 
   // The boot lid: its seams along the deck behind the rear window, down the tail, and across it over the lamps; and
@@ -1167,14 +1516,38 @@ function modelDetail(kind: VehicleKind, kit: Kit, tris: readonly Tri[], f: KitFr
   }
   // Door shut lines: each door's front and rear edges, from over the sill to the window.
   const edges = [fb - 0.03, ...f.doors];
-  for (const side of [-1, 1]) for (const z of edges) lineAcross(fromSide(side), z, low + 0.14, f.beltY - 0.02);
-  // A housing round every lamp, standing a little prouder than its lens: satin round the head lamps, dark round the tail.
-  for (const [l, cell] of [...f.head.map((l) => [l, 'metal'] as const), ...f.tail.map((l) => [l, 'dark'] as const)]) {
-    const upv = new THREE.Vector3().crossVectors(l.normal, l.across);
-    const at = (u: number, v: number): Hit | null => all(l.at.clone().addScaledVector(l.across, u).addScaledVector(upv, v).addScaledVector(l.normal, 0.5), l.normal.clone().negate());
-    const w = l.size[0] / 2 + 0.018;
-    const h = l.size[1] / 2 + 0.018;
-    kit.patch(steps(-h, h, 0.012).map((v) => steps(-w, w, 0.02).map((u) => at(u, v))), 0.007, cell, false, 0, keepClear);
+  // (On the flank only: where a door's edge runs down past a wheel arch, the rays from the side met the arch's inner
+  // wall, and the line ran on into the wheel well.)
+  const onFlank = (h: Hit | null): h is Hit => PAINTED(h) && Math.abs(h.normal.x) > 0.5;
+  for (const side of [-1, 1]) for (const z of edges) lineAcross(fromSide(side), z, low + 0.14, f.beltY - 0.02, SHUT, SHUT_LIFT, onFlank);
+  // A bezel round every lamp's lens, following its outline: from the lens's rim (6 mm proud) out over the paint to 4 mm
+  // off it, satin round the head lamps, dark round the rest. (A housing patched over the paint round the lamp on the
+  // kit's grid ran in steps round a slanted lamp, which with a rectangular lens over it read as a torn white shape.)
+  for (const g of f.lamps) {
+    const n = g.lamp.normal;
+    const round = surfaceCast(tris, (t) => t.part !== 'head' && t.part !== 'tail' && t.p.some((p) => p.distanceTo(g.lamp.at) < Math.max(g.lamp.size[0], g.lamp.size[1]) + 0.3));
+    const edges = openEdges(g.tris);
+    // Each open vertex's outward direction in the lamp's plane: the mean of its edges' (their right, seen from outside).
+    const key = (p: THREE.Vector3): string => `${Math.round(p.x * 1e4)},${Math.round(p.y * 1e4)},${Math.round(p.z * 1e4)}`;
+    const outward = new Map<string, THREE.Vector3>();
+    for (const [a, b] of edges) {
+      const o = new THREE.Vector3().subVectors(b, a).cross(n).normalize();
+      for (const p of [a, b]) {
+        const k = key(p);
+        const v = outward.get(k);
+        if (v) v.add(o);
+        else outward.set(k, o.clone());
+      }
+    }
+    const rim = (p: THREE.Vector3): THREE.Vector3 => p.clone().addScaledVector(n, LENS_PROUD + 0.003);
+    const outer = (p: THREE.Vector3): THREE.Vector3 => {
+      const o = outward.get(key(p))!;
+      const l = o.length();
+      const q = p.clone().addScaledVector(o, l > 1e-6 ? BEZEL / Math.max(0.5, l / 2) / l : 0);
+      const h = round(q.clone().addScaledVector(n, 0.3), n.clone().negate());
+      return h && h.at.distanceTo(q) < 0.05 ? h.at.addScaledVector(h.normal, 0.004) : q.addScaledVector(n, 0.004);
+    };
+    for (const [a, b] of edges) kit.quad(rim(a), rim(b), outer(b), outer(a), n, g.cell);
   }
   // Drip rails along the roof's edges, where it turns down to the side glass.
   const zMid = (ft + rt) / 2;
@@ -1195,10 +1568,11 @@ function modelDetail(kind: VehicleKind, kit: Kit, tris: readonly Tri[], f: KitFr
         const r = lastWhile(f.wheelR + 0.3, f.wheelR, 0.01, (rr) => flank(at(a, rr)));
         if (r !== null) outer = Math.max(outer, r);
       }
-      outer = Math.min(outer, f.wheelR + 0.2) + 0.03;
-      const inner = Math.max(f.wheelR + 0.035, outer - 0.07);
+      // (Clear of the tyre as the body comes down onto it in hard braking or cornering: leanRoom.)
+      const inner = Math.max(f.wheelR + leanRoomFor(kind, f.wheelR) + 0.01, Math.min(outer, f.wheelR + 0.2) + 0.03 - 0.07);
+      outer = Math.max(Math.min(outer, f.wheelR + 0.2) + 0.03, inner + 0.03);
       const out = new THREE.Vector3(side, 0, 0);
-      let prev: { o: THREE.Vector3; i: THREE.Vector3; r: THREE.Vector3; a: number } | null = null;
+      let prev: { o: THREE.Vector3; i: THREE.Vector3; r: THREE.Vector3; d: THREE.Vector3; a: number } | null = null;
       for (const a of steps(-0.04 * Math.PI, 1.04 * Math.PI, Math.PI / 36)) {
         // Off the flank where it stands furthest out across the lip's width (the models flare round their arches).
         let reach = -Infinity;
@@ -1213,50 +1587,32 @@ function modelDetail(kind: VehicleKind, kit: Kit, tris: readonly Tri[], f: KitFr
         }
         const x = side * (reach + 0.006);
         const p = (r: number, dx = 0): THREE.Vector3 => new THREE.Vector3(x - side * dx, f.wheelR + Math.sin(a) * r, zc + Math.cos(a) * r);
-        const cur = { o: p(outer), i: p(inner), r: p(inner, 0.035), a };
+        // The outer edge turns in to the paint under it (the flank draws in past the widest point the lip stands off),
+        // so no gap shows between them: down to 2 mm inside the paint, or 2 cm where nothing is under it.
+        const under = at(a, outer);
+        const drop = under && flank(under) ? Math.max(0, Math.abs(x) - Math.abs(under.at.x) + 0.002) : 0.02;
+        const cur = { o: p(outer), i: p(inner), r: p(inner, 0.035), d: p(outer, drop), a };
         if (prev) {
           kit.quad(prev.o, cur.o, cur.i, prev.i, out, 'dark');
-          // The return faces the wheel (in towards the arch's centre).
-          const towards = new THREE.Vector3(0, -Math.sin((a + prev.a) / 2), -Math.cos((a + prev.a) / 2));
+          // The returns: the inner one faces the wheel (in towards the arch's centre), the outer one away from it.
+          const mid = (a + prev.a) / 2;
+          const towards = new THREE.Vector3(0, -Math.sin(mid), -Math.cos(mid));
           kit.quad(prev.i, cur.i, cur.r, prev.r, towards, 'dark');
+          kit.quad(prev.o, cur.o, cur.d, prev.d, towards.clone().negate(), 'dark');
         }
         prev = cur;
       }
     }
   }
-  // Mirrors: a dark housing round the model's own (a painted block at the foot of each A pillar), or one of its own
-  // where it has none, with the mirror glass on its back, where the chase camera sees it; within the body's width.
-  for (const side of [-1, 1]) {
-    const door = fromSide(side)(fb - 0.45, f.beltY - 0.08);
-    if (!PAINTED(door)) continue;
-    const doorX = Math.abs(door.at.x);
-    const box = new THREE.Box3();
-    for (const t of tris) {
-      if (t.part !== 'paint' && t.part !== 'livery') continue;
-      if (t.p.every((p) => p.x * side > doorX + 0.02 && p.y > f.beltY - 0.04 && p.y < f.beltY + 0.3 && p.z > fb - 0.45 && p.z < fb + 0.2)) for (const p of t.p) box.expandByPoint(p);
-    }
-    // (Anything bigger than a mirror there is a wing or a door, not a mirror.)
-    const found = box.getSize(new THREE.Vector3());
-    if (found.x > 0.25 || found.y > 0.2 || found.z > 0.3) box.makeEmpty();
-    const stalk = box.isEmpty();
-    if (stalk) box.setFromCenterAndSize(new THREE.Vector3(side * (doorX + 0.07), f.beltY + 0.07, fb - 0.1), new THREE.Vector3(0.1, 0.07, 0.12));
-    box.expandByScalar(0.008);
-    // (The body's own width plus 4.5 cm at most: VAL-CAR-002 holds the drawn car to the sim's box within 3 %.)
-    const limit = hw + 0.045;
-    if (side > 0) box.max.x = Math.min(box.max.x, limit);
-    else box.min.x = Math.max(box.min.x, -limit);
-    const size = box.getSize(new THREE.Vector3());
-    const c = box.getCenter(new THREE.Vector3());
-    const shell = new THREE.BoxGeometry(size.x, size.y, size.z);
-    shell.translate(c.x, c.y, c.z);
-    kit.solid(shell, 'dark', false);
-    if (stalk) {
-      const arm = new THREE.BoxGeometry(Math.abs(c.x) - doorX, 0.025, 0.04);
-      arm.translate(side * (doorX + (Math.abs(c.x) - doorX) / 2), c.y - size.y / 4, c.z);
-      kit.solid(arm, 'dark', false);
-    }
-    const glass = new THREE.PlaneGeometry(size.x * 0.78, size.y * 0.72);
-    glass.translate(c.x + side * size.x * 0.06, c.y, box.min.z - 0.002);
+  // The mirror glass on the back of each painted mirror (placeMirrors), where the chase camera sees it, in a dark rim.
+  for (const m of f.mirrors) {
+    const size = m.box.getSize(new THREE.Vector3());
+    const c = m.box.getCenter(new THREE.Vector3());
+    const rim = new THREE.PlaneGeometry(size.x * 0.9, size.y * 0.84);
+    rim.translate(c.x, c.y, m.box.min.z - 0.002);
+    kit.flat(rim, BEHIND, 'dark');
+    const glass = new THREE.PlaneGeometry(size.x * 0.8, size.y * 0.7);
+    glass.translate(c.x, c.y, m.box.min.z - 0.004);
     kit.flat(glass, BEHIND, 'mirror');
   }
   // A low aerial fin at the back of the roof (3.5 cm: the roof stands at the sim's height, and VAL-CAR-002 allows 3 %).
@@ -1308,8 +1664,8 @@ function withKit(trim: THREE.BufferGeometry, kit: THREE.BufferGeometry, follow?:
   if (follow) {
     const n = g.getAttribute('position').count;
     const start = n - kit.getAttribute('position').count;
-    const all: FollowSurface = { anchors: new Float32Array(n * 9), weights: new Float32Array(n * 3) };
-    all.anchors.set(follow.anchors, start * 9);
+    const all: FollowSurface = { points: follow.points, index: new Uint32Array(n * 3), weights: new Float32Array(n * 3) };
+    all.index.set(follow.index, start * 3);
     all.weights.set(follow.weights, start * 3);
     g.userData.follow = all;
   }
@@ -1322,15 +1678,22 @@ function withKit(trim: THREE.BufferGeometry, kit: THREE.BufferGeometry, follow?:
 
 /**
  * Anchors every vertex of `kit` to the painted triangle of the refined body nearest it (its corners and the vertex's
- * barycentric weights in it), so the fitting bends with that triangle in a dent.
+ * barycentric weights in it), so the fitting bends with that triangle in a dent. The kit was laid on the body as it
+ * was before smoothing (`flat`): each vertex is found there and carried with its triangle onto the smoothed body
+ * (`positions`), so it stands as far off it as it was laid.
  */
-function anchorKit(kit: THREE.BufferGeometry, positions: readonly THREE.Vector3[], tris: ReadonlyArray<readonly [number, number, number]>, parts: readonly Part[]): FollowSurface {
-  const CELL = 0.25;
-  const key = (i: number, j: number, k: number): string => `${i},${j},${k}`;
-  const cells = new Map<string, number[]>();
+function anchorKit(kit: THREE.BufferGeometry, positions: readonly THREE.Vector3[], flat: readonly THREE.Vector3[], tris: ReadonlyArray<readonly [number, number, number]>, parts: readonly Part[]): FollowSurface {
+  // (Cells of 12 cm, searched a ring at a time out to three: the kit lies a few millimetres off the paint, and in 25 cm
+  // cells every look took in hundreds of triangles.)
+  const CELL = 0.12;
+  const key = (i: number, j: number, k: number): number => ((i + 512) * 1024 + (j + 512)) * 1024 + (k + 512);
+  const cells = new Map<number, number[]>();
+  // Each triangle's bounds: a triangle whose box is further than the nearest found so far is skipped untested.
+  const boxes: THREE.Box3[] = [];
   tris.forEach((t, i) => {
     if (parts[i] !== 'paint' && parts[i] !== 'livery') return;
-    const b = new THREE.Box3().setFromPoints(t.map((k) => positions[k]!));
+    const b = new THREE.Box3().setFromPoints(t.map((k) => flat[k]!));
+    boxes[i] = b;
     for (let x = Math.floor(b.min.x / CELL); x <= Math.floor(b.max.x / CELL); x++) {
       for (let y = Math.floor(b.min.y / CELL); y <= Math.floor(b.max.y / CELL); y++) {
         for (let z = Math.floor(b.min.z / CELL); z <= Math.floor(b.max.z / CELL); z++) {
@@ -1343,25 +1706,53 @@ function anchorKit(kit: THREE.BufferGeometry, positions: readonly THREE.Vector3[
     }
   });
   const p = kit.getAttribute('position');
-  const out: FollowSurface = { anchors: new Float32Array(p.count * 9), weights: new Float32Array(p.count * 3) };
+  const index = new Uint32Array(p.count * 3);
+  const weights = new Float32Array(p.count * 3);
+  // The body's vertices the kit is anchored to, each listed once.
+  const slot = new Map<number, number>();
+  const points: number[] = [];
+  const pointOf = (k: number): number => {
+    let i = slot.get(k);
+    if (i === undefined) {
+      i = points.length / 3;
+      slot.set(k, i);
+      const q = positions[k]!;
+      points.push(q.x, q.y, q.z);
+    }
+    return i;
+  };
   const v = new THREE.Vector3();
   const tri = new THREE.Triangle();
   const at = new THREE.Vector3();
   const bary = new THREE.Vector3();
+  // (The kit's corners repeat from triangle to triangle: each place is looked up once.)
+  const done = new Map<string, number>();
+  const shift = new Float32Array(p.count * 3);
+  const moved = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
+    const vk = `${Math.round(v.x * 1e5)},${Math.round(v.y * 1e5)},${Math.round(v.z * 1e5)}`;
+    const same = done.get(vk);
+    if (same !== undefined) {
+      index.copyWithin(i * 3, same * 3, same * 3 + 3);
+      weights.copyWithin(i * 3, same * 3, same * 3 + 3);
+      shift.copyWithin(i * 3, same * 3, same * 3 + 3);
+      continue;
+    }
+    done.set(vk, i);
     const cx = Math.floor(v.x / CELL);
     const cy = Math.floor(v.y / CELL);
     const cz = Math.floor(v.z / CELL);
     let best = Infinity;
     let pick = -1;
-    for (let reach = 1; reach <= 2 && pick < 0; reach++) {
+    for (let reach = 1; reach <= 3 && pick < 0; reach++) {
       for (let x = cx - reach; x <= cx + reach; x++) {
         for (let y = cy - reach; y <= cy + reach; y++) {
           for (let z = cz - reach; z <= cz + reach; z++) {
             for (const t of cells.get(key(x, y, z)) ?? []) {
+              if (boxes[t]!.distanceToPoint(v) ** 2 >= best) continue;
               const [a, b, c] = tris[t]!;
-              tri.set(positions[a]!, positions[b]!, positions[c]!);
+              tri.set(flat[a]!, flat[b]!, flat[c]!);
               tri.closestPointToPoint(v, at);
               const d = at.distanceToSquared(v);
               if (d < best) {
@@ -1376,13 +1767,17 @@ function anchorKit(kit: THREE.BufferGeometry, positions: readonly THREE.Vector3[
     // (A piece out of reach of any paint keeps to the dents themselves.)
     if (pick < 0) continue;
     const [a, b, c] = tris[pick]!;
-    tri.set(positions[a]!, positions[b]!, positions[c]!);
+    tri.set(flat[a]!, flat[b]!, flat[c]!);
     tri.closestPointToPoint(v, at);
     tri.getBarycoord(at, bary);
-    [positions[a]!, positions[b]!, positions[c]!].forEach((q, k) => out.anchors.set([q.x, q.y, q.z], i * 9 + k * 3));
-    out.weights.set([bary.x, bary.y, bary.z], i * 3);
+    index.set([pointOf(a), pointOf(b), pointOf(c)], i * 3);
+    weights.set([bary.x, bary.y, bary.z], i * 3);
+    moved.set(0, 0, 0);
+    [a, b, c].forEach((k, j) => moved.addScaledVector(positions[k]!, bary.getComponent(j)).addScaledVector(flat[k]!, -bary.getComponent(j)));
+    shift.set([moved.x, moved.y, moved.z], i * 3);
   }
-  return out;
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + shift[i * 3]!, p.getY(i) + shift[i * 3 + 1]!, p.getZ(i) + shift[i * 3 + 2]!);
+  return { points: Float32Array.from(points), index, weights };
 }
 
 function buildModel(kind: VehicleKind, spec: ModelSpec, scene: THREE.Object3D, sockets: Readonly<Record<string, readonly [number, number, number]>>, wheelRadius: number, wheelNodes: Readonly<Record<string, string>>, key: string): CarModel {
@@ -1449,13 +1844,6 @@ function buildModel(kind: VehicleKind, spec: ModelSpec, scene: THREE.Object3D, s
   }
   const fill = { x0: -PLATE_W / 2, x1: PLATE_W / 2, y0: 0, y1: PLATE_H };
   const plates: PlateFrames = { front: frames.front ?? fill, rear: frames.rear ?? fill };
-  const kept = [...tris.filter((t) => t.part !== 'head' && t.part !== 'tail'), ...plateTris];
-  const coarse = weld(kept);
-  const coarseNormals = cornerNormals(coarse.positions, coarse.tris, coarse.parts);
-  const fine = refine(coarse.positions.map((v) => v.clone()), coarse.tris, coarse.parts, coarseNormals, MAX_EDGE);
-  const fineNormals = fine.normals;
-  const make = (w: typeof coarse, parts: Part[], kindOf: 'paint' | 'trim' | 'glass'): THREE.BufferGeometry => geometryOf(w.positions, w.tris, w.parts, parts, kindOf, w === fine ? fineNormals : coarseNormals, plates);
-  const hasLivery = kept.some((t) => t.part === 'livery');
   // Windows: their side outline and the beltline and roof they sit between.
   const glassPts: THREE.Vector3[] = [];
   for (const t of tris) if (t.part === 'glass') glassPts.push(...t.p);
@@ -1490,6 +1878,15 @@ function buildModel(kind: VehicleKind, spec: ModelSpec, scene: THREE.Object3D, s
     rwZ = Math.min(rwZ, p.z);
     rwY = Math.min(rwY, p.y);
   }
+  // Mirrors of the view's own at the foot of the windscreen's pillars, in the paint; the model's own blocks go.
+  const mirrors = placeMirrors(tris, s.width / 2, glassPts, cabinHalf, yLo, band, fb);
+  const kept = [...tris.filter((t) => t.part !== 'head' && t.part !== 'tail' && t.part !== 'drop'), ...plateTris];
+  const coarse = weld(kept);
+  const coarseNormals = cornerNormals(coarse.positions, coarse.tris, coarse.parts);
+  const fine = refine(coarse.positions.map((v) => v.clone()), coarse.tris, coarse.parts, coarseNormals, MAX_EDGE, SMOOTHED.has(kind));
+  const fineNormals = fine.normals;
+  const make = (w: typeof coarse, parts: Part[], kindOf: 'paint' | 'trim' | 'glass'): THREE.BufferGeometry => geometryOf(w.positions, w.tris, w.parts, parts, kindOf, w === fine ? fineNormals : coarseNormals, plates);
+  const hasLivery = kept.some((t) => t.part === 'livery');
   // The roof's top over the cabin (where roof gear stands) and the body's lowest point.
   let roofTopY = yHi;
   let bottom = Infinity;
@@ -1500,24 +1897,28 @@ function buildModel(kind: VehicleKind, spec: ModelSpec, scene: THREE.Object3D, s
     }
   }
   const wheelX = (front ? Math.abs(front[0] - cx) : s.width / 2 - 0.15) * sx;
-  const frame: KitFrame = { head, tail, reverse, ownReverse: white.length > 0, plates, low, half, hw: s.width / 2, wheelR: wheelRadius * sy, beltY: yLo, doors: doorEdges(glassPts, cabinHalf, yLo, fb, rb, spec.doors), cabinZ: [fb, ft, rt, rb], roofTopY, rearWindow: Number.isFinite(rwZ) ? { z: rwZ, y: rwY } : null };
+  const lamps = lampFaces(tris, head, tail, white);
+  const frame: KitFrame = { head, tail, reverse, ownReverse: white.length > 0, plates, low, half, hw: s.width / 2, wheelR: wheelRadius * sy, beltY: yLo, doors: doorEdges(glassPts, cabinHalf, yLo, fb, rb, spec.doors), cabinZ: [fb, ft, rt, rb], roofTopY, rearWindow: Number.isFinite(rwZ) ? { z: rwZ, y: rwY } : null, mirrors, lamps };
   const kit = modelKit(kind, tris, frame);
   modelDetail(kind, kit, tris, frame);
   const nearKit = kit.build(false);
+  const trimKit = withKit(make(fine, ['dark', 'metal', 'plate'], 'trim'), nearKit, anchorKit(nearKit, fine.positions, fine.flat, fine.tris, fine.parts));
   return {
     kind,
     id: spec.id,
     key,
     scale: [sx, sy, sz],
-    paint: make(fine, ['paint'], 'paint'),
+    paint: withMirrors(make(fine, ['paint'], 'paint'), mirrors),
     livery: hasLivery ? make(fine, ['livery'], 'paint') : null,
-    trim: withKit(make(fine, ['dark', 'metal', 'plate'], 'trim'), nearKit, anchorKit(nearKit, fine.positions, fine.tris, fine.parts)),
+    trim: trimKit,
+    lens: lensGeometry(lamps),
+    ownReverse: white.length > 0,
     glass: make(fine, ['glass'], 'glass'),
     // Everything from under the beltline up, along the whole car: through the windows a look reaches the bonnet's and
     // the boot lid's insides too.
     liner: linerOf(fine.positions, fine.tris, fine.parts, fineNormals, -Infinity, Infinity, yLo - 0.12, roofTopY + 0.05),
     // (With the cabin's lining, so the far version's windows are as dark a band as the near one's.)
-    farPaint: mergeGeometries([make(coarse, ['paint'], 'paint'), linerOf(coarse.positions, coarse.tris, coarse.parts, coarseNormals, -Infinity, Infinity, yLo - 0.12, roofTopY + 0.05)])!,
+    farPaint: mergeGeometries([withMirrors(make(coarse, ['paint'], 'paint'), mirrors), linerOf(coarse.positions, coarse.tris, coarse.parts, coarseNormals, -Infinity, Infinity, yLo - 0.12, roofTopY + 0.05)])!,
     farTrim: withKit(make(coarse, ['dark', 'metal', 'plate'], 'trim'), kit.build(true)),
     farGlass: make(coarse, ['glass'], 'glass'),
     head,

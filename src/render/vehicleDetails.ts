@@ -197,6 +197,9 @@ export const TYRE_SIDEWALL = 0.034;
 export const TYRE_LETTERING = 0.16;
 
 /** Adds a tyre with round shoulders, circumferential grooves and a lettered sidewall, keeping the contact radius. */
+/** The tyre closes its wheel with a disc this far out each side of the middle (m): a rim shows only what stands past it. */
+export const TYRE_CAP = 0.114;
+
 export function tireGeometry(radius: number): THREE.BufferGeometry {
   const T = TYRE_TREAD;
   const S = TYRE_SIDEWALL;
@@ -205,7 +208,7 @@ export function tireGeometry(radius: number): THREE.BufferGeometry {
   const wall = (sign: number): Array<[number, number, number]> => {
     const z = (h: number): number => sign * h;
     return [
-      [radius * 0.63, z(0.114), S], [radius * 0.7, z(0.121), S],
+      [radius * 0.63, z(TYRE_CAP), S], [radius * 0.7, z(0.121), S],
       [radius * 0.74, z(0.124), S], [radius * 0.74, z(0.1255), Lt], [radius * 0.8, z(0.1285), Lt], [radius * 0.8, z(0.127), S],
       [radius * 0.84, z(0.13), S], [radius * 0.95, z(0.12), S],
     ];
@@ -215,7 +218,7 @@ export function tireGeometry(radius: number): THREE.BufferGeometry {
     [radius, -0.048, T], [radius, -0.006, T], [radius * 0.985, 0, T], [radius, 0.006, T],
     [radius, 0.048, T], [radius * 0.985, 0.053, T], [radius * 0.985, 0.06, T], [radius, 0.065, T], [radius, 0.09, T],
   ];
-  const section: Array<[number, number, number]> = [[0, -0.114, S], ...wall(-1), ...tread, ...wall(1).reverse(), [0, 0.114, S]];
+  const section: Array<[number, number, number]> = [[0, -TYRE_CAP, S], ...wall(-1), ...tread, ...wall(1).reverse(), [0, TYRE_CAP, S]];
   const g = new THREE.LatheGeometry(section.map(([r, h]) => new THREE.Vector2(r, h)), 28);
   const n = g.getAttribute('position').count;
   const colors = new Float32Array(n * 3);
@@ -370,7 +373,13 @@ export function tailLamp(kind: VehicleKind, half: number, lightY: number): { x: 
   return { x: half - 0.3, y: lightY + 0.05, w: 0.36, h: kind === 'sports' ? 0.085 : 0.14 };
 }
 
-export function exteriorGeometry(kind: VehicleKind, p: ExteriorProfile): THREE.BufferGeometry {
+/**
+ * The fittings of a procedural body. `cell` and `lineCell`: the longest edge of a box's and a round bar's subdivision
+ * (dents bend the fittings by their vertices; the working vehicles' detailed versions use the bus body's coarser
+ * spacing). `kindKit`: with the kind's own kit (the bus's, the fire engine's), which a detailed kit (vehicleService)
+ * replaces.
+ */
+export function exteriorGeometry(kind: VehicleKind, p: ExteriorProfile, cell = 0.2, kindKit = true, lineCell = 0.18): THREE.BufferGeometry {
   const s = VEHICLE_SPECS[kind];
   const hw = s.width / 2;
   const L = s.length;
@@ -391,11 +400,11 @@ export function exteriorGeometry(kind: VehicleKind, p: ExteriorProfile): THREE.B
     pieces.push(g);
   };
   const box = (x: number, y: number, z: number, w: number, h: number, d: number, finish: Finish = 0): void => {
-    add(new THREE.BoxGeometry(w, h, d, Math.max(1, Math.ceil(w / 0.2)), Math.max(1, Math.ceil(h / 0.2)), Math.max(1, Math.ceil(d / 0.2))), finish, x, y, z);
+    add(new THREE.BoxGeometry(w, h, d, Math.max(1, Math.ceil(w / cell)), Math.max(1, Math.ceil(h / cell)), Math.max(1, Math.ceil(d / cell))), finish, x, y, z);
   };
   const line = (a: THREE.Vector3, b: THREE.Vector3, radius: number, finish: Finish = 0): void => {
     const d = b.clone().sub(a);
-    const g = new THREE.CylinderGeometry(radius, radius, d.length(), 5, Math.max(1, Math.ceil(d.length() / 0.18)));
+    const g = new THREE.CylinderGeometry(radius, radius, d.length(), 5, Math.max(1, Math.ceil(d.length() / lineCell)));
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
     const middle = a.clone().add(b).multiplyScalar(0.5);
     add(g, finish, middle.x, middle.y, middle.z);
@@ -497,7 +506,9 @@ export function exteriorGeometry(kind: VehicleKind, p: ExteriorProfile): THREE.B
     const rb = p.cabin[3]!;
     const cx = side * (hw - Math.max(0, p.cabinInset) + 0.018);
     line(new THREE.Vector3(cx, cb[1] + 0.025, cb[0]), new THREE.Vector3(cx, rb[1] + 0.025, rb[0]), 0.013, kind === 'swat' ? 0 : 1);
-    // Mirror stem and aerodynamic capsule, kept close to the original body width.
+    // Mirror stem and aerodynamic capsule, kept close to the original body width. (The detailed bus hangs its own on
+    // long arms: vehicleService.)
+    if (kind === 'bus' && !kindKit) continue;
     const mz = cb[0] - 0.13;
     const my = cb[1] + 0.10;
     box(side * (hw - 0.014), my - 0.015, mz, 0.16, 0.035, 0.08);
@@ -521,8 +532,8 @@ export function exteriorGeometry(kind: VehicleKind, p: ExteriorProfile): THREE.B
     }
   }
   if (kind === 'sports') sportsKit(p, s.width, L, H, box, flank);
-  if (kind === 'firetruck') fireEngineKit(p, s.width, L, H, box, flank);
-  if (kind === 'bus') busKit(p, s.width, L, H, box);
+  if (kind === 'firetruck' && kindKit) fireEngineKit(p, s.width, L, H, box, flank);
+  if (kind === 'bus' && kindKit) busKit(p, s.width, L, H, box);
   if (BACK_DOORS.has(kind)) backDoors(kind, s.width, L, H, ly, bumperY, box);
   if ((BACK_DOORS.has(kind) || kind === 'bus') && p.panes?.[0] && p.paneOut !== undefined) {
     // Wipers resting along the windscreen's foot, a centimetre off the glass.

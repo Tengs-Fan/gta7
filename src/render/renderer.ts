@@ -44,7 +44,7 @@ import { ClassViewPool, type AnyVehicleView } from './classViews';
 import type { BikeView } from './bikeView';
 import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
-import { fadeMaterial, freezeVehicleParts, VehicleView } from './vehicleView';
+import { fadeMaterial, freezeVehicleParts, setVehicleDetail, VehicleView } from './vehicleView';
 import { assets } from './assets';
 import { installStylizedLighting } from './stylizedLighting';
 
@@ -580,6 +580,7 @@ export class GameRenderer {
     this.props.setGlow(this.bloom !== null);
     this.props.setWindEnabled(!this.software && q !== 'low');
     this.props.setDetail(!this.software && q === 'high');
+    setVehicleDetail(!this.software && q === 'high');
     this.country.setTier(this.software ? 'software' : q);
     // Dynamic lights: on 'few' the sources stay hidden and feed the pool (see syncLightPool).
     // The number of visible lights only changes here, so shaders are not rebuilt during play.
@@ -1011,7 +1012,7 @@ export class GameRenderer {
   /** Refills the part batches with the cars drawn this frame (fading ones included) whose bounds are in the camera's view. */
   private drawVehicleParts(): void {
     const parts = this.vehicleParts;
-    parts.begin();
+    parts.begin(this.cameraCtl.camera.position);
     for (const view of this.vehicleViews.values()) this.drawPartsInView(view);
     for (const e of this.fadingViews) this.drawPartsInView(e.view);
     parts.end();
@@ -1331,9 +1332,10 @@ export class GameRenderer {
       this.scene.matrixWorldAutoUpdate = false;
       try {
         // Street furniture is left out with the moving things: in a 128-pixel cube it is a few texels, but it was
-        // about half the draws of every face, and a face is drawn on most frames while driving.
+        // about half the draws of every face, and a face is drawn on most frames while driving. So are the lamp glows:
+        // sized for the player's camera, the car's own brake and warning glows filled a face and washed it red.
         this.localReflections.update(view.group, this.reflectionPosition, hours, this.time,
-          [this.crowd.group, this.effects.group, this.markers.group, this.props.group, this.vehicleParts.group, ...Array.from(this.vehicleViews.values(), (v) => v.group)]);
+          [this.crowd.group, this.effects.group, this.markers.group, this.props.group, this.vehicleParts.group, this.lightSprites.glows, ...Array.from(this.vehicleViews.values(), (v) => v.group)]);
       } finally {
         this.scene.matrixWorldAutoUpdate = matrices;
       }

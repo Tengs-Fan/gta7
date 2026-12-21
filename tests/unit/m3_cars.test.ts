@@ -398,8 +398,11 @@ describe('VAL-CAR-003 rebuilt bodies', () => {
       for (const t of tails) expect(t.scale.y, `${kind} tail lamp taller than wide`).toBeGreaterThan(t.scale.x * 2);
       // Nothing of the doors (hinges, handles) over a lens, further out than its face.
       const ext = mesh(v, 'exterior').geometry.getAttribute('position');
+      // (The lenses are the fittings' own faces with a lamp id: revised round 10, they are drawn in the fittings' draw.)
+      const lamp = mesh(v, 'exterior').geometry.getAttribute('lamp');
       for (const t of tails) {
         for (let i = 0; i < ext.count; i++) {
+          if (lamp && lamp.getX(i) > 0) continue;
           if (Math.abs(ext.getX(i) - t.position.x) < t.scale.x / 2 && Math.abs(ext.getY(i) - t.position.y) < t.scale.y / 2) expect(ext.getZ(i), `${kind} fitting over a tail lamp`).toBeGreaterThan(t.position.z - t.scale.z / 2);
         }
       }
@@ -623,9 +626,18 @@ describe('VAL-CAR-009 far versions, fades and shadows agree', () => {
       const car = new Vehicle(1, kind, 0, 0, 0, 0, 0x2e86c1);
       v.bind(car);
       v.sync(car, 1 / 60, 0, 0);
+      const near = box(mesh(v, 'body').geometry);
+      v.setDistant(true);
+      // Revised (round 10, the working vehicles): the bus and the fire engine draw their own detail near on High, and
+      // the base body far (as on Medium); the far body is the one the view shows once far, and its outline is the near
+      // one's within the bus's roof pod (6.5 cm) and the crew cab's reshaping.
       const body = mesh(v, 'body').geometry;
       const glass = mesh(v, 'glass');
-      v.setDistant(true);
+      const far = box(body);
+      for (const axis of ['x', 'y', 'z'] as const) {
+        expect(Math.abs(far.max[axis] - near.max[axis]), `${kind} ${axis}`).toBeLessThanOrEqual(0.07);
+        expect(Math.abs(far.min[axis] - near.min[axis]), `${kind} ${axis}`).toBeLessThanOrEqual(0.07);
+      }
       batches.begin();
       v.drawParts(batches);
       batches.end();

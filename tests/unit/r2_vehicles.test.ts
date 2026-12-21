@@ -8,7 +8,7 @@ import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPas
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Effects } from '../../src/render/effects';
 import { GameRenderer, HEADLIGHT_INTENSITY } from '../../src/render/renderer';
-import { bendNormals, DentedGeometry, displace, triangulateCDT, type Pt } from '../../src/render/vehicleGeometry';
+import { DentedGeometry, displace, triangulateCDT, type Pt } from '../../src/render/vehicleGeometry';
 import { cabinLayout, endRounding, leanRoom, VehicleView, VehicleViewPool, vehicleGlass } from '../../src/render/vehicleView';
 import { MAX_DENTS, type Dent, type Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
@@ -1288,18 +1288,51 @@ describe('round-2 fixes: wrecks, lamps, livery, lean and dents', () => {
     const triangles = shared.getAttribute('position').count / 3;
     expect(dented.touched).toBeGreaterThan(0);
     expect(dented.touched).toBeLessThan(triangles * 0.25);
-    // The same shape and normals as displacing everything and turning every normal with the bend from scratch.
-    // Revised (round 9 cars): the normals are the undented ones bent by the dents (bendNormal), not flat face normals.
+    // The same shape as displacing everything from scratch.
     const ref = shared.clone();
     displace(shared.getAttribute('position').array, ref.getAttribute('position').array as Float32Array, v.dents);
-    bendNormals(shared.getAttribute('position').array, shared.getAttribute('normal').array, ref.getAttribute('normal').array as Float32Array, v.dents);
     const a = meshNamed(view, 'body').geometry;
-    for (const name of ['position', 'normal'] as const) {
-      const got = a.getAttribute(name).array;
-      const want = ref.getAttribute(name).array;
+    {
+      const got = a.getAttribute('position').array;
+      const want = ref.getAttribute('position').array;
       let worst = 0;
       for (let i = 0; i < got.length; i++) worst = Math.max(worst, Math.abs(got[i]! - want[i]!));
-      expect(worst, name).toBeLessThan(1e-5);
+      expect(worst, 'position').toBeLessThan(1e-5);
+    }
+    // And every normal is the dented surface's own (revised, round 10: worked out here by finite differences of the
+    // displacement across the undented surface at each corner, not by the bend's own formula): the undented normal
+    // carried through the bend, within a degree.
+    {
+      const sp = shared.getAttribute('position');
+      const sn = shared.getAttribute('normal');
+      const gn = a.getAttribute('normal');
+      const at = (p: THREE.Vector3): THREE.Vector3 => {
+        const out = new Float32Array(3);
+        displace([p.x, p.y, p.z], out, v.dents);
+        return new THREE.Vector3(out[0], out[1], out[2]);
+      };
+      const p = new THREE.Vector3();
+      const n = new THREE.Vector3();
+      const t1 = new THREE.Vector3();
+      const t2 = new THREE.Vector3();
+      let worst = 0;
+      let checked = 0;
+      for (let i = 0; i < sp.count; i++) {
+        p.fromBufferAttribute(sp, i);
+        if (at(p).distanceTo(p) < 1e-4) continue;
+        n.fromBufferAttribute(sn, i);
+        t1.set(1, 0, 0).cross(n);
+        if (t1.lengthSq() < 0.1) t1.set(0, 1, 0).cross(n);
+        t1.normalize();
+        t2.crossVectors(n, t1);
+        const h = 1e-3;
+        const p0 = at(p);
+        const want = at(p.clone().addScaledVector(t1, h)).sub(p0).cross(at(p.clone().addScaledVector(t2, h)).sub(p0)).normalize();
+        worst = Math.max(worst, want.angleTo(new THREE.Vector3().fromBufferAttribute(gn, i)));
+        checked++;
+      }
+      expect(checked).toBeGreaterThan(100);
+      expect(THREE.MathUtils.radToDeg(worst)).toBeLessThan(1);
     }
     // A repair (no dents) puts every triangle back.
     v.dents.length = 0;
