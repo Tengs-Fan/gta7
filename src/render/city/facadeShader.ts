@@ -556,19 +556,19 @@ if (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {
   lit = max(lit, stair);
   float ht = nightHash(cell * 1.71 + vec2(s * 0.37 + 5.0, 9.0));
   float pick = clamp(ht + (fract(hB * 7.13) - 0.5) * 0.5, 0.0, 1.0);
-  // Stronger than the lamps' own colours: the tone mapping takes much of a bright window's colour away.
-  vec3 tint = pick < uTints.x ? vec3(1.0, 0.48, 0.17) : pick < uTints.y ? vec3(1.0, 0.65, 0.33) : pick < uTints.z ? vec3(1.0, 0.82, 0.56) : vec3(0.42, 0.7, 1.0);
+  // Stronger than the lamps' own colours, and short of full brightness: the tone mapping bleaches a bright window.
+  vec3 tint = pick < uTints.x ? vec3(1.0, 0.42, 0.12) : pick < uTints.y ? vec3(1.0, 0.55, 0.22) : pick < uTints.z ? vec3(1.0, 0.74, 0.44) : vec3(0.32, 0.66, 1.0);
   float hb = fHW;
   // One room in five or so lit only by a lamp somewhere inside.
-  float bright = hb < 0.22 ? 0.25 + hb : 0.72 + 0.4 * (hb - 0.22);
+  float bright = hb < 0.22 ? 0.25 + hb : 0.56 + 0.4 * (hb - 0.22);
   float shade = 1.0;
   if (stair > 0.5) {
     tint = mix(vec3(0.78, 0.92, 0.84), vec3(1.0, 0.8, 0.55), step(0.6, fract(hB * 41.3)));
     bright = 0.55;
   } else if (wholeFloor > 0.5) {
     // An office floor lit edge to edge: one light, one level.
-    tint = mix(vec3(1.0, 0.68, 0.36), vec3(0.46, 0.72, 1.0), step(0.45, fract(hFloor * 9.1)));
-    bright = 0.92;
+    tint = mix(vec3(1.0, 0.5, 0.18), vec3(0.34, 0.68, 1.0), step(0.6, fract(hFloor * 9.1)));
+    bright = 0.74;
   } else if (uTV > 0.5 && fract(ht * 17.3) < 0.07) {
     // A television in a dark room: blue-white, changing with the picture.
     float f = nightHash(vec2(floor(uTime * 5.0 + ht * 37.0), s + cell.x));
@@ -666,7 +666,7 @@ export interface FacadeNight {
 }
 
 const HOMES = [0.42, 0.72, 0.88] as const;
-const WORK = [0.06, 0.22, 0.55] as const;
+const WORK = [0.32, 0.56, 0.7] as const;
 
 export const FACADE_STYLE_NIGHT: Record<FacadeStyle, FacadeNight> = {
   glassBlue: { occ: 0.85, floors: 0.5, late: 1, stair: 0, tints: WORK, tv: false },

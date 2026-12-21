@@ -474,6 +474,23 @@ describe('city and prop geometry', () => {
     }
   });
 
+  it('no prop or city material asks for vertex colours its geometry does not have: they read as black, and a black light pool lights nothing', () => {
+    const black = new Set<string>();
+    let coloured = 0;
+    for (const root of [props.group, new CityView(world()).group]) {
+      root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh || o instanceof THREE.Points)) return;
+        for (const m of [o.material].flat() as THREE.Material[]) {
+          if (!m.vertexColors) continue;
+          coloured++;
+          if (!o.geometry.getAttribute('color')) black.add(`${o.name || o.type} ${m.type} ${m.name}`);
+        }
+      });
+    }
+    expect(coloured).toBeGreaterThan(20);
+    expect([...black]).toEqual([]);
+  });
+
   it('street-lamp pools stay on the deck or the land under their lamp', () => {
     const W = world();
     const priv = props as unknown as { poolMat: THREE.Material };

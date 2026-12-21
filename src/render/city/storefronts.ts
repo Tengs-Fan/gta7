@@ -1037,16 +1037,16 @@ const STORE_EMISSIVE = /* glsl */ `
 /** The storefront material's emissive intensity at full dark. */
 export const STORE_NIGHT = 2.3;
 
-/** How much of a painted room's colour a shop's or lobby's own lamps give out by day (scene-linear). */
+/** How much of a painted room's colour a shop's or lobby's own lamps give out, by day and night (scene-linear). */
 const DAY_ROOM = 0.4;
 
-/** After the night block: the High room's light, the painted rooms' by day (their emissive map is the night's), and an open shop's OPEN sign lit by day too (dark once it shuts). */
+/** After the night block: the High room's light, the painted rooms' own colours (their emissive map, the night's, is paler), and an open shop's OPEN sign lit by day too (dark once it shuts). */
 const STORE_AFTER = /* glsl */ `
 // The emissive uniform is the night's strength: 0 by day, STORE_NIGHT at full dark.
 float sDark = clamp(emissive.r / ${STORE_NIGHT.toFixed(1)}, 0.0, 1.0);
 // Against a dark street the High room is a brighter window than by day; its lamps stay under the bloom's threshold.
 totalEmissiveRadiance += min(sHiEm * (1.0 + 0.9 * sDark), max(sHiEm, vec3(2.0))) * mix(0.12, 1.0, vSOpen);
-if (vSeed < 2.0) totalEmissiveRadiance += sRoom * (${DAY_ROOM} * sGlass * (1.0 - sHiK) * (1.0 - sCover) * vSOpen * (1.0 - sDark));
+if (vSeed < 2.0) totalEmissiveRadiance += sRoom * (${DAY_ROOM} * sGlass * (1.0 - sHiK) * (1.0 - sCover) * vSOpen);
 #ifdef USE_EMISSIVEMAP
 if (sOpenIn > 0.5) totalEmissiveRadiance = vSOpen > 0.5 ? max(totalEmissiveRadiance, sEmTex * 1.6) : vec3(0.0);
 #endif
