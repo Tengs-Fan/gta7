@@ -176,6 +176,9 @@ describe('the camera with his back to a wall, and his car parked against one', (
       p.pos.z = face.z + gap;
       p.pos.y = W.groundHeight(p.pos.x, p.pos.z);
       p.heading = 0;
+      // (A gun out: with nothing in hand the camera goes up over a boom this short, see camera_wall.)
+      p.inventory.give('pistol', 50);
+      p.inventory.current = 'pistol';
       const cam = playCamera();
       cam.reset(sim);
       cam.yaw = 0;
