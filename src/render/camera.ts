@@ -8,7 +8,7 @@ import type { Vehicle } from '../sim/entities';
 import { isGun, WEAPONS, type WeaponId } from '../sim/specs';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { blocksCamera, makeRayHit, type StaticCollider } from '../world/colliders';
-import { CURB_H, WATER_Y } from '../world/constants';
+import { CURB_H, GRAVITY, WATER_Y } from '../world/constants';
 import { CAR_GAP, CAR_LENGTH, trainAt } from '../world/monorail';
 import type { StaticWorld } from '../world/staticWorld';
 import { riseTop } from '../world/terrain';
@@ -198,6 +198,8 @@ const ENTRY_TIME = 0.5;
  */
 const FLOOR_EASE = 12;
 const FLOOR_LEAD = 0.25;
+/** On foot on land the floor has no spring: it rises with the ground at once and falls no faster than this (m/s). */
+const FLOOR_FALL = 9;
 /** A move of the player (or his vehicle) of more than this (m) in a frame, beyond his pace, is a cut: see update(). */
 const TELEPORT = 8;
 /** The look's pitch limits (rad, + up). */
@@ -1082,7 +1084,7 @@ export class CameraController {
       d.divideScalar(len);
       if (onFoot) {
         this.onLand = !lookOver;
-        reach = this.footReach(sim, lookFrom, d, len, me.character.vel, dt, fresh);
+        reach = this.footReach(sim, lookFrom, d, len, me.character, dt, fresh);
         this.huggingNow.clear();
         const stop = trunkStop(sim, lookFrom, d, len, this.hugging, this.stillFor < HUG_HOLD, this.heldBy, this.huggingNow);
         const cur = Math.min(this.trunkReach, len);
@@ -1145,6 +1147,8 @@ export class CameraController {
       this.floorVel = this.eased.x < ground ? 0 : this.eased.v;
     } else {
       this.floorVel = 0;
+      // (Off a ramp's lip the ground under a camera that rode its top is gone in one step: 0.7 m down in a frame at 30 Hz.)
+      if (onFoot && moved <= 3 && dt > 0 && Number.isFinite(this.floorY)) floor = Math.max(ground, this.floorY - FLOOR_FALL * dt);
     }
     if (this.desired.y < floor) this.desired.y = floor;
     this.floorY = floor;
@@ -1706,10 +1710,11 @@ export class CameraController {
 
   /**
    * The on-foot boom's reach (m) this frame from `from` along the unit vector `d` (`len` long in full) for him moving at
-   * `vel`: never longer than footStop allows now, easing in toward where it will stop BOOM_LEAD s on and back out once
+   * `who.vel`: never longer than footStop allows now, easing in toward where it will stop BOOM_LEAD s on and back out once
    * there is room (see BOOM_IN). A `fresh` boom (after a reset, a scope, a car) starts where it stops.
    */
-  private footReach(sim: ViewState, from: V3, d: V3, len: number, vel: V3, dt: number, fresh: boolean): number {
+  private footReach(sim: ViewState, from: V3, d: V3, len: number, who: { pos: V3; vel: V3 }, dt: number, fresh: boolean): number {
+    const vel = who.vel;
     const hard = this.footStop(sim, from, d, len, undefined, false);
     this.boomHeld = hard < len - 1e-3;
     let soft = this.onLand ? Math.min(hard, this.footStop(sim, from, d, hard)) : hard;
@@ -1719,7 +1724,17 @@ export class CameraController {
       // The boom a moment on: its root carried with him (as far as nothing stops him) and out over his shoulder as far
       // as it is going (past a building's corner with the wall at his right hand, the root easing back out swung the
       // boom into the corner behind him and cut it 1.9 m in a frame), turned with the view.
-      let go = speed * BOOM_LEAD_MOVE;
+      // Falling on land, "a moment on" is where and when he lands, the root no lower than it will be then: off a ramp's
+      // lip the boom is in by the time he is down (led by his speed alone, it went under the ground, which stops no boom,
+      // then came 0.7 m in at once as he landed: the camera moved 1.0 m in a frame at 30 Hz).
+      let ahead = BOOM_LEAD_MOVE;
+      let rise = vel.y * BOOM_LEAD;
+      if (this.onLand && vel.y < 0) {
+        const drop = Math.max(0, who.pos.y - sim.world.groundHeight(who.pos.x + vel.x * BOOM_LEAD, who.pos.z + vel.z * BOOM_LEAD));
+        ahead = (vel.y + Math.sqrt(vel.y * vel.y + 2 * GRAVITY * drop)) / GRAVITY;
+        rise = -drop;
+      }
+      let go = speed * ahead;
       if (go > 0.01 && sim.world.grid.raycast(from.x, from.y, from.z, vel.x / speed, 0, vel.z / speed, go + SIDE_CLEAR, hit, blocksCamera)) go = Math.max(0, hit.t - SIDE_CLEAR);
       const k = speed > 0 ? go / speed : 0;
       const ca = Math.cos(turn);
@@ -1727,7 +1742,7 @@ export class CameraController {
       // `d` turned by `turn` as yaw turns: x' = x cos a + z sin a, z' = z cos a - x sin a; the root on the view's right then.
       const t = this.target;
       const out = this.shoulder * Math.max(this.pivotK, this.pivotTo);
-      const lf = this.leadFrom.set(t.x - Math.cos(this.yaw + turn) * out + vel.x * k, from.y + vel.y * BOOM_LEAD, t.z + Math.sin(this.yaw + turn) * out + vel.z * k);
+      const lf = this.leadFrom.set(t.x - Math.cos(this.yaw + turn) * out + vel.x * k, from.y + rise, t.z + Math.sin(this.yaw + turn) * out + vel.z * k);
       const ld = this.leadDir.set(d.x * ca + d.z * sa, d.y, d.z * ca - d.x * sa);
       soft = Math.min(soft, this.footStop(sim, lf, ld, len));
     }
