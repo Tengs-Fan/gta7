@@ -121,6 +121,94 @@ export function skinHalfBeamAt(s: HullSection, y: number): number {
   return p[p.length - 1]!.x;
 }
 
+/** A corner this close to a band's edge is left out of its rows: the sliver it would cut is under 2 mm deep. */
+const CORNER_MARGIN = 0.003;
+
+/** A band's row at one station: three points on the skin's left half, the skin's half beam at the band's foot, the sheer's height. */
+export interface BandRow {
+  points: THREE.Vector3[];
+  /** Whether the middle point is a corner of the skin lying in the band (otherwise it is on the straight between the others). */
+  corner: boolean;
+  footX: number;
+  sheerY: number;
+}
+
+/**
+ * The row of a band between heights `a` and `b` at station t: points at `a` and `b` and
+ * one between, each lifted `lift` out along the skin's normal in the section's plane. The middle point is the skin's
+ * corner (the chine, or the bend in the topsides) when one lies in the band, because a straight row from `a` to `b` cuts
+ * inside it (17 mm at the speedboat's chine); with no corner in the band it is the skin's point at mid-height.
+ */
+export function skinBand(h: HullSpec, t: number, a: number, b: number, lift: number): BandRow {
+  const sec = hullSection(h, t);
+  const p = skinPoints(sec);
+  const z = sec.z;
+  const normal = (i: number): THREE.Vector2 => {
+    const j = Math.min(Math.max(i, 0), p.length - 2);
+    return new THREE.Vector2(p[j + 1]!.y - p[j]!.y, p[j]!.x - p[j + 1]!.x).normalize();
+  };
+  const lifted = (x: number, y: number, n: THREE.Vector2): THREE.Vector3 => V(x + n.x * lift, y + n.y * lift, z);
+  const halfBeam = (y: number): { x: number; seg: number } => {
+    if (y <= p[0]!.y) return { x: 0, seg: 0 };
+    for (let i = 0; i < p.length - 1; i++) {
+      const q0 = p[i]!;
+      const q1 = p[i + 1]!;
+      if ((y - q0.y) * (y - q1.y) <= 0 && q0.y !== q1.y) return { x: q0.x + ((y - q0.y) / (q1.y - q0.y)) * (q1.x - q0.x), seg: i };
+    }
+    return { x: p[p.length - 1]!.x, seg: p.length - 2 };
+  };
+  const onSkin = (y: number): THREE.Vector3 => {
+    const { x, seg } = halfBeam(y);
+    return lifted(x, y, normal(seg));
+  };
+  const mid = (a + b) / 2;
+  let corner = -1;
+  for (let i = 1; i < p.length - 1; i++) {
+    if (p[i]!.y > a + CORNER_MARGIN && p[i]!.y < b - CORNER_MARGIN && (corner < 0 || Math.abs(p[i]!.y - mid) < Math.abs(p[corner]!.y - mid))) corner = i;
+  }
+  const middle = corner < 0 ? onSkin(mid) : lifted(p[corner]!.x, p[corner]!.y, normal(corner - 1).add(normal(corner)).normalize());
+  return { points: [onSkin(a), middle, onSkin(b)], corner: corner >= 0, footX: halfBeam(a).x, sheerY: p[p.length - 1]!.y };
+}
+
+/**
+ * The stations for a band between heights a(t) and b(t): the skin's own stations `base`, the stations where one of the
+ * skin's corners (chine, bend of the topsides) crosses the band's lower or upper edge (found by bisection), and, where a
+ * corner runs through the band, one every 3 cm along the hull. A corner enters and leaves the band along the hull, and a
+ * row's chord cannot follow it across the 0.2 m between the bow's stations: it cut 17 mm inside the speedboat's chine.
+ */
+export function bandStations(h: HullSpec, a: (t: number) => number, b: (t: number) => number, base: readonly number[]): number[] {
+  const knotY = (t: number, k: number) => skinPoints(hullSection(h, t))[k]!.y;
+  const crossings: Array<(t: number) => number> = [];
+  for (let k = 1; k <= 3; k++) crossings.push((t) => knotY(t, k) - a(t), (t) => knotY(t, k) - b(t));
+  const out = [...base];
+  for (const f of crossings) {
+    for (let i = 0; i + 1 < base.length; i++) {
+      let lo = base[i]!;
+      let hi = base[i + 1]!;
+      const flo = f(lo);
+      if (flo === 0 || flo * f(hi) > 0) continue;
+      for (let it = 0; it < 40; it++) {
+        const m = (lo + hi) / 2;
+        if (f(m) * flo > 0) lo = m;
+        else hi = m;
+      }
+      out.push((lo + hi) / 2);
+    }
+  }
+  out.sort((x, y) => x - y);
+  const fine: number[] = [out[0]!];
+  for (let i = 1; i < out.length; i++) {
+    const t0 = out[i - 1]!;
+    const t1 = out[i]!;
+    const tm = (t0 + t1) / 2;
+    let through = false;
+    for (let k = 1; k <= 3; k++) through ||= knotY(tm, k) > a(tm) && knotY(tm, k) < b(tm);
+    const pieces = through ? Math.ceil(((t1 - t0) * h.length) / 0.03) : 1;
+    for (let j = 1; j <= pieces; j++) fine.push(t0 + ((t1 - t0) * j) / pieces);
+  }
+  return fine;
+}
+
 export interface Cockpit {
   /** Height of the sole above the waterline, the liner's thickness in from the skin, and the open part's extent (t). */
   floor: number;
