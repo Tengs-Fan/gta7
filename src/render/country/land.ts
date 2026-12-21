@@ -277,6 +277,55 @@ export function setLandTier(mats: readonly THREE.Material[], high: boolean): voi
 /** The lake's pebbles and stones: how many, their sizes (m), the band of the beach they lie in (m over the water). */
 const STONES = { count: 260, min: 0.1, max: 0.42, low: -0.12, high: 0.8 } as const;
 
+/** The side (m) of the buckets drawnGround sorts the ground's triangles into. */
+const BUCKET = 4;
+
+/**
+ * The height the ground near `box` is drawn at (the near meshes' own triangles): the lattice's chords run up to 0.22 m off
+ * `groundHeight` on the lake's beach, more than a pebble's size. Null where nothing is drawn.
+ */
+export function drawnGround(view: CountryView, box: Rect): (x: number, z: number) => number | null {
+  const cells = new Map<string, number[][]>();
+  for (const o of view.group.children) {
+    if (!(o instanceof THREE.Mesh) || (o.name !== 'country-shore' && o.name !== 'country-sand' && o.name !== 'country-grass')) continue;
+    const p = (o.geometry as THREE.BufferGeometry).getAttribute('position');
+    const index = (o.geometry as THREE.BufferGeometry).index;
+    for (let i = 0; i < (index ? index.count : p.count); i += 3) {
+      const t: number[] = [];
+      for (let k = 0; k < 3; k++) {
+        const v = index ? index.getX(i + k) : i + k;
+        t.push(p.getX(v), p.getY(v), p.getZ(v));
+      }
+      const x0 = Math.min(t[0]!, t[3]!, t[6]!);
+      const x1 = Math.max(t[0]!, t[3]!, t[6]!);
+      const z0 = Math.min(t[2]!, t[5]!, t[8]!);
+      const z1 = Math.max(t[2]!, t[5]!, t[8]!);
+      if (x1 < box.minX || x0 > box.maxX || z1 < box.minZ || z0 > box.maxZ) continue;
+      for (let cx = Math.floor(Math.max(x0, box.minX) / BUCKET); cx <= Math.floor(Math.min(x1, box.maxX) / BUCKET); cx++) {
+        for (let cz = Math.floor(Math.max(z0, box.minZ) / BUCKET); cz <= Math.floor(Math.min(z1, box.maxZ) / BUCKET); cz++) {
+          const key = `${cx},${cz}`;
+          let list = cells.get(key);
+          if (!list) cells.set(key, (list = []));
+          list.push(t);
+        }
+      }
+    }
+  }
+  return (x, z) => {
+    let best: number | null = null;
+    for (const [ax, ay, az, bx, by, bz, cx, cy, cz] of cells.get(`${Math.floor(x / BUCKET)},${Math.floor(z / BUCKET)}`) ?? []) {
+      const d = (bz! - cz!) * (ax! - cx!) + (cx! - bx!) * (az! - cz!);
+      if (Math.abs(d) < 1e-9) continue;
+      const u = ((bz! - cz!) * (x - cx!) + (cx! - bx!) * (z - cz!)) / d;
+      const v = ((cz! - az!) * (x - cx!) + (ax! - cx!) * (z - cz!)) / d;
+      if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue;
+      const y = u * ay! + v * by! + (1 - u - v) * cy!;
+      if (best === null || y > best) best = y;
+    }
+    return best;
+  };
+}
+
 /**
  * Stones on the lake's beach (High's ring only, CountryView.addFlowers): the foreshore's lumps at their coarsest (20
  * triangles), grey-brown, a few to a metre of shore in the band just over the waterline, half sunk, in clusters. Placed
@@ -292,6 +341,7 @@ export function shoreStones(view: CountryView): THREE.BufferGeometry {
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
   const rock = new THREE.Color();
+  const drawn = drawnGround(view, { minX: lake.minX - 24, minZ: lake.minZ - 24, maxX: lake.maxX + 24, maxZ: lake.maxZ + 24 });
   for (let tries = 0; parts.length < STONES.count && tries < 60000; tries++) {
     let x = rng.range(lake.minX - 14, lake.maxX + 14);
     let z = rng.range(lake.minZ - 14, lake.maxZ + 14);
@@ -301,11 +351,13 @@ export function shoreStones(view: CountryView): THREE.BufferGeometry {
     for (let k = 0, n = rng.int(1, 4); k < n && parts.length < STONES.count; k++) {
       x += rng.range(-0.6, 0.6);
       z += rng.range(-0.6, 0.6);
-      const y = world.groundHeight(x, z);
-      if (y - WATER_Y < STONES.low - 0.1 || y - WATER_Y > STONES.high + 0.2) continue;
+      const sim = world.groundHeight(x, z);
+      if (sim - WATER_Y < STONES.low - 0.1 || sim - WATER_Y > STONES.high + 0.2) continue;
+      const y = drawn(x, z);
+      if (y === null) continue;
       const s = STONES.min + (STONES.max - STONES.min) * rng.next() ** 2.2;
       const g = shapes[rng.int(0, shapes.length - 1)]!.clone();
-      g.applyMatrix4(m.compose(new THREE.Vector3(x, y - s * 0.3, z), q.setFromAxisAngle(up, rng.range(0, Math.PI * 2)), new THREE.Vector3(s, s * rng.range(0.7, 1), s * rng.range(0.8, 1.2))));
+      g.applyMatrix4(m.compose(new THREE.Vector3(x, y - s * 0.2, z), q.setFromAxisAngle(up, rng.range(0, Math.PI * 2)), new THREE.Vector3(s, s * rng.range(0.7, 1), s * rng.range(0.8, 1.2))));
       const geo = g.index ? g.toNonIndexed() : g;
       geo.computeVertexNormals();
       rock.setRGB(0.42, 0.4, 0.37).multiplyScalar(rng.range(0.75, 1.15));

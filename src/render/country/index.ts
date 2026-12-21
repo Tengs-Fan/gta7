@@ -73,6 +73,11 @@ export class CountryView {
   /** The wildflowers' material, which the verges' tufts share, and whether High's own layers are built (setTier). */
   private readonly flowers: THREE.Material;
   private highBuilt = false;
+  /**
+   * The lake's stones' material, made with the county though the stones are not: the renderer hands the county's wet
+   * materials to the headlights before it chooses a tier.
+   */
+  private readonly stone: THREE.Material;
   /** The land's materials (land.ts: the grass and the lake's shore), their detail compiled by tier. */
   readonly land: THREE.Material[] = [];
   /** Where the camera is, for the animators (update). */
@@ -102,6 +107,7 @@ export class CountryView {
     buildCountryRoads(this);
     buildBridge(this);
     buildHills(this);
+    this.stone = rockMaterial(this);
     this.reflectors = new Reflectors(this);
     buildPoles(this);
     this.farms = new FarmsView(this);
@@ -140,7 +146,7 @@ export class CountryView {
     if (tier === 'high' && !this.highBuilt) {
       this.highBuilt = true;
       this.addFlowers(vergeGeometry(this), this.flowers, 'verge');
-      this.addFlowers(shoreStones(this), rockMaterial(this), 'verge', 'shore-stones', true);
+      this.addFlowers(shoreStones(this), this.stone, 'verge', 'shore-stones', true);
     }
     this.fields.setTier(CROP_RING[tier], tier);
     setLandTier(this.land, tier === 'high');

@@ -160,3 +160,46 @@ describe('the verges\' tall grass', () => {
     expect(cells.some((m) => m.visible)).toBe(true);
   });
 });
+
+describe('the lake\'s stones', () => {
+  it('lie in the beach as it is drawn: none floating over it, none buried under it', () => {
+    const v = new CountryView(W, new CityView(W), wind);
+    v.setTier('high');
+    const ground = v.group.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh && ['country-shore', 'country-sand', 'country-grass'].includes(o.name));
+    const stones = v.group.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh && o.name === 'shore-stones');
+    const ray = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    let n = 0;
+    for (const mesh of stones) {
+      const p = mesh.geometry.getAttribute('position');
+      // Each stone is a lump of 20 triangles.
+      for (let i = 0; i < p.count; i += 60) {
+        let x = 0;
+        let z = 0;
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (let k = i; k < i + 60; k++) {
+          x += p.getX(k) / 60;
+          z += p.getZ(k) / 60;
+          lo = Math.min(lo, p.getY(k));
+          hi = Math.max(hi, p.getY(k));
+        }
+        ray.set(new THREE.Vector3(x, 50, z), down);
+        const y = ray.intersectObjects(ground)[0]!.point.y;
+        expect(lo, `stone at ${x.toFixed(1)},${z.toFixed(1)}`).toBeLessThan(y);
+        expect(hi, `stone at ${x.toFixed(1)},${z.toFixed(1)}`).toBeGreaterThan(y);
+        n++;
+      }
+    }
+    expect(n).toBe(260);
+  });
+
+  it('take the headlights: their material is among the county\'s wet ones before any tier is chosen', () => {
+    const city = new CityView(W);
+    const v = new CountryView(W, city, wind);
+    const lit = new Set<THREE.Material>(city.wet.materials);
+    v.setTier('high');
+    const stones = v.group.children.find((o) => o.name === 'shore-stones') as THREE.Mesh;
+    expect(lit.has(stones.material as THREE.Material)).toBe(true);
+  });
+});
