@@ -216,8 +216,8 @@ const LAND_GRASS = /* glsl */ `
   float dirt = smoothstep( 0.35, 0.65, worn + ( fray - 0.5 ) * 0.6 );
   col = mix( col, vec3( 0.2, 0.15, 0.1 ) * mix( 0.8, 1.2, mid ), dirt );
   // The forest floor: needles, dark and russet, sparse grass coming through where the trees stand apart.
-  float needles = smoothstep( 0.3, 0.75, land.b + ( fray - 0.5 ) * 0.4 );
-  col = mix( col, vec3( 0.16, 0.1, 0.06 ) * mix( 0.75, 1.25, clump ), needles * 0.85 );
+  float needles = smoothstep( 0.3, 0.75, land.b + ( fray - 0.5 ) * 0.4 ) * ( 1.0 - 0.6 * smoothstep( 0.5, 0.75, mid ) );
+  col = mix( col, vec3( 0.17, 0.095, 0.045 ) * mix( 0.6, 1.35, clump ) * mix( 0.75, 1.25, fray ), needles * 0.85 );
   // Ground steeper than a lawn grows on is bare rock, in layers (Coyote Pass's carved walls, up to 48 degrees).
   float rock = smoothstep( 0.9, 0.8, abs( ln.y ) );
   float layer = 0.5 + 0.5 * sin( vLandPos.y * 4.4 + 5.0 * macro );
@@ -366,7 +366,7 @@ export function shoreStones(view: CountryView): THREE.BufferGeometry {
       g.applyMatrix4(m.compose(new THREE.Vector3(x, y - s * 0.2, z), q.setFromAxisAngle(up, rng.range(0, Math.PI * 2)), new THREE.Vector3(s, s * rng.range(0.7, 1), s * rng.range(0.8, 1.2))));
       const geo = g.index ? g.toNonIndexed() : g;
       geo.computeVertexNormals();
-      rock.setRGB(0.42, 0.4, 0.37).multiplyScalar(rng.range(0.75, 1.15));
+      rock.setRGB(0.27, 0.25, 0.22).multiplyScalar(rng.range(0.75, 1.15));
       const n3 = geo.getAttribute('position').count;
       const col = new Float32Array(n3 * 3);
       for (let i = 0; i < n3; i++) col.set([rock.r, rock.g, rock.b], i * 3);
