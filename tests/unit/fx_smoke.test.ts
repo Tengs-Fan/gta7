@@ -7,8 +7,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Effects } from '../../src/render/effects';
+import { ThrowView } from '../../src/render/throwView';
 import type { FxTier } from '../../src/render/fx/budget';
-import { dustAt, fireTexel, PuffKind, PuffMode, smokeTexel } from '../../src/render/fx/puffs';
+import { dustAt, fireTexel, PuffKind, PuffLayer, PuffMode, smokeTexel } from '../../src/render/fx/puffs';
 import { makeSim, world } from './helpers';
 
 const DT = 1 / 60;
@@ -154,7 +155,7 @@ describe('fire', () => {
     expect(Math.max(...embers.map((p) => p.y))).toBeGreaterThan(2);
     const pools = ps.filter((p) => p.mode === PuffMode.Pool);
     expect(pools.length).toBe(1);
-    expect(pools[0]!.y).toBeCloseTo(-0.4 + 0.06, 3);
+    expect(pools[0]!.y).toBeCloseTo(0.06, 3);
     expect(pools[0]!.size).toBeGreaterThan(4);
     expect(ps.some((p) => p.mode === PuffMode.Glow && p.size > 3)).toBe(true);
     // The smoke leaving the flames is lit from below; high up it is not.
@@ -164,6 +165,52 @@ describe('fire', () => {
     // Out, its light goes with it.
     for (let t = 0; t < 0.1; t += DT) fx.update(DT, 3 + t, eye);
     expect(drawn(fx).filter((p) => p.mode === PuffMode.Pool)).toEqual([]);
+  });
+
+  // A sedan's and a bus's fire are emitted at 0.55 of their height; the pool is on the road under both, whether the
+  // caller names the ground (the renderer, from the car) or the world is asked for it.
+  it.each([['sedan', 1.45], ['bus', 3.2]] as const)('a burning %s lights the road under it, not under or over it', (_name, height) => {
+    for (const [road, ground] of [[0, undefined], [2, 2]] as const) {
+      const fx = new Effects();
+      fx.bindWorld(flat);
+      fx.vehicleSmoke(0, road + height * 0.55, 0, 0, true, false, DT, -1, 0, 0, ground);
+      fx.update(DT, 0, new THREE.Vector3(0, road + 2, 12));
+      expect(drawn(fx).find((p) => p.mode === PuffMode.Pool)!.y).toBeCloseTo(road + 0.06, 3);
+    }
+  });
+
+  it('paused, a fire on the ground keeps its light and emits nothing new', () => {
+    const fx = new Effects();
+    fx.bindWorld(flat);
+    fx.groundFire(0, 0, 0, 1.2, 0, 1);
+    fx.update(0, 0, new THREE.Vector3(0, 2, 10));
+    expect(drawn(fx).filter((p) => p.mode === PuffMode.Pool).length).toBe(1);
+    expect(drawn(fx).filter((p) => p.mode === PuffMode.Volume)).toEqual([]);
+  });
+
+  it('paused, the views still hand every burning patch and person to the effects', () => {
+    const lit: number[] = [];
+    const fx = { groundFire: (x: number) => lit.push(x), fireLight: () => false, scorchAt: () => true };
+    const area = { id: 1, x: 2, z: 0, radius: 1, burning: 1, removed: false, patches: [{ x: 2, y: 0, z: 0, r: 0.6, age: 1, life: 5 }] };
+    const person = { removed: false, burnTimer: 2, state: 'idle', pos: { x: 7, y: 0, z: 0 } };
+    const view = { combat: { throws: { list: [] }, fire: { areas: [area] } }, characters: [person], roadblocks: { strips: [] } };
+    new ThrowView().sync(view as never, { inventory: { current: 'fists' }, aimZoom: false } as never, { x: 0, y: 0, z: 1 }, fx as never, 0, 0, new THREE.Vector3());
+    expect(lit).toEqual([2, 7]);
+  });
+
+  it('however many fires are lit, a blast keeps every lobe of its fireball', () => {
+    const lobes = (fires: number) => {
+      const fx = new Effects();
+      fx.bindWorld(flat);
+      fx.explosion(0, 1, 0, 7.5);
+      const eye = new THREE.Vector3(0, 2, 25);
+      for (let t = 0; t < 0.2; t += DT) fx.update(DT, t, eye);
+      for (let i = 0; i < fires; i++) fx.groundFire(i, 0, 5, 1, 0, 1);
+      fx.update(DT, 0.2, eye);
+      return fx.stats().fireballPuffs as number;
+    };
+    expect(lobes(0)).toBeGreaterThan(8);
+    expect(lobes(200)).toBe(lobes(0));
   });
 
   it('a fire\'s light shows by night and hardly by day', () => {
@@ -342,6 +389,65 @@ describe('cost', () => {
     expect(s.fireballPuffs).toBe(0);
     expect(s.flamePuffs as number).toBeGreaterThan(5);
     expect(PuffKind.Fireball).toBe(3);
+  });
+});
+
+describe('load', () => {
+  /** Most puffs alive at once over `secs` s, stepping `frame` then the effects. */
+  function peak(tier: FxTier, secs: number, frame: (fx: Effects, t: number) => void, start?: (fx: Effects) => void): number {
+    const fx = new Effects();
+    fx.bindWorld(flat);
+    fx.setTier(tier);
+    start?.(fx);
+    let n = 0;
+    const eye = new THREE.Vector3(0, 3, 25);
+    for (let t = 0; t < secs; t += DT) {
+      frame(fx, t);
+      fx.update(DT, t, eye);
+      n = Math.max(n, fx.stats().smokePuffs as number + (fx.stats().flamePuffs as number) + (fx.stats().dustPuffs as number));
+    }
+    return n;
+  }
+
+  it('a car blowing up and burning stays near what it drew before its debris trailed smoke, on Medium and Low near main', () => {
+    // main at 1345d62: High 60, Medium 54, Low 37 live puffs.
+    for (const [tier, most] of [['high', 220], ['medium', 70], ['low', 50]] as const) {
+      const sim = makeSim();
+      const v = sim.spawnVehicle('sedan', 0, 0, 0);
+      const n = peak(tier, 4, (fx, t) => fx.vehicleSmoke(0, 0.8, 0, 0, false, true, DT, t), (fx) => fx.vehicleExploded(v));
+      expect(n, tier).toBeLessThan(most);
+    }
+  });
+
+  it('a car driven fast while it burns or smokes draws no more puffs than about what a stopped one does', () => {
+    for (const tier of ['high', 'medium', 'low'] as const) {
+      for (const [condition, burning] of [[0, true], [0.15, false]] as const) {
+        const run = (speed: number) => peak(tier, 8, (fx, t) => fx.vehicleSmoke(speed * t, 0.8, 0, condition, burning, false, DT, -1, speed, 0));
+        const still = run(0);
+        for (const speed of [12, 30]) expect(run(speed), `${tier} ${condition} at ${speed} m/s`).toBeLessThan(still * 1.4);
+      }
+    }
+  });
+
+  it('a new puff takes a free slot wherever it is, never a live one\'s while any is free', () => {
+    const layer = new PuffLayer(64, 4);
+    const c = new THREE.Color(1, 1, 1);
+    const emit = (life: number) => layer.emit(PuffKind.Smoke, 0, 0, 0, 0, 0, 0, life, 1, 1, 0, 0, 1, c, 0, 0, 0, 0, 0, 0);
+    for (let i = 0; i < 40; i++) emit(10);
+    for (let i = 0; i < 24; i++) emit(0.05);
+    for (let t = 0; t < 0.2; t += DT) layer.update(DT, null);
+    expect(layer.active).toBe(40);
+    for (let i = 0; i < 24; i++) emit(10);
+    expect(layer.active).toBe(64);
+    // Full: the next takes a live one's, and the count stands.
+    emit(10);
+    expect(layer.active).toBe(64);
+    layer.setCap(32);
+    emit(10);
+    expect(layer.active).toBe(32);
+    layer.clear();
+    emit(10);
+    expect(layer.active).toBe(1);
   });
 });
 

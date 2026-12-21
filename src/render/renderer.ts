@@ -1067,7 +1067,7 @@ export class GameRenderer {
       if (!v.inWater && (v.burning || (v.destroyed && v.wreckTime < 25) || v.condition < 0.45)) {
         // A boat's smoke rises from its hull as drawn on the swell.
         const s = onDrawn(v, this.smokeFrom.set(v.destroyed ? v.pos.x : hx, v.pos.y + v.spec.height * 0.55, v.destroyed ? v.pos.z : hz));
-        fx.vehicleSmoke(s.x, s.y, s.z, v.condition, v.burning, v.destroyed && v.wreckTime < 25, dt, v.destroyed ? v.wreckTime : -1, v.vel.x, v.vel.z);
+        fx.vehicleSmoke(s.x, s.y, s.z, v.condition, v.burning, v.destroyed && v.wreckTime < 25, dt, v.destroyed ? v.wreckTime : -1, v.vel.x, v.vel.z, s.y - v.spec.height * 0.55);
       }
       if (d2 < 120 * 120) fx.driving(v, dt);
       if (v.spec.class === 'boat') {

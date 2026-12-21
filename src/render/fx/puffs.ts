@@ -227,10 +227,11 @@ export const WRECK_BURN = 25;
 const WRECK_THIN = 15;
 /** After its burn a wreck smoulders (a few embers, a thin smoke) for this long (s), and is cold after. */
 export const WRECK_SMOULDER = 40;
-/** Pushed instances beyond the fireballs' own: the fires' light pools and glows, the smouldering wrecks' embers. */
+/**
+ * Pushed instances of their own beside the fireballs' lobes, for the fires' light pools and glows and the smouldering
+ * wrecks' embers: they are pushed earlier in the frame than the lobes, and never take a lobe's slot.
+ */
 const LIGHT_SLOTS = 160;
-/** How far ahead of the ring's next slot emit looks for a free one before it takes a live puff's. */
-const FREE_LOOK = 12;
 
 /**
  * The drawn colour of a smoke puff's texel (linear, before tone mapping), as the fragment shader works it out: albedo
@@ -350,7 +351,13 @@ export class PuffLayer {
   private readonly depth: Float32Array;
   private readonly extra: PuffDraw[] = [];
   private extraCount = 0;
+  /** Lights pushed this frame, in `extra` from `maxLobes` on. */
+  private lightCount = 0;
+  /** Simulated puffs holding a slot. */
+  private live = 0;
   private readonly maxPushed: number;
+  private readonly maxLobes: number;
+  private readonly farFirst = (a: number, b: number): number => this.depth[a]! - this.depth[b]!;
   /** Emission scale of the tier (its cap over the pool's): fewer puffs on Medium and Low. */
   private rate = 1;
   /** The wind (m/s) the puffs drift in, and this layer's clock (s). */
@@ -372,6 +379,7 @@ export class PuffLayer {
     this.geo.index = base.index;
     this.geo.setAttribute('position', base.getAttribute('position'));
     this.geo.setAttribute('uv', base.getAttribute('uv'));
+    this.maxLobes = maxExtra;
     this.maxPushed = maxExtra + LIGHT_SLOTS;
     const n = max + this.maxPushed;
     this.iPos = new Float32Array(n * 4);
@@ -450,7 +458,10 @@ export class PuffLayer {
   /** The tier's cap on simulated puffs; puffs past a lowered cap go at once. The emitters scale with it. */
   setCap(cap: number): void {
     this.cap = Math.max(1, Math.min(this.max, cap));
-    for (let i = this.cap; i < this.max; i++) this.life[i] = 0;
+    for (let i = this.cap; i < this.max; i++) {
+      if (this.life[i]! > 0) this.live--;
+      this.life[i] = 0;
+    }
     if (this.next >= this.cap) this.next = 0;
     this.rate = this.cap / this.max;
   }
@@ -496,13 +507,15 @@ export class PuffLayer {
   /**
    * A simulated puff: size s0 -> s1 and heat h0 -> h1 over its life, opacity `alpha`, albedo `color` (linear, lit by the
    * scene light; pales to `style`'s r1, g1, b1 when given), `grav` > 0 pulls down (negative: buoyant), `ground` is the
-   * height its bottom fades out at. A full ring takes the next free slot within FREE_LOOK before a live puff's.
+   * height its bottom fades out at. It takes the next free slot, and a live puff's only when every slot is taken.
    */
   emit(kind: PuffKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, s0: number, s1: number, h0: number, h1: number, alpha: number, color: THREE.Color, seed: number, rot: number, spin: number, drag: number, grav: number, ground: number, style: PuffStyle = BASE_STYLE): void {
     if (!(life > 0)) return;
     let i = this.next;
-    for (let k = 0; k < FREE_LOOK && this.life[i]! > 0; k++) i = (i + 1) % this.cap;
-    if (this.life[i]! > 0) i = this.next;
+    if (this.live < this.cap) {
+      while (this.life[i]! > 0) i = (i + 1) % this.cap;
+      this.live++;
+    }
     this.next = (i + 1) % this.cap;
     this.serial++;
     this.px[i] = x;
@@ -543,10 +556,17 @@ export class PuffLayer {
     this.fresh[i] = 1;
   }
 
-  /** A computed puff for this frame only (fireball lobes, fires' light); dropped past the pushed slots. */
+  /** A fireball lobe for this frame only; dropped past the lobes' slots. */
   push(): PuffDraw | null {
-    if (this.extraCount >= this.maxPushed) return null;
-    const d = this.extra[this.extraCount++]!;
+    return this.extraCount < this.maxLobes ? this.fresh_(this.extra[this.extraCount++]!) : null;
+  }
+
+  /** A fire's light or a wreck's ember for this frame only; dropped past the lights' slots. */
+  private pushLight(): PuffDraw | null {
+    return this.maxLobes + this.lightCount < this.maxPushed ? this.fresh_(this.extra[this.maxLobes + this.lightCount++]!) : null;
+  }
+
+  private fresh_(d: PuffDraw): PuffDraw {
     d.kind = PuffKind.Fireball;
     d.mode = PuffMode.Volume;
     d.glow = 0;
@@ -581,7 +601,10 @@ export class PuffLayer {
         step = Math.min(dt, this.maxLife[i]! * 0.1);
       }
       this.life[i] = this.life[i]! - step;
-      if (this.life[i]! <= 0) continue;
+      if (this.life[i]! <= 0) {
+        this.live--;
+        continue;
+      }
       const t = 1 - this.life[i]! / this.maxLife[i]!;
       const k = Math.exp(-this.drag[i]! * step);
       const sd = this.seed[i]!;
@@ -629,8 +652,8 @@ export class PuffLayer {
       else c.fireball++;
       n++;
     }
-    for (let j = 0; j < this.extraCount; j++) {
-      const p = this.extra[j]!;
+    for (let j = 0; j < this.extraCount + this.lightCount; j++) {
+      const p = this.extra[j < this.extraCount ? j : this.maxLobes + j - this.extraCount]!;
       if (!(p.alpha > 0.002) || !(p.size > 0)) continue;
       const o = n * 4;
       this.iPos[o] = p.x;
@@ -658,7 +681,7 @@ export class PuffLayer {
       n++;
     }
     c.total = n;
-    this.extraCount = 0;
+    this.extraCount = this.lightCount = 0;
     if (eye && n > 1) this.sort(n, ex, ey, ez);
     this.geo.instanceCount = n;
     // Only what is alive goes up to the GPU, and nothing at all while nothing is (instanceCount 0 draws none of it).
@@ -682,7 +705,7 @@ export class PuffLayer {
       order[i] = i;
     }
     const sub = order.subarray(0, n);
-    sub.sort((a, b) => depth[a]! - depth[b]!);
+    sub.sort(this.farFirst);
     // Permute in place through a scratch copy of the attributes.
     const tmp = scratch(n * STRIDE);
     for (let i = 0; i < n; i++) {
@@ -712,7 +735,8 @@ export class PuffLayer {
     this.life.fill(0);
     this.fresh.fill(0);
     this.next = 0;
-    this.extraCount = 0;
+    this.live = 0;
+    this.extraCount = this.lightCount = 0;
     this.geo.instanceCount = 0;
     const c = this.counts;
     c.flame = c.smoke = c.dust = c.fireball = c.total = 0;
@@ -799,7 +823,7 @@ export class PuffLayer {
     // Daylight swamps a fire's light: it shows by night.
     const day = 1 / (1 + 3 * (0.3 * this.light.r + 0.59 * this.light.g + 0.11 * this.light.b));
     strength *= day * 1.6;
-    const pool = this.push();
+    const pool = this.pushLight();
     if (pool) {
       pool.kind = PuffKind.Flame;
       pool.mode = PuffMode.Pool;
@@ -817,7 +841,7 @@ export class PuffLayer {
       pool.ground = ground;
     }
     // The glow over it on High only (Medium and Low keep the pool).
-    const halo = this.rate > 0.9 ? this.push() : null;
+    const halo = this.rate > 0.9 ? this.pushLight() : null;
     if (halo) {
       halo.kind = PuffKind.Flame;
       halo.mode = PuffMode.Glow;
@@ -855,10 +879,13 @@ export class PuffLayer {
    * light damage (condition under 0.45) gives thin grey wisps off the bonnet's edge, heavy (under 0.25) thick dark smoke;
    * on fire or wrecked, flames, embers, their light and a thick dark plume; a burnt-out wreck smoulders a while, then is
    * cold. Smoke leaves a moving car with some of its speed and is laid along the way it came, so it trails behind it.
-   * `plume` is the tier's plume rate; `wreckAge` the seconds since it blew up (-1: it has not).
+   * `plume` is the tier's plume rate; `wreckAge` the seconds since it blew up (-1: it has not); `ground` the height of
+   * what the vehicle stands on, where its fire's light lies.
+   *
+   * At speed each puff is shorter-lived, smaller and drawn out along the way, and few more are made: the trail stays one
+   * line and a car driven burning at 25 m/s holds no more puffs than a stopped one.
    */
-  vehicle(x: number, y: number, z: number, condition: number, burning: boolean, wreck: boolean, dt: number, wreckAge: number, vx: number, vz: number, plume: number): void {
-    const ground = y - 1.2;
+  vehicle(x: number, y: number, z: number, condition: number, burning: boolean, wreck: boolean, dt: number, wreckAge: number, vx: number, vz: number, plume: number, ground: number): void {
     const speed = Math.hypot(vx, vz);
     if (burning || wreck) {
       const k = plume * (wreck ? Math.max(0.15, Math.min(1, (WRECK_BURN - wreckAge) / (WRECK_BURN - WRECK_THIN))) : 0.55);
@@ -868,9 +895,11 @@ export class PuffLayer {
       // wrecks costs no more fill than it did.
       const life = 0.6 + 0.4 * this.rate;
       const wide = 0.85 + 0.15 * this.rate;
-      for (let i = this.count(8 * k + 2.5 * speed * plume, dt); i > 0; i--) {
+      const fade = 1 + speed * 0.14;
+      const thin = 1 + speed * 0.05;
+      for (let i = this.count(8 * k + Math.min(speed, 8) * plume, dt); i > 0; i--) {
         const lag = this.range(0, dt);
-        this.smoke(x - vx * lag + this.range(-0.5, 0.5), y + this.range(0.8, 1.4), z - vz * lag + this.range(-0.5, 0.5), vx * 0.3 + this.range(-0.8, 0.8), this.range(3.8, 4.8), vz * 0.3 + this.range(-0.8, 0.8), this.range(6.5, 8) * life, this.range(1.5, 2.2), this.range(8.5, 12) * wide, 0.92, this.range(0.028, 0.05), ground, 0, 1);
+        this.smoke(x - vx * lag + this.range(-0.5, 0.5), y + this.range(0.8, 1.4), z - vz * lag + this.range(-0.5, 0.5), vx * 0.3 + this.range(-0.8, 0.8), this.range(3.8, 4.8), vz * 0.3 + this.range(-0.8, 0.8), (this.range(6.5, 8) * life) / fade, this.range(1.5, 2.2), (this.range(8.5, 12) * wide) / thin, 0.92, this.range(0.028, 0.05), ground, 0, 1);
       }
       return;
     }
@@ -881,16 +910,20 @@ export class PuffLayer {
     if (!(condition < 0.45)) return;
     const heavy = condition < 0.25;
     const st = this.look(0, 1, heavy ? 0.5 : 0.8);
-    // Closer than a newborn puff's size, up the column and along a trail: four puffs per metre driven on top of the rate
-    // at rest.
-    const rate = ((heavy ? 15 : 13) + speed * 4) * Math.max(0.45, plume);
+    // Close enough to overlap up the column; along a trail, more of them up to 15 m/s, each drawn out past that.
+    const rate = ((heavy ? 15 : 13) + Math.min(speed, 15) * 2) * Math.max(0.45, plume);
+    if (speed > 8) {
+      const stretch = Math.min(2.2, 1 + (speed - 8) * 0.07) / speed;
+      st.ax = vx * stretch;
+      st.az = vz * stretch;
+    }
     for (let i = this.count(rate, dt); i > 0; i--) {
       const lag = this.range(0, dt);
       const v = this.vary(0.4);
       const edge = heavy ? 0.25 : 0.3;
       const px = x - vx * lag + this.range(-edge, edge);
       const pz = z - vz * lag + this.range(-edge, edge);
-      const life = this.range(2.2, 3) / (1 + speed * 0.04);
+      const life = this.range(2.2, 3) / (1 + speed * 0.08);
       if (heavy) {
         this.c0.setRGB(0.035, 0.034, 0.032);
         st.r1 = 0.15;
@@ -914,10 +947,11 @@ export class PuffLayer {
     const T = this.clock;
     const seed = Math.round(x * 7 + z * 13);
     for (let i = 0; i < 6; i++) {
-      const e = this.push();
+      const e = this.pushLight();
       if (!e) break;
       const a = hash01(seed * 31 + i) * Math.PI * 2;
-      const d = 0.3 + hash01(seed * 31 + i + 7) * 1.1;
+      // Within a car's body, so none hangs in the air beside it.
+      const d = 0.15 + hash01(seed * 31 + i + 7) * 0.6;
       const flick = 0.6 + 0.4 * Math.sin(T * (2.3 + i) + i * 1.9);
       e.kind = PuffKind.Flame;
       e.mode = PuffMode.Glow;
@@ -978,7 +1012,7 @@ export class PuffLayer {
 
   /**
    * A vehicle driving (per frame): dust thrown up behind its rear wheels off unpaved ground (dustAt), growing with its
-   * speed, and a faint puff of exhaust as it pulls away under throttle. `plume` is the tier's rate.
+   * speed, and on High a faint puff of exhaust as it pulls away under throttle. `plume` is the tier's rate.
    */
   driving(v: Vehicle, world: object | null, dt: number, plume: number): void {
     if (!(dt > 0) || v.removed || v.destroyed || v.airborne || v.inWater || v.spec.class === 'boat') return;
@@ -994,7 +1028,7 @@ export class PuffLayer {
       st.r1 = this.c1.r * 1.15;
       st.g1 = this.c1.g * 1.15;
       st.b1 = this.c1.b * 1.15;
-      for (const side of [1, -1]) {
+      for (let side = 1; side >= -1; side -= 2) {
         const wx = v.pos.x - fx * v.halfL * 0.62 + lx * (v.halfW - 0.18) * side;
         const wz = v.pos.z - fz * v.halfL * 0.62 + lz * (v.halfW - 0.18) * side;
         for (let i = this.count(20 * go * plume, dt); i > 0; i--) {
@@ -1006,7 +1040,7 @@ export class PuffLayer {
       }
     }
     const throttle = v.controls.throttle;
-    if (throttle > 0.3 && speed < 12) {
+    if (this.rate > 0.9 && throttle > 0.3 && speed < 12) {
       const st = this.look(0, 1, 0.4);
       st.r1 = st.g1 = st.b1 = 0.62;
       this.c0.setRGB(0.42, 0.42, 0.42);
@@ -1071,14 +1105,27 @@ export class PuffLayer {
    * A piece of debris in flight at (x, y, z), `age` s after it was thrown: a dark smoke trail, burning for its first
    * moments. Called every DEBRIS_TRAIL m of its flight.
    */
-  debrisTrail(x: number, y: number, z: number, age: number, ground: number): void {
-    if (this.h() > Math.max(0.45, this.rate)) return;
-    if (age < 0.7) {
+  debrisTrail(x: number, y: number, z: number, dx: number, dy: number, dz: number, age: number, ground: number): void {
+    // High only: on the lower tiers the trails would be most of a blast's puffs.
+    if (this.rate < 0.9) return;
+    // Each puff is drawn out along the flight (dx, dy, dz), so puffs a metre apart still make one line.
+    if (age < 0.35) {
       const st = this.look(0, 0.3, 0.6);
       this.c0.setRGB(0.05, 0.045, 0.04);
-      this.emit(PuffKind.Flame, x, y, z, 0, 0.6, 0, this.range(0.25, 0.4), 0.35, 0.2, 0.9 * (1 - age), 0, 0.9, this.c0, hash01(this.serial * 7 + 1), this.turn(), 0, 1, -0.5, ground, st);
+      st.ax = dx * 2.6;
+      st.ay = dy * 2.6;
+      st.az = dz * 2.6;
+      this.emit(PuffKind.Flame, x, y, z, 0, 0.6, 0, this.range(0.18, 0.3), 0.4, 0.25, 0.9 * (1 - age), 0, 0.9, this.c0, hash01(this.serial * 7 + 1), this.range(-0.1, 0.1), 0, 1, -0.5, ground, st);
     }
-    this.smoke(x, y, z, 0, 0.4, 0, this.range(0.9, 1.5), 0.22, 1.1, 0.55 * Math.max(0, 1 - age / 2), 0.04, ground, 0, 0.4);
+    const st = this.look(0.4, 1, 0.5);
+    st.ax = dx * 2.2;
+    st.ay = dy * 2.2;
+    st.az = dz * 2.2;
+    st.r1 = 0.13;
+    st.g1 = 0.126;
+    st.b1 = 0.122;
+    this.c0.setRGB(0.04, 0.038, 0.037);
+    this.emit(PuffKind.Smoke, x, y, z, 0, 0.4, 0, this.range(0.7, 1.1), 0.4, 1.3, 0, 0, 0.6 * Math.max(0, 1 - age / 1.6), this.c0, hash01(this.serial * 7 + 1), this.range(-0.1, 0.1), 0, 0.18, -0.32, ground, st);
   }
 
   /** A puff of grit and dust knocked off at (x, y, z) (a hard crash into a wall, a lamp knocked down), hugging the ground. */

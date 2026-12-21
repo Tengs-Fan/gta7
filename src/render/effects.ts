@@ -1202,7 +1202,7 @@ export class Effects {
       else col.copy(char).multiplyScalar(this.r(0.9, 1.6));
       const px = v.pos.x + Math.cos(a) * v.halfW * 0.6;
       const pz = v.pos.z + Math.sin(a) * v.halfW * 0.6;
-      this.parts.spawn(kind, px, v.pos.y + v.spec.height * this.r(0.4, 0.9), pz, Math.cos(a) * sp + v.vel.x, this.r(5, 12), Math.sin(a) * sp + v.vel.z, spin, scale * this.r(0.8, 1.15), col, DEBRIS_LIFE + this.r(0, 2), DEBRIS_FADE, world);
+      this.parts.spawn(kind, px, v.pos.y + v.spec.height * this.r(0.4, 0.9), pz, Math.cos(a) * sp + v.vel.x, this.r(5, 12), Math.sin(a) * sp + v.vel.z, spin, scale * this.r(0.8, 1.15), col, DEBRIS_LIFE + this.r(0, 2), DEBRIS_FADE, world, i % 2 === 0);
     }
   }
 
@@ -1304,8 +1304,8 @@ export class Effects {
    * Damaged, burning and burnt-out vehicle smoke and fire (called per frame, fx/puffs.ts PuffLayer.vehicle), at its bonnet
    * (its middle once wrecked) moving at (vx, vz). `wreckAge`: seconds since it blew up, or -1 when it has not.
    */
-  vehicleSmoke(x: number, y: number, z: number, condition: number, burning: boolean, wreck: boolean, dt: number, wreckAge = -1, vx = 0, vz = 0): void {
-    this.puffs.vehicle(x, y, z, condition, burning, wreck, dt, wreckAge, vx, vz, this.budget.plumeRate);
+  vehicleSmoke(x: number, y: number, z: number, condition: number, burning: boolean, wreck: boolean, dt: number, wreckAge = -1, vx = 0, vz = 0, ground = this.groundAt(x, y, z)): void {
+    this.puffs.vehicle(x, y, z, condition, burning, wreck, dt, wreckAge, vx, vz, this.budget.plumeRate, ground);
   }
 
   /** Dust off unpaved ground behind a driving vehicle's wheels, and its exhaust pulling away (fx/puffs.ts PuffLayer.driving). */
