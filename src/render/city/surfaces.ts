@@ -90,9 +90,9 @@ ${STREET_WEAR_GLSL}`;
 /** High only, the city's variants: which half of a road comes in at its start (roads), a lawn's own rectangle (grass). */
 const CITY_VS: Partial<Record<GroundDetail, { pars: string; main: string }>> = {
   road: { pars: 'attribute float aRoadSide;\nvarying float vRoadSide;', main: 'vRoadSide = aRoadSide;' },
-  grass: { pars: 'attribute vec4 aLawn;\nvarying vec4 vLawn;', main: 'vLawn = aLawn;' },
+  grass: { pars: 'attribute vec4 aLawn;\nattribute vec4 aLawnPaths;\nvarying vec4 vLawn;\nvarying vec4 vLawnPaths;', main: 'vLawn = aLawn;\nvLawnPaths = aLawnPaths;' },
 };
-const CITY_FS: Partial<Record<GroundDetail, string>> = { road: 'varying float vRoadSide;', grass: 'varying vec4 vLawn;' };
+const CITY_FS: Partial<Record<GroundDetail, string>> = { road: 'varying float vRoadSide;', grass: 'varying vec4 vLawn;\nvarying vec4 vLawnPaths;' };
 
 /** Shared head of every albedo chunk: declares what the roughness and normal chunks read later in main(). */
 const FS_HEAD = /* glsl */ `

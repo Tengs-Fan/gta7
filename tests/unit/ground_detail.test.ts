@@ -9,6 +9,7 @@ import { CityView } from '../../src/render/city';
 import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen , wallBack } from '../../src/render/city/groundDetail';
 import { DRAIN_HALF_LONG, DRAIN_HALF_SHORT, drainsOf, gratedTrees, TREE_GRATE_HALF } from '../../src/render/city/roads';
 import { decodeKerb, PIT_REACH, PIT_TEXEL, pitMapData } from '../../src/render/city/surfaces';
+import { lawnPathCorners } from '../../src/render/city/ground';
 import { CountryView } from '../../src/render/country';
 import { CROSSWALK_W, LANE_W } from '../../src/world/constants';
 import { world } from './helpers';
@@ -357,5 +358,28 @@ describe('the dark strip along a wall', () => {
     expect(quays).toBeGreaterThan(4);
     expect(ring).toBeGreaterThan(4);
     expect(atTier(true, () => compiled(mat('sidewalks')).fragmentShader)).toContain('pad ? 0.0 : walled');
+  });
+});
+
+describe('worn corners', () => {
+  it('are a park lawn\'s corners that a path meets, never a yard\'s', () => {
+    const geo = mesh('ground-grass').geometry;
+    const a = geo.getAttribute('aLawnPaths');
+    const lawn = geo.getAttribute('aLawn');
+    let worn = 0;
+    let bare = 0;
+    for (const g of W.layout.ground.filter((q) => q.kind === 'grass' || q.kind === 'yard')) {
+      const corners = lawnPathCorners(g.rect, W.layout.ground);
+      let i = 0;
+      while (i < lawn.count && !(Math.abs(lawn.getX(i) - g.rect.minX) < 1e-3 && Math.abs(lawn.getY(i) - g.rect.minZ) < 1e-3 && Math.abs(lawn.getZ(i) - g.rect.maxX) < 1e-3 && Math.abs(lawn.getW(i) - g.rect.maxZ) < 1e-3)) i++;
+      expect(i).toBeLessThan(lawn.count);
+      const got = [a.getX(i), a.getY(i), a.getZ(i), a.getW(i)];
+      expect(got).toEqual(g.kind === 'grass' ? corners : [0, 0, 0, 0]);
+      if (g.kind === 'grass') for (const c of corners) c ? worn++ : bare++;
+    }
+    expect(worn).toBeGreaterThan(0);
+    expect(bare).toBeGreaterThan(0);
+    expect(lawnPathCorners({ minX: 0, minZ: 0, maxX: 20, maxZ: 20 }, [{ kind: 'plaza', rect: { minX: 20.5, minZ: -5, maxX: 25, maxZ: 3 } }])).toEqual([0, 1, 0, 0]);
+    expect(atTier(true, () => compiled(mat('ground-grass')).fragmentShader)).toContain('path * worn');
   });
 });

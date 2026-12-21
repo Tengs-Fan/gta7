@@ -24,6 +24,18 @@ const DETAIL: Record<'grass' | 'plaza' | 'asphalt' | 'dirt', GroundDetail> = { g
 
 const rect4 = (r: Rect): Rect4 => [r.minX, r.minZ, r.maxX, r.maxZ];
 
+/** A lawn's corner this near (m) a path or a plaza is where people cut across it. */
+const PATH_NEAR = 1;
+/**
+ * Which corners of a lawn meet a path (a plaza or dirt patch within PATH_NEAR): 1 or 0 for (minX, minZ), (maxX, minZ),
+ * (minX, maxZ), (maxX, maxZ). High wears those to earth.
+ */
+export function lawnPathCorners(r: Rect, ground: ReadonlyArray<{ kind: GroundKind; rect: Rect }>): Rect4 {
+  const meets = (x: number, z: number) =>
+    ground.some((q) => (q.kind === 'plaza' || q.kind === 'dirt') && x >= q.rect.minX - PATH_NEAR && x <= q.rect.maxX + PATH_NEAR && z >= q.rect.minZ - PATH_NEAR && z <= q.rect.maxZ + PATH_NEAR) ? 1 : 0;
+  return [meets(r.minX, r.minZ), meets(r.maxX, r.minZ), meets(r.minX, r.maxZ), meets(r.maxX, r.maxZ)];
+}
+
 /** Lattice (m) of the ground drawn over a rise: the sim's cosine slopes stay within a centimetre of its triangles. */
 const RISE_STEP = 2;
 
@@ -101,11 +113,11 @@ export function buildGround(view: CityView): void {
   const walkRanges: GroundRange[] = [];
   const curbs = new GeoBuilder(false);
   // `lawn`: each lawn's own rectangle (a verge's reversed), aLawn, for High's mown stripes, worn corners and weeds.
-  const patches = new Map<string, { g: GeoBuilder; ranges: GroundRange[]; lawn: GroundRange[] }>();
+  const patches = new Map<string, { g: GeoBuilder; ranges: GroundRange[]; lawn: GroundRange[]; corners: GroundRange[] }>();
   const patch = (k: string) => {
     let p = patches.get(k);
     if (!p) {
-      p = { g: new GeoBuilder(false), ranges: [], lawn: [] };
+      p = { g: new GeoBuilder(false), ranges: [], lawn: [], corners: [] };
       patches.set(k, p);
     }
     return p;
@@ -161,6 +173,8 @@ export function buildGround(view: CityView): void {
       patchSurface(p.g, minX, minZ, maxX, maxZ, { kind: 'world', scale });
       p.ranges.push(rectRange(start, p.g.vertexCount, inner));
       p.lawn.push(rectRange(start, p.g.vertexCount, rect4(gp.rect)));
+      // A private yard keeps its corners: only a park's are cut across.
+      if (gp.kind === 'grass') p.corners.push(rectRange(start, p.g.vertexCount, lawnPathCorners(gp.rect, layout.ground)));
     } else {
       patchSurface(p.g, gp.rect.minX, gp.rect.minZ, gp.rect.maxX, gp.rect.maxZ, { kind: 'world', scale });
       // A car park carries its rectangle: High lays its bays out from it (groundDetail.lotBays).
@@ -284,7 +298,10 @@ export function buildGround(view: CityView): void {
     m.polygonOffsetFactor = -1;
     m.polygonOffsetUnits = -1;
     const geo = setGroundAttribute(p.g.build(), p.ranges, NO_RECT);
-    if (k === 'grass') setGroundAttribute(geo, p.lawn, [0, 0, 0, 0], 'aLawn');
+    if (k === 'grass') {
+      setGroundAttribute(geo, p.lawn, [0, 0, 0, 0], 'aLawn');
+      setGroundAttribute(geo, p.corners, [0, 0, 0, 0], 'aLawnPaths');
+    }
     view.add(geo, m, { name: `ground-${k}` });
   }
   const lineMat = surfaces.paint(wet.patch(new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));

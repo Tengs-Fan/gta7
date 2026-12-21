@@ -471,7 +471,7 @@ export function stripeSheen(view: number): number {
  * High, every lawn (city and county): clumps at two scales (15 cm and 4 cm) lighter and yellower or darker and bluer,
  * mean-preserving, and flecks of daisies and yellow flowers in patches; on the city's lawns (vLawn: the lawn's own
  * rectangle, reversed for a verge) mown stripes in the parks with the mower's pass round the edge, their sheen turning
- * with the view, worn earth where the paths meet at a park lawn's corners and trodden grass along its edges; verges are
+ * with the view, worn earth at a park lawn's corners where a path meets them and trodden grass along its edges; verges are
  * rougher, with weeds and the yellow patches dogs leave.
  */
 export function grassHighGlsl(city: boolean): string {
@@ -513,10 +513,13 @@ ${city ? /* glsl */ `
     float view = dot( toEye, axis ) / max( length( toEye ), 1e-3 );
     float stripes = park * sw * ( ${n(STRIPE_SHEEN.view)} * view + ${n(STRIPE_SHEEN.flip)} * clamp( view * ${n(STRIPE_SHEEN.soft)}, - 1.0, 1.0 ) ) * ( 1.0 - smoothstep( 0.3, 0.8, gpx ) );
     diffuseColor.rgb *= 1.0 + stripes;
-    // Worn earth where the paths meet (a park lawn's corners), trodden grass along its edges.
+    // Worn earth at a corner a path meets, trodden grass along a big lawn's edges.
     float worn = verge ? 0.0 : step( 18.0, lmin );
     float corner = length( vec2( min( lp.x, lsz.x - lp.x ), min( lp.y, lsz.y - lp.y ) ) );
-    float earth = worn * ( 1.0 - smoothstep( 0.7, 2.4 + 1.4 * c3, corner + 0.9 * ( c1 - 0.5 ) + 0.5 * ( c2 - 0.5 ) ) );
+    // The corner nearest, and whether a path meets it (vLawnPaths: ground.lawnPathCorners).
+    vec2 hc = step( lsz * 0.5, lp );
+    float path = dot( vLawnPaths, vec4( ( 1.0 - hc.x ) * ( 1.0 - hc.y ), hc.x * ( 1.0 - hc.y ), ( 1.0 - hc.x ) * hc.y, hc.x * hc.y ) );
+    float earth = path * worn * ( 1.0 - smoothstep( 0.7, 2.4 + 1.4 * c3, corner + 0.9 * ( c1 - 0.5 ) + 0.5 * ( c2 - 0.5 ) ) );
     float trod = worn * ( 1.0 - smoothstep( 0.05, 0.4 + 0.35 * c3, edgeD + 0.2 * ( c2 - 0.5 ) ) );
     diffuseColor.rgb = mix( diffuseColor.rgb * mix( 1.0, 1.12, trod ) * mix( vec3( 1.0 ), vec3( 1.1, 1.0, 0.75 ), trod ), vec3( 0.19, 0.15, 0.1 ) * mix( 0.8, 1.15, c2 ), earth * 0.9 );
     gRough += 0.1 * earth;
