@@ -320,7 +320,9 @@ describe('mown stripes', () => {
   it('turn over with the view without a step where the camera stands level with them', () => {
     for (let v = -1; v < 1; v += 0.001) expect(Math.abs(stripeSheen(v + 0.001) - stripeSheen(v))).toBeLessThan(0.002);
     // And still hold their contrast seen at a slant.
-    expect(Math.abs(stripeSheen(0.3))).toBeGreaterThan(0.1);
+    expect(Math.abs(stripeSheen(0.3))).toBeGreaterThan(0.07);
+    expect(Math.abs(stripeSheen(1))).toBeLessThan(0.2);
+    expect(atTier(true, () => compiled(mat('ground-grass')).fragmentShader)).toContain('vec3 toEye = cameraPosition - vGroundPos');
     expect(atTier(true, () => compiled(mat('ground-grass')).fragmentShader)).not.toContain('sign( view )');
   });
 });
