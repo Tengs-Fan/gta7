@@ -11,7 +11,7 @@
 // report.json gets one note per filmed segment, "clip <json>" with its name and its start and end (s) from the
 // script's start, which is within a few tenths of a second of the video's.
 
-const CASES = (process.env.FX_CASES ?? 'light,heavy,glass,burning,explode,wreck,drive,handbrake,rocket,grenade,molotov,crash,dirt,boat,pump,perf').split(',');
+const CASES = (process.env.FX_CASES ?? 'light,heavy,glass,burning,explode,wreck,burnwreck,pool,drive,handbrake,rocket,grenade,molotov,crash,dirt,boat,pump,perf').split(',');
 const HOURS = (process.env.FX_HOURS ?? '12,22').split(',').map(Number);
 /** The quality tier every case is shot on (the perf case goes through all three). */
 const TIER = process.env.FX_TIER ?? 'high';
@@ -272,6 +272,41 @@ export default async function (t) {
       });
     }
 
+    if (CASES.includes('burnwreck')) {
+      await run('burnwreck', async () => {
+        // The wreck in full burn, the seconds after its blast.
+        await t.game(clear);
+        const id = await t.game(car);
+        await t.game((g, id) => g.sim.combat.explodeVehicle(g.sim.vehicles.find((q) => q.id === id)), id);
+        await t.game(look, 'near', 0, 0, 1.6);
+        await t.wait(5000);
+        await t.shot(`${tod}-burnwreck-${TIER}-5m`);
+        await film(`${tod}-burnwreck-5m`, 4000);
+        await t.game(look, 'far', 0, 0, 1.8);
+        await t.wait(600);
+        await t.shot(`${tod}-burnwreck-${TIER}-40m`);
+      });
+    }
+
+    if (CASES.includes('pool')) {
+      await run('pool', async () => {
+        // A fire's light on the road on every tier, under a car and under a bus.
+        for (const kind of ['sedan', 'bus']) {
+          await t.game(clear);
+          const id = await t.game(car, kind);
+          await t.game((g, id) => g.sim.combat.igniteVehicle(g.sim.vehicles.find((q) => q.id === id), 60), id);
+          await t.game(look, 'near', 3, -2, 0.4);
+          for (const q of ['high', 'medium', 'low']) {
+            await t.game((g, q) => g.game.applySettings({ ...g.game.settings, quality: q }, false), q);
+            await t.wait(2000);
+            await t.shot(`${tod}-pool-${kind}-${q}`);
+            await t.snap(`${tod}-pool-${kind}-${q}`);
+          }
+          await t.game((g, q) => g.game.applySettings({ ...g.game.settings, quality: q }, false), TIER);
+        }
+      });
+    }
+
     if (CASES.includes('drive')) {
       await run('drive', async () => {
         // The player's own damaged car from the chase camera: driving off (a trail), then stopped (a column).
@@ -299,7 +334,9 @@ export default async function (t) {
         await t.wait(2200);
         await t.page.keyboard.down('Space');
         await t.page.keyboard.down('KeyA');
-        await t.wait(1400);
+        await t.wait(1000);
+        await t.shot(`${tod}-handbrake-${TIER}`);
+        await t.wait(400);
         await t.page.keyboard.up('KeyA');
         await t.page.keyboard.up('Space');
         await t.page.keyboard.up('KeyW');
@@ -361,6 +398,7 @@ export default async function (t) {
         });
         await t.game(look, 'near', 0, 0, 0.9);
         await t.wait(1500);
+        await t.shot(`${tod}-molotov-${TIER}`);
         await film(`${tod}-molotov-5m`, 5000);
         await t.game(look, 'far', 0, 0, 0.9);
         await t.wait(500);
