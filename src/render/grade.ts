@@ -36,8 +36,12 @@ interface Key {
   lift: number;
 }
 
-/** Night black level (Grade.lift) at full night. */
-export const NIGHT_LIFT = 0.025;
+/**
+ * Night black level (Grade.lift) at full night: black comes out at sRGB 7 to 9. The night is made readable by what lights
+ * it (the lamps, the hemisphere's fill, which keeps each surface's colour), not by this grey floor: at 0.025 black was
+ * 24, 25, 28, and over the county and in a storm the whole frame was one grey veil with the player lost in it.
+ */
+export const NIGHT_LIFT = 0.01;
 
 // Night keeps cool shadow structure while letting sodium lamps and taillights stay warm.
 const NIGHT = { sat: 0.92, contrast: 1.06, tint: [0.95, 0.99, 1.06], vignette: 0.26, splitTone: 0.12, lift: NIGHT_LIFT } as const;
@@ -85,7 +89,6 @@ export function gradeAt(hours: number, weather: Readonly<GradeWeather> = CLEAR_W
   g.vignette = lerp(a.vignette, b.vignette, t) + 0.05 * rain + 0.03 * storm;
   g.splitTone = lerp(a.splitTone, b.splitTone, t);
   // A cloud deck lit by the city is already brighter than a clear night sky: a little less lift under it.
-  // Rain fills the air with a cool city glow. Lift the road just enough to retain wet texture and lane detail without flattening the night.
-  g.lift = lerp(a.lift, b.lift, t) * (1 - 0.1 * cloud) + 0.0035 * rain;
+  g.lift = lerp(a.lift, b.lift, t) * (1 - 0.1 * cloud);
   return g;
 }

@@ -259,6 +259,7 @@ On High the sun map's shadow fades out over its last stretch instead of ending i
 Medium keeps three's five-tap kernel, with a 6 cm bias and an 8 cm normal offset for its 14.6 cm texel.
 
 On High at night the two street lamps that light the player most of the six lit near the camera cast shadows (`LampShadows`, 512-texel maps): the first two of StreetLighting's spot lights always cast, so no program is rebuilt, and each frame the lamps nearest the player are moved onto them; by day, with the lamps dark, no lamp map is drawn.
+Only people and vehicles are in those maps (`withoutStatics`): the city and the props come in cells of up to 256 m drawn whole, and with them the two maps drew two to four million triangles a frame.
 A lamp's shadow is as strong as its lead over the best lamp without one (full at `LAMP_SHADOW_LEAD`, half as much light again), so it has faded out when two lamps change places.
 
 ## Props, foliage and dressing

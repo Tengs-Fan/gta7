@@ -51,7 +51,10 @@ vi.mock('three', async (importOriginal) => {
     readonly domElement: unknown;
     readonly params: Record<string, unknown>;
     readonly info = { autoReset: true, reset: () => {}, render: { calls: 0, triangles: 0 }, programs: [] as unknown[], memory: { geometries: 0, textures: 0 } };
-    readonly shadowMap = { enabled: false, type: 0 };
+    readonly shadowPasses: Array<{ lights: unknown[]; shown: boolean[] }> = [];
+    /** Set by a test: the groups whose visibility each shadow pass records. */
+    watched: Array<{ visible: boolean }> = [];
+    readonly shadowMap = { enabled: false, type: 0, render: (lights: unknown[]): void => { this.shadowPasses.push({ lights: [...lights], shown: this.watched.map((g) => g.visible) }); } };
     readonly capabilities = { getMaxAnisotropy: () => 16 };
     readonly xr = { enabled: false };
     readonly coordinateSystem = actual.WebGLCoordinateSystem;
@@ -371,6 +374,20 @@ describe('the street lamps\' shadows (High, at night)', () => {
     }
     expect(worst).toBeLessThan(0.05);
     expect(Math.max(...strength(25))).toBe(1);
+  });
+
+  it('draws people and vehicles alone into them, and everything into the sun\'s maps', () => {
+    const r = new GameRenderer(canvas(), W, { quality: 'high', fov: 68, gpu: HDR });
+    const gl = r.renderer as unknown as { shadowPasses: Array<{ lights: unknown[]; shown: boolean[] }>; watched: Array<{ visible: boolean }>; shadowMap: { render(l: unknown[], s: unknown, c: unknown): void } };
+    gl.watched = [r.city.group, r.props.group, r.country.group, r.crowd.group, r.vehicleParts.group];
+    const lamps = r.streetLighting.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight && o.castShadow);
+    gl.shadowPasses.length = 0;
+    gl.shadowMap.render([r.env.sun, r.nearCascade.light, ...lamps], r.scene, r.cameraCtl.camera);
+    expect(gl.shadowPasses.map((p) => p.lights)).toEqual([[r.env.sun, r.nearCascade.light], lamps]);
+    expect(gl.shadowPasses[0]!.shown).toEqual([true, true, true, true, true]);
+    expect(gl.shadowPasses[1]!.shown).toEqual([false, false, false, true, true]);
+    expect(gl.watched.map((g) => g.visible)).toEqual([true, true, true, true, true]);
+    r.dispose();
   });
 
   it('only High casts them', () => {

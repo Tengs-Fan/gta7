@@ -430,11 +430,32 @@ export class GameRenderer {
       const had = camera.layers.isEnabled(SHADOW_LAYER);
       camera.layers.enable(SHADOW_LAYER);
       try {
-        renderShadows.call(shadowMap, lights, scene, camera);
+        const lamps = lights.filter((l) => l instanceof THREE.SpotLight);
+        if (lamps.length === 0) renderShadows.call(shadowMap, lights, scene, camera);
+        else {
+          renderShadows.call(shadowMap, lights.filter((l) => !(l instanceof THREE.SpotLight)), scene, camera);
+          this.withoutStatics(() => renderShadows.call(shadowMap, lamps, scene, camera));
+        }
       } finally {
         if (!had) camera.layers.disable(SHADOW_LAYER);
       }
     };
+  }
+
+  /**
+   * Draws the street lamps' shadow maps, which hold people and vehicles only. A lamp lights 22 m round it, but the city
+   * and the props are drawn in cells of up to 256 m, whole: with them the two lamps' maps drew two to four million
+   * triangles a frame at night, about as many as everything else, for shadows of kerbside things the occlusion grounds.
+   */
+  private withoutStatics(draw: () => void): void {
+    const statics = [this.city.group, this.props.group, this.country.group, this.sites.group, this.turbines.group, this.offshore.group, this.monorail.group];
+    const shown = statics.map((g) => g.visible);
+    for (const g of statics) g.visible = false;
+    try {
+      draw();
+    } finally {
+      statics.forEach((g, i) => { g.visible = shown[i]!; });
+    }
   }
 
   /** Builds one view per vehicle kind and compiles every shader up front to avoid hitches later. */
