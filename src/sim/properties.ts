@@ -21,7 +21,7 @@ import { registerSystem } from './systems';
  * The one rule for the prices: a property gives back its price in under three hours of play. The Pier Arcade's takings
  * do in 6.7 game days (160 min; at $25,000 for $500 a day it took 50 days, 20 hours), and it holds five days' takings
  * (two hours) so a sitting away from the safehouse loses nothing. The garage earns nothing: what it gives back is the
- * cars it keeps, and at $15,000 it costs less than the mods of the one car a player would keep in it ($31,000 in full).
+ * cars it keeps, and at $15,000 it costs less than the mods of the one car a player would keep in it ($27,600 with paint).
  */
 export const GARAGE_PRICE = 15000;
 export const GARAGE_SLOTS = 4;
