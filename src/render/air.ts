@@ -1,6 +1,6 @@
 // The air of the street: haze that thickens with distance, lies low, and lights up towards the sun, with the shade of the
 // buildings standing in it. The scene's own depth (resolved from the frame's multisampled target) gives each pixel's
-// distance; at half the frame's size (a third on Medium) a few steps along the view ray ask the city's shade map (canyonLight.ts) whether the
+// distance; at half the frame's size some steps along the view ray ask the city's shade map (canyonLight.ts) whether the
 // sun reaches them; the result is laid over the frame at its own depth, so nothing bleeds round a silhouette.
 //
 // High's ambient occlusion comes in here too, not as a blend over the whole frame: it takes the light of the shade, and
@@ -53,7 +53,6 @@ uniform float uDensity;
 uniform vec3 uDir;
 uniform vec3 uSun;
 uniform vec3 uGlow;
-uniform int uSteps;
 float sunAt( vec3 p ) {
   vec2 uv = ( p.xz - ${f(CANYON_MIN)} ) / ${f(CANYON_SIZE)};
   vec2 e = min( uv, 1.0 - uv );
@@ -76,9 +75,9 @@ void main() {
   float phase = mix( hg, 0.0795775, ${f(ROUND)} );
   float T = 1.0;
   vec3 sum = vec3( 0.0 );
-  float steps = float( uSteps );
+  float steps = 24.0;
   float a = 0.0;
-  for ( int i = 0; i < uSteps; i ++ ) {
+  for ( int i = 0; i < 24; i ++ ) {
     // Steps grow with distance.
     float t = ( float( i ) + 1.0 ) / steps;
     float b = reach * t * t;
@@ -98,7 +97,6 @@ uniform sampler2D tDiffuse;
 uniform sampler2D tAir;
 uniform sampler2D tAo;
 uniform vec2 uAirSize;
-uniform int uReach;
 uniform float uAo;
 uniform float uExposure;
 uniform float uNear;
@@ -116,18 +114,17 @@ void main() {
     vec3 kept = mix( vec3( ao ), pow( vec3( ao ), 1.5 - 0.75 * hue ), 0.6 );
     c.rgb *= mix( vec3( 1.0 ), kept, k );
   }
-  // The four texels round the pixel, those at its own distance first.
+  // The sixteen texels round the pixel, which even out the steps' noise, those at its own distance first.
   float here = metres( textureLod( tDepth, vUv, 0.0 ).r );
   vec2 at = vUv * uAirSize - 0.5;
   vec2 base = floor( at );
   vec2 fr = at - base;
   vec4 air = vec4( 0.0 );
   float total = 0.0;
-  // Sixteen on High, whose steps are finer than the noise between them; four elsewhere.
-  for ( int j = 1 - uReach; j <= uReach; j ++ ) for ( int i = 1 - uReach; i <= uReach; i ++ ) {
+  for ( int j = - 1; j <= 2; j ++ ) for ( int i = - 1; i <= 2; i ++ ) {
     vec2 uv = ( base + vec2( float( i ), float( j ) ) + 0.5 ) / uAirSize;
     vec2 off = abs( vec2( float( i ), float( j ) ) - fr );
-    float w = max( 0.0, float( uReach ) - off.x ) * max( 0.0, float( uReach ) - off.y );
+    float w = max( 0.0, 2.0 - off.x ) * max( 0.0, 2.0 - off.y );
     float there = metres( textureLod( tDepth, uv, 0.0 ).r );
     w /= 0.02 + abs( there - here ) / here;
     air += textureLod( tAir, uv, 0.0 ) * w;
@@ -150,7 +147,6 @@ export class AirPass extends Pass {
   private depth: THREE.DepthTexture | null = null;
   private scene: SceneTarget | null = null;
   private fresh = false;
-  private divide = 2;
 
   constructor(private readonly camera: THREE.PerspectiveCamera, shade: THREE.Texture | null) {
     super();
@@ -159,20 +155,13 @@ export class AirPass extends Pass {
       new THREE.ShaderMaterial({ name, vertexShader: VS, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false });
     this.march = mat('air-march', MARCH_FS, {
       tDepth: { value: null }, ...view, tShade: { value: shade }, uShade: { value: shade ? 1 : 0 }, uDensity: { value: 0 },
-      uDir: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: new THREE.Vector3() }, uGlow: { value: new THREE.Vector3() }, uSteps: { value: 20 },
+      uDir: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: new THREE.Vector3() }, uGlow: { value: new THREE.Vector3() },
     });
     this.lay = mat('air-lay', LAY_FS, {
       tDepth: { value: null }, ...view, tDiffuse: { value: null }, tAir: { value: this.target.texture }, tAo: { value: null }, uAirSize: { value: new THREE.Vector2(1, 1) },
-      uAo: { value: 0 }, uExposure: { value: 1 }, uReach: { value: 2 }, uNear: { value: 0.1 }, uFar: { value: 1000 },
+      uAo: { value: 0 }, uExposure: { value: 1 }, uNear: { value: 0.1 }, uFar: { value: 1000 },
     });
     this.quad = new FullScreenQuad(this.march);
-  }
-
-  /** High: 24 steps along the ray at half the frame's size, laid over it from sixteen texels; else 8 at a third, from four. */
-  setFine(on: boolean): void {
-    this.march.uniforms.uSteps!.value = on ? 24 : 8;
-    this.lay.uniforms.uReach!.value = on ? 2 : 1;
-    this.divide = on ? 2 : 3;
   }
 
   /**
@@ -198,8 +187,8 @@ export class AirPass extends Pass {
   }
 
   override setSize(width: number, height: number): void {
-    const w = Math.max(1, Math.ceil(width / this.divide));
-    const h = Math.max(1, Math.ceil(height / this.divide));
+    const w = Math.max(1, Math.ceil(width / 2));
+    const h = Math.max(1, Math.ceil(height / 2));
     this.target.setSize(w, h);
     (this.lay.uniforms.uAirSize!.value as THREE.Vector2).set(w, h);
   }

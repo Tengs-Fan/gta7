@@ -311,7 +311,7 @@ export class GameRenderer {
   private lastAutoRound = -Infinity;
   private quality: Quality = 'high';
   private readonly canyon: CanyonLight | null;
-  /** The street's haze (High and Medium). */
+  /** The street's haze (High). */
   private air: AirPass | null = null;
   private warmedUp = false;
   private shadowStandInGroup: THREE.Group | null = null;
@@ -707,9 +707,10 @@ export class GameRenderer {
       this.bloom?.dispose();
       this.bloom = null;
     }
-    if (t.bloom && this.canyon) {
-      this.air ??= new AirPass(this.cameraCtl.camera, this.canyon.shadeMap);
-      this.air.setFine(this.quality === 'high');
+    // High's alone: resolving the multisampled depth it needs costs an integrated GPU some 3.5 ms a frame.
+    const marched = this.env.marchedAir = this.quality === 'high' && this.canyon !== null;
+    if (marched) {
+      this.air ??= new AirPass(this.cameraCtl.camera, this.canyon!.shadeMap);
     } else {
       this.air?.dispose();
       this.air = null;

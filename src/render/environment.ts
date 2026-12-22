@@ -515,6 +515,9 @@ const STORM_DARK = 0.3;
 /** The sun's light lost at full cloud, and the shadows' strength left. */
 const CLOUD_SUN_LOSS = 0.8;
 const CLOUD_SHADOW = 0.4;
+/** Without the air pass: where the fog starts (m, behind the lens: the first metres hold next to none) in air as thick as HAZY (per metre), an evening's. */
+const FOG_NEAR_HAZY = -80;
+const HAZY = 0.0013;
 /** Fog distances at full haze, as a share of the clear ones. */
 const HAZE_FAR = 0.45;
 const HAZE_NEAR = 0.5;
@@ -944,6 +947,9 @@ export class Environment {
     this.frame.mode.y = from;
   }
 
+  /** Whether the air pass (air.ts, High) draws the street's haze; without it the scene's fog starts nearer instead. */
+  marchedAir = false;
+
   /** The palette and scratch colours update reuses each frame. */
   private readonly palette = newPalette();
   private readonly tmpGlowHorizon = new THREE.Color();
@@ -1337,6 +1343,7 @@ export class Environment {
     const low = 1 - smoothstep(0.12, 0.75, y);
     const a = this.air;
     a.density = (lerp(0.0005, 0.0013, low) * (1 - 0.5 * night) + 0.0011 * rain + 0.0006 * cloud) * (1 + 2.5 * haze);
+    if (!this.marchedAir) this.fog.near = lerp(this.fog.near, FOG_NEAR_HAZY, clamp(a.density / HAZY, 0, 1));
     a.dir.copy(this.keyDir);
     a.sun.copy(f.sun);
     const n = 0.024 * night;
