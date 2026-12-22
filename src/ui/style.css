@@ -1695,6 +1695,23 @@ body {
   }
 }
 
+/* An offer card beside the player, whose left arm is at 35% of a 4:3 window: at its full width it covers his head. */
+@media (max-width: 899.98px) and (min-height: 560px) {
+  .prompt.card {
+    min-width: 0;
+    max-width: max(220px, calc(35vw - 34px));
+  }
+}
+
+/* The next-step line on one line between the smaller radar and the keys (224 px each side): two lines reach the player's feet. */
+@media (min-width: 768px) and (max-width: 899.98px) {
+  .objective.next {
+    max-width: calc(100vw - 440px);
+    padding: 6px 10px;
+    font-size: 16px;
+  }
+}
+
 /*
  * Short windows (below 560 px) not wide enough for a readable column beside the 220 px radar (768-899 px:
  * 280-320 px, a long line in five lines): the smaller radar, and the subtitle wider beside it, short of the keys line

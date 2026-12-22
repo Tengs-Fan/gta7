@@ -1196,6 +1196,8 @@ export class Hud {
     const inVehicle = !!v;
     this.watchSwitch(sim, v);
     this.root.classList.toggle('in-vehicle', inVehicle);
+    // The station's name goes with the car: on foot he stands where it is shown in a small window.
+    if (!inVehicle) this.el.radio!.classList.remove('show');
     el.drive!.classList.toggle('hidden', !v || this.me(sim).down);
     if (v) {
       const speed = String(Math.round(v.speed * 3.6)).padStart(3, '0');

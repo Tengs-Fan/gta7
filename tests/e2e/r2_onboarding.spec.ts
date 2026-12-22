@@ -266,10 +266,14 @@ test.describe('GTA 7 onboarding', () => {
     const drawn = () =>
       page.evaluate(() => {
         const text = (sel: string) => {
+          const e = document.querySelector(sel)!;
           const r = document.createRange();
-          r.selectNodeContents(document.querySelector(sel)!);
+          r.selectNodeContents(e);
           const b = r.getBoundingClientRect();
-          return { x: b.x, y: b.y, width: b.width, height: b.height };
+          // The range's height is the font's ascent and descent, empty above the capitals; the letters stay in their lines.
+          const line = e.getBoundingClientRect();
+          const y = Math.max(b.y, line.y);
+          return { x: b.x, y, width: b.width, height: Math.min(b.bottom, line.bottom) - y };
         };
         const p = document.querySelector('.prompt')!.getBoundingClientRect();
         return { title: text('.big .t'), sub: text('.big .s'), prompt: { x: p.x, y: p.y, width: p.width, height: p.height } };
