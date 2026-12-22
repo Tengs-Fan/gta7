@@ -242,7 +242,7 @@ export function installInteriorLight(list: readonly Interior[], field: { texture
     // sun's shade from GTA7_MODE.y m out (Low has no shadow map, and takes it from the lens on).
     patchChunk('lights_fragment_begin', DIR_INFO, `directLight.color *= gta7In.y;
 #if defined( USE_LIGHT_PROBES ) && UNROLLED_LOOP_INDEX == 0
-    if ( GTA7_MODE.x > 0.5 ) {
+    if ( GTA7_MODE.x > 0.5 && length( geometryPosition ) > max( GTA7_MODE.y, GTA7_CASCADE_EDGE ) ) {
       gta7Past = gta7CitySun( gta7P, transformNormalByInverseViewMatrix( geometryNormal, viewMatrix ) );
       if ( GTA7_MODE.y >= 0.0 ) directLight.color *= mix( 1.0, gta7Past, smoothstep( GTA7_MODE.y, GTA7_MODE.y + 12.0, length( geometryPosition ) ) );
     }

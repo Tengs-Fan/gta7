@@ -1112,6 +1112,7 @@ export class Environment {
   /** Sky detail per graphics quality: the clouds' maps (CLOUD_MAP), and on Low no crumble on their edges. */
   setQuality(q: CloudMapTier): void {
     this.clouds?.setTier(q);
+    this.canyon?.setQuality(q);
     this.skyMat.uniforms.uFine!.value = q === 'low' ? 0 : 1;
   }
 
@@ -1331,7 +1332,7 @@ export class Environment {
     f.sun.set(key.r, key.g, key.b);
     f.sunY.set(this.keyDir.y, 0, 0);
     f.lamps.setScalar(night);
-    this.canyon!.update(this.keyDir);
+    this.canyon!.update(this.keyDir, night > 0.95);
     // Clear noon air shows its haze some way off; the low sun's evening air within the street; rain and fog close in.
     const low = 1 - smoothstep(0.12, 0.75, y);
     const a = this.air;

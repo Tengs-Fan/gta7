@@ -339,8 +339,10 @@ const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( positi
 
 /** The sun's direction moving this far (radians) re-bakes S, B and C. */
 const SUN_STEP = 0.022;
-/** Layers baked a frame while the sun's slabs are being brought up to date. */
-const LAYERS_A_FRAME = 1;
+/** By night the moon sends back next to nothing: its slabs follow it in larger steps. */
+const MOON_STEP = 0.15;
+/** Strips a layer (or the shade map) is baked in, one a frame, while the sun's slabs are brought up to date: whole layers on High, thin ones where the GPU is shared. */
+const STRIPS = { high: 1, medium: 8, low: 8 } as const;
 
 export class CanyonLight {
   readonly target: THREE.WebGL3DRenderTarget;
@@ -353,6 +355,8 @@ export class CanyonLight {
   private readonly bakedSun = new THREE.Vector3(NaN, NaN, NaN);
   /** The next step of a running bake: 0 the shade map, then the layer of S, then B's and C's; -1 when none runs. */
   private step = -1;
+  private strip = 0;
+  private strips: number = STRIPS.high;
   private fixed = false;
   /** Whole bakes of the sun's slabs so far. */
   bakes = 0;
@@ -416,7 +420,18 @@ export class CanyonLight {
     this.quad.render(this.renderer);
   }
 
-  private runStep(): void {
+  setQuality(q: keyof typeof STRIPS): void {
+    this.strips = STRIPS[q];
+    this.strip = 0;
+  }
+
+  /** One strip of the running bake's step, of `strips`. */
+  private runStep(strips: number): void {
+    for (const t of [this.shade, this.target]) {
+      const rows = Math.ceil(t.height / strips);
+      t.scissorTest = strips > 1;
+      t.scissor.set(0, this.strip * rows, t.width, rows);
+    }
     if (this.step === 0) {
       this.renderer.setRenderTarget(this.shade);
       this.quad.material = this.shadeMat;
@@ -430,6 +445,9 @@ export class CanyonLight {
       this.probeMat.uniforms.uSlab!.value = 1 + (k & 1);
       this.layer(this.probeMat, l, (1 + (k & 1)) * CANYON_LEVELS + l);
     }
+    this.shade.scissorTest = this.target.scissorTest = false;
+    if (++this.strip < strips) return;
+    this.strip = 0;
     this.step++;
     if (this.step >= 2 + 2 * CANYON_LEVELS) {
       this.step = -1;
@@ -438,23 +456,25 @@ export class CanyonLight {
   }
 
   /** Follows the sun: a jump is baked at once, its slow turn a layer a frame. Outside a frame's own draw. */
-  update(sun: THREE.Vector3): void {
+  update(sun: THREE.Vector3, night = false): void {
     const turned = this.bakedSun.angleTo(sun);
-    const jump = !(turned < SUN_STEP * 4);
-    if (this.fixed && !jump && this.step < 0 && turned < SUN_STEP) return;
+    const step = night ? MOON_STEP : SUN_STEP;
+    const jump = !(turned < step * 4);
+    if (this.fixed && !jump && this.step < 0 && turned < step) return;
     const r = this.renderer;
     const target = r.getRenderTarget();
     const auto = r.autoClear;
     r.autoClear = false;
     try {
       if (!this.fixed) this.bakeFixed();
-      if (jump || (this.step < 0 && turned >= SUN_STEP)) {
+      if (jump || (this.step < 0 && turned >= step)) {
         this.bakedSun.copy(sun);
         (this.probeMat.uniforms.uSun!.value as THREE.Vector3).copy(sun);
         this.step = 0;
+        this.strip = 0;
       }
-      if (jump) while (this.step >= 0) this.runStep();
-      else for (let i = 0; i < LAYERS_A_FRAME && this.step >= 0; i++) this.runStep();
+      if (jump) while (this.step >= 0) this.runStep(1);
+      else if (this.step >= 0) this.runStep(this.strips);
     } finally {
       r.autoClear = auto;
       r.setRenderTarget(target);
@@ -517,6 +537,8 @@ uniform highp sampler3D gta7Canyon;
 #define GTA7_SUN lightProbe[ 1 ]
 #define GTA7_LAMPS lightProbe[ 2 ]
 #define GTA7_MODE lightProbe[ 3 ]
+// Nearer than this (m) the sun's shadow map covers everything: 45 m ahead of the lens it is 150 m wide.
+#define GTA7_CASCADE_EDGE ( GTA7_MODE.y < 0.0 ? 18.0 : 0.0 )
 #define GTA7_SUNY lightProbe[ 4 ].x
 #define GTA7_SKY lightProbe[ 5 ]
 vec4 gta7Slab( vec2 uv, float level, float slab ) {

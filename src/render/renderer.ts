@@ -709,7 +709,7 @@ export class GameRenderer {
     }
     if (t.bloom && this.canyon) {
       this.air ??= new AirPass(this.cameraCtl.camera, this.canyon.shadeMap);
-      this.air.steps = this.quality === 'high' ? 24 : 10;
+      this.air.setFine(this.quality === 'high');
     } else {
       this.air?.dispose();
       this.air = null;
