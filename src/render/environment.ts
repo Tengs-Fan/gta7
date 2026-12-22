@@ -1324,7 +1324,7 @@ export class Environment {
   private lightCity(night: number, cloud: number, rain: number, storm: number, haze: number, flash: number): void {
     const y = this.sunDir.y;
     const day = skyShare(y) * smoothstep(-0.2, 0.06, y) * lerp(1, DECK_LIGHT * (1 - 0.2 * rain - 0.12 * storm), cloud);
-    const open = day + NIGHT_SKY * night * (1 + 0.6 * cloud);
+    const open = day + NIGHT_SKY * night * (1 + 0.3 * cloud);
     const up = this.envFill ? this.upNow : this.bakedUp;
     this.scene.environmentIntensity = open / (Math.PI * Math.max(luminance(up), 1e-4));
     const f = this.frame;
@@ -1346,7 +1346,7 @@ export class Environment {
     if (!this.marchedAir) this.fog.near = lerp(this.fog.near, FOG_NEAR_HAZY, clamp(a.density / HAZY, 0, 1));
     a.dir.copy(this.keyDir);
     a.sun.copy(f.sun);
-    const n = 0.024 * night;
+    const n = 0.015 * night;
     a.glow.copy(f.sky).multiplyScalar(0.115).add(this.tmpGlow.set(n * 1.1, n * 0.85, n * 0.62));
   }
 
