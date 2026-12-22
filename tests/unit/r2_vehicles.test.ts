@@ -18,6 +18,7 @@ import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 const CAR_KINDS = (Object.keys(VEHICLE_SPECS) as VehicleKind[]).filter((k) => VEHICLE_SPECS[k].class === 'car');
 import { rectCX, rectCZ } from '../../src/world/layout';
 import type { StaticWorld } from '../../src/world/staticWorld';
+import { displayAtNight } from './display';
 import { input, makeSim, placeInCar, step, teleport, world } from './helpers';
 
 vi.hoisted(() => {
@@ -1502,15 +1503,7 @@ describe('round-2 fixes 2: light bars with and without bloom', () => {
     W = world();
   });
 
-  /** 8-bit display colour of a linear colour after three's ACESFilmicToneMapping (r186, exposure 1) and the sRGB transfer. */
-  function display(c: THREE.Color): [number, number, number] {
-    const IN = [[0.59719, 0.076, 0.0284], [0.35458, 0.90834, 0.13383], [0.04823, 0.01566, 0.83777]];
-    const OUT = [[1.60475, -0.10208, -0.00327], [-0.53108, 1.10813, -0.07276], [-0.07367, -0.00605, 1.07602]];
-    const mul = (m: number[][], v: number[]) => [0, 1, 2].map((i) => m[0]![i]! * v[0]! + m[1]![i]! * v[1]! + m[2]![i]! * v[2]!);
-    const rrt = (x: number) => (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081);
-    const lin = mul(OUT, mul(IN, [c.r / 0.6, c.g / 0.6, c.b / 0.6]).map(rrt)).map((x) => Math.min(1, Math.max(0, x)));
-    return lin.map((x) => Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055))) as [number, number, number];
-  }
+  const display = displayAtNight;
 
   /** Luminance with the weights three's bloom high pass uses. */
   function lum(c: THREE.Color): number {

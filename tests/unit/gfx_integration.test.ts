@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { AirPass } from '../../src/render/air';
 import { ContactShadows } from '../../src/render/contactShadows';
 import { FinishPass } from '../../src/render/finishPass';
 import { HEADLIGHTS } from '../../src/render/lightSprites';
@@ -182,21 +183,23 @@ describe('tier switches at night in the rain', () => {
   it('switching away disposes the old FinishPass-chain passes it drops, and keeps one FinishPass', () => {
     const { r, frames } = rainNight();
     frames();
-    const [contact, bloom, finish] = effectsOf(r) as [ContactShadows, UnrealBloomPass, FinishPass];
+    const [contact, air, bloom, finish] = effectsOf(r) as [ContactShadows, AirPass, UnrealBloomPass, FinishPass];
     expect(contact).toBeInstanceOf(ContactShadows);
+    expect(air).toBeInstanceOf(AirPass);
     expect(bloom).toBeInstanceOf(UnrealBloomPass);
     expect(finish).toBeInstanceOf(FinishPass);
-    const spies = [vi.spyOn(contact, 'dispose'), vi.spyOn(bloom, 'dispose'), vi.spyOn(finish, 'dispose')];
+    const spies = [vi.spyOn(contact, 'dispose'), vi.spyOn(bloom, 'dispose'), vi.spyOn(finish, 'dispose'), vi.spyOn(air, 'dispose')];
     r.setQuality('low');
     frames();
     expect(spies[0]).toHaveBeenCalledTimes(1);
     expect(spies[1]).toHaveBeenCalledTimes(1);
+    expect(spies[3]).toHaveBeenCalledTimes(1);
     expect(spies[2]).not.toHaveBeenCalled();
     expect(effectsOf(r)).toEqual([finish]);
     r.setQuality('high');
     frames();
-    expect(effectsOf(r)).toHaveLength(3);
-    expect(effectsOf(r)[2]).toBe(finish);
+    expect(effectsOf(r)).toHaveLength(4);
+    expect(effectsOf(r)[3]).toBe(finish);
     r.dispose();
     expect(spies[2]).toHaveBeenCalledTimes(1);
   });

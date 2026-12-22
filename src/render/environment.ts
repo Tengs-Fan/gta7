@@ -659,7 +659,7 @@ export const SUN_NOON = 5.2;
 const AIR_LOSS = [0.08, 0.175, 0.37] as const;
 /** The sunlight on a surface facing the sun at a height `y` (the sine of its elevation), into `out`. */
 export function sunLight(y: number, out: THREE.Color): THREE.Color {
-  const mass = Math.min(11, 1 / Math.max(0.02, y + 0.06 * Math.exp(-14 * Math.max(0, y))));
+  const mass = Math.min(6, 1 / Math.max(0.02, y + 0.06 * Math.exp(-14 * Math.max(0, y))));
   const c = (i: 0 | 1 | 2): number => SUN_NOON * Math.exp(-AIR_LOSS[i] * (mass - 1));
   return out.setRGB(c(0), c(1) * 0.965, c(2) * 0.9);
 }
@@ -676,7 +676,7 @@ const SKY_HORIZON_LIGHT = new THREE.Color(1, 0.93, 0.84);
 const DECK_COLOR = new THREE.Color(0.93, 1, 1.09);
 const NIGHT_AIR_LIGHT = new THREE.Color(0.95, 0.97, 1.2);
 /** The camera's exposure over the city: near half a stop more under the low sun than at noon. */
-const CITY_EXPOSURE = { noon: 1.18, low: 1.6, night: 2.3 } as const;
+export const CITY_EXPOSURE = { noon: 1.18, low: 1.6, night: 1.15 } as const;
 /** Seconds in which the eye goes most of the way to a new brightness. */
 const EYE_SECONDS = 1.2;
 /** The exposure's gain where a share `open` of the sky is seen (CanyonLight.openness): 1 in a street of low houses, near a stop between towers. */
@@ -686,9 +686,9 @@ export function eyeGain(open: number): number {
 /** Overcast: what the closed deck gives open ground, a little more than the clear sky does. */
 const DECK_LIGHT = 1.25;
 /** The night sky's light on open ground: the moon's and the city's glow off the air. */
-const NIGHT_SKY = 0.065;
+const NIGHT_SKY = 0.13;
 /** The moon's share of its old strength: it was the night's key light, and the lamps are now. */
-const CITY_MOON = 0.2;
+const CITY_MOON = 0.4;
 /** What the walls and streets send back of the sky's light they catch. */
 const SKY_BOUNCE = 0.2;
 
@@ -1268,8 +1268,8 @@ export class Environment {
       this.skyReflection.intensity.value = envI;
     } else {
       // Re-bake when the sky has visibly changed since the last bake or the sun has fully set or risen
-      // (so its reflection is gone, or whole, with the sky's), at most every half real second (a bake
-      // costs about a millisecond); and at once after a jump in time or a quarter game hour. NaN
+      // (so its reflection is gone, or whole, with the sky's): the first at most every half real second (a bake
+      // costs about a millisecond), the second, twice a day, at once, as after a jump in time or a quarter game hour. NaN
       // (first frame, context restore) forces a bake.
       const diff = Math.abs(hours - this.envHours);
       const jumped = !(Math.min(diff, 24 - diff) <= 0.25);
@@ -1277,7 +1277,7 @@ export class Environment {
       const changed = relDiff(s.top, this.bakedTop) > BAKE_REL || relDiff(s.horizon, this.bakedHorizon) > BAKE_REL || relDiff(envSun, this.bakedSun) > BAKE_REL
         || Math.abs(this.hdriMixNow - this.bakedHdriMix) > HDRI_REBAKE;
       const due = time - this.lastBakeTime >= BAKE_INTERVAL || time < this.lastBakeTime;
-      if (jumped || ((changed || settled) && due)) {
+      if (jumped || settled || (changed && due)) {
         this.envHours = hours;
         this.envSunVis = sunVis;
         this.lastBakeTime = time;
@@ -1346,7 +1346,7 @@ export class Environment {
     if (!this.marchedAir) this.fog.near = lerp(this.fog.near, FOG_NEAR_HAZY, clamp(a.density / HAZY, 0, 1));
     a.dir.copy(this.keyDir);
     a.sun.copy(f.sun);
-    const n = 0.015 * night;
+    const n = 0.03 * night;
     a.glow.copy(f.sky).multiplyScalar(0.115).add(this.tmpGlow.set(n * 1.1, n * 0.85, n * 0.62));
   }
 

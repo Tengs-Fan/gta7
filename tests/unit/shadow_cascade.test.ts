@@ -302,7 +302,7 @@ describe('the cascade chunk patch', () => {
     const dir = begin.slice(begin.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )'));
     const loop = dir.slice(0, dir.indexOf('#pragma unroll_loop_end'));
     expect(loop).toContain('UNROLLED_LOOP_INDEX == 0');
-    expect(loop).toContain('gta7CascadeShadow( directionalLightShadow.shadowIntensity )');
+    expect(loop).toContain('gta7CascadeShadow( directionalLightShadow.shadowIntensity, gta7Past )');
     expect(loop).toMatch(/#if !\( .*UNROLLED_LOOP_INDEX == 1 \)\s*RE_Direct\(/);
     // The other loops (point, spot) keep three's own.
     const spot = begin.slice(begin.indexOf('#if ( NUM_SPOT_LIGHTS > 0 )'), begin.indexOf('#if ( NUM_SUN_LIGHTS > 0 )'));

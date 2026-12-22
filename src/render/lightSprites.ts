@@ -92,7 +92,7 @@ export const POOL_WIDTH = 9;
  * night), in three's light units: the ground there gains its albedo / pi times this, as from any other light, so the
  * same headlights add the same light to a dark county road and to lamp-lit asphalt. Warm, so the light is a little yellow.
  */
-export const POOL_LIGHT: Rgb = [7.6, 6.7, 5.2];
+export const POOL_LIGHT: Rgb = [14.5, 12.2, 8.8];
 /** The colour a painted pool (the software tier's) adds at a `poolShape` of 1, at full strength. */
 export const POOL_PAINT: Rgb = [0.17, 0.15, 0.11];
 /**

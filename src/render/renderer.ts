@@ -30,7 +30,7 @@ import { swimRipples } from './foamRings';
 import { ThrowView } from './throwView';
 import { Environment } from './environment';
 import { FinishPass, rushAt } from './finishPass';
-import { gradeAt, type Grade } from './grade';
+import { gradeAt, type Grade, installAgxLook } from './grade';
 import { MarkerView } from './markers';
 import { MonorailView } from './monorail';
 import { OffshoreView } from './offshore';
@@ -339,6 +339,7 @@ export class GameRenderer {
     const canyon = this.canyon = this.hdr ? new CanyonLight(this.renderer, world.layout, nightSources(world.layout)) : null;
     installInteriorLight(interiorsOf(world.layout.garages, (x, z) => world.groundHeight(x, z)), field && this.wallField ? { texture: this.wallField, field } : null, canyon?.texture ?? null);
     installCascadeShadows();
+    installAgxLook();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1;
@@ -1401,6 +1402,8 @@ export class GameRenderer {
       this.air.setAir(this.env.air, this.renderer.toneMappingExposure);
       this.air.prepare();
     }
+    // The halo keeps its strength on the screen, however far the eye has opened.
+    if (this.bloom) this.bloom.strength = BLOOM_STRENGTH / Math.max(1, this.renderer.toneMappingExposure);
     // The batches draw the vehicles' part meshes: no pass need walk them or update their matrices.
     freezeVehicleParts(true);
     for (const view of this.vehicleViews.values()) view.hideParts(true);

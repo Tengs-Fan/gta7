@@ -601,6 +601,10 @@ if ( GTA7_MODE.x > 0.5 ) {
   vec3 gta7N = transformDirectionByInverseViewMatrix( geometryNormal, viewMatrix );
   vec3 gta7R = transformDirectionByInverseViewMatrix( reflect( - geometryViewDir, geometryNormal ), viewMatrix );
   Gta7Sky gta7S = gta7Sky( gta7P, gta7N, gta7R );
+  // Under a garage's roof the interior's own shares hold (interiorLight.ts: gta7In.y is the sun's); the city's would dim it twice.
+  float gta7Room = clamp( ( 1.0 - gta7In.y ) * 1.25, 0.0, 1.0 );
+  gta7S.open = mix( gta7S.open, 1.0, gta7Room );
+  gta7S.along = mix( gta7S.along, 1.0, gta7Room );
   irradiance = irradiance * gta7S.open + gta7S.back;
   iblIrradiance *= gta7S.open;
   #if defined( RE_IndirectSpecular )

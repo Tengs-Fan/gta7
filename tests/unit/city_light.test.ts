@@ -1,0 +1,89 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { CANYON_CELLS, CANYON_LEVELS, CANYON_MIN, CANYON_SIZE, cityHeights, levelHeight, nightVolume, openness, type NightSource } from '../../src/render/canyonLight';
+import { eyeGain, skyPath, skyShare, sunLight } from '../../src/render/environment';
+import { nightSources } from '../../src/render/streetLighting';
+import { world } from './helpers';
+
+const lum = (c: THREE.Color): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+
+describe('the balance of sun and sky', () => {
+  it('has the sun lower, weaker and redder late in the day, and well above the sky\'s light', () => {
+    const noon = sunLight(0.93, new THREE.Color());
+    const five = sunLight(0.343, new THREE.Color());
+    expect(lum(five)).toBeLessThan(lum(noon));
+    expect(five.r / five.b).toBeGreaterThan((noon.r / noon.b) * 1.4);
+    // Open shade is lit by the sky alone: two to four stops under the sun.
+    expect(lum(noon) / skyShare(0.93)).toBeGreaterThan(4);
+    expect(lum(five) / skyShare(0.343)).toBeGreaterThan(4);
+  });
+
+  it('stands low in the west and a little north of it at 17:00, so it reaches the fronts that face north', () => {
+    const sun = new THREE.Vector3();
+    skyPath(17, sun, new THREE.Vector3());
+    expect(sun.x).toBeLessThan(-0.8);
+    expect(sun.z).toBeLessThan(0);
+    const elev = THREE.MathUtils.radToDeg(Math.asin(sun.y));
+    expect(elev).toBeGreaterThan(12);
+    expect(elev).toBeLessThan(28);
+    skyPath(12, sun, new THREE.Vector3());
+    expect(sun.y).toBeGreaterThan(0.85);
+  });
+
+  it('opens the eye between towers by a stop at the most, and not at all in the open', () => {
+    expect(eyeGain(1)).toBe(1);
+    expect(eyeGain(0)).toBe(2);
+    for (let o = 0; o < 1; o += 0.05) expect(eyeGain(o)).toBeGreaterThanOrEqual(eyeGain(o + 0.05));
+  });
+});
+
+describe('the city\'s baked light', () => {
+  const layout = world().layout;
+  const heights = cityHeights(layout);
+
+  it('sees the whole sky over the towers and little of it at the foot of the tallest one', () => {
+    const tall = [...layout.buildings].sort((a, b) => b.height - a.height)[0]!;
+    const x = (tall.rect.minX + tall.rect.maxX) / 2;
+    const foot = openness(heights, x, 1.7, tall.rect.maxZ + 3);
+    expect(foot).toBeLessThan(0.8);
+    expect(openness(heights, x, 400, tall.rect.maxZ + 3)).toBe(1);
+  });
+
+  const cell = (x: number, z: number, level: number): number => {
+    const i = Math.floor(((x - CANYON_MIN) / CANYON_SIZE) * CANYON_CELLS);
+    const j = Math.floor(((z - CANYON_MIN) / CANYON_SIZE) * CANYON_CELLS);
+    return (level * CANYON_CELLS * CANYON_CELLS + j * CANYON_CELLS + i) * 4;
+  };
+
+  it('has a lamp\'s light fall off with distance and stop at a wall', () => {
+    const flat = new Float32Array(heights.length);
+    const lamp: NightSource = { x: 2, y: 6, z: 2, dx: 0, dy: -1, dz: 0, r: 30, g: 25, b: 18 };
+    const open = nightVolume(flat, [lamp]).rgb;
+    const at = (d: number) => open[cell(2 + d, 2, 1)]!;
+    expect(levelHeight(1)).toBeLessThan(3);
+    expect(at(0)).toBeGreaterThan(at(8));
+    expect(at(8)).toBeGreaterThan(at(16));
+    expect(at(16)).toBeGreaterThan(0);
+    expect(at(80)).toBe(0);
+    // A wall 20 m high between the lamp and the point.
+    const walled = flat.slice();
+    const map = Math.sqrt(flat.length / 4);
+    const wall = Math.floor(((8 - CANYON_MIN) * map) / CANYON_SIZE);
+    for (let j = 0; j < map; j++) for (const i of [wall - 1, wall, wall + 1]) walled[(j * map + i) * 4] = 20;
+    expect(nightVolume(walled, [lamp]).rgb[cell(18, 2, 1)]).toBe(0);
+  });
+
+  it('lights the night from every street lamp and from shop fronts', () => {
+    const lamps = layout.props.filter((p) => p.kind === 'lamp').length;
+    const sources = nightSources(layout);
+    expect(lamps).toBeGreaterThan(100);
+    expect(sources.length).toBeGreaterThan(lamps);
+    // Warm light, not a blue fill.
+    for (const s of sources) expect(s.r).toBeGreaterThan(s.b);
+  });
+
+  it('spans the height of the towers, finest near the ground', () => {
+    expect(levelHeight(CANYON_LEVELS - 1)).toBeGreaterThan(120);
+    expect(levelHeight(1) - levelHeight(0)).toBeLessThan(levelHeight(CANYON_LEVELS - 1) - levelHeight(CANYON_LEVELS - 2));
+  });
+});

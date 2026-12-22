@@ -1,5 +1,7 @@
-// Time-of-day colour grade applied by FinishPass in linear HDR, before three's ACES tone mapping.
+// Time-of-day colour grade applied by FinishPass in linear HDR, before three's AgX tone mapping.
 // Pure and three-free. Keys are spaced so no parameter moves more than 1e-3 per game minute.
+
+import * as THREE from 'three';
 
 export interface GradeWeather {
   cloud: number;
@@ -19,7 +21,7 @@ export interface Grade {
   splitTone: number;
   /**
    * Night black level: scene-linear light added before tone mapping (in a cool moonlit grey), so dark asphalt and
-   * shadows read as surfaces at night instead of the ACES toe's black. 0 by day.
+   * shadows read as surfaces at night instead of the tone curve's black. 0 by day.
    */
   lift: number;
 }
@@ -37,30 +39,44 @@ interface Key {
 }
 
 /**
- * Night black level (Grade.lift) at full night: black comes out at sRGB 9 to 12. The night is made readable by what lights
- * it (the lamps, the hemisphere's fill, which keeps each surface's colour), not by this grey floor: at 0.025 black was
- * 24, 25, 28, and over the county and in a storm the whole frame was one grey veil with the player lost in it.
+ * AgX's look: the saturation put back after its curve (three leaves the step empty). The curve fades whatever is bright and
+ * pure, so a traffic light came out salmon; given back here rather than before the curve, lamps keep their hue and a sunlit
+ * wall keeps the colour it had.
+ */
+export const AGX_LOOK = 1.4;
+const LOOK_LINE = 'color = agxDefaultContrastApprox( color );';
+
+/** Patches the look into three's AgX, once, before any program is compiled. Throws if three's chunk changed. */
+export function installAgxLook(): void {
+  const chunks = THREE.ShaderChunk as unknown as Record<string, string>;
+  const pars = chunks.tonemapping_pars_fragment!;
+  if (pars.includes('gta7Look')) return;
+  if (!pars.includes(LOOK_LINE)) throw new Error("grade: three's AgX no longer has its contrast step");
+  chunks.tonemapping_pars_fragment = pars.replace(LOOK_LINE, `${LOOK_LINE}\n\tfloat gta7Look = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );\n\tcolor = max( vec3( gta7Look ) + ${AGX_LOOK.toFixed(2)} * ( color - gta7Look ), 0.0 );`);
+}
+
+/**
+ * Night black level (Grade.lift) at full night: a trace. The night is made readable by what lights it (the lamps, the shop
+ * fronts, the city's sky), not by a grey floor: at 0.025 the county and a storm were one grey veil with the player lost in it.
  */
 export const NIGHT_LIFT = 0.002;
 
 // Night keeps cool shadow structure while letting sodium lamps and taillights stay warm.
-const NIGHT = { sat: 1.05, contrast: 1.22, tint: [0.97, 1, 1.03], vignette: 0.2, splitTone: 0.04, lift: NIGHT_LIFT } as const;
-// The day is graded like a postcard of the coast it is set on: fuller colour, a firmer curve, sunlit faces a little
-// warm against shadows a little cool. Ungraded (it was all but neutral) the city read as a model of itself.
-const DAY = { sat: 1.16, contrast: 1.3, tint: [1.01, 1, 0.99], vignette: 0.1, splitTone: 0.03, lift: 0 } as const;
+const NIGHT = { sat: 0.85, contrast: 1.22, tint: [0.97, 1, 1.03], vignette: 0.2, splitTone: 0.04, lift: NIGHT_LIFT } as const;
+// AgX comes out flat and a little grey: the grade puts back a firm curve before it and AGX_LOOK the colour after it, which is
+// why the saturations here are under 1. Warm sun against cool shade is the
+// light's own (Environment.lightCity), not the grade's.
+const DAY = { sat: 0.94, contrast: 1.3, tint: [1.01, 1, 0.99], vignette: 0.1, splitTone: 0.03, lift: 0 } as const;
 
-// The golden hour leans yellow (green kept up against red and blue) rather than towards magenta, and saturates less:
-// the low sun's red sky already colours the scene. The 19:00 key (its other values on the 18.4-19.3 line) holds the
-// green lean at the sunset itself, where wet streets mirror the red sky, within the grade's per-minute rate limit.
+// The golden hour leans a trace to yellow rather than magenta: the low sun's red already colours the scene.
 const KEYS: readonly Key[] = [
   { h: 0, ...NIGHT },
   { h: 3.5, ...NIGHT },
-  { h: 6, sat: 1.04, contrast: 1.03, tint: [1.03, 1.01, 0.95], vignette: 0.18, splitTone: 0.051, lift: 0.002 },
+  { h: 6, sat: 0.89, contrast: 1.25, tint: [1.015, 1.005, 0.975], vignette: 0.15, splitTone: 0.035, lift: 0.001 },
   { h: 9, ...DAY },
   { h: 16, ...DAY },
-  { h: 18.4, sat: 1.14, contrast: 1.28, tint: [1.0, 1.0, 1.0], vignette: 0.15, splitTone: 0.03, lift: 0.0015 },
-  { h: 19, sat: 0.94 + 0.052 / 3, contrast: 1.05 - 0.01 / 3, tint: [0.945, 1.105, 0.935], vignette: 0.19 - 0.04 / 3, splitTone: 0.051 - 0.017 / 3, lift: 0.002 },
-  { h: 19.3, sat: 0.94, contrast: 1.05, tint: [0.955, 1.09, 0.95], vignette: 0.19, splitTone: 0.051, lift: 0.003 },
+  { h: 18.4, sat: 0.925, contrast: 1.28, tint: [1.012, 1.004, 0.982], vignette: 0.13, splitTone: 0.03, lift: 0.0005 },
+  { h: 19.3, sat: 0.89, contrast: 1.25, tint: [1.008, 1.008, 0.98], vignette: 0.16, splitTone: 0.035, lift: 0.001 },
   { h: 21.2, ...NIGHT },
   { h: 24, ...NIGHT },
 ];
