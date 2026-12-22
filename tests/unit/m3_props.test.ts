@@ -571,10 +571,11 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   const D98 = {
     props: '09d4ff1377bcf7f06bdb96d0bedea6b43b81b910c4340e8c24754a2dda7fdc2e',
     colliders: 'd909d41cda6d6f8845de370776eef67be964083ab7f69b01b9ac02d74d8c3f6b',
-    envelopes: 'a13bd45640a2bdfe39ee42eba25dfe6c86b08c57f3283b7b3cbf0507c7776f47',
+    envelopes: 'be053eacd011d0c097224d55d91aea3df2cdfaeb1ad4cedcfd4982b6d3811f89',
   };
 
-  it('prop placements, world colliders and envelopes hash as at d98da7b', () => {
+  // The envelopes are the honey locusts' (the trees' new crown); placements and colliders are d98da7b's.
+  it('prop placements and world colliders hash as at d98da7b, and the envelopes as the crowns have them', () => {
     const props = W.layout.props.map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(p.rot), r6(p.scale)]);
     const colliders = W.grid.colliders.map((c) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
     const env = W.layout.props.filter((p) => p.kind === 'tree' || p.kind === 'bush').map((p) => foliageSpheres(p).map((s) => [r6(s.x), r6(s.y), r6(s.z), r6(s.r)]));
@@ -765,7 +766,7 @@ describe('VAL-PRP-011 street trees and lamps: shape and triangle budget per kind
     const budget: Array<[string, number, number]> = [
       ['tree trunk', triangles(treeTrunkGeometry()), 250],
       ['cypress trunk', triangles(cypressTrunkGeometry()), 60],
-      ['tree canopy', triangles(broadleafGeometry('tree')), 600],
+      ['tree canopy', triangles(broadleafGeometry('tree')), 720],
       ['palm', triangles(palmTrunkGeometry()) + triangles(palmFrondsGeometry()), 2300],
       ['lamp', triangles(lampPoleGeometry(LAMP_HEAD)) + triangles(lampHeadGeometry(LAMP_HEAD)) + triangles(lampLensGeometry(LAMP_HEAD)), 720],
     ];
@@ -1230,13 +1231,14 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
   it('a tree or lamp batch draws its far model, the same batch, once every instance is more than LOD_FAR m away, and its near one again inside LOD_NEAR', () => {
     expect(LOD_NEAR).toBeLessThan(LOD_FAR);
     const props = new PropsView(W, HARDWARE_CHUNK_SIZE);
-    const count = () => { let n = 0; props.group.traverse((o) => { if (o instanceof THREE.Mesh) n++; }); return n; };
+    // The standing grass round the camera (High) is a pool of its own.
+    const count = () => { let n = 0; props.group.traverse((o) => { if (o instanceof THREE.Mesh && o.parent?.name !== 'grass-blades') n++; }); return n; };
     const before = count();
     const tree = W.layout.props.findIndex((p) => p.kind === 'tree');
     const bush = W.layout.props.findIndex((p) => p.kind === 'bush');
     const lamp = W.layout.props.findIndex((p) => p.kind === 'lamp');
     // Every part is asked on its own: a tree's trunk and crown are two batches, and a lamp's pole and head two more.
-    const parts: Array<[string, number, 'far' | 'near' | undefined]> = [['tree trunk', tree, 'far'], ['tree crown', tree, 'near'], ['shrub', bush, 'near'], ['lamp', lamp, undefined]];
+    const parts: Array<[string, number, 'far' | 'near' | undefined]> = [['tree trunk', tree, 'far'], ['tree crown', tree, CROWNS_BELOW_HIGH], ['shrub', bush, CROWNS_BELOW_HIGH], ['lamp', lamp, undefined]];
     for (const [name, i, part] of parts) {
       const box = props.lodBox(i, part)!;
       expect(box, name).toBeTruthy();
@@ -1319,8 +1321,8 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     }
     expect(swapped).toBeGreaterThan(0);
     props.cull(0, 0, Infinity, Infinity);
-    // Below High every trunk draws its far model, near ones too; the leaves draw their near model, far crowns too (the
-    // fewer cards were paid for by the coverage boost, High's alone); the lamps keep the distance rule.
+    // Below High every trunk draws its far model, near ones too; the leaves draw the model
+    // CROWNS_BELOW_HIGH says; the lamps keep the distance rule.
     const at = (i: number, d = 0) => props.cull(W.layout.props[i]!.x + d, W.layout.props[i]!.z + d, Infinity, Infinity);
     for (const [high, far] of [[false, 5000], [false, 0], [true, 5000], [true, 0]] as const) {
       props.setDetail(high);
@@ -1328,7 +1330,7 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
         at(i, far);
         const what = `${high ? 'High' : 'below High'}, ${far} m`;
         expect(props.drawnFar(i, CROWNS_BELOW_HIGH), `${W.layout.props[i]!.kind} leaves ${what}`).toBe(high ? far > 0 : CROWNS_BELOW_HIGH === 'far');
-        expect(props.drawnFar(i, 'far'), `${W.layout.props[i]!.kind} trunk ${what}`).toBe(i === tree && (!high || far > 0));
+        expect(props.drawnFar(i, 'far'), `${W.layout.props[i]!.kind} trunk ${what}`).toBe((i === tree || CROWNS_BELOW_HIGH === 'far') && (!high || far > 0));
       }
       at(lamp, far);
       expect(props.drawnFar(lamp), `lamp ${high ? 'High' : 'below High'}, ${far} m`).toBe(far > 0);

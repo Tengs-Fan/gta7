@@ -4,6 +4,7 @@ import { join, relative, sep } from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { atlases, SPEC_DIMS } from '../../scripts/assets/catalog.mjs';
+import { bakedMaps } from '../../scripts/assets/street.mjs';
 import { VEHICLE_SPECS } from '../../src/sim/specs';
 import { parseManifest, WHEEL_SOCKETS, type ManifestEntry } from '../../src/render/assets/types';
 
@@ -33,6 +34,8 @@ function readGlb(file: string): Glb {
 }
 
 const glbEntries = manifest.entries.filter((e) => e.file.endsWith('.glb'));
+/** The street kit's atlases (single maps, 2048 px): windows, rooms and shops, each tile seen from close by. */
+const baked = new Set(bakedMaps.filter((m) => m.set !== 'leaf_atlas').map((m) => m.set));
 const dims = (e: ManifestEntry) => e.bounds as { width: number; height: number };
 
 describe('manifest', () => {
@@ -78,7 +81,9 @@ describe('GLB files', () => {
     let images = 0;
     for (const e of glbEntries) {
       const { json, bin } = readGlb(e.file);
-      expect(json.extensionsUsed, e.id).toContain('EXT_meshopt_compression');
+      // The street kit's props come finished from Blender, small enough to go uncompressed.
+      if (e.id.startsWith('street.')) expect(e.bytes, e.id).toBeLessThan(250_000);
+      else expect(json.extensionsUsed, e.id).toContain('EXT_meshopt_compression');
       for (const img of json.images ?? []) {
         images++;
         expect(img.uri, `${e.id} external image`).toBeUndefined();
@@ -93,14 +98,14 @@ describe('GLB files', () => {
     expect(images).toBeGreaterThan(20);
   });
 
-  it('standalone textures are WebP, at most 1024 px, with the size the manifest records', async () => {
+  it('standalone textures are WebP, at most 1024 px (the street kit\'s atlases 2048), with the size the manifest records', async () => {
     const textures = manifest.entries.filter((e) => e.kind === 'texture');
     expect(textures.length).toBeGreaterThan(30);
     for (const e of textures) {
       expect(e.file.endsWith('.webp')).toBe(true);
       const meta = await sharp(join(ROOT, e.file)).metadata();
       expect(meta.format, e.id).toBe('webp');
-      expect(Math.max(meta.width!, meta.height!), e.id).toBeLessThanOrEqual(1024);
+      expect(Math.max(meta.width!, meta.height!), e.id).toBeLessThanOrEqual(baked.has(e.set!) ? 2048 : 1024);
       expect([meta.width, meta.height], e.id).toEqual([dims(e).width, dims(e).height]);
     }
   });
@@ -108,7 +113,7 @@ describe('GLB files', () => {
   it('every PBR set has albedo, normal and orm maps of one size', () => {
     const sets = new Map<string, ManifestEntry[]>();
     // Alpha atlases (the leaf cards) are a single albedo-with-alpha map, not PBR sets; checked below.
-    const alpha = new Set(atlases.map((a) => a.set));
+    const alpha = new Set([...atlases.map((a) => a.set), ...baked]);
     for (const e of manifest.entries.filter((x) => x.kind === 'texture' && !alpha.has(x.set!))) sets.set(e.set!, [...(sets.get(e.set!) ?? []), e]);
     for (const [set, maps] of sets) {
       const names = maps.map((m) => m.map);

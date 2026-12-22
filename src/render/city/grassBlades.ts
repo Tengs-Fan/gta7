@@ -86,6 +86,7 @@ export class GrassBlades {
 
   setEnabled(on: boolean): void {
     this.enabled = on;
+    if (on && !this.pool.length) this.build();
     this.group.visible = on;
     this.at.set(Infinity, Infinity);
   }
@@ -167,7 +168,6 @@ export class GrassBlades {
   update(x: number, z: number): void {
     if (!this.enabled || Math.hypot(x - this.at.x, z - this.at.y) < 0.5) return;
     this.at.set(x, z);
-    if (!this.pool.length) this.build();
     const want: Array<{ key: string; i: number; j: number; d: number }> = [];
     for (let i = Math.floor((x - REACH) / TILE); i <= Math.floor((x + REACH) / TILE); i++) {
       for (let j = Math.floor((z - REACH) / TILE); j <= Math.floor((z + REACH) / TILE); j++) {

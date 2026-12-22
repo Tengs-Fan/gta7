@@ -74,11 +74,17 @@ class Front {
   at(s: number, o: number, y: number): [number, number, number] {
     return [this.f.ax + this.ux * s - this.uz * o, this.f.y0 + y, this.f.az + this.uz * s + this.ux * o];
   }
+  /** A box on the wall. Its back, against the wall, is never seen and is left out. */
   box(s0: number, s1: number, o0: number, o1: number, y0: number, y1: number, c: RGB): void {
-    const [ax, , az] = this.at(s0, o0, 0);
-    const [bx, , bz] = this.at(s1, o1, 0);
-    this.g.box(Math.min(ax, bx), this.f.y0 + y0, Math.min(az, bz), Math.max(ax, bx), this.f.y0 + y1, Math.max(az, bz), { uv: { kind: 'world', scale: 1 }, color: c, bottom: y0 > 0.3 });
+    const w = s1 - s0;
+    const d = o1 - o0;
+    this.quad([[s0, o1, y0], [s1, o1, y0], [s1, o1, y1], [s0, o1, y1]], [s0, y0, s1, y0, s1, y1, s0, y1], c);
+    this.quad([[s1, o1, y0], [s1, o0, y0], [s1, o0, y1], [s1, o1, y1]], [0, y0, d, y0, d, y1, 0, y1], c);
+    this.quad([[s0, o0, y0], [s0, o1, y0], [s0, o1, y1], [s0, o0, y1]], [0, y0, d, y0, d, y1, 0, y1], c);
+    this.quad([[s0, o1, y1], [s1, o1, y1], [s1, o0, y1], [s0, o0, y1]], [0, 0, w, 0, w, d, 0, d], c);
+    if (y0 > 0.3) this.quad([[s0, o0, y0], [s1, o0, y0], [s1, o1, y0], [s0, o1, y0]], [0, 0, w, 0, w, d, 0, d], c);
   }
+
   /** A quad through four wall-local corners (s, o, y), counter-clockwise from in front. */
   quad(p: ReadonlyArray<readonly [number, number, number]>, uv: readonly number[], c: RGB, g = this.g): void {
     const q = p.map(([s, o, y]) => this.at(s, o, y));
@@ -95,6 +101,8 @@ export class ShopKit {
   /** Joinery, boards, awnings, steps: vertex coloured, weathered, two-sided. */
   readonly trim = new GeoBuilder(true);
   /** Panes: uv in metres in the room (across the front, up from the floor), colour = room size and shutter, seed = hours. */
+  /** Mouldings, pulls and lamps too small to miss below High. */
+  readonly fine = new GeoBuilder(true);
   /** Awnings and canopies, in the joinery's material: the part of a front that throws a shadow worth its triangles. */
   readonly covers = new GeoBuilder(true);
   readonly glass = new GeoBuilder(true, true);
@@ -147,7 +155,7 @@ export class ShopKit {
     const dTop = 2.18 + step;
     for (const [s0, s1] of [[d0 - 0.16, d0], [d1, d1 + 0.16]] as const) {
       w.box(s0, s1, -0.05, 0.06, 0, winTop, frame);
-      w.box(s0 - 0.015, s1 + 0.015, -0.05, 0.08, 0, 0.22, mul(frame, 0.8));
+      w.on(this.fine).box(s0 - 0.015, s1 + 0.015, -0.05, 0.08, 0, 0.22, mul(frame, 0.8));
     }
     // What is left of the wall beyond the door's far post.
     const [e0, e1] = winLeft ? [d1 + 0.16, w.len - m] : [m, d0 - 0.16];
@@ -177,8 +185,8 @@ export class ShopKit {
       const n = Math.max(2, Math.round(w.len / 1.7));
       for (let i = 0; i < n; i++) {
         const s = m + ((w.len - 2 * m) * (i + 0.5)) / n;
-        w.box(s - 0.012, s + 0.012, 0.1, 0.42, s1 + 0.12, s1 + 0.145, lin(DARK_METAL));
-        w.box(s - 0.07, s + 0.07, 0.34, 0.5, s1 - 0.02, s1 + 0.12, lin(DARK_METAL));
+        w.on(this.fine).box(s - 0.012, s + 0.012, 0.1, 0.42, s1 + 0.12, s1 + 0.145, lin(DARK_METAL));
+        w.on(this.fine).box(s - 0.07, s + 0.07, 0.34, 0.5, s1 - 0.02, s1 + 0.12, lin(DARK_METAL));
       }
     }
     if (plan.awning !== 'none') this.awning(w, m + 0.04, w.len - m - 0.04, s0 + 0.02, Math.min(1.35, Math.max(0.8, f.gap + 0.3)), plan.awning === 'striped' && r(11) < 0.6 ? 'cloth' : awningKind(plan.awning), lin(AWNINGS[Math.floor(r(9) * AWNINGS.length)]!), r(10));
@@ -244,8 +252,8 @@ export class ShopKit {
     w.face(s - h, s + h, 0.012, sill, top, c);
     // Two tall panels over two short ones, in raised mouldings.
     for (const [a, b] of [[-h + 0.1, -0.05], [0.05, h - 0.1]] as const) for (const [y0, y1] of [[0.2, 0.8], [0.98, 1.9]] as const) {
-      w.box(s + a, s + b, 0, 0.03, sill + y0, sill + y1, mul(c, 1.1));
-      w.box(s + a + 0.04, s + b - 0.04, 0, 0.036, sill + y0 + 0.04, sill + y1 - 0.04, mul(c, 0.86));
+      w.on(this.fine).box(s + a, s + b, 0, 0.03, sill + y0, sill + y1, mul(c, 1.1));
+      w.on(this.fine).box(s + a + 0.04, s + b - 0.04, 0, 0.036, sill + y0 + 0.04, sill + y1 - 0.04, mul(c, 0.86));
     }
     w.box(s + h - 0.09, s + h - 0.05, 0.01, 0.07, sill + 0.94, sill + 1.06, lin(0x9c8550));
     w.face(s - h, s + h, 0.012, top + 0.05, top + 0.34, lin(0x20262a));
@@ -289,7 +297,7 @@ export class ShopKit {
     w.box(s0 + st, s1 - st, o, f, y0, y0 + 0.28, c);
     w.box(s0 + st, s1 - st, o, f, y0 + 0.98, y0 + 1.06, c);
     w.face(s0 + 0.05, s1 - 0.05, f + 0.004, y0 + 0.04, y0 + 0.24, lin(0x8b8a86));
-    w.box(s1 - st - 0.02, s1 - st + 0.015, f, f + 0.06, y0 + 0.85, y0 + 1.3, lin(0x9a9a98));
+    w.on(this.fine).box(s1 - st - 0.02, s1 - st + 0.015, f, f + 0.06, y0 + 0.85, y0 + 1.3, lin(0x9a9a98));
     this.pane(w, s0 + st, s1 - st, o + 0.03, y0 + 0.28, y1 - 0.12, room, hours, 0, false);
   }
 
@@ -306,7 +314,7 @@ export class ShopKit {
     for (let i = 0; i <= n; i++) {
       const s = s0 + ((s1 - s0) * i) / n;
       w.box(Math.max(s0, s - 0.05), Math.min(s1, s + 0.05), -0.03, 0.03, y0 + 0.12, y1 - 0.07, c);
-      if (i < n) w.box(s + 0.13, s + (s1 - s0) / n - 0.13, -0.03, 0.012, y0 + 0.2, y1 - 0.14, mul(c, 0.94));
+      if (i < n) w.on(this.fine).box(s + 0.13, s + (s1 - s0) / n - 0.13, -0.03, 0.012, y0 + 0.2, y1 - 0.14, mul(c, 0.94));
     }
   }
 
@@ -325,11 +333,11 @@ export class ShopKit {
     const drop = 0.55 + 0.2 * r;
     const val = 0.2 + 0.05 * r;
     const arms = Math.max(2, Math.round((s1 - s0) / 1.7));
-    const nx = arms * 6;
-    const nz = 5;
+    const nx = arms * 4;
+    const nz = 3;
     const pale = lin(CANVAS_PALE);
     const y = (i: number, j: number): number => {
-      const u = (i % 6) / 6;
+      const u = (i % 4) / 4;
       const v = j / nz;
       return top - drop * v - 0.035 * Math.sin(Math.PI * u) * Math.sin(Math.PI * Math.min(v * 1.15, 1)) - 0.02 * Math.sin(Math.PI * v);
     };
@@ -554,7 +562,7 @@ float kRough = 0.04;
   float shut = vPane.z > 0.5 && open < 0.5 && (uHour >= 20.0 || uHour < 8.0) ? 1.0 : 0.0;
   // Daylight reaches a little way in; the shop's own lamps show the rest.
   diffuseColor.rgb = rm * mix(0.3, 0.08, deep);
-  kLight = rm * mix(0.13, 0.95, uNight) * mix(0.05, 1.0, open) * mix(1.1, 0.8, deep);
+  kLight = rm * mix(0.26, 0.95, uNight) * mix(0.05, 1.0, open) * mix(1.1, 0.8, deep);
   // Fingerprints and street dust, thicker at the foot.
   float dust = 0.05 + 0.1 * exp(-max(vIn.y - 0.5, 0.0) * 3.0);
   diffuseColor.rgb += vec3(0.2, 0.19, 0.17) * dust;

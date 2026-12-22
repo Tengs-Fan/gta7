@@ -129,7 +129,7 @@ const meshes = (root: THREE.Object3D, name: string): THREE.Mesh[] => {
 };
 const mesh = (c: CityView, name: string): THREE.Mesh => meshes(c.group, name)[0]!;
 const matOf = (c: CityView, name: string) => mesh(c, name).material as THREE.MeshStandardMaterial;
-const GROUND_SETS = ['worn_asphalt', 'leafy_grass', 'coast_sand_01'];
+const GROUND_SETS = ['asphalt_04', 'leafy_grass', 'coast_sand_01'];
 
 describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
   let city: CityView;
@@ -229,7 +229,7 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
     for (const n of ['curbs', 'road-gutters']) expect(compiled(matOf(city, n)).fragmentShader, n).toContain('float low = 1.0 - smoothstep( 0.0, 0.15, vGroundPos.y );');
     const grass = compiled(matOf(city, 'ground-grass')).fragmentShader;
     expect(grass).toContain('discard;');
-    expect(grass).toContain('vec3( 0.16, 0.115, 0.075 ), soil');
+    expect(grass).toContain('vec3( 0.085, 0.066, 0.045 ), soil');
     // Lawn quads reach LAWN_OVERHANG over the sidewalk exactly where they meet it.
     const g = mesh(city, 'ground-grass').geometry;
     const ga = g.getAttribute('aGround');

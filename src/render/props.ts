@@ -77,12 +77,10 @@ export const FOLIAGE_FADE_FAR = 2.5;
  */
 export const LOD_NEAR = 55;
 /**
- * What the leaves of trees and shrubs draw below High (Medium, Low, software): 'near', the full cards at any distance,
- * since the far crown's fewer cards were paid for by a coverage boost only High has; 'far' puts them back on the far
- * model past the distance level at the cost of thinner far crowns (leaf triangles on Medium and Low: 1.30 M with 'near',
- * 0.91 M on the build before this).
+ * What the leaves of trees and shrubs draw below High (Medium, Low, software): 'far', the first cards of the crown at
+ * any distance (the street trees' sprays are large, so half of them still make an airy crown), or 'near', all of them.
  */
-export const CROWNS_BELOW_HIGH: 'near' | 'far' = 'near';
+export const CROWNS_BELOW_HIGH: 'near' | 'far' = 'far';
 export const LOD_FAR = 65;
 
 /** A street planter's shrub (PropsView.planterInstances): its length along the planter's front, its depth, its height, in metres. */

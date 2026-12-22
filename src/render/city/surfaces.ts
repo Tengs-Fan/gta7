@@ -554,7 +554,7 @@ export class GroundSurfaces {
         .replace('#include <project_vertex>', `#include <project_vertex>${VS_MAIN}${cityVs ? `\n${cityVs.main}` : ''}`);
       let fs = shader.fragmentShader
         .replace('#include <common>', `#include <common>${FS_PARS}${high ? FS_PARS_HIGH : ''}${cityVs ? `\n${CITY_FS[detail]}` : ''}`)
-        .replace('#include <map_fragment>', `#include <map_fragment>${FS_HEAD}${high ? FS_HEAD_HIGH : ''}${untile ? FS_UNTILE : ''}${albedoGlsl(detail, high, city, scanned)}`)
+        .replace('#include <map_fragment>', `#include <map_fragment>${FS_HEAD}${high ? FS_HEAD_HIGH : ''}${untile && (high || detail === 'sand') ? FS_UNTILE : ''}${albedoGlsl(detail, high, city, scanned)}`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${FS_ROUGH_ALL}${detail === 'sand' ? FS_ROUGH_SAND : ''}`);
       if (detail === 'sand') fs = fs.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${FS_NORMAL_SAND(high)}`);
       shader.fragmentShader = fs;
