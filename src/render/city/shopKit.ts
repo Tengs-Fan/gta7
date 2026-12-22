@@ -74,16 +74,22 @@ class Front {
   at(s: number, o: number, y: number): [number, number, number] {
     return [this.f.ax + this.ux * s - this.uz * o, this.f.y0 + y, this.f.az + this.uz * s + this.ux * o];
   }
-  /** A box on the wall. Its back, against the wall, is never seen and is left out. */
-  box(s0: number, s1: number, o0: number, o1: number, y0: number, y1: number, c: RGB): void {
+  /**
+   * A box on the wall. Its back is never seen and is left out, and so are the faces `skip` names, which lie against
+   * other parts: 'e' its ends, 't' its top, 'b' its underside.
+   */
+  box(s0: number, s1: number, o0: number, o1: number, y0: number, y1: number, c: RGB, skip = ''): void {
     const w = s1 - s0;
     const d = o1 - o0;
     this.quad([[s0, o1, y0], [s1, o1, y0], [s1, o1, y1], [s0, o1, y1]], [s0, y0, s1, y0, s1, y1, s0, y1], c);
-    this.quad([[s1, o1, y0], [s1, o0, y0], [s1, o0, y1], [s1, o1, y1]], [0, y0, d, y0, d, y1, 0, y1], c);
-    this.quad([[s0, o0, y0], [s0, o1, y0], [s0, o1, y1], [s0, o0, y1]], [0, y0, d, y0, d, y1, 0, y1], c);
-    this.quad([[s0, o1, y1], [s1, o1, y1], [s1, o0, y1], [s0, o0, y1]], [0, 0, w, 0, w, d, 0, d], c);
-    if (y0 > 0.3) this.quad([[s0, o0, y0], [s1, o0, y0], [s1, o1, y0], [s0, o1, y0]], [0, 0, w, 0, w, d, 0, d], c);
+    if (!skip.includes('e')) {
+      this.quad([[s1, o1, y0], [s1, o0, y0], [s1, o0, y1], [s1, o1, y1]], [0, y0, d, y0, d, y1, 0, y1], c);
+      this.quad([[s0, o0, y0], [s0, o1, y0], [s0, o1, y1], [s0, o0, y1]], [0, y0, d, y0, d, y1, 0, y1], c);
+    }
+    if (!skip.includes('t')) this.quad([[s0, o1, y1], [s1, o1, y1], [s1, o0, y1], [s0, o0, y1]], [0, 0, w, 0, w, d, 0, d], c);
+    if (y0 > 0.3 && !skip.includes('b')) this.quad([[s0, o0, y0], [s1, o0, y0], [s1, o1, y0], [s0, o1, y0]], [0, 0, w, 0, w, d, 0, d], c);
   }
+
 
   /** A quad through four wall-local corners (s, o, y), counter-clockwise from in front. */
   quad(p: ReadonlyArray<readonly [number, number, number]>, uv: readonly number[], c: RGB, g = this.g): void {
@@ -138,7 +144,7 @@ export class ShopKit {
     const [a0, a1] = winLeft ? [m, d0 - 0.16] : [d1 + 0.16, w.len - m];
     // Bulkhead: panels in a frame, a sill over it.
     this.panels(w, a0, a1, 0, bulk, frame, metal);
-    w.box(a0 - 0.03, a1 + 0.03, -0.06, 0.09, bulk, bulk + 0.06, mul(frame, 1.12));
+    w.box(a0 - 0.03, a1 + 0.03, -0.06, 0.09, bulk, bulk + 0.06, mul(frame, 1.12), 'eb');
     // Glass, mullions, transom lights.
     const bays = Math.max(2, Math.round((a1 - a0) / (metal ? 1.5 : 1.15)));
     const transom = metal ? winTop : Math.min(2.72, winTop - 0.35);
@@ -146,26 +152,26 @@ export class ShopKit {
     for (let i = 0; i <= bays; i++) {
       const s = a0 + ((a1 - a0) * i) / bays;
       const half = i === 0 || i === bays ? 0.045 : 0.028;
-      w.box(Math.max(a0, s - half), Math.min(a1, s + half), -0.07, 0.04, bulk + 0.06, winTop, frame);
+      w.box(Math.max(a0, s - half), Math.min(a1, s + half), -0.07, 0.04, bulk + 0.06, winTop, frame, 'tb');
     }
-    if (transom < winTop) w.box(a0, a1, -0.07, 0.05, transom, transom + 0.07, frame);
-    w.box(a0, a1, -0.07, 0.05, winTop - 0.05, winTop, frame);
+    if (transom < winTop) w.box(a0, a1, -0.07, 0.05, transom, transom + 0.07, frame, 'et');
+    w.box(a0, a1, -0.07, 0.05, winTop - 0.05, winTop, frame, 'et');
 
     // The doorway: posts either side, a glazed door set back, its transom, the soffit and side glass.
     const dTop = 2.18 + step;
     for (const [s0, s1] of [[d0 - 0.16, d0], [d1, d1 + 0.16]] as const) {
-      w.box(s0, s1, -0.05, 0.06, 0, winTop, frame);
+      w.box(s0, s1, -0.05, 0.06, 0, winTop, frame, 't');
       w.on(this.fine).box(s0 - 0.015, s1 + 0.015, -0.05, 0.08, 0, 0.22, mul(frame, 0.8));
     }
     // What is left of the wall beyond the door's far post.
     const [e0, e1] = winLeft ? [d1 + 0.16, w.len - m] : [m, d0 - 0.16];
-    if (e1 - e0 > 0.05) w.box(e0, e1, -0.05, 0.02, 0, winTop, mul(frame, 0.95));
-    w.box(d0, d1, -depth, 0.02, -0.02, Math.max(step, 0.015), lin(0x5d5a55));
-    w.box(d0 - 0.02, d0, -depth, -0.04, 0, winTop, mul(frame, 0.9));
-    w.box(d1, d1 + 0.02, -depth, -0.04, 0, winTop, mul(frame, 0.9));
+    if (e1 - e0 > 0.05) w.box(e0, e1, -0.05, 0.02, 0, winTop, mul(frame, 0.95), 't');
+    w.box(d0, d1, -depth, 0.02, -0.02, Math.max(step, 0.015), lin(0x5d5a55), 'e');
+    w.box(d0 - 0.02, d0, -depth, -0.04, 0, winTop, mul(frame, 0.9), 't');
+    w.box(d1, d1 + 0.02, -depth, -0.04, 0, winTop, mul(frame, 0.9), 't');
     w.quad([[d0, -depth, winTop], [d1, -depth, winTop], [d1, 0, winTop], [d0, 0, winTop]], [0, 0, 1, 0, 1, 1, 0, 1], lin(0x9a958a));
     pane(d0, d1, -depth + 0.02, dTop + 0.07, winTop);
-    w.box(d0, d1, -depth, -depth + 0.07, dTop, dTop + 0.07, frame);
+    w.box(d0, d1, -depth, -depth + 0.07, dTop, dTop + 0.07, frame, 'et');
     this.door(w, d0, d1, -depth, step, dTop, metal ? lin(0x7d7f80) : r(5) < 0.5 ? frame : lin(PAINTS[Math.floor(r(6) * PAINTS.length)]!), room, hours);
     if (step) w.box(d0 - 0.15, d1 + 0.15, 0, 0.34, -0.02, STEP_TOP, lin(0x77736b));
 
@@ -175,7 +181,7 @@ export class ShopKit {
     w.box(m, w.len - m, -0.05, 0.05, winTop, s0, mul(frame, 0.96));
     const board = Math.floor(r(7) * SIGN_KINDS);
     const thick = board === 1 ? 0.2 : 0.09;
-    w.box(m + 0.05, w.len - m - 0.05, -0.02, thick - 0.004, s0, s1 - 0.02, board === 1 ? lin(0x6f7172) : mul(frame, 0.8));
+    w.box(m + 0.05, w.len - m - 0.05, -0.02, thick - 0.004, s0, s1 - 0.02, board === 1 ? lin(0x6f7172) : mul(frame, 0.8), 't');
     w.box(m - 0.02, w.len - m + 0.02, -0.02, 0.17, s1 - 0.02, s1 + 0.05, mul(frame, 1.08));
     this.signs.seed = hours;
     w.quad([[m + 0.08, thick, s0 + 0.03], [w.len - m - 0.08, thick, s0 + 0.03], [w.len - m - 0.08, thick, s1 - 0.05], [m + 0.08, thick, s1 - 0.05]], signUv(plan.shop, board, (w.len - 2 * m - 0.16) / (s1 - s0 - 0.08)), [board === 1 ? 1 : 0.16, r(8), 0], this.signs);
@@ -208,14 +214,14 @@ export class ShopKit {
     const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => this.pane(w, s0, s1, o, y0, y1, LOBBY_ROOM, -hours - 1, 0, r(4) < 0.5);
     const run = (a0: number, a1: number) => {
       if (a1 - a0 < 0.2) return;
-      w.box(a0, a1, -0.05, 0.08, 0, 0.34, mul(stone, 0.8));
+      w.box(a0, a1, -0.05, 0.08, 0, 0.34, mul(stone, 0.8), 'e');
       pane(a0, a1, -0.04, 0.34, top);
       const n = Math.max(1, Math.round((a1 - a0) / 1.5));
       for (let i = 0; i <= n; i++) {
         const s = a0 + ((a1 - a0) * i) / n;
-        w.box(Math.max(a0, s - 0.03), Math.min(a1, s + 0.03), -0.08, 0.08, 0.34, top, metal);
+        w.box(Math.max(a0, s - 0.03), Math.min(a1, s + 0.03), -0.08, 0.08, 0.34, top, metal, 'tb');
       }
-      w.box(a0, a1, -0.08, 0.05, 2.5, 2.57, metal);
+      w.box(a0, a1, -0.08, 0.05, 2.5, 2.57, metal, 'et');
     };
     if (door === null) {
       run(m, w.len - m);
@@ -291,11 +297,11 @@ export class ShopKit {
   private door(w: Front, s0: number, s1: number, o: number, y0: number, y1: number, c: RGB, room: number, hours: number): void {
     const st = 0.09;
     const f = o + 0.06;
-    w.box(s0, s0 + st, o, f, y0, y1, c);
-    w.box(s1 - st, s1, o, f, y0, y1, c);
-    w.box(s0 + st, s1 - st, o, f, y1 - 0.12, y1, c);
-    w.box(s0 + st, s1 - st, o, f, y0, y0 + 0.28, c);
-    w.box(s0 + st, s1 - st, o, f, y0 + 0.98, y0 + 1.06, c);
+    w.box(s0, s0 + st, o, f, y0, y1, c, 'tb');
+    w.box(s1 - st, s1, o, f, y0, y1, c, 'tb');
+    w.box(s0 + st, s1 - st, o, f, y1 - 0.12, y1, c, 'et');
+    w.box(s0 + st, s1 - st, o, f, y0, y0 + 0.28, c, 'eb');
+    w.box(s0 + st, s1 - st, o, f, y0 + 0.98, y0 + 1.06, c, 'e');
     w.face(s0 + 0.05, s1 - 0.05, f + 0.004, y0 + 0.04, y0 + 0.24, lin(0x8b8a86));
     w.on(this.fine).box(s1 - st - 0.02, s1 - st + 0.015, f, f + 0.06, y0 + 0.85, y0 + 1.3, lin(0x9a9a98));
     this.pane(w, s0 + st, s1 - st, o + 0.03, y0 + 0.28, y1 - 0.12, room, hours, 0, false);
@@ -309,11 +315,11 @@ export class ShopKit {
       w.box(s0, s1, -0.03, 0.02, y0 + 0.12, y1, c);
       return;
     }
-    w.box(s0, s1, -0.03, 0.03, y1 - 0.07, y1, c);
+    w.box(s0, s1, -0.03, 0.03, y1 - 0.07, y1, c, 'et');
     const n = Math.max(1, Math.round((s1 - s0) / 0.95));
     for (let i = 0; i <= n; i++) {
       const s = s0 + ((s1 - s0) * i) / n;
-      w.box(Math.max(s0, s - 0.05), Math.min(s1, s + 0.05), -0.03, 0.03, y0 + 0.12, y1 - 0.07, c);
+      w.box(Math.max(s0, s - 0.05), Math.min(s1, s + 0.05), -0.03, 0.03, y0 + 0.12, y1 - 0.07, c, 'tb');
       if (i < n) w.on(this.fine).box(s + 0.13, s + (s1 - s0) / n - 0.13, -0.03, 0.012, y0 + 0.2, y1 - 0.14, mul(c, 0.94));
     }
   }
