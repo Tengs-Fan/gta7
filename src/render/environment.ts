@@ -656,7 +656,7 @@ const SHADOW_REACH = 220;
  * three stops under the sun.
  */
 export const SUN_NOON = 5.2;
-const AIR_LOSS = [0.08, 0.175, 0.37] as const;
+const AIR_LOSS = [0.075, 0.2, 0.46] as const;
 /** The sunlight on a surface facing the sun at a height `y` (the sine of its elevation), into `out`. */
 export function sunLight(y: number, out: THREE.Color): THREE.Color {
   const mass = Math.min(6, 1 / Math.max(0.02, y + 0.06 * Math.exp(-14 * Math.max(0, y))));
@@ -670,7 +670,7 @@ export function shopsLit(hours: number): number {
 }
 /** The clear sky's light on open ground at a sun height `y`. */
 export function skyShare(y: number): number {
-  return SUN_NOON * (0.035 + 0.1 * Math.sqrt(Math.max(0, y)));
+  return SUN_NOON * (0.03 + 0.085 * Math.sqrt(Math.max(0, y)));
 }
 /**
  * What colour a clear sky's light is, at its zenith and at its horizon: as light the drawn sky's colours turned the shade

@@ -111,7 +111,7 @@ void main() {
     float k = uAo * ( 1.0 - 0.7 * smoothstep( 0.1, 0.5, bright ) );
     // What a crevice of a coloured surface keeps is its own colour, bounced about.
     vec3 hue = c.rgb / max( max( c.r, max( c.g, c.b ) ), 1e-4 );
-    vec3 kept = mix( vec3( ao ), pow( vec3( ao ), 1.5 - 0.75 * hue ), 0.6 );
+    vec3 kept = mix( vec3( ao ), pow( vec3( ao ), 1.5 - 0.75 * hue ), 0.3 );
     c.rgb *= mix( vec3( 1.0 ), kept, k );
   }
   // The sixteen texels round the pixel, which even out the steps' noise, those at its own distance first.
