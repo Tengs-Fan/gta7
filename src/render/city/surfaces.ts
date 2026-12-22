@@ -36,18 +36,21 @@ interface PbrSpec {
 }
 
 /**
- * Tints bring each set's mean albedo to the d98da7b surface colour, so detail rises without changing brightness. The
- * asphalt keeps little of its AO channel (ASPHALT_AO): at 0.6 it darkened only the sky-lit part, so the road matched
- * d98da7b in the sun but lost a fifth of its luma in building shade at noon (the 09 avenue framing), while its relief
- * still shows through the normal map and the detail patch.
+ * Tints are linear multipliers on each set's mean albedo: roads come to about 0.085 (worn grey asphalt), pavements and
+ * kerbs to about 0.28 (city concrete), lawns to a mid green. The asphalt keeps little of its AO channel, which would
+ * darken only the sky-lit part of the road.
  */
 export const ASPHALT_AO = 0.1;
 export const PBR_SURFACES: Readonly<Partial<Record<GroundDetail, PbrSpec>>> = {
-  road: { set: 'worn_asphalt', tile: 4, tint: [0.9, 1.0, 1.12], normalScale: 1, ao: ASPHALT_AO },
-  lot: { set: 'worn_asphalt', tile: 4, tint: [0.9, 1.0, 1.12], normalScale: 1, ao: ASPHALT_AO },
-  grass: { set: 'leafy_grass', tile: 3, tint: [0.52, 1.02, 0.56], normalScale: 1 },
+  road: { set: 'asphalt_04', tile: 4, tint: [0.35, 0.37, 0.39], normalScale: 1.3, ao: ASPHALT_AO },
+  lot: { set: 'asphalt_04', tile: 4, tint: [0.35, 0.37, 0.39], normalScale: 1.3, ao: ASPHALT_AO },
+  kerb: { set: 'asphalt_04', tile: 2.6, tint: [1.2, 1.22, 1.2], normalScale: 0.8, ao: 0.4 },
+  curb: { set: 'asphalt_04', tile: 2.6, tint: [1.0, 1.02, 1.02], normalScale: 1, ao: 0.4 },
+  grass: { set: 'leafy_grass', tile: 3, tint: [0.23, 0.5, 0.26], normalScale: 1 },
   sand: { set: 'coast_sand_01', tile: 4, tint: [2.02, 2.10, 2.24], normalScale: 0.8 },
 };
+/** Surfaces whose set shows its own repeat (light patches, spots): sampled twice (FS_UNTILE). */
+const UNTILED: ReadonlySet<GroundDetail> = new Set(['sand', 'road', 'lot', 'kerb', 'curb']);
 
 export { KERBSTONE_W, LAWN_OVERHANG } from './verges';
 /** Sand within this distance (m) of the waterline is wet and dark (the shader frays the band's inland edge). */
@@ -129,7 +132,7 @@ const FS_UNTILE = /* glsl */ `
 const FS_ASPHALT = (lanes: boolean, high: boolean, city: boolean) => /* glsl */ `
 {
   float macro = gN( gp * 0.0113 ) * 0.6 + gN( gp * 0.0291 + 0.37 ) * 0.4;
-  float tone = mix( 0.68, 1.3, smoothstep( 0.25, 0.75, macro ) ) * mix( 0.82, 1.15, gN( gp * 0.137 + 0.61 ) );
+  float tone = ${lanes ? 'mix( 0.86, 1.12, smoothstep( 0.25, 0.75, macro ) ) * mix( 0.9, 1.07,' : 'mix( 0.75, 1.2, smoothstep( 0.25, 0.75, macro ) ) * mix( 0.85, 1.12,'} gN( gp * 0.137 + 0.61 ) );
   float br = gN( gp * 0.093 + 0.29 );
   float oilN = gN( gp * 0.21 + 0.47 );
   // Repairs: about a third of the 9 m cells hold a rectangle of fresher, darker asphalt with a sealed seam.
@@ -188,20 +191,47 @@ export function decodeKerb(v: readonly [number, number, number, number]): { pad:
   return { pad, kerb: pad ? [v[2], v[3], v[0], v[1]] : [v[0], v[1], v[2], v[3]] };
 }
 
+/** Side (m) of a poured pavement slab: two between the kerbstones and the wall. */
+export const SLAB = 1.85;
+/**
+ * The scanned pavement is poured concrete: slabs of SLAB m laid out from the kerb, so their joints run square to it on
+ * all four sides of a block, each slab a pour of its own tone; tooled joints a centimetre wide with worn, paler edges,
+ * every fourth one an expansion joint packed with tar, and the odd slab replaced in fresher concrete or stained.
+ */
+const SLAB_GLSL = /* glsl */ `
+  vec2 flag = floor( gp );
+  vec2 near2 = min( lo2, hi2 );
+  vec2 sq = ( near2 - ${n(KERBSTONE_W)} ) / ${n(SLAB)};
+  vec2 slab = floor( sq ) + 500.0 * step( hi2, lo2 );
+  vec2 sj = abs( fract( sq + 0.5 ) - 0.5 ) * ${n(SLAB)};
+  vec2 sline = floor( sq + 0.5 );
+  float tar = max( gBand( sj.x, 0.02, gpx ) * step( mod( sline.x, 4.0 ), 0.5 ), gBand( sj.y, 0.02, gpx ) * step( mod( sline.y, 4.0 ), 0.5 ) );
+  float groove = max( gBand( sj.x, 0.012, gpx ), gBand( sj.y, 0.012, gpx ) );
+  float rim = max( gBand( sj.x, 0.07, gpx ), gBand( sj.y, 0.07, gpx ) ) * ( 1.0 - smoothstep( 0.03, 0.08, gpx ) );
+  float sh = gH( vec3( slab, 61.0 ) );
+  float relaid = step( 0.94, sh );
+  float stain = step( sh, 0.09 );
+  float patina = gN( gp * 0.071 + 0.13 ) * 0.55 + gN( gp * 0.23 + 0.52 ) * 0.45;
+  vec3 flagTone = mix( 0.9, 1.07, gH( vec3( slab, 62.0 ) ) ) * mix( vec3( 1.03, 1.0, 0.95 ), vec3( 0.98, 1.0, 1.02 ), gH( vec3( slab, 63.0 ) ) );
+  flagTone *= ( 1.0 + 0.16 * relaid ) * mix( vec3( 1.0 ), vec3( 0.84, 0.82, 0.78 ), stain );
+  flagTone *= mix( vec3( 0.72, 0.7, 0.67 ), vec3( 1.1 ), smoothstep( 0.28, 0.68, patina ) );
+  flagTone *= ( 1.0 + 0.07 * rim ) * ( 1.0 - 0.6 * groove ) * ( 1.0 - 0.62 * tar );
+`;
+
 /**
  * Sidewalks, out from the kerb edge of the rectangle vGround (its sides are the kerbs; a quay's reaches far past its
  * sides that meet no road): a band of pale kerbstones with a joint behind it, flags whose tone changes from one to the
  * next (a few relaid, a few weathered), grime gathered along the kerb, and faint stains. A tactile pad where a crossing
  * lands (ground.ts) is drawn as buff paving studded with domes.
  */
-const FS_KERB = (high: boolean) => /* glsl */ `
+const FS_KERB = (high: boolean, scanned: boolean) => /* glsl */ `
 {
 ${KERB_DECODE_GLSL}
   vec2 lo2 = gp - kr.xy;
   vec2 hi2 = kr.zw - gp;
   float d = abs( min( min( lo2.x, hi2.x ), min( lo2.y, hi2.y ) ) );
   float jaa = gpx * 0.75;
-  // Flags on the texture's 1 m joints: each its own tone and warmth, about one in twenty relaid paler, one in fifteen weathered
+${scanned ? SLAB_GLSL : /* glsl */ `  // Flags on the texture's 1 m joints: each its own tone and warmth, about one in twenty relaid paler, one in fifteen weathered
   // darker and warmer.
   vec2 flag = floor( gp );
   float relaid = step( 0.95, gHash( flag + 7.7 ) );
@@ -209,11 +239,11 @@ ${KERB_DECODE_GLSL}
   vec3 flagTone = mix( 0.86, 1.1, gHash( flag ) ) * mix( vec3( 1.02, 1.0, 0.96 ), vec3( 0.97, 0.99, 1.03 ), gHash( flag + 3.1 ) );
   flagTone *= ( 1.0 + 0.14 * relaid ) * mix( vec3( 1.0 ), vec3( 0.84, 0.8, 0.74 ), stain );
   flagTone = mix( flagTone, vec3( 1.0 ), smoothstep( 0.25, 0.6, gpx ) );
-  // Kerbstones: paler, cooler granite with a fine speckle, smoother than the flags, a mortar joint behind them.
+`}  // Kerbstones: paler, cooler granite with a fine speckle, smoother than the flags, a mortar joint behind them.
   float stone = ( 1.0 - smoothstep( ${n(KERBSTONE_W)} - jaa, ${n(KERBSTONE_W)} + jaa, d ) );
   float speck = mix( mix( 0.88, 1.1, gN( gp * 3.7 + 0.21 ) ), 1.0, smoothstep( 0.04, 0.12, gpx ) );
   float joint = clamp( 0.03 / gpx, 0.0, 1.0 ) * ( 1.0 - smoothstep( 0.015, 0.015 + jaa, abs( d - ${n(KERBSTONE_W)} ) ) );
-  diffuseColor.rgb *= mix( flagTone, vec3( 1.2, 1.2, 1.22 ) * speck, stone ) * ( 1.0 - 0.55 * joint );
+  diffuseColor.rgb *= mix( flagTone, vec3( ${scanned ? '0.86, 0.87, 0.9' : '1.2, 1.2, 1.22'} ) * speck, stone ) * ( 1.0 - 0.55 * joint );
   gRough -= 0.1 * stone;
   if ( pad ) {
     // Domes 6.5 cm apart, shaded on their far side, fading to the pad's flat tone once they are smaller than a pixel.
@@ -253,14 +283,16 @@ const FS_GRASS = (high: boolean, city: boolean) => /* glsl */ `
   float m1 = gN( gp * 0.061 + 0.21 );
   float m2 = gN( gp * 0.19 + 0.66 );
   float clover = smoothstep( 0.52, 0.68, gN( gp * 0.93 + 0.27 ) );
-  diffuseColor.rgb *= mix( vec3( 0.86, 1.04, 0.86 ), vec3( 1.22, 1.06, 0.7 ), smoothstep( 0.4, 0.78, m1 ) ) * mix( 0.58, 1.38, m2 ) * mix( vec3( 1.0 ), vec3( 0.6, 0.78, 0.55 ), clover );
+  diffuseColor.rgb *= mix( vec3( 0.9, 1.0, 0.9 ), vec3( 1.2, 1.05, 0.78 ), smoothstep( 0.4, 0.78, m1 ) ) * mix( 0.72, 1.22, m2 ) * mix( vec3( 1.0 ), vec3( 0.72, 0.84, 0.68 ), clover );
   float f = gRect( gp );
-  float ne = gN( gp * 1.9 + 0.4 ) * 0.65 + gN( gp * 4.3 + 0.8 ) * 0.35;
+  // The lawn's lip: it creeps over the paving in soft tongues half a metre long, never a ragged cut.
+  float ne = 0.65 * gN( gp * 0.047 + 0.4 ) + 0.35 * gN( gp * 0.23 + 0.7 );
   if ( f < - ${n(LAWN_OVERHANG)} * smoothstep( 0.3, 0.7, ne ) ) discard;
-  float ns = gN( gp * 0.83 + 0.15 );
-  float soil = ( 1.0 - smoothstep( 0.0, 0.06 + 0.32 * ns, f ) ) * step( 0.0, f ) * 0.8;
+  float ns = gN( gp * 0.31 + 0.15 );
+  float lip = f + ${n(LAWN_OVERHANG)} * smoothstep( 0.3, 0.7, ne );
+  float soil = ( 1.0 - smoothstep( 0.0, 0.05 + 0.22 * ns, lip ) ) * 0.85;
 ${high ? grassHighGlsl(city) : ''}
-  diffuseColor.rgb = mix( diffuseColor.rgb * mix( 1.0, 0.72, step( f, 0.0 ) ), vec3( 0.16, 0.115, 0.075 ), soil );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.085, 0.066, 0.045 ), soil );
   // Ground steeper than a lawn grows on is bare rock, in layers: the carved walls of Coyote Pass (up to 48 degrees), where
   // the ridge's own flanks (under 20) stay green.
   vec3 gn = normalize( cross( dFdx( vGroundPos ), dFdy( vGroundPos ) ) );
@@ -339,14 +371,14 @@ const FS_NORMAL_SAND = (high: boolean) => /* glsl */ `
 }${high ? SAND_NORMAL_HIGH_GLSL : ''}`;
 
 /** A surface's albedo chunk for the tier (High or not) and the variant (the city's or the shared one). */
-export function albedoGlsl(detail: GroundDetail, high: boolean, city: boolean): string {
+export function albedoGlsl(detail: GroundDetail, high: boolean, city: boolean, scanned = false): string {
   switch (detail) {
     case 'road':
       return FS_ASPHALT(true, high, city);
     case 'lot':
       return FS_ASPHALT(false, high, city);
     case 'kerb':
-      return FS_KERB(high);
+      return FS_KERB(high, scanned);
     case 'curb':
       return FS_CURB;
     case 'grass':
@@ -510,8 +542,8 @@ export class GroundSurfaces {
     const prior = mat.onBeforeCompile;
     const priorKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey.bind(mat) : null;
     const uniforms = this.uniforms;
-    // The sand's spots and stains repeat visibly; the asphalt's and grass's fine grain does not (and keeps its contrast).
-    const untile = detail === 'sand' && this.pbr(detail) !== null;
+    const scanned = this.pbr(detail) !== null;
+    const untile = scanned && UNTILED.has(detail);
     mat.onBeforeCompile = (shader, renderer) => {
       prior.call(mat, shader, renderer);
       const high = this.high;
@@ -522,7 +554,7 @@ export class GroundSurfaces {
         .replace('#include <project_vertex>', `#include <project_vertex>${VS_MAIN}${cityVs ? `\n${cityVs.main}` : ''}`);
       let fs = shader.fragmentShader
         .replace('#include <common>', `#include <common>${FS_PARS}${high ? FS_PARS_HIGH : ''}${cityVs ? `\n${CITY_FS[detail]}` : ''}`)
-        .replace('#include <map_fragment>', `#include <map_fragment>${FS_HEAD}${high ? FS_HEAD_HIGH : ''}${untile ? FS_UNTILE : ''}${albedoGlsl(detail, high, city)}`)
+        .replace('#include <map_fragment>', `#include <map_fragment>${FS_HEAD}${high ? FS_HEAD_HIGH : ''}${untile ? FS_UNTILE : ''}${albedoGlsl(detail, high, city, scanned)}`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${FS_ROUGH_ALL}${detail === 'sand' ? FS_ROUGH_SAND : ''}`);
       if (detail === 'sand') fs = fs.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${FS_NORMAL_SAND(high)}`);
       shader.fragmentShader = fs;

@@ -38,11 +38,11 @@ export interface StreetWall {
   share: number;
 }
 
-const RED: StreetWall = { set: 'red_brick', tile: 1.4, tint: [1.08, 0.98, 0.95], luma: 0.163, joint: [0, 0], share: 0.45 };
-const DARK: StreetWall = { set: 'red_brick_03', tile: 1, tint: [1.4, 1.26, 1.2], luma: 0.101, joint: [0, 0], share: 0.3 };
-const BUFF: StreetWall = { set: 'yellow_brick', tile: 2, tint: [1.0, 1.02, 1.05], luma: 0.281, joint: [0, 0], share: 0.25 };
-const LIME: StreetWall = { set: 'concrete_wall_008', tile: 2.7, tint: [1.65, 1.68, 1.95], luma: 0.242, joint: [1.2, 0.555], share: 0.4 };
-const RENDER: StreetWall = { set: 'plastered_wall', tile: 2, tint: [1.05, 1.06, 1.08], luma: 0.404, joint: [0, 0], share: 0.35 };
+const RED: StreetWall = { set: 'red_brick', tile: 1.4, tint: [1.2, 1.18, 1.2], luma: 0.163, joint: [0, 0], share: 0.45 };
+const DARK: StreetWall = { set: 'red_brick_03', tile: 1, tint: [1.55, 1.5, 1.45], luma: 0.101, joint: [0, 0], share: 0.3 };
+const BUFF: StreetWall = { set: 'yellow_brick', tile: 2, tint: [0.95, 1.13, 1.4], luma: 0.281, joint: [0, 0], share: 0.25 };
+const LIME: StreetWall = { set: 'concrete_wall_008', tile: 2.7, tint: [2.05, 2.05, 2.5], luma: 0.242, joint: [1.2, 0.555], share: 0.4 };
+const RENDER: StreetWall = { set: 'plastered_wall', tile: 2, tint: [1.25, 1.24, 1.26], luma: 0.404, joint: [0, 0], share: 0.35 };
 const SPANDREL: StreetWall = { set: 'concrete_wall_008', tile: 2.7, tint: [0.13, 0.145, 0.17], luma: 0.242, joint: [0, 0], share: 1 };
 const METAL: StreetWall = { set: 'box_profile_metal_sheet', tile: 3, tint: [2.6, 2.7, 2.8], luma: 0.045, joint: [0, 0], share: 0.5 };
 
@@ -65,7 +65,7 @@ interface StyleLook {
   rooms: readonly [number, number];
   roomDepth: number;
 }
-const CLEAR = [0.075, 0.08, 0.085] as const;
+const CLEAR = [0.12, 0.125, 0.13] as const;
 const LOOK: Record<FacadeStyle, StyleLook> = {
   brick: { designs: [LINTEL, HOOD, ARCH], f0: CLEAR, rooms: [0, 5], roomDepth: 4 },
   stucco: { designs: [CASEMENT, PAIR], f0: CLEAR, rooms: [0, 5], roomDepth: 4 },
@@ -119,7 +119,7 @@ if (gGlass > 0.01) {
   float gH = (0.06 + 0.42 * gH0 * gH0) * clamp(1.0 - gSky.x / 40.0, 0.0, 1.0) - 0.02;
   float gRoof = 1.0 - smoothstep(gH - 0.012, gH + 0.012, gR.y / max(length(gR.xz), 1e-3));
   float gWin = step(0.45, fract(gA * 7.0)) * step(0.4, fract(gR.y * 24.0));
-  vec3 gWall = iblIrradiance * RECIPROCAL_PI * mix(vec3(0.3, 0.26, 0.22), vec3(0.2, 0.21, 0.22), fract(gH0 * 7.0)) * mix(1.0, 0.45, gWin);
+  vec3 gWall = iblIrradiance * RECIPROCAL_PI * mix(vec3(0.62, 0.55, 0.47), vec3(0.42, 0.43, 0.45), fract(gH0 * 7.0)) * mix(1.0, 0.45, gWin);
   radiance = mix(radiance, mix(radiance, gWall, gRoof), gGlass);
 }
 #endif`;
@@ -200,9 +200,9 @@ void windowDressing(vec2 cid, float sN, out float hB, out float hW, out float hF
   float hc = fract(hW * 11.7);
   if (uFloorShare > 0.0) {
     blind = fract(hF * 5.7) < 0.7 ? clamp(0.08 + 0.5 * fract(hF * 3.1) + 0.5 * (fract(hW * 7.0) - 0.5), 0.06, 0.95) : 0.0;
-  } else if (hc < 0.42) {
-    blind = hc < 0.07 ? 1.0 : 0.12 + 0.6 * fract(hc * 31.0);
-  } else if (hc < 0.68) {
+  } else if (hc < 0.55) {
+    blind = hc < 0.1 ? 1.0 : 0.15 + 0.55 * fract(hc * 31.0);
+  } else if (hc < 0.8) {
     curtain = 0.12 + 0.26 * fract(hc * 23.0);
     float k = fract(hc * 7.7);
     cloth = k < 0.5 ? vec3(0.46, 0.43, 0.38) : k < 0.7 ? vec3(0.3, 0.26, 0.2) : k < 0.85 ? vec3(0.2, 0.21, 0.22) : vec3(0.26, 0.15, 0.11);
@@ -446,21 +446,21 @@ ${GLASS_VARS}
         vec3 rp = vec3(clamp(ribbon ? mod(hit.x, uCellM.x) : hit.x, 0.02, uCellM.x - 0.02), clamp(hit.y - shiftM, 0.05, uCellM.y - 0.1), 0.0);
         rm = roomAt(uRooms, rp, Vt, vec3(uCellM.x, uCellM.y - 0.2, uRoom.z), vec2(mod(room, 4.0), 1.0 - floor(room / 4.0)), vec2(4.0, 2.0), step(0.5, fract(fHW * 19.0)), gx / uCellM, gy / uCellM, deep);
       }
-      vec3 day = rm * mix(0.3, 0.09, deep);
+      vec3 day = rm * mix(0.42, 0.13, deep);
       float cover = 0.0;
       vec3 cl = vec3(0.0);
       if (fBlind > 0.0) {
         cover = smoothstep(1.0 - fBlind - fPaneW.y, 1.0 - fBlind + fPaneW.y, pane.y);
         float sl = fract(hit.y / 0.05);
         float fine = 1.0 - smoothstep(0.012, 0.03, px.y);
-        cl = (fract(fHB * 47.0) < 0.5 ? vec3(0.4, 0.38, 0.34) : vec3(0.3, 0.28, 0.24)) * mix(1.0, 0.62 + 0.5 * sl, fine * step(0.35, fract(fHB * 53.0)));
+        cl = (fract(fHB * 47.0) < 0.5 ? vec3(0.52, 0.5, 0.45) : vec3(0.4, 0.37, 0.31)) * mix(1.0, 0.62 + 0.5 * sl, fine * step(0.35, fract(fHB * 53.0)));
       } else if (fCurtain > 0.0) {
         float ed = min(pane.x, 1.0 - pane.x);
         cover = 1.0 - smoothstep(fCurtain - fPaneW.x, fCurtain + fPaneW.x, ed + 0.02 * sin(pane.y * 5.0 + fHW * 20.0));
         float fold = sin(hit.x * 62.0 + 1.7 * sin(hit.x * 17.0 + fHW * 9.0));
         cl = fCloth * (0.72 + 0.28 * fold * (1.0 - smoothstep(0.012, 0.03, px.x)));
       }
-      a = mix(day, cl * 0.62, cover) * mix(0.45, 1.0, lit);
+      a = mix(day, cl * 0.95, cover) * mix(0.45, 1.0, lit);
       em = mix(rm * 2.4, cl * 1.7 + 0.12, cover);
       gl = 1.0;
       vec2 leaf = floor(pane * vec2(2.0, 2.0));

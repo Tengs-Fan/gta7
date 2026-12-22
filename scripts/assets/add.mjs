@@ -7,7 +7,7 @@ import path from 'node:path';
 import { bakedMaps, streetModels, streetSets } from './street.mjs';
 import { OUT_DIR, ROOT, readSources, srcPath } from './lib.mjs';
 import { writeLicenses } from './licenses.mjs';
-import { boundsOf, io, normalize, optimize, sceneOf, sharp, triangleCount, writeGlb } from './pipeline.mjs';
+import { boundsOf, io, sceneOf, sharp, triangleCount } from './pipeline.mjs';
 import { buildTextureSet } from './textures.mjs';
 
 const manifestFile = path.join(OUT_DIR, 'manifest.json');
@@ -32,13 +32,11 @@ for (const def of bakedMaps) {
   const { data, info } = await img.toBuffer({ resolveWithObject: true });
   texture(def.set, def.map, data, info.width, info.height, def.license);
 }
+// The Blender scripts leave a model finished: in metres, on its origin, its textures small and in WebP. It is copied as it is.
 for (const def of streetModels) {
-  const doc = await io.read(srcPath(def.src));
-  doc.getRoot().getAsset().generator = 'gta7 asset build';
-  const scale = normalize(doc, { scale: 1, origin: def.origin ?? 'ground' });
-  await optimize(doc, { textureSize: def.textureSize });
-  const buffer = await writeGlb(doc, def.id);
-  emit({ id: def.id, file: `models/street/${def.id.replaceAll('.', '_')}.glb`, kind: 'prop', bytes: buffer.length, bounds: boundsOf(sceneOf(doc)), triangles: triangleCount(doc), license: def.license, scale }, buffer);
+  const buffer = fs.readFileSync(srcPath(def.src));
+  const doc = await io.readBinary(new Uint8Array(buffer));
+  emit({ id: def.id, file: `models/street/${def.id.replaceAll('.', '_')}.glb`, kind: 'prop', bytes: buffer.length, bounds: boundsOf(sceneOf(doc)), triangles: triangleCount(doc), license: def.license, scale: 1 }, buffer);
 }
 
 const list = [...entries.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

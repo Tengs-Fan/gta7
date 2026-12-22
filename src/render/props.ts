@@ -10,6 +10,8 @@ import { Rng } from '../core/rng';
 import { SEABED_Y } from '../world/constants';
 import { attractionOf } from '../world/attractions';
 import { landmarkTowers } from './city/landmarks';
+import { streetModel } from './city/streetModel';
+import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
 import { FERRIS_HUB, FERRIS_LEG_X, FERRIS_LEG_Z, type StaticWorld } from '../world/staticWorld';
@@ -834,8 +836,13 @@ export class PropsView {
    * `chunk`: the cell size instances are batched in (one draw per prop shape and cell). `planters`: the shrubs of the
    * city's street planters (CityView.planters), drawn as one more batch.
    */
+  /** Standing grass round the camera, High only. */
+  private readonly grass: GrassBlades;
+
   constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE, planters: readonly PlanterSpot[] = []) {
     this.group.name = 'props';
+    this.grass = new GrassBlades(world.layout);
+    this.group.add(this.grass.group);
     // Each pool's tint is its instance colour; vertexColors would multiply it by a `color` the quad does not have, which reads as black.
     this.poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(lampPoolDecal), color: LAMP_LIGHT.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     clipToRect(this.poolMat);
@@ -860,7 +867,9 @@ export class PropsView {
     this.buildPalms(get('palm'));
     this.buildLamps(get('lamp'));
     this.buildSignals(get('signal'));
-    this.buildSimple(get('hydrant'), hydrantGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45, metalness: 0.1 }));
+    const hydrant = streetModel('street.hydrant');
+    if (hydrant) this.buildSimple(get('hydrant'), hydrant.geometry, hydrant.material);
+    else this.buildSimple(get('hydrant'), hydrantGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45, metalness: 0.1 }));
     this.buildSimple(get('bench'), benchGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.78, metalness: 0.15 }));
     this.buildSimple(get('bin'), binGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.3 }));
     this.buildContainers(get('container'));
@@ -927,6 +936,7 @@ export class PropsView {
     this.cullSignalQuads();
     this.pickLods(x, z, zoom);
     this.pickPlanters(x, z, zoom);
+    this.grass.update(x, z);
   }
 
   /** Draws the planter shrubs within PLANTER_REACH of (x, z), by the zoom as pickLods has it: each host's own instances, then those. */
@@ -995,6 +1005,7 @@ export class PropsView {
    */
   setDetail(full: boolean): void {
     this.detail = full;
+    this.grass.setEnabled(full);
     foliageCoverage.value = full ? 0.25 : 0;
   }
 
@@ -1207,7 +1218,7 @@ export class PropsView {
     this.makeInstanced(canopy, canopyMat, trees, PropsView.standard, {
       far: canopyFar,
       below: CROWNS_BELOW_HIGH,
-      color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.34, 0.52), rng.range(0.42, 0.55)), 0.45),
+      color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.25, 0.4), rng.range(0.5, 0.62)), 0.4),
     });
     const shrub = broadleafGeometry('bush');
     const shrubFar = firstOf(shrub, LEAF_CARDS_FAR.bush * 12);
@@ -1220,8 +1231,8 @@ export class PropsView {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
     });
-    // Cypresses: the trees' canopy drawn tall and narrow, its leaves from about a metre up to eight, dark, over a short trunk.
-    this.makeInstanced(canopy, canopyMat, cypresses, (p, m) => {
+    // Cypresses: a tight crown drawn tall and narrow, its leaves from about a metre up to eight, dark, over a short trunk.
+    this.makeInstanced(broadleafGeometry('cypress'), canopyMat, cypresses, (p, m) => {
       PropsView.standard(p, m);
       m.multiply(this.tmpM.makeScale(0.42, 2.4, 0.42)).multiply(this.tmpM.makeTranslation(0, -2.95, 0));
     }, {
@@ -1247,7 +1258,7 @@ export class PropsView {
     // The valley's farms' oaks and bushes: the same trunk and leaves, drawn after everything above so no older tree's tint moves.
     this.makeInstanced(treeTrunkGeometry(), trunk, valleyTrees, PropsView.standard, { chunked: true, far: trunkFar, below: 'far' });
     this.makeInstanced(canopy, canopyMat, valleyTrees, PropsView.standard, {
-      color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.34, 0.52), rng.range(0.42, 0.55)), 0.45),
+      color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.25, 0.4), rng.range(0.5, 0.62)), 0.4),
       chunked: true,
       far: canopyFar,
       below: CROWNS_BELOW_HIGH,
@@ -1437,14 +1448,14 @@ export class PropsView {
     const pole = lampPoleGeometry(LAMP_HEAD);
     const poleFar = boundedAs(lampPoleGeometry(LAMP_HEAD, true), pole);
     // The pole, its head and its lens dissolve together, all by the pole's axis.
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x8b9199, vertexColors: true, roughness: 0.42, metalness: 0.55 });
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x4a4d4c, vertexColors: true, roughness: 0.62, metalness: 0.35 });
     dissolveOccluder(poleMat, OCCLUDER_AXIS.lamp, this.occUniforms);
     // The drawn pole and head cast no shadow: a low-poly stand-in does (shadowProxies), one draw per cell.
     this.makeInstanced(pole, poleMat, lamps, PropsView.standard, { shadow: false, far: poleFar });
     this.shadowProxies(lampShadowGeometry(LAMP_HEAD), poleMat, lamps, PropsView.standard);
     // The cobra head: a low dome 0.78 m long and 0.36 m wide on a closed rim, the lens set into its underside.
     const head = lampHeadGeometry(LAMP_HEAD);
-    const headMat = new THREE.MeshStandardMaterial({ color: 0x9ea4ab, vertexColors: true, roughness: 0.38, metalness: 0.5 });
+    const headMat = new THREE.MeshStandardMaterial({ color: 0x6b6e6d, vertexColors: true, roughness: 0.55, metalness: 0.4 });
     dissolveOccluder(headMat, OCCLUDER_AXIS.lamp, this.occUniforms);
     this.makeInstanced(head, headMat, lamps, PropsView.standard, { shadow: false, far: boundedAs(lampHeadGeometry(LAMP_HEAD, true), head) });
     const lens = lampLensGeometry(LAMP_HEAD);

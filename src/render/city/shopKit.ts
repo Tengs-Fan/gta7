@@ -173,7 +173,7 @@ export class ShopKit {
         w.box(s - 0.07, s + 0.07, 0.34, 0.5, s1 - 0.02, s1 + 0.12, lin(DARK_METAL));
       }
     }
-    if (plan.awning !== 'none') this.awning(w, m + 0.04, w.len - m - 0.04, s0 + 0.02, Math.min(1.35, Math.max(0.8, f.gap + 0.3)), awningKind(plan.awning), lin(AWNINGS[Math.floor(r(9) * AWNINGS.length)]!), r(10));
+    if (plan.awning !== 'none') this.awning(w, m + 0.04, w.len - m - 0.04, s0 + 0.02, Math.min(1.35, Math.max(0.8, f.gap + 0.3)), plan.awning === 'striped' && r(11) < 0.6 ? 'cloth' : awningKind(plan.awning), lin(AWNINGS[Math.floor(r(9) * AWNINGS.length)]!), r(10));
     const [dx, , dz] = w.at(doorS, 0, 0);
     return { x: dx, z: dz, w: d1 - d0, top: f.y0 + winTop, depth };
   }
