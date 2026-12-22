@@ -475,7 +475,7 @@ type Rgb = readonly [number, number, number];
  * The signals' lenses keep a saturated core on every tier instead (litPalette): a lens 30 cm across is many pixels of
  * that near-white core, and a red light must read red.
  */
-const WARNING: Readonly<Record<'glow' | 'flat', Rgb>> = { glow: [9.5, 1.1, 0.22], flat: [1.1, 0.02, 0.015] };
+const WARNING: Readonly<Record<'glow' | 'flat', Rgb>> = { glow: [9.5, 1.1, 0.22], flat: [0.8, 0.015, 0.01] };
 /**
  * The Ferris wheel's lights: 64 bulbs round the rim, alternately on its front and back tube, standing
  * proud of the tube (centred FERRIS_BULB_Z out, the tubes' centre lines being 1.6 out with a 0.3 m
