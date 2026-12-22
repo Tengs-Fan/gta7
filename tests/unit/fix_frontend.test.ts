@@ -4238,6 +4238,23 @@ describe('R2 onboarding: first-time hints', () => {
     expect(game.settings.hintsSeen).toContain('wanted');
   });
 
+  it('says nothing of losing the cops while a mission pins the stars, and says it once they can be lost', async () => {
+    const { game, seconds, el } = onboardingGame();
+    game.newGame({ intro: false });
+    await flush();
+    const sim = game.sim;
+    sim.cheats.godMode = true;
+    sim.missions.noBust = true;
+    sim.wanted.floor = 1;
+    sim.wanted.setLevel(1);
+    seconds(14);
+    expect(el('help').innerHTML).not.toContain('Spray');
+    expect(game.settings.hintsSeen).not.toContain('wanted');
+    sim.wanted.floor = 0;
+    seconds(10);
+    expect(game.settings.hintsSeen).toContain('wanted');
+  });
+
   it('hintsSeen persists across a new Game on the same storage', async () => {
     const a = onboardingGame();
     a.game.newGame({ intro: false });

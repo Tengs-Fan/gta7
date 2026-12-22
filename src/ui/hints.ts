@@ -90,7 +90,8 @@ const RULES: readonly Rule[] = [
     id: 'wanted',
     text: 'Break line of sight and leave the search area, or drive into a Spray Shack (S on the radar).',
     duration: 8,
-    when: (_sim, me) => me.wanted.level > 0 && !me.down,
+    // Not while a mission pins the stars (WantedSystem.floor): neither way loses them then.
+    when: (_sim, me) => me.wanted.level > 0 && me.wanted.floor === 0 && !me.down,
   },
   {
     id: 'stars2',
@@ -102,7 +103,7 @@ const RULES: readonly Rule[] = [
     id: 'spray',
     text: "A Spray Shack, the S on your radar: drive in where the police can't see you and a respray loses the stars, $100 a star.",
     duration: 8,
-    when: (sim, me) => calm(sim, me) && me.wanted.level > 0 && me.character.vehicle?.driver === me.character && sim.world.layout.pois.some((p) => p.kind === 'spray' && near(me, p.x, p.z, 70)),
+    when: (sim, me) => calm(sim, me) && me.wanted.level > 0 && me.wanted.floor === 0 && me.character.vehicle?.driver === me.character && sim.world.layout.pois.some((p) => p.kind === 'spray' && near(me, p.x, p.z, 70)),
   },
   {
     id: 'weapon',

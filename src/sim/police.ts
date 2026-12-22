@@ -3,7 +3,7 @@
 
 import { clamp, moveAngleTowards, pointSegDist, wrapAngle } from '../core/math';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
-import { COUNTY_BOUNDS, pastCitySea } from '../world/country';
+import { COUNTY_BOUNDS, inValley, pastCitySea } from '../world/country';
 import { rectContains, type Deck } from '../world/layout';
 import type { Lane } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
@@ -165,7 +165,19 @@ export class Pursuit {
   }
 }
 
+/** Outside Las Lomas Valley, or on its one road in, the Coyote Pass Road, heading in (see PoliceSystem.passOnly). */
+function valleyWayIn(l: Lane): boolean {
+  return !(inValley(l.sx, l.sz) || inValley(l.ex, l.ez)) || (l.line.name === 'Coyote Pass Road' && l.dx < 0);
+}
+
 export class PoliceSystem {
+  /**
+   * Last Call holds this on: in Las Lomas Valley no police car starts but on the Coyote Pass Road heading in, so the
+   * chase comes through the pass behind the player. (Placed on the Valley Loop or the Pass Road ahead of him, cut-off
+   * units met a getaway driver head-on at a closing speed of 80 m/s: its bot died so in 9 of the 11 runs that reached
+   * the valley.) Off, a chase in the valley starts its units on any of its roads, however far in he is.
+   */
+  passOnly = false;
   /** Seconds each unit has been waiting for its crew to get back in. */
   private readonly crewWait = new WeakMap<Vehicle, number>();
   /** Destinations handed out to units searching for the player: when, and how far from the last sighting the unit was then. */
@@ -619,12 +631,12 @@ export class PoliceSystem {
     if (pursuit && !searching && w.level >= CUT_OFF_LEVEL && this.playerSpeed() > 10 && cutOff) {
       this.aheadTurn = !this.aheadTurn;
       const spot = this.aheadTurn ? (this.cornerAhead() ?? this.laneAhead()) : null;
-      if (spot) return this.placeUnit(kind, true, false, spot.lane, spot.s);
+      if (spot && (!this.passOnly || valleyWayIn(spot.lane))) return this.placeUnit(kind, true, false, spot.lane, spot.s);
     }
     const goal = searching ? { x: w.lastSeenX, z: w.lastSeenZ } : pp;
     // Anywhere the world reached before Las Lomas County every lane of the grid, as ever; out past it those within reach
     // of him, and no unit (nor any draw) when none is.
-    const lanes = pastCitySea(sim.world.layout, pp.x) ? sim.roads.lanes.filter((l) => pointSegDist(pp.x, pp.z, l.sx, l.sz, l.ex, l.ez) < 215) : sim.roads.gridLanes;
+    const lanes = pastCitySea(sim.world.layout, pp.x) ? sim.roads.lanes.filter((l) => pointSegDist(pp.x, pp.z, l.sx, l.sz, l.ex, l.ez) < 215 && (!this.passOnly || valleyWayIn(l))) : sim.roads.gridLanes;
     if (lanes.length === 0) return null;
     // Search reinforcements preferably start a short drive from the search area; failing that, nearer to
     // it than the player is. Either way out of his sight and at least SEARCH_FLOOR from him, well beyond

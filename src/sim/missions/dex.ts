@@ -4,6 +4,7 @@ import type { Character, Vehicle } from '../entities';
 import { makeBrain } from '../brains';
 import { DriverAI } from '../driver';
 import type { Sim } from '../sim';
+import type { Lane } from '../../world/roads';
 import { guideOnFoot, secureCar, TIBURONES } from './helpers';
 import type { MissionCtx, MissionDef } from './runner';
 import { missionSpots } from './spots';
@@ -44,6 +45,27 @@ function makeRun(m: MissionCtx, v: Vehicle, crew: Character[]): void {
   v.ai!.target = sim.player;
 }
 
+/** Loose Lips: Benny starts at least this far (m by road) from the station: some 40 s of driving to catch him in. */
+const BENNY_START = 450;
+/**
+ * Once he has seen the player, Benny drives for his life, but like an informant, not a getaway driver: a tenth over the
+ * lane limits (a fleeing driver goes at 1.45 times them), slower through corners (DriverAI.cornering, 11 for a fleeing
+ * driver), and no faster than 0.88 of what the player's car does. A bot that drives, rams and shoots
+ * (tests/unit/loose_lips_bot.ts) catches him in 80% of 648 runs from three cars, on a stick or through the keys; from
+ * 300 m off, in a sound car and driven like a getaway driver's, in 72%.
+ */
+const BENNY_LANES = 1.1;
+const BENNY_CORNERING = 7;
+const BENNY_TOP = 0.88;
+/** The state Benny's car is in: he has not looked after it, and it is a wreck after a few good hits and a clip of the pistol. */
+const BENNY_CONDITION = 0.7;
+/**
+ * On the run, farther than this (m) from the player for BENNY_GRACE s, he is gone. Before he has seen the player only
+ * the station decides: a player still looking for him has not lost him.
+ */
+const BENNY_AWAY = 330;
+const BENNY_GRACE = 15;
+
 const looseLips: MissionDef = {
   id: 'loose_lips',
   title: 'Loose Lips',
@@ -69,11 +91,13 @@ const looseLips: MissionDef = {
     };
     let target: Vehicle | null = null;
     let spare: Vehicle | null = null;
-    for (let tries = 0; tries < 8 && !target; tries++) {
+    for (let tries = 0; tries < 12 && !target; tries++) {
       const v = sim.traffic.trySpawnTraffic(90, 170, 'sedan');
+      // The one kept is traffic like any other while the search waits: recycled, or its driver gone, it is no use.
+      if (spare && (spare.removed || !spare.driver)) spare = null;
       if (!v) {
         yield* m.wait(0.4);
-      } else if (byRoad(v) >= 300) {
+      } else if (byRoad(v) >= BENNY_START) {
         target = v;
       } else if (!spare || byRoad(v) > byRoad(spare)) {
         // Too close to the station: keep the farthest one in case nothing better turns up.
@@ -83,6 +107,7 @@ const looseLips: MissionDef = {
         sim.removeVehicle(v);
       }
     }
+    if (spare && (spare.removed || !spare.driver)) spare = null;
     if (target && spare) sim.removeVehicle(spare);
     // Fallback: any clear lane point in range, even if the player can see it.
     target = target ?? spare ?? sim.traffic.spawnTrafficAnywhere(60, 260, 'sedan');
@@ -99,6 +124,7 @@ const looseLips: MissionDef = {
     target.persistent = true;
     target.missionTag = m.def.id;
     target.color = 0x6c3483;
+    target.health = target.spec.health * BENNY_CONDITION;
     benny.owner = 'mission';
     benny.persistent = true;
     benny.missionTag = m.def.id;
@@ -115,10 +141,11 @@ const looseLips: MissionDef = {
     const mk = m.mark(benny, 'Benny');
     m.objective('Take out Benny');
     let farFor = 0;
+    let running = false;
     const escape = m.failIf((dt) => {
       const p = bennyPos();
-      farFor = !bennyDown() && sim.distToPlayer(p.x, p.z) > 330 ? farFor + dt : 0;
-      return farFor > 10;
+      farFor = running && !bennyDown() && sim.distToPlayer(p.x, p.z) > BENNY_AWAY ? farFor + dt : 0;
+      return farFor > BENNY_GRACE;
     }, 'Benny got away.');
     const singing = m.failIf(() => {
       const p = bennyPos();
@@ -138,19 +165,124 @@ const looseLips: MissionDef = {
     m.unwatch(counter);
     m.counter = null;
     m.clearFail(singing);
+    running = true;
     if (t.ai && !bennyDown() && benny.vehicle === t) {
       t.ai.setPolicy('flee');
       t.ai.dest = null;
       t.ai.target = sim.player;
+      t.ai.speedMul = BENNY_LANES;
+      t.ai.cornering = BENNY_CORNERING;
       sim.events.emit('message', { text: "Benny spotted you! Don't let him escape.", duration: 3 });
     }
+    const own = t.spec.maxSpeed * BENNY_TOP;
+    const flight = m.watch(() => {
+      if (t.ai?.policy === 'flee') t.ai.maxSpeed = Math.min(own, (sim.player.vehicle?.spec.maxSpeed ?? t.spec.maxSpeed) * BENNY_TOP);
+      const p = bennyPos();
+      const d = sim.distToPlayer(p.x, p.z);
+      m.counter = bennyDown() ? null : `BENNY ${Math.round(d / 10) * 10} m${d > BENNY_AWAY - 80 ? ' - GETTING AWAY' : ''}`;
+    });
     yield m.until(bennyDown);
+    m.unwatch(flight);
+    m.counter = null;
     m.complete();
     m.clearFail(escape);
     m.unmark(mk);
     yield* m.say(DEX_NAME, 'Benny will be very quiet from now on. Come see me, there is more.');
   },
 };
+
+/**
+ * Heatwave's vans. Each burnt van is a checkpoint (1 and 2: so many burnt, 3: all of them, lose the cops), and a retry
+ * from one spawns only the vans still standing, with their crews. The vans burn in any order: which ones the attempt
+ * that reached its checkpoint burnt, in order, is kept here per sim (a retry is never saved, nor is this).
+ */
+const HEATWAVE_VANS = 3;
+const vansBurnt = new WeakMap<Sim, number[]>();
+/** The attempt before this one, whose crews and vans still standing a retry takes off the streets. */
+const lastHeatwave = new WeakMap<Sim, MissionCtx>();
+
+/**
+ * Rounds of SMG ammunition Dex hands out, and what the player is topped up to at each checkpoint (a retry from it
+ * hands out the same). A van takes 1,400 HP, 67 hits at 21 (the player's SMG round on a vehicle) and each guard
+ * 7 body hits: a van and its crew are 81 hits. A player who misses a third of his shots spends 122 rounds on that,
+ * so the 240 were enough for the first van and its crew, short by the second and gone long before the third (all
+ * three take 365); the top-up at each van gives the next one as much again whatever he spent, and no van is ever
+ * out of reach of what he carries.
+ */
+const SMG_ROUNDS = 240;
+/** A retry from a van checkpoint starts this far (m, by road) short of the next van, beside a car. */
+const VAN_RETRY_BACK = 110;
+
+/** Two guards with SMGs by a van, one by either side. */
+function vanCrew(m: MissionCtx, v: Vehicle): Character[] {
+  const sim = m.sim;
+  const fx = Math.sin(v.heading);
+  const fz = Math.cos(v.heading);
+  const sx = Math.cos(v.heading);
+  const sz = -Math.sin(v.heading);
+  const crew: Character[] = [];
+  for (const side of [1, -1]) {
+    const x = v.pos.x + sx * side * (v.halfW + 1.4) + fx * side * 1.5;
+    const z = v.pos.z + sz * side * (v.halfW + 1.4) + fz * side * 1.5;
+    const g = sim.world.findFreeSpot(x, z, 0.5, 5);
+    if (g) crew.push(m.spawnCharacter('gang', g.x, g.z, 'guard', 'smg'));
+  }
+  return crew;
+}
+
+/**
+ * Where a retry from a van checkpoint starts: on the road VAN_RETRY_BACK m short of van `to` on the way from
+ * `from` (the van burnt last, or Dex's tower), the car on the kerb lane heading for the van and the player on the
+ * sidewalk beside it.
+ */
+function vanRetrySpot(sim: Sim, from: { x: number; z: number }, to: { x: number; z: number }): { car: { x: number; z: number; heading: number }; foot: { x: number; z: number; heading: number } } {
+  const roads = sim.roads;
+  const kerbOf = (a: number, b: number) => roads.lanesBetween(a, b).reduce<Lane | null>((k, l) => (!k || l.index > k.index ? l : k), null);
+  const a = roads.nearestNode(from.x, from.z).id;
+  const near = roads.nearestLane(to.x, to.z);
+  // The van's street in the direction that reaches it without passing it first.
+  const ways = [near.lane, kerbOf(near.lane.to, near.lane.from)].filter((l): l is Lane => !!l);
+  let lane = near.lane;
+  let route: number[] = [a, lane.from];
+  for (const w of ways) {
+    const r = roads.findRoute(a, w.from) ?? [a, w.from];
+    lane = w;
+    route = r;
+    if (r.length < 2 || r[r.length - 2] !== w.to) break;
+  }
+  const at = Math.max(0, Math.min(lane.length, (to.x - lane.sx) * lane.dx + (to.z - lane.sz) * lane.dz));
+  let s = at - VAN_RETRY_BACK;
+  let left = VAN_RETRY_BACK - at;
+  for (let i = route.length - 1; i > 0 && left > 0; i--) {
+    const kerb = kerbOf(route[i - 1]!, route[i]!);
+    if (!kerb) break;
+    lane = kerb;
+    s = kerb.length - left;
+    left -= kerb.length;
+  }
+  s = Math.min(Math.max(s, 8), lane.length - 8);
+  const car = { x: lane.sx + lane.dx * s, z: lane.sz + lane.dz * s, heading: lane.heading };
+  // The kerb side: of the two sides, the one farther from any lane.
+  const sides = [1, -1].map((k) => ({ x: car.x + lane.dz * 4 * k, z: car.z - lane.dx * 4 * k }));
+  const off = (q: { x: number; z: number }) => roads.nearestLane(q.x, q.z).dist;
+  const side = off(sides[0]!) >= off(sides[1]!) ? sides[0]! : sides[1]!;
+  const foot = sim.world.findFreeSpot(side.x, side.z, 0.5, 6) ?? side;
+  return { car, foot: { x: foot.x, z: foot.z, heading: lane.heading } };
+}
+
+/** A retry takes the failed attempt's crews and the vans still standing off the streets: the fresh ones take over. */
+function clearHeatwaveLeftovers(m: MissionCtx): void {
+  const sim = m.sim;
+  const prev = lastHeatwave.get(sim);
+  lastHeatwave.set(sim, m);
+  if (!prev || prev === m || !m.retrying) return;
+  for (const v of prev.vehicles) {
+    if (!v.removed && !v.destroyed && !v.occupants().some((c) => c.isPlayer)) sim.removeVehicle(v);
+  }
+  for (const c of prev.characters) {
+    if (!c.removed && !c.isPlayer && !c.vehicle) sim.removeCharacter(c);
+  }
+}
 
 const heatwave: MissionDef = {
   id: 'heatwave',
@@ -162,54 +294,76 @@ const heatwave: MissionDef = {
   *run(m) {
     const sim = m.sim;
     const spots = missionSpots(sim.world);
+    clearHeatwaveLeftovers(m);
     if (m.resume < 1) {
+      vansBurnt.delete(sim);
       yield* m.intro([
         [DEX_NAME, 'The Tiburones keep three vans full of my merchandise. They stole it. I want it gone.'],
         [DEX_NAME, 'Burn every van. A gift for the job.'],
       ]);
-      m.givePlayer('smg', 240);
-      const vans = spots.vans.map((s) => m.spawnVehicle('van', s.x, s.z, s.heading, TIBURONES));
-      // Two guards with SMGs at each van, one by either side.
-      const crews = new Map<Vehicle, Character[]>();
-      for (const v of vans) {
-        const fx = Math.sin(v.heading);
-        const fz = Math.cos(v.heading);
-        const sx = Math.cos(v.heading);
-        const sz = -Math.sin(v.heading);
-        const crew: Character[] = [];
-        for (const side of [1, -1]) {
-          const x = v.pos.x + sx * side * (v.halfW + 1.4) + fx * side * 1.5;
-          const z = v.pos.z + sz * side * (v.halfW + 1.4) + fz * side * 1.5;
-          const g = sim.world.findFreeSpot(x, z, 0.5, 5);
-          if (g) crew.push(m.spawnCharacter('gang', g.x, g.z, 'guard', 'smg'));
-        }
-        crews.set(v, crew);
+    }
+    m.givePlayer('smg', SMG_ROUNDS);
+    if (m.resume < HEATWAVE_VANS) {
+      // The vans burnt before this attempt's checkpoint, in order (a start straight from a checkpoint: the first ones).
+      const kept = vansBurnt.get(sim);
+      const burnt = kept && kept.length === m.resume ? [...kept] : spots.vans.map((_, i) => i).slice(0, m.resume);
+      const standing = spots.vans.map((_, i) => i).filter((i) => !burnt.includes(i));
+      if (m.resume >= 1) {
+        // Back on the road short of the next van with a car, as the police found him after the last one.
+        const last = burnt[burnt.length - 1]!;
+        const from = spots.vans[last]!;
+        const next = standing.reduce((a, b) => (Math.hypot(spots.vans[b]!.x - from.x, spots.vans[b]!.z - from.z) < Math.hypot(spots.vans[a]!.x - from.x, spots.vans[a]!.z - from.z) ? b : a));
+        const at = vanRetrySpot(sim, from, spots.vans[next]!);
+        m.spawnVehicle('sedan', at.car.x, at.car.z, at.car.heading);
+        const p = sim.player;
+        p.pos.x = at.foot.x;
+        p.pos.z = at.foot.z;
+        p.pos.y = sim.world.groundHeight(at.foot.x, at.foot.z);
+        p.heading = at.foot.heading;
+        if (sim.wanted.level < 2) sim.wanted.setLevel(2);
       }
+      const vans = standing.map((i) => {
+        const s = spots.vans[i]!;
+        return m.spawnVehicle('van', s.x, s.z, s.heading, TIBURONES);
+      });
+      const crews = new Map<Vehicle, Character[]>();
+      for (const v of vans) crews.set(v, vanCrew(m, v));
       const marks = vans.map((v) => m.mark(v, 'Van'));
       const gone = (v: Vehicle) => v.destroyed || v.removed || v.inWater;
-      m.objective('Destroy the vans (0/3)');
-      let last = 0;
+      const order = [...burnt];
+      let last = order.length;
+      m.objective(`Destroy the vans (${last}/${HEATWAVE_VANS})`);
+      const runFor = (d: number) => {
+        // The last crew makes a run for it.
+        const runner = d === HEATWAVE_VANS - 1 ? vans.find((v) => !gone(v)) : undefined;
+        if (runner && runner.drivable && !runner.driver) {
+          makeRun(m, runner, crews.get(runner) ?? []);
+          sim.events.emit('message', { text: 'The last van is making a run for it!', duration: 3 });
+        }
+      };
+      // From the second van's checkpoint the last one is off at once, as it was when the second one burnt.
+      runFor(last);
       yield m.until(() => {
-        const d = vans.filter(gone).length;
+        vans.forEach((v, i) => {
+          if (gone(v) && !order.includes(standing[i]!)) {
+            order.push(standing[i]!);
+            m.unmark(marks[i]!);
+          }
+        });
+        const d = order.length;
         if (d !== last) {
           last = d;
-          vans.forEach((v, i) => {
-            if (gone(v)) m.unmark(marks[i]!);
-          });
-          m.objective(`Destroy the vans (${d}/3)`);
-          if (d === 1 && sim.wanted.level < 2) sim.wanted.setLevel(2);
-          // The last crew makes a run for it.
-          const runner = d === 2 ? vans.find((v) => !gone(v)) : undefined;
-          if (runner && runner.drivable && !runner.driver) {
-            makeRun(m, runner, crews.get(runner) ?? []);
-            sim.events.emit('message', { text: 'The last van is making a run for it!', duration: 3 });
-          }
+          m.objective(`Destroy the vans (${d}/${HEATWAVE_VANS})`);
+          if (d >= 1 && sim.wanted.level < 2) sim.wanted.setLevel(2);
+          vansBurnt.set(sim, [...order]);
+          m.checkpoint(d);
+          const had = sim.player.inventory.total('smg');
+          if (d < HEATWAVE_VANS) m.givePlayer('smg', SMG_ROUNDS);
+          if (sim.player.inventory.total('smg') > had) sim.events.emit('message', { text: `Checkpoint reached. SMG topped up to ${SMG_ROUNDS} rounds.`, duration: 3 });
+          runFor(d);
         }
-        return d >= 3;
+        return d >= HEATWAVE_VANS;
       });
-      m.checkpoint(1);
-    } else {
-      m.givePlayer('smg', 240);
     }
     if (sim.wanted.level < 2) sim.wanted.setLevel(2);
     m.objective('Lose the cops');
