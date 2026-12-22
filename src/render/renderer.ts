@@ -180,6 +180,8 @@ export function seaCrossing(world: StaticWorld, fx: number, fy: number, fz: numb
  * hid the car. Patches UnrealBloomPass's high-pass shader, and throws if three's shader no longer has the line.
  */
 export const BLOOM_CEIL = 6;
+/** By day the threshold stands as much higher as the sun is stronger than any lamp, or its glint on a boot lid hid the car. */
+export const DAY_BLOOM_THRESHOLD = 5.6;
 /**
  * What passes the threshold is only the light above it, eased in over BLOOM_KNEE either side (a quadratic knee), so a
  * surface just over BLOOM_THRESHOLD glows a little and a lamp's lens a lot. three's high pass sends the whole colour of
@@ -1403,7 +1405,10 @@ export class GameRenderer {
       this.air.prepare();
     }
     // The halo keeps its strength on the screen, however far the eye has opened.
-    if (this.bloom) this.bloom.strength = BLOOM_STRENGTH / Math.max(1, this.renderer.toneMappingExposure);
+    if (this.bloom) {
+      this.bloom.strength = BLOOM_STRENGTH / Math.max(1, this.renderer.toneMappingExposure);
+      if (this.canyon) this.bloom.threshold = DAY_BLOOM_THRESHOLD + (BLOOM_THRESHOLD - DAY_BLOOM_THRESHOLD) * this.env.frame.lamps.x;
+    }
     // The batches draw the vehicles' part meshes: no pass need walk them or update their matrices.
     freezeVehicleParts(true);
     for (const view of this.vehicleViews.values()) view.hideParts(true);

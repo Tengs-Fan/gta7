@@ -691,9 +691,9 @@ export function eyeGain(open: number): number {
 /** Overcast: what the closed deck gives open ground, a little more than the clear sky does. */
 const DECK_LIGHT = 1.25;
 /** The night sky's light on open ground: the moon's and the city's glow off the air. */
-const NIGHT_SKY = 0.17;
+const NIGHT_SKY = 0.12;
 /** The moon's share of its old strength: it was the night's key light, and the lamps are now. */
-const CITY_MOON = 0.4;
+const CITY_MOON = 0.25;
 /** What the walls and streets send back of the sky's light they catch. */
 const SKY_BOUNCE = 0.2;
 
