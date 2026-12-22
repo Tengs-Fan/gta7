@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { axisOf, type Dir } from '../world/roads';
+import type { CityLayout } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
+import { shopSources, type NightSource } from './canyonLight';
 import { lensAt, signalLayout } from './furniture';
 import type { LightSprites } from './lightSprites';
 import { STREAK_RANGE } from './lightSprites';
@@ -14,6 +16,20 @@ export const SIGNAL_STREAK: Readonly<Record<'red' | 'yellow' | 'green', readonly
   green: [0.05, 0.95, 0.38],
 };
 const LENS = { red: 0, yellow: 1, green: 2 } as const;
+
+/** The shop windows' colour in the city's light volume, per window of 5 m (a mix of warm bulbs and white tubes). */
+const SHOP_LIGHT = [3.4, 2.75, 1.95] as const;
+
+/** Every street lamp and lit shop front as the light volume takes them (canyonLight.ts): what the lamps' own spots do not light near the camera. */
+export function nightSources(layout: CityLayout): NightSource[] {
+  const c = new THREE.Color(LAMP_LIGHT.color);
+  const k = 16;
+  const lamps = layout.props.flatMap((p) => p.kind !== 'lamp' ? [] : [{
+    x: p.x + Math.sin(p.rot) * LAMP_HEAD.reach * p.scale, y: p.y + LAMP_HEAD.y * p.scale, z: p.z + Math.cos(p.rot) * LAMP_HEAD.reach * p.scale,
+    dx: 0, dy: -1, dz: 0, r: c.r * k, g: c.g * k, b: c.b * k,
+  }]);
+  return [...lamps, ...shopSources(layout, SHOP_LIGHT)];
+}
 
 /** A small, stable pool of real lamp light: cars and facades pick up warm light as they pass. */
 export class StreetLighting {

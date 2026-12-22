@@ -1,0 +1,564 @@
+// The light of a street between buildings. The city stands still, so how much sky each place sees, and how much sunlight
+// the walls and streets round it send back, is worked out by the GPU into one coarse 3D texture over the city (4 m cells,
+// 16 heights from the pavement to 150 m) and read by every lit material through three's lighting chunks (interiorLight.ts
+// installs the patch): the baked sky's light is cut to the share of sky a surface sees, its reflections to what they would
+// meet, and the sun's first bounce off masonry, asphalt and lawns comes back in, warm, on the side it comes from.
+//
+// Slabs, stacked along the texture's depth (LEVELS layers each):
+//   A  sky visibility, first-order spherical harmonics: mean of V over the sphere, then the mean of V times the direction.
+//   B  the sun's bounce per unit of sunlight: the mean over the sphere of albedo x cosine x lit (RGB).
+//   C  the same, luminance times the direction (its three components).
+//   N  the street lamps' and shop fronts' light (RGB mean), M its luminance times the direction: baked once.
+// and one layer more, S: the height below which the city's buildings keep the sun off (for shade past the shadow map).
+// A, N and M never change; S, B and C follow the sun, a few layers a frame.
+
+import * as THREE from 'three';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import type { CityLayout, FacadeStyle, GroundKind, Rect, Side } from '../world/layout';
+
+/** The box over the city: a square of CANYON_SIZE m from CANYON_MIN, cells of 4 m, heights to CANYON_TOP. */
+export const CANYON_MIN = -512;
+export const CANYON_SIZE = 1024;
+export const CANYON_CELLS = 256;
+export const CANYON_LEVELS = 16;
+export const CANYON_TOP = 150;
+const SLABS = 5;
+const DEPTH = SLABS * CANYON_LEVELS + 1;
+/** The height map: 1 m texels, height in red and albedo in the rest. */
+const MAP = 1024;
+
+/** The height (m) of a level's middle: close together at the pavement, wide apart by the roofs. */
+export function levelHeight(i: number): number {
+  return CANYON_TOP * ((i + 0.5) / CANYON_LEVELS) ** 2;
+}
+
+/** What each style's walls send back of the light that falls on them (linear). */
+const WALL_ALBEDO: Readonly<Record<FacadeStyle, readonly [number, number, number]>> = {
+  glassBlue: [0.13, 0.16, 0.19],
+  glassTeal: [0.12, 0.17, 0.17],
+  office: [0.4, 0.36, 0.3],
+  brick: [0.27, 0.15, 0.11],
+  stucco: [0.5, 0.45, 0.37],
+  house: [0.5, 0.46, 0.4],
+  warehouse: [0.32, 0.3, 0.28],
+  hotel: [0.5, 0.45, 0.38],
+};
+const GROUND_ALBEDO: Readonly<Record<GroundKind, readonly [number, number, number]>> = {
+  grass: [0.09, 0.13, 0.045],
+  plaza: [0.33, 0.31, 0.28],
+  parking: [0.12, 0.12, 0.12],
+  dirt: [0.22, 0.17, 0.12],
+  yard: [0.2, 0.19, 0.16],
+};
+const ASPHALT: readonly [number, number, number] = [0.1, 0.1, 0.1];
+const PAVEMENT: readonly [number, number, number] = [0.3, 0.285, 0.26];
+
+/** The city as heights and albedos on a 1 m grid (row 0 at minZ). */
+export function cityHeights(layout: Pick<CityLayout, 'buildings' | 'blocks' | 'ground' | 'garages'>): Float32Array {
+  const d = new Float32Array(MAP * MAP * 4);
+  for (let i = 0; i < MAP * MAP; i++) d.set(ASPHALT, i * 4 + 1);
+  const s = MAP / CANYON_SIZE;
+  const fill = (r: Rect, h: number | null, c: readonly [number, number, number]): void => {
+    const i0 = Math.max(0, Math.round((r.minX - CANYON_MIN) * s));
+    const i1 = Math.min(MAP, Math.round((r.maxX - CANYON_MIN) * s));
+    const j0 = Math.max(0, Math.round((r.minZ - CANYON_MIN) * s));
+    const j1 = Math.min(MAP, Math.round((r.maxZ - CANYON_MIN) * s));
+    for (let j = j0; j < j1; j++) {
+      for (let i = i0; i < i1; i++) {
+        const o = (j * MAP + i) * 4;
+        if (h !== null) {
+          if (h <= d[o]!) continue;
+          d[o] = h;
+        }
+        d.set(c, o + 1);
+      }
+    }
+  };
+  // The kerb runs some 3 m outside the lots.
+  for (const b of layout.blocks) fill({ minX: b.lot.minX - 3, maxX: b.lot.maxX + 3, minZ: b.lot.minZ - 3, maxZ: b.lot.maxZ + 3 }, null, PAVEMENT);
+  for (const g of layout.ground) fill(g.rect, null, GROUND_ALBEDO[g.kind]);
+  for (const g of layout.garages) fill(g.rect, g.height, WALL_ALBEDO.warehouse);
+  for (const b of layout.buildings) for (const t of b.tiers.length ? b.tiers : [{ ...b.rect, y0: 0, y1: b.height }]) fill(t, t.y1, WALL_ALBEDO[b.style]);
+  return d;
+}
+
+/** A light of the night street for the N and M slabs: where, which way it shines (0,0,0: all round) and its colour. */
+export interface NightSource {
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dy: number;
+  dz: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+/** The shop fronts' windows as sources: one every 5 m along each lit side, 1.7 m up and shining out over the pavement. */
+export function shopSources(layout: Pick<CityLayout, 'buildings'>, colour: readonly [number, number, number]): NightSource[] {
+  const out: NightSource[] = [];
+  for (const b of layout.buildings) {
+    if (b.ground !== 'shops' && b.ground !== 'lobby') continue;
+    const r = b.tiers[0] ?? { ...b.rect, y0: 0, y1: b.height };
+    for (const side of b.groundSides) {
+      const n = OUT[side];
+      const len = n[0] !== 0 ? r.maxZ - r.minZ : r.maxX - r.minX;
+      const k = Math.max(1, Math.round(len / 5));
+      for (let i = 0; i < k; i++) {
+        const t = (i + 0.5) / k;
+        const x = n[0] > 0 ? r.maxX + 0.4 : n[0] < 0 ? r.minX - 0.4 : r.minX + (r.maxX - r.minX) * t;
+        const z = n[1] > 0 ? r.maxZ + 0.4 : n[1] < 0 ? r.minZ - 0.4 : r.minZ + (r.maxZ - r.minZ) * t;
+        // Neighbours differ a little, as shops do.
+        const v = 0.55 + 0.9 * ((Math.sin(b.id * 12.9 + i * 4.1) * 43758.5) % 1 + 1) % 1;
+        out.push({ x, y: 1.7, z, dx: n[0], dy: 0, dz: n[1], r: colour[0] * v, g: colour[1] * v, b: colour[2] * v });
+      }
+    }
+  }
+  return out;
+}
+const OUT: Readonly<Record<Side, readonly [number, number]>> = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
+
+/** How far (m) a night source reaches in the volume. */
+const NIGHT_REACH = 26;
+
+/**
+ * The night's sources into a volume: each cell's mean radiance times pi (RGB) and its luminance times the direction it comes
+ * from, so a surface's irradiance is mean + 2 dot(direction, normal), as for the sun's bounce. A source's light is its
+ * intensity over the square of the distance; the pavement under it, lit, sends a share back up (its image 0.3 m under it).
+ */
+export function nightVolume(heights: Float32Array, sources: readonly NightSource[]): { rgb: Float32Array; dir: Float32Array } {
+  const N = CANYON_CELLS;
+  const cell = CANYON_SIZE / N;
+  const rgb = new Float32Array(N * N * CANYON_LEVELS * 4);
+  const dir = new Float32Array(N * N * CANYON_LEVELS * 4);
+  const at = (x: number, z: number): number => {
+    const i = Math.floor(((x - CANYON_MIN) * MAP) / CANYON_SIZE);
+    const j = Math.floor(((z - CANYON_MIN) * MAP) / CANYON_SIZE);
+    return i < 0 || j < 0 || i >= MAP || j >= MAP ? 0 : heights[(j * MAP + i) * 4]!;
+  };
+  const blocked = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean => {
+    const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 2);
+    for (let k = 1; k < n; k++) {
+      const t = k / n;
+      if (at(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t) > y0 + (y1 - y0) * t + 0.5) return true;
+    }
+    return false;
+  };
+  const top = Math.min(CANYON_LEVELS, Math.ceil(Math.sqrt(NIGHT_REACH / CANYON_TOP) * CANYON_LEVELS) + 1);
+  for (const s of sources) {
+    const i0 = Math.max(0, Math.floor((s.x - NIGHT_REACH - CANYON_MIN) / cell));
+    const i1 = Math.min(N - 1, Math.floor((s.x + NIGHT_REACH - CANYON_MIN) / cell));
+    const j0 = Math.max(0, Math.floor((s.z - NIGHT_REACH - CANYON_MIN) / cell));
+    const j1 = Math.min(N - 1, Math.floor((s.z + NIGHT_REACH - CANYON_MIN) / cell));
+    for (let j = j0; j <= j1; j++) {
+      const z = CANYON_MIN + (j + 0.5) * cell;
+      for (let i = i0; i <= i1; i++) {
+        const x = CANYON_MIN + (i + 0.5) * cell;
+        const flat = Math.hypot(x - s.x, z - s.z);
+        if (flat > NIGHT_REACH || at(x, z) > 2 || blocked(s.x, s.y, s.z, x, s.y, z)) continue;
+        const edge = 1 - THREE.MathUtils.smoothstep(flat, NIGHT_REACH * 0.6, NIGHT_REACH);
+        for (let l = 0; l < top; l++) {
+          const y = levelHeight(l);
+          const o = (l * N * N + j * N + i) * 4;
+          const add = (sy: number, gain: number, dx: number, dy: number, dz: number): void => {
+            const ex = s.x - x;
+            const ey = sy - y;
+            const ez = s.z - z;
+            // A cell is 4 m across: nearer than half of it the light is the cell's mean, not a point's peak.
+            const d2 = ex * ex + ey * ey + ez * ez;
+            const d = Math.sqrt(Math.max(d2, 0.01));
+            const lobe = dx === 0 && dy === 0 && dz === 0 ? 1 : Math.max(0, -(ex * dx + ey * dy + ez * dz) / d);
+            const e = (gain * lobe * edge) / Math.max(d2, 5);
+            if (e <= 0) return;
+            // A point source seen head on gives E: mean E/4 and direction 3/8 of it give E there and about 0 behind.
+            rgb[o] = rgb[o]! + s.r * e * 0.3;
+            rgb[o + 1] = rgb[o + 1]! + s.g * e * 0.3;
+            rgb[o + 2] = rgb[o + 2]! + s.b * e * 0.3;
+            const lum = (0.2126 * s.r + 0.7152 * s.g + 0.0722 * s.b) * e * 0.3;
+            dir[o] = dir[o]! + (lum * ex) / d;
+            dir[o + 1] = dir[o + 1]! + (lum * ey) / d;
+            dir[o + 2] = dir[o + 2]! + (lum * ez) / d;
+          };
+          add(s.y, 1, s.dx, s.dy, s.dz);
+          add(-0.3, 0.12, 0, 0, 0);
+        }
+      }
+    }
+  }
+  return { rgb, dir };
+}
+
+const f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
+
+const BAKE_PARS = /* glsl */ `
+precision highp float;
+precision highp sampler3D;
+varying vec2 vUv;
+uniform sampler2D uMap;
+uniform sampler2D uShade;
+uniform vec3 uSun;
+uniform float uLevel;
+const float MIN = ${f(CANYON_MIN)};
+const float SIZE = ${f(CANYON_SIZE)};
+vec4 cityAt( vec2 p ) { return textureLod( uMap, ( p - MIN ) / SIZE, 0.0 ); }
+`;
+
+/** S on the map's own grid: the greatest height, over the ray towards the sun, that a building's top still shades. */
+const SHADE_FS = /* glsl */ `${BAKE_PARS}
+void main() {
+  vec2 p = MIN + vUv * SIZE;
+  vec2 h = uSun.xz;
+  float l = max( length( h ), 1e-4 );
+  h /= l;
+  float slope = max( uSun.y / l, 0.02 );
+  float s = 0.0;
+  float t = 0.7;
+  for ( int i = 0; i < 90; i ++ ) {
+    s = max( s, cityAt( p + h * t ).r - t * slope );
+    t += 1.0 + t * 0.012;
+    if ( t * slope > 158.0 || t > 420.0 ) break;
+  }
+  gl_FragColor = vec4( s, 0.0, 0.0, 1.0 );
+}`;
+
+/** One layer of a slab: uSlab 0 A, 1 B, 2 C, 5 S (at the volume's cells). */
+const PROBE_FS = /* glsl */ `${BAKE_PARS}
+uniform int uSlab;
+const int AZ = 14;
+const int STEPS = 22;
+const vec3 LUM = vec3( 0.2126, 0.7152, 0.0722 );
+void main() {
+  vec2 p = MIN + vUv * SIZE;
+  if ( uSlab == 5 ) {
+    // Buildings only from their own shade side: the mean of the cell.
+    float s = 0.0;
+    for ( int i = 0; i < 4; i ++ ) s += textureLod( uShade, vUv + ( vec2( float( i & 1 ), float( i >> 1 ) ) - 0.5 ) * 2.0 / SIZE, 0.0 ).r;
+    gl_FragColor = vec4( s * 0.25, 0.0, 0.0, 1.0 );
+    return;
+  }
+  float w = ( uLevel + 0.5 ) / ${f(CANYON_LEVELS)};
+  float y = ${f(CANYON_TOP)} * w * w;
+  // A cell inside a building takes the light of the open place nearest to it, so walls do not read the dark behind them.
+  if ( cityAt( p ).r > y ) {
+    bool found = false;
+    for ( int r = 1; r <= 5 && ! found; r ++ ) {
+      for ( int a = 0; a < 8; a ++ ) {
+        float t = float( a ) * 0.785398;
+        vec2 q = p + vec2( cos( t ), sin( t ) ) * float( r ) * 1.6;
+        if ( cityAt( q ).r <= y ) { p = q; found = true; break; }
+      }
+    }
+    if ( ! found ) y = cityAt( p ).r + 0.5;
+  }
+  vec3 flux = vec3( 0.0 );
+  vec3 way = vec3( 0.0 );
+  float sky = 0.0;
+  vec3 skyWay = vec3( 0.0 );
+  for ( int a = 0; a < AZ; a ++ ) {
+    float t = ( float( a ) + 0.5 ) * ${f(2 * Math.PI)} / float( AZ );
+    vec2 dir = vec2( cos( t ), sin( t ) );
+    float low = -1.5707963;
+    float d = 0.8;
+    float before = 0.0;
+    vec2 q0 = p;
+    for ( int k = 0; k < STEPS; k ++ ) {
+      vec2 q = p + dir * d;
+      vec4 c = cityAt( q );
+      float top = atan( c.r - y, d );
+      if ( top > low ) {
+        if ( uSlab > 0 ) {
+          float cosine;
+          float lit;
+          if ( c.r - before > 1.5 && c.r > 1.5 ) {
+            // A wall: which face, from which of the two axes the step crossed it on.
+            vec2 n = cityAt( vec2( q.x, q0.y ) ).r > before + 1.5 ? vec2( - sign( dir.x ), 0.0 ) : vec2( 0.0, - sign( dir.y ) );
+            cosine = max( dot( n, uSun.xz ), 0.0 );
+            float foot = max( y + d * tan( max( low, -1.5 ) ), 0.0 );
+            float s = textureLod( uShade, ( q0 - MIN ) / SIZE, 0.0 ).r;
+            lit = clamp( ( c.r - max( s, foot ) ) / max( c.r - foot, 0.1 ), 0.0, 1.0 );
+          } else {
+            cosine = max( uSun.y, 0.0 );
+            lit = step( textureLod( uShade, ( q - MIN ) / SIZE, 0.0 ).r, c.r + 0.3 );
+          }
+          vec3 rho = c.gba * cosine * lit;
+          float s0 = sin( low );
+          float s1 = sin( top );
+          flux += rho * ( s1 - s0 );
+          float flat_ = 0.5 * ( top + s1 * cos( top ) - low - s0 * cos( low ) );
+          way += dot( rho, LUM ) * vec3( dir.x * flat_, 0.5 * ( s1 * s1 - s0 * s0 ), dir.y * flat_ );
+        }
+        low = top;
+      }
+      before = c.r;
+      q0 = q;
+      d *= 1.265;
+    }
+    float h = max( low, 0.0 );
+    float s = sin( h );
+    sky += 1.0 - s;
+    float f0 = 0.5 * ( 1.5707963 - h - s * cos( h ) );
+    skyWay += vec3( dir.x * f0, 0.5 * ( 1.0 - s * s ), dir.y * f0 );
+  }
+  float norm = 0.5 / float( AZ );
+  if ( uSlab == 0 ) gl_FragColor = vec4( sky, skyWay ) * norm;
+  else if ( uSlab == 1 ) gl_FragColor = vec4( flux * norm, 1.0 );
+  else gl_FragColor = vec4( way * norm, 1.0 );
+}`;
+
+const COPY_FS = /* glsl */ `
+precision highp float;
+precision highp sampler3D;
+varying vec2 vUv;
+uniform sampler3D uFrom;
+uniform float uLevel;
+void main() { gl_FragColor = textureLod( uFrom, vec3( vUv, ( uLevel + 0.5 ) / ${f(CANYON_LEVELS)} ), 0.0 ); }`;
+
+const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 1.0, 1.0 ); }';
+
+/** The sun's direction moving this far (radians) re-bakes S, B and C. */
+const SUN_STEP = 0.022;
+/** Layers baked a frame while the sun's slabs are being brought up to date. */
+const LAYERS_A_FRAME = 1;
+
+export class CanyonLight {
+  readonly target: THREE.WebGL3DRenderTarget;
+  private readonly heights: Float32Array;
+  private readonly map: THREE.DataTexture;
+  private readonly shade: THREE.WebGLRenderTarget;
+  private readonly shadeMat: THREE.ShaderMaterial;
+  private readonly probeMat: THREE.ShaderMaterial;
+  private readonly quad: FullScreenQuad;
+  private readonly bakedSun = new THREE.Vector3(NaN, NaN, NaN);
+  /** The next step of a running bake: 0 the shade map, then the layer of S, then B's and C's; -1 when none runs. */
+  private step = -1;
+  private fixed = false;
+  /** Whole bakes of the sun's slabs so far. */
+  bakes = 0;
+
+  constructor(private readonly renderer: THREE.WebGLRenderer, layout: CityLayout, private readonly sources: readonly NightSource[]) {
+    this.heights = cityHeights(layout);
+    const half = new Uint16Array(this.heights.length);
+    for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(this.heights[i]!);
+    this.map = new THREE.DataTexture(half, MAP, MAP, THREE.RGBAFormat, THREE.HalfFloatType);
+    this.map.needsUpdate = true;
+    const opts = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: false } as const;
+    this.shade = new THREE.WebGLRenderTarget(MAP, MAP, { ...opts, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.target = new THREE.WebGL3DRenderTarget(CANYON_CELLS, CANYON_CELLS, DEPTH, { ...opts, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    const tex = this.target.texture as THREE.Data3DTexture;
+    tex.name = 'canyon-light';
+    // Every lit material's uniforms are cloned from the ShaderLib's: they must all keep this one texture.
+    tex.isRenderTargetTexture = false;
+    (tex as unknown as { clone: () => THREE.Texture }).clone = () => tex;
+    const mat = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial =>
+      new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false });
+    const sun = { value: new THREE.Vector3(0, 1, 0) };
+    this.shadeMat = mat(SHADE_FS, { uMap: { value: this.map }, uSun: sun });
+    this.probeMat = mat(PROBE_FS, { uMap: { value: this.map }, uShade: { value: this.shade.texture }, uSun: sun, uLevel: { value: 0 }, uSlab: { value: 0 } });
+    this.quad = new FullScreenQuad(this.probeMat);
+  }
+
+  /** S on the 1 m map: the height the buildings' shade reaches to. */
+  get shadeMap(): THREE.Texture {
+    return this.shade.texture;
+  }
+
+  get texture(): THREE.Texture {
+    return this.target.texture;
+  }
+
+  /** The sky's slab and the night's, which never change. */
+  private bakeFixed(): void {
+    this.probeMat.uniforms.uSlab!.value = 0;
+    for (let l = 0; l < CANYON_LEVELS; l++) this.layer(this.probeMat, l, l);
+    const night = nightVolume(this.heights, this.sources);
+    const copy = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: COPY_FS, uniforms: { uFrom: { value: null }, uLevel: { value: 0 } }, depthTest: false, depthWrite: false, toneMapped: false });
+    [night.rgb, night.dir].forEach((data, k) => {
+      const half = new Uint16Array(data.length);
+      for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(data[i]!);
+      const t = new THREE.Data3DTexture(half, CANYON_CELLS, CANYON_CELLS, CANYON_LEVELS);
+      t.format = THREE.RGBAFormat;
+      t.type = THREE.HalfFloatType;
+      t.needsUpdate = true;
+      copy.uniforms.uFrom!.value = t;
+      for (let l = 0; l < CANYON_LEVELS; l++) this.layer(copy, l, (3 + k) * CANYON_LEVELS + l);
+      t.dispose();
+    });
+    copy.dispose();
+    this.fixed = true;
+  }
+
+  private layer(mat: THREE.ShaderMaterial, level: number, layer: number): void {
+    mat.uniforms.uLevel!.value = level;
+    this.renderer.setRenderTarget(this.target, layer);
+    this.quad.material = mat;
+    this.quad.render(this.renderer);
+  }
+
+  private runStep(): void {
+    if (this.step === 0) {
+      this.renderer.setRenderTarget(this.shade);
+      this.quad.material = this.shadeMat;
+      this.quad.render(this.renderer);
+    } else if (this.step === 1) {
+      this.probeMat.uniforms.uSlab!.value = 5;
+      this.layer(this.probeMat, 0, DEPTH - 1);
+    } else {
+      const k = this.step - 2;
+      const l = k >> 1;
+      this.probeMat.uniforms.uSlab!.value = 1 + (k & 1);
+      this.layer(this.probeMat, l, (1 + (k & 1)) * CANYON_LEVELS + l);
+    }
+    this.step++;
+    if (this.step >= 2 + 2 * CANYON_LEVELS) {
+      this.step = -1;
+      this.bakes++;
+    }
+  }
+
+  /** Follows the sun: a jump is baked at once, its slow turn a layer a frame. Outside a frame's own draw. */
+  update(sun: THREE.Vector3): void {
+    const turned = this.bakedSun.angleTo(sun);
+    const jump = !(turned < SUN_STEP * 4);
+    if (this.fixed && !jump && this.step < 0 && turned < SUN_STEP) return;
+    const r = this.renderer;
+    const target = r.getRenderTarget();
+    const auto = r.autoClear;
+    r.autoClear = false;
+    try {
+      if (!this.fixed) this.bakeFixed();
+      if (jump || (this.step < 0 && turned >= SUN_STEP)) {
+        this.bakedSun.copy(sun);
+        (this.probeMat.uniforms.uSun!.value as THREE.Vector3).copy(sun);
+        this.step = 0;
+      }
+      if (jump) while (this.step >= 0) this.runStep();
+      else for (let i = 0; i < LAYERS_A_FRAME && this.step >= 0; i++) this.runStep();
+    } finally {
+      r.autoClear = auto;
+      r.setRenderTarget(target);
+    }
+  }
+
+  /** After a context restore, or a change of what is baked: everything again at the next update. */
+  invalidate(): void {
+    this.fixed = false;
+    this.bakedSun.set(NaN, NaN, NaN);
+  }
+
+  dispose(): void {
+    this.target.dispose();
+    this.shade.dispose();
+    this.map.dispose();
+    this.shadeMat.dispose();
+    this.probeMat.dispose();
+    this.quad.dispose();
+  }
+}
+
+/**
+ * The frame's light for the patched chunks, carried to every lit program in three's light-probe uniform (nine vec3s it
+ * refreshes with the other lights): no program of ours reads it as a probe.
+ */
+export class CanyonFrame {
+  readonly probe = new THREE.LightProbe();
+  /** The hemisphere fill's sky colour x intensity (moonlight, lightning). */
+  readonly fill = this.probe.sh.coefficients[0]!;
+  /** The sun's irradiance on a surface facing it. */
+  readonly sun = this.probe.sh.coefficients[1]!;
+  /** The lamps' strength (their slabs hold unit sources of their own colour). */
+  readonly lamps = this.probe.sh.coefficients[2]!;
+  /** x: 1 while the volume lights the city (0: none, the light is three's own); y: from how far (m) the buildings' baked shade stands in for the shadow map (-1: the cascade does it); z: how much of the light the sky sends the walls and streets comes back off them. */
+  readonly mode = this.probe.sh.coefficients[3]!;
+
+  /** x: the sine of the sun's elevation. */
+  readonly sunY = this.probe.sh.coefficients[4]!;
+  /** The sky's irradiance on open ground. */
+  readonly sky = this.probe.sh.coefficients[5]!;
+
+  constructor() {
+    this.probe.name = 'canyon-light';
+    this.probe.intensity = 1;
+    for (const c of this.probe.sh.coefficients) c.set(0, 0, 0);
+  }
+}
+
+/** The chunk functions: declared once, before three's own light functions. */
+export const CANYON_PARS = /* glsl */ `
+#if defined( USE_LIGHT_PROBES )
+uniform highp sampler3D gta7Canyon;
+#define GTA7_FILL lightProbe[ 0 ]
+#define GTA7_SUN lightProbe[ 1 ]
+#define GTA7_LAMPS lightProbe[ 2 ]
+#define GTA7_MODE lightProbe[ 3 ]
+#define GTA7_SUNY lightProbe[ 4 ].x
+#define GTA7_SKY lightProbe[ 5 ]
+vec4 gta7Slab( vec2 uv, float level, float slab ) {
+  return textureLod( gta7Canyon, vec3( uv, ( slab * ${f(CANYON_LEVELS)} + level ) / ${f(DEPTH)} ), 0.0 );
+}
+// 0 in the open country and on the sea, 1 over the city.
+float gta7InCity( vec2 uv ) {
+  vec2 e = min( uv, 1.0 - uv );
+  return smoothstep( 0.0, 0.03, min( e.x, e.y ) );
+}
+// The sun past the shadow map: 0 where a building stands in its way.
+float gta7CitySun( vec3 p, vec3 n ) {
+  vec3 q = p + n * 2.4;
+  vec2 uv = ( q.xz - ${f(CANYON_MIN)} ) / ${f(CANYON_SIZE)};
+  float s = textureLod( gta7Canyon, vec3( uv, ${f((DEPTH - 0.5) / DEPTH)} ), 0.0 ).r;
+  return mix( 1.0, smoothstep( -1.6, 1.6, q.y - s ), gta7InCity( uv ) );
+}
+struct Gta7Sky { float open; float seen; float along; vec3 back; vec3 around; };
+// At a point: how much of the baked sky's light a surface facing n gets (open), the share of sky a reflection along r
+// meets (along), the light coming back off the walls and streets on the surface (back) and the radiance a reflection meets
+// where it misses the sky (around).
+Gta7Sky gta7Sky( vec3 p, vec3 n, vec3 r ) {
+  Gta7Sky o;
+  vec3 q = p + n * 1.7;
+  vec2 uv = ( q.xz - ${f(CANYON_MIN)} ) / ${f(CANYON_SIZE)};
+  float level = clamp( sqrt( max( q.y, 0.0 ) / ${f(CANYON_TOP)} ) * ${f(CANYON_LEVELS)}, 0.5, ${f(CANYON_LEVELS - 0.5)} );
+  float k = gta7InCity( uv );
+  // The open plain: half the sphere is sky, the rest ground of a middling albedo in the sun.
+  vec4 a = mix( vec4( 0.5, 0.0, 0.25, 0.0 ), gta7Slab( uv, level, 0.0 ), k );
+  vec3 openB = vec3( 0.105, 0.1, 0.085 ) * max( GTA7_SUNY, 0.0 );
+  vec3 b = mix( openB, gta7Slab( uv, level, 1.0 ).rgb, k );
+  vec3 c = mix( vec3( 0.0, - 0.5 * 0.1 * max( GTA7_SUNY, 0.0 ), 0.0 ), gta7Slab( uv, level, 2.0 ).rgb, k );
+  float full = 0.5 + 0.5 * n.y;
+  o.seen = clamp( a.x + 2.0 * dot( a.yzw, n ), 0.0, 1.0 );
+  o.open = min( o.seen / max( full, 0.12 ), 1.0 );
+  float ahead = 0.5 + 0.5 * r.y;
+  o.along = clamp( ( a.x + 2.0 * dot( a.yzw, r ) ) / max( ahead, 0.12 ), 0.0, 1.0 );
+  float lb = max( dot( b, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-5 );
+  vec3 tint = b / lb;
+  // What the sky lights comes back too: everything a surface sees that is not sky.
+  vec3 dim = GTA7_SKY * GTA7_MODE.z;
+  o.back = GTA7_SUN * tint * max( lb + 2.0 * dot( c, n ), 0.0 ) + dim * ( 1.0 - o.seen );
+  o.around = ( GTA7_SUN * tint * max( lb + 2.0 * dot( c, r ), 0.0 ) + dim ) * RECIPROCAL_PI;
+  if ( GTA7_LAMPS.x > 0.0 ) {
+    vec3 l = gta7Slab( uv, level, 3.0 ).rgb * k;
+    vec3 m = gta7Slab( uv, level, 4.0 ).rgb * k;
+    float ll = max( dot( l, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-6 );
+    o.back += GTA7_LAMPS * l * max( 1.0 + 2.0 * dot( m, n ) / ll, 0.0 );
+    o.around += GTA7_LAMPS * l * max( 1.0 + 2.0 * dot( m, r ) / ll, 0.0 ) * RECIPROCAL_PI;
+  }
+  return o;
+}
+#endif
+`;
+
+/** In lights_fragment_end, before three hands the indirect light to the material. */
+export const CANYON_APPLY = /* glsl */ `
+#if defined( USE_LIGHT_PROBES ) && defined( RE_IndirectDiffuse )
+if ( GTA7_MODE.x > 0.5 ) {
+  vec3 gta7N = transformDirectionByInverseViewMatrix( geometryNormal, viewMatrix );
+  vec3 gta7R = transformDirectionByInverseViewMatrix( reflect( - geometryViewDir, geometryNormal ), viewMatrix );
+  Gta7Sky gta7S = gta7Sky( gta7P, gta7N, gta7R );
+  irradiance = irradiance * gta7S.open + gta7S.back;
+  iblIrradiance *= gta7S.open;
+  #if defined( RE_IndirectSpecular )
+    radiance = radiance * gta7S.along + gta7S.around * ( 1.0 - gta7S.along );
+    clearcoatRadiance = clearcoatRadiance * gta7S.along + gta7S.around * ( 1.0 - gta7S.along );
+  #endif
+}
+#endif
+`;

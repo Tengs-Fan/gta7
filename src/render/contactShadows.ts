@@ -9,7 +9,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 export const CONTACT_RANGE = 110;
 export const CONTACT_FADE = 35;
 /** The blend strength of the occlusion over the frame. */
-export const CONTACT_INTENSITY = 0.65;
+export const CONTACT_INTENSITY = 0.95;
 /**
  * While the camera moves faster than this (m/s, or turns faster than CONTACT_FAST_TURN rad/s) the occlusion fades out
  * over CONTACT_FADE_OUT s and the pass is skipped; it fades back in over CONTACT_FADE_IN s once the camera is below
@@ -86,9 +86,12 @@ export class ContactShadows extends GTAOPass {
     super(scene, near);
     this.view = camera;
     // Metres, not pixels: detail stays attached to the world when the driving camera pulls back.
-    this.updateGtaoMaterial({ radius: 1.6, thickness: 0.6, distanceExponent: 2, distanceFallOff: 0.8, scale: 1, samples: 16, screenSpaceRadius: false });
+    this.updateGtaoMaterial({ radius: 2.2, thickness: 0.8, distanceExponent: 1.6, distanceFallOff: 0.8, scale: 1, samples: 16, screenSpaceRadius: false });
     this.updatePdMaterial({ radius: 4, samples: 8, depthPhi: 2, normalPhi: 8 });
     this.blendIntensity = CONTACT_INTENSITY;
+    // The air pass (air.ts) lays it over the frame, on what the sun is not on.
+    this.output = GTAOPass.OUTPUT.Off;
+    this.needsSwap = false;
     const m = this.gtaoMaterial;
     m.uniforms.contactFadeStart = { value: CONTACT_RANGE - CONTACT_FADE };
     m.fragmentShader = m.fragmentShader
@@ -133,6 +136,11 @@ export class ContactShadows extends GTAOPass {
     this.lastDir.copy(fwd);
     this.blendIntensity = CONTACT_INTENSITY * this.strength;
     this.enabled = this.strength > 0;
+  }
+
+  /** The denoised occlusion, 1 where nothing is occluded. */
+  get texture(): THREE.Texture {
+    return this.pdRenderTarget.texture;
   }
 
   /** The depth pass's camera: the drawn one with its far plane at CONTACT_RANGE. */

@@ -47,7 +47,7 @@ export const NIGHT_LIFT = 0.012;
 const NIGHT = { sat: 0.92, contrast: 1.06, tint: [0.95, 0.99, 1.06], vignette: 0.26, splitTone: 0.12, lift: NIGHT_LIFT } as const;
 // The day is graded like a postcard of the coast it is set on: fuller colour, a firmer curve, sunlit faces a little
 // warm against shadows a little cool. Ungraded (it was all but neutral) the city read as a model of itself.
-const DAY = { sat: 1.12, contrast: 1.07, tint: [1.029, 1.01, 0.98], vignette: 0.1, splitTone: 0.12, lift: 0 } as const;
+const DAY = { sat: 1.06, contrast: 1.22, tint: [1.01, 1, 0.99], vignette: 0.1, splitTone: 0.03, lift: 0 } as const;
 
 // The golden hour leans yellow (green kept up against red and blue) rather than towards magenta, and saturates less:
 // the low sun's red sky already colours the scene. The 19:00 key (its other values on the 18.4-19.3 line) holds the
@@ -58,7 +58,7 @@ const KEYS: readonly Key[] = [
   { h: 6, sat: 1.04, contrast: 1.03, tint: [1.03, 1.01, 0.95], vignette: 0.18, splitTone: 0.051, lift: 0.002 },
   { h: 9, ...DAY },
   { h: 16, ...DAY },
-  { h: 18.4, sat: 0.992, contrast: 1.04, tint: [0.97, 1.08, 0.91], vignette: 0.15, splitTone: 0.034, lift: 0.0015 },
+  { h: 18.4, sat: 1.04, contrast: 1.2, tint: [1.0, 1.0, 1.0], vignette: 0.15, splitTone: 0.03, lift: 0.0015 },
   { h: 19, sat: 0.94 + 0.052 / 3, contrast: 1.05 - 0.01 / 3, tint: [0.945, 1.105, 0.935], vignette: 0.19 - 0.04 / 3, splitTone: 0.051 - 0.017 / 3, lift: 0.002 },
   { h: 19.3, sat: 0.94, contrast: 1.05, tint: [0.955, 1.09, 0.95], vignette: 0.19, splitTone: 0.051, lift: 0.003 },
   { h: 21.2, ...NIGHT },

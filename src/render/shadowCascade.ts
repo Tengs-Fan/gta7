@@ -37,6 +37,12 @@ export const SHADOW_DEPTH = 499;
 export const PENUMBRA_MIN = 0.012;
 export const PENUMBRA_MAX = 0.085;
 export const PENUMBRA_STEP = 0.6;
+/**
+ * Past the kerbside things, the edges of what stands far towards the sun: [distance (m along the light) the blocker is at
+ * least, half width (m) of the edge it casts]. A roofline 60 m off draws its shade across the street with an edge about a
+ * metre wide, a lamp's arm or a bough some 15 m off one of a foot.
+ */
+export const FAR_EDGES: ReadonlyArray<readonly [number, number]> = [[28, 0.42], [7, 0.15]];
 /** The most (m along the light) the receiver's plane may move a tap's depth: past it, at a silhouette, it is clamped. */
 export const PLANE_LIMIT = 0.3;
 /**
@@ -76,33 +82,35 @@ vec2 gta7Plane( vec3 c ) {
   return vec2( dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z ) / det;
 }
 
+float gta7Lit( sampler2DShadow map, vec3 c, vec2 dz, float r, float lift, int taps, float phi ) {
+  float s = 0.0;
+  for ( int j = 0; j < taps; j ++ ) s += gta7Tap( map, c, vogelDiskSample( j, taps, phi ) * r, dz, lift );
+  return s / float( taps );
+}
+
 float gta7Shadow( sampler2DShadow map, vec2 mapSize, float span, vec3 c, vec2 dz, float phi ) {
   float texel = span / mapSize.x;
-  vec2 perM = vec2( 1.0 / span );
-  float rMax = max( ${f(PENUMBRA_MAX)}, 1.5 * texel );
-  float rMin = max( ${f(PENUMBRA_MIN)}, 0.75 * texel );
-  float litHere = 0.0;
-  float litAbove = 0.0;
-  for ( int k = 0; k < 6; k ++ ) {
-    vec2 o = vogelDiskSample( k, 6, phi ) * rMax * perM;
-    litHere += gta7Tap( map, c, o, dz, 0.0 );
-    litAbove += gta7Tap( map, c, o, dz, ${f(PENUMBRA_STEP / SHADOW_DEPTH)} );
-  }
-  if ( litHere > 5.99 ) return 1.0;
-  // The taps shaded at the receiver's depth, and those shaded by something more than PENUMBRA_STEP nearer the light.
-  float shaded = 6.0 - litHere;
-  float distant = 6.0 - litAbove;
-  float k = clamp( distant / shaded, 0.0, 1.0 );
-  if ( shaded > 5.99 && k < 0.01 ) return 0.0;
-  float r = mix( rMin, rMax, k );
-  float s = 0.0;
-  for ( int j = 0; j < 10; j ++ ) s += gta7Tap( map, c, vogelDiskSample( j, 10, phi + 1.3 ) * r * perM, dz, 0.0 );
-  return s * 0.1;
+  float perM = 1.0 / span;
+  float fine = max( ${f(PENUMBRA_MIN)}, 0.75 * texel ) * perM;
+  // From the farthest blockers in: the first distance at which something shades part of the widest edge it could cast sets the edge.
+  float far = gta7Lit( map, c, dz, ${f(FAR_EDGES[0]![1])} * perM, ${f(FAR_EDGES[0]![0] / SHADOW_DEPTH)}, 6, phi );
+  if ( far < 0.01 ) return 0.0;
+  if ( far < 0.99 ) return gta7Lit( map, c, dz, ${f(FAR_EDGES[0]![1])} * perM, 0.0, 20, phi + 1.3 );
+  float mid = gta7Lit( map, c, dz, ${f(FAR_EDGES[1]![1])} * perM, ${f(FAR_EDGES[1]![0] / SHADOW_DEPTH)}, 6, phi );
+  if ( mid < 0.01 ) return 0.0;
+  if ( mid < 0.99 ) return gta7Lit( map, c, dz, ${f(FAR_EDGES[1]![1])} * perM, 0.0, 16, phi + 1.3 );
+  float rMax = max( ${f(PENUMBRA_MAX)}, 1.5 * texel ) * perM;
+  float here = gta7Lit( map, c, dz, rMax, 0.0, 6, phi );
+  if ( here > 0.99 ) return 1.0;
+  float above = gta7Lit( map, c, dz, rMax, ${f(PENUMBRA_STEP / SHADOW_DEPTH)}, 6, phi );
+  float k = clamp( ( 1.0 - above ) / ( 1.0 - here ), 0.0, 1.0 );
+  if ( here < 0.01 && k < 0.01 ) return 0.0;
+  return gta7Lit( map, c, dz, mix( fine, rMax, k ), 0.0, 12, phi + 1.3 );
 }
 
 // The sun's shadow from the near cascade (light 1) where it covers the point, handed over to the sun's own map (light 0)
 // across NEAR_FADE_START..NEAR_FADE_END of its half width; the sun map fades out towards its own edge.
-float gta7CascadeShadow( float intensity ) {
+float gta7CascadeShadow( float intensity, float gta7Past ) {
   float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;
   vec3 cn = vDirectionalShadowCoord[ 1 ].xyz / vDirectionalShadowCoord[ 1 ].w;
   vec3 cf = vDirectionalShadowCoord[ 0 ].xyz / vDirectionalShadowCoord[ 0 ].w;
@@ -115,11 +123,15 @@ float gta7CascadeShadow( float intensity ) {
   float near = 1.0;
   if ( wn > 0.0 ) near = gta7Shadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, ${f(NEAR_SPAN)}, cn, dzn, phi );
   float farS = 1.0;
+  #ifdef USE_LIGHT_PROBES
+  // Past the sun's map the city's own baked shade stands in.
+  if ( wn < 1.0 && GTA7_MODE.x > 0.5 ) farS = gta7Past;
+  #endif
   if ( wn < 1.0 ) {
     cf.z += directionalLightShadows[ 0 ].shadowBias;
     vec2 ef = abs( cf.xy - 0.5 ) * 2.0;
     float wf = 1.0 - smoothstep( ${f(FAR_FADE_START)}, 1.0, max( ef.x, ef.y ) );
-    if ( wf > 0.0 && cf.z <= 1.0 ) farS = mix( 1.0, gta7Shadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, ${f(FAR_SPAN)}, cf, dzf, phi ), wf );
+    if ( wf > 0.0 && cf.z <= 1.0 ) farS = mix( farS, gta7Shadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, ${f(FAR_SPAN)}, cf, dzf, phi ), wf );
   }
   return mix( 1.0, mix( farS, near, wn ), intensity );
 }
@@ -150,7 +162,7 @@ export function cascadeChunks(pars: string, begin: string): { pars: string; begi
     .replace(
       SHADOW_LINE,
       `#if ${CASCADE_LIGHT} && UNROLLED_LOOP_INDEX == 0
-		directLight.color *= ( directLight.visible && receiveShadow ) ? gta7CascadeShadow( directionalLightShadow.shadowIntensity ) : 1.0;
+		directLight.color *= ( directLight.visible && receiveShadow ) ? gta7CascadeShadow( directionalLightShadow.shadowIntensity, gta7Past ) : 1.0;
 		#elif !${CASCADE_LIGHT}
 		${SHADOW_LINE}
 		#endif`,
