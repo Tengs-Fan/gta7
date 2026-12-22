@@ -14,6 +14,7 @@ import {
   SWIM_HIP, SWIM_TREAD_LEAN, WEAPON_POINTS, seatSide, windowMuzzle, type FootTarget, type Trunk, type WeaponPose,
 } from '../sim/pose';
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
+import { AvatarCrowd } from './avatars';
 import type { QualityTier } from './quality';
 import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, PACK_IN, SKIRT, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
 import { PAINT, paintShader } from './characterPaint';
@@ -1010,6 +1011,14 @@ export class CrowdView {
   private readonly lens = { camera: null as THREE.PerspectiveCamera | null, height: 0, tier: 'high' as QualityTier, light: null as THREE.Vector3 | null };
   /** This frame's lens, worked out once (sync): the camera's place and way, pixels per metre at a metre, the frame's corner's cosine. */
   private readonly lensNow = { at: new THREE.Vector3(), way: new THREE.Vector3(), focal: 0, corner: 1, shadow: new THREE.Vector3() };
+  /** The scanned bodies that stand in for the figures here once they are loaded (avatars.ts). */
+  readonly avatars = new AvatarCrowd((s) => {
+    fadeNearLens(s);
+    nightBounce(s, this.nightLight);
+  }, fadeByInstance);
+  /** The height on screen (pixels) of the person being posed, and whether only his own gait moves him. */
+  private tall = Infinity;
+  private free = false;
   /** The far figures (farShader). */
   private readonly far: FarFigures;
   /**
@@ -1080,6 +1089,7 @@ export class CrowdView {
 
   constructor() {
     this.group.name = 'crowd';
+    this.group.add(this.avatars.group);
     const mat = (vertexColors: boolean, shaped: boolean, paint?: { name: string; glsl: string; masked: boolean }, held: readonly [number, number] | null = null) => {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors });
       m.onBeforeCompile = (shader) => {
@@ -1352,6 +1362,7 @@ export class CrowdView {
     // A body part of someone drawn far fills his far figure, and is drawn near only for the share of him the near
     // figure still draws (FAR_FADE); what he holds is drawn as it is.
     if (part.name) {
+      if (this.avatars.posing) return this.avatars.part(part.name, m);
       if (this.farAt >= 0) this.toFar(part.name, m, color);
       if (this.nearShare <= 0) return;
     }
@@ -1428,6 +1439,7 @@ export class CrowdView {
    */
   private farShare(c: Character, fade: Fade, dt: number): number {
     const L = this.lensNow;
+    this.tall = Infinity;
     if (!L.focal || c === this.player) {
       fade.far = 0;
       fade.farKnown = true;
@@ -1439,6 +1451,7 @@ export class CrowdView {
     const dz = c.pos.z - L.at.z;
     const depth = Math.max(dx * L.way.x + dy * L.way.y + dz * L.way.z, Math.hypot(dx, dy, dz) * L.corner);
     const tall = (L.focal * FIGURE_TALL * s) / Math.max(depth, 1e-3);
+    this.tall = tall;
     const want = tall < FAR_PIXELS[this.lens.tier] * (fade.far >= 0.5 ? FAR_BACK : 1) ? 1 : 0;
     if (!fade.farKnown) fade.far = want;
     else fade.far = clamp(fade.far + (want ? dt : -dt) / FAR_FADE, 0, 1);
@@ -1451,7 +1464,7 @@ export class CrowdView {
     this.nearShare = 1 - far;
     this.farAt = -1;
     const f = this.far;
-    if (far <= 0 || f.n >= MAX) {
+    if ((this.posing && this.avatars.start(this.posing, this.posing === this.player)) || far <= 0 || f.n >= MAX) {
       this.nearShare = 1;
       return;
     }
@@ -1466,7 +1479,12 @@ export class CrowdView {
   }
 
   /** Finishes the far figure begun by beginFar: what he does not wear takes the colour of what it would cover. */
-  private endFar(): void {
+  private endFar(dt: number): void {
+    if (this.avatars.posing) {
+      this.skirtAt = -1;
+      this.avatars.finish(this.posing!, this.free, this.tall, this.drawFade, dt);
+      return;
+    }
     if (this.skirtAt >= 0) {
       this.putSkirt();
       // A skirt or a dress: the far figure's own, in its colour.
@@ -1666,6 +1684,7 @@ export class CrowdView {
 
   /** Clears every fade (a new session: none of the old characters fade out over the new one). */
   reset(): void {
+    this.avatars.reset();
     this.fades.clear();
     this.firstDrawn.length = 0;
   }
@@ -1720,6 +1739,7 @@ export class CrowdView {
       if (k && k.y > 1e-3) L.shadow.set(-k.x, 0, -k.z).multiplyScalar(FIGURE_TALL / k.y).clampLength(0, SHADOW_REACH);
     }
     this.far.n = 0;
+    this.avatars.begin(dt);
     for (const p of this.partList) p.n = 0;
     this.camX = camX;
     this.camZ = camZ;
@@ -1749,9 +1769,10 @@ export class CrowdView {
         this.trackShot(c, dt);
         if (c !== this.player && !this.inSight(v.pos.x, v.pos.y, v.pos.z, c.appearance.height)) continue;
         this.posing = c;
+        this.free = false;
         this.beginFar(share);
         this.seated(c, v);
-        this.endFar();
+        this.endFar(dt);
         continue;
       }
       if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > 200 * 200) continue;
@@ -1768,7 +1789,7 @@ export class CrowdView {
       this.posing = c;
       this.beginFar(share);
       this.poseOnFoot(c, dt);
-      this.endFar();
+      this.endFar(dt);
     }
     // Characters removed while drawn on foot (a body or a despawned ped) fade out where they were; the rest are gone.
     for (const [c, s] of this.fades) {
@@ -1790,9 +1811,10 @@ export class CrowdView {
       this.posing = c;
       this.beginFar(s.far);
       this.poseOnFoot(c, dt);
-      this.endFar();
+      this.endFar(dt);
     }
     this.drawFade = 1;
+    this.avatars.end();
     for (const [id, a] of this.lie) if (a.frame !== this.frame) this.lie.delete(id);
     for (const [id, s] of this.guns) {
       if (s.frame === this.frame) continue;
@@ -1861,6 +1883,9 @@ export class CrowdView {
       this.lie.set(c.id, anim);
     }
     anim.frame = this.frame;
+    this.free =
+      c.state === 'normal' && c.onGround && anim.lie <= 0.001 && c.sit <= 0 && c.inventory.current === 'fists' && c.punchTimer <= 0 && !aimed(c) && c.hurtTimer <= 0 &&
+      c.phoneTimer <= 0 && c.hailTimer <= 0 && c.brain?.mode !== 'cower';
     if (c.sit > 0 && (c.state === 'normal' || (c.state === 'dead' && c.sit > SLUMP_FROM))) return this.onBench(c, anim, dt);
     this.pose(c, anim, dt);
   }

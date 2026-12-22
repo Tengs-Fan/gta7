@@ -11,6 +11,7 @@ import { runBoot } from './boot';
 import { loadingMarkup, setLoadingProgress } from './loadingScreen';
 import { assets, type AssetKind } from './render/assets';
 import { browserBackend } from './render/assets/browser';
+import { loadPeople } from './render/assets/people';
 
 function webgl2Available(): boolean {
   try {
@@ -56,7 +57,7 @@ async function boot(): Promise<void> {
       assets: (onProgress) => (useAssets ? assets.preload(onProgress, { backend: browserBackend }) : Promise.resolve()),
       onProgress: (f) => setLoadingProgress(ui, f),
       paint: () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))),
-      startGame: () => startGame(ui, canvas),
+      startGame: () => startGame(ui, canvas, useAssets),
     });
   } catch (err) {
     console.error(err);
@@ -64,9 +65,10 @@ async function boot(): Promise<void> {
   }
 }
 
-function startGame(ui: HTMLElement, canvas: HTMLCanvasElement): void {
+function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: boolean): void {
   ui.innerHTML = '';
   const game = new Game(canvas, ui);
+  if (useAssets && !game.renderer.software) void loadPeople(game.renderer.crowd.avatars);
   installDebugApi(game);
   installCombatDebug(game);
   // Errors outside the frame loop (DOM handlers, promises) never stop the game: they are logged, and the
