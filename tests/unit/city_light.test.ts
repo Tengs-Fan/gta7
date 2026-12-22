@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CANYON_CELLS, CANYON_LEVELS, CANYON_MIN, CANYON_SIZE, cityHeights, levelHeight, nightVolume, openness, type NightSource } from '../../src/render/canyonLight';
-import { eyeGain, skyPath, skyShare, sunLight } from '../../src/render/environment';
+import { eyeGain, shopsLit, skyPath, skyShare, sunLight } from '../../src/render/environment';
 import { nightSources } from '../../src/render/streetLighting';
 import { world } from './helpers';
 
@@ -80,6 +80,18 @@ describe('the city\'s baked light', () => {
     expect(sources.length).toBeGreaterThan(lamps);
     // Warm light, not a blue fill.
     for (const s of sources) expect(s.r).toBeGreaterThan(s.b);
+  });
+
+  it('knows which light is the shops\', and puts most of it out by the small hours', () => {
+    const flat = new Float32Array(heights.length);
+    const at = { x: 2, y: 2, z: 2, dx: 0, dy: 0, dz: 0, r: 9, g: 7, b: 5 };
+    expect(nightVolume(flat, [at]).rgb[cell(2, 2, 1) + 3]).toBe(0);
+    expect(nightVolume(flat, [{ ...at, shop: true }]).rgb[cell(2, 2, 1) + 3]).toBeCloseTo(1, 5);
+    expect(nightVolume(flat, [at, { ...at, shop: true }]).rgb[cell(2, 2, 1) + 3]).toBeCloseTo(0.5, 5);
+    expect(shopsLit(20)).toBe(1);
+    expect(shopsLit(3.5)).toBeCloseTo(0.2, 6);
+    expect(Math.abs(shopsLit(23.999) - shopsLit(0.001))).toBeLessThan(1e-3);
+    expect(shopsLit(10)).toBe(1);
   });
 
   it('spans the height of the towers, finest near the ground', () => {

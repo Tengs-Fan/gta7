@@ -114,6 +114,8 @@ export interface NightSource {
   r: number;
   g: number;
   b: number;
+  /** A shop's or a lobby's: it goes down as the shops shut and the lobbies dim. */
+  shop?: boolean;
 }
 
 /** The shop fronts' windows as sources: one every 5 m along each lit side, 1.7 m up and shining out over the pavement. */
@@ -132,7 +134,7 @@ export function shopSources(layout: Pick<CityLayout, 'buildings'>, colour: reado
         const z = n[1] > 0 ? r.maxZ + 0.4 : n[1] < 0 ? r.minZ - 0.4 : r.minZ + (r.maxZ - r.minZ) * t;
         // Neighbours differ a little, as shops do.
         const v = 0.55 + 0.9 * ((Math.sin(b.id * 12.9 + i * 4.1) * 43758.5) % 1 + 1) % 1;
-        out.push({ x, y: 1.7, z, dx: n[0], dy: 0, dz: n[1], r: colour[0] * v, g: colour[1] * v, b: colour[2] * v });
+        out.push({ x, y: 1.7, z, dx: n[0], dy: 0, dz: n[1], r: colour[0] * v, g: colour[1] * v, b: colour[2] * v, shop: true });
       }
     }
   }
@@ -197,6 +199,7 @@ export function nightVolume(heights: Float32Array, sources: readonly NightSource
             rgb[o + 1] = rgb[o + 1]! + s.g * e * 0.3;
             rgb[o + 2] = rgb[o + 2]! + s.b * e * 0.3;
             const lum = (0.2126 * s.r + 0.7152 * s.g + 0.0722 * s.b) * e * 0.3;
+            if (s.shop) rgb[o + 3] = rgb[o + 3]! + lum;
             dir[o] = dir[o]! + (lum * ex) / d;
             dir[o + 1] = dir[o + 1]! + (lum * ey) / d;
             dir[o + 2] = dir[o + 2]! + (lum * ez) / d;
@@ -206,6 +209,11 @@ export function nightVolume(heights: Float32Array, sources: readonly NightSource
         }
       }
     }
+  }
+  // The alpha is the share of the light that is the shops'.
+  for (let o = 0; o < rgb.length; o += 4) {
+    const lum = 0.2126 * rgb[o]! + 0.7152 * rgb[o + 1]! + 0.0722 * rgb[o + 2]!;
+    rgb[o + 3] = lum > 0 ? Math.min(1, rgb[o + 3]! / lum) : 0;
   }
   return { rgb, dir };
 }
@@ -583,11 +591,14 @@ Gta7Sky gta7Sky( vec3 p, vec3 n, vec3 r ) {
   o.back = GTA7_SUN * tint * max( lb + 2.0 * dot( c, n ), 0.0 ) + dim * ( 1.0 - o.seen );
   o.around = ( GTA7_SUN * tint * max( lb + 2.0 * dot( c, r ), 0.0 ) + dim ) * RECIPROCAL_PI;
   if ( GTA7_LAMPS.x > 0.0 ) {
-    vec3 l = gta7Slab( uv, level, 3.0 ).rgb * k;
-    vec3 m = gta7Slab( uv, level, 4.0 ).rgb * k;
+    vec4 lit = gta7Slab( uv, level, 3.0 );
+    // GTA7_LAMPS: x the night, y the share of the shops still lit.
+    float on = GTA7_LAMPS.x * k * ( 1.0 - lit.a * ( 1.0 - GTA7_LAMPS.y ) );
+    vec3 l = lit.rgb;
+    vec3 m = gta7Slab( uv, level, 4.0 ).rgb;
     float ll = max( dot( l, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-6 );
-    o.back += GTA7_LAMPS * l * max( 1.0 + 2.0 * dot( m, n ) / ll, 0.0 );
-    o.around += GTA7_LAMPS * l * max( 1.0 + 2.0 * dot( m, r ) / ll, 0.0 ) * RECIPROCAL_PI;
+    o.back += on * l * max( 1.0 + 2.0 * dot( m, n ) / ll, 0.0 );
+    o.around += on * l * max( 1.0 + 2.0 * dot( m, r ) / ll, 0.0 ) * RECIPROCAL_PI;
   }
   return o;
 }

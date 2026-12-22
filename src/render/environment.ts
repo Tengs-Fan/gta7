@@ -663,6 +663,11 @@ export function sunLight(y: number, out: THREE.Color): THREE.Color {
   const c = (i: 0 | 1 | 2): number => SUN_NOON * Math.exp(-AIR_LOSS[i] * (mass - 1));
   return out.setRGB(c(0), c(1) * 0.965, c(2) * 0.9);
 }
+/** The share of the shops still lit at an hour: they shut between nine and one, but for the all-night ones, and open from six. */
+export function shopsLit(hours: number): number {
+  const h = ((hours % 24) + 24) % 24;
+  return h < 12 ? lerp(0.2, 1, h < 1 ? 1 - smoothstep(-3, 1, h) : smoothstep(6, 9, h)) : lerp(0.2, 1, 1 - smoothstep(21, 25, h));
+}
 /** The clear sky's light on open ground at a sun height `y`. */
 export function skyShare(y: number): number {
   return SUN_NOON * (0.035 + 0.1 * Math.sqrt(Math.max(0, y)));
@@ -1216,9 +1221,11 @@ export class Environment {
         this.sun.intensity = moonI * CITY_MOON;
       }
       else {
-        // Colour and strength from the air the light crosses; intensity 1, so the colour is the irradiance.
-        sunLight(sunDir.y, this.sun.color).multiplyScalar(sunVis * (1 - CLOUD_SUN_LOSS * cloud) * (1 - 0.5 * rain));
-        this.sun.intensity = 1;
+        // Colour and strength from the air the light crosses: the colour's strongest channel 1, the intensity the irradiance.
+        const c = sunLight(sunDir.y, this.sun.color);
+        const top = Math.max(c.r, c.g, c.b);
+        c.multiplyScalar(1 / top);
+        this.sun.intensity = top * sunVis * (1 - CLOUD_SUN_LOSS * cloud) * (1 - 0.5 * rain);
       }
     }
     this.keyLight.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
@@ -1296,7 +1303,7 @@ export class Environment {
       const k = clamp(luminance(this.upNow) / Math.max(luminance(this.bakedUp), 1e-4), 0.5, 2);
       this.scene.environmentIntensity = envI * k;
     }
-    if (this.canyon) this.lightCity(night, cloud, rain, storm, haze, flash);
+    if (this.canyon) this.lightCity(hours, night, cloud, rain, storm, haze, flash);
     this.updateSmokeLight(s);
     renderer.toneMappingExposure = s.exposure * (1 + CLOUD_EXPOSURE * cloud);
     if (this.canyon) {
@@ -1321,7 +1328,7 @@ export class Environment {
   }
 
   /** The frame's light for the canyon volume: the sky's strength on open ground sets the baked map's, whatever it was baked from. */
-  private lightCity(night: number, cloud: number, rain: number, storm: number, haze: number, flash: number): void {
+  private lightCity(hours: number, night: number, cloud: number, rain: number, storm: number, haze: number, flash: number): void {
     const y = this.sunDir.y;
     const day = skyShare(y) * smoothstep(-0.2, 0.06, y) * lerp(1, DECK_LIGHT * (1 - 0.2 * rain - 0.12 * storm), cloud);
     const open = day + NIGHT_SKY * night * (1 + 0.3 * cloud);
@@ -1337,7 +1344,7 @@ export class Environment {
     const key = this.tmpSun.copy(this.sun.color).multiplyScalar(this.sun.intensity);
     f.sun.set(key.r, key.g, key.b);
     f.sunY.set(this.keyDir.y, 0, 0);
-    f.lamps.setScalar(night);
+    f.lamps.set(night, shopsLit(hours), 0);
     this.canyon!.update(this.keyDir, night > 0.95);
     // Clear noon air shows its haze some way off; the low sun's evening air within the street; rain and fog close in.
     const low = 1 - smoothstep(0.12, 0.75, y);
