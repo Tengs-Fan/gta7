@@ -82,6 +82,27 @@ export function cityHeights(layout: Pick<CityLayout, 'buildings' | 'blocks' | 'g
   return d;
 }
 
+/** The share of the sky's light that open ground's facing would get at a point: 1 in the open, about 0.3 between towers. */
+export function openness(heights: Float32Array, x: number, y: number, z: number): number {
+  const s = MAP / CANYON_SIZE;
+  let sum = 0;
+  for (let a = 0; a < 12; a++) {
+    const t = ((a + 0.5) / 12) * Math.PI * 2;
+    const dx = Math.cos(t);
+    const dz = Math.sin(t);
+    let slope = 0;
+    for (let d = 2; d < 220; d *= 1.3) {
+      const i = Math.floor((x + dx * d - CANYON_MIN) * s);
+      const j = Math.floor((z + dz * d - CANYON_MIN) * s);
+      if (i < 0 || j < 0 || i >= MAP || j >= MAP) break;
+      slope = Math.max(slope, (heights[(j * MAP + i) * 4]! - y) / d);
+    }
+    // The light of a slice of sky above the angle whose tangent is the slope, on level ground: its cosine squared.
+    sum += 1 / (1 + slope * slope);
+  }
+  return sum / 12;
+}
+
 /** A light of the night street for the N and M slabs: where, which way it shines (0,0,0: all round) and its colour. */
 export interface NightSource {
   x: number;
@@ -438,6 +459,11 @@ export class CanyonLight {
       r.autoClear = auto;
       r.setRenderTarget(target);
     }
+  }
+
+  /** 0..1: the share of the sky's light that reaches flat ground at a point, past the buildings round it. */
+  openness(x: number, y: number, z: number): number {
+    return openness(this.heights, x, y, z);
   }
 
   /** After a context restore, or a change of what is baked: everything again at the next update. */

@@ -41,10 +41,10 @@ interface Key {
  * it (the lamps, the hemisphere's fill, which keeps each surface's colour), not by this grey floor: at 0.025 black was
  * 24, 25, 28, and over the county and in a storm the whole frame was one grey veil with the player lost in it.
  */
-export const NIGHT_LIFT = 0.012;
+export const NIGHT_LIFT = 0.002;
 
 // Night keeps cool shadow structure while letting sodium lamps and taillights stay warm.
-const NIGHT = { sat: 0.92, contrast: 1.06, tint: [0.95, 0.99, 1.06], vignette: 0.26, splitTone: 0.12, lift: NIGHT_LIFT } as const;
+const NIGHT = { sat: 1.05, contrast: 1.22, tint: [0.97, 1, 1.03], vignette: 0.2, splitTone: 0.04, lift: NIGHT_LIFT } as const;
 // The day is graded like a postcard of the coast it is set on: fuller colour, a firmer curve, sunlit faces a little
 // warm against shadows a little cool. Ungraded (it was all but neutral) the city read as a model of itself.
 const DAY = { sat: 1.16, contrast: 1.3, tint: [1.01, 1, 0.99], vignette: 0.1, splitTone: 0.03, lift: 0 } as const;

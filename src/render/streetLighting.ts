@@ -18,12 +18,12 @@ export const SIGNAL_STREAK: Readonly<Record<'red' | 'yellow' | 'green', readonly
 const LENS = { red: 0, yellow: 1, green: 2 } as const;
 
 /** The shop windows' colour in the city's light volume, per window of 5 m (a mix of warm bulbs and white tubes). */
-const SHOP_LIGHT = [3.4, 2.75, 1.95] as const;
+const SHOP_LIGHT = [9, 7.2, 5] as const;
 
 /** Every street lamp and lit shop front as the light volume takes them (canyonLight.ts): what the lamps' own spots do not light near the camera. */
 export function nightSources(layout: CityLayout): NightSource[] {
   const c = new THREE.Color(LAMP_LIGHT.color);
-  const k = 16;
+  const k = 34;
   const lamps = layout.props.flatMap((p) => p.kind !== 'lamp' ? [] : [{
     x: p.x + Math.sin(p.rot) * LAMP_HEAD.reach * p.scale, y: p.y + LAMP_HEAD.y * p.scale, z: p.z + Math.cos(p.rot) * LAMP_HEAD.reach * p.scale,
     dx: 0, dy: -1, dz: 0, r: c.r * k, g: c.g * k, b: c.b * k,
