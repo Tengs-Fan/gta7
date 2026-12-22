@@ -38,8 +38,8 @@ const KEYS: Key[] = [
   { h: 7.5, top: 0x3a6fc0, horizon: 0xf2c49c, sun: 0xffc890, hemiI: 0.66, exposure: 1.0 },
   { h: 8.5, top: 0x3d7bd0, horizon: 0xd6dde6, sun: 0xffe2bc, hemiI: 0.74, exposure: 1.0 },
   { h: 12, top: 0x2b6cd4, horizon: 0xaed0f2, sun: 0xfff6e8, hemiI: 0.8, exposure: 1.0 },
-  { h: 16.5, top: 0x3570cc, horizon: 0xf0d8b0, sun: 0xffe2b0, hemiI: 0.74, exposure: 1.0 },
-  { h: 18.4, top: 0x34478a, horizon: 0xff8a4c, sun: 0xff8040, hemiI: 0.6, exposure: 1.08 },
+  { h: 16.5, top: 0x3a78c8, horizon: 0xf2dcb4, sun: 0xffe2b0, hemiI: 0.74, exposure: 1.0 },
+  { h: 18.4, top: 0x3a5a94, horizon: 0xff9a58, sun: 0xff8040, hemiI: 0.6, exposure: 1.08 },
   { h: 19.4, top: 0x161e44, horizon: 0xb44a3e, sun: 0xff5a30, hemiI: 0.36, exposure: 1.05 },
   { h: 20.6, top: 0x070c20, horizon: 0x1e2648, sun: 0x8fa8ff, hemiI: 0.24, exposure: 1.0 },
   { h: 24, top: 0x03060f, horizon: 0x0b1530, sun: 0x8fa8ff, hemiI: 0.22, exposure: 1.0 },
@@ -404,7 +404,7 @@ export function skyPath(hours: number, sunDir: THREE.Vector3, moonDir: THREE.Vec
     az = t * Math.PI;
     const s = Math.sin(t * Math.PI);
     elev = s * (0.3 + 0.7 * s) * 1.15;
-    z = 0.35 - 0.75 * (1 - s ** 1.6);
+    z = 0.35 - 0.75 * (1 - s ** 1.42);
   } else {
     const t = (h < 6 ? h + 5 : h - 19) / 11;
     az = Math.PI + t * Math.PI;
@@ -652,7 +652,7 @@ const SHADOW_REACH = 220;
  * three stops under the sun.
  */
 export const SUN_NOON = 5.2;
-const AIR_LOSS = [0.085, 0.155, 0.3] as const;
+const AIR_LOSS = [0.08, 0.175, 0.37] as const;
 /** The sunlight on a surface facing the sun at a height `y` (the sine of its elevation), into `out`. */
 export function sunLight(y: number, out: THREE.Color): THREE.Color {
   const mass = Math.min(11, 1 / Math.max(0.02, y + 0.06 * Math.exp(-14 * Math.max(0, y))));
@@ -667,7 +667,7 @@ export function skyShare(y: number): number {
  * What colour a clear sky's light is, at its zenith and at its horizon: as light the drawn sky's colours turned the shade
  * mauve late in the day, when the painted zenith goes violet and the horizon pink.
  */
-const SKY_ZENITH_LIGHT = new THREE.Color(0.6, 0.8, 1.16);
+const SKY_ZENITH_LIGHT = new THREE.Color(0.48, 0.78, 1.38);
 const SKY_HORIZON_LIGHT = new THREE.Color(1, 0.93, 0.84);
 /** The camera's exposure over the city: a stop's third more under the low sun than at noon. */
 const CITY_EXPOSURE = { noon: 1.25, low: 1.6, night: 1.6 } as const;
