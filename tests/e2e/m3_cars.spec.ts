@@ -57,32 +57,36 @@ async function clearRow(page: Page): Promise<void> {
 }
 
 /** Per drawn frame: cars whose parts are drawn (in the camera's view), and the under-car shades and lenses drawn. */
-async function partCensus(page: Page): Promise<{ inView: number; shades: number; lenses: number; otherLenses: number; geometries: number; textures: number }> {
+async function partCensus(page: Page): Promise<{ inView: number; shades: number; near: number; lensed: number; geometries: number; textures: number }> {
   return page.evaluate(() => {
     const r = (window as Api).__gta7.game.renderer;
     const sphere = r.partSphere.clone();
     let inView = 0;
-    // Bikes and boats put their lamp lenses in the same batch (a bike its head and tail lamps, a boat its bow and stern).
-    let otherLenses = 0;
+    // A near car's lenses are faces of its fittings' own mesh, marked with their lamp's id.
+    let near = 0;
+    let lensed = 0;
     for (const view of r.vehicleViews.values()) {
       const v = view.vehicle;
       if (!v || !view.group.visible) continue;
       sphere.center.set(v.pos.x, v.pos.y + v.spec.height / 2, v.pos.z);
       sphere.radius = Math.hypot(v.spec.length, v.spec.width, v.spec.height) / 2 + 0.5;
       if (!r.frustum.intersectsSphere(sphere)) continue;
-      if (v.spec.class === 'car') inView++;
-      else otherLenses += v.spec.class === 'bike' ? view.lenses.length : 2;
+      if (v.spec.class !== 'car') continue;
+      inView++;
+      if (view.isDistant) continue;
+      near++;
+      const fittings = view.group.getObjectByName('exterior');
+      const lamp = fittings?.visible ? fittings.geometry.getAttribute('lamp') : null;
+      if (lamp && (lamp.array as Float32Array).some((id: number) => id > 0)) lensed++;
     }
     let shades = 0;
-    let lenses = 0;
     for (const m of r.vehicleParts.group.children) {
       const part = r.vehicleParts.partOf(m);
       if (!part || !m.visible) continue;
       if (part.material.name === 'vehicle-under-shade') shades += m.count;
-      if (part.geometry.type === 'ExtrudeGeometry') lenses += m.count;
     }
     const mem = r.renderer.info.memory;
-    return { inView, shades, lenses, otherLenses, geometries: mem.geometries, textures: mem.textures };
+    return { inView, shades, near, lensed, geometries: mem.geometries, textures: mem.textures };
   });
 }
 
@@ -109,7 +113,7 @@ test.describe('GTA 7 mission 3 cars', () => {
       const added = await page.evaluate((k0) => (window as Api).__gta7.game.renderer.renderer.info.programs.map((p: Api) => `${p.name}|${p.cacheKey}`).filter((k: string) => !k0.includes(k)).map((k: string) => k.slice(0, 40) + " ... " + k.slice(-140)), keys0);
       expect(v.programs, `${kind}: no new program (${added.join(' / ')})`).toBe(programs);
       expect(v.near, kind).toBe(true);
-      expect(v.glass, kind).toBe('vehicle-glass');
+      expect(v.glass, kind).toBe('vehicle-glass-high');
       expect(v.glassVisible, kind).toBe(true);
       expect(v.opacity, kind).toBeGreaterThanOrEqual(0.7);
       expect(v.lamps, kind).toBe(5);
@@ -118,7 +122,8 @@ test.describe('GTA 7 mission 3 cars', () => {
     const c = await partCensus(page);
     expect(c.inView).toBeGreaterThanOrEqual(6);
     expect(c.shades).toBe(c.inView);
-    expect(c.lenses).toBe(5 * c.inView + c.otherLenses);
+    expect(c.near).toBeGreaterThanOrEqual(6);
+    expect(c.lensed).toBe(c.near);
     expect(errors).toEqual([]);
   });
 
@@ -140,9 +145,9 @@ test.describe('GTA 7 mission 3 cars', () => {
       await page.waitForTimeout(800);
       const c = await partCensus(page);
       cycles.push(c);
-      // One shade (and five lenses) per car whose parts are drawn, whatever the tier history.
+      // One shade per car whose parts are drawn, and a near one's lenses on its fittings, whatever the tier history.
       expect(c.shades, `cycle ${cycle}`).toBe(c.inView);
-      expect(c.lenses, `cycle ${cycle}`).toBe(5 * c.inView + c.otherLenses);
+      expect(c.lensed, `cycle ${cycle}`).toBe(c.near);
       await clearRow(page);
       await page.waitForTimeout(800);
     }
@@ -170,7 +175,7 @@ test.describe('GTA 7 mission 3 cars', () => {
     const drawn = await page.evaluate(() => {
       const g = (window as Api).__gta7;
       const views = [...g.game.renderer.vehicleViews.values()].filter((v: Api) => v.vehicle && (window as Api).__row.includes(v.vehicle));
-      return { glass: views.every((v: Api) => v.group.getObjectByName('glass')?.material?.name === 'vehicle-glass'), colors: g.samplePixels().colors, lost: g.game.renderer.renderer.getContext().isContextLost() };
+      return { glass: views.every((v: Api) => v.group.getObjectByName('glass')?.material?.name === 'vehicle-glass-high'), colors: g.samplePixels().colors, lost: g.game.renderer.renderer.getContext().isContextLost() };
     });
     expect(drawn.lost).toBe(false);
     expect(drawn.glass).toBe(true);

@@ -27,7 +27,7 @@ test.describe('AzuraLink', () => {
       const r = g.game.renderer;
       const m = g.sim.world.layout.monorail;
       const cam = r.cameraCtl.camera.position;
-      // The sun's shadows centre near the camera, not on him at the far station.
+      // The sun's shadows centre ahead of the camera (FAR_AHEAD, 45 m), not on him at the far station.
       const sun = r.env.sun.target.position;
       return { hidden: r.crowd.scopeHiddenId === g.sim.player.id, camX: cam.x - m.x, camY: cam.y, beamY: m.beamY, locked: g.sim.controlLock > 0, shadow: Math.hypot(sun.x - cam.x, sun.z - cam.z) };
     });
@@ -35,7 +35,7 @@ test.describe('AzuraLink', () => {
     expect(aboard.locked).toBe(true);
     expect(Math.abs(aboard.camX)).toBeLessThan(8);
     expect(aboard.camY).toBeGreaterThan(aboard.beamY);
-    expect(aboard.shadow).toBeLessThan(10);
+    expect(aboard.shadow).toBeLessThan(50);
     await expect(page.locator('.quick-controls')).toContainText('Skip ride');
     await expect(page.locator('.quick-controls')).not.toContainText('Enter car');
     // He waits at the far station meanwhile: its district does not come up as the ride starts.

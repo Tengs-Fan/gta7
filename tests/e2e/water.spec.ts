@@ -80,6 +80,9 @@ test.describe('the sea', () => {
       const r = await page.evaluate(() => {
         const R = (window as Api).__gta7.game.renderer;
         const sea = R.env.sea;
+        // The clouds' map draws another tile every frame, time passing or not, and the sea mirrors it: held still here.
+        const clouds = R.env.clouds;
+        clouds.update = () => {};
         const gl = R.renderer.getContext() as WebGL2RenderingContext;
         const w = gl.drawingBufferWidth;
         const h = gl.drawingBufferHeight;
@@ -99,6 +102,7 @@ test.describe('the sea', () => {
         const off = grab(0);
         const again = grab(1);
         const later = grab(1, 0.4);
+        delete clouds.update;
         sea.uSeaSkip.value = 1;
         return { skip: sea.uSeaSkip.value, offVsOn: differing(on, off), onVsOn: differing(on, again), later: differing(on, later) };
       });

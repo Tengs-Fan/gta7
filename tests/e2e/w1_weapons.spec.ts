@@ -50,7 +50,13 @@ test('number keys, the wheel and the pad cycle draw the new weapons; a bat floor
   await page.keyboard.press('Digit7');
   await page.waitForTimeout(100);
   if ((await weapon()) !== 'bat') await page.keyboard.press('Digit7');
-  const ped = await page.evaluate(() => (window as Api).__gta7.spawnPedAhead(1.5));
+  // (A swing takes the nearest person before him: nobody else may stand within its reach.)
+  const ped = await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    const p = g.sim.player;
+    for (const c of [...g.sim.characters]) if (c !== p && Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z) < 8) g.sim.removeCharacter(c);
+    return g.spawnPedAhead(1.5);
+  });
   await page.waitForTimeout(300);
   await page.mouse.down();
   await page.waitForTimeout(60);

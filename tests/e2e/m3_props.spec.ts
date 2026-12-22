@@ -37,12 +37,24 @@ test.describe('m3 props and foliage', () => {
     expect((await wind()).amp).toBeGreaterThan(0);
     await setTier('high');
     await page.waitForTimeout(600);
-    const p0 = await programs();
-    await setTier('low');
-    await page.waitForTimeout(400);
-    await setTier('high');
-    await page.waitForTimeout(600);
-    expect(await programs()).toBeLessThanOrEqual(p0 + 1);
+    // A car stands in view throughout: one driving up between two counts would bring its own materials' programs.
+    await page.evaluate(() => {
+      const g = (window as Api).__gta7;
+      const p = g.sim.player.pos;
+      const yaw = g.game.renderer.cameraCtl.yaw;
+      const v = g.sim.spawnVehicle('sedan', p.x + Math.sin(yaw) * 9, p.z + Math.cos(yaw) * 9, yaw);
+      v.owner = 'mission';
+      v.persistent = true;
+    });
+    const cycle = async () => {
+      await setTier('low');
+      await page.waitForTimeout(400);
+      await setTier('high');
+      await page.waitForTimeout(600);
+      return programs();
+    };
+    const p0 = await cycle();
+    expect(await cycle()).toBeLessThanOrEqual(p0 + 1);
     expect(errors).toEqual([]);
   });
 });
