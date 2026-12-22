@@ -6,6 +6,8 @@ import type { GeoBuilder } from '../geo';
 
 export interface CityMaterials {
   facades: Map<FacadeStyle, THREE.MeshStandardMaterial>;
+  /** The street kit's further walls of a style (city/streetFacade.ts): `facades` holds each style's first. */
+  facadeWalls: THREE.MeshStandardMaterial[];
   signs: THREE.MeshStandardMaterial[];
   /** The rooftop billboards' ads (one batch). */
   prints: THREE.MeshStandardMaterial | null;

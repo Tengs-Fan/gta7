@@ -27,7 +27,7 @@ export type { CityMaterials, Entrance } from './shared';
 
 export class CityView {
   readonly group = new THREE.Group();
-  readonly materials: CityMaterials = { facades: new Map(), signs: [], prints: null, storefront: null, decor: null };
+  readonly materials: CityMaterials = { facades: new Map(), facadeWalls: [], signs: [], prints: null, storefront: null, decor: null };
   /** The drawn main door of every building with one, by building id (a special's stands in front of its POI marker). */
   readonly entrances = new Map<number, Entrance>();
   /** The signs on the buildings and garages. */
@@ -54,7 +54,7 @@ export class CityView {
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
 
-  constructor(readonly world: StaticWorld, private readonly chunkSize = Infinity, private readonly software = false) {
+  constructor(readonly world: StaticWorld, private readonly chunkSize = Infinity, readonly software = false) {
     this.group.name = 'city';
     this.ground = new GroundSurfaces(software);
     if (software) this.buildingU.skyline.value = 0;
@@ -148,7 +148,7 @@ export class CityView {
     this.nightU.time.value = time % 86400;
     this.nightU.rain.value = Math.max(0, Math.min(1, rain));
     this.ground.update(time, this.world.layout.bounds.beachStartX);
-    for (const m of this.materials.facades.values()) m.emissiveIntensity = night * 1.4;
+    for (const m of [...this.materials.facades.values(), ...this.materials.facadeWalls]) m.emissiveIntensity = night * 1.4;
     if (this.materials.storefront) this.materials.storefront.emissiveIntensity = night * STORE_NIGHT;
     if (this.materials.prints) this.materials.prints.emissiveIntensity = 0.12 + night * 1.1;
     this.materials.signs.forEach((m, i) => {

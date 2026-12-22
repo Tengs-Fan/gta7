@@ -1,0 +1,527 @@
+// The street kit's ground floors: shop and lobby fronts built as geometry (painted or aluminium joinery, panelled bulkheads,
+// recessed glazed doors, signboards, fabric awnings) round glass that shows a rendered interior (tex.shop_atlas) by
+// interior mapping, dim behind the sky's mirror by day and lit in opening hours at night. Same frontage quads, door spots
+// and hours as the painted fronts (storefronts.ts), which remain where the kit's textures are not loaded.
+
+import * as THREE from 'three';
+import { hashInts } from '../../world/layout';
+import { GeoBuilder, type RGB } from '../geo';
+import { CELL_DESIGN, DOOR_OPENING, DOOR_U, SHOPS } from '../textures';
+import { canvas, toTexture } from '../textures/misc';
+import { patchBuildingFog, type BuildingUniforms } from './facadeShader';
+import { FRONT_LIT_GLSL, packHours } from './openHours';
+import type { NightUniforms } from './shared';
+import { STEP_TOP, awningKind, hasStep, shopHours, type ShopFrontage } from './storefronts';
+import { GLASS_F0, GLASS_MIRROR, GLASS_VARS, roomGlsl, sharedAtlas } from './streetFacade';
+
+const lin = (hex: number): RGB => {
+  const c = new THREE.Color(hex);
+  return [c.r, c.g, c.b];
+};
+const mul = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
+
+/** Shop paint seen on real streets: blacks, deep greens and reds gone dull, creams, greys, bare aluminium. */
+const PAINTS = [0x1d1e1f, 0x24332b, 0x4b2420, 0x222c38, 0xb7ab90, 0x5e6163, 0x3e2d22, 0x4d605c, 0x7c7f80, 0x2a2826];
+const AWNINGS = [0x24382c, 0x58241f, 0x202a36, 0x262626, 0x86775b, 0x6c7072, 0x4a3a2a, 0x39504f];
+const CANVAS_PALE = 0xb9b09a;
+const STONE = [0x8f887a, 0x9b9484, 0x77736b, 0x5c5954];
+const DARK_METAL = 0x1b1c1d;
+
+/** Rooms of tex.shop_atlas by shop name; the lobby is the last. */
+const ROOM: Readonly<Record<string, number>> = {
+  LAUNDROMAT: 0, NAILS: 1, TATTOO: 1, LIQUOR: 2, PHARMACY: 2, DELI: 2, CAFE: 3, DONUTS: 3, TACOS: 3, PIZZA: 3, DINER: 3,
+  PAWN: 4, 'SURF SHOP': 4, ARCADE: 4, VINYL: 4, PHONES: 4, GUNS: 4, 'BAIL BONDS': 5, BAR: 6,
+};
+const LOBBY_ROOM = 7;
+
+/** What a kit front leaves for the night lights: its doorway's middle, width, soffit and depth. */
+export interface KitDoorway {
+  x: number;
+  z: number;
+  w: number;
+  top: number;
+  depth: number;
+}
+
+export interface FrontFrame {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  y0: number;
+  y1: number;
+  /** From the wall to its lot edge (m). */
+  gap: number;
+  seed: number;
+}
+
+/** Wall-local drawing: s along the wall, o out from it (negative: into the building), y over the pavement. */
+class Front {
+  readonly len: number;
+  private readonly ux: number;
+  private readonly uz: number;
+  constructor(readonly g: GeoBuilder, private readonly f: FrontFrame) {
+    this.len = Math.hypot(f.bx - f.ax, f.bz - f.az);
+    this.ux = (f.bx - f.ax) / this.len;
+    this.uz = (f.bz - f.az) / this.len;
+  }
+  at(s: number, o: number, y: number): [number, number, number] {
+    return [this.f.ax + this.ux * s - this.uz * o, this.f.y0 + y, this.f.az + this.uz * s + this.ux * o];
+  }
+  box(s0: number, s1: number, o0: number, o1: number, y0: number, y1: number, c: RGB): void {
+    const [ax, , az] = this.at(s0, o0, 0);
+    const [bx, , bz] = this.at(s1, o1, 0);
+    this.g.box(Math.min(ax, bx), this.f.y0 + y0, Math.min(az, bz), Math.max(ax, bx), this.f.y0 + y1, Math.max(az, bz), { uv: { kind: 'world', scale: 1 }, color: c, bottom: y0 > 0.3 });
+  }
+  /** A quad through four wall-local corners (s, o, y), counter-clockwise from in front. */
+  quad(p: ReadonlyArray<readonly [number, number, number]>, uv: readonly number[], c: RGB, g = this.g): void {
+    const q = p.map(([s, o, y]) => this.at(s, o, y));
+    g.quad(...q[0]!, ...q[1]!, ...q[2]!, ...q[3]!, uv, c);
+  }
+  /** A panel facing the street. */
+  face(s0: number, s1: number, o: number, y0: number, y1: number, c: RGB): void {
+    this.quad([[s0, o, y0], [s1, o, y0], [s1, o, y1], [s0, o, y1]], [0, 0, 1, 0, 1, 1, 0, 1], c);
+  }
+}
+
+/** The batches of the kit's ground floors. */
+export class ShopKit {
+  /** Joinery, boards, awnings, steps: vertex coloured, weathered, two-sided. */
+  readonly trim = new GeoBuilder(true);
+  /** Panes: uv in metres in the room (across the front, up from the floor), colour = room size and shutter, seed = hours. */
+  readonly glass = new GeoBuilder(true, true);
+  readonly signs = new GeoBuilder(true, true);
+
+  /** A shop's front; returns its doorway for the lamps. */
+  shop(f: FrontFrame, plan: ShopFrontage): KitDoorway {
+    const w = new Front(this.trim, f);
+    const r = (k: number) => hashInts(f.seed, k, plan.building, 0x5c0b) / 4294967296;
+    const name = SHOPS[plan.shop]!.name;
+    const k = w.len / CELL_DESIGN.shop.w;
+    const band = f.y1 - f.y0;
+    const metal = r(1) < 0.3;
+    const paint = metal ? lin(r(2) < 0.5 ? 0x8a8c8c : 0x2b2c2d) : lin(PAINTS[Math.floor(r(2) * PAINTS.length)]!);
+    const frame = metal ? paint : mul(paint, 0.92);
+    const top = band - 0.98;
+    const winTop = Math.min(top - 0.12, 3.35);
+    const bulk = metal ? 0.42 : 0.62;
+    const m = 0.16;
+    const doorS = DOOR_U[plan.shop]! * w.len;
+    const doorHalf = 0.5 * Math.min(k, 1.1);
+    const d0 = doorS - doorHalf;
+    const d1 = doorS + doorHalf;
+    const depth = DOOR_OPENING[plan.shop]!.depth + 0.25;
+    const step = hasStep(plan) ? STEP_TOP : 0;
+    const room = ROOM[name] ?? 4;
+    const hours = packHours(shopHours(plan.shop, plan.seed));
+    const shut = r(3) < SHOPS[plan.shop]!.hours.shutter ? 1 : 0;
+    const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => this.pane(w, s0, s1, o, y0, y1, room, hours, shut, r(4) < 0.5);
+
+    // The window's run and the door's bay, either way round.
+    const winLeft = doorS > w.len / 2;
+    const [a0, a1] = winLeft ? [m, d0 - 0.16] : [d1 + 0.16, w.len - m];
+    // Bulkhead: panels in a frame, a sill over it.
+    this.panels(w, a0, a1, 0, bulk, frame, metal);
+    w.box(a0 - 0.03, a1 + 0.03, -0.06, 0.09, bulk, bulk + 0.06, mul(frame, 1.12));
+    // Glass, mullions, transom lights.
+    const bays = Math.max(2, Math.round((a1 - a0) / (metal ? 1.5 : 1.15)));
+    const transom = metal ? winTop : Math.min(2.72, winTop - 0.35);
+    pane(a0, a1, -0.05, bulk + 0.06, winTop);
+    for (let i = 0; i <= bays; i++) {
+      const s = a0 + ((a1 - a0) * i) / bays;
+      const half = i === 0 || i === bays ? 0.045 : 0.028;
+      w.box(Math.max(a0, s - half), Math.min(a1, s + half), -0.07, 0.04, bulk + 0.06, winTop, frame);
+    }
+    if (transom < winTop) w.box(a0, a1, -0.07, 0.05, transom, transom + 0.07, frame);
+    w.box(a0, a1, -0.07, 0.05, winTop - 0.05, winTop, frame);
+
+    // The doorway: posts either side, a glazed door set back, its transom, the soffit and side glass.
+    const dTop = 2.18 + step;
+    for (const [s0, s1] of [[d0 - 0.16, d0], [d1, d1 + 0.16]] as const) {
+      w.box(s0, s1, -0.05, 0.06, 0, winTop, frame);
+      w.box(s0 - 0.015, s1 + 0.015, -0.05, 0.08, 0, 0.22, mul(frame, 0.8));
+    }
+    // What is left of the wall beyond the door's far post.
+    const [e0, e1] = winLeft ? [d1 + 0.16, w.len - m] : [m, d0 - 0.16];
+    if (e1 - e0 > 0.05) w.box(e0, e1, -0.05, 0.02, 0, winTop, mul(frame, 0.95));
+    w.box(d0, d1, -depth, 0.02, -0.02, Math.max(step, 0.015), lin(0x5d5a55));
+    w.box(d0 - 0.02, d0, -depth, -0.04, 0, winTop, mul(frame, 0.9));
+    w.box(d1, d1 + 0.02, -depth, -0.04, 0, winTop, mul(frame, 0.9));
+    w.quad([[d0, -depth, winTop], [d1, -depth, winTop], [d1, 0, winTop], [d0, 0, winTop]], [0, 0, 1, 0, 1, 1, 0, 1], lin(0x9a958a));
+    pane(d0, d1, -depth + 0.02, dTop + 0.07, winTop);
+    w.box(d0, d1, -depth, -depth + 0.07, dTop, dTop + 0.07, frame);
+    this.door(w, d0, d1, -depth, step, dTop, metal ? lin(0x7d7f80) : r(5) < 0.5 ? frame : lin(PAINTS[Math.floor(r(6) * PAINTS.length)]!), room, hours);
+    if (step) w.box(d0 - 0.15, d1 + 0.15, 0, 0.34, -0.02, STEP_TOP, lin(0x77736b));
+
+    // The signboard under a moulding.
+    const s0 = top - 0.1;
+    const s1 = band - 0.16;
+    w.box(m, w.len - m, -0.05, 0.05, winTop, s0, mul(frame, 0.96));
+    const board = Math.floor(r(7) * SIGN_KINDS);
+    const thick = board === 1 ? 0.2 : 0.09;
+    w.box(m + 0.05, w.len - m - 0.05, -0.02, thick - 0.004, s0, s1 - 0.02, board === 1 ? lin(0x6f7172) : mul(frame, 0.8));
+    w.box(m - 0.02, w.len - m + 0.02, -0.02, 0.17, s1 - 0.02, s1 + 0.05, mul(frame, 1.08));
+    this.signs.seed = hours;
+    w.quad([[m + 0.08, thick, s0 + 0.03], [w.len - m - 0.08, thick, s0 + 0.03], [w.len - m - 0.08, thick, s1 - 0.05], [m + 0.08, thick, s1 - 0.05]], signUv(plan.shop, board, (w.len - 2 * m - 0.16) / (s1 - s0 - 0.08)), [board === 1 ? 1 : 0.16, r(8), 0], this.signs);
+    this.signs.seed = 0;
+    // Swan-neck lamps over a painted board.
+    if (board !== 1 && plan.awning === 'none') {
+      const n = Math.max(2, Math.round(w.len / 1.7));
+      for (let i = 0; i < n; i++) {
+        const s = m + ((w.len - 2 * m) * (i + 0.5)) / n;
+        w.box(s - 0.012, s + 0.012, 0.1, 0.42, s1 + 0.12, s1 + 0.145, lin(DARK_METAL));
+        w.box(s - 0.07, s + 0.07, 0.34, 0.5, s1 - 0.02, s1 + 0.12, lin(DARK_METAL));
+      }
+    }
+    if (plan.awning !== 'none') this.awning(w, m + 0.04, w.len - m - 0.04, s0 + 0.02, Math.min(1.35, Math.max(0.8, f.gap + 0.3)), awningKind(plan.awning), lin(AWNINGS[Math.floor(r(9) * AWNINGS.length)]!), r(10));
+    const [dx, , dz] = w.at(doorS, 0, 0);
+    return { x: dx, z: dz, w: d1 - d0, top: f.y0 + winTop, depth };
+  }
+
+  /** A lobby's front: tall panes in dark metal between stone, a pair of doors where `door` is its place along the wall. */
+  lobby(f: FrontFrame, door: number | null, hours: number): KitDoorway | null {
+    const w = new Front(this.trim, f);
+    const r = (k: number) => hashInts(f.seed, k, 0x10bb) / 4294967296;
+    const band = f.y1 - f.y0;
+    const metal = lin(r(1) < 0.5 ? 0x232425 : 0x5a4a34);
+    const stone = lin(STONE[Math.floor(r(2) * STONE.length)]!);
+    const top = band - 0.62;
+    const m = 0.16;
+    w.box(m, w.len - m, -0.05, 0.07, top, band - 0.1, stone);
+    w.box(m, w.len - m, -0.05, 0.1, top - 0.03, top + 0.05, metal);
+    const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => this.pane(w, s0, s1, o, y0, y1, LOBBY_ROOM, -hours - 1, 0, r(4) < 0.5);
+    const run = (a0: number, a1: number) => {
+      if (a1 - a0 < 0.2) return;
+      w.box(a0, a1, -0.05, 0.08, 0, 0.34, mul(stone, 0.8));
+      pane(a0, a1, -0.04, 0.34, top);
+      const n = Math.max(1, Math.round((a1 - a0) / 1.5));
+      for (let i = 0; i <= n; i++) {
+        const s = a0 + ((a1 - a0) * i) / n;
+        w.box(Math.max(a0, s - 0.03), Math.min(a1, s + 0.03), -0.08, 0.08, 0.34, top, metal);
+      }
+      w.box(a0, a1, -0.08, 0.05, 2.5, 2.57, metal);
+    };
+    if (door === null) {
+      run(m, w.len - m);
+      return null;
+    }
+    const half = 0.95;
+    const depth = 0.6;
+    run(m, door - half - 0.25);
+    run(door + half + 0.25, w.len - m);
+    for (const s of [door - half - 0.25, door + half]) w.box(s, s + 0.25, -depth, 0.1, 0, top, stone);
+    w.quad([[door - half, -depth, top], [door + half, -depth, top], [door + half, 0, top], [door - half, 0, top]], [0, 0, 1, 0, 1, 1, 0, 1], lin(0x9a958a));
+    w.box(door - half, door + half, -depth, 0, -0.02, 0.015, lin(0x3f3c38));
+    pane(door - half, door + half, -depth + 0.02, 2.5, top);
+    w.box(door - half, door + half, -depth, -depth + 0.08, 2.42, 2.5, metal);
+    this.door(w, door - half, door, -depth, 0, 2.42, metal, LOBBY_ROOM, -hours - 1);
+    this.door(w, door, door + half, -depth, 0, 2.42, metal, LOBBY_ROOM, -hours - 1);
+    const [dx, , dz] = w.at(door, 0, 0);
+    return { x: dx, z: dz, w: 2 * half, top: f.y0 + top, depth };
+  }
+
+  /** A pane over [s0, s1] by [y0, y1], `o` out from the wall. `hours` is packed, or -1 - seed for a lobby. */
+  private pane(w: Front, s0: number, s1: number, o: number, y0: number, y1: number, room: number, hours: number, shut: number, flip: boolean): void {
+    this.glass.seed = hours;
+    w.quad([[s0, o, y0], [s1, o, y0], [s1, o, y1], [s0, o, y1]], [s0, y0, s1, y0, s1, y1, s0, y1], [w.len, room + (flip ? 0.5 : 0), shut], this.glass);
+    this.glass.seed = 0;
+  }
+
+  /** A glazed door leaf standing at `o`: stiles, rails, a kick plate and a pull. */
+  private door(w: Front, s0: number, s1: number, o: number, y0: number, y1: number, c: RGB, room: number, hours: number): void {
+    const st = 0.09;
+    const f = o + 0.06;
+    w.box(s0, s0 + st, o, f, y0, y1, c);
+    w.box(s1 - st, s1, o, f, y0, y1, c);
+    w.box(s0 + st, s1 - st, o, f, y1 - 0.12, y1, c);
+    w.box(s0 + st, s1 - st, o, f, y0, y0 + 0.28, c);
+    w.box(s0 + st, s1 - st, o, f, y0 + 0.98, y0 + 1.06, c);
+    w.face(s0 + 0.05, s1 - 0.05, f + 0.004, y0 + 0.04, y0 + 0.24, lin(0x8b8a86));
+    w.box(s1 - st - 0.02, s1 - st + 0.015, f, f + 0.06, y0 + 0.85, y0 + 1.3, lin(0x9a9a98));
+    this.pane(w, s0 + st, s1 - st, o + 0.03, y0 + 0.28, y1 - 0.12, room, hours, 0, false);
+  }
+
+  /** A bulkhead's face: raised panels between stiles, or plain metal sheet. */
+  private panels(w: Front, s0: number, s1: number, y0: number, y1: number, c: RGB, plain: boolean): void {
+    w.face(s0, s1, -0.02, y0, y1, mul(c, 0.8));
+    w.box(s0, s1, -0.03, 0.05, y0, y0 + 0.12, mul(c, 0.75));
+    if (plain) {
+      w.box(s0, s1, -0.03, 0.02, y0 + 0.12, y1, c);
+      return;
+    }
+    w.box(s0, s1, -0.03, 0.03, y1 - 0.07, y1, c);
+    const n = Math.max(1, Math.round((s1 - s0) / 0.95));
+    for (let i = 0; i <= n; i++) {
+      const s = s0 + ((s1 - s0) * i) / n;
+      w.box(Math.max(s0, s - 0.05), Math.min(s1, s + 0.05), -0.03, 0.03, y0 + 0.12, y1 - 0.07, c);
+      if (i < n) w.box(s + 0.13, s + (s1 - s0) / n - 0.13, -0.03, 0.012, y0 + 0.2, y1 - 0.14, mul(c, 0.94));
+    }
+  }
+
+  /**
+   * A fabric awning: cloth stretched over arms from the wall, sagging between them, with a scalloped or straight valance and
+   * a frame seen from beneath; or a shallow metal canopy.
+   */
+  private awning(w: Front, s0: number, s1: number, top: number, depth: number, kind: 'cloth' | 'striped' | 'metal', c: RGB, r: number): void {
+    const iron = lin(DARK_METAL);
+    if (kind === 'metal') {
+      w.box(s0, s1, 0, depth, top - 0.2, top - 0.06, mul(iron, 1.2));
+      for (const s of [s0 + 0.4, s1 - 0.4]) w.quad([[s, 0, top + 0.5], [s, depth - 0.1, top - 0.08], [s + 0.025, depth - 0.1, top - 0.05], [s + 0.025, 0, top + 0.53]], [0, 0, 1, 0, 1, 1, 0, 1], iron);
+      return;
+    }
+    const drop = 0.55 + 0.2 * r;
+    const val = 0.2 + 0.05 * r;
+    const arms = Math.max(2, Math.round((s1 - s0) / 1.7));
+    const nx = arms * 6;
+    const nz = 5;
+    const pale = lin(CANVAS_PALE);
+    const y = (i: number, j: number): number => {
+      const u = (i % 6) / 6;
+      const v = j / nz;
+      return top - drop * v - 0.035 * Math.sin(Math.PI * u) * Math.sin(Math.PI * Math.min(v * 1.15, 1)) - 0.02 * Math.sin(Math.PI * v);
+    };
+    const P = (i: number, j: number): [number, number, number] => [s0 + ((s1 - s0) * i) / nx, (depth * j) / nz, y(i, j)];
+    const uv = [0, 0, 1, 0, 1, 1, 0, 1];
+    for (let i = 0; i < nx; i++) {
+      const col = kind === 'striped' && Math.floor(i / 2) % 2 === 1 ? pale : c;
+      for (let j = 0; j < nz; j++) w.quad([P(i, j + 1), P(i + 1, j + 1), P(i + 1, j), P(i, j)], uv, col);
+      const [a, , ya] = P(i, nz);
+      const [b, , yb] = P(i + 1, nz);
+      const low = (q: number) => 0.03 * Math.abs(Math.sin((q / 2) * Math.PI));
+      w.quad([[a, depth, ya - val + low(i)], [b, depth, yb - val + low(i + 1)], [b, depth, yb], [a, depth, ya]], uv, mul(col, 0.94));
+    }
+    for (const s of [s0, s1]) {
+      const q: Array<[number, number, number]> = [[s, 0, top - drop * 0.8], [s, depth, top - drop - 0.02], [s, depth, top - drop], [s, 0, top]];
+      w.quad(q, uv, mul(c, 0.9));
+    }
+    for (let a = 0; a <= arms; a++) {
+      const s = Math.min(s1 - 0.03, Math.max(s0 + 0.03, s0 + ((s1 - s0) * a) / arms));
+      w.quad([[s, 0.01, top - drop - 0.25], [s, depth - 0.02, top - drop - 0.03], [s, depth - 0.02, top - drop], [s, 0.01, top - drop - 0.21]], uv, iron);
+    }
+    w.box(s0, s1, depth - 0.035, depth - 0.01, top - drop - 0.03, top - drop, iron);
+  }
+}
+
+// --- signboards -------------------------------------------------------------------------------------------------
+
+const SIGN_KINDS = 3;
+const SIGN_W = 1024;
+const SIGN_H = 104;
+const SIGN_COLS = 2;
+const SIGN_ROWS = Math.ceil((SHOPS.length * SIGN_KINDS) / SIGN_COLS);
+/** The boards' lettering is drawn for a board this much wider than high. */
+const SIGN_ASPECT = 9;
+
+/** Atlas rectangle of a shop's board; a narrower board shows the middle of it. */
+function signUv(shop: number, kind: number, aspect: number): number[] {
+  const n = shop * SIGN_KINDS + kind;
+  const col = n % SIGN_COLS;
+  const row = Math.floor(n / SIGN_COLS);
+  const k = Math.min(1, Math.max(0.72, aspect / SIGN_ASPECT));
+  const u0 = (col + 0.5 - k * 0.498) / SIGN_COLS;
+  const u1 = (col + 0.5 + k * 0.498) / SIGN_COLS;
+  const v1 = 1 - (row + 0.02) / SIGN_ROWS;
+  const v0 = 1 - (row + 0.98) / SIGN_ROWS;
+  return [u0, v0, u1, v0, u1, v1, u0, v1];
+}
+
+const BOARDS: ReadonlyArray<readonly [string, string]> = [['#1d2420', '#c9b98a'], ['#231c1a', '#d6cdb8'], ['#2a1513', '#d1c39c'], ['#161c26', '#cdd0cc'], ['#c4bba4', '#2b2622'], ['#2c2d2d', '#c8c6be'], ['#3c4a44', '#d8d0b8']];
+const LIGHTBOX = ['#7a1f1a', '#1f4030', '#1d3350', '#2a2a2a', '#8a4a16'];
+const FACES = ['700 62px Georgia, "Times New Roman", serif', '400 64px Anton, Impact, sans-serif', '700 60px "Helvetica Neue", Arial, sans-serif', '700 68px Rajdhani, "Arial Narrow", sans-serif'];
+
+/** Every shop's name on three boards: hand-painted, an old lightbox, letters on dark metal. */
+export function shopSignTexture(): THREE.CanvasTexture {
+  const [c, m] = canvas(SIGN_W * SIGN_COLS, SIGN_H * SIGN_ROWS);
+  const h = (a: number, b: number) => hashInts(a, b, 0x516e) / 4294967296;
+  SHOPS.forEach((s, i) => {
+    for (let k = 0; k < SIGN_KINDS; k++) {
+      const n = i * SIGN_KINDS + k;
+      const x = (n % SIGN_COLS) * SIGN_W;
+      const y = Math.floor(n / SIGN_COLS) * SIGN_H;
+      const mid = y + SIGN_H / 2;
+      m.save();
+      m.beginPath();
+      m.rect(x, y, SIGN_W, SIGN_H);
+      m.clip();
+      m.textBaseline = 'middle';
+      m.textAlign = 'center';
+      const spaced = (sp: number) => ((m as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${sp}px`);
+      const name = s.name;
+      if (k === 1) {
+        // An acrylic lightbox gone yellow at its edges, the name in one flat colour.
+        const g = m.createLinearGradient(0, y, 0, y + SIGN_H);
+        g.addColorStop(0, '#b9b096');
+        g.addColorStop(0.25, '#d3ccb6');
+        g.addColorStop(0.75, '#cfc7ae');
+        g.addColorStop(1, '#a89c7e');
+        m.fillStyle = g;
+        m.fillRect(x, y, SIGN_W, SIGN_H);
+        const ink = LIGHTBOX[Math.floor(h(i, 3) * LIGHTBOX.length)]!;
+        m.fillStyle = ink;
+        m.fillRect(x, y + SIGN_H - 15, SIGN_W, 6);
+        m.font = FACES[1 + Math.floor(h(i, 4) * 3)]!;
+        spaced(5);
+        m.fillText(name, x + SIGN_W / 2, mid - 5);
+        // Seams between the acrylic sheets.
+        m.fillStyle = 'rgba(60,52,40,0.45)';
+        for (const q of [0.34, 0.67]) m.fillRect(x + SIGN_W * q, y, 2, SIGN_H);
+      } else {
+        const [bg, ink] = k === 0 ? BOARDS[Math.floor(h(i, 5) * BOARDS.length)]! : (['#202122', '#b9b6ac'] as const);
+        m.fillStyle = bg;
+        m.fillRect(x, y, SIGN_W, SIGN_H);
+        if (k === 0) {
+          m.strokeStyle = ink;
+          m.globalAlpha = 0.55;
+          m.lineWidth = 2.5;
+          m.strokeRect(x + 14, y + 10, SIGN_W - 28, SIGN_H - 20);
+          m.globalAlpha = 1;
+        }
+        m.font = FACES[k === 0 ? (h(i, 6) < 0.6 ? 0 : 3) : 2]!;
+        spaced(k === 0 ? 7 : 15);
+        if (k === 2) {
+          // Standing letters drop a shade on the board.
+          m.fillStyle = 'rgba(0,0,0,0.65)';
+          m.fillText(name, x + SIGN_W / 2 + 5, mid + 8);
+        }
+        m.fillStyle = ink;
+        m.fillText(name, x + SIGN_W / 2, mid + 3);
+      }
+      spaced(0);
+      // Rain streaks from the moulding and dirt along the foot.
+      for (let q = 0; q < 60; q++) {
+        const sx = x + h(n * 97 + q, 7) * SIGN_W;
+        const len = SIGN_H * (0.2 + 0.8 * h(n * 97 + q, 8));
+        const g = m.createLinearGradient(0, y, 0, y + len);
+        g.addColorStop(0, `rgba(28,24,18,${(0.04 + 0.14 * h(n * 97 + q, 9)).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(28,24,18,0)');
+        m.fillStyle = g;
+        m.fillRect(sx, y, 2 + 9 * h(n * 97 + q, 10), len);
+      }
+      m.restore();
+    }
+  });
+  const t = toTexture(c, true, false);
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}
+
+// --- materials --------------------------------------------------------------------------------------------------
+
+const WORLD_VARY = '#include <common>\nvarying vec3 vKPos;\nvarying vec3 vKNrm;';
+const WORLD_SET = '#include <begin_vertex>\nvKPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvKNrm = normalize(mat3(modelMatrix) * objectNormal);';
+
+/** Weathering of painted and stone trim, chained after a material's own patches: blotches off a scan, splashed dirt above the pavement, streaks. */
+export function withGrime<T extends THREE.MeshStandardMaterial>(mat: T, key: string, foot = 0.5): T {
+  const prev = mat.onBeforeCompile.bind(mat);
+  const prevKey = mat.customProgramCacheKey.bind(mat);
+  const scan = sharedAtlas('tex.concrete_wall_008.albedo', true);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    shader.uniforms.uScan = { value: scan };
+    shader.uniforms.uFoot = { value: foot };
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', WORLD_VARY).replace('#include <begin_vertex>', WORLD_SET);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vKPos;\nvarying vec3 vKNrm;\nuniform sampler2D uScan;\nuniform float uFoot;\nfloat kGrit = 1.0;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec2 k = abs(vKNrm.y) > 0.7 ? vKPos.xz : vec2(vKPos.x + vKPos.z, vKPos.y);
+  float a = dot(texture2D(uScan, k * 0.62).rgb, vec3(1.35));
+  float b = dot(texture2D(uScan, k * 0.11 + 0.37).rgb, vec3(1.35));
+  float s = dot(texture2D(uScan, vec2(k.x * 1.3, k.y * 0.06)).rgb, vec3(1.35));
+  kGrit = a;
+  float dirt = uFoot * exp(-max(vKPos.y - 0.15, 0.0) * 3.2) * (0.4 + 0.8 * b) + 0.3 * smoothstep(0.95, 0.7, s) * (1.0 - abs(vKNrm.y));
+  diffuseColor.rgb *= clamp(0.55 + 0.45 * a, 0.6, 1.3) * clamp(0.6 + 0.4 * b, 0.7, 1.25);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.068, 0.058), clamp(dirt, 0.0, 0.7));
+}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (1.35 - 0.35 * kGrit), 0.2, 1.0);');
+  };
+  mat.customProgramCacheKey = () => `${prevKey()}|${key}`;
+  return mat;
+}
+
+const fogged = <T extends THREE.Material>(mat: T, bu: BuildingUniforms, key: string): T => {
+  mat.onBeforeCompile = (shader) => patchBuildingFog(shader, bu);
+  mat.customProgramCacheKey = () => key;
+  return mat;
+};
+
+export function shopTrimMaterial(bu: BuildingUniforms): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide });
+  mat.name = 'shop-kit';
+  return withGrime(fogged(mat, bu, 'gta7-shop-kit'), 'grime', 0.75);
+}
+
+export function shopSignMaterial(bu: BuildingUniforms, nu: NightUniforms): THREE.MeshStandardMaterial {
+  const map = shopSignTexture();
+  const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0 });
+  mat.name = 'shop-signs';
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uHour: nu.hour, uNight: nu.night });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aSeed;\nattribute vec3 color;\nflat varying vec3 vSign;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSign = vec3(color.r, color.g, aSeed);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nflat varying vec3 vSign;\nuniform float uHour;\nuniform float uNight;${FRONT_LIT_GLSL}`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * uNight * frontLit(0.0, vSign.z, uHour, 0.0) * (vSign.x > 0.5 ? vec3(1.25, 1.14, 0.95) : vec3(0.75, 0.55, 0.34) * (0.35 + 0.65 * fract(vMapUv.y * 28.5)));');
+    patchBuildingFog(shader, bu);
+  };
+  mat.customProgramCacheKey = () => 'gta7-shop-signs';
+  return mat;
+}
+
+/** Glass before a rendered interior. The vertex colour is (front length, room + 0.5 if mirrored, shutter at night). */
+export function shopGlassMaterial(bu: BuildingUniforms, nu: NightUniforms): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.05, metalness: 0 });
+  mat.name = 'shop-glass';
+  const rooms = sharedAtlas('tex.shop_atlas.albedo');
+  mat.userData.textures = [rooms];
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uRooms: { value: rooms }, uHour: nu.hour, uNight: nu.night, uOccupancy: nu.occupancy });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aSeed;\nattribute vec3 color;\nflat varying vec4 vPane;\nvarying vec2 vIn;\nvarying vec3 vKPos;\nvarying vec3 vKNrm;')
+      .replace('#include <begin_vertex>', `${WORLD_SET}\nvPane = vec4(color, aSeed);\nvIn = uv;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nflat varying vec4 vPane;\nvarying vec2 vIn;\nvarying vec3 vKPos;\nvarying vec3 vKNrm;\nuniform sampler2D uRooms;\nuniform float uHour;\nuniform float uNight;\nuniform float uOccupancy;${FRONT_LIT_GLSL}\n${roomGlsl(true)}`)
+      .replace('#include <map_fragment>', `
+${GLASS_VARS}
+vec3 kLight = vec3(0.0);
+float kRough = 0.04;
+{
+  vec3 N = normalize(vKNrm + vec3(0.0, 1e-5, 0.0));
+  vec3 U = vec3(N.z, 0.0, -N.x);
+  vec3 V = normalize(vKPos - cameraPosition);
+  vec3 Vt = vec3(dot(V, U), V.y, max(-dot(V, N), 0.03));
+  float room = floor(vPane.y);
+  float flip = step(0.25, fract(vPane.y));
+  float deep;
+  vec3 box = vec3(max(vPane.x, 4.0), 3.6, 6.0);
+  vec3 rm = roomAt(uRooms, vec3(vIn, 0.0), Vt, box, vec2(mod(room, 2.0), 3.0 - floor(room / 2.0)), vec2(2.0, 4.0), flip, dFdx(vIn) / box.xy, dFdy(vIn) / box.xy, deep);
+  float open = vPane.w < 0.0 ? frontLit(1.0, 0.0, uHour, uOccupancy) : frontLit(0.0, vPane.w, uHour, 0.0);
+  float shut = vPane.z > 0.5 && open < 0.5 && (uHour >= 20.0 || uHour < 8.0) ? 1.0 : 0.0;
+  // Daylight reaches a little way in; the shop's own lamps show the rest.
+  diffuseColor.rgb = rm * mix(0.3, 0.08, deep);
+  kLight = rm * mix(0.13, 0.95, uNight) * mix(0.05, 1.0, open) * mix(1.1, 0.8, deep);
+  // Fingerprints and street dust, thicker at the foot.
+  float dust = 0.05 + 0.1 * exp(-max(vIn.y - 0.5, 0.0) * 3.0);
+  diffuseColor.rgb += vec3(0.2, 0.19, 0.17) * dust;
+  gGlass = 1.0;
+  if (shut > 0.5) {
+    float rib = fract(vIn.y / 0.085);
+    diffuseColor.rgb = vec3(0.23, 0.235, 0.24) * (0.55 + 0.45 * smoothstep(0.0, 0.45, rib) * (1.0 - smoothstep(0.6, 1.0, rib)));
+    kLight = vec3(0.0);
+    gGlass = 0.0;
+    kRough = 0.5;
+  }
+  gF0 = vec3(0.085);
+  gSky = vec2(vKPos.y, floor(vPane.w) * 0.013);
+}`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = kRough;')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += kLight;')
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${GLASS_F0}`)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${GLASS_MIRROR}`);
+    patchBuildingFog(shader, bu);
+  };
+  mat.customProgramCacheKey = () => 'gta7-shop-glass';
+  return mat;
+}
