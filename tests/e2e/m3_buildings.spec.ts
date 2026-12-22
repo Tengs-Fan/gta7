@@ -99,8 +99,9 @@ test.describe('mission 3 buildings', () => {
         const R = g.game.renderer;
         ${frames(20)}
         R.render(0, false);
+        // The street kit's walls draw their windows from three atlases: joinery, its normals and the rooms.
         const m = R.city.materials.facades.get('office');
-        return { calls: g.state().render.calls, px: g.samplePixels(), image: !!m.map.image, glass: !!m.userData.facade.glass.image };
+        return { calls: g.state().render.calls, px: g.samplePixels(), image: !!m.map.image, glass: m.userData.facade.textures.length === 3 && m.userData.facade.textures.every((t) => !!t.image) };
       })()`) as () => Promise<{ calls: number; px: { colors: number; std: number }; image: boolean; glass: boolean }>,
     );
     expect(r.image && r.glass).toBe(true);
