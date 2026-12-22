@@ -13,7 +13,7 @@ describe('the balance of sun and sky', () => {
     const five = sunLight(0.343, new THREE.Color());
     expect(lum(five)).toBeLessThan(lum(noon));
     expect(five.r / five.b).toBeGreaterThan((noon.r / noon.b) * 1.4);
-    // Open shade is lit by the sky alone: two to four stops under the sun.
+    // Open shade is lit by the sky alone: about three stops under the sun.
     expect(lum(noon) / skyShare(0.93)).toBeGreaterThan(4);
     expect(lum(five) / skyShare(0.343)).toBeGreaterThan(4);
   });
