@@ -93,7 +93,7 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | bake-windows | Window joinery baked with scripts/assets/bake/windows.py from ph-modular_urban_apartments_facade and modelled frames | this project, from Poly Haven models | https://polyhaven.com/a/modular_urban_apartments_facade | CC0 |  | tex.window_atlas.albedo, tex.window_atlas.normal |
 | bake-rooms | Rooms and shops rendered with scripts/assets/bake/rooms.py from the Poly Haven furniture and floors listed here | this project, from Poly Haven models | https://polyhaven.com/models | CC0 |  | tex.room_atlas.albedo, tex.shop_atlas.albedo |
 | bake-leaves | Leaf sprays laid out with scripts/assets/bake/leafatlas.py from the leaves of jacaranda_tree | this project, from a Poly Haven model | https://polyhaven.com/a/jacaranda_tree | CC0 |  | tex.leaf_atlas.albedo |
-| bake-hydrant | fire_hydrant (Poly Haven model, 1K), reduced with scripts/assets/bake/hydrant.py | this project, from a Poly Haven model | https://polyhaven.com/a/fire_hydrant | CC0 |  | street.hydrant |
+| bake-hydrant | fire_hydrant (Poly Haven model, 1K), reduced with scripts/assets/bake/hydrant.py | this project, from a Poly Haven model | https://polyhaven.com/a/fire_hydrant | CC0 |  | street.hydrant, street.hydrant_far |
 
 ## Speech
 

@@ -18,4 +18,6 @@ export const bakedMaps = [
 
 export const streetModels = [
   { id: 'street.hydrant', src: 'baked/hydrant.glb', license: 'bake-hydrant' },
+  // Past the distance level and below High: the same hydrant in 260 triangles (its own texture is not used).
+  { id: 'street.hydrant_far', src: 'baked/hydrant_far.glb', license: 'bake-hydrant' },
 ];

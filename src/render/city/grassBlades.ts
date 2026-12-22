@@ -16,7 +16,7 @@ const FULL = 6;
 const CELL = 0.125;
 const PER_TILE = (TILE / CELL) ** 2;
 const POOL = 45;
-const BLADES = 9;
+const BLADES = 7;
 
 interface Lawn { minX: number; minZ: number; maxX: number; maxZ: number; /** Blade height, times. */ tall: number }
 

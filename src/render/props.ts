@@ -868,7 +868,8 @@ export class PropsView {
     this.buildLamps(get('lamp'));
     this.buildSignals(get('signal'));
     const hydrant = streetModel('street.hydrant');
-    if (hydrant) this.buildSimple(get('hydrant'), hydrant.geometry, hydrant.material);
+    const hydrantFar = streetModel('street.hydrant_far');
+    if (hydrant) this.makeInstanced(hydrant.geometry, hydrant.material, get('hydrant'), PropsView.standard, hydrantFar ? { far: boundedAs(hydrantFar.geometry, hydrant.geometry), below: 'far' } : {});
     else this.buildSimple(get('hydrant'), hydrantGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45, metalness: 0.1 }));
     this.buildSimple(get('bench'), benchGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.78, metalness: 0.15 }));
     this.buildSimple(get('bin'), binGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.3 }));

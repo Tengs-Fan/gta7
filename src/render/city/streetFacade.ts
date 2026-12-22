@@ -34,24 +34,26 @@ export interface StreetWall {
   luma: number;
   /** Courses of cut stone: block width and height (m), 0 for none. */
   joint: readonly [number, number];
+  /** The scan's own colour is dropped (a red-painted sheet), its light and shade kept. */
+  grey?: boolean;
   /** Share of a style's buildings. */
   share: number;
 }
 
 const RED: StreetWall = { set: 'red_brick', tile: 1.4, tint: [1.2, 1.18, 1.2], luma: 0.163, joint: [0, 0], share: 0.45 };
 const DARK: StreetWall = { set: 'red_brick_03', tile: 1, tint: [1.55, 1.5, 1.45], luma: 0.101, joint: [0, 0], share: 0.3 };
-const BUFF: StreetWall = { set: 'yellow_brick', tile: 2, tint: [0.95, 1.13, 1.4], luma: 0.281, joint: [0, 0], share: 0.25 };
+const BUFF: StreetWall = { set: 'yellow_brick', tile: 2, tint: [1.0, 1.1, 1.26], luma: 0.281, joint: [0, 0], share: 0.25 };
 const LIME: StreetWall = { set: 'concrete_wall_008', tile: 2.7, tint: [2.05, 2.05, 2.5], luma: 0.242, joint: [1.2, 0.555], share: 0.4 };
 const RENDER: StreetWall = { set: 'plastered_wall', tile: 2, tint: [1.25, 1.24, 1.26], luma: 0.404, joint: [0, 0], share: 0.35 };
 const SPANDREL: StreetWall = { set: 'concrete_wall_008', tile: 2.7, tint: [0.13, 0.145, 0.17], luma: 0.242, joint: [0, 0], share: 1 };
-const METAL: StreetWall = { set: 'box_profile_metal_sheet', tile: 3, tint: [2.6, 2.7, 2.8], luma: 0.045, joint: [0, 0], share: 0.5 };
+const METAL: StreetWall = { set: 'box_profile_metal_sheet', tile: 3, tint: [6.6, 7.0, 7.2], luma: 0.045, joint: [0, 0], share: 0.5, grey: true };
 
 export const STREET_WALLS: Record<FacadeStyle, readonly StreetWall[]> = {
   brick: [RED, DARK, BUFF],
   stucco: [RENDER, { ...BUFF, share: 0.3 }, { ...LIME, share: 0.35 }],
   office: [{ ...LIME, share: 0.6 }, { ...BUFF, share: 0.4 }],
   hotel: [{ ...RENDER, share: 1 }],
-  house: [{ ...RENDER, share: 1 }],
+  house: [{ ...RENDER, share: 0.5 }, { ...RED, share: 0.25 }, { ...BUFF, share: 0.25 }],
   warehouse: [METAL, { ...DARK, share: 0.5 }],
   glassBlue: [SPANDREL],
   glassTeal: [SPANDREL],
@@ -296,6 +298,7 @@ ${GLASS_VARS}
   vec2 wuv = wm / uWallS.x;
   vec2 bOff = vec2(fHB * 7.3, fHB * 3.1);
   vec4 wt = texture2D(map, wuv);
+  wt.rgb = mix(wt.rgb, vec3(fLuma(wt.rgb)), uWinShape.y);
   float blotch = fLuma(textureLod(map, wm / (uWallS.x * 7.3) + bOff, 3.0).rgb) / uWallS.y;
   float broad = fLuma(textureLod(map, wm.yx / (uWallS.x * 23.0) + bOff.yx, 4.0).rgb) / uWallS.y;
   vec3 wall = wt.rgb * uWallTint * clamp(mix(1.0, blotch, 0.42), 0.6, 1.4) * clamp(mix(1.0, broad, 0.5), 0.7, 1.3);
@@ -542,7 +545,7 @@ export function createStreetFacade(style: FacadeStyle, wallIx: number, night: Fa
     uDesign: { value: design },
     uDesigns: { value: look.designs.length },
     uWinRect: { value: new THREE.Vector4(win.x0, win.y0, win.x1, win.y1) },
-    uWinShape: { value: new THREE.Vector4(style === 'glassBlue' || style === 'glassTeal' ? 0.1 : style === 'office' ? 0.18 : 0.2, 0, win.ribbon ? 1 : 0, win.skip) },
+    uWinShape: { value: new THREE.Vector4(style === 'glassBlue' || style === 'glassTeal' ? 0.1 : style === 'office' ? 0.18 : 0.2, wall.grey ? 1 : 0, win.ribbon ? 1 : 0, win.skip) },
     uCellM: { value: new THREE.Vector2(cell.w, cell.h) },
     uWallS: { value: new THREE.Vector4(wall.tile, wall.luma, wall.joint[0], wall.joint[1]) },
     uWallTint: { value: new THREE.Vector3(...wall.tint) },

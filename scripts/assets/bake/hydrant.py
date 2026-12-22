@@ -1,4 +1,4 @@
-# blender -b --factory-startup -P hydrant.py -- <in.gltf> <out.glb> <name part to keep> <triangles>
+# blender -b --factory-startup -P hydrant.py -- <in.gltf> <out.glb> <name part to keep> <triangles> [texture size]
 import bpy, sys
 a=sys.argv[sys.argv.index('--')+1:]
 bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=a[0])
@@ -16,6 +16,7 @@ o.data.calc_loop_triangles(); n=len(o.data.loop_triangles)
 m=o.modifiers.new('d','DECIMATE'); m.ratio=float(a[3])/n; bpy.ops.object.modifier_apply(modifier='d')
 bpy.ops.object.shade_smooth()
 o.name='hydrant'; print('TRIS',n,len(o.data.polygons),[tuple(round(v,2) for v in o.dimensions)])
+size=int(a[4]) if len(a)>4 else 512
 for i in bpy.data.images:
-    if i.size[0]>512: i.scale(512,512)
+    if i.size[0]>size: i.scale(size,size)
 bpy.ops.export_scene.gltf(filepath=a[1],export_format='GLB',export_yup=True,export_image_format='WEBP',export_image_quality=82)

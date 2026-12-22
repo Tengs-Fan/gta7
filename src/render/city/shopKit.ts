@@ -23,6 +23,8 @@ const mul = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 /** Shop paint seen on real streets: blacks, deep greens and reds gone dull, creams, greys, bare aluminium. */
 const PAINTS = [0x1d1e1f, 0x24332b, 0x4b2420, 0x222c38, 0xb7ab90, 0x5e6163, 0x3e2d22, 0x4d605c, 0x7c7f80, 0x2a2826];
 const AWNINGS = [0x24382c, 0x58241f, 0x202a36, 0x262626, 0x86775b, 0x6c7072, 0x4a3a2a, 0x39504f];
+const HOUSE_DOORS = [0x3a2219, 0x2a3a34, 0x4a1f1c, 0x26303c, 0x5a4028, 0x2b2b2a];
+const SHUTTERS = [0x7d8182, 0x6a7474, 0x8a8477, 0x4f5a63];
 const CANVAS_PALE = 0xb9b09a;
 const STONE = [0x8f887a, 0x9b9484, 0x77736b, 0x5c5954];
 const DARK_METAL = 0x1b1c1d;
@@ -65,6 +67,10 @@ class Front {
     this.ux = (f.bx - f.ax) / this.len;
     this.uz = (f.bz - f.az) / this.len;
   }
+  /** The same wall, drawing into another batch. */
+  on(g: GeoBuilder): Front {
+    return new Front(g, this.f);
+  }
   at(s: number, o: number, y: number): [number, number, number] {
     return [this.f.ax + this.ux * s - this.uz * o, this.f.y0 + y, this.f.az + this.uz * s + this.ux * o];
   }
@@ -89,11 +95,13 @@ export class ShopKit {
   /** Joinery, boards, awnings, steps: vertex coloured, weathered, two-sided. */
   readonly trim = new GeoBuilder(true);
   /** Panes: uv in metres in the room (across the front, up from the floor), colour = room size and shutter, seed = hours. */
+  /** Awnings and canopies, in the joinery's material: the part of a front that throws a shadow worth its triangles. */
+  readonly covers = new GeoBuilder(true);
   readonly glass = new GeoBuilder(true, true);
   readonly signs = new GeoBuilder(true, true);
 
-  /** A shop's front; returns its doorway for the lamps. */
-  shop(f: FrontFrame, plan: ShopFrontage): KitDoorway {
+  /** A shop's front, its door the other way round when `flip`; returns its doorway for the lamps. */
+  shop(f: FrontFrame, plan: Pick<ShopFrontage, 'shop' | 'awning' | 'color' | 'building' | 'index' | 'side' | 'seed'>, flip = false): KitDoorway {
     const w = new Front(this.trim, f);
     const r = (k: number) => hashInts(f.seed, k, plan.building, 0x5c0b) / 4294967296;
     const name = SHOPS[plan.shop]!.name;
@@ -106,7 +114,7 @@ export class ShopKit {
     const winTop = Math.min(top - 0.12, 3.35);
     const bulk = metal ? 0.42 : 0.62;
     const m = 0.16;
-    const doorS = DOOR_U[plan.shop]! * w.len;
+    const doorS = (flip ? 1 - DOOR_U[plan.shop]! : DOOR_U[plan.shop]!) * w.len;
     const doorHalf = 0.5 * Math.min(k, 1.1);
     const d0 = doorS - doorHalf;
     const d1 = doorS + doorHalf;
@@ -220,6 +228,50 @@ export class ShopKit {
     return { x: dx, z: dz, w: 2 * half, top: f.y0 + top, depth };
   }
 
+  /** A house's front door at `s`, over a step `sill` high: a panelled door in a white surround under a small transom. */
+  houseDoor(f: FrontFrame, s: number, sill: number): void {
+    const w = new Front(this.trim, f);
+    const r = (k: number) => hashInts(f.seed, k, 0xd00f) / 4294967296;
+    const white = lin(0xb9b5aa);
+    const c = lin(HOUSE_DOORS[Math.floor(r(1) * HOUSE_DOORS.length)]!);
+    const h = 0.47;
+    const top = sill + 2.06;
+    w.box(s - h - 0.14, s - h, -0.05, 0.07, sill, top + 0.36, white);
+    w.box(s + h, s + h + 0.14, -0.05, 0.07, sill, top + 0.36, white);
+    w.box(s - h - 0.2, s + h + 0.2, -0.05, 0.12, top + 0.34, top + 0.46, white);
+    w.box(s - h, s + h, -0.05, 0.05, top, top + 0.05, white);
+    w.box(s - h, s + h, -0.05, 0.1, sill - 0.02, sill + 0.03, lin(0x6d6a64));
+    w.face(s - h, s + h, 0.012, sill, top, c);
+    // Two tall panels over two short ones, in raised mouldings.
+    for (const [a, b] of [[-h + 0.1, -0.05], [0.05, h - 0.1]] as const) for (const [y0, y1] of [[0.2, 0.8], [0.98, 1.9]] as const) {
+      w.box(s + a, s + b, 0, 0.03, sill + y0, sill + y1, mul(c, 1.1));
+      w.box(s + a + 0.04, s + b - 0.04, 0, 0.036, sill + y0 + 0.04, sill + y1 - 0.04, mul(c, 0.86));
+    }
+    w.box(s + h - 0.09, s + h - 0.05, 0.01, 0.07, sill + 0.94, sill + 1.06, lin(0x9c8550));
+    w.face(s - h, s + h, 0.012, top + 0.05, top + 0.34, lin(0x20262a));
+  }
+
+  /** A loading bay's roller shutter from `s0` to `s1`, `h` high: slats in guides under a housing, a dented foot rail, bollards. */
+  rollerDoor(f: FrontFrame, s0: number, s1: number, h: number): void {
+    const w = new Front(this.trim, f);
+    const r = (k: number) => hashInts(f.seed, k, 0x4011) / 4294967296;
+    const c = lin(SHUTTERS[Math.floor(r(1) * SHUTTERS.length)]!);
+    const frame = lin(0x3a3d3e);
+    const n = Math.round(h / 0.11);
+    for (let i = 0; i < n; i++) {
+      const y0 = (h * i) / n;
+      const y1 = (h * (i + 1)) / n;
+      const mid = y0 + (y1 - y0) * 0.62;
+      const t = mul(c, 0.94 + 0.12 * r(20 + i));
+      w.quad([[s0, 0.02, y0], [s1, 0.02, y0], [s1, 0.045, mid], [s0, 0.045, mid]], [0, 0, 1, 0, 1, 1, 0, 1], t);
+      w.quad([[s0, 0.045, mid], [s1, 0.045, mid], [s1, 0.015, y1], [s0, 0.015, y1]], [0, 0, 1, 0, 1, 1, 0, 1], mul(t, 0.8));
+    }
+    w.box(s0, s1, 0, 0.06, 0, 0.12, mul(frame, 1.4));
+    for (const s of [s0 - 0.12, s1]) w.box(s, s + 0.12, -0.05, 0.1, 0, h + 0.1, frame);
+    w.box(s0 - 0.15, s1 + 0.15, -0.05, 0.36, h, h + 0.4, mul(frame, 1.2));
+    for (const s of [s0 - 0.3, s1 + 0.3]) w.box(s - 0.07, s + 0.07, 0.35, 0.49, -0.02, 0.95, lin(0x9a7a22));
+  }
+
   /** A pane over [s0, s1] by [y0, y1], `o` out from the wall. `hours` is packed, or -1 - seed for a lobby. */
   private pane(w: Front, s0: number, s1: number, o: number, y0: number, y1: number, room: number, hours: number, shut: number, flip: boolean): void {
     this.glass.seed = hours;
@@ -262,7 +314,8 @@ export class ShopKit {
    * A fabric awning: cloth stretched over arms from the wall, sagging between them, with a scalloped or straight valance and
    * a frame seen from beneath; or a shallow metal canopy.
    */
-  private awning(w: Front, s0: number, s1: number, top: number, depth: number, kind: 'cloth' | 'striped' | 'metal', c: RGB, r: number): void {
+  private awning(front: Front, s0: number, s1: number, top: number, depth: number, kind: 'cloth' | 'striped' | 'metal', c: RGB, r: number): void {
+    const w = front.on(this.covers);
     const iron = lin(DARK_METAL);
     if (kind === 'metal') {
       w.box(s0, s1, 0, depth, top - 0.2, top - 0.06, mul(iron, 1.2));
