@@ -686,7 +686,7 @@ export function eyeGain(open: number): number {
 /** Overcast: what the closed deck gives open ground, a little more than the clear sky does. */
 const DECK_LIGHT = 1.25;
 /** The night sky's light on open ground: the moon's and the city's glow off the air. */
-const NIGHT_SKY = 0.13;
+const NIGHT_SKY = 0.17;
 /** The moon's share of its old strength: it was the night's key light, and the lamps are now. */
 const CITY_MOON = 0.4;
 /** What the walls and streets send back of the sky's light they catch. */
@@ -1307,7 +1307,7 @@ export class Environment {
       const dt = time - this.eyeTime;
       this.eyeTime = time;
       this.eyeOpen = dt >= 0 && dt < 1 && this.eyeOpen > 0 ? seen + (this.eyeOpen - seen) * Math.exp(-dt / EYE_SECONDS) : seen;
-      const day = lerp(e.low * (1 + 0.3 * smoothstep(0.25, 0.02, sunDir.y)), e.noon, smoothstep(0.25, 0.85, sunDir.y)) * eyeGain(this.eyeOpen);
+      const day = lerp(e.low * (1 + 0.65 * smoothstep(0.25, 0.02, sunDir.y)), e.noon, smoothstep(0.25, 0.85, sunDir.y)) * eyeGain(this.eyeOpen);
       renderer.toneMappingExposure = lerp(day * (1 + 0.5 * cloud), e.night, night);
     }
 
