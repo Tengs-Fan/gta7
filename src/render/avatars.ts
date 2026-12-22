@@ -35,6 +35,8 @@ const WIDTH = TEXELS * PER_ROW;
 const PALM = 0.085;
 /** How fast motion capture takes over from the simulation's joints and gives way to them (1/s). */
 const TAKE_OVER = 9;
+/** Someone standing looks round once in this long (s). */
+const LOOK_EVERY = 24;
 
 interface Clip {
   frames: number;
@@ -104,6 +106,8 @@ interface State {
   /** Share of motion capture (0 the simulation's joints). */
   mocap: number;
   walk: number;
+  /** How long he has stood (s). */
+  still: number;
   phase: number;
   x: number;
   z: number;
@@ -343,7 +347,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     if (!s) {
       const person = this.castOf(c, local);
       if (!person) return false;
-      s = { person, mocap: 1, walk: 0, phase: hash(c.id, 3), x: c.pos.x, z: c.pos.z, speed: 0, frame: this.frame };
+      s = { person, mocap: 1, walk: 0, still: hash(c.id, 5) * LOOK_EVERY, phase: hash(c.id, 3), x: c.pos.x, z: c.pos.z, speed: 0, frame: this.frame };
       this.states.set(c, s);
     }
     this.now = s;
@@ -420,6 +424,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     s.mocap = fresh ? (free ? 1 : 0) : clamp(s.mocap + (free ? dt : -dt) * TAKE_OVER, 0, 1);
     s.speed = fresh ? c.speed : damp(s.speed, c.speed, 10, dt);
     s.walk = fresh ? (c.speed > 0.3 ? 1 : 0) : damp(s.walk, c.speed > 0.3 ? 1 : 0, 9, dt);
+    s.still = c.speed > 0.3 ? 0 : s.still + dt;
     if (s.mocap < 1) this.fromJoints(P, k);
     if (s.mocap > 0) {
       this.fromMotion(P, c, s, k, dt);
@@ -554,8 +559,12 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     for (const q of this.mq) q.set(0, 0, 0, 0);
     this.mp.set(0, 0, 0);
     if (s.walk < 0.999) {
-      const idle = M.idle[own < 0.75 ? 0 : 1]!;
-      this.sample(idle, ((this.time + own * 37) / idle.seconds) % 1, 1 - s.walk);
+      // Standing, and every so often a long look up and down the street.
+      const [idle, look] = [M.idle[0]!, M.idle[1]!];
+      const at = (s.still % LOOK_EVERY) - (LOOK_EVERY - look.seconds);
+      const l = clamp(Math.min(at, look.seconds - at) / 0.5, 0, 1);
+      if (l < 1) this.sample(idle, ((this.time + own * 37) / idle.seconds) % 1, (1 - s.walk) * (1 - l));
+      if (l > 0) this.sample(look, clamp(at / look.seconds, 0, 0.999), (1 - s.walk) * l);
     }
     if (s.walk > 0.001) {
       const pace = (clip: Clip) => clip.stride / clip.seconds;
