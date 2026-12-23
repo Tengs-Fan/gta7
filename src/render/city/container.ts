@@ -84,13 +84,14 @@ export function containerGeometry(): THREE.BufferGeometry {
   }
   for (const s of [-1, 1]) {
     const [x0, x1] = s < 0 ? [-HX + IN, -HX + 0.1] : [HX - 0.1, HX - IN];
-    g.block(x0, H - 0.12, -HZ + cz, x1, H - 0.002, HZ - cz, 'frame', FULL, 'zZ');
-    g.block(x0, 0.01, -HZ + cz, x1, 0.16, HZ - cz, 'sill', FULL, 'zZy');
+    g.block(x0, H - 0.12, -HZ + cz, x1, H, HZ - cz, 'frame', FULL, 'zZ');
+    g.block(x0, 0, -HZ + cz, x1, 0.16, HZ - cz, 'sill', FULL, 'zZy');
     const [z0, z1] = s < 0 ? [-HZ + IN, -HZ + 0.1] : [HZ - 0.1, HZ - IN];
-    g.block(-HX + cx, H - 0.14, z0, HX - cx, H - 0.002, z1, 'frame', FULL, 'xX');
-    g.block(-HX + cx, 0.01, z0, HX - cx, 0.16, z1, 'frame', FULL, 'xXy');
+    g.block(-HX + cx, H - 0.14, z0, HX - cx, H, z1, 'frame', FULL, 'xX');
+    g.block(-HX + cx, 0, z0, HX - cx, 0.16, z1, 'frame', FULL, 'xXy');
   }
-  // The walls, set back in the frame, and the roof.
+  // The walls, set back in the frame, the roof, and a floor that keeps the sun from shining through.
+  g.side('y', -HX + 0.1, 0.14, -HZ + 0.1, HX - 0.1, 0, HZ - 0.1, 'frame', FULL);
   g.side('x', -HX + WALL_IN, 0.16, -HZ + 0.13, 0, H - 0.12, HZ - 0.13, 'side', FULL);
   g.side('X', 0, 0.16, -HZ + 0.13, HX - WALL_IN, H - 0.12, HZ - 0.13, 'side', FULL);
   g.side('z', -HX + 0.15, 0.16, -HZ + WALL_IN, HX - 0.15, H - 0.14, 0, 'end', FULL);
@@ -221,20 +222,24 @@ const SKIN = /* glsl */ `#include <color_fragment>
   // The corrugation: crest, slope, trough, slope; across the doors broader and lying down. It fades where a pixel spans it.
   float pitch = door ? 0.46 : 0.278;
   float t = ( door ? p.y : p.x ) / pitch;
-  float ribbed = wall || door || roof ? 1.0 - smoothstep( 0.22, 0.6, fwidth( t ) ) : 0.0;
+  float wide = fwidth( t );
+  float ribbed = wall || door || roof ? 1.0 - smoothstep( 0.2, 0.5, wide ) : 0.0;
   t = fract( t );
-  float down = smoothstep( 0.24, 0.29, t ) - smoothstep( 0.46, 0.51, t );
-  float up = smoothstep( 0.74, 0.79, t ) - smoothstep( 0.95, 1.0, t );
-  float deep = smoothstep( 0.3, 0.5, t ) - smoothstep( 0.75, 0.97, t );
+  // The slopes' edges are no sharper than a pixel.
+  float soft = 0.025 + 0.6 * min( wide, 0.2 );
+  float down = smoothstep( 0.17 - soft, 0.17 + soft, t ) - smoothstep( 0.4 - soft, 0.4 + soft, t );
+  float up = smoothstep( 0.67 - soft, 0.67 + soft, t ) - smoothstep( 0.9 - soft, 0.9 + soft, t );
+  float deep = smoothstep( 0.2, 0.42, t ) - smoothstep( 0.65, 0.87, t );
   if ( ! door ) bxSlope = ( up - down ) * ribbed * ( roof ? 0.22 : 0.56 );
   // Paint: bleached and chalky by its years, mended in squares of a newer tone.
   vec3 paint = diffuseColor.rgb;
   float age = dice.z;
   float grey = dot( paint, vec3( 0.2126, 0.7152, 0.0722 ) );
   paint = mix( paint, vec3( grey * 1.25 + 0.035 ), 0.08 + 0.34 * age ) * ( 0.8 + 0.4 * mid );
-  vec2 sq = ( p + dice.wx * 3.0 ) / vec2( 1.67, 1.1 );
-  float mended = step( 0.94, fract( sin( dot( floor( sq ), vec2( 41.3, 289.1 ) ) + id ) * 43758.5453 ) ) * ( wall ? 1.0 : 0.0 );
-  paint *= mix( 1.0, 0.72, mended );
+  // Where a dent was cut out and a plate let in, once on some of the sides: rolled over by hand.
+  vec2 sq = abs( p - vec2( 1.5 + 9.0 * dice.w, 0.55 + 1.2 * dice.x ) ) - vec2( 0.35 + 0.5 * dice.y, 0.28 + 0.3 * dice.w );
+  float mended = ( 1.0 - smoothstep( -0.02, 0.03, max( sq.x, sq.y ) + 0.09 * ( fine - 0.5 ) ) ) * step( 0.55, dice.y ) * ( part < 0.5 ? 1.0 : 0.0 );
+  paint *= mix( 1.0, 0.78, mended );
   // The line's name along the side and the box's number: worn with the paint, dark on a pale box.
   float mark = 0.0;
   if ( part < 0.5 ) {
@@ -252,12 +257,12 @@ const SKIN = /* glsl */ `#include <color_fragment>
   float edge = exp( -p.y * 3.2 ) * 0.55 + exp( -( 2.6 - p.y ) * 6.0 ) * 0.32;
   if ( part > 3.5 && part < 6.5 ) edge = 0.42;
   if ( roof ) edge = 0.5;
-  float rust = smoothstep( 0.0, 0.1, mid * 0.62 + fine * 0.38 + edge * 0.3 + ( run - 0.5 ) * 0.35 - 0.86 + 0.22 * age );
-  float tear = smoothstep( 0.5, 0.72, run ) * ( 0.15 + 0.5 * age ) * ( wall ? 1.0 : 0.4 );
+  float rust = smoothstep( 0.0, 0.1, mid * 0.62 + fine * 0.38 + edge * 0.3 + ( run - 0.5 ) * 0.45 - 0.82 + 0.25 * age );
+  float tear = smoothstep( 0.46, 0.66, run ) * ( 0.25 + 0.65 * age ) * ( wall ? 0.45 + 0.55 * smoothstep( 0.3, 2.3, p.y ) : 0.35 );
   vec3 oxide = mix( vec3( 0.07, 0.027, 0.014 ), vec3( 0.23, 0.092, 0.036 ), fine );
   if ( part > 6.5 ) {
     // Galvanised rods and catches; the gaskets.
-    paint = part > 7.5 ? vec3( 0.018 ) : vec3( 0.27, 0.275, 0.27 ) * vColor.rgb * ( 0.7 + 0.6 * fine );
+    paint = part > 7.5 ? vec3( 0.018 ) : vec3( 0.4, 0.405, 0.4 ) * vColor.rgb * ( 0.7 + 0.6 * fine );
     rust *= part > 7.5 ? 0.0 : 0.8;
     tear = 0.0;
   }
@@ -274,7 +279,7 @@ const SKIN = /* glsl */ `#include <color_fragment>
   }
   diffuseColor.rgb = col;
   bxRough = mix( mix( 0.48, 0.72, age ) + 0.2 * ( mid - 0.5 ), 0.93, max( rust, part > 7.5 ? 1.0 : 0.0 ) );
-  bxMetal = part > 6.5 && part < 7.5 ? 0.55 * ( 1.0 - rust ) : 0.0;
+  bxMetal = part > 6.5 && part < 7.5 ? 0.15 * ( 1.0 - rust ) : 0.0;
 }`;
 
 /** The containers' skin; the instance colour is the paint. */
