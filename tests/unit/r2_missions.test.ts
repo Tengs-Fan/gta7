@@ -1118,8 +1118,7 @@ describe('staged missions', () => {
     // In by the door on his own feet, which stands open whatever the hour.
     sim.clock.hours = 23;
     teleport(sim, bank.x, bank.z);
-    stepUntil(sim, () => objective(sim) !== 'Go to the First Azura Bank', 6, 1 / 60, input({ moveZ: 1, cameraYaw: Math.PI / 2 }));
-    step(sim, 0.2);
+    for (let t = 0; t < 4 && objective(sim) !== 'Draw a gun and point it at somebody'; t += 1 / 60) sim.update(1 / 60, input({ moveZ: 1, cameraYaw: Math.PI / 2 }));
     expect(objective(sim)).toBe('Draw a gun and point it at somebody');
   });
 

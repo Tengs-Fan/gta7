@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import type { Character, Vehicle } from '../../src/sim/entities';
 import type { PlayerInput } from '../../src/sim/input';
 import type { MissionCtx } from '../../src/sim/missions/runner';
-import { missionSpots } from '../../src/sim/missions/spots';
 import type { Sim, SimOptions } from '../../src/sim/sim';
 import { at, internals, longestLane, officer } from './r2_police_helpers';
 import { input, makeSim, placeInCar, step, teleport } from './helpers';

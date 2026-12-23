@@ -19,6 +19,9 @@ const FOV = { wide: 40, over: 30, close: 24, hand: 34, guest: 34, long: 15 } as 
 /** How far (m) the camera creeps in over a second, and at most. */
 const CREEP = 0.035;
 const CREEP_MAX = 0.2;
+/** Two he watches have met when they are this near (m), and are then seen from so far beside them. */
+const MET = 1.8;
+const HANDS_OFF = 3.4;
 /** It keeps this far (m) off a wall. */
 const SKIN = 0.3;
 
@@ -51,6 +54,20 @@ export function sceneView(world: StaticWorld, scene: Scene, player: Character, t
     mid.set((c.pos.x + g.pos.x) / 2, (head(c) + head(g)) / 2 - 0.35, (c.pos.z + g.pos.z) / 2);
     const [px, pz] = [player.pos.x - mid.x, player.pos.z - mid.z];
     const far = Math.hypot(px, pz) || 1;
+    const [gx, gz] = [c.pos.x - g.pos.x, c.pos.z - g.pos.z];
+    const apart = Math.hypot(gx, gz) || 1;
+    if (apart < MET) {
+      // They have met: from beside the two of them, on his side if there is room, on what goes from hand to hand.
+      const beside = (side: number) => out.eye.set(mid.x + (gz / apart) * HANDS_OFF * side, mid.y + 0.15, mid.z - (gx / apart) * HANDS_OFF * side);
+      let side = px * gz - pz * gx > 0 ? 1 : -1;
+      const got = room(world, mid.x, mid.y, mid.z, beside(side));
+      if (got < HANDS_OFF && room(world, mid.x, mid.y, mid.z, beside(-side)) > got) side = -side;
+      const clear = room(world, mid.x, mid.y, mid.z, beside(side));
+      if (clear < HANDS_OFF) out.eye.lerpVectors(mid, out.eye, clear / HANDS_OFF);
+      out.at.copy(mid);
+      out.fov = FOV.hand;
+      return out;
+    }
     const off = Math.min(far, 15);
     out.eye.set(mid.x + (px / far) * off, mid.y + 0.55, mid.z + (pz / far) * off);
     out.at.copy(mid);

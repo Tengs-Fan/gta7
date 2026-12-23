@@ -221,8 +221,9 @@ function* theBack(m: MissionCtx): Script {
   const { sim } = m;
   const { marina } = missionSpots(sim.world);
   const place = sim.world.places.bank!;
-  const { bay } = place;
-  const at = { x: bay ? (bay.minX + bay.maxX) / 2 + 0.1 : 33.7, z: bay ? (bay.minZ + bay.maxZ) / 2 : -138.7 };
+  const bay = place.bay!;
+  // By the open bay, its nose to Elm Street: straight on, and out.
+  const at = { x: bay.maxX + 1.25, z: (bay.minZ + bay.maxZ) / 2 };
   for (const v of sim.vehicles) if (!v.persistent && v.driver !== sim.player && Math.hypot(v.pos.x - at.x, v.pos.z - at.z) < 6) sim.removeVehicle(v);
   const car = m.spawnVehicle('sports', at.x, at.z, Math.PI, 0x1c1c1c);
   const mk = m.mark(car, 'Getaway car', 0x3dd9ff);
