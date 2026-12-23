@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { boxGaps, DOCK_FAR, dockThings, dockYards, forkliftGeometry, mastGeometry, timberGeometry, yardAt } from '../../src/render/city/dockYard';
+import { boxGaps, dockThings, dockYards } from '../../src/render/city/dockPlan';
+import { DOCK_FAR, forkliftGeometry, mastGeometry, timberGeometry, yardAt } from '../../src/render/city/dockYard';
 import { DressingRules } from '../../src/render/dressing';
 import { CURB_H } from '../../src/world/constants';
 import { rectContains } from '../../src/world/layout';

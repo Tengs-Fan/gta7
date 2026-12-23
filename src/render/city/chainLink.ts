@@ -110,10 +110,10 @@ function wireTexture(): THREE.Texture {
   return t;
 }
 
-export const chainFrameMaterial = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.55, metalness: 0.35 });
+export const chainFrameMaterial = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ name: 'chain-frame', color: 0xffffff, vertexColors: true, roughness: 0.55, metalness: 0.35 });
 
 /** Blended, so that far off the wire thins to a veil instead of breaking up. */
-export const chainWireMaterial = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ map: wireTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.3 });
+export const chainWireMaterial = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ name: 'chain-wire', map: wireTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.3 });
 
 /** The port's notice on the wire, facing the street. */
 export function noticeGeometry(): THREE.BufferGeometry {
@@ -157,5 +157,5 @@ export function noticeMaterial(): THREE.MeshStandardMaterial {
   ctx.fillRect(0, 200, 384, 56);
   const map = toTexture(c, true, false);
   map.anisotropy = 4;
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.6, metalness: 0.1 });
+  return new THREE.MeshStandardMaterial({ name: 'chain-notice', map, roughness: 0.6, metalness: 0.1 });
 }

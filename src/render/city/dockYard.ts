@@ -6,28 +6,18 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
-import { BAY, containerYards, streetSides, type ContainerYard } from '../../world/dockFence';
+import { BAY, streetSides } from '../../world/dockFence';
 import { hashInts, rectContains, type CityLayout } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
 import { landScan } from '../country/land';
 import { box, cyl, ModelBuilder } from '../furniture';
 import { canvas, toTexture } from '../textures/misc';
-import { CONTAINER } from './container';
+import { CONTAINER, dockThings, dockYards, MAST, type DockYard } from './dockPlan';
+import { DOCK_LIGHT, dockNight, type DockLight } from './dockLight';
 import { PLANTS, type FlowerBeds } from './flowerBeds';
-import type { YardThing } from './louYard';
 import { frame, tube } from './parks';
 import type { NightSource } from '../canyonLight';
 import type { GeoBuilder, RGB } from '../geo';
-
-/** A container yard, or with no bays the apron round a shed. */
-export type DockYard = ContainerYard;
-
-/** The docks' unbuilt parcels and the ground round their sheds. */
-export function dockYards(layout: CityLayout): DockYard[] {
-  const yards = containerYards(layout);
-  return layout.ground.filter((g) => g.kind === 'dirt' && layout.blocks.some((b) => b.district === 'docks' && rectContains(b.rect, (g.rect.minX + g.rect.maxX) / 2, (g.rect.minZ + g.rect.maxZ) / 2)))
-    .map(({ rect: r }) => yards.find((y) => y.rect === r) ?? { rect: r, alongX: r.maxX - r.minX >= r.maxZ - r.minZ, bays: 0, rows: 0 });
-}
 
 /** For setGroundAttribute: metres along the rows and across them, and the yard's size the same way. */
 export const yardAt = (y: DockYard) => (x: number, _y: number, z: number, out: number[]): void => {
@@ -79,6 +69,9 @@ function stencils(): THREE.Texture {
 const PARS = /* glsl */ `
 uniform sampler2D uYardScan;
 uniform sampler2D uYardSigns;
+uniform sampler2D uYardLight;
+uniform vec4 uYardRect;
+uniform float uDockNight;
 varying vec4 vYard;
 varying vec4 vYardIn;
 float ydRough = 0.9;
@@ -131,7 +124,7 @@ const ALBEDO = /* glsl */ `
     // The bay's outline and its number in yellow, worn off where wheels and boxes go.
     float worn = smoothstep( 0.3, 0.62, n1 * 0.6 + grit.g * 0.5 + 0.08 * lane );
     float paint = ydLine( out1 - 0.3, 0.05, px ) * in1;
-    vec2 g = ( b - vec2( 0.3, 3.0 ) ) / vec2( 0.86, 1.5 );
+    vec2 g = ( b - vec2( 0.3, 2.78 ) ) / vec2( 0.8, 1.38 );
     if ( in1 > 0.5 && g.x > 0.0 && g.x < 3.0 && g.y > 0.0 && g.y < 1.0 ) {
       float k = floor( g.x );
       float glyph = k < 0.5 ? 10.0 + mod( bay.y + what.w, 14.0 ) : k < 1.5 ? floor( ( bay.x + 1.0 ) / 10.0 ) : mod( bay.x + 1.0, 10.0 );
@@ -170,11 +163,11 @@ const ALBEDO = /* glsl */ `
   col = mix( col, mix( vec3( 0.03, 0.028, 0.025 ), vec3( 0.075, 0.1, 0.035 ), smoothstep( 0.42, 0.62, n1 ) ), max( split * 0.75, joints * 0.85 ) );
   col = mix( col, vec3( 0.024, 0.0235, 0.023 ), dark );
   // Silt where the rain stands: a pale rim, a dark middle.
-  float low = gN( gp * 0.043 + 0.21 ) * 0.78 + n2 * 0.22;
-  float pool = smoothstep( 0.6, 0.66, low );
+  float low = gN( gp * 0.043 + 0.21 ) * 0.78 + n2 * 0.22 + ( n1 - 0.5 ) * 0.07 + ( grit.g - 0.5 ) * 0.05;
+  float pool = smoothstep( 0.58, 0.68, low );
   float rim = pool * ( 1.0 - smoothstep( 0.655, 0.7, low ) );
-  col = mix( col, vec3( 0.1, 0.09, 0.075 ) * ( 0.75 + 0.5 * broad.g ), pool * 0.6 );
-  col = mix( col, vec3( 0.2, 0.185, 0.16 ), rim * 0.38 );
+  col = mix( col, vec3( 0.1, 0.09, 0.075 ) * ( 0.75 + 0.5 * broad.g ), pool * 0.34 );
+  col = mix( col, vec3( 0.2, 0.185, 0.16 ), rim * 0.19 * smoothstep( 0.35, 0.75, n1 * 0.6 + gN( gp * 0.13 + 0.55 ) * 0.4 ) );
   // Oil and grease.
   float drip = smoothstep( 0.665, 0.76, gN( gp * 0.19 + 0.81 ) * 0.7 + gN( gp * 0.9 + 0.3 ) * 0.3 );
   wet = drip * ( 1.0 - pool );
@@ -189,8 +182,8 @@ const ALBEDO = /* glsl */ `
 }`;
 
 /** The car parks' material laid as the docks' yards; its mesh carries aYard (yardAt) and aYardIn (yardKind). */
-export function dockYardMaterial(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
-  const uniforms = { uYardScan: { value: landScan() }, uYardSigns: { value: stencils() } };
+export function dockYardMaterial(mat: THREE.MeshStandardMaterial, light: DockLight): THREE.MeshStandardMaterial {
+  const uniforms = { uYardScan: { value: landScan() }, uYardSigns: { value: stencils() }, uYardLight: { value: light.ground }, uYardRect: { value: new THREE.Vector4(...light.rect) }, uDockNight: dockNight };
   const prior = mat.onBeforeCompile;
   const priorKey = mat.customProgramCacheKey.bind(mat);
   mat.onBeforeCompile = (shader, renderer) => {
@@ -202,6 +195,7 @@ export function dockYardMaterial(mat: THREE.MeshStandardMaterial): THREE.MeshSta
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\n${PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${ALBEDO}`)
+      .replace('#include <aomap_fragment>', DOCK_LIGHT('texture2D( uYardLight, ( gp - uYardRect.xy ) / uYardRect.zw ).rg'))
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nroughnessFactor = mix( min( roughnessFactor, ydRough ), ydRough, 0.7 );');
   };
   mat.customProgramCacheKey = () => `${priorKey()}|gta7-dock-yard`;
@@ -212,45 +206,11 @@ export function dockYardMaterial(mat: THREE.MeshStandardMaterial): THREE.MeshSta
 // ---------------------------------------------------------------------------
 // What stands about
 
-/** The gaps between two boxes that stand end to end: their middles, and the way across the row. */
-export function boxGaps(layout: CityLayout): Array<{ x: number; z: number; alongX: boolean; yard: number }> {
-  const foot = layout.props.filter((p) => p.kind === 'container' && p.y < CURB_H + 0.1);
-  return dockYards(layout).flatMap((y, yard) => {
-    const own = foot.filter((p) => rectContains(y.rect, p.x, p.z));
-    const [dx, dz] = y.alongX ? [BAY.step, 0] : [0, BAY.step];
-    return own.filter((p) => own.some((o) => Math.hypot(o.x - p.x - dx, o.z - p.z - dz) < 0.1)).map((p) => ({ x: p.x + dx / 2, z: p.z + dz / 2, alongX: y.alongX, yard }));
-  });
-}
-
-/** Two masts and a forklift a yard, and pallets, drums and timber in every other gap. */
-export function dockThings(world: { layout: CityLayout }): YardThing[] {
-  const out: YardThing[] = [];
-  const gaps = boxGaps(world.layout);
-  const seen = new Map<number, number>();
-  for (const g of gaps) {
-    const n = seen.get(g.yard) ?? 0;
-    seen.set(g.yard, n + 1);
-    const r = (k: number) => (hashInts(Math.round(g.x * 10), Math.round(g.z * 10), k) >>> 0) / 4294967296;
-    // Facing across the row, out of the gap.
-    const rot = (g.alongX ? 0 : Math.PI / 2) + (r(1) < 0.5 ? Math.PI : 0);
-    const [ax, az] = g.alongX ? [0, 1] : [1, 0];
-    const add = (kind: YardThing['kind'], off: number, color = 0xffffff, turn = 0, hx = 0.6, hz = 0.6) => out.push({ kind, x: g.x + ax * off, z: g.z + az * off, rot: rot + turn, color, hx, hz, back: false });
-    if (n % 7 === 1) add('mast', 0, 0xffffff, 0, 0.25, 0.25);
-    else if (n % 9 === 3) add('forklift', 0, [0xc88a1c, 0xb5521e, 0x9a9c98][Math.floor(r(2) * 3)]!, 0, 0.6, 1.2);
-    else if (r(3) < 0.62) {
-      const k = r(4);
-      if (k < 0.4) {
-        add('pallets', -0.55, 0xd8c8b0, Math.PI / 2 + r(5) * 0.12);
-        if (k < 0.2) add('pallets', 0.6, 0xc2bab0, Math.PI / 2 - r(6) * 0.1);
-      } else if (k < 0.7) for (let q = 0; q < 3; q++) add('drum', -0.7 + q * 0.64, [0x2e5f8a, 0x7a3326, 0x3d5a41, 0x8a8a84][Math.floor(r(7 + q) * 4)]!, q, 0.3, 0.3);
-      else add('timber', 0, 0xffffff, 0, 0.6, 1.2);
-    }
-  }
-  return out;
-}
-
-/** How strongly a mast shines in the light volume, next to a street lamp's 124 from half the height. */
-const FLOOD_LIGHT = 620;
+/**
+ * How strongly a mast shines in the light volume, next to a street lamp's 124 from half the height: for the sheds, the people
+ * and the cars. The boxes and the ground take the masts' light from dockLight.ts, with its shadows.
+ */
+const FLOOD_LIGHT = 110;
 /** Takes the thing's own colour. */
 const PAINT = 0xffffff;
 /** A cylinder round the origin. */
@@ -284,7 +244,6 @@ export function forkliftGeometry(): THREE.BufferGeometry {
   return b.build('forklift');
 }
 
-const MAST = 13;
 /** A floodlight mast: a tapering pole on a bolted foot, a crossbar with four lamps that look down to both sides. */
 export function mastGeometry(): THREE.BufferGeometry {
   const b = new ModelBuilder();
@@ -302,7 +261,7 @@ export function mastGeometry(): THREE.BufferGeometry {
 /** Where a mast's lamp hangs over its foot, and which way it shines: four of them, two to either side of the row. */
 const mastLamp = (k: number) => ({ x: -1.05 + k * 0.7, y: MAST - 0.18, s: k % 2 ? 1 : -1 });
 /** The masts' colour: whiter than the street lamps' amber. */
-const FLOOD: RGB = [1, 0.91, 0.76];
+const FLOOD: RGB = [1, 0.78, 0.48];
 
 /** The masts' lenses, into what glows with the park lanterns. */
 export function mastGlass(world: StaticWorld, glass: GeoBuilder): void {

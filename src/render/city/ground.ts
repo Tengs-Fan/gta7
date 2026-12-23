@@ -7,7 +7,9 @@ import type { RoadNetwork } from '../../world/roads';
 import { riseAt, riseBounds } from '../../world/terrain';
 import { GeoBuilder, type UvMode } from '../geo';
 import type { CityView } from './index';
-import { dockYardMaterial, dockYards, pavedSides, yardAt, yardKind } from './dockYard';
+import { dockLight } from './dockLight';
+import { dockYards } from './dockPlan';
+import { dockYardMaterial, pavedSides, yardAt, yardKind } from './dockYard';
 import { PAINT_BAY } from './groundDetail';
 import { paintLine } from './roads';
 import { addParkGround, parkOf } from './parkGround';
@@ -212,7 +214,7 @@ export function buildGround(view: CityView): void {
   }
   if (parkSpans.length) addParkGround(view, park, parkSpans);
   if (docks.length) {
-    const paved = dockYardMaterial(surfaces.patch(view.wet.patch(surfaces.material('lot', 'asphalt')), 'lot'));
+    const paved = dockYardMaterial(surfaces.patch(view.wet.patch(surfaces.material('lot', 'asphalt')), 'lot'), dockLight(layout));
     paved.polygonOffset = true;
     paved.polygonOffsetFactor = -1;
     paved.polygonOffsetUnits = -1;

@@ -8,9 +8,10 @@ import { landScan } from '../country/land';
 import { GeoBuilder, type RGB } from '../geo';
 import { face, type V } from '../setPieceModels';
 import { canvas, toTexture } from '../textures/misc';
+import { BOX_SHEET_UV, DOCK_LIGHT, dockNight, type DockLight } from './dockLight';
+import { CONTAINER } from './dockPlan';
 
-/** The container the model is built at (m): its length along local z, width along x, height; the yard's are all this size. */
-export const CONTAINER = { len: 12.2, wid: 2.45, h: 2.6 } as const;
+export { CONTAINER };
 
 /** What a face is, for the skin: walls and roof are ribbed, castings have their hole, the sill its forklift pockets. */
 const PART = { side: 0, door: 1, end: 2, roof: 3, frame: 4, casting: 5, sill: 6, steel: 7, rubber: 8 } as const;
@@ -198,6 +199,9 @@ flat varying vec4 vBoxDice;
 varying vec3 vBoxT;
 uniform sampler2D uBoxScan;
 uniform sampler2D uBoxMarks;
+uniform sampler2D uBoxLight;
+uniform float uDockNight;
+varying vec2 vBoxSheet;
 /** How many times the scan and the sheet of marks can be halved. */
 uniform vec2 uBoxLevels;
 float bxSlope = 0.0;
@@ -223,7 +227,9 @@ const SKIN = /* glsl */ `#include <color_fragment>
   float level = texels + uBoxLevels.x;
   float sheet = texels + uBoxLevels.y;
   float mid = textureLod( uBoxScan, sp / 1.9, level - 0.93 ).g;
-  float fine = textureLod( uBoxScan, sp.yx / 0.43, level + 1.22 ).r;
+  // The finest wear only as near as a pixel shows it, 25 m and less.
+  float close = 1.0 - smoothstep( 0.018, 0.03, max( pw.x, pw.y ) );
+  float fine = close > 0.0 ? mix( mid, textureLod( uBoxScan, sp.yx / 0.43, level + 1.22 ).r, close ) : mid;
   float run = wall ? textureLod( uBoxScan, vec2( sp.x / 1.1, sp.y * 0.045 ), level - 0.14 ).g : mid;
   bool door = part > 0.5 && part < 1.5;
   bool roof = part > 2.5 && part < 3.5;
@@ -292,19 +298,20 @@ const SKIN = /* glsl */ `#include <color_fragment>
   bxMetal = part > 6.5 && part < 7.5 ? 0.15 * ( 1.0 - rust ) : 0.0;
 }`;
 
-/** The containers' skin; the instance colour is the paint. */
-export function containerMaterial(): THREE.MeshStandardMaterial {
+/** The containers' skin; the instance colour is the paint, the instance's `aBoxRow` its row in the light's sheet (dockLight.ts). */
+export function containerMaterial(light: DockLight): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ name: 'containers', vertexColors: true, roughness: 0.6, metalness: 0 });
   mat.onBeforeCompile = (shader) => {
     const [scan, marks] = [landScan(), containerMarks()];
     const wide = (t: THREE.Texture) => Math.log2((t.image as { width: number } | null)?.width || 1024);
-    Object.assign(shader.uniforms, { uBoxScan: { value: scan }, uBoxMarks: { value: marks }, uBoxLevels: { value: new THREE.Vector2(wide(scan), wide(marks)) } });
+    Object.assign(shader.uniforms, { uBoxScan: { value: scan }, uBoxMarks: { value: marks }, uBoxLevels: { value: new THREE.Vector2(wide(scan), wide(marks)) }, uBoxLight: { value: light.boxes }, uBoxSheet: { value: new THREE.Vector2(light.boxes.image.width, light.boxes.image.height) }, uDockNight: dockNight });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aSkin;\nvarying vec2 vBox;\nvarying float vBoxPart;\nflat varying vec4 vBoxDice;\nvarying vec3 vBoxT;')
-      .replace('#include <begin_vertex>', VERTEX);
+      .replace('#include <common>', '#include <common>\nattribute vec4 aSkin;\nvarying vec2 vBox;\nvarying float vBoxPart;\nflat varying vec4 vBoxDice;\nvarying vec3 vBoxT;\nattribute float aBoxRow;\nuniform vec2 uBoxSheet;\nvarying vec2 vBoxSheet;')
+      .replace('#include <begin_vertex>', VERTEX + BOX_SHEET_UV());
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${PARS}`)
       .replace('#include <color_fragment>', SKIN)
+      .replace('#include <aomap_fragment>', DOCK_LIGHT('texture2D( uBoxLight, vBoxSheet ).rg'))
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = bxRough;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = bxMetal;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif ( bxSlope != 0.0 ) normal = normalize( normal - normalize( vBoxT ) * bxSlope );');

@@ -37,7 +37,8 @@ import {
 import { dressingItems, type DressingItem, type DressingKind } from './dressing';
 import { WIND_GLSL, windAmplitude } from './wind';
 import { SHADOW_LAYER } from './vehicleBatches';
-import { CONTAINER, containerGeometry, containerMaterial, containerPaint } from './city/container';
+import { containerGeometry, containerMaterial, containerPaint } from './city/container';
+import { boxMatrix, dockLight, isTurned } from './city/dockLight';
 import { ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from './setPieceModels';
 import { CORN_H, cornGeometry, cornTexture, headstoneGeometry, headstoneLetters, HEADSTONE_NAMES, HEADSTONE_SHAPES, lettered, pumpkinGeometry } from './attractionModels';
 import { weathered } from './city/masonry';
@@ -1832,15 +1833,10 @@ export class PropsView {
    * instanced batch per cell. By their place, half of them show their doors to the other end.
    */
   private buildContainers(list: number[]): void {
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    this.makeInstanced(containerGeometry(), containerMaterial(), list, (p, m) => {
-      const alongX = p.w > p.d;
-      q.setFromAxisAngle(up, (alongX ? Math.PI / 2 : 0) + (hashInts(Math.round(p.x), Math.round(p.z), Math.round(p.y * 4)) & 1) * Math.PI);
-      const len = Math.max(p.w, p.d);
-      const wid = Math.min(p.w, p.d);
-      m.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(wid / CONTAINER.wid, p.h / CONTAINER.h, len / CONTAINER.len));
-    }, { color: (p, c) => c.setHex(containerPaint(p.color)) });
+    const light = dockLight(this.world.layout);
+    const geo = containerGeometry();
+    geo.setAttribute('aBoxRow', new THREE.InstancedBufferAttribute(Float32Array.from(list, (i) => light.row.get(i)!), 1));
+    this.makeInstanced(geo, containerMaterial(light), list, (p, m) => void boxMatrix(p, isTurned(p), m), { color: (p, c) => c.setHex(containerPaint(p.color)) });
   }
 
   private buildFountain(p: Prop): void {

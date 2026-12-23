@@ -8,7 +8,8 @@ import type { StaticWorld } from '../../world/staticWorld';
 import { DRESSING_SIZE, DressingRules } from '../dressing';
 import { drumGeometry, ModelBuilder, tyreRackGeometry, tyreStackGeometry } from '../furniture';
 import type { GeoBuilder } from '../geo';
-import { DOCK_FAR, dockThings, forkliftGeometry, mastGeometry, timberGeometry } from './dockYard';
+import { dockThings } from './dockPlan';
+import { DOCK_FAR, forkliftGeometry, mastGeometry, timberGeometry } from './dockYard';
 import type { LodBatch } from './kitLod';
 
 type Kind = 'tyres' | 'tyrerack' | 'drum' | 'pallets' | 'forklift' | 'mast' | 'timber';
