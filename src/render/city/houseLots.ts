@@ -19,6 +19,10 @@ export function lotsOf(L: CityLayout): HouseLot[] {
   const out: HouseLot[] = [];
   for (const b of L.buildings) {
     if (b.style !== 'house' || b.special) continue;
+    if (b.parcel) {
+      out.push({ building: b, lot: b.parcel.rect, front: b.parcel.fronts[0]! });
+      continue;
+    }
     const c = rectCentre(b.frame, b.rect);
     const yard = L.ground.find((g) => g.kind === 'yard' && inPlanRect(g.frame, g.rect, c.x, c.z));
     const block = L.blocks.find((bl) => inPlanRect(bl.frame, bl.lot, c.x, c.z));
