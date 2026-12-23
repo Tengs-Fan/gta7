@@ -2,7 +2,7 @@
 // player, and a picture is taken every so many seconds from his own camera and from a camera over the street.
 //
 //   node scripts/playtest.mjs --size 960x540 --script scripts/playtests/react.mjs --out /tmp/react
-//   REACT_PARTS=fight,chase,arrest,people,crowds,bus,push,depot,views (default: fight)
+//   REACT_PARTS=fight,chase,arrest,people,crowds,bus,push,depot,views,witness,gather (default: fight)
 //   REACT_VIEWS=docks@12,promenade@4 (views: which of streetViews.mjs, at what hour; default: all at noon)
 
 import { standOf, VIEWS } from './streetViews.mjs';
@@ -437,6 +437,93 @@ const SCENES = {
         window.__react.cam = null;
       });
     }
+  },
+  /** Three times: a shot is fired, somebody who saw it gets himself away and rings for the police. From beside him and from above. */
+  async witness(t) {
+    for (const [n, [x, z]] of [[-44.8, -278.2], [88, -218], [-14, 218]].entries()) {
+      await t.game((g, { x, z }) => {
+        const { sim } = g;
+        const R = window.__react;
+        g.setTime(12);
+        g.setClockRate(0);
+        g.godMode(true);
+        sim.missions.noBust = true;
+        g.game.hud.root.style.visibility = 'hidden';
+        R.frozen = true;
+        R.cam = null;
+        g.setWanted(0);
+        sim.witnesses.reset();
+        sim.witnesses.log.length = 0;
+        g.teleport(x, z);
+        sim.populate();
+        R.step(60 * 3);
+        const p = sim.player;
+        sim.events.emit('weaponFired', { shooter: p, weapon: 'pistol', x: p.pos.x, y: 1.4, z: p.pos.z, dx: 0, dy: 0, dz: 1, pellets: 1 });
+        sim.witnesses.witnessed('gunfire', p.pos.x, p.pos.z, sim.players[0]);
+      }, { x, z });
+      for (let k = 0; k < 6; k++) {
+        const m = await t.game((g, k) => {
+          const { sim } = g;
+          const call = sim.witnesses.log[0];
+          if (!call) return 'nobody saw it';
+          const c = call.caller;
+          const p = sim.player.pos;
+          window.__react.step(k === 0 ? 20 : 75);
+          // Behind the player on the line to him, over the player's shoulder; every other one from the side near him.
+          const d = Math.hypot(c.pos.x - p.x, c.pos.z - p.z) || 1;
+          const [fx, fz] = [(c.pos.x - p.x) / d, (c.pos.z - p.z) / d];
+          window.__react.cam = k % 2 === 0 ? { x: p.x - fx * 4 + fz * 1.5, y: 4, z: p.z - fz * 4 - fx * 1.5, tx: c.pos.x, ty: 1, tz: c.pos.z } : { x: c.pos.x - fx * 4 + fz * 3, y: 2.2, z: c.pos.z - fz * 4 - fx * 3, tx: c.pos.x, ty: 1.1, tz: c.pos.z };
+          window.__react.step(1);
+          return `${d.toFixed(0)} m off, ${c.brain?.mode}, phone ${c.phoneTimer.toFixed(1)}, ${call.state}`;
+        }, k);
+        t.note(`witness ${n}-${k}: ${m}`);
+        await t.shot(`witness${n}-${k}`);
+      }
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
+  },
+  /** A burnt-out car by the kerb of a shopping street, from across the road, every seven seconds: who comes to look and goes again. */
+  async gather(t) {
+    await t.game((g) => {
+      const { sim } = g;
+      const R = window.__react;
+      g.setTime(12);
+      g.setClockRate(0);
+      g.godMode(true);
+      sim.missions.noBust = true;
+      g.game.hud.root.style.visibility = 'hidden';
+      R.frozen = true;
+      g.setWanted(0);
+      const l = sim.roads.nearestLane(14, -218);
+      const [x, z] = [l.lane.sx + l.lane.dx * l.s, l.lane.sz + l.lane.dz * l.s];
+      g.teleport(x + 18 * l.lane.dz, z - 18 * l.lane.dx);
+      sim.populate();
+      R.step(60 * 6, undefined, false);
+      const car = sim.spawnVehicle('sedan', x, z, l.lane.heading + 0.3);
+      car.health = 0;
+      car.destroyed = true;
+      car.wreckTime = 26;
+      window.__at = { x, z };
+      window.__side = { x: l.lane.dz, z: -l.lane.dx };
+    });
+    for (let k = 0; k < 9; k++) {
+      const m = await t.game((g) => {
+        const { x, z } = window.__at;
+        const s = window.__side;
+        window.__react.cam = { x: x + s.x * 9 + s.z * 7, y: 4.5, z: z + s.z * 9 - s.x * 7, tx: x - s.x * 5, ty: 0.8, tz: z - s.z * 5 };
+        window.__react.step(60 * 7);
+        const n = {};
+        for (const c of g.sim.characters) if (!c.removed && c.alive && c.act !== 'none' && Math.hypot(c.pos.x - x, c.pos.z - z) < 26) n[c.act] = (n[c.act] ?? 0) + 1;
+        return JSON.stringify(n);
+      });
+      t.note(`gather ${k}: ${m}`);
+      await t.shot(`gather-${k}`);
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
   },
   /** The eight fixed views of the pavements, twenty seconds after he got there, from his own height. */
   async views(t) {
