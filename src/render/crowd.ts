@@ -238,6 +238,7 @@ uniform float crowdNight;
     .replace(
       '#include <lights_physical_pars_fragment>',
       `#include <lights_physical_pars_fragment>
+#define GTA7_ALL_SIDES
 #undef RE_Direct
 #define RE_Direct( light, position, normal, viewDir, clearcoatNormal, material, reflected ) { RE_Direct_Physical( light, position, normal, viewDir, clearcoatNormal, material, reflected ); crowdLight += light.color; }`,
     )

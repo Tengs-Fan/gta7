@@ -866,6 +866,7 @@ void RE_Direct_Sea( const in IncidentLight directLight, const in vec3 geometryPo
   float through = pow4( saturate( dot( - geometryViewDir, directLight.direction ) ) );
   reflectedLight.directDiffuse += directLight.color * vec3( ${CREST_GLOW.map(n).join(', ')} ) * through * seaGlow;
 }
+#define GTA7_ALL_SIDES
 #undef RE_Direct
 #define RE_Direct RE_Direct_Sea
 `;
