@@ -16,7 +16,8 @@ import {
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { AvatarCrowd } from './avatars';
 import { hash, makeAct, type Body } from './people/body';
-import { BAR_GRIP, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
+import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
+import { BAR_GRIP, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, HEAD, PELVIS } from './people/rig';
 import type { Solid } from './people/ragdoll';
 import type { QualityTier } from './quality';
@@ -580,6 +581,12 @@ type P3 = { readonly x: number; readonly y: number; readonly z: number };
 
 // Scratch objects: one character is posed at a time, and each object has one job.
 const V = () => new THREE.Vector3();
+/** Working values of CrowdView.onBike. */
+const B = {
+  base: new THREE.Matrix4(), lean: new THREE.Matrix4(), leanQ: new THREE.Quaternion(), ahead: new THREE.Matrix4(),
+  pose: makeRidePose(), hip: V(), rot: new THREE.Quaternion(), foot: V(), down: V(), key: V(),
+  swing: {} as Swing,
+};
 const S = {
   /** Instance matrix being written. */
   inst: new THREE.Matrix4(),
@@ -3683,6 +3690,11 @@ export class CrowdView {
       this.poseAvatar(c, p);
       return;
     }
+    if (p.v.spec.class === 'bike') {
+      const mount = riderMount(p.v);
+      if (mount?.bike) this.onBike(c, p.v, mount, mount.bike, p);
+      return;
+    }
     const high = climbed(p.v) ? cabinLayout(p.v.kind) : null;
     if (high) {
       this.climbing(c, p, high);
@@ -3920,6 +3932,7 @@ export class CrowdView {
    */
   private riding(c: Character, v: Vehicle | null, mount = v ? riderMount(v) : null, nod = 0): void {
     if (!mount || mount.seats.length === 0) return;
+    if (v && mount.bike && this.avatars.posing) return this.onBike(c, v, mount, mount.bike, null);
     const seat = mount.seats[Math.min(c.seat, mount.seats.length - 1)]!;
     const a = c.appearance;
     const s = a.height;
@@ -3961,6 +3974,148 @@ export class CrowdView {
       S.pole.copy(S.vup).negate().addScaledVector(S.vleft, sd * 0.6).addScaledVector(S.vfwd, -0.3);
       this.avatars.hold(sd > 0 ? 0 : 1, S.inst.copy(vrot).setPosition(target), (v ? BAR_GRIP : LAP_GRIP)[sd > 0 ? 0 : 1], S.pole);
       this.armTo(sd > 0 ? S.shL : S.shR, target, S.pole, S.left, c);
+    }
+  }
+
+  /**
+   * The trunk of `c` riding a bike (people/riding.ts), into `rot` and `hip`, all in the bike's upright frame: his lean on
+   * the seat, more upright than the bike where it leans on his foot. `lean` is the bike's own turn in that frame.
+   */
+  private bikeTrunk(c: Character, seat: number, v: Vehicle, bike: NonNullable<RiderMount['bike']>, lean: THREE.Matrix4, pose: RidePose, hip: THREE.Vector3, rot: THREE.Quaternion): void {
+    ridePose(bike.model, seat, c.appearance.height, bike.still, v.speed, pose);
+    hip.copy(pose.hip).applyMatrix4(lean);
+    rot.identity().slerp(B.leanQ, 1 - 0.55 * bike.still);
+  }
+
+  /**
+   * Someone on a motorbike, or getting on it or off (`p`): people/riding.ts says how he sits; his hands are closed on the
+   * grips as the bars are turned, or at the waist of whoever he sits behind, and a foot is down where the bike stands.
+   */
+  private onBike(c: Character, v: Vehicle, mount: RiderMount, bike: NonNullable<RiderMount['bike']>, p: Passage | null): void {
+    const { appearance } = c;
+    const s = appearance.height;
+    const pillion = c.seat > 0 || (p !== null && p.seat > 0);
+    const place = pillion ? 1 : 0;
+    // The bike's frame without its lean, on the ground under it; and what its lean is in that.
+    const base = B.base.makeRotationFromEuler(S.e.set(-v.pitch, v.heading, 0, 'YXZ')).setPosition(v.pos.x, v.pos.y, v.pos.z);
+    const lean = B.lean.copy(base).invert().multiply(mount.frame.matrixWorld);
+    B.leanQ.setFromRotationMatrix(lean);
+    const vrot = S.vrot.extractRotation(base);
+    S.vleft.set(1, 0, 0).transformDirection(vrot);
+    S.vup.set(0, 1, 0).transformDirection(vrot);
+    S.vfwd.set(0, 0, 1).transformDirection(vrot);
+
+    // Whoever sits ahead of him.
+    const front = pillion && v.driver && v.driver !== c && v.driver.state === 'inVehicle' ? v.driver : null;
+    if (front) {
+      this.bikeTrunk(front, 0, v, bike, lean, B.pose, B.hip, B.rot);
+      B.ahead.makeRotationFromQuaternion(B.rot.multiply(S.q.setFromEuler(S.e.set(B.pose.lean - B.pose.curl * 0.6, 0, 0)))).setPosition(B.hip).premultiply(base);
+    }
+
+    this.bikeTrunk(c, place, v, bike, lean, B.pose, B.hip, B.rot);
+    const { pose, hip } = B;
+    const u = p ? p.hips : 1;
+    const side = p ? p.side : 1;
+    const step = stepsUp(bike.model, place);
+    const w = swingAt(u, step, B.swing);
+    const hx = hipSpread(appearance.build);
+    // On his feet beside it: where he walked up to, or where the simulation has set him down.
+    const near = p ? Boarding.stand(p) : null;
+    const [x1, z1] = p && p.dir < 0 ? [p.x, p.z] : (near ?? [0, 0]);
+    // (Off again he comes down close by the bike, and steps away from it to there.)
+    const away = 1 - smoothstep(0, 0.3, u);
+    const [x0, z0] = near ? [lerp(near[0], x1, away), lerp(near[1], z1, away)] : [x1, z1];
+    const ground = p && c.state !== 'inVehicle' ? c.pos.y - v.pos.y : 0;
+    if (p) hip.set(lerp(x0, hip.x, w.over), lerp(ground + SKELETON.hipY * s * 0.985, hip.y, w.over) + w.lift, lerp(z0, hip.z, w.over));
+    const from = !p ? 0 : p.dir > 0 ? -side * 0.5 : clamp(p.yaw, -1.4, 1.4);
+    // Shooting he turns to it, and drops that shoulder to reach out beside the bike.
+    const out = seatSide(c.seat);
+    const gun = p ? 0 : smoothstep(0, 1, this.guns.get(c.id)?.up ?? 0);
+    const aim = gun * clamp(wrapAngle(c.aimYaw - v.heading), -1.5, 1.5);
+    const yaw = from * (1 - w.turned) + clamp(aim, -0.45, 0.45);
+    const pitch = p ? lerp(0.05, pose.lean, w.over) + 0.34 * w.bow : pose.lean;
+    const curl = pose.curl * w.over;
+    S.q.identity().slerp(B.rot, w.over);
+    S.body.copy(vrot).multiply(S.rot2.makeRotationFromQuaternion(S.q)).multiply(S.rot2.makeRotationFromEuler(S.e.set(pitch, yaw, p ? side * 0.16 * w.bow : -out * 0.2 * gun, 'YXZ')));
+    const P = S.pelvis.copy(hip).applyMatrix4(base);
+    this.avatars.bend(curl);
+    // He looks where he goes, over the screen.
+    this.torso(c, P, -pitch * 0.86, clamp(aim, -1.3, 1.3) - clamp(aim, -0.45, 0.45));
+    this.shoulders(c, P);
+
+    for (const k of [0, 1] as const) {
+      const sd = k ? -1 : 1;
+      const hipAt = (k ? S.hipR : S.hipL).copy(P).addScaledVector(S.left, sd * hx);
+      const foot = B.foot.copy(pose.feet[k]).applyMatrix4(lean);
+      let toes = pose.toes;
+      if (!pillion && k === 0 && bike.still > 0) {
+        // Down on the ground by his hip, on the ball of it where the seat is high.
+        const d = smoothstep(0, 1, bike.still);
+        foot.lerp(footDown(bike.model, pose, s, hx, B.down), d);
+        foot.y += 0.05 * Math.sin(Math.PI * d);
+        toes = lerp(toes, STILL[bike.model.style].toes, d);
+      }
+      let turn = 0;
+      if (p) {
+        const step1 = sd === side && !step ? 1 - smoothstep(0, 0.2, u) : 1;
+        const stood = B.down.set(lerp(near![0], x1, step1) + sd * hx * Math.cos(from) * 1.1, ground + ANKLE * s + (p.dir < 0 ? 0.07 * Math.sin(Math.PI * step1) : 0), lerp(near![1], z1, step1) - sd * hx * Math.sin(from) * 1.1);
+        if (sd === side) {
+          // He stands on this one: up on the peg first where the seat is high, or to it last.
+          const f = w.stance;
+          const peg = B.key.copy(step ? pose.feet[k] : foot);
+          if (step) peg.applyMatrix4(lean).lerp(foot, smoothstep(0.78, 1, u));
+          foot.lerpVectors(stood, peg, f);
+          foot.y += 0.09 * Math.sin(Math.PI * f);
+          // (His heel comes up as his hips go over.)
+          if (!step) foot.y += 0.05 * w.over * (1 - f);
+          toes = lerp(step ? 0 : 0.4 * w.over, toes, f);
+          turn = from * (1 - f);
+        } else {
+          swungFoot(u, side, hip.z, bike.model.seatTop[1], stood, B.key.copy(foot), foot);
+          toes = lerp(toes * smoothstep(0.7, 0.94, u), 0.75, smoothstep(0.26, 0.42, u) * (1 - smoothstep(0.6, 0.86, u)));
+          turn = from * (1 - smoothstep(0.26, 0.4, u));
+        }
+      }
+      const at = S.ankle.copy(foot).applyMatrix4(base);
+      S.pole.copy(S.vfwd).multiplyScalar(0.9).addScaledVector(S.vup, 0.25).addScaledVector(S.vleft, sd * (pose.knees + (sd !== side ? 0.8 * w.lift / 0.13 : 0)));
+      solveTwoBone(hipAt.x, hipAt.y, hipAt.z, at.x, at.y, at.z, SKELETON.thigh * s, SKELETON.shin * s, S.pole.x, S.pole.y, S.pole.z, ik);
+      S.knee.set(ik.mx, ik.my, ik.mz);
+      const ankle = S.wrist.set(ik.ex, ik.ey, ik.ez);
+      this.leg(hipAt, S.knee, ankle, S.left, c);
+      this.put(this.parts.shoe, S.inst.copy(vrot).multiply(S.rot.makeRotationFromEuler(S.e.set(toes, turn, 0, 'YXZ'))).scale(S.sc.set(1, s, s)).setPosition(ankle), 0xffffff);
+    }
+
+    const weapon = c.inventory.current;
+    let busy = 0;
+    if (!p && isGun(weapon) && c.shotTimer > 0) {
+      busy = out;
+      this.windowGun(c, v, weapon as Gun, out > 0 ? S.shL : S.shR, out);
+    }
+    for (const k of [0, 1] as const) {
+      const sd = k ? -1 : 1;
+      if (sd === busy) continue;
+      const sh = k ? S.shR : S.shL;
+      const m = S.inst;
+      let grip = BAR_GRIP[k];
+      if (!pillion) m.multiplyMatrices(mount.frame.matrixWorld, bike.grips[k]);
+      else if (front) {
+        m.copy(B.ahead).multiply(S.rot.makeTranslation(waist(sd, front.appearance.height, front.appearance.build, B.key)));
+        grip = WAIST_GRIP[k];
+      } else {
+        const h = mount.seats[1]!.hands[k];
+        m.copy(vrot).setPosition(B.key.set(h.x, h.y, h.z).applyMatrix4(mount.frame.matrixWorld));
+        grip = LAP_GRIP[k];
+      }
+      const pole = S.pole.copy(S.vup).multiplyScalar(-1).addScaledVector(S.vleft, sd * (bike.model.style === 'sport' && !pillion ? 0.75 : 0.45)).addScaledVector(S.vfwd, -0.35);
+      const on = p ? (sd === side ? w.near : w.far) : 1;
+      if (on < 1) {
+        // From his side, or by the shoulder of whoever sits ahead, to where it holds on.
+        const free = S.pa.copy(sh).addScaledVector(S.vup, -0.52 * s).addScaledVector(S.fwd, 0.12 * s).addScaledVector(S.left, sd * 0.06);
+        const to = S.targetL.setFromMatrixPosition(m);
+        free.lerp(to, on);
+        gripAt(k, S.hold2.set(0, 0, 0), S.holdEnd.subVectors(free, sh), S.hold.copy(S.fwd).multiplyScalar(1 - on).addScaledVector(S.vleft, -sd * on).addScaledVector(S.vup, 0.4 * on), on > 0.7 && !pillion ? HAND.grip : HAND.relaxed, S.gripR);
+        this.avatars.hold(k, m.makeTranslation(free.x, free.y, free.z), S.gripR, pole);
+      } else this.avatars.hold(k, m, grip, pole);
     }
   }
 

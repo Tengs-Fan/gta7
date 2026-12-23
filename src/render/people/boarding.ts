@@ -5,8 +5,10 @@
 import { clamp, lerp, moveTowards, smoothstep, wrapAngle } from '../../core/math';
 import type { Character, Vehicle } from '../../sim/entities';
 import { seatSide } from '../../sim/pose';
+import { bikeModel } from '../bikeModels';
 import { DOOR_OPEN, type DoorPlace } from '../carDoors';
 import { cabinLayout, drawnView } from '../vehicleView';
+import { BESIDE } from './riding';
 
 /** Going in: the door is open and he waits for whoever holds the seat (s); all of it. */
 const IN_OPEN = 0.42;
@@ -23,6 +25,10 @@ const CLIMB_OUT = 1.6;
 const CLIMB_STOOD = 1.28;
 /** Its front door is as much as half a bus away from where the simulation has him get in: there within this (s), unless it drives off first. */
 const BUS_LAG = 1.3;
+/** Onto a motorbike and off it, a leg over the tail (riding.ts), and how far he is before the simulation has him seated. */
+const BIKE_IN = 1.45;
+const BIKE_OUT = 1.2;
+const BIKE_WAIT = 0.12;
 /** Passages are drawn within this far of the camera (m). */
 const RANGE = 45;
 /** How fast a door swings (rad/s). */
@@ -81,6 +87,9 @@ interface Last {
   frame: number;
 }
 
+/** Got into and out of as drawn here; a boat is stepped into. */
+const passable = (v: Vehicle): boolean => v.spec.class === 'car' || v.spec.class === 'bike';
+
 /** (x, z) in the car's frame. */
 function local(v: Vehicle, x: number, z: number): [number, number] {
   const [dx, dz] = [x - v.pos.x, z - v.pos.z];
@@ -134,11 +143,11 @@ export class Boarding {
     if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > RANGE * RANGE) return this.stop(c) ?? null;
     if (c.state === 'entering') {
       const to = c.enterTarget;
-      if (!to || to.spec.class !== 'car') return null;
+      if (!to || !passable(to)) return null;
       if (!p || p.dir < 0 || p.v !== to) p = this.start(c, to, 0, 1, c.pos.x, c.pos.z, false);
       if (p) this.approach(p, c);
     } else if (v) {
-      if (v.spec.class !== 'car') p = this.stop(c);
+      if (!passable(v)) p = this.stop(c);
       else if (p && (p.dir < 0 || p.v !== v)) p = this.stop(c);
       // (The player is seated without 'entering' only by the game itself: there he sits, with no way to have come.)
       else if (!p && !fresh && !pv && c.role !== 'player' && Math.hypot(px - v.pos.x, pz - v.pos.z) < v.halfL + 2.5 && v.speed < 3) p = this.start(c, v, c.seat, 1, px, pz, false);
@@ -152,11 +161,17 @@ export class Boarding {
       p = this.stop(c);
       // Out again before he was quite in: back the way he came.
       if (car.kind === 'bus') this.leaves(car, 0.5);
+      else if (car.spec.class === 'bike') {
+        if (seated > 0 && !walking && hips > 0.12 && c.state === 'normal' && !car.toppled) {
+          p = this.start(c, car, seat, -1, c.pos.x, c.pos.z, false);
+          p.t = (1 - hips) * BIKE_OUT;
+        }
+      }
       else if (seated > 0 && !walking && t > IN_OPEN && c.state === 'normal') {
         p = this.start(c, car, seat, -1, c.pos.x, c.pos.z, false);
         p.t = lerp(climbed(car) ? 1.27 : 0.8, 0.2, hips);
       }
-    } else if (!p && !fresh && pv && !pv.removed && !pv.destroyed && pv.spec.class === 'car' && (c.state === 'normal' || c.state === 'knocked') && pv.speed < 4.5) {
+    } else if (!p && !fresh && pv && !pv.removed && !pv.destroyed && passable(pv) && (c.state === 'normal' || (c.state === 'knocked' && pv.spec.class === 'car')) && !pv.toppled && pv.speed < 4.5) {
       const [x, z] = local(pv, c.pos.x, c.pos.z);
       // (Out beside the car: with both doors blocked he is put behind it or in front.)
       if (Math.abs(x) > pv.halfW && Math.abs(x) < pv.halfW + 2.5 && Math.abs(z) < pv.halfL) {
@@ -178,7 +193,7 @@ export class Boarding {
   private start(c: Character, v: Vehicle, seat: number, dir: 1 | -1, x: number, z: number, pulled: boolean): Passage {
     const [lx, lz] = local(v, x, z);
     const side = v.kind !== 'bus' && lx >= 0 ? 1 : -1;
-    const k = seat >= 2 ? 1 : 0;
+    const k = seat >= 2 || (seat && v.spec.class === 'bike') ? 1 : 0;
     const place = this.place(v, k);
     const p: Passage = { v, seat, side, k, place, dir, t: 0, seated: 0, walking: dir > 0, x: lx, z: lz, vx: 0, vz: 0, yaw: wrapAngle(c.heading - v.heading), trail: [], round: false, pulled, hips: dir > 0 ? 0 : 1, inner: dir > 0 ? 0 : 1, outer: dir > 0 ? 0 : 1, open: 0, pull: -1, frame: this.frame };
     this.passages.set(c, p);
@@ -195,6 +210,7 @@ export class Boarding {
 
   /** Where he stands to open it: behind its edge, out of its way. */
   static stand(p: Passage): [number, number] {
+    if (p.v.spec.class === 'bike') return [p.side * BESIDE, bikeModel(p.v.kind).seats[p.k]!.hip.z + 0.1];
     if (climbed(p.v)) {
       const [, x, , z] = CLIMBS[p.v.kind === 'bus' ? 'bus' : 'tractor'].hips[0]!;
       return [p.side * x, z];
@@ -247,12 +263,19 @@ export class Boarding {
       p.vx = dt > 0 ? (p.x - x0) / dt : 0;
       p.vz = dt > 0 ? (p.z - z0) / dt : 0;
       left = Math.hypot(door[0] - p.x, door[1] - p.z);
-      const to = left < 0.6 ? -p.side * (Math.PI / 2 - 0.25) : Math.hypot(p.vx, p.vz) > 0.3 ? Math.atan2(p.vx, p.vz) : p.yaw;
+      const to = left < 0.6 ? -p.side * (v.spec.class === 'bike' ? 0.5 : Math.PI / 2 - 0.25) : Math.hypot(p.vx, p.vz) > 0.3 ? Math.atan2(p.vx, p.vz) : p.yaw;
       p.yaw = wrapAngle(p.yaw + clamp(wrapAngle(to - p.yaw), -11 * dt, 11 * dt));
       if (there && left < 0.04) {
         p.walking = false;
         p.t = 0;
       }
+      return;
+    }
+    if (v.spec.class === 'bike') {
+      // (Off already, he hurries.)
+      p.t += dt * (1 + Math.min(2, v.speed * 0.4));
+      if (p.seated === 0) p.t = Math.min(p.t, BIKE_WAIT);
+      if (p.t >= BIKE_IN) this.passages.delete(c);
       return;
     }
     p.t += dt * (1 + Math.min(1.5, v.speed * 0.25));
@@ -270,7 +293,7 @@ export class Boarding {
     p.x = x;
     p.z = z;
     p.yaw = wrapAngle(c.heading - p.v.heading);
-    const [stood, all] = climbed(p.v) ? [CLIMB_STOOD, CLIMB_OUT] : [OUT_STOOD, OUT_ALL];
+    const [stood, all] = p.v.spec.class === 'bike' ? [BIKE_OUT * 0.96, BIKE_OUT] : climbed(p.v) ? [CLIMB_STOOD, CLIMB_OUT] : [OUT_STOOD, OUT_ALL];
     if (p.pulled ? p.t > stood - 0.2 : p.t > stood && (armed || c.speed > 0.4 || p.t > all)) return this.stop(c);
     if (!p.pulled && c.state === 'knocked') return this.stop(c);
     return p;
@@ -279,6 +302,11 @@ export class Boarding {
   /** How far he and the door are at his time. */
   private pose(p: Passage): void {
     const t = p.t;
+    if (p.v.spec.class === 'bike') {
+      const u = clamp(t / (p.dir > 0 ? BIKE_IN : BIKE_OUT), 0, 1);
+      p.hips = p.dir > 0 ? u : 1 - u;
+      return;
+    }
     let want: number;
     // By the door across from his seat he slides over: his legs are in before he is there, and out after he has come back.
     const over = seatSide(p.seat) !== p.side;
