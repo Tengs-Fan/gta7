@@ -12,7 +12,7 @@ import type { Pt } from './vehicleGeometry';
 export type DoorLines = ReadonlyArray<readonly Pt[]>;
 
 /** How far a door opens (rad). */
-export const DOOR_OPEN = 1.13;
+export const DOOR_OPEN = 1.02;
 /** How deep a door is, and the frame round it (m). */
 const DEEP = 0.075;
 const FRAME = 0.13;

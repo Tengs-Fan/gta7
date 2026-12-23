@@ -1050,6 +1050,9 @@ const SHELLS = 4;
 const SHELLS_FROM = 0.06;
 const SHELLS_TO = 0.84;
 
+/** From the shoulder to the middle of a closed hand with the arm straight, for someone of the height all is measured in (m). */
+const ARM_REACH = SKELETON.upperArm + SKELETON.forearm + GRASP.along;
+
 export class CrowdView {
   readonly group = new THREE.Group();
   private readonly parts: Record<PartName, Part>;
@@ -3694,8 +3697,10 @@ export class CrowdView {
     const from = p.dir > 0 ? -side * (Math.PI / 2 - 0.25) : clamp(p.yaw, -1.5, 1.5);
     const yaw = lerp(from, 0, smoothstep(0, 0.5, e)) + side * 0.5 * Math.sin(Math.PI * smoothstep(0.2, 1, e));
     const bow = Math.sin(Math.PI * smoothstep(0.1, 0.98, e));
-    const pitch = lerp(0.06, -seat.recline, smoothstep(0.65, 1, e)) + 0.5 * bow;
-    S.body.copy(vrot).multiply(S.rot2.makeRotationFromEuler(S.e.set(pitch, yaw, -side * 0.24 * bow, 'YXZ')));
+    // (He bends to the handle, and leans out of the seat for the pull.)
+    const bump = (a: number, b: number, c1: number, d: number): number => p.dir > 0 ? smoothstep(a, b, p.t) * (1 - smoothstep(c1, d, p.t)) : 0;
+    const pitch = lerp(0.06, -seat.recline, smoothstep(0.65, 1, e)) + 0.5 * bow + 0.24 * bump(0, 0.13, 0.26, 0.42);
+    S.body.copy(vrot).multiply(S.rot2.makeRotationFromEuler(S.e.set(pitch, yaw, -side * (0.24 * bow + 0.26 * bump(0.94, 1.08, 1.18, 1.36)), 'YXZ')));
     this.torso(c, P, -pitch * 0.55, -yaw * 0.3 * e);
     this.shoulders(c, P);
 
@@ -3746,12 +3751,17 @@ export class CrowdView {
       if (layout) this.seatHand(c, v, layout, sd, frame, vrot, P, rest, pole);
       let held = 0;
       if (hand === near) {
-        // The outer handle; the top of its free edge, for someone on his feet; and the pull inside, for someone in the seat.
-        const handle = onDoor(out + 0.05, place.handleY, place.rearZ + 0.1, S.hold);
-        const edge = onDoor(out - 0.03, place.beltY + 0.04, place.rearZ + 0.07, S.hold2);
-        const pull = onDoor(out - 0.17, place.beltY - 0.06, lerp(place.hingeZ, place.rearZ, 0.52), S.holdEnd);
+        // The outer handle; its free edge, for someone on his feet; and the pull inside, for someone in the seat: each held
+        // while his arm reaches it, and let go of as the door swings out of reach.
+        const grasp = (x: number, y: number, z: number, into: THREE.Vector3): THREE.Vector3 => {
+          onDoor(x, y, z, into);
+          return into.lerp(free, smoothstep(0.92, 1.12, sh.distanceTo(into) / ARM_REACH / s));
+        };
+        const handle = grasp(out + 0.03, place.handleY, place.rearZ + 0.1, S.hold);
+        const edge = grasp(out - 0.05, place.beltY - 0.07, place.rearZ + 0.015, S.hold2);
+        const pull = grasp(out - 0.21, place.beltY - 0.13, lerp(place.hingeZ, place.rearZ, 0.56), S.holdEnd);
         if (p.dir > 0) {
-          target.lerpVectors(free, handle, smoothstep(0, 0.13, t)).lerp(edge, smoothstep(0.38, 0.5, t)).lerp(pull, smoothstep(0.62, 0.86, t));
+          target.lerpVectors(free, handle, smoothstep(0, 0.13, t)).lerp(edge, smoothstep(0.3, 0.44, t)).lerp(pull, smoothstep(0.84, 1.02, t));
           held = smoothstep(1.16, 1.4, t);
           target.lerp(rest, held);
         } else if (p.pulled) target.copy(free).addScaledVector(S.vup, 0.35 * s).addScaledVector(S.fwd, 0.25 * s);
@@ -3771,7 +3781,17 @@ export class CrowdView {
         target.lerpVectors(free, rest, held);
       }
       if (held > 0.97 && layout) this.avatars.hold(hand, S.inst, (p.seat === 0 ? WHEEL_GRIP : LAP_GRIP)[hand], pole);
-      else pole.copy(S.vup).multiplyScalar(-0.8).addScaledVector(S.left, sd * 0.5).addScaledVector(S.fwd, -0.3);
+      else {
+        pole.copy(S.vup).multiplyScalar(-0.8).addScaledVector(S.left, sd * 0.5).addScaledVector(S.fwd, -0.3);
+        if (hand === near && !p.pulled) {
+          // Closed on it from his own side: over the bar of the handle, else round what stands up, the thumb uppermost.
+          const upright = p.dir > 0 ? smoothstep(0.28, 0.42, t) : 1;
+          const thumb = S.hold.set(Math.sin(swing) * (upright - 1), upright, Math.cos(swing) * (upright - 1)).transformDirection(vrot);
+          const on = target.distanceTo(free) > 0.2 * s;
+          gripAt(hand, S.hold2.set(0, 0, 0), S.holdEnd.subVectors(target, sh), thumb, on ? HAND.grip : HAND.relaxed, S.gripR);
+          this.avatars.hold(hand, S.inst.makeTranslation(target.x, target.y, target.z), S.gripR, pole);
+        }
+      }
       this.armTo(sh, target, pole, S.left, c);
     }
   }

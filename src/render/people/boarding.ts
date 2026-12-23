@@ -127,7 +127,8 @@ export class Boarding {
     } else if (v) {
       if (v.spec.class !== 'car') p = this.stop(c);
       else if (p && (p.dir < 0 || p.v !== v)) p = this.stop(c);
-      else if (!p && !fresh && !pv && Math.hypot(px - v.pos.x, pz - v.pos.z) < v.halfL + 2.5 && v.speed < 3) p = this.start(c, v, c.seat, 1, px, pz, false);
+      // (The player is seated without 'entering' only by the game itself: there he sits, with no way to have come.)
+      else if (!p && !fresh && !pv && c.role !== 'player' && Math.hypot(px - v.pos.x, pz - v.pos.z) < v.halfL + 2.5 && v.speed < 3) p = this.start(c, v, c.seat, 1, px, pz, false);
       if (p) {
         p.seated += this.dt;
         this.approach(p, c);
@@ -175,7 +176,7 @@ export class Boarding {
 
   /** Where he stands to open it: behind its edge, out of its way. */
   static stand(p: Passage): [number, number] {
-    return [p.side * (p.place.outX + 0.46), p.place.rearZ - 0.14];
+    return [p.side * (p.place.outX + 0.4), p.place.rearZ - 0.14];
   }
 
   /** Up to the door on his feet, then in. */
@@ -251,7 +252,8 @@ export class Boarding {
       p.hips = over ? smoothstep(0.36, 1.16, t) : smoothstep(0.36, 0.96, t);
       p.inner = over ? smoothstep(0.4, 0.68, t) : smoothstep(0.44, 0.82, t);
       p.outer = over ? smoothstep(0.56, 0.86, t) : smoothstep(0.82, 1.12, t);
-      want = p.walking || t < 0.12 || t > 1.1 ? 0 : 1;
+      // (Drawn in to where his hand has it, then shut.)
+      want = p.walking || t < 0.12 || t > 1.14 ? 0 : t > 0.96 ? 0.62 : 1;
     } else {
       p.outer = 1 - (over ? smoothstep(0.34, 0.56, t) : smoothstep(0.12, 0.42, t));
       p.hips = 1 - (over ? smoothstep(0.06, 0.82, t) : smoothstep(0.26, 0.82, t));
