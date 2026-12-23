@@ -12,7 +12,7 @@ function caught() {
   const said: string[] = [];
   sim.events.on('subtitle', (e) => e.text && said.push(`${e.speaker}: ${e.text}`));
   let news = '';
-  sim.events.on('missionEnded', (e) => (news = `${e.news} ${e.passed}`));
+  sim.events.on('missionEnded', (e) => (news = `${e.news ?? e.id} ${e.passed}`));
   startAtMarker(sim, 'loose_lips');
   stepUntil(sim, objectiveIs(sim, 'Take out Benny'), 30);
   const m = active(sim);
