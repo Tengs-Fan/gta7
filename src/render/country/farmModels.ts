@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { COW_H, FENCE_H, FENCE_RUN, PROPANE } from '../../world/country/farms';
 import { box, cyl, ModelBuilder } from '../furniture';
+import { ear, loft } from './loft';
 import { canvas, toTexture } from '../textures/misc';
 
 /**
@@ -42,7 +43,7 @@ export function propaneGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * A cow, facing +z, inside its collider (COW_R round, COW_H tall): a boxy body on four legs, the head forward (its
+ * A cow, facing +z, inside its collider (COW_R round, COW_H tall): a deep barrel on four legs, the head forward (its
  * vertices beyond COW_NECK, which the material's grazing nod turns down and up about the neck), ears, horns, the udder
  * and the tail. The body and head take the hide texture; the instance colour picks the coat.
  */
@@ -60,21 +61,27 @@ export function cowGeometry(): THREE.BufferGeometry {
   const hide = 0xffffff;
   const hoof = 0x2b2522;
   const pink = 0xe0a0a0;
-  b.add('body', new THREE.BoxGeometry(0.78, 0.74, 1.62, 2, 2, 3).translate(0, 1.0, -0.06), hide);
-  b.add('neck', box(0.42, 0.42, 0.42, 0, 1.14, 0.84), hide, 0.96);
-  b.add('head', box(0.34, 0.36, 0.5, 0, 1.12, 1.12), hide);
-  b.add('muzzle', plain(box(0.3, 0.22, 0.16, 0, 1.02, 1.42)), pink);
+  // The barrel from the rump to the brisket: a level back with the hips and the withers standing out of it, the belly deepest behind the ribs.
+  b.add('body', loft([[0, 1.0, -0.9, 0.1, 0.16], [0, 1.02, -0.84, 0.24, 0.27], [0, 1.03, -0.62, 0.33, 0.35], [0, 0.97, -0.25, 0.37, 0.41], [0, 0.96, 0.15, 0.36, 0.4], [0, 1.0, 0.48, 0.29, 0.37], [0, 1.02, 0.7, 0.2, 0.3], [0, 1.03, 0.78, 0.1, 0.2]], 12), hide);
+  for (const s of [-1, 1]) b.add('hip', new THREE.SphereGeometry(1, 7, 5).scale(0.09, 0.07, 0.14).translate(s * 0.2, 1.31, -0.6), hide);
+  b.add('neck', loft([[0, 1.1, 0.52, 0.17, 0.26], [0, 1.16, 0.78, 0.14, 0.2], [0, 1.23, 0.98, 0.11, 0.14]], 9), hide, 0.96);
+  // The dewlap hanging along it, the head from the poll down a long straight face to the muzzle.
+  b.add('dewlap', loft([[0, 0.86, 0.6, 0.03, 0.1], [0, 0.96, 0.82, 0.035, 0.12], [0, 1.08, 0.98, 0.02, 0.06]], 6), hide, 0.88);
+  b.add('head', loft([[0, 1.3, 0.94, 0.08, 0.08], [0, 1.27, 1.02, 0.125, 0.125], [0, 1.2, 1.14, 0.12, 0.13], [0, 1.11, 1.28, 0.085, 0.1], [0, 1.04, 1.38, 0.085, 0.085]], 9), hide);
+  b.add('muzzle', plain(loft([[0, 1.05, 1.36, 0.088, 0.088], [0, 1.0, 1.44, 0.092, 0.08], [0, 0.975, 1.49, 0.06, 0.05]], 9)), 0x5a4038);
   for (const s of [-1, 1]) {
-    b.add('ear', box(0.16, 0.06, 0.1, s * 0.24, 1.27, 1.0), hide, 0.9);
-    b.add('horn', plain(cyl(0.015, 0.035, 0.12, 5, s * 0.12, 1.29, 1.02)), 0xe6dcc4);
-    for (const z of [-0.6, 0.48]) {
-      b.add('leg', box(0.16, 0.56, 0.16, s * 0.25, 0.36, z), hide, 0.92);
-      b.add('hoof', plain(box(0.17, 0.09, 0.17, s * 0.25, 0.045, z)), hoof);
-    }
+    b.add('eye', plain(new THREE.SphereGeometry(0.019, 6, 4).translate(s * 0.112, 1.245, 1.13)), 0x0d0b0a);
+    b.add('nostril', plain(new THREE.SphereGeometry(0.014, 5, 4).translate(s * 0.045, 1.015, 1.485)), 0x140e0c);
+    b.add('ear', ear(s, 0.1, 1.3, 1.0, 0.17, 0.05, 1.75), hide, 0.85);
+    b.add('horn', plain(cyl(0.008, 0.024, 0.13, 5, 0, 0, 0).rotateZ(-s * 0.8).translate(s * 0.07, 1.36, 1.0)), 0xd8ccb0);
+    // Foreleg straight, its knee standing out; hind leg from the thigh back to the hock and down.
+    b.add('leg', loft([[s * 0.2, 0.86, 0.5, 0.1, 0.15], [s * 0.21, 0.64, 0.5, 0.075, 0.09], [s * 0.21, 0.38, 0.51, 0.055, 0.06], [s * 0.21, 0.3, 0.5, 0.04, 0.043], [s * 0.21, 0.08, 0.51, 0.045, 0.05]], 7), hide, 0.92);
+    b.add('leg', loft([[s * 0.21, 0.95, -0.62, 0.12, 0.24], [s * 0.22, 0.7, -0.62, 0.1, 0.17], [s * 0.21, 0.5, -0.7, 0.055, 0.085], [s * 0.21, 0.4, -0.74, 0.048, 0.06], [s * 0.21, 0.22, -0.7, 0.04, 0.043], [s * 0.21, 0.08, -0.68, 0.045, 0.05]], 7), hide, 0.92);
+    for (const z of [0.52, -0.67]) b.add('hoof', plain(cyl(0.05, 0.062, 0.085, 7, s * 0.21, 0, z)), hoof);
   }
-  b.add('udder', plain(box(0.3, 0.16, 0.3, 0, 0.6, -0.38)), pink);
-  b.add('tail', box(0.05, 0.62, 0.05, 0, 0.98, -0.89), hide, 0.85);
-  b.add('tuft', plain(box(0.09, 0.14, 0.09, 0, 0.62, -0.9)), hoof);
+  b.add('udder', plain(new THREE.SphereGeometry(1, 9, 6).scale(0.13, 0.11, 0.16).translate(0, 0.57, -0.36)), pink, 0.85);
+  b.add('tail', loft([[0, 1.24, -0.86, 0.035, 0.035], [0, 1.16, -0.95, 0.025, 0.025], [0, 0.75, -0.94, 0.017, 0.017], [0, 0.6, -0.93, 0.016, 0.016]], 5), hide, 0.85);
+  b.add('tuft', plain(loft([[0, 0.62, -0.93, 0.015, 0.015], [0, 0.52, -0.93, 0.04, 0.04], [0, 0.38, -0.92, 0.012, 0.012]], 5)), hoof);
   const g = b.build('cow');
   // No part of her stands above COW_H.
   g.userData.height = COW_H;
@@ -86,25 +93,37 @@ let hideTex: THREE.CanvasTexture | null = null;
 /** A cow's hide: white with black patches (the instance colour tints the white for a brown or a black coat). */
 export function cowTexture(): THREE.Texture {
   if (hideTex) return hideTex;
-  const [c, ctx] = canvas(128, 128);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, 128, 128);
+  const S = 256;
+  const [c, ctx] = canvas(S, S);
+  ctx.fillStyle = '#e9e3d8';
+  ctx.fillRect(0, 0, S, S);
   const rng = new Rng(1866);
-  ctx.fillStyle = '#1c1a1a';
+  ctx.fillStyle = '#1c1816';
   for (let k = 0; k < 9; k++) {
-    const x = rng.range(0, 128);
-    const y = rng.range(0, 128);
-    ctx.beginPath();
-    for (let a = 0; a < 12; a++) {
-      const t = (a / 12) * Math.PI * 2;
-      const rr = rng.range(10, 22);
-      ctx.lineTo(x + Math.cos(t) * rr, y + Math.sin(t) * rr * 0.8);
+    const x = rng.range(0, S);
+    const y = rng.range(0, S);
+    // A patch's edge wanders: a few harmonics round it, not corners.
+    const [r, p1, p2] = [rng.range(22, 46), rng.range(0, 6.3), rng.range(0, 6.3)];
+    for (const ox of [-S, 0, S]) {
+      for (const oy of [-S, 0, S]) {
+        ctx.beginPath();
+        for (let a = 0; a < 40; a++) {
+          const t = (a / 40) * Math.PI * 2;
+          const rr = r * (1 + 0.28 * Math.sin(2 * t + p1) + 0.16 * Math.sin(5 * t + p2));
+          ctx.lineTo(x + ox + Math.cos(t) * rr, y + oy + Math.sin(t) * rr);
+        }
+        ctx.fill();
+      }
     }
-    ctx.fill();
+  }
+  // The lie of the coat.
+  for (let k = 0; k < 5000; k++) {
+    ctx.fillStyle = `rgba(${rng.next() < 0.5 ? '40,28,20' : '255,246,230'},0.07)`;
+    ctx.fillRect(rng.range(0, S), rng.range(0, S), 1.4, rng.range(4, 9));
   }
   // The strip the plain parts sample (plain()).
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 118, 128, 10);
+  ctx.fillRect(0, S * 0.94, S, S * 0.06);
   hideTex = toTexture(c);
   return hideTex;
 }

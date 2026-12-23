@@ -14,6 +14,7 @@ import { NO_RECT, setGroundAttribute, type GroundRange } from '../city/surfaces'
 import { GeoBuilder } from '../geo';
 import { COUNTRY_CELL } from '../quality';
 import type { CountryView } from './index';
+import { withDirtScan } from './dirt';
 
 /** Heights (m) of the asphalt and the paint over the flush ground. */
 const ASPHALT_Y = 0.012;
@@ -103,7 +104,7 @@ export function buildCountryRoads(view: CountryView): void {
   roadMat.polygonOffsetFactor = -1;
   roadMat.polygonOffsetUnits = -1;
   view.add(setGroundAttribute(asphalt.build(), ranges), roadMat, { name: 'country-roads', split: false });
-  const gravelMat = surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt')), 'plain');
+  const gravelMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt')), 'plain'));
   gravelMat.polygonOffset = true;
   gravelMat.polygonOffsetFactor = -1;
   gravelMat.polygonOffsetUnits = -1;

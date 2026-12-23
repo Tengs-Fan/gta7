@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import type { ViewState } from '../../sim/viewState';
 import { rectCX, rectCZ } from '../../world/layout';
 import { Rng } from '../../core/rng';
-import { box, cyl, ModelBuilder } from '../furniture';
+import { cyl, ModelBuilder } from '../furniture';
+import { ear, loft } from './loft';
 import { Flock, makeHorse, stepHorse, type Horse, type Threat } from './livestock';
 import type { CountryView } from './index';
 
@@ -28,54 +29,79 @@ const white = 0xffffff;
 
 function horseBody(): THREE.BufferGeometry {
   const b = new ModelBuilder();
-  b.add('barrel', box(0.58, 0.66, 1.5, 0, 1.12, -0.05), white);
-  b.add('chest', box(0.52, 0.72, 0.5, 0, 1.12, 0.55), white, 0.97);
-  b.add('rump', box(0.54, 0.6, 0.52, 0, 1.2, -0.7), white, 0.97);
-  b.add('belly', box(0.5, 0.2, 1.2, 0, 0.82, -0.05), white, 0.85);
+  // From the round of the croup over a dipped back to the withers and the breast, the belly drawn up towards the flank.
+  b.add('barrel', loft([[0, 1.2, -0.92, 0.1, 0.16], [0, 1.2, -0.84, 0.21, 0.26], [0, 1.19, -0.62, 0.275, 0.31], [0, 1.15, -0.3, 0.27, 0.29], [0, 1.1, 0.08, 0.28, 0.32], [0, 1.13, 0.42, 0.25, 0.34], [0, 1.14, 0.66, 0.19, 0.27], [0, 1.13, 0.78, 0.09, 0.16]], 12), white);
+  for (const s of [-1, 1]) {
+    b.add('thigh', loft([[s * 0.15, 1.2, -0.62, 0.12, 0.25], [s * 0.17, 1.0, -0.62, 0.11, 0.2], [s * 0.17, 0.86, -0.62, 0.075, 0.12]], 8), white, 0.97);
+    b.add('shoulder', loft([[s * 0.13, 1.2, 0.52, 0.11, 0.18], [s * 0.17, 1.0, 0.5, 0.1, 0.13], [s * 0.17, 0.86, 0.5, 0.07, 0.085]], 8), white, 0.97);
+  }
   return b.build('horse-body');
 }
 
 /** The neck and head, built round the neck's base so they turn about it. */
 function horseFront(): THREE.BufferGeometry {
   const b = new ModelBuilder();
-  b.add('neck', box(0.26, 0.74, 0.3, 0, 0.3, 0.2).rotateX(-0.62), white, 0.98);
-  b.add('head', box(0.2, 0.26, 0.6, 0, 0.5, 0.62).rotateX(0.5), white);
-  b.add('muzzle', box(0.17, 0.17, 0.18, 0, 0.3, 0.92).rotateX(0.5), 0x3a302c);
-  for (const s of [-1, 1]) b.add('ear', box(0.05, 0.14, 0.05, s * 0.07, 0.72, 0.4), white, 0.9);
-  b.add('mane', box(0.06, 0.62, 0.1, 0, 0.36, 0.02).rotateX(-0.62), 0x2a201a);
+  b.add('neck', loft([[0, -0.12, -0.12, 0.17, 0.25], [0, 0.1, 0.08, 0.13, 0.2], [0, 0.36, 0.25, 0.095, 0.15], [0, 0.58, 0.37, 0.08, 0.11]], 10), white, 0.98);
+  // Poll, jaw, the long face, the nostrils and the lip.
+  b.add('head', loft([[0, 0.68, 0.36, 0.05, 0.06], [0, 0.63, 0.44, 0.09, 0.13], [0, 0.52, 0.55, 0.088, 0.135], [0, 0.38, 0.69, 0.06, 0.088], [0, 0.27, 0.8, 0.058, 0.07]], 10), white);
+  b.add('muzzle', loft([[0, 0.29, 0.78, 0.059, 0.071], [0, 0.22, 0.85, 0.062, 0.066], [0, 0.185, 0.885, 0.04, 0.04]], 8), 0x3a302c);
+  for (const s of [-1, 1]) {
+    b.add('ear', ear(s, 0.055, 0.7, 0.38, 0.15, 0.035, 0.25), white, 0.9);
+    b.add('eye', new THREE.SphereGeometry(0.018, 6, 4).translate(s * 0.085, 0.585, 0.53), 0x0d0a09);
+  }
+  // The mane down one side of the crest, the forelock between the ears.
+  b.add('mane', loft([[0.02, 0.13, -0.16, 0.03, 0.09], [0.05, 0.33, 0.04, 0.045, 0.13], [0.05, 0.56, 0.19, 0.045, 0.12], [0.02, 0.72, 0.32, 0.03, 0.05]], 7), 0x2a201a);
+  b.add('forelock', loft([[0, 0.75, 0.37, 0.03, 0.03], [0, 0.71, 0.47, 0.035, 0.02], [0, 0.6, 0.56, 0.012, 0.01]], 6), 0x2a201a);
   return b.build('horse-front');
 }
 
 function horseTail(): THREE.BufferGeometry {
   const b = new ModelBuilder();
-  b.add('dock', box(0.1, 0.5, 0.1, 0, -0.25, -0.04).rotateX(-0.2), 0x2a201a);
-  b.add('tuft', box(0.15, 0.5, 0.13, 0, -0.68, -0.14).rotateX(-0.2), 0x2a201a);
+  b.add('dock', loft([[0, 0.02, 0.03, 0.04, 0.045], [0, -0.12, -0.08, 0.05, 0.055], [0, -0.45, -0.14, 0.075, 0.07], [0, -0.75, -0.15, 0.06, 0.05], [0, -0.92, -0.14, 0.01, 0.01]], 7), 0x2a201a);
   return b.build('horse-tail');
 }
 
 /** A leg from the hip down. */
 function horseLeg(): THREE.BufferGeometry {
   const b = new ModelBuilder();
-  b.add('upper', box(0.15, 0.5, 0.17, 0, -0.25, 0), white, 0.97);
-  b.add('lower', box(0.1, 0.4, 0.1, 0, -0.7, 0), white, 0.9);
-  b.add('hoof', box(0.12, 0.1, 0.15, 0, -0.9, 0.01), 0x1f1a17);
+  b.add('upper', loft([[0, 0.02, 0, 0.075, 0.11], [0, -0.2, 0, 0.065, 0.08], [0, -0.42, 0, 0.05, 0.058]], 8), white, 0.97);
+  // The knee, the cannon bone and the fetlock over a sloping pastern.
+  b.add('lower', loft([[0, -0.38, 0, 0.05, 0.058], [0, -0.46, 0.005, 0.052, 0.06], [0, -0.54, 0, 0.034, 0.04], [0, -0.74, -0.005, 0.033, 0.04], [0, -0.79, -0.005, 0.042, 0.05], [0, -0.87, 0.02, 0.04, 0.045]], 8), white, 0.85);
+  b.add('hoof', cyl(0.045, 0.063, 0.08, 8, 0, -0.95, 0.025), 0x1f1a17);
   return b.build('horse-leg');
+}
+
+/** Wool: a ball knocked about by a few waves, so its outline is curls. */
+function wool(rx: number, ry: number, rz: number, detail: number): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(1, 12 * detail, 8 * detail);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const k = 1 + 0.055 * Math.sin(9 * x + 4 * z) * Math.sin(8 * y + 2) + 0.045 * Math.sin(13 * z + 5 * y) * Math.sin(11 * x + 1);
+    p.setXYZ(i, x * k * rx, y * k * ry, z * k * rz);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 function sheepBody(): THREE.BufferGeometry {
   const b = new ModelBuilder();
-  b.add('wool', new THREE.IcosahedronGeometry(0.42, 1).scale(0.78, 0.7, 1.15).translate(0, 0.62, 0), 0xefe9dc);
-  b.add('rump', new THREE.IcosahedronGeometry(0.3, 1).translate(0, 0.62, -0.44), 0xe8e1d2);
-  for (const [x, z] of [[-0.18, 0.3], [0.18, 0.3], [-0.18, -0.32], [0.18, -0.32]] as const) b.add('leg', cyl(0.035, 0.03, 0.38, 5, x, 0, z), 0x2e2724);
+  b.add('wool', wool(0.27, 0.27, 0.5, 2).translate(0, 0.64, -0.05), 0xd9d0bd);
+  b.add('breast', wool(0.17, 0.2, 0.2, 1).translate(0, 0.68, 0.36), 0xd2c8b4);
+  for (const [x, z] of [[-0.13, 0.27], [0.13, 0.27], [-0.14, -0.36], [0.14, -0.36]] as const) b.add('leg', loft([[x, 0.46, z, 0.05, 0.06], [x, 0.26, z + 0.01, 0.026, 0.03], [x, 0.04, z, 0.024, 0.028], [x, 0, z + 0.01, 0.03, 0.036]], 6), 0x2e2724);
+  b.add('tail', wool(0.05, 0.12, 0.05, 1).translate(0, 0.6, -0.56), 0xcfc5b0);
   return b.build('sheep-body');
 }
 
 /** The head, built round the neck so it turns about it. */
 function sheepHead(): THREE.BufferGeometry {
   const b = new ModelBuilder();
-  b.add('head', box(0.17, 0.2, 0.27, 0, -0.03, 0.15), 0x3a312b);
-  b.add('wool', new THREE.IcosahedronGeometry(0.1, 0).translate(0, 0.1, 0.05), 0xefe9dc);
-  for (const s of [-1, 1]) b.add('ear', box(0.12, 0.04, 0.07, s * 0.13, 0.03, 0.06), 0x3a312b);
+  b.add('head', loft([[0, 0.07, -0.02, 0.075, 0.08], [0, 0.04, 0.1, 0.08, 0.09], [0, -0.04, 0.22, 0.055, 0.065], [0, -0.09, 0.29, 0.04, 0.045]], 9), 0x3a312b);
+  b.add('wool', wool(0.09, 0.07, 0.09, 1).translate(0, 0.12, 0.01), 0xd9d0bd);
+  for (const s of [-1, 1]) {
+    b.add('ear', ear(s, 0.065, 0.08, 0.05, 0.13, 0.035, 1.85), 0x3a312b);
+    b.add('eye', new THREE.SphereGeometry(0.012, 5, 4).translate(s * 0.073, 0.045, 0.14), 0x0b0908);
+  }
   return b.build('sheep-head');
 }
 

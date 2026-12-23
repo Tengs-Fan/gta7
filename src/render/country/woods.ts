@@ -4,7 +4,9 @@
 // The pines are PropsView's (render/country/pineModels.ts).
 
 import * as THREE from 'three';
+import { assets } from '../assets';
 import { Rng } from '../../core/rng';
+import { TUFTS_ID } from './meadow';
 import { PINE_TOWER } from '../../world/country/woods';
 import type { CountyLakeland, FlowerHue, FlowerPatch } from '../../world/country/lakeland';
 import type { WindUniforms } from '../props';
@@ -28,9 +30,13 @@ const COLUMNS = 6;
 export const FLOWER_COLUMNS = COLUMNS;
 export const flowerColumn = (hue: FlowerHue): number => HUES[hue].column;
 const TUFT = 128;
+/** The scan's clump (meadow.ts's sheet: column, row) under each hue's blooms, and the grass's own. */
+const SCAN_CLUMPS = [[4, 0], [2, 0], [1, 0], [2, 1], [0, 0], [4, 1]] as const;
 
 /** The wildflower atlas: a tuft of each hue, grass blades and stems with blooms, on a transparent ground (alpha-tested). */
 function flowerAtlas(): THREE.Texture {
+  const scan = assets.texture(TUFTS_ID);
+  if (scan) return scannedAtlas(uprightSheet(scan));
   const [c, ctx] = canvas(TUFT * COLUMNS, TUFT);
   ctx.clearRect(0, 0, TUFT * COLUMNS, TUFT);
   const rng = new Rng(5521);
@@ -93,6 +99,80 @@ function flowerAtlas(): THREE.Texture {
         ctx.fill();
       }
     }
+  }
+  return toTexture(c, true, false);
+}
+
+/** The clumps' sheet the right way up: a bitmap decoded for the GPU (flipY off) lies upside down. */
+function uprightSheet(scan: THREE.Texture): HTMLCanvasElement {
+  const image = scan.image as CanvasImageSource & { width: number; height: number };
+  const [c, ctx] = canvas(image.width, image.height);
+  if (!scan.flipY) ctx.setTransform(1, 0, 0, -1, 0, image.height);
+  ctx.drawImage(image, 0, 0);
+  return c;
+}
+
+/** The atlas off the scan: a real clump to a column, its blooms small and many as they are in a field, on thin stems over it. */
+function scannedAtlas(sheet: CanvasImageSource & { width: number; height: number }): THREE.Texture {
+  const S = 256;
+  const [c, ctx] = canvas(S * COLUMNS, S);
+  ctx.clearRect(0, 0, S * COLUMNS, S);
+  const rng = new Rng(5523);
+  const cell = sheet.height / 2;
+  for (const hue of Object.values(HUES)) {
+    const x0 = hue.column * S;
+    const [i, j] = SCAN_CLUMPS[hue.column]!;
+    const grass = hue === HUES.grass;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0 + 2, 0, S - 4, S);
+    ctx.clip();
+    // The clump twice, the second mirrored and shorter, for a fuller foot; the grass stands the whole height.
+    const tall = grass ? 1.55 : 1.05;
+    ctx.filter = grass ? 'brightness(1.75) saturate(0.85)' : 'brightness(1.6)';
+    ctx.drawImage(sheet, i * cell, j * cell, cell, cell, x0, S - S * tall, S, S * tall);
+    ctx.translate(x0 + S, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(sheet, ((i + 1) % 5) * cell, j * cell, cell, cell, S * 0.1, S - S * tall * 0.8, S * 0.8, S * tall * 0.8);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.filter = 'none';
+    for (let k = 0; !grass && k < 15; k++) {
+      const x = x0 + rng.range(30, S - 30);
+      const top = S * rng.range(0.16, 0.6);
+      ctx.strokeStyle = '#66733c';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(x + rng.range(-16, 16), S * 0.9);
+      ctx.quadraticCurveTo(x + rng.range(-6, 6), (S + top) / 2, x, top);
+      ctx.stroke();
+      const bloom = hue.bloom[k % hue.bloom.length]!;
+      if (hue.spike) {
+        for (let q = 0; q < 26; q++) {
+          ctx.fillStyle = bloom;
+          ctx.globalAlpha = rng.range(0.75, 1);
+          ctx.beginPath();
+          ctx.ellipse(x + rng.range(-4, 4) * (0.4 + q / 26), top + q * 1.7, 2.4, 1.7, rng.range(-0.8, 0.8), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      // Petals round an eye, seen at a slant.
+      const r = rng.range(4.5, 7);
+      const flat = rng.range(0.45, 0.95);
+      for (let q = 0; q < 7; q++) {
+        const a = (q / 7) * Math.PI * 2;
+        ctx.fillStyle = bloom;
+        ctx.beginPath();
+        ctx.ellipse(x + Math.cos(a) * r * 0.62, top + Math.sin(a) * r * 0.62 * flat, r * 0.5, r * 0.36 * flat, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = hue.bloom[0] === '#ffffff' ? '#d79a10' : 'rgba(70,45,5,0.7)';
+      ctx.beginPath();
+      ctx.ellipse(x, top, r * 0.3, r * 0.3 * flat, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
   return toTexture(c, true, false);
 }

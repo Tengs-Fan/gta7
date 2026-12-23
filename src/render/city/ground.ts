@@ -192,6 +192,8 @@ export function buildGround(view: CityView): void {
   const lines = new GeoBuilder(false);
   const lineRanges: GroundRange[] = [];
   for (const s of layout.parking) {
+    // Nobody paints lines on a farmyard's dirt; the town paints its own (country/town.ts).
+    if (s.x < layout.bounds.landMinX) continue;
     const fx = Math.sin(s.heading);
     const fz = Math.cos(s.heading);
     const sx = Math.cos(s.heading);

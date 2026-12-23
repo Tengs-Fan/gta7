@@ -8,7 +8,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Atlas } from './parts';
 import { NO_RECT, setGroundAttribute } from '../city/surfaces';
 import { GeoBuilder, type RGB } from '../geo';
+import { withGrime } from '../city/shopKit';
+import { streetKitReady } from '../city/streetFacade';
 import type { CountryView } from './index';
+import { withDirtScan } from './dirt';
 
 /** The height of the places' dirt over the flush ground. */
 export const DIRT_Y = 0.035;
@@ -52,7 +55,7 @@ export class PlacesKit {
   /** Adds every place as a mesh of its own (shadow-casting, culled as a whole), all with one material, and the dirt. */
   finish(view: CountryView): void {
     const surfaces = view.city.ground;
-    const dirtMat = surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt')), 'plain');
+    const dirtMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt')), 'plain'));
     dirtMat.polygonOffset = true;
     dirtMat.polygonOffsetFactor = -1;
     dirtMat.polygonOffsetUnits = -1;
@@ -68,6 +71,8 @@ export class PlacesKit {
       vertexColors: true,
       roughness: 0.8,
     });
+    // Painted boards, block and tin that have stood in the weather.
+    if (streetKitReady()) withGrime(mat, 'county-grime', 0.55);
     // Lit up after dark with the city's signs (CityView.update).
     view.city.materials.signs.push(mat);
     for (const p of this.places) {

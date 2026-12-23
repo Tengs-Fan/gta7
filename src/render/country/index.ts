@@ -24,7 +24,7 @@ import { FarmsView } from './farms';
 import { FieldsView } from './fields';
 import { buildCountryGround } from './ground';
 import { buildHills, rockMaterial } from './hills';
-import { setLandTier, shoreStones } from './land';
+import { setLandTier, shoreStones, type LandMap } from './land';
 import { CountryLife } from './life';
 import { PlacesKit } from './kit';
 import { buildLake } from './lake';
@@ -38,6 +38,7 @@ import { buildTrack } from './track';
 import { ValleyView } from './valley';
 import { vergeGeometry, VERGE_RING } from './verges';
 import { buildWoods } from './woods';
+import { Meadow } from './meadow';
 
 /** The kinds of tufts drawn within a ring of the camera. */
 export type FlowerKind = 'patch' | 'tussock' | 'verge';
@@ -80,6 +81,10 @@ export class CountryView {
   private readonly stone: THREE.Material;
   /** The land's materials (land.ts: the grass and the lake's shore), their detail compiled by tier. */
   readonly land: THREE.Material[] = [];
+  /** What grows where (land.ts), from the ground's building. */
+  landMap!: LandMap;
+  /** The standing grass round the camera, High only. */
+  private readonly meadow: Meadow;
   /** Where the camera is, for the animators (update). */
   private readonly cam: Camera = { x: 0, y: 0, z: 0 };
   private readonly sun = new THREE.Vector3();
@@ -137,6 +142,9 @@ export class CountryView {
     this.fields.crops.push(this.flowers as THREE.MeshStandardMaterial);
     lakeKit.finish(this);
     this.camp = new Campfire(this);
+    this.meadow = new Meadow(this, this.landMap, wind);
+    this.moving.add(this.meadow.group);
+    if (this.meadow.material) this.fields.crops.push(this.meadow.material);
   }
 
   /** The tier's crops near the camera (quality.ts CROP_RING). */
@@ -151,6 +159,7 @@ export class CountryView {
     this.fields.setTier(CROP_RING[tier], tier);
     setLandTier(this.land, tier === 'high');
     this.life.setTier(tier);
+    this.meadow.setEnabled(tier === 'high');
     this.flowerRing = FLOWER_RING[tier];
     this.vergeRing = VERGE_RING[tier];
   }
@@ -162,6 +171,7 @@ export class CountryView {
   update(x: number, y: number, z: number, night: number, time: number, hours: number, wind: { readonly x: number; readonly z: number }, sim: ViewState | null): void {
     skyPath(hours, this.sun, this.moon);
     this.fields.update(x, y, z, this.sun.x, this.sun.z);
+    this.meadow.update(x, z);
     this.farms.update(time, Math.hypot(wind.x, wind.z));
     this.valley.update(night);
     this.ranch.update(time, x, z, sim);

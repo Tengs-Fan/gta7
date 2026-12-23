@@ -15,6 +15,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { assets } from '../assets';
 import { Rng } from '../../core/rng';
 import { WATER_Y } from '../../world/constants';
 import { boulder } from '../city/coast';
@@ -168,18 +169,21 @@ export interface LandUniforms {
   uLandMap: { value: THREE.Texture };
   uLandBox: { value: THREE.Vector4 };
   uGroundNoise: { value: THREE.Texture };
+  /** The scans of bare ground (landScan). */
+  uLandScan: { value: THREE.Texture };
 }
 
 const LAND_PARS = /* glsl */ `
 uniform sampler2D uLandMap;
 uniform vec4 uLandBox;
 uniform sampler2D uGroundNoise;
+uniform sampler2D uLandScan;
 varying vec3 vLandPos;
 float lN( vec2 p ) { return texture2D( uGroundNoise, p ).r; }`;
 
 /**
- * The grass: the PBR set's albedo turned by the land map and the noise. 1 sample of the map and 6 of the noise on every
- * tier (the lawn patch it replaces took 9), 3 more on High.
+ * The grass: the PBR set's albedo turned by the land map and the noise. 1 sample of the map, 6 of the noise and 3 of the
+ * scans on every tier (the lawn patch it replaces took 9), 3 more on High.
  */
 const LAND_GRASS = /* glsl */ `
 {
@@ -194,16 +198,25 @@ const LAND_GRASS = /* glsl */ `
   vec3 ln = lc / max( length( lc ), 1e-8 );
   float slope = clamp( ( 1.0 - abs( ln.y ) ) / 0.1, 0.0, 1.0 );
   float high = smoothstep( 4.0, 20.0, vLandPos.y );
-  // Dry, tawny grass on the wild ground, the higher ground and the slopes; a deeper green on the pastures and by the
-  // water, with dry patches some metres across through it. The county lies under the whole sky: at the lawn's own albedo
-  // it blooms into one bright plane at noon.
-  float dry = clamp( ( 1.0 - land.a ) * 0.85 + high * 0.45 + slope * 0.25 + ( macro - 0.5 ) * 0.9 + smoothstep( 0.52, 0.72, mid ) * 0.4, 0.0, 1.0 );
-  vec3 col = diffuseColor.rgb * mix( vec3( 0.74, 0.72, 0.74 ), vec3( 1.35, 0.9, 0.58 ), smoothstep( 0.2, 0.85, dry ) );
-  col *= mix( 0.84, 1.1, mid );
+  // Straw on the wild ground, the higher ground and the slopes, as a coastal range is in summer; green on the pastures and by
+  // the water, the one going over into the other a few metres at a time.
+  float dry = clamp( ( 1.0 - land.a ) * 0.95 + high * 0.4 + slope * 0.25 + ( macro - 0.5 ) * 0.8 + ( mid - 0.5 ) * 0.35, 0.0, 1.0 );
+  // The scan gives the blades and the gaps between them; the season their colour.
+#ifdef USE_MAP
+  float blade = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) / max( dot( textureLod( map, vMapUv, 9.0 ).rgb * diffuse, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-3 );
+  blade = mix( blade, 1.0, 0.25 );
+#else
+  float blade = 1.0;
+#endif
+  vec3 col = mix( vec3( 0.075, 0.1, 0.03 ), vec3( 0.235, 0.18, 0.085 ), smoothstep( 0.25, 0.85, dry ) ) * blade;
+  col *= mix( 0.84, 1.12, mid ) * mix( 0.9, 1.1, macro );
+  // Two scans of one picture: dirt and needles as they lie, and from further off at another scale, so no tile shows.
+  vec3 scan = texture2D( uLandScan, lp / 3.4 ).rgb;
+  vec3 scan2 = texture2D( uLandScan, lp.yx / 13.7 ).rgb;
   // The verges: longer grass, yellower, in clumps darker at their feet.
   float verge = land.r * smoothstep( 0.25, 0.6, land.r + ( fray - 0.5 ) * 0.5 );
   float clump = lN( lp * 0.9 + 0.21 );
-  vec3 rough = col * mix( vec3( 0.62, 0.68, 0.5 ), vec3( 1.45, 1.3, 0.78 ), smoothstep( 0.35, 0.7, clump ) );
+  vec3 rough = col * mix( vec3( 0.62, 0.66, 0.55 ), vec3( 1.3, 1.2, 0.95 ), smoothstep( 0.35, 0.7, clump ) );
 #ifdef LAND_DETAIL
   float heads = smoothstep( 0.72, 0.86, lN( lp * 3.1 + 0.83 ) ) * ( 1.0 - smoothstep( 0.02, 0.08, length( fwidth( lp ) ) ) );
   rough = mix( rough, vec3( 0.42, 0.36, 0.2 ), heads * 0.5 );
@@ -214,14 +227,20 @@ const LAND_GRASS = /* glsl */ `
   // Bare dirt: where vehicles turn in, round the troughs, and on the ridge's steeper flanks, frayed into the grass.
   float worn = clamp( land.g + slope * smoothstep( 0.55, 0.8, mid ) * 0.9, 0.0, 1.0 );
   float dirt = smoothstep( 0.35, 0.65, worn + ( fray - 0.5 ) * 0.6 );
-  col = mix( col, vec3( 0.2, 0.15, 0.1 ) * mix( 0.8, 1.2, mid ), dirt );
+  col = mix( col, vec3( 0.225, 0.172, 0.118 ) * mix( 0.8, 1.2, mid ) * scan.r * 2.0 * mix( 1.0, scan2.r * 2.0, 0.5 ), dirt );
   // The forest floor: needles, dark and russet, sparse grass coming through where the trees stand apart.
   float needles = smoothstep( 0.3, 0.75, land.b + ( fray - 0.5 ) * 0.4 ) * ( 1.0 - 0.6 * smoothstep( 0.5, 0.75, mid ) );
-  col = mix( col, vec3( 0.17, 0.095, 0.045 ) * mix( 0.6, 1.35, clump ) * mix( 0.75, 1.25, fray ), needles * 0.85 );
+  col = mix( col, vec3( 0.15, 0.092, 0.05 ) * mix( 0.8, 1.2, fray ) * scan.b * 2.0 * mix( 1.0, scan2.b * 2.0, 0.5 ), needles * 0.92 );
   // Ground steeper than a lawn grows on is bare rock, in layers (Coyote Pass's carved walls, up to 48 degrees).
   float rock = smoothstep( 0.9, 0.8, abs( ln.y ) );
-  float layer = 0.5 + 0.5 * sin( vLandPos.y * 4.4 + 5.0 * macro );
-  col = mix( col, vec3( 0.14, 0.115, 0.09 ) * ( 0.55 + 0.5 * layer * ( 0.5 + mid ) ) * ( 0.7 + 0.6 * fray ), rock );
+  if ( rock > 0.0 ) {
+    float layer = 0.5 + 0.5 * sin( vLandPos.y * 2.3 + 6.0 * macro + 1.5 * mid );
+    // Laid on the wall from the side it faces.
+    vec2 rp = abs( ln.x ) > abs( ln.z ) ? vLandPos.zy : vLandPos.xy;
+    float face = textureLod( uLandScan, rp / 5.0, 0.5 + log2( max( length( vViewPosition ) / 9.0, 1.0 ) ) ).g * 2.0;
+    float far = textureLod( uLandScan, rp.yx / 23.0, log2( max( length( vViewPosition ) / 40.0, 1.0 ) ) ).g * 2.0;
+    col = mix( col, mix( vec3( 0.2, 0.145, 0.095 ), vec3( 0.27, 0.215, 0.155 ), layer ) * face * mix( 1.0, far, 0.7 ), rock );
+  }
   diffuseColor.rgb = col;
 }`;
 
@@ -236,13 +255,29 @@ const LAND_SHORE = /* glsl */ `
   float fray = lN( lp * 0.31 + 0.17 ) * 0.6 + lN( lp * 1.3 + 0.4 ) * 0.4;
   float grit = lN( lp * 2.7 + 0.71 );
   vec3 mud = vec3( 0.2, 0.16, 0.11 );
-  vec3 col = mix( mud * 0.55, mud, smoothstep( 0.1 + fray * 0.25, 0.45 + fray * 0.3, up ) );
+  vec3 scan = texture2D( uLandScan, lp / 2.6 ).rgb;
+  mud *= scan.r * 2.0;
+  vec3 col = mix( mud * 0.5, mud, smoothstep( 0.1 + fray * 0.25, 0.45 + fray * 0.3, up ) );
   vec3 pebbles = mix( vec3( 0.36, 0.33, 0.28 ), vec3( 0.55, 0.52, 0.47 ), smoothstep( 0.45, 0.75, grit ) );
+  pebbles *= 0.72 * scan.r * scan.r * 4.0;
   col = mix( col, pebbles * mix( 0.8, 1.1, fray ), smoothstep( 0.5, 0.95, up + ( fray - 0.5 ) * 0.4 ) * 0.7 );
   col = mix( col, diffuseColor.rgb * vec3( 0.55, 0.5, 0.42 ), smoothstep( 1.0, 1.6, up + ( fray - 0.5 ) * 0.5 ) );
   diffuseColor.rgb = col;
   roughnessFactor = mix( 0.35, roughnessFactor, smoothstep( 0.1, 0.5 + fray * 0.3, up ) );
 }`;
+
+/** Dirt, rock and the pines' floor, the light and dark of each in red, green and blue (0.5 its mean): the scan, or an even grey without it. */
+export function landScan(): THREE.Texture {
+  const scan = assets.texture('tex.land.orm');
+  if (scan) {
+    scan.wrapS = scan.wrapT = THREE.RepeatWrapping;
+    scan.anisotropy = 4;
+    return scan;
+  }
+  const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+}
 
 /** Chains the land's shading onto a ground material; `shore` for the lake's beach. On the software tier it does nothing. */
 export function landPatch(mat: THREE.MeshStandardMaterial, u: LandUniforms, shore: boolean, software: boolean): THREE.MeshStandardMaterial {

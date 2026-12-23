@@ -37,7 +37,7 @@ import { CORN_H, cornGeometry, cornTexture, headstoneGeometry, HEADSTONE_SHAPES,
 import { speakerGeometry } from './country/driveIn';
 import { applesGeometry, baleTexture, COW_NECK, cowGeometry, cowTexture, farmFenceGeometry, propaneGeometry, scarecrowGeometry } from './country/farmModels';
 import { roadsideAtlas, roadsideGeometry } from './country/roadside';
-import { PINE_H, patchPine, pineDepthMaterial, pineGeometry } from './country/pineModels';
+import { PINE_H, CONIFER_ID, coniferGeometry, patchPine, PINE_BARK_ID, pineDepthMaterial, pineGeometry } from './country/pineModels';
 import { stopSignGeometry } from './country/stopSign';
 import { pumpGeometry } from './country/town';
 
@@ -1323,8 +1323,14 @@ export class PropsView {
    */
   private buildPines(pines: number[]): void {
     const rng = new Rng(78);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
-    fadeNearCamera(mat, { shared: this.windUniforms, pivot: new THREE.Vector4(0, 0, 0, PINE_H) });
+    const boughs = assets.texture(CONIFER_ID) ?? null;
+    const bark = boughs ? (assets.texture(PINE_BARK_ID) ?? null) : null;
+    if (boughs && bark) {
+      boughs.wrapS = boughs.wrapT = THREE.ClampToEdgeWrapping;
+      boughs.anisotropy = 4;
+    }
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, ...(bark ? { map: boughs, alphaTest: 0.4 } : {}) });
+    fadeNearCamera(mat, { shared: this.windUniforms, pivot: new THREE.Vector4(0, 0, 0, PINE_H) }, !!bark);
     // A pine between the camera and what it frames dissolves whole (its skirts reach about 1.3 m past its axis where the camera looks through them).
     const fade = mat.onBeforeCompile;
     dissolveOccluder(mat, OCCLUDER_AXIS.pine, this.occUniforms, 0, PINE_REACH);
@@ -1334,8 +1340,8 @@ export class PropsView {
       occ.call(mat, shader, renderer);
     };
     mat.customProgramCacheKey = () => 'gta7-pine';
-    patchPine(mat);
-    const depth = pineDepthMaterial();
+    patchPine(mat, bark);
+    const depth = bark ? pineDepthMaterial(boughs, bark) : pineDepthMaterial();
     const tint = new THREE.Color();
     // In cells of half the usual side: a batch is drawn whole (the camera's frustum and the sun's shadow take the batch or leave
     // it) and a pine is a hundred triangles, so the forest's batches are kept to a few hundred pines.
@@ -1347,12 +1353,17 @@ export class PropsView {
       if (!cell) cells.set(key, (cell = []));
       cell.push(i);
     }
-    const geo = pineGeometry();
+    const geo = bark ? coniferGeometry() : pineGeometry();
+    const far = bark ? boundedAs(coniferGeometry(true), geo) : undefined;
     for (const cell of cells.values()) {
       this.makeInstanced(geo, mat, cell, PropsView.standard, {
-        color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.37 + rng.range(-0.04, 0.03), rng.range(0.3, 0.5), rng.range(0.4, 0.52)), 0.3),
+        color: (_p, c) => {
+          c.setRGB(1, 1, 1).lerp(tint.setHSL(0.37 + rng.range(-0.04, 0.03), rng.range(0.3, 0.5), rng.range(0.4, 0.52)), 0.3);
+          if (bark) c.multiplyScalar(1.3).multiply(tint.setRGB(1, 1, 0.88));
+        },
         chunked: true,
         depth,
+        ...(far ? { far, below: 'far' as const } : {}),
       });
     }
   }
