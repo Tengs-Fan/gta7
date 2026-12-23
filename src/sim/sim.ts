@@ -27,6 +27,7 @@ import { GangSystem } from './gangs';
 import { RoadblockSystem } from './roadblocks';
 import { WitnessSystem } from './witnesses';
 import { AngryDriverSystem } from './angryDrivers';
+import { PanicSystem } from './panic';
 import { MissionSystem } from './missions/runner';
 import { PedSystem } from './peds';
 import { PickupSystem } from './pickups';
@@ -82,6 +83,8 @@ export interface StreetCrime {
   witnesses: boolean;
   angryDrivers: boolean;
   pickups: boolean;
+  /** Drivers react to gunfire, rammings and bodies (sim/panic.ts). */
+  panic: boolean;
 }
 
 const PHYSICS_STEP = 1 / 120;
@@ -127,6 +130,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
   readonly roadblocks: RoadblockSystem;
   readonly witnesses: WitnessSystem;
   readonly angryDrivers: AngryDriverSystem;
+  readonly panic: PanicSystem;
   /** The seed of this run (SimOptions.seed, default 7). */
   readonly seed: number;
   private readonly systems = new SystemSlots();
@@ -154,7 +158,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.policeEnabled = opts.police ?? true;
     this.serviceVehicles = opts.serviceVehicles ?? false;
     const extras = opts.streetCrime ?? false;
-    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras };
+    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras };
     this.multiplayer = opts.multiplayer ?? false;
 
     // Start on the sidewalk a few steps from the safehouse door, facing the street.
@@ -184,6 +188,8 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.systems.add(this.witnesses);
     this.angryDrivers = new AngryDriverSystem(this);
     this.systems.add(this.angryDrivers);
+    this.panic = new PanicSystem(this);
+    this.systems.add(this.panic);
     for (const system of registeredSystems()) this.systems.add(system);
   }
 
@@ -426,6 +432,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     c.vel.z = 0;
     if (seat === 0) {
       v.driver = c;
+      v.doorOpen = false;
       v.lastDriver = c;
       // The headlight switch is a player's: anyone else at the wheel drives on `auto`.
       if (!c.isPlayer) v.lights = 'auto';

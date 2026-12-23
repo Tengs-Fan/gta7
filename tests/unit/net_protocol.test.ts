@@ -28,7 +28,7 @@ function vehicle(id: number, sign = 1, full = true, lights: LampSwitch = 'on'): 
     id,
     motion: { x: 123.456 * sign, y: -0.37, z: -MAXPOS * sign, heading, pitch: 0.21 * sign, roll: -0.4, vx, vz, vy: 59.99, angVel: -12.345, steer: -1, speed: Math.hypot(vx, vz), forwardSpeed: vx * Math.sin(heading) + vz * Math.cos(heading) },
     engine: { rpm: 0.73, gear: -1, skid: 1, throttle: 0.5, brake: 1, ctlSteer: -0.25, handbrake: true, braking: false, reversing: true, siren: true, horn: false, lights },
-    status: { health: -123.5, burning: true, destroyed: false, flipped: true, airborne: false, inWater: true, wreckTime: 255, driver: 4_000_000_000, passengers: [0, 7, 12345] },
+    status: { health: -123.5, burning: true, destroyed: false, flipped: true, airborne: false, inWater: true, doorOpen: true, wreckTime: 255, driver: 4_000_000_000, passengers: [0, 7, 12345] },
     rare: full ? { kind: 'sports', color: 0xffffff, owner: 'parked', dentVersion: 99, dents: [{ lx: 2.25, ly: 0.725, lz: -1.1, nx: 0, nz: -1, depth: 0.4 }, { lx: 0, ly: 1.18, lz: 0, nx: 0, nz: 0, depth: 0.15 }] } : undefined,
   };
 }
@@ -37,7 +37,7 @@ function character(id: number): CharacterUpdate {
   return {
     id,
     motion: { x: MAXPOS, y: 0, z: -0.01, vx: -3.3, vy: -59.5, vz: 7.4, heading: 6.28, speed: Math.hypot(-3.3, 7.4), animPhase: 3.14, onGround: false },
-    status: { state: 'swimming', vehicle: 0, seat: 3, health: 99.5, armor: 37.25, cower: true, sit: 51 / 255, phoning: true },
+    status: { state: 'swimming', vehicle: 0, seat: 3, health: 99.5, armor: 37.25, cower: true, sit: 51 / 255, phoning: true, act: 'film' },
     combat: { weapon: 'rocket', reloadWeapon: null, aiming: true, aimZoom: false, aimPitch: -1.2, aimYaw: 0.3, punchTimer: 0.38, shotTimer: 65.535, reloadTimer: 0, meleeCombo: 2 },
     rare: { role: 'swat', appearance: { skin: 0xf1c27d, shirt: 0, pants: 0x1a1a1a, hair: 0xffffff, hat: 0, height: 1.0625, build: 0.88 }, maxHealth: 150 },
   };

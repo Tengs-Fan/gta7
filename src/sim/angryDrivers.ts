@@ -93,7 +93,7 @@ export class AngryDriverSystem implements SimSystem {
     const sim = this.sim;
     if (deltaV < HARD_HIT) return;
     const d = this.eligible(v);
-    if (!d || this.active.some((g) => g.driver === d)) return;
+    if (!d || this.active.some((g) => g.driver === d) || this.sim.panic.frightened(d)) return;
     // A racer's bump is part of the race: nobody gets out to fight him mid-course, where he would hold up the run.
     if (this.racing(by)) return;
     const last = this.lastHit.get(v);

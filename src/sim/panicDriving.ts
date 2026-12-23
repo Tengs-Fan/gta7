@@ -1,0 +1,281 @@
+// What a frightened driver does with his car that lane following does not: stand on the brakes and duck, reverse hard
+// out of trouble, or swing the car round in the road in as many goes as it takes. DriverAI.update hands the wheel to
+// the Manoeuvre it is given (DriverAI.manoeuvre) until it is over; sim/panic.ts decides who does which.
+//
+// Before each stretch the body is swept along the arc its wheels put it on (arcRoom), against walls, trees, vehicles,
+// people, water and the edge of the road, and it stops short of whatever is there: nobody turns through a wall.
+
+import { circleVsObb, makeContact, obbBounds, obbVsAabb, type AABB, type OBB } from '../core/collision';
+import { clamp, wrapAngle } from '../core/math';
+import { bodyGapAt, type DriverHost } from './driver';
+import type { Vehicle } from './entities';
+import { steerLimit } from './vehiclePhysics';
+
+const contact = makeContact();
+const obb: OBB = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
+const bounds: AABB = { minX: 0, minZ: 0, maxX: 0, maxZ: 0 };
+/** Vehicles near enough to matter to the sweep under way. */
+const near: Vehicle[] = [];
+const gaps: number[] = [];
+
+/** Spacing (m) of the poses the body is checked at along its arc. */
+const ARC_STEP = 0.7;
+/** Room (m) kept to other vehicles and to people. */
+const CAR_ROOM = 0.25;
+const PERSON_ROOM = 0.5;
+
+/** The curve (1/m, positive to the right going forwards) full lock gives at `speed`, times `steer` (-1..1). */
+function curveOf(v: Vehicle, steer: number, speed: number): number {
+  return Math.tan(steer * steerLimit(v.spec, speed)) / (v.spec.length * 0.6);
+}
+
+/**
+ * How far (m, `reach` at most) `v` can roll with the wheels turned `steer` (-1 left .. 1 right), forwards (`dir` 1) or
+ * backwards (-1), before its body meets something: a wall or a tree (street furniture that breaks does not count), a
+ * vehicle, someone on his feet or down, water, or, with `road`, before its middle leaves the road.
+ */
+export function arcRoom(host: DriverHost, v: Vehicle, steer: number, dir: 1 | -1, reach: number, road: boolean): number {
+  const world = host.world;
+  const curve = curveOf(v, steer, 3);
+  const r = reach + v.halfL + v.halfW;
+  near.length = 0;
+  gaps.length = 0;
+  for (const o of host.vehicles) {
+    if (o === v || o.removed) continue;
+    const span = r + o.halfL + o.halfW;
+    if (Math.abs(o.pos.x - v.pos.x) > span || Math.abs(o.pos.z - v.pos.z) > span) continue;
+    near.push(o);
+    gaps.push(Math.min(CAR_ROOM, bodyGapAt(v, v.pos.x, v.pos.z, v.heading, o)) - 0.02);
+  }
+  obb.hw = v.halfW + 0.1;
+  obb.hl = v.halfL + 0.1;
+  const bottom = v.pos.y + 0.3;
+  const top = v.pos.y + v.spec.height;
+  const onRoad = road && world.isOnRoad(v.pos.x, v.pos.z);
+  let x = v.pos.x;
+  let z = v.pos.z;
+  let h = v.heading;
+  let blocked = false;
+  const check = (c: { minX: number; minZ: number; maxX: number; maxZ: number; y0: number; y1: number; circle: boolean; cx: number; cz: number; r: number; breakable: boolean }) => {
+    if (blocked || c.breakable || c.y1 < bottom || c.y0 > top) return;
+    if (c.circle ? circleVsObb(c.cx, c.cz, c.r, obb, contact) : obbVsAabb(obb, c, contact)) blocked = true;
+  };
+  for (let s = ARC_STEP; s <= reach + 1e-6; s += ARC_STEP) {
+    x += Math.sin(h) * dir * ARC_STEP;
+    z += Math.cos(h) * dir * ARC_STEP;
+    h -= curve * dir * ARC_STEP;
+    if ((onRoad && !world.isOnRoad(x, z)) || world.waterDepth(x, z) > -0.1) return s - ARC_STEP;
+    obb.x = x;
+    obb.z = z;
+    obb.h = h;
+    obbBounds(obb, bounds);
+    world.grid.query(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ, check);
+    if (blocked) return s - ARC_STEP;
+    for (let i = 0; i < near.length; i++) if (bodyGapAt(v, x, z, h, near[i]!) < gaps[i]!) return s - ARC_STEP;
+    for (const c of host.characters) {
+      if (c.removed || (c.state !== 'normal' && c.state !== 'knocked')) continue;
+      const dx = c.pos.x - x;
+      const dz = c.pos.z - z;
+      if (dx * dx + dz * dz > 49 || !circleVsObb(c.pos.x, c.pos.z, PERSON_ROOM, obb, contact)) continue;
+      return s - ARC_STEP;
+    }
+  }
+  return reach;
+}
+
+/** Works the pedals towards `target` m/s (negative: backwards). */
+function pedals(v: Vehicle, target: number): void {
+  const c = v.controls;
+  const s = v.forwardSpeed;
+  c.handbrake = false;
+  c.throttle = 0;
+  c.brake = 0;
+  if (Math.abs(target) < 0.2) {
+    if (Math.abs(s) < 0.7) c.handbrake = true;
+    else if (s > 0) c.brake = clamp(0.35 + s * 0.12, 0, 1);
+    else c.throttle = clamp(0.35 - s * 0.12, 0, 1);
+    return;
+  }
+  // Going the other way still: the pedal for the way on brakes first.
+  const err = (target - s) * Math.sign(target);
+  const on = err > 0 ? clamp(err * 0.5 + 0.25, 0, 1) : 0;
+  const off = err < -1 ? clamp(-err * 0.35, 0, 1) : 0;
+  if (target > 0) {
+    c.throttle = on;
+    c.brake = off;
+  } else {
+    c.brake = on;
+    c.throttle = off;
+  }
+}
+
+export type ManoeuvreKind = 'stop' | 'reverse' | 'turn';
+export type ManoeuvreResult = 'running' | 'done' | 'failed';
+
+/** How often (s) the sweep is made afresh. */
+const LOOK = 0.12;
+/** A turn that takes more goes, or longer (s), than this is given up. */
+const TURN_LEGS = 7;
+const TURN_TIME = 13;
+/** Reversing out: this far (m), at most this fast (m/s). */
+export const REVERSE_OUT = 26;
+const REVERSE_TOP = 8.5;
+
+export class Manoeuvre {
+  result: ManoeuvreResult = 'running';
+  /** Seconds it has run, and metres covered since it began (reversing) or since the car last changed direction (turning). */
+  t = 0;
+  way = 0;
+  private legs = 0;
+  private dir: 1 | -1 = 1;
+  private side: 1 | -1 = -1;
+  private started = false;
+  private room = 0;
+  private look = 0;
+  private still = 0;
+  private readonly startHeading: number;
+  /** Turning: the heading it is to end up on. */
+  private readonly goal: number;
+
+  /** `hurried`: a driver in fear of his life, who does not wait for a gap in the traffic and drives as fast as it goes. */
+  constructor(
+    private readonly host: DriverHost,
+    private readonly v: Vehicle,
+    readonly kind: ManoeuvreKind,
+    private readonly hurried: boolean,
+    /** Stopping: how long (s) he sits there after it. */
+    private readonly wait = 0,
+  ) {
+    const lane = host.roads.nearestLane(v.pos.x, v.pos.z, v.heading);
+    this.startHeading = lane.dist < 9 ? lane.lane.heading : v.heading;
+    this.goal = wrapAngle(this.startHeading + Math.PI);
+  }
+
+  update(dt: number): void {
+    this.t += dt;
+    this.look -= dt;
+    this.still = Math.abs(this.v.forwardSpeed) < 0.25 ? this.still + dt : 0;
+    this.way += Math.abs(this.v.forwardSpeed) * dt;
+    this.room -= Math.abs(this.v.forwardSpeed) * dt;
+    if (this.kind === 'stop') this.stop();
+    else if (this.kind === 'reverse') this.reverse();
+    else this.turn();
+  }
+
+  private stop(): void {
+    this.v.controls.steer = 0;
+    pedals(this.v, 0);
+    if (this.t >= this.wait && this.v.speed < 1) this.result = 'done';
+    else if (this.t > this.wait + 6) this.result = 'failed';
+  }
+
+  /** Back the way he came, straight down his lane, as far as there is room. */
+  private reverse(): void {
+    const v = this.v;
+    // Still rolling forwards: stopping first.
+    if (v.forwardSpeed > 0.8) {
+      v.controls.steer = 0;
+      pedals(v, -1);
+      this.way = 0;
+      return;
+    }
+    // Back into line: the tail swings the way the wheels point, so the nose is turned to the side the car is out on.
+    const at = this.host.roads.nearestLane(v.pos.x, v.pos.z, this.startHeading);
+    const lane = at.lane;
+    const out = (v.pos.x - lane.sx) * lane.dz - (v.pos.z - lane.sz) * lane.dx;
+    const err = wrapAngle(this.startHeading + clamp(out * 0.14, -0.3, 0.3) - v.heading);
+    const max = steerLimit(v.spec, v.forwardSpeed);
+    const steer = clamp(Math.atan((err * 1.6 * v.spec.length * 0.6) / Math.max(2, Math.abs(v.forwardSpeed))) / max, -1, 1);
+    v.controls.steer = steer;
+    if (this.look <= 0) {
+      this.look = LOOK;
+      this.room = arcRoom(this.host, v, steer * 0.5, -1, 12, false);
+    }
+    const top = Math.min(REVERSE_TOP, v.spec.reverseSpeed * 0.9);
+    const speed = this.room < 0.7 ? 0 : Math.min(top, Math.sqrt(2 * 6 * (this.room - 0.5)));
+    pedals(v, -speed);
+    if (this.way >= REVERSE_OUT) this.result = 'done';
+    else if (this.still > 0.7 && this.t > 1) this.result = this.way > 5 ? 'done' : 'failed';
+  }
+
+  /** Round in the road to face the other way: forwards on full lock, back on the other, and again, until he can drive off. */
+  private turn(): void {
+    const v = this.v;
+    const host = this.host;
+    if (!this.started) {
+      v.controls.steer = 0;
+      pedals(v, 0);
+      if (v.speed > 2.2) return;
+      if (this.look > 0) return;
+      this.look = LOOK;
+      if (!this.hurried && this.trafficComing()) {
+        if (this.t > 6) this.result = 'failed';
+        return;
+      }
+      // Towards the far side of the road, unless the car stands on it already; forwards unless something is right ahead.
+      const lane = host.roads.nearestLane(v.pos.x, v.pos.z, this.startHeading).lane;
+      const out = (v.pos.x - lane.sx) * lane.dz - (v.pos.z - lane.sz) * lane.dx;
+      this.side = out > lane.line.width * 0.45 ? 1 : -1;
+      const ahead = arcRoom(host, v, this.side, 1, 6, true);
+      const behind = arcRoom(host, v, -this.side, -1, 6, true);
+      if (ahead < 1.2 && behind < 1.2) {
+        this.result = 'failed';
+        return;
+      }
+      this.dir = ahead >= 1.2 ? 1 : -1;
+      this.room = this.dir > 0 ? ahead : behind;
+      this.started = true;
+      this.way = 0;
+      this.still = 0;
+      return;
+    }
+    const left = wrapAngle(this.goal - v.heading);
+    if (Math.abs(left) < 0.5 && (this.dir > 0 || Math.abs(left) < 0.25)) {
+      this.result = 'done';
+      return;
+    }
+    if (this.t > TURN_TIME || this.legs > TURN_LEGS) {
+      this.result = 'failed';
+      return;
+    }
+    const steer = this.side * this.dir;
+    v.controls.steer = steer;
+    if (this.look <= 0) {
+      this.look = LOOK;
+      this.room = arcRoom(host, v, steer, this.dir, 9, true);
+    }
+    if (this.room < 0.6 || (this.still > 0.5 && this.way > 0.3)) {
+      // As far as it goes this way: the other pedal, the other lock.
+      if (Math.abs(v.forwardSpeed) > 0.4) {
+        pedals(v, 0);
+        v.controls.handbrake = false;
+        return;
+      }
+      this.legs++;
+      this.dir = this.dir > 0 ? -1 : 1;
+      this.look = 0;
+      this.room = 1;
+      this.way = 0;
+      this.still = 0;
+      return;
+    }
+    // The wheels round before it rolls on.
+    const set = Math.abs(v.steer - steer) < 0.5;
+    const top = this.hurried ? 4.6 : 3;
+    pedals(v, set ? this.dir * Math.min(top, Math.sqrt(2 * 5 * Math.max(0.1, this.room - 0.5))) : this.dir * 0.4);
+  }
+
+  /** Someone coming up either way fast enough to be here before the car is round. */
+  private trafficComing(): boolean {
+    const v = this.v;
+    for (const o of this.host.vehicles) {
+      if (o === v || o.removed || o.speed < 3) continue;
+      const dx = v.pos.x - o.pos.x;
+      const dz = v.pos.z - o.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 45 || d < 1) continue;
+      if ((dx * o.vel.x + dz * o.vel.z) / d > d / 4) return true;
+    }
+    return false;
+  }
+}

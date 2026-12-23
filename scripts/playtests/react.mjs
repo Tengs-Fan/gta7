@@ -1,0 +1,107 @@
+// How the city answers the player, as strips: the game is held and stepped one 60 Hz frame at a time with a scripted
+// player, and a picture is taken every so many seconds from his own camera and from a camera over the street.
+//
+//   node scripts/playtest.mjs --size 960x540 --script scripts/playtests/react.mjs --out /tmp/react
+//   REACT_PARTS=fight,aim,chase,walkers,crowd (default: all)
+
+const PARTS = (process.env.REACT_PARTS ?? 'fight').split(',');
+
+/** Runs in the page: the held game, stepped by window.__react.step(frames, input). */
+function install(g) {
+  const game = g.game;
+  const st = (window.__react = { frozen: false, inp: null, cam: null });
+  const cc = game.renderer.cameraCtl;
+  const step = game.step;
+  game.step = function (dt, fi) {
+    if (!st.frozen) {
+      st.inp = fi.player;
+      return step.call(this, dt, fi);
+    }
+    game.renderer.render(0, 0);
+  };
+  const update = cc.update;
+  cc.update = function (...a) {
+    const r = update.apply(this, a);
+    if (st.cam) {
+      const c = this.camera;
+      c.position.set(st.cam.x, st.cam.y, st.cam.z);
+      c.lookAt(st.cam.tx, st.cam.ty, st.cam.tz);
+      c.updateMatrixWorld(true);
+    }
+    return r;
+  };
+  st.step = (n, over) => {
+    for (let i = 0; i < n; i++) {
+      const o = over ? over(i) : {};
+      if (o.yaw !== undefined) cc.yaw = o.yaw;
+      const yaw = o.yaw ?? cc.yaw;
+      const p = g.sim.playerPos();
+      const aim = { cameraYaw: yaw, aimOrigin: { x: p.x - Math.sin(yaw) * 3.5, y: p.y + 2.1, z: p.z - Math.cos(yaw) * 3.5 }, aimDir: { x: Math.sin(yaw), y: -0.04, z: Math.cos(yaw) } };
+      g.sim.update(1 / 60, { ...st.inp, ...aim, ...(o.input ?? {}) });
+      if (i >= n - 12) game.renderer.render(1 / 60, g.sim.player.aimZoom);
+    }
+  };
+}
+
+const SCENES = {
+  /** Five stars at the opening kerb, the player firing: what the traffic does, from his camera and from above. */
+  async fight(t) {
+    await t.game((g) => {
+      g.setTime(12);
+      g.setClockRate(0);
+      g.godMode(true);
+      g.sim.missions.noBust = true;
+      g.teleport(-44.8, -278.2);
+      window.__react.frozen = true;
+      g.game.hud.root.style.visibility = 'hidden';
+      // Until there is traffic beside him.
+      const near = () => g.sim.vehicles.filter((v) => !v.removed && v.owner === 'traffic' && v.driver && Math.hypot(v.pos.x - g.sim.player.pos.x, v.pos.z - g.sim.player.pos.z) < 30).length;
+      window.__react.step(60 * 6);
+      for (let i = 0; i < 90 && near() < 4; i++) window.__react.step(60);
+      g.give('rifle', 9000);
+      g.setWanted(5);
+      const l = g.sim.roads.nearestLane(-44.8, -278.2).lane;
+      window.__lane = l;
+    });
+    for (let k = 0; k < 16; k++) {
+      await t.game((g, k) => {
+        const l = window.__lane;
+        const s = window.__react;
+        s.step(60, (i) => {
+          let foe = null;
+          let bd = 50;
+          const p = g.sim.player.pos;
+          for (const c of g.sim.characters) {
+            const d = Math.hypot(c.pos.x - p.x, c.pos.z - p.z);
+            if (c.isLaw && c.alive && !c.removed && d < bd) {
+              bd = d;
+              foe = c;
+            }
+          }
+          const yaw = foe ? Math.atan2(foe.pos.x - p.x, foe.pos.z - p.z) : l.heading + (k % 4 > 1 ? Math.PI : 0);
+          return { yaw, input: { aim: true, fire: i < 30, firePressed: i % 8 === 0 && i < 30 } };
+        });
+      }, k);
+      await t.shot(`fight-own-${String(k).padStart(2, '0')}`);
+      await t.game((g) => {
+        const l = window.__lane;
+        const p = g.sim.player.pos;
+        const over = { x: l.dz * 9, z: -l.dx * 9 };
+        window.__react.cam = { x: p.x - l.dx * 30 + over.x, y: 17, z: p.z - l.dz * 30 + over.z, tx: p.x + over.x * 0.7, ty: 0, tz: p.z + over.z * 0.7 };
+        g.game.renderer.render(1e-4, 0);
+        return [...g.sim.panic.scares.values()].map((s) => `${s.car.kind} ${s.move}`).join(', ');
+      }).then((m) => t.note(`${k}: ${m}`));
+      await t.shot(`fight-top-${String(k).padStart(2, '0')}`);
+      await t.game(() => {
+        window.__react.cam = null;
+      });
+    }
+  },
+};
+
+export default async function (t) {
+  await t.boot();
+  await t.newGame();
+  await t.page.evaluate(`(${install.toString()})(window.__gta7)`);
+  for (const p of PARTS) await SCENES[p](t);
+}

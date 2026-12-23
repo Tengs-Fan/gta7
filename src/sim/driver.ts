@@ -10,6 +10,7 @@ import { slotOf } from '../world/country';
 import { axisOf, reverseDir, type Lane, type RoadNetwork, type Turn } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
 import type { Character, Vehicle } from './entities';
+import type { Manoeuvre } from './panicDriving';
 import type { VehicleSpec } from './specs';
 import { ENGINE_BRAKE, STEER_FADE, steerLimit } from './vehiclePhysics';
 
@@ -23,6 +24,16 @@ export interface DriverHost {
   time: number;
   rng: Rng;
   onHorn(v: Vehicle): void;
+  /** The street systems that are on (Sim.streetCrime): with `panic`, a body in the road stops traffic. */
+  streetCrime?: { readonly panic: boolean };
+}
+
+/** Somewhere a driver will not drive into (a shootout, see sim/panic.ts): a circle on the ground. */
+export interface KeepOut {
+  readonly x: number;
+  readonly z: number;
+  /** Its radius (m) now: it closes in as the place calms down. */
+  readonly r: number;
 }
 
 interface PathSeg {
@@ -115,6 +126,13 @@ const STOP_ACCEL = 10;
 const STOP_PATIENCE = 10;
 const STOP_SHORTEN = 0.7;
 const STOP_ARM = 12;
+/** A driver whose way leads into a place he keeps out of (KeepOut) stops this far (m) short of it. */
+const KEEP_OUT_MARGIN = 14;
+/** Someone lying dead in the road stops traffic (sim/panic.ts) for this long (s): after it, whoever is left of the scene drives over. */
+const BODY_STOPS = 60;
+/** One who has stood behind a body this long (s) without a way round it creeps on over it, for this long (s). */
+const BODY_WAIT = 7;
+const BODY_PASS = 5;
 /** Seconds held up behind a tractor before a civilian first honks at it. */
 const TRACTOR_PATIENCE = 6;
 /** Seconds a civilian held up by a vehicle nobody drives, standing on its lane, waits before overtaking it (7 s otherwise). */
@@ -360,6 +378,8 @@ export class DriverAI {
   decel: number;
   /** Chase / flee subject. */
   target: Character | Vehicle | null = null;
+  /** Fleeing a place rather than someone (sim/panic.ts). */
+  fleeFrom: { readonly x: number; readonly z: number } | null = null;
   private destPt: { x: number; z: number } | null = null;
   /** A route car got a new destination: plan the path afresh on the next update. */
   private repath = false;
@@ -456,6 +476,16 @@ export class DriverAI {
   private progressX: number;
   private progressZ: number;
   private idle = 0;
+  /** What he does with the car instead of driving on (sim/panic.ts gives it to him), until it is over. */
+  manoeuvre: Manoeuvre | null = null;
+  /** Where he will not drive into, and how long (s) he has stood short of it (or in the queue of those who do). */
+  keepOut: KeepOut | null = null;
+  heldBack = 0;
+  /** How long (s) he has stood behind a body in the road, and until when he then drives on over it. */
+  private bodyWait = 0;
+  private overBody = -Infinity;
+  /** Letting trouble go by: no faster than `cap` m/s, `shift` m over to the right of his line. */
+  ease: { cap: number; shift: number } | null = null;
   /** Debug/telemetry: why the car is slowing down. */
   limiter: 'none' | 'light' | 'obstacle' | 'turn' | 'yield' = 'none';
 
@@ -621,7 +651,7 @@ export class DriverAI {
   private targetPos(): { x: number; z: number } | null {
     if (this.dest) return this.dest;
     const t = this.target;
-    if (!t) return null;
+    if (!t) return this.fleeFrom;
     if ('kind' in t) return t.pos;
     return t.vehicle ? t.vehicle.pos : t.pos;
   }
@@ -632,7 +662,13 @@ export class DriverAI {
    * lane after it, when there are any; otherwise all of them.
    */
   private detourTurns(lane: Lane): readonly Turn[] {
-    const turns = lane.turns;
+    let turns: readonly Turn[] = lane.turns;
+    const k = this.keepOut;
+    if (k && this.obeyLights) {
+      // Not down a road that leads into the place he keeps out of, while there is another.
+      const clear = turns.filter((t) => pointSegDist(k.x, k.z, t.to.sx, t.to.sz, t.to.ex, t.to.ez) > k.r + 4);
+      if (clear.length > 0) turns = clear;
+    }
     const o = this.avoid;
     if (!o || !this.avoiding()) return turns;
     const margin = this.vehicle.halfW + DETOUR_MARGIN;
@@ -780,7 +816,53 @@ export class DriverAI {
     return look;
   }
 
+  /** Plans the way on afresh, from where the car is, unless it is in a junction. */
+  replan(): void {
+    if (this.segs[0]?.lane && this.reverseTimer <= 0) this.resetPath();
+  }
+
+  /** Metres along the planned way to the edge of the place he keeps out of; Infinity when it does not lead there, or he is in it. */
+  private keepOutGap(): number {
+    const k = this.keepOut;
+    if (!k) return Infinity;
+    const p = this.vehicle.pos;
+    if (Math.hypot(p.x - k.x, p.z - k.z) < k.r) return Infinity;
+    const r2 = k.r * k.r;
+    let d = -this.s;
+    for (const seg of this.segs) {
+      for (let s = Math.max(0, -d); s < seg.length; s += 4) {
+        const q = pointOnSeg(seg, s);
+        if ((q.x - k.x) ** 2 + (q.z - k.z) ** 2 < r2) return d + s;
+      }
+      d += seg.length;
+    }
+    return Infinity;
+  }
+
   update(dt: number): void {
+    const m = this.manoeuvre;
+    if (m) {
+      if (!this.vehicle.drivable || !this.vehicle.driver || this.hold) {
+        // Someone is getting in, or the car is done for: ordinary driving sits still for both.
+        this.manoeuvre = null;
+      } else {
+        this.limiter = 'none';
+        this.blocker = null;
+        m.update(dt);
+        this.trackProgress(dt, m.kind === 'stop');
+        if (m.result === 'running') return;
+        this.manoeuvre = null;
+        this.reverseTimer = 0;
+        this.overtake = 0;
+        this.passing = null;
+        this.merging = false;
+        this.stuck = 0;
+        this.blockedTime = 0;
+        this.stopLane = -1;
+        this.resetPath();
+        return;
+      }
+    }
     if (this.policy === 'chase' && this.host.time < this.directOffUntil) {
       // Keep the sight check from switching direct mode back on until the time is up.
       this.sightTimer = 1;
@@ -1095,6 +1177,28 @@ export class DriverAI {
       if (dest && !this.arrived && Math.hypot(v.pos.x - dest.x, v.pos.z - dest.z) <= this.arriveRadius) this.arrived = true;
       // There: brake to a stop on the lane (the hold above takes over once stopped).
       if (dest && this.arrived) targetSpeed = 0;
+      const ease = this.ease;
+      if (ease) {
+        const q = this.pointAhead(look + 2);
+        const tl = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+        steerX -= ((q.z - p.z) / tl) * ease.shift;
+        steerZ += ((q.x - p.x) / tl) * ease.shift;
+        targetSpeed = Math.min(targetSpeed, ease.cap);
+      }
+      if (this.host.time < this.overBody) targetSpeed = Math.min(targetSpeed, 3);
+      if (this.keepOut && this.obeyLights) {
+        // Short of the place he keeps out of; standing there, or behind others who do, is waiting, not being stuck.
+        const kg = this.keepOutGap();
+        if (kg < Infinity) {
+          const vs = Math.sqrt(2 * this.decel * Math.max(0, kg - v.halfL - KEEP_OUT_MARGIN));
+          if (vs < targetSpeed) {
+            targetSpeed = vs;
+            this.limiter = 'light';
+            this.waitLine = Math.min(this.waitLine, kg - v.halfL);
+          }
+          this.heldBack = Math.abs(speed) < 0.6 ? this.heldBack + dt : 0;
+        } else this.heldBack = 0;
+      } else this.heldBack = 0;
     }
 
     // Obstacles ahead (vehicles and pedestrians).
@@ -1197,7 +1301,14 @@ export class DriverAI {
     // A vehicle nobody drives (abandoned, or a wreck) standing on our lane is not going to move off, and no detour goes
     // round it (see trackEmptyBlock): waiting out the full patience for it only lets the gaps in oncoming traffic go by,
     // and in busy traffic the next gap may be a long time coming. One in the junction is left to the detour.
-    const unattended = !!ahead && 'kind' in ahead && (!ahead.driver || ahead.destroyed) && ahead.speed < 0.5 && this.onLaneAhead(ahead);
+    if (ahead && !('kind' in ahead) && ahead.state === 'dead' && Math.abs(speed) < 0.6) {
+      this.bodyWait += dt;
+      if (this.bodyWait > BODY_WAIT) {
+        this.bodyWait = 0;
+        this.overBody = this.host.time + BODY_PASS;
+      }
+    } else if (!ahead) this.bodyWait = 0;
+    const unattended = !!ahead && ('kind' in ahead ? (!ahead.driver || ahead.destroyed) && ahead.speed < 0.5 && this.onLaneAhead(ahead) : ahead.state === 'dead');
     const passPatience = unattended ? Math.min(patience, UNATTENDED_PATIENCE) : patience;
     // Civilians wait for a gap in oncoming traffic before pulling out, and for the passing lane to be
     // free. Nobody overtakes a car coming the other way (a face-off sorts that out).
@@ -2333,8 +2444,10 @@ export class DriverAI {
     const rz = fx;
     let best = Infinity;
     let found: Character | null = null;
+    // Nobody but a driver running for it (or after someone) drives over the dead.
+    const bodies = this.obeyLights && this.host.streetCrime?.panic === true && this.host.time >= this.overBody;
     for (const ch of this.host.characters) {
-      if (ch.removed || (ch.state !== 'normal' && ch.state !== 'knocked') || ch === ignore) continue;
+      if (ch.removed || (ch.state !== 'normal' && ch.state !== 'knocked' && !(bodies && ch.state === 'dead' && ch.deadTime < BODY_STOPS)) || ch === ignore) continue;
       const ox = ch.pos.x - v.pos.x;
       const oz = ch.pos.z - v.pos.z;
       const along = ox * fx + oz * fz;
