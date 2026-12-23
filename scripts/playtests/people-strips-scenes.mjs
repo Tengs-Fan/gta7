@@ -46,6 +46,7 @@ const meets = (id, speaker, lines, { gift = null, eye = [-0.95, 1.58, 1.0], at =
   setup: new Function('k', `
     const p = k.sim.player; const people = k.sim.missions.people; k.log = []; k.g.setTime(12);
     if (${id !== 'buyer'}) {
+      k.g.markDone(...k.sim.missions.defs.map((d) => d.id));
       const poi = k.g.poi('${id}'); k.g.teleport(poi.x, poi.z); k.home = { x: poi.x, z: poi.z };
       k.c = people.call('${id}'); k.scene = people.begin('${id}', null, ${JSON.stringify(gift)});
       k.log.push(k.scene ? 'scene' : 'no scene');
