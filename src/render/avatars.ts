@@ -115,7 +115,7 @@ interface State {
   frame: number;
 }
 
-const CAST = {
+export const CAST = {
   player: ['male_adult_12'],
   cop: { m: ['security_male_01'], f: ['security_female_01'] },
   swat: ['police_male_02'],
