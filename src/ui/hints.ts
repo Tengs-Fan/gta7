@@ -101,9 +101,10 @@ const RULES: readonly Rule[] = [
   },
   {
     id: 'stars2',
-    text: "Two stars: officers shoot on sight now, and if you're BUSTED from here they keep your guns as well as the bail.",
+    text: "From two stars on officers shoot on sight, and if you're BUSTED from here they keep your guns as well as the bail.",
     duration: 8,
-    when: (sim, me) => calm(sim, me) && me.wanted.level >= 2 && !hasPerk(me.progress, 'keepGuns'),
+    // (Nor in a job whose stars are part of it: what they mean there is the job's to say.)
+    when: (sim, me) => calm(sim, me) && me.wanted.level >= 2 && !STARS_OF_ITS_OWN.has(sim.missions.active?.def.id ?? '') && !hasPerk(me.progress, 'keepGuns'),
   },
   {
     id: 'spray',
@@ -171,6 +172,9 @@ const RULES: readonly Rule[] = [
     when: (_sim, _me, hints) => hints.mouseFreeFor > 1,
   },
 ];
+
+/** The jobs that bring their own stars, whatever he does. */
+const STARS_OF_ITS_OWN: ReadonlySet<string> = new Set(['big_score', 'last_call']);
 
 /** Not down, and on no clock: a mission's timer or a side job (whose own hints say what it needs). */
 function calm(sim: ViewState, me: PlayerView): boolean {
