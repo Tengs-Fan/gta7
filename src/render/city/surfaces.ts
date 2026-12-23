@@ -315,7 +315,7 @@ const FS_PARS_SAND = (high: boolean) => `${foamLaceGlsl(high ? 2 : 1)}\nuniform 
 /** Sand: colour variation, a wet band from the waterline inland with a frayed edge, and the surf's lace running up and back. */
 const FS_SAND = (high: boolean) => /* glsl */ `
 {
-  float inland = ( vGroundPos.y - ( ${n(WATER_Y)} ) ) * ${n(BEACH_W / SAND_DROP)};
+  float inland = ( vGroundPos.y - ( ${n(WATER_Y)} ) + shoreBay( gp.y ) ) * ${n(BEACH_W / SAND_DROP)};
   float m1 = gN( gp * 0.037 + 0.15 );
   float m2 = gN( gp * 0.13 + 0.45 );
   float edgeN = gN( vec2( gp.y * 0.021, 0.61 ) ) * 0.7 + gN( gp * 0.27 + 0.33 ) * 0.3;

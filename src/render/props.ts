@@ -21,7 +21,8 @@ import { adTexture, AD_COUNT, barkTextures, glowTexture, groundTexture, radialTe
 import { DARK_SIGNAL, hasOpposite, LIT, LIT_COLORS, quadLit, showKey, showScratch, signalQuads, signalShow, signalStyle, walkAxes, type QuadRole, type SignalShow } from './signalHeads';
 import { spatialKey, STATIC_CHUNK_SIZE, StaticVisibility } from './spatial';
 import { OCCLUDER_AXIS, OCCLUDER_FADE_EDGES, OCCLUDER_GLSL, OCCLUDER_LENS_FAR, OCCLUDER_SEGMENTS, PINE_REACH, occluderAxisPoints, occluderOpacityPath, type OccluderKind } from './occluderFade';
-import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, CARD_VERTICES, PALM_CROWN, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry } from './foliage';
+import { assets } from './assets';
+import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, CARD_VERTICES, PALM_CROWN, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, PALM_BARK_ID, PALM_FROND_ID, palmBarkTrunkGeometry, palmCrownGeometry, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry } from './foliage';
 import {
   benchGeometry, binGeometry, bollardGeometry, drumGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, jackGeometry, lampHeadGeometry, lampHousingGeometry, lampLensGeometry, lampShadowGeometry,
   lampPoleGeometry, lampTubeGeometry, lifeguardGeometry, loungerGeometry, mailboxGeometry, planterGeometry, posterGeometry, railGeometry, shelvingGeometry, shrubGeometry,
@@ -1411,6 +1412,25 @@ export class PropsView {
     const trunk = new THREE.MeshStandardMaterial({ color: 0xb29875, vertexColors: true, roughness: 0.95 });
     dissolveOccluder(trunk, OCCLUDER_AXIS.palm, this.occUniforms, PALM_OCC_BEND);
     const lean = (p: Prop, m: THREE.Matrix4) => palmMatrix(p, m);
+    const frondMap = assets.texture(PALM_FROND_ID);
+    const barkMap = assets.texture(`${PALM_BARK_ID}.albedo`);
+    if (frondMap && barkMap) {
+      frondMap.wrapS = frondMap.wrapT = THREE.ClampToEdgeWrapping;
+      frondMap.anisotropy = 4;
+      trunk.color.set(0xffffff);
+      trunk.color.multiplyScalar(1.9);
+      trunk.map = barkMap;
+      trunk.normalMap = assets.texture(`${PALM_BARK_ID}.normal`) ?? null;
+      this.makeInstanced(palmBarkTrunkGeometry(), trunk, palms, lean);
+      const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: frondMap, alphaTest: 0.36, roughness: 0.62, side: THREE.DoubleSide });
+      mat.name = 'palm-crown';
+      fadeNearCamera(mat, { shared: this.windUniforms, pivot: new THREE.Vector4(PALM_CROWN[0], PALM_CROWN[1], PALM_CROWN[2], 3) }, true);
+      mat.customProgramCacheKey = () => 'gta7-foliage-palm-crown';
+      this.makeInstanced(palmCrownGeometry(), mat, palms, lean, {
+        color: (_p, c) => c.setHSL(0.23 + rng.range(-0.03, 0.03), 0.42, rng.range(0.6, 0.72)).multiplyScalar(1.2),
+      });
+      return;
+    }
     this.makeInstanced(palmTrunkGeometry(), trunk, palms, lean);
     const frondMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.84, side: THREE.DoubleSide });
     frondMat.name = 'palm-fronds';

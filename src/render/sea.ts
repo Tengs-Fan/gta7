@@ -1077,6 +1077,10 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
         '#include <color_fragment>',
         `#include <color_fragment>
   float seaDepth = seaDepthAt( vSeaXZ );
+  // The city beach's waterline bends (shoreBay): short of it the sea is not drawn and the wet sand under it shows.
+  float seaBay = shoreBay( vSeaXZ.y ) * ( 1.0 - smoothstep( 0.0, 4.0, seaBeachOut( vSeaXZ ) ) ) * ( 1.0 - smoothstep( 0.0, 1.5, seaDepth ) );
+  if ( seaBay > 0.0 && seaDepth < seaBay ) discard;
+  seaDepth -= seaBay;
   float lake = seaInLake( vSeaXZ );
   // Metres of water per screen pixel.
   float seaPx = length( fwidth( vSeaXZ ) );

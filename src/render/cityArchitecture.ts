@@ -4,6 +4,7 @@ import { CURB_H } from '../world/constants';
 import { hashInts, type Building, type FacadeStyle, type Side, type Tier } from '../world/layout';
 import { COPING_H, PARAPET_H } from './city/rooftops';
 import { GeoBuilder, scaleRgb, type RGB } from './geo';
+import { ironFace } from './city/ironwork';
 import { FACADE_CELL, FACADE_WINDOW, HOUSE_SILL, facadeWindowAt, facadeWindowFit } from './textures';
 
 const UV = { kind: 'world' as const, scale: 3 };
@@ -51,7 +52,7 @@ export function officePiers(night: number, offset: number): { every: number; off
  * Sills, cornices and structural piers give the window atlases a real silhouette. `style` is the facade the tier is drawn
  * in (a glass tower's podium is in stone); `piers` where an office block's painted piers stand.
  */
-export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number, color: RGB, style: FacadeStyle = b.style, piers: { every: number; offset: number } | null = null): void {
+export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number, color: RGB, style: FacadeStyle = b.style, piers: { every: number; offset: number } | null = null, eaves = true): void {
   const width = t.maxX - t.minX;
   const depth = t.maxZ - t.minZ;
   if (Math.min(width, depth) < 3) return;
@@ -66,7 +67,7 @@ export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number,
   if (style === 'house') {
     if (t === b.tiers[0] && b.district !== 'country') housePlinth(g, t);
     // Eave fascia has actual thickness even when the gable is viewed edge-on.
-    band(t.y1 - 0.16, 0.14, 0.12, [0.82, 0.8, 0.74]);
+    if (eaves) band(t.y1 - 0.16, 0.14, 0.12, [0.82, 0.8, 0.74]);
     return;
   }
   // A cornice crowning the ground floor (a deep band and a lip over it), and a shadow line at each setback.
@@ -182,7 +183,7 @@ export const BALCONY_SLAB = 0.14;
  * every `every`th column. Each is a slab with a solid front and ends in the wall's colour, its floor at the storey's
  * (the window grid's rows start at baseY). Returns how many it drew.
  */
-export function balconies(g: GeoBuilder, b: Building, t: Tier, baseY: number, sides: readonly Side[], wall: RGB, every: number): number {
+export function balconies(g: GeoBuilder, b: Building, t: Tier, baseY: number, sides: readonly Side[], wall: RGB, every: number, iron: GeoBuilder | null = null): number {
   const depth = BALCONY_DEPTH[b.style];
   if (!depth) return 0;
   const cell = FACADE_CELL[b.style];
@@ -207,6 +208,11 @@ export function balconies(g: GeoBuilder, b: Building, t: Tier, baseY: number, si
         }
       }
       for (const [s0, s1] of spans) {
+        if (iron) {
+          railedBalcony(g, iron, wl, b, s0, s1, depth, fy, wall, cell.w);
+          n++;
+          continue;
+        }
         wallBox(g, wl, s0, s1, 0, depth, fy - BALCONY_SLAB, fy, slab, true);
         wallBox(g, wl, s0, s1, depth - 0.07, depth, fy, fy + BALCONY_FRONT, wall);
         wallBox(g, wl, s0, s0 + 0.07, 0, depth - 0.07, fy, fy + BALCONY_FRONT, wall);
@@ -217,6 +223,43 @@ export function balconies(g: GeoBuilder, b: Building, t: Tier, baseY: number, si
   }
   return n;
 }
+
+/** What a building's balconies are closed with, one kind to a building. */
+type BalconyRail = 'pickets' | 'glass' | 'rails' | 'wall';
+function balconyRail(b: Building): BalconyRail {
+  const r = hashInts(b.id, 0xba1d) / 4294967296;
+  if (b.style === 'hotel') return r < 0.4 ? 'glass' : r < 0.75 ? 'rails' : 'wall';
+  return r < 0.65 ? 'pickets' : r < 0.8 ? 'glass' : 'wall';
+}
+
+/**
+ * A balcony of the street kit: a slab with a drip edge, closed by iron pickets, tubes, glass or a low wall under a rail; a
+ * hotel's long one is parted between every two rooms.
+ */
+function railedBalcony(g: GeoBuilder, iron: GeoBuilder, wl: TierWallFrame, b: Building, s0: number, s1: number, depth: number, fy: number, wall: RGB, cw: number): void {
+  const kind = balconyRail(b);
+  const slab = scaleRgb(wall, 0.9);
+  wallBox(g, wl, s0, s1, 0, depth, fy - BALCONY_SLAB, fy, slab, true);
+  wallBox(g, wl, s0 - 0.03, s1 + 0.03, 0, depth + 0.03, fy - 0.05, fy + 0.03, scaleRgb(wall, 1.05), true);
+  let foot = fy + 0.03;
+  if (kind === 'wall') {
+    foot = fy + 0.62;
+    wallBox(g, wl, s0, s1, depth - 0.1, depth, fy, foot, wall);
+    for (const s of [s0, s1 - 0.1]) wallBox(g, wl, s, s + 0.1, 0, depth - 0.1, fy, foot, wall);
+    wallBox(g, wl, s0 - 0.02, s1 + 0.02, depth - 0.12, depth + 0.02, foot - 0.05, foot, scaleRgb(wall, 1.08));
+  }
+  const pattern = kind === 'wall' ? 'rails' : kind;
+  const tone = b.style === 'hotel' || kind === 'glass' ? BALCONY_STEEL : IRON;
+  const head = fy + 1.06;
+  const o = depth - 0.05;
+  const at = (s: number, out: number, y: number) => wallPoint(wl, s, out, y);
+  ironFace(iron, pattern, at(s0 + 0.05, o, foot), at(s1 - 0.05, o, foot), at(s1 - 0.05, o, head), at(s0 + 0.05, o, head), tone);
+  for (const s of [s0 + 0.05, s1 - 0.05]) ironFace(iron, pattern, at(s, 0, foot), at(s, o, foot), at(s, o, head), at(s, 0, head), tone);
+  if (b.style !== 'hotel') return;
+  const first = Math.ceil((s0 + wl.u) / (2 * cw)) * 2 * cw - wl.u;
+  for (let s = first; s < s1 - 0.6; s += 2 * cw) if (s > s0 + 0.6) wallBox(g, wl, s - 0.05, s + 0.05, 0, depth - 0.12, fy, fy + 2.05, wall);
+}
+const BALCONY_STEEL: RGB = [0.42, 0.43, 0.44];
 
 /**
  * One wall of a tier, walked counter-clockwise from above as GeoBuilder.box walks it, so `u` (metres round the
@@ -252,7 +295,7 @@ export function wholeCells(wl: TierWallFrame, cw: number, margin: number): numbe
 }
 
 /** A point `s` m along a wall, `o` m out from it, at height y. */
-function wallPoint(wl: TierWallFrame, s: number, o: number, y: number): [number, number, number] {
+export function wallPoint(wl: TierWallFrame, s: number, o: number, y: number): [number, number, number] {
   return [wl.x0 + wl.ux * s - wl.uz * o, y, wl.z0 + wl.uz * s + wl.ux * o];
 }
 
@@ -289,7 +332,7 @@ export const LADDER_DROP = 0.95;
  * well over the heads of people on the pavement. Placed on the two columns at one end of the wall in `sides` with the
  * most of them (three at least); drawn with a double-sided material. Returns the landings drawn.
  */
-export function fireEscape(g: GeoBuilder, b: Building, t: Tier, baseY: number, sides: readonly Side[]): number {
+export function fireEscape(g: GeoBuilder, b: Building, t: Tier, baseY: number, sides: readonly Side[], work: GeoBuilder | null = null): number {
   const cell = FACADE_CELL[b.style];
   const h = cell.h;
   let best: { wl: TierWallFrame; cols: number[] } | null = null;
@@ -310,7 +353,8 @@ export function fireEscape(g: GeoBuilder, b: Building, t: Tier, baseY: number, s
   for (let k = Math.max(0, Math.ceil((t.y0 - baseY) / h - 1e-6)); baseY + k * h + ESCAPE_FLOOR + ESCAPE_RAIL <= t.y1 - 0.4; k++) floors.push(baseY + k * h + ESCAPE_FLOOR);
   if (floors.length < 2) return 0;
   const bar = 0.045;
-  floors.forEach((fy, i) => {
+  if (work) floors.forEach((fy, i) => escapeLanding(work, wl, s0, s1, fy, floors[i + 1], i % 2 === 0, iron));
+  else floors.forEach((fy, i) => {
     // The landing, its toe board and rails, and posts at its outer corners.
     wallBox(g, wl, s0, s1, 0, D, fy - 0.06, fy, iron, true);
     wallBox(g, wl, s0, s1, D - bar, D, fy, fy + 0.1, iron);
@@ -337,6 +381,38 @@ export function fireEscape(g: GeoBuilder, b: Building, t: Tier, baseY: number, s
   for (const s of [ls, ls + 0.45]) wallBox(g, wl, s, s + bar, D - 0.3, D - 0.3 + bar, fy - LADDER_DROP, fy, iron);
   for (let k = 1; k <= 3; k++) wallBox(g, wl, ls, ls + 0.45 + bar, D - 0.3, D - 0.3 + 0.03, fy - k * 0.3, fy - k * 0.3 + 0.03, iron);
   return floors.length;
+}
+
+/** A landing of the street kit's fire escape: a grated deck in a channel frame on brackets, picket rails, and its stairs with open treads. */
+function escapeLanding(g: GeoBuilder, wl: TierWallFrame, s0: number, s1: number, fy: number, up: number | undefined, fromEnd: boolean, iron: RGB): void {
+  const D = ESCAPE_DEPTH;
+  const at = (s: number, o: number, y: number) => wallPoint(wl, s, o, y);
+  ironFace(g, 'grate', at(s0, 0.04, fy), at(s1, 0.04, fy), at(s1, D, fy), at(s0, D, fy), iron);
+  ironFace(g, 'solid', at(s0, D, fy - 0.1), at(s1, D, fy - 0.1), at(s1, D, fy + 0.03), at(s0, D, fy + 0.03), iron);
+  ironFace(g, 'pickets', at(s0, D, fy), at(s1, D, fy), at(s1, D, fy + ESCAPE_RAIL), at(s0, D, fy + ESCAPE_RAIL), iron);
+  for (const s of [s0, s1]) {
+    ironFace(g, 'solid', at(s, 0, fy - 0.1), at(s, D, fy - 0.1), at(s, D, fy + 0.03), at(s, 0, fy + 0.03), iron);
+    ironFace(g, 'pickets', at(s, 0, fy), at(s, D, fy), at(s, D, fy + ESCAPE_RAIL), at(s, 0, fy + ESCAPE_RAIL), iron);
+  }
+  // Brackets: a strut from the wall up to the deck's edge, under each end.
+  for (const s of [s0 + 0.06, s1 - 0.06]) wallQuad(g, wl, [[s, 0, fy - 0.85], [s, 0.05, fy - 0.85], [s, D - 0.05, fy - 0.1], [s, D - 0.12, fy - 0.1]], iron);
+  if (up === undefined) return;
+  const rise = up - fy;
+  const run = rise / Math.tan((50 * Math.PI) / 180);
+  const a = fromEnd ? s1 - 0.2 : s0 + 0.2;
+  const dir = fromEnd ? -1 : 1;
+  const e = a + dir * run;
+  const [o0, o1] = [0.12, 0.72];
+  const n = Math.max(6, Math.round(rise / 0.24));
+  for (let k = 1; k < n; k++) {
+    const s = a + (dir * run * k) / n;
+    const y = fy + (rise * k) / n;
+    ironFace(g, 'grate', at(s - 0.1, o0, y), at(s + 0.1, o0, y), at(s + 0.1, o1, y), at(s - 0.1, o1, y), iron);
+  }
+  for (const o of [o0, o1]) {
+    wallQuad(g, wl, [[a, o, fy - 0.09], [e, o, up - 0.09], [e, o, up + 0.09], [a, o, fy + 0.09]], iron);
+    wallQuad(g, wl, [[a, o, fy + 0.83], [e, o, up + 0.83], [e, o, up + 0.87], [a, o, fy + 0.87]], iron);
+  }
 }
 
 /** Louvred shutters either side of the upper windows of a house, in the green of its ground floor's. */

@@ -12,6 +12,7 @@ import type { BuildingUniforms } from './facadeShader';
 import { setStorefrontDetail, STORE_NIGHT, type ShopFrontage } from './storefronts';
 import type { QualityTier } from '../quality';
 import type { CityLights } from '../lightSprites';
+import { ironDepth, ironMaterial } from './ironwork';
 import { buildGround } from './ground';
 import { buildRoads } from './roads';
 import { buildCoast } from './coast';
@@ -108,6 +109,15 @@ export class CityView {
       this.group.add(m);
     }
     if (parts[0] !== geo) geo.dispose();
+  }
+
+  private iron: { mat: THREE.Material; depth: THREE.Material } | null = null;
+  /** A batch of railings, gratings and glass (ironwork.ts), all in one material. */
+  addIronwork(geo: THREE.BufferGeometry, name: string): void {
+    this.iron ??= { mat: ironMaterial(this.buildingU), depth: ironDepth() };
+    const from = this.group.children.length;
+    this.add(geo, this.iron.mat, { shadow: true, name });
+    for (const m of this.group.children.slice(from)) m.customDepthMaterial = this.iron.depth;
   }
 
   /** Albedo, grain/joints and roughness share one UV scale on each ground surface. */

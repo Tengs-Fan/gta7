@@ -3,7 +3,8 @@
 // sign, fences and coin telescopes of the viewpoints. Pure placement from the static world (no three.js, no sim
 // randomness: hashes of positions), so tests check it directly. None of it is solid: the world's colliders, the spawns
 // and the markers never see it, and it keeps clear of every one of them.
-import { mkRect, rectContains, rectsOverlap, sandHeight, type Building, type Rect, type Side } from '../world/layout';
+import { houseFence, housePorch, lotsOf, type HouseLot } from './city/houseLots';
+import { mkRect, rectContains, rectsOverlap, sandHeight, type Rect, type Side } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { hillRise, hillSignLetters, lookoutRail } from '../world/terrain';
 import { places } from '../sim/activities/places';
@@ -245,27 +246,8 @@ function sideOutward(side: Side): [number, number] {
 }
 
 /** The house lots: the yard each house stands in and the street side it faces. */
-export function houseLots(world: StaticWorld): Array<{ building: Building; lot: Rect; front: Side }> {
-  const L = world.layout;
-  const out: Array<{ building: Building; lot: Rect; front: Side }> = [];
-  for (const b of L.buildings) {
-    if (b.style !== 'house' || b.special) continue;
-    const yard = L.ground.find((g) => g.kind === 'yard' && rectContains(g.rect, (b.rect.minX + b.rect.maxX) / 2, (b.rect.minZ + b.rect.maxZ) / 2));
-    const block = L.blocks.find((bl) => rectContains(bl.lot, (b.rect.minX + b.rect.maxX) / 2, (b.rect.minZ + b.rect.maxZ) / 2));
-    if (!yard || !block) continue;
-    const lot = yard.rect;
-    // The street side: the lot edge on the block's edge, nearest the house.
-    const gaps: Array<[Side, number]> = [
-      ['N', lot.minZ - block.lot.minZ < 0.5 ? b.rect.minZ - lot.minZ : Infinity],
-      ['S', block.lot.maxZ - lot.maxZ < 0.5 ? lot.maxZ - b.rect.maxZ : Infinity],
-      ['W', lot.minX - block.lot.minX < 0.5 ? b.rect.minX - lot.minX : Infinity],
-      ['E', block.lot.maxX - lot.maxX < 0.5 ? lot.maxX - b.rect.maxX : Infinity],
-    ];
-    gaps.sort((p, q) => p[1] - q[1]);
-    if (!Number.isFinite(gaps[0]![1])) continue;
-    out.push({ building: b, lot, front: gaps[0]![0] });
-  }
-  return out;
+export function houseLots(world: StaticWorld): HouseLot[] {
+  return lotsOf(world.layout);
 }
 
 /** Yards: a fence down one side, a mailbox at the front edge, shrubs and a planter along the front wall, a wheelie bin. */
@@ -297,30 +279,35 @@ function yards(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
     /** The point `o` out along the outward axis (as `wall` and `edge` measure it) and `a` along the front from the house's middle. */
     const place = (o: number, a: number): [number, number] => (Math.abs(ox) > 0.5 ? [ox * o, cz + tz * a] : [cx + tx * a, oz * o]);
     const h = (k: number) => hash01(id, k);
+    const porch = housePorch(b, 2 * half, edge - wall);
     // Mailbox: just inside the front edge, beside the path to the door.
     const ma = (half * 0.5 + 0.8) * (h(1) < 0.5 ? -1 : 1);
     const [mx, mz] = place(edge - 0.55, ma);
     add(item('mailbox', 'yard', mx, ground(mx, mz), mz, facing, PALETTE[Math.floor(h(2) * PALETTE.length)]!, id));
     // Shrubs along the front wall, leaving the door path in the middle clear.
     for (const s of id === farmhouse ? [] : [-1, 1]) {
-      for (const f of [0.45, 0.8]) {
-        if (f === 0.8 && half < 4) continue;
-        const [sx, sz] = place(wall + 0.75, s * half * f);
+      for (const f of [0.3, 0.45, 0.62, 0.8, 0.94]) {
+        // The two that every house has, and by its hash the others between them: a bed, not two balls.
+        if (f !== 0.45 && f !== 0.8 && h(20 + s * 3 + f * 10) < 0.35) continue;
+        if (f >= 0.8 && half < 4) continue;
+        // In front of the porch where it reaches this far along.
+        const [sx, sz] = place(wall + 0.75 + (Math.abs(s * half * f) < porch.half + 0.6 ? porch.depth : 0), s * half * f);
         add(item('shrub', 'yard', sx, ground(sx, sz), sz, facing + h(10 + s * 3 + f * 10) * 0.6, 0xffffff, id));
       }
     }
     // A planter by the door.
-    const [px, pz] = place(wall + 0.6, (h(3) < 0.5 ? -1 : 1) * 1.05);
+    const [px, pz] = place(wall + porch.depth + 0.4, (h(3) < 0.5 ? -1 : 1) * 1.35);
     if (id !== farmhouse) add(item('planter', 'yard', px, ground(px, pz), pz, 0, 0xffffff, id));
     // A wheelie bin beside the house, at its front corner.
     const side = h(4) < 0.5 ? -1 : 1;
     const [bx, bz] = place(wall - 0.9, side * (half + 0.75));
-    add(item('wheelie', 'yard', bx, ground(bx, bz), bz, facing, h(5) < 0.5 ? 0x2e7d32 : 0x37474f, id));
+    add(item('wheelie', 'yard', bx, ground(bx, bz), bz, facing, h(5) < 0.5 ? 0x24452f : 0x2f3a40, id));
     // A picket fence down the lot's +x or +z side (the neighbour has the other), from the front edge back.
     const sideEdge = Math.abs(tx) > 0.5 ? lot.maxX - 0.12 : lot.maxZ - 0.12;
     const depthMin = Math.abs(ox) > 0.5 ? lot.minX : lot.minZ;
     const depthMax = Math.abs(ox) > 0.5 ? lot.maxX : lot.maxZ;
-    for (let d = depthMin + 0.6 + 1; d + 1 <= depthMax - 0.6; d += 2) {
+    // The others' boards and chain link are the houses' own (city/houses.ts).
+    if (id === farmhouse || houseFence(b) === 'picket') for (let d = depthMin + 0.6 + 1; d + 1 <= depthMax - 0.6; d += 2) {
       const fx = Math.abs(ox) > 0.5 ? d : sideEdge;
       const fz = Math.abs(ox) > 0.5 ? sideEdge : d;
       add(item('fence', 'yard', fx, ground(fx, fz), fz, Math.abs(ox) > 0.5 ? 0 : Math.PI / 2, 0xffffff, id));

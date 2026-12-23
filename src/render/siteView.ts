@@ -6,7 +6,9 @@ import { places } from '../sim/activities/places';
 import { VEHICLE_SPECS } from '../sim/specs';
 import type { StaticWorld } from '../world/staticWorld';
 import { SAFEHOUSE_BAY_LENGTH } from './dressing';
-import { signFrameGeometry } from './furniture';
+import { assets } from './assets';
+import { ModelBuilder, signFrameGeometry } from './furniture';
+import { GeoBuilder } from './geo';
 import { StaticVisibility } from './spatial';
 
 function signTexture(text: string, fg: string, bg: string): THREE.CanvasTexture {
@@ -94,6 +96,10 @@ export class SiteView {
 
   /** A roof on posts over a rect, `height` m up, with a back wall on the side `wall` names. */
   private carport(x0: number, z0: number, x1: number, z1: number, height: number, color: number, wall: 'x+' | 'z-'): void {
+    if (assets.has('tex.concrete_wall_008.albedo')) {
+      this.steelCarport(x0, z0, x1, z1, height, color, wall);
+      return;
+    }
     const roof = this.box(x0 - 0.2, z0 - 0.2, x1 + 0.2, z1 + 0.2, 0.18, color, height);
     roof.castShadow = true;
     const y = this.world.groundHeight((x0 + x1) / 2, (z0 + z1) / 2);
@@ -105,6 +111,57 @@ export class SiteView {
     }
     const w = wall === 'x+' ? this.box(x1 - 0.12, z0, x1, z1, height, color, 0) : this.box(x0, z0, x1, z0 + 0.12, height, color, 0);
     w.castShadow = true;
+  }
+
+  /** The street kit's: ribbed sheet on purlins and beams inside a pressed fascia, flanged posts on their base plates, a block wall behind. */
+  private steelCarport(x0: number, z0: number, x1: number, z1: number, height: number, color: number, wall: 'x+' | 'z-'): void {
+    const y = this.world.groundHeight((x0 + x1) / 2, (z0 + z1) / 2);
+    const top = y + height;
+    const [ax, bx, az, bz] = [x0 - 0.2, x1 + 0.2, z0 - 0.2, z1 + 0.2];
+    const b = new ModelBuilder();
+    const block = (part: string, X0: number, Y0: number, Z0: number, X1: number, Y1: number, Z1: number, c: number, shade = 1) =>
+      b.add(part, new THREE.BoxGeometry(X1 - X0, Y1 - Y0, Z1 - Z0).translate((X0 + X1) / 2, (Y0 + Y1) / 2, (Z0 + Z1) / 2), c, shade);
+    const STEEL = 0x6d706c, SHEET = 0xa7aaa6;
+    // The fascia: a face with a turned lip over and under it, a gutter's shadow line under the lip.
+    for (const [X0, Z0, X1, Z1] of [[ax, az, bx, az + 0.05], [ax, bz - 0.05, bx, bz], [ax, az, ax + 0.05, bz], [bx - 0.05, az, bx, bz]] as const) {
+      block('fascia', X0, top - 0.06, Z0, X1, top + 0.2, Z1, color);
+      block('lip', X0 - 0.03, top + 0.17, Z0 - 0.03, X1 + 0.03, top + 0.21, Z1 + 0.03, color, 1.3);
+      block('lip', X0 - 0.02, top - 0.08, Z0 - 0.02, X1 + 0.02, top - 0.05, Z1 + 0.02, color, 0.8);
+    }
+    // The sheet: a flat pan with a rib every 0.3 m, seen from below and from the windows over it.
+    block('sheet', ax + 0.05, top + 0.1, az + 0.05, bx - 0.05, top + 0.115, bz - 0.05, SHEET);
+    for (let z = az + 0.2; z < bz - 0.1; z += 0.3) {
+      block('rib', ax + 0.05, top + 0.07, z - 0.03, bx - 0.05, top + 0.1, z + 0.03, SHEET, 0.86);
+      block('rib', ax + 0.05, top + 0.115, z - 0.03, bx - 0.05, top + 0.145, z + 0.03, SHEET, 1.05);
+    }
+    const n = Math.max(2, Math.round((bx - ax) / 1.8));
+    for (let i = 1; i < n; i++) {
+      const x = ax + ((bx - ax) * i) / n;
+      block('purlin', x - 0.03, top - 0.05, az + 0.05, x + 0.03, top + 0.07, bz - 0.05, STEEL, 0.9);
+    }
+    for (const z of [z0, z1]) {
+      block('beam', ax + 0.05, top - 0.22, z - 0.06, bx - 0.05, top - 0.205, z + 0.06, STEEL);
+      block('beam', ax + 0.05, top - 0.205, z - 0.008, bx - 0.05, top - 0.05, z + 0.008, STEEL, 0.8);
+      for (const x of [x0, x1]) {
+        for (const s of [-1, 1]) block('post', x - 0.075, y, z + s * 0.072 - 0.008, x + 0.075, top - 0.05, z + s * 0.072 + 0.008, STEEL);
+        block('post', x - 0.006, y, z - 0.07, x + 0.006, top - 0.05, z + 0.07, STEEL, 0.75);
+        block('plate', x - 0.15, y, z - 0.15, x + 0.15, y + 0.025, z + 0.15, STEEL, 0.7);
+      }
+    }
+    const frame = new THREE.Mesh(b.build('carport'), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 }));
+    frame.castShadow = frame.receiveShadow = true;
+    this.group.add(frame);
+    const w = wall === 'x+' ? [x1 - 0.14, z0, x1, z1] as const : [x0, z0, x1, z0 + 0.14] as const;
+    const g = new GeoBuilder();
+    g.box(w[0], y, w[1], w[2], top - 0.05, w[3], { uv: { kind: 'world', scale: 2.4 } });
+    const set = (k: string) => {
+      const t = assets.texture(`tex.concrete_wall_008.${k}`)?.clone() ?? null;
+      if (t) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      return t;
+    };
+    const back = new THREE.Mesh(g.build(), new THREE.MeshStandardMaterial({ map: set('albedo'), normalMap: set('normal'), color: new THREE.Color(1.15, 1.13, 1.08), roughness: 0.92 }));
+    back.castShadow = back.receiveShadow = true;
+    this.group.add(back);
   }
 
   /** A sign board on two posts facing `heading` (its printed face; the back is plain), its bottom edge at `bottom` m. */
