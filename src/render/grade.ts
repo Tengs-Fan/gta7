@@ -69,11 +69,15 @@ const NIGHT = { sat: 0.85, contrast: 1.22, tint: [0.97, 1, 1.03], vignette: 0.2,
 const DAY = { sat: 0.94, contrast: 1.3, tint: [1.01, 1, 0.99], vignette: 0.1, splitTone: 0.03, lift: 0 } as const;
 
 // The golden hour leans a trace to yellow rather than magenta: the low sun's red already colours the scene.
+/** Under the high sun: AgX pales what it lights, and the colour is put back. */
+const NOON = { ...DAY, sat: 1, tint: [1, 1, 1] } as const;
 const KEYS: readonly Key[] = [
   { h: 0, ...NIGHT },
   { h: 3.5, ...NIGHT },
   { h: 6, sat: 0.89, contrast: 1.25, tint: [1.015, 1.005, 0.975], vignette: 0.15, splitTone: 0.035, lift: 0.001 },
   { h: 9, ...DAY },
+  { h: 10.5, ...NOON },
+  { h: 14.5, ...NOON },
   { h: 16, ...DAY },
   { h: 18.4, sat: 0.925, contrast: 1.28, tint: [1.012, 1.004, 0.982], vignette: 0.13, splitTone: 0.03, lift: 0.0005 },
   { h: 19.3, sat: 0.89, contrast: 1.25, tint: [1.008, 1.008, 0.98], vignette: 0.16, splitTone: 0.035, lift: 0.001 },

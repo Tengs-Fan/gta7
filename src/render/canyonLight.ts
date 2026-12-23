@@ -103,6 +103,33 @@ export function openness(heights: Float32Array, x: number, y: number, z: number)
   return sum / 12;
 }
 
+/** The share of the open ground within 20 m of a point, the way `look` goes, that the sun reaches past the buildings. */
+export function sunlit(heights: Float32Array, x: number, z: number, look: THREE.Vector3, sun: THREE.Vector3): number {
+  const way = Math.atan2(look.z, look.x);
+  const flat = Math.max(Math.hypot(sun.x, sun.z), 1e-4);
+  const slope = Math.max(sun.y, 0) / flat;
+  const at = (px: number, pz: number): number => {
+    const i = Math.floor(((px - CANYON_MIN) * MAP) / CANYON_SIZE);
+    const j = Math.floor(((pz - CANYON_MIN) * MAP) / CANYON_SIZE);
+    return i < 0 || j < 0 || i >= MAP || j >= MAP ? 0 : heights[(j * MAP + i) * 4]!;
+  };
+  let open = 0;
+  let lit = 0;
+  for (let k = 0; k < 15; k++) {
+    const r = [2, 4.5, 8, 13, 20][Math.floor(k / 3)]!;
+    const px = x + Math.cos(way + ((k % 3) - 1) * 0.5) * r;
+    const pz = z + Math.sin(way + ((k % 3) - 1) * 0.5) * r;
+    if (at(px, pz) > 2) continue;
+    open++;
+    let clear = 1;
+    for (let d = 1; d * slope < CANYON_TOP && d < 300; d += 2 + d * 0.02) {
+      if (at(px + (sun.x / flat) * d, pz + (sun.z / flat) * d) > d * slope) { clear = 0; break; }
+    }
+    lit += clear;
+  }
+  return open > 0 ? lit / open : 1;
+}
+
 /** A light of the night street for the N and M slabs: where, which way it shines (0,0,0: all round) and its colour. */
 export interface NightSource {
   x: number;
@@ -118,7 +145,10 @@ export interface NightSource {
   shop?: boolean;
 }
 
-/** The shop fronts' windows as sources: one every 5 m along each lit side, 1.7 m up and shining out over the pavement. */
+/** A lobby is glass to its ceiling and lit all over: this much more light than a shop's window, from higher up (m). */
+const LOBBY = { gain: 2.4, y: 3.2 } as const;
+
+/** The shop fronts' windows as sources: one every 5 m along each lit side, 1.7 m up and shining out over the pavement; a lobby's LOBBY. */
 export function shopSources(layout: Pick<CityLayout, 'buildings'>, colour: readonly [number, number, number]): NightSource[] {
   const out: NightSource[] = [];
   for (const b of layout.buildings) {
@@ -133,8 +163,9 @@ export function shopSources(layout: Pick<CityLayout, 'buildings'>, colour: reado
         const x = n[0] > 0 ? r.maxX + 0.4 : n[0] < 0 ? r.minX - 0.4 : r.minX + (r.maxX - r.minX) * t;
         const z = n[1] > 0 ? r.maxZ + 0.4 : n[1] < 0 ? r.minZ - 0.4 : r.minZ + (r.maxZ - r.minZ) * t;
         // Neighbours differ a little, as shops do.
-        const v = 0.55 + 0.9 * ((Math.sin(b.id * 12.9 + i * 4.1) * 43758.5) % 1 + 1) % 1;
-        out.push({ x, y: 1.7, z, dx: n[0], dy: 0, dz: n[1], r: colour[0] * v, g: colour[1] * v, b: colour[2] * v, shop: true });
+        const lobby = b.ground === 'lobby';
+        const v = lobby ? LOBBY.gain : 0.55 + 0.9 * ((Math.sin(b.id * 12.9 + i * 4.1) * 43758.5) % 1 + 1) % 1;
+        out.push({ x, y: lobby ? LOBBY.y : 1.7, z, dx: n[0], dy: 0, dz: n[1], r: colour[0] * v, g: colour[1] * v, b: colour[2] * v, shop: true });
       }
     }
   }
@@ -168,6 +199,26 @@ export function nightVolume(heights: Float32Array, sources: readonly NightSource
     }
     return false;
   };
+  // A cell whose middle is in a building takes the light of the open place nearest to it, as the sky's and the sun's do
+  // (PROBE_FS): left dark, it darkened the pavement along every lit front.
+  const spots = new Map<number, readonly [number, number] | null>();
+  const spot = (i: number, j: number): readonly [number, number] | null => {
+    const key = j * N + i;
+    let s = spots.get(key);
+    if (s !== undefined) return s;
+    const x = CANYON_MIN + (i + 0.5) * cell;
+    const z = CANYON_MIN + (j + 0.5) * cell;
+    s = at(x, z) > 2 ? null : [x, z];
+    for (let r = 1; r <= 4 && !s; r++) {
+      for (let a = 0; a < 8 && !s; a++) {
+        const qx = x + Math.cos(a * 0.785398) * r * 1.2;
+        const qz = z + Math.sin(a * 0.785398) * r * 1.2;
+        if (at(qx, qz) <= 2) s = [qx, qz];
+      }
+    }
+    spots.set(key, s);
+    return s;
+  };
   const top = Math.min(CANYON_LEVELS, Math.ceil(Math.sqrt(NIGHT_REACH / CANYON_TOP) * CANYON_LEVELS) + 1);
   for (const s of sources) {
     const i0 = Math.max(0, Math.floor((s.x - NIGHT_REACH - CANYON_MIN) / cell));
@@ -175,11 +226,12 @@ export function nightVolume(heights: Float32Array, sources: readonly NightSource
     const j0 = Math.max(0, Math.floor((s.z - NIGHT_REACH - CANYON_MIN) / cell));
     const j1 = Math.min(N - 1, Math.floor((s.z + NIGHT_REACH - CANYON_MIN) / cell));
     for (let j = j0; j <= j1; j++) {
-      const z = CANYON_MIN + (j + 0.5) * cell;
       for (let i = i0; i <= i1; i++) {
-        const x = CANYON_MIN + (i + 0.5) * cell;
+        const p = spot(i, j);
+        if (!p) continue;
+        const [x, z] = p;
         const flat = Math.hypot(x - s.x, z - s.z);
-        if (flat > NIGHT_REACH || at(x, z) > 2 || blocked(s.x, s.y, s.z, x, s.y, z)) continue;
+        if (flat > NIGHT_REACH || blocked(s.x, s.y, s.z, x, s.y, z)) continue;
         const edge = 1 - THREE.MathUtils.smoothstep(flat, NIGHT_REACH * 0.6, NIGHT_REACH);
         for (let l = 0; l < top; l++) {
           const y = levelHeight(l);
@@ -463,7 +515,7 @@ export class CanyonLight {
     }
   }
 
-  /** Follows the sun: a jump is baked at once, its slow turn a layer a frame. Outside a frame's own draw. */
+  /** Follows the sun: a jump (dusk and dawn, a new game) is baked at once on High; where the GPU is shared that froze the picture for a second, and it goes in strips like the slow turn, a strip a frame. Outside a frame's own draw. */
   update(sun: THREE.Vector3, night = false): void {
     const turned = this.bakedSun.angleTo(sun);
     const step = night ? MOON_STEP : SUN_STEP;
@@ -474,14 +526,15 @@ export class CanyonLight {
     const auto = r.autoClear;
     r.autoClear = false;
     try {
-      if (!this.fixed) this.bakeFixed();
+      const first = !this.fixed;
+      if (first) this.bakeFixed();
       if (jump || (this.step < 0 && turned >= step)) {
         this.bakedSun.copy(sun);
         (this.probeMat.uniforms.uSun!.value as THREE.Vector3).copy(sun);
         this.step = 0;
         this.strip = 0;
       }
-      if (jump) while (this.step >= 0) this.runStep(1);
+      if (first || (jump && this.strips === 1)) while (this.step >= 0) this.runStep(1);
       else if (this.step >= 0) this.runStep(this.strips);
     } finally {
       r.autoClear = auto;
@@ -492,6 +545,11 @@ export class CanyonLight {
   /** 0..1: the share of the sky's light that reaches flat ground at a point, past the buildings round it. */
   openness(x: number, y: number, z: number): number {
     return openness(this.heights, x, y, z);
+  }
+
+  /** 0..1: the share of the ground ahead of a point that the sun reaches. */
+  sunlit(x: number, z: number, look: THREE.Vector3, sun: THREE.Vector3): number {
+    return sunlit(this.heights, x, z, look, sun);
   }
 
   /** After a context restore, or a change of what is baked: everything again at the next update. */
@@ -541,6 +599,13 @@ export class CanyonFrame {
 export const CANYON_PARS = /* glsl */ `
 #if defined( USE_LIGHT_PROBES )
 uniform highp sampler3D gta7Canyon;
+// How much more light comes from the side it is sent from: at 2 none reaches the far side. A person is small beside a cell,
+// with lit things on every side of him, and his far side gets a share (crowd.ts).
+#ifdef GTA7_NEAR_FILL
+#define GTA7_WAY 0.7
+#else
+#define GTA7_WAY 2.0
+#endif
 #define GTA7_FILL lightProbe[ 0 ]
 #define GTA7_SUN lightProbe[ 1 ]
 #define GTA7_LAMPS lightProbe[ 2 ]
@@ -586,10 +651,13 @@ Gta7Sky gta7Sky( vec3 p, vec3 n, vec3 r ) {
   o.along = clamp( ( a.x + 2.0 * dot( a.yzw, r ) ) / max( ahead, 0.12 ), 0.0, 1.0 );
   float lb = max( dot( b, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-5 );
   vec3 tint = b / lb;
+  // The volume holds one bounce. Under a high sun the ground is far the brightest thing about, and what goes on from wall
+  // to wall is much of what a front in shade gets.
+  vec3 sent = GTA7_SUN * ( 1.0 + 0.6 * smoothstep( 0.36, 0.85, GTA7_SUNY ) );
   // What the sky lights comes back too: everything a surface sees that is not sky.
   vec3 dim = GTA7_SKY * GTA7_MODE.z;
-  o.back = GTA7_SUN * tint * max( lb + 2.0 * dot( c, n ), 0.0 ) + dim * ( 1.0 - o.seen );
-  o.around = ( GTA7_SUN * tint * max( lb + 2.0 * dot( c, r ), 0.0 ) + dim ) * RECIPROCAL_PI;
+  o.back = sent * tint * max( lb + GTA7_WAY * dot( c, n ), 0.0 ) + dim * ( 1.0 - o.seen );
+  o.around = ( sent * tint * max( lb + 2.0 * dot( c, r ), 0.0 ) + dim ) * RECIPROCAL_PI;
   if ( GTA7_LAMPS.x > 0.0 ) {
     vec4 lit = gta7Slab( uv, level, 3.0 );
     // GTA7_LAMPS: x the night, y the share of the shops still lit.
@@ -597,7 +665,7 @@ Gta7Sky gta7Sky( vec3 p, vec3 n, vec3 r ) {
     vec3 l = lit.rgb;
     vec3 m = gta7Slab( uv, level, 4.0 ).rgb;
     float ll = max( dot( l, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-6 );
-    o.back += on * l * max( 1.0 + 2.0 * dot( m, n ) / ll, 0.0 );
+    o.back += on * l * max( 1.0 + GTA7_WAY * dot( m, n ) / ll, 0.0 );
     o.around += on * l * max( 1.0 + 2.0 * dot( m, r ) / ll, 0.0 ) * RECIPROCAL_PI;
   }
   return o;
@@ -618,6 +686,10 @@ if ( GTA7_MODE.x > 0.5 ) {
   gta7S.along = mix( gta7S.along, 1.0, gta7Room );
   irradiance = irradiance * gta7S.open + gta7S.back;
   iblIrradiance *= gta7S.open;
+  #ifdef GTA7_NEAR_FILL
+    irradiance *= GTA7_NEAR_FILL;
+    iblIrradiance *= GTA7_NEAR_FILL;
+  #endif
   #if defined( RE_IndirectSpecular )
     radiance = radiance * gta7S.along + gta7S.around * ( 1.0 - gta7S.along );
     clearcoatRadiance = clearcoatRadiance * gta7S.along + gta7S.around * ( 1.0 - gta7S.along );

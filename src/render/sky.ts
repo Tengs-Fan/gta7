@@ -218,6 +218,7 @@ uniform vec3 uMoonDir;
 uniform vec3 uLightDir;
 uniform float uLightAmt;
 uniform float uStars;
+uniform float uNoon;
 uniform float uMoon;
 // The moon's phase angle (0 full), and the light that the thin cloud's ring round it takes (22 degrees out).
 uniform float uMoonPhase;
@@ -592,6 +593,8 @@ void main() {
   if (uBoltGlow > 0.004) col += bolts(d, hz, pix);
   // Lightning lights the whole sky.
   col += vec3(0.55, 0.6, 0.75) * uFlash * 0.22;
+  // The painted sky at noon, for an eye stopped down to the sunlit ground; the horizon stays the fog's.
+  col *= 1.0 + uNoon * smoothstep(0.0, 0.2, d.y);
   gl_FragColor = vec4(col, 1.0);
   // No-ops when three draws into its HDR target (its output pass tone-maps); else this is the output.
   #include <tonemapping_fragment>

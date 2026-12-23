@@ -389,7 +389,7 @@ function moonRamp(y: number): number {
 
 /**
  * Sun and moon directions at a time of day (hours). The sun rises in the east (+X) at 06:00 and sets in
- * the west at 19:00. It is a summer sun: high in the south at noon, and rising and setting well north of the east-west
+ * the west at 19:00. It is a summer sun: high in the south at noon, so it reaches the middle of the streets, and rising and setting well north of the east-west
  * line, so late in the day (17:00: 19 degrees up, 11 north of west) it rakes along the avenues and lights the walls that
  * face north, which a sun kept in the south left in shade all day. Through the night it carries on below the horizon back to the east,
  * so both paths run on through midnight without a jump. The moon stands opposite it, never lower than
@@ -404,8 +404,8 @@ export function skyPath(hours: number, sunDir: THREE.Vector3, moonDir: THREE.Vec
     const t = (h - 6) / 13;
     az = t * Math.PI;
     const s = Math.sin(t * Math.PI);
-    elev = s * (0.3 + 0.7 * s) * 1.15;
-    z = 0.35 - 0.75 * (1 - s ** 1.42);
+    elev = s * (0.403 + 0.677 * s);
+    z = -0.4 + 0.8 * s ** 1.504;
   } else {
     const t = (h < 6 ? h + 5 : h - 19) / 11;
     az = Math.PI + t * Math.PI;
@@ -668,9 +668,12 @@ export function shopsLit(hours: number): number {
   const h = ((hours % 24) + 24) % 24;
   return h < 12 ? lerp(0.2, 1, h < 1 ? 1 - smoothstep(-3, 1, h) : smoothstep(6, 9, h)) : lerp(0.2, 1, 1 - smoothstep(21, 25, h));
 }
-/** The clear sky's light on open ground at a sun height `y`. */
-export function skyShare(y: number): number {
-  return SUN_NOON * (0.03 + 0.085 * Math.sqrt(Math.max(0, y)));
+/**
+ * The sky's light on open ground at a sun height `y`. Under a high sun and a `clear` sky it is over a third of the sun's, for the walls:
+ * those facing away from it have only this and what the street sends up, and with less stood brown and dull over a white street.
+ */
+export function skyShare(y: number, clear = 1): number {
+  return SUN_NOON * (0.03 + 0.085 * Math.sqrt(Math.max(0, y)) + 0.25 * clear * smoothstep(0.36, 0.85, y));
 }
 /**
  * What colour a clear sky's light is, at its zenith and at its horizon: as light the drawn sky's colours turned the shade
@@ -680,13 +683,17 @@ const SKY_ZENITH_LIGHT = new THREE.Color(0.48, 0.78, 1.38);
 const SKY_HORIZON_LIGHT = new THREE.Color(1, 0.93, 0.84);
 const DECK_COLOR = new THREE.Color(0.93, 1, 1.09);
 const NIGHT_AIR_LIGHT = new THREE.Color(0.95, 0.97, 1.2);
-/** The camera's exposure over the city: near half a stop more under the low sun than at noon. */
-export const CITY_EXPOSURE = { noon: 1.18, low: 1.6, night: 1.15 } as const;
+/** The camera's exposure over the city: at noon for the sunlit ground, half as much again and more under the low sun or a closed deck. */
+export const CITY_EXPOSURE = { noon: 0.5, deck: 1.18, low: 1.6, night: 1.15 } as const;
 /** Seconds in which the eye goes most of the way to a new brightness. */
 const EYE_SECONDS = 1.2;
 /** The exposure's gain where a share `open` of the sky is seen (CanyonLight.openness): 1 in a street of low houses, near a stop between towers. */
 export function eyeGain(open: number): number {
   return clamp((0.86 / (open + 0.1)) ** 0.75, 1, 2);
+}
+/** ...and its gain under a high sun where only a share `sunlit` of the ground looked at is in it: a street in shade at noon is read by its own light. */
+export function shadeGain(sunlit: number): number {
+  return 1 + 1.5 * (1 - clamp(sunlit, 0, 1));
 }
 /** Overcast: what the closed deck gives open ground, a little more than the clear sky does. */
 const DECK_LIGHT = 1.25;
@@ -795,6 +802,7 @@ export class Environment {
         uSunLow: { value: 0 },
         uLightDir: { value: new THREE.Vector3(0, 1, 0) },
         uStars: { value: 0 },
+        uNoon: { value: 0 },
         uMoonPhase: { value: 0 },
         uHalo: { value: 0 },
         uDusk: { value: 0 },
@@ -937,6 +945,7 @@ export class Environment {
   private readonly tmpSun = new THREE.Color();
   /** What the eye is used to (CanyonLight.openness, following the camera), and when it last looked. */
   private eyeOpen = 0;
+  private readonly eyeDir = new THREE.Vector3();
   private eyeTime = 0;
   private readonly tmpGlow = new THREE.Vector3();
 
@@ -1275,8 +1284,8 @@ export class Environment {
       this.skyReflection.intensity.value = envI;
     } else {
       // Re-bake when the sky has visibly changed since the last bake or the sun has fully set or risen
-      // (so its reflection is gone, or whole, with the sky's): the first at most every half real second (a bake
-      // costs about a millisecond), the second, twice a day, at once, as after a jump in time or a quarter game hour. NaN
+      // (so its reflection is gone, or whole, with the sky's), at most every half real second (a bake
+      // costs about a millisecond); and at once after a jump in time or a quarter game hour. NaN
       // (first frame, context restore) forces a bake.
       const diff = Math.abs(hours - this.envHours);
       const jumped = !(Math.min(diff, 24 - diff) <= 0.25);
@@ -1284,7 +1293,7 @@ export class Environment {
       const changed = relDiff(s.top, this.bakedTop) > BAKE_REL || relDiff(s.horizon, this.bakedHorizon) > BAKE_REL || relDiff(envSun, this.bakedSun) > BAKE_REL
         || Math.abs(this.hdriMixNow - this.bakedHdriMix) > HDRI_REBAKE;
       const due = time - this.lastBakeTime >= BAKE_INTERVAL || time < this.lastBakeTime;
-      if (jumped || settled || (changed && due)) {
+      if (jumped || ((changed || settled) && due)) {
         this.envHours = hours;
         this.envSunVis = sunVis;
         this.lastBakeTime = time;
@@ -1308,13 +1317,16 @@ export class Environment {
     renderer.toneMappingExposure = s.exposure * (1 + CLOUD_EXPOSURE * cloud);
     if (this.canyon) {
       const e = CITY_EXPOSURE;
+      this.skyMat.uniforms.uNoon!.value = 0.7 * smoothstep(0.36, 0.85, sunDir.y) * (1 - cloud);
       // The eye opens in the shade of towers, over about a second as one walks in, and a little more at sundown.
       const c = camera.position;
-      const seen = this.canyon.openness(c.x, c.y, c.z);
+      // The low sun still lights the fronts over a shaded street, so there the sky alone sets it.
+      const high = smoothstep(0.35, 0.7, sunDir.y) * (1 - cloud);
+      const seen = eyeGain(this.canyon.openness(c.x, c.y, c.z)) * (high > 0 ? lerp(1, shadeGain(this.canyon.sunlit(c.x, c.z, camera.getWorldDirection(this.eyeDir), sunDir)), high) : 1);
       const dt = time - this.eyeTime;
       this.eyeTime = time;
       this.eyeOpen = dt >= 0 && dt < 1 && this.eyeOpen > 0 ? seen + (this.eyeOpen - seen) * Math.exp(-dt / EYE_SECONDS) : seen;
-      const day = lerp(e.low * (1 + 0.65 * smoothstep(0.25, 0.02, sunDir.y)), e.noon, smoothstep(0.25, 0.85, sunDir.y)) * eyeGain(this.eyeOpen);
+      const day = lerp(e.low * (1 + 0.65 * smoothstep(0.25, 0.02, sunDir.y)), lerp(e.noon, e.deck, cloud), smoothstep(0.25, 0.85, sunDir.y)) * this.eyeOpen;
       renderer.toneMappingExposure = lerp(day * (1 + 0.5 * cloud), e.night, night);
     }
 
@@ -1330,7 +1342,7 @@ export class Environment {
   /** The frame's light for the canyon volume: the sky's strength on open ground sets the baked map's, whatever it was baked from. */
   private lightCity(hours: number, night: number, cloud: number, rain: number, storm: number, haze: number, flash: number): void {
     const y = this.sunDir.y;
-    const day = skyShare(y) * smoothstep(-0.2, 0.06, y) * lerp(1, DECK_LIGHT * (1 - 0.2 * rain - 0.12 * storm), cloud);
+    const day = skyShare(y, 1 - cloud) * smoothstep(-0.2, 0.06, y) * lerp(1, DECK_LIGHT * (1 - 0.2 * rain - 0.12 * storm), cloud);
     const open = day + NIGHT_SKY * night * (1 + 0.3 * cloud);
     const up = this.envFill ? this.upNow : this.bakedUp;
     this.scene.environmentIntensity = open / (Math.PI * Math.max(luminance(up), 1e-4));

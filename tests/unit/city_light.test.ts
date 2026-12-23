@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CANYON_CELLS, CANYON_LEVELS, CANYON_MIN, CANYON_SIZE, cityHeights, levelHeight, nightVolume, openness, type NightSource } from '../../src/render/canyonLight';
-import { eyeGain, shopsLit, skyPath, skyShare, sunLight } from '../../src/render/environment';
+import { CANYON_CELLS, CANYON_LEVELS, CANYON_MIN, CANYON_SIZE, CanyonLight, cityHeights, levelHeight, nightVolume, openness, sunlit, type NightSource } from '../../src/render/canyonLight';
+import { eyeGain, shadeGain, shopsLit, skyPath, skyShare, sunLight } from '../../src/render/environment';
 import { nightSources } from '../../src/render/streetLighting';
 import { world } from './helpers';
 
@@ -13,8 +13,9 @@ describe('the balance of sun and sky', () => {
     const five = sunLight(0.343, new THREE.Color());
     expect(lum(five)).toBeLessThan(lum(noon));
     expect(five.r / five.b).toBeGreaterThan((noon.r / noon.b) * 1.4);
-    // Open shade is lit by the sky alone: about three stops under the sun.
-    expect(lum(noon) / skyShare(0.93)).toBeGreaterThan(4);
+    // Open shade is lit by the sky alone: about three stops under the low sun, less under the high one.
+    expect(lum(noon) / skyShare(0.93)).toBeGreaterThan(2);
+    expect(lum(noon) / skyShare(0.93, 0)).toBeGreaterThan(4);
     expect(lum(five) / skyShare(0.343)).toBeGreaterThan(4);
   });
 
@@ -34,6 +35,8 @@ describe('the balance of sun and sky', () => {
     expect(eyeGain(1)).toBe(1);
     expect(eyeGain(0)).toBe(2);
     for (let o = 0; o < 1; o += 0.05) expect(eyeGain(o)).toBeGreaterThanOrEqual(eyeGain(o + 0.05));
+    expect(shadeGain(1)).toBe(1);
+    expect(shadeGain(0)).toBeGreaterThan(2);
   });
 });
 
@@ -71,6 +74,48 @@ describe('the city\'s baked light', () => {
     const wall = Math.floor(((8 - CANYON_MIN) * map) / CANYON_SIZE);
     for (let j = 0; j < map; j++) for (const i of [wall - 1, wall, wall + 1]) walled[(j * map + i) * 4] = 20;
     expect(nightVolume(walled, [lamp]).rgb[cell(18, 2, 1)]).toBe(0);
+  });
+
+  it('meters the sun on the ground the camera looks at, not on the ground behind it', () => {
+    const map = Math.sqrt(heights.length / 4);
+    const walled = new Float32Array(heights.length);
+    // A wall 40 m high along x = 10..40, and a sun 45 degrees up in the east: its shade lies west of it, over x = -30..10.
+    for (let j = 0; j < map; j++) for (let i = 10; i < 40; i++) walled[(j * map + i - CANYON_MIN) * 4] = 40;
+    const sun = new THREE.Vector3(1, 1, 0).normalize();
+    const east = new THREE.Vector3(1, 0, 0);
+    const west = new THREE.Vector3(-1, 0, 0);
+    expect(sunlit(walled, 0, 0, east, sun)).toBe(0);
+    expect(sunlit(walled, -28, 0, east, sun)).toBeLessThan(0.3);
+    expect(sunlit(walled, -28, 0, west, sun)).toBeGreaterThan(0.7);
+    expect(sunlit(new Float32Array(heights.length), 0, 0, east, sun)).toBe(1);
+  });
+
+  it('carries a shop front\'s light up to the front itself, in the cells whose middle is in the building', () => {
+    const map = Math.sqrt(heights.length / 4);
+    const walled = new Float32Array(heights.length);
+    for (let j = 0; j < map; j++) for (let i = 1; i < 30; i++) walled[(j * map + i - CANYON_MIN) * 4] = 20;
+    const shop: NightSource = { x: 0.6, y: 1.7, z: 2, dx: -1, dy: 0, dz: 0, r: 20, g: 16, b: 11, shop: true };
+    const rgb = nightVolume(walled, [shop]).rgb;
+    expect(rgb[cell(2, 2, 1)]).toBeGreaterThan(0);
+    expect(rgb[cell(18, 2, 1)]).toBe(0);
+  });
+
+  it('bakes a jump of the sun in one frame on High alone: elsewhere it is one strip a frame, dusk and dawn included', () => {
+    let draws = 0;
+    const renderer = { autoClear: true, getRenderTarget: () => null, setRenderTarget: () => {}, render: () => { draws++; } } as unknown as THREE.WebGLRenderer;
+    const canyon = new CanyonLight(renderer, layout, []);
+    const frame = (sun: THREE.Vector3): number => { draws = 0; canyon.update(sun); return draws; };
+    const evening = new THREE.Vector3(-1, 0.1, 0).normalize();
+    const moon = new THREE.Vector3(1, 0.4, 0).normalize();
+    canyon.setQuality('medium');
+    // The first bake, under the loading screen, is whole.
+    expect(frame(evening)).toBeGreaterThan(30);
+    expect(canyon.bakes).toBe(1);
+    for (let i = 0; i < 400 && canyon.bakes < 2; i++) expect(frame(moon)).toBeLessThanOrEqual(1);
+    expect(canyon.bakes).toBe(2);
+    canyon.setQuality('high');
+    expect(frame(evening)).toBeGreaterThan(30);
+    expect(canyon.bakes).toBe(3);
   });
 
   it('lights the night from every street lamp and from shop fronts', () => {
