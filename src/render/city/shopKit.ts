@@ -10,6 +10,7 @@ import { BANK_STEP_TOP, CELL_DESIGN, DOOR_OPENING, DOOR_U, SHOPS } from '../text
 import { canvas, toTexture } from '../textures/misc';
 import { patchBuildingFog, type BuildingUniforms } from './facadeShader';
 import { ALWAYS_OPEN, BANK_HOURS, FRONT_LIT_GLSL, packHours } from './openHours';
+import { FAR_MIN, LodBatch } from './kitLod';
 import type { NightUniforms } from './shared';
 import { STEP_TOP, awningKind, hasStep, shopHours, type ShopFrontage } from './storefronts';
 import { GLASS_F0, GLASS_MIRROR, GLASS_VARS, roomGlsl, sharedAtlas } from './streetFacade';
@@ -70,14 +71,22 @@ class Front {
   readonly len: number;
   private readonly ux: number;
   private readonly uz: number;
-  constructor(readonly g: GeoBuilder, private readonly f: FrontFrame) {
+  /** Draws into `near`, and its coarse twin into `far` where there is one. */
+  constructor(private readonly near: GeoBuilder | null, private readonly f: FrontFrame, private readonly far: GeoBuilder | null = null) {
     this.len = Math.hypot(f.bx - f.ax, f.bz - f.az);
     this.ux = (f.bx - f.ax) / this.len;
     this.uz = (f.bz - f.az) / this.len;
   }
   /** The same wall, drawing into another batch. */
-  on(g: GeoBuilder): Front {
-    return new Front(g, this.f);
+  on(b: LodBatch, far: GeoBuilder | null = b.far): Front {
+    return new Front(b.near, this.f, far);
+  }
+  /** The same wall and batch, for what only the near or only the far version has. */
+  get close(): Front {
+    return new Front(this.near, this.f);
+  }
+  get afar(): Front {
+    return new Front(null, this.f, this.far);
   }
   at(s: number, o: number, y: number): [number, number, number] {
     return [this.f.ax + this.ux * s - this.uz * o, this.f.y0 + y, this.f.az + this.uz * s + this.ux * o];
@@ -89,20 +98,26 @@ class Front {
   box(s0: number, s1: number, o0: number, o1: number, y0: number, y1: number, c: RGB, skip = ''): void {
     const w = s1 - s0;
     const d = o1 - o0;
-    this.quad([[s0, o1, y0], [s1, o1, y0], [s1, o1, y1], [s0, o1, y1]], [s0, y0, s1, y0, s1, y1, s0, y1], c);
+    // Far off, only its larger faces: the front, and the ends and top of what stands well out.
+    const far = this.far && Math.min(w, y1 - y0) >= FAR_MIN ? this.far : null;
+    const deep = d >= 0.25 ? far : null;
+    this.put([[s0, o1, y0], [s1, o1, y0], [s1, o1, y1], [s0, o1, y1]], [s0, y0, s1, y0, s1, y1, s0, y1], c, this.near, far);
     if (!skip.includes('e')) {
-      this.quad([[s1, o1, y0], [s1, o0, y0], [s1, o0, y1], [s1, o1, y1]], [0, y0, d, y0, d, y1, 0, y1], c);
-      this.quad([[s0, o0, y0], [s0, o1, y0], [s0, o1, y1], [s0, o0, y1]], [0, y0, d, y0, d, y1, 0, y1], c);
+      this.put([[s1, o1, y0], [s1, o0, y0], [s1, o0, y1], [s1, o1, y1]], [0, y0, d, y0, d, y1, 0, y1], c, this.near, deep);
+      this.put([[s0, o0, y0], [s0, o1, y0], [s0, o1, y1], [s0, o0, y1]], [0, y0, d, y0, d, y1, 0, y1], c, this.near, deep);
     }
-    if (!skip.includes('t')) this.quad([[s0, o1, y1], [s1, o1, y1], [s1, o0, y1], [s0, o0, y1]], [0, 0, w, 0, w, d, 0, d], c);
-    if (y0 > 0.3 && !skip.includes('b')) this.quad([[s0, o0, y0], [s1, o0, y0], [s1, o1, y0], [s0, o1, y0]], [0, 0, w, 0, w, d, 0, d], c);
+    if (!skip.includes('t')) this.put([[s0, o1, y1], [s1, o1, y1], [s1, o0, y1], [s0, o0, y1]], [0, 0, w, 0, w, d, 0, d], c, this.near, deep);
+    if (y0 > 0.3 && !skip.includes('b')) this.put([[s0, o0, y0], [s1, o0, y0], [s1, o1, y0], [s0, o1, y0]], [0, 0, w, 0, w, d, 0, d], c, this.near, null);
   }
 
-
   /** A quad through four wall-local corners (s, o, y), counter-clockwise from in front. */
-  quad(p: ReadonlyArray<readonly [number, number, number]>, uv: readonly number[], c: RGB, g = this.g): void {
+  quad(p: ReadonlyArray<readonly [number, number, number]>, uv: readonly number[], c: RGB, g?: GeoBuilder): void {
+    if (g) this.put(p, uv, c, g, null);
+    else this.put(p, uv, c, this.near, this.far);
+  }
+  private put(p: ReadonlyArray<readonly [number, number, number]>, uv: readonly number[], c: RGB, near: GeoBuilder | null, far: GeoBuilder | null): void {
     const q = p.map(([s, o, y]) => this.at(s, o, y));
-    g.quad(...q[0]!, ...q[1]!, ...q[2]!, ...q[3]!, uv, c);
+    for (const g of [near, far]) g?.quad(...q[0]!, ...q[1]!, ...q[2]!, ...q[3]!, uv, c);
   }
   /** A panel facing the street. */
   face(s0: number, s1: number, o: number, y0: number, y1: number, c: RGB): void {
@@ -113,18 +128,24 @@ class Front {
 /** The batches of the kit's ground floors. */
 export class ShopKit {
   /** Joinery, boards, awnings, steps: vertex coloured, weathered, two-sided. */
-  readonly trim = new GeoBuilder(true);
+  readonly trim = new LodBatch();
   /** Panes: uv in metres in the room (across the front, up from the floor), colour = room size and shutter, seed = hours. */
-  /** Mouldings, pulls and lamps too small to miss below High. */
-  readonly fine = new GeoBuilder(true);
+  /** Mouldings, pulls and lamps too small to miss below High, or far off. */
+  readonly fine = new LodBatch();
   /** Awnings and canopies, in the joinery's material: the part of a front that throws a shadow worth its triangles. */
-  readonly covers = new GeoBuilder(true);
+  readonly covers = new LodBatch();
   readonly glass = new GeoBuilder(true, true);
   readonly signs = new GeoBuilder(true, true);
 
+  /** Starts a front: what is drawn next belongs to it, and changes between near and far with it. */
+  private front(f: FrontFrame): Front {
+    for (const b of [this.trim, this.fine, this.covers]) b.open((f.ax + f.bx) / 2, (f.az + f.bz) / 2);
+    return new Front(this.trim.near, f, this.trim.far);
+  }
+
   /** A shop's front, its door the other way round when `flip`; returns its doorway for the lamps. */
   shop(f: FrontFrame, plan: Pick<ShopFrontage, 'shop' | 'awning' | 'color' | 'building' | 'index' | 'side' | 'seed'>, flip = false): KitDoorway {
-    const w = new Front(this.trim, f);
+    const w = this.front(f);
     const r = (k: number) => hashInts(f.seed, k, plan.building, 0x5c0b) / 4294967296;
     const name = SHOPS[plan.shop]!.name;
     const k = w.len / CELL_DESIGN.shop.w;
@@ -169,7 +190,7 @@ export class ShopKit {
     const dTop = 2.18 + step;
     for (const [s0, s1] of [[d0 - 0.16, d0], [d1, d1 + 0.16]] as const) {
       w.box(s0, s1, -0.05, 0.06, 0, winTop, frame, 't');
-      w.on(this.fine).box(s0 - 0.015, s1 + 0.015, -0.05, 0.08, 0, 0.22, mul(frame, 0.8));
+      w.on(this.fine, null).box(s0 - 0.015, s1 + 0.015, -0.05, 0.08, 0, 0.22, mul(frame, 0.8));
     }
     // What is left of the wall beyond the door's far post.
     const [e0, e1] = winLeft ? [d1 + 0.16, w.len - m] : [m, d0 - 0.16];
@@ -199,8 +220,8 @@ export class ShopKit {
       const n = Math.max(2, Math.round(w.len / 1.7));
       for (let i = 0; i < n; i++) {
         const s = m + ((w.len - 2 * m) * (i + 0.5)) / n;
-        w.on(this.fine).box(s - 0.012, s + 0.012, 0.1, 0.42, s1 + 0.12, s1 + 0.145, lin(DARK_METAL));
-        w.on(this.fine).box(s - 0.07, s + 0.07, 0.34, 0.5, s1 - 0.02, s1 + 0.12, lin(DARK_METAL));
+        w.on(this.fine, null).box(s - 0.012, s + 0.012, 0.1, 0.42, s1 + 0.12, s1 + 0.145, lin(DARK_METAL));
+        w.on(this.fine, null).box(s - 0.07, s + 0.07, 0.34, 0.5, s1 - 0.02, s1 + 0.12, lin(DARK_METAL));
       }
     }
     if (plan.awning !== 'none') this.awning(w, m + 0.04, w.len - m - 0.04, s0 + 0.02, Math.min(1.35, Math.max(0.8, f.gap + 0.3)), plan.awning === 'striped' && r(11) < 0.6 ? 'cloth' : awningKind(plan.awning), lin(AWNINGS[Math.floor(r(9) * AWNINGS.length)]!), r(10));
@@ -210,7 +231,7 @@ export class ShopKit {
 
   /** A lobby's front: tall panes in dark metal between stone, a pair of doors where `door` is its place along the wall. */
   lobby(f: FrontFrame, door: number | null, hours: number, building: number): KitDoorway | null {
-    const w = new Front(this.trim, f);
+    const w = this.front(f);
     const room = LOBBY_ROOMS[hashInts(building, 0x10bc) % 2]!;
     const r = (k: number) => hashInts(f.seed, k, 0x10bb) / 4294967296;
     const band = f.y1 - f.y0;
@@ -254,7 +275,8 @@ export class ShopKit {
   /** Dressed stone in courses, each block standing a little proud of its joints, `out` from the wall. */
   private ashlar(w: Front, s0: number, s1: number, y0: number, y1: number, back: number, out: number, block: number, course: number, c: RGB, seed: number): void {
     const joint = 0.022;
-    w.box(s0, s1, back, out - joint, y0, y1, mul(c, 0.5));
+    w.close.box(s0, s1, back, out - joint, y0, y1, mul(c, 0.5));
+    w.afar.box(s0, s1, back, out, y0, y1, mul(c, 0.96));
     const rows = Math.max(1, Math.round((y1 - y0) / course));
     const h = (y1 - y0) / rows;
     const n = Math.max(1, Math.round((s1 - s0) / block));
@@ -266,7 +288,7 @@ export class ShopKit {
         const a = Math.max(s0, s0 + i * d) + joint / 2;
         const b = Math.min(s1, s0 + (i + 1) * d) - joint / 2;
         const tone = 0.9 + 0.2 * (hashInts(seed, j, Math.round(i * 2), 0xa511) / 4294967296);
-        w.box(a, b, out - joint, out, y0 + j * h + joint / 2, y0 + (j + 1) * h - joint / 2, mul(c, tone));
+        w.close.box(a, b, out - joint, out, y0 + j * h + joint / 2, y0 + (j + 1) * h - joint / 2, mul(c, tone));
       }
     }
   }
@@ -283,7 +305,8 @@ export class ShopKit {
       const q = r * taper * (i % 2 ? 0.93 : 1);
       return [s - Math.cos(a) * q, o + Math.sin(a) * q, y];
     };
-    for (let i = 0; i < n; i++) w.quad([p(i, y0 + 0.24, 1), p(i + 1, y0 + 0.24, 1), p(i + 1, y1 - 0.26, 0.86), p(i, y1 - 0.26, 0.86)], [0, 0, 1, 0, 1, 1, 0, 1], c);
+    w.afar.box(s - r * 0.92, s + r * 0.92, -0.1, o + r * 0.92, y0 + 0.24, y1 - 0.26, c);
+    for (let i = 0; i < n; i++) w.close.quad([p(i, y0 + 0.24, 1), p(i + 1, y0 + 0.24, 1), p(i + 1, y1 - 0.26, 0.86), p(i, y1 - 0.26, 0.86)], [0, 0, 1, 0, 1, 1, 0, 1], c);
   }
 
   /**
@@ -291,8 +314,8 @@ export class ShopKit {
    * between them; or, where `door` is its place along the wall, bronze doors between fluted columns.
    */
   bank(f: FrontFrame, door: number | null): KitDoorway | null {
-    const w = new Front(this.trim, f);
-    const fine = w.on(this.fine);
+    const w = this.front(f);
+    const fine = w.on(this.fine, null);
     const band = f.y1 - f.y0;
     const hours = packHours(BANK_HOURS);
     const stone = lin(LIMESTONE);
@@ -377,8 +400,8 @@ export class ShopKit {
    * on dentils, coursed blocks with a smooth frieze for the name (its middle and half width along the wall), a second cornice.
    */
   bankAttic(f: FrontFrame, frieze: { at: number; half: number } | null): void {
-    const w = new Front(this.trim, f);
-    const fine = w.on(this.fine);
+    const w = this.front(f);
+    const fine = w.on(this.fine, null);
     const stone = lin(LIMESTONE);
     const e = BANK_FACE;
     const h = BANK_ATTIC;
@@ -402,7 +425,7 @@ export class ShopKit {
 
   /** A house's front door at `s`, over a step `sill` high: a panelled door in a white surround under a small transom. */
   houseDoor(f: FrontFrame, s: number, sill: number): void {
-    const w = new Front(this.trim, f);
+    const w = this.front(f);
     const r = (k: number) => hashInts(f.seed, k, 0xd00f) / 4294967296;
     const white = lin(0xb9b5aa);
     const c = lin(HOUSE_DOORS[Math.floor(r(1) * HOUSE_DOORS.length)]!);
@@ -416,8 +439,8 @@ export class ShopKit {
     w.face(s - h, s + h, 0.012, sill, top, c);
     // Two tall panels over two short ones, in raised mouldings.
     for (const [a, b] of [[-h + 0.1, -0.05], [0.05, h - 0.1]] as const) for (const [y0, y1] of [[0.2, 0.8], [0.98, 1.9]] as const) {
-      w.on(this.fine).box(s + a, s + b, 0, 0.03, sill + y0, sill + y1, mul(c, 1.1));
-      w.on(this.fine).box(s + a + 0.04, s + b - 0.04, 0, 0.036, sill + y0 + 0.04, sill + y1 - 0.04, mul(c, 0.86));
+      w.on(this.fine, null).box(s + a, s + b, 0, 0.03, sill + y0, sill + y1, mul(c, 1.1));
+      w.on(this.fine, null).box(s + a + 0.04, s + b - 0.04, 0, 0.036, sill + y0 + 0.04, sill + y1 - 0.04, mul(c, 0.86));
     }
     w.box(s + h - 0.09, s + h - 0.05, 0.01, 0.07, sill + 0.94, sill + 1.06, lin(0x9c8550));
     w.face(s - h, s + h, 0.012, top + 0.05, top + 0.34, lin(0x20262a));
@@ -425,7 +448,7 @@ export class ShopKit {
 
   /** A loading bay's roller shutter from `s0` to `s1`, `h` high: slats in guides under a housing, a dented foot rail, bollards. */
   rollerDoor(f: FrontFrame, s0: number, s1: number, h: number): void {
-    const w = new Front(this.trim, f);
+    const w = this.front(f);
     const r = (k: number) => hashInts(f.seed, k, 0x4011) / 4294967296;
     const c = lin(SHUTTERS[Math.floor(r(1) * SHUTTERS.length)]!);
     const frame = lin(0x3a3d3e);
@@ -435,9 +458,10 @@ export class ShopKit {
       const y1 = (h * (i + 1)) / n;
       const mid = y0 + (y1 - y0) * 0.62;
       const t = mul(c, 0.94 + 0.12 * r(20 + i));
-      w.quad([[s0, 0.02, y0], [s1, 0.02, y0], [s1, 0.045, mid], [s0, 0.045, mid]], [0, 0, 1, 0, 1, 1, 0, 1], t);
-      w.quad([[s0, 0.045, mid], [s1, 0.045, mid], [s1, 0.015, y1], [s0, 0.015, y1]], [0, 0, 1, 0, 1, 1, 0, 1], mul(t, 0.8));
+      w.close.quad([[s0, 0.02, y0], [s1, 0.02, y0], [s1, 0.045, mid], [s0, 0.045, mid]], [0, 0, 1, 0, 1, 1, 0, 1], t);
+      w.close.quad([[s0, 0.045, mid], [s1, 0.045, mid], [s1, 0.015, y1], [s0, 0.015, y1]], [0, 0, 1, 0, 1, 1, 0, 1], mul(t, 0.8));
     }
+    w.afar.face(s0, s1, 0.035, 0, h, mul(c, 0.92));
     w.box(s0, s1, 0, 0.06, 0, 0.12, mul(frame, 1.4));
     for (const s of [s0 - 0.12, s1]) w.box(s, s + 0.12, -0.05, 0.1, 0, h + 0.1, frame);
     w.box(s0 - 0.15, s1 + 0.15, -0.05, 0.36, h, h + 0.4, mul(frame, 1.2));
@@ -461,7 +485,7 @@ export class ShopKit {
     w.box(s0 + st, s1 - st, o, f, y0, y0 + 0.28, c, 'eb');
     w.box(s0 + st, s1 - st, o, f, y0 + 0.98, y0 + 1.06, c, 'e');
     w.face(s0 + 0.05, s1 - 0.05, f + 0.004, y0 + 0.04, y0 + 0.24, lin(0x8b8a86));
-    w.on(this.fine).box(s1 - st - 0.02, s1 - st + 0.015, f, f + 0.06, y0 + 0.85, y0 + 1.3, lin(0x9a9a98));
+    w.on(this.fine, null).box(s1 - st - 0.02, s1 - st + 0.015, f, f + 0.06, y0 + 0.85, y0 + 1.3, lin(0x9a9a98));
     this.pane(w, s0 + st, s1 - st, o + 0.03, y0 + 0.28, y1 - 0.12, room, hours, 0, false);
   }
 
@@ -478,7 +502,7 @@ export class ShopKit {
     for (let i = 0; i <= n; i++) {
       const s = s0 + ((s1 - s0) * i) / n;
       w.box(Math.max(s0, s - 0.05), Math.min(s1, s + 0.05), -0.03, 0.03, y0 + 0.12, y1 - 0.07, c, 'tb');
-      if (i < n) w.on(this.fine).box(s + 0.13, s + (s1 - s0) / n - 0.13, -0.03, 0.012, y0 + 0.2, y1 - 0.14, mul(c, 0.94));
+      if (i < n) w.on(this.fine, null).box(s + 0.13, s + (s1 - s0) / n - 0.13, -0.03, 0.012, y0 + 0.2, y1 - 0.14, mul(c, 0.94));
     }
   }
 
@@ -509,11 +533,20 @@ export class ShopKit {
     const uv = [0, 0, 1, 0, 1, 1, 0, 1];
     for (let i = 0; i < nx; i++) {
       const col = kind === 'striped' && Math.floor(i / 2) % 2 === 1 ? pale : c;
-      for (let j = 0; j < nz; j++) w.quad([P(i, j + 1), P(i + 1, j + 1), P(i + 1, j), P(i, j)], uv, col);
+      for (let j = 0; j < nz; j++) w.close.quad([P(i, j + 1), P(i + 1, j + 1), P(i + 1, j), P(i, j)], uv, col);
       const [a, , ya] = P(i, nz);
       const [b, , yb] = P(i + 1, nz);
       const low = (q: number) => 0.03 * Math.abs(Math.sin((q / 2) * Math.PI));
-      w.quad([[a, depth, ya - val + low(i)], [b, depth, yb - val + low(i + 1)], [b, depth, yb], [a, depth, ya]], uv, mul(col, 0.94));
+      w.close.quad([[a, depth, ya - val + low(i)], [b, depth, yb - val + low(i + 1)], [b, depth, yb], [a, depth, ya]], uv, mul(col, 0.94));
+    }
+    // Far off, the cloth hangs flat, in one piece or by its stripes.
+    const strips = kind === 'striped' ? nx / 2 : 1;
+    for (let i = 0; i < strips; i++) {
+      const a = s0 + ((s1 - s0) * i) / strips;
+      const b = s0 + ((s1 - s0) * (i + 1)) / strips;
+      const col = i % 2 === 1 ? pale : c;
+      w.afar.quad([[a, depth, top - drop], [b, depth, top - drop], [b, 0, top], [a, 0, top]], uv, col);
+      w.afar.quad([[a, depth, top - drop - val + 0.02], [b, depth, top - drop - val + 0.02], [b, depth, top - drop], [a, depth, top - drop]], uv, mul(col, 0.94));
     }
     for (const s of [s0, s1]) {
       const q: Array<[number, number, number]> = [[s, 0, top - drop * 0.8], [s, depth, top - drop - 0.02], [s, depth, top - drop], [s, 0, top]];
@@ -521,7 +554,7 @@ export class ShopKit {
     }
     for (let a = 0; a <= arms; a++) {
       const s = Math.min(s1 - 0.03, Math.max(s0 + 0.03, s0 + ((s1 - s0) * a) / arms));
-      w.quad([[s, 0.01, top - drop - 0.25], [s, depth - 0.02, top - drop - 0.03], [s, depth - 0.02, top - drop], [s, 0.01, top - drop - 0.21]], uv, iron);
+      w.close.quad([[s, 0.01, top - drop - 0.25], [s, depth - 0.02, top - drop - 0.03], [s, depth - 0.02, top - drop], [s, 0.01, top - drop - 0.21]], uv, iron);
     }
     w.box(s0, s1, depth - 0.035, depth - 0.01, top - drop - 0.03, top - drop, iron);
   }

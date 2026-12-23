@@ -62,6 +62,8 @@ export const WET_SAND_ROUGHNESS = 0.5;
 /** The film of water the last wave left, which mirrors the sky: how far (m) inland it reaches, and its roughness. */
 export const SAND_FILM = 3.4;
 export const SAND_FILM_ROUGHNESS = 0.09;
+/** Beyond this (m inland) neither the swash's foam nor the film ever comes: their furthest is SAND_FILM + 2.4 / 2 + 1.3 / 2 + 0.5, and the last wave's line fades within half a metre. */
+export const SHORE_REACH = 7;
 
 const n = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
@@ -322,6 +324,8 @@ const FS_SAND = (high: boolean) => /* glsl */ `
   diffuseColor.rgb *= mix( 0.9, 1.08, m1 ) * mix( vec3( 0.97, 0.98, 1.02 ), vec3( 1.04, 1.01, 0.95 ), m2 );
   float edge = ${n(WET_SAND_BAND)} + 2.6 * edgeN;
   gWetSand = 1.0 - smoothstep( edge, edge + 2.6, inland );
+  // The foam and the film end short of SHORE_REACH; beyond it lies most of a beach's sand, which goes without their work.
+  if ( inland < ${n(SHORE_REACH)} ) {
   // The swash's reach runs up and back with the breakers that reach the waterline (seaSwash, as the sea's own swash),
   // scalloped along the shore (cusps of a few metres, and the front's own lobes).
   float cusp = gN( vec2( gp.y * 0.021, 0.71 ) ) * 0.7 + gN( vec2( gp.y * 0.067, 0.29 ) ) * 0.3;
@@ -333,10 +337,11 @@ const FS_SAND = (high: boolean) => /* glsl */ `
   float left = ${n(SAND_FILM)} + 2.4 * ( cusp - 0.5 ) + 1.3 * lobes;
   cover = max( cover, 0.3 * exp( - abs( inland - left ) * 9.0 ) * smoothstep( 0.42, 0.6, gN( vec2( gp.y * 0.031, 0.47 ) ) ) );
   gFoam = foamLace( gp, cover, gpx ) * step( - 0.4, inland );
-  // The tide's ripples in the damp sand, and in patches where the wind has laid them further up: their lee sides hold the damp.
-  gRip = texture2D( uSandRipples, vec2( gp.y, gp.x ) * 0.36 ).xyz * 2.0 - 1.0;
   // The film of water: whole where the sheet lies, draining off up to the line of the last wave.
   gFilm = 1.0 - smoothstep( left - 1.2, left + 0.5, inland );
+  }
+  // The tide's ripples in the damp sand, and in patches where the wind has laid them further up: their lee sides hold the damp.
+  ${high ? '' : 'if ( gWetSand > 0.0 ) '}gRip = texture2D( uSandRipples, vec2( gp.y, gp.x ) * 0.36 ).xyz * 2.0 - 1.0;
   gRip *= ( 1.0 - gFilm ) * ${high ? 'mix( 0.5 * smoothstep( 0.52, 0.7, gN( gp * 0.013 + 0.23 ) ), 1.0, gWetSand )' : 'gWetSand'};
   diffuseColor.rgb *= clamp( 1.0 + 1.1 * gRip.y, 0.55, 1.35 )${high ? ' * mix( 1.0, 0.72 + 0.56 * gN( gp * 0.21 + 0.6 ), 0.7 * gWetSand * ( 1.0 - gFilm ) )' : ''};
 ${high ? SAND_HIGH_GLSL : ''}

@@ -454,11 +454,11 @@ export function buildBuildings(view: CityView): void {
     const trimMat = shopTrimMaterial(bu);
     const glassMat = shopGlassMaterial(bu, nu);
     const signMat = shopSignMaterial(bu, nu);
-    view.add(shops.trim.build(), trimMat, { split: true, name: 'shop-kit' });
+    view.addLod(shops.trim, trimMat, 'shop-kit');
     const fineMat = shopTrimMaterial(bu);
-    view.add(shops.fine.build(), fineMat, { split: true, name: 'shop-fine' });
+    view.addLod(shops.fine, fineMat, 'shop-fine');
     view.highDetail.push(fineMat);
-    view.add(shops.covers.build(), trimMat, { shadow: true, name: 'shop-awnings' });
+    view.addLod(shops.covers, trimMat, 'shop-awnings', true);
     view.add(shops.glass.build(), glassMat, { split: true, name: 'shop-glass' });
     view.add(shops.signs.build(), signMat, { split: true, name: 'shop-signs' });
     view.kitTextures.push(...(glassMat.userData.textures as THREE.Texture[]), signMat.map!);

@@ -8,6 +8,7 @@ import { CulledStaticMesh, spatialGeometry, StaticVisibility } from '../spatial'
 import { WetGround } from '../wetGround';
 import { groundSurface, type GroundTex } from '../textures';
 import { buildBuildings, buildSigns, buildingTextures, occupancy } from './buildings';
+import { LOD_REACH, type LodBatch, type LodMesh } from './kitLod';
 import type { BuildingUniforms } from './facadeShader';
 import { setStorefrontDetail, STORE_NIGHT, type ShopFrontage } from './storefronts';
 import type { QualityTier } from '../quality';
@@ -110,6 +111,27 @@ export class CityView {
     if (parts[0] !== geo) geo.dispose();
   }
 
+  private readonly lods: LodMesh[] = [];
+  private lodReach: number = LOD_REACH.high;
+
+  /** The kit's fronts, drawn whole near the camera and coarse beyond (city/kitLod.ts; hardware tiers only). */
+  addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false): void {
+    for (const m of batch.meshes(mat, this.chunkSize)) {
+      m.name = name;
+      m.castShadow = shadow;
+      m.receiveShadow = true;
+      m.matrixAutoUpdate = false;
+      m.updateMatrix();
+      this.lods.push(m);
+      this.group.add(m);
+    }
+  }
+
+  /** Which fronts are whole for a camera at (x, z), `zoom` times closer than its field of view at rest. */
+  detail(x: number, z: number, zoom = 1): void {
+    for (const m of this.lods) m.update(x, z, this.lodReach * Math.max(zoom, 1));
+  }
+
   /** Albedo, grain/joints and roughness share one UV scale on each ground surface. */
   surface(kind: GroundTex, roughness = 1, seed = 1): THREE.MeshStandardMaterial {
     const surface = groundSurface(kind, seed);
@@ -139,6 +161,7 @@ export class CityView {
     if (this.materials.storefront) setStorefrontDetail(this.materials.storefront, !software && tier === 'high');
     this.buildingU.skyline.value = software ? 0 : 1;
     if (this.cityLights) this.cityLights.group.visible = !software && tier === 'high';
+    this.lodReach = LOD_REACH[tier === 'high' || tier === 'medium' ? tier : 'low'];
     for (const m of this.highDetail) m.visible = !software && tier === 'high';
   }
 
