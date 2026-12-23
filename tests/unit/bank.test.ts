@@ -6,6 +6,7 @@ import { bankOf, bankPrompt, bankStatus, GUARD_DRAWS, HOT, KEY_LOCK, LOAD, LOAD_
 import type { Character } from '../../src/sim/entities';
 import { applyExt, parseExt, serializeExt } from '../../src/sim/saveExt';
 import type { Sim } from '../../src/sim/sim';
+import { WATER_Y } from '../../src/world/constants';
 import type { Place } from '../../src/world/shops';
 import { input, makeSim, step, teleport } from './helpers';
 
@@ -105,6 +106,22 @@ describe('the bank', () => {
     expect(walk(sim, p, 14.3, 24.6)).toBeLessThan(0.5);
     expect(sim.player.pos.y).toBeLessThan(0.2);
     expect(walk(sim, p, 20.65, 20)).toBeLessThan(0.4);
+  });
+
+  it('raises no ground but its own: the city, its beaches and the sea lie as they do without it', () => {
+    const world = makeSim().world;
+    const b = world.places.bank!;
+    const [x0, x1, z0, z1] = [b.rect.minX - 2, b.rect.maxX + 2, b.rect.minZ - 2, b.rect.maxZ + 2];
+    const heights = (): Map<string, number> => {
+      const out = new Map<string, number>();
+      for (let x = -900; x < 1000; x += 9) for (let z = -900; z < 900; z += 9) if (x < x0 || x > x1 || z < z0 || z > z1) out.set(`${x},${z}`, world.groundHeight(x, z));
+      return out;
+    };
+    const withBank = heights();
+    world.places.floorAt = () => -Infinity;
+    const without = heights();
+    expect([...withBank].filter(([k, h]) => without.get(k) !== h).slice(0, 5)).toEqual([]);
+    expect([...withBank.values()].filter((h) => h < WATER_Y - 1).length).toBeGreaterThan(100);
   });
 
   it('has a guard, a manager, four tellers and customers who come and go, in its hours only', () => {
