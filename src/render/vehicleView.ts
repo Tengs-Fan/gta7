@@ -172,6 +172,8 @@ const THIGH_LOW = 0.11;
 const WHEEL_RADIUS = 0.16;
 const WHEEL_TILT = 0.45;
 const WHEEL_LIFT = 0.1;
+/** In the authored cars the wheel sits lower, its rim's top a hand over the dashboard, as in real ones. */
+const MODEL_WHEEL_LIFT = -0.02;
 const WHEEL_AHEAD = 0.22;
 /** Recline of the seat backs (rad), and the reference rider the cabin is fitted to: the player's height. */
 const SEAT_RECLINE = 0.36;
@@ -308,7 +310,7 @@ function computeLayout(kind: VehicleKind, prof: Profile, model: CarModel | null)
   const top = Math.max(ft[1], rt[1]) + CABIN_GLASS_BEVEL;
   // The steering wheel as far forward as the raked windscreen lets its rim pass under the glass, and the driver's seat
   // behind it (but no further forward than the simulation's seats, 0.15 m ahead of the centre).
-  const wy = floor + WHEEL_LIFT;
+  const wy = floor + (model ? MODEL_WHEEL_LIFT : WHEEL_LIFT);
   const rimTop = wy + WHEEL_RADIUS * Math.cos(WHEEL_TILT);
   const shield = spanAt(prof.cabin, rimTop + 0.03);
   const wzMax = (shield ? shield[1] : ft[0]) - 0.03 - WHEEL_RADIUS * Math.sin(WHEEL_TILT);

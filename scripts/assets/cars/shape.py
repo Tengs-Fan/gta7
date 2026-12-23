@@ -13,6 +13,7 @@ class Shape:
     R = 0.335          # wheel radius
     ARCH = 0.05       # gap between tyre and arch
     BOTTOM = 0.19
+    REST = 0.10  # the front headrests' middle over the seat backs
     k_top = 0.10       # rounding between flank and bonnet/deck
     k_end = 0.11       # rounding between flank and nose/tail
     k_nose = 0.07      # rounding between bonnet and nose, deck and tail

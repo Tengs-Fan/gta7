@@ -212,6 +212,7 @@ class Sports(Sedan):
     L, HW, H, R = 4.5, 0.975, 1.18, 0.335
     zmid = 0.0
     BOTTOM = 0.12
+    REST = 0.07
     ARCH = 0.038
     k_top, k_end, k_nose, k_belt = 0.09, 0.10, 0.05, 0.03
     k_roof = 0.12
@@ -302,6 +303,7 @@ class Muscle(Sedan):
     L, HW, H, R = 4.9, 0.972, 1.35, 0.345
     zmid = -0.35
     BOTTOM = 0.17
+    REST = 0.08
     k_nose, k_top = 0.045, 0.075
     flare = 0.016
     bars, bar_step = 'black', 0.04

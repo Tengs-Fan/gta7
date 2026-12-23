@@ -65,7 +65,7 @@ def interior(c):
                 b[0, 3] += s * (width / 2 - 0.045)
                 cushion(cloth, 0.085, h * 0.72, 0.17, b, nu=7, nv=10)
         # (A back seat's headrests are low ones: a tall rider's head leans back over them, under the rear window.)
-        rest = up(h + (0.02 if bench else 0.10), 0.075)
+        rest = up(h + (0.02 if bench else c.REST), 0.075)
         if bench:
             rest[0, 3] = side
         cushion(cloth, 0.27, 0.12 if bench else 0.17, 0.10, rest, nu=7, nv=12)
