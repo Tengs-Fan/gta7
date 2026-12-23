@@ -55,7 +55,7 @@ import { ClassViewPool, type AnyVehicleView } from './classViews';
 import { BikeView } from './bikeView';
 import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
-import { fadeMaterial, freezeVehicleParts, setVehicleDetail, VehicleView } from './vehicleView';
+import { fadeMaterial, freezeVehicleParts, setLampExposure, setVehicleDetail, VehicleView } from './vehicleView';
 import { assets } from './assets';
 
 export type Quality = QualityTier;
@@ -1009,6 +1009,7 @@ export class GameRenderer {
   }
 
   private syncVehicles(sim: ViewState, dt: number, night: number): void {
+    setLampExposure(this.renderer.toneMappingExposure);
     const seen = new Set<number>();
     for (const v of sim.vehicles) {
       if (v.removed) continue;

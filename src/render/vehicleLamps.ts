@@ -84,7 +84,7 @@ const v3 = (c: readonly number[]): string => `vec3( ${c.map((x) => x.toFixed(4))
  * Lens colours: lit white (a head lamp's warm white), red (pure: ACES spreads any green in a lamp this bright into an
  * orange core), amber, and the reverse lamp's white; and their glass unlit.
  */
-export const LENS_AMBER = [1, 0.34, 0.02] as const;
+export const LENS_AMBER = [1, 0.15, 0.002] as const;
 
 function patch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
   mirrorStreet(shader, this);
@@ -189,7 +189,7 @@ if ( vLamp.x > 0.5 ) {
     base = mix( base, vec3( 0.42, 0.16, 0.02 ), amber );
     glow = vec3( 1.0, 0.96, 0.88 ) * st.x * ( 1.5 * hot + 0.55 * guide + 0.03 );
     // Signalling, the running lamp turns amber.
-    glow = mix( glow, ${v3(LENS_AMBER)} * st.z, min( 1.0, st.z ) * max( guide, amber ) );
+    glow = mix( glow, ${v3(LENS_AMBER)} * st.z, step( 0.01, st.z ) * max( guide, amber ) );
     rough = 0.05;
   } else if ( id <= 4 ) {
     // Tail: deep red glass over ribs with a brighter light guide round it; below, the clear reverse lamp inboard and the
@@ -206,9 +206,12 @@ if ( vLamp.x > 0.5 ) {
     base = mix( vec3( 0.13, 0.004, 0.005 ) * ribs, vec3( 0.42, 0.012, 0.012 ), ring );
     glow = vec3( 1.0, 0.0, 0.0 ) * st.x * ( 0.5 * ribs + 1.1 * ring );
     base = mix( base, vec3( 0.42, 0.43, 0.44 ) * ribs, white );
-    glow = mix( glow, vec3( 1.0 ) * st.y, white );
+    // (The bulb behind the ribs: brightest at the segment's middle.)
+    glow = mix( glow, vec3( 1.0, 0.96, 0.9 ) * st.y * ribs * ( 0.35 + 0.65 * exp( -dot( vec2( ( u - 0.21 ) * 5.0, ( v - 0.15 ) * 7.0 ), vec2( ( u - 0.21 ) * 5.0, ( v - 0.15 ) * 7.0 ) ) ) ), white );
     base = mix( base, vec3( 0.36, 0.13, 0.015 ) * ribs, amberSeg );
     glow = mix( glow, ${v3(LENS_AMBER)} * st.z, amberSeg );
+    // (What the lens reflects of the day would pale its flash.)
+    base *= 1.0 - 0.75 * amberSeg * step( 0.01, st.z );
     rough = 0.05;
   } else if ( id == 5 ) {
     base = vec3( 0.58 );
@@ -222,9 +225,12 @@ if ( vLamp.x > 0.5 ) {
   // A dark rim round each lens's edge, where the glass meets the housing.
   float edge = smoothstep( 0.0, 0.04, min( min( vLamp.y, 1.0 - vLamp.y ), min( vLamp.z, 1.0 - vLamp.z ) * aspect ) );
   base *= 0.3 + 0.7 * edge;
-  // Smashed: dark broken glass, never lit.
+  // Smashed: a dark hole, never lit, with splinters of the lens left round its rim.
   if ( st.w > 0.5 ) {
-    base = vec3( 0.04 );
+    float x = u * aspect;
+    float rim = min( min( u, 1.0 - u ) * aspect, min( v, 1.0 - v ) );
+    float teeth = 0.05 + 0.13 * abs( fract( x * 2.3 + 0.35 * sin( v * 7.0 ) ) - 0.5 ) + 0.09 * abs( fract( ( x + v ) * 5.1 ) - 0.5 );
+    base = rim < teeth ? base * 0.6 : vec3( 0.006 );
     glow = vec3( 0.0 );
     rough = 0.6;
     metal = 0.0;

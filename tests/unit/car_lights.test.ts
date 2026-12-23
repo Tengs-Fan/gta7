@@ -111,7 +111,7 @@ describe('switchFor', () => {
   });
 });
 
-/** The emissive intensities of a view's lamp lenses, head pair then tail pair (a car has a fifth, reverse lamp). */
+/** The emissive intensities of a view's lamp lenses, head pair then tail pair (a car's reverse lamps come after them). */
 function lenses(view: VehicleView): { head: number; tail: number } {
   const lamps: THREE.Mesh[] = [];
   view.group.traverse((o) => o.name === 'lamp' && lamps.push(o as THREE.Mesh));
