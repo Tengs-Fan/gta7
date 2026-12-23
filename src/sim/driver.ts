@@ -485,6 +485,8 @@ export class DriverAI {
   /** How long (s) he has stood behind a body in the road, and until when he then drives on over it. */
   private bodyWait = 0;
   private overBody = -Infinity;
+  /** A bus's: the lanes with a bus stop, which it takes where it can (sim/buses.ts). */
+  round: ReadonlySet<Lane> | null = null;
   /** Letting trouble go by: no faster than `cap` m/s, `shift` m over to the right of his line. */
   ease: { cap: number; shift: number } | null = null;
   /** Going straight at a quarry on wheels: the place beside, ahead of or behind him to make for (m, along his way and to his left). */
@@ -637,6 +639,16 @@ export class DriverAI {
     this.extend();
   }
 
+  /** How far (m) along the way he has planned the point `s` m down `lane` is, negative just past it; null when it is not on it. */
+  wayTo(lane: Lane, s: number): number | null {
+    let d = -this.s;
+    for (const seg of this.segs) {
+      if (seg.lane === lane) return d + s - (lane.length - seg.length);
+      d += seg.length;
+    }
+    return null;
+  }
+
   currentLane(): Lane | null {
     return this.segs[0]?.lane ?? null;
   }
@@ -747,6 +759,9 @@ export class DriverAI {
       const through = throughAvenues(roads);
       const onward = pool.filter((t) => through.has(t.to));
       if (onward.length > 0) pool = onward;
+      // On its round, by the streets it stops in.
+      const calling = pool.filter((t) => this.round?.has(t.to));
+      if (calling.length > 0) pool = calling;
     }
     // Skip turns tighter than the vehicle can steer (a bus into a side street) when it can go elsewhere.
     const steerable = pool.filter((t) => t.kind === 'straight' || steerSpeed(this.vehicle.spec, turnRadius(t)) >= CRAWL_SPEED);

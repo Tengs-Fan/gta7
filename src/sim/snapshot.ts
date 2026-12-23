@@ -54,6 +54,8 @@ export interface VehicleStatus {
   inWater: boolean;
   /** The driver's door stands open, left so by one who ran for it (Vehicle.doorOpen). */
   doorOpen: boolean;
+  /** The bus stop a bus stands at (Vehicle.atStop), -1 for none. */
+  atStop: number;
   /** Whole seconds since destruction (capped at 255). */
   wreckTime: number;
   /** Driver id, 0 for none. */
@@ -196,6 +198,7 @@ export function captureVehicle(v: Vehicle): CapturedVehicle {
       airborne: v.airborne,
       inWater: v.inWater,
       doorOpen: v.doorOpen,
+      atStop: v.atStop,
       wreckTime: Math.min(255, Math.floor(v.wreckTime)),
       driver: ref(v.driver),
       passengers: v.passengers.map(ref),
@@ -290,7 +293,7 @@ export function applyVehicleUpdate(v: Vehicle, u: VehicleUpdate, resolve: (id: n
   const s = u.status;
   if (s) {
     v.health = s.health; v.burning = s.burning; v.destroyed = s.destroyed; v.flipped = s.flipped;
-    v.airborne = s.airborne; v.inWater = s.inWater; v.doorOpen = s.doorOpen; v.wreckTime = s.wreckTime;
+    v.airborne = s.airborne; v.inWater = s.inWater; v.doorOpen = s.doorOpen; v.atStop = s.atStop; v.wreckTime = s.wreckTime;
     v.driver = s.driver ? resolve(s.driver) : null;
     for (let i = 0; i < v.passengers.length; i++) v.passengers[i] = s.passengers[i] ? resolve(s.passengers[i]!) : null;
   }

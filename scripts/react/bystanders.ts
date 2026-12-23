@@ -72,7 +72,7 @@ for (const what of ['shots', 'body', 'wreck'] as const) {
         if (what === 'wreck') {
           const d = Math.hypot(c.pos.x - x, c.pos.z - z);
           // (Those who stood there as it happened have some seconds to get away.)
-          if (d < 6 && t > 5) (s as { near?: boolean }).near = true;
+          if (d < 6 && t > 5 && !car!.removed) (s as { near?: boolean }).near = true;
         }
       }
     }
