@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 from bodies import Pickup, Shape, two_sided
-from carkit import Patch, smax, smin, smooth_line, step01
+from carkit import Patch, glyphs, smax, smin, smooth_line, step01
 
 
 class Solid:
@@ -375,17 +375,23 @@ class SwatVan(Slab):
             f.box((x(2.1) - 0.02, 1.53, z0 - 0.026), (x(1.55) + 0.024, 2.11, z0 + 0.026), 0.007)
         w = [(z, y) for z, y, _ in s.dlo]
         for (za, ya), (zb, yb) in zip(w, w[1:] + w[:1]):
-            rail(f, [(flank(ya, za) + 0.004, ya, za), (flank(yb, zb) + 0.004, yb, zb)], 0.020, 5)
+            rail(f, [(flank(ya, za) + 0.004, ya, za), (flank(yb, zb) + 0.004, yb, zb)], 0.020, 4)
         o = [s.end_pt(px, py, -1) for px, py, _ in ((0.20, 1.70, 0), (0.20, 2.05, 0), (0.66, 2.05, 0), (0.66, 1.70, 0))]
         for a, c in zip(o, o[1:] + o[:1]):
-            rail(f, [a, c], 0.017, 5)
+            rail(f, [a, c], 0.017, 4)
         # Latches of the lockers under the body.
         out = latch(flank(1.0, -0.33) - 0.002, 1.02, -0.27) + latch(flank(1.0, -0.33) - 0.002, 1.02, -0.38)
         # Side markers.
         m = Patch('amber', 1)
         for z0 in (0.70, -2.70):
             m.box((flank(0.72, z0) - 0.004, 0.705, z0 - 0.045), (flank(0.72, z0) + 0.010, 0.735, z0 + 0.045), 0)
-        return [g, st, hooks, hatch, b, f, m] + out + flares(s, lambda y, z: 1.094, 0.044, 0.085, square=0.05) + arm_mirror(s, 1.90, 1.32, 0.19, 0.36, 0.10, 0.10, 0.24, 0.10)
+        # Its word, on both flanks behind the ports.
+        word = Patch('white', 1)
+        word.whole = True
+        V, T = glyphs('POLICE', 0.21, 3)
+        for sg in (1, -1):
+            word.tris(np.array([(sg * (flank(1.72 + y, -2.08) + 0.004), 1.72 + y, -2.08 - sg * x) for x, y in V])[T])
+        return [g, st, hooks, hatch, b, f, m, word] + out + flares(s, lambda y, z: 1.094, 0.044, 0.085, square=0.05) + arm_mirror(s, 1.90, 1.32, 0.19, 0.36, 0.10, 0.10, 0.24, 0.10)
 
 
 class FireEngine(Slab):

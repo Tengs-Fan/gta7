@@ -82,7 +82,7 @@ def build():
     s = float(h.sx(FORE))
     fx = min(s - WALL + 0.02, h.half(FORE, FLOOR) - 0.07)
     P = Part('white')
-    P.grid(np.array([[(q * (fx + 0.05 + (s - WALL - fx) * k), FLOOR + (float(h.sy(FORE)) - FLOOR) * k, FORE) for q in np.linspace(0, 1, 4)] for k in np.linspace(0, 1, 4)]), flip=True)
+    P.grid(np.array([[(q * (fx + 0.05 + (s - WALL - fx) * k), FLOOR + (float(h.sy(FORE)) - FLOOR) * k, FORE) for q in np.linspace(0, 1, 4)] for k in np.linspace(0, 1, 4)]), flip=False)
     b.add(P)
     # Sun pads on the plinth, a hatch and the anchor's locker ahead of them.
     for z0, z1, n in ((0.66, 1.18, 0), (1.20, 1.76, 0)):

@@ -85,6 +85,28 @@ describe('the authored boats', () => {
     expect(box.max.z).toBeLessThan(m.length / 2 + 0.1);
   });
 
+  it.each([...boatKinds(), 'cruiser'])('the %s shows no back of a face, which would be a hole to the sea', (kind) => {
+    for (const [level, l] of boatBody(kind)!.entries()) {
+      const box = new THREE.Box3().setFromBufferAttribute(l.fittings.getAttribute('position') as THREE.BufferAttribute);
+      const holes: string[] = [];
+      let seen = 0;
+      const eyes = [[0, 3, -8], [0, 9, -2], [5, 3, -4], [-5, 3, -4], [5, 3, 5], [-5, 3, 5], [0, 3, 9], [0.3, 1.5, -1.2]].map((e) => new THREE.Vector3(...(e as [number, number, number])));
+      for (const [i, eye] of eyes.entries()) {
+        for (let a = 0; a <= 24; a++) for (let c = 0; c <= 8; c++) {
+          const to = new THREE.Vector3(box.min.x + ((c + 0.37) / 9) * (box.max.x - box.min.x), 0.3, box.min.z + ((a + 0.41) / 25) * (box.max.z - box.min.z));
+          const dir = to.sub(eye).normalize();
+          const hit = hits(l, eye, dir)[0];
+          if (!hit) continue;
+          seen++;
+          if (hit.face!.normal.dot(dir) > 0.02) holes.push(`eye ${i}: ${hit.point.toArray().map((x) => x.toFixed(2)).join(',')}`);
+        }
+      }
+      console.log(`[boats] ${kind} ${level}: ${holes.length} of ${seen} rays meet a back; ${holes.slice(0, 12).join(' | ')}`);
+      // (Far off, a rail's few faces may be open at an end.)
+      expect(holes.length / seen).toBeLessThan(level ? 0.03 : 0.006);
+    }
+  }, 60_000);
+
   it.each(boatKinds())('BoatView draws the %s with them, the far version in the same draws', (kind) => {
     const view = new BoatView(kind);
     const [near, far] = boatBody(kind)!;

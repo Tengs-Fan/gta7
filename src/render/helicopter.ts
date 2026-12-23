@@ -11,7 +11,7 @@ import { paletteMaterial } from './shapeKit';
 import { canvas, toTexture } from './textures/misc';
 
 /** The model's finishes in the palette; its lamps' lenses are drawn in the plain finish nearest their glass. */
-const PLAIN: GatherOptions = { uv: 'none', finishes: { paint: 'navy', titan: 'exhaust', green: 'plastic', beacon: 'red', tailLight: 'gelcoat' } };
+const PLAIN: GatherOptions = { uv: 'none', finishes: { paint: 'navy', glass: 'smoke', titan: 'exhaust', green: 'plastic', beacon: 'red', tailLight: 'gelcoat' } };
 
 /** The lamps, in the helicopter's frame: port red, starboard green, white astern, the searchlight under its belly, and the two red beacons, which flash. */
 const LAMPS: ReadonlyArray<{ kind: GlowKind; at: readonly [number, number, number]; flash?: number }> = [
@@ -47,7 +47,7 @@ export function poseHelicopter(g: THREE.Object3D, h: Helicopter): void {
  * (`rise`), thicker towards the hub, where a blade covers more of each turn, with the tips' paler ring at its edge.
  */
 function blurDisc(r: number, rise: number): THREE.BufferGeometry {
-  const rings: ReadonlyArray<readonly [number, number, number]> = [[0.1, 0.26, 0.05], [0.35, 0.17, 0.05], [0.86, 0.11, 0.06], [0.9, 0.12, 0.3], [0.985, 0.1, 0.3], [1, 0, 0.3]];
+  const rings: ReadonlyArray<readonly [number, number, number]> = [[0.1, 0.26, 0.02], [0.35, 0.17, 0.02], [0.86, 0.1, 0.02], [0.9, 0.1, 0.07], [0.985, 0.08, 0.07], [1, 0, 0.07]];
   const [pos, color, index]: [number[], number[], number[]] = [[], [], []];
   const n = 48;
   rings.forEach(([k, alpha, tone], j) => {

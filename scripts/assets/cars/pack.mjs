@@ -162,11 +162,95 @@ function piecesLevel(car, level, k, whole) {
 }
 
 /**
+ * Turns closed parts built inside out (a tube or a bar wound the wrong way round), or partly so, to face outward: their faces and, with them, their normals.
+ * A part is what hangs together by its edges; it is closed when every edge has two triangles, or lies on x = 0, where its mirrored half meets it.
+ */
+export function outward(g) {
+  const ids = new Map();
+  const id = Array.from({ length: g.P.length / 3 }, (_, i) => {
+    const k = [0, 1, 2].map((c) => Math.round(g.P[i * 3 + c] * 2e4)).join();
+    if (!ids.has(k)) ids.set(k, ids.size);
+    return ids.get(k);
+  });
+  const n = g.index.length / 3;
+  const edges = new Map();
+  for (let t = 0; t < n; t++) {
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [g.index[t * 3 + k], g.index[t * 3 + ((k + 1) % 3)]];
+      if (id[a] === id[b]) continue;
+      const key = `${Math.min(id[a], id[b])}_${Math.max(id[a], id[b])}`;
+      if (!edges.has(key)) edges.set(key, { t: [], mid: Math.abs(g.P[a * 3]) < 2e-4 && Math.abs(g.P[b * 3]) < 2e-4 });
+      edges.get(key).t.push([t, id[a] < id[b]]);
+    }
+  }
+  const beside = Array.from({ length: n }, () => []);
+  const loose = new Uint8Array(n);
+  for (const { t, mid } of edges.values()) {
+    if (t.length === 2 && t[0][0] !== t[1][0]) {
+      beside[t[0][0]].push([t[1][0], t[0][1] === t[1][1]]);
+      beside[t[1][0]].push([t[0][0], t[0][1] === t[1][1]]);
+    } else if (!mid) for (const [q] of t) loose[q] = 1;
+  }
+  const P = g.P;
+  // (By the faces' x, so that the missing cap at x = 0 adds nothing.)
+  const volume = (t) => {
+    const [a, b, c] = [0, 1, 2].map((k) => g.index[t * 3 + k] * 3);
+    return ((P[a] + P[b] + P[c]) / 6) * ((P[b + 1] - P[a + 1]) * (P[c + 2] - P[a + 2]) - (P[b + 2] - P[a + 2]) * (P[c + 1] - P[a + 1]));
+  };
+  const seen = new Uint8Array(n);
+  const [index, N] = [Array.from(g.index), Array.from(g.N)];
+  const [at, U] = [Array.from(g.P), Array.from(g.U)];
+  let turned = 0;
+  for (let s = 0; s < n; s++) {
+    if (seen[s]) continue;
+    seen[s] = 1;
+    const part = [[s, false]];
+    let closed = true;
+    let vol = 0;
+    for (let q = 0; q < part.length; q++) {
+      const [t, over] = part[q];
+      if (loose[t]) closed = false;
+      vol += over ? -volume(t) : volume(t);
+      for (const [o, against] of beside[t]) {
+        if (seen[o]) continue;
+        seen[o] = 1;
+        part.push([o, over !== against]);
+      }
+    }
+    if (!closed || Math.abs(vol) < 1e-9) continue;
+    const copy = new Map();
+    for (const [t, over] of part) {
+      if (over === vol < 0) continue;
+      turned++;
+      const tri = [0, 2, 1].map((k) => {
+        const v = g.index[t * 3 + k];
+        if (!copy.has(v)) {
+          copy.set(v, at.length / 3);
+          at.push(...P.slice(v * 3, v * 3 + 3));
+          N.push(...Array.from(g.N.slice(v * 3, v * 3 + 3), (x) => -x));
+          U.push(...g.U.slice(v * 2, v * 2 + 2));
+        }
+        return copy.get(v);
+      });
+      index.splice(t * 3, 3, ...tri);
+    }
+  }
+  if (turned === 0) return g;
+  if (process.env.PARTS) console.log(`    turned outward: ${turned} of ${n} ${g.name}`);
+  // (Without the corners nothing uses any more.)
+  const used = [...new Set(index)];
+  const to = new Map(used.map((v, i) => [v, i]));
+  const pick = (A, w) => Float32Array.from(used.flatMap((v) => A.slice(v * w, v * w + w)));
+  return { name: g.name, index: Uint32Array.from(index, (v) => to.get(v)), P: pick(at, 3), N: pick(N, 3), U: pick(U, 2) };
+}
+
+/**
  * The mesh with no normal of a corner turned away from its triangle, and no triangle without an area: where normals of a
  * triangle oppose each other there is a point between them with none, whose shading is not a number, and one such pixel
  * blacks out the whole picture (bloom spreads it).
  */
-export function faced(g) {
+export function faced(part) {
+  const g = outward(part);
   const [P, N, U] = [Array.from(g.P), Array.from(g.N), Array.from(g.U)];
   const index = [];
   for (let t = 0; t < g.index.length; t += 3) {

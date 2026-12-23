@@ -32,7 +32,7 @@ export const GLOW: Readonly<Record<GlowKind, { readonly color: Rgb; readonly siz
   navRed: { color: [1.7, 0.07, 0.04], size: 0.5 },
   navGreen: { color: [0.05, 1.1, 0.32], size: 0.5 },
   navWhite: { color: [1.2, 1.2, 1.25], size: 0.45 },
-  beacon: { color: [3.2, 0.14, 0.06], size: 1.7 },
+  beacon: { color: [3.2, 0.14, 0.06], size: 0.95 },
 };
 
 /** A head lamp's light: a halogen bulb's, and an LED's or a xenon burner's. */

@@ -12,6 +12,7 @@ import bpy
 import numpy as np
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../bikes'))
+from carkit import glyphs  # noqa: E402
 from bikekit import Curve, Part, Slab, Solid, bevelled, capsule, front, mat, minus, poly_sdf, rounded, side, smooth_line, step01, union, xf  # noqa: E402,F401
 
 E = 1e-9
@@ -187,20 +188,11 @@ def cleat(p, at, along=(0, 0, 1), s=1.0):
 
 def letters(name, text, size, place, depth_axis=None):
     """Flat letters `size` high, set along x from 0; `place(x, y)` puts their points on the boat."""
-    c = bpy.data.curves.new('t', 'FONT')
-    c.body, c.size, c.resolution_u, c.space_character = text, size / 0.70, 2, 1.12
-    o = bpy.data.objects.new('t', c)
-    bpy.context.collection.objects.link(o)
-    m = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
-    m.calc_loop_triangles()
-    V = np.array([v.co[:2] for v in m.vertices]) if len(m.vertices) else np.zeros((0, 2))
-    T = np.array([t.vertices[:] for t in m.loop_triangles])
-    V[:, 0] -= (V[:, 0].min() + V[:, 0].max()) / 2
+    V, T = glyphs(text, size)
     P = np.array([place(x, y) for x, y in V])
     p = Part(name, 0)
     p.whole = True
     p.tris(P[T])
-    bpy.data.objects.remove(o)
     return p
 
 

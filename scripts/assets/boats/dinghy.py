@@ -24,6 +24,7 @@ def build():
     for p in h.bottom('white', zs):
         b.add(p)
     b.add(h.band('white', zs, 0, 1, 5))
+    b.add(Part('white').grid(np.array([[(k * max(h.half(-1.9, y), 0.0), y, -1.9) for k in (0, 0.5, 1)] for y in np.linspace(-0.295, 0.06, 9)]), flip=True))
     # The tubes: from cones past the transom round the bow, a rubbing strake and seams' tapes along them.
     a = np.concatenate([np.linspace(-1.9, 0.35, 18), 0.35 + 1.35 * np.sin(np.linspace(0, math.pi / 2, 19)[1:])])
     x, y, r = tube(a)
@@ -54,7 +55,7 @@ def build():
         flip = True
     b.add(middle(t))
     s = Part('hypalon')
-    s.grid(np.array([np.stack([ring(i, 1, d_, np.array([w_]))[0] for w_, d_ in ((0.17, 0.001), (0.15, 0.013), (0.0, 0.016), (-0.15, 0.013), (-0.17, 0.001))]) for i in range(3, len(P))]), flip=flip)
+    s.grid(np.array([np.stack([ring(i, 1, d_, np.array([w_]))[0] for w_, d_ in ((-0.17, 0.001), (-0.15, 0.013), (0.0, 0.016), (0.15, 0.013), (0.17, 0.001))]) for i in range(3, len(P))]), flip=flip)
     ang = np.arange(n + 1) * 2 * math.pi / n
     for i0 in (3, 9, 15, 21, 29):
         c = [ring(i0, 1, 0.0025, ang)]
@@ -108,6 +109,11 @@ def build():
     q.box((-0.05, 0.30, -1.938), (0.15, 0.47, -1.925), 0.006)
     q.box((-0.05, 0.30, -1.870), (0.15, 0.47, -1.857), 0.006)
     b.add(q)
+    # (The bow's deck ahead of it, laced between the tubes.)
+    q = Part('hypalon')
+    zb = np.linspace(1.07, 1.64, 10)
+    q.grid(np.array([[(float(tube(z)[0]) * k, 0.272 + 0.14 * (z - 1.07), z) for k in (1, 0.75, 0.5, 0.25, 0)] for z in zb]), flip=True)
+    b.add(middle(q))
     c = Part('cushionDark')
     cushion(c, mat((lk / 2, 0.292, 0.95)), lk / 2 + 0.01, 0.155, 0.05, 9, 9, 1)
     b.add(c)
