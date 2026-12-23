@@ -293,9 +293,9 @@ function laneSeg(lane: Lane, fromS = 0): PathSeg {
   return { pts, cum: new Float64Array([0, len]), length: len, lane, turn: null, speed: lane.speedLimit };
 }
 
-/** Mean radius of a turn curve (a quarter circle of the same length). */
+/** Radius of a turn curve: its tightest where the streets bend, else its mean (a quarter circle of the same length). */
 function turnRadius(turn: Turn): number {
-  return turn.length / (Math.PI / 2);
+  return turn.radius ?? turn.length / (Math.PI / 2);
 }
 
 /** Highest speed at which full steering lock still follows a curve of `radius` (vehiclePhysics' bicycle model). */
@@ -381,7 +381,7 @@ function turnSeg(turn: Turn, lateralAccel: number, spec: VehicleSpec | null): Pa
     cum[i] = cum[i - 1]! + Math.hypot(turn.pts[i * 2]! - turn.pts[i * 2 - 2]!, turn.pts[i * 2 + 1]! - turn.pts[i * 2 - 1]!);
   }
   let speed = Math.min(turn.from.speedLimit, turn.to.speedLimit);
-  if (turn.kind !== 'straight') {
+  if (turn.kind !== 'straight' || turn.radius) {
     const radius = turnRadius(turn);
     speed = Math.min(speed, Math.sqrt(lateralAccel * radius));
     // Long vehicles cannot steer a tight curve at speed: slow down to what the steering allows.
