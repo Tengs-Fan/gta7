@@ -5,12 +5,15 @@
 //   brakes:  braking lamps coming on at speed, and how often with nothing there to brake for.
 //   stops:   from town speed to a stand: how hard at the hardest and on the whole, and what for; and pulling away.
 //   lanes:   on an avenue behind a slower car or a queue with the lane beside free: how long, and does anyone change.
-//   speeds:  with a free road, the speed against the limit.
+//   speeds:  with a free road, the speed against the limit; and of all of them, standing or not.
+//   player:  he drives straight through the lights at 14 m/s: at the junctions with lights, how often one of the traffic
+//            touches him (at over 3 m/s between them) and how often one goes by within 1.2 m at over 5 m/s, a crossing.
 //
 //   npx tsx scripts/react/manners.ts [--seeds 1,2,3,4] [--secs 240]
 
 // @ts-ignore: a plain module of the playtests
 import { install } from '../playtests/motion.mjs';
+import { bodyGapAt } from '../../src/sim/driver';
 import type { Vehicle } from '../../src/sim/entities';
 import { neutralInput } from '../../src/sim/input';
 import { axisOf, type Lane } from '../../src/world/roads';
@@ -27,6 +30,11 @@ const standGaps: number[] = [];
 const firstOff: number[] = [];
 const nextOff: number[] = [];
 const speeds: number[] = [];
+const every: number[] = [];
+let crossings = 0;
+let rams = 0;
+let misses = 0;
+let touches = 0;
 let carSecs = 0;
 let lampOn = 0;
 let forNothing = 0;
@@ -71,6 +79,9 @@ for (const seed of seeds) {
   a.on = true;
   const was = new Map<number, { lamp: boolean; speed: number; lane: number; atLine: boolean; green: number; off: boolean; stood: number }>();
   let acc = 0;
+  let inside = -1;
+  const met = new Map<Vehicle, { gap: number; hit: boolean }>();
+  const touching = new Set<Vehicle>();
   for (let f = 0; f < secs * 60; f++) {
     acc += DT;
     if (acc >= 0.033) { acc -= 0.033; tick(); }
@@ -79,6 +90,28 @@ for (const seed of seeds) {
     const steer = on('KeyD') - on('KeyA');
     const yaw = me.heading;
     sim.update(DT, { ...neutralInput(), cameraYaw: yaw, aimOrigin: { x: me.pos.x - Math.sin(yaw) * 6, y: me.pos.y + 2.5, z: me.pos.z - Math.cos(yaw) * 6 }, aimDir: { x: Math.sin(yaw), y: 0, z: Math.cos(yaw) }, throttle: on('KeyW'), brake: on('KeyS'), steer, steerDigital: steer !== 0 });
+    const here = sim.roads.nodes.find((n) => n.signal && Math.abs(me.pos.x - n.x) < n.halfX + 3 && Math.abs(me.pos.z - n.z) < n.halfZ + 3)?.id ?? -1;
+    if (here !== inside) {
+      for (const m of met.values()) if (m.hit) rams++; else misses++;
+      met.clear();
+      if (here >= 0 && me.speed > 3) crossings++;
+      inside = here;
+    }
+    for (const o of sim.vehicles) {
+      if (o === me || o.removed || !o.ai || !o.driver || o.owner !== 'traffic' || Math.hypot(o.pos.x - me.pos.x, o.pos.z - me.pos.z) > 14) continue;
+      const between = Math.hypot(o.vel.x - me.vel.x, o.vel.z - me.vel.z);
+      const gap = bodyGapAt(me, me.pos.x, me.pos.z, me.heading, o);
+      if (gap > 0.3) touching.delete(o);
+      const hit = gap < 0.08 && between > 3;
+      if (hit && !touching.has(o)) {
+        touching.add(o);
+        touches++;
+      }
+      // (Going the same way or past each other in their lanes is no near miss.)
+      if (here < 0 || !(hit || (gap < 1.2 && between > 5 && Math.abs(Math.cos(o.heading - me.heading)) < 0.9))) continue;
+      const m = met.get(o) ?? { gap, hit: false };
+      met.set(o, { gap: Math.min(m.gap, gap), hit: m.hit || hit });
+    }
     if (f % 6 !== 0) continue;
     const near = sim.vehicles.filter((v) => !v.removed && Math.hypot(v.pos.x - me.pos.x, v.pos.z - me.pos.z) < 110);
     const place = new Map<Vehicle, { lane: Lane; s: number; side: number }>();
@@ -90,6 +123,7 @@ for (const seed of seeds) {
     for (const v of near) {
       if (v === me || !v.ai || !v.driver || v.owner !== 'traffic' || v.destroyed || Math.hypot(v.pos.x - me.pos.x, v.pos.z - me.pos.z) > 70) continue;
       carSecs += 0.1;
+      every.push(v.speed);
       const at = place.get(v);
       const limiter = v.ai.limiter;
       const old = was.get(v.id);
@@ -181,6 +215,8 @@ console.log(`bumper distance standing (m): ${spread(standGaps)}`);
 console.log(`first in line off after the green (s): ${spread(firstOff)}`);
 console.log(`gap when the next one gets going (m): ${spread(nextOff)}`);
 console.log(`speed on a free road, of the limit: ${spread(speeds)}`);
+console.log(`speed of all, standing or not (m/s): mean ${f2(mean(every))}; standing ${share(every.filter((x) => x < 0.3).length, every.length)}`);
+console.log(`the player straight through ${crossings} junctions: rammed ${rams} (${f2((100 * rams) / crossings)} per 100), near misses ${misses} (${f2((100 * misses) / crossings)}); touched by traffic anywhere ${touches}`);
 console.log(`brake lamps on at speed: ${f1(lampOn / cm)} a car-minute, for nothing ${f1(forNothing / cm)} (${share(forNothing, lampOn)}: ${[...nothingWhy].map(([k, n]) => `${k} ${n}`).join(', ')}); braking over 6 m/s2 ${f2(hard / cm)} a car-minute`);
 for (const w of ['light', 'obstacle', 'yield', 'turn']) {
   const l = stops.filter((x) => x.why === w);
