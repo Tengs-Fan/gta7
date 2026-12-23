@@ -597,8 +597,9 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   // the 18 signals that drowning the four bays had taken off their corners stood again, appended after every other prop and
   // their colliders after every other collider (layout.ts drown); and when ten shops got a room to walk into (world/shops.ts;
   // the colliders alone): 158 colliders after every other, and nine buildings' ground floors that start over their ceilings.
-  // The parks' and the promenade's lanterns (world/parkLamps.ts) are colliders alone, after the shops': left out here.
-  const OLDER = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length);
+  // The parks' and the promenade's lanterns (world/parkLamps.ts) and the cemetery's wall (world/cemeteryWall.ts) are colliders
+  // alone, after the shops': left out here.
+  const OLDER = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length - W.cemeteryWall.length);
   const D98 = {
     props: '09d4ff1377bcf7f06bdb96d0bedea6b43b81b910c4340e8c24754a2dda7fdc2e',
     colliders: 'eded9c796adadabec5660e642923580fff8b4365f969712973cd874d4103db25',

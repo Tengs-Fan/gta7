@@ -14,6 +14,7 @@ import { block, face, strut, type V } from '../setPieceModels';
 import type { CityView } from './index';
 import { FlowerBeds, PLANTS, type Plant } from './flowerBeds';
 import { LodBatch } from './kitLod';
+import { lanternPosts } from './lanterns';
 import { dressLouYard } from './louYard';
 import { dressPromenade } from './promenade';
 import { lineDist, parkPlan, PIT, type Bed, type ParkArea } from './parkMap';
@@ -376,6 +377,7 @@ export function buildParks(view: CityView, glass: GeoBuilder): Array<{ x: number
   const waterfront = new LodBatch();
   dressPromenade(view, beds, waterfront);
   dressLouYard(view.world, waterfront);
+  lanternPosts(view, waterfront, glass);
   view.addLod(waterfront, painted, 'promenade-things', true, view.chunkSize * 3);
   beds.finish();
   view.detailed(beds);

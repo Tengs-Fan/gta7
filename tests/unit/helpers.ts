@@ -17,7 +17,7 @@ export function world(): StaticWorld {
 
 /**
  * The world's colliders as they were before ten shops got a room to walk into (world/shops.ts) and the parks their lanterns
- * (world/parkLamps.ts): without either's own, which follow every other, and with the ground floors over those rooms, which now
+ * (world/parkLamps.ts) and the cemetery its wall (world/cemeteryWall.ts): without their own, which follow every other, and with the ground floors over those rooms, which now
  * start at the ceiling, on the ground again.
  */
 export function olderColliders(w: StaticWorld): StaticCollider[] {

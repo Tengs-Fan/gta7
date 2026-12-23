@@ -404,7 +404,8 @@ export function shingleMaterial(bu: BuildingUniforms): THREE.MeshStandardMateria
 export function masonryMaterial(bu: BuildingUniforms): THREE.MeshStandardMaterial {
   return scanned('red_brick', 'gta7-house-brick', bu, 1.15);
 }
-function scanned(set: string, key: string, bu: BuildingUniforms, gain: number): THREE.MeshStandardMaterial {
+/** A wall or roof in a scan, tinted by its vertices. */
+export function scanned(set: string, key: string, bu: BuildingUniforms, gain: number): THREE.MeshStandardMaterial {
   const tex = (map: string) => {
     const t = assets.texture(`tex.${set}.${map}`)!.clone();
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
