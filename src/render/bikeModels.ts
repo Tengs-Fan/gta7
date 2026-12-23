@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import type { VehicleKind } from '../sim/specs';
 import type { RiderSeatLayout } from './riders';
-import { assemble, assemblePainted, assembleShape, block, cylinder, finish, finishU, lathe, loft, rod, sweep, V, type PaintList, type PartList, type Section } from './shapeKit';
+import { assemble, assemblePainted, assembleShape, block, cylinder, finish, finishU, gridSurface, lathe, loft, rod, sweep, V, type PaintList, type PartList, type Section } from './shapeKit';
 
 export type BikeStyle = 'sport' | 'scooter';
 
@@ -167,6 +167,23 @@ function lofted(rows: ReadonlyArray<readonly [number, number, number, number, nu
   return loft(rows.map(([z, y, w, up, down]): Section => ({ z, y, x, w, up, down, n, nb })), seg);
 }
 
+/**
+ * A fairing's side panel (`s`: 1 left, -1 right), a thin closed shell: stations along the bike [z, its foot, its top, x at
+ * the foot, x at the top], bellied out by `belly` between them, tapering to an edge at both ends.
+ */
+function sidePanel(s: number, stations: ReadonlyArray<readonly [number, number, number, number, number]>, belly: number, thick = 0.012): THREE.BufferGeometry {
+  const K = 7;
+  const rows = stations.map(([z, y0, y1, x0, x1], i) => {
+    const inner = i === 0 || i === stations.length - 1 ? 0 : thick;
+    const at = (t: number, off: number): THREE.Vector3 => V(s * (x1 + (x0 - x1) * t + belly * Math.sin(Math.PI * t) - off), y1 + (y0 - y1) * t, z);
+    const ring: THREE.Vector3[] = [];
+    for (let k = 0; k <= K; k++) ring.push(at(k / K, 0));
+    for (let k = K; k >= 0; k--) ring.push(at(k / K, inner));
+    return ring;
+  });
+  return gridSurface(rows, V(s, 0, 0), true);
+}
+
 /** A mirror on a stalk: the stalk from `root` to the housing at `at`, its glass facing back. */
 function mirror(root: THREE.Vector3, at: THREE.Vector3, w: number, h: number): Array<[string, THREE.BufferGeometry, 'black' | 'mirror' | 'alloyDark']> {
   const side = Math.sign(at.x) > 0 ? 'L' : 'R';
@@ -219,18 +236,30 @@ function sportModel(): BikeModel {
     [0.36, 0.97, 0.145, 0.075, 0.1],
     [0.44, 0.95, 0.1, 0.05, 0.07],
   ], 2.6, 18);
-  // The half fairing: its tail tucked under the tank's front, widening round the steering head and narrowing to a beak
-  // over the front wheel with the twin lamps in its flanks; it stops 0.65 m up, so the finned engine and its headers
-  // show below it (the full fairing to 0.43 m read as a bulbous shell with a flat back, cut off behind the knees).
+  // The fairing: its tail tucked under the tank's front, widening round the steering head to a blunt nose over the front
+  // wheel with the twin lamps in it, and a panel down each side to the belly pan, raked back clear of the wheel at full
+  // lock and cut away behind, where the engine's covers show.
   const nose = lofted([
     [0.4, 0.87, 0.1, 0.09, 0.07],
     [0.48, 0.85, 0.165, 0.12, 0.19],
-    [0.6, 0.85, 0.18, 0.12, 0.2],
-    [0.7, 0.86, 0.15, 0.1, 0.16],
-    [0.8, 0.865, 0.1, 0.075, 0.1],
-    [0.885, 0.858, 0.05, 0.045, 0.05],
-    [0.93, 0.852, 0.014, 0.014, 0.016],
-  ], 3.2, 20);
+    [0.6, 0.855, 0.18, 0.125, 0.2],
+    [0.7, 0.865, 0.165, 0.11, 0.17],
+    [0.79, 0.87, 0.135, 0.09, 0.125],
+    [0.86, 0.868, 0.1, 0.07, 0.085],
+    [0.905, 0.862, 0.066, 0.048, 0.055],
+    [0.925, 0.858, 0.036, 0.026, 0.03],
+  ], 2.8, 24);
+  const sides = [1, -1].map((s) => sidePanel(s, [
+    [0.03, 0.6, 0.68, 0.168, 0.168],
+    [0.07, 0.46, 0.71, 0.162, 0.17],
+    [0.12, 0.34, 0.75, 0.155, 0.172],
+    [0.18, 0.27, 0.8, 0.15, 0.173],
+    [0.26, 0.26, 0.86, 0.145, 0.173],
+    [0.33, 0.32, 0.9, 0.145, 0.17],
+    [0.39, 0.45, 0.92, 0.15, 0.168],
+    [0.45, 0.59, 0.93, 0.152, 0.165],
+    [0.52, 0.68, 0.93, 0.155, 0.162],
+  ], 0.02));
   // The tail: a slim unit sweeping up from under the seat to the tail lamp (as a fat sided wedge down to 0.76 m it read
   // as a separate blob), the trellis subframe showing under it.
   const tail = lofted([
@@ -244,6 +273,8 @@ function sportModel(): BikeModel {
   const painted: PaintList = [
     ['tank', tank, 0xffffff],
     ['fairing', nose, 0xffffff],
+    ['sideL', sides[0]!, 0xffffff],
+    ['sideR', sides[1]!, 0xffffff],
     ['tail', tail, 0xffffff],
   ];
 
@@ -278,6 +309,8 @@ function sportModel(): BikeModel {
   const cam = block(0.25, 0.06, 0.16, 0, 0, 0, 4, 14);
   cam.rotateX(-0.45).translate(0, 0.79, 0.24);
   frame.push(['camCover', cam, 'alloyDark']);
+  // The airbox and electrics, filling the frame under the tank behind the cylinders.
+  frame.push(['airbox', block(0.18, 0.28, 0.26, 0, 0.76, -0.04, 5, 12), 'plastic']);
   frame.push(['clutchCover', cylinder(-0.19, -0.16, 0.095, 14).translate(0, 0.41, -0.02), 'alloyDark']);
   frame.push(['alternatorCover', cylinder(0.155, 0.18, 0.075, 16).translate(0, 0.43, 0.12), 'alloyDark']);
   frame.push(['sprocketCover', block(0.025, 0.1, 0.12, 0.165, 0.38, -0.15), 'black']);
@@ -330,11 +363,12 @@ function sportModel(): BikeModel {
   ], 3.2, 14), 'leather']);
   // Cockpit: the smoked screen over the nose, the dash under it, the fairing mirrors.
   frame.push(['screen', lofted([
-    [0.5, 1.03, 0.1, 0.045, 0.02],
-    [0.56, 1.025, 0.15, 0.06, 0.03],
-    [0.66, 1.0, 0.15, 0.045, 0.03],
-    [0.76, 0.96, 0.11, 0.025, 0.03],
-  ], 2.2, 16), 'smoke']);
+    [0.47, 1.035, 0.09, 0.07, 0.03],
+    [0.53, 1.03, 0.13, 0.08, 0.03],
+    [0.63, 1.005, 0.135, 0.058, 0.03],
+    [0.73, 0.97, 0.105, 0.034, 0.03],
+    [0.8, 0.945, 0.06, 0.014, 0.02],
+  ], 2.2, 18), 'smoke']);
   frame.push(['dash', block(0.14, 0.05, 0.06, 0, 1.025, 0.47, 4, 10), 'dash']);
   for (const s of [1, -1]) {
     for (const p of mirror(V(s * 0.18, 1.0, 0.6), V(s * 0.29, 1.075, 0.62), 0.055, 0.03)) frame.push(p);
@@ -421,7 +455,7 @@ function sportModel(): BikeModel {
     frontTyreScale: 0.064 / TYRE_HW,
     rearTyreScale: 0.092 / TYRE_HW,
     shadow: new THREE.BufferGeometry(),
-    headLamps: [-1, 1].map((s) => ({ at: V(s * 0.05, 0.85, 0.845), size: V(0.07, 0.04, 0.03), yaw: s * 0.55, facing: 1 as const })),
+    headLamps: [-1, 1].map((s) => ({ at: V(s * 0.066, 0.868, 0.892), size: V(0.085, 0.045, 0.03), yaw: s * 0.7, facing: 1 as const })),
     headOnFork: false,
     tailLamp: { at: V(0, 1.03, -0.88), size: V(0.08, 0.035, 0.02), yaw: 0, facing: -1 },
     seats,
@@ -432,7 +466,7 @@ function sportModel(): BikeModel {
     spokes: 6,
     lugs: LUGS,
   };
-  model.shadow = shadowProxy(model, [tank, nose, tail], [
+  model.shadow = shadowProxy(model, [tank, nose, tail, ...sides], [
     rod(V(0, 0.42, -0.2), V(0, 0.45, 0.3), 0.15, 6),
     rod(V(0, 0.9, 0.45), V(0, 0.5, -0.25), 0.1, 6),
     rod(V(0, 1.04, -0.12), V(0, 1.08, -0.68), 0.1, 6),
@@ -530,7 +564,17 @@ function scooterModel(): BikeModel {
   ], 2.4, 10, -0.18), 'chrome']);
   frame.push(['grabRail', sweep([V(0.13, 0.8, -0.56), V(0.12, 0.84, -0.78), V(0, 0.855, -0.87), V(-0.12, 0.84, -0.78), V(-0.13, 0.8, -0.56)], 0.012, 6, { segments: 16 }), 'chrome']);
   frame.push(['tailLampHousing', block(0.15, 0.06, 0.03, 0, 0.67, -0.872, 4, 10), 'black']);
+  frame.push(['plateBorder', block(0.178, 0.128, 0.006, 0, 0.5, -0.861, 8, 8), 'black']);
   frame.push(['plate', block(0.16, 0.11, 0.006, 0, 0.5, -0.865, 8, 8), 'plate']);
+  [-0.054, -0.027, 0, 0.027, 0.054].forEach((x, i) => frame.push([`plateChar${i}`, block(0.016, 0.05, 0.003, x, 0.498, -0.8685, 4, 4), 'black']));
+  // Trim: indicators in the shield's shoulders and beside the tail lamp, a bright strip along each flank, the horn grille.
+  for (const s of [1, -1]) {
+    const side = s > 0 ? 'L' : 'R';
+    frame.push([`indicatorFront${side}`, block(0.075, 0.035, 0.03, s * 0.115, 0.79, 0.468, 3, 10), 'amber']);
+    frame.push([`indicator${side}`, block(0.035, 0.035, 0.03, s * 0.1, 0.67, -0.862, 3, 8), 'amber']);
+    frame.push([`flankStrip${side}`, sweep([V(s * 0.166, 0.6, -0.12), V(s * 0.202, 0.605, -0.28), V(s * 0.2, 0.62, -0.46), V(s * 0.163, 0.645, -0.64)], 0.006, 5, { segments: 10 }), 'chrome']);
+  }
+  [0, 1, 2].forEach((i) => frame.push([`hornBar${i}`, block(0.07, 0.007, 0.012, 0, 0.66 - i * 0.02, 0.503 - i * 0.004, 4, 6), 'black']));
   for (const s of [1, -1]) frame.push([`pillionPeg${s > 0 ? 'L' : 'R'}`, rod(V(s * 0.16, 0.4, -0.32), V(s * 0.35, 0.4, -0.32), 0.012, 5), 'black']);
   frame.push(['stand', rod(V(0, 0.18, -0.25), V(0, 0.06, -0.34), 0.012, 5), 'black']);
   frame.push(['headTube', rod(V(0, 0.98, 0.46), V(0, 0.84, 0.49), 0.035, 8), 'black']);

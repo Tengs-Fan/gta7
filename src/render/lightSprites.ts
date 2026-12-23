@@ -20,8 +20,8 @@ type Rgb = readonly [number, number, number];
  */
 export const GLOW: Readonly<Record<GlowKind, { readonly color: Rgb; readonly size: number }>> = {
   head: { color: [1.5, 1.38, 1.1], size: 1.15 },
-  tail: { color: [0.9, 0.06, 0.025], size: 0.8 },
-  brake: { color: [1.98, 0.13, 0.055], size: 0.85 },
+  tail: { color: [0.9, 0.06, 0.025], size: 0.48 },
+  brake: { color: [1.98, 0.13, 0.055], size: 0.55 },
   reverse: { color: [1.1, 1.1, 1.05], size: 0.8 },
   sirenRed: { color: [3, 0.12, 0.05], size: 1.7 },
   sirenBlue: { color: [0.08, 0.35, 3.2], size: 1.7 },

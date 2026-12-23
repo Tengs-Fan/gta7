@@ -108,6 +108,8 @@ export class AvatarCrowd {
   private readonly bones: THREE.DataTexture;
   private readonly fingers: THREE.DataTexture;
   private motions: MotionSet | null = null;
+  /** Where each row's head turns. */
+  private readonly heads = new Float32Array(MAX * 3);
   private rows = 0;
   private frame = 0;
   private time = 0;
@@ -151,6 +153,11 @@ export class AvatarCrowd {
   /** The motions everyone moves by (moves.json): nobody is drawn as a scanned body before they are in. */
   setMotions(raw: RawMoves): void {
     this.motions = decodeMoves(raw);
+  }
+
+  /** Where every head drawn last frame turns. */
+  drawnHeads(): THREE.Vector3[] {
+    return Array.from({ length: this.rows }, (_, i) => new THREE.Vector3().fromArray(this.heads, i * 3));
   }
 
   /** Adds a body from its decoded GLB (scripts/assets/people/build.mjs). */
@@ -465,6 +472,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     this.now = null;
     const P = s.person;
     const row = this.rows++;
+    s.body.p[HEAD]!.toArray(this.heads, row * 3);
     let level = 0;
     while (level < P.lods.length - 1 && tall < LOD_PIXELS[level]!) level++;
     this.write(s, row, level);

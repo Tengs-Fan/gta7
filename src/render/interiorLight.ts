@@ -200,6 +200,8 @@ ${IDS.map((i) => `  if ( gta7InteriorCount > ${i} ) k = max( k, gta7InsideOne( p
 const VIEW_DIR = 'vec3 geometryViewDir = ( isOrthographic ) ? vec3( 0, 0, 1 ) : normalize( vViewPosition );';
 const DIR_INFO = 'getDirectionalLightInfo( directionalLight, directLight );';
 const MARK = '// gta7-interior';
+/** From this roughness on a surface is matt (mattReflection). */
+const MATT = 0.75;
 
 /** The lit built-in shaders, whose ShaderLib uniforms get the interior's. */
 const LIT = ['standard', 'physical', 'lambert', 'phong', 'toon'] as const;
@@ -217,7 +219,9 @@ function patchChunk(name: keyof typeof THREE.ShaderChunk, find: string, add: str
 /**
  * three shades every point and spot light of the scene at every pixel, those that are out or do not reach it too: the lamp
  * and headlight pool stands at nought all day (their number is fixed, or every program would be built again). A light that
- * is out is passed over, and one that does not reach the pixel is not shaded; the picture is the same.
+ * is out is passed over, and one that does not reach the pixel is not shaded; the picture is the same. So with the sun:
+ * a surface turned from it takes no shadow taps, and one in full shade no surface maths. Not under a clear coat (whose
+ * normal is another), nor where a material counts light from any side (GTA7_ALL_SIDES: people at night, the sea's crests).
  */
 export function skipUnlit(begin: string): string {
   const re = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
@@ -230,7 +234,31 @@ export function skipUnlit(begin: string): string {
     if (!block.includes(take) || !block.includes(re)) throw new Error("interiorLight: three's point and spot light loops changed; the skip of unlit lights no longer applies");
     out = out.slice(0, at) + block.replace(take, `${take}\n\t\tif ( ${name}Light.color != vec3( 0.0 ) ) {`).replace(re, `if ( directLight.visible ) ${re}\n\t\t}`) + out.slice(end);
   }
-  return out;
+  const at = out.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
+  const end = at < 0 ? -1 : out.indexOf('#pragma unroll_loop_end', at);
+  const block = end < 0 ? '' : out.slice(at, end);
+  if (!block.includes(re) || !block.includes(DIR_INFO)) throw new Error("interiorLight: three's directional light loop changed; the skip of the sun behind a surface no longer applies");
+  return out.slice(0, at) + block
+    .replace(DIR_INFO, `${DIR_INFO}
+    #if !defined( USE_CLEARCOAT ) && !defined( GTA7_ALL_SIDES )
+      directLight.visible = dot( geometryNormal, directLight.direction ) > 0.0;
+    #endif`)
+    .replace(re, `if ( directLight.visible && directLight.color != vec3( 0.0 ) ) {\n\t\t${re}\n\t\t}`) + out.slice(end);
+}
+
+const IBL_RADIANCE = 'vec3 iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );';
+
+/**
+ * What a matt surface mirrors is as good as the light that falls on it from the sky map, which it has read already: under
+ * High (whose near shadow is a second light) it takes that, and saves two reads of the map a pixel.
+ */
+export function mattReflection(maps: string): string {
+  if (!maps.includes(IBL_RADIANCE)) throw new Error("interiorLight: three's lights_fragment_maps chunk changed; the matt surfaces' shortcut no longer applies");
+  return maps.replace(IBL_RADIANCE, `#if NUM_DIR_LIGHTS < 2
+		vec3 iblRadiance = material.roughness > ${MATT.toFixed(2)} ? iblIrradiance * RECIPROCAL_PI : getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );
+		#else
+		${IBL_RADIANCE}
+		#endif`);
 }
 
 /** The wall field's texture (one per field; disposed with the renderer that made it). */
@@ -261,7 +289,7 @@ export function installInteriorLight(list: readonly Interior[], field: { texture
     // sun's shade from GTA7_MODE.y m out (Low has no shadow map, and takes it from the lens on).
     patchChunk('lights_fragment_begin', DIR_INFO, `directLight.color *= gta7In.y;
 #if defined( USE_LIGHT_PROBES ) && UNROLLED_LOOP_INDEX == 0
-    if ( GTA7_MODE.x > 0.5 && length( geometryPosition ) > max( GTA7_MODE.y, GTA7_CASCADE_EDGE ) ) {
+    if ( directLight.visible && GTA7_MODE.x > 0.5 && length( geometryPosition ) > max( GTA7_MODE.y, GTA7_CASCADE_EDGE ) ) {
       gta7Past = gta7CitySun( gta7P, transformNormalByInverseViewMatrix( geometryNormal, viewMatrix ) );
       if ( GTA7_MODE.y >= 0.0 ) directLight.color *= mix( 1.0, gta7Past, smoothstep( GTA7_MODE.y, GTA7_MODE.y + 12.0, length( geometryPosition ) ) );
     }
@@ -271,6 +299,7 @@ export function installInteriorLight(list: readonly Interior[], field: { texture
     if (!chunks.lights_fragment_begin!.includes(probe)) throw new Error("interiorLight: three's light probe line changed; the canyon light patch no longer applies");
     chunks.lights_fragment_begin = chunks.lights_fragment_begin!.replace(probe, '');
     chunks.lights_fragment_begin = skipUnlit(chunks.lights_fragment_begin!);
+    chunks.lights_fragment_maps = mattReflection(chunks.lights_fragment_maps!);
     const end = chunks.lights_fragment_end!;
     if (!end.includes(MARK)) {
       chunks.lights_fragment_end = `${MARK}:lights_fragment_end

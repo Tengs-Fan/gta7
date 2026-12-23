@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../core/rng';
+import { hashInts } from '../world/layout';
 import { assets } from './assets';
 import { WIND_AMP_MAX, windMaxDisplacement } from './wind';
 
@@ -496,6 +497,89 @@ function palmBoot(): THREE.BufferGeometry {
 
 /** Where the fronds spring from (local), for their wind: they bend more the further out they reach. */
 export const PALM_CROWN: Point = [PALM_BEND, 8.67, 0];
+
+/** Manifest ids of the palm's scanned frond (green above, dead below) and bark. */
+export const PALM_FROND_ID = 'tex.palm_frond.albedo';
+export const PALM_BARK_ID = 'tex.palm_bark';
+
+/**
+ * The crown drawn with the scanned frond: folded strips along drooping ribs, thirty green in four whorls from the young upright
+ * ones at the middle to the old that hang, then a skirt of dead ones down the trunk.
+ */
+export function palmCrownGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], colors: number[] = [], index: number[] = [];
+  const h = (k: number, salt: number) => hashInts(k, salt) / 4294967296;
+  const SEG = 6;
+  const frond = (k: number, yaw: number, elev: number, droop: number, length: number, dry: boolean, y0: number): void => {
+    const ax = Math.sin(yaw), az = Math.cos(yaw);
+    const first = positions.length / 3;
+    const twist = (h(k, 5) - 0.5) * 0.9;
+    let out = 0.1, y = y0;
+    for (let i = 0; i <= SEG; i++) {
+      const t = i / SEG;
+      const a = elev - droop * t ** 1.35;
+      if (i > 0) { out += Math.cos(a) * (length / SEG); y += Math.sin(a) * (length / SEG); }
+      // The blades hang from the rib, the more the older the frond, and the whole of it rolls a little towards its tip.
+      const fold = (dry ? 1.1 : 0.42 + 0.3 * droop) + 0.15 * t;
+      const roll = twist * t;
+      for (const s of [-1, 0, 1]) {
+        const half = s * length * 0.245;
+        const ca = Math.cos(s * roll - fold), sa = Math.sin(s * roll - fold);
+        const side = half * ca, drop = Math.abs(half) * sa;
+        // "Up" from the rib leans with it.
+        const px = ax * (out - Math.sin(a) * drop) + az * side, pz = az * (out - Math.sin(a) * drop) - ax * side, py = y + Math.cos(a) * drop;
+        positions.push(px, py, pz);
+        const n = new THREE.Vector3(px * 0.35 + az * s * 0.35, 0.75 + (py - 8.3) * 0.3, pz * 0.35 - ax * s * 0.35).normalize();
+        normals.push(n.x, n.y, n.z);
+        uvs.push(0.005 + 0.99 * t, (dry ? 0.25 : 0.75) + s * 0.245);
+        // Shaded towards the heart of the crown.
+        const shade = (dry ? 0.8 : 0.62 + 0.38 * Math.min(1, out / 1.7)) * (0.9 + 0.2 * h(k, 9));
+        colors.push(shade, shade, shade);
+      }
+      if (i === SEG) break;
+      const v = first + i * 3;
+      for (const j of [0, 1]) index.push(v + j, v + j + 3, v + j + 1, v + j + 1, v + j + 3, v + j + 4);
+    }
+  };
+  // [count, elevation (rad), droop, length]
+  const whorls: ReadonlyArray<readonly [number, number, number, number]> = [[5, 1.25, 1.0, 2.2], [8, 0.85, 1.35, 3.0], [9, 0.4, 1.4, 3.3], [8, -0.1, 1.15, 3.1]];
+  let k = 0;
+  for (const [n, elev, droop, length] of whorls) {
+    const turn = h(k, 1) * 6.283;
+    for (let i = 0; i < n; i++, k++) frond(k, turn + ((i + (h(k, 2) - 0.5) * 0.5) / n) * Math.PI * 2, elev + (h(k, 3) - 0.5) * 0.25, droop, length * (0.9 + 0.18 * h(k, 4)), false, 8.6);
+  }
+  for (let i = 0; i < 7; i++, k++) frond(k, (i / 7) * Math.PI * 2 + h(k, 2) * 0.6, -0.75 - 0.3 * h(k, 3), 0.75, 1.7 + 0.5 * h(k, 4), true, 8.45);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.setIndex(index);
+  g.translate(PALM_BEND, 0, 0);
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** The trunk for the scanned bark: the drawn one with its rings' flare taken down to scars, its shading to a grey of its own height. */
+export function palmBarkTrunkGeometry(): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(0.135, 0.19, PALM_TOP, 10, 14, true).translate(0, PALM_TOP / 2, 0);
+  const p = g.getAttribute('position'), uv = g.getAttribute('uv');
+  const colors = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    const swell = 1 + 0.42 * Math.exp(-y / 0.35) + 0.05 * Math.sin(y * 2.1);
+    p.setXYZ(i, p.getX(i) * swell + palmCurve(y), y, p.getZ(i) * swell);
+    uv.setXY(i, uv.getX(i), y / 1.3);
+    const c = 0.8 + 0.2 * Math.min(1, y / 1.2);
+    colors.set([c, c, c], i * 3);
+  }
+  g.computeVertexNormals();
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const crown = new THREE.CylinderGeometry(0.21, 0.17, 0.75, 10).translate(palmCurve(8.38), 8.33, 0);
+  crown.setAttribute('color', new THREE.BufferAttribute(new Float32Array(crown.getAttribute('position').count * 3).fill(0.75), 3));
+  return merge([g.toNonIndexed(), crown.toNonIndexed(), palmBoot()]);
+}
 
 /** Curved rachises and tapered paired leaflets have an open feathered silhouette, without alpha cards. */
 export function palmFrondsGeometry(): THREE.BufferGeometry {

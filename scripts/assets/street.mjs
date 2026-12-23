@@ -9,7 +9,9 @@ const acg = (id, size = 1024) => ({
   maps: { albedo: `ambientcg/${id}/${id}_1K-PNG_Color.png`, normal: `ambientcg/${id}/${id}_1K-PNG_NormalGL.png`, rough: `ambientcg/${id}/${id}_1K-PNG_Roughness.png`, ao: `ambientcg/${id}/${id}_1K-PNG_AmbientOcclusion.png` },
 });
 
-export const streetSets = [{ ...acg('Ground054'), ormSize: 512 }, ph('red_brick'), ph('red_brick_03'), ph('yellow_brick'), ph('concrete_wall_008'), ph('plastered_wall'), ph('asphalt_04')];
+const shingles = { set: 'shingles', license: 'bake-shingles', size: 1024, ormSize: 512, maps: { albedo: 'baked/shingles_diff.png', normal: 'baked/shingles_nor_gl.png', orm: 'baked/shingles_arm.png' } };
+
+export const streetSets = [{ ...acg('Ground054'), ormSize: 512 }, ph('red_brick'), ph('red_brick_03'), acg('Bricks105'), { ...acg('WoodSiding009'), ormSize: 512 }, ph('concrete_wall_008'), ph('plastered_wall'), ph('asphalt_04'), shingles];
 
 /** Single maps: window joinery (albedo with a joinery mask in alpha; normal xy with occlusion in blue), rooms and shops seen through glass. */
 export const bakedMaps = [
@@ -21,6 +23,9 @@ export const bakedMaps = [
   { set: 'window_atlas', map: 'normal', src: 'baked/windows_normal.png', quality: 90, license: 'bake-windows' },
   { set: 'room_atlas', map: 'albedo', src: 'baked/rooms.png', quality: 82, license: 'bake-rooms' },
   { set: 'leaf_atlas', map: 'albedo', src: 'baked/leaves.png', quality: 86, license: 'bake-leaves' },
+  { set: 'palm_frond', map: 'albedo', src: 'baked/palm_frond.png', quality: 84, license: 'bake-palmfrond' },
+  { set: 'palm_bark', map: 'albedo', src: 'polyhaven/palm_bark/diff_1k.jpg', size: 512, quality: 84, license: 'ph-palm_bark' },
+  { set: 'palm_bark', map: 'normal', src: 'polyhaven/palm_bark/nor_gl_1k.jpg', size: 512, quality: 86, license: 'ph-palm_bark' },
   { set: 'shop_atlas', map: 'albedo', src: 'baked/shop_rooms.png', quality: 82, license: 'bake-rooms' },
 ];
 

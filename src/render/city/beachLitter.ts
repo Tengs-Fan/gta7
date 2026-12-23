@@ -38,7 +38,7 @@ function weedGeometry(): THREE.BufferGeometry {
     const curl = (u(6) - 0.5) * 1.5;
     const first = pos.length / 3;
     for (let k = 0; k <= 5; k++) {
-      const y = 0.01 + (0.03 * u(7) + 0.008) * Math.sin((k / 5) * Math.PI) * (0.6 + 0.8 * u(20 + k));
+      const y = 0.008 + (0.022 * u(7) + 0.006) * Math.sin((k / 5) * Math.PI) * (0.6 + 0.8 * u(20 + k));
       const t = w * (1 - 0.55 * Math.abs(k / 2.5 - 1) ** 2);
       const tilt = (u(30 + k) - 0.5) * 0.03;
       pos.push(x - Math.sin(a) * t, y + tilt, z + Math.cos(a) * t, x + Math.sin(a) * t, y - tilt, z - Math.cos(a) * t);
@@ -142,9 +142,9 @@ export class BeachLitter {
       this.group.add(mesh);
     };
     // The weed gathers in heaps a few metres long, with thin stretches between.
-    add('litter-weed', weedGeometry(), 5, (_i, z) => 0.12 + 0.75 * Math.max(0, Math.sin(z * 0.43) * Math.sin(z * 0.17 + 0.8)), (i, z) => {
+    add('litter-weed', weedGeometry(), 11, (_i, z) => 0.1 + 0.7 * Math.max(0, Math.sin(z * 0.43) * Math.sin(z * 0.17 + 0.8)), (i, z) => {
       const off = (unit(i, 2) + unit(i, 3) + unit(i, 4) - 1.5) * 1.1;
-      return { inland: wrackLine(z) + off, scale: 0.5 + 0.8 * unit(i, 5), sink: 0, tint: [0.8 + 0.6 * unit(i, 6), 0.85 + 0.4 * unit(i, 6), 0.9] };
+      return { inland: wrackLine(z) + off, scale: 0.22 + 0.42 * unit(i, 5) ** 1.5, sink: 0, tint: [0.8 + 0.6 * unit(i, 6), 0.85 + 0.4 * unit(i, 6), 0.9] };
     });
     add('litter-shells', shellGeometry(), 7, () => 0.75, (i, z) => {
       const by = unit(i, 2);

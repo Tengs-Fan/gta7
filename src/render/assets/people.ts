@@ -1,54 +1,72 @@
-// Fetches the scanned people (scripts/assets/people) for the crowd. The player's own body comes first; they all
-// arrive behind the title screen, after the motions they move by, and someone whose body is not here yet is drawn as CrowdView's own figure until it is.
+// Fetches the scanned people (scripts/assets/people) for the crowd. The loading screen waits for the player's body and a
+// first dozen others and the motions they move by (fetchFirstPeople); the rest arrive behind the title screen. Someone whose body is not here yet is
+// drawn as CrowdView's own figure until it is.
 import type { AvatarCrowd } from '../avatars';
 import { createGltfLoader, parseGlb } from './gltf';
 import MOVES_URL from '../../assets/people/moves.json?url';
 import type { RawMoves } from '../people/motions';
 
 const URLS = import.meta.glob('../../assets/people/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
-const FIRST = ['male_adult_12'];
-const AT_ONCE = 6;
-
-let moves: RawMoves | null = null;
-let files: Map<string, ArrayBuffer> | null = null;
-
 const nameOf = (path: string) => path.replace(/^.*\/(.*)\.glb$/, '$1');
+/** The player, the police, and enough of a crowd for the opening street. */
+const FIRST = [
+  'male_adult_12', 'security_male_01', 'security_female_01', 'male_adult_01', 'male_adult_03', 'male_adult_07', 'male_adult_11', 'male_adult_14',
+  'female_adult_01', 'female_adult_03', 'female_adult_07', 'female_adult_11', 'female_adult_14',
+];
+const PATHS = Object.keys(URLS).sort((a, b) => rank(a) - rank(b));
+const AT_ONCE = 6;
+/** The loading screen waits this long for the first people at most (ms), as it does for the other assets. */
+const FIRST_TIMEOUT_MS = 12_000;
 
-/** Loads every body into `crowd`; resolves once the first ones are in. Never rejects: a body that fails is not used. */
+function rank(path: string): number {
+  const i = FIRST.indexOf(nameOf(path));
+  return i < 0 ? FIRST.length : i;
+}
+
+let moves: Promise<RawMoves | null> | null = null;
+
+function fetchMoves(): Promise<RawMoves | null> {
+  return (moves ??= fetch(MOVES_URL).then((r) => (r.ok ? (r.json() as Promise<RawMoves>) : null)).catch(() => null));
+}
+
+const fetching = new Map<string, Promise<ArrayBuffer | null>>();
+
+function fetchOne(path: string): Promise<ArrayBuffer | null> {
+  let p = fetching.get(path);
+  if (!p) {
+    p = fetch(URLS[path]!).then((r) => (r.ok ? r.arrayBuffer() : null), () => null);
+    fetching.set(path, p);
+  }
+  return p;
+}
+
+async function each(paths: readonly string[], run: (path: string) => Promise<unknown>): Promise<void> {
+  const left = [...paths];
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+    for (let p = left.shift(); p; p = left.shift()) await run(p);
+  }));
+}
+
+/** Downloads the first people; resolves when they are here or the time is up. Never rejects. */
+export async function fetchFirstPeople(): Promise<void> {
+  await Promise.race([Promise.all([fetchMoves(), each(PATHS.filter((p) => FIRST.includes(nameOf(p))), fetchOne)]), new Promise((r) => setTimeout(r, FIRST_TIMEOUT_MS))]);
+}
+
+/** Puts every body into `crowd`, the first ones first. Never rejects: a body that fails is not used. */
 export async function loadPeople(crowd: AvatarCrowd): Promise<void> {
-  try {
-    if (!moves) {
-      const res = await fetch(MOVES_URL);
-      if (!res.ok) return;
-      moves = (await res.json()) as RawMoves;
-    }
-    crowd.setMotions(moves);
-  } catch (e) {
-    console.warn('motions not loaded', e);
+  const motions = await fetchMoves();
+  if (!motions) {
+    console.warn('motions not loaded');
     return;
   }
+  crowd.setMotions(motions);
   const loader = createGltfLoader();
-  files ??= new Map();
-  const cache = files;
-  const one = async (path: string) => {
+  await each(PATHS, async (path) => {
     try {
-      const name = nameOf(path);
-      let data = cache.get(name);
-      if (!data) {
-        const res = await fetch(URLS[path]!);
-        if (!res.ok) return;
-        data = await res.arrayBuffer();
-        cache.set(name, data);
-      }
-      crowd.add(name, (await parseGlb(loader, data.slice(0))).scene);
+      const data = await fetchOne(path);
+      if (data) crowd.add(nameOf(path), (await parseGlb(loader, data.slice(0))).scene);
     } catch (e) {
       console.warn(`person ${path} not loaded`, e);
     }
-  };
-  const paths = Object.keys(URLS);
-  await Promise.all(paths.filter((p) => FIRST.includes(nameOf(p))).map(one));
-  const rest = paths.filter((p) => !FIRST.includes(nameOf(p)));
-  void Promise.all(Array.from({ length: AT_ONCE }, async () => {
-    for (let p = rest.shift(); p; p = rest.shift()) await one(p);
-  }));
+  });
 }

@@ -1117,6 +1117,51 @@ export function gearPieces(kind: VehicleKind, prof: ServiceProfile, roof: number
   return out;
 }
 
+/**
+ * The gear of an authored working vehicle (carBodies; its stripes, lockers, ladder and doors are in the model), where that
+ * body's faces are (scripts/assets/cars/service.py). Null for a kind that keeps gearPieces'.
+ */
+export function ownGear(kind: VehicleKind): GearPiece[] | null {
+  const s = VEHICLE_SPECS[kind];
+  const L = s.length;
+  const hw = s.width / 2;
+  const out: GearPiece[] = [];
+  const row: GearRole[] = ['flashRedA', 'flashWhite', 'flashRedB', 'flashRedA', 'flashWhite', 'flashRedB'];
+  if (kind === 'swat') {
+    lightBar(out, 1.6, SWAT_BAR.y, SWAT_BAR.z, ['sirenBlue', 'sirenBlue', 'sirenBlue', 'clear', 'sirenRed', 'sirenRed', 'sirenRed']);
+    return out;
+  }
+  if (kind === 'firetruck') {
+    lightBar(out, 1.7, 2.51, 0.68, row);
+    for (const side of [-1, 1]) out.push({ shape: 'lens', size: [0.14, 0.12, 0.1], at: [side * (hw - 0.14), 2.39, -L / 2 + 0.14], role: side > 0 ? 'flashRedA' : 'flashRedB' });
+    return out;
+  }
+  if (kind === 'ambulance') {
+    // Warning lenses across the box's front over the cab, beacons at its upper corners, scene lights and the emblem.
+    row.forEach((role, i) => out.push({ shape: 'lens', size: [0.24, 0.1, 0.045], at: [-0.75 + i * 0.3, 2.24, -0.59], role }));
+    for (const side of [-1, 1]) {
+      const turn: V3 = [0, side * Math.PI / 2, 0];
+      for (const [z, role] of [[-0.8, 'flashRedA'], [-L / 2 + 0.2, 'flashRedB']] as const) out.push({ shape: 'lens', size: [0.2, 0.09, 0.05], at: [side * hw, 2.28, z], turn, role });
+      out.push({ shape: 'lens', size: [0.18, 0.08, 0.04], at: [side * hw, 2.28, -1.62], turn, role: 'clear' });
+      out.push({ shape: 'lens', size: [0.2, 0.09, 0.05], at: [side * (hw - 0.2), 2.29, -L / 2 - 0.008], turn: [0, Math.PI, 0], role: side > 0 ? 'flashRedA' : 'flashRedB' });
+      const [hex, heart] = emblem();
+      for (const [shape, role] of [[hex, 'emblemBlue'], [heart, 'emblemWhite']] as const) out.push({ shape, size: [1, 1, 1], at: [side * (hw + 0.003), 1.72, -1.66], turn: [0, side > 0 ? 0 : Math.PI, 0], role });
+    }
+    return out;
+  }
+  if (kind === 'bus') {
+    out.push({ shape: 'box', size: [1.7, 0.2, 0.004], at: [0, 2.62, 5.715], turn: [-0.054, 0, 0], role: 'sign' });
+    out.push({ shape: 'box', size: [1.2, 0.13, 0.004], at: [-(hw - 0.03), 2.36, 3.45], turn: [0, -Math.PI / 2, 0], role: 'sign' });
+    out.push({ shape: 'box', size: [1.0, 0.11, 0.004], at: [0, 2.42, -5.722], turn: [0, Math.PI, 0], role: 'sign' });
+    for (const side of [-1, 1]) out.push({ shape: 'box', size: [0.09, 0.012, 9.6], at: [side * 0.8, 2.8, 0], role: 'cabinLight' });
+    return out;
+  }
+  return null;
+}
+
+/** Where the authored riot van's light bar stands on its roof. */
+export const SWAT_BAR = { y: 2.47, z: 1.24 } as const;
+
 /** Kinds whose roof gear (light bars) is redrawn on High near even where their body is not (the cruiser's). */
 export function hasGearDetail(kind: VehicleKind): boolean {
   return kind === 'police' || DETAIL_KINDS.has(kind);

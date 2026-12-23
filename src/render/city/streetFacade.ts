@@ -42,8 +42,10 @@ export interface StreetWall {
 
 const RED: StreetWall = { set: 'red_brick', tile: 1.4, tint: [1.2, 1.18, 1.2], luma: 0.163, joint: [0, 0], share: 0.45 };
 const DARK: StreetWall = { set: 'red_brick_03', tile: 1, tint: [1.55, 1.5, 1.45], luma: 0.101, joint: [0, 0], share: 0.3 };
-const BUFF: StreetWall = { set: 'yellow_brick', tile: 2, tint: [1.0, 1.1, 1.26], luma: 0.281, joint: [0, 0], share: 0.25 };
+const BUFF: StreetWall = { set: 'bricks105', tile: 1.75, tint: [0.84, 1.06, 1.45], luma: 0.329, joint: [0, 0], share: 0.25 };
 const LIME: StreetWall = { set: 'concrete_wall_008', tile: 2.7, tint: [2.05, 2.05, 2.5], luma: 0.242, joint: [1.2, 0.555], share: 0.4 };
+/** Lapped boards, about 0.15 m to the weather, in the house's paint. */
+const SIDING: StreetWall = { set: 'woodsiding009', tile: 1.2, tint: [1.42, 1.42, 1.4], luma: 0.534, joint: [0, 0], share: 0.6, grey: true };
 const RENDER: StreetWall = { set: 'plastered_wall', tile: 2, tint: [1.25, 1.24, 1.26], luma: 0.404, joint: [0, 0], share: 0.35 };
 const SPANDREL: StreetWall = { set: 'concrete_wall_008', tile: 2.7, tint: [0.13, 0.145, 0.17], luma: 0.242, joint: [0, 0], share: 1 };
 const METAL: StreetWall = { set: 'box_profile_metal_sheet', tile: 3, tint: [6.6, 7.0, 7.2], luma: 0.045, joint: [0, 0], share: 0.5, grey: true };
@@ -53,7 +55,7 @@ export const STREET_WALLS: Record<FacadeStyle, readonly StreetWall[]> = {
   stucco: [RENDER, { ...BUFF, share: 0.3 }, { ...LIME, share: 0.35 }],
   office: [{ ...LIME, share: 0.6 }, { ...BUFF, share: 0.4 }],
   hotel: [{ ...RENDER, share: 1 }],
-  house: [{ ...RENDER, share: 0.5 }, { ...RED, share: 0.25 }, { ...BUFF, share: 0.25 }],
+  house: [SIDING, { ...RENDER, share: 0.2 }, { ...RED, share: 0.12 }, { ...BUFF, share: 0.08 }],
   warehouse: [METAL, { ...DARK, share: 0.5 }],
   glassBlue: [SPANDREL],
   glassTeal: [SPANDREL],
@@ -71,7 +73,7 @@ const CLEAR = [0.12, 0.125, 0.13] as const;
 const LOOK: Record<FacadeStyle, StyleLook> = {
   brick: { designs: [LINTEL, HOOD, ARCH], f0: CLEAR, rooms: [0, 5], roomDepth: 4 },
   stucco: { designs: [CASEMENT, PAIR], f0: CLEAR, rooms: [0, 5], roomDepth: 4 },
-  office: { designs: [RIBBON, PUNCHED], f0: [0.12, 0.13, 0.135], rooms: [5, 2], roomDepth: 6 },
+  office: { designs: [RIBBON, PUNCHED], f0: [0.115, 0.117, 0.113], rooms: [5, 2], roomDepth: 6 },
   hotel: { designs: [HOTEL], f0: CLEAR, rooms: [0, 5], roomDepth: 4 },
   house: { designs: [HOUSE], f0: CLEAR, rooms: [0, 5], roomDepth: 4 },
   warehouse: { designs: [FACTORY], f0: CLEAR, rooms: [5, 2], roomDepth: 6 },
@@ -83,6 +85,17 @@ const LOOK: Record<FacadeStyle, StyleLook> = {
 export function streetKitReady(): boolean {
   const sets = new Set(Object.values(STREET_WALLS).flatMap((w) => w.map((x) => x.set)));
   return ['tex.window_atlas.albedo', 'tex.window_atlas.normal', 'tex.room_atlas.albedo', 'tex.shop_atlas.albedo', ...[...sets].flatMap((s) => [`tex.${s}.albedo`, `tex.${s}.normal`, `tex.${s}.orm`])].every((id) => !!assets.texture(id));
+}
+
+/** House paints, for boards: whites and creams by far the most, then greys, blues, greens and the odd strong one (linear). */
+const SIDING_PAINTS: ReadonlyArray<readonly [number, number, number]> = [
+  [0.92, 0.91, 0.88], [0.92, 0.91, 0.88], [0.86, 0.79, 0.64], [0.68, 0.69, 0.69], [0.45, 0.55, 0.62], [0.24, 0.3, 0.36], [0.47, 0.52, 0.4], [0.62, 0.5, 0.36], [0.82, 0.66, 0.36], [0.17, 0.22, 0.18], [0.34, 0.09, 0.07],
+];
+
+/** A boarded house's paint, or null for a house of another wall. */
+export function sidingPaint(b: Building): readonly [number, number, number] | null {
+  if (b.style !== 'house' || STREET_WALLS.house[streetWallOf(b)] !== SIDING) return null;
+  return SIDING_PAINTS[hashInts(b.id, 0x9a17) % SIDING_PAINTS.length]!;
 }
 
 /** Which of its style's walls a building has. */
@@ -289,7 +302,8 @@ ${GLASS_VARS}
     o1.x = mix(uCellM.x + 1.0, uCellM.x - uDeco.y, rP);
   }
   float louvre = uDeco.x > 3.5 && roofY > 30.0 ? topRow : 0.0;
-  float presK = pres * keep * (1.0 - louvre);
+  // Walls past BLANK_V (houses.ts: gables, dormers' cheeks) have no windows.
+  float presK = pres * keep * (1.0 - louvre) * step(vFUv.y, 500.0);
   float win = fBox(wpm.x, o0.x, o1.x, px.x * 0.5) * fBox(wpm.y, o0.y, o1.y, px.y * 0.5) * presK;
   vec2 size = m1 - m0;
   fPane = clamp((wpm - m0) / max(size, vec2(1e-3)), 0.0, 1.0);
@@ -313,7 +327,8 @@ ${GLASS_VARS}
   float side = ribbon ? 0.0 : (fBox(wpm.x, m0.x - 0.2, m0.x + 0.02, 0.08) + fBox(wpm.x, m1.x - 0.02, m1.x + 0.2, 0.08)) * step(0.0, under) * presK;
   grime += side * exp(-max(under, 0.0) * 1.1) * 0.4;
   float drop = max(roofY - 0.3 - vFWorld.y, 0.0);
-  grime += exp(-drop * 0.75) * 0.75;
+  // Under a house's eaves the wall stays dry.
+  if (uWinShape.w < 1.5) grime += exp(-drop * 0.75) * 0.75;
   grime += 0.18 * smoothstep(0.25, 0.8, run);
   wall *= mix(vec3(1.0), vec3(0.42, 0.39, 0.36), clamp(grime * (0.25 + run), 0.0, 0.8));
   float wallRough = 0.85;
@@ -506,7 +521,7 @@ ${GLASS_VARS}
   // Far off, a cell of a few pixels goes to its mean.
   if (big > 0.0) {
     vec2 ar = (ribbon ? vec2(1.0, size.y) : size) / (ribbon ? vec2(1.0, uCellM.y) : uCellM);
-    float share = ar.x * ar.y * keep * (uWinShape.w > 1.5 ? 0.667 : (uWinShape.w > 0.5 ? 0.5 : 1.0));
+    float share = step(vFUv.y, 500.0) * ar.x * ar.y * keep * (uWinShape.w > 1.5 ? 0.667 : (uWinShape.w > 0.5 ? 0.5 : 1.0));
     fAlb = mix(fAlb, mix(wall, vec3(0.09, 0.09, 0.088), share), big);
     gGlass = mix(gGlass, share, big);
     fRough = mix(fRough, mix(wallRough, 0.2, share), big);

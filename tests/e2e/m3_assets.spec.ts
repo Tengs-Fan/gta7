@@ -22,10 +22,13 @@ test.describe('m3 asset library', () => {
   test('every asset loads with HTTP 200 from a relative URL', async ({ page }) => {
     const bad: string[] = [];
     let requests = 0;
+    let people = 0;
     page.on('response', (r) => {
       const path = new URL(r.url()).pathname;
       if (!/\.(glb|webp|hdr)$/.test(path)) return;
-      requests++;
+      // (The people are the crowd's own, loaded by assets/people.ts: they go on arriving behind the title screen.)
+      if (/\/((fe)?male_adult|business|security|police|medical|fire|sport)[a-z_]*\d*-[^/]*\.glb$/.test(path)) people++;
+      else requests++;
       if (r.status() !== 200 || !path.startsWith('/assets/')) bad.push(`${r.status()} ${path}`);
     });
     page.on('requestfailed', (r) => bad.push(`failed ${r.url()}`));
@@ -37,6 +40,7 @@ test.describe('m3 asset library', () => {
     expect(report.failed).toEqual([]);
     expect(report.loaded).toBe(report.manifest);
     expect(requests).toBe(report.manifest);
+    expect(people).toBeGreaterThanOrEqual(13);
     expect(bad).toEqual([]);
     await newGame(page);
     await play(page);
@@ -45,7 +49,7 @@ test.describe('m3 asset library', () => {
 
   test('a failed prop model, car model and texture fall back alone, with one warning each', async ({ page }) => {
     let texture = '';
-    await page.route(/\/assets\/(q_hydrant|q_police)-[^/]*\.glb$/, (r) => r.abort());
+    await page.route(/\/assets\/(q_hydrant|car_police)-[^/]*\.glb$/, (r) => r.abort());
     await page.route(/\/assets\/[^/]*\.webp$/, (r) => {
       if (texture) return r.continue();
       texture = new URL(r.request().url()).pathname;
@@ -58,9 +62,9 @@ test.describe('m3 asset library', () => {
     const errors = await boot(page);
     const report = await page.evaluate(() => (window as Api).__gta7.ext.assets.report());
     const failed = [...report.failed].sort();
-    console.log(`[m3-assets] aborted q_hydrant, q_police and ${texture}: failed ${failed.join(', ')}; loaded ${report.loaded} of ${report.manifest}`);
+    console.log(`[m3-assets] aborted q_hydrant, car_police and ${texture}: failed ${failed.join(', ')}; loaded ${report.loaded} of ${report.manifest}`);
     expect(failed).toHaveLength(3);
-    expect(failed).toEqual(expect.arrayContaining(['prop.q.hydrant', 'veh.q.police']));
+    expect(failed).toEqual(expect.arrayContaining(['prop.q.hydrant', 'veh.car.police']));
     expect(failed.filter((id) => id.startsWith('tex.'))).toHaveLength(1);
     expect(report.loaded).toBe(report.manifest - 3);
     for (const id of failed) expect(warnings.filter((w) => w.includes(`GTA7 assets: ${id} failed`)), id).toHaveLength(1);
@@ -72,8 +76,8 @@ test.describe('m3 asset library', () => {
       return {
         frames: g.state().frames,
         mode: g.state().mode,
-        police: list.find((e) => e.id === 'veh.q.police')?.loaded,
-        taxi: list.find((e) => e.id === 'veh.q.taxi')?.loaded,
+        police: list.find((e) => e.id === 'veh.car.police')?.loaded,
+        taxi: list.find((e) => e.id === 'veh.car.sedan')?.loaded,
         pixels: g.samplePixels(),
       };
     });

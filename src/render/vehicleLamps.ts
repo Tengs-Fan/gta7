@@ -9,6 +9,7 @@
 // are flat.
 
 import * as THREE from 'three';
+import { mirrorStreet } from './streetMirror';
 import { LAMP_IDS } from './vehicleGeometry';
 
 /** What a car's fittings material shows of it: four numbers per lamp id (see setLamp), and its plate's glyphs. */
@@ -69,9 +70,10 @@ function plateFont(): THREE.Texture {
 
 /**
  * The plate's character band in the fittings atlas (u0, v0, width, height): where the atlas's own "SA 86" stands, which
- * the shader paints over with the car's own characters (the software tier's stand-ins keep the atlas's).
+ * the shader paints over with the car's own characters (the software tier's stand-ins keep the atlas's). It fills the
+ * enamel between the state's name and its motto, as on real plates: smaller, the characters read as dashes a few metres off.
  */
-const PLATE_BAND = [0.045, 0.668, 0.41, 0.122] as const;
+const PLATE_BAND = [0.045, 0.63, 0.41, 0.202] as const;
 /** Plate enamel and ink (linear). */
 const PLATE_BG = [0.879, 0.823, 0.651] as const;
 const PLATE_INK = [0.009, 0.027, 0.042] as const;
@@ -85,6 +87,7 @@ const v3 = (c: readonly number[]): string => `vec3( ${c.map((x) => x.toFixed(4))
 export const LENS_AMBER = [1, 0.34, 0.02] as const;
 
 function patch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
+  mirrorStreet(shader, this);
   const u = uniformsOf(this);
   shader.uniforms.lampState = u.lampState;
   shader.uniforms.plateGlyph = u.plateGlyph;
@@ -115,11 +118,12 @@ uniform sampler2D plateFont;`,
       int slot = int( clamp( floor( pc.x * 7.0 ), 0.0, 6.0 ) );
       float g = plateGlyph[ slot ];
       if ( g >= 0.0 ) {
-        vec2 local = vec2( fract( pc.x * 7.0 ) * 1.1 - 0.05, pc.y * 1.05 - 0.02 );
+        // (Cut close round the glyph, which stands in the middle of its cell.)
+        vec2 local = vec2( 0.2, 0.12 ) + vec2( fract( pc.x * 7.0 ), pc.y ) * vec2( 0.6, 0.68 );
         vec2 cell = vec2( mod( g, 6.0 ), floor( g / 6.0 ) );
         vec2 guv = vec2( ( cell.x + clamp( local.x, 0.0, 1.0 ) ) / 6.0, 1.0 - ( cell.y + 1.0 - clamp( local.y, 0.0, 1.0 ) ) / 6.0 );
-        vec2 gx = dFdx( pc * vec2( 7.0, 1.0 ) ) / 6.0;
-        vec2 gy = dFdy( pc * vec2( 7.0, 1.0 ) ) / 6.0;
+        vec2 gx = dFdx( pc * vec2( 4.2, 0.68 ) ) / 6.0;
+        vec2 gy = dFdy( pc * vec2( 4.2, 0.68 ) ) / 6.0;
         float ink = textureGrad( plateFont, guv, gx, gy ).r;
         sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, ${v3(PLATE_INK)}, ink );
       }
@@ -163,42 +167,49 @@ if ( vLamp.x > 0.5 ) {
   float rough = 0.1;
   float metal = 0.0;
   if ( id <= 2 ) {
-    // Head: the main lamp, and the amber indicator at the outer end.
-    if ( u > 0.76 ) {
-      base = vec3( 0.42, 0.24, 0.08 );
-      glow = ${v3(LENS_AMBER)} * st.z;
-      if ( lampDetail > 0.5 ) base *= 0.75 + 0.25 * step( 0.5, fract( v * 5.0 ) );
-    } else {
-      base = vec3( 0.5, 0.53, 0.56 );
-      metal = 0.65;
-      rough = 0.14;
-      float light = 1.0;
-      if ( lampDetail > 0.5 ) {
-        // Two reflector bowls, each a projector at its middle: rings down to a dark lens, a bright rim round it.
-        float c = u < 0.38 ? 0.19 : 0.57;
-        float r = length( vec2( ( u - c ) * aspect, v - 0.5 ) ) / 0.46;
-        float ring = 0.78 + 0.22 * cos( r * 22.0 );
-        base *= mix( ring, 0.55, smoothstep( 0.85, 1.05, r ) );
-        float lens = 1.0 - smoothstep( 0.26, 0.3, r );
-        base = mix( base, vec3( 0.05, 0.06, 0.08 ), lens );
-        light = mix( 0.45 + 0.55 * ( 1.0 - smoothstep( 0.0, 1.0, r ) ), 1.6, lens );
-      }
-      glow = vec3( 1.0, 0.95, 0.82 ) * st.x * light;
-    }
+    // Head: a dark housing under clear glass, two projectors in it, a light guide along its lower edge and up its inner
+    // end (the running lamp), a chrome blade between them and an amber reflector at the outer end.
+    float x = u * aspect;
+    float guide = smoothstep( 0.07, 0.10, v ) * ( 1.0 - smoothstep( 0.19, 0.22, v ) ) * smoothstep( 0.03, 0.05, u ) * ( 1.0 - smoothstep( 0.90, 0.93, u ) );
+    base = mix( vec3( 0.035, 0.037, 0.040 ), vec3( 0.16, 0.17, 0.18 ), smoothstep( 0.2, 1.0, v ) * 0.6 );
+    if ( lampDetail > 0.5 ) base *= 0.75 + 0.5 * step( 0.5, fract( u * 23.0 ) ) * step( v, 0.42 );
+    float hot = 0.0;
+    float r1 = length( vec2( x - 0.36 * aspect, v - 0.60 ) ) / 0.27;
+    float r2 = length( vec2( x - 0.62 * aspect, v - 0.60 ) ) / 0.27;
+    float r = min( r1, r2 );
+    vec2 c = r1 < r2 ? vec2( x - 0.36 * aspect, v - 0.60 ) : vec2( x - 0.62 * aspect, v - 0.60 );
+    // The bezel, the shadowed cone inside it and the projector's lens with the sky's crescent in it.
+    base = mix( base, vec3( 0.42, 0.44, 0.46 ) * ( 0.65 + 0.9 * c.y ), 1.0 - smoothstep( 1.18, 1.26, r ) );
+    base = mix( base, vec3( 0.03 ), 1.0 - smoothstep( 0.98, 1.05, r ) );
+    float lens = 1.0 - smoothstep( 0.78, 0.84, r );
+    base = mix( base, vec3( 0.07, 0.085, 0.11 ) + vec3( 0.55, 0.6, 0.66 ) * smoothstep( 0.35, 0.75, r ) * smoothstep( 0.02, 0.2, c.y ), lens );
+    hot = lens;
+    base = mix( base, vec3( 0.55, 0.57, 0.60 ), guide );
+    float amber = smoothstep( 0.90, 0.92, u ) * smoothstep( 0.2, 0.3, v );
+    base = mix( base, vec3( 0.42, 0.16, 0.02 ), amber );
+    glow = vec3( 1.0, 0.96, 0.88 ) * st.x * ( 1.5 * hot + 0.55 * guide + 0.03 );
+    // Signalling, the running lamp turns amber.
+    glow = mix( glow, ${v3(LENS_AMBER)} * st.z, min( 1.0, st.z ) * max( guide, amber ) );
+    rough = 0.05;
   } else if ( id <= 4 ) {
-    // Tail: red outboard, amber, then the white reverse segment inboard, behind ribbed glass.
-    float ribs = lampDetail > 0.5 ? 0.72 + 0.28 * smoothstep( 0.2, 0.5, abs( fract( v * 7.0 ) - 0.5 ) * 2.0 ) : 1.0;
-    if ( u > 0.5 ) {
-      base = vec3( 0.32, 0.012, 0.01 ) * ribs;
-      glow = vec3( 1.0, 0.0, 0.0 ) * st.x * ribs;
-    } else if ( u > 0.27 ) {
-      base = vec3( 0.42, 0.15, 0.01 ) * ribs;
-      glow = ${v3(LENS_AMBER)} * st.z * ribs;
-    } else {
-      base = vec3( 0.55 ) * ribs;
-      metal = 0.4;
-      glow = vec3( 1.0 ) * st.y * ribs;
-    }
+    // Tail: deep red glass over ribs with a brighter light guide round it; below, the clear reverse lamp inboard and the
+    // amber indicator.
+    float low = 1.0 - smoothstep( 0.30, 0.33, v );
+    float inner = 1.0 - smoothstep( 0.42, 0.44, u );
+    float amberSeg = low * ( 1.0 - inner ) * ( 1.0 - smoothstep( 0.68, 0.70, u ) );
+    float white = low * inner;
+    float red = 1.0 - max( white, amberSeg );
+    float ring = smoothstep( 0.80, 0.83, v ) * ( 1.0 - smoothstep( 0.91, 0.94, v ) ) + smoothstep( 0.38, 0.41, v ) * ( 1.0 - smoothstep( 0.48, 0.51, v ) );
+    ring = clamp( ring, 0.0, 1.0 ) * smoothstep( 0.04, 0.07, u ) * ( 1.0 - smoothstep( 0.93, 0.96, u ) ) * red;
+    float ribs = 1.0;
+    if ( lampDetail > 0.5 ) ribs = 0.7 + 0.3 * smoothstep( 0.1, 0.5, abs( fract( u * aspect * 7.0 ) - 0.5 ) * 2.0 );
+    base = mix( vec3( 0.13, 0.004, 0.005 ) * ribs, vec3( 0.42, 0.012, 0.012 ), ring );
+    glow = vec3( 1.0, 0.0, 0.0 ) * st.x * ( 0.5 * ribs + 1.1 * ring );
+    base = mix( base, vec3( 0.42, 0.43, 0.44 ) * ribs, white );
+    glow = mix( glow, vec3( 1.0 ) * st.y, white );
+    base = mix( base, vec3( 0.36, 0.13, 0.015 ) * ribs, amberSeg );
+    glow = mix( glow, ${v3(LENS_AMBER)} * st.z, amberSeg );
+    rough = 0.05;
   } else if ( id == 5 ) {
     base = vec3( 0.58 );
     metal = 0.45;
@@ -210,7 +221,7 @@ if ( vLamp.x > 0.5 ) {
   }
   // A dark rim round each lens's edge, where the glass meets the housing.
   float edge = smoothstep( 0.0, 0.04, min( min( vLamp.y, 1.0 - vLamp.y ), min( vLamp.z, 1.0 - vLamp.z ) * aspect ) );
-  base *= 0.45 + 0.55 * edge;
+  base *= 0.3 + 0.7 * edge;
   // Smashed: dark broken glass, never lit.
   if ( st.w > 0.5 ) {
     base = vec3( 0.04 );

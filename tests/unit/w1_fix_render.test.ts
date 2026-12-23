@@ -351,7 +351,8 @@ describe('fading cars stay in the part batches', () => {
     // Revised (mission 3 cars): plus the far glass's, whose Fresnel patch is a program family of its own, and the
     // under-car shade's (an unlit pad sized per instance); each is one fixed key, compiled by the warm-up.
     // Revised (round 10): plus the fittings' (their plate characters and lenses, vehicleLamps), one fixed key too.
-    expect(keys.size).toBeLessThanOrEqual(5);
+    // Revised (the cars' own models): plus the far paint's and the livery panels', which mirror the street (streetMirror).
+    expect(keys.size).toBeLessThanOrEqual(7);
     batches.dispose();
   });
 });

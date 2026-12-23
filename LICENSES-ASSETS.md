@@ -10,13 +10,6 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 
 | ID | Asset | Author | Source | License | Credit | Used by |
 | --- | --- | --- | --- | --- | --- | --- |
-| pp-BwwnUrWGmV | Police Car (Poly Pizza BwwnUrWGmV) | Quaternius | https://poly.pizza/m/BwwnUrWGmV | CC0 |  | veh.q.police |
-| pp-x43lOScTpN | Taxi (Poly Pizza x43lOScTpN) | Quaternius | https://poly.pizza/m/x43lOScTpN | CC0 |  | veh.q.taxi |
-| pp-1mkmFkAz5v | Sports Car 2 (Poly Pizza 1mkmFkAz5v) | Quaternius | https://poly.pizza/m/1mkmFkAz5v | CC0 |  | veh.q.sports2 |
-| pp-xsMtZhBkxL | SUV (Poly Pizza xsMtZhBkxL) | Quaternius | https://poly.pizza/m/xsMtZhBkxL | CC0 |  | veh.q.suv |
-| pp-qn4grQgHm8 | Pickup Truck (Poly Pizza qn4grQgHm8) | Quaternius | https://poly.pizza/m/qn4grQgHm8 | CC0 |  | veh.q.pickup |
-| pp-cXw6oiFtZ8 | Truck (Poly Pizza cXw6oiFtZ8) | Quaternius | https://poly.pizza/m/cXw6oiFtZ8 | CC0 |  | veh.q.truck |
-| pp-Gzj704DXdr | Sports Car (Poly Pizza Gzj704DXdr) | Quaternius | https://poly.pizza/m/Gzj704DXdr | CC0 |  | veh.q.sports |
 | pp-DKkMQbEklp | Fire Hydrant (Poly Pizza DKkMQbEklp) | Quaternius | https://poly.pizza/m/DKkMQbEklp | CC0 |  | prop.q.hydrant |
 | pp-nFwrlcLvM5 | Street Light (Poly Pizza nFwrlcLvM5) | Quaternius | https://poly.pizza/m/nFwrlcLvM5 | CC0 |  | prop.q.streetlight |
 | pp-A6cKJYFsIb | Palm Tree (Poly Pizza A6cKJYFsIb) | Quaternius | https://poly.pizza/m/A6cKJYFsIb | CC0 |  | prop.q.palm |
@@ -47,7 +40,6 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | acg-LeafSet024 | LeafSet024 (ambientCG leaf atlas, 1K) | ambientCG | https://ambientcg.com/a/LeafSet024 | CC0 |  |  |
 | ph-red_brick | red_brick (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/red_brick | CC0 |  | tex.red_brick.albedo, tex.red_brick.normal, tex.red_brick.orm |
 | ph-red_brick_03 | red_brick_03 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/red_brick_03 | CC0 |  | tex.red_brick_03.albedo, tex.red_brick_03.normal, tex.red_brick_03.orm |
-| ph-yellow_brick | yellow_brick (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/yellow_brick | CC0 |  | tex.yellow_brick.albedo, tex.yellow_brick.normal, tex.yellow_brick.orm |
 | ph-concrete_wall_008 | concrete_wall_008 (Poly Haven texture, 1K) | Dario Barresi, Charlotte Baglioni | https://polyhaven.com/a/concrete_wall_008 | CC0 |  | tex.concrete_wall_008.albedo, tex.concrete_wall_008.normal, tex.concrete_wall_008.orm |
 | ph-plastered_wall | plastered_wall (Poly Haven texture, 1K) | Amal Kumar | https://polyhaven.com/a/plastered_wall | CC0 |  | tex.plastered_wall.albedo, tex.plastered_wall.normal, tex.plastered_wall.orm |
 | ph-asphalt_04 | asphalt_04 (Poly Haven texture, 1K) | Jenelle van Heerden, Sergej Majboroda | https://polyhaven.com/a/asphalt_04 | CC0 |  | tex.asphalt_04.albedo, tex.asphalt_04.normal, tex.asphalt_04.orm |
@@ -95,6 +87,15 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | bake-rooms | Rooms and shops rendered with scripts/assets/bake/rooms.py from the Poly Haven furniture and floors listed here | this project, from Poly Haven models | https://polyhaven.com/models | CC0 |  | tex.room_atlas.albedo, tex.shop_atlas.albedo |
 | bake-leaves | Leaf sprays laid out with scripts/assets/bake/leafatlas.py from the leaves of LeafSet024 | this project, from an ambientCG scan | https://ambientcg.com/a/LeafSet024 | CC0 |  | tex.leaf_atlas.albedo |
 | bake-hydrant | fire_hydrant (Poly Haven model, 1K), reduced with scripts/assets/bake/hydrant.py | this project, from a Poly Haven model | https://polyhaven.com/a/fire_hydrant | CC0 |  | street.hydrant, street.hydrant_far |
+| own-cars | The cars, modelled by scripts/assets/cars (bodies.py) in Blender's Python | this project | scripts/assets/cars/bodies.py | CC0 |  | veh.car.ambulance, veh.car.bus, veh.car.compact, veh.car.firetruck, veh.car.muscle, veh.car.pickup, veh.car.police, veh.car.sedan, veh.car.sports, veh.car.swat, veh.car.tractor, veh.car.van |
+| acg-Bricks105 | Bricks105 (ambientCG, 1K) | ambientCG | https://ambientcg.com/a/Bricks105 | CC0 |  | tex.bricks105.albedo, tex.bricks105.normal, tex.bricks105.orm |
+| acg-WoodSiding009 | WoodSiding009 (ambientCG, 1K) | ambientCG | https://ambientcg.com/a/WoodSiding009 | CC0 |  | tex.woodsiding009.albedo, tex.woodsiding009.normal, tex.woodsiding009.orm |
+| ph-roof_slates_03 | roof_slates_03 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/roof_slates_03 | CC0 |  |  |
+| ph-modular_fire_escape | modular_fire_escape (Poly Haven model, 1K) | Juniix | https://polyhaven.com/a/modular_fire_escape | CC0 |  |  |
+| bake-shingles | Roof shingles cut from roof_slates_03 with scripts/assets/bake/shingles.py | this project, from a Poly Haven scan | https://polyhaven.com/a/roof_slates_03 | CC0 |  | tex.shingles.albedo, tex.shingles.normal, tex.shingles.orm |
+| acg-Foliage001 | Foliage001 (ambientCG, 1K) | ambientCG | https://ambientcg.com/a/Foliage001 | CC0 |  |  |
+| ph-palm_bark | palm_bark (Poly Haven texture, 1K) | Charlotte Baglioni | https://polyhaven.com/a/palm_bark | CC0 |  | tex.palm_bark.albedo, tex.palm_bark.normal |
+| bake-palmfrond | Palm frond laid out with scripts/assets/bake/palmfrond.py from the blades of Foliage001 | this project, from an ambientCG scan | https://ambientcg.com/a/Foliage001 | CC0 |  | tex.palm_frond.albedo |
 
 ## People
 

@@ -7,6 +7,8 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PAINT, paintPatch, PAINT_PROGRAM } from './streetMirror';
+import { keepsPatches } from './vehicleLamps';
 
 // ---------------------------------------------------------------------------
 // Palette
@@ -519,8 +521,6 @@ export function triangles(g: THREE.BufferGeometry): number {
 // ---------------------------------------------------------------------------
 // Paint
 
-/** The cars' body paint (vehicleView.ts PAINT), so bikes and boats draw with a program the cars compiled. */
-const PAINT = { roughness: 0.38, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.2, vertexColors: true } as const;
 const paints = new Map<number, THREE.MeshPhysicalMaterial>();
 
 /** Paint of a colour, shared by every bike and boat in it (the geometry's vertex tone shades it per part). */
@@ -529,6 +529,10 @@ export function paintMaterial(color: number): THREE.MeshPhysicalMaterial {
   if (!m) {
     m = new THREE.MeshPhysicalMaterial({ color, ...PAINT });
     m.name = 'twowheel-boat-paint';
+    // (The cars' own program, so bikes and boats draw with one they compiled.)
+    m.onBeforeCompile = paintPatch;
+    m.customProgramCacheKey = () => PAINT_PROGRAM;
+    keepsPatches(m);
     paints.set(color, m);
   }
   return m;
