@@ -15,7 +15,7 @@ export interface SceneView {
 }
 
 /** Vertical fields of view (degrees): longer lenses than the game's own, as faces want. */
-const FOV = { wide: 40, over: 30, close: 24, hand: 34 } as const;
+const FOV = { wide: 40, over: 30, close: 24, hand: 34, guest: 34 } as const;
 /** How far (m) the camera creeps in over a second, and at most. */
 const CREEP = 0.035;
 const CREEP_MAX = 0.2;
@@ -51,7 +51,14 @@ export function sceneView(world: StaticWorld, scene: Scene, player: Character, t
   if (car && !car.removed) side = (car.pos.x - mid.x) * fz - (car.pos.z - mid.z) * fx > 0 ? -1 : 1;
   const got = room(world, mid.x, mid.y, mid.z, wide(side));
   if (got < 2.4 && room(world, mid.x, mid.y, mid.z, wide(-side)) > got) side = -side;
-  if (scene.shot === 'wide') {
+  if (scene.shot === 'wide' && scene.guest) {
+    // Three of them: past the contact's shoulder on the guest's side, on the player, the guest and the street behind.
+    const g = scene.guest.c;
+    const s = (g.pos.x - mid.x) * fz - (g.pos.z - mid.z) * fx > 0 ? 1 : -1;
+    out.eye.set(c.pos.x + fx * 0.95 + fz * 0.55 * s, head(c) + 0.1, c.pos.z + fz * 0.95 - fx * 0.55 * s);
+    out.at.set(g.pos.x * 0.62 + player.pos.x * 0.38, mid.y - 0.2, g.pos.z * 0.62 + player.pos.z * 0.38);
+    from.set(c.pos.x + fz * 0.5 * s, head(c) + 0.1, c.pos.z - fx * 0.5 * s);
+  } else if (scene.shot === 'wide') {
     wide(side);
     out.at.copy(mid);
     out.at.y -= 0.28;
@@ -65,6 +72,13 @@ export function sceneView(world: StaticWorld, scene: Scene, player: Character, t
     out.eye.set(mid.x + fz * 2.1 * side - fx * 0.75, mid.y - 0.05, mid.z - fx * 2.1 * side - fz * 0.75);
     out.at.set(mid.x + fx * 0.1, mid.y - 0.26, mid.z + fz * 0.1);
     from.copy(mid);
+  } else if (scene.shot === 'guest' && scene.guest) {
+    // From between the two of them, a little to the player's side.
+    const g = scene.guest.c;
+    const [gx, gz] = [g.pos.x - mid.x, g.pos.z - mid.z];
+    out.eye.set(mid.x - gx * 0.15 - fx * 0.3, head(g) + 0.04, mid.z - gz * 0.15 - fz * 0.3);
+    out.at.set(g.pos.x, head(g) - 0.02, g.pos.z);
+    from.copy(out.at);
   } else {
     out.eye.set(c.pos.x - fx * 1.3 + fz * 0.62 * side, head(c) - 0.02, c.pos.z - fz * 1.3 - fx * 0.62 * side);
     out.at.set(c.pos.x, head(c) - 0.05, c.pos.z);

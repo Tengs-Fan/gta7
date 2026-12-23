@@ -23,18 +23,33 @@ const NEXT = 14;
 const RING = 13;
 /** Beside the cross, whose half width is 2.5 m. */
 const BESIDE = 3.1;
-/** Out from the ring road, by the cycle path, and from the city's corner: half way between the tall lamps along the water. */
-const QUAY_OUT = 15;
-const QUAY_FROM = 11;
-const QUAY_GAP = 30;
+/**
+ * Out from the ring road, between the trees' beds and the cycle path: a car off a stunt ramp comes down along the middle of the
+ * promenade (15 m out, 4.75 m to either side). And from the city's corner: in every other gap between the trees, whose crowns
+ * would hide it, across from the tall lamps along the water.
+ */
+const QUAY_OUT = 9.7;
+const QUAY_FROM = 26;
+const QUAY_GAP = 60;
+
+/** Whether people walk within 1.4 m of (x, z). */
+function onWalk({ walk }: StaticWorld, x: number, z: number): boolean {
+  return walk.nodes.some((n) => n.edges.some((e) => {
+    const m = walk.nodes[e.to]!;
+    const [dx, dz] = [m.x - n.x, m.z - n.z];
+    const t = Math.max(0, Math.min(1, ((x - n.x) * dx + (z - n.z) * dz) / (dx * dx + dz * dz)));
+    return Math.hypot(x - n.x - dx * t, z - n.z - dz * t) < 1.4;
+  }));
+}
 
 /** Every lantern, where nothing solid stands and no road runs. The world's older colliders must be in its grid. */
 export function parkLamps(world: StaticWorld): ParkLamp[] {
   const L = world.layout;
   const out: ParkLamp[] = [];
-  const put = (x: number, z: number, on: ParkLamp['on']): void => {
-    if (world.isOnRoad(x, z) || !world.isFree(x, z, 0.7) || L.openSpots.some((s) => Math.hypot(s.x - x, s.z - z) < 3.5)) return;
+  const put = (x: number, z: number, on: ParkLamp['on']): boolean => {
+    if (world.isOnRoad(x, z) || !world.isFree(x, z, 0.7) || onWalk(world, x, z) || L.openSpots.some((s) => Math.hypot(s.x - x, s.z - z) < 3.5)) return false;
     out.push({ x, y: world.groundHeight(x, z), z, on });
+    return true;
   };
   for (const block of L.blocks) {
     const { lot } = block;
@@ -58,11 +73,8 @@ export function parkLamps(world: StaticWorld): ParkLamp[] {
   }
   const b = L.bounds;
   const [w, n, s] = [b.cityMinX - QUAY_OUT, b.cityMinZ - QUAY_OUT, b.cityMaxZ + QUAY_OUT];
-  const quay = (x: number, z: number): void => {
-    // The stunt ramps' runs stay open.
-    if (!L.ramps.some((r) => Math.hypot(r.x - x, r.z - z) < 55)) put(x, z, 'quay');
-  };
-  for (let z = b.cityMinZ + QUAY_FROM; z < b.cityMaxZ; z += QUAY_GAP) quay(w, z);
-  for (let x = b.cityMinX + QUAY_FROM; x < b.beachStartX - 12; x += QUAY_GAP) for (const z of [n, s]) quay(x, z);
+  // Where a footway or something solid has the place, a few steps to one side.
+  for (let z = b.cityMinZ + QUAY_FROM; z < b.cityMaxZ; z += QUAY_GAP) [0, 3, -3].some((o) => put(w, z + o, 'quay'));
+  for (let x = b.cityMinX + QUAY_FROM; x < b.beachStartX - 12; x += QUAY_GAP) for (const z of [n, s]) [0, 3, -3].some((o) => put(x + o, z, 'quay'));
   return out;
 }

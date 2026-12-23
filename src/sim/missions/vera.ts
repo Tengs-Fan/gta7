@@ -9,6 +9,8 @@ import type { Lane } from '../../world/roads';
 import { ROADBLOCK_LEVEL, ROADBLOCK_REMOVE_FAR, type Roadblock } from '../roadblocks';
 import { SHERIFF_COLOR } from '../specs';
 import { guideOnFoot, secureCar, TIBURONES } from './helpers';
+import { hunted, near, onTheWay } from './onTheWay';
+import { critic, letOut, rider } from './rider';
 import type { MissionCtx, MissionDef, Script, Wait } from './runner';
 import { chapter2Spots, type LaneSpot } from './spots';
 
@@ -341,6 +343,51 @@ const roomService: MissionDef = {
 /** The yellow of the Nightjar the collector wants. */
 const SHOWROOM_YELLOW = 0xf1c40f;
 
+const OWNER = 'The Owner';
+
+/** The owner of the Nightjar, who sleeps in it: aboard when it is stolen, and from then on the harshest judge of how it is driven. */
+function nightjarOwner(m: MissionCtx, car: Vehicle, curb: { x: number; z: number }): Character {
+  const { sim } = m;
+  const c = rider(m, car, 'owner', { skin: 0xe8b894, shirt: 0x31456b, pants: 0x2b2b30, hair: 0x9a958c, hat: 0, height: 0.97, build: 1.05 });
+  let out = 0;
+  m.watch((dt) => (out = sim.player.vehicle === car ? 0 : out + dt));
+  critic(m, car, c, {
+    first: m.resume >= 1
+      ? [[OWNER, 'You again. Fine. Mind the door, it closes with two fingers.']]
+      : [
+          [OWNER, 'Mm? Who are you? Why is my car moving? Why am I in it?'],
+          [OWNER, 'Yes, I sleep in it. Some men have a dog.'],
+          [OWNER, 'You are stealing her. I see. Then you will do it properly. Both hands.'],
+        ],
+    knock: [
+      [OWNER, 'I felt that in my teeth.'],
+      [OWNER, 'Do you know how long one waits for this yellow? Eleven months!'],
+      [OWNER, 'Somewhere, a mechanic just sat down and wept.'],
+      [OWNER, 'It was standing still! You had all the time in the world!'],
+      [OWNER, 'I had a cousin who parked like that. We do not speak of him.'],
+    ],
+    crash: [
+      [OWNER, 'That panel was perfect! I used to say good night to it!'],
+      [OWNER, 'Stop. Stop helping. Just stop.'],
+      [OWNER, 'I have seen cars come out of the sea in better shape.'],
+    ],
+    steady: [
+      [OWNER, 'You braked early there. Smoothly, too. I say nothing.'],
+      [OWNER, 'My own chauffeur is rougher than that. This is not praise. It is an insult to him.'],
+      [OWNER, 'If I close my eyes, it is almost as if I were driving. Almost.'],
+      [OWNER, 'Not one mark on her. I find that very annoying.'],
+    ],
+    when: [
+      [() => car.condition < SHOWROOM_CONDITION, [OWNER, 'Well, that is not showroom condition any more. That is a used car.']],
+      [() => out > 1.5, [OWNER, 'You cannot leave her here! There are pigeons!']],
+      [() => sim.wanted.level > 0 && sim.player.vehicle === car, [OWNER, 'The police! At last! No, wait, drive on. They will scratch her.']],
+      [() => car.speed > 40, [OWNER, 'She likes that. Do not tell anyone I said so.']],
+      [near(sim, curb, 130), [OWNER, 'The Salgado? Vera is behind this? She could have asked. I would have said no.']],
+    ],
+  });
+  return c;
+}
+
 const showroom: MissionDef = {
   id: 'showroom',
   title: 'Showroom Condition',
@@ -356,17 +403,32 @@ const showroom: MissionDef = {
     const sim = m.sim;
     const spots = chapter2Spots(sim.world);
     clearLeftovers(m);
-    yield* m.intro([
+    yield* m.meet([
       [VERA, `A collector wants a yellow Nightjar GT. One is parked in ${sim.world.zoneName(spots.stealCar.x, spots.stealCar.z)}, with two Tiburones minding it.`],
       [VERA, `He pays for showroom condition. Below ${Math.round(SHOWROOM_CONDITION * 100)} percent, he pays half. Drive like it is your mother's.`],
     ]);
     const car = m.spawnVehicle('sports', spots.stealCar.x, spots.stealCar.z, spots.stealCar.heading, SHOWROOM_YELLOW);
     if (m.resume < 1) for (const g of spots.stealGuards) m.spawnCharacter('gang', g.x, g.z, 'guard', 'pistol');
     const wreck = m.failIf(() => car.destroyed || car.removed || car.inWater, 'The Nightjar was destroyed.');
+    let stolen = m.resume >= 1;
+    const owner = nightjarOwner(m, car, spots.curb);
+    let took = Infinity;
+    const began = sim.time;
+    onTheWay(m, {
+      when: [
+        // On the drive there.
+        [() => !stolen && !!sim.player.vehicle && sim.time - began > 18, [VERA_PHONE, 'They made eleven of them in that yellow. Ten live in locked garages. This one, he drives to the bakery.']],
+        [() => !stolen && !!sim.player.vehicle && sim.time - began > 42, [VERA_PHONE, 'I am told the owner never lets that car out of his sight. Find a moment when he does.']],
+        [() => !stolen && !!sim.player.vehicle && sim.time - began > 68, [VERA_PHONE, 'Two Tiburones are minding it. I doubt they have looked inside. They never look inside anything.']],
+        // And back.
+        [() => sim.time - took > 30, [VERA_PHONE, 'Kai, there is a man shouting behind you. Tell me that is the radio.']],
+        [() => sim.time - took > 55, [VERA_PHONE, 'The owner was in it? Then bring him along. The collector asked for the original interior.']],
+      ],
+      chat: [[VERA_PHONE, 'The collector rang again. He is choosing which wall to park it in front of.']],
+    });
     const condition = m.watch(() => {
       m.counter = sim.player.vehicle === car ? `NIGHTJAR CONDITION ${Math.round(car.condition * 100)}%` : null;
     });
-    let stolen = m.resume >= 1;
     for (;;) {
       if (sim.player.vehicle !== car) {
         const mk = m.mark(car, 'Yellow Nightjar GT', stolen ? 0x3dd9ff : 0xff3b3b);
@@ -376,6 +438,7 @@ const showroom: MissionDef = {
       }
       if (!stolen) {
         stolen = true;
+        took = sim.time;
         m.checkpoint(1);
       }
       const delivered = yield* deliverClean(
@@ -399,13 +462,22 @@ const showroom: MissionDef = {
     sim.events.emit('fade', { duration: 1.2 });
     yield* m.wait(0.6);
     if (sim.player.vehicle) sim.playerCtl.ejectPlayer(true);
+    letOut(sim, owner);
     const p = sim.player;
     p.pos.x = spots.vera.x;
     p.pos.z = spots.vera.z;
     p.pos.y = sim.world.groundHeight(p.pos.x, p.pos.z);
     p.heading = spots.vera.heading + Math.PI;
-    yield* m.wait(0.6);
-    yield* m.say(VERA, delivered < SHOWROOM_CONDITION ? 'He looked at the dents and paid half. Half, Kai.' : 'Not a scratch. The collector cried a little. Here is your money.');
+    owner.heading = Math.atan2(p.pos.x - owner.pos.x, p.pos.z - owner.pos.z);
+    // (The screen is black: the scene is there when the light comes back.)
+    yield* m.inPerson(
+      [
+        [VERA, 'Kai. There is a man in my car.'],
+        delivered < SHOWROOM_CONDITION ? [OWNER, 'Look at her! Look what he did to her!'] : [OWNER, 'Her car, she says. He drove it beautifully, and I will deny I ever said that.'],
+        [VERA, delivered < SHOWROOM_CONDITION ? 'He looked at the dents and paid half. Half, Kai.' : 'Not a scratch. The collector cried a little. Here is your money.'],
+      ],
+      { car, gift: 'cash', guest: { c: owner, name: OWNER } },
+    );
   },
 };
 
@@ -462,6 +534,62 @@ function onOpenHighway(m: MissionCtx): boolean {
   return near.dist < 10 && near.lane.line.name === HIGHWAY && !rectContains(town, v.pos.x, v.pos.z);
 }
 
+const SERGEANT = 'The Sergeant';
+
+/**
+ * Off the Road's turn: the sergeant himself is in the back of the second car, come for his money. Notes fly out of it at
+ * every blow; once it is off the road he is out of it with his hands up while the rest blows across the highway.
+ */
+function sergeantAboard(m: MissionCtx, car: Vehicle): Character {
+  const c = rider(m, car, 'sergeant', { skin: 0xd9a878, shirt: 0x24303f, pants: 0x1d2733, hair: 0x3a2f28, hat: 0, height: 1.02, build: 1.12 }, 2);
+  let whole = car.condition;
+  m.watch(() => {
+    if (car.condition < whole - 0.02 && !car.inWater) m.sim.events.emit('cash', { x: car.pos.x, y: car.pos.y + 1.2, z: car.pos.z, notes: 9 });
+    whole = car.condition;
+  });
+  return c;
+}
+
+/** He gets out and gives up. Nothing hangs on it: the job is done, and he comes to no harm whatever the player does to him. */
+function* sergeantGivesUp(m: MissionCtx, car: Vehicle, c: Character): Script {
+  const { sim } = m;
+  const here = () => sim.distToPlayer(c.pos.x, c.pos.z) < 60 && !sim.playerDown;
+  if (car.removed || car.inWater || c.removed) return;
+  let rolling = 0;
+  yield m.until((dt) => (rolling += dt) > 3 || car.speed < 2.5);
+  letOut(sim, c);
+  c.surrendered = true;
+  let blow = 0;
+  let blown = 0;
+  m.watch((dt) => {
+    if (c.vehicle || c.state !== 'normal') return;
+    const b = c.brain!;
+    b.mode = 'cower';
+    b.modeTimer = 9;
+    b.threat = sim.player;
+    c.moveSpeed = 0;
+    c.heading = Math.atan2(sim.player.pos.x - c.pos.x, sim.player.pos.z - c.pos.z);
+    if ((blow -= dt) > 0 || blown >= 14 || car.removed) return;
+    blow = 0.4;
+    sim.events.emit('cash', { x: car.pos.x, y: car.pos.y + 1.1, z: car.pos.z, notes: blown++ < 2 ? 22 : 7 });
+  });
+  if (!here()) return;
+  yield* m.say(SERGEANT, 'Do not shoot! I am a police officer! No. Wait. Forget I said that.');
+  if (!here()) return;
+  yield* m.say(VERA_PHONE, 'Kai, I know that voice. He came to fetch it himself? Oh, this is better than the money.');
+  if (!here()) return;
+  if (!m.struck.has(c)) {
+    yield* m.say(SERGEANT, 'That is my pension! That is my pension, blowing into a field!');
+    // He gets out to have a closer look at him?
+    let idle = 0;
+    yield m.until((dt) => m.struck.has(c) || (idle += dt) > 6 || !!sim.player.vehicle || sim.distToPlayer(c.pos.x, c.pos.z) > 25);
+  }
+  if (m.struck.has(c)) {
+    yield* m.say(SERGEANT, 'You hit a man with his hands up! There are rules! I sell them!');
+    yield* m.say(VERA_PHONE, 'Leave him in one piece, Kai. I need a hand that can still sign things.');
+  }
+}
+
 const offTheRoad: MissionDef = {
   id: 'off_the_road',
   title: 'Off the Road',
@@ -478,12 +606,28 @@ const offTheRoad: MissionDef = {
     const sim = m.sim;
     const spots = chapter2Spots(sim.world);
     clearLeftovers(m);
-    yield* m.intro([
+    yield* m.meet([
       [VERA, 'The Tiburones pay the sergeant tonight. Two cars, one envelope of cash in each.'],
       [VERA, 'The Dustrunner outside is heavier than anything they drive. Push them off the road.'],
     ]);
     const meet = spots.highwayMeet;
     const truck = m.resume < 1 ? curbCar(m, 'pickup', 0x7d6608) : m.spawnVehicle('pickup', meet.x, meet.z, meet.heading, 0x7d6608);
+    let second: Vehicle | null = null;
+    let sergeant: Character | null = null;
+    let oneDown = Infinity;
+    const calls = onTheWay(m, {
+      when: [
+        [hunted(sim), [VERA_PHONE, 'The police, already? Shake them off or bring them along. The sergeant will be embarrassed either way.']],
+        [() => sim.time - oneDown > 5, [VERA_PHONE, 'One. Now the second car. It is always the second car that matters, Kai.']],
+        [() => !!second && second.ai?.policy === 'flee', [VERA_PHONE, 'My man says somebody is lying down in the back of that one. Do not lose it.']],
+      ],
+      chat: [
+        [VERA_PHONE, 'That highway is as straight as a ruler. Nobody ever leaves it by accident. Until tonight.'],
+        [VERA_PHONE, 'The sergeant never collects in person. He says it would be beneath him.'],
+        [VERA_PHONE, "He stayed at my hotel once. He took the towels, the lamp, and a waiter's statement."],
+        [VERA_PHONE, 'He asked for his whole share tonight. A man only does that when he has bought a ticket.'],
+      ],
+    });
     yield* getIn(m, truck, 'Dustrunner');
     if (m.resume < 1) {
       m.objective("Drive out to the Lomas Highway: the Tiburones' cars come in across Las Lomas County");
@@ -511,6 +655,10 @@ const offTheRoad: MissionDef = {
       const driver = target.driver!;
       // "He has seen you! Do not let him get away."
       driver.man = true;
+      if (i === RAM_TARGETS - 1) {
+        second = target;
+        sergeant = sergeantAboard(m, target);
+      }
       const mk = m.mark(target, 'Tiburones car');
       m.objective(i === 0 ? `Intercept the Tiburones car coming down the highway and ram it off the road (${i + 1}/${RAM_TARGETS})` : `Ram the Tiburones car off the road (${i + 1}/${RAM_TARGETS})`);
       const dist = () => {
@@ -547,9 +695,12 @@ const offTheRoad: MissionDef = {
       if (i + 1 < RAM_TARGETS) {
         sim.events.emit('message', { text: 'One down. The second car is coming down the highway.', duration: 3 });
         m.checkpoint(i + 2);
+        oneDown = sim.time;
       }
     }
+    m.unwatch(calls);
     m.complete();
+    if (second && sergeant) yield* sergeantGivesUp(m, second, sergeant);
     yield* m.say(VERA_PHONE, 'Both envelopes, and the sergeant has nothing to pay his debts with. Beautiful work.');
   },
 };
