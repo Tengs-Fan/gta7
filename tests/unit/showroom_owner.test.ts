@@ -94,6 +94,7 @@ describe("Showroom Condition: the car's owner", () => {
     const shots = new Map<Shot, string>();
     let his = 0;
     let hisSeen = 0;
+    let crown = -1;
     for (let t = 0; t < 20 && sim.missions.scene; t += 1 / 60) {
       frame();
       const s = sim.missions.scene;
@@ -110,9 +111,12 @@ describe("Showroom Condition: the car's owner", () => {
       }
       if (sim.missions.active?.speaking !== OWNER) continue;
       his++;
-      if (s.shot === 'guest' && seen(o) && !seen(v) && !seen(k)) hisSeen++;
+      // (The bars of a scene take a twelfth of the picture above and below: his hair stays under them.)
+      const top = on(owner, 1.86 * owner.appearance.height);
+      crown = Math.max(crown, top.y);
+      if (s.shot === 'guest' && seen(o) && top.y < 0.82 && !seen(v) && !seen(k)) hisSeen++;
     }
-    console.log([...shots].map(([s, l]) => `[shot] ${s}: ${l}`).join('\n'), `\ncar ${Math.hypot(car.pos.x - vera.pos.x, car.pos.z - vera.pos.z).toFixed(1)} m from Vera, his line ${his} ticks, seen ${hisSeen}`);
+    console.log([...shots].map(([s, l]) => `[shot] ${s}: ${l}`).join('\n'), `\ncar ${Math.hypot(car.pos.x - vera.pos.x, car.pos.z - vera.pos.z).toFixed(1)} m from Vera, his line ${his} ticks, seen ${hisSeen}, his crown at ${crown.toFixed(2)}`);
     expect(his).toBeGreaterThan(120);
     expect(hisSeen).toBeGreaterThan(his * 0.95);
   }, 30_000);
