@@ -10,6 +10,8 @@ import { storefrontPlan } from '../../src/render/city/storefronts';
 import { DOOR_U, SHOPS } from '../../src/render/textures';
 import { frontageSplit } from '../../src/render/city';
 import { OUTFITS, outfitOf } from '../../src/sim/outfits';
+import { DINNER_BASE, DINNERS, type DinnerJob, type TipJob } from '../../src/sim/activities/placeJobs';
+import { activityRecords } from '../../src/sim/activities/records';
 import type { Place } from '../../src/world/shops';
 import { input, makeSim, step, teleport } from './helpers';
 
@@ -288,6 +290,82 @@ describe('the other kinds', () => {
     teleport(sim, place.goods[0]!.x, place.goods[0]!.z);
     sim.player.pos.y = 8;
     expect(sim.interactions.current()).toBeNull();
+  });
+});
+
+describe('work to be had in them', () => {
+  const at = (kind: string): { sim: Sim; place: Place; shop: Shop } => atPlace(makeSim().world.places.list.findIndex((p) => p.spec.kind === kind));
+
+  it('a diner hands out three plates, paid the better the hotter', () => {
+    const { sim, place } = at('diner');
+    teleport(sim, place.pay.x, place.pay.z);
+    expect(sim.interactions.prompt()).toContain('dinner orders');
+    step(sim, 1 / 60, input({ interact: true }));
+    const money = sim.progress.money;
+    const paid: number[] = [];
+    for (let k = 0; k < DINNERS; k++) {
+      const j = sim.activities.job as DinnerJob;
+      expect(j.kind).toBe('dinner');
+      expect(sim.activities.objectives()).toHaveLength(1);
+      const who = j.who!;
+      if (k === 1) j.timer = 0;
+      const before = sim.progress.money;
+      teleport(sim, who.pos.x + 1, who.pos.z);
+      step(sim, 0.1);
+      paid.push(sim.progress.money - before);
+      expect(who.missionTag).toBe('');
+    }
+    expect(paid[1]).toBe(DINNER_BASE);
+    expect(paid[0]).toBeGreaterThan(paid[1]! + 60);
+    expect(sim.activities.job).toBeNull();
+    expect(sim.progress.money - money).toBe(paid.reduce((a, b) => a + b, 0));
+    expect(activityRecords(sim.progress).dinnersServed).toBe(3);
+  });
+
+  it('a gun seller names a full till, and pays its worth again once the police are lost', () => {
+    const { sim, place: guns } = atPlace(makeSim().world.places.list.findIndex((p) => p.spec.kind === 'guns'), { police: true });
+    teleport(sim, guns.goods[2]!.x, guns.goods[2]!.z);
+    expect(sim.interactions.prompt()).toContain('work');
+    step(sim, 1 / 60, input({ interact: true }));
+    const j = sim.activities.job as TipJob;
+    expect(j.kind).toBe('tip');
+    expect(j.shop.spec.kind).not.toBe('guns');
+    teleport(sim, j.shop.inside.x, j.shop.inside.z);
+    step(sim, 0.2);
+    const shop = shopsOf(sim)[j.shop.index]!;
+    shop.rng.chance = () => false;
+    teleport(sim, j.shop.pay.x, j.shop.pay.z);
+    sim.player.inventory.give('pistol', 60);
+    sim.player.inventory.current = 'pistol';
+    holdUp(sim, shop, HANDS_UP + BAGGING + 1);
+    const w = j.shop.till;
+    for (let k = 0; k < 40 && !j.take; k++) walk(sim, w.x, w.z, 0.1);
+    expect(j.take).toBeGreaterThan(100);
+    step(sim, 0.1);
+    expect(sim.wanted.level).toBeGreaterThan(0);
+    teleport(sim, guns.inside.x, guns.inside.z);
+    step(sim, 0.2);
+    // Not with the police about.
+    expect(sim.activities.job).toBe(j);
+    sim.wanted.clear();
+    const money = sim.progress.money;
+    step(sim, 0.2);
+    expect(sim.activities.job).toBeNull();
+    expect(sim.progress.money - money).toBe(j.take);
+    expect(activityRecords(sim.progress).tipsTaken).toBe(1);
+  });
+
+  it('a tip is off when the time is up, and when the till is out of reach', () => {
+    for (const how of ['late', 'shut'] as const) {
+      const { sim, place } = at('guns');
+      teleport(sim, place.goods[2]!.x, place.goods[2]!.z);
+      step(sim, 1 / 60, input({ interact: true }));
+      const j = sim.activities.job as TipJob;
+      if (how === 'late') j.timer = 0.01;
+      else shopsOf(sim)[j.shop.index]!.shut = 100;
+      step(sim, 0.1);
+      expect(sim.activities.job, how).toBeNull();
+    }
   });
 });
 

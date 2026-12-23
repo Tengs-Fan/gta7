@@ -6,6 +6,7 @@ import type { StaticWorld } from '../world/staticWorld';
 import { getActivity } from './activities';
 import { cabTakesEnter } from './activities/cab';
 import { monorailPrompt, rideMonorail } from './activities/monorail';
+import { jobMarkers, MP_NO_PLACE_JOB, placeJobOpen } from './activities/placeJobs';
 import { places } from './activities/places';
 import { canTakeVehicle, enterPromptFor } from './entry';
 import { epitaphMarkers, readEpitaph } from './epitaphs';
@@ -27,7 +28,9 @@ export type MarkerKind = 'mission' | 'gunshop' | 'save' | 'exportBoard' | 'couri
   // The payphone at the end of Hollister Lane, while it rings (sim/payphone.ts).
   | 'payphone'
   // A shelf in a shop with a room (sim/shops.ts).
-  | 'goods';
+  | 'goods'
+  // Work to be had in one (activities/placeJobs.ts).
+  | 'placeJob';
 
 export interface Marker {
   id: string;
@@ -126,6 +129,7 @@ export class Interactions {
     if (!sim.multiplayer) this.markers.push(...cowMarkers(sim.world));
     // At the shelves, counters and stools of the shops one walks into (shops.ts).
     for (const p of sim.world.places.list) this.markers.push(...placeMarkers(p));
+    this.markers.push(...jobMarkers(sim.world, sim.multiplayer ? MP_NO_PLACE_JOB : undefined));
   }
 
   /** The marker under the player (on foot), if any. `slot` is slot 0 by default. */
@@ -174,6 +178,7 @@ export class Interactions {
     if (m.kind === 'garage' || m.kind === 'business') return this.propertyPrompt(m.kind);
     if (m.kind === 'monorail') return monorailPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'goods') return goodsPrompt(sim, m);
+    if (m.kind === 'placeJob' && !sim.multiplayer) return slot.id === 0 && placeJobOpen(sim, sim.world.places.list[Number(m.ref)]!) ? m.label : null;
     if (m.kind === 'gunshop' && !serving(sim, m.ref)) return null;
     if (m.kind === 'cow') return cowPrompt(sim, Number(m.ref));
     if (m.kind === 'exportBoard') return sim.activities.job?.kind === 'carExport' ? "Press E to read Lou's export list" : m.label;
@@ -330,6 +335,10 @@ export class Interactions {
         break;
       case 'goods':
         buyGoods(sim, slot, m);
+        break;
+      case 'placeJob':
+        if (sim.multiplayer) sim.events.emit('message', { text: MP_NO_PLACE_JOB, duration: 3, ...slot.tag });
+        else if (slot.id === 0 && placeJobOpen(sim, sim.world.places.list[Number(m.ref)]!)) sim.activities.startAt(sim.world.places.list[Number(m.ref)]!);
         break;
       case 'payphone':
         answerPayphone(sim, slot);

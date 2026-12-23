@@ -29,9 +29,11 @@ const FEET = 8;
 const LAMP_TOP = 2;
 const DAY_TOP = 0.5;
 /** The lamps against the scene's own light, by day and by night: the painted glass (shopKit.ts) has the same. */
-const LAMPS_DAY = 0.36;
+const LAMPS_DAY = 0.5;
 const LAMPS_NIGHT = 0.8;
 const LAMP_COLOR = new THREE.Color(1, 0.94, 0.84);
+/** By day, beside the daylight at the window, the same lamps look white: the day's grade is the warmer one. */
+const LAMP_COLOR_DAY = new THREE.Color(0.96, 1, 1.04);
 
 /** What of a shop's state its room shows. */
 export interface RoomState {
@@ -359,7 +361,7 @@ export class PlaceViews {
       const s = state(p);
       const shut = s?.shut ?? false;
       v.lit += Math.max(-dt * 1.5, Math.min(dt * 1.5, (shut ? 0.06 : 1) - v.lit));
-      v.u.uRoomLamps.value.copy(LAMP_COLOR).multiplyScalar((LAMPS_DAY + (LAMPS_NIGHT - LAMPS_DAY) * night) * v.lit);
+      v.u.uRoomLamps.value.copy(LAMP_COLOR_DAY).lerp(LAMP_COLOR, night).multiplyScalar((LAMPS_DAY + (LAMPS_NIGHT - LAMPS_DAY) * night) * v.lit);
       if (frame) v.u.uDay.value.copy(frame.sky).multiplyScalar(0.55 / Math.PI).addScaledVector(frame.sun, 0.05 / Math.PI);
       const wants = !shut && at.some((c) => Math.abs(c.y - p.floor) < 1.5 && Math.hypot(c.x - p.door.x, c.z - p.door.z) < DOOR_REACH);
       v.open += Math.max(-dt * 1.6, Math.min(dt * 3.6, (wants ? 1 : 0) - v.open));
@@ -386,7 +388,7 @@ export class PlaceViews {
       frame.roomMin.set(minX, minZ, nearest.place.floor);
       frame.roomMax.set(maxX, maxZ, nearest.place.ceiling);
       const l = nearest.u.uRoomLamps.value;
-      frame.roomLight.set(l.r, l.g, l.b).multiplyScalar(Math.PI * 0.85);
+      frame.roomLight.set(l.r, l.g, l.b).multiplyScalar(Math.PI * 1.25);
     } else frame.roomLight.set(0, 0, 0);
   }
 

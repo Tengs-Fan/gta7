@@ -80,7 +80,7 @@ const DRAW_GUNS = 0.6;
 /** Who speaks for the shop, by the clerk's sex (each a voice of their own: scripts/assets/speech). */
 export const CLERK = 'Clerk';
 export const CASHIER = 'Cashier';
-export type ClerkLine = 'greet' | 'greetLiquor' | 'greetDiner' | 'greetClothes' | 'greetGuns' | 'thanks' | 'wary' | 'hands' | 'bag' | 'done' | 'draw' | 'shut';
+export type ClerkLine = 'greet' | 'greetLiquor' | 'greetDiner' | 'greetClothes' | 'greetGuns' | 'thanks' | 'wary' | 'hands' | 'bag' | 'done' | 'draw' | 'shut' | 'orders' | 'tip' | 'tipPaid';
 export const CLERK_LINES: Readonly<Record<ClerkLine, readonly string[]>> = {
   greet: ['Hey there. Coffee is fresh, more or less.', 'Afternoon, evening, whatever it is. Come on in.', 'Hi. Cold drinks are at the back.'],
   greetLiquor: ['Evening. Red is on the left, regret is on the right.', 'If you are driving, buy chips.'],
@@ -94,6 +94,10 @@ export const CLERK_LINES: Readonly<Record<ClerkLine, readonly string[]>> = {
   done: ['That is all of it. Take the bag and go!'],
   draw: ['Not today, pal!'],
   shut: ['We are closed. Out, please.'],
+  // The two jobs taken up in a shop (activities/placeJobs.ts).
+  orders: ['Orders up. Keep them flat and keep them hot.', 'Three plates, three hungry people. Do not eat any.'],
+  tip: ['There is a till in town that is too full to close. I never told you that.', 'Somebody has not been to the bank all week. Go and help them.'],
+  tipPaid: ['Look at that. A pleasure not knowing you.'],
 };
 
 /** How each kind of shop greets who comes in. */
@@ -471,6 +475,7 @@ function updateHoldUp(sim: Sim, s: Shop, dt: number): void {
       sim.events.emit('money', { amount: s.bag, ...taker.tag });
       sim.events.emit('pickup', { kind: 'money', x: s.place.till.x, y: s.place.till.y, z: s.place.till.z });
       sim.events.emit('message', { text: `$${s.bag} from the till. The alarm is ringing: get out of here.`, duration: 4, ...taker.tag });
+      sim.events.emit('tillTaken', { shop: s.place.index, amount: s.bag, ...taker.tag });
       s.bag = 0;
     }
     r.lost = robber && s.within.has(robber.id) ? 0 : r.lost + dt;
@@ -627,10 +632,21 @@ function invite(sim: Sim, s: Shop): void {
   }
 }
 
-/** Whether the gun shop at the layout's `poi` serves now: not while it is held up, or its seller is gone. */
-export function serving(sim: Sim, poi: string): boolean {
-  const s = shopsOf(sim).find((o) => o.place.spec.poi === poi);
+/** Whether a shop (or the gun shop at the layout's `poi`, one without a room always) serves now: not while it is held up, or its clerk is gone. */
+export function serving(sim: Sim, at: string | Place): boolean {
+  const s = shopsOf(sim).find((o) => (typeof at === 'string' ? o.place.spec.poi === at : o.place === at));
   return !s || (!s.robbery && !s.closing && s.shut <= 0 && (!s.staffed || !!s.clerk?.alive));
+}
+
+/** Whether a shop's till is there to be robbed; `now`: or is being robbed this moment. */
+export function robbable(sim: Sim, place: Place, now = false): boolean {
+  const s = shopsOf(sim)[place.index]!;
+  return (now && !!s.robbery) || (serving(sim, place) && !s.emptied);
+}
+
+/** The clerk of `place` says a line of `kind` to one player. */
+export function speakFor(sim: Sim, place: Place, kind: ClerkLine, tag: { playerId?: number }): void {
+  say(sim, shopsOf(sim)[place.index]!, kind, tag);
 }
 
 /** The bell over the door. */

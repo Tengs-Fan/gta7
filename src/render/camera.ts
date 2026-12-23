@@ -217,6 +217,9 @@ const FLOOR_FALL = 9;
  */
 const PERCH_NEAR = 0.9;
 const PERCH_FAR = 1.5;
+/** In a shop's room the camera stays low, close over his shoulder, down to a boom this short (m): from under its ceiling he was all crown. */
+const PERCH_NEAR_ROOM = 0.5;
+const PERCH_FAR_ROOM = 0.72;
 const PERCH_RISE = 1.05;
 const PERCH_BACK = 0.3;
 const PERCH_PITCH = 0.81;
@@ -1259,7 +1262,7 @@ export class CameraController {
   private perchOverShortBoom(sim: ViewState, reach: number, aiming: boolean, fresh: boolean, dt: number): number {
     const p = this.me(sim).character;
     const reticle = weaponKindOf(p.inventory.current) !== 'melee';
-    const want = reticle || aiming || p.state !== 'normal' ? 0 : 1 - smoothstep(PERCH_NEAR, PERCH_FAR, reach);
+    const want = reticle || aiming || p.state !== 'normal' ? 0 : 1 - (this.inRoom(sim.world, p.pos) ? smoothstep(PERCH_NEAR_ROOM, PERCH_FAR_ROOM, reach) : smoothstep(PERCH_NEAR, PERCH_FAR, reach));
     if (fresh) {
       this.perch = want;
       this.perchVel = 0;
@@ -1755,6 +1758,12 @@ export class CameraController {
       else hi = m;
     }
     return lo;
+  }
+
+  /** Whether `at` is on the floor of a shop's room (world/shops.ts). */
+  private inRoom(world: StaticWorld, at: V3): boolean {
+    const room = world.places.containing(at.x, at.z);
+    return !!room && at.y < room.ceiling;
   }
 
   /**

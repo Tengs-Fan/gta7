@@ -73,7 +73,7 @@ export interface RenderSettings {
 
 /** Vehicles below this condition smoke (as in vehicleEffects). */
 /** How far the eye opens in a shop's room by day: its lamps are well under the sun outside (city/placeView.ts). */
-const ROOM_EYE = 2.5;
+const ROOM_EYE = 3;
 const SMOKE_CONDITION = 0.45;
 /**
  * The siren's light: intensity by day plus at night, and a short reach with inverse-square falloff, so it washes the

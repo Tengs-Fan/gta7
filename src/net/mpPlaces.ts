@@ -5,6 +5,7 @@
 
 import { HILL_CLIMB_START, MP_NO_HILL_CLIMB } from '../sim/activities/hillClimb';
 import { MP_NO_MONORAIL } from '../sim/activities/monorail';
+import { jobMarkers, MP_NO_PLACE_JOB } from '../sim/activities/placeJobs';
 import { places } from '../sim/activities/places';
 import { MP_NO_REGATTA } from '../sim/activities/regatta';
 import { streetRunCourses } from '../sim/activities/streetRun';
@@ -54,6 +55,7 @@ function markersOf(world: StaticWorld): Marker[] {
   }
   // The shops one walks into work here as they do alone (the server's sim keeps them).
   for (const p of world.places.list) out.push(...placeMarkers(p));
+  out.push(...jobMarkers(world, MP_NO_PLACE_JOB));
   return out;
 }
 

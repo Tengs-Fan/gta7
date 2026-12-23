@@ -21,12 +21,15 @@ export interface ActivityRecords {
   hillClimbBest: number;
   /** The Gravel Gulch scramble's best two laps in whole milliseconds, 0 before the first finish. */
   scrambleBest: number;
+  /** Plates handed over on dinner runs, and full tills emptied on a gun seller's tip (placeJobs.ts). */
+  dinnersServed: number;
+  tipsTaken: number;
 }
 
 export const ACTIVITY_RECORDS_KEY = 'activityRecords';
 
 export function emptyRecords(): ActivityRecords {
-  return { ambulanceLevel: 0, patientsSaved: 0, fireLevel: 0, firesOut: 0, courierRuns: 0, parcelsDelivered: 0, exportCars: 0, exportLists: 0, regattaBest: 0, hillClimbBest: 0, scrambleBest: 0 };
+  return { ambulanceLevel: 0, patientsSaved: 0, fireLevel: 0, firesOut: 0, courierRuns: 0, parcelsDelivered: 0, exportCars: 0, exportLists: 0, regattaBest: 0, hillClimbBest: 0, scrambleBest: 0, dinnersServed: 0, tipsTaken: 0 };
 }
 
 const records = new WeakMap<Progress, ActivityRecords>();
@@ -71,6 +74,8 @@ registerStatRow({ id: 'fireLevel', label: 'Highest firefighter level', value: (v
 registerStatRow({ id: 'firesOut', label: 'Fires put out', value: (v) => String(rec(v).firesOut) });
 registerStatRow({ id: 'courierRuns', label: 'Courier runs', value: (v) => String(rec(v).courierRuns) });
 registerStatRow({ id: 'parcelsDelivered', label: 'Parcels delivered', value: (v) => String(rec(v).parcelsDelivered) });
+registerStatRow({ id: 'dinnersServed', label: 'Dinners delivered', value: (v) => String(rec(v).dinnersServed) });
+registerStatRow({ id: 'tipsTaken', label: 'Tips acted on', value: (v) => String(rec(v).tipsTaken) });
 registerStatRow({ id: 'exportCars', label: 'Export cars delivered', value: (v) => String(rec(v).exportCars) });
 registerStatRow({ id: 'exportLists', label: 'Export lists completed', value: (v) => String(rec(v).exportLists) });
 

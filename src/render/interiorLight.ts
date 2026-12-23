@@ -317,12 +317,12 @@ if ( gta7Shop > 0.0 ) {
   // Lamps all over the ceiling: most from above, much of it back off the shelves and the floor.
   float gta7Up = transformDirectionByInverseViewMatrix( geometryNormal, viewMatrix ).y;
   #if defined( RE_IndirectDiffuse )
-    irradiance = mix( irradiance, GTA7_ROOM_LIGHT * ( 0.78 + 0.34 * gta7Up ), gta7Shop );
+    irradiance = mix( irradiance, GTA7_ROOM_LIGHT * ( 0.88 + 0.24 * gta7Up ), gta7Shop );
     iblIrradiance *= 1.0 - gta7Shop;
   #endif
   #if defined( RE_IndirectSpecular )
-    radiance = mix( radiance, GTA7_ROOM_LIGHT * 0.16, gta7Shop );
-    clearcoatRadiance = mix( clearcoatRadiance, GTA7_ROOM_LIGHT * 0.16, gta7Shop );
+    radiance = mix( radiance, GTA7_ROOM_LIGHT * 0.2, gta7Shop );
+    clearcoatRadiance = mix( clearcoatRadiance, GTA7_ROOM_LIGHT * 0.2, gta7Shop );
   #endif
 }
 #endif
