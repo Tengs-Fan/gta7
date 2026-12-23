@@ -90,17 +90,24 @@ float gta7Lit( sampler2DShadow map, vec3 c, vec2 dz, float r, float lift, int ta
 // The edges of what stands far towards the light, from the sun's own map: its 7 cm texels, filtered in pairs, fill a wide
 // kernel evenly, where the near map's 1.6 cm ones would leave it grainy. x: the light let through; y: 1 where that is the
 // answer (a far edge falls here, or the point is wholly behind something far), 0 where only near things are left to ask.
-// The filtering taps are lifted too, by half as much: at the receiver's own depth so wide a kernel met the limbs and folds of
-// whoever stood in the edge, and spotted them.
+// The search only sets how wide the edge is, by the share of what shades here that stands past each distance. The light
+// itself always comes from one filter over everything past half the least of them: a filter that passed over what stood
+// nearer than the edge it was drawing let the sun through a house 10 m off wherever one tap met a roof 30 m off, dot by dot.
+// The filter is lifted that much because at the receiver's own depth so wide a kernel met the limbs and folds of whoever
+// stood in the edge, and spotted them.
 vec2 gta7Far( vec3 c, vec2 dz, float phi ) {
   float perM = ${f(1 / FAR_SPAN)};
-  float a = gta7Lit( directionalShadowMap[ 0 ], c, dz, ${f(FAR_EDGES[0]![1])} * perM, ${f(FAR_EDGES[0]![0] / SHADOW_DEPTH)}, 6, phi );
-  if ( a < 0.01 ) return vec2( 0.0, 1.0 );
-  if ( a < 0.99 ) return vec2( gta7Lit( directionalShadowMap[ 0 ], c, dz, ${f(FAR_EDGES[0]![1])} * perM, ${f(FAR_EDGES[0]![0] / 2 / SHADOW_DEPTH)}, 22, phi + 1.3 ), 1.0 );
-  float b = gta7Lit( directionalShadowMap[ 0 ], c, dz, ${f(FAR_EDGES[1]![1])} * perM, ${f(FAR_EDGES[1]![0] / SHADOW_DEPTH)}, 6, phi );
-  if ( b < 0.01 ) return vec2( 0.0, 1.0 );
-  if ( b < 0.99 ) return vec2( gta7Lit( directionalShadowMap[ 0 ], c, dz, ${f(FAR_EDGES[1]![1])} * perM, ${f(FAR_EDGES[1]![0] / 2 / SHADOW_DEPTH)}, 14, phi + 1.3 ), 1.0 );
-  return vec2( 1.0, 0.0 );
+  float mid = 0.0;
+  float far = 0.0;
+  for ( int j = 0; j < 8; j ++ ) {
+    vec2 o = vogelDiskSample( j, 8, phi ) * ${f(FAR_EDGES[0]![1])} * perM;
+    mid += 1.0 - gta7Tap( directionalShadowMap[ 0 ], c, o, dz, ${f(FAR_EDGES[1]![0] / SHADOW_DEPTH)} );
+    far += 1.0 - gta7Tap( directionalShadowMap[ 0 ], c, o, dz, ${f(FAR_EDGES[0]![0] / SHADOW_DEPTH)} );
+  }
+  if ( mid < 0.01 ) return vec2( 1.0, 0.0 );
+  if ( mid > 7.99 ) return vec2( 0.0, 1.0 );
+  float r = mix( ${f(FAR_EDGES[1]![1])}, ${f(FAR_EDGES[0]![1])}, clamp( far / mid, 0.0, 1.0 ) ) * perM;
+  return vec2( gta7Lit( directionalShadowMap[ 0 ], c, dz, r, ${f(FAR_EDGES[1]![0] / 2 / SHADOW_DEPTH)}, 22, phi + 1.3 ), 1.0 );
 }
 
 // What stands near the point, from either map ('span' metres across).

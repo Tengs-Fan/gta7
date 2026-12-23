@@ -2,8 +2,8 @@
 import math
 
 import numpy as np
-from bodies import Pickup, Shape, two_sided
-from carkit import Patch, smax, smin, smooth_line
+from bodies import Pickup, Shape, Van, two_sided
+from carkit import Curve, Patch, glyphs, smax, smin, smooth_line, step01
 
 
 class Solid:
@@ -84,11 +84,11 @@ class Moved:
         return self.curve(t) + self.by
 
 
-def shutter(s, z0, z1, y0, y1, x=None):
+def shutter(s, z0, z1, y0, y1, x=None, slat=0.055):
     """A roller shutter let into the flank: slats in satin metal with a frame."""
     p = Patch('satin', 1)
     x = x if x is not None else s.side_pt((z0 + z1) / 2, (y0 + y1) / 2)[0]
-    n = int(round((y1 - y0) / 0.055))
+    n = int(round((y1 - y0) / slat))
     G = []
     for k in range(n):
         a, b = y0 + (y1 - y0) * k / n, y0 + (y1 - y0) * (k + 1) / n
@@ -112,62 +112,182 @@ def outward(p):
     return p
 
 
+def relief(u, v, plates, edge=0.016):
+    """How far a wall stands out at (u, v): plates (u0, u1, v0, v1, out), their corners rounded and their edges sloped over `edge` metres."""
+    out = 0.0
+    for u0, u1, v0, v1, d in plates:
+        r = 0.03
+        a, b = np.abs(u - (u0 + u1) / 2) - (u1 - u0) / 2 + r, np.abs(v - (v0 + v1) / 2) - (v1 - v0) / 2 + r
+        sd = np.hypot(np.maximum(a, 0), np.maximum(b, 0)) + np.minimum(np.maximum(a, b), 0) - r
+        out = out + d * step01(-sd, -edge / 2, edge / 2)
+    return out
+
+
+def flares(s, x, out, w, name='plastic', square=0.0, lod=2, n=28):
+    """Mudguard edges round both arches: a band `w` wide standing `out` from the flank at x(y, z), its lip turned in. `square`: how
+    far its corners reach out of the round."""
+    ps = []
+    for zc in (s.a, -s.a):
+        p = Patch(name, lod)
+        G = []
+        lo = math.asin(max(-0.95, (s.BOTTOM + 0.02 - s.R) / (s.R + s.ARCH)))
+        for t in np.linspace(lo, math.pi - lo, n):
+            c_, s_ = math.cos(t), math.sin(t)
+            k = 1 + square * (1 - abs(math.cos(2 * t))) * (s_ > 0)
+            r0 = s.R + s.ARCH - 0.012
+            at = lambda d: (s.R + (r0 + d) * k * s_, zc + (r0 + d) * k * c_)
+            G.append([(x(*at(d)) + e, *at(d)) for d, e in ((0.0, -0.10), (0.0, out - 0.006), (0.006, out), (w * 0.62, out * 0.86), (w * 0.92, out * 0.45), (w, -0.006))])
+        G = np.array(G)
+        for a, b in zip(range(5), range(1, 6)):
+            p.grid(G[:, [a, b]])
+        ps.append(outward(p))
+    return ps
+
+
+def arm_mirror(s, z, y, w=0.17, h=0.30, d=0.085, reach=0.10, lift=0.16, ahead=0.03):
+    """A truck's mirror on the door at (z, y): a tall squared head on two arms, a flat glass over a small convex one."""
+    f0, f1 = s.side_pt(z - 0.03, y - 0.09), s.side_pt(z - 0.03, y)
+    c = np.array([f1[0] + reach + w / 2, y + lift, z + ahead])
+    k = Patch('plastic', 2)
+    k.box(c - [w / 2, h / 2, d / 2], c + [w / 2, h / 2, d / 2], 0.028)
+    a = Patch('plastic', 2)
+    a.box((f0[0] - 0.02, f0[1] - 0.025, z - 0.065), (f1[0] + 0.014, f1[1] + 0.025, z + 0.005), 0.007)
+    rail(a, [(f0[0], f0[1], f0[2]), (f0[0] + 0.07, f0[1] + 0.005, f0[2] + ahead * 0.5), (c[0] - w * 0.18, c[1] - h / 2 - 0.02, c[2]), (c[0] - w * 0.18, c[1] - h * 0.3, c[2])], 0.013, 5)
+    rail(a, [(f1[0], f1[1], f1[2]), (f1[0] + 0.05, f1[1] + 0.02, f1[2] + ahead * 0.5), (c[0] - w * 0.36, c[1] - h * 0.05, c[2])], 0.013, 5)
+    m = Patch('mirror', 1)
+    b = c[2] - d / 2 - 0.002
+    m.box((c[0] - w / 2 + 0.018, c[1] - h * 0.18, b - 0.002), (c[0] + w / 2 - 0.018, c[1] + h / 2 - 0.02, b + 0.002), 0)
+    m.box((c[0] - w / 2 + 0.018, c[1] - h / 2 + 0.02, b - 0.002), (c[0] + w / 2 - 0.018, c[1] - h * 0.22, b + 0.002), 0)
+    return [k, a, m]
+
+
+def latch(x, y, z, side=1):
+    """A locker's paddle latch: a bright dished plate and its handle, on the flank at x."""
+    c, k = Patch('chrome', 1), Patch('shade', 0)
+    c.box((x - 0.006, y - 0.065, z - 0.045), (x + 0.007, y + 0.065, z + 0.045), 0.005)
+    k.box((x + 0.004, y - 0.042, z - 0.030), (x + 0.008, y + 0.036, z + 0.030), 0)
+    c.box((x + 0.006, y - 0.050, z - 0.024), (x + 0.016, y + 0.018, z + 0.024), 0.004)
+    return [c, k]
+
+
+def bolts(p, x, pts, r=0.011, out=0.007):
+    for z, y in pts:
+        a = x(y, z)
+        p.lathe([(a - 0.002, r), (a + out * 0.8, r * 0.85), (a + out, 0.0001)], 5, (0, y, z), 0)
+
+
 def rail(p, pts, r=0.014, n=7):
     p.tube(np.array(pts, float), r, n)
 
 
-class Ambulance(Pickup):
-    """A box module on a pickup's cab and frame."""
+class Ambulance(Van):
+    """A box module behind a van's cab: a tall upright screen over a short high bonnet, its roof near the box's."""
     spec, WIDTH = 'ambulance', 2.1
-    L, H = 5.4, 2.5
-    bed = None
+    L, HW, H, R = 5.4, 1.0, 2.5, 0.395
     livery = 0
-    zmid = 0.0
-    BOX = (-2.70, -0.60, 0.44, 2.425, 1.045)
+    BOTTOM = 0.36
+    ARCH = 0.06
+    k_nose, k_top, k_end = 0.06, 0.11, 0.09
+    clad = (0.045, 0.43)
+    flare = 0.02
+    bars, bar_step = 'chrome', 0.058
+    bulkhead = None
+    # The module's back, front, floor, roof and half width; it stands clear of the sim's width by its mudguards.
+    BOX = (-2.63, 0.02, 0.44, 2.425, 1.018)
+    # Lockers let into its flank (z, z, y, y, out), a header standing out over them, and the back doors.
+    PLATES = [(-0.52, -0.10, 0.60, 2.17, -0.014), (-2.55, -2.17, 1.24, 2.17, -0.014), (-2.55, -2.27, 0.56, 0.93, -0.012), (-2.08, -0.62, 1.24, 2.17, 0.009)]
+    BACK = [(-0.80, 0.80, 0.62, 2.20, -0.016)]
+    mirror = None
     fog = None
     side_lines = [
-        [(-0.72, 0.60), (-0.72, 1.3), (-0.72, 2.22)], [(-1.12, 0.60), (-1.12, 1.3), (-1.12, 2.22)], [(-0.72, 0.60), (-1.12, 0.60)], [(-0.72, 2.22), (-1.12, 2.22)],
-        [(-2.18, 1.24), (-2.18, 1.7), (-2.18, 2.22)], [(-2.62, 0.60), (-2.62, 1.4), (-2.62, 2.22)], [(-2.18, 2.22), (-2.62, 2.22)], [(-2.18, 1.24), (-2.62, 1.24)],
+        [(-0.115, 0.615), (-0.115, 1.3), (-0.115, 2.155)], [(-0.505, 0.615), (-0.505, 1.3), (-0.505, 2.155)], [(-0.115, 0.615), (-0.505, 0.615)], [(-0.115, 2.155), (-0.505, 2.155)],
+        [(-2.185, 1.255), (-2.185, 1.7), (-2.185, 2.155)], [(-2.535, 1.255), (-2.535, 1.7), (-2.535, 2.155)], [(-2.185, 2.155), (-2.535, 2.155)], [(-2.185, 1.255), (-2.535, 1.255)],
+        [(-2.285, 0.575), (-2.285, 0.75), (-2.285, 0.915)], [(-2.535, 0.575), (-2.535, 0.75), (-2.535, 0.915)], [(-2.285, 0.575), (-2.535, 0.575)], [(-2.285, 0.915), (-2.535, 0.915)],
     ]
-    gate = [[(0.0, 0.62), (0.4, 0.62), (0.80, 0.62)], [(0.80, 0.62), (0.80, 1.3), (0.80, 2.20)], [(0.0, 2.20), (0.4, 2.20), (0.80, 2.20)], [(0.008, 0.62), (0.008, 1.3), (0.008, 2.20)]]
-    tail_lamp = [(0.86, 0.70, 0.02), (0.86, 1.10, 0.02), (0.985, 1.10, 0.02), (0.985, 0.70, 0.02)]
-    panels = [Pickup.panels[0],
-              ('black', [(0.10, 1.46, 0.04), (0.10, 1.98, 0.04), (0.70, 1.98, 0.04), (0.70, 1.46, 0.04)], -1),
-              ('red', [(-1, 0.99), (1.20, 0.99), (1.20, 1.15), (-1, 1.15)], -1), ('blue', [(-1, 1.17), (1.20, 1.17), (1.20, 1.205), (-1, 1.205)], -1)]
-    side_panels = [('red', [(-2.8, 0.99), (-2.8, 1.15), (1.10, 1.15), (1.62, 1.07), (1.62, 1.03), (1.10, 0.99)]), ('blue', [(-2.8, 1.17), (-2.8, 1.205), (1.10, 1.205), (1.10, 1.17)])]
-    plate_r = 0.80
-    bumper_r = [(0.0, 0.52), (0.4, 0.52), (0.9, 0.52)]
+    gate = [[(0.0, 0.635), (0.4, 0.635), (0.785, 0.635)], [(0.785, 0.635), (0.785, 1.3), (0.785, 2.185)], [(0.0, 2.185), (0.4, 2.185), (0.785, 2.185)], [(0.008, 0.635), (0.008, 1.3), (0.008, 2.185)]]
+    dlo = [(1.515, 1.42, 0.04), (1.36, 1.68, 0.3), (1.15, 2.0, 0.08), (0.36, 1.995, 0.06), (0.32, 1.7, 0.3), (0.32, 1.41, 0.05), (1.0, 1.385, 0.6)]
+    screen = [(0.0, 2.045, 0), (0.72, 2.01, 0.08), (0.80, 1.72, 0.4), (0.86, 1.47, 0.06), (0.0, 1.42, 0)]
     back = None
+    head = [(0.68, 0.90, 0.03), (0.68, 1.08, 0.03), (0.95, 1.09, 0.08), (1.16, 1.09, 0.03), (1.17, 0.98, 0.04), (1.12, 0.90, 0.04)]
+    tail_lamp = [(0.86, 0.70, 0.02), (0.86, 1.10, 0.02), (0.985, 1.10, 0.02), (0.985, 0.70, 0.02)]
+    grille = [(-1, 1.09), (0.0, 1.09, 0), (0.53, 1.09, 0.04), (0.60, 0.95, 0.05), (0.54, 0.77, 0.04), (0.0, 0.76, 0), (-1, 0.76)]
+    intake = Pickup.intake
+    side_panels = [('satin', [(-2.70, 0.40), (-2.70, 0.545), (0.02, 0.545), (0.02, 0.40)]), ('red', [(-2.8, 0.99), (-2.8, 1.15), (1.30, 1.15), (1.62, 1.09), (1.62, 1.05), (1.30, 0.99)]), ('blue', [(-2.8, 1.17), (-2.8, 1.205), (1.30, 1.205), (1.30, 1.17)])]
+    bonnet_edge = [(0, 1.155), (0.35, 1.16), (0.60, 1.17), (0.80, 1.20), (0.95, 1.24)]
+    bonnet_side = [(0.80, 2.32), (0.83, 2.12), (0.845, 1.92), (0.85, 1.70)]
+    doors = [[(1.08, 0.47), (1.08, 0.66), (1.20, 0.88), (1.45, 1.03), (1.57, 1.17), (1.585, 1.36)], [(0.21, 0.47), (0.21, 1.0), (0.21, 1.6), (0.22, 2.02), (0.32, 2.085), (0.95, 2.08)]]
+    door_foot = [(1.08, 0.47), (0.21, 0.47)]
+    handles = [(0.34, 1.27)]
+    bumper_f, bumper_r = Pickup.bumper_f, [(0.0, 0.52), (0.4, 0.52), (0.9, 0.52)]
+    plate_f, plate_r = 0.58, 0.80
+    belt = 1.405
+    screen_bow = 0.06
+    rows, dash = (0.70, None), (1.58, 1.12)
     reach = 2.4
-    handles = [(-0.50, 1.075)]
 
     def setup(s):
-        Pickup.setup(s)
-        s.nose = Moved(s.nose, 0.05)
+        s.top = Curve([(-2.7, 2.05), (-0.6, 2.16), (0.75, 2.175), (1.06, 2.155), (1.20, 2.07), (1.38, 1.80), (1.56, 1.52), (1.655, 1.395), (1.80, 1.35), (2.1, 1.305), (2.36, 1.235), (2.54, 1.12), (2.66, 0.94)], 0.035)
+        s.crown = Curve([(-2.6, 0.03), (0.2, 0.035), (0.9, 0.07), (1.5, 0.11), (2.1, 0.08), (2.6, 0.06)], 0.1)
+        s.plan = Curve([(-2.65, -0.03), (-1.6, 0.0), (0.8, 0.0), (1.3, -0.008), (1.8, -0.025), (2.2, -0.055), (2.65, -0.12)], 0.12)
+        s.sect = Curve([(0.25, 0.93), (0.38, 0.965), (0.5, 0.99), (0.7, 1.0), (0.95, 1.005), (1.2, 1.0), (1.42, 0.985), (1.75, 0.95), (2.0, 0.915), (2.2, 0.88)], 0.02)
+        s.nose = Curve([(0.25, 2.50), (0.36, 2.57), (0.44, 2.645), (0.6, 2.66), (0.7, 2.645), (0.85, 2.635), (1.0, 2.605), (1.10, 2.54), (1.16, 2.50), (1.26, 2.38), (1.38, 2.15), (1.55, 2.05), (2.5, 2.05)], 0.02)
+        s.tail = Curve([(0.25, -2.45), (0.38, -2.55), (0.6, -2.56), (1.2, -2.56), (2.3, -2.55)], 0.02)
+        s.cf = Curve([(0, 0), (0.25, 0.006), (0.5, 0.03), (0.7, 0.07), (0.86, 0.135), (0.97, 0.25), (1.07, 0.45)], 0.03)
+        s.cr = Curve([(0, 0), (0.7, 0.01), (1.07, 0.1)], 0.03)
+        # Chevrons across the back doors, rising to the middle.
+        s.panels = [Pickup.panels[0], ('black', [(0.10, 1.46, 0.04), (0.10, 1.98, 0.04), (0.70, 1.98, 0.04), (0.70, 1.46, 0.04)], -1)]
+        for k in range(-5, 12):
+            u0 = 0.55 + k * 0.17
+            o = clip_y([(0.02, u0), (0.02, u0 + 0.17), (0.775, u0 + 0.17 - 0.755), (0.775, u0 - 0.755)], 0.65, 1.36)
+            if len(o) > 2:
+                s.panels.append(('lime' if k % 2 else 'red', [(a, b, 0) for a, b in o], -1))
 
     def __call__(s, x, y, z):
-        f = Pickup.__call__(s, x, y, z)
+        f = Van.__call__(s, x, y, z)
         z0, z1, y0, y1, w = s.BOX
         ax = np.abs(x)
         k = 0.075
-        b = smax(smax(smax(ax - w, y - y1, k), smax(z - z1, z0 - z, k), k), y0 - y, 0.03)
+        side = ax - w - relief(z, y, s.PLATES)
+        b = smax(smax(smax(side, y - y1, k), smax(z - z1, z0 - z - relief(ax, y, s.BACK), k), k), y0 - y, 0.03)
         return smin(f, b, 0.01)
 
     def extra(s, _):
-        out = [q for q in Pickup.extra(s, _) if not getattr(q, 'whole', False)]
+        out = []
+        step = Patch('plastic', 2)
+        step.box((0.90, 0.375, 0.14), (1.0, 0.41, 1.04), 0.015)
+        out.append(step)
         z0, z1, y0, y1, w = s.BOX
         t = Patch('satin', 2)
-        # Corner trims of the box, a drip rail along its top edges, the rear step and grab rails by the doors.
-        t.box((w - 0.004, y1 - 0.11, z0 + 0.06), (w + 0.012, y1 - 0.085, z1 - 0.06), 0.003)
-        t.box((-0.0, 0.40, z0 - 0.0), (0.98, 0.45, z0 + 0.12), 0.01)
-        rail(t, [(0.055, 1.15, z0 - 0.035), (0.055, 1.42, z0 - 0.035)], 0.010)
-        rail(t, [(w + 0.035, 1.25, -1.16), (w + 0.035, 1.75, -1.16)], 0.011)
+        # A drip rail along the box's top edge, the tread-plate step at its back, grab rails by the doors.
+        t.box((w - 0.004, y1 - 0.10, z0 + 0.06), (w + 0.014, y1 - 0.078, z1 - 0.06), 0.003)
+        t.box((-0.0, 0.42, z0 - 0.09), (0.90, 0.452, z0 + 0.06), 0.006)
+        rail(t, [(0.055, 1.42, z0 + 0.012), (0.055, 1.42, z0 - 0.035), (0.055, 1.90, z0 - 0.035), (0.055, 1.90, z0 + 0.012)], 0.010)
+        rail(t, [(w - 0.01, 1.22, -0.57), (w + 0.040, 1.22, -0.57), (w + 0.040, 1.86, -0.57), (w - 0.01, 1.86, -0.57)], 0.011)
         h = Patch('plastic', 1)
-        for y in (0.85, 1.42, 2.0):
-            h.box((0.805, y - 0.04, z0 - 0.012), (0.845, y + 0.04, z0 + 0.02), 0.005)
-        h.box((w - 0.01, 1.42, -2.26), (w + 0.018, 1.52, -2.22), 0.004)
-        h.box((w - 0.01, 1.42, -0.80), (w + 0.018, 1.52, -0.76), 0.004)
-        return out + [t, h]
+        # The step's rubber buffers, the hinges of the doors, a rub rail along the flank.
+        h.box((0.90, 0.38, z0 - 0.095), (1.0, 0.50, z0 + 0.03), 0.018)
+        h.box((-0.0, 0.40, z0 - 0.094), (0.90, 0.421, z0 + 0.04), 0.004)
+        for y in (0.80, 1.42, 2.02):
+            h.box((0.79, y - 0.05, z0 - 0.012), (0.835, y + 0.05, z0 + 0.02), 0.006)
+        for a, b in ((z1 - 0.02, -s.a + 0.57), (-s.a - 0.57, z0 + 0.03)):
+            h.box((w - 0.004, 0.945, b), (w + 0.020, 0.978, a), 0.008)
+        out += flares(s, lambda y, z: w, 0.030, 0.075)
+        # The lockers' latches; a vent low in the header; the unit on the roof.
+        for z, y in ((-0.455, 1.36), (-2.245, 1.42), (-2.335, 0.75)):
+            out += latch(w - 0.013, y, z)
+        g = Patch('plastic', 1)
+        for k in range(5):
+            g.box((w + 0.006, 1.30 + k * 0.022, -2.02), (w + 0.018, 1.311 + k * 0.022, -1.82), 0.002)
+        a = Patch('paint', 2)
+        a.box((-0.0, y1 - 0.02, -2.05), (0.42, y1 + 0.065, -1.30), 0.03)
+        # Side markers.
+        m = Patch('amber', 1)
+        for z in (-0.12, -2.52):
+            m.box((w - 0.002, 0.862, z - 0.04), (w + 0.010, 0.890, z + 0.04), 0)
+        # The wall between the cab and the module.
+        wall = Patch('carpet', 2)
+        wall.box((-0.0, 0.50, 0.03), (0.90, 2.02, 0.07), 0)
+        return out + [wall] + arm_mirror(s, 1.40, 1.36) + [t, h, g, a, m]
 
 
 class SwatVan(Slab):
@@ -176,13 +296,14 @@ class SwatVan(Slab):
     L, HW, H, R = 5.8, 1.14, 2.6, 0.45
     BOTTOM = 0.42
     ARCH = 0.075
-    clad = (0.055, 0.50)
+    clad = None
     bars, bar_step = 'plastic', 0.045
-    mirror_size, mirror_tall, mirror_cap = 1.2, 1.7, False
+    # Armour plates bolted to its flank (z, z, y, y, out): over the lockers, along the body, behind the back wheel.
+    PLATES = [(-1.10, 0.80, 0.60, 1.40, 0.016), (-2.80, 0.80, 1.47, 2.36, 0.016), (-2.80, -2.37, 0.66, 1.40, 0.016), (-0.95, 0.30, 0.70, 1.30, -0.012)]
 
     def build(s):
-        taper = lambda y, z: 1.135 - 0.10 * np.clip((y - 1.38) / 1.1, 0, 1)
-        hood = lambda y, z: 1.12 - 0.05 * np.clip((z - 1.6) / 1.3, 0, 1) - 0.05 * np.clip((y - 1.05) / 0.35, 0, 1)
+        taper = lambda y, z: 1.098 - 0.13 * np.clip((y - 1.42) / 1.05, 0, 1) + relief(z, y, s.PLATES)
+        hood = lambda y, z: 1.09 - 0.05 * np.clip((z - 1.6) / 1.3, 0, 1) - 0.05 * np.clip((y - 1.05) / 0.35, 0, 1)
         return [Solid([(-2.89, 0.46), (-2.89, 1.40), (-2.80, 2.42), (-2.74, 2.475), (1.54, 2.475), (2.04, 1.44), (2.08, 1.2), (2.08, 0.42), (-2.7, 0.42)], taper, 0.05, 0.05),
                 Solid([(1.6, 0.46), (1.6, 1.445), (2.15, 1.42), (2.62, 1.29), (2.82, 1.10), (2.82, 0.62), (2.70, 0.46)], hood, 0.07, 0.07, 0.05, 1.5)]
 
@@ -203,101 +324,148 @@ class SwatVan(Slab):
     bonnet_edge = [(0, 1.17), (0.5, 1.17), (1.0, 1.17)]
     bonnet_side = [(0.90, 2.62), (0.92, 2.35), (0.94, 2.10)]
     cowl, cowl_x = None, 0
-    doors = [[(1.12, 0.62), (1.13, 0.80), (1.26, 1.06), (1.50, 1.16), (1.96, 1.18), (1.97, 1.45), (1.64, 2.18)], [(0.88, 0.62), (0.88, 1.4), (0.88, 2.18)], [(-2.0, 1.45), (-2.0, 1.9), (-2.0, 2.2)]]
+    doors = [[(1.12, 0.62), (1.13, 0.80), (1.26, 1.06), (1.50, 1.16), (1.96, 1.18), (1.97, 1.45), (1.64, 2.18)], [(0.88, 0.62), (0.88, 1.4), (0.88, 2.18)]]
     door_foot = [(1.12, 0.62), (0.88, 0.62)]
     hinged = 2
-    side_lines = [[(0.88, 2.18), (1.64, 2.18)]]
+    side_lines = [[(0.88, 2.18), (1.64, 2.18)], [(-0.93, 0.72), (-0.93, 1.0), (-0.93, 1.28)], [(0.28, 0.72), (0.28, 1.0), (0.28, 1.28)], [(-0.325, 0.72), (-0.325, 1.0), (-0.325, 1.28)], [(-0.93, 0.72), (0.28, 0.72)], [(-0.93, 1.28), (0.28, 1.28)]]
     gate = [[(0.008, 0.66), (0.008, 1.4), (0.008, 2.30)], [(0.84, 0.66), (0.84, 1.4), (0.82, 2.30)], [(0.0, 0.66), (0.84, 0.66)], [(0.0, 2.30), (0.82, 2.30)]]
     handles = [(1.02, 1.40)]
     bumper_f = [(0.0, 0.73), (0.6, 0.73), (1.3, 0.73)]
     bumper_r = [(0.0, 0.625), (0.6, 0.625), (1.1, 0.625)]
     plate_f, plate_r, plate_z = 0.56, 0.98, 2.89
-    mirror = (1.88, 1.55)
+    mirror = None
     exhausts = []
     rows, dash = (1.0, None), (1.86, 1.46)
 
     def extra(s, _):
-        out = []
-        g = Patch('plastic', 2)
-        # The ram: two uprights and two bars, on arms from the frame.
+        flank = lambda y, z: s.side_pt(z, y)[0]
+        g, st, hooks = Patch('plastic', 2), Patch('satin', 1), Patch('plastic', 0)
+        # The bumper: a folded steel beam with its ends cut back, the ram's uprights and two bars on it, tow hooks.
         z = 2.90
-        g.box((0.40, 0.52, z - 0.09), (0.47, 1.16, z - 0.01), 0.01)
-        for y in (0.60, 1.08):
-            g.box((-0.0, y - 0.035, z - 0.085), (0.62, y + 0.035, z - 0.015), 0.01)
-        # Running boards, hinges, grab rails and a roof hatch.
-        g.box((1.06, 0.40, -0.95), (1.15, 0.44, 0.92), 0.008)
-        for z0, y in ((1.97, 1.26), (1.95, 1.48)):
-            q = s.side_pt(z0, y)
-            g.box((q[0] - 0.01, y - 0.05, z0 - 0.02), (q[0] + 0.02, y + 0.05, z0 + 0.03), 0.005)
+        g.box((-0.0, 0.50, z - 0.14), (0.80, 0.70, z - 0.03), 0.018)
+        g.box((0.78, 0.52, z - 0.26), (1.10, 0.68, z - 0.08), 0.018)
+        g.box((0.38, 0.52, z - 0.06), (0.46, 1.17, z - 0.004), 0.012)
+        for y in (0.86, 1.13):
+            g.box((-0.0, y - 0.028, z - 0.055), (0.62, y + 0.028, z - 0.009), 0.014)
+        rail(hooks, [(0.60, 0.56, z - 0.04), (0.60, 0.535, z + 0.005), (0.60, 0.60, z + 0.012), (0.60, 0.625, z - 0.04)], 0.013)
+        # Bars over the lamps.
+        for y in (0.945, 1.035):
+            q = s.end_pt(0.82, y, 1)
+            hooks.box((0.665, y - 0.007, q[2] + 0.012), (0.99, y + 0.007, q[2] + 0.026), 0.003)
+        # Running boards on brackets, their tread bright; the step at the back.
+        g.box((1.00, 0.385, -0.98), (1.135, 0.425, 0.90), 0.010)
+        for z0 in np.arange(-0.85, 0.9, 0.42):
+            g.box((0.96, 0.40, z0 - 0.02), (1.05, 0.50, z0 + 0.02), 0.004)
+        st.box((1.045, 0.424, -0.94), (1.125, 0.432, 0.86), 0)
+        g.box((-0.0, 0.44, -2.935), (0.80, 0.485, -2.80), 0.010)
+        # Hinges.
+        for z0, y in ((1.945, 1.24), (1.925, 1.47)):
+            x = flank(y, z0)
+            g.box((x - 0.01, y - 0.055, z0 - 0.025), (x + 0.024, y + 0.055, z0 + 0.03), 0.007)
         for y in (0.85, 1.45, 2.05):
-            q = s.end_pt(0.86, y, -1)
-            g.box((0.83, y - 0.05, q[2] - 0.02), (0.89, y + 0.05, q[2] + 0.02), 0.005)
+            q = s.end_pt(0.875, y, -1)
+            g.box((0.835, y - 0.055, q[2] - 0.026), (0.90, y + 0.055, q[2] + 0.02), 0.007)
+        # Grab rails: by the back doors' middle, behind the cab's doors, and along the roof's edge on stanchions.
         q = s.end_pt(0.08, 1.35, -1)
-        rail(g, [(0.07, 1.22, q[2] - 0.045), (0.07, 1.55, q[2] - 0.045)], 0.013)
-        rail(g, [(s.side_pt(0.78, 1.2)[0] + 0.045, 1.10, 0.78), (s.side_pt(0.78, 1.9)[0] + 0.05, 1.95, 0.78)], 0.014)
+        rail(st, [(0.07, 1.14, q[2]), (0.07, 1.14, q[2] - 0.05), (0.07, 1.58, q[2] - 0.05), (0.07, 1.58, q[2])], 0.012)
+        rail(st, [(flank(1.52, 0.70), 1.52, 0.70), (flank(1.52, 0.70) + 0.05, 1.52, 0.70), (flank(2.2, 0.70) + 0.05, 2.20, 0.70), (flank(2.2, 0.70), 2.20, 0.70)], 0.012)
+        rail(g, [(0.88, 2.47, 0.62), (0.88, 2.535, 0.55), (0.88, 2.535, -2.55), (0.88, 2.47, -2.62)], 0.015, 5)
+        for z0 in (-1.7, -0.75):
+            rail(g, [(0.88, 2.46, z0), (0.88, 2.535, z0)], 0.011, 6)
+        # The roof: a hatch on its coaming, the vent of its fans.
         hatch = Patch('paint', 1)
-        hatch.box((-0.0, 2.465, -1.95), (0.36, 2.505, -1.15), 0.015)
-        # Bolts along the armour's seams.
-        b = Patch('plastic', 1)
-        for z0 in np.arange(-2.6, 0.7, 0.28):
-            q = s.side_pt(z0, 2.30)
-            b.box((q[0] - 0.004, 2.29, z0 - 0.011), (q[0] + 0.008, 2.312, z0 + 0.011), 0)
-        # Frames round the ports.
+        hatch.box((-0.0, 2.465, -1.95), (0.36, 2.495, -1.15), 0.010)
+        hatch.box((-0.0, 2.492, -1.92), (0.33, 2.522, -1.18), 0.014)
+        hatch.box((-0.0, 2.465, -0.55), (0.30, 2.545, 0.10), 0.03)
+        # Bolts round the armour plates.
+        b = Patch('plastic', 0)
+        spots = []
+        for z0, z1, y0, y1, d in s.PLATES:
+            if d < 0:
+                continue
+            for y in (y0 + 0.035, y1 - 0.035):
+                spots += [(z, y) for z in np.linspace(z0 + 0.05, z1 - 0.05, max(2, round((z1 - z0) / 0.30)))]
+            for z in (z0 + 0.035, z1 - 0.035):
+                spots += [(z, y) for y in np.linspace(y0 + 0.2, y1 - 0.2, max(1, round((y1 - y0 - 0.4) / 0.28) + 1))]
+        clear = lambda z, y: math.hypot(y - s.R, abs(z) - s.a) > s.R + s.ARCH + 0.11
+        bolts(b, flank, [q for q in spots if clear(*q)], 0.012, 0.009)
+        # Armoured frames: round the ports, the cab's window and the back's.
         f = Patch('plastic', 1)
         x = lambda y: s.side_pt(-0.9, y)[0]
         for y in (1.53, 2.11):
-            f.box((x(y) - 0.02, y - 0.022, -1.43), (x(y) + 0.02, y + 0.022, -0.37), 0.006)
-        for z0 in (-1.415, -0.385):
-            f.box((x(2.1) - 0.02, 1.53, z0 - 0.022), (x(1.55) + 0.02, 2.11, z0 + 0.022), 0.006)
-        return [g, hatch, b, f]
+            f.box((x(y) - 0.02, y - 0.026, -1.435), (x(y) + 0.026, y + 0.026, -0.365), 0.007)
+        for z0 in (-1.412, -0.388):
+            f.box((x(2.1) - 0.02, 1.53, z0 - 0.026), (x(1.55) + 0.024, 2.11, z0 + 0.026), 0.007)
+        w = [(z, y) for z, y, _ in s.dlo]
+        for (za, ya), (zb, yb) in zip(w, w[1:] + w[:1]):
+            rail(f, [(flank(ya, za) + 0.004, ya, za), (flank(yb, zb) + 0.004, yb, zb)], 0.020, 4)
+        o = [s.end_pt(px, py, -1) for px, py, _ in ((0.20, 1.70, 0), (0.20, 2.05, 0), (0.66, 2.05, 0), (0.66, 1.70, 0))]
+        for a, c in zip(o, o[1:] + o[:1]):
+            rail(f, [a, c], 0.017, 4)
+        # Latches of the lockers under the body.
+        out = latch(flank(1.0, -0.33) - 0.002, 1.02, -0.27) + latch(flank(1.0, -0.33) - 0.002, 1.02, -0.38)
+        # Side markers.
+        m = Patch('amber', 1)
+        for z0 in (0.70, -2.70):
+            m.box((flank(0.72, z0) - 0.004, 0.705, z0 - 0.045), (flank(0.72, z0) + 0.010, 0.735, z0 + 0.045), 0)
+        # Its word, on both flanks behind the ports.
+        word = Patch('white', 1)
+        word.whole = True
+        V, T = glyphs('POLICE', 0.21, 3)
+        for sg in (1, -1):
+            word.tris(np.array([(sg * (flank(1.72 + y, -2.08) + 0.004), 1.72 + y, -2.08 - sg * x) for x, y in V])[T])
+        return [g, st, hooks, hatch, b, f, m, word] + out + flares(s, lambda y, z: 1.094, 0.044, 0.085, square=0.05) + arm_mirror(s, 1.90, 1.32, 0.19, 0.36, 0.10, 0.10, 0.24, 0.10)
 
 
 class FireEngine(Slab):
-    """A bonneted pumper: crew cab with two doors a side, the pump panel, then lockers behind shutters under a ladder."""
+    """A city pumper, its cab over the engine: a flat upright front under a deep screen, the front doors ahead of the wheels and the
+    crew's behind them, then the pump panel, lockers behind shutters and a ladder."""
     spec, WIDTH = 'firetruck', 2.45
     L, HW, H, R = 8.2, 1.215, 2.9, 0.5
     BOTTOM = 0.42
     ARCH = 0.08
     bars, bar_step = 'chrome', 0.07
-    mirror_size, mirror_tall, mirror_cap = 1.25, 1.9, False
     clad = None
-    grille_to = 0.48
-    join = 0.07
+    grille_to = 0.60
+    join = 0.012
+    zmid = 2.4  # in the cab: the glass's foot is looked for from here on, past the gap behind it
 
     def build(s):
-        cab = lambda y, z: 1.205 - 0.075 * np.clip((y - 1.45) / 1.0, 0, 1) ** 1.4
-        hood = lambda y, z: 1.17 - 0.16 * np.clip((z - 1.4) / 2.6, 0, 1) - 0.12 * np.clip((y - 1.0) / 0.55, 0, 1) ** 2
-        return [Solid([(-1.32, 0.46), (-1.32, 2.44), (-1.24, 2.515), (0.98, 2.515), (1.14, 2.46), (1.66, 1.50), (1.72, 1.2), (1.72, 0.46)], cab, 0.10, 0.09, 0.10, 0.6),
-                Solid([(1.1, 0.48), (1.1, 1.50), (2.2, 1.46), (3.55, 1.33), (3.86, 1.18), (3.96, 0.85), (3.94, 0.48)], hood, 0.13, 0.13, 0.16, 2.6),
-                Solid([(-4.08, 0.50), (-4.08, 2.33), (-1.36, 2.33), (-1.36, 0.42), (-3.9, 0.42)], 1.215, 0.03, 0.035)]
+        cab = lambda y, z: 1.205 - 0.055 * np.clip((y - 1.55) / 1.0, 0, 1) ** 1.4
+        return [Solid([(0.98, 0.46), (0.98, 2.50), (1.06, 2.565), (3.66, 2.565), (3.80, 2.50), (3.898, 1.30), (3.5, 0.46)], cab, 0.075, 0.10),
+                # (Its front below the screen stands a little proud. Both are flat, as such cabs' two-piece screens are.)
+                Solid([(3.2, 0.46), (3.2, 1.385), (3.90, 1.385), (3.945, 1.34), (3.945, 0.54), (3.89, 0.46)], cab, 0.03, 0.10),
+                Solid([(-4.08, 0.50), (-4.08, 2.33), (0.93, 2.33), (0.93, 0.42), (-3.9, 0.42)], 1.215, 0.03, 0.035)]
 
-    dlo = [(1.36, 1.62, 0.04), (0.98, 2.28, 0.06), (-1.08, 2.28, 0.06), (-1.08, 1.60, 0.05), (0.2, 1.585, 0.6)]
-    bpillar = [(0.16, 1.4), (0.03, 1.4), (0.03, 2.5), (0.16, 2.5)]
-    quarter = None
-    screen = [(0.0, 2.36, 0), (0.92, 2.34, 0.07), (1.03, 1.62, 0.07), (0.0, 1.57, 0)]
-    screen_bow = 0.04
+    dlo = [(3.665, 1.70, 0.05), (3.60, 2.34, 0.07), (1.14, 2.34, 0.06), (1.14, 1.70, 0.05)]
+    bpillar = [(2.64, 1.5), (2.50, 1.5), (2.50, 2.5), (2.64, 2.5)]
+    quarter = [(2.00, 1.5), (1.86, 1.5), (1.86, 2.5), (2.00, 2.5)]
+    screen = [(0.0, 2.40, 0), (1.03, 2.385, 0.08), (1.09, 1.46, 0.08), (0.0, 1.42, 0)]
+    screen_bow = 0.0
     back = None
-    belt = 1.60
-    head = [(0.66, 0.92, 0.03), (0.66, 1.10, 0.03), (0.95, 1.12, 0.04), (1.14, 1.13, 0.04), (1.12, 0.96, 0.05), (0.98, 0.90, 0.05)]
+    belt = 1.70
+    screen_post = 0.022
+    head = [(0.74, 0.80, 0.03), (0.74, 1.00, 0.03), (1.16, 1.00, 0.04), (1.16, 0.80, 0.04)]
     tail_lamp = [(1.00, 0.95, 0.02), (1.00, 1.38, 0.02), (1.15, 1.38, 0.02), (1.15, 0.95, 0.02)]
-    grille = [(-1, 1.16), (0.0, 1.16, 0), (0.50, 1.15, 0.05), (0.54, 0.98, 0.08), (0.50, 0.76, 0.05), (0.0, 0.76, 0), (-1, 0.76)]
+    grille = [(-1, 1.13), (0.0, 1.13, 0), (0.60, 1.13, 0.05), (0.60, 0.78, 0.05), (0.0, 0.78, 0), (-1, 0.78)]
     intake = fog = None
-    # The white band along cab and wings, and the chevrons on the back in red and lime.
-    side_panels = [('white', [(-1.30, 1.115), (-1.30, 1.255), (3.22, 1.225), (3.08, 1.095)])]
+    # The white band along the cab, and the chevrons on the back in red and lime.
+    side_panels = [('white', [(0.95, 1.115), (0.95, 1.255), (3.80, 1.255), (3.80, 1.115)]), ('satin', [(0.98, 0.40), (0.98, 0.60), (1.86, 0.60), (1.86, 0.40)]), ('satin', [(3.08, 0.40), (3.08, 0.60), (4.0, 0.60), (4.0, 0.40)])]
     bonnet_edge = None
-    bonnet_side = [(0.98, 3.30), (1.0, 2.6), (1.0, 2.0), (0.99, 1.76)]
+    bonnet_side = None
     cowl, cowl_x = None, 0
-    doors = [[(1.44, 0.62), (1.44, 1.1), (1.44, 1.52), (1.02, 2.38)], [(0.10, 0.62), (0.10, 1.5), (0.10, 2.38)], [(-1.16, 0.62), (-1.16, 1.5), (-1.16, 2.38)]]
-    door_foot = [(1.44, 0.62), (0.10, 0.62), (-1.16, 0.62)]
-    side_lines = [[(-1.16, 2.38), (1.02, 2.38)]]
+    doors = [[(3.66, 0.62), (3.66, 1.2), (3.655, 1.6), (3.60, 2.40)], [(3.09, 0.62), (3.03, 0.82), (2.86, 1.03), (2.68, 1.14), (2.58, 1.20), (2.57, 1.5), (2.57, 2.40)]]
+    door_foot = [(3.66, 0.62), (3.09, 0.62)]
+    hinged = 2
+    side_lines = [[(2.57, 2.40), (3.60, 2.40)], [(1.83, 0.62), (1.83, 1.5), (1.83, 2.40)], [(1.07, 0.62), (1.07, 1.5), (1.07, 2.40)], [(1.07, 2.40), (1.83, 2.40)], [(1.07, 0.62), (1.83, 0.62)]]
     gate = []
-    handles = [(0.24, 1.42), (-1.02, 1.42)]
+    handles = [(2.70, 1.50), (1.20, 1.50)]
     bumper_f = [(0.0, 0.70), (0.6, 0.70), (1.2, 0.70)]
     bumper_r = [(0.0, 0.60), (0.6, 0.60), (1.1, 0.60)]
     plate_f, plate_r, plate_z = 0.54, 0.78, 4.10
-    mirror = (1.42, 1.62)
+    mirror = None
     exhausts = []
-    rows, dash, shelf = (0.15, -0.85), (1.42, 0.62), None
+    rows, dash, shelf = (2.72, 1.40), (3.80, 3.24), None
 
     def setup(s):
         Slab.setup(s)
@@ -318,79 +486,116 @@ class FireEngine(Slab):
         G = []
         # (Seen from above: a shallow bow, then round corners of 22 cm back along the wings.)
         path = [(x, 4.10 - 0.05 * (x / 0.97) ** 2, 0.0) for x in np.linspace(0, 0.97, 7)]
-        path += [(0.97 + 0.22 * math.sin(t), 3.83 + 0.22 * math.cos(t), t) for t in np.linspace(0.2, math.pi / 2, 7)] + [(1.19, 3.55, math.pi / 2)]
+        path += [(0.97 + 0.22 * math.sin(t), 3.83 + 0.22 * math.cos(t), t) for t in np.linspace(0.2, math.pi / 2, 7)] + [(1.19, 3.745, math.pi / 2)]
         for x, z, t in path:
             G.append([(x - d * math.sin(t), y, z - d * math.cos(t)) for d, y in ((0.20, 0.40), (0.03, 0.40), (0.008, 0.408), (0, 0.43), (0, 0.65), (0.008, 0.672), (0.03, 0.68), (0.20, 0.68))])
         b.grid(np.array(G))
         out.append(two_sided(b))
         tread = Patch('satin', 2)
-        tread.box((-0.0, 0.672, 3.62), (1.02, 0.688, 3.99), 0)
-        out.append(tread)
-        # Mudguards standing out round the front wheels.
-        m = Patch('paint', 1)
-        G = []
-        for t in np.linspace(-0.08, math.pi + 0.08, 22):
-            c_, s_ = math.cos(t), math.sin(t)
-            r = s.R + s.ARCH
-            G.append([(x, s.R + (r + d) * s_, s.a + (r + d) * c_) for x, d in ((0.90, 0.09), (1.16, 0.085), (1.20, 0.055), (1.205, 0.01), (1.17, 0.0))])
-        m.grid(np.array(G))
-        out.append(two_sided(m))
+        tread.box((-0.0, 0.672, 3.80), (1.02, 0.688, 3.99), 0)
+        # (The frame's extension, which fills the bumper out.)
+        k = Patch('plastic', 2)
+        k.box((-0.0, 0.41, 3.74), (0.95, 0.672, 4.0), 0.004)
+        k.box((0.90, 0.41, 3.74), (1.172, 0.672, 3.83), 0.004)
+        # A hose tray let into its deck, with a folded line in it.
+        k.box((-0.0, 0.686, 3.84), (0.36, 0.715, 3.99), 0.006)
+        h = Patch('cloth', 0)
+        for n in range(3):
+            h.box((-0.0, 0.713 + n * 0.022, 3.855 + n * 0.006), (0.33 - n * 0.02, 0.734 + n * 0.022, 3.975 - n * 0.006), 0.009)
+        # (Its ends.)
+        tread.box((1.0, 0.402, 3.735), (1.188, 0.678, 3.755), 0.006)
+        # Its siren, and the air horns.
+        c = Patch('chrome', 1)
+        rail(c, [(0.71, 0.765, 3.90), (0.71, 0.765, 4.02)], 0.062, 8)
+        rail(c, [(0.71, 0.765, 4.01), (0.71, 0.765, 4.04)], 0.070, 8)
+        d0 = Patch('black', 1)
+        d0.disc((0.71, 0.765, 4.042), (0, 0, 1), 0.056, 12)
+        c.disc((0.71, 0.765, 4.045), (0, 0, 1), 0.026, 8)
+        out += [tread, k, h, c, d0]
+        # The grille's bright surround and the bar down its middle.
+        g = Patch('chrome', 2)
+        o = [s.end_pt(x, y, 1) + [0, 0, 0.004] for x, y in ((0, 1.145), (0.3, 1.145), (0.58, 1.145), (0.615, 1.11), (0.615, 0.95), (0.615, 0.80), (0.58, 0.765), (0.3, 0.765), (0, 0.765))]
+        rail(g, smooth_line(o, 0.055), 0.024, 6)
+        out.append(g)
+        # Bright trim round the wheel arches.
+        out += flares(s, lambda y, z: 1.200 if z > 0 else 1.208, 0.016, 0.055, 'chrome', lod=1, n=20)
+        # The wipers, standing in the screen's lower corners.
+        wiper = Patch('plastic', 1)
+        for x0, x1 in ((0.95, 0.42), (0.30, -0.22)):
+            p0, p1 = s.end_pt(x0, 1.38, 1), s.end_pt(max(x1, 0.0), 1.56, 1)
+            rail(wiper, [p0 + [0, 0, 0.012], (x1, 1.56, p1[2] + 0.024)], 0.009, 4)
+        # A light panel under the screen: its frame, and a grab rail over the grille.
+        g = Patch('chrome', 1)
+        q = s.end_pt(0.4, 1.31, 1)
+        rail(g, [(0, 1.31, q[2] + 0.05), (0.84, 1.31, q[2] + 0.045), (0.86, 1.31, q[2] - 0.02)], 0.013, 6)
+        out += [wiper, g]
+        # Warning lights on the wings.
+        a = Patch('amber', 1)
+        q = s.side_pt(3.76, 1.02)
+        a.box((q[0] - 0.012, 0.99, 3.71), (q[0] + 0.012, 1.05, 3.79), 0.006)
+        out.append(a)
+        out += arm_mirror(s, 3.70, 1.66, 0.20, 0.46, 0.10, 0.09, 0.30, 0.10)
         # The pump panel: brushed steel with gauges, valves and hose caps.
         p = Patch('satin', 2)
-        p.box((w - 0.05, 0.70, -1.98), (w + 0.012, 2.20, -1.44), 0.006)
+        p.box((w - 0.05, 0.70, 0.36), (w + 0.012, 2.20, 0.90), 0.006)
         out.append(p)
         d = Patch('black', 1)
         c = Patch('chrome', 1)
-        for y, z, r in ((1.95, -1.58, 0.07), (1.95, -1.84, 0.07), (1.72, -1.56, 0.045), (1.72, -1.71, 0.045), (1.72, -1.86, 0.045)):
-            c.disc((w + 0.016, y, z), (1, 0, 0), r + 0.012, 16)
-            d.disc((w + 0.02, y, z), (1, 0, 0), r, 16)
-        for y, z, r in ((1.02, -1.58, 0.075), (1.02, -1.84, 0.075), (1.32, -1.58, 0.05), (1.32, -1.84, 0.05)):
-            rail(c, [(w, y, z), (w + 0.075, y, z)], r, 14)
-            c.disc((w + 0.076, y, z), (1, 0, 0), r, 14)
+        for y, z, r in ((1.95, 0.76, 0.07), (1.95, 0.50, 0.07), (1.72, 0.78, 0.045), (1.72, 0.63, 0.045), (1.72, 0.48, 0.045)):
+            c.disc((w + 0.016, y, z), (1, 0, 0), r + 0.012, 12)
+            d.disc((w + 0.02, y, z), (1, 0, 0), r, 12)
+        for y, z, r in ((1.02, 0.76, 0.075), (1.02, 0.50, 0.075), (1.32, 0.76, 0.05), (1.32, 0.50, 0.05)):
+            rail(c, [(w, y, z), (w + 0.075, y, z)], r, 8)
+            c.disc((w + 0.076, y, z), (1, 0, 0), r, 8)
+        c2 = Patch('chrome', 0)
         for k in range(6):
-            c.box((w + 0.008, 1.50, -1.94 + k * 0.08), (w + 0.05, 1.53, -1.92 + k * 0.08), 0.004)
-        out += [d, c]
+            c2.box((w + 0.008, 1.50, 0.40 + k * 0.08), (w + 0.05, 1.53, 0.42 + k * 0.08), 0)
+        out += [d, c, c2]
         # Lockers.
-        out += shutter(s, -3.04 + 0.12, -2.08, 1.20, 2.20, w)
-        out += shutter(s, -3.98, -3.10, 1.20, 2.20, w)
+        out += shutter(s, -0.72, 0.28, 0.74, 2.20, w, 0.08)
+        out += shutter(s, -1.80, -0.80, 0.74, 2.20, w, 0.08)
+        out += shutter(s, -3.00, -1.90, 1.20, 2.20, w, 0.08)
+        out += shutter(s, -3.98, -3.10, 1.20, 2.20, w, 0.08)
         k = Patch('satin', 2)
         # Tread plate along the sills and a step at the tail.
-        k.box((w - 0.03, 0.42, -1.90), (w + 0.008, 0.66, -1.40), 0.004)
-        k.box((w - 0.03, 0.42, -4.05), (w + 0.008, 0.66, -3.12), 0.004)
+        k.box((w - 0.03, 0.42, -1.86), (w + 0.008, 0.66, 0.92), 0)
+        k.box((w - 0.03, 0.42, -4.05), (w + 0.008, 0.66, -3.12), 0)
         k.box((-0.0, 0.40, -4.14), (1.10, 0.46, -3.95), 0.008)
-        k.box((w - 0.10, 0.36, 0.0), (w - 0.005, 0.41, 1.45), 0.008)
-        k.box((w - 0.10, 0.36, -1.25), (w - 0.005, 0.41, -0.05), 0.008)
+        k.box((w - 0.10, 0.36, 3.10), (w - 0.005, 0.41, 3.68), 0.008)
+        k.box((w - 0.10, 0.36, 1.02), (w - 0.005, 0.41, 1.84), 0.008)
         # Grab rails by the doors and along the hose bed.
-        rail(k, [(w + 0.04, 1.00, 1.52), (w + 0.02, 1.52, 1.50)], 0.014)
-        rail(k, [(w + 0.03, 1.02, -1.23), (w - 0.01, 2.10, -1.23)], 0.014)
-        rail(k, [(w - 0.06, 2.46, -4.0), (w - 0.06, 2.46, -1.5)], 0.02)
-        for z in (-3.98, -3.2, -2.4, -1.52):
-            rail(k, [(w - 0.06, 2.32, z), (w - 0.06, 2.46, z)], 0.014)
+        g = Patch('satin', 1)
+        out.append(g)
+        for z in (2.50, 1.90):
+            rail(g, [(1.19, 1.35, z), (w + 0.03, 1.37, z), (w + 0.02, 2.08, z), (s.side_pt(z, 2.10)[0] - 0.01, 2.10, z)], 0.014, 5)
+        rail(k, [(w - 0.06, 2.46, -4.0), (w - 0.06, 2.46, -0.68)], 0.02, 4)
+        for z in (-3.98, -3.2, -2.4, -1.52, -0.7):
+            rail(k, [(w - 0.06, 2.32, z), (w - 0.06, 2.46, z)], 0.014, 4)
         # The ladder up the back.
-        rail(k, [(0.20, 0.62, -4.13), (0.20, 2.42, -4.13)], 0.018)
-        for y in np.arange(0.80, 2.4, 0.28):
-            rail(k, [(0, y, -4.13), (0.20, y, -4.13)], 0.012)
+        rail(k, [(0.20, 0.98, -4.13), (0.20, 2.42, -4.13)], 0.018, 5)
+        for y in np.arange(1.08, 2.4, 0.28):
+            rail(k, [(0, y, -4.13), (0.20, y, -4.13)], 0.012, 4)
         out.append(k)
         # The ladder on the roof: two rails and rungs, over dark hose.
         l = Patch('satin', 2)
-        l.box((0.34, 2.44, -4.0), (0.40, 2.54, -0.9 - 0.55), 0.008)
-        for z in np.arange(-3.9, -1.5, 0.32):
-            rail(l, [(0, 2.49, z), (0.36, 2.49, z)], 0.016)
+        l.box((0.34, 2.44, -4.0), (0.40, 2.54, -0.62), 0)
+        for z in np.arange(-3.9, -0.7, 0.32):
+            rail(l, [(0, 2.49, z), (0.36, 2.49, z)], 0.016, 4)
         out.append(l)
         h = Patch('dash', 2)
-        h.box((-0.0, 2.32, -3.95), (1.05, 2.40, -1.45), 0.02)
+        h.box((-0.0, 2.32, -3.95), (1.05, 2.40, -0.60), 0)
         out.append(h)
-        # The foot of the water cannon on the cab's roof.
+        # The foot of the water cannon, on the body's roof over the pump.
         f = Patch('satin', 2)
-        f.lathe([(2.49, 0.15), (2.53, 0.14), (2.54, 0.09), (2.62, 0.085)], 14, (0, 0, -0.05), 1)
+        f.lathe([(2.31, 0.20), (2.36, 0.19), (2.375, 0.11), (2.62, 0.085)], 14, (0, 0, -0.05), 1)
         f.whole = True
         out.append(two_sided(f))
         out[-1].whole = True
         # Marker lamps on the cab's brow.
         a = Patch('amber', 1)
         for x in (0.0, 0.30, 0.85):
-            q = s.top_pt(x, 1.0)
-            a.box((x - (0.05 if x else 0.0), q[1] - 0.005, 0.99), (x + 0.05, q[1] + 0.025, 1.03), 0.006)
+            q = s.top_pt(x, 3.74)
+            a.box((x - (0.05 if x else 0.0), q[1] - 0.015, 3.72), (x + 0.05, q[1] + 0.025, 3.76), 0)
         out.append(a)
         return out
 

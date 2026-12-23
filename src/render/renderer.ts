@@ -20,6 +20,7 @@ import { CanyonLight } from './canyonLight';
 import { nightSources } from './streetLighting';
 import { nearestFirst } from './drawOrder';
 import { installInteriorLight, interiorsOf, wallFieldOf, wallFieldTexture } from './interiorLight';
+import { helicopterGlows } from './helicopter';
 import { LightSprites, BLOOM_THRESHOLD, STREAK_RANGE, type LampGlow } from './lightSprites';
 import { LocalReflections } from './localReflections';
 import { StreetLighting } from './streetLighting';
@@ -558,6 +559,9 @@ export class GameRenderer {
     const assetProbe = assets.warmGroup();
     this.softwareMaterials?.apply(assetProbe);
     this.scene.add(assetProbe);
+    const heliProbe = this.markers.helicopterProbe();
+    this.softwareMaterials?.apply(heliProbe);
+    this.scene.add(heliProbe);
     // The effects' shadow material and the burnt-wreck variants (plain, instanced, fade copy).
     const fxProbe = this.effects.warmupProbes(fadeMaterial);
     // The probes are kept across warm-ups: their software stand-ins are swapped in once.
@@ -602,7 +606,7 @@ export class GameRenderer {
     target?.dispose();
     this.rain.mesh.visible = rainShown;
     if (haze) haze.visible = hazeShown;
-    this.scene.remove(assetProbe);
+    this.scene.remove(assetProbe, heliProbe);
     this.scene.remove(fxProbe);
     this.scene.remove(depthProbe);
     depthProbe.geometry.dispose();
@@ -1238,6 +1242,7 @@ export class GameRenderer {
       const lamps = view.headLamps;
       if (view.lightsOn && lamps > 0) ls.offerPool(v.pos.x + Math.sin(v.heading) * v.halfL, v.pos.z + Math.cos(v.heading) * v.halfL, v.heading, strength * (lamps / 2), v === playerCar);
     }
+    for (const h of sim.helis) helicopterGlows(h, this.time, strength > 0.5, (g) => ls.addGlow(g));
     // Las Lomas County's reflector posts shine back at the player's own lit car.
     this.country.reflectors.glow(ls, playerCar && this.vehicleViews.get(playerCar.id)?.lightsOn ? playerCar : null, strength);
     if (this.wet > 0.01) {

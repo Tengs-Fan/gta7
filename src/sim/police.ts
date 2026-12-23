@@ -13,6 +13,7 @@ import { DriverAI } from './driver';
 import { Helicopter, type Character, type Vehicle } from './entities';
 import { HELI_ROOF_BLAST, heliCrashHit } from './heliCrash';
 import type { PlayerSlot } from './playerSlot';
+import { crouchDrop } from './pose';
 import type { Sim } from './sim';
 import { SHERIFF_COLOR } from './specs';
 import { COP_SIGHT, type WantedSystem } from './wanted';
@@ -1085,6 +1086,7 @@ export class PoliceSystem {
         continue;
       }
       c.aiming = false;
+      c.crouching = false;
       // Posted at a roadblock: wait by the cruisers, facing the way he comes, until he is near (roadblocks.ts).
       if (level > 0 && sim.roadblocks.isPosted(c)) {
         c.moveSpeed = 0;
@@ -1125,7 +1127,7 @@ export class PoliceSystem {
         this.searchOnFoot(c, b, dt);
         continue;
       }
-      const canSee = d < 48 && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.6, c.pos.z, pp.x, pp.y + 1.2, pp.z);
+      const canSee = d < 48 && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.6, c.pos.z, pp.x, pp.y + 1.2 - (pv ? 0 : crouchDrop(p)), pp.z);
       const shoot = fireAtWill && canSee && d < 32 && !this.down && c !== arrester;
       const yaw = Math.atan2(pp.x - c.pos.x, pp.z - c.pos.z);
       if (shoot) {
@@ -1133,9 +1135,12 @@ export class PoliceSystem {
         sim.combat.holdAim(c, p);
         c.heading = moveAngleTowards(c.heading, yaw, 9 * dt);
         // Never through anyone else in the line of fire (a colleague, a bystander): a step aside for a clear line instead.
-        const inLine = holdFire ? null : sim.combat.inLineOfFire(c, p, () => true);
+        const low = !holdFire && d <= 22 && sim.combat.keepLow(c, d);
+        const inLine = holdFire ? null : sim.combat.inLineOfFire(c, p, () => true, low);
         const bystander = holdFire || inLine ? null : sim.combat.bystanderInFire(c, p);
-        if (inLine) this.stepAside(c, inLine, pp);
+        // (Low behind a car, he waits there until he is up again.)
+        if (inLine && 'kind' in inLine) c.moveSpeed = 0;
+        else if (inLine) this.stepAside(c, inLine, pp);
         else if (bystander) {
           if (d > BYSTANDER_WAIT) this.runTo(c, pp.x, pp.z, 3.2, dt);
           else this.stepAside(c, bystander, pp, bystander.beyond);

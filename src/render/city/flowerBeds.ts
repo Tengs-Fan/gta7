@@ -1,0 +1,212 @@
+// The parks' flower beds: thousands of plants of a few kinds. Those within a few steps of the camera are drawn whole, as
+// instances of each kind's models; the rest as a cap of colour on a skirt of green, all a park's in one mesh. A stretch of bed
+// changes from the one to the other at once, so nothing is drawn twice.
+
+import * as THREE from 'three';
+import { Rng } from '../../core/rng';
+import { leaf } from '../country/lakeShore';
+import { GeoBuilder, scaleRgb, type RGB } from '../geo';
+import type { V } from '../setPieceModels';
+
+/** How far off the plants are whole, as a share of the shop fronts' reach (kitLod.ts): 30 m on High, 18 on Medium. */
+const REACH = 1 / 6;
+const LEAF: readonly RGB[] = [[0.06, 0.12, 0.03], [0.085, 0.15, 0.04], [0.05, 0.1, 0.035]];
+const HEDGE_LEAF: RGB = [0.06, 0.11, 0.035];
+const TRI = [0, 0, 1, 0, 0.5, 1];
+const UV = [0, 0, 1, 0, 1, 1, 0, 1];
+
+export interface Plant { petals: readonly RGB[]; high: number; form: 'round' | 'spike' | 'cup' }
+export const PLANTS = {
+  white: { petals: [[0.78, 0.77, 0.72], [0.7, 0.68, 0.66]], high: 0.16, form: 'round' },
+  marigold: { petals: [[0.8, 0.27, 0.02], [0.82, 0.42, 0.03]], high: 0.26, form: 'round' },
+  geranium: { petals: [[0.62, 0.025, 0.03], [0.7, 0.05, 0.06]], high: 0.32, form: 'round' },
+  petunia: { petals: [[0.55, 0.06, 0.3], [0.68, 0.24, 0.45], [0.36, 0.05, 0.36]], high: 0.24, form: 'cup' },
+  salvia: { petals: [[0.07, 0.035, 0.25], [0.11, 0.05, 0.3]], high: 0.55, form: 'spike' },
+  lily: { petals: [[0.8, 0.55, 0.06], [0.78, 0.3, 0.05]], high: 0.6, form: 'cup' },
+} as const satisfies Record<string, Plant>;
+
+/** One plant of a kind, standing on the origin. */
+function plantModel(p: Plant, tone: RGB, rng: Rng): THREE.BufferGeometry {
+  const g = new GeoBuilder(true);
+  const h = p.high;
+  // A bush of narrow leaves from several stems, some up among the flowers.
+  for (let k = 0; k < 11; k++) {
+    const [a, d] = [k * 2.4, 0.07 * Math.sqrt(k / 11)];
+    leaf(g, Math.cos(a) * d, h * 0.175 * (k % 3), Math.sin(a) * d, h * rng.range(0.4, 0.62) + 0.03, rng.range(0.024, 0.042), a + rng.range(-0.4, 0.4), rng.range(0.4, 1.1), 2, scaleRgb(rng.pick(LEAF), 0.5), scaleRgb(rng.pick(LEAF), rng.range(0.85, 1.3)));
+  }
+  const heads = p.form === 'spike' ? 4 : p.form === 'cup' ? 6 : 8;
+  for (let k = 0; k < heads; k++) {
+    const [a, d] = [k * 2.4, 0.03 + 0.11 * Math.sqrt((k + 0.3) / heads)];
+    const [hx, hy, hz] = [Math.cos(a) * d, h * rng.range(0.82, 1.02), Math.sin(a) * d];
+    const c = scaleRgb(tone, rng.range(0.8, 1.12));
+    if (p.form === 'spike') {
+      // Florets in a ragged column round the stem, opening from below.
+      for (let q = 0; q < 14; q++) {
+        const [b, r] = [q * 2.4 + a, 0.024 * (1.15 - 0.75 * (q / 13)) * rng.range(0.7, 1.3)];
+        const [px, pz, py] = [hx + Math.cos(b) * r, hz + Math.sin(b) * r, h * (0.48 + 0.55 * (q / 13))];
+        g.tri(hx, py + 0.016, hz, px - Math.sin(b) * 0.009, py - 0.006, pz + Math.cos(b) * 0.009, px + Math.sin(b) * 0.009, py - 0.002, pz - Math.cos(b) * 0.009, TRI, scaleRgb(c, rng.range(0.6, 1.25)));
+      }
+      continue;
+    }
+    // Petals round a head, domed or cupped, in five.
+    const r = (p.form === 'cup' ? 0.036 : 0.027) * rng.range(0.8, 1.25);
+    const [rim, mid] = p.form === 'cup' ? [0.016, -0.012] : [-0.009, 0.011];
+    for (let q = 0; q < 5; q++) {
+      const [b0, b1] = [a + (q / 5) * 6.283, a + ((q + 1) / 5) * 6.283];
+      g.tri(hx, hy + mid, hz, hx + Math.cos(b1) * r, hy + rim, hz + Math.sin(b1) * r, hx + Math.cos(b0) * r, hy + rim, hz + Math.sin(b0) * r, TRI, scaleRgb(c, q % 2 ? 0.88 : 1.05));
+    }
+  }
+  return g.build();
+}
+
+/** A clipped hedge's cross-section, and the length of its model, which lies along x from the origin. */
+const HEDGE = { high: 0.36, half: 0.15, long: 1.5 };
+
+/** A stretch of clipped hedge: a dark core with leaves all over it. */
+function hedgeModel(rng: Rng): THREE.BufferGeometry {
+  const g = new GeoBuilder(true);
+  const { high, half, long } = HEDGE;
+  const inner = half - 0.02;
+  g.box(0, -0.05, -inner, long, high - 0.02, inner, { uv: { kind: 'world', scale: 1 }, color: [0.03, 0.058, 0.02] });
+  for (let k = 0; k < 300; k++) {
+    const x = rng.range(0, long);
+    const top = rng.chance(0.42);
+    const z = top ? rng.range(-half, half) : half * (rng.chance(0.5) ? 1 : -1);
+    const y = top ? high - 0.01 : rng.range(0, high);
+    const [s, t] = [rng.range(0.022, 0.04), rng.range(0, 6.28)];
+    const [ax, az] = [Math.cos(t) * s, Math.sin(t) * s];
+    const up = rng.range(0.005, 0.03);
+    g.quad(x - ax, y, z - az, x + az, y + up * 0.4, z - ax, x + ax, y + up, z + az, x - az, y + up * 0.6, z + ax, UV, scaleRgb(rng.pick(LEAF), rng.range(0.7, 1.5) * (0.55 + (0.45 * y) / high)));
+  }
+  return g.build();
+}
+
+interface Stretch { bounds: THREE.Box3; whole: boolean; far: [number, number]; near: Array<{ model: number; m: THREE.Matrix4 }> }
+
+export class FlowerBeds {
+  private readonly models: THREE.BufferGeometry[] = [];
+  private readonly firstOf = new Map<Plant, number>();
+  private readonly near: THREE.InstancedMesh[] = [];
+  private readonly parks: Array<{ g: GeoBuilder; stretches: Stretch[]; mesh: THREE.Mesh; all: ArrayLike<number> }> = [];
+  private readonly at = new THREE.Vector3();
+
+  constructor(private readonly group: THREE.Group, private readonly material: THREE.Material) {
+    const rng = new Rng(9090);
+    for (const p of Object.values(PLANTS) as Plant[]) {
+      this.firstOf.set(p, this.models.length);
+      for (const tone of p.petals) this.models.push(plantModel(p, tone, rng));
+    }
+    this.models.push(hedgeModel(rng));
+  }
+
+  /** What is planted from here on is another park's. */
+  park(): void {
+    this.parks.push({ g: new GeoBuilder(true), stretches: [], mesh: new THREE.Mesh(undefined, this.material), all: [] });
+  }
+
+  /** What is planted from here on belongs to another stretch of bed. */
+  open(): void {
+    const { g, stretches } = this.parks[this.parks.length - 1]!;
+    stretches.push({ bounds: new THREE.Box3(), whole: false, far: [g.indexCount, g.indexCount], near: [] });
+  }
+
+  private put(model: number, m: THREE.Matrix4): GeoBuilder {
+    const { g, stretches } = this.parks[this.parks.length - 1]!;
+    const s = stretches[stretches.length - 1]!;
+    s.near.push({ model, m });
+    s.bounds.expandByPoint(this.at.setFromMatrixPosition(m));
+    return g;
+  }
+
+  plant(x: number, y: number, z: number, p: Plant, rng: Rng): void {
+    const [tall, turn, v] = [rng.range(0.8, 1.15), rng.range(0, 6.28), rng.int(0, p.petals.length - 1)];
+    const g = this.put(this.firstOf.get(p)! + v, new THREE.Matrix4().makeRotationY(turn).scale(new THREE.Vector3(1, tall, 1)).setPosition(x, y, z));
+    // From afar a cap of flowers on a skirt of green.
+    const [h, r] = [p.high * tall, 0.17];
+    const green = scaleRgb(LEAF[v]!, 0.8);
+    for (let q = 0; q < 3; q++) {
+      const on = (k: number, s: number, up: number): V => [x + Math.cos(turn + k * 2.094) * r * s, y + up, z + Math.sin(turn + k * 2.094) * r * s];
+      g.tri(x, y + h, z, ...on(q + 1, 1, h * 0.72), ...on(q, 1, h * 0.72), TRI, p.petals[v]!);
+      g.quad(...on(q + 1, 1.1, 0), ...on(q, 1.1, 0), ...on(q, 1, h * 0.72), ...on(q + 1, 1, h * 0.72), UV, green);
+    }
+    this.close();
+  }
+
+  /** A clipped hedge from (x0, z) to (x1, z) on ground at y. */
+  hedge(x0: number, x1: number, y: number, z: number): void {
+    const n = Math.max(1, Math.round((x1 - x0) / HEDGE.long));
+    const long = (x1 - x0) / n;
+    for (let k = 0; k < n; k++) {
+      const x = x0 + k * long;
+      // Every other piece the other way round, so that the leaves do not repeat.
+      const m = k % 2 ? new THREE.Matrix4().makeRotationY(Math.PI).setPosition(x + long, y, z) : new THREE.Matrix4().setPosition(x, y, z);
+      const g = this.put(this.models.length - 1, m.scale(new THREE.Vector3(long / HEDGE.long, 1, 1)));
+      const inner = HEDGE.half - 0.02;
+      g.box(x, y - 0.05, z - inner, x + long, y + HEDGE.high - 0.02, z + inner, { uv: { kind: 'world', scale: 1 }, color: HEDGE_LEAF });
+      this.close();
+    }
+  }
+
+  private close(): void {
+    const { g, stretches } = this.parks[this.parks.length - 1]!;
+    stretches[stretches.length - 1]!.far[1] = g.indexCount;
+  }
+
+  /** Adds the far meshes to the city; the whole plants join it with the first update. */
+  finish(): void {
+    for (const p of this.parks) {
+      const built = p.g.build();
+      p.mesh.geometry = built;
+      p.all = built.index!.array.slice();
+      p.mesh.name = 'park-flowers';
+      p.mesh.receiveShadow = true;
+      this.group.add(p.mesh);
+    }
+    const count = this.models.map(() => 0);
+    for (const p of this.parks) for (const s of p.stretches) for (const q of s.near) count[q.model]!++;
+    this.models.forEach((g, k) => {
+      const mesh = new THREE.InstancedMesh(g, this.material, count[k]!);
+      mesh.name = 'park-plants';
+      mesh.count = 0;
+      mesh.receiveShadow = true;
+      this.near.push(mesh);
+    });
+  }
+
+  /** The stretches near (x, z) whole, the rest far; `reach` as the shop fronts have it. */
+  update(x: number, z: number, reach: number): void {
+    const r = reach * REACH;
+    let changed = false;
+    for (const p of this.parks) {
+      let own = false;
+      for (const s of p.stretches) {
+        const b = s.bounds;
+        const d = Math.hypot(Math.max(b.min.x - x, 0, x - b.max.x), Math.max(b.min.z - z, 0, z - b.max.z));
+        const whole = d <= (s.whole ? r + 2 : r);
+        if (whole !== s.whole) own = true;
+        s.whole = whole;
+      }
+      if (!own) continue;
+      changed = true;
+      const index = p.mesh.geometry.index!;
+      let n = 0;
+      for (const s of p.stretches) if (!s.whole) for (let i = s.far[0]; i < s.far[1]; i++) index.array[n++] = p.all[i]!;
+      index.needsUpdate = true;
+      p.mesh.geometry.setDrawRange(0, n);
+    }
+    if (!changed) return;
+    for (const m of this.near) m.count = 0;
+    for (const p of this.parks) for (const s of p.stretches) if (s.whole) for (const q of s.near) {
+      const mesh = this.near[q.model]!;
+      mesh.setMatrixAt(mesh.count++, q.m);
+    }
+    for (const m of this.near) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.count === 0) m.removeFromParent();
+      else {
+        m.computeBoundingSphere();
+        this.group.add(m);
+      }
+    }
+  }
+}

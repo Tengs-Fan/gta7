@@ -85,6 +85,7 @@ export const CAST = {
 /** The story's contacts (sim/missions/people.ts), whom nobody else looks like. */
 export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'], owner: ['business_male_06'], sergeant: ['police_male_07'] };
 
+const X = new THREE.Vector3(1, 0, 0);
 const LIDS = [[0, 1], [1, 1], [0, -1], [1, -1]] as const;
 const T = {
   a: V(), b: V(), c: V(), s: V(), up: V(), target: V(), mid: V(), hinge: V(), eye: V(), q: Q(), r: Q(), body: Q(), head: Q(),
@@ -146,6 +147,7 @@ export class AvatarCrowd {
   private readonly head = new THREE.Matrix4();
   private hasBody = false;
   private hasHead = false;
+  private curl = 0;
   private readonly limbs = Array.from({ length: 4 }, () => ({ on: false, mid: V(), end: V(), side: V(), q: Q() }));
   private readonly pending = { root: V(), mid: V(), side: V() };
   private readonly holds = Array.from({ length: 2 }, (): Hold => ({ on: false, m: new THREE.Matrix4(), grip: { q: Q(), wrist: V(), pose: HAND.grip }, pole: V() }));
@@ -416,6 +418,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     }
     this.now = s;
     this.posed = this.hasBody = this.hasHead = false;
+    this.curl = 0;
     for (const l of this.limbs) l.on = false;
     for (const h of this.holds) h.on = false;
     return true;
@@ -449,6 +452,11 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     h.m.copy(m);
     h.grip = grip;
     h.pole.copy(pole);
+  }
+
+  /** The back of whoever is being posed bends by `curl` (rad) from his hips up to his chest, which is as CrowdView puts his trunk. */
+  bend(curl: number): void {
+    this.curl = curl;
   }
 
   /** A body part CrowdView has put at `m`: the joints it stands for. */
@@ -621,7 +629,12 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     const up = T.up.set(0, 1, 0).applyQuaternion(body);
     // His own hips, a little higher or lower than the simulation's.
     p[PELVIS]!.addScaledVector(up, (rig.restP[PELVIS]!.y - SKELETON.hipY) * k);
-    for (const b of [PELVIS, SPINE, SPINE1, CHEST, ...CLAVICLES]) q[b]!.copy(body).multiply(rig.restQ[b]!);
+    for (const b of [PELVIS, SPINE, SPINE1, CHEST, ...CLAVICLES]) {
+      q[b]!.copy(body);
+      const back = b === PELVIS ? 1 : b === SPINE ? 0.62 : b === SPINE1 ? 0.28 : 0;
+      if (this.curl && back) q[b]!.multiply(T.r.setFromAxisAngle(X, -this.curl * back));
+      q[b]!.multiply(rig.restQ[b]!);
+    }
     if (this.hasHead) this.head.decompose(T.a, T.head, T.s);
     else T.head.copy(body);
     q[HEAD]!.copy(T.head).multiply(rig.restQ[HEAD]!);

@@ -207,7 +207,9 @@ function flowerGeometry(view: CountryView, patches: readonly FlowerPatch[]): THR
         pos.push(x - dx, y, z - dz, x + dx, y, z + dz, x + dx, y + h * edge, z + dz, x - dx, y + h * edge, z - dz);
         for (let i = 0; i < 4; i++) {
           nrm.push(0, 1, 0);
-          col.push(shade, shade, shade);
+          // Tall grass is dark at its foot, where no light comes, and straw above, never as pale as its picture.
+          if (patch.hue === 'grass') col.push(shade * (i < 2 ? 0.2 : 0.56), shade * (i < 2 ? 0.24 : 0.54), shade * (i < 2 ? 0.14 : 0.4));
+          else col.push(shade, shade, shade);
         }
         const u0 = column / COLUMNS;
         const u1 = (column + 1) / COLUMNS;
@@ -235,7 +237,7 @@ export function buildWoods(view: CountryView, kit: PlacesKit, wind: WindUniforms
 
   // The dirt: every pad on its ground, and every lane as a strip along its centre line, each edge on the ground under it.
   const uv = { kind: 'world', scale: view.city.ground.tile('plain') } as const;
-  for (const r of land.pads) kit.dirt.heightGrid(r.minX, r.minZ, r.maxX, r.maxZ, 4, (x, z) => ground(x, z) + DIRT_Y + 0.01, uv);
+  for (const r of land.pads) kit.pad(view, r, (x, z) => ground(x, z) + DIRT_Y + 0.01, uv);
   for (const lane of land.lanes) {
     const half = lane.width / 2;
     const n = lane.pts.length / 2;

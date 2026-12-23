@@ -6,6 +6,7 @@ exactly along their outlines and every vertex keeps the surface's own normal, so
 coarse the triangles are after simplification.
 """
 import math
+import bpy
 import numpy as np
 
 EPS = 1e-9
@@ -685,3 +686,18 @@ def mat(t=(0, 0, 0), rx=0.0, ry=0.0, rz=0.0):
     M[:3, :3] = Y @ X @ Z
     M[:3, 3] = t
     return M
+
+
+def glyphs(text, size, curve=2):
+    """Flat letters `size` high, their middle at x = 0 and their foot at y = 0: (points, triangles)."""
+    c = bpy.data.curves.new('t', 'FONT')
+    c.body, c.size, c.resolution_u, c.space_character = text, size / 0.70, curve, 1.12
+    o = bpy.data.objects.new('t', c)
+    bpy.context.collection.objects.link(o)
+    m = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+    m.calc_loop_triangles()
+    V = np.array([v.co[:2] for v in m.vertices])
+    T = np.array([t.vertices[:] for t in m.loop_triangles])
+    V[:, 0] -= (V[:, 0].min() + V[:, 0].max()) / 2
+    bpy.data.objects.remove(o)
+    return V, T

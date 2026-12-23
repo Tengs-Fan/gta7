@@ -38,7 +38,7 @@ def write(path, b):
             P, N, U = t.arrays()
             for n, a in (('P', P), ('N', N), ('U', U)):
                 put(f'{n}{i}', a, np.float32)
-            head['pieces'].append({'id': i, 'group': t.group, 'name': t.name, 'lod': t.lod, 'whole': bool(getattr(t, 'whole', False)), 'wall': bool(getattr(t, 'wall', False))})
+            head['pieces'].append({'id': i, 'group': t.group, 'name': t.name, 'lod': t.lod, 'whole': bool(getattr(t, 'whole', False)), 'far': bool(getattr(t, 'far', False))})
     with open(path + '.json', 'w') as f:
         json.dump(head, f)
     with open(path + '.bin', 'wb') as f:

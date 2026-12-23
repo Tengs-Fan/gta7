@@ -10,7 +10,7 @@ import { lampsLit, lampsPowered } from '../sim/lamps';
 import { firingRow, GUN_PORT, SKELETON } from '../sim/pose';
 import { SHERIFF_COLOR, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
 import { chaseOffset, CHASE_TARGET_Y } from './camera';
-import type { LampGlow } from './lightSprites';
+import { HEAD_COOL, HEAD_WARM, type LampGlow } from './lightSprites';
 import { taxiSignTexture } from './textures';
 import { addPanel, addPrism, bendNormals, DentedGeometry, DentedPoints, displace, GeoBuilder, LAMP_ID, leanRoomFor, spanAt, topAt, type DentLike, type Pt } from './vehicleGeometry';
 import { asFittings, keepsPatches, LENS_AMBER, ownFittings, plateText, setLamp, setLensDetail, setPlate, shareFittings } from './vehicleLamps';
@@ -94,6 +94,9 @@ export function headGlow(v: Vehicle, night: number): number {
 }
 
 type Rgb = readonly [number, number, number];
+
+/** The kinds with halogen head lamps, a warm white; the others' are LED or xenon, a cool one. */
+const HALOGEN: ReadonlySet<VehicleKind> = new Set(['taxi', 'compact', 'muscle', 'pickup', 'van', 'bus', 'ambulance', 'firetruck', 'tractor']);
 /**
  * A light bar's lit red and blue lenses (linear RGB; unlit they fall to a tenth of plain red and blue). AgX tone-maps a
  * lamp far above 1 to a near-white core, so with bloom each one's luminance stays above the bloom threshold (2.6) and
@@ -299,15 +302,16 @@ export function cabinLayout(kind: VehicleKind): CabinLayout | null {
 }
 
 /** How far ahead of the middle (m) the driver of an authored cab-forward vehicle sits (its seats: scripts/assets/cars, `rows`). */
-const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, swat: 1.0, bus: 4.25 };
+const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, ambulance: 0.72, swat: 1.0, bus: 4.25 };
 
 /**
  * The driver's seat of the authored vehicles climbed into, high over a floor of their own (their drawn seats: scripts/assets/cars):
- * the tractor's one in the middle of its cab, and the bus's. `floor` is the height of the shoulders in it.
+ * the tractor's one in the middle of its cab, the bus's and the fire engine's. `floor` is the height of the shoulders in it.
  */
 const HIGH_SEATS: Readonly<Partial<Record<VehicleKind, Pick<CabinLayout, 'floor' | 'frontZ' | 'footwell' | 'recline'> & { readonly seatX?: number; readonly wheelY: number }>>> = {
   tractor: { floor: 1.75, frontZ: -0.55, seatX: 0, footwell: 1.05, recline: SEAT_RECLINE, wheelY: 1.63 },
   bus: { floor: 1.64, frontZ: 4.3, footwell: 0.53, recline: 0.12, wheelY: 1.5 },
+  firetruck: { floor: 1.82, frontZ: 2.72, footwell: 1.05, recline: 0.12, wheelY: 1.62 },
 };
 /** A car's footwell, over the ground its wheels stand on (m). */
 const FOOTWELL = 0.38;
@@ -2432,7 +2436,13 @@ export class VehicleView {
     for (const l of this.lamps) {
       if (l.broken) continue;
       if (l.role === 'head') {
-        if (lights) add(l.mesh, 'head', 1);
+        if (lights) {
+          add(l.mesh, 'head', 1);
+          const g = out[n - 1]!;
+          g.halfW = l.mesh.scale.x / 2;
+          g.halfH = l.mesh.scale.y / 2;
+          g.tint = HALOGEN.has(this.kind) ? HEAD_WARM : HEAD_COOL;
+        }
       } else if (l.role === 'tail') {
         if (v.braking) add(l.mesh, 'brake', -1);
         else if (lights) add(l.mesh, 'tail', -1);

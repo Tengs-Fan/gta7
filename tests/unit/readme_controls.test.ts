@@ -24,6 +24,8 @@ const ROW_OF: Record<ActionId, string> = {
   left: 'Move / steer',
   right: 'Move / steer',
   sprint: 'Sprint',
+  walk: 'Walk',
+  crouch: 'Crouch',
   jump: 'Jump',
   enterExit: 'Enter / exit vehicle',
   interact: 'Interact',
@@ -35,7 +37,6 @@ const ROW_OF: Record<ActionId, string> = {
   phone: 'Phone',
   map: 'Map',
   camera: 'Camera distance',
-  lookBack: 'Look back',
   pause: 'Pause',
 };
 
