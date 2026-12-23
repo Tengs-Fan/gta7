@@ -30,7 +30,7 @@ const MANAGER_NEAR = 4;
 const AT_THE_FRONT = 4;
 const WAVE = 6;
 /** Out of the alley before they know: nobody new comes for this long (s). */
-const HEAD_START = 20;
+const HEAD_START = 30;
 
 const INSIDE: Line = [DEX_PHONE, 'Marble. Real marble. Stand there as if you had savings, and then show them the gun.'];
 const TELLER: Line = [DEX_PHONE, 'One of the tellers is going to be brave. There is always one. Point it at that one.'];

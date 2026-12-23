@@ -2629,7 +2629,7 @@ export class CrowdView {
         const page = c.talk.gives === 'page';
         const face = S.d1.copy(high).multiplyScalar(0.75).addScaledVector(fwd, 0.66).normalize();
         const head = S.d2.copy(high).multiplyScalar(0.66).addScaledVector(fwd, -0.75).normalize();
-        S.inst.makeBasis(S.hold2.crossVectors(head, face), head, face).setPosition(S.pa.addScaledVector(high, 0.055 * s).addScaledVector(fwd, 0.03 * s));
+        S.inst.makeBasis(S.hold2.crossVectors(head, face), head, face).setPosition(S.pa.addScaledVector(high, 0.075 * s).addScaledVector(fwd, 0.04 * s));
         this.put(page ? this.leaf : this.envelope, S.inst, page ? 0xffffff : 0xe8dcbc);
       } else this.put(gun ?? this.phone, b.carried(1, gun ? ROD : PHONE_READ, S.inst), gun ? 0xffffff : 0x6f8f66);
       free = 1;

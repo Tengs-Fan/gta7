@@ -23,7 +23,7 @@ const CREEP_MAX = 0.2;
 const MET = 1.8;
 const HANDS_OFF = 3.4;
 /** Where the leaf is held (m): out before whoever holds it, to the right of them, and how high. */
-const LEAF_AT = { out: 0.5, right: 0.1, up: 1.145 } as const;
+const LEAF_AT = { out: 0.5, right: 0.1, up: 1.16 } as const;
 /** It keeps this far (m) off a wall. */
 const SKIN = 0.3;
 
