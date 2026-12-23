@@ -4,6 +4,7 @@ import { rayCapsule, rayCylinderY, rayObb3, type OBB } from '../core/collision';
 import { clamp, pointSegDist, wrapAngle, type V3 } from '../core/math';
 import { makeRayHit, type RayHit } from '../world/colliders';
 import { WATER_Y } from '../world/constants';
+import { hashInts } from '../world/layout';
 import { riseAt } from '../world/terrain';
 import { makeBrain } from './brains';
 import type { CharState, Character, Vehicle } from './entities';
@@ -53,6 +54,23 @@ const LINE_SPREAD = 0.08;
  * moment to find his feet, so a brawler, or three, cannot floor him again on the frame he is up.
  */
 export const GET_UP_GRACE = 0.5;
+/** A blow takes this long (s): Character.punchTimer. */
+const PUNCH_TIME = 0.32;
+/** Someone hit reels this long (s) before he does anything about it. */
+export const STAGGER_TIME = 0.6;
+/** The player steps in to land a blow on someone up to this far off (m), at up to this pace (m/s), to this distance of him. */
+export const LUNGE = 3;
+const LUNGE_SPEED = 7.5;
+const ARM = 1.05;
+/** Closer than this (m) it lands as he presses. */
+const STRIKE_NOW = 1.4;
+/** Faster than this (m/s) he has a run behind it. */
+const RUNNING_BLOW = 5.5;
+/** Of blows at someone with his fists up, the share he takes on his arms, and what is left of those. */
+const BLOCKS = 0.3;
+const BLOCKED = 0.25;
+/** Character.meleeCombo of a shove: no blow of a combo. (The next blow after it is the first.) */
+export const SHOVE = 9;
 /** SWAT helmets: their head hits take this share of the multiplier (never less than a body hit). */
 const HELMET = 0.6;
 /** The muzzle wall check starts from the chest, this share of the shooter's height up (also where a punch lands). */
@@ -429,7 +447,7 @@ export class CombatSystem {
     const w = p.inventory.spec();
     const kind = weaponKindOf(w.id);
     if (kind === 'melee') {
-      if (input.firePressed && !fromVehicle) this.melee(p);
+      if (!fromVehicle && (input.firePressed || p.fireQueued > 0)) this.strike(p, input);
       return;
     }
     if (kind === 'thrown') {
@@ -497,7 +515,7 @@ export class CombatSystem {
     this.throws.throwFrom(p, input.aimDir);
     if (!p.inventory.infinite) slot.ammo--;
     this.startCooldown(p, 1 / w.rate);
-    p.punchTimer = 0.32;
+    p.punchTimer = PUNCH_TIME;
     p.meleeCombo = 0;
   }
 
@@ -505,7 +523,7 @@ export class CombatSystem {
   npcFire(c: Character, target: Character, accuracy: number, fromVehicle = false): void {
     this.syncWeapon(c);
     const w = c.inventory.spec();
-    if (!isGun(w.id) || c.fireCooldown > 0 || c.reloadTimer > 0) return;
+    if (!isGun(w.id) || c.fireCooldown > 0 || c.reloadTimer > 0 || c.staggerTimer > 0) return;
     const slot = c.inventory.slot();
     if (slot.clip <= 0) {
       this.startReload(c);
@@ -1071,13 +1089,128 @@ export class CombatSystem {
   }
 
   /**
-   * A punch, or a swing of the bat or knife in hand. A swing made soon after the last one was ready again chains on it
-   * (MeleeSpec.combo) and is ready again sooner.
+   * The player's trigger with fists, a bat or a knife: a blow at whoever he is up against. Out of arm's reach but within
+   * a lunge, he steps in with it and it lands as he arrives (strikeTimer; stepIn). A press during a blow throws the
+   * next one as that is done.
    */
-  melee(c: Character): void {
+  private strike(p: Character, input: PlayerInput): void {
+    if (p.strikeTimer > 0 || p.fireCooldown > 0) {
+      if (input.firePressed) p.fireQueued = Math.max(p.strikeTimer, 0) + Math.max(p.fireCooldown, 0) + QUEUE_WINDOW;
+      return;
+    }
+    p.fireQueued = 0;
+    const o = this.opponent(p);
+    p.strikeAt = o;
+    const d = o ? Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z) : 0;
+    if (!o || d <= STRIKE_NOW || o.state === 'knocked') {
+      this.melee(p, o);
+      return;
+    }
+    p.strikeTimer = clamp((d - ARM) / LUNGE_SPEED, 0.08, 0.3);
+    // (His fists are up on the way: the renderer throws the blow over the last PUNCH_TIME of it.)
+    p.punchTimer = p.strikeTimer + PUNCH_TIME;
+    p.running = p.speed > RUNNING_BLOW;
+  }
+
+  /** Who the player's blow is for: the nearest the way he pushes, or looks; someone already fighting him before a bystander. */
+  private opponent(p: Character): Character | null {
+    const sim = this.sim;
+    const yaw = p.moveSpeed > 0.5 ? Math.atan2(p.moveX, p.moveZ) : p.aimYaw;
+    const far = p.speed > RUNNING_BLOW ? LUNGE + 0.8 : LUNGE;
+    let best: Character | null = null;
+    let least = Infinity;
+    for (const o of sim.characters) {
+      if (o === p || o.removed || !o.alive || (o.state !== 'normal' && o.state !== 'knocked') || Math.abs(o.pos.y - p.pos.y) > 1.2) continue;
+      const dx = o.pos.x - p.pos.x;
+      const dz = o.pos.z - p.pos.z;
+      const d = Math.hypot(dx, dz);
+      const down = o.state === 'knocked';
+      if (d > (down ? STRIKE_NOW : far) || sim.peds.allied(p, o)) continue;
+      const against = o.staggerTimer > 0 || (o.brain?.mode === 'fight' && o.brain.target === p);
+      const off = d < 0.3 ? 0 : Math.abs(wrapAngle(Math.atan2(dx, dz) - yaw));
+      if (off > (against ? 1.7 : d < STRIKE_NOW ? 1.1 : 0.6)) continue;
+      const cost = d + off * 1.2 + (down ? 2 : 0) - (against ? 0.8 : 0);
+      if (cost >= least || !this.within(p, o)) continue;
+      best = o;
+      least = cost;
+    }
+    return best;
+  }
+
+  /** Who `p` is trading blows with: he keeps facing him while a blow is under way. */
+  foe(p: Character): Character | null {
+    const o = p.strikeAt;
+    if (!o) return null;
+    if (p.punchTimer > 0 && !o.removed && o.alive && Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z) < LUNGE + 1.5) return o;
+    p.strikeAt = null;
+    p.strikeTimer = 0;
+    return null;
+  }
+
+  /** The step in to a blow, over whatever he pushes: up to arm's length, and there it lands. */
+  stepIn(p: Character, o: Character, dt: number): void {
+    if (!(p.strikeTimer > 0)) return;
+    const dx = o.pos.x - p.pos.x;
+    const dz = o.pos.z - p.pos.z;
+    const d = Math.hypot(dx, dz);
+    p.strikeTimer -= dt;
+    if (d > ARM && p.strikeTimer > 0) {
+      p.moveX = dx / d;
+      p.moveZ = dz / d;
+      p.moveSpeed = clamp((d - ARM) / Math.max(p.strikeTimer, 0.05), 1.5, LUNGE_SPEED + 1);
+      return;
+    }
+    p.strikeTimer = 0;
+    p.heading = d > 1e-3 ? Math.atan2(dx, dz) : p.heading;
+    this.melee(p, o);
+    p.running = false;
+  }
+
+  /** Whether a fist from `c`'s shoulder reaches `o`'s chest: not through a wall (the thin garage walls put two people 1.3 m apart on either side). */
+  private within(c: Character, o: Character): boolean {
+    return this.sim.world.lineOfSight(c.pos.x, c.pos.y + SHOULDER * c.height, c.pos.z, o.pos.x, o.pos.y + (o.state === 'knocked' ? 0.3 : CHEST * o.height), o.pos.z);
+  }
+
+  /** Whoever a blow of `c`'s catches: the nearest before him within `reach`. */
+  private before(c: Character, reach: number): Character | null {
+    const fx = Math.sin(c.heading);
+    const fz = Math.cos(c.heading);
+    let best: Character | null = null;
+    let bd = reach;
+    for (const o of this.sim.characters) {
+      if (o === c || o.removed || !o.alive || (o.state !== 'normal' && o.state !== 'knocked')) continue;
+      // Gang members crowding the player never punch each other.
+      if (this.sim.peds.allied(c, o)) continue;
+      const dx = o.pos.x - c.pos.x;
+      const dz = o.pos.z - c.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > bd || Math.abs(o.pos.y - c.pos.y) > 1.2) continue;
+      if (d > 0.3 && (dx * fx + dz * fz) / d < 0.45) continue;
+      if (!this.within(c, o)) continue;
+      best = o;
+      bd = d;
+    }
+    return best;
+  }
+
+  /**
+   * Does `o` take a bare-handed blow of `c`'s on his arms? A player with his fists up (aiming with them) does, from
+   * ahead; someone fighting him with his fists does now and then (by his id and the moment, not a draw).
+   */
+  private blocks(o: Character, c: Character): boolean {
+    if (o.state !== 'normal' || o.staggerTimer > 0 || !o.aiming || o.inventory.current !== 'fists' || o.punchTimer > 0) return false;
+    if (Math.abs(wrapAngle(Math.atan2(c.pos.x - o.pos.x, c.pos.z - o.pos.z) - o.heading)) > 1.1) return false;
+    return o.isPlayer || hashInts(o.id, Math.round(this.sim.time * 60)) >>> 0 < BLOCKS * 4294967296;
+  }
+
+  /**
+   * A punch, or a swing of the bat or knife in hand, at `at` if he is in reach, else at whoever stands before him. A swing
+   * made soon after the last one was ready again chains on it (MeleeSpec.combo) and is ready again sooner.
+   */
+  melee(c: Character, at: Character | null = null): void {
     const sim = this.sim;
     this.syncWeapon(c);
-    if (c.fireCooldown > 0) return;
+    if (c.fireCooldown > 0 || (c.staggerTimer > 0 && !c.isPlayer)) return;
     const id: WeaponId = weaponKindOf(c.inventory.current) === 'melee' ? c.inventory.current : 'fists';
     const w = WEAPONS[id];
     const m = w.melee;
@@ -1088,40 +1221,34 @@ export class CombatSystem {
     }
     c.fireCooldown = cooldown;
     c.inventory.slot().readyAt = sim.time + c.fireCooldown;
-    c.punchTimer = 0.32;
+    c.punchTimer = PUNCH_TIME;
     c.meleeCombo = (c.meleeCombo + 1) % 3;
-    const fx = Math.sin(c.heading);
-    const fz = Math.cos(c.heading);
-    let best: Character | null = null;
-    let bd = id === 'fists' ? 1.75 : w.range;
-    for (const o of sim.characters) {
-      if (o === c || o.removed || !o.alive || (o.state !== 'normal' && o.state !== 'knocked')) continue;
-      // Gang members crowding the player never punch each other.
-      if (sim.peds.allied(c, o)) continue;
-      const dx = o.pos.x - c.pos.x;
-      const dz = o.pos.z - c.pos.z;
-      const d = Math.hypot(dx, dz);
-      if (d > bd || Math.abs(o.pos.y - c.pos.y) > 1.2) continue;
-      if (d > 0.3 && (dx * fx + dz * fz) / d < 0.45) continue;
-      // Not through a wall (the thin garage walls put two people 1.3 m apart on either side): the fist must reach his
-      // chest from the shoulder.
-      if (!sim.world.lineOfSight(c.pos.x, c.pos.y + SHOULDER * c.height, c.pos.z, o.pos.x, o.pos.y + (o.state === 'knocked' ? 0.3 : CHEST * o.height), o.pos.z)) continue;
-      best = o;
-      bd = d;
-    }
+    const reach = id === 'fists' ? 1.75 : w.range;
+    const ax = at ? at.pos.x - c.pos.x : 0;
+    const az = at ? at.pos.z - c.pos.z : 0;
+    const ad = Math.hypot(ax, az);
+    const aimed = !!at && !at.removed && at.alive && (at.state === 'normal' || at.state === 'knocked') && ad <= reach && this.within(c, at);
+    const best = aimed ? at : this.before(c, reach);
+    // At the one it is meant for, wherever he is still turning from.
+    const straight = aimed && ad > 0.3;
+    const fx = straight ? ax / ad : Math.sin(c.heading);
+    const fz = straight ? az / ad : Math.cos(c.heading);
     const hx = c.pos.x + fx * 0.8;
     const hz = c.pos.z + fz * 0.8;
     if (best) {
-      const dmg = w.damage * (c.isPlayer ? 1 : 0.7);
+      const blocked = id === 'fists' && this.blocks(best, c);
+      const dmg = w.damage * (c.isPlayer ? 1 : 0.7) * (blocked ? BLOCKED : 1);
       // Only blows to a man on his feet, past his first moments back up, build up to a knockdown: on the ground, or
       // just up, he takes the damage and the shove. A bat floors him with every such blow.
-      const counts = best.state === 'normal' && !(best.getUpTimer > 0);
+      const counts = best.state === 'normal' && !(best.getUpTimer > 0) && !blocked;
       if (counts) {
-        best.staggerHits++;
+        // A blow with a run behind it is worth two.
+        best.staggerHits += c.running ? 2 : 1;
         best.meleeComboTimer = 2;
+        best.staggerTimer = STAGGER_TIME;
       }
       const spared = best.isPlayer && m?.knockdown === true && (this.slotFor(best).cheats.godMode || this.slotFor(best).down);
-      if (counts && !spared && (best.staggerHits >= 3 || m?.knockdown)) {
+      if (counts && !spared && (best.staggerHits >= this.takes(best, c) || m?.knockdown)) {
         best.state = 'knocked';
         best.knockTimer = 1.6;
         best.vel.x = fx * 3.5;
@@ -1129,9 +1256,11 @@ export class CombatSystem {
         best.vel.y = 2.5;
         best.onGround = false;
         best.staggerHits = 0;
+        best.staggerTimer = 0;
       } else {
-        best.vel.x += fx * 1.5;
-        best.vel.z += fz * 1.5;
+        const shove = blocked ? 0.8 : best.isPlayer ? 1.5 : 2.2;
+        best.vel.x += fx * shove;
+        best.vel.z += fz * shove;
       }
       const hurt = this.damageCharacter(best, dmg, c, 'melee', fx, 0, fz);
       if (hurt && m?.bleed && best.alive) {
@@ -1145,6 +1274,30 @@ export class CombatSystem {
     } else {
       sim.events.emit('melee', { x: hx, y: c.pos.y + 1.3, z: hz, hit: false });
     }
+  }
+
+  /** How many blows in a row floor `o`: three, or two for some of the ordinary people a player hits. */
+  private takes(o: Character, by: Character): number {
+    return by.isPlayer && o.role === 'civilian' && hashInts(o.id, 79) >>> 0 < 0.4 * 4294967296 ? 2 : 3;
+  }
+
+  /** Both hands to the chest: `o` goes back a step and is none the worse for it. */
+  shove(c: Character, o: Character): void {
+    this.syncWeapon(c);
+    if (c.fireCooldown > 0 || c.staggerTimer > 0) return;
+    c.fireCooldown = 0.7;
+    c.punchTimer = PUNCH_TIME;
+    c.meleeCombo = SHOVE;
+    const dx = o.pos.x - c.pos.x;
+    const dz = o.pos.z - c.pos.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const hit = d < 1.75 && o.state === 'normal' && this.within(c, o);
+    if (hit) {
+      o.vel.x += (dx / d) * 3.4;
+      o.vel.z += (dz / d) * 3.4;
+      if (!o.isPlayer) o.staggerTimer = STAGGER_TIME;
+    }
+    this.sim.events.emit('melee', { x: c.pos.x + (dx / d) * 0.8, y: c.pos.y + 1.3, z: c.pos.z + (dz / d) * 0.8, hit });
   }
 
   // ---------------------------------------------------------------------------

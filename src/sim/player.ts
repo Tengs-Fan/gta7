@@ -154,7 +154,11 @@ export class PlayerController {
     const aimYaw = wrapAngle(rayYaw + this.convergeAim(p, input, rayYaw, p.aiming && gun, dt));
     p.aimYaw = aimYaw;
     p.aimPitch = Math.asin(clamp(input.aimDir.y, -1, 1));
-    if (p.aiming || p.punchTimer > 0) p.heading = moveAngleTowards(p.heading, aimYaw, 16 * dt);
+    const foe = swimming ? null : sim.combat.foe(p);
+    if (foe) {
+      p.heading = moveAngleTowards(p.heading, Math.atan2(foe.pos.x - p.pos.x, foe.pos.z - p.pos.z), 20 * dt);
+      sim.combat.stepIn(p, foe, dt);
+    } else if (p.aiming || p.punchTimer > 0) p.heading = moveAngleTowards(p.heading, aimYaw, 16 * dt);
     else if (m > 0.05) p.heading = moveAngleTowards(p.heading, Math.atan2(dx, dz), (swimming ? 11 : lerp(9, 7, smoothstep(2, 6, p.speed))) * dt);
 
     if (input.jump && !swimming) p.wantJump = true;

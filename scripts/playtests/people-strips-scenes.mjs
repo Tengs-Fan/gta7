@@ -31,7 +31,28 @@ const steps = (keys, { eye = [4.6, 1.3, 0.4], at = [0, 0.95, 0.2], frames = 18, 
   input: new Function('f', `return (${keys})(f);`),
 });
 
+/** The player and someone `d` m ahead whose id gives him a nature in [lo, hi) (PedSystem.struckBy), pressing at the frames `at`. */
+const brawl = ({ d = 1.2, lo = 0.45, hi = 1, press = [0, 20, 40], run = false, aim = false, role = 'civilian', eye = [3.6, 1.5, 0.9], frames = 24, every = 4, who = 1 }) => ({
+  eye, at: [0, 0.95, 0.9], fov: 40, player: true, frames, cols: 8, size: [300, 330], every, warm: 40,
+  setup: new Function('k', `
+    k.track = null; const sim = k.sim; const p = sim.player; p.health = p.maxHealth;
+    const hash = (id) => { let h = 0x9e3779b9; for (const x of [id, 77]) { let q = Math.imul(x, 0xcc9e2d51); q = (q << 15) | (q >>> 17); q = Math.imul(q, 0x1b873593); h ^= q; h = (h << 13) | (h >>> 19); h = (Math.imul(h, 5) + 0xe6546b64) | 0; } h ^= 2; h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+    for (let n = 0; n < ${who}; n++) for (let i = 0; i < 300; i++) {
+      const c = k.person(n ? (n % 2 ? 1.3 : -1.3) : 0, ${d} + n * 0.4, { role: '${role}', brain: true, heading: Math.PI });
+      const h = hash(c.id);
+      if ('${role}' === 'gang' || (h >= ${lo} && h < ${hi})) { const b = sim.peds.makeGangBrain(c.pos.x, c.pos.z); b.brave = '${role}' === 'gang'; b.mode = 'idle'; b.modeTimer = 1e6; c.brain = b; if ('${role}' === 'gang') sim.peds.fight(c, p); break; }
+      k.made.pop(); sim.removeCharacter(c);
+    }`),
+  input: new Function('f', `return { aim: ${aim}, moveZ: ${run} && f < 0 ? 1 : 0, sprint: ${run}, firePressed: ${JSON.stringify(press)}.includes(f) };`),
+});
+
 export const SCENES = {
+  brawlRun: brawl({}),
+  brawlLunge: brawl({ d: 2.8, every: 2, frames: 16, press: [0] }),
+  brawlBack: brawl({ lo: 0, hi: 0.25, press: [0], frames: 32, every: 6 }),
+  brawlMeek: brawl({ lo: 0.25, hi: 0.45, press: [0], every: 5 }),
+  brawlGang: brawl({ role: 'gang', d: 3, press: [70, 90, 110, 130], frames: 32, every: 5, who: 2 }),
+  brawlGuard: brawl({ role: 'gang', d: 2.4, press: [], aim: true, frames: 24, every: 5 }),
   stopRun: steps('(f) => ({ moveZ: f < 0 ? 1 : 0 })'),
   stopSprint: steps('(f) => ({ moveZ: f < 0 ? 1 : 0, sprint: true })'),
   startRun: steps('(f) => ({ moveZ: f < 2 ? 0 : 1 })'),

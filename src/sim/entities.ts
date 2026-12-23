@@ -173,6 +173,13 @@ export class Character {
   meleeComboTimer = 0;
   /** Counts consecutive hits for knock-downs from melee (blows to a man on his feet only). */
   staggerHits = 0;
+  /** Seconds he still reels from a blow (STAGGER_TIME): he goes nowhere of his own will and strikes no one (never a player). */
+  staggerTimer = 0;
+  /** A player stepping in to land a blow (CombatSystem.strike): seconds until it lands, and who it is for. */
+  strikeTimer = 0;
+  strikeAt: Character | null = null;
+  /** ...with a run behind it. */
+  running = false;
   /** Seconds left of the moment after getting up from a knockdown in which blows do not count towards the next one. */
   getUpTimer = 0;
   /** Sim time until which this character's next melee swing chains on his last one (see MeleeSpec.combo). */

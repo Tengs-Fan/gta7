@@ -32,7 +32,12 @@ export interface CharacterPhysicsHost {
  * half turn is a pivot and not a slide backwards. Everyone else keeps NPC_PUSH: their paths are planned with it.
  */
 export const NPC_PUSH = 30;
+/** What stops someone reeling back from a blow: a step or so of it. */
+export const STAGGER_PUSH = 6;
+/** Stepping in to strike (Character.strikeTimer). */
+const LUNGE_PUSH = 70;
 export function playerPush(c: Character, tx: number, tz: number): number {
+  if (c.strikeTimer > 0) return LUNGE_PUSH;
   const v = Math.hypot(c.vel.x, c.vel.z);
   const t = Math.hypot(tx, tz);
   if (t < 0.05) return 9.5 + 0.7 * v;
@@ -56,10 +61,10 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
   const controllable = c.state === 'normal' || c.state === 'swimming';
 
   if (controllable) {
-    const top = c.state === 'swimming' ? Math.min(c.moveSpeed, c.isPlayer ? SWIM_SPEED : NPC_SWIM_SPEED) : c.moveSpeed;
+    const top = c.staggerTimer > 0 && !c.isPlayer ? 0 : c.state === 'swimming' ? Math.min(c.moveSpeed, c.isPlayer ? SWIM_SPEED : NPC_SWIM_SPEED) : c.moveSpeed;
     const tx = c.moveX * top;
     const tz = c.moveZ * top;
-    const accel = c.state === 'swimming' ? 7 : c.onGround ? (c.role === 'player' ? playerPush(c, tx, tz) : NPC_PUSH) : 7;
+    const accel = c.state === 'swimming' ? 7 : !c.onGround ? 7 : c.role === 'player' ? playerPush(c, tx, tz) : c.staggerTimer > 0 ? STAGGER_PUSH : NPC_PUSH;
     const dvx = tx - c.vel.x;
     const dvz = tz - c.vel.z;
     const dl = Math.hypot(dvx, dvz);

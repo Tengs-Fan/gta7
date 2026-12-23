@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { clamp, damp, lerp, wrapAngle, smoothstep } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
+import { SHOVE } from '../sim/combat';
 import { cowerHandsUp } from '../sim/peds';
 import {
   aimed, aimFrame, anchor, cycleFraction, hipSpread, makeFootTarget, makeTrunk, makeWeaponPose, reloading, SKELETON, stanceFoot, trunkPose,
@@ -980,7 +981,7 @@ function gripping(c: Character, right: boolean, w: WeaponPose): boolean {
   }
   if (c.state === 'swimming') return right && gun && (c.aiming || c.shotTimer > 0);
   if (c.state === 'dead' || c.state === 'knocked') return false;
-  const cower = c.brain?.mode === 'cower' && c.state === 'normal';
+  const cower = c.brain?.mode === 'cower' && c.state === 'normal' && !(c.staggerTimer > 0);
   if (cower) return false;
   if (c.state === 'entering') return right;
   if (gun) return right || w.twoHands;
@@ -1035,6 +1036,9 @@ const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0
 const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
 const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
 
+/** The `combo` of a shove with both hands (Character.meleeCombo SHOVE), beside the three blows. */
+const PUSH = 3;
+
 /** How far blow `u` (0..1, -1 for none) of a combo is out, which hand throws it (0 left), and the chest's turn (rad, + left) and lean with it. */
 const guardOut = { out: 0, side: 1 as 0 | 1, turn: 0, lean: 0 };
 function guardAt(u: number, combo: number): typeof guardOut {
@@ -1045,6 +1049,13 @@ function guardAt(u: number, combo: number): typeof guardOut {
   g.out = 0;
   g.side = combo === 1 ? 0 : 1;
   if (u < 0) return g;
+  if (combo === PUSH) {
+    // Both hands: square on to him, and his weight behind them.
+    g.out = u < 0.3 ? ease01(u / 0.3) : u < 0.55 ? 1 : 1 - ease01((u - 0.55) / 0.45);
+    g.turn *= 1 - g.out;
+    g.lean = 0.2 * g.out;
+    return g;
+  }
   // The simulation lands it as it is pressed: out in a couple of frames, back over the rest.
   g.out = u < 0.22 ? ease01(u / 0.22) : u < 0.4 ? 1 : 1 - ease01((u - 0.4) / 0.6);
   g.turn += (combo === 1 ? -0.4 : combo === 2 ? 1.05 : 0.85) * g.out;
@@ -2303,7 +2314,7 @@ export class CrowdView {
     const down = c.state === 'dead' || (c.state === 'knocked' && c.knockTimer > UP_BEFORE);
     const entering = c.state === 'entering';
     const mode = c.brain?.mode;
-    const cower = mode === 'cower' && c.state === 'normal';
+    const cower = mode === 'cower' && c.state === 'normal' && !(c.staggerTimer > 0);
     const handsUp = cower && cowerHandsUp(c, this.player);
     const weapon = c.inventory.current;
     const up = c.state === 'normal' && !cower;
@@ -2317,7 +2328,7 @@ export class CrowdView {
     const held = !isGun(weapon) && weapon !== 'fists' && up ? weapon : null;
     const swingAt = held && c.punchTimer > 0 ? clamp(1 - c.punchTimer / SWING_TIME, 0, 1) : -1;
     const blow = punching ? clamp(1 - c.punchTimer / PUNCH_TIME, 0, 1) : -1;
-    const combo = (((c.meleeCombo + 2) % 3) + 3) % 3;
+    const combo = c.meleeCombo === SHOVE ? PUSH : (((c.meleeCombo + 2) % 3) + 3) % 3;
     const calm = up && !armed && !held && !fists;
     const texting = calm && c.speed < 0.3 && c.sit <= 0 && c.role === 'civilian' && c.hailTimer <= 0 && (mode === 'idle' || mode === 'cross') && hash(c.id, 41) < 0.4;
     const phone = calm && c.phoneTimer > 0;
@@ -2543,6 +2554,12 @@ export class CrowdView {
       // Thumbs to the face: the palms towards each other, a little to him.
       const thumb = S.d1.copy(fwd).multiplyScalar(-0.8).addScaledVector(up, 0.55).addScaledVector(left, sg * 0.1);
       pole.copy(up).negate().addScaledVector(left, sg * 0.35).addScaledVector(fwd, 0.05);
+      if (combo === PUSH && u >= 0) {
+        // Open hands at his chest, the fingers up.
+        S.d2.copy(side ? S.shR : S.shL).addScaledVector(fwd, 0.56 * s).addScaledVector(up, -0.06 * s).addScaledVector(left, -sg * 0.05 * s);
+        this.palmOn(b, side, at.lerp(S.d2, g.out), along.copy(up).addScaledVector(fwd, 0.35).addScaledVector(left, -sg * 0.2), fwd, pole);
+        continue;
+      }
       if (g.side === side && g.out > 0) {
         if (combo === 2) {
           // Round from the side at chin height, the elbow up behind it.
@@ -2657,7 +2674,7 @@ export class CrowdView {
     // stride they differ by at most the hip bob, a few centimetres, rather than the body popping.
     t.y = lerp(SKELETON.hipY * s, g.hipY, walk);
 
-    const cower = c.brain?.mode === 'cower' && c.state === 'normal';
+    const cower = c.brain?.mode === 'cower' && c.state === 'normal' && !(c.staggerTimer > 0);
     const handsUp = cower && cowerHandsUp(c, this.player);
     const crouch = cower && !handsUp;
     const weapon = c.inventory.current;
@@ -2668,7 +2685,7 @@ export class CrowdView {
     const swingAt = held && c.punchTimer > 0 ? clamp(1 - c.punchTimer / SWING_TIME, 0, 1) : -1;
     const punch = fists && c.punchTimer > 0 ? Math.sin(Math.PI * clamp(1 - c.punchTimer / 0.32, 0, 1)) : 0;
     // Place of the punch in the combo: CombatSystem.melee counts meleeCombo on before the punch is thrown.
-    const combo = (((c.meleeCombo + 2) % 3) + 3) % 3;
+    const combo = c.meleeCombo === SHOVE ? PUSH : (((c.meleeCombo + 2) % 3) + 3) % 3;
 
     // Weapon pose from the trunk before any drawn-only offsets, and its recoil.
     let kick = 0;

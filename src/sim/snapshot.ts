@@ -213,7 +213,7 @@ export function captureCharacter(c: Character): CapturedCharacter {
       seat: c.seat,
       health: c.health,
       armor: c.armor,
-      cower: c.brain?.mode === 'cower',
+      cower: c.brain?.mode === 'cower' && !(c.staggerTimer > 0),
       sit: c.sit,
       phoning: c.phoneTimer > 0,
     },
