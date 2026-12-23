@@ -52,7 +52,8 @@ export class SiteView {
       // Beside the parked vehicle on its driver's side (clear of the chase camera behind it), facing the way it does.
       const side = VEHICLE_SPECS[d.kind].width / 2 + 1.6;
       const amb = d.kind === 'ambulance';
-      this.sign(amb ? 'AMBULANCE' : 'SAFD STATION 1', amb ? '#ff3a3a' : '#ffffff', amb ? '#f2f2ee' : '#a8191b', d.x + Math.cos(d.heading) * side, d.z - Math.sin(d.heading) * side, d.heading, 2.8, 0.7, 2.6);
+      const s = d.sign ?? { x: d.x + Math.cos(d.heading) * side, z: d.z - Math.sin(d.heading) * side, heading: d.heading };
+      this.sign(amb ? 'AMBULANCE' : 'SAFD STATION 1', amb ? '#ff3a3a' : '#ffffff', amb ? '#f2f2ee' : '#a8191b', s.x, s.z, s.heading, 2.8, 0.7, 2.6);
     }
     // The safehouse garage: a carport over its four bays, a back wall, bay lines with a stop line at the head of each
     // bay (its furnishing keeps behind it, dressing.ts) and a sign over the aisle.

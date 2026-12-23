@@ -16,6 +16,7 @@ import type { Vehicle } from '../../src/sim/entities';
 import type { PlayerInput } from '../../src/sim/input';
 import type { Sim } from '../../src/sim/sim';
 import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
+import { pointSegDist } from '../../src/core/math';
 import { input, makeSim, placeInCar, step, teleport, legacyLane } from './helpers';
 
 function carAt(sim: Sim, kind: VehicleKind, x: number, z: number, heading = 0, color?: number): Vehicle {
@@ -659,6 +660,37 @@ describe('export list save extension', () => {
 });
 
 describe('service vehicle depots', () => {
+  it('the fire truck stands off the road and clear of the walking line and the walls, and drives out either way', () => {
+    const world = makeSim().world;
+    const d = places(world).depots.find((p) => p.kind === 'firetruck')!;
+    for (const way of [1, -1]) {
+      const sim = makeSim({ ambient: false, police: false });
+      const v = sim.spawnVehicle('firetruck', d.x, d.z, d.heading);
+      const fx = Math.sin(d.heading);
+      const fz = Math.cos(d.heading);
+      for (const a of [-1, -0.5, 0, 0.5, 1])
+        for (const b of [-1, 0, 1]) {
+          const x = d.x + fx * a * v.halfL + fz * b * v.halfW;
+          const z = d.z + fz * a * v.halfL - fx * b * v.halfW;
+          expect(world.isOnRoad(x, z)).toBe(false);
+          expect(world.isFree(x, z, 0.4)).toBe(true);
+          for (const [i, j] of world.walk.walkEdges) {
+            const p = world.walk.nodes[i]!;
+            const q = world.walk.nodes[j]!;
+            expect(pointSegDist(x, z, p.x, p.z, q.x, q.z)).toBeGreaterThan(1.5);
+          }
+        }
+      placeInCar(sim, v);
+      const health = v.health;
+      for (let i = 0; i < 60 * 9; i++) {
+        const turning = sim.world.isOnRoad(v.pos.x + Math.sin(v.heading) * v.halfL, v.pos.z + Math.cos(v.heading) * v.halfL) && Math.abs(v.heading) < 1.45;
+        sim.update(1 / 60, input({ throttle: v.speed < 6 ? 0.6 : 0, steer: turning ? way : 0 }));
+      }
+      expect(sim.world.isOnRoad(v.pos.x, v.pos.z)).toBe(true);
+      expect(v.health).toBe(health);
+    }
+  });
+
   it('stand ready near the player in the game sim only, and are streamed out like parked cars once he is far away', () => {
     expect(makeSim().serviceVehicles).toBe(false);
     const sim = makeSim({ serviceVehicles: true, ambient: true, police: false });

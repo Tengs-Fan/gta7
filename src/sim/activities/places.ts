@@ -13,8 +13,8 @@ export interface Spot {
 }
 
 export interface Places {
-  /** Where the activity vehicles stand ready (see serviceVehicles.ts). */
-  depots: Array<Spot & { kind: VehicleKind; name: string }>;
+  /** Where the activity vehicles stand ready (see serviceVehicles.ts), and where a depot's sign goes if not beside its vehicle. */
+  depots: Array<Spot & { kind: VehicleKind; name: string; sign?: Spot }>;
   /** San Azura General's ambulance bay, on the road at its door. */
   hospitalDrop: Spot & { radius: number };
   /** Azura Express: a car or bike stopped here is offered a courier run. */
@@ -59,8 +59,12 @@ export function places(world: StaticWorld): Places {
   p = {
     depots: [
       { kind: 'ambulance', name: 'San Azura General', x: hospital.x - 22.5, z: hospital.z - 7.8, heading: 0 },
-      // At the curb of Central Ave beside SAPD Central's door, with the westbound traffic (the station faced Cortez St before the canal took it).
-      { kind: 'firetruck', name: 'SAFD Station 1', x: police.x - 18, z: police.z + 4.2, heading: -Math.PI / 2 },
+      // In the passage between SAPD Central and the building west of it, nose out to Central Ave and back from the
+      // pavement's walking line; nearer the west wall, so there is room to walk past and to get in on the driver's side.
+      {
+        kind: 'firetruck', name: 'SAFD Station 1', x: police.x - 5, z: police.z - 6, heading: 0,
+        sign: { x: police.x - 8.4, z: police.z - 2.4, heading: 0 },
+      },
     ],
     hospitalDrop: { x: hospital.x, z: hospital.z + 6.5, heading: -Math.PI / 2, radius: 8 },
     courier: { x: bank.x - 4.2, z: bank.z - 9, heading: Math.PI, radius: 7 },
