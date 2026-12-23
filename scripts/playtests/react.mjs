@@ -261,9 +261,7 @@ const SCENES = {
         g.game.hud.root.style.visibility = 'hidden';
         R.frozen = true;
         R.cam = null;
-        g.teleport(what === 'wreck' ? -44.8 : what === 'body' ? -226 : 60, what === 'wreck' ? -278.2 : what === 'body' ? 11 : -100);
-        sim.populate();
-        R.step(60 * 4);
+        g.setWanted(0);
         const folk = () => sim.characters.filter((c) => c.role === 'civilian' && !c.removed && c.alive && c.onFoot && c.state === 'normal' && c.brain?.mode !== 'shop' && !c.brain?.indoors && !sim.world.places.containing(c.pos.x, c.pos.z) && !sim.world.isOnRoad(c.pos.x, c.pos.z));
         // (g.teleport would fill the streets afresh.)
         const put = (px, pz) => {
@@ -271,13 +269,32 @@ const SCENES = {
           [p.x, p.z] = [px, pz];
           p.y = sim.world.groundHeight(px, pz);
         };
-        const all = folk();
-        let best = all[0];
+        // The busiest of a few streets, round somebody walking there.
+        const walking = (c) => c.brain?.mode === 'wander';
+        const busiest = () => {
+          const all = folk();
+          let [most, best] = [-1, null];
+          for (const c of all) {
+            if (!walking(c) || Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z) > 70) continue;
+            const n = all.filter((o) => Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z) < 14).length;
+            if (n > most) [most, best] = [n, c];
+          }
+          return { most, best };
+        };
+        const spots = [[-44.8, -278.2], [60, -100], [-4, 171], [-89, 80], [90, 20]];
+        const visit = ([sx, sz]) => {
+          g.teleport(sx, sz);
+          sim.populate();
+          R.step(60 * 4, undefined, false);
+          return busiest();
+        };
+        let where = spots[0];
         let most = -1;
-        for (const c of all) {
-          const n = all.filter((o) => Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z) < 16).length;
-          if (n > most && Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z) < 90) [most, best] = [n, c];
+        for (const q of spots) {
+          const b = visit(q);
+          if (b.most > most) [most, where] = [b.most, q];
         }
+        const best = visit(where).best;
         const l = sim.roads.nearestLane(best.pos.x, best.pos.z);
         const x = l.lane.sx + l.lane.dx * l.s;
         const z = l.lane.sz + l.lane.dz * l.s;
@@ -307,12 +324,14 @@ const SCENES = {
           const shots = window.__what === 'shots';
           // From across the trouble at those who react to it.
           const who = window.__folk().filter((c) => (c.act !== 'none' || shots) && Math.hypot(c.pos.x - a.x, c.pos.z - a.z) < 28);
-          if (who.length && (k < 3 || !shots)) {
-            const cx = who.reduce((n, c) => n + c.pos.x, 0) / who.length;
-            const cz = who.reduce((n, c) => n + c.pos.z, 0) / who.length;
-            // From the open road (no awning overhead), 6 to 9 m from them, clear of the fire.
+          who.sort((c, d) => Math.hypot(c.pos.x - a.x, c.pos.z - a.z) - Math.hypot(d.pos.x - a.x, d.pos.z - a.z));
+          const few = who.slice(0, 4);
+          if (few.length && (k < 3 || !shots)) {
+            const cx = few.reduce((n, c) => n + c.pos.x, 0) / few.length;
+            const cz = few.reduce((n, c) => n + c.pos.z, 0) / few.length;
+            // From the open road (no awning overhead), 5 m from them or a little more, clear of the fire.
             let best = null;
-            for (const r of [7, 8, 6, 9, 10, 12]) {
+            for (const r of [5, 6, 7, 8, 10, 12]) {
               for (let q = 0; q < 16 && !best; q++) {
                 const [x, z] = [cx + Math.sin((q * Math.PI) / 8) * r, cz + Math.cos((q * Math.PI) / 8) * r];
                 const clear = window.__what !== 'wreck' || Math.hypot(x - a.x, z - a.z) > 5;
