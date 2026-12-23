@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
 import { DressingRules } from '../dressing';
+import { broadleafTexture } from '../foliage';
 import { scaleRgb, type GeoBuilder, type RGB } from '../geo';
 import { block, face, strut, type V } from '../setPieceModels';
 import type { CityView } from './index';
@@ -297,7 +298,13 @@ export function buildParks(view: CityView): Array<{ x: number; z: number; rot: n
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );');
   };
   leaves.customProgramCacheKey = () => 'gta7-park-flowers';
-  const beds = new FlowerBeds(view.group, leaves);
+  const hedges = new THREE.MeshStandardMaterial({ map: broadleafTexture(), alphaTest: 0.5, vertexColors: true, roughness: 0.86, side: THREE.DoubleSide });
+  hedges.name = 'park-hedges';
+  hedges.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );');
+  };
+  hedges.customProgramCacheKey = () => 'gta7-park-hedges';
+  const beds = new FlowerBeds(view.group, leaves, hedges);
   const things = new LodBatch();
   const placed: Array<{ x: number; z: number; rot: number; hx: number; hz: number; back: boolean }> = [];
   const put = (p: Piece, x: number, z: number, rot: number): boolean => {
@@ -367,7 +374,7 @@ export function buildParks(view: CityView): Array<{ x: number; z: number; rot: n
   beds.finish();
   view.detailed(beds);
   view.lit.things.push(painted);
-  view.lit.leaves.push(leaves);
+  view.lit.leaves.push(leaves, hedges);
   view.addLod(things, painted, 'park-things', true);
   return placed;
 }

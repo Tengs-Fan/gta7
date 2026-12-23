@@ -138,7 +138,7 @@ if ( vStrip.w > 0.5 ) {
   float joint = max( pmLine( q.x / 4.0, 0.003 ), pmLine( q.y / 4.0, 0.003 ) );
   col = mix( col, mix( vec3( 0.05, 0.045, 0.038 ), vec3( 0.07, 0.095, 0.03 ), smoothstep( 0.45, 0.6, n1 ) ), joint * 0.9 );
   float crack = abs( gN( gp * 0.16 + 0.77 ) + 0.12 * gN( gp * 0.9 ) - 0.56 );
-  col *= 1.0 - 0.6 * ( 1.0 - smoothstep( 0.002, 0.007, crack ) ) * step( 0.4, tone );
+  col *= 1.0 - 0.6 * ( 1.0 - smoothstep( 0.002, 0.007, crack ) ) * step( 0.62, tone );
   // Where cars come in and stand: two tracks to the door, and turning marks across the yard.
   float tracks = 1.0 - smoothstep( 0.1, 0.24, abs( abs( q.x ) - 0.76 ) );
   float marks = tracks * smoothstep( 0.25, 0.6, n1 + 0.2 );
@@ -150,8 +150,8 @@ if ( vStrip.w > 0.5 ) {
   }
   col = mix( col, vec3( 0.032, 0.031, 0.031 ), marks * 0.8 );
   // Oil: old and grey nearly everywhere, black and wet looking where engines have stood.
-  float old = smoothstep( 0.52, 0.74, gN( gp * 0.21 + 0.13 ) );
-  col *= 1.0 - 0.42 * old;
+  float old = smoothstep( 0.46, 0.8, gN( gp * 0.037 + 0.13 ) * 0.62 + n1 * 0.2 + gN( gp * 0.21 + 0.13 ) * 0.18 );
+  col *= 1.0 - 0.4 * old;
   float wet = 0.0;
   for ( int i = 0; i < 7; i ++ ) {
     float k = float( i );
@@ -209,7 +209,7 @@ ${YARD}
   granite = mix( granite, vec3( 0.075, 0.08, 0.05 ), smoothstep( 0.5, 0.75, n1 ) * ( 1.0 - smoothstep( 0.1, 0.8, left ) ) );
   col = mix( col, granite * ( 1.0 - 0.5 * pmLine( a / 1.8, 0.004 ) ), quay );
   // Drips and spills, gum, and the grey of many feet along the middle.
-  float spill = smoothstep( 0.66, 0.8, gN( gp * 0.27 + 0.81 ) );
+  float spill = smoothstep( 0.54, 0.74, gN( gp * 0.27 + 0.81 ) * 0.4 + gN( gp * 0.041 + 0.27 ) * 0.6 );
   float gum = smoothstep( 0.8, 0.84, gN( gp * 1.9 + 0.3 ) );
   col *= ( 1.0 - 0.32 * spill ) * ( 1.0 - 0.25 * gum );
   diffuseColor.rgb = col;
