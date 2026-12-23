@@ -32,6 +32,8 @@ export function helpTeo(sim: Sim): number {
     return aimAt(sim, at, d(foe) > 1.4 ? { moveZ: 1 } : { fire: f % 12 === 0, firePressed: f % 12 === 0 });
   });
   const took = sim.time - from;
+  // (He is seen taking the envelope first.)
+  stepUntil(sim, () => !sim.missions.scene, 3);
   enterVehicle(sim, car);
   return took;
 }
@@ -51,6 +53,8 @@ export function payForThePie(sim: Sim): number {
     return aimAt(sim, { x: to.x, y: p.y + 1.5, z: to.z }, { moveZ: 1 });
   });
   const took = sim.time - from;
+  // (He is seen taking the envelope first.)
+  stepUntil(sim, () => !sim.missions.scene, 3);
   enterVehicle(sim, car);
   return took;
 }
