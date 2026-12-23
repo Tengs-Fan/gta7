@@ -5,13 +5,13 @@
 // and it keeps every open spot, free: the hidden packages are placed over the open spots (pickups.ts), so losing one
 // would move all twenty. Pure data, like the rest of the layout.
 
-import { IDENTITY, type Frame } from './frame';
+import { IDENTITY, localX, localZ, toWorld, worldHeading, type Frame } from './frame';
 import { Rng } from '../core/rng';
 import type { ColliderTag } from './colliders';
 import { CURB_H, SIDEWALK_W } from './constants';
 import {
   addProp, cellBlock, garageWalls, hashInts, insetRect, mkRect, rectContains, rectCX, rectCZ, rectsMinus,
-  type Block, type CityLayout, type GroundKind, type Prop, type Rect, type Side,
+  marks, settle, type Block, type CityLayout, type GroundKind, type Prop, type Rect, type Side,
 } from './layout';
 
 /** A solid of an attraction (StaticWorld adds it to the colliders): a box, or with `round` the upright cylinder in its square. */
@@ -114,21 +114,38 @@ export function buildAttractions(layout: CityLayout): void {
     const block = blocks[k]!;
     const g = def.gate(block.lot);
     const r = block.rect;
-    clearLot(layout, block.lot, g.side === 'S' ? mkRect(g.x0, r.maxZ - SIDEWALK_W, g.x1, r.maxZ) : mkRect(g.x0, r.minZ, g.x1, r.minZ + SIDEWALK_W));
+    clearLot(layout, block.frame, block.lot, g.side === 'S' ? mkRect(g.x0, r.maxZ - SIDEWALK_W, g.x1, r.maxZ) : mkRect(g.x0, r.minZ, g.x1, r.minZ + SIDEWALK_W));
     block.zone = def.name;
   });
-  ATTRACTIONS.forEach((def, k) => layout.attractions.push(def.build(layout, blocks[k]!, new Rng(hashInts(layout.seed, 9001, k)))));
+  ATTRACTIONS.forEach((def, k) => {
+    const from = marks(layout);
+    const f = blocks[k]!.frame;
+    const a = def.build(layout, blocks[k]!, new Rng(hashInts(layout.seed, 9001, k)));
+    // Laid out in the block's plan: its points into the world.
+    settle(layout, f, from);
+    if (a.kind === 'cemetery') {
+      for (const e of a.anchors.epitaphs) Object.assign(e, toWorld(f, e.x, e.z));
+      Object.assign(a.anchors.crypt, toWorld(f, a.anchors.crypt.x, a.anchors.crypt.z));
+    } else {
+      const { porch, stand } = a.anchors;
+      Object.assign(porch, toWorld(f, porch.x, porch.z), { heading: worldHeading(f, porch.heading) });
+      Object.assign(stand, toWorld(f, stand.x, stand.z), { rot: worldHeading(f, stand.rot) });
+    }
+    layout.attractions.push(a);
+  });
 }
 
 /**
  * Takes away what stood in the lot (buildings, ground, garages, props, parking) and the furniture of the gate's span of
  * sidewalk. The open spots stay; building ids keep their gap, as drown() leaves them.
  */
-function clearLot(layout: CityLayout, lot: Rect, gate: Rect): void {
-  const out = (x: number, z: number) => !rectContains(lot, x, z) && !rectContains(gate, x, z);
-  layout.buildings = layout.buildings.filter((b) => out(rectCX(b.rect), rectCZ(b.rect)));
-  layout.ground = layout.ground.filter((g) => out(rectCX(g.rect), rectCZ(g.rect)));
-  layout.garages = layout.garages.filter((g) => out(rectCX(g.rect), rectCZ(g.rect)));
+function clearLot(layout: CityLayout, f: Frame, lot: Rect, gate: Rect): void {
+  const inPlan = (x: number, z: number) => rectContains(lot, x, z) || rectContains(gate, x, z);
+  const out = (x: number, z: number) => !inPlan(localX(f, x, z), localZ(f, x, z));
+  const gone = (o: { frame: Frame; rect: Rect }) => o.frame === f && inPlan(rectCX(o.rect), rectCZ(o.rect));
+  layout.buildings = layout.buildings.filter((b) => !gone(b));
+  layout.ground = layout.ground.filter((g) => !gone(g));
+  layout.garages = layout.garages.filter((g) => !gone(g));
   layout.props = layout.props.filter((p) => out(p.x, p.z));
   layout.parking = layout.parking.filter((p) => out(p.x, p.z));
 }
@@ -138,9 +155,9 @@ function rectDist(r: Rect, x: number, z: number): number {
   return Math.hypot(Math.max(r.minX - x, x - r.maxX, 0), Math.max(r.minZ - z, z - r.maxZ, 0));
 }
 
-/** The open spots in `r`, which stay free. */
-function spotsIn(layout: CityLayout, r: Rect): Array<{ x: number; z: number }> {
-  return layout.openSpots.filter((s) => rectContains(r, s.x, s.z, 2));
+/** The open spots in the plan's `r`, which stay free. */
+function spotsIn(layout: CityLayout, f: Frame, r: Rect): Array<{ x: number; z: number }> {
+  return layout.openSpots.map((s) => ({ x: localX(f, s.x, s.z), z: localZ(f, s.x, s.z) })).filter((s) => rectContains(r, s.x, s.z, 2));
 }
 
 /** A prop with a footprint (corn, headstones: like the containers), its index. */
@@ -196,7 +213,7 @@ function farmLaneX(lot: Rect): number {
 
 function buildFarm(layout: CityLayout, block: Block, rng: Rng): Attraction {
   const lot = block.lot;
-  const spots = spotsIn(layout, lot);
+  const spots = spotsIn(layout, block.frame, lot);
   const x = farmLaneX(lot);
   const hw = FARM.laneW / 2;
   const lane = mkRect(x - hw, lot.minZ, x + hw, lot.maxZ);
@@ -367,7 +384,7 @@ const CEMETERY = {
 
 function buildCemetery(layout: CityLayout, block: Block, rng: Rng): Attraction {
   const lot = block.lot;
-  const spots = spotsIn(layout, lot);
+  const spots = spotsIn(layout, block.frame, lot);
   const cx = rectCX(lot);
   const C = CEMETERY;
   const across = C.across.map((z) => mkRect(lot.minX, lot.minZ + z - C.acrossHalf, lot.maxX, lot.minZ + z + C.acrossHalf));
