@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../../core/math';
 import { CROUCH_DOWN, CROUCH_LEAN } from '../../sim/pose';
-import type { Clip, Moves } from './motions';
+import type { Clip, Moves, Temper } from './motions';
 import { Blend } from './motions';
 import { HAND, type Grip, type HandPose } from './hands';
 import { Ragdoll, type Solid } from './ragdoll';
@@ -31,6 +31,8 @@ export const STILL: Readonly<Mien> = { speaks: 0, open: 0, wide: 0, anger: 0, fe
 
 export interface Act extends Mien {
   mode: Mode;
+  /** Which sentence of what he says he is at. */
+  beat: number;
   x: number;
   y: number;
   z: number;
@@ -71,8 +73,11 @@ export interface Act extends Mien {
   close: boolean;
 }
 
+/** How he talks or listens by what he feels, from `angry` and `nervous` of it on. */
+const temperOf = (m: Mien, angry: number, nervous: number): Temper => (m.anger > angry && m.anger >= m.fear ? 'angry' : m.fear > nervous ? 'nervous' : 'calm');
+
 export function makeAct(): Act {
-  return { mode: 'move', x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, reads: 0, back: 0, wall: 0.4, near: true, close: true, ...STILL };
+  return { mode: 'move', beat: 0, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, reads: 0, back: 0, wall: 0.4, near: true, close: true, ...STILL };
 }
 
 interface Foot {
@@ -188,9 +193,10 @@ export class Body {
   private pain = 0;
   private blinkAt: number;
   private aside = 0;
-  /** The talk clip's clock less the world's (s), and his turns to speak so far. */
-  private talkFrom = 0;
-  private turns = 0;
+  /** The gesture he is in as he speaks and the one before it, each a talk clip with its clock less the world's (s). */
+  readonly gesture = { temper: 'calm' as Temper, which: -1, beat: 0, begun: 0, ends: 0, clip: null as Clip | null, from: 0, was: null as Clip | null, wasFrom: 0, over: 1, count: 0 };
+  /** How hard the word he is at comes, in anger (0..1). */
+  private stress = 0;
   frame = -10;
   /** How long he has been drawn (s). */
   private age = 0;
@@ -379,17 +385,8 @@ export class Body {
       else add(M.sitDown, at * 0.92, 1);
     } else if (spot > 0.001) {
       if (mode === 'text') add(M.text, middleOf(time, own), spot);
-      else if (mode === 'talk') {
-        const which = own < 0.5 ? 0 : 1;
-        const clip = M.talk[which]!;
-        if (this.mode !== 'talk') {
-          // His turn: he begins with a gesture, a large one in anger.
-          const begins = M.gestures[which]!;
-          this.talkFrom = begins[act.anger > 0.5 ? 0 : Math.floor(hash(this.id, 40 + this.turns++) * begins.length)]! - time;
-        }
-        add(clip, (time + this.talkFrom) / clip.seconds, spot);
-      }
-      else if (mode === 'listen') here(M.listen, 1);
+      else if (mode === 'talk') this.gesturing(M, act, time, dt, spot);
+      else if (mode === 'listen') here(M.listen[temperOf(act, 0.2, 0.2)], 1);
       else if (mode === 'wave') here(M.wave, 1);
       else {
         // Standing, and every so often a long look up and down the street.
@@ -473,6 +470,32 @@ export class Body {
   // ---------------------------------------------------------------------------
   // The trunk, the legs under it
 
+  /**
+   * Someone who speaks: from gesture to gesture through the talk clips of his temper. A turn begins with one, a large one in
+   * anger; angry or nervous he makes another for each sentence and as soon as the last is over, never the same twice running.
+   */
+  private gesturing(M: Moves, act: Act, time: number, dt: number, spot: number): void {
+    const g = this.gesture;
+    const temper = temperOf(act, 0.7, 0.4);
+    const list = M.gestures[temper];
+    const starts = this.mode !== 'talk';
+    const turned = temper !== g.temper;
+    const next = temper !== 'calm' && (time >= g.ends || (act.beat !== g.beat && time - g.begun > 1.1));
+    if (starts || turned || next || !g.clip) {
+      let which = Math.floor(hash(this.id, 40 + g.count++) * list.length);
+      if (starts && temper === 'angry') which = 0;
+      if (which === g.which && !turned) which = (which + 1) % list.length;
+      const [clip, from, to] = list[which]!;
+      // (Out of another mode the whole pose eases over as it is.)
+      Object.assign(g, { was: g.clip, wasFrom: g.from, over: starts ? 1 : 0, temper, which, begun: time, ends: time + to - from, clip: M.talk[temper][clip]!, from: from - time });
+    }
+    g.beat = act.beat;
+    g.over = Math.min(1, g.over + dt / 0.4);
+    const w = smoothstep(0, 1, g.over);
+    if (g.was && w < 1) blend.add(g.was, (time + g.wasFrom) / g.was.seconds, spot * (1 - w));
+    if (spot * w > 0.001) blend.add(g.clip!, (time + g.from) / g.clip!.seconds, spot * w);
+  }
+
   private trunk(act: Act, dt: number, mode: Mode): void {
     const { q, p, rig, k } = this;
     chain(rig, k, q, p);
@@ -486,6 +509,14 @@ export class Body {
     const upright = mode !== 'sit' && mode !== 'rise' && mode !== 'crouch';
     const s = upright ? Math.max(this.stance, mode === 'move' ? act.crouch : 0) * (1 - this.walk) : 0;
     let moved = false;
+    // An angry man's chest comes forward, more on the word he stresses.
+    const angry = mode === 'talk' ? act.anger : 0;
+    this.stress = damp(this.stress, angry * (act.speaks > 0 ? this.mien.open : 0.3), 9, dt);
+    if (this.stress > 0.01) {
+      const across = T.a.set(Math.cos(act.yaw), 0, -Math.sin(act.yaw));
+      for (const [b, w] of ABOVE) if (b !== HEAD) q[b]!.premultiply(T.q.setFromAxisAngle(across, 0.16 * this.stress * w));
+      moved = true;
+    }
     const low = mode === 'move' ? act.crouch : 0;
     if (low > 0) {
       // Down between his knees, the chest on over them (a gun up sets the chest itself).
@@ -782,7 +813,7 @@ export class Body {
       sway += 0.16 * this.lookAside(time, talks);
       if (talks) {
         // (By the loudness of what he says, or in the rhythm of talk with nothing to hear.)
-        dip = act.speaks > 0 ? 0.13 * this.mien.open : 0.05 * Math.max(0, Math.sin(time * 4.3 + own));
+        dip = act.speaks > 0 ? (0.13 + 0.1 * act.anger) * this.mien.open : 0.05 * Math.max(0, Math.sin(time * 4.3 + own));
       } else {
         const n = time / 2.9 + own;
         const u = (n % 1) * 2.9;

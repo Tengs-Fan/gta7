@@ -78,6 +78,9 @@ export function moodOf(speaker: string, text: string, u: number, out: Mood): boo
   return true;
 }
 
+/** Which sentence of `text` is being said `u` (0..1) of the way through it. */
+export const sentenceAt = (text: string, u: number): number => text.slice(0, Math.floor(u * text.length)).match(/[.!?]+(?=\s)/g)?.length ?? 0;
+
 /** Someone's look while others talk: half of what he is. */
 export function quietMood(speaker: string, out: Mood): boolean {
   const own = NATURE[speaker];

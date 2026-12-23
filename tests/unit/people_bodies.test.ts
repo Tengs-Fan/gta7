@@ -214,6 +214,45 @@ describe('scanned bodies', () => {
     expect(tops.angry / (n / 2)).toBeGreaterThan(tops.calm / (n / 2) + 0.03);
   });
 
+  it('in anger or fear make another gesture for every sentence, never the same twice running, their feet not sliding under them', () => {
+    for (const temper of ['anger', 'fear'] as const) {
+      for (const female of [true, false]) {
+        for (let id = 1; id <= 5; id++) {
+          const { body, act, run } = make(rigs.findIndex((r) => r.name.includes('female') === female), id);
+          act.mode = 'listen';
+          run(1);
+          act.mode = 'talk';
+          act[temper] = 1;
+          const made: string[] = [];
+          const begun: number[] = [];
+          let t = 0;
+          let slid = 0;
+          const was = LEGS.map((l) => body.p[l + 2]!.clone());
+          run(20, () => {
+            t += STEP;
+            // (A sentence every 1.7 s.)
+            act.beat = Math.floor(t / 1.7);
+            const g = body.gesture;
+            if (g.begun !== begun.at(-1)) {
+              made.push(g.temper + g.which);
+              begun.push(g.begun);
+            }
+            LEGS.forEach((l, i) => {
+              const f = body.p[l + 2]!;
+              // On the ground before and after, and somewhere else.
+              if (t > 0.5 && f.y < body.rig.ankle + 0.012 && was[i]!.y < body.rig.ankle + 0.012) slid += Math.hypot(f.x - was[i]!.x, f.z - was[i]!.z);
+              was[i]!.copy(f);
+            });
+          });
+          expect(made.every((m, i) => m !== made[i - 1]), `${temper} ${id}: ${made.join(' ')}`).toBe(true);
+          expect(new Set(made).size, `${temper} ${id}: ${made.join(' ')}`).toBeGreaterThan(2);
+          for (let i = 1; i < begun.length; i++) expect(begun[i]! - begun[i - 1]!, `${temper} ${id} gesture ${i}`).toBeLessThan(3.1);
+          expect(slid, `${temper} ${id} slides`).toBeLessThan(0.6);
+        }
+      }
+    }
+  });
+
   it('look the other in the eye in a talk, aside now and then, more as they speak than as they listen, and blink', () => {
     const away = { talk: 0, listen: 0 };
     let blinks = 0;

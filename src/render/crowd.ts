@@ -19,7 +19,7 @@ import {
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { AvatarCrowd } from './avatars';
 import { hash, makeAct, type Body, type Mien } from './people/body';
-import { moodOf, quietMood } from './people/moods';
+import { moodOf, quietMood, sentenceAt } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, HEAD, LEGS, PELVIS } from './people/rig';
@@ -2648,8 +2648,11 @@ export class CrowdView {
   /** The face of the character about to be posed (Mien), if he is near enough to have one: what he says, and what he feels. */
   private feel(c: Character): void {
     const m = this.avatars.mien;
-    if (!this.avatars.hasFace(this.tall)) return;
-    if (this.voice && c.alive && this.voice(c, S.mouth)) {
+    // (In a talk of the story what he feels is in his hands too, seen from further off than a face.)
+    const near = this.avatars.hasFace(this.tall);
+    this.act.beat = 0;
+    if (!near && !c.talk) return;
+    if (near && this.voice && c.alive && this.voice(c, S.mouth)) {
       m.speaks = 1;
       m.open = S.mouth.open;
       m.wide = S.mouth.wide;
@@ -2660,7 +2663,11 @@ export class CrowdView {
     if (talks === c && m.speaks === 0) babble(this.time, c.id, m);
     // One of the story's people, as he says his line or hears another's.
     const story = c.contact || c.talk ? this.storyName(c) : null;
-    if (story && this.time < this.said.until && this.said.speaker === story && moodOf(story, this.said.text, 1 - (this.said.until - this.time) / this.said.lasts, m)) return;
+    if (story && this.time < this.said.until && this.said.speaker === story) {
+      const u = 1 - (this.said.until - this.time) / this.said.lasts;
+      this.act.beat = sentenceAt(this.said.text, u);
+      if (moodOf(story, this.said.text, u, m)) return;
+    }
     const ran = this.time - (this.ranFrom.get(c) ?? -Infinity) < RUNS_LOW;
     if (mode === 'flee' || mode === 'cower' || c.act === 'duck' || ran) m.fear = 1;
     else if (c.punchTimer > 0 || mode === 'fight' || fistsUp(c) || this.boxed.has(c)) m.anger = 1;
