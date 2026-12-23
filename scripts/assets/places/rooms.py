@@ -553,9 +553,16 @@ for what in ('lamps', 'day') if MOVING else ():
 def smooth(a):
     """The bake's grain taken out: a small median, then a light blur kept off sharp edges."""
     s = np.stack([np.roll(a, (dy, dx), (0, 1)) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]); return .5 * np.median(s, 0) + .5 * a
+def fill(a, times=3):
+    """Texels that lie wholly inside something else are black: they take their neighbours' light, so that no dark line shows beside them."""
+    for _ in range(times):
+        lit = a.max(axis=2, keepdims=True) > 1e-5; s = np.zeros_like(a); n = np.zeros_like(lit, np.float32)
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)): s += np.roll(a * lit, (dy, dx), (0, 1)); n += np.roll(lit, (dy, dx), (0, 1))
+        a = np.where(lit, a, s / np.maximum(n, 1))
+    return a
 def enc(a, top): return np.clip(np.sqrt(np.clip(a / top, 0, 1)) * 255 + .5, 0, 255).astype(np.uint8)
 LAMP, DAY = 2.0, .5
-both = np.concatenate([enc(smooth(res['day'][0]), DAY), enc(smooth(res['lamps'][0]), LAMP)])[::-1]  # the lamps' half on top, each upright
+both = np.concatenate([enc(smooth(fill(res['day'][0])), DAY), enc(smooth(fill(res['lamps'][0])), LAMP)])[::-1]  # the lamps' half on top, each upright
 im = bpy.data.images.new('out', SIZE, SIZE * 2); im.colorspace_settings.name = 'Non-Color'; px = np.ones((SIZE * 2, SIZE, 4), np.float32); px[..., :3] = both[::-1] / 255; im.pixels.foreach_set(px.ravel()); im.filepath_raw = f'{OUT}/{KIND}_light.png'; im.file_format = 'PNG'; im.save()
 def out(m, light):
     n = len(m.p); tri = np.array([t for f in m.f for t in [(f[0], f[i], f[i + 1]) for i in range(1, len(f) - 1)]], np.uint32)

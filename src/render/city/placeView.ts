@@ -411,7 +411,8 @@ export class PlaceViews {
     const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag(), uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...v.u }, fog: true });
     // (The block's paving runs on under the shop.)
     mat.polygonOffset = true;
-    mat.polygonOffsetFactor = -1;
+    // (By the slope only where a front is replaced in its own plane; it drew the bank's corridor through the bay's wall.)
+    mat.polygonOffsetFactor = v.place.spec.kind === 'bank' ? 0 : -1;
     mat.polygonOffsetUnits = -4;
     mat.name = 'shop-room';
     mat.onBeforeCompile = (shader) => patchBuildingFog(shader, this.bu);

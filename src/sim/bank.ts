@@ -259,8 +259,8 @@ export function bankMarkers(world: StaticWorld, label = ''): Marker[] {
   return [...tellers.map((t, i) => mark(`${TILL_REF}${i}`, p.at(t.x, 13.05), 0.9)), mark('lock', p.at(vault.panel.x, vault.panel.d - 0.5), 1.1), mark('vault', bagsAt(p), 1.1)];
 }
 
-/** Beside the trolley on the right in the vault: out of the line from the street through the doors, the gate and the vault's own. */
-const bagsAt = (p: Place<'bank'>): Spot => p.at(23, 21.6);
+/** Before the trolley on the right in the vault: out of the line from the street through the doors, the gate and the vault's own. */
+const bagsAt = (p: Place<'bank'>): Spot => p.at(22.6, 20.8);
 
 /** What the bank's marker says to the player, null while there is nothing to do there. */
 export function bankPrompt(sim: Sim, m: Marker): string | null {
@@ -320,7 +320,7 @@ function put(sim: Sim, b: Bank, x: number, d: number, face: number, wear?: Parti
 /** What the bank's people wear: the guard's grey uniform and black cap, the manager's dark suit, the tellers' shirts. */
 const GUARD_WEAR: Partial<Appearance> = { wear: 'guard', shirt: 0x8d99a3, pants: 0x16181c, hat: 0x15171b, build: 1.14 };
 const MANAGER_WEAR: Partial<Appearance> = { wear: 'suit', shirt: 0x232a38, pants: 0x1c212c, hat: 0 };
-const TELLER_SHIRTS = [0xdfe3e6, 0x9db4cc, 0xe9e2d2, 0x5b7590];
+const TELLER_SHIRTS = [0xdfe3e6, 0x3a4a66, 0x8fa8c4, 0x5e2a34];
 
 const staffOf = (b: Bank): Character[] => [b.guard, b.manager, ...b.tellers].filter((c): c is Character => !!c);
 
@@ -510,7 +510,11 @@ function updateGuard(sim: Sim, b: Bank, h: Heist, by: PlayerSlot): void {
     cower(g, by.character, true);
     return;
   }
-  if (h.guard === 'done') return;
+  if (h.guard === 'done') {
+    // He does not walk off because the robber is out of his sight for a while.
+    if (g.brain!.mode === 'wander') sim.peds.fight(g, by.character);
+    return;
+  }
   g.shopAct = 0;
   g.moveSpeed = 0;
   g.heading = Math.atan2(by.pos().x - g.pos.x, by.pos().z - g.pos.z);
@@ -577,7 +581,8 @@ function updateManager(sim: Sim, b: Bank, h: Heist, by: PlayerSlot, dt: number):
   if (!walkTo(sim, m, b.place.at(panel.x - 0.35, panel.d - 0.5), 2.6, dt, 0.3)) return;
   stand(m, b.place.heading(0), dt);
   if (h.manager === 'opens') {
-    m.shopAct = b.open ? 0 : 2;
+    if (b.open) cower(m, by.character, true);
+    else m.shopAct = 2;
     return;
   }
   h.manager = 'opens';
@@ -801,7 +806,7 @@ function update(sim: Sim, dt: number): void {
   // Shut once nobody sees its people go: after a robbery, at the end of the day, and with nobody about.
   const hall = b.place.at(b.place.plan.door.x, 6);
   const seen = near < 40 && sim.isVisible(hall.x, b.place.floor + 1, hall.z);
-  if (b.closing ? b.alarm <= 0 && (!seen || near > 25) : near > FAR || (!day && !seen)) {
+  if (b.closing ? near > FAR || (b.alarm <= 0 && (!seen || near > 25)) : near > FAR || (!day && !seen)) {
     if (b.staffed) clear(b);
     if (!b.closing) return;
     b.closing = false;
