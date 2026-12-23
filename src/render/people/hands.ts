@@ -6,7 +6,7 @@ import { WEAPON_POINTS } from '../../sim/pose';
 import { handFrame, ARMS, FINGERS, FINGERS_AT, PER_HAND, Q, V, type Rig } from './rig';
 
 /** The poses in the table, by number. */
-export const HAND = { relaxed: 0, open: 1, grip: 2, trigger: 3, fist: 4, forend: 5, phone: 6, text: 7, wheel: 8 } as const;
+export const HAND = { relaxed: 0, open: 1, grip: 2, trigger: 3, fist: 4, forend: 5, phone: 6, text: 7, wheel: 8, smoke: 9 } as const;
 export type HandPose = (typeof HAND)[keyof typeof HAND];
 export const HAND_POSES = Object.keys(HAND).length;
 /** Texels a body takes in the table: three rows of a matrix a finger joint a pose. */
@@ -24,6 +24,8 @@ const SHAPES: Partial<Record<keyof typeof HAND, Shape>> = {
   trigger: { bend: [[22, 42, 26], [54, 74, 42], [58, 74, 42], [60, 70, 42]], thumb: [[0.72, 0.5, 0.5], [0.95, 0.12, 0.34], [0.97, -0.02, 0.18]] },
   fist: { bend: all(76, 96, 58), thumb: [[0.6, 0.3, 0.72], [0.7, -0.3, 0.7], [0.3, -0.85, 0.42]] },
   forend: { bend: all(38, 58, 40), thumb: [[0.72, 0.55, 0.42], [0.88, 0.22, 0.42], [0.93, -0.05, 0.35]] },
+  // The first two fingers out, what is between them held there, the others and the thumb folded in.
+  smoke: { bend: [[14, 12, 8], [18, 16, 10], [58, 66, 40], [64, 68, 40]], thumb: [[0.7, 0.5, 0.5], [0.86, 0.1, 0.5], [0.85, -0.2, 0.48]] },
   wheel: { bend: all(44, 66, 40), thumb: [[0.68, 0.6, 0.4], [0.72, 0.5, 0.48], [0.75, 0.35, 0.55]] },
 };
 
@@ -149,6 +151,10 @@ export function gunGrips(gun: Gun): GunGrips {
   }
   return g;
 }
+
+/** A cigarette from its filter's end (the origin) to its lit one (+y), between the first two fingers of the right hand and out of the back of it. */
+export const CIGARETTE = gripAt(1, new THREE.Vector3(0, 0.036, 0.0225), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, -1), HAND.smoke, undefined, 0.132, 0.016);
+export const CIGARETTE_LONG = 0.1;
 
 const both = (make: (side: 0 | 1, inward: number) => Grip): readonly [Grip, Grip] => [make(0, -1), make(1, 1)];
 const O = new THREE.Vector3();

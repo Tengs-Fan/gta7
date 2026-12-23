@@ -93,6 +93,7 @@ export default async function (t) {
       const k = window.__kit;
       const p = k.sim.player;
       k.home = { ...k.start };
+      k.g.setTime(s.time ?? 15);
       k.clear();
       k.track = null;
       p.pos.x = k.home.x;

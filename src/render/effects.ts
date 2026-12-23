@@ -1716,6 +1716,12 @@ export class Effects {
     this.puffs.tyre(x, y, z, this.world);
   }
 
+  /** The lit end of a cigarette for a moment, brighter as he draws on it (0..1), and a thread of smoke off it. */
+  ember(x: number, y: number, z: number, draw: number): void {
+    this.glow.emit(x, y, z, 0, 0, 0, 0.11, 0.012 + 0.012 * draw, 0.012 + 0.01 * draw, 0xff7a28, 0xff4a10, 0.35 + 0.6 * draw);
+    if (draw < 0.5) this.smoke.emit(x, y, z, 0, 0.16, 0, 1.2, 0.008, 0.07, 0xe4e6e9, 0xc4c8ce, 0.09, -0.12, 0.6);
+  }
+
   /** One puff of a plume the countryside lets off (render/country/life): crop spray, the combine's dust. On the smoke layer, in the scene's light. */
   puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size0: number, size1: number, color0: number, color1: number, alpha: number, gravity: number, drag: number): void {
     this.smoke.emit(x, y, z, vx, vy, vz, life, size0, size1, color0, color1, alpha, gravity, drag);
