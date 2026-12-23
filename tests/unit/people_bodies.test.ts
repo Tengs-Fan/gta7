@@ -210,7 +210,9 @@ describe('scanned bodies', () => {
         least = Math.min(least, way.y);
         most = Math.max(most, way.y);
       });
-      expect(most - least, mode).toBeGreaterThan(0.04);
+      // (With the clip's own movement alone 0.08 aside and 0.05 up and down.)
+      if (mode === 'talk') expect(far, mode).toBeGreaterThan(0.12);
+      else expect(most - least, mode).toBeGreaterThan(0.065);
       expect(far, mode).toBeLessThan(0.5);
       expect(fast, mode).toBeLessThan(2.5);
     }
