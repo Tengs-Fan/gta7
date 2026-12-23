@@ -17,7 +17,7 @@ import { findVehicleRoom, vehiclesInTheWay } from '../vehicleRoom';
 import { CONTACTS, contactById, contactColorNumber, type ContactId } from './contacts';
 import { STORY } from './index';
 import { openingOf, type Opening } from './opening';
-import { ContactPeople, type Gift, type Scene, type SceneOpts } from './people';
+import { ContactPeople, type Scene, type SceneOpts } from './people';
 
 /**
  * A wait condition: the script resumes once it returns true. `dt` is the mission
@@ -266,9 +266,10 @@ export class MissionCtx {
         if (scene) people.line(scene, n, lines.length, speaker);
         yield* this.say(speaker, text);
       }
-      if (scene && opts.insert && !scene.skipped) {
-        scene.insertUntil = this.sim.time + opts.insert;
-        yield this.until(() => scene.skipped || this.sim.time >= scene.insertUntil);
+      if (scene && people.scene === scene && opts.insert && !scene.skipped) {
+        const from = this.sim.time;
+        scene.insertUntil = from + opts.insert;
+        yield this.until(() => scene.skipped || people.scene !== scene || this.sim.time >= scene.insertUntil || (this.sim.time - from >= SKIP_AFTER && this.sim.missions.skipPressed));
       }
     } finally {
       this.scene = null;
@@ -277,7 +278,7 @@ export class MissionCtx {
   }
 
   /** The opening dialogue as a scene (see inPerson), skipped entirely on a retry. */
-  *meet(lines: ReadonlyArray<readonly [speaker: string, text: string]>, opts: { gift?: Gift } = {}): Script {
+  *meet(lines: ReadonlyArray<readonly [speaker: string, text: string]>, opts: Pick<SceneOpts, 'gift' | 'insert'> = {}): Script {
     if (!this.retrying) yield* this.inPerson(lines, opts);
   }
 

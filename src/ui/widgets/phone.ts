@@ -18,6 +18,8 @@ export const CALL_DELAY = 4;
 /** ...and rings for this long (s) before it counts as missed; in a vehicle the call is answered hands-free after CALL_HANDS_FREE s. */
 export const CALL_RING = 12;
 export const CALL_HANDS_FREE = 2;
+/** Nobody phones someone who stands this near (m) to their door: they say it themselves (sim/missions/people.ts). */
+export const CALL_BEYOND = 40;
 
 /** The phone's contacts, in registry order. */
 export function phoneContacts(view: ViewState, me: PlayerView): ContactDef[] {
@@ -153,7 +155,7 @@ export interface CallFrame {
 /**
  * Incoming calls: a contact rings once about each mission that becomes available during the session (after a mission
  * pass, say), CALL_DELAY s after it does and once no mission, side job (a cab ride aside), line of dialogue, title card,
- * wasted / busted screen or fade is up. Never during those. A call nobody answers is a missed call (see PhoneLog).
+ * wasted / busted screen or fade is up. Never during those, and not while he stands at that contact's door. A call nobody answers is a missed call (see PhoneLog).
  */
 export class PhoneCalls {
   ringing: CallState | null = null;
@@ -204,11 +206,14 @@ export class PhoneCalls {
       this.wait -= dt;
       return null;
     }
-    while (this.queue.length > 0) {
-      const next = this.queue.shift()!;
-      if (!view.missions.offers().includes(next.mission)) continue;
+    const { x, z } = me.pos();
+    const near = (c: ContactDef) => view.world.layout.pois.some((p) => p.id === c.poiId && Math.hypot(p.x - x, p.z - z) < CALL_BEYOND);
+    this.queue = this.queue.filter((q) => view.missions.offers().includes(q.mission));
+    // (Rung once he has gone from their door without the job.)
+    const at = this.queue.findIndex((q) => !near(q.contact));
+    if (at >= 0) {
+      const next = this.queue.splice(at, 1)[0]!;
       this.ringing = { ...next, t: 0 };
-      break;
     }
     return null;
   }

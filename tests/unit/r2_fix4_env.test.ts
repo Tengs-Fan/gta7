@@ -810,10 +810,10 @@ function spritePixel(layer: Layer, rgba: readonly number[]): Vec {
   return out.get('gl_FragColor') as Vec;
 }
 
-/** What the skid marks' fragment shader draws for a mark of opacity vA. */
+/** What the skid marks' fragment shader draws where the tyre's shoulder pressed, for a mark of opacity vA. */
 function skidPixel(fx: FxPriv, vA: number): Vec {
   const mat = fx.skids.mesh.material;
-  return compileGlsl(mat.fragmentShader, mat.defines).run({ ...uniformValues(mat.uniforms), vA }).get('gl_FragColor') as Vec;
+  return compileGlsl(mat.fragmentShader, mat.defines).run({ ...uniformValues(mat.uniforms), vA, vMark: new Vec([0.7, 0.5]) }).get('gl_FragColor') as Vec;
 }
 
 const lum = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;

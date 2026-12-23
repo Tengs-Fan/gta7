@@ -66,6 +66,13 @@ const PEOPLE: Readonly<Record<ContactId, PersonDef>> = {
   },
 };
 
+/** What a contact says to a player still at their door when they have another job for him, by that job. */
+const ONE_MORE: Readonly<Record<string, Line>> = {
+  delivery: [MAMA_LOU, 'You still here? Good. I have a package that cannot wait, and nobody else who can drive.'],
+  showroom: [VERA, 'Do not go yet. That buyer has already told me what he wants.'],
+  off_the_road: [VERA, 'One more thing, Kai. It is about our friend the sergeant.'],
+};
+
 /** What they look like, for a job that needs one of them somewhere else (missions/lastCall.ts). */
 export const contactLook = (id: ContactId): Pick<PersonDef, 'woman' | 'look'> => ({ woman: PEOPLE[id]!.woman, look: { ...PEOPLE[id]!.look } });
 
@@ -81,6 +88,9 @@ const FACE_WITHIN = 14;
 /** A line of theirs outside a job is said to someone this close (m), and the same one again only after this long (s). */
 const HEARD_WITHIN = 9;
 const SAID_FOR = 14;
+/** The next job is spoken of this long (s) after the last one was passed, or not at all after so long. */
+const ONE_MORE_AFTER = 2;
+const ONE_MORE_FOR = 12;
 /** A gun counts as pointed at them within this (m) and this close to its line (cos). */
 const GUNPOINT = 18;
 const GUNPOINT_COS = 0.985;
@@ -113,8 +123,8 @@ const GIFT_FOR = 1.8;
 /** 'hand': the two of them from the side and near, on what goes from hand to hand; 'guest': a third person while he speaks; 'long': two others, from where the player watches them; 'page': over his shoulder on what they hold out to be read. */
 export type Shot = 'wide' | 'over' | 'close' | 'hand' | 'guest' | 'long' | 'page';
 
-/** What a contact hands over in a scene: notes, a gun, an envelope, or a page out of a book. */
-export type Gift = 'cash' | 'gun' | 'envelope' | 'page';
+/** What a contact hands over in a scene: notes, a gun, an envelope, a page out of a book, or an address on a scrap of paper. */
+export type Gift = 'cash' | 'gun' | 'envelope' | 'page' | 'note';
 
 /** Somebody else in a scene, and the name his lines are said under. */
 export interface Guest {
@@ -200,12 +210,17 @@ export class ContactPeople {
   /** Who went while the player was about, and he has not been away since. */
   private readonly missed = new Set<ContactId>();
   private jumpWas = false;
+  /** Sim time the last job was passed. */
+  private freeAt = -Infinity;
   /** The weapon he put away for the scene. */
   private put: Character['inventory']['current'] = 'fists';
 
   constructor(private readonly sim: Sim) {
     sim.events.on('weaponFired', (e) => this.alarm(e.x, e.z));
     sim.events.on('explosion', (e) => this.alarm(e.x, e.z));
+    sim.events.on('missionEnded', (e) => {
+      this.freeAt = e.passed ? sim.time : -Infinity;
+    });
   }
 
   /** Whether a contact the player has to do with now (they stand out, as he is about, or a job of theirs is on) has their place within `r` m of (x, z). */
@@ -376,13 +391,22 @@ export class ContactPeople {
     const name = contactById(c.contact).name;
     const speaking = sim.missions.active?.speaking === name || (this.talker === c && sim.time < this.talkUntil);
     const s = this.scene?.contact === c ? this.scene : null;
-    const giving = !!s && sim.time >= s.giftAt && sim.time < s.giftAt + GIFT_FOR;
+    const giving = !!s && ((sim.time >= s.giftAt && sim.time < s.giftAt + GIFT_FOR) || sim.time < s.insertUntil);
     if (speaking || s) c.talk = { speaks: speaking, to: (s && this.guestSpeaking(s)) ?? p, gives: giving ? s!.gift : null };
     if (d < c.radius + p.radius + 0.12 && !p.vehicle && p.speed > 1.5) this.remark(o, o.def.bumped);
-    else if (d < 3 && !o.greeted && !p.vehicle && p.speed < 0.5 && !sim.missions.active && sim.wanted.level === 0 && !sim.missions.offers().some((m) => m.giver === c.contact)) {
+    else if (d < HEARD_WITHIN && !p.vehicle && !sim.missions.active && sim.wanted.level === 0 && sim.time > this.freeAt + ONE_MORE_AFTER && sim.time < this.freeAt + ONE_MORE_FOR && !!this.next(c)) {
+      this.freeAt = -Infinity;
+      this.remark(o, this.next(c)!);
+    } else if (d < 3 && !o.greeted && !p.vehicle && p.speed < 0.5 && !sim.missions.active && sim.wanted.level === 0 && !sim.missions.offers().some((m) => m.giver === c.contact)) {
       o.greeted = true;
       this.remark(o, o.def.idle);
     }
+  }
+
+  /** The line that leads to the job `c` has on offer, if there is one. */
+  private next(c: Character): Line | null {
+    const job = this.sim.missions.offers().find((m) => m.giver === c.contact);
+    return (job && ONE_MORE[job.id]) ?? null;
   }
 
   private atGunpoint(c: Character, d: number): boolean {
@@ -442,10 +466,10 @@ export class ContactPeople {
     return this.scene;
   }
 
-  /** The player watches `a` and `b` from where he is, for `max` s at most; what they do is the job's to say. Null while something else is being shown. */
+  /** The player watches `a` and `b` from where he is (or, `b` being himself, is seen from beside the two of them), for `max` s at most; what they do is the job's to say. Null while something else is being shown. */
   watch(a: Character, b: Character, max: number): Scene | null {
     const { time } = this.sim;
-    if (this.scene || this.sim.playerDown) return null;
+    if (this.scene || this.sim.playerDown || this.sim.wanted.level > 0) return null;
     this.jumpWas = true;
     this.scene = { contact: b, guests: [{ c: a, name: '' }], car: null, max, shot: 'long', start: time, shotAt: time, gift: null, giftLine: -1, giftAt: Infinity, insertUntil: -1, watched: true, skipped: false };
     return this.scene;
@@ -502,6 +526,7 @@ export class ContactPeople {
     if (this.scene !== scene) return;
     this.scene = null;
     if (scene.watched) {
+      if (scene.contact.isPlayer) scene.contact.talk = null;
       sim.controlLock = 0;
       return;
     }
@@ -530,7 +555,10 @@ export class ContactPeople {
     if (pressed) s.skipped = true;
     if (s.watched) {
       if (s.skipped || sim.playerDown || sim.wanted.level > 0 || s.contact.removed || sim.time - s.start > s.max) this.end(s);
-      else sim.controlLock = Math.max(sim.controlLock, 0.2);
+      else {
+        sim.controlLock = Math.max(sim.controlLock, 0.2);
+        if (s.contact.isPlayer) s.contact.talk = { speaks: false, to: s.guests[0]!.c, gives: null };
+      }
       return;
     }
     if (s.skipped || !this.calm() || s.contact.removed || s.contact.state !== 'normal' || sim.time - s.start > s.max) {
@@ -540,7 +568,7 @@ export class ContactPeople {
     sim.controlLock = Math.max(sim.controlLock, 0.2);
     const heard = this.guestSpeaking(s);
     sim.player.talk = { speaks: false, to: heard ?? s.contact, gives: null };
-    for (const g of s.guests) g.c.talk = { speaks: g.c === heard, to: s.contact, gives: null };
+    for (const g of s.guests) g.c.talk = { speaks: g.c === heard, to: heard && heard !== g.c ? heard : s.contact, gives: null };
     const held = sim.time - s.shotAt;
     const given = s.gift ? sim.time - s.giftAt : -1;
     const insert = sim.time < s.insertUntil;

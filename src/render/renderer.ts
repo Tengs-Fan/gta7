@@ -59,7 +59,9 @@ import { ClassViewPool, type AnyVehicleView } from './classViews';
 import { BikeView } from './bikeView';
 import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
-import { fadeMaterial, freezeVehicleParts, setLampExposure, setVehicleDetail, VehicleView } from './vehicleView';
+import { PANEL } from './carPanels';
+import { carModel } from './vehicleModels';
+import { fadeMaterial, freezeVehicleParts, setLampExposure, setVehicleDetail, VehicleView, wearFor } from './vehicleView';
 import { assets } from './assets';
 
 export type Quality = QualityTier;
@@ -272,6 +274,8 @@ export class GameRenderer {
   readonly cover: CoverMap;
   /** Ground wetness 0..1 drawn this frame (the sim's weather.wet). */
   private wet = 0;
+  /** Rain falling on it this frame, 0..1. */
+  private raining = 0;
   /** How dark the weather makes the day (0 clear .. 1), from the sim each frame: vehicles light up at lampDarkness (the night, or this if it is darker). */
   weatherDim = 0;
   /** The lightning flash on sky and light (Settings: Lightning flashes). Off, a strike changes nothing drawn. */
@@ -427,7 +431,7 @@ export class GameRenderer {
     this.softwareMaterials?.apply(this.regatta.mesh);
     this.softwareMaterials?.apply(this.activityFx.group);
     this.scene.add(this.streetLighting.group, this.footShadows.mesh);
-    this.crowd.smoke = (what, at, way, draw) => (what === 'tip' ? this.effects.ember(at.x, at.y, at.z, draw) : this.effects.puff(at.x, at.y, at.z, way.x * 1.5, way.y * 1.5, way.z * 1.5, 1.3, 0.03, 0.3, 0xe4e6e9, 0xc4c8ce, 0.035, -0.3, 2));
+    this.crowd.smoke = (what, at, way, draw) => (what === 'glow' ? this.effects.ember(at.x, at.y, at.z, draw) : what === 'tip' ? this.effects.puff(at.x, at.y, at.z, 0, 0.16, 0, 1.2, 0.008, 0.07, 0xe4e6e9, 0xc4c8ce, 0.05, -0.12, 0.6) : this.effects.puff(at.x, at.y, at.z, way.x * 1.5, way.y * 1.5, way.z * 1.5, 1.3, 0.03, 0.3, 0xe4e6e9, 0xc4c8ce, 0.035, -0.3, 2));
     this.scene.add(this.city.group, this.props.group, this.crowd.group, this.effects.group, this.markers.group, this.lightSprites.group, this.vehicleParts.group, this.throwView.group);
     this.lightSprites.haze.attach(this.props.group.getObjectByName('lampHalos'));
     this.softwareMaterials?.apply(this.city.group);
@@ -560,6 +564,15 @@ export class GameRenderer {
       v.setDistant(true, this.software);
       v.drawParts(this.vehicleParts);
       v.setDistant(false);
+    }
+    // One worn and broken (carWear), its fade copies too.
+    for (const list of reflections ? [tmp, whole, shiny] : [tmp, whole]) {
+      const v = this.pool.acquire('sedan') as VehicleView;
+      v.group.position.set(0, -50, 0);
+      v.warmWear();
+      this.scene.add(v.group);
+      this.softwareMaterials?.apply(v.group);
+      list.push(v);
     }
     // The player car's reflective finishes and the cube filter, so the first drive compiles neither; the finished rims
     // join the part batches too, whose copies of them have a program of their own.
@@ -997,14 +1010,19 @@ export class GameRenderer {
     );
     // Crash feedback: sparks where a vehicle grinds along something, glass and body parts flying off hard hits.
     const ground = (x: number, z: number): number => sim.world.groundHeight(x, z);
+    // God mode keeps the player's car whole, so nothing comes off it.
+    const kept = (v: Vehicle): boolean => v.driver !== null && sim.players.some((p) => p.cheats.godMode && p.character === v.driver);
     this.unsub.push(
-      ev.on('scrape', (e) => fx.scrapeSparks(e.vehicle, e.x, e.y, e.z, e.speed)),
+      ev.on('scrape', (e) => {
+        fx.scrapeSparks(e.vehicle, e.x, e.y, e.z, e.speed);
+        for (const v of [e.vehicle, e.other]) if (v && !v.destroyed && v.spec.class === 'car' && !kept(v)) wearFor(v).scrape(e.x, e.z, e.speed);
+      }),
       ev.on('impact', (e) => {
         const v = e.vehicle;
-        // God mode keeps the player's car whole, so nothing comes off it; a burnt-out wreck has no glass left.
-        if (v && v.driver && sim.players.some((p) => p.cheats.godMode && p.character === v.driver)) return;
+        if (v && kept(v)) return;
+        // (A burnt-out wreck has no glass left.)
         if (e.strength > 15 && !v?.destroyed) fx.glassShards(e.x, e.y, e.z);
-        if (e.strength > 20 && v) fx.shedParts(v, e.x, e.y, e.z, e.strength, ground);
+        if (e.strength > 20 && v) fx.shedParts(v, e.x, e.y, e.z, e.strength, ground, !carModel(v.kind)?.panels);
       }),
     );
   }
@@ -1223,6 +1241,7 @@ export class GameRenderer {
         fx.vehicleSmoke(s.x, s.y, s.z, v.condition, v.burning, v.destroyed && v.wreckTime < 25, dt, v.destroyed ? v.wreckTime : -1, v.vel.x, v.vel.z, s.y - v.spec.height * 0.55, v === own);
       }
       if (d2 < 120 * 120) fx.driving(v, dt, this.wet > TYRE_SPRAY_WET);
+      if (v.spec.class === 'car' && d2 < 120 * 120) this.wearDown(v, dt);
       if (v.spec.class === 'boat') {
         // Foam and spray on the tiers that draw tyre spray; a boat in its own view rides the drawn swell.
         const sea = WATER_Y + seaHeightAt(this.env.sea, v.pos.x, v.pos.z);
@@ -1246,12 +1265,13 @@ export class GameRenderer {
       if (v.skid > 0.25 && !v.airborne && !v.inWater && v.speed > 2) {
         const sx = Math.cos(v.heading);
         const sz = -Math.sin(v.heading);
+        const earth = fx.bareGround(v.pos.x, v.pos.z);
         const rx = v.pos.x - fxh * v.halfL * 0.62;
         const rz = v.pos.z - fzh * v.halfL * 0.62;
         for (const [side, key] of [[1, 'l'], [-1, 'r']] as const) {
           const wx = rx + sx * side * (v.halfW - 0.18);
           const wz = rz + sz * side * (v.halfW - 0.18);
-          fx.skids.add(`${v.id}:${key}`, wx, v.pos.y, wz, this.time);
+          fx.skids.add(`${v.id}:${key}`, wx, v.pos.y, wz, this.time, 0.3 + 0.45 * Math.min(1, v.skid), earth);
           if (tireSmoke && v.skid > 0.55 && d2 < 90 * 90) fx.tireSmoke(wx, v.pos.y, wz);
         }
       } else if (v.airborne) {
@@ -1259,6 +1279,22 @@ export class GameRenderer {
         fx.skids.break(`${v.id}:r`);
       }
     }
+  }
+
+  /** Dirt on and rain off a car, and what came off it since the last frame: a panel left on the road, a pane's crumbs. */
+  private wearDown(v: Vehicle, dt: number): void {
+    const fx = this.effects;
+    const w = wearFor(v);
+    const rain = coverAt(this.cover, v.pos.x, v.pos.z) < v.pos.y + 0.3 ? this.raining : 0;
+    if (!v.airborne && (v.speed > 2 || rain > 0 || v.inWater)) w.soil(dt, v.speed, v.speed > 2 && fx.bareGround(v.pos.x, v.pos.z), this.wet, rain, v.inWater);
+    const ground = (x: number, z: number): number => this.world.groundHeight(x, z);
+    for (const id of w.takeShed()) {
+      const lines = carModel(v.kind)?.panels;
+      const lid = id === PANEL.bonnet ? lines?.bonnet : id === PANEL.boot ? lines?.boot : null;
+      const size = lid ? ([2 * Math.max(...lid.side.map((p) => p[0])), Math.abs(lid.side[0]![1] - lid.hinge[1])] as const) : null;
+      fx.shedPanel(v, size, id === PANEL.bonnet || id === PANEL.front ? 1 : -1, ground);
+    }
+    for (let n = Math.min(3, w.takeFallen()); n > 0; n--) fx.glassShards(v.pos.x, v.pos.y + v.spec.height * 0.7, v.pos.z);
   }
 
   /** Lamp glows of every drawn vehicle, and the headlights of the lit ones for the ground (LightSprites keeps the nearest). */
@@ -1428,6 +1464,7 @@ export class GameRenderer {
     this.effects.setLight(this.env.smokeLight, this.env.sunDir, weather?.wind ?? NO_WIND);
     this.wet = weather?.wet ?? 0;
     const rain = weather?.rain ?? 0;
+    this.raining = rain;
     this.city.wet.update(this.wet, rain, this.time);
     this.lightSprites.wet = this.wet;
     this.props.wet = this.wet;

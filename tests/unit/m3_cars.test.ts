@@ -72,11 +72,11 @@ describe('VAL-CAR-001 tinted, reflective glass on every car kind', () => {
     }
   });
 
-  it('the glass is tinted, at least 0.7 opaque, smooth, env-mapped with a Fresnel term on its opacity, and uses no transmission', () => {
+  it('the glass is clear with a slight green tint (broken panes milky, at least 0.7 opaque), smooth, env-mapped with a Fresnel term on its opacity, and uses no transmission', () => {
     for (const m of [vehicleGlass.intact, vehicleGlass.cracked, vehicleGlass.shattered] as THREE.MeshStandardMaterial[]) {
       expect(m).toBeInstanceOf(THREE.MeshStandardMaterial);
       expect((m as unknown as { transmission?: number }).transmission ?? 0).toBe(0);
-      expect(m.opacity).toBeGreaterThanOrEqual(0.7);
+      if (m !== vehicleGlass.intact) expect(m.opacity).toBeGreaterThanOrEqual(0.7);
       expect(m.transparent).toBe(true);
       expect(m.side).toBe(THREE.DoubleSide);
       expect(m.forceSinglePass).toBe(true);
@@ -88,11 +88,13 @@ describe('VAL-CAR-001 tinted, reflective glass on every car kind', () => {
       expect(frag).toMatch(/pow\( 1\.0 - clamp\( glassFacing/);
       expect(m.customProgramCacheKey()).toBe('vehicle-glass-fresnel');
     }
-    expect(GLASS_OPACITY).toBeGreaterThanOrEqual(0.7);
-    // Tinted: the intact pane is a dark blue-grey; the cracked ones carry the tint in their maps.
+    // Revised: real car glass is mostly clear (at 0.74 it read as dark blue paint); a far car's closes, with no interior behind it.
+    expect(GLASS_OPACITY).toBeGreaterThan(0.2);
+    expect(GLASS_OPACITY).toBeLessThan(0.45);
+    expect(patchedFragment(vehicleGlass.intact as THREE.MeshStandardMaterial)).toContain('smoothstep( 24.0, 38.0, length( vViewPosition ) )');
     const c = (vehicleGlass.intact as THREE.MeshStandardMaterial).color;
     expect(Math.max(c.r, c.g, c.b)).toBeLessThan(0.1);
-    expect(c.b).toBeGreaterThan(c.r);
+    expect(c.g).toBeGreaterThan(Math.max(c.r, c.b));
   });
 
   it('a fading car keeps the glass Fresnel patch on its fade copy, scaled by the fade', () => {

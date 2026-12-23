@@ -59,7 +59,7 @@ test.describe('GTA 7 onboarding', () => {
     const errors = await boot(page);
     await newGame(page);
     // On screen, not only in the page: both keep their text after they fade.
-    const strip = page.locator('.objective.next.show:not(.held)');
+    const strip = page.locator('.objective.next.show');
     await expect(strip).toHaveText('Mama Lou has work: find the L on your radar');
     await expect.poll(() => strip.evaluate((e) => Number(getComputedStyle(e).opacity))).toBeGreaterThan(0.5);
     // The welcome says hello and names the key; it leaves Lou to the line.
@@ -78,7 +78,7 @@ test.describe('GTA 7 onboarding', () => {
     expect(errors).toEqual([]);
   });
 
-  test('the next-step line keeps to two lines at 768-900 px wide and steps aside for a line of dialogue', async ({ page }) => {
+  test('the next-step line keeps to two lines at 768-900 px wide and stays under a line of dialogue', async ({ page }) => {
     await refusePointerLock(page);
     await page.setViewportSize({ width: 800, height: 600 });
     const errors = await boot(page);
@@ -103,18 +103,17 @@ test.describe('GTA 7 onboarding', () => {
       expect(lines, `${w} px: ${text}`).toBeLessThanOrEqual(2);
     }
     await page.setViewportSize({ width: 800, height: 600 });
-    // Lou's longest kind of line: the strip waits under it, unseen; the line stands where it was.
+    // Lou's longest kind of line stands on top of the strip, which stays where it is and readable.
+    const before = (await strip.boundingBox())!;
     await page.evaluate(() =>
       (window as Api).__gta7.sim.events.emit('subtitle', { speaker: 'Mama Lou', text: 'Kai Navarro! Six years inside and not one postcard. You need money, I need cars. Bring me one, baby!', duration: 3 }),
     );
-    await expect(strip).toHaveClass(/held/);
-    await expect.poll(() => strip.evaluate((e) => Number(getComputedStyle(e).opacity))).toBeLessThan(0.05);
+    await expect.poll(() => page.locator('.subtitle').evaluate((e) => Number(getComputedStyle(e).opacity))).toBeGreaterThan(0.9);
     const sub = (await page.locator('.subtitle').boundingBox())!;
-    expect(sub.y + sub.height).toBeLessThanOrEqual(600);
-    // Back after the line, in the place the line had: the two never show over each other.
-    await expect(strip).not.toHaveClass(/held/, { timeout: 5000 });
-    await expect.poll(() => strip.evaluate((e) => Number(getComputedStyle(e).opacity))).toBeGreaterThan(0.5);
-    expect(await page.locator('.subtitle').evaluate((e) => Number(getComputedStyle(e).opacity))).toBeLessThan(0.05);
+    const under = (await strip.boundingBox())!;
+    expect(under.y).toBeCloseTo(before.y, 0);
+    expect(sub.y + sub.height).toBeLessThanOrEqual(under.y);
+    expect(under.y + under.height).toBeLessThanOrEqual(600);
     expect(errors).toEqual([]);
   });
 
@@ -220,10 +219,9 @@ test.describe('GTA 7 onboarding', () => {
       expect(overlap(sub, title) || overlap(sub, titleSub), `subtitle vs title card at ${at}`).toBe(false);
       expect(overlap(sub, radar), `subtitle vs radar at ${at}`).toBe(false);
       expect(overlap(obj, radar), `objective vs radar at ${at}`).toBe(false);
-      // The line has the bottom centre: the objective waits under it, unseen, or stands clear of it.
-      const objSeen = await page.locator('.objective').evaluate((e) => e.classList.contains('show') && !e.classList.contains('held'));
-      if (objSeen) expect(overlap(obj, sub), `objective vs subtitle at ${at}`).toBe(false);
-      await expect(page.locator('.objective.held'), at).toHaveCount(1);
+      // The objective stays readable while the line is up, and the line clear of it.
+      await expect(page.locator('.objective.show'), at).toHaveCount(1);
+      expect(overlap(obj, sub), `objective vs subtitle at ${at}`).toBe(false);
       // Inside the window.
       expect(sub.x).toBeGreaterThanOrEqual(0);
       expect(sub.x + sub.width).toBeLessThanOrEqual(width);

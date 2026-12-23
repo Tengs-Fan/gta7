@@ -83,6 +83,8 @@ function* handOver(m: MissionCtx, c: Character, line: Line): Script {
   m.unmark(mk);
   let t = 0;
   let off = false;
+  // Seen from beside the two of them while it goes from hand to hand (not with the police about: he has his eyes on them).
+  if (flat(c.pos, sim.playerPos()) < 2.6 && sim.missions.people.watch(c, sim.player, OFF_AGAIN) && !sim.player.vehicle) sim.player.heading = Math.atan2(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z);
   const hand = m.watch((dt) => {
     t += dt;
     const p = sim.playerPos();

@@ -41,6 +41,8 @@ test.describe('effects and weapons', () => {
         g.game.applySettings({ ...g.game.settings, quality: q }, false);
       }, q);
       await sedan(page);
+      // A tier switched to in play compiles its shadows' programs with its first frames: not the explosion's doing.
+      await page.waitForTimeout(2500);
       const programs = await page.evaluate(() => (window as Api).__gta7.state().render.programs);
       const placed = (await fxStats(page)).scorchesPlaced!;
       await page.evaluate(() => (window as Api).__gta7.sim.combat.explodeVehicle((window as Api).__car));

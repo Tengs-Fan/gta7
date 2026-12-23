@@ -19,7 +19,7 @@ const SPEECH = [
   '',
   '| Library | Author | Source | License | Used by |',
   '| --- | --- | --- | --- | --- |',
-  '| Microsoft Rocketbox avatar library | Microsoft | https://github.com/microsoft/Microsoft-Rocketbox | MIT | people/*.glb, people/moves.json |',
+  '| Microsoft Rocketbox avatar library | Microsoft | https://github.com/microsoft/Microsoft-Rocketbox | MIT | people/*.glb, people/moves.json, people/moods.json |',
   '',
   '## Places',
   '',

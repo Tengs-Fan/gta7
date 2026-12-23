@@ -45,6 +45,8 @@ const kit = () => {
     R.render(dt, false);
     for (const c of k.made) if (c.pretend) c.brain = null;
   };
+  // A sixtieth of a second nobody sees.
+  k.tick = () => sim.update(1 / 60, { ...neutral, aimOrigin: { x: sim.player.pos.x, y: sim.player.pos.y + 1.55, z: sim.player.pos.z } });
   k.person = (x, z, o = {}) => {
     const c = sim.spawnCharacter(o.role ?? 'civilian', k.home.x + x, k.home.z + z, { skin: 0xf1c27d, shirt: 0xc0392b, pants: 0x2c3e50, hair: 0x3b2a1a, hat: 0, height: o.height ?? 1, build: o.build ?? 1 });
     if (o.brain !== true) c.brain = null;

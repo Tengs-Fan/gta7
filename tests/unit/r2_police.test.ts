@@ -13,7 +13,7 @@ import { colourName, compassName } from '../../src/sim/dispatch';
 import { Helicopter, type Character, type Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
 import { HELI_DASH_SPEED, HELI_SPEED, SPOT_REACH, SURRENDER_PATIENCE } from '../../src/sim/police';
-import { HELI_NIGHT_SIGHT, HELI_SIGHT, RESPONSE_BASE, RESPONSE_PER_STAR, RISE_GAP, SPOT_RADIUS, SPOT_SEE } from '../../src/sim/wanted';
+import { HELI_NIGHT_SIGHT, HELI_SIGHT, LOW_STARS_FORCE, policeForce, RESPONSE_BASE, RESPONSE_PER_STAR, RISE_GAP, SPOT_RADIUS, SPOT_SEE } from '../../src/sim/wanted';
 import { collectBlips, HELI_SIGHT_RANGE, searchArea } from '../../src/ui/mapRender';
 import type { Lane } from '../../src/world/roads';
 import { aimAt, input, makeSim, placeInCar, step, teleport } from './helpers';
@@ -419,7 +419,8 @@ describe('lethal force and arrests', () => {
     });
     let inCar = 0;
     const t = stepUntil(sim, 5, () => sim.deathKind === 'busted', () => {
-      unit.ai!.hold = true;
+      // (The arrest may take longer than the crew stays in the car.)
+      if (unit.ai) unit.ai.hold = true;
       if (crew.vehicle === unit) inCar++;
       return input({ handbrake: true });
     });
@@ -503,6 +504,37 @@ describe('lethal force and arrests', () => {
 // ---------------------------------------------------------------------------
 // P10: response phase, recycling, cutting off a fast player, helicopter
 
+describe('the police at one and two stars', () => {
+  it('go easier on him: a bullet, a ram and the time to lose them are LOW_STARS_FORCE of what they would be, from three stars all of it', () => {
+    expect([0, 1, 2, 3, 4, 5].map(policeForce)).toEqual([1, LOW_STARS_FORCE, LOW_STARS_FORCE, 1, 1, 1]);
+    const hit = (level: number) => {
+      const sim = makeSim({ streetCrime: true });
+      sim.policeEnabled = false;
+      const p = sim.player;
+      const cop = officer(sim, p.pos.x, p.pos.z + 5);
+      sim.wanted.setLevel(level);
+      let lost = 0;
+      sim.events.on('damage', (e) => void (e.victim === p && e.zone === 'body' && (lost ||= e.healthLoss + e.armourLoss)));
+      sim.cheats.godMode = false;
+      for (let i = 0; i < 600 && !lost; i++) {
+        p.health = 100;
+        cop.fireCooldown = 0;
+        sim.combat.npcFire(cop, p, 1);
+        sim.update(1 / 60, input({}));
+      }
+      const car = sim.spawnVehicle('sedan', p.pos.x + 20, p.pos.z, 0);
+      placeInCar(sim, car);
+      return { lost, car: sim.police.carDamage(car) };
+    };
+    const [one, two, three] = [hit(1), hit(2), hit(3)];
+    expect(three!.lost).toBeGreaterThan(0);
+    for (const low of [one!, two!]) {
+      expect(low.lost / three!.lost).toBeCloseTo(LOW_STARS_FORCE, 5);
+      expect(low.car / three!.car).toBeCloseTo(LOW_STARS_FORCE, 5);
+    }
+  });
+});
+
 describe('the response phase', () => {
   it('lasts 4 + 3 per star seconds after the level rises, while the police know where the player is', () => {
     for (const level of [1, 3]) {
@@ -511,11 +543,11 @@ describe('the response phase', () => {
       sim.missions.noBust = true;
       sim.wanted.setLevel(level);
       expect(sim.wanted.inResponse).toBe(true);
-      expect(sim.wanted.responseUntil).toBeCloseTo(sim.time + RESPONSE_BASE + RESPONSE_PER_STAR * level, 6);
+      expect(sim.wanted.responseUntil).toBeCloseTo(sim.time + (RESPONSE_BASE + RESPONSE_PER_STAR * level) * policeForce(level), 6);
       // He slips 300 m away at once: they still know where he is until the phase is over.
       const n = sim.roads.nearestNode(sim.player.pos.x + 300, sim.player.pos.z);
       teleport(sim, n.x + 9, n.z + 9);
-      const end = RESPONSE_BASE + RESPONSE_PER_STAR * level;
+      const end = (RESPONSE_BASE + RESPONSE_PER_STAR * level) * policeForce(level);
       step(sim, end - 0.5);
       expect(sim.wanted.searching).toBe(false);
       expect(sim.wanted.evadeProgress()).toBe(0);

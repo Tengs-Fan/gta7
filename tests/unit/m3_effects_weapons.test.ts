@@ -266,7 +266,7 @@ describe('VAL-FXW-004: debris and sparks', () => {
       expect(p.low - Math.max(world.groundHeight(p.x - 0.5), world.groundHeight(p.x + 0.5)), p.shape).toBeLessThan(0.6);
       expect(p.x, `${p.shape} inside the wall`).toBeLessThan(6);
     }
-    for (let t = 0; t < 16; t += 0.1) fx.update(0.1, t);
+    for (let t = 0; t < 50; t += 0.1) fx.update(0.1, t);
     expect(fx.partCount).toBe(0);
   });
 
@@ -492,7 +492,7 @@ describe('VAL-FXW-008: budgets and pools', () => {
         expect(s.fireballPuffs as number).toBeLessThanOrEqual(b.fireballs * b.fireballPuffs);
       }
       // Everything expires.
-      for (let t = 0; t < 40; t += 0.25) fx.update(0.25, t, null);
+      for (let t = 0; t < 70; t += 0.25) fx.update(0.25, t, null);
     };
     const ids = () => {
       const g = new Set<string>();

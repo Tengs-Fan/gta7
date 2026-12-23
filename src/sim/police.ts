@@ -20,7 +20,7 @@ import type { Sim } from './sim';
 import { Chase, HELI_AWAY, HELI_SHIFT, Tactics } from './tactics';
 import { SHERIFF_COLOR } from './specs';
 import { vehicleObb } from './vehiclePhysics';
-import { COP_SIGHT, type WantedSystem } from './wanted';
+import { COP_SIGHT, policeForce, type WantedSystem } from './wanted';
 
 const postContact = makeContact();
 const postObb = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
@@ -660,7 +660,7 @@ export class PoliceSystem {
    */
   carDamage(v: Vehicle): number {
     const slot = this.sim.streetCrime.pursuit ? this.sim.slotOf(v.driver) : undefined;
-    return slot && slot.wanted.level > 0 && slot.wanted.level < 4 ? LIGHT_DAMAGE : 1;
+    return slot && slot.wanted.level > 0 && slot.wanted.level < 4 ? LIGHT_DAMAGE * policeForce(slot.wanted.level) : 1;
   }
 
   /** Below four stars they fire at a car in short bursts with a breather between, each in his own time: a warning, not a hosing. */
@@ -1831,7 +1831,7 @@ export class PoliceSystem {
     }
     if (close) this.bustTimer += dt;
     else this.bustTimer = Math.max(0, this.bustTimer - dt * 2);
-    const need = p.vehicle ? 2.2 : level === 1 ? 1.0 : 1.6;
+    const need = (p.vehicle ? 2.2 : level === 1 ? 1.0 : 1.6) / policeForce(level);
     if (this.bustTimer > need) {
       this.bustTimer = 0;
       sim.bustPlayer(this.cur.slot);

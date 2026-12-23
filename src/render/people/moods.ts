@@ -20,6 +20,7 @@ const NATURE: Readonly<Record<string, Mood>> = {
 const PLEASED = mood(0.8, 0, 0, 0.15);
 const STERN = mood(0, 0.55);
 const FURIOUS = mood(0, 0.95);
+const GRAVE = mood(0, 0.2, 0.3);
 const HURT = mood(0, 0.25, 0.6, 0.2);
 const WRY = mood(0.45, 0.15, 0, 0.45);
 
@@ -39,6 +40,7 @@ export const LINES: ReadonlyArray<readonly [begins: string, mood: Mood]> = [
   ['I can smell it', PLEASED],
   ['Twenty-five grand', PLEASED],
   ['This is a very expensive suit', FURIOUS],
+  ['My crate is gone', HURT],
   ['So you are the one', WRY],
   ['The sergeant told', STERN],
   ['Take this and hold', STERN],
@@ -48,6 +50,9 @@ export const LINES: ReadonlyArray<readonly [begins: string, mood: Mood]> = [
   ['He looked at the dents', FURIOUS],
   ['At my own hotel?', FURIOUS],
   ['Kai. There is a man', WRY],
+  ['Page forty-one.', GRAVE],
+  ['Benny Two-Tone. And you', GRAVE],
+  ['Benny Two-Tone. There is', GRAVE],
   ['Look at her!', FURIOUS],
   ['Her car, she says.', WRY],
   ['Stop. Stop helping.', FURIOUS],
@@ -72,6 +77,9 @@ export function moodOf(speaker: string, text: string, u: number, out: Mood): boo
   }
   return true;
 }
+
+/** Which sentence of `text` is being said `u` (0..1) of the way through it. */
+export const sentenceAt = (text: string, u: number): number => text.slice(0, Math.floor(u * text.length)).match(/[.!?]+(?=\s)/g)?.length ?? 0;
 
 /** Someone's look while others talk: half of what he is. */
 export function quietMood(speaker: string, out: Mood): boolean {
