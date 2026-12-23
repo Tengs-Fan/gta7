@@ -11,7 +11,7 @@ import ROOMS from './shopRooms.json' with { type: 'json' };
 /** The shops' kinds; and the bank, whose room is of the same make (`Places.bank`) but which is no shop. */
 export type PlaceKind = Exclude<keyof typeof ROOMS, 'bank'>;
 export type RoomKind = keyof typeof ROOMS;
-export type GoodsKind = 'drink' | 'snack' | 'coffee' | 'beer' | 'bottle' | 'meal' | 'outfit';
+export type GoodsKind = 'drink' | 'snack' | 'coffee' | 'beer' | 'bottle' | 'meal' | 'pint' | 'whiskey' | 'outfit';
 
 export interface RoomSolid {
   id: string;
@@ -74,20 +74,24 @@ export interface PlaceSpec<K extends RoomKind = PlaceKind> {
   run?: readonly [number, number];
   /** The layout's place it is (a gun shop): its counter is where that is used. */
   poi?: string;
+  /** On a plan that bends, whose buildings are others: the cell the shop is on, or the one its poi's block has. */
+  cell?: readonly [bi: number, bj: number];
 }
 
 /** Every shop with a room, in the order of its colliders (add new ones at the end). */
 export const PLACE_SPECS: readonly PlaceSpec[] = [
-  { id: 'deli_hill', kind: 'deli', name: 'Corner Deli', building: 160, side: 'N', quad: 2 },
-  { id: 'diner_mid', kind: 'diner', name: 'Midtown Diner', building: 160, side: 'E', quad: 0 },
-  { id: 'liquor_mid', kind: 'liquor', name: 'Midtown Liquor', building: 153, side: 'N', quad: 0 },
-  { id: 'deli_north', kind: 'deli', name: 'Hillcrest Deli', building: 3, side: 'N', quad: 0 },
-  { id: 'deli_beach', kind: 'deli', name: 'Ocean Deli', building: 126, side: 'E', quad: 1 },
-  { id: 'clothes_beach', kind: 'clothes', name: 'Wipeout', building: 125, side: 'E', quad: 0 },
-  { id: 'diner_beach', kind: 'diner', name: 'Ocean Diner', building: 50, side: 'E', quad: 3 },
-  { id: 'liquor_south', kind: 'liquor', name: 'Southgate Liquor', building: 450, side: 'N', quad: 1 },
+  { id: 'deli_hill', kind: 'deli', name: 'Corner Deli', building: 160, side: 'N', quad: 2, cell: [4, 2] },
+  { id: 'diner_mid', kind: 'diner', name: 'Midtown Diner', building: 160, side: 'E', quad: 0, cell: [4, 2] },
+  { id: 'liquor_mid', kind: 'liquor', name: 'Midtown Liquor', building: 153, side: 'N', quad: 0, cell: [3, 2] },
+  { id: 'deli_north', kind: 'deli', name: 'Hillcrest Deli', building: 3, side: 'N', quad: 0, cell: [2, 0] },
+  { id: 'deli_beach', kind: 'deli', name: 'Ocean Deli', building: 126, side: 'E', quad: 1, cell: [9, 1] },
+  { id: 'clothes_beach', kind: 'clothes', name: 'Wipeout', building: 125, side: 'E', quad: 0, cell: [9, 1] },
+  { id: 'diner_beach', kind: 'diner', name: 'Ocean Diner', building: 50, side: 'E', quad: 3, cell: [9, 0] },
+  { id: 'liquor_south', kind: 'liquor', name: 'Southgate Liquor', building: 450, side: 'N', quad: 1, cell: [4, 7] },
   { id: 'guns_south', kind: 'guns', name: 'Bang Bang Guns', building: 456, side: 'N', quad: 0, run: [0, 5.6], poi: 'guns_south' },
   { id: 'guns_west', kind: 'guns', name: 'Bang Bang Guns', building: 208, side: 'E', quad: 0, run: [0, 5.2], poi: 'guns_west' },
+  { id: 'bar_south', kind: 'bar', name: 'The Dry Dock', building: 552, side: 'N', quad: 2, cell: [3, 9] },
+  { id: 'deli_parcel', kind: 'deli', name: 'Parcel Row Deli', building: 247, side: 'N', quad: 0, cell: [7, 3] },
 ];
 
 /** The bank downtown (layout.ts special 'bank'), its room behind the bays of its front from `run` on (buildings.ts frontageSplit). */

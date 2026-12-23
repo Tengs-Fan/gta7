@@ -296,6 +296,7 @@ const KINDS: Record<string, BlipKind> = {
   deli: { name: 'Corner shop', color: '#f2c94c', label: 'cup', shape: 'circle', category: 'shops' },
   liquor: { name: 'Liquor store', color: '#d86a7a', label: 'bottle', shape: 'circle', category: 'shops' },
   diner: { name: 'Diner', color: '#ff9d6b', label: 'fork', shape: 'circle', category: 'shops' },
+  bar: { name: 'Bar', color: '#e8a13c', label: 'pint', shape: 'circle', category: 'shops' },
   clothes: { name: 'Clothes shop', color: '#7fd0ff', label: 'shirt', shape: 'circle', category: 'shops' },
   spray: { name: 'Spray Shack', color: '#3fd96b', label: 'S', shape: 'circle', category: 'shops' },
   customs: { name: 'Azura Customs', color: '#b36bff', label: 'wrench', shape: 'circle', category: 'shops' },
@@ -697,6 +698,16 @@ const BLIP_ICONS: Record<string, (ctx: CanvasRenderingContext2D, s: number, colo
       ctx.moveTo(0.2 * s, 0.42 * s);
       ctx.lineTo(0.2 * s, -0.42 * s);
     }),
+  // A bar: a glass with a handle.
+  pint: (ctx, s) => {
+    whiteShape(ctx, () => ctx.rect(-0.3 * s, -0.38 * s, 0.42 * s, 0.78 * s));
+    whiteLines(ctx, 0.09 * s, () => {
+      ctx.moveTo(0.12 * s, -0.18 * s);
+      ctx.lineTo(0.34 * s, -0.18 * s);
+      ctx.lineTo(0.34 * s, 0.2 * s);
+      ctx.lineTo(0.12 * s, 0.2 * s);
+    });
+  },
   // A clothes shop: a shirt.
   shirt: (ctx, s) =>
     whiteShape(ctx, () => {

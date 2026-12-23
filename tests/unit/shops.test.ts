@@ -15,7 +15,7 @@ import { activityRecords } from '../../src/sim/activities/records';
 import type { Place } from '../../src/world/shops';
 import { input, makeSim, step, teleport } from './helpers';
 
-const FRONT_NAME: Record<string, string> = { deli: 'DELI', liquor: 'LIQUOR', diner: 'DINER', clothes: 'SURF SHOP' };
+const FRONT_NAME: Record<string, string> = { deli: 'DELI', liquor: 'LIQUOR', diner: 'DINER', clothes: 'SURF SHOP', bar: 'BAR' };
 
 function atPlace(k = 0, opts: { police?: boolean; ambient?: boolean } = {}): { sim: Sim; place: Place; shop: Shop } {
   const sim = makeSim({ police: false, shopPeople: true, ...opts });
