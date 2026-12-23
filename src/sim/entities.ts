@@ -23,9 +23,11 @@ export type CharacterRole = 'player' | 'civilian' | 'cop' | 'swat' | 'gang' | 'm
 /**
  * What someone is doing about what goes on round him (Character.act), beyond walking, running, cowering and phoning:
  * `duck` down behind the wheel, head under the dashboard, hands over it (sim/panic.ts); `film` a phone held up at it in
- * both hands; `gawk` stopped and staring, a hand to the mouth now and then; `help` on one knee beside someone lying down.
+ * both hands; `gawk` stopped and staring, a hand to the mouth now and then; `help` on one knee beside someone lying down;
+ * `call` a phone at his ear, ringing for an ambulance or the fire brigade (a witness's call to the police, which the
+ * player can stop, is Character.phoneTimer).
  */
-export const CHARACTER_ACTS = ['none', 'duck', 'film', 'gawk', 'help'] as const;
+export const CHARACTER_ACTS = ['none', 'duck', 'film', 'gawk', 'help', 'call'] as const;
 export type CharacterAct = (typeof CHARACTER_ACTS)[number];
 
 export type CharState = 'normal' | 'knocked' | 'dead' | 'inVehicle' | 'entering' | 'swimming';
@@ -200,6 +202,8 @@ export class Character {
   phoneTimer = 0;
   /** What he is doing about what goes on round him, for the renderer to pose: see CHARACTER_ACTS. */
   act: CharacterAct = 'none';
+  /** A player he looks at as he goes by him or gets out of his way (sim/crowd.ts); not sent to clients. */
+  regard: Character | null = null;
   /** Waving down a taxi (activities/taxiHail.ts), or a fare waiting for his cab: > 0 while his arm is up, 0 otherwise. */
   hailTimer = 0;
   /**

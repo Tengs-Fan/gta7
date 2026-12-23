@@ -385,7 +385,8 @@ export class PedSystem {
       if (attacker && attacker.isPlayer && (b.hostile || (b.brave && c.role === 'gang' && d < 25))) {
         this.fight(c, attacker);
       } else if (b.mode !== 'fight' && !(b.hostile && attacker)) {
-        this.flee(c, attacker ? attacker.pos.x : x, attacker ? attacker.pos.z : z, attacker);
+        if (this.sim.crowd.on && c.role === 'civilian' && !c.persistent && c.missionTag === '') this.sim.crowd.hears(c, x, z, attacker);
+        else this.flee(c, attacker ? attacker.pos.x : x, attacker ? attacker.pos.z : z, attacker);
       }
     }
   }
@@ -490,9 +491,10 @@ export class PedSystem {
       // Whatever has taken someone off his bench (running from gunfire, a witness's call, a fight), he gets up first.
       if (c.seatProp >= 0 && c.brain.mode !== 'sit' && this.life.rise(c, c.brain, dt)) continue;
       if (c.state === 'normal' && this.dodge(c, c.brain, dt)) continue;
+      if (c.state === 'normal' && sim.crowd.on && sim.crowd.giveWay(c, c.brain, dt)) continue;
       for (const s of aiming) {
         const m = c.brain.mode;
-        if (m !== 'wander' && m !== 'idle' && m !== 'cross' && m !== 'sit' && m !== 'chat' && m !== 'browse') break;
+        if (m !== 'wander' && m !== 'idle' && m !== 'cross' && m !== 'sit' && m !== 'chat' && m !== 'browse' && m !== 'watch') break;
         this.checkAimedAt(c, s);
       }
       this.think(c, c.brain, dt);
@@ -554,7 +556,7 @@ export class PedSystem {
     }
     if (b.dodge === 0) {
       const m = b.mode;
-      if (this.oncoming.length === 0 || (m !== 'wander' && m !== 'cross' && m !== 'idle' && m !== 'sit' && m !== 'chat' && m !== 'browse')) return false;
+      if (this.oncoming.length === 0 || (m !== 'wander' && m !== 'cross' && m !== 'idle' && m !== 'sit' && m !== 'chat' && m !== 'browse' && m !== 'watch')) return false;
       const notice = DODGE_NOTICE + ((c.id % 5) / 4) * DODGE_NOTICE_SPREAD;
       const reach = DODGE_RUN * DODGE_TIME;
       for (const o of this.oncoming) {
@@ -681,6 +683,9 @@ export class PedSystem {
       case 'browse':
         this.life.browse(c, b, dt);
         break;
+      case 'watch':
+        this.sim.crowd.watch(c, b, dt);
+        break;
       case 'stand':
       case 'chase':
       case 'return':
@@ -710,6 +715,22 @@ export class PedSystem {
     return d;
   }
 
+  /** As `steer`, round whoever is in his way (CrowdSystem.course). */
+  private steerRound(c: Character, b: PedBrain, tx: number, tz: number, speed: number, dt: number): number {
+    const dx = tx - c.pos.x;
+    const dz = tz - c.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 1e-3) return this.steer(c, tx, tz, speed, dt);
+    const pace = this.sim.crowd.course(c, b, dx / d, dz / d, speed, dt);
+    const cos = Math.cos(b.aside);
+    const sin = Math.sin(b.aside);
+    c.moveX = (dx / d) * cos + (dz / d) * sin;
+    c.moveZ = (dz / d) * cos - (dx / d) * sin;
+    c.moveSpeed = pace;
+    c.heading = moveAngleTowards(c.heading, Math.atan2(c.moveX, c.moveZ), 9 * dt);
+    return d;
+  }
+
   private nodeTarget(b: PedBrain): { x: number; z: number } {
     const walk = this.sim.world.walk;
     const to = walk.nodes[b.toNode]!;
@@ -729,9 +750,17 @@ export class PedSystem {
       b.fromNode = b.toNode;
     }
     const t = this.nodeTarget(b);
-    const d = this.steer(c, t.x, t.z, this.pace(c, b), dt);
-    this.unstick(c, b, dt);
-    if (d < 0.8) {
+    const crowd = sim.crowd.on;
+    if (crowd && b.toNode !== b.fromNode && sim.crowd.bars(c, t.x, t.z)) {
+      const back = b.fromNode;
+      b.fromNode = b.toNode;
+      b.toNode = back;
+      return;
+    }
+    const d = crowd ? this.steerRound(c, b, t.x, t.z, this.pace(c, b), dt) : this.steer(c, t.x, t.z, this.pace(c, b), dt);
+    if (!b.waits) this.unstick(c, b, dt);
+    // (Someone standing on the very corner he makes for: past him is there.)
+    if (d < 0.8 || (d < 2.2 && b.asideTo !== 0)) {
       b.hurry = false;
       const node = walk.nodes[b.toNode]!;
       const options = node.edges.filter((e) => e.to !== b.fromNode);

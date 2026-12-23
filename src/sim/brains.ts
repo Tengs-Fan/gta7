@@ -16,7 +16,8 @@ export type PedMode =
   | 'phone' // a witness on the phone to the police (see witnesses.ts)
   | 'sit' // on a bench, or on his way to one or back from it (streetLife.ts)
   | 'chat' // stopped on the pavement with one or two others (streetLife.ts)
-  | 'browse'; // looking in a shop window (streetLife.ts)
+  | 'browse' // looking in a shop window (streetLife.ts)
+  | 'watch'; // stopped for something going on: staring, filming, ringing for help, helping (crowd.ts)
 
 export interface PedBrain {
   mode: PedMode;
@@ -80,6 +81,19 @@ export interface PedBrain {
   spotYaw: number;
   /** Hurrying over a crossing to be off it before its traffic's green (PedSystem.pace), until the far side. */
   hurry: boolean;
+  /**
+   * Round people in his way (crowd.ts): the angle (rad, to his left) he goes off his line now and the one he makes for,
+   * till when he looks no further, whom he is passing on which side and until when, whether he waits for the way to clear;
+   * and the seconds left of a step out of a running player's way.
+   */
+  aside: number;
+  asideTo: number;
+  glance: number;
+  passing: number;
+  side: number;
+  sideUntil: number;
+  waits: boolean;
+  step: number;
 }
 
 export function makeBrain(mode: PedMode): PedBrain {
@@ -123,5 +137,13 @@ export function makeBrain(mode: PedMode): PedBrain {
     spotZ: 0,
     spotYaw: 0,
     hurry: false,
+    aside: 0,
+    asideTo: 0,
+    glance: 0,
+    passing: -1,
+    side: 0,
+    sideUntil: 0,
+    waits: false,
+    step: 0,
   };
 }

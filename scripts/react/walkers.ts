@@ -34,7 +34,7 @@ for (const [how, speed] of [['stands', 0], ['walks against them', 1], ['runs', 2
     for (let t = 0; t < 120; t += DT) {
       if (Math.hypot(to.x - p.pos.x, to.z - p.pos.z) < 4) to = to === e.a ? e.b : e.a;
       const yaw = Math.atan2(to.x - p.pos.x, to.z - p.pos.z);
-      sim.update(DT, footCam(sim, yaw, speed === 0 ? {} : { moveY: 1, sprint: speed === 2, walk: speed === 1 } as never, neutralInput()));
+      sim.update(DT, footCam(sim, yaw, speed === 0 ? {} : { moveZ: 1, sprint: speed === 2 }, neutralInput()));
       if (p.state !== 'normal') break;
       secs += DT;
       for (const c of sim.characters) {

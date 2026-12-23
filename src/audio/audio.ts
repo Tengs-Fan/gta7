@@ -394,6 +394,11 @@ export class AudioEngine {
           this.bark('dodge', e.who, e.x, e.y, e.z, c && isWoman(c));
         }
       }),
+      // One he has walked into on the pavement says so every time (the sim spaces them).
+      on('pedBumped', (e) => {
+        const c = sim.characters.find((c) => c.id === e.who);
+        this.bark('dodge', e.who, e.x, e.y, e.z, c && isWoman(c));
+      }),
       on('vehicleEnter', (e) => {
         if (e.character === this.me(sim).character) this.doorThunk(e.vehicle);
         // The driver pulled out of the car shouts after it (a cabbie has his own lines).

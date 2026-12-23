@@ -27,6 +27,7 @@ import { GangSystem } from './gangs';
 import { RoadblockSystem } from './roadblocks';
 import { WitnessSystem } from './witnesses';
 import { AngryDriverSystem } from './angryDrivers';
+import { CrowdSystem } from './crowd';
 import { PanicSystem } from './panic';
 import { MissionSystem } from './missions/runner';
 import { PedSystem } from './peds';
@@ -87,6 +88,8 @@ export interface StreetCrime {
   panic: boolean;
   /** Police cars hunt in company and join a chase from round the corner (sim/tactics.ts). */
   pursuit: boolean;
+  /** People on foot walk round each other and react each his own way to trouble (sim/crowd.ts). */
+  crowd: boolean;
 }
 
 const PHYSICS_STEP = 1 / 120;
@@ -133,6 +136,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
   readonly witnesses: WitnessSystem;
   readonly angryDrivers: AngryDriverSystem;
   readonly panic: PanicSystem;
+  readonly crowd: CrowdSystem;
   /** The seed of this run (SimOptions.seed, default 7). */
   readonly seed: number;
   private readonly systems = new SystemSlots();
@@ -160,7 +164,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.policeEnabled = opts.police ?? true;
     this.serviceVehicles = opts.serviceVehicles ?? false;
     const extras = opts.streetCrime ?? false;
-    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras, pursuit: extras };
+    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras, pursuit: extras, crowd: extras };
     this.multiplayer = opts.multiplayer ?? false;
 
     // Start on the sidewalk a few steps from the safehouse door, facing the street.
@@ -192,6 +196,8 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.systems.add(this.angryDrivers);
     this.panic = new PanicSystem(this);
     this.systems.add(this.panic);
+    this.crowd = new CrowdSystem(this);
+    this.systems.add(this.crowd);
     for (const system of registeredSystems()) this.systems.add(system);
   }
 
