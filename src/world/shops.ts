@@ -161,8 +161,6 @@ export class Place<K extends RoomKind = PlaceKind> {
   readonly bag: Spot;
   readonly pay: Spot;
   readonly goods: Array<Spot & { item: GoodsKind | null; seat: (Spot & { heading: number }) | null }>;
-  /** Nobody comes in by the back: the police have not thought of it (sim/bank.ts). */
-  frontOnly = true;
   /** The door's collider: there only while the shop is shut (Places.setShut). */
   lock: StaticCollider | null = null;
   private readonly nx: number;
@@ -224,11 +222,11 @@ export class Place<K extends RoomKind = PlaceKind> {
     }
   }
 
-  /** The door between a spot in the room and one outside it: the nearer way of the two there are at the bank, else the only one. */
+  /** The door between a spot in the room and one outside it: the nearer way of the two there are at the bank, else the only one. Whoever is `coming` in takes the back one only from its bay. */
   doorFor(x: number, z: number, outX: number, outZ: number, coming = false): PlaceDoor {
     let best = this.doors[0]!;
     let bd = Infinity;
-    if (this.doors.length > 1 && !(coming && this.frontOnly && !this.inBay(outX, outZ))) {
+    if (this.doors.length > 1 && !(coming && !this.inBay(outX, outZ))) {
       for (const d of this.doors) {
         const l = Math.hypot(d.inside.x - x, d.inside.z - z) + Math.hypot(d.outside.x - outX, d.outside.z - outZ);
         if (l < bd) {

@@ -9,7 +9,7 @@ import { rectContains, type Deck } from '../world/layout';
 import type { Lane } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
 import { makeBrain, type PedBrain } from './brains';
-import { siegePost } from './bank';
+import { roundBlock, siegePost } from './bank';
 import { DispatchSystem } from './dispatch';
 import { DriverAI } from './driver';
 import { Helicopter, type Character, type Vehicle } from './entities';
@@ -1503,8 +1503,8 @@ export class PoliceSystem {
   }
 
   private runTo(c: Character, x: number, z: number, speed: number, dt: number): void {
-    // Into and out of a shop's room by its door (world/shops.ts).
-    const via = this.sim.world.places.way(c.pos.x, c.pos.z, x, z);
+    // Into and out of a shop's room by its door (world/shops.ts), and to the bank while it is robbed not through the alley.
+    const via = roundBlock(this.sim, c, x, z) ?? this.sim.world.places.way(c.pos.x, c.pos.z, x, z);
     const dx = (via ? via.x : x) - c.pos.x;
     const dz = (via ? via.z : z) - c.pos.z;
     const d = Math.hypot(dx, dz) || 1;

@@ -177,7 +177,7 @@ def bank():
     for id_ in ('trolleyA', 'trolleyB'):
         q = s[id_]; f = north(q['x0'], q['d0']); [box(f, 0, 1, -.8, 0, z - .03, z, METAL, 0xb8bcbe, .6) for z in (.3, .72)]; [box(f, a, a + .03, o - .03, o, .08, 1.0, METAL, 0xb8bcbe, .7, 'u') for a in (0, .97) for o in (0, -.77)]; [box(f, a, a + .06, o - .06, o, 0, .08, PLAIN, 0x1a1a1a, .2, 'u', mesh=MG) for a in (0, .94) for o in (0, -.74)]
     q = s['cashTable']; f = north(q['x0'], q['d0']); box(f, 0, .9, -.6, 0, .76, .8, METAL, 0xb8bcbe, .6); [box(f, a, a + .04, o - .04, o, 0, .76, METAL, 0xb8bcbe, .6, 'tu') for a in (0, .86) for o in (0, -.56)]; bundles(0, 0, 0, 5, 4, 3, r, MLOAD)
-    for x, y in ((19.3, 19.4), (22, 19.4), (20.65, 22.4)): spot(x, y, low, 1.5, (.96, .98, 1))
+    for x, y in ((19.0, 19.4), (22.3, 19.4), (19.4, 21.3), (21.9, 21.3), (20.65, 22.5)): spot(x, y, low, 1.7, (.96, .98, 1))
     # --- what moves: the gate's bars; the vault's door, round, with its wheel and bolts, hung on its right.
     fg = Frame(0, 0, 0, -1); wg = G['x1'] - G['x0']; k_ = dict(mesh=MGATE)
     for k in range(15): a = .04 + (wg - .08) * k / 14; box(fg, a - .013, a + .013, -.013, .013, .02, 2.48, PLAIN, BRASS, .7, 'tu', **k_)

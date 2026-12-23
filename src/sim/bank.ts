@@ -70,7 +70,7 @@ const PLEAS = ['Please! I only started on Monday!', 'Take it, just take it!'];
 export type BankLine = 'greet' | 'gun' | 'yield' | 'draw' | 'please' | 'key' | 'lock' | 'shut';
 export const BANK_LINES: Readonly<Record<string, Readonly<Partial<Record<BankLine, readonly string[]>>>>> = {
   [GUARD]: {
-    greet: ['Morning. Tellers are straight ahead.', 'Take a number. We do not have numbers. Take a place, then.'],
+    greet: ['Welcome to First Azura. Tellers are straight ahead.', 'Take a number. We do not have numbers. Take a place, then.'],
     gun: ['Hey. Put that away, right now.'],
     yield: ['Okay! Okay. It is on the floor. Nobody pays me enough.'],
     draw: ['Drop it! Drop the gun!'],
@@ -256,11 +256,11 @@ export function bankMarkers(world: StaticWorld, label = ''): Marker[] {
   if (!p) return [];
   const mark = (ref: string, at: Spot, radius: number): Marker => ({ id: `bank:${ref}`, kind: 'bank', x: at.x, z: at.z, radius, label, color: 0xf2c94c, ref, indoors: true });
   const { tellers, vault } = p.plan;
-  return [...tellers.map((t, i) => mark(`${TILL_REF}${i}`, p.at(t.x, 13.05), 0.9)), mark('lock', p.at(vault.panel.x, vault.panel.d - 0.5), 1.1), mark('vault', bagsAt(p), 1.5)];
+  return [...tellers.map((t, i) => mark(`${TILL_REF}${i}`, p.at(t.x, 13.05), 0.9)), mark('lock', p.at(vault.panel.x, vault.panel.d - 0.5), 1.1), mark('vault', bagsAt(p), 1.1)];
 }
 
-/** Before the trolleys and the table in the vault. */
-const bagsAt = (p: Place<'bank'>): Spot => p.at(20.65, 21.5);
+/** Beside the trolley on the right in the vault: out of the line from the street through the doors, the gate and the vault's own. */
+const bagsAt = (p: Place<'bank'>): Spot => p.at(23, 21.6);
 
 /** What the bank's marker says to the player, null while there is nothing to do there. */
 export function bankPrompt(sim: Sim, m: Marker): string | null {
@@ -694,6 +694,31 @@ export function siegePost(sim: Sim, c: Character, slot: PlayerSlot): (Spot & { d
   return { ...post, door };
 }
 
+/**
+ * Where officer `c`, on his way to the bank's front at (tx, tz) while it is robbed, heads for first: round the block by its
+ * pavements, so that nobody comes through the alley behind it, the robber's way out. Null when the way is straight.
+ */
+export function roundBlock(sim: Sim, c: Character, tx: number, tz: number): Spot | null {
+  const b = banks.get(sim);
+  if (!b?.heist || b.within.size === 0) return null;
+  const { place } = b;
+  const to = place.local(tx, tz);
+  const at = place.local(c.pos.x, c.pos.z);
+  // (Behind the bank and not in it; bound for its room, or for the street before it.)
+  if (at.d < 0.5 || place.contains(c.pos.x, c.pos.z) || (to.d > 0.5 && !place.contains(tx, tz))) return null;
+  const { rect: r } = sim.world.blockNear(place.door.x, place.door.z);
+  const edge = 7;
+  const kerb = 2;
+  const { x, z } = c.pos;
+  const north = z < (r.minZ + r.maxZ) / 2;
+  const row = north ? r.minZ + kerb : r.maxZ - kerb;
+  if (z < r.minZ + edge || z > r.maxZ - edge) return { x: r.minX + kerb, z: row };
+  if (x > r.maxX - edge) return { x: r.maxX - kerb, z: row };
+  // Between the houses: out the way he came.
+  const alley = sim.world.places.bank!.bay!.maxX;
+  return x > alley + 9 ? { x: r.maxX - kerb, z } : { x, z: row };
+}
+
 // ---------------------------------------------------------------------------
 
 function updateVisits(sim: Sim, b: Bank): void {
@@ -742,8 +767,6 @@ function update(sim: Sim, dt: number): void {
   }
   b.talk = Math.max(0, b.talk - dt);
   updateVisits(sim, b);
-  // Below four stars nobody thinks of the back door (police.ts, by Places.way).
-  b.place.frontOnly = !sim.players.some((s) => s.wanted.level >= 4);
   if (b.hold) {
     // It rings for as long as the mission has it on.
     if (b.hold.alarm && (b.alarm -= dt) <= 0) ring(sim, b, (b.alarm = ALARM));
@@ -801,7 +824,6 @@ registerSystem({
     banks.delete(sim);
     const l = sim.world.bankLocks;
     sim.world.places.setShut(b.place, false);
-    b.place.frontOnly = true;
     if (l) {
       l.gate.broken = l.vault.broken = l.back.broken = false;
       l.leaf.broken = true;

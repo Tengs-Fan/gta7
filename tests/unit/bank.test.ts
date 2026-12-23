@@ -9,7 +9,7 @@ import type { Sim } from '../../src/sim/sim';
 import type { Place } from '../../src/world/shops';
 import { input, makeSim, step, teleport } from './helpers';
 
-function atBank(opts: { police?: boolean; ambient?: boolean } = {}): { sim: Sim; b: Bank; p: Place<'bank'> } {
+function atBank(opts: { police?: boolean; ambient?: boolean; seed?: number } = {}): { sim: Sim; b: Bank; p: Place<'bank'> } {
   const sim = makeSim({ police: false, shopPeople: true, ...opts });
   sim.clock.hours = 12;
   const p = sim.world.places.bank!;
@@ -65,7 +65,7 @@ const press = (sim: Sim): void => {
 const prompt = (sim: Sim): string | null => sim.interactions.prompt();
 
 /** The gun out in the hall, on the guard, who gives in. */
-function heldUp(opts: { police?: boolean; ambient?: boolean } = {}): { sim: Sim; b: Bank; p: Place<'bank'> } {
+function heldUp(opts: { police?: boolean; ambient?: boolean; seed?: number } = {}): { sim: Sim; b: Bank; p: Place<'bank'> } {
   const s = atBank(opts);
   armed(s.sim);
   at(s.sim, s.p, 20.65, 4);
@@ -75,13 +75,13 @@ function heldUp(opts: { police?: boolean; ambient?: boolean } = {}): { sim: Sim;
 }
 
 /** The vault open and the player before its money. */
-function inVault(opts: { police?: boolean; ambient?: boolean } = {}): { sim: Sim; b: Bank; p: Place<'bank'> } {
+function inVault(opts: { police?: boolean; ambient?: boolean; seed?: number } = {}): { sim: Sim; b: Bank; p: Place<'bank'> } {
   const s = heldUp(opts);
   s.b.heist!.nerve = 1e9;
   at(s.sim, s.p, 22.35, 14.2);
   press(s.sim);
   step(s.sim, TIME_LOCK + 5);
-  at(s.sim, s.p, 20.65, 21);
+  at(s.sim, s.p, 23, 21.4);
   step(s.sim, 0.1);
   return s;
 }
@@ -302,6 +302,40 @@ describe('the police at the bank', () => {
     expect(inside).toBe(true);
   });
 
+  it('come to the front round the block, not through the alley, which he can leave by on foot at four stars', () => {
+    for (const seed of [7, 11, 31]) {
+      const s = heldUp({ police: true, ambient: true, seed });
+      const { sim, b, p } = s;
+      Object.assign(sim.streetCrime, { pursuit: true });
+      sim.player.health = sim.player.maxHealth = 100;
+      const inAlley = () => sim.characters.some((c) => c.isLaw && c.alive && !c.removed && !c.vehicle && c.pos.x > 34.9 && c.pos.x < 37.4 && c.pos.z > -160.5 && c.pos.z < -121);
+      const wait = (seconds: number) => {
+        for (let t = 0; t < seconds; t += 0.1) {
+          step(sim, 0.1);
+          expect(inAlley(), `seed ${seed}, ${b.heist?.time.toFixed(1)} s into it, ${sim.wanted.level} stars`).toBe(false);
+        }
+      };
+      at(sim, p, 22.35, 14.2);
+      press(sim);
+      wait(TIME_LOCK + 4);
+      at(sim, p, 23, 21.4);
+      step(sim, 0.1);
+      press(sim);
+      for (let k = 0; k < 20 && sim.wanted.level < 4; k++) {
+        wait(1);
+        if (!b.heist?.grab) press(sim);
+      }
+      expect(sim.wanted.level).toBe(4);
+      expect(walk(sim, p, 14.3, 24.4)).toBeLessThan(0.5);
+      // South down the alley, along the passage and out between the next houses, at a run.
+      for (const [x, z] of [[36.2, -120], [40.8, -119.6], [40.8, -92], [40.8, -50]] as const) {
+        for (let t = 0; t < 12 && Math.hypot(sim.player.pos.x - x, sim.player.pos.z - z) > 1.2; t += 1 / 60) step(sim, 1 / 60, input({ moveZ: 1, sprint: true, cameraYaw: Math.atan2(x - sim.player.pos.x, z - sim.player.pos.z) }));
+      }
+      expect(sim.playerDown, `seed ${seed}`).toBe(false);
+      expect(sim.player.pos.z).toBeGreaterThan(-55);
+    }
+  });
+
   it('leave the alley open to who goes with five loads, and close its north end on who stays', () => {
     const { sim, b, p } = wanted();
     const bay = p.bay!;
@@ -334,7 +368,7 @@ describe('a mission\'s bank', () => {
     at(sim, p, 20.65, 4);
     aimAt(sim, hold.tellers[0]!, 2);
     expect([b.heist, b.alarm, sim.wanted.level]).toEqual([null, 0, 0]);
-    expect(walk(sim, p, 20.65, 20.6)).toBeLessThan(0.4);
+    expect(walk(sim, p, 22.9, 21.2)).toBeLessThan(0.4);
     expect(hold.zone(sim.player.pos.x, sim.player.pos.z)).toBe('vault');
     expect(Math.hypot(hold.bags.x - sim.player.pos.x, hold.bags.z - sim.player.pos.z)).toBeLessThan(1.5);
     expect(zoneAt(p, p.at(8, 13.2).x, p.at(8, 13.2).z)).toBe('counter');
