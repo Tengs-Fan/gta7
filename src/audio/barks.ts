@@ -136,7 +136,9 @@ export class Barks {
     const s = this.shouts.get(who);
     const t = s ? this.ctx.currentTime - s.at : -1;
     if (!s || t < 0 || t > s.buffer.duration) return false;
-    mouthOf(s.buffer).at(t, out);
+    const m = mouthOf(s.buffer);
+    if (m) m.at(t, out);
+    else out.open = out.wide = 0;
     return true;
   }
 

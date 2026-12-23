@@ -26,35 +26,78 @@ export class MouthTrack {
   }
 }
 
-/** The mouth that says `samples` (one channel, `rate` a second). */
-export function mouthTrack(samples: Float32Array, rate: number): MouthTrack {
+/** The spectrum of `re` (`im` all 0), in place; their length is a power of two. */
+function fft(re: Float32Array, im: Float32Array): void {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      const x = re[i]!;
+      re[i] = re[j]!;
+      re[j] = x;
+    }
+  }
+  for (let len = 2; len <= n; len *= 2) {
+    const a = (-2 * Math.PI) / len;
+    for (let k = 0; k < len / 2; k++) {
+      const c = Math.cos(a * k);
+      const s = Math.sin(a * k);
+      for (let i = k; i < n; i += len) {
+        const j = i + len / 2;
+        const x = re[j]! * c - im[j]! * s;
+        const y = re[j]! * s + im[j]! * c;
+        re[j] = re[i]! - x;
+        im[j] = im[i]! - y;
+        re[i]! += x;
+        im[i]! += y;
+      }
+    }
+  }
+}
+
+/** The mouth that says `whole` (one channel, `fullRate` a second). */
+export function mouthTrack(whole: Float32Array, fullRate: number): MouthTrack {
+  const work = listen(whole, fullRate);
+  for (;;) {
+    const { done, value } = work.next();
+    if (done) return value;
+  }
+}
+
+/** ...worked out a third of a second of it at a time. */
+function* listen(whole: Float32Array, fullRate: number): Generator<undefined, MouthTrack> {
+  // (Speech has nothing above 9 kHz that a mouth shows: fewer samples, a third of the work.)
+  const thin = Math.max(1, Math.floor(fullRate / 18000));
+  const rate = fullRate / thin;
+  const samples = thin === 1 ? whole : Float32Array.from({ length: Math.floor(whole.length / thin) }, (_, i) => {
+    let s = 0;
+    for (let k = 0; k < thin; k++) s += whole[i * thin + k]!;
+    return s / thin;
+  });
   const n = Math.max(1, Math.ceil((samples.length / rate) * FPS));
   const step = rate / FPS;
-  // Four bands, split by low-passes of two poles: up to 450 Hz (the voice itself, and closed vowels), to 1200 (open and round
-  // ones), to 3400 (spread ones), and the hiss above.
-  const pole = (hz: number) => 1 - Math.exp((-2 * Math.PI * hz) / rate);
-  const [a, b, c] = [pole(450), pole(1200), pole(3400)];
+  // The spectrum of each moment in four bands: up to 520 Hz (the voice itself, and closed vowels), to 1400 (open and
+  // round ones), to 3600 (spread ones), and the hiss above.
+  const size = 2 ** Math.round(Math.log2(rate / 45));
+  const [re, im] = [new Float32Array(size), new Float32Array(size)];
+  const hann = Float32Array.from({ length: size }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size));
+  const edges = [80, 520, 1400, 3600, 9000].map((hz) => Math.min(size / 2, Math.round((hz * size) / rate)));
   const bands = [0, 1, 2, 3].map(() => new Float32Array(n));
-  let [l0, l, m0, m, h0, h] = [0, 0, 0, 0, 0, 0];
   for (let f = 0; f < n; f++) {
-    const to = Math.min(samples.length, Math.round((f + 1) * step));
-    const from = Math.round(f * step);
-    let [e0, e1, e2, e3] = [0, 0, 0, 0];
-    for (let i = from; i < to; i++) {
-      const s = samples[i]!;
-      l0 += a * (s - l0);
-      l += a * (l0 - l);
-      m0 += b * (s - m0);
-      m += b * (m0 - m);
-      h0 += c * (s - h0);
-      h += c * (h0 - h);
-      e0 += l * l;
-      e1 += (m - l) * (m - l);
-      e2 += (h - m) * (h - m);
-      e3 += (s - h) * (s - h);
+    if (f % 16 === 15) yield;
+    const from = Math.round((f + 0.5) * step - size / 2);
+    for (let i = 0; i < size; i++) {
+      re[i] = from + i >= 0 && from + i < samples.length ? samples[from + i]! * hann[i]! : 0;
+      im[i] = 0;
     }
-    const k = 1 / Math.max(1, to - from);
-    [e0, e1, e2, e3].forEach((e, i) => (bands[i]![f] = Math.sqrt(e * k)));
+    fft(re, im);
+    for (let b = 0; b < 4; b++) {
+      let e = 0;
+      for (let i = edges[b]!; i < edges[b + 1]!; i++) e += re[i]! ** 2 + im[i]! ** 2;
+      bands[b]![f] = Math.sqrt(e) / size;
+    }
   }
   const [low, mid, high, hiss] = bands as [Float32Array, Float32Array, Float32Array, Float32Array];
   // As loud as this voice gets, but for its few loudest moments.
@@ -86,11 +129,21 @@ export function mouthTrack(samples: Float32Array, rate: number): MouthTrack {
   return new MouthTrack(even(open), even(wide));
 }
 
-const tracks = new WeakMap<AudioBuffer, MouthTrack>();
+const tracks = new WeakMap<AudioBuffer, MouthTrack | Generator<undefined, MouthTrack>>();
 
-/** The mouth of a decoded clip, worked out the first time someone seen says it (a few ms). */
-export function mouthOf(buffer: AudioBuffer): MouthTrack {
+/**
+ * The mouth of a decoded clip, worked out as someone seen begins to say it: a bit a frame (under a millisecond), so it
+ * is still shut for the clip's first tenth of a second or two (null).
+ */
+export function mouthOf(buffer: AudioBuffer): MouthTrack | null {
   let t = tracks.get(buffer);
-  if (!t) tracks.set(buffer, (t = mouthTrack(buffer.getChannelData(0), buffer.sampleRate)));
-  return t;
+  if (t instanceof MouthTrack) return t;
+  if (!t) tracks.set(buffer, (t = listen(buffer.getChannelData(0), buffer.sampleRate)));
+  for (let i = 0; i < 2; i++) {
+    const { done, value } = t.next();
+    if (!done) continue;
+    tracks.set(buffer, value);
+    return value;
+  }
+  return null;
 }

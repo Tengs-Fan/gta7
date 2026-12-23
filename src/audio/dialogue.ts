@@ -82,7 +82,9 @@ export class Dialogue {
     if (!l || l.phone || l.startedAt === null) return null;
     const t = l.offset + this.ctx.currentTime - l.startedAt;
     if (t > l.buffer.duration) return null;
-    mouthOf(l.buffer).at(t, out);
+    const m = mouthOf(l.buffer);
+    if (m) m.at(t, out);
+    else out.open = out.wide = 0;
     return l.speaker;
   }
 
