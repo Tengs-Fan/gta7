@@ -20,7 +20,7 @@ import { FireSystem, BURN_DPS } from './fire';
 import { isGun, weaponKindOf, WEAPONS, type WeaponId, type WeaponSpec } from './specs';
 import { ThrowSystem } from './throwables';
 import { launchVehicle, vehicleObb } from './vehiclePhysics';
-import type { CrimeType } from './wanted';
+import { policeForce, type CrimeType } from './wanted';
 
 export type DamageKind = 'bullet' | 'melee' | 'explosion' | 'vehicle' | 'fall' | 'fire' | 'impact' | 'drown';
 /**
@@ -1098,7 +1098,7 @@ export class CombatSystem {
         }
       }
       if (w.id === 'shotgun' && r.t < 8) dmg *= 1.3;
-      if (!shooter.isPlayer && c.isPlayer) dmg *= NPC_ON_PLAYER;
+      if (!shooter.isPlayer && c.isPlayer) dmg *= NPC_ON_PLAYER * (shooter.isLaw ? policeForce(this.slotFor(c).wanted.level) : 1);
       // A hit that does no damage (god mode, the player while down) draws no blood.
       if (this.damageCharacter(c, dmg, shooter, 'bullet', dx, dy, dz, zone)) sim.events.emit('blood', { x: tx, y: ty, z: tz, dx, dy, dz });
     } else if (r.vehicle) {
