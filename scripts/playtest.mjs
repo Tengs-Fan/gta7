@@ -54,7 +54,8 @@ if (!flag('pointer-lock')) {
     };
   });
 }
-const IGNORED = [/GPU stall due to ReadPixels/i, /requestPointerLock/i, /pointer lock/i];
+// The queueSerial line is ANGLE's Vulkan back end ending a render pass early; every version of the game draws it now and then.
+const IGNORED = [/GPU stall due to ReadPixels/i, /requestPointerLock/i, /pointer lock/i, /Running out of reserved outsideRenderPass queueSerial/];
 const report = { url, scenario: scenario ?? scriptPath, browser: { executablePath: launch.executablePath ?? bundledExecutables(chromium)[headless ? 'headlessShell' : 'chromium'], args: launch.args }, errors: [], shots: [], snapshots: [], segments: [], notes: [] };
 page.on('console', (m) => {
   if ((m.type() === 'error' || m.type() === 'warning') && !IGNORED.some((r) => r.test(m.text()))) report.errors.push(`[${m.type()}] ${m.text()}`);

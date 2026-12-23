@@ -4,7 +4,8 @@ import type { Page } from '@playwright/test';
 export type Api = any;
 
 /** Console noise caused by the test harness itself, not the game. */
-const IGNORED = [/GPU stall due to ReadPixels/i, /requestPointerLock/i, /pointer lock/i];
+// The queueSerial line is ANGLE's Vulkan back end ending a render pass early; every version of the game draws it now and then.
+const IGNORED = [/GPU stall due to ReadPixels/i, /requestPointerLock/i, /pointer lock/i, /Running out of reserved outsideRenderPass queueSerial/];
 
 export function trackErrors(page: Page): string[] {
   const errors: string[] = [];
