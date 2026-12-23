@@ -84,6 +84,8 @@ export class StaticWorld {
     for (const p of this.parkLamps) this.grid.addCircle(p.x, p.z, PARK_LAMP.radius, p.y, p.y + PARK_LAMP.top, 'lamp');
     this.cemeteryWall = cemeteryWall(this.layout);
     for (const { rect: r, top } of this.cemeteryWall) this.grid.addBox(r.minX, r.minZ, r.maxX, r.maxZ, CURB_H, top, 'wall');
+    const props = this.layout.props;
+    for (let i = this.layout.firstDockFence; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
   }
 
   private buildColliders(): void {
@@ -147,8 +149,8 @@ export class StaticWorld {
     for (const s of [...country.places.solids, ...country.lakeland.solids]) solid(s);
     for (const h of country.valley.hedges) g.addBox(h.minX, h.minZ, h.maxX, h.maxZ, 0, HEDGE_H, 'hedge');
     for (const s of [...country.valley.solids, ...country.oddities.solids]) solid(s);
-    // The signals on the drowned cells' corners (layout.ts drown), the last props, after every older collider.
-    for (let i = this.layout.firstQuaySignal; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
+    // The signals on the drowned cells' corners (layout.ts drown), after every older collider.
+    for (let i = this.layout.firstQuaySignal; i < this.layout.firstDockFence; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // The shops' rooms (shops.ts), after every older collider: the ground floor of their buildings round them, and what is in them.
     for (const [id, rooms] of this.placesByBuilding()) {
       const b = this.layout.buildings.find((o) => o.id === id)!;
@@ -260,8 +262,9 @@ export class StaticWorld {
         // The tower's legs, and the stock tank beside it (low, so no hiding place).
         g.addCircle(p.x + STOCK_TANK.dx, p.z, STOCK_TANK.r, p.y, p.y + STOCK_TANK.h, 'rock');
         return g.addCircle(p.x, p.z, p.w / 2, p.y, p.y + p.h, 'pillar').id;
-      case 'fence': {
-        // A run of post-and-rail: it gives way like a bench.
+      case 'fence':
+      case 'chainlink': {
+        // A run of post-and-rail or of chain link: it gives way like a bench, and hides nothing.
         const along = Math.abs(Math.sin(p.rot)) > 0.7;
         const hw = along ? p.d / 2 : p.w / 2;
         const hd = along ? p.w / 2 : p.d / 2;

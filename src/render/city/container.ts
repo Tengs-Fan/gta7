@@ -186,37 +186,45 @@ const VERTEX = /* glsl */ `#include <begin_vertex>
 #endif
   vBoxT = normalMatrix * ( bxM * aSkin.xyz );
   vec3 bxN = floor( bxAt * 4.0 + 0.5 );
-  vBoxId = mod( dot( bxN, vec3( 7.0, 131.0, 57.0 ) ), 4093.0 );
+  float id = mod( dot( bxN, vec3( 7.0, 131.0, 57.0 ) ), 4093.0 );
+  vBoxDice = fract( sin( ( id + 1.0 ) * vec4( 12.9898, 78.233, 37.719, 93.989 ) ) * 43758.5453 );
 }`;
 
 const PARS = /* glsl */ `
 varying vec2 vBox;
 varying float vBoxPart;
-varying float vBoxId;
+/** Four numbers of the box's own, the same all over it. */
+flat varying vec4 vBoxDice;
 varying vec3 vBoxT;
 uniform sampler2D uBoxScan;
 uniform sampler2D uBoxMarks;
+/** How many times the scan and the sheet of marks can be halved. */
+uniform vec2 uBoxLevels;
 float bxSlope = 0.0;
 float bxRough = 0.6;
 float bxMetal = 0.0;
-/** What is painted at (u, v) of the rectangle at \`a\`, \`size\` m, out of the sheet's \`cell\` (its foot's corner and its size). */
-float bxMark( vec2 p, vec2 a, vec2 size, vec4 cell ) {
+/** What is painted at p of the rectangle at \`a\`, \`size\` m, out of the sheet's \`cell\` (its foot's corner and its size); read only inside it. \`level\` is that of a sheet a metre wide. */
+float bxMark( vec2 p, float level, vec2 a, vec2 size, vec4 cell ) {
   vec2 q = ( p - a ) / size;
-  float on = step( 0.0, min( q.x, q.y ) ) * step( max( q.x, q.y ), 1.0 );
-  return texture2D( uBoxMarks, cell.xy + clamp( q, 0.0, 1.0 ) * cell.zw ).r * on;
+  if ( min( q.x, q.y ) < 0.0 || max( q.x, q.y ) > 1.0 ) return 0.0;
+  return textureLod( uBoxMarks, cell.xy + q * cell.zw, level + log2( cell.z / size.x ) - 0.4 ).r;
 }`;
 
 const SKIN = /* glsl */ `#include <color_fragment>
 {
   float part = floor( vBoxPart + 0.5 );
-  float id = floor( vBoxId + 0.5 );
-  vec4 dice = fract( sin( ( id + 1.0 ) * vec4( 12.9898, 78.233, 37.719, 93.989 ) ) * 43758.5453 );
+  vec4 dice = vBoxDice;
   vec2 p = vBox;
   vec2 sp = p + floor( dice.xy * 40.0 ) * 0.73;
-  float mid = texture2D( uBoxScan, sp / 1.9 ).g;
-  float fine = texture2D( uBoxScan, sp.yx / 0.43 ).r;
-  float run = texture2D( uBoxScan, vec2( sp.x / 1.1, sp.y * 0.045 ) ).g;
   bool wall = part < 0.5 || ( part > 1.5 && part < 2.5 );
+  // At a level of our own: the runs are drawn out twenty times, which the card would filter in as many steps as it is allowed.
+  vec2 pw = fwidth( p );
+  float texels = 0.5 * log2( max( pw.x * pw.y, 1e-12 ) );
+  float level = texels + uBoxLevels.x;
+  float sheet = texels + uBoxLevels.y;
+  float mid = textureLod( uBoxScan, sp / 1.9, level - 0.93 ).g;
+  float fine = textureLod( uBoxScan, sp.yx / 0.43, level + 1.22 ).r;
+  float run = wall ? textureLod( uBoxScan, vec2( sp.x / 1.1, sp.y * 0.045 ), level - 0.14 ).g : mid;
   bool door = part > 0.5 && part < 1.5;
   bool roof = part > 2.5 && part < 3.5;
   // The corrugation: crest, slope, trough, slope; across the doors broader and lying down. It fades where a pixel spans it.
@@ -244,17 +252,19 @@ const SKIN = /* glsl */ `#include <color_fragment>
   float mark = 0.0;
   if ( part < 0.5 ) {
     float line = floor( dice.x * 9.99 );
-    if ( line < 8.0 ) mark = bxMark( p, vec2( 1.5, 0.72 ), vec2( 8.8, 1.1 ), vec4( 0.0, 1.0 - ( line + 1.0 ) / 8.0, 0.5, 0.125 ) );
-    mark = max( mark, bxMark( p, vec2( 9.35, 2.05 ), vec2( 2.5, 0.31 ), vec4( 0.5, 1.0 - ( floor( dice.y * 3.99 ) + 1.0 ) / 8.0, 0.5, 0.125 ) ) );
+    if ( line < 8.0 ) mark = bxMark( p, sheet, vec2( 1.5, 0.72 ), vec2( 8.8, 1.1 ), vec4( 0.0, 1.0 - ( line + 1.0 ) / 8.0, 0.5, 0.125 ) );
+    mark = max( mark, bxMark( p, sheet, vec2( 9.35, 2.05 ), vec2( 2.5, 0.31 ), vec4( 0.5, 1.0 - ( floor( dice.y * 3.99 ) + 1.0 ) / 8.0, 0.5, 0.125 ) ) );
   }
   if ( door ) {
-    mark = bxMark( p, vec2( 1.3, 2.18 ), vec2( 0.95, 0.12 ), vec4( 0.5, 1.0 - ( floor( dice.y * 3.99 ) + 1.0 ) / 8.0, 0.5, 0.125 ) );
-    mark = max( mark, bxMark( p, vec2( 1.55, 1.5 ), vec2( 0.44, 0.44 ), vec4( 0.5 + 0.25 * step( 0.5, dice.w ), 0.0, 0.25, 0.5 ) ) );
+    mark = bxMark( p, sheet, vec2( 1.3, 2.18 ), vec2( 0.95, 0.12 ), vec4( 0.5, 1.0 - ( floor( dice.y * 3.99 ) + 1.0 ) / 8.0, 0.5, 0.125 ) );
+    mark = max( mark, bxMark( p, sheet, vec2( 1.55, 1.5 ), vec2( 0.44, 0.44 ), vec4( 0.5 + 0.25 * step( 0.5, dice.w ), 0.0, 0.25, 0.5 ) ) );
   }
   mark *= smoothstep( 0.22, 0.42, fine + 0.22 - 0.16 * age );
   paint = mix( paint, grey > 0.26 ? vec3( 0.045, 0.06, 0.09 ) : vec3( 0.62, 0.61, 0.57 ), mark * ( 0.92 - 0.35 * age ) );
   // Rust: at the foot, under the top rail and round the frame first; it runs down from where it starts.
-  float edge = exp( -p.y * 3.2 ) * 0.55 + exp( -( 2.6 - p.y ) * 6.0 ) * 0.32;
+  vec3 near = max( 1.0 - vec3( p.y, 2.6 - p.y, p.y ) * vec3( 0.95, 1.8, 1.35 ), 0.0 );
+  near *= near * near;
+  float edge = near.x * 0.55 + near.y * 0.32;
   if ( part > 3.5 && part < 6.5 ) edge = 0.42;
   if ( roof ) edge = 0.5;
   float rust = smoothstep( 0.0, 0.1, mid * 0.62 + fine * 0.38 + edge * 0.3 + ( run - 0.5 ) * 0.45 - 0.82 + 0.25 * age );
@@ -269,7 +279,7 @@ const SKIN = /* glsl */ `#include <color_fragment>
   vec3 col = mix( paint, paint * vec3( 0.62, 0.46, 0.36 ), tear );
   col = mix( col, oxide, rust );
   // Road dirt off the ground, soot in the troughs, bird lime and dust on the roof.
-  col = mix( col, vec3( 0.105, 0.088, 0.068 ), ( roof ? 0.35 * mid + 0.15 : 0.6 * exp( -p.y * 4.5 ) ) * ( 0.5 + mid ) );
+  col = mix( col, vec3( 0.105, 0.088, 0.068 ), ( roof ? 0.35 * mid + 0.15 : 0.6 * near.z ) * ( 0.5 + mid ) );
   col *= mix( 1.0, 0.74, deep * mix( 0.45, 1.0, ribbed ) * ( wall ? 1.0 : door ? 0.35 : 0.2 ) );
   if ( door ) col *= 1.0 - 0.3 * ribbed * ( up + down );
   if ( part > 4.5 && part < 5.5 ) col *= smoothstep( 0.17, 0.23, length( ( p - 0.5 ) * vec2( 1.0, 0.72 ) ) ) * 0.94 + 0.06;
@@ -286,9 +296,11 @@ const SKIN = /* glsl */ `#include <color_fragment>
 export function containerMaterial(): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ name: 'containers', vertexColors: true, roughness: 0.6, metalness: 0 });
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uBoxScan: { value: landScan() }, uBoxMarks: { value: containerMarks() } });
+    const [scan, marks] = [landScan(), containerMarks()];
+    const wide = (t: THREE.Texture) => Math.log2((t.image as { width: number } | null)?.width || 1024);
+    Object.assign(shader.uniforms, { uBoxScan: { value: scan }, uBoxMarks: { value: marks }, uBoxLevels: { value: new THREE.Vector2(wide(scan), wide(marks)) } });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aSkin;\nvarying vec2 vBox;\nvarying float vBoxPart;\nvarying float vBoxId;\nvarying vec3 vBoxT;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 aSkin;\nvarying vec2 vBox;\nvarying float vBoxPart;\nflat varying vec4 vBoxDice;\nvarying vec3 vBoxT;')
       .replace('#include <begin_vertex>', VERTEX);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${PARS}`)

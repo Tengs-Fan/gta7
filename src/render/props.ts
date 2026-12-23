@@ -17,6 +17,7 @@ import { BeachLitter } from './city/beachLitter';
 import { buildFountain, fountainKind } from './fountain';
 import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
+import { FENCE_GATE, FENCE_NOTICE } from '../world/dockFence';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
 import { PARK_LAMP } from '../world/parkLamps';
 import { FERRIS_HUB, FERRIS_LEG_X, FERRIS_LEG_Z, type StaticWorld } from '../world/staticWorld';
@@ -47,6 +48,7 @@ import { roadsideAtlas, roadsideGeometry } from './country/roadside';
 import { PINE_H, CONIFER_ID, coniferGeometry, patchPine, PINE_BARK_ID, pineDepthMaterial, pineGeometry } from './country/pineModels';
 import { stopSignGeometry } from './country/stopSign';
 import { pumpGeometry } from './country/town';
+import { chainFrameGeometry, chainFrameMaterial, chainWireGeometry, chainWireMaterial, noticeGeometry, noticeMaterial } from './city/chainLink';
 
 interface InstanceRef {
   mesh: THREE.InstancedMesh;
@@ -942,6 +944,7 @@ export class PropsView {
     this.buildSimple(get('bench'), benchGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.78, metalness: 0.15 }));
     this.buildSimple(get('bin'), binGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.3 }));
     this.buildContainers(get('container'));
+    this.buildChainLink(get('chainlink'));
     this.buildCorn(get('corn'));
     this.makeInstanced(pumpkinGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.55 }), get('pumpkin'), PropsView.standard, {
       color: (p, c) => c.setHSL(0.05 + (p.rot % 1) * 0.02, 0.95, 0.3 + (p.scale - 1) * 0.1),
@@ -1810,6 +1813,18 @@ export class PropsView {
     mesh.getMatrixAt(q, m);
     const at = new THREE.Vector3(place.getX(q), place.getY(q), place.getZ(q)).applyMatrix4(m);
     return { at, color: this.litColors[mesh.geometry.getAttribute('aLit').getY(q)]!.clone() };
+  }
+
+  /** The docks' fences (city/chainLink.ts): the wire casts no shadow, only what holds it up. All in one place: a batch each, not one per cell. */
+  private buildChainLink(list: number[]): void {
+    const kind = (i: number) => this.world.layout.props[i]!.color;
+    const [frame, wire] = [chainFrameMaterial(), chainWireMaterial()];
+    for (const gate of [false, true]) {
+      const own = list.filter((i) => (kind(i) === FENCE_GATE) === gate);
+      this.makeInstanced(chainFrameGeometry(gate), frame, own, PropsView.standard, { chunked: true });
+      this.makeInstanced(chainWireGeometry(gate), wire, own, PropsView.standard, { shadow: false, chunked: true });
+    }
+    this.makeInstanced(noticeGeometry(), noticeMaterial(), list.filter((i) => kind(i) === FENCE_NOTICE), PropsView.standard, { shadow: false, chunked: true });
   }
 
   /**

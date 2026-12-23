@@ -17,13 +17,13 @@ export function world(): StaticWorld {
 
 /**
  * The world's colliders as they were before ten shops got a room to walk into (world/shops.ts) and the parks their lanterns
- * (world/parkLamps.ts) and the cemetery its wall (world/cemeteryWall.ts): without their own, which follow every other, and with the ground floors over those rooms, which now
+ * (world/parkLamps.ts), the cemetery its wall (world/cemeteryWall.ts) and the docks their fences (world/dockFence.ts): without their own, which follow every other, and with the ground floors over those rooms, which now
  * start at the ceiling, on the ground again.
  */
 export function olderColliders(w: StaticWorld): StaticCollider[] {
   const all = w.grid.colliders;
   const ceilings = new Set(w.places.list.map((p) => p.ceiling));
-  const own = all.filter((c) => c.propIndex >= w.layout.firstQuaySignal);
+  const own = all.filter((c) => c.propIndex >= w.layout.firstQuaySignal && c.propIndex < w.layout.firstDockFence);
   return all.slice(0, all.indexOf(own[own.length - 1]!) + 1).map((c) => ({ ...c, y0: c.tag === 'building' && ceilings.has(c.y0) ? 0 : c.y0 }));
 }
 

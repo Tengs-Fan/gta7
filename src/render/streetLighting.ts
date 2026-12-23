@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { axisOf, type Dir } from '../world/roads';
 import { rectContains, type CityLayout } from '../world/layout';
+import { mastSources } from './city/dockYard';
 import { PARK_LAMP, type ParkLamp } from '../world/parkLamps';
 import type { StaticWorld } from '../world/staticWorld';
 import { shopSources, type NightSource } from './canyonLight';
@@ -48,7 +49,7 @@ export function nightSources({ layout, parkLamps }: Pick<StaticWorld, 'layout' |
     x: p.x + Math.sin(p.rot) * LAMP_HEAD.reach * p.scale, y: p.y + LAMP_HEAD.y * p.scale, z: p.z + Math.cos(p.rot) * LAMP_HEAD.reach * p.scale,
     dx: 0, dy: -1, dz: 0, r: c.r * k, g: c.g * k, b: c.b * k,
   }]);
-  return [...lamps, ...parkSources(layout, parkLamps), ...shopSources(layout, SHOP_LIGHT)];
+  return [...lamps, ...mastSources(layout), ...parkSources(layout, parkLamps), ...shopSources(layout, SHOP_LIGHT)];
 }
 
 /** A small, stable pool of real lamp light: cars and facades pick up warm light as they pass. */
