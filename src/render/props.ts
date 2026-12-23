@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { mooredCruiser } from './boatBodies';
 import { paletteMaterial } from './shapeKit';
+import { busStops } from '../world/busStops';
+import { BusStopSigns } from './busStops';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smoothstep, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
@@ -786,6 +788,7 @@ function posterTexture(): THREE.CanvasTexture {
 
 export class PropsView {
   readonly group = new THREE.Group();
+  private readonly busStops: BusStopSigns;
   /**
    * The batches holding any of the city's props, and those of Las Lomas County's alone (from country.firstProp up to
    * layout.firstQuaySignal, where the city's signals on the drowned cells' corners follow them).
@@ -881,6 +884,7 @@ export class PropsView {
   private readonly litter: BeachLitter;
 
   constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE, planters: readonly PlanterSpot[] = []) {
+    this.busStops = new BusStopSigns(busStops(world));
     this.group.name = 'props';
     this.grass = new GrassBlades(world.layout);
     this.litter = new BeachLitter(world.layout);
@@ -910,6 +914,7 @@ export class PropsView {
     this.buildPalms(get('palm'));
     this.buildLamps(get('lamp'));
     this.buildSignals(get('signal'));
+    this.group.add(this.busStops.mesh);
     const hydrant = streetModel('street.hydrant');
     const hydrantFar = streetModel('street.hydrant_far');
     if (hydrant) this.makeInstanced(hydrant.geometry, hydrant.material, get('hydrant'), PropsView.standard, hydrantFar ? { far: boundedAs(hydrantFar.geometry, hydrant.geometry), below: 'far' } : {});
@@ -2121,6 +2126,7 @@ export class PropsView {
 
   /** Knocks over a breakable prop in the given direction. */
   breakProp(index: number, dirX: number, dirZ: number): void {
+    this.busStops.fell(index, true);
     const refs = this.refs.get(index);
     if (!refs) return;
     const p = this.world.layout.props[index]!;
@@ -2284,6 +2290,7 @@ export class PropsView {
 
   /** Puts every knocked-over prop back in place (new game). */
   restoreAll(): void {
+    this.busStops.restoreAll();
     const moved = new Set<THREE.InstancedMesh>();
     for (const refs of [...this.refs.values(), ...this.shadowRefs.values()]) {
       for (const r of refs) {

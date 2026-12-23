@@ -24,6 +24,43 @@ const riders = (kind, { two = true, go = 0, height = 1 } = {}) => ({
   input: new Function('f', `return { throttle: ${go} };`),
 });
 
+/**
+ * People stood or sat about in the city: `who` [along (m), what he does, the least and the most of his habits' hash] from the
+ * first post of `kind` in `district` (its `skip`th), seen from `eye` (along, up, out from the wall) towards `at`.
+ */
+const about = ({ kind, district = 'midtown', skip = 0, who = [], eye, at, act = '', ...rest }) => ({
+  eye: [0, 0, 0], at: [0, 0, 0], fov: 34, frames: 10, cols: 5, size: [420, 400], every: 48, warm: 90, player: true, ...rest,
+  setup: new Function('k', `
+    const L = k.sim.peds.life;
+    const hash = (id, salt) => { let h = Math.imul(id ^ (salt * 0x9e3779b1), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+    let p;
+    if ('${kind}' === 'bench') {
+      L.want = () => 2;
+      const b = L.benches.filter((b) => b.district === '${district}')[${skip}];
+      k.sim.player.pos.x = b.x; k.sim.player.pos.z = b.z;
+      for (let i = 0; i < 400 && !(b.seats[0] && b.seats[1] && b.seats[0].sit === 1 && b.seats[1].sit === 1 && (${act || 'true'})(b.seats, hash)); i++) { for (const c of [...k.sim.characters]) if (!c.isPlayer && (b.seats.includes(c) || i % 20 === 19)) k.sim.removeCharacter(c); b.seats.fill(null); for (let j = 0; j < 40 && !(b.seats[0] && b.seats[1]); j++) L.spawnSeated(0, true); }
+      for (const c of [...k.sim.characters]) if (!c.isPlayer && !b.seats.includes(c)) k.sim.removeCharacter(c);
+      for (const c of b.seats) c.persistent = true;
+      p = { x: b.x, z: b.z, yaw: Math.atan2(b.fx, b.fz) };
+    } else p = L.posts.filter((p) => p.kind === '${kind}' && p.district === '${district}')[${skip}];
+    const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
+    const to = (along, up, out) => [along * c + out * s, up, -along * s + out * c];
+    k.home = { x: p.x, z: p.z };
+    k.eye = to(...${JSON.stringify(eye)}); k.at = to(...${JSON.stringify(at)});
+    const far = to(${eye[0]} + 3, 0, ${eye[2]} + 5);
+    k.sim.player.pos.x = p.x + far[0]; k.sim.player.pos.z = p.z + far[2]; k.sim.player.pos.y = k.sim.world.groundHeight(k.sim.player.pos.x, k.sim.player.pos.z);
+    for (const [along, act, lo, hi, turn] of ${JSON.stringify(who)}) {
+      const [x, , z] = to(along, 0, 0);
+      for (let i = 0; i < 500; i++) {
+        const m = k.person(x, z, { heading: p.yaw + (turn ?? 0), speed: act === 'walk' ? 1.4 : 0 });
+        m.owner = 'ped'; m.act = act === 'walk' ? 'none' : act;
+        const h = hash(m.id, 81);
+        if (h >= lo && h < hi) { if (act === 'walk') k.track = m; break; }
+        k.made.pop(); k.sim.removeCharacter(m);
+      }
+    }`),
+});
+
 /** The player from the side, going one way and then as `keys` says (by frame). */
 const steps = (keys, { eye = [4.6, 1.3, 0.4], at = [0, 0.95, 0.2], frames = 18, every = 4, warm = 70 } = {}) => ({
   eye, at, fov: 34, player: true, frames, cols: 9, size: [240, 330], every, warm,
@@ -56,7 +93,7 @@ export const SCENES = {
   // Faces close up, a row a person: calm, an ah, an ee, an oo, a smile, anger, fear, and struck.
   faces: {
     eye: [0.28, 1.64, 1.0], at: [0, 1.6, 0], fov: 22, frames: 48, cols: 8, size: [300, 330], every: 16, warm: 1,
-    setup: (k) => { k.voice = k.R.crowd.voice; k.set = (n) => { for (const c of k.made.splice(0)) k.sim.removeCharacter(c); k.c = k.person(0, 0, { role: n === 4 ? 'player' : n === 5 ? 'gang' : 'civilian' }); }; },
+    setup: (k) => { k.voice = k.R.crowd.voice; k.set = (n) => { for (const c of k.made.splice(0)) k.sim.removeCharacter(c); k.c = k.person(0, 0, { role: n === 4 ? 'player' : n === 5 ? 'gang' : 'civilian' }); k.o = k.person(0.6, 2.4, { heading: Math.PI }); }; },
     each: (f, k) => {
       if (f < 0) return;
       const shot = Math.floor((f + 15) / 16);
@@ -65,10 +102,19 @@ export const SCENES = {
       const say = [null, [1, 0], [0.45, 1], [0.6, -1]][how];
       k.R.crowd.voice = say ? (c, out) => { out.open = say[0]; out.wide = say[1]; return true; } : null;
       const mode = { 4: 'chat', 5: 'fight', 6: 'flee' }[how];
-      k.c.pretend = mode ? { mode, threat: null, target: null, group: 0 } : null;
+      k.c.pretend = mode ? { mode, threat: null, target: null, group: 1 } : null;
+      k.o.pretend = mode === 'chat' ? { ...k.c.pretend } : null;
       if (how === 7 && f % 16 === 12) k.R.crowd.noteHit(k.c, 0.3, -1, 12, 'head', 'melee');
     },
   },
+  // Life on the pavement: against a wall, a cigarette close up, a bus stop, a talk on a bench, one reading there, a call.
+  walls: about({ kind: 'wall', skip: 6, who: [[0, 'smoke', 0, 1], [1.1, 'lean', 0.25, 0.6], [2.2, 'lean', 0, 0.2], [3.2, 'lean', 0.65, 1]], eye: [3.4, 1.5, 4.6], at: [1.5, 0.95, 0], size: [560, 400], frames: 6, cols: 3 }),
+  wallSide: about({ kind: 'wall', district: 'downtown', skip: 4, who: [[0, 'smoke', 0, 1], [1.1, 'lean', 0.25, 0.6]], eye: [-3.2, 1.3, 0.4], at: [0, 0.95, -0.1], frames: 5 }),
+  cigarette: about({ kind: 'wall', skip: 6, who: [[0, 'smoke', 0, 1]], eye: [0.6, 1.55, 1.7], at: [0, 1.4, 0], fov: 30, frames: 20, every: 26 }),
+  busStop: about({ kind: 'bus', who: [[0, 'wait', 0.65, 1], [0.8, 'wait', 0.25, 0.6, -0.3], [1.7, 'wait', 0.65, 1, 0.2]], eye: [-2.2, 1.7, 5.4], at: [0.2, 1.4, 0], frames: 9, cols: 3, size: [560, 420] }),
+  benchTalk: about({ kind: 'bench', act: '(s, h) => h(s[0].id + s[1].id, 83) > 0.3', eye: [0.5, 1.35, 3.0], at: [0, 0.85, 0], frames: 10, every: 40 }),
+  benchReads: about({ kind: 'bench', skip: 1, act: '(s, h) => h(s[0].id + s[1].id, 83) < 0.3 && h(s[0].id, 81) < 0.4', eye: [0.5, 1.35, 3.0], at: [0, 0.85, 0], frames: 5 }),
+  phoneWalk: about({ kind: 'bus', skip: 3, who: [[0, 'walk', 0, 0.07, 1.57]], eye: [2.6, 1.5, 2.4], at: [0.2, 1.0, 0], frames: 5, every: 14, warm: 30 }),
   // Those whose clothes are dyed, a row of them in new colours: no patch of the shirt's on the trousers.
   dyed: { eye: [0, 1.3, 7], at: [0, 0.95, 0], fov: 40, frames: 3, cols: 1, size: [1500, 560], every: 30, warm: 40, setup: (k) => { for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); }, each: (f, k) => { if (f === 0 || f === 31) { const made = k.made.splice(0); for (const c of made) k.sim.removeCharacter(c); for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); } } },
   copsLow: { eye: [6, 2.2, 3], at: [0, 0.8, 0.6], fov: 44, frames: 8, cols: 4, size: [440, 330], every: 10, setup: (k) => { for (let i = 0; i < 3; i++) { const c = k.person(-1.6 + i * 1.6, 0, { role: i === 1 ? 'swat' : 'cop', gun: i === 1 ? 'rifle' : 'pistol' }); c.aimYaw = 0; } }, each: (f, k) => { for (const c of k.made) { c.aiming = true; c.crouching = f > 8 && f < 60; } } },

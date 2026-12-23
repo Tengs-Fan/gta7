@@ -213,6 +213,8 @@ export class PedSystem {
       }
       // Some of them sat on the benches round him (a fifth of the crowd at most).
       for (let k = Math.round(this.targetCount / 5); k > 0 && count < this.targetCount && this.life.spawnSeated(ARRIVE_NEAR, true); k--) count++;
+      // An eighth at most stood against the walls and at the bus stops.
+      for (let k = Math.round(this.targetCount / 8); k > 0 && count < this.targetCount && this.life.spawnPosted(ARRIVE_NEAR, true); k--) count++;
       for (let tries = this.targetCount * 3; count < this.targetCount && tries > 0; tries--) if (this.trySpawn(me)) count++;
     } finally {
       this.arriving = false;
@@ -508,6 +510,7 @@ export class PedSystem {
     }
     for (const c of sim.characters) {
       if (c.removed || !c.brain || c.isLaw || c.isPlayer) continue;
+      this.life.leavePost(c, c.brain);
       if (c.state !== 'normal' && c.state !== 'swimming') {
         c.moveSpeed = 0;
         c.brain.dodge = 0;

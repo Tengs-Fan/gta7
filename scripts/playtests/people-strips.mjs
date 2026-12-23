@@ -18,7 +18,7 @@ const kit = () => {
   // (The game asks for its next frame first thing in one: that request is kept back, and the loop stops.)
   window.requestAnimationFrame = () => 0;
   const ctl = R.cameraCtl;
-  const k = { g, game, sim, R, home: { x: sim.player.pos.x, z: sim.player.pos.z }, eye: [0, 1.5, 4], at: [0, 1, 0], fov: 40, track: null, made: [], raf };
+  const k = { g, game, sim, R, start: { x: sim.player.pos.x, z: sim.player.pos.z }, eye: [0, 1.5, 4], at: [0, 1, 0], fov: 40, track: null, made: [], raf };
   const update = ctl.update.bind(ctl);
   k.playerCamera = false;
   ctl.update = (dt, s, aiming) => {
@@ -89,6 +89,7 @@ export default async function (t) {
       const s = Object.fromEntries(Object.entries(src).map(([key, v]) => [key, v && v.fn ? new Function(`return (${v.fn})`)() : v]));
       const k = window.__kit;
       const p = k.sim.player;
+      k.home = { ...k.start };
       k.clear();
       k.track = null;
       p.pos.x = k.home.x;

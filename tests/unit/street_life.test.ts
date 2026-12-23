@@ -740,7 +740,7 @@ describe('looking in shop windows', () => {
       const at: Array<{ c: Character; s: Spot }> = [];
       for (let k = 0; k < 200 && at.length < n; k++) {
         const c = walker(sim, a, b);
-        if (L.choose(c, c.brain!) && c.brain!.mode === 'browse') at.push({ c, s: spots.find((s) => s.by === c)! });
+        if (L.choose(c, c.brain!) && c.brain!.mode === 'browse' && c.brain!.spotAct === 'none') at.push({ c, s: spots.find((s) => s.by === c)! });
         else sim.removeCharacter(c);
       }
       if (at.length === n) return { sim, at };
@@ -754,11 +754,13 @@ describe('looking in shop windows', () => {
     expect(at[0]!.s).not.toBe(at[1]!.s);
     const looked = new Map(at.map(({ c }) => [c, 0]));
     const facing = new Map(at.map(({ c }) => [c, 0]));
+    const onward = new Set<Character>();
     for (let t = 0; t < 80; t += DT) {
       sim.update(DT, input());
       for (const { c, s } of at) {
         const b = c.brain!;
-        if (b.mode !== 'browse' || b.phase !== 1) continue;
+        if (looked.get(c)! > 0 && b.mode === 'wander' && c.speed > 1) onward.add(c);
+        if (b.mode !== 'browse' || b.phase !== 1 || onward.has(c)) continue;
         looked.set(c, looked.get(c)! + DT);
         expect(Math.hypot(c.pos.x - s.x, c.pos.z - s.z)).toBeLessThan(0.3);
         if (Math.abs(Math.atan2(Math.sin(c.heading - s.yaw), Math.cos(c.heading - s.yaw))) < 0.1) facing.set(c, facing.get(c)! + DT);
@@ -769,8 +771,8 @@ describe('looking in shop windows', () => {
       expect(looked.get(c)!).toBeLessThan(15.1);
       // Turned to it within a second.
       expect(looked.get(c)! - facing.get(c)!).toBeLessThan(1);
-      expect(c.brain!.mode).toBe('wander');
-      expect(c.speed).toBeGreaterThan(1);
+      // (By now he may have stopped at a wall or a bus stop further on.)
+      expect(onward.has(c)).toBe(true);
     }
   });
 
@@ -791,6 +793,67 @@ describe('looking in shop windows', () => {
     Object.defineProperty(two.sim.traffic, 'onTheClock', { get: () => true });
     step(two.sim, 0.1);
     expect(two.at[0]!.c.brain!.mode).toBe('wander');
+  });
+});
+
+describe('against a wall and at the bus stops', () => {
+  interface PostView { kind: 'wall' | 'bus'; x: number; z: number; yaw: number; by: Character | null; edgeA: number; edgeB: number }
+  const posts = (sim: Sim) => (sim.peds.life as unknown as { posts: PostView[] }).posts;
+
+  /** Someone walking who has just chosen a post of `kind`. */
+  function chooser(kind: 'wall' | 'bus'): { sim: Sim; c: Character; p: PostView } {
+    const sim = makeSim({ world: world(), ambient: false, police: false, startHour: 12 });
+    const L = sim.peds.life as unknown as { wanted(p: PostView): boolean };
+    for (const p of posts(sim).filter((p) => p.kind === kind)) {
+      L.wanted = (q) => q === p;
+      sim.player.pos.x = p.x + 25;
+      sim.player.pos.z = p.z + 25;
+      for (let k = 0; k < 30; k++) {
+        const c = walker(sim, p.edgeA, p.edgeB);
+        if (sim.peds.life.choose(c, c.brain!) && p.by === c) return { sim, c, p };
+        sim.removeCharacter(c);
+      }
+    }
+    throw new Error('nobody stopped');
+  }
+
+  it('they are clear, off the road and the walking line, and those at a wall have it at their backs', () => {
+    const sim = makeSim({ world: world(), ambient: false, police: false });
+    const all = posts(sim);
+    expect(all.filter((p) => p.kind === 'wall').length).toBeGreaterThan(300);
+    expect(all.filter((p) => p.kind === 'bus').length).toBeGreaterThan(40);
+    for (const p of all) {
+      expect(sim.world.isFree(p.x, p.z, 0.36)).toBe(true);
+      expect(sim.world.isOnRoad(p.x, p.z)).toBe(false);
+      if (p.kind === 'wall') expect(sim.world.isFree(p.x - Math.sin(p.yaw) * 0.5, p.z - Math.cos(p.yaw) * 0.5, 0.05)).toBe(false);
+      else expect(sim.world.isOnRoad(p.x + Math.sin(p.yaw) * 2.2, p.z + Math.cos(p.yaw) * 2.2)).toBe(true);
+    }
+  });
+
+  it.each(['wall', 'bus'] as const)('a passer-by stops at one (%s), stands there a while and walks on', (kind) => {
+    const { sim, c, p } = chooser(kind);
+    let there = 0;
+    for (let t = 0; t < 260 && !(there && c.brain!.mode === 'wander'); t += DT) {
+      sim.update(DT, input());
+      if (c.act === 'none') continue;
+      there += DT;
+      expect(kind === 'bus' ? ['wait'] : ['lean', 'smoke']).toContain(c.act);
+      expect(Math.hypot(c.pos.x - p.x, c.pos.z - p.z)).toBeLessThan(0.31);
+      expect(Math.cos(c.heading - p.yaw)).toBeGreaterThan(0.99);
+    }
+    expect(there).toBeGreaterThan(30);
+    step(sim, 2);
+    expect(c.act).toBe('none');
+    expect(c.speed).toBeGreaterThan(1);
+  });
+
+  it('gunfire takes him off the wall at once', () => {
+    const { sim, c } = chooser('wall');
+    for (let t = 0; t < 90 && c.act === 'none'; t += DT) sim.update(DT, input());
+    expect(c.act).not.toBe('none');
+    sim.peds.flee(c, c.pos.x + 5, c.pos.z, null);
+    step(sim, 0.1);
+    expect(c.act).toBe('none');
   });
 });
 

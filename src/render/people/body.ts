@@ -58,15 +58,19 @@ export interface Act extends Mien {
   lunge: number;
   /** Crouching, 0 to 1 (Character.crouch): only in 'move'. */
   crouch: number;
-  /** His right arm as he holds a phone to his ear (0..1). */
+  /** His right arm as he holds a phone to his ear (0..1), and both as he reads one in his lap (0..1). */
   phone: number;
+  reads: number;
+  /** Leaning back on a wall behind him, a foot up against it (0..1): `wall` is how far (m) behind where he stands it is. */
+  back: number;
+  wall: number;
   /** Near enough for feet on kerbs and eyes that move, and for the rest of a face. */
   near: boolean;
   close: boolean;
 }
 
 export function makeAct(): Act {
-  return { mode: 'move', x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, near: true, close: true, ...STILL };
+  return { mode: 'move', x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, reads: 0, back: 0, wall: 0.4, near: true, close: true, ...STILL };
 }
 
 interface Foot {
@@ -160,6 +164,8 @@ export class Body {
   private cheek = 0;
   private stance = 0;
   private phone = 0;
+  private reads = 0;
+  private back = 0;
   private gaze = 0;
   private lookYaw = 0;
   private lookPitch = 0;
@@ -241,6 +247,8 @@ export class Body {
       this.cheek = act.cheek;
       this.stance = act.stance;
       this.phone = act.phone;
+      this.reads = act.reads;
+      this.back = act.back;
       this.gaze = act.gaze;
       this.hipTurn = this.skew = 0;
       Object.assign(this.bent, { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0 });
@@ -265,6 +273,8 @@ export class Body {
       this.cheek = damp(this.cheek, act.cheek, 10, dt);
       this.stance = damp(this.stance, act.stance, 7, dt);
       this.phone = damp(this.phone, act.phone, 7, dt);
+      this.reads = damp(this.reads, act.reads, 5, dt);
+      this.back = damp(this.back, act.back, act.back > 0 ? 3.5 : 8, dt);
       this.gaze = damp(this.gaze, act.gaze, 5, dt);
     }
     this.still = speed > 0.3 ? 0 : this.still + dt;
@@ -405,6 +415,12 @@ export class Body {
       for (const b of [CLAVICLES[1], ARMS[1], ARMS[1] + 1, ARMS[1] + 2]) q[b]!.slerp(T.q.copy(extra.q[b]!).normalize().premultiply(face), this.phone);
       q[HEAD]!.slerp(T.q.copy(extra.q[HEAD]!).normalize().premultiply(face), this.phone * 0.8);
     }
+    if (this.reads > 0.01) {
+      extra.clear();
+      extra.add(M.text, middleOf(time, own), 1);
+      const face = T.r.copy(q[CHEST]!).multiply(T.q.copy(extra.q[CHEST]!).normalize().invert());
+      for (const b of [...CLAVICLES, ...ARMS.flatMap((r) => [r, r + 1, r + 2]), NECK, HEAD]) q[b]!.slerp(T.q.copy(extra.q[b]!).normalize().premultiply(face), this.reads);
+    }
   }
 
   /** Adds `w` of his walk or run at `v` m/s (a figure of height 1), and moves its cycle on. */
@@ -525,6 +541,29 @@ export class Body {
       root.y -= Math.min(0.06, (Math.abs(b.x) + Math.abs(b.z)) * 0.1) * k;
       moved = true;
     }
+    const back = upright ? this.back * (1 - this.walk) : 0;
+    if (back > 0.01) {
+      // His seat and his shoulders on the wall, his weight on one leg ahead of him, the sole of the other flat against
+      // it; some keep both on the ground, one ahead of the other.
+      const [n, c] = [Math.sin(act.yaw), Math.cos(act.yaw)];
+      const across = T.a.set(c, 0, -n);
+      const off = (act.wall - 0.15 * k) * back;
+      root.x -= n * off;
+      root.z -= c * off;
+      root.y -= 0.03 * k * back;
+      for (const [b, w] of ABOVE) if (b !== HEAD) q[b]!.premultiply(T.q.setFromAxisAngle(across, -0.05 * w * back));
+      const up = hash(this.id, 61) < 0.6 ? Number(hash(this.id, 62) < 0.5) : -1;
+      ankles.forEach((a, i) => {
+        const raised = i === up;
+        const x = (i ? -0.1 : 0.1) * k;
+        const z = raised ? 0.1 * k - act.wall : (i === 0 ? 0.12 : 0.02) * k;
+        a.x = lerp(a.x, act.x + c * x + n * z, back);
+        a.z = lerp(a.z, act.z - n * x + c * z, back);
+        a.y = lerp(a.y, act.y + this.step + (raised ? 0.4 * k : rig.ankle * k), back);
+        if (raised) heels[i]!.premultiply(T.q.setFromAxisAngle(across, 1.35 * back));
+      });
+      moved = true;
+    }
     if (act.lunge > 0) {
       root.x += Math.sin(act.yaw) * act.lunge * k;
       root.z += Math.cos(act.yaw) * act.lunge * k;
@@ -562,7 +601,7 @@ export class Body {
       });
       moved = true;
     }
-    if (act.near && act.grounded && upright) moved = this.stand(act, dt) || moved;
+    if (act.near && act.grounded && upright && back <= 0.01) moved = this.stand(act, dt) || moved;
     else this.standing = false;
 
     chain(rig, k, q, p);
@@ -941,6 +980,11 @@ export class Body {
     const turn = frame.multiply(T.s.copy(grip.q).invert());
     const at = T.a.copy(grip.wrist).applyQuaternion(turn).negate().add(this.p[r]!);
     return out.makeRotationFromQuaternion(turn).setPosition(at);
+  }
+
+  /** Between his lips. */
+  lips(out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(this.rig.eyes).add(T.b.set(0, -0.068, 0.012)).multiplyScalar(this.k).applyQuaternion(this.headTurn(T.q)).add(this.p[HEAD]!);
   }
 
   fingers(side: 0 | 1, pose: HandPose): void {

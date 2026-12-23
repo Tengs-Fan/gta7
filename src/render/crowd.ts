@@ -4,6 +4,7 @@
 // passengers are drawn in their seats.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
@@ -16,7 +17,7 @@ import {
 } from '../sim/pose';
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { AvatarCrowd } from './avatars';
-import { hash, makeAct, type Body } from './people/body';
+import { hash, makeAct, type Body, type Mien } from './people/body';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, HEAD, PELVIS } from './people/rig';
@@ -29,7 +30,7 @@ import {
   swingAnkle, unplant, type Foothold, type GaitStyle, type Ground, type HipFrame,
 } from './gait';
 import { onDrawn, riderMount, type RiderMount } from './riders';
-import { BENCH_SIT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
+import { BENCH_SIT, LEAN_OUT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { Boarding, climbed, CLIMBS, doorHand, seatX, type Passage } from './people/boarding';
 import { cabinLayout, type CabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat } from './vehicleView';
@@ -671,6 +672,9 @@ const S = {
   qa: new THREE.Quaternion(),
   qb: new THREE.Quaternion(),
   pa: V(),
+  pc: V(),
+  pd: V(),
+  d3: V(),
   pb: V(),
   one: V(),
   off: V(),
@@ -1040,6 +1044,10 @@ const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0
 const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
 const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
 
+/** A cigarette between the first two fingers, its lit end (+y) out of the back of the hand; a draw on it once in this long (s). */
+const CIGARETTE = gripAt(1, new THREE.Vector3(0, 0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1), HAND.open, undefined, 0.115, 0);
+const SMOKE_EVERY = 8.5;
+
 /** A driver ducks behind the dashboard in this long (s), and comes up again; one who ran from his car keeps down for this long. */
 const DUCK_DOWN = 0.28;
 const DUCK_UP = 0.6;
@@ -1080,6 +1088,35 @@ const SHELLS_TO = 0.84;
 /** From the shoulder to the middle of a closed hand with the arm straight, for someone of the height all is measured in (m). */
 const ARM_REACH = SKELETON.upperArm + SKELETON.forearm + GRASP.along;
 
+/** Who `c` stands or sits with: a group on the pavement (above 0), those on one bench (below 0), or 0 for nobody. */
+function groupOf(c: Character): number {
+  const b = c.brain;
+  return !b ? 0 : b.mode === 'chat' ? b.group : b.mode === 'sit' && c.sit >= 0.999 ? -1 - b.bench : 0;
+}
+
+/** The mouth of someone talking with no recorded line: syllables, some four a second, with a breath now and then. */
+function babble(time: number, id: number, out: Mien): void {
+  const t = time * 4.3 + hash(id, 5) * 9;
+  const n = Math.floor(t);
+  const [a, w] = [hash(id, n), hash(id, n + 500)];
+  out.speaks = 1;
+  out.open = hash(id, Math.floor(n / 7) * 3 + n % 7) < 0.12 ? 0 : (0.25 + 0.6 * a) * Math.sin(Math.PI * (t - n)) ** 0.7;
+  out.wide = (w - 0.45) * 1.6;
+}
+
+/** 7 cm of cigarette along +y, its filter the lower third, a glow at the end. */
+function cigaretteGeometry(): THREE.BufferGeometry {
+  const parts = ([[0, 0.022, 0xc98a4b], [0.022, 0.066, 0xf4f1ea], [0.066, 0.071, 0xff5a1c]] as const).map(([y0, y1, color]) => {
+    const g = new THREE.CylinderGeometry(0.0038, 0.0038, y1 - y0, 6).toNonIndexed();
+    g.translate(0, (y0 + y1) / 2, 0);
+    const c = new THREE.Color(color);
+    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.getAttribute('position').count }, () => [c.r, c.g, c.b]).flat(), 3));
+    g.deleteAttribute('uv');
+    return g;
+  });
+  return mergeGeometries(parts);
+}
+
 export class CrowdView {
   readonly group = new THREE.Group();
   private readonly parts: Record<PartName, Part>;
@@ -1088,6 +1125,11 @@ export class CrowdView {
   private readonly weapons = new Map<WeaponId, Part>();
   /** A witness's phone held to his ear (Character.phoneTimer). */
   private readonly phone: Part;
+  private readonly cigarette: Part;
+  /** Breath of someone smoking, a puff at a time from (x, y, z) at (vx, vy, vz) (Effects). */
+  smoke: ((x: number, y: number, z: number, vx: number, vy: number, vz: number) => void) | null = null;
+  private puffs = 0;
+  private dt = 0;
   /** Per-character pose smoothing: the lying angle, and the gait and airborne weights. */
   private readonly lie = new Map<number, Anim>();
   /** How dark it is, 0 by day to 1 at night (the renderer's: Environment.night): sunglasses come off after dark. */
@@ -1260,6 +1302,8 @@ export class CrowdView {
     const weaponGeo = Object.fromEntries(GUN_IDS.map((g) => [g, gunGeometry(g)])) as Partial<Record<Gun, THREE.BufferGeometry>>;
     this.phone = make(box(0.05, 0.1, 0.016, 0, 0.03, 0), MAX);
     this.phone.mesh.name = 'held-phone';
+    this.cigarette = make(cigaretteGeometry(), 24);
+    this.cigarette.mesh.name = 'held-cigarette';
     // Melee weapons and throwables (weaponModels.ts heldModel): along +y out of the fist, coloured by their vertices.
     for (const id of HELD_IDS) {
       const p = make(heldModel(id).clone(), MAX);
@@ -1830,6 +1874,7 @@ export class CrowdView {
    * ordinary characters in their own appearance.
    */
   sync(chars: readonly Character[], camX: number, camZ: number, dt: number, localCharacterId = -1): void {
+    this.dt = dt;
     this.nightLight.value = this.night;
     const cam = this.lens.camera;
     const L = this.lensNow;
@@ -1853,6 +1898,7 @@ export class CrowdView {
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
     this.phone.n = 0;
+    this.cigarette.n = 0;
     this.frame++;
     this.time += dt;
     this.player = null;
@@ -1867,11 +1913,14 @@ export class CrowdView {
     this.stared = !!this.player && this.striking(this.player);
     this.groups.clear();
     for (const c of chars) {
-      if (c.removed || c.brain?.mode !== 'chat' || c.speed > 0.3 || (c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > 2500) continue;
-      const g = this.groups.get(c.brain.group);
+      const key = groupOf(c);
+      if (key === 0 || c.removed || c.speed > 0.3 || (c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > 2500) continue;
+      const g = this.groups.get(key);
       if (g) g.push(c);
-      else this.groups.set(c.brain.group, [c]);
+      else this.groups.set(key, [c]);
     }
+    // Not everyone who sits down beside someone talks to him.
+    for (const [key, g] of this.groups) if (g.length < 2 || (key < 0 && hash(g[0]!.id + g[1]!.id, 83) < 0.3)) this.groups.delete(key);
     this.boxed.clear();
     for (const c of chars) if (c.brain?.target?.isPlayer && fistsUp(c)) this.boxed.add(c.brain.target);
     for (const c of chars) {
@@ -1968,6 +2017,7 @@ export class CrowdView {
       uploadLive(p.mesh.geometry.getAttribute('instanceMag') as THREE.BufferAttribute, p.n);
     }
     finish(this.phone);
+    finish(this.cigarette);
     const far = this.far;
     far.geometry.instanceCount = far.n;
     if (far.n) {
@@ -2365,7 +2415,13 @@ export class CrowdView {
     const combo = c.meleeCombo === SHOVE ? PUSH : (((c.meleeCombo + 2) % 3) + 3) % 3;
     const calm = up && !armed && !held && !fists;
     const texting = calm && c.speed < 0.3 && c.sit <= 0 && c.role === 'civilian' && c.hailTimer <= 0 && (mode === 'idle' || mode === 'cross') && hash(c.id, 41) < 0.4;
-    const phone = calm && c.phoneTimer > 0;
+    // Someone out on his own may be on the phone as he goes; at a wall, a stop or on a bench one in a few reads his.
+    const idles = calm && c.act !== 'none' && c.speed < 0.3;
+    const alone = calm && c.role === 'civilian' && !c.isPlayer && c.owner === 'ped' && c.hailTimer <= 0 && !c.talk && !this.speakerOf(c);
+    const habit = hash(c.id, 81);
+    const phone = calm && (c.phoneTimer > 0 || (alone && c.sit <= 0 && c.act !== 'smoke' && c.speed < 2.2 && (!mode || mode === 'wander' || mode === 'cross' || idles) && habit < (idles ? 0.2 : 0.07)));
+    const smokes = idles && c.act === 'smoke';
+    const reads = alone && !phone && (idles ? !smokes && habit < 0.62 : c.sit >= 0.999 && habit < 0.45);
 
     a.x = c.pos.x;
     a.y = c.pos.y;
@@ -2390,7 +2446,10 @@ export class CrowdView {
     a.sit = c.state === 'normal' ? c.sit : 0;
     a.seatY = BENCH_SIT.hipY;
     a.phone = phone ? 1 : 0;
-    a.mode = down ? 'fall' : cower && !handsUp ? 'crouch' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.hailTimer > 0 ? 'wave' : texting ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
+    a.reads = reads && c.sit > 0 ? 1 : 0;
+    a.back = idles && (c.act === 'lean' || smokes) ? 1 : 0;
+    a.wall = LEAN_OUT;
+    a.mode = down ? 'fall' : cower && !handsUp ? 'crouch' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
 
     // The chest a gun, a guard or a swing turns, rocked back by a shot.
     let kick = 0;
@@ -2490,7 +2549,9 @@ export class CrowdView {
       const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
       this.put(gun ?? this.phone, b.carried(1, gun ? ROD : PHONE_READ, S.inst), gun ? 0xffffff : 0x6f8f66);
       free = 1;
-    } else if (phone || texting) {
+    } else if (smokes) {
+      free = this.smoking(c, b, s) ? 1 : 3;
+    } else if (phone || texting || reads) {
       this.put(this.phone, b.carried(1, phone ? PHONE_EAR : PHONE_READ, S.inst), 0x1c1c22);
       b.fingers(1, phone ? HAND.phone : HAND.text);
       free = 1;
@@ -2500,10 +2561,11 @@ export class CrowdView {
     this.live = null;
   }
 
-  /** Whose turn it is to talk in the group `c` stands with (a few seconds each), or null when he is not in one. */
+  /** Whose turn it is to talk in the group `c` stands or sits with (a few seconds each), or null when he is not in one. */
   private speakerOf(c: Character): Character | null {
-    const g = this.groups.get(c.brain!.group);
-    return g ? g[Math.floor(this.time / 4.5 + hash(c.brain!.group, 2) * 5) % g.length]! : null;
+    const key = groupOf(c);
+    const g = key === 0 ? undefined : this.groups.get(key);
+    return g ? g[Math.floor(this.time / 4.5 + hash(key, 2) * 5) % g.length]! : null;
   }
 
   private speaking(c: Character): boolean {
@@ -2521,11 +2583,13 @@ export class CrowdView {
     }
     if (!c.alive) return;
     const mode = c.brain?.mode;
+    const talks = this.speakerOf(c);
+    if (talks === c && m.speaks === 0) babble(this.time, c.id, m);
     const ran = this.time - (this.ranFrom.get(c) ?? -Infinity) < RUNS_LOW;
     if (mode === 'flee' || mode === 'cower' || c.act === 'duck' || ran) m.fear = 1;
     else if (c.punchTimer > 0 || mode === 'fight' || fistsUp(c) || this.boxed.has(c)) m.anger = 1;
     else if (aimed(c)) m.anger = 0.55;
-    else if (mode === 'chat') m.smile = 0.25 + 0.75 * Math.max(0, Math.sin(this.time * 0.7 + hash(c.id, 71) * 7));
+    else if (talks) m.smile = 0.25 + 0.75 * Math.max(0, Math.sin(this.time * 0.7 + hash(c.id, 71) * 7));
     else if (c.hailTimer > 0) m.smile = 0.5;
   }
 
@@ -2564,22 +2628,29 @@ export class CrowdView {
     const b = c.brain;
     const p = this.player;
     let at: Character | null = c.talk ? c.talk.to : b && b.mode !== 'flee' && b.threat && !b.threat.removed ? b.threat : (b?.target ?? null);
-    if (!at && b?.mode === 'chat') {
-      // At who talks, and he at one of the others.
-      const g = this.groups.get(b.group);
-      const speaker = this.speakerOf(c);
-      at = speaker !== c ? speaker : (g?.[(g.indexOf(c) + 1) % g.length] ?? null);
+    const speaker = b && !at ? this.speakerOf(c) : null;
+    if (speaker) {
+      // At who talks, and he at one of the others; side by side on a bench they look ahead of them half the time.
+      const g = this.groups.get(groupOf(c))!;
+      at = speaker !== c ? speaker : g[(g.indexOf(c) + 1) % g.length]!;
+      if (c.sit > 0 && hash(c.id, Math.floor(this.time / 2.6 + hash(c.id, 85) * 4)) < 0.4) at = null;
     }
-    if (p && (!at || b?.mode === 'chat')) {
+    if (p && (!at || speaker)) {
       const d = Math.hypot(p.pos.x - c.pos.x, p.pos.z - c.pos.z);
       // Most look up at who runs, drives or points a gun past them; about half at anyone close by.
       if (d < STARE_NEAR && this.stared && hash(c.id, 47) < 0.85) at = p;
       else if (!at && d < LOOK_NEAR && p.state === 'normal' && hash(c.id, 43) < 0.55) at = p;
     }
+    if (!at && c.act === 'wait' && a.mode === 'move' && a.phone === 0 && hash(c.id, Math.floor(this.time / 3.4 + hash(c.id, 87) * 5)) < 0.45) {
+      // Is it coming? Up the road, where the near side's traffic comes from.
+      a.look.set(Math.sin(c.heading + 1.15), -0.03, Math.cos(c.heading + 1.15));
+      a.gaze = 0.9;
+      return;
+    }
     if (!at || at === c) return;
     a.look.set(at.pos.x - c.pos.x, at.pos.y + 1.6 * at.appearance.height - c.pos.y - 1.6 * c.appearance.height, at.pos.z - c.pos.z);
     // Nobody looks over his shoulder at a passer-by.
-    if (Math.abs(wrapAngle(Math.atan2(a.look.x, a.look.z) - c.heading)) > 1.4) return;
+    if (Math.abs(wrapAngle(Math.atan2(a.look.x, a.look.z) - c.heading)) > (speaker ? 1.75 : 1.4)) return;
     a.look.normalize();
     a.gaze = 0.85;
   }
@@ -2688,6 +2759,39 @@ export class CrowdView {
     const along = S.d2.subVectors(at, b.p[ARMS[side] + 1]!);
     gripAt(side, S.holdEnd2.set(0, 0, 0), along, dir, HAND.grip, S.gripR);
     b.hold(side, S.inst.makeTranslation(at.x, at.y, at.z), S.gripR, pole);
+  }
+
+  /**
+   * A cigarette in his right hand, brought to his lips every few seconds and breathed out after; whether it is lit yet
+   * (the arm is his own until he has settled against the wall).
+   */
+  private smoking(c: Character, b: Body, s: number): boolean {
+    const { left, up, fwd, pole } = S;
+    const t = (this.time + hash(c.id, 89) * SMOKE_EVERY) % SMOKE_EVERY;
+    const k = smoothstep(0, 0.9, t) * (1 - smoothstep(2.3, 3.3, t));
+    // Between draws the forearm rests across him, the hand out ahead of his ribs.
+    const rest = S.pa.copy(S.shR).addScaledVector(fwd, 0.27 * s).addScaledVector(up, -0.33 * s).addScaledVector(left, 0.03 * s);
+    const turn = b.headTurn(S.q);
+    const lips = b.lips(S.pc);
+    // At his lips the fingers point up past his cheek, the palm to his face.
+    const palm = S.pd.set(-0.02, -0.075, 0.055).multiplyScalar(s).applyQuaternion(turn).add(lips);
+    const along = S.pb.copy(up).multiplyScalar(0.45).addScaledVector(left, 0.75).addScaledVector(fwd, 0.35).normalize();
+    along.lerp(S.d1.set(0.32, 0.95, -0.1).applyQuaternion(turn), k).normalize();
+    const face = S.d3.copy(up).multiplyScalar(-0.3).addScaledVector(left, 0.5).addScaledVector(fwd, -0.8);
+    face.lerp(S.d1.set(0.25, -0.1, -0.95).applyQuaternion(turn), k);
+    face.addScaledVector(along, -face.dot(along)).normalize();
+    pole.copy(up).negate().addScaledVector(left, -0.45);
+    this.palmOn(b, 1, rest.lerp(palm, k), along, face, pole);
+    b.fingers(1, HAND.open);
+    if (!(this.tall > LOOK_PIXELS)) return true;
+    const cig = b.carried(1, CIGARETTE, S.inst);
+    this.put(this.cigarette, cig, 0xffffff);
+    if (t > 2.7 && t < 4.1 && this.smoke && this.dt > 0) {
+      this.puffs += this.dt * 14;
+      const way = S.d1.set(0, -0.12, 1).applyQuaternion(turn);
+      for (; this.puffs > 1; this.puffs--) this.smoke(lips.x + way.x * 0.03, lips.y + way.y * 0.03, lips.z + way.z * 0.03, way.x * 0.75, way.y * 0.75, way.z * 0.75);
+    }
+    return true;
   }
 
   /** A scanned body's hand `side` out to `target` with nothing said of how it is turned: the middle of its palm there. */

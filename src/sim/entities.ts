@@ -24,8 +24,9 @@ export type CharacterRole = 'player' | 'civilian' | 'cop' | 'swat' | 'gang' | 'm
  * What someone is doing about what goes on round him (Character.act), beyond walking, running, cowering and phoning:
  * `duck` down behind the wheel, head under the dashboard, hands over it (sim/panic.ts); `film` a phone held up at it in
  * both hands; `gawk` stopped and staring, a hand to the mouth now and then; `help` on one knee beside someone lying down.
+ * `lean` with his back to a wall, `smoke` a cigarette there, and `wait` by a bus stop (streetLife.ts).
  */
-export const CHARACTER_ACTS = ['none', 'duck', 'film', 'gawk', 'help'] as const;
+export const CHARACTER_ACTS = ['none', 'duck', 'film', 'gawk', 'help', 'lean', 'smoke', 'wait'] as const;
 export type CharacterAct = (typeof CHARACTER_ACTS)[number];
 
 export type CharState = 'normal' | 'knocked' | 'dead' | 'inVehicle' | 'entering' | 'swimming';
