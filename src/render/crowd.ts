@@ -1220,6 +1220,8 @@ export class CrowdView {
   private stared = false;
   /** Players someone stands up to with his fists this frame. */
   private readonly boxed = new Set<Character>();
+  /** Those with both hands out in a shove. */
+  private readonly shoving = new WeakSet<Character>();
   private readonly ranFrom = new WeakMap<Character, number>();
   private readonly chestTurn = new THREE.Quaternion();
   private chestOf: Character | null = null;
@@ -1921,6 +1923,19 @@ export class CrowdView {
     }
     // Not everyone who sits down beside someone talks to him.
     for (const [key, g] of this.groups) if (g.length < 2 || (key < 0 && hash(g[0]!.id + g[1]!.id, 83) < 0.3)) this.groups.delete(key);
+    for (const c of chars) {
+      // A shove hurts nobody, so no damage event tells of it: whoever stands before him takes it in the chest.
+      const shoves = c.meleeCombo === SHOVE && c.punchTimer > 0;
+      if (shoves && !this.shoving.has(c)) {
+        const [x, z] = [Math.sin(c.heading), Math.cos(c.heading)];
+        for (const o of chars) {
+          const d = o === c || !o.alive || o.vehicle ? Infinity : Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z);
+          if (d < 1.9 && (o.pos.x - c.pos.x) * x + (o.pos.z - c.pos.z) * z > 0.75 * d) this.noteHit(o, x, z, 12, 'torso', 'melee');
+        }
+      }
+      if (shoves) this.shoving.add(c);
+      else this.shoving.delete(c);
+    }
     this.boxed.clear();
     for (const c of chars) if (c.brain?.target?.isPlayer && fistsUp(c)) this.boxed.add(c.brain.target);
     for (const c of chars) {

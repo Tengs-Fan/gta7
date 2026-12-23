@@ -171,7 +171,7 @@ export class Body {
   private lookPitch = 0;
 
   /** A blow: how far he is bent by it (x, z of the way it pushes him, rad) and turned, and how fast. */
-  private readonly bent = { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0, head: 1 };
+  private readonly bent = { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0, head: 1, spring: 16 };
   readonly blow = { x: 0, z: 0, force: 0, zone: 'body', kind: '', time: -1 };
   doll: Ragdoll | null = null;
   private rise = 0;
@@ -213,7 +213,9 @@ export class Body {
     this.blow.time = 0;
     const b = this.bent;
     // (The first of it is there in the frame he is hit.)
-    const v = 9 + 8 * force;
+    // A bullet is through him in a moment; from a fist or a shove he takes a third of a second to come up again.
+    b.spring = kind === 'melee' ? 10 : 16;
+    const v = ((9 + 8 * force) * b.spring) / 15;
     const at = 0.04 + 0.06 * force;
     b.x += x * at;
     b.z += z * at;
@@ -728,7 +730,7 @@ export class Body {
   private sway(dt: number): void {
     const b = this.bent;
     if (Math.abs(b.x) + Math.abs(b.z) + Math.abs(b.vx) + Math.abs(b.vz) + Math.abs(b.turn) + Math.abs(b.vt) < 1e-3) return;
-    const w = 16;
+    const w = b.spring;
     for (let t = Math.min(dt, 0.05); t > 0; t -= 1 / 120) {
       const h = Math.min(t, 1 / 120);
       b.vx += (-w * w * b.x - 1.5 * w * b.vx) * h;

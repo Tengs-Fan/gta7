@@ -18,7 +18,7 @@ const kit = () => {
   // (The game asks for its next frame first thing in one: that request is kept back, and the loop stops.)
   window.requestAnimationFrame = () => 0;
   const ctl = R.cameraCtl;
-  const k = { g, game, sim, R, start: { x: sim.player.pos.x, z: sim.player.pos.z }, eye: [0, 1.5, 4], at: [0, 1, 0], fov: 40, track: null, made: [], raf };
+  const k = { g, game, sim, R, start: { x: sim.player.pos.x, z: sim.player.pos.z }, home: { x: sim.player.pos.x, z: sim.player.pos.z }, eye: [0, 1.5, 4], at: [0, 1, 0], fov: 40, track: null, made: [], raf };
   const update = ctl.update.bind(ctl);
   k.playerCamera = false;
   ctl.update = (dt, s, aiming) => {
@@ -85,6 +85,9 @@ export default async function (t) {
   for (const [name, s] of Object.entries(SCENES)) {
     if (only && !only.includes(name)) continue;
     const src = Object.fromEntries(Object.entries(s).map(([key, v]) => [key, typeof v === 'function' ? { fn: v.toString() } : v]));
+    // (What has to load first: a voice clip, which then plays as the scene does.)
+    if (s.before) await t.page.evaluate(`(${s.before})(window.__kit)`);
+    if (s.before) await t.wait(250);
     const data = await t.page.evaluate((src) => {
       const s = Object.fromEntries(Object.entries(src).map(([key, v]) => [key, v && v.fn ? new Function(`return (${v.fn})`)() : v]));
       const k = window.__kit;

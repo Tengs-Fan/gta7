@@ -107,6 +107,17 @@ export const SCENES = {
       if (how === 7 && f % 16 === 12) k.R.crowd.noteHit(k.c, 0.3, -1, 12, 'head', 'melee');
     },
   },
+  // Mama Lou says a line of hers, its clip playing as fast as the pictures are taken (log: how her mouth is, s of the clip).
+  voice: {
+    eye: [0.3, 1.62, 1.15], at: [0, 1.57, 0], fov: 22, frames: 30, cols: 10, size: [230, 270], every: 6, warm: 50, player: true,
+    before: (k) => { k.log = []; k.game.audio.unlock(); k.sim.events.emit('subtitle', { speaker: 'Mama Lou', text: 'Kai Navarro! Six years inside and you still walk like you own the street.', duration: 8 }); },
+    setup: (k) => { const p = k.sim.player; p.pos.x = k.home.x + 0.4; p.pos.z = k.home.z + 2.2; k.lou = k.person(0, 0, { contact: 'lou' }); k.lou.contact = 'lou'; k.lou.talk = { speaks: true, to: p, gives: '' }; k.eye[1] = 1.62 * k.lou.appearance.height; k.at[1] = 1.57 * k.lou.appearance.height; },
+    each: (f, k) => {
+      if (f < 0) return;
+      const t0 = performance.now(); while (performance.now() - t0 < 12);
+      if (f % 6 === 0) { const m = { open: 0, wide: 0 }; const is = k.game.audio.mouthOf(k.lou, null, m); k.log.push(is ? `${m.open.toFixed(2)}/${m.wide.toFixed(1)}` : '-'); }
+    },
+  },
   // Life on the pavement: against a wall, a cigarette close up, a bus stop, a talk on a bench, one reading there, a call.
   walls: about({ kind: 'wall', skip: 6, who: [[0, 'smoke', 0, 1], [1.1, 'lean', 0.25, 0.6], [2.2, 'lean', 0, 0.2], [3.2, 'lean', 0.65, 1]], eye: [3.4, 1.5, 4.6], at: [1.5, 0.95, 0], size: [560, 400], frames: 6, cols: 3 }),
   wallSide: about({ kind: 'wall', district: 'downtown', skip: 4, who: [[0, 'smoke', 0, 1], [1.1, 'lean', 0.25, 0.6]], eye: [-3.2, 1.3, 0.4], at: [0, 0.95, -0.1], frames: 5 }),
@@ -117,6 +128,7 @@ export const SCENES = {
   // Two talking, and people the player runs past.
   chatters: { eye: [2.3, 1.55, 0.2], at: [0, 1.35, 0], fov: 30, frames: 12, cols: 6, size: [420, 340], every: 34, warm: 60, player: true, setup: (k) => { k.sim.player.pos.x += 30; for (const [z, h] of [[-0.45, 0], [0.45, Math.PI]]) k.person(0, z, { heading: h, pretend: { mode: 'chat', group: 7 } }); } },
   glance: { eye: [-3.4, 1.6, 6.4], at: [0.6, 1.2, 0], fov: 34, frames: 10, cols: 5, size: [440, 320], every: 14, warm: 1, player: true, setup: (k) => { for (let i = 0; i < 4; i++) k.person(1.2 + (i % 2) * 0.5, -3 + i * 1.7, { heading: -1.2 }); k.sim.player.pos.x = k.home.x - 1.6; k.sim.player.pos.z = k.home.z - 7; }, input: (f) => ({ moveZ: 1, sprint: true }) },
+  brawlShove: brawl({ lo: 0, hi: 0.25, press: [0], frames: 36, every: 4 }),
   phoneWalk: about({ kind: 'bus', skip: 3, who: [[0, 'walk', 0, 0.07, 1.57]], eye: [2.6, 1.5, 2.4], at: [0.2, 1.0, 0], frames: 5, every: 14, warm: 30 }),
   // Those whose clothes are dyed, a row of them in new colours: no patch of the shirt's on the trousers.
   dyed: { eye: [0, 1.3, 7], at: [0, 0.95, 0], fov: 40, frames: 3, cols: 1, size: [1500, 560], every: 30, warm: 40, setup: (k) => { for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); }, each: (f, k) => { if (f === 0 || f === 31) { const made = k.made.splice(0); for (const c of made) k.sim.removeCharacter(c); for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); } } },
