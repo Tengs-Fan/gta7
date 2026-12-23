@@ -7,6 +7,7 @@ import type { StaticWorld } from '../../world/staticWorld';
 import { CulledStaticMesh, spatialGeometry, StaticVisibility } from '../spatial';
 import { WetGround } from '../wetGround';
 import { groundSurface, type GroundTex } from '../textures';
+import { Overhangs } from '../overhangs';
 import { buildBuildings, buildSigns, buildingTextures, occupancy } from './buildings';
 import { LOD_REACH, type LodBatch, type LodMesh } from './kitLod';
 import type { BuildingUniforms } from './facadeShader';
@@ -44,6 +45,8 @@ export class CityView {
   readonly highDetail: THREE.Material[] = [];
   /** The shrubs of the street planters against the shop and lobby fronts, for PropsView to plant (the boxes are drawn here). */
   readonly planters: PlanterSpot[] = [];
+  /** The awnings and canopies over the pavement, for the chase camera to keep under. */
+  readonly overhangs = new Overhangs();
   /** The wet-ground patch on the paved surfaces (roads, markings, pavements, plazas, car parks, boardwalk, piers). */
   readonly wet = new WetGround();
   /** The ground's PBR materials, detail patches and anisotropy (roads, sidewalks, lawns, sand). */

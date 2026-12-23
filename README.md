@@ -239,7 +239,9 @@ To play with friends on your network, run the optional multiplayer server (see [
   Hit someone or open fire with no police around and a bystander may pull out his phone, and a few seconds later you are wanted unless you knock him down first (killing him is a murder, which is always reported; driving off or scaring him into running does not stop the call); while he calls he is an orange ! on the radar with an arrow over his head.
   Ram another car hard and its driver may jump out to fight you or run for it.
 - **Driving.** Sixteen vehicles: the Pipsqueak compact, Velora sedan, Azura Cab, Nightjar GT sports car, Thunderhoof muscle car, Dustrunner pickup, Breadbox van, Citybus, Patrol Cruiser, Riot Van, an ambulance and a fire truck, the Viper 600 sport bike and the Zippa 50 scooter, and the Marlin speedboat and Puffin dinghy, and you can steal any road vehicle, even with someone inside.
-  The chase camera rides close and low behind the car on a longer lens than you have on foot; the lens opens with speed while the camera closes in, so the car keeps its size as the street streaks past, and it falls behind as you pull away, closes up as you brake and leans into a turn.
+  The chase camera rides close and low behind the car on a longer lens than you have on foot, and swings after it: the car turns first, so its flank shows in a corner and more of it in a slide, and the view leans and looks a little into the turn.
+  With speed it drops, draws back and its lens opens; it falls behind as you pull away, closes up as you brake, knocks over kerbs and in crashes, and passes under shop awnings instead of through them.
+  Look round with the mouse or stick and the view is yours for two seconds after you let go, or for as long as you stand still, before it swings back behind.
   Above 90 km/h the edges of the frame streak (not on Low, nor with Camera shake off).
   Arcade handling with handbrake drifts, skid marks and tire smoke, and the body rocks on its springs over curbs and bumps and rolls with the slope on Hillcrest Green's hill; cars dent, lose their lamps and glass, spark along walls, catch fire when they land on their roof and blow up, and you can see who is inside through the glass.
   A bike you run into is knocked about and may lose its rider, but a bump at town speeds no longer sets it alight (a scooter at the tail of a queue used to burn from a 29 km/h bump and blow up under your bonnet); it takes a blow of well over 60 km/h to finish one off.
@@ -440,7 +442,8 @@ The map's legend toggles are remembered with the settings.
 | Resolution scale | 50–100% | 100% |
 | FPS cap | 30, 60, Unlimited | Unlimited |
 | Subtitle size | Small, Normal, Large | Normal |
-| Camera shake (off: also no lean in turns and no speed blur) | On / Off | On |
+| Camera shake (off: also no speed rumble, no kerb knocks, no lean in turns and no speed blur) | On / Off | On |
+| Reduced motion (the driving camera stays close behind: no swing in turns, no surge, no widening lens; in-person scenes hold still) | On / Off | the system's setting |
 | Key bindings | rebind any keyboard action (a key another action uses is refused, naming it; arrows, Esc, Enter, Backspace, right Shift, number keys and +/- keep their jobs); RESET TO DEFAULTS | |
 | DELETE SAVE | deletes one slot, asks first | |
 

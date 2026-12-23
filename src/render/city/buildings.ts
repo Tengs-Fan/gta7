@@ -760,6 +760,8 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         const plan = view.storefronts.get(frontKey(b.id, wl.side, i));
         cell = plan?.shop ?? 0;
         cls = FRONT_SHOP;
+        // (The chase camera keeps under it: 2.1 m down from the band's top reaches the lowest valance of either kit.)
+        if (plan && plan.awning !== 'none') view.overhangs.addOnWall(ax, az, ux, uz, 0.2, seg - 0.2, awningDepth(wl.gap), y1 - 2.1);
         if (shops && plan) {
           const kitDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, plan, door && split.mirror);
           frontLight(lights, 'shop', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, packHours(shopHours(plan.shop, plan.seed)), kitDoor);
@@ -775,7 +777,11 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         cls = FRONT_LOBBY;
         if (!door && i % 2 === 0) planter(decor, view.planters, ax + ux * seg * 0.5, az + uz * seg * 0.5, ux, uz, y0, Math.min(2.2, seg * 0.36), rnd(7));
         if (door && special === 'bank') steps(decor, ax, az, bx, bz, ux, uz, y0);
-        else if (door) canopy(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, special);
+        else if (door) {
+          canopy(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, special);
+          const w = Math.min(seg * 0.8, 4.6);
+          view.overhangs.addOnWall(ax, az, ux, uz, (seg - w) / 2, (seg + w) / 2, Math.min(2.4, Math.max(1.4, wl.gap + 0.8)), y0 + Math.min(4.3, (y1 - y0) * 0.62));
+        }
         if (shops) {
           const frame = { ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h };
           const kitDoor = special === 'bank' ? shops.bank(frame, door ? doorAlong : null) : shops.lobby(frame, door ? doorAlong : null, 0, b.id);

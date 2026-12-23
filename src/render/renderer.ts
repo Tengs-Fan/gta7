@@ -373,6 +373,7 @@ export class GameRenderer {
     this.pool.bindGround(world);
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.city = new CityView(world, chunk, this.software);
+    this.cameraCtl.overhangs = this.city.overhangs;
     this.props = new PropsView(world, chunk, this.city.planters);
     this.streetLighting = new StreetLighting(world);
     this.lampShadows = new LampShadows(this.streetLighting.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight));
@@ -1411,8 +1412,8 @@ export class GameRenderer {
     } else this.localReflections?.release();
     if (this.finish) {
       this.finish.setGrade(gradeAt(hours, weather, this.gradeNow));
-      // The rush of speed in the player's car (not on Low, whose finish pass stays one tap, nor with camera shake off).
-      const rush = car && this.quality !== 'low' && this.cameraCtl.mode === 'play' && this.cameraCtl.shakeEnabled ? rushAt(car.speed) : 0;
+      // The rush of speed in the player's car (not on Low, whose finish pass stays one tap, nor with camera shake off or Reduced motion on).
+      const rush = car && this.quality !== 'low' && this.cameraCtl.mode === 'play' && this.cameraCtl.shakeEnabled && !this.cameraCtl.reducedMotion ? rushAt(car.speed) : 0;
       this.finish.rush = dt > 0 ? damp(this.finish.rush, rush, 4, dt) : this.finish.rush;
     }
     this.contactShadows?.track(dt);

@@ -882,7 +882,7 @@ describe('menus', () => {
 
   function makeMenus(over: Partial<MenuHost> = {}) {
     let saved = true;
-    let settings: Settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, mapLayers: {} };
+    let settings: Settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, reducedMotion: false, mapLayers: {} };
     let waypoint: { x: number; z: number } | null = null;
     const host: MenuHost = {
       hasSave: () => saved,
@@ -1221,7 +1221,7 @@ function stubHost(over: Partial<MenuHost> = {}): MenuHost {
     resume: vi.fn(),
     quitToTitle: vi.fn(),
     abandonMission: vi.fn(),
-    settings: () => ({ quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, mapLayers: {} }),
+    settings: () => ({ quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, reducedMotion: false, mapLayers: {} }),
     applySettings: () => undefined,
     deleteSave: () => undefined,
     sim: () => null,
@@ -2382,7 +2382,7 @@ describe('r2 quality: tiers in the game and the settings row', () => {
 
   it('the settings row offers AUTO (tier) and says when the anti-aliasing change waits for a reload', () => {
     let applied: Settings | null = null;
-    let current: Settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, mapLayers: {} };
+    let current: Settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, reducedMotion: false, mapLayers: {} };
     const host = stubHost({
       settings: () => current,
       applySettings: (s) => {

@@ -326,6 +326,7 @@ export class Game {
     this.renderer.cameraCtl.sensitivity = s.sensitivity;
     this.renderer.cameraCtl.invertY = s.invertY;
     this.renderer.cameraCtl.shakeEnabled = s.cameraShake;
+    this.renderer.cameraCtl.reducedMotion = s.reducedMotion;
     this.renderer.resolutionScale = s.resolutionScale;
     this.input.keymap.set(s.bindings);
     for (const size of SUBTITLE_SIZES) this.hud.root.classList.toggle(`sub-${size}`, s.subtitleSize === size);

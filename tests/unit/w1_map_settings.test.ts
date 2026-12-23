@@ -162,7 +162,7 @@ describe('new settings', () => {
     const old = { quality: 'low', master: 0.3, music: 0.2, sfx: 0.4, sensitivity: 2, invertY: true, fov: 80, hints: false, hintsSeen: ['drive'], weather: 'clear', lightningFlashes: false };
     items.set('gta7.settings.v1', JSON.stringify(old));
     const s = loadSettings();
-    expect(s).toEqual({ ...old, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, mapLayers: {} });
+    expect(s).toEqual({ ...old, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, reducedMotion: false, mapLayers: {} });
   });
 
   it('each bad new value falls back to its default without touching the others', () => {
@@ -172,7 +172,7 @@ describe('new settings', () => {
     const s = loadSettings();
     const out = { master: s.master, resolutionScale: s.resolutionScale, fpsCap: s.fpsCap, subtitleSize: s.subtitleSize, cameraShake: s.cameraShake, bindings: s.bindings === DEFAULT_BINDINGS || JSON.stringify(s.bindings) === JSON.stringify(DEFAULT_BINDINGS), mapLayers: s.mapLayers };
     console.log(JSON.stringify(out));
-    expect(out).toEqual({ master: 0.3, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, bindings: true, mapLayers: { missions: false } });
+    expect(out).toEqual({ master: 0.3, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, reducedMotion: false, bindings: true, mapLayers: { missions: false } });
     // A good set survives a save and a load.
     saveSettings({ ...s, resolutionScale: 0.75, fpsCap: 30, subtitleSize: 'large', cameraShake: false, bindings: { ...DEFAULT_BINDINGS, phone: 'KeyB' } });
     expect(loadSettings()).toMatchObject({ resolutionScale: 0.75, fpsCap: 30, subtitleSize: 'large', cameraShake: false, bindings: { phone: 'KeyB' } });

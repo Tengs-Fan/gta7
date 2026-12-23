@@ -300,17 +300,19 @@ describe('the speed camera (P34)', () => {
     }
   });
 
-  it('drops and closes in at speed, so the car keeps most of its size as the lens widens', () => {
+  it('drops and draws back a little at speed, and the car keeps most of its size as the lens widens', () => {
     for (const kind of ['compact', 'sedan', 'sports', 'van'] as const) {
       const rest = cruise(kind, 0, 2.5);
       const fast = cruise(kind, 50, 2.5);
       expect(pose(rest).height - pose(fast).height, kind).toBeGreaterThanOrEqual(0.3);
-      // Round 8: the boom closes in (it backed away 18%, and its follow point trailed the car by 2.8 m more).
-      expect(pose(rest).boom - pose(fast).boom, kind).toBeGreaterThanOrEqual(0.5);
+      // The realistic rebuild: the car runs away from the camera with speed (round 8 had the boom close in).
+      const back = pose(fast).boom - pose(rest).boom;
+      expect(back, kind).toBeGreaterThanOrEqual(0.25);
+      expect(back, kind).toBeLessThanOrEqual(0.8);
       // The car's width on screen is its width over the boom times the tangent of half the lens: at 180 km/h no
-      // less than 0.8 of what it is at rest (it was 0.6).
+      // less than 0.68 of what it is at rest (before round 8, with an 18% longer boom and a lagging follow point, 0.6).
       const size = (r: { v: Vehicle; cam: CameraController }) => 1 / (pose(r).boom * Math.tan(THREE.MathUtils.degToRad(r.cam.camera.fov / 2)));
-      expect(size(fast) / size(rest), kind).toBeGreaterThanOrEqual(0.8);
+      expect(size(fast) / size(rest), kind).toBeGreaterThanOrEqual(0.68);
       // And the follow point keeps up with the car at a steady speed.
       const t = camPriv(fast.cam).target;
       expect(Math.hypot(t.x - fast.v.pos.x, t.z - fast.v.pos.z), kind).toBeLessThan(0.3);
