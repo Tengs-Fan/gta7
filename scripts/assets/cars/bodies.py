@@ -217,6 +217,7 @@ class Sports(Sedan):
     k_top, k_end, k_nose, k_belt = 0.09, 0.10, 0.05, 0.03
     k_roof = 0.12
     screen_bow = 0.20
+    screen_from = 0.06
     flare = 0.02
     bars = 'black'
 
@@ -229,7 +230,7 @@ class Sports(Sedan):
         s.tail = Curve([(0.05, -1.95), (0.15, -2.02), (0.28, -2.14), (0.42, -2.20), (0.56, -2.215), (0.7, -2.205), (0.8, -2.215), (0.87, -2.245), (0.92, -2.25), (1.0, -2.24)], 0.015)
         s.cf = Curve([(0, 0), (0.2, 0.012), (0.4, 0.05), (0.6, 0.12), (0.78, 0.22), (0.9, 0.33), (1.0, 0.50)], 0.03)
         s.cr = Curve([(0, 0), (0.2, 0.004), (0.4, 0.018), (0.6, 0.05), (0.78, 0.115), (0.9, 0.22), (1.0, 0.42)], 0.03)
-        s.roof = Curve([(-2.1, 0.76), (-1.7, 0.87), (-1.3, 0.975), (-0.9, 1.075), (-0.5, 1.15), (-0.15, 1.179), (0.1, 1.165), (0.32, 1.105), (0.6, 0.985), (0.9, 0.835), (1.2, 0.68), (1.5, 0.50)], 0.06)
+        s.roof = Curve([(-2.1, 0.76), (-1.7, 0.87), (-1.3, 0.98), (-0.9, 1.09), (-0.5, 1.172), (-0.15, 1.20), (0.1, 1.185), (0.32, 1.12), (0.6, 0.99), (0.9, 0.835), (1.2, 0.68), (1.5, 0.50)], 0.06)
         s.rcrown = 0.035
         s.side = Curve([(0.6, 0.83), (0.75, 0.785), (0.88, 0.73), (1.0, 0.655), (1.08, 0.595), (1.18, 0.50), (1.3, 0.36)], 0.03)
         s.cplan = Curve([(-2.0, -0.38), (-1.6, -0.24), (-1.2, -0.13), (-0.7, -0.05), (-0.2, 0.0), (0.2, -0.005), (0.6, -0.05), (1.0, -0.15), (1.3, -0.26)], 0.12)
@@ -240,11 +241,11 @@ class Sports(Sedan):
         # Wings standing over the front wheels, and haunches over the rear ones.
         return 0.10 * bump(ax, 0.84, 0.18) * bump(z, 1.38, 0.50) + 0.075 * bump(ax, 0.80, 0.18) * bump(z, -1.25, 0.55) - 0.012 * bump(ax, 0.3, 0.25) * step01(z, 0.9, 1.3)
 
-    dlo = [(0.62, 0.845, 0.03), (0.33, 0.985, 0.3), (0.10, 1.075, 0.14), (-0.2, 1.108, 0.5), (-0.55, 1.08, 0.3), (-0.95, 0.965, 0.1), (-1.02, 0.925, 0.03), (-0.6, 0.875, 0.3), (0.0, 0.84, 0.8)]
+    dlo = [(0.64, 0.825, 0.03), (0.34, 0.99, 0.3), (0.10, 1.093, 0.14), (-0.2, 1.128, 0.5), (-0.55, 1.10, 0.3), (-0.95, 0.975, 0.1), (-1.02, 0.925, 0.03), (-0.6, 0.86, 0.3), (0.0, 0.82, 0.8)]
     bpillar = [(-0.50, 0.7), (-0.545, 0.7), (-0.60, 1.2), (-0.555, 1.2)]
     quarter = None
-    screen = [(0.0, 1.118, 0), (0.43, 1.095, 0.05), (0.56, 0.95, 0.4), (0.665, 0.805, 0.05), (0.0, 0.79, 0)]
-    back = [(0.0, 1.105, 0), (0.36, 1.085, 0.05), (0.42, 1.0, 0.2), (0.43, 0.955, 0.04), (0.0, 0.945, 0)]
+    screen = [(0.0, 1.138, 0), (0.43, 1.115, 0.05), (0.56, 0.95, 0.4), (0.665, 0.805, 0.05), (0.0, 0.79, 0)]
+    back = [(0.0, 1.125, 0), (0.36, 1.105, 0.05), (0.42, 1.0, 0.2), (0.43, 0.955, 0.04), (0.0, 0.945, 0)]
     head = [(0.52, 0.475, 0.012), (0.56, 0.525, 0.02), (0.76, 0.585, 0.2), (0.93, 0.645, 0.03), (0.965, 0.635, 0.015), (0.92, 0.565, 0.1), (0.82, 0.50, 0.08), (0.68, 0.465, 0.05)]
     tail_lamp = [(0.34, 0.705, 0.012), (0.35, 0.765, 0.015), (0.70, 0.785, 0.2), (0.98, 0.80, 0.04), (1.08, 0.785, 0.015), (0.98, 0.735, 0.06), (0.74, 0.70, 0.1)]
     grille = None
@@ -271,7 +272,7 @@ class Sports(Sedan):
     plate_f, plate_r = 0.405, 0.56
     mirror = (0.50, 0.90)
     exhausts = [0.16]
-    belt = 0.84
+    belt = 0.82
     rows, dash, shelf = (-0.07, None), (0.90, 0.36), (-1.0, -0.62)
 
     def extra(s, _):
@@ -302,6 +303,7 @@ class Muscle(Sedan):
     spec, WIDTH = 'muscle', 2.0
     L, HW, H, R = 4.9, 0.972, 1.35, 0.345
     zmid = -0.35
+    screen_from = 0.14
     BOTTOM = 0.17
     REST = 0.08
     k_nose, k_top = 0.045, 0.075
@@ -453,6 +455,7 @@ class Van(Sedan):
     L, HW, H, R = 5.1, 1.02, 2.4, 0.355
     cabin = False
     zmid = 0.6
+    screen_from = 0.05
     BOTTOM = 0.24
     ARCH = 0.055
     k_nose, k_tail, k_top, k_end = 0.06, 0.06, 0.13, 0.10
@@ -571,7 +574,7 @@ def build(c, h=None):
         zs = np.linspace(c.zmid + end * 0.3, end * half, 800)
         zf = zs[np.nonzero(c.roof(zs) < foot - 0.012)[0][0]] if (c.roof(zs) < foot - 0.012).any() else end * (half + 0.05)
         bow = c.screen_bow if end > 0 else c.back_bow
-        where = lambda P: (end * (P[:, 2] - c.zmid) > 0.25) & (P[:, 1] > foot - 0.05) & (end * (P[:, 2] - zf) < -bow * (P[:, 0] / 0.7) ** 2 * (1 if end > 0 else -1) + 0.03)
+        where = lambda P: (end * (P[:, 2] - c.zmid) > (c.screen_from if end > 0 else 0.25)) & (P[:, 1] > foot - 0.05) & (end * (P[:, 2] - zf) < -bow * (P[:, 0] / 0.7) ** 2 * (1 if end > 0 else -1) + 0.03)
         # The glass's foot, as a line across the car: a wing that rises above it beside the bonnet is no window.
         toe = lambda P, m: (end * (P[:, 2] - zf + bow * (P[:, 0] / 0.7) ** 2) - m) * 0.7
         # The top and foot are straight lines in the outline: crowned here, so they cross the car's middle level, not in a point.
@@ -803,6 +806,24 @@ def plate(c, end, y, w=0.36, h=0.13):
     return p
 
 
+def cut_y(P, N, y, below):
+    """The part of triangles P (with normals N) below or above height y, cut along it."""
+    out = []
+    for T, M in zip(P, N):
+        d = (y - T[:, 1]) * (1 if below else -1)
+        poly = []
+        for i in range(3):
+            j = (i + 1) % 3
+            if d[i] >= 0:
+                poly.append((T[i], M[i]))
+            if (d[i] > 0) != (d[j] > 0) and d[i] != d[j]:
+                t = d[i] / (d[i] - d[j])
+                n = M[i] + (M[j] - M[i]) * t
+                poly.append((T[i] + (T[j] - T[i]) * t, n / np.linalg.norm(n)))
+        out += [(poly[0], poly[i], poly[i + 1]) for i in range(1, len(poly) - 1)]
+    return np.array([[v[0] for v in t] for t in out]), np.array([[v[1] for v in t] for t in out])
+
+
 def mirror(c):
     z, y = c.mirror
     foot = c.side_pt(z, y - 0.02)
@@ -829,9 +850,7 @@ def mirror(c):
         A = Patch('')
         A.grid(G * [1, c.mirror_tall, 1] * k + cen, closed_v=True)
         P, N, _ = A.arrays()
-        cy = P[:, :, 1].mean(1) - cen[1]
-        m = (cy < -0.03 * k) if lo else (cy >= -0.03 * k)
-        P, N = P[m], N[m]
+        P, N = cut_y(P, N, cen[1] - 0.03 * k, lo)
         # Outward.
         o = ((P.mean(1) - cen) * N.mean(1)).sum(1)
         if (o < 0).mean() > 0.5:

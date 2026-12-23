@@ -24,6 +24,7 @@ class Shape:
     crown_p = 2.2
     cabin = True
     creases = ()
+    screen_from = 0.25  # how far ahead of zmid the windscreen is looked for: behind its top edge everywhere, or triangles tear there
     screen_bow = 0.13  # how far the windscreen's edges sit behind its middle
     back_bow = 0.09
 
