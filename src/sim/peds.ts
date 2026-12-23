@@ -6,7 +6,7 @@ import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { hashInts } from '../world/layout';
 import type { WalkEdge } from '../world/sidewalks';
 import { makeBrain, type PedBrain } from './brains';
-import { MOST, pull, wantedRound, type Wanted } from './pavements';
+import { edgeKey, lack, MOST, pull, wantedRound, type Wanted } from './pavements';
 import { MAX_STEP } from './characterPhysics';
 import type { Character, Vehicle } from './entities';
 import { gangAt, setGang } from './gangs';
@@ -146,9 +146,16 @@ const CLOCK_NEAR = 30;
  * LET_GO at a time; new ones come from out of sight no nearer than COME_NEAR m, and are left be for BOUND s on their way.
  */
 const LET_GO_FAR = 26;
-const LET_GO = 3;
+const LET_GO = 5;
 const COME_NEAR = 18;
 const BOUND = 45;
+/** Whoever is this near (m) to where people are missing goes there. */
+const REDIRECT = 70;
+/** On foot the plan's middle lies this far (m) ahead of him, the way he looks. */
+const AFOOT_LEAD = 25;
+/** How much a street short of people draws those who come to its corner (against its people a metre, pull). */
+const LACK_PULL = 5;
+const SHORT = 0.07;
 /** This share of those who come are out with somebody, and this share of these with two; they walk so far apart (m). */
 const IN_COMPANY = 0.3;
 const IN_THREES = 0.25;
@@ -169,6 +176,8 @@ export class PedSystem {
   density = 1;
   /** Those on their way to where they are wanted, where that is, and until when they are left be. */
   private readonly bound = new Map<Character, { until: number; x: number; z: number }>();
+  /** The walk edges in his view that are short of people, and of how many a metre (edgeKey). */
+  private readonly short = new Map<number, number>();
   /** Turns through a group's players for its spawns (multiplayer). */
   private turn = 0;
   /** The benches, the people standing together and the shop windows. */
@@ -233,7 +242,7 @@ export class PedSystem {
       const fill = (among: Wanted[]) => {
         this.tally(among);
         for (let tries = target * 3; count < target && tries > 0; tries--) {
-          const w = this.pickWanted(among, (o) => (o.d < ARRIVE_NEAR ? 0 : Math.max(0, o.want - o.have)));
+          const w = this.pickWanted(among, (o) => Math.max(0, o.want - o.have));
           if (!w) return;
           count += this.comeTo(w, sim.rng.chance(0.5), ARRIVE_NEAR, true);
         }
@@ -334,7 +343,11 @@ export class PedSystem {
     const sim = this.sim;
     const p = me.pos();
     const dir = { x: 0, z: 0 };
-    const lead = this.lead(me, dir);
+    let lead = this.lead(me, dir);
+    if (!me.character.vehicle) {
+      const l = Math.hypot(me.camDir.x, me.camDir.z) || 1;
+      [dir.x, dir.z, lead] = [me.camDir.x / l, me.camDir.z / l, AFOOT_LEAD];
+    }
     return wantedRound(sim.world, p.x + dir.x * lead, p.z + dir.z * lead, sim.clock.hours, sim.weather.state.rain, this.density, (x, z) => sim.isVisible(x, sim.world.groundHeight(x, z) + 1, z));
   }
 
@@ -364,39 +377,66 @@ export class PedSystem {
     const sim = this.sim;
     const plan = this.plan(me);
     const on = this.tally(plan);
-    // (While there are too few before him, more are on their way than belong here.)
-    const lacking = plan.reduce((n, w) => n + (w.seen ? Math.max(0, w.want - w.have) : 0), 0);
-    const target = Math.min(MOST, Math.round(plan.reduce((n, w) => n + w.want, 0) + lacking * 2));
     const p = me.pos();
-    for (const [c, k] of this.bound) if (c.removed || sim.time > k.until || Math.hypot(c.pos.x - k.x, c.pos.z - k.z) < 12) this.bound.delete(c);
-    let gone = 0;
-    for (const [c, w] of on) {
-      if (gone >= LET_GO) break;
-      if (w.have <= w.want + 0.7 || !justOut(c) || c.brain!.mode !== 'wander' || this.bound.has(c)) continue;
-      if (Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < LET_GO_FAR || sim.isVisible(c.pos.x, c.pos.y, c.pos.z)) continue;
+    // Those on their way: there by now, or making for a place he no longer sees, they are free again.
+    for (const [c, k] of this.bound) {
+      const goal = plan.find((w) => w.cell.x === k.x && w.cell.z === k.z);
+      if (c.removed || sim.time > k.until || !goal?.seen || Math.hypot(c.pos.x - k.x, c.pos.z - k.z) < 12) this.bound.delete(c);
+      else goal.due++;
+    }
+    const hidden = [...on].filter(([c]) => justOut(c) && c.brain!.mode === 'wander' && !this.bound.has(c) && !sim.isVisible(c.pos.x, c.pos.y, c.pos.z));
+    // Whoever is out of his sight already and near enough turns to where people are missing.
+    const short = plan.filter((w) => w.seen);
+    const draws = (x: number, z: number, w: Wanted) => lack(w) / (12 + Math.hypot(w.cell.x - x, w.cell.z - z)) ** 1.5;
+    const best = (x: number, z: number) => short.reduce<Wanted | null>((m, w) => (lack(w) > 0.2 && (!m || draws(x, z, w) > draws(x, z, m)) ? w : m), null);
+    const nodes = sim.world.walk.nodes;
+    for (const [c] of hidden) {
+      const b = c.brain!;
+      if (b.mate !== 0 || !nodes[b.fromNode] || !nodes[b.toNode]) continue;
+      const goal = best(c.pos.x, c.pos.z);
+      if (!goal) break;
+      if (Math.hypot(goal.cell.x - c.pos.x, goal.cell.z - c.pos.z) > REDIRECT) continue;
+      this.bound.set(c, { until: sim.time + BOUND, x: goal.cell.x, z: goal.cell.z });
+      goal.due++;
+      const left = (n: number) => Math.hypot(nodes[n]!.x - goal.cell.x, nodes[n]!.z - goal.cell.z) + Math.hypot(nodes[n]!.x - c.pos.x, nodes[n]!.z - c.pos.z);
+      if (left(b.fromNode) < left(b.toNode)) [b.fromNode, b.toNode] = [b.toNode, b.fromNode];
+    }
+    // Of the rest out of his sight, those over the number there go, the ones furthest from where he is making for first.
+    const spare = hidden.filter(([c]) => !this.bound.has(c) && !c.removed && Math.hypot(c.pos.x - p.x, c.pos.z - p.z) > LET_GO_FAR);
+    let over = hidden.reduce((n, [c]) => n + (this.bound.has(c) ? 0 : 1), 0) - plan.reduce((n, w) => n + (w.seen ? 0 : w.want), 0);
+    spare.sort((a, b) => b[1].d - a[1].d);
+    for (const [c, w] of spare.slice(0, this.arriving ? spare.length : LET_GO)) {
+      if (over < 1) break;
       sim.removeCharacter(c);
       w.have--;
       count--;
-      gone++;
+      over--;
     }
+    this.short.clear();
+    for (const w of short) {
+      const key = edgeKey(w.cell.a, w.cell.b);
+      if (lack(w) > 0) this.short.set(key, (this.short.get(key) ?? 0) + lack(w) / w.cell.length);
+    }
+    const target = Math.min(MOST, Math.round(plan.reduce((n, w) => n + w.want, 0) + 2 * short.reduce((n, w) => n + lack(w), 0)));
     if (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'work')) count++;
+    // Out of the shops on a stretch that is short, by how much it is.
+    if (count < MOST) {
+      const w = this.pickWanted(short, (o) => (lack(o) > 0.2 ? lack(o) : 0));
+      if (w && this.life.comeOut(w.cell.a, w.cell.b, w.cell.x, w.cell.z, 16)) {
+        w.have++;
+        count++;
+      }
+    }
     if (count >= target) return;
-    // The stretches in his view that are short of people, and how well each one out of it lies to walk there from.
-    const short = plan.filter((w) => w.seen && w.want - w.have > 0.2);
+    // How well each stretch out of his view lies to walk from it to where people are missing.
     const score = new Map<Wanted, number>();
     const to = new Map<Wanted, Wanted>();
     for (const w of plan) {
-      if (w.seen || w.d < COME_NEAR) continue;
+      if (w.seen) continue;
       let sum = Math.max(0, w.want - w.have) * 0.02;
-      let best = 0;
-      for (const s of short) {
-        const draws = (s.want - s.have) / (12 + Math.hypot(s.cell.x - w.cell.x, s.cell.z - w.cell.z)) ** 1.5;
-        sum += draws;
-        if (draws > best) {
-          best = draws;
-          to.set(w, s);
-        }
-      }
+      for (const s of short) sum += draws(w.cell.x, w.cell.z, s);
+      const goal = best(w.cell.x, w.cell.z);
+      if (goal) to.set(w, goal);
       // (Not all out of the one side street.)
       score.set(w, sum / (1 + w.have));
     }
@@ -404,11 +444,17 @@ export class PedSystem {
       const w = this.pickWanted(plan, (o) => score.get(o) ?? 0);
       if (!w) return;
       const goal = to.get(w);
-      const nodes = sim.world.walk.nodes;
       const [a, b] = [nodes[w.cell.a]!, nodes[w.cell.b]!];
       const forth = goal ? Math.hypot(b.x - goal.cell.x, b.z - goal.cell.z) < Math.hypot(a.x - goal.cell.x, a.z - goal.cell.z) : sim.rng.chance(0.5);
-      count += this.comeTo(w, forth, COME_NEAR, false, goal);
+      const came = this.comeTo(w, forth, COME_NEAR, false, goal);
+      count += came;
+      if (goal) goal.due += came;
     }
+  }
+
+  /** Whether the pavement a-b, in his view, is well short of people (SHORT a metre). */
+  isShort(a: number, b: number): boolean {
+    return (this.short.get(edgeKey(a, b)) ?? 0) > SHORT;
   }
 
   private pickWanted(plan: readonly Wanted[], weight: (w: Wanted) => number): Wanted | null {
@@ -1032,7 +1078,7 @@ export class PedSystem {
     }
     const hour = sim.clock.hours;
     const rain = sim.weather.state.rain;
-    const weight = pool.map((e) => 0.012 + (e.crosswalk ? 0.03 : pull(sim.world, node, e.to, hour, rain)));
+    const weight = pool.map((e) => 0.012 + (e.crosswalk ? 0.03 : pull(sim.world, node, e.to, hour, rain)) + LACK_PULL * (this.short.get(edgeKey(node, e.to)) ?? 0));
     let u = sim.rng.next() * weight.reduce((x, y) => x + y, 0);
     for (let i = 0; i < pool.length; i++) if ((u -= weight[i]!) < 0) return pool[i]!;
     return pool[pool.length - 1]!;

@@ -29,6 +29,18 @@ export interface Wanted {
   seen: boolean;
   want: number;
   have: number;
+  /** On their way to it. */
+  due: number;
+}
+
+/** How many people `w` is short of, most of those on their way taken as there. */
+export function lack(w: Wanted): number {
+  return Math.max(0, w.want - w.have - 0.6 * w.due);
+}
+
+/** The walk edge between nodes `a` and `b`, either way round. */
+export function edgeKey(a: number, b: number): number {
+  return a < b ? a * 65536 + b : b * 65536 + a;
 }
 
 const CELL = 14;
@@ -102,10 +114,10 @@ export function pavementCells(world: StaticWorld): Cell[] {
       let kind: PavementKind = 'homes';
       let full = 0.03;
       if (!district) [kind, full] = world.districtAt(x, z) === 'beach' ? ['beach', 0.34] : ['coast', 0.035];
-      else if (district === 'docks') [kind, full] = ['works', 0.065];
+      else if (district === 'docks') [kind, full] = ['works', 0.03];
       else if (district === 'park') [kind, full] = ['park', 0.07];
-      else if (district === 'hillcrest') [kind, full] = built === 'shops' ? ['shops', 0.045] : ['homes', 0.03];
-      else if (built === 'shops') [kind, full] = ['shops', district === 'midtown' ? 0.18 : district === 'beachfront' ? 0.15 : district === 'southgate' ? 0.15 : 0.1];
+      else if (district === 'hillcrest') [kind, full] = built === 'shops' ? ['shops', 0.045] : ['homes', 0.024];
+      else if (built === 'shops') [kind, full] = ['shops', district === 'midtown' ? 0.135 : district === 'beachfront' ? 0.13 : district === 'southgate' ? 0.12 : 0.09];
       else if (district === 'downtown') [kind, full] = ['offices', built === 'lobby' ? 0.14 : 0.11];
       else if (district === 'beachfront') [kind, full] = ['beach', 0.08];
       else if (district === 'midtown') [kind, full] = ['shops', 0.08];
@@ -132,7 +144,7 @@ export function wantedRound(world: StaticWorld, x: number, z: number, hour: numb
     const part = view ? (d < NEAR_VIEW ? 1 : FAR_SHARE) : d < NEAR_VIEW ? HIDDEN_NEAR : HIDDEN_FAR;
     const want = cell.full * cell.length * share(cell.kind, hour, rain) * part * scale;
     sum += want;
-    out.push({ cell, d, seen: view, want, have: 0 });
+    out.push({ cell, d, seen: view, want, have: 0, due: 0 });
   }
   const k = sum > MOST ? MOST / sum : sum < LEAST && sum > 0 ? LEAST / sum : 1;
   if (k !== 1) for (const w of out) w.want *= k;
@@ -145,11 +157,11 @@ export function pull(world: StaticWorld, a: number, b: number, hour: number, rai
   if (!byEdge) {
     edges.set(world, (byEdge = new Map()));
     for (const c of pavementCells(world)) {
-      const key = c.a < c.b ? c.a * 65536 + c.b : c.b * 65536 + c.a;
+      const key = edgeKey(c.a, c.b);
       if (!byEdge.has(key)) byEdge.set(key, c);
     }
   }
-  const c = byEdge.get(a < b ? a * 65536 + b : b * 65536 + a);
+  const c = byEdge.get(edgeKey(a, b));
   return c ? c.full * share(c.kind, hour, rain) : 0;
 }
 const edges = new WeakMap<StaticWorld, Map<number, Cell>>();

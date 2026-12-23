@@ -73,17 +73,47 @@ describe('the pavements', () => {
         if (known.has(c)) continue;
         came++;
         expect(sim.isVisible(c.pos.x, c.pos.y + 1, c.pos.z), `${c.id} at ${sim.time.toFixed(1)}`).toBe(false);
-        expect(Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z)).toBeGreaterThan(16);
+        expect(Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z)).toBeGreaterThan(c.doorway ? 11 : 16);
       }
       for (const c of known) {
         if (now.has(c) || !c.removed || !c.alive) continue;
         went++;
+        // (In at a door is an honest way to go, before his eyes and near him too.)
+        if (c.doorway) continue;
+        expect(Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z), `${c.id} went at ${sim.time.toFixed(1)}`).toBeGreaterThan(25);
         expect(sim.isVisible(c.pos.x, c.pos.y, c.pos.z), `${c.id} went at ${sim.time.toFixed(1)}`).toBe(false);
       }
       known = now;
     }
     expect(came).toBeGreaterThan(5);
     expect(went).toBeGreaterThan(3);
+  });
+
+  it('people come out of the shops and go in, through no other wall, and a fright ends it on the pavement', () => {
+    const { sim, look } = street(SHOPS);
+    const [out, gone] = [new Set<Character>(), new Set<Character>()];
+    let inWall = 0;
+    for (let t = 0; t < 90; t += DT) {
+      const doing = folk(sim).filter((c) => c.doorway);
+      sim.update(DT, look());
+      for (const c of doing) (c.removed ? gone : out).add(c);
+      for (const c of folk(sim)) if (!c.doorway && c.seatProp < 0 && c.state === 'normal' && !sim.world.isFree(c.pos.x, c.pos.z, 0.05, true, true)) inWall++;
+    }
+    console.log(`[pavements] seen in doorways ${out.size}, in at the doors ${gone.size}`);
+    expect(out.size - gone.size).toBeGreaterThan(8);
+    expect(gone.size).toBeGreaterThan(2);
+    expect(inWall).toBe(0);
+    // Frightened in the doorway.
+    let c: Character | undefined;
+    for (let t = 0; t < 60 && !c; t += DT) {
+      sim.update(DT, look());
+      c = folk(sim).find((o) => o.doorway && !sim.world.isFree(o.pos.x, o.pos.z, 0.05, true, true));
+    }
+    expect(c).toBeDefined();
+    sim.peds.flee(c!, sim.player.pos.x, sim.player.pos.z, sim.player);
+    for (let i = 0; i < 3; i++) sim.update(DT, look());
+    expect(c!.doorway).toBe(false);
+    expect(sim.world.isFree(c!.pos.x, c!.pos.z, 0.2, true, true)).toBe(true);
   });
 
   it('those out together stay side by side', () => {

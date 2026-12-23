@@ -498,14 +498,14 @@ const SCENES = {
       g.setWanted(0);
       const l = sim.roads.nearestLane(14, -218);
       const [x, z] = [l.lane.sx + l.lane.dx * l.s, l.lane.sz + l.lane.dz * l.s];
-      g.teleport(x + 18 * l.lane.dz, z - 18 * l.lane.dx);
+      // (Up the street in the open, his camera clear of the walls behind him: a wreck out of his sight is cleared away.)
+      g.teleport(x - 24 * l.lane.dx, z - 24 * l.lane.dz);
       sim.populate();
       R.step(60 * 6, undefined, false);
       const car = sim.spawnVehicle('sedan', x, z, l.lane.heading + 0.3);
       car.health = 0;
       car.destroyed = true;
       car.wreckTime = 1;
-      // (He looks at it: a wreck out of his sight is cleared away.)
       window.__look = Math.atan2(x - sim.player.pos.x, z - sim.player.pos.z);
       window.__at = { x, z };
       window.__side = { x: l.lane.dz, z: -l.lane.dx };
@@ -514,7 +514,7 @@ const SCENES = {
       const m = await t.game((g) => {
         const { x, z } = window.__at;
         const s = window.__side;
-        window.__react.cam = { x: x + s.x * 9 + s.z * 7, y: 4.5, z: z + s.z * 9 - s.x * 7, tx: x - s.x * 5, ty: 0.8, tz: z - s.z * 5 };
+        window.__react.cam = { x: x + s.x * 3 + s.z * 21, y: 8, z: z + s.z * 3 - s.x * 21, tx: x, ty: 0.5, tz: z };
         window.__react.step(60 * 7, () => ({ yaw: window.__look }));
         const n = {};
         for (const c of g.sim.characters) if (!c.removed && c.alive && c.act !== 'none' && Math.hypot(c.pos.x - x, c.pos.z - z) < 26) n[c.act] = (n[c.act] ?? 0) + 1;
