@@ -267,11 +267,13 @@ const LAND_GRASS = /* glsl */ `
 #endif
   col = mix( col, rough, verge );
   // Bare dirt: where vehicles turn in, round the troughs, and on the ridge's steeper flanks, frayed into the grass.
-  // And in patches in the grass, more of them where it is dry.
-  float gaps = smoothstep( 0.58, 0.7, fray * 0.55 + ( 1.0 - mid ) * 0.45 + ( dry - 0.5 ) * 0.12 );
-  float worn = clamp( land.g + gaps * 0.62 + slope * smoothstep( 0.55, 0.8, mid ) * 0.9, 0.0, 1.0 );
+  float worn = clamp( land.g + slope * smoothstep( 0.55, 0.8, mid ) * 0.9, 0.0, 1.0 );
+  vec3 soil = vec3( 0.225, 0.172, 0.118 ) * mix( 0.8, 1.2, mid ) * scan.r * 2.0 * mix( 1.0, scan2.r * 2.0, 0.5 );
   float dirt = smoothstep( 0.35, 0.65, worn + ( fray - 0.5 ) * 0.6 );
-  col = mix( col, vec3( 0.225, 0.172, 0.118 ) * mix( 0.8, 1.2, mid ) * scan.r * 2.0 * mix( 1.0, scan2.r * 2.0, 0.5 ), dirt );
+  // In the grass it is worn thin in patches, more of them where it is dry: the soil shows between the blades and nowhere has an edge.
+  float thinned = smoothstep( 0.5, 0.74, fray * 0.55 + ( 1.0 - mid ) * 0.45 + ( dry - 0.5 ) * 0.12 + ( scan.r - 0.5 ) * 0.3 - ( blade - 1.0 ) * 0.14 );
+  col = mix( col, soil * 0.74, thinned * 0.72 );
+  col = mix( col, soil, dirt );
   // The forest floor: needles, dark and russet, sparse grass coming through where the trees stand apart.
   float needles = smoothstep( 0.3, 0.75, land.b + ( fray - 0.5 ) * 0.4 ) * ( 1.0 - 0.6 * smoothstep( 0.5, 0.75, mid ) );
   col = mix( col, vec3( 0.15, 0.092, 0.05 ) * mix( 0.8, 1.2, fray ) * scan.b * 2.0 * mix( 1.0, scan2.b * 2.0, 0.5 ), needles * 0.92 );

@@ -1,5 +1,5 @@
 // The county's grass where it stands: clumps off the scan (tufts.webp) on two crossed cards, in tiles of TILE m round the
-// camera, High only, and among it weeds and flowers in drifts (meadowSheet.ts). Green on the pastures and by the water, straw
+// camera (a wide spread on High, a few steps on Medium), and among it weeds and flowers in drifts (meadowSheet.ts). Green on the pastures and by the water, straw
 // on the wild ground, as the land map has it (land.ts), thin under the pines and none on dirt, roads, fields and yards. A tile further off draws only the first of its clumps, sorted by
 // a hash, and each shrinks into the ground before its tile drops it.
 
@@ -15,13 +15,15 @@ import type { CountryView } from './index';
 
 export const TUFTS_ID = 'tex.tufts.albedo';
 const TILE = 12;
-const REACH = 58;
-/** All of a tile's clumps stand within FULL m, thinning as the square of the distance from there. */
-const FULL = 17;
+/**
+ * How far off the clumps stand, by tier: all of a tile's within `full` m, thinning as the square of the distance from there, and
+ * shrinking to nothing from `fade` to `reach`. Medium has only what stands at the player's feet.
+ */
+const SPREAD = { high: { full: 17, fade: 42, reach: 58 }, medium: { full: 5, fade: 9, reach: 17 } } as const;
 /** One clump to a cell of this side (m). */
 const CELL = 0.5;
 const PER_TILE = (TILE / CELL) ** 2;
-const POOL = 100;
+const POOL = { high: 100, medium: 16 } as const;
 
 const unit = (a: number, b: number, c: number) => hashInts(a, b, c) / 4294967296;
 
@@ -60,7 +62,8 @@ export class Meadow {
   private readonly at = new THREE.Vector2(Infinity, Infinity);
   private readonly off: Rect[];
   private readonly lanes: Array<readonly [number, number, number, number, number]> = [];
-  private enabled = false;
+  private spread: (typeof SPREAD)[keyof typeof SPREAD] | null = null;
+  private readonly uniforms = { uSpread: { value: new THREE.Vector3() } };
 
   constructor(private readonly view: CountryView, private readonly map: LandMap, wind: WindUniforms) {
     this.group.name = 'meadow';
@@ -91,13 +94,14 @@ export class Meadow {
     const prior = mat.onBeforeCompile.bind(mat);
     mat.onBeforeCompile = (shader, renderer) => {
       prior(shader, renderer);
+      Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec2 aTuft;')
+        .replace('#include <common>', '#include <common>\nattribute vec2 aTuft;\nuniform vec3 uSpread;')
         .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vec2( aTuft.x + clamp( uv.x, 0.01, 0.99 ), aTuft.y + clamp( 1.0 - uv.y, 0.01, 0.99 ) ) / vec2( ${COLUMNS.toFixed(1)}, ${ROWS.toFixed(1)} );`)
         .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
 {
   float mDist = distance( cameraPosition.xz, instanceMatrix[ 3 ].xz );
-  float mKeep = min( 1.0, ${(FULL * FULL).toFixed(1)} / max( mDist * mDist, 1.0 ) ) * ( 1.0 - smoothstep( ${(REACH - 16).toFixed(1)}, ${REACH.toFixed(1)}, mDist ) );
+  float mKeep = min( 1.0, uSpread.x * uSpread.x / max( mDist * mDist, 1.0 ) ) * ( 1.0 - smoothstep( uSpread.y, uSpread.z, mDist ) );
   float mRank = float( gl_InstanceID ) / ${PER_TILE.toFixed(1)};
   transformed *= smoothstep( mRank - 0.02, mRank + 0.12, mKeep );
 }`);
@@ -109,11 +113,14 @@ export class Meadow {
     this.material = mat;
   }
 
-  setEnabled(on: boolean): void {
-    this.enabled = on && !!this.material;
-    if (this.enabled && !this.pool.length) {
+  /** Which spread stands round the camera; none on the tiers below. */
+  setSpread(tier: keyof typeof SPREAD | null): void {
+    this.spread = tier && this.material ? SPREAD[tier] : null;
+    if (this.spread) this.uniforms.uSpread.value.set(this.spread.full, this.spread.fade, this.spread.reach);
+    for (const s of this.pool) s.mesh.visible = false;
+    if (tier && this.spread && this.pool.length < POOL[tier]) {
       const geo = clumpGeometry();
-      for (let i = 0; i < POOL; i++) {
+      for (let i = this.pool.length; i < POOL[tier]; i++) {
         const g = geo.clone();
         const tuft = new THREE.InstancedBufferAttribute(new Float32Array(PER_TILE * 2), 2);
         g.setAttribute('aTuft', tuft);
@@ -128,7 +135,7 @@ export class Meadow {
       }
       geo.dispose();
     }
-    this.group.visible = this.enabled;
+    this.group.visible = !!this.spread;
     this.at.set(Infinity, Infinity);
   }
 
@@ -207,18 +214,19 @@ export class Meadow {
 
   /** Each frame: the tiles round the camera at (x, z), at most a few new ones a frame, looked at again once it has moved a metre. */
   update(x: number, z: number): void {
-    if (!this.enabled || Math.hypot(x - this.at.x, z - this.at.y) < 1) return;
+    if (!this.spread || Math.hypot(x - this.at.x, z - this.at.y) < 1) return;
+    const { full, reach } = this.spread;
     const b = this.view.world.layout.country.bounds;
-    if (x < b.minX - REACH || x > b.maxX + REACH || z < b.minZ - REACH || z > b.maxZ + REACH) {
+    if (x < b.minX - reach || x > b.maxX + reach || z < b.minZ - reach || z > b.maxZ + reach) {
       for (const s of this.pool) s.mesh.visible = false;
       this.at.set(x, z);
       return;
     }
     const want: Array<{ key: string; i: number; j: number; d: number }> = [];
-    for (let i = Math.floor((x - REACH) / TILE); i <= Math.floor((x + REACH) / TILE); i++) {
-      for (let j = Math.floor((z - REACH) / TILE); j <= Math.floor((z + REACH) / TILE); j++) {
+    for (let i = Math.floor((x - reach) / TILE); i <= Math.floor((x + reach) / TILE); i++) {
+      for (let j = Math.floor((z - reach) / TILE); j <= Math.floor((z + reach) / TILE); j++) {
         const d = Math.hypot(Math.max(i * TILE - x, 0, x - (i + 1) * TILE), Math.max(j * TILE - z, 0, z - (j + 1) * TILE));
-        if (d < REACH - 2) want.push({ key: `${i},${j}`, i, j, d });
+        if (d < reach - 2) want.push({ key: `${i},${j}`, i, j, d });
       }
     }
     want.sort((p, q) => p.d - q.d);
@@ -239,7 +247,7 @@ export class Meadow {
         filled++;
       }
       const near = Math.max(w.d - 1, 1);
-      slot.mesh.count = Math.min(slot.count, Math.ceil(PER_TILE * (Math.min(1, (FULL * FULL) / (near * near)) + 0.02)));
+      slot.mesh.count = Math.min(slot.count, Math.ceil(PER_TILE * (Math.min(1, (full * full) / (near * near)) + 0.02)));
       slot.mesh.visible = slot.mesh.count > 0;
     }
     if (done) this.at.set(x, z);
