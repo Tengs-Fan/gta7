@@ -1,18 +1,32 @@
 // Fetches the scanned people (scripts/assets/people) for the crowd. The player's own body comes first; they all
-// arrive behind the title screen, and someone whose body is not here yet is drawn as CrowdView's own figure until it is.
+// arrive behind the title screen, after the motions they move by, and someone whose body is not here yet is drawn as CrowdView's own figure until it is.
 import type { AvatarCrowd } from '../avatars';
 import { createGltfLoader, parseGlb } from './gltf';
+import MOVES_URL from '../../assets/people/moves.json?url';
+import type { RawMoves } from '../people/motions';
 
 const URLS = import.meta.glob('../../assets/people/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 const FIRST = ['male_adult_12'];
 const AT_ONCE = 6;
 
+let moves: RawMoves | null = null;
 let files: Map<string, ArrayBuffer> | null = null;
 
 const nameOf = (path: string) => path.replace(/^.*\/(.*)\.glb$/, '$1');
 
 /** Loads every body into `crowd`; resolves once the first ones are in. Never rejects: a body that fails is not used. */
 export async function loadPeople(crowd: AvatarCrowd): Promise<void> {
+  try {
+    if (!moves) {
+      const res = await fetch(MOVES_URL);
+      if (!res.ok) return;
+      moves = (await res.json()) as RawMoves;
+    }
+    crowd.setMotions(moves);
+  } catch (e) {
+    console.warn('motions not loaded', e);
+    return;
+  }
   const loader = createGltfLoader();
   files ??= new Map();
   const cache = files;

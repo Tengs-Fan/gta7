@@ -1,0 +1,151 @@
+// How a scanned body is posed (src/render/people): hands reach what they hold, feet stay on the ground, someone shot
+// goes down onto it and gets up again, on every skeleton in the cast.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import MOVES from '../../src/assets/people/moves.json';
+import { Body, makeAct } from '../../src/render/people/body';
+import { GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
+import { decodeMoves, type RawMoves } from '../../src/render/people/motions';
+import type { Solid } from '../../src/render/people/ragdoll';
+import { ARMS, CHEST, FINGERS, FINGERS_AT, HEAD, LEGS, makeRig, N, PELVIS, type RestBone } from '../../src/render/people/rig';
+
+const ROOT = join(process.cwd(), 'src/assets/people');
+const moves = decodeMoves(MOVES as RawMoves);
+const rigs = readdirSync(ROOT).filter((f) => f.endsWith('.glb')).map((f) => {
+  const buf = readFileSync(join(ROOT, f));
+  const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'));
+  return { name: f, rig: makeRig(json.scenes[0].extras.rest as RestBone[]) };
+});
+const flat: Solid = { height: () => 0, push: () => undefined };
+const STEP = 1 / 60;
+
+function make(i: number, id = 7, k = 1) {
+  const { rig, name } = rigs[i]!;
+  const body = new Body(rig, name.includes('female') ? moves.f : moves.m, id, k);
+  body.ground = flat.height;
+  const act = makeAct();
+  let time = 0;
+  let first = true;
+  const run = (seconds: number, each?: () => void) => {
+    for (let t = 0; t < seconds; t += STEP) {
+      act.x += act.vx * STEP;
+      act.z += act.vz * STEP;
+      body.pose(act, STEP, (time += STEP), first, flat);
+      first = false;
+      each?.();
+      for (let b = 0; b < N; b++) {
+        expect(Number.isFinite(body.p[b]!.x + body.p[b]!.y + body.p[b]!.z), `${name} bone ${b} at ${time}`).toBe(true);
+        expect(body.q[b]!.length(), `${name} bone ${b} at ${time}`).toBeCloseTo(1, 3);
+      }
+    }
+  };
+  return { body, act, run, rig };
+}
+
+/** Limbs of their own length: nothing drawn apart. */
+function whole(body: Body, k: number) {
+  for (const root of [...ARMS, ...LEGS]) for (const b of [root, root + 1]) expect(body.p[b]!.distanceTo(body.p[b + 1]!)).toBeCloseTo(body.rig.length.get(b)! * k, 3);
+}
+
+describe('scanned bodies', () => {
+  it('stand and walk on the ground, whoever they are', () => {
+    for (let i = 0; i < rigs.length; i++) {
+      const { body, act, run, rig } = make(i, i);
+      let low = Infinity;
+      let high = 0;
+      const feet = () => {
+        const y = Math.min(body.p[LEGS[0] + 2]!.y, body.p[LEGS[1] + 2]!.y);
+        low = Math.min(low, y);
+        high = Math.max(high, y);
+      };
+      run(1, feet);
+      act.vz = 1.4;
+      run(1.5, feet);
+      expect(low, rigs[i]!.name).toBeGreaterThan(rig.ankle - 0.05);
+      expect(high, rigs[i]!.name).toBeLessThan(rig.ankle + 0.09);
+      whole(body, 1);
+    }
+  });
+
+  it('bring a hand to a gun: the grip in the palm, the barrel along the hand', () => {
+    const m = new THREE.Matrix4();
+    const pole = new THREE.Vector3(-0.4, -1, 0);
+    for (let i = 0; i < rigs.length; i += 5) {
+      const { body, act, run, rig } = make(i, i);
+      act.aim = 1;
+      act.stance = 1;
+      run(1);
+      m.makeTranslation(act.x - 0.05, 1.38 * (rig.hip / 0.94), act.z + 0.42);
+      const g = gunGrips('pistol').right;
+      body.hold(1, m, g, pole);
+      const wrist = g.wrist.clone().applyMatrix4(m);
+      expect(body.p[ARMS[1] + 2]!.distanceTo(wrist), rigs[i]!.name).toBeLessThan(0.01);
+      // And back: the gun carried by that hand is where it was.
+      const at = body.carried(1, g, new THREE.Matrix4());
+      expect(new THREE.Vector3().setFromMatrixPosition(at).distanceTo(new THREE.Vector3().setFromMatrixPosition(m))).toBeLessThan(0.015);
+      whole(body, 1);
+    }
+  });
+
+  it('close their fingers round a grip and open them again', () => {
+    const { rig } = rigs[0]!;
+    const table = new Float32Array(HAND_TEXELS * 4);
+    writeHandPoses(rig, moves.hands, table, 0);
+    const tip = (pose: number, f: number) => {
+      const o = (pose * FINGERS.length + f) * 12;
+      const p = rig.restP[FINGERS_AT + f]!;
+      return new THREE.Vector3(...[0, 1, 2].map((r) => table[o + r * 4]! * p.x + table[o + r * 4 + 1]! * p.y + table[o + r * 4 + 2]! * p.z + table[o + r * 4 + 3]!) as [number, number, number]);
+    };
+    for (const side of [0, 1] as const) {
+      const hand = rig.hands[side];
+      const wrist = rig.restP[ARMS[side] + 2]!;
+      // The last joint of the middle finger, off the palm's plane and along it.
+      const f = side * 15 + 8;
+      const out = (p: number) => tip(p, f).sub(wrist).dot(hand.palm);
+      const along = (p: number) => tip(p, f).sub(wrist).dot(hand.along);
+      expect(out(HAND.grip) - out(HAND.open)).toBeGreaterThan(0.03);
+      expect(along(HAND.open) - along(HAND.grip)).toBeGreaterThan(0.03);
+      expect(along(HAND.fist)).toBeLessThan(along(HAND.grip));
+    }
+    const at = gripAt(0, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), HAND.grip);
+    expect(at.wrist.z).toBeCloseTo(-GRASP.along, 5);
+    // A left hand pointing ahead with its thumb up has its palm to the right (-x): the wrist is to the left of what it holds.
+    expect(at.wrist.x).toBeCloseTo(GRASP.out, 5);
+  });
+
+  it('go down where they are hit, onto the ground and not into it, and get up again', () => {
+    for (let i = 0; i < rigs.length; i += 4) {
+      for (const [x, z] of [[0, -1], [0, 1], [1, 0]] as const) {
+        const { body, act, run } = make(i, i + 3);
+        run(0.5);
+        body.struck(x, z, 0.6, 'body', 'bullet');
+        act.mode = 'fall';
+        run(2.5);
+        const what = `${rigs[i]!.name} ${x},${z}`;
+        expect(body.p[PELVIS]!.y, what).toBeLessThan(0.45);
+        expect(body.p[HEAD]!.y, what).toBeLessThan(0.55);
+        for (let b = 0; b < N; b++) expect(body.p[b]!.y, `${what} bone ${b}`).toBeGreaterThan(-0.03);
+        whole(body, 1);
+        act.mode = 'move';
+        run(2.5);
+        expect(body.p[HEAD]!.y, what).toBeGreaterThan(1.4);
+        expect(body.doll, what).toBe(null);
+      }
+    }
+  });
+
+  it('keep the chest on the aim while the legs go another way', () => {
+    const { body, act, run } = make(0);
+    act.aim = 1;
+    act.chest.setFromEuler(new THREE.Euler(0.1, -0.65, 0, 'YXZ'));
+    for (const [vx, vz] of [[1.6, 0], [-1.6, 0], [0, -1.6], [0, 4]] as const) {
+      act.vx = vx;
+      act.vz = vz;
+      run(1.2);
+      expect(body.chestTurn(new THREE.Quaternion()).angleTo(act.chest)).toBeLessThan(0.08);
+      expect(body.p[CHEST]!.y).toBeGreaterThan(1.1);
+    }
+  });
+});

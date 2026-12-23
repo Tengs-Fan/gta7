@@ -4,7 +4,11 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import MOVES from '../../src/assets/people/moves.json';
-import { BONES, CAST } from '../../src/render/avatars';
+import { CAST } from '../../src/render/avatars';
+import type { RawMoves } from '../../src/render/people/motions';
+import { BONES, FACE, FINGERS } from '../../src/render/people/rig';
+
+const ALL = [...BONES, ...FACE, ...FINGERS];
 
 const ROOT = join(process.cwd(), 'src/assets/people');
 const files = readdirSync(ROOT).filter((f) => f.endsWith('.glb'));
@@ -21,14 +25,14 @@ describe('people assets', () => {
     for (const name of cast) expect(existsSync(join(ROOT, `${name}.glb`)), name).toBe(true);
   });
 
-  it('keeps each body under 600 KB and the whole cast under 17 MB', () => {
+  it('keeps each body under 650 KB and the whole cast under 20.5 MB', () => {
     let total = 0;
     for (const f of files) {
       const size = statSync(join(ROOT, f)).size;
-      expect(size, f).toBeLessThan(600_000);
+      expect(size, f).toBeLessThan(650_000);
       total += size;
     }
-    expect(total).toBeLessThan(17_000_000);
+    expect(total).toBeLessThan(20_500_000);
   });
 
   it('gives each body three levels of detail and the skeleton in its order, parents first', () => {
@@ -37,9 +41,9 @@ describe('people assets', () => {
       const names = (json.nodes as Array<{ name?: string }>).map((n) => n.name);
       for (const l of ['lod0', 'lod1', 'lod2']) expect(names, f).toContain(l);
       const rest = json.scenes[0].extras.rest as Array<{ name: string; parent: number; q: number[]; p: number[] }>;
-      expect(rest.length, f).toBe(BONES.length);
+      expect(rest.length, f).toBe(ALL.length);
       rest.forEach((r, i) => {
-        expect(r.name.replace('Bip01 ', ''), f).toBe(BONES[i]);
+        expect(r.name.replace('Bip01 ', ''), f).toBe(ALL[i]);
         expect(r.parent, `${f} ${r.name}`).toBeLessThan(i);
         expect(Math.hypot(...r.q), `${f} ${r.name}`).toBeCloseTo(1, 2);
       });
@@ -48,11 +52,14 @@ describe('people assets', () => {
   });
 
   it('has every motion whole: a turn for each bone in each frame', () => {
-    for (const [name, m] of Object.entries(MOVES as Record<string, { frames: number; seconds: number; stride: number; p: number[]; q: string }>)) {
-      expect(Buffer.from(m.q, 'base64').length, name).toBe(m.frames * BONES.length * 4 * 2);
+    const { clips, hands } = MOVES as RawMoves;
+    for (const [name, m] of Object.entries(clips)) {
+      // (Three of a turn's four numbers: the fourth is what makes it whole.)
+      expect(Buffer.from(m.q, 'base64').length, name).toBe(m.frames * BONES.length * 3 * 2);
       expect(m.p.length, name).toBe(m.frames * 3);
-      expect(m.stride > 0, name).toBe(!name.includes('idle'));
+      expect(m.stride > 0, name).toBe(/_(walk|run)_/.test(name));
     }
+    for (const [name, h] of Object.entries(hands)) expect(h.length, name).toBe(FINGERS.length * 4);
   });
 
   it('ships the licence notice its terms ask for', () => {

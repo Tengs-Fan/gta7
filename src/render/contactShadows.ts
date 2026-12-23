@@ -45,11 +45,12 @@ const sphere = new THREE.Sphere();
  * Whether a draw of the frame's opaque list goes into the depth and normal pass: not glass, smoke, lamp pools, halos,
  * points or lines, nothing that opted out (`contactShadow: false` on the object or its material: a pole dissolving
  * in front of the camera, the crowd), and nothing wholly further than `range` from `eye` (an instanced batch by the sphere
- * round all its instances).
+ * round all its instances). A mesh the normal material cannot draw (the people's skinning) brings one that can
+ * (`contactMaterial` on the object).
  */
 export function shadesContact(item: Item, eye: THREE.Vector3, range: number): boolean {
   const o = item.object as THREE.Mesh;
-  if (!o.isMesh || (o as unknown as { isLine2?: boolean }).isLine2 || o.userData.contactShadow === false || noDepth(item.material)) return false;
+  if (!o.isMesh || (o as unknown as { isLine2?: boolean }).isLine2 || o.userData.contactShadow === false || (!o.userData.contactMaterial && noDepth(item.material))) return false;
   // A batch's own sphere covers all its instances; its shared geometry's covers one of them at the origin.
   const bounds = (o as THREE.InstancedMesh).isInstancedMesh ? (o as THREE.InstancedMesh).boundingSphere : item.geometry.boundingSphere;
   if (!o.frustumCulled || !bounds) return true;
@@ -108,7 +109,7 @@ export class ContactShadows extends GTAOPass {
         const o = d.object;
         o.modelViewMatrix.multiplyMatrices(inverse, o.matrixWorld);
         o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
-        renderer.renderBufferDirect(cam, scene, d.geometry, mat, o, d.group as THREE.GeometryGroup);
+        renderer.renderBufferDirect(cam, scene, d.geometry, (o.userData.contactMaterial as THREE.Material | undefined) ?? mat, o, d.group as THREE.GeometryGroup);
       }
     };
     this.drawScene.add(standIn);
