@@ -29,7 +29,8 @@ import { type Character, Vehicle } from '../../src/sim/entities';
 import type { VehicleKind } from '../../src/sim/specs';
 
 const KINDS = ['sedan', 'taxi', 'police', 'compact', 'sports', 'muscle', 'pickup', 'van', 'ambulance', 'swat', 'firetruck'] as const satisfies readonly VehicleKind[];
-const FOUR: ReadonlySet<VehicleKind> = new Set(['sedan', 'taxi', 'police', 'compact', 'firetruck']);
+// (The fire engine's crew doors are drawn shut: it seats two, and only seats 2 and 3 use a second door.)
+const FOUR: ReadonlySet<VehicleKind> = new Set(['sedan', 'taxi', 'police', 'compact']);
 beforeAll(async () => {
   await loadAssetsFromDisk({ filter: (e) => e.kind === 'vehicle' });
 });

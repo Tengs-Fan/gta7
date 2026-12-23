@@ -506,10 +506,11 @@ export const PALM_BARK_ID = 'tex.palm_bark';
  * The crown drawn with the scanned frond: folded strips along drooping ribs, thirty green in four whorls from the young upright
  * ones at the middle to the old that hang, then a skirt of dead ones down the trunk.
  */
-export function palmCrownGeometry(): THREE.BufferGeometry {
+export function palmCrownGeometry(far = false): THREE.BufferGeometry {
   const positions: number[] = [], normals: number[] = [], uvs: number[] = [], colors: number[] = [], index: number[] = [];
   const h = (k: number, salt: number) => hashInts(k, salt) / 4294967296;
-  const SEG = 6;
+  // From far off a frond's curve is a third as fine.
+  const SEG = far ? 2 : 6;
   const frond = (k: number, yaw: number, elev: number, droop: number, length: number, dry: boolean, y0: number): void => {
     const ax = Math.sin(yaw), az = Math.cos(yaw);
     const first = positions.length / 3;
@@ -562,8 +563,8 @@ export function palmCrownGeometry(): THREE.BufferGeometry {
 }
 
 /** The trunk for the scanned bark: the drawn one with its rings' flare taken down to scars, its shading to a grey of its own height. */
-export function palmBarkTrunkGeometry(): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(0.135, 0.19, PALM_TOP, 10, 14, true).translate(0, PALM_TOP / 2, 0);
+export function palmBarkTrunkGeometry(far = false): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(0.135, 0.19, PALM_TOP, far ? 5 : 10, far ? 5 : 14, true).translate(0, PALM_TOP / 2, 0);
   const p = g.getAttribute('position'), uv = g.getAttribute('uv');
   const colors = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
@@ -576,9 +577,9 @@ export function palmBarkTrunkGeometry(): THREE.BufferGeometry {
   }
   g.computeVertexNormals();
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const crown = new THREE.CylinderGeometry(0.21, 0.17, 0.75, 10).translate(palmCurve(8.38), 8.33, 0);
+  const crown = new THREE.CylinderGeometry(0.21, 0.17, 0.75, far ? 5 : 10).translate(palmCurve(8.38), 8.33, 0);
   crown.setAttribute('color', new THREE.BufferAttribute(new Float32Array(crown.getAttribute('position').count * 3).fill(0.75), 3));
-  return merge([g.toNonIndexed(), crown.toNonIndexed(), palmBoot()]);
+  return merge([g.toNonIndexed(), crown.toNonIndexed(), ...(far ? [] : [palmBoot()])]);
 }
 
 /** Curved rachises and tapered paired leaflets have an open feathered silhouette, without alpha cards. */

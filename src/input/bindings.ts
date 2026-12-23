@@ -18,7 +18,7 @@ export const ACTIONS = [
   { id: 'right', label: 'Move right', key: 'KeyD' },
   { id: 'sprint', label: 'Sprint', key: 'ShiftLeft' },
   { id: 'walk', label: 'Walk (hold)', key: 'KeyZ' },
-  { id: 'crouch', label: 'Crouch', key: 'KeyC' },
+  { id: 'crouch', label: 'Crouch / look back (driving)', key: 'KeyC' },
   { id: 'jump', label: 'Jump / handbrake', key: 'Space' },
   { id: 'enterExit', label: 'Enter / exit vehicle', key: 'KeyF' },
   { id: 'interact', label: 'Interact / skip line', key: 'KeyE' },
@@ -30,7 +30,6 @@ export const ACTIONS = [
   { id: 'phone', label: 'Phone', key: 'Tab' },
   { id: 'map', label: 'Map', key: 'KeyM' },
   { id: 'camera', label: 'Camera distance', key: 'KeyV' },
-  { id: 'lookBack', label: 'Look back (driving)', key: 'KeyC' },
   { id: 'pause', label: 'Pause', key: 'KeyP' },
 ] as const satisfies readonly ActionDef[];
 

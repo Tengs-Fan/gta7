@@ -37,7 +37,6 @@ const ROW_OF: Record<ActionId, string> = {
   phone: 'Phone',
   map: 'Map',
   camera: 'Camera distance',
-  lookBack: 'Look back',
   pause: 'Pause',
 };
 

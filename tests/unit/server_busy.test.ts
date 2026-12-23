@@ -157,7 +157,8 @@ describe('busy scene budget', () => {
     // client draws him by), who is on the phone to the police (a flag beside it) and why the first star came (two bits
     // of the HUD's flags), and a runner's head hit where it is drawn (combat.ts headAxis), which a client's shots and
     // the server's must agree on.
-    expect(PROTOCOL_VERSION).toBe(10);
+    // And 11 with crouching: a held key among the inputs and a byte of a character's status.
+    expect(PROTOCOL_VERSION).toBe(11);
     room.close();
   }, 120_000);
   }

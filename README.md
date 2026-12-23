@@ -183,8 +183,8 @@ To play with friends on your network, run the optional multiplayer server (see [
   The box vans' backs are two doors between tall lamp clusters; the van has a sliding door and a ribbed roof.
   On High the working vehicles are drawn up close with their own detail.
   The bus has folding doors with a step on the kerb side, sealed windows with sliding vents over seats, grab rails and stanchions, a lit destination sign over the windscreen (and on its side and back) showing one of three routes, mirrors on long arms, roof hatches and an air-conditioning pod, an engine grille, and twinned rear wheels.
-  The fire engine has a crew cab, a low light bar, a pump panel with gauges and outlets under a hose reel, framed roller-shutter lockers, a ladder on its roof and red and lime chevrons on its back.
-  The ambulance's box body overhangs its cab, with warning lights across its front, beacons at its corners, a red band and the service's own heart-on-a-hexagon emblem, and windows in its back doors over a ribbed step.
+  The fire engine has a flat-fronted cab over its engine with a light bar across the roof, a pump panel with gauges and outlets, roller-shutter lockers, a ladder on its roof and red and lime chevrons on its back.
+  The ambulance's box body stands behind a van's cab, with warning lights across the box's front, beacons at its corners, a red band and the service's own heart-on-a-hexagon emblem, and windows in its back doors over a ribbed step.
   The riot van has grilles over its windscreen and back windows, a ram bumper, a roof hatch and side steps; the cruisers and the riot van carry low bars of red and blue lenses, and the fire engine's and ambulance's lights flash while they are driven.
   The tractor has curved mudguards, a roof over its cab, a framed grille with weights below it, louvres down its bonnet, a heat shield on its exhaust and a three-point linkage behind.
   Buildings have PBR stone, brick, plaster and metal facades with recessed windows, sills, cornices and coped parapets.

@@ -63,8 +63,8 @@ export class PlacesKit {
     this.pads.push(rectRange(start, this.dirt.vertexCount, [r.minX, r.minZ, r.maxX, r.maxZ]));
   }
 
-  /** Adds every place as a mesh of its own (shadow-casting, culled as a whole), all with one material, and the dirt. */
-  finish(view: CountryView): void {
+  /** Adds every place as a mesh of its own (shadow-casting, culled as a whole), all with one material, which it returns, and the dirt. */
+  finish(view: CountryView): THREE.MeshStandardMaterial {
     const surfaces = view.city.ground;
     const dirtMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt')), 'plain'), true);
     dirtMat.polygonOffset = true;
@@ -94,5 +94,6 @@ export class PlacesKit {
       plain.dispose();
       view.add(geo, mat, { shadow: true, split: false, name: p.name });
     }
+    return mat;
   }
 }

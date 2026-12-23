@@ -137,7 +137,8 @@ export class CountryView {
     // crops' rule, wildflowers and all (lightSprites.ts lightGround).
     this.flowers = buildWoods(this, lakeKit, wind);
     this.fields.crops.push(this.flowers as THREE.MeshStandardMaterial);
-    lakeKit.finish(this);
+    // (The dock, the decks and the landing's boards are ground too, for the headlights.)
+    this.valley.lit.push(lakeKit.finish(this));
     this.camp = new Campfire(this);
     this.meadow = new Meadow(this, this.landMap, wind);
     this.moving.add(this.meadow.group);
