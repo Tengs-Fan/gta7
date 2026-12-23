@@ -568,9 +568,15 @@ Storm drains lie against both kerbs of every segment 1.5 m past each crosswalk b
 The parks and Civic Plaza have a ground of their own on the hardware tiers (`city/parkGround.ts`, mesh `ground-park`): the lawn's material with a map over it (`city/parkMap.ts`, 1024 by 1024, four texels a metre, all four in one).
 The map holds how far inside its own edge each place is, for paving, gravel and planted or bark-covered ground, and how worn the grass is; it comes from the layout alone, so the grass blades keep off the same paths.
 In the parks the cross and a ring round the fountain are laid in scanned setts with a course of stones at their edge, gravel paths bend round the trees to the corners, and the grass is worn beside them, under the trees and on the way to the playground; the plaza is sawn granite with dark bands, in rings round its fountain.
-`city/flowerBeds.ts` draws the beds, six kinds of flower in rows and the plaza's hedges: whole within 30 m of the camera on High and 18 on Medium, as caps of colour beyond.
+`city/flowerBeds.ts` draws the beds, six kinds of flower in rows and the plaza's hedges: whole within 30 m of the camera on High and 18 on Medium, as caps of colour beyond and not at all past 450 and 275 m, all in one mesh whose index list is written anew as the camera moves.
 `city/parks.ts` plants them, kerbs the plaza's lawns, and sets out playgrounds in pits of bark, picnic tables and cafe tables: none of it is solid, like the rest of the dressing, whose rules (`DressingRules`) keep it off the walks, the spawns and the props.
 The three kinds of fountain (`render/fountain.ts`) stand inside the round collider the plain one had.
+
+The promenade between the ring road and the sea (`city/promenade.ts`, mesh `ground-promenade`) is slabs with bands of setts, a red cycle path and a granite edge, all in one material that knows how far along and how far out it is.
+Its trees stand in kerbed flower beds, with bicycle racks between them, lawns behind clipped hedges toward the sea, and a railing along the water; the stunt ramps' run-outs stay clear.
+The same mesh lays Lou's yard: poured concrete with weeds in its joints, asphalt patches, oil and tyre marks.
+`city/louYard.ts` puts tyres, drums and pallets against the garage's walls and in the corner by the canal, off the car bay and more than 6 m from Lou's marker.
+None of it is solid.
 
 ### Las Lomas County
 

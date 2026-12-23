@@ -132,8 +132,8 @@ export class CityView {
   shopMaterials: { trim: THREE.Material; glass: THREE.Material } | null = null;
 
   /** The kit's fronts, drawn whole near the camera and coarse beyond (city/kitLod.ts; hardware tiers only). */
-  addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false): THREE.Mesh[] {
-    const meshes = batch.meshes(mat, this.chunkSize);
+  addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false, size = this.chunkSize): THREE.Mesh[] {
+    const meshes = batch.meshes(mat, size);
     for (const m of meshes) {
       m.name = name;
       m.castShadow = shadow;

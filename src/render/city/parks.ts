@@ -13,6 +13,8 @@ import { block, face, strut, type V } from '../setPieceModels';
 import type { CityView } from './index';
 import { FlowerBeds, PLANTS, type Plant } from './flowerBeds';
 import { LodBatch } from './kitLod';
+import { dressLouYard } from './louYard';
+import { dressPromenade } from './promenade';
 import { lineDist, parkPlan, PIT, type Bed, type ParkArea } from './parkMap';
 
 const UV = [0, 0, 1, 0, 1, 1, 0, 1];
@@ -309,7 +311,6 @@ export function buildParks(view: CityView): Array<{ x: number; z: number; rot: n
   };
   parkPlan(view.world.layout).forEach((area, n) => {
     const rng = new Rng(9100 + n);
-    beds.park();
     for (const bed of area.beds) plantBed(view, beds, area, bed, rng);
     if (area.square) {
       // Granite kerbs round the lawns, and tables on both sides of the fountain.
@@ -357,8 +358,14 @@ export function buildParks(view: CityView): Array<{ x: number; z: number; rot: n
       if (put(picnic, x, z, rng.range(0, 6.28))) k++;
     }
   });
+  const painted = new THREE.MeshStandardMaterial({ name: 'park-things', vertexColors: true, roughness: 0.6 });
+  // Few and far between: in larger cells than the parks' own.
+  const waterfront = new LodBatch();
+  dressPromenade(view, beds, waterfront);
+  dressLouYard(view.world, waterfront);
+  view.addLod(waterfront, painted, 'promenade-things', true, view.chunkSize * 3);
   beds.finish();
   view.detailed(beds);
-  view.addLod(things, new THREE.MeshStandardMaterial({ name: 'park-things', vertexColors: true, roughness: 0.6 }), 'park-things', true);
+  view.addLod(things, painted, 'park-things', true);
   return placed;
 }
