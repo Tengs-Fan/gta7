@@ -8,7 +8,7 @@
 // a velocity (a vehicle's speed and forward speed, a character's speed) are not sent but derived on decoding. Ids and counts are LEB128 varints. Anything malformed throws a ProtocolError and nothing of it
 // is returned; counts and string lengths are checked against the bytes left before anything is allocated.
 
-import type { Appearance, CharState, Dent } from '../sim/entities';
+import { CHARACTER_ACTS, type Appearance, type CharacterAct, type CharState, type Dent } from '../sim/entities';
 import type { PlayerInput } from '../sim/input';
 import type {
   CharacterCombat, CharacterMotion, CharacterRare, CharacterStatus, CharacterUpdate, ClockState, HeliState, HeliUpdate,
@@ -23,7 +23,7 @@ import { ProtocolError, Reader, Writer } from './wire';
 export { ProtocolError, Reader, Writer } from './wire';
 
 export const MAGIC = 0x47;
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 export const HEADER_BYTES = 3;
 
 export const MESSAGE_TYPES = ['hello', 'welcome', 'reject', 'input', 'snapshot', 'event', 'cmd', 'ping', 'pong', 'bye'] as const;
@@ -321,7 +321,7 @@ const vehicleEngine: Codec<VehicleEngine> = {
 const vehicleStatus: Codec<VehicleStatus> = {
   w(w, v) {
     w.f32(fin(v.health));
-    flagsOut(w, [v.burning, v.destroyed, v.flipped, v.airborne, v.inWater]);
+    flagsOut(w, [v.burning, v.destroyed, v.flipped, v.airborne, v.inWater, v.doorOpen]);
     w.u8(clampInt(v.wreckTime, 0, 255));
     w.varu(v.driver);
     w.varu(v.passengers.length);
@@ -329,13 +329,13 @@ const vehicleStatus: Codec<VehicleStatus> = {
   },
   r(r) {
     const health = rFinite(r, r.f32);
-    const [burning, destroyed, flipped, airborne, inWater] = flagsIn(r, 5) as [boolean, boolean, boolean, boolean, boolean];
+    const [burning, destroyed, flipped, airborne, inWater, doorOpen] = flagsIn(r, 6) as [boolean, boolean, boolean, boolean, boolean, boolean];
     const wreckTime = r.u8();
     const driver = r.varu();
     const n = r.count(1, 32);
     const passengers: number[] = [];
     for (let i = 0; i < n; i++) passengers.push(r.varu());
-    return { health, burning, destroyed, flipped, airborne, inWater, wreckTime, driver, passengers };
+    return { health, burning, destroyed, flipped, airborne, inWater, doorOpen, wreckTime, driver, passengers };
   },
 };
 
@@ -399,10 +399,12 @@ const characterStatus: Codec<CharacterStatus> = {
     wBool(w, c.cower);
     w.u8(clampInt(fin(c.sit) * 255, 0, 255));
     wBool(w, c.phoning);
+    wEnum(w, CHARACTER_ACTS, c.act);
+    w.u8(clampInt(c.shopAct, 0, 3));
     w.u8(clampInt(fin(c.crouch) * 255, 0, 255));
   },
   r(r) {
-    return { state: rEnum(r, CHAR_STATES) as CharState, vehicle: r.varu(), seat: r.u8(), health: rFinite(r, r.f32), armor: rFinite(r, r.f32), cower: rBool(r), sit: r.u8() / 255, phoning: rBool(r), crouch: r.u8() / 255 };
+    return { state: rEnum(r, CHAR_STATES) as CharState, vehicle: r.varu(), seat: r.u8(), health: rFinite(r, r.f32), armor: rFinite(r, r.f32), cower: rBool(r), sit: r.u8() / 255, phoning: rBool(r), act: rEnum(r, CHARACTER_ACTS) as CharacterAct, shopAct: Math.min(r.u8(), 3) as CharacterStatus['shopAct'], crouch: r.u8() / 255 };
   },
 };
 

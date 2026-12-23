@@ -5,7 +5,7 @@
 
 import type { V3 } from '../core/math';
 import type { Axis } from '../world/roads';
-import type { Appearance, Character, CharacterRole, CharState, Dent, Helicopter, LampSwitch, Owner, Pickup, PickupKind, Projectile, Vehicle } from './entities';
+import type { Appearance, Character, CharacterRole, CharacterAct, CharState, Dent, Helicopter, LampSwitch, Owner, Pickup, PickupKind, Projectile, Vehicle } from './entities';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
 import type { WeaponId } from './specs';
@@ -52,6 +52,8 @@ export interface VehicleStatus {
   flipped: boolean;
   airborne: boolean;
   inWater: boolean;
+  /** The driver's door stands open, left so by one who ran for it (Vehicle.doorOpen). */
+  doorOpen: boolean;
   /** Whole seconds since destruction (capped at 255). */
   wreckTime: number;
   /** Driver id, 0 for none. */
@@ -93,6 +95,10 @@ export interface CharacterStatus {
   sit: number;
   /** A witness on the phone to the police (Character.phoneTimer > 0), whom a client marks. */
   phoning: boolean;
+  /** What he does about what goes on round him (Character.act), which the renderer poses. */
+  act: CharacterAct;
+  /** What someone in a shop does with his hands (Character.shopAct), which the renderer poses. */
+  shopAct: Character['shopAct'];
   /** How far down he crouches (Character.crouch, in 255ths on the wire). */
   crouch: number;
 }
@@ -189,6 +195,7 @@ export function captureVehicle(v: Vehicle): CapturedVehicle {
       flipped: v.flipped,
       airborne: v.airborne,
       inWater: v.inWater,
+      doorOpen: v.doorOpen,
       wreckTime: Math.min(255, Math.floor(v.wreckTime)),
       driver: ref(v.driver),
       passengers: v.passengers.map(ref),
@@ -218,6 +225,8 @@ export function captureCharacter(c: Character): CapturedCharacter {
       cower: c.brain?.mode === 'cower' && !(c.staggerTimer > 0),
       sit: c.sit,
       phoning: c.phoneTimer > 0,
+      act: c.act,
+      shopAct: c.shopAct,
       crouch: c.crouch,
     },
     combat: {
@@ -281,7 +290,7 @@ export function applyVehicleUpdate(v: Vehicle, u: VehicleUpdate, resolve: (id: n
   const s = u.status;
   if (s) {
     v.health = s.health; v.burning = s.burning; v.destroyed = s.destroyed; v.flipped = s.flipped;
-    v.airborne = s.airborne; v.inWater = s.inWater; v.wreckTime = s.wreckTime;
+    v.airborne = s.airborne; v.inWater = s.inWater; v.doorOpen = s.doorOpen; v.wreckTime = s.wreckTime;
     v.driver = s.driver ? resolve(s.driver) : null;
     for (let i = 0; i < v.passengers.length; i++) v.passengers[i] = s.passengers[i] ? resolve(s.passengers[i]!) : null;
   }
@@ -311,6 +320,8 @@ export function applyCharacterUpdate(c: Character, u: CharacterUpdate, resolve: 
     c.seat = s.seat; c.health = s.health; c.armor = s.armor; c.sit = s.sit; c.crouch = s.crouch;
     // How long his call has left is the server's to know: over 0 is on the phone (witnesses.ts callers, and the pose).
     c.phoneTimer = s.phoning ? 1 : 0;
+    c.act = s.act;
+    c.shopAct = s.shopAct;
   }
   const k = u.combat;
   if (k) {

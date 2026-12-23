@@ -27,6 +27,7 @@ export const CRIME_PHRASES: Readonly<Record<CrimeType, string>> = {
   destroyVehicle: 'a vehicle fire',
   destroyPolice: 'an officer down',
   hitPolice: 'a rammed police unit',
+  robbery: 'an armed robbery',
 };
 
 /** Colour names for suspect vehicles: the nearest of these reference colours. */

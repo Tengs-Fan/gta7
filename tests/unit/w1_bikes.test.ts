@@ -447,7 +447,8 @@ describe('VAL-BIKE-007: police chase a player on a bike', () => {
    * The flee bot of the pursuit measurement on a sport bike at 3 stars (kept up, so the run measures pursuit, not search)
    * for `seconds`: the share of 0.5 s samples with a police unit or an officer within 60 m. Over the same runs a sports
    * car has one within 60 m in 37.5% of the samples (seeds 1-5: 21, 19, 46, 11, 90%). Each run is chaotic (a change
-   * anywhere reshuffles it: seeds 1-5 range 11-88%), so the test pools eight runs.
+   * anywhere reshuffles it: seeds 1-5 range 11-88%), so the test pools 24 runs:
+   * 34.3% at ea15223e, 34.5% with the player's new weight on foot, while the first eight alone gave 31 and 29.6).
    */
   function bikeFlee(seed: number, seconds: number): { near: number; units: number } {
     const sim = makeSim({ ambient: true, seed });
@@ -483,8 +484,8 @@ describe('VAL-BIKE-007: police chase a player on a bike', () => {
     return { near: near / samples, units };
   }
 
-  it('seeds 1-8 x 120 s at 3 stars: police units come after him and are within 60 m in at least 30% of the samples', () => {
-    const runs = [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => ({ seed, ...bikeFlee(seed, 120) }));
+  it('seeds 1-24 x 120 s at 3 stars: police units come after him and are within 60 m in at least 30% of the samples', () => {
+    const runs = Array.from({ length: 24 }, (_, i) => i + 1).map((seed) => ({ seed, ...bikeFlee(seed, 120) }));
     console.log(`[bike] chase: ${runs.map((r) => `seed ${r.seed}: within 60 m ${(r.near * 100).toFixed(0)}%, up to ${r.units} units`).join('; ')}`);
     const share = runs.reduce((a, r) => a + r.near, 0) / runs.length;
     expect(share).toBeGreaterThanOrEqual(0.3);

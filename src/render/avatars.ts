@@ -11,7 +11,7 @@ import type { Character } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { SKELETON } from '../sim/pose';
 import { Body, hash, makeAct, STILL, type Act, type Mien } from './people/body';
-import { CLOTH_MAP, CLOTH_PARS, clothKeys, dye, trousersAt } from './people/cloth';
+import { CLOTH_MAP, CLOTH_PARS, clothKeys, cutOut, dye, trousersAt } from './people/cloth';
 import { HAND, HAND_TEXELS, writeHandPoses, type Grip } from './people/hands';
 import { decodeMoves, type MotionSet, type RawMoves } from './people/motions';
 import type { Solid } from './people/ragdoll';
@@ -388,6 +388,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
   /** Clothes in the colours of whoever wears them (cloth.ts). */
   private dress(shader: THREE.WebGLProgramParametersWithUniforms, name: string): void {
     shader.uniforms.clothKeys = { value: clothKeys(name) };
+    shader.uniforms.clothCut = { value: cutOut(name) };
     shader.uniforms.clothApart = { value: trousersAt(name) };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nflat varying vec4 vTop;\nflat varying vec4 vLegs;')
@@ -457,6 +458,8 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
       dye(c, local, s.dye);
       this.states.set(c, s);
     }
+    // (The player may have bought new clothes.)
+    if (local) dye(c, true, s.dye);
     this.now = s;
     this.posed = this.hasBody = this.hasHead = false;
     Object.assign(this.mien, STILL);

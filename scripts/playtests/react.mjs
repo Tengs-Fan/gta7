@@ -1,0 +1,280 @@
+// How the city answers the player, as strips: the game is held and stepped one 60 Hz frame at a time with a scripted
+// player, and a picture is taken every so many seconds from his own camera and from a camera over the street.
+//
+//   node scripts/playtest.mjs --size 960x540 --script scripts/playtests/react.mjs --out /tmp/react
+//   REACT_PARTS=fight,chase,arrest,people,depot (default: fight)
+
+const PARTS = (process.env.REACT_PARTS ?? 'fight').split(',');
+
+/** Runs in the page: the held game, stepped by window.__react.step(frames, input). */
+function install(g) {
+  const game = g.game;
+  const st = (window.__react = { frozen: false, inp: null, cam: null });
+  const cc = game.renderer.cameraCtl;
+  const step = game.step;
+  game.step = function (dt, fi) {
+    if (!st.frozen) {
+      st.inp = fi.player;
+      return step.call(this, dt, fi);
+    }
+    game.renderer.render(0, 0);
+  };
+  const update = cc.update;
+  cc.update = function (...a) {
+    const r = update.apply(this, a);
+    if (st.cam) {
+      const c = this.camera;
+      c.position.set(st.cam.x, st.cam.y, st.cam.z);
+      c.lookAt(st.cam.tx, st.cam.ty, st.cam.tz);
+      c.updateMatrixWorld(true);
+    }
+    return r;
+  };
+  st.step = (n, over) => {
+    for (let i = 0; i < n; i++) {
+      const o = over ? over(i) : {};
+      if (o.yaw !== undefined) cc.yaw = o.yaw;
+      const yaw = o.yaw ?? cc.yaw;
+      const p = g.sim.playerPos();
+      const aim = { cameraYaw: yaw, aimOrigin: { x: p.x - Math.sin(yaw) * 3.5, y: p.y + 2.1, z: p.z - Math.cos(yaw) * 3.5 }, aimDir: { x: Math.sin(yaw), y: -0.04, z: Math.cos(yaw) } };
+      g.sim.update(1 / 60, { ...st.inp, ...aim, ...(o.input ?? {}) });
+      if (i >= n - 12) game.renderer.render(1 / 60, g.sim.player.aimZoom);
+    }
+  };
+}
+
+const SCENES = {
+  /** Five stars at the opening kerb, the player firing: what the traffic does, from his camera and from above. */
+  async fight(t) {
+    await t.game((g) => {
+      g.setTime(12);
+      g.setClockRate(0);
+      g.godMode(true);
+      g.sim.missions.noBust = true;
+      g.teleport(-44.8, -278.2);
+      window.__react.frozen = true;
+      g.game.hud.root.style.visibility = 'hidden';
+      // Until there is traffic beside him.
+      const near = () => g.sim.vehicles.filter((v) => !v.removed && v.owner === 'traffic' && v.driver && Math.hypot(v.pos.x - g.sim.player.pos.x, v.pos.z - g.sim.player.pos.z) < 30).length;
+      window.__react.step(60 * 6);
+      for (let i = 0; i < 90 && near() < 4; i++) window.__react.step(60);
+      g.give('rifle', 9000);
+      g.setWanted(5);
+      const l = g.sim.roads.nearestLane(-44.8, -278.2).lane;
+      window.__lane = l;
+    });
+    for (let k = 0; k < 16; k++) {
+      await t.game((g, k) => {
+        const l = window.__lane;
+        const s = window.__react;
+        s.step(60, (i) => {
+          let foe = null;
+          let bd = 50;
+          const p = g.sim.player.pos;
+          for (const c of g.sim.characters) {
+            const d = Math.hypot(c.pos.x - p.x, c.pos.z - p.z);
+            if (c.isLaw && c.alive && !c.removed && d < bd) {
+              bd = d;
+              foe = c;
+            }
+          }
+          const yaw = foe ? Math.atan2(foe.pos.x - p.x, foe.pos.z - p.z) : l.heading + (k % 4 > 1 ? Math.PI : 0);
+          return { yaw, input: { aim: true, fire: i < 30, firePressed: i % 8 === 0 && i < 30 } };
+        });
+      }, k);
+      await t.shot(`fight-own-${String(k).padStart(2, '0')}`);
+      await t.game((g) => {
+        const l = window.__lane;
+        const p = g.sim.player.pos;
+        const over = { x: l.dz * 9, z: -l.dx * 9 };
+        window.__react.cam = { x: p.x - l.dx * 30 + over.x, y: 17, z: p.z - l.dz * 30 + over.z, tx: p.x + over.x * 0.7, ty: 0, tz: p.z + over.z * 0.7 };
+        g.game.renderer.render(1e-4, 0);
+        return [...g.sim.panic.scares.values()].map((s) => `${s.car.kind} ${s.move}`).join(', ');
+      }).then((m) => t.note(`${k}: ${m}`));
+      await t.shot(`fight-top-${String(k).padStart(2, '0')}`);
+      await t.game(() => {
+        window.__react.cam = null;
+      });
+    }
+  },
+
+  /** Away from the police at REACT_LEVEL stars (default 3) for 45 s: his own picture every 1.5 s, god mode on. */
+  async chase(t) {
+    const level = Number(process.env.REACT_LEVEL ?? 3);
+    await t.game(async (g, level) => {
+      const { fleeBot, startLane } = await import('/tests/unit/r2_police_helpers.ts');
+      const { placeInCar } = await import('/tests/unit/helpers.ts');
+      const sim = g.sim;
+      g.setTime(12);
+      g.setClockRate(0);
+      g.godMode(true);
+      sim.missions.noBust = true;
+      window.__react.frozen = true;
+      const lane = startLane(sim, 4);
+      const car = sim.spawnVehicle('sports', lane.sx + lane.dx * 10, lane.sz + lane.dz * 10, lane.heading);
+      placeInCar(sim, car);
+      sim.populate();
+      car.vel.x = lane.dx * 14;
+      car.vel.z = lane.dz * 14;
+      window.__bot = fleeBot(sim, car, 75 / 3.6);
+      window.__car = car;
+      g.setWanted(level);
+    }, level);
+    for (let k = 0; k < 30; k++) {
+      const m = await t.game((g) => {
+        const car = window.__car;
+        window.__react.step(90, () => ({ yaw: car.heading, input: window.__bot(1 / 60) }));
+        const near = g.sim.vehicles.filter((v) => !v.removed && v.owner === 'police' && v.driver && Math.hypot(v.pos.x - car.pos.x, v.pos.z - car.pos.z) < 80);
+        return `${g.sim.wanted.level} stars, ${car.speed.toFixed(0)} m/s: ${near.map((v) => `${g.sim.police.tactics.roleOf(v)} ${Math.hypot(v.pos.x - car.pos.x, v.pos.z - car.pos.z).toFixed(0)} m`).join(', ') || 'nobody'}`;
+      });
+      t.note(`chase ${k}: ${m}`);
+      await t.shot(`chase-${String(k).padStart(2, '0')}`);
+    }
+  },
+  /** Away at REACT_LEVEL stars for 15 s, then he stops dead and gives up: the arrest, a picture a second, arrests on. */
+  async arrest(t) {
+    const level = Number(process.env.REACT_LEVEL ?? 3);
+    await t.game(async (g, level) => {
+      const { fleeBot, startLane } = await import('/tests/unit/r2_police_helpers.ts');
+      const { placeInCar } = await import('/tests/unit/helpers.ts');
+      const sim = g.sim;
+      g.setTime(12);
+      g.setClockRate(0);
+      window.__react.frozen = true;
+      const lane = startLane(sim, 4);
+      const car = sim.spawnVehicle('sports', lane.sx + lane.dx * 10, lane.sz + lane.dz * 10, lane.heading);
+      placeInCar(sim, car);
+      sim.populate();
+      const bot = fleeBot(sim, car, 60 / 3.6);
+      window.__car = car;
+      g.setWanted(level);
+      for (let k = 0; k < 15; k++) {
+        window.__react.step(60, () => ({ yaw: car.heading, input: bot(1 / 60) }));
+        if (sim.wanted.level < level) g.setWanted(level);
+        sim.player.health = 100;
+      }
+    }, level);
+    for (let k = 0; k < 14; k++) {
+      const m = await t.game((g) => {
+        const car = window.__car;
+        const h = car.heading;
+        window.__react.cam = { x: car.pos.x - Math.sin(h) * 11 + Math.cos(h) * 7, y: car.pos.y + 7.5, z: car.pos.z - Math.cos(h) * 11 - Math.sin(h) * 7, tx: car.pos.x, ty: car.pos.y + 0.6, tz: car.pos.z };
+        window.__react.step(60, () => ({ yaw: h, input: { handbrake: true, throttle: 0, brake: car.forwardSpeed > 0.5 ? 1 : 0 } }));
+        return `${g.sim.wanted.level} stars, car ${car.speed.toFixed(1)} m/s, ${g.sim.deathKind ?? 'free'}, officers out ${g.sim.characters.filter((c) => c.isLaw && !c.removed && c.state === 'normal' && Math.hypot(c.pos.x - car.pos.x, c.pos.z - car.pos.z) < 25).length}`;
+      });
+      t.note(`arrest ${k}: ${m}`);
+      await t.shot(`arrest-${String(k).padStart(2, '0')}`);
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
+  },
+  /** On the pavement: he stands in people's way, a man drops dead, a car burns out, then shots. */
+  async people(t) {
+    await t.game((g) => {
+      const sim = g.sim;
+      g.setTime(12);
+      g.setClockRate(0);
+      g.godMode(true);
+      sim.missions.noBust = true;
+      window.__react.frozen = true;
+      g.game.hud.root.style.visibility = 'hidden';
+      g.teleport(-44.8, -278.2);
+      sim.populate();
+      window.__watch = (x, z, from, up) => {
+        const p = sim.player.pos;
+        const d = Math.hypot(x - p.x, z - p.z) || 1;
+        window.__react.cam = { x: x - ((x - p.x) / d) * from, y: up, z: z - ((z - p.z) / d) * from, tx: x, ty: 1, tz: z };
+      };
+      // Into the middle of the walking line nearest him.
+      const w = sim.world.walk;
+      const e = [...w.walkEdges].map(([a, b]) => [w.nodes[a], w.nodes[b]]).filter(([a, b]) => Math.hypot(a.x - b.x, a.z - b.z) > 40).sort((p, q) => Math.hypot((p[0].x + p[1].x) / 2 + 44.8, (p[0].z + p[1].z) / 2 + 278.2) - Math.hypot((q[0].x + q[1].x) / 2 + 44.8, (q[0].z + q[1].z) / 2 + 278.2))[0];
+      g.teleport((e[0].x + e[1].x) / 2, (e[0].z + e[1].z) / 2);
+      window.__yaw = Math.atan2(e[1].x - e[0].x, e[1].z - e[0].z);
+      window.__react.step(60 * 3, () => ({ yaw: window.__yaw }));
+    });
+    const go = async (name, n, secs, each) => {
+      for (let k = 0; k < n; k++) {
+        const m = await t.game(each, { k, secs });
+        t.note(`${name} ${k}: ${m}`);
+        await t.shot(`${name}-${String(k).padStart(2, '0')}`);
+      }
+    };
+    await go('stand', 8, 1.5, (g, { secs }) => {
+      const p = g.sim.player.pos;
+      const y = window.__yaw;
+      window.__react.cam = { x: p.x - Math.sin(y) * 7 + Math.cos(y) * 2.5, y: 3.4, z: p.z - Math.cos(y) * 7 - Math.sin(y) * 2.5, tx: p.x + Math.sin(y) * 2, ty: 1, tz: p.z + Math.cos(y) * 2 };
+      window.__react.step(60 * secs, () => ({ yaw: y }));
+      return g.sim.characters.filter((c) => c.role === 'civilian' && Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < 6).length + ' near him';
+    });
+    const acts = `(g, x, z) => { const n = {}; for (const c of g.sim.characters) if (!c.removed && c.alive && c.role === 'civilian' && c.onFoot && Math.hypot(c.pos.x - x, c.pos.z - z) < 40) { const k = c.act !== 'none' ? c.act : c.brain?.mode; n[k] = (n[k] ?? 0) + 1; } return JSON.stringify(n); }`;
+    await t.page.evaluate(`window.__acts = ${acts}`);
+    for (const what of ['body', 'wreck', 'shots']) {
+      await t.game((g, what) => {
+        const sim = g.sim;
+        const p = sim.player.pos;
+        const y = window.__yaw;
+        if (what === 'body') {
+          const v = sim.characters.filter((c) => c.role === 'civilian' && c.state === 'normal' && c.brain?.mode === 'wander').sort((a, b) => Math.hypot(a.pos.x - p.x, a.pos.z - p.z) - Math.hypot(b.pos.x - p.x, b.pos.z - p.z))[0];
+          window.__at = { x: v.pos.x, z: v.pos.z };
+          sim.combat.damageCharacter(v, 999, null, 'fall', 0, 0, 1);
+        } else if (what === 'wreck') {
+          const l = sim.roads.nearestLane(p.x + Math.sin(y) * 14, p.z + Math.cos(y) * 14);
+          const x = l.lane.sx + l.lane.dx * l.s;
+          const z = l.lane.sz + l.lane.dz * l.s;
+          const car = sim.spawnVehicle('sedan', x, z, l.lane.heading);
+          car.health = 0;
+          car.destroyed = true;
+          car.wreckTime = 1;
+          window.__at = { x, z };
+        } else {
+          window.__at = { x: p.x, z: p.z };
+          g.give('pistol', 900);
+        }
+      }, what);
+      await go(what, 10, what === 'shots' ? 0.8 : 3, (g, { k, secs }) => {
+        const a = window.__at;
+        const p = g.sim.player.pos;
+        const y = window.__yaw;
+        const shooting = g.sim.player.inventory.current === 'pistol';
+        if (shooting) window.__react.cam = { x: p.x - Math.sin(y) * 16, y: 9, z: p.z - Math.cos(y) * 16, tx: p.x + Math.sin(y) * 6, ty: 0, tz: p.z + Math.cos(y) * 6 };
+        else window.__watch(a.x, a.z, 12, 5);
+        window.__react.step(60 * secs, (i) => ({ yaw: y, input: shooting && k < 4 ? { aim: true, fire: i < 4, firePressed: i === 0 } : {} }));
+        return window.__acts(g, a.x, a.z);
+      });
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
+  },
+  /** The fire truck in its passage: from the pavement across the street, from beside it, and from above. */
+  async depot(t) {
+    await t.game((g) => {
+      g.setTime(12);
+      g.setClockRate(0);
+      // Put there while he is about but does not see the place: up the street first.
+      window.__react.frozen = true;
+      g.teleport(-120, 11);
+      window.__react.step(60 * 4, () => ({ yaw: Math.PI / 2 }));
+      g.teleport(-226, 11);
+      window.__react.step(60 * 3, () => ({ yaw: Math.PI * 0.6 }));
+    });
+    for (const [name, c] of [['across', { x: -226, y: 1.9, z: 11, tx: -233, ty: 1.4, tz: -14 }], ['pavement', { x: -226.5, y: 1.8, z: -9.5, tx: -233.5, ty: 1.4, tz: -14 }], ['above', { x: -222, y: 14, z: 4, tx: -233, ty: 0, tz: -14 }]]) {
+      await t.game((g, c) => {
+        window.__react.cam = c;
+        window.__react.step(20);
+      }, c);
+      await t.shot(`depot-${name}`);
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
+  },
+};
+
+export default async function (t) {
+  await t.boot();
+  await t.newGame();
+  await t.page.evaluate(`(${install.toString()})(window.__gta7)`);
+  for (const p of PARTS) await SCENES[p](t);
+}

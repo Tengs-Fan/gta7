@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { LANE_W } from '../../world/constants';
 import { assets } from '../assets';
+import type { HeadAlbedo } from '../lightSprites';
 import { landScan } from './land';
 
 const TONE = 'diffuseColor.rgb *= tone;';
@@ -70,6 +71,9 @@ const HIGHWAY = /* glsl */ `
   diffuseColor.rgb = road * mix( 1.0, clamp( under, 0.25, 1.7 ), 0.6 );
 }`;
 
+/** Its chips by day, and in the headlights, where so pale a road glared white. */
+const HEAD_ALBEDO: HeadAlbedo = { day: 0.17, lamps: 0.036 };
+
 /** Lays the county's asphalt over a patched road material (surfaces.patch 'road'); without the scans it stays the city's. */
 export function withHighway<T extends THREE.MeshStandardMaterial>(mat: T): T {
   if (!assets.texture('tex.land.orm')) return mat;
@@ -79,6 +83,7 @@ export function withHighway<T extends THREE.MeshStandardMaterial>(mat: T): T {
     prior(shader, renderer);
     shader.fragmentShader = shader.fragmentShader.replace(TONE, `${TONE}\n${HIGHWAY}`);
   };
+  mat.userData.headAlbedo = HEAD_ALBEDO;
   mat.customProgramCacheKey = () => `${key()}|gta7-highway`;
   return mat;
 }

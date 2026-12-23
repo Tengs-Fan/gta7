@@ -142,10 +142,16 @@ export function placed(q: Prop, x: number, y: number, z: number): [number, numbe
   return [q.x + (x * cos + z * sin) * q.scale, q.y + y * q.scale, q.z + (z * cos - x * sin) * q.scale];
 }
 
+/** How far a bush is let down (at scale 1) until its lowest leaves lie on the ground. */
+const BUSH_DROP = 0.2;
+
+/** What a tree's or bush's foliage is let down by where it is drawn. */
+export const letDown = (q: Prop): number => (q.kind === 'bush' ? BUSH_DROP : 0);
+
 /** Spheres round the foliage of a tree or bush (none for other props), in world space: every leaf lies inside one. */
 export function foliageSpheres(q: Prop): Array<{ x: number; y: number; z: number; r: number }> {
   return foliageParts(q).map(({ scale, at }) => {
-    const [x, y, z] = placed(q, at[0], at[1], at[2]);
+    const [x, y, z] = placed(q, at[0], at[1] - letDown(q), at[2]);
     return { x, y, z, r: Math.max(...scale) * q.scale };
   });
 }
@@ -155,7 +161,7 @@ export function foliagePoints(q: Prop): number[] {
   if (q.kind !== 'tree' && q.kind !== 'bush') return [];
   const points = broadleafSamples(q.kind);
   const out: number[] = [];
-  for (let k = 0; k < points.length; k += 3) out.push(...placed(q, points[k]!, points[k + 1]!, points[k + 2]!));
+  for (let k = 0; k < points.length; k += 3) out.push(...placed(q, points[k]!, points[k + 1]! - letDown(q), points[k + 2]!));
   return out;
 }
 
@@ -1278,11 +1284,11 @@ export class PropsView {
     const shrubFar = firstOf(shrub, LEAF_CARDS_FAR.bush * CARD_VERTICES);
     const shrubMat = leafMaterial('broadleaf-shrub');
     this.shrubMat = shrubMat;
-    // Let down until its lowest leaves lie on the ground.
-    this.makeInstanced(shrub, shrubMat, bushes, (p, m) => {
+    const onGround = (p: Prop, m: THREE.Matrix4) => {
       PropsView.standard(p, m);
-      m.multiply(this.tmpM.makeTranslation(0, -0.2, 0));
-    }, {
+      m.multiply(this.tmpM.makeTranslation(0, -BUSH_DROP, 0));
+    };
+    this.makeInstanced(shrub, shrubMat, bushes, onGround, {
       planters: this.planterBush,
       far: shrubFar,
       below: CROWNS_BELOW_HIGH,
@@ -1321,7 +1327,7 @@ export class PropsView {
       far: canopyFar,
       below: CROWNS_BELOW_HIGH,
     });
-    this.makeInstanced(shrub, shrubMat, valleyBushes, PropsView.standard, {
+    this.makeInstanced(shrub, shrubMat, valleyBushes, onGround, {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
       chunked: true,
