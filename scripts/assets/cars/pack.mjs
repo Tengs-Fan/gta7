@@ -19,6 +19,9 @@ const LEVELS = [
   { error: 0.018, normal: 0.05, pieces: 2, merge: { gap: 'paint', seam: 'paint', lip: 'paint', cup: 'paint', shade: 'paint', pocket: 'plastic', mesh: 'plastic', chrome: 'satin', under: 'plastic', screen: 'glass', back: 'glass' } },
 ];
 
+/** Kinds whose middle level keeps the older, coarser normals: the riot van and the fire engine went over their triangles, the lorry's skin over a tail lamp. */
+const COARSE = new Set(['swat', 'tractor', 'firetruck']);
+
 /** Kinds whose skin is simplified once only: again, the riot van's dark panels shade in smears beside its lamps. */
 const ONCE = new Set(['swat']);
 
@@ -393,6 +396,7 @@ export async function packCar(raw, kind) {
   // (A bigger vehicle is looked at from further off, and has more of everything.)
   const big = car.meta.length > 5.35;
   LEVELS.forEach((base, k) => {
+    if (k === 1 && COARSE.has(kind)) base = { ...base, error: 0.0035, normal: 0.03 };
     const level = { ...base, passes: ONCE.has(kind) ? 0 : 4, error: base.error * (big ? [2.6, 1.15, 1.4][k] : 1), loose: big ? [5, 1.6, 1.6][k] : 1 };
     let half = [...skinLevel(car, level), ...piecesLevel(car, level, k, false)];
     // (Doors open on the two near levels, never on the far one; those along shut lines have the lines' own edges.)
