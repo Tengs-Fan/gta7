@@ -9,14 +9,25 @@ import { Blend } from './motions';
 import { HAND, type Grip, type HandPose } from './hands';
 import { Ragdoll, type Solid } from './ragdoll';
 import {
-  ARMS, chain, CHEST, CLAVICLES, HEAD, LEGS, limbFrame, middle, N, NECK, PELVIS, Q, SPINE, SPINE1, twistOf, UP, V, type Rig,
+  ARMS, chain, CHEST, CLAVICLES, HEAD, LEGS, limbFrame, middle, N, NECK, PELVIS, Q, SOFT, SPINE, SPINE1, twistOf, UP, V, type Rig,
 } from './rig';
 
 /** What someone is doing, for his whole body. */
 export type Mode = 'move' | 'talk' | 'listen' | 'text' | 'wave' | 'crouch' | 'sit' | 'joints' | 'fall' | 'rise';
 
 /** What CrowdView knows of someone this frame. */
-export interface Act {
+/** What his face does: a mouth speaking (0..1 open, -1 round .. 1 spread; `speaks` 0 is his own), and what he feels (0..1 each). */
+export interface Mien {
+  speaks: number;
+  open: number;
+  wide: number;
+  anger: number;
+  fear: number;
+  smile: number;
+}
+export const STILL: Readonly<Mien> = { speaks: 0, open: 0, wide: 0, anger: 0, fear: 0, smile: 0 };
+
+export interface Act extends Mien {
   mode: Mode;
   x: number;
   y: number;
@@ -49,12 +60,13 @@ export interface Act {
   crouch: number;
   /** His right arm as he holds a phone to his ear (0..1). */
   phone: number;
-  /** Near enough for feet on kerbs and eyes that move. */
+  /** Near enough for feet on kerbs and eyes that move, and for the rest of a face. */
   near: boolean;
+  close: boolean;
 }
 
 export function makeAct(): Act {
-  return { mode: 'move', x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, near: true };
+  return { mode: 'move', x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, near: true, close: true, ...STILL };
 }
 
 interface Foot {
@@ -160,7 +172,11 @@ export class Body {
 
   /** Each hand's shape, the one it comes from and how far it has come, and the one it was last told to take. */
   readonly hands = [0, 1].map(() => ({ pose: HAND.relaxed as HandPose, from: HAND.relaxed as HandPose, t: 1, next: HAND.relaxed as HandPose }));
-  readonly eyes = { yaw: 0, pitch: 0, blink: 0, jaw: 0 };
+  readonly eyes = { yaw: 0, pitch: 0, blink: 0, jaw: 0, wide: 0 };
+  /** How far each of rig.ts SOFT is shifted, in the head's frame (m). */
+  readonly soft = SOFT.map(() => V());
+  private readonly mien: Mien = { ...STILL };
+  private pain = 0;
   private blinkAt: number;
   frame = -10;
   /** How long he has been drawn (s). */
@@ -749,6 +765,14 @@ export class Body {
       const d = T.a.copy(act.look).applyQuaternion(this.headTurn(T.q).invert());
       yaw = clamp(Math.atan2(d.x, d.z), -0.5, 0.5);
       pitch = clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.3, 0.3);
+      // From one eye of the other's to the other and his mouth; who speaks looks aside for his words now and then.
+      const n = Math.floor(time * 1.3 + hash(this.id, 23) * 10);
+      yaw += (hash(this.id, n) - 0.5) * 0.07;
+      pitch += (hash(this.id, n + 31) - 0.6) * 0.05;
+      if (act.speaks > 0 && hash(this.id, Math.floor(n / 2) + 57) < 0.22) {
+        yaw += hash(this.id, n + 91) < 0.5 ? -0.24 : 0.24;
+        pitch += 0.07;
+      }
     } else if (!limp) {
       // Looking about: from one thing to the next, a second or so on each.
       const n = Math.floor(time * 0.7 + hash(this.id, 21) * 10);
@@ -762,8 +786,45 @@ export class Body {
     const shut = this.blinkAt < 0 ? Math.sin((-this.blinkAt / 0.16) * Math.PI) : 0;
     const hurt = this.blow.time >= 0 && this.blow.time < 0.35 ? 1 - this.blow.time / 0.35 : 0;
     e.blink = limp ? 0.75 : Math.max(shut, hurt * 0.8);
-    const talk = mode === 'talk' || this.phone > 0.6 ? Math.max(0, Math.sin(time * 11 + this.id) * Math.sin(time * 4.3 + this.id * 2)) * 0.35 : 0;
-    e.jaw = damp(e.jaw, limp ? 0.3 : Math.max(hurt * 0.8, act.panic ? 0.45 : 0, talk), 16, dt);
+    const talk = act.speaks > 0 ? 0 : mode === 'talk' || this.phone > 0.6 ? Math.max(0, Math.sin(time * 11 + this.id) * Math.sin(time * 4.3 + this.id * 2)) * 0.35 : 0;
+    if (!act.close) {
+      e.wide = 0;
+      e.jaw = damp(e.jaw, limp ? 0.3 : Math.max(hurt * 0.8, act.panic ? 0.45 : 0, talk), 16, dt);
+      return;
+    }
+    // What he feels comes over his face in a tenth of a second and goes in a second.
+    const m = this.mien;
+    for (const f of ['anger', 'fear', 'smile'] as const) m[f] = damp(m[f], limp ? 0 : act[f], act[f] > m[f] ? 14 : 3, dt);
+    this.pain = damp(this.pain, limp ? 0 : hurt > 0 ? 1 : mode === 'fall' ? 0.7 : 0, hurt > 0 ? 30 : 2.5, dt);
+    const says = act.speaks > 0;
+    m.open = damp(m.open, says ? act.open : talk * 1.6, 26, dt);
+    m.wide = damp(m.wide, says ? act.wide : talk > 0 ? Math.sin(time * 6.1 + this.id) * 0.5 : 0, 18, dt);
+    const { open, wide, anger, fear, smile } = m;
+    const pain = this.pain;
+    e.wide = fear * (1 - pain);
+    if (!limp) e.blink = Math.max(shut, hurt * 0.8, 0.22 * anger, 0.55 * pain, 0.12 * smile);
+    e.jaw = limp ? damp(e.jaw, 0.3, 16, dt) : Math.min(1, Math.max(0.62 * open, 0.4 * fear, 0.5 * pain, 0.1 * anger));
+    // Lips, corners, brows (inner, outer) and cheeks: mm of shift, the left side's, mirrored for the right.
+    const round = Math.max(0, -wide);
+    const spread = Math.max(0, wide);
+    const w = Math.max(open, Math.abs(wide) * 0.6);
+    const lip = this.soft;
+    lip[0]!.set(0, 1.6 * open + 2.6 * pain + 1.2 * anger + 0.8 * smile, 2.6 * round * w);
+    lip[1]!.set(0, -1.4 * open * (1 - round) - 1.2 * pain - 1.4 * fear, 2.8 * round * w - 0.5 * anger);
+    const x = 3.2 * spread * w - 5 * round * w + 3.4 * smile + 3 * fear + 3 * pain - 1.2 * anger;
+    const y = -3.4 * e.jaw + 3.6 * smile - 2.2 * fear - 2.2 * anger + 0.6 * pain;
+    const iy = 4.2 * fear - 4.6 * anger - 3.4 * pain + 0.8 * smile + 1.4 * open;
+    const ix = -1.8 * anger - 1.4 * pain - 0.8 * fear;
+    const oy = 1.2 * fear + 1.2 * anger - 2 * pain + 0.8 * smile + 1.4 * open;
+    const cy = 2.4 * smile + 3 * pain + 0.8 * anger;
+    for (const s of [0, 1] as const) {
+      const g = s ? -1 : 1;
+      lip[2 + s]!.set(g * x, y, 2 * round * w - 1.6 * (spread * w + smile));
+      lip[4 + s]!.set(g * ix, iy, 0);
+      lip[6 + s]!.set(0, oy, 0);
+      lip[8 + s]!.set(g * 0.6 * smile, cy, 1.2 * smile);
+    }
+    for (const v of lip) v.multiplyScalar(0.001);
   }
 
   // ---------------------------------------------------------------------------

@@ -53,6 +53,22 @@ export const SCENES = {
   crouchAim: { eye: [2.6, 1.3, 1.6], at: [0, 0.8, 0.2], fov: 40, player: true, frames: 10, cols: 5, size: [360, 330], every: 6, setup: (k) => { k.g.give('rifle'); k.sim.player.inventory.current = 'rifle'; k.track = k.sim.player; }, input: (f) => ({ crouch: true, aim: f > 14, firePressed: f === 40, fire: f >= 40, moveX: f > 46 ? 1 : 0 }) },
   crouchPistol: { eye: [2.0, 1.3, 2.0], at: [0, 0.8, 0.2], fov: 40, player: true, frames: 5, cols: 5, size: [360, 330], every: 8, setup: (k) => { k.g.give('pistol'); k.sim.player.inventory.current = 'pistol'; k.track = k.sim.player; }, input: (f) => ({ crouch: true, aim: true, pitch: f > 20 ? 0.4 : 0 }) },
   crouchView: { playerCamera: true, player: true, frames: 6, cols: 3, size: [640, 360], every: 10, setup: (k) => { const v = k.sim.spawnVehicle('sedan', k.home.x, k.home.z + 2.2, Math.PI / 2); v.persistent = true; k.g.give('pistol'); k.sim.player.inventory.current = 'pistol'; }, input: (f) => ({ crouch: f > 12, aim: f > 36 }) },
+  // Faces close up, a row a person: calm, an ah, an ee, an oo, a smile, anger, fear, and struck.
+  faces: {
+    eye: [0.28, 1.64, 1.0], at: [0, 1.6, 0], fov: 22, frames: 48, cols: 8, size: [300, 330], every: 16, warm: 1,
+    setup: (k) => { k.voice = k.R.crowd.voice; k.set = (n) => { for (const c of k.made.splice(0)) k.sim.removeCharacter(c); k.c = k.person(0, 0, { role: n === 4 ? 'player' : n === 5 ? 'gang' : 'civilian' }); }; },
+    each: (f, k) => {
+      if (f < 0) return;
+      const shot = Math.floor((f + 15) / 16);
+      const [who, how] = [Math.floor(shot / 8), shot % 8];
+      if (k.who !== who) { k.who = who; k.set(who); const y = k.c.appearance.height * 1.62; k.eye = [0.28, y + 0.03, 1.0]; k.at = [0, y - 0.01, 0]; }
+      const say = [null, [1, 0], [0.45, 1], [0.6, -1]][how];
+      k.R.crowd.voice = say ? (c, out) => { out.open = say[0]; out.wide = say[1]; return true; } : null;
+      const mode = { 4: 'chat', 5: 'fight', 6: 'flee' }[how];
+      k.c.pretend = mode ? { mode, threat: null, target: null, group: 0 } : null;
+      if (how === 7 && f % 16 === 12) k.R.crowd.noteHit(k.c, 0.3, -1, 12, 'head', 'melee');
+    },
+  },
   // Those whose clothes are dyed, a row of them in new colours: no patch of the shirt's on the trousers.
   dyed: { eye: [0, 1.3, 7], at: [0, 0.95, 0], fov: 40, frames: 3, cols: 1, size: [1500, 560], every: 30, warm: 40, setup: (k) => { for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); }, each: (f, k) => { if (f === 0 || f === 31) { const made = k.made.splice(0); for (const c of made) k.sim.removeCharacter(c); for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); } } },
   copsLow: { eye: [6, 2.2, 3], at: [0, 0.8, 0.6], fov: 44, frames: 8, cols: 4, size: [440, 330], every: 10, setup: (k) => { for (let i = 0; i < 3; i++) { const c = k.person(-1.6 + i * 1.6, 0, { role: i === 1 ? 'swat' : 'cop', gun: i === 1 ? 'rifle' : 'pistol' }); c.aimYaw = 0; } }, each: (f, k) => { for (const c of k.made) { c.aiming = true; c.crouching = f > 8 && f < 60; } } },

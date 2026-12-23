@@ -10,12 +10,12 @@ import { clamp } from '../core/math';
 import type { Character } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { SKELETON } from '../sim/pose';
-import { Body, hash, makeAct, type Act } from './people/body';
+import { Body, hash, makeAct, STILL, type Act, type Mien } from './people/body';
 import { CLOTH_MAP, CLOTH_PARS, clothKeys, dye, trousersAt } from './people/cloth';
 import { HAND, HAND_TEXELS, writeHandPoses, type Grip } from './people/hands';
 import { decodeMoves, type MotionSet, type RawMoves } from './people/motions';
 import type { Solid } from './people/ragdoll';
-import { ARMS, CHEST, chain, CLAVICLES, FACE_AT, FINGERS, FINGERS_AT, HEAD, LEGS, limbFrame, makeRig, middle, N, NECK, PELVIS, Q, SPINE, SPINE1, V, type RestBone, type Rig } from './people/rig';
+import { ARMS, CHEST, chain, CLAVICLES, FACE_AT, FINGERS, FINGERS_AT, HEAD, JAW_AT, LEGS, limbFrame, makeRig, middle, N, NECK, PELVIS, Q, SOFT, SOFT_AT, SPINE, SPINE1, V, type RestBone, type Rig } from './people/rig';
 
 const LOD_COUNT = 3;
 /** Drawn at the first level of detail he is at least this tall for (pixels). */
@@ -24,8 +24,9 @@ const LOD_PIXELS = [170, 60, 0] as const;
 const NEAR_PIXELS = 60;
 const MAX = 240;
 const MAX_EACH = 64;
-/** A person's row: his bones, his face's, a texel for each hand (its pose, the one it leaves, how far, whose hands), and the colours of his clothes (cloth.ts). */
-const HANDS_AT = FINGERS_AT * 3;
+/** A person's row: his bones, his eyes', lids' and jaw's, a texel for how far each of the soft ones is shifted, one for each hand (its pose, the one it leaves, how far, whose hands), and the colours of his clothes (cloth.ts). */
+const SHIFTS_AT = SOFT_AT * 3;
+const HANDS_AT = SHIFTS_AT + SOFT.length;
 const DYE_AT = HANDS_AT + 2;
 const TEXELS = DYE_AT + 2;
 const PER_ROW = 8;
@@ -39,6 +40,8 @@ const PALM = 0.085;
 /** An eyelid closes by this much (rad), the lower one and the jaw by these. */
 const LID = 0.62;
 const LOWER_LID = 0.16;
+/** ...and is drawn back by this when he stares. */
+const WIDE_LID = 0.16;
 const JAW = 0.3;
 
 /** One body: its skeleton, and its batches. */
@@ -131,6 +134,8 @@ export class AvatarCrowd {
   private readonly states = new Map<Character, State>();
   private readonly cast = new WeakMap<Character, Person>();
   private readonly data: Float32Array;
+  /** What the face of the character begun is doing, for CrowdView to say before he is posed. */
+  readonly mien: Mien = { ...STILL };
   private readonly bones: THREE.DataTexture;
   private readonly fingers: THREE.DataTexture;
   private motions: MotionSet | null = null;
@@ -302,10 +307,15 @@ vec4 boneTexel( int i ) {
 		if ( aWeight[ i ] <= 0.0 ) continue;
 		int b = int( aBone[ i ] + 0.5 );
 		if ( b < ${FINGERS_AT} ) {
+			vec3 shift = vec3( 0.0 );
+			if ( b >= ${SOFT_AT} ) {
+				shift = boneTexel( ${SHIFTS_AT - SOFT_AT} + b ).xyz;
+				b = b == ${SOFT_AT + 1} ? ${JAW_AT} : ${HEAD};
+			}
 			b *= 3;
-			bone0 += aWeight[ i ] * boneTexel( b );
-			bone1 += aWeight[ i ] * boneTexel( b + 1 );
-			bone2 += aWeight[ i ] * boneTexel( b + 2 );
+			bone0 += aWeight[ i ] * ( boneTexel( b ) + vec4( 0.0, 0.0, 0.0, shift.x ) );
+			bone1 += aWeight[ i ] * ( boneTexel( b + 1 ) + vec4( 0.0, 0.0, 0.0, shift.y ) );
+			bone2 += aWeight[ i ] * ( boneTexel( b + 2 ) + vec4( 0.0, 0.0, 0.0, shift.z ) );
 			continue;
 		}
 		// A finger: its pose in the hand at rest, and the hand.
@@ -419,6 +429,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     }
     this.now = s;
     this.posed = this.hasBody = this.hasHead = false;
+    Object.assign(this.mien, STILL);
     this.curl = 0;
     for (const l of this.limbs) l.on = false;
     for (const h of this.holds) h.on = false;
@@ -433,11 +444,18 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
   pose(act: Act, tall: number): Body {
     const s = this.now!;
     act.near = tall >= NEAR_PIXELS;
+    act.close = tall >= LOD_PIXELS[0];
+    Object.assign(act, this.mien);
     s.body.ground = act.near && this.solid ? this.solid.height : null;
     s.body.pose(act, this.dt, this.time, s.frame < this.frame - 1, this.solid, () => this.fromJoints(s));
     s.frame = this.frame;
     this.posed = true;
     return s.body;
+  }
+
+  /** Whether whoever is `tall` pixels high has a face that moves. */
+  hasFace(tall: number): boolean {
+    return tall >= LOD_PIXELS[0];
   }
 
   /** Hit from the way (x, z) points: see Body.struck. */
@@ -588,12 +606,16 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
       for (const [e, upper] of LIDS) {
         // About the middle of the eye; the upper lid follows a look up or down.
         const pivot = rig.restP[FACE_AT + e]!;
-        T.e.set(upper > 0 ? lidTurn(eyes.blink, -eyes.pitch) : -LOWER_LID * eyes.blink, 0, 0);
+        T.e.set(upper > 0 ? lidTurn(eyes.blink, -eyes.pitch) - WIDE_LID * eyes.wide : -LOWER_LID * (eyes.blink - 0.5 * eyes.wide), 0, 0);
         o = this.bone(T.q.copy(head).multiply(T.r.setFromEuler(T.e)), pivot, at(pivot), k, o);
       }
-      const jaw = rig.restP[FACE_AT + 6]!;
+      const jaw = rig.restP[JAW_AT]!;
       T.e.set(JAW * eyes.jaw, 0, 0);
-      this.bone(T.q.copy(head).multiply(T.r.setFromEuler(T.e)), jaw, at(jaw), k, o);
+      o = this.bone(T.q.copy(head).multiply(T.r.setFromEuler(T.e)), jaw, at(jaw), k, o);
+      for (const v of s.body.soft) {
+        T.a.copy(v).multiplyScalar(k).applyQuaternion(head).toArray(d, o);
+        o += 4;
+      }
     }
     o = start + HANDS_AT * 4;
     for (const h of hands) {

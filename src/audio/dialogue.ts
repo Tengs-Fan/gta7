@@ -6,6 +6,7 @@
 //   clip -> [phone: HP 300 -> LP 3400 -> drive] -> gain -> UI bus
 
 import { dialogueKey, SPEECH } from '../sim/speech';
+import { mouthOf, type Mouth } from './lips';
 import { withinParam } from './mixer';
 import type { SpeechBank } from './speech';
 import type { NodeTally } from './tally';
@@ -16,6 +17,7 @@ const PHONE_LEVEL = 1.1;
 const CUT = 0.05;
 
 interface Line {
+  speaker: string;
   buffer: AudioBuffer;
   phone: boolean;
   /** Seconds of the clip already heard before the current source started. */
@@ -53,7 +55,7 @@ export class Dialogue {
     return this.bank.load(id).then(
       (buffer) => {
         if (serial !== this.serial) return;
-        this.line = { buffer, phone: speaker.endsWith(' (phone)'), offset: 0, startedAt: null, src: null, gain: null };
+        this.line = { speaker, buffer, phone: speaker.endsWith(' (phone)'), offset: 0, startedAt: null, src: null, gain: null };
         if (!this.paused) this.start(this.line);
       },
       () => undefined,
@@ -72,6 +74,16 @@ export class Dialogue {
     }
     if (l.startedAt !== null) l.offset += this.ctx.currentTime - l.startedAt;
     this.release(l);
+  }
+
+  /** Who is saying a line here and now (not down a phone), his mouth into `out`; null when nobody is. */
+  mouth(out: Mouth): string | null {
+    const l = this.line;
+    if (!l || l.phone || l.startedAt === null) return null;
+    const t = l.offset + this.ctx.currentTime - l.startedAt;
+    if (t > l.buffer.duration) return null;
+    mouthOf(l.buffer).at(t, out);
+    return l.speaker;
   }
 
   /** Stops the line playing. */

@@ -589,6 +589,7 @@ const B = {
   swing: {} as Swing,
 };
 const S = {
+  mouth: { open: 0, wide: 0 },
   /** Instance matrix being written. */
   inst: new THREE.Matrix4(),
   /** Body frame rotation of the character being posed (chest, lying or seat frame). */
@@ -1026,6 +1027,7 @@ const SIGHT_UP = 0.075;
 /** Faces turn to what they look at for those at least this tall on screen (pixels), and to the player within this far (m). */
 const LOOK_PIXELS = 90;
 const LOOK_NEAR = 6;
+const STARE_NEAR = 13;
 /** A punch lasts this long (s; Character.punchTimer). */
 const PUNCH_TIME = 0.32;
 /** His fists stay up this long after a blow (s). */
@@ -1169,6 +1171,11 @@ export class CrowdView {
   private frameDt = 0;
   /** How far down a ducking driver is (Character.act), and when someone ran from a car he left standing open (`time`). */
   private readonly ducks = new WeakMap<Character, number>();
+  /** What the mouth of `c` does as a recorded line of his plays, into `out`; false when none does (AudioEngine.mouthOf). */
+  voice: ((c: Character, out: { open: number; wide: number }) => boolean) | null = null;
+  /** Those who stand and talk near the camera, by their group, and whether the player is worth a look (striking) this frame. */
+  private readonly groups = new Map<number, Character[]>();
+  private stared = false;
   /** Players someone stands up to with his fists this frame. */
   private readonly boxed = new Set<Character>();
   private readonly ranFrom = new WeakMap<Character, number>();
@@ -1562,7 +1569,9 @@ export class CrowdView {
     this.nearShare = 1 - far;
     this.farAt = -1;
     const f = this.far;
-    if ((this.posing && this.avatars.start(this.posing, this.posing === this.player)) || far <= 0 || f.n >= MAX) {
+    const body = this.posing && this.avatars.start(this.posing, this.posing === this.player);
+    if (body) this.feel(this.posing!);
+    if (body || far <= 0 || f.n >= MAX) {
       this.nearShare = 1;
       return;
     }
@@ -1855,6 +1864,14 @@ export class CrowdView {
     }
     this.boarding.begin(dt);
     this.frameDt = dt;
+    this.stared = !!this.player && this.striking(this.player);
+    this.groups.clear();
+    for (const c of chars) {
+      if (c.removed || c.brain?.mode !== 'chat' || c.speed > 0.3 || (c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > 2500) continue;
+      const g = this.groups.get(c.brain.group);
+      if (g) g.push(c);
+      else this.groups.set(c.brain.group, [c]);
+    }
     this.boxed.clear();
     for (const c of chars) if (c.brain?.target?.isPlayer && fistsUp(c)) this.boxed.add(c.brain.target);
     for (const c of chars) {
@@ -2483,10 +2500,45 @@ export class CrowdView {
     this.live = null;
   }
 
-  /** Whether it is `c`'s turn to talk in the group he stands with (a few seconds each). */
+  /** Whose turn it is to talk in the group `c` stands with (a few seconds each), or null when he is not in one. */
+  private speakerOf(c: Character): Character | null {
+    const g = this.groups.get(c.brain!.group);
+    return g ? g[Math.floor(this.time / 4.5 + hash(c.brain!.group, 2) * 5) % g.length]! : null;
+  }
+
   private speaking(c: Character): boolean {
-    const n = Math.floor(this.time / 4.5 + hash(c.brain!.group, 2) * 5);
-    return (n + c.id) % 2 === 0;
+    return this.speakerOf(c) === c;
+  }
+
+  /** The face of the character about to be posed (Mien), if he is near enough to have one: what he says, and what he feels. */
+  private feel(c: Character): void {
+    const m = this.avatars.mien;
+    if (!this.avatars.hasFace(this.tall)) return;
+    if (this.voice && c.alive && this.voice(c, S.mouth)) {
+      m.speaks = 1;
+      m.open = S.mouth.open;
+      m.wide = S.mouth.wide;
+    }
+    if (!c.alive) return;
+    const mode = c.brain?.mode;
+    const ran = this.time - (this.ranFrom.get(c) ?? -Infinity) < RUNS_LOW;
+    if (mode === 'flee' || mode === 'cower' || c.act === 'duck' || ran) m.fear = 1;
+    else if (c.punchTimer > 0 || mode === 'fight' || fistsUp(c) || this.boxed.has(c)) m.anger = 1;
+    else if (aimed(c)) m.anger = 0.55;
+    else if (mode === 'chat') m.smile = 0.25 + 0.75 * Math.max(0, Math.sin(this.time * 0.7 + hash(c.id, 71) * 7));
+    else if (c.hailTimer > 0) m.smile = 0.5;
+  }
+
+  /** The vehicle the player drawn as himself is in. */
+  get localVehicle(): Vehicle | null {
+    return this.player?.vehicle ?? null;
+  }
+
+  /** Whether the player does something anyone about would look at: runs, has a gun up, fires, or comes by fast in a car. */
+  private striking(p: Character): boolean {
+    const v = p.vehicle;
+    if (v) return Math.hypot(v.vel.x, v.vel.z) > 7;
+    return p.speed > 4.6 || p.shotTimer > 0 || (aimed(p) && isGun(p.inventory.current)) || p.punchTimer > 0;
   }
 
   /** What `c` looks at, into the act: along his aim, at who threatens him or talks to him, the player along his camera. */
@@ -2512,7 +2564,18 @@ export class CrowdView {
     const b = c.brain;
     const p = this.player;
     let at: Character | null = c.talk ? c.talk.to : b && b.mode !== 'flee' && b.threat && !b.threat.removed ? b.threat : (b?.target ?? null);
-    if (!at && p && p.state === 'normal' && hash(c.id, 43) < 0.55 && (p.pos.x - c.pos.x) ** 2 + (p.pos.z - c.pos.z) ** 2 < LOOK_NEAR * LOOK_NEAR) at = p;
+    if (!at && b?.mode === 'chat') {
+      // At who talks, and he at one of the others.
+      const g = this.groups.get(b.group);
+      const speaker = this.speakerOf(c);
+      at = speaker !== c ? speaker : (g?.[(g.indexOf(c) + 1) % g.length] ?? null);
+    }
+    if (p && (!at || b?.mode === 'chat')) {
+      const d = Math.hypot(p.pos.x - c.pos.x, p.pos.z - c.pos.z);
+      // Most look up at who runs, drives or points a gun past them; about half at anyone close by.
+      if (d < STARE_NEAR && this.stared && hash(c.id, 47) < 0.85) at = p;
+      else if (!at && d < LOOK_NEAR && p.state === 'normal' && hash(c.id, 43) < 0.55) at = p;
+    }
     if (!at || at === c) return;
     a.look.set(at.pos.x - c.pos.x, at.pos.y + 1.6 * at.appearance.height - c.pos.y - 1.6 * c.appearance.height, at.pos.z - c.pos.z);
     // Nobody looks over his shoulder at a passer-by.
