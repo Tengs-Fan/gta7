@@ -57,6 +57,8 @@ export interface SimOptions {
   world?: StaticWorld;
   /** Ambient traffic, pedestrians and parked cars. */
   ambient?: boolean;
+  /** Clerks and customers in the shops one can walk into (shops.ts); with the ambient life unless said. */
+  shopPeople?: boolean;
   /** Police respond to crimes. */
   police?: boolean;
   startHour?: number;
@@ -145,6 +147,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
   private readonly systems = new SystemSlots();
 
   ambient: boolean;
+  readonly shopPeople: boolean;
   policeEnabled: boolean;
   /** See SimOptions.serviceVehicles. */
   serviceVehicles: boolean;
@@ -164,6 +167,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.clock = new GameClock(opts.startHour ?? 16);
     this.weather = new WeatherSystem(opts.seed ?? 7, opts.weather ?? 'clear');
     this.ambient = opts.ambient ?? true;
+    this.shopPeople = opts.shopPeople ?? this.ambient;
     this.policeEnabled = opts.police ?? true;
     this.serviceVehicles = opts.serviceVehicles ?? false;
     const extras = opts.streetCrime ?? false;
