@@ -15,13 +15,15 @@ export interface SceneView {
 }
 
 /** Vertical fields of view (degrees): longer lenses than the game's own, as faces want. */
-const FOV = { wide: 40, over: 30, close: 24, hand: 34, guest: 34, long: 15 } as const;
+const FOV = { wide: 40, over: 30, close: 24, hand: 34, guest: 34, long: 15, page: 13 } as const;
 /** How far (m) the camera creeps in over a second, and at most. */
 const CREEP = 0.035;
 const CREEP_MAX = 0.2;
 /** Two he watches have met when they are this near (m), and are then seen from so far beside them. */
 const MET = 1.8;
 const HANDS_OFF = 3.4;
+/** Where the leaf is held (m): out before whoever holds it, to the right of them, and how high. */
+const LEAF_AT = { out: 0.5, right: 0.08, up: 1.2 } as const;
 /** It keeps this far (m) off a wall. */
 const SKIN = 0.3;
 
@@ -74,6 +76,14 @@ export function sceneView(world: StaticWorld, scene: Scene, player: Character, t
     out.fov = FOV.long;
     const free = room(world, mid.x, mid.y, mid.z, out.eye);
     if (free < off) out.eye.lerpVectors(mid, out.eye, free / off);
+    return out;
+  }
+  if (scene.shot === 'page') {
+    // Over his shoulder on the leaf in the other's hand (crowd.ts holds it there), near enough to read.
+    const s = c.appearance.height;
+    out.at.set(c.pos.x - fx * LEAF_AT.out - fz * LEAF_AT.right, c.pos.y + LEAF_AT.up * s, c.pos.z - fz * LEAF_AT.out + fx * LEAF_AT.right);
+    out.eye.set(out.at.x - fx * 1.3 + fz * 0.26, out.at.y + 0.72, out.at.z - fz * 1.3 - fx * 0.26);
+    out.fov = FOV.page;
     return out;
   }
   // The side of the line between them: away from the car, which is to be in the picture, else the one with more room.

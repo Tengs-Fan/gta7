@@ -455,7 +455,7 @@ function* thePage(m: MissionCtx, { vera, lou, dex }: { vera: Character; lou: Cha
         : [VERA, 'Benny Two-Tone. There is a line through his name now. I will not ask you about it, and nobody else will either.'],
       [VERA, 'The rest of this book belongs to me. This page was never in it.'],
     ],
-    { at: { who: vera, ...lakeside }, guests: [{ c: lou, name: LOU }, { c: dex, name: DEX }], gift: 'page', max: 50 },
+    { at: { who: vera, ...lakeside }, guests: [{ c: lou, name: LOU }, { c: dex, name: DEX }], gift: 'page', insert: 2.6, max: 54 },
   );
   yield* m.say(LOU, 'Come on, baby. The coffee is getting cold.');
 }

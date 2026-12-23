@@ -29,9 +29,8 @@ const MANAGER_NEAR = 4;
 /** The officers in the street before the bank, at most, and two more every so often (s). */
 const AT_THE_FRONT = 4;
 const WAVE = 6;
-/** Out of the alley before they know: nobody new comes for this long (s), and the fourth star after this long. */
-const HEAD_START = 14;
-const FOURTH_STAR = 40;
+/** Out of the alley before they know: nobody new comes for this long (s). */
+const HEAD_START = 20;
 
 const INSIDE: Line = [DEX_PHONE, 'Marble. Real marble. Stand there as if you had savings, and then show them the gun.'];
 const TELLER: Line = [DEX_PHONE, 'One of the tellers is going to be brave. There is always one. Point it at that one.'];
@@ -186,12 +185,12 @@ function* theVault(m: MissionCtx, hold: BankHold, held: Held): Script {
 /** Ten loads into the bags while the street before the bank fills up. */
 function* theBags(m: MissionCtx, hold: BankHold): Script {
   const { sim } = m;
-  const mk = m.mark(hold.bags, 'Money', 0xffd23d, 1.5);
+  const mk = m.mark(hold.bags, 'Money', 0xffd23d, 1.8);
   m.objective('Fill the bags');
   let filled = 0;
   yield m.until((dt) => {
     const p = sim.player;
-    if (p.state === 'normal' && Math.hypot(p.pos.x - hold.bags.x, p.pos.z - hold.bags.z) < 1.6) filled += dt / BAG_TAKES;
+    if (p.state === 'normal' && Math.hypot(p.pos.x - hold.bags.x, p.pos.z - hold.bags.z) < 1.9) filled += dt / BAG_TAKES;
     const n = Math.min(LOADS, Math.floor(filled));
     hold.setLoads(LOADS - n);
     m.counter = `BAGS ${n}/${LOADS}`;
@@ -233,15 +232,8 @@ function* theBack(m: MissionCtx): Script {
   m.objective('Escape to the Marina');
   sim.police.shutUntil = sim.time + HEAD_START;
   const away = sim.time;
-  let fourth = false;
-  const watch = m.watch(() => {
-    if (fourth || sim.time - away < FOURTH_STAR) return;
-    fourth = true;
-    pinWanted(sim, 4);
-  });
   const calls = onTheWay(m, { when: [[() => sim.time - away > HEAD_START && hunted(sim)(), NOTICED]] });
   yield* m.goTo(marina.x, marina.z, { radius: 7, label: 'Marina' });
-  m.unwatch(watch);
   m.unwatch(calls);
 }
 

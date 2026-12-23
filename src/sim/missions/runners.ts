@@ -93,7 +93,7 @@ function* handOver(m: MissionCtx, c: Character, line: Line): Script {
       const node = sim.world.walk.nodes[sim.world.walk.nearestNode(c.pos.x, c.pos.z)]!;
       walkTo(sim, c, node.x, node.z, 1.8);
     }
-    c.talk = t < 4 ? { speaks: true, to: sim.player, gives: t > 0.2 && t < 1.7 ? 'page' : null } : null;
+    c.talk = t < 4 ? { speaks: true, to: sim.player, gives: t > 0.2 && t < 1.7 ? 'envelope' : null } : null;
     if (t >= 4) m.unwatch(hand);
   });
   m.call(...line);

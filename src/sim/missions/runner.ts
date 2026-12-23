@@ -266,6 +266,10 @@ export class MissionCtx {
         if (scene) people.line(scene, n, lines.length, speaker);
         yield* this.say(speaker, text);
       }
+      if (scene && opts.insert && !scene.skipped) {
+        scene.insertUntil = this.sim.time + opts.insert;
+        yield this.until(() => scene.skipped || this.sim.time >= scene.insertUntil);
+      }
     } finally {
       this.scene = null;
       if (scene) people.end(scene);

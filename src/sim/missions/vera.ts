@@ -145,8 +145,8 @@ function* theEnvelope(m: MissionCtx, courier: Vehicle, driver: Character, buyer:
     given += dt;
     driver.moveSpeed = 0;
     driver.heading = Math.atan2(buyer.pos.x - driver.pos.x, buyer.pos.z - driver.pos.z);
-    driver.talk = { speaks: false, to: buyer, gives: given > 0.5 && given < 2.3 ? 'page' : null };
-    buyer.talk = { speaks: given > 2.1, to: driver, gives: given >= 2.3 && given < 3.4 ? 'page' : null };
+    driver.talk = { speaks: false, to: buyer, gives: given > 0.5 && given < 2.3 ? 'envelope' : null };
+    buyer.talk = { speaks: given > 2.1, to: driver, gives: given >= 2.3 && given < 3.4 ? 'envelope' : null };
   });
   yield* m.wait(2.1);
   yield* m.say(SERGEANT, 'It feels light. It always feels light.');

@@ -37,6 +37,7 @@ import { cabinLayout, type CabinLayout, drawnFrame, riderSeat, VehicleView, type
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
 import { uploadLive } from './fx/upload';
+import { leafGeometry, leafTexture } from './ledgerPage';
 import { GUN_IDS, gunGeometry, heldModel, HELD_IDS, type GunId } from './weaponModels';
 
 const MAX = 240;
@@ -1162,6 +1163,8 @@ export class CrowdView {
   private readonly weapons = new Map<WeaponId, Part>();
   /** A witness's phone held to his ear (Character.phoneTimer). */
   private readonly phone: Part;
+  private readonly envelope: Part;
+  private readonly leaf: Part;
   private readonly cigarette: Part;
   /** One puff of someone smoking: off the lit end, which glows by `draw` (0..1), or the breath from his lips going `way` (Effects). */
   smoke: ((what: 'tip' | 'breath', at: THREE.Vector3, way: THREE.Vector3, draw: number) => void) | null = null;
@@ -1343,6 +1346,11 @@ export class CrowdView {
     const weaponGeo = Object.fromEntries(GUN_IDS.map((g) => [g, gunGeometry(g)])) as Partial<Record<Gun, THREE.BufferGeometry>>;
     this.phone = make(box(0.05, 0.1, 0.016, 0, 0.03, 0), MAX);
     this.phone.mesh.name = 'held-phone';
+    this.envelope = make(box(0.115, 0.215, 0.007, 0, 0, 0), 4);
+    this.envelope.mesh.name = 'held-envelope';
+    this.leaf = make(leafGeometry(), 1);
+    this.leaf.mesh.name = 'held-page';
+    (this.leaf.mesh.material as THREE.MeshStandardMaterial).map = leafTexture();
     this.cigarette = make(cigaretteGeometry(), 24);
     this.cigarette.mesh.name = 'held-cigarette';
     // Melee weapons and throwables (weaponModels.ts heldModel): along +y out of the fist, coloured by their vertices.
@@ -1938,7 +1946,7 @@ export class CrowdView {
     this.camX = camX;
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
-    this.phone.n = 0;
+    this.phone.n = this.envelope.n = this.leaf.n = 0;
     this.cigarette.n = 0;
     this.frame++;
     this.time += dt;
@@ -2071,6 +2079,8 @@ export class CrowdView {
       uploadLive(p.mesh.geometry.getAttribute('instanceMag') as THREE.BufferAttribute, p.n);
     }
     finish(this.phone);
+    finish(this.envelope);
+    finish(this.leaf);
     finish(this.cigarette);
     const far = this.far;
     far.geometry.instanceCount = far.n;
@@ -2609,12 +2619,19 @@ export class CrowdView {
       this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.3), S.d1.copy(left).addScaledVector(high, -0.4), pole);
       free = 1;
     } else if (c.talk?.gives && calm) {
-      // Held out to whoever they talk to, on an open palm: a gun, a fold of notes, or a page out of a book.
+      // Held out to whoever they talk to, on an open palm: a gun, a fold of notes, an envelope, or a page out of a book.
       S.pa.copy(S.shR).addScaledVector(fwd, 0.46 * s).addScaledVector(high, -0.24 * s).addScaledVector(left, 0.1);
       pole.copy(high).negate().addScaledVector(left, -0.4).addScaledVector(fwd, -0.3);
       this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.25), S.d1.copy(high), pole);
       const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
-      this.put(gun ?? this.phone, b.carried(1, gun ? ROD : PHONE_READ, S.inst), gun ? 0xffffff : c.talk.gives === 'page' ? 0xefe6cf : 0x6f8f66);
+      if (c.talk.gives === 'page' || c.talk.gives === 'envelope') {
+        // Paper lies across the palm, its head to whoever holds it and its face tipped up to whoever is to read it.
+        const page = c.talk.gives === 'page';
+        const face = S.d1.copy(high).multiplyScalar(0.75).addScaledVector(fwd, 0.66).normalize();
+        const head = S.d2.copy(high).multiplyScalar(0.66).addScaledVector(fwd, -0.75).normalize();
+        S.inst.makeBasis(S.hold2.crossVectors(head, face), head, face).setPosition(S.pa.addScaledVector(high, 0.055 * s).addScaledVector(fwd, 0.03 * s));
+        this.put(page ? this.leaf : this.envelope, S.inst, page ? 0xffffff : 0xe8dcbc);
+      } else this.put(gun ?? this.phone, b.carried(1, gun ? ROD : PHONE_READ, S.inst), gun ? 0xffffff : 0x6f8f66);
       free = 1;
     } else if (smokes) {
       this.smoking(c, b, s);

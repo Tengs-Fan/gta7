@@ -31,6 +31,8 @@ export const OUT = 'Out by the back door, and into the getaway car';
 /** In by the door, a gun on the guard: everybody has his hands up. */
 export function handsUp(sim: Sim): void {
   until(sim, says(sim, 'Go to the First Azura Bank'), 40);
+  // (Whatever he was at before, he walks in with his gun down.)
+  sim.update(TICK, input());
   inBank(sim, 20.65, 4);
   until(sim, says(sim, 'Draw a gun and point it at somebody'), 2);
   sim.player.inventory.current = 'rifle';
