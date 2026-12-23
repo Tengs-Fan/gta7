@@ -4,7 +4,7 @@
 // it: walked with the block on the right, turning into the first street clockwise of the way back at each junction.
 
 import { wrapAngle } from '../core/math';
-import { BEACH_W, BOARDWALK_W, PROMENADE_W, SIDEWALK_W } from './constants';
+import { BEACH_W, BOARDWALK_W, CANAL_RUN, PROMENADE_W, SIDEWALK_W } from './constants';
 import { frameAt, toWorld, type Frame } from './frame';
 import { insetRect, mkRect, type Block, type CityLayout, type Rect, type Side } from './layout';
 import { crossing, insetLoop, largestBox, lineLength, loopArea2, nearestOnLine, offsetLine, OutlineIndex, pointAt, reversed, simplify, subLine, traceField } from './outline';
@@ -132,7 +132,7 @@ export class CityShape {
     }
     this.walkFaces();
     const canal = Array.from({ length: n }, (_, j) => this.lines.get(streetKey(true, canalLine, j))!);
-    this.canal = runOn(Float64Array.from([...canal[0]!, ...canal.slice(1).flatMap((p) => [...p.slice(2)])]), 260);
+    this.canal = runOn(Float64Array.from([...canal[0]!, ...canal.slice(1).flatMap((p) => [...p.slice(2)])]), CANAL_RUN);
     const canalLoops = Array.from({ length: n }, (_, j) => this.canalLoop(canalLine, j)).filter((p) => p !== null);
     this.asphalt = new OutlineIndex([...this.faces.map((f) => f.pts), ...canalLoops]);
     for (let bj = 0; bj < n; bj++) {
