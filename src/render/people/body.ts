@@ -169,6 +169,7 @@ export class Body {
   private gaze = 0;
   private lookYaw = 0;
   private lookPitch = 0;
+  private lookTilt = 0;
 
   /** A blow: how far he is bent by it (x, z of the way it pushes him, rad) and turned, and how fast. */
   private readonly bent = { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0, head: 1, spring: 16 };
@@ -316,7 +317,7 @@ export class Body {
     if (mode !== 'fall') {
       if (mode !== 'joints') this.trunk(act, dt, mode);
       else chain(rig, k, q, p);
-      this.head(act, dt, mode);
+      this.head(act, dt, mode, time);
     } else chain(rig, k, q, p);
     this.face(act, dt, time, mode);
     this.wasDt = dt;
@@ -754,8 +755,25 @@ export class Body {
   // ---------------------------------------------------------------------------
   // Head and face
 
-  private head(act: Act, dt: number, mode: Mode): void {
+  private head(act: Act, dt: number, mode: Mode, time: number): void {
     const { q, p, rig, k } = this;
+    // In a talk nobody holds his head still: it dips as he says something, sways and tilts, and who listens nods.
+    let [dip, sway, tilt] = [0, 0, 0];
+    if (mode === 'talk' || mode === 'listen') {
+      const own = hash(this.id, 25) * 9;
+      sway = 0.05 * Math.sin(time * 0.83 + own) + 0.03 * Math.sin(time * 1.9 + own * 2);
+      tilt = 0.05 * Math.sin(time * 0.57 + own * 3);
+      if (mode === 'talk') {
+        // (By the loudness of what he says, or in the rhythm of talk with nothing to hear.)
+        dip = act.speaks > 0 ? 0.13 * this.mien.open : 0.05 * Math.max(0, Math.sin(time * 4.3 + own));
+        const n = Math.floor(time / 1.7 + own);
+        if (hash(this.id, n + 57) < 0.3) sway += hash(this.id, n + 91) < 0.5 ? -0.16 : 0.16;
+      } else {
+        const n = time / 2.9 + own;
+        const u = (n % 1) * 2.9;
+        if (hash(this.id, Math.floor(n) + 63) < 0.5 && u < 0.9) dip = 0.12 * Math.sin((u / 0.9) * 2 * Math.PI) ** 2;
+      }
+    }
     if (this.gaze > 0.01) {
       // Where he looks, against the way his chest faces.
       const chest = this.chestTurn(T.high);
@@ -763,9 +781,10 @@ export class Body {
       const yaw = clamp(Math.atan2(d.x, d.z), -1.25, 1.25);
       const pitch = clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.8, 0.8);
       const quick = this.aim > 0.5 ? 18 : 7;
-      this.lookYaw = damp(this.lookYaw, yaw, quick, dt);
-      this.lookPitch = damp(this.lookPitch, pitch, quick, dt);
-      T.e1.set(-this.lookPitch, this.lookYaw, this.cheek * 0.22, 'YXZ');
+      this.lookYaw = damp(this.lookYaw, yaw + sway, quick, dt);
+      this.lookPitch = damp(this.lookPitch, pitch - dip, quick + (dip > 0 ? 5 : 0), dt);
+      this.lookTilt = damp(this.lookTilt, tilt, quick, dt);
+      T.e1.set(-this.lookPitch, this.lookYaw, this.cheek * 0.22 + this.lookTilt, 'YXZ');
       const to = T.full.copy(chest).multiply(T.q.setFromEuler(T.e1));
       const mid = T.low.copy(chest).slerp(to, 0.45);
       q[NECK]!.slerp(T.q.copy(mid).multiply(rig.restQ[NECK]!), this.gaze);

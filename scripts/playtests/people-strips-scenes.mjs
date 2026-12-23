@@ -28,7 +28,7 @@ const riders = (kind, { two = true, go = 0, height = 1 } = {}) => ({
 const says = (eye) => ({
   eye, at: [0, 1.57, 0], fov: 16, frames: 24, cols: 6, size: [380, 340], every: 6, warm: 50, player: true,
   before: (k) => { k.log = []; k.game.audio.unlock(); k.sim.events.emit('subtitle', { speaker: 'Mama Lou', text: 'Kai Navarro! Six years inside and you still walk like you own the street.', duration: 8 }); },
-  setup: (k) => { const p = k.sim.player; p.pos.x = k.home.x + 0.4; p.pos.z = k.home.z + 2.2; k.lou = k.person(0, 0, { contact: 'lou' }); k.lou.contact = 'lou'; k.lou.talk = { speaks: true, to: p, gives: '' }; k.eye[1] = 1.62 * k.lou.appearance.height; k.at[1] = 1.57 * k.lou.appearance.height; },
+  setup: (k) => { delete k.game.audio.dialogue.mouth; const p = k.sim.player; p.pos.x = k.home.x + 0.4; p.pos.z = k.home.z + 2.2; k.lou = k.person(0, 0, { contact: 'lou' }); k.lou.contact = 'lou'; k.lou.talk = { speaks: true, to: p, gives: '' }; k.eye[1] = 1.62 * k.lou.appearance.height; k.at[1] = 1.57 * k.lou.appearance.height; },
   each: (f, k) => {
     if (f < 0) return;
     const t0 = performance.now(); while (performance.now() - t0 < 12);
@@ -42,9 +42,16 @@ const says = (eye) => ({
  */
 const meets = (id, speaker, lines, { gift = null, eye = [-0.95, 1.58, 1.0], at = [0, 1.36, 0], fov = 44 } = {}) => ({
   eye, at, fov, frames: 28, cols: 7, size: [360, 400], every: 24, warm: 40, player: true,
-  before: new Function('k', `k.log = []; k.game.audio.unlock(); for (const [, text] of ${JSON.stringify(lines)}) k.sim.events.emit('subtitle', { speaker: ${JSON.stringify(speaker)}, text, duration: 1 });`),
+  before: new Function('k', `k.log = []; k.game.audio.unlock(); k.clips = []; return (async () => {
+    // (Each clip is fetched here, and its mouth goes by the pictures' clock: they take longer than it does.)
+    for (const [, text] of ${JSON.stringify(lines)}) { k.sim.events.emit('subtitle', { speaker: ${JSON.stringify(speaker)}, text, duration: 1 }); await new Promise((r) => setTimeout(r, 700)); const d = k.game.audio.dialogue; k.clips.push(d.line ? { ...d.line } : null); }
+    k.game.audio.dialogue.cut();
+  })();`),
   setup: new Function('k', `
-    const p = k.sim.player; const people = k.sim.missions.people; k.log = []; k.g.setTime(12);
+    const p = k.sim.player; const people = k.sim.missions.people; k.log = [];
+    if (people.scene) people.end(people.scene);
+    const d = k.game.audio.dialogue; const own = Object.getPrototypeOf(d).mouth; d.line = null; k.clip = null;
+    d.mouth = function (out) { const l = this.line; this.line = k.clip && { ...k.clip, offset: 0, startedAt: this.ctx.currentTime - (k.now - k.from) / 60 }; const r = own.call(this, out); this.line = l; return r; }; k.g.setTime(12);
     if (${id !== 'buyer'}) {
       k.g.markDone(...k.sim.missions.defs.map((d) => d.id));
       const poi = k.g.poi('${id}'); k.g.teleport(poi.x, poi.z); k.home = { x: poi.x, z: poi.z };
@@ -59,10 +66,10 @@ const meets = (id, speaker, lines, { gift = null, eye = [-0.95, 1.58, 1.0], at =
     const lines = ${JSON.stringify(lines)}; const n = lines.findIndex(([s]) => Math.round(s * 60) === f);
     if (n >= 0) { const next = n + 1 < lines.length ? lines[n + 1][0] - lines[n][0] : 4.5; k.until = f + next * 60 - 12;
       if (k.scene) { k.sim.missions.people.line(k.scene, n, lines.length); k.sim.missions.people.talker = k.c; k.sim.missions.people.talkUntil = k.sim.time + next - 0.2; }
-      k.sim.events.emit('subtitle', { speaker: ${JSON.stringify(speaker)}, text: lines[n][1], duration: next }); }
+      k.clip = k.clips[n]; k.from = f; }
+    k.now = f + 1;
     if (${id === 'buyer'}) k.c.talk = f >= 0 ? { speaks: f < k.until, to: k.sim.player, gives: null } : null;
     if (f < 0) return;
-    const t0 = performance.now(); while (performance.now() - t0 < 12);
     if (f % 24 === 0) { const m = { open: 0, wide: 0 }; k.log.push((k.c.talk ? (k.c.talk.speaks ? 'says ' : 'hears ') : '- ') + (k.game.audio.mouthOf(k.c, null, m) ? m.open.toFixed(2) : '.')); }`),
 });
 

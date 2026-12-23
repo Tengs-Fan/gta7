@@ -1053,6 +1053,13 @@ const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0
 const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
 const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
 
+/** How the story's people look at whoever they talk to: Mama Lou warmly, Dex amused, Vera coolly. */
+const TEMPER: Readonly<Record<string, Readonly<{ smile: number; anger: number; fear: number }>>> = {
+  lou: { smile: 0.55, anger: 0, fear: 0 },
+  dex: { smile: 0.42, anger: 0.15, fear: 0 },
+  vera: { smile: 0.2, anger: 0.3, fear: 0 },
+};
+const NERVOUS = { smile: 0, anger: 0, fear: 0.4 };
 /** Someone helping goes down this much nearer whoever lies there than he stands (m). */
 const KNEELS_IN = 0.3;
 /** Someone smoking draws on his cigarette once in this long (s). */
@@ -1137,7 +1144,7 @@ export class CrowdView {
   private readonly phone: Part;
   private readonly cigarette: Part;
   /** One puff of someone smoking: off the lit end, which glows by `draw` (0..1), or the breath from his lips going `way` (Effects). */
-  smoke: ((what: 'tip' | 'breath', at: THREE.Vector3, way: THREE.Vector3, draw: number) => void) | null = null;
+  smoke: ((what: 'glow' | 'tip' | 'breath', at: THREE.Vector3, way: THREE.Vector3, draw: number) => void) | null = null;
   private puffs = 0;
   private dt = 0;
   /** Per-character pose smoothing: the lying angle, and the gait and airborne weights. */
@@ -2585,7 +2592,16 @@ export class CrowdView {
       pole.copy(high).negate().addScaledVector(left, -0.4).addScaledVector(fwd, -0.3);
       this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.25), S.d1.copy(high), pole);
       const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
-      this.put(gun ?? this.phone, b.carried(1, gun ? ROD : PHONE_READ, S.inst), gun ? 0xffffff : 0x6f8f66);
+      if (gun) {
+        // Flat on the palm, the grip to whoever takes it, the muzzle aside and a little back at himself.
+        const y = S.pb.copy(fwd).multiplyScalar(-0.94).addScaledVector(left, -0.34).normalize();
+        const x = S.d1.copy(high).negate();
+        const z = S.d2.crossVectors(x, y).normalize();
+        const { grip } = WEAPON_POINTS.pistol;
+        S.inst.makeBasis(x.crossVectors(y, z), y, z).setPosition(S.pa.addScaledVector(high, 0.03));
+        S.inst.multiply(S.weapon.makeTranslation(-grip.x, -grip.y - 0.02, -grip.z - 0.05));
+        this.put(gun, S.inst, 0xffffff);
+      } else this.put(this.phone, b.carried(1, PHONE_READ, S.inst), 0x6f8f66);
       free = 1;
     } else if (smokes) {
       this.smoking(c, b, s);
@@ -2632,6 +2648,16 @@ export class CrowdView {
     else if (c.act === 'gawk') m.fear = 0.35;
     else if (talks) m.smile = 0.25 + 0.75 * Math.max(0, Math.sin(this.time * 0.7 + hash(c.id, 71) * 7));
     else if (c.hailTimer > 0) m.smile = 0.5;
+    else if (c.talk) {
+      // As he is, coming and going as he talks: a contact by name; whoever else the story has the player meet is afraid.
+      const t = c.contact ? TEMPER[c.contact] : c.talk.to.isPlayer ? NERVOUS : undefined;
+      const now = 0.55 + 0.45 * Math.sin(this.time * 0.9 + hash(c.id, 71) * 7);
+      if (t) {
+        m.smile = t.smile * now;
+        m.anger = t.anger * (1 - 0.5 * now);
+        m.fear = t.fear * now;
+      }
+    }
   }
 
   /** The vehicle the player drawn as himself is in. */
@@ -2970,8 +2996,9 @@ export class CrowdView {
     this.puffs += this.dt * 18;
     const out = t > 3 && t < 4.5;
     const way = S.d1.set(0, 0.02, 1).applyQuaternion(turn);
+    this.smoke('glow', tip, up, draw);
     for (; this.puffs > 1; this.puffs--) {
-      this.smoke('tip', tip, up, draw);
+      if (draw < 0.5) this.smoke('tip', tip, up, draw);
       if (out) this.smoke('breath', S.pb.copy(lips).addScaledVector(way, 0.02), way, 1);
     }
   }

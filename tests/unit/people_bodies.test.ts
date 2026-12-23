@@ -189,6 +189,33 @@ describe('scanned bodies', () => {
     }
   });
 
+  it('move their heads in a talk, a little and without a jolt, still turned to the other', () => {
+    for (const mode of ['talk', 'listen'] as const) {
+      const { body, act, run } = make(0);
+      act.mode = mode;
+      act.look.set(0, 0, 1);
+      act.gaze = 0.85;
+      run(1.5);
+      const was = new THREE.Quaternion();
+      const now = new THREE.Quaternion();
+      const way = new THREE.Vector3();
+      body.headTurn(was);
+      let [far, fast, least, most] = [0, 0, Infinity, -Infinity];
+      run(12, () => {
+        body.headTurn(now);
+        fast = Math.max(fast, now.angleTo(was) / STEP);
+        was.copy(now);
+        way.set(0, 0, 1).applyQuaternion(now);
+        far = Math.max(far, way.angleTo(act.look));
+        least = Math.min(least, way.y);
+        most = Math.max(most, way.y);
+      });
+      expect(most - least, mode).toBeGreaterThan(0.04);
+      expect(far, mode).toBeLessThan(0.5);
+      expect(fast, mode).toBeLessThan(2.5);
+    }
+  });
+
   it('open the mouth for what they say, spread or round it, and only near the camera', () => {
     const { body, act, run } = make(0);
     Object.assign(act, { speaks: 1, open: 1 });
