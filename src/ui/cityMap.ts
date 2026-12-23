@@ -101,7 +101,7 @@ function dryCoast(layout: CityLayout): number[][] {
 
 /** The canal's middle line and width where the city's shape bends (on the straight grid the coast is cut out for it already). */
 export function canalOf(layout: CityLayout): { pts: Float64Array; width: number } | null {
-  const shape = (layout as { shape?: { canal: Float64Array; canalHalf: number } | null }).shape;
+  const { shape } = layout;
   return shape ? { pts: shape.canal, width: shape.canalHalf * 2 } : null;
 }
 
@@ -157,7 +157,8 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
 
   // The shoals: the water pales towards every shore in three soft steps.
   const canal = canalOf(layout);
-  const headlands = layout.headlands.flatMap((h) => h.rects);
+  // On a plan that bends the coast runs round the Point and the Key itself; the causeway, west of it, never is in it.
+  const headlands = layout.headlands.flatMap((h) => h.rects).filter((r) => !layout.shape || r.maxX <= b.landMinX);
   const coast = dryCoast(layout);
   const shoreline = () => {
     ctx.beginPath();
@@ -250,12 +251,20 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     ctx.fillStyle = BLOCK[d][0];
     ctx.fill();
   }
+  // The Point's lawns are laid as rectangles, and end where its cliffs do.
+  ctx.save();
+  if (layout.shape) {
+    shoreline();
+    ctx.rect(b.worldMinX, b.worldMinZ, b.landMinX - b.worldMinX, b.worldMaxZ - b.worldMinZ);
+    ctx.clip();
+  }
   for (const kind of Object.keys(GROUND) as GroundKind[]) {
     ctx.beginPath();
     for (const g of layout.ground) if (g.kind === kind) traceRect(ctx, g.frame, g.rect);
     ctx.fillStyle = GROUND[kind]!;
     ctx.fill();
   }
+  ctx.restore();
   ctx.imageSmoothingEnabled = true;
   for (const s of hillshade(world)) ctx.drawImage(s.canvas, s.x, s.z, s.w, s.h);
 

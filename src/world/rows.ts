@@ -6,7 +6,7 @@ import { makeContact, obbVsObb, type OBB } from '../core/collision';
 import { Rng } from '../core/rng';
 import type { FaceSide } from './cityShape';
 import { SIDEWALK_W } from './constants';
-import { frameAt, inPlanRect, localX, localZ, rectCentre, toWorld, type Frame, type PlanRect } from './frame';
+import { frameAt, inPlanRect, localX, localZ, planRect, rectCentre, toWorld, type Frame, type PlanRect } from './frame';
 import type { District, Rect, Side } from './layout';
 import { insetLoop, lineCum, lineLength, nearestOnLine, offsetLine, OutlineIndex, pointAt, simplify } from './outline';
 import type { PlanDrive } from './streets';
@@ -541,6 +541,26 @@ function mark(g: Ground): boolean {
     }
   }
   return yards.some((y) => y.way);
+}
+
+/**
+ * A place of its own on a block: `wide` along the street and `deep`, as near as it goes to the middle of the longest of the
+ * sides that look `front`, on the building line and turned to the street; null where there is no room for it.
+ */
+export function standOn(outline: Float64Array, sides: readonly FaceSide[], front: Side, wide: number, deep: number, taken: readonly PlanRect[] = []): PlanRect | null {
+  const g = new Ground(outline, taken.map((r) => boxOf(r.frame, r, -0.01)));
+  const lines = sides.map(sideLine).sort((a, b) => b.length - a.length);
+  for (const line of lines) {
+    for (let k = 0; k < line.length; k++) {
+      const s = (line.length - wide) / 2 + (k % 2 ? -1 : 1) * Math.ceil(k / 2);
+      if (s < 0 || s + wide > line.length) continue;
+      const { spot } = spotOn(line, s, s + wide, null);
+      if (spot.front !== front) continue;
+      const rect = onFront(front, spot.a0, spot.a0 + wide, spot.at, deep);
+      if (g.fits(spot.frame, rect)) return planRect(spot.frame, rect);
+    }
+  }
+  return null;
 }
 
 /**

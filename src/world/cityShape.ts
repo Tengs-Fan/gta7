@@ -628,6 +628,11 @@ export class CityShape {
     return out;
   }
 
+  /** Whether another street that meets `s` runs over (x, z), its pavements but for their edge included. */
+  crossed(s: Street, x: number, z: number): boolean {
+    return this.streets.some((o) => o !== s && [o.a, o.b].some((q) => q === s.a || q === s.b) && nearestOnLine(o.pts, x, z).d < o.width / 2 + SIDEWALK_W - 0.7);
+  }
+
   /** Land off the city's own, an island. */
   addLand(c: Coast): void {
     this.coast.push(c);
