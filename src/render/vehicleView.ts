@@ -19,7 +19,7 @@ import { crackedGlassTexture, exteriorTextures, GLASS_TINT } from './vehicleText
 import { EndRounding, exteriorGeometry, lensGeometry, lugTireGeometry, sculptBody, tailLamp, taperCabin, tireGeometry } from './vehicleDetails';
 import { carModel, LENS_UV, type CarModel, type ModelLamp, type CarParts } from './vehicleModels';
 import { mixedPaint } from './paintColors';
-import { mirrorStreet } from './streetMirror';
+import { mirrorStreet, PAINT, paintPatch, PAINT_PROGRAM } from './streetMirror';
 import { carRim, carTyre } from './carWheels';
 import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';
 import type { Suspension } from './suspension';
@@ -1702,15 +1702,10 @@ const SMV_FACE = triangleGeometry(0.3);
 const smvBorderMat = new THREE.MeshStandardMaterial({ color: 0xa01010, emissive: 0x400000, emissiveIntensity: 1, roughness: 0.35 });
 const smvFaceMat = new THREE.MeshStandardMaterial({ color: 0xff6a10, emissive: 0xff5a00, emissiveIntensity: 0.25, roughness: 0.5 });
 /** Body paint of the far version's batches: white, tinted per car by the instance colour. */
-/**
- * Car paint: a satin metallic base under a glossy clearcoat that mirrors the sky and street (the scene environment),
- * shared by the near bodies and the far batches so a car keeps its colour across the switch.
- */
-const PAINT = { roughness: 0.42, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03, vertexColors: true } as const;
 const farPaintMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, ...PAINT });
 farPaintMat.name = 'vehicle-far-paint';
 farPaintMat.onBeforeCompile = paintPatch;
-farPaintMat.customProgramCacheKey = () => 'vehicle-paint';
+farPaintMat.customProgramCacheKey = () => PAINT_PROGRAM;
 keepsPatches(farPaintMat);
 /** Far bodies cast the car's shadow and stay out of the contact-shadow pass, like the dented body drawn by itself. */
 const FAR_BODY = { castShadow: true, receiveShadow: true, noContact: true } as const;
@@ -1807,11 +1802,6 @@ export function dustOf(id: number): number {
   return DUST_LEVELS[(Math.imul(id ^ 0x2545f491, 0x9e3779b1) >>> 24) % DUST_LEVELS.length]!;
 }
 
-/** The paint's shader: the street it mirrors. */
-function paintPatch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
-  mirrorStreet(shader, this);
-}
-
 function dustPatch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
   mirrorStreet(shader, this);
   shader.uniforms.dustAmount = { value: (this.userData.dust as number | undefined) ?? 0 };
@@ -1848,7 +1838,7 @@ function bodyMaterial(color: number, dust = 0, rich = false): THREE.MeshPhysical
       m.customProgramCacheKey = () => 'vehicle-paint-dust';
     } else {
       m.onBeforeCompile = paintPatch;
-      m.customProgramCacheKey = () => 'vehicle-paint';
+      m.customProgramCacheKey = () => PAINT_PROGRAM;
     }
     keepsPatches(m);
     bodyMats.set(key, m);
@@ -1860,7 +1850,7 @@ function bodyMaterial(color: number, dust = 0, rich = false): THREE.MeshPhysical
 function panelPaint(color: number): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({ color, ...PAINT });
   m.onBeforeCompile = paintPatch;
-  m.customProgramCacheKey = () => 'vehicle-paint';
+  m.customProgramCacheKey = () => PAINT_PROGRAM;
   keepsPatches(m);
   return m;
 }

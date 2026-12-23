@@ -48,6 +48,18 @@ const CHUNK = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
 	vec3 getIBLRadiance(`,
 ).replace(LOOKUP, `${LOOKUP}\n			envMapColor.rgb = streetRadiance( envMapColor.rgb, reflectVec, roughness );`);
 
+/**
+ * Car paint: a satin metallic base under a glossy clearcoat that mirrors the sky and street, shared by the near bodies, the
+ * far batches (so a car keeps its colour across the switch), and the bikes and boats: one shader program for all.
+ */
+export const PAINT = { roughness: 0.42, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03, vertexColors: true } as const;
+export const PAINT_PROGRAM = 'vehicle-paint';
+
+/** The paint's shader patch (onBeforeCompile): the street it mirrors. */
+export function paintPatch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
+  mirrorStreet(shader, this);
+}
+
 /** Patches a lit material's shader (in its onBeforeCompile) so it mirrors a street; `m`: the material being compiled. */
 export function mirrorStreet(shader: THREE.WebGLProgramParametersWithUniforms, m: THREE.Material): void {
   shader.uniforms.streetMirror = { value: (m as THREE.MeshStandardMaterial).envMap ? 0 : 1 };
