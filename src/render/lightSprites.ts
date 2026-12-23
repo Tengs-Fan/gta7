@@ -10,7 +10,7 @@ import { FRONT_LIGHT, FRONT_LIT_GLSL, type FrontLight } from './city/openHours';
 export const BLOOM_THRESHOLD = 2.6;
 
 export type GlowKind = 'head' | 'tail' | 'brake' | 'reverse' | 'sirenRed' | 'sirenBlue'
-  | 'reflector';
+  | 'reflector' | 'navRed' | 'navGreen' | 'navWhite' | 'beacon';
 
 type Rgb = readonly [number, number, number];
 
@@ -28,6 +28,11 @@ export const GLOW: Readonly<Record<GlowKind, { readonly color: Rgb; readonly siz
   sirenBlue: { color: [0.08, 0.35, 3.2], size: 1.7 },
   /** A roadside post's amber reflector caught full in a car's headlights (render/country/reflectors.ts). */
   reflector: { color: [1.6, 0.82, 0.22], size: 0.45 },
+  /** The police helicopter's lamps (render/helicopter.ts): its navigation lights and its flashing beacons. */
+  navRed: { color: [1.7, 0.07, 0.04], size: 0.5 },
+  navGreen: { color: [0.05, 1.1, 0.32], size: 0.5 },
+  navWhite: { color: [1.2, 1.2, 1.25], size: 0.45 },
+  beacon: { color: [3.2, 0.14, 0.06], size: 1.7 },
 };
 
 /** A head lamp's light: a halogen bulb's, and an LED's or a xenon burner's. */
@@ -93,6 +98,9 @@ const LIGHT_CAPACITY = 512;
 export const GLOW_RANGE = 140;
 /** Head lamps are what one sees of a car far down a street at night: drawn this far, fading over the last quarter. */
 export const HEAD_GLOW_RANGE = 320;
+/** The helicopter's lamps, which show it at night from right across the city. */
+const AIR_GLOW_RANGE = 700;
+const AIRBORNE: ReadonlySet<GlowKind> = new Set(['navRed', 'navGreen', 'navWhite', 'beacon']);
 export const POOL_RANGE = 90;
 /**
  * The cars whose headlights light the ground, on every tier: the player's own, when its lamps are lit, always at its full
@@ -537,7 +545,7 @@ export class LightSprites {
     const dz = this.cam.z - g.z;
     const d = Math.hypot(dx, dy, dz);
     const head = g.kind === 'head';
-    if (d > (head ? HEAD_GLOW_RANGE : GLOW_RANGE)) return false;
+    if (d > (head ? HEAD_GLOW_RANGE : AIRBORNE.has(g.kind) ? AIR_GLOW_RANGE : GLOW_RANGE)) return false;
     let k = 1;
     let halo = head ? 1 : 0;
     if (g.fx !== 0 || g.fz !== 0) {

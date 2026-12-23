@@ -1,4 +1,5 @@
 {"version":1,"entries":[
+  {"id":"air.helicopter","file":"models/vehicles/helicopter.glb","kind":"prop","bytes":76452,"bounds":{"min":[-2.857,-1.438,-7.342],"max":[5.35,1.985,4.738]},"triangles":9484,"license":"own-helicopter","scale":1},
   {"id":"boat.k.boat_fishing_small","file":"models/boats/k_boat_fishing_small.glb","kind":"boat","bytes":14992,"bounds":{"min":[-1.845,0,-4],"max":[1.845,5.375,4]},"triangles":237,"license":"kenney-watercraft-kit","spec":null,"scale":2.0672},
   {"id":"boat.k.boat_row_small","file":"models/boats/k_boat_row_small.glb","kind":"boat","bytes":14912,"bounds":{"min":[-2.201,0,-1.9],"max":[2.201,1.358,1.9]},"triangles":168,"license":"kenney-watercraft-kit","spec":"dinghy","fit":[2.59,1.51,1],"scale":1.6019},
   {"id":"boat.k.boat_sail_a","file":"models/boats/k_boat_sail_a.glb","kind":"boat","bytes":18644,"bounds":{"min":[-2.131,0,-4.5],"max":[2.131,11.314,4.5]},"triangles":386,"license":"kenney-watercraft-kit","spec":null,"scale":2.3873},
