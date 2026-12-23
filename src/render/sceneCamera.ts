@@ -51,9 +51,14 @@ export function sceneView(world: StaticWorld, scene: Scene, player: Character, t
   if (car && !car.removed) side = (car.pos.x - mid.x) * fz - (car.pos.z - mid.z) * fx > 0 ? -1 : 1;
   const got = room(world, mid.x, mid.y, mid.z, wide(side));
   if (got < 2.4 && room(world, mid.x, mid.y, mid.z, wide(-side)) > got) side = -side;
-  if (scene.shot === 'wide' && scene.guest) {
+  if (scene.shot === 'wide' && scene.guests.length > 1) {
+    // Four of them: from behind the player, him at the edge, on the three who stand before him and what is behind them.
+    out.eye.set(player.pos.x - fx * 2.3 + fz * 1.05 * side, head(player) + 0.12, player.pos.z - fz * 2.3 - fx * 1.05 * side);
+    out.at.set(c.pos.x + fz * 0.25 * side, head(c) - 0.3, c.pos.z - fx * 0.25 * side);
+    from.set(player.pos.x + fz * 0.6 * side, head(player), player.pos.z - fx * 0.6 * side);
+  } else if (scene.shot === 'wide' && scene.guests.length === 1) {
     // Three of them: past the contact's shoulder on the guest's side, on the player, the guest and the street behind.
-    const g = scene.guest.c;
+    const g = scene.guests[0]!.c;
     const s = (g.pos.x - mid.x) * fz - (g.pos.z - mid.z) * fx > 0 ? 1 : -1;
     out.eye.set(c.pos.x + fx * 0.95 + fz * 0.55 * s, head(c) + 0.1, c.pos.z + fz * 0.95 - fx * 0.55 * s);
     out.at.set(g.pos.x * 0.62 + player.pos.x * 0.38, mid.y - 0.2, g.pos.z * 0.62 + player.pos.z * 0.38);
@@ -72,9 +77,9 @@ export function sceneView(world: StaticWorld, scene: Scene, player: Character, t
     out.eye.set(mid.x + fz * 2.1 * side - fx * 0.75, mid.y - 0.05, mid.z - fx * 2.1 * side - fz * 0.75);
     out.at.set(mid.x + fx * 0.1, mid.y - 0.26, mid.z + fz * 0.1);
     from.copy(mid);
-  } else if (scene.shot === 'guest' && scene.guest) {
+  } else if (scene.shot === 'guest' && scene.speaker) {
     // From between the two of them, a little to the player's side.
-    const g = scene.guest.c;
+    const g = scene.speaker;
     const [gx, gz] = [g.pos.x - mid.x, g.pos.z - mid.z];
     out.eye.set(mid.x - gx * 0.15 - fx * 0.3, head(g) + 0.04, mid.z - gz * 0.15 - fz * 0.3);
     out.at.set(g.pos.x, head(g) - 0.02, g.pos.z);

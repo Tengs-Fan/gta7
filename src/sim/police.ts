@@ -204,6 +204,15 @@ export class PoliceSystem {
    * the valley.) Off, a chase in the valley starts its units on any of its roads, however far in he is.
    */
   passOnly = false;
+  /**
+   * Last Call's two set pieces, both as they are found when the job is over. No unit joins the chase before `shutUntil`
+   * (sim time: the way to him is closed), and the helicopter is kept `up` over him, its shift never over, whatever he
+   * drives and wherever the cars lost him, or is `gone` for good.
+   */
+  shutUntil = -Infinity;
+  heliOrder: 'free' | 'up' | 'gone' = 'free';
+  /** Units that got no further than a closed road (see standDown), and where each pulls up. */
+  private readonly stood = new WeakMap<Vehicle, { x: number; z: number }>();
   /** How the cars after a player on wheels work together (with sim.streetCrime.pursuit). */
   readonly tactics: Tactics;
   /** Seconds each unit has been waiting for its crew to get back in. */
@@ -610,14 +619,24 @@ export class PoliceSystem {
     return n < UNITS_BY_LEVEL[level]!;
   }
 
+  /** Takes a unit out of the chase: it drives up to (x, z) and stays there, its lights on. */
+  standDown(v: Vehicle, x: number, z: number): void {
+    this.stood.set(v, { x, z });
+  }
+
+  /** The units after the player, those that stood down aside. */
+  chasers(): Vehicle[] {
+    return this.sim.vehicles.filter((v) => !this.stood.has(v) && this.isUnit(v) && this.mine(v));
+  }
+
   private chasingUnits(): number {
     let n = 0;
-    for (const v of this.sim.vehicles) if (this.isUnit(v) && this.mine(v)) n++;
+    for (const v of this.sim.vehicles) if (!this.stood.has(v) && this.isUnit(v) && this.mine(v)) n++;
     return n;
   }
 
   private dispatch(dt: number, level: number): void {
-    if (level === 0 || !this.sim.ambient) return;
+    if (level === 0 || !this.sim.ambient || this.sim.time < this.shutUntil) return;
     if (this.reinforce(level)) return;
     this.dispatchTimer -= dt;
     if (this.dispatchTimer > 0) return;
@@ -661,7 +680,7 @@ export class PoliceSystem {
     // One that has lost touch with him is worth more coming out of a street ahead.
     let fd = 75;
     for (const v of sim.vehicles) {
-      if (!this.isUnit(v) || !this.mine(v) || sim.roadblocks.isParked(v)) continue;
+      if (this.stood.has(v) || !this.isUnit(v) || !this.mine(v) || sim.roadblocks.isParked(v)) continue;
       n++;
       if (Tactics.near(v, pv)) near++;
       const d = this.multi ? sim.distToPlayer(v.pos.x, v.pos.z) : Math.hypot(v.pos.x - pp.x, v.pos.z - pp.z);
@@ -945,6 +964,14 @@ export class PoliceSystem {
       }
       if (ai.policy !== 'chase') ai.setPolicy('chase');
       v.siren = true;
+      const stop = this.stood.get(v);
+      if (stop) {
+        ai.target = null;
+        ai.dest = stop;
+        ai.station = null;
+        ai.hold = boarding || Math.hypot(v.pos.x - stop.x, v.pos.z - stop.z) < 6 + (v.speed * v.speed) / 16;
+        continue;
+      }
       if (resumed) {
         // Back to full pursuit speed (see assignSearch).
         ai.setPolicy('chase');
@@ -1767,9 +1794,11 @@ export class PoliceSystem {
     const sim = this.sim;
     const pp = this.pp();
     // It circles, and lights up, where the police think the player is.
-    const kp = this.knownPos(level);
+    const stays = this.heliOrder === 'up';
+    const kp = stays ? pp : this.knownPos(level);
     const chase = this.cur.chase;
-    const away = sim.time < this.heliAwayUntil;
+    if (stays) chase.heliOn = 0;
+    const away = this.heliOrder === 'gone' || (!stays && sim.time < this.heliAwayUntil);
     if (level >= 3 && !away && sim.time >= this.heliCooldownUntil && sim.helis.filter((h) => !h.destroyed && this.mine(h)).length === 0 && sim.ambient) {
       const a = sim.rng.range(0, Math.PI * 2);
       const x = kp.x + Math.cos(a) * HELI_SPAWN_DIST;
@@ -1848,7 +1877,7 @@ export class PoliceSystem {
       // Towards its spot, and along with the player while the police know where he is: it keeps pace with
       // anything up to its own speed instead of trailing it.
       const p = this.p;
-      const searching = this.searching(level);
+      const searching = !stays && this.searching(level);
       const qv = searching ? null : p.vehicle ? p.vehicle.vel : p.vel;
       let dvx = (tx - h.pos.x) * 0.9 + (qv ? qv.x : 0);
       let dvz = (tz - h.pos.z) * 0.9 + (qv ? qv.z : 0);
@@ -1876,7 +1905,7 @@ export class PoliceSystem {
       }
       const quarry = searching ? 0 : this.playerSpeed();
       const dash = !this.heliArrived.has(h) || (quarry < HELI_SPEED && lag > HELI_CATCH_UP);
-      const maxV = dash ? HELI_DASH_SPEED : HELI_SPEED;
+      const maxV = stays ? Math.max(HELI_DASH_SPEED, quarry + (lag > 120 ? 40 : 12)) : dash ? HELI_DASH_SPEED : HELI_SPEED;
       const dl = Math.hypot(dvx, dvz);
       if (dl > maxV) {
         dvx *= maxV / dl;

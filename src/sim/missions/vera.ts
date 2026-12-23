@@ -2,17 +2,16 @@
 
 import type { Character, Vehicle } from '../entities';
 import type { Sim } from '../sim';
-import type { VehicleKind, WeaponId } from '../specs';
-import { COUNTY_JUNCTIONS, inValley, PASS_Z } from '../../world/country';
+import type { WeaponId } from '../specs';
+import { COUNTY_JUNCTIONS } from '../../world/country';
 import { rectContains } from '../../world/layout';
 import type { Lane } from '../../world/roads';
-import { ROADBLOCK_LEVEL, ROADBLOCK_REMOVE_FAR, type Roadblock } from '../roadblocks';
-import { SHERIFF_COLOR } from '../specs';
-import { guideOnFoot, secureCar, TIBURONES } from './helpers';
+import { clearLeftovers, curbCar, getIn, secureCar, TIBURONES } from './helpers';
+import { lastCall } from './lastCall';
 import { hunted, near, onTheWay } from './onTheWay';
 import { critic, letOut, rider } from './rider';
 import type { MissionCtx, MissionDef, Script, Wait } from './runner';
-import { chapter2Spots, type LaneSpot } from './spots';
+import { chapter2Spots } from './spots';
 
 const VERA = 'Vera Salgado';
 // Every mission here requires big_score as well as the one before it, so that no set of done missions without The Big
@@ -55,60 +54,7 @@ export const RAM_SPAWN_AT = 360;
 /** The county's east shore (x, m): west of it, off the causeway, the police are the sheriff's. */
 const COUNTY_EAST = -700;
 
-/** Last Call: the stars the impound alarm pins the player at, until he is in Las Lomas Valley. */
-export const LAST_CALL_STARS = 3;
-
-/** The attempt of each mission that last ran in a Sim: its entities are cleared when it is started again. */
-const lastAttempt = new WeakMap<Sim, Map<string, MissionCtx>>();
-
-/**
- * Removes what the previous attempt of this mission left in the world (cleanup only releases it): on a retry, behind
- * its fade, everything, so the step starts with fresh entities and no duplicates; on a fresh start, what the player
- * cannot see, and never a car he has driven since.
- */
-function clearLeftovers(m: MissionCtx): void {
-  const sim = m.sim;
-  let per = lastAttempt.get(sim);
-  if (!per) lastAttempt.set(sim, (per = new Map()));
-  const prev = per.get(m.def.id);
-  per.set(m.def.id, m);
-  if (!prev || prev === m) return;
-  const unseen = (x: number, z: number) => !sim.isVisible(x, 1, z);
-  for (const v of prev.vehicles) {
-    if (v.removed || v.occupants().some((c) => c.isPlayer)) continue;
-    if (m.retrying || (!v.usedByPlayer && unseen(v.pos.x, v.pos.z))) sim.removeVehicle(v);
-  }
-  for (const c of prev.characters) {
-    if (c.removed || c.isPlayer || c.vehicle) continue;
-    if (m.retrying || unseen(c.pos.x, c.pos.z)) sim.removeCharacter(c);
-  }
-}
-
-/** The wanted level rises to `n` stars and is held there (see The Big Score's alarm). */
-function pinWanted(sim: Sim, n: number): void {
-  const w = sim.wanted;
-  w.floor = n;
-  const heat = w.heat;
-  w.setLevel(Math.max(w.level, n));
-  w.heat = Math.max(w.heat, heat);
-}
-
-/** The car Vera leaves on the lane in front of the hotel (or at `at`) for a job. */
-function curbCar(m: MissionCtx, kind: VehicleKind, color: number, at?: LaneSpot): Vehicle {
-  const p = at ?? chapter2Spots(m.sim.world).curb;
-  return m.spawnVehicle(kind, p.x, p.z, p.heading, color);
-}
-
-/** Waits until the player drives a car (Vera's `car` or any other), pointing at hers meanwhile. */
-function* getIn(m: MissionCtx, car: Vehicle, name: string, objective = `Get in the ${name}`): Script {
-  const sim = m.sim;
-  const driving = () => !!sim.player.vehicle && sim.player.vehicle.drivable && sim.player.vehicle.driver === sim.player;
-  if (driving()) return;
-  const mk = m.mark(car, name, 0x3dd9ff);
-  m.objective(objective);
-  yield m.until(driving);
-  m.unmark(mk);
-}
+export { LAST_CALL_STARS } from './lastCall';
 
 /**
  * Drives to a point, but while the police are after the player it does not count (nobody takes a delivery with
@@ -476,7 +422,7 @@ const showroom: MissionDef = {
         delivered < SHOWROOM_CONDITION ? [OWNER, 'Look at her! Look what he did to her!'] : [OWNER, 'Her car, she says. He drove it beautifully, and I will deny I ever said that.'],
         [VERA, delivered < SHOWROOM_CONDITION ? 'He looked at the dents and paid half. Half, Kai.' : 'Not a scratch. The collector cried a little. Here is your money.'],
       ],
-      { car, gift: 'cash', guest: { c: owner, name: OWNER } },
+      { car, gift: 'cash', guests: [{ c: owner, name: OWNER }] },
     );
   },
 };
@@ -740,162 +686,6 @@ const rushHour: MissionDef = {
     m.clearTimer();
     m.complete();
     yield* m.say(VERA, 'With time to spare. Now, Kai, the real job. The sergeant keeps his ledger in the SAPD impound.');
-  },
-};
-
-// --- 6. Last Call: the finale, a getaway pinned at 3 stars out to Las Lomas Valley ---
-
-/**
- * Last Call: Vera's getaway car, a Thunderhoof (it takes a ram at 0.95 of the damage a car of its health does, the
- * Nightjar GT at 1.3: the getaway bot came through the pinned drive in 11 runs of 16 in the one, 10 in the other).
- */
-const GETAWAY: VehicleKind = 'muscle';
-/** Last Call: a helicopter farther than this (m) from the player as he comes through the pass is replaced by one over the valley. */
-const HELI_LEFT_BEHIND = 400;
-/**
- * Last Call: the sheriff's roadblock goes up on a spot in Coyote Pass once the player is this close (m) to it, out of
- * his sight (320 m off, see Sim.isVisible): farther off than ROADBLOCK_REMOVE_FAR it would be taken down again at once.
- */
-const PASS_BLOCK_NEAR = ROADBLOCK_REMOVE_FAR - 20;
-/** The stretch of the Pass Road's way in (m along it from the Coyote T) the roadblock stands on: inside the cut. */
-const PASS_BLOCK_FROM = 90;
-const PASS_BLOCK_TO = 200;
-
-/**
- * The break-out's beats on the way to the pass: the sheriff's deputies joining once he is over the causeway (the
- * county's units are theirs, see PoliceSystem.placeUnit), and their roadblock across the Pass Road inside the cut,
- * placed out of his sight as he comes down the highway's west leg: two cruisers and a strip, with the cut's flat floor
- * either side of the road to go round them on.
- */
-function passBeats(m: MissionCtx): (dt: number) => void {
-  const sim = m.sim;
-  const [tx] = COUNTY_JUNCTIONS.coyote;
-  const lane = sim.roads.nearestLane(tx - PASS_BLOCK_FROM, PASS_Z, -Math.PI / 2).lane;
-  const spots: Array<{ lane: Lane; s: number; ahead: number }> = [];
-  for (let s = PASS_BLOCK_FROM; s <= PASS_BLOCK_TO; s += 10) spots.push({ lane, s, ahead: s });
-  let county = false;
-  let block: Roadblock | null = null;
-  let told = false;
-  let wait = 0;
-  return (dt) => {
-    const pp = sim.playerPos();
-    if (!county && pp.x < COUNTY_EAST) {
-      county = true;
-      sim.events.emit('message', { text: "The Las Lomas County Sheriff's deputies are joining the chase.", duration: 4 });
-    }
-    wait -= dt;
-    // Once: again only if it was taken down behind him as he drove off some other way.
-    if ((block && block.removedAt < 0) || wait > 0 || sim.wanted.level < ROADBLOCK_LEVEL || pp.x < tx - 10) return;
-    wait = 0.25;
-    const near = spots.filter((s) => Math.hypot(s.lane.sx + s.lane.dx * s.s - pp.x, s.lane.sz + s.lane.dz * s.s - pp.z) < PASS_BLOCK_NEAR);
-    if (near.length === 0) return;
-    block = sim.roadblocks.place(sim.wanted.level, near);
-    if (!block) return;
-    for (const v of block.cars) if (v.kind === 'police') v.color = SHERIFF_COLOR;
-    if (told) return;
-    told = true;
-    sim.events.emit('message', { text: 'The sheriff has closed Coyote Pass! Run the roadblock, or go round it.', duration: 4 });
-  };
-}
-
-/** Last Call's script. */
-function* finale(m: MissionCtx): Script {
-  const sim = m.sim;
-  const spots = chapter2Spots(sim.world);
-  clearLeftovers(m);
-  yield* m.intro([
-    [VERA, 'The sergeant keeps a ledger: every payment, every name. Mine too. It sits in an evidence box in the impound lot by SAPD Central.'],
-    [VERA, 'The moment you touch it the whole station comes out. Take the rifle, grab the box, and lose them.'],
-  ]);
-  m.givePlayer('rifle', 180);
-  sim.player.armor = 100;
-  if (m.resume < 1) {
-    const ev = spots.evidence;
-    const box = m.spawnParcel(ev.x, ev.z);
-    const car = m.spawnVehicle(GETAWAY, spots.getaway.x, spots.getaway.z, spots.getaway.heading, 0x1c1c1c);
-    const mk = m.mark(ev, 'Evidence box', 0x3dd9ff, 1.5);
-    const guide = guideOnFoot(m, ev, 'Steal the evidence box from the SAPD impound lot', 'Get out of the car and grab the evidence box');
-    // The alarm goes as he walks into the lot: the stars come before the box does, and stay while he is there.
-    let alarm = false;
-    const alarmWatch = m.watch(() => {
-      if (alarm || sim.distToPlayer(ev.x, ev.z) > 30) return;
-      alarm = true;
-      pinWanted(sim, LAST_CALL_STARS);
-      sim.events.emit('message', { text: 'The impound alarm is ringing!', duration: 3 });
-    });
-    yield m.until(() => !box.active || box.removed);
-    m.unwatch(guide);
-    m.unwatch(alarmWatch);
-    m.unmark(mk);
-    if (!alarm) pinWanted(sim, LAST_CALL_STARS);
-    yield* getIn(m, car, 'Thunderhoof', "Get to Vera's Thunderhoof outside the lot (or any car)");
-    m.checkpoint(1);
-  } else if (m.resume < 2) {
-    // Back with the ledger and the alarm still ringing: a car at the hotel door.
-    const car = curbCar(m, GETAWAY, 0x1c1c1c);
-    pinWanted(sim, LAST_CALL_STARS);
-    yield* getIn(m, car, 'Thunderhoof', 'Get in the Thunderhoof');
-  } else {
-    // Through the pass already: a car on the Pass Road in the valley, and the police on their way in behind him.
-    const p = spots.passMouth;
-    const car = m.spawnVehicle(GETAWAY, p.x, p.z, p.heading, 0x1c1c1c);
-    sim.wanted.setLevel(LAST_CALL_STARS);
-    yield* getIn(m, car, 'Thunderhoof', 'Get in the Thunderhoof');
-  }
-  if (m.resume < 2) {
-    // The alarm holds the stars until he is in the valley, whichever way he gets there (the pass, or over the ridge).
-    const mouth = spots.passMouth;
-    const mk = m.mark(mouth, 'Coyote Pass', 0xffd23d, 6);
-    m.objective(`Break out to Las Lomas Valley through Coyote Pass (the alarm keeps ${LAST_CALL_STARS} stars on you until then)`);
-    sim.events.emit('message', { text: 'Head west over the Magnolia Causeway and out through Coyote Pass. Past the pass they cannot hold you.', duration: 5 });
-    const beats = m.watch(passBeats(m));
-    yield m.until(() => {
-      const pp = sim.playerPos();
-      return inValley(pp.x, pp.z);
-    });
-    m.unwatch(beats);
-    m.unmark(mk);
-    m.checkpoint(2);
-    sim.wanted.floor = 0;
-    // Seen going through: the time he spent out of their sight under the alarm does not count towards losing them.
-    sim.wanted.setLevel(Math.max(sim.wanted.level, LAST_CALL_STARS));
-    // The helicopter that chased him out of the city is left far behind by any fast car (it cruises at 30 m/s): it
-    // goes, and the police send one up over the valley in its place (PoliceSystem, 150 m from where he is).
-    const heli = sim.helis.some((h) => !h.destroyed && !h.removed);
-    for (const h of sim.helis) if (!h.destroyed && !h.removed && sim.distToPlayer(h.pos.x, h.pos.z) > HELI_LEFT_BEHIND && !sim.isVisible(h.pos.x, h.pos.y, h.pos.z)) h.removed = true;
-    sim.events.emit('message', { text: `Through the pass: the alarm cannot hold them now${heli ? ', but a helicopter is up over the valley' : ''}. The Pass Road is the only way in or out. Lose them.`, duration: 6 });
-  }
-  m.objective('Lose the cops in Las Lomas Valley');
-  yield m.until(() => sim.wanted.level === 0);
-  m.complete();
-  // "You lost the cops." first.
-  yield* m.wait(2);
-  m.objective('The story ends here: San Azura is yours');
-  sim.events.emit('message', { text: "Vera's people meet you on the road and take the box.", duration: 4 });
-  yield* m.wait(2);
-  yield* m.say(VERA_PHONE, 'The ledger is in my safe and the sergeant is on a plane. San Azura is ours, Kai.');
-}
-
-const lastCall: MissionDef = {
-  id: 'last_call',
-  title: 'Last Call',
-  giver: 'vera',
-  reward: 15000,
-  requires: ['big_score', 'rush_hour'],
-  blurb: "Steal the sergeant's ledger from the SAPD impound lot, break out through Coyote Pass and lose the police in Las Lomas Valley.",
-  // From the pass, the player stands beside a car on the Pass Road in the valley; before it, at Vera's door.
-  retryAt(world, resume) {
-    return resume >= 2 ? chapter2Spots(world).passResume : undefined;
-  },
-  outro: { text: 'THE END', sub: 'San Azura answers to Vera Salgado, and to you', duration: 6 },
-  *run(m) {
-    // However it ends (passed, failed or abandoned: the runner returns the script), the police are their own again.
-    m.sim.police.passOnly = true;
-    try {
-      yield* finale(m);
-    } finally {
-      m.sim.police.passOnly = false;
-    }
   },
 };
 

@@ -2580,12 +2580,12 @@ export class CrowdView {
       this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.3), S.d1.copy(left).addScaledVector(high, -0.4), pole);
       free = 1;
     } else if (c.talk?.gives && calm) {
-      // Held out to whoever they talk to, on an open palm: a gun, or a fold of notes.
+      // Held out to whoever they talk to, on an open palm: a gun, a fold of notes, or a page out of a book.
       S.pa.copy(S.shR).addScaledVector(fwd, 0.46 * s).addScaledVector(high, -0.24 * s).addScaledVector(left, 0.1);
       pole.copy(high).negate().addScaledVector(left, -0.4).addScaledVector(fwd, -0.3);
       this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.25), S.d1.copy(high), pole);
       const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
-      this.put(gun ?? this.phone, b.carried(1, gun ? ROD : PHONE_READ, S.inst), gun ? 0xffffff : 0x6f8f66);
+      this.put(gun ?? this.phone, b.carried(1, gun ? ROD : PHONE_READ, S.inst), gun ? 0xffffff : c.talk.gives === 'page' ? 0xefe6cf : 0x6f8f66);
       free = 1;
     } else if (smokes) {
       this.smoking(c, b, s);

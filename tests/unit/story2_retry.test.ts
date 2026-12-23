@@ -253,7 +253,7 @@ describe('chapter 2 retry and checkpoints', () => {
     stepUntil(sim, objectiveIs(sim, /^Break out/), 3);
     parkAt(sim, s.passMouth.x, s.passMouth.z, s.passMouth.heading);
     stepUntil(sim, objectiveIs(sim, 'Lose the cops in Las Lomas Valley'), 2);
-    expect(active(sim).checkpointReached).toBe(2);
+    expect(active(sim).checkpointReached).toBe(3);
     sim.cheats.godMode = false;
     sim.combat.damageCharacter(sim.player, 999, null, 'fall', 0, -1, 0);
     step(sim, 0.3);
@@ -266,7 +266,7 @@ describe('chapter 2 retry and checkpoints', () => {
     step(sim, 0.5);
     retry(sim, 'last_call');
     const r = active(sim);
-    expect(r.resume).toBe(2);
+    expect(r.resume).toBe(3);
     stepUntil(sim, objectiveIs(sim, 'Get in the Thunderhoof'), 2);
     expect(inValley(sim.player.pos.x, sim.player.pos.z)).toBe(true);
     expect(Math.hypot(sim.player.pos.x - s.passMouth.x, sim.player.pos.z - s.passMouth.z)).toBeLessThan(12);
@@ -275,9 +275,11 @@ describe('chapter 2 retry and checkpoints', () => {
     expect(tagged(sim, 'last_call').length).toBe(1);
     enterVehicle(sim, r.vehicles[0]!);
     stepUntil(sim, objectiveIs(sim, 'Lose the cops in Las Lomas Valley'), 2);
-    // On his own out there, the stars go and the job is done.
+    // On his own out there, the stars go; down at the lake the job is done.
     sim.police.dismissAll();
     parkAt(sim, -1990, -520);
-    stepUntil(sim, () => r.won, 150);
+    stepUntil(sim, objectiveIs(sim, 'Drive down to the dock on Lake Lomas'), 150);
+    parkAt(sim, s.lake.x, s.lake.z);
+    stepUntil(sim, () => r.won, 5);
   });
 });
