@@ -12,8 +12,9 @@ import { cloudNoiseTexture, groundSurface, type GroundTex } from '../textures';
 import { countyShore, seaDrawnDepth, surfPhases, type CountyShore } from '../sea';
 import { foamLaceGlsl, foamTexture, sandRipplesTexture } from '../shoreFoam';
 import { SURF_SWASH_GLSL } from '../waves';
+import { streetFrom, streetTo } from './shapes';
 import { KERBSTONE_W, LAWN_OVERHANG } from './verges';
-import { cityRoadGlsl, crackGlsl, DETAIL_PARS_GLSL, grassHighGlsl, KERB_HIGH_GLSL, LOT_HIGH_GLSL, PAINT_HIGH_GLSL, PAVING_HIGH_GLSL, PLAIN_HIGH_GLSL, ROAD_HIGH_GLSL, SAND_HIGH_GLSL, SAND_NORMAL_HIGH_GLSL, STREET_WEAR_GLSL } from './groundDetail';
+import { cityRoadGlsl, crackGlsl, DETAIL_PARS_GLSL, grassHighGlsl, KERB_HIGH_GLSL, LOT_HIGH_GLSL, PAINT_HIGH_GLSL, PAVING_HIGH_GLSL, ROAD_DECODE_GLSL, PLAIN_HIGH_GLSL, ROAD_HIGH_GLSL, SAND_HIGH_GLSL, SAND_NORMAL_HIGH_GLSL, STREET_WEAR_GLSL } from './groundDetail';
 
 export type GroundDetail = 'road' | 'lot' | 'kerb' | 'curb' | 'grass' | 'sand' | 'paving' | 'plain';
 export type AnisoTier = 'high' | 'medium' | 'low' | 'software';
@@ -79,14 +80,13 @@ vGround = aGround;`;
 const FS_PARS = /* glsl */ `
 uniform sampler2D uGroundNoise;
 uniform vec3 uGroundSurf;
-uniform vec4 uGroundKerbed;
 ${SURF_SWASH_GLSL}
 varying vec4 vGround;
 varying vec3 vGroundPos;
 float gN( vec2 p ) { return texture2D( uGroundNoise, p ).r; }
 float gHash( vec2 c ) { return fract( sin( dot( c, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
-/** Signed distance (m) inside the rectangle vGround (minX, minZ, maxX, maxZ): positive inside, negative outside. */
-float gRect( vec2 p ) { return min( min( p.x - vGround.x, vGround.z - p.x ), min( p.y - vGround.y, vGround.w - p.y ) ); }
+/** How far (m) in from the nearest of the four edges vGround counts from: negative past one. */
+float gRect() { return min( min( vGround.x, vGround.y ), min( vGround.z, vGround.w ) ); }
 ${DETAIL_PARS_GLSL}`;
 
 /** High only: the city's beach rectangle and the pavements' gum and stains. */
@@ -96,12 +96,13 @@ uniform sampler2D uGroundPits;
 uniform vec4 uGroundPitRect;
 ${STREET_WEAR_GLSL}`;
 
-/** High only, the city's variants: which half of a road comes in at its start (roads), a lawn's own rectangle (grass). */
+/** High only, the city's variants: which half of a road comes in at its start (roads), a car park's own number (lots), how a lawn lies in its own four sides (grass). */
 const CITY_VS: Partial<Record<GroundDetail, { pars: string; main: string }>> = {
   road: { pars: 'attribute float aRoadSide;\nvarying float vRoadSide;', main: 'vRoadSide = aRoadSide;' },
+  lot: { pars: 'attribute vec2 aLot;\nvarying vec2 vLot;', main: 'vLot = aLot;' },
   grass: { pars: 'attribute vec4 aLawn;\nattribute vec4 aLawnPaths;\nvarying vec4 vLawn;\nvarying vec4 vLawnPaths;', main: 'vLawn = aLawn;\nvLawnPaths = aLawnPaths;' },
 };
-const CITY_FS: Partial<Record<GroundDetail, string>> = { road: 'varying float vRoadSide;', grass: 'varying vec4 vLawn;\nvarying vec4 vLawnPaths;' };
+const CITY_FS: Partial<Record<GroundDetail, string>> = { road: 'varying float vRoadSide;', lot: 'varying vec2 vLot;', grass: 'varying vec4 vLawn;\nvarying vec4 vLawnPaths;' };
 
 /** Shared head of every albedo chunk: declares what the roughness and normal chunks read later in main(). */
 const FS_HEAD = /* glsl */ `
@@ -133,12 +134,13 @@ const FS_UNTILE = /* glsl */ `
 
 /**
  * Asphalt: macro tone, repair patches with sealed seams, cracks (groundDetail.crackGlsl), and on road segments lane wear
- * (vGround: across, from start, to end, half width). High adds the wear of groundDetail: streaks along the wheel paths,
+ * (vGround: across, from start, to end, and half the width with the street's number, roadW). High adds the wear of groundDetail: streaks along the wheel paths,
  * and on the city's roads (`city`) oil before the stop lines, trenches and the junction boxes' detail, and in its car parks
  * the bays' oil.
  */
 const FS_ASPHALT = (lanes: boolean, high: boolean, city: boolean) => /* glsl */ `
 {
+${lanes ? ROAD_DECODE_GLSL : ''}
   float macro = gN( gp * 0.0113 ) * 0.6 + gN( gp * 0.0291 + 0.37 ) * 0.4;
   float tone = ${lanes ? 'mix( 0.86, 1.12, smoothstep( 0.25, 0.75, macro ) ) * mix( 0.9, 1.07,' : 'mix( 0.75, 1.2, smoothstep( 0.25, 0.75, macro ) ) * mix( 0.85, 1.12,'} gN( gp * 0.137 + 0.61 ) );
   float br = gN( gp * 0.093 + 0.29 );
@@ -158,19 +160,18 @@ const FS_ASPHALT = (lanes: boolean, high: boolean, city: boolean) => /* glsl */ 
     gRough -= 0.08 * inside;
   }
 ${crackGlsl(lanes, high)}
-${lanes ? `  if ( vGround.w > 0.5 ) {
+${lanes ? `  if ( road.w > 0.5 ) {
     // Lane wear: polished wheel paths either side of each lane's centre, and a dark oil strip mid-lane, heaviest near the junctions.
-    float a = abs( vGround.x );
-    float lanes = vGround.w > 6.5 ? 2.0 : 1.0;
+    float a = abs( road.x );
+    float lanes = road.w > 6.5 ? 2.0 : 1.0;
     float k = min( floor( a / ${n(LANE_W)} ), lanes - 1.0 );
     float off = a - ${n(LANE_W)} * ( k + 0.5 );
     float track = exp( - pow( ( abs( off ) - 0.85 ) / 0.3, 2.0 ) ) * smoothstep( 0.3, 0.7, br + 0.25 );
-    float nearJ = 1.0 - smoothstep( 6.0, 30.0, min( vGround.y, vGround.z ) );
+    float nearJ = 1.0 - smoothstep( 6.0, 30.0, min( road.y, road.z ) );
     float oil = exp( - pow( off / 0.38, 2.0 ) ) * ( 0.35 + 0.65 * nearJ ) * smoothstep( 0.35, 0.65, oilN );
-    // Grit and dust swept to the edge, in the 0.6 m beside the gutter (vGround.w - |across| is the distance to the kerb),
-    // only on the city's roads, which have gutters and kerbs (uGroundKerbed: minX, minZ, maxX, maxZ); not the county's.
-    float kerbed = step( uGroundKerbed.x, gp.x ) * step( gp.x, uGroundKerbed.z ) * step( uGroundKerbed.y, gp.y ) * step( gp.y, uGroundKerbed.w );
-    float grit = kerbed * ( 1.0 - smoothstep( 0.3, 0.9 + 0.5 * br, vGround.w - a ) ) * ( 0.6 + 0.4 * oilN );
+    // Grit and dust swept to the edge, in the 0.6 m beside the gutter (road.w - |across| is the distance to the kerb),
+    // only on the city's streets, which have gutters and kerbs (and a number); not the county's roads.
+    float grit = step( 0.5, roadId ) * ( 1.0 - smoothstep( 0.3, 0.9 + 0.5 * br, road.w - a ) ) * ( 0.6 + 0.4 * oilN );
     tone *= ( 1.0 + 0.12 * track ) * ( 1.0 - 0.32 * oil ) * ( 1.0 + 0.16 * grit );
     gRough -= 0.1 * track + 0.14 * oil - 0.06 * grit;
   }` : ''}
@@ -181,67 +182,75 @@ ${high && !lanes && city ? LOT_HIGH_GLSL : ''}
 }`;
 
 /**
- * How the sidewalk shader reads its kerb rectangle from vGround: a tactile pad's comes reversed (minX > maxX; padKerb).
- * decodeKerb is its mirror on the CPU, for tests.
+ * How the sidewalk shader reads its paving from vGround: how far in from the kerb, how far along from the corner its slabs
+ * count from and how far in from that corner's leg, and kerbCode's number.
  */
 export const KERB_DECODE_GLSL = /* glsl */ `
-  bool pad = vGround.x > vGround.z;
-  vec4 kr = pad ? vGround.zwxy : vGround;`;
+  float code = floor( vGround.w + 0.5 );
+  bool pad = mod( code, 2.0 ) > 0.5;
+  float walled = step( 0.5, mod( floor( code / 2.0 ), 2.0 ) );
+  float into = step( 0.5, mod( floor( code / 4.0 ), 2.0 ) );
+  float corner = floor( code / 8.0 );`;
 
-/** A tactile pad's vGround: its kerb rectangle (minX, minZ, maxX, maxZ) reversed, the shader's flag for buff domed slabs. */
-export function padKerb(k: readonly [number, number, number, number]): [number, number, number, number] {
-  return [k[2], k[3], k[0], k[1]];
+/** What a piece of paving is, in the one number the shader takes: a number for its corner, whether it lies on the leg into that corner, whether walls stand behind it, whether it is a tactile pad. */
+export interface KerbCode {
+  seed: number;
+  into: boolean;
+  walled: boolean;
+  pad: boolean;
 }
-
-/** decodeKerb mirrors KERB_DECODE_GLSL: whether vGround marks a tactile pad, and the kerb rectangle it carries. */
-export function decodeKerb(v: readonly [number, number, number, number]): { pad: boolean; kerb: [number, number, number, number] } {
-  const pad = v[0] > v[2];
-  return { pad, kerb: pad ? [v[2], v[3], v[0], v[1]] : [v[0], v[1], v[2], v[3]] };
-}
+export const kerbCode = (c: KerbCode): number => c.seed * 8 + (c.into ? 4 : 0) + (c.walled ? 2 : 0) + (c.pad ? 1 : 0);
+/** KERB_DECODE_GLSL on the CPU, for tests. */
+export const decodeKerb = (w: number): KerbCode => {
+  const code = Math.floor(w + 0.5);
+  return { pad: code % 2 > 0.5, walled: Math.floor(code / 2) % 2 > 0.5, into: Math.floor(code / 4) % 2 > 0.5, seed: Math.floor(code / 8) };
+};
 
 /** Side (m) of a poured pavement slab: two between the kerbstones and the wall. */
 export const SLAB = 1.85;
 /**
- * The scanned pavement is poured concrete: slabs of SLAB m laid out from the kerb, so their joints run square to it on
- * all four sides of a block, each slab a pour of its own tone; tooled joints a centimetre wide with worn, paler edges,
+ * The scanned pavement is poured concrete: slabs of SLAB m laid out from the kerb and its corners, so their joints run
+ * square to it all round a block and meet at the corners, each slab a pour of its own tone; tooled joints a centimetre wide with worn, paler edges,
  * every fourth one an expansion joint packed with tar, and the odd slab replaced in fresher concrete or stained.
  */
 const SLAB_GLSL = /* glsl */ `
-  vec2 flag = floor( gp );
-  vec2 near2 = min( lo2, hi2 );
-  vec2 sq = ( near2 - ${n(KERBSTONE_W)} ) / ${n(SLAB)};
-  vec2 slab = floor( sq ) + 500.0 * step( hi2, lo2 );
+  vec2 sq = ( vGround.yz - ${n(KERBSTONE_W)} ) / ${n(SLAB)};
+  vec2 slab = floor( sq );
+  // Past the corner's own square its two legs are different paving.
+  slab.x += 500.0 * into * step( slab.y + 0.5, slab.x );
+  float lot = 64.0 * corner;
+  vec2 flag = slab;
+  vec2 inFlag = ( fract( sq ) - 0.5 ) * ${n(SLAB)};
   vec2 sj = abs( fract( sq + 0.5 ) - 0.5 ) * ${n(SLAB)};
   vec2 sline = floor( sq + 0.5 );
   float tar = max( gBand( sj.x, 0.02, gpx ) * step( mod( sline.x, 4.0 ), 0.5 ), gBand( sj.y, 0.02, gpx ) * step( mod( sline.y, 4.0 ), 0.5 ) );
   float groove = max( gBand( sj.x, 0.012, gpx ), gBand( sj.y, 0.012, gpx ) );
   float rim = max( gBand( sj.x, 0.07, gpx ), gBand( sj.y, 0.07, gpx ) ) * ( 1.0 - smoothstep( 0.03, 0.08, gpx ) );
-  float sh = gH( vec3( slab, 61.0 ) );
+  float sh = gH( vec3( slab, 61.0 + lot ) );
   float relaid = step( 0.94, sh );
   float stain = step( sh, 0.09 );
   float patina = gN( gp * 0.071 + 0.13 ) * 0.55 + gN( gp * 0.23 + 0.52 ) * 0.45;
-  vec3 flagTone = mix( 0.9, 1.07, gH( vec3( slab, 62.0 ) ) ) * mix( vec3( 1.03, 1.0, 0.95 ), vec3( 0.98, 1.0, 1.02 ), gH( vec3( slab, 63.0 ) ) );
+  vec3 flagTone = mix( 0.9, 1.07, gH( vec3( slab, 62.0 + lot ) ) ) * mix( vec3( 1.03, 1.0, 0.95 ), vec3( 0.98, 1.0, 1.02 ), gH( vec3( slab, 63.0 + lot ) ) );
   flagTone *= ( 1.0 + 0.16 * relaid ) * mix( vec3( 1.0 ), vec3( 0.84, 0.82, 0.78 ), stain );
   flagTone *= mix( vec3( 0.72, 0.7, 0.67 ), vec3( 1.1 ), smoothstep( 0.28, 0.68, patina ) );
   flagTone *= ( 1.0 + 0.07 * rim ) * ( 1.0 - 0.6 * groove ) * ( 1.0 - 0.62 * tar );
 `;
 
 /**
- * Sidewalks, out from the kerb edge of the rectangle vGround (its sides are the kerbs; a quay's reaches far past its
- * sides that meet no road): a band of pale kerbstones with a joint behind it, flags whose tone changes from one to the
+ * Sidewalks, in from the kerb: a band of pale kerbstones with a joint behind it, flags whose tone changes from one to the
  * next (a few relaid, a few weathered), grime gathered along the kerb, and faint stains. A tactile pad where a crossing
  * lands (ground.ts) is drawn as buff paving studded with domes.
  */
 const FS_KERB = (high: boolean, scanned: boolean) => /* glsl */ `
 {
 ${KERB_DECODE_GLSL}
-  vec2 lo2 = gp - kr.xy;
-  vec2 hi2 = kr.zw - gp;
-  float d = abs( min( min( lo2.x, hi2.x ), min( lo2.y, hi2.y ) ) );
+  float d = abs( vGround.x );
   float jaa = gpx * 0.75;
 ${scanned ? SLAB_GLSL : /* glsl */ `  // Flags on the texture's 1 m joints: each its own tone and warmth, about one in twenty relaid paler, one in fifteen weathered
   // darker and warmer.
   vec2 flag = floor( gp );
+  vec2 inFlag = gp - flag - 0.5;
+  float lot = 0.0;
   float relaid = step( 0.95, gHash( flag + 7.7 ) );
   float stain = step( 0.93, gHash( flag + 1.3 ) );
   vec3 flagTone = mix( 0.86, 1.1, gHash( flag ) ) * mix( vec3( 1.02, 1.0, 0.96 ), vec3( 0.97, 0.99, 1.03 ), gHash( flag + 3.1 ) );
@@ -255,7 +264,7 @@ ${scanned ? SLAB_GLSL : /* glsl */ `  // Flags on the texture's 1 m joints: each
   gRough -= 0.1 * stone;
   if ( pad ) {
     // Domes 6.5 cm apart, shaded on their far side, fading to the pad's flat tone once they are smaller than a pixel.
-    vec2 dc = fract( gp / 0.065 ) - 0.5;
+    vec2 dc = fract( vGround.yx / 0.065 ) - 0.5;
     float dome = ( 1.0 - smoothstep( 0.2, 0.32, length( dc ) ) ) * ( 1.0 - smoothstep( 0.006, 0.014, gpx ) );
     diffuseColor.rgb = vec3( 0.86, 0.66, 0.34 ) * ( 1.0 - 0.22 * dome * ( 0.5 + dc.y ) ) * mix( 0.9, 1.05, gN( gp * 0.37 + 0.4 ) );
     gRough += 0.05;
@@ -270,7 +279,7 @@ ${high ? KERB_HIGH_GLSL : ''}
 
 /**
  * Kerb faces and gutters: road dirt, heaviest at the foot of the kerb. A kerb face is the front of the kerbstones, so it
- * takes their joints every metre (on the flags' lattice, where the joints on top fall).
+ * takes their joints every metre along the kerb (vGround.x).
  */
 const FS_CURB = /* glsl */ `
 {
@@ -280,19 +289,18 @@ const FS_CURB = /* glsl */ `
   diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.55, 0.52, 0.47 ), grime );
   vec3 cn = normalize( cross( dFdx( vGroundPos ), dFdy( vGroundPos ) ) );
   float face = 1.0 - smoothstep( 0.3, 0.6, abs( cn.y ) );
-  float along = abs( cn.x ) > abs( cn.z ) ? gp.y : gp.x;
-  float cjoint = face * clamp( 0.02 / gpx, 0.0, 1.0 ) * ( 1.0 - smoothstep( 0.008, 0.008 + gpx * 0.75, abs( fract( along + 0.5 ) - 0.5 ) ) );
+  float cjoint = face * clamp( 0.02 / gpx, 0.0, 1.0 ) * ( 1.0 - smoothstep( 0.008, 0.008 + gpx * 0.75, abs( fract( vGround.x + 0.5 ) - 0.5 ) ) );
   diffuseColor.rgb *= ( 1.0 - 0.5 * cjoint ) * mix( 1.0, 1.12, face * smoothstep( 0.06, 0.14, vGroundPos.y ) );
 }`;
 
-/** Lawns: dry and lush patches, and where a lawn meets a sidewalk (the rectangle vGround) a soil band and a frayed overhang. */
+/** Lawns: dry and lush patches, and where a lawn meets a sidewalk (vGround counts in from there) a soil band and a frayed overhang. */
 const FS_GRASS = (high: boolean, city: boolean) => /* glsl */ `
 {
   float m1 = gN( gp * 0.061 + 0.21 );
   float m2 = gN( gp * 0.19 + 0.66 );
   float clover = smoothstep( 0.52, 0.68, gN( gp * 0.93 + 0.27 ) );
   diffuseColor.rgb *= mix( vec3( 0.9, 1.0, 0.9 ), vec3( 1.2, 1.05, 0.78 ), smoothstep( 0.4, 0.78, m1 ) ) * mix( 0.72, 1.22, m2 ) * mix( vec3( 1.0 ), vec3( 0.72, 0.84, 0.68 ), clover );
-  float f = gRect( gp );
+  float f = gRect();
   // The lawn's lip: it creeps over the paving in soft tongues half a metre long, never a ragged cut.
   float ne = 0.65 * gN( gp * 0.047 + 0.4 ) + 0.35 * gN( gp * 0.23 + 0.7 );
   if ( f < - ${n(LAWN_OVERHANG)} * smoothstep( 0.3, 0.7, ne ) ) discard;
@@ -435,8 +443,6 @@ export interface GroundUniforms {
   /** The foam's threads, and the tide's ripples in the damp sand. */
   uFoamTex: { value: THREE.Texture };
   uSandRipples: { value: THREE.Texture };
-  /** The rectangle (minX, minZ, maxX, maxZ) whose roads have gutters and kerbs, so grit by the kerb (the city's; set by buildRoads). */
-  uGroundKerbed: { value: THREE.Vector4 };
   /** The city's beach (minX, minZ, maxX, maxZ), its promenade along minX: trodden sand and trails (High; set by buildGround). */
   uGroundBeach: { value: THREE.Vector4 };
   /** Round the tree grates, the soil and leaf stain on the paving (setPits: 1 at a grate's edge, 0 PIT_REACH m out). */
@@ -488,7 +494,7 @@ export class GroundSurfaces {
   private readonly patched: THREE.Material[] = [];
 
   constructor(readonly software: boolean) {
-    this.uniforms = { uGroundNoise: { value: cloudNoiseTexture() }, uGroundSurf: { value: new THREE.Vector3() }, uFoamTex: { value: foamTexture() }, uSandRipples: { value: sandRipplesTexture().texture }, uGroundKerbed: { value: new THREE.Vector4() }, uGroundBeach: { value: new THREE.Vector4() }, uGroundPits: { value: GroundSurfaces.noPits() }, uGroundPitRect: { value: new THREE.Vector4(0, 0, 1, 1) } };
+    this.uniforms = { uGroundNoise: { value: cloudNoiseTexture() }, uGroundSurf: { value: new THREE.Vector3() }, uFoamTex: { value: foamTexture() }, uSandRipples: { value: sandRipplesTexture().texture }, uGroundBeach: { value: new THREE.Vector4() }, uGroundPits: { value: GroundSurfaces.noPits() }, uGroundPitRect: { value: new THREE.Vector4(0, 0, 1, 1) } };
   }
 
   private static noPits(): THREE.DataTexture {
@@ -678,8 +684,8 @@ export interface GroundRange {
   fill: (x: number, y: number, z: number, out: number[]) => void;
 }
 
-/** A rectangle so far out that no point is near its edges (vertices outside every range). */
-export const NO_RECT: readonly [number, number, number, number] = [-1e5, -1e5, 1e5, 1e5];
+/** So far in that no edge is near (vertices outside every range, and ground that meets no sidewalk). */
+export const NO_EDGE: readonly [number, number, number, number] = [1e5, 1e5, 1e5, 1e5];
 
 export function setGroundAttribute(geo: THREE.BufferGeometry, ranges: readonly GroundRange[], fallback: readonly number[] = [0, 0, 0, 0], name = 'aGround'): THREE.BufferGeometry {
   const pos = geo.getAttribute('position');
@@ -697,9 +703,9 @@ export function setGroundAttribute(geo: THREE.BufferGeometry, ranges: readonly G
   return geo;
 }
 
-/** A range whose vertices all carry the rectangle `rect`. */
+/** A range whose vertices carry how far in they lie from the sides of `rect` (minX, minZ, maxX, maxZ), as gRect reads it. */
 export function rectRange(start: number, end: number, rect: readonly [number, number, number, number]): GroundRange {
-  return { start, end, fill: (_x, _y, _z, out) => { out[0] = rect[0]; out[1] = rect[1]; out[2] = rect[2]; out[3] = rect[3]; } };
+  return { start, end, fill: (x, _y, z, out) => { out[0] = x - rect[0]; out[1] = rect[2] - x; out[2] = z - rect[1]; out[3] = rect[3] - z; } };
 }
 
 /** Read-outs for validators: `__gta7.ext.ground`. */
@@ -720,7 +726,7 @@ export function registerGroundDebug(view: { world: StaticWorld; ground: GroundSu
       textureMB: g.textureBytes() / 1e6,
       manholes: g.manholes.length,
       tyreMarks: g.tyreMarks.length,
-      roadCentreline: view.world.roads.segments.reduce((sum, s) => sum + (s.vertical ? s.maxZ - s.minZ : s.maxX - s.minX), 0),
+      roadCentreline: view.world.layout.streets.reduce((sum, st) => sum + streetTo(st) - streetFrom(st), 0),
     }),
     manholes: () => g.manholes.map((m) => ({ ...m })),
     tyreMarks: () => g.tyreMarks.map((m) => ({ node: m.node, points: m.points.map((p) => ({ ...p })) })),

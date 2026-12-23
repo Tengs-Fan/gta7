@@ -6,10 +6,11 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
-import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen , wallBack , WRACK , wrackWeed , lawnClump , beachTrail , PAINT_WEAR } from '../../src/render/city/groundDetail';
+import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, lotSeed, groundHash, OIL_FRAY, PAINT_BAY, PAINT_STOP, PAINT_ZEBRA, ROAD_SEED_LIFT, roadW, segmentSeed, STOP_OIL_FIRST, stopOils , stripeSheen , WRACK , wrackWeed , lawnClump , beachTrail , PAINT_WEAR } from '../../src/render/city/groundDetail';
 import { DRAIN_HALF_LONG, DRAIN_HALF_SHORT, drainsOf, gratedTrees, TREE_GRATE_HALF } from '../../src/render/city/roads';
 import { decodeKerb, PIT_REACH, PIT_TEXEL, pitMapData } from '../../src/render/city/surfaces';
 import { lawnPathCorners } from '../../src/render/city/ground';
+import { LAWN_OVERHANG, VERGE_TO, vergesOf } from '../../src/render/city/verges';
 import { parkOf } from '../../src/render/city/parkGround';
 import { parkPlan } from '../../src/render/city/parkMap';
 import { CLOUD_NOISE_SIZE, cloudNoiseData } from '../../src/render/textures';
@@ -153,10 +154,19 @@ describe("the city's street detail stays off Las Lomas County", () => {
     }
   });
 
-  it("the city's roads all lie inside the kerbed rectangle and no county junction does", () => {
-    const k = city.ground.uniforms.uGroundKerbed.value;
-    for (const s of W.roads.segments) expect(s.minX >= k.x && s.maxX <= k.z && s.minZ >= k.y && s.maxZ <= k.w).toBe(true);
-    for (const n of W.roads.nodes.slice(W.roads.gridNodeCount)) expect(n.x >= k.x && n.x <= k.z && n.z >= k.y && n.z <= k.w).toBe(false);
+  it("every street of the city carries a number, and no road of the county's does", () => {
+    const g = mesh('roads').geometry.getAttribute('aGround');
+    const want = new Set(W.layout.streets.map(roadW));
+    const got = new Set<number>();
+    for (let i = 0; i < g.count; i++) if (g.getW(i) > 0) got.add(g.getW(i));
+    expect(got).toEqual(want);
+    for (const w of want) expect(w).toBeGreaterThan(32);
+    for (const m of meshes(country.group, 'country-roads')) {
+      const a = m.geometry.getAttribute('aGround');
+      for (let i = 0; i < a.count; i++) expect(a.getW(i)).toBeLessThan(32);
+    }
+    // Grit gathers by the gutters, which only they have.
+    expect(atTier(false, () => compiled(mat('roads')).fragmentShader)).toContain('float grit = step( 0.5, roadId ) * ');
   });
 });
 
@@ -168,7 +178,7 @@ describe('placement', () => {
     roads.segments.forEach((s, si) => {
       const lo = s.vertical ? s.minZ : s.minX;
       const hi = s.vertical ? s.maxZ : s.maxX;
-      for (const d of drainsOf(roads, si)) {
+      for (const d of drainsOf(W.layout.streets[si]!)) {
         n++;
         const along = s.vertical ? d.z : d.x;
         const across = (s.vertical ? d.x : d.z) - s.line.pos;
@@ -196,7 +206,7 @@ describe('placement', () => {
         if (g.getW(i) <= 0) continue;
         const x = pos.getX(i);
         const z = pos.getZ(i);
-        if (x >= s.minX - 1e-3 && x <= s.maxX + 1e-3 && z >= s.minZ - 1e-3 && z <= s.maxZ + 1e-3 && Math.abs(g.getW(i) - s.line.width / 2) < 1e-4 && Math.abs(g.getX(i) - ((s.vertical ? x : z) - s.line.pos)) < 1e-3 && Math.abs(g.getY(i) - ((s.vertical ? z : x) - (s.vertical ? s.minZ : s.minX))) < 1e-3) votes += side.getX(i);
+        if (x >= s.minX - 1e-3 && x <= s.maxX + 1e-3 && z >= s.minZ - 1e-3 && z <= s.maxZ + 1e-3 && Math.abs((g.getW(i) % 32) - s.line.width / 2) < 1e-4 && Math.abs(g.getX(i) - ((s.vertical ? x : z) - s.line.pos)) < 1e-3 && Math.abs(g.getY(i) - ((s.vertical ? z : x) - (s.vertical ? s.minZ : s.minX))) < 1e-3) votes += side.getX(i);
       }
       return Math.sign(votes);
     };
@@ -216,12 +226,12 @@ describe('placement', () => {
       return Math.sign(sum);
     };
     let blots = 0;
-    for (const s of roads.segments) {
+    for (const [k, s] of roads.segments.entries()) {
       const sd = sideAt(s);
       expect(sd).toBe(s.vertical ? -1 : 1);
       const len = s.vertical ? s.maxZ - s.minZ : s.maxX - s.minX;
       const half = { start: stopHalf(s, true), end: stopHalf(s, false) };
-      for (const o of stopOils(segmentSeed(s), s.line.width / 2, sd)) {
+      for (const o of stopOils(segmentSeed(W.layout.streets[k]!), s.line.width / 2, sd)) {
         blots++;
         expect(Math.sign(o.across)).toBe(o.atStart ? half.start : half.end);
         const ext = 1 + OIL_FRAY;
@@ -242,7 +252,7 @@ describe('placement', () => {
     for (const g of lots) {
       for (const b of lotBays(g.rect)) {
         bays++;
-        if (lotOil(g.rect, b.row, b.index).drawn) oiled++;
+        if (lotOil(lotSeed(g.frame, g.rect), b.row, b.index).drawn) oiled++;
         // A layout spot LOT_ENGINE m behind the engine, facing it.
         const spot = W.layout.parking.find((p) => Math.hypot(p.x + Math.sin(p.heading) * LOT_ENGINE - b.x, p.z + Math.cos(p.heading) * LOT_ENGINE - b.z) < 1e-6);
         expect(spot, `${b.x},${b.z}`).toBeDefined();
@@ -252,9 +262,13 @@ describe('placement', () => {
     expect(bays).toBe(inLots);
     expect(oiled / bays).toBeGreaterThan(LOT_OIL_SHARE - 0.1);
     expect(oiled / bays).toBeLessThan(LOT_OIL_SHARE + 0.1);
-    // Each lot's quad carries its rectangle.
+    // Each lot's quad carries how far in from its sides it is.
     const a = mesh('ground-asphalt').geometry.getAttribute('aGround');
-    for (let i = 0; i < a.count; i++) expect(lots.some((g) => g.rect.minX === a.getX(i) && g.rect.minZ === a.getY(i) && g.rect.maxX === a.getZ(i) && g.rect.maxZ === a.getW(i))).toBe(true);
+const p = mesh('ground-asphalt').geometry.getAttribute('position');
+    for (let i = 0; i < a.count; i++) {
+      const [x, z] = [p.getX(i), p.getZ(i)];
+      expect(lots.some((g) => [x - g.rect.minX, g.rect.maxX - x, z - g.rect.minZ, g.rect.maxZ - z].every((d, k) => Math.abs(d - a.getComponent(i, k)) < 1e-3))).toBe(true);
+    }
   });
 
   it("the paint carries where it lies on the road: a zebra bar's across, a stop line's across its lanes, a bay line's kind", () => {
@@ -303,7 +317,7 @@ describe('the same pattern on every client', () => {
 
   it('two builds of the city carry the same detail attributes, and the detail reads no clock', () => {
     const again = new CityView(W);
-    for (const [name, attr] of [['roads', 'aGround'], ['roads', 'aRoadSide'], ['ground-grass', 'aLawn'], ['ground-asphalt', 'aGround'], ['markings-white', 'aGround'], ['sidewalks', 'aGround']] as const) {
+    for (const [name, attr] of [['roads', 'aGround'], ['roads', 'aRoadSide'], ['ground-grass', 'aLawn'], ['ground-asphalt', 'aLot'], ['ground-asphalt', 'aGround'], ['markings-white', 'aGround'], ['sidewalks', 'aGround']] as const) {
       const a = mesh(name).geometry.getAttribute(attr).array;
       const b = meshes(again.group, name)[0]!.geometry.getAttribute(attr).array;
       expect(Array.from(b), `${name} ${attr}`).toEqual(Array.from(a));
@@ -330,34 +344,26 @@ describe('mown stripes', () => {
 });
 
 describe('the dark strip along a wall', () => {
-  it("lies on the blocks' rings, not down the quays nor along the city's outer ring", () => {
+  it("lies on the blocks' pavements, not down the quays nor along the city's outer ring", () => {
     const geo = mesh('sidewalks').geometry;
     const pos = geo.getAttribute('position');
     const a = geo.getAttribute('aGround');
+    const ix = geo.index!;
     const b = W.layout.bounds;
     let blocks = 0;
     let quays = 0;
     let ring = 0;
-    for (let i = 0; i < pos.count; i += 4) {
-      const { pad, kerb } = decodeKerb([a.getX(i), a.getY(i), a.getZ(i), a.getW(i)]);
+    for (let i = 0; i < ix.count; i += 3) {
+      const v = [0, 1, 2].map((k) => ix.getX(i + k));
+      const { pad, walled } = decodeKerb(a.getW(v[0]!));
       if (pad) continue;
-      let x = 0;
-      let z = 0;
-      for (let j = i; j < i + 4; j++) {
-        x += pos.getX(j) / 4;
-        z += pos.getZ(j) / 4;
-      }
-      const got = wallBack(kerb, x, z);
-      if (W.layout.blocks.some((k) => x > k.rect.minX && x < k.rect.maxX && z > k.rect.minZ && z < k.rect.maxZ)) {
-        blocks++;
-        expect(got).toBe(true);
-      } else if (kerb.some((v) => Math.abs(v) > 5000)) {
-        quays++;
-        expect(got).toBe(false);
-      } else if (x < b.cityMinX || x > b.cityMaxX || z < b.cityMinZ || z > b.cityMaxZ) {
-        ring++;
-        expect(got).toBe(false);
-      }
+      const x = v.reduce((n, k) => n + pos.getX(k) / 3, 0);
+      const z = v.reduce((n, k) => n + pos.getZ(k) / 3, 0);
+      const inBlock = W.layout.blocks.some((k) => x > k.rect.minX && x < k.rect.maxX && z > k.rect.minZ && z < k.rect.maxZ);
+      expect(walled, `${x},${z}`).toBe(inBlock);
+      if (inBlock) blocks++;
+      else if (x < b.cityMinX || x > b.cityMaxX || z < b.cityMinZ || z > b.cityMaxZ) ring++;
+      else quays++;
     }
     expect(blocks).toBeGreaterThan(100);
     expect(quays).toBeGreaterThan(4);
@@ -366,20 +372,48 @@ describe('the dark strip along a wall', () => {
   });
 });
 
+describe('verges', () => {
+  it('fray only on the footpath side, by at most LAWN_OVERHANG', () => {
+    const geo = mesh('ground-grass').geometry;
+    const [pos, edge, lawn] = ['position', 'aGround', 'aLawn'].map((k) => geo.getAttribute(k)!);
+    const verges = vergesOf(W.layout);
+    let near = 0;
+    let far = 0;
+    for (let i = 0; i < pos!.count; i++) {
+      if (lawn!.getX(i) >= 0) continue;
+      const v = verges.find((q) => q.contains(pos!.getX(i), pos!.getZ(i), 1e-3))!;
+      const f = Math.min(edge!.getX(i), edge!.getY(i), edge!.getZ(i), edge!.getW(i));
+      if (v.line.near(pos!.getX(i), pos!.getZ(i)).right > VERGE_TO - 0.01) {
+        expect(f).toBeCloseTo(-LAWN_OVERHANG, 4);
+        far++;
+      } else {
+        expect(f).toBeGreaterThan(0.99);
+        near++;
+      }
+    }
+    expect(near).toBe(verges.length * 2);
+    expect(far).toBe(verges.length * 2);
+  });
+});
+
 describe('worn corners', () => {
   it('are a park lawn\'s corners that a path meets, never a yard\'s', () => {
     const geo = mesh('ground-grass').geometry;
     const a = geo.getAttribute('aLawnPaths');
     const lawn = geo.getAttribute('aLawn');
+    const pos = geo.getAttribute('position');
     let worn = 0;
     let bare = 0;
     for (const g of W.layout.ground.filter((q) => (q.kind === 'grass' || q.kind === 'yard') && !parkOf(parkPlan(W.layout), q.rect))) {
       const corners = lawnPathCorners(g.rect, W.layout.ground);
+      const [w, d] = [g.rect.maxX - g.rect.minX, g.rect.maxZ - g.rect.minZ];
       let i = 0;
-      while (i < lawn.count && !(Math.abs(lawn.getX(i) - g.rect.minX) < 1e-3 && Math.abs(lawn.getY(i) - g.rect.minZ) < 1e-3 && Math.abs(lawn.getZ(i) - g.rect.maxX) < 1e-3 && Math.abs(lawn.getW(i) - g.rect.maxZ) < 1e-3)) i++;
+      while (i < lawn.count && !(Math.abs(pos.getX(i) - lawn.getX(i) - g.rect.minX) < 1e-3 && Math.abs(pos.getZ(i) - lawn.getZ(i) - g.rect.minZ) < 1e-3 && Math.abs(lawn.getX(i) + lawn.getY(i) - w) < 1e-3 && Math.abs(lawn.getZ(i) + lawn.getW(i) - d) < 1e-3)) i++;
       expect(i).toBeLessThan(lawn.count);
-      const got = [a.getX(i), a.getY(i), a.getZ(i), a.getW(i)];
+      const got = [0, 1, 2, 3].map((k) => Math.floor(a.getX(i) / 2 ** k) % 2);
       expect(got).toEqual(g.kind === 'grass' ? corners : [0, 0, 0, 0]);
+      // Which way the plan's x runs in the world.
+      expect([a.getY(i), a.getZ(i)]).toEqual([1, -0]);
       if (g.kind === 'grass') for (const c of corners) c ? worn++ : bare++;
     }
     expect(worn).toBeGreaterThan(0);
@@ -443,10 +477,12 @@ describe('the two halves of a road', () => {
 
 describe('the streets\' seeds', () => {
   it('differ between the streets along x and along z', () => {
-    const along = new Set(W.roads.segments.filter((s) => !s.vertical).map(segmentSeed));
-    const across = W.roads.segments.filter((s) => s.vertical).map(segmentSeed);
+    const along = new Set(W.layout.streets.filter((s) => !s.line.vertical).map(segmentSeed));
+    const across = W.layout.streets.filter((s) => s.line.vertical).map(segmentSeed);
     for (const s of across) expect(along.has(s)).toBe(false);
     expect(atTier(true, () => compiled(mat('roads')).fragmentShader)).toContain('40009.0 * step( vRoadSide');
+    // Every street's place leaves its number above 0.
+    for (const s of W.layout.streets) expect(roadW(s)).toBeGreaterThan(32 * (ROAD_SEED_LIFT / 2));
   });
 });
 
