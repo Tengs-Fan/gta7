@@ -31,6 +31,8 @@ const BESIDE = 3.1;
 const QUAY_OUT = 9.7;
 const QUAY_FROM = 26;
 const QUAY_GAP = 60;
+/** No lantern this near (m) to a monorail station's tower. */
+const STATION_CLEAR = 2.5;
 
 /** Whether people walk within 1.4 m of (x, z). */
 function onWalk({ walk }: StaticWorld, x: number, z: number): boolean {
@@ -46,8 +48,10 @@ function onWalk({ walk }: StaticWorld, x: number, z: number): boolean {
 export function parkLamps(world: StaticWorld): ParkLamp[] {
   const L = world.layout;
   const out: ParkLamp[] = [];
+  // People get on and off the monorail at the foot of its stations' towers.
+  const byStation = (x: number, z: number) => L.monorail.stations.some(({ tower: t }) => x > t.minX - STATION_CLEAR && x < t.maxX + STATION_CLEAR && z > t.minZ - STATION_CLEAR && z < t.maxZ + STATION_CLEAR);
   const put = (x: number, z: number, on: ParkLamp['on']): boolean => {
-    if (world.isOnRoad(x, z) || !world.isFree(x, z, 0.7) || onWalk(world, x, z) || L.openSpots.some((s) => Math.hypot(s.x - x, s.z - z) < 3.5)) return false;
+    if (world.isOnRoad(x, z) || !world.isFree(x, z, 0.7) || byStation(x, z) || onWalk(world, x, z) || L.openSpots.some((s) => Math.hypot(s.x - x, s.z - z) < 3.5)) return false;
     out.push({ x, y: world.groundHeight(x, z), z, on });
     return true;
   };

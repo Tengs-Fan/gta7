@@ -18,6 +18,7 @@ import type { Vehicle } from './entities';
 import { Manoeuvre, spinSide } from './panicDriving';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
+import { policeForce } from './wanted';
 import { Weave } from './weave';
 
 /** Police cars wanted within NEAR m of a player driving away, per level. */
@@ -252,10 +253,10 @@ export class Tactics {
       chase.level = level;
     }
     const n = level < 4 ? chase.shaken * clamp((now - chase.since - PRESS[level]!) / EASE, 0, 1) : 0;
-    if (near >= WANTED_NEAR[level]! || now - chase.joinedAt < JOIN_GAP[level]! * (1 + SHAKEN_GAP * n)) return false;
+    if (near >= WANTED_NEAR[level]! || now - chase.joinedAt < (JOIN_GAP[level]! * (1 + SHAKEN_GAP * n)) / policeForce(level)) return false;
     // Shaken off (once there was one with him): nobody for a while.
     const since = now - chase.withAt;
-    return since < 1 || since > GRACE[level]! * (1 + SHAKEN_GRACE * n);
+    return since < 1 || since > (GRACE[level]! * (1 + SHAKEN_GRACE * n)) / policeForce(level);
   }
 
   /** One of those with him, as far as sending another goes: near him, and not falling back behind him for good. */
