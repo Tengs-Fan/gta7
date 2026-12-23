@@ -22,9 +22,9 @@ vi.hoisted(() => {
 
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { PANEL } from '../../src/render/carPanels';
-import { carWear, LOOSE } from '../../src/render/carWear';
+import { carWear, LOOSE, wearOf } from '../../src/render/carWear';
 import { carModel } from '../../src/render/vehicleModels';
-import { VehicleView } from '../../src/render/vehicleView';
+import { setVehicleDetail, VehicleView } from '../../src/render/vehicleView';
 import { Vehicle } from '../../src/sim/entities';
 import type { VehicleKind } from '../../src/sim/specs';
 
@@ -175,6 +175,48 @@ describe('as good as new', () => {
     expect([state.dust, state.mud]).toEqual([0, 0]);
     expect(part(w, 'glass')!.material).toBe(glass);
     if (how === 'repair') expect(part(w, 'body')!.material).toBe(fresh);
+  });
+
+  it.each([['High', true], ['Medium', false]] as const)('eight blows and a wall show on the drawn body on %s, also after it was far and came near, on a view used before', (_, high) => {
+    setVehicleDetail(high);
+    try {
+      // (As in the game: a view from the pool, warmed up, that has drawn another wreck.)
+      const w = new VehicleView('sedan');
+      w.warmWear();
+      const last = car();
+      w.bind(last);
+      hit(last, 1, 0, 30);
+      w.sync(last, DT, 0, 0);
+      w.release();
+      const v = car();
+      w.bind(v);
+      w.sync(v, DT, 0, 0);
+      const whole = part(w, 'body')!.geometry;
+      for (const [end, lx] of [[1, -0.6], [-1, 0.55], [1, 0], [-1, 0.1], [1, 0.6], [-1, -0.6], [1, 0.3], [-1, 0.3]] as const) hit(v, end, lx * v.halfW, 17);
+      for (let i = 0; i < 15; i++) carWear(v).scrape(v.halfW, 1, 12);
+      const drawn = (when: string): void => {
+        w.sync(v, DT, 0, 0);
+        const body = part(w, 'body')!;
+        expect((body.material as THREE.Material).name, when).toBe('vehicle-paint-worn');
+        const u = wearOf(body.material as THREE.Material);
+        expect(u.dentCount.value, when).toBe(8);
+        expect(Math.max(...u.wearCells.value), when).toBeGreaterThan(0.3);
+        const rest = body.geometry.getAttribute('aRest').array;
+        const at = body.geometry.getAttribute('position').array;
+        let most = 0;
+        for (let i = 0; i < at.length; i++) most = Math.max(most, Math.abs(at[i]! - rest[i]!));
+        expect(body.geometry, when).not.toBe(whole);
+        expect(most, when).toBeGreaterThan(0.05);
+      };
+      drawn('at once');
+      drawn('a frame later');
+      w.setDistant(true);
+      w.sync(v, DT, 0, 0);
+      w.setDistant(false);
+      drawn('near again');
+    } finally {
+      setVehicleDetail(false);
+    }
   });
 
   it('a view passed on to another car shows none of the last one\'s wear', () => {
