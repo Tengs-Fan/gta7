@@ -166,6 +166,16 @@ export class ContactPeople {
     sim.events.on('explosion', (e) => this.alarm(e.x, e.z));
   }
 
+  /** Whether a contact the player has to do with now (they stand out, as he is about, or a job of theirs is on) has their place within `r` m of (x, z). */
+  busyWithin(x: number, z: number, r: number): boolean {
+    const { sim } = this;
+    return CONTACTS.some((c) => {
+      if (!this.out.has(c.id) && sim.missions.active?.def.giver !== c.id) return false;
+      const poi = sim.world.layout.pois.find((p) => p.id === c.poiId);
+      return !!poi && Math.hypot(poi.x - x, poi.z - z) < r;
+    });
+  }
+
   /** The contact, while they stand at their place. */
   person(id: ContactId): Character | null {
     return this.out.get(id)?.c ?? null;
