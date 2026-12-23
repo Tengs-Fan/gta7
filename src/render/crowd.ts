@@ -162,6 +162,8 @@ interface GunState {
   up: number;
   /** How far the barrel is swung down out of a wall's way (0..1). */
   tuck: number;
+  /** How far it is drawn in to his body there (m). */
+  drawnIn: number;
   reloading: boolean;
   empty: boolean;
   gun: THREE.Matrix4;
@@ -169,15 +171,20 @@ interface GunState {
   drawn: number;
 }
 
-/** Where along a gun carried low (grip to muzzle, and a little past it) a wall is looked for, how fast (1/s) it swings down out of one, and how far short (rad) of straight down. */
-const TUCK_AT = [0.55, 1.08] as const;
+/** Where along a gun carried low (0 grip, 1 muzzle: from, to) a wall is looked for, how closely (m: a door is 0.1 thick), how fast (1/s) it swings down out of one, and how far short (rad) of straight down. */
+const TUCK_AT = [0.3, 1.08] as const;
+const TUCK_STEP = 0.1;
 const TUCK_RATE = 5;
-const TUCK_LEFT = 0.16;
+const TUCK_LEFT = 0.06;
+/** Where the wall is so near that his hands are in it, he draws it in: to this near the middle of him (m), how fast (m/s), and this clear of the wall. */
+const TUCK_NEAR = 0.17;
+const TUCK_IN = 1.4;
+const TUCK_CLEAR = 0.06;
 
 function makeGunState(): GunState {
   return {
     last: 0, fired: NaN, frame: 0, age: Infinity, n: 0, weapon: 'fists', raise: false, mode: '', from: new THREE.Matrix4(), ease: Infinity, easeTime: 1,
-    held: new THREE.Matrix4(), hasHeld: false, up: 0, tuck: 0, reloading: false, empty: false, gun: new THREE.Matrix4(), muzzle: new THREE.Vector3(), drawn: -1,
+    held: new THREE.Matrix4(), hasHeld: false, up: 0, tuck: 0, drawnIn: 0, reloading: false, empty: false, gun: new THREE.Matrix4(), muzzle: new THREE.Vector3(), drawn: -1,
   };
 }
 
@@ -1479,7 +1486,7 @@ export class CrowdView {
       s.mode = '';
       s.ease = Infinity;
       s.hasHeld = false;
-      s.up = s.tuck = 0;
+      s.up = s.tuck = s.drawnIn = 0;
       s.reloading = reloading(c);
       s.empty = false;
       s.drawn = -1;
@@ -2808,22 +2815,32 @@ export class CrowdView {
     return true;
   }
 
-  /** `m`, a long gun carried across the body, its barrel swung down about the grip where it would stand in a wall or a door's frame. */
-  private tucked(m: THREE.Matrix4, st: GunState, gun: Gun, low: boolean): void {
+  /** `m`, a long gun carried across the body, its barrel swung down about the grip where it would stand in a wall or a door's frame, and drawn in to him off a wall at his hands. */
+  private tucked(c: Character, m: THREE.Matrix4, st: GunState, gun: Gun, low: boolean): void {
     const { grip, tip } = WEAPON_POINTS[gun];
     let into = false;
-    for (const k of low ? TUCK_AT : []) {
+    const step = TUCK_STEP / Math.hypot(tip.x - grip.x, tip.y - grip.y, tip.z - grip.z);
+    for (let k = TUCK_AT[1]; low && !into && k > TUCK_AT[0]; k -= step) {
       const at = S.pa.set(lerp(grip.x, tip.x, k), lerp(grip.y, tip.y, k), lerp(grip.z, tip.z, k)).applyMatrix4(m);
       if (this.boarding.blocked?.(at.x, at.y, at.z)) into = true;
     }
     st.tuck = moveTowards(st.tuck, into ? 1 : 0, this.dt * TUCK_RATE);
-    if (!(st.tuck > 0)) return;
+    if (!(st.tuck > 0)) {
+      st.drawnIn = 0;
+      return;
+    }
     const hold = S.pa.set(grip.x, grip.y, grip.z).applyMatrix4(m);
     const dir = S.pb.setFromMatrixColumn(m, 2).normalize();
     const turn = Math.max(0, Math.acos(clamp(-dir.y, -1, 1)) - TUCK_LEFT) * smoothstep(0, 1, st.tuck);
+    // Straight in to the middle of him, as far as it takes to have the grip out of the wall.
+    const off = Math.hypot(c.pos.x - hold.x, c.pos.z - hold.z);
+    const [ix, iz] = [(c.pos.x - hold.x) / (off || 1), (c.pos.z - hold.z) / (off || 1)];
+    let want = 0;
+    while (into && want < off - TUCK_NEAR && this.boarding.blocked?.(hold.x + ix * (want - TUCK_CLEAR), hold.y, hold.z + iz * (want - TUCK_CLEAR))) want += 0.03;
+    st.drawnIn = moveTowards(st.drawnIn, want, this.dt * TUCK_IN);
     // (About the level axis across the barrel, from the way it points towards the floor.)
     S.qa.setFromAxisAngle(dir.set(dir.z, 0, -dir.x).normalize(), turn);
-    S.carry.makeRotationFromQuaternion(S.qa).setPosition(hold.x, hold.y, hold.z).multiply(S.carry2.makeTranslation(-hold.x, -hold.y, -hold.z));
+    S.carry.makeRotationFromQuaternion(S.qa).setPosition(hold.x + ix * st.drawnIn, hold.y, hold.z + iz * st.drawnIn).multiply(S.carry2.makeTranslation(-hold.x, -hold.y, -hold.z));
     m.premultiply(S.carry);
   }
 
@@ -2848,7 +2865,7 @@ export class CrowdView {
       }
     }
     this.eased(m, c, t, st, gun, low ? 'lowered' : w.mode);
-    this.tucked(m, st, gun, low && gun !== 'pistol');
+    this.tucked(c, m, st, gun, low && gun !== 'pistol');
     this.kicked(m, gun, c, kick, st.n);
     const act = actionAt(gun, st.age, S.act);
     const mag = S.mag.set(0, 0, 0);
