@@ -6,17 +6,16 @@ import { inPlanRect, rectCentre } from '../../src/world/frame';
 import { generateCity } from '../../src/world/layout';
 import { nearestOnLine, OutlineIndex } from '../../src/world/outline';
 import { streetPlan } from '../../src/world/streetPlan';
-import { layWedges, wedges, wedgesOf } from '../../src/world/wedges';
+import { wedgesOf } from '../../src/world/wedges';
 
 const L = generateCity(undefined, streetPlan());
-const props = L.props.length;
-const w = layWedges(L);
+const w = wedgesOf(L);
 const beds = w.beds.flatMap((b) => b.line.flatMap((q) => [0, 0.5, 1].map((t) => ({ x: q.x + q.nx * q.deep * t, z: q.z + q.nz * q.deep * t }))));
 const hedges = w.hedges.flat();
 
 describe('the wedges of the bent blocks', () => {
   it('has none on the straight grid', () => {
-    const grid = wedges(generateCity());
+    const grid = wedgesOf(generateCity());
     expect([grid.beds.length, grid.hedges.length, grid.trees.length, grid.seats.length, grid.racks.length]).toEqual([0, 0, 0, 0, 0]);
   });
 
@@ -43,8 +42,8 @@ describe('the wedges of the bent blocks', () => {
   });
 
   it('makes props of its trees, benches and bins, after every other', () => {
-    expect(wedgesOf(L)).toBe(w);
-    expect(L.props.length).toBe(props + w.trees.length + w.seats.length);
-    expect(L.props.slice(props, props + w.trees.length).every((p, i) => p.kind === 'tree' && p.x === w.trees[i]!.x)).toBe(true);
+    const n = w.trees.length + w.seats.length;
+    expect(w.trees.length).toBeGreaterThan(50);
+    expect(L.props.slice(-n).map((p) => [p.kind, p.x, p.z])).toEqual([...w.trees.map((t) => ['tree', t.x, t.z]), ...w.seats.map((s) => [s.kind, s.x, s.z])]);
   });
 });
