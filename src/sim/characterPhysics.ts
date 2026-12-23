@@ -1,7 +1,7 @@
 // On-foot locomotion and collisions for characters (player and NPCs).
 
 import { circleVsAabb, circleVsObb, makeContact, type Contact, type OBB } from '../core/collision';
-import { clamp } from '../core/math';
+import { clamp, lerp, moveTowards, wrapAngle } from '../core/math';
 import { GRAVITY, SWIM_DEPTH, WATER_Y } from '../world/constants';
 import type { StaticWorld } from '../world/staticWorld';
 import type { Character, Vehicle } from './entities';
@@ -26,19 +26,51 @@ export interface CharacterPhysicsHost {
   onCharacterSplash(c: Character): void;
 }
 
+/**
+ * How hard a player's feet push him towards the velocity he asks for (m/s2). He starts at once, with less to give the
+ * faster he already goes; a run takes a step or two to stop; and he pushes off no harder than he has turned to go, so a
+ * half turn is a pivot and not a slide backwards. Everyone else keeps NPC_PUSH: their paths are planned with it.
+ */
+export const NPC_PUSH = 30;
+/** What stops someone reeling back from a blow: a step or so of it. */
+export const STAGGER_PUSH = 6;
+/** Down into a crouch, and up out of it, in a fifth of a second. */
+const CROUCH_RATE = 5;
+/** Stepping in to strike (Character.strikeTimer). */
+const LUNGE_PUSH = 70;
+export function playerPush(c: Character, tx: number, tz: number): number {
+  if (c.strikeTimer > 0) return LUNGE_PUSH;
+  const v = Math.hypot(c.vel.x, c.vel.z);
+  const t = Math.hypot(tx, tz);
+  if (t < 0.05) return 9.5 + 0.7 * v;
+  if (c.aiming || c.punchTimer > 0) return 24;
+  // Set off, or gone faster: 20 from a stand, 9 at a sprint.
+  const go = Math.max(9, 20 - 1.5 * v);
+  const facing = Math.cos(wrapAngle(Math.atan2(tx, tz) - c.heading));
+  const off = go * lerp(0.5, 1, clamp(facing, 0, 1));
+  if (v < 0.5) return off;
+  // Another way than he goes: the planted foot takes it, and slows him as much as it turns him.
+  const along = (c.vel.x * tx + c.vel.z * tz) / (v * t);
+  return lerp(off, 21, clamp((1 - along) * 1.4, 0, 1));
+}
+
 const contact: Contact = makeContact();
 const obb: OBB = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
 
 export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHost): void {
-  if (c.removed || c.state === 'inVehicle' || c.state === 'entering') return;
+  if (c.removed) return;
+  if (c.state === 'inVehicle' || c.state === 'entering') {
+    c.crouch = 0;
+    return;
+  }
   const world = host.world;
   const controllable = c.state === 'normal' || c.state === 'swimming';
 
   if (controllable) {
-    const top = c.state === 'swimming' ? Math.min(c.moveSpeed, c.isPlayer ? SWIM_SPEED : NPC_SWIM_SPEED) : c.moveSpeed;
+    const top = c.staggerTimer > 0 && !c.isPlayer ? 0 : c.state === 'swimming' ? Math.min(c.moveSpeed, c.isPlayer ? SWIM_SPEED : NPC_SWIM_SPEED) : c.moveSpeed;
     const tx = c.moveX * top;
     const tz = c.moveZ * top;
-    const accel = c.state === 'swimming' ? 7 : c.onGround ? 30 : 7;
+    const accel = c.state === 'swimming' ? 7 : !c.onGround ? 7 : c.role === 'player' ? playerPush(c, tx, tz) : c.staggerTimer > 0 ? STAGGER_PUSH : NPC_PUSH;
     const dvx = tx - c.vel.x;
     const dvz = tz - c.vel.z;
     const dl = Math.hypot(dvx, dvz);
@@ -61,6 +93,7 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
     c.vel.z *= k;
   }
   c.wantJump = false;
+  c.crouch = moveTowards(c.crouch, c.crouching && c.state === 'normal' && c.onGround ? 1 : 0, CROUCH_RATE * dt);
 
   const oldX = c.pos.x;
   const oldZ = c.pos.z;
@@ -155,6 +188,7 @@ export function collideCharacterStatic(c: Character, world: StaticWorld): void {
     if (col.y1 < bottom || col.y0 > top) return;
     // Sitting on a bench is being inside its collider.
     if (c.seatProp >= 0 && col.propIndex === c.seatProp) return;
+    if (c.seatLift > 0 && col.tag === 'fitting') return;
     let hit: boolean;
     if (col.circle) {
       const dx = c.pos.x - col.cx;
@@ -226,7 +260,9 @@ export function collideCharactersVehicles(chars: Character[], vehicles: Vehicle[
 }
 
 /** Soft separation between characters standing close together. */
-export function collideCharacters(chars: Character[]): void {
+export function collideCharacters(chars: Character[], world: StaticWorld): void {
+  // Someone waiting at a crossing is not pushed off the kerb: whoever walks into him goes round.
+  const heldAtKerb = (c: Character, dx: number, dz: number) => !c.isPlayer && c.brain?.mode === 'cross' && world.isOnRoad(c.pos.x + dx, c.pos.z + dz) && !world.isOnRoad(c.pos.x, c.pos.z);
   const n = chars.length;
   for (let i = 0; i < n; i++) {
     const a = chars[i]!;
@@ -245,8 +281,10 @@ export function collideCharacters(chars: Character[]): void {
       const push = (rr - d) * 0.5;
       // The player is pushed less, so crowds cannot shove them around; someone on a bench not at all (it is where he
       // sits that is in the way).
-      const wa = a.sit > 0 ? 0 : b.sit > 0 ? 2 : a.isPlayer ? 0.25 : b.isPlayer ? 1.75 : 1;
-      const wb = 2 - wa;
+      let wa = a.sit > 0 ? 0 : b.sit > 0 ? 2 : a.isPlayer ? 0.25 : b.isPlayer ? 1.75 : 1;
+      if (heldAtKerb(a, nx * push * wa, nz * push * wa)) wa = 0;
+      let wb = 2 - wa;
+      if (heldAtKerb(b, -nx * push * wb, -nz * push * wb)) wb = 0;
       a.pos.x += nx * push * wa;
       a.pos.z += nz * push * wa;
       b.pos.x -= nx * push * wb;

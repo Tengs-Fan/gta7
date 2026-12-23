@@ -51,7 +51,9 @@ describe('manifest', () => {
       expect(statSync(join(ROOT, e.file)).size, `${e.id} bytes`).toBe(e.bytes);
     }
     // speech/ is the speech build's, checked by speech.test.ts; people/ is the people build's, checked by people_assets.test.ts.
-    const files = filesUnder(ROOT).filter((f) => f !== 'manifest.json' && !f.startsWith('speech/') && !f.startsWith('people/')).sort();
+    const files = filesUnder(ROOT).filter((f) => !f.startsWith('places/') && f !== 'manifest.json' && !f.startsWith('speech/') && !f.startsWith('people/')).sort();
+    // places/ is built by scripts/assets/places: its budget.
+    expect(filesUnder(ROOT).filter((f) => f.startsWith('places/')).reduce((n, f) => n + statSync(join(ROOT, f)).size, 0)).toBeLessThan(6e6);
     expect(files).toEqual(manifest.entries.map((e) => e.file).sort());
     console.log(`manifest check: ${manifest.entries.length} entries, ${files.length} files`);
   });
@@ -105,7 +107,7 @@ describe('GLB files', () => {
       expect(e.file.endsWith('.webp')).toBe(true);
       const meta = await sharp(join(ROOT, e.file)).metadata();
       expect(meta.format, e.id).toBe('webp');
-      expect(meta.width!, e.id).toBeLessThanOrEqual(baked.has(e.set!) ? 2048 : 1024);
+      expect(meta.width!, e.id).toBeLessThanOrEqual(e.set === 'ranges' ? 4096 : baked.has(e.set!) ? 2048 : 1024);
       expect(meta.height!, e.id).toBeLessThanOrEqual(e.set === 'shop_atlas' ? 2560 : baked.has(e.set!) ? 2048 : 1024);
       expect([meta.width, meta.height], e.id).toEqual([dims(e).width, dims(e).height]);
     }

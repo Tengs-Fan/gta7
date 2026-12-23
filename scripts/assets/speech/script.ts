@@ -13,6 +13,8 @@ export const CAST = {
   lou: 'af_bella',
   dex: 'bm_george',
   vera: 'bf_emma',
+  // Hot Delivery's (missions/lou.ts).
+  buyer: 'am_liam,am_puck',
   dispatch: 'af_nova',
   chet: 'am_puck',
   dolores: 'af_sarah',
@@ -42,12 +44,29 @@ export const CAST = {
   marguerite: 'af_nicole,af_bella',
   lefty: 'am_santa,am_echo',
   lyle: 'bm_fable',
+  // Showroom Condition's (missions/vera.ts).
+  owner: 'bm_daniel,bm_fable',
+  // Off the Road's (missions/vera.ts).
+  sergeant: 'am_fenrir,am_echo',
+  // Loose Lips' (missions/dex.ts), and once more in Last Call (missions/lastCall.ts).
+  benny: 'am_eric,am_puck',
+  // Rush Hour's runners (missions/runners.ts).
+  teo: 'am_puck,am_liam',
+  marisol: 'af_bella,af_river',
+  pepe: 'am_santa,am_michael',
   trish: 'af_kore',
   reader: 'af_alloy',
   // The Las Lomas County Sheriff's dispatcher (src/sim/dispatch.ts SHERIFF).
   sheriff: 'am_santa,am_adam',
   // Whoever is on the payphone at the end of Hollister Lane (src/sim/payphone.ts).
   stranger: 'am_adam,am_fenrir',
+  // The shops' clerks (src/sim/shops.ts).
+  clerk: 'am_puck,am_echo',
+  cashier: 'af_nova,af_kore',
+  // The bank's guard and its manager (src/sim/bank.ts).
+  guard: 'am_onyx,am_michael',
+  manager: 'bm_fable,bm_lewis',
+  hailer: 'am_onyx,am_echo',
 } as const;
 
 export type Role = keyof typeof CAST;
@@ -68,17 +87,29 @@ export const SAY: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bSAPD\b/g, 'S.A.P.D.'],
 ];
 
-/** Talk station roles heard down a phone line or a radio link: their lines are band-limited when rendered. */
-export const PHONE_ROLES: ReadonlySet<Role> = new Set<Role>(['gary', 'linda', 'marcus', 'doris', 'vince', 'jen', 'kid', 'skip', 'sal', 'trish']);
+/** Roles heard down a phone line, a radio link or a loudhailer: their lines are band-limited when rendered. */
+export const PHONE_ROLES: ReadonlySet<Role> = new Set<Role>(['gary', 'linda', 'marcus', 'doris', 'vince', 'jen', 'kid', 'skip', 'sal', 'trish', 'hailer']);
 
 /** Speakers of subtitled lines (missions, phone, the taxi's fares, the payphone's stranger), by the subtitle's name without " (phone)", and the role that voices them. */
 export const SPEAKERS: Readonly<Record<string, Role>> = {
   'Mama Lou': 'lou',
+  'Buyer': 'buyer',
   'Dex Moreau': 'dex',
   'Vera Salgado': 'vera',
+  'The Owner': 'owner',
+  'The Sergeant': 'sergeant',
+  'Benny Two-Tone': 'benny',
+  Teo: 'teo',
+  Marisol: 'marisol',
+  Pepe: 'pepe',
   'Commuter': 'commuter',
   'Tourist': 'tourist',
   'Local': 'local',
+  Clerk: 'clerk',
+  Cashier: 'cashier',
+  Guard: 'guard',
+  'Bank manager': 'manager',
+  'Police loudhailer': 'hailer',
   'Stranger': 'stranger',
 };
 

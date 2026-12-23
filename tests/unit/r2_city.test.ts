@@ -521,7 +521,7 @@ describe('round 2 fix: entrances where the sim puts them', () => {
     }
   });
 
-  it('holding the drawn bank doors in The Big Score fills the vault', () => {
+  it('the drawn bank doors in The Big Score let him in', () => {
     const sim: Sim = makeSim({ ambient: false, police: false });
     for (const id of ['wheels', 'delivery', 'repo', 'loose_lips', 'heatwave']) sim.progress.markDone(id);
     sim.cheats.godMode = true;
@@ -537,18 +537,14 @@ describe('round 2 fix: entrances where the sim puts them', () => {
     const m = sim.missions.active!;
     expect(m.def.id).toBe('big_score');
     until(() => m.objectiveText === 'Go to the First Azura Bank', 30);
-    const poi = W.layout.pois.find((p) => p.id === 'bank')!;
-    teleport(sim, poi.x, poi.z);
-    until(() => m.objectiveText.startsWith('Hold the bank entrance'), 3);
     // Stand on the steps of the doors drawn in the bank's west wall, 1.2 m out from it.
     const bank = W.layout.buildings.find((b) => b.special === 'bank')!;
     const w = wallOf(bank, 'W');
     const doors = drawnDoors(front, w);
     expect(doors.length).toBe(1);
     teleport(sim, w.coord - 1.2, doors[0]!);
-    step(sim, 6);
-    // The vault opens in 20 s of holding: 6 s is 30%.
-    expect(Number(/VAULT (\d+)%/.exec(m.counter ?? '')?.[1] ?? 0)).toBeGreaterThanOrEqual(25);
+    for (let t = 0; t < 4 && m.objectiveText === 'Go to the First Azura Bank'; t += 1 / 60) sim.update(1 / 60, input({ moveZ: 1, cameraYaw: Math.PI / 2 }));
+    expect(m.objectiveText).toBe('Draw a gun and point it at somebody');
   });
 
   it("hangs each sign over its building's door, centred on it unless that runs it off the wall", () => {
@@ -768,11 +764,14 @@ describe('round 2 city: sky and environment map', () => {
 const DT = 1 / 60;
 const sightHit = makeRayHit();
 
+/** A foliage material: fadeNearCamera's shader (its varying), or a program that wraps it: the leaves', with each tree's own boughs, and the pines'. */
+const fades = (mat: THREE.Material): boolean => mat.onBeforeCompile.toString().includes('vFadeWorld') || /^gta7-(pine|foliage)/.test(mat.customProgramCacheKey());
+
 /** Share of a frame's pixels (rays through a grid) whose nearest visible leaf is inside the dissolve band. */
 function dissolving(props: PropsView, sim: Sim, cam: THREE.PerspectiveCamera, cols: number, rows: number): number {
   const foliage: THREE.Object3D[] = [];
   props.group.traverse((o) => {
-    if (o instanceof THREE.InstancedMesh && (o.material as THREE.Material).onBeforeCompile.toString().includes('vFadeWorld')) foliage.push(o);
+    if (o instanceof THREE.InstancedMesh && fades(o.material as THREE.Material)) foliage.push(o);
   });
   const rc = new THREE.Raycaster();
   cam.updateMatrixWorld(true);
@@ -846,7 +845,7 @@ describe('round 2 fix: the camera and street trees', () => {
     const props = new PropsView(world());
     const meshes: THREE.InstancedMesh[] = [];
     props.group.traverse((o) => {
-      if (o instanceof THREE.InstancedMesh && (o.material as THREE.Material).onBeforeCompile.toString().includes('vFadeWorld')) meshes.push(o);
+      if (o instanceof THREE.InstancedMesh && fades(o.material as THREE.Material)) meshes.push(o);
     });
     let checked = 0;
     for (const kind of ['tree', 'bush'] as const) {

@@ -1,0 +1,501 @@
+// The shops a player can walk into: which shop fronts have a real room behind them, where each room lies, what stands in
+// it, and the way in and out by its door. One room plan per kind (shopRooms.json, in metres: x across the front from the
+// left as seen from the street, d in from the wall), which the pictures of the rooms are built from too
+// (scripts/assets/places), so what is drawn is what stands there. Nothing here draws random numbers: the list is fixed.
+
+import { CITY_SEED, CURB_H } from './constants';
+import type { StaticCollider, StaticGrid } from './colliders';
+import { rectsMinus, type Building, type CityLayout, type Rect, type Side } from './layout';
+import ROOMS from './shopRooms.json' with { type: 'json' };
+
+/** The shops' kinds; and the bank, whose room is of the same make (`Places.bank`) but which is no shop. */
+export type PlaceKind = Exclude<keyof typeof ROOMS, 'bank'>;
+export type RoomKind = keyof typeof ROOMS;
+export type GoodsKind = 'drink' | 'snack' | 'coffee' | 'beer' | 'bottle' | 'meal' | 'outfit';
+
+export interface RoomSolid {
+  id: string;
+  x0: number;
+  x1: number;
+  d0: number;
+  d1: number;
+  /** Height over the room's floor (m), and where it starts if that is not the floor (what is over an opening). */
+  h: number;
+  y?: number;
+}
+
+export interface RoomPlan {
+  /** The window: its sill, its head and how many panes it has. */
+  front: { bulk: number; top: number; bays: number };
+  w: number;
+  d: number;
+  h: number;
+  door: { x: number; half: number; h?: number };
+  solids: RoomSolid[];
+  clerk: { x: number; d: number; face: number };
+  till: { x: number; d: number; h: number };
+  /** Where the clerk puts the till's money down for a robber: the counter's front edge. */
+  bag: { x: number; d: number };
+  /** Where a customer stands to pay. */
+  pay: { x: number; d: number };
+  /** Where goods are taken from the shelves and fridges; with no `item`, where a customer only looks. `seat`: the stool he has it on. */
+  goods: Array<{ item?: GoodsKind; x: number; d: number; seat?: { x: number; d: number; face: number } }>;
+}
+
+/** What the bank's plan has beside a shop's. */
+export interface BankPlan extends RoomPlan {
+  /** Its floor over the pavement (m), at the top of the steps before its door. */
+  rise: number;
+  /** The windows of its front, each from where to where; what is between them is wall. */
+  windows: Array<readonly [number, number]>;
+  /** The door at the back, in the room's far wall, and the loading bay behind it (m along the front; how high). */
+  back: { x: number; half: number; h: number };
+  bay: { x0: number; x1: number; h: number };
+  tellers: Array<{ x: number; d: number; face: number }>;
+  windowsAt: number[];
+  /** The loads of money in the vault: their corner, and how high they lie. The last goes first. */
+  loads: Array<readonly [number, number, number]>;
+  gate: { x0: number; x1: number; d: number };
+  vault: { x: number; half: number; d: number; panel: { x: number; d: number } };
+  guard: { x: number; d: number; face: number };
+}
+
+export const ROOM_PLANS = ROOMS as unknown as Readonly<Record<PlaceKind, RoomPlan> & { bank: BankPlan }>;
+
+export interface PlaceSpec<K extends RoomKind = PlaceKind> {
+  id: string;
+  kind: K;
+  name: string;
+  /** The shop front it stands behind: the building, its wall and the front's place along it (render/city/storefronts.ts frontKey). */
+  building: number;
+  side: Side;
+  quad: number;
+  /** Where the front starts and ends along the wall (m), where the wall's fronts are not equal: one with a door of its own (buildings.ts frontageSplit). */
+  run?: readonly [number, number];
+  /** The layout's place it is (a gun shop): its counter is where that is used. */
+  poi?: string;
+}
+
+/** Every shop with a room, in the order of its colliders (add new ones at the end). */
+export const PLACE_SPECS: readonly PlaceSpec[] = [
+  { id: 'deli_hill', kind: 'deli', name: 'Corner Deli', building: 160, side: 'N', quad: 2 },
+  { id: 'diner_mid', kind: 'diner', name: 'Midtown Diner', building: 160, side: 'E', quad: 0 },
+  { id: 'liquor_mid', kind: 'liquor', name: 'Midtown Liquor', building: 153, side: 'N', quad: 0 },
+  { id: 'deli_north', kind: 'deli', name: 'Hillcrest Deli', building: 3, side: 'N', quad: 0 },
+  { id: 'deli_beach', kind: 'deli', name: 'Ocean Deli', building: 126, side: 'E', quad: 1 },
+  { id: 'clothes_beach', kind: 'clothes', name: 'Wipeout', building: 125, side: 'E', quad: 0 },
+  { id: 'diner_beach', kind: 'diner', name: 'Ocean Diner', building: 50, side: 'E', quad: 3 },
+  { id: 'liquor_south', kind: 'liquor', name: 'Southgate Liquor', building: 450, side: 'N', quad: 1 },
+  { id: 'guns_south', kind: 'guns', name: 'Bang Bang Guns', building: 456, side: 'N', quad: 0, run: [0, 5.6], poi: 'guns_south' },
+  { id: 'guns_west', kind: 'guns', name: 'Bang Bang Guns', building: 208, side: 'E', quad: 0, run: [0, 5.2], poi: 'guns_west' },
+];
+
+/** The bank downtown (layout.ts special 'bank'), its room behind the bays of its front from `run` on (buildings.ts frontageSplit). */
+export const BANK_SPEC: PlaceSpec<'bank'> = { id: 'bank', kind: 'bank', name: 'First Azura Bank', building: 238, side: 'W', quad: 5, run: [12, 39.6], poi: 'bank' };
+/** The hours the bank's doors are open. */
+export const BANK_OPEN = { open: 8, close: 20 } as const;
+/** How far (m) the steps before its door come out, and how wide they are to either side of its middle. */
+const STEPS = 1.05;
+const STEPS_HALF = 2.5;
+/** And those from its back door down to the loading bay. */
+export const BACK_STEPS = { deep: 0.6, half: 0.85 } as const;
+
+/** From the ends of a front to the room's side walls (m), and from the wall's line in to where the room begins. */
+export const SIDE_WALL = 0.15;
+const FRONT_WALL = 0.12;
+/** Height (m) of the opening of a door. */
+export const DOOR_H = 2.18;
+/** Half a body's width and a little (m): what the ways through a room keep off its fittings. */
+const CLEAR = 0.38;
+const CELL = 0.2;
+/** How far (m) before and behind the wall's line a way through the door goes straight. */
+const STOOP = 1;
+
+export interface Spot {
+  x: number;
+  z: number;
+}
+
+/** A way in and out of a room: its middle in the plan, and the spots before it and behind it. */
+export interface PlaceDoor {
+  x: number;
+  d: number;
+  half: number;
+  outside: Spot;
+  inside: Spot;
+}
+
+/** A solid of a room in the world. */
+export interface PlaceSolid extends Rect {
+  id: string;
+  y0: number;
+  y1: number;
+}
+
+/** One shop with its room (or, of kind 'bank', the bank). */
+export class Place<K extends RoomKind = PlaceKind> {
+  readonly plan: (typeof ROOM_PLANS)[K];
+  /** The front from its left end as seen from the street: where it starts, the way along it and the way in. */
+  readonly ax: number;
+  readonly az: number;
+  readonly ux: number;
+  readonly uz: number;
+  readonly len: number;
+  /** The room between its walls. */
+  readonly rect: Rect;
+  readonly floor: number;
+  readonly ceiling: number;
+  /** World metres along the front for one of the plan's. */
+  readonly scale: number;
+  readonly solids: PlaceSolid[];
+  /** The doorway's middle on the wall's line, and the spots before it on the pavement and behind it. */
+  readonly door: Spot;
+  readonly outside: Spot;
+  readonly inside: Spot;
+  /** The ways in and out: the street's, and at the bank the one to the loading bay. */
+  readonly doors: PlaceDoor[];
+  /** The loading bay behind the bank, cut out of its building. */
+  readonly bay: Rect | null;
+  readonly clerk: Spot & { heading: number };
+  readonly till: Spot & { y: number };
+  readonly bag: Spot;
+  readonly pay: Spot;
+  readonly goods: Array<Spot & { item: GoodsKind | null; seat: (Spot & { heading: number }) | null }>;
+  /** The door's collider: there only while the shop is shut (Places.setShut). */
+  lock: StaticCollider | null = null;
+  private readonly nx: number;
+  private readonly nd: number;
+  /** Cells a body's middle can stand in. */
+  private readonly open: Uint8Array;
+  private readonly fields = new Map<number, Uint16Array>();
+
+  constructor(
+    readonly spec: PlaceSpec<K>,
+    readonly index: number,
+    building: Building,
+  ) {
+    const plan = ROOM_PLANS[spec.kind];
+    this.plan = plan;
+    const t = building.tiers[0]!;
+    const [x0, z0, x1, z1] = { S: [t.minX, t.maxZ, t.maxX, t.maxZ], E: [t.maxX, t.maxZ, t.maxX, t.minZ], N: [t.maxX, t.minZ, t.minX, t.minZ], W: [t.minX, t.minZ, t.minX, t.maxZ] }[spec.side] as [number, number, number, number];
+    const wall = Math.hypot(x1 - x0, z1 - z0);
+    this.ux = (x1 - x0) / wall;
+    this.uz = (z1 - z0) / wall;
+    // The wall's fronts are equal (buildings.ts frontageSplit, a wall with no door of its own).
+    const len = wall / Math.max(1, Math.round(wall / 6.5));
+    const [from, to] = spec.run ?? [len * spec.quad, len * (spec.quad + 1)];
+    this.len = to - from;
+    this.ax = x0 + this.ux * from;
+    this.az = z0 + this.uz * from;
+    this.scale = (this.len - 2 * SIDE_WALL) / plan.w;
+    this.floor = CURB_H + ('rise' in plan ? plan.rise : 0);
+    this.ceiling = this.floor + plan.h;
+    this.rect = this.box(0, plan.w, FRONT_WALL, plan.d);
+    this.solids = plan.solids.map((s) => ({ ...this.box(s.x0, s.x1, s.d0, s.d1), id: s.id, y0: s.y ? this.floor + s.y : CURB_H - 0.15, y1: this.floor + s.h }));
+    this.door = this.at(plan.door.x, 0);
+    this.outside = this.at(plan.door.x, -STOOP);
+    this.inside = this.at(plan.door.x, STOOP);
+    this.doors = [{ x: plan.door.x, d: 0, half: plan.door.half, outside: this.outside, inside: this.inside }];
+    this.bay = null;
+    if ('back' in plan) {
+      const { back, bay } = plan;
+      this.doors.push({ x: back.x, d: plan.d, half: back.half, outside: this.at(back.x, plan.d + STOOP), inside: this.at(back.x, plan.d - STOOP) });
+      const deep = spec.side === 'W' || spec.side === 'E' ? t.maxX - t.minX : t.maxZ - t.minZ;
+      this.bay = this.box(bay.x0, bay.x1, plan.d, deep);
+    }
+    this.clerk = { ...this.at(plan.clerk.x, plan.clerk.d), heading: this.heading(plan.clerk.face) };
+    this.till = { ...this.at(plan.till.x, plan.till.d), y: this.floor + plan.till.h };
+    this.bag = this.at(plan.bag.x, plan.bag.d);
+    this.pay = this.at(plan.pay.x, plan.pay.d);
+    this.goods = plan.goods.map((g) => ({ ...this.at(g.x, g.d), item: g.item ?? null, seat: g.seat ? { ...this.at(g.seat.x, g.seat.d), heading: this.heading(g.seat.face) } : null }));
+    this.nx = Math.ceil(plan.w / CELL);
+    this.nd = Math.ceil(plan.d / CELL);
+    this.open = new Uint8Array(this.nx * this.nd);
+    for (let j = 0; j < this.nd; j++) {
+      for (let i = 0; i < this.nx; i++) {
+        const x = (i + 0.5) * CELL;
+        const d = (j + 0.5) * CELL;
+        const atBack = 'back' in plan && Math.abs(x - plan.back.x) < plan.back.half - 0.3;
+        const inWalls = x > CLEAR && x < plan.w - CLEAR && d > (Math.abs(x - plan.door.x) < plan.door.half - 0.3 ? 0 : CLEAR + FRONT_WALL) && d < plan.d - (atBack ? 0 : CLEAR);
+        if (inWalls && !plan.solids.some((s) => !s.y && Math.hypot(Math.max(s.x0 - x, x - s.x1, 0), Math.max(s.d0 - d, d - s.d1, 0)) < CLEAR)) this.open[j * this.nx + i] = 1;
+      }
+    }
+  }
+
+  /** The door between a spot in the room and one outside it: the nearer way of the two there are at the bank, else the only one. Whoever is `coming` in takes the back one only from its bay. */
+  doorFor(x: number, z: number, outX: number, outZ: number, coming = false): PlaceDoor {
+    let best = this.doors[0]!;
+    let bd = Infinity;
+    if (this.doors.length > 1 && !(coming && !this.inBay(outX, outZ))) {
+      for (const d of this.doors) {
+        const l = Math.hypot(d.inside.x - x, d.inside.z - z) + Math.hypot(d.outside.x - outX, d.outside.z - outZ);
+        if (l < bd) {
+          bd = l;
+          best = d;
+        }
+      }
+    }
+    return best;
+  }
+
+  /** Whether (x, z) is in the loading bay or before it: whoever stands there sees the back door. */
+  private inBay(x: number, z: number): boolean {
+    const r = this.bay;
+    return !!r && x > r.minX - 1 && x < r.maxX + 4 && z > r.minZ - 4 && z < r.maxZ + 4;
+  }
+
+  /** The world spot at the plan's (x, d). */
+  at(x: number, d: number): Spot {
+    const s = SIDE_WALL + x * this.scale;
+    return { x: this.ax + this.ux * s + this.uz * d, z: this.az + this.uz * s - this.ux * d };
+  }
+
+  /** The plan's (x, d) of a world spot. */
+  local(x: number, z: number): { x: number; d: number } {
+    const dx = x - this.ax;
+    const dz = z - this.az;
+    return { x: (dx * this.ux + dz * this.uz - SIDE_WALL) / this.scale, d: dx * this.uz - dz * this.ux };
+  }
+
+  /** The heading (rad, 0 along +z) of the plan's: 0 looks in from the street, a quarter turn along the front. */
+  heading(face: number): number {
+    const x = Math.sin(face);
+    const d = Math.cos(face);
+    return Math.atan2(this.ux * x + this.uz * d, this.uz * x - this.ux * d);
+  }
+
+  /** The world box round the plan's x0..x1, d0..d1. */
+  box(x0: number, x1: number, d0: number, d1: number): Rect {
+    const a = this.at(x0, d0);
+    const b = this.at(x1, d1);
+    return { minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) };
+  }
+
+  /** Whether (x, z) is in the room or its doorway, `by` metres past its walls and the front's line. */
+  contains(x: number, z: number, by = 0): boolean {
+    const r = this.rect;
+    if (x < r.minX - 1 || x > r.maxX + 1 || z < r.minZ - 1 || z > r.maxZ + 1) return false;
+    const p = this.local(x, z);
+    return p.x > -by && p.x < this.plan.w + by && p.d > -by && p.d < this.plan.d + by;
+  }
+
+  /** The cell nearest the plan's (x, d) that a body can stand in. */
+  private cell(x: number, d: number): number {
+    const i0 = Math.min(this.nx - 1, Math.max(0, Math.floor(x / CELL)));
+    const j0 = Math.min(this.nd - 1, Math.max(0, Math.floor(d / CELL)));
+    if (this.open[j0 * this.nx + i0]) return j0 * this.nx + i0;
+    let best = -1;
+    let bd = Infinity;
+    for (let c = 0; c < this.open.length; c++) {
+      if (!this.open[c]) continue;
+      const e = ((c % this.nx) + 0.5 - x / CELL) ** 2 + (Math.floor(c / this.nx) + 0.5 - d / CELL) ** 2;
+      if (e < bd) {
+        bd = e;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  /** Steps from every open cell to `target` (65535: none). */
+  private field(target: number): Uint16Array {
+    let f = this.fields.get(target);
+    if (f) return f;
+    f = new Uint16Array(this.open.length).fill(65535);
+    const queue = [target];
+    f[target] = 0;
+    for (let q = 0; q < queue.length; q++) {
+      const c = queue[q]!;
+      const i = c % this.nx;
+      for (const n of [i > 0 ? c - 1 : -1, i < this.nx - 1 ? c + 1 : -1, c - this.nx, c + this.nx]) {
+        if (n < 0 || n >= f.length || !this.open[n] || f[n]! !== 65535) continue;
+        f[n] = f[c]! + 1;
+        queue.push(n);
+      }
+    }
+    if (this.fields.size > 64) this.fields.clear();
+    this.fields.set(target, f);
+    return f;
+  }
+
+  /** Whether a body walks straight from one of the plan's spots to another past the fittings. */
+  private clear(ax: number, ad: number, bx: number, bd: number): boolean {
+    const n = Math.ceil(Math.hypot(bx - ax, bd - ad) / (CELL / 2));
+    for (let k = 1; k <= n; k++) {
+      const i = Math.floor((ax + ((bx - ax) * k) / n) / CELL);
+      const j = Math.floor((ad + ((bd - ad) * k) / n) / CELL);
+      if (i < 0 || j < 0 || i >= this.nx || j >= this.nd || !this.open[j * this.nx + i]) return false;
+    }
+    return true;
+  }
+
+  /** Where to walk next inside the room from (x, z) to (tx, tz): straight there where nothing stands between, else round it. */
+  walk(x: number, z: number, tx: number, tz: number): Spot {
+    const a = this.local(x, z);
+    const b = this.local(tx, tz);
+    const goal = this.cell(b.x, b.d);
+    if (goal < 0 || this.clear(a.x, a.d, b.x, b.d)) return { x: tx, z: tz };
+    const f = this.field(goal);
+    let c = this.cell(a.x, a.d);
+    let way = c;
+    for (let step = 0; step < 40 && f[c]! > 0 && f[c]! !== 65535; step++) {
+      let next = c;
+      const i = c % this.nx;
+      for (const n of [i > 0 ? c - 1 : -1, i < this.nx - 1 ? c + 1 : -1, c - this.nx, c + this.nx]) if (n >= 0 && n < f.length && f[n]! < f[next]!) next = n;
+      if (next === c) break;
+      const [cx, cd] = [((next % this.nx) + 0.5) * CELL, (Math.floor(next / this.nx) + 0.5) * CELL];
+      if (step > 1 && !this.clear(a.x, a.d, cx, cd)) break;
+      c = next;
+      way = next;
+    }
+    if (way === goal) return { x: tx, z: tz };
+    return this.at(((way % this.nx) + 0.5) * CELL, (Math.floor(way / this.nx) + 0.5) * CELL);
+  }
+}
+
+/** Every shop with a room, and the ways in and out. */
+export class Places {
+  readonly list: readonly Place[];
+  /** The bank, null in another seed's city. */
+  readonly bank: Place<'bank'> | null;
+  /** The shops and the bank. */
+  readonly rooms: ReadonlyArray<Place<RoomKind>>;
+  private readonly byFront = new Map<string, Place>();
+
+  constructor(layout: CityLayout) {
+    // The fronts are named by their building in the game's own city; another seed's has other buildings, and no rooms.
+    const specs = layout.seed === CITY_SEED ? PLACE_SPECS : [];
+    this.list = specs.map((s, i) => new Place(s, i, layout.buildings.find((b) => b.id === s.building)!));
+    this.bank = layout.seed === CITY_SEED ? new Place(BANK_SPEC, this.list.length, layout.buildings.find((b) => b.id === BANK_SPEC.building)!) : null;
+    this.rooms = this.bank ? [...this.list, this.bank] : this.list;
+    for (const p of this.list) this.byFront.set(`${p.spec.building}:${p.spec.side}:${p.spec.quad}`, p);
+  }
+
+  /** The place behind a shop front, by its key (storefronts.ts frontKey). */
+  behind(key: string): Place | undefined {
+    return this.byFront.get(key);
+  }
+
+  /** The place the layout's `poi` is. */
+  ofPoi(poi: string): Place | undefined {
+    return this.list.find((p) => p.spec.poi === poi);
+  }
+
+  /** The place whose room (or doorway) (x, z) is in. */
+  containing(x: number, z: number, by = 0): Place<RoomKind> | null {
+    for (const p of this.rooms) if (p.contains(x, z, by)) return p;
+    return null;
+  }
+
+  /** Locks a shop's door, or opens it. */
+  setShut(p: Place<RoomKind>, shut: boolean): void {
+    if (p.lock) p.lock.broken = !shut;
+  }
+
+  /** The floor of the bank (and its steps, as a slope) at (x, z), which stands over the pavement: -Infinity anywhere else (0 would be ground over the sea). */
+  floorAt(x: number, z: number): number {
+    const b = this.bank;
+    if (!b || x < b.rect.minX - 1.5 || x > b.rect.maxX + 1.5 || z < b.rect.minZ || z > b.rect.maxZ) return -Infinity;
+    const p = b.local(x, z);
+    const { back, d, rise } = b.plan;
+    if (p.d >= d) return p.d < d + BACK_STEPS.deep && Math.abs(p.x - back.x) < BACK_STEPS.half ? CURB_H + rise * (1 - (p.d - d) / BACK_STEPS.deep) : -Infinity;
+    if (p.d >= 0) return b.floor;
+    return p.d > -STEPS && Math.abs(p.x - b.plan.door.x) < STEPS_HALF ? CURB_H + b.plan.rise * (1 + p.d / STEPS) : -Infinity;
+  }
+
+  /** Whether a shop's front stands between two people near each other: one in its room and one outside, neither at the door. */
+  apart(ax: number, az: number, bx: number, bz: number): boolean {
+    const a = this.containing(ax, az);
+    const b = this.containing(bx, bz);
+    if (a === b) return false;
+    const p = (a ?? b)!;
+    return Math.abs(p.local(ax, az).x - p.plan.door.x) > p.plan.door.half || Math.abs(p.local(bx, bz).x - p.plan.door.x) > p.plan.door.half;
+  }
+
+  /**
+   * Where someone at (x, z) on his way to (tx, tz) heads for first when either is in a shop: to the door, through it, and
+   * round what stands in the room. Null out on the street, where the way is straight.
+   */
+  way(x: number, z: number, tx: number, tz: number): Spot | null {
+    const to = this.containing(tx, tz);
+    const from = this.containing(x, z);
+    if (!to && !from) return null;
+    if (from && from === to) return from.walk(x, z, tx, tz);
+    if (from) {
+      const door = from.doorFor(x, z, tx, tz);
+      const at = from.local(x, z);
+      return Math.abs(at.x - door.x) < 0.3 && Math.abs(at.d - door.d) < STOOP + 0.4 ? door.outside : from.walk(x, z, door.inside.x, door.inside.z);
+    }
+    const door = to!.doorFor(tx, tz, x, z, true);
+    const at = to!.local(x, z);
+    return Math.abs(at.x - door.x) < 0.35 && Math.abs(at.d - door.d) < STOOP + 0.8 ? door.inside : door.outside;
+  }
+}
+
+/** The building's ground floor round its rooms: `tier` less every room in it, as boxes up to the rooms' ceiling. */
+export function carve(tier: Rect, rooms: ReadonlyArray<Place<RoomKind>>): Rect[] {
+  // Each room open to the street, so that nothing is left before it: its front is its own (addPlace).
+  return rectsMinus([{ minX: tier.minX, maxX: tier.maxX, minZ: tier.minZ, maxZ: tier.maxZ }], rooms.flatMap((p) => [p.box(0, p.plan.w, -0.5, p.plan.d), ...(p.bay ? [p.bay] : [])]));
+}
+
+/** A room's front (its piers and the glass between them, open at the door) and what stands in it. */
+export function addPlace(g: StaticGrid, p: Place): void {
+  const { door, w } = p.plan;
+  const add = (r: Rect, y0: number, y1: number, tag: 'wall' | 'glass' | 'door' | 'fitting') => g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, y0, y1, tag);
+  // The window is on the door's wider side.
+  const [d0, d1] = [door.x - door.half, door.x + door.half];
+  const [win, post, end] = d0 > w - d1 ? [[0, d0 - 0.16], [d0 - 0.16, d0], [d1, w]] : [[d1 + 0.16, w], [d1, d1 + 0.16], [0, d0]];
+  add(p.box(win[0]!, win[1]!, -0.06, FRONT_WALL), p.floor - 0.15, p.ceiling, 'glass');
+  add(p.box(post[0]!, post[1]!, -0.06, FRONT_WALL), p.floor - 0.15, p.ceiling, 'wall');
+  add(p.box(end[0]!, end[1]!, -0.06, FRONT_WALL), p.floor - 0.15, p.ceiling, 'wall');
+  add(p.box(door.x - door.half, door.x + door.half, -0.06, FRONT_WALL), p.floor + DOOR_H, p.ceiling, 'glass');
+  p.lock = add(p.box(door.x - door.half, door.x + door.half, 0, 0.1), p.floor - 0.15, p.floor + DOOR_H, 'door');
+  p.lock.broken = true;
+  for (const s of p.solids) add(s, p.floor - 0.15, s.y1, 'fitting');
+}
+
+/** The door of the bank's vault and the gate before it, in this order after its other colliders: `broken` while they stand open. */
+export interface BankLocks {
+  gate: StaticCollider;
+  vault: StaticCollider;
+  /** The vault's door where it stands open. */
+  leaf: StaticCollider;
+  /** The door to the loading bay, locked until the gate stands open. */
+  back: StaticCollider;
+}
+
+/** The bank's front, its inner walls and what stands in it, the wall and the roof of its loading bay. */
+export function addBank(g: StaticGrid, p: Place<'bank'>): BankLocks {
+  const { door, w, d, windows, back, gate, vault, bay } = p.plan;
+  const add = (r: Rect, y0: number, y1: number, tag: 'wall' | 'glass' | 'door' | 'fitting') => g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, y0, y1, tag);
+  const out = p.floor - 0.51;
+  // The front: glass in its windows over a stone sill, wall between them, doors and glass over them in the middle of their bay.
+  const doorway: [number, number] = [door.x - door.half, door.x + door.half];
+  const holes = [...windows, doorway].sort((a, b) => a[0] - b[0]);
+  let at = 0;
+  for (const [a, b] of [...holes, [w, w] as const]) {
+    if (a > at) add(p.box(at, a, -0.06, 0.34), out, p.ceiling, 'wall');
+    at = b;
+  }
+  for (const [a, b] of windows) {
+    add(p.box(a, b, -0.06, 0.34), out, p.floor + p.plan.front.bulk, 'wall');
+    add(p.box(a, b, 0.18, 0.3), p.floor + p.plan.front.bulk, p.ceiling, 'glass');
+  }
+  add(p.box(doorway[0], doorway[1], 0.58, 0.7), p.floor + door.h!, p.ceiling, 'glass');
+  p.lock = add(p.box(doorway[0], doorway[1], 0.58, 0.7), out, p.floor + door.h!, 'door');
+  p.lock.broken = true;
+  for (const s of p.solids) add(s, s.y0, s.y1, s.y1 >= p.ceiling ? 'wall' : s.id === 'screen' || s.id.startsWith('officeGlass') ? 'glass' : 'fitting');
+  // The wall to the bay round its door, and what is over the bay.
+  add(p.box(Math.max(0, bay.x0), back.x - back.half, d - 0.12, d), out, p.ceiling, 'wall');
+  add(p.box(back.x + back.half, bay.x1, d - 0.12, d), out, p.ceiling, 'wall');
+  add(p.box(back.x - back.half, back.x + back.half, d - 0.12, d), p.floor + back.h, p.ceiling, 'wall');
+  add(p.bay!, CURB_H + bay.h, p.ceiling, 'wall');
+  const locks = {
+    gate: add(p.box(gate.x0, gate.x1, gate.d - 0.04, gate.d + 0.04), out, p.floor + 2.5, 'door'),
+    vault: add(p.box(vault.x - vault.half, vault.x + vault.half, vault.d - 0.2, vault.d + 0.2), out, p.floor + 2.25, 'door'),
+    leaf: add(p.box(vault.x + vault.half + 0.02, vault.x + vault.half + 0.4, vault.d + 0.25, vault.d + 1.75), out, p.floor + 2.25, 'door'),
+    back: add(p.box(back.x - back.half, back.x + back.half, d - 0.1, d), out, p.floor + back.h, 'door'),
+  };
+  locks.leaf.broken = true;
+  return locks;
+}

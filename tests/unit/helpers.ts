@@ -4,6 +4,7 @@ import type { Character, Vehicle } from '../../src/sim/entities';
 import { neutralInput, type PlayerInput } from '../../src/sim/input';
 import { Sim, type SimOptions } from '../../src/sim/sim';
 import type { Lane, RoadNetwork, RoadNode } from '../../src/world/roads';
+import type { StaticCollider } from '../../src/world/colliders';
 import type { RoadLine } from '../../src/world/layout';
 import { StaticWorld } from '../../src/world/staticWorld';
 
@@ -12,6 +13,18 @@ let shared: StaticWorld | null = null;
 export function world(): StaticWorld {
   if (!shared) shared = new StaticWorld();
   return shared;
+}
+
+/**
+ * The world's colliders as they were before ten shops got a room to walk into (world/shops.ts) and the parks their lanterns
+ * (world/parkLamps.ts): without either's own, which follow every other, and with the ground floors over those rooms, which now
+ * start at the ceiling, on the ground again.
+ */
+export function olderColliders(w: StaticWorld): StaticCollider[] {
+  const all = w.grid.colliders;
+  const ceilings = new Set(w.places.list.map((p) => p.ceiling));
+  const own = all.filter((c) => c.propIndex >= w.layout.firstQuaySignal);
+  return all.slice(0, all.indexOf(own[own.length - 1]!) + 1).map((c) => ({ ...c, y0: c.tag === 'building' && ceilings.has(c.y0) ? 0 : c.y0 }));
 }
 
 export function freshWorld(): StaticWorld {

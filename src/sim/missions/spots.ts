@@ -165,6 +165,17 @@ export interface Chapter2Spots {
   passMouth: LaneSpot;
   passResume: { x: number; z: number; heading: number };
   /**
+   * Last Call's way there: where Lou's bus closes the Magnolia Causeway (the middle of the road), a car on the highway
+   * past it for a retry, Dex's crate beside the highway before the Coyote T, and where they all wait at the end: the
+   * pull-out by Lake Lomas's dock (where Kai pulls up, and Vera's spot).
+   */
+  causeway: { x: number; z: number };
+  overCauseway: LaneSpot;
+  overResume: { x: number; z: number; heading: number };
+  crate: { x: number; z: number; heading: number };
+  lake: { x: number; z: number };
+  lakeside: { x: number; z: number; heading: number };
+  /**
    * Off the Road: the Lomas Highway westbound past the Creek T, where the drive out from the Southgate Bridge ends and
    * the Tiburones' cars come the other way, and where a retry starts (the player beside it, the Dustrunner on it).
    */
@@ -180,13 +191,13 @@ function laneSpot(lane: Lane, s: number): LaneSpot {
 }
 
 /** The lane nearest (x, z) (travelling along `heading` when given), at the point nearest it. */
-function laneAt(world: StaticWorld, x: number, z: number, heading?: number): LaneSpot {
+export function laneAt(world: StaticWorld, x: number, z: number, heading?: number): LaneSpot {
   const near = world.roads.nearestLane(x, z, heading);
   return laneSpot(near.lane, near.s);
 }
 
 /** A free spot `out` m to the side of a lane point, on the side away from the road (the kerb's). */
-function besideLane(world: StaticWorld, p: LaneSpot, out: number): { x: number; z: number; heading: number } {
+export function besideLane(world: StaticWorld, p: LaneSpot, out: number): { x: number; z: number; heading: number } {
   const sides = [1, -1].map((k) => ({ x: p.x + p.lane.dz * out * k, z: p.z - p.lane.dx * out * k }));
   const off = (q: { x: number; z: number }) => world.roads.nearestLane(q.x, q.z).dist;
   const side = off(sides[0]!) >= off(sides[1]!) ? sides[0]! : sides[1]!;
@@ -248,7 +259,15 @@ export function chapter2Spots(world: StaticWorld): Chapter2Spots {
   const highwayMeet = laneAt(world, cx - 160, cz, -Math.PI / 2);
   const highwayResume = besideLane(world, highwayMeet, 6.5);
 
-  const spots: Chapter2Spots = { vera, curb, tailStart, tailMeet, tailEnd, tailResume, tailResumeCar, stealCar, stealGuards, stealResume, pickupStops, evidence, getaway, passMouth, passResume, highwayMeet, highwayResume };
+  const overCauseway = laneAt(world, -1000, COUNTY_JUNCTIONS.drycreek[1], -Math.PI / 2);
+  const overResume = besideLane(world, overCauseway, 6.5);
+  const causeway = { x: -768, z: COUNTY_JUNCTIONS.drycreek[1] };
+  // On the inside of the highway's last bend, its bonnet to the road.
+  const crate = { x: -1311, z: -58, heading: -Math.PI / 2 };
+  const lake = { x: -1842, z: -274 };
+  const lakeside = { x: -1858, z: -280, heading: Math.atan2(0.75, -0.66) };
+
+  const spots: Chapter2Spots = { vera, curb, tailStart, tailMeet, tailEnd, tailResume, tailResumeCar, stealCar, stealGuards, stealResume, pickupStops, evidence, getaway, passMouth, passResume, highwayMeet, highwayResume, causeway, overCauseway, overResume, crate, lake, lakeside };
   cache2.set(world, spots);
   return spots;
 }

@@ -20,6 +20,7 @@ import { canvas, glowTexture, toTexture } from '../textures/misc';
 import type { ViewState } from '../../sim/viewState';
 import { beam } from './farms';
 import type { Camera, CountryView } from './index';
+import { drawDrift, reedBatch, reedMaterial } from './lakeShore';
 import type { PlacePieces, PlacesKit } from './kit';
 
 const WOOD: RGB = [0.45, 0.31, 0.19];
@@ -540,86 +541,6 @@ export function lakeLamps(land: CountyLakeland): LakeLamp[] {
   return out;
 }
 
-/** The reeds: blades of reeds and a few cattails, every clump leaning its own way, swaying on the props' wind from their feet up. */
-function reedGeometry(land: CountyLakeland): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const col: number[] = [];
-  const sway: number[] = [];
-  const rng = new Rng(8113);
-  const blade = (x: number, y: number, z: number, h: number, ang: number, lean: number, c: RGB): void => {
-    const dx = Math.cos(ang);
-    const dz = Math.sin(ang);
-    const w = 0.07;
-    const tx = x + Math.cos(ang + 1.57) * lean * h;
-    const tz = z + Math.sin(ang + 1.57) * lean * h;
-    const mx = x + Math.cos(ang + 1.57) * lean * h * 0.35;
-    const mz = z + Math.sin(ang + 1.57) * lean * h * 0.35;
-    // Two triangles: a tapered blade bent halfway up.
-    for (const [ax, ay, az, bx, by, bz, cx, cy, cz, s0, s1, s2] of [
-      [x - dx * w, y, z - dz * w, x + dx * w, y, z + dz * w, mx + dx * w * 0.6, y + h * 0.5, mz + dz * w * 0.6, 0, 0, 0.5],
-      [x - dx * w, y, z - dz * w, mx + dx * w * 0.6, y + h * 0.5, mz + dz * w * 0.6, mx - dx * w * 0.6, y + h * 0.5, mz - dz * w * 0.6, 0, 0.5, 0.5],
-      [mx - dx * w * 0.6, y + h * 0.5, mz - dz * w * 0.6, mx + dx * w * 0.6, y + h * 0.5, mz + dz * w * 0.6, tx, y + h, tz, 0.5, 0.5, 1],
-    ] as const) {
-      pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
-      for (let i = 0; i < 3; i++) col.push(c[0], c[1], c[2]);
-      sway.push(s0, s1, s2);
-    }
-  };
-  for (const r of land.reeds) {
-    const base = rng.range(0, Math.PI * 2);
-    for (let k = 0; k < r.blades + 3; k++) {
-      const h = r.h * rng.range(0.7, 1);
-      const g = rng.range(0.9, 1.25);
-      blade(r.x + rng.range(-0.3, 0.3), r.y - 0.1, r.z + rng.range(-0.3, 0.3), h, base + (k / r.blades) * Math.PI * 2 + rng.range(-0.3, 0.3), r.lean + rng.range(-0.1, 0.1), [0.5 * g, 0.62 * g, 0.26 * g]);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('aSway', new THREE.Float32BufferAttribute(sway, 1));
-  g.computeVertexNormals();
-  return g;
-}
-
-/** The cattails: a brown spike on a stalk above some of the clumps. */
-function cattailGeometry(land: CountyLakeland): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const rng = new Rng(8114);
-  for (const r of land.reeds) {
-    if (!rng.chance(0.4)) continue;
-    const h = r.h * 0.95;
-    const stalk = new THREE.CylinderGeometry(0.012, 0.018, h, 4).translate(r.x + rng.range(-0.2, 0.2), r.y + h / 2 - 0.1, r.z + rng.range(-0.2, 0.2));
-    const head = new THREE.CylinderGeometry(0.045, 0.045, 0.28, 6).translate(stalk.getAttribute('position').getX(0), r.y + h - 0.35, stalk.getAttribute('position').getZ(0));
-    for (const [geo, c] of [[stalk, [0.4, 0.5, 0.22]], [head, [0.3, 0.19, 0.1]]] as const) {
-      const g = geo.toNonIndexed();
-      const n = g.getAttribute('position').count;
-      g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => c).flat(), 3));
-      g.setAttribute('aSway', new THREE.Float32BufferAttribute(Array.from({ length: n }, (_, i) => (g.getAttribute('position').getY(i) - r.y + 0.1) / r.h), 1));
-      g.deleteAttribute('uv');
-      parts.push(g);
-      geo.dispose();
-    }
-  }
-  return mergeParts(parts);
-}
-
-function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const total = parts.reduce((n, p) => n + p.getAttribute('position').count, 0);
-  const out = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'color', 'aSway']) {
-    const size = parts[0]!.getAttribute(name).itemSize;
-    const data = new Float32Array(total * size);
-    let at = 0;
-    for (const p of parts) {
-      data.set(p.getAttribute(name).array as Float32Array, at);
-      at += p.getAttribute(name).array.length;
-    }
-    out.setAttribute(name, new THREE.BufferAttribute(data, size));
-  }
-  for (const p of parts) p.dispose();
-  return out;
-}
-
 /** Makes a material sway its vertices by their `aSway` (0 at the foot, 1 at the tip) on the props' wind: reeds, cattails, wildflowers. */
 export function swayOnWind(mat: THREE.Material, wind: WindUniforms, reach: number): void {
   fadeNearCamera(mat);
@@ -639,6 +560,8 @@ export function swayOnWind(mat: THREE.Material, wind: WindUniforms, reach: numbe
   transformed.xz += uWindDir * gust * amp * 0.12 + vec2( sin( ph ), cos( ph ) ) * amp * 0.03;
 }`,
       );
+    // Both sides of a card take the light of the ground it stands on: its back is not a wall in the shade.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );');
   };
   mat.customProgramCacheKey = () => 'gta7-sway';
 }
@@ -694,13 +617,9 @@ export function buildLake(view: CountryView, kit: PlacesKit, wind: WindUniforms)
   drawRowboat(p.plain, land.rowboat, ground(land.rowboat.x, land.rowboat.z));
   drawDock(p.plain, land);
 
-  // The reeds and the cattails: one draw each, swaying on the wind, culled with the county's cells.
-  const reedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
-  swayOnWind(reedMat, wind, 1);
-  view.add(reedGeometry(land), reedMat, { name: 'reeds', receive: false });
-  const tailMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
-  swayOnWind(tailMat, wind, 1);
-  view.add(cattailGeometry(land), tailMat, { name: 'cattails', receive: false });
+  // The reeds, the sedge, the drift logs and the landing (lakeShore.ts).
+  drawDrift(p.plain, view, land);
+  const reeds = view.city.addLod(reedBatch(view, land), reedMaterial(wind), 'reeds');
 
   // The lamps' halos and the pools of light under them, one draw each, their strength the night's.
   const lamps = lakeLamps(land);
@@ -756,6 +675,7 @@ export function buildLake(view: CountryView, kit: PlacesKit, wind: WindUniforms)
     const shown = Math.hypot(cam.x - LAKE_CENTRE.x, cam.z - LAKE_CENTRE.z) < cull;
     halos.visible = night > 0.01 && shown;
     duckMesh.visible = loonMesh.visible = shown;
+    for (const m of reeds) m.visible = shown;
     if (!shown) return;
     ducks.forEach((b, i) => {
       const a = b.phase + time * b.speed;

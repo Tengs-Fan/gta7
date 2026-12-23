@@ -52,7 +52,7 @@ const ROAD_AHEAD_HALF = 12;
  * Loop runs out over the causeway and home over the bridge, so its laps meet the cars coming in.
  */
 export const LINK_REACH = 200;
-const LINK_CARS = 2;
+export const LINK_CARS = 2;
 export const LINK_FAR = 520;
 const LINK_SALT = 0x11a5;
 /**
@@ -92,6 +92,12 @@ const CROSS_LEAD = 3;
 const BAY_SPACING = 3.5;
 /** The share (%) of the drive-in's bays a show fills. */
 const DRIVE_IN_FILL = 90;
+/**
+ * A driver wedged in a junction (DriverAI.wedged) goes, unseen, from this far (m) from the player: his own street is not to
+ * be jammed when he turns round. With several players, from as far as other traffic with a driver may go.
+ */
+const WEDGED_GONE = 25;
+const WEDGED_GONE_MP = 90;
 /**
  * A vehicle nobody is in, standing in a junction, that has held up traffic for TOW_BLOCK s is towed away out of the
  * player's view, as drivers that cannot detour round it would otherwise wait for good. Drivers held up by it back off,
@@ -341,7 +347,7 @@ export class TrafficSystem {
         continue;
       }
       if (v.owner === 'traffic' && v.driver) {
-        if (d > 130 && v.stuckTime > 14 && !sim.isVisible(v.pos.x, v.pos.y, v.pos.z)) {
+        if ((d > 130 ? v.stuckTime > 14 : d > WEDGED_GONE && v.ai?.wedged) && !sim.isVisible(v.pos.x, v.pos.y, v.pos.z)) {
           sim.removeVehicle(v);
           continue;
         }
@@ -493,7 +499,7 @@ export class TrafficSystem {
         continue;
       }
       if (v.owner === 'traffic' && v.driver) {
-        if (d > 130 && v.stuckTime > 14 && !sim.isVisible(v.pos.x, v.pos.y, v.pos.z)) {
+        if ((d > 130 ? v.stuckTime > 14 : d > WEDGED_GONE_MP && v.ai?.wedged) && !sim.isVisible(v.pos.x, v.pos.y, v.pos.z)) {
           sim.removeVehicle(v);
           continue;
         }
@@ -789,6 +795,8 @@ export class TrafficSystem {
       }
       let x = lane.sx + lane.dx * s;
       let z = lane.sz + lane.dz * s;
+      // Nobody is sent into a shootout (sim/panic.ts).
+      if (sim.streetCrime.panic && sim.panic.closed(x, z, lane.dx, lane.dz)) continue;
       const d = Math.hypot(x - pp.x, z - pp.z);
       if (ahead ? d < (band?.[0] ?? aheadMin) || d > (band?.[1] ?? aheadMax) : d < nearMin || d > nearMax) continue;
       // Not into another player's lap either.

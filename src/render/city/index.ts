@@ -7,7 +7,9 @@ import type { StaticWorld } from '../../world/staticWorld';
 import { CulledStaticMesh, spatialGeometry, StaticVisibility } from '../spatial';
 import { WetGround } from '../wetGround';
 import { groundSurface, type GroundTex } from '../textures';
+import { Overhangs } from '../overhangs';
 import { buildBuildings, buildSigns, buildingTextures, occupancy } from './buildings';
+import type { PlaceViews } from './placeView';
 import { LOD_REACH, type LodBatch, type LodMesh } from './kitLod';
 import type { BuildingUniforms } from './facadeShader';
 import { setStorefrontDetail, STORE_NIGHT, type ShopFrontage } from './storefronts';
@@ -15,6 +17,9 @@ import type { QualityTier } from '../quality';
 import type { CityLights } from '../lightSprites';
 import { ironDepth, ironMaterial } from './ironwork';
 import { buildGround } from './ground';
+import { GeoBuilder } from '../geo';
+import { Lanterns } from './lanterns';
+import { buildParks } from './parks';
 import { buildRoads } from './roads';
 import { buildCoast } from './coast';
 import { buildStructures } from './structures';
@@ -44,19 +49,24 @@ export class CityView {
   readonly highDetail: THREE.Material[] = [];
   /** The shrubs of the street planters against the shop and lobby fronts, for PropsView to plant (the boxes are drawn here). */
   readonly planters: PlanterSpot[] = [];
+  /** The awnings and canopies over the pavement, for the chase camera to keep under. */
+  readonly overhangs = new Overhangs();
   /** The wet-ground patch on the paved surfaces (roads, markings, pavements, plazas, car parks, boardwalk, piers). */
   readonly wet = new WetGround();
   /** The ground's PBR materials, detail patches and anisotropy (roads, sidewalks, lawns, sand). */
   readonly ground: GroundSurfaces;
   /** The SAN AZURA letters and the viewpoints' dressing. */
   readonly hillSign: HillSign;
+  private readonly lanterns: Lanterns;
+  /** Where the parks' playgrounds, picnic and cafe tables stand (parks.ts). */
+  readonly parkThings: ReturnType<typeof buildParks> = [];
   /** The fixed night lights' halos and pools (buildings.ts), drawn on High only. */
   cityLights: CityLights | null = null;
   private readonly softwareMeshes: CulledStaticMesh[] = [];
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
 
-  constructor(readonly world: StaticWorld, private readonly chunkSize = Infinity, readonly software = false) {
+  constructor(readonly world: StaticWorld, readonly chunkSize = Infinity, readonly software = false) {
     this.group.name = 'city';
     this.ground = new GroundSurfaces(software);
     if (software) this.buildingU.skyline.value = 0;
@@ -68,6 +78,9 @@ export class CityView {
     buildSigns(this);
     this.hillSign = new HillSign(this);
     buildAttractionViews(this);
+    const glass = new GeoBuilder(true);
+    if (!software) this.parkThings = buildParks(this, glass);
+    this.lanterns = new Lanterns(this, glass);
     this.group.traverse((o) => {
       if (o instanceof THREE.Mesh && !(o instanceof CulledStaticMesh)) this.visibility.add(o);
     });
@@ -121,12 +134,18 @@ export class CityView {
     for (const m of this.group.children.slice(from)) m.customDepthMaterial = this.iron.depth;
   }
 
-  private readonly lods: LodMesh[] = [];
+  /** The shops one can walk into (city/placeView.ts; hardware tiers only). */
+  rooms: PlaceViews | null = null;
+  private readonly lods: Array<Pick<LodMesh, 'update'>> = [];
   private lodReach: number = LOD_REACH.high;
 
+  /** The shop fronts' joinery and glass, which Dry Creek's stores share (country/town.ts); none without the street kit. */
+  shopMaterials: { trim: THREE.Material; glass: THREE.Material } | null = null;
+
   /** The kit's fronts, drawn whole near the camera and coarse beyond (city/kitLod.ts; hardware tiers only). */
-  addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false): void {
-    for (const m of batch.meshes(mat, this.chunkSize)) {
+  addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false, size = this.chunkSize): THREE.Mesh[] {
+    const meshes = batch.meshes(mat, size);
+    for (const m of meshes) {
       m.name = name;
       m.castShadow = shadow;
       m.receiveShadow = true;
@@ -135,11 +154,27 @@ export class CityView {
       this.lods.push(m);
       this.group.add(m);
     }
+    return meshes;
   }
+
+  /** What else changes with the camera's distance as the fronts do. */
+  detailed(it: Pick<LodMesh, 'update'>): void {
+    this.lods.push(it);
+  }
+
+  /** What stands on the ground and has flat tops enough to be ground to the headlights: solid things, and leaves and flowers. */
+  readonly lit: { things: THREE.Material[]; leaves: THREE.Material[] } = { things: [], leaves: [] };
+
+  /** The shore's rocks by cell, in fewer facets past 60 m (city/coast.ts). */
+  readonly rocks: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }> = [];
 
   /** Which fronts are whole for a camera at (x, z), `zoom` times closer than its field of view at rest. */
   detail(x: number, z: number, zoom = 1): void {
     for (const m of this.lods) m.update(x, z, this.lodReach * Math.max(zoom, 1));
+    for (const r of this.rocks) {
+      const s = r.mesh.boundingSphere!;
+      r.mesh.geometry = Math.hypot(s.center.x - x, s.center.z - z) - s.radius < 60 * Math.max(zoom, 1) ? r.near : r.far;
+    }
   }
 
   /** Albedo, grain/joints and roughness share one UV scale on each ground surface. */
@@ -176,7 +211,8 @@ export class CityView {
   }
 
   /** Night factor 0..1, the time of day in hours (lit windows and shops) and the render time in seconds (TV flicker). */
-  update(night: number, hours: number, time: number, rain = 0): void {
+  /** `lamps`: how strongly the street lamps shine, which are lit before the night is. */
+  update(night: number, hours: number, time: number, rain = 0, lamps = night): void {
     this.nightU.night.value = night;
     this.nightU.occupancy.value = occupancy(hours);
     this.nightU.hour.value = ((hours % 24) + 24) % 24;
@@ -192,6 +228,7 @@ export class CityView {
       m.emissiveIntensity = 0.35 + night * 3.8 * pulse;
     });
     this.hillSign.update(night);
+    this.lanterns.update(lamps);
   }
 }
 

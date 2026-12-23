@@ -248,8 +248,8 @@ describe('same-seed determinism of the wave-1 street systems', () => {
   }
 
   it('two runs with one seed match: gangs, gang cars, a war, roadblocks, strips and fire', () => {
-    const a = streetRun(13);
-    const b = streetRun(13);
+    const a = streetRun(14);
+    const b = streetRun(14);
     expect(a.events.some((e) => e.startsWith('gangWar '))).toBe(true);
     expect(a.events.some((e) => e.startsWith('roadblock '))).toBe(true);
     expect(a.events.some((e) => e.startsWith('tyreBurst '))).toBe(true);

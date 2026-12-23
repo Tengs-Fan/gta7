@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import type { Vehicle } from '../sim/entities';
-import { DENT_COLOR, DENT_NORMAL, DENT_PARS, DENT_VERTEX, dentUniforms, setDents, type DentUniforms } from './carDents';
+import { BEATEN, DENT_VERTEX, dentUniforms, FOLDED, setDents, type DentUniforms } from './carDents';
 import { PANES } from './carGlass';
 import { PANEL, PANEL_VERTEX, PANELS, type PanelLines } from './carPanels';
 import { paintPatch } from './streetMirror';
@@ -102,17 +102,17 @@ export const WEAR_VARYINGS = {
 } as const;
 
 /** The worn paint's shader patch: the street it mirrors, loose panels, dirt, and scrapes down to primer and metal. */
-function wearPatch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
+function wearPatch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms, dents: typeof BEATEN | typeof FOLDED): void {
   paintPatch.call(this, shader);
-  const { wearCells, wearDirt, wearSize, panelPose, dentCount, dentAt, dentIn, dentBy, dentSeed } = wearOf(this);
-  Object.assign(shader.uniforms, { wearCells, wearDirt, wearSize, panelPose, dentCount, dentAt, dentIn, dentBy, dentSeed });
+  const { wearCells, wearDirt, wearSize, panelPose, dentCount, dentAt, dentIn, dentBy, dentSeed, dentSides } = wearOf(this);
+  Object.assign(shader.uniforms, { wearCells, wearDirt, wearSize, panelPose, dentCount, dentAt, dentIn, dentBy, dentSeed, dentSides });
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${PANEL_VERTEX.pars}\n${WEAR_VARYINGS.pars}\n${DENT_VERTEX.pars}`)
     .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${WEAR_VARYINGS.normal}\n${DENT_VERTEX.normal}\n${PANEL_VERTEX.normal}`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>\n${WEAR_VARYINGS.position}\n${DENT_VERTEX.position}\n${PANEL_VERTEX.position}`);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>\nuniform vec4 wearCells[ ${WEAR_CELLS} ];\nuniform mat4 panelPose[ ${PANELS} ];\n${DIRT_FRAGMENT}\n${DENT_PARS}`)
-    .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${DENT_NORMAL}`)
+    .replace('#include <common>', `#include <common>\nuniform vec4 wearCells[ ${WEAR_CELLS} ];\nuniform mat4 panelPose[ ${PANELS} ];\n${DIRT_FRAGMENT}\n${dents.pars}`)
+    .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${dents.normal}`)
     .replace(
       '#include <color_fragment>',
       `#include <color_fragment>
@@ -138,7 +138,7 @@ if ( vColor.r > 0.5 ) {
     diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.32, 0.32, 0.31 ), diffuseColor.rgb, 0.25 ), wearScraped.x );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.42, 0.43 ), wearScraped.y );
   }
-  ${DENT_COLOR}
+  ${dents.color}
   wearDirty = wearFilm();
   diffuseColor.rgb = mix( diffuseColor.rgb, ${WEAR_DUST}, wearDirty.x * 0.82 );
   diffuseColor.rgb = mix( diffuseColor.rgb, ${WEAR_MUD}, wearDirty.y );
@@ -153,11 +153,21 @@ float wearDull = max( wearDirty.x, wearDirty.y );`,
 
 export const WORN_PROGRAM = 'vehicle-paint-worn';
 
-/** Makes the paint `m` a worn one, showing `u`. */
-export function asWornPaint<T extends THREE.Material>(m: T, u: WearUniforms): T {
+/** Medium's and Low's: its own program, which holds none of the beaten metal's code (about 8 ms with three wrecks close by). */
+export const WORN_PROGRAM_FOLDED = 'vehicle-paint-worn-folded';
+
+function wearBeaten(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
+  wearPatch.call(this, shader, BEATEN);
+}
+function wearFolded(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
+  wearPatch.call(this, shader, FOLDED);
+}
+
+/** Makes the paint `m` a worn one, showing `u`; `beaten`: with High's dents. */
+export function asWornPaint<T extends THREE.Material>(m: T, u: WearUniforms, beaten: boolean): T {
   setWear(m, u);
-  m.onBeforeCompile = wearPatch;
-  m.customProgramCacheKey = () => WORN_PROGRAM;
+  m.onBeforeCompile = beaten ? wearBeaten : wearFolded;
+  m.customProgramCacheKey = () => (beaten ? WORN_PROGRAM : WORN_PROGRAM_FOLDED);
   return m;
 }
 
@@ -376,11 +386,11 @@ export class CarWear {
   }
   private drift = 0;
 
-  /** Writes what is shown into `u` (the panels' places apart: see pose). */
-  show(u: WearUniforms): void {
+  /** Writes what is shown into `u` (the panels' places apart: see pose); `beaten`: the dents as High's paint reads them. */
+  show(u: WearUniforms, beaten: boolean): void {
     u.wearCells.value.set(this.cells);
     u.wearDirt.value.set(this.dust, this.mud);
-    setDents(u, this.v.dents);
+    setDents(u, this.v.dents, beaten);
   }
 
   /** Places the panels at `time` (s), the car moving at `speed`; `low` is how high the bumpers' undersides stand off the road. */

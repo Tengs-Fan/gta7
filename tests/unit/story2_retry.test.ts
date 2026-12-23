@@ -1,5 +1,7 @@
 // Chapter 2 retries: each mission resumes at its last checkpoint with that step's entities fresh, and no leftovers.
 
+import { dinerStop } from '../../src/sim/missions/runners';
+import { helpTeo, payForThePie, rushStops } from './rush_hour_bot';
 import { describe, expect, it } from 'vitest';
 import type { Sim } from '../../src/sim/sim';
 import { chapter2Spots } from '../../src/sim/missions/spots';
@@ -145,7 +147,8 @@ describe('chapter 2 retry and checkpoints', () => {
     stepUntil(sim, objectiveIs(sim, 'Get back in the Nightjar'), 2);
     console.log(`from the checkpoint: ${tagged(sim, 'showroom').length} Nightjar, ${gangUp(sim).length} minders up, player ${Math.hypot(sim.player.pos.x - m.vehicles[0]!.pos.x, sim.player.pos.z - m.vehicles[0]!.pos.z).toFixed(1)} m from it`);
     expect(tagged(sim, 'showroom').length).toBe(1);
-    expect(m.characters.length).toBe(0);
+    // Nobody but the owner, who is aboard again.
+    expect(m.characters.map((c) => c.contact)).toEqual(['owner']);
     expect(gangUp(sim).length).toBe(0);
     expect(Math.hypot(sim.player.pos.x - m.vehicles[0]!.pos.x, sim.player.pos.z - m.vehicles[0]!.pos.z)).toBeLessThan(6);
   });
@@ -184,28 +187,32 @@ describe('chapter 2 retry and checkpoints', () => {
     expect(first.removed && second.removed).toBe(true);
   });
 
-  it('Rush Hour resumes at stop 3 with a fresh clock for the stops left', () => {
+  it('Rush Hour resumes at the bus with a fresh clock for what is left', () => {
     const sim = storySim('rush_hour');
     startAtMarker(sim, 'rush_hour');
     stepUntil(sim, objectiveIs(sim, 'Get in the Thunderhoof'), 30);
     const m = active(sim);
     enterVehicle(sim, m.vehicles[0]!);
-    const s = chapter2Spots(sim.world);
-    for (const st of s.pickupStops.slice(0, 2)) {
-      stepUntil(sim, objectiveIs(sim, /^Collect/), 3);
-      parkAt(sim, st.x, st.z, st.heading);
-      step(sim, 0.3);
-    }
+    stepUntil(sim, objectiveIs(sim, 'Find Teo'), 3);
+    const { teo } = rushStops(sim);
+    parkAt(sim, teo.x, teo.z, teo.heading);
+    helpTeo(sim);
+    const kerb = dinerStop(sim.world);
+    parkAt(sim, kerb.x, kerb.z, kerb.heading);
+    payForThePie(sim);
     expect(m.checkpointReached).toBe(1);
-    stepUntil(sim, () => sim.missions.active === null, 300);
+    // (Nothing in it fails it but his own end.)
+    m.fail('WASTED');
+    step(sim, 0.1);
     retry(sim, 'rush_hour');
     const r = active(sim);
     expect(r.resume).toBe(1);
     enterVehicle(sim, r.vehicles[0]!);
-    stepUntil(sim, objectiveIs(sim, 'Collect the envelope (stop 3/4)'), 3);
-    console.log(`Rush Hour resumed at stop 3 with ${(r.timer!.endsAt - sim.time).toFixed(1)} s on the clock, ${tagged(sim, 'rush_hour').length} mission car`);
+    stepUntil(sim, objectiveIs(sim, 'Catch the bus Pepe is on'), 3);
+    console.log(`Rush Hour resumed at the bus with ${(r.timer!.endsAt - sim.time).toFixed(1)} s on the clock, ${tagged(sim, 'rush_hour').length} mission cars`);
     expect(r.timer!.endsAt - sim.time).toBeGreaterThan(30);
-    expect(tagged(sim, 'rush_hour').length).toBe(1);
+    // The Thunderhoof and the bus.
+    expect(tagged(sim, 'rush_hour').length).toBe(2);
   });
 
   it('Last Call resumes at the getaway after a BUSTED, with the stars back on', () => {
@@ -252,7 +259,7 @@ describe('chapter 2 retry and checkpoints', () => {
     stepUntil(sim, objectiveIs(sim, /^Break out/), 3);
     parkAt(sim, s.passMouth.x, s.passMouth.z, s.passMouth.heading);
     stepUntil(sim, objectiveIs(sim, 'Lose the cops in Las Lomas Valley'), 2);
-    expect(active(sim).checkpointReached).toBe(2);
+    expect(active(sim).checkpointReached).toBe(3);
     sim.cheats.godMode = false;
     sim.combat.damageCharacter(sim.player, 999, null, 'fall', 0, -1, 0);
     step(sim, 0.3);
@@ -265,7 +272,7 @@ describe('chapter 2 retry and checkpoints', () => {
     step(sim, 0.5);
     retry(sim, 'last_call');
     const r = active(sim);
-    expect(r.resume).toBe(2);
+    expect(r.resume).toBe(3);
     stepUntil(sim, objectiveIs(sim, 'Get in the Thunderhoof'), 2);
     expect(inValley(sim.player.pos.x, sim.player.pos.z)).toBe(true);
     expect(Math.hypot(sim.player.pos.x - s.passMouth.x, sim.player.pos.z - s.passMouth.z)).toBeLessThan(12);
@@ -274,9 +281,11 @@ describe('chapter 2 retry and checkpoints', () => {
     expect(tagged(sim, 'last_call').length).toBe(1);
     enterVehicle(sim, r.vehicles[0]!);
     stepUntil(sim, objectiveIs(sim, 'Lose the cops in Las Lomas Valley'), 2);
-    // On his own out there, the stars go and the job is done.
+    // On his own out there, the stars go; down at the lake the job is done.
     sim.police.dismissAll();
     parkAt(sim, -1990, -520);
-    stepUntil(sim, () => r.won, 150);
+    stepUntil(sim, objectiveIs(sim, 'Drive down to the dock on Lake Lomas'), 150);
+    parkAt(sim, s.lake.x, s.lake.z);
+    stepUntil(sim, () => r.won, 5);
   });
 });

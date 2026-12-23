@@ -6,14 +6,16 @@ import type { Character, Vehicle } from '../entities';
 import type { Sim } from '../sim';
 import type { Lane } from '../../world/roads';
 import { guideOnFoot, secureCar, TIBURONES } from './helpers';
+import { crashed, hunted, met, near, onTheWay, patrol, pileUp, prowler } from './onTheWay';
 import type { MissionCtx, MissionDef, Script, Wait } from './runner';
 import { missionSpots } from './spots';
 
 const MAMA_LOU = 'Mama Lou';
 const MAMA_LOU_PHONE = 'Mama Lou (phone)';
+const BUYER = 'Buyer';
 
-/** Ends a garage delivery: the player steps out on the sidewalk, Lou keeps the car. */
-function* handOver(m: MissionCtx, v: Vehicle | null): Script {
+/** Ends a garage delivery: the player steps out on the sidewalk, Lou keeps the car and tells him what she thinks of it (`lines`), his money in her hand. */
+function* handOver(m: MissionCtx, v: Vehicle | null, lines: ReadonlyArray<readonly [speaker: string, text: string]>): Script {
   const sim = m.sim;
   // Lou's crew kills the fire the moment the car is accepted.
   secureCar(v);
@@ -37,7 +39,8 @@ function* handOver(m: MissionCtx, v: Vehicle | null): Script {
     v.heading = spots.lou.heading + Math.PI;
     v.controls.handbrake = true;
   }
-  yield* m.wait(0.7);
+  // (The screen is black: the scene is there when the light comes back.)
+  yield* m.inPerson(lines, { car: v, gift: 'cash' });
 }
 
 /**
@@ -156,26 +159,47 @@ const wheels: MissionDef = {
   *run(m) {
     const spots = missionSpots(m.sim.world);
     const pp = m.sim.playerPos();
-    // Away from her garage (the New Game opening), Lou calls instead.
-    if (Math.hypot(pp.x - spots.lou.x, pp.z - spots.lou.z) > 15) {
+    // Away from her garage (the New Game opening), Lou calls instead, and he first sees her as he brings the car.
+    const called = Math.hypot(pp.x - spots.lou.x, pp.z - spots.lou.z) > 15;
+    if (called) {
       yield* m.intro([
         [MAMA_LOU_PHONE, 'Kai Navarro! Six years inside and not one postcard. Welcome home, baby.'],
         [MAMA_LOU_PHONE, 'You need money, I need cars. Steal one and bring it to my garage in the Docks.'],
       ]);
     } else {
-      yield* m.intro([
+      yield* m.meet([
         [MAMA_LOU, 'Kai Navarro! Six years inside and you still walk like you own the street.'],
         [MAMA_LOU, "You need money, I need cars. Bring me one. Any car. I don't ask whose."],
       ]);
     }
     m.objective('Steal a car');
     yield m.until(() => !!m.playerVehicle()?.drivable);
+    const since = m.time;
+    const wreck = pileUp(m, spots.louBay, 10);
+    const calls = onTheWay(m, {
+      when: [
+        [() => since < 60 && m.time > since + 2.5, [MAMA_LOU_PHONE, "That was quick. What did you get me? No, don't tell me. I like surprises."]],
+        [() => since >= 60 && m.time > since + 2.5, [MAMA_LOU_PHONE, 'Finally. I was about to go out and steal one myself.']],
+        [hunted(m.sim), [MAMA_LOU_PHONE, "Sirens? Don't you bring sirens to my door. Shake them first."]],
+        [crashed(m.sim), [MAMA_LOU_PHONE, 'I heard that! Every dent comes out of your end.']],
+        [met(m.sim, wreck, 95), [MAMA_LOU_PHONE, 'Two fools just kissed bumpers on your road, it is all over the scanner. Go round them, baby.']],
+        [near(m.sim, spots.louBay, 110), [MAMA_LOU_PHONE, "That's you I hear? The door's open. Straight in, and mind my tool chest."]],
+      ],
+      chat: [
+        [MAMA_LOU_PHONE, "I kept your room, you know. It's full of tires now, but I kept it."],
+        [MAMA_LOU_PHONE, "They tore down half the old block while you were gone. You won't know the place."],
+        [MAMA_LOU_PHONE, "Six years I've had nobody to shout at. You have no idea how quiet it gets."],
+      ],
+    });
     yield* toLouGarage(m, "Drive it into Lou's garage", { vehicle: 'any', maxSpeed: 5 });
+    m.unwatch(calls);
     m.complete();
     const v = m.playerVehicle();
     if (v) m.vehicles.push(v);
-    yield* handOver(m, v);
-    yield* m.say(MAMA_LOU, "Not bad, baby. Not bad at all. Come see me again, I'll have real work.");
+    yield* handOver(m, v, [
+      ...(called ? [[MAMA_LOU, 'Look at you. Six years, and still too thin. Come here where I can see you.'] as const] : []),
+      [MAMA_LOU, "Not bad, baby. Not bad at all. Come see me again, I'll have real work."],
+    ]);
   },
 };
 
@@ -343,13 +367,31 @@ const delivery: MissionDef = {
     const buyer = m.spawnCharacter('mission', at.x, at.z, 'stand');
     buyer.heading = Math.atan2(drop.x - at.x, drop.z - at.z);
     const deal = m.failIf(() => buyer.removed || !buyer.alive, 'The buyer is dead.');
-    yield* m.intro([
-      [MAMA_LOU, "One of my boys dropped a package in a Midtown parking lot. Don't ask what's in it."],
-      [MAMA_LOU, 'Buyer waits in Hillcrest. He gets nervous, he walks. Move it!'],
-    ]);
+    yield* m.meet(
+      [
+        [MAMA_LOU, "One of my boys dropped a package in a Midtown parking lot. Don't ask what's in it."],
+        [MAMA_LOU, 'Buyer waits in Hillcrest. He gets nervous, he walks. Move it!'],
+      ],
+      { gift: 'note', insert: 2 },
+    );
+    const cruiser = patrol(m, pick, 14);
+    const there = onTheWay(m, {
+      when: [
+        [hunted(sim), [MAMA_LOU_PHONE, 'Police? For a package pickup? Lose them before you go near that lot.']],
+        [crashed(sim), [MAMA_LOU_PHONE, 'What was that? If you crash before you even have it, baby, I do not want to know.']],
+        [met(sim, cruiser, 75), [MAMA_LOU_PHONE, "There's a patrol car sniffing round there. Drive like your grandmother is in the back."]],
+        [near(sim, pick, 90), [MAMA_LOU_PHONE, 'That should be the lot. In and out, baby. Nobody saw you, you saw nobody.']],
+      ],
+      chat: [
+        [MAMA_LOU_PHONE, 'My boy ran when he saw a shark tattoo. So keep your eyes open around there.'],
+        [MAMA_LOU_PHONE, 'The buyer has no name, and neither do you. That is how everybody stays friends.'],
+        [MAMA_LOU_PHONE, 'Midtown used to be all car lots. Now it is coffee. Nobody ever stole a coffee for me.'],
+      ],
+    });
     const collectGuide = guideOnFoot(m, pick, 'Collect the package', 'Get out of the car and collect the package');
     const mk = m.mark(pick, 'Package', 0x3dd9ff, 1.5);
     yield m.until(() => !parcel.active || parcel.removed);
+    m.unwatch(there);
     m.unwatch(collectGuide);
     m.unmark(mk);
     m.setTimer('DELIVERY', deliveryTime(sim, pick, drop), 'The buyer walked.');
@@ -393,7 +435,18 @@ const delivery: MissionDef = {
         m.objective(handIn);
       }
     });
+    const calls = onTheWay(m, {
+      when: [
+        [() => losing, [MAMA_LOU_PHONE, "Those are Tiburones behind you! Lose them. The buyer won't open his door to a parade."]],
+        [() => !!tail && !losing, [MAMA_LOU_PHONE, "That's my driver. Now go, he keeps looking at his watch."]],
+        [crashed(sim), [MAMA_LOU_PHONE, 'Careful! That package is worth more than the car.']],
+        [hunted(sim), [MAMA_LOU_PHONE, 'Now the police too? The clock is still running, baby.']],
+        [near(sim, drop, 100), [MAMA_LOU_PHONE, 'He is in the park up there, the nervous one. Be polite.']],
+      ],
+      chat: [[MAMA_LOU_PHONE, "Up the hill, baby. Where the lawns are, that's where the money is."]],
+    });
     yield* m.goTo(drop.x, drop.z, { radius: DROP_RADIUS, label: 'Buyer', hold: tailed });
+    m.unwatch(calls);
     m.complete();
     // Delivered: what happens to the buyer now is his own business.
     m.clearFail(deal);
@@ -401,7 +454,14 @@ const delivery: MissionDef = {
     if (marks >= 0) m.unwatch(marks);
     if (drive >= 0) m.unwatch(drive);
     m.clearTimer();
-    yield* m.say(MAMA_LOU, "Buyer's happy, I'm happy. Here's your cut.");
+    // He takes it himself, if he is still in a state to.
+    if (buyer.alive && !buyer.removed && buyer.state === 'normal' && buyer.brain?.mode === 'stand') {
+      buyer.heading = Math.atan2(sim.playerPos().x - buyer.pos.x, sim.playerPos().z - buyer.pos.z);
+      buyer.talk = { speaks: true, to: sim.player, gives: null };
+      yield* m.say(BUYER, 'You are late. No, you are early. Even my watch is nervous. Give it here.');
+      buyer.talk = null;
+    }
+    yield* m.say(MAMA_LOU_PHONE, "Buyer's happy, I'm happy. Here's your cut.");
   },
 };
 
@@ -419,10 +479,10 @@ const repo: MissionDef = {
   *run(m) {
     const sim = m.sim;
     const spots = missionSpots(sim.world);
-    yield* m.intro([
+    yield* m.meet([
       [MAMA_LOU, 'The Tiburones owe me a car: a red Nightjar GT, parked in Westside with three of them babysitting it.'],
       [MAMA_LOU, 'Take this. Bring the car back without too many holes in it.'],
-    ]);
+    ], { gift: 'gun' });
     m.givePlayer('pistol', 72);
     const car = m.spawnVehicle('sports', spots.repoCar.x, spots.repoCar.z, spots.repoCar.heading, 0xc0392b);
     for (const g of spots.repoGuards) m.spawnCharacter('gang', g.x, g.z, 'guard', 'pistol');
@@ -436,6 +496,19 @@ const repo: MissionDef = {
     // Whenever the player is out of the Nightjar, point back at it instead of at the garage.
     let stolen = false;
     let chasers = -1;
+    const theirs = prowler(m, spots.repoCar, 14);
+    let calls = onTheWay(m, {
+      when: [
+        [hunted(sim), [MAMA_LOU_PHONE, 'I sent you for a car, not for a parade. Lose the police first.']],
+        [met(sim, theirs, 80), [MAMA_LOU_PHONE, "If it's painted teal, it's theirs. They don't know your face yet. Keep it that way."]],
+        [near(sim, spots.repoCar, 95), [MAMA_LOU_PHONE, 'You should see the lot by now. Three of them, and none of them went to finishing school.']],
+      ],
+      chat: [
+        [MAMA_LOU_PHONE, 'That Nightjar was my down payment on a quiet life. I want it back.'],
+        [MAMA_LOU_PHONE, 'The Tiburones used to mend fishing nets. Now they mend nothing and break everything.'],
+        [MAMA_LOU_PHONE, 'You remember how to use that thing I gave you? Good. Try to remember not to.'],
+      ],
+    });
     for (;;) {
       if (sim.player.vehicle !== car) {
         const mk = m.mark(car, 'Nightjar GT', stolen ? 0x3dd9ff : 0xff3b3b);
@@ -445,9 +518,24 @@ const repo: MissionDef = {
         stolen = true;
       }
       if (chasers < 0) {
+        const taken = m.time;
         // The theft does not go unnoticed: two more Tiburones cars come for the Nightjar.
         const cars = [sendChaser(m, 'muscle', 100, 160), sendChaser(m, 'sedan', 100, 160)].filter((v): v is Vehicle => !!v);
         chasers = markChasers(m, cars);
+        m.unwatch(calls);
+        calls = onTheWay(m, {
+          when: [
+            [() => cars.length > 0 && m.time > taken + 3, [MAMA_LOU_PHONE, "Their whole clubhouse just emptied out. They're coming for you, baby. Don't stop."]],
+            [crashed(sim), [MAMA_LOU_PHONE, 'Was that my paint? Tell me that was not my paint.']],
+            [hunted(sim), [MAMA_LOU_PHONE, 'Sharks and sirens, all in one evening. Lose the sirens before you come here.']],
+            [near(sim, spots.louBay, 120), [MAMA_LOU_PHONE, "I can hear her from here! Bring her in, the door's open."]],
+          ],
+          chat: [
+            [MAMA_LOU_PHONE, "How does she sound? No, don't tell me. Hold the phone up to the engine."],
+            [MAMA_LOU_PHONE, 'Second gear sticks when she is cold. Everything good in this town sticks a little.'],
+            [MAMA_LOU_PHONE, 'Do you know what they were going to do with her? Paint her teal. Teal, Kai.'],
+          ],
+        });
       }
       const delivered = yield* toLouGarage(m, bring, { vehicle: car, maxSpeed: 5, abortIf: () => sim.player.vehicle !== car });
       if (delivered) break;
@@ -456,13 +544,15 @@ const repo: MissionDef = {
     const delivered = car.condition;
     if (delivered < REPO_CONDITION) m.reward = scrap;
     m.unwatch(condition);
+    m.unwatch(calls);
     m.counter = null;
     m.complete();
     // Lou has the car now: whatever happens to it afterwards is her problem.
     m.clearFail(wreck);
-    yield* handOver(m, car);
-    yield* m.say(MAMA_LOU, delivered < REPO_CONDITION ? 'You call this a delivery? I pay for cars, not scrap. Less money.' : "Look at that paint. You're my favorite now.");
-    yield* m.say(MAMA_LOU, "A friend of mine, Dex Moreau, wants to meet you. Moreau Tower, downtown. Be nice to him.");
+    yield* handOver(m, car, [
+      [MAMA_LOU, delivered < REPO_CONDITION ? 'You call this a delivery? I pay for cars, not scrap. Less money.' : "Look at that paint. You're my favorite now."],
+      [MAMA_LOU, "A friend of mine, Dex Moreau, wants to meet you. Moreau Tower, downtown. Be nice to him."],
+    ]);
   },
 };
 

@@ -20,6 +20,17 @@ export function entityRng(id: number): Rng {
 
 export type CharacterRole = 'player' | 'civilian' | 'cop' | 'swat' | 'gang' | 'mission';
 
+/**
+ * What someone is doing about what goes on round him (Character.act), beyond walking, running, cowering and phoning:
+ * `duck` down behind the wheel, head under the dashboard, hands over it (sim/panic.ts); `film` a phone held up at it in
+ * both hands; `gawk` stopped and staring, a hand to the mouth now and then; `help` on one knee beside someone lying down;
+ * `call` a phone at his ear, ringing for an ambulance or the fire brigade (a witness's call to the police, which the
+ * player can stop, is Character.phoneTimer).
+ * `lean` with his back to a wall, `smoke` a cigarette there, and `wait` by a bus stop (streetLife.ts).
+ */
+export const CHARACTER_ACTS = ['none', 'duck', 'film', 'gawk', 'help', 'call', 'lean', 'smoke', 'wait'] as const;
+export type CharacterAct = (typeof CHARACTER_ACTS)[number];
+
 export type CharState = 'normal' | 'knocked' | 'dead' | 'inVehicle' | 'entering' | 'swimming';
 
 /** A vehicle's headlight switch: `auto` follows the dark. */
@@ -37,6 +48,8 @@ export interface Appearance {
   hat: number;
   height: number;
   build: number;
+  /** What someone wears for work (the bank's people, bank.ts): a guard's uniform, a suit, a shirt with a collar. */
+  wear?: 'guard' | 'suit' | 'shirt';
 }
 
 export interface WeaponSlot {
@@ -127,6 +140,14 @@ export class Character {
   persistent = false;
   /** One of a mission's named men ("he" in its lines), whatever his id would make him (appearance.ts isWoman). */
   man = false;
+  /** One of the story's named women, likewise. */
+  woman = false;
+  /** Which of the story's contacts this is (missions/people.ts), else empty. Nothing harms one. */
+  contact = '';
+  /** Given himself up: he keeps his hands up whoever aims at him or not (while his brain is on 'cower'). */
+  surrendered = false;
+  /** Face to face with someone (missions/people.ts): whether a line of theirs is being said, to whom, and what they hold out to him. */
+  talk: { speaks: boolean; to: Character; gives: 'cash' | 'gun' | 'envelope' | 'page' | 'note' | null } | null = null;
   missionTag = '';
   removed = false;
 
@@ -146,6 +167,9 @@ export class Character {
   aimPitch = 0;
   aimYaw = 0;
   punchTimer = 0;
+  /** How far down he crouches (0 upright, 1 low; stepCharacter moves it), and whether he means to: the trunk, the gun and what of him can be hit follow it (pose.ts crouchDrop). */
+  crouch = 0;
+  crouching = false;
   shotTimer = 0;
   /** Seconds to keep the aiming pose after the last shot. */
   aimHold = 0;
@@ -173,6 +197,13 @@ export class Character {
   meleeComboTimer = 0;
   /** Counts consecutive hits for knock-downs from melee (blows to a man on his feet only). */
   staggerHits = 0;
+  /** Seconds he still reels from a blow (STAGGER_TIME): he goes nowhere of his own will and strikes no one (never a player). */
+  staggerTimer = 0;
+  /** A player stepping in to land a blow (CombatSystem.strike): seconds until it lands, and who it is for. */
+  strikeTimer = 0;
+  strikeAt: Character | null = null;
+  /** ...with a run behind it. */
+  running = false;
   /** Seconds left of the moment after getting up from a knockdown in which blows do not count towards the next one. */
   getUpTimer = 0;
   /** Sim time until which this character's next melee swing chains on his last one (see MeleeSpec.combo). */
@@ -190,6 +221,10 @@ export class Character {
   gang: GangId | null = null;
   /** A witness on the phone to the police: seconds left of the call (witnesses.ts), 0 when not calling. */
   phoneTimer = 0;
+  /** What he is doing about what goes on round him, for the renderer to pose: see CHARACTER_ACTS. */
+  act: CharacterAct = 'none';
+  /** A player he looks at as he goes by him or gets out of his way (sim/crowd.ts); not sent to clients. */
+  regard: Character | null = null;
   /** Waving down a taxi (activities/taxiHail.ts), or a fare waiting for his cab: > 0 while his arm is up, 0 otherwise. */
   hailTimer = 0;
   /**
@@ -198,6 +233,10 @@ export class Character {
    */
   sit = 0;
   seatProp = -1;
+  /** How much higher than a bench's his seat is (m): a stool at a diner's counter (shops.ts). */
+  seatLift = 0;
+  /** What a shop's people do with their hands (shops.ts), drawn by it: 0 nothing, 1 up, 2 at the till, 3 talking. */
+  shopAct: 0 | 1 | 2 | 3 = 0;
 
   constructor(
     readonly id: number,
@@ -301,6 +340,10 @@ export class Vehicle {
   missionTag = '';
   removed = false;
   lastDriver: Character | null = null;
+  /** The driver ran for it and left his door standing open (sim/panic.ts), until someone drives the car again. */
+  doorOpen = false;
+  /** A bus standing at a stop with its doors open: which (its place in world/busStops.ts busStops), else -1. */
+  atStop = -1;
   /** Visual / audio helpers. */
   speed = 0;
   forwardSpeed = 0;
@@ -312,6 +355,8 @@ export class Vehicle {
   reversing = false;
   climbRate = 0;
   impactTimer = 0;
+  /** Seconds left of its tyres having broken loose in a hard crash: until then it slides and spins on (vehiclePhysics.ts JOLT_*). */
+  loose = 0;
   /** Crash damage the renderer shows as dents (at most MAX_DENTS); dentVersion changes with every change to it. */
   readonly dents: Dent[] = [];
   dentVersion = 0;

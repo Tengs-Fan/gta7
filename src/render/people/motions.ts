@@ -43,6 +43,41 @@ function decode(raw: RawClip): Clip {
   return { frames: raw.frames, seconds: raw.seconds, stride: raw.stride, once: raw.once ?? false, p: raw.p, q };
 }
 
+/** How somebody talks and listens. */
+export type Temper = 'calm' | 'angry' | 'nervous';
+
+/**
+ * The gestures in a sex's `talk` clips, by temper: which clip, and from when to when (s) in it. Between them the hands hang,
+ * in the calm ones for up to 4 s. The largest is the first.
+ */
+export type Gesture = readonly [clip: number, from: number, to: number];
+export const GESTURES: Readonly<Record<'m' | 'f', Readonly<Record<Temper, readonly Gesture[]>>>> = {
+  m: {
+    calm: [[1, 5, 8.8], [0, 11.8, 15.4], [0, 0, 3.8], [0, 6.4, 9.9], [1, 9.9, 12], [1, 1.6, 3]],
+    angry: [[1, 7.6, 10.4], [0, 4.5, 6.4], [0, 10.6, 13.1], [1, 2.2, 4.8], [0, 14.4, 16], [0, 2.4, 3.8], [0, 7.2, 9.7], [1, 6.2, 7.6], [1, 12.8, 15.8]],
+    nervous: [[0, 1.4, 3.9], [0, 9.9, 12], [0, 3.9, 6.4], [0, 6.4, 9]],
+  },
+  f: {
+    calm: [[1, 10, 15.4], [0, 5.1, 9.5], [1, 4.4, 8.7], [1, 1, 3.6], [0, 11, 13.2]],
+    angry: [[1, 5.1, 7.5], [0, 5.9, 8.4], [1, 7.9, 10.8], [1, 1.6, 4], [0, 14, 16], [1, 13.1, 14.4], [1, 10.8, 12.2]],
+    nervous: [[0, 10.8, 13.5], [0, 0.8, 3.4], [0, 4.8, 7.8], [0, 7.8, 10.6]],
+  },
+};
+
+/** What the angry and the nervous do while they are talked to: smaller ones, out of the same clips and the one of listening after them. */
+export const HEARS: typeof GESTURES = {
+  m: {
+    calm: [],
+    angry: [[2, 0.6, 3.4], [0, 0.2, 2.4], [1, 12.8, 15.8], [0, 9.6, 11.4], [0, 7.2, 9.4]],
+    nervous: [[1, 2.6, 4.2], [0, 1.4, 3.9], [1, 6, 9], [1, 10.6, 11.9]],
+  },
+  f: {
+    calm: [],
+    angry: [[2, 4.8, 7.2], [2, 2.6, 4], [2, 7.4, 10.4], [0, 2, 3.4], [0, 13.4, 14.8]],
+    nervous: [[0, 0.8, 3.4], [1, 2.4, 4.4], [0, 3.6, 6], [0, 11.6, 13.8]],
+  },
+};
+
 /** A sex's clips, by what they are for. */
 export interface Moves {
   /** By how fast: a stroll, a walk, a brisk one, a run, a sprint. */
@@ -52,7 +87,11 @@ export interface Moves {
   panic: Clip;
   stand: Clip[];
   look: Clip;
-  talk: Clip[];
+  /** (Those but the calm ones are empty until addMoods.) */
+  talk: Record<Temper, Clip[]>;
+  /** GESTURES and HEARS of his or her sex. */
+  gestures: Readonly<Record<Temper, readonly Gesture[]>>;
+  hears: Readonly<Record<Temper, readonly Gesture[]>>;
   listen: Clip;
   phone: Clip;
   text: Clip;
@@ -70,6 +109,15 @@ export interface MotionSet {
   hands: Record<string, number[]>;
 }
 
+/** The clips of anger and fear (moods.json), which come after the start. */
+export function addMoods(set: MotionSet, raw: Pick<RawMoves, 'clips'>): void {
+  for (const sex of ['m', 'f'] as const) {
+    const c = (name: string) => decode(raw.clips[`${sex}_gestic_${name}`]!);
+    set[sex].talk.angry = [c('talk_angry_01'), c('talk_angry_02'), c('listen_angry_01')];
+    set[sex].talk.nervous = [c('talk_nervous_01'), c('listen_nervous_01')];
+  }
+}
+
 export function decodeMoves(raw: RawMoves): MotionSet {
   const of = (sex: 'm' | 'f'): Moves => {
     const c = (name: string) => decode(raw.clips[`${sex}_${name}`]!);
@@ -79,7 +127,13 @@ export function decodeMoves(raw: RawMoves): MotionSet {
       panic: sex === 'f' ? c('run_extremefemale') : c('run_neutral_01'),
       stand: [c('idle_neutral_01'), c('idle_neutral_02'), c('idle_waiting_01')],
       look: c('idle_look_around_01'),
-      talk: [c('gestic_talk_neutral_01'), c('gestic_talk_relaxed_01')],
+      talk: {
+        calm: [c('gestic_talk_neutral_01'), c('gestic_talk_relaxed_01')],
+        angry: [],
+        nervous: [],
+      },
+      gestures: GESTURES[sex],
+      hears: HEARS[sex],
       listen: c('gestic_listen_neutral_01'),
       phone: c('cell_phone_talk_01'),
       text: c('cell_phone_textmessage'),

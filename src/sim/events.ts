@@ -37,6 +37,10 @@ export interface SimEvents {
   /** Every hit CombatSystem.damageCharacter applies, also one the armour absorbed completely; (dirX, dirZ) is the normalised hit direction, 0 when it has none. */
   damage: { victim: Character; attacker: Character | null; healthLoss: number; armourLoss: number; kind: DamageKind; zone: HitZone; killed: boolean; dirX: number; dirZ: number } & PlayerScoped & UnresolvedIds;
   explosion: { x: number; y: number; z: number; radius: number };
+  /** A firework leaves (x, y, z) and bursts at (tx, ty, tz) `flight` s later; `size` 1 is a big one. For show only (missions/fireworks.ts). */
+  firework: { x: number; y: number; z: number; tx: number; ty: number; tz: number; flight: number; color: number; size: number };
+  /** `notes` banknotes fly up out of (x, y, z). For show only: none can be picked up. */
+  cash: { x: number; y: number; z: number; notes: number };
   impact: { x: number; y: number; z: number; strength: number; vehicle: Vehicle | null };
   blood: { x: number; y: number; z: number; dx: number; dy: number; dz: number };
   melee: { x: number; y: number; z: number; hit: boolean };
@@ -80,8 +84,10 @@ export interface SimEvents {
   scream: { x: number; y: number; z: number };
   /** Someone has just dashed out of the way of a car a player is driving at him (PedSystem.dodge): where his head is, and his id. */
   pedDodge: { x: number; y: number; z: number; who: number };
+  /** Someone (`who`, a character's id) a player on foot has walked into. */
+  pedBumped: { x: number; y: number; z: number; who: number };
   missionStarted: { id: string; title: string } & PlayerScoped;
-  missionEnded: { id: string; passed: boolean } & PlayerScoped;
+  missionEnded: { id: string; passed: boolean; news?: string } & PlayerScoped;
   /** A side activity is over, whatever the outcome. */
   activityEnded: { kind: string } & PlayerScoped;
   /** A paid side-activity milestone, after all of its cash, bonuses and progress have been committed. */
@@ -103,6 +109,12 @@ export interface SimEvents {
   tyreBurst: { vehicle: Vehicle; wheel: number; x: number; y: number; z: number };
   /** Police set up a roadblock across the road at (x, z). */
   roadblock: { x: number; z: number; strip: boolean };
+  /** A shop's door bell as someone comes in, or its till's drawer (shops.ts). */
+  shopSound: { x: number; y: number; z: number; kind: 'bell' | 'till' };
+  /** A player takes the till's bag ($ `amount`) from the counter of the shop at `shop` in world.places.list (shops.ts). */
+  tillTaken: { shop: number; amount: number; playerId?: number };
+  /** A robbed shop's alarm goes off at (x, y, z) and rings for `seconds` (shops.ts). */
+  shopAlarm: { x: number; y: number; z: number; seconds: number };
   /** A witness starts (or ends: through, or stopped) a call to the police about a crime at (x, z). */
   witnessCall: { caller: Character; x: number; z: number; started: boolean };
   /**
@@ -112,5 +124,7 @@ export interface SimEvents {
   taxiHail: { caller: Character; x: number; y: number; z: number; started: boolean; missed: boolean };
   /** The player's car hit `vehicle` hard enough to jolt it by deltaV (m/s). */
   vehicleRammed: { vehicle: Vehicle; by: Character; deltaV: number };
+  /** `by`, a player, is pushing `vehicle` along with his car: its driver has something to say (sim/shoved.ts). */
+  driverShoved: { vehicle: Vehicle; by: Character };
   fade: { duration: number } & PlayerScoped;
 }

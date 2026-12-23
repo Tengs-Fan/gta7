@@ -5,6 +5,7 @@
 import { clamp } from '../core/math';
 import { isWoman } from '../sim/appearance';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
+import { CONTACTS, speaksAs } from '../sim/missions/contacts';
 import { hollister } from '../sim/farm';
 import { dairyman } from '../sim/farms';
 import type { SimEvents } from '../sim/events';
@@ -24,6 +25,7 @@ import { dopplerFactor } from './doppler';
 import { EchoBank } from './echo';
 import { EngineVoice } from './engineVoice';
 import { FieldVoices } from './fieldVoices';
+import type { Mouth } from './lips';
 import { lifeSounds } from './lifeSounds';
 import { distanceCutoff, EXPLOSION_DUCK_RANGE, Glider, Mixer, mixTargets, OPEN_HZ, withinParam, type MixTargets } from './mixer';
 import { Newsroom } from './newsroom';
@@ -296,6 +298,7 @@ export class AudioEngine {
         if (this.confirm === null || CONFIRM_RANK[kind] > CONFIRM_RANK[this.confirm]) this.confirm = kind;
       }),
       on('explosion', (e) => this.explosion(e.x, e.y, e.z, e.radius)),
+      on('firework', (e) => this.firework(e)),
       // The player's own crashes (his car hitting something, landing, running someone over) sound inside the car,
       // not through the in-car muffling of the world outside.
       on('impact', (e) => this.impact(e.x, e.y, e.z, e.strength, !!e.vehicle && e.vehicle === this.me(sim).character.vehicle)),
@@ -346,6 +349,11 @@ export class AudioEngine {
       }),
       // The payphone at the end of Hollister Lane, ringing for whoever is within earshot.
       on('payphoneRing', (e) => this.payphoneRing(e.x, e.y, e.z)),
+      // The shops one walks into: the bell over the door, the till, the alarm of one just robbed.
+      on('shopSound', (e) => this.shopSound(e.x, e.y, e.z, e.kind)),
+      on('shopAlarm', (e) => {
+        if (this.ctx) this.alarms.push({ x: e.x, y: e.y, z: e.z, next: this.ctx.currentTime, until: this.ctx.currentTime + e.seconds });
+      }),
       // Dawn in Las Lomas County: the first cow back on her feet says so.
       on('propsRestored', (e) => {
         const p = sim.world.layout.props[e.indices[0]!]!;
@@ -373,7 +381,7 @@ export class AudioEngine {
         if (this.mine(e)) this.failTimer = 0;
       }),
       on('missionEnded', (e) => {
-        if (this.mine(e) && e.passed) newsroom.mission(e.id, sim);
+        if (this.mine(e) && e.passed) newsroom.mission(e.news ?? e.id, sim);
       }),
       on('vehicleDestroyed', (e) => newsroom.wreck(e.vehicle, sim, this.me(sim))),
       on('subtitle', (e) => {
@@ -393,6 +401,11 @@ export class AudioEngine {
           const c = sim.characters.find((c) => c.id === e.who);
           this.bark('dodge', e.who, e.x, e.y, e.z, c && isWoman(c));
         }
+      }),
+      // One he has walked into on the pavement says so every time (the sim spaces them).
+      on('pedBumped', (e) => {
+        const c = sim.characters.find((c) => c.id === e.who);
+        this.bark('dodge', e.who, e.x, e.y, e.z, c && isWoman(c));
       }),
       on('vehicleEnter', (e) => {
         if (e.character === this.me(sim).character) this.doorThunk(e.vehicle);
@@ -417,6 +430,10 @@ export class AudioEngine {
       on('vehicleRammed', (e) => {
         const d = e.vehicle.driver;
         if (d && !d.isPlayer && !e.vehicle.spec.police) this.bark('rammed', d.id, e.vehicle.pos.x, e.vehicle.pos.y + 1, e.vehicle.pos.z, isWoman(d));
+      }),
+      on('driverShoved', (e) => {
+        const d = e.vehicle.driver;
+        if (d) this.bark('rammed', d.id, e.vehicle.pos.x, e.vehicle.pos.y + 1, e.vehicle.pos.z, isWoman(d));
       }),
       on('characterKilled', (e) => {
         const v = e.victim;
@@ -560,6 +577,18 @@ export class AudioEngine {
     if (this.ready() && this.barks!.say(kind, who, x, y, z, woman)) this.counters.voices++;
   }
 
+  /** What `c`'s mouth does this moment (lips.ts), into `out`: false when no clip that plays is his. `ridesWith`: the car the player is in. */
+  mouthOf(c: Character, ridesWith: Vehicle | null, out: Mouth): boolean {
+    if (!this.ready()) return false;
+    if (this.barks!.mouth(c.id, out)) return true;
+    // (A line's speaker is one of the story's people by name, or whoever says something to the player's face or rides with him.)
+    const name = speaksAs(c);
+    const met = !!c.talk?.speaks && c.talk.to.isPlayer;
+    if (c.isPlayer || (!name && !met && !(c.vehicle && c.vehicle === ridesWith))) return false;
+    const speaker = this.dialogue!.mouth(out);
+    return speaker !== null && (name ? name === speaker : !CONTACTS.some((k) => k.name === speaker));
+  }
+
   /** `c` shouts from where he or she stands, in a voice of his or her own sex (sim/appearance.ts isWoman). */
   private shout(kind: BarkKind, c: Character): void {
     this.bark(kind, c.id, c.pos.x, c.pos.y + 1.6, c.pos.z, isWoman(c));
@@ -701,6 +730,27 @@ export class AudioEngine {
     }
   }
 
+  /** A firework's whistle on its way up, the thump of its burst when the sound gets here, and the crackle after it. */
+  private firework(e: SimEvents['firework']): void {
+    if (!this.ready()) return;
+    const t = this.ctx!.currentTime + 0.01;
+    const up = this.spatial(e.x, e.y, e.z, 25, 260);
+    if (up) {
+      const out = this.out(up.pan, up.cutoff);
+      this.noiseBurst(out, t, e.flight, 'bandpass', 1500, 1.2, 0.3 * up.gain, 3800);
+      this.tone(out, t, 'sine', 950 + 400 * e.size, 2300 + 500 * Math.random(), e.flight, 0.07 * up.gain, 0.05);
+    }
+    const s = this.spatial(e.tx, e.ty, e.tz, 45, 700);
+    if (!s) return;
+    const out = this.out(s.pan, s.cutoff);
+    const b = t + e.flight + s.dist / 343;
+    const k = s.gain * (0.45 + 0.55 * e.size);
+    this.noiseBurst(out, b, 0.05, 'highpass', 900, 0.6, 0.5 * k);
+    this.noiseBurst(out, b, 0.55, 'lowpass', 1100, 0.6, 0.95 * k, 90);
+    this.tone(out, b, 'sine', 120, 42, 0.5, 0.8 * k, 0.004);
+    for (let i = 0; i < 10; i++) this.noiseBurst(out, b + 0.55 + Math.random() * 0.75, 0.018, 'highpass', 2600 + Math.random() * 2600, 0.8, 0.22 * k);
+  }
+
   /** A collision at (x, y, z); `own` is one of the player's car, which plays on the vehicle bus. */
   impact(x: number, y: number, z: number, strength: number, own = false): void {
     if (!this.ready() || strength < 2.2) return;
@@ -717,6 +767,13 @@ export class AudioEngine {
     const grains = 2 + Math.round(3 * k);
     for (let i = 0; i < grains; i++) {
       this.noiseBurst(out, t + Math.random() * 0.07, 0.03 + Math.random() * 0.06, 'bandpass', 500 + Math.random() * 2200, 1.6, 0.5 * k2);
+    }
+    if (strength > 9) {
+      // A crash at speed: a long low blow under it, and the body going on crumpling for a moment.
+      const big = clamp((strength - 9) / 9, 0.25, 1) * s.gain;
+      this.tone(out, t, 'sine', 62, 27, 0.32 + 0.2 * big, 0.85 * big, 0.004);
+      this.noiseBurst(out, t + 0.02, 0.3 + 0.25 * big, 'lowpass', 900, 0.7, 0.6 * big, 140);
+      for (let i = 0; i < 5; i++) this.noiseBurst(out, t + 0.06 + Math.random() * 0.4, 0.04 + Math.random() * 0.08, 'bandpass', 300 + Math.random() * 1400, 2, 0.4 * big);
     }
     if (strength > 8) {
       // A panel rings at a few inharmonic modes (a struck plate, not a note).
@@ -840,6 +897,39 @@ export class AudioEngine {
       o.stop(t + len + 0.05);
       bell.oscillators.push(o);
     }
+  }
+
+  private alarms: Array<{ x: number; y: number; z: number; next: number; until: number }> = [];
+
+  /** The alarms that ring now, half a second of bell at a time from where each hangs: an electric gong struck 22 times a second. */
+  private ringAlarms(t: number): void {
+    if (!this.alarms.length) return;
+    this.alarms = this.alarms.filter((a) => a.until > t);
+    for (const a of this.alarms) {
+      if (a.next > t + 0.15) continue;
+      const at = Math.max(a.next, t);
+      a.next = at + 0.5;
+      const s = this.spatial(a.x, a.y, a.z, 9, 160);
+      if (!s) continue;
+      const out = this.out(s.pan, s.cutoff);
+      for (let k = 0; k < 11; k++) {
+        for (const [hz, g] of [[1960, 0.11], [2790, 0.07], [4130, 0.035]] as const) this.tone(out, at + k / 22, 'sine', hz, hz * 0.998, 0.09, g * s.gain);
+      }
+    }
+  }
+
+  private shopSound(x: number, y: number, z: number, kind: 'bell' | 'till'): void {
+    if (!this.ready()) return;
+    const s = this.spatial(x, y, z, 4, 30);
+    if (!s) return;
+    const out = this.out(s.pan, s.cutoff);
+    const t = this.ctx!.currentTime + this.sample;
+    if (kind === 'bell') {
+      for (const [at, hz] of [[0, 2350], [0.09, 2790], [0.21, 2350]] as const) for (const [m, g] of [[1, 0.09], [2.7, 0.03]] as const) this.tone(out, t + at, 'sine', hz * m, hz * m, 0.5, g * s.gain);
+      return;
+    }
+    this.tone(out, t, 'sine', 3100, 3100, 0.7, 0.1 * s.gain);
+    this.noiseBurst(out, t + 0.03, 0.16, 'bandpass', 1500, 0.8, 0.22 * s.gain, 500);
   }
 
   /** The bell stops (the phone is answered and the stranger speaks): the shared gain let down in a few milliseconds, so that the cut does not click. */
@@ -1116,6 +1206,7 @@ export class AudioEngine {
     this.inVehicle = !!pv;
     this.engine!.update(live, t, live ? this.softGround(sim.world, live.pos.x, live.pos.z) : false);
     this.updateHorn(live, t);
+    this.ringAlarms(t);
     this.updateSwitch(sim, live);
     this.updateSiren(sim, inGame, t);
     this.hear(sim);

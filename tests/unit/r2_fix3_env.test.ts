@@ -469,10 +469,14 @@ describe('city and prop geometry', () => {
         expect(hit!.point.y - f.y, 'above the water').toBeGreaterThan(0.5);
       }
       // No gap between the water and the wall: the water reaches under the inner face.
-      const water = parts.find((o) => (o as THREE.Mesh).geometry instanceof THREE.CircleGeometry) as THREE.Mesh;
-      const r = (water.geometry as THREE.CircleGeometry).parameters.radius;
-      const wall = g.getObjectByName('fountainBasin') as THREE.Mesh | undefined;
-      const inner = wall ? Math.min(...((wall.geometry as THREE.LatheGeometry).parameters.points.map((v) => v.x))) : 3.3;
+      const rings = (name: string, y0: number, y1: number) => {
+        const p = (g.getObjectByName(name) as THREE.Mesh).geometry.getAttribute('position');
+        return Array.from({ length: p.count }, (_, i) => i).filter((i) => p.getY(i) >= y0 && p.getY(i) <= y1).map((i) => Math.hypot(p.getX(i), p.getZ(i))).filter((q) => q > 2);
+      };
+      // (The basin's wall alone, not what stands in the middle.)
+      const r = Math.max(...rings('fountain-pool', 0.4, 0.6));
+      const inner = Math.min(...rings('fountainBasin', 0.29, 0.75));
+      expect(Number.isFinite(r) && Number.isFinite(inner)).toBe(true);
       expect(r).toBeGreaterThanOrEqual(inner);
     }
   });

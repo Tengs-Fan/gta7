@@ -20,7 +20,9 @@ export type CrimeType =
   | 'explosion'
   | 'destroyVehicle'
   | 'destroyPolice'
-  | 'hitPolice';
+  | 'hitPolice'
+  /** A shop's alarm (shops.ts). */
+  | 'robbery';
 
 interface CrimeDef {
   heat: number;
@@ -43,6 +45,7 @@ export const CRIMES: Readonly<Record<CrimeType, CrimeDef>> = {
   destroyVehicle: { heat: 60, witness: 'cop', minLevel: 1 },
   destroyPolice: { heat: 520, witness: 'none', minLevel: 2 },
   hitPolice: { heat: 40, witness: 'none', minLevel: 1 },
+  robbery: { heat: 200, witness: 'none', minLevel: 2 },
 };
 
 /** Crimes against the police themselves: officers shoot back at any level for a while (see PoliceSystem). */
@@ -57,10 +60,19 @@ export const RISE_GAP = 8;
 /** After every rise the units called in know where the player is for RESPONSE_BASE + RESPONSE_PER_STAR * stars seconds. */
 export const RESPONSE_BASE = 4;
 export const RESPONSE_PER_STAR = 3;
+/**
+ * At one and two stars the police are this much as hard on the player as they would be: what their bullets and rams do to
+ * him and his car, how soon the next car joins the chase, how long they know where he is and look for him, and how soon
+ * an officer at his side has him arrested.
+ */
+export const LOW_STARS_FORCE = 0.85;
+export const policeForce = (level: number): number => (level === 1 || level === 2 ? LOW_STARS_FORCE : 1);
 /** Hiding inside the search area clears the stars too, after this many times the evade time. */
 const HIDE_FACTOR = 2.6;
 /** How far (m) officers see the player, in a car or on foot, given a clear line of sight. */
 export const COP_SIGHT = 80;
+/** ...and once they have lost him and look for him, among everybody else about, no further than this (m). */
+export const SEARCH_SIGHT = 55;
 /**
  * How far (m, along the ground) the helicopter crew sees (see heliSees): a car that outruns the helicopter
  * gets away from it. At night they make out only what is close below (HELI_NIGHT_SIGHT, straight-line) or in
@@ -90,7 +102,13 @@ export const SPOT_SEE = 2 * SPOT_RADIUS;
  * Seconds unseen outside the search area that lose the stars, per level (index = stars). The P10 fallback table:
  * 9 + 5 per star left 1-star escapes sticky (a flee-bot median of 29-30 s over 21 seeds, at the 30 s bound).
  */
-const EVADE_TIME = [0, 10, 18, 28, 40, 55] as const;
+const EVADE_TIME = [0, 10, 16, 20, 32, 46] as const;
+/**
+ * ...times this, for chases to last LOW_STARS_FORCE of what they did at one and two stars. A chase at two stars is mostly the
+ * next car finding him again, so it takes a shorter search to get there: over 200 flee-bot runs a median of 58 s, not 69 (at
+ * 0.85 it stayed at 67).
+ */
+const EVADE_EASE = [1, LOW_STARS_FORCE, 0.65, 1, 1, 1] as const;
 /**
  * A getaway from GETAWAY_MIN_STARS or more pays GETAWAY_PER_STAR a star when the stars clear (see WantedSystem.update).
  * The flee bot, earning three stars by murders and running in a sports car with arrests on, loses them in 23 of 42 runs
@@ -140,7 +158,8 @@ export class WantedSystem {
   constructor(private readonly sim: Sim, readonly slot: PlayerSlot) {}
 
   evadeTime(level = this.level): number {
-    return EVADE_TIME[Math.max(0, Math.min(MAX_STARS, Math.round(level)))]!;
+    const l = Math.max(0, Math.min(MAX_STARS, Math.round(level)));
+    return EVADE_TIME[l]! * EVADE_EASE[l]!;
   }
 
   /**
@@ -194,6 +213,14 @@ export class WantedSystem {
     if (lvl > 0) this.unearned = true;
   }
 
+  /** What the player has begun goes on (the bank's vault, bank.ts): his heat is worth `level` stars from now, which rise one at a time as any crime's do. */
+  atLeast(level: number): void {
+    if (!this.sim.policeEnabled || this.slot.cheats.neverWanted || this.slot.down) return;
+    this.heat = Math.max(this.heat, STAR_HEAT[level]!);
+    this.told();
+    this.rise(level);
+  }
+
   /** Drops the wanted level, but never below a mission's floor (missions reset the floor themselves). */
   clear(): void {
     this.heat = STAR_HEAT[this.floor];
@@ -228,7 +255,7 @@ export class WantedSystem {
     if (prev === 0) this.unearned = false;
     if (level > prev) {
       this.lastRiseAt = sim.time;
-      this.responseUntil = sim.time + RESPONSE_BASE + RESPONSE_PER_STAR * level;
+      this.responseUntil = sim.time + (RESPONSE_BASE + RESPONSE_PER_STAR * level) * policeForce(level);
     } else if (level === 0) {
       this.responseUntil = -Infinity;
       this.lastCrime = null;
@@ -236,6 +263,12 @@ export class WantedSystem {
     }
     if (level > this.slot.progress.stats.maxWanted) this.slot.progress.stats.maxWanted = level;
     sim.events.emit('wanted', { level, previous: prev, ...this.slot.tag });
+  }
+
+  /** The police know where he is without seeing him: the robber still in the shop whose alarm rings (shops.ts). */
+  told(): void {
+    const p = this.slot.pos();
+    if (this.level > 0) this.see(p.x, p.z);
   }
 
   private see(x: number, z: number): void {
@@ -344,7 +377,7 @@ export class WantedSystem {
         this.sightTimer = 0.3;
         // Only in sight: an officer on the far side of a wall, however near, does not see where the player hides (one
         // holding off from an armed player there kept the stars up for ever, never flashing, see PoliceSystem STANDOFF).
-        if (this.copWitness(pp.x, pp.z, COP_SIGHT, 0)) this.see(pp.x, pp.z);
+        if (this.copWitness(pp.x, pp.z, this.searching ? SEARCH_SIGHT : COP_SIGHT, 0)) this.see(pp.x, pp.z);
       }
     }
     this.searching = sim.time - this.lastSeen > 2.5;

@@ -43,7 +43,7 @@ function civ(sim: Sim, x: number, z: number): Character {
   return c;
 }
 
-/** The player punches a man 1.2 m ahead with a witness 8 m off to the side and no police about: the witness calls. */
+/** The player punches a man 1.2 m ahead with a witness 8 m off to the side and no police about: the witness gets away and calls. */
 function called() {
   const sim = makeSim({ ambient: false, police: true, streetCrime: true });
   const f = openRoad(sim);
@@ -51,7 +51,7 @@ function called() {
   victim.heading = f.h + Math.PI;
   const w = civ(sim, f.x + f.rx * 8 + f.fx * 2, f.z + f.rz * 8 + f.fz * 2);
   sim.combat.melee(sim.player);
-  step(sim, 0.3);
+  for (let t = 0; t < 8 && w.phoneTimer <= 0; t += 1 / 60) step(sim, 1 / 60);
   expect(w.phoneTimer).toBeGreaterThan(0);
   return { sim, f, w };
 }
@@ -117,7 +117,8 @@ describe('a witness on the phone', () => {
 
   it('driving away does not stop the call: the star comes all the same', () => {
     const { sim, f, w } = called();
-    const car = sim.spawnVehicle('sedan', sim.player.pos.x - f.fx * 4, sim.player.pos.z - f.fz * 4, f.h);
+    const car = sim.spawnVehicle('sedan', sim.player.pos.x - f.fx * 4, sim.player.pos.z - f.fz * 4, f.h + Math.PI);
+    // (Away from the man he hit, who is still reeling in the road ahead: running him over is a crime of its own.)
     placeInCar(sim, car);
     step(sim, 8, input({ throttle: 1 }));
     console.log(`[rules] drove ${Math.hypot(car.pos.x - w.pos.x, car.pos.z - w.pos.z).toFixed(0)} m off; stars ${sim.wanted.level}`);
@@ -197,6 +198,24 @@ describe("each rule's line", () => {
     h.update();
     expect(h.shown).toContain('wanted');
     expect(h.shown).not.toContain('stars2');
+  });
+
+  it('nor in a job that brings its own stars: The Big Score, whose vault he empties at three', () => {
+    const sim = makeSim({ ambient: false, police: true });
+    step(sim, 0.1);
+    for (const id of CHAPTER1) if (id !== 'big_score') sim.progress.markDone(id);
+    expect(sim.missions.start('big_score')).toBeTruthy();
+    sim.missions.active!.clearTimer();
+    sim.wanted.setLevel(3);
+    const h = hintRig(sim);
+    h.update();
+    expect(h.shown).not.toContain('stars2');
+    sim.missions.abandon();
+    step(sim, 1);
+    expect(sim.missions.active).toBeNull();
+    sim.wanted.setLevel(3);
+    h.update();
+    expect(h.shown).toContain('stars2');
   });
 
   it("the job vehicle's line says pay stops growing where it does", () => {

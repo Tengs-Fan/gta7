@@ -15,6 +15,7 @@ import { vehicleObb } from '../../src/sim/vehiclePhysics';
 import { ARRIVE_RADIUS } from '../../src/sim/driver';
 import { SIGNAL_CYCLE, SIGNAL_GREEN } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
+import { handsUp, keyTurned, OUT, robTheBank } from './bank_bot';
 import { input, makeSim, placeInCar, step, teleport, world } from './helpers';
 
 // --- helpers ------------------------------------------------------------------
@@ -550,15 +551,13 @@ describe('retrying a failed mission', () => {
     });
   });
 
-  it('resumes The Big Score at the getaway car after dying past the vault', () => {
+  it('resumes The Big Score at the back door after dying past the vault', () => {
     const sim = setup(before('big_score'));
     const spots = missionSpots(sim.world);
     sim.missions.noBust = true;
     const messages = record(sim, 'message');
     const m = startMission(sim, 'big_score');
-    stepUntil(sim, () => objective(sim) === 'Go to the First Azura Bank', 20);
-    teleport(sim, spots.bank.x, spots.bank.z);
-    stepUntil(sim, () => objective(sim) === 'Get in the getaway car', 40, 1 / 30);
+    robTheBank(sim);
     expect(m.checkpointReached).toBe(1);
     expect(messages.some((e) => e.text === 'Checkpoint reached')).toBe(true);
     sim.cheats.godMode = false;
@@ -570,9 +569,9 @@ describe('retrying a failed mission', () => {
     expect(sim.player.alive).toBe(true);
     expect(sim.missions.retryOffer()?.id).toBe('big_score');
     press(sim);
-    stepUntil(sim, () => objective(sim) === 'Get in the getaway car', 2);
-    expect(sim.wanted.level).toBeGreaterThanOrEqual(4);
-    expect(dist(sim.player.pos, spots.bank)).toBeLessThan(15);
+    stepUntil(sim, () => objective(sim) === OUT, 2);
+    expect(sim.wanted.level).toBeGreaterThanOrEqual(3);
+    expect(dist(sim.player.pos, spots.bank)).toBeLessThan(32);
     expect(sim.player.inventory.has('rifle')).toBe(true);
     expect(sim.missions.active!.vehicles[0]!.kind).toBe('sports');
   });
@@ -693,8 +692,12 @@ describe('retrying a failed mission', () => {
     step(sim, 0.1);
     press(sim);
     expect(lines().length).toBe(2);
-    // Skipping the last line clears it at once and goes on with the mission.
+    // Skipping the last line clears it at once; the same key puts the note he is shown away, and the mission goes on.
     expect(subs.at(-1)).toEqual({ speaker: '', text: '', duration: 0 });
+    step(sim, 0.5);
+    expect(objective(sim)).toBe('');
+    press(sim);
+    step(sim, 0.05);
     expect(objective(sim)).toBe('Collect the package');
   });
 
@@ -1076,49 +1079,30 @@ describe('staged missions', () => {
     expect(c!.passengers.filter(Boolean).length).toBe(0);
   });
 
-  it('The Big Score: guards at the door, police answering the alarm and SWAT halfway', () => {
+  it('The Big Score: a few officers answer the alarm, and they come to the front door', () => {
     const sim = setup(before('big_score'));
     const spots = missionSpots(sim.world);
     sim.missions.noBust = true;
-    const m = startMission(sim, 'big_score');
-    const guards = m.characters.filter((c) => c.missionTag === 'enemy');
-    expect(guards.length).toBe(2);
-    for (const g of guards) {
-      expect(g.role).toBe('mission');
-      expect(g.brain?.hostile).toBe(true);
-      expect(g.inventory.current).toBe('pistol');
-      expect(dist(g.pos, spots.bank)).toBeLessThan(8);
+    startMission(sim, 'big_score');
+    const come = () => sim.characters.filter((c) => c.isLaw && c.owner === 'police' && !c.brain?.car && !c.removed && c.alive);
+    handsUp(sim);
+    keyTurned(sim);
+    expect(come()).toEqual([]);
+    stepUntil(sim, () => sim.wanted.floor === 3, 25);
+    let most = 0;
+    for (let i = 0; i < 24; i++) {
+      step(sim, 0.5);
+      const now = come();
+      most = Math.max(most, now.length);
+      for (const c of now) {
+        expect(c.inventory.infinite).toBe(true);
+        expect(c.brain!.brave).toBe(true);
+        // Nobody waits in the alley behind the bank (x 34.8 to 37.5).
+        expect(c.pos.x > 32 && dist(c.pos, spots.bank) < 45 && Math.abs(c.pos.z + 139) < 12).toBe(false);
+      }
     }
-    stepUntil(sim, () => objective(sim) === 'Go to the First Azura Bank', 20);
-    teleport(sim, spots.bank.x, spots.bank.z);
-    stepUntil(sim, () => objective(sim).startsWith('Hold'), 2);
-    let shots = 0;
-    sim.events.on('shot', (e) => {
-      const s = e.shooter;
-      if (!s || s.isPlayer || !(s.isLaw || s.brain?.hostile)) return;
-      const pp = sim.player.pos;
-      const tx = e.tx - e.fx;
-      const tz = e.tz - e.fz;
-      const px = pp.x - e.fx;
-      const pz = pp.z - e.fz;
-      if ((tx * px + tz * pz) / ((Math.hypot(tx, tz) || 1) * (Math.hypot(px, pz) || 1)) > 0.9) shots++;
-    });
-    step(sim, 15, input(), 1 / 30);
-    const armed = sim.characters.filter((c) => !c.removed && c.alive && (c.isLaw || c.brain?.hostile) && c.inventory.current !== 'fists' && dist(c.pos, sim.player.pos) <= 45);
-    expect(armed.length).toBeGreaterThanOrEqual(3);
-    const responders = sim.characters.filter((c) => c.isLaw && c.owner === 'police' && !c.brain?.car);
-    expect(responders.length).toBeGreaterThanOrEqual(2);
-    for (const c of responders) {
-      expect(c.inventory.infinite).toBe(true);
-      expect(c.inventory.current).toBe('pistol');
-      expect(c.brain!.brave).toBe(true);
-      expect(c.brain!.accuracy).toBe(0.45);
-    }
-    expect(sim.vehicles.some((v) => v.kind === 'swat' && v.owner === 'police')).toBe(true);
-    stepUntil(sim, () => objective(sim) === 'Get in the getaway car', 30, 1 / 30);
-    expect(shots).toBeGreaterThanOrEqual(5);
-    // At most a handful of officers answer the alarm at once.
-    expect(sim.characters.filter((c) => c.isLaw && !c.removed && c.alive && !c.brain?.car).length).toBeLessThanOrEqual(6 + 4);
+    expect(most).toBeGreaterThanOrEqual(2);
+    expect(most).toBeLessThanOrEqual(4 + 4);
   });
 
   it('explains the bank entrance is on foot when arriving by car, and retires that guidance after entry', () => {
@@ -1131,24 +1115,21 @@ describe('staged missions', () => {
     placeInCar(sim, car);
     teleport(sim, bank.x, bank.z);
     step(sim, 0.1);
-    expect(objective(sim)).toBe('Get out of the car and reach the bank entrance');
+    expect(objective(sim)).toBe('Get out of the car and walk into the bank');
     expect(m.counter).toBeNull();
     sim.playerCtl.ejectPlayer(true);
     sim.removeVehicle(car);
+    // In by the door on his own feet, which stands open whatever the hour.
+    sim.clock.hours = 23;
     teleport(sim, bank.x, bank.z);
-    stepUntil(sim, () => objective(sim).startsWith('Hold'), 2);
-    step(sim, 0.2);
-    expect(objective(sim)).toBe('Hold the bank entrance while the vault opens');
-    expect(m.counter).toMatch(/^VAULT/);
+    for (let t = 0; t < 4 && objective(sim) !== 'Draw a gun and point it at somebody'; t += 1 / 60) sim.update(1 / 60, input({ moveZ: 1, cameraYaw: Math.PI / 2 }));
+    expect(objective(sim)).toBe('Draw a gun and point it at somebody');
   });
 
   it('spawns no responders while the police are off', () => {
     const sim = setup(before('big_score'), { police: false });
-    const spots = missionSpots(sim.world);
     startMission(sim, 'big_score');
-    stepUntil(sim, () => objective(sim) === 'Go to the First Azura Bank', 20);
-    teleport(sim, spots.bank.x, spots.bank.z);
-    stepUntil(sim, () => objective(sim) === 'Get in the getaway car', 40, 1 / 30);
+    robTheBank(sim);
     expect(sim.characters.some((c) => c.isLaw)).toBe(false);
   });
 });

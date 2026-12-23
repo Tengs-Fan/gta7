@@ -10,6 +10,7 @@ import { pickupIconColor } from '../sim/pickups';
 import { SPOT_RADIUS, SPOTLIGHT_DARK } from '../sim/wanted';
 import { beamTexture } from './textures';
 import { helicopterModel, poseHelicopter } from './helicopter';
+import { pickupRingMaterial } from './pickupRing';
 import { pickupModel } from './weaponModels';
 
 const beamTex = beamTexture();
@@ -390,7 +391,6 @@ export const PICKUP_SETTLE_FAR = 1.7;
  * gun's far half look translucent.
  */
 const PICKUP_RING_MARGIN = 0.45;
-const PICKUP_RING_ALPHA = 0.85;
 /** A pickup's model and how it is laid out: its scale, its size (longest side, m, at that scale) and half its height. */
 interface PickupShape {
   geo: THREE.BufferGeometry;
@@ -398,29 +398,6 @@ interface PickupShape {
   size: number;
   half: number;
 }
-
-/** The ring texture: a soft band at the edge over a faint glow inside it. */
-function pickupRingTexture(): THREE.DataTexture {
-  const S = 64;
-  const data = new Uint8Array(S * S * 4);
-  for (let j = 0; j < S; j++) {
-    for (let i = 0; i < S; i++) {
-      const r = Math.hypot(((i + 0.5) / S) * 2 - 1, ((j + 0.5) / S) * 2 - 1);
-      const band = 1 - smooth(0, 0.12, Math.abs(r - 0.84));
-      const inner = 0.18 * (1 - smooth(0.3, 0.84, r));
-      const k = (j * S + i) * 4;
-      data[k] = data[k + 1] = data[k + 2] = 255;
-      data[k + 3] = Math.round(255 * Math.max(band, inner) * (r < 1 ? 1 : 0));
-    }
-  }
-  const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearFilter;
-  t.generateMipmaps = false;
-  t.needsUpdate = true;
-  return t;
-}
-const pickupRingTex = pickupRingTexture();
 
 export class MarkerView {
   readonly group = new THREE.Group();
@@ -704,7 +681,7 @@ export class MarkerView {
   private pickupRingMaterial(color: number): THREE.MeshBasicMaterial {
     let mat = this.ringMats.get(color);
     if (!mat) {
-      mat = new THREE.MeshBasicMaterial({ map: pickupRingTex, color, transparent: true, opacity: PICKUP_RING_ALPHA, blending: THREE.AdditiveBlending, depthWrite: false });
+      mat = pickupRingMaterial(color);
       this.ringMats.set(color, mat);
     }
     return mat;

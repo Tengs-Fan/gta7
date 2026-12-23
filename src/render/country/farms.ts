@@ -13,7 +13,7 @@ import type { V3 } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { HEDGE_H, STOCK_TANK, type FarmId, type Farmstead } from '../../world/country/farms';
 import { makeRayHit, type StaticCollider } from '../../world/colliders';
-import { rectCX, rectCZ, type Rect } from '../../world/layout';
+import { hashInts, rectCX, rectCZ, type Rect } from '../../world/layout';
 import { GARAGE_EAVE, GARAGE_ROOF } from '../../world/staticWorld';
 import { Atlas, boxC, face, tri, type V } from './parts';
 import { assets } from '../assets';
@@ -525,33 +525,119 @@ function silo(g: GeoBuilder, painted: GeoBuilder, v: readonly [number, number], 
   boxC(g, x + r - 0.1, 0, z - 0.4, x + r + 0.7, h + 0.6, z + 0.4, [0.62, 0.6, 0.56]);
 }
 
+/** A bin's ring of sheets (m), the corrugations across it, and how far they stand in and out. */
+const RING = 0.84;
+const WAVES = 5;
+const WAVE = 0.018;
+
 /**
- * A grain bin: corrugated steel (the tin band turned on its side, so its ribs run round the bin a tenth of a metre apart),
- * on a concrete ring, under a cone roof whose ribs run down from the vent, a ring at the eaves and a ladder up it.
+ * A grain bin: rings of corrugated sheet, real waves in the wall that the sun picks out, each ring lapped over the one
+ * below and its sheets' seams staggered; upright stiffeners bolted outside, a concrete pad, a cone roof of ribbed sheets
+ * with its vents, its hatch and the lid at the peak; a caged ladder up to a landing at the eaves, a door at the foot, an
+ * unloading auger and the drying fan beside it. No two rings, and no two bins, have weathered alike.
  */
 function grainBin(g: GeoBuilder, painted: GeoBuilder, bands: FarmBands, x: number, z: number, r: number, h: number): void {
-  const n = 24;
+  const n = 28;
   const t = bands.tin;
-  // A quarter of the band's height round each side, from its top, where the streaks are faint and no stain runs.
-  const va = t[1] - (t[1] - t[0]) * 0.25;
-  drum(painted, x, z, r, 0, h, n, STEEL, (_k, y0, y1) => [y0 / 3, va, y0 / 3, t[1], y1 / 3, t[1], y1 / 3, va]);
-  prism(g, x, z, r + 0.12, r + 0.12, -0.1, 0.25, n, [0.66, 0.64, 0.6], true);
-  prism(g, x, z, r + 0.05, r + 0.05, h - 0.12, h + 0.04, n, scaleRgb(STEEL, 0.75), false);
-  // The roof: a cone of tin, its seams running down it.
-  const top = h + r * 0.75;
-  const run = Math.max(1, Math.round((2 * Math.PI * (r + 0.15)) / TIN_TILE));
-  for (let k = 0; k < n; k++) {
-    const a = (k / n) * Math.PI * 2;
-    const b = ((k + 1) / n) * Math.PI * 2;
-    const ro = r + 0.15;
-    const ri = 0.45;
-    painted.quad(x + Math.cos(b) * ro, h, z + Math.sin(b) * ro, x + Math.cos(a) * ro, h, z + Math.sin(a) * ro, x + Math.cos(a) * ri, top, z + Math.sin(a) * ri, x + Math.cos(b) * ri, top, z + Math.sin(b) * ri, [((k + 1) / n) * run, t[0], (k / n) * run, t[0], (k / n) * run * 0.2, t[1], ((k + 1) / n) * run * 0.2, t[1]], scaleRgb(STEEL, 1.06));
+  const id = hashInts(Math.round(x * 10), Math.round(z * 10), 0xb14);
+  const rnd = (k: number) => hashInts(id, k) / 4294967296;
+  const dir = (a: number): [number, number] => [Math.cos(a), Math.sin(a)];
+  /** A sheet between two heights and radii, a step of the drum wide. */
+  const strip = (b: GeoBuilder, y0: number, r0: number, y1: number, r1: number, c: (k: number) => RGB) => {
+    for (let k = 0; k < n; k++) {
+      const [ax, az] = dir((k / n) * Math.PI * 2);
+      const [bx, bz] = dir(((k + 1) / n) * Math.PI * 2);
+      b.quad(x + bx * r0, y0, z + bz * r0, x + ax * r0, y0, z + az * r0, x + ax * r1, y1, z + az * r1, x + bx * r1, y1, z + bz * r1, [0, 0, 1, 0, 1, 1, 0, 1], c(k));
+    }
+  };
+  const rings = Math.max(3, Math.round(h / RING));
+  const lift = h / rings;
+  for (let i = 0; i < rings; i++) {
+    const y = i * lift;
+    const shade = 0.6 + 0.14 * rnd(i) - (i === 0 ? 0.1 : 0);
+    // A sheet is a few steps wide, and the odd one is newer or duller than its neighbours.
+    const tone = (up: number) => (k: number): RGB => {
+      const sheet = Math.floor((k + (i % 2) * 2) / 4);
+      const q = shade * (0.86 + 0.24 * rnd(100 + i * 11 + sheet)) * up;
+      const rust = i === 0 ? 0.12 : 0;
+      return [STEEL[0] * q, STEEL[1] * q * (1 - rust * 0.6), STEEL[2] * q * (1 - rust)];
+    };
+    const step = lift / WAVES;
+    for (let w = 0; w < WAVES; w++) {
+      const y0 = y + w * step;
+      strip(g, y0, r - WAVE, y0 + step * 0.5, r + WAVE, tone(0.9));
+      strip(g, y0 + step * 0.5, r + WAVE, y0 + step, r - WAVE, tone(1.02));
+    }
+    // The lap, with its line of shadow.
+    if (i > 0) prism(g, x, z, r + WAVE + 0.012, r + WAVE + 0.012, y - 0.03, y + 0.03, n, scaleRgb(STEEL, 0.62), false);
   }
-  prism(g, x, z, 0.45, 0.3, top, top + 0.5, 10, scaleRgb(STEEL, 0.9));
-  for (const dx of [-0.22, 0.22]) boxC(g, x + dx - 0.03, 0, z + r + 0.08, x + dx + 0.03, h, z + r + 0.14, [0.3, 0.3, 0.32]);
-  for (let y = 0.4; y < h; y += 0.4) boxC(g, x - 0.22, y, z + r + 0.09, x + 0.22, y + 0.035, z + r + 0.13, [0.3, 0.3, 0.32]);
-  // The hatch at its foot, to the ladder's side.
-  boxC(g, x - 0.45, 0.35, z + r - 0.02, x + 0.45, 1.25, z + r + 0.05, scaleRgb(STEEL, 0.8));
+  /** A box standing against the wall at angle `a`: `half` wide to each side, from o0 to o1 out. */
+  const post = (a: number, half: number, o0: number, o1: number, y0: number, y1: number, c: RGB, shift = 0) => {
+    const [cx, cz] = dir(a);
+    const P = (s: number, o: number, y: number): V => [x + cx * (r + o) - cz * s, y, z + cz * (r + o) + cx * s];
+    const [s0, s1] = [shift - half, shift + half];
+    face(g, P(s0, o1, y0), P(s1, o1, y0), P(s1, o1, y1), P(s0, o1, y1), [cx, 0, cz], c);
+    for (const [s, k] of [[s0, -1], [s1, 1]] as const) face(g, P(s, o0, y0), P(s, o1, y0), P(s, o1, y1), P(s, o0, y1), [-cz * k, 0, cx * k], scaleRgb(c, 0.85));
+    face(g, P(s0, o0, y1), P(s1, o0, y1), P(s1, o1, y1), P(s0, o1, y1), [0, 1, 0], c);
+    if (y0 > 0.3) face(g, P(s0, o0, y0), P(s1, o0, y0), P(s1, o1, y0), P(s0, o1, y0), [0, -1, 0], scaleRgb(c, 0.6));
+  };
+  const ladderAt = Math.PI / 2;
+  const posts = 14;
+  for (let k = 0; k < posts; k++) post(ladderAt + ((k + 0.5) / posts) * Math.PI * 2, 0.055, 0, 0.1, 0.12, h - 0.05, scaleRgb(STEEL, 0.62));
+  prism(g, x, z, r + 0.45, r + 0.4, -0.1, 0.16, n, [0.6, 0.58, 0.54], true);
+  // The roof: a cone of sheets, a rib standing up at every other seam, over a drip edge.
+  const top = h + r * 0.62;
+  const [ro, ri] = [r + 0.2, 0.5];
+  const run = Math.max(1, Math.round((2 * Math.PI * ro) / TIN_TILE));
+  for (let k = 0; k < n; k++) {
+    const [ax, az] = dir((k / n) * Math.PI * 2);
+    const [bx, bz] = dir(((k + 1) / n) * Math.PI * 2);
+    painted.quad(x + bx * ro, h - 0.02, z + bz * ro, x + ax * ro, h - 0.02, z + az * ro, x + ax * ri, top, z + az * ri, x + bx * ri, top, z + bz * ri, [((k + 1) / n) * run, t[0], (k / n) * run, t[0], (k / n) * run * 0.2, t[1], ((k + 1) / n) * run * 0.2, t[1]], scaleRgb(STEEL, 0.74 + 0.16 * rnd(200 + (k >> 1))));
+    if (k % 2 === 0) beam(g, [x + ax * ro, h + 0.02, z + az * ro], [x + ax * ri, top + 0.02, z + az * ri], 0.07, scaleRgb(STEEL, 1.05));
+  }
+  prism(g, x, z, ro + 0.01, ro + 0.01, h - 0.14, h, n, scaleRgb(STEEL, 0.7), false);
+  // The peak: a collar, the lid and its handle.
+  prism(g, x, z, 0.52, 0.5, top - 0.05, top + 0.34, 12, scaleRgb(STEEL, 0.85));
+  prism(g, x, z, 0.62, 0.12, top + 0.34, top + 0.6, 12, scaleRgb(STEEL, 1.02));
+  // Vents round the slope, and the hatch by the ladder.
+  const slope = (top - h) / (ro - ri);
+  const onRoof = (a: number, k: number): V => {
+    const [cx, cz] = dir(a);
+    const q = ro + (ri - ro) * k;
+    return [x + cx * q, h + (ro - q) * slope, z + cz * q];
+  };
+  for (let k = 0; k < 5; k++) {
+    const [vx, vy, vz] = onRoof(ladderAt + ((k + 1) / 6) * Math.PI * 2, 0.5);
+    prism(g, vx, vz, 0.2, 0.2, vy - 0.15, vy + 0.28, 8, scaleRgb(STEEL, 0.8), false);
+    prism(g, vx, vz, 0.32, 0.1, vy + 0.28, vy + 0.42, 8, scaleRgb(STEEL, 0.95));
+  }
+  const [hx, hy, hz] = onRoof(ladderAt + 0.22, 0.24);
+  boxC(g, hx - 0.38, hy - 0.2, hz - 0.38, hx + 0.38, hy + 0.3, hz + 0.38, scaleRgb(STEEL, 0.72));
+  // The ladder in its cage, and the landing at the eaves with its rail.
+  const iron: RGB = [0.34, 0.35, 0.36];
+  for (const s of [-0.23, 0.23]) post(ladderAt, 0.028, 0.2, 0.26, 0.4, h + 0.9, iron, s);
+  for (let y = 0.6; y < h + 0.3; y += 0.32) post(ladderAt, 0.22, 0.21, 0.245, y, y + 0.03, iron);
+  for (let y = 2.4; y < h + 0.8; y += 0.9) {
+    post(ladderAt, 0.4, 0.92, 0.96, y, y + 0.06, iron);
+    for (const s of [-0.38, 0.38]) post(ladderAt, 0.025, 0.2, 0.96, y, y + 0.06, iron, s);
+  }
+  for (const s of [-0.38, 0, 0.38]) post(ladderAt, 0.02, 0.92, 0.95, 2.4, h + 0.8, iron, s);
+  post(ladderAt, 0.95, 0.05, 0.75, h - 0.28, h - 0.22, scaleRgb(iron, 0.9), 1.2);
+  for (const s of [0.4, 1.2, 2.1]) post(ladderAt, 0.025, 0.7, 0.75, h - 0.22, h + 0.75, iron, s);
+  for (const y of [h + 0.25, h + 0.7]) post(ladderAt, 0.87, 0.7, 0.75, y, y + 0.05, iron, 1.25);
+  // The walk-in door: a framed steel door with its bars, and the maker's plate over it.
+  const doorAt = ladderAt - 0.75;
+  post(doorAt, 0.62, 0, 0.13, 0.5, 2.3, scaleRgb(STEEL, 0.6));
+  post(doorAt, 0.52, 0.1, 0.17, 0.6, 2.2, scaleRgb(STEEL, 0.98));
+  for (const y of [0.85, 1.35, 1.85]) post(doorAt, 0.56, 0.17, 0.21, y, y + 0.07, iron);
+  post(doorAt, 0.42, 0.05, 0.14, h * 0.72, h * 0.72 + 0.3, id % 2 ? [0.3, 0.07, 0.05] : [0.07, 0.15, 0.09]);
+  // The fan that dries the grain, on the pad: its duct into the wall, the drum and its dark mouth.
+  const fanAt = ladderAt + 0.8;
+  const paintC: RGB = id % 2 ? [0.6, 0.12, 0.09] : [0.62, 0.6, 0.52];
+  post(fanAt, 0.34, 0, 0.42, 0.2, 0.95, scaleRgb(STEEL, 0.6));
+  post(fanAt, 0.46, 0.42, 0.95, 0.12, 1.1, paintC);
+  post(fanAt, 0.36, 0.95, 0.96, 0.24, 0.98, [0.05, 0.05, 0.055]);
+  for (const y of [0.4, 0.6, 0.8]) post(fanAt, 0.4, 0.96, 0.99, y, y + 0.03, STEEL);
 }
 
 /** The windpump's tower of four splayed legs and its braces, the platform, the tail vane, the stock tank beside it. */
@@ -853,7 +939,7 @@ export class FarmsView {
       }
       driveStrip(drive, 2);
     }
-    view.add(dirt.build(), withDirtScan(view.city.wet.patch(new THREE.MeshStandardMaterial({ map: groundTexture('dirt'), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }))), { name: 'farm-dirt', split: false });
+    view.add(dirt.build(), withDirtScan(view.city.wet.patch(new THREE.MeshStandardMaterial({ map: groundTexture('dirt'), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), true)), { name: 'farm-dirt', split: false });
 
     // The windpumps' wheels (the county's and the ranch's): eighteen sails round a rim, facing +z on its hub over the tower.
     const wg = new GeoBuilder(true);

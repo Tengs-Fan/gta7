@@ -11,7 +11,8 @@ export const CHAPTER2 = ['shadow_play', 'room_service', 'showroom', 'off_the_roa
 
 /** A sim with every mission before `id` done (story order), god mode on. */
 export function storySim(id: string, opts: { god?: boolean } = {}): Sim {
-  const sim = makeSim({ ambient: false });
+  // (Rush Hour has a till to pay at: somebody is to stand behind it.)
+  const sim = makeSim({ ambient: false, shopPeople: id === 'rush_hour' });
   const all = [...CHAPTER1, ...CHAPTER2];
   for (const m of all.slice(0, all.indexOf(id))) sim.progress.markDone(m);
   sim.cheats.godMode = opts.god ?? true;

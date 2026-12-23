@@ -15,6 +15,7 @@ import { GeoBuilder } from '../geo';
 import { COUNTRY_CELL } from '../quality';
 import type { CountryView } from './index';
 import { withDirtScan } from './dirt';
+import { withHighway, withWornPaint } from './highway';
 
 /** Heights (m) of the asphalt and the paint over the flush ground. */
 const ASPHALT_Y = 0.012;
@@ -99,17 +100,17 @@ export function buildCountryRoads(view: CountryView): void {
     asphalt.flat(n.x - n.halfX, n.z - n.halfZ, n.x + n.halfX, n.z + n.halfZ, ASPHALT_Y, uv);
     padShoulders(gravel, land, n, dirtUv.scale);
   }
-  const roadMat = surfaces.patch(view.city.wet.patch(surfaces.material('road')), 'road');
+  const roadMat = withHighway(surfaces.patch(view.city.wet.patch(surfaces.material('road')), 'road'));
   roadMat.polygonOffset = true;
   roadMat.polygonOffsetFactor = -1;
   roadMat.polygonOffsetUnits = -1;
   view.add(setGroundAttribute(asphalt.build(), ranges), roadMat, { name: 'country-roads', split: false });
-  const gravelMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt')), 'plain'));
+  const gravelMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt'), true), 'plain'));
   gravelMat.polygonOffset = true;
   gravelMat.polygonOffsetFactor = -1;
   gravelMat.polygonOffsetUnits = -1;
   view.add(setGroundAttribute(gravel.build(), [], NO_RECT), gravelMat, { name: 'country-shoulders', split: false });
-  const paint = (color: number) => view.city.wet.patch(new THREE.MeshStandardMaterial({ color, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  const paint = (color: number) => withWornPaint(view.city.wet.patch(new THREE.MeshStandardMaterial({ color, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
   view.add(white.build(), paint(0xe6e6e0), { name: 'country-markings-white', split: false });
   view.add(yellow.build(), paint(0xe8b923), { name: 'country-markings-yellow', split: false });
 }

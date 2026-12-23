@@ -9,6 +9,10 @@ import { GeoBuilder, type UvMode } from '../geo';
 import type { CityView } from './index';
 import { PAINT_BAY } from './groundDetail';
 import { paintLine } from './roads';
+import { addParkGround, parkOf } from './parkGround';
+import { parkPlan } from './parkMap';
+import { louYardRect } from './louYard';
+import { promenadeMaterial, promenadePlan, strips } from './promenade';
 import { LAWN_OVERHANG, NO_RECT, padKerb, rectRange, setGroundAttribute, type GroundDetail, type GroundRange } from './surfaces';
 import { KERBSTONE_W, vergesOf, type Rect4 } from './verges';
 
@@ -154,11 +158,20 @@ export function buildGround(view: CityView): void {
     if (!waterAt(layout, cx, r.minZ - 0.5)) curbs.wall(r.maxX, r.minZ, r.minX, r.minZ, 0, y, curbUv);
     if (!waterAt(layout, r.minX - 0.5, cz)) curbs.wall(r.minX, r.minZ, r.minX, r.maxZ, 0, y, curbUv);
   }
+  // The parks' own ground, lawns and paving in one (parkGround.ts); the software tier keeps the plain patches.
+  const plan = view.software ? [] : parkPlan(layout);
+  const park = new GeoBuilder(false);
+  const parkSpans: Parameters<typeof addParkGround>[2][number][] = [];
+  const louGarage = layout.garages.find((g) => g.poi === 'lou')!.rect;
+  const louYard = louYardRect(view.world);
   for (const gp of layout.ground) {
+    // Lou's yard and garage floor are laid with the promenade.
+    if (!view.software && gp.kind === 'plaza' && (gp.rect === louYard || rectsOverlap(gp.rect, louGarage))) continue;
     const tex = GROUND_TEX[gp.kind];
     const detail = DETAIL[tex];
     const scale = detail === 'plain' ? 8 : surfaces.tile(detail);
-    const p = patch(tex);
+    const area = parkOf(plan, gp.rect);
+    const p = area ? { g: park, ranges: [], lawn: [], corners: [] } : patch(tex);
     const start = p.g.vertexCount;
     if (tex === 'grass') {
       // A lawn meeting a sidewalk spills a frayed strip onto the paving; the shader works its edge out from the
@@ -171,16 +184,19 @@ export function buildGround(view: CityView): void {
       const maxX = gp.rect.maxX + out(gp.rect.maxX, inner[2]);
       const maxZ = gp.rect.maxZ + out(gp.rect.maxZ, inner[3]);
       patchSurface(p.g, minX, minZ, maxX, maxZ, { kind: 'world', scale });
+      if (area) parkSpans.push({ start, end: park.vertexCount, area, inner, lawn: true });
       p.ranges.push(rectRange(start, p.g.vertexCount, inner));
       p.lawn.push(rectRange(start, p.g.vertexCount, rect4(gp.rect)));
       // A private yard keeps its corners: only a park's are cut across.
       if (gp.kind === 'grass') p.corners.push(rectRange(start, p.g.vertexCount, lawnPathCorners(gp.rect, layout.ground)));
     } else {
-      patchSurface(p.g, gp.rect.minX, gp.rect.minZ, gp.rect.maxX, gp.rect.maxZ, { kind: 'world', scale });
+      patchSurface(p.g, gp.rect.minX, gp.rect.minZ, gp.rect.maxX, gp.rect.maxZ, { kind: 'world', scale: area ? surfaces.tile('grass') : scale });
+      if (area) parkSpans.push({ start, end: park.vertexCount, area, inner: [...NO_RECT], lawn: false });
       // A car park carries its rectangle: High lays its bays out from it (groundDetail.lotBays).
       if (tex === 'asphalt') p.ranges.push(rectRange(start, p.g.vertexCount, rect4(gp.rect)));
     }
   }
+  if (parkSpans.length) addParkGround(view, park, parkSpans);
   for (const v of vergesOf(layout)) {
     const p = patch('grass');
     const start = p.g.vertexCount;
@@ -212,7 +228,7 @@ export function buildGround(view: CityView): void {
   // Outer land around the city, short of the sea where it comes in: sidewalk ring + promenade strips + boardwalk.
   const b = layout.bounds;
   const water = layout.water.flatMap((w) => w.rects);
-  const prom = patch('plaza').g;
+  const prom = view.software ? patch('plaza').g : new GeoBuilder(false);
   const wood = new GeoBuilder(false);
   const city: Rect4 = [b.cityMinX, b.cityMinZ, b.cityMaxX, b.cityMaxZ];
   const ring = [
@@ -229,7 +245,40 @@ export function buildGround(view: CityView): void {
     mkRect(b.cityMinX - sw, b.landMinZ, b.beachStartX, b.cityMinZ - sw),
     mkRect(b.cityMinX - sw, b.cityMaxZ + sw, b.beachStartX, b.landMaxZ),
   ];
-  for (const r of rectsMinus(promenade, [...water, ...mouths])) prom.flat(r.minX, r.minZ, r.maxX, r.maxZ, y, { kind: 'world', scale: 6 });
+  const ways = strips(view.world);
+  const promRanges: GroundRange[] = [];
+  for (const r of rectsMinus(promenade, [...water, ...mouths])) {
+    const start = prom.vertexCount;
+    prom.flat(r.minX, r.minZ, r.maxX, r.maxZ, y, { kind: 'world', scale: view.software ? 6 : surfaces.tile(DETAIL.plaza) });
+    // How far along its strip and out from the sidewalk, for the promenade's bands and paths (promenade.ts).
+    const way = ways.find((w) => rectContains(w.rect, (r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2))!;
+    promRanges.push({ start, end: prom.vertexCount, fill: (x, _y, z, out) => {
+      const [a, d] = way.to(x, z);
+      out[0] = a;
+      out[1] = d;
+      out[2] = way.deep;
+      out[3] = 0;
+    } });
+  }
+  if (!view.software) {
+    const start = prom.vertexCount;
+    prom.flat(louYard.minX, louYard.minZ, louYard.maxX, louYard.maxZ, y + 0.004, { kind: 'world', scale: surfaces.tile(DETAIL.plaza) });
+    const mid = (louGarage.minX + louGarage.maxX) / 2;
+    promRanges.push({ start, end: prom.vertexCount, fill: (x, _y, z, out) => {
+      out[0] = x - mid;
+      out[1] = z - louGarage.minZ;
+      out[2] = 0;
+      out[3] = 1;
+    } });
+  }
+  if (!view.software) for (const p of promenadePlan(view.world).panels) {
+    // Its lawns, and the soil of its beds, a little over the paving inside their kerbs.
+    const g = patch(p.kind === 'lawn' ? 'grass' : 'dirt');
+    const start = g.g.vertexCount;
+    const r = p.rect;
+    g.g.flat(r.minX, r.minZ, r.maxX, r.maxZ, y + (p.kind === 'lawn' ? 0.03 : 0.06), { kind: 'world', scale: p.kind === 'lawn' ? surfaces.tile('grass') : 8 });
+    if (p.kind === 'lawn') g.lawn.push(rectRange(start, g.g.vertexCount, rect4(r)));
+  }
   // The quays between the coast roads and the water: what the sea's cells keep inside the ring road.
   const roads = view.world.roads;
   const roadRects: Rect[] = [...roads.segments, ...roads.live.map((nd) => mkRect(nd.x - nd.halfX, nd.z - nd.halfZ, nd.x + nd.halfX, nd.z + nd.halfZ))];
@@ -285,8 +334,16 @@ export function buildGround(view: CityView): void {
   const wet = view.wet;
   // The city's beach, its promenade along the west edge: High's trodden sand and footprint trails.
   surfaces.uniforms.uGroundBeach.value.set(b.beachStartX, b.landMinZ, b.beachEndX, b.landMaxZ);
-  view.add(setGroundAttribute(walk.build(), walkRanges, NO_RECT), surfaces.patch(wet.patch(surfaces.material('kerb')), 'kerb'), { name: 'sidewalks' });
+  view.add(setGroundAttribute(walk.build(), walkRanges, NO_RECT), surfaces.patch(wet.patch(surfaces.material('kerb'), false, false), 'kerb'), { name: 'sidewalks' });
   view.add(setGroundAttribute(curbs.build(), []), surfaces.patch(wet.patch(surfaces.material('curb')), 'curb'), { name: 'curbs' });
+  if (!view.software) {
+    const paved = promenadeMaterial(view, surfaces.patch(wet.patch(surfaces.material(DETAIL.plaza, 'plaza')), DETAIL.plaza));
+    paved.polygonOffset = true;
+    paved.polygonOffsetFactor = -1;
+    paved.polygonOffsetUnits = -1;
+    const geo = setGroundAttribute(prom.build(), promRanges, [0, 0, 0, 0], 'aStrip');
+    view.add(setGroundAttribute(geo, [], NO_RECT), paved, { name: 'ground-promenade' });
+  }
   // Boards gone grey in the sun and salt.
   const boards = wet.patch(view.surface('wood'));
   boards.color.setRGB(0.62, 0.78, 0.98);
@@ -296,7 +353,7 @@ export function buildGround(view: CityView): void {
     const detail = DETAIL[tex];
     const m = surfaces.material(detail, tex);
     // Grass soaks the rain up rather than shining.
-    if (k !== 'grass') wet.patch(m);
+    if (k !== 'grass') wet.patch(m, k === 'dirt');
     // The lawns and car parks are the city's own: their High detail reads the attributes only these carry.
     surfaces.patch(m, detail, k === 'grass' || k === 'asphalt');
     m.polygonOffset = true;

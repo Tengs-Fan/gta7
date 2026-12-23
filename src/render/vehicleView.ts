@@ -1968,7 +1968,7 @@ function bodyMaterial(color: number, dust = 0, rich = false): THREE.MeshPhysical
     m = new THREE.MeshPhysicalMaterial({ color: mixedPaint(color), ...PAINT });
     if (rich) {
       m.userData.dust = dust;
-      asWornPaint(m, wearUniforms(dust));
+      asWornPaint(m, wearUniforms(dust), true);
     } else {
       m.onBeforeCompile = paintPatch;
       m.customProgramCacheKey = () => PAINT_PROGRAM;
@@ -1984,9 +1984,9 @@ export function wearFor(v: Vehicle): CarWear {
   return carWear(v, richDetail ? dustOf(v.id) : 0);
 }
 
-/** A car's own worn paint, showing `u` (its colour is set as it is worn). */
-function ownPaint(u: WearUniforms): THREE.MeshPhysicalMaterial {
-  const m = asWornPaint(new THREE.MeshPhysicalMaterial({ ...PAINT }), u);
+/** A car's own worn paint, showing `u` (its colour is set as it is worn); `rich`: High's, with the beaten metal. */
+function ownPaint(rich: boolean, u: WearUniforms): THREE.MeshPhysicalMaterial {
+  const m = asWornPaint(new THREE.MeshPhysicalMaterial({ ...PAINT }), u, rich);
   m.name = 'vehicle-paint-worn';
   return keepsPatches(m);
 }
@@ -2181,8 +2181,9 @@ export class VehicleView {
   private readonly reverseMat = new THREE.MeshStandardMaterial({ color: 0xa8acae, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.14, metalness: 0.45 });
   /** What this car's own materials show of its wear (carWear), and those it wears only once it is worn or damaged. */
   private readonly wear = wearUniforms();
-  private wornPaint: THREE.MeshPhysicalMaterial | null = null;
-  private wornStripe: THREE.MeshPhysicalMaterial | null = null;
+  /** By tier: Medium's and Low's, High's (another program: the dents differ). */
+  private readonly wornPaint: [THREE.MeshPhysicalMaterial | null, THREE.MeshPhysicalMaterial | null] = [null, null];
+  private readonly wornStripe: [THREE.MeshPhysicalMaterial | null, THREE.MeshPhysicalMaterial | null] = [null, null];
   private readonly brokenGlass: [THREE.MeshStandardMaterial | null, THREE.MeshStandardMaterial | null] = [null, null];
   /** What its loose panels let one see: the one draw a badly damaged car near by costs on top. */
   private inside: THREE.Mesh | null = null;
@@ -2759,7 +2760,7 @@ export class VehicleView {
       this.dentShadow?.dispose();
       this.dentShadow = new DentedPoints(src);
     }
-    this.dentShadow.update(dents);
+    this.dentShadow.update(dents, this.rich);
     this.shadowCaster.geometry = this.dentShadow.geometry;
   }
 
@@ -2813,7 +2814,7 @@ export class VehicleView {
     const bent = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
       if (dents.length === 0) return g;
       const c = g.clone();
-      displace(g.getAttribute('position').array, c.getAttribute('position').array as Float32Array, dents);
+      displace(g.getAttribute('position').array, c.getAttribute('position').array as Float32Array, dents, this.rich);
       return c;
     };
     const a = this.kindAssets;
@@ -3085,31 +3086,31 @@ export class VehicleView {
       this.dentBody = new DentedGeometry(a.body, true, true);
       this.body.geometry = this.dentBody.geometry;
     }
-    this.dentBody.update(v.dents);
+    this.dentBody.update(v.dents, this.rich);
     if (!this.dentExterior) {
       this.dentExterior = new DentedGeometry(a.exterior);
       this.exterior.geometry = this.dentExterior.geometry;
     }
-    this.dentExterior.update(v.dents);
+    this.dentExterior.update(v.dents, this.rich);
     // The glass is copied only once a dent reaches it (most crashes stay below the windows).
     if (!this.dentGlass && v.dents.some((d) => reaches(d, a.cabin))) {
       this.dentGlass = new DentedGeometry(a.cabin);
       this.cabin.geometry = this.dentGlass.geometry;
     }
-    this.dentGlass?.update(v.dents);
+    this.dentGlass?.update(v.dents, this.rich);
     // Parts on the body move with the metal under them.
     const p3 = new Float32Array(3);
     for (const part of this.attached) {
-      displace([part.base.x, part.base.y, part.base.z], p3, v.dents);
+      displace([part.base.x, part.base.y, part.base.z], p3, v.dents, this.rich);
       part.obj.position.set(p3[0]!, p3[1]!, p3[2]!);
       part.obj.updateMatrix();
     }
     if (this.stripe) {
       const pos = this.stripe.geo.getAttribute('position') as THREE.BufferAttribute;
-      displace(this.stripe.base, pos.array as Float32Array, v.dents);
+      displace(this.stripe.base, pos.array as Float32Array, v.dents, this.rich);
       pos.needsUpdate = true;
       const nor = this.stripe.geo.getAttribute('normal') as THREE.BufferAttribute;
-      bendNormals(this.stripe.base, this.stripe.baseNormal, nor.array as Float32Array, v.dents);
+      bendNormals(this.stripe.base, this.stripe.baseNormal, nor.array as Float32Array, v.dents, this.rich);
       nor.needsUpdate = true;
       this.stripeBent = true;
     }
@@ -3128,7 +3129,7 @@ export class VehicleView {
   private showWear(v: Vehicle, w: CarWear): void {
     if (this.wearShown === w.version || this.burnt || this.fadeState) return;
     this.wearShown = w.version;
-    w.show(this.wear);
+    w.show(this.wear, this.rich);
     const s = v.spec;
     const prof = this.kindAssets.prof;
     this.wear.wearSize.value.set(s.width / 2, s.length / 2, prof.wheelFront * s.length, prof.wheelRear * s.length);
@@ -3136,11 +3137,11 @@ export class VehicleView {
     this.farDirt = Math.min(0.6, 0.3 * w.dust + 0.45 * w.mud);
     const dust = this.rich ? dustOf(v.id) : 0;
     if (w.marked(dust)) {
-      const paint = (this.wornPaint ??= ownPaint(this.wear));
+      const paint = (this.wornPaint[this.rich ? 1 : 0] ??= ownPaint(this.rich, this.wear));
       paint.color.set(mixedPaint(v.color));
       this.body.material = paint;
       if (this.stripe) {
-        const stripe = (this.wornStripe ??= ownPaint(this.wear));
+        const stripe = (this.wornStripe[this.rich ? 1 : 0] ??= ownPaint(this.rich, this.wear));
         stripe.color.copy((this.sheriff ? sheriffDoorMat : stripeMat).color);
         this.stripe.mesh.material = stripe;
       }
@@ -3160,13 +3161,14 @@ export class VehicleView {
       this.inside.receiveShadow = true;
       this.group.add(this.inside);
     }
-    this.dentInside?.update(v.dents);
+    this.dentInside?.update(v.dents, this.rich);
     if (this.inside) this.inside.visible = this.distant === false;
   }
 
   /** The renderer's warm-up draws one view worn and broken (their programs); a bound view never calls this. */
   warmWear(): void {
-    this.body.material = this.wornPaint ??= ownPaint(this.wear);
+    this.ensureDetail();
+    this.body.material = this.wornPaint[this.rich ? 1 : 0] ??= ownPaint(this.rich, this.wear);
     this.cabin.material = this.brokenGlass[this.rich ? 1 : 0] ??= ownGlass(this.rich, this.wear);
   }
 
@@ -3222,6 +3224,8 @@ export class VehicleView {
     const a = kindAssets(this.kind, false, rich, close);
     this.closeDrawn = close;
     if (this.kindAssets === a) {
+      // (The same parts, but the tiers bend them differently.)
+      if (this.rich !== rich) this.dentVersion = this.wearShown = -1;
       this.rich = rich;
       this.applyVisibility();
       return;

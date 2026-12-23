@@ -5,14 +5,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { randomAppearance } from '../../src/sim/appearance';
 import type { Character, Vehicle } from '../../src/sim/entities';
-import { GANGS, gangAt, setGang, turfBorders, turfZones, TURF_LEAVE_CALM } from '../../src/sim/gangs';
+import { WAR_OFF_STORY, GANGS, gangAt, setGang, turfBorders, turfZones, TURF_LEAVE_CALM } from '../../src/sim/gangs';
 import { ROADBLOCK_MIN_AHEAD, ROADBLOCK_REMOVE_BEHIND } from '../../src/sim/roadblocks';
 import type { Sim } from '../../src/sim/sim';
 import { stepVehicle } from '../../src/sim/vehiclePhysics';
 import { Rng } from '../../src/core/rng';
 import { GANG_TURFS, type GangId } from '../../src/world/layout';
 import { input, makeSim, placeInCar, step, teleport } from './helpers';
-import { getaway } from './r2_police_helpers';
+import { fleeBot, getaway, shoving } from './r2_police_helpers';
 
 const FULL = process.env.W1_FULL === '1';
 // The full seed counts take minutes per case.
@@ -331,6 +331,31 @@ describe('VAL-GANG-006: rampage gangsters never kill their own crew', () => {
   });
 });
 
+describe('gang wars and the story', () => {
+  it("keeps off Lou's doorstep while the player is with her or on a job of hers, and not otherwise", () => {
+    // Her yard is 41 m from the one street the gangs' turfs share.
+    const wars = (from: 'with her' | 'on a job' | 'elsewhere') => {
+      const at: number[] = [];
+      for (let seed = 1; seed <= 8; seed++) {
+        const sim = makeSim({ ambient: false, police: false, seed, streetCrime: true });
+        const lou = sim.world.layout.pois.find((p) => p.id === 'lou')!;
+        const b = turfBorders(sim.world.layout)[0]!;
+        teleport(sim, from === 'with her' ? lou.x : lou.x + 131, lou.z);
+        step(sim, 0.5);
+        expect(!!sim.missions.people.person('lou')).toBe(from === 'with her');
+        if (from === 'on a job') sim.missions.start('wheels');
+        const w = sim.gangs.startWar(b);
+        if (w) at.push(Math.hypot(w.x - lou.x, w.z - lou.z));
+      }
+      return at;
+    };
+    for (const from of ['with her', 'on a job'] as const) {
+      for (const d of wars(from)) expect(d, from).toBeGreaterThanOrEqual(WAR_OFF_STORY);
+    }
+    expect(wars('elsewhere').some((d) => d < WAR_OFF_STORY)).toBe(true);
+  });
+});
+
 describe('VAL-GANG-007: deterministic with both gangs, gang cars and a war', () => {
   it('same seed, same run', () => {
     const run = () => {
@@ -361,7 +386,9 @@ function chaseRun(level: number, seed: number, seconds: number) {
   const sim = makeSim({ ambient: true, seed, streetCrime: true });
   sim.cheats.godMode = true;
   sim.missions.noBust = true;
-  const { car, bot } = getaway(sim, seed);
+  const { car } = getaway(sim, seed);
+  // (One who sits politely behind the car that cuts him off is not chased any more: nothing is put in his way.)
+  const bot = shoving(car, fleeBot(sim, car));
   sim.wanted.setLevel(level);
   const placedAt: number[] = [];
   sim.events.on('roadblock', () => placedAt.push(sim.time));

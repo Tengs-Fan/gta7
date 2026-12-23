@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { attractionOf } from '../../world/attractions';
+import { BACK_STEPS, type Place } from '../../world/shops';
 import { CURB_H, SIDEWALK_W } from '../../world/constants';
 import {
   SPECIALS, blockOf, hashInts, rectD, rectW,
@@ -13,10 +14,13 @@ import {
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
 import { balconies, facadeRelief, fireEscape, houseShutters, officePiers, trimColors, windowUnits } from '../cityArchitecture';
 import { drawLandmark, landmarkTowers } from './landmarks';
-import { COPING_H, PARAPET_H, billboardFace, drawRooftopItem, parapetThickness, roofBeacons, rooftopItems } from './rooftops';
+import { drawCrown, drawShaft, drawTop, roofOver, towerColors, towerLooks, type TowerDraw, type TowerLook } from './towers';
+import { blockLooks, drawBlockTier, drawBlockTop, drawRoofLife, itemsOver, roofSign, type BlockDraw, type BlockLook, type Taken } from './blocks';
+import { BEACON_ROOF, COPING_H, PARAPET_H, beaconLamp, billboardFace, drawRooftopItem, parapetThickness, roofBeacons, rooftopItems } from './rooftops';
 import { CityLights, type CityHalo, type CityLightClass, type CityPool } from '../lightSprites';
 import { createStorefrontMaterial, frontKey, hasStep, lobbySeed, shopDressing, shopHours, STEP_TOP, storefrontPlan, type AwningStyle } from './storefronts';
-import { BANK_HOURS, packHours } from './openHours';
+import { ALWAYS_OPEN, BANK_HOURS, packHours } from './openHours';
+import { PlaceViews } from './placeView';
 import { BANK_ATTIC, BANK_FACE, ShopKit, shopGlassMaterial, shopSignMaterial, shopTrimMaterial, withGrime } from './shopKit';
 import { lotsOf, type HouseLot } from './houseLots';
 import { cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
@@ -24,7 +28,7 @@ import { STREET_TINTS, STREET_WALLS, createStreetFacade, sidingPaint, streetKitR
 import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, lampGlow, withBuildingFog, withTrimGlow } from './facadeShader';
 import {
   CELLS, CELL_DESIGN, DOOR_OPENING, DOOR_U, FACADE_LOOK, facadeWindowAt, LOBBY_GLASS, FACADE_CELL, FACADE_COLS, FACADE_ROWS, HOUSE_SILL, SHOP_AWNING_TOP, SHOP_FASCIA_FRAC, SHOPS, SWATCHES,
-  BANK_STEP_TOP, SIGN_ASPECT, facadeSeed, printAdUv, printsTexture, signUv, letterTexture, signsTexture, storefrontAtlas, storefrontUv, swatchUv, type DoorOpening,
+  BANK_STEP_TOP, SIGN_ASPECT, facadeSeed, printAdUv, printsTexture, signUv, letterTexture, roofNameUv, roofNamesTexture, signsTexture, storefrontAtlas, storefrontUv, swatchUv, type DoorOpening,
 } from '../textures';
 import type { BuildingSign, PlanterSpot } from './shared';
 import type { CityView } from './index';
@@ -324,6 +328,10 @@ export function buildBuildings(view: CityView): void {
   const rng = new Rng(4242);
   const farmhouses = new Set(layout.country.farms.farmsteads.map((f) => f.house));
   const landmarks = new Map(landmarkTowers(layout).map((l) => [l.id, l]));
+  const looks = kit ? towerLooks(layout, new Set(landmarks.keys())) : new Map<number, TowerLook>();
+  // The mid-rise blocks' (blocks.ts); a helipad's roof stays as the layout has it.
+  const faces = kit ? blockLooks(layout, new Set([...landmarks.keys(), ...layout.buildings.filter((b) => b.roof === 'helipad').map((b) => b.id)]), looks) : new Map<number, BlockLook>();
+  const names = new GeoBuilder();
   const atlas = storefrontAtlas();
   const lights: NightLights = { relief, halos: [], pools: [] };
   view.storefronts.clear();
@@ -344,7 +352,9 @@ export function buildBuildings(view: CityView): void {
     const tint = hexToRgb(tints[Math.floor(b.tint * tints.length) % tints.length]!);
     const shade = 0.88 + rng.next() * 0.14;
     const paint = kit ? sidingPaint(b) : null;
-    const color = paint ? scaleRgb(paint, shade) : scaleRgb(tint, shade);
+    const face = faces.get(b.id);
+    const plainColor = paint ? scaleRgb(paint, shade) : scaleRgb(tint, shade);
+    const color: RGB = face ? [plainColor[0] * face.paint[0], plainColor[1] * face.paint[1], plainColor[2] * face.paint[2]] : plainColor;
     // A downtown glass tower's podium (the lowest of its three tiers, 10-16 m) is in stone with a pier between every
     // bay, so the shaft above reads as a tower standing on a base.
     const podium = (b.style === 'glassBlue' || b.style === 'glassTeal') && b.tiers.length >= 3;
@@ -362,7 +372,47 @@ export function buildBuildings(view: CityView): void {
     // hash).
     const balconyEvery = balconyStep(b);
     const escape = hasFireEscape(b);
+    const look = looks.get(b.id);
+    const tips: Array<readonly [number, number, number]> = [];
+    const drawIn = (t: Tier, facade: GeoBuilder): TowerDraw => {
+      const glass = b.style === 'glassBlue' || b.style === 'glassTeal';
+      const w = kit ? blockWall(b) : [1, 1, 1];
+      const tone: RGB = kit ? [w[0]! * color[0], w[1]! * color[1], w[2]! * color[2]] : wallTone(b, color);
+      facade.seed = facadeSeed(t.y1, night);
+      return {
+        facade, trim: relief, roofs, wall: color, cell, night, uv: { kind: 'facade', w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU, offV, baseY },
+        ...(glass || b.style === 'office' ? towerColors(b.style as 'office', streetWallOf(b)) : { stone: tone, metal: scaleRgb(tone, 0.6), cap: scaleRgb(tone, 1.12) }),
+        piers: officePiers(night, Math.round(offU * FACADE_COLS)), roof: roofTone(b),
+      };
+    };
+    let taken: Taken | null = null;
+    if (face) shops!.fine.open((b.rect.minX + b.rect.maxX) / 2, (b.rect.minZ + b.rect.maxZ) / 2);
+    const drawFace = (t: Tier): BlockDraw => {
+      const d = drawIn(t, gb);
+      return { ...d, iron: iron!, fine: shops!.fine.near, cap: face!.accent, accent: face!.accent };
+    };
     for (const t of b.tiers) {
+      if (face) {
+        // The same draws as an ordinary block takes, so that the buildings after it keep theirs.
+        rng.next();
+        const d = drawFace(t);
+        const streets = new Set<Side>(b.groundSides);
+        const plains = new Set<Side>(plainStreetSides(b));
+        if (t === b.tiers[0] && block && street.size > 0) groundTier(view, gb, front, decor, relief, b, block, t, street, d.uv, color, b.style, lights, shops, null, false);
+        const outline = drawBlockTier(d, b, t, face, streets, plains);
+        if (face.escape && t === b.tiers[0]) fireEscape(decor, b, t, baseY, plainStreetSides(b), iron);
+        const crowned = look && look.crown !== 'flat';
+        if (crowned && t === b.tiers[b.tiers.length - 1]) roofOver(d, outline, t.y1);
+        else taken = drawBlockTop(d, b, t, face, outline, b.sign?.side ?? b.groundSides[0] ?? 'S') ?? taken;
+        continue;
+      }
+      if (look && b.tiers.length >= 3 && t !== b.tiers[0]) {
+        rng.next();
+        const d = drawIn(t, gb);
+        if (t === b.tiers[1]) drawShaft(d, b, t, look, b.tiers[2]!);
+        else drawTop(d, b, t, look);
+        continue;
+      }
       const stone = podium && t === b.tiers[0];
       const style = stone ? PODIUM_STYLE : b.style;
       const tg = builderOf(b, style);
@@ -370,7 +420,7 @@ export function buildBuildings(view: CityView): void {
       const tcell = FACADE_CELL[style];
       tg.seed = facadeSeed(t.y1, stone ? everyBay(night) : night);
       const uv = { kind: 'facade' as const, w: tcell.w * FACADE_COLS, h: tcell.h * FACADE_ROWS, offU, offV, baseY };
-      if (t === b.tiers[0] && block && street.size > 0) groundTier(view, tg, front, decor, relief, b, block, t, street, uv, tc, style, lights, shops);
+      if (t === b.tiers[0] && block && street.size > 0) groundTier(view, tg, front, decor, relief, b, block, t, street, uv, tc, style, lights, shops, look && b.tiers.length >= 3 ? baseColors(b) : null);
       else tg.box(t.minX, t.y0, t.minZ, t.maxX, t.y1, t.maxZ, { uv, color: tc, top: false });
       facadeRelief(relief, b, t, baseY, tc, style, officePiers(stone ? everyBay(night) : night, Math.round(offU * FACADE_COLS)), !houses);
       if (houses && b.style === 'house' && t === b.tiers[0]) {
@@ -388,7 +438,8 @@ export function buildBuildings(view: CityView): void {
       if (houses && b.style === 'house' && b.roof === 'gable' && t === b.tiers[b.tiers.length - 1]) houseRoof(houses, tg, t, b, color, night, lots.get(b.id)?.front ?? b.groundSides[0] ?? null);
       else if (b.roof === 'gable' && t === b.tiers[b.tiers.length - 1]) gable(roofs, relief, decor, t, b, color);
       else {
-        const rc = scaleRgb([0.55, 0.54, 0.52], 0.85 + rng.next() * 0.3);
+        const plain = scaleRgb([0.55, 0.54, 0.52], 0.85 + rng.next() * 0.3);
+        const rc = kit ? roofTone(b) : plain;
         roofs.flat(t.minX, t.minZ, t.maxX, t.maxZ, t.y1, { kind: 'world', scale: 6 }, rc);
         // Parapet round every flat roof, flush with the walls below.
         const lip = PARAPET_H;
@@ -419,13 +470,33 @@ export function buildBuildings(view: CityView): void {
       }
     }
     const lm = landmarks.get(b.id);
-    const beacons = lm ? drawLandmark(gb, relief, b, lm, { kind: 'facade', w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU, offV, baseY }, color, night) : roofBeacons(relief, b);
-    if (!lm) for (const it of rooftopItems(b)) {
+    const beacons = lm ? drawLandmark(gb, relief, b, lm, { kind: 'facade', w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU, offV, baseY }, color, night) : look && look.crown !== 'flat' ? [] : roofBeacons(relief, b);
+    if (look && look.crown !== 'flat') {
+      const t = b.tiers[b.tiers.length - 1]!;
+      tips.push(...drawCrown(drawIn(t, gb), b, t, look));
+      for (const [i, [x, y, z]] of tips.entries()) {
+        if (y < BEACON_ROOF) continue;
+        const phase = (hashInts(b.id, i, 0xbeac) % 1000) / 1000;
+        beaconLamp(relief, x, y + 0.3, z, phase, 0.3);
+        beacons.push([x, y + 0.3, z, phase]);
+      }
+    } else if (!lm) for (const it of itemsOver(rooftopItems(b), taken)) {
       const tip = drawRooftopItem(relief, it);
       if (tip) beacons.push(tip);
       if (it.kind === 'billboard') billboardFace(prints, it, printAdUv(ads++));
     }
     for (const [x, y, z, phase] of beacons) lights.halos.push({ cls: 'beacon', x, y: y - 0.3, z, size: BEACON_HALO.size, seed: phase, color: BEACON_HALO.color });
+    if (face && !(look && look.crown !== 'flat')) {
+      const t = b.tiers[b.tiers.length - 1]!;
+      drawRoofLife(drawFace(t), b, t, itemsOver(rooftopItems(b), taken), taken);
+      if (face.name) {
+        const side = b.groundSides.includes('E') ? 'E' : b.groundSides[0]!;
+        const at = roofSign(drawFace(t), t, side);
+        const [ux, uz] = { S: [1, 0], N: [-1, 0], E: [0, -1], W: [0, 1] }[side] as [number, number];
+        const h = at.w / 8;
+        quadUv(names, at.x - (ux * at.w) / 2, at.z - (uz * at.w) / 2, at.x + (ux * at.w) / 2, at.z + (uz * at.w) / 2, at.y, at.y + h, roofNameUv(face.name), WHITE);
+      }
+    }
     if (b.sign) addSign(view, b, b.sign.text, b.sign.color, b.sign.side, false, shops !== null && b.special === 'bank');
     else identitySign(view, b);
   }
@@ -497,6 +568,7 @@ export function buildBuildings(view: CityView): void {
     const trimMat = shopTrimMaterial(bu);
     const glassMat = shopGlassMaterial(bu, nu);
     const signMat = shopSignMaterial(bu, nu);
+    view.shopMaterials = { trim: trimMat, glass: glassMat };
     view.addLod(shops.trim, trimMat, 'shop-kit');
     const fineMat = shopTrimMaterial(bu);
     outline(shops.backs.build());
@@ -505,6 +577,8 @@ export function buildBuildings(view: CityView): void {
     view.addLod(shops.covers, trimMat, 'shop-awnings', true);
     view.add(shops.glass.build(), glassMat, { split: true, name: 'shop-glass' });
     view.add(shops.signs.build(), signMat, { split: true, name: 'shop-signs' });
+    if (view.world.places.bank) shops.bankBack(view.world.places.bank);
+    view.rooms = new PlaceViews(view, shops.places, glassMat);
     view.kitTextures.push(...(glassMat.userData.textures as THREE.Texture[]), signMat.map!);
     withGrime(decorMat, 'grime');
   }
@@ -521,10 +595,34 @@ export function buildBuildings(view: CityView): void {
   withTrimGlow(withBuildingFog(reliefMat, 'gta7-building-trim', bu), nu);
   if (kit) withGrime(reliefMat, 'grime');
   view.add(relief.build(), reliefMat, { shadow: true, name: 'architectural-trim' });
+  if (kit) {
+    const map = roofNamesTexture();
+    const mat = withBuildingFog(new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.4, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.5 }), 'gta7-roof-names', bu);
+    view.materials.signs.push(mat);
+    view.kitTextures.push(map);
+    view.add(names.build(), mat, { name: 'roof-names' });
+  }
   const printTex = printsTexture();
   const printMat = new THREE.MeshStandardMaterial({ map: printTex, emissiveMap: printTex, emissive: 0xffffff, emissiveIntensity: 0.12, roughness: 0.6 });
   view.materials.prints = printMat;
   view.add(prints.build(), withBuildingFog(printMat, 'gta7-prints', bu), { name: 'prints' });
+}
+
+/** A flat roof's covering: grey gravel, white membrane, tar gone brown, pale paving. */
+const ROOF_TONES: readonly RGB[] = [[0.55, 0.54, 0.52], [0.86, 0.87, 0.88], [0.27, 0.25, 0.24], [0.62, 0.57, 0.49], [0.42, 0.43, 0.45]];
+function roofTone(b: Building): RGB {
+  return scaleRgb(ROOF_TONES[hashInts(b.id, 0x200f) % ROOF_TONES.length]!, 0.88 + 0.24 * (hashInts(b.id, 0x2010) / 4294967296));
+}
+
+/** What a mid-rise block's scanned wall comes to, for the trim drawn in the same stuff: by its style's walls (STREET_WALLS). */
+const BLOCK_WALLS: Readonly<Partial<Record<FacadeStyle, readonly RGB[]>>> = {
+  brick: [[0.21, 0.112, 0.082], [0.15, 0.088, 0.068], [0.36, 0.3, 0.225]],
+  stucco: [[0.5, 0.49, 0.46], [0.36, 0.3, 0.225], [0.46, 0.41, 0.33]],
+  hotel: [[0.5, 0.49, 0.46]],
+};
+function blockWall(b: Building): RGB {
+  const k = streetWallOf(b);
+  return BLOCK_WALLS[b.style]?.[k] ?? towerColors('office', k).stone;
 }
 
 /** The names on the signs of a few ordinary downtown blocks, three to a kind of block, and their colours. */
@@ -548,9 +646,9 @@ function identitySign(view: CityView, b: Building): void {
 /**
  * The ground tier of a building with street-facing walls: those walls stop at the top of the
  * ground floor and the band below becomes shop, lobby, house or loading-bay frontage; the other
- * walls stay full height.
+ * walls stay full height. Not `upper`: what stands over the band is drawn elsewhere.
  */
-function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: GeoBuilder, relief: GeoBuilder, b: Building, block: Block, t: Tier, street: Set<Side>, uv: UvMode, color: RGB, style: FacadeStyle, lights: NightLights, shops: ShopKit | null): void {
+function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: GeoBuilder, relief: GeoBuilder, b: Building, block: Block, t: Tier, street: Set<Side>, uv: UvMode, color: RGB, style: FacadeStyle, lights: NightLights, shops: ShopKit | null, tower: ReturnType<typeof towerColors> | null = null, upper = true): void {
   const w = t.maxX - t.minX;
   const d = t.maxZ - t.minZ;
   const lot = block.lot;
@@ -569,13 +667,15 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
   const { trim } = trimColors(b, color, style);
   for (const wl of walls) {
     if (!street.has(wl.side)) {
-      gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, t.y0, t.y1, uv, color, wl.u);
+      const bay = shops && b.special === 'bank' && wl.side === 'E' ? view.world.places.bank : null;
+      if (bay?.bay) backWall(gb, relief, bay, wl, t.y0, upper ? t.y1 : top, uv, color);
+      else gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, t.y0, upper ? t.y1 : top, uv, color, wl.u);
       continue;
     }
-    gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, top, t.y1, uv, color, wl.u);
+    if (upper) gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, top, t.y1, uv, color, wl.u);
     const plainWall: BandWall | null = shops && uv.kind === 'facade' ? { gb, uv, u: wl.u } : null;
     const main = wl.side === entrance;
-    const edges = frontage(view, front, decor, b, wl, t.y0, top, color, main, main && poi ? poi : null, lights, shops, plainWall);
+    const edges = frontage(view, front, decor, b, wl, t.y0, top, color, main, main && poi ? poi : null, lights, shops, plainWall, tower !== null);
     if (shops && b.special === 'bank') {
       const door = view.entrances.get(b.id);
       const len = Math.hypot(wl.x1 - wl.x0, wl.z1 - wl.z0);
@@ -584,10 +684,19 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
       const reach = half + SIGN_MARGIN;
       const at = main && door ? clamp(Math.hypot(door.x - wl.x0, door.z - wl.z0), Math.min(len / 2, reach), Math.max(len / 2, len - reach)) : null;
       shops.bankAttic({ ax: wl.x0, az: wl.z0, bx: wl.x1, bz: wl.z1, y0: top, y1: top + BANK_ATTIC, gap: wl.gap, seed: b.id }, at === null ? null : { at, half });
+    } else if (shops && tower) {
+      const door = main ? view.entrances.get(b.id) : undefined;
+      const at = door ? Math.hypot(door.x - wl.x0, door.z - wl.z0) : 0;
+      const bay = door ? edges.findIndex((e, i) => i + 1 < edges.length && at >= e - 1e-6 && at <= edges[i + 1]! + 1e-6) : -1;
+      const over = shops.towerBase({ ax: wl.x0, az: wl.z0, bx: wl.x1, bz: wl.z1, y0: t.y0, y1: t.y1, gap: wl.gap, seed: hashInts(b.id, SIDE_INDEX[wl.side]) }, edges, bay >= 0 ? { bay, at } : null, { ...tower, kind: hashInts(b.id, 0xba5e) % 4, band: b.groundH });
+      if (over) {
+        const len = Math.hypot(wl.x1 - wl.x0, wl.z1 - wl.z0);
+        view.overhangs.addOnWall(wl.x0, wl.z0, (wl.x1 - wl.x0) / len, (wl.z1 - wl.z0) / len, over.s0, over.s1, over.depth, t.y0 + over.y);
+      }
     } else if (piers) for (const e of edges.slice(1, -1)) pilaster(relief, wl, e, t.y0, top, trim);
   }
   // A pier on every corner of the band that turns onto a street wall, clasping the corner as the piers above do.
-  if (piers) {
+  if (piers && !tower) {
     for (const [x, z, sx, sz, a, c] of [
       [t.minX, t.maxZ, -1, 1, 'W', 'S'],
       [t.maxX, t.maxZ, 1, 1, 'S', 'E'],
@@ -600,6 +709,39 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
       relief.box(Math.min(...xs), t.y0 - 0.02, Math.min(...zs), Math.max(...xs), top - 0.07, Math.max(...zs), { uv: TRIM_UV, color: trim, top: false });
     }
   }
+}
+
+/** The bank's wall on the alley with its loading bay in it: the bay's walls, its ceiling, the steps to the back door, a yellow edge. */
+function backWall(gb: GeoBuilder, relief: GeoBuilder, p: Place<'bank'>, wl: TierWall, y0: number, y1: number, uv: UvMode, color: RGB): void {
+  const r = p.bay!;
+  const { back, bay } = p.plan;
+  const head = CURB_H + bay.h;
+  const x = wl.x0;
+  // The wall runs from its south end north.
+  gb.wall(x, wl.z0, x, r.maxZ, y0, y1, uv, color, wl.u);
+  gb.wall(x, r.maxZ, x, r.minZ, head, y1, uv, color, wl.u + wl.z0 - r.maxZ);
+  gb.wall(x, r.minZ, x, wl.z1, y0, y1, uv, color, wl.u + wl.z0 - r.minZ);
+  const paint: RGB = [0.36, 0.35, 0.33];
+  const dado: RGB = [0.13, 0.14, 0.15];
+  // (A finger's breadth before the end of the room's corridor, whose edges would show in it.)
+  const inner = r.minX + 0.02;
+  const [d0, d1] = [p.at(back.x - back.half, 0).z, p.at(back.x + back.half, 0).z].sort((a, b) => a - b) as [number, number];
+  for (const [lo, hi, c] of [[y0 - 0.1, CURB_H + 1.1, dado], [CURB_H + 1.1, head, paint]] as const) {
+    relief.wall(inner, r.maxZ, inner, d1, lo, hi, TRIM_UV, c);
+    relief.wall(inner, d0, inner, r.minZ, lo, hi, TRIM_UV, c);
+    relief.wall(x, r.maxZ, r.minX, r.maxZ, lo, hi, TRIM_UV, c);
+    relief.wall(r.minX, r.minZ, x, r.minZ, lo, hi, TRIM_UV, c);
+  }
+  relief.wall(inner, d1, inner, d0, p.floor + back.h, head, TRIM_UV, paint);
+  relief.quad(r.minX, head, r.minZ, x, head, r.minZ, x, head, r.maxZ, r.minX, head, r.maxZ, [0, 0, 1, 0, 1, 1, 0, 1], paint);
+  // The door's steel frame, two steps, and a lintel striped for whoever backs a van in.
+  const steel: RGB = [0.16, 0.17, 0.18];
+  for (const [a, b] of [[d0 - 0.07, d0], [d1, d1 + 0.07]] as const) relief.box(r.minX - 0.12, p.floor, a, r.minX + 0.03, p.floor + back.h + 0.07, b, { uv: TRIM_UV, color: steel });
+  relief.box(r.minX - 0.12, p.floor + back.h, d0, r.minX + 0.03, p.floor + back.h + 0.07, d1, { uv: TRIM_UV, color: steel, bottom: true });
+  const mid = (d0 + d1) / 2;
+  for (let i = 0; i < 2; i++) relief.box(r.minX - 0.12, CURB_H - 0.05, mid - BACK_STEPS.half, r.minX + (BACK_STEPS.deep * (2 - i)) / 2, CURB_H + (p.plan.rise * (i + 1)) / 2 - 0.01, mid + BACK_STEPS.half, { uv: TRIM_UV, color: [0.3, 0.3, 0.29] });
+  const n = 23;
+  for (let i = 0; i < n; i++) relief.box(x - 0.02, head - 0.02, r.minZ + ((r.maxZ - r.minZ) * i) / n, x + 0.03, head + 0.2, r.minZ + ((r.maxZ - r.minZ) * (i + 1)) / n, { uv: TRIM_UV, color: i % 2 ? [0.5, 0.33, 0.03] : [0.04, 0.04, 0.04], bottom: true });
 }
 
 /** Every how many window columns a building has a balcony on its street walls' storeys (0: none). */
@@ -675,6 +817,16 @@ function pilaster(g: GeoBuilder, wl: TierWall, along: number, y0: number, y1: nu
   g.box(Math.min(...xs), y0 - 0.02, Math.min(...zs), Math.max(...xs), y1 - 0.07, Math.max(...zs), { uv: TRIM_UV, color, top: false });
 }
 
+/** The colours of a tower's street piers: those of its base's stone, but limestone on brick. */
+function baseColors(b: Building): ReturnType<typeof towerColors> {
+  const k = streetWallOf(b, 'office');
+  const c = towerColors('office', k === 4 ? 0 : k);
+  return { ...c, metal: hashInts(b.id, 0xba5f) % 2 ? [0.075, 0.077, 0.08] : [0.14, 0.105, 0.065] };
+}
+
+/** What rents a bay of a tower's ground floor. */
+const TOWER_SHOPS = ['CAFE', 'DELI', 'PHARMACY', 'BAR', 'PHONES'].map((n) => SHOPS.findIndex((s) => s.name === n));
+
 /** The side that gets the main door: a special's entrance side, else the street side nearest its lot edge (then the longest). */
 function entranceSide(b: Building, block: Block, walls: TierWall[]): Side {
   const sides = new Set(walls.map((wl) => wl.side));
@@ -695,7 +847,7 @@ interface BandWall { gb: GeoBuilder; uv: Extract<UvMode, { kind: 'facade' }>; u:
  * their awnings, canopies and porches; returns the quads' edges along the wall. The entrance wall's
  * door stands in front of `marker` (a special's POI) or in the middle of the wall.
  */
-function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Building, wl: TierWall, y0: number, y1: number, wallColor: RGB, entrance: boolean, marker: { x: number; z: number } | null, lights: NightLights, shops: ShopKit | null, plain: BandWall | null): number[] {
+function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Building, wl: TierWall, y0: number, y1: number, wallColor: RGB, entrance: boolean, marker: { x: number; z: number } | null, lights: NightLights, shops: ShopKit | null, plain: BandWall | null, tower = false): number[] {
   const len = Math.hypot(wl.x1 - wl.x0, wl.z1 - wl.z0);
   const ux = (wl.x1 - wl.x0) / len;
   const uz = (wl.z1 - wl.z0) / len;
@@ -742,7 +894,7 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
     switch (b.ground) {
       case 'shops': {
         if (special === 'gunshop' && shops) {
-          const gunDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, { shop: GUNS, awning: 'none', color: -1, building: b.id, side: wl.side, index: i, seed: 0 }, door && split.mirror);
+          const gunDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, { shop: GUNS, awning: 'none', color: -1, building: b.id, side: wl.side, index: i, seed: 0 }, door && split.mirror, view.world.places.behind(frontKey(b.id, wl.side, i)));
           frontLight(lights, 'lamp', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, 0, gunDoor);
           continue;
         }
@@ -760,9 +912,12 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         const plan = view.storefronts.get(frontKey(b.id, wl.side, i));
         cell = plan?.shop ?? 0;
         cls = FRONT_SHOP;
+        // (The chase camera keeps under it: 2.1 m down from the band's top reaches the lowest valance of either kit.)
+        if (plan && plan.awning !== 'none') view.overhangs.addOnWall(ax, az, ux, uz, 0.2, seg - 0.2, awningDepth(wl.gap), y1 - 2.1);
         if (shops && plan) {
-          const kitDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, plan, door && split.mirror);
-          frontLight(lights, 'shop', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, packHours(shopHours(plan.shop, plan.seed)), kitDoor);
+          const place = view.world.places.behind(frontKey(b.id, wl.side, i));
+          const kitDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, plan, door && split.mirror, place);
+          frontLight(lights, 'shop', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, packHours(place ? ALWAYS_OPEN : shopHours(plan.shop, plan.seed)), kitDoor);
           continue;
         }
         if (plan && plan.awning !== 'none') awning(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, linearRgb(plan.color), plan.awning);
@@ -770,15 +925,28 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         break;
       }
       case 'lobby': {
+        // A tower lets some of the bays away from its door to shops.
+        if (tower && shops && !door && !special && Math.abs(i - split.door) > 1 && rnd(21) < 0.45) {
+          const shop = TOWER_SHOPS[hashInts(b.id, sideIx, i, 0x5b0b) % TOWER_SHOPS.length]!;
+          const sd = hashInts(h, 98) % 1000;
+          const kitDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, { shop, awning: rnd(22) < 0.5 ? 'none' : 'box', color: -1, building: b.id, side: wl.side, index: i, seed: sd });
+          frontLight(lights, 'shop', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, packHours(shopHours(shop, sd)), kitDoor);
+          continue;
+        }
         // The plain lobby glass takes its three designs in turn, so neighbours never match.
         cell = door ? doorCell : LOBBY_GLASS[(i + (hashInts(b.id, sideIx, 0x10bb) % 3)) % 3]!;
         cls = FRONT_LOBBY;
         if (!door && i % 2 === 0) planter(decor, view.planters, ax + ux * seg * 0.5, az + uz * seg * 0.5, ux, uz, y0, Math.min(2.2, seg * 0.36), rnd(7));
         if (door && special === 'bank') steps(decor, ax, az, bx, bz, ux, uz, y0);
-        else if (door) canopy(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, special);
+        else if (door && !(tower && shops)) {
+          canopy(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, special);
+          const w = Math.min(seg * 0.8, 4.6);
+          view.overhangs.addOnWall(ax, az, ux, uz, (seg - w) / 2, (seg + w) / 2, Math.min(2.4, Math.max(1.4, wl.gap + 0.8)), y0 + Math.min(4.3, (y1 - y0) * 0.62));
+        }
         if (shops) {
           const frame = { ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h };
-          const kitDoor = special === 'bank' ? shops.bank(frame, door ? doorAlong : null) : shops.lobby(frame, door ? doorAlong : null, 0, b.id);
+          const hall = special === 'bank' ? view.world.places.bank : null;
+          const kitDoor = special === 'bank' ? shops.bank(frame, door ? doorAlong : null, wl.side === hall?.spec.side && s0 >= hall.spec.run![0] - 0.01 ? hall : undefined) : shops.lobby(frame, door ? doorAlong : null, 0, b.id, tower && !special);
           const lobby = lobbySeed(b);
           if (special === 'bank') frontLight(lights, 'shop', POOL_COLOR.lobby, ax, az, bx, bz, y0, ux, uz, wl.gap, packHours(BANK_HOURS), kitDoor);
           else frontLight(lights, 'lobby', POOL_COLOR.lobby, ax, az, bx, bz, y0, ux, uz, wl.gap, lobby - Math.floor(lobby), kitDoor);

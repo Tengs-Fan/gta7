@@ -4,15 +4,18 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import MOODS from '../../src/assets/people/moods.json';
 import MOVES from '../../src/assets/people/moves.json';
 import { Body, makeAct } from '../../src/render/people/body';
-import { GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
-import { decodeMoves, type RawMoves } from '../../src/render/people/motions';
+import { CIGARETTE, GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
+import { addMoods, decodeMoves, type RawMoves } from '../../src/render/people/motions';
 import type { Solid } from '../../src/render/people/ragdoll';
 import { ARMS, CHEST, FINGERS, FINGERS_AT, HEAD, LEGS, makeRig, N, PELVIS, type RestBone } from '../../src/render/people/rig';
+import { wrapAngle } from '../../src/core/math';
 
 const ROOT = join(process.cwd(), 'src/assets/people');
 const moves = decodeMoves(MOVES as RawMoves);
+addMoods(moves, MOODS as Pick<RawMoves, 'clips'>);
 const rigs = readdirSync(ROOT).filter((f) => f.endsWith('.glb')).map((f) => {
   const buf = readFileSync(join(ROOT, f));
   const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'));
@@ -161,5 +164,227 @@ describe('scanned bodies', () => {
       expect(body.chestTurn(new THREE.Quaternion()).angleTo(act.chest)).toBeLessThan(0.08);
       expect(body.p[CHEST]!.y).toBeGreaterThan(1.1);
     }
+  });
+
+  it('hold a cigarette by the first two fingers, its lit end out of the back of the hand', () => {
+    const { body, run, rig } = make(0);
+    run(0.5);
+    const at = body.carried(1, CIGARETTE, new THREE.Matrix4());
+    const lit = new THREE.Vector3().setFromMatrixColumn(at, 1);
+    const hand = ARMS[1] + 2;
+    const palm = rig.hands[1].palm.clone().applyQuaternion(rig.restInv[hand]!).applyQuaternion(body.q[hand]!);
+    expect(lit.dot(palm)).toBeLessThan(-0.95);
+  });
+
+  it('lean on a wall behind them: hips and shoulders back to it and not through, the feet on the ground or one sole against it', () => {
+    for (let i = 0; i < rigs.length; i++) {
+      const { body, act, run, rig } = make(i, i * 3 + 1);
+      Object.assign(act, { back: 1, wall: 0.42 });
+      run(2.5);
+      for (const b of [PELVIS, CHEST]) {
+        expect(body.p[b]!.z, rigs[i]!.name).toBeLessThan(-0.12);
+        expect(body.p[b]!.z, rigs[i]!.name).toBeGreaterThan(-0.36);
+      }
+      const [a, b] = LEGS.map((r) => body.p[r + 2]!);
+      expect(Math.min(a!.y, b!.y), rigs[i]!.name).toBeCloseTo(rig.ankle, 1);
+      for (const f of [a!, b!]) if (f.y > rig.ankle + 0.1) expect(f.z).toBeCloseTo(-0.32, 1);
+      whole(body, 1);
+    }
+  });
+
+  it('begin a turn to speak with a gesture, and a large one in anger', () => {
+    const tops = { calm: 0, angry: 0 };
+    let n = 0;
+    for (const { name } of [rigs.find((r) => r.name.includes('female'))!, rigs.find((r) => !r.name.includes('female'))!]) {
+      for (let id = 1; id <= 8; id++) {
+        for (const temper of ['calm', 'angry'] as const) {
+          const { body, act, run } = make(rigs.findIndex((r) => r.name === name), id);
+          act.anger = temper === 'angry' ? 1 : 0;
+          for (let turn = 0; turn < 4; turn++) {
+            act.mode = 'listen';
+            run(1.3 + turn);
+            act.mode = 'talk';
+            let top = -1;
+            run(1.6, () => (top = Math.max(top, ...ARMS.map((a) => body.p[a + 2]!.y - body.p[PELVIS]!.y))));
+            // (Hanging, the wrists are at the hips or below.)
+            expect(top, `${name} ${id} ${temper} turn ${turn}`).toBeGreaterThan(0.09);
+            tops[temper] += top;
+            n++;
+          }
+        }
+      }
+    }
+    expect(tops.angry / (n / 2)).toBeGreaterThan(tops.calm / (n / 2) + 0.03);
+  });
+
+  it('put somewhere else or turned about in one frame, have their feet under them in that very frame', () => {
+    for (const mode of ['move', 'talk'] as const) {
+      for (const [x, z, turn] of [[9, -4, 0], [0.9, 0, 0], [0, 0, 2.6], [400, 300, 1]] as const) {
+        const { body, act, run } = make(1, 3);
+        act.mode = mode;
+        run(1.5);
+        const under = () => LEGS.map((l) => Math.hypot(body.p[l + 2]!.x - body.p[PELVIS]!.x, body.p[l + 2]!.z - body.p[PELVIS]!.z));
+        const before = Math.max(...under());
+        act.x += x;
+        act.z += z;
+        act.yaw += turn;
+        run(STEP);
+        expect(Math.max(...under()), `${mode} ${x}, ${z}, ${turn}`).toBeLessThan(before + 0.03);
+        // And the toes ahead of the heels the way he faces.
+        for (const l of LEGS) {
+          const toe = body.p[l + 3]!;
+          const heel = body.p[l + 2]!;
+          expect(Math.abs(wrapAngle(Math.atan2(toe.x - heel.x, toe.z - heel.z) - act.yaw)), `${mode} ${turn} toes`).toBeLessThan(0.7);
+        }
+      }
+    }
+  });
+
+  it('in anger or fear make another gesture for every sentence, or every few seconds as they listen, never the same twice running, their feet not sliding under them', () => {
+    for (const temper of ['anger', 'fear'] as const) {
+      for (const female of [true, false]) {
+        for (const mode of ['talk', 'listen'] as const) for (let id = 1; id <= 5; id++) {
+          const { body, act, run } = make(rigs.findIndex((r) => r.name.includes('female') === female), id);
+          run(1);
+          act.mode = mode;
+          act[temper] = mode === 'talk' ? 1 : 0.25;
+          const made: string[] = [];
+          const begun: number[] = [];
+          let t = 0;
+          let slid = 0;
+          const was = LEGS.map((l) => body.p[l + 2]!.clone());
+          // Where his hands were in the last 2.5 s, against his hips.
+          const hands: THREE.Vector3[][] = [[], []];
+          let still = Infinity;
+          run(20, () => {
+            t += STEP;
+            // (A sentence every 1.7 s.)
+            act.beat = Math.floor(t / 1.7);
+            const g = body.gesture;
+            if (g.begun !== begun.at(-1)) {
+              made.push(g.temper + g.which);
+              begun.push(g.begun);
+            }
+            hands.forEach((h, i) => {
+              h.push(body.p[ARMS[i]! + 2]!.clone().sub(body.p[PELVIS]!));
+              if (h.length > 150) h.shift();
+            });
+            if (t > 3 && Math.round(t * 60) % 15 === 0) {
+              const box = new THREE.Box3();
+              still = Math.min(still, Math.max(...hands.map((h) => box.setFromPoints(h).getSize(new THREE.Vector3()).length())));
+            }
+            LEGS.forEach((l, i) => {
+              const f = body.p[l + 2]!;
+              // On the ground before and after, and somewhere else.
+              if (t > 0.5 && f.y < body.rig.ankle + 0.012 && was[i]!.y < body.rig.ankle + 0.012) slid += Math.hypot(f.x - was[i]!.x, f.z - was[i]!.z);
+              was[i]!.copy(f);
+            });
+          });
+          expect(made.every((m, i) => m !== made[i - 1]), `${temper} ${id}: ${made.join(' ')}`).toBe(true);
+          expect(new Set(made).size, `${temper} ${id}: ${made.join(' ')}`).toBeGreaterThan(2);
+          for (let i = 1; i < begun.length; i++) expect(begun[i]! - begun[i - 1]!, `${temper} ${id} gesture ${i}`).toBeLessThan(3.1);
+          expect(still, `${mode} ${temper} ${female ? 'f' : 'm'} ${id} hands`).toBeGreaterThan(temper === 'anger' ? 0.15 : 0.06);
+          expect(slid, `${temper} ${id} slides`).toBeLessThan(0.6);
+        }
+      }
+    }
+  });
+
+  it('talk calmly in any mood while the clips of anger and fear are not here, which the start does not wait for', () => {
+    expect(Object.keys(MOVES.clips).filter((name) => /angry|nervous/.test(name))).toEqual([]);
+    const body = new Body(rigs[0]!.rig, decodeMoves(MOVES as RawMoves).m, 1, 1);
+    const act = makeAct();
+    for (const mode of ['talk', 'listen'] as const) {
+      for (const mood of ['anger', 'fear'] as const) {
+        Object.assign(act, { mode, anger: 0, fear: 0, [mood]: 1 });
+        for (let i = 0; i < 60; i++) body.pose(act, STEP, i * STEP, i === 0, flat);
+        expect(body.gesture.temper).toBe('calm');
+        whole(body, 1);
+      }
+    }
+  });
+
+  it('look the other in the eye in a talk, aside now and then, more as they speak than as they listen, and blink', () => {
+    const away = { talk: 0, listen: 0 };
+    let blinks = 0;
+    for (const mode of ['talk', 'listen'] as const) {
+      for (let id = 1; id <= 6; id++) {
+        const { body, act, run } = make(0, id);
+        act.mode = mode;
+        act.look.set(0, 0, 1);
+        act.gaze = 0.85;
+        run(1.5);
+        const head = new THREE.Quaternion();
+        const way = new THREE.Vector3();
+        let shut = false;
+        run(30, () => {
+          way.set(Math.sin(body.eyes.yaw), 0, Math.cos(body.eyes.yaw)).applyQuaternion(body.headTurn(head));
+          if (Math.abs(Math.atan2(way.x, way.z)) > 0.2) away[mode] += STEP / 180;
+          if (body.eyes.blink > 0.5 && !shut) blinks++;
+          shut = body.eyes.blink > 0.5;
+        });
+      }
+    }
+    expect(away.talk).toBeGreaterThan(0.15);
+    expect(away.talk).toBeLessThan(0.45);
+    expect(away.listen).toBeGreaterThan(0.05);
+    expect(away.listen).toBeLessThan(away.talk - 0.05);
+    // (Six minutes in all: people blink ten to thirty times a minute.)
+    expect(blinks / 6).toBeGreaterThan(10);
+    expect(blinks / 6).toBeLessThan(40);
+  });
+
+  it('move their heads in a talk, a little and without a jolt, still turned to the other', () => {
+    for (const mode of ['talk', 'listen'] as const) {
+      const { body, act, run } = make(0);
+      act.mode = mode;
+      act.look.set(0, 0, 1);
+      act.gaze = 0.85;
+      run(1.5);
+      const was = new THREE.Quaternion();
+      const now = new THREE.Quaternion();
+      const way = new THREE.Vector3();
+      body.headTurn(was);
+      let [far, fast, least, most] = [0, 0, Infinity, -Infinity];
+      run(12, () => {
+        body.headTurn(now);
+        fast = Math.max(fast, now.angleTo(was) / STEP);
+        was.copy(now);
+        way.set(0, 0, 1).applyQuaternion(now);
+        far = Math.max(far, way.angleTo(act.look));
+        least = Math.min(least, way.y);
+        most = Math.max(most, way.y);
+      });
+      // (With the clip's own movement alone 0.08 aside and 0.05 up and down.)
+      if (mode === 'talk') expect(far, mode).toBeGreaterThan(0.12);
+      else expect(most - least, mode).toBeGreaterThan(0.065);
+      expect(far, mode).toBeLessThan(0.5);
+      expect(fast, mode).toBeLessThan(2.5);
+    }
+  });
+
+  it('open the mouth for what they say, spread or round it, and only near the camera', () => {
+    const { body, act, run } = make(0);
+    Object.assign(act, { speaks: 1, open: 1 });
+    run(0.5);
+    expect(body.eyes.jaw).toBeGreaterThan(0.35);
+    expect(body.eyes.jaw).toBeLessThan(0.5);
+    const corner = () => body.soft[2]!.x;
+    Object.assign(act, { open: 0.4, wide: 1 });
+    run(0.5);
+    const spread = corner();
+    act.wide = -1;
+    run(0.5);
+    expect(spread - corner()).toBeGreaterThan(0.002);
+    act.open = 0;
+    run(0.5);
+    expect(body.eyes.jaw).toBeLessThan(0.05);
+    // No part of a face moves further than a face does.
+    Object.assign(act, { open: 1, wide: 1, anger: 1, fear: 1, smile: 1, brow: 1 });
+    run(1);
+    for (const v of body.soft) expect(v.length()).toBeLessThan(0.02);
+    Object.assign(act, { close: false, open: 1 });
+    run(0.5);
+    expect(body.eyes.wide).toBe(0);
   });
 });

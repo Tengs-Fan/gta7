@@ -18,7 +18,7 @@ const kit = () => {
   // (The game asks for its next frame first thing in one: that request is kept back, and the loop stops.)
   window.requestAnimationFrame = () => 0;
   const ctl = R.cameraCtl;
-  const k = { g, game, sim, R, home: { x: sim.player.pos.x, z: sim.player.pos.z }, eye: [0, 1.5, 4], at: [0, 1, 0], fov: 40, track: null, made: [], raf };
+  const k = { g, game, sim, R, start: { x: sim.player.pos.x, z: sim.player.pos.z }, home: { x: sim.player.pos.x, z: sim.player.pos.z }, eye: [0, 1.5, 4], at: [0, 1, 0], fov: 40, track: null, made: [], raf };
   const update = ctl.update.bind(ctl);
   k.playerCamera = false;
   ctl.update = (dt, s, aiming) => {
@@ -33,7 +33,7 @@ const kit = () => {
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
   };
-  const neutral = { moveX: 0, moveZ: 0, cameraYaw: 0, aimOrigin: { x: 0, y: 0, z: 0 }, aimDir: { x: 0, y: 0, z: 1 }, sprint: false, jump: false, fire: false, firePressed: false, aim: false, enterExit: false, interact: false, reload: false, nextWeapon: false, prevWeapon: false, selectSlot: -1, throttle: 0, brake: 0, steer: 0, steerDigital: false, handbrake: false, horn: false, hornPressed: false, lightsPressed: false, job: false };
+  const neutral = { moveX: 0, moveZ: 0, cameraYaw: 0, aimOrigin: { x: 0, y: 0, z: 0 }, aimDir: { x: 0, y: 0, z: 1 }, sprint: false, walk: false, jump: false, fire: false, firePressed: false, aim: false, enterExit: false, interact: false, reload: false, nextWeapon: false, prevWeapon: false, selectSlot: -1, throttle: 0, brake: 0, steer: 0, steerDigital: false, handbrake: false, horn: false, hornPressed: false, lightsPressed: false, job: false };
   k.step = (over = {}, dt = 1 / 60) => {
     const p = sim.player;
     const yaw = over.yaw ?? 0;
@@ -45,6 +45,8 @@ const kit = () => {
     R.render(dt, false);
     for (const c of k.made) if (c.pretend) c.brain = null;
   };
+  // A sixtieth of a second nobody sees.
+  k.tick = () => sim.update(1 / 60, { ...neutral, aimOrigin: { x: sim.player.pos.x, y: sim.player.pos.y + 1.55, z: sim.player.pos.z } });
   k.person = (x, z, o = {}) => {
     const c = sim.spawnCharacter(o.role ?? 'civilian', k.home.x + x, k.home.z + z, { skin: 0xf1c27d, shirt: 0xc0392b, pants: 0x2c3e50, hair: 0x3b2a1a, hat: 0, height: o.height ?? 1, build: o.build ?? 1 });
     if (o.brain !== true) c.brain = null;
@@ -85,10 +87,15 @@ export default async function (t) {
   for (const [name, s] of Object.entries(SCENES)) {
     if (only && !only.includes(name)) continue;
     const src = Object.fromEntries(Object.entries(s).map(([key, v]) => [key, typeof v === 'function' ? { fn: v.toString() } : v]));
+    // (What has to load first: a voice clip, which then plays as the scene does.)
+    if (s.before) await t.page.evaluate(`(${s.before})(window.__kit)`);
+    if (s.before) await t.wait(250);
     const data = await t.page.evaluate((src) => {
       const s = Object.fromEntries(Object.entries(src).map(([key, v]) => [key, v && v.fn ? new Function(`return (${v.fn})`)() : v]));
       const k = window.__kit;
       const p = k.sim.player;
+      k.home = { ...k.start };
+      k.g.setTime(s.time ?? 15);
       k.clear();
       k.track = null;
       p.pos.x = k.home.x;
@@ -127,7 +134,13 @@ export default async function (t) {
         i++;
       }
       return { url: out.toDataURL('image/jpeg', 0.88), log: k.log, who: [...(k.R.crowd.avatars.states ?? [])].filter(([c]) => k.made.includes(c)).map(([, s]) => s.person?.name) };
-    }, src);
+    }, src).catch((e) => ({ failed: String(e).slice(0, 400) }));
+    if (data.failed) {
+      // (The scenes after it all the same.)
+      console.log(name, 'FAILED', data.failed);
+      process.exitCode = 1;
+      continue;
+    }
     writeFileSync(`${t.out}/${name}.jpg`, Buffer.from(data.url.split(',')[1], 'base64'));
     console.log(name, data.who.join(' '));
     if (data.log) console.log(name, JSON.stringify(data.log));

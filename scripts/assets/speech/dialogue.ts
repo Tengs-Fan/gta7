@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { FARES } from '../../../src/sim/activities/fares';
 import { STORY } from '../../../src/sim/missions';
 import { BUSY_LINE, CONTACTS, contactById, offerLine } from '../../../src/sim/missions/contacts';
+import { BANK_LINES } from '../../../src/sim/bank';
+import { CASHIER, CLERK, CLERK_LINES } from '../../../src/sim/shops';
 import { PAYPHONE_LINES, PAYPHONE_SPEAKER } from '../../../src/sim/payphone';
 import { chapter2Spots, missionSpots } from '../../../src/sim/missions/spots';
 import * as vera from '../../../src/sim/missions/vera';
@@ -112,6 +114,8 @@ export function dialogueLines(world = new StaticWorld()): DialogueLine[] {
     lines.push({ speaker: f.speaker, text: f.paid }, { speaker: f.speaker, text: f.late });
   }
   for (const text of PAYPHONE_LINES) lines.push({ speaker: PAYPHONE_SPEAKER, text });
+  for (const speaker of [CLERK, CASHIER]) for (const said of Object.values(CLERK_LINES)) for (const text of said) lines.push({ speaker, text });
+  for (const [speaker, kinds] of Object.entries(BANK_LINES)) for (const said of Object.values(kinds)) for (const text of said ?? []) lines.push({ speaker, text });
   const seen = new Set<string>();
   return lines
     .map((l) => ({ speaker: l.speaker.replace(/ \(phone\)$/, ''), text: l.text }))

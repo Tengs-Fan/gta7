@@ -21,8 +21,13 @@ export const MISSION_NEWS: Readonly<Record<string, { breaking: readonly string[]
     breaking: ['Benny Two-Tone, a well known man about town, was on his way to SAPD Central with a notebook.', 'He never arrived, and has not been seen since.', 'Police would very much like to read that notebook.'],
     followUp: ["Police have found Benny Two-Tone's notebook.", 'It contains a shopping list, and the word sorry, underlined twice.'],
   },
+  // Benny put on a bus instead (missions/benny.ts).
+  loose_lips_spared: {
+    breaking: ['Benny Two-Tone, a well known man about town, was on his way to SAPD Central with a notebook.', 'He was last seen on a bus going the other way, waving.', 'Police would very much like to read that notebook.'],
+    followUp: ['A postcard has reached the police from Benny Two-Tone.', 'It says that he has forgotten everything, and that the weather is lovely.'],
+  },
   heatwave: {
-    breaking: ['Three vans have burned in three different neighborhoods.', 'Fire crews say the vans belonged to the Tiburones, and the smoke smelled, quote, expensive.'],
+    breaking: ['Three vans have burned in three different neighborhoods, under the best fireworks this city has seen in years.', 'Fire crews say the vans belonged to the Tiburones, and the smoke smelled, quote, expensive.'],
     followUp: ['The Tiburones say the three vans that burned were full of blankets for orphans.', 'The orphans could not be reached for comment.'],
   },
   big_score: {

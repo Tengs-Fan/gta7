@@ -63,6 +63,51 @@ export function leafMargin(y: number): number {
   return windMaxDisplacement(y * BROADLEAF_SCALE.max, WIND_AMP_MAX) / BROADLEAF_SCALE.min + 0.01;
 }
 
+/** The share of a crown's boughs that a tree has not got, of those no limb runs out to. */
+const LOBE_GONE = 0.27;
+/** What is left of a bough at the least: of its width, and of its height, which is never whole. */
+export const LOBE_SIZE = { wide: 0.7, high: 0.68, highest: 0.98 } as const;
+
+/** A crown's boughs: the masses of leaves its cards are set round, inside the envelopes but no longer one to each. */
+export interface Bough { readonly at: Point; readonly scale: Point; /** A limb ends in it: no tree is without it. */ readonly keep: boolean }
+/** Boughs in a crown beside those its limbs carry, the least distance between their middles, and their half sizes (across, up). */
+const BOUGHS: Readonly<Record<BroadleafKind, { more: number; apart: number; wide: readonly [number, number]; high: readonly [number, number] }>> = {
+  tree: { more: 17, apart: 0.86, wide: [0.62, 1.0], high: [0.42, 0.66] },
+  bush: { more: 11, apart: 0.27, wide: [0.24, 0.36], high: [0.18, 0.28] },
+  cypress: { more: 14, apart: 0.55, wide: [0.45, 0.65], high: [0.5, 0.75] },
+};
+const boughCache = new Map<BroadleafKind, readonly Bough[]>();
+
+/** The boughs of `kind`: one at the end of every limb's fork, the rest wherever the envelopes leave room, by a hash of their own. */
+export function broadleafBoughs(kind: BroadleafKind): readonly Bough[] {
+  const cached = boughCache.get(kind);
+  if (cached) return cached;
+  const { more, apart, wide, high } = BOUGHS[kind];
+  const rng = new Rng(9417);
+  const clusters = broadleafClusters(kind);
+  const list: Bough[] = [];
+  const add = (at: Point, keep: boolean): void => {
+    const w = rng.range(...wide);
+    list.push({ at, scale: [w, rng.range(...high), w * rng.range(0.8, 1.15)], keep });
+  };
+  if (kind === 'tree') for (const end of [...TREE_FORKS.flat(), ...TREE_LEADERS]) add(end, true);
+  else add(clusters[0]!.at, true);
+  for (let tries = 0, n = list.length; list.length < n + more && tries < 6000; tries++) {
+    const c = clusters[rng.int(0, clusters.length - 1)]!;
+    const d = new THREE.Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1));
+    if (d.length() > 1) continue;
+    // Out toward the envelope's surface, where the light is.
+    d.normalize().multiplyScalar(0.46);
+    const at: Point = [c.at[0] + d.x * c.scale[0], c.at[1] + d.y * c.scale[1], c.at[2] + d.z * c.scale[2]];
+    if (list.some((b) => Math.hypot(b.at[0] - at[0], (b.at[1] - at[1]) * 1.25, b.at[2] - at[2]) < apart * (tries < 3000 ? 1 : 0.8))) continue;
+    // Under the crown's shoulder only beside a limb's own: with its neighbours gone it would hang in the air.
+    if (kind === 'tree' && at[1] < 5.2 && !list.some((b) => b.keep && Math.hypot(b.at[0] - at[0], b.at[1] - at[1], b.at[2] - at[2]) < 0.92)) continue;
+    add(at, false);
+  }
+  boughCache.set(kind, list);
+  return list;
+}
+
 /** Leaf cards per canopy: each a spray of the atlas on two triangles, drawn from both sides (props.ts leafMaterial). */
 export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 340, bush: 130, cypress: 240 };
 /**
@@ -117,9 +162,52 @@ function hullSamples(kind: BroadleafKind): number[] {
   return samples;
 }
 
-/** Whether `p` (local) lies in some cluster's envelope with `margin` to spare. */
-function inEnvelope(clusters: readonly FoliageCluster[], p: THREE.Vector3, margin: number): boolean {
-  return clusters.some(({ scale, at }) => Math.hypot(p.x - at[0], p.y - at[1], p.z - at[2]) <= Math.max(...scale) - margin);
+/**
+ * Whether a leaf at `p` (local) on the bough round `at` keeps in the envelopes, in a storm, whatever size its tree gives the
+ * bough: everywhere it can go is a box, so one envelope holding the box's corners holds all of it.
+ */
+function staysIn(clusters: readonly FoliageCluster[], at: Point, p: THREE.Vector3): boolean {
+  const ends = (v: number, a: number, least: number) => [v, a + (v - a) * least];
+  const [xs, ys, zs] = [ends(p.x, at[0], LOBE_SIZE.wide), ends(p.y, at[1], LOBE_SIZE.high), ends(p.z, at[2], LOBE_SIZE.wide)];
+  const margin = leafMargin(Math.max(...ys));
+  return clusters.some((c) => {
+    const r = Math.max(...c.scale) - margin;
+    return xs.every((x) => ys.every((y) => zs.every((z) => Math.hypot(x - c.at[0], y - c.at[1], z - c.at[2]) <= r)));
+  });
+}
+
+/** Each vertex's bough: its middle, and a number of its own, odd where a limb ends in it. */
+const LOBE = 'aLobe';
+
+/**
+ * No two crowns alike off one model: by a hash of where the tree stands each of its boughs is shorter, flatter or not
+ * there at all, drawn in toward its own middle, so that the leaves stay in the envelopes the camera keeps clear of. For a vertex shader, after begin_vertex and before the wind.
+ */
+export const LOBE_GLSL = /* glsl */ `
+#ifdef USE_INSTANCING
+if ( aLobe.w >= 0.0 ) {
+  vec2 lobeAt = mod( floor( instanceMatrix[ 3 ].xz * 4.0 ), 1024.0 );
+  vec3 lobeHash = fract( sin( vec3( dot( lobeAt, vec2( 12.9898, 78.233 ) ), dot( lobeAt, vec2( 39.346, 11.135 ) ), dot( lobeAt, vec2( 73.156, 52.235 ) ) ) + aLobe.w * vec3( 7.13, 3.71, 5.39 ) ) * 43758.5453 );
+  vec3 lobeSize = vec3( mix( ${LOBE_SIZE.wide}, 1.0, lobeHash.y ), mix( ${LOBE_SIZE.high}, ${LOBE_SIZE.highest}, lobeHash.z ), mix( ${LOBE_SIZE.wide}, 1.0, fract( lobeHash.y * 7.0 ) ) );
+  // (An odd number is a limb's.)
+  lobeSize *= mod( aLobe.w, 2.0 ) > 0.5 ? 1.0 : step( ${LOBE_GONE.toFixed(2)}, lobeHash.x );
+  transformed = aLobe.xyz + ( transformed - aLobe.xyz ) * lobeSize;
+}
+#endif`;
+
+/** A copy of `g` whose crowns all keep every bough: the apple trees', whose fruit hangs on them. */
+export function wholeCrown(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const c = g.clone();
+  const a = c.getAttribute(LOBE);
+  for (let i = 0; i < a.count; i++) a.setW(i, -1);
+  return c;
+}
+
+/** `g`, leaves and the middles of their boughs, made larger or smaller. */
+export function scaledLeaves(g: THREE.BufferGeometry, x: number, y: number, z: number): THREE.BufferGeometry {
+  const a = g.getAttribute(LOBE);
+  for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getX(i) * x, a.getY(i) * y, a.getZ(i) * z);
+  return g.scale(x, y, z);
 }
 
 const broadleafCache = new Map<BroadleafKind, { geometry: THREE.BufferGeometry; samples: number[]; cards: number }>();
@@ -129,9 +217,10 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
   if (cached) return cached;
   const clusters = broadleafClusters(kind);
   const rng = new Rng(kind === 'bush' ? 4412 : 4411);
-  const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [];
-  const push = (p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, shade: number, warm: number): void => {
+  const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [], lobe: number[] = [];
+  const push = (p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, shade: number, warm: number, ci: number): void => {
     pos.push(p.x, p.y, p.z);
+    lobe.push(...boughs[ci]!.at, ci * 2 + (boughs[ci]!.keep ? 1 : 0));
     nrm.push(n.x, n.y, n.z);
     uv.push(u, v);
     col.push(shade * (1 + warm), shade, shade * (0.92 - warm * 0.5));
@@ -139,7 +228,8 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
   // The cards: sprays round each cluster, the twig end inward, each inside the envelopes with the storm margin. The
   // every fifth is the rim's: smaller open sprays near the clusters' surface, standing out from it (their face across
   // the radius rather than along it), so a crown's outline seen from any side breaks into sprays of leaves.
-  const volume = clusters.map(({ scale }) => scale[0] * scale[1] * scale[2]);
+  const boughs = broadleafBoughs(kind);
+  const volume = boughs.map(({ scale }) => (scale[0] * scale[1] * scale[2]) ** 0.75);
   const total = volume.reduce((a, b) => a + b, 0);
   // A card's half side: large enough that the cards cover a crown thickly (half their area again over 140 and 72 cards
   // of 0.28-0.41 and 0.17-0.26 m) within the triangle budget of a tree drawn hundreds of times a street.
@@ -148,19 +238,21 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
   const bottom = Math.min(...clusters.map(({ at, scale }) => at[1] - scale[1]));
   const top = Math.max(...clusters.map(({ at, scale }) => at[1] + scale[1]));
   const centre = new THREE.Vector3(), d = new THREE.Vector3(), n = new THREE.Vector3(), up = new THREE.Vector3(), right = new THREE.Vector3();
-  const corner = new THREE.Vector3(), normal = new THREE.Vector3(), out = new THREE.Vector3();
+  const corner = new THREE.Vector3(), normal = new THREE.Vector3(), out = new THREE.Vector3(), whole = new THREE.Vector3();
+  const middle = (bottom + top) / 2;
   let cards = 0;
   for (let attempt = 0; cards < LEAF_CARDS[kind] && attempt < 20000; attempt++) {
     // Rim and body cards alternate through the list, so a far crown drawn with its first LEAF_CARDS_FAR cards keeps both.
     const rim = cards % 5 === 0;
     let pick = rng.range(0, total);
     let ci = 0;
-    while (ci < clusters.length - 1 && pick > volume[ci]!) pick -= volume[ci++]!;
-    const { scale, at } = clusters[ci]!;
+    while (ci < boughs.length - 1 && pick > volume[ci]!) pick -= volume[ci++]!;
+    const { scale, at, keep } = boughs[ci]!;
     d.set(rng.range(-1, 1), rng.range(-0.55, 1), rng.range(-1, 1));
     if (d.lengthSq() < 1e-3) continue;
     d.normalize();
-    const f = rim ? rng.range(0.6, 0.85) : rng.range(0.35, 0.9);
+    // Close round a bough without a limb: a spray far out from it would hang in the air by itself.
+    const f = (rim ? rng.range(0.6, 0.85) : rng.range(0.35, 0.9)) * (keep ? 1 : 0.72);
     centre.set(at[0] + d.x * scale[0] * f, at[1] + d.y * scale[1] * f, at[2] + d.z * scale[2] * f);
     if (rim) {
       // Facing across the radius, its top outward.
@@ -178,22 +270,26 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
     const s = rng.range(half[0]!, half[1]!) * (rim ? 0.75 : 1) * (attempt > 8000 ? 0.75 : 1);
     const corners: THREE.Vector3[] = [];
     for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) corners.push(centre.clone().addScaledVector(right, a * s).addScaledVector(up, b * s));
-    if (!corners.every((c) => inEnvelope(clusters, c, leafMargin(c.y)))) continue;
+    if (!corners.every((c) => staysIn(clusters, at, c))) continue;
     // Inside the crown, three in five cards are dense clumps, which give it body; the rest, and every rim card, are open sprays.
     const [u0, v0, u1, v1] = LEAF_TILES[!rim && f < 0.7 && rng.chance(0.6) ? 3 : rng.int(0, 2)]!;
     const uvs = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]] as const;
     // Lighter outward and upward: 0.62 of the light at the crown's foot, the full light at its top.
     const height = Math.min(1, Math.max(0, (centre.y - bottom) / (top - bottom)));
-    const shade = (0.62 + 0.38 * Math.sqrt(height)) * (0.9 + f * 0.2) + rng.range(-0.06, 0.06);
-    const warm = rng.range(-0.04, 0.06);
+    // And so is each of its boughs, whose sprays are none of them the same green.
+    const shade = (0.56 + 0.44 * Math.sqrt(height)) * (0.72 + 0.28 * Math.min(1, 0.65 + 0.6 * d.y)) * (0.84 + f * 0.3) + rng.range(-0.09, 0.1);
+    const warm = rng.range(-0.06, 0.1);
     // Both sides carry the same normal, bent out from the cluster, so the canopy shades as one soft mass.
     out.copy(d);
     if (n.dot(out) < 0) n.negate();
     const quad = (order: readonly number[]): void => {
       for (const k of order) {
         corner.copy(corners[k]!);
-        normal.set((corner.x - at[0]) / scale[0], (corner.y - at[1]) / scale[1], (corner.z - at[2]) / scale[2]).normalize().multiplyScalar(0.7).addScaledVector(n, 0.3).normalize();
-        push(corner, normal, uvs[k]![0], uvs[k]![1], shade, warm);
+        normal.set((corner.x - at[0]) / scale[0], (corner.y - at[1]) / scale[1], (corner.z - at[2]) / scale[2]).normalize();
+        // Half the whole crown's roundness and half the bough's: by its own alone each was lit as a ball.
+        whole.set(corner.x, (corner.y - middle) * 0.8, corner.z).normalize();
+        normal.multiplyScalar(0.4).addScaledVector(whole, 0.35).addScaledVector(n, 0.35).normalize();
+        push(corner, normal, uvs[k]![0], uvs[k]![1], shade, warm, ci);
       }
     };
     quad([0, 1, 2, 0, 2, 3]);
@@ -205,6 +301,7 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geometry.setAttribute(LOBE, new THREE.Float32BufferAttribute(lobe, 4));
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   geometry.userData.leafCards = cards;
@@ -378,6 +475,9 @@ export const TREE_FORKS: readonly Point[][] = [
   [[0.75, 5.3, 1.4], [-0.55, 4.9, 1.0]],
 ];
 
+/** The branches the trunk itself ends in, up into the crown's top. */
+const TREE_LEADERS: readonly Point[] = [[0.5, 7.35, 0.35], [-0.55, 7.2, -0.25], [-0.45, 6.6, 0.95]];
+
 /** The trunk's height: it tapers from its flared foot into the canopy's middle. */
 const TRUNK_TOP = 6.2;
 
@@ -394,7 +494,7 @@ function trunkShade(y: number): number {
 /**
  * The broadleaf tree's woody frame: a trunk that flares into five root buttresses at its foot (at most 0.3 m out,
  * inside the 0.32 m collider) and tapers as it bends a little on its way up, four limbs that leave it under the canopy
- * and fork into two branches each, all barked (barkTextures). 238 triangles.
+ * and fork into two branches each, all barked (barkTextures), and three more off its top. 244 triangles.
  */
 export function treeTrunkGeometry(): THREE.BufferGeometry {
   const flare = (a: number, y: number) => 1 + 0.45 * Math.exp(-y / 0.22) * (0.68 + 0.32 * Math.cos(5 * a + 0.7));
@@ -410,14 +510,16 @@ export function treeTrunkGeometry(): THREE.BufferGeometry {
     // The limb bows up a little on its way out.
     const mid: Point = [(l.from[0] + l.to[0]) * 0.5, (l.from[1] + l.to[1]) * 0.5 + 0.08, (l.from[2] + l.to[2]) * 0.5];
     parts.push(barkTube([l.from, mid, l.to], [0, 0.5, 1], 5, (t) => l.r0 + (l.r1 - l.r0) * t, () => 0.95, l.from[1]));
-    for (const end of TREE_FORKS[k]!) parts.push(barkTube([l.to, end], [0, 1], 4, (t) => l.r1 * (0.8 - 0.45 * t), () => 1, l.to[1]));
+    // (Short of the bough's middle, so that its tip is among the leaves.)
+    for (const end of TREE_FORKS[k]!) parts.push(barkTube([l.to, l.to.map((v, q) => v + (end[q]! - v) * 0.84) as unknown as Point], [0, 1], 3, (t) => l.r1 * (0.8 - 0.45 * t), () => 1, l.to[1]));
   });
+  TREE_LEADERS.forEach((end, k) => parts.push(barkTube([[0.08, 5.1 + 0.35 * k, 0], end], [0, 1], 3, (t) => 0.06 - 0.04 * t, () => 1, 5)));
   return merge(parts);
 }
 
 /**
  * The trunk drawn when its batch is far from the camera (PropsView's distance level): the same flared trunk on five
- * sides, its four limbs straight out to between their forks, three-sided. 54 triangles, 242 near.
+ * sides, its four limbs straight out to between their forks, three-sided. 54 triangles, 244 near.
  */
 export function treeTrunkFarGeometry(): THREE.BufferGeometry {
   const flare = (y: number) => 1 + 0.38 * Math.exp(-y / 0.22);
@@ -506,10 +608,11 @@ export const PALM_BARK_ID = 'tex.palm_bark';
  * The crown drawn with the scanned frond: folded strips along drooping ribs, thirty green in four whorls from the young upright
  * ones at the middle to the old that hang, then a skirt of dead ones down the trunk.
  */
-export function palmCrownGeometry(): THREE.BufferGeometry {
+export function palmCrownGeometry(far = false): THREE.BufferGeometry {
   const positions: number[] = [], normals: number[] = [], uvs: number[] = [], colors: number[] = [], index: number[] = [];
   const h = (k: number, salt: number) => hashInts(k, salt) / 4294967296;
-  const SEG = 6;
+  // From far off a frond's curve is a third as fine.
+  const SEG = far ? 2 : 6;
   const frond = (k: number, yaw: number, elev: number, droop: number, length: number, dry: boolean, y0: number): void => {
     const ax = Math.sin(yaw), az = Math.cos(yaw);
     const first = positions.length / 3;
@@ -562,8 +665,8 @@ export function palmCrownGeometry(): THREE.BufferGeometry {
 }
 
 /** The trunk for the scanned bark: the drawn one with its rings' flare taken down to scars, its shading to a grey of its own height. */
-export function palmBarkTrunkGeometry(): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(0.135, 0.19, PALM_TOP, 10, 14, true).translate(0, PALM_TOP / 2, 0);
+export function palmBarkTrunkGeometry(far = false): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(0.135, 0.19, PALM_TOP, far ? 5 : 10, far ? 5 : 14, true).translate(0, PALM_TOP / 2, 0);
   const p = g.getAttribute('position'), uv = g.getAttribute('uv');
   const colors = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
@@ -576,9 +679,9 @@ export function palmBarkTrunkGeometry(): THREE.BufferGeometry {
   }
   g.computeVertexNormals();
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const crown = new THREE.CylinderGeometry(0.21, 0.17, 0.75, 10).translate(palmCurve(8.38), 8.33, 0);
+  const crown = new THREE.CylinderGeometry(0.21, 0.17, 0.75, far ? 5 : 10).translate(palmCurve(8.38), 8.33, 0);
   crown.setAttribute('color', new THREE.BufferAttribute(new Float32Array(crown.getAttribute('position').count * 3).fill(0.75), 3));
-  return merge([g.toNonIndexed(), crown.toNonIndexed(), palmBoot()]);
+  return merge([g.toNonIndexed(), crown.toNonIndexed(), ...(far ? [] : [palmBoot()])]);
 }
 
 /** Curved rachises and tapered paired leaflets have an open feathered silhouette, without alpha cards. */

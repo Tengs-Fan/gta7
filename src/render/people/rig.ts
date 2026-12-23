@@ -14,12 +14,16 @@ export const BONES = [
 ] as const;
 /** The bones of a face seen close, all in the head's frame but for what a look, a blink or a shout does to them. */
 export const FACE = ['LEye', 'REye', 'LEyeBlinkTop', 'REyeBlinkTop', 'LEyeBlinkBottom', 'REyeBlinkBottom', 'MJaw'] as const;
+/** ...and its lips, brows and cheeks, which only shift a little: with the head, the lower lip with the jaw (Body.soft). */
+export const SOFT = ['MUpperLip', 'MBottomLip', 'LMouthCorner', 'RMouthCorner', 'LInnerEyebrow', 'RInnerEyebrow', 'LOuterEyebrow', 'ROuterEyebrow', 'LCheek', 'RCheek'] as const;
 /** The fingers, thumb first, three joints each, the left hand's then the right's: posed from a table (hands.ts). */
 export const FINGERS = (['L', 'R'] as const).flatMap((s) => [0, 1, 2, 3, 4].flatMap((f) => ['', '1', '2'].map((j) => `${s} Finger${f}${j}`)));
 
 export const N = BONES.length;
 export const FACE_AT = N;
-export const FINGERS_AT = N + FACE.length;
+export const SOFT_AT = FACE_AT + FACE.length;
+export const JAW_AT = SOFT_AT - 1;
+export const FINGERS_AT = SOFT_AT + SOFT.length;
 export const PER_HAND = FINGERS.length / 2;
 
 export const PELVIS = 0;

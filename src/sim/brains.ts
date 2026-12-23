@@ -1,6 +1,6 @@
 // AI state for on-foot NPCs (civilians, gangs, cops). Behaviour lives in peds.ts / police.ts.
 
-import type { Character, Vehicle } from './entities';
+import type { Character, CharacterAct, Vehicle } from './entities';
 
 export type PedMode =
   | 'wander' // follow the sidewalk graph
@@ -16,7 +16,9 @@ export type PedMode =
   | 'phone' // a witness on the phone to the police (see witnesses.ts)
   | 'sit' // on a bench, or on his way to one or back from it (streetLife.ts)
   | 'chat' // stopped on the pavement with one or two others (streetLife.ts)
-  | 'browse'; // looking in a shop window (streetLife.ts)
+  | 'browse' // looking in a shop window, his back to a wall, or at a bus stop (streetLife.ts)
+  | 'watch' // stopped for something going on: staring, filming, ringing for help, helping (crowd.ts)
+  | 'shop'; // the clerk or a customer of a shop with a room (shops.ts moves them)
 
 export interface PedBrain {
   mode: PedMode;
@@ -54,6 +56,8 @@ export interface PedBrain {
    */
   stepSide: number;
   stepTurned: boolean;
+  /** A shop's (shops.ts): what is going on in the street is not theirs to run from. */
+  indoors: boolean;
   /**
    * Gang members (gangs.ts): when they turned on the player for coming armed into their turf (-Infinity: not so), and
    * whether he attacked them or their crew (then leaving the turf does not calm them).
@@ -78,8 +82,23 @@ export interface PedBrain {
   spotX: number;
   spotZ: number;
   spotYaw: number;
+  /** What he does there (Character.act, once he stands there): 'none' at a shop window. */
+  spotAct: CharacterAct;
   /** Hurrying over a crossing to be off it before its traffic's green (PedSystem.pace), until the far side. */
   hurry: boolean;
+  /**
+   * Round people in his way (crowd.ts): the angle (rad, to his left) he goes off his line now and the one he makes for,
+   * till when he looks no further, whom he is passing on which side and until when, whether he waits for the way to clear;
+   * and the seconds left of a step out of a running player's way.
+   */
+  aside: number;
+  asideTo: number;
+  glance: number;
+  passing: number;
+  side: number;
+  sideUntil: number;
+  waits: boolean;
+  step: number;
 }
 
 export function makeBrain(mode: PedMode): PedBrain {
@@ -109,6 +128,7 @@ export function makeBrain(mode: PedMode): PedBrain {
     lastZ: 0,
     stepSide: 0,
     stepTurned: false,
+    indoors: false,
     turfAggroAt: -Infinity,
     provoked: false,
     angryCar: null,
@@ -122,6 +142,15 @@ export function makeBrain(mode: PedMode): PedBrain {
     spotX: 0,
     spotZ: 0,
     spotYaw: 0,
+    spotAct: 'none',
     hurry: false,
+    aside: 0,
+    asideTo: 0,
+    glance: 0,
+    passing: -1,
+    side: 0,
+    sideUntil: 0,
+    waits: false,
+    step: 0,
   };
 }

@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Effects } from '../../src/render/effects';
 import { GameRenderer, HEADLIGHT_INTENSITY } from '../../src/render/renderer';
 import { DentedGeometry, displace, triangulateCDT, type Pt } from '../../src/render/vehicleGeometry';
-import { cabinLayout, endRounding, leanRoom, VehicleView, VehicleViewPool, vehicleGlass } from '../../src/render/vehicleView';
+import { cabinLayout, endRounding, leanRoom, setVehicleDetail, VehicleView, VehicleViewPool, vehicleGlass } from '../../src/render/vehicleView';
 import { MAX_DENTS, type Dent, type Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
 import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
@@ -1272,7 +1272,9 @@ describe('round-2 fixes: wrecks, lamps, livery, lean and dents', () => {
     expect(hard.dents.some((d) => d.ly === hard.spec.height)).toBe(true);
   });
 
-  it('a dent change re-shapes only the triangles near it, exactly as a full rebuild would', () => {
+  it.each([['High', true], ['Medium', false]] as const)('a dent change re-shapes only the triangles near it, exactly as a full rebuild would (%s)', (_, high) => {
+    // (The tiers bend a panel differently: vehicleGeometry.ts blowsOf.)
+    setVehicleDetail(high);
     const sim = makeSim({ world: W });
     const p = spot(sim);
     const v = sim.spawnVehicle('bus', p.x, p.z, 0);
@@ -1292,7 +1294,7 @@ describe('round-2 fixes: wrecks, lamps, livery, lean and dents', () => {
     expect(dented.touched).toBeLessThan(triangles * 0.25);
     // The same shape as displacing everything from scratch.
     const ref = shared.clone();
-    displace(shared.getAttribute('position').array, ref.getAttribute('position').array as Float32Array, v.dents);
+    displace(shared.getAttribute('position').array, ref.getAttribute('position').array as Float32Array, v.dents, high);
     const a = meshNamed(view, 'body').geometry;
     {
       const got = a.getAttribute('position').array;
@@ -1310,7 +1312,7 @@ describe('round-2 fixes: wrecks, lamps, livery, lean and dents', () => {
       const gn = a.getAttribute('normal');
       const at = (p: THREE.Vector3): THREE.Vector3 => {
         const out = new Float32Array(3);
-        displace([p.x, p.y, p.z], out, v.dents);
+        displace([p.x, p.y, p.z], out, v.dents, high);
         return new THREE.Vector3(out[0], out[1], out[2]);
       };
       const p = new THREE.Vector3();

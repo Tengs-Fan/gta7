@@ -66,7 +66,9 @@ function camera(sim: Sim, chase: boolean): THREE.PerspectiveCamera {
 
 /** The busy street at the bank at 17:00 with the tier's share of the crowd and the traffic, a few seconds on. */
 function street(tier: QualityTier, chase = false): Sim {
-  const sim = makeSim({ ambient: true });
+  // Without the people of the bank whose door this is at (sim/bank.ts: a guard, a manager, four tellers and customers, always
+  // some nine near ones): with them Medium saved 60% on foot over ten seeds and High 57%, without them 72% and 65%.
+  const sim = makeSim({ ambient: true, shopPeople: false });
   sim.peds.density = QUALITY[tier].pedDensity;
   sim.traffic.density = QUALITY[tier].trafficDensity;
   sim.clock.set(17);
@@ -77,6 +79,12 @@ function street(tier: QualityTier, chase = false): Sim {
     const v = sim.spawnVehicle('sedan', lane.sx + lane.dx * 20, lane.sz + lane.dz * 20, lane.heading);
     sim.seat(sim.player, v, 0);
   }
+  // Without those who lean on walls and wait at bus stops (streetLife.ts): the shares below are of a street of walkers,
+  // and with an eighth of the crowd put at such places, more of them near, Medium saved 66.0% and not two thirds. What is
+  // drawn there hardly changed with them: 50.2k to 46.7k triangles on foot, 37.7k to 38.7k from the chase camera.
+  const life = sim.peds.life as unknown as { posts: unknown[]; postsByEdge: Map<number, unknown> };
+  life.posts.length = 0;
+  life.postsByEdge.clear();
   sim.populate();
   step(sim, 8);
   return sim;

@@ -10,19 +10,23 @@ from mathutils import Matrix, Vector
 mode, root, out, *names = sys.argv[sys.argv.index('--') + 1:]
 os.makedirs(out, exist_ok=True)
 BONES = ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head'] + [f'{s} {b}' for s in 'LR' for b in ('Clavicle', 'UpperArm', 'Forearm', 'Hand')] + [f'{s} {b}' for s in 'LR' for b in ('Thigh', 'Calf', 'Foot', 'Toe0')]
-# Bones only a person seen close has: the eyes, their lids and the jaw, turned with the pose, and the fingers, which take
-# a hand's pose from a table (src/render/people/hands.ts). Further off (the second and third level) they go with the
+# Bones only a person seen close has: the eyes, their lids and the jaw, turned with the pose; the lips, brows and cheeks,
+# which only shift a little in the head's frame (SOFT; the lower lip in the jaw's); and the fingers, which take a hand's pose from a table (src/render/people/hands.ts). Further off (the second and third level) they go with the
 # head, and from the third level the hands are whole.
 FACE = ['LEye', 'REye', 'LEyeBlinkTop', 'REyeBlinkTop', 'LEyeBlinkBottom', 'REyeBlinkBottom', 'MJaw']
+SOFT = ['MUpperLip', 'MBottomLip', 'LMouthCorner', 'RMouthCorner', 'LInnerEyebrow', 'RInnerEyebrow', 'LOuterEyebrow', 'ROuterEyebrow', 'LCheek', 'RCheek']
+# The bones that go with one of those, and how much with each.
+WITH = {'LUpperlip': ('MUpperLip',), 'RUpperlip': ('MUpperLip',), 'LMouthBottom': ('MBottomLip',), 'RMouthBottom': ('MBottomLip',), 'MMiddleEyebrow': ('LInnerEyebrow', 'RInnerEyebrow')}
 FINGERS = [f'{s} Finger{f}{j}' for s in 'LR' for f in range(5) for j in ('', '1', '2')]
-ALL = BONES + FACE + FINGERS
+ALL = BONES + FACE + SOFT + FINGERS
 # The bones each level of detail keeps.
 KEEP = (ALL, BONES + FINGERS, BONES)
 UP = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
 LODS = (1, 0.28, 0.07)
 ATLAS = (2048, 1024)
 # Where each of an avatar's textures goes in the atlas: x, y (from the bottom), size.
-CELL = {'body': (0, 0, 1024), 'head': (1024, 0, 768), 'opacity': (1792, 0, 256)}
+# (Glasses, which few wear, lie above the head, clear of the hair's cards.)
+CELL = {'body': (0, 0, 1024), 'head': (1024, 0, 768), 'opacity': (1792, 0, 256), 'glasses_opacity': (1024, 768, 256)}
 
 
 def load(path):
@@ -58,6 +62,12 @@ def kept(bone, keep=ALL):
     return ALL.index(short(bone.name))
 
 
+def shares(bone, keep):
+    """What of the bones kept a vertex on `bone` follows, and how much of each."""
+    to = [n for n in WITH.get(short(bone.name), ()) if n in keep]
+    return [(ALL.index(n), 1 / len(to)) for n in to] or [(kept(bone, keep), 1)]
+
+
 def pixels(path, size):
     img = bpy.data.images.load(path)
     img.colorspace_settings.name = 'Non-Color'
@@ -75,7 +85,7 @@ def person(name):
     rest = [{'name': n, 'parent': kept(bones[n].parent) if bones[n].parent else -1, 'q': turn(W @ bones[n].matrix_local), 'p': place((W @ bones[n].matrix_local).to_translation())} for n in ALL]
     files = {os.path.basename(p).lower(): p for p in glob.glob(f'{d}/Textures/*.tga')}
     # (Some name the colour of the clothes after it: m154_body_color_blue.tga.)
-    find = lambda k: next((p for f, p in sorted(files.items()) if f.endswith(k + '.tga') or f'{k}_' in f), None)
+    find = lambda k: next((p for f, p in sorted(files.items()) if (f.endswith(k + '.tga') or f'{k}_' in f) and ('glasses' in k) == ('glasses' in f)), None)
     # (With no textures downloaded build.mjs keeps the atlas the person already has.)
     for kind in ('color', 'normal') if files else ():
         atlas = np.zeros((ATLAS[1], ATLAS[0], 4), np.float32)
@@ -85,7 +95,7 @@ def person(name):
             if not p:
                 continue
             a = pixels(p, s)
-            if cell != 'opacity' or kind == 'normal':
+            if 'opacity' not in cell or kind == 'normal':
                 a[..., 3] = 1
             atlas[y:y + s, x:x + s] = a
         (atlas[::-1] * 255 + 0.5).astype(np.uint8).tofile(f'{out}/{name}.{kind}.rgba')
@@ -103,13 +113,14 @@ def person(name):
             e = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
             me = e.to_mesh()
             nm = (UP @ o.matrix_world.to_3x3().inverted().transposed()).normalized()
-            group = {g.index: kept(arm.data.bones[g.name], KEEP[level]) for g in o.vertex_groups if g.name in arm.data.bones}
+            group = {g.index: shares(arm.data.bones[g.name], KEEP[level]) for g in o.vertex_groups if g.name in arm.data.bones}
             skin = []
             for v in me.vertices:
                 w = {}
                 for g in v.groups:
                     if g.group in group:
-                        w[group[g.group]] = w.get(group[g.group], 0) + g.weight
+                        for b, share in group[g.group]:
+                            w[b] = w.get(b, 0) + g.weight * share
                 top = sorted(w.items(), key=lambda x: -x[1])[:4] or [(0, 1)]
                 s = sum(x[1] for x in top) or 1
                 top = [(b, x / s) for b, x in top] + [(0, 0)] * (4 - len(top))
@@ -118,7 +129,7 @@ def person(name):
             uv = me.uv_layers[0].data
             for t in me.polygons:
                 mat = (o.material_slots[t.material_index].material.name if o.material_slots else '').lower()
-                x, y, s = CELL['head' if 'head' in mat else 'opacity' if 'opacity' in mat else 'body']
+                x, y, s = CELL['head' if 'head' in mat else 'glasses_opacity' if 'glasses' in mat else 'opacity' if 'opacity' in mat else 'body']
                 for i in t.loop_indices:
                     v = me.loops[i].vertex_index
                     P += at[v]

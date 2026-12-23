@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { hashInts } from '../../world/layout';
+import { DOOR_H, SIDE_WALL, type Place, type RoomKind } from '../../world/shops';
 import { GeoBuilder, type RGB } from '../geo';
 import { BANK_STEP_TOP, CELL_DESIGN, DOOR_OPENING, DOOR_U, SHOPS } from '../textures';
 import { canvas, toTexture } from '../textures/misc';
@@ -52,6 +53,27 @@ export interface KitDoorway {
   w: number;
   top: number;
   depth: number;
+}
+
+/** What the front of a shop one can walk into leaves to placeView.ts: its panes and its door, which are drawn there. */
+export interface PlaceFront {
+  place: Place<RoomKind>;
+  /** Every pane, the door's too, before the rendered interior: the whole front's glass from afar. */
+  far: GeoBuilder;
+  /** The panes that stay when the room behind is drawn. */
+  near: GeoBuilder;
+  doors: FrontDoor[];
+}
+
+/** A door's leaf and its pane, from its hinge: x along the front, z out to the street. */
+export interface FrontDoor {
+  leaf: GeoBuilder;
+  glass: GeoBuilder;
+  hinge: { x: number; z: number };
+  /** The way it swings: 1 for a leaf hung on its right (as seen from the street) that opens inwards, -1 the other way about. */
+  turn: 1 | -1;
+  /** Which of the place's ways in and out it hangs in (world/shops.ts Place.doors). */
+  way: number;
 }
 
 export interface FrontFrame {
@@ -143,19 +165,22 @@ export class ShopKit {
   /** The back of every front, behind its deepest doorway: hides what stands behind the building (buildings.ts depthFirst), never drawn. */
   readonly backs = new GeoBuilder();
 
+  readonly places: PlaceFront[] = [];
+
   /** Starts a front: what is drawn next belongs to it, and changes between near and far with it. */
-  private front(f: FrontFrame): Front {
+  private front(f: FrontFrame, open = false): Front {
     for (const b of [this.trim, this.fine, this.covers]) b.open((f.ax + f.bx) / 2, (f.az + f.bz) / 2);
     const w = new Front(this.trim.near, f, this.trim.far);
     // Short of the corners, where it would stand before the next wall's set-back panes.
     const [a, b, h] = [BACK, w.len - BACK, f.y1 - f.y0];
-    if (b > a) w.quad([[a, -BACK, 0], [b, -BACK, 0], [b, -BACK, h], [a, -BACK, h]], [0, 0, 1, 0, 1, 1, 0, 1], [0, 0, 0], this.backs);
+    if (b > a && !open) w.quad([[a, -BACK, 0], [b, -BACK, 0], [b, -BACK, h], [a, -BACK, h]], [0, 0, 1, 0, 1, 1, 0, 1], [0, 0, 0], this.backs);
     return w;
   }
 
-  /** A shop's front, its door the other way round when `flip`; returns its doorway for the lamps. */
-  shop(f: FrontFrame, plan: Pick<ShopFrontage, 'shop' | 'awning' | 'color' | 'building' | 'index' | 'side' | 'seed'>, flip = false): KitDoorway {
-    const w = this.front(f);
+  /** A shop's front, its door the other way round when `flip`; returns its doorway for the lamps. With `place`, the front of its room: glass and door where the room has them. */
+  shop(f: FrontFrame, plan: Pick<ShopFrontage, 'shop' | 'awning' | 'color' | 'building' | 'index' | 'side' | 'seed'>, flip = false, place?: Place): KitDoorway {
+    const w = this.front(f, !!place);
+    const own: PlaceFront | null = place ? { place, far: new GeoBuilder(true, true), near: new GeoBuilder(true, true), doors: [] } : null;
     const r = (k: number) => hashInts(f.seed, k, plan.building, 0x5c0b) / 4294967296;
     const name = SHOPS[plan.shop]!.name;
     const k = w.len / CELL_DESIGN.shop.w;
@@ -164,19 +189,21 @@ export class ShopKit {
     const paint = metal ? lin(r(2) < 0.5 ? 0x8a8c8c : 0x2b2c2d) : lin(PAINTS[Math.floor(r(2) * PAINTS.length)]!);
     const frame = metal ? paint : mul(paint, 0.92);
     const top = band - 0.98;
-    const winTop = Math.min(top - 0.12, 3.35);
-    const bulk = metal ? 0.42 : 0.62;
+    const winTop = place ? place.plan.front.top : Math.min(top - 0.12, 3.35);
+    const bulk = place ? place.plan.front.bulk - 0.06 : metal ? 0.42 : 0.62;
     const m = 0.16;
-    const doorS = (flip ? 1 - DOOR_U[plan.shop]! : DOOR_U[plan.shop]!) * w.len;
-    const doorHalf = 0.5 * Math.min(k, 1.1);
+    const doorS = place ? SIDE_WALL + place.plan.door.x * place.scale : (flip ? 1 - DOOR_U[plan.shop]! : DOOR_U[plan.shop]!) * w.len;
+    const doorHalf = place ? place.plan.door.half * place.scale : 0.5 * Math.min(k, 1.1);
     const d0 = doorS - doorHalf;
     const d1 = doorS + doorHalf;
-    const depth = DOOR_OPENING[plan.shop]!.depth + 0.25;
-    const step = hasStep(plan) ? STEP_TOP : 0;
+    const depth = place ? 0.1 : DOOR_OPENING[plan.shop]!.depth + 0.25;
+    const step = !place && hasStep(plan) ? STEP_TOP : 0;
     const room = ROOM[name] ?? 4;
-    const hours = packHours(shopHours(plan.shop, plan.seed));
+    const hours = packHours(place ? ALWAYS_OPEN : shopHours(plan.shop, plan.seed));
     const shut = r(3) < SHOPS[plan.shop]!.hours.shutter ? 1 : 0;
-    const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => this.pane(w, s0, s1, o, y0, y1, room, hours, shut, r(4) < 0.5);
+    const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => {
+      for (const g of own ? [own.far, own.near] : [this.glass]) this.pane(w, s0, s1, o, y0, y1, room, hours, place ? 0 : shut, !place && r(4) < 0.5, g);
+    };
 
     // The window's run and the door's bay, either way round.
     const winLeft = doorS > w.len / 2;
@@ -185,8 +212,8 @@ export class ShopKit {
     this.panels(w, a0, a1, 0, bulk, frame, metal);
     w.box(a0 - 0.03, a1 + 0.03, -0.06, 0.09, bulk, bulk + 0.06, mul(frame, 1.12), 'eb');
     // Glass, mullions, transom lights.
-    const bays = Math.max(2, Math.round((a1 - a0) / (metal ? 1.5 : 1.15)));
-    const transom = metal ? winTop : Math.min(2.72, winTop - 0.35);
+    const bays = place ? place.plan.front.bays : Math.max(2, Math.round((a1 - a0) / (metal ? 1.5 : 1.15)));
+    const transom = metal || place ? winTop : Math.min(2.72, winTop - 0.35);
     pane(a0, a1, -0.05, bulk + 0.06, winTop);
     for (let i = 0; i <= bays; i++) {
       const s = a0 + ((a1 - a0) * i) / bays;
@@ -211,7 +238,13 @@ export class ShopKit {
     w.quad([[d0, -depth, winTop], [d1, -depth, winTop], [d1, 0, winTop], [d0, 0, winTop]], [0, 0, 1, 0, 1, 1, 0, 1], lin(0x9a958a));
     pane(d0, d1, -depth + 0.02, dTop + 0.07, winTop);
     w.box(d0, d1, -depth, -depth + 0.07, dTop, dTop + 0.07, frame, 'et');
-    this.door(w, d0, d1, -depth, step, dTop, metal ? lin(0x7d7f80) : r(5) < 0.5 ? frame : lin(PAINTS[Math.floor(r(6) * PAINTS.length)]!), room, hours);
+    const doorPaint = metal ? lin(0x7d7f80) : r(5) < 0.5 ? frame : lin(PAINTS[Math.floor(r(6) * PAINTS.length)]!);
+    if (own) {
+      this.pane(w, d0, d1, -0.06, 0.02, dTop, room, hours, 0, false, own.far);
+      const [hx, , hz] = w.at(d1, -0.06, 0);
+      this.leaf(own, { x: hx, z: hz }, d1 - d0, doorPaint);
+      this.places.push(own);
+    } else this.door(w, d0, d1, -depth, step, dTop, doorPaint, room, hours);
     if (step) w.box(d0 - 0.15, d1 + 0.15, 0, 0.34, -0.02, STEP_TOP, lin(0x77736b));
 
     // The signboard under a moulding.
@@ -239,8 +272,205 @@ export class ShopKit {
     return { x: dx, z: dz, w: d1 - d0, top: f.y0 + winTop, depth };
   }
 
-  /** A lobby's front: tall panes in dark metal between stone, a pair of doors where `door` is its place along the wall. */
-  lobby(f: FrontFrame, door: number | null, hours: number, building: number): KitDoorway | null {
+  /**
+   * The base of a tower along one street wall, over its frontage (`f` from the pavement to the base's roof): piers in stone
+   * between the bays (`edges`) from the pavement to an entablature, or bronze boxes round the windows, or a screen of blades
+   * over them; round the door's bay a portal, a canopy hung on rods and, at some, flags. Returns where the canopy hangs.
+   */
+  towerBase(f: FrontFrame, edges: readonly number[], door: { bay: number; at: number } | null, o: { kind: number; stone: RGB; metal: RGB; cap: RGB; band: number }): { s0: number; s1: number; depth: number; y: number } | null {
+    for (const b of [this.trim, this.fine, this.covers]) b.open((f.ax + f.bx) / 2, (f.az + f.bz) / 2);
+    const w = new Front(this.trim.near, f, this.trim.far);
+    const r = (k: number) => hashInts(f.seed, k, 0x7ba5e) / 4294967296;
+    const H = f.y1 - f.y0;
+    const { stone, metal, cap, band } = o;
+    const dark = lin(GRANITE);
+    const inDoor = (i: number) => door !== null && (i === door.bay || i === door.bay + 1);
+    const pier = (s: number, half: number, out: number, top: number): void => {
+      w.box(s - half - 0.09, s + half + 0.09, -0.05, out + 0.09, 0, 0.62, dark);
+      if (o.kind === 1) this.ashlar(w, s - half, s + half, 0.62, top, -0.05, out, 2, 0.62, stone, hashInts(f.seed, Math.round(s * 10)));
+      else {
+        w.box(s - half, s + half, -0.05, out, 0.62, top, stone);
+        // Two flutes up its face.
+        for (const k of [-0.34, 0.1]) w.close.box(s + k * half * 2, s + k * half * 2 + 0.09, out, out + 0.03, 1.1, top - 0.3, mul(stone, 1.12), 'tb');
+      }
+      w.box(s - half - 0.08, s + half + 0.08, -0.05, out + 0.08, top - 0.32, top, cap);
+    };
+    if (o.kind <= 1) {
+      // Giant piers under an entablature with its deep cornice.
+      const top = H - 1.25;
+      edges.forEach((s, i) => {
+        if (!inDoor(i)) pier(Math.min(w.len - 0.35, Math.max(0.35, s)), 0.42, 0.3, top);
+      });
+      w.box(-0.3, w.len + 0.3, -0.05, 0.32, top, H - 0.3, stone);
+      w.box(-0.4, w.len + 0.4, -0.05, 0.42, top + 0.28, top + 0.38, cap);
+      w.box(-0.62, w.len + 0.62, -0.05, 0.66, H - 0.3, H + 0.02, cap);
+      if (o.kind === 0) for (let s = 0.3; s < w.len - 0.3; s += 0.7) w.on(this.fine, null).box(s, s + 0.3, 0.3, 0.55, H - 0.52, H - 0.3, cap);
+    } else if (o.kind === 2) {
+      // Each bay's upper windows in one bronze box standing out of the stone.
+      const [y0, y1] = [band + 0.55, H - 0.95];
+      for (let i = 0; i + 1 < edges.length; i++) {
+        const [a, b] = [edges[i]! + 0.55, edges[i + 1]! - 0.55];
+        if (b - a < 1.5 || y1 - y0 < 2) continue;
+        w.box(a, a + 0.22, 0, 0.55, y0, y1, metal);
+        w.box(b - 0.22, b, 0, 0.55, y0, y1, metal);
+        w.box(a, b, 0, 0.6, y1 - 0.02, y1 + 0.22, metal);
+        w.box(a, b, 0, 0.6, y0 - 0.22, y0, metal);
+      }
+      edges.forEach((s, i) => {
+        if (!inDoor(i)) pier(Math.min(w.len - 0.3, Math.max(0.3, s)), 0.34, 0.24, band - 0.05);
+      });
+      w.box(-0.45, w.len + 0.45, -0.05, 0.48, H - 0.4, H + 0.02, cap);
+    } else {
+      // Blades from over the shop windows past the roof, hung before the base's upper storeys.
+      const [y0, y1] = [band + 0.35, H + 1.3];
+      const n = Math.round(w.len / 0.95);
+      for (let i = 0; i <= n; i++) {
+        const s = Math.min(w.len - 0.04, Math.max(0.04, (w.len * i) / n));
+        w.close.box(s - 0.045, s + 0.045, 0.12, 0.62, y0, y1, metal);
+        if (i % 2 === 0) w.afar.box(s - 0.06, s + 0.06, 0.12, 0.62, y0, y1, metal);
+      }
+      for (const y of [y0 + 0.1, (y0 + y1) / 2, y1 - 0.4]) w.box(0, w.len, 0, 0.2, y, y + 0.16, mul(metal, 0.8));
+      edges.forEach((s, i) => {
+        if (!inDoor(i)) pier(Math.min(w.len - 0.3, Math.max(0.3, s)), 0.3, 0.2, band - 0.05);
+      });
+    }
+    if (!door) return null;
+    // The portal: two broad jambs and a lintel, in polished granite where the wall is pale and in pale stone where it is dark.
+    const [a, b] = [edges[door.bay]!, edges[door.bay + 1]!];
+    const face = stone[1] > 0.2 ? lin(0x3a3835) : lin(LIMESTONE);
+    const top = Math.min(H - 0.5, Math.max(band + 2.2, H * 0.72));
+    const j = 0.62;
+    const out = 0.72;
+    w.box(a - 0.2, a - 0.2 + j, -0.05, out, 0, top, face);
+    w.box(b + 0.2 - j, b + 0.2, -0.05, out, 0, top, face);
+    w.box(a - 0.2, b + 0.2, -0.05, out, top - 1.05, top, face);
+    w.box(a - 0.26, b + 0.26, -0.05, out + 0.06, top, top + 0.14, cap);
+    // The canopy: a deep steel tray with a lit soffit, on rods from the lintel.
+    const c = w.on(this.covers);
+    const y = Math.min(band - 0.75, 4.1);
+    const half = Math.min((b - a) / 2 + 0.7, 4.4);
+    const mid = Math.min(w.len - half, Math.max(half, (a + b) / 2));
+    const deep = Math.min(3, Math.max(1.8, f.gap + 1.1));
+    c.box(mid - half, mid + half, 0, deep, y, y + 0.34, mul(metal, 0.9));
+    c.box(mid - half - 0.05, mid + half + 0.05, deep - 0.08, deep + 0.05, y - 0.06, y + 0.44, cap);
+    w.quad([[mid - half + 0.25, 0.3, y - 0.012], [mid + half - 0.25, 0.3, y - 0.012], [mid + half - 0.25, deep - 0.3, y - 0.012], [mid - half + 0.25, deep - 0.3, y - 0.012]], [0, 0, 1, 0, 1, 1, 0, 1], lin(0xf2ead8));
+    for (const s of [mid - half + 0.5, mid + half - 0.5]) {
+      const [y0, y1] = [y + 0.3, Math.min(top - 0.4, y + 2.6)];
+      w.close.quad([[s - 0.03, deep - 0.4, y0], [s + 0.03, deep - 0.4, y0], [s + 0.03, out, y1], [s - 0.03, out, y1]], [0, 0, 1, 0, 1, 1, 0, 1], cap);
+    }
+    if (r(3) < 0.4) {
+      const cloth = lin(AWNINGS[Math.floor(r(4) * AWNINGS.length)]!);
+      for (const s of [a + 0.3, b - 0.3]) {
+        const yf = top + 0.3;
+        w.close.quad([[s - 0.035, out, yf], [s + 0.035, out, yf], [s + 0.035, out + 1.9, yf + 1.7], [s - 0.035, out + 1.9, yf + 1.7]], [0, 0, 1, 0, 1, 1, 0, 1], lin(0xb8bcc0));
+        const fold = (k: number, t: number): [number, number, number] => [s + 0.05 + 0.09 * Math.sin(k * 1.9 + t * 2), out + 0.55 + k * 0.32, yf + 0.5 + k * 0.29 - t * 1.75];
+        for (let k = 0; k < 4; k++) w.quad([fold(k, 1), fold(k + 1, 1), fold(k + 1, 0), fold(k, 0)], [0, 0, 1, 0, 1, 1, 0, 1], mul(cloth, k % 2 ? 0.86 : 1));
+      }
+    }
+    return { s0: mid - half, s1: mid + half, depth: deep, y };
+  }
+
+  /** A revolving door in a lobby's opening `half` m either side of `s`: a glass drum with four leaves under a steel lid. */
+  private revolving(w: Front, s: number, half: number, o: number, head: number, c: RGB, room: number, hours: number): void {
+    const n = 14;
+    const p = (i: number, k = 1): [number, number] => {
+      const a = (i / n) * Math.PI * 2;
+      return [s - Math.cos(a) * half * k, o + Math.sin(a) * half * k];
+    };
+    const wall = (a: readonly [number, number], b: readonly [number, number], y0: number, y1: number, col: RGB) => w.quad([[a[0], a[1], y0], [b[0], b[1], y0], [b[0], b[1], y1], [a[0], a[1], y1]], [0, 0, 1, 0, 1, 1, 0, 1], col);
+    for (let i = 0; i < n / 2; i++) {
+      wall(p(i), p(i + 1), head, head + 0.32, c);
+      wall(p(i), p(i + 1), 0, 0.1, mul(c, 0.7));
+      w.quad([[s, o, head], [...p(i + 1), head], [...p(i), head], [...p(i), head]], [0, 0, 1, 0, 1, 1, 0, 1], mul(c, 0.6));
+      // Curved glass at the sides; the way in is the middle of the arc.
+      if (i === 2 || i === 3 || i === 4) continue;
+      const [a, b] = [p(i), p(i + 1)];
+      this.glass.seed = hours;
+      w.quad([[a[0], a[1], 0.1], [b[0], b[1], 0.1], [b[0], b[1], head], [a[0], a[1], head]], [a[0], 0.1, b[0], 0.1, b[0], head, a[0], head], [w.len, room, 0], this.glass);
+      this.glass.seed = 0;
+    }
+    for (const i of [0, 2, 5, 7]) {
+      const [x, z] = p(i);
+      w.box(x - 0.035, x + 0.035, z - 0.05, z + 0.035, 0, head, c, 'tb');
+    }
+    // The leaves, a little off square to the street, each a frame round its glass.
+    for (const a of [0.55, 0.55 + Math.PI / 2]) {
+      const [x, z] = [Math.cos(a) * half * 0.94, Math.sin(a) * half * 0.94];
+      for (const [y0, y1] of [[0.06, 0.32], [1.0, 1.08], [head - 0.14, head]] as const) wall([s - x, o + z], [s + x, o - z], y0, y1, c);
+      for (const k of [-1, 1]) wall([s - x * k, o + z * k], [s - x * k * 0.92, o + z * k * 0.92], 0.06, head, c);
+    }
+    w.box(s - 0.05, s + 0.05, o - 0.05, o + 0.05, 0, head, c, 'tb');
+  }
+
+  /**
+   * A country store's timber front (country/town.ts), from wall to wall: panelled bulkheads under show windows of old
+   * glass in painted bars, a row of small lights over them, a pair of half-glazed doors set back between slanting reveals
+   * at `door`, all under a boarded frieze. `kind` is what the shop behind the glass sells.
+   */
+  countryFront(f: FrontFrame, door: number, kind: 'store' | 'guns' | 'diner' | 'saloon' | 'office', paint: RGB, trim: RGB, hours: number): KitDoorway {
+    const w = this.front(f);
+    const room = { store: 2, guns: 4, diner: 3, saloon: 6, office: 5 }[kind];
+    const top = f.y1 - f.y0;
+    const dark = mul(paint, 0.62);
+    const half = 0.92;
+    // As deep as a false front is thick, less its back.
+    const depth = 0.34;
+    const [d0, d1] = [door - half, door + half];
+    const bulk = kind === 'diner' ? 0.85 : 0.68;
+    const winTop = top - 0.62;
+    const lights = winTop - 0.02;
+    const run = (a0: number, a1: number) => {
+      if (a1 - a0 < 0.6) return;
+      const n = Math.max(1, Math.round((a1 - a0) / 2.3));
+      const bay = (a1 - a0) / n;
+      this.panels(w, a0, a1, 0, bulk, paint, false);
+      w.box(a0, a1, -0.06, 0.16, bulk, bulk + 0.07, trim);
+      this.pane(w, a0, a1, -0.08, bulk + 0.07, winTop, room, hours, 0, false);
+      this.pane(w, a0, a1, -0.08, winTop + 0.08, top - 0.1, room, hours, 0, false);
+      w.box(a0, a1, -0.1, 0.05, winTop, winTop + 0.08, trim, 'e');
+      for (let i = 0; i <= n; i++) {
+        const s = a0 + bay * i;
+        const e = i === 0 || i === n;
+        w.box(Math.max(a0, s - 0.09), Math.min(a1, s + 0.09), -0.1, 0.12, bulk + 0.07, top, trim, 'tb');
+        w.close.box(Math.max(a0, s - 0.13), Math.min(a1, s + 0.13), 0, 0.17, 0, bulk, trim, 't');
+        if (e) continue;
+        w.close.box(s - 0.13, s + 0.13, 0.1, 0.16, top - 0.16, top, trim);
+      }
+      for (let i = 0; i < n; i++) {
+        const s = a0 + bay * i;
+        // Two bars to a window, five small lights over it.
+        if (kind !== 'diner') for (const k of [1 / 3, 2 / 3]) w.close.box(s + bay * k - 0.02, s + bay * k + 0.02, -0.1, -0.02, bulk + 0.07, lights, trim, 'tb');
+        for (let k = 1; k < 5; k++) w.close.box(s + (bay * k) / 5 - 0.014, s + (bay * k) / 5 + 0.014, -0.1, -0.03, winTop + 0.08, top - 0.1, trim, 'tb');
+      }
+    };
+    run(0.05, d0 - 0.12);
+    run(d1 + 0.12, w.len - 0.05);
+    // The doors, set back, in a boarded recess.
+    for (const [a, b] of [[d0 - 0.12, d0], [d1, d1 + 0.12]] as const) {
+      w.box(a, b, -depth, 0.14, 0, top, trim, 't');
+    }
+    w.box(d0, d1, -depth, 0.1, -0.02, 0.09, lin(0x6a5a47), 'e');
+    w.quad([[d0, -depth, winTop + 0.3], [d1, -depth, winTop + 0.3], [d1, 0, winTop + 0.3], [d0, 0, winTop + 0.3]], [0, 0, 1, 0, 1, 1, 0, 1], mul(trim, 0.7));
+    w.box(d0, d1, -0.06, 0.1, winTop + 0.3, top, paint, 'e');
+    const head = 2.28;
+    this.pane(w, d0, d1, -depth + 0.02, head + 0.08, winTop + 0.3, room, hours, 0, false);
+    w.box(d0, d1, -depth, -depth + 0.09, head, head + 0.08, trim, 'et');
+    for (const [a, b] of [[d0, door], [door, d1]] as const) {
+      this.pane(w, a + 0.1, b - 0.1, -depth + 0.02, 1.02, head - 0.12, room, hours, 0, false);
+      for (const [s0, s1, y0, y1] of [[a, a + 0.11, 0.09, head], [b - 0.11, b, 0.09, head], [a, b, head - 0.13, head], [a, b, 0.88, 1.03], [a, b, 0.09, 0.32]] as const) w.box(s0, s1, -depth, -depth + 0.07, y0, y1, dark, 'e');
+      w.box(a + 0.1, b - 0.1, -depth, -depth + 0.03, 0.32, 0.88, mul(dark, 0.8), 'e');
+      const pull = a === d0 ? b - 0.06 : a + 0.06;
+      w.close.box(pull - 0.015, pull + 0.015, -depth + 0.07, -depth + 0.12, 0.98, 1.3, lin(0x9c7a3a));
+    }
+    // The frieze over it all, in boards.
+    w.box(0, w.len, -0.05, 0.1, top - 0.1, top + 0.26, paint);
+    w.box(-0.06, w.len + 0.06, -0.05, 0.2, top + 0.26, top + 0.36, trim);
+    const [dx, , dz] = w.at(door, 0, 0);
+    return { x: dx, z: dz, w: 2 * half, top: f.y0 + winTop, depth };
+  }
+
+  /** A lobby's front: tall panes in dark metal between stone, doors where `door` is its place along the wall (`turning`: a revolving one). */
+  lobby(f: FrontFrame, door: number | null, hours: number, building: number, turning = false): KitDoorway | null {
     const w = this.front(f);
     const room = LOBBY_ROOMS[hashInts(building, 0x10bc) % 2]!;
     const r = (k: number) => hashInts(f.seed, k, 0x10bb) / 4294967296;
@@ -267,8 +497,8 @@ export class ShopKit {
       run(m, w.len - m);
       return null;
     }
-    const half = 0.95;
-    const depth = 0.6;
+    const half = turning ? 1.2 : 0.95;
+    const depth = turning ? 1.1 : 0.6;
     run(m, door - half - 0.25);
     run(door + half + 0.25, w.len - m);
     for (const s of [door - half - 0.25, door + half]) w.box(s, s + 0.25, -depth, 0.1, 0, top, stone);
@@ -276,8 +506,13 @@ export class ShopKit {
     w.box(door - half, door + half, -depth, 0, -0.02, 0.015, lin(0x3f3c38));
     pane(door - half, door + half, -depth + 0.02, 2.5, top);
     w.box(door - half, door + half, -depth, -depth + 0.08, 2.42, 2.5, metal);
-    this.door(w, door - half, door, -depth, 0, 2.42, metal, room, -hours - 1);
-    this.door(w, door, door + half, -depth, 0, 2.42, metal, room, -hours - 1);
+    if (turning) {
+      pane(door - half, door + half, -depth + 0.02, 0, 2.42);
+      this.revolving(w, door, 1.08, -0.02, 2.36, mul(metal, 1.6), room, -hours - 1);
+    } else {
+      this.door(w, door - half, door, -depth, 0, 2.42, metal, room, -hours - 1);
+      this.door(w, door, door + half, -depth, 0, 2.42, metal, room, -hours - 1);
+    }
     const [dx, , dz] = w.at(door, 0, 0);
     return { x: dx, z: dz, w: 2 * half, top: f.y0 + top, depth };
   }
@@ -319,12 +554,33 @@ export class ShopKit {
     for (let i = 0; i < n; i++) w.close.quad([p(i, y0 + 0.24, 1), p(i + 1, y0 + 0.24, 1), p(i + 1, y1 - 0.26, 0.86), p(i, y1 - 0.26, 0.86)], [0, 0, 1, 0, 1, 1, 0, 1], c);
   }
 
+  /** The steel door from the bank's back corridor to its loading bay: hung on its right as seen from the street, into the corridor. */
+  bankBack(place: Place<'bank'>): void {
+    const own = this.places.find((p) => p.place === place);
+    if (!own) return;
+    const { back, d } = place.plan;
+    const { x, z } = place.at(back.x + back.half, d - 0.07);
+    const door: FrontDoor = { leaf: new GeoBuilder(true), glass: new GeoBuilder(true, true), hinge: { x, z }, turn: -1, way: 1 };
+    const w = 2 * back.half - 0.01;
+    const uv = { kind: 'world', scale: 1 } as const;
+    const paint = lin(0x5a6266);
+    door.leaf.box(-w, 0.01, -0.025, 0, back.h - 0.01, 0.025, { uv, color: paint, bottom: true });
+    // A kick plate and the bar one pushes, inside; a plate with a pull outside.
+    door.leaf.box(-w + 0.04, 0.03, -0.03, -0.04, 0.3, 0.03, { uv, color: lin(0x8b9093) });
+    door.leaf.box(-w + 0.1, 0.98, 0.03, -0.1, 1.05, 0.085, { uv, color: lin(0xa8adb0), bottom: true });
+    door.leaf.box(-w + 0.06, 0.95, -0.075, -w + 0.1, 1.25, -0.03, { uv, color: lin(0xa8adb0), bottom: true });
+    own.doors.push(door);
+  }
+
   /**
    * One bay of the bank's ground floor: rusticated limestone piers on a granite plinth, a tall bronze window set deep
-   * between them; or, where `door` is its place along the wall, bronze doors between fluted columns.
+   * between them; or, where `door` is its place along the wall, bronze doors between fluted columns. With `place`, one sees
+   * the hall behind it through this bay.
    */
-  bank(f: FrontFrame, door: number | null): KitDoorway | null {
-    const w = this.front(f);
+  bank(f: FrontFrame, door: number | null, place?: Place<'bank'>): KitDoorway | null {
+    const w = this.front(f, !!place);
+    let own = place && this.places.find((p) => p.place === place);
+    if (place && !own) this.places.push((own = { place, far: new GeoBuilder(true, true), near: new GeoBuilder(true, true), doors: [] }));
     const fine = w.on(this.fine, null);
     const band = f.y1 - f.y0;
     const hours = packHours(BANK_HOURS);
@@ -334,7 +590,9 @@ export class ShopKit {
     const top = band - 0.62;
     const pier = 0.7;
     const back = -0.34;
-    const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => this.pane(w, s0, s1, o, y0, y1, BANK_ROOM, hours, 0, false);
+    const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => {
+      for (const g of own ? [own.far, own.near] : [this.glass]) this.pane(w, s0, s1, o, y0, y1, BANK_ROOM, hours, 0, false, g);
+    };
     // Piers, their plinths, and the plain architrave over the bay.
     for (const [k, s0, s1] of [[0, 0, pier], [1, w.len - pier, w.len]] as const) {
       this.ashlar(w, s0, s1, 0.62, top, back, BANK_FACE, 2, 0.5, stone, hashInts(f.seed, k));
@@ -399,8 +657,16 @@ export class ShopKit {
     pane(door - half, door + half, -depth + 0.04, head + 0.12, top);
     w.box(door - half, door + half, -depth, -depth + 0.14, head, head + 0.14, bronze, 'e');
     for (const s of [door - 0.36, door + 0.36]) w.box(s - 0.025, s + 0.025, -depth, -depth + 0.09, head + 0.14, top, bronze, 'tb');
-    this.door(w, door - half, door, -depth, floor, head, mul(bronze, 1.4), BANK_ROOM, hours);
-    this.door(w, door, door + half, -depth, floor, head, mul(bronze, 1.4), BANK_ROOM, hours);
+    if (own) {
+      this.pane(w, door - half, door + half, -depth + 0.02, floor + 0.02, head, BANK_ROOM, hours, 0, false, own.far);
+      for (const turn of [-1, 1] as const) {
+        const [x, , z] = w.at(door + turn * half, -depth + 0.05, 0);
+        this.leaf(own, { x, z }, half - 0.004, mul(bronze, 1.4), head - floor, turn);
+      }
+    } else {
+      this.door(w, door - half, door, -depth, floor, head, mul(bronze, 1.4), BANK_ROOM, hours);
+      this.door(w, door, door + half, -depth, floor, head, mul(bronze, 1.4), BANK_ROOM, hours);
+    }
     const [dx, , dz] = w.at(door, 0, 0);
     return { x: dx, z: dz, w: 2 * half, top: f.y0 + top, depth };
   }
@@ -479,10 +745,35 @@ export class ShopKit {
   }
 
   /** A pane over [s0, s1] by [y0, y1], `o` out from the wall. `hours` is packed, or -1 - seed for a lobby. */
-  private pane(w: Front, s0: number, s1: number, o: number, y0: number, y1: number, room: number, hours: number, shut: number, flip: boolean): void {
-    this.glass.seed = hours;
-    w.quad([[s0, o, y0], [s1, o, y0], [s1, o, y1], [s0, o, y1]], [s0, y0, s1, y0, s1, y1, s0, y1], [w.len, room + (flip ? 0.5 : 0), shut], this.glass);
-    this.glass.seed = 0;
+  private pane(w: Front, s0: number, s1: number, o: number, y0: number, y1: number, room: number, hours: number, shut: number, flip: boolean, glass = this.glass): void {
+    glass.seed = hours;
+    w.quad([[s0, o, y0], [s1, o, y0], [s1, o, y1], [s0, o, y1]], [s0, y0, s1, y0, s1, y1, s0, y1], [w.len, room + (flip ? 0.5 : 0), shut], glass);
+    glass.seed = 0;
+  }
+
+  /**
+   * The leaf of a room's door, `len` wide, hung from its right as seen from the street, or from its left (`turn` -1): stiles,
+   * rails, a kick plate, a push bar.
+   */
+  private leaf(own: PlaceFront, hinge: { x: number; z: number }, len: number, c: RGB, top = DOOR_H, turn: 1 | -1 = 1): void {
+    const door: FrontDoor = { leaf: new GeoBuilder(true), glass: new GeoBuilder(true, true), hinge, turn, way: 0 };
+    own.doors.push(door);
+    const h = top - 0.02;
+    const st = 0.085;
+    const uv = { kind: 'unit' } as const;
+    const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: RGB) => door.leaf.box(turn > 0 ? -x1 : x0, y0, z0, turn > 0 ? -x0 : x1, y1, z1, { uv, color, bottom: true });
+    box(0.01, st, 0.02, h, -0.022, 0.022, c);
+    box(len - st, len - 0.01, 0.02, h, -0.022, 0.022, c);
+    box(st, len - st, h - 0.1, h, -0.022, 0.022, c);
+    box(st, len - st, 0.02, 0.26, -0.022, 0.022, c);
+    for (const s of [-1, 1]) {
+      box(0.03, len - 0.03, 0.04, 0.23, s * 0.024 - 0.002, s * 0.024 + 0.002, lin(0x8b8a86));
+      box(st, len - st, 1.0, 1.04, s * 0.06 - 0.012, s * 0.06 + 0.012, lin(0x9a9a98));
+    }
+    const [g0, g1] = turn > 0 ? [st - len, -st] : [st, len - st];
+    door.glass.seed = 48;
+    door.glass.quad(g0, 0.26, 0, g1, 0.26, 0, g1, h - 0.1, 0, g0, h - 0.1, 0, [st, 0.26, len - st, 0.26, len - st, h - 0.1, st, h - 0.1], [len, 0, 0]);
+    door.glass.seed = 0;
   }
 
   /** A glazed door leaf standing at `o`: stiles, rails, a kick plate and a pull. */
@@ -771,10 +1062,38 @@ export function shopSignMaterial(bu: BuildingUniforms, nu: NightUniforms): THREE
   return mat;
 }
 
-/** Glass before a rendered interior. The vertex colour is (front length, room + 0.5 if mirrored, shutter at night). */
-export function shopGlassMaterial(bu: BuildingUniforms, nu: NightUniforms): THREE.MeshStandardMaterial {
+/** What the glass of a room that is drawn shows from inside: the room's own reflection (placeView.ts). */
+export interface RoomMirror {
+  uRoomCube: { value: THREE.CubeTexture | null };
+  uRoomMin: { value: THREE.Vector3 };
+  uRoomMax: { value: THREE.Vector3 };
+  uRoomEye: { value: THREE.Vector3 };
+  uRoomLamps: { value: THREE.Color };
+}
+
+/** The reflection of a lit room by its cube map, looked up where the ray leaves its box. */
+export const ROOM_MIRROR_GLSL = /* glsl */ `
+uniform samplerCube uRoomCube;
+uniform vec3 uRoomMin;
+uniform vec3 uRoomMax;
+uniform vec3 uRoomEye;
+uniform vec3 uRoomLamps;
+vec3 roomMirror(vec3 p, vec3 r, float lod) {
+  vec3 q = clamp(p, uRoomMin + 0.01, uRoomMax - 0.01);
+  vec3 k = max((uRoomMin - q) / (r + vec3(1e-5)), (uRoomMax - q) / (r + vec3(1e-5)));
+  vec3 d = q + r * min(k.x, min(k.y, k.z)) - uRoomEye;
+  return textureLod(uRoomCube, vec3(-d.x, d.yz), lod).rgb * uRoomLamps;
+}`;
+
+/**
+ * Glass before a rendered interior. The vertex colour is (front length, room + 0.5 if mirrored, shutter at night).
+ * With `mirror`, glass one sees the real room (or, from inside, the street) through: it only adds what it reflects and its
+ * dust; the colour's third is 1 on glass that stands in the room.
+ */
+export function shopGlassMaterial(bu: BuildingUniforms, nu: NightUniforms, mirror?: RoomMirror): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.05, metalness: 0 });
   mat.name = 'shop-glass';
+  if (mirror) Object.assign(mat, { side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, premultipliedAlpha: true });
   const rooms = sharedAtlas('tex.shop_atlas.albedo');
   mat.userData.textures = [rooms];
   mat.onBeforeCompile = (shader) => {
@@ -820,13 +1139,13 @@ float kRough = 0.04;
     gGlass = 0.0;
     kRough = 0.5;
   }
-  gF0 = hall ? vec3(0.25, 0.265, 0.275) : vec3(0.085);
-  // By day a lobby lies in the dark behind its glass, and the glass gives back the street; by night it is the other way about.
+  gF0 = hall ? vec3(0.13, 0.137, 0.142) : vec3(0.085);
+  // By day a lobby's lamps show through the street its glass gives back; by night they have it to themselves.
   if (hall) {
-    diffuseColor.rgb *= 0.3;
+    diffuseColor.rgb *= 0.6;
     // Late, most porters leave only the lamps over the desk on.
     float late = step(21.5, uHour) + step(uHour, 6.0);
-    kLight *= mix(0.3, 0.5, uNight) * (late * nightHash(vec2(vPane.w, 3.0)) > 0.4 ? 0.4 : 1.0);
+    kLight *= mix(1.5, 0.5, uNight) * (late * nightHash(vec2(vPane.w, 3.0)) > 0.4 ? 0.4 : 1.0);
   }
   gSky = vec2(hall ? 90.0 : 26.0, floor(vPane.w) * 0.013);
   gPos = vKPos;
@@ -836,8 +1155,28 @@ float kRough = 0.04;
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += kLight;')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${GLASS_F0}`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${GLASS_MIRROR}`);
+    if (mirror) {
+      Object.assign(shader.uniforms, mirror);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${ROOM_MIRROR_GLSL}`)
+        .replace('  float deep;\n', '  float deep;\n  bool within = vPane.z > 0.5 || !gl_FrontFacing;\n')
+        .replace(/  vec3 rm = hall[\s\S]*?, deep\);\n/, '  vec3 rm = vec3(0.0);\n  deep = 1.0;\n')
+        .replace('float shut = vPane.z > 0.5 &&', 'float shut = false &&')
+        .replace('  gGlass = 1.0;', '  if (vPane.z > 0.5) diffuseColor.rgb = vec3(0.0);\n  gGlass = 1.0;')
+        .replace('#include <opaque_fragment>', `
+{
+  vec3 gV = normalize(vKPos - cameraPosition);
+  bool within = vPane.z > 0.5 || !gl_FrontFacing;
+  vec3 gn = dot(gV, gN) > 0.0 ? -gN : gN;
+  float gf = 0.06 + 0.94 * pow(1.0 - clamp(-dot(gV, gn), 0.0, 1.0), 5.0);
+  float veil = vPane.z > 0.5 ? 0.0 : 0.05;
+  if (within) outgoingLight = roomMirror(vKPos, reflect(gV, gn), 1.0) * gf + uRoomLamps * veil * 0.1;
+  gl_FragColor = vec4(outgoingLight, clamp(gf + veil, 0.0, 1.0));
+}`)
+        .replace('#include <fog_fragment>', '');
+    }
     patchBuildingFog(shader, bu);
   };
-  mat.customProgramCacheKey = () => 'gta7-shop-glass';
+  mat.customProgramCacheKey = () => (mirror ? 'gta7-shop-glass-near' : 'gta7-shop-glass');
   return mat;
 }

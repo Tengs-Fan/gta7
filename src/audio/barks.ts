@@ -8,6 +8,7 @@
 
 import type { Character } from '../sim/entities';
 import { barkIsWoman, SPEECH, type BarkKind } from '../sim/speech';
+import { mouthOf, type Mouth } from './lips';
 import { withinParam } from './mixer';
 import type { SpeechBank } from './speech';
 import type { NodeTally } from './tally';
@@ -87,6 +88,8 @@ export class Barks {
   private readonly lastOf = new Map<BarkKind, number>();
   /** Until when each speaker is still talking (by id). */
   private readonly busy = new Map<number, number>();
+  /** The shout each speaker is at, and since when (by id). */
+  private readonly shouts = new Map<number, { buffer: AudioBuffer; at: number }>();
   private curve: Float32Array<ArrayBuffer> | null = null;
 
   constructor(
@@ -118,9 +121,24 @@ export class Barks {
     const out = this.outlet(s.pan, s.cutoff);
     const gain = (megaphone ? MEGAPHONE_LEVEL : LEVEL) * s.gain;
     this.bank.load(id).then(
-      (buffer) => this.play(buffer, out, gain, megaphone),
+      (buffer) => {
+        for (const [k, v] of this.shouts) if (this.ctx.currentTime > v.at + v.buffer.duration) this.shouts.delete(k);
+        this.shouts.set(who, { buffer, at: this.ctx.currentTime });
+        this.play(buffer, out, gain, megaphone);
+      },
       () => undefined,
     );
+    return true;
+  }
+
+  /** The mouth of `who` into `out` while he shouts something; false when he is not. */
+  mouth(who: number, out: Mouth): boolean {
+    const s = this.shouts.get(who);
+    const t = s ? this.ctx.currentTime - s.at : -1;
+    if (!s || t < 0 || t > s.buffer.duration) return false;
+    const m = mouthOf(s.buffer);
+    if (m) m.at(t, out);
+    else out.open = out.wide = 0;
     return true;
   }
 

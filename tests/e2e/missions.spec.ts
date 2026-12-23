@@ -43,7 +43,7 @@ test.describe('GTA 7 story missions in the browser', () => {
     expect(errors).toEqual([]);
   });
 
-  test('The Big Score: hold the bank, escape to the marina', async ({ page }) => {
+  test('The Big Score: rob the bank, escape to the marina', async ({ page }) => {
     test.setTimeout(240_000);
     const errors = await boot(page);
     await newGame(page);
@@ -55,23 +55,33 @@ test.describe('GTA 7 story missions in the browser', () => {
     });
     await startAtMarker(page, 'big_score');
     await page.waitForFunction(() => (window as Api).__gta7.state().objective === 'Go to the First Azura Bank', null, { timeout: 25_000 });
+    // Into the hall, a gun on the guard, the manager's key, the money: put where he is to be, as the job asks for it.
     await page.evaluate(() => {
       const g = (window as Api).__gta7;
-      const b = g.poi('bank');
-      g.place(b.x, b.z);
+      const s = g.sim.world.places.bank.at(20.65, 4);
+      g.place(s.x, s.z);
+      g.sim.player.inventory.current = 'rifle';
     });
-    await page.waitForFunction(() => String((window as Api).__gta7.state().objective).startsWith('Hold'), null, { timeout: 5000 });
-    expect((await state(page)).wanted).toBe(3);
+    await page.waitForFunction(() => (window as Api).__gta7.state().objective === 'Draw a gun and point it at somebody', null, { timeout: 10_000 });
+    await page.mouse.move(600, 360);
+    await page.mouse.down({ button: 'right' });
+    await page.waitForFunction(() => (window as Api).__gta7.state().objective === 'Get the manager to open the vault', null, { timeout: 10_000 });
+    await page.mouse.up({ button: 'right' });
+    await page.evaluate(() => {
+      const g = (window as Api).__gta7;
+      const s = g.sim.world.places.bank.clerk;
+      g.place(s.x, s.z + 1.5);
+    });
+    await page.waitForFunction(() => String((window as Api).__gta7.state().objective).startsWith('Keep your gun on the hall'), null, { timeout: 60_000 });
     await expect(page.locator('.status')).toContainText('VAULT');
-    // Keep the player in the bank area while the vault opens (cops may knock us around).
     await page.waitForFunction(() => {
       const g = (window as Api).__gta7;
-      const b = g.poi('bank');
+      const money = g.sim.missions.active.markers.find((m: { label: string }) => m.label === 'Money');
       const p = g.sim.player;
-      if (p.state === 'normal' && Math.hypot(p.pos.x - b.x, p.pos.z - b.z) > 6) g.place(b.x, b.z);
-      return g.state().objective === 'Get in the getaway car';
-    }, null, { timeout: 60_000, polling: 500 });
-    expect((await state(page)).wanted).toBeGreaterThanOrEqual(4);
+      if (money && p.state === 'normal' && Math.hypot(p.pos.x - money.x, p.pos.z - money.z) > 1.2) g.place(money.x, money.z);
+      return String(g.state().objective).startsWith('Out by the back door');
+    }, null, { timeout: 90_000, polling: 500 });
+    expect((await state(page)).wanted).toBeGreaterThanOrEqual(3);
     await page.evaluate(() => {
       const g = (window as Api).__gta7;
       const car = g.sim.missions.active.vehicles[0];

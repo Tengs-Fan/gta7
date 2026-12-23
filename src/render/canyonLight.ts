@@ -670,6 +670,11 @@ export class CanyonFrame {
   /** The sky's irradiance on open ground. */
   readonly sky = this.probe.sh.coefficients[5]!;
 
+  /** The nearest shop's room (city/placeView.ts): least x, least z, floor; most x, most z, ceiling; its lamps' irradiance (0: no room near). */
+  readonly roomMin = this.probe.sh.coefficients[6]!;
+  readonly roomMax = this.probe.sh.coefficients[7]!;
+  readonly roomLight = this.probe.sh.coefficients[8]!;
+
   constructor() {
     this.probe.name = 'canyon-light';
     this.probe.intensity = 1;
@@ -696,6 +701,15 @@ uniform highp sampler3D gta7Canyon;
 #define GTA7_CASCADE_EDGE ( GTA7_MODE.y < 0.0 ? 18.0 : 0.0 )
 #define GTA7_SUNY lightProbe[ 4 ].x
 #define GTA7_SKY lightProbe[ 5 ]
+#define GTA7_ROOM_MIN lightProbe[ 6 ]
+#define GTA7_ROOM_MAX lightProbe[ 7 ]
+#define GTA7_ROOM_LIGHT lightProbe[ 8 ]
+// How far inside the nearest shop's room a point is: its lamps light what is in there, not the sky (city/placeView.ts).
+float gta7InRoom( vec3 p ) {
+  if ( GTA7_ROOM_LIGHT.x <= 0.0 ) return 0.0;
+  vec2 e = min( p.xz - GTA7_ROOM_MIN.xy, GTA7_ROOM_MAX.xy - p.xz );
+  return smoothstep( - 0.35, 0.35, min( e.x, e.y ) ) * step( p.y, GTA7_ROOM_MAX.z ) * step( GTA7_ROOM_MIN.z - 0.5, p.y );
+}
 vec4 gta7Slab( vec2 uv, float level, float slab ) {
   return textureLod( gta7Canyon, vec3( uv, ( slab * ${f(CANYON_LEVELS)} + level ) / ${f(DEPTH)} ), 0.0 );
 }
