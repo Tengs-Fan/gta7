@@ -2,6 +2,7 @@
 // a handful of BufferGeometries (one per material).
 
 import * as THREE from 'three';
+import { IDENTITY, worldX, worldZ, type Frame } from '../world/frame';
 
 export type RGB = readonly [number, number, number];
 
@@ -38,6 +39,8 @@ export class GeoBuilder {
   private seeds: number[] = [];
   private idx: number[] = [];
   private n = 0;
+  /** The first vertex that stand() has not been asked about. */
+  private plan = 0;
   /** Written to the per-vertex float attribute `aSeed` of every vertex added while set (seeded builders only). */
   seed = 0;
 
@@ -52,6 +55,23 @@ export class GeoBuilder {
 
   get indexCount(): number {
     return this.idx.length;
+  }
+
+  /**
+   * What was added since the last call was laid out in the plan of `f`: turns and moves it to where that stands in the world.
+   * Its uvs stay the plan's, so that a pattern runs along a turned wall as along a straight one.
+   */
+  stand(f: Frame): void {
+    if (f !== IDENTITY) {
+      for (let i = this.plan * 3; i < this.pos.length; i += 3) {
+        const [x, z, nx, nz] = [this.pos[i]!, this.pos[i + 2]!, this.nrm[i]!, this.nrm[i + 2]!];
+        this.pos[i] = worldX(f, x, z);
+        this.pos[i + 2] = worldZ(f, x, z);
+        this.nrm[i] = f.cos * nx + f.sin * nz;
+        this.nrm[i + 2] = f.cos * nz - f.sin * nx;
+      }
+    }
+    this.plan = this.n;
   }
 
   /** Adds a quad with vertices a, b, c, d in counter-clockwise order seen from the front. */

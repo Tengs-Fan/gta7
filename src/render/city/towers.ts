@@ -2,6 +2,7 @@
 // given a plan, a rhythm and a crown of its own here, picked so that no two near each other share them. Drawing only: every
 // wall stands inside the tier's own box, which is what the sim collides with, and only the crowns rise over the roof.
 
+import { rectCentre } from '../../world/frame';
 import { hashInts, rectD, rectW, type Building, type CityLayout, type Rect, type Tier } from '../../world/layout';
 import { scaleRgb, type GeoBuilder, type RGB, type UvMode } from '../geo';
 import { facadeSeed } from '../textures';
@@ -47,8 +48,7 @@ export function towerLooks(layout: CityLayout, landmarks: ReadonlySet<number>): 
     if (b.district === 'country' || b.district === 'beachfront' || b.special === 'stadium' || b.special === 'bank' || b.roof === 'gable' || b.height < TALL || b.tiers.length === 0) continue;
     const top = b.tiers[b.tiers.length - 1]!;
     if (Math.min(rectW(top), rectD(top)) < 6) continue;
-    const x = (b.rect.minX + b.rect.maxX) / 2;
-    const z = (b.rect.minZ + b.rect.maxZ) / 2;
+    const { x, z } = rectCentre(b.frame, b.rect);
     const near = placed.map((p) => ({ look: p.look, w: 1 - Math.hypot(p.x - x, p.z - z) / NEAR })).filter((p) => p.w > 0);
     const h = (k: number) => hashInts(b.id, k, 0x70e4) / 4294967296;
     /** The one its neighbours use least, the nearest counting most; the hash settles it among equals. */

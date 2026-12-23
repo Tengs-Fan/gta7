@@ -5,7 +5,8 @@
 // car is glass in its cabin's band and metal elsewhere.
 
 import type { Building, District, FacadeStyle, Side } from '../../world/layout';
-import type { StaticCollider } from '../../world/colliders';
+import { colliderDist, type StaticCollider } from '../../world/colliders';
+import { inPlanRect, worldBounds, type Frame } from '../../world/frame';
 
 export type Surface = 'brick' | 'concrete' | 'plaster' | 'glass' | 'metal' | 'wood' | 'asphalt' | 'dirt' | 'leaves';
 export const SURFACES: readonly Surface[] = ['brick', 'concrete', 'plaster', 'glass', 'metal', 'wood', 'asphalt', 'dirt', 'leaves'];
@@ -49,8 +50,9 @@ function buildingAt(w: SurfaceWorld, x: number, z: number): Building | null {
   if (!cells) {
     cells = new Map();
     for (const b of layout.buildings) {
-      for (let cx = Math.floor(b.rect.minX / CELL); cx <= Math.floor(b.rect.maxX / CELL); cx++) {
-        for (let cz = Math.floor(b.rect.minZ / CELL); cz <= Math.floor(b.rect.maxZ / CELL); cz++) {
+      const r = worldBounds(b.frame, b.rect);
+      for (let cx = Math.floor(r.minX / CELL); cx <= Math.floor(r.maxX / CELL); cx++) {
+        for (let cz = Math.floor(r.minZ / CELL); cz <= Math.floor(r.maxZ / CELL); cz++) {
           const k = key(cx, cz);
           let l = cells.get(k);
           if (!l) cells.set(k, (l = []));
@@ -62,8 +64,7 @@ function buildingAt(w: SurfaceWorld, x: number, z: number): Building | null {
   }
   const l = cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
   if (!l) return null;
-  const e = 0.08;
-  for (const b of l) if (x >= b.rect.minX - e && x <= b.rect.maxX + e && z >= b.rect.minZ - e && z <= b.rect.maxZ + e) return b;
+  for (const b of l) if (inPlanRect(b.frame, b.rect, x, z, 0.08)) return b;
   return null;
 }
 
@@ -76,13 +77,15 @@ const probe = {
   fn: (c: StaticCollider): void => {
     const { x, y, z } = probe;
     if (probe.hit || y < c.y0 - 0.1 || y > c.y1 + 0.1) return;
-    if (c.circle ? Math.hypot(x - c.cx, z - c.cz) > c.r + 0.1 : x < c.minX - 0.1 || x > c.maxX + 0.1 || z < c.minZ - 0.1 || z > c.maxZ + 0.1) return;
+    if (colliderDist(c, x, z) > 0.1) return;
     probe.hit = c;
   },
 };
 
-/** The side of a building a face looking along (nx, nz) is on (N faces -z, E +x: layout.ts sideHeading). */
-function sideOf(nx: number, nz: number): Side {
+/** The side of a building standing by `f` that a face looking along the world's (wx, wz) is on (N faces -z, E +x: layout.ts sideHeading). */
+function sideOf(f: Frame, wx: number, wz: number): Side {
+  const nx = f.cos * wx - f.sin * wz;
+  const nz = f.sin * wx + f.cos * wz;
   return Math.abs(nx) > Math.abs(nz) ? (nx > 0 ? 'E' : 'W') : nz > 0 ? 'S' : 'N';
 }
 
@@ -117,7 +120,7 @@ export function surfaceAt(w: SurfaceWorld | null, x: number, y: number, z: numbe
   if (tag === 'wall' || tag === 'pillar') return 'concrete';
   const b = buildingAt(w, px, pz);
   if (b) {
-    if ((b.ground === 'shops' || b.ground === 'lobby') && y - ground < b.groundH + 0.3 && b.groundSides.includes(sideOf(nx, nz))) return 'glass';
+    if ((b.ground === 'shops' || b.ground === 'lobby') && y - ground < b.groundH + 0.3 && b.groundSides.includes(sideOf(b.frame, nx, nz))) return 'glass';
     if (ny > 0.6) return 'concrete';
     return FACADE[b.style] ?? 'concrete';
   }
