@@ -9,6 +9,8 @@ import { GeoBuilder, type UvMode } from '../geo';
 import type { CityView } from './index';
 import { PAINT_BAY } from './groundDetail';
 import { paintLine } from './roads';
+import { addParkGround, parkOf } from './parkGround';
+import { parkPlan } from './parkMap';
 import { LAWN_OVERHANG, NO_RECT, padKerb, rectRange, setGroundAttribute, type GroundDetail, type GroundRange } from './surfaces';
 import { KERBSTONE_W, vergesOf, type Rect4 } from './verges';
 
@@ -154,11 +156,16 @@ export function buildGround(view: CityView): void {
     if (!waterAt(layout, cx, r.minZ - 0.5)) curbs.wall(r.maxX, r.minZ, r.minX, r.minZ, 0, y, curbUv);
     if (!waterAt(layout, r.minX - 0.5, cz)) curbs.wall(r.minX, r.minZ, r.minX, r.maxZ, 0, y, curbUv);
   }
+  // The parks' own ground, lawns and paving in one (parkGround.ts); the software tier keeps the plain patches.
+  const plan = view.software ? [] : parkPlan(layout);
+  const park = new GeoBuilder(false);
+  const parkSpans: Parameters<typeof addParkGround>[2][number][] = [];
   for (const gp of layout.ground) {
     const tex = GROUND_TEX[gp.kind];
     const detail = DETAIL[tex];
     const scale = detail === 'plain' ? 8 : surfaces.tile(detail);
-    const p = patch(tex);
+    const area = parkOf(plan, gp.rect);
+    const p = area ? { g: park, ranges: [], lawn: [], corners: [] } : patch(tex);
     const start = p.g.vertexCount;
     if (tex === 'grass') {
       // A lawn meeting a sidewalk spills a frayed strip onto the paving; the shader works its edge out from the
@@ -171,16 +178,19 @@ export function buildGround(view: CityView): void {
       const maxX = gp.rect.maxX + out(gp.rect.maxX, inner[2]);
       const maxZ = gp.rect.maxZ + out(gp.rect.maxZ, inner[3]);
       patchSurface(p.g, minX, minZ, maxX, maxZ, { kind: 'world', scale });
+      if (area) parkSpans.push({ start, end: park.vertexCount, area, inner, lawn: true });
       p.ranges.push(rectRange(start, p.g.vertexCount, inner));
       p.lawn.push(rectRange(start, p.g.vertexCount, rect4(gp.rect)));
       // A private yard keeps its corners: only a park's are cut across.
       if (gp.kind === 'grass') p.corners.push(rectRange(start, p.g.vertexCount, lawnPathCorners(gp.rect, layout.ground)));
     } else {
-      patchSurface(p.g, gp.rect.minX, gp.rect.minZ, gp.rect.maxX, gp.rect.maxZ, { kind: 'world', scale });
+      patchSurface(p.g, gp.rect.minX, gp.rect.minZ, gp.rect.maxX, gp.rect.maxZ, { kind: 'world', scale: area ? surfaces.tile('grass') : scale });
+      if (area) parkSpans.push({ start, end: park.vertexCount, area, inner: [...NO_RECT], lawn: false });
       // A car park carries its rectangle: High lays its bays out from it (groundDetail.lotBays).
       if (tex === 'asphalt') p.ranges.push(rectRange(start, p.g.vertexCount, rect4(gp.rect)));
     }
   }
+  if (parkSpans.length) addParkGround(view, park, parkSpans);
   for (const v of vergesOf(layout)) {
     const p = patch('grass');
     const start = p.g.vertexCount;

@@ -12,6 +12,7 @@ import { attractionOf } from '../world/attractions';
 import { landmarkTowers } from './city/landmarks';
 import { streetModel } from './city/streetModel';
 import { BeachLitter } from './city/beachLitter';
+import { buildFountain, fountainKind } from './fountain';
 import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
@@ -1268,7 +1269,11 @@ export class PropsView {
     const shrubFar = firstOf(shrub, LEAF_CARDS_FAR.bush * CARD_VERTICES);
     const shrubMat = leafMaterial('broadleaf-shrub');
     this.shrubMat = shrubMat;
-    this.makeInstanced(shrub, shrubMat, bushes, PropsView.standard, {
+    // Let down until its lowest leaves lie on the ground.
+    this.makeInstanced(shrub, shrubMat, bushes, (p, m) => {
+      PropsView.standard(p, m);
+      m.multiply(this.tmpM.makeTranslation(0, -0.2, 0));
+    }, {
       planters: this.planterBush,
       far: shrubFar,
       below: CROWNS_BELOW_HIGH,
@@ -1721,27 +1726,9 @@ export class PropsView {
   }
 
   private buildFountain(p: Prop): void {
-    const g = new THREE.Group();
-    const stone = new THREE.MeshStandardMaterial({ color: 0xc8c2b4, roughness: 0.9 });
-    // The basin wall, lathed: up its outer face, across a 0.3 m rim and down the inner face to just under
-    // the water, so the far side shows its inner face and rim from outside (an open, one-sided ring
-    // showed nothing there). The water's edge tucks under the inner face.
-    const ring = new THREE.Mesh(new THREE.LatheGeometry([new THREE.Vector2(3.4, 0), new THREE.Vector2(3.3, 0.7), new THREE.Vector2(3.0, 0.7), new THREE.Vector2(3.0, 0.45)], 24), stone);
-    ring.name = 'fountainBasin';
-    const water = new THREE.Mesh(new THREE.CircleGeometry(3.02, 24).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3f8fb8, roughness: 0.1, metalness: 0.1 }));
-    water.position.y = 0.5;
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 2.2, 10), stone);
-    col.position.y = 1.1;
-    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 0.4, 0.4, 14), stone);
-    bowl.position.y = 2.2;
-    g.add(ring, water, col, bowl);
+    const block = this.world.layout.blocks.find((b) => p.x > b.rect.minX && p.x < b.rect.maxX && p.z > b.rect.minZ && p.z < b.rect.maxZ);
+    const g = buildFountain(fountainKind(block?.zone ?? ''), this.windUniforms.uWindTime);
     g.position.set(p.x, p.y, p.z);
-    g.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
     this.group.add(g);
   }
 

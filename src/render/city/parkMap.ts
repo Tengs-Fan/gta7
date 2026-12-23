@@ -1,0 +1,266 @@
+// What lies on the ground of the city's parks and Civic Plaza, from the layout alone: the paved cross and the ring round
+// each fountain, gravel paths that bend round the trees to the park's corners, flower beds, the bark pit of a playground
+// and the ground worn bare beside them. The ground's shader reads it as a map (PARK_STEP m a texel, all the parks in one
+// texture), the grass blades keep off what is not lawn, and parks.ts plants the beds and furnishes the pits. No collider,
+// spawn or prop comes from here.
+
+import { hashInts, type CityLayout, type Rect } from '../../world/layout';
+import { hillSignLetters } from '../../world/terrain';
+
+export const PARK_STEP = 0.25;
+/** The texture's side in texels: 1024 holds the four parks with room to spare. */
+export const PARK_MAP = 1024;
+/** Half the width (m) of the paved cross (world/layout.ts buildPark), and the paving's radius round a park's fountain. */
+export const CROSS = 2.5;
+export const RING = 9.4;
+/** Half the width (m) of a gravel path. */
+const GRAVEL = 1.05;
+/** The map's margin (m) round each park's box. */
+export const PARK_MARGIN = 1;
+/** The playground pit's radius (m). */
+export const PIT = 6.2;
+
+export type P2 = readonly [number, number];
+
+/** A bed: an arc round the fountain, or a straight strip; both as a centre line and a half width. */
+export interface Bed {
+  line: P2[];
+  half: number;
+  /** Which planting it takes. */
+  kind: number;
+  /** A clipped hedge along the edge away from the path (the plaza's). */
+  hedge: boolean;
+}
+
+export interface ParkArea {
+  zone: string;
+  /** Paved in slabs from edge to edge, but for its lawns. */
+  square: boolean;
+  box: Rect;
+  cx: number;
+  cz: number;
+  trees: Array<{ x: number; z: number; r: number }>;
+  bushes: Array<{ x: number; z: number; r: number }>;
+  paths: P2[][];
+  beds: Bed[];
+  lawns: Rect[];
+  pit: { x: number; z: number } | null;
+  /** Its corner in the map, in texels. */
+  u: number;
+  v: number;
+}
+
+const clamp = (v: number): number => Math.max(0, Math.min(1, v));
+
+/** Distance (m) from (x, z) to the line. */
+export function lineDist(line: readonly P2[], x: number, z: number): number {
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const [[ax, az], [bx, bz]] = [line[i - 1]!, line[i]!];
+    const [dx, dz] = [bx - ax, bz - az];
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / Math.max(dx * dx + dz * dz, 1e-9));
+    best = Math.min(best, Math.hypot(x - ax - t * dx, z - az - t * dz));
+  }
+  return best;
+}
+
+/** A path from a to b, a gentle bow that then gives way to the trees. */
+function wander(a: P2, b: P2, trees: ParkArea['trees'], bow: number): P2[] {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const n = Math.max(6, Math.round(len / 1.5));
+  const [nx, nz] = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+  const p = Array.from({ length: n + 1 }, (_, i): [number, number] => {
+    const t = i / n;
+    const o = bow * Math.sin(t * Math.PI * 2) * Math.sin(t * Math.PI) * len;
+    return [a[0] + (b[0] - a[0]) * t + nx * o, a[1] + (b[1] - a[1]) * t + nz * o];
+  });
+  for (let pass = 0; pass < 120; pass++) {
+    // At the end the trees have the last word.
+    const taut = pass < 90 ? 0.45 : 0.12;
+    for (let i = 1; i < n; i++) {
+      const q = p[i]!;
+      for (const t of trees) {
+        const [dx, dz] = [q[0] - t.x, q[1] - t.z];
+        const d = Math.hypot(dx, dz) || 1e-3;
+        const need = GRAVEL + t.r + 0.35;
+        if (d < need) {
+          q[0] += (dx / d) * (need - d) * 0.5;
+          q[1] += (dz / d) * (need - d) * 0.5;
+        }
+      }
+      q[0] += ((p[i - 1]![0] + p[i + 1]![0]) / 2 - q[0]) * taut;
+      q[1] += ((p[i - 1]![1] + p[i + 1]![1]) / 2 - q[1]) * taut;
+    }
+  }
+  return p;
+}
+
+const arc = (cx: number, cz: number, r: number, a0: number, a1: number): P2[] => Array.from({ length: 9 }, (_, i) => {
+  const a = a0 + ((a1 - a0) * i) / 8;
+  return [cx + Math.cos(a) * r, cz + Math.sin(a) * r] as const;
+});
+
+const plans = new WeakMap<CityLayout, ParkArea[]>();
+
+/** The parks as they are laid out, the same for everyone who asks of a layout. */
+export function parkPlan(layout: CityLayout): ParkArea[] {
+  const known = plans.get(layout);
+  if (known) return known;
+  const out: ParkArea[] = [];
+  let [u, v] = [0, 0];
+  const letters = hillSignLetters(layout.rises).map((l) => l.box);
+  for (const block of layout.blocks) {
+    const square = block.zone === 'Civic Plaza';
+    if (!square && block.district !== 'park') continue;
+    const [cx, cz] = [(block.lot.minX + block.lot.maxX) / 2, (block.lot.minZ + block.lot.maxZ) / 2];
+    const box = square ? { minX: cx - 34, minZ: block.lot.minZ, maxX: cx + 34, maxZ: block.lot.maxZ } : block.lot;
+    const inside = (p: { x: number; z: number }) => p.x > box.minX && p.x < box.maxX && p.z > box.minZ && p.z < box.maxZ;
+    const trees = layout.props.filter((p) => p.kind === 'tree' && inside(p)).map((p) => ({ x: p.x, z: p.z, r: 0.32 * p.scale }));
+    const bushes = layout.props.filter((p) => p.kind === 'bush' && inside(p)).map((p) => ({ x: p.x, z: p.z, r: 0.85 * p.scale }));
+    const lawns = layout.ground.filter((g) => g.kind === 'grass' && g.rect.minX >= box.minX && g.rect.maxX <= box.maxX && g.rect.minZ >= box.minZ && g.rect.maxZ <= box.maxZ).map((g) => g.rect);
+    const area: ParkArea = { zone: block.zone, square, box, cx, cz, trees, bushes, paths: [], beds: [], lawns, pit: null, u, v };
+    const [w, h] = [Math.ceil((box.maxX - box.minX + 2) / PARK_STEP), Math.ceil((box.maxZ - box.minZ + 2) / PARK_STEP)];
+    // Side by side while they fit, the small ones over each other.
+    if (w > 400) u += w + 2;
+    else v += h + 2;
+    const salt = Math.round(cx * 7 + cz);
+    if (square) {
+      // Planted along each lawn's long sides, in runs with gaps to walk through.
+      for (const l of lawns) {
+        for (const [z, k] of [[l.minZ + 1, 0], [l.maxZ - 1, 1]] as const) {
+          const run = (l.maxX - l.minX) / 3;
+          for (let i = 0; i < 3; i++) area.beds.push({ line: [[l.minX + i * run + 1.6, z], [l.minX + (i + 1) * run - 1.6, z]], half: 0.8, kind: i + k * 2, hedge: true });
+        }
+      }
+    } else {
+      for (let q = 0; q < 4; q++) {
+        const [sx, sz] = [q === 0 || q === 3 ? 1 : -1, q < 2 ? 1 : -1];
+        const corner: P2 = [sx > 0 ? box.maxX : box.minX, sz > 0 ? box.maxZ : box.minZ];
+        const quad: Rect = { minX: Math.min(cx, corner[0]), maxX: Math.max(cx, corner[0]), minZ: Math.min(cz, corner[1]), maxZ: Math.max(cz, corner[1]) };
+        // Hillcrest's letters stand where two of its paths would run.
+        const barred = letters.some((l) => l.minX < quad.maxX && l.maxX > quad.minX && l.minZ < quad.maxZ && l.maxZ > quad.minZ);
+        if (!barred) area.paths.push(wander([cx + sx * RING * 0.68, cz + sz * RING * 0.68], corner, trees, (q % 2 ? 1 : -1) * 0.16));
+        // Two beds a quarter round the ring, the path between them.
+        const mid = (Math.atan2(sz, sx) + Math.PI * 2) % (Math.PI * 2);
+        const r = RING + 1.5;
+        for (const side of [-1, 1]) area.beds.push({ line: arc(cx, cz, r, mid + side * (barred ? 0.02 : 0.19), mid + side * 0.45), half: 1.15, kind: q + (side > 0 ? 1 : 0), hedge: false });
+      }
+      // Narrow beds along the cross, on both its sides, every so often.
+      for (const [dx, dz, reach] of [[1, 0, (box.maxX - box.minX) / 2], [-1, 0, (box.maxX - box.minX) / 2], [0, 1, (box.maxZ - box.minZ) / 2], [0, -1, (box.maxZ - box.minZ) / 2]] as const) {
+        for (let k = 0, d = RING + 7; d + 7 < reach; k++, d += 14) {
+          for (const side of [-1, 1]) {
+            const o = side * (CROSS + 0.85);
+            const at = (t: number): P2 => [cx + dx * t - dz * o, cz + dz * t + dx * o];
+            const line = [at(d), at(d + 6)];
+            const clear = trees.every((t) => lineDist(line, t.x, t.z) > 1.2) && letters.every((l) => at(d + 3)[0] < l.minX - 5 || at(d + 3)[0] > l.maxX + 5 || Math.abs(at(d + 3)[1] - (l.minZ + l.maxZ) / 2) > 7);
+            if (clear) area.beds.push({ line, half: 0.5, kind: k + (dx || dz ? 2 : 0), hedge: false });
+          }
+        }
+      }
+      // The playground where fewest trees stand, off the paths.
+      let best = Infinity;
+      for (let x = box.minX + PIT + 2; x <= box.maxX - PIT - 2; x += 2) {
+        for (let z = box.minZ + PIT + 2; z <= box.maxZ - PIT - 2; z += 2) {
+          if (Math.abs(x - cx) < PIT + CROSS + 2.2 || Math.abs(z - cz) < PIT + CROSS + 2.2 || Math.hypot(x - cx, z - cz) < RING + PIT + 4) continue;
+          if (area.paths.some((p) => lineDist(p, x, z) < PIT + GRAVEL + 0.4)) continue;
+          if (letters.some((l) => x > l.minX - PIT - 4 && x < l.maxX + PIT + 4 && z > l.minZ - PIT - 4 && z < l.maxZ + PIT + 4)) continue;
+          // Level ground.
+          const crowd = trees.reduce((n, t) => n + Math.max(0, 1 - Math.hypot(t.x - x, t.z - z) / (PIT + 1)), 0);
+          const slope = layout.rises.length && area.zone === 'Hillcrest Green' ? Math.max(0, 70 - Math.hypot(x - cx, z - cz)) * 0.05 : 0;
+          const score = crowd + slope + (hashInts(x, z, salt) >>> 0) / 4294967296 / 20;
+          if (score < best) {
+            best = score;
+            area.pit = { x, z };
+          }
+        }
+      }
+    }
+    out.push(area);
+  }
+  plans.set(layout, out);
+  return out;
+}
+
+
+const maps = new WeakMap<CityLayout, Uint8Array>();
+
+/** How far (m) round a park's features the map says anything of them. */
+const REACH = 3;
+
+/** Every park's surfaces: R paving, G gravel, B planted or bark (each 0.5 at its edge and a metre from 0 to 1), A worn ground. */
+export function parkMapData(layout: CityLayout): Uint8Array {
+  const known = maps.get(layout);
+  if (known) return known;
+  const data = new Uint8Array(PARK_MAP * PARK_MAP * 4);
+  for (const a of parkPlan(layout)) {
+    const [x0, z0] = [a.box.minX - PARK_MARGIN, a.box.minZ - PARK_MARGIN];
+    const [w, h] = [Math.ceil((a.box.maxX - x0 + PARK_MARGIN) / PARK_STEP), Math.ceil((a.box.maxZ - z0 + PARK_MARGIN) / PARK_STEP)];
+    /** Over the texels within `r` m of the box (ax, az, bx, bz): `f` gives a channel's value there, kept if it is more. */
+    const paint = (ax: number, az: number, bx: number, bz: number, r: number, ch: number, f: (x: number, z: number, k: number) => number): void => {
+      const [i0, i1] = [Math.max(0, Math.floor((Math.min(ax, bx) - r - x0) / PARK_STEP)), Math.min(w - 1, Math.ceil((Math.max(ax, bx) + r - x0) / PARK_STEP))];
+      const [j0, j1] = [Math.max(0, Math.floor((Math.min(az, bz) - r - z0) / PARK_STEP)), Math.min(h - 1, Math.ceil((Math.max(az, bz) + r - z0) / PARK_STEP))];
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const k = ((a.v + j) * PARK_MAP + a.u + i) * 4;
+          const v = 255 * clamp(f(x0 + (i + 0.5) * PARK_STEP, z0 + (j + 0.5) * PARK_STEP, k));
+          if (v > data[k + ch]!) data[k + ch] = v;
+        }
+      }
+    };
+    const along = (line: readonly P2[], r: number, ch: number, f: (d: number, x: number, z: number) => number): void => {
+      for (let i = 1; i < line.length; i++) {
+        const seg = [line[i - 1]!, line[i]!];
+        paint(...seg[0]!, ...seg[1]!, r, ch, (x, z) => f(lineDist(seg, x, z), x, z));
+      }
+    };
+    const { box, cx, cz } = a;
+    paint(box.minX, box.minZ, box.maxX, box.maxZ, PARK_MARGIN, 0, (x, z) => {
+      if (!a.square) return 0.5 + Math.max(CROSS - Math.min(Math.abs(x - cx), Math.abs(z - cz)), RING - Math.hypot(x - cx, z - cz));
+      return 0.5 + Math.min(...a.lawns.map((l) => -Math.min(x - l.minX, l.maxX - x, z - l.minZ, l.maxZ - z)));
+    });
+    for (const b of a.beds) along(b.line, b.half + 1, 2, (d) => 0.5 + b.half - d);
+    if (a.square) {
+      for (const t of a.trees) paint(t.x, t.z, t.x, t.z, 2, 2, (x, z, k) => (data[k]! < 128 ? 1.4 - Math.hypot(t.x - x, t.z - z) : 0));
+      continue;
+    }
+    for (const p of a.paths) {
+      // The gravel stops short of a trunk that stands in its way.
+      const crowding = a.trees.filter((t) => lineDist(p, t.x, t.z) < GRAVEL + t.r + 1);
+      along(p, GRAVEL + 1, 1, (d, x, z) => crowding.reduce((v, t) => Math.min(v, Math.hypot(t.x - x, t.z - z) - t.r), 0.5 + GRAVEL - d));
+      along(p, GRAVEL + REACH, 3, (d) => 0.75 * clamp(1 + (GRAVEL - d) / 1.4));
+    }
+    // Worn along the paving, at the trees' feet, round the pit and on the way to it.
+    paint(cx, box.minZ, cx, box.maxZ, CROSS + 1, 3, (x) => 0.7 * clamp(1 + (CROSS - Math.abs(x - cx)) / 0.9));
+    paint(box.minX, cz, box.maxX, cz, CROSS + 1, 3, (_x, z) => 0.7 * clamp(1 + (CROSS - Math.abs(z - cz)) / 0.9));
+    for (const t of a.trees) {
+      paint(t.x, t.z, t.x, t.z, 4, 3, (x, z) => 0.5 * clamp(1 - (Math.hypot(t.x - x, t.z - z) - 1) / 2.2));
+      paint(t.x, t.z, t.x, t.z, 2.4, 2, (x, z, k) => (data[k]! < 180 && data[k + 1]! < 100 ? 1.25 + t.r - Math.hypot(t.x - x, t.z - z) : 0));
+    }
+    // The shrubs' feet stand in bark too.
+    for (const b of a.bushes) paint(b.x, b.z, b.x, b.z, 2.4, 2, (x, z, k) => (data[k]! < 180 && data[k + 1]! < 100 ? 0.3 + b.r - Math.hypot(b.x - x, b.z - z) : 0));
+    if (!a.pit) continue;
+    const { x: px, z: pz } = a.pit;
+    paint(px, pz, px, pz, PIT + 1, 2, (x, z) => 0.5 + PIT - Math.hypot(x - px, z - pz));
+    paint(px, pz, px, pz, PIT + REACH, 3, (x, z) => 0.9 * clamp(1 + (PIT - Math.hypot(x - px, z - pz)) / 3));
+    // To the nearer arm of the cross, slanting towards the fountain as people do.
+    const [dx, dz] = [px - cx, pz - cz];
+    const to: P2 = Math.abs(dx) < Math.abs(dz) ? [cx, pz - Math.sign(dz) * Math.min(8, Math.abs(dz))] : [px - Math.sign(dx) * Math.min(8, Math.abs(dx)), cz];
+    along([[px, pz], to], REACH, 3, (d) => 0.9 * clamp(1.35 - d / 0.9));
+  }
+  maps.set(layout, data);
+  return data;
+}
+
+/** The map at (x, z), its four channels from 0 to 255, or null outside the parks. */
+export function parkAt(layout: CityLayout, x: number, z: number): Uint8Array | null {
+  const a = parkPlan(layout).find((q) => x > q.box.minX && x < q.box.maxX && z > q.box.minZ && z < q.box.maxZ);
+  if (!a) return null;
+  const k = ((a.v + Math.floor((z - a.box.minZ + PARK_MARGIN) / PARK_STEP)) * PARK_MAP + a.u + Math.floor((x - a.box.minX + PARK_MARGIN) / PARK_STEP)) * 4;
+  return parkMapData(layout).subarray(k, k + 4);
+}
+
+/** Whether (x, z) lies in a park on something other than its lawn. */
+export function offLawn(layout: CityLayout, x: number, z: number): boolean {
+  const s = parkAt(layout, x, z);
+  return !!s && (Math.max(s[0]!, s[1]!, s[2]!) > 110 || s[3]! > 150);
+}

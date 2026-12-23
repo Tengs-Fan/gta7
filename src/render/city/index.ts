@@ -15,6 +15,7 @@ import type { QualityTier } from '../quality';
 import type { CityLights } from '../lightSprites';
 import { ironDepth, ironMaterial } from './ironwork';
 import { buildGround } from './ground';
+import { buildParks } from './parks';
 import { buildRoads } from './roads';
 import { buildCoast } from './coast';
 import { buildStructures } from './structures';
@@ -50,6 +51,8 @@ export class CityView {
   readonly ground: GroundSurfaces;
   /** The SAN AZURA letters and the viewpoints' dressing. */
   readonly hillSign: HillSign;
+  /** Where the parks' playgrounds, picnic and cafe tables stand (parks.ts). */
+  readonly parkThings: ReturnType<typeof buildParks> = [];
   /** The fixed night lights' halos and pools (buildings.ts), drawn on High only. */
   cityLights: CityLights | null = null;
   private readonly softwareMeshes: CulledStaticMesh[] = [];
@@ -68,6 +71,7 @@ export class CityView {
     buildSigns(this);
     this.hillSign = new HillSign(this);
     buildAttractionViews(this);
+    if (!software) this.parkThings = buildParks(this);
     this.group.traverse((o) => {
       if (o instanceof THREE.Mesh && !(o instanceof CulledStaticMesh)) this.visibility.add(o);
     });

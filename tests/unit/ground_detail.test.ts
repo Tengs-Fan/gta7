@@ -10,6 +10,8 @@ import { lotBays, LOT_ENGINE, lotOil, LOT_OIL_SHARE, groundHash, OIL_FRAY, PAINT
 import { DRAIN_HALF_LONG, DRAIN_HALF_SHORT, drainsOf, gratedTrees, TREE_GRATE_HALF } from '../../src/render/city/roads';
 import { decodeKerb, PIT_REACH, PIT_TEXEL, pitMapData } from '../../src/render/city/surfaces';
 import { lawnPathCorners } from '../../src/render/city/ground';
+import { parkOf } from '../../src/render/city/parkGround';
+import { parkPlan } from '../../src/render/city/parkMap';
 import { CLOUD_NOISE_SIZE, cloudNoiseData } from '../../src/render/textures';
 import { CountryView } from '../../src/render/country';
 import { CROSSWALK_W, LANE_W } from '../../src/world/constants';
@@ -371,7 +373,7 @@ describe('worn corners', () => {
     const lawn = geo.getAttribute('aLawn');
     let worn = 0;
     let bare = 0;
-    for (const g of W.layout.ground.filter((q) => q.kind === 'grass' || q.kind === 'yard')) {
+    for (const g of W.layout.ground.filter((q) => (q.kind === 'grass' || q.kind === 'yard') && !parkOf(parkPlan(W.layout), q.rect))) {
       const corners = lawnPathCorners(g.rect, W.layout.ground);
       let i = 0;
       while (i < lawn.count && !(Math.abs(lawn.getX(i) - g.rect.minX) < 1e-3 && Math.abs(lawn.getY(i) - g.rect.minZ) < 1e-3 && Math.abs(lawn.getZ(i) - g.rect.maxX) < 1e-3 && Math.abs(lawn.getW(i) - g.rect.maxZ) < 1e-3)) i++;
