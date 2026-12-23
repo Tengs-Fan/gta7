@@ -30,7 +30,8 @@ function install(g) {
     }
     return r;
   };
-  st.step = (n, over) => {
+  /** `drawn`: the last frames are, unless nobody looks. */
+  st.step = (n, over, drawn = true) => {
     for (let i = 0; i < n; i++) {
       const o = over ? over(i) : {};
       if (o.yaw !== undefined) cc.yaw = o.yaw;
@@ -38,7 +39,7 @@ function install(g) {
       const p = g.sim.playerPos();
       const aim = { cameraYaw: yaw, aimOrigin: { x: p.x - Math.sin(yaw) * 3.5, y: p.y + 2.1, z: p.z - Math.cos(yaw) * 3.5 }, aimDir: { x: Math.sin(yaw), y: -0.04, z: Math.cos(yaw) } };
       g.sim.update(1 / 60, { ...st.inp, ...aim, ...(o.input ?? {}) });
-      if (i >= n - 12) game.renderer.render(1 / 60, g.sim.player.aimZoom);
+      if (drawn && i >= n - 12) game.renderer.render(1 / 60, g.sim.player.aimZoom);
     }
   };
 }
@@ -263,7 +264,13 @@ const SCENES = {
         g.teleport(what === 'wreck' ? -44.8 : what === 'body' ? -226 : 60, what === 'wreck' ? -278.2 : what === 'body' ? 11 : -100);
         sim.populate();
         R.step(60 * 4);
-        const folk = () => sim.characters.filter((c) => c.role === 'civilian' && !c.removed && c.alive && c.onFoot && c.state === 'normal' && !sim.world.isOnRoad(c.pos.x, c.pos.z));
+        const folk = () => sim.characters.filter((c) => c.role === 'civilian' && !c.removed && c.alive && c.onFoot && c.state === 'normal' && c.brain?.mode !== 'shop' && !c.brain?.indoors && !sim.world.places.containing(c.pos.x, c.pos.z) && !sim.world.isOnRoad(c.pos.x, c.pos.z));
+        // (g.teleport would fill the streets afresh.)
+        const put = (px, pz) => {
+          const p = sim.player.pos;
+          [p.x, p.z] = [px, pz];
+          p.y = sim.world.groundHeight(px, pz);
+        };
         const all = folk();
         let best = all[0];
         let most = -1;
@@ -278,7 +285,7 @@ const SCENES = {
         window.__folk = folk;
         window.__heading = l.lane.heading;
         if (what === 'wreck') {
-          g.teleport(x + l.lane.dx * 22, z + l.lane.dz * 22);
+          put(x + l.lane.dx * 30, z + l.lane.dz * 30);
           const car = sim.spawnVehicle('sedan', x, z, l.lane.heading);
           car.health = 0;
           car.destroyed = true;
@@ -288,7 +295,7 @@ const SCENES = {
           window.__at = { x: best.pos.x, z: best.pos.z };
           sim.combat.damageCharacter(best, 999, null, 'fall', 0, 0, 1);
         } else {
-          g.teleport(x, z);
+          put(x, z);
           window.__at = { x, z };
           g.give('pistol', 900);
         }
@@ -342,7 +349,7 @@ const SCENES = {
       // He looks down the street, away from where it comes from.
       const yaw = p.lane.heading;
       window.__comes = () => sim.vehicles.some((v) => sim.buses.calls.has(v) && Math.hypot(v.pos.x - p.x, v.pos.z - p.z) < 30);
-      for (let k = 0; k < 200 && !window.__comes(); k++) R.step(60, () => ({ yaw }));
+      for (let k = 0; k < 200 && !window.__comes(); k++) R.step(60, () => ({ yaw }), false);
     });
     for (let k = 0; k < 12; k++) {
       const m = await t.game((g) => {

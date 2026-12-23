@@ -864,7 +864,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
       for (const v of this.vehicles) collideVehicleStatic(v, this);
       for (const c of this.characters) stepCharacter(c, h, this);
       collideCharactersVehicles(this.characters, this.vehicles, this);
-      collideCharacters(this.characters);
+      collideCharacters(this.characters, this.world);
       for (const c of this.characters) collideCharacterStatic(c, this.world);
     }
     for (const c of this.characters) if (c.vehicle && c.state === 'inVehicle') this.syncOccupant(c);

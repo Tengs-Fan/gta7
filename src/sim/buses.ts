@@ -8,6 +8,7 @@
 
 import { clamp } from '../core/math';
 import { busStops, type BusStop } from '../world/busStops';
+import { LANE_W } from '../world/constants';
 import { hashInts } from '../world/layout';
 import type { Lane } from '../world/roads';
 import { throughAvenues } from './driver';
@@ -209,5 +210,6 @@ function chance(...xs: number[]): number {
 
 /** The room (m) between the edge of the road and the right side of `v` in the middle of `lane`. */
 export function kerbRoom(lane: Lane, v: Vehicle): number {
-  return lane.line.width / 2 - Math.abs(lane.line.vertical ? lane.sx - lane.line.pos : lane.sz - lane.line.pos) - v.halfW;
+  // (By its number among the lanes: a country lane's line has no `pos`.)
+  return lane.line.width / 2 - LANE_W * (lane.index + 0.5) - v.halfW;
 }
