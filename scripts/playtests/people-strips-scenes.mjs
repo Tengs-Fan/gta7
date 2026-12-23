@@ -28,6 +28,16 @@ const riders = (kind, { two = true, go = 0, height = 1 } = {}) => ({
  * People stood or sat about in the city: `who` [along (m), what he does, the least and the most of his habits' hash] from the
  * first post of `kind` in `district` (its `skip`th), seen from `eye` (along, up, out from the wall) towards `at`.
  */
+/** Mama Lou saying a line of hers, seen from `eye`. */
+const says = (eye) => ({
+  eye, at: [0, 1.57, 0], fov: 16, frames: 24, cols: 6, size: [380, 340], every: 6, warm: 50, player: true,
+  before: (k) => { k.log = []; k.game.audio.unlock(); k.sim.events.emit('subtitle', { speaker: 'Mama Lou', text: 'Kai Navarro! Six years inside and you still walk like you own the street.', duration: 8 }); },
+  setup: (k) => { const p = k.sim.player; p.pos.x = k.home.x + 0.4; p.pos.z = k.home.z + 2.2; k.lou = k.person(0, 0, { contact: 'lou' }); k.lou.contact = 'lou'; k.lou.talk = { speaks: true, to: p, gives: '' }; k.eye[1] = 1.62 * k.lou.appearance.height; k.at[1] = 1.57 * k.lou.appearance.height; },
+  each: (f, k) => {
+    if (f < 0) return;
+    const t0 = performance.now(); while (performance.now() - t0 < 12);
+    if (f % 6 === 0) { const m = { open: 0, wide: 0 }; const is = k.game.audio.mouthOf(k.lou, null, m); k.log.push(is ? `${m.open.toFixed(2)}/${m.wide.toFixed(1)}` : '-'); }
+  });
 const about = ({ kind, district = 'midtown', skip = 0, who = [], eye, at, act = '', ...rest }) => ({
   eye: [0, 0, 0], at: [0, 0, 0], fov: 34, frames: 10, cols: 5, size: [420, 400], every: 48, warm: 90, player: true, ...rest,
   setup: new Function('k', `
@@ -108,20 +118,15 @@ export const SCENES = {
     },
   },
   // Mama Lou says a line of hers, its clip playing as fast as the pictures are taken (log: how her mouth is, s of the clip).
-  voice: {
-    eye: [0.3, 1.62, 1.15], at: [0, 1.57, 0], fov: 22, frames: 30, cols: 10, size: [230, 270], every: 6, warm: 50, player: true,
-    before: (k) => { k.log = []; k.game.audio.unlock(); k.sim.events.emit('subtitle', { speaker: 'Mama Lou', text: 'Kai Navarro! Six years inside and you still walk like you own the street.', duration: 8 }); },
-    setup: (k) => { const p = k.sim.player; p.pos.x = k.home.x + 0.4; p.pos.z = k.home.z + 2.2; k.lou = k.person(0, 0, { contact: 'lou' }); k.lou.contact = 'lou'; k.lou.talk = { speaks: true, to: p, gives: '' }; k.eye[1] = 1.62 * k.lou.appearance.height; k.at[1] = 1.57 * k.lou.appearance.height; },
-    each: (f, k) => {
-      if (f < 0) return;
-      const t0 = performance.now(); while (performance.now() - t0 < 12);
-      if (f % 6 === 0) { const m = { open: 0, wide: 0 }; const is = k.game.audio.mouthOf(k.lou, null, m); k.log.push(is ? `${m.open.toFixed(2)}/${m.wide.toFixed(1)}` : '-'); }
-    },
+  voice: says([0.05, 1.62, 1.2]),
+  voiceSide: says([0.85, 1.62, 0.85]),
   },
   // Life on the pavement: against a wall, a cigarette close up, a bus stop, a talk on a bench, one reading there, a call.
   walls: about({ kind: 'wall', skip: 6, who: [[0, 'smoke', 0, 1], [1.1, 'lean', 0.25, 0.6], [2.2, 'lean', 0, 0.2], [3.2, 'lean', 0.65, 1]], eye: [3.4, 1.5, 4.6], at: [1.5, 0.95, 0], size: [560, 400], frames: 6, cols: 3 }),
   wallSide: about({ kind: 'wall', district: 'downtown', skip: 4, who: [[0, 'smoke', 0, 1], [1.1, 'lean', 0.25, 0.6]], eye: [-3.2, 1.3, 0.4], at: [0, 0.95, -0.1], frames: 5 }),
   cigarette: about({ kind: 'wall', skip: 6, who: [[0, 'smoke', 0, 1]], eye: [0.6, 1.55, 1.7], at: [0, 1.4, 0], fov: 30, frames: 20, every: 26 }),
+  cigaretteSide: about({ kind: 'wall', skip: 6, who: [[0, 'smoke', 0, 1]], eye: [1.5, 1.5, 0.9], at: [0, 1.3, 0], fov: 36, frames: 20, every: 26 }),
+  cigaretteNight: about({ kind: 'wall', skip: 6, who: [[0, 'smoke', 0, 1]], eye: [0.9, 1.55, 2.2], at: [0, 1.25, 0], fov: 34, frames: 10, every: 52, time: 23 }),
   busStop: about({ kind: 'bus', who: [[0, 'wait', 0.65, 1], [0.8, 'wait', 0.25, 0.6, -0.3], [1.7, 'wait', 0.65, 1, 0.2]], eye: [-2.2, 1.7, 5.4], at: [0.2, 1.4, 0], frames: 9, cols: 3, size: [560, 420] }),
   benchTalk: about({ kind: 'bench', act: '(s, h) => h(s[0].id + s[1].id, 83) > 0.3', eye: [0.5, 1.35, 3.0], at: [0, 0.85, 0], frames: 10, every: 40 }),
   benchReads: about({ kind: 'bench', skip: 1, act: '(s, h) => h(s[0].id + s[1].id, 83) < 0.3 && h(s[0].id, 81) < 0.4', eye: [0.5, 1.35, 3.0], at: [0, 0.85, 0], frames: 5 }),

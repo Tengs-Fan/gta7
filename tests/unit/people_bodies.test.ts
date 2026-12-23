@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import MOVES from '../../src/assets/people/moves.json';
 import { Body, makeAct } from '../../src/render/people/body';
-import { GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
+import { CIGARETTE, GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
 import { decodeMoves, type RawMoves } from '../../src/render/people/motions';
 import type { Solid } from '../../src/render/people/ragdoll';
 import { ARMS, CHEST, FINGERS, FINGERS_AT, HEAD, LEGS, makeRig, N, PELVIS, type RestBone } from '../../src/render/people/rig';
@@ -163,6 +163,16 @@ describe('scanned bodies', () => {
     }
   });
 
+  it('hold a cigarette by the first two fingers, its lit end out of the back of the hand', () => {
+    const { body, run, rig } = make(0);
+    run(0.5);
+    const at = body.carried(1, CIGARETTE, new THREE.Matrix4());
+    const lit = new THREE.Vector3().setFromMatrixColumn(at, 1);
+    const hand = ARMS[1] + 2;
+    const palm = rig.hands[1].palm.clone().applyQuaternion(rig.restInv[hand]!).applyQuaternion(body.q[hand]!);
+    expect(lit.dot(palm)).toBeLessThan(-0.95);
+  });
+
   it('lean on a wall behind them: hips and shoulders back to it and not through, the feet on the ground or one sole against it', () => {
     for (let i = 0; i < rigs.length; i++) {
       const { body, act, run, rig } = make(i, i * 3 + 1);
@@ -183,7 +193,8 @@ describe('scanned bodies', () => {
     const { body, act, run } = make(0);
     Object.assign(act, { speaks: 1, open: 1 });
     run(0.5);
-    expect(body.eyes.jaw).toBeGreaterThan(0.5);
+    expect(body.eyes.jaw).toBeGreaterThan(0.35);
+    expect(body.eyes.jaw).toBeLessThan(0.5);
     const corner = () => body.soft[2]!.x;
     Object.assign(act, { open: 0.4, wide: 1 });
     run(0.5);

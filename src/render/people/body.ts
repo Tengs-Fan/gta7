@@ -844,7 +844,7 @@ export class Body {
     const pain = this.pain;
     e.wide = fear * (1 - pain);
     if (!limp) e.blink = Math.max(shut, hurt * 0.8, 0.22 * anger, 0.55 * pain, 0.12 * smile);
-    e.jaw = limp ? damp(e.jaw, 0.3, 16, dt) : Math.min(1, Math.max(0.62 * open, 0.4 * fear, 0.5 * pain, 0.1 * anger));
+    e.jaw = limp ? damp(e.jaw, 0.3, 16, dt) : Math.min(1, Math.max(0.42 * open, 0.4 * fear, 0.5 * pain, 0.1 * anger));
     // Lips, corners, brows (inner, outer) and cheeks: mm of shift, the left side's, mirrored for the right.
     const round = Math.max(0, -wide);
     const spread = Math.max(0, wide);

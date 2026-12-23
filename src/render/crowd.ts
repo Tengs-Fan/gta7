@@ -19,7 +19,7 @@ import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { AvatarCrowd } from './avatars';
 import { hash, makeAct, type Body, type Mien } from './people/body';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
-import { BAR_GRIP, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
+import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, HEAD, LEGS, PELVIS } from './people/rig';
 import type { Solid } from './people/ragdoll';
 import type { QualityTier } from './quality';
@@ -607,6 +607,9 @@ const S = {
   carry: new THREE.Matrix4(),
   carry2: new THREE.Matrix4(),
   q: new THREE.Quaternion(),
+  cigThere: new THREE.Quaternion(),
+  cigNow: new THREE.Quaternion(),
+  cigAt: new THREE.Matrix4(),
   e: new THREE.Euler(0, 0, 0, 'YXZ'),
   sc: V(),
   // Joints of the character being posed.
@@ -1044,8 +1047,7 @@ const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0
 const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
 const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
 
-/** A cigarette between the first two fingers, its lit end (+y) out of the back of the hand; a draw on it once in this long (s). */
-const CIGARETTE = gripAt(1, new THREE.Vector3(0, 0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1), HAND.open, undefined, 0.115, 0);
+/** Someone smoking draws on his cigarette once in this long (s). */
 const SMOKE_EVERY = 8.5;
 
 /** A driver ducks behind the dashboard in this long (s), and comes up again; one who ran from his car keeps down for this long. */
@@ -1104,10 +1106,10 @@ function babble(time: number, id: number, out: Mien): void {
   out.wide = (w - 0.45) * 1.6;
 }
 
-/** 7 cm of cigarette along +y, its filter the lower third, a glow at the end. */
+/** A cigarette along +y, a little thicker than one is, its filter the lower third, a glow at the end. */
 function cigaretteGeometry(): THREE.BufferGeometry {
-  const parts = ([[0, 0.022, 0xc98a4b], [0.022, 0.066, 0xf4f1ea], [0.066, 0.071, 0xff5a1c]] as const).map(([y0, y1, color]) => {
-    const g = new THREE.CylinderGeometry(0.0038, 0.0038, y1 - y0, 6).toNonIndexed();
+  const parts = ([[0, 0.03, 0xc98a4b], [0.03, CIGARETTE_LONG - 0.006, 0xf4f1ea], [CIGARETTE_LONG - 0.006, CIGARETTE_LONG, 0xff5a1c]] as const).map(([y0, y1, color]) => {
+    const g = new THREE.CylinderGeometry(0.0052, 0.0052, y1 - y0, 6).toNonIndexed();
     g.translate(0, (y0 + y1) / 2, 0);
     const c = new THREE.Color(color);
     g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.getAttribute('position').count }, () => [c.r, c.g, c.b]).flat(), 3));
@@ -1126,8 +1128,8 @@ export class CrowdView {
   /** A witness's phone held to his ear (Character.phoneTimer). */
   private readonly phone: Part;
   private readonly cigarette: Part;
-  /** Breath of someone smoking, a puff at a time from (x, y, z) at (vx, vy, vz) (Effects). */
-  smoke: ((x: number, y: number, z: number, vx: number, vy: number, vz: number) => void) | null = null;
+  /** One puff of someone smoking: off the lit end, which glows by `draw` (0..1), or the breath from his lips going `way` (Effects). */
+  smoke: ((what: 'tip' | 'breath', at: THREE.Vector3, way: THREE.Vector3, draw: number) => void) | null = null;
   private puffs = 0;
   private dt = 0;
   /** Per-character pose smoothing: the lying angle, and the gait and airborne weights. */
@@ -2810,36 +2812,38 @@ export class CrowdView {
     return (this.time + hash(c.id, 89) * SMOKE_EVERY) % SMOKE_EVERY;
   }
 
-  /** A cigarette in his right hand, brought to his lips every few seconds and breathed out after. */
+  /** A cigarette in his right hand, brought to his lips every few seconds, the smoke breathed out after; a thread of it off the lit end. */
   private smoking(c: Character, b: Body, s: number): void {
     const { left, up, fwd, pole } = S;
     const t = this.draws(c);
     const k = smoothstep(0, 0.9, t) * (1 - smoothstep(2.3, 3.3, t));
     const turn = b.headTurn(S.q);
     const lips = b.lips(S.pc);
-    if (k > 0.001) {
-      // From where the arm hangs, out round his chest, to his lips: there the fingers point up past his cheek, the palm
-      // to his face.
-      const wrist = b.p[ARMS[1] + 2]!;
-      const along = S.pb.subVectors(wrist, b.p[ARMS[1] + 1]!).normalize();
-      const at = S.pa.copy(wrist).addScaledVector(along, GRASP.along * b.k);
-      const palm = S.pd.set(-0.02, -0.075, 0.055).multiplyScalar(s).applyQuaternion(turn).add(lips);
-      at.lerp(palm, k).addScaledVector(fwd, 0.2 * s * Math.sin(Math.PI * k));
-      along.lerp(S.d1.set(0.32, 0.95, -0.1).applyQuaternion(turn), k).normalize();
-      const face = S.d3.copy(left).addScaledVector(fwd, -0.35);
-      face.lerp(S.d1.set(0.25, -0.1, -0.95).applyQuaternion(turn), k);
-      face.addScaledVector(along, -face.dot(along)).normalize();
-      pole.copy(up).negate().addScaledVector(left, -0.5).addScaledVector(fwd, 0.25);
-      this.palmOn(b, 1, at, along, face, pole);
-    }
-    b.fingers(1, k > 0.35 ? HAND.open : HAND.relaxed);
-    if (!(this.tall > LOOK_PIXELS)) return;
+    b.fingers(1, HAND.smoke);
     const cig = b.carried(1, CIGARETTE, S.inst);
+    if (k > 0.001) {
+      // From where the arm hangs, out round his chest, until the filter is between his lips: ahead and to his left, so
+      // that the hand, its palm to his face, does not hide it.
+      const at = S.pa.setFromMatrixPosition(cig).lerp(S.pb.copy(lips).addScaledVector(fwd, 0.004), k).addScaledVector(fwd, 0.2 * s * Math.sin(Math.PI * k));
+      const lit = S.d1.set(0.55, -0.12, 0.83).normalize();
+      const along = S.d2.set(0.5, 0.82, 0).addScaledVector(lit, -(0.5 * lit.x + 0.82 * lit.y)).normalize();
+      const there = S.cigThere.setFromRotationMatrix(S.cigAt.makeBasis(along, lit, S.d3.crossVectors(along, lit))).premultiply(turn);
+      const q = S.cigNow.setFromRotationMatrix(cig).slerp(there, k);
+      pole.copy(up).negate().addScaledVector(left, -0.5).addScaledVector(fwd, 0.25);
+      b.hold(1, S.cigAt.makeRotationFromQuaternion(q).setPosition(at), CIGARETTE, pole);
+      b.carried(1, CIGARETTE, cig);
+    }
+    if (!(this.tall > LOOK_PIXELS)) return;
     this.put(this.cigarette, cig, 0xffffff);
-    if (t > 2.7 && t < 4.1 && this.smoke && this.dt > 0) {
-      this.puffs += this.dt * 14;
-      const way = S.d1.set(0, -0.12, 1).applyQuaternion(turn);
-      for (; this.puffs > 1; this.puffs--) this.smoke(lips.x + way.x * 0.03, lips.y + way.y * 0.03, lips.z + way.z * 0.03, way.x * 0.75, way.y * 0.75, way.z * 0.75);
+    if (!this.smoke || !(this.dt > 0)) return;
+    const tip = S.pa.set(0, CIGARETTE_LONG, 0).applyMatrix4(cig);
+    const draw = smoothstep(0.9, 1.3, t) * (1 - smoothstep(2, 2.4, t));
+    this.puffs += this.dt * 18;
+    const out = t > 3 && t < 4.5;
+    const way = S.d1.set(0, 0.02, 1).applyQuaternion(turn);
+    for (; this.puffs > 1; this.puffs--) {
+      this.smoke('tip', tip, up, draw);
+      if (out) this.smoke('breath', S.pb.copy(lips).addScaledVector(way, 0.02), way, 1);
     }
   }
 
