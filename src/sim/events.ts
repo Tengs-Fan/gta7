@@ -103,6 +103,8 @@ export interface SimEvents {
   tyreBurst: { vehicle: Vehicle; wheel: number; x: number; y: number; z: number };
   /** Police set up a roadblock across the road at (x, z). */
   roadblock: { x: number; z: number; strip: boolean };
+  /** A robbed shop's alarm goes off at (x, y, z) and rings for `seconds` (shops.ts). */
+  shopAlarm: { x: number; y: number; z: number; seconds: number };
   /** A witness starts (or ends: through, or stopped) a call to the police about a crime at (x, z). */
   witnessCall: { caller: Character; x: number; z: number; started: boolean };
   /**

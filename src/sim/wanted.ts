@@ -20,7 +20,9 @@ export type CrimeType =
   | 'explosion'
   | 'destroyVehicle'
   | 'destroyPolice'
-  | 'hitPolice';
+  | 'hitPolice'
+  /** A shop's alarm (shops.ts). */
+  | 'robbery';
 
 interface CrimeDef {
   heat: number;
@@ -43,6 +45,7 @@ export const CRIMES: Readonly<Record<CrimeType, CrimeDef>> = {
   destroyVehicle: { heat: 60, witness: 'cop', minLevel: 1 },
   destroyPolice: { heat: 520, witness: 'none', minLevel: 2 },
   hitPolice: { heat: 40, witness: 'none', minLevel: 1 },
+  robbery: { heat: 200, witness: 'none', minLevel: 2 },
 };
 
 /** Crimes against the police themselves: officers shoot back at any level for a while (see PoliceSystem). */

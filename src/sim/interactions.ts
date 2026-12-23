@@ -10,6 +10,7 @@ import { canTakeVehicle, enterPromptFor } from './entry';
 import { epitaphMarkers, readEpitaph } from './epitaphs';
 import { cowMarkers, cowPrompt, tipCow } from './farms';
 import { answerPayphone } from './payphone';
+import { buyGoods, goodsPrompt } from './shops';
 import { formatMoney } from '../core/math';
 import { BUSINESS_DAILY, BUSINESS_NAME, BUSINESS_PRICE, buyProperty, GARAGE_PRICE, GARAGE_SLOTS, propertyState, storedCars } from './properties';
 import { Inventory } from './entities';
@@ -23,7 +24,9 @@ export type MarkerKind = 'mission' | 'gunshop' | 'save' | 'exportBoard' | 'couri
   | 'hillClimb'
   | 'cow'
   // The payphone at the end of Hollister Lane, while it rings (sim/payphone.ts).
-  | 'payphone';
+  | 'payphone'
+  // A shelf in a shop with a room (sim/shops.ts).
+  | 'goods';
 
 export interface Marker {
   id: string;
@@ -149,6 +152,7 @@ export class Interactions {
     }
     if (m.kind === 'garage' || m.kind === 'business') return this.propertyPrompt(m.kind);
     if (m.kind === 'monorail') return monorailPrompt(sim, slot, Number(m.ref));
+    if (m.kind === 'goods') return goodsPrompt(sim, m);
     if (m.kind === 'cow') return cowPrompt(sim, Number(m.ref));
     if (m.kind === 'exportBoard') return sim.activities.job?.kind === 'carExport' ? "Press E to read Lou's export list" : m.label;
     if (m.kind === 'save') {
@@ -300,6 +304,9 @@ export class Interactions {
         break;
       case 'cow':
         tipCow(sim, slot, Number(m.ref));
+        break;
+      case 'goods':
+        buyGoods(sim, slot, m);
         break;
       case 'payphone':
         answerPayphone(sim, slot);

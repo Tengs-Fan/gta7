@@ -16,7 +16,8 @@ export type PedMode =
   | 'phone' // a witness on the phone to the police (see witnesses.ts)
   | 'sit' // on a bench, or on his way to one or back from it (streetLife.ts)
   | 'chat' // stopped on the pavement with one or two others (streetLife.ts)
-  | 'browse'; // looking in a shop window (streetLife.ts)
+  | 'browse' // looking in a shop window (streetLife.ts)
+  | 'shop'; // the clerk or a customer of a shop with a room (shops.ts moves them)
 
 export interface PedBrain {
   mode: PedMode;
@@ -54,6 +55,8 @@ export interface PedBrain {
    */
   stepSide: number;
   stepTurned: boolean;
+  /** A shop's (shops.ts): what is going on in the street is not theirs to run from. */
+  indoors: boolean;
   /**
    * Gang members (gangs.ts): when they turned on the player for coming armed into their turf (-Infinity: not so), and
    * whether he attacked them or their crew (then leaving the turf does not calm them).
@@ -109,6 +112,7 @@ export function makeBrain(mode: PedMode): PedBrain {
     lastZ: 0,
     stepSide: 0,
     stepTurned: false,
+    indoors: false,
     turfAggroAt: -Infinity,
     provoked: false,
     angryCar: null,

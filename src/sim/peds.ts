@@ -25,10 +25,11 @@ function hash01(...xs: number[]): number {
 }
 
 /**
- * Should a cowering ped put his hands up: the player is aiming a gun at him. Otherwise he crouches with his hands over
+ * Should a cowering ped put his hands up: the player is aiming a gun at him, or he is a clerk held up (shops.ts). Otherwise he crouches with his hands over
  * his head (cowerCrouched). CrowdView draws him by this rule, and combat hits him by it.
  */
 export function cowerHandsUp(c: Character, p: Character | null): boolean {
+  if (c.act === 1) return true;
   if (!p || p === c || !p.aiming || p.state !== 'normal' || !isGun(p.inventory.current)) return false;
   if (c.brain?.threat === p) return true;
   // Peds that freeze when a gun is pointed at them keep no threat: judge by the aim line instead.
@@ -372,7 +373,7 @@ export class PedSystem {
       if (c.removed || !c.brain || c.isLaw || c.isPlayer || !c.alive) continue;
       if (c.state === 'inVehicle' || c === attacker) continue;
       const b = c.brain;
-      if (b.mode === 'stand') continue;
+      if (b.mode === 'stand' || b.indoors) continue;
       const d = Math.hypot(c.pos.x - x, c.pos.z - z);
       if (d > radius) continue;
       if (attacker && this.allied(c, attacker)) {
@@ -674,6 +675,8 @@ export class PedSystem {
       case 'browse':
         this.life.browse(c, b, dt);
         break;
+      case 'shop':
+        break;
       case 'stand':
       case 'chase':
       case 'return':
@@ -696,10 +699,15 @@ export class PedSystem {
       c.moveSpeed = 0;
       return 0;
     }
-    c.moveX = dx / d;
-    c.moveZ = dz / d;
+    // Into, out of and about a shop's room by its door (world/shops.ts).
+    const via = this.sim.world.places.way(c.pos.x, c.pos.z, tx, tz);
+    const wx = via ? via.x - c.pos.x : dx;
+    const wz = via ? via.z - c.pos.z : dz;
+    const w = via ? Math.hypot(wx, wz) || 1 : d;
+    c.moveX = wx / w;
+    c.moveZ = wz / w;
     c.moveSpeed = speed;
-    c.heading = moveAngleTowards(c.heading, Math.atan2(dx, dz), 9 * dt);
+    c.heading = moveAngleTowards(c.heading, Math.atan2(wx, wz), 9 * dt);
     return d;
   }
 
@@ -860,6 +868,13 @@ export class PedSystem {
 
   private doFlee(c: Character, b: PedBrain, dt: number): void {
     const sim = this.sim;
+    const room = sim.world.places.containing(c.pos.x, c.pos.z);
+    if (room) {
+      // Out by the door first.
+      this.steer(c, 2 * room.outside.x - room.door.x, 2 * room.outside.z - room.door.z, 5.6 * b.speedMul, dt);
+      this.unstick(c, b, dt);
+      return;
+    }
     if (b.threat && !b.threat.removed) {
       const tp = b.threat.vehicle ? b.threat.vehicle.pos : b.threat.pos;
       b.threatX = tp.x;
