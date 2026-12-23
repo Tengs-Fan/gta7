@@ -850,7 +850,7 @@ export class Body {
     const spread = Math.max(0, wide);
     const w = Math.max(open, Math.abs(wide) * 0.6);
     const lip = this.soft;
-    lip[0]!.set(0, 1.6 * open + 2.6 * pain + 1.2 * anger + 0.8 * smile, 2.6 * round * w);
+    lip[0]!.set(0, 2.5 * open + 2.6 * pain + 1.2 * anger + 0.8 * smile, 2.6 * round * w);
     lip[1]!.set(0, -1.4 * open * (1 - round) - 1.2 * pain - 1.4 * fear, 2.8 * round * w - 0.5 * anger);
     const x = 3.2 * spread * w - 5 * round * w + 5.2 * smile + 3 * fear + 3 * pain - 1.2 * anger;
     const y = -3.4 * e.jaw + 4.8 * smile - 2.2 * fear - 2.2 * anger + 0.6 * pain;

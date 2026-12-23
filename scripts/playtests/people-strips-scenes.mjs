@@ -135,6 +135,8 @@ export const SCENES = {
   chatters: { eye: [2.3, 1.55, 0.2], at: [0, 1.35, 0], fov: 30, frames: 12, cols: 6, size: [420, 340], every: 34, warm: 60, player: true, setup: (k) => { k.sim.player.pos.x += 30; for (const [z, h] of [[-0.45, 0], [0.45, Math.PI]]) k.person(0, z, { heading: h, pretend: { mode: 'chat', group: 7 } }); } },
   glance: { eye: [-3.4, 1.6, 6.4], at: [0.6, 1.2, 0], fov: 34, frames: 10, cols: 5, size: [440, 320], every: 14, warm: 1, player: true, setup: (k) => { for (let i = 0; i < 4; i++) k.person(1.2 + (i % 2) * 0.5, -3 + i * 1.7, { heading: -1.2 }); k.sim.player.pos.x = k.home.x - 1.6; k.sim.player.pos.z = k.home.z - 7; }, input: (f) => ({ moveZ: 1, sprint: true }) },
   brawlShove: brawl({ lo: 0, hi: 0.25, press: [0], frames: 36, every: 4 }),
+  // Shoved twice with his guard up, by the simulation's own hand: every frame, for the one in which it drops.
+  brawlPush: { ...brawl({ press: [0], frames: 36, every: 2 }), each: (f, k) => { const c = k.made[k.made.length - 1]; if (f === 24 || f === 56) { c.fireCooldown = c.staggerTimer = 0; k.sim.combat.shove(c, k.sim.player); } } },
   phoneWalk: about({ kind: 'bus', skip: 3, who: [[0, 'walk', 0, 0.07, 1.57]], eye: [2.6, 1.5, 2.4], at: [0.2, 1.0, 0], frames: 5, every: 14, warm: 30 }),
   // Those whose clothes are dyed, a row of them in new colours: no patch of the shirt's on the trousers.
   dyed: { eye: [0, 1.3, 7], at: [0, 0.95, 0], fov: 40, frames: 3, cols: 1, size: [1500, 560], every: 30, warm: 40, setup: (k) => { for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); }, each: (f, k) => { if (f === 0 || f === 31) { const made = k.made.splice(0); for (const c of made) k.sim.removeCharacter(c); for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); } } },
@@ -144,7 +146,7 @@ export const SCENES = {
   helper: { eye: [2.6, 1.3, 1.6], at: [0, 0.4, 0.5], fov: 40, frames: 12, cols: 4, size: [520, 400], every: 10, warm: 100, setup: (k) => { k.hurt = k.person(0, 0.95, { heading: Math.PI / 2 }); k.sim.combat.damageCharacter(k.hurt, 300, null, 'bullet', 0, 0, -1); k.c = k.person(0, 0); }, each: (f, k) => { if (f >= -20 && k.c.act !== 'help') { const h = k.hurt.pos; k.c.heading = Math.atan2(h.x - k.c.pos.x, h.z - k.c.pos.z); k.c.act = 'help'; } } },
   // A bus at a stop: whoever gets off, then those waiting get on, by the simulation's own hand.
   busCall: {
-    eye: [0, 0, 0], at: [0, 0, 0], fov: 48, frames: 28, cols: 7, size: [420, 320], every: 24, warm: 30, player: true,
+    eye: [0, 0, 0], at: [0, 0, 0], fov: 48, frames: 35, cols: 7, size: [420, 320], every: 32, warm: 30, player: true,
     setup: (k) => {
       const L = k.sim.peds.life;
       const all = L.posts.filter((p) => p.kind === 'bus' && p.district === 'midtown');
@@ -152,11 +154,14 @@ export const SCENES = {
       const mine = all.filter((p) => p.stop === stop).slice(0, 2);
       const lane = [...k.sim.roads.lanes].map((l) => ({ l, s: (mine[0].x - l.sx) * l.dx + (mine[0].z - l.sz) * l.dz })).filter(({ l, s }) => s > 0 && s < l.length).map((o) => ({ ...o, off: Math.hypot(mine[0].x - o.l.sx - o.l.dx * o.s, mine[0].z - o.l.sz - o.l.dz * o.s) })).sort((a, b) => a.off - b.off)[0];
       const { l } = lane;
-      // (The first in the queue stands 1.15 m past the sign, the door is a metre short of it, and the bus's middle 4.76 m behind that.)
-      const s = lane.s - 1.15 - 1 - 4.76;
+      const s = lane.s - 40;
       k.home = { x: mine[0].x, z: mine[0].z };
-      k.bus = k.sim.spawnVehicle('bus', l.sx + l.dx * s, l.sz + l.dz * s, l.heading);
-      k.bus.persistent = true;
+      const bus = k.bus = k.sim.spawnVehicle('bus', l.sx + l.dx * s, l.sz + l.dz * s, l.heading);
+      bus.owner = 'traffic';
+      k.sim.addDriver(bus, 'civilian', 'traffic').owner = 'traffic';
+      bus.ai.setLane(l, s);
+      bus.vel.x = l.dx * 9; bus.vel.z = l.dz * 9;
+      k.log = [`buses on ${k.sim.streetCrime.buses}`];
       for (const p of mine) {
         const { c, b } = L.streamIn(p.x, p.z, p.edgeA, p.edgeB);
         L.startPost(c, b, p);
@@ -168,7 +173,7 @@ export const SCENES = {
       k.at = [-l.dx * 2.2 - right[0] * 0.8, 1.0, -l.dz * 2.2 - right[1] * 0.8];
       k.sim.player.pos.x = mine[0].x + right[0] * 4 + l.dx * 8; k.sim.player.pos.z = mine[0].z + right[1] * 4 + l.dz * 8;
     },
-    each: (f, k) => { if (f === 10) k.bus.atStop = k.stop; if (f > 12 && k.bus.atStop >= 0 && !k.sim.peds.life.boarding(k.bus)) { k.log = [`left after ${((f - 10) / 60).toFixed(1)} s`]; k.bus.atStop = -1; } },
+    each: (f, k) => { const at = k.bus.atStop; if (at !== k.was && k.was !== undefined) k.log.push(`${(f / 60).toFixed(1)} s: at stop ${at}`); k.was = at; },
   },
   copsLow: { eye: [6, 2.2, 3], at: [0, 0.8, 0.6], fov: 44, frames: 8, cols: 4, size: [440, 330], every: 10, setup: (k) => { for (let i = 0; i < 3; i++) { const c = k.person(-1.6 + i * 1.6, 0, { role: i === 1 ? 'swat' : 'cop', gun: i === 1 ? 'rifle' : 'pistol' }); c.aimYaw = 0; } }, each: (f, k) => { for (const c of k.made) { c.aiming = true; c.crouching = f > 8 && f < 60; } } },
   brawlRun: brawl({}),

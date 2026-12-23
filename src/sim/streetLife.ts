@@ -626,7 +626,9 @@ export class StreetLife {
       if (v.atStop < 0 || v.removed || v.destroyed || this.calls.has(v)) continue;
       const waiting = this.posts.filter((p) => p.stop === v.atStop && p.by && this.browsing(p.by, p) && p.by.state === 'normal' && p.by.brain!.phase === 1).map((p) => p.by!);
       const h = hash01(sim.seed, SALT_POST, v.atStop, Math.round(sim.time));
-      this.calls.set(v, { t: 0, off: Math.floor(h * 3), out: null, on: waiting.slice(0, 2), inside: [], busy: 0 });
+      const off = Math.floor(h * 3);
+      // (Three in all, or it would stand there too long: the next one is for whoever is left.)
+      this.calls.set(v, { t: 0, off, out: null, on: waiting.slice(0, off === 2 ? 1 : 2), inside: [], busy: 0 });
     }
     for (const [v, call] of this.calls) {
       for (const i of call.inside) if ((i.left -= dt) <= 0) sim.removeCharacter(i.c);
