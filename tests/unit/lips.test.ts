@@ -68,14 +68,14 @@ describe('whose mouth a line moves', () => {
     expect(moves('Buyer', buyer)).toBe(false);
   });
 
-  it('is nobody’s there when a contact is on the phone', () => {
-    const car = {} as Vehicle;
-    const rider = person(4);
-    rider.vehicle = car;
-    expect(moves('Benny', rider, car)).toBe(true);
-    expect(moves('Mama Lou (phone)', rider, car)).toBe(false);
-    const lou = person(2);
-    lou.contact = 'lou';
-    expect(moves('Mama Lou (phone)', lou)).toBe(false);
+  it('is that of the sergeant and of the car’s owner by their names, in a car or out of it', () => {
+    for (const [contact, name] of [['sergeant', 'The Sergeant'], ['owner', 'The Owner']] as const) {
+      const c = person(4);
+      c.contact = contact;
+      expect(moves(name, c)).toBe(true);
+      expect(moves('Vera Salgado', c)).toBe(false);
+      c.vehicle = {} as Vehicle;
+      expect(moves(name, c, c.vehicle)).toBe(true);
+    }
   });
 });
