@@ -268,6 +268,30 @@ export function fleeBot(sim: Sim, car: Vehicle, maxSpeed = Infinity, county = fa
   return Object.assign(bot, { ai, offset: () => offset });
 }
 
+/**
+ * `bot` as somebody drives who does not wait to be let go: hemmed in for over a second he backs off with the wheels
+ * turned, then drives on on the other lock, whatever is there, again and again.
+ */
+export function shoving(car: Vehicle, bot: ReturnType<typeof fleeBot>): (dt?: number) => PlayerInput {
+  let stood = 0;
+  let loose = 0;
+  let lock = 1;
+  return (dt = 1 / 60) => {
+    const cmd = bot(dt);
+    stood = car.speed < 2 ? stood + dt : 0;
+    if (stood > 1.2 && loose <= 0) {
+      loose = 2.8;
+      lock = -lock;
+      stood = 0;
+    }
+    if (loose <= 0) return cmd;
+    loose -= dt;
+    const back = loose > 1.5;
+    if (loose <= 0) bot.ai.resetPath();
+    return { ...cmd, throttle: back ? 0 : 1, brake: back ? 1 : 0, steer: back ? lock : -lock, handbrake: false };
+  };
+}
+
 /** A long lane in the inner city to start a getaway from (a different one for each seed). */
 export function startLane(sim: Sim, seed: number): Lane {
   const ok = sim.roads.lanes.filter((l) => l.length > 70 && Math.abs(l.sx) < 350 && Math.abs(l.sz) < 350);

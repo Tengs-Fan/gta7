@@ -1103,7 +1103,7 @@ export class CombatSystem {
       if (this.damageCharacter(c, dmg, shooter, 'bullet', dx, dy, dz, zone)) sim.events.emit('blood', { x: tx, y: ty, z: tz, dx, dy, dz });
     } else if (r.vehicle) {
       const mult = shooter.isPlayer ? 1.4 : 0.8;
-      this.damageVehicle(r.vehicle, w.damage * mult, shooter, 'bullet');
+      this.damageVehicle(r.vehicle, w.damage * mult * (shooter?.isLaw ? this.sim.police.carDamage(r.vehicle) : 1), shooter, 'bullet');
     } else if (r.heli >= 0) {
       const h = sim.helis[r.heli]!;
       h.health -= w.damage * (shooter.isPlayer ? 1.2 : 0);

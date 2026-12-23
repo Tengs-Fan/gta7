@@ -27,6 +27,10 @@ import { GangSystem } from './gangs';
 import { RoadblockSystem } from './roadblocks';
 import { WitnessSystem } from './witnesses';
 import { AngryDriverSystem } from './angryDrivers';
+import { BusSystem } from './buses';
+import { CrowdSystem } from './crowd';
+import { ShovedSystem } from './shoved';
+import { PanicSystem } from './panic';
 import { MissionSystem } from './missions/runner';
 import { PedSystem } from './peds';
 import { PickupSystem } from './pickups';
@@ -43,6 +47,7 @@ import './farm';
 import './farms';
 import './dryCreek';
 import './payphone';
+import './shops';
 import './driveIn';
 import { collideVehicles, collideVehicleStatic, stepVehicle, type VehiclePhysicsHost } from './vehiclePhysics';
 import type { WantedSystem } from './wanted';
@@ -82,6 +87,14 @@ export interface StreetCrime {
   witnesses: boolean;
   angryDrivers: boolean;
   pickups: boolean;
+  /** Drivers react to gunfire, rammings and bodies (sim/panic.ts). */
+  panic: boolean;
+  /** Police cars hunt in company and join a chase from round the corner (sim/tactics.ts). */
+  pursuit: boolean;
+  /** People on foot walk round each other and react each his own way to trouble (sim/crowd.ts). */
+  crowd: boolean;
+  /** Buses call at the bus stops near a player (sim/buses.ts). */
+  buses: boolean;
 }
 
 const PHYSICS_STEP = 1 / 120;
@@ -127,6 +140,10 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
   readonly roadblocks: RoadblockSystem;
   readonly witnesses: WitnessSystem;
   readonly angryDrivers: AngryDriverSystem;
+  readonly panic: PanicSystem;
+  readonly crowd: CrowdSystem;
+  readonly shoved: ShovedSystem;
+  readonly buses: BusSystem;
   /** The seed of this run (SimOptions.seed, default 7). */
   readonly seed: number;
   private readonly systems = new SystemSlots();
@@ -154,7 +171,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.policeEnabled = opts.police ?? true;
     this.serviceVehicles = opts.serviceVehicles ?? false;
     const extras = opts.streetCrime ?? false;
-    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras };
+    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras, pursuit: extras, crowd: extras, buses: extras };
     this.multiplayer = opts.multiplayer ?? false;
 
     // Start on the sidewalk a few steps from the safehouse door, facing the street.
@@ -184,6 +201,14 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.systems.add(this.witnesses);
     this.angryDrivers = new AngryDriverSystem(this);
     this.systems.add(this.angryDrivers);
+    this.panic = new PanicSystem(this);
+    this.systems.add(this.panic);
+    this.crowd = new CrowdSystem(this);
+    this.systems.add(this.crowd);
+    this.shoved = new ShovedSystem(this);
+    this.systems.add(this.shoved);
+    this.buses = new BusSystem(this);
+    this.systems.add(this.buses);
     for (const system of registeredSystems()) this.systems.add(system);
   }
 
@@ -426,6 +451,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     c.vel.z = 0;
     if (seat === 0) {
       v.driver = c;
+      v.doorOpen = false;
       v.lastDriver = c;
       // The headlight switch is a player's: anyone else at the wheel drives on `auto`.
       if (!c.isPlayer) v.lights = 'auto';
@@ -595,6 +621,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     const playerRammed = !!rammer && otherRammed;
     if (deltaV > 2.5) {
       let dmg = (deltaV - 2.5) * v.spec.health * 0.022 * v.spec.durability;
+      if (other?.driver?.isLaw) dmg *= this.police.carDamage(v);
       // A bike is thrown about where a car crumples: between the car that hit it and the one stopped ahead of it a
       // scooter takes thirty blows, each a full crash to something its weight, and a 29 km/h bump at the tail of a
       // queue left it burning under the bonnet of whoever bumped it. Short of BIKE_WRECK_DV in one blow a crash leaves
@@ -837,7 +864,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
       for (const v of this.vehicles) collideVehicleStatic(v, this);
       for (const c of this.characters) stepCharacter(c, h, this);
       collideCharactersVehicles(this.characters, this.vehicles, this);
-      collideCharacters(this.characters);
+      collideCharacters(this.characters, this.world);
       for (const c of this.characters) collideCharacterStatic(c, this.world);
     }
     for (const c of this.characters) if (c.vehicle && c.state === 'inVehicle') this.syncOccupant(c);

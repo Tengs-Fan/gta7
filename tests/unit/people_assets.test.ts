@@ -6,9 +6,9 @@ import { describe, expect, it } from 'vitest';
 import MOVES from '../../src/assets/people/moves.json';
 import { CAST, CONTACT_CAST } from '../../src/render/avatars';
 import type { RawMoves } from '../../src/render/people/motions';
-import { BONES, FACE, FINGERS } from '../../src/render/people/rig';
+import { BONES, FACE, FINGERS, SOFT } from '../../src/render/people/rig';
 
-const ALL = [...BONES, ...FACE, ...FINGERS];
+const ALL = [...BONES, ...FACE, ...SOFT, ...FINGERS];
 
 const ROOT = join(process.cwd(), 'src/assets/people');
 const files = readdirSync(ROOT).filter((f) => f.endsWith('.glb'));

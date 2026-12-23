@@ -12,7 +12,7 @@ import { stepVehicle } from '../../src/sim/vehiclePhysics';
 import { Rng } from '../../src/core/rng';
 import { GANG_TURFS, type GangId } from '../../src/world/layout';
 import { input, makeSim, placeInCar, step, teleport } from './helpers';
-import { getaway } from './r2_police_helpers';
+import { fleeBot, getaway, shoving } from './r2_police_helpers';
 
 const FULL = process.env.W1_FULL === '1';
 // The full seed counts take minutes per case.
@@ -386,7 +386,9 @@ function chaseRun(level: number, seed: number, seconds: number) {
   const sim = makeSim({ ambient: true, seed, streetCrime: true });
   sim.cheats.godMode = true;
   sim.missions.noBust = true;
-  const { car, bot } = getaway(sim, seed);
+  const { car } = getaway(sim, seed);
+  // (One who sits politely behind the car that cuts him off is not chased any more: nothing is put in his way.)
+  const bot = shoving(car, fleeBot(sim, car));
   sim.wanted.setLevel(level);
   const placedAt: number[] = [];
   sim.events.on('roadblock', () => placedAt.push(sim.time));

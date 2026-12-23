@@ -5,6 +5,7 @@ import type { PlayerSlot } from '../playerSlot';
 import { slotSim } from '../slotView';
 import type { Sim } from '../sim';
 import type { StreetRunCourse } from '../streetRuns';
+import type { Place } from '../../world/shops';
 import { cabActivity } from './cab';
 import { rampageActivity } from './rampage';
 import { regattaActivity } from './regatta';
@@ -19,6 +20,7 @@ import { courierActivity } from './courier';
 import { firefighterActivity } from './firefighter';
 import { hillClimbActivity } from './hillClimb';
 import { monorailActivity } from './monorail';
+import { dinnerActivity, tipActivity } from './placeJobs';
 import './serviceVehicles';
 import './taxiHail';
 import { ridesAlong } from '../missions/rider';
@@ -37,6 +39,7 @@ export type { ExportJob } from './carExport';
 export type { FireJob } from './firefighter';
 export type { MonorailJob } from './monorail';
 export type { HillClimbJob } from './hillClimb';
+export type { DinnerJob, TipJob } from './placeJobs';
 export type { ActivityDef, ActivityHost, ActivityJob, ActivitySlot, CancelReason, Job, JobKinds, Objective } from './types';
 
 /** In the job key's order: the first def whose `canStart` holds starts, and its prompt is the one offered. */
@@ -76,6 +79,8 @@ registerActivity(regattaActivity);
 registerActivity(monorailActivity);
 registerActivity(hillClimbActivity);
 registerActivity(scrambleActivity);
+registerActivity(dinnerActivity);
+registerActivity(tipActivity);
 
 export class Activities {
   /** Slot 0's job (single player's only one); other slots' jobs are behind jobOf. */
@@ -239,6 +244,12 @@ export class Activities {
   startExport(): boolean {
     if (this.busy || this.sim.missions.active) return false;
     return carExportActivity.start(this.host, this.sim.player, this.sim.player.vehicle);
+  }
+
+  /** The work to be had in a shop (its marker's E): a diner's dinner run, a gun seller's tip. */
+  startAt(place: Place): boolean {
+    const def = place.spec.kind === 'diner' ? dinnerActivity : tipActivity;
+    return def.start(this.host, this.sim.player, null, String(place.index));
   }
 
   /** Lets a fare out of `v` on the curb side (also called directly by tests). */

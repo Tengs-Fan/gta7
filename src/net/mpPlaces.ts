@@ -5,16 +5,18 @@
 
 import { HILL_CLIMB_START, MP_NO_HILL_CLIMB } from '../sim/activities/hillClimb';
 import { MP_NO_MONORAIL } from '../sim/activities/monorail';
+import { jobMarkers, MP_NO_PLACE_JOB } from '../sim/activities/placeJobs';
 import { places } from '../sim/activities/places';
 import { MP_NO_REGATTA } from '../sim/activities/regatta';
 import { streetRunCourses } from '../sim/activities/streetRun';
 import { canTakeVehicle, enterPromptFor } from '../sim/entry';
 import type { Vehicle } from '../sim/entities';
-import { monorailMarker, MP_NO_EXPORT, MP_NO_PROPERTY, MP_NO_SAVE, type Marker } from '../sim/interactions';
+import { gunCounter, monorailMarker, MP_NO_EXPORT, MP_NO_PROPERTY, MP_NO_SAVE, type Marker } from '../sim/interactions';
 import { CONTACTS, contactColorNumber, contactUnlocked } from '../sim/missions/contacts';
 import { STORY } from '../sim/missions';
 import { MP_NO_STORY } from '../sim/missions/runner';
 import { Progress } from '../sim/progress';
+import { placeMarkers } from '../sim/shops';
 import type { InteractionsView, PlayerView } from '../sim/viewState';
 import type { Sim } from '../sim/sim';
 import type { StaticWorld } from '../world/staticWorld';
@@ -36,7 +38,7 @@ function markersOf(world: StaticWorld): Marker[] {
   }
   for (const poi of world.layout.pois) {
     if (poi.kind === 'safehouse') out.push({ id: poi.id, kind: 'save', x: poi.x, z: poi.z, radius: 1.5, label: MP_NO_SAVE, color: 0x55ccff, ref: poi.id });
-    if (poi.kind === 'gunshop') out.push({ id: poi.id, kind: 'gunshop', x: poi.x, z: poi.z, radius: 1.5, label: MP_NO_SHOP, color: 0xff8a1f, ref: poi.id });
+    if (poi.kind === 'gunshop') out.push(gunCounter(world, poi, MP_NO_SHOP));
     if (poi.kind === 'marina') out.push({ id: 'regatta', kind: 'regatta', x: poi.x, z: poi.z, radius: 1.5, label: MP_NO_REGATTA, color: 0x50f1d1, ref: 'regatta' });
   }
   const at = places(world);
@@ -51,6 +53,9 @@ function markersOf(world: StaticWorld): Marker[] {
   for (const c of streetRunCourses({ roads: world.roads } as unknown as Sim)) {
     out.push({ id: `race:${c.id}`, kind: 'streetRun', x: c.start.x, z: c.start.z, radius: 8, label: `Press T to race ${c.name} head-to-head`, color: 0x50f1d1, ref: c.id });
   }
+  // The shops one walks into work here as they do alone (the server's sim keeps them).
+  for (const p of world.places.list) out.push(...placeMarkers(p));
+  out.push(...jobMarkers(world, MP_NO_PLACE_JOB));
   return out;
 }
 

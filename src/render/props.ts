@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { mooredCruiser } from './boatBodies';
 import { paletteMaterial } from './shapeKit';
+import { busStops } from '../world/busStops';
+import { BusStopSigns } from './busStops';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smoothstep, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
@@ -140,10 +142,16 @@ export function placed(q: Prop, x: number, y: number, z: number): [number, numbe
   return [q.x + (x * cos + z * sin) * q.scale, q.y + y * q.scale, q.z + (z * cos - x * sin) * q.scale];
 }
 
+/** How far a bush is let down (at scale 1) until its lowest leaves lie on the ground. */
+const BUSH_DROP = 0.2;
+
+/** What a tree's or bush's foliage is let down by where it is drawn. */
+export const letDown = (q: Prop): number => (q.kind === 'bush' ? BUSH_DROP : 0);
+
 /** Spheres round the foliage of a tree or bush (none for other props), in world space: every leaf lies inside one. */
 export function foliageSpheres(q: Prop): Array<{ x: number; y: number; z: number; r: number }> {
   return foliageParts(q).map(({ scale, at }) => {
-    const [x, y, z] = placed(q, at[0], at[1], at[2]);
+    const [x, y, z] = placed(q, at[0], at[1] - letDown(q), at[2]);
     return { x, y, z, r: Math.max(...scale) * q.scale };
   });
 }
@@ -153,7 +161,7 @@ export function foliagePoints(q: Prop): number[] {
   if (q.kind !== 'tree' && q.kind !== 'bush') return [];
   const points = broadleafSamples(q.kind);
   const out: number[] = [];
-  for (let k = 0; k < points.length; k += 3) out.push(...placed(q, points[k]!, points[k + 1]!, points[k + 2]!));
+  for (let k = 0; k < points.length; k += 3) out.push(...placed(q, points[k]!, points[k + 1]! - letDown(q), points[k + 2]!));
   return out;
 }
 
@@ -787,6 +795,7 @@ function posterTexture(): THREE.CanvasTexture {
 
 export class PropsView {
   readonly group = new THREE.Group();
+  private readonly busStops: BusStopSigns;
   /**
    * The batches holding any of the city's props, and those of Las Lomas County's alone (from country.firstProp up to
    * layout.firstQuaySignal, where the city's signals on the drowned cells' corners follow them).
@@ -882,6 +891,7 @@ export class PropsView {
   private readonly litter: BeachLitter;
 
   constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE, planters: readonly PlanterSpot[] = []) {
+    this.busStops = new BusStopSigns(busStops(world));
     this.group.name = 'props';
     this.grass = new GrassBlades(world.layout);
     this.litter = new BeachLitter(world.layout);
@@ -911,6 +921,7 @@ export class PropsView {
     this.buildPalms(get('palm'));
     this.buildLamps(get('lamp'));
     this.buildSignals(get('signal'));
+    this.group.add(this.busStops.mesh);
     const hydrant = streetModel('street.hydrant');
     const hydrantFar = streetModel('street.hydrant_far');
     if (hydrant) this.makeInstanced(hydrant.geometry, hydrant.material, get('hydrant'), PropsView.standard, hydrantFar ? { far: boundedAs(hydrantFar.geometry, hydrant.geometry), below: 'far' } : {});
@@ -1273,11 +1284,11 @@ export class PropsView {
     const shrubFar = firstOf(shrub, LEAF_CARDS_FAR.bush * CARD_VERTICES);
     const shrubMat = leafMaterial('broadleaf-shrub');
     this.shrubMat = shrubMat;
-    // Let down until its lowest leaves lie on the ground.
-    this.makeInstanced(shrub, shrubMat, bushes, (p, m) => {
+    const onGround = (p: Prop, m: THREE.Matrix4) => {
       PropsView.standard(p, m);
-      m.multiply(this.tmpM.makeTranslation(0, -0.2, 0));
-    }, {
+      m.multiply(this.tmpM.makeTranslation(0, -BUSH_DROP, 0));
+    };
+    this.makeInstanced(shrub, shrubMat, bushes, onGround, {
       planters: this.planterBush,
       far: shrubFar,
       below: CROWNS_BELOW_HIGH,
@@ -1316,7 +1327,7 @@ export class PropsView {
       far: canopyFar,
       below: CROWNS_BELOW_HIGH,
     });
-    this.makeInstanced(shrub, shrubMat, valleyBushes, PropsView.standard, {
+    this.makeInstanced(shrub, shrubMat, valleyBushes, onGround, {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
       chunked: true,
@@ -2111,6 +2122,7 @@ export class PropsView {
 
   /** Knocks over a breakable prop in the given direction. */
   breakProp(index: number, dirX: number, dirZ: number): void {
+    this.busStops.fell(index, true);
     const refs = this.refs.get(index);
     if (!refs) return;
     const p = this.world.layout.props[index]!;
@@ -2274,6 +2286,7 @@ export class PropsView {
 
   /** Puts every knocked-over prop back in place (new game). */
   restoreAll(): void {
+    this.busStops.restoreAll();
     const moved = new Set<THREE.InstancedMesh>();
     for (const refs of [...this.refs.values(), ...this.shadowRefs.values()]) {
       for (const r of refs) {

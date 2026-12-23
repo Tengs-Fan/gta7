@@ -21,7 +21,13 @@ export type ColliderTag =
   /** Las Lomas County's hedgerows: they stop sight and shots, but not the camera. */
   | 'hedge'
   /** Cows: knocked over by a car, which they slow hard, and tipped at night. */
-  | 'livestock';
+  | 'livestock'
+  /** A shop's window (world/shops.ts): it stops bodies, cars and the camera, but neither sight nor shots. */
+  | 'glass'
+  /** A shop's door (world/shops.ts), out of the way (`broken`) but while the shop is shut. */
+  | 'door'
+  /** What stands in a shop's room: its counter, shelves and fridges. */
+  | 'fitting';
 
 export interface StaticCollider extends AABB {
   id: number;
@@ -56,12 +62,12 @@ export function makeRayHit(): RayHit {
 
 /** Tags that block bullets and line of sight (and, but for hedgerows, the camera: blocksCamera). */
 export function isSolidForSight(c: StaticCollider): boolean {
-  return c.tag === 'building' || c.tag === 'wall' || c.tag === 'container' || c.tag === 'pillar' || c.tag === 'boat' || c.tag === 'terrain' || c.tag === 'hedge';
+  return c.tag === 'building' || c.tag === 'wall' || c.tag === 'container' || c.tag === 'pillar' || c.tag === 'boat' || c.tag === 'terrain' || c.tag === 'hedge' || c.tag === 'fitting';
 }
 
-/** What the camera's rays stop at: what blocks sight, but a hedgerow, which the camera looks through rather than snapping in at. */
+/** What the camera's rays stop at: what blocks sight, but a hedgerow, which the camera looks through rather than snapping in at; and a shop's window, so that it stays in the room with the player. */
 export function blocksCamera(c: StaticCollider): boolean {
-  return isSolidForSight(c) && c.tag !== 'hedge';
+  return (isSolidForSight(c) && c.tag !== 'hedge') || c.tag === 'glass' || c.tag === 'door';
 }
 
 /**

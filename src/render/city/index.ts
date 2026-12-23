@@ -9,6 +9,7 @@ import { WetGround } from '../wetGround';
 import { groundSurface, type GroundTex } from '../textures';
 import { Overhangs } from '../overhangs';
 import { buildBuildings, buildSigns, buildingTextures, occupancy } from './buildings';
+import type { PlaceViews } from './placeView';
 import { LOD_REACH, type LodBatch, type LodMesh } from './kitLod';
 import type { BuildingUniforms } from './facadeShader';
 import { setStorefrontDetail, STORE_NIGHT, type ShopFrontage } from './storefronts';
@@ -128,6 +129,8 @@ export class CityView {
     for (const m of this.group.children.slice(from)) m.customDepthMaterial = this.iron.depth;
   }
 
+  /** The shops one can walk into (city/placeView.ts; hardware tiers only). */
+  rooms: PlaceViews | null = null;
   private readonly lods: Array<Pick<LodMesh, 'update'>> = [];
   private lodReach: number = LOD_REACH.high;
 
@@ -153,6 +156,9 @@ export class CityView {
   detailed(it: Pick<LodMesh, 'update'>): void {
     this.lods.push(it);
   }
+
+  /** What stands on the ground and has flat tops enough to be ground to the headlights: solid things, and leaves and flowers. */
+  readonly lit: { things: THREE.Material[]; leaves: THREE.Material[] } = { things: [], leaves: [] };
 
   /** The shore's rocks by cell, in fewer facets past 60 m (city/coast.ts). */
   readonly rocks: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }> = [];

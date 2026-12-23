@@ -229,6 +229,21 @@ The hotels' pools are on their roofs, not at their feet, because nothing at the 
 
 `CityView.setQuality` sets the facade anisotropy (8x High, 4x Medium, 2x Low, 1 on software renderers) and the window parallax (High and Medium; Low and software renderers draw flat facades), uniforms only. The street decor and the stunt-ramp sides share the decor program (`DECOR_PROGRAM`), so a ramp first seen at night builds no program of its own.
 
+### Shops to walk into
+
+The rooms behind ten of the shop fronts (`src/world/shops.ts`) are real (`src/render/city/placeView.ts`).
+Each kind of shop is one room, modelled and lit in Blender (`scripts/assets/places`): every place of the kind draws the same mesh.
+
+- Within 48 m of its door a place draws the room (one draw), its panes, the glass of its front and the door's leaf with its glass; further off it draws the painted interior every other shop has (one draw).
+  The room's files are fetched once a door is near enough to need them, and nothing of it is built before that.
+- The bake holds two lights apart: the lamps' and the day's through the window, on a 1024 x 2048 map for the large surfaces and at the corners for the goods.
+  `LAMPS_DAY`, `LAMPS_NIGHT` and the sky's own strength mix them, so a room follows the clock; a robbed shop that has shut goes dark.
+- What shines (floor, counter, fridge doors) reflects a 128 px cube of the room, taken once a kind.
+- People and what they carry are lit by the nearest room's lamps while inside it: the canyon light's probe carries the room's box and its light (`GTA7_ROOM_LIGHT`), and the chunk in `interiorLight.ts` puts it in place of the sky's.
+- The eye opens to `ROOM_EYE` as the camera comes in.
+- On foot in a room the camera stays low over the shoulder until the boom is under 0.72 m (`PERCH_FAR_ROOM`), instead of going up under the ceiling, and the open door lets the boom out only while the player is within 1.6 m of it (`shopDoorStop`).
+- The software renderer keeps the painted fronts.
+
 ### Buildings at night
 
 Which windows are lit is decided in the facade shader per window (its cell on the building) and per building (its night seed), against the time of day's occupancy (`occupancy` in `buildings.ts`), by the rule `windowLight` mirrors in JavaScript for the tests.
