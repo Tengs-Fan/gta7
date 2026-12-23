@@ -121,6 +121,8 @@ void main() {
     float worn = goods ? 1.0 : 0.65 + 0.7 * dot(a, vec3(0.4));
     c += roomMirror(vWorld, reflect(v, n), (1.0 - vMat.y) * 5.0) * f * worn;
   }
+  // The looking glass: the room's own picture and nothing of its own.
+  if (uMirror > 0.5 && vMat.y > 0.995) c = roomMirror(vWorld, reflect(normalize(vWorld - cameraPosition), n), 0.0) * 0.85;
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -321,9 +323,9 @@ export class PlaceViews {
     this.group.add(v.bag);
   }
 
-  /** The room as its own gloss sees it: six small pictures, once. */
+  /** The room as its own gloss sees it: six small pictures, once (larger where a looking glass hangs). */
   private reflect(v: View, renderer: THREE.WebGLRenderer): void {
-    const target = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    const target = new THREE.WebGLCubeRenderTarget(v.place.spec.kind === 'clothes' ? 512 : 128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     const cam = new THREE.CubeCamera(0.05, 30, target);
     cam.position.copy(v.u.uRoomEye.value);
     const scene = new THREE.Scene();

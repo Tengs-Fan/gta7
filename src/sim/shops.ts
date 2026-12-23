@@ -514,7 +514,10 @@ function updateHoldUp(sim: Sim, s: Shop, dt: number): void {
     r.state = 'bagged';
     s.bag = r.amount;
     s.emptied = true;
-    if (robber) say(sim, s, 'done', robber.tag);
+    if (robber) {
+      say(sim, s, 'done', robber.tag);
+      sim.events.emit('message', { text: 'The money is in the bag on the counter: walk up and take it.', duration: 5, ...robber.tag });
+    }
   }
 }
 

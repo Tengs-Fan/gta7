@@ -70,7 +70,7 @@ def lathe(fr, a, o, z, prof, tint=0xffffff, cell=None, gloss=.5, seg=8, arc=1.25
 
 def disc(fr, a, o, z, r, cell='lid', tint=0xffffff, seg=8, gloss=.6):
     P2 = [fr.at(a + math.sin(q) * r, o + math.cos(q) * r, z) for q in (2 * math.pi * k / seg for k in range(seg))]; U2 = [cell_uv(cell, .5 + .48 * math.sin(2 * math.pi * k / seg), .5 + .48 * math.cos(2 * math.pi * k / seg)) for k in range(seg)]
-    MG.add(P2, [(0, 0, 1)] * seg, U2, lin(tint), GOODS, gloss, 0, [tuple(reversed(range(seg)))])
+    MG.add(P2, [(0, 0, 1)] * seg, U2, lin(tint), GOODS, gloss, 0, [tuple(range(seg))])
 
 # --- goods ------------------------------------------------------------------------------------------------------------------
 def packet(fr, a, o, z, w, h, d, cell, r):
@@ -83,10 +83,10 @@ def bag(fr, a, o, z, w, h, cell, r):
         for v, k, back in ((0, .25, 0), (.5, 1, t * .5), (1, .1, t)): pts.append(fr.at(a + u * w, o - .03 + out * k - back, z + v * h)); nrm.append(fr.dir((u - .5) * 1.4, .8, .15 + (v - .5) * .5)); uv.append(cell_uv(cell, u, v))
     m.add(pts, nrm, uv, [1, 1, 1], GOODS, .55, 0, [(3 * i + j, 3 * i + 3 + j, 3 * i + 4 + j, 3 * i + 1 + j) for i in range(3) for j in range(2)])
 def can(fr, a, o, z, cell, r, rad=.033, h=.12, seg=6): lathe(fr, a, o, z, [(rad, 0), (rad, h - .01), (rad * .84, h)], cell=cell, seg=seg, turn=r.uniform(-.06, .06)); disc(fr, a, o, z + h, rad * .84, seg=6)
-def bottle(fr, a, o, z, h, rad, tint, label, r, neck=.34, cap=0xc8c8c4, seg=6):
+def bottle(fr, a, o, z, h, rad, tint, label, r, neck=.34, cap=0xc8c8c4, seg=6, arc=1.25):
     n = rad * neck; s = h * .6
     if seg == 3: lathe(fr, a, o, z, [(rad, 0), (rad, s), (n, h * .78), (n, h)], tint, gloss=.8, seg=3); return
-    lathe(fr, a, o, z, [(rad, 0), (rad, h * .16), (rad * 1.01, h * .5), (rad, s), (n * 1.25, h * .74), (n, h * .9)], tint, gloss=.8, seg=seg, band=(1, label), turn=r.uniform(-.05, .05)); lathe(fr, a, o, z, [(n * 1.15, h * .9), (n * 1.15, h), (0.001, h + .001)], cap, gloss=.4, seg=4)
+    lathe(fr, a, o, z, [(rad, 0), (rad, h * .16), (rad * 1.01, h * .5), (rad, s), (n * 1.25, h * .74), (n, h * .9)], tint, gloss=.8, seg=seg, arc=arc, band=(1, label), turn=r.uniform(-.05, .05)); lathe(fr, a, o, z, [(n * 1.15, h * .9), (n * 1.15, h), (0.001, h + .001)], cap, gloss=.4, seg=4, arc=arc)
 
 DRY = [('packet', [f'box{i}' for i in (0, 1, 2, 3, 8, 9, 14, 15, 18)], .17, .245, .06), ('packet', [f'box{i}' for i in (4, 5, 16, 17)], .1, .2, .05), ('can', [f'can{i}' for i in range(8, 16)], .038, .11), ('bottle', ['label13', 'label14'], .034, .2)]
 HOME = [('packet', [f'box{i}' for i in (6, 7, 11, 12, 13, 19)], .15, .21, .07), ('bottle', ['label15'], .042, .27), ('can', ['can15', 'can9'], .038, .11)]
@@ -306,7 +306,7 @@ def plate(x, y, z, r):
     else: disc(f, .0, .0, z + .014, .07, 'plain', 0xf4f0e4, 9); disc(f, .015, 0, z + .018, .026, 'plain', 0xf0a020, 7)
 def mug(x, y, z, tint=0xf0ece2): f = Frame(x, y, 0, -1); lathe(f, 0, 0, z, [(.036, 0), (.04, .01), (.04, .09)], tint, gloss=.6, seg=9, arc=math.pi); disc(f, 0, 0, z + .08, .037, 'plain', 0x24140a, 9)
 def caddy(x, y, z, r):
-    f = Frame(x, y, 0, -1); box(f, -.055, .055, -.045, .045, z, z + .13, METAL, 0xc0c4c6, .7, 'u'); bottle(shift(f, .1, .0), 0, 0, z, .17, .026, TINT['label13'], 'label13', r); bottle(shift(f, .16, .02), 0, 0, z, .17, .026, TINT['label14'], 'label14', r); [lathe(f, -.1 - k * .05, .01, z, [(.018, 0), (.016, .06), (.014, .08)], 0xe6e8ea, gloss=.6, seg=7, arc=math.pi) for k in range(2)]
+    f = Frame(x, y, 0, -1); box(f, -.055, .055, -.045, .045, z, z + .13, METAL, 0xc0c4c6, .7, 'u'); bottle(shift(f, .1, .0), 0, 0, z, .17, .026, TINT['label13'], 'label13', r, seg=10, arc=math.pi); bottle(shift(f, .16, .02), 0, 0, z, .17, .026, TINT['label14'], 'label14', r, seg=10, arc=math.pi); [lathe(f, -.1 - k * .05, .01, z, [(.018, 0), (.016, .06), (.014, .08)], 0xe6e8ea, gloss=.6, seg=7, arc=math.pi) for k in range(2)]
 
 def diner():
     s = SOL; red = 0x9a241e; shell(floor=TILES, ftint=0xffffff, wall=PLASTER, wtint=0xd8cdb4, dado=(1.02, WTILE, 0xffffff, 0x9a241e), header=0xcfc4aa, frame=0x8f9496, fgloss=.6); lights(2, 1, sx=1.2, sy=.3, x0=3.9, x1=3.9, y0=2.4, y1=6.2, e=2.2, col=(1, .92, .8)); r = random.Random(23)
