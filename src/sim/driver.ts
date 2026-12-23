@@ -1,7 +1,7 @@
 // Shared driving brain for AI vehicles: lane following through the road
 // network, traffic signals, car following, pursuit and fleeing.
 
-import type { AABB } from '../core/collision';
+import { obbCorners } from '../core/collision';
 import { clamp, pointSegDist, wrapAngle } from '../core/math';
 import type { Rng } from '../core/rng';
 import { isSolidForSight, makeRayHit, type StaticCollider } from '../world/colliders';
@@ -2693,8 +2693,9 @@ function clipPoly(src: Float64Array, n: number, dst: Float64Array, axis: 0 | 1, 
  * The smallest `a` over the part of box `c` with a >= a0 and |l| <= w, in the frame centred on
  * (ox, oz) whose `a` axis is (bx, bz) and whose `l` axis is (bz, -bx); Infinity when that part is empty.
  */
-function boxBehind(c: AABB, ox: number, oz: number, bx: number, bz: number, a0: number, w: number): number {
+function boxBehind(c: StaticCollider, ox: number, oz: number, bx: number, bz: number, a0: number, w: number): number {
   const corners = [c.minX, c.minZ, c.maxX, c.minZ, c.maxX, c.maxZ, c.minX, c.maxZ];
+  if (c.obb) obbCorners(c.obb, corners);
   for (let i = 0; i < 4; i++) {
     const dx = corners[i * 2]! - ox;
     const dz = corners[i * 2 + 1]! - oz;

@@ -1,6 +1,7 @@
 // Deterministic mission locations derived from the generated city.
 
-import { rectCX, rectCZ, type ParkingSpot, type Poi } from '../../world/layout';
+import { rectCentre } from '../../world/frame';
+import type { ParkingSpot, Poi } from '../../world/layout';
 import type { Lane } from '../../world/roads';
 import { COUNTY_JUNCTIONS, PASS_Z } from '../../world/country';
 import type { StaticWorld } from '../../world/staticWorld';
@@ -116,7 +117,7 @@ export function missionSpots(world: StaticWorld): MissionSpots {
     dex,
     bank,
     marina,
-    louBay: { x: rectCX(bay), z: rectCZ(bay) },
+    louBay: rectCentre(lou.frame, bay),
     packagePickup: aisleSpot(world, pickupSpot),
     packageDrop: { x: drop.x, z: drop.z },
     repoCar,

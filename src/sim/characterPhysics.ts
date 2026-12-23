@@ -1,6 +1,7 @@
 // On-foot locomotion and collisions for characters (player and NPCs).
 
-import { circleVsAabb, circleVsObb, makeContact, type Contact, type OBB } from '../core/collision';
+import { circleVsObb, makeContact, type Contact, type OBB } from '../core/collision';
+import { circleVsBox } from '../world/colliders';
 import { clamp, lerp, moveTowards, wrapAngle } from '../core/math';
 import { GRAVITY, SWIM_DEPTH, WATER_Y } from '../world/constants';
 import type { StaticWorld } from '../world/staticWorld';
@@ -202,7 +203,7 @@ export function collideCharacterStatic(c: Character, world: StaticWorld): void {
       contact.depth = rr - d;
       hit = true;
     } else {
-      hit = circleVsAabb(c.pos.x, c.pos.z, r, col, contact);
+      hit = circleVsBox(c.pos.x, c.pos.z, r, col, contact);
     }
     if (!hit) return;
     c.pos.x += contact.nx * contact.depth;

@@ -6,14 +6,14 @@ import { Rng } from '../core/rng';
 import { clamp } from '../core/math';
 import { buildAttractions, type Attraction } from './attractions';
 import { buildCountry, noCountry, type Country } from './country';
-import { IDENTITY, type Frame } from './frame';
+import { IDENTITY, planRect, type Frame, type PlanRect } from './frame';
 import { buildMonorail, noMonorail, type Monorail } from './monorail';
 import {
   AVENUE_W, BEACH_W, BOARDWALK_W, CITY_SEED, CROSSWALK_W, CURB_H, GRID_N, PED_INSET,
   PROMENADE_W, PROP_INSET, SAND_DROP, SIDEWALK_W, STREET_W, WATER_Y,
 } from './constants';
 import { buildOffshore, type Offshore } from './offshore';
-import { gridStreets, type Street } from './streets';
+import { gridStreets, type Beach, type Coast, type Kerb, type Street } from './streets';
 import { settleTerrain, type Rise } from './terrain';
 
 export interface Rect {
@@ -157,7 +157,9 @@ export interface Poi {
   z: number;
   /** Direction the entrance faces. */
   heading: number;
-  /** Drive-in trigger area for garages (spray shops, Lou's garage). */
+  /** Its block's frame: what is laid out against it (a bay, a depot, a sign) is offset from it in the plan. */
+  frame: Frame;
+  /** Drive-in trigger area for garages (spray shops, Lou's garage), in the plan. */
   bay: Rect | null;
   block: number;
 }
@@ -186,6 +188,9 @@ export interface Ramp {
 }
 
 export interface Deck {
+  /** Where its plan stands. */
+  frame: Frame;
+  /** In the plan. */
   rect: Rect;
   y: number;
   name: string;
@@ -253,10 +258,15 @@ export interface CityLayout {
   roadV: boolean[];
   /** The streets as they lie on the ground (streets.ts). */
   streets: Street[];
+  /** The kerbs of no block: the ring road's outer kerb and those round the sea cells. */
+  kerbs: Kerb[];
+  /** The land's edge against the sea, and the beach. */
+  coast: Coast[];
+  beach: Beach;
   water: WaterBody[];
   headlands: Headland[];
   /** Parapets along the bridges' footways over the water, PARAPET_H high above the footway. */
-  parapets: Rect[];
+  parapets: PlanRect[];
   buildings: Building[];
   ground: GroundPatch[];
   props: Prop[];
@@ -605,6 +615,9 @@ export function generateCity(seed: number = CITY_SEED): CityLayout {
     roadH: [],
     roadV: [],
     streets: [],
+    kerbs: [],
+    coast: [],
+    beach: { top: new Float64Array(0), foot: new Float64Array(0) },
     water: [],
     headlands: [],
     parapets: [],
@@ -847,12 +860,12 @@ function buildWater(layout: CityLayout, bodies: readonly SeaBody[], bridged: Rea
       const [k0, k1, a0, a1] = key[0] === 'h' ? [hLines[j]!.pos - hLines[j]!.width / 2, hLines[j]!.pos + hLines[j]!.width / 2, vLines[i]!.pos, vLines[i + 1]!.pos] : [vLines[i]!.pos - vLines[i]!.width / 2, vLines[i]!.pos + vLines[i]!.width / 2, hLines[j]!.pos, hLines[j + 1]!.pos];
       const strip = (c0: number, c1: number) => (key[0] === 'h' ? mkRect(a0, c0, a1, c1) : mkRect(c0, a0, c1, a1));
       const deck = (c0: number, c1: number, y: number) => {
-        for (const r of overWater(strip(c0, c1))) layout.decks.push({ rect: r, y, name: body.name, bridge: true });
+        for (const r of overWater(strip(c0, c1))) layout.decks.push({ frame: IDENTITY, rect: r, y, name: body.name, bridge: true });
       };
       deck(k0, k1, 0);
       deck(k0 - SIDEWALK_W, k0, CURB_H);
       deck(k1, k1 + SIDEWALK_W, CURB_H);
-      layout.parapets.push(...overWater(strip(k0 - SIDEWALK_W, k0 - SIDEWALK_W + PARAPET_T)), ...overWater(strip(k1 + SIDEWALK_W - PARAPET_T, k1 + SIDEWALK_W)));
+      for (const r of [...overWater(strip(k0 - SIDEWALK_W, k0 - SIDEWALK_W + PARAPET_T)), ...overWater(strip(k1 + SIDEWALK_W - PARAPET_T, k1 + SIDEWALK_W))]) layout.parapets.push(planRect(IDENTITY, r));
     }
   }
 }
@@ -868,7 +881,7 @@ function buildCanal(layout: CityLayout): void {
   const x1 = line.pos + line.width / 2;
   const water = mkRect(x0, b.landMinZ, x1, b.landMaxZ);
   layout.water.push({ name: CANAL.name, rects: [water], bounds: water, area: [water] });
-  const deck = (z0: number, z1: number, y: number) => layout.decks.push({ rect: mkRect(x0, z0, x1, z1), y, name: CANAL.name, bridge: true });
+  const deck = (z0: number, z1: number, y: number) => layout.decks.push({ frame: IDENTITY, rect: mkRect(x0, z0, x1, z1), y, name: CANAL.name, bridge: true });
   for (let j = 0; j <= n; j++) {
     if (!roadFrom(layout, CANAL.line, j, 1)) continue;
     const h = hLines[j]!;
@@ -877,12 +890,12 @@ function buildCanal(layout: CityLayout): void {
     deck(z0, z1, 0);
     deck(z0 - SIDEWALK_W, z0, CURB_H);
     deck(z1, z1 + SIDEWALK_W, CURB_H);
-    layout.parapets.push(mkRect(x0, z0 - SIDEWALK_W, x1, z0 - SIDEWALK_W + PARAPET_T), mkRect(x0, z1 + SIDEWALK_W - PARAPET_T, x1, z1 + SIDEWALK_W));
+    for (const r of [mkRect(x0, z0 - SIDEWALK_W, x1, z0 - SIDEWALK_W + PARAPET_T), mkRect(x0, z1 + SIDEWALK_W - PARAPET_T, x1, z1 + SIDEWALK_W)]) layout.parapets.push(planRect(IDENTITY, r));
   }
   // The promenades' footbridges, along their seaward edge, clear of the stunt ramps' run-out lanes.
   for (const z of [b.landMinZ + 2, b.landMaxZ - 8]) {
     deck(z, z + 6, CURB_H);
-    layout.parapets.push(mkRect(x0, z, x1, z + PARAPET_T), mkRect(x0, z + 6 - PARAPET_T, x1, z + 6));
+    for (const r of [mkRect(x0, z, x1, z + PARAPET_T), mkRect(x0, z + 6 - PARAPET_T, x1, z + 6)]) layout.parapets.push(planRect(IDENTITY, r));
   }
 }
 
@@ -1047,7 +1060,7 @@ function buildBlock(layout: CityLayout, block: Block, rng: Rng, specials: Specia
       const g = addGarage(layout, block, def, 0, garage.color, reserved);
       blocked.push(insetRect(g, -1.5));
       const marker = sidewalkMarker(block, def.side, garage.markerOffset);
-      layout.pois.push({ id: def.id, kind: def.kind, name: def.name, x: marker.x, z: marker.z, heading, bay: bayOf(g, def.side), block: block.id });
+      layout.pois.push({ id: def.id, kind: def.kind, name: def.name, x: marker.x, z: marker.z, heading, frame: block.frame, bay: bayOf(g, def.side), block: block.id });
       // The marker beside the door stays clear of lamps, trees and benches too, for a bus parked on it.
       reserved.push(mkRect(marker.x - 6, marker.z - 6, marker.x + 6, marker.z + 6));
     } else {
@@ -1056,7 +1069,7 @@ function buildBlock(layout: CityLayout, block: Block, rng: Rng, specials: Specia
       if (!parcel) throw new Error(`No parcel for special ${def.id}`);
       specialParcels.set(parcel, def);
       const marker = sidewalkMarker(block, def.side, 0);
-      layout.pois.push({ id: def.id, kind: def.kind, name: def.name, x: marker.x, z: marker.z, heading, bay: null, block: block.id });
+      layout.pois.push({ id: def.id, kind: def.kind, name: def.name, x: marker.x, z: marker.z, heading, frame: block.frame, bay: null, block: block.id });
       // Keep the entrance clear of lamps, trees and benches.
       reserved.push(mkRect(marker.x - 3.5, marker.z - 3.5, marker.x + 3.5, marker.z + 3.5));
     }
@@ -1785,7 +1798,7 @@ function buildCoast(layout: CityLayout, rng: Rng): void {
   }
 
   // Azura Pier with a Ferris wheel (centre of the beach) and the marina piers (south).
-  layout.decks.push({ rect: pierRect, y: 0.45, name: 'Azura Pier', bridge: false });
+  layout.decks.push({ frame: IDENTITY, rect: pierRect, y: 0.45, name: 'Azura Pier', bridge: false });
   addProp(layout, 'ferris', beachEndX + 70, pierZ, Math.PI / 2, 1, 0.45);
   // Railing lamps along both edges, their heads over the deck.
   for (let x = beachStartX + 20; x < beachEndX + 85; x += 22) {
@@ -1794,14 +1807,14 @@ function buildCoast(layout: CityLayout, rng: Rng): void {
   }
   layout.openSpots.push({ x: beachEndX + 50, z: pierZ + 3, district: 'beachfront' });
 
-  layout.decks.push({ rect: marinaMain, y: 0.45, name: 'Marina', bridge: false });
+  layout.decks.push({ frame: IDENTITY, rect: marinaMain, y: 0.45, name: 'Marina', bridge: false });
   for (let k = 0; k < 3; k++) {
     const x = beachEndX - 10 + k * 26;
-    layout.decks.push({ rect: mkRect(x - 2, marinaZ + 5, x + 2, marinaZ + 34), y: 0.45, name: 'Marina', bridge: false });
+    layout.decks.push({ frame: IDENTITY, rect: mkRect(x - 2, marinaZ + 5, x + 2, marinaZ + 34), y: 0.45, name: 'Marina', bridge: false });
     const boat = addProp(layout, 'boat', x + 6, marinaZ + 20, 0, 1, -1.0);
     boat.color = rng.pick([0xffffff, 0xe8e2d0, 0x1f4e79, 0xb03a2e]);
   }
-  layout.pois.push({ id: 'marina', kind: 'marina', name: 'Marina', x: beachEndX + 52, z: marinaZ, heading: Math.PI / 2, bay: null, block: -1 });
+  layout.pois.push({ id: 'marina', kind: 'marina', name: 'Marina', x: beachEndX + 52, z: marinaZ, heading: Math.PI / 2, frame: IDENTITY, bay: null, block: -1 });
 
   // Dock cranes on the wharf between the docks' last street and Port Basin, boats moored in the basin.
   const dockSt = layout.hLines[layout.n - 1]!;

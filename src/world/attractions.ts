@@ -5,7 +5,7 @@
 // and it keeps every open spot, free: the hidden packages are placed over the open spots (pickups.ts), so losing one
 // would move all twenty. Pure data, like the rest of the layout.
 
-import { IDENTITY } from './frame';
+import { IDENTITY, type Frame } from './frame';
 import { Rng } from '../core/rng';
 import type { ColliderTag } from './colliders';
 import { CURB_H, SIDEWALK_W } from './constants';
@@ -75,6 +75,9 @@ export interface CemeteryAnchors {
 interface AttractionBase {
   id: string;
   name: string;
+  /** Its block's frame. Its rectangles (rect, solids, cover, the mazes, the lane, the barn, the nave, the fence, the
+   * gate's span) and the silo are in the plan; its points (epitaphs, the crypt's door, the porch, the stand) in the world. */
+  frame: Frame;
   /** The lot it was built on. */
   rect: Rect;
   solids: AttractionSolid[];
@@ -272,6 +275,7 @@ function buildFarm(layout: CityLayout, block: Block, rng: Rng): Attraction {
     id: 'farm',
     kind: 'farm',
     name: block.zone,
+    frame: block.frame,
     rect: lot,
     solids: [{ rect: mkRect(silo.x - silo.r, silo.z - silo.r, silo.x + silo.r, silo.z + silo.r), y0: 0, y1: silo.height, tag: 'pillar', round: true }],
     // The maze, and the barn: inside, the helicopter crew sees him only from overhead, where the roof is in the way.
@@ -440,6 +444,7 @@ function buildCemetery(layout: CityLayout, block: Block, rng: Rng): Attraction {
     id: 'cemetery',
     kind: 'cemetery',
     name: block.zone,
+    frame: block.frame,
     rect: lot,
     solids,
     cover: [],

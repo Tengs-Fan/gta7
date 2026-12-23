@@ -1,15 +1,16 @@
 // Immutable city data plus the queries the simulation needs: colliders,
 // ground height, water, zones and free-space searches.
 
-import { circleVsAabb, makeContact } from '../core/collision';
+import { makeContact } from '../core/collision';
 import { attractionOf, type AttractionSolid } from './attractions';
 import { CITY_SEED, CURB_H, SEABED_Y, SWIM_DEPTH, WATER_Y } from './constants';
-import { StaticGrid, makeRayHit, type StaticCollider } from './colliders';
+import { circleVsBox, StaticGrid, makeRayHit, type StaticCollider } from './colliders';
 import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt, VALLEY_NAME } from './country';
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
-import { cellBlock, generateCity, headlandAt, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect } from './layout';
+import { inPlanRect, rectCentre, worldBounds } from './frame';
+import { cellBlock, generateCity, headlandAt, insetRect, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect } from './layout';
 import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
 import { PARK_LAMP, parkLamps, type ParkLamp } from './parkLamps';
@@ -77,7 +78,7 @@ export class StaticWorld {
     this.grid = new StaticGrid(b.worldMinX, b.worldMinZ, b.worldMaxX, b.worldMaxZ, 12);
     this.places = new Places(this.layout);
     this.buildColliders();
-    this.surfaces = buildSurfaceGrid(this.layout.decks.map((d) => d.rect), this.layout.ramps.map(rampBounds));
+    this.surfaces = buildSurfaceGrid(this.layout.decks.map((d) => worldBounds(d.frame, d.rect)), this.layout.ramps.map(rampBounds));
     // After every other collider, so each keeps its id.
     this.parkLamps = parkLamps(this);
     for (const p of this.parkLamps) this.grid.addCircle(p.x, p.z, PARK_LAMP.radius, p.y, p.y + PARK_LAMP.top, 'lamp');
@@ -90,7 +91,7 @@ export class StaticWorld {
     for (const gar of this.layout.garages.slice(0, country.firstGarage)) this.addGarage(gar);
     const parapets = this.layout.parapets;
     const props = this.layout.props;
-    for (const r of parapets.slice(0, country.firstParapet)) g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, CURB_H, CURB_H + PARAPET_H, 'wall');
+    for (const r of parapets.slice(0, country.firstParapet)) g.addPlanBox(r.frame, r, CURB_H, CURB_H + PARAPET_H, 'wall');
     for (let i = 0; i < country.firstProp; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // The rises' sight cores, buried out of reach of anything on the ground (world/terrain.ts), the letters of the hill
     // sign and the parapet of the lookout at Azura Point.
@@ -101,8 +102,9 @@ export class StaticWorld {
     for (const a of this.layout.attractions) {
       for (const s of a.solids) {
         const r = s.rect;
-        if (s.round) g.addCircle((r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2, (r.maxX - r.minX) / 2, s.y0, s.y1, s.tag);
-        else g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, s.y0, s.y1, s.tag);
+        const c = rectCentre(a.frame, r);
+        if (s.round) g.addCircle(c.x, c.z, (r.maxX - r.minX) / 2, s.y0, s.y1, s.tag);
+        else g.addPlanBox(a.frame, r, s.y0, s.y1, s.tag);
       }
     }
     // After every prop, so each older collider keeps its id.
@@ -118,7 +120,7 @@ export class StaticWorld {
     }
     // Las Lomas County's (world/country), after every older collider so each keeps its id: the bridge's parapets and its
     // arch's portal posts, and the county's props.
-    for (const r of parapets.slice(country.firstParapet)) g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, CURB_H, CURB_H + PARAPET_H, 'wall');
+    for (const r of parapets.slice(country.firstParapet)) g.addPlanBox(r.frame, r, CURB_H, CURB_H + PARAPET_H, 'wall');
     for (const x of [BRIDGE_ARCH.x0, BRIDGE_ARCH.x1]) for (const z of BRIDGE_ARCH.ribs) g.addCircle(x, z, BRIDGE_ARCH.post, WATER_Y - 1.5, BRIDGE_ARCH.postTop, 'pillar');
     for (let i = country.firstProp; i < this.layout.firstQuaySignal; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // Its rises' sight cores, and Lookout Point's parapet and fire lookout tower on Coyote Ridge (world/country/hills.ts).
@@ -149,14 +151,14 @@ export class StaticWorld {
     // The shops' rooms (shops.ts), after every older collider: the ground floor of their buildings round them, and what is in them.
     for (const [id, rooms] of this.placesByBuilding()) {
       const b = this.layout.buildings.find((o) => o.id === id)!;
-      for (const r of carve(b.tiers[0]!, rooms)) g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, 0, Math.max(...rooms.map((p) => p.ceiling)), 'building');
+      for (const r of carve(b.tiers[0]!, rooms)) g.addPlanBox(b.frame, r, 0, Math.max(...rooms.map((p) => p.ceiling)), 'building');
     }
     for (const p of this.places.list) addPlace(g, p);
     // The bank's, after the shops'.
     const { bank } = this.places;
     if (bank) {
       const b = this.layout.buildings.find((o) => o.id === bank.spec.building)!;
-      for (const r of carve(b.tiers[0]!, [bank])) g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, 0, bank.ceiling, 'building');
+      for (const r of carve(b.tiers[0]!, [bank])) g.addPlanBox(b.frame, r, 0, bank.ceiling, 'building');
       this.bankLocks = addBank(g, bank);
     }
   }
@@ -170,16 +172,16 @@ export class StaticWorld {
   /** A box for each tier; that of the ground floor starts over the ceiling of the shops' rooms in it. */
   private addBuilding(b: Building): void {
     const rooms = this.places.rooms.filter((p) => p.spec.building === b.id);
-    b.tiers.forEach((t, i) => this.grid.addBox(t.minX, t.minZ, t.maxX, t.maxZ, i > 0 ? t.y0 : rooms.length ? Math.max(...rooms.map((p) => p.ceiling)) : 0, t.y1, 'building'));
+    b.tiers.forEach((t, i) => this.grid.addPlanBox(b.frame, t, i > 0 ? t.y0 : rooms.length ? Math.max(...rooms.map((p) => p.ceiling)) : 0, t.y1, 'building'));
   }
 
   private addGarage(gar: Garage): void {
     const g = this.grid;
-    for (const w of gar.walls) g.addBox(w.minX, w.minZ, w.maxX, w.maxZ, 0, gar.height, 'wall');
+    for (const w of gar.walls) g.addPlanBox(gar.frame, w, 0, gar.height, 'wall');
     // The roof hides the bay from the helicopter and stops shots and the camera from above. It is no
     // obstacle on the way in: cars and people collide only with what overlaps their own height.
     const r = gar.rect;
-    g.addBox(r.minX - GARAGE_EAVE, r.minZ - GARAGE_EAVE, r.maxX + GARAGE_EAVE, r.maxZ + GARAGE_EAVE, gar.height, gar.height + GARAGE_ROOF, 'wall');
+    g.addPlanBox(gar.frame, insetRect(r, -GARAGE_EAVE), gar.height, gar.height + GARAGE_ROOF, 'wall');
   }
 
   private addPropCollider(p: Prop, i: number): number {
@@ -358,7 +360,7 @@ export class StaticWorld {
     const decks = this.layout.decks;
     for (let i = s.deckStart[c]!, end = s.deckStart[c + 1]!; i < end; i++) {
       const d = decks[s.deckIndex[i]!]!;
-      if (d.y > h && rectContains(d.rect, x, z)) h = d.y;
+      if (d.y > h && inPlanRect(d.frame, d.rect, x, z)) h = d.y;
     }
     const ramps = this.layout.ramps;
     for (let i = s.rampStart[c]!, end = s.rampStart[c + 1]!; i < end; i++) {
@@ -385,7 +387,7 @@ export class StaticWorld {
    * the barn), or the county farms' tall crops and barns, and the ranch's barn.
    */
   coverAt(x: number, z: number): boolean {
-    for (const a of this.layout.attractions) for (const r of a.cover) if (rectContains(r, x, z)) return true;
+    for (const a of this.layout.attractions) for (const r of a.cover) if (inPlanRect(a.frame, r, x, z)) return true;
     return inFarmCover(this.layout.country.farms, x, z) || this.layout.country.valley.cover.some((r) => rectContains(r, x, z));
   }
 
@@ -396,7 +398,7 @@ export class StaticWorld {
 
   zoneName(x: number, z: number): string {
     const l = this.layout;
-    for (const d of l.decks) if (rectContains(d.rect, x, z)) return d.name;
+    for (const d of l.decks) if (inPlanRect(d.frame, d.rect, x, z)) return d.name;
     const b = l.bounds;
     if (x < b.landMinX || z < b.landMinZ || z > b.landMaxZ || x > b.beachEndX) return headlandAt(l, x, z)?.name ?? this.countyZone(x, z);
     const water = waterAt(l, x, z);
@@ -453,7 +455,7 @@ export class StaticWorld {
       if (c.y0 > y + 1.8 || c.y1 < y + 0.2) return;
       if (c.circle) {
         if ((c.cx - x) ** 2 + (c.cz - z) ** 2 < (c.r + r) ** 2) free = false;
-      } else if (circleVsAabb(x, z, r, c, this.contact)) {
+      } else if (circleVsBox(x, z, r, c, this.contact)) {
         free = false;
       }
     });

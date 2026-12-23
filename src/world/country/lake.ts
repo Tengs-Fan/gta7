@@ -69,7 +69,7 @@ export function buildLake(layout: CityLayout, land: CountyLakeland, rng: Rng, ke
   const round = (x: number, z: number, r: number, y0: number, y1: number, tag: 'wall' | 'rock' | 'pillar' | 'lamp') => solids.push({ rect: mkRect(x - r, z - r, x + r, z + r), y0, y1, tag, round: true });
 
   // The dock: two piers on the lake (the city draws them with their pilings), and a lamp on a post at the head's end.
-  layout.decks.push({ rect: DOCK_WALK, y: DOCK_Y, name: LAKE_NAME, bridge: false }, { rect: DOCK_HEAD, y: DOCK_Y, name: LAKE_NAME, bridge: false });
+  layout.decks.push({ frame: IDENTITY, rect: DOCK_WALK, y: DOCK_Y, name: LAKE_NAME, bridge: false }, { frame: IDENTITY, rect: DOCK_HEAD, y: DOCK_Y, name: LAKE_NAME, bridge: false });
   const lamp = { x: DOCK_HEAD.minX + 0.4, y: DOCK_Y, z: DOCK_HEAD.minZ + 0.5 };
   land.dock = { walk: DOCK_WALK, head: DOCK_HEAD, y: DOCK_Y, lamp };
   round(lamp.x, lamp.z, 0.1, DOCK_Y, DOCK_Y + 2.8, 'lamp');
