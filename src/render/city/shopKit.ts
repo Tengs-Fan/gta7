@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { hashInts } from '../../world/layout';
+import { DOOR_H, SIDE_WALL, type Place } from '../../world/shops';
 import { GeoBuilder, type RGB } from '../geo';
 import { BANK_STEP_TOP, CELL_DESIGN, DOOR_OPENING, DOOR_U, SHOPS } from '../textures';
 import { canvas, toTexture } from '../textures/misc';
@@ -52,6 +53,19 @@ export interface KitDoorway {
   w: number;
   top: number;
   depth: number;
+}
+
+/** What the front of a shop one can walk into leaves to placeView.ts: its panes and its door, which are drawn there. */
+export interface PlaceFront {
+  place: Place;
+  /** Every pane, the door's too, before the rendered interior: the whole front's glass from afar. */
+  far: GeoBuilder;
+  /** The panes that stay when the room behind is drawn. */
+  near: GeoBuilder;
+  /** The door's leaf and its pane, from its hinge: x along the leaf, z out to the street. */
+  leaf: GeoBuilder;
+  leafGlass: GeoBuilder;
+  hinge: { x: number; z: number };
 }
 
 export interface FrontFrame {
@@ -143,19 +157,22 @@ export class ShopKit {
   /** The back of every front, behind its deepest doorway: hides what stands behind the building (buildings.ts depthFirst), never drawn. */
   readonly backs = new GeoBuilder();
 
+  readonly places: PlaceFront[] = [];
+
   /** Starts a front: what is drawn next belongs to it, and changes between near and far with it. */
-  private front(f: FrontFrame): Front {
+  private front(f: FrontFrame, open = false): Front {
     for (const b of [this.trim, this.fine, this.covers]) b.open((f.ax + f.bx) / 2, (f.az + f.bz) / 2);
     const w = new Front(this.trim.near, f, this.trim.far);
     // Short of the corners, where it would stand before the next wall's set-back panes.
     const [a, b, h] = [BACK, w.len - BACK, f.y1 - f.y0];
-    if (b > a) w.quad([[a, -BACK, 0], [b, -BACK, 0], [b, -BACK, h], [a, -BACK, h]], [0, 0, 1, 0, 1, 1, 0, 1], [0, 0, 0], this.backs);
+    if (b > a && !open) w.quad([[a, -BACK, 0], [b, -BACK, 0], [b, -BACK, h], [a, -BACK, h]], [0, 0, 1, 0, 1, 1, 0, 1], [0, 0, 0], this.backs);
     return w;
   }
 
-  /** A shop's front, its door the other way round when `flip`; returns its doorway for the lamps. */
-  shop(f: FrontFrame, plan: Pick<ShopFrontage, 'shop' | 'awning' | 'color' | 'building' | 'index' | 'side' | 'seed'>, flip = false): KitDoorway {
-    const w = this.front(f);
+  /** A shop's front, its door the other way round when `flip`; returns its doorway for the lamps. With `place`, the front of its room: glass and door where the room has them. */
+  shop(f: FrontFrame, plan: Pick<ShopFrontage, 'shop' | 'awning' | 'color' | 'building' | 'index' | 'side' | 'seed'>, flip = false, place?: Place): KitDoorway {
+    const w = this.front(f, !!place);
+    const own: PlaceFront | null = place ? { place, far: new GeoBuilder(true, true), near: new GeoBuilder(true, true), leaf: new GeoBuilder(true), leafGlass: new GeoBuilder(true, true), hinge: { x: 0, z: 0 } } : null;
     const r = (k: number) => hashInts(f.seed, k, plan.building, 0x5c0b) / 4294967296;
     const name = SHOPS[plan.shop]!.name;
     const k = w.len / CELL_DESIGN.shop.w;
@@ -164,19 +181,21 @@ export class ShopKit {
     const paint = metal ? lin(r(2) < 0.5 ? 0x8a8c8c : 0x2b2c2d) : lin(PAINTS[Math.floor(r(2) * PAINTS.length)]!);
     const frame = metal ? paint : mul(paint, 0.92);
     const top = band - 0.98;
-    const winTop = Math.min(top - 0.12, 3.35);
-    const bulk = metal ? 0.42 : 0.62;
+    const winTop = place ? place.plan.front.top : Math.min(top - 0.12, 3.35);
+    const bulk = place ? place.plan.front.bulk - 0.06 : metal ? 0.42 : 0.62;
     const m = 0.16;
-    const doorS = (flip ? 1 - DOOR_U[plan.shop]! : DOOR_U[plan.shop]!) * w.len;
-    const doorHalf = 0.5 * Math.min(k, 1.1);
+    const doorS = place ? SIDE_WALL + place.plan.door.x * place.scale : (flip ? 1 - DOOR_U[plan.shop]! : DOOR_U[plan.shop]!) * w.len;
+    const doorHalf = place ? place.plan.door.half * place.scale : 0.5 * Math.min(k, 1.1);
     const d0 = doorS - doorHalf;
     const d1 = doorS + doorHalf;
-    const depth = DOOR_OPENING[plan.shop]!.depth + 0.25;
-    const step = hasStep(plan) ? STEP_TOP : 0;
+    const depth = place ? 0.1 : DOOR_OPENING[plan.shop]!.depth + 0.25;
+    const step = !place && hasStep(plan) ? STEP_TOP : 0;
     const room = ROOM[name] ?? 4;
-    const hours = packHours(shopHours(plan.shop, plan.seed));
+    const hours = packHours(place ? ALWAYS_OPEN : shopHours(plan.shop, plan.seed));
     const shut = r(3) < SHOPS[plan.shop]!.hours.shutter ? 1 : 0;
-    const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => this.pane(w, s0, s1, o, y0, y1, room, hours, shut, r(4) < 0.5);
+    const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => {
+      for (const g of own ? [own.far, own.near] : [this.glass]) this.pane(w, s0, s1, o, y0, y1, room, hours, place ? 0 : shut, !place && r(4) < 0.5, g);
+    };
 
     // The window's run and the door's bay, either way round.
     const winLeft = doorS > w.len / 2;
@@ -185,8 +204,8 @@ export class ShopKit {
     this.panels(w, a0, a1, 0, bulk, frame, metal);
     w.box(a0 - 0.03, a1 + 0.03, -0.06, 0.09, bulk, bulk + 0.06, mul(frame, 1.12), 'eb');
     // Glass, mullions, transom lights.
-    const bays = Math.max(2, Math.round((a1 - a0) / (metal ? 1.5 : 1.15)));
-    const transom = metal ? winTop : Math.min(2.72, winTop - 0.35);
+    const bays = place ? place.plan.front.bays : Math.max(2, Math.round((a1 - a0) / (metal ? 1.5 : 1.15)));
+    const transom = metal || place ? winTop : Math.min(2.72, winTop - 0.35);
     pane(a0, a1, -0.05, bulk + 0.06, winTop);
     for (let i = 0; i <= bays; i++) {
       const s = a0 + ((a1 - a0) * i) / bays;
@@ -211,7 +230,14 @@ export class ShopKit {
     w.quad([[d0, -depth, winTop], [d1, -depth, winTop], [d1, 0, winTop], [d0, 0, winTop]], [0, 0, 1, 0, 1, 1, 0, 1], lin(0x9a958a));
     pane(d0, d1, -depth + 0.02, dTop + 0.07, winTop);
     w.box(d0, d1, -depth, -depth + 0.07, dTop, dTop + 0.07, frame, 'et');
-    this.door(w, d0, d1, -depth, step, dTop, metal ? lin(0x7d7f80) : r(5) < 0.5 ? frame : lin(PAINTS[Math.floor(r(6) * PAINTS.length)]!), room, hours);
+    const doorPaint = metal ? lin(0x7d7f80) : r(5) < 0.5 ? frame : lin(PAINTS[Math.floor(r(6) * PAINTS.length)]!);
+    if (own) {
+      this.pane(w, d0, d1, -0.06, 0.02, dTop, room, hours, 0, false, own.far);
+      this.leaf(own, d1 - d0, doorPaint);
+      const [hx, , hz] = w.at(d1, -0.06, 0);
+      own.hinge = { x: hx, z: hz };
+      this.places.push(own);
+    } else this.door(w, d0, d1, -depth, step, dTop, doorPaint, room, hours);
     if (step) w.box(d0 - 0.15, d1 + 0.15, 0, 0.34, -0.02, STEP_TOP, lin(0x77736b));
 
     // The signboard under a moulding.
@@ -681,10 +707,29 @@ export class ShopKit {
   }
 
   /** A pane over [s0, s1] by [y0, y1], `o` out from the wall. `hours` is packed, or -1 - seed for a lobby. */
-  private pane(w: Front, s0: number, s1: number, o: number, y0: number, y1: number, room: number, hours: number, shut: number, flip: boolean): void {
-    this.glass.seed = hours;
-    w.quad([[s0, o, y0], [s1, o, y0], [s1, o, y1], [s0, o, y1]], [s0, y0, s1, y0, s1, y1, s0, y1], [w.len, room + (flip ? 0.5 : 0), shut], this.glass);
-    this.glass.seed = 0;
+  private pane(w: Front, s0: number, s1: number, o: number, y0: number, y1: number, room: number, hours: number, shut: number, flip: boolean, glass = this.glass): void {
+    glass.seed = hours;
+    w.quad([[s0, o, y0], [s1, o, y0], [s1, o, y1], [s0, o, y1]], [s0, y0, s1, y0, s1, y1, s0, y1], [w.len, room + (flip ? 0.5 : 0), shut], glass);
+    glass.seed = 0;
+  }
+
+  /** The leaf of a room's door, `len` wide, hung from its right as seen from the street: stiles, rails, a kick plate, a push bar. */
+  private leaf(own: PlaceFront, len: number, c: RGB): void {
+    const h = DOOR_H - 0.02;
+    const st = 0.085;
+    const uv = { kind: 'unit' } as const;
+    const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: RGB) => own.leaf.box(-x1, y0, z0, -x0, y1, z1, { uv, color, bottom: true });
+    box(0.01, st, 0.02, h, -0.022, 0.022, c);
+    box(len - st, len - 0.01, 0.02, h, -0.022, 0.022, c);
+    box(st, len - st, h - 0.1, h, -0.022, 0.022, c);
+    box(st, len - st, 0.02, 0.26, -0.022, 0.022, c);
+    for (const s of [-1, 1]) {
+      box(0.03, len - 0.03, 0.04, 0.23, s * 0.024 - 0.002, s * 0.024 + 0.002, lin(0x8b8a86));
+      box(st, len - st, 1.0, 1.04, s * 0.06 - 0.012, s * 0.06 + 0.012, lin(0x9a9a98));
+    }
+    own.leafGlass.seed = 48;
+    own.leafGlass.quad(-(len - st), 0.26, 0, -st, 0.26, 0, -st, h - 0.1, 0, -(len - st), h - 0.1, 0, [st, 0.26, len - st, 0.26, len - st, h - 0.1, st, h - 0.1], [len, 0, 0]);
+    own.leafGlass.seed = 0;
   }
 
   /** A glazed door leaf standing at `o`: stiles, rails, a kick plate and a pull. */
@@ -973,10 +1018,38 @@ export function shopSignMaterial(bu: BuildingUniforms, nu: NightUniforms): THREE
   return mat;
 }
 
-/** Glass before a rendered interior. The vertex colour is (front length, room + 0.5 if mirrored, shutter at night). */
-export function shopGlassMaterial(bu: BuildingUniforms, nu: NightUniforms): THREE.MeshStandardMaterial {
+/** What the glass of a room that is drawn shows from inside: the room's own reflection (placeView.ts). */
+export interface RoomMirror {
+  uRoomCube: { value: THREE.CubeTexture | null };
+  uRoomMin: { value: THREE.Vector3 };
+  uRoomMax: { value: THREE.Vector3 };
+  uRoomEye: { value: THREE.Vector3 };
+  uRoomLamps: { value: THREE.Color };
+}
+
+/** The reflection of a lit room by its cube map, looked up where the ray leaves its box. */
+export const ROOM_MIRROR_GLSL = /* glsl */ `
+uniform samplerCube uRoomCube;
+uniform vec3 uRoomMin;
+uniform vec3 uRoomMax;
+uniform vec3 uRoomEye;
+uniform vec3 uRoomLamps;
+vec3 roomMirror(vec3 p, vec3 r, float lod) {
+  vec3 q = clamp(p, uRoomMin + 0.01, uRoomMax - 0.01);
+  vec3 k = max((uRoomMin - q) / (r + vec3(1e-5)), (uRoomMax - q) / (r + vec3(1e-5)));
+  vec3 d = q + r * min(k.x, min(k.y, k.z)) - uRoomEye;
+  return textureLod(uRoomCube, vec3(-d.x, d.yz), lod).rgb * uRoomLamps;
+}`;
+
+/**
+ * Glass before a rendered interior. The vertex colour is (front length, room + 0.5 if mirrored, shutter at night).
+ * With `mirror`, glass one sees the real room (or, from inside, the street) through: it only adds what it reflects and its
+ * dust; the colour's third is 1 on glass that stands in the room.
+ */
+export function shopGlassMaterial(bu: BuildingUniforms, nu: NightUniforms, mirror?: RoomMirror): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.05, metalness: 0 });
   mat.name = 'shop-glass';
+  if (mirror) Object.assign(mat, { side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, premultipliedAlpha: true });
   const rooms = sharedAtlas('tex.shop_atlas.albedo');
   mat.userData.textures = [rooms];
   mat.onBeforeCompile = (shader) => {
@@ -1038,8 +1111,28 @@ float kRough = 0.04;
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += kLight;')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${GLASS_F0}`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${GLASS_MIRROR}`);
+    if (mirror) {
+      Object.assign(shader.uniforms, mirror);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${ROOM_MIRROR_GLSL}`)
+        .replace('  float deep;\n', '  float deep;\n  bool within = vPane.z > 0.5 || !gl_FrontFacing;\n')
+        .replace(/  vec3 rm = hall[\s\S]*?, deep\);\n/, '  vec3 rm = vec3(0.0);\n  deep = 1.0;\n')
+        .replace('float shut = vPane.z > 0.5 &&', 'float shut = false &&')
+        .replace('  gGlass = 1.0;', '  if (vPane.z > 0.5) diffuseColor.rgb = vec3(0.0);\n  gGlass = 1.0;')
+        .replace('#include <opaque_fragment>', `
+{
+  vec3 gV = normalize(vKPos - cameraPosition);
+  bool within = vPane.z > 0.5 || !gl_FrontFacing;
+  vec3 gn = dot(gV, gN) > 0.0 ? -gN : gN;
+  float gf = 0.06 + 0.94 * pow(1.0 - clamp(-dot(gV, gn), 0.0, 1.0), 5.0);
+  float veil = vPane.z > 0.5 ? 0.0 : 0.05;
+  if (within) outgoingLight = roomMirror(vKPos, reflect(gV, gn), 1.0) * gf + uRoomLamps * veil * 0.1;
+  gl_FragColor = vec4(outgoingLight, clamp(gf + veil, 0.0, 1.0));
+}`)
+        .replace('#include <fog_fragment>', '');
+    }
     patchBuildingFog(shader, bu);
   };
-  mat.customProgramCacheKey = () => 'gta7-shop-glass';
+  mat.customProgramCacheKey = () => (mirror ? 'gta7-shop-glass-near' : 'gta7-shop-glass');
   return mat;
 }

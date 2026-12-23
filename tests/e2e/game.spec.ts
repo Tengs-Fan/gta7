@@ -208,7 +208,7 @@ test.describe('GTA 7', () => {
     await page.evaluate(() => {
       const g = (window as Api).__gta7;
       g.sim.progress.addMoney(5000);
-      const p = g.poi('guns_south');
+      const p = g.sim.interactions.markers.find((m: { id: string }) => m.id === 'guns_south'); // At the counter, in the shop.
       g.place(p.x, p.z);
     });
     await page.waitForTimeout(300);

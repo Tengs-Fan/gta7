@@ -228,6 +228,10 @@ export class Character {
    */
   sit = 0;
   seatProp = -1;
+  /** How much higher than a bench's his seat is (m): a stool at a diner's counter (shops.ts). */
+  seatLift = 0;
+  /** What a shop's people do with their hands (shops.ts), drawn by it: 0 nothing, 1 up, 2 at the till, 3 talking. */
+  shopAct: 0 | 1 | 2 | 3 = 0;
 
   constructor(
     readonly id: number,

@@ -18,7 +18,8 @@ import { blockLooks, drawBlockTier, drawBlockTop, drawRoofLife, itemsOver, roofS
 import { BEACON_ROOF, COPING_H, PARAPET_H, beaconLamp, billboardFace, drawRooftopItem, parapetThickness, roofBeacons, rooftopItems } from './rooftops';
 import { CityLights, type CityHalo, type CityLightClass, type CityPool } from '../lightSprites';
 import { createStorefrontMaterial, frontKey, hasStep, lobbySeed, shopDressing, shopHours, STEP_TOP, storefrontPlan, type AwningStyle } from './storefronts';
-import { BANK_HOURS, packHours } from './openHours';
+import { ALWAYS_OPEN, BANK_HOURS, packHours } from './openHours';
+import { PlaceViews } from './placeView';
 import { BANK_ATTIC, BANK_FACE, ShopKit, shopGlassMaterial, shopSignMaterial, shopTrimMaterial, withGrime } from './shopKit';
 import { lotsOf, type HouseLot } from './houseLots';
 import { cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
@@ -575,6 +576,7 @@ export function buildBuildings(view: CityView): void {
     view.addLod(shops.covers, trimMat, 'shop-awnings', true);
     view.add(shops.glass.build(), glassMat, { split: true, name: 'shop-glass' });
     view.add(shops.signs.build(), signMat, { split: true, name: 'shop-signs' });
+    view.rooms = new PlaceViews(view, shops.places, glassMat);
     view.kitTextures.push(...(glassMat.userData.textures as THREE.Texture[]), signMat.map!);
     withGrime(decorMat, 'grime');
   }
@@ -855,7 +857,7 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
     switch (b.ground) {
       case 'shops': {
         if (special === 'gunshop' && shops) {
-          const gunDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, { shop: GUNS, awning: 'none', color: -1, building: b.id, side: wl.side, index: i, seed: 0 }, door && split.mirror);
+          const gunDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, { shop: GUNS, awning: 'none', color: -1, building: b.id, side: wl.side, index: i, seed: 0 }, door && split.mirror, view.world.places.behind(frontKey(b.id, wl.side, i)));
           frontLight(lights, 'lamp', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, 0, gunDoor);
           continue;
         }
@@ -876,8 +878,9 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         // (The chase camera keeps under it: 2.1 m down from the band's top reaches the lowest valance of either kit.)
         if (plan && plan.awning !== 'none') view.overhangs.addOnWall(ax, az, ux, uz, 0.2, seg - 0.2, awningDepth(wl.gap), y1 - 2.1);
         if (shops && plan) {
-          const kitDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, plan, door && split.mirror);
-          frontLight(lights, 'shop', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, packHours(shopHours(plan.shop, plan.seed)), kitDoor);
+          const place = view.world.places.behind(frontKey(b.id, wl.side, i));
+          const kitDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, plan, door && split.mirror, place);
+          frontLight(lights, 'shop', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, packHours(place ? ALWAYS_OPEN : shopHours(plan.shop, plan.seed)), kitDoor);
           continue;
         }
         if (plan && plan.awning !== 'none') awning(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, linearRgb(plan.color), plan.awning);

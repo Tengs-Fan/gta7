@@ -66,7 +66,7 @@ test.describe('GTA 7 input fixes (round 2, pass 5)', () => {
       await page.setViewportSize({ width, height });
       await page.evaluate(() => {
         const g = (window as Api).__gta7;
-        const p = g.poi('guns_south');
+        const p = g.sim.interactions.markers.find((m: { id: string }) => m.id === 'guns_south'); // At the counter, in the shop.
         g.place(p.x, p.z);
       });
       await page.waitForTimeout(300);

@@ -97,6 +97,8 @@ export interface CharacterStatus {
   phoning: boolean;
   /** What he does about what goes on round him (Character.act), which the renderer poses. */
   act: CharacterAct;
+  /** What someone in a shop does with his hands (Character.shopAct), which the renderer poses. */
+  shopAct: Character['shopAct'];
   /** How far down he crouches (Character.crouch, in 255ths on the wire). */
   crouch: number;
 }
@@ -224,6 +226,7 @@ export function captureCharacter(c: Character): CapturedCharacter {
       sit: c.sit,
       phoning: c.phoneTimer > 0,
       act: c.act,
+      shopAct: c.shopAct,
       crouch: c.crouch,
     },
     combat: {
@@ -318,6 +321,7 @@ export function applyCharacterUpdate(c: Character, u: CharacterUpdate, resolve: 
     // How long his call has left is the server's to know: over 0 is on the phone (witnesses.ts callers, and the pose).
     c.phoneTimer = s.phoning ? 1 : 0;
     c.act = s.act;
+    c.shopAct = s.shopAct;
   }
   const k = u.combat;
   if (k) {

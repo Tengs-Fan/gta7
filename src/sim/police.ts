@@ -1486,8 +1486,10 @@ export class PoliceSystem {
   }
 
   private runTo(c: Character, x: number, z: number, speed: number, dt: number): void {
-    const dx = x - c.pos.x;
-    const dz = z - c.pos.z;
+    // Into and out of a shop's room by its door (world/shops.ts).
+    const via = this.sim.world.places.way(c.pos.x, c.pos.z, x, z);
+    const dx = (via ? via.x : x) - c.pos.x;
+    const dz = (via ? via.z : z) - c.pos.z;
     const d = Math.hypot(dx, dz) || 1;
     c.moveX = dx / d;
     c.moveZ = dz / d;
@@ -1744,6 +1746,8 @@ export class PoliceSystem {
       // Within reach means on his level (not on a roof above him) and with nothing in between.
       if (Math.abs(c.pos.y - p.pos.y) >= 1.2) continue;
       if (!sim.world.lineOfSight(c.pos.x, c.pos.y + c.height * 0.75, c.pos.z, p.pos.x, p.pos.y + p.height * 0.75, p.pos.z)) continue;
+      // Not through a shop's window.
+      if (sim.world.places.apart(c.pos.x, c.pos.z, p.pos.x, p.pos.z)) continue;
       close = true;
       break;
     }

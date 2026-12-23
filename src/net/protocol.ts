@@ -23,7 +23,7 @@ import { ProtocolError, Reader, Writer } from './wire';
 export { ProtocolError, Reader, Writer } from './wire';
 
 export const MAGIC = 0x47;
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 export const HEADER_BYTES = 3;
 
 export const MESSAGE_TYPES = ['hello', 'welcome', 'reject', 'input', 'snapshot', 'event', 'cmd', 'ping', 'pong', 'bye'] as const;
@@ -400,10 +400,11 @@ const characterStatus: Codec<CharacterStatus> = {
     w.u8(clampInt(fin(c.sit) * 255, 0, 255));
     wBool(w, c.phoning);
     wEnum(w, CHARACTER_ACTS, c.act);
+    w.u8(clampInt(c.shopAct, 0, 3));
     w.u8(clampInt(fin(c.crouch) * 255, 0, 255));
   },
   r(r) {
-    return { state: rEnum(r, CHAR_STATES) as CharState, vehicle: r.varu(), seat: r.u8(), health: rFinite(r, r.f32), armor: rFinite(r, r.f32), cower: rBool(r), sit: r.u8() / 255, phoning: rBool(r), act: rEnum(r, CHARACTER_ACTS) as CharacterAct, crouch: r.u8() / 255 };
+    return { state: rEnum(r, CHAR_STATES) as CharState, vehicle: r.varu(), seat: r.u8(), health: rFinite(r, r.f32), armor: rFinite(r, r.f32), cower: rBool(r), sit: r.u8() / 255, phoning: rBool(r), act: rEnum(r, CHARACTER_ACTS) as CharacterAct, shopAct: Math.min(r.u8(), 3) as CharacterStatus['shopAct'], crouch: r.u8() / 255 };
   },
 };
 
