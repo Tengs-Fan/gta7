@@ -5,7 +5,8 @@
 // Before each stretch the body is swept along the arc its wheels put it on (arcRoom), against walls, trees, vehicles,
 // people, water and the edge of the road, and it stops short of whatever is there: nobody turns through a wall.
 
-import { circleVsObb, makeContact, obbBounds, obbVsAabb, type AABB, type OBB } from '../core/collision';
+import { circleVsObb, makeContact, obbBounds, type AABB, type OBB } from '../core/collision';
+import { obbVsBox, type StaticCollider } from '../world/colliders';
 import { clamp, wrapAngle } from '../core/math';
 import { bodyGapAt, type DriverHost } from './driver';
 import { LANE_W } from '../world/constants';
@@ -58,9 +59,9 @@ export function arcRoom(host: DriverHost, v: Vehicle, steer: number, dir: 1 | -1
   let z = v.pos.z;
   let h = v.heading;
   let blocked = false;
-  const check = (c: { minX: number; minZ: number; maxX: number; maxZ: number; y0: number; y1: number; circle: boolean; cx: number; cz: number; r: number; breakable: boolean }) => {
+  const check = (c: StaticCollider) => {
     if (blocked || c.breakable || c.y1 < bottom || c.y0 > top) return;
-    if (c.circle ? circleVsObb(c.cx, c.cz, c.r, obb, contact) : obbVsAabb(obb, c, contact)) blocked = true;
+    if (c.circle ? circleVsObb(c.cx, c.cz, c.r, obb, contact) : obbVsBox(obb, c, contact)) blocked = true;
   };
   for (let s = ARC_STEP; s <= reach + 1e-6; s += ARC_STEP) {
     x += Math.sin(h) * dir * ARC_STEP;

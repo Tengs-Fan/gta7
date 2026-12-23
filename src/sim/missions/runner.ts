@@ -3,7 +3,7 @@
 // story deterministic and testable without any async timing.
 
 import { pointSegDist } from '../../core/math';
-import { rectContains, type Rect } from '../../world/layout';
+import { inPlanRect, type PlanRect } from '../../world/frame';
 import type { Lane } from '../../world/roads';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { Objective } from '../activities';
@@ -308,7 +308,7 @@ export class MissionCtx {
       vehicle?: Vehicle | 'any' | null;
       onFoot?: boolean;
       maxSpeed?: number;
-      area?: Rect;
+      area?: PlanRect;
       abortIf?: () => boolean;
       /** While true, getting there does not count yet (the marker stays). */
       hold?: () => boolean;
@@ -323,7 +323,7 @@ export class MissionCtx {
         const sim = this.sim;
         const p = sim.player;
         const pos = sim.playerPos();
-        const inside = opts.area ? rectContains(opts.area, pos.x, pos.z) : Math.hypot(pos.x - x, pos.z - z) <= marker.radius;
+        const inside = opts.area ? inPlanRect(opts.area.frame, opts.area, pos.x, pos.z) : Math.hypot(pos.x - x, pos.z - z) <= marker.radius;
         if (!inside || !p.alive) return false;
         if (opts.onFoot && p.state !== 'normal') return false;
         if (opts.vehicle === 'any' && !p.vehicle) return false;

@@ -4,11 +4,12 @@
 // EXPORT_KEY); delivering the last pays EXPORT_LIST_BONUS and starts a fresh list.
 
 import { formatMoney } from '../../core/math';
+import { rectCentre } from '../../world/frame';
 import type { Vehicle } from '../entities';
 import type { Progress } from '../progress';
 import { registerSaveCodec } from '../saveExt';
 import { VEHICLE_SPECS, type VehicleKind } from '../specs';
-import { places } from './places';
+import { inRect, places } from './places';
 import { activityRecords } from './records';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
@@ -72,7 +73,7 @@ function updateExport(host: ActivityHost, j: ExportJob): void {
   const sim = host.sim;
   const v = sim.player.vehicle;
   const crane = places(sim.world).crane;
-  const inside = !!v && v.driver === sim.player && v.pos.x >= crane.minX && v.pos.x <= crane.maxX && v.pos.z >= crane.minZ && v.pos.z <= crane.maxZ;
+  const inside = !!v && v.driver === sim.player && inRect(crane, v.pos.x, v.pos.z);
   if (!inside) {
     j.judged = null;
     return;
@@ -126,8 +127,9 @@ export const carExportActivity: ActivityDef<ExportJob> = {
 
   start(host) {
     if (host.job || host.sim.missions.active) return false;
-    const c = places(host.sim.world).crane;
-    const j: ExportJob = { kind: 'carExport', judged: null, craneX: (c.minX + c.maxX) / 2, craneZ: (c.minZ + c.maxZ) / 2 };
+    const crane = places(host.sim.world).crane;
+    const c = rectCentre(crane.frame, crane);
+    const j: ExportJob = { kind: 'carExport', judged: null, craneX: c.x, craneZ: c.z };
     host.job = j;
     const open = EXPORT_LIST.length - exportDone(host.sim.progress).size;
     host.sim.events.emit('big', { text: 'CAR EXPORT', sub: `${open} car${open === 1 ? '' : 's'} wanted: bring them to the docks crane`, style: 'title', duration: 3.5 });

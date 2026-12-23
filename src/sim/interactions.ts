@@ -1,7 +1,8 @@
 // Markers the player can use on foot (gun shops, safehouse, mission starts)
 // and drive-in garages (Spray Shack).
 
-import { rectContains, type Poi } from '../world/layout';
+import { inPlanRect, rectCentre } from '../world/frame';
+import type { Poi } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { getActivity } from './activities';
 import { cabTakesEnter } from './activities/cab';
@@ -122,7 +123,7 @@ export class Interactions {
     this.markers.push({ id: 'pier_arcade', kind: 'business', x: at.arcade.x, z: at.arcade.z, radius: 1.5, label: '', color: 0x3fd96b, ref: 'business', blip: 'business' });
     // The drive-in bay: a beam over it, never a prompt on foot (radius 0).
     const bay = at.customsBay;
-    this.markers.push({ id: 'azura_customs', kind: 'customs', x: (bay.minX + bay.maxX) / 2, z: (bay.minZ + bay.maxZ) / 2, radius: 0, label: '', color: 0xb36bff, ref: 'customs', blip: 'customs' });
+    this.markers.push({ id: 'azura_customs', kind: 'customs', ...rectCentre(bay.frame, bay), radius: 0, label: '', color: 0xb36bff, ref: 'customs', blip: 'customs' });
     this.markers.push({ id: 'courier_office', kind: 'courier', x: at.courier.x + 3.6, z: at.courier.z, radius: 1.5, label: 'Azura Express: stop a car or bike here and press T for a courier run', color: 0xffd23d, ref: 'courier' });
     // In front of each of Eternal Palms Cemetery's twelve epitaph stones.
     this.markers.push(...epitaphMarkers(sim.world));
@@ -444,7 +445,7 @@ export class Interactions {
     }
     let inside: Poi | null = null;
     for (const poi of sim.world.layout.pois) {
-      if (poi.kind === 'spray' && poi.bay && rectContains(poi.bay, v.pos.x, v.pos.z)) inside = poi;
+      if (poi.kind === 'spray' && poi.bay && inPlanRect(poi.frame, poi.bay, v.pos.x, v.pos.z)) inside = poi;
     }
     if (!inside) {
       this.sprayBusy.set(slot.id, null);
@@ -468,9 +469,7 @@ export class Interactions {
     if (!v.drivable) return;
     // New plates are no use to a car the police watched drive in: lose them first (stars flashing).
     // The roof hides the bay from above, so a helicopter that has him counts within its sight range.
-    const bay = inside.bay!;
-    const bx = (bay.minX + bay.maxX) / 2;
-    const bz = (bay.minZ + bay.maxZ) / 2;
+    const { x: bx, z: bz } = rectCentre(inside.frame, inside.bay!);
     const heli = sim.helis.some((h) => !h.removed && !h.destroyed && Math.hypot(h.pos.x - bx, h.pos.z - bz) <= HELI_SIGHT);
     if (wanted && !wantedSys.searching && (heli || wantedSys.copWitness(bx, bz, 40))) {
       sim.events.emit('message', { text: 'Spray Shack: They saw you drive in!', duration: 3.5, ...slot.tag });

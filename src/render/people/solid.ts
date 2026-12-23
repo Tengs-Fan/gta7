@@ -1,6 +1,7 @@
 // The city as falling bodies meet it: walls, street furniture, and low things to lie over.
 import type * as THREE from 'three';
-import { circleVsAabb, makeContact } from '../../core/collision';
+import { makeContact } from '../../core/collision';
+import { circleVsBox } from '../../world/colliders';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { Solid } from './ragdoll';
 
@@ -21,7 +22,7 @@ export function pushOut(world: StaticWorld): Solid['push'] {
         p.z += dz * k;
         return;
       }
-      if (!circleVsAabb(p.x, p.z, r, c, hit)) return;
+      if (!circleVsBox(p.x, p.z, r, c, hit)) return;
       const up = c.y1 + r - p.y;
       if (up < hit.depth) p.y += up;
       else {

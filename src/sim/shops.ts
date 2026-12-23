@@ -8,6 +8,7 @@
 // The shops draw from a generator of their own and number their people apart from everyone else (FIRST_ID), so the street
 // outside goes on as it would without them.
 
+import { localX, localZ, worldHeading } from '../world/frame';
 import { hashInts } from '../world/layout';
 import { Rng } from '../core/rng';
 import { moveAngleTowards } from '../core/math';
@@ -327,7 +328,7 @@ export function person(sim: Sim, s: { nextId: number; rng: Rng; place: { floor: 
 
 /** Faces the shelf from its goods spot: away from the aisle's middle, at what is nearest. */
 function shelfHeading(p: Place, i: number): number {
-  const g = p.goods[i]!;
+  const g = { x: localX(p.frame, p.goods[i]!.x, p.goods[i]!.z), z: localZ(p.frame, p.goods[i]!.x, p.goods[i]!.z) };
   let best = Infinity;
   let at = 0;
   for (const s of p.solids) {
@@ -339,7 +340,7 @@ function shelfHeading(p: Place, i: number): number {
       at = Math.atan2(x - g.x, z - g.z);
     }
   }
-  return at;
+  return worldHeading(p.frame, at);
 }
 
 function freeShelf(s: Shop): number {

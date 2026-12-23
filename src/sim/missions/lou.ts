@@ -4,6 +4,7 @@ import { clamp, pointSegDist, wrapAngle } from '../../core/math';
 import type { Objective } from '../activities';
 import type { Character, Vehicle } from '../entities';
 import type { Sim } from '../sim';
+import { planRect } from '../../world/frame';
 import type { Lane } from '../../world/roads';
 import { guideOnFoot, secureCar, TIBURONES } from './helpers';
 import { crashed, hunted, met, near, onTheWay, patrol, pileUp, prowler } from './onTheWay';
@@ -62,7 +63,7 @@ function* toLouGarage(m: MissionCtx, objective: string, opts: Parameters<Mission
   show();
   const watch = m.watch(show);
   try {
-    return yield* m.goTo(spots.louBay.x, spots.louBay.z, { ...opts, area: spots.lou.bay!, label: "Lou's garage", radius: 4, hold: wanted });
+    return yield* m.goTo(spots.louBay.x, spots.louBay.z, { ...opts, area: planRect(spots.lou.frame, spots.lou.bay!), label: "Lou's garage", radius: 4, hold: wanted });
   } finally {
     m.unwatch(watch);
   }

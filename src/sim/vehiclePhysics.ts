@@ -1,10 +1,10 @@
 // Arcade vehicle dynamics and collision response (static world and vehicle vs vehicle).
 
-import { circleVsObb, makeContact, obbBounds, obbVsAabb, obbVsObb, type AABB, type Contact, type OBB } from '../core/collision';
+import { circleVsObb, makeContact, obbBounds, obbVsObb, type AABB, type Contact, type OBB } from '../core/collision';
 import { clamp, damp, dampAngle, moveTowards, wrapAngle } from '../core/math';
-import type { StaticCollider } from '../world/colliders';
+import { obbVsBox, type StaticCollider } from '../world/colliders';
 import { DECK_SLAB, WATER_Y } from '../world/constants';
-import { rectContains } from '../world/layout';
+import { inPlanRect, obbVsPlanRect, worldBounds } from '../world/frame';
 import type { StaticWorld } from '../world/staticWorld';
 import { bikeTouchdown, stepBike } from './bikePhysics';
 import { stepBoat } from './boatPhysics';
@@ -141,10 +141,11 @@ function nearRaisedGround(world: StaticWorld, x0: number, z0: number, x1: number
     boxes = new Float64Array((decks.length + ramps.length) * 4);
     let i = 0;
     for (const d of decks) {
-      boxes[i++] = d.rect.minX;
-      boxes[i++] = d.rect.minZ;
-      boxes[i++] = d.rect.maxX;
-      boxes[i++] = d.rect.maxZ;
+      const r = worldBounds(d.frame, d.rect);
+      boxes[i++] = r.minX;
+      boxes[i++] = r.minZ;
+      boxes[i++] = r.maxX;
+      boxes[i++] = r.maxZ;
     }
     for (const p of ramps) {
       const h = Math.hypot(p.length, p.width) / 2;
@@ -167,7 +168,7 @@ function nearRaisedGround(world: StaticWorld, x0: number, z0: number, x1: number
 
 /** Whether (x, z), with the ground at height y, is on a deck. */
 function onDeck(world: StaticWorld, x: number, z: number, y: number): boolean {
-  for (const d of world.layout.decks) if (d.y >= y - 1e-6 && rectContains(d.rect, x, z)) return true;
+  for (const d of world.layout.decks) if (d.y >= y - 1e-6 && inPlanRect(d.frame, d.rect, x, z)) return true;
   return false;
 }
 
@@ -235,7 +236,7 @@ function deckCeiling(v: Vehicle, world: StaticWorld, x: number, z: number): numb
   obbA.x = x;
   obbA.z = z;
   let y = Infinity;
-  for (const d of world.layout.decks) if (obbVsAabb(obbA, d.rect, contact)) y = Math.min(y, d.y - DECK_SLAB - v.spec.height - 0.05);
+  for (const d of world.layout.decks) if (obbVsPlanRect(obbA, d.frame, d.rect, contact)) y = Math.min(y, d.y - DECK_SLAB - v.spec.height - 0.05);
   return y;
 }
 
@@ -711,7 +712,7 @@ function staticHit(c: StaticCollider): void {
       contact.nz = -contact.nz;
     }
   } else {
-    hit = obbVsAabb(obbA, c, contact);
+    hit = obbVsBox(obbA, c, contact);
   }
   if (!hit) return;
   st.any = true;

@@ -1,7 +1,7 @@
 // Where a shot-down helicopter's fall ends against the city: on a roof (buildings, garages, the police station), or
 // against the side of a building, garage, pillar (the lighthouse, crane legs) or the Ferris wheel.
 
-import { isSolidForSight } from '../world/colliders';
+import { colliderDist, isSolidForSight } from '../world/colliders';
 import { FERRIS_HUB, type StaticWorld } from '../world/staticWorld';
 
 /**
@@ -45,7 +45,7 @@ export function heliCrashHit(world: StaticWorld, x: number, y: number, z: number
   let hit: HeliCrash | null = null;
   world.grid.query(x - R, z - R, x + R, z + R, (c) => {
     if (!isSolidForSight(c) || c.tag === 'boat') return;
-    const near = c.circle ? Math.hypot(x - c.cx, z - c.cz) <= c.r + R : Math.hypot(Math.max(c.minX - x, 0, x - c.maxX), Math.max(c.minZ - z, 0, z - c.maxZ)) <= R;
+    const near = c.circle ? Math.hypot(x - c.cx, z - c.cz) <= c.r + R : c.obb ? colliderDist(c, x, z) <= R : Math.hypot(Math.max(c.minX - x, 0, x - c.maxX), Math.max(c.minZ - z, 0, z - c.maxZ)) <= R;
     if (!near || bottom > c.y1 || sweptTop < c.y0) return;
     // Coming down onto the top this step (its skids were still above it): it rests there.
     const onTop = before >= c.y1 - 0.05;

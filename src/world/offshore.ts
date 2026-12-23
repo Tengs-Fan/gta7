@@ -91,6 +91,6 @@ export function buildOffshore(layout: CityLayout): void {
 
   // Three palms bent by the sea wind, and the jetty on the bay side with a lamp at its end.
   for (const [x, z] of [[220, -653], [279, -655], [223, -616]] as const) addProp(layout, 'palm', x, z, rng.range(0, Math.PI * 2), rng.range(0.95, 1.25));
-  layout.decks.push({ rect: mkRect(248, -612, 252, -586), y: 0.45, name: KEY_NAME, bridge: false });
+  layout.decks.push({ frame: IDENTITY, rect: mkRect(248, -612, 252, -586), y: 0.45, name: KEY_NAME, bridge: false });
   addProp(layout, 'lamp', 251.4, -588.5, -Math.PI / 2, 1, 0.45);
 }

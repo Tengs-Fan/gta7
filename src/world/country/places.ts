@@ -269,9 +269,9 @@ function buildDryCreek(layout: CityLayout, rng: Rng, places: CountyPlaces): void
 
   // The sheriff's door and Bang Bang's, on their boardwalks: a bust out here walks out of the one (bustStation).
   const sheriff = store('sheriff');
-  layout.pois.push({ id: 'sheriff', kind: 'police', name: 'Las Lomas County Sheriff', x: doorX(sheriff), z: S_FRONT - STEP, heading: Math.PI, bay: null, block: -1 });
+  layout.pois.push({ id: 'sheriff', kind: 'police', name: 'Las Lomas County Sheriff', x: doorX(sheriff), z: S_FRONT - STEP, heading: Math.PI, frame: IDENTITY, bay: null, block: -1 });
   const guns = store('guns');
-  layout.pois.push({ id: 'guns_county', kind: 'gunshop', name: 'Bang Bang Guns & Bait', x: doorX(guns), z: N_FRONT + STEP, heading: 0, bay: null, block: -1 });
+  layout.pois.push({ id: 'guns_county', kind: 'gunshop', name: 'Bang Bang Guns & Bait', x: doorX(guns), z: N_FRONT + STEP, heading: 0, frame: IDENTITY, bay: null, block: -1 });
 
   // Gas & Grits: the pumps break (and go up: sim/dryCreek.ts), the canopy and its posts are solid.
   for (const [x, z] of PUMPS) {
@@ -496,7 +496,7 @@ function buildTrack(layout: CityLayout, places: CountyPlaces): void {
     ramp(west.x, end - TABLE.landing / 2, 0, TABLE.landing, TABLE.height);
     const top = mkRect(west.x - (TRACK_WIDTH - 1) / 2, end, west.x + (TRACK_WIDTH - 1) / 2, lip);
     t.tables.push(top);
-    layout.decks.push({ rect: top, y: TABLE.height, name: 'Gravel Gulch', bridge: false, dirt: true });
+    layout.decks.push({ frame: IDENTITY, rect: top, y: TABLE.height, name: 'Gravel Gulch', bridge: false, dirt: true });
   }
   // The drive in from the highway's south kerb (z 276) to the north straight.
   t.drive = mkRect(-1206, 276, -1196, TRACK_START.z - TRACK_WIDTH / 2);
