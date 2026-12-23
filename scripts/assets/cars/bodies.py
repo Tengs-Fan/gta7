@@ -574,10 +574,19 @@ def build(c, h=None):
         where = lambda P: (end * (P[:, 2] - c.zmid) > 0.25) & (P[:, 1] > foot - 0.05) & (end * (P[:, 2] - zf) < -bow * (P[:, 0] / 0.7) ** 2 * (1 if end > 0 else -1) + 0.03)
         # The glass's foot, as a line across the car: a wing that rises above it beside the bonnet is no window.
         toe = lambda P, m: (end * (P[:, 2] - zf + bow * (P[:, 0] / 0.7) ** 2) - m) * 0.7
+        # The top and foot are straight lines in the outline: crowned here, so they cross the car's middle level, not in a point.
+        (_, yt, _), (xt, ye, _), (xf, fe, _) = pts[0], pts[1], pts[-2]
+
+        def crowned(P, yt=yt, xt=xt, ye=ye, xf=xf, fe=fe, foot=foot):
+            x = np.maximum(P[:, 0], 0.0)
+            up = np.where(x < xt, (ye - yt) / xt * (x - x * x / xt), 0.0)
+            down = np.where(x < xf, (fe - foot) / xf * (x - x * x / xf), 0.0)
+            t = np.clip((P[:, 1] - foot) / (yt - foot), 0, 1)
+            return P[:, 0], P[:, 1] + up * t + down * (1 - t)
         # The outline is drawn for the left half: its middle edge runs past x = 0.
         p = np.vstack([p, [[-0.2, pts[-1][1]], [-0.2, pts[0][1]]]])
-        s.region_fn('black', lambda P: np.maximum(np.maximum(poly_sdf(P[:, 0], P[:, 1], p) - 0.012, toe(P, 0.012)), (c.normal_x(P) - 0.56) * 0.15), where)
-        s.region_fn(name, lambda P: np.maximum(np.maximum(poly_sdf(P[:, 0], P[:, 1], p) + 0.018, toe(P, -0.012)), (c.normal_x(P) - 0.50) * 0.15), where, over=('black',))
+        s.region_fn('black', lambda P: np.maximum(np.maximum(poly_sdf(*crowned(P), p) - 0.012, toe(P, 0.012)), (c.normal_x(P) - 0.56) * 0.15), where)
+        s.region_fn(name, lambda P: np.maximum(np.maximum(poly_sdf(*crowned(P), p) + 0.018, toe(P, -0.012)), (c.normal_x(P) - 0.50) * 0.15), where, over=('black',))
         if end > 0 and c.screen_post:
             s.region_fn('black', lambda P: P[:, 0] - c.screen_post, where, over=(name,))
         if end > 0 and c.cowl:

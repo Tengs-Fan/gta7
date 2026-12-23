@@ -1328,8 +1328,9 @@ describe('round-2 fixes: wrecks, lamps, livery, lean and dents', () => {
         t1.normalize();
         t2.crossVectors(n, t1);
         const h = 1e-3;
-        const p0 = at(p);
-        const want = at(p.clone().addScaledVector(t1, h)).sub(p0).cross(at(p.clone().addScaledVector(t2, h)).sub(p0)).normalize();
+        // (Central differences, revised with the crumpling of deep dents: its creases curve sharply.)
+        const along = (t: THREE.Vector3): THREE.Vector3 => at(p.clone().addScaledVector(t, h)).sub(at(p.clone().addScaledVector(t, -h)));
+        const want = along(t1).cross(along(t2)).normalize();
         worst = Math.max(worst, want.angleTo(new THREE.Vector3().fromBufferAttribute(gn, i)));
         checked++;
       }

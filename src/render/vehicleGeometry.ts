@@ -580,6 +580,26 @@ export function dentRadius(d: DentLike): number {
   return 0.6 + d.depth;
 }
 
+/**
+ * A crash crumples sheet metal where a knock only bows it: from a depth of 12 cm (fully at 27 cm) the panel pushed in
+ * folds along creases (FOLD_IN of the push, FOLD_K rad/m across it) and what lies along the push, the bonnet, buckles up
+ * in ridges (FOLD_UP of it, RIDGE_K rad/m along it). Neither varies along its own direction, so no panel turns inside out.
+ */
+const FOLD_IN = 0.45;
+const FOLD_UP = 0.4;
+const FOLD_K = 11;
+const FOLD_LEAN = 2.5;
+const RIDGE_K = 12;
+const RIDGE_SKEW = 3;
+/** A row of folds as a height 0..1, its creases rounded so that a normal turns through them. */
+function folds(sin: number): number {
+  return Math.sqrt(sin * sin + 0.02);
+}
+function crumple(d: DentLike): number {
+  if (d.nx === 0 && d.nz === 0) return 0;
+  return Math.min(1, Math.max(0, (d.depth - 0.12) / 0.15));
+}
+
 /** Writes the point (x, y, z) displaced by `dents` (see displace) into out[o..o+2]. */
 function displacePoint(x: number, y: number, z: number, dents: readonly DentLike[], out: Float32Array, o: number): void {
   let ox = 0;
@@ -597,8 +617,15 @@ function displacePoint(x: number, y: number, z: number, dents: readonly DentLike
     const w = d.depth * k * k;
     if (d.nx === 0 && d.nz === 0) oy -= w;
     else {
-      ox += d.nx * w;
-      oz += d.nz * w;
+      const c = crumple(d);
+      let push = w;
+      if (c > 0) {
+        const across = dx * d.nz - dz * d.nx;
+        push += w * c * FOLD_IN * (folds(Math.cos(FOLD_K * across + FOLD_LEAN * dy)) - 0.5);
+        oy += w * c * FOLD_UP * folds(Math.sin(RIDGE_K * (dx * d.nx + dz * d.nz) + RIDGE_SKEW * across));
+      }
+      ox += d.nx * push;
+      oz += d.nz * push;
     }
   }
   out[o] = x + ox;
@@ -608,7 +635,8 @@ function displacePoint(x: number, y: number, z: number, dents: readonly DentLike
 
 /**
  * Writes `src` positions displaced by `dents` into `dst`: every vertex within r = 0.6 + depth of a dent moves by
- * depth * (1 - d / r)^2 along its inward normal (straight down for a roof dent, whose normal is zero).
+ * depth * (1 - d / r)^2 along its inward normal (straight down for a roof dent, whose normal is zero); a deep one
+ * crumples too (see crumple).
  */
 export function displace(src: ArrayLike<number>, dst: Float32Array, dents: readonly DentLike[]): void {
   for (let i = 0; i < src.length; i += 3) displacePoint(src[i]!, src[i + 1]!, src[i + 2]!, dents, dst, i);
@@ -616,15 +644,18 @@ export function displace(src: ArrayLike<number>, dst: Float32Array, dents: reado
 
 /**
  * Writes the normal (nx, ny, nz) of the undented surface at (x, y, z) into out[o..o+2] turned as `dents` bend the
- * surface there: each dent moves a point by a * w(p) (a its push, w = depth * (1 - |p - c| / r)^2), which carries a
- * normal n to n - grad(w) (a . n) / (1 + a . grad(w)) (the inverse transpose of the bend). The turn fades to nothing
- * where the dent's reach ends, so a dent shades as smoothly as the panel round it and meets the untouched shading at
+ * surface there: by the cofactors of the bend's derivative (its inverse transpose, but for the length). The turn fades to
+ * nothing where the dent's reach ends, so a dent shades as smoothly as the panel round it and meets the untouched shading at
  * its edge. (A flat face normal per moved triangle drew a disc of hard facets with a sharp ring round every dent.)
  */
 export function bendNormal(x: number, y: number, z: number, nx: number, ny: number, nz: number, dents: readonly DentLike[], out: Float32Array, o: number): void {
   const n0x = nx;
   const n0y = ny;
   const n0z = nz;
+  // The bend's derivative less the identity: how the displacement (rows x, y, z) grows along x, y and z.
+  let xx = 0, xy = 0, xz = 0;
+  let yx = 0, yy = 0, yz = 0;
+  let zx = 0, zy = 0, zz = 0;
   for (let j = 0; j < dents.length; j++) {
     const d = dents[j]!;
     const r = 0.6 + d.depth;
@@ -635,18 +666,48 @@ export function bendNormal(x: number, y: number, z: number, nx: number, ny: numb
     if (q >= r * r || q < 1e-12) continue;
     const s = Math.sqrt(q);
     const g = (-2 * d.depth * (1 - s / r)) / (r * s);
-    const roof = d.nx === 0 && d.nz === 0;
-    const ax = roof ? 0 : d.nx;
-    const ay = roof ? -1 : 0;
-    const az = roof ? 0 : d.nz;
-    const an = ax * nx + ay * ny + az * nz;
-    // (The bend folds a surface over on itself only past a 1:1 slope; the deepest dents stay short of it.)
-    const den = Math.max(0.2, 1 + g * (ax * dx + ay * dy + az * dz));
-    const f = (g * an) / den;
-    nx -= f * dx;
-    ny -= f * dy;
-    nz -= f * dz;
+    let gx = g * dx;
+    let gy = g * dy;
+    let gz = g * dz;
+    if (d.nx === 0 && d.nz === 0) {
+      yx -= gx;
+      yy -= gy;
+      yz -= gz;
+      continue;
+    }
+    const c = crumple(d);
+    if (c > 0) {
+      const w = d.depth * (1 - s / r) ** 2;
+      const across = dx * d.nz - dz * d.nx;
+      // The ridges, straight up.
+      const v = RIDGE_K * (dx * d.nx + dz * d.nz) + RIDGE_SKEW * across;
+      const h = folds(Math.sin(v));
+      const e = (w * c * FOLD_UP * Math.sin(v) * Math.cos(v)) / h;
+      yx += gx * c * FOLD_UP * h + e * (RIDGE_K * d.nx + RIDGE_SKEW * d.nz);
+      yy += gy * c * FOLD_UP * h;
+      yz += gz * c * FOLD_UP * h + e * (RIDGE_K * d.nz - RIDGE_SKEW * d.nx);
+      // The push, with its creases.
+      const u = FOLD_K * across + FOLD_LEAN * dy;
+      const k = folds(Math.cos(u));
+      const m = 1 + c * FOLD_IN * (k - 0.5);
+      const f = (-w * c * FOLD_IN * Math.sin(u) * Math.cos(u)) / k;
+      gx = gx * m + f * FOLD_K * d.nz;
+      gy = gy * m + f * FOLD_LEAN;
+      gz = gz * m - f * FOLD_K * d.nx;
+    }
+    xx += d.nx * gx;
+    xy += d.nx * gy;
+    xz += d.nx * gz;
+    zx += d.nz * gx;
+    zy += d.nz * gy;
+    zz += d.nz * gz;
   }
+  xx += 1;
+  yy += 1;
+  zz += 1;
+  nx = (yy * zz - yz * zy) * n0x + (yz * zx - yx * zz) * n0y + (yx * zy - yy * zx) * n0z;
+  ny = (xz * zy - xy * zz) * n0x + (xx * zz - xz * zx) * n0y + (xy * zx - xx * zy) * n0z;
+  nz = (xy * yz - xz * yy) * n0x + (xz * yx - xx * yz) * n0y + (xx * yy - xy * yx) * n0z;
   // A normal bent to nothing (or past a float's range) keeps the undented one: a zero or NaN normal shades NaN, and
   // on High the bloom spreads that one pixel over a rectangle of the frame.
   let l = Math.hypot(nx, ny, nz);
