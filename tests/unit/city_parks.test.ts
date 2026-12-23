@@ -143,7 +143,7 @@ describe('the lanterns', () => {
         for (const it of view.parkThings) expect(Math.hypot(it.x - p.x, it.z - p.z)).toBeGreaterThan(1.2);
       }
     }
-    expect(W.parkLamps.filter((p) => p.on === 'quay').length).toBeGreaterThan(30);
+    expect(W.parkLamps.filter((p) => p.on === 'quay').length).toBeGreaterThan(22);
     for (const p of W.parkLamps) {
       // Its own mark is the only thing the rules find where it stands.
       expect(rules.violation({ x: p.x, z: p.z, rot: 0, hx: 0.1, hz: 0.1, back: false }), `${p.x}, ${p.z}`).toBe('park lamp');

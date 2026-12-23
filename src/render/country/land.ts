@@ -300,20 +300,25 @@ const LAND_GRASS = /* glsl */ `
     float up = vLandPos.y - ( ${WATER_Y.toFixed(3)} );
     // How far up the shore, its line pushed about by some metres and then torn at its edge.
     float w = off + ( macro - 0.5 ) * 9.0 + ( mid - 0.5 ) * 5.0 + ( fray - 0.5 ) * 2.6;
-    float soak = 1.0 - smoothstep( 0.05, 0.3 + fray * 0.35, up );
-    vec3 mud = mix( vec3( 0.17, 0.128, 0.085 ), vec3( 0.235, 0.19, 0.135 ), smoothstep( 0.2, 0.7, up ) ) * mix( 0.85, 1.12, mid ) * scan.r * 2.0 * mix( 1.0, scan2.r * 2.0, 0.6 );
-    // Stones lie in it in drifts, of more colours than the mud.
-    vec3 cobble = texture2D( uLandScan, lp / 1.15 ).rgb;
-    float drift = smoothstep( 0.46, 0.62, clump * 0.45 + macro * 0.55 ) * smoothstep( 0.42, 0.62, cobble.g );
-    mud = mix( mud, mix( vec3( 0.3, 0.27, 0.23 ), vec3( 0.4, 0.38, 0.35 ), fray ) * cobble.g * 1.7, drift * 0.8 );
-    mud *= mix( 1.0, 0.46, soak );
-    // Above it the grass is thin and trodden flat, with the dirt showing through.
-    float thin = 1.0 - smoothstep( 6.0, 15.0, w );
-    vec3 trodden = mix( col * vec3( 1.02, 0.94, 0.8 ), vec3( 0.205, 0.155, 0.1 ) * scan.r * 2.0, smoothstep( 0.4, 0.62, fray * 0.5 + blade * 0.12 + thin * 0.3 ) );
-    col = mix( col, trodden, thin );
-    float bare = 1.0 - smoothstep( 3.2, 6.4, w );
-    col = mix( col, mud, bare );
-    landWet = soak * bare;
+    // Past 15 m the shore changes nothing, past 6.4 m there is no mud: neither is worked out there.
+    if ( w < 15.0 ) {
+      // Above it the grass is thin and trodden flat, with the dirt showing through.
+      float thin = 1.0 - smoothstep( 6.0, 15.0, w );
+      vec3 trodden = mix( col * vec3( 1.02, 0.94, 0.8 ), vec3( 0.205, 0.155, 0.1 ) * scan.r * 2.0, smoothstep( 0.4, 0.62, fray * 0.5 + blade * 0.12 + thin * 0.3 ) );
+      col = mix( col, trodden, thin );
+    }
+    if ( w < 6.4 ) {
+      float soak = 1.0 - smoothstep( 0.05, 0.3 + fray * 0.35, up );
+      vec3 mud = mix( vec3( 0.17, 0.128, 0.085 ), vec3( 0.235, 0.19, 0.135 ), smoothstep( 0.2, 0.7, up ) ) * mix( 0.85, 1.12, mid ) * scan.r * 2.0 * mix( 1.0, scan2.r * 2.0, 0.6 );
+      // Stones lie in it in drifts, of more colours than the mud.
+      vec3 cobble = texture2D( uLandScan, lp / 1.15 ).rgb;
+      float drift = smoothstep( 0.46, 0.62, clump * 0.45 + macro * 0.55 ) * smoothstep( 0.42, 0.62, cobble.g );
+      mud = mix( mud, mix( vec3( 0.3, 0.27, 0.23 ), vec3( 0.4, 0.38, 0.35 ), fray ) * cobble.g * 1.7, drift * 0.8 );
+      mud *= mix( 1.0, 0.46, soak );
+      float bare = 1.0 - smoothstep( 3.2, 6.4, w );
+      col = mix( col, mud, bare );
+      landWet = soak * bare;
+    }
   }
   diffuseColor.rgb = col;
 }`;
