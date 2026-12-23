@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { BLOOM_CEIL, bloomShare, GameRenderer } from '../../src/render/renderer';
 import { BLOOM_THRESHOLD } from '../../src/render/lightSprites';
-import { cascadeChunks, cascadeInstalled, installCascadeShadows, LAMP_SHADOWS, LampShadows, FAR_AHEAD, NEAR_AHEAD, NEAR_SIZE, NEAR_SPAN, NearCascade, SHADOW_DEPTH, snapToTexels } from '../../src/render/shadowCascade';
+import { cascadeChunks, cascadeInstalled, installCascadeShadows, LAMP_SHADOWS, LampShadows, FAR_AHEAD, FAR_EDGES, NEAR_AHEAD, NEAR_SIZE, NEAR_SPAN, NearCascade, SHADOW_DEPTH, snapToTexels } from '../../src/render/shadowCascade';
 import type { Sim } from '../../src/sim/sim';
 import { makeSim, world } from './helpers';
 
@@ -308,6 +308,16 @@ describe('the cascade chunk patch', () => {
     // The other loops (point, spot) keep three's own.
     const spot = begin.slice(begin.indexOf('#if ( NUM_SPOT_LIGHTS > 0 )'), begin.indexOf('#if ( NUM_SUN_LIGHTS > 0 )'));
     expect(spot).not.toContain('gta7');
+  });
+
+  it('a far edge lets no light past what stands nearer than its own blocker: one filter, over all that is past half the least far distance', () => {
+    const far = pars.slice(pars.indexOf('vec2 gta7Far('), pars.indexOf('float gta7Shadow('));
+    // A filter lifted past 14 m where a tap met a roof 30 m off let the sun through a house 10 m off, dot by dot.
+    const filters = [...far.matchAll(/gta7Lit\( directionalShadowMap\[ 0 \], c, dz, r, ([\d.]+), \d+/g)];
+    expect(filters.length).toBe(1);
+    expect(far.match(/gta7Lit\(/g)!.length).toBe(1);
+    const least = Math.min(...FAR_EDGES.map((e) => e[0]));
+    expect(Number(filters[0]![1]) * SHADOW_DEPTH).toBeCloseTo(least / 2, 2);
   });
 
   it("throws when three's chunks no longer have the lines it patches", () => {
