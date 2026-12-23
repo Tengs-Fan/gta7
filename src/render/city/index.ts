@@ -154,6 +154,9 @@ export class CityView {
     this.lods.push(it);
   }
 
+  /** What stands on the ground and has flat tops enough to be ground to the headlights: solid things, and leaves and flowers. */
+  readonly lit: { things: THREE.Material[]; leaves: THREE.Material[] } = { things: [], leaves: [] };
+
   /** The shore's rocks by cell, in fewer facets past 60 m (city/coast.ts). */
   readonly rocks: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }> = [];
 

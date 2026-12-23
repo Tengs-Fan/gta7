@@ -17,7 +17,7 @@ import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeomet
 import { CityView } from '../../src/render/city';
 import { landmarkTowers } from '../../src/render/city/landmarks';
 import { OCCLUDER_AXIS, occluderOpacity } from '../../src/render/occluderFade';
-import { CROWNS_BELOW_HIGH, foliageSpheres, LAMP_HEAD, DRESSING_GONE, LOD_FAR, LOD_NEAR, PLANTER_REACH, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
+import { CROWNS_BELOW_HIGH, foliageSpheres, letDown, LAMP_HEAD, DRESSING_GONE, LOD_FAR, LOD_NEAR, PLANTER_REACH, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
 import { SiteView } from '../../src/render/siteView';
 import { HARDWARE_CHUNK_SIZE, spatialKey } from '../../src/render/spatial';
 import { SHADOW_LAYER } from '../../src/render/vehicleBatches';
@@ -596,10 +596,10 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   const D98 = {
     props: '09d4ff1377bcf7f06bdb96d0bedea6b43b81b910c4340e8c24754a2dda7fdc2e',
     colliders: 'd909d41cda6d6f8845de370776eef67be964083ab7f69b01b9ac02d74d8c3f6b',
-    envelopes: '6536d760c3afc2f69fc0da99da36e024ce5d12fbc70f4fe45431260c4e3b9988',
+    envelopes: 'fd01db1aee754e3591abad84c1277311b21c596604ddf6b7b9cf144e8a3ab133',
   };
 
-  // The envelopes are the full street crown's (foliage.ts TREE); placements and colliders are d98da7b's.
+  // The envelopes are the full street crown's (foliage.ts TREE), the bushes' let down onto the ground as they are drawn (props.ts letDown); placements and colliders are d98da7b's.
   it('prop placements and world colliders hash as at d98da7b, and the envelopes as the crowns have them', () => {
     const props = W.layout.props.map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(p.rot), r6(p.scale)]);
     const colliders = W.grid.colliders.map((c) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
@@ -633,7 +633,7 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
       expect(q.scale).toBeGreaterThanOrEqual(BROADLEAF_SCALE.min);
       expect(q.scale).toBeLessThanOrEqual(BROADLEAF_SCALE.max);
       const spheres = foliageSpheres(q);
-      m.compose(new THREE.Vector3(q.x, q.y, q.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), q.rot), new THREE.Vector3(q.scale, q.scale, q.scale));
+      m.compose(new THREE.Vector3(q.x, q.y - letDown(q) * q.scale, q.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), q.rot), new THREE.Vector3(q.scale, q.scale, q.scale));
       const pos = geo[q.kind].getAttribute('position');
       for (let i = 0; i < pos.count; i++) {
         p3.fromBufferAttribute(pos, i).applyMatrix4(m);

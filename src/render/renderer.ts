@@ -390,8 +390,8 @@ export class GameRenderer {
     // The shop, lobby and house fronts take them too, for their doorways' floors, which were dark rectangles in a pool on the pavement.
     if (!this.software) {
       const fronts = this.city.materials.storefront;
-      this.lightSprites.lightGround(new Set([...this.city.wet.materials, ...this.city.ground.materials, ...(fronts ? [fronts] : [])]));
-      this.lightSprites.lightGround([...this.country.fields.ground, ...this.country.fields.crops], true);
+      this.lightSprites.lightGround(new Set([...this.city.wet.materials, ...this.city.ground.materials, ...(fronts ? [fronts] : []), ...this.city.lit.things]));
+      this.lightSprites.lightGround([...this.country.fields.ground, ...this.country.fields.crops, ...this.city.lit.leaves], true);
       this.lightSprites.lightGround(this.country.valley.lit);
     }
     this.softwareMaterials?.apply(this.country.group);

@@ -366,6 +366,8 @@ export function buildParks(view: CityView): Array<{ x: number; z: number; rot: n
   view.addLod(waterfront, painted, 'promenade-things', true, view.chunkSize * 3);
   beds.finish();
   view.detailed(beds);
+  view.lit.things.push(painted);
+  view.lit.leaves.push(leaves);
   view.addLod(things, painted, 'park-things', true);
   return placed;
 }

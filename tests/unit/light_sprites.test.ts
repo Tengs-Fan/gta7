@@ -481,6 +481,22 @@ describe("a headlight pool's light", () => {
     ls.dispose();
   });
 
+  it("takes a road paler than asphalt at a lower albedo, in the pools and in the player's spot, and gives the day its own back", () => {
+    const ls = new LightSprites();
+    const mat = new THREE.MeshStandardMaterial();
+    mat.userData.headAlbedo = { day: 0.17, lamps: 0.036 };
+    ls.lightGround([mat]);
+    const { fragmentShader: fs } = compiled(mat);
+    expect(fs).toContain('vec3 headLit = BRDF_Lambert( headAlbedo )');
+    const [dim, spot, back, sun] = ['material.diffuseContribution = headAlbedo;', '#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )', 'material.diffuseContribution = dayAlbedo;', '#if ( NUM_SUN_LIGHTS > 0 ) && defined( RE_Direct )'].map((s) => fs.indexOf(s));
+    expect(dim).toBeGreaterThan(fs.indexOf('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )'));
+    expect(spot).toBeGreaterThan(dim!);
+    expect(back).toBeGreaterThan(spot!);
+    expect(sun).toBeGreaterThan(back!);
+    expect(fs.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )')).toBeGreaterThan(sun!);
+    ls.dispose();
+  });
+
   it("holds what it adds to a field's ground and plants under FIELD_LIGHT_MAX, as the road's rule for ground that is dark, however pale the straw or many the lights", () => {
     // Asphalt adds this much or less at the beam's best: the field keeps it (within 3 per cent).
     for (const y of [0.005, 0.02, 0.05]) expect(fieldLight(y) / y, `${y}`).toBeGreaterThan(0.97);
