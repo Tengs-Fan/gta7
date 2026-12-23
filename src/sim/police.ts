@@ -673,6 +673,11 @@ export class PoliceSystem {
     return null;
   }
 
+  /** A police car on patrol from `s` m along `lane` (a mission's: missions/onTheWay.ts). */
+  patrol(lane: Lane, s: number): Vehicle {
+    return this.placeUnit('police', false, false, lane, s);
+  }
+
   /** Puts a crewed police car on `lane` at `s`, on patrol, joining the search, or chasing the player. */
   private placeUnit(kind: 'police' | 'swat', pursuit: boolean, searching: boolean, lane: Lane, s: number): Vehicle {
     const sim = this.sim;

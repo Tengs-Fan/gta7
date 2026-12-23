@@ -40,14 +40,16 @@ const LOU_MARKER = "(g) => g.sim.interactions.markers.find((m) => m.kind === 'mi
 const GUN_MARKER = "(g) => g.sim.interactions.markers.find((m) => m.kind === 'gunshop')";
 
 test.describe('GTA 7 onboarding', () => {
-  test('New Game from / gets the phone call: Wheels starts and Mama Lou sets the first objective', async ({ page }) => {
+  test('New Game from / opens on the bus, then gets the phone call: Wheels starts and Mama Lou sets the first objective', async ({ page }) => {
     await refusePointerLock(page);
     const errors = await boot(page, '/');
     const t0 = Date.now();
     await newGame(page);
-    await page.waitForFunction(() => (window as Api).__gta7.state().mission === 'wheels', null, { timeout: Math.max(1000, 5000 - (Date.now() - t0)) });
-    await expect(page.locator('.subtitle')).toContainText('Mama Lou', { timeout: Math.max(1000, 8000 - (Date.now() - t0)) });
-    await page.waitForFunction(() => (window as Api).__gta7.state().objective === 'Steal a car', null, { timeout: Math.max(1000, 20_000 - (Date.now() - t0)) });
+    await expect(page.locator('.hud.scene')).toBeVisible({ timeout: 3000 });
+    await page.waitForFunction(() => (window as Api).__gta7.state().mission === 'wheels', null, { timeout: Math.max(1000, 14_000 - (Date.now() - t0)) });
+    await expect(page.locator('.subtitle')).toContainText('Mama Lou', { timeout: Math.max(1000, 17_000 - (Date.now() - t0)) });
+    await page.waitForFunction(() => (window as Api).__gta7.state().objective === 'Steal a car', null, { timeout: Math.max(1000, 29_000 - (Date.now() - t0)) });
+    await expect(page.locator('.hud.scene')).toHaveCount(0);
     await expect(page.locator('.objective')).toContainText('Steal a car');
     expect(errors).toEqual([]);
   });

@@ -356,10 +356,12 @@ describe('single player is unchanged by the multiplayer core (VAL-MPSIM-010)', (
     // clock, cars started on the road ahead of him, the crowd streamed ahead of him driving, the streets filled as he
     // comes out of the hospital or the station), and once round 9's vehicleEnter named the driver pulled out of a jacked
     // car and a cab's fare became one of his or her own sex, and once round 10's people waited at the kerb, sat on the
-    // benches, stood together and looked in shop windows (sp_trace.test.ts says what moved and when).
+    // benches, stood together and looked in shop windows (sp_trace.test.ts says what moved and when), and once crashes
+    // broke a car's tyres loose, the player's car slipped in fast corners and seed 30 took seed 29's place (with the
+    // two car changes switched off and seed 29 back, it is still the recording before: 5ce789b5...).
     const now = `${JSON.stringify(recordSpTrace({ streetCrime: true }))}\n`;
     const hash = createHash('sha256').update(now).digest('hex');
     console.log(`[mpsim-010] streetCrime trace sha256 ${hash}`);
-    expect(hash).toBe('5ce789b523e1b962b0b23ce8ae0bb842c98555df941a861727ae0ff1471f35e3');
+    expect(hash).toBe('899f2685593eb609e7294edd4960f7853bf994338c0339d45273ab66ed4e63bc');
   }, 120_000);
 });

@@ -2345,7 +2345,7 @@ export class CrowdView {
     a.sit = c.state === 'normal' ? c.sit : 0;
     a.seatY = BENCH_SIT.hipY;
     a.phone = phone ? 1 : 0;
-    a.mode = down ? 'fall' : cower && !handsUp ? 'crouch' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.hailTimer > 0 ? 'wave' : texting ? 'text' : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
+    a.mode = down ? 'fall' : cower && !handsUp ? 'crouch' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.hailTimer > 0 ? 'wave' : texting ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
 
     // The chest a gun, a guard or a swing turns, rocked back by a shot.
     let kick = 0;
@@ -2434,6 +2434,14 @@ export class CrowdView {
       pole.copy(high).negate().addScaledVector(left, -0.5).addScaledVector(fwd, -0.3);
       this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.3), S.d1.copy(left).addScaledVector(high, -0.4), pole);
       free = 1;
+    } else if (c.talk?.gives && calm) {
+      // Held out to whoever they talk to, on an open palm: a gun, or a fold of notes.
+      S.pa.copy(S.shR).addScaledVector(fwd, 0.46 * s).addScaledVector(high, -0.24 * s).addScaledVector(left, 0.1);
+      pole.copy(high).negate().addScaledVector(left, -0.4).addScaledVector(fwd, -0.3);
+      this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.25), S.d1.copy(high), pole);
+      const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
+      this.put(gun ?? this.phone, b.carried(1, gun ? ROD : PHONE_READ, S.inst), gun ? 0xffffff : 0x6f8f66);
+      free = 1;
     } else if (phone || texting) {
       this.put(this.phone, b.carried(1, phone ? PHONE_EAR : PHONE_READ, S.inst), 0x1c1c22);
       b.fingers(1, phone ? HAND.phone : HAND.text);
@@ -2461,7 +2469,7 @@ export class CrowdView {
       return;
     }
     if (!(this.tall > LOOK_PIXELS) || a.mode === 'fall' || a.mode === 'text' || a.mode === 'crouch') return;
-    if (local) {
+    if (local && !c.talk) {
       // The way the camera looks, as far round as a neck goes.
       const L = this.lensNow;
       if (!L.focal || Math.abs(wrapAngle(Math.atan2(L.way.x, L.way.z) - c.heading)) > 1.9) return;
@@ -2472,7 +2480,7 @@ export class CrowdView {
     }
     const b = c.brain;
     const p = this.player;
-    let at: Character | null = b && b.mode !== 'flee' && b.threat && !b.threat.removed ? b.threat : (b?.target ?? null);
+    let at: Character | null = c.talk ? c.talk.to : b && b.mode !== 'flee' && b.threat && !b.threat.removed ? b.threat : (b?.target ?? null);
     if (!at && p && p.state === 'normal' && hash(c.id, 43) < 0.55 && (p.pos.x - c.pos.x) ** 2 + (p.pos.z - c.pos.z) ** 2 < LOOK_NEAR * LOOK_NEAR) at = p;
     if (!at || at === c) return;
     a.look.set(at.pos.x - c.pos.x, at.pos.y + 1.6 * at.appearance.height - c.pos.y - 1.6 * c.appearance.height, at.pos.z - c.pos.z);

@@ -26,6 +26,7 @@ export function showControls(ctx: MenuCtx): void {
     ['Side job / Street run', k('KeyT')],
     ['Phone (on foot) / Answer a call', k('Tab')],
     ['Camera distance', k('KeyV')],
+    ['Look back (in a vehicle)', `hold ${k('KeyC')}`],
     ['Map', k('KeyM')],
     ['Pause', `Esc / ${k('KeyP')}`],
   ];
@@ -46,6 +47,7 @@ export function showControls(ctx: MenuCtx): void {
     ['Horn (in a vehicle)', 'L3'],
     ['Headlights (in a vehicle)', 'B'],
     ['Camera distance', 'R3'],
+    ['Look back (in a vehicle)', 'hold R3'],
     ['Interact', 'D-pad up'],
     ['Radio', 'D-pad left/right'],
     ['Side job / Street run', 'D-pad down'],

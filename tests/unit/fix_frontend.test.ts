@@ -15,6 +15,7 @@ import { CameraController } from '../../src/render/camera';
 import { writeGame, type Settings } from '../../src/settings';
 import type { Vehicle } from '../../src/sim/entities';
 import { missionSpots } from '../../src/sim/missions/spots';
+import { endOpening } from '../../src/sim/missions/opening';
 import { Progress, serialize } from '../../src/sim/progress';
 import { Sim } from '../../src/sim/sim';
 import { VEHICLE_SPECS } from '../../src/sim/specs';
@@ -882,7 +883,7 @@ describe('menus', () => {
 
   function makeMenus(over: Partial<MenuHost> = {}) {
     let saved = true;
-    let settings: Settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, mapLayers: {} };
+    let settings: Settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, reducedMotion: false, mapLayers: {} };
     let waypoint: { x: number; z: number } | null = null;
     const host: MenuHost = {
       hasSave: () => saved,
@@ -972,6 +973,9 @@ describe('menus', () => {
     press({ down: true }); // camera shake
     press({ confirm: true });
     expect(settings().cameraShake).toBe(false);
+    press({ down: true }); // reduced motion
+    press({ confirm: true });
+    expect(settings().reducedMotion).toBe(true);
     press({ down: true }); // key bindings (opens its own screen on confirm)
     press({ down: true }); // DELETE SAVE is disabled without a save: straight to BACK
     press({ confirm: true });
@@ -1063,7 +1067,7 @@ describe('game flows', () => {
 
   it('the map pauses like the pause menu, closing it resumes, and re-capturing does not shoot', async () => {
     const { game, canvas, frames, key } = makeGame();
-    game.newGame();
+    game.newGame({ intro: false });
     await flush();
     expect(dom.doc.pointerLockElement).toBe(canvas);
     const sfx = (game.audio as unknown as { sfx: unknown }).sfx;
@@ -1096,7 +1100,7 @@ describe('game flows', () => {
 
   it('the gun shop also mutes the frozen world until it is left', async () => {
     const { game, uiRoot } = makeGame();
-    game.newGame();
+    game.newGame({ intro: false });
     await flush();
     const sfx = (game.audio as unknown as { sfx: unknown }).sfx;
     game.sim.events.emit('shopOpen', { poi: 'guns_south' });
@@ -1111,7 +1115,7 @@ describe('game flows', () => {
   it('a crash frees the cursor and silences the frozen voices', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { game, uiRoot, frames } = makeGame();
-    game.newGame();
+    game.newGame({ intro: false });
     await flush();
     frames(2);
     expect(dom.doc.pointerLockElement).not.toBe(null);
@@ -1132,7 +1136,7 @@ describe('game flows', () => {
 
   it('FIXMYRIDE repairs the car the player just got out of', async () => {
     const { game, frames, key } = makeGame();
-    game.newGame();
+    game.newGame({ intro: false });
     await flush();
     const sim = game.sim;
     const pp = sim.playerPos();
@@ -1153,7 +1157,7 @@ describe('game flows', () => {
 
   it('FIXMYRIDE also puts a car lying on its roof back on its wheels', async () => {
     const { game, frames, key } = makeGame();
-    game.newGame();
+    game.newGame({ intro: false });
     await flush();
     const sim = game.sim;
     const pp = sim.playerPos();
@@ -1179,7 +1183,7 @@ describe('game flows', () => {
 
   it('shows no crosshair while the player is knocked down, even with the aim button held', async () => {
     const { game, canvas, uiRoot, frames } = makeGame();
-    game.newGame();
+    game.newGame({ intro: false });
     await flush();
     const p = game.sim.player;
     p.inventory.give('pistol', 48);
@@ -1221,7 +1225,7 @@ function stubHost(over: Partial<MenuHost> = {}): MenuHost {
     resume: vi.fn(),
     quitToTitle: vi.fn(),
     abandonMission: vi.fn(),
-    settings: () => ({ quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, mapLayers: {} }),
+    settings: () => ({ quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, reducedMotion: false, mapLayers: {} }),
     applySettings: () => undefined,
     deleteSave: () => undefined,
     sim: () => null,
@@ -1664,7 +1668,7 @@ describe('round 2 harness', () => {
       vi.stubGlobal('navigator', { webdriver: true, getGamepads: () => [] });
       const canvas = new FakeElement('canvas');
       const game = new Game(canvas as unknown as HTMLCanvasElement, new FakeElement('div') as unknown as HTMLElement);
-      game.newGame();
+      game.newGame({ intro: false });
       await flush();
       canvas.dispatchEvent(ev('mousedown', { button: 0 }));
       dom.doc.dispatchEvent(new Event('pointerlockchange'));
@@ -1737,7 +1741,7 @@ describe('round 2 harness', () => {
         dom.win.dispatchEvent(keyEv('keyup', code, k));
         frames(1);
       };
-      game.newGame();
+      game.newGame({ intro: false });
       await flush();
       frames(5);
       const cam = game.renderer.cameraCtl;
@@ -2245,7 +2249,7 @@ describe('round 2 harness', () => {
     it("leaving the gun shop with a broken resume shows the error screen too (the shop's LEAVE is a DOM click)", async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const { game, button } = running();
-      game.newGame();
+      game.newGame({ intro: false });
       await flush();
       game.sim.events.emit('shopOpen', { poi: 'guns_south' });
       vi.spyOn(game, 'resume').mockImplementation(() => {
@@ -2260,7 +2264,7 @@ describe('round 2 harness', () => {
       const writeText = vi.fn(() => Promise.resolve());
       vi.stubGlobal('navigator', { getGamepads: () => [], clipboard: { writeText }, userAgent: 'FakeBrowser/1.0' });
       const { game, frames, button } = running();
-      game.newGame();
+      game.newGame({ intro: false });
       await flush();
       frames(2);
       const sim = game.sim;
@@ -2296,7 +2300,7 @@ describe('round 2 harness', () => {
     it('without a clipboard the report is shown to copy by hand', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const { game, uiRoot, frames, button } = running();
-      game.newGame();
+      game.newGame({ intro: false });
       await flush();
       vi.spyOn(game.hud, 'update').mockImplementation(() => {
         throw new Error('hud exploded');
@@ -2355,7 +2359,7 @@ describe('r2 quality: tiers in the game and the settings row', () => {
     expect(game.autoTier).toBe('medium');
     expect(game.renderer.currentQuality).toBe('medium');
     expect([game.sim.traffic.density, game.sim.peds.density]).toEqual([0.8, 0.7]); // the title's sim
-    game.newGame();
+    game.newGame({ intro: false });
     const sim = game.sim;
     expect([sim.traffic.density, sim.peds.density]).toEqual([0.8, 0.7]);
     game.applySettings({ ...game.settings, quality: 'low' }, false);
@@ -2382,7 +2386,7 @@ describe('r2 quality: tiers in the game and the settings row', () => {
 
   it('the settings row offers AUTO (tier) and says when the anti-aliasing change waits for a reload', () => {
     let applied: Settings | null = null;
-    let current: Settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, mapLayers: {} };
+    let current: Settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, reducedMotion: false, mapLayers: {} };
     const host = stubHost({
       settings: () => current,
       applySettings: (s) => {
@@ -2455,7 +2459,7 @@ describe('r2 quality: WebGL context loss', () => {
 
   it('pauses under an overlay with the sim frozen, and comes back to a paused game when restored', async () => {
     const { game, canvas, uiRoot, frames, overlay, sfx } = makeQualityGame();
-    game.newGame();
+    game.newGame({ intro: false });
     await flush();
     frames(5);
     expect(dom.doc.pointerLockElement).toBe(canvas);
@@ -2495,7 +2499,7 @@ describe('r2 quality: WebGL context loss', () => {
 
   it('after 10 s without a restore it asks for a reload, and still recovers if the context comes back later', async () => {
     const { game, canvas, uiRoot, frames, overlay } = makeQualityGame();
-    game.newGame();
+    game.newGame({ intro: false });
     await flush();
     frames(2);
     const reload = vi.fn();
@@ -2539,7 +2543,7 @@ describe('r2 quality: WebGL context loss', () => {
   it('a crash screen stays as it is when the context goes', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { game, canvas, frames, overlay } = makeQualityGame();
-    game.newGame();
+    game.newGame({ intro: false });
     vi.spyOn(game.hud, 'update').mockImplementation(() => {
       throw new Error('boom');
     });
@@ -2692,7 +2696,7 @@ describe('combat feedback on the HUD and in the mix (r2 combat)', () => {
         g.frame(now);
       }
     };
-    game.newGame();
+    game.newGame({ intro: false });
     await flush();
     const p = game.sim.player;
     p.inventory.give('pistol', 48);
@@ -3758,20 +3762,38 @@ function besideNewCar(sim: Sim, kind: 'sedan' | 'compact' = 'sedan') {
 }
 
 describe('R2 onboarding: Mama Lou calls on New Game', () => {
-  it('newGame() starts Wheels 2.5 s in; newGame({ intro: false }) does not', async () => {
+  it('newGame() opens on the bus and starts Wheels with its last shot, 8.2 s in; newGame({ intro: false }) does neither', async () => {
     const a = onboardingGame();
     a.game.newGame();
     await flush();
-    a.seconds(2.3);
+    expect(a.game.sim.missions.opening).not.toBeNull();
+    a.seconds(8);
     expect(a.game.sim.missions.active).toBe(null);
-    a.seconds(0.7);
+    a.seconds(0.5);
+    expect(a.game.sim.missions.active?.def.id).toBe('wheels');
+    expect(a.game.sim.missions.opening).not.toBeNull();
+    a.seconds(4);
+    expect(a.game.sim.missions.opening).toBeNull();
     expect(a.game.sim.missions.active?.def.id).toBe('wheels');
 
     const b = onboardingGame();
     b.game.newGame({ intro: false });
     await flush();
-    b.seconds(3);
+    expect(b.game.sim.missions.opening).toBeNull();
+    b.seconds(9);
     expect(b.game.sim.missions.active).toBe(null);
+  });
+
+  it('skipped, the opening gives him the street at once and Lou calls within a second', async () => {
+    const { game, seconds } = onboardingGame();
+    game.newGame();
+    await flush();
+    seconds(1);
+    endOpening(game.sim);
+    seconds(0.5);
+    expect(game.sim.missions.active).toBe(null);
+    seconds(0.6);
+    expect(game.sim.missions.active?.def.id).toBe('wheels');
   });
 
   it('?intro=0 in the page URL turns the call off', async () => {
@@ -3793,9 +3815,9 @@ describe('R2 onboarding: Mama Lou calls on New Game', () => {
     seconds(5);
     expect(game.sim.missions.active).toBe(null);
     game.resume();
-    seconds(1.4);
+    seconds(7);
     expect(game.sim.missions.active).toBe(null);
-    seconds(0.3);
+    seconds(0.5);
     expect(game.sim.missions.active?.def.id).toBe('wheels');
   });
 
@@ -3805,10 +3827,12 @@ describe('R2 onboarding: Mama Lou calls on New Game', () => {
     await flush();
     game.sim.cheats.godMode = true;
     game.sim.missions.noBust = true;
+    seconds(0.1);
     game.sim.wanted.setLevel(1);
-    seconds(2.4);
-    expect(showing('objective')).toBe(false);
     seconds(0.6);
+    expect(game.sim.missions.opening).toBeNull();
+    expect(showing('objective')).toBe(false);
+    seconds(1);
     expect(game.sim.missions.active).toBe(null);
     expect(showing('objective')).toBe(true);
     expect(el('objective').textContent).toBe('Mama Lou has work: find the L on your radar');
@@ -3835,7 +3859,7 @@ describe('R2 onboarding: Mama Lou calls on New Game', () => {
     b.game.newGame();
     await flush();
     expect(b.showing('help')).toBe(false);
-    b.seconds(3);
+    b.seconds(9);
     expect(b.game.sim.missions.active?.def.id).toBe('wheels');
     expect(b.el('help').innerHTML).not.toContain('Welcome');
   });
@@ -5397,8 +5421,13 @@ describe('San Azura driving HUD', () => {
     step(sim, 1.6);
     update(0.1);
     expect(sim.missions.active).toBe(mission);
+    expect(el.subtitle!.textContent).toContain('Look at you');
+    for (let t = 0; t < 10 && !el.subtitle!.textContent!.includes('Not bad, baby'); t += 0.25) {
+      step(sim, 0.25);
+      update(0.25);
+      expect(el.objective!.classList.contains('show')).toBe(false);
+    }
     expect(el.subtitle!.textContent).toContain('Not bad, baby');
-    expect(el.objective!.classList.contains('show')).toBe(false);
     step(sim, 8);
     update(8);
     expect(sim.missions.active).toBe(null);
