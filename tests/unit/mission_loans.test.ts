@@ -9,7 +9,7 @@ import type { MissionCtx } from '../../src/sim/missions/runner';
 import { missionSpots } from '../../src/sim/missions/spots';
 import type { Sim } from '../../src/sim/sim';
 import type { WeaponId } from '../../src/sim/specs';
-import { robTheBank } from './bank_bot';
+import { OUT, robTheBank } from './bank_bot';
 import { aimAt, input, makeSim, step, teleport } from './helpers';
 import { CHAPTER1 } from './story2_helpers';
 
@@ -255,8 +255,8 @@ describe('mission weapons are on loan', () => {
     sim.missions.noBust = true;
     const m = startMission(sim, 'big_score');
     stepUntil(sim, () => objective(sim) === 'Go to the First Azura Bank', 20);
-    teleport(sim, spots.bank.x, spots.bank.z);
-    stepUntil(sim, () => m.checkpointReached === 1, 40);
+    robTheBank(sim);
+    expect(m.checkpointReached).toBe(1);
     // Past the checkpoint the rifle is still Dex's, and still in hand.
     expect(m.onLoan('rifle')).toBe(true);
     expect(inv.total('rifle')).toBe(180);
@@ -274,7 +274,7 @@ describe('mission weapons are on loan', () => {
     step(sim, 0.5);
     expect(sim.missions.retryNow()).toBe(true);
     stepUntil(sim, () => sim.missions.active?.retrying === true, 3);
-    stepUntil(sim, () => objective(sim) === 'Get in the getaway car' && sim.controlLock === 0, 10);
+    stepUntil(sim, () => objective(sim) === OUT && sim.controlLock === 0, 10);
     const r = sim.missions.active!;
     expect(r.resume).toBe(1);
     expect(r.onLoan('rifle')).toBe(true);

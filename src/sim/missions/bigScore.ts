@@ -242,16 +242,15 @@ function* theDeck(m: MissionCtx): Script {
   const { sim } = m;
   const { marina } = missionSpots(sim.world);
   // His people stop the car dead on the deck (the marker is some 15 m from its open end) and put out any fire.
-  secureCar(m.playerVehicle());
+  // It stands there for as long as they talk: whoever still runs into it does not put it into the sea.
+  const car = m.playerVehicle();
+  secureCar(car);
+  m.watch(() => secureCar(car));
   sim.controlLock = 1.2;
   sim.events.emit('fade', { duration: 1.2 });
   yield* m.wait(0.6);
   if (sim.playerDown) return;
-  const car = m.playerVehicle();
-  if (car) {
-    secureCar(car);
-    sim.playerCtl.ejectPlayer(true);
-  }
+  if (sim.player.vehicle) sim.playerCtl.ejectPlayer(true);
   const near = sim.world.findFreeSpot(marina.x - 1, marina.z - 4.5, 0.6, 8) ?? marina;
   const spot = { x: near.x, z: near.z, heading: -marina.heading };
   const { look, woman } = contactLook('dex');

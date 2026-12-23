@@ -1,10 +1,14 @@
 // The Big Score by hand: what a player does from the bank's front door to the getaway car (big_score.test.ts, and the
 // tests that only need the job behind them).
 
+import { wrapAngle } from '../../src/core/math';
 import { bankOf } from '../../src/sim/bank';
 import type { Character, Vehicle } from '../../src/sim/entities';
+import { missionSpots } from '../../src/sim/missions/spots';
 import type { Sim } from '../../src/sim/sim';
 import { aimAt, input, teleport } from './helpers';
+import { gameSim, routeBot } from './story2_bots';
+import { drive, type FinaleRun } from './story2_runs';
 
 type Each = () => ReturnType<typeof input> | void;
 const TICK = 1 / 60;
@@ -31,8 +35,8 @@ export const OUT = 'Out by the back door, and into the getaway car';
 /** In by the door, a gun on the guard: everybody has his hands up. */
 export function handsUp(sim: Sim): void {
   until(sim, says(sim, 'Go to the First Azura Bank'), 40);
-  // (Whatever he was at before, he walks in with his gun down.)
-  sim.update(TICK, input());
+  // (Whatever he shot at before, he walks in with his gun down: a fired gun stays up for a moment.)
+  for (let t = 0; t < 2 || sim.player.aiming; t += TICK) sim.update(TICK, input());
   inBank(sim, 20.65, 4);
   until(sim, says(sim, 'Draw a gun and point it at somebody'), 2);
   sim.player.inventory.current = 'rifle';
@@ -85,4 +89,47 @@ export function toTheCar(sim: Sim, car: Vehicle): () => ReturnType<typeof input>
     const near = Math.hypot(car.pos.x - p.x, car.pos.z - p.z) < 3.6;
     return input({ moveZ: 1, sprint: !near, cameraYaw: Math.atan2(way.x - p.x, way.z - p.z), enterExit: near && f++ % 30 === 0 });
   };
+}
+
+// The last of it is no road: off Ocean Drive and straight out along the pier.
+const stuck = new WeakMap<Vehicle, { still: number; back: number }>();
+function toPier(v: Vehicle) {
+  if (v.pos.x < 440 || Math.abs(v.pos.z - 446) > 45) return null;
+  // Before its mouth first (the pier is as wide as z 441 to 451), and backwards off whatever holds it.
+  const st = stuck.get(v) ?? { still: 0, back: 0 };
+  stuck.set(v, st);
+  const on = v.pos.x > 470 && Math.abs(v.pos.z - 446) < 3.5;
+  if (st.back > 0) {
+    st.back -= 1 / 60;
+    return input({ brake: 1, steer: 0 });
+  }
+  st.still = v.speed < 0.8 ? st.still + 1 / 60 : 0;
+  if (st.still > 1.5) [st.still, st.back] = [0, 1.6];
+  const to = on || v.pos.x > 486 ? { x: v.pos.x + (Math.abs(v.pos.z - 446) < 4.5 ? 22 : -14), z: 446 } : { x: 474, z: 446 };
+  const off = wrapAngle(Math.atan2(to.x - v.pos.x, to.z - v.pos.z) - v.heading);
+  const want = Math.abs(off) > 0.5 ? 6 : on ? 28 : 11;
+  return input({ steer: Math.max(-1, Math.min(1, -off * 2.5)), throttle: v.forwardSpeed < want ? 1 : 0, brake: v.forwardSpeed > want + 3 ? 1 : 0 });
+}
+
+/** The getaway of `seed`'s city: the bank robbed, out by the back on foot, and the bot of Last Call to the Marina. */
+export function getaway(seed: number, max = 300): FinaleRun {
+  const sim = gameSim('big_score', seed);
+  sim.missions.start('big_score');
+  robTheBank(sim);
+  const walk = toTheCar(sim, sim.missions.active!.vehicles[0]!);
+  const t0 = sim.time;
+  while (!sim.player.vehicle && sim.player.alive && sim.time - t0 < 25) sim.update(TICK, walk());
+  const { marina } = missionSpots(sim.world);
+  const alley = (v: Vehicle) => v.pos.x > 32 && v.pos.x < 38 && v.pos.z > -160 && v.pos.z < -130;
+  return drive(
+    sim,
+    seed,
+    t0,
+    max,
+    (v) => {
+      const bot = routeBot(sim, v, () => marina);
+      return () => (alley(v) ? input({ throttle: 1 }) : toPier(v) ?? bot());
+    },
+    () => -1,
+  );
 }
