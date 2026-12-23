@@ -10,11 +10,14 @@ import { clamp } from '../core/math';
 import type { Appearance, Character } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { SKELETON } from '../sim/pose';
+import { trunkOf, type Trunk } from './people/carry';
+import { castFrom, doubleOf, TWINS_WITHIN, type Cast } from './people/casting';
 import { Body, hash, makeAct, STILL, type Act, type Mien } from './people/body';
 import { CLOTH_MAP, CLOTH_PARS, clothKeys, cutOut, dye, trousersAt } from './people/cloth';
 import { HAND, HAND_TEXELS, writeHandPoses, type Grip } from './people/hands';
-import { addMoods, decodeMoves, type MotionSet, type RawMoves } from './people/motions';
+import { addLate, decodeMoves, type MotionSet, type RawMoves } from './people/motions';
 import type { Solid } from './people/ragdoll';
+import { skinShader } from './people/skin';
 import { ARMS, CHEST, chain, CLAVICLES, FACE_AT, FINGERS, FINGERS_AT, HEAD, JAW_AT, LEGS, limbFrame, makeRig, middle, N, NECK, PELVIS, Q, SOFT, SOFT_AT, SPINE, SPINE1, V, type RestBone, type Rig } from './people/rig';
 
 const LOD_COUNT = 3;
@@ -33,8 +36,6 @@ const PER_ROW = 8;
 const WIDTH = TEXELS * PER_ROW;
 /** Bodies the table of hand poses has room for. */
 const MAX_PEOPLE = 64;
-/** Nobody is drawn as a body already within this far of him (m), as long as there is another. */
-const SAME_WITHIN = 70;
 /** Wrist to the middle of the palm (m), for a hand CrowdView puts that holds nothing. */
 const PALM = 0.085;
 /** An eyelid closes by this much (rad), the lower one and the jaw by these. */
@@ -52,6 +53,8 @@ interface Person {
   /** Its row in the table of hand poses. */
   at: number;
   lods: Batch[];
+  /** Where straps lie on him (carry.ts). */
+  trunk: Trunk;
 }
 
 interface Batch {
@@ -65,6 +68,7 @@ interface Batch {
 /** What is kept of a character from frame to frame. */
 interface State {
   person: Person;
+  cast: Cast<Person>;
   body: Body;
   dye: Float32Array;
   frame: number;
@@ -144,7 +148,8 @@ export class AvatarCrowd {
   readonly group = new THREE.Group();
   private readonly people = new Map<string, Person>();
   private readonly states = new Map<Character, State>();
-  private readonly cast = new WeakMap<Character, Person>();
+  /** Who everybody in the world has been drawn as, those out of view too. */
+  private readonly cast = new Map<Character, Cast<Person>>();
   private readonly data: Float32Array;
   /** What the face of the character begun is doing, for CrowdView to say before he is posed. */
   readonly mien: Mien = { ...STILL };
@@ -211,9 +216,9 @@ export class AvatarCrowd {
     this.motions = decodeMoves(raw);
   }
 
-  /** The motions of anger and fear, after them (moods.json). */
+  /** The motions of anger and fear, the other walks and the rest, after them (moods.json). */
   setMoods(raw: Pick<RawMoves, 'clips'>): void {
-    if (this.motions) addMoods(this.motions, raw);
+    if (this.motions) addLate(this.motions, raw);
   }
 
   /** Where every head drawn last frame turns. */
@@ -250,6 +255,7 @@ export class AvatarCrowd {
           this.patch(shader);
           this.skin(shader, true);
           this.dress(shader, name);
+          skinShader(shader);
           this.mouth(shader, rig);
           // (Hair is near black, and what the sky and the sun lay on it showed each lit card as a grey patch on the shaded ones.)
           shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
@@ -294,7 +300,7 @@ export class AvatarCrowd {
     const at = this.people.size;
     writeHandPoses(rig, this.motions.hands, this.fingers.image.data as Float32Array, at * HAND_TEXELS * 4);
     this.fingers.needsUpdate = true;
-    this.people.set(name, { name, woman: name.includes('female'), rig, at, lods });
+    this.people.set(name, { name, woman: name.includes('female'), rig, at, lods, trunk: trunkOf(lods[lods.length - 1]!.geometry, rig) });
     this.skins.unshift(...skinsOf(material!));
   }
 
@@ -413,12 +419,13 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
   }
 
   /**
-   * Who `c` is drawn as, his for as long as he is in the world: by role, and of those the one least seen about him now
-   * (then by id). Null until a body for him is loaded.
+   * Who `c` is drawn as, his for as long as he is in the world: by role, and of those the one whose nearest
+   * double is farthest off (then by id). Null until a body for him is loaded.
    */
-  private castOf(c: Character, local: boolean): Person | null {
+  private castOf(c: Character, local: boolean): Cast<Person> | null {
     const had = this.cast.get(c);
-    if (had) return had;
+    // (One who comes back into view, never seen but from afar, may be another now if his double is about.)
+    if (had && (had.seen >= NEAR_PIXELS || doubleOf(this.cast, c, had.person).far >= TWINS_WITHIN)) return had;
     let list: readonly string[];
     const sex = isWoman(c) ? 'f' : 'm';
     // The crew of an ambulance or a fire engine: whoever sits in one but the player.
@@ -434,22 +441,14 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     else if (kind === 'firetruck') list = CAST.fire;
     else list = CAST.civilian[sex];
     const at = Math.floor(hash(c.id, 7) * list.length);
-    let best: Person | null = null;
-    let least = Infinity;
-    for (let i = 0; i < list.length; i++) {
-      const p = this.people.get(list[(at + i) % list.length]!);
-      if (!p) continue;
-      let seen = 0;
-      for (const [o, s] of this.states) if (s.person === p && (o.pos.x - c.pos.x) ** 2 + (o.pos.z - c.pos.z) ** 2 < SAME_WITHIN * SAME_WITHIN) seen++;
-      if (seen < least) {
-        best = p;
-        least = seen;
-        if (!seen) break;
-      }
-    }
+    const person = castFrom(list.flatMap((n) => this.people.get(n) ?? []), at, this.cast, c);
+    if (!person) return null;
+    const cast: Cast<Person> = { person, seen: 0, dye: new Float32Array(8) };
+    // (In other clothes than his double's, where he has one.)
+    dye(c, local, person.name, cast.dye, doubleOf(this.cast, c, person).by?.dye);
     // (While others are still on their way he is not his for good.)
-    if (best && list.every((n) => this.people.has(n))) this.cast.set(c, best);
-    return best;
+    if (list.every((n) => this.people.has(n))) this.cast.set(c, cast);
+    return cast;
   }
 
   begin(dt: number): void {
@@ -467,14 +466,14 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     if (!this.motions || !this.people.size || this.rows >= MAX) return false;
     let s = this.states.get(c);
     if (!s) {
-      const person = this.castOf(c, local);
-      if (!person) return false;
-      s = { person, body: new Body(person.rig, person.woman ? this.motions.f : this.motions.m, c.id, c.appearance.height), dye: new Float32Array(8), frame: -10 };
-      dye(c, local, s.dye);
+      const cast = this.castOf(c, local);
+      if (!cast) return false;
+      const person = cast.person;
+      s = { person, cast, body: new Body(person.rig, person.woman ? this.motions.f : this.motions.m, c.id, c.appearance.height), dye: cast.dye, frame: -10 };
       this.states.set(c, s);
     }
     // (The player may have bought new clothes.)
-    if (local) dye(c, true, s.dye);
+    if (local) dye(c, true, s.person.name, s.dye);
     this.now = s;
     this.posed = this.hasBody = this.hasHead = false;
     Object.assign(this.mien, STILL);
@@ -492,6 +491,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
   pose(act: Act, tall: number): Body {
     const s = this.now!;
     act.near = tall >= NEAR_PIXELS;
+    s.cast.seen = Math.max(s.cast.seen, tall);
     act.close = tall >= LOD_PIXELS[0];
     Object.assign(act, this.mien);
     s.body.ground = act.near && this.solid ? this.solid.height : null;
@@ -499,6 +499,22 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     s.frame = this.frame;
     this.posed = true;
     return s.body;
+  }
+
+  /** The trunk of the character begun, for straps. */
+  get trunk(): Trunk {
+    return this.now!.person.trunk;
+  }
+
+  /** Where the feet of `c` are drawn in this frame, into `out`: x and z of the left one, then of the right; false when he is not. */
+  feetOf(c: Character, out: THREE.Vector4): boolean {
+    const s = this.states.get(c);
+    if (!s || s.frame !== this.frame) return false;
+    const p = s.body.p;
+    const [l, r] = LEGS;
+    // (Between the ankle and the ball of the foot.)
+    out.set((p[l + 2]!.x + p[l + 3]!.x) / 2, (p[l + 2]!.z + p[l + 3]!.z) / 2, (p[r + 2]!.x + p[r + 3]!.x) / 2, (p[r + 2]!.z + p[r + 3]!.z) / 2);
+    return true;
   }
 
   /** Whether whoever is `tall` pixels high has a face that moves. */
@@ -606,7 +622,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     b.n++;
   }
 
-  end(): void {
+  end(everyone: readonly Character[]): void {
     for (const p of this.people.values()) {
       for (const b of p.lods) {
         b.mesh.visible = b.n > 0;
@@ -619,6 +635,10 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
           a.needsUpdate = true;
         }
       }
+    }
+    if (this.cast.size > everyone.length) {
+      const here = new Set(everyone);
+      for (const c of this.cast.keys()) if (!here.has(c)) this.cast.delete(c);
     }
     // (Someone lying stays as he lies while nobody looks.)
     for (const [c, s] of this.states) if (s.frame < this.frame && (c.removed || (!s.body.doll && s.frame < this.frame - 120))) this.states.delete(c);

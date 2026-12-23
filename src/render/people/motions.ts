@@ -1,7 +1,7 @@
 // The motion capture (src/assets/people/moves.json, from scripts/assets/people/build.mjs): each clip a turn in the world for
 // every bone in every frame, whoever plays it.
 import * as THREE from 'three';
-import { N } from './rig';
+import { ARMS, N } from './rig';
 
 interface RawClip {
   frames: number;
@@ -82,12 +82,17 @@ export const HEARS: typeof GESTURES = {
 export interface Moves {
   /** By how fast: a stroll, a walk, a brisk one, a run, a sprint. */
   gaits: Clip[];
-  /** Another walk of the same pace, for half the people. */
-  saunter: Clip;
+  /** The walks of about the same pace, and the strolls: everybody has one of each for his own. (More come with addLate.) */
+  walks: Clip[];
+  strolls: Clip[];
   panic: Clip;
   stand: Clip[];
   look: Clip;
-  /** (Those but the calm ones are empty until addMoods.) */
+  /** What somebody who waits does now and then: shakes a leg, puts a hand to his face. None until addLate. */
+  fidgets: Clip[];
+  /** A docker's: at something at his waist, looking a paper over, stretching, pulling at a door. None until addLate. */
+  work: Clip[];
+  /** (Those but the calm ones are empty until addLate.) */
   talk: Record<Temper, Clip[]>;
   /** GESTURES and HEARS of his or her sex. */
   gestures: Readonly<Record<Temper, readonly Gesture[]>>;
@@ -109,12 +114,18 @@ export interface MotionSet {
   hands: Record<string, number[]>;
 }
 
-/** The clips of anger and fear (moods.json), which come after the start. */
-export function addMoods(set: MotionSet, raw: Pick<RawMoves, 'clips'>): void {
+/** The clips of anger and fear, more ways to walk and to wait, and work (moods.json), which come after the start. */
+export function addLate(set: MotionSet, raw: Pick<RawMoves, 'clips'>): void {
   for (const sex of ['m', 'f'] as const) {
-    const c = (name: string) => decode(raw.clips[`${sex}_gestic_${name}`]!);
-    set[sex].talk.angry = [c('talk_angry_01'), c('talk_angry_02'), c('listen_angry_01')];
-    set[sex].talk.nervous = [c('talk_nervous_01'), c('listen_nervous_01')];
+    const c = (name: string) => decode(raw.clips[`${sex}_${name}`]!);
+    const M = set[sex];
+    M.talk.angry = [c('gestic_talk_angry_01'), c('gestic_talk_angry_02'), c('gestic_listen_angry_01')];
+    M.talk.nervous = [c('gestic_talk_nervous_01'), c('gestic_listen_nervous_01')];
+    M.walks.push(c('walk_neutral_03'), ...(sex === 'f' ? [c('walk_self-assured')] : []));
+    M.strolls.push(c('walk_slow_01'), c('walk_stroll_02'));
+    M.stand.push(c('idle_neutral_04'), c('idle_neutral_06'), ...(sex === 'm' ? [c('idle_waiting_02')] : []));
+    M.fidgets.push(c('idle_shake_leg_01'), c(sex === 'm' ? 'idle_touch_face_01' : 'idle_touch_hair_01'), ...(sex === 'm' ? [c('idle_dust_01')] : []));
+    M.work.push(c('work_mid'), c('documents_check'), c('idle_stretch_arms_01'), c('try_door_outwards'));
   }
 }
 
@@ -123,10 +134,13 @@ export function decodeMoves(raw: RawMoves): MotionSet {
     const c = (name: string) => decode(raw.clips[`${sex}_${name}`]!);
     return {
       gaits: [c('walk_stroll_01'), c('walk_neutral_01'), c('walk_fast_01'), c('run_neutral_01'), c('run_fast_01')],
-      saunter: c('walk_neutral_02'),
+      walks: [c('walk_neutral_01'), c('walk_neutral_02'), c('walk_cool_01')],
+      strolls: [c('walk_stroll_01')],
       panic: sex === 'f' ? c('run_extremefemale') : c('run_neutral_01'),
       stand: [c('idle_neutral_01'), c('idle_neutral_02'), c('idle_waiting_01')],
       look: c('idle_look_around_01'),
+      fidgets: [],
+      work: [],
       talk: {
         calm: [c('gestic_talk_neutral_01'), c('gestic_talk_relaxed_01')],
         angry: [],
@@ -187,4 +201,22 @@ export class Blend {
     this.p.z += w * (p[a * 3 + 2]! * (1 - t) + p[b * 3 + 2]! * t);
     this.weight += w;
   }
+}
+
+const HANG = new WeakMap<Clip, THREE.Quaternion[]>();
+/** How the arms hang in `clip` on the whole of it: the upper arm, forearm and hand of the left side, then of the right. */
+export function armsOf(clip: Clip): THREE.Quaternion[] {
+  let out = HANG.get(clip);
+  if (out) return out;
+  out = ARMS.flatMap((r) => [r, r + 1, r + 2].map((b) => {
+    const sum = [0, 0, 0, 0];
+    for (let f = 0; f < clip.frames; f++) {
+      const o = (f * N + b) * 4;
+      const same = sum[0]! * clip.q[o]! + sum[1]! * clip.q[o + 1]! + sum[2]! * clip.q[o + 2]! + sum[3]! * clip.q[o + 3]! < 0 ? -1 : 1;
+      for (let i = 0; i < 4; i++) sum[i]! += same * clip.q[o + i]!;
+    }
+    return new THREE.Quaternion(...(sum as [number, number, number, number])).normalize();
+  }));
+  HANG.set(clip, out);
+  return out;
 }

@@ -22,7 +22,8 @@ import { hash, makeAct, type Body, type Mien } from './people/body';
 import { moodOf, quietMood, sentenceAt } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
-import { ARMS, HEAD, LEGS, PELVIS } from './people/rig';
+import { ARMS, CHEST, HEAD, LEGS, PELVIS, UP } from './people/rig';
+import { carriedGeometry, CUP, KIND, loadOf, onlyItsKind, STRAP_HELD, wornAt, type Kind, type Load } from './people/carry';
 import type { Solid } from './people/ragdoll';
 import type { QualityTier } from './quality';
 import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, PACK_IN, SKIRT, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
@@ -390,14 +391,15 @@ function mirroredHand(shader: THREE.WebGLProgramParametersWithUniforms): void {
  * The characters' shadow: three's depth material with the same per-instance fade (dithered in the shadow map), and no
  * lens fade, so a player dissolved by the camera keeps his shadow. `shaped`: for a part with two shapes.
  */
-function characterDepthMaterial(shaped = false, held: readonly [number, number] | null = null): THREE.MeshDepthMaterial {
+function characterDepthMaterial(shaped = false, held: readonly [number, number] | null = null, kinds = false): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial();
   m.onBeforeCompile = (shader) => {
     fadeByInstance(shader);
     if (shaped) shapeByInstance(shader);
     if (held) heldToParent(shader, held);
+    if (kinds) onlyItsKind(shader);
   };
-  m.customProgramCacheKey = () => `crowd-depth:${shaped}:${held}`;
+  m.customProgramCacheKey = () => `crowd-depth:${shaped}:${held}:${kinds}`;
   return m;
 }
 
@@ -634,6 +636,7 @@ const S = {
   q: new THREE.Quaternion(),
   handNow: V(),
   ahead: V(),
+  worn: new THREE.Matrix4(),
   cigThere: new THREE.Quaternion(),
   cigNow: new THREE.Quaternion(),
   cigAt: new THREE.Matrix4(),
@@ -1083,6 +1086,29 @@ const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0
 const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
 const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
 
+/** How long (s) somebody on his way has his eyes on one thing, or on nothing. */
+const GLANCE = 2.6;
+/** What people carry is drawn on whoever is this tall on the screen (pixels). */
+const CARRY_PIXELS = 26;
+/** How the left hand has the cords of a shopping bag, and the right a cup. */
+const BAG_GRIP = gripAt(0, new THREE.Vector3(), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), HAND.grip);
+const CUP_GRIP = gripAt(1, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), HAND.cup);
+/** Whoever has a cup drinks from it once in this long (s). */
+const SIP_EVERY = 13;
+/** Things let fall: how many lie about at most, and for how long (s). */
+const FALLEN_MOST = 12;
+const FALLEN_FOR = 40;
+interface Fallen {
+  kind: Kind;
+  colour: number;
+  m: THREE.Matrix4;
+  v: THREE.Vector3;
+  /** How far it has tipped over (rad). */
+  tip: number;
+  /** When. */
+  at: number;
+}
+
 /** An envelope with money in it (m). */
 const ENVELOPE = { w: 0.115, h: 0.215 } as const;
 /** Paper held out: how far its face is turned up (rad), and from the middle of the palm to the paper and to the edge under the thumb (m). */
@@ -1167,6 +1193,13 @@ export class CrowdView {
   /** The same, as a list (sync walks it twice a frame). */
   private readonly partList: Part[];
   private readonly weapons = new Map<WeaponId, Part>();
+  /** Backpacks, handbags, shopping bags and cups (people/carry.ts), what each is out with, and those let fall. */
+  private readonly things: Part;
+  private readonly loads = new WeakMap<Character, Load>();
+  /** Everybody there is, and whom each on his way has last looked at as they met (glance). */
+  private everyone: readonly Character[] = [];
+  private readonly meets = new WeakMap<Character, { n: number; who: Character | null }>();
+  private readonly fallen: Fallen[] = [];
   /** A witness's phone held to his ear (Character.phoneTimer). */
   private readonly phone: Part;
   private readonly envelope: Part;
@@ -1286,7 +1319,7 @@ export class CrowdView {
   constructor() {
     this.group.name = 'crowd';
     this.group.add(this.avatars.group);
-    const mat = (vertexColors: boolean, shaped: boolean, paint?: { name: string; glsl: string; masked: boolean }, held: readonly [number, number] | null = null) => {
+    const mat = (vertexColors: boolean, shaped: boolean, paint?: { name: string; glsl: string; masked: boolean }, held: readonly [number, number] | null = null, kinds = false) => {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors });
       m.onBeforeCompile = (shader) => {
         fadeNearLens(shader);
@@ -1294,9 +1327,10 @@ export class CrowdView {
         if (shaped) shapeByInstance(shader);
         if (paint) paintShader(shader, paint.glsl, paint.masked);
         if (held) heldToParent(shader, held);
+        if (kinds) onlyItsKind(shader);
       };
       // Three keys a program on the text of onBeforeCompile, which is one closure for every part.
-      m.customProgramCacheKey = () => `crowd:${paint?.name ?? ''}:${shaped}:${held}`;
+      m.customProgramCacheKey = () => `crowd:${paint?.name ?? ''}:${shaped}:${held}:${kinds}`;
       if (paint?.name === 'hand') {
         m.side = THREE.DoubleSide;
         const base = m.onBeforeCompile;
@@ -1310,12 +1344,14 @@ export class CrowdView {
     };
     const depth = characterDepthMaterial();
     const depthShaped = characterDepthMaterial(true);
+    const depthKinds = characterDepthMaterial(false, null, true);
     const depthHeld = new Map<readonly [number, number], THREE.MeshDepthMaterial>([SHOULDER_BLEND, JOINT_BLEND].map((r) => [r, characterDepthMaterial(false, r)]));
     const make = (geo: THREE.BufferGeometry, count: number, name?: PartName): Part => {
       geo.setAttribute('instanceFade', new THREE.InstancedBufferAttribute(new Float32Array(count).fill(1), 1).setUsage(THREE.DynamicDrawUsage));
       const shaped = geo.hasAttribute('positionB');
-      const shape = shaped ? new Float32Array(count) : undefined;
-      if (shape) geo.setAttribute('instanceShape', new THREE.InstancedBufferAttribute(shape, 1).setUsage(THREE.DynamicDrawUsage));
+      const kinds = geo.hasAttribute('aKind');
+      const shape = shaped || kinds ? new Float32Array(count) : undefined;
+      if (shape) geo.setAttribute(kinds ? 'instanceKind' : 'instanceShape', new THREE.InstancedBufferAttribute(shape, 1).setUsage(THREE.DynamicDrawUsage));
       const glsl = name ? PAINT[name] : undefined;
       const trim = glsl ? new Float32Array(count * 3) : undefined;
       const style = glsl ? new Float32Array(count * 4) : undefined;
@@ -1327,9 +1363,9 @@ export class CrowdView {
       const held = (name && PARENTED[name]) || null;
       const parent = held ? ([0, 1, 2].map(() => new Float32Array(count * 4)) as [Float32Array, Float32Array, Float32Array]) : undefined;
       parent?.forEach((rows, k) => geo.setAttribute(`instanceParent${k}`, new THREE.InstancedBufferAttribute(rows, 4).setUsage(THREE.DynamicDrawUsage)));
-      const mesh = new THREE.InstancedMesh(geo, mat(geo.hasAttribute('color'), shaped, paint, held), count);
+      const mesh = new THREE.InstancedMesh(geo, mat(geo.hasAttribute('color'), shaped, paint, held, kinds), count);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.customDepthMaterial = shaped ? depthShaped : held ? depthHeld.get(held)! : depth;
+      mesh.customDepthMaterial = kinds ? depthKinds : shaped ? depthShaped : held ? depthHeld.get(held)! : depth;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
@@ -1363,6 +1399,8 @@ export class CrowdView {
     (this.note.mesh.material as THREE.MeshStandardMaterial).map = leafTexture(true);
     this.cigarette = make(cigaretteGeometry(), 24);
     this.cigarette.mesh.name = 'held-cigarette';
+    this.things = make(carriedGeometry(), MAX);
+    this.things.mesh.name = 'carried';
     // Melee weapons and throwables (weaponModels.ts heldModel): along +y out of the fist, coloured by their vertices.
     for (const id of HELD_IDS) {
       const p = make(heldModel(id).clone(), MAX);
@@ -1934,6 +1972,7 @@ export class CrowdView {
    */
   sync(chars: readonly Character[], camX: number, camZ: number, dt: number, localCharacterId = -1): void {
     this.dt = dt;
+    this.everyone = chars;
     this.nightLight.value = this.night;
     const cam = this.lens.camera;
     const L = this.lensNow;
@@ -2060,7 +2099,7 @@ export class CrowdView {
       this.endFar();
     }
     this.drawFade = 1;
-    this.avatars.end();
+    this.avatars.end(chars);
     for (const [id, a] of this.lie) if (a.frame !== this.frame) this.lie.delete(id);
     for (const [id, s] of this.guns) {
       if (s.frame === this.frame) continue;
@@ -2074,7 +2113,7 @@ export class CrowdView {
       uploadLive(p.mesh.instanceMatrix, p.n);
       if (p.mesh.instanceColor) uploadLive(p.mesh.instanceColor, p.n);
       uploadLive(geo.getAttribute('instanceFade') as THREE.BufferAttribute, p.n);
-      if (p.shape) uploadLive(geo.getAttribute('instanceShape') as THREE.BufferAttribute, p.n);
+      if (p.shape) uploadLive((geo.getAttribute('instanceShape') ?? geo.getAttribute('instanceKind')) as THREE.BufferAttribute, p.n);
       if (p.trim) {
         uploadLive(geo.getAttribute('instanceTrim') as THREE.BufferAttribute, p.n);
         uploadLive(geo.getAttribute('instanceStyle') as THREE.BufferAttribute, p.n);
@@ -2093,6 +2132,8 @@ export class CrowdView {
     finish(this.leaf);
     finish(this.note);
     finish(this.cigarette);
+    this.drops(dt);
+    finish(this.things);
     const far = this.far;
     far.geometry.instanceCount = far.n;
     if (far.n) {
@@ -2688,9 +2729,116 @@ export class CrowdView {
       free = 1;
     }
     if (a.mode === 'sit' && this.tall > LOOK_PIXELS) this.handsOnLap(b, reads ? 1 : 2);
+    free &= ~this.carrying(c, b, s, free);
     if (free & 1) b.fingers(0, HAND.relaxed);
     if (free & 2) b.fingers(1, HAND.relaxed);
     this.live = null;
+  }
+
+  /** What `c` is out with, on him; `free` are the hands that have nothing else to do. Returns those it takes. */
+  private carrying(c: Character, b: Body, s: number, free: number): number {
+    if (c.role !== 'civilian' || c.isPlayer || c.contact || c.talk || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
+    let load = this.loads.get(c);
+    if (!load) this.loads.set(c, (load = loadOf(c.id, isWoman(c), c.appearance.wear)));
+    const { left, up, fwd, pole } = S;
+    const a = this.act;
+    const put = (kind: Kind, m: THREE.Matrix4, colour: number) => {
+      this.drawShape = kind;
+      this.put(this.things, m, colour);
+      this.drawShape = 0;
+    };
+    let took = 0;
+    const trunk = this.avatars.trunk;
+    if (load.worn !== null) {
+      const m = wornAt(b.rig, trunk, b.p[CHEST]!, b.chestTurn(S.q), b.k, S.worn);
+      put(load.worn, m, load.wornColour);
+      if (load.worn === KIND.handbag && free & 1 && a.mode !== 'fall' && a.mode !== 'crouch') {
+        // Her hand on the strap, the elbow over the bag.
+        S.pa.set(...STRAP_HELD).applyMatrix4(m);
+        pole.copy(left).addScaledVector(S.up, -0.8).addScaledVector(S.fwd, -0.35);
+        this.fist(b, 0, S.pa, S.pb.copy(S.up).addScaledVector(S.fwd, -0.12).normalize(), pole);
+        took |= 1;
+      }
+    }
+    if (load.held === null) return took;
+    const side = load.held === KIND.shopping ? 0 : 1;
+    // Running from something, on the ground or with his hands up he lets it go; a hand that is busy only for a moment has it all the same.
+    if (a.panic || a.mode === 'fall' || a.mode === 'crouch' || c.state === 'dead') {
+      b.carried(side, side ? CUP_GRIP : BAG_GRIP, S.worn);
+      this.fallen.push({ kind: load.held, colour: load.heldColour, m: S.worn.clone(), v: new THREE.Vector3(c.vel.x * 0.6, 0.6, c.vel.z * 0.6), tip: 0, at: this.time });
+      if (this.fallen.length > FALLEN_MOST) this.fallen.shift();
+      load.held = null;
+      return took;
+    }
+    if (!(free & (side ? 2 : 1)) || a.sit > 0) return took;
+    const [sin, cos] = [Math.sin(a.yaw), Math.cos(a.yaw)];
+    if (side === 0) {
+      // Down his side by its weight: the arm swings a third as far as an empty one.
+      const wrist = b.p[ARMS[0] + 2]!;
+      const swing = clamp((wrist.x - S.shL.x) * sin + (wrist.z - S.shL.z) * cos, -0.3 * s, 0.3 * s) * 0.33;
+      S.pa.copy(S.shL).addScaledVector(up, -0.6 * s).addScaledVector(left, 0.075 * s);
+      S.pa.x += sin * swing;
+      S.pa.z += cos * swing;
+      pole.set(-sin, 0, -cos).addScaledVector(left, 0.3);
+      this.fist(b, 0, S.pa, S.pb.set(sin, 0, cos), pole);
+      // (It hangs from his fist, a little behind its swing.)
+      const at = S.d1.setFromMatrixPosition(b.carried(0, BAG_GRIP, S.inst));
+      S.worn.makeRotationFromEuler(S.e.set(clamp(-swing * 1.4, -0.2, 0.2), a.yaw, 0, 'YXZ')).setPosition(at);
+      put(load.held, S.worn, load.heldColour);
+      return took | 1;
+    }
+    // A cup before him, the forearm level, and up to his lips for a mouthful now and then.
+    const t = (this.time + hash(c.id, 95) * SIP_EVERY) % SIP_EVERY;
+    const k = a.mode === 'talk' ? 0 : smoothstep(0, 0.9, t) * (1 - smoothstep(2, 3, t));
+    const lips = b.lips(S.pc);
+    const face = S.d3.set(0, 0, 1).applyQuaternion(b.headTurn(S.q));
+    const tip = 0.95 * smoothstep(0.55, 1, k);
+    // (Its foot up, its rim to his mouth.)
+    const axis = S.pb.set(0, Math.cos(tip), 0).addScaledVector(face, -Math.sin(tip)).normalize();
+    S.pa.copy(S.shR).addScaledVector(fwd, 0.27 * s).addScaledVector(up, (-0.27 + 0.006 * Math.sin(this.time * 7)) * s).addScaledVector(left, 0.05 * s);
+    S.d1.copy(lips).addScaledVector(face, 0.03).addScaledVector(axis, -(CUP.tall - CUP.held));
+    S.pa.lerp(S.d1, k).addScaledVector(fwd, 0.06 * s * Math.sin(Math.PI * k));
+    pole.copy(up).negate().addScaledVector(left, -0.45).addScaledVector(fwd, -0.3);
+    S.wrist.copy(axis);
+    this.fist(b, 1, S.pa, S.wrist, pole);
+    b.fingers(1, HAND.cup);
+    const at = S.d1.setFromMatrixPosition(b.carried(1, CUP_GRIP, S.inst));
+    S.worn.makeRotationFromQuaternion(S.q.setFromUnitVectors(UP, S.wrist)).setPosition(at);
+    put(load.held, S.worn, load.heldColour);
+    return took | 2;
+  }
+
+  /** What was let go of: it falls, tips over and lies there a while. */
+  private drops(dt: number): void {
+    const height = this.avatars.solid?.height;
+    for (let i = this.fallen.length - 1; i >= 0; i--) {
+      const f = this.fallen[i]!;
+      const old = this.time - f.at - FALLEN_FOR;
+      if (old > 1) {
+        this.fallen.splice(i, 1);
+        continue;
+      }
+      const at = S.pa.setFromMatrixPosition(f.m);
+      // (Its middle comes down to half its own thickness over the ground.)
+      const low = (height ? height(at.x, at.z) : 0) + (f.kind === KIND.cup ? 0.04 : 0.065);
+      if (at.y > low || f.v.y > 0) {
+        f.v.y -= 9.8 * dt;
+        at.addScaledVector(f.v, dt);
+        at.y = Math.max(low, at.y);
+        const turn = Math.min(Math.PI / 2 - f.tip, dt * 4);
+        f.tip += turn;
+        f.m.setPosition(0, 0, 0).multiply(S.worn.makeRotationZ(turn)).setPosition(at);
+      } else if (f.tip < Math.PI / 2) {
+        const turn = Math.min(Math.PI / 2 - f.tip, dt * 7);
+        f.tip += turn;
+        f.m.setPosition(0, 0, 0).multiply(S.worn.makeRotationZ(turn)).setPosition(at);
+      }
+      this.drawShape = f.kind;
+      this.drawFade = 1 - Math.max(0, old);
+      this.put(this.things, f.m, f.colour);
+    }
+    this.drawShape = 0;
+    this.drawFade = 1;
   }
 
   /** Whose turn it is to talk in the group `c` stands or sits with (a few seconds each), or null when he is not in one. */
@@ -2822,9 +2970,53 @@ export class CrowdView {
       a.gaze = 0.9;
       return;
     }
+    if (!at && b && (b.mode === 'wander' || b.mode === 'cross') && a.phone === 0 && c.speed < 2.2) return this.glance(c, b.mode === 'cross' && c.speed < 0.3);
     if (!at || at === c) return;
     // Nobody looks over his shoulder at a passer-by.
     this.lookAt(c, at, speaker ? 1.75 : 1.4);
+  }
+
+  /**
+   * Where the eyes of someone on his way go when nothing is up, a few seconds each: to the face of whoever comes towards
+   * him, into a window or over the street, to the ground before his feet, and half the time just ahead; `kerb`: up and down
+   * the road he is about to cross.
+   */
+  private glance(c: Character, kerb: boolean): void {
+    const a = this.act;
+    const t = this.time / GLANCE + hash(c.id, 101) * 7;
+    const n = Math.floor(t);
+    const r = hash(c.id, n + 200);
+    const aside = (yaw: number, pitch: number, gaze: number) => {
+      a.look.set(Math.sin(c.heading + yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(c.heading + yaw) * Math.cos(pitch));
+      a.gaze = gaze;
+    };
+    if (kerb) return r < 0.65 ? aside(n % 2 ? 1.15 : -1.15, -0.05, 0.85) : undefined;
+    // (Each look over before the next: he does not stare from the one to the other.)
+    if (t - n > 0.35 + 0.6 * hash(c.id, n + 300)) return;
+    if (r < 0.4) {
+      let met = this.meets.get(c);
+      if (!met || met.n !== n) this.meets.set(c, (met = { n, who: this.oncoming(c) }));
+      const { who } = met;
+      if (who && !who.removed && this.lookAt(c, who, 0.9)) return;
+    }
+    if (r < 0.62) aside((hash(c.id, n + 400) < 0.5 ? -1 : 1) * (0.55 + 0.6 * hash(c.id, n + 500)), -0.06, 0.7);
+    else if (r < 0.74) aside(0.1, -0.42, 0.6);
+  }
+
+  /** The nearest who comes towards `c` within a few metres. */
+  private oncoming(c: Character): Character | null {
+    const [sin, cos] = [Math.sin(c.heading), Math.cos(c.heading)];
+    let who: Character | null = null;
+    let near = 9;
+    for (const o of this.everyone) {
+      const dx = o.pos.x - c.pos.x;
+      const dz = o.pos.z - c.pos.z;
+      const ahead = dx * sin + dz * cos;
+      if (o === c || ahead < 2 || ahead > near || Math.abs(dx * cos - dz * sin) > 0.6 * ahead || o.state !== 'normal' || Math.cos(o.heading - c.heading) > 0.2) continue;
+      who = o;
+      near = ahead;
+    }
+    return who;
   }
 
   /** `c` looks `at` someone in the face, if his neck goes round that far (rad). */

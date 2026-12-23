@@ -350,6 +350,39 @@ export const SCENES = {
       k.tick();
     },
   }),
+  // Four skins, from pale to dark, without and with the skin's own light (people/skin.ts), at noon, in the evening and at night.
+  ...Object.fromEntries([['Noon', 12], ['Dusk', 19], ['Night', 23]].map(([name, time]) => [`skin${name}`, {
+    time, eye: [0, 1.62, 2.7], at: [0, 1.45, 0], fov: 38, frames: 2, cols: 1, size: [1600, 700], every: 40, warm: 40,
+    setup: (k) => {
+      const av = k.R.crowd.avatars;
+      ['male_adult_09', 'female_adult_09', 'male_adult_04', 'female_adult_04', 'male_adult_18'].forEach((body, i) => {
+        const c = k.person(-1.3 + i * 0.65, 0, { heading: (i - 2) * -0.25 });
+        const person = av.people.get(body);
+        av.cast.set(c, av.cast instanceof Map ? { person, seen: 999, dye: new Float32Array(8) } : person);
+      });
+      k.was = [...av.people.values()].map((q) => q.lods[0].mesh.material).map((m) => ({ m, compile: m.onBeforeCompile, key: m.customProgramCacheKey }));
+      for (const { m, compile } of k.was) {
+        m.onBeforeCompile = (shader, r) => { compile.call(m, shader, r); shader.fragmentShader = shader.fragmentShader.replace('skinHere = skinLike( skinWas )', 'skinHere = 0.0'); };
+        m.customProgramCacheKey = () => 'people-without-skin'; m.needsUpdate = true;
+      }
+    },
+    each: (f, k) => { if (f === 5) for (const { m, compile, key } of k.was) { m.onBeforeCompile = compile; m.customProgramCacheKey = key; m.needsUpdate = true; } },
+  }])),
+  // Each of the four things carried, close, as he walks by (people/carry.ts); then four who run from something.
+  carries: {
+    eye: [0.6, 1.4, 4.4], at: [0, 0.95, 0], fov: 46, frames: 12, cols: 3, size: [800, 560], every: 11, warm: 40,
+    setup: (k) => {
+      const load = (worn, held, wornColour, heldColour) => ({ worn, held, wornColour, heldColour });
+      [[0, null, 0x2b323f, 0], [1, null, 0x7a5a40, 0], [null, 2, 0, 0xa98660], [null, 3, 0, 0xffffff], [0, 3, 0x24262b, 0xffffff]].forEach((l, i) => {
+        const walks = i > 0 && i < 4;
+        const c = k.person(-1.7 + i * 0.85, walks ? -1.4 : 0, { heading: i ? 0 : 2.6, speed: walks ? 1.3 : 0 });
+        k.R.crowd.loads.set(c, load(...l));
+        if (i === 1) { const av = k.R.crowd.avatars; const person = av.people.get('female_adult_07'); av.cast.set(c, { person, seen: 999, dye: new Float32Array(8) }); }
+      });
+    },
+    // (And off they run.)
+    each: (f, k) => { if (f === 88) for (const c of k.made.slice(2, 4)) { c.pretend = { threat: null, target: null, group: 0, mode: 'flee' }; c.heading = 1.2; c.moveX = Math.sin(1.2); c.moveZ = Math.cos(1.2); c.moveSpeed = 4.6; } },
+  },
   dyed: { eye: [0, 1.3, 7], at: [0, 0.95, 0], fov: 40, frames: 3, cols: 1, size: [1500, 560], every: 30, warm: 40, setup: (k) => { for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); }, each: (f, k) => { if (f === 0 || f === 31) { const made = k.made.splice(0); for (const c of made) k.sim.removeCharacter(c); for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); } } },
   // What people do about something that has happened (Character.act): two filming, one calling, staring in a row, one down by someone hurt; a look at the player in the way.
   films: { eye: [-2.6, 1.6, 3.4], at: [0.2, 1.25, 0], fov: 34, frames: 8, cols: 4, size: [520, 400], every: 20, warm: 40, setup: (k) => { for (let i = 0, n = 0; i < 40 && n < 3; i++) { const c = k.person(-0.9 + n, 0); c.act = n === 2 ? 'call' : 'film'; const h = Math.imul(c.id ^ (93 * 0x9e3779b1), 0x85ebca6b); const g = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); if (n < 2 && ((g ^ (g >>> 16)) >>> 0) / 4294967296 < 0.5 !== (n === 1)) { k.sim.removeCharacter(k.made.pop()); continue; } n++; } } },

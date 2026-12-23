@@ -8,14 +8,14 @@ import MOODS from '../../src/assets/people/moods.json';
 import MOVES from '../../src/assets/people/moves.json';
 import { Body, makeAct } from '../../src/render/people/body';
 import { CIGARETTE, GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
-import { addMoods, decodeMoves, type RawMoves } from '../../src/render/people/motions';
+import { addLate, decodeMoves, type RawMoves } from '../../src/render/people/motions';
 import type { Solid } from '../../src/render/people/ragdoll';
 import { ARMS, CHEST, FINGERS, FINGERS_AT, HEAD, LEGS, makeRig, N, PELVIS, type RestBone } from '../../src/render/people/rig';
 import { wrapAngle } from '../../src/core/math';
 
 const ROOT = join(process.cwd(), 'src/assets/people');
 const moves = decodeMoves(MOVES as RawMoves);
-addMoods(moves, MOODS as Pick<RawMoves, 'clips'>);
+addLate(moves, MOODS as Pick<RawMoves, 'clips'>);
 const rigs = readdirSync(ROOT).filter((f) => f.endsWith('.glb')).map((f) => {
   const buf = readFileSync(join(ROOT, f));
   const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'));
@@ -70,6 +70,32 @@ describe('scanned bodies', () => {
       expect(high, rigs[i]!.name).toBeLessThan(rig.ankle + 0.09);
       whole(body, 1);
     }
+  });
+
+  it('walk each in his own way: ten side by side at one pace have four strides and more, and swing their arms unlike', () => {
+    const i = rigs.findIndex((r) => r.name === 'male_adult_01.glb');
+    const strides = new Set<number>();
+    const swings: number[] = [];
+    for (let id = 1; id <= 10; id++) {
+      const { body, act, run } = make(i, id);
+      act.vz = 1.35;
+      run(1.5);
+      const from = act.z;
+      const left = () => body.p[ARMS[0] + 2]!.z - body.p[ARMS[0]]!.z;
+      const steps: number[] = [];
+      let [min, max, was] = [Infinity, -Infinity, 0];
+      run(6, () => {
+        [min, max] = [Math.min(min, left()), Math.max(max, left())];
+        const ahead = body.p[LEGS[0] + 2]!.z - body.p[LEGS[1] + 2]!.z;
+        if (was < 0 && ahead >= 0) steps.push(act.z - from);
+        was = ahead;
+      });
+      strides.add(Math.round(((steps[steps.length - 1]! - steps[0]!) / (steps.length - 1)) * 50));
+      swings.push(max - min);
+      whole(body, 1);
+    }
+    expect(strides.size).toBeGreaterThan(3);
+    expect(Math.max(...swings) / Math.min(...swings)).toBeGreaterThan(1.4);
   });
 
   it('bring a hand to a gun: the grip in the palm, the barrel along the hand', () => {

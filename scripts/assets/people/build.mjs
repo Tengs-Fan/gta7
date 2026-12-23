@@ -102,6 +102,11 @@ const CLIPS = {
   sit_chair_idle_neutral_01: { fps: 10, max: 14 }, sit_chair_idle_relaxed_01: { fps: 10, max: 14 },
   sit_down_chair_01: { fps: 15, once: true }, sit_stand_up_chair_01: { fps: 15, once: true },
   crouch_idle: { fps: 10 }, crouch_out: { fps: 15, once: true },
+  // Other ways to walk and to wait, and a docker at work: these come after the start too.
+  walk_slow_01: { fps: 30, late: true }, walk_neutral_03: { fps: 30, late: true }, 'walk_self-assured': { fps: 30, late: true }, walk_stroll_02: { fps: 15, late: true },
+  idle_neutral_04: { fps: 10, max: 14, late: true }, idle_neutral_06: { fps: 10, max: 14, late: true }, idle_waiting_02: { fps: 10, max: 14, late: true },
+  idle_shake_leg_01: { fps: 10, late: true }, idle_touch_face_01: { fps: 10, late: true }, idle_touch_hair_01: { fps: 10, late: true }, idle_dust_01: { fps: 10, late: true },
+  work_mid: { fps: 10, max: 11, late: true }, documents_check: { fps: 10, late: true }, idle_stretch_arms_01: { fps: 10, late: true }, try_door_outwards: { fps: 15, late: true },
 };
 /** Whose fingers are kept, half way through: how a hand hangs, and how it holds a phone. */
 const HANDS = { relaxed: 'm_idle_neutral_01', phone: 'm_cell_phone_talk_01', text: 'm_cell_phone_textmessage' };
@@ -115,7 +120,7 @@ const mix = (a, b, t) => {
 };
 // (Those exported are added to the ones there are: a motion not exported again stays as it is.)
 // (Those of the moods are in a file of their own, which the loading screen does not wait for.)
-const late = (name) => /_(angry|nervous)_/.test(name);
+const late = (name) => CLIPS[name.slice(2)].late || /_(angry|nervous)_/.test(name);
 const had = JSON.parse(readFileSync(`${out}moves.json`, 'utf8'));
 Object.assign(had.clips, JSON.parse(readFileSync(`${out}moods.json`, 'utf8')).clips);
 const clips = Object.fromEntries(Object.entries(had.clips).filter(([name]) => CLIPS[name.slice(2)]));
