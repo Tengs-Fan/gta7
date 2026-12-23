@@ -23,7 +23,8 @@ export const GLOW: Readonly<Record<GlowKind, { readonly color: Rgb; readonly siz
   head: { color: [1.5, 1.38, 1.1], size: 0.9 },
   tail: { color: [0.9, 0.06, 0.025], size: 0.48 },
   brake: { color: [1.98, 0.13, 0.055], size: 0.55 },
-  reverse: { color: [1.1, 1.1, 1.05], size: 0.8 },
+  /** (As large as its lamp, with a faint halo.) */
+  reverse: { color: [1.1, 1.1, 1.05], size: 0.5 },
   sirenRed: { color: [3, 0.12, 0.05], size: 1.7 },
   sirenBlue: { color: [0.08, 0.35, 3.2], size: 1.7 },
   /** A roadside post's amber reflector caught full in a car's headlights (render/country/reflectors.ts). */
@@ -38,6 +39,8 @@ export const GLOW: Readonly<Record<GlowKind, { readonly color: Rgb; readonly siz
 /** A head lamp's light: a halogen bulb's, and an LED's or a xenon burner's. */
 export const HEAD_WARM: Rgb = [1.62, 1.3, 0.84];
 export const HEAD_COOL: Rgb = [1.2, 1.36, 1.62];
+/** A reversing lamp's halo, of a head lamp's in its beam. */
+const REVERSE_HALO = 0.3;
 /** Half the width and height (m) of a head lamp that gives none. */
 const HEAD_HALF: readonly [number, number] = [0.13, 0.06];
 
@@ -202,7 +205,7 @@ void main() {
 }`;
 
 /**
- * aLamp is a head lamp's half width and height over the sprite's, and its halo's strength; 0 for every other glow. A head
+ * aLamp is a head or reversing lamp's half width and height over the sprite's, and its halo's strength; 0 for every other glow. A head
  * lamp's core is that shape, soft at its edge, and fades as the lens itself grows on the screen (never thinner than about a pixel and a half, or it would flicker far
  * off); its halo falls off as light scattered in an eye does, steeply and then slowly.
  */
@@ -547,7 +550,7 @@ export class LightSprites {
     const head = g.kind === 'head';
     if (d > (head ? HEAD_GLOW_RANGE : AIRBORNE.has(g.kind) ? AIR_GLOW_RANGE : GLOW_RANGE)) return false;
     let k = 1;
-    let halo = head ? 1 : 0;
+    let halo = head ? 1 : g.kind === 'reverse' ? REVERSE_HALO : 0;
     if (g.fx !== 0 || g.fz !== 0) {
       const h = Math.hypot(dx, dz) || 1;
       const facing = (dx * g.fx + dz * g.fz) / h;
@@ -562,7 +565,7 @@ export class LightSprites {
     this.glowPos.setXYZ(i, g.x, g.y, g.z);
     this.glowColor.setXYZ(i, color[0] * k, color[1] * k, color[2] * k);
     this.glowSize.setX(i, spec.size);
-    if (head) this.glowLamp.setXYZ(i, (g.halfW ?? HEAD_HALF[0]) / (spec.size / 2), (g.halfH ?? HEAD_HALF[1]) / (spec.size / 2), halo);
+    if (head || g.kind === 'reverse') this.glowLamp.setXYZ(i, (g.halfW ?? HEAD_HALF[0]) / (spec.size / 2), (g.halfH ?? HEAD_HALF[1]) / (spec.size / 2), halo);
     else this.glowLamp.setXYZ(i, 0, 0, 0);
     return true;
   }
