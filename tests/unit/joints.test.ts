@@ -29,8 +29,37 @@ describe('the slits between neighbours in a bent row', () => {
   });
 
   it('are open ground in front: no strip stands behind a third building', () => {
-    const bad = all.filter((j) => L.buildings.some((b) => inPlanRect(b.frame, b.rect, (j.ax + j.bx) / 2 + j.nx * 1.5, (j.az + j.bz) / 2 + j.nz * 1.5)));
+    const bad = all.filter((j) => L.buildings.some((b) => b !== j.building && b !== j.other && inPlanRect(b.frame, b.rect, (j.ax + j.bx) / 2 + j.nx * 1.5, (j.az + j.bz) / 2 + j.nz * 1.5)));
     expect(bad.map((j) => [Math.round(j.ax), Math.round(j.az)])).toEqual([]);
+  });
+});
+
+describe('a look through the row', () => {
+  it('goes through no slit under 0.9 m between two neighbours', () => {
+    // Along both walls of each front's corners: open ground from the front to the back between two walls that close together.
+    const rows = L.buildings.filter((b) => b.parcel && b.style !== 'house');
+    const open: string[] = [];
+    let slits = 0;
+    for (const b of rows) {
+      const { minX, maxX, minZ, maxZ } = b.rect;
+      for (const side of b.parcel!.fronts) {
+        const [nx, nz] = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[side] as [number, number];
+        for (const hand of [1, -1]) {
+          const [ux, uz] = [-nz * hand, nx * hand];
+          const at = (out: number, back: number) => toWorld(b.frame, (ux ? (ux > 0 ? maxX : minX) : nx > 0 ? maxX : minX) + ux * out - nx * back, (uz ? (uz > 0 ? maxZ : minZ) : nz > 0 ? maxZ : minZ) + uz * out - nz * back);
+          // The slit's width 3 m in, where it is one at all.
+          const next = rows.find((o) => o !== b && o.parcel!.block === b.parcel!.block && [0.1, 0.3, 0.5, 0.7].some((d) => { const p = at(d, 3); return inPlanRect(o.frame, o.rect, p.x, p.z); }));
+          const p = at(0.05, 3);
+          const front = at(0.4, -1.5);
+          if (!next || inPlanRect(next.frame, next.rect, p.x, p.z) || L.buildings.some((o) => inPlanRect(o.frame, o.rect, front.x, front.z))) continue;
+          slits++;
+          const c = at(0, 2);
+          if (!all.some((j) => [j.building, j.other].includes(b) && [j.building, j.other].includes(next) && Math.hypot((j.ax + j.bx) / 2 - c.x, (j.az + j.bz) / 2 - c.z) < 4.5)) open.push(`${b.id} and ${next.id} at ${c.x.toFixed(0)}, ${c.z.toFixed(0)}`);
+        }
+      }
+    }
+    expect(slits).toBeGreaterThan(200);
+    expect(open).toEqual([]);
   });
 });
 
