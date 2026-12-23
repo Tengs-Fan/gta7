@@ -18,7 +18,7 @@ import { input, makeSim, step, teleport } from './helpers';
 const FRONT_NAME: Record<string, string> = { deli: 'DELI', liquor: 'LIQUOR', diner: 'DINER', clothes: 'SURF SHOP' };
 
 function atPlace(k = 0, opts: { police?: boolean; ambient?: boolean } = {}): { sim: Sim; place: Place; shop: Shop } {
-  const sim = makeSim({ police: false, ...opts });
+  const sim = makeSim({ police: false, shopPeople: true, ...opts });
   const place = sim.world.places.list[k]!;
   teleport(sim, place.outside.x, place.outside.z);
   step(sim, 1 / 60);

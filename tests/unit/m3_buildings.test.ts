@@ -21,7 +21,7 @@ import { STREET_WALLS, streetKitReady } from '../../src/render/city/streetFacade
 import { CELL_DESIGN, CELLS, FACADE_LOOK, FACADE_WINDOW, LOBBY_GLASS, PRINT_ADS, SHOP_DOOR_H, SHOPS, facadeMapIds, storefrontUv } from '../../src/render/textures';
 import type { FacadeStyle } from '../../src/world/layout';
 import type { StaticWorld } from '../../src/world/staticWorld';
-import { world } from './helpers';
+import { world, olderColliders } from './helpers';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -414,8 +414,8 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
 
   it('leaves building footprints, heights, tiers and the colliders as at d98da7b (VAL-BLD-010)', () => {
     const b = createHash('sha256').update(JSON.stringify(W.layout.buildings.map((x) => ({ id: x.id, rect: x.rect, height: x.height, tiers: x.tiers })))).digest('hex');
-    // Without the lanterns of the parks and the promenade (src/world/parkLamps.ts), colliders alone and the last of all.
-    const colliders = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length);
+    // Without the shops' rooms and the lanterns, colliders alone and the last of all.
+    const colliders = olderColliders(W);
     const c = createHash('sha256').update(JSON.stringify(colliders.map((x) => ({ ...x })))).digest('hex');
     console.log(`[VAL-BLD-010] buildings ${b}, colliders ${c}`);
     // Captured at d98da7b with the same canonical JSON (tsx over a d98da7b export), re-captured when the map was broken

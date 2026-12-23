@@ -595,12 +595,13 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   // on the merged head, where the passes run places, lakeland, valley's farms, oddities, so the lakeland's props come before
   // the farms' and the roadside oddities' (mailboxes and signs) last, and the colliders follow in the same order; and when
   // the 18 signals that drowning the four bays had taken off their corners stood again, appended after every other prop and
-  // their colliders after every other collider (layout.ts drown).
-  // The parks' and the promenade's lanterns (world/parkLamps.ts) are colliders alone, after every other: left out here.
+  // their colliders after every other collider (layout.ts drown); and when ten shops got a room to walk into (world/shops.ts;
+  // the colliders alone): 158 colliders after every other, and nine buildings' ground floors that start over their ceilings.
+  // The parks' and the promenade's lanterns (world/parkLamps.ts) are colliders alone, after the shops': left out here.
   const OLDER = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length);
   const D98 = {
     props: '09d4ff1377bcf7f06bdb96d0bedea6b43b81b910c4340e8c24754a2dda7fdc2e',
-    colliders: 'd909d41cda6d6f8845de370776eef67be964083ab7f69b01b9ac02d74d8c3f6b',
+    colliders: 'eded9c796adadabec5660e642923580fff8b4365f969712973cd874d4103db25',
     envelopes: 'fd01db1aee754e3591abad84c1277311b21c596604ddf6b7b9cf144e8a3ab133',
   };
 
@@ -612,15 +613,32 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
     expect({ props: sha(props), colliders: sha(colliders), envelopes: sha(env) }).toEqual(D98);
   });
 
+  /** The colliders of the nine buildings with a shop's room in their ground floor, by index: their base is 3.35 m, over it. */
+  const SHOP_FLOORS = [3, 15, 78, 80, 110, 117, 177, 539, 545];
+  /** How many colliders the shops' rooms have. */
+  const SHOP_ROOMS = 158;
+
   it('every prop and collider older than the drowned corners\' signals hashes as it did before they stood again', () => {
     // The hashes above as they stood at 28dfbee, before layout.ts drown handed the 18 back: everything but those 18 and
     // their colliders, the last of each.
     const first = W.layout.firstQuaySignal;
     expect(W.layout.props.length - first).toBe(18);
     const props = W.layout.props.slice(0, first).map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(p.rot), r6(p.scale)]);
-    const older = OLDER.filter((c) => c.propIndex < first);
-    expect(OLDER.slice(older.length).every((c) => c.propIndex >= first)).toBe(true);
-    const colliders = older.map((c) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
+    const all = W.grid.colliders;
+    const from = all.findIndex((c) => c.propIndex >= first);
+    const older = all.slice(0, from);
+    // The signals', all together, then those of the shops with a room to walk into (world/shops.ts); what is newer still follows.
+    const after = from + all.filter((c) => c.propIndex >= first).length;
+    expect(all.slice(from, after).every((c) => c.propIndex >= first)).toBe(true);
+    const rooms = all.slice(after, after + SHOP_ROOMS);
+    expect(rooms.length).toBe(SHOP_ROOMS);
+    const shops = new Set(W.places.list.map((p) => p.spec.building));
+    const inShop = (c: (typeof all)[number]) => W.layout.buildings.some((b) => shops.has(b.id) && b.tiers.some((t) => c.minX > t.minX - 0.1 && c.maxX < t.maxX + 0.1 && c.minZ > t.minZ - 0.1 && c.maxZ < t.maxZ + 0.1));
+    expect(rooms.filter((c) => c.propIndex >= 0 || !inShop(c))).toEqual([]);
+    // Of the older, only the ground floors over those rooms are other than they were: they start at the ceiling, and at 0 before.
+    const raised = older.flatMap((c, i) => (c.tag === 'building' && r6(c.y0) === 3.35 ? [i] : []));
+    expect(raised).toEqual(SHOP_FLOORS);
+    const colliders = older.map((c, i) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), raised.includes(i) ? 0 : r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
     expect({ props: sha(props), colliders: sha(colliders) }).toEqual({
       props: '85a2b30dd75027abd2fc3a6bbf4f6cf38ce369c5593a861de65b112a9cb974a6',
       colliders: 'f7e94100091c209f2bd5b08412f9fc587470bd3e6dc90f6d92ae2da3ed4e1c93',
