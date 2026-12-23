@@ -708,8 +708,10 @@ float gta7InCity( vec2 uv ) {
 float gta7CitySun( vec3 p, vec3 n ) {
   vec3 q = p + n * 2.4;
   vec2 uv = ( q.xz - ${f(CANYON_MIN)} ) / ${f(CANYON_SIZE)};
+  float k = gta7InCity( uv );
+  if ( k <= 0.0 ) return 1.0;
   float s = textureLod( gta7Canyon, vec3( uv, ${f((DEPTH - 0.5) / DEPTH)} ), 0.0 ).r;
-  return mix( 1.0, smoothstep( -1.6, 1.6, q.y - s ), gta7InCity( uv ) );
+  return mix( 1.0, smoothstep( -1.6, 1.6, q.y - s ), k );
 }
 #if NUM_DIR_LIGHTS > 1
 struct Gta7Sky { float open; float seen; float along; vec3 back; vec3 around; };
