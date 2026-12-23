@@ -91,6 +91,27 @@ const T = {
 
 export type MaterialPatch = (shader: THREE.WebGLProgramParametersWithUniforms) => void;
 
+/** The hair's cards are drawn from this far along the atlas on (scripts/assets/people/export.py, CELL). */
+const CARDS_U = 0.875;
+
+/**
+ * Turns the normals of the hair's cards out from the head. A card is a flat strip standing at any angle to the hair about
+ * it, and with its own normals one lay pale or black as a slab across the rest; lit as the head under them is, they
+ * read as one head of hair.
+ */
+function brushed(g: THREE.BufferGeometry, rig: Rig): void {
+  const [uv, pos, nor] = [g.getAttribute('uv'), g.getAttribute('position'), g.getAttribute('normal')];
+  const c = rig.restP[HEAD]!;
+  const n = new THREE.Vector3();
+  for (let i = 0; i < uv.count; i++) {
+    if (uv.getX(i) <= CARDS_U || uv.getY(i) >= 1) continue;
+    // (Hair hanging past the jaw faces out, not down.)
+    n.set(pos.getX(i) - c.x, Math.max(0, pos.getY(i) - c.y - 0.06), pos.getZ(i) - c.z - 0.01).normalize();
+    nor.setXYZ(i, n.x, n.y, n.z);
+  }
+  nor.needsUpdate = true;
+}
+
 /** Something CrowdView has a rider's hand hold: where it is, how, and which way his elbow goes. */
 interface Hold {
   on: boolean;
@@ -173,7 +194,7 @@ export class AvatarCrowd {
     };
     depth.customProgramCacheKey = () => 'people-depth';
     // What contactShadows.ts draws him with: the shade in corners falls behind him, not through him, and under his feet.
-    const contact = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide, blending: THREE.NoBlending });
+    const contact = new THREE.MeshNormalMaterial({ blending: THREE.NoBlending });
     contact.customProgramCacheKey = () => 'people-contact';
     for (let i = 0; i < LOD_COUNT; i++) {
       const src = scene.getObjectByName(`lod${i}`) as THREE.Mesh | undefined;
@@ -182,12 +203,20 @@ export class AvatarCrowd {
         material = src.material as THREE.MeshStandardMaterial;
         material.transparent = false;
         material.alphaTest = 0.4;
-        material.side = THREE.DoubleSide;
+        // (A card of hair has both its faces in the mesh, each drawn from its own side alone.)
+        material.side = material.shadowSide = THREE.FrontSide;
         if (material.map) material.map.anisotropy = 4;
         material.onBeforeCompile = (shader) => {
           this.patch(shader);
           this.skin(shader, true);
           this.dress(shader, name);
+          // (Hair is near black, and what the sky and the sun lay on it showed each lit card as a grey patch on the shaded ones.)
+          shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+	if ( vMapUv.x > ${CARDS_U} ) {
+		material.specularColor *= 0.3;
+		material.specularColorBlended *= 0.3;
+		material.specularF90 *= 0.3;
+	}`);
         };
         material.customProgramCacheKey = () => 'people';
         const { map } = material;
@@ -203,6 +232,7 @@ export class AvatarCrowd {
       }
       const geometry = new THREE.InstancedBufferGeometry();
       geometry.setIndex(src.geometry.index);
+      brushed(src.geometry, rig);
       for (const [from, to] of [['position', 'position'], ['normal', 'normal'], ['uv', 'uv'], ['_bone', 'aBone'], ['_weight', 'aWeight']] as const) geometry.setAttribute(to, src.geometry.getAttribute(from));
       const row = new Float32Array(MAX_EACH);
       const fade = new Float32Array(MAX_EACH);
