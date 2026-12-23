@@ -48,6 +48,8 @@ export interface Appearance {
   hat: number;
   height: number;
   build: number;
+  /** What someone wears for work (the bank's people, bank.ts): a guard's uniform, a suit, a shirt with a collar. */
+  wear?: 'guard' | 'suit' | 'shirt';
 }
 
 export interface WeaponSlot {
@@ -145,7 +147,7 @@ export class Character {
   /** Given himself up: he keeps his hands up whoever aims at him or not (while his brain is on 'cower'). */
   surrendered = false;
   /** Face to face with someone (missions/people.ts): whether a line of theirs is being said, to whom, and what they hold out to him. */
-  talk: { speaks: boolean; to: Character; gives: 'cash' | 'gun' | null } | null = null;
+  talk: { speaks: boolean; to: Character; gives: 'cash' | 'gun' | 'envelope' | 'page' | null } | null = null;
   missionTag = '';
   removed = false;
 

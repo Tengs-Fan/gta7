@@ -17,7 +17,7 @@ import { findVehicleRoom, vehiclesInTheWay } from '../vehicleRoom';
 import { CONTACTS, contactById, contactColorNumber, type ContactId } from './contacts';
 import { STORY } from './index';
 import { openingOf, type Opening } from './opening';
-import { ContactPeople, type Gift, type Guest, type Scene } from './people';
+import { ContactPeople, type Gift, type Scene, type SceneOpts } from './people';
 
 /**
  * A wait condition: the script resumes once it returns true. `dt` is the mission
@@ -73,7 +73,8 @@ export class MissionCtx {
   readonly characters: Character[] = [];
   /** Mission pickups (the Hot Delivery parcel); removed when the mission ends. */
   readonly pickups: Pickup[] = [];
-  timer: { label: string; endsAt: number; reason: string } | null = null;
+  /** `out`: what its end does; a reason to fail for, or something of the script's own. */
+  timer: { label: string; endsAt: number; out: string | (() => void) } | null = null;
   /** Free-form HUD counter (e.g. "VAULT 12/20"). */
   counter: string | null = null;
   private fails: FailCheck[] = [];
@@ -86,6 +87,10 @@ export class MissionCtx {
   settled = false;
   private readonly it: Script;
   private current: Wait | null = null;
+  /** Its piece in the news (scripts/assets/speech/missionNews.ts), where it can end in more ways than one. */
+  news?: string;
+  /** The title card after MISSION PASSED, where the script has another than the usual. */
+  outro: MissionDef['outro'];
   /** Reward override (scripts may pay less for a damaged delivery). */
   reward: number;
   /** Highest checkpoint reached: a retry after a failure resumes from it. */
@@ -115,6 +120,7 @@ export class MissionCtx {
     private readonly kept: ReadonlyMap<WeaponId, number> = new Map(),
   ) {
     this.reward = def.reward;
+    this.outro = def.outro;
     this.checkpointReached = resume;
     this.it = def.run(this);
   }
@@ -125,8 +131,13 @@ export class MissionCtx {
     if (this.done || this.failedReason) return;
     this.time += dt;
     if (!this.won && this.timer && this.sim.time >= this.timer.endsAt) {
-      this.fail(this.timer.reason);
-      return;
+      const { out } = this.timer;
+      if (typeof out === 'string') {
+        this.fail(out);
+        return;
+      }
+      this.timer = null;
+      out();
     }
     for (const f of this.fails) {
       // Past the goal the checks still run, as the watches ride on them, but they fail nothing.
@@ -241,19 +252,23 @@ export class MissionCtx {
 
   /**
    * Lines the mission's giver says to the player's face, as a scene of a few shots with the two of them (see
-   * ContactPeople.begin; `car` is in the first, `gift` is held out during the last line, `guest` stands with them). The interact key goes on to the
+   * ContactPeople.begin and SceneOpts). The interact key goes on to the
    * next line, the jump key ends the scene. When it is no moment for one, or it is broken off by trouble or its time is up,
    * the lines are said as any others are.
    */
-  *inPerson(lines: ReadonlyArray<readonly [speaker: string, text: string]>, opts: { car?: Vehicle | null; gift?: Gift; guest?: Guest } = {}): Script {
+  *inPerson(lines: ReadonlyArray<readonly [speaker: string, text: string]>, opts: SceneOpts = {}): Script {
     const { people } = this.sim.missions;
-    const scene = people.begin(this.def.giver, opts.car ?? null, opts.gift ?? null, opts.guest ?? null);
+    const scene = people.begin(this.def.giver, opts);
     this.scene = scene;
     try {
       for (const [n, [speaker, text]] of lines.entries()) {
         if (scene?.skipped) break;
         if (scene) people.line(scene, n, lines.length, speaker);
         yield* this.say(speaker, text);
+      }
+      if (scene && opts.insert && !scene.skipped) {
+        scene.insertUntil = this.sim.time + opts.insert;
+        yield this.until(() => scene.skipped || this.sim.time >= scene.insertUntil);
       }
     } finally {
       this.scene = null;
@@ -386,8 +401,8 @@ export class MissionCtx {
     this.clearFail(id);
   }
 
-  setTimer(label: string, seconds: number, reason: string): void {
-    this.timer = { label, endsAt: this.sim.time + seconds, reason };
+  setTimer(label: string, seconds: number, out: string | (() => void)): void {
+    this.timer = { label, endsAt: this.sim.time + seconds, out };
   }
 
   clearTimer(): void {
@@ -933,14 +948,14 @@ export class MissionSystem {
       const settled = m.settled;
       this.settle(m);
       sim.events.emit('big', { text: 'MISSION PASSED', sub: `$${m.reward.toLocaleString('en-US')}`, style: 'passed', duration: 5 });
-      if (m.def.outro) sim.events.emit('big', { ...m.def.outro, style: 'title' });
+      if (m.outro) sim.events.emit('big', { ...m.outro, style: 'title' });
       // Wasted or busted during its closing lines: saved again after the respawn, which pays the bill and keeps
       // what the police take, so a loaded game cannot undo either.
       if (settled && sim.playerDown) this.saveOnRespawn = true;
     } else {
       sim.events.emit('big', { text: 'MISSION FAILED', sub, style: 'failed', duration: 4.5 });
     }
-    sim.events.emit('missionEnded', { id: m.def.id, passed });
+    sim.events.emit('missionEnded', { id: m.def.id, passed, ...(m.news ? { news: m.news } : {}) });
     this.refreshMarkers();
   }
 

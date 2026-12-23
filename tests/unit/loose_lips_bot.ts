@@ -1,5 +1,5 @@
 // Loose Lips played as a player plays it: from Dex's door to his own car at the kerb, after Benny through the traffic,
-// rammed and shot at from the window with the pistol Repo Man hands out, and run down or shot once he is out of his car.
+// rammed and shot at from the window with the pistol Repo Man hands out, until he is dead or gives up.
 
 import { Rng } from '../../src/core/rng';
 import type { Vehicle } from '../../src/sim/entities';
@@ -22,7 +22,7 @@ const JACK_RANGE = 45;
 
 export interface LooseRun {
   seed: number;
-  /** passed, wasted, busted, or the reason the mission failed. */
+  /** passed (Benny is dead, or has his hands up: what becomes of him then is benny.test.ts's), wasted, busted, or the reason the mission failed. */
   outcome: string;
   /** Seconds from "Take out Benny" to the end, and to Benny spotting him (-1: never). */
   seconds: number;
@@ -165,9 +165,10 @@ export function looseRun(seed: number, kind: VehicleKind, max = 300): LooseRun {
   sim.events.on('wasted', () => (down ||= 'wasted'));
   sim.events.on('busted', () => (down ||= 'busted'));
   let spotted = -1;
-  while (sim.time - t0 < max && !m.won && !ended) {
+  const caught = () => /^Benny has given up/.test(m.objectiveText);
+  while (sim.time - t0 < max && !m.won && !ended && !caught()) {
     if (spotted < 0 && ride.ai?.policy === 'flee') spotted = sim.time - t0;
     sim.update(DT, play());
   }
-  return { seed, outcome: m.won || ended === 'passed' ? 'passed' : down || m.failedReason || 'timeout', seconds: sim.time - t0, spotted };
+  return { seed, outcome: m.won || caught() || ended === 'passed' ? 'passed' : down || m.failedReason || 'timeout', seconds: sim.time - t0, spotted };
 }

@@ -6,6 +6,7 @@ import { KeyLabels } from '../input/input';
 import type { DamageKind } from '../sim/combat';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
 import type { BigStyle, SimEvents } from '../sim/events';
+import { bankStatus } from '../sim/bank';
 import { lampDarkness, lampsLit } from '../sim/lamps';
 import { CONTACTS, contactById } from '../sim/missions/contacts';
 import type { MissionDef } from '../sim/missions/runner';
@@ -1371,7 +1372,7 @@ export class Hud {
       if (m.timer) return `${m.timer.label} ${formatTime(m.timer.endsAt - sim.time)}`;
       if (m.counter) return m.counter;
     }
-    return sim.activities.status() ?? '';
+    return sim.activities.status() ?? bankStatus(sim) ?? '';
   }
 
   private drawRadar(sim: ViewState, camYaw: number, time: number, dt: number): void {

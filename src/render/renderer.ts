@@ -9,6 +9,7 @@ import type { Character, Vehicle } from '../sim/entities';
 import { lampDarkness, lampsLit } from '../sim/lamps';
 import { VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
 import { callerMarks } from '../sim/witnesses';
+import { bankSeen } from '../sim/bank';
 import { shopSeen } from '../sim/shops';
 import { WATER_Y } from '../world/constants';
 import { rectContains } from '../world/layout';
@@ -80,6 +81,8 @@ export interface RenderSettings {
 /** How far the eye opens in a shop's room by day: its lamps are well under the sun outside (city/placeView.ts). */
 const ROOM_EYE = 3;
 const SMOKE_CONDITION = 0.45;
+/** A helicopter (1600 HP whole) trails smoke below this health. */
+const HELI_SMOKES = 700;
 /**
  * The siren's light: intensity by day plus at night, and a short reach with inverse-square falloff, so it washes the
  * street around the car red and blue but leaves the facades a few metres away their own colour (P27).
@@ -1478,14 +1481,19 @@ export class GameRenderer {
       this.markers.syncPickups(sim.pickups, this.time, cam.position.x, cam.position.z, cam, this.me(sim).pos());
       this.markers.syncHelis(sim.helis, night, (x, z) => sim.world.groundHeight(x, z));
       // Paused (dt 0), nothing new is emitted.
-      if (dt > 0) for (const h of sim.helis) if (h.crashing && !h.removed) this.effects.heliCrash(h.pos.x, h.pos.y, h.pos.z, dt);
+      if (dt > 0) for (const h of sim.helis) {
+        if (h.removed) continue;
+        if (h.crashing) this.effects.heliCrash(h.pos.x, h.pos.y, h.pos.z, dt);
+        // Hit badly, it trails smoke, as a car does.
+        else if (h.health < HELI_SMOKES) this.effects.vehicleSmoke(h.pos.x, h.pos.y + 0.6, h.pos.z, 0.12, false, false, dt, -1, h.vel.x, h.vel.z, h.pos.y - 3);
+      }
       this.syncLights(sim, lights);
     }
     this.effects.update(dt, this.time, this.cameraCtl.camera.position);
     const rooms = this.city.rooms;
     if (rooms) {
       const afoot = sim ? sim.characters.filter((c) => !c.vehicle && Math.abs(c.pos.x - cam.position.x) < 60 && Math.abs(c.pos.z - cam.position.z) < 60).map((c) => c.pos) : [];
-      rooms.update(dt, cam, this.canyon ? this.env.frame : null, this.renderer, afoot, (p) => (sim ? shopSeen(sim, p) : null));
+      rooms.update(dt, cam, this.canyon ? this.env.frame : null, this.renderer, afoot, (p) => (sim ? (shopSeen(sim, p) ?? bankSeen(sim, p)) : null));
       this.env.roomEye = rooms.inside ? ROOM_EYE : 0;
     }
     this.syncLightPool();

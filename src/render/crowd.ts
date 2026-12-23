@@ -39,6 +39,7 @@ import { cabinLayout, type CabinLayout, drawnFrame, riderSeat, VehicleView, type
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
 import { uploadLive } from './fx/upload';
+import { leafGeometry, leafTexture } from './ledgerPage';
 import { GUN_IDS, gunGeometry, heldModel, HELD_IDS, type GunId } from './weaponModels';
 
 const MAX = 240;
@@ -872,12 +873,12 @@ const STEP_CLEAR = SHOE_HALF + 0.005;
 const FOOT_REACH = 0.34;
 
 function shortSleeved(c: Character, local: boolean): boolean {
-  if (local || c.role === 'player' || c.role === 'swat') return false;
+  if (local || c.role === 'player' || c.role === 'swat' || c.appearance.wear === 'suit') return false;
   return seeded(c.id, 31) < (c.role === 'cop' ? 0.4 : 0.55);
 }
 
 function inShorts(c: Character, local: boolean): boolean {
-  if (local || c.role === 'player' || c.isLaw) return false;
+  if (local || c.role === 'player' || c.isLaw || c.appearance.wear) return false;
   return seeded(c.id, 32) < 0.24;
 }
 
@@ -951,8 +952,15 @@ function dressOf(c: Character, out: Dress): Dress {
     Object.assign(out, { top: 4, inner: 0xc8c7bc, zip: true, untucked: true, collar: true, belt: BELTS[0]!, jeans: true, shoe: 0x272d34, sole: 0xe4e4e2, tie: 0, skirt: 0, carry: 0, bag: 0 });
     return out;
   }
-  if (c.isLaw) {
+  if (c.isLaw || c.appearance.wear === 'guard') {
     Object.assign(out, { top: 3, inner: 0, zip: false, untucked: false, collar: true, belt: BELTS[1]!, jeans: false, shoe: 0x141518, sole: 0x141518, tie: 0, skirt: 0, carry: 0, bag: 0 });
+    return out;
+  }
+  const { wear } = c.appearance;
+  if (wear) {
+    // At work in the bank: a jacket buttoned over a shirt and a tie, or a shirt tucked in.
+    const suit = wear === 'suit';
+    Object.assign(out, { top: suit ? 4 : 2, inner: suit ? SUIT_SHIRT : 0x283b48, zip: false, untucked: suit, collar: true, belt: BELTS[1]!, jeans: false, shoe: 0x19191b, sole: 0x2b2622, tie: suit ? 1 + Math.floor(seeded(id, 65) * TIES) : 0, skirt: 0, carry: 0, bag: 0 });
     return out;
   }
   const short = shortSleeved(c, false);
@@ -1157,6 +1165,8 @@ export class CrowdView {
   private readonly weapons = new Map<WeaponId, Part>();
   /** A witness's phone held to his ear (Character.phoneTimer). */
   private readonly phone: Part;
+  private readonly envelope: Part;
+  private readonly leaf: Part;
   private readonly cigarette: Part;
   /** One puff of someone smoking: off the lit end, which glows by `draw` (0..1), or the breath from his lips going `way` (Effects). */
   smoke: ((what: 'tip' | 'breath', at: THREE.Vector3, way: THREE.Vector3, draw: number) => void) | null = null;
@@ -1338,6 +1348,11 @@ export class CrowdView {
     const weaponGeo = Object.fromEntries(GUN_IDS.map((g) => [g, gunGeometry(g)])) as Partial<Record<Gun, THREE.BufferGeometry>>;
     this.phone = make(box(0.05, 0.1, 0.016, 0, 0.03, 0), MAX);
     this.phone.mesh.name = 'held-phone';
+    this.envelope = make(box(0.115, 0.215, 0.007, 0, 0, 0), 4);
+    this.envelope.mesh.name = 'held-envelope';
+    this.leaf = make(leafGeometry(), 1);
+    this.leaf.mesh.name = 'held-page';
+    (this.leaf.mesh.material as THREE.MeshStandardMaterial).map = leafTexture();
     this.cigarette = make(cigaretteGeometry(), 24);
     this.cigarette.mesh.name = 'held-cigarette';
     // Melee weapons and throwables (weaponModels.ts heldModel): along +y out of the fist, coloured by their vertices.
@@ -1933,7 +1948,7 @@ export class CrowdView {
     this.camX = camX;
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
-    this.phone.n = 0;
+    this.phone.n = this.envelope.n = this.leaf.n = 0;
     this.cigarette.n = 0;
     this.frame++;
     this.time += dt;
@@ -2066,6 +2081,8 @@ export class CrowdView {
       uploadLive(p.mesh.geometry.getAttribute('instanceMag') as THREE.BufferAttribute, p.n);
     }
     finish(this.phone);
+    finish(this.envelope);
+    finish(this.leaf);
     finish(this.cigarette);
     const far = this.far;
     far.geometry.instanceCount = far.n;
@@ -2590,11 +2607,22 @@ export class CrowdView {
       this.guard(b, s, blow, combo, a.yaw);
       free = 0;
     } else if (handsUp) {
+      if (c.shopAct !== 2) b.pressing = -1;
+      else if (b.pressing < 0) b.pressing = this.time;
+      const down = b.pressing < 0 ? 0 : smoothstep(0.1, 1.5, this.time - b.pressing);
       for (const side of [0, 1] as const) {
         const sg = side ? -1 : 1;
         S.pa.copy(side ? S.shR : S.shL).addScaledVector(high, 0.3 * s).addScaledVector(left, sg * 0.17 * s).addScaledVector(fwd, 0.12 * s);
         pole.copy(left).multiplyScalar(sg).addScaledVector(high, -0.7).addScaledVector(fwd, -0.2);
-        this.palmOn(b, side, S.pa, S.pb.copy(high).addScaledVector(left, sg * 0.12), fwd, pole, 0);
+        S.pb.copy(high).addScaledVector(left, sg * 0.12);
+        S.d1.copy(fwd);
+        if (side && down > 0) {
+          // The bank's teller (sim/bank.ts): the right hand sinks to the button on the counter, palm down.
+          S.pa.addScaledVector(high, -0.62 * s * down).addScaledVector(fwd, 0.46 * s * down);
+          S.pb.lerp(fwd, down).normalize();
+          S.d1.lerp(high, -down).normalize();
+        }
+        this.palmOn(b, side, S.pa, S.pb, S.d1, pole, 0);
       }
       free = 0;
     } else if (entering && !walk) {
@@ -2604,12 +2632,19 @@ export class CrowdView {
       this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.3), S.d1.copy(left).addScaledVector(high, -0.4), pole);
       free = 1;
     } else if (c.talk?.gives && calm) {
-      // Held out to whoever they talk to, on an open palm: a gun, or a fold of notes.
+      // Held out to whoever they talk to, on an open palm: a gun, a fold of notes, an envelope, or a page out of a book.
       S.pa.copy(S.shR).addScaledVector(fwd, 0.46 * s).addScaledVector(high, -0.24 * s).addScaledVector(left, 0.1);
       pole.copy(high).negate().addScaledVector(left, -0.4).addScaledVector(fwd, -0.3);
       this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.25), S.d1.copy(high), pole);
       const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
-      if (gun) {
+      if (c.talk.gives === 'page' || c.talk.gives === 'envelope') {
+        // Paper lies across the palm, its head to whoever holds it and its face tipped up to whoever is to read it.
+        const page = c.talk.gives === 'page';
+        const face = S.d1.copy(high).multiplyScalar(0.75).addScaledVector(fwd, 0.66).normalize();
+        const head = S.d2.copy(high).multiplyScalar(0.66).addScaledVector(fwd, -0.75).normalize();
+        S.inst.makeBasis(S.hold2.crossVectors(head, face), head, face).setPosition(S.pa.addScaledVector(high, 0.075 * s).addScaledVector(fwd, 0.04 * s));
+        this.put(page ? this.leaf : this.envelope, S.inst, page ? 0xffffff : 0xe8dcbc);
+      } else if (gun) {
         // Flat on the palm, the grip to whoever takes it, the muzzle aside and a little back at himself.
         const y = S.pb.copy(fwd).multiplyScalar(-0.94).addScaledVector(left, -0.34).normalize();
         const x = S.d1.copy(high).negate();

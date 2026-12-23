@@ -84,10 +84,12 @@ export function table(runs: FinaleRun[]): string {
 
 /**
  * Last Call's finale: the box, a car on the lane by the lot, and the route bot out to Coyote Pass while the alarm holds
- * the stars, then losing them in the valley as the flee bot does (`max` s from the alarm at most).
+ * the stars, then losing them in the valley as the flee bot does, and down to the lake (`max` s from the alarm at most).
+ * `stops`: he pulls up by Dex's crate until the helicopter has had it, as the job asks; otherwise he drives by.
  */
-export function finaleRun(seed: number, max = 480): FinaleRun {
+export function finaleRun(seed: number, max = 480, stops = false, look?: (sim: Sim) => void): FinaleRun {
   const sim = gameSim('last_call', seed);
+  look?.(sim);
   const mk = sim.interactions.markers.find((m) => m.kind === 'mission' && m.ref === 'last_call')!;
   teleport(sim, mk.x, mk.z);
   sim.update(1 / 60, input());
@@ -100,11 +102,23 @@ export function finaleRun(seed: number, max = 480): FinaleRun {
   skipIntro(sim, () => /^Get to Vera's Thunderhoof/.test(sim.missions.active?.objectiveText ?? ''), 5);
   // On foot from the box: he runs for Vera's car (or whatever car is nearer), as person() does after a bail-out.
   let pass = -1;
-  const pinned = () => (sim.missions.active?.checkpointReached ?? 0) < 2;
+  const at = () => sim.missions.active?.checkpointReached ?? 0;
+  const pinned = () => at() < 3;
   return drive(sim, seed, t0, max, (v) => {
-    const bot = routeBot(sim, v, () => (pinned() ? s.passMouth : null));
+    const bot = routeBot(sim, v, () => (pinned() ? s.passMouth : at() < 4 ? null : s.lake));
     return () => {
       if (pass < 0 && !pinned()) pass = sim.time - t0;
+      const crate = Math.hypot(v.pos.x - s.crate.x, v.pos.z - s.crate.z);
+      if (stops && crate < 150 && sim.police.heliOrder === 'up') {
+        const most = crate < 30 ? 1 : 12;
+        return { ...bot(), throttle: v.forwardSpeed < most && most > 1 ? 0.5 : 0, brake: v.forwardSpeed > most ? 1 : 0 };
+      }
+      // (The bot keeps to the roads: the pull-out is beside one.)
+      if (at() >= 4 && Math.hypot(v.pos.x - s.lake.x, v.pos.z - s.lake.z) < 32) {
+        v.pos.x = s.lake.x;
+        v.pos.z = s.lake.z;
+        v.vel.x = v.vel.z = 0;
+      }
       return bot();
     };
   }, () => pass);
