@@ -5,7 +5,7 @@
 // it, and puts new ones round the corner from where they are wanted, walking that way: nobody appears before his eyes.
 
 import { clamp } from '../core/math';
-import { rectContains } from '../world/layout';
+import { rectContains, type Rect } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 
 export type PavementKind = 'shops' | 'offices' | 'homes' | 'works' | 'park' | 'beach' | 'coast';
@@ -56,7 +56,7 @@ const DAY: Record<PavementKind, Day> = {
 };
 const RAIN: Record<PavementKind, number> = { shops: 0.55, offices: 0.7, homes: 0.5, works: 0.8, park: 0.12, beach: 0.06, coast: 0.1 };
 
-function at(day: Day, h: number): number {
+function level(day: Day, h: number): number {
   for (let i = 1; i < day.length; i++) {
     const [h1, v1] = day[i]!;
     if (h > h1) continue;
@@ -68,7 +68,12 @@ function at(day: Day, h: number): number {
 
 /** The people a metre a stretch of `kind` has at `hour`, of its busiest, in the `rain` (0 to 1). */
 export function share(kind: PavementKind, hour: number, rain: number): number {
-  return at(DAY[kind], hour) * (1 + (RAIN[kind] - 1) * clamp(rain * 2, 0, 1));
+  return level(DAY[kind], hour) * (1 + (RAIN[kind] - 1) * clamp(rain * 2, 0, 1));
+}
+
+/** Which of the blocks or buildings (x, z) is in: the one place here that asks for their shapes. */
+function at<T extends { rect: Rect }>(among: readonly T[], x: number, z: number): T | undefined {
+  return among.find((f) => rectContains(f.rect, x, z));
 }
 
 const cache = new WeakMap<StaticWorld, Cell[]>();
@@ -92,11 +97,11 @@ export function pavementCells(world: StaticWorld): Cell[] {
       const x = p.x + ux * l * ((k + 0.5) / n);
       const z = p.z + uz * l * ((k + 0.5) / n);
       // What stands behind the pavement, on either side of the line.
-      const built = [8, -8].map((o) => layout.buildings.find((f) => rectContains(f.rect, x - uz * o, z + ux * o))?.ground).find((g) => g !== undefined && g !== 'none');
-      const district = layout.blocks.find((f) => rectContains(f.rect, x, z))?.district;
+      const built = [8, -8].map((o) => at(layout.buildings, x - uz * o, z + ux * o)?.ground).find((g) => g !== undefined && g !== 'none');
+      const district = at(layout.blocks, x, z)?.district;
       let kind: PavementKind = 'homes';
       let full = 0.03;
-      if (!district) [kind, full] = x > layout.bounds.beachStartX - 12 ? ['beach', 0.34] : ['coast', 0.035];
+      if (!district) [kind, full] = world.districtAt(x, z) === 'beach' ? ['beach', 0.34] : ['coast', 0.035];
       else if (district === 'docks') [kind, full] = ['works', 0.065];
       else if (district === 'park') [kind, full] = ['park', 0.07];
       else if (district === 'hillcrest') [kind, full] = built === 'shops' ? ['shops', 0.045] : ['homes', 0.03];

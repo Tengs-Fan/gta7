@@ -800,7 +800,7 @@ describe('looking in shop windows', () => {
 });
 
 describe('against a wall and at the bus stops', () => {
-  interface PostView { kind: 'wall' | 'bus'; x: number; z: number; yaw: number; by: Character | null; edgeA: number; edgeB: number }
+  interface PostView { kind: 'wall' | 'bus' | 'work'; x: number; z: number; yaw: number; by: Character | null; edgeA: number; edgeB: number }
   const posts = (sim: Sim) => (sim.peds.life as unknown as { posts: PostView[] }).posts;
 
   /** Someone walking who has just chosen a post of `kind`. */
@@ -829,6 +829,7 @@ describe('against a wall and at the bus stops', () => {
       expect(sim.world.isFree(p.x, p.z, 0.36)).toBe(true);
       expect(sim.world.isOnRoad(p.x, p.z)).toBe(false);
       if (p.kind === 'wall') expect(sim.world.isFree(p.x - Math.sin(p.yaw) * 0.5, p.z - Math.cos(p.yaw) * 0.5, 0.05)).toBe(false);
+      else if (p.kind === 'work') expect(sim.world.isFree(p.x + Math.sin(p.yaw) * 0.8, p.z + Math.cos(p.yaw) * 0.8, 0.1)).toBe(false);
       else expect(sim.world.isOnRoad(p.x + Math.sin(p.yaw) * 2.2, p.z + Math.cos(p.yaw) * 2.2)).toBe(true);
     }
   });

@@ -344,9 +344,9 @@ export class PedSystem {
     for (const c of this.sim.characters) {
       if (c.removed || c.persistent || c.isPlayer || !c.alive || c.owner !== 'ped') continue;
       let best: Wanted | null = null;
-      let bd = 13;
+      let bd = 11;
       for (const w of plan) {
-        const d = Math.abs(w.cell.x - c.pos.x) + Math.abs(w.cell.z - c.pos.z);
+        const d = Math.hypot(w.cell.x - c.pos.x, w.cell.z - c.pos.z);
         if (d < bd) {
           bd = d;
           best = w;

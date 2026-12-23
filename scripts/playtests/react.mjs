@@ -548,6 +548,8 @@ const SCENES = {
         const [fx, fz] = [Math.sin(at.yaw), Math.cos(at.yaw)];
         R.cam = { x: at.x - fx * 3.5, y: 2.1, z: at.z - fz * 3.5, tx: at.x + fx * 20, ty: 1.5, tz: at.z + fz * 20 };
         R.step(60 * 20, () => ({ yaw: at.yaw }));
+        // (Drawn long enough that everybody has faded in, crowd.ts PED_FADE_IN.)
+        for (let k = 0; k < 5; k++) R.step(12, () => ({ yaw: at.yaw }));
         return sim.characters.filter((c) => c.owner === 'ped' && !c.removed && Math.hypot(c.pos.x - at.x, c.pos.z - at.z) < 90 && (c.pos.x - at.x) * fx + (c.pos.z - at.z) * fz > 0).length;
       }, { view: VIEWS.find((v) => v.name === name), hour: Number(hour) });
       t.note(`${name} at ${hour}: ${n} people ahead within 90 m`);

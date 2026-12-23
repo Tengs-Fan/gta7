@@ -501,13 +501,13 @@ export class StreetLife {
     for (const p of world.layout.props) {
       // (The lowest of a stack; its doors are at its ends.)
       if (p.kind !== 'container' || !p.w || !p.d || p.y > 1) continue;
-      const alongX = p.w > p.d;
+      const [ux, uz] = [Math.sin(p.rot), Math.cos(p.rot)];
       for (const end of [-1, 1]) {
         const out = end * (Math.max(p.w, p.d) / 2 + WORK_OUT);
-        const [x, z] = alongX ? [p.x + out, p.z] : [p.x, p.z + out];
+        const [x, z] = [p.x + ux * out, p.z + uz * out];
         // (Between two end to end there is room for one.)
         if (this.posts.some((o) => o.kind === 'work' && Math.hypot(o.x - x, o.z - z) < 1.6)) continue;
-        add('work', x, z, alongX ? Math.atan2(-end, 0) : Math.atan2(0, -end));
+        add('work', x, z, Math.atan2(-end * ux, -end * uz));
       }
     }
   }
