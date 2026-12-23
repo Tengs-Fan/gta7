@@ -236,7 +236,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   Someone sitting gets up and runs from gunfire, from a car coming at the bench or the bench knocked over, and gets up and walks on when it rains.
   Shot dead there he stays slumped over his knees, and nobody sits down beside him.
   Two or three stop together on the pavement, out of the walkers' way, face each other for half a minute and go their ways, sooner for a car on the pavement, gunfire or you shoving through; a few stop at the shop windows for a look.
-  Others stand with their backs to a wall for a minute, with a cigarette, a phone or neither, and wait at the city's bus stops (a blue sign on a lamp post), looking up the road; a pair on a bench may talk, someone alone there may read his phone, and a few walk along on a call.
+  Others stand with their backs to a wall for a minute, with a cigarette, a phone or neither, and wait at the city's bus stops (a blue sign on a lamp post), looking up the road until a bus calls: it draws in to the kerb, one or two get off and on by its front door, and it drives on (only with you near, and never while a clock runs); a pair on a bench may talk, someone alone there may read his phone, and a few walk along on a call.
   At a signalised crossing people wait at the kerb facing over the road and set off a moment after the walk signal comes on, not as one; anyone who would still be on the crossing when the traffic gets its green hurries over at a jog, and some cross late at a jog rather than wait out the lights.
   None of it happens on a mission's characters, the police or the gangs, and none of it starts while a clock runs.
   Pedestrians cross on the walk signal, flee from gunfire and explosions, put their hands up, cower or run at gunpoint, and some fight back, above all the street gangs: Los Tiburones (teal; Docks and Westside) and Los Halcones (red and gold; Southgate), each with its own cars and turf, shown on the map.
@@ -557,7 +557,6 @@ All of these are minor; the most noticeable come first.
 - AzuraLink's beam is drawn only, and its pylons stop boats and swimmers but nothing else: bullets, line of sight and the camera pass through both (its stations are solid).
 - At one star, an officer who ends up in the sea while you are swimming treads water until you leave it; swimming away still loses the star.
 - Officers on a pier cannot get back to a cruiser standing in the surf beside it: while you are wanted they pace back and forth at the pier's land end, and once you are not they give up and leave the car sitting dark in the water.
-- The buses do not stop at the bus stops: whoever waits at one gives up after a minute or two and walks on.
 - A shot aimed at you that misses can still fly on and hit an officer standing behind you.
 - A gunman firing from a tight gap beside a vehicle now and then puts a stray round into it.
 - A police car shoved into shallow water stays put there while you are close by.

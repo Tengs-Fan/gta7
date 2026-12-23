@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { characterGeometries } from '../../src/render/characterGeometry';
-import { CrowdView } from '../../src/render/crowd';
+import { CrowdView, runsOff } from '../../src/render/crowd';
 import { isWoman } from '../../src/sim/appearance';
 import { stepCharacter, type CharacterPhysicsHost } from '../../src/sim/characterPhysics';
 import { Character, type Appearance } from '../../src/sim/entities';
@@ -108,6 +108,21 @@ function walk(c: Character, speed: number, seconds: number, sample: (cv: CrowdVi
     if (i >= 240) sample(cv);
   }
 }
+
+describe('fists up after a blow', () => {
+  it('stay up while a shove sends him back, and come down as he runs, whichever way he faces', () => {
+    for (const heading of [0, 1, 2.5, -2]) {
+      const c = person(3);
+      c.heading = heading;
+      const going = (v: number): boolean => {
+        c.vel.x = Math.sin(heading) * v;
+        c.vel.z = Math.cos(heading) * v;
+        return runsOff(c);
+      };
+      expect([going(0), going(1.8), going(-3.4), going(5)]).toEqual([false, false, false, true]);
+    }
+  });
+});
 
 describe('standing about', () => {
   it('he rests on one leg, the other knee bent and that foot forward, both soles flat on the ground inside his collision circle', () => {

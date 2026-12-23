@@ -1043,6 +1043,8 @@ const STARE_NEAR = 13;
 const PUNCH_TIME = 0.32;
 /** His fists stay up this long after a blow (s). */
 const GUARD_FOR = 1.1;
+/** Fists come down as he runs, but not as a shove sends him back just as fast. */
+export const runsOff = (c: Character): boolean => c.vel.x * Math.sin(c.heading) + c.vel.z * Math.cos(c.heading) >= 2.5;
 /** A player hit with a fist has them up this long (s). */
 const BOXED_FOR = 3;
 /** A rod in the right fist, along its +y; a phone at the ear, and one being read (the phone's length its y, its face its z). */
@@ -2431,7 +2433,7 @@ export class CrowdView {
     // Once he has struck, his fists stay up a moment.
     const anim = this.lie.get(c.id);
     if (anim && (punching || this.boxed.has(c))) anim.guard = Math.max(anim.guard, this.time + GUARD_FOR);
-    const fists = weapon === 'fists' && up && (punching || aim || fistsUp(c) || (!!anim && this.time < anim.guard && (c.speed < 2.5 || (this.boxed.has(c) && c.moveSpeed < 2.5))));
+    const fists = weapon === 'fists' && up && (punching || aim || fistsUp(c) || (!!anim && this.time < anim.guard && !runsOff(c)));
     const held = !isGun(weapon) && weapon !== 'fists' && up ? weapon : null;
     const swingAt = held && c.punchTimer > 0 ? clamp(1 - c.punchTimer / SWING_TIME, 0, 1) : -1;
     const blow = punching ? clamp(1 - c.punchTimer / PUNCH_TIME, 0, 1) : -1;

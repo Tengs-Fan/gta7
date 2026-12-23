@@ -10,6 +10,7 @@
 //
 // Everything is drawn from its own random generator.
 
+import { kerbRoom } from './buses';
 import { clamp, pointSegDist } from '../core/math';
 import { Rng } from '../core/rng';
 import type { Lane } from '../world/roads';
@@ -381,12 +382,13 @@ export class Tactics {
       }
       const lane = near && ai.policy === 'traffic' ? ai.currentLane() : null;
       if (!lane) {
-        ai.ease = null;
+        // (A bus drawing up at its stop has an ease of its own.)
+        if (!sim.buses.calls.has(v)) ai.ease = null;
         continue;
       }
       // Out of the middle lanes there is nowhere to pull over to: slower, and to the side of the lane.
       const outer = lane.index === lane.lanesInDir - 1;
-      ai.ease = { cap: outer ? 3 : 6, shift: outer ? Math.max(0, 1.9 - Math.max(0, v.halfW - 0.95)) : 0.5 };
+      ai.ease = { cap: outer ? 3 : 6, shift: outer ? Math.max(0, kerbRoom(lane, v) - 0.15) : 0.5 };
     }
   }
 }

@@ -323,6 +323,7 @@ const vehicleStatus: Codec<VehicleStatus> = {
     w.f32(fin(v.health));
     flagsOut(w, [v.burning, v.destroyed, v.flipped, v.airborne, v.inWater, v.doorOpen]);
     w.u8(clampInt(v.wreckTime, 0, 255));
+    w.u8(clampInt(v.atStop + 1, 0, 255));
     w.varu(v.driver);
     w.varu(v.passengers.length);
     for (const p of v.passengers) w.varu(p);
@@ -331,11 +332,12 @@ const vehicleStatus: Codec<VehicleStatus> = {
     const health = rFinite(r, r.f32);
     const [burning, destroyed, flipped, airborne, inWater, doorOpen] = flagsIn(r, 6) as [boolean, boolean, boolean, boolean, boolean, boolean];
     const wreckTime = r.u8();
+    const atStop = r.u8() - 1;
     const driver = r.varu();
     const n = r.count(1, 32);
     const passengers: number[] = [];
     for (let i = 0; i < n; i++) passengers.push(r.varu());
-    return { health, burning, destroyed, flipped, airborne, inWater, doorOpen, wreckTime, driver, passengers };
+    return { health, burning, destroyed, flipped, airborne, inWater, doorOpen, atStop, wreckTime, driver, passengers };
   },
 };
 

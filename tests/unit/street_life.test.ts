@@ -674,11 +674,8 @@ describe('waiting to cross', () => {
 
 describe('waiting as a clock starts and stops', () => {
   it('people who came to a red crossing on the clock stay there as it stops, up to the kerb and no further, and none of them on the road', () => {
-    // (Who comes to a light in that time is chance, and changes with whatever else goes on in the city: the first two
-    // seeds with more than one waiting.)
-    let seen = 0;
-    for (let seed = 5; seen < 2; seed++) {
-      expect(seed, 'crowds with people waiting').toBeLessThan(25);
+    // (Seeds with two people or more waiting as the clock stops.)
+    for (const seed of [1, 4, 10]) {
       const sim = makeSim({ world: world(), ambient: true, police: false, seed, startHour: 12 });
       let clock = false;
       Object.defineProperty(sim.traffic, 'onTheClock', { get: () => clock });
@@ -686,8 +683,7 @@ describe('waiting as a clock starts and stops', () => {
       clock = true;
       step(sim, 40);
       const waiting = new Map(sim.characters.filter((c) => !c.removed && c.brain?.mode === 'cross').map((c) => [c, { x: c.pos.x, z: c.pos.z }]));
-      if (waiting.size < 2) continue;
-      seen++;
+      expect(waiting.size).toBeGreaterThan(1);
       clock = false;
       const spread: string[] = [];
       for (let t = 0; t < 15; t += DT) {
