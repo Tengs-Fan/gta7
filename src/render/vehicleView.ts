@@ -215,11 +215,15 @@ const WHEEL_REACH = WHEEL_AHEAD + SKELETON.shoulderY * REF_RIDER * Math.sin(SEAT
 /** The lowest the roof or the glass comes over length position z of a cabin (what a rider's head must stay under). */
 export function cabinCeiling(c: CabinLayout, z: number): number {
   const outline = outlineCeiling(c, z);
-  if (!c.over || z < c.over.z0) return outline;
   // The roof as modelled rises over the windows' outline; its lining takes a couple of centimetres of that.
-  const k = clamp((z - c.over.z0) / OVER_STEP, 0, c.over.y.length - 1);
-  const i = Math.min(Math.floor(k), c.over.y.length - 2);
-  return Math.max(outline, Math.min(outline + 0.08, lerp(c.over.y[i]!, c.over.y[i + 1]!, k - i) - 0.02));
+  return c.over && z >= c.over.z0 ? Math.max(outline, Math.min(outline + 0.08, drawnOver(c.over, z) - 0.02)) : outline;
+}
+
+/** The roof or the windscreen as modelled over length position z (roofOver). */
+function drawnOver(over: NonNullable<CabinLayout['over']>, z: number): number {
+  const k = clamp((z - over.z0) / OVER_STEP, 0, over.y.length - 1);
+  const i = Math.min(Math.floor(k), over.y.length - 2);
+  return lerp(over.y[i]!, over.y[i + 1]!, k - i);
 }
 
 const OVER_STEP = 0.05;
@@ -243,15 +247,27 @@ const CAP_TOPS: ReadonlyArray<readonly [number, number]> = [
   [0.295, 0.25],
 ];
 
+/** Who sits there: the figure built in code (sim/pose.ts), or a scanned man or woman (render/people), whose heads are lower on the shoulders. */
+export type SeatBody = 'figure' | 'man' | 'woman';
+/** How far the eyes and the top of the head (its hair with it) are over the neck's joint, x height. */
+const HEADS: Readonly<Record<SeatBody, { readonly eyes: number; readonly top: number }>> = {
+  figure: { eyes: 0.215, top: 0.34 },
+  man: { eyes: 0.152, top: 0.295 },
+  woman: { eyes: 0.078, top: 0.225 },
+};
+const BODIES = ['figure', 'man', 'woman'] as const;
+
 /** How far the head of a rider seated at (y, z) with recline r pokes into the headroom (<= 0 when it fits). */
-function headOver(c: CabinLayout, y: number, z: number, r: number, s: number, hat: boolean): number {
+function headOver(c: CabinLayout, y: number, z: number, r: number, s: number, hat: boolean, body: SeatBody): number {
   const neckY = y + SKELETON.neckY * s * Math.cos(r);
   const neckZ = z - SKELETON.neckY * s * Math.sin(r);
   // The head is pitched forward by 0.8 of the recline (CrowdView), so it leans back by 0.2 of it.
   const ch = Math.cos(0.2 * r);
   const sh = Math.sin(0.2 * r);
+  const low = HEADS[body].top - HEADS.figure.top;
   let over = -Infinity;
-  for (const [ly, lz] of hat ? CAP_TOPS : HEAD_TOPS) {
+  for (const [top, lz] of hat ? CAP_TOPS : HEAD_TOPS) {
+    const ly = top + low;
     const py = neckY + (ly * ch + lz * sh) * s;
     const pz = neckZ + (-ly * sh + lz * ch) * s;
     over = Math.max(over, py + SEAT_HEADROOM - cabinCeiling(c, pz));
@@ -265,15 +281,15 @@ function headOver(c: CabinLayout, y: number, z: number, r: number, s: number, ha
  * under shoulders at the same height, which keeps the legs of a rider in a low car inside its body (seatLow), and helps
  * his head where the roof comes down in front of it (a raked windscreen): the least recline that does best is taken.
  */
-export function riderSeat(c: CabinLayout, rear: boolean, height: number, hat: boolean, out: RiderSeat): RiderSeat {
+export function riderSeat(c: CabinLayout, rear: boolean, height: number, hat: boolean, out: RiderSeat, body: SeatBody = 'figure'): RiderSeat {
   // (Worked out once per finished cabin and rider: CrowdView asks every frame for every seated rider, the same answer
   // while he sits, 21 KB of closures a frame on a street. computeLayout, which changes the cabin as it goes, asks
   // seatFor itself.)
   let byRider = seats.get(c);
   if (!byRider) seats.set(c, (byRider = new Map()));
-  const key = Math.round(height * 1e5) * 4 + (rear ? 2 : 0) + (hat ? 1 : 0);
+  const key = (Math.round(height * 1e5) * 4 + (rear ? 2 : 0) + (hat ? 1 : 0)) * 3 + BODIES.indexOf(body);
   let seat = byRider.get(key);
-  if (!seat) byRider.set(key, (seat = seatFor(c, rear, height, hat, { y: 0, z: 0, recline: 0 })));
+  if (!seat) byRider.set(key, (seat = seatFor(c, rear, height, hat, { y: 0, z: 0, recline: 0 }, body)));
   out.y = seat.y;
   out.z = seat.z;
   out.recline = seat.recline;
@@ -283,16 +299,16 @@ export function riderSeat(c: CabinLayout, rear: boolean, height: number, hat: bo
 /** The seats worked out so far, per cabin layout, by rider (riderSeat). */
 const seats = new WeakMap<CabinLayout, Map<number, Readonly<RiderSeat>>>();
 
-function seatFor(c: CabinLayout, rear: boolean, height: number, hat: boolean, out: RiderSeat): RiderSeat {
+function seatFor(c: CabinLayout, rear: boolean, height: number, hat: boolean, out: RiderSeat, body: SeatBody = 'figure'): RiderSeat {
   const s = height;
   const z = rear && c.rearZ !== null ? c.rearZ : c.frontZ;
   // In front of an authored car the eyes come first: at EYE_UP of the side window (no higher over a van's sill than a
   // person sits), so the sill never cuts a face. Everywhere else the shoulders sit just over the waistline.
   const w = rear ? null : c.window;
   const eyes = w ? w.sill + Math.min(EYE_UP * (w.top - w.sill), 0.45) : 0;
-  const hipFor = (r: number): number => (w ? eyes - (SKELETON.neckY * Math.cos(r) + EYE_OVER_NECK) * s : c.floor + SEAT_SHOULDER_CLEAR - SKELETON.shoulderY * s * Math.cos(r));
+  const hipFor = (r: number): number => (w ? eyes - (SKELETON.neckY * Math.cos(r) + HEADS[body].eyes) * s : c.floor + SEAT_SHOULDER_CLEAR - SKELETON.shoulderY * s * Math.cos(r));
   // (Bounded: a head corner outside the cabin's length would see no roof at all.)
-  const overAt = (r: number): number => clamp(headOver(c, hipFor(r), z, r, s, hat), 0, 0.5);
+  const overAt = (r: number): number => clamp(headOver(c, hipFor(r), z, r, s, hat, body), 0, 0.5);
   let recline = c.recline;
   let over = overAt(recline);
   let fits = hipFor(recline) - over >= c.seatLow;
@@ -316,9 +332,8 @@ function seatFor(c: CabinLayout, rear: boolean, height: number, hat: boolean, ou
   return out;
 }
 
-/** Where the eyes of whoever sits in front are up the side window, and how far they are over the neck's joint (x height). */
+/** Where the eyes of whoever sits in front are up the side window. */
 const EYE_UP = 0.6;
-const EYE_OVER_NECK = 0.215;
 
 /** What the riders of the front seats at (x, z) have beside and over them in `model`. */
 function drawnRoom(model: CarModel | null, x: number, z: number): Pick<CabinLayout, 'window' | 'over'> {
@@ -436,6 +451,8 @@ function computeLayout(kind: VehicleKind, prof: Profile, model: CarModel | null)
   // Riders sit no lower than their thighs' depth over the body's bevelled floor pan.
   const seatLow = prof.body[0]![1] - BEVEL + THIGH_LOW;
   const layout = { floor, frontZ, seatX: hw * 0.45, footwell: FOOTWELL, rearZ, recline: SEAT_RECLINE, seatLow, wheel, glass: prof.cabin, roof: { z0: rt[0] - 0.03, z1: ft[0] + 0.03, y: model ? model.roofY : top - 0.015 }, glassMargin: model ? -MODEL_GLASS_CLEAR : CABIN_GLASS_BEVEL * 0.4, ...drawnRoom(model, hw * 0.45, frontZ) };
+  // The wheel's rim stays under the glass as modelled, which bows back towards the pillars.
+  while (layout.over && layout.wheel.z > frontZ + 0.3 && drawnOver(layout.over, layout.wheel.z + WHEEL_RADIUS * Math.sin(WHEEL_TILT)) < rimTop + 0.04) layout.wheel = { ...layout.wheel, z: layout.wheel.z - 0.02 };
   // An imported body's roof is its own (it is not cut back for the chase camera): the riders sit under it.
   const high = model && HIGH_SEATS[kind];
   if (high) {

@@ -343,6 +343,7 @@ class Muscle(Sedan):
     intake = [(-1, 0.43), (0.0, 0.43, 0), (0.62, 0.43, 0.04), (0.70, 0.30, 0.03), (0.64, 0.245, 0.03), (0.0, 0.235, 0), (-1, 0.235)]
     fog = None
     bonnet_edge = [(0, 0.822), (0.30, 0.822), (0.6, 0.826), (0.82, 0.832), (0.92, 0.838)]
+    bonnet_front = [(-0.1, 2.39), (0.0, 2.39), (0.25, 2.386), (0.45, 2.36), (0.62, 2.31), (0.74, 2.24), (0.79, 2.17)]
     bonnet_side = [(0.79, 2.18), (0.80, 1.9), (0.80, 1.5), (0.795, 1.15), (0.775, 0.90)]
     cowl, cowl_x = 0.05, 0.73
     doors = [
@@ -634,7 +635,9 @@ def build(c, h=None):
         s.stroke(side_view, smooth_line(d), W, outer)
     for d in [c.door_foot, *c.side_lines]:
         s.stroke(side_view, smooth_line(d), W, outer)
-    if c.bonnet_edge:
+    if c.bonnet_front:
+        s.stroke(top_view, smooth_line(c.bonnet_front), W, lambda P: (P[:, 2] > 1.8) & (P[:, 1] > 0.78))
+    elif c.bonnet_edge:
         s.stroke(fv, smooth_line(c.bonnet_edge), W, front)
     if c.bonnet_side:
         s.stroke(top_view, smooth_line(c.bonnet_side), W, lambda P: (P[:, 2] > 0) & (P[:, 1] > c.top(P[:, 2]) - 0.12))
