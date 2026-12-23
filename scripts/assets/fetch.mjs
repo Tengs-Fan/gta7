@@ -16,8 +16,8 @@ import { readSources, writeSources, srcPath, SRC_DIR } from './lib.mjs';
 const args = new Set(process.argv.slice(2));
 const record = args.has('--record');
 const verifyOnly = args.has('--verify');
-// Poly Haven asks API users for a unique agent; the other hosts accept it too.
-const USER_AGENT = 'gta7-assets (https://github.com/tengs-fan/gta7)';
+// Poly Haven asks for an agent of one's own; a generic name serves, and names neither the owner nor the project.
+const USER_AGENT = 'asset-fetch/1.0';
 
 function sha256File(file) {
   const h = createHash('sha256');
