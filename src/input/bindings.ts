@@ -30,6 +30,7 @@ export const ACTIONS = [
   { id: 'phone', label: 'Phone', key: 'Tab' },
   { id: 'map', label: 'Map', key: 'KeyM' },
   { id: 'camera', label: 'Camera distance', key: 'KeyV' },
+  { id: 'lookBack', label: 'Look back (driving)', key: 'KeyC' },
   { id: 'pause', label: 'Pause', key: 'KeyP' },
 ] as const satisfies readonly ActionDef[];
 

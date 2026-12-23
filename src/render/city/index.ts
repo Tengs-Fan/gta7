@@ -7,6 +7,7 @@ import type { StaticWorld } from '../../world/staticWorld';
 import { CulledStaticMesh, spatialGeometry, StaticVisibility } from '../spatial';
 import { WetGround } from '../wetGround';
 import { groundSurface, type GroundTex } from '../textures';
+import { Overhangs } from '../overhangs';
 import { buildBuildings, buildSigns, buildingTextures, occupancy } from './buildings';
 import { LOD_REACH, type LodBatch, type LodMesh } from './kitLod';
 import type { BuildingUniforms } from './facadeShader';
@@ -44,6 +45,8 @@ export class CityView {
   readonly highDetail: THREE.Material[] = [];
   /** The shrubs of the street planters against the shop and lobby fronts, for PropsView to plant (the boxes are drawn here). */
   readonly planters: PlanterSpot[] = [];
+  /** The awnings and canopies over the pavement, for the chase camera to keep under. */
+  readonly overhangs = new Overhangs();
   /** The wet-ground patch on the paved surfaces (roads, markings, pavements, plazas, car parks, boardwalk, piers). */
   readonly wet = new WetGround();
   /** The ground's PBR materials, detail patches and anisotropy (roads, sidewalks, lawns, sand). */
@@ -56,7 +59,7 @@ export class CityView {
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
 
-  constructor(readonly world: StaticWorld, private readonly chunkSize = Infinity, readonly software = false) {
+  constructor(readonly world: StaticWorld, readonly chunkSize = Infinity, readonly software = false) {
     this.group.name = 'city';
     this.ground = new GroundSurfaces(software);
     if (software) this.buildingU.skyline.value = 0;
@@ -124,9 +127,13 @@ export class CityView {
   private readonly lods: LodMesh[] = [];
   private lodReach: number = LOD_REACH.high;
 
+  /** The shop fronts' joinery and glass, which Dry Creek's stores share (country/town.ts); none without the street kit. */
+  shopMaterials: { trim: THREE.Material; glass: THREE.Material } | null = null;
+
   /** The kit's fronts, drawn whole near the camera and coarse beyond (city/kitLod.ts; hardware tiers only). */
-  addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false): void {
-    for (const m of batch.meshes(mat, this.chunkSize)) {
+  addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false): THREE.Mesh[] {
+    const meshes = batch.meshes(mat, this.chunkSize);
+    for (const m of meshes) {
       m.name = name;
       m.castShadow = shadow;
       m.receiveShadow = true;
@@ -135,6 +142,7 @@ export class CityView {
       this.lods.push(m);
       this.group.add(m);
     }
+    return meshes;
   }
 
   /** Which fronts are whole for a camera at (x, z), `zoom` times closer than its field of view at rest. */

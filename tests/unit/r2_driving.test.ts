@@ -300,17 +300,19 @@ describe('the speed camera (P34)', () => {
     }
   });
 
-  it('drops and closes in at speed, so the car keeps most of its size as the lens widens', () => {
+  it('drops and draws back a little at speed, and the car keeps most of its size as the lens widens', () => {
     for (const kind of ['compact', 'sedan', 'sports', 'van'] as const) {
       const rest = cruise(kind, 0, 2.5);
       const fast = cruise(kind, 50, 2.5);
       expect(pose(rest).height - pose(fast).height, kind).toBeGreaterThanOrEqual(0.3);
-      // Round 8: the boom closes in (it backed away 18%, and its follow point trailed the car by 2.8 m more).
-      expect(pose(rest).boom - pose(fast).boom, kind).toBeGreaterThanOrEqual(0.5);
+      // The realistic rebuild: the car runs away from the camera with speed (round 8 had the boom close in).
+      const back = pose(fast).boom - pose(rest).boom;
+      expect(back, kind).toBeGreaterThanOrEqual(0.25);
+      expect(back, kind).toBeLessThanOrEqual(0.8);
       // The car's width on screen is its width over the boom times the tangent of half the lens: at 180 km/h no
-      // less than 0.8 of what it is at rest (it was 0.6).
+      // less than 0.68 of what it is at rest (before round 8, with an 18% longer boom and a lagging follow point, 0.6).
       const size = (r: { v: Vehicle; cam: CameraController }) => 1 / (pose(r).boom * Math.tan(THREE.MathUtils.degToRad(r.cam.camera.fov / 2)));
-      expect(size(fast) / size(rest), kind).toBeGreaterThanOrEqual(0.8);
+      expect(size(fast) / size(rest), kind).toBeGreaterThanOrEqual(0.68);
       // And the follow point keeps up with the car at a steady speed.
       const t = camPriv(fast.cam).target;
       expect(Math.hypot(t.x - fast.v.pos.x, t.z - fast.v.pos.z), kind).toBeLessThan(0.3);
@@ -404,7 +406,7 @@ describe('the speed camera (P34)', () => {
     expect(low).toBeLessThan(-0.1);
   });
 
-  it("a hit on the player's car kicks the camera instead of shaking it", () => {
+  it("a hit on the player's car kicks the camera, and only a real crash rattles it after that", () => {
     const R = new GameRenderer(document.createElement('canvas') as unknown as HTMLCanvasElement, world(), { quality: 'low', fov: 68 });
     const { sim, v } = cruise('sedan', 0, 0.2);
     R.attach(sim);
@@ -414,10 +416,17 @@ describe('the speed camera (P34)', () => {
     // Contact on the car's left side (local +X).
     const lx = Math.cos(v.heading);
     const lz = -Math.sin(v.heading);
-    sim.events.emit('impact', { x: v.pos.x + lx * 1.2, y: v.pos.y + 0.6, z: v.pos.z + lz * 1.2, strength: 20, vehicle: v });
+    const hit = (strength: number) => sim.events.emit('impact', { x: v.pos.x + lx * 1.2, y: v.pos.y + 0.6, z: v.pos.z + lz * 1.2, strength, vehicle: v });
+    hit(6);
+    for (let i = 0; i < 4; i++) R.render(DT, false);
+    expect(camPriv(R.cameraCtl).kickPos.length()).toBeGreaterThan(0.01);
+    expect(camPriv(R.cameraCtl).shakeAmt).toBe(0);
+    for (let i = 0; i < 60; i++) R.render(DT, false);
+    hit(20);
     for (let i = 0; i < 4; i++) R.render(DT, false);
     const k = camPriv(R.cameraCtl).kickPos;
-    expect(camPriv(R.cameraCtl).shakeAmt).toBe(0);
+    expect(camPriv(R.cameraCtl).shakeAmt).toBeGreaterThan(0.5);
+    expect(camPriv(R.cameraCtl).shakeAmt).toBeLessThan(1.5);
     expect(k.x * lx + k.z * lz).toBeGreaterThan(0.1);
   });
 });

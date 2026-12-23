@@ -381,7 +381,7 @@ export class PedSystem {
       if (c.removed || !c.brain || c.isLaw || c.isPlayer || !c.alive) continue;
       if (c.state === 'inVehicle' || c === attacker) continue;
       const b = c.brain;
-      if (b.mode === 'stand') continue;
+      if (b.mode === 'stand' || c.contact) continue;
       const d = Math.hypot(c.pos.x - x, c.pos.z - z);
       if (d > radius) continue;
       if (attacker && this.allied(c, attacker)) {
@@ -523,6 +523,8 @@ export class PedSystem {
         continue;
       }
       if (c.state === 'normal' && this.dodge(c, c.brain, dt)) continue;
+      // The story's contacts think for themselves (missions/people.ts).
+      if (c.contact) continue;
       for (const s of aiming) {
         const m = c.brain.mode;
         if (m !== 'wander' && m !== 'idle' && m !== 'cross' && m !== 'sit' && m !== 'chat' && m !== 'browse') break;

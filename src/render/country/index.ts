@@ -13,7 +13,6 @@ import type { ViewState } from '../../sim/viewState';
 import type { Rect } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { CityView } from '../city';
-import { skyPath } from '../environment';
 import type { WindUniforms } from '../props';
 import { COUNTRY_CELL, COUNTRY_FOG_MARGIN, COUNTRY_NEAR, CROP_RING, FLOWER_RING, type FlowerRing, type QualityTier } from '../quality';
 import { spatialGeometry, StaticVisibility } from '../spatial';
@@ -87,8 +86,6 @@ export class CountryView {
   private readonly meadow: Meadow;
   /** Where the camera is, for the animators (update). */
   private readonly cam: Camera = { x: 0, y: 0, z: 0 };
-  private readonly sun = new THREE.Vector3();
-  private readonly moon = new THREE.Vector3();
   /** What the places animate each frame: Moo-Moo's neon cow, the drive-in's screen, the saucer's beacon. */
   private readonly animated: Array<(night: number, time: number, sim: ViewState | null, cam: Camera) => void> = [];
   /** The campground's fire: the renderer lends it the effects (Campfire.sync). */
@@ -165,12 +162,11 @@ export class CountryView {
   }
 
   /**
-   * Each frame, with the camera at (x, y, z): the crops round it, the sunflowers to the sun (`hours`), the windpump's
-   * wheel, and the places' neon and the drive-in's screen (`night`, and the sim's clock and cars).
+   * Each frame, with the camera at (x, y, z): the crops round it, the windpump's wheel, the campfire by the `hours`,
+   * and the places' neon and the drive-in's screen (`night`, and the sim's clock and cars).
    */
   update(x: number, y: number, z: number, night: number, time: number, hours: number, wind: { readonly x: number; readonly z: number }, sim: ViewState | null): void {
-    skyPath(hours, this.sun, this.moon);
-    this.fields.update(x, y, z, this.sun.x, this.sun.z);
+    this.fields.update(x, y, z);
     this.meadow.update(x, z);
     this.farms.update(time, Math.hypot(wind.x, wind.z));
     this.valley.update(night);

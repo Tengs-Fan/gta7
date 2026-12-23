@@ -44,6 +44,8 @@ export interface FrameInput {
   player: PlayerInput;
   lookX: number;
   lookY: number;
+  /** Held in a vehicle: the camera looks out behind it. */
+  lookBack?: boolean;
   ui: UiActions;
   /** Last device that produced input ('kb' or 'pad'), for HUD hints. */
   device: 'kb' | 'pad';
@@ -251,6 +253,9 @@ export class KeyLabels {
   }
 }
 
+/** R3 let go within this long (s) in a vehicle was a tap (see poll). */
+const STICK_TAP = 0.2;
+
 export class Input {
   private readonly held = new Set<string>();
   /** The codes pressed since the last frame, built by poll() from `fresh`. */
@@ -274,6 +279,8 @@ export class Input {
   /** navigator.getGamepads() threw (the page's permissions policy leaves out 'gamepad'): no pads for the rest of the session. */
   private padsBlocked = false;
   private rtDown = false;
+  /** How long (s) R3 has been held in a vehicle; Infinity for a press that began out of one. */
+  private stickHeld = Infinity;
   private device: 'kb' | 'pad' = 'kb';
   private lockRequestT = -Infinity;
   /** A pointer-lock request made by a capture click has not been answered yet. */
@@ -644,6 +651,7 @@ export class Input {
     const ui: UiActions = { pause: false, map: false, camera: false, radioNext: false, radioPrev: false, confirm: false, back: false, up: false, down: false, left: false, right: false };
     let lookX = this.lookX;
     let lookY = this.lookY;
+    let lookBack = this.enabled && this.inVehicle && this.key('KeyC');
     const wheel = Math.sign(this.wheelSteps);
     this.wheelSteps -= wheel;
 
@@ -765,7 +773,16 @@ export class Input {
       }
       ui.pause = ui.pause || tap(9);
       ui.map = ui.map || tap(8);
-      ui.camera = ui.camera || tap(11);
+      // R3 in a vehicle: held it looks back, a tap (known as one when it is let go) is the camera distance.
+      if (this.inVehicle && this.enabled) {
+        if (tap(11)) this.stickHeld = 0;
+        else if (b(11)) this.stickHeld += dt;
+        lookBack = lookBack || (b(11) && this.stickHeld >= STICK_TAP);
+        ui.camera = ui.camera || (was(11) && !b(11) && this.stickHeld < STICK_TAP);
+      } else {
+        this.stickHeld = Infinity;
+        ui.camera = ui.camera || tap(11);
+      }
       ui.phone = ui.phone || (!this.inVehicle && tap(15));
       ui.confirm = ui.confirm || tap(0);
       ui.back = ui.back || tap(1);
@@ -786,7 +803,7 @@ export class Input {
     // Up to run, to jump, and out of a vehicle.
     if (p.sprint || p.jump || this.inVehicle) this.crouching = false;
     p.crouch = this.enabled && this.crouching;
-    return { player: p, lookX, lookY, ui, device: this.device };
+    return { player: p, lookX, lookY, lookBack, ui, device: this.device };
   }
 
   /**

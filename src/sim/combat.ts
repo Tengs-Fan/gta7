@@ -1399,6 +1399,11 @@ export class CombatSystem {
   damageCharacter(c: Character, amount: number, attacker: Character | null, kind: DamageKind, dx: number, _dy: number, dz: number, zone: HitZone = 'body', credit: Character | null = null): boolean {
     const sim = this.sim;
     if (c.removed || !c.alive || !(amount > 0)) return false;
+    // The story needs them: no harm comes to a contact, but they mind (missions/people.ts).
+    if (c.contact) {
+      sim.missions.people.struck(c, attacker);
+      return false;
+    }
     if (c.isPlayer && this.slotFor(c).down) return false;
     if (c.isPlayer && this.slotFor(c).cheats.godMode) return false;
     if (kind === 'fire' && this.fireproof(c)) return false;

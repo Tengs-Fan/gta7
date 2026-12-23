@@ -146,3 +146,30 @@ export function printsTexture(): THREE.Texture {
   });
   return toTexture(c, true, false);
 }
+
+/** The names the beach front's hotels carry on their roofs, and the colour of their letters. */
+export const ROOF_NAMES = ['CORALINA', 'THE SANDBAR', 'PELICAN ARMS', 'SUNDOWNER', 'EL FARO', 'BLUE HERON', 'CASA BRISA', 'SALT HOUSE', 'THE PARASOL', 'HOTEL MAREA', 'FLAMINGO COURT', 'THE LANAI'] as const;
+const ROOF_INKS = ['#e8402f', '#f4f1e8', '#1f9aa6', '#f0a62a', '#f4f1e8', '#3f79d0'];
+
+/** Where a hotel's name is on the roof names' texture. */
+export function roofNameUv(name: string): [number, number, number, number] {
+  const i = ROOF_NAMES.indexOf(name as (typeof ROOF_NAMES)[number]);
+  return [0, 1 - (i + 1) / 16, 1, 1 - i / 16];
+}
+
+/** The hotels' roof names: letters standing alone, clear between them, each name in a slot of 1024 x 128. */
+export function roofNamesTexture(): THREE.Texture {
+  const [c, ctx] = canvas(1024, 2048);
+  ctx.clearRect(0, 0, 1024, 2048);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ROOF_NAMES.forEach((name, i) => {
+    ctx.fillStyle = ROOF_INKS[i % ROOF_INKS.length]!;
+    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '10px';
+    let size = 122;
+    do ctx.font = `700 ${(size -= 4)}px Anton, Impact, "Arial Black", sans-serif`;
+    while (ctx.measureText(name).width > 1000);
+    ctx.fillText(name, 512, i * 128 + 66);
+  });
+  return toTexture(c, true, false);
+}

@@ -12,7 +12,7 @@ import { StaticWorld } from '../../src/world/staticWorld';
 
 const DT = 1 / 60;
 export const TRACE_FRAMES = 3600;
-export const TRACE_SEEDS = [11, 29] as const;
+export const TRACE_SEEDS = [11, 30] as const;
 export const TRACE_END = ['wasted', 'busted'] as const;
 
 const r6 = (n: number): number => Math.round(n * 1e6) / 1e6;

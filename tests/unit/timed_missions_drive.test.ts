@@ -19,7 +19,12 @@ import { input, makeSim, step, teleport } from './helpers';
 import { fleeBot } from './r2_police_helpers';
 import { CHAPTER1 } from './story2_helpers';
 
-const SEEDS = Array.from({ length: 24 }, (_, k) => k + 1);
+/**
+ * Rush Hour's seeds, twice as many as it was first held to, at the same share of them: in one and the same build a lot of
+ * 24 has 14 to 22 home and 8 to 15 with time to spare. (Over seeds 1 to 72 the heavier crashes and the slip in corners
+ * left 55 home where it was 59, 38 with 15 s or more where it was 41, and a median of 38.1 s where it was 34.7 s.)
+ */
+const SEEDS = Array.from({ length: 48 }, (_, k) => k + 1);
 /**
  * Hot Delivery's seeds: three times as many. What a seed leaves on the clock has two humps, about 25 s and about 40 s
  * (caught by a light or not), and the median jumps from one to the other with a handful of seeds: over the twelve lots
@@ -190,7 +195,7 @@ describe('a mission against the clock leaves room on the fuller streets', () => 
     // The bot loses a minute or more behind something in a third of the seeds on the streets the clock was set on
     // (before round 8: 16 of 24 home, 12 of them with 15 s or more left); the fuller streets left 7 with that much.
     const s = stats(spare);
-    expect(s.made).toBeGreaterThanOrEqual(14);
-    expect(s.made - s.tight).toBeGreaterThanOrEqual(10);
+    expect(s.made).toBeGreaterThanOrEqual(28);
+    expect(s.made - s.tight).toBeGreaterThanOrEqual(20);
   }, 900_000);
 });

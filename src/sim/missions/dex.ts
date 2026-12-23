@@ -75,7 +75,7 @@ const looseLips: MissionDef = {
   blurb: 'Stop an informant before he reaches the police.',
   *run(m) {
     const sim = m.sim;
-    yield* m.intro([
+    yield* m.meet([
       [DEX_NAME, "So you are Lou's miracle worker. Charming. I have a problem with a mouth."],
       [DEX_NAME, 'Benny Two-Tone is driving to the police with my name in his notebook. Make sure he never arrives.'],
     ]);

@@ -12,7 +12,7 @@ import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { steerLimit } from '../sim/vehiclePhysics';
 import { bikeBody, type BikeBody } from './bikeBodies';
 import { bikeModel, type BikeModel, type LensPlace } from './bikeModels';
-import type { LampGlow } from './lightSprites';
+import { HEAD_COOL, HEAD_WARM, type LampGlow } from './lightSprites';
 import { mixedPaint } from './paintColors';
 import { lerp, moveTowards } from '../core/math';
 import { STILL } from './people/riding';
@@ -389,7 +389,14 @@ export class BikeView {
       n++;
     };
     // One glow for the head lamps (a twin pair sits a hand's width apart: one light).
-    if (this.lit) add(this.heads.length > 1 ? this.midLamp() : this.heads[0]!, 'head', 1);
+    if (this.lit) {
+      const [a, b] = this.heads as [THREE.Mesh, THREE.Mesh?];
+      add(b ? this.midLamp() : a, 'head', 1);
+      const g = out[n - 1]!;
+      g.halfW = (a.scale.x + (b ? a.position.distanceTo(b.position) : 0)) / 2;
+      g.halfH = a.scale.y / 2;
+      g.tint = b ? HEAD_COOL : HEAD_WARM;
+    }
     if (v.braking) add(this.tailLamp, 'brake', -1);
     else if (this.lit) add(this.tailLamp, 'tail', -1);
     return n;

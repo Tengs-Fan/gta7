@@ -31,6 +31,10 @@
 // walker who jumped clear of a car drew nothing. The cars, which brake for people, follow from frame 660 and 720, the
 // player from 1500. Both seeds still end as they did, wasted and busted at three stars, and a race started on the clock
 // replays main's to the frame.
+// And for the player's own driving: his car slips a few degrees off its nose in a corner before its tyres are at their
+// limit, and a hard crash breaks the tyres of what it hits loose for a moment (vehiclePhysics.ts SLIP_*, JOLT_*). The
+// trace moves from frame 840, his first drive. Seed 29's player was then shot dead on foot before the Street Run began,
+// so seed 30 stands in for it: all of the script's scenes again, busted at the end.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
