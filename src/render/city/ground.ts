@@ -4,7 +4,9 @@ import * as THREE from 'three';
 import { CROSSWALK_W, CURB_H, SIDEWALK_W } from '../../world/constants';
 import { IDENTITY, inPlanRect, rectCentre, toWorld, worldBounds, worldX, worldZ, type Frame } from '../../world/frame';
 import { cellBlock, mkRect, rectContains, rectsMinus, rectsOverlap, waterAt, type Block, type CityLayout, type GroundKind, type GroundPatch, type Rect } from '../../world/layout';
+import { crossing, offsetLine } from '../../world/outline';
 import type { RoadNetwork } from '../../world/roads';
+import type { PlanDrive } from '../../world/streets';
 import { riseAt, riseBounds } from '../../world/terrain';
 import { GeoBuilder } from '../geo';
 import { Flats, type FlatVertex } from './flats';
@@ -209,6 +211,7 @@ export function buildGround(view: CityView): void {
   for (const w of wedgesOf(layout)) {
     const tex = GROUND_TEX[w.kind];
     layWedge(patch(tex), w, tex === 'grass' ? [...NO_EDGE, 0, 0, 0, 0, 0, 1, 0, 0] : tex === 'asphalt' ? [...NO_EDGE, 0, 0] : NO_EDGE, y);
+    for (const d of w.drives) layDrive(patch('asphalt'), d, w.block.outline, y + 0.008);
   }
   for (const v of vergesOf(layout)) {
     // Frayed on the footpath's side only.
@@ -429,17 +432,41 @@ function meetsSidewalk(blk: Block, gp: GroundPatch): boolean[] {
 
 /** The ground a block's lot leaves free inside its sidewalk: a lawn's comes over the sidewalk's edge as any lawn does. */
 const WEDGE_LIP = 0.45;
+/** How much lower than the parcels a block's own ground lies under them (m). */
+const UNDER = 0.02;
+
+/** Lays a block's private drive in asphalt, from its kerb over the sidewalk to the circle at its end. */
+function layDrive(f: Flats, d: PlanDrive, outline: Float64Array, y: number): void {
+  const p = d.pts;
+  const n = p.length;
+  const a = [...NO_EDGE, 0, 0];
+  const [right, left] = [offsetLine(p, d.width / 2), offsetLine(p, -d.width / 2)];
+  const at = (l: Float64Array, k: number): FlatVertex => ({ x: l[k]!, z: l[k + 1]!, a });
+  // The street's asphalt meets it at the kerb.
+  const mouth = crossing(p, [...outline, outline[0]!, outline[1]!])?.sa ?? 0;
+  let s = 0;
+  for (let k = 0; k + 2 < n; k += 2) {
+    const l = Math.hypot(p[k + 2]! - p[k]!, p[k + 3]! - p[k + 1]!);
+    const from = (mouth - s) / l;
+    s += l;
+    if (from >= 1) continue;
+    const start = (q: Float64Array): FlatVertex => (from <= 0 ? at(q, k) : { x: q[k]! + (q[k + 2]! - q[k]!) * from, z: q[k + 1]! + (q[k + 3]! - q[k + 1]!) * from, a });
+    f.face([start(left), at(left, k + 2), at(right, k + 2), start(right)], y);
+  }
+  f.face(Array.from({ length: 32 }, (_, k) => ({ x: p[n - 2]! + Math.cos((k * Math.PI) / 16) * d.circle, z: p[n - 1]! + Math.sin((k * Math.PI) / 16) * d.circle, a })), y + 0.002);
+}
 
 /** Lays a wedge between a block's sidewalk and its lot, each corner with the values `a`. */
-export function layWedge(f: Flats, { block, kind, ring }: Wedge, a: readonly number[], y: number): void {
+export function layWedge(f: Flats, { block, kind, ring, laid, rows }: Wedge, a: readonly number[], y: number): void {
   const contour = Array.from({ length: ring.length / 2 }, (_, i) => new THREE.Vector2(ring[2 * i]!, ring[2 * i + 1]!));
   const { minX, minZ, maxX, maxZ } = block.lot;
   const hole = ([[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]] as const).map(([x, z]) => {
     const p = toWorld(block.frame, x, z);
     return new THREE.Vector2(p.x, p.z);
   });
-  const faces = THREE.ShapeUtils.triangulateShape(contour, [hole]);
-  f.mesh([...contour, ...hole].map((p) => ({ x: p.x, z: p.y, a })), faces, y + 0.004);
+  // Rows leave slits and corners all over the block: the ground runs on under their parcels, a little lower.
+  const faces = THREE.ShapeUtils.triangulateShape(contour, rows ? [] : [hole]);
+  f.mesh([...contour, ...(rows ? [] : hole)].map((p) => ({ x: p.x, z: p.y, a })), faces, y + (rows ? -UNDER : 0.004));
   if (GROUND_TEX[kind] !== 'grass') return;
   const edge = new Curve(ring, true);
   const st = edge.stations(0, edge.length).flatMap((s, i, all) => {
@@ -451,7 +478,7 @@ export function layWedge(f: Flats, { block, kind, ring }: Wedge, a: readonly num
     const at = (s: number, d: number): FlatVertex => ({ ...edge.at(s, d), a: [d, ...a.slice(1)] });
     const free = [st[k]!, (st[k]! + st[k + 1]!) / 2, st[k + 1]! - 1e-6].every((s) => {
       const p = edge.at(s, WEDGE_LIP);
-      return !inPlanRect(block.frame, block.lot, p.x, p.z);
+      return !laid.some((r) => inPlanRect(r.frame, r, p.x, p.z));
     });
     if (free) f.face([at(st[k]!, -LAWN_OVERHANG), at(st[k + 1]!, -LAWN_OVERHANG), at(st[k + 1]!, WEDGE_LIP), at(st[k]!, WEDGE_LIP)], y + 0.006);
   }

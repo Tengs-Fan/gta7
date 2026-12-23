@@ -2,8 +2,10 @@
 // lawn mesh, the tree grates that keep out of them and the tyres' sound on soft ground.
 
 import { CROSSWALK_W, SIDEWALK_W } from '../../world/constants';
-import { inPlanRect, rectCentre, toWorld } from '../../world/frame';
+import { inPlanRect, planRect, rectCentre, toWorld, type PlanRect } from '../../world/frame';
 import type { Block, CityLayout, GroundKind, Rect } from '../../world/layout';
+import { nearestOnLine } from '../../world/outline';
+import type { PlanDrive } from '../../world/streets';
 import { Band, blockRound, inRing, kerbOf, ringArea2 } from './shapes';
 
 /** Width (m) of the kerbstone band along the kerb edge of every sidewalk. */
@@ -71,9 +73,15 @@ export function vergesOf(layout: CityLayout): Band[] {
   return out;
 }
 
-/** The ground a block's lot leaves free inside its sidewalk, where the block is not the lot's shape. */
+/** The ground a block's lot leaves free inside its sidewalk, where the block is not the lot's shape; in a block of rows, what its parcels leave. */
 export interface Wedge {
   block: Block;
+  /** The lot, or the ground of each parcel. */
+  laid: readonly PlanRect[];
+  /** Whether the block has rows (world/rows.ts). */
+  rows: boolean;
+  /** The private drives into it. */
+  drives: readonly PlanDrive[];
   /** The kind of ground the block has the most of. */
   kind: GroundKind;
   /** The sidewalk's inner edge, clockwise, each corner once. */
@@ -88,6 +96,7 @@ export function wedgesOf(layout: CityLayout): Wedge[] {
   const known = wedges.get(layout);
   if (known) return known;
   const out: Wedge[] = [];
+  const built = new Set(layout.buildings.flatMap((b) => (b.parcel ? [b.parcel.block] : [])));
   for (const block of layout.blocks) {
     const line = kerbOf(block);
     const ring: number[] = [];
@@ -100,22 +109,30 @@ export function wedgesOf(layout: CityLayout): Wedge[] {
     const { minX, minZ, maxX, maxZ } = block.lot;
     if (ringArea2(ring) / 2 - (maxX - minX) * (maxZ - minZ) < 1) continue;
     const share = new Map<GroundKind, number>();
+    const rows = built.has(block.id);
+    const laid: PlanRect[] = [];
     for (const g of layout.ground) {
       const p = rectCentre(g.frame, g.rect);
-      if (inRing(block.outline, p.x, p.z)) share.set(g.kind, (share.get(g.kind) ?? 0) + (g.rect.maxX - g.rect.minX) * (g.rect.maxZ - g.rect.minZ));
+      if (!inRing(block.outline, p.x, p.z)) continue;
+      laid.push(planRect(g.frame, g.rect));
+      // Between shops there is paving, however many cars are parked behind them.
+      if (!rows || g.kind !== 'parking') share.set(g.kind, (share.get(g.kind) ?? 0) + (g.rect.maxX - g.rect.minX) * (g.rect.maxZ - g.rect.minZ));
     }
     const kind = [...share].sort((p, q) => q[1] - p[1])[0]?.[0] ?? 'plaza';
     const xs = ring.filter((_, i) => i % 2 === 0);
     const zs = ring.filter((_, i) => i % 2 === 1);
-    out.push({ block, kind, ring: Float64Array.from(ring), box: { minX: Math.min(...xs), minZ: Math.min(...zs), maxX: Math.max(...xs), maxZ: Math.max(...zs) } });
+    out.push({ block, laid: rows ? laid : [planRect(block.frame, block.lot)], rows, drives: (layout.plan.drives ?? []).filter((d) => inRing(block.outline, d.pts[d.pts.length - 2]!, d.pts[d.pts.length - 1]!)), kind, ring: Float64Array.from(ring), box: { minX: Math.min(...xs), minZ: Math.min(...zs), maxX: Math.max(...xs), maxZ: Math.max(...zs) } });
   }
   wedges.set(layout, out);
   return out;
 }
 
+const onDrive = (drives: readonly PlanDrive[], x: number, z: number): boolean =>
+  drives.some((d) => Math.hypot(x - d.pts[d.pts.length - 2]!, z - d.pts[d.pts.length - 1]!) < d.circle || nearestOnLine(d.pts, x, z).d < d.width / 2);
+
 /** Whether (x, z) lies on a wedge. */
 export const onWedge = (w: Wedge, x: number, z: number): boolean =>
-  x > w.box.minX && x < w.box.maxX && z > w.box.minZ && z < w.box.maxZ && inRing(w.ring, x, z) && !inPlanRect(w.block.frame, w.block.lot, x, z);
+  x > w.box.minX && x < w.box.maxX && z > w.box.minZ && z < w.box.maxZ && inRing(w.ring, x, z) && !w.laid.some((r) => inPlanRect(r.frame, r, x, z)) && !onDrive(w.drives, x, z);
 
 const soft = (kind: GroundKind): boolean => kind === 'grass' || kind === 'yard' || kind === 'dirt';
 
