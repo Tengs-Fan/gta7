@@ -40,7 +40,7 @@ const says = (eye) => ({
  * The story's people face to face: `lines` [s from the start, text, who says it] and `gift` handed over. `id`: a contact in
  * his own place, the buyer, or the sergeant with his hands up; `guest`: the Nightjar's owner beside them, and seen.
  */
-const meets = (id, speaker, lines, { gift = null, guest = false, eye = [-0.95, 1.58, 1.0], at = [0, 1.36, 0], fov = 44, every = 24 } = {}) => {
+const meets = (id, speaker, lines, { gift = null, guest = false, car = null, eye = [-0.95, 1.58, 1.0], at = [0, 1.36, 0], fov = 44, every = 24 } = {}) => {
   const said = lines.map(([t, text, who]) => [t, text, who ?? speaker]);
   return {
     eye, at, fov, frames: 28, cols: 7, size: [360, 400], every, warm: 40, player: true,
@@ -56,7 +56,7 @@ const meets = (id, speaker, lines, { gift = null, guest = false, eye = [-0.95, 1
       const d = k.game.audio.dialogue; const own = Object.getPrototypeOf(d).mouth; d.line = null; k.clip = null;
       d.mouth = function (out) { const l = this.line; this.line = k.clip && { ...k.clip, offset: 0, startedAt: this.ctx.currentTime - (k.now - k.from) / 60 }; const r = own.call(this, out); this.line = l; return r; };
       k.g.setTime(12);
-      if (${id !== 'buyer' && id !== 'sergeant'}) {
+      if (${id !== 'buyer' && id !== 'sergeant' && !car}) {
         k.g.markDone(...k.sim.missions.defs.map((d) => d.id));
         const poi = k.g.poi('${id}'); k.g.teleport(poi.x, poi.z); k.home = { x: poi.x, z: poi.z };
         // (The one of a scene before was cleared away with everybody else.)
@@ -72,8 +72,9 @@ const meets = (id, speaker, lines, { gift = null, guest = false, eye = [-0.95, 1
         k.c = k.person(0, 0, { role: 'mission', height: up ? 1.02 : 1, build: up ? 1.12 : 1, pretend: up ? { mode: 'cower', threat: p } : undefined });
         p.pos.x = k.home.x; p.pos.z = k.home.z + (up ? 2.6 : 1.55); p.heading = Math.PI;
         if (up) { k.c.contact = 'sergeant'; k.c.surrendered = true; }
+        if (${!!car}) { const v = k.v = k.sim.spawnVehicle('${car}', k.home.x, k.home.z, 0); v.persistent = true; k.c.contact = '${id}'; k.sim.seat(p, v, 0); k.sim.seat(k.c, v, 1); }
       }
-      k.track = k.c; const h = k.c.heading; const turn = (v) => [v[0] * Math.cos(h) + v[2] * Math.sin(h), v[1], v[2] * Math.cos(h) - v[0] * Math.sin(h)];
+      k.track = ${!!car} ? k.v : k.c; const h = ${!!car} ? 0 : k.c.heading; const turn = (v) => [v[0] * Math.cos(h) + v[2] * Math.sin(h), v[1], v[2] * Math.cos(h) - v[0] * Math.sin(h)];
       k.eye = turn(${JSON.stringify(eye)}); k.at = turn(${JSON.stringify(at)});`),
     each: new Function('f', 'k', `
       const lines = ${JSON.stringify(said)}; const n = lines.findIndex(([s]) => Math.round(s * 60) === f);
@@ -86,7 +87,7 @@ const meets = (id, speaker, lines, { gift = null, guest = false, eye = [-0.95, 1
       }
       if (f > k.until) k.saying = '';
       k.now = f + 1;
-      if (${id === 'buyer'}) k.c.talk = f >= 0 ? { speaks: f < k.until, to: k.sim.player, gives: null } : null;
+      if (${id === 'buyer' && !car}) k.c.talk = f >= 0 ? { speaks: f < k.until, to: k.sim.player, gives: null } : null;
       if (f < 0) return;
       const st = k.R.crowd.avatars.states.get(k.c); const e = st?.body?.eyes;
       if (e) { if (e.blink > 0.5 && !k.shut) k.blinks = (k.blinks ?? 0) + 1; k.shut = e.blink > 0.5; }
@@ -185,6 +186,7 @@ export const SCENES = {
   dex: meets('dex', 'Dex Moreau', [[0.2, 'The Tiburones keep three vans full of my merchandise. They stole it. I want it gone.'], [6.2, 'Burn every van. A gift for the job.']], { gift: 'gun' }),
   vera: meets('vera', 'Vera Salgado', [[0.2, 'The sergeant told the Tiburones who was watching. Now they are coming here. To my hotel.'], [6.2, 'Take this and hold the door. Nobody walks into Hotel Salgado without a reservation.']], { gift: 'gun' }),
   owner: meets('vera', 'Vera Salgado', [[0.2, 'Kai. There is a man in my car.'], [2.8, 'Look at her! Look what he did to her!', 'The Owner'], [6.6, 'He looked at the dents and paid half. Half, Kai.']], { guest: true }),
+  ownerCar: meets('owner', 'The Owner', [[0.2, 'Do you know how long one waits for this yellow? Eleven months!'], [6.2, 'That panel was perfect! I used to say good night to it!']], { car: 'sports', eye: [-1.15, 1.35, 2.3], at: [-0.36, 0.9, -0.1], fov: 20 }),
   dexFace: meets('dex', 'Dex Moreau', [[0.1, 'Benny will be very quiet from now on. Come see me, there is more.']], { eye: [-0.42, 1.68, 0.95], at: [0, 1.64, 0], fov: 19, every: 9 }),
   veraFace: meets('vera', 'Vera Salgado', [[0.1, 'At my own hotel? You will pay for that, Kai.']], { eye: [-0.42, 1.64, 0.95], at: [0, 1.6, 0], fov: 19, every: 9 }),
   sergeantFace: meets('sergeant', 'The Sergeant', [[0.1, 'You hit a man with his hands up! There are rules! I sell them!']], { eye: [-0.42, 1.7, 0.95], at: [0, 1.66, 0], fov: 19, every: 9 }),
