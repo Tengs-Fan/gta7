@@ -35,6 +35,8 @@ vec3 streetSeen( const in vec3 level, const in vec3 normal, const in vec3 viewDi
   vec3 sky = min( streetRaw, level * 10.0 );
   vec3 r = transformDirectionByInverseViewMatrix( reflect( - viewDir, normal ), viewMatrix );
   if ( r.y > 0.72 ) return sky;
+  // (The band of sky over the roofs is the bright one: haze and cloud near the horizon.)
+  sky *= 1.0 + 0.3 * ( 1.0 - smoothstep( 0.45, 0.72, r.y ) );
   float away = length( vViewPosition );
   vec3 at = cameraPosition - transformDirectionByInverseViewMatrix( viewDir, viewMatrix ) * away;
   // Where the ray meets the street's fronts: the nearer of the walls across x and z.
@@ -60,7 +62,7 @@ vec3 streetSeen( const in vec3 level, const in vec3 normal, const in vec3 viewDi
   #if NUM_DIR_LIGHTS > 0
   // The side of the street the sun is on is the bright one.
   vec3 sunAt = transformDirectionByInverseViewMatrix( directionalLights[ 0 ].direction, viewMatrix );
-  front *= 0.8 + 1.3 * max( ew ? - sign( d.x ) * sunAt.x : - sign( d.y ) * sunAt.z, 0.0 );
+  front *= 0.6 + 1.2 * max( ew ? - sign( d.x ) * sunAt.x : - sign( d.y ) * sunAt.z, 0.0 );
   #endif
   // (Windows on what looks sideways, the doors and the glass; stretched over a bonnet or a roof they were blotches.)
   float sharp = ( 1.0 - smoothstep( 0.08, 0.3, rough ) ) * ( 1.0 - smoothstep( 0.12, 0.4, r.y ) ) * ( 1.0 - smoothstep( 12.0, 30.0, away ) );
@@ -100,12 +102,13 @@ vec3 streetSeen( const in vec3 level, const in vec3 normal, const in vec3 viewDi
  */
 export const PAINT = { roughness: 0.42, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03, vertexColors: true } as const;
 /**
- * The lacquer mirrors more than twice what 4 % glass does face on (a screen shows a tenth of the sky's range, and the street was lost in
+ * The lacquer mirrors two to four times what 4 % glass does face on (a screen shows a tenth of the sky's range, and the street was lost in
  * it); the colour under it has no gloss of its own, only its flakes, and is deeper at flat angles.
  */
 export const COAT = `#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
-material.clearcoatF0 = vec3( 0.1 );
+// (A light colour drowns what the lacquer mirrors, which black shows at once.)
+material.clearcoatF0 = vec3( 0.1 + 0.05 * smoothstep( 0.02, 0.2, max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) ) );
 material.specularColor *= 0.15;
 material.specularColorBlended = mix( material.specularColor, diffuseColor.rgb, metalnessFactor );
 material.diffuseContribution *= mix( 0.45, 0.82, smoothstep( 0.0, 0.75, abs( dot( normal, normalize( vViewPosition ) ) ) ) );
