@@ -7,6 +7,7 @@ import type { DamageKind } from '../sim/combat';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
 import type { BigStyle, SimEvents } from '../sim/events';
 import { bankStatus } from '../sim/bank';
+import { findEnterable } from '../sim/entry';
 import { lampDarkness, lampsLit } from '../sim/lamps';
 import { CONTACTS, contactById } from '../sim/missions/contacts';
 import type { MissionDef } from '../sim/missions/runner';
@@ -1223,10 +1224,13 @@ export class Hud {
     // The line is a reminder for the moment the controls change: it fades once read, except on a train ride, where F is the one thing to do.
     el.quickControls!.classList.toggle('faded', this.timers.controls <= 0 && !riding && !scene);
     const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${scene}:${opening}:${this.keys.keymap.version}`;
-    const shownLine = `${mode}:${swimming}`;
+    // Indoors there is no car to get into, but for one in reach through a doorway.
+    const me = this.me(sim).character;
+    const indoors = me.onFoot && !!sim.world.places.containing(me.pos.x, me.pos.z) && !findEnterable(sim, me);
+    const shownLine = `${mode}:${swimming}:${indoors}`;
     if (shownLine === this.controlLine) return;
     this.controlLine = shownLine;
-    // Going into the water or out of it changes what the line offers, not what there is to read again: it keeps its time.
+    // Going into the water or a shop, or out of it, changes what the line offers, not what there is to read again: it keeps its time.
     if (mode !== this.controlMode) {
       this.controlMode = mode;
       this.timers.controls = CONTROLS_SECONDS;
@@ -1242,7 +1246,7 @@ export class Hud {
       ? '<span><kbd>F</kbd> Exit</span>'
       : swimming
       ? ''
-      : '<span><kbd>Shift</kbd> Sprint</span><span><kbd>F</kbd> Enter car</span>';
+      : `<span><kbd>Shift</kbd> Sprint</span>${indoors ? '' : '<span><kbd>F</kbd> Enter car</span>'}`;
     el.quickControls!.innerHTML = formatKeys(`${line}${scene ? '' : '<span><kbd>M</kbd> Map</span>'}`, this.device, { labels: this.keys, inVehicle });
   }
 

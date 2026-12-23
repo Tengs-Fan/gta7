@@ -31,8 +31,9 @@ export const STILL: Readonly<Mien> = { speaks: 0, open: 0, wide: 0, anger: 0, fe
 
 export interface Act extends Mien {
   mode: Mode;
-  /** Which sentence of what he says he is at. */
+  /** Which sentence of what he says he is at, and whether he says it with his hands held up. */
   beat: number;
+  pleads: boolean;
   x: number;
   y: number;
   z: number;
@@ -74,7 +75,7 @@ export interface Act extends Mien {
 }
 
 export function makeAct(): Act {
-  return { mode: 'move', beat: 0, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, reads: 0, back: 0, wall: 0.4, near: true, close: true, ...STILL };
+  return { mode: 'move', beat: 0, pleads: false, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, reads: 0, back: 0, wall: 0.4, near: true, close: true, ...STILL };
 }
 
 interface Foot {
@@ -486,8 +487,9 @@ export class Body {
   // The trunk, the legs under it
 
   /** How he talks or listens by what he feels, from `angry` and `nervous` of it on; calmly while the clips for it are not here. */
-  private temper(m: Mien, angry: number, nervous: number): Temper {
-    const t = m.anger > angry && m.anger >= m.fear ? 'angry' : m.fear > nervous ? 'nervous' : 'calm';
+  private temper(m: Act, angry: number, nervous: number): Temper {
+    // (Who pleads with his hands up steps and leans as the angry do: his arms are his own.)
+    const t = m.pleads || (m.anger > angry && m.anger >= m.fear) ? 'angry' : m.fear > nervous ? 'nervous' : 'calm';
     return this.moves.talk[t].length ? t : 'calm';
   }
 

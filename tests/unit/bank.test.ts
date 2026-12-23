@@ -2,7 +2,7 @@
 // by stage, what a save keeps, the police at its two doors, and a mission's hold on it.
 
 import { describe, expect, it } from 'vitest';
-import { bankOf, bankPrompt, bankStatus, GUARD_DRAWS, HOT, KEY_LOCK, LOAD, LOAD_TIME, LOADS, MP_NO_BANK, NERVE, REACH, SHUT, takeBank, TILL, TILL_TIME, TIME_LOCK, VAULT_HINT, zoneAt, type Bank } from '../../src/sim/bank';
+import { BANK_LINES, bankOf, bankPrompt, bankStatus, GUARD_DRAWS, HAILER, HOT, KEY_LOCK, LOAD, LOAD_TIME, LOADS, MP_NO_BANK, NERVE, REACH, SHUT, takeBank, TILL, TILL_TIME, TIME_LOCK, VAULT_HINT, zoneAt, type Bank } from '../../src/sim/bank';
 import type { Character } from '../../src/sim/entities';
 import { applyExt, parseExt, serializeExt } from '../../src/sim/saveExt';
 import type { Sim } from '../../src/sim/sim';
@@ -319,8 +319,41 @@ describe('the police at the bank', () => {
     expect(inside).toBe(true);
   });
 
-  it('come to the front round the block, not through the alley, which he can leave by on foot at four stars', () => {
+  it('pull up before it and stand behind their cars, talk to him by loudhailer, and one tries the door now and then', () => {
     for (const seed of [7, 11, 31]) {
+      const { sim, b, p } = heldUp({ police: true, ambient: true, seed });
+      Object.assign(sim.streetCrime, { roadblocks: true, pursuit: true });
+      const said: string[] = [];
+      sim.events.on('subtitle', (e) => void (e.speaker === HAILER && said.push(e.text)));
+      b.heist!.nerve = 0;
+      at(sim, p, 22.35, 14.2);
+      press(sim);
+      let tried = 0;
+      let was = false;
+      for (let t = 0; t < TIME_LOCK + 30; t += 0.25) {
+        step(sim, 0.25);
+        const door = p.at(p.plan.door.x, -0.3);
+        const now = officers(sim).some((c) => Math.hypot(c.pos.x - door.x, c.pos.z - door.z) < 1);
+        if (now && !was) tried++;
+        was = now;
+        expect(officers(sim).some((c) => p.contains(c.pos.x, c.pos.z))).toBe(false);
+      }
+      const front = (o: { pos: { x: number; z: number } }, by: number) => Math.hypot(o.pos.x - p.door.x, o.pos.z - p.door.z) < by;
+      const cars = sim.vehicles.filter((v) => !v.removed && v.owner === 'police' && front(v, 24));
+      // (Three units at two stars, four at three: no more than their level sends.)
+      expect(cars.length, `seed ${seed}`).toBeGreaterThanOrEqual(1);
+      expect(sim.vehicles.filter((v) => !v.removed && v.owner === 'police').length).toBeLessThanOrEqual(5);
+      expect(cars.some((v) => v.doorOpen && v.siren)).toBe(true);
+      expect(officers(sim).filter((c) => front(c, 20)).length).toBeGreaterThanOrEqual(4);
+      expect(said.length).toBeGreaterThanOrEqual(2);
+      expect(said[0]).toBe(BANK_LINES[HAILER]!.hail![0]);
+      expect(tried).toBeGreaterThanOrEqual(1);
+      expect(sim.wanted.level).toBe(3);
+    }
+  });
+
+  it('come to the front round the block, not through the alley, which he can leave by on foot at four stars', () => {
+    for (const seed of [3, 7, 11, 19, 31]) {
       const s = heldUp({ police: true, ambient: true, seed });
       const { sim, b, p } = s;
       Object.assign(sim.streetCrime, { pursuit: true });

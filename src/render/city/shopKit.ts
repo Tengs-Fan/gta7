@@ -1036,7 +1036,9 @@ export function withGrime<T extends THREE.MeshStandardMaterial>(mat: T, key: str
   vec2 k = abs(vKNrm.y) > 0.7 ? vKPos.xz : vec2(vKPos.x + (vKNrm.x * vKNrm.z > 0.01 ? -vKPos.z : vKPos.z), vKPos.y);
   float a = dot(texture2D(uScan, k * 0.62).rgb, vec3(1.35));
   float b = dot(texture2D(uScan, k * 0.11 + 0.37).rgb, vec3(1.35));
-  float s = dot(texture2D(uScan, vec2(k.x * 1.3, k.y * 0.06)).rgb, vec3(1.35));
+  // Drawn out twenty times: at a level of our own, or the card filters it in as many steps as it is allowed.
+  vec2 kw = fwidth(k);
+  float s = dot(textureLod(uScan, vec2(k.x * 1.3, k.y * 0.06), 0.5 * log2(max(kw.x * kw.y, 1e-12)) + log2(1.3 * float(textureSize(uScan, 0).x))).rgb, vec3(1.35));
   kGrit = a;
   float dirt = uFoot * exp(-max(vKPos.y - 0.15, 0.0) * 3.2) * (0.4 + 0.8 * b) + 0.3 * smoothstep(0.95, 0.7, s) * (1.0 - abs(vKNrm.y));
   diffuseColor.rgb *= clamp(0.55 + 0.45 * a, 0.6, 1.3) * clamp(0.6 + 0.4 * b, 0.7, 1.25);

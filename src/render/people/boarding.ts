@@ -382,6 +382,11 @@ export class Boarding {
       const side = v.kind === 'bus' ? -1 : 1;
       const s = this.swing(v, 0, side, this.place(v, 0));
       s.want = s.most;
+      // Both of a police car's: its crew stands behind them (sim/police.ts).
+      if (v.owner === 'police' && v.kind !== 'bus' && v.doorOpen) {
+        const mate = this.swing(v, 0, -1, this.place(v, 0));
+        mate.want = mate.most;
+      }
       if (v.atStop < 0) continue;
       const other = this.swing(v, 1, side, this.place(v, 1));
       other.want = other.most;
