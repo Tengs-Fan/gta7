@@ -1,7 +1,7 @@
 // Rush-hour traffic behind a car left standing in the middle of a street lane, the scene of
 // tests/unit/traffic_midlane_regression.test.ts over many seeds: who stood over 20 s within 130 m, and for how long.
 //
-//   npx tsx scripts/react/midlane.ts [--seeds 1,2,3] [--game] [--off buses,crowd] [--trace]
+//   npx tsx scripts/react/midlane.ts [--seeds 1,2,3] [--game] [--watch] [--off buses,crowd] [--trace]
 
 import { neutralInput } from '../../src/sim/input';
 import { Sim } from '../../src/sim/sim';
@@ -10,6 +10,7 @@ import { arg, DT, mean, median, nums, setOnFoot } from './common';
 
 const seeds = nums(arg('seeds', '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20'));
 const game = process.argv.includes('--game');
+const watch = process.argv.includes('--watch');
 const trace = process.argv.includes('--trace');
 const off = arg('off', '').split(',').filter(Boolean);
 const worst: number[] = [];
@@ -19,6 +20,11 @@ let moving = 0;
 let n60 = 0;
 for (const seed of seeds) {
   const sim = new Sim({ world: new StaticWorld(), ambient: true, police: false, seed, startHour: 17, ...(game ? { streetCrime: true, serviceVehicles: true } : {}) });
+  if (watch) {
+    // Somebody keeps his eyes on every car that stands: none of them may simply go.
+    const seen = sim.isVisible.bind(sim);
+    sim.isVisible = (x, y, z, far) => sim.vehicles.some((v) => v.stuckTime > 5 && v.pos.x === x && v.pos.z === z) || seen(x, y, z, far);
+  }
   for (const k of off) (sim.streetCrime as unknown as Record<string, boolean>)[k] = false;
   const n = sim.roads.node(4, 7);
   const lane = sim.roads.lanes.find((l) => l.from === n.id)!;
