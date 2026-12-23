@@ -165,7 +165,8 @@ describe('a bystander near another player’s chase (VAL-MPX-002)', () => {
         expect(r.targetsB).toBe(0);
         expect(r.copDamageToB).toEqual([]);
         expect(r.otherDamageToB).toEqual([]);
-        expect(r.b.character.health).toBe(r.startHealth - r.trafficLoss);
+        // (Traffic may run him over where he is put down: then he has come back whole.)
+        expect(r.b.character.health).toBe(r.trafficLoss >= r.startHealth ? r.startHealth : r.startHealth - r.trafficLoss);
         expect(r.b.wanted.level).toBe(0);
       }, 120_000);
     }

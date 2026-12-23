@@ -723,6 +723,13 @@ export class AudioEngine {
     for (let i = 0; i < grains; i++) {
       this.noiseBurst(out, t + Math.random() * 0.07, 0.03 + Math.random() * 0.06, 'bandpass', 500 + Math.random() * 2200, 1.6, 0.5 * k2);
     }
+    if (strength > 9) {
+      // A crash at speed: a long low blow under it, and the body going on crumpling for a moment.
+      const big = clamp((strength - 9) / 9, 0.25, 1) * s.gain;
+      this.tone(out, t, 'sine', 62, 27, 0.32 + 0.2 * big, 0.85 * big, 0.004);
+      this.noiseBurst(out, t + 0.02, 0.3 + 0.25 * big, 'lowpass', 900, 0.7, 0.6 * big, 140);
+      for (let i = 0; i < 5; i++) this.noiseBurst(out, t + 0.06 + Math.random() * 0.4, 0.04 + Math.random() * 0.08, 'bandpass', 300 + Math.random() * 1400, 2, 0.4 * big);
+    }
     if (strength > 8) {
       // A panel rings at a few inharmonic modes (a struck plate, not a note).
       const f = 380 + Math.random() * 260;

@@ -20,6 +20,7 @@ import { CanyonLight } from './canyonLight';
 import { nightSources } from './streetLighting';
 import { nearestFirst } from './drawOrder';
 import { installInteriorLight, interiorsOf, wallFieldOf, wallFieldTexture } from './interiorLight';
+import { helicopterGlows } from './helicopter';
 import { LightSprites, BLOOM_THRESHOLD, STREAK_RANGE, type LampGlow } from './lightSprites';
 import { LocalReflections } from './localReflections';
 import { StreetLighting } from './streetLighting';
@@ -373,6 +374,7 @@ export class GameRenderer {
     this.pool.bindGround(world);
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.city = new CityView(world, chunk, this.software);
+    this.cameraCtl.overhangs = this.city.overhangs;
     this.props = new PropsView(world, chunk, this.city.planters);
     this.streetLighting = new StreetLighting(world);
     this.lampShadows = new LampShadows(this.streetLighting.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight));
@@ -388,8 +390,8 @@ export class GameRenderer {
     // The shop, lobby and house fronts take them too, for their doorways' floors, which were dark rectangles in a pool on the pavement.
     if (!this.software) {
       const fronts = this.city.materials.storefront;
-      this.lightSprites.lightGround(new Set([...this.city.wet.materials, ...this.city.ground.materials, ...(fronts ? [fronts] : [])]));
-      this.lightSprites.lightGround([...this.country.fields.ground, ...this.country.fields.crops], true);
+      this.lightSprites.lightGround(new Set([...this.city.wet.materials, ...this.city.ground.materials, ...(fronts ? [fronts] : []), ...this.city.lit.things]));
+      this.lightSprites.lightGround([...this.country.fields.ground, ...this.country.fields.crops, ...this.city.lit.leaves], true);
       this.lightSprites.lightGround(this.country.valley.lit);
     }
     this.softwareMaterials?.apply(this.country.group);
@@ -557,6 +559,9 @@ export class GameRenderer {
     const assetProbe = assets.warmGroup();
     this.softwareMaterials?.apply(assetProbe);
     this.scene.add(assetProbe);
+    const heliProbe = this.markers.helicopterProbe();
+    this.softwareMaterials?.apply(heliProbe);
+    this.scene.add(heliProbe);
     // The effects' shadow material and the burnt-wreck variants (plain, instanced, fade copy).
     const fxProbe = this.effects.warmupProbes(fadeMaterial);
     // The probes are kept across warm-ups: their software stand-ins are swapped in once.
@@ -601,7 +606,7 @@ export class GameRenderer {
     target?.dispose();
     this.rain.mesh.visible = rainShown;
     if (haze) haze.visible = hazeShown;
-    this.scene.remove(assetProbe);
+    this.scene.remove(assetProbe, heliProbe);
     this.scene.remove(fxProbe);
     this.scene.remove(depthProbe);
     depthProbe.geometry.dispose();
@@ -931,7 +936,11 @@ export class GameRenderer {
       }),
       ev.on('impact', (e) => {
         if (e.strength > 7) fx.debris(e.x, e.y, e.z);
-        if (e.vehicle && e.vehicle.driver === this.me(sim).character) this.cameraCtl.addKick(e.x - e.vehicle.pos.x, e.z - e.vehicle.pos.z, e.strength);
+        if (e.vehicle && e.vehicle.driver === this.me(sim).character) {
+          this.cameraCtl.addKick(e.x - e.vehicle.pos.x, e.z - e.vehicle.pos.z, e.strength);
+          // A real crash rattles on after the jolt.
+          if (e.strength > 6) this.cameraCtl.addShake(Math.min(1.4, (e.strength - 6) * 0.11));
+        }
       }),
       ev.on('propsRestored', (e) => this.props.restoreProps(e.indices)),
       ev.on('propBroken', (e) => {
@@ -1157,6 +1166,7 @@ export class GameRenderer {
     const tireSmoke = this.smokeTimer > 0.05;
     if (tireSmoke) this.smokeTimer = 0;
     const cam = this.cameraCtl.camera.position;
+    const own = this.me(sim).character.vehicle;
     for (const v of sim.vehicles) {
       if (v.removed) continue;
       const d2 = (v.pos.x - cam.x) ** 2 + (v.pos.z - cam.z) ** 2;
@@ -1172,7 +1182,7 @@ export class GameRenderer {
       if (!v.inWater && (v.burning || (v.destroyed && v.wreckTime < 25) || v.condition < 0.45)) {
         // A boat's smoke rises from its hull as drawn on the swell.
         const s = onDrawn(v, this.smokeFrom.set(v.destroyed ? v.pos.x : hx, v.pos.y + v.spec.height * 0.55, v.destroyed ? v.pos.z : hz));
-        fx.vehicleSmoke(s.x, s.y, s.z, v.condition, v.burning, v.destroyed && v.wreckTime < 25, dt, v.destroyed ? v.wreckTime : -1, v.vel.x, v.vel.z, s.y - v.spec.height * 0.55);
+        fx.vehicleSmoke(s.x, s.y, s.z, v.condition, v.burning, v.destroyed && v.wreckTime < 25, dt, v.destroyed ? v.wreckTime : -1, v.vel.x, v.vel.z, s.y - v.spec.height * 0.55, v === own);
       }
       if (d2 < 120 * 120) fx.driving(v, dt, this.wet > TYRE_SPRAY_WET);
       if (v.spec.class === 'boat') {
@@ -1230,6 +1240,7 @@ export class GameRenderer {
       const lamps = view.headLamps;
       if (view.lightsOn && lamps > 0) ls.offerPool(v.pos.x + Math.sin(v.heading) * v.halfL, v.pos.z + Math.cos(v.heading) * v.halfL, v.heading, strength * (lamps / 2), v === playerCar);
     }
+    for (const h of sim.helis) helicopterGlows(h, this.time, strength > 0.5, (g) => ls.addGlow(g));
     // Las Lomas County's reflector posts shine back at the player's own lit car.
     this.country.reflectors.glow(ls, playerCar && this.vehicleViews.get(playerCar.id)?.lightsOn ? playerCar : null, strength);
     if (this.wet > 0.01) {
@@ -1354,6 +1365,7 @@ export class GameRenderer {
     this.props.setWind(weather?.wind ?? NO_WIND);
     this.turbines.update(dt, this.time, night, weather?.wind ?? NO_WIND, this.env.smokeLight);
     this.props.setOccluderView(cam.position, sim ? this.cameraCtl.occlusionSubject() : null);
+    this.effects.seeThrough(sim && this.cameraCtl.mode === 'play' && !riding && this.me(sim).character.vehicle ? this.me(sim).character.vehicle!.pos : null);
     this.country.farms.sight(cam.position, sim ? this.cameraCtl.occlusionSubject() : null, dt);
     if (sim) {
       const lights = lampDarkness(hours, this.weatherDim);
@@ -1376,8 +1388,10 @@ export class GameRenderer {
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId);
       // A cow's marker only takes the E beside her: it has no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
-      this.markers.syncMarkers(sim.interactions.markers.filter((m) => m.kind !== 'cow' && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
-      const objectives = [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives(), ...callerMarks(sim)];
+      // (Nor does any mark float in a story scene's shots.)
+      const filmed = !!sim.missions.scene || !!sim.missions.opening;
+      this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
+      const objectives = filmed ? [] : [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives(), ...callerMarks(sim)];
       // One out on the sea (a regatta gate) stands on its surface, not the seabed.
       this.markers.syncObjectives(objectives, (x, z) => Math.max(WATER_Y + seaHeightAt(this.env.sea, x, z), sim.world.groundHeight(x, z)), this.time);
       this.regatta.sync(sim, this.time);
@@ -1411,8 +1425,8 @@ export class GameRenderer {
     } else this.localReflections?.release();
     if (this.finish) {
       this.finish.setGrade(gradeAt(hours, weather, this.gradeNow));
-      // The rush of speed in the player's car (not on Low, whose finish pass stays one tap, nor with camera shake off).
-      const rush = car && this.quality !== 'low' && this.cameraCtl.mode === 'play' && this.cameraCtl.shakeEnabled ? rushAt(car.speed) : 0;
+      // The rush of speed in the player's car (not on Low, whose finish pass stays one tap, nor with camera shake off or Reduced motion on).
+      const rush = car && this.quality !== 'low' && this.cameraCtl.mode === 'play' && this.cameraCtl.shakeEnabled && !this.cameraCtl.reducedMotion ? rushAt(car.speed) : 0;
       this.finish.rush = dt > 0 ? damp(this.finish.rush, rush, 4, dt) : this.finish.rush;
     }
     this.contactShadows?.track(dt);

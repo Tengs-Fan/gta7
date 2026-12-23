@@ -10,6 +10,7 @@ import { MAX_STEP } from './characterPhysics';
 import type { Character, Vehicle } from './entities';
 import { gangAt, setGang } from './gangs';
 import type { PlayerSlot } from './playerSlot';
+import { crouchDrop } from './pose';
 import type { Sim } from './sim';
 import { clusterTarget, mpBudget, playerClusters } from './traffic';
 import { isGun } from './specs';
@@ -42,8 +43,16 @@ export function cowerHandsUp(c: Character, p: Character | null): boolean {
 
 /** A cowering ped crouched with his hands over his head: not held at gunpoint by `player` (see cowerHandsUp). */
 export function cowerCrouched(c: Character, player: Character | null): boolean {
-  return c.brain?.mode === 'cower' && c.state === 'normal' && !cowerHandsUp(c, player);
+  return c.brain?.mode === 'cower' && c.state === 'normal' && !(c.staggerTimer > 0) && !cowerHandsUp(c, player);
 }
+
+/** Of ordinary people hit by a player, the share who hit back, and with those who crouch down where they are (PedSystem.struckBy). */
+const FIGHTS_BACK = 0.25;
+const COWERS = 0.45;
+/** Those who hit back run once they are down to this share of their health. */
+const HAD_ENOUGH = 0.45;
+/** Someone just struck runs no faster than this (m/s) until he has got his wind back (Character.meleeComboTimer). */
+const HURT_RUN = 4.6;
 
 /** Dry ground to run on, at a ground height: not the sea, nor the wet sand at its edge (within 0.2 m of the water). */
 function dryGround(y: number): boolean {
@@ -372,7 +381,7 @@ export class PedSystem {
       if (c.removed || !c.brain || c.isLaw || c.isPlayer || !c.alive) continue;
       if (c.state === 'inVehicle' || c === attacker) continue;
       const b = c.brain;
-      if (b.mode === 'stand') continue;
+      if (b.mode === 'stand' || c.contact) continue;
       const d = Math.hypot(c.pos.x - x, c.pos.z - z);
       if (d > radius) continue;
       if (attacker && this.allied(c, attacker)) {
@@ -385,7 +394,7 @@ export class PedSystem {
       if (attacker && attacker.isPlayer && (b.hostile || (b.brave && c.role === 'gang' && d < 25))) {
         this.fight(c, attacker);
       } else if (b.mode !== 'fight' && !(b.hostile && attacker)) {
-        if (this.sim.crowd.on && c.role === 'civilian' && !c.persistent && c.missionTag === '') this.sim.crowd.hears(c, x, z, attacker);
+        if (this.sim.crowd.on && c.role === 'civilian' && !c.persistent && !c.contact && c.missionTag === '') this.sim.crowd.hears(c, x, z, attacker);
         else this.flee(c, attacker ? attacker.pos.x : x, attacker ? attacker.pos.z : z, attacker);
       }
     }
@@ -399,8 +408,25 @@ export class PedSystem {
     // Friendly fire: take the hit and keep the current target.
     if (attacker && this.allied(victim, attacker)) return;
     if (attacker && (b.brave || b.hostile)) this.fight(victim, attacker);
+    else if (attacker?.isPlayer && victim.staggerTimer > 0 && victim.role === 'civilian') this.struckBy(victim, b, attacker);
     // Hurt by nothing in particular (fire, a fall) while already running: keep running from the known threat.
     else if (attacker || b.mode !== 'flee') this.flee(victim, attacker ? attacker.pos.x : victim.pos.x, attacker ? attacker.pos.z : victim.pos.z, attacker);
+  }
+
+  /**
+   * What an ordinary person does about a player's fists, once he has done reeling: some hit back until they have had
+   * enough, some go down in a crouch, most run. Which is his nature (his id), not a draw.
+   */
+  private struckBy(c: Character, b: PedBrain, by: Character): void {
+    const nature = hash01(c.id, 77);
+    if (nature < FIGHTS_BACK && c.health > c.maxHealth * HAD_ENOUGH) {
+      if (b.mode !== 'fight') this.fight(c, by);
+      b.modeTimer = 9;
+    } else if (nature < COWERS && b.mode !== 'cower') {
+      b.mode = 'cower';
+      b.threat = by;
+      b.modeTimer = 3.5 + 2 * hash01(c.id, 78);
+    } else if (b.mode !== 'cower') this.flee(c, by.pos.x, by.pos.z, by);
   }
 
   /**
@@ -442,6 +468,7 @@ export class PedSystem {
     const b = c.brain;
     const was = b.mode;
     b.mode = 'flee';
+    c.crouching = false;
     b.threat = threat;
     b.threatX = fromX;
     b.threatZ = fromZ;
@@ -490,7 +517,15 @@ export class PedSystem {
       }
       // Whatever has taken someone off his bench (running from gunfire, a witness's call, a fight), he gets up first.
       if (c.seatProp >= 0 && c.brain.mode !== 'sit' && this.life.rise(c, c.brain, dt)) continue;
+      // Reeling from a blow, he can do nothing else.
+      if (c.staggerTimer > 0) {
+        c.moveSpeed = 0;
+        c.aiming = false;
+        continue;
+      }
       if (c.state === 'normal' && this.dodge(c, c.brain, dt)) continue;
+      // The story's contacts think for themselves (missions/people.ts).
+      if (c.contact) continue;
       if (c.state === 'normal' && sim.crowd.on && sim.crowd.giveWay(c, c.brain, dt)) continue;
       for (const s of aiming) {
         const m = c.brain.mode;
@@ -956,7 +991,7 @@ export class PedSystem {
     }
     if (cornered) c.moveSpeed = 0;
     else {
-      this.steer(c, tx, tz, 6.3 * b.speedMul, dt);
+      this.steer(c, tx, tz, c.staggerHits > 0 && c.meleeComboTimer > 0 ? HURT_RUN : 6.3 * b.speedMul, dt);
       this.unstick(c, b, dt);
     }
     b.modeTimer -= dt;
@@ -982,6 +1017,7 @@ export class PedSystem {
         b.fromNode = b.toNode;
       }
       c.aiming = false;
+      c.crouching = false;
       return;
     }
     const tp = t.vehicle ? t.vehicle.pos : t.pos;
@@ -992,8 +1028,9 @@ export class PedSystem {
     }
     const armed = isGun(c.inventory.current);
     c.aiming = false;
+    c.crouching = false;
     if (armed) {
-      const canSee = d < 38 && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.5, c.pos.z, tp.x, tp.y + 1.2, tp.z);
+      const canSee = d < 38 && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.5, c.pos.z, tp.x, tp.y + 1.2 - (t.vehicle ? 0 : crouchDrop(t)), tp.z);
       if (canSee && d < 30) {
         const yaw = Math.atan2(tp.x - c.pos.x, tp.z - c.pos.z);
         c.moveSpeed = 0;
@@ -1005,9 +1042,11 @@ export class PedSystem {
         // round of that spread may graze it).
         const spare = (o: Character) => this.allied(c, o);
         const block = sim.combat.inLineOfFire(c, t, spare, true);
-        const side = block ? this.stepSide(c, b, tp, d) : 0;
+        // Low behind a car, he waits there until he is up again.
+        const low = sim.combat.keepLow(c, d);
+        const side = block && !(low && 'kind' in block) ? this.stepSide(c, b, tp, d) : 0;
         if (!block) b.stepTurned = false;
-        if (!block || (side === 0 && 'kind' in block && !sim.combat.inLineOfFire(c, t, spare, true, 0))) sim.combat.npcFire(c, t, b.accuracy);
+        if (!block || (side === 0 && !low && 'kind' in block && !sim.combat.inLineOfFire(c, t, spare, true, 0))) sim.combat.npcFire(c, t, b.accuracy);
         else if (side !== 0) {
           c.moveX = (-(tp.z - c.pos.z) / d) * side;
           c.moveZ = ((tp.x - c.pos.x) / d) * side;
@@ -1026,7 +1065,13 @@ export class PedSystem {
         c.moveSpeed = 0;
         c.heading = moveAngleTowards(c.heading, Math.atan2(tp.x - c.pos.x, tp.z - c.pos.z), 12 * dt);
         // A man on the ground is let up first (and his first moments up do not count, see GET_UP_GRACE).
-        if (c.fireCooldown <= 0 && !t.vehicle && t.state !== 'knocked') sim.combat.melee(c);
+        if (c.fireCooldown <= 0 && !t.vehicle && t.state !== 'knocked') {
+          // An ordinary person shoves first.
+          if (c.role === 'civilian' && !b.hostile && !(c.meleeCombo > 0)) sim.combat.shove(c, t);
+          else sim.combat.melee(c);
+          // (Nor is he a boxer.)
+          if (c.role === 'civilian' && !b.hostile) c.fireCooldown += 0.35;
+        }
       }
     }
   }

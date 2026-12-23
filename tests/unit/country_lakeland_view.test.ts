@@ -23,7 +23,8 @@ await vi.hoisted(async () => {
 const W = world();
 const land = W.layout.country.lakeland;
 const wind = { uWindTime: { value: 0 }, uWindAmp: { value: 0 }, uWindDir: { value: new THREE.Vector2(1, 0) } };
-const view = new CountryView(W, new CityView(W), wind);
+const city = new CityView(W);
+const view = new CountryView(W, city, wind);
 const meshes = (name: string) => {
   const out: THREE.Mesh[] = [];
   view.group.traverse((o) => {
@@ -165,7 +166,11 @@ describe('the pine', () => {
 
 describe('the shore and the wood', () => {
   it('draws the reeds, the wildflowers, the valley\'s boulders and the lookout tower, each a mesh culled with the county\'s cells', () => {
-    for (const name of ['reeds', 'wildflowers', 'tussocks', 'valley-rocks', 'lake-lamp-pools']) expect(meshes(name).length, name).toBeGreaterThan(0);
+    // The reeds are near and far by cells (city/kitLod.ts), which the city's view changes.
+    const reeds: THREE.Object3D[] = [];
+    city.group.traverse((o) => void (o.name === 'reeds' && reeds.push(o)));
+    expect(reeds.length).toBeGreaterThan(0);
+    for (const name of ['wildflowers', 'tussocks', 'valley-rocks', 'lake-lamp-pools']) expect(meshes(name).length, name).toBeGreaterThan(0);
     expect(meshes('pine-lookout').length).toBe(1);
     const tower = meshes('pine-lookout')[0]!;
     tower.geometry.computeBoundingBox();

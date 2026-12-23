@@ -562,6 +562,8 @@ void main() {
     col = mix(col, mix(uFog, uCloudAmb * 0.7, 0.5), veil * 0.55);
   }
 #endif
+#ifndef FAR_RANGE
+  // Drawn where the baked range (farRange.ts) is not loaded.
   // Hills across the bay to the north, west and south (the open ocean lies east): a far ridge about
   // 6 km out and a nearer one at 3.5 km, both standing on the sea, hazed towards the fog's colour.
   if (h < 0.12) {
@@ -590,6 +592,7 @@ void main() {
       col = mix(col, nearCol, near);
     }
   }
+#endif
   if (uBoltGlow > 0.004) col += bolts(d, hz, pix);
   // Lightning lights the whole sky.
   col += vec3(0.55, 0.6, 0.75) * uFlash * 0.22;

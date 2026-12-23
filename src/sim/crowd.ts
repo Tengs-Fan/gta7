@@ -272,7 +272,7 @@ export class CrowdSystem implements SimSystem {
       if (s.parked || p.state !== 'normal' || Math.hypot(p.vel.x, p.vel.z) < 1.5) continue;
       for (const c of this.walkers) {
         const b = c.brain;
-        if (!b || c.isLaw || c.role !== 'civilian' || c.state !== 'normal' || c.missionTag !== '' || c.persistent) continue;
+        if (!b || c.isLaw || c.role !== 'civilian' || c.state !== 'normal' || c.missionTag !== '' || c.persistent || c.contact) continue;
         const dx = c.pos.x - p.pos.x;
         const dz = c.pos.z - p.pos.z;
         if (dx * dx + dz * dz > 0.74 * 0.74 || Math.abs(c.pos.y - p.pos.y) > 1) continue;

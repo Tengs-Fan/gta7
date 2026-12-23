@@ -3,6 +3,7 @@
 
 import type * as THREE from 'three';
 import type { Vehicle } from '../sim/entities';
+import type { BikeModel } from './bikeModels';
 
 type P3 = { readonly x: number; readonly y: number; readonly z: number };
 
@@ -30,6 +31,8 @@ export interface RiderMount {
    * rolling on the drawn swell while the sim floats it flat). Absent: drawn where the sim has it.
    */
   readonly simToDrawn?: THREE.Matrix4;
+  /** A bike's (people/riding.ts): its model, how far it is let down onto its rider's foot where it stands (0..1), and the frames of its grips as the bars are turned, in `frame`. */
+  readonly bike?: { readonly model: BikeModel; still: number; readonly grips: readonly [THREE.Matrix4, THREE.Matrix4] };
 }
 
 const mounts = new WeakMap<Vehicle, { owner: { vehicle: Vehicle | null }; mount: RiderMount }>();

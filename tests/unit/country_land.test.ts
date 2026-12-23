@@ -105,7 +105,8 @@ describe('the land\'s shading', () => {
     for (const m of [grass, shore]) expect(view.land).toContain(m.material);
     const g = grass.material as THREE.Material;
     expect(g.customProgramCacheKey()).toContain('gta7-land-grass');
-    expect((shore.material as THREE.Material).customProgramCacheKey()).toContain('gta7-land-shore');
+    // The lake's beach is the grass's own material, so that no line shows where their meshes meet.
+    expect(shore.material).toBe(g);
     // The lawn patch the county's grass took (city/surfaces.ts FS_GRASS) sampled the noise nine times.
     expect(samples(compiled(g))).toBeLessThanOrEqual(9);
     view.setTier('high');

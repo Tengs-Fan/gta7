@@ -1,4 +1,4 @@
-// Boats (class 'boat'), drawn by their own view from the procedural hulls in boatModels.ts: the painted topsides, one
+// Boats (class 'boat'), drawn by their own view from the bodies in boatBodies.ts on the hulls of boatModels.ts: the paint, one
 // palette draw for the rest (bottom, cockpit, seats, console and wheel, rails, outboard), the speedboat's glass
 // windscreen, and a foam ring at the waterline; the bow and stern lights go through the shared part batches, and a
 // coarse proxy casts the shadow. The sim floats a boat flat at WATER_Y; this view heaves, pitches and rolls the hull on
@@ -14,8 +14,9 @@ import type { Vehicle } from '../sim/entities';
 import { lampsLit } from '../sim/lamps';
 import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { WATER_Y } from '../world/constants';
+import { boatBody, type BoatLevel } from './boatBodies';
 import { boatModel, type BoatLamp, type BoatModel } from './boatModels';
-import type { LampGlow } from './lightSprites';
+import { HEAD_COOL, type LampGlow } from './lightSprites';
 import { setRiderMount, type RiderMount } from './riders';
 import { seaSurface, seaWaveUniforms, type SeaWaveUniforms } from './sea';
 import { paintMaterial, paletteMaterial } from './shapeKit';
@@ -291,6 +292,9 @@ export class BoatView {
   private readonly bowLamp: THREE.Mesh;
   private readonly sternLamp: THREE.Mesh;
   private readonly model: BoatModel;
+  /** What it draws near and far (the procedural body has no far version). */
+  private readonly levels: readonly [BoatLevel, BoatLevel];
+  private distant = false;
   private readonly mount: RiderMount;
   private readonly swell: Swell = { heave: 0, pitch: 0, roll: 0, bow: 0, stern: 0 };
   /** The hull's bow and stern as drawn (m over WATER_Y), their speeds (m/s) and the sea under them last frame (ride). */
@@ -319,10 +323,13 @@ export class BoatView {
     this.group.rotation.order = 'YXZ';
     this.body.rotation.order = 'YXZ';
     this.group.add(this.body);
-    this.hull = this.own(m.painted, paintMaterial(0xffffff), 'body');
-    this.fittings = this.own(m.fittings, paletteMaterial(), 'fittings');
-    if (m.glass) {
-      this.glass = this.own(m.glass, vehicleGlass.intact, 'glass');
+    const plain: BoatLevel = { paint: m.painted, fittings: m.fittings, glass: m.glass };
+    this.levels = boatBody(kind) ?? [plain, plain];
+    const near = this.levels[0];
+    this.hull = this.own(near.paint, paintMaterial(0xffffff), 'body');
+    this.fittings = this.own(near.fittings, paletteMaterial(), 'fittings');
+    if (near.glass) {
+      this.glass = this.own(near.glass, vehicleGlass.intact, 'glass');
       this.glass.receiveShadow = false;
     }
     const shadow = new THREE.Mesh(m.shadow, shadowMat);
@@ -377,11 +384,18 @@ export class BoatView {
     this.group.visible = false;
   }
 
-  /** Boats have no separate distant model: they are cheap enough as they are. */
-  setDistant(_distant: boolean, _coarse = false): void {}
+  /** Draws the far version from afar: the same draws with a fifth of the triangles. */
+  setDistant(distant: boolean, _coarse = false): void {
+    if (this.distant === distant || this.levels[0] === this.levels[1]) return;
+    this.distant = distant;
+    const l = this.levels[distant ? 1 : 0];
+    this.hull.geometry = l.paint;
+    this.fittings.geometry = l.fittings;
+    if (this.glass && l.glass) this.glass.geometry = l.glass;
+  }
 
   get isDistant(): boolean {
-    return false;
+    return this.distant;
   }
 
   /** Adds the bow and stern lights to the shared part batches, where the last sync (or a warm-up) put them. */
@@ -536,6 +550,10 @@ export class BoatView {
     };
     // A speedboat's bow lamp lights the water like a head lamp; a dinghy's is a running light, white like the stern's.
     add(this.bowLamp, this.model.headLamp ? 'head' : 'reverse', 1);
+    const bow = out[n - 1]!;
+    bow.halfW = this.bowLamp.scale.x / 2;
+    bow.halfH = this.bowLamp.scale.y / 2;
+    bow.tint = HEAD_COOL;
     add(this.sternLamp, 'reverse', -1);
     return n;
   }

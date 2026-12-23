@@ -10,7 +10,7 @@ import { FRONT_LIGHT, FRONT_LIT_GLSL, type FrontLight } from './city/openHours';
 export const BLOOM_THRESHOLD = 2.6;
 
 export type GlowKind = 'head' | 'tail' | 'brake' | 'reverse' | 'sirenRed' | 'sirenBlue'
-  | 'reflector';
+  | 'reflector' | 'navRed' | 'navGreen' | 'navWhite' | 'beacon';
 
 type Rgb = readonly [number, number, number];
 
@@ -19,7 +19,8 @@ type Rgb = readonly [number, number, number];
  * running tail glow; reverse lamps are white.
  */
 export const GLOW: Readonly<Record<GlowKind, { readonly color: Rgb; readonly size: number }>> = {
-  head: { color: [1.5, 1.38, 1.1], size: 1.15 },
+  /** (HEAD_WARM or HEAD_COOL where the lamp says; its core is as large as the lamp, and its halo follows the view: headBeam.) */
+  head: { color: [1.5, 1.38, 1.1], size: 0.9 },
   tail: { color: [0.9, 0.06, 0.025], size: 0.48 },
   brake: { color: [1.98, 0.13, 0.055], size: 0.55 },
   reverse: { color: [1.1, 1.1, 1.05], size: 0.8 },
@@ -27,7 +28,28 @@ export const GLOW: Readonly<Record<GlowKind, { readonly color: Rgb; readonly siz
   sirenBlue: { color: [0.08, 0.35, 3.2], size: 1.7 },
   /** A roadside post's amber reflector caught full in a car's headlights (render/country/reflectors.ts). */
   reflector: { color: [1.6, 0.82, 0.22], size: 0.45 },
+  /** The police helicopter's lamps (render/helicopter.ts): its navigation lights and its flashing beacons. */
+  navRed: { color: [1.7, 0.07, 0.04], size: 0.5 },
+  navGreen: { color: [0.05, 1.1, 0.32], size: 0.5 },
+  navWhite: { color: [1.2, 1.2, 1.25], size: 0.45 },
+  beacon: { color: [3.2, 0.14, 0.06], size: 0.95 },
 };
+
+/** A head lamp's light: a halogen bulb's, and an LED's or a xenon burner's. */
+export const HEAD_WARM: Rgb = [1.62, 1.3, 0.84];
+export const HEAD_COOL: Rgb = [1.2, 1.36, 1.62];
+/** Half the width and height (m) of a head lamp that gives none. */
+const HEAD_HALF: readonly [number, number] = [0.13, 0.06];
+
+/**
+ * How a head lamp looks from `facing`, the cosine of the angle off its axis: `core`, the lit lens, which is seen from
+ * anywhere ahead of the car, and `halo`, the dazzle round it, strong for an eye in the beam (within some 20 degrees),
+ * a tenth of that from the front quarter and nothing from the side.
+ */
+export function headBeam(facing: number): { core: number; halo: number } {
+  const off = Math.acos(THREE.MathUtils.clamp(facing, -1, 1));
+  return { core: THREE.MathUtils.smoothstep(facing, 0.05, 0.4), halo: (0.12 + 0.88 * Math.exp(-((off / 0.3) ** 2))) * THREE.MathUtils.smoothstep(facing, 0.1, 0.6) };
+}
 
 /** One lamp's glow: its world position and the horizontal direction it shines (fx = fz = 0: all round). */
 export interface LampGlow {
@@ -37,6 +59,10 @@ export interface LampGlow {
   z: number;
   fx: number;
   fz: number;
+  /** A head lamp's: half the lens's width and height (m), and its light's colour. */
+  halfW?: number;
+  halfH?: number;
+  tint?: Rgb;
 }
 
 export const GLOW_CAPACITY = 512;
@@ -70,6 +96,11 @@ export function waterFresnel(cos: number): number {
 const LIGHT_CAPACITY = 512;
 /** Glows, and headlights on the ground, farther than this from the camera are not drawn (a few pixels, mostly fogged). */
 export const GLOW_RANGE = 140;
+/** Head lamps are what one sees of a car far down a street at night: drawn this far, fading over the last quarter. */
+export const HEAD_GLOW_RANGE = 320;
+/** The helicopter's lamps, which show it at night from right across the city. */
+const AIR_GLOW_RANGE = 700;
+const AIRBORNE: ReadonlySet<GlowKind> = new Set(['navRed', 'navGreen', 'navWhite', 'beacon']);
 export const POOL_RANGE = 90;
 /**
  * The cars whose headlights light the ground, on every tier: the player's own, when its lamps are lit, always at its full
@@ -156,19 +187,28 @@ const FOG_FADE = /* glsl */ `
 const GLOW_VS = /* glsl */ `
 attribute float aSize;
 attribute vec3 aColor;
+attribute vec3 aLamp;
 uniform float uPixelsPerMetre;
 varying vec3 vColor;
+varying vec3 vLamp;
 #include <fog_pars_vertex>
 void main() {
   vColor = aColor;
+  vLamp = aLamp;
   vec4 mvPosition = modelViewMatrix * vec4( position, 1.0 );
   gl_PointSize = max( aSize * uPixelsPerMetre / max( 0.05, - mvPosition.z ), ${GLOW_MIN_PX.toFixed(1)} );
   gl_Position = projectionMatrix * vec4( mvPosition.xyz * max( 0.0, 1.0 - ${GLOW_PULL.toFixed(2)} / length( mvPosition.xyz ) ), 1.0 );
   #include <fog_vertex>
 }`;
 
+/**
+ * aLamp is a head lamp's half width and height over the sprite's, and its halo's strength; 0 for every other glow. A head
+ * lamp's core is that shape, soft at its edge, and fades as the lens itself grows on the screen (never thinner than about a pixel and a half, or it would flicker far
+ * off); its halo falls off as light scattered in an eye does, steeply and then slowly.
+ */
 const GLOW_FS = /* glsl */ `
 varying vec3 vColor;
+varying vec3 vLamp;
 #include <fog_pars_fragment>
 void main() {
   vec2 c = gl_PointCoord * 2.0 - 1.0;
@@ -178,8 +218,22 @@ void main() {
   float skirt = ( 1.0 - r2 ) * ( 1.0 - r2 );
   // Keep a compact hot bulb inside a broader, low-energy halo so street lights read as sources instead of flat discs.
   float a = skirt * ( 0.22 + 0.78 * exp( - r2 * 12.0 ) );
+  vec3 col = vColor;
+  if ( vLamp.x > 0.0 ) {
+    float px = fwidth( c.x );
+    vec2 q = c / max( vLamp.xy * 0.6, vec2( 1.5 * px ) );
+    // (Close by the lit lens itself is seen, and needs little on top; far off it is a pixel or two, and this is the lamp.)
+    float core = exp( - dot( q, q ) ) * mix( 1.0, 0.22, smoothstep( 1.5, 8.0, vLamp.y / px ) ) * min( 1.0, 4.0 * skirt );
+    // (Measured from the lamp's outline, not its middle: the halo of a wide lamp is wide.)
+    vec2 out2 = max( abs( c ) - vLamp.xy * 0.4, 0.0 );
+    float d2 = dot( out2, out2 );
+    float halo = vLamp.z * skirt * ( 0.42 / ( 1.0 + 90.0 * d2 ) + 0.05 );
+    a = core + halo;
+    // The core burns out to near white; what it scatters keeps the lamp's colour.
+    col = mix( vColor, vec3( max( vColor.r, vColor.b ) ), 0.55 * core );
+  }
   ${FOG_FADE}
-  gl_FragColor = vec4( vColor * a, 1.0 );
+  gl_FragColor = vec4( col * a, 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -251,7 +305,7 @@ export interface HeadlightUniforms {
  * past a crest); then added to the direct diffuse light, so it takes the surface's albedo, wetness and fog like every
  * other light. A field's (`field`) is held under FIELD_LIGHT_MAX first.
  */
-function headlightGlsl(field: boolean): { vertexPars: string; vertex: string; fragmentPars: string; fragment: string } {
+function headlightGlsl(field: boolean, albedo = 'material.diffuseColor'): { vertexPars: string; vertex: string; fragmentPars: string; fragment: string } {
   const f = (n: number): string => n.toFixed(3);
   return {
     vertexPars: /* glsl */ `
@@ -284,7 +338,7 @@ ${poolShapeGlsl()}`,
     float facing = clamp( dot( headN, vec3( 0.0, ${f(POOL_LAMP_Y)}, 0.0 ) - r ) * 4.0, 0.0, 1.0 );
     headE += a.w * poolShape( d, x ) * band * facing;
   }
-  vec3 headLit = BRDF_Lambert( material.diffuseColor ) * vec3( ${POOL_LIGHT.map(f).join(', ')} ) * headE;${field ? `
+  vec3 headLit = BRDF_Lambert( ${albedo} ) * vec3( ${POOL_LIGHT.map(f).join(', ')} ) * headE;${field ? `
   float headY = dot( headLit, vec3( 0.2126, 0.7152, 0.0722 ) ) / ${f(FIELD_LIGHT_MAX)};
   headLit *= inversesqrt( 1.0 + headY * headY );` : ''}
   reflectedLight.directDiffuse += headLit;
@@ -292,8 +346,28 @@ ${poolShapeGlsl()}`,
   };
 }
 
-/** The head of three's loop over the spot lights in `lights_fragment_begin`. */
+/** A surface's albedo by day, and what the headlights find it to be. */
+export interface HeadAlbedo { day: number; lamps: number }
+
+/** The heads of three's loops over the sun's lights and over the spot lights in `lights_fragment_begin`. */
+const SUN_LOOP = '#if ( NUM_SUN_LIGHTS > 0 ) && defined( RE_Direct )';
 const SPOT_LOOP = '#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )';
+
+/**
+ * three's lights with the spots' (the player's own head lamps' among them) and the pools' light falling on `headAlbedo`,
+ * the surface's own albedo brought down so that `day` becomes `lamps`, what is darker by less, so its seams and wheel paths
+ * stay in sight: a road paler than asphalt is grey in the lamps, not white, and by day as pale as it is.
+ */
+const paleLights = ({ day, lamps }: HeadAlbedo): string => THREE.ShaderChunk.lights_fragment_begin
+  .replace(SPOT_LOOP, `vec3 headAlbedo = material.diffuseColor;
+{
+  float pale = max( dot( headAlbedo, vec3( 0.2126, 0.7152, 0.0722 ) ), 0.001 ) / ${day.toFixed(3)};
+  headAlbedo *= min( 1.0, ${(lamps / day).toFixed(4)} * pow( pale, -0.45 ) );
+}
+vec3 dayAlbedo = material.diffuseContribution;
+material.diffuseContribution = headAlbedo;
+${SPOT_LOOP}`)
+  .replace(SUN_LOOP, `material.diffuseContribution = dayAlbedo;\n${SUN_LOOP}`);
 
 const STREAK_FS = /* glsl */ `
 varying vec2 vUv;
@@ -386,6 +460,7 @@ export class LightSprites {
   private readonly glowPos: THREE.BufferAttribute;
   private readonly glowColor: THREE.BufferAttribute;
   private readonly glowSize: THREE.BufferAttribute;
+  private readonly glowLamp: THREE.BufferAttribute;
   /** The other cars, kept nearest first, at most HEADLIGHTS + 1 long (the last is where the light of the others has faded out). */
   private readonly candidates: PoolCandidate[] = [];
   /** The player's own car, when it offered its headlights this frame. */
@@ -407,7 +482,9 @@ export class LightSprites {
     this.glowPos = new THREE.BufferAttribute(new Float32Array(GLOW_CAPACITY * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.glowColor = new THREE.BufferAttribute(new Float32Array(GLOW_CAPACITY * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.glowSize = new THREE.BufferAttribute(new Float32Array(GLOW_CAPACITY), 1).setUsage(THREE.DynamicDrawUsage);
+    this.glowLamp = new THREE.BufferAttribute(new Float32Array(GLOW_CAPACITY * 3), 3).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', this.glowPos);
+    geo.setAttribute('aLamp', this.glowLamp);
     geo.setAttribute('aColor', this.glowColor);
     geo.setAttribute('aSize', this.glowSize);
     geo.setDrawRange(0, 0);
@@ -448,10 +525,12 @@ export class LightSprites {
    * shining patch: what the headlights add is held under FIELD_LIGHT_MAX, and no spot light shines on them: the player's,
    * whose inverse square a plant in front of the bumper takes in full, is the only one in reach (a street lamp's spot
    * reaches 22 m, and the nearest lamp is 72 m from a field); the headlights' own light lights them, as it lights the soil.
+   * A material with `userData.headAlbedo` (the county's bleached road) takes them at a lower albedo than the day's (paleLights).
    */
   lightGround(materials: Iterable<THREE.Material>, field = false): void {
-    const glsl = headlightGlsl(field);
     for (const mat of materials) {
+      const pale = mat.userData.headAlbedo as HeadAlbedo | undefined;
+      const glsl = headlightGlsl(field, pale ? 'headAlbedo' : undefined);
       const prev = mat.onBeforeCompile.bind(mat);
       const prevKey = mat.customProgramCacheKey.bind(mat);
       mat.onBeforeCompile = (shader, renderer) => {
@@ -464,8 +543,9 @@ export class LightSprites {
           .replace('#include <common>', `#include <common>${glsl.fragmentPars}`)
           .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${glsl.fragment}`);
         if (field) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(SPOT_LOOP, '#if 0'));
+        else if (pale) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', paleLights(pale));
       };
-      mat.customProgramCacheKey = () => `${prevKey()}|gta7-headlights${field ? '-field' : ''}`;
+      mat.customProgramCacheKey = () => `${prevKey()}|gta7-headlights${field ? '-field' : pale ? `-pale${pale.day}-${pale.lamps}` : ''}`;
     }
   }
 
@@ -487,19 +567,26 @@ export class LightSprites {
     const dy = this.cam.y - g.y;
     const dz = this.cam.z - g.z;
     const d = Math.hypot(dx, dy, dz);
-    if (d > GLOW_RANGE) return false;
+    const head = g.kind === 'head';
+    if (d > (head ? HEAD_GLOW_RANGE : AIRBORNE.has(g.kind) ? AIR_GLOW_RANGE : GLOW_RANGE)) return false;
     let k = 1;
+    let halo = head ? 1 : 0;
     if (g.fx !== 0 || g.fz !== 0) {
       const h = Math.hypot(dx, dz) || 1;
       const facing = (dx * g.fx + dz * g.fz) / h;
-      k = THREE.MathUtils.smoothstep(facing, -0.25, 0.35);
+      if (head) ({ core: k, halo } = headBeam(facing));
+      else k = THREE.MathUtils.smoothstep(facing, -0.25, 0.35);
       if (k < 0.01) return false;
     }
     const spec = GLOW[g.kind];
+    const color = (head && g.tint) || spec.color;
+    if (head) k *= 1 - THREE.MathUtils.smoothstep(d, 0.75 * HEAD_GLOW_RANGE, HEAD_GLOW_RANGE);
     const i = this.glowCount++;
     this.glowPos.setXYZ(i, g.x, g.y, g.z);
-    this.glowColor.setXYZ(i, spec.color[0] * k, spec.color[1] * k, spec.color[2] * k);
+    this.glowColor.setXYZ(i, color[0] * k, color[1] * k, color[2] * k);
     this.glowSize.setX(i, spec.size);
+    if (head) this.glowLamp.setXYZ(i, (g.halfW ?? HEAD_HALF[0]) / (spec.size / 2), (g.halfH ?? HEAD_HALF[1]) / (spec.size / 2), halo);
+    else this.glowLamp.setXYZ(i, 0, 0, 0);
     return true;
   }
 
@@ -512,6 +599,7 @@ export class LightSprites {
     this.glowPos.setXYZ(i, x, y, z);
     this.glowColor.setXYZ(i, spec.color[0] * gain, spec.color[1] * gain, spec.color[2] * gain);
     this.glowSize.setX(i, spec.size);
+    this.glowLamp.setXYZ(i, 0, 0, 0);
     return true;
   }
 
@@ -551,7 +639,7 @@ export class LightSprites {
     const glowGeo = this.glows.geometry;
     glowGeo.setDrawRange(0, this.glowCount);
     // An empty update range would upload the whole array (WebGL 2 bufferSubData reads a length of 0 as "to the end").
-    if (this.glowCount > 0) for (const a of [this.glowPos, this.glowColor, this.glowSize]) {
+    if (this.glowCount > 0) for (const a of [this.glowPos, this.glowColor, this.glowSize, this.glowLamp]) {
       a.clearUpdateRanges();
       a.addUpdateRange(0, this.glowCount * a.itemSize);
       a.needsUpdate = true;

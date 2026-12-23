@@ -52,7 +52,7 @@ const ROAD_AHEAD_HALF = 12;
  * Loop runs out over the causeway and home over the bridge, so its laps meet the cars coming in.
  */
 export const LINK_REACH = 200;
-const LINK_CARS = 2;
+export const LINK_CARS = 2;
 export const LINK_FAR = 520;
 const LINK_SALT = 0x11a5;
 /**

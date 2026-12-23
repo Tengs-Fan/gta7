@@ -181,7 +181,7 @@ const ui = (over: Partial<UiActions> = {}): UiActions => ({ pause: false, map: f
 
 function makeMenus(sim: Sim | null) {
   let waypoint: { x: number; z: number } | null = null;
-  const settings: Settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, mapLayers: {} };
+  const settings: Settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, reducedMotion: false, mapLayers: {} };
   const host = {
     hasSave: () => true,
     newGame: vi.fn(),

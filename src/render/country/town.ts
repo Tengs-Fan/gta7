@@ -15,6 +15,8 @@ import { box, cyl, ModelBuilder } from '../furniture';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import { FACADE_CELL, FACADE_COLS, FACADE_ROWS, facadeSeed } from '../textures/facade';
 import { canvas, toTexture } from '../textures/misc';
+import { packHours } from '../city/openHours';
+import { ShopKit } from '../city/shopKit';
 import type { CountryView } from './index';
 import { beam, paddedBand, TIN_TILE, tinBand } from './farms';
 import { DIRT_Y, type PlacePieces, type PlacesKit } from './kit';
@@ -45,6 +47,27 @@ const LOOK: Readonly<Record<StoreKind | 'mercantile' | 'hardware' | 'saloon', { 
   hardware: { wall: [1, 0.9, 0.84], trim: [0.2, 0.2, 0.22], sign: ['#ffffff', '#8c1d18'], front: 'shop' },
   saloon: { wall: [0.66, 0.52, 0.4], trim: [0.3, 0.2, 0.12], sign: ['#f3dfb5', '#4a2c18'], front: 'shop' },
 };
+
+/** What the street kit's fronts put on each store: what is sold behind the glass, the joinery's paint, its hours, its false front's outline. */
+type Outline = 'flat' | 'stepped' | 'pediment' | 'arched';
+const TIMBER: Readonly<Record<StoreKind | 'mercantile' | 'hardware' | 'saloon', { room: 'store' | 'guns' | 'diner' | 'saloon' | 'office'; paint: RGB; trim: RGB; hours: { open: number; close: number }; top: Outline }>> = {
+  feed: { room: 'store', paint: [0.07, 0.12, 0.075], trim: [0.62, 0.59, 0.5], hours: { open: 6, close: 18 }, top: 'pediment' },
+  guns: { room: 'guns', paint: [0.05, 0.045, 0.04], trim: [0.2, 0.15, 0.1], hours: { open: 9, close: 19 }, top: 'stepped' },
+  diner: { room: 'diner', paint: [0.1, 0.29, 0.29], trim: [0.68, 0.67, 0.62], hours: { open: 5, close: 23 }, top: 'arched' },
+  gas: { room: 'store', paint: [0.4, 0.06, 0.05], trim: [0.68, 0.67, 0.63], hours: { open: 0, close: 24 }, top: 'flat' },
+  sheriff: { room: 'office', paint: [0.17, 0.115, 0.07], trim: [0.3, 0.22, 0.14], hours: { open: 0, close: 24 }, top: 'pediment' },
+  shop: { room: 'store', paint: [0.12, 0.17, 0.2], trim: [0.55, 0.5, 0.4], hours: { open: 8, close: 19 }, top: 'stepped' },
+  mercantile: { room: 'store', paint: [0.12, 0.17, 0.2], trim: [0.55, 0.5, 0.4], hours: { open: 8, close: 19 }, top: 'arched' },
+  hardware: { room: 'guns', paint: [0.3, 0.075, 0.05], trim: [0.5, 0.47, 0.41], hours: { open: 7, close: 18 }, top: 'stepped' },
+  saloon: { room: 'saloon', paint: [0.16, 0.05, 0.035], trim: [0.33, 0.22, 0.13], hours: { open: 11, close: 24 }, top: 'pediment' },
+};
+
+function timber(s: Store): (typeof TIMBER)[keyof typeof TIMBER] {
+  if (s.name === 'PRAIRIE MERCANTILE') return TIMBER.mercantile;
+  if (s.name === 'HOLLOWAY HARDWARE') return TIMBER.hardware;
+  if (s.name === 'THE RUSTY SPUR') return TIMBER.saloon;
+  return TIMBER[s.kind];
+}
 
 function look(s: Store): (typeof LOOK)[keyof typeof LOOK] {
   if (s.name === 'PRAIRIE MERCANTILE') return LOOK.mercantile;
@@ -325,7 +348,7 @@ interface StoreBands {
   awning: [number, number];
 }
 
-function drawStore(view: CountryView, kit: PlacesKit, p: PlacePieces, facades: Map<FacadeStyle, GeoBuilder>, s: Store, bands: StoreBands): void {
+function drawStore(view: CountryView, kit: PlacesKit, p: PlacePieces, facades: Map<FacadeStyle, GeoBuilder>, s: Store, bands: StoreBands, shops: ShopKit | null): void {
   const tin = bands.tin;
   const b = view.world.layout.buildings.find((q) => q.id === s.building)!;
   const L = look(s);
@@ -341,7 +364,14 @@ function drawStore(view: CountryView, kit: PlacesKit, p: PlacePieces, facades: M
   const night = (hashInts(b.id, 0x5eed) % 1000) / 1000;
   const wall = L.wall;
   gb.seed = facadeSeed(s.top, night);
-  gb.box(slab.minX, 0, slab.minZ, slab.maxX, s.top, slab.maxZ, { uv, color: wall, top: false });
+  if (shops) {
+    // The timber front stands in the wall's place up to the porch.
+    const [w, d] = [slab.maxX - slab.minX, slab.maxZ - slab.minZ];
+    gb.wall(slab.minX, slab.maxZ, slab.maxX, slab.maxZ, south ? SHOP_TOP : 0, s.top, uv, wall, 0);
+    gb.wall(slab.maxX, slab.maxZ, slab.maxX, slab.minZ, 0, s.top, uv, wall, w);
+    gb.wall(slab.maxX, slab.minZ, slab.minX, slab.minZ, south ? 0 : SHOP_TOP, s.top, uv, wall, w + d);
+    gb.wall(slab.minX, slab.minZ, slab.minX, slab.maxZ, 0, s.top, uv, wall, 2 * w + d);
+  } else gb.box(slab.minX, 0, slab.minZ, slab.maxX, s.top, slab.maxZ, { uv, color: wall, top: false });
   gb.seed = facadeSeed(s.eaves, night);
   gb.box(body.minX, 0, body.minZ, body.maxX, s.eaves, body.maxZ, { uv, color: wall, top: false });
   // The gable runs back from the false front, low enough to hide behind it.
@@ -367,6 +397,7 @@ function drawStore(view: CountryView, kit: PlacesKit, p: PlacePieces, facades: M
   const out = south ? 1 : -1;
   /** A box on the front from x0 to x1, y0 to y1, standing `d` m proud of it, its underside closed unless it stands on the ground. */
   const onFront = (x0: number, y0: number, x1: number, y1: number, d: number, c: RGB) => boxC(p.plain, x0, y0, Math.min(fz, fz + out * d), x1, y1, Math.max(fz, fz + out * d), c, y0 > 0);
+  if (shops) falseFront(p, slab, s.top, timber(s).top, scaleRgb(wall, 0.4), L.trim);
   // The false front's cap, a cornice on brackets under it, the corner boards up its edges.
   boxC(p.plain, slab.minX - 0.12, s.top, slab.minZ - 0.12, slab.maxX + 0.12, s.top + 0.22, slab.maxZ + 0.12, L.trim, true);
   const dark = scaleRgb(L.trim, 0.82);
@@ -386,7 +417,12 @@ function drawStore(view: CountryView, kit: PlacesKit, p: PlacePieces, facades: M
   const n = bays(x1 - x0);
   const bw = (x1 - x0) / n;
   const pick = hashInts(b.id, 0xba7);
-  for (let k = 0; k < n; k++) {
+  if (shops) {
+    const T = timber(s);
+    const [ax, bxx] = south ? [x0, x1] : [x1, x0];
+    shops.countryFront({ ax, az: fz, bx: bxx, bz: fz, y0: 0, y1: SHOP_TOP, gap: 3, seed: b.id }, (x1 - x0) / 2, T.room, T.paint, T.trim, packHours(T.hours));
+    dressing(p, b.id, x0, x1, cx, fz, out, L.front === 'diner');
+  } else for (let k = 0; k < n; k++) {
     const bx = x0 + bw * (k + 0.5);
     const door = k === (n - 1) / 2;
     const tile = door ? 0 : 1 + ((pick >>> (k * 2)) % 3);
@@ -406,10 +442,10 @@ function drawStore(view: CountryView, kit: PlacesKit, p: PlacePieces, facades: M
       onFront(x - 0.18, 0, x + 0.18, 0.5, 0.14, dark);
     }
   }
-  onFront(slab.minX + 0.1, SHOP_TOP, slab.maxX - 0.1, SHOP_TOP + 0.3, 0.16, L.trim);
+  if (!shops) onFront(slab.minX + 0.1, SHOP_TOP, slab.maxX - 0.1, SHOP_TOP + 0.3, 0.16, L.trim);
   // Over the boardwalk: the diner's striped awning on iron rods, everyone else's porch roof in tin on posts.
   if (L.front === 'diner') awning(p, bands.awning, slab.minX + 0.4, slab.maxX - 0.4, fz, out);
-  else porchRoof(p, bands.tin, slab, fz, out, L.trim);
+  else porchRoof(p, bands.tin, slab, fz, out, L.trim, shops ? b.id : -1);
   // The sign between the porch and the cornice: its board on a backing of the trim, a moulding along its top and foot.
   const lo = PORCH.high + 0.25;
   const hi = s.top - 0.6;
@@ -421,18 +457,100 @@ function drawStore(view: CountryView, kit: PlacesKit, p: PlacePieces, facades: M
   kit.board(p, sign(kit, [[s.name, 92]], L.sign[0], L.sign[1]), sw, sh, cx, sy, fz + out * 0.09, rot);
 }
 
+/** The false front's outline over its cornice: a raised middle in steps, a low pediment or an arch, boarded and capped. */
+function falseFront(p: PlacePieces, slab: { minX: number; maxX: number; minZ: number; maxZ: number }, top: number, shape: Outline, wall: RGB, trim: RGB): void {
+  if (shape === 'flat') return;
+  const y = top + 0.22;
+  const mid = (slab.minX + slab.maxX) / 2;
+  const half = (slab.maxX - slab.minX) / 2;
+  /** The outline from the left end to the right: [x from the middle, height over the cornice]. */
+  const line: Array<[number, number]> =
+    shape === 'stepped' ? [[-0.62, 0], [-0.62, 0.55], [-0.36, 0.55], [-0.36, 1.25], [0.36, 1.25], [0.36, 0.55], [0.62, 0.55], [0.62, 0]]
+      : shape === 'pediment' ? [[-0.8, 0], [-0.8, 0.25], [0, 1.5], [0.8, 0.25], [0.8, 0]]
+        : [[-0.6, 0], [-0.6, 0.4], ...Array.from({ length: 13 }, (_, k): [number, number] => [-Math.cos((k / 12) * Math.PI) * 0.46, 0.4 + Math.sin((k / 12) * Math.PI) * 1.0]), [0.6, 0.4], [0.6, 0]];
+  const at = ([u, h]: readonly [number, number]): [number, number] => [mid + u * half, y + h];
+  const [z0, z1] = [slab.minZ + 0.02, slab.maxZ - 0.02];
+  for (let k = 0; k + 1 < line.length; k++) {
+    const [a, b] = [at(line[k]!), at(line[k + 1]!)];
+    // Both faces, in upright boards of slightly different tones, and the cap over the edge.
+    if (b[0] - a[0] > 1e-6) {
+      const n = Math.max(1, Math.round((b[0] - a[0]) / 0.3));
+      for (let i = 0; i < n; i++) {
+        const [u0, u1] = [i / n, (i + 1) / n];
+        const [xa, xb] = [a[0] + (b[0] - a[0]) * u0, a[0] + (b[0] - a[0]) * u1];
+        const [ya, yb] = [a[1] + (b[1] - a[1]) * u0, a[1] + (b[1] - a[1]) * u1];
+        const c = scaleRgb(wall, 0.9 + 0.2 * (hashInts(k, i, Math.round(mid)) / 4294967296));
+        for (const [z, s] of [[z0, -1], [z1, 1]] as const) face(p.plain, [xa, y, z], [xb, y, z], [xb, yb, z], [xa, ya, z], [0, 0, s], c);
+      }
+    }
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [nx, ny] = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+    const [q0, q1] = [z0 - 0.12, z1 + 0.12];
+    const t = 0.13;
+    const lift = (pt: readonly [number, number], o: number, z: number): V => [pt[0] + nx * o, pt[1] + ny * o, z];
+    face(p.plain, lift(a, t, q0), lift(b, t, q0), lift(b, t, q1), lift(a, t, q1), [nx, ny, 0], trim);
+    face(p.plain, lift(a, 0, q0), lift(b, 0, q0), lift(b, 0, q1), lift(a, 0, q1), [-nx, -ny, 0], scaleRgb(trim, 0.7));
+    for (const [z, s] of [[q0, -1], [q1, 1]] as const) face(p.plain, lift(a, 0, z), lift(b, 0, z), lift(b, t, z), lift(a, t, z), [0, 0, s], trim);
+  }
+}
+
+/** What stands against a store's front on the boardwalk: barrels, crates, sacks, a tub of flowers; nothing before its doors. */
+function dressing(p: PlacePieces, id: number, x0: number, x1: number, door: number, fz: number, out: number, diner: boolean): void {
+  if (diner) return;
+  const g = p.plain;
+  const spots = Math.floor((x1 - x0) / 2.6);
+  for (let k = 0; k < spots; k++) {
+    const x = x0 + 0.8 + ((x1 - x0 - 1.6) * k) / Math.max(1, spots - 1);
+    const pick = hashInts(id, k, 0xba44) % 7;
+    if (Math.abs(x - door) < 1.6 || pick > 4) continue;
+    const z = fz + out * 0.42;
+    if (pick === 0 || pick === 3) {
+      for (const [dx, h] of [[0, 0.82], ...(pick === 3 ? [[0.58, 0.82]] : [])] as Array<[number, number]>) {
+        const wood: RGB = [0.27, 0.18, 0.11];
+        prism(g, x + dx, z, 0.21, 0.27, DECK_Y, DECK_Y + h * 0.5, 12, wood, false);
+        prism(g, x + dx, z, 0.27, 0.21, DECK_Y + h * 0.5, DECK_Y + h, 12, scaleRgb(wood, 1.1));
+        for (const y of [0.12, 0.3, 0.5, 0.68]) prism(g, x + dx, z, 0.285 - Math.abs(y - 0.41) * 0.14, 0.285 - Math.abs(y - 0.41) * 0.14, DECK_Y + y, DECK_Y + y + 0.05, 12, [0.14, 0.13, 0.12], false);
+      }
+    } else if (pick === 1) {
+      // Two crates, their slats.
+      for (const [dx, y, w] of [[0, 0, 0.36], [0.08, 0.46, 0.28]] as const) for (let i = 0; i < 3; i++) boxC(g, x + dx - w, DECK_Y + y + i * 0.15, z - 0.26, x + dx + w, DECK_Y + y + i * 0.15 + 0.12, z + 0.26, [0.4 - i * 0.03, 0.29 - i * 0.02, 0.17], true);
+    } else if (pick === 2) {
+      // Feed sacks in a heap.
+      for (const [dx, y] of [[-0.3, 0], [0.3, 0], [0, 0.17]] as const) for (const [k0, k1, m] of [[0, 0.09, 0.27], [0.09, 0.17, 0.22]] as const) boxC(g, x + dx - m, DECK_Y + y + k0, z - m * 0.75, x + dx + m, DECK_Y + y + k1, z + m * 0.75, [0.5, 0.43, 0.3]);
+    } else {
+      prism(g, x, z, 0.24, 0.3, DECK_Y, DECK_Y + 0.4, 12, [0.36, 0.37, 0.37]);
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.4;
+        const q = 0.05 + 0.022 * i;
+        prism(g, x + Math.cos(a) * q, z + Math.sin(a) * q, 0.09, 0.02, DECK_Y + 0.38, DECK_Y + 0.6 + 0.05 * (i % 3), 5, i % 3 === 0 ? [0.55, 0.12, 0.08] : [0.09, 0.17, 0.05]);
+      }
+    }
+  }
+}
+
 /**
  * A porch roof over a boardwalk, from the front at `fz` out 3 m: tin on top falling to the street, boards and joists
  * under it, a beam along its edge on posts PORCH.gap apart, each post on a base block with a knee brace either side.
  */
-function porchRoof(p: PlacePieces, tin: [number, number], slab: { minX: number; maxX: number }, fz: number, out: number, trim: RGB): void {
+function porchRoof(p: PlacePieces, tin: [number, number], slab: { minX: number; maxX: number }, fz: number, out: number, trim: RGB, aged = -1): void {
   const ph = PORCH;
   const edge = fz + out * 3;
   const xa = slab.minX - 0.1;
   const xb = slab.maxX + 0.1;
   const run = (xb - xa) / TIN_TILE;
   const top: V[] = [[xa, ph.high, fz], [xb, ph.high, fz], [xb, ph.low, edge + out * 0.15], [xa, ph.low, edge + out * 0.15]];
-  face(p.painted, top[3]!, top[2]!, top[1]!, top[0]!, [0, 1, out * 0.2], TIN, [0, tin[0], run, tin[0], run, tin[1], 0, tin[1]]);
+  if (aged >= 0) {
+    // Sheets a metre wide, zinc and rust, each lapped over the next; a gutter along the edge.
+    const n = Math.max(3, Math.round((xb - xa) / 0.95));
+    for (let k = 0; k < n; k++) {
+      const [a, b] = [xa + ((xb - xa) * k) / n, xa + ((xb - xa) * (k + 1)) / n];
+      const q = hashInts(aged, k, 0x71b) / 4294967296;
+      const c: RGB = q < 0.4 ? [0.36 + q * 0.3, 0.19 + q * 0.2, 0.11 + q * 0.1] : [0.44 + q * 0.16, 0.44 + q * 0.15, 0.44 + q * 0.14];
+      const up = 0.012 * (k % 2);
+      face(p.painted, [a, ph.low + up, edge + out * 0.15], [b, ph.low + up, edge + out * 0.15], [b, ph.high + up, fz], [a, ph.high + up, fz], [0, 1, out * 0.2], c, [a / TIN_TILE, tin[0], b / TIN_TILE, tin[0], b / TIN_TILE, tin[1], a / TIN_TILE, tin[1]]);
+    }
+    boxC(p.plain, xa, ph.low - 0.12, Math.min(edge + out * 0.15, edge + out * 0.27), xb, ph.low + 0.01, Math.max(edge + out * 0.15, edge + out * 0.27), [0.3, 0.3, 0.29], true);
+  } else face(p.painted, top[3]!, top[2]!, top[1]!, top[0]!, [0, 1, out * 0.2], TIN, [0, tin[0], run, tin[0], run, tin[1], 0, tin[1]]);
   // The boards under the tin out to its edge, and a fascia across its front: the drip edge seen from the boardwalk.
   const lip = ph.low - 0.05 - ((ph.high - ph.low) / 3) * 0.15;
   face(p.plain, [xa, ph.high - 0.05, fz], [xb, ph.high - 0.05, fz], [xb, lip, edge + out * 0.15], [xa, lip, edge + out * 0.15], [0, -1, 0], scaleRgb(WOOD, 0.8));
@@ -450,7 +568,13 @@ function porchRoof(p: PlacePieces, tin: [number, number], slab: { minX: number; 
   const pz = edge - out * 0.2;
   for (let k = 0; k < posts; k++) {
     const x = slab.minX + 0.1 + ((slab.maxX - slab.minX - 0.2) * k) / (posts - 1);
-    boxC(p.plain, x - ph.post / 2, DECK_Y, pz - ph.post / 2, x + ph.post / 2, ph.low - 0.26, pz + ph.post / 2, trim);
+    if (aged >= 0) {
+      // Turned posts: square at the foot and the head, a slender shaft with its collars between.
+      boxC(p.plain, x - 0.075, DECK_Y, pz - 0.075, x + 0.075, 1.0, pz + 0.075, trim);
+      for (const y of [1.0, 2.2]) prism(p.plain, x, pz, 0.1, 0.1, y, y + 0.07, 10, trim);
+      prism(p.plain, x, pz, 0.068, 0.05, 1.07, 2.2, 10, trim, false);
+      boxC(p.plain, x - 0.075, 2.27, pz - 0.075, x + 0.075, ph.low - 0.26, pz + 0.075, trim);
+    } else boxC(p.plain, x - ph.post / 2, DECK_Y, pz - ph.post / 2, x + ph.post / 2, ph.low - 0.26, pz + ph.post / 2, trim);
     boxC(p.plain, x - 0.13, DECK_Y, pz - 0.13, x + 0.13, DECK_Y + 0.22, pz + 0.13, scaleRgb(trim, 0.8));
     for (const s of [-1, 1]) {
       if ((k === 0 && s < 0) || (k === posts - 1 && s > 0)) continue;
@@ -596,7 +720,13 @@ export function buildTown(view: CountryView, kit: PlacesKit): (night: number, ti
     tin,
     awning: stripes(kit, '#2f9c9c'),
   };
-  for (const s of town.stores) drawStore(view, kit, p, facades, s, bands);
+  const mats = view.city.shopMaterials;
+  const shops = mats ? new ShopKit() : null;
+  for (const s of town.stores) drawStore(view, kit, p, facades, s, bands, shops);
+  if (shops && mats) {
+    view.city.addLod(shops.trim, mats.trim, 'dry-creek-fronts');
+    view.add(shops.glass.build(), mats.glass, { split: false, name: 'dry-creek-glass' });
+  }
   for (const [style, gb] of facades) view.add(gb.build(), view.city.materials.facades.get(style)!, { shadow: true, split: false, name: `dry-creek-${style}` });
 
   // The boardwalks: plank decks a few centimetres up (the city's boardwalk timber), a fascia board along their street

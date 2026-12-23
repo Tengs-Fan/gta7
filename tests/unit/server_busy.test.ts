@@ -159,6 +159,7 @@ describe('busy scene budget', () => {
     // the server's must agree on.
     // 11: a car's door left standing open (a flag of the vehicle) and what a character is doing out of fear or curiosity
     // (`act`, in his status), both drawn by a client.
+    // And 11 with crouching: a held key among the inputs and a byte of a character's status.
     expect(PROTOCOL_VERSION).toBe(11);
     room.close();
   }, 120_000);

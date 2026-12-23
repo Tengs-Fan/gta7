@@ -137,6 +137,12 @@ export class Character {
   persistent = false;
   /** One of a mission's named men ("he" in its lines), whatever his id would make him (appearance.ts isWoman). */
   man = false;
+  /** One of the story's named women, likewise. */
+  woman = false;
+  /** Which of the story's contacts this is (missions/people.ts), else empty. Nothing harms one. */
+  contact = '';
+  /** Face to face with someone (missions/people.ts): whether a line of theirs is being said, to whom, and what they hold out to him. */
+  talk: { speaks: boolean; to: Character; gives: 'cash' | 'gun' | null } | null = null;
   missionTag = '';
   removed = false;
 
@@ -156,6 +162,9 @@ export class Character {
   aimPitch = 0;
   aimYaw = 0;
   punchTimer = 0;
+  /** How far down he crouches (0 upright, 1 low; stepCharacter moves it), and whether he means to: the trunk, the gun and what of him can be hit follow it (pose.ts crouchDrop). */
+  crouch = 0;
+  crouching = false;
   shotTimer = 0;
   /** Seconds to keep the aiming pose after the last shot. */
   aimHold = 0;
@@ -183,6 +192,13 @@ export class Character {
   meleeComboTimer = 0;
   /** Counts consecutive hits for knock-downs from melee (blows to a man on his feet only). */
   staggerHits = 0;
+  /** Seconds he still reels from a blow (STAGGER_TIME): he goes nowhere of his own will and strikes no one (never a player). */
+  staggerTimer = 0;
+  /** A player stepping in to land a blow (CombatSystem.strike): seconds until it lands, and who it is for. */
+  strikeTimer = 0;
+  strikeAt: Character | null = null;
+  /** ...with a run behind it. */
+  running = false;
   /** Seconds left of the moment after getting up from a knockdown in which blows do not count towards the next one. */
   getUpTimer = 0;
   /** Sim time until which this character's next melee swing chains on his last one (see MeleeSpec.combo). */
@@ -328,6 +344,8 @@ export class Vehicle {
   reversing = false;
   climbRate = 0;
   impactTimer = 0;
+  /** Seconds left of its tyres having broken loose in a hard crash: until then it slides and spins on (vehiclePhysics.ts JOLT_*). */
+  loose = 0;
   /** Crash damage the renderer shows as dents (at most MAX_DENTS); dentVersion changes with every change to it. */
   readonly dents: Dent[] = [];
   dentVersion = 0;

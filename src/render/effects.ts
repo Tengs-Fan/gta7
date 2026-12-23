@@ -1593,10 +1593,15 @@ export class Effects {
 
   /**
    * Damaged, burning and burnt-out vehicle smoke and fire (called per frame, fx/puffs.ts PuffLayer.vehicle), at its bonnet
-   * (its middle once wrecked) moving at (vx, vz). `wreckAge`: seconds since it blew up, or -1 when it has not.
+   * (its middle once wrecked) moving at (vx, vz); `own`: the car the player drives. `wreckAge`: seconds since it blew up, or -1 when it has not.
    */
-  vehicleSmoke(x: number, y: number, z: number, condition: number, burning: boolean, wreck: boolean, dt: number, wreckAge = -1, vx = 0, vz = 0, ground = this.groundAt(x, y, z)): void {
-    this.puffs.vehicle(x, y, z, condition, burning, wreck, dt, wreckAge, vx, vz, this.budget.plumeRate, ground);
+  vehicleSmoke(x: number, y: number, z: number, condition: number, burning: boolean, wreck: boolean, dt: number, wreckAge = -1, vx = 0, vz = 0, ground = this.groundAt(x, y, z), own = false): void {
+    this.puffs.vehicle(x, y, z, condition, burning, wreck, dt, wreckAge, vx, vz, this.budget.plumeRate, ground, own);
+  }
+
+  /** The vehicle the player drives (its position), which smoke between it and the lens thins out before; null on foot. */
+  seeThrough(car: { x: number; y: number; z: number } | null): void {
+    this.puffs.seeThrough(car);
   }
 
   /** Dust off unpaved ground behind a driving vehicle's wheels, unless it is wet, and its exhaust pulling away (fx/puffs.ts PuffLayer.driving). */

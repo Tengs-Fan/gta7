@@ -51,6 +51,8 @@ const FINISHES = {
   cowl: { color: 0x17181b, roughness: 0.3, metalness: 0.2 },
   cowlWhite: { color: 0xe7e7e3, roughness: 0.3, metalness: 0.1 },
   amber: { color: 0xd98a1c, roughness: 0.25, metalness: 0.1 },
+  navy: { color: 0x1d3a72, roughness: 0.28, metalness: 0.15 },
+  exhaust: { color: 0x5b4636, roughness: 0.38, metalness: 0.9 },
 } as const satisfies Record<string, Finish>;
 
 export type FinishName = keyof typeof FINISHES;
@@ -61,17 +63,29 @@ export function finishU(name: FinishName): number {
   return (NAMES.indexOf(name) + 0.5) / NAMES.length;
 }
 
-function paletteTexture(pixel: (f: Finish) => [number, number, number], srgb: boolean): THREE.DataTexture {
-  const data = new Uint8Array(NAMES.length * 4);
-  NAMES.forEach((n, i) => {
-    const [r, g, b] = pixel(FINISHES[n]);
-    data.set([r, g, b, 255], i * 4);
-  });
-  const t = new THREE.DataTexture(data, NAMES.length, 1, THREE.RGBAFormat);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestFilter;
+/** A point shut in on every side keeps this share of its finish's colour (linear); one open to the sky all of it. */
+export const SHADE_FLOOR = 0.3;
+/** Texels across a finish (its middle two are alike, so filtering never reaches the next one) and up from shut in to open. */
+const WIDE = 4;
+const SHADES = 16;
+
+function paletteTexture(pixel: (f: Finish) => [number, number, number], shaded: boolean): THREE.DataTexture {
+  const data = new Uint8Array(NAMES.length * WIDE * SHADES * 4);
+  const c = new THREE.Color();
+  for (let j = 0; j < SHADES; j++) {
+    const k = shaded ? SHADE_FLOOR + ((1 - SHADE_FLOOR) * j) / (SHADES - 1) : 1;
+    NAMES.forEach((n, i) => {
+      const p = pixel(FINISHES[n]);
+      if (k < 1) c.setRGB(p[0] / 255, p[1] / 255, p[2] / 255, THREE.SRGBColorSpace).multiplyScalar(k).getRGB(c, THREE.SRGBColorSpace);
+      const px = k < 1 ? [c.r, c.g, c.b].map((q) => Math.round(q * 255)) : p;
+      for (let w = 0; w < WIDE; w++) data.set([px[0]!, px[1]!, px[2]!, 255], ((j * NAMES.length + i) * WIDE + w) * 4);
+    });
+  }
+  const t = new THREE.DataTexture(data, NAMES.length * WIDE, SHADES, THREE.RGBAFormat);
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearFilter;
   t.generateMipmaps = false;
-  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  if (shaded) t.colorSpace = THREE.SRGBColorSpace;
   t.needsUpdate = true;
   return t;
 }
@@ -80,7 +94,7 @@ let palette: THREE.MeshStandardMaterial | null = null;
 
 /**
  * The one material every palette part draws with: base colour from one texture, roughness (G) and metalness (B) from
- * another, both looked up at the part's texel (no mipmaps, nearest filtering, so a part never bleeds into the next).
+ * another, both looked up at the part's texels (no mipmaps); up the texture the colour goes from shut in to open to the sky.
  */
 export function paletteMaterial(): THREE.MeshStandardMaterial {
   if (palette) return palette;
@@ -91,14 +105,14 @@ export function paletteMaterial(): THREE.MeshStandardMaterial {
   return palette;
 }
 
-/** Points every vertex of `g` at the finish's texel. */
+/** Points every vertex of `g` at the finish, open to the sky. */
 export function finish(g: THREE.BufferGeometry, name: FinishName): THREE.BufferGeometry {
   const n = g.getAttribute('position').count;
   const uv = new Float32Array(n * 2);
   const u = finishU(name);
   for (let i = 0; i < n; i++) {
     uv[i * 2] = u;
-    uv[i * 2 + 1] = 0.5;
+    uv[i * 2 + 1] = 1;
   }
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return g;
