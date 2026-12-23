@@ -28,6 +28,7 @@ import { RoadblockSystem } from './roadblocks';
 import { WitnessSystem } from './witnesses';
 import { AngryDriverSystem } from './angryDrivers';
 import { CrowdSystem } from './crowd';
+import { ShovedSystem } from './shoved';
 import { PanicSystem } from './panic';
 import { MissionSystem } from './missions/runner';
 import { PedSystem } from './peds';
@@ -137,6 +138,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
   readonly angryDrivers: AngryDriverSystem;
   readonly panic: PanicSystem;
   readonly crowd: CrowdSystem;
+  readonly shoved: ShovedSystem;
   /** The seed of this run (SimOptions.seed, default 7). */
   readonly seed: number;
   private readonly systems = new SystemSlots();
@@ -198,6 +200,8 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.systems.add(this.panic);
     this.crowd = new CrowdSystem(this);
     this.systems.add(this.crowd);
+    this.shoved = new ShovedSystem(this);
+    this.systems.add(this.shoved);
     for (const system of registeredSystems()) this.systems.add(system);
   }
 

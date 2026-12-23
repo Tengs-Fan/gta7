@@ -89,6 +89,11 @@ export class AngryDriverSystem implements SimSystem {
     return job?.kind === 'streetRun' && job.stage !== 'approach';
   }
 
+  /** `by` has pushed `v` along until its driver stood on the brakes: as good as a hard hit. */
+  provoke(v: Vehicle, by: Character): void {
+    if (this.sim.streetCrime.angryDrivers) this.onRammed(v, HARD_HIT, by);
+  }
+
   private onRammed(v: Vehicle, deltaV: number, by: Character): void {
     const sim = this.sim;
     if (deltaV < HARD_HIT) return;

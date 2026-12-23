@@ -217,7 +217,7 @@ const SCENES = {
         if (what === 'body') {
           const v = sim.characters.filter((c) => c.role === 'civilian' && c.state === 'normal' && c.brain?.mode === 'wander').sort((a, b) => Math.hypot(a.pos.x - p.x, a.pos.z - p.z) - Math.hypot(b.pos.x - p.x, b.pos.z - p.z))[0];
           window.__at = { x: v.pos.x, z: v.pos.z };
-          sim.combat.damageCharacter(v, 999, null, 'fall', 0, 1);
+          sim.combat.damageCharacter(v, 999, null, 'fall', 0, 0, 1);
         } else if (what === 'wreck') {
           const l = sim.roads.nearestLane(p.x + Math.sin(y) * 14, p.z + Math.cos(y) * 14);
           const x = l.lane.sx + l.lane.dx * l.s;

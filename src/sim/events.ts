@@ -114,5 +114,7 @@ export interface SimEvents {
   taxiHail: { caller: Character; x: number; y: number; z: number; started: boolean; missed: boolean };
   /** The player's car hit `vehicle` hard enough to jolt it by deltaV (m/s). */
   vehicleRammed: { vehicle: Vehicle; by: Character; deltaV: number };
+  /** `by`, a player, is pushing `vehicle` along with his car: its driver has something to say (sim/shoved.ts). */
+  driverShoved: { vehicle: Vehicle; by: Character };
   fade: { duration: number } & PlayerScoped;
 }

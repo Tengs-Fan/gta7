@@ -36,7 +36,7 @@ for (const what of ['shots', 'body', 'wreck'] as const) {
       x = v.pos.x;
       z = v.pos.z;
       // Nobody did it that they saw: he drops.
-      sim.combat.damageCharacter(v, 999, null, 'fall', 0, 1);
+      sim.combat.damageCharacter(v, 999, null, 'fall', 0, 0, 1);
     } else if (what === 'wreck') {
       const lane = sim.roads.nearestLane(x, z);
       x = lane.lane.sx + lane.lane.dx * lane.s;
@@ -71,7 +71,8 @@ for (const what of ['shots', 'body', 'wreck'] as const) {
         if (m === 'flee' && c.speed > 3 && s.yaw === null) s.yaw = Math.atan2(c.vel.x, c.vel.z) - Math.atan2(c.pos.x - x, c.pos.z - z);
         if (what === 'wreck') {
           const d = Math.hypot(c.pos.x - x, c.pos.z - z);
-          if (d < 6) (s as { near?: boolean }).near = true;
+          // (Those who stood there as it happened have some seconds to get away.)
+          if (d < 6 && t > 5) (s as { near?: boolean }).near = true;
         }
       }
     }

@@ -423,6 +423,10 @@ export class AudioEngine {
         const d = e.vehicle.driver;
         if (d && !d.isPlayer && !e.vehicle.spec.police) this.bark('rammed', d.id, e.vehicle.pos.x, e.vehicle.pos.y + 1, e.vehicle.pos.z, isWoman(d));
       }),
+      on('driverShoved', (e) => {
+        const d = e.vehicle.driver;
+        if (d) this.bark('rammed', d.id, e.vehicle.pos.x, e.vehicle.pos.y + 1, e.vehicle.pos.z, isWoman(d));
+      }),
       on('characterKilled', (e) => {
         const v = e.victim;
         if (v.role !== 'cop' && v.role !== 'swat') return;

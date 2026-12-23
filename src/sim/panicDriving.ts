@@ -8,6 +8,7 @@
 import { circleVsObb, makeContact, obbBounds, obbVsAabb, type AABB, type OBB } from '../core/collision';
 import { clamp, wrapAngle } from '../core/math';
 import { bodyGapAt, type DriverHost } from './driver';
+import type { Lane } from '../world/roads';
 import type { Vehicle } from './entities';
 import { steerLimit } from './vehiclePhysics';
 
@@ -127,7 +128,8 @@ function pedals(v: Vehicle, target: number): void {
   }
 }
 
-export type ManoeuvreKind = 'stop' | 'reverse' | 'turn' | 'spin';
+/** `swerve` out of the way at speed, and back on his way; `aside` over to the kerb, and there he stops for a while. */
+export type ManoeuvreKind = 'stop' | 'reverse' | 'turn' | 'spin' | 'swerve' | 'aside';
 export type ManoeuvreResult = 'running' | 'done' | 'failed';
 
 /** How often (s) the sweep is made afresh. */
@@ -178,6 +180,7 @@ export class Manoeuvre {
     if (this.kind === 'stop') this.stop();
     else if (this.kind === 'reverse') this.reverse();
     else if (this.kind === 'spin') this.spin();
+    else if (this.kind === 'swerve' || this.kind === 'aside') this.sideways();
     else this.turn();
   }
 
@@ -215,6 +218,50 @@ export class Manoeuvre {
     pedals(v, -speed);
     if (this.way >= REVERSE_OUT) this.result = 'done';
     else if (this.still > 0.7 && this.t > 1) this.result = this.way > 5 ? 'done' : 'failed';
+  }
+
+  /** Across the road to a line of its own, at speed or slowing down to stand at the kerb. */
+  private sideways(): void {
+    const v = this.v;
+    const lane = this.host.roads.nearestLane(v.pos.x, v.pos.z, this.startHeading).lane;
+    // Metres to the left of the middle of the road (the lanes of his way lie to its right).
+    const mid = lane.line.vertical ? (v.pos.x - lane.line.pos) * lane.dz : -(v.pos.z - lane.line.pos) * lane.dx;
+    if (!this.started) {
+      this.started = true;
+      const half = lane.line.width / 2 - v.halfW - 0.5;
+      this.room = this.kind === 'aside' ? -half : this.swerveTo(lane, mid, half);
+    }
+    const to = this.room;
+    const err = wrapAngle(this.startHeading + clamp((to - mid) * 0.16, -0.34, 0.34) - v.heading);
+    v.controls.steer = clamp(-(Math.atan((err * 2.2 * v.spec.length * 0.6) / Math.max(3, v.speed)) / steerLimit(v.spec, v.forwardSpeed)) * 1.6, -1, 1);
+    if (this.kind === 'swerve') {
+      pedals(v, Math.max(v.forwardSpeed + 2, 10));
+      if (Math.abs(to - mid) < 0.5 || this.t > 2.2) this.result = 'done';
+      return;
+    }
+    const over = Math.abs(to - mid) < 0.6;
+    pedals(v, over ? 0 : clamp(v.forwardSpeed - 2, 4, 14));
+    if (v.speed > 0.8) this.legs = Math.round(this.t * 10);
+    else if (this.t - this.legs / 10 > this.wait) this.result = 'done';
+    if (this.t > 9) this.result = 'done';
+  }
+
+  /** The line (m to the left of the middle of the road) `v` swings over to: a lane's width to the side with more room. */
+  private swerveTo(lane: Lane, mid: number, half: number): number {
+    const free = (to: number) => {
+      if (Math.abs(to) > half) return -1;
+      let gap = 60;
+      for (const o of this.host.vehicles) {
+        if (o === this.v || o.removed || o.driver?.isPlayer) continue;
+        const along = (o.pos.x - this.v.pos.x) * lane.dx + (o.pos.z - this.v.pos.z) * lane.dz;
+        const across = lane.line.vertical ? (o.pos.x - lane.line.pos) * lane.dz : -(o.pos.z - lane.line.pos) * lane.dx;
+        if (Math.abs(across - to) < o.halfW + this.v.halfW + 0.4 && along > -8 && along < gap) gap = Math.max(0, along);
+      }
+      return gap;
+    };
+    const left = free(mid + 3.2);
+    const right = free(mid - 3.2);
+    return Math.max(left, right) < 15 ? -half : left > right + 10 ? mid + 3.2 : right >= 0 ? mid - 3.2 : mid + 3.2;
   }
 
   /** Round at speed on the handbrake to face the other way: a police driver's, as the car he is after goes past. */

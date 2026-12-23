@@ -169,7 +169,8 @@ export class PedSystem {
     // flames of a car he set alight dealt the fatal hit, whoever hit him before): the fire is what they see.
     sim.events.on('characterKilled', (e) => {
       const seen = e.killer !== null && e.victim.lastHitBy === e.killer;
-      this.onViolence(e.victim.pos.x, e.victim.pos.z, seen ? e.killer : null, 16);
+      sim.crowd.body(e.victim, seen ? e.killer : null);
+      this.onViolence(e.victim.pos.x, e.victim.pos.z, seen ? e.killer : null, 16, e.victim);
     });
   }
 
@@ -376,7 +377,7 @@ export class PedSystem {
   // Reactions
 
   /** Something violent happened at (x, z): nearby civilians panic. */
-  onViolence(x: number, z: number, attacker: Character | null, radius: number): void {
+  onViolence(x: number, z: number, attacker: Character | null, radius: number, victim: Character | null = null): void {
     for (const c of this.sim.characters) {
       if (c.removed || !c.brain || c.isLaw || c.isPlayer || !c.alive) continue;
       if (c.state === 'inVehicle' || c === attacker) continue;
@@ -394,7 +395,7 @@ export class PedSystem {
       if (attacker && attacker.isPlayer && (b.hostile || (b.brave && c.role === 'gang' && d < 25))) {
         this.fight(c, attacker);
       } else if (b.mode !== 'fight' && !(b.hostile && attacker)) {
-        if (this.sim.crowd.on && c.role === 'civilian' && !c.persistent && !c.contact && c.missionTag === '') this.sim.crowd.hears(c, x, z, attacker);
+        if (this.sim.crowd.on && c.role === 'civilian' && !c.persistent && !c.contact && c.missionTag === '') this.sim.crowd.hears(c, x, z, attacker, victim);
         else this.flee(c, attacker ? attacker.pos.x : x, attacker ? attacker.pos.z : z, attacker);
       }
     }

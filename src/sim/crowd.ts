@@ -46,7 +46,7 @@ const BUMP_MEMORY = 25;
 /** What there is to see, how near (m) people go to it, from how far they notice it, and how many stop for it. */
 export type SceneKind = 'shots' | 'body' | 'fire' | 'wreck';
 const KEEP: Record<SceneKind, number> = { shots: 27, body: 2.6, fire: 12, wreck: 8 };
-const NOTICE: Record<SceneKind, number> = { shots: 0, body: 17, fire: 36, wreck: 26 };
+const NOTICE: Record<SceneKind, number> = { shots: 0, body: 22, fire: 36, wreck: 26 };
 const STOP: Record<SceneKind, number> = { shots: 9, body: 5, fire: 9, wreck: 5 };
 /** Shots are one scene within this far (m) of each other, and over this long (s) after the last. */
 const SAME = 30;
@@ -65,7 +65,7 @@ export interface Scene {
   x: number;
   z: number;
   since: number;
-  /** Of shots: the last. */
+  /** The last shot, or when he was killed before people's eyes: nobody goes near for HUSH s after it. */
   last: number;
   body: Character | null;
   car: Vehicle | null;
@@ -126,9 +126,6 @@ export class CrowdSystem implements SimSystem {
   readonly counts: Record<Doing, number> = { flee: 0, cower: 0, freeze: 0, film: 0, gawk: 0, call: 0, help: 0, hurry: 0, on: 0 };
 
   constructor(private readonly sim: Sim) {
-    sim.events.on('characterKilled', (e) => {
-      if (this.on) this.scene('body', e.victim.pos.x, e.victim.pos.z, e.victim, null);
-    });
   }
 
   get on(): boolean {
@@ -300,7 +297,7 @@ export class CrowdSystem implements SimSystem {
   // Trouble
 
   private scene(kind: SceneKind, x: number, z: number, body: Character | null, car: Vehicle | null): Scene {
-    const s: Scene = { id: ++this.ids, kind, x, z, since: this.sim.time, last: this.sim.time, body, car, minds: new Set(), helper: null, called: false };
+    const s: Scene = { id: ++this.ids, kind, x, z, since: this.sim.time, last: kind === 'shots' ? this.sim.time : -Infinity, body, car, minds: new Set(), helper: null, called: false };
     this.scenes.push(s);
     return s;
   }
@@ -312,13 +309,22 @@ export class CrowdSystem implements SimSystem {
     return s;
   }
 
+  /** `victim` has died: there is a body, and, if they saw who did it, someone to run from. */
+  body(victim: Character, killer: Character | null): void {
+    if (!this.on) return;
+    const s = this.scene('body', victim.pos.x, victim.pos.z, victim, null);
+    if (killer) s.last = this.sim.time;
+  }
+
   /**
-   * `c` hears a shot or a blast at (x, z), or sees someone killed there: what he does about it, and when he has taken it
+   * `c` hears a shot or a blast at (x, z), or sees `victim` killed there: what he does about it, and when he has taken it
    * in. (PedSystem.onViolence, for those who would all run at once without it.)
    */
-  hears(c: Character, x: number, z: number, attacker: Character | null): void {
+  hears(c: Character, x: number, z: number, attacker: Character | null, victim: Character | null): void {
     const sim = this.sim;
-    const s = this.shots(x, z);
+    const s = victim ? this.scenes.find((s) => s.body === victim) : this.shots(x, z);
+    // Someone who drops dead with nobody by him is something to look at (survey), not to run from.
+    if (!s || (victim && !attacker)) return;
     const d = Math.hypot(c.pos.x - x, c.pos.z - z);
     const w = this.watching.get(c);
     const h = chance(sim.seed, SALT, c.id, s.id);
@@ -418,6 +424,7 @@ export class CrowdSystem implements SimSystem {
     const shooting = this.scenes.filter((s) => s.kind === 'shots' && sim.time - s.last < HUSH);
     for (const s of this.scenes) {
       if (s.kind === 'shots') continue;
+      if (s.kind === 'body' && sim.time - s.last < HUSH) continue;
       if (s.kind === 'body' && shooting.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < 45)) continue;
       let here = 0;
       for (const w of this.watching.values()) if (w.scene === s) here++;

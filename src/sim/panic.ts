@@ -193,6 +193,13 @@ export class PanicSystem implements SimSystem {
     return this.scares.has(c);
   }
 
+  /** `d` runs from the player whose car has been pushing his: foot down, and through the traffic. */
+  chased(d: Character, v: Vehicle, by: Character): void {
+    const at = by.vehicle?.pos ?? by.pos;
+    this.scare(d, v, { x: at.x, z: at.z, r: 12, reach: 12, since: this.sim.time, last: this.sim.time }, 0);
+    this.move(this.scares.get(d)!, 'flee');
+  }
+
   private temper(c: Character): Temper {
     const h = (hashInts(c.id, 0x7e39) >>> 0) % 100;
     return h < 30 ? 'bold' : h < 62 ? 'nervous' : h < 82 ? 'timid' : 'panicky';
