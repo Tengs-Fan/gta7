@@ -324,7 +324,7 @@ describe('work to be had in them', () => {
 
   it('a gun seller names a full till, and pays its worth again once the police are lost', () => {
     const { sim, place: guns } = atPlace(makeSim().world.places.list.findIndex((p) => p.spec.kind === 'guns'), { police: true });
-    teleport(sim, guns.goods[2]!.x, guns.goods[2]!.z);
+    teleport(sim, guns.goods[3]!.x, guns.goods[3]!.z);
     expect(sim.interactions.prompt()).toContain('work');
     step(sim, 1 / 60, input({ interact: true }));
     const j = sim.activities.job as TipJob;
@@ -358,7 +358,7 @@ describe('work to be had in them', () => {
   it('a tip is off when the time is up, and when the till is out of reach', () => {
     for (const how of ['late', 'shut'] as const) {
       const { sim, place } = at('guns');
-      teleport(sim, place.goods[2]!.x, place.goods[2]!.z);
+      teleport(sim, place.goods[3]!.x, place.goods[3]!.z);
       step(sim, 1 / 60, input({ interact: true }));
       const j = sim.activities.job as TipJob;
       if (how === 'late') j.timer = 0.01;

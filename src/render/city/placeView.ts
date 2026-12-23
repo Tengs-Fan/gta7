@@ -216,6 +216,7 @@ function tillBag(): THREE.Group {
   }
   const ring = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62).rotateX(-Math.PI / 2).translate(0, 0.012, 0), pickupRingMaterial(green));
   g.add(ring);
+  g.scale.setScalar(1.25);
   return g;
 }
 
