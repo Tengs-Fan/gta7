@@ -10,27 +10,12 @@
 // the harbour's quays. Ocean Dr is an arc of 680 m round one point out in the bay (Copacabana, Naples).
 
 import { GRID_N } from './constants';
-import type { Beach, Coast, CoastEdge } from './streets';
+import type { Beach, CellRange, Coast, CoastEdge, StreetPlan } from './streets';
 
 /** A corner of a line: where its two straights would meet, and the radius of the arc that joins them (none: a line's end). */
 type Corner = readonly [x: number, z: number, r?: number];
 /** A coast's corner: a curve runs through them all, and is sharp ('cut') at a quay's corners. */
 type Shore = readonly [x: number, z: number, edge: CoastEdge, cut?: 'cut'];
-
-/** Water inside the grid: the cells it takes, and the streets that cross its mouth though no block borders them. */
-export interface PlanSea {
-  name: string;
-  cells: ReadonlyArray<readonly [number, number]>;
-  bridges: readonly string[];
-}
-
-/** One block over the cells bi..bi2 by bj..bj2, the streets between them closed. */
-export interface PlanSuperblock {
-  bi: number;
-  bj: number;
-  bi2: number;
-  bj2: number;
-}
 
 /** A private drive into a block: paving with a turning circle at its end, off the lane graph. */
 export interface PlanDrive {
@@ -39,28 +24,20 @@ export interface PlanDrive {
   circle: number;
 }
 
-export interface CityPlan {
-  name: string;
-  /** x, z of junction (i, j) at 2 * (j * (GRID_N + 1) + i). Those in the sea, which no street reaches, have a place too. */
-  nodes: Float64Array;
-  /**
-   * The points a street runs through between its two junctions, as x, z pairs: `h<i>,<j>` leaves junction (i, j) for
-   * (i + 1, j), `v<i>,<j>` for (i, j + 1), and line 3 is the canal. A finished line: straight from point to point, dense
-   * on the arcs.
-   */
+/**
+ * The plan with what the city's makers do not ask of every plan. Its streets are finished lines: straight from point to
+ * point, dense on the arcs. The junctions in the sea, which no street reaches, have a place too.
+ */
+export interface CityPlan extends StreetPlan {
   bends: Record<string, number[]>;
-  superblocks: readonly PlanSuperblock[];
-  sea: readonly PlanSea[];
-  /** The land's edge down to the foot of the beach, clockwise from above, the canal left out of it. */
+  superblocks: readonly CellRange[];
+  sea: ReadonlyArray<{ name: string; cells: ReadonlyArray<readonly [number, number]>; bridges: readonly string[] }>;
+  /** The land's edge down to the foot of the beach. */
   coast: Coast[];
-  /** Where the sand begins and where its slope ends under the sea, both at the same z, from north to south. */
   beach: Beach;
   /** Cortez Canal's middle line, from sea to sea. */
   canal: Float64Array;
   drives: PlanDrive[];
-  /** The pier's middle line and the marina's, from the boardwalk out. */
-  pier: Float64Array;
-  marina: Float64Array;
 }
 
 /** The line that is water, and how wide. */
@@ -98,15 +75,15 @@ function bayArc(r: number, z0: number, z1: number): Corner[] {
 
 const V: readonly (readonly Corner[])[] = [
   // Harbor Blvd: cut across the north-west corner, straight through the two links' junctions, a bow between them.
-  [[-434, -350], [-470, -268, 0], [-491, -160, 150], [-495, -40, 200], [-490, 70, 200], [-470, 190, 200], [-470, 392]],
+  [[-444, -352], [-470, -302, 60], [-470, -230, 150], [-491, -160, 150], [-495, -40, 200], [-490, 70, 200], [-470, 190, 200], [-470, 392]],
   // Palmetto St wanders through Westside's tilted grid.
-  [[-392, -402], [-388, -268, 80], [-408, -205, 60], [-368, -44, 90], [-402, 90, 90], [-366, 230, 120], [-350, 392]],
+  [[-395, -402], [-391, -268, 80], [-408, -205, 60], [-368, -44, 90], [-402, 90, 90], [-366, 230, 120], [-350, 392]],
   [[-290, -488], [-272, -375, 100], [-292, -268, 100], [-322, -140, 200], [-320, -10, 200], [-266, 262, 300], [-222, 524]],
   // Cortez Canal, bent round the old town.
   [[-131, -590], [-238, 30, 350], [-94, 585]],
   [[-32, -520], [-70, -438, 45], [-42, -355, 45], [-72, -272, 60], [-75, -190, 100], [-92, -42, 100], [-143, 74, 60], [-143, 130, 100], [-131, 205, 80], [-104, 300, 80], [-34, 530]],
-  [[62, -520], [10, -400, 90], [26, -262, 90], [-10, -188, 90], [-33, -10, 90], [-92, 118, 90], [-74, 215, 90], [-38, 310, 90], [26, 535]],
-  [[165, -520], [90, -255, 60], [52, -178, 60], [30, 22, 60], [-32, 140, 50], [-14, 215, 60], [40, 320, 60], [98, 540]],
+  [[62, -520], [10, -400, 90], [26, -262, 90], [-13, -188, 90], [-36, -10, 90], [-93, 118, 130], [-74, 215, 90], [-38, 310, 90], [26, 535]],
+  [[165, -520], [90, -255, 60], [55, -178, 60], [33, 22, 60], [-32, 140, 50], [-14, 215, 60], [40, 320, 60], [98, 540]],
   // Delgado St goes round the Green's east side and swerves where the slanted grid meets Southgate's.
   [[222, -520], [270, -400, 70], [184, -246, 70], [126, -165, 60], [108, 62, 60], [48, 176, 50], [47, 232, 60], [100, 299, 60], [176, 535]],
   // Sunset Ave sweeps from the hill to the south shore.
@@ -119,10 +96,10 @@ const H: readonly (readonly Corner[])[] = [
   // Northshore Blvd runs over the mouths of Gull Bay and Northshore Bay and rounds the north-east corner into Ocean Dr.
   [[-292, -484], [-205, -502, 200], [-80, -504, 200], [62, -512, 200], [222, -500, 200], [362, -506, 200], [514, -500, 95], [545, -384]],
   // Hillcrest Rd, with a crescent each side of Sunset Ave.
-  [[-436, -346], [-390, -402, 40], [-272, -352, 40], [-205, -372, 40], [-115, -372, 40], [-46, -354, 40], [10, -376, 40], [100, -376, 40], [250, -388, 40], [274, -390, 27], [314, -340, 27], [350, -381, 27], [390, -376, 27], [414, -338, 40], [562, -309]],
+  [[-444, -352], [-390, -402, 40], [-272, -356, 40], [-205, -372, 40], [-115, -372, 40], [-46, -354, 40], [10, -376, 40], [100, -376, 40], [250, -388, 40], [274, -390, 27], [314, -340, 27], [350, -381, 27], [390, -376, 27], [414, -338, 40], [562, -309]],
   [[-480, -268], [-292, -268, 200], [-225, -284, 150], [-140, -286, 150], [-60, -272, 200], [85, -262, 200], [294, -234, 200], [380, -222, 200], [490, -192]],
-  [[-505, -166], [-400, -192, 80], [-320, -204, 60], [-196, -205, 60], [-75, -194, 60], [238, -150, 60], [380, -146, 60], [470, -138]],
-  [[-510, -92], [-400, -118, 60], [-310, -140, 60], [-262, -146, 80], [-150, -146, 80], [232, -92, 60], [316, -80, 60], [440, -80]],
+  [[-505, -166], [-400, -192, 80], [-320, -204, 60], [-196, -205, 60], [-75, -197, 60], [238, -153, 60], [380, -146, 60], [470, -138]],
+  [[-510, -92], [-400, -118, 60], [-310, -140, 60], [-262, -146, 80], [-150, -144, 80], [232, -89, 60], [316, -80, 60], [440, -80]],
   [[-512, -14], [-384, -38, 150], [-268, -94, 90], [-176, central(-176), 70], [215, central(215), 150], [300, 148, 150], [420, 144]],
   [[-510, 80], [-396, 60, 60], [-320, -8, 60], [-180, market(-180), 60], [205, market(205), 100], [310, 212, 100], [440, 204]],
   [[-492, 160], [-380, 142, 60], [-300, 84, 60], [-262, 70, 60], [-165, canalSt(-165), 60], [196, canalSt(196), 60], [324, 292, 100], [460, 268]],
@@ -134,7 +111,7 @@ const H: readonly (readonly Corner[])[] = [
 /** Junctions no street reaches, in the sea off the two western corners. */
 const DROWNED: Record<string, readonly [number, number]> = { '0,0': [-470, -470], '1,0': [-385, -480], '0,10': [-470, 500], '1,10': [-345, 505] };
 
-const SUPERBLOCKS: readonly PlanSuperblock[] = [
+const SUPERBLOCKS: readonly CellRange[] = [
   { bi: 5, bj: 0, bi2: 6, bj2: 1 }, // Hillcrest Green
   { bi: 5, bj: 6, bi2: 6, bj2: 6 }, // Civic Plaza
   { bi: 6, bj: 9, bi2: 7, bj2: 9 }, // the Azura Bowl
@@ -157,7 +134,7 @@ const SUPERBLOCKS: readonly PlanSuperblock[] = [
   { bi: 9, bj: 8, bi2: 9, bj2: 9 },
 ];
 
-const SEAS: readonly PlanSea[] = [
+const SEAS: CityPlan['sea'] = [
   { name: 'Hillcrest Cove', cells: [[0, 0], [1, 0]], bridges: [] },
   { name: 'Port Basin', cells: [[0, 9], [1, 9]], bridges: [] },
   { name: 'Gull Bay', cells: [[4, 0]], bridges: ['h4,0'] },
@@ -176,7 +153,7 @@ const SHORE_NORTH: readonly Shore[] = [
 ];
 const SHORE_SOUTH: readonly Shore[] = [
   // The spit, Coral Bay, the south shore.
-  [640, 566, 'rock'], [706, 640, 'rock'], [728, 682, 'rock'], [706, 690, 'rock'], [642, 640, 'rock'], [584, 588, 'rock'], [510, 546, 'rock'], [414, 550, 'rock'], [400, 520, 'quay'], [380, 482, 'quay'], [344, 466, 'quay'], [312, 480, 'quay'], [322, 524, 'quay'], [312, 554, 'quay'], [215, 562, 'quay'], [130, 548, 'quay'], [70, 536, 'quay'], [0, 550, 'quay'], [-90, 564, 'quay'], [-200, 552, 'quay'],
+  [640, 566, 'rock'], [706, 640, 'rock'], [728, 682, 'rock'], [706, 690, 'rock'], [642, 640, 'rock'], [584, 588, 'rock'], [510, 546, 'rock'], [414, 550, 'rock'], [400, 520, 'quay'], [380, 482, 'quay'], [344, 466, 'quay'], [312, 480, 'quay'], [322, 524, 'quay'], [312, 554, 'quay'], [215, 572, 'quay'], [130, 566, 'quay'], [70, 556, 'quay'], [0, 562, 'quay'], [-90, 564, 'quay'], [-200, 552, 'quay'],
   // Port Basin: a wharf along Dock St and two finger piers.
   [-250, 542, 'quay', 'cut'], [-268, 424, 'quay', 'cut'], [-330, 424, 'quay', 'cut'], [-332, 510, 'quay', 'cut'], [-362, 510, 'quay', 'cut'], [-364, 424, 'quay', 'cut'], [-410, 424, 'quay', 'cut'], [-412, 535, 'quay', 'cut'], [-442, 535, 'quay', 'cut'], [-444, 424, 'quay', 'cut'], [-505, 424, 'quay', 'cut'], [-505, 300, 'quay', 'cut'],
   // Pelican Harbor.
@@ -369,8 +346,6 @@ function drawPlan(): CityPlan {
     beach: { top: Float64Array.from(top), foot: Float64Array.from(foot) },
     canal: flat(vs[CANAL_LINE]!),
     drives: DRIVES.map((d) => ({ pts: flat(roundCorners(d)), width: 7, circle: 9 })),
-    pier: Float64Array.of(BAY.x - SAND_R - 1, BAY.z, BAY.x - SAND_R + 200, BAY.z),
-    marina: Float64Array.of(bayX(SAND_R, 446) - 1, 446, bayX(SAND_R, 446) + 170, 446),
   };
 }
 

@@ -2,6 +2,7 @@
 // that does not fall back into squares.
 import { describe, expect, it } from 'vitest';
 import { GRID_N } from '../../src/world/constants';
+import { generateCity } from '../../src/world/layout';
 import { CANAL_LINE, streetPlan } from '../../src/world/streetPlan';
 import { area, armsOf, bestRect, CANAL_W, crossings, inside, laneRun, readPlan, tightest, type P } from './plan_rules';
 
@@ -126,5 +127,17 @@ describe('street plan', () => {
       expect(foot[k + 1]).toBe(top[k + 1]);
       expect(foot[k]! - top[k]!).toBeGreaterThan(40);
     }
+  });
+
+  it('gives the bank, the farm and the cemetery the room they need, and turns no block near 45 degrees', () => {
+    const { blocks } = generateCity(undefined, streetPlan());
+    const lot = (bi: number, bj: number) => blocks.find((b) => b.bi === bi && b.bj === bj)!.lot;
+    for (const [bi, bj, w, d] of [[5, 3, 45, 44], [3, 0, 55, 75], [1, 1, 78, 74]] as const) {
+      const r = lot(bi, bj);
+      expect(r.maxX - r.minX, `width of ${bi},${bj}`).toBeGreaterThanOrEqual(w);
+      expect(r.maxZ - r.minZ, `depth of ${bi},${bj}`).toBeGreaterThanOrEqual(d);
+    }
+    // At 45 a block's north side would become its west side.
+    for (const b of blocks) expect(Math.abs(b.frame.rot * 180) / Math.PI, `${b.bi},${b.bj}`).toBeLessThan(40);
   });
 });

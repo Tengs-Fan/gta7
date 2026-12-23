@@ -1,4 +1,4 @@
-// A city on a street plan that bends (tests/support/bentPlan.ts): what must hold of its shape whatever the plan.
+// A city on a street plan that bends (tests/support/bentPlan.ts, and San Azura's own): what must hold of its shape whatever the plan.
 
 import { describe, expect, it } from 'vitest';
 import { makeContact, obbVsObb, type OBB } from '../../src/core/collision';
@@ -8,11 +8,8 @@ import type { Rect } from '../../src/world/layout';
 import { nearestOnLine } from '../../src/world/outline';
 import { laneX, laneZ } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
+import { streetPlan } from '../../src/world/streetPlan';
 import { BENT_PLAN } from '../support/bentPlan';
-
-const W = new StaticWorld(undefined, BENT_PLAN);
-const L = W.layout;
-const inCity = (x: number) => x >= L.bounds.landMinX;
 
 const box = (f: Frame, r: Rect, by = 0): OBB => ({ ...rectCentre(f, r), hw: (r.maxX - r.minX) / 2 + by, hl: (r.maxZ - r.minZ) / 2 + by, h: f.rot });
 /** Points every `step` m over a rectangle of a plan, its edges among them. */
@@ -27,7 +24,10 @@ function* over(f: Frame, r: Rect, step: number): Generator<[number, number]> {
   }
 }
 
-describe('a city that bends', () => {
+describe.each([BENT_PLAN, streetPlan()])('a city that bends: $name', (plan) => {
+  const W = new StaticWorld(undefined, plan);
+  const L = W.layout;
+  const inCity = (x: number) => x >= L.bounds.landMinX;
   const buildings = L.buildings.slice(0, L.country.firstBuilding);
 
   it('stands every building and garage on dry land off the streets', () => {

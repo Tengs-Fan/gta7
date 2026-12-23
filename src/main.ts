@@ -35,8 +35,12 @@ async function boot(): Promise<void> {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   // ?assets=0 skips the asset preload: every view then builds its procedural model.
   const useAssets = new URLSearchParams(location.search).get('assets') !== '0';
-  // ?plan=bent stands the dev build's city on the tests' street plan that bends.
-  if (import.meta.env.DEV && new URLSearchParams(location.search).get('plan') === 'bent') setStreetPlan((await import('../tests/support/bentPlan')).BENT_PLAN);
+  // ?plan=bend stands the dev build's city on San Azura's new street plan, ?plan=bent on the tests' one.
+  if (import.meta.env.DEV) {
+    const plan = new URLSearchParams(location.search).get('plan');
+    if (plan === 'bend') setStreetPlan((await import('./world/streetPlan')).streetPlan());
+    if (plan === 'bent') setStreetPlan((await import('../tests/support/bentPlan')).BENT_PLAN);
+  }
   try {
     await runBoot({
       showLoading() {
