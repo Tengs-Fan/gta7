@@ -23,8 +23,19 @@ import { Weave } from './weave';
 const WANTED_NEAR = [0, 1, 2, 3, 4, 5] as const;
 const NEAR = 60;
 /** At least this long (s) between two of them joining, and after he has shaken off the last one before another finds him. */
-const JOIN_GAP = [0, 9, 6, 4, 3, 2.2] as const;
-const GRACE = [0, 14, 10, 8, 4, 2] as const;
+const JOIN_GAP = [0, 9, 4, 4, 3, 2.2] as const;
+const GRACE = [0, 14, 12, 12, 4, 2] as const;
+/**
+ * Below four stars each car he has shaken off since he got the level puts the next one off by this share more: driving
+ * well pays. Not at first: they come at him with all they have for PRESS s (per level), and that wears
+ * off over EASE s.
+ */
+const SHAKEN_GAP = 1.1;
+const SHAKEN_GRACE = 0.5;
+const PRESS = [0, 10, 10, 16] as const;
+const EASE = 18;
+/** A car that was with him and is this far (m) from him again has been shaken off. */
+const SHAKEN_AT = 95;
 /** With him: this near (m). */
 const WITH = 45;
 /** A car beside him this long (s) turns in on him for PIT_TIME s, then goes on past him. */
@@ -40,7 +51,7 @@ const AHEAD_TRIES = 2.5;
 /** One coming towards him pulls the handbrake this long (s) before they meet. */
 const SPIN_LEAD = 1.2;
 /** The helicopter at three stars: on the scene this long (s), then away to refuel this long. */
-export const HELI_SHIFT = 32;
+export const HELI_SHIFT = 22;
 export const HELI_AWAY = 55;
 
 /** Times a lane's speed limit, and the sideways pull (m/s^2) taken in corners (the tyres hold about 25). */
@@ -53,6 +64,9 @@ export type Role = 'tail' | 'flank' | 'lead' | 'side' | 'oncoming' | 'back';
 interface Unit {
   role: Role;
   since: number;
+  /** It has been with him, and since then been shaken off. */
+  met: boolean;
+  lost: boolean;
   leadAt: number;
   /** Seconds beside him, and until when he turns in on him or goes on past. */
   beside: number;
@@ -71,6 +85,10 @@ export class Chase {
   withAt = -Infinity;
   /** Since when the next one looks for a place to join (-Infinity: not looking). */
   seekFrom = -Infinity;
+  /** Cars he has shaken off since he got to `level`. */
+  shaken = 0;
+  level = 0;
+  since = 0;
   /** Seconds the helicopter has been on the scene. */
   heliOn = 0;
 }
@@ -97,7 +115,7 @@ export class Tactics {
     let u = this.units.get(v);
     if (!u) {
       const now = this.sim.time;
-      u = { role: 'back', since: now, leadAt: now, beside: 0, pitUntil: -1, restUntil: -1, side: 0, slipAt: now + this.rng.range(5, 14), slipUntil: -1 };
+      u = { role: 'back', since: now, met: false, lost: false, leadAt: now, beside: 0, pitUntil: -1, restUntil: -1, side: 0, slipAt: now + this.rng.range(5, 14), slipUntil: -1 };
       this.units.set(v, u);
     }
     return u;
@@ -121,7 +139,9 @@ export class Tactics {
     where.sort((a, b) => a.d - b.d || a.v.id - b.v.id);
     // How many come up beside him, and how many may be in front.
     let flanks = level >= 3 ? 2 : level >= 2 ? 1 : 0;
-    let leads = level >= 3 ? 2 : 1;
+    // Never two in front: with others beside him that is a box he does not get out of, and no chase.
+    let leads = 1;
+    const beside = where.some((w) => w.d < 12 && Math.abs(w.along) < 6);
     const taken = new Set<number>();
     let tail = false;
     let k = 0;
@@ -129,7 +149,14 @@ export class Tactics {
       const { v } = w;
       const ai = v.ai!;
       const u = this.unit(v);
-      if (w.d < WITH) chase.withAt = now;
+      if (w.d < WITH) {
+        chase.withAt = now;
+        u.met = true;
+        u.lost = false;
+      } else if (w.d > SHAKEN_AT && u.met && !u.lost) {
+        u.lost = true;
+        chase.shaken++;
+      }
       if (ai.manoeuvre) continue;
       // Down a side street in front of him, making for his road.
       const across = Math.sin(v.heading) * fz - Math.cos(v.heading) * fx;
@@ -167,7 +194,7 @@ export class Tactics {
       } else if (u.role === 'lead') {
         // In front of him: into his line, a few lengths ahead, and after a while hard on the brakes. From further off
         // he lets him come.
-        const check = (now - u.leadAt) % LEAD_FOR > LEAD_FOR - 1.2 && w.along < 25;
+        const check = (now - u.leadAt) % LEAD_FOR > LEAD_FOR - 1.2 && w.along < 25 && !beside;
         ai.station = { ahead: w.along + 14, side: w.along < 9 ? w.side : 0 };
         want = check ? speed - 12 : w.along < 45 ? speed + clamp((LEAD_GAP - w.along) * 0.6, -7, 5) : speed * 0.35;
       } else if (u.role === 'flank') {
@@ -216,14 +243,28 @@ export class Tactics {
   /** Whether another car should join now, for a player driving away with `near` of them within NEAR m. */
   wantsJoin(chase: Chase, near: number, level: number): boolean {
     const now = this.sim.time;
-    if (near >= WANTED_NEAR[level]! || now - chase.joinedAt < JOIN_GAP[level]!) return false;
+    if (chase.level !== level) {
+      if (level > chase.level) {
+        chase.shaken = 0;
+        chase.since = now;
+      }
+      chase.level = level;
+    }
+    const n = level < 4 ? chase.shaken * clamp((now - chase.since - PRESS[level]!) / EASE, 0, 1) : 0;
+    if (near >= WANTED_NEAR[level]! || now - chase.joinedAt < JOIN_GAP[level]! * (1 + SHAKEN_GAP * n)) return false;
     // Shaken off (once there was one with him): nobody for a while.
     const since = now - chase.withAt;
-    return since < 1 || since > GRACE[level]!;
+    return since < 1 || since > GRACE[level]! * (1 + SHAKEN_GRACE * n);
   }
 
-  static near(v: Vehicle, p: { x: number; z: number }): boolean {
-    return Math.hypot(v.pos.x - p.x, v.pos.z - p.z) < NEAR;
+  /** One of those with him, as far as sending another goes: near him, and not falling back behind him for good. */
+  static near(v: Vehicle, pv: Vehicle): boolean {
+    const dx = v.pos.x - pv.pos.x;
+    const dz = v.pos.z - pv.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d > NEAR) return false;
+    const behind = (dx * pv.vel.x + dz * pv.vel.z) / Math.max(1, pv.speed) < 0;
+    return !behind || d < 30 || v.speed > pv.speed;
   }
 
   /** Where the next car joins, by turns from behind him and from a side street ahead; null when no place is out of sight. */

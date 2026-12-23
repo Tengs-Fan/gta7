@@ -13,8 +13,8 @@ export interface Spot {
 }
 
 export interface Places {
-  /** Where the activity vehicles stand ready (see serviceVehicles.ts), and where a depot's sign goes if not beside its vehicle. */
-  depots: Array<Spot & { kind: VehicleKind; name: string; sign?: Spot }>;
+  /** Where the activity vehicles stand ready (see serviceVehicles.ts), and a depot's sign (its width and the height of its lower edge) if not the one beside its vehicle. */
+  depots: Array<Spot & { kind: VehicleKind; name: string; sign?: Spot & { width: number; bottom: number } }>;
   /** San Azura General's ambulance bay, on the road at its door. */
   hospitalDrop: Spot & { radius: number };
   /** Azura Express: a car or bike stopped here is offered a courier run. */
@@ -63,7 +63,8 @@ export function places(world: StaticWorld): Places {
       // pavement's walking line; nearer the west wall, so there is room to walk past and to get in on the driver's side.
       {
         kind: 'firetruck', name: 'SAFD Station 1', x: police.x - 5, z: police.z - 6, heading: 0,
-        sign: { x: police.x - 8.4, z: police.z - 2.4, heading: 0 },
+        // Over the way out, its posts by the walls.
+        sign: { x: police.x - 4.55, z: police.z - 3, heading: 0, width: 4.1, bottom: 3.35 },
       },
     ],
     hospitalDrop: { x: hospital.x, z: hospital.z + 6.5, heading: -Math.PI / 2, radius: 8 },

@@ -16,13 +16,13 @@ const levels = nums(arg('levels', '1,2,3,4,5'));
 const off = process.argv.includes('--off');
 const SECONDS = Number(arg('seconds', '60'));
 
-interface Run { near: number; tail: number; beside: number; ahead: number; two: number; view: number; viewAll: number; hp: Record<string, number>; dead: number; lost: number; popIn: number; wrecks: number; blocks: number; caught: number }
+interface Run { near: number; tail: number; beside: number; ahead: number; two: number; view: number; viewAll: number; hp: Record<string, number>; dead: number; bust: number; wedged: boolean; lost: number; popIn: number; wrecks: number; blocks: number; caught: number }
 
-function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', turny: boolean, untilLost: boolean, seconds: number, mortal = false): Run {
+function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', turny: boolean, untilLost: boolean, seconds: number, mortal = false, arrests = false): Run {
   const sim = gameSim(seed);
   if (off) Object.assign(sim.streetCrime, { pursuit: false });
   sim.cheats.godMode = true;
-  sim.missions.noBust = true;
+  sim.missions.noBust = !arrests;
   const L = sim.world.layout;
   const edge = (l: Lane) => (l.line.vertical ? l.line.pos === L.vLines[0]!.pos || l.line.pos === L.vLines[L.vLines.length - 1]!.pos : l.line.pos === L.hLines[0]!.pos || l.line.pos === L.hLines[L.hLines.length - 1]!.pos);
   const lanes = sim.roads.gridLanes.filter((l) => edge(l) && l.length > 60);
@@ -49,9 +49,9 @@ function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', tu
       return plain(l);
     };
   bot.ai.resetPath();
-  sim.wanted.setLevel(level);
+  if (level > 0) sim.wanted.setLevel(level);
   const seen = new Set<Vehicle>(sim.vehicles);
-  const r: Run = { near: 0, tail: 0, beside: 0, ahead: 0, two: 0, view: 0, viewAll: 0, hp: {}, dead: -1, lost: -1, popIn: 0, wrecks: 0, blocks: 0, caught: 0 };
+  const r: Run = { near: 0, tail: 0, beside: 0, ahead: 0, two: 0, view: 0, viewAll: 0, hp: {}, dead: -1, bust: -1, wedged: false, lost: -1, popIn: 0, wrecks: 0, blocks: 0, caught: 0 };
   sim.events.on('roadblock', () => void r.blocks++);
   sim.events.on('vehicleDestroyed', (e) => {
     if (e.vehicle.spec.police) r.wrecks++;
@@ -60,22 +60,29 @@ function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', tu
   if (mortal) {
     sim.cheats.godMode = false;
     let hitBy: Vehicle | null = null;
+    let shoved = -9;
     const blow = sim.onVehicleImpact.bind(sim);
     sim.onVehicleImpact = (v, other, ...rest) => {
       hitBy = other;
+      if (v === car && other?.spec.police) shoved = sim.time;
       blow(v, other, ...rest);
     };
     const hurt = sim.combat.damageVehicle.bind(sim.combat);
     sim.combat.damageVehicle = (v, amount, attacker, kind) => {
       const was = v.health;
+      // The bot drives into walls by itself (about 9 hit points a second with no police at all): not theirs to answer for.
+      if (v === car && kind === 'impact' && !(hitBy?.spec.police || sim.time - shoved < 1.5)) return;
       hurt(v, amount, attacker, kind);
-      const from = kind === 'impact' ? (hitBy ? (hitBy.spec.police ? '-police' : '-traffic') : '-wall') : attacker ? (attacker.vehicle ? '-car' : '-foot') : '-heli';
+      const from = kind === 'impact' ? (hitBy ? (hitBy.spec.police ? '-police' : '-traffic') : sim.time - shoved < 1.5 ? '-wall-shoved' : '-wall-alone') : attacker ? (attacker.vehicle ? '-car' : '-foot') : '-heli';
       if (v === car) r.hp[kind + from] = (r.hp[kind + from] ?? 0) + Math.max(0, was - v.health);
     };
     sim.events.on('damage', (e) => {
       if (e.victim.isPlayer) r.hp[`him-${e.kind}`] = (r.hp[`him-${e.kind}`] ?? 0) + e.healthLoss + e.armourLoss;
     });
   }
+  let busted = false;
+  let spot = { x: 0, z: 0, t: 0 };
+  sim.events.on('busted', () => void (busted = true));
   let stood = 0;
   let loose = 0;
   let lock = 1;
@@ -86,7 +93,17 @@ function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', tu
       r.dead = t;
       break;
     }
-    if (sim.wanted.level === 0) {
+    // The bot, not the police: 40 s within 8 m of one spot, however it shoves.
+    if (Math.hypot(car.pos.x - spot.x, car.pos.z - spot.z) > 8) spot = { x: car.pos.x, z: car.pos.z, t };
+    else if (arrests && t - spot.t > 40) {
+      r.wedged = true;
+      break;
+    }
+    if (busted) {
+      r.bust = t;
+      break;
+    }
+    if (level > 0 && sim.wanted.level === 0) {
       if (r.lost < 0) r.lost = t;
       if (untilLost) break;
     }
@@ -192,11 +209,15 @@ if (mode === 'near') {
       console.log(`${level}     ${String(kmh).padStart(4)} | ${f1(median(t))} s (${f1(q(0.25))} to ${f1(q(0.75))}) | ${rs.filter((r) => r.lost >= 0).length}/${rs.length} after ${f1(median(rs.filter((r) => r.lost >= 0).map((r) => r.lost)))} s | ${kinds.map((k) => `${k} ${mean(rs.map((r) => r.hp[k] ?? 0)).toFixed(0)}`).join(', ')}`);
     }
 } else {
-  console.log('stars km/h | time to lose them: median, quarters; not lost in 240 s');
+  console.log('stars km/h | shaken off: how many, median time (quarters) | arrested: how many, median time | neither in 240 s | bot wedged (left out) | time standing');
   for (const level of levels)
     for (const kmh of [80, 120]) {
-      const t = seeds.map((s) => run(level, s, kmh, 'city', true, true, 240).lost).map((x) => (x < 0 ? Infinity : x)).sort((a, b) => a - b);
+      const rs = seeds.map((s) => run(level, s, kmh, 'city', true, true, 240, false, true));
+      const ok = rs.filter((r) => !r.wedged);
+      if (process.argv.includes('--each')) rs.forEach((r, i) => console.log(`   seed ${seeds[i]}: ${r.lost >= 0 ? `off after ${r.lost.toFixed(0)}` : r.bust >= 0 ? `arrested ${r.bust.toFixed(0)}` : r.wedged ? 'bot wedged' : 'neither'}, standing ${(r.caught * 100).toFixed(0)}%`));
+      const t = rs.filter((r) => r.lost >= 0).map((r) => r.lost).sort((a, b) => a - b);
+      const b = rs.filter((r) => r.bust >= 0).map((r) => r.bust);
       const q = (p: number) => t[Math.min(t.length - 1, Math.floor(p * t.length))]!;
-      console.log(`${level}     ${String(kmh).padStart(4)} | ${f1(median(t))} s (${f1(q(0.25))} to ${f1(q(0.75))}), ${t.filter((x) => x === Infinity).length}/${t.length}`);
+      console.log(`${level}     ${String(kmh).padStart(4)} | ${t.length}/${ok.length}, ${f1(median(t))} s (${f1(q(0.25))} to ${f1(q(0.75))}) | ${b.length}/${ok.length}, ${f1(median(b))} s | ${ok.length - t.length - b.length} | ${rs.length - ok.length} | ${(mean(ok.map((r) => r.caught)) * 100).toFixed(0)}%`);
     }
 }

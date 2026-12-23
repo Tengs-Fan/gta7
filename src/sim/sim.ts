@@ -604,6 +604,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     const playerRammed = !!rammer && otherRammed;
     if (deltaV > 2.5) {
       let dmg = (deltaV - 2.5) * v.spec.health * 0.022 * v.spec.durability;
+      if (other?.driver?.isLaw) dmg *= this.police.carDamage(v);
       // A bike is thrown about where a car crumples: between the car that hit it and the one stopped ahead of it a
       // scooter takes thirty blows, each a full crash to something its weight, and a 29 km/h bump at the tail of a
       // queue left it burning under the bonnet of whoever bumped it. Short of BIKE_WRECK_DV in one blow a crash leaves

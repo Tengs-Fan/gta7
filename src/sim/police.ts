@@ -175,6 +175,9 @@ function valleyWayIn(l: Lane): boolean {
   return !(inValley(l.sx, l.sz) || inValley(l.ex, l.ez)) || (l.line.name === 'Coyote Pass Road' && l.dx < 0);
 }
 
+/** See PoliceSystem.carDamage. */
+const LIGHT_DAMAGE = 0.33;
+
 export class PoliceSystem {
   /**
    * Last Call holds this on: in Las Lomas Valley no police car starts but on the Coyote Pass Road heading in, so the
@@ -602,6 +605,20 @@ export class PoliceSystem {
     if (this.chasingUnits() < UNITS_BY_LEVEL[level]!) this.spawnUnit(level >= 4 && this.sim.rng.chance(0.45) ? 'swat' : 'police', true);
   }
 
+  /**
+   * The share of the damage a police ram or bullet does to a player's car: below four stars a chase is to last minutes
+   * for someone who drives well, and to end by being boxed in rather than by the car burning under him.
+   */
+  carDamage(v: Vehicle): number {
+    const slot = this.sim.streetCrime.pursuit ? this.sim.slotOf(v.driver) : undefined;
+    return slot && slot.wanted.level > 0 && slot.wanted.level < 4 ? LIGHT_DAMAGE : 1;
+  }
+
+  /** Below four stars they fire at a car in short bursts with a breather between, each in his own time: a warning, not a hosing. */
+  private burst(id: number, level: number): boolean {
+    return level >= 4 || !this.sim.streetCrime.pursuit || (this.sim.time + id * 0.7) % 3.5 < 1.1;
+  }
+
   /** The player is on wheels, getting away, and the police have him in sight: the cars after him work as Tactics has them. */
   private running(level: number): boolean {
     const pv = this.p.vehicle;
@@ -626,7 +643,7 @@ export class PoliceSystem {
     for (const v of sim.vehicles) {
       if (!this.isUnit(v) || !this.mine(v) || sim.roadblocks.isParked(v)) continue;
       n++;
-      if (Tactics.near(v, pp)) near++;
+      if (Tactics.near(v, pv)) near++;
       const d = this.multi ? sim.distToPlayer(v.pos.x, v.pos.z) : Math.hypot(v.pos.x - pp.x, v.pos.z - pp.z);
       if (d > fd && !sim.isVisible(v.pos.x, v.pos.y, v.pos.z)) {
         fd = d;
@@ -980,7 +997,7 @@ export class PoliceSystem {
     // in bursts, not from behind his back.
     if (pv && level < 4 && sim.streetCrime.pursuit) {
       const along = (v.pos.x - pp.x) * Math.sin(pv.heading) + (v.pos.z - pp.z) * Math.cos(pv.heading);
-      if (along < -5 || (sim.time + v.id * 0.7) % 3.5 > 1.3) return;
+      if (along < -5 || !this.burst(v.id, level)) return;
     }
     for (const c of v.passengers) {
       if (!c || !c.alive || !c.isLaw) continue;
@@ -1197,7 +1214,9 @@ export class PoliceSystem {
         continue;
       }
       const canSee = d < 48 && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.6, c.pos.z, pp.x, pp.y + 1.2, pp.z);
-      const shoot = fireAtWill && canSee && d < 32 && !this.down && c !== arrester;
+      // A car standing still with a driver who does not fight is walked up to for the arrest, not shot to pieces.
+      const boxed = !!pv && pv.speed < 3 && level < 4 && sim.streetCrime.pursuit && !this.playerHostile();
+      const shoot = fireAtWill && canSee && d < 32 && !this.down && c !== arrester && !boxed;
       const yaw = Math.atan2(pp.x - c.pos.x, pp.z - c.pos.z);
       if (shoot) {
         c.moveSpeed = 0;
@@ -1211,7 +1230,7 @@ export class PoliceSystem {
           if (d > BYSTANDER_WAIT) this.runTo(c, pp.x, pp.z, 3.2, dt);
           else this.stepAside(c, bystander, pp, bystander.beyond);
         } else {
-          if (!holdFire && Math.abs(wrapAngle(yaw - c.heading)) < 0.3) sim.combat.npcFire(c, p, b.accuracy);
+          if (!holdFire && Math.abs(wrapAngle(yaw - c.heading)) < 0.3 && (!pv || this.burst(c.id, level))) sim.combat.npcFire(c, p, b.accuracy);
           // Close in a bit when far.
           if (d > 22) this.runTo(c, pp.x, pp.z, 3.2, dt);
         }

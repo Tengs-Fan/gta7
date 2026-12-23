@@ -97,6 +97,63 @@ const SCENES = {
       });
     }
   },
+
+  /** Away from the police at REACT_LEVEL stars (default 3) for 45 s: his own picture every 1.5 s, god mode on. */
+  async chase(t) {
+    const level = Number(process.env.REACT_LEVEL ?? 3);
+    await t.game(async (g, level) => {
+      const { fleeBot, startLane } = await import('/tests/unit/r2_police_helpers.ts');
+      const { placeInCar } = await import('/tests/unit/helpers.ts');
+      const sim = g.sim;
+      g.setTime(12);
+      g.setClockRate(0);
+      g.godMode(true);
+      sim.missions.noBust = true;
+      window.__react.frozen = true;
+      const lane = startLane(sim, 4);
+      const car = sim.spawnVehicle('sports', lane.sx + lane.dx * 10, lane.sz + lane.dz * 10, lane.heading);
+      placeInCar(sim, car);
+      sim.populate();
+      car.vel.x = lane.dx * 14;
+      car.vel.z = lane.dz * 14;
+      window.__bot = fleeBot(sim, car, 75 / 3.6);
+      window.__car = car;
+      g.setWanted(level);
+    }, level);
+    for (let k = 0; k < 30; k++) {
+      const m = await t.game((g) => {
+        const car = window.__car;
+        window.__react.step(90, () => ({ yaw: car.heading, input: window.__bot(1 / 60) }));
+        const near = g.sim.vehicles.filter((v) => !v.removed && v.owner === 'police' && v.driver && Math.hypot(v.pos.x - car.pos.x, v.pos.z - car.pos.z) < 80);
+        return `${g.sim.wanted.level} stars, ${car.speed.toFixed(0)} m/s: ${near.map((v) => `${g.sim.police.tactics.roleOf(v)} ${Math.hypot(v.pos.x - car.pos.x, v.pos.z - car.pos.z).toFixed(0)} m`).join(', ') || 'nobody'}`;
+      });
+      t.note(`chase ${k}: ${m}`);
+      await t.shot(`chase-${String(k).padStart(2, '0')}`);
+    }
+  },
+  /** The fire truck in its passage: from the pavement across the street, from beside it, and from above. */
+  async depot(t) {
+    await t.game((g) => {
+      g.setTime(12);
+      g.setClockRate(0);
+      // Put there while he is about but does not see the place: up the street first.
+      window.__react.frozen = true;
+      g.teleport(-120, 11);
+      window.__react.step(60 * 4, () => ({ yaw: Math.PI / 2 }));
+      g.teleport(-226, 11);
+      window.__react.step(60 * 3, () => ({ yaw: Math.PI * 0.6 }));
+    });
+    for (const [name, c] of [['across', { x: -226, y: 1.9, z: 11, tx: -233, ty: 1.4, tz: -14 }], ['pavement', { x: -226.5, y: 1.8, z: -9.5, tx: -233.5, ty: 1.4, tz: -14 }], ['above', { x: -222, y: 14, z: 4, tx: -233, ty: 0, tz: -14 }]]) {
+      await t.game((g, c) => {
+        window.__react.cam = c;
+        window.__react.step(20);
+      }, c);
+      await t.shot(`depot-${name}`);
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
+  },
 };
 
 export default async function (t) {
