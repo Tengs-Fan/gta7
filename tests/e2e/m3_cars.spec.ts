@@ -116,7 +116,8 @@ test.describe('GTA 7 mission 3 cars', () => {
       expect(v.glass, kind).toBe('vehicle-glass-high');
       expect(v.glassVisible, kind).toBe(true);
       expect(v.opacity, kind).toBeGreaterThanOrEqual(0.7);
-      expect(v.lamps, kind).toBe(5);
+      // Two heads, two tails, and the reversing lamp: one in the middle, or one in each tail lamp of an imported body.
+      expect([5, 6], kind).toContain(v.lamps);
     }
     await page.waitForTimeout(800);
     const c = await partCensus(page);

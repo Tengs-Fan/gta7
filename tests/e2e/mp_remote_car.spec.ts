@@ -35,7 +35,8 @@ const SETTLE_S = 1;
 const WINDOW_S = 10;
 /** A step between two frames further apart than this is a paused page, not a frame, and is left out. */
 const PAUSE_MS = 500;
-const MAX_STEP_RATIO = 2.5;
+/** The fastest frame's speed over the median one's: 1.05 to 1.15 in five runs. A jump of 0.35 m in a frame of 17 ms makes it 2. */
+const MAX_RATE_RATIO = 1.6;
 const MAX_ATTEMPTS = 8;
 /** Metres along the lane, from its start, where B stands. */
 const B_ALONG = 215;
@@ -436,7 +437,8 @@ test.describe('remote car drawn smoothly', () => {
       expect(usable.length, 'B drew enough frames').toBeGreaterThan(WINDOW_S * 20);
       expect(Math.abs(meanDrawnSpeed - meanTrueSpeed), 'the car B draws moves as fast as A drives').toBeLessThan(3);
       expect(med, 'B draws A\'s car moving').toBeGreaterThan(0);
-      expect(max, `largest frame step ${max.toFixed(3)} m vs median ${med.toFixed(3)} m`).toBeLessThanOrEqual(MAX_STEP_RATIO * med);
+      // By the frame's own length: beside another browser a frame may take three times as long, and the car goes three times as far in it.
+      expect(Math.max(...rates), `fastest frame ${Math.max(...rates).toFixed(1)} m/s vs median ${medRate.toFixed(1)} m/s (largest step ${max.toFixed(3)} m)`).toBeLessThanOrEqual(MAX_RATE_RATIO * medRate);
       expect(longest, `longest run of stalled frames while A moves (${JSON.stringify(runs)})`).toBeLessThanOrEqual(1);
 
       for (const p of [A, B]) {
