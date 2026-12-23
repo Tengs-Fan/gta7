@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { makeContact, obbVsObb, type OBB } from '../../src/core/collision';
 import { Rng } from '../../src/core/rng';
 import { SIDEWALK_W } from '../../src/world/constants';
-import { inPlanRect, rectCentre, toWorld } from '../../src/world/frame';
+import { inPlanRect, planRect, rectCentre, toWorld } from '../../src/world/frame';
 import { generateCity, hashInts, type Side } from '../../src/world/layout';
 import { insetLoop, lineLength, nearestOnLine, offsetLine, OutlineIndex, pointAt } from '../../src/world/outline';
 import { layRows, type Parcel } from '../../src/world/rows';
@@ -108,6 +108,18 @@ describe.each([streetPlan(), BENT_PLAN])('the rows of a bent block on the plan $
         for (const e of [-1, 0, 1]) expect(on(c.x - (c.dz * e * d.width) / 2, c.z + (c.dx * e * d.width) / 2), `${b.name} at ${s} m`).toBe(false);
       }
       for (let a = 0; a < 24; a++) expect(on(d.pts[n - 2]! + Math.cos(a * 0.262) * d.circle, d.pts[n - 1]! + Math.sin(a * 0.262) * d.circle), b.name).toBe(false);
+    }
+  });
+
+  it('goes round what stands there already', () => {
+    const c = makeContact();
+    for (const { block, name, sides, parcels } of all.slice(0, 20)) {
+      // One of the parcels it would have, given away beforehand.
+      const own = parcels.find((p) => p.kind === 'row')!;
+      const taken = planRect(own.frame, own.rect);
+      const rest = layRows(block.outline, sides, block.district, new Rng(2), [], [taken]);
+      expect(rest.length, name).toBeGreaterThan(0);
+      expect(rest.filter((p) => obbVsObb(box(p), box(own), c)).length, name).toBe(0);
     }
   });
 

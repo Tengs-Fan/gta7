@@ -6,7 +6,7 @@ import { makeContact, obbVsObb, type OBB } from '../core/collision';
 import { Rng } from '../core/rng';
 import type { FaceSide } from './cityShape';
 import { SIDEWALK_W } from './constants';
-import { frameAt, inPlanRect, localX, localZ, rectCentre, toWorld, type Frame } from './frame';
+import { frameAt, inPlanRect, localX, localZ, rectCentre, toWorld, type Frame, type PlanRect } from './frame';
 import type { District, Rect, Side } from './layout';
 import { insetLoop, lineCum, lineLength, nearestOnLine, offsetLine, OutlineIndex, pointAt, simplify } from './outline';
 import type { PlanDrive } from './streets';
@@ -188,7 +188,7 @@ class Ground {
 
   constructor(
     outline: Float64Array,
-    /** What is no parcel's ground: the drives. */
+    /** What is no parcel's ground: the drives, and what stands there already. */
     private readonly closed: readonly OBB[],
   ) {
     const p = insetLoop(outline, SIDEWALK_W);
@@ -546,9 +546,9 @@ function mark(g: Ground): boolean {
 /**
  * The parcels of the block within `outline` (its kerb, clockwise from above), whose `sides` are its streets' kerbs between
  * the roundings. No two overlap, and none lies on the pavement
- * or on a private drive of the block's (`drives`), which houses stand along and about.
+ * or on a private drive of the block's (`drives`), which houses stand along and about, or on what is `taken`.
  */
-export function layRows(outline: Float64Array, sides: readonly FaceSide[], district: District, rng: Rng, drives: readonly PlanDrive[] = []): Parcel[] {
+export function layRows(outline: Float64Array, sides: readonly FaceSide[], district: District, rng: Rng, drives: readonly PlanDrive[] = [], taken: readonly PlanRect[] = []): Parcel[] {
   const lines = sides.map(sideLine);
   const angles = sides.map((s, i) => angleBetween(s, sides[(i + 1) % sides.length]!));
   const order = lines.map((_, i) => i).sort((a, b) => lines[b]!.length - lines[a]!.length || a - b);
@@ -564,7 +564,7 @@ export function layRows(outline: Float64Array, sides: readonly FaceSide[], distr
   /** All of it, with a way in on side `on` at `way` metres along its building line. */
   const lay = (on: number, way: number): Ground => {
     const own = new Rng(seed);
-    const g = new Ground(outline, drives.flatMap(driveBoxes));
+    const g = new Ground(outline, [...drives.flatMap(driveBoxes), ...taken.map((r) => boxOf(r.frame, r, -0.01))]);
     const share = sides.map((s) => shares(s, district, own));
     const square = angles.map((a) => a >= SQUARE[0] && a <= SQUARE[1]);
     square.forEach((ok, i) => {
