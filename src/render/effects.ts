@@ -12,6 +12,7 @@ import { FoamRings } from './foamRings';
 import { burntMaterial } from './fx/burnt';
 import { FX_BUDGETS, FX_POOL_SIZES, type FxBudget, type FxTier } from './fx/budget';
 import { Debris, type DebrisShape, type DebrisWorld } from './fx/debris';
+import { Banknotes } from './fx/banknotes';
 import { Fireworks } from './fx/fireworks';
 import { FIREBALL_LIFE, FIREBALL_SCALE, fireballLobes, lobeAt, type FireballLobe, type LobeState } from './fx/fireball';
 import { hash01 } from './fx/noise';
@@ -810,6 +811,7 @@ export class Effects {
   readonly group = new THREE.Group();
   private readonly glow = new ParticleLayer(2500, true, true);
   private readonly smoke = new ParticleLayer(3000, false, true, true);
+  private readonly notes = new Banknotes();
   private readonly fireworks = new Fireworks({
     star: (x, y, z, vx, vy, vz, life, size, color, drag, solid) => {
       const moving = Math.abs(vx) + Math.abs(vy) + Math.abs(vz) > 1.5;
@@ -893,7 +895,7 @@ export class Effects {
   constructor() {
     this.group.add(this.glow.mesh, this.smoke.mesh, this.skids.mesh, this.tracers.mesh);
     this.group.add(this.parts.mesh, this.foam.mesh, this.wakes.mesh, this.puffs.mesh, this.scorch.mesh);
-    this.group.add(this.flashes.mesh, this.casings.mesh, this.marks.mesh);
+    this.group.add(this.flashes.mesh, this.casings.mesh, this.marks.mesh, this.notes.mesh);
     for (let i = 0; i < FX_POOL_SIZES.fireballs; i++) this.fireballPool.push({ x: 0, y: 0, z: 0, ground: 0, R: 1, age: 0, fresh: false, lobes: [] });
     this.flash = new THREE.PointLight(0xffa040, 0, 40, 1.6);
     this.muzzle = new THREE.PointLight(0xffd080, 0, 12, 2);
@@ -935,6 +937,7 @@ export class Effects {
     this.glow.clear();
     this.smoke.clear();
     this.fireworks.clear();
+    this.notes.clear();
     this.skids.clear();
     this.flash.intensity = 0;
     this.flashLife = 0;
@@ -1461,6 +1464,11 @@ export class Effects {
     this.flashFresh = true;
     // A blast near the ground scorches it (not one high on a wall or in the air).
     if (y - ground < Math.max(1.5, radius * 0.6)) this.scorchAt(x, z, Math.max(1.4, radius * SCORCH_PER_RADIUS), Math.min(1, 0.65 + s * 0.3));
+  }
+
+  /** Banknotes fly up out of (x, y, z). */
+  cash(x: number, y: number, z: number, notes: number): void {
+    this.notes.burst(x, y, z, notes);
   }
 
   /** A rocket goes up (sim/missions/fireworks.ts). */
@@ -2059,6 +2067,7 @@ export class Effects {
     this.wakeBoatsOpen = this.wakeSpritesOpen = 0;
     this.followMuzzle(dt);
     this.fireworks.update(dt);
+    this.notes.update(dt, this.world, WIND_X, WIND_Z);
     this.glow.update(dt, 1);
     this.smoke.update(dt, 1);
     this.updateFireballs(dt);

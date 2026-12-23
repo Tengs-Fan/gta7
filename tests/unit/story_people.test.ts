@@ -42,6 +42,7 @@ const MEETINGS: Array<[ContactId, string, string[]]> = [
   ['vera', 'room_service', [...CHAPTER1, 'shadow_play']],
   ['dex', 'heatwave', ['wheels', 'delivery', 'repo', 'loose_lips']],
   ['vera', 'showroom', [...CHAPTER1, 'shadow_play', 'room_service']],
+  ['vera', 'off_the_road', [...CHAPTER1, 'shadow_play', 'room_service', 'showroom']],
 ];
 
 describe('the contacts stand at their places', () => {

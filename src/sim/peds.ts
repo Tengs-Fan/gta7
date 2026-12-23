@@ -29,6 +29,7 @@ function hash01(...xs: number[]): number {
  * his head (cowerCrouched). CrowdView draws him by this rule, and combat hits him by it.
  */
 export function cowerHandsUp(c: Character, p: Character | null): boolean {
+  if (c.surrendered) return true;
   if (!p || p === c || !p.aiming || p.state !== 'normal' || !isGun(p.inventory.current)) return false;
   if (c.brain?.threat === p) return true;
   // Peds that freeze when a gun is pointed at them keep no threat: judge by the aim line instead.

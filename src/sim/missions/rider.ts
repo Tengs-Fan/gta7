@@ -55,6 +55,7 @@ registerSystem({
         // A passer-by like any other from here on.
         all.delete(c);
         c.contact = '';
+        c.surrendered = false;
         c.owner = 'ped';
         c.persistent = false;
         c.brain = makeBrain('wander');

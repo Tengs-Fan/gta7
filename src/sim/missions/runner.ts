@@ -212,6 +212,9 @@ export class MissionCtx {
     if (skipped) this.sim.events.emit('subtitle', { speaker: '', text: '', duration: 0 });
   }
 
+  /** Whoever the player hit of those no harm comes to but who are no contact (missions/rider.ts), for the script to look at. */
+  readonly struck = new Set<Character>();
+
   /** Whose line of dialogue is up (a caller's name ends in "(phone)"), or null. */
   get speaking(): string | null {
     const l = this.line ?? this.aside;

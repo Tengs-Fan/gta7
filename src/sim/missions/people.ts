@@ -245,7 +245,11 @@ export class ContactPeople {
   /** `c` was hit by `by`: no harm done, but they mind. */
   struck(c: Character, by: Character | null): void {
     const o = this.out.get(c.contact);
-    if (!o) return;
+    if (!o) {
+      // Somebody a job needs whole (missions/rider.ts): that job's to answer.
+      if (by?.isPlayer) this.sim.missions.active?.struck.add(c);
+      return;
+    }
     c.hurtTimer = 0.35;
     o.duckUntil = this.sim.time + DUCK_FOR;
     if (this.scene?.contact === c) this.end(this.scene);
