@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import type { ParkLamp } from '../../world/parkLamps';
+import { wallLamps, WALL_LAMP, type WallLamp } from '../../world/wallLamps';
 import { scaleRgb, type GeoBuilder, type RGB } from '../geo';
 import type { CityView } from './index';
 import { LodBatch } from './kitLod';
@@ -37,6 +38,24 @@ function lantern(near: GeoBuilder, far: GeoBuilder, glass: GeoBuilder, p: ParkLa
   tube(glass, at(0, 3.38, 0), at(0, 3.62, 0), 0.144, 0.187, 6, WARM);
 }
 
+/** An enamelled shade on a bent pipe off the wall, open downwards. */
+function wallLamp(near: GeoBuilder, far: GeoBuilder, glass: GeoBuilder, p: WallLamp): void {
+  // `out` m from the wall, `up` m over the bulb.
+  const at = (out: number, up: number): [number, number, number] => [p.x + p.dx * (out - WALL_LAMP.out), p.y + up, p.z + p.dz * (out - WALL_LAMP.out)];
+  const ENAMEL: RGB = [0.03, 0.07, 0.05];
+  const pipe: Array<[number, number]> = [[0, 0.16], [0.16, 0.3], [0.36, 0.42], [0.54, 0.4], [0.62, 0.28]];
+  tube(near, at(0, 0.16), at(0.03, 0.16), 0.09, 0.09, 8, IRON);
+  for (let i = 1; i < pipe.length; i++) tube(near, at(...pipe[i - 1]!), at(...pipe[i]!), 0.02, 0.02, 6, IRON);
+  for (const g of [near, far]) {
+    tube(g, at(0.62, 0.3), at(0.62, 0.14), 0.045, 0.075, 10, ENAMEL);
+    tube(g, at(0.62, 0.14), at(0.62, -0.04), 0.075, 0.23, 10, ENAMEL);
+  }
+  tube(near, at(0.62, -0.035), at(0.62, 0.12), 0.225, 0.07, 10, [0.6, 0.58, 0.52]);
+  // The bulb, and the light on the inside of the shade.
+  tube(glass, at(0.62, 0.01), at(0.62, 0.011), 0.17, 0, 10, WARM);
+  tube(glass, at(0.62, -0.05), at(0.62, 0.01), 0.045, 0.06, 8, WARM);
+}
+
 export class Lanterns {
   private readonly glass = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
@@ -46,6 +65,10 @@ export class Lanterns {
     for (const p of view.world.parkLamps) {
       posts.open(p.x, p.z);
       lantern(posts.near, posts.far, glass, p);
+    }
+    for (const p of wallLamps(view.world.layout)) {
+      posts.open(p.x, p.z);
+      wallLamp(posts.near, posts.far, glass, p);
     }
     const iron = new THREE.MeshStandardMaterial({ name: 'lantern-posts', vertexColors: true, roughness: 0.55, metalness: 0.3 });
     view.addLod(posts, iron, 'lantern-posts', true, view.chunkSize * 3);

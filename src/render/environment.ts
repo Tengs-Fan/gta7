@@ -1393,7 +1393,7 @@ export class Environment {
     const low = 1 - smoothstep(0.12, 0.75, y);
     const a = this.air;
     a.density = (lerp(0.0005, 0.0013, low) * (1 - 0.5 * night) + 0.0011 * rain + 0.0006 * cloud) * (1 + 2.5 * haze);
-    if (!this.marchedAir) this.fog.near = lerp(this.fog.near, lerp(FOG_NEAR_HAZY, FOG_NEAR_SHADED, low * clamp((this.eyeOpen - 1) / 0.8, 0, 1)), clamp(a.density / HAZY, 0, 1));
+    if (!this.marchedAir) this.fog.near = lerp(this.fog.near, lerp(FOG_NEAR_HAZY, FOG_NEAR_SHADED, low * clamp((this.eyeOpen - 1) / 0.3, 0, 1)), clamp(a.density / HAZY, 0, 1));
     a.dir.copy(this.keyDir);
     a.sun.copy(f.sun);
     const n = 0.03 * night;

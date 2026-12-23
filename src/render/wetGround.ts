@@ -91,6 +91,7 @@ uniform float uWetNight;
 ${street ? `uniform sampler2D uBankTex;
 uniform mat4 uBankView;
 uniform float uBankOn;
+uniform int uWetReads;
 ${BANK_READ_GLSL}` : ''}
 varying vec3 vWetPos;
 vec2 wetHash( vec2 c ) {
@@ -102,13 +103,15 @@ const FS_ALBEDO = /* glsl */ `
 float wetK = 0.0;
 float wetPuddle = 0.0;
 vec2 wetRipple = vec2( 0.0 );
+vec2 wetNoise = vec2( 0.5 );
 float wetRipplePulse = 0.0;
 if ( uWet > 0.001 ) {
   wetK = uWet;
   if ( uWetMode > 0.5 ) {
     float roof = texture2D( uCover, ( vWetPos.xz - uCoverRect.xy ) * uCoverRect.zw ).r;
     if ( roof > vWetPos.y + ${COVER_CLEARANCE.toFixed(1)} ) wetK = 0.0;
-    float n = texture2D( uPuddleTex, vWetPos.xz * ${PUDDLE_UV_A} ).r * 0.65 + texture2D( uPuddleTex, vWetPos.xz * ${PUDDLE_UV_B} + ${PUDDLE_UV_B_OFFSET} ).r * 0.35;
+    wetNoise = vec2( texture2D( uPuddleTex, vWetPos.xz * ${PUDDLE_UV_A} ).r, texture2D( uPuddleTex, vWetPos.xz * ${PUDDLE_UV_B} + ${PUDDLE_UV_B_OFFSET} ).r );
+    float n = dot( wetNoise, vec2( 0.65, 0.35 ) );
     float th = mix( 0.8, 0.6, smoothstep( 0.35, 1.0, wetK ) );
     // Scaled by the cover-adjusted wetness: dry ground under a roof gets no puddle, however high the noise.
     wetPuddle = smoothstep( th, th + 0.05, n ) * min( 1.0, wetK * ${PUDDLE_FADE_IN.toFixed(1)} );
@@ -161,24 +164,27 @@ const PUDDLE_SLOPE = 0.022;
  */
 const STREET_AT = 22;
 const STREET_SMEAR = 0.07;
+export const STREET_READS = 4;
 /** The share of a mirror's light that comes back off the film, broken by the stones; and off a puddle. */
 const FILM_MIRROR = 0.5;
 const PUDDLE_MIRROR = 0.95;
 /** Without that frame (Low, and what it does not show): what a street mirrors by night, against the city's mean light. */
 const NIGHT_MIRROR = 0.25;
 /** The share of the lamps' light a wet road does not scatter back, over what its darker albedo loses. */
-const LAMP_SINK = 0.45;
+const LAMP_SINK = 0.25;
 /** How bright a lamp's image is against the lamp, where the water mirrors all it can: in the film, and in a puddle. */
 const FILM_IMAGE = 0.32;
 const PUDDLE_IMAGE = 0.8;
 
-/** Four reads of the last frame along the mirrored ray. */
+/** STREET_READS reads of the last frame along the mirrored ray (uWetReads of them; fewer, farther apart, below High). */
 const FS_STREET = /* glsl */ `    if ( uBankOn > 0.5 ) {
       float smear = ${STREET_SMEAR} * ( 1.0 - 0.85 * wetPuddle );
-      for ( int i = 0; i < 4; i ++ ) {
-        vec4 c = bankRead( vWetPos + ( wetR + vec3( 0.0, ( float( i ) - 0.8 ) * smear, 0.0 ) ) * ${STREET_AT.toFixed(1)} );
-        wetStreet += c.rgb;
-        wetSeen += c.a;
+      float share = 1.0 / float( uWetReads );
+      for ( int i = 0; i < ${STREET_READS}; i ++ ) {
+        if ( i >= uWetReads ) break;
+        vec4 c = bankRead( vWetPos + ( wetR + vec3( 0.0, ( ( float( i ) + 0.5 ) * 4.0 * share - 1.3 ) * smear, 0.0 ) ) * ${STREET_AT.toFixed(1)} );
+        wetStreet += c.rgb * share;
+        wetSeen += c.a * share;
       }
     }`;
 
@@ -186,7 +192,7 @@ const FS_STREET = /* glsl */ `    if ( uBankOn > 0.5 ) {
  * After the lights: the lamps, signals, car lights and lit shop fronts the water mirrors (LightSprites.wetLights). For each,
  * the slope the water needs here to show the lamp to the eye, against the slopes it has (a normal distribution about the
  * ripples'): the streaks' length, their taper and their place follow from that alone. Schlick's Fresnel dims what the eye
- * looks down into, so they die out towards the camera. The film's depth, by the puddles' noise read finer, breaks them up.
+ * looks down into, so they die out towards the camera. The film's depth, by the puddles' noise, breaks them up.
  */
 const FS_LIGHTS = (street: boolean): string => /* glsl */ `
 #include <lights_fragment_end>
@@ -195,12 +201,11 @@ if ( wetK > 0.0 ) {
   float wetShine = mix( 1.0 - uWetSoil, 1.0, wetPuddle ) * wetK;
   if ( wetShine > 0.0 ) {
     vec3 wetV = normalize( cameraPosition - vWetPos );
-    vec4 wetA = texture2D( uPuddleTex, vWetPos.xz * 0.37 );
-    vec4 wetB = texture2D( uPuddleTex, vWetPos.zx * 1.13 + 0.61 );
-    float wetFilm = smoothstep( 0.25, 0.78, wetA.r * 0.55 + wetB.r * 0.45 );
+    float wetFilm = smoothstep( 0.25, 0.78, wetNoise.x * 0.4 + wetNoise.y * 0.6 );
     float wetSl = mix( mix( ${FILM_SLOPE[0]}, ${FILM_SLOPE[1]}, wetFilm ), ${PUDDLE_SLOPE}, wetPuddle );
     float wetGain = mix( mix( 0.45, 1.0, wetFilm ) * ${FILM_IMAGE}, ${PUDDLE_IMAGE}, wetPuddle ) * wetShine;
-    vec2 wetTilt = wetRipple * 0.5 + ( vec2( wetA.r, wetB.r ) - 0.5 ) * 0.1 * ( 1.0 - wetPuddle );
+    // (What the film leaves of the stones' own relief roughens the streaks' edges.)
+    vec2 wetTilt = wetRipple * 0.5 + ( ( wetNoise - 0.5 ) * 0.1 + ( vec4( normal - nonPerturbedNormal, 0.0 ) * viewMatrix ).xz * 0.35 ) * ( 1.0 - wetPuddle );
     // The street itself. The city's light (canyonLight.ts) gives a mirror only the mean of what is lit round here, which laid
     // a grey sheet over the road by night.
     vec3 wetR = reflect( - wetV, normalize( vec3( wetTilt.x, 1.0, wetTilt.y ) ) );
@@ -212,7 +217,7 @@ ${street ? FS_STREET : ''}
     float wetF2 = wetF * wetF;
     wetF = ( 0.02 + 0.98 * wetF2 * wetF2 * wetF ) * mix( ${FILM_MIRROR} * mix( 0.6, 1.0, wetFilm ), ${PUDDLE_MIRROR}, wetPuddle );
     vec3 wetElse = reflectedLight.indirectSpecular * mix( 1.0, ${NIGHT_MIRROR}, uWetNight );
-    reflectedLight.indirectSpecular = mix( reflectedLight.indirectSpecular, wetStreet * ( 0.25 * wetF ) + wetElse * ( 1.0 - 0.25 * wetSeen ), wetShine );
+    reflectedLight.indirectSpecular = mix( reflectedLight.indirectSpecular, wetStreet * wetF + wetElse * ( 1.0 - wetSeen ), wetShine );
     // Under a lamp a wet road stays dark: the film keeps in much of the light that a dry one scatters back.
     float wetSink = 1.0 - ${LAMP_SINK} * uWetNight * wetShine;
     reflectedLight.directDiffuse *= wetSink;
@@ -238,6 +243,8 @@ ${street ? FS_STREET : ''}
 #endif`;
 
 export interface WetUniforms extends WetLightUniforms, WaterMirrorUniforms {
+  /** How often the wet street reads the last frame (by tier; at most STREET_READS). */
+  uWetReads: { value: number };
   /** 0 by day .. 1 at full night. */
   uWetNight: { value: number };
   uWet: { value: number };
@@ -269,6 +276,7 @@ export class WetGround {
       uWetLightC: { value: new Float32Array(WET_LIGHTS * 4) },
       uWetLightN: { value: 0 },
       uWetNight: { value: 0 },
+      uWetReads: { value: STREET_READS },
       ...waterMirrorUniforms(),
     };
   }
