@@ -14,7 +14,7 @@ import { RIPPLE_B } from '../../src/render/environment';
 import { WATER_TILE, waterNormalData } from '../../src/render/textures';
 import { GameRenderer } from '../../src/render/renderer';
 import { CITY_STREAKS, CREST_GLOW, FOAM_SKY_LIFT, MAX_PILING_DECKS, PILING_FOAM, PILING_FOAM_FAR, PILING_FOAM_PX, PILING_INSET, PILING_RADIUS, PILING_START, PILING_STEP, pilingCentres, RIPPLE_A_TILE, RIPPLE_AB_GAIN, RIPPLE_AB_TILE, RIPPLE_C, RIPPLE_CUBIC_NEAR_PX, RIPPLE_CUBIC_TEXELS, RIPPLE_D, rippleCubicTaps, RIPPLE_E, RIPPLE_FADE, RIPPLE_SEA_BASE, RIPPLE_SEA_GAIN, SEA_BED, SEA_F0, SEA_GLINT_MAX, SEA_MID, SEA_MOON_PATH, SEA_NIGHT_GLOW, SEA_NIGHT_SKY, SEA_ROUGHNESS, SHELF_SLOPE, SHELF_START, SHORE_GLSL, SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_GLOW, SKY_SUN_HALO, SOFTWARE_BODY, SURF_BAND_FADE, seaDepthCpu, seaDrawnDepth, seaShelfDepth, seaUniforms, surfPhases, WHITECAP_LACE_PX, WHITECAP_MOST, WHITECAP_SPREAD, WHITECAP_STEEP } from '../../src/render/sea';
-import { CALM_SEA, SEA_GRIDS, SEA_WAVES_GLSL, WAVE_K, WAVES, waveAmps, waveDisplacement, wavePhases } from '../../src/render/waves';
+import { CALM_SEA, SEA_GRIDS, SEA_WAVES_GLSL, SURF_SWASH_GLSL, WAVE_K, WAVES, waveAmps, waveDisplacement, wavePhases } from '../../src/render/waves';
 import { coverWetness, puddleMask, WET_DARKEN, WET_FLATTEN, WET_ROUGHNESS } from '../../src/render/wetGround';
 import { BEACH_W, CROSSWALK_W, CURB_H, LANE_W, SAND_DROP, SEABED_Y, SIDEWALK_W, WATER_Y } from '../../src/world/constants';
 import { sandHeight } from '../../src/world/layout';
@@ -265,18 +265,17 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
     const b = W.layout.bounds;
     const s = compiled(matOf(city, 'beach')).fragmentShader;
     expect(s).toContain(`float inland = ( vGroundPos.y - ( -1.0 ) + shoreBay( gp.y ) ) * ${BEACH_W / SAND_DROP};`);
-    // The drawn waterline wanders seaward of the sim's in shallow bays: never inland of it, and at most about 3 m out, in water
-    // under a hand deep.
-    const [, depth, a, b1, c] = /return ([\d.]+) \* \(1\.0 \+ ([\d.]+) \* sin\(.*?\) \+ ([\d.]+) \* sin\(.*?\) \+ ([\d.]+) \* sin\(.*?\)\);/.exec(s)!.map(Number);
-    expect(a! + b1! + c!).toBeLessThanOrEqual(1 + 1e-9);
-    expect((depth! * (1 + a! + b1! + c!) * BEACH_W) / SAND_DROP).toBeLessThan(3.2);
+    // The bays the sea and the sand share bend the drawn waterline seaward of the sim's by no more than 3 m (0 to 9 cm of depth).
+    const bay = /return (0\.\d+) \* \(1\.0 \+ ([\d.]+) \* sin[^+]+\+ [\d.]+\) \+ ([\d.]+) \* sin[^+]+\+ [\d.]+\) \+ ([\d.]+) \* sin/.exec(SURF_SWASH_GLSL)!.slice(1).map(Number);
+    expect(bay[1]! + bay[2]! + bay[3]!).toBeLessThanOrEqual(1);
+    expect((bay[0]! * 2 * BEACH_W) / SAND_DROP).toBeLessThanOrEqual(3.1);
     expect(s).toContain('gWetSand = 1.0 - smoothstep( edge, edge + 2.6, inland );');
     expect(s).toContain(`diffuseColor.rgb *= 1.0 - ${WET_SAND_DARKEN} * gWetSand;`);
     expect(s).toContain(`roughnessFactor = mix( roughnessFactor, ${WET_SAND_ROUGHNESS}, gWetSand );`);
     expect(WET_SAND_ROUGHNESS).toBeLessThan(0.8);
     expect(s).toContain('normal = normalize( normal + mat3( viewMatrix ) * vec3( - rdir.x * s, 0.0, - rdir.y * s ) );');
     expect(s).toContain('uGroundSurf');
-    // Without the bays the shader's inland distance is 0 exactly on the sim's shoreline at 20 points along Ocean Beach.
+    // But for the bays, the shader's inland distance is 0 on the sim's shoreline at 20 points along Ocean Beach.
     const sand = mesh(city, 'beach').geometry;
     expect(sand.getAttribute('aGround')).toBeTruthy();
     const wlx = b.beachStartX + (BEACH_W * (CURB_H - WATER_Y)) / SAND_DROP;
