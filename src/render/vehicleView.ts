@@ -302,15 +302,16 @@ export function cabinLayout(kind: VehicleKind): CabinLayout | null {
 }
 
 /** How far ahead of the middle (m) the driver of an authored cab-forward vehicle sits (its seats: scripts/assets/cars, `rows`). */
-const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, swat: 1.0, bus: 4.25 };
+const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, ambulance: 0.72, swat: 1.0, bus: 4.25 };
 
 /**
  * The driver's seat of the authored vehicles climbed into, high over a floor of their own (their drawn seats: scripts/assets/cars):
- * the tractor's one in the middle of its cab, and the bus's. `floor` is the height of the shoulders in it.
+ * the tractor's one in the middle of its cab, the bus's and the fire engine's. `floor` is the height of the shoulders in it.
  */
 const HIGH_SEATS: Readonly<Partial<Record<VehicleKind, Pick<CabinLayout, 'floor' | 'frontZ' | 'footwell' | 'recline'> & { readonly seatX?: number; readonly wheelY: number }>>> = {
   tractor: { floor: 1.75, frontZ: -0.55, seatX: 0, footwell: 1.05, recline: SEAT_RECLINE, wheelY: 1.63 },
   bus: { floor: 1.64, frontZ: 4.3, footwell: 0.53, recline: 0.12, wheelY: 1.5 },
+  firetruck: { floor: 1.82, frontZ: 2.72, footwell: 1.05, recline: 0.12, wheelY: 1.62 },
 };
 /** A car's footwell, over the ground its wheels stand on (m). */
 const FOOTWELL = 0.38;
