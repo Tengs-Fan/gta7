@@ -43,6 +43,12 @@ function decode(raw: RawClip): Clip {
   return { frames: raw.frames, seconds: raw.seconds, stride: raw.stride, once: raw.once ?? false, p: raw.p, q };
 }
 
+/**
+ * When (s) the hands of each `talk` clip leave his sides for a gesture, the largest first: a turn to speak begins at one of
+ * them. Between them they hang for up to 4 s, and a short line would go by without one.
+ */
+export const GESTURES: Readonly<Record<'m' | 'f', readonly (readonly number[])[]>> = { f: [[5.1, 11], [10, 1, 4.6]], m: [[11.8, 0, 6.4], [5, 9.9, 1.6]] };
+
 /** A sex's clips, by what they are for. */
 export interface Moves {
   /** By how fast: a stroll, a walk, a brisk one, a run, a sprint. */
@@ -53,6 +59,8 @@ export interface Moves {
   stand: Clip[];
   look: Clip;
   talk: Clip[];
+  /** GESTURES of his or her sex. */
+  gestures: readonly (readonly number[])[];
   listen: Clip;
   phone: Clip;
   text: Clip;
@@ -80,6 +88,7 @@ export function decodeMoves(raw: RawMoves): MotionSet {
       stand: [c('idle_neutral_01'), c('idle_neutral_02'), c('idle_waiting_01')],
       look: c('idle_look_around_01'),
       talk: [c('gestic_talk_neutral_01'), c('gestic_talk_relaxed_01')],
+      gestures: GESTURES[sex],
       listen: c('gestic_listen_neutral_01'),
       phone: c('cell_phone_talk_01'),
       text: c('cell_phone_textmessage'),

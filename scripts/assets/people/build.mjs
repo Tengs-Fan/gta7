@@ -9,6 +9,7 @@ import { quantize } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 import { io } from '../pipeline.mjs';
+import { paintLips } from './lips.mjs';
 import { EXTMeshoptCompression } from '@gltf-transform/extensions';
 
 const raw = process.argv[2];
@@ -50,9 +51,10 @@ async function person(name) {
   const file = `${out}${name.toLowerCase()}.glb`;
   let color, normal;
   if (files.includes(`${name}.color.rgba`)) {
-    const image = (kind) => sharp(readFileSync(`${raw}/${name}.${kind}.rgba`), { raw: { width: w, height: h, channels: 4 } });
-    color = await image('color').webp({ quality: 80, alphaQuality: 80, effort: 6 }).toBuffer();
-    normal = await image('normal').removeAlpha().resize(w / 2, h / 2).webp({ quality: 78, effort: 6 }).toBuffer();
+    const image = (px) => sharp(px, { raw: { width: w, height: h, channels: 4 } });
+    const bytes = (kind) => readFileSync(`${raw}/${name}.${kind}.rgba`);
+    color = await image(await paintLips(name, bytes('color'), w, h)).webp({ quality: 80, alphaQuality: 80, effort: 6 }).toBuffer();
+    normal = await image(bytes('normal')).removeAlpha().resize(w / 2, h / 2).webp({ quality: 78, effort: 6 }).toBuffer();
   } else {
     // Exported without its textures: the atlas it already has.
     const had = (await io.readBinary(readFileSync(file))).getRoot().listMaterials()[0];
