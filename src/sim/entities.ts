@@ -26,9 +26,10 @@ export type CharacterRole = 'player' | 'civilian' | 'cop' | 'swat' | 'gang' | 'm
  * both hands; `gawk` stopped and staring, a hand to the mouth now and then; `help` on one knee beside someone lying down;
  * `call` a phone at his ear, ringing for an ambulance or the fire brigade (a witness's call to the police, which the
  * player can stop, is Character.phoneTimer).
- * `lean` with his back to a wall, `smoke` a cigarette there, and `wait` by a bus stop (streetLife.ts).
+ * `lean` with his back to a wall, `smoke` a cigarette there, `wait` by a bus stop, and `work` at a
+ * container's doors at the docks (streetLife.ts).
  */
-export const CHARACTER_ACTS = ['none', 'duck', 'film', 'gawk', 'help', 'call', 'lean', 'smoke', 'wait'] as const;
+export const CHARACTER_ACTS = ['none', 'duck', 'film', 'gawk', 'help', 'call', 'lean', 'smoke', 'wait', 'work'] as const;
 export type CharacterAct = (typeof CHARACTER_ACTS)[number];
 
 export type CharState = 'normal' | 'knocked' | 'dead' | 'inVehicle' | 'entering' | 'swimming';
