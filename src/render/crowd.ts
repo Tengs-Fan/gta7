@@ -4028,15 +4028,19 @@ export class CrowdView {
     const ground = p && c.state !== 'inVehicle' ? c.pos.y - v.pos.y : 0;
     if (p) hip.set(lerp(x0, hip.x, w.over), lerp(ground + SKELETON.hipY * s * 0.985, hip.y, w.over) + w.lift, lerp(z0, hip.z, w.over));
     const from = !p ? 0 : p.dir > 0 ? -side * 0.5 : clamp(p.yaw, -1.4, 1.4);
-    const yaw = from * (1 - w.turned);
+    // Shooting he turns to it, and drops that shoulder to reach out beside the bike.
+    const out = seatSide(c.seat);
+    const gun = p ? 0 : smoothstep(0, 1, this.guns.get(c.id)?.up ?? 0);
+    const aim = gun * clamp(wrapAngle(c.aimYaw - v.heading), -1.5, 1.5);
+    const yaw = from * (1 - w.turned) + clamp(aim, -0.45, 0.45);
     const pitch = p ? lerp(0.05, pose.lean, w.over) + 0.34 * w.bow : pose.lean;
     const curl = pose.curl * w.over;
     S.q.identity().slerp(B.rot, w.over);
-    S.body.copy(vrot).multiply(S.rot2.makeRotationFromQuaternion(S.q)).multiply(S.rot2.makeRotationFromEuler(S.e.set(pitch, yaw, side * 0.16 * (p ? w.bow : 0), 'YXZ')));
+    S.body.copy(vrot).multiply(S.rot2.makeRotationFromQuaternion(S.q)).multiply(S.rot2.makeRotationFromEuler(S.e.set(pitch, yaw, p ? side * 0.16 * w.bow : -out * 0.2 * gun, 'YXZ')));
     const P = S.pelvis.copy(hip).applyMatrix4(base);
     this.avatars.bend(curl);
     // He looks where he goes, over the screen.
-    this.torso(c, P, -pitch * 0.86);
+    this.torso(c, P, -pitch * 0.86, clamp(aim, -1.3, 1.3) - clamp(aim, -0.45, 0.45));
     this.shoulders(c, P);
 
     for (const k of [0, 1] as const) {
@@ -4082,7 +4086,6 @@ export class CrowdView {
     }
 
     const weapon = c.inventory.current;
-    const out = seatSide(c.seat);
     let busy = 0;
     if (!p && isGun(weapon) && c.shotTimer > 0) {
       busy = out;
