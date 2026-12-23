@@ -560,6 +560,8 @@ export const LAMP_LIGHT = { color: 0xffd09a, intensity: 55, angle: 1.12, penumbr
 /** The light pool under a lamp: LAMP_POOL m across, at full night LAMP_POOL_GAIN of LAMP_LIGHT's colour at its centre. */
 export const LAMP_POOL = 18;
 const LAMP_POOL_GAIN = 0.22;
+/** The share of it that wet ground swallows: at full strength the pool lay over a wet road as dry dust. */
+const WET_POOL_LOSS = 0.8;
 
 /**
  * The lamp's light on flat ground `r` m from straight under its head, 1 there: from a point LAMP_HEAD.y up, falling as the
@@ -804,6 +806,8 @@ export class PropsView {
   private readonly shadowRefs = new Map<number, InstanceRef[]>();
   private readonly bulbMat = new THREE.MeshBasicMaterial({ color: 0x333333 });
   private readonly poolMat: THREE.MeshBasicMaterial;
+  /** How wet the ground is (0..1), for the lamps' pools on it. */
+  wet = 0;
   /** Every signal's lit parts citywide, one quad each (litQuads), and by signal its first quad, their roles and what they show. */
   private signalLit: THREE.InstancedMesh | null = null;
   private readonly signalSlots: Array<{ first: number; roles: readonly QuadRole[]; blank: readonly boolean[]; halo: number; lenses: number; pole: THREE.Object3D; shown: boolean }> = [];
@@ -2310,7 +2314,7 @@ export class PropsView {
     const k = lamps;
     // By day the lens is frosted glass, a pale grey under the dark housing that shows from a car below; lit at night as before.
     this.bulbMat.color.setRGB(0.5 + k * 1.1, 0.5 + k * 0.84, 0.49 + k * 0.43);
-    this.poolMat.opacity = k * LAMP_POOL_GAIN;
+    this.poolMat.opacity = k * LAMP_POOL_GAIN * (1 - WET_POOL_LOSS * this.wet);
     if (this.lampHalos) {
       this.lampHalos.material.color.copy(LAMP_HALO_COLOR).multiplyScalar(k);
       this.lampHalos.visible = k > 0.02;

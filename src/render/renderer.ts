@@ -1372,6 +1372,7 @@ export class GameRenderer {
     const rain = weather?.rain ?? 0;
     this.city.wet.update(this.wet, rain, this.time);
     this.lightSprites.wet = this.wet;
+    this.props.wet = this.wet;
     if (this.waterMirror) this.waterMirror.wet = this.wet;
     this.renderer.getDrawingBufferSize(this.bufferSize);
     this.rain.update(dt, cam.position, rain, weather?.wind ?? NO_WIND, this.env.smokeLight, (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / Math.max(1, this.bufferSize.y));
