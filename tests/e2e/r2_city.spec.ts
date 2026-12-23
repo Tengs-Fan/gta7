@@ -22,6 +22,13 @@ test.describe('GTA 7 round 2 city look', () => {
         }
         return R.renderer.info.memory.textures;
       };
+      // (People's skins that have arrived go up one a frame: let that queue run out first.)
+      for (let still = 0, n = 0, last = -1; still < 5 && n < 300; n++) {
+        R.render(1 / 60, false);
+        const now = R.renderer.info.memory.textures;
+        still = now === last ? still + 1 : 0;
+        last = now;
+      }
       // (The first lap uploads what only the night draws; the second must add nothing.)
       const textures0 = lap();
       const textures1 = lap();
