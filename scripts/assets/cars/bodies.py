@@ -760,7 +760,9 @@ def plate(c, end, y, w=0.36, h=0.13):
     lo, mid, hi = (c.end_pt(0.0, y + k * h / 2, end) for k in (-1, 0, 1))
     sl = (hi[2] - lo[2]) / h
     out = max((q[2] - (mid[2] + sl * (q[1] - y))) * end for q in [c.end_pt(x, y + k * h / 2, end) for x in (0, w / 2) for k in (-1, 0, 1)])
-    z0 = mid[2] + end * (max(out, 0) + 0.012 + (c.plate_out if end > 0 else 0))
+    z0 = mid[2] + end * (max(out, 0) + 0.012)
+    if end > 0 and c.plate_z:
+        sl, z0 = 0.0, c.plate_z + 0.012
     f = lambda x, yy: np.array([x, yy, z0 + sl * (yy - y)])
     a, b, cc, d = f(-w / 2, y - h / 2), f(w / 2, y - h / 2), f(w / 2, y + h / 2), f(-w / 2, y + h / 2)
     uv = [(0, 0), (1, 0), (1, 1), (0, 1)] if end > 0 else [(1, 0), (0, 0), (0, 1), (1, 1)]

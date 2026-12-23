@@ -62,7 +62,7 @@ describe('warm-up group', () => {
 describe('empty library (the Node default)', () => {
   it('answers every lookup synchronously with undefined and builds no warm-up objects', () => {
     const lib = new AssetLibrary();
-    expect(lib.model('veh.q.police')).toBeUndefined();
+    expect(lib.model('veh.car.police')).toBeUndefined();
     expect(lib.texture('tex.asphalt_02.albedo')).toBeUndefined();
     expect(lib.clone('prop.q.hydrant')).toBeUndefined();
     expect(lib.bounds('prop.q.hydrant')).toBeUndefined();

@@ -10,13 +10,6 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 
 | ID | Asset | Author | Source | License | Credit | Used by |
 | --- | --- | --- | --- | --- | --- | --- |
-| pp-BwwnUrWGmV | Police Car (Poly Pizza BwwnUrWGmV) | Quaternius | https://poly.pizza/m/BwwnUrWGmV | CC0 |  | veh.q.police |
-| pp-x43lOScTpN | Taxi (Poly Pizza x43lOScTpN) | Quaternius | https://poly.pizza/m/x43lOScTpN | CC0 |  | veh.q.taxi |
-| pp-1mkmFkAz5v | Sports Car 2 (Poly Pizza 1mkmFkAz5v) | Quaternius | https://poly.pizza/m/1mkmFkAz5v | CC0 |  | veh.q.sports2 |
-| pp-xsMtZhBkxL | SUV (Poly Pizza xsMtZhBkxL) | Quaternius | https://poly.pizza/m/xsMtZhBkxL | CC0 |  | veh.q.suv |
-| pp-qn4grQgHm8 | Pickup Truck (Poly Pizza qn4grQgHm8) | Quaternius | https://poly.pizza/m/qn4grQgHm8 | CC0 |  | veh.q.pickup |
-| pp-cXw6oiFtZ8 | Truck (Poly Pizza cXw6oiFtZ8) | Quaternius | https://poly.pizza/m/cXw6oiFtZ8 | CC0 |  | veh.q.truck |
-| pp-Gzj704DXdr | Sports Car (Poly Pizza Gzj704DXdr) | Quaternius | https://poly.pizza/m/Gzj704DXdr | CC0 |  | veh.q.sports |
 | pp-DKkMQbEklp | Fire Hydrant (Poly Pizza DKkMQbEklp) | Quaternius | https://poly.pizza/m/DKkMQbEklp | CC0 |  | prop.q.hydrant |
 | pp-nFwrlcLvM5 | Street Light (Poly Pizza nFwrlcLvM5) | Quaternius | https://poly.pizza/m/nFwrlcLvM5 | CC0 |  | prop.q.streetlight |
 | pp-A6cKJYFsIb | Palm Tree (Poly Pizza A6cKJYFsIb) | Quaternius | https://poly.pizza/m/A6cKJYFsIb | CC0 |  | prop.q.palm |

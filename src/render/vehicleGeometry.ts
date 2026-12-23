@@ -672,23 +672,6 @@ export function bendNormals(src: ArrayLike<number>, srcNormal: ArrayLike<number>
   for (let i = 0; i < src.length; i += 3) bendNormal(src[i]!, src[i + 1]!, src[i + 2]!, srcNormal[i]!, srcNormal[i + 1]!, srcNormal[i + 2]!, dents, dst, i);
 }
 
-/**
- * Vertices that follow another surface's dents (a geometry's `userData.follow`): vertex i moves by the displacement
- * of the surface under it, interpolated from three of the surface's points (`points`, three floats each, picked by
- * index[3i..3i+2] with weights[3i..3i+2]; weights summing to zero leave the vertex to the dents themselves). The points
- * are the body's own vertices, shared by many fittings' vertices: an update displaces each once. Fittings laid on a
- * body follow the body's dented triangles so, which bend on the body's own spacing: on the dents' smooth field instead,
- * a fine fitting over a coarser body sank under the body's chords in a deep dent.
- */
-export interface FollowSurface {
-  points: Float32Array;
-  index: Uint32Array;
-  weights: Float32Array;
-}
-
-/** How far (m) a following vertex may lie from its anchors: the reach a dent is looked for round a triangle grows by it. */
-const FOLLOW_REACH = 0.3;
-
 /** Cells of the triangle grid (m). */
 const CELL = 0.5;
 
@@ -765,15 +748,8 @@ export class DentedGeometry {
   private readonly stamp: Uint32Array;
   private pass = 0;
   private readonly queue: number[] = [];
-  /** Triangles re-evaluated by the last update (the work a change cost), and the points it displaced. */
+  /** Triangles re-evaluated by the last update (the work a change cost). */
   touched = 0;
-  displaced = 0;
-
-  private readonly follow: FollowSurface | undefined;
-  /** Each follow point's displacement in this pass (pointStamp marks the ones worked out). */
-  private readonly pointMove: Float32Array;
-  private readonly pointStamp: Uint32Array;
-  private readonly tmp = new Float32Array(3);
 
   constructor(readonly source: THREE.BufferGeometry, normals = true) {
     const g = new THREE.BufferGeometry();
@@ -789,10 +765,6 @@ export class DentedGeometry {
     this.bendsNormals = normals;
     this.src = source.getAttribute('position').array as ArrayLike<number>;
     this.srcNormal = source.getAttribute('normal').array as ArrayLike<number>;
-    this.follow = source.userData.follow as FollowSurface | undefined;
-    const points = this.follow ? this.follow.points.length / 3 : 0;
-    this.pointMove = new Float32Array(points * 3);
-    this.pointStamp = new Uint32Array(points);
     this.grid = triangleGrid(source);
     if (!source.boundingBox) source.computeBoundingBox();
     this.bounds = source.boundingBox!.clone();
@@ -812,14 +784,13 @@ export class DentedGeometry {
     }
     this.shown = dents.map((d) => ({ lx: d.lx, ly: d.ly, lz: d.lz, nx: d.nx, nz: d.nz, depth: d.depth }));
     this.touched = 0;
-    this.displaced = 0;
     if (changed.length === 0) return false;
     // Triangles within reach of a changed dent, before or after the change.
     this.pass = (this.pass + 1) >>> 0 || 1;
     const q = this.queue;
     q.length = 0;
     for (const d of changed) {
-      const r = dentRadius(d) + (this.follow ? FOLLOW_REACH : 0);
+      const r = dentRadius(d);
       const b = this.bounds;
       if (d.lx + r < b.min.x || d.lx - r > b.max.x || d.ly + r < b.min.y || d.ly - r > b.max.y || d.lz + r < b.min.z || d.lz - r > b.max.z) continue;
       for (let i = Math.floor((d.lx - r) / CELL); i <= Math.floor((d.lx + r) / CELL); i++) {
@@ -845,45 +816,11 @@ export class DentedGeometry {
     const src = this.src;
     const sn = this.srcNormal;
     const live = this.shown;
-    const f = this.follow;
-    const tmp = this.tmp;
-    const move = this.pointMove;
-    const seen = this.pointStamp;
-    const pass = this.pass;
     for (const t of q) {
       const o = t * 9;
       let moved = false;
       for (let v = 0; v < 9; v += 3) {
-        const i = (o + v) / 3;
-        if (f && f.weights[i * 3]! + f.weights[i * 3 + 1]! + f.weights[i * 3 + 2]! > 0) {
-          // The displacement of the surface under it, at its three points (each worked out once a pass).
-          let ox = 0;
-          let oy = 0;
-          let oz = 0;
-          for (let k = 0; k < 3; k++) {
-            const w = f.weights[i * 3 + k]!;
-            if (w === 0) continue;
-            const pi = f.index[i * 3 + k]!;
-            if (seen[pi] !== pass) {
-              seen[pi] = pass;
-              this.displaced++;
-              const a = pi * 3;
-              displacePoint(f.points[a]!, f.points[a + 1]!, f.points[a + 2]!, live, tmp, 0);
-              move[a] = tmp[0]! - f.points[a]!;
-              move[a + 1] = tmp[1]! - f.points[a + 1]!;
-              move[a + 2] = tmp[2]! - f.points[a + 2]!;
-            }
-            ox += w * move[pi * 3]!;
-            oy += w * move[pi * 3 + 1]!;
-            oz += w * move[pi * 3 + 2]!;
-          }
-          pos[o + v] = src[o + v]! + ox;
-          pos[o + v + 1] = src[o + v + 1]! + oy;
-          pos[o + v + 2] = src[o + v + 2]! + oz;
-        } else {
-          displacePoint(src[o + v]!, src[o + v + 1]!, src[o + v + 2]!, live, pos, o + v);
-          this.displaced++;
-        }
+        displacePoint(src[o + v]!, src[o + v + 1]!, src[o + v + 2]!, live, pos, o + v);
         if (pos[o + v] !== src[o + v] || pos[o + v + 1] !== src[o + v + 1] || pos[o + v + 2] !== src[o + v + 2]) moved = true;
       }
       if (!this.bendsNormals) continue;

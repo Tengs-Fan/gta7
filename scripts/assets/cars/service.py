@@ -261,6 +261,7 @@ class FireEngine(Slab):
     mirror_size, mirror_tall, mirror_cap = 1.25, 1.9, False
     clad = None
     grille_to = 0.48
+    join = 0.07
 
     def build(s):
         cab = lambda y, z: 1.205 - 0.075 * np.clip((y - 1.45) / 1.0, 0, 1) ** 1.4
@@ -273,7 +274,7 @@ class FireEngine(Slab):
     bpillar = [(0.16, 1.4), (0.03, 1.4), (0.03, 2.5), (0.16, 2.5)]
     quarter = None
     screen = [(0.0, 2.36, 0), (0.92, 2.34, 0.07), (1.03, 1.62, 0.07), (0.0, 1.57, 0)]
-    screen_bow = 0.10
+    screen_bow = 0.04
     back = None
     belt = 1.60
     head = [(0.66, 0.92, 0.03), (0.66, 1.10, 0.03), (0.95, 1.12, 0.04), (1.14, 1.13, 0.04), (1.12, 0.96, 0.05), (0.98, 0.90, 0.05)]
@@ -281,7 +282,7 @@ class FireEngine(Slab):
     grille = [(-1, 1.16), (0.0, 1.16, 0), (0.50, 1.15, 0.05), (0.54, 0.98, 0.08), (0.50, 0.76, 0.05), (0.0, 0.76, 0), (-1, 0.76)]
     intake = fog = None
     # The white band along cab and wings, and the chevrons on the back in red and lime.
-    side_panels = [('white', [(-1.30, 1.10), (-1.30, 1.26), (3.0, 1.20), (3.45, 1.16), (3.0, 1.13), (1.4, 1.115)])]
+    side_panels = [('white', [(-1.30, 1.115), (-1.30, 1.255), (3.22, 1.225), (3.08, 1.095)])]
     bonnet_edge = None
     bonnet_side = [(0.98, 3.30), (1.0, 2.6), (1.0, 2.0), (0.99, 1.76)]
     cowl, cowl_x = None, 0
@@ -292,7 +293,7 @@ class FireEngine(Slab):
     handles = [(0.24, 1.42), (-1.02, 1.42)]
     bumper_f = [(0.0, 0.70), (0.6, 0.70), (1.2, 0.70)]
     bumper_r = [(0.0, 0.60), (0.6, 0.60), (1.1, 0.60)]
-    plate_f, plate_r, plate_out = 0.54, 0.78, 0.165
+    plate_f, plate_r, plate_z = 0.54, 0.78, 4.10
     mirror = (1.42, 1.62)
     exhausts = []
     rows, dash, shelf = (0.15, -0.85), (1.42, 0.62), None
@@ -314,14 +315,15 @@ class FireEngine(Slab):
         # A deep chromed bumper on a short extension, its siren and tow eyes.
         b = Patch('chrome', 2)
         G = []
-        for x in np.concatenate([np.linspace(0, 1.10, 9), [1.15, 1.18, 1.19]]):
-            z = 4.10 - 0.16 * (x / 1.19) ** 6
-            G.append([(x, 0.40, z - 0.40), (x, 0.40, z - 0.02), (x, 0.42, z), (x, 0.66, z), (x, 0.68, z - 0.02), (x, 0.68, z - 0.40)])
-        G.append([(1.19, y, 3.55) for y in (0.40, 0.40, 0.42, 0.66, 0.68, 0.68)])
-        b.grid(np.array(G), smooth=False)
+        # (Seen from above: a shallow bow, then round corners of 22 cm back along the wings.)
+        path = [(x, 4.10 - 0.05 * (x / 0.97) ** 2, 0.0) for x in np.linspace(0, 0.97, 7)]
+        path += [(0.97 + 0.22 * math.sin(t), 3.83 + 0.22 * math.cos(t), t) for t in np.linspace(0.2, math.pi / 2, 7)] + [(1.19, 3.55, math.pi / 2)]
+        for x, z, t in path:
+            G.append([(x - d * math.sin(t), y, z - d * math.cos(t)) for d, y in ((0.20, 0.40), (0.03, 0.40), (0.008, 0.408), (0, 0.43), (0, 0.65), (0.008, 0.672), (0.03, 0.68), (0.20, 0.68))])
+        b.grid(np.array(G))
         out.append(two_sided(b))
         tread = Patch('satin', 2)
-        tread.box((-0.0, 0.672, 3.72), (1.10, 0.69, 4.05), 0)
+        tread.box((-0.0, 0.672, 3.62), (1.02, 0.688, 3.99), 0)
         out.append(tread)
         # Mudguards standing out round the front wheels.
         m = Patch('paint', 1)

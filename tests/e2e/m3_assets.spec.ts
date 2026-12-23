@@ -45,7 +45,7 @@ test.describe('m3 asset library', () => {
 
   test('a failed prop model, car model and texture fall back alone, with one warning each', async ({ page }) => {
     let texture = '';
-    await page.route(/\/assets\/(q_hydrant|q_police)-[^/]*\.glb$/, (r) => r.abort());
+    await page.route(/\/assets\/(q_hydrant|car_police)-[^/]*\.glb$/, (r) => r.abort());
     await page.route(/\/assets\/[^/]*\.webp$/, (r) => {
       if (texture) return r.continue();
       texture = new URL(r.request().url()).pathname;
@@ -58,9 +58,9 @@ test.describe('m3 asset library', () => {
     const errors = await boot(page);
     const report = await page.evaluate(() => (window as Api).__gta7.ext.assets.report());
     const failed = [...report.failed].sort();
-    console.log(`[m3-assets] aborted q_hydrant, q_police and ${texture}: failed ${failed.join(', ')}; loaded ${report.loaded} of ${report.manifest}`);
+    console.log(`[m3-assets] aborted q_hydrant, car_police and ${texture}: failed ${failed.join(', ')}; loaded ${report.loaded} of ${report.manifest}`);
     expect(failed).toHaveLength(3);
-    expect(failed).toEqual(expect.arrayContaining(['prop.q.hydrant', 'veh.q.police']));
+    expect(failed).toEqual(expect.arrayContaining(['prop.q.hydrant', 'veh.car.police']));
     expect(failed.filter((id) => id.startsWith('tex.'))).toHaveLength(1);
     expect(report.loaded).toBe(report.manifest - 3);
     for (const id of failed) expect(warnings.filter((w) => w.includes(`GTA7 assets: ${id} failed`)), id).toHaveLength(1);
@@ -72,8 +72,8 @@ test.describe('m3 asset library', () => {
       return {
         frames: g.state().frames,
         mode: g.state().mode,
-        police: list.find((e) => e.id === 'veh.q.police')?.loaded,
-        taxi: list.find((e) => e.id === 'veh.q.taxi')?.loaded,
+        police: list.find((e) => e.id === 'veh.car.police')?.loaded,
+        taxi: list.find((e) => e.id === 'veh.car.sedan')?.loaded,
         pixels: g.samplePixels(),
       };
     });

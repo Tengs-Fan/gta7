@@ -131,8 +131,20 @@ const COARSE: ReadonlySet<string> = new Set(['under', 'plastic', 'mesh', 'satin'
 const INSIDE: ReadonlySet<string> = new Set(['cloth', 'dash', 'carpet']);
 const GLASS = ['glass', 'screen', 'back'] as const;
 
+/**
+ * The dark walls between the cabin and the bonnet and boot, below the windows: without them a look down past the dashboard
+ * or the rear seats went out through the nose or the tail, whose panels are single surfaces facing out.
+ */
+interface Bulkheads {
+  front: number;
+  rear: number;
+  half: number;
+  y0: number;
+  y1: number;
+}
+
 /** The parts of one level. */
-function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: Triple; tail: Triple }, beltY: number): CarParts {
+function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: Triple; tail: Triple }, beltY: number, walls: Bulkheads | null): CarParts {
   const by = level(scene, k);
   const near = k < 2;
   // (A dent on a big vehicle is a broad one.)
@@ -175,6 +187,15 @@ function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: 
     }
   };
   for (const [s] of painted) line(s);
+  for (const [z, n] of walls ? [[walls.front, -1], [walls.rear, 1]] as const : []) {
+    const { half: h, y0, y1 } = walls!;
+    const [a, b, c, d]: Triple[] = [[-h * n, y0, z], [h * n, y0, z], [h * n, y1, z], [-h * n, y1, z]];
+    for (const p of [a, b, c, a, c, d]) {
+      liner.p.push(...p);
+      liner.n.push(0, 0, n);
+      liner.t.push(0, 0);
+    }
+  }
   const livery = by.has('livery') ? get('livery') : null;
   if (livery) line(livery);
   for (const name of by.keys()) {
@@ -297,9 +318,12 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
   const rear = slope('back');
   const roof = Math.max(front.top[1], rear?.top[1] ?? sideTop);
   const lampSizes = (scene.userData.lamps ?? { head: [0.6, 0.15, 0], tail: [0.6, 0.15, 0] }) as { head: Triple; tail: Triple };
-  const fine = parts(scene, 0, s.length, lampSizes, beltY);
-  const near = parts(scene, 1, s.length, lampSizes, beltY);
-  const far = parts(scene, 2, s.length, lampSizes, beltY);
+  // (Not in the bus, whose saloon runs from end to end, nor the tractor, whose cab stands on its bonnet's end.)
+  const rb: Pt = rear?.foot ?? [z0, beltY];
+  const walls = kind === 'bus' || kind === 'tractor' ? null : { front: front.foot[0] - 0.12, rear: rb[0] + (rear ? 0.3 : 0.02), half: cabinHalf - 0.08, y0: 0.3, y1: beltY - 0.02 };
+  const fine = parts(scene, 0, s.length, lampSizes, beltY, walls);
+  const near = parts(scene, 1, s.length, lampSizes, beltY, walls);
+  const far = parts(scene, 2, s.length, lampSizes, beltY, walls);
   const box = new THREE.Box3().copy(near.paint.boundingBox!);
   let roofTopY = roof;
   const pp = near.paint.getAttribute('position');
@@ -307,19 +331,15 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
   const tail = [lampOf(near.lens, LAMP_ID.tailLeft), lampOf(near.lens, LAMP_ID.tailRight)];
   const wheel = scene.getObjectByName('wheelFL')!.position;
   const rearR = scene.getObjectByName('wheelRL')!.position.y;
-  const rb: Pt = rear?.foot ?? [z0, beltY];
   return {
     kind,
     id,
     key,
-    own: true,
-    scale: [1, 1, 1],
     ...near,
     fine,
     farPaint: withLiner(far),
     farTrim: far.trim,
     farGlass: far.glass,
-    ownReverse: true,
     head: [lampOf(near.lens, LAMP_ID.headLeft), lampOf(near.lens, LAMP_ID.headRight)],
     tail,
     reverse: { at: new THREE.Vector3(tail[0]!.at.x * 0.7, tail[0]!.at.y, tail[0]!.at.z), size: [0.12, 0.06], normal: new THREE.Vector3(0, 0, -1), across: new THREE.Vector3(-1, 0, 0) },

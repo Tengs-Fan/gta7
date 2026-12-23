@@ -12,7 +12,7 @@ import { SHERIFF_COLOR, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind
 import { chaseOffset, CHASE_TARGET_Y } from './camera';
 import type { LampGlow } from './lightSprites';
 import { taxiSignTexture } from './textures';
-import { addPanel, addPrism, bendNormals, DentedGeometry, DentedPoints, displace, GeoBuilder, LAMP_ID, leanRoomFor, spanAt, topAt, type DentLike, type FollowSurface, type Pt } from './vehicleGeometry';
+import { addPanel, addPrism, bendNormals, DentedGeometry, DentedPoints, displace, GeoBuilder, LAMP_ID, leanRoomFor, spanAt, topAt, type DentLike, type Pt } from './vehicleGeometry';
 import { asFittings, keepsPatches, LENS_AMBER, ownFittings, plateText, setLamp, setLensDetail, setPlate, shareFittings } from './vehicleLamps';
 import { TurnSignals } from './vehicleSignals';
 import { crackedGlassTexture, exteriorTextures, GLASS_TINT } from './vehicleTextures';
@@ -313,7 +313,7 @@ function computeLayout(kind: VehicleKind, prof: Profile, model: CarModel | null)
   const shield = spanAt(prof.cabin, rimTop + 0.03);
   const wzMax = (shield ? shield[1] : ft[0]) - 0.03 - WHEEL_RADIUS * Math.sin(WHEEL_TILT);
   // (A cab ahead of the axle, as the authored van's, riot van's and bus's, seats its driver up there.)
-  const frontZ = Math.min((model?.own ? CAB_SEAT[kind] : undefined) ?? 0.15, wzMax - WHEEL_AHEAD);
+  const frontZ = Math.min((model && CAB_SEAT[kind]) || 0.15, wzMax - WHEEL_AHEAD);
   const wheel = { x: hw * 0.45, y: wy, z: Math.min(wzMax, frontZ + WHEEL_AHEAD), radius: WHEEL_RADIUS, tilt: WHEEL_TILT };
   // The rear row where its riders fire from their windows (sim/pose.ts), far enough forward that their heads, tall and
   // capped ones too, are under the roof, not the sloping rear window.
@@ -995,8 +995,7 @@ function lensPieces(places: readonly LampPlace[]): THREE.BufferGeometry[] {
 }
 
 /**
- * A car's near fittings with its lenses merged in (one draw): every vertex gets the `lamp` attribute (0 off the lenses),
- * and the follow data (FollowSurface) is carried over, the lenses following the dents themselves.
+ * A car's near fittings with its lenses merged in (one draw): every vertex gets the `lamp` attribute (0 off the lenses).
  */
 function withLenses(base: THREE.BufferGeometry, lenses: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
   const src = base.index ? base.toNonIndexed() : base;
@@ -1010,15 +1009,6 @@ function withLenses(base: THREE.BufferGeometry, lenses: readonly THREE.BufferGeo
     return g;
   })];
   const out = mergeGeometries(pieces)!;
-  const follow = base.userData.follow as FollowSurface | undefined;
-  if (follow) {
-    const total = out.getAttribute('position').count;
-    const index = new Uint32Array(total * 3);
-    const weights = new Float32Array(total * 3);
-    index.set(follow.index);
-    weights.set(follow.weights);
-    out.userData.follow = { points: follow.points, index, weights } satisfies FollowSurface;
-  }
   out.computeBoundingBox();
   out.computeBoundingSphere();
   return out;
@@ -1069,7 +1059,7 @@ function repeaterPieces(kind: VehicleKind, body: THREE.BufferGeometry, wheelR: n
  * goes last: a camera inside the body (pressed against a wall) draws them without it (hideLiningInside, `linerStart`).
  */
 function richFittings(base: THREE.BufferGeometry, lenses: readonly THREE.BufferGeometry[], kind: VehicleKind, body: THREE.BufferGeometry, interior: THREE.BufferGeometry | null): THREE.BufferGeometry {
-  const extra = REPEATERS.has(kind) && !carModel(kind)?.own ? repeaterPieces(kind, body, profile(kind).wheelR) : [];
+  const extra = REPEATERS.has(kind) && !carModel(kind) ? repeaterPieces(kind, body, profile(kind).wheelR) : [];
   const inside = interior && interior.getAttribute('position') ? [interior] : [];
   const g = withLenses(base, [...lenses, ...extra, ...inside]);
   if (inside.length) g.userData.linerStart = g.getAttribute('position').count - inside[0]!.getAttribute('position').count;
@@ -1139,7 +1129,7 @@ function rimFor(kind: VehicleKind, radius: number, offset = 0): THREE.BufferGeom
  */
 function kindAssets(kind: VehicleKind, coarse = false, high = false, close = false): KindAssets {
   high &&= !coarse;
-  close &&= !coarse && carModel(kind)?.fine !== undefined;
+  close &&= !coarse && carModel(kind) !== null;
   const key = `${shapeKey(kind)}:${coarse}:${high}:${close}`;
   let a = assets.get(key);
   if (a) return a;
@@ -1316,8 +1306,6 @@ const BUS_SALOON = 0.62;
 
 const camLocal = new THREE.Vector3();
 const bodyInverse = new THREE.Matrix4();
-/** The longest piece of a box inside an imported body (its bulkheads), so dents bend it (m). */
-const DENT_CELL = 0.3;
 /** How far round its box a camera counts as inside an imported body (m). */
 const INSIDE_MARGIN = 0.1;
 
@@ -1353,11 +1341,6 @@ function shaded(g: THREE.BufferGeometry, shade: number): THREE.BufferGeometry {
   return c;
 }
 
-/**
- * The parts of a kind drawn with an imported model (vehicleModels): its painted body with the view's procedural
- * interior (floor, seats, dash and steering wheel, laid out by cabinLayout) merged in, its windows as the glass, its trim
- * as the fittings, and the unrefined parts for the far versions. Tyres and rims are the view's own, at the model's size.
- */
 /** An authored car's wheel (carWheels), near or light, shared by all of a kind's versions. */
 const ownWheels = new Map<string, { tyre: THREE.BufferGeometry; rim: THREE.BufferGeometry }>();
 function ownWheel(kind: VehicleKind, radius: number, far: boolean): { tyre: THREE.BufferGeometry; rim: THREE.BufferGeometry } {
@@ -1368,47 +1351,21 @@ function ownWheel(kind: VehicleKind, radius: number, far: boolean): { tyre: THRE
 }
 
 function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: boolean, close: boolean): KindAssets {
-  const near: CarParts = (close && m.fine) || m;
+  const near: CarParts = close ? m.fine : m;
   const prof = profile(kind);
   const layout = cabinLayout(kind);
   let body: THREE.BufferGeometry;
   if (coarse) body = mergeGeometries([shaded(m.farPaint, 1), shaded(m.farTrim, 0.12)])!;
   else {
-    const bb = new GeoBuilder();
-    if (layout && !rich && !m.own) addInterior(bb, prof, kind, layout);
-    if (!m.own) {
-    // Dark bulkheads closing the cabin off from the bonnet and the boot below the windows: the model's panels are
-    // single surfaces facing out, so a look through the windscreen down past the rear seats saw out of the boot.
-    // (Inside the glass's own half width: the body draws in above the beltline, and wider they showed through it.)
-    const half = m.cabinHalf - 0.06;
-    const [fb, , , rb] = m.cabin as [Pt, Pt, Pt, Pt];
-    // (Split every 30 cm, so a deep dent in the nose or tail bends them with the paint: whole, a 40 cm dent in the
-    // compact's tail pushed the paint in past its bulkhead, which stood through the crumpled tail.)
-    // (Ahead of the tail lamps' lenses, whose faces reach into the compact's hatch: one through them hid them.)
-    let lampIn = -Infinity;
-    const lp = m.lens.getAttribute('position');
-    for (let i = 0; i < lp.count; i++) if (lp.getZ(i) < 0) lampIn = Math.max(lampIn, lp.getZ(i));
-    const rear = Math.max(rb[0] + 0.02, lampIn + 0.04);
-    for (const z of [fb[0] - 0.02, rear]) bb.box(-half, m.bottom + 0.05, z - 0.02, half, m.beltY + 0.04, z + 0.02, DARK, 0, DENT_CELL);
-    // And the parcel shelf under the rear window, filled down to the floor pan, so no look passes under its foot.
-    const rw = m.rearWindow;
-    if (rw && rw.z < rb[0] - 0.05) bb.box(-half, m.bottom + 0.05, Math.max(rw.z - 0.03, lampIn + 0.02), half, rw.y - 0.01, rear, DARK, 0, DENT_CELL);
-    }
-    const interior = bb.build();
-    // The paint, the cabin's dark lining (seen through the windows) and the interior, in the body's one draw.
+    // The paint and the cabin's dark lining (seen through the windows), in the body's one draw.
     // The lining last: a camera inside the body (pressed against a wall) leaves it out (hideLiningInside).
-    const pieces = [near.paint];
-    if (interior.getAttribute('position').count > 0) pieces.push(interior);
-    pieces.push(near.liner);
-    body = mergeGeometries(pieces)!;
-    body.userData.linerStart = body.getAttribute('position').count - near.liner.getAttribute('position').count;
-    interior.dispose();
+    body = mergeGeometries([near.paint, near.liner])!;
+    body.userData.linerStart = near.paint.getAttribute('position').count;
     body.computeBoundingBox();
     body.computeBoundingSphere();
   }
-  const wheel = coarse ? new THREE.CylinderGeometry(m.wheelR, m.wheelR, 0.26, 6) : m.own ? ownWheel(kind, m.wheelR, false).tyre : tireGeometry(m.wheelR);
-  if (coarse) wheel.rotateZ(Math.PI / 2);
-  const rim = m.own ? ownWheel(kind, m.wheelR, false).rim : rimFor(kind, m.wheelR);
+  const wheel = coarse ? new THREE.CylinderGeometry(m.wheelR, m.wheelR, 0.26, 6).rotateZ(Math.PI / 2) : ownWheel(kind, m.wheelR, false).tyre;
+  const rim = ownWheel(kind, m.wheelR, false).rim;
   // A tractor's big rear wheels: broad lugged tyres on deep dished rims.
   let [rearWheel, rearRim] = [wheel, rim];
   if (m.rearR) {
@@ -1419,20 +1376,18 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
   const lamp: LensSize = [0.36, 0.14, 0.05];
   const reverse: LensSize = [0.18, 0.08, 0.04];
   const round = new EndRounding(kind, prof, ARCH_GAP, true);
-  // The near fittings carry the model's own lamp faces as its lenses (and the made-up reverse lamp's, where it has none).
+  // The near fittings: the trim with the lenses, and the seats, dashboard and steering wheel.
   let inside: THREE.BufferGeometry | null = null;
-  if (m.own && !coarse) {
-    const wheel = layout ? cabinInterior(prof, kind, layout, false, true) : null;
-    const seats = near.interior?.clone() ?? null;
-    seats?.setAttribute('lamp', new THREE.Float32BufferAttribute(new Float32Array(seats.getAttribute('position').count * 4), 4));
-    const list = [seats, wheel].filter((g): g is THREE.BufferGeometry => g !== null && (g.getAttribute('position')?.count ?? 0) > 0);
+  if (!coarse) {
+    const seats = near.interior.clone();
+    seats.setAttribute('lamp', new THREE.Float32BufferAttribute(new Float32Array(seats.getAttribute('position').count * 4), 4));
+    const list = [seats, layout ? cabinInterior(prof, kind, layout, false, true) : null].filter((g): g is THREE.BufferGeometry => g !== null && g.getAttribute('position').count > 0);
     inside = list.length ? mergeGeometries(list) : null;
-  } else if (rich && layout) inside = cabinInterior(prof, kind, layout, false);
-  const made = m.ownReverse ? [] : lensPieces(lampPlaces(kind, prof, round, lamp, reverse, m).filter((p) => p.role === 'reverse'));
+  }
   return {
     body,
     cabin: coarse ? m.farGlass : rich ? withShadeBand(near.glass) : near.glass,
-    exterior: coarse ? new THREE.BufferGeometry() : rich ? richFittings(near.trim, [near.lens, ...made], kind, body, inside) : m.own ? richFittings(near.trim, [near.lens], kind, body, inside) : withLenses(near.trim, [near.lens, ...made]),
+    exterior: coarse ? new THREE.BufferGeometry() : richFittings(near.trim, [near.lens], kind, body, inside),
     wheel,
     rim,
     rearWheel,
@@ -1441,7 +1396,7 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
     reverse,
     prof,
     round,
-    farWheel: m.own && !m.rearR ? ownWheel(kind, m.wheelR, true) : null,
+    farWheel: !m.rearR ? ownWheel(kind, m.wheelR, true) : null,
     farBody: m.farPaint,
     farCabin: m.farGlass,
     farExterior: m.farTrim,
@@ -2203,7 +2158,7 @@ export class VehicleView {
       this.sirenRed = red;
       this.sirenBlue = blue;
       // The cruiser's bar stands on its painted roof panel (see addRoof).
-      const armoured = kind === 'swat' ? (a.model?.own ? SWAT_BAR : { y: 0.95 * s.height, z: 0.3 * s.length }) : null;
+      const armoured = kind === 'swat' ? (a.model ? SWAT_BAR : { y: 0.95 * s.height, z: 0.3 * s.length }) : null;
       const roofY = armoured ? armoured.y : roofTop(kind);
       const barZ = armoured ? armoured.z : -0.1 * s.length;
       const base = new THREE.Mesh(sharedBox(s.width * 0.7, 0.08, 0.32), barBaseMat);
@@ -2255,7 +2210,7 @@ export class VehicleView {
     // The service vehicles' gear (spec data) are plain boxes too, so the loop below batches them.
     const flashBase: THREE.MeshStandardMaterial[] = [];
     // (An authored body carries its ladder, stripes and lamps itself, or in ownGear.)
-    const own = a.model?.own ? ownGear(kind) : null;
+    const own = a.model ? ownGear(kind) : null;
     for (const gear of s.gear ?? []) {
       if (own && gearReplaced(kind, gear)) continue;
       const mat = new THREE.MeshStandardMaterial({ color: gear.color, emissive: gear.emissive ?? 0x000000, emissiveIntensity: gear.emissive === undefined ? 0 : 1.6, roughness: 0.4, metalness: 0.3 });

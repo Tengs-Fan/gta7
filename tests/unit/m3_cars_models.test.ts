@@ -1,5 +1,5 @@
-// Mission 3 cars, the imported bodies (vehicleModels): the Quaternius models loaded from disk, fitted to VEHICLE_SPECS
-// and drawn by VehicleView with its own materials. VAL-CAR-001, 002, 003, 004, 007 and 009 on the model bodies.
+// The cars' own models (scripts/assets/cars, carBodies) loaded from disk and drawn by VehicleView with its materials.
+// VAL-CAR-001, 002, 004, 005 and 007 on the model bodies.
 
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -24,7 +24,7 @@ vi.hoisted(() => {
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { PART_LAYER, SHADOW_LAYER, VehiclePartBatches } from '../../src/render/vehicleBatches';
 import type { DentedGeometry } from '../../src/render/vehicleGeometry';
-import { carModel, modelIdFor } from '../../src/render/vehicleModels';
+import { carModel, modelIdFor, type CarParts } from '../../src/render/vehicleModels';
 import { AXLE, cabinCeiling, cabinLayout, leanRoom, riderSeat, setVehicleDetail, VehicleView } from '../../src/render/vehicleView';
 import { Vehicle } from '../../src/sim/entities';
 import { SKELETON } from '../../src/sim/pose';
@@ -32,11 +32,6 @@ import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 
 const KINDS = (Object.keys(VEHICLE_SPECS) as VehicleKind[]).filter((k) => VEHICLE_SPECS[k].class === 'car');
 const MODEL_KINDS = KINDS.filter((k) => modelIdFor(k) !== null);
-/** The models whose refined paint is rounded off (vehicleModels SMOOTHED). */
-const ROUNDED: ReadonlySet<VehicleKind> = new Set(['compact', 'sports', 'police']);
-/** The kit pieces each model's paint leaves room for (the compact's foot and the pickup's tail have none of some). */
-const PIECES: Readonly<Record<string, ReadonlyArray<'sill' | 'panel' | 'grille'>>> = { compact: ['panel', 'grille'], sedan: ['sill', 'panel', 'grille'], taxi: ['sill', 'panel', 'grille'], police: ['sill', 'panel', 'grille'], muscle: ['sill', 'panel', 'grille'], sports: ['sill', 'panel', 'grille'], pickup: ['sill', 'grille'] };
-
 beforeAll(async () => {
   await loadAssetsFromDisk({ filter: (e) => e.kind === 'vehicle' });
 });
@@ -51,18 +46,21 @@ function view(kind: VehicleKind): VehicleView {
   return v;
 }
 
-describe('imported car bodies', () => {
-  it('every kind with a model draws it (compact, sedan, taxi, sports, muscle, pickup, police)', () => {
-    expect(MODEL_KINDS.sort()).toEqual(['compact', 'muscle', 'pickup', 'police', 'sedan', 'sports', 'taxi']);
+describe('car models', () => {
+  it('every kind of car has a model of its own, at three levels of detail', () => {
+    expect(MODEL_KINDS).toEqual(KINDS);
+    const n = (g: THREE.BufferGeometry): number => g.getAttribute('position').count / 3;
     const rows: string[] = [];
     for (const kind of MODEL_KINDS) {
-      const m = carModel(kind);
-      expect(m, kind).not.toBeNull();
-      rows.push(`${kind} <- ${m!.id}: scale x ${m!.scale[0].toFixed(3)} y ${m!.scale[1].toFixed(3)} z ${m!.scale[2].toFixed(3)}; tyre r ${m!.wheelR.toFixed(3)}; body ${m!.paint.getAttribute('position').count / 3} tris (far ${m!.farPaint.getAttribute('position').count / 3})`);
-      // Not a stretch past about 25 % against the other axes (the model's own proportions kept).
-      const [sx, sy, sz] = m!.scale;
-      expect(Math.max(sx, sy, sz) / Math.min(sx, sy, sz), kind).toBeLessThanOrEqual(1.25);
-      expect(mesh(view(kind), 'body').geometry.getAttribute('position').count, kind).toBeGreaterThan(m!.paint.getAttribute('position').count - 1);
+      const m = carModel(kind)!;
+      const level = (p: Pick<CarParts, 'paint' | 'livery' | 'trim' | 'glass' | 'lens' | 'interior'>): number => n(p.paint) + (p.livery ? n(p.livery) : 0) + n(p.trim) + n(p.glass) + n(p.lens) + n(p.interior);
+      const [fine, near, far] = [level(m.fine), level(m), n(m.farPaint) + n(m.farTrim) + n(m.farGlass)];
+      rows.push(`${kind}: ${fine} / ${near} / ${far}`);
+      // (Cut for dents; the triangles as modelled are fewer.)
+      expect(fine, `${kind} beside the camera`).toBeLessThan(kind === 'tractor' ? 32000 : 38000);
+      expect(near, `${kind} near`).toBeLessThan(18000);
+      expect(far, `${kind} far`).toBeLessThan(3700);
+      expect(mesh(view(kind), 'body').geometry.getAttribute('position').count, kind).toBeGreaterThan(m.paint.getAttribute('position').count - 1);
     }
     console.log(rows.join('\n'));
   });
@@ -74,7 +72,9 @@ describe('imported car bodies', () => {
       const v = view(kind);
       // The model's own bumpers and trim are part of its body (drawn as the fittings).
       const b = box(mesh(v, 'body').geometry).union(box(mesh(v, 'glass').geometry)).union(box(mesh(v, 'exterior').geometry));
-      const err = { length: b.max.z - b.min.z - s.length, width: b.max.x - b.min.x - s.width, height: b.max.y - s.height };
+      // (Without what stands out past the paint: the mirrors, the bus's on arms ahead of it, the fire engine's step.)
+      const paint = box(carModel(kind)!.paint);
+      const err = { length: b.max.z - b.min.z - s.length, width: Math.min(b.max.x - b.min.x, paint.max.x - paint.min.x) - s.width, height: b.max.y - s.height };
       rows.push(`${kind}: length ${err.length.toFixed(3)} width ${err.width.toFixed(3)} height ${err.height.toFixed(3)}`);
       for (const [k, e] of Object.entries(err)) {
         const spec = k === 'length' ? s.length : k === 'width' ? s.width : s.height;
