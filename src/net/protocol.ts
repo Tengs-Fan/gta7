@@ -23,7 +23,7 @@ import { ProtocolError, Reader, Writer } from './wire';
 export { ProtocolError, Reader, Writer } from './wire';
 
 export const MAGIC = 0x47;
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 export const HEADER_BYTES = 3;
 
 export const MESSAGE_TYPES = ['hello', 'welcome', 'reject', 'input', 'snapshot', 'event', 'cmd', 'ping', 'pong', 'bye'] as const;
@@ -201,10 +201,11 @@ function flagsOut(w: Writer, bits: readonly boolean[]): void {
   let f = 0;
   for (let i = 0; i < bits.length; i++) if (bits[i]) f |= 1 << i;
   if (bits.length <= 8) w.u8(f);
-  else w.u16(f);
+  else if (bits.length <= 16) w.u16(f);
+  else w.u32(f);
 }
 function flagsIn(r: Reader, n: number): boolean[] {
-  const f = n <= 8 ? r.u8() : r.u16();
+  const f = n <= 8 ? r.u8() : n <= 16 ? r.u16() : r.u32();
   if (f >>> n !== 0) throw new ProtocolError('value', 'unknown flag bits');
   const out: boolean[] = [];
   for (let i = 0; i < n; i++) out.push((f & (1 << i)) !== 0);
@@ -222,7 +223,7 @@ const AXES = ['NS', 'EW'] as const;
 // ---------------------------------------------------------------------------
 // PlayerInput (input message)
 
-const INPUT_FLAGS = ['sprint', 'jump', 'fire', 'firePressed', 'aim', 'enterExit', 'interact', 'reload', 'nextWeapon', 'prevWeapon', 'steerDigital', 'handbrake', 'horn', 'hornPressed', 'lightsPressed', 'job'] as const;
+const INPUT_FLAGS = ['sprint', 'jump', 'fire', 'firePressed', 'aim', 'enterExit', 'interact', 'reload', 'nextWeapon', 'prevWeapon', 'steerDigital', 'handbrake', 'horn', 'hornPressed', 'lightsPressed', 'job', 'walk'] as const;
 export type InputFlag = (typeof INPUT_FLAGS)[number];
 export const INPUT_FLAG_NAMES: readonly InputFlag[] = INPUT_FLAGS;
 

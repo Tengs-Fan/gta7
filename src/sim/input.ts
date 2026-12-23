@@ -15,6 +15,8 @@ export interface PlayerInput {
   aimOrigin: V3;
   aimDir: V3;
   sprint: boolean;
+  /** Held: he walks. */
+  walk: boolean;
   jump: boolean;
   fire: boolean;
   firePressed: boolean;
@@ -53,6 +55,7 @@ export function neutralInput(): PlayerInput {
     aimOrigin: { x: 0, y: 0, z: 0 },
     aimDir: { x: 0, y: 0, z: 1 },
     sprint: false,
+    walk: false,
     jump: false,
     fire: false,
     firePressed: false,

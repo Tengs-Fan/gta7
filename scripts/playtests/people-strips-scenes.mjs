@@ -24,7 +24,21 @@ const riders = (kind, { two = true, go = 0, height = 1 } = {}) => ({
   input: new Function('f', `return { throttle: ${go} };`),
 });
 
+/** The player from the side, going one way and then as `keys` says (by frame). */
+const steps = (keys, { eye = [4.6, 1.3, 0.4], at = [0, 0.95, 0.2], frames = 18, every = 4, warm = 70 } = {}) => ({
+  eye, at, fov: 34, player: true, frames, cols: 9, size: [240, 330], every, warm,
+  setup: (k) => { k.track = k.sim.player; },
+  input: new Function('f', `return (${keys})(f);`),
+});
+
 export const SCENES = {
+  stopRun: steps('(f) => ({ moveZ: f < 0 ? 1 : 0 })'),
+  stopSprint: steps('(f) => ({ moveZ: f < 0 ? 1 : 0, sprint: true })'),
+  startRun: steps('(f) => ({ moveZ: f < 2 ? 0 : 1 })'),
+  turnBack: steps('(f) => ({ moveZ: f < 0 ? 1 : -1 })'),
+  turnSide: steps('(f) => (f < 0 ? { moveZ: 1 } : { moveX: 1 })', { eye: [3.0, 1.6, 3.6] }),
+  turnStand: steps('(f) => ({ moveZ: f < 2 ? 0 : -1 })'),
+  walkKey: steps('(f) => ({ moveZ: f < 50 ? 1 : 0, walk: true })', { every: 5 }),
   sportbike: riders('sportbike', { go: 0.35 }),
   scooter: riders('scooter', { go: 0.35 }),
   sportbikeStill: riders('sportbike'),

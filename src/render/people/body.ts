@@ -71,6 +71,8 @@ const foot = (): Foot => ({ x: 0, z: 0, yaw: 0, step: 1, fromX: 0, fromZ: 0, fro
 
 /** Someone standing looks round once in this long (s). */
 const LOOK_EVERY = 24;
+/** Stopped, he stands plainly for this long (s) before he puts his hands on his hips. */
+const SETTLES = 5;
 /** A change of what he does is eased over this (s): the pose he was in fades out of the one he goes into. */
 const EASE: Partial<Record<Mode, number>> = { fall: 0.08, crouch: 0.4, rise: 0.5, sit: 0.35, joints: 0.4 };
 const EASE_ELSE = 0.3;
@@ -125,6 +127,8 @@ export class Body {
   private phase: number;
   private speed = 0;
   private walk = 0;
+  /** How he speeds up or slows down (m/s2, eased), and the velocity it is taken from. */
+  private readonly push = { x: 0, z: 0, vx: 0, vz: 0 };
   private still: number;
   private hipTurn = 0;
   private skew = 0;
@@ -205,6 +209,7 @@ export class Body {
     if (fresh) {
       this.speed = speed;
       this.walk = speed > 0.3 ? 1 : 0;
+      Object.assign(this.push, { x: 0, z: 0, vx: act.vx, vz: act.vz });
       this.y = act.y;
       this.step = 0;
       // (Still lying where he fell, if he was out of sight.)
@@ -222,6 +227,13 @@ export class Body {
       Object.assign(this.bent, { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0 });
     } else {
       this.speed = damp(this.speed, speed, 10, dt);
+      const a = this.push;
+      if (dt > 0) {
+        a.x = damp(a.x, clamp((act.vx - a.vx) / dt, -20, 20), 11, dt);
+        a.z = damp(a.z, clamp((act.vz - a.vz) / dt, -20, 20), 11, dt);
+      }
+      a.vx = act.vx;
+      a.vz = act.vz;
       this.walk = damp(this.walk, speed > 0.3 ? 1 : 0, 9, dt);
       // A kerb is stepped, not jumped: his height goes over to the new ground's in a moment.
       const up = act.y - this.y;
@@ -335,10 +347,13 @@ export class Body {
       else {
         // Standing, and every so often a long look up and down the street.
         const stand = M.stand[Math.floor(hash(this.id, 13) * M.stand.length)]!;
+        // (Just come to a stop he only stands; how he waits comes after a while.)
+        const wait = smoothstep(SETTLES, SETTLES + 1.6, this.still);
         const look = M.look;
         const at = (this.still % LOOK_EVERY) - (LOOK_EVERY - look.seconds);
         const l = clamp(Math.min(at, look.seconds - at) / 0.6, 0, 1) * (1 - this.aim) * (1 - this.stance);
-        here(stand, 1 - l);
+        here(stand, (1 - l) * wait);
+        here(M.stand[0]!, (1 - l) * (1 - wait));
         add(look, clamp(at / look.seconds, 0, 0.999), l * spot);
       }
     }
@@ -454,6 +469,24 @@ export class Body {
       // The spine shares the turn out between the hips and the chest.
       q[SPINE]!.slerp(T.q.copy(low).slerp(want, 0.36).multiply(rig.restQ[SPINE]!), this.aim);
       q[SPINE1]!.slerp(T.q.copy(low).slerp(want, 0.7).multiply(rig.restQ[SPINE1]!), this.aim);
+    }
+    // Setting off he leans into it, his hips ahead of his feet; stopping they hang back behind the foot he plants, and he
+    // sinks onto it.
+    const lean = upright && mode === 'move' && act.grounded ? 1 - 0.6 * this.aim : 0;
+    const ax = this.push.x * lean;
+    const az = this.push.z * lean;
+    const hard = Math.hypot(ax, az);
+    if (hard > 0.4) {
+      const tip = Math.min(0.24, hard * 0.022);
+      const braking = clamp(-(ax * act.vx + az * act.vz) / (hard * Math.max(0.6, Math.hypot(act.vx, act.vz))), 0, 1);
+      const over = (rig.hip * k * Math.tan(tip)) / hard;
+      root.x += ax * over * 0.8;
+      root.z += az * over * 0.8;
+      root.y -= tip * (0.12 + 0.22 * braking) * k;
+      const axis = T.a.set(az / hard, 0, -ax / hard);
+      // (Braking, his chest comes on over his hips; he does not fall back.)
+      for (const [i, share] of ABOVE) if (i !== HEAD && i !== NECK) q[i]!.premultiply(T.q.setFromAxisAngle(axis, tip * share * (1 - 1.5 * braking)));
+      moved = true;
     }
     this.sway(dt);
     // Struck, he gives way and his feet hold.

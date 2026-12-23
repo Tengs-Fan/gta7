@@ -657,6 +657,7 @@ export class Input {
       p.steer = right - left;
       p.steerDigital = left + right > 0;
       p.sprint = this.key('ShiftLeft', 'ShiftRight');
+      p.walk = this.key('KeyZ');
       p.jump = this.pressed('Space');
       p.handbrake = this.key('Space');
       p.fire = (this.mouseHeld & 1) !== 0;

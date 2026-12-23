@@ -17,6 +17,7 @@ export const ACTIONS = [
   { id: 'left', label: 'Move left', key: 'KeyA' },
   { id: 'right', label: 'Move right', key: 'KeyD' },
   { id: 'sprint', label: 'Sprint', key: 'ShiftLeft' },
+  { id: 'walk', label: 'Walk (hold)', key: 'KeyZ' },
   { id: 'jump', label: 'Jump / handbrake', key: 'Space' },
   { id: 'enterExit', label: 'Enter / exit vehicle', key: 'KeyF' },
   { id: 'interact', label: 'Interact / skip line', key: 'KeyE' },
