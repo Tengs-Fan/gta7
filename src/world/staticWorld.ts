@@ -314,11 +314,12 @@ export class StaticWorld {
 
   /**
    * A box of a moored boat (`r` in the boat's own frame, as render/props.ts buildBoat draws it) between
-   * heights y0 and y1: the world-axis box round it once turned by rot + PI/2 about Y (exact at quarter
-   * turns; every boat lies along Z today).
+   * heights y0 and y1: turned by rot + PI/2 about Y; on the grid, where every boat lies along Z, the world-axis
+   * box that makes.
    */
   private addBoatBox(p: Prop, r: { x0: number; x1: number; z0: number; z1: number }, y0: number, y1: number): StaticCollider {
     const a = p.rot + Math.PI / 2;
+    if (this.layout.shape) return this.grid.addPlanBox(frameAt(0, 0, p.x, p.z, a), mkRect(r.x0, r.z0, r.x1, r.z1), y0, y1, 'boat');
     const cos = Math.cos(a);
     const sin = Math.sin(a);
     let minX = Infinity;
