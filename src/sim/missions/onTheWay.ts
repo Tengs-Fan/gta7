@@ -86,7 +86,7 @@ const CLEAR_OF_NODE = 28;
  * A clear spot on the player's own way to `to`, `min` to `max` m of road ahead of him and out of his sight (or as good as,
  * from UNSEEN m on): on the kerb lane of a road with `lanes` lanes his way at least, or, `oncoming`, on the one coming at him.
  */
-function aheadOf(sim: Sim, to: { x: number; z: number }, min: number, max: number, lanes: number, oncoming = false): Spot | null {
+function aheadOf(sim: Sim, to: { x: number; z: number }, min: number, max: number, lanes: number, oncoming = false, fits: (at: Spot) => boolean = () => true): Spot | null {
   const v = sim.player.vehicle;
   if (!v) return null;
   const { roads } = sim;
@@ -106,7 +106,8 @@ function aheadOf(sim: Sim, to: { x: number; z: number }, min: number, max: numbe
         const x = back.sx + back.dx * own;
         const z = back.sz + back.dz * own;
         if (sim.isVisible(x, 1, z, UNSEEN) || !sim.traffic.isClear(x, z, 12)) continue;
-        return { lane: back, s: own, x, z };
+        const at = { lane: back, s: own, x, z };
+        if (fits(at)) return at;
       }
     }
     at -= kerb.length;
@@ -131,27 +132,32 @@ function once<T>(m: MissionCtx, after: number, make: () => T | null): () => T | 
   return () => made;
 }
 
+/** The two wrecked cars of pileUp: how far along the lane from the spot, out of the lane towards the kerb, and turned. */
+const WRECKS = [
+  { kind: 'sedan', along: 0, side: 2.7, turn: 0.22 },
+  { kind: 'compact', along: 5.1, side: 3.2, turn: -0.75 },
+] as const;
+
 /**
- * Two cars run into each other on the kerb lane of the player's way to `to`, the lane beside them free, and their drivers
- * argue about it on the pavement. Returns the car nearer him, once there is one.
+ * Two cars run into each other beside the player's way to `to` and are up on the pavement, their drivers arguing beside
+ * them. Every lane is open: with one blocked, the traffic behind them and he fought over the other. Returns the car
+ * nearer him, once there is one.
  */
 export function pileUp(m: MissionCtx, to: { x: number; z: number }, after: number): () => Vehicle | null {
   const { sim } = m;
   return once(m, after, () => {
-    const at = aheadOf(sim, to, 130, 260, 2);
+    // (Kerbside: to the right of the way the lane runs.)
+    const place = (at: Spot, along: number, side: number): [number, number] => [at.x + at.lane.dx * along - at.lane.dz * side, at.z + at.lane.dz * along + at.lane.dx * side];
+    const at = aheadOf(sim, to, 130, 260, 2, false, (o) => WRECKS.every(({ along, side }) => sim.world.isFree(...place(o, along, side), 1.7)));
     if (!at) return null;
     const { dx, dz, heading } = at.lane;
-    // (Kerbside: to the right of the way it runs.)
-    const [kx, kz] = [-dz, dx];
-    const put = (kind: 'sedan' | 'compact', along: number, side: number, turn: number) => m.spawnVehicle(kind, at.x + dx * along + kx * side, at.z + dz * along + kz * side, heading + turn);
-    const behind = put('sedan', 0, 0.3, 0.22);
-    const front = put('compact', 4.7, 0.7, -0.75);
+    const [behind, front] = WRECKS.map(({ kind, along, side, turn }) => m.spawnVehicle(kind, ...place(at, along, side), heading + turn)) as [Vehicle, Vehicle];
     const [hx, hz] = [(behind.pos.x + front.pos.x) / 2, (behind.pos.z + front.pos.z) / 2];
     sim.onVehicleImpact(behind, front, 13, hx, hz, false, -dx, -dz);
     sim.onVehicleImpact(front, behind, 11, hx, hz, false, dx, dz);
     const drivers: Character[] = [];
     for (const k of [-0.9, 0.9]) {
-      const s = sim.world.findFreeSpot(at.x + dx * (2.4 + k) + kx * 4.6, at.z + dz * (2.4 + k) + kz * 4.6, 0.4, 4);
+      const s = sim.world.findFreeSpot(...place(at, 2.4 + k, 6.2), 0.4, 4);
       if (s) drivers.push(m.spawnCharacter('mission', s.x, s.z, 'stand'));
     }
     const [a, b] = drivers;
