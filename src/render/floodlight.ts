@@ -31,6 +31,7 @@ const SHADOW_BEHIND = 14;
 /** Where a circle is looked at for a roof over it (shares of its radius), and how low (m) one may hang. */
 const UNDER: ReadonlyArray<readonly [number, number]> = [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]];
 const HEADROOM = 2.2;
+const WET_GAIN = 0.9;
 
 /** Makes the spot light `l` that lamp. */
 export function aimFlood(l: THREE.SpotLight, f: Flood): void {
@@ -58,6 +59,8 @@ export class Floodlights {
   private readonly best: Flood = { id: -1, from: new THREE.Vector3(), at: new THREE.Vector3(), radius: 1, color: new THREE.Color(), light: 0 };
   private readonly eye = new THREE.Vector3();
   private least = Infinity;
+  /** How wet the streets are, 0..1: a wet road swallows much of the light that falls on it, and the lamp makes up for a part. */
+  wet = 0;
   /** The top of what stands over a point of the ground (m), if anything (rainCover.ts): a roof keeps the light off what is under it. */
   roofAt: (x: number, z: number) => number = () => -Infinity;
 
@@ -86,7 +89,7 @@ export class Floodlights {
     b.at.copy(at);
     b.radius = radius;
     b.color.copy(color);
-    b.light = light * open;
+    b.light = light * open * (1 + WET_GAIN * this.wet);
   }
 
   /** The lamp that shines, if any. */

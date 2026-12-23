@@ -18,6 +18,8 @@ const beamTex = beamTexture();
 
 /** Helicopter spotlight: beam opacity at the lamp, the camera distance from the beam's axis inside which it vanishes, and the fade-in width. */
 const SPOT_ALPHA = 0.1;
+/** ...and how much stronger it stands in air full of rain, the only air it is seen in. */
+const BEAM_AIR = 2.6;
 const SPOT_CLEAR = 6;
 const SPOT_FADE = 4;
 /**
@@ -76,13 +78,17 @@ function plainHelicopter(): THREE.Group {
   return g;
 }
 
-/** The beam: additive, front faces only, unfogged, brightest at the lamp and gone at the ground. */
+/** The beam: additive, front faces only, unfogged, brightest at the lamp, thinner towards the ground, and soft at its sides, where the eye looks through less of it. */
 function spotlightMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { uColor: { value: new THREE.Color(0xeef4ff) }, uAlpha: { value: SPOT_ALPHA }, uFade: { value: 1 } },
     vertexShader: /* glsl */ `
       varying float vAlong;
+      varying vec3 vSide;
+      varying vec3 vEye;
       void main() {
+        vSide = normalMatrix * normal;
+        vEye = -(modelViewMatrix * vec4(position, 1.0)).xyz;
         // The cone runs from the lamp (y = 0) to the ground (y = -1) before scaling.
         vAlong = clamp(-position.y, 0.0, 1.0);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -92,11 +98,15 @@ function spotlightMaterial(): THREE.ShaderMaterial {
       uniform float uAlpha;
       uniform float uFade;
       varying float vAlong;
+      varying vec3 vSide;
+      varying vec3 vEye;
       void main() {
         // (1 - v)^1.5, kept off pow(): interpolation can push v a hair past 1, and pow() of a negative
         // number is NaN, which the bloom pass would smear over the whole frame.
         float k = clamp(1.0 - vAlong, 0.0, 1.0);
-        gl_FragColor = vec4(uColor, uAlpha * k * sqrt(k) * uFade);
+        float through = clamp(abs(dot(normalize(vSide), normalize(vEye))) * 1.15, 0.0, 1.0);
+        float body = 0.75 * k * sqrt(k) + 0.25 * smoothstep(0.0, 0.06, k);
+        gl_FragColor = vec4(uColor, uAlpha * body * through * through * uFade);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -690,9 +700,9 @@ export class MarkerView {
 
   /**
    * `floods` (the tiers with spot lights): what throws the searchlights' light; without it, or for a second helicopter, a
-   * pool is painted on the ground. `air` 0..1: how much rain or haze there is for the beam to show in.
+   * pool is painted on the ground. `air` 0..1: how much rain or haze there is for the beam to show in (unsaid: the beam as it is drawn).
    */
-  syncHelis(helis: readonly Helicopter[], night: number, groundAt: (x: number, z: number) => number, floods: Floodlights | null = null, air = 1): void {
+  syncHelis(helis: readonly Helicopter[], night: number, groundAt: (x: number, z: number) => number, floods: Floodlights | null = null, air = 1 / BEAM_AIR): void {
     const seen = new Set<number>();
     for (const h of helis) {
       if (h.removed) continue;
@@ -706,7 +716,7 @@ export class MarkerView {
       // From the darkness at which the crew sees only by it (see WantedSystem.heliSees).
       const showLight = night > SPOTLIGHT_DARK && !h.destroyed;
       v.cone.visible = showLight && air > 0.02;
-      v.cone.userData.air = air;
+      v.cone.userData.air = air * BEAM_AIR;
       v.pool.visible = showLight;
       if (showLight) {
         // The pool lies flat at the highest ground under it (its centre and rim), so where it straddles a
