@@ -85,7 +85,7 @@ describe('car models', () => {
         // (A tractor's width is its wheels'.)
         if (kind === 'tractor' && k === 'width') continue;
         const spec = k === 'length' ? s.length : k === 'width' ? s.width : s.height;
-        expect(Math.abs(e), `${kind} ${k}`).toBeLessThanOrEqual(Math.min(0.08, 0.03 * spec) + (kind === 'swat' ? 0.02 : kind === 'firetruck' ? 0.06 : 0) + 1e-6); // (the riot van's grab rails, the fire engine's hose caps)
+        expect(Math.abs(e), `${kind} ${k}`).toBeLessThanOrEqual(Math.min(0.08, 0.03 * spec) + (kind === 'swat' ? 0.02 : kind === 'firetruck' ? 0.06 : 0) + 1e-3); // (the riot van's grab rails, the fire engine's hose caps; a millimetre for the file's rounded positions)
       }
       const pivots = v.group.children.filter((o) => o instanceof THREE.Group && o.children.some((c) => c.name === 'tire'));
       expect(pivots.length, kind).toBe(4);

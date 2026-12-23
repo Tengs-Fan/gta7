@@ -264,14 +264,19 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
     const W = world();
     const b = W.layout.bounds;
     const s = compiled(matOf(city, 'beach')).fragmentShader;
-    expect(s).toContain(`float inland = ( vGroundPos.y - ( -1.0 ) ) * ${BEACH_W / SAND_DROP};`);
+    expect(s).toContain(`float inland = ( vGroundPos.y - ( -1.0 ) + shoreBay( gp.y ) ) * ${BEACH_W / SAND_DROP};`);
+    // The drawn waterline wanders seaward of the sim's in shallow bays: never inland of it, and at most about 3 m out, in water
+    // under a hand deep.
+    const [, depth, a, b1, c] = /return ([\d.]+) \* \(1\.0 \+ ([\d.]+) \* sin\(.*?\) \+ ([\d.]+) \* sin\(.*?\) \+ ([\d.]+) \* sin\(.*?\)\);/.exec(s)!.map(Number);
+    expect(a! + b1! + c!).toBeLessThanOrEqual(1 + 1e-9);
+    expect((depth! * (1 + a! + b1! + c!) * BEACH_W) / SAND_DROP).toBeLessThan(3.2);
     expect(s).toContain('gWetSand = 1.0 - smoothstep( edge, edge + 2.6, inland );');
     expect(s).toContain(`diffuseColor.rgb *= 1.0 - ${WET_SAND_DARKEN} * gWetSand;`);
     expect(s).toContain(`roughnessFactor = mix( roughnessFactor, ${WET_SAND_ROUGHNESS}, gWetSand );`);
     expect(WET_SAND_ROUGHNESS).toBeLessThan(0.8);
     expect(s).toContain('normal = normalize( normal + mat3( viewMatrix ) * vec3( - rdir.x * s, 0.0, - rdir.y * s ) );');
     expect(s).toContain('uGroundSurf');
-    // The shader's inland distance is 0 exactly on the sim's shoreline at 20 points along Ocean Beach.
+    // Without the bays the shader's inland distance is 0 exactly on the sim's shoreline at 20 points along Ocean Beach.
     const sand = mesh(city, 'beach').geometry;
     expect(sand.getAttribute('aGround')).toBeTruthy();
     const wlx = b.beachStartX + (BEACH_W * (CURB_H - WATER_Y)) / SAND_DROP;
