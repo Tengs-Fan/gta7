@@ -52,7 +52,7 @@ On High each common car with a see-through cabin draws an interior in its fittin
 No vertex of it comes within 9 cm of a seated rider's head, short or tall, capped or not.
 The van keeps its dark cab windows: its riders are not drawn (`CrowdView.seated` draws nobody without a seat frame), and an interior behind them would show an empty driver's seat.
 High's glass (`richGlassMaterial`) darkens a band along the windscreen's top (from 17 cm under it, full at 5 cm, on the triangles facing forward in the front half: `withShadeBand`'s `glassTop`) and mirrors the sky up to 3 times more towards grazing angles (Schlick on the environment's reflection); the far version and the cracked panes keep the plain glass.
-Some cars on High start with a film of road dust (`dustOf`: none on four in six, 0.45 or 0.8 on the rest, by a hash of the id); from there the dirt changes as they are driven (below).
+Some cars on High start with a film of road dust (`dustOf`: none on half, 0.2 or 0.4 on the rest, by a hash of the id); from there the dirt changes as they are driven (below).
 
 #### Crashes, scrapes and dirt
 
