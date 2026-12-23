@@ -93,6 +93,7 @@ export default async function (t) {
       const k = window.__kit;
       const p = k.sim.player;
       k.home = { ...k.start };
+      k.g.setTime(s.time ?? 15);
       k.clear();
       k.track = null;
       p.pos.x = k.home.x;
@@ -131,7 +132,13 @@ export default async function (t) {
         i++;
       }
       return { url: out.toDataURL('image/jpeg', 0.88), log: k.log, who: [...(k.R.crowd.avatars.states ?? [])].filter(([c]) => k.made.includes(c)).map(([, s]) => s.person?.name) };
-    }, src);
+    }, src).catch((e) => ({ failed: String(e).slice(0, 400) }));
+    if (data.failed) {
+      // (The scenes after it all the same.)
+      console.log(name, 'FAILED', data.failed);
+      process.exitCode = 1;
+      continue;
+    }
     writeFileSync(`${t.out}/${name}.jpg`, Buffer.from(data.url.split(',')[1], 'base64'));
     console.log(name, data.who.join(' '));
     if (data.log) console.log(name, JSON.stringify(data.log));

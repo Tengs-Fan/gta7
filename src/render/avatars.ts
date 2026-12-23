@@ -92,7 +92,7 @@ export const WORK_CAST: Readonly<Record<NonNullable<Appearance['wear']>, { m: re
   shirt: { m: ['business_male_06', 'business_male_02'], f: ['business_female_01', 'female_adult_05'] },
 };
 /** The story's contacts (sim/missions/people.ts), whom nobody else looks like. */
-export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'] };
+export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'], owner: ['business_male_06'], sergeant: ['police_male_07'] };
 
 const X = new THREE.Vector3(1, 0, 0);
 const LIDS = [[0, 1], [1, 1], [0, -1], [1, -1]] as const;
@@ -102,6 +102,12 @@ const T = {
 };
 
 export type MaterialPatch = (shader: THREE.WebGLProgramParametersWithUniforms) => void;
+
+/**
+ * The inside of a mouth: teeth, gums, tongue and cheeks have the same place in every head's part of the atlas, three
+ * boxes of it (uv: left, top, right, bottom).
+ */
+const MOUTH_UV = [[0, 480, 84.5, 768], [0, 560, 107.5, 688], [97, 633, 151, 768]].map(([x, y, X, Y]) => [(1024 + x!) / 2048, (256 + y!) / 1024, (1024 + X!) / 2048, (256 + Y!) / 1024] as const);
 
 /** The hair's cards are drawn from this far along the atlas on (scripts/assets/people/export.py, CELL). */
 const CARDS_U = 0.875;
@@ -239,6 +245,7 @@ export class AvatarCrowd {
           this.patch(shader);
           this.skin(shader, true);
           this.dress(shader, name);
+          this.mouth(shader, rig);
           // (Hair is near black, and what the sky and the sun lay on it showed each lit card as a grey patch on the shaded ones.)
           shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 	if ( vMapUv.x > ${CARDS_U} ) {
@@ -359,6 +366,32 @@ vec4 boneTexel( int i ) {
 }`);
     if (lit) shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
 objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, objectNormal ), dot( bone2.xyz, objectNormal ) ) + vec3( 0.0, 1e-5, 0.0 ) );`);
+  }
+
+  /**
+   * The inside of the mouth has light of its own: what falls in between the lips, less the further back. The shadow map
+   * is too coarse for a mouth: its edge ran across the opening, one corner black and the rest grey with the sky's sheen.
+   */
+  private mouth(shader: THREE.WebGLProgramParametersWithUniforms, rig: Rig): void {
+    shader.uniforms.lips = { value: rig.restP[SOFT_AT]! };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 lips;\nvarying float vBehindLips;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+	vBehindLips = abs( position.x ) < 0.045 && abs( position.y - lips.y ) < 0.05 ? lips.z - position.z : -1.0;`);
+    const within = MOUTH_UV.map((b) => `( all( greaterThan( vMapUv, vec2( ${b[0].toFixed(5)}, ${b[1].toFixed(5)} ) ) ) && all( lessThan( vMapUv, vec2( ${b[2].toFixed(5)}, ${b[3].toFixed(5)} ) ) ) )`).join(' || ');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vBehindLips;')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+	if ( vBehindLips > -0.02 && ( ${within} ) ) {
+		// (The atlas has its flesh all but black, and the tongue grey: dark red instead, the teeth as they are.)
+		float flesh = 1.0 - smoothstep( 0.12, 0.3, diffuseColor.r );
+		vec3 lit = reflectedLight.indirectDiffuse / max( diffuseColor.rgb, vec3( 1e-3 ) );
+		reflectedLight.indirectDiffuse = lit * mix( diffuseColor.rgb, vec3( 0.085, 0.02, 0.018 ) + dot( diffuseColor.rgb, vec3( 0.333 ) ) * vec3( 1.7, 0.7, 0.65 ), flesh );
+		reflectedLight.indirectDiffuse *= mix( 1.5, 0.45, smoothstep( 0.008, 0.045, vBehindLips ) );
+		reflectedLight.directDiffuse = vec3( 0.0 );
+		reflectedLight.directSpecular = vec3( 0.0 );
+		reflectedLight.indirectSpecular *= 0.12;
+	}`);
   }
 
   /** Clothes in the colours of whoever wears them (cloth.ts). */

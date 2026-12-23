@@ -144,6 +144,8 @@ export class Character {
   woman = false;
   /** Which of the story's contacts this is (missions/people.ts), else empty. Nothing harms one. */
   contact = '';
+  /** Given himself up: he keeps his hands up whoever aims at him or not (while his brain is on 'cower'). */
+  surrendered = false;
   /** Face to face with someone (missions/people.ts): whether a line of theirs is being said, to whom, and what they hold out to him. */
   talk: { speaks: boolean; to: Character; gives: 'cash' | 'gun' | null } | null = null;
   missionTag = '';
@@ -340,6 +342,8 @@ export class Vehicle {
   lastDriver: Character | null = null;
   /** The driver ran for it and left his door standing open (sim/panic.ts), until someone drives the car again. */
   doorOpen = false;
+  /** A bus standing at a stop with its doors open: which (its place in world/busStops.ts busStops), else -1. */
+  atStop = -1;
   /** Visual / audio helpers. */
   speed = 0;
   forwardSpeed = 0;

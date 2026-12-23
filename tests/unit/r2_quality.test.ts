@@ -10,6 +10,7 @@ import { ContactShadows } from '../../src/render/contactShadows';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FLASH_SIZE } from '../../src/render/effects';
 import { FinishPass } from '../../src/render/finishPass';
+import { WaterMirrorPass } from '../../src/render/waterMirror';
 import { gradeAt } from '../../src/render/grade';
 import { Environment } from '../../src/render/environment';
 import { AUTO_MAX_PIXELS, drawingBufferPixels, gpuClass, pickTier, pixelRatioFor, probeGpu, QUALITY, QUALITY_TIERS, type QualityTier } from '../../src/render/quality';
@@ -363,16 +364,17 @@ describe('GameRenderer quality tiers', () => {
     expect(f.shadowMap.enabled).toBe(true);
     expect(r.env.sun.castShadow).toBe(true);
     expect(r.env.sun.shadow.mapSize.x).toBe(2048);
-    expect(f.effects.length).toBe(4);
+    expect(f.effects.length).toBe(5);
     expect(f.effects[0]).toBeInstanceOf(ContactShadows);
     expect(f.effects[1]).toBeInstanceOf(AirPass);
-    expect(f.effects[2]).toBeInstanceOf(UnrealBloomPass);
-    expect(f.effects[3]).toBeInstanceOf(FinishPass);
-    const finish = f.effects[3] as FinishPass;
+    expect(f.effects[2]).toBeInstanceOf(WaterMirrorPass);
+    expect(f.effects[3]).toBeInstanceOf(UnrealBloomPass);
+    expect(f.effects[4]).toBeInstanceOf(FinishPass);
+    const finish = f.effects[4] as FinishPass;
     expect(finish.fxaa).toBe(false);
     const finishDispose = vi.spyOn(finish, 'dispose');
     const contactDispose = vi.spyOn(f.effects[0] as ContactShadows, 'dispose');
-    const bloom = f.effects[2];
+    const bloom = f.effects[3];
     let lights = visibleLights(r.scene);
     expect(lights.point.length).toBe(3); // siren, muzzle flash, explosion flash
     expect(lights.spot.length).toBe(7); // player's headlight and six nearby street lamps
@@ -405,11 +407,11 @@ describe('GameRenderer quality tiers', () => {
     r.setQuality('high');
     expect(f.shadowMap.enabled).toBe(true);
     expect(r.env.sun.castShadow).toBe(true);
-    expect(f.effects.length).toBe(4);
+    expect(f.effects.length).toBe(5);
     expect(f.effects[0]).toBeInstanceOf(ContactShadows);
-    expect(f.effects[2]).toBeInstanceOf(UnrealBloomPass);
-    expect(f.effects[2]).not.toBe(bloom);
-    expect(f.effects[3]).toBe(finish);
+    expect(f.effects[3]).toBeInstanceOf(UnrealBloomPass);
+    expect(f.effects[3]).not.toBe(bloom);
+    expect(f.effects[4]).toBe(finish);
     expect(finish.fxaa).toBe(false);
     expect(visibleLights(r.scene).point.length).toBe(3);
     expect(visibleLights(r.scene).spot.length).toBe(7);
@@ -418,10 +420,10 @@ describe('GameRenderer quality tiers', () => {
   it("setQuality('medium') caps the dynamic point lights at 2, given to the brightest nearby sources", () => {
     const r = new GameRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
     r.setQuality('medium');
-    expect(fakeOf(r).effects).toHaveLength(2);
-    expect(fakeOf(r).effects[0]).toBeInstanceOf(UnrealBloomPass);
-    expect(fakeOf(r).effects[1]).toBeInstanceOf(FinishPass);
-    expect((fakeOf(r).effects[1] as FinishPass).fxaa).toBe(false);
+    expect(fakeOf(r).effects).toHaveLength(3);
+    expect(fakeOf(r).effects[1]).toBeInstanceOf(UnrealBloomPass);
+    expect(fakeOf(r).effects[2]).toBeInstanceOf(FinishPass);
+    expect((fakeOf(r).effects[2] as FinishPass).fxaa).toBe(false);
     expect(r.env.sun.shadow.mapSize.x).toBe(1024);
     expect(fakeOf(r).shadowMap.enabled).toBe(true);
     expect(visibleLights(r.scene).point.length).toBe(2);
@@ -454,7 +456,7 @@ describe('GameRenderer quality tiers', () => {
 
   it('every hardware tier ends its effects with FinishPass; software and hdr=false renderers get none', () => {
     const names = (r: GameRenderer) => fakeOf(r).effects.map((e) => (e as object).constructor.name);
-    const chains: Record<QualityTier, string[]> = { high: ['ContactShadows', 'AirPass', 'UnrealBloomPass', 'FinishPass'], medium: ['UnrealBloomPass', 'FinishPass'], low: ['FinishPass'] };
+    const chains: Record<QualityTier, string[]> = { high: ['ContactShadows', 'AirPass', 'WaterMirrorPass', 'UnrealBloomPass', 'FinishPass'], medium: ['WaterMirrorPass', 'UnrealBloomPass', 'FinishPass'], low: ['FinishPass'] };
     for (const q of QUALITY_TIERS) {
       const r = new GameRenderer(eventCanvas(), W, { quality: q, fov: 68, gpu: HDR });
       const f = fakeOf(r);
@@ -847,7 +849,7 @@ describe('WebGL context loss (renderer side)', () => {
     expect(r.isContextLost).toBe(false);
     expect(f.compiles).toBe(compiles + 1);
     // The effects chain survives: three rebuilds its programs and targets on first use.
-    expect(f.effects.map((e) => (e as object).constructor.name)).toEqual(['ContactShadows', 'AirPass', 'UnrealBloomPass', 'FinishPass']);
+    expect(f.effects.map((e) => (e as object).constructor.name)).toEqual(['ContactShadows', 'AirPass', 'WaterMirrorPass', 'UnrealBloomPass', 'FinishPass']);
     r.render(DT, false);
     expect(refresh).toHaveBeenCalledTimes(1);
     r.render(DT, false);

@@ -178,8 +178,8 @@ export class Boarding {
       const [x, z] = local(pv, c.pos.x, c.pos.z);
       // (Out beside the car: with both doors blocked he is put behind it or in front.)
       if (Math.abs(x) > pv.halfW && Math.abs(x) < pv.halfW + 2.5 && Math.abs(z) < pv.halfL) {
-        // (Off a bus he is set down by its middle, far from its door: that shuts behind whoever got out.)
-        if (pv.kind === 'bus') this.leaves(pv, 0.8);
+        // (Its driver is set down by a bus's middle, far from its door: that shuts behind him. Its passengers are by the door.)
+        if (pv.kind === 'bus' && z < pv.halfL - 1.6) this.leaves(pv, 0.8);
         else p = this.start(c, pv, ps, -1, c.pos.x, c.pos.z, c.state === 'knocked');
       }
     }
@@ -375,13 +375,16 @@ export class Boarding {
     return 0.35;
   }
 
-  /** The driver's door someone ran from and left (Vehicle.doorOpen) stands open, unless the car is off with it: then it falls shut. */
+  /** A bus's front door at a stop (Vehicle.atStop), and the driver's someone ran from and left (Vehicle.doorOpen), stand open, unless the car is off with it: then it falls shut. */
   private left(camX: number, camZ: number): void {
     for (const v of this.cars) {
-      if (!v.doorOpen || v.removed || v.destroyed || v.spec.class !== 'car' || v.speed > FALLS_SHUT || (v.pos.x - camX) ** 2 + (v.pos.z - camZ) ** 2 > LEFT_RANGE * LEFT_RANGE) continue;
+      if ((!v.doorOpen && v.atStop < 0) || v.removed || v.destroyed || v.spec.class !== 'car' || v.speed > FALLS_SHUT || (v.pos.x - camX) ** 2 + (v.pos.z - camZ) ** 2 > LEFT_RANGE * LEFT_RANGE) continue;
       const side = v.kind === 'bus' ? -1 : 1;
       const s = this.swing(v, 0, side, this.place(v, 0));
       s.want = s.most;
+      if (v.atStop < 0) continue;
+      const other = this.swing(v, 1, side, this.place(v, 1));
+      other.want = other.most;
     }
   }
 

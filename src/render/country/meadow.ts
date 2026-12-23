@@ -1,6 +1,6 @@
 // The county's grass where it stands: clumps off the scan (tufts.webp) on two crossed cards, in tiles of TILE m round the
-// camera, High only. Green on the pastures and by the water, straw on the wild ground, as the land map has it (land.ts), thin
-// under the pines and none on dirt, roads, fields and yards. A tile further off draws only the first of its clumps, sorted by
+// camera, High only, and among it weeds and flowers in drifts (meadowSheet.ts). Green on the pastures and by the water, straw
+// on the wild ground, as the land map has it (land.ts), thin under the pines and none on dirt, roads, fields and yards. A tile further off draws only the first of its clumps, sorted by
 // a hash, and each shrinks into the ground before its tile drops it.
 
 import * as THREE from 'three';
@@ -8,12 +8,12 @@ import { assets } from '../assets';
 import { hashInts, rectContains, type Rect } from '../../world/layout';
 import { swayOnWind } from './lake';
 import { LAND_STEP, type LandMap } from './land';
+import { COLUMNS, FLOWERS, meadowSheet, ROWS, WEEDS } from './meadowSheet';
+import { uprightSheet } from './woods';
 import type { WindUniforms } from '../props';
 import type { CountryView } from './index';
 
 export const TUFTS_ID = 'tex.tufts.albedo';
-/** The sheet's columns (clumps) and rows (green above, dry below). */
-const COLUMNS = 5;
 const TILE = 12;
 const REACH = 58;
 /** All of a tile's clumps stand within FULL m, thinning as the square of the distance from there. */
@@ -68,7 +68,7 @@ export class Meadow {
     const L = c.lakeland;
     this.off = [
       ...c.farms.fields.map((f) => f.rect), ...c.valley.fields.map((f) => f.rect), ...c.farms.farmsteads.map((f) => f.yard),
-      ...c.valley.drives, ...L.pads, ...c.plots.filter((p) => p.kind !== 'farm').map((p) => p.rect),
+      ...c.valley.drives, ...L.pads, ...c.plots.filter((p) => p.kind === 'town' || (p.kind === 'venue' && p.id !== 'lake')).map((p) => p.rect),
     ];
     for (const l of L.lanes) for (let i = 2; i < l.pts.length; i += 2) this.lanes.push([l.pts[i - 2]!, l.pts[i - 1]!, l.pts[i]!, l.pts[i + 1]!, l.width / 2 + 0.15]);
     for (const [ax, az, bx, bz] of [...c.farms.farmsteads.map((f) => f.drive), c.valley.ranch.drive]) this.lanes.push([ax, az, bx, bz, 3]);
@@ -84,8 +84,7 @@ export class Meadow {
       this.material = null;
       return;
     }
-    sheet.wrapS = sheet.wrapT = THREE.ClampToEdgeWrapping;
-    const mat = new THREE.MeshStandardMaterial({ map: sheet, vertexColors: true, alphaTest: 0.38, roughness: 0.85, side: THREE.DoubleSide });
+    const mat = new THREE.MeshStandardMaterial({ map: meadowSheet(uprightSheet(sheet)), vertexColors: true, alphaTest: 0.38, roughness: 0.85, side: THREE.DoubleSide });
     mat.name = 'meadow';
     mat.userData.contactShadow = false;
     swayOnWind(mat, wind, 1.4);
@@ -94,7 +93,7 @@ export class Meadow {
       prior(shader, renderer);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec2 aTuft;')
-        .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = ( vec2( aTuft.x, 1.0 - aTuft.y ) + clamp( uv, 0.01, 0.99 ) ) / vec2( ${COLUMNS.toFixed(1)}, 2.0 );`)
+        .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vec2( aTuft.x + clamp( uv.x, 0.01, 0.99 ), aTuft.y + clamp( 1.0 - uv.y, 0.01, 0.99 ) ) / vec2( ${COLUMNS.toFixed(1)}, ${ROWS.toFixed(1)} );`)
         .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
 {
   float mDist = distance( cameraPosition.xz, instanceMatrix[ 3 ].xz );
@@ -179,13 +178,22 @@ export class Meadow {
       const dry = (1 - t.land[3]) * 0.95 + (wave - 0.5) * 0.6 > 0.35 + 0.35 * u(1);
       const wide = 0.55 + 0.45 * u(2) + 0.25 * t.land[0];
       // The verges' and the wild grass stand taller than what the stock keep down.
-      const tall = wide * (0.62 + 0.3 * u(3)) * (0.55 + 0.45 * wave + 0.5 * t.land[0]) * (1 - 0.4 * t.land[3]);
+      const tall = wide * (0.62 + 0.3 * u(3)) * (0.45 + 0.75 * wave + 0.5 * t.land[0]) * (1 - 0.25 * t.land[3]);
       const y = world.groundHeight(t.x, t.z);
-      m.makeRotationY(u(4) * Math.PI * 2).scale(s.set(wide, tall, wide)).setPosition(t.x, y - 0.03, t.z);
+      // In drifts some metres across, one kind of weed or flower to each, among the grass.
+      const [di, dj] = [Math.floor(t.x / 7 + 0.9 * Math.sin(t.z * 0.31)), Math.floor(t.z / 7 + 0.9 * Math.sin(t.x * 0.27))];
+      const kind = unit(di, dj, 61);
+      const other = u(7) < (kind < 0.3 ? 0.3 : kind < 0.62 ? 0.13 : 0.02);
+      const row = !other ? (dry ? 1 : 0) : (kind < 0.3) === !dry ? 2 : 3;
+      const column = Math.floor((other ? (unit(di, dj, 62) * 0.8 + u(6) * 0.2) : u(6)) * COLUMNS);
+      const size = row === 2 ? (WEEDS[column] === 'clover' ? 0.5 : 0.75) : row === 3 ? (FLOWERS[column] === 'oats' ? 0.9 : 0.58) : 0;
+      if (size) s.set(size * (0.7 + 0.5 * u(2)), size * (0.6 + 0.4 * u(3)) * (row === 3 ? 0.95 : 0.7), size * (0.7 + 0.5 * u(2)));
+      else s.set(wide, tall, wide);
+      m.makeRotationY(u(4) * Math.PI * 2).scale(s).setPosition(t.x, y - 0.03, t.z);
       slot.mesh.setMatrixAt(k, m);
       const light = 1.25 + 0.4 * u(5);
-      slot.mesh.setColorAt(k, dry ? c.setRGB(light * 1.45, light * 1.5, light * 1.35) : c.setRGB(light * 1.75, light * 1.65, light * 1.3));
-      slot.tuft.setXY(k, Math.floor(u(6) * COLUMNS), dry ? 1 : 0);
+      slot.mesh.setColorAt(k, size ? c.setRGB(light * 0.8, light * 0.8, light * 0.76) : dry ? c.setRGB(light * 1.45, light * 1.5, light * 1.35) : c.setRGB(light * 1.75, light * 1.65, light * 1.3));
+      slot.tuft.setXY(k, column, row);
     });
     slot.mesh.instanceMatrix.needsUpdate = true;
     slot.mesh.instanceColor!.needsUpdate = true;

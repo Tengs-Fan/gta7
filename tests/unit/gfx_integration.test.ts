@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { AirPass } from '../../src/render/air';
 import { ContactShadows } from '../../src/render/contactShadows';
 import { FinishPass } from '../../src/render/finishPass';
+import type { WaterMirrorPass } from '../../src/render/waterMirror';
 import { HEADLIGHTS } from '../../src/render/lightSprites';
 import { QUALITY } from '../../src/render/quality';
 import { GameRenderer } from '../../src/render/renderer';
@@ -184,7 +185,7 @@ describe('tier switches at night in the rain', () => {
   it('switching away disposes the old FinishPass-chain passes it drops, and keeps one FinishPass', () => {
     const { r, frames } = rainNight();
     frames();
-    const [contact, air, bloom, finish] = effectsOf(r) as [ContactShadows, AirPass, UnrealBloomPass, FinishPass];
+    const [contact, air, , bloom, finish] = effectsOf(r) as [ContactShadows, AirPass, WaterMirrorPass, UnrealBloomPass, FinishPass];
     expect(contact).toBeInstanceOf(ContactShadows);
     expect(air).toBeInstanceOf(AirPass);
     expect(bloom).toBeInstanceOf(UnrealBloomPass);
@@ -199,8 +200,8 @@ describe('tier switches at night in the rain', () => {
     expect(effectsOf(r)).toEqual([finish]);
     r.setQuality('high');
     frames();
-    expect(effectsOf(r)).toHaveLength(4);
-    expect(effectsOf(r)[3]).toBe(finish);
+    expect(effectsOf(r)).toHaveLength(5);
+    expect(effectsOf(r)[4]).toBe(finish);
     r.dispose();
     expect(spies[2]).toHaveBeenCalledTimes(1);
   });

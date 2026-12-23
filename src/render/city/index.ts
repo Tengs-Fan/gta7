@@ -17,6 +17,8 @@ import type { QualityTier } from '../quality';
 import type { CityLights } from '../lightSprites';
 import { ironDepth, ironMaterial } from './ironwork';
 import { buildGround } from './ground';
+import { GeoBuilder } from '../geo';
+import { Lanterns } from './lanterns';
 import { buildParks } from './parks';
 import { buildRoads } from './roads';
 import { buildCoast } from './coast';
@@ -55,6 +57,7 @@ export class CityView {
   readonly ground: GroundSurfaces;
   /** The SAN AZURA letters and the viewpoints' dressing. */
   readonly hillSign: HillSign;
+  private readonly lanterns: Lanterns;
   /** Where the parks' playgrounds, picnic and cafe tables stand (parks.ts). */
   readonly parkThings: ReturnType<typeof buildParks> = [];
   /** The fixed night lights' halos and pools (buildings.ts), drawn on High only. */
@@ -75,7 +78,9 @@ export class CityView {
     buildSigns(this);
     this.hillSign = new HillSign(this);
     buildAttractionViews(this);
-    if (!software) this.parkThings = buildParks(this);
+    const glass = new GeoBuilder(true);
+    if (!software) this.parkThings = buildParks(this, glass);
+    this.lanterns = new Lanterns(this, glass);
     this.group.traverse((o) => {
       if (o instanceof THREE.Mesh && !(o instanceof CulledStaticMesh)) this.visibility.add(o);
     });
@@ -138,8 +143,8 @@ export class CityView {
   shopMaterials: { trim: THREE.Material; glass: THREE.Material } | null = null;
 
   /** The kit's fronts, drawn whole near the camera and coarse beyond (city/kitLod.ts; hardware tiers only). */
-  addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false): THREE.Mesh[] {
-    const meshes = batch.meshes(mat, this.chunkSize);
+  addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false, size = this.chunkSize): THREE.Mesh[] {
+    const meshes = batch.meshes(mat, size);
     for (const m of meshes) {
       m.name = name;
       m.castShadow = shadow;
@@ -206,7 +211,8 @@ export class CityView {
   }
 
   /** Night factor 0..1, the time of day in hours (lit windows and shops) and the render time in seconds (TV flicker). */
-  update(night: number, hours: number, time: number, rain = 0): void {
+  /** `lamps`: how strongly the street lamps shine, which are lit before the night is. */
+  update(night: number, hours: number, time: number, rain = 0, lamps = night): void {
     this.nightU.night.value = night;
     this.nightU.occupancy.value = occupancy(hours);
     this.nightU.hour.value = ((hours % 24) + 24) % 24;
@@ -222,6 +228,7 @@ export class CityView {
       m.emissiveIntensity = 0.35 + night * 3.8 * pulse;
     });
     this.hillSign.update(night);
+    this.lanterns.update(lamps);
   }
 }
 

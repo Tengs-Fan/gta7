@@ -2,7 +2,7 @@
 // player, and a picture is taken every so many seconds from his own camera and from a camera over the street.
 //
 //   node scripts/playtest.mjs --size 960x540 --script scripts/playtests/react.mjs --out /tmp/react
-//   REACT_PARTS=fight,chase,arrest,people,depot (default: fight)
+//   REACT_PARTS=fight,chase,arrest,people,crowds,bus,push,depot (default: fight)
 
 const PARTS = (process.env.REACT_PARTS ?? 'fight').split(',');
 
@@ -30,7 +30,8 @@ function install(g) {
     }
     return r;
   };
-  st.step = (n, over) => {
+  /** `drawn`: the last frames are, unless nobody looks. */
+  st.step = (n, over, drawn = true) => {
     for (let i = 0; i < n; i++) {
       const o = over ? over(i) : {};
       if (o.yaw !== undefined) cc.yaw = o.yaw;
@@ -38,7 +39,7 @@ function install(g) {
       const p = g.sim.playerPos();
       const aim = { cameraYaw: yaw, aimOrigin: { x: p.x - Math.sin(yaw) * 3.5, y: p.y + 2.1, z: p.z - Math.cos(yaw) * 3.5 }, aimDir: { x: Math.sin(yaw), y: -0.04, z: Math.cos(yaw) } };
       g.sim.update(1 / 60, { ...st.inp, ...aim, ...(o.input ?? {}) });
-      if (i >= n - 12) game.renderer.render(1 / 60, g.sim.player.aimZoom);
+      if (drawn && i >= n - 12) game.renderer.render(1 / 60, g.sim.player.aimZoom);
     }
   };
 }
@@ -247,6 +248,166 @@ const SCENES = {
       window.__react.cam = null;
     });
   },
+  /** Where most people walk: a burning car, somebody lying there, shots; close enough to see what each of them does. */
+  async crowds(t) {
+    for (const what of ['wreck', 'body', 'shots']) {
+      await t.game((g, what) => {
+        const sim = g.sim;
+        const R = window.__react;
+        g.setTime(12);
+        g.setClockRate(0);
+        g.godMode(true);
+        sim.missions.noBust = true;
+        g.game.hud.root.style.visibility = 'hidden';
+        R.frozen = true;
+        R.cam = null;
+        g.teleport(what === 'wreck' ? -44.8 : what === 'body' ? -226 : 60, what === 'wreck' ? -278.2 : what === 'body' ? 11 : -100);
+        sim.populate();
+        R.step(60 * 4);
+        const folk = () => sim.characters.filter((c) => c.role === 'civilian' && !c.removed && c.alive && c.onFoot && c.state === 'normal' && c.brain?.mode !== 'shop' && !c.brain?.indoors && !sim.world.places.containing(c.pos.x, c.pos.z) && !sim.world.isOnRoad(c.pos.x, c.pos.z));
+        // (g.teleport would fill the streets afresh.)
+        const put = (px, pz) => {
+          const p = sim.player.pos;
+          [p.x, p.z] = [px, pz];
+          p.y = sim.world.groundHeight(px, pz);
+        };
+        const all = folk();
+        let best = all[0];
+        let most = -1;
+        for (const c of all) {
+          const n = all.filter((o) => Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z) < 16).length;
+          if (n > most && Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z) < 90) [most, best] = [n, c];
+        }
+        const l = sim.roads.nearestLane(best.pos.x, best.pos.z);
+        const x = l.lane.sx + l.lane.dx * l.s;
+        const z = l.lane.sz + l.lane.dz * l.s;
+        window.__what = what;
+        window.__folk = folk;
+        window.__heading = l.lane.heading;
+        if (what === 'wreck') {
+          put(x + l.lane.dx * 30, z + l.lane.dz * 30);
+          const car = sim.spawnVehicle('sedan', x, z, l.lane.heading);
+          car.health = 0;
+          car.destroyed = true;
+          car.wreckTime = 1;
+          window.__at = { x, z };
+        } else if (what === 'body') {
+          window.__at = { x: best.pos.x, z: best.pos.z };
+          sim.combat.damageCharacter(best, 999, null, 'fall', 0, 0, 1);
+        } else {
+          put(x, z);
+          window.__at = { x, z };
+          g.give('pistol', 900);
+        }
+      }, what);
+      for (let k = 0; k < 8; k++) {
+        const m = await t.game((g, k) => {
+          const a = window.__at;
+          const R = window.__react;
+          const shots = window.__what === 'shots';
+          // From across the trouble at those who react to it.
+          const who = window.__folk().filter((c) => (c.act !== 'none' || shots) && Math.hypot(c.pos.x - a.x, c.pos.z - a.z) < 28);
+          if (who.length && (k < 3 || !shots)) {
+            const cx = who.reduce((n, c) => n + c.pos.x, 0) / who.length;
+            const cz = who.reduce((n, c) => n + c.pos.z, 0) / who.length;
+            const d = Math.hypot(cx - a.x, cz - a.z) || 1;
+            const [ux, uz] = [(cx - a.x) / d, (cz - a.z) / d];
+            const back = k % 2 ? 1 - Math.max(0, d - 8) : 6;
+            R.cam = { x: a.x - ux * back, y: k % 2 ? 1.8 : 3.4, z: a.z - uz * back, tx: cx, ty: 1.1, tz: cz };
+          } else if (!R.cam) R.cam = { x: a.x + 8, y: 5, z: a.z + 8, tx: a.x, ty: 0.5, tz: a.z };
+          const yaw = R.cam ? Math.atan2(R.cam.tx - a.x, R.cam.tz - a.z) : 0;
+          R.step(60 * (shots ? 0.8 : 2.5), (i) => ({ yaw, input: shots && k > 0 && k < 4 ? { aim: true, fire: i < 4, firePressed: i === 0 } : {} }));
+          const n = {};
+          for (const c of window.__folk()) if (Math.hypot(c.pos.x - a.x, c.pos.z - a.z) < 30) { const q = c.act !== 'none' ? c.act : c.brain?.mode; n[q] = (n[q] ?? 0) + 1; }
+          return JSON.stringify(n);
+        }, k);
+        t.note(`${what} ${k}: ${m}`);
+        await t.shot(`c${what}-${String(k).padStart(2, '0')}`);
+      }
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
+  },
+  /** By a bus stop until a bus has called there: it draws in, stands with its door open, goes. */
+  async bus(t) {
+    await t.game((g) => {
+      const sim = g.sim;
+      const R = window.__react;
+      g.setTime(12);
+      g.setClockRate(0);
+      sim.missions.noBust = true;
+      g.godMode(true);
+      g.game.hud.root.style.visibility = 'hidden';
+      R.frozen = true;
+      const i = sim.buses.stops.findIndex((p) => p.s > 40 && p.lane.length - p.s > 20);
+      const p = (window.__stop = sim.buses.stops[i]);
+      const [fx, fz] = [Math.sin(p.rot), Math.cos(p.rot)];
+      g.teleport(p.x - fx * 3 + p.lane.dx * 9, p.z - fz * 3 + p.lane.dz * 9);
+      sim.populate();
+      R.cam = { x: p.x - fx * 3.4 + p.lane.dx * 8, y: 2.6, z: p.z - fz * 3.4 + p.lane.dz * 8, tx: p.x + fx * 1.5 - p.lane.dx * 5, ty: 1.2, tz: p.z + fz * 1.5 - p.lane.dz * 5 };
+      // He looks down the street, away from where it comes from.
+      const yaw = p.lane.heading;
+      window.__comes = () => sim.vehicles.some((v) => sim.buses.calls.has(v) && Math.hypot(v.pos.x - p.x, v.pos.z - p.z) < 30);
+      for (let k = 0; k < 200 && !window.__comes(); k++) R.step(60, () => ({ yaw }), false);
+    });
+    for (let k = 0; k < 12; k++) {
+      const m = await t.game((g) => {
+        window.__react.step(80, () => ({ yaw: window.__stop.lane.heading }));
+        const v = g.sim.vehicles.filter((v) => v.kind === 'bus').sort((a, b) => Math.hypot(a.pos.x - window.__stop.x, a.pos.z - window.__stop.z) - Math.hypot(b.pos.x - window.__stop.x, b.pos.z - window.__stop.z))[0];
+        return v ? `${v.speed.toFixed(1)} m/s, atStop ${v.atStop}, boarding ${g.sim.peds.life.boarding(v)}` : 'no bus';
+      });
+      t.note(`bus ${k}: ${m}`);
+      await t.shot(`bus-${String(k).padStart(2, '0')}`);
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
+  },
+  /** A sedan pushed along at 60 km/h: three drivers of different tempers. */
+  async push(t) {
+    for (let d = 0; d < 3; d++) {
+      await t.game((g, d) => {
+        const sim = g.sim;
+        const R = window.__react;
+        g.setTime(12);
+        g.setClockRate(0);
+        sim.missions.noBust = true;
+        g.godMode(true);
+        g.game.hud.root.style.visibility = 'hidden';
+        R.frozen = true;
+        const lane = sim.roads.gridLanes.filter((l) => l.line.avenue && l.length > 80)[4 + d];
+        g.teleport(lane.sx, lane.sz);
+        for (const v of [...sim.vehicles]) if (v.owner === 'traffic' && Math.hypot(v.pos.x - lane.sx, v.pos.z - lane.sz) < 130) sim.removeVehicle(v);
+        const at = (s) => [lane.sx + lane.dx * s, lane.sz + lane.dz * s];
+        const car = (window.__car = sim.spawnVehicle('muscle', ...at(6), lane.heading));
+        sim.seat(sim.player, car, 0);
+        const v = (window.__v = sim.spawnVehicle('sedan', ...at(6.8 + car.halfL * 2), lane.heading));
+        for (let i = 0; i < d * 3; i++) sim.removeCharacter(sim.spawnCharacter('civilian', 0, 0));
+        sim.addDriver(v, 'civilian', 'traffic').owner = 'traffic';
+        v.owner = 'traffic';
+        for (const o of [car, v]) [o.vel.x, o.vel.z] = [lane.dx * 16, lane.dz * 16];
+      }, d);
+      for (let k = 0; k < 6; k++) {
+        const m = await t.game((g) => {
+          const { __car: car, __v: v, __react: R } = window;
+          R.cam = { x: car.pos.x - Math.sin(car.heading) * 9 + Math.cos(car.heading) * 4, y: 6, z: car.pos.z - Math.cos(car.heading) * 9 - Math.sin(car.heading) * 4, tx: v.pos.x, ty: 0.5, tz: v.pos.z };
+          R.step(42, () => {
+            const off = Math.atan2(v.pos.x - car.pos.x, v.pos.z - car.pos.z) - car.heading;
+            const e = Math.atan2(Math.sin(off), Math.cos(off));
+            return { yaw: car.heading, input: { throttle: car.speed < 17 ? 1 : 0.25, steer: Math.abs(e) < 0.6 ? Math.max(-1, Math.min(1, -e * 3)) : 0 } };
+          });
+          return `${v.ai?.manoeuvre?.kind ?? (v.driver && g.sim.panic.frightened(v.driver) ? 'runs' : v.driver ? '-' : 'got out')}, he ${v.speed.toFixed(0)} m/s, me ${car.speed.toFixed(0)}`;
+        });
+        t.note(`push ${d} ${k}: ${m}`);
+        await t.shot(`push${d}-${String(k).padStart(2, '0')}`);
+      }
+      await t.game((g) => {
+        g.sim.removeVehicle(window.__v);
+        window.__react.cam = null;
+      });
+    }
+  },
   /** The fire truck in its passage: from the pavement across the street, from beside it, and from above. */
   async depot(t) {
     await t.game((g) => {
@@ -276,5 +437,7 @@ export default async function (t) {
   await t.boot();
   await t.newGame();
   await t.page.evaluate(`(${install.toString()})(window.__gta7)`);
+  // One frame of the game's own first: its input is what a held frame is stepped with.
+  await t.page.waitForFunction(() => window.__react.inp !== null);
   for (const p of PARTS) await SCENES[p](t);
 }

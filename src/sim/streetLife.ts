@@ -16,7 +16,7 @@ import { hashInts, type District } from '../world/layout';
 import type { StaticCollider } from '../world/colliders';
 import { randomAppearance } from './appearance';
 import { makeBrain, type PedBrain } from './brains';
-import type { Character, CharacterAct } from './entities';
+import type { Character, CharacterAct, Vehicle } from './entities';
 import { SKELETON } from './pose';
 import type { Sim } from './sim';
 
@@ -131,6 +131,8 @@ interface WindowSpot {
 /** A place someone stands at for a while: his back to a wall, or by a bus stop facing the road. */
 interface Post extends WindowSpot {
   kind: 'wall' | 'bus';
+  /** Which bus stop, or -1. */
+  stop: number;
   /** The walking edge it is reached from. */
   edgeA: number;
   edgeB: number;
@@ -213,6 +215,30 @@ export const LEAN_OUT = 0.42;
 const LEAN_CORNER = 0.75;
 /** At a bus stop they stand in a row from the post, this far (m) off it and apart. */
 const QUEUE = [1.15, 1.95, 2.9] as const;
+
+/** Where one stands to get on a bus by its front door and is set down (its frame: x out to the kerb's side, z ahead), as render/people/boarding.ts climbs from there. */
+export const BUS_DOOR = { x: -1.8, z: 4.76 } as const;
+/** How long the doors take to open, one takes up or down the steps before the next may, and he is on them in all (s). */
+const DOORS_OPEN = 0.7;
+const STEPS = 1.5;
+const STEPS_ALL = 2.3;
+/** Whoever has not reached the door in this long (s) is left behind. */
+const MISSES_BUS = 7;
+/** What someone at a bus stop is up to (PedBrain.phase, past those of any post): on his way to the door, or just off the bus. */
+const BOARDS = 10;
+const ALIGHTS = 11;
+
+/** A bus at a stop: who is still to get off and on, and who is on its steps. */
+interface Call {
+  t: number;
+  off: number;
+  /** In the doorway, set down next. */
+  out: Character | null;
+  on: Character[];
+  /** Up the steps, and for how long yet: then he is one of those nobody sees through its windows. */
+  inside: Array<{ c: Character; left: number }>;
+  busy: number;
+}
 /** How long (s) someone leans on a wall, smokes a cigarette and waits for a bus; and the share of his kind who smoke. */
 const POST_FOR: Record<'lean' | 'smoke' | 'wait', readonly [number, number]> = { lean: [35, 120], smoke: [40, 80], wait: [50, 150] };
 const SMOKERS = 0.45;
@@ -265,6 +291,7 @@ export class StreetLife {
   private readonly windows: WindowSpot[] = [];
   private readonly windowsByEdge = new Map<number, WindowSpot[]>();
   private readonly posts: Post[] = [];
+  private readonly calls = new Map<Vehicle, Call>();
   private readonly postsByEdge = new Map<number, Post[]>();
   private readonly groups = new Map<number, Group>();
   private nextGroup = 1;
@@ -420,7 +447,7 @@ export class StreetLife {
   private findPosts(): void {
     const world = this.sim.world;
     const walk = world.walk;
-    const add = (kind: Post['kind'], x: number, z: number, yaw: number) => {
+    const add = (kind: Post['kind'], x: number, z: number, yaw: number, stop = -1) => {
       if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) return;
       let best = Infinity;
       let edge: readonly [number, number] | null = null;
@@ -441,7 +468,7 @@ export class StreetLife {
       // (Clear of those walking by, and not across a yard from them.)
       if (!edge || best < 0.95 || best > SHOP_LINE || !this.open(lx, lz, x, z) || Math.abs(world.groundHeight(x, z) - world.groundHeight(lx, lz)) > 0.2) return;
       const district = world.districtAt(x, z);
-      const post: Post = { kind, x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1] };
+      const post: Post = { kind, stop, x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1] };
       this.posts.push(post);
       for (const key of [this.edgeKey(edge[0], edge[1]), this.edgeKey(edge[1], edge[0])]) {
         const list = this.postsByEdge.get(key);
@@ -449,13 +476,13 @@ export class StreetLife {
         else this.postsByEdge.set(key, [post]);
       }
     };
-    for (const s of busStops(world)) {
+    busStops(world).forEach((s, stop) => {
       const [fx, fz] = [Math.sin(s.rot), Math.cos(s.rot)];
       QUEUE.forEach((q, i) => {
         const out = i === 1 ? -0.1 : 0.12;
-        add('bus', s.x + fz * s.side * q + fx * out, s.z - fx * s.side * q + fz * out, s.rot + (i - 1) * 0.3);
+        add('bus', s.x + fz * s.side * q + fx * out, s.z - fx * s.side * q + fz * out, s.rot + (i - 1) * 0.3, stop);
       });
-    }
+    });
     for (const bd of world.layout.buildings) {
       const t = bd.tiers[0];
       if (!t || bd.ground === 'none' || bd.ground === 'house') continue;
@@ -578,6 +605,118 @@ export class StreetLife {
   /** Whatever has taken someone from where he stood (a fright, a blow, his time being up), he is not leaning there any more. */
   leavePost(c: Character, b: PedBrain): void {
     if ((c.act === 'lean' || c.act === 'smoke' || c.act === 'wait') && (b.mode !== 'browse' || c.state !== 'normal')) c.act = 'none';
+  }
+
+  /** The bus `v` has someone getting off or on: it should not drive off yet. */
+  boarding(v: Vehicle): boolean {
+    const call = this.calls.get(v);
+    return !!call && (call.off > 0 || call.out !== null || call.on.length > 0 || call.busy > 0 || call.inside.length > 0);
+  }
+
+  private doorOf(v: Vehicle, back = 0): { x: number; z: number } {
+    const [s, c] = [Math.sin(v.heading), Math.cos(v.heading)];
+    const z = BUS_DOOR.z - back;
+    return { x: v.pos.x + BUS_DOOR.x * c + z * s, z: v.pos.z - BUS_DOOR.x * s + z * c };
+  }
+
+  /** The buses standing at stops (Vehicle.atStop): up to two get off, then up to two of those waiting get on, one at a time. */
+  serveBuses(dt: number): void {
+    const sim = this.sim;
+    for (const v of sim.vehicles) {
+      if (v.atStop < 0 || v.removed || v.destroyed || this.calls.has(v)) continue;
+      const waiting = this.posts.filter((p) => p.stop === v.atStop && p.by && this.browsing(p.by, p) && p.by.state === 'normal' && p.by.brain!.phase === 1).map((p) => p.by!);
+      const h = hash01(sim.seed, SALT_POST, v.atStop, Math.round(sim.time));
+      const off = Math.floor(h * 3);
+      // (Three in all, or it would stand there too long: the next one is for whoever is left.)
+      this.calls.set(v, { t: 0, off, out: null, on: waiting.slice(0, off === 2 ? 1 : 2), inside: [], busy: 0 });
+    }
+    for (const [v, call] of this.calls) {
+      for (const i of call.inside) if ((i.left -= dt) <= 0) sim.removeCharacter(i.c);
+      call.inside = call.inside.filter((i) => i.left > 0 && !i.c.removed);
+      if (v.atStop < 0 || v.removed || v.destroyed) {
+        // Off already: who was still on his way to it stays behind.
+        if (call.out) sim.removeCharacter(call.out);
+        for (const c of call.on) if (this.boards(c)) this.walkOn(c, c.brain!);
+        call.out = null;
+        call.on = [];
+        call.off = call.busy = 0;
+        if (!call.inside.length) this.calls.delete(v);
+        continue;
+      }
+      call.t += dt;
+      call.busy = Math.max(0, call.busy - dt);
+      if (call.t < DOORS_OPEN || call.busy > 0) continue;
+      const door = this.doorOf(v);
+      if (call.out) {
+        const c = call.out;
+        call.out = null;
+        c.state = 'normal';
+        c.vehicle = null;
+        c.seat = 0;
+        c.pos.x = door.x;
+        c.pos.z = door.z;
+        c.pos.y = sim.world.groundHeight(door.x, door.z);
+        c.heading = v.heading - Math.PI / 2;
+        c.brain!.phase = ALIGHTS;
+        c.brain!.modeTimer = STEPS;
+        call.busy = STEPS + 0.4;
+      } else if (call.off > 0) {
+        call.off--;
+        const edge = this.posts.find((p) => p.stop === v.atStop);
+        if (!edge) continue;
+        const { c, b } = this.streamIn(door.x, door.z, edge.edgeA, edge.edgeB);
+        b.mode = 'browse';
+        b.spotAct = 'none';
+        b.spotX = b.spotZ = 0;
+        b.phase = ALIGHTS;
+        this.seatIn(c, v);
+        call.out = c;
+        call.busy = 0.25;
+      } else {
+        call.on = call.on.filter((c) => !c.removed && c.state === 'normal' && c.brain?.mode === 'browse' && c.brain.spotAct === 'wait');
+        call.on.forEach((c, i) => {
+          const b = c.brain!;
+          if (b.phase !== BOARDS) {
+            b.phase = BOARDS;
+            b.waitTimer = 0;
+            c.act = 'none';
+          }
+          // (The second waits behind the first, out of the way of the steps.)
+          const to = i ? this.doorOf(v, 1.1) : door;
+          b.waitTimer += dt;
+          const d = Math.hypot(to.x - c.pos.x, to.z - c.pos.z);
+          if (d > 0.22) this.steer(c, to.x, to.z, d2speed(d, 1.45 * b.speedMul), dt);
+          else {
+            c.moveSpeed = 0;
+            c.heading = moveAngleTowards(c.heading, v.heading + Math.PI / 2, 5 * dt);
+          }
+        });
+        const first = call.on[0];
+        if (!first) continue;
+        if (Math.hypot(door.x - first.pos.x, door.z - first.pos.z) <= 0.22 && Math.abs(angleDiff(first.heading, v.heading + Math.PI / 2)) < 0.4) {
+          call.on.shift();
+          this.seatIn(first, v);
+          call.inside.push({ c: first, left: STEPS_ALL });
+          call.busy = STEPS;
+        } else if (first.brain!.waitTimer > MISSES_BUS) {
+          call.on.shift();
+          this.walkOn(first, first.brain!);
+        }
+      }
+    }
+  }
+
+  private boards(c: Character): boolean {
+    return !c.removed && c.state === 'normal' && c.brain?.mode === 'browse' && c.brain.phase === BOARDS;
+  }
+
+  /** Aboard the bus `v`, a passenger (it has no seat of its own for him: he is gone once he is up the steps). */
+  private seatIn(c: Character, v: Vehicle): void {
+    c.state = 'inVehicle';
+    c.vehicle = v;
+    c.seat = 1;
+    c.moveSpeed = 0;
+    c.vel.x = c.vel.z = 0;
   }
 
   /** Puts one person at a post that wants one, as spawnSeated does on the benches. */
@@ -1008,6 +1147,14 @@ export class StreetLife {
 
   /** At a shop window, a wall or a bus stop (mode 'browse'): over to it, a look or a wait, and on. */
   browse(c: Character, b: PedBrain, dt: number): void {
+    // (serveBuses has him in hand.)
+    if (b.phase === BOARDS) return;
+    if (b.phase === ALIGHTS) {
+      c.moveSpeed = 0;
+      b.modeTimer -= dt;
+      if (b.modeTimer <= 0) this.walkOn(c, b);
+      return;
+    }
     if (this.sim.traffic.onTheClock || (this.raining && (b.spotAct === 'lean' || b.spotAct === 'smoke'))) return this.walkOn(c, b);
     const d = Math.hypot(b.spotX - c.pos.x, b.spotZ - c.pos.z);
     if (b.phase === 0) {

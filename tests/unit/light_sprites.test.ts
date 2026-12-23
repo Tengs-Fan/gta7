@@ -709,9 +709,9 @@ describe('wet-road streaks', () => {
   it('mirror a light as water does: faint where the camera looks down on the mirror point, full at grazing angles', () => {
     expect(waterFresnel(1)).toBeCloseTo(0.02, 9);
     expect(waterFresnel(0)).toBeCloseTo(1, 9);
-    /** The red of the streak under a lamp head 6.2 m up, `d` m from a camera 2.5 m up. */
+    /** The red of the software tier's streak under a lamp head 6.2 m up, `d` m from a camera 2.5 m up (the other tiers' ground works it out per pixel). */
     const streak = (d: number): number => {
-      const ls = new LightSprites();
+      const ls = new LightSprites(true);
       ls.wet = 1;
       ls.begin(new THREE.Vector3(0, 2.5, 0), 800);
       ls.offerStreakLight(0, 6.2, d, 0.6, 0.5, 0.3);

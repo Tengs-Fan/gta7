@@ -260,7 +260,9 @@ export function collideCharactersVehicles(chars: Character[], vehicles: Vehicle[
 }
 
 /** Soft separation between characters standing close together. */
-export function collideCharacters(chars: Character[]): void {
+export function collideCharacters(chars: Character[], world: StaticWorld): void {
+  // Someone waiting at a crossing is not pushed off the kerb: whoever walks into him goes round.
+  const heldAtKerb = (c: Character, dx: number, dz: number) => !c.isPlayer && c.brain?.mode === 'cross' && world.isOnRoad(c.pos.x + dx, c.pos.z + dz) && !world.isOnRoad(c.pos.x, c.pos.z);
   const n = chars.length;
   for (let i = 0; i < n; i++) {
     const a = chars[i]!;
@@ -279,8 +281,10 @@ export function collideCharacters(chars: Character[]): void {
       const push = (rr - d) * 0.5;
       // The player is pushed less, so crowds cannot shove them around; someone on a bench not at all (it is where he
       // sits that is in the way).
-      const wa = a.sit > 0 ? 0 : b.sit > 0 ? 2 : a.isPlayer ? 0.25 : b.isPlayer ? 1.75 : 1;
-      const wb = 2 - wa;
+      let wa = a.sit > 0 ? 0 : b.sit > 0 ? 2 : a.isPlayer ? 0.25 : b.isPlayer ? 1.75 : 1;
+      if (heldAtKerb(a, nx * push * wa, nz * push * wa)) wa = 0;
+      let wb = 2 - wa;
+      if (heldAtKerb(b, -nx * push * wb, -nz * push * wb)) wb = 0;
       a.pos.x += nx * push * wa;
       a.pos.z += nz * push * wa;
       b.pos.x -= nx * push * wb;

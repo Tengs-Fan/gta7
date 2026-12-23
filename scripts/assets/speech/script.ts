@@ -44,6 +44,10 @@ export const CAST = {
   marguerite: 'af_nicole,af_bella',
   lefty: 'am_santa,am_echo',
   lyle: 'bm_fable',
+  // Showroom Condition's (missions/vera.ts).
+  owner: 'bm_daniel,bm_fable',
+  // Off the Road's (missions/vera.ts).
+  sergeant: 'am_fenrir,am_echo',
   trish: 'af_kore',
   reader: 'af_alloy',
   // The Las Lomas County Sheriff's dispatcher (src/sim/dispatch.ts SHERIFF).
@@ -85,6 +89,8 @@ export const SPEAKERS: Readonly<Record<string, Role>> = {
   'Buyer': 'buyer',
   'Dex Moreau': 'dex',
   'Vera Salgado': 'vera',
+  'The Owner': 'owner',
+  'The Sergeant': 'sergeant',
   'Commuter': 'commuter',
   'Tourist': 'tourist',
   'Local': 'local',

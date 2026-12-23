@@ -63,7 +63,7 @@ for (const what of ['shots', 'body', 'wreck'] as const) {
         if (c.removed || c.state !== 'normal') continue;
         const m = c.brain?.mode;
         const act = c.act as string;
-        const did = act !== 'none' ? act : m === 'flee' || m === 'cower' || m === 'phone' ? m : null;
+        const did = act === 'film' || act === 'gawk' || act === 'help' || act === 'call' ? act : m === 'flee' || m === 'cower' || m === 'phone' ? m : null;
         if (did && !s.did.has(did)) {
           s.did.add(did);
           if (s.first < 0) s.first = t;
@@ -72,7 +72,7 @@ for (const what of ['shots', 'body', 'wreck'] as const) {
         if (what === 'wreck') {
           const d = Math.hypot(c.pos.x - x, c.pos.z - z);
           // (Those who stood there as it happened have some seconds to get away.)
-          if (d < 6 && t > 5) (s as { near?: boolean }).near = true;
+          if (d < 6 && t > 5 && !car!.removed) (s as { near?: boolean }).near = true;
         }
       }
     }

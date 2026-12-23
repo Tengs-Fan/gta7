@@ -11,7 +11,7 @@ import { attractionOf } from '../../src/world/attractions';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { DRESSING_SIZE, DressingRules, dressingItems, footprint, GARAGE_ITEM_HEIGHT, garageSpecs, houseLots, type DressingItem } from '../../src/render/dressing';
 import {
-  broadleafClusters, broadleafGeometry, broadleafTexture, BROADLEAF_SCALE, cypressTrunkGeometry, LEAF_ATLAS_ID, LEAF_CARDS, LEAF_CARDS_FAR, LEAF_TILES, PALM_RING, palmCurve, palmFrondsGeometry, palmTrunkGeometry, TREE_FORKS, TREE_LIMBS, treeTrunkFarGeometry, treeTrunkGeometry,
+  broadleafBoughs, broadleafClusters, broadleafGeometry, broadleafTexture, BROADLEAF_SCALE, cypressTrunkGeometry, LEAF_ATLAS_ID, LEAF_CARDS, LEAF_CARDS_FAR, LEAF_TILES, leafMargin, LOBE_SIZE, PALM_RING, palmCurve, palmFrondsGeometry, palmTrunkGeometry, TREE_FORKS, TREE_LIMBS, treeTrunkFarGeometry, treeTrunkGeometry, wholeCrown,
 } from '../../src/render/foliage';
 import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, mailboxGeometry, planterGeometry, lampHeadGeometry, lampLensGeometry, lampPoleGeometry, lampShadowGeometry, lensAt, railGeometry, signalGeometry, signalLayout, triangles, umbrellaGeometry } from '../../src/render/furniture';
 import { CityView } from '../../src/render/city';
@@ -215,6 +215,34 @@ describe('VAL-PRP-003 trees have branches and leaf cards', () => {
         const inTile = LEAF_TILES.some(([u0, v0, u1, v1]) => uv.getX(i) >= u0 - 1e-6 && uv.getX(i) <= u1 + 1e-6 && uv.getY(i) >= v0 - 1e-6 && uv.getY(i) <= v1 + 1e-6);
         if (!inTile) throw new Error(`${kind}: uv ${i} outside the atlas tiles`);
       }
+    }
+  });
+
+  it('a bough made shorter or flatter by its tree, or left out, stays in the envelopes the camera keeps clear of', () => {
+    for (const kind of ['tree', 'bush'] as const) {
+      const g = broadleafGeometry(kind);
+      const clusters = broadleafClusters(kind);
+      const boughs = broadleafBoughs(kind);
+      const p = g.getAttribute('position');
+      const lobe = g.getAttribute('aLobe');
+      let worst = -Infinity;
+      for (let i = 0; i < p.count; i++) {
+        const { at, keep } = boughs[Math.floor(lobe.getW(i) / 2)]!;
+        // Odd where a limb ends in the bough: no tree goes without that one.
+        if (lobe.getW(i) % 2 !== (keep ? 1 : 0)) throw new Error(`bough ${lobe.getW(i)}`);
+        expect([lobe.getX(i), lobe.getY(i), lobe.getZ(i)].every((v, k) => Math.abs(v - at[k]!) < 1e-6)).toBe(true);
+        const [wide, tall] = [[LOBE_SIZE.wide, 1], [LOBE_SIZE.high, LOBE_SIZE.highest]].map(([a, b]) => [0, 0.3, 0.7, 1].map((t) => a! + (b! - a!) * t)) as [number[], number[]];
+        for (const x of wide) for (const y of tall) for (const z of wide) {
+          const q = [at[0] + (p.getX(i) - at[0]) * x, at[1] + (p.getY(i) - at[1]) * y, at[2] + (p.getZ(i) - at[2]) * z];
+          worst = Math.max(worst, Math.min(...clusters.map((c) => Math.hypot(q[0]! - c.at[0], q[1]! - c.at[1], q[2]! - c.at[2]) - Math.max(...c.scale))) + leafMargin(q[1]!));
+        }
+      }
+      console.log(`[props] ${kind}: a changed bough's leaves in a storm come within ${(-worst * 100).toFixed(1)} cm of the envelopes' surface`);
+      expect(worst, kind).toBeLessThanOrEqual(1e-6);
+      // The apple trees' crowns keep every bough.
+      const whole = wholeCrown(g).getAttribute('aLobe');
+      for (let i = 0; i < whole.count; i++) expect(whole.getW(i)).toBe(-1);
+      expect(lobe.getW(0)).toBeGreaterThanOrEqual(0);
     }
   });
 
@@ -570,6 +598,8 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   // their colliders after every other collider (layout.ts drown); and when ten shops got a room to walk into (world/shops.ts;
   // the colliders alone): 158 colliders after every other, and nine buildings' ground floors that start over their ceilings;
   // and when the bank downtown got its own: 70 after those, and its ground floor over its hall's ceiling.
+  // The parks' and the promenade's lanterns (world/parkLamps.ts) are colliders alone, after the bank's: left out here.
+  const OLDER = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length);
   const D98 = {
     props: '09d4ff1377bcf7f06bdb96d0bedea6b43b81b910c4340e8c24754a2dda7fdc2e',
     colliders: 'e432462077a830c62d28267577b80414a4ef85614fb40bcf839ded8dcb5101b9',
@@ -579,7 +609,7 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   // The envelopes are the full street crown's (foliage.ts TREE), the bushes' let down onto the ground as they are drawn (props.ts letDown); placements and colliders are d98da7b's.
   it('prop placements and world colliders hash as at d98da7b, and the envelopes as the crowns have them', () => {
     const props = W.layout.props.map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(p.rot), r6(p.scale)]);
-    const colliders = W.grid.colliders.map((c) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
+    const colliders = OLDER.map((c) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
     const env = W.layout.props.filter((p) => p.kind === 'tree' || p.kind === 'bush').map((p) => foliageSpheres(p).map((s) => [r6(s.x), r6(s.y), r6(s.z), r6(s.r)]));
     expect({ props: sha(props), colliders: sha(colliders), envelopes: sha(env) }).toEqual(D98);
   });

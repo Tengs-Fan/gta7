@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { clamp } from '../core/math';
 import { Rng } from '../core/rng';
 import type { Character, Projectile, Vehicle } from '../sim/entities';
+import type { SimEvents } from '../sim/events';
 import { flashSizeOf, WEAPONS, type WeaponId } from '../sim/specs';
 import { registerDebug } from '../debug';
 import { BoatWakes } from './boatWakes';
@@ -11,6 +12,8 @@ import { FoamRings } from './foamRings';
 import { burntMaterial } from './fx/burnt';
 import { FX_BUDGETS, FX_POOL_SIZES, type FxBudget, type FxTier } from './fx/budget';
 import { Debris, type DebrisShape, type DebrisWorld } from './fx/debris';
+import { Banknotes } from './fx/banknotes';
+import { Fireworks } from './fx/fireworks';
 import { FIREBALL_LIFE, FIREBALL_SCALE, fireballLobes, lobeAt, type FireballLobe, type LobeState } from './fx/fireball';
 import { hash01 } from './fx/noise';
 import { PuffKind, PuffLayer } from './fx/puffs';
@@ -104,6 +107,9 @@ const TRACER_COLOR = new THREE.Color(6, 3, 1);
  */
 const SPARK_STRETCH = 6;
 const SPARK_GLOW = 3.5;
+const STAR_STYLE: EmitStyle = { align: true, glow: 2.6, glowEnd: 1.2, instant: true };
+const STAR_BY_DAY: EmitStyle = { align: true, instant: true };
+const FLARE_STYLE: EmitStyle = { glow: 2.6, glowEnd: 1.2, instant: true };
 const SPARK_STYLE: EmitStyle = { align: true, glow: SPARK_GLOW, glowEnd: 1.5, instant: true };
 
 /**
@@ -805,6 +811,17 @@ export class Effects {
   readonly group = new THREE.Group();
   private readonly glow = new ParticleLayer(2500, true, true);
   private readonly smoke = new ParticleLayer(3000, false, true, true);
+  private readonly notes = new Banknotes();
+  private readonly fireworks = new Fireworks({
+    star: (x, y, z, vx, vy, vz, life, size, color, drag, solid) => {
+      const moving = Math.abs(vx) + Math.abs(vy) + Math.abs(vz) > 1.5;
+      this.glow.emit(x, y, z, vx, vy, vz, life, size, size * 0.3, color, color, 1, drag > 0 ? 6 : 0, drag, 0, moving ? 3 : 1, 0, moving ? STAR_STYLE : FLARE_STYLE);
+      if (solid) this.smoke.emit(x, y, z, vx, vy, vz, life, size, size * 0.4, color, color, 1, drag > 0 ? 6 : 0, drag, 0, 3, 0, STAR_BY_DAY);
+    },
+    smoke: (x, y, z, vx, vy, vz, life, s0, s1, color, alpha) => {
+      this.smoke.emit(x, y, z, vx + WIND_X, vy, vz + WIND_Z, life, s0, s1, color, color, alpha, 0.3, 2.1);
+    },
+  });
   readonly skids = new SkidMarks(3000);
   private readonly tracers = new Tracers(160);
   private readonly parts = new Debris(FX_POOL_SIZES.debris);
@@ -878,7 +895,7 @@ export class Effects {
   constructor() {
     this.group.add(this.glow.mesh, this.smoke.mesh, this.skids.mesh, this.tracers.mesh);
     this.group.add(this.parts.mesh, this.foam.mesh, this.wakes.mesh, this.puffs.mesh, this.scorch.mesh);
-    this.group.add(this.flashes.mesh, this.casings.mesh, this.marks.mesh);
+    this.group.add(this.flashes.mesh, this.casings.mesh, this.marks.mesh, this.notes.mesh);
     for (let i = 0; i < FX_POOL_SIZES.fireballs; i++) this.fireballPool.push({ x: 0, y: 0, z: 0, ground: 0, R: 1, age: 0, fresh: false, lobes: [] });
     this.flash = new THREE.PointLight(0xffa040, 0, 40, 1.6);
     this.muzzle = new THREE.PointLight(0xffd080, 0, 12, 2);
@@ -919,6 +936,8 @@ export class Effects {
     this.wakes.clear();
     this.glow.clear();
     this.smoke.clear();
+    this.fireworks.clear();
+    this.notes.clear();
     this.skids.clear();
     this.flash.intensity = 0;
     this.flashLife = 0;
@@ -961,6 +980,7 @@ export class Effects {
     this.parts.setCap(this.budget.debris, this.budget.debrisShadows);
     this.scorch.setCap(this.budget.scorches);
     this.glow.setCap(this.budget.sparks);
+    this.fireworks.scale = this.budget.sparks / FX_BUDGETS.high.sparks;
     if (this.budget.flashes > 0) this.flashes.setCap(this.budget.flashes);
     else this.flashes.clear();
     if (this.budget.casings > 0) this.casings.setCap(this.budget.casings);
@@ -1446,6 +1466,16 @@ export class Effects {
     if (y - ground < Math.max(1.5, radius * 0.6)) this.scorchAt(x, z, Math.max(1.4, radius * SCORCH_PER_RADIUS), Math.min(1, 0.65 + s * 0.3));
   }
 
+  /** Banknotes fly up out of (x, y, z). */
+  cash(x: number, y: number, z: number, notes: number): void {
+    this.notes.burst(x, y, z, notes);
+  }
+
+  /** A rocket goes up (sim/missions/fireworks.ts). */
+  firework(e: SimEvents['firework']): void {
+    this.fireworks.launch(e);
+  }
+
   /** A scorch mark `radius` m round at (x, z), darkness 0..1 (nothing over water). */
   scorchAt(x: number, z: number, radius: number, strength = 0.85): boolean {
     if (!this.world) return false;
@@ -1714,6 +1744,12 @@ export class Effects {
 
   tireSmoke(x: number, y: number, z: number): void {
     this.puffs.tyre(x, y, z, this.world);
+  }
+
+  /** The lit end of a cigarette for a moment, brighter as he draws on it (0..1), and a thread of smoke off it. */
+  ember(x: number, y: number, z: number, draw: number): void {
+    this.glow.emit(x, y, z, 0, 0, 0, 0.11, 0.022 + 0.016 * draw, 0.02 + 0.014 * draw, 0xff7a28, 0xff4a10, 0.55 + 0.45 * draw);
+    if (draw < 0.5) this.smoke.emit(x, y, z, 0, 0.16, 0, 1.2, 0.008, 0.07, 0xe4e6e9, 0xc4c8ce, 0.05, -0.12, 0.6);
   }
 
   /** One puff of a plume the countryside lets off (render/country/life): crop spray, the combine's dust. On the smoke layer, in the scene's light. */
@@ -2036,6 +2072,8 @@ export class Effects {
     this.wakeSprites = this.wakeSpritesOpen;
     this.wakeBoatsOpen = this.wakeSpritesOpen = 0;
     this.followMuzzle(dt);
+    this.fireworks.update(dt);
+    this.notes.update(dt, this.world, WIND_X, WIND_Z);
     this.glow.update(dt, 1);
     this.smoke.update(dt, 1);
     this.updateFireballs(dt);

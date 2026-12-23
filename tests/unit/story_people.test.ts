@@ -40,6 +40,9 @@ const MEETINGS: Array<[ContactId, string, string[]]> = [
   ['dex', 'loose_lips', ['wheels', 'delivery', 'repo']],
   ['vera', 'shadow_play', CHAPTER1],
   ['vera', 'room_service', [...CHAPTER1, 'shadow_play']],
+  ['dex', 'heatwave', ['wheels', 'delivery', 'repo', 'loose_lips']],
+  ['vera', 'showroom', [...CHAPTER1, 'shadow_play', 'room_service']],
+  ['vera', 'off_the_road', [...CHAPTER1, 'shadow_play', 'room_service', 'showroom']],
 ];
 
 describe('the contacts stand at their places', () => {
@@ -232,6 +235,17 @@ describe('scenes', () => {
     expect(sim.missions.scene).toBeNull();
     expect(sim.missions.active!.speaking).toBe('Dex Moreau');
     expect(sim.controlLock).toBe(0);
+  });
+
+  it('a stroller about to walk through the shot is gone with the cut, one down the street is not', () => {
+    const { sim, who } = at('lou', []);
+    const near = sim.spawnCharacter('civilian', who.pos.x + 4, who.pos.z);
+    const far = sim.spawnCharacter('civilian', who.pos.x + 25, who.pos.z);
+    for (const c of [near, far]) c.owner = 'ped';
+    sim.missions.start('wheels');
+    until(sim, () => !!sim.missions.scene, 3);
+    expect(near.removed).toBe(true);
+    expect(far.removed).toBe(false);
   });
 
   it('gives him back the gun he held', () => {

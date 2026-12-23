@@ -30,7 +30,7 @@ function hash01(...xs: number[]): number {
  * his head (cowerCrouched). CrowdView draws him by this rule, and combat hits him by it.
  */
 export function cowerHandsUp(c: Character, p: Character | null): boolean {
-  if (c.shopAct === 1 || c.shopAct === 2) return true;
+  if (c.surrendered || c.shopAct === 1 || c.shopAct === 2) return true;
   if (!p || p === c || !p.aiming || p.state !== 'normal' || !isGun(p.inventory.current)) return false;
   if (c.brain?.threat === p) return true;
   // Peds that freeze when a gun is pointed at them keep no threat: judge by the aim line instead.
@@ -511,6 +511,7 @@ export class PedSystem {
       const speed = v ? Math.hypot(v.vel.x, v.vel.z) : 0;
       if (v && v.driver === s.character && speed > DODGE_SPEED) this.oncoming.push({ v, ux: v.vel.x / speed, uz: v.vel.z / speed });
     }
+    this.life.serveBuses(dt);
     for (const c of sim.characters) {
       if (c.removed || !c.brain || c.isLaw || c.isPlayer) continue;
       this.life.leavePost(c, c.brain);

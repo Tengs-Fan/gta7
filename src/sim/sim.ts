@@ -27,6 +27,7 @@ import { GangSystem } from './gangs';
 import { RoadblockSystem } from './roadblocks';
 import { WitnessSystem } from './witnesses';
 import { AngryDriverSystem } from './angryDrivers';
+import { BusSystem } from './buses';
 import { CrowdSystem } from './crowd';
 import { ShovedSystem } from './shoved';
 import { PanicSystem } from './panic';
@@ -94,6 +95,8 @@ export interface StreetCrime {
   pursuit: boolean;
   /** People on foot walk round each other and react each his own way to trouble (sim/crowd.ts). */
   crowd: boolean;
+  /** Buses call at the bus stops near a player (sim/buses.ts). */
+  buses: boolean;
 }
 
 const PHYSICS_STEP = 1 / 120;
@@ -142,6 +145,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
   readonly panic: PanicSystem;
   readonly crowd: CrowdSystem;
   readonly shoved: ShovedSystem;
+  readonly buses: BusSystem;
   /** The seed of this run (SimOptions.seed, default 7). */
   readonly seed: number;
   private readonly systems = new SystemSlots();
@@ -171,7 +175,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.policeEnabled = opts.police ?? true;
     this.serviceVehicles = opts.serviceVehicles ?? false;
     const extras = opts.streetCrime ?? false;
-    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras, pursuit: extras, crowd: extras };
+    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras, pursuit: extras, crowd: extras, buses: extras };
     this.multiplayer = opts.multiplayer ?? false;
 
     // Start on the sidewalk a few steps from the safehouse door, facing the street.
@@ -207,6 +211,8 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.systems.add(this.crowd);
     this.shoved = new ShovedSystem(this);
     this.systems.add(this.shoved);
+    this.buses = new BusSystem(this);
+    this.systems.add(this.buses);
     for (const system of registeredSystems()) this.systems.add(system);
   }
 
@@ -862,7 +868,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
       for (const v of this.vehicles) collideVehicleStatic(v, this);
       for (const c of this.characters) stepCharacter(c, h, this);
       collideCharactersVehicles(this.characters, this.vehicles, this);
-      collideCharacters(this.characters);
+      collideCharacters(this.characters, this.world);
       for (const c of this.characters) collideCharacterStatic(c, this.world);
     }
     for (const c of this.characters) if (c.vehicle && c.state === 'inVehicle') this.syncOccupant(c);

@@ -1,15 +1,19 @@
 // The parks' flower beds: thousands of plants of a few kinds. Those within a few steps of the camera are drawn whole, as
-// instances of each kind's models; the rest as a cap of colour on a skirt of green, all a park's in one mesh. A stretch of bed
-// changes from the one to the other at once, so nothing is drawn twice.
+// instances of each kind's models; the others in sight as a cap of colour on a skirt of green, all in one mesh whose index list
+// is written anew when a stretch of bed changes. It changes from the one to the other at once, so nothing is drawn twice, and
+// past SIGHT, where a plant is well under a pixel, only the bed's soil is left.
 
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { leaf } from '../country/lakeShore';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
+import { LEAF_TILES } from '../foliage';
 import type { V } from '../setPieceModels';
 
 /** How far off the plants are whole, as a share of the shop fronts' reach (kitLod.ts): 30 m on High, 18 on Medium. */
 const REACH = 1 / 6;
+/** How far off they are drawn at all, as a share of the same: 450 m on High, 275 on Medium. */
+const SIGHT = 2.5;
 const LEAF: readonly RGB[] = [[0.06, 0.12, 0.03], [0.085, 0.15, 0.04], [0.05, 0.1, 0.035]];
 const HEDGE_LEAF: RGB = [0.06, 0.11, 0.035];
 const TRI = [0, 0, 1, 0, 0.5, 1];
@@ -62,60 +66,87 @@ function plantModel(p: Plant, tone: RGB, rng: Rng): THREE.BufferGeometry {
 /** A clipped hedge's cross-section, and the length of its model, which lies along x from the origin. */
 const HEDGE = { high: 0.36, half: 0.15, long: 1.5 };
 
-/** A stretch of clipped hedge: a dark core with leaves all over it. */
+/** How far the shears missed the line at a place along a hedge: its height and thickness there, against the whole. */
+const wander = (x: number): number => 1 + 0.07 * Math.sin(x * 4.19) + 0.05 * Math.sin(x * 12.57 + 1);
+
+/** A stretch of clipped hedge: a core in shade, and all over it sprays off the trees' leaf sheet, none of them quite in line. */
 function hedgeModel(rng: Rng): THREE.BufferGeometry {
-  const g = new GeoBuilder(true);
   const { high, half, long } = HEDGE;
-  const inner = half - 0.02;
-  g.box(0, -0.05, -inner, long, high - 0.02, inner, { uv: { kind: 'world', scale: 1 }, color: [0.03, 0.058, 0.02] });
-  for (let k = 0; k < 300; k++) {
-    const x = rng.range(0, long);
-    const top = rng.chance(0.42);
-    const z = top ? rng.range(-half, half) : half * (rng.chance(0.5) ? 1 : -1);
-    const y = top ? high - 0.01 : rng.range(0, high);
-    const [s, t] = [rng.range(0.022, 0.04), rng.range(0, 6.28)];
-    const [ax, az] = [Math.cos(t) * s, Math.sin(t) * s];
-    const up = rng.range(0.005, 0.03);
-    g.quad(x - ax, y, z - az, x + az, y + up * 0.4, z - ax, x + ax, y + up, z + az, x - az, y + up * 0.6, z + ax, UV, scaleRgb(rng.pick(LEAF), rng.range(0.7, 1.5) * (0.55 + (0.45 * y) / high)));
+  const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [];
+  const [a, b, n, up] = [0, 1, 2, 3].map(() => new THREE.Vector3());
+  const quad = (at: V, size: number, tile: number, tint: number): void => {
+    const [u0, v0, u1, v1] = LEAF_TILES[tile]!;
+    for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]] as const) {
+      pos.push(...at.map((v, k) => v + (a!.getComponent(k) * p + b!.getComponent(k) * q) * size));
+      nrm.push(n!.x * 0.55, n!.y * 0.55 + 0.6, n!.z * 0.55);
+      // A tile of its own height is a spray 0.45 m tall: its leaves 3 cm, as a box hedge's.
+      if (tint < 0.2) uv.push((u0 + u1) / 2, (v0 + v1) / 2);
+      else uv.push(p < 0 ? u0 : u1, q < 0 ? v0 : v1);
+      col.push(tint, tint, tint * 0.95);
+    }
+  };
+  const face = (nx: number, ny: number, nz: number, tilt: number, turn: number): void => {
+    n!.set(nx + rng.range(-tilt, tilt), ny + rng.range(-tilt, tilt), nz + rng.range(-tilt, tilt)).normalize();
+    up!.set(ny ? 1 : 0, ny ? 0 : 1, 0).applyAxisAngle(n!, rng.range(-turn, turn));
+    a!.crossVectors(up!, n!).normalize();
+    b!.crossVectors(n!, a!);
+  };
+  // The core: a side, a top and an end are each a few squares off the sheet's thickest spot.
+  const inner = half - 0.04;
+  for (let k = 0; k < 5; k++) {
+    const x = (k + 0.5) * (long / 5);
+    for (const s of [-1, 1]) {
+      face(0, 0, s, 0, 0);
+      quad([x, high / 2 - 0.04, s * inner], long / 10 + 0.01, 3, 0.12);
+    }
+    face(0, 1, 0, 0, 0);
+    quad([x, high - 0.06, 0], long / 10, 3, 0.16);
   }
-  return g.build();
+  const lay = (at: V, face_: V, tilt: number): void => {
+    face(...face_, tilt, 3.14);
+    quad(at, rng.range(0.15, 0.21), rng.chance(0.7) ? 3 : rng.int(0, 2), (0.5 + (0.75 * at[1]) / high) * rng.range(0.8, 1.2));
+  };
+  for (let k = 0; k < 26; k++) for (const s of [-1, 1]) lay([((k + rng.next()) / 26) * long, high * (0.2 + 0.62 * ((k * 0.618) % 1)), s * half * wander((k / 26) * long) * rng.range(0.86, 1.04)], [0, 0, s], 0.28);
+  for (let k = 0; k < 22; k++) lay([((k + rng.next()) / 22) * long, high * wander((k / 22) * long) - 0.02 * rng.next(), rng.range(-0.6, 0.6) * half], [0, 1, 0], 0.32);
+  for (const x of [0, long]) for (let k = 0; k < 4; k++) lay([x + (x ? -0.01 : 0.01), high * (0.25 + 0.18 * k), rng.range(-0.3, 0.3) * half], [x ? 1 : -1, 0, 0], 0.25);
+  const g = new THREE.BufferGeometry();
+  for (const [name, list, size] of [['position', pos, 3], ['normal', nrm, 3], ['uv', uv, 2], ['color', col, 3]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(list, size));
+  return g;
 }
 
-interface Stretch { bounds: THREE.Box3; whole: boolean; far: [number, number]; near: Array<{ model: number; m: THREE.Matrix4 }> }
+interface Stretch { bounds: THREE.Box3; whole: boolean; seen: boolean; far: [number, number]; near: Array<{ model: number; m: THREE.Matrix4 }> }
 
 export class FlowerBeds {
   private readonly models: THREE.BufferGeometry[] = [];
   private readonly firstOf = new Map<Plant, number>();
   private readonly near: THREE.InstancedMesh[] = [];
-  private readonly parks: Array<{ g: GeoBuilder; stretches: Stretch[]; mesh: THREE.Mesh; all: ArrayLike<number> }> = [];
+  private readonly g = new GeoBuilder(true);
+  private readonly stretches: Stretch[] = [];
+  private readonly mesh: THREE.Mesh;
+  private all: ArrayLike<number> = [];
   private readonly at = new THREE.Vector3();
 
-  constructor(private readonly group: THREE.Group, private readonly material: THREE.Material) {
+  /** `hedges`: the clipped hedges' own material, with the trees' leaf sheet on it. */
+  constructor(private readonly group: THREE.Group, private readonly material: THREE.Material, private readonly hedges: THREE.Material) {
     const rng = new Rng(9090);
     for (const p of Object.values(PLANTS) as Plant[]) {
       this.firstOf.set(p, this.models.length);
       for (const tone of p.petals) this.models.push(plantModel(p, tone, rng));
     }
     this.models.push(hedgeModel(rng));
-  }
-
-  /** What is planted from here on is another park's. */
-  park(): void {
-    this.parks.push({ g: new GeoBuilder(true), stretches: [], mesh: new THREE.Mesh(undefined, this.material), all: [] });
+    this.mesh = new THREE.Mesh(undefined, material);
   }
 
   /** What is planted from here on belongs to another stretch of bed. */
   open(): void {
-    const { g, stretches } = this.parks[this.parks.length - 1]!;
-    stretches.push({ bounds: new THREE.Box3(), whole: false, far: [g.indexCount, g.indexCount], near: [] });
+    this.stretches.push({ bounds: new THREE.Box3(), whole: false, seen: true, far: [this.g.indexCount, this.g.indexCount], near: [] });
   }
 
   private put(model: number, m: THREE.Matrix4): GeoBuilder {
-    const { g, stretches } = this.parks[this.parks.length - 1]!;
-    const s = stretches[stretches.length - 1]!;
+    const s = this.stretches[this.stretches.length - 1]!;
     s.near.push({ model, m });
     s.bounds.expandByPoint(this.at.setFromMatrixPosition(m));
-    return g;
+    return this.g;
   }
 
   plant(x: number, y: number, z: number, p: Plant, rng: Rng): void {
@@ -132,40 +163,50 @@ export class FlowerBeds {
     this.close();
   }
 
-  /** A clipped hedge from (x0, z) to (x1, z) on ground at y. */
-  hedge(x0: number, x1: number, y: number, z: number): void {
-    const n = Math.max(1, Math.round((x1 - x0) / HEDGE.long));
-    const long = (x1 - x0) / n;
+  /** A clipped hedge from `from` to `to` along x at z, or along z at x if `across`, on ground at y. */
+  hedge(from: number, to: number, y: number, at: number, across = false): void {
+    const n = Math.max(1, Math.round((to - from) / HEDGE.long));
+    const long = (to - from) / n;
+    const inner = HEDGE.half - 0.02;
     for (let k = 0; k < n; k++) {
-      const x = x0 + k * long;
+      const [u, v] = [from + k * long, from + (k + 1) * long];
       // Every other piece the other way round, so that the leaves do not repeat.
-      const m = k % 2 ? new THREE.Matrix4().makeRotationY(Math.PI).setPosition(x + long, y, z) : new THREE.Matrix4().setPosition(x, y, z);
+      const flip = k % 2 ? Math.PI : 0;
+      const m = new THREE.Matrix4().makeRotationY(flip - (across ? Math.PI / 2 : 0));
+      if (across) m.setPosition(at, y, flip ? v : u);
+      else m.setPosition(flip ? v : u, y, at);
       const g = this.put(this.models.length - 1, m.scale(new THREE.Vector3(long / HEDGE.long, 1, 1)));
-      const inner = HEDGE.half - 0.02;
-      g.box(x, y - 0.05, z - inner, x + long, y + HEDGE.high - 0.02, z + inner, { uv: { kind: 'world', scale: 1 }, color: HEDGE_LEAF });
+      const [x0, x1, z0, z1] = across ? [at - inner, at + inner, u, v] : [u, v, at - inner, at + inner];
+      // From afar four lumps of their own height and green, the top in more light than the sides.
+      for (let q = 0; q < 4; q++) {
+        const [a0, a1] = [q / 4, (q + 1) / 4];
+        const [p0, p1, q0, q1] = across ? [x0, x1, z0 + (z1 - z0) * a0, z0 + (z1 - z0) * a1] : [x0 + (x1 - x0) * a0, x0 + (x1 - x0) * a1, z0, z1];
+        const h = y + HEDGE.high * wander(u + (v - u) * (a0 + 0.125)) - 0.01;
+        const tone = 0.8 + 0.4 * (((k * 4 + q) * 0.618) % 1);
+        g.box(p0, y - 0.05, q0, p1, h - 0.05, q1, { uv: { kind: 'world', scale: 1 }, color: scaleRgb(HEDGE_LEAF, 0.7 * tone) });
+        g.quad(p0, h, q1, p1, h, q1, p1, h, q0, p0, h, q0, UV, scaleRgb(HEDGE_LEAF, 1.45 * tone));
+      }
       this.close();
     }
   }
 
   private close(): void {
-    const { g, stretches } = this.parks[this.parks.length - 1]!;
-    stretches[stretches.length - 1]!.far[1] = g.indexCount;
+    this.stretches[this.stretches.length - 1]!.far[1] = this.g.indexCount;
   }
 
   /** Adds the far meshes to the city; the whole plants join it with the first update. */
   finish(): void {
-    for (const p of this.parks) {
-      const built = p.g.build();
-      p.mesh.geometry = built;
-      p.all = built.index!.array.slice();
-      p.mesh.name = 'park-flowers';
-      p.mesh.receiveShadow = true;
-      this.group.add(p.mesh);
-    }
+    const { mesh } = this;
+    mesh.geometry = this.g.build();
+    mesh.geometry.computeBoundingSphere();
+    this.all = mesh.geometry.index!.array.slice();
+    mesh.name = 'park-flowers';
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
     const count = this.models.map(() => 0);
-    for (const p of this.parks) for (const s of p.stretches) for (const q of s.near) count[q.model]!++;
+    for (const s of this.stretches) for (const q of s.near) count[q.model]!++;
     this.models.forEach((g, k) => {
-      const mesh = new THREE.InstancedMesh(g, this.material, count[k]!);
+      const mesh = new THREE.InstancedMesh(g, k === this.models.length - 1 ? this.hedges : this.material, count[k]!);
       mesh.name = 'park-plants';
       mesh.count = 0;
       mesh.receiveShadow = true;
@@ -173,30 +214,29 @@ export class FlowerBeds {
     });
   }
 
-  /** The stretches near (x, z) whole, the rest far; `reach` as the shop fronts have it. */
+  /** The stretches near (x, z) whole, the others in sight far; `reach` as the shop fronts have it. */
   update(x: number, z: number, reach: number): void {
-    const r = reach * REACH;
+    const [r, sight] = [reach * REACH, reach * SIGHT];
     let changed = false;
-    for (const p of this.parks) {
-      let own = false;
-      for (const s of p.stretches) {
-        const b = s.bounds;
-        const d = Math.hypot(Math.max(b.min.x - x, 0, x - b.max.x), Math.max(b.min.z - z, 0, z - b.max.z));
-        const whole = d <= (s.whole ? r + 2 : r);
-        if (whole !== s.whole) own = true;
-        s.whole = whole;
-      }
-      if (!own) continue;
-      changed = true;
-      const index = p.mesh.geometry.index!;
-      let n = 0;
-      for (const s of p.stretches) if (!s.whole) for (let i = s.far[0]; i < s.far[1]; i++) index.array[n++] = p.all[i]!;
-      index.needsUpdate = true;
-      p.mesh.geometry.setDrawRange(0, n);
+    for (const s of this.stretches) {
+      const b = s.bounds;
+      const d = Math.hypot(Math.max(b.min.x - x, 0, x - b.max.x), Math.max(b.min.z - z, 0, z - b.max.z));
+      const whole = d <= (s.whole ? r + 2 : r);
+      const seen = d <= (s.seen ? sight + 20 : sight);
+      if (whole !== s.whole || seen !== s.seen) changed = true;
+      s.whole = whole;
+      s.seen = seen;
     }
     if (!changed) return;
+    const index = this.mesh.geometry.index!;
+    let n = 0;
+    for (const s of this.stretches) if (s.seen && !s.whole) for (let i = s.far[0]; i < s.far[1]; i++) index.array[n++] = this.all[i]!;
+    index.clearUpdateRanges();
+    index.addUpdateRange(0, n);
+    index.needsUpdate = true;
+    this.mesh.geometry.setDrawRange(0, n);
     for (const m of this.near) m.count = 0;
-    for (const p of this.parks) for (const s of p.stretches) if (s.whole) for (const q of s.near) {
+    for (const s of this.stretches) if (s.whole) for (const q of s.near) {
       const mesh = this.near[q.model]!;
       mesh.setMatrixAt(mesh.count++, q.m);
     }

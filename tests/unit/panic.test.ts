@@ -220,7 +220,7 @@ describe('traffic in danger', () => {
 
   it('runs the same twice', () => {
     const run = () => {
-      const sim = makeSim({ ambient: true, police: true, seed: 9, streetCrime: true });
+      const sim = makeSim({ ambient: true, police: true, seed: 8, streetCrime: true });
       sim.cheats.godMode = true;
       const p = sim.player;
       p.inventory.give('rifle', 900);
