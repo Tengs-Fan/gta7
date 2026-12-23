@@ -9,7 +9,7 @@ import { GeoBuilder, type RGB } from '../geo';
 import { BANK_STEP_TOP, CELL_DESIGN, DOOR_OPENING, DOOR_U, SHOPS } from '../textures';
 import { canvas, toTexture } from '../textures/misc';
 import { patchBuildingFog, type BuildingUniforms } from './facadeShader';
-import { BANK_HOURS, FRONT_LIT_GLSL, packHours } from './openHours';
+import { ALWAYS_OPEN, BANK_HOURS, FRONT_LIT_GLSL, packHours } from './openHours';
 import type { NightUniforms } from './shared';
 import { STEP_TOP, awningKind, hasStep, shopHours, type ShopFrontage } from './storefronts';
 import { GLASS_F0, GLASS_MIRROR, GLASS_VARS, roomGlsl, sharedAtlas } from './streetFacade';
@@ -354,7 +354,8 @@ export class ShopKit {
       const l = door + k * (half - 0.02);
       w.box(l - 0.1, l + 0.1, 0.02, 0.24, floor + 1.95, floor + 2.0, bronze);
       w.box(l - 0.12, l + 0.12, 0.0, 0.26, floor + 2.42, floor + 2.5, bronze);
-      this.signs.seed = hours;
+      // Lit all night, when the hall is dark.
+      this.signs.seed = packHours(ALWAYS_OPEN);
       const uv = signUv(0, 1, 9);
       const u = uv[0]! + 0.006;
       w.quad([[l - 0.08, 0.22, floor + 2.0], [l + 0.08, 0.22, floor + 2.0], [l + 0.08, 0.22, floor + 2.42], [l - 0.08, 0.22, floor + 2.42]], [u, uv[1]! + 0.004, u + 0.004, uv[1]! + 0.004, u + 0.004, uv[5]! - 0.004, u, uv[5]! - 0.004], [1, 0.5, 0], this.signs);

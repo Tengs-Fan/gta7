@@ -21,7 +21,7 @@ import { adTexture, AD_COUNT, barkTextures, glowTexture, groundTexture, radialTe
 import { DARK_SIGNAL, hasOpposite, LIT, LIT_COLORS, quadLit, showKey, showScratch, signalQuads, signalShow, signalStyle, walkAxes, type QuadRole, type SignalShow } from './signalHeads';
 import { spatialKey, STATIC_CHUNK_SIZE, StaticVisibility } from './spatial';
 import { OCCLUDER_AXIS, OCCLUDER_FADE_EDGES, OCCLUDER_GLSL, OCCLUDER_LENS_FAR, OCCLUDER_SEGMENTS, PINE_REACH, occluderAxisPoints, occluderOpacityPath, type OccluderKind } from './occluderFade';
-import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, PALM_CROWN, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry } from './foliage';
+import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, CARD_VERTICES, PALM_CROWN, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry } from './foliage';
 import {
   benchGeometry, binGeometry, bollardGeometry, drumGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, jackGeometry, lampHeadGeometry, lampHousingGeometry, lampLensGeometry, lampShadowGeometry,
   lampPoleGeometry, lampTubeGeometry, lifeguardGeometry, loungerGeometry, mailboxGeometry, planterGeometry, posterGeometry, railGeometry, shelvingGeometry, shrubGeometry,
@@ -1210,23 +1210,29 @@ export class PropsView {
     });
     // Leaf cards: alpha-tested (never sorted), the atlas's own greens with a per-tree tint, swaying in the wind.
     const leafMaterial = (name: string): THREE.MeshStandardMaterial => {
-      const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: broadleafTexture(), alphaTest: 0.5, roughness: 0.86 });
+      const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: broadleafTexture(), alphaTest: 0.5, roughness: 0.86, side: THREE.DoubleSide });
       m.name = name;
       fadeNearCamera(m, { shared: this.windUniforms, pivot: new THREE.Vector4(0, 0, 0, 0) });
+      // A card's two sides take the light alike, by its place in the crown.
+      const faded = m.onBeforeCompile;
+      m.onBeforeCompile = (shader, renderer) => {
+        faded.call(m, shader, renderer);
+        shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );\nnonPerturbedNormal = normal;');
+      };
       m.customProgramCacheKey = () => 'gta7-foliage-leaves';
       return m;
     };
     const tint = new THREE.Color();
     const canopy = broadleafGeometry('tree');
-    const canopyFar = firstOf(canopy, LEAF_CARDS_FAR.tree * 12);
+    const canopyFar = firstOf(canopy, LEAF_CARDS_FAR.tree * CARD_VERTICES);
     const canopyMat = leafMaterial('broadleaf-canopy');
     this.makeInstanced(canopy, canopyMat, trees, PropsView.standard, {
       far: canopyFar,
       below: CROWNS_BELOW_HIGH,
-      color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.25, 0.4), rng.range(0.5, 0.62)), 0.4),
+      color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.04, 0.04), rng.range(0.4, 0.55), rng.range(0.4, 0.5)), 0.5),
     });
     const shrub = broadleafGeometry('bush');
-    const shrubFar = firstOf(shrub, LEAF_CARDS_FAR.bush * 12);
+    const shrubFar = firstOf(shrub, LEAF_CARDS_FAR.bush * CARD_VERTICES);
     const shrubMat = leafMaterial('broadleaf-shrub');
     this.shrubMat = shrubMat;
     this.makeInstanced(shrub, shrubMat, bushes, PropsView.standard, {
@@ -1263,7 +1269,7 @@ export class PropsView {
     // The valley's farms' oaks and bushes: the same trunk and leaves, drawn after everything above so no older tree's tint moves.
     this.makeInstanced(treeTrunkGeometry(), trunk, valleyTrees, PropsView.standard, { chunked: true, far: trunkFar, below: 'far' });
     this.makeInstanced(canopy, canopyMat, valleyTrees, PropsView.standard, {
-      color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.24 + rng.range(-0.04, 0.04), rng.range(0.25, 0.4), rng.range(0.5, 0.62)), 0.4),
+      color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.04, 0.04), rng.range(0.4, 0.55), rng.range(0.4, 0.5)), 0.5),
       chunked: true,
       far: canopyFar,
       below: CROWNS_BELOW_HIGH,

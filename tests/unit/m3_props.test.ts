@@ -208,8 +208,8 @@ describe('VAL-PRP-003 trees have branches and leaf cards', () => {
       const g = broadleafGeometry(kind);
       expect(g.userData.leafCards, kind).toBe(LEAF_CARDS[kind]);
       expect(LEAF_CARDS[kind]).toBeGreaterThanOrEqual(60);
-      // Two faces of two triangles per card.
-      expect(triangles(g), kind).toBe(LEAF_CARDS[kind] * 4);
+      // Two triangles per card, the material two-sided.
+      expect(triangles(g), kind).toBe(LEAF_CARDS[kind] * 2);
       const uv = g.getAttribute('uv');
       for (let i = 0; i < uv.count; i++) {
         const inTile = LEAF_TILES.some(([u0, v0, u1, v1]) => uv.getX(i) >= u0 - 1e-6 && uv.getX(i) <= u1 + 1e-6 && uv.getY(i) >= v0 - 1e-6 && uv.getY(i) <= v1 + 1e-6);

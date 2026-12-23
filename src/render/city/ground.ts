@@ -285,7 +285,10 @@ export function buildGround(view: CityView): void {
   surfaces.uniforms.uGroundBeach.value.set(b.beachStartX, b.landMinZ, b.beachEndX, b.landMaxZ);
   view.add(setGroundAttribute(walk.build(), walkRanges, NO_RECT), surfaces.patch(wet.patch(surfaces.material('kerb')), 'kerb'), { name: 'sidewalks' });
   view.add(setGroundAttribute(curbs.build(), []), surfaces.patch(wet.patch(surfaces.material('curb')), 'curb'), { name: 'curbs' });
-  view.add(wood.build(), wet.patch(view.surface('wood')), { name: 'boardwalk' });
+  // Boards gone grey in the sun and salt.
+  const boards = wet.patch(view.surface('wood'));
+  boards.color.setRGB(0.62, 0.78, 0.98);
+  view.add(wood.build(), boards, { name: 'boardwalk' });
   for (const [k, p] of patches) {
     const tex = k as 'grass' | 'plaza' | 'asphalt' | 'dirt';
     const detail = DETAIL[tex];
