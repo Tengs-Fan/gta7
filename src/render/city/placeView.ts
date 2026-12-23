@@ -343,7 +343,6 @@ export class PlaceViews {
     m.name = 'shop-room';
     m.matrixAutoUpdate = false;
     m.matrix.copy(this.frame(v.place, 0.001));
-    m.userData.contactShadow = false;
     this.group.add(m);
     m.updateMatrixWorld(true);
     v.room = m;
