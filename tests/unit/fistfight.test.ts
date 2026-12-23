@@ -142,3 +142,18 @@ describe('people who are hit', () => {
     expect(meek.brain!.mode).toBe('flee');
   });
 });
+
+describe('two on one', () => {
+  it('stand either side of him, not in the same place', () => {
+    const { sim, p, man, step } = ring(3);
+    const two = [man(3, -0.1), man(3.4, 0.1)];
+    p.maxHealth = p.health = 1e6;
+    for (const c of two) {
+      c.brain!.brave = true;
+      sim.peds.fight(c, p);
+    }
+    step({}, 60 * 4);
+    expect(gap(two[0]!, two[1]!)).toBeGreaterThan(0.8);
+    for (const c of two) expect(gap(c, p)).toBeLessThan(2.2);
+  });
+});

@@ -1,6 +1,6 @@
 // AI state for on-foot NPCs (civilians, gangs, cops). Behaviour lives in peds.ts / police.ts.
 
-import type { Character, Vehicle } from './entities';
+import type { Character, CharacterAct, Vehicle } from './entities';
 
 export type PedMode =
   | 'wander' // follow the sidewalk graph
@@ -16,7 +16,7 @@ export type PedMode =
   | 'phone' // a witness on the phone to the police (see witnesses.ts)
   | 'sit' // on a bench, or on his way to one or back from it (streetLife.ts)
   | 'chat' // stopped on the pavement with one or two others (streetLife.ts)
-  | 'browse' // looking in a shop window (streetLife.ts)
+  | 'browse' // looking in a shop window, his back to a wall, or at a bus stop (streetLife.ts)
   | 'watch' // stopped for something going on: staring, filming, ringing for help, helping (crowd.ts)
   | 'shop'; // the clerk or a customer of a shop with a room (shops.ts moves them)
 
@@ -82,6 +82,8 @@ export interface PedBrain {
   spotX: number;
   spotZ: number;
   spotYaw: number;
+  /** What he does there (Character.act, once he stands there): 'none' at a shop window. */
+  spotAct: CharacterAct;
   /** Hurrying over a crossing to be off it before its traffic's green (PedSystem.pace), until the far side. */
   hurry: boolean;
   /**
@@ -140,6 +142,7 @@ export function makeBrain(mode: PedMode): PedBrain {
     spotX: 0,
     spotZ: 0,
     spotYaw: 0,
+    spotAct: 'none',
     hurry: false,
     aside: 0,
     asideTo: 0,

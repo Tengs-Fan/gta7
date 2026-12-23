@@ -9,14 +9,25 @@ import { Blend } from './motions';
 import { HAND, type Grip, type HandPose } from './hands';
 import { Ragdoll, type Solid } from './ragdoll';
 import {
-  ARMS, chain, CHEST, CLAVICLES, HEAD, LEGS, limbFrame, middle, N, NECK, PELVIS, Q, SPINE, SPINE1, twistOf, UP, V, type Rig,
+  ARMS, chain, CHEST, CLAVICLES, HEAD, LEGS, limbFrame, middle, N, NECK, PELVIS, Q, SOFT, SPINE, SPINE1, twistOf, UP, V, type Rig,
 } from './rig';
 
 /** What someone is doing, for his whole body. */
 export type Mode = 'move' | 'talk' | 'listen' | 'text' | 'wave' | 'crouch' | 'sit' | 'joints' | 'fall' | 'rise';
 
 /** What CrowdView knows of someone this frame. */
-export interface Act {
+/** What his face does: a mouth speaking (0..1 open, -1 round .. 1 spread; `speaks` 0 is his own), and what he feels (0..1 each). */
+export interface Mien {
+  speaks: number;
+  open: number;
+  wide: number;
+  anger: number;
+  fear: number;
+  smile: number;
+}
+export const STILL: Readonly<Mien> = { speaks: 0, open: 0, wide: 0, anger: 0, fear: 0, smile: 0 };
+
+export interface Act extends Mien {
   mode: Mode;
   x: number;
   y: number;
@@ -47,14 +58,19 @@ export interface Act {
   lunge: number;
   /** Crouching, 0 to 1 (Character.crouch): only in 'move'. */
   crouch: number;
-  /** His right arm as he holds a phone to his ear (0..1). */
+  /** His right arm as he holds a phone to his ear (0..1), and both as he reads one in his lap (0..1). */
   phone: number;
-  /** Near enough for feet on kerbs and eyes that move. */
+  reads: number;
+  /** Leaning back on a wall behind him, a foot up against it (0..1): `wall` is how far (m) behind where he stands it is. */
+  back: number;
+  wall: number;
+  /** Near enough for feet on kerbs and eyes that move, and for the rest of a face. */
   near: boolean;
+  close: boolean;
 }
 
 export function makeAct(): Act {
-  return { mode: 'move', x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, near: true };
+  return { mode: 'move', x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, reads: 0, back: 0, wall: 0.4, near: true, close: true, ...STILL };
 }
 
 interface Foot {
@@ -99,7 +115,7 @@ const middleOf = (time: number, own: number): number => 0.5 + 0.1 * Math.sin(tim
 
 const T = {
   a: V(), b: V(), c: V(), d: V(), e: V(), hip: V(), mid: V(), hinge: V(), pole: V(), t: V(), u: V(), f: V(), old: V(), oldHinge: V(),
-  q: Q(), r: Q(), s: Q(), t2: Q(), yaw: Q(), un: Q(), low: Q(), high: Q(), full: Q(), e1: new THREE.Euler(0, 0, 0, 'YXZ'), m: new THREE.Matrix4(),
+  q: Q(), r: Q(), s: Q(), t2: Q(), yaw: Q(), un: Q(), low: Q(), high: Q(), full: Q(), held: Q(), lift: V(), bend: V(), e1: new THREE.Euler(0, 0, 0, 'YXZ'), m: new THREE.Matrix4(),
 };
 const blend = new Blend();
 const extra = new Blend();
@@ -148,19 +164,25 @@ export class Body {
   private cheek = 0;
   private stance = 0;
   private phone = 0;
+  private reads = 0;
+  private back = 0;
   private gaze = 0;
   private lookYaw = 0;
   private lookPitch = 0;
 
   /** A blow: how far he is bent by it (x, z of the way it pushes him, rad) and turned, and how fast. */
-  private readonly bent = { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0, head: 1 };
+  private readonly bent = { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0, head: 1, spring: 16 };
   readonly blow = { x: 0, z: 0, force: 0, zone: 'body', kind: '', time: -1 };
   doll: Ragdoll | null = null;
   private rise = 0;
 
   /** Each hand's shape, the one it comes from and how far it has come, and the one it was last told to take. */
   readonly hands = [0, 1].map(() => ({ pose: HAND.relaxed as HandPose, from: HAND.relaxed as HandPose, t: 1, next: HAND.relaxed as HandPose }));
-  readonly eyes = { yaw: 0, pitch: 0, blink: 0, jaw: 0 };
+  readonly eyes = { yaw: 0, pitch: 0, blink: 0, jaw: 0, wide: 0 };
+  /** How far each of rig.ts SOFT is shifted, in the head's frame (m). */
+  readonly soft = SOFT.map(() => V());
+  private readonly mien: Mien = { ...STILL };
+  private pain = 0;
   private blinkAt: number;
   frame = -10;
   /** How long he has been drawn (s). */
@@ -191,7 +213,9 @@ export class Body {
     this.blow.time = 0;
     const b = this.bent;
     // (The first of it is there in the frame he is hit.)
-    const v = 9 + 8 * force;
+    // A bullet is through him in a moment; from a fist or a shove he takes a third of a second to come up again.
+    b.spring = kind === 'melee' ? 10 : 16;
+    const v = ((9 + 8 * force) * b.spring) / 15;
     const at = 0.04 + 0.06 * force;
     b.x += x * at;
     b.z += z * at;
@@ -225,6 +249,8 @@ export class Body {
       this.cheek = act.cheek;
       this.stance = act.stance;
       this.phone = act.phone;
+      this.reads = act.reads;
+      this.back = act.back;
       this.gaze = act.gaze;
       this.hipTurn = this.skew = 0;
       Object.assign(this.bent, { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0 });
@@ -249,6 +275,8 @@ export class Body {
       this.cheek = damp(this.cheek, act.cheek, 10, dt);
       this.stance = damp(this.stance, act.stance, 7, dt);
       this.phone = damp(this.phone, act.phone, 7, dt);
+      this.reads = damp(this.reads, act.reads, 5, dt);
+      this.back = damp(this.back, act.back, act.back > 0 ? 3.5 : 8, dt);
       this.gaze = damp(this.gaze, act.gaze, 5, dt);
     }
     this.still = speed > 0.3 ? 0 : this.still + dt;
@@ -389,6 +417,12 @@ export class Body {
       for (const b of [CLAVICLES[1], ARMS[1], ARMS[1] + 1, ARMS[1] + 2]) q[b]!.slerp(T.q.copy(extra.q[b]!).normalize().premultiply(face), this.phone);
       q[HEAD]!.slerp(T.q.copy(extra.q[HEAD]!).normalize().premultiply(face), this.phone * 0.8);
     }
+    if (this.reads > 0.01) {
+      extra.clear();
+      extra.add(M.text, middleOf(time, own), 1);
+      const face = T.r.copy(q[CHEST]!).multiply(T.q.copy(extra.q[CHEST]!).normalize().invert());
+      for (const b of [...CLAVICLES, ...ARMS.flatMap((r) => [r, r + 1, r + 2]), NECK, HEAD]) q[b]!.slerp(T.q.copy(extra.q[b]!).normalize().premultiply(face), this.reads);
+    }
   }
 
   /** Adds `w` of his walk or run at `v` m/s (a figure of height 1), and moves its cycle on. */
@@ -509,6 +543,29 @@ export class Body {
       root.y -= Math.min(0.06, (Math.abs(b.x) + Math.abs(b.z)) * 0.1) * k;
       moved = true;
     }
+    const back = upright ? this.back * (1 - this.walk) : 0;
+    if (back > 0.01) {
+      // His seat and his shoulders on the wall, his weight on one leg ahead of him, the sole of the other flat against
+      // it; some keep both on the ground, one ahead of the other.
+      const [n, c] = [Math.sin(act.yaw), Math.cos(act.yaw)];
+      const across = T.a.set(c, 0, -n);
+      const off = (act.wall - 0.15 * k) * back;
+      root.x -= n * off;
+      root.z -= c * off;
+      root.y -= 0.03 * k * back;
+      for (const [b, w] of ABOVE) if (b !== HEAD) q[b]!.premultiply(T.q.setFromAxisAngle(across, -0.05 * w * back));
+      const up = hash(this.id, 61) < 0.6 ? Number(hash(this.id, 62) < 0.5) : -1;
+      ankles.forEach((a, i) => {
+        const raised = i === up;
+        const x = (i ? -0.1 : 0.1) * k;
+        const z = raised ? 0.1 * k - act.wall : (i === 0 ? 0.12 : 0.02) * k;
+        a.x = lerp(a.x, act.x + c * x + n * z, back);
+        a.z = lerp(a.z, act.z - n * x + c * z, back);
+        a.y = lerp(a.y, act.y + this.step + (raised ? 0.4 * k : rig.ankle * k), back);
+        if (raised) heels[i]!.premultiply(T.q.setFromAxisAngle(across, 1.35 * back));
+      });
+      moved = true;
+    }
     if (act.lunge > 0) {
       root.x += Math.sin(act.yaw) * act.lunge * k;
       root.z += Math.cos(act.yaw) * act.lunge * k;
@@ -546,7 +603,7 @@ export class Body {
       });
       moved = true;
     }
-    if (act.near && act.grounded && upright) moved = this.stand(act, dt) || moved;
+    if (act.near && act.grounded && upright && back <= 0.01) moved = this.stand(act, dt) || moved;
     else this.standing = false;
 
     chain(rig, k, q, p);
@@ -673,7 +730,7 @@ export class Body {
   private sway(dt: number): void {
     const b = this.bent;
     if (Math.abs(b.x) + Math.abs(b.z) + Math.abs(b.vx) + Math.abs(b.vz) + Math.abs(b.turn) + Math.abs(b.vt) < 1e-3) return;
-    const w = 16;
+    const w = b.spring;
     for (let t = Math.min(dt, 0.05); t > 0; t -= 1 / 120) {
       const h = Math.min(t, 1 / 120);
       b.vx += (-w * w * b.x - 1.5 * w * b.vx) * h;
@@ -713,6 +770,14 @@ export class Body {
       const mid = T.low.copy(chest).slerp(to, 0.45);
       q[NECK]!.slerp(T.q.copy(mid).multiply(rig.restQ[NECK]!), this.gaze);
       q[HEAD]!.slerp(T.q.copy(to).multiply(rig.restQ[HEAD]!), this.gaze * (mode === 'move' ? 1 : 0.8));
+      // (Looking at a man does not hold his head still when he is hit by him: it goes back further than the chest.)
+      const b = this.bent;
+      const tip = Math.min(0.75, Math.hypot(b.x, b.z)) * (b.head - 1) * this.gaze;
+      if (tip > 1e-3) {
+        const axis = T.a.set(b.z, 0, -b.x).normalize();
+        q[NECK]!.premultiply(T.q.setFromAxisAngle(axis, tip * 0.5));
+        q[HEAD]!.premultiply(T.q.setFromAxisAngle(axis, tip));
+      }
       p[HEAD]!.copy(rig.offset[HEAD]!).multiplyScalar(k).applyQuaternion(q[NECK]!).add(p[NECK]!);
     }
     if (this.cheek > 0.01) {
@@ -741,6 +806,14 @@ export class Body {
       const d = T.a.copy(act.look).applyQuaternion(this.headTurn(T.q).invert());
       yaw = clamp(Math.atan2(d.x, d.z), -0.5, 0.5);
       pitch = clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.3, 0.3);
+      // From one eye of the other's to the other and his mouth; who speaks looks aside for his words now and then.
+      const n = Math.floor(time * 1.3 + hash(this.id, 23) * 10);
+      yaw += (hash(this.id, n) - 0.5) * 0.07;
+      pitch += (hash(this.id, n + 31) - 0.6) * 0.05;
+      if (act.speaks > 0 && hash(this.id, Math.floor(n / 2) + 57) < 0.22) {
+        yaw += hash(this.id, n + 91) < 0.5 ? -0.24 : 0.24;
+        pitch += 0.07;
+      }
     } else if (!limp) {
       // Looking about: from one thing to the next, a second or so on each.
       const n = Math.floor(time * 0.7 + hash(this.id, 21) * 10);
@@ -754,8 +827,45 @@ export class Body {
     const shut = this.blinkAt < 0 ? Math.sin((-this.blinkAt / 0.16) * Math.PI) : 0;
     const hurt = this.blow.time >= 0 && this.blow.time < 0.35 ? 1 - this.blow.time / 0.35 : 0;
     e.blink = limp ? 0.75 : Math.max(shut, hurt * 0.8);
-    const talk = mode === 'talk' || this.phone > 0.6 ? Math.max(0, Math.sin(time * 11 + this.id) * Math.sin(time * 4.3 + this.id * 2)) * 0.35 : 0;
-    e.jaw = damp(e.jaw, limp ? 0.3 : Math.max(hurt * 0.8, act.panic ? 0.45 : 0, talk), 16, dt);
+    const talk = act.speaks > 0 ? 0 : mode === 'talk' || this.phone > 0.6 ? Math.max(0, Math.sin(time * 11 + this.id) * Math.sin(time * 4.3 + this.id * 2)) * 0.35 : 0;
+    if (!act.close) {
+      e.wide = 0;
+      e.jaw = damp(e.jaw, limp ? 0.3 : Math.max(hurt * 0.8, act.panic ? 0.45 : 0, talk), 16, dt);
+      return;
+    }
+    // What he feels comes over his face in a tenth of a second and goes in a second.
+    const m = this.mien;
+    for (const f of ['anger', 'fear', 'smile'] as const) m[f] = damp(m[f], limp ? 0 : act[f], act[f] > m[f] ? 14 : 3, dt);
+    this.pain = damp(this.pain, limp ? 0 : hurt > 0 ? 1 : mode === 'fall' ? 0.7 : 0, hurt > 0 ? 30 : 2.5, dt);
+    const says = act.speaks > 0;
+    m.open = damp(m.open, says ? act.open : talk * 1.6, 26, dt);
+    m.wide = damp(m.wide, says ? act.wide : talk > 0 ? Math.sin(time * 6.1 + this.id) * 0.5 : 0, 18, dt);
+    const { open, wide, anger, fear, smile } = m;
+    const pain = this.pain;
+    e.wide = fear * (1 - pain);
+    if (!limp) e.blink = Math.max(shut, hurt * 0.8, 0.22 * anger, 0.55 * pain, 0.12 * smile);
+    e.jaw = limp ? damp(e.jaw, 0.3, 16, dt) : Math.min(1, Math.max(0.62 * open, 0.4 * fear, 0.5 * pain, 0.1 * anger));
+    // Lips, corners, brows (inner, outer) and cheeks: mm of shift, the left side's, mirrored for the right.
+    const round = Math.max(0, -wide);
+    const spread = Math.max(0, wide);
+    const w = Math.max(open, Math.abs(wide) * 0.6);
+    const lip = this.soft;
+    lip[0]!.set(0, 1.6 * open + 2.6 * pain + 1.2 * anger + 0.8 * smile, 2.6 * round * w);
+    lip[1]!.set(0, -1.4 * open * (1 - round) - 1.2 * pain - 1.4 * fear, 2.8 * round * w - 0.5 * anger);
+    const x = 3.2 * spread * w - 5 * round * w + 5.2 * smile + 3 * fear + 3 * pain - 1.2 * anger;
+    const y = -3.4 * e.jaw + 4.8 * smile - 2.2 * fear - 2.2 * anger + 0.6 * pain;
+    const iy = 4.2 * fear - 4.6 * anger - 3.4 * pain + 0.8 * smile + 1.4 * open;
+    const ix = -1.8 * anger - 1.4 * pain - 0.8 * fear;
+    const oy = 1.2 * fear + 1.2 * anger - 2 * pain + 0.8 * smile + 1.4 * open;
+    const cy = 3.4 * smile + 3 * pain + 0.8 * anger;
+    for (const s of [0, 1] as const) {
+      const g = s ? -1 : 1;
+      lip[2 + s]!.set(g * x, y, 2 * round * w - 1.6 * (spread * w + smile));
+      lip[4 + s]!.set(g * ix, iy, 0);
+      lip[6 + s]!.set(0, oy, 0);
+      lip[8 + s]!.set(g * 0.6 * smile, cy, 1.2 * smile);
+    }
+    for (const v of lip) v.multiplyScalar(0.001);
   }
 
   // ---------------------------------------------------------------------------
@@ -872,6 +982,20 @@ export class Body {
     const turn = frame.multiply(T.s.copy(grip.q).invert());
     const at = T.a.copy(grip.wrist).applyQuaternion(turn).negate().add(this.p[r]!);
     return out.makeRotationFromQuaternion(turn).setPosition(at);
+  }
+
+  /** Hand `side` `up` m higher, turned as it is, the elbow where it bends now. */
+  raise(side: 0 | 1, up: number): void {
+    const r = ARMS[side];
+    const wrist = T.lift.copy(this.p[r + 2]!);
+    const pole = T.bend.addVectors(this.p[r]!, wrist).multiplyScalar(-0.5).add(this.p[r + 1]!);
+    wrist.y += up;
+    this.reach(side, wrist, pole, T.held.copy(this.q[r + 2]!).multiply(T.r.copy(this.rig.hands[side]!.toBone).invert()));
+  }
+
+  /** Between his lips. */
+  lips(out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(this.rig.eyes).add(T.b.set(0, -0.068, 0.012)).multiplyScalar(this.k).applyQuaternion(this.headTurn(T.q)).add(this.p[HEAD]!);
   }
 
   fingers(side: 0 | 1, pose: HandPose): void {

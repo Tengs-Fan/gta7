@@ -215,6 +215,8 @@ export class PedSystem {
       }
       // Some of them sat on the benches round him (a fifth of the crowd at most).
       for (let k = Math.round(this.targetCount / 5); k > 0 && count < this.targetCount && this.life.spawnSeated(ARRIVE_NEAR, true); k--) count++;
+      // An eighth at most stood against the walls and at the bus stops.
+      for (let k = Math.round(this.targetCount / 8); k > 0 && count < this.targetCount && this.life.spawnPosted(ARRIVE_NEAR, true); k--) count++;
       for (let tries = this.targetCount * 3; count < this.targetCount && tries > 0; tries--) if (this.trySpawn(me)) count++;
     } finally {
       this.arriving = false;
@@ -511,6 +513,7 @@ export class PedSystem {
     }
     for (const c of sim.characters) {
       if (c.removed || !c.brain || c.isLaw || c.isPlayer) continue;
+      this.life.leavePost(c, c.brain);
       if (c.state !== 'normal' && c.state !== 'swimming') {
         c.moveSpeed = 0;
         c.brain.dodge = 0;
@@ -1080,6 +1083,12 @@ export class PedSystem {
       } else {
         c.moveSpeed = 0;
         c.heading = moveAngleTowards(c.heading, Math.atan2(tp.x - c.pos.x, tp.z - c.pos.z), 12 * dt);
+        const side = this.elbowRoom(c, t);
+        if (side !== 0) {
+          c.moveX = (-(tp.z - c.pos.z) / (d || 1)) * side;
+          c.moveZ = ((tp.x - c.pos.x) / (d || 1)) * side;
+          c.moveSpeed = 1.8;
+        }
         // A man on the ground is let up first (and his first moments up do not count, see GET_UP_GRACE).
         if (c.fireCooldown <= 0 && !t.vehicle && t.state !== 'knocked') {
           // An ordinary person shoves first.
@@ -1090,6 +1099,22 @@ export class PedSystem {
         }
       }
     }
+  }
+
+  /**
+   * Which way (1 or -1, across his line to `t`) a man fighting `t` with his fists steps round him to be off someone else
+   * who does (the one who came to the city first stands): 0 where he has room.
+   */
+  private elbowRoom(c: Character, t: Character): number {
+    for (const o of this.sim.characters) {
+      if (o.id >= c.id || o.removed || o.state !== 'normal' || o.brain?.mode !== 'fight' || o.brain.target !== t) continue;
+      const ox = c.pos.x - o.pos.x;
+      const oz = c.pos.z - o.pos.z;
+      if (Math.hypot(ox, oz) > 0.9) continue;
+      const across = -(t.pos.z - c.pos.z) * ox + (t.pos.x - c.pos.x) * oz;
+      return Math.abs(across) > 0.02 ? Math.sign(across) : c.id % 2 ? 1 : -1;
+    }
+    return 0;
   }
 
   /**

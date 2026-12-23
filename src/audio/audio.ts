@@ -5,6 +5,7 @@
 import { clamp } from '../core/math';
 import { isWoman } from '../sim/appearance';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
+import { CONTACTS, findContact } from '../sim/missions/contacts';
 import { hollister } from '../sim/farm';
 import { dairyman } from '../sim/farms';
 import type { SimEvents } from '../sim/events';
@@ -24,6 +25,7 @@ import { dopplerFactor } from './doppler';
 import { EchoBank } from './echo';
 import { EngineVoice } from './engineVoice';
 import { FieldVoices } from './fieldVoices';
+import type { Mouth } from './lips';
 import { lifeSounds } from './lifeSounds';
 import { distanceCutoff, EXPLOSION_DUCK_RANGE, Glider, Mixer, mixTargets, OPEN_HZ, withinParam, type MixTargets } from './mixer';
 import { Newsroom } from './newsroom';
@@ -572,6 +574,16 @@ export class AudioEngine {
   /** Someone in the street shouts (barks.ts); counted in counters.voices. `woman`: whose voice, when it is a person's. */
   private bark(kind: BarkKind, who: number, x: number, y: number, z: number, woman?: boolean): void {
     if (this.ready() && this.barks!.say(kind, who, x, y, z, woman)) this.counters.voices++;
+  }
+
+  /** What `c`'s mouth does this moment (lips.ts), into `out`: false when no clip that plays is his. `ridesWith`: the car the player is in. */
+  mouthOf(c: Character, ridesWith: Vehicle | null, out: Mouth): boolean {
+    if (!this.ready()) return false;
+    if (this.barks!.mouth(c.id, out)) return true;
+    // (A line's speaker is a contact by name, or whoever rides with the player.)
+    if (c.isPlayer || (!c.contact && !(c.vehicle && c.vehicle === ridesWith))) return false;
+    const speaker = this.dialogue!.mouth(out);
+    return speaker !== null && (c.contact ? findContact(c.contact)?.name === speaker : !CONTACTS.some((k) => k.name === speaker));
   }
 
   /** `c` shouts from where he or she stands, in a voice of his or her own sex (sim/appearance.ts isWoman). */

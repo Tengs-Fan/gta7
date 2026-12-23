@@ -405,6 +405,7 @@ export class GameRenderer {
     this.softwareMaterials?.apply(this.regatta.mesh);
     this.softwareMaterials?.apply(this.activityFx.group);
     this.scene.add(this.streetLighting.group, this.footShadows.mesh);
+    this.crowd.smoke = (x, y, z, vx, vy, vz) => this.effects.puff(x, y, z, vx, vy, vz, 1.3, 0.05, 0.42, 0xd8dade, 0xc4c8ce, 0.07, 0.1, 2.2);
     this.scene.add(this.city.group, this.props.group, this.crowd.group, this.effects.group, this.markers.group, this.lightSprites.group, this.vehicleParts.group, this.throwView.group);
     this.lightSprites.haze.attach(this.props.group.getObjectByName('lampHalos'));
     this.softwareMaterials?.apply(this.city.group);
