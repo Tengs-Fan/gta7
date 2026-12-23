@@ -2021,7 +2021,7 @@ export class CrowdView {
       }
       if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > 200 * 200) continue;
       // Player characters (the local one and the other players' in multiplayer) are whole at once; pedestrians fade in.
-      const fade = this.fadeFor(c, c === this.player || c.role === 'player', dt);
+      const fade = this.fadeFor(c, c === this.player || c.role === 'player' || !!c.talk || this.saysNow(c), dt);
       fade.foot = true;
       this.drawFade = fade.f;
       const share = this.farShare(c, fade, dt);
@@ -2106,7 +2106,7 @@ export class CrowdView {
   }
 
   /**
-   * The fade `c` is drawn with this frame: 0 the first time (the player and riders whole at once), then up by
+   * The fade `c` is drawn with this frame: 0 the first time (the player, riders and a scene's cast whole at once), then up by
    * dt / PED_FADE_IN a frame.
    */
   private fadeFor(c: Character, whole: boolean, dt: number): Fade {
@@ -2533,7 +2533,8 @@ export class CrowdView {
     a.reads = reads && c.sit > 0 ? 1 : 0;
     a.back = idles && (c.act === 'lean' || smokes) ? 1 : 0;
     a.wall = LEAN_OUT;
-    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (this.saysNow(c) ? 'talk' : 'listen') : watches ? 'move' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
+    a.pleads = handsUp && c.sit <= 0 && c.speed < 0.3 && this.saysNow(c);
+    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (a.pleads ? 'talk' : 'listen') : watches ? 'move' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
 
     // The chest a gun, a guard or a swing turns, rocked back by a shot.
     let kick = 0;
@@ -2625,9 +2626,9 @@ export class CrowdView {
       for (const side of [0, 1] as const) {
         const sg = side ? -1 : 1;
         const first = side ? b.lead * (1 - down) : 1 - b.lead;
-        const plea = b.stress * (0.3 + 0.7 * first);
+        const plea = Math.min(0.55, b.stress) * (0.25 + 0.75 * first);
         const drift = (side ? 1 - down : 1) * 0.025 * Math.sin(this.time * 1.6 + own + side * 1.3) + (side ? 1 - down : 1) * 0.004 * Math.sin(this.time * 47 + side);
-        S.pa.copy(side ? S.shR : S.shL).addScaledVector(high, (0.27 + drift + 0.07 * first - 0.2 * plea) * s).addScaledVector(left, sg * (0.17 - drift * 0.6) * s).addScaledVector(fwd, (0.1 + 0.05 * first + 0.42 * plea) * s);
+        S.pa.copy(side ? S.shR : S.shL).addScaledVector(high, (0.27 + drift + 0.07 * first - 0.42 * plea) * s).addScaledVector(left, sg * (0.17 - drift * 0.6) * s).addScaledVector(fwd, (0.1 + 0.05 * first + 0.8 * plea) * s);
         pole.copy(left).multiplyScalar(sg).addScaledVector(high, -0.7).addScaledVector(fwd, -0.2);
         S.pb.copy(high).addScaledVector(left, sg * 0.12);
         S.d1.copy(fwd);
