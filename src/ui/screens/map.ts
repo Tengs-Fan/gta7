@@ -23,7 +23,7 @@ import {
   type Blip,
   type MapCategory,
 } from '../mapRender';
-import { COUNTY_NAME, VALLEY_NAME } from '../../world/country';
+import { mapPlaces, paintMap, paintNames, paintTurf, streetRuns, turfName, turfNames } from '../cityMap';
 import { h, localPlayer, type MenuCtx } from './shared';
 
 /** The map zooms out to this many 1.5x steps (negative) from fitting the city, to show the county and the valley beyond it whole. */
@@ -154,6 +154,12 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   };
   showHint();
   const ctx = canvas.getContext('2d')!;
+  // The printed map under the icons, and what is lettered on it.
+  const sheet = document.createElement('canvas');
+  let sheetView = '';
+  const places = mapPlaces(sim.world);
+  const runs = streetRuns(sim.world);
+  const gangs = turfNames(sim.world.layout);
   // Start centred on the island showing the whole city, with as much sea north of it as south: the open sea runs on
   // north to Turbine Row (world/offshore.ts), a pan away, and the city keeps its size on the map.
   const b = sim.world.layout.bounds;
@@ -238,64 +244,30 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     }
     ctx.setTransform(bw / vw, 0, 0, bh / vh, 0, 0);
     const k = scale();
-    ctx.fillStyle = '#08111a';
-    ctx.fillRect(0, 0, vw, vh);
+    // The paper is drawn at the view's own scale, so it stays sharp at any zoom, and only when the view has changed.
+    const turf = layerOn('turf');
+    const view = [cx, cz, k, bw, bh, turf, document.fonts?.status].join();
+    if (view !== sheetView) {
+      sheetView = view;
+      sheet.width = bw;
+      sheet.height = bh;
+      const s = sheet.getContext('2d')!;
+      const kx = (k * bw) / vw;
+      const kz = (k * bh) / vh;
+      s.setTransform(kx, 0, 0, kz, bw / 2 - cx * kx, bh / 2 - cz * kz);
+      paintMap(s, sim.world, kx);
+      if (turf) paintTurf(s, sim.world.layout, kx);
+      s.setTransform(bw / vw, 0, 0, bh / vh, 0, 0);
+      paintNames(s, { cx, cz, k, w: vw, h: vh }, places, runs);
+      if (turf) for (const g of gangs) turfName(s, g, vw / 2 + (g.x - cx) * k, vh / 2 + (g.z - cz) * k);
+    }
+    ctx.drawImage(sheet, 0, 0, vw, vh);
     ctx.save();
     ctx.translate(vw / 2, vh / 2);
     ctx.scale(k / MAP_SCALE, k / MAP_SCALE);
     ctx.translate(-(cx - menus.map.minX) * MAP_SCALE, -(cz - menus.map.minZ) * MAP_SCALE);
-    ctx.drawImage(menus.map.canvas, 0, 0);
-    if (layerOn('turf')) ctx.drawImage(menus.map.turf, menus.map.turfX, menus.map.turfZ);
     drawPoliceOverlay(ctx, sim, menus.map, time, k / MAP_SCALE, localId);
     drawRegattaCourse(ctx, sim, menus.map, k / MAP_SCALE);
-    ctx.restore();
-    // District labels.
-    ctx.font = '700 15px Rajdhani, sans-serif';
-    ctx.textAlign = 'center';
-    const seen = new Set<string>();
-    for (const blk of sim.world.layout.blocks) {
-      if (seen.has(blk.zone)) continue;
-      if (blk.district === 'park' && zoom < 1) continue;
-      seen.add(blk.zone);
-      const group = sim.world.layout.blocks.filter((b) => b.zone === blk.zone);
-      let mx = group.reduce((a, b) => a + (b.rect.minX + b.rect.maxX) / 2, 0) / group.length;
-      let mz = group.reduce((a, b) => a + (b.rect.minZ + b.rect.maxZ) / 2, 0) / group.length;
-      // The middle of a district wrapped round another (Midtown round Downtown) lies in that one: there the label goes
-      // on the district's own block nearest to it.
-      if (sim.world.zoneName(mx, mz) !== blk.zone) {
-        const centre = (b: (typeof group)[number]) => ({ x: (b.rect.minX + b.rect.maxX) / 2, z: (b.rect.minZ + b.rect.maxZ) / 2 });
-        const near = group.map(centre).reduce((a, c) => (Math.hypot(c.x - mx, c.z - mz) < Math.hypot(a.x - mx, a.z - mz) ? c : a));
-        mx = near.x;
-        mz = near.z;
-      }
-      const sx = vw / 2 + (mx - cx) * k;
-      const sy = vh / 2 + (mz - cz) * k;
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-      ctx.fillStyle = '#e8ecf2';
-      ctx.strokeText(blk.zone.toUpperCase(), sx, sy);
-      ctx.fillText(blk.zone.toUpperCase(), sx, sy);
-    }
-    // Las Lomas County and Las Lomas Valley: their names across them, and zoomed in, every plot's.
-    const label = (text: string, x: number, z: number) => {
-      const sx = vw / 2 + (x - cx) * k;
-      const sy = vh / 2 + (z - cz) * k;
-      ctx.strokeText(text, sx, sy);
-      ctx.fillText(text, sx, sy);
-    };
-    const country = sim.world.layout.country;
-    if (zoom >= 1) {
-      for (const p of country.plots) label(p.name.toUpperCase(), (p.rect.minX + p.rect.maxX) / 2, (p.rect.minZ + p.rect.maxZ) / 2);
-      // The places inside the plots: Lake Lomas's campground and Pinewood's fire lookout.
-      ctx.save();
-      ctx.font = '700 12px Rajdhani, sans-serif';
-      for (const l of country.lakeland.labels) label(l.name.toUpperCase(), l.x, l.z);
-      ctx.restore();
-    }
-    ctx.save();
-    ctx.font = '700 22px Rajdhani, sans-serif';
-    label(COUNTY_NAME.toUpperCase(), -1130, 0);
-    label(VALLEY_NAME.toUpperCase(), -1940, 20);
     ctx.restore();
     // The waypoint goes first, under the rest: a contact's L / D on the same spot stays on top; you go on top of all.
     const wp = menus.host.waypoint();

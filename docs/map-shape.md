@@ -15,6 +15,8 @@ This page is the contract for changing that. It replaces "The road network stays
 
 ## Agreed since
 
+- Buildings follow their street on a bent plan: `src/world/rows.ts` (pure, the houses builder's) lays a block's parcels, `layRows(outline, sides, district, rng): { frame, rect, fronts, kind: 'row' | 'corner' | 'inside' | 'paved' }[]`; the generator puts a building, a car park or a yard on each. Blocks with a special place keep their one lot.
+- `src/world/wedges.ts` (pure, the houses builder's) plants what the parcels leave at a pavement; called last, on a bent plan only.
 - The rule everywhere: a rectangle or a side is in a plan and has a frame beside it; a point or a heading is in the world.
 - `Place` (shops.ts): `rect`, `solids`, `bay` in the building's plan, with `place.frame`; `ax, az, ux, uz`, `at()`, `door`, `clerk`, `till`, `goods`, `heading()` in the world.
 - `Attraction` has its block's `frame`; its rectangles and the silo are in the plan, its spots and props in the world.
@@ -22,8 +24,6 @@ This page is the contract for changing that. It replaces "The road network stays
 - `housePaving()` returns rectangles that carry their frame.
 - `src/render/city/{parks,parkGround,flowerBeds,lanterns}.ts` are the streets builder's.
 - `Street.trimA`, `trimB`: metres along `pts` from each end to where the junction stops, the one number for lane ends, crossings, signals, stop lines and paint. Against each neighbouring arm at angle t with half width h2 (its own h1): (h2 + h1 cos t) / sin t, the larger of the two sides; an arm nearly straight across counts for nothing. The zebra lies from trim to trim + `CROSSWALK_W`, lanes start and end after it.
-- `layout.kerbs` (`pts`, `kind: 'ring' | 'quay'`): kerbs that belong to no block, built and walked like an outline.
-- `layout.coast` (`pts`, `edge` per edge: quay, beach, rock or cliff): closed curves, land inside, clockwise from above. `layout.beach` (`top`, `foot`): the sand falls evenly between two lines with the same number of points. `baseGround` is the only truth about water and land; maps for shaders are baked from it.
 
 ## What the plan gives, and what comes of it
 

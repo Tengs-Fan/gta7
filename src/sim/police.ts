@@ -5,6 +5,7 @@ import { circleVsObb, makeContact } from '../core/collision';
 import { clamp, moveAngleTowards, pointSegDist, wrapAngle } from '../core/math';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { COUNTY_BOUNDS, inValley, pastCitySea } from '../world/country';
+import { inPlanRect, localX, localZ, toWorld } from '../world/frame';
 import { rectContains, type Deck } from '../world/layout';
 import type { Lane } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
@@ -1658,7 +1659,7 @@ export class PoliceSystem {
     let deck: Deck | null = null;
     let exit: DeckExit | null = null;
     for (const d of world.layout.decks) {
-      if (c.pos.y < d.y - 0.3 || !rectContains(d.rect, c.pos.x, c.pos.z)) continue;
+      if (c.pos.y < d.y - 0.3 || !inPlanRect(d.frame, d.rect, c.pos.x, c.pos.z)) continue;
       const e = deckExit(world, d);
       // Where a finger pier meets the main deck he stands on both: the one with the end on land.
       if (e && (!exit || (e.land && !exit.land))) {
@@ -1670,14 +1671,15 @@ export class PoliceSystem {
       this.deckLines.delete(c);
       return null;
     }
-    const r = deck.rect;
+    const { rect: r, frame: f } = deck;
     const pp = this.pp();
     const clear = Math.min(2.5, Math.hypot(pp.x - c.pos.x, pp.z - c.pos.z) - 0.1);
-    // Along the deck (u) and across it (w).
+    // Along the deck (u) and across it (w), in its plan.
     const alongX = exit.nx !== 0;
-    const at = (u: number, w: number) => (alongX ? { x: u, z: w } : { x: w, z: u });
-    const u0 = alongX ? c.pos.x : c.pos.z;
-    const w0 = alongX ? c.pos.z : c.pos.x;
+    const at = (u: number, w: number) => (alongX ? toWorld(f, u, w) : toWorld(f, w, u));
+    const [px, pz] = [localX(f, c.pos.x, c.pos.z), localZ(f, c.pos.x, c.pos.z)];
+    const u0 = alongX ? px : pz;
+    const w0 = alongX ? pz : px;
     const wMin = alongX ? r.minZ : r.minX;
     const wMax = alongX ? r.maxZ : r.maxX;
     // Just past the end: off the deck on land, or 1 m into the deck it joins.
@@ -1697,7 +1699,7 @@ export class PoliceSystem {
     // a quarter metre apart, 0.5 m in from the edges).
     const kept = this.deckLines.get(c);
     let w = kept && kept.deck === deck ? kept.w : clamp(w0, wMin + 1, wMax - 1);
-    if (passesBy(pp, c, at(end, w), clear)) w = (alongX ? pp.z : pp.x) > (wMin + wMax) / 2 ? wMin + 1 : wMax - 1;
+    if (passesBy(pp, c, at(end, w), clear)) w = (alongX ? localZ(f, pp.x, pp.z) : localX(f, pp.x, pp.z)) > (wMin + wMax) / 2 ? wMin + 1 : wMax - 1;
     if (!clearLine(w)) {
       let best = w;
       let bd = Infinity;
@@ -1726,13 +1728,17 @@ export class PoliceSystem {
     let x = tx;
     let z = tz;
     for (let i = 0; i < 3; i++) {
-      const d = world.layout.decks.find((o) => rectContains(o.rect, x, z));
-      if (!d || (c.pos.y >= d.y - 0.3 && rectContains(d.rect, c.pos.x, c.pos.z))) break;
+      const d = world.layout.decks.find((o) => inPlanRect(o.frame, o.rect, x, z));
+      if (!d || (c.pos.y >= d.y - 0.3 && inPlanRect(d.frame, d.rect, c.pos.x, c.pos.z))) break;
       const e = deckExit(world, d);
       if (!e) break;
-      const r = d.rect;
-      x = e.nx !== 0 ? (e.nx < 0 ? r.minX - 1 : r.maxX + 1) : clamp(x, r.minX + 1, r.maxX - 1);
-      z = e.nz !== 0 ? (e.nz < 0 ? r.minZ - 1 : r.maxZ + 1) : clamp(z, r.minZ + 1, r.maxZ - 1);
+      const { rect: r, frame: f } = d;
+      const [lx, lz] = [localX(f, x, z), localZ(f, x, z)];
+      ({ x, z } = toWorld(
+        f,
+        e.nx !== 0 ? (e.nx < 0 ? r.minX - 1 : r.maxX + 1) : clamp(lx, r.minX + 1, r.maxX - 1),
+        e.nz !== 0 ? (e.nz < 0 ? r.minZ - 1 : r.maxZ + 1) : clamp(lz, r.minZ + 1, r.maxZ - 1),
+      ));
       ends.push({ x, z });
     }
     for (let i = ends.length - 1; i >= 0; i--) if (Math.hypot(ends[i]!.x - c.pos.x, ends[i]!.z - c.pos.z) > 1.5) return ends[i]!;
@@ -2113,7 +2119,7 @@ function passesBy(p: { x: number; z: number }, c: Character, n: { x: number; z: 
   return pointSegDist(p.x, p.z, c.pos.x, c.pos.z, n.x, n.z) < clear;
 }
 
-/** The end of a deck by which one walks off it (see deckWay): the outward normal of that side of its rect, and whether it runs onto land rather than onto another deck. */
+/** The end of a deck by which one walks off it (see deckWay): the outward normal of that side of its rect, in its plan, and whether it runs onto land rather than onto another deck. */
 interface DeckExit {
   nx: number;
   nz: number;
@@ -2132,10 +2138,13 @@ function deckExit(world: StaticWorld, d: Deck): DeckExit | null {
   const r = d.rect;
   let join: DeckExit | null = null;
   for (const [nx, nz] of DECK_SIDES) {
-    const x = nx < 0 ? r.minX - 0.5 : nx > 0 ? r.maxX + 0.5 : (r.minX + r.maxX) / 2;
-    const z = nz < 0 ? r.minZ - 0.5 : nz > 0 ? r.maxZ + 0.5 : (r.minZ + r.maxZ) / 2;
+    const { x, z } = toWorld(
+      d.frame,
+      nx < 0 ? r.minX - 0.5 : nx > 0 ? r.maxX + 0.5 : (r.minX + r.maxX) / 2,
+      nz < 0 ? r.minZ - 0.5 : nz > 0 ? r.maxZ + 0.5 : (r.minZ + r.maxZ) / 2,
+    );
     if (world.baseGround(x, z) > WATER_Y) return { nx, nz, land: true };
-    if (!join && world.layout.decks.some((o) => o !== d && rectContains(o.rect, x, z))) join = { nx, nz, land: false };
+    if (!join && world.layout.decks.some((o) => o !== d && inPlanRect(o.frame, o.rect, x, z))) join = { nx, nz, land: false };
   }
   return join;
 }

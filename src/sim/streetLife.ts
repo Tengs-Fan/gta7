@@ -12,6 +12,7 @@
 import { angleDiff, clamp, lerp, moveAngleTowards, pointSegDist, smoothstep } from '../core/math';
 import { Rng } from '../core/rng';
 import { busStops } from '../world/busStops';
+import { toWorld, worldHeading } from '../world/frame';
 import { hashInts, type District } from '../world/layout';
 import type { StaticCollider } from '../world/colliders';
 import { randomAppearance } from './appearance';
@@ -407,8 +408,7 @@ export class StreetLife {
           : [t.minX, t.minZ, t.minX, t.maxZ, -1, 0];
         const len = Math.hypot(x1 - x0, z1 - z0);
         for (let s = 2.5; s <= len - 2.5; s += SHOP_STEP) {
-          const x = x0 + ((x1 - x0) * s) / len + nx * SHOP_OUT;
-          const z = z0 + ((z1 - z0) * s) / len + nz * SHOP_OUT;
+          const { x, z } = toWorld(bd.frame, x0 + ((x1 - x0) * s) / len + nx * SHOP_OUT, z0 + ((z1 - z0) * s) / len + nz * SHOP_OUT);
           if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) continue;
           let best = Infinity;
           let ea = -1;
@@ -431,7 +431,7 @@ export class StreetLife {
           const t = clamp(((x - na.x) * ex + (z - na.z) * ez) / (ex * ex + ez * ez || 1), 0, 1);
           if (!this.open(na.x + ex * t, na.z + ez * t, x, z)) continue;
           const district = world.districtAt(x, z);
-          const spot: WindowSpot = { x, z, yaw: Math.atan2(-nx, -nz), district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null };
+          const spot: WindowSpot = { x, z, yaw: worldHeading(bd.frame, Math.atan2(-nx, -nz)), district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null };
           this.windows.push(spot);
           for (const key of [this.edgeKey(ea, eb), this.edgeKey(eb, ea)]) {
             const list = this.windowsByEdge.get(key);
@@ -491,7 +491,8 @@ export class StreetLife {
         for (const end of [0, 1]) {
           const x = nx ? (nx > 0 ? t.maxX : t.minX) + nx * LEAN_OUT : end ? t.maxX - LEAN_CORNER : t.minX + LEAN_CORNER;
           const z = nz ? (nz > 0 ? t.maxZ : t.minZ) + nz * LEAN_OUT : end ? t.maxZ - LEAN_CORNER : t.minZ + LEAN_CORNER;
-          add('wall', x, z, Math.atan2(nx, nz));
+          const at = toWorld(bd.frame, x, z);
+          add('wall', at.x, at.z, worldHeading(bd.frame, Math.atan2(nx, nz)));
         }
       }
     }

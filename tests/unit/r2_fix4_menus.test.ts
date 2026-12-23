@@ -411,7 +411,7 @@ describe('the full-screen map canvas at the device pixel ratio (low)', () => {
       );
     };
     const one = drawn(1);
-    expect(one).toContain('"fillRect",[0,0,1280,720]');
+    expect(one).toContain('"drawImage",["CANVAS",0,0,1280,720]');
     expect(drawn(2)).toBe(one);
   });
 

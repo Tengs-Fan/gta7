@@ -550,6 +550,12 @@ export class CityShape {
     return xAtZ(this.beach.foot, z);
   }
 
+  /** The heights between which the beach runs. */
+  sandEnds(): readonly [number, number] {
+    const { top } = this.beach;
+    return [top[1]!, top[top.length - 1]!];
+  }
+
   /** Whether (x, z) lies seaward of Ocean Dr: the boardwalk and the beach. */
   isEast(x: number, z: number): boolean {
     return x > xAtZ(this.ring.E, z) + this.layout.vLines[this.n]!.width / 2;

@@ -2026,8 +2026,10 @@ function buildCoast(layout: CityLayout, rng: Rng): void {
 
   // Where the sand begins at z.
   const sand = (z: number) => (shape ? shape.sandTop(z) : beachStartX);
+  // A plan's beach may end short of the land's rectangle, and be narrower than the grid's.
+  const [sandMinZ, sandMaxZ] = shape ? shape.sandEnds() : [landMinZ, landMaxZ];
   // Boardwalk palms along the east coast.
-  for (let z = landMinZ + 20; z < landMaxZ - 20; z += 18) {
+  for (let z = sandMinZ + 20; z < sandMaxZ - 20; z += 18) {
     addProp(layout, 'palm', sand(z) - 2.2, z, rng.range(0, 6.28), rng.range(0.9, 1.2));
   }
   // The pier and the marina deck span the whole beach.
@@ -2042,8 +2044,8 @@ function buildCoast(layout: CityLayout, rng: Rng): void {
   const dryEnd = beachOffsetAt(WATER_Y + 0.15);
   for (let i = 0; i < 26; i++) {
     const off = rng.range(31.5, dryEnd);
-    const z = rng.range(landMinZ + 30, landMaxZ - 30);
-    const x = sand(z) + off;
+    const z = rng.range(sandMinZ + 30, sandMaxZ - 30);
+    const x = sand(z) + (shape ? (off * (shape.sandFoot(z) - sand(z))) / BEACH_W : off);
     const rot = rng.range(0, 6.28);
     const scale = rng.range(0.9, 1.3);
     if (rectContains(pierRect, x, z, 1.5) || rectContains(marinaMain, x, z, 1.5)) continue;
@@ -2191,7 +2193,8 @@ function buildRamps(layout: CityLayout): void {
   const { shape } = layout;
   if (shape) {
     // Where the grid has them, along the sand and the promenades as these run there.
-    for (const [z, way, height] of [[b.landMinZ + 150, 1, 2.6], [b.landMaxZ - 190, -1, 2.6]] as const) {
+    const [sandMinZ, sandMaxZ] = shape.sandEnds();
+    for (const [z, way, height] of [[Math.max(b.landMinZ + 150, sandMinZ + 200), 1, 2.6], [Math.min(b.landMaxZ - 190, sandMaxZ - 200), -1, 2.6]] as const) {
       const on = shape.sandTop(z + way * 40) - shape.sandTop(z - way * 10);
       addRamp(shape.sandTop(z) + 22, z, Math.atan2(on, way * 50), height);
     }
