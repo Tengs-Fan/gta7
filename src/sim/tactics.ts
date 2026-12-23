@@ -11,9 +11,9 @@
 // Everything is drawn from its own random generator.
 
 import { kerbRoom } from './buses';
-import { clamp, pointSegDist } from '../core/math';
+import { clamp } from '../core/math';
 import { Rng } from '../core/rng';
-import type { Lane } from '../world/roads';
+import { type Lane, laneDist, laneDX, laneDZ, laneX, laneZ } from '../world/roads';
 import type { Vehicle } from './entities';
 import { Manoeuvre, spinSide } from './panicDriving';
 import type { PlayerSlot } from './playerSlot';
@@ -303,23 +303,23 @@ export class Tactics {
     const speed = Math.max(pv.speed, 1);
     const fx = pv.vel.x / speed;
     const fz = pv.vel.z / speed;
-    const lanes = (pp.x < sim.world.bounds.landMinX ? sim.roads.lanes : sim.roads.gridLanes).filter((l) => pointSegDist(pp.x, pp.z, l.sx, l.sz, l.ex, l.ez) < 110);
+    const lanes = (pp.x < sim.world.bounds.landMinX ? sim.roads.lanes : sim.roads.gridLanes).filter((l) => laneDist(l, pp.x, pp.z) < 110);
     let best: Spot | null = null;
     let bd = Infinity;
     for (let tries = 0; tries < 40 && lanes.length > 0; tries++) {
       const lane = this.rng.pick(lanes);
       const s = this.rng.range(5, Math.max(6, lane.length - 8));
-      const x = lane.sx + lane.dx * s;
-      const z = lane.sz + lane.dz * s;
+      const x = laneX(lane, s);
+      const z = laneZ(lane, s);
       const dx = pp.x - x;
       const dz = pp.z - z;
       const d = Math.hypot(dx, dz);
       if (d < 45 || d > 130) continue;
       // Behind him, and its lane leading the way he goes or towards him.
-      if (dx * fx + dz * fz < 12 || (lane.dx * dx + lane.dz * dz) / d < 0.25) continue;
+      if (dx * fx + dz * fz < 12 || (laneDX(lane, s) * dx + laneDZ(lane, s) * dz) / d < 0.25) continue;
       if (d >= bd || !this.free(slot, x, z, 45)) continue;
       bd = d;
-      const turn = lane.dx * fx + lane.dz * fz < 0.7;
+      const turn = laneDX(lane, s) * fx + laneDZ(lane, s) * fz < 0.7;
       const left = lane.length - s;
       best = { lane, s, speed: Math.min(speed + 5, 38, turn ? Math.sqrt(100 + 12 * left) : 99) };
     }
@@ -335,8 +335,9 @@ export class Tactics {
     if (!pv || pv.speed < 6) return null;
     const ux = pv.vel.x / pv.speed;
     const uz = pv.vel.z / pv.speed;
-    let lane: Lane | null = roads.nearestLane(pp.x, pp.z, Math.atan2(ux, uz)).lane;
-    if (lane.dx * ux + lane.dz * uz < 0.7) return null;
+    const on = roads.nearestLane(pp.x, pp.z, Math.atan2(ux, uz));
+    let lane: Lane | null = on.lane;
+    if (laneDX(lane, on.s) * ux + laneDZ(lane, on.s) * uz < 0.7) return null;
     const spots: Spot[] = [];
     for (let n = 0; n < 6 && lane; n++) {
       const node = roads.nodes[lane.to]!;
@@ -357,8 +358,8 @@ export class Tactics {
     while (spots.length > 0) {
       const i = this.rng.int(0, spots.length - 1);
       const c = spots.splice(i, 1)[0]!;
-      const x = c.lane.sx + c.lane.dx * c.s;
-      const z = c.lane.sz + c.lane.dz * c.s;
+      const x = laneX(c.lane, c.s);
+      const z = laneZ(c.lane, c.s);
       if (this.free(slot, x, z, 30)) return c;
     }
     return null;

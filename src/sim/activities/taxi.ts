@@ -6,6 +6,7 @@ import { lineSeconds } from '../speech';
 import { fareOf, type Fare } from './fares';
 import { releaseCharacter } from './shared';
 import type { ActivityDef, ActivityHost, Objective } from './types';
+import { laneHeading } from '../../world/roads';
 
 export interface TaxiJob {
   kind: 'taxi';
@@ -297,7 +298,8 @@ export function placeOnSidewalk(host: ActivityHost, c: Character, v: Vehicle, to
     }
     return null;
   };
-  const road = sim.roads.nearestLane(v.pos.x, v.pos.z).lane.heading;
+  const on = sim.roads.nearestLane(v.pos.x, v.pos.z);
+  const road = laneHeading(on.lane, on.s);
   const sides: Array<[number, number]> = [[sx, sz], [-sx, -sz], [-Math.cos(road), Math.sin(road)], [Math.cos(road), -Math.sin(road)]];
   const found = sides.map(([dx, dz]) => ({ dx, dz, d: curb(dx, dz) })).filter((f): f is { dx: number; dz: number; d: number } => f.d !== null);
   // (Never at a drop-off, where the cab is stopped: he gets out on his destination's side.)

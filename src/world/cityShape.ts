@@ -137,9 +137,7 @@ export class CityShape {
     this.asphalt = new OutlineIndex([...this.faces.map((f) => f.pts), ...canalLoops]);
     for (let bj = 0; bj < n; bj++) {
       for (let bi = 0; bi < n; bi++) {
-        const side = (v: boolean, i: number, j: number) => this.lines.get(streetKey(v, i, j))!;
-        const loop = [...side(false, bi, bj), ...side(true, bi + 1, bj), ...reversed(side(false, bi, bj + 1)), ...reversed(side(true, bi, bj))];
-        this.cellLoops.push(new OutlineIndex([Float64Array.from(loop)]));
+        this.cellLoops.push(new OutlineIndex([this.loopRound(bi, bj, bi, bj)]));
       }
     }
     const side = (vertical: boolean, l: number) => runOn(Float64Array.from(Array.from({ length: n }, (_, k) => [...this.lines.get(streetKey(vertical, vertical ? l : k, vertical ? k : l))!]).flat()), 80);
@@ -622,6 +620,20 @@ export class CityShape {
       }
     }
     return out;
+  }
+
+  /** The middles of the streets round the cells bi..bi2 by bj..bj2, clockwise. */
+  loopRound(bi: number, bj: number, bi2: number, bj2: number): Float64Array {
+    const pts: number[] = [];
+    const add = (v: boolean, i: number, j: number, back: boolean) => {
+      const l = this.lines.get(streetKey(v, i, j))!;
+      pts.push(...(back ? reversed(l) : l));
+    };
+    for (let i = bi; i <= bi2; i++) add(false, i, bj, false);
+    for (let j = bj; j <= bj2; j++) add(true, bi2 + 1, j, false);
+    for (let i = bi2; i >= bi; i--) add(false, i, bj2 + 1, true);
+    for (let j = bj2; j >= bj; j--) add(true, bi, j, true);
+    return Float64Array.from(pts);
   }
 
   /** The cell under (x, z) (bj * n + bi), between the middles of the streets round it; -1 outside the ring road. */
