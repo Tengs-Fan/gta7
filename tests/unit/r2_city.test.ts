@@ -91,6 +91,7 @@ vi.mock('three', async (importOriginal) => {
     getActiveMipmapLevel(): number {
       return 0;
     }
+    setOpaqueSort(): void {}
     setEffects(): void {}
     compile(): void {}
     render(): void {}

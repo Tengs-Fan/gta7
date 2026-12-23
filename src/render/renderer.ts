@@ -18,6 +18,7 @@ import { FAR_AHEAD, FAR_BIAS_M, FAR_NORMAL_BIAS, installCascadeShadows, LampShad
 import { AirPass } from './air';
 import { CanyonLight } from './canyonLight';
 import { nightSources } from './streetLighting';
+import { nearestFirst } from './drawOrder';
 import { installInteriorLight, interiorsOf, wallFieldOf, wallFieldTexture } from './interiorLight';
 import { LightSprites, BLOOM_THRESHOLD, STREAK_RANGE, type LampGlow } from './lightSprites';
 import { LocalReflections } from './localReflections';
@@ -347,6 +348,7 @@ export class GameRenderer {
     this.renderer.toneMappingExposure = 1;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.setOpaqueSort(nearestFirst as Parameters<THREE.WebGLRenderer['setOpaqueSort']>[0]);
     this.hookShadowMap();
     // The HDR output pass would otherwise reset the counters; reset them per frame instead.
     this.renderer.info.autoReset = false;
