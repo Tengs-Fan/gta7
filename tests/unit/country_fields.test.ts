@@ -133,7 +133,7 @@ describe('Las Lomas County: drawing the fields', () => {
         const f = biggest(crop);
         const x = rectCX(f.rect);
         const z = rectCZ(f.rect);
-        view.fields.update(x, 3, z, 1, 0);
+        view.fields.update(x, 3, z);
         const m = pool(crop);
         const ring = poolRadius(crop === 'wheat' ? CROP_RING[tier].wheatRing : CROP_RING[tier].ring);
         const cx = (Math.floor(x / FIELD_CELL) + 0.5) * FIELD_CELL;
@@ -161,37 +161,37 @@ describe('Las Lomas County: drawing the fields', () => {
     const f = biggest('corn');
     const x = rectCX(f.rect);
     const z = rectCZ(f.rect);
-    view.fields.update(x, 3, z, 1, 0);
+    view.fields.update(x, 3, z);
     const a = plants('corn');
-    view.fields.update(x + FIELD_CELL, 3, z, 1, 0);
+    view.fields.update(x + FIELD_CELL, 3, z);
     const b = plants('corn');
-    view.fields.update(x, 3, z, 1, 0);
+    view.fields.update(x, 3, z);
     expect([...plants('corn').keys()].sort()).toEqual([...a.keys()].sort());
     // Every plant both rings hold stands at the same spot in both.
     const shared = [...b.keys()].filter((k) => a.has(k));
     expect(shared.length).toBeGreaterThan(a.size * 0.5);
     // High over the corn (a helicopter's view), and far from the fields (the city), the pools are empty.
-    view.fields.update(x, 45, z, 1, 0);
+    view.fields.update(x, 45, z);
     expect(pool('corn').count).toBe(0);
-    view.fields.update(x, 3, z, 1, 0);
+    view.fields.update(x, 3, z);
     expect(pool('corn').count).toBe(a.size);
-    view.fields.update(0, 3, 0, 1, 0);
+    view.fields.update(0, 3, 0);
     for (const crop of ['corn', 'wheat', 'sunflower'] as const) expect(pool(crop).count).toBe(0);
   });
 
   it('uploads only the plants a pool holds, and far from the fields refills, uploads and draws nothing', () => {
     view.setTier('high');
     const f = biggest('corn');
-    view.fields.update(rectCX(f.rect), 3, rectCZ(f.rect), 1, 0);
+    view.fields.update(rectCX(f.rect), 3, rectCZ(f.rect));
     const corn = pool('corn');
     expect(corn.visible).toBe(true);
     expect(corn.instanceMatrix.updateRanges).toEqual([{ start: 0, count: corn.count * 16 }]);
     expect(corn.instanceColor!.updateRanges).toEqual([{ start: 0, count: corn.count * 3 }]);
     // Into the city: the pools are emptied once, then left alone cell after cell.
-    view.fields.update(0.5, 3, 0.5, 1, 0);
+    view.fields.update(0.5, 3, 0.5);
     const pools = (['corn', 'wheat', 'sunflower'] as const).map(pool);
     const versions = pools.map((p) => p.instanceMatrix.version);
-    for (let x = 16; x < 176; x += FIELD_CELL) view.fields.update(x + 0.5, 3, 0.5, 1, 0);
+    for (let x = 16; x < 176; x += FIELD_CELL) view.fields.update(x + 0.5, 3, 0.5);
     expect(pools.map((p) => p.instanceMatrix.version)).toEqual(versions);
     for (const p of pools) {
       expect(p.count).toBe(0);
@@ -278,14 +278,14 @@ describe('Las Lomas County: drawing the fields', () => {
     const f = biggest('wheat');
     const x = rectCX(f.rect) + 0.3;
     const z = rectCZ(f.rect) + 0.3;
-    view.fields.update(x, 1.7, z, 1, 0);
+    view.fields.update(x, 1.7, z);
     const before = pool('wheat').instanceMatrix.version;
     // Within the cell the ring follows the camera and nothing is refilled.
     const ringU = () => (view.fields as unknown as { u: { uWheatRing: { value: THREE.Vector4 } } }).u.uWheatRing.value;
     const cx = (Math.floor(x / FIELD_CELL) + 0.5) * FIELD_CELL;
     const cz = (Math.floor(z / FIELD_CELL) + 0.5) * FIELD_CELL;
     for (const [px, pz] of [[cx - 3.9, cz - 3.9], [cx + 3.9, cz + 3.9], [cx + 3.9, cz - 3.9]] as const) {
-      view.fields.update(px, 1.7, pz, 1, 0);
+      view.fields.update(px, 1.7, pz);
       expect(pool('wheat').instanceMatrix.version).toBe(before);
       expect([ringU().x, ringU().y, ringU().z]).toEqual([px, pz, CROP_RING.medium.wheatRing]);
       // Every plant of the ring round the camera is in the pool, so none pops in at its edge.

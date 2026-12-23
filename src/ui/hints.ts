@@ -87,6 +87,12 @@ const RULES: readonly Rule[] = [
     when: (sim, me) => calm(sim, me) && me.wanted.starCause === 'always',
   },
   {
+    id: 'lookBack',
+    text: 'Hold <kbd>C</kbd> to see who is behind you.',
+    duration: 6,
+    when: (_sim, me) => me.wanted.level > 0 && !me.down && me.character.vehicle?.driver === me.character && me.character.vehicle.speed > 6,
+  },
+  {
     id: 'wanted',
     text: 'Break line of sight and leave the search area, or drive into a Spray Shack (S on the radar).',
     duration: 8,

@@ -9,6 +9,7 @@ import type { Marker } from '../sim/interactions';
 import { pickupIconColor } from '../sim/pickups';
 import { SPOT_RADIUS, SPOTLIGHT_DARK } from '../sim/wanted';
 import { beamTexture } from './textures';
+import { helicopterModel, poseHelicopter } from './helicopter';
 import { pickupModel } from './weaponModels';
 
 const beamTex = beamTexture();
@@ -41,6 +42,36 @@ export function beamFade(cam: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3)
   const t = l2 > 1e-9 ? THREE.MathUtils.clamp(((cam.x - a.x) * abx + (cam.y - a.y) * aby + (cam.z - a.z) * abz) / l2, 0, 1) : 0;
   const d = Math.hypot(cam.x - (a.x + abx * t), cam.y - (a.y + aby * t), cam.z - (a.z + abz * t));
   return THREE.MathUtils.clamp((d - SPOT_CLEAR) / SPOT_FADE, 0, 1);
+}
+
+/** A helicopter of plain shapes, for when the model's file is not loaded. */
+function plainHelicopter(): THREE.Group {
+  const g = new THREE.Group();
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1d2a44, roughness: 0.4, metalness: 0.4 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.4, metalness: 0.3 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x112233, roughness: 0.05, metalness: 0.9 });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(1.5, 16, 10).scale(1, 0.85, 1.7), dark);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(1.1, 12, 8).scale(1, 0.8, 1).translate(0, 0.1, 1.5), glass);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.05, 0.35, 2.4), white);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.4, 5.5).translate(0, 0.3, -4.2), dark);
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.2, 0.8).translate(0, 0.9, -6.7), dark);
+  const skids = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 3.4).translate(0.9, -1.35, 0), dark);
+  const skids2 = skids.clone();
+  skids2.position.x = -1.8;
+  const rotor = new THREE.Group();
+  rotor.name = 'rotor';
+  rotor.position.y = 1.45;
+  rotor.add(new THREE.Mesh(new THREE.BoxGeometry(11, 0.06, 0.32), dark), new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 11), dark));
+  const tailRotor = new THREE.Group();
+  tailRotor.name = 'tailRotor';
+  tailRotor.position.set(0.25, 0.9, -6.7);
+  tailRotor.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.8, 0.18), dark));
+  g.add(body, nose, stripe, tail, fin, skids, skids2, rotor, tailRotor);
+  g.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.castShadow = true;
+  });
+  g.rotation.order = 'YXZ';
+  return g;
 }
 
 /** The beam: additive, front faces only, unfogged, brightest at the lamp and gone at the ground. */
@@ -687,7 +718,7 @@ export class MarkerView {
       let v = this.heliViews.get(h.id);
       if (!v) v = this.newHeli(h.id);
       v.g.position.set(h.pos.x, h.pos.y, h.pos.z);
-      v.g.rotation.set(h.crashing ? Math.sin(h.rotor * 0.3) * 0.4 : -h.vel.z * 0.0, h.heading, 0);
+      poseHelicopter(v.g, h);
       v.rotor.rotation.y = h.rotor;
       v.tail.rotation.x = h.rotor * 1.6;
       // From the darkness at which the crew sees only by it (see WantedSystem.heliSees).
@@ -718,6 +749,11 @@ export class MarkerView {
     }
   }
 
+  /** A helicopter to compile its shaders with before the first one comes. */
+  helicopterProbe(): THREE.Object3D {
+    return (this.heliTemplate ??= this.buildHeli()).g.clone();
+  }
+
   private newHeli(id: number) {
     const t = (this.heliTemplate ??= this.buildHeli());
     // clone() shares geometry and materials; transforms and visibility stay per view. The beam has
@@ -734,31 +770,7 @@ export class MarkerView {
   }
 
   private buildHeli(): { g: THREE.Group; cone: THREE.Mesh; pool: THREE.Mesh } {
-    const g = new THREE.Group();
-    const dark = new THREE.MeshStandardMaterial({ color: 0x1d2a44, roughness: 0.4, metalness: 0.4 });
-    const white = new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.4, metalness: 0.3 });
-    const glass = new THREE.MeshStandardMaterial({ color: 0x112233, roughness: 0.05, metalness: 0.9 });
-    const body = new THREE.Mesh(new THREE.SphereGeometry(1.5, 16, 10).scale(1, 0.85, 1.7), dark);
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(1.1, 12, 8).scale(1, 0.8, 1).translate(0, 0.1, 1.5), glass);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.05, 0.35, 2.4), white);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.4, 5.5).translate(0, 0.3, -4.2), dark);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.2, 0.8).translate(0, 0.9, -6.7), dark);
-    const skids = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 3.4).translate(0.9, -1.35, 0), dark);
-    const skids2 = skids.clone();
-    skids2.position.x = -1.8;
-    const rotor = new THREE.Group();
-    rotor.name = 'rotor';
-    rotor.position.y = 1.45;
-    rotor.add(new THREE.Mesh(new THREE.BoxGeometry(11, 0.06, 0.32), dark), new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 11), dark));
-    const tailRotor = new THREE.Group();
-    tailRotor.name = 'tailRotor';
-    tailRotor.position.set(0.25, 0.9, -6.7);
-    tailRotor.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.8, 0.18), dark));
-    g.add(body, nose, stripe, tail, fin, skids, skids2, rotor, tailRotor);
-    g.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.castShadow = true;
-    });
-    g.rotation.order = 'YXZ';
+    const g = helicopterModel() ?? plainHelicopter();
     // The beam lands on the pool: both SPOT_RADIUS wide on the ground.
     const coneGeo = new THREE.ConeGeometry(SPOT_RADIUS, 1, 20, 1, true).translate(0, -0.5, 0);
     const cone = new THREE.Mesh(coneGeo, spotlightMaterial());

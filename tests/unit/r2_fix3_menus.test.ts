@@ -307,7 +307,7 @@ function aSave(money = 4321): SaveData {
 
 function makeMenus(over: Partial<MenuHost> = {}) {
   let saved = true;
-  let settings: Settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, mapLayers: {} };
+  let settings: Settings = { quality: 'high', master: 0.8, music: 0.6, sfx: 0.85, sensitivity: 1, invertY: false, fov: 68, hints: true, hintsSeen: [], weather: 'dynamic', lightningFlashes: true, bindings: DEFAULT_BINDINGS, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, reducedMotion: false, mapLayers: {} };
   let waypoint: { x: number; z: number } | null = null;
   const host = {
     hasSave: () => saved,
@@ -599,6 +599,7 @@ describe('CONTROLS, STATS and CREDITS scroll with the keyboard and a pad (medium
     const rows = [...pad.matchAll(/<div><span>([^<]*)<\/span><span>([^<]*)<\/span><\/div>/g)].map((m) => `${m[1]}: ${m[2]}`);
     expect(rows).toContain('Horn (in a vehicle): L3');
     expect(rows).toContain('Camera distance: R3');
+    expect(rows).toContain('Look back (in a vehicle): hold R3');
     expect(rows).toContain('Shoot from a vehicle: X');
     expect(rows).toContain('Shoot (on foot) / Accelerate: RT');
     expect(rows.some((r) => r.startsWith('Accelerate / Shoot'))).toBe(false);

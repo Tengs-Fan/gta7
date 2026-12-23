@@ -25,9 +25,11 @@ const PARTS = { top: new Set([1, 2, 3, 6, 7, 10, 11]), legs: new Set([14, 15, 18
 
 const mean = (list) => list.reduce((a, c) => [a[0] + c[0], a[1] + c[1], a[2] + c[2]], [0, 0, 0]).map((v) => v / Math.max(1, list.length));
 const EVEN = 0.9;
+/** The story's contacts (render/avatars.ts CONTACT_CAST) always wear their own. */
+const OWN = ['business_female_02', 'business_female_04', 'business_male_05'];
 const cloth = {};
 const sheet = [];
-for (const f of readdirSync(dir).filter((f) => f.endsWith('.glb'))) {
+for (const f of readdirSync(dir).filter((f) => f.endsWith('.glb') && !OWN.includes(f.slice(0, -4)))) {
   const root = (await io.readBinary(readFileSync(dir + f))).getRoot();
   const prim = root.listNodes().find((n) => n.getName() === 'lod0').getMesh().listPrimitives()[0];
   const { data, info } = await sharp(root.listMaterials()[0].getBaseColorTexture().getImage()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });

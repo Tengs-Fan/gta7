@@ -1132,20 +1132,20 @@ export function ownGear(kind: VehicleKind): GearPiece[] | null {
     return out;
   }
   if (kind === 'firetruck') {
-    lightBar(out, 1.7, 2.51, 0.68, row);
+    lightBar(out, 1.9, 2.565, 3.53, row);
     for (const side of [-1, 1]) out.push({ shape: 'lens', size: [0.14, 0.12, 0.1], at: [side * (hw - 0.14), 2.39, -L / 2 + 0.14], role: side > 0 ? 'flashRedA' : 'flashRedB' });
     return out;
   }
   if (kind === 'ambulance') {
     // Warning lenses across the box's front over the cab, beacons at its upper corners, scene lights and the emblem.
-    row.forEach((role, i) => out.push({ shape: 'lens', size: [0.24, 0.1, 0.045], at: [-0.75 + i * 0.3, 2.24, -0.59], role }));
+    row.forEach((role, i) => out.push({ shape: 'lens', size: [0.24, 0.1, 0.045], at: [-0.75 + i * 0.3, 2.31, 0.03], role }));
     for (const side of [-1, 1]) {
       const turn: V3 = [0, side * Math.PI / 2, 0];
-      for (const [z, role] of [[-0.8, 'flashRedA'], [-L / 2 + 0.2, 'flashRedB']] as const) out.push({ shape: 'lens', size: [0.2, 0.09, 0.05], at: [side * hw, 2.28, z], turn, role });
-      out.push({ shape: 'lens', size: [0.18, 0.08, 0.04], at: [side * hw, 2.28, -1.62], turn, role: 'clear' });
+      for (const [z, role] of [[-0.18, 'flashRedA'], [-L / 2 + 0.2, 'flashRedB']] as const) out.push({ shape: 'lens', size: [0.2, 0.09, 0.05], at: [side * hw, 2.28, z], turn, role });
+      out.push({ shape: 'lens', size: [0.18, 0.08, 0.04], at: [side * hw, 2.28, -1.35], turn, role: 'clear' });
       out.push({ shape: 'lens', size: [0.2, 0.09, 0.05], at: [side * (hw - 0.2), 2.29, -L / 2 - 0.008], turn: [0, Math.PI, 0], role: side > 0 ? 'flashRedA' : 'flashRedB' });
       const [hex, heart] = emblem();
-      for (const [shape, role] of [[hex, 'emblemBlue'], [heart, 'emblemWhite']] as const) out.push({ shape, size: [1, 1, 1], at: [side * (hw + 0.003), 1.72, -1.66], turn: [0, side > 0 ? 0 : Math.PI, 0], role });
+      for (const [shape, role] of [[hex, 'emblemBlue'], [heart, 'emblemWhite']] as const) out.push({ shape, size: [1, 1, 1], at: [side * (hw + 0.003), 1.72, -1.35], turn: [0, side > 0 ? 0 : Math.PI, 0], role });
     }
     return out;
   }

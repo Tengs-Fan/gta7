@@ -6,12 +6,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Atlas } from './parts';
-import { NO_RECT, setGroundAttribute } from '../city/surfaces';
-import { GeoBuilder, type RGB } from '../geo';
+import { NO_RECT, rectRange, setGroundAttribute, type GroundRange } from '../city/surfaces';
+import type { Rect } from '../../world/layout';
+import { assets } from '../assets';
+import { GeoBuilder, type RGB, type UvMode } from '../geo';
 import { withGrime } from '../city/shopKit';
 import { streetKitReady } from '../city/streetFacade';
 import type { CountryView } from './index';
-import { withDirtScan } from './dirt';
+import { SPILL, withDirtScan } from './dirt';
 
 /** The height of the places' dirt over the flush ground. */
 export const DIRT_Y = 0.035;
@@ -28,6 +30,7 @@ export class PlacesKit {
   readonly atlas = Atlas.growing();
   /** Packed dirt on the flush ground (lots, drives, the dirt track), all the places' in one draw of the city's dirt. */
   readonly dirt = new GeoBuilder(false);
+  private readonly pads: GroundRange[] = [];
   private readonly blank: [number, number];
   private readonly places: Array<PlacePieces & { name: string }> = [];
 
@@ -52,14 +55,22 @@ export class PlacesKit {
     p.painted.quad(x - ax, y - h / 2, z - az, x + ax, y - h / 2, z + az, x + ax, y + h / 2, z + az, x - ax, y + h / 2, z - az, [u0, v[0], u1, v[0], u1, v[1], u0, v[1]], tint);
   }
 
-  /** Adds every place as a mesh of its own (shadow-casting, culled as a whole), all with one material, and the dirt. */
-  finish(view: CountryView): void {
+  /** A pad of dirt over the ground `h`, trodden out past its edges into the grass (dirt.ts); without the scans it keeps to them. */
+  pad(view: CountryView, r: Rect, h: (x: number, z: number) => number, uv: UvMode): void {
+    const out = view.city.software || !assets.texture('tex.land.orm') ? 0 : SPILL;
+    const start = this.dirt.vertexCount;
+    this.dirt.heightGrid(r.minX - out, r.minZ - out, r.maxX + out, r.maxZ + out, 4, h, uv);
+    this.pads.push(rectRange(start, this.dirt.vertexCount, [r.minX, r.minZ, r.maxX, r.maxZ]));
+  }
+
+  /** Adds every place as a mesh of its own (shadow-casting, culled as a whole), all with one material, which it returns, and the dirt. */
+  finish(view: CountryView): THREE.MeshStandardMaterial {
     const surfaces = view.city.ground;
-    const dirtMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt'), true), 'plain'));
+    const dirtMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt'), true), 'plain'), true);
     dirtMat.polygonOffset = true;
     dirtMat.polygonOffsetFactor = -1;
     dirtMat.polygonOffsetUnits = -1;
-    view.add(setGroundAttribute(this.dirt.build(), [], NO_RECT), dirtMat, { split: false, name: 'places-dirt' });
+    view.add(setGroundAttribute(this.dirt.build(), this.pads, NO_RECT), dirtMat, { split: false, name: 'places-dirt' });
     // Repeating along u, so tin and concrete run on round a silo or along a wall; every band spans the atlas's width.
     const map = this.atlas.texture();
     map.wrapS = THREE.RepeatWrapping;
@@ -83,5 +94,6 @@ export class PlacesKit {
       plain.dispose();
       view.add(geo, mat, { shadow: true, split: false, name: p.name });
     }
+    return mat;
   }
 }

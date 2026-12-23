@@ -12,8 +12,10 @@ import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { steerLimit } from '../sim/vehiclePhysics';
 import { bikeBody, type BikeBody } from './bikeBodies';
 import { bikeModel, type BikeModel, type LensPlace } from './bikeModels';
-import type { LampGlow } from './lightSprites';
+import { HEAD_COOL, HEAD_WARM, type LampGlow } from './lightSprites';
 import { mixedPaint } from './paintColors';
+import { lerp, moveTowards } from '../core/math';
+import { STILL } from './people/riding';
 import { setRiderMount, type RiderMount, type RiderSeatLayout } from './riders';
 import { paintMaterial as paint, paletteMaterial } from './shapeKit';
 import { PART_LAYER, SHADOW_LAYER, type VehiclePartBatches } from './vehicleBatches';
@@ -54,6 +56,9 @@ function lens(place: LensPlace, mat: THREE.Material): THREE.Mesh {
   return m;
 }
 
+/** The middle of a hand on a grip, in from the model's point on it (m). */
+const GRIP_IN = 0.022;
+
 type Mutable3 = { x: number; y: number; z: number };
 
 export class BikeView {
@@ -90,6 +95,7 @@ export class BikeView {
   private readonly seats: RiderSeatLayout[];
   private readonly hands: [Mutable3, Mutable3];
   private readonly mount: RiderMount;
+  private readonly stance: NonNullable<RiderMount['bike']>;
   private readonly tmp = new THREE.Vector3();
   private readonly mtx = new THREE.Matrix4();
   private spin = 0;
@@ -154,11 +160,12 @@ export class BikeView {
     this.tailLamp = lens(m.tailLamp, this.tailMat);
     this.body.add(this.tailLamp);
     this.lenses.push(this.tailLamp);
+    this.stance = { model: m, still: 0, grips: [new THREE.Matrix4(), new THREE.Matrix4()] };
     const d = m.seats[0]!;
     this.hands = [{ ...d.hands[0] }, { ...d.hands[1] }];
     this.seats = [{ ...d, hands: this.hands }, ...m.seats.slice(1)];
     const fade = this.fade;
-    this.mount = { frame: this.body, seats: this.seats, get level() { return fade.level; } };
+    this.mount = { frame: this.body, seats: this.seats, bike: this.stance, get level() { return fade.level; } };
   }
 
   private own(geo: THREE.BufferGeometry, mat: THREE.Material, name: string, parent: THREE.Object3D): THREE.Mesh {
@@ -321,7 +328,11 @@ export class BikeView {
     this.group.position.set(v.pos.x, v.pos.y, v.pos.z);
     this.group.rotation.set(-v.pitch, v.heading, v.roll);
     // +rotation.z swings the top towards -x, the bike's right: a positive lean is to the right.
-    this.leanGroup.rotation.z = v.lean;
+    // Stopped, its rider has a foot on the ground and the bike leans on it.
+    const stance = this.stance;
+    const stopped = v.driver && !v.destroyed && !v.toppled && !v.airborne && Math.abs(v.forwardSpeed) < (stance.still > 0.5 ? 1.6 : 1);
+    stance.still = moveTowards(stance.still, stopped ? 1 : 0, dt * (stopped ? 3 : 3.6));
+    this.leanGroup.rotation.z = lerp(v.lean, -STILL[m.style].lean, stance.still * stance.still * (3 - 2 * stance.still));
     this.wheelieGroup.rotation.x = -v.wheelie;
     this.steerGroup.rotation.y = -v.steer * steerLimit(s, v.forwardSpeed);
     this.spin += (v.forwardSpeed / m.wheelR) * dt;
@@ -337,6 +348,11 @@ export class BikeView {
       hands[i]!.x = p.x;
       hands[i]!.y = p.y;
       hands[i]!.z = p.z;
+      // (A palm's half in from where the bar ends; upright, whatever the fork's rake.)
+      p.copy(m.grips[i]!);
+      p.x -= Math.sign(p.x) * GRIP_IN;
+      p.applyMatrix4(this.mtx);
+      stance.grips[i]!.makeRotationY(this.steerGroup.rotation.y).setPosition(p);
     }
     // Lights with a rider aboard (a parked bike is dark), as VehicleView does for cars.
     this.lit = lampsLit(v, night);
@@ -373,7 +389,14 @@ export class BikeView {
       n++;
     };
     // One glow for the head lamps (a twin pair sits a hand's width apart: one light).
-    if (this.lit) add(this.heads.length > 1 ? this.midLamp() : this.heads[0]!, 'head', 1);
+    if (this.lit) {
+      const [a, b] = this.heads as [THREE.Mesh, THREE.Mesh?];
+      add(b ? this.midLamp() : a, 'head', 1);
+      const g = out[n - 1]!;
+      g.halfW = (a.scale.x + (b ? a.position.distanceTo(b.position) : 0)) / 2;
+      g.halfH = a.scale.y / 2;
+      g.tint = b ? HEAD_COOL : HEAD_WARM;
+    }
     if (v.braking) add(this.tailLamp, 'brake', -1);
     else if (this.lit) add(this.tailLamp, 'tail', -1);
     return n;

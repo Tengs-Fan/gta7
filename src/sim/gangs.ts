@@ -139,6 +139,8 @@ const WAR_CHANCE = 0.3;
 export const WAR_MAX = 75;
 export const WAR_COOLDOWN = 190;
 const WAR_SIDE = 3;
+/** No war of its own accord this near (m) a contact's place while the player has to do with them: its shots would have them duck, and break off a scene. */
+export const WAR_OFF_STORY = 65;
 
 export interface GangWar {
   id: number;
@@ -423,8 +425,8 @@ export class GangSystem implements SimSystem {
 
   /**
    * Starts a war at the border nearest the player: WAR_SIDE members of each gang on the sidewalks either side of the
-   * street between their turfs, 40-110 m from him (`near`: 15-60 m, the debug trigger), each going for the nearest of
-   * the other gang. Null when no spot for it turns up.
+   * street between their turfs, 40-110 m from him and off a contact's doorstep (`near`: 15-60 m, the
+   * debug trigger), each going for the nearest of the other gang. Null when no spot for it turns up.
    */
   startWar(border?: Border, near = false, around: PlayerSlot = this.sim.players[0]!): GangWar | null {
     const sim = this.sim;
@@ -443,6 +445,7 @@ export class GangSystem implements SimSystem {
       const d = Math.hypot(cx - pp.x, cz - pp.z);
       if (near ? d < 15 || d > 60 : d < 40 || d > 110) continue;
       if (!near && sim.players.length > 1 && sim.distToPlayer(cx, cz) < 40) continue;
+      if (!near && sim.missions.people.busyWithin(cx, cz, WAR_OFF_STORY)) continue;
       // Across the border: the normal to the street.
       const nx = -dz / len;
       const nz = dx / len;

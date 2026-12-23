@@ -261,6 +261,7 @@ export class Hud {
     this.root = document.createElement('div');
     this.root.className = 'hud';
     this.root.innerHTML = `
+      <div class="letterbox"><i></i><i></i></div>
       <div class="vignette" data-el="vignette"></div>
       <div class="district" data-el="place"><span>SAN AZURA</span><b data-el="district"></b></div>
       <div class="hud-right" data-el="column">
@@ -930,7 +931,7 @@ export class Hud {
     this.bigCur = m;
     this.bigTimer = m.duration;
     const big = this.el.big!;
-    big.className = `big show ${m.style}`;
+    big.className = `big show ${m.style}${this.root.classList.contains('scene') ? ' aside' : ''}`;
     this.el.bigT!.textContent = m.text;
     this.bigInVehicle = !!this.localCharacter()?.vehicle;
     this.renderBigSub(m);
@@ -1105,7 +1106,9 @@ export class Hud {
 
     // The prompt slot, under the help box at the top left: what stands where he is, else the job key's offer, which
     // waits for a title card (the card may need the column's room) but not for the help box above it.
-    const shownPrompt = prompt ?? (jobPrompt && !this.bigCur && this.bigQueue.length === 0 ? jobPrompt : null);
+    // A contact's next offer waits out the card that the last job was passed with: one thing at a time.
+    const ended = (this.bigCur?.style === 'passed' || this.bigQueue.some((b) => b.style === 'passed')) && !sim.missions.active && sim.interactions.current(this.me(sim))?.kind === 'mission';
+    const shownPrompt = (ended ? null : prompt) ?? (jobPrompt && !this.bigCur && this.bigQueue.length === 0 ? jobPrompt : null);
     if (shownPrompt) {
       this.renderPrompt(sim, shownPrompt);
       el.prompt!.classList.remove('hidden');
@@ -1215,9 +1218,14 @@ export class Hud {
     const driving = !!v && v.driver === this.me(sim).character;
     const riding = !!monorailRide(sim, this.me(sim));
     const swimming = this.me(sim).character.state === 'swimming';
+    const opening = !!sim.missions.opening;
+    const scene = !!sim.missions.scene || opening;
+    this.root.classList.toggle('scene', scene);
+    // A card up in a scene stands in its corner, and stays there if the scene ends before it does.
+    if (scene && this.bigCur) el.big!.classList.add('aside');
     // The line is a reminder for the moment the controls change: it fades once read, except on a train ride, where F is the one thing to do.
-    el.quickControls!.classList.toggle('faded', this.timers.controls <= 0 && !riding);
-    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${this.keys.keymap.version}`;
+    el.quickControls!.classList.toggle('faded', this.timers.controls <= 0 && !riding && !scene);
+    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${scene}:${opening}:${this.keys.keymap.version}`;
     const shownLine = `${mode}:${swimming}`;
     if (shownLine === this.controlLine) return;
     this.controlLine = shownLine;
@@ -1227,7 +1235,9 @@ export class Hud {
       this.timers.controls = CONTROLS_SECONDS;
       el.quickControls!.classList.remove('faded');
     }
-    const line = riding
+    const line = scene
+      ? `${opening ? '' : '<span><kbd>E</kbd> Next line</span>'}<span><kbd>Space</kbd> Skip scene</span>`
+      : riding
       ? '<span><kbd>F</kbd> Skip ride</span>'
       : driving
       ? `<span>${this.device === 'pad' ? `${padGlyph('rt')} / ${padGlyph('lt')}` : '<kbd>W</kbd><kbd>S</kbd>'} Drive</span>${boat ? '' : '<span><kbd>Space</kbd> Handbrake</span>'}<span><kbd>F</kbd> Exit</span>`
@@ -1236,7 +1246,7 @@ export class Hud {
       : swimming
       ? ''
       : '<span><kbd>Shift</kbd> Sprint</span><span><kbd>F</kbd> Enter car</span>';
-    el.quickControls!.innerHTML = formatKeys(`${line}<span><kbd>M</kbd> Map</span>`, this.device, { labels: this.keys, inVehicle });
+    el.quickControls!.innerHTML = formatKeys(`${line}${scene ? '' : '<span><kbd>M</kbd> Map</span>'}`, this.device, { labels: this.keys, inVehicle });
   }
 
   /**

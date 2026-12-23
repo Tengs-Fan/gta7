@@ -156,3 +156,5 @@ const O = new THREE.Vector3();
 export const WHEEL_GRIP = both((side, inward) => gripAt(side, O, new THREE.Vector3(inward * 0.4, 0.3, 0.9), new THREE.Vector3(0, 1, 0), HAND.wheel, undefined, 0.075, 0.024));
 export const BAR_GRIP = both((side, inward) => gripAt(side, O, new THREE.Vector3(inward * 0.12, -0.4, 0.9), new THREE.Vector3(inward, 0, 0), HAND.grip, undefined, 0.072, 0.028));
 export const LAP_GRIP = both((side, inward) => gripAt(side, O, new THREE.Vector3(inward * 0.45, -0.12, 0.9), new THREE.Vector3(inward, 0.15, 0), HAND.relaxed, undefined, 0.08, 0.02));
+/** Flat on the sides of whoever sits ahead (x to his left, y up his back, z ahead). */
+export const WAIST_GRIP = both((side, inward) => gripAt(side, O, new THREE.Vector3(inward * 0.8, -0.1, 0.58), new THREE.Vector3(0, 1, 0), HAND.relaxed, undefined, 0.085, 0.022));

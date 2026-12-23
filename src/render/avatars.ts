@@ -82,7 +82,10 @@ export const CAST = {
     f: ['female_adult_01', 'female_adult_02', 'female_adult_03', 'female_adult_04', 'female_adult_05', 'female_adult_07', 'female_adult_08', 'female_adult_09', 'female_adult_11', 'female_adult_12', 'female_adult_13', 'female_adult_14', 'female_adult_15', 'female_adult_17', 'business_female_01', 'female_party_02', 'sports_female_02'],
   },
 } as const;
+/** The story's contacts (sim/missions/people.ts), whom nobody else looks like. */
+export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'] };
 
+const X = new THREE.Vector3(1, 0, 0);
 const LIDS = [[0, 1], [1, 1], [0, -1], [1, -1]] as const;
 const T = {
   a: V(), b: V(), c: V(), s: V(), up: V(), target: V(), mid: V(), hinge: V(), eye: V(), q: Q(), r: Q(), body: Q(), head: Q(),
@@ -144,6 +147,7 @@ export class AvatarCrowd {
   private readonly head = new THREE.Matrix4();
   private hasBody = false;
   private hasHead = false;
+  private curl = 0;
   private readonly limbs = Array.from({ length: 4 }, () => ({ on: false, mid: V(), end: V(), side: V(), q: Q() }));
   private readonly pending = { root: V(), mid: V(), side: V() };
   private readonly holds = Array.from({ length: 2 }, (): Hold => ({ on: false, m: new THREE.Matrix4(), grip: { q: Q(), wrist: V(), pose: HAND.grip }, pole: V() }));
@@ -365,6 +369,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     const kind = c.state === 'inVehicle' ? c.vehicle?.kind : undefined;
     if (local) list = CAST.player;
     else if (c.role === 'player') list = CAST.guest;
+    else if (CONTACT_CAST[c.contact]) list = CONTACT_CAST[c.contact]!;
     else if (c.role === 'cop' || c.role === 'gang') list = CAST[c.role][sex];
     else if (c.role === 'swat') list = CAST.swat;
     else if (c.role === 'mission') list = CAST.mission;
@@ -413,6 +418,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     }
     this.now = s;
     this.posed = this.hasBody = this.hasHead = false;
+    this.curl = 0;
     for (const l of this.limbs) l.on = false;
     for (const h of this.holds) h.on = false;
     return true;
@@ -446,6 +452,11 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     h.m.copy(m);
     h.grip = grip;
     h.pole.copy(pole);
+  }
+
+  /** The back of whoever is being posed bends by `curl` (rad) from his hips up to his chest, which is as CrowdView puts his trunk. */
+  bend(curl: number): void {
+    this.curl = curl;
   }
 
   /** A body part CrowdView has put at `m`: the joints it stands for. */
@@ -618,7 +629,12 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     const up = T.up.set(0, 1, 0).applyQuaternion(body);
     // His own hips, a little higher or lower than the simulation's.
     p[PELVIS]!.addScaledVector(up, (rig.restP[PELVIS]!.y - SKELETON.hipY) * k);
-    for (const b of [PELVIS, SPINE, SPINE1, CHEST, ...CLAVICLES]) q[b]!.copy(body).multiply(rig.restQ[b]!);
+    for (const b of [PELVIS, SPINE, SPINE1, CHEST, ...CLAVICLES]) {
+      q[b]!.copy(body);
+      const back = b === PELVIS ? 1 : b === SPINE ? 0.62 : b === SPINE1 ? 0.28 : 0;
+      if (this.curl && back) q[b]!.multiply(T.r.setFromAxisAngle(X, -this.curl * back));
+      q[b]!.multiply(rig.restQ[b]!);
+    }
     if (this.hasHead) this.head.decompose(T.a, T.head, T.s);
     else T.head.copy(body);
     q[HEAD]!.copy(T.head).multiply(rig.restQ[HEAD]!);

@@ -10,7 +10,7 @@ import { clamp } from '../../core/math';
 import { FACADE_CELL } from '../textures';
 import { trimGlow } from './facadeShader';
 
-export type RooftopKind = 'hvac' | 'stair' | 'tank' | 'vent' | 'antenna' | 'garden' | 'plant' | 'monitor' | 'billboard';
+export type RooftopKind = 'hvac' | 'stair' | 'tank' | 'vent' | 'antenna' | 'garden' | 'plant' | 'monitor' | 'billboard' | 'cooling' | 'duct' | 'skylight';
 
 export interface RooftopItem {
   kind: RooftopKind;
@@ -89,6 +89,14 @@ function sizeOf(kind: RooftopKind, rng: Rng): [number, number, number] {
       return [rng.range(4, 8), rng.range(4, 8), rng.range(4, 5.5)];
     case 'billboard':
       return [BOARD_W, BOARD_DEPTH, BOARD_LIFT + BOARD_W / 2];
+    case 'cooling': {
+      const n = 1 + Math.floor(rng.next() * 2.99);
+      return [3.1 * n, 3.1, rng.range(3.2, 4)];
+    }
+    case 'duct':
+      return [rng.range(5, 12), rng.range(0.9, 1.3), rng.range(0.9, 1.2)];
+    case 'skylight':
+      return [rng.range(2.4, 6), rng.range(1.6, 2.6), rng.range(0.9, 1.3)];
     case 'monitor':
       return [rng.range(8, 16), rng.range(2.5, 5), rng.range(1.6, 2.2)];
   }
@@ -186,6 +194,23 @@ export function rooftopItems(b: Building, landmark = false): RooftopItem[] {
     if (blocked.some(hit(box)) || out.some(hit(box))) continue;
     out.push({ kind, ...box, y0: t.y1, y1: t.y1 + h, seed: rng.next() });
   }
+  // The building's services on what roof is left: cooling towers on the taller ones, runs of duct, roof lights.
+  const more = new Rng(hashInts(b.id, 0x700e));
+  const fam = family(b);
+  const services: RooftopKind[] = [...(storeys(b) >= 6 && fam !== 'industrial' ? ['cooling' as const] : []), ...Array<RooftopKind>(Math.min(5, Math.floor(area / 150))).fill('duct'), ...Array<RooftopKind>(Math.min(6, Math.floor(area / (fam === 'industrial' ? 90 : 260)))).fill('skylight')];
+  for (const kind of services) {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      let [w, d, h] = sizeOf(kind, more);
+      if (more.chance(0.5)) [w, d] = [d, w];
+      if (w > maxX - minX || d > maxZ - minZ) continue;
+      const x0 = minX + more.next() * (maxX - minX - w);
+      const z0 = minZ + more.next() * (maxZ - minZ - d);
+      const box = { minX: x0, maxX: x0 + w, minZ: z0, maxZ: z0 + d };
+      if (blocked.some(hit(box)) || out.some(hit(box))) continue;
+      out.push({ kind, ...box, y0: t.y1, y1: t.y1 + h, seed: more.next() });
+      break;
+    }
+  }
   return out;
 }
 
@@ -194,11 +219,12 @@ const UVW = { kind: 'world' as const, scale: 3 };
 /** Roofs (m) from which an antenna's tip, and the roof's corners, carry aircraft beacons. */
 export const BEACON_ROOF = 70;
 
-/** A beacon's red lamp, 0.6 m across, its top at (x, top, z); `phase` 0..1 sets where its pulse is. */
-export function beaconLamp(g: GeoBuilder, x: number, top: number, z: number, phase: number): void {
+/** A beacon's red lamp, `size` m across, its top at (x, top, z); `phase` 0..1 sets where its pulse is. */
+export function beaconLamp(g: GeoBuilder, x: number, top: number, z: number, phase: number, size = 0.6): void {
+  const r = size / 2;
   const prev = g.seed;
   g.seed = trimGlow('beacon', phase * 1000);
-  g.box(x - 0.3, top - 0.6, z - 0.3, x + 0.3, top, z + 0.3, { uv: UVW, color: [0.5, 0.06, 0.04] });
+  g.box(x - r, top - size, z - r, x + r, top, z + r, { uv: UVW, color: [0.5, 0.06, 0.04] });
   g.seed = prev;
 }
 
@@ -264,8 +290,78 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): [number, number
       for (let k = 0; k < fans; k++) {
         const fx = w > d ? it.minX + (w * (k + 0.5)) / fans : cx;
         const fz = w > d ? cz : it.minZ + (d * (k + 0.5)) / fans;
-        prism(g, fx, fz, r, r, it.y1, it.y1 + 0.06, 10, dark);
+        prism(g, fx, fz, r * 1.1, r * 1.02, it.y1, it.y1 + 0.2, 10, scaleRgb(grey, 0.82));
+        prism(g, fx, fz, r * 0.9, r * 0.9, it.y1 + 0.2, it.y1 + 0.21, 10, dark);
       }
+      // The coil's dark grille along both long sides, between the casing's posts.
+      for (const k of [-1, 1]) {
+        const [o, y0, y1] = [0.03, y + 0.32, it.y1 - 0.16];
+        for (let i = 0; i < fans; i++) {
+          const [a, e] = [(i + 0.1) / fans, (i + 0.9) / fans];
+          if (w > d) boxC(g, it.minX + w * a, y0, (k < 0 ? it.minZ + 0.05 : it.maxZ - 0.05) - o, it.minX + w * e, y1, (k < 0 ? it.minZ + 0.05 : it.maxZ - 0.05) + o, dark);
+          else boxC(g, (k < 0 ? it.minX + 0.05 : it.maxX - 0.05) - o, y0, it.minZ + d * a, (k < 0 ? it.minX + 0.05 : it.maxX - 0.05) + o, y1, it.minZ + d * e, dark);
+        }
+      }
+      break;
+    }
+    case 'cooling': {
+      // Steel casings side by side on a frame, louvred at the foot, each with its fan's cowl on top.
+      const along = w >= d;
+      const n = Math.max(1, Math.round((along ? w : d) / 3.1));
+      const body: RGB = s > 0.5 ? [0.62, 0.64, 0.64] : [0.5, 0.55, 0.56];
+      for (let k = 0; k < n; k++) {
+        const [mx, mz] = along ? [it.minX + (w * (k + 0.5)) / n, cz] : [cx, it.minZ + (d * (k + 0.5)) / n];
+        const q = 1.42;
+        for (const [lx, lz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) boxC(g, mx + lx * q - 0.1, y, mz + lz * q - 0.1, mx + lx * q + 0.1, y + 0.6, mz + lz * q + 0.1, dark);
+        boxC(g, mx - q + 0.06, y + 0.6, mz - q + 0.06, mx + q - 0.06, y + h * 0.5, mz + q - 0.06, [0.09, 0.1, 0.1]);
+        for (let i = 0; i < 4; i++) boxC(g, mx - q, y + 0.6 + i * (h * 0.5 - 0.6) / 4, mz - q, mx + q, y + 0.7 + i * (h * 0.5 - 0.6) / 4, mz + q, scaleRgb(body, 0.85));
+        boxC(g, mx - q, y + h * 0.5, mz - q, mx + q, it.y1 - 0.7, mz + q, body);
+        prism(g, mx, mz, q * 0.92, q * 0.8, it.y1 - 0.7, it.y1, 14, scaleRgb(body, 0.92), false);
+        prism(g, mx, mz, q * 0.79, q * 0.79, it.y1 - 0.06, it.y1 - 0.05, 14, dark);
+        boxC(g, mx - q * 0.8, it.y1 - 0.04, mz - 0.05, mx + q * 0.8, it.y1 + 0.02, mz + 0.05, body);
+      }
+      break;
+    }
+    case 'duct': {
+      // Galvanised duct on sleepers, flanged every couple of metres, turning down into the roof at one end.
+      const along = w >= d;
+      const L = along ? w : d;
+      const T = along ? d : w;
+      const zinc: RGB = [0.66 + s * 0.08, 0.68 + s * 0.08, 0.7 + s * 0.08];
+      const put = (a0: number, a1: number, m: number, y0: number, y1: number, c: RGB) => {
+        if (along) boxC(g, it.minX + a0, y0, it.minZ + m, it.minX + a1, y1, it.maxZ - m, c);
+        else boxC(g, it.minX + m, y0, it.minZ + a0, it.maxX - m, y1, it.minZ + a1, c);
+      };
+      put(0.06, L - 0.06, T * 0.1, y + 0.35, it.y1 - 0.05, zinc);
+      put(0.06, T, T * 0.1, y, y + 0.35, zinc);
+      for (let a = 0; a < L - 0.1; a += Math.max(1.2, L / 6)) {
+        put(a, a + 0.07, T * 0.02, y + 0.3, it.y1, scaleRgb(zinc, 0.72));
+        put(a + 0.3, a + 0.42, 0, y, y + 0.35, dark);
+      }
+      break;
+    }
+    case 'skylight': {
+      // A ridge of glass on a kerb, with its bars.
+      const along = w >= d;
+      const pane: RGB = [0.1, 0.14, 0.17];
+      boxC(g, it.minX, y, it.minZ, it.maxX, y + 0.4, it.maxZ, [0.7, 0.7, 0.68]);
+      const [y0, y1] = [y + 0.4, it.y1];
+      const uv = [0, 0, 1, 0, 1, 1, 0, 1];
+      g.seed = trimGlow('glazing', 120);
+      if (along) {
+        g.quad(it.minX, y0, it.maxZ, it.maxX, y0, it.maxZ, it.maxX, y1, cz, it.minX, y1, cz, uv, pane);
+        g.quad(it.maxX, y0, it.minZ, it.minX, y0, it.minZ, it.minX, y1, cz, it.maxX, y1, cz, uv, pane);
+        g.tri(it.maxX, y0, it.maxZ, it.maxX, y0, it.minZ, it.maxX, y1, cz, [0, 0, 1, 0, 0.5, 1], pane);
+        g.tri(it.minX, y0, it.minZ, it.minX, y0, it.maxZ, it.minX, y1, cz, [0, 0, 1, 0, 0.5, 1], pane);
+      } else {
+        g.quad(it.maxX, y0, it.maxZ, it.maxX, y0, it.minZ, cx, y1, it.minZ, cx, y1, it.maxZ, uv, pane);
+        g.quad(it.minX, y0, it.minZ, it.minX, y0, it.maxZ, cx, y1, it.maxZ, cx, y1, it.minZ, uv, pane);
+        g.tri(it.minX, y0, it.maxZ, it.maxX, y0, it.maxZ, cx, y1, it.maxZ, [0, 0, 1, 0, 0.5, 1], pane);
+        g.tri(it.maxX, y0, it.minZ, it.minX, y0, it.minZ, cx, y1, it.minZ, [0, 0, 1, 0, 0.5, 1], pane);
+      }
+      g.seed = 0;
+      if (along) boxC(g, it.minX, y1 - 0.04, cz - 0.05, it.maxX, y1 + 0.04, cz + 0.05, [0.7, 0.71, 0.72]);
+      else boxC(g, cx - 0.05, y1 - 0.04, it.minZ, cx + 0.05, y1 + 0.04, it.maxZ, [0.7, 0.71, 0.72]);
       break;
     }
     case 'stair': {
@@ -287,6 +383,7 @@ export function drawRooftopItem(g: GeoBuilder, it: RooftopItem): [number, number
       }
       const wood: RGB = s > 0.5 ? [0.46, 0.34, 0.24] : [0.58, 0.6, 0.62];
       prism(g, cx, cz, r, r, y + legs, it.y1 - r * 0.45, 10, wood);
+      for (const k of [0.12, 0.4, 0.68, 0.92]) prism(g, cx, cz, r * 1.02, r * 1.02, y + legs + (h - legs - r * 0.45) * k, y + legs + (h - legs - r * 0.45) * k + 0.06, 10, [0.25, 0.24, 0.23], false);
       prism(g, cx, cz, r * 1.04, 0, it.y1 - r * 0.45, it.y1, 10, s > 0.5 ? [0.3, 0.24, 0.2] : [0.45, 0.47, 0.5]);
       break;
     }

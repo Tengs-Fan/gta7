@@ -879,6 +879,8 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
       if (c.punchTimer > 0) c.punchTimer -= dt;
       if (c.fireCooldown > 0) c.fireCooldown -= dt;
       if (c.hurtTimer > 0) c.hurtTimer -= dt;
+      if (c.staggerTimer > 0) c.staggerTimer -= dt;
+      if (c.strikeTimer > 0 && c.state !== 'normal') c.strikeTimer = 0;
       if (c.getUpTimer > 0) c.getUpTimer -= dt;
       if (c.meleeComboTimer > 0) {
         c.meleeComboTimer -= dt;

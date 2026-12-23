@@ -3,7 +3,7 @@ import { makeContact, obbBounds, obbVsAabb } from '../../src/core/collision';
 import { Rng } from '../../src/core/rng';
 import type { PlayerInput } from '../../src/sim/input';
 import type { Sim } from '../../src/sim/sim';
-import { approaching, ONCOMING_KEEP } from '../../src/sim/traffic';
+import { approaching, LINK_CARS, ONCOMING_KEEP } from '../../src/sim/traffic';
 import { vehicleObb } from '../../src/sim/vehiclePhysics';
 import { allFinite, input, makeSim, teleport } from './helpers';
 
@@ -11,7 +11,7 @@ import { allFinite, input, makeSim, teleport } from './helpers';
  * The vehicles by what keeps their number down, as the e2e chaos test's vehicleCensus counts them, since
  * nothing caps the total: parked cars fill a share of the bays around the player (up to 100 at once in the
  * densest district), so a total only says which district the bot is in. TrafficSystem tops ambient traffic
- * up to its target and no further, and parks at most one car per bay, each one tracked (parkedBySpot);
+ * up to its target and no further (but for up to LINK_CARS coming in over the bridges on top of it), and parks at most one car per bay, each one tracked (parkedBySpot);
  * PoliceSystem keeps at most UNITS_BY_LEVEL[5] = 7 crewed units out, one more with a patrol. Everything
  * else (cars the player took or jacked, wrecks, cars left by their crews) has no cap of its own and goes
  * once out of range: `far` lists what is still more than 450 m from the player, beyond the 320 m anything
@@ -133,6 +133,9 @@ describe('soak', () => {
       }
       sim.update(dt, inp);
       maxWanted = Math.max(maxWanted, sim.wanted.level);
+      // Read every frame: waking at the hospital six hours on can be the rush hour for only a few frames before a job's or the
+      // county's sparser number holds again.
+      maxTarget = Math.max(maxTarget, sim.traffic.targetCount);
 
       if (f % 60 === 0) {
         expect(allFinite(sim), `non-finite state at frame ${f}`).toBe(true);
@@ -140,8 +143,7 @@ describe('soak', () => {
         maxChars = Math.max(maxChars, sim.characters.length);
         // What caps the vehicle count, category by category (see vehicleCensus).
         const census = vehicleCensus(sim);
-        maxTarget = Math.max(maxTarget, sim.traffic.targetCount);
-        expect(census.traffic, `traffic at frame ${f}`).toBeLessThanOrEqual(maxTarget);
+        expect(census.traffic, `traffic at frame ${f}`).toBeLessThanOrEqual(maxTarget + LINK_CARS);
         expect(census.parked, `parked cars at frame ${f}`).toBeLessThanOrEqual(sim.traffic.parkedBySpot.size);
         expect(census.units, `police units at frame ${f}`).toBeLessThanOrEqual(8);
         // After a jump the streaming needs a tick (parked cars: 1.1 s) to drop what was left behind.

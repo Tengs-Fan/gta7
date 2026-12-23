@@ -40,14 +40,16 @@ const LOU_MARKER = "(g) => g.sim.interactions.markers.find((m) => m.kind === 'mi
 const GUN_MARKER = "(g) => g.sim.interactions.markers.find((m) => m.kind === 'gunshop')";
 
 test.describe('GTA 7 onboarding', () => {
-  test('New Game from / gets the phone call: Wheels starts and Mama Lou sets the first objective', async ({ page }) => {
+  test('New Game from / opens on the bus, then gets the phone call: Wheels starts and Mama Lou sets the first objective', async ({ page }) => {
     await refusePointerLock(page);
     const errors = await boot(page, '/');
     const t0 = Date.now();
     await newGame(page);
-    await page.waitForFunction(() => (window as Api).__gta7.state().mission === 'wheels', null, { timeout: Math.max(1000, 5000 - (Date.now() - t0)) });
-    await expect(page.locator('.subtitle')).toContainText('Mama Lou', { timeout: Math.max(1000, 8000 - (Date.now() - t0)) });
-    await page.waitForFunction(() => (window as Api).__gta7.state().objective === 'Steal a car', null, { timeout: Math.max(1000, 20_000 - (Date.now() - t0)) });
+    await expect(page.locator('.hud.scene')).toBeVisible({ timeout: 3000 });
+    await page.waitForFunction(() => (window as Api).__gta7.state().mission === 'wheels', null, { timeout: Math.max(1000, 14_000 - (Date.now() - t0)) });
+    await expect(page.locator('.subtitle')).toContainText('Mama Lou', { timeout: Math.max(1000, 17_000 - (Date.now() - t0)) });
+    await page.waitForFunction(() => (window as Api).__gta7.state().objective === 'Steal a car', null, { timeout: Math.max(1000, 29_000 - (Date.now() - t0)) });
+    await expect(page.locator('.hud.scene')).toHaveCount(0);
     await expect(page.locator('.objective')).toContainText('Steal a car');
     expect(errors).toEqual([]);
   });
@@ -246,10 +248,15 @@ test.describe('GTA 7 onboarding', () => {
       }
       // The line gone, the prompt has not moved: it stands at the top left, under the district's name.
       await page.evaluate(() => (window as Api).__gta7.sim.events.emit('subtitle', { speaker: '', text: '', duration: 0 }));
-      const prompt = await box('.prompt');
-      expect(prompt.x).toBeLessThanOrEqual(26);
-      expect(prompt.y).toBeGreaterThanOrEqual(50);
-      expect(prompt.y).toBeLessThan(80);
+      // (Or under the shop's one-time hint, which comes and goes here: both are read in the same moment.)
+      const { x, y, top } = await page.evaluate(() => {
+        const at = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+        const help = at('.help');
+        return { x: at('.prompt').x, y: at('.prompt').y, top: help.height > 0 ? help.bottom : 50 };
+      });
+      expect(x).toBeLessThanOrEqual(26);
+      expect(y).toBeGreaterThanOrEqual(top);
+      expect(y).toBeLessThan(top + 30);
     }
     expect(errors).toEqual([]);
   });

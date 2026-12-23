@@ -471,7 +471,7 @@ export class ValleyView {
     mailbox(p.plain, r.mailbox.x, r.mailbox.z);
     // Round bales, each its own way, and the paddocks' shelters: three posts, a tin roof sloping to the back, along the south fence.
     for (const b of r.bales) roundBale(p.plain, b.x, b.z, rng.range(0, Math.PI), 0.75, 1.25);
-    for (const s of r.shelters) shelter(p.plain, s);
+    for (const s of r.shelters) shelter(p.plain, p.painted, bands.tin, s);
   }
 
   /** Hides the vineyard's chunks past `far` m from (x, z). */
@@ -535,11 +535,74 @@ function ranchRoof(p: Pieces, tin: readonly [number, number], r: Rect, wallH: nu
   }
 }
 
-/** A run-in shelter on the south side of a paddock: a back wall and two sides of weathered boards under a tin roof sloping to the back, its rafters' boards under it. */
-function shelter(g: GeoBuilder, s: Shelter): void {
+/**
+ * A run-in shed on the south side of a paddock: a pole frame of round posts, plates and rafters, walls of upright boards
+ * gone grey, none quite the length or colour of the next, with gaps the light comes through at the top; a roof of rusting
+ * corrugated sheets on purlins, its laps showing; inside, straw on the floor, a hay rack along the back and a trough.
+ */
+function shelter(g: GeoBuilder, painted: GeoBuilder, tin: readonly [number, number], s: Shelter): void {
   const { minX: x0, minZ: z0, maxX: x1, maxZ: z1 } = s.roof;
-  const board: RGB = [0.45, 0.33, 0.22];
-  for (const w of s.walls) boxC(g, w.rect.minX, 0, w.rect.minZ, w.rect.maxX, w.h, w.rect.maxZ, board);
-  face(g, [x0 - 0.3, 2.7, z0 - 0.4], [x1 + 0.3, 2.7, z0 - 0.4], [x1 + 0.3, 2.15, z1 + 0.2], [x0 - 0.3, 2.15, z1 + 0.2], [0, 1, 0.2], [0.55, 0.57, 0.58]);
-  face(g, [x0 - 0.3, 2.66, z0 - 0.4], [x1 + 0.3, 2.66, z0 - 0.4], [x1 + 0.3, 2.11, z1 + 0.2], [x0 - 0.3, 2.11, z1 + 0.2], [0, -1, 0], [0.4, 0.3, 0.21]);
+  const id = hashInts(Math.round(x0), Math.round(z0), 0x5ed);
+  const rnd = (k: number) => hashInts(id, k) / 4294967296;
+  const post: RGB = [0.24, 0.19, 0.145];
+  const [front, back] = [2.95, 2.25];
+  /** The roof's underside over z. */
+  const roofAt = (z: number) => front + ((back - front) * (z - z0 + 0.6)) / (z1 - z0 + 0.9);
+  // The walls: boards on two rails, standing on the solid walls' own footprint.
+  let n = 0;
+  for (const w of s.walls) {
+    const { minX, minZ, maxX, maxZ } = w.rect;
+    const alongX = maxX - minX > maxZ - minZ;
+    const [a0, a1] = alongX ? [minX, maxX] : [minZ, maxZ];
+    const [m0, m1] = alongX ? [minZ, maxZ] : [minX, maxX];
+    const m = (m0 + m1) / 2;
+    const count = Math.max(3, Math.round((a1 - a0) / 0.21));
+    for (let k = 0; k < count; k++) {
+      const q = 0.72 + 0.5 * rnd(n);
+      const c: RGB = [0.3 * q, 0.262 * q, 0.215 * q];
+      const [b0, b1] = [a0 + ((a1 - a0) * k) / count + 0.006, a0 + ((a1 - a0) * (k + 1)) / count - 0.006];
+      const y0 = 0.03 + 0.09 * rnd(n + 500);
+      const y1 = (alongX ? roofAt(m) : roofAt(b0)) - 0.16 - 0.12 * rnd(n + 900);
+      n++;
+      if (alongX) boxC(g, b0, y0, m - 0.02, b1, y1, m + 0.02, c);
+      else boxC(g, m - 0.02, y0, b0, m + 0.02, y1, b1, c);
+    }
+    for (const y of [0.6, 1.6]) {
+      if (alongX) boxC(g, a0, y, m - 0.075, a1, y + 0.13, m - 0.02, post);
+      else for (const o of [-1, 1]) boxC(g, Math.min(m + o * 0.02, m + o * 0.07), y, a0, Math.max(m + o * 0.02, m + o * 0.07), y + 0.13, a1, post);
+    }
+  }
+  // Posts, front and back, with braces to the plate along the front.
+  const bays = Math.max(2, Math.round((x1 - x0) / 3.2));
+  for (let k = 0; k <= bays; k++) {
+    const x = x0 + 0.1 + ((x1 - x0 - 0.2) * k) / bays;
+    for (const z of [z0 + 0.1, z1 - 0.1]) prism(g, x, z, 0.1, 0.085, 0, roofAt(z) - 0.12, 8, post);
+    if (k < bays) beam(g, [x, 2.0, z0 + 0.1], [x + 0.62, roofAt(z0) - 0.18, z0 + 0.1], 0.08, post);
+    if (k > 0) beam(g, [x, 2.0, z0 + 0.1], [x - 0.62, roofAt(z0) - 0.18, z0 + 0.1], 0.08, post);
+  }
+  boxC(g, x0 - 0.15, roofAt(z0 + 0.1) - 0.26, z0 + 0.03, x1 + 0.15, roofAt(z0 + 0.1) - 0.1, z0 + 0.17, post, true);
+  for (let k = 0; k <= bays * 3; k++) {
+    const x = x0 - 0.05 + ((x1 - x0 + 0.1) * k) / (bays * 3);
+    beam(g, [x, roofAt(z0 - 0.5) - 0.07, z0 - 0.5], [x, roofAt(z1 + 0.2) - 0.07, z1 + 0.2], 0.09, scaleRgb(post, 1.15));
+  }
+  // The roof in sheets a metre wide, rust and zinc, each lapped over the next, their ribs down the slope.
+  const sheets = Math.max(4, Math.round((x1 - x0 + 0.8) / 0.95));
+  const [r0, r1] = [z0 - 0.6, z1 + 0.3];
+  for (let k = 0; k < sheets; k++) {
+    const [a, b] = [x0 - 0.4 + ((x1 - x0 + 0.8) * k) / sheets, x0 - 0.4 + ((x1 - x0 + 0.8) * (k + 1)) / sheets + 0.04];
+    const rust = rnd(1300 + k);
+    const c: RGB = rust < 0.45 ? [0.4 + rust * 0.3, 0.2 + rust * 0.2, 0.11 + rust * 0.1] : [0.5 + rust * 0.14, 0.5 + rust * 0.13, 0.5 + rust * 0.12];
+    const up = 0.012 * (k % 2);
+    const skew = 0.12 * (rnd(1500 + k) - 0.5);
+    face(painted, [a, roofAt(r0) + up, r0 + skew], [b, roofAt(r0) + up, r0 + skew], [b, roofAt(r1) + up, r1 + skew], [a, roofAt(r1) + up, r1 + skew], [0, 1, 0], c, [a / TIN_TILE, tin[0], b / TIN_TILE, tin[0], b / TIN_TILE, tin[1], a / TIN_TILE, tin[1]]);
+    face(g, [a, roofAt(r0) + up - 0.015, r0 + skew], [b, roofAt(r0) + up - 0.015, r0 + skew], [b, roofAt(r1) + up - 0.015, r1 + skew], [a, roofAt(r1) + up - 0.015, r1 + skew], [0, -1, 0], scaleRgb(c, 0.5));
+  }
+  // Straw trodden into the floor, the rack of hay on the back wall, the trough.
+  g.flat(x0 + 0.1, z0 - 0.3, x1 - 0.1, z1 - 0.1, 0.03, { kind: 'world', scale: 4 }, [0.4, 0.33, 0.18]);
+  const [h0, h1] = [x0 + (x1 - x0) * 0.2, x0 + (x1 - x0) * 0.62];
+  for (const [y, o] of [[0.85, 0.24], [1.45, 0.6]] as const) boxC(g, h0, y, z1 - o - 0.06, h1, y + 0.07, z1 - o, post, true);
+  for (let x = h0; x <= h1 + 1e-6; x += (h1 - h0) / 12) beam(g, [x, 0.88, z1 - 0.27], [x, 1.48, z1 - 0.63], 0.04, post);
+  boxC(g, h0 + 0.05, 0.95, z1 - 0.5, h1 - 0.05, 1.5, z1 - 0.16, [0.5, 0.41, 0.2]);
+  boxC(g, x1 - 1.9, 0, z1 - 0.75, x1 - 0.5, 0.55, z1 - 0.25, [0.42, 0.44, 0.45]);
+  boxC(g, x1 - 1.84, 0.55, z1 - 0.69, x1 - 0.56, 0.56, z1 - 0.31, [0.07, 0.09, 0.1]);
 }

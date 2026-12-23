@@ -164,6 +164,8 @@ describe('BikeView', () => {
 
   it('leans the drawn bike with Vehicle.lean (right is positive) and lifts the front in a wheelie, about the rear tyre', () => {
     const { v } = riddenBike('sportbike');
+    // (On the move: standing, it is let down onto its rider's foot.)
+    v.forwardSpeed = 10;
     const view = new BikeView('sportbike');
     view.bind(v);
     const top = () => {

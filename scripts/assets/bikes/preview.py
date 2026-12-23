@@ -17,7 +17,7 @@ cars.LOOK.update({
 })
 
 
-def render(b, out, views):
+def render(b, out, views, eyes=None, floor=0.0):
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
     s = np.array([-1, 1, 1.0])
@@ -37,7 +37,7 @@ def render(b, out, views):
                 cars.mesh(f'{name}.{i}', xf(M, p), rot(M, n)).data.materials.append(cars.material(name))
     for m in bpy.data.materials:
         m.use_backface_culling = True
-    bpy.ops.mesh.primitive_plane_add(size=60)
+    bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, floor))
     g = bpy.data.materials.new('road')
     g.use_nodes = True
     g.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0.09, 0.09, 0.09, 1)
@@ -61,7 +61,7 @@ def render(b, out, views):
     sc.camera = cam
     from mathutils import Vector
     for v in views:
-        p, t, f = V[v]
+        p, t, f = (eyes or V)[v]
         p, t = Vector((p[0], -p[2], p[1])), Vector((t[0], -t[2], t[1]))
         cam.location, cam.data.lens = p, f
         cam.rotation_euler = (t - p).to_track_quat('-Z', 'Y').to_euler()
