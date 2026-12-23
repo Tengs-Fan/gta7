@@ -2013,7 +2013,7 @@ export class CrowdView {
       }
       if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > 200 * 200) continue;
       // Player characters (the local one and the other players' in multiplayer) are whole at once; pedestrians fade in.
-      const fade = this.fadeFor(c, c === this.player || c.role === 'player', dt);
+      const fade = this.fadeFor(c, c === this.player || c.role === 'player' || !!c.talk, dt);
       fade.foot = true;
       this.drawFade = fade.f;
       const share = this.farShare(c, fade, dt);
@@ -2097,7 +2097,7 @@ export class CrowdView {
   }
 
   /**
-   * The fade `c` is drawn with this frame: 0 the first time (the player and riders whole at once), then up by
+   * The fade `c` is drawn with this frame: 0 the first time (the player, riders and a scene's cast whole at once), then up by
    * dt / PED_FADE_IN a frame.
    */
   private fadeFor(c: Character, whole: boolean, dt: number): Fade {

@@ -130,6 +130,23 @@ describe('pedestrian fades', () => {
     expect(cv.firstDrawn.map((e) => e.id)).not.toContain(other.id);
   });
 
+  it('the cast of a scene stand there whole in its first frame, the guest too', () => {
+    const sim = makeSim();
+    const { people } = sim.missions;
+    const lou = sim.world.layout.pois.find((q) => q.id === 'lou')!;
+    sim.player.pos.x = lou.x;
+    sim.player.pos.z = lou.z;
+    const contact = people.call('lou')!;
+    const guest = sim.spawnCharacter('mission', lou.x + 1, lou.z + 1);
+    guest.contact = 'owner';
+    expect(people.begin('lou', { guests: [{ c: guest, name: 'The Owner' }] })).toBeTruthy();
+    const passer = sim.spawnCharacter('civilian', lou.x + 12, lou.z + 12);
+    step(sim, DT);
+    const cv = new CrowdView();
+    cv.sync([sim.player, contact, guest, passer], sim.player.pos.x, sim.player.pos.z, DT, sim.player.id);
+    expect([contact, guest, passer].map((c) => cv.fadeOf(c))).toEqual([1, 1, 0]);
+  });
+
   it('the shadow fades with the body: the depth material carries the same per-instance fade', () => {
     const cv = new CrowdView();
     const depth = headOf(cv).customDepthMaterial!;
