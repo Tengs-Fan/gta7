@@ -5,6 +5,7 @@
 import type * as THREE from 'three';
 import type { VehicleKind } from '../sim/specs';
 import { carBody, carFile } from './carBodies';
+import type { DoorLines } from './carDoors';
 import { LAMP_ID, type Pt } from './vehicleGeometry';
 
 /**
@@ -76,6 +77,8 @@ export interface CarModel {
   readonly roofTopY: number;
   /** Lowest point of the body (ground clearance). */
   readonly bottom: number;
+  /** The hinged doors' shut lines (carDoors.ts), none on a bus or a tractor. */
+  readonly doors: DoorLines | null;
   /** The rear window's foot: its rearmost z and its lowest y (null without one behind the side windows). */
   readonly rearWindow: { readonly z: number; readonly y: number } | null;
 }

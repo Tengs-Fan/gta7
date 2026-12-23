@@ -1,0 +1,312 @@
+// Getting into and out of cars, as drawn. The simulation seats someone the moment he is at the door and stands him beside
+// it the moment he leaves: here he walks up to it at a person's pace, opens it, goes in hips first with his legs after
+// him, and shuts it, a second or so behind the simulation; the same backwards to get out. Someone dragged out goes the
+// same way, faster. CrowdView draws him from the Passage; the doors swing here (VehicleView.setDoors).
+import { clamp, lerp, moveTowards, smoothstep, wrapAngle } from '../../core/math';
+import type { Character, Vehicle } from '../../sim/entities';
+import { seatSide } from '../../sim/pose';
+import { DOOR_OPEN, type DoorPlace } from '../carDoors';
+import { drawnView } from '../vehicleView';
+
+/** Going in: the door is open and he waits for whoever holds the seat (s); all of it. */
+const IN_OPEN = 0.42;
+const IN_ALL = 1.5;
+const OUT_ALL = 1.3;
+/** He is on his feet outside, and may walk off (s). */
+const OUT_STOOD = 0.82;
+/** He walks up to the door at this pace (m/s), or faster to be there this long (s) after the simulation has him seated. */
+const PACE = 4.4;
+const LAG = 0.35;
+/** Passages are drawn within this far of the camera (m). */
+const RANGE = 45;
+/** How fast a door swings (rad/s). */
+const SWING = 5.5;
+
+export interface Passage {
+  readonly v: Vehicle;
+  readonly seat: number;
+  /** Which door: its side (+1 the car's left) and place in the row (0 front). */
+  side: 1 | -1;
+  readonly k: number;
+  place: DoorPlace;
+  /** Going in (1) or out (-1), for how long, and since when the simulation has him in the seat. */
+  readonly dir: 1 | -1;
+  t: number;
+  seated: number;
+  /** Walking up to the door: where he is, how fast he goes and which way, in the car's frame. */
+  walking: boolean;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  yaw: number;
+  readonly trail: Array<[number, number]>;
+  /** Dragged out. */
+  readonly pulled: boolean;
+  /** 0 on his feet outside .. 1 in the seat: his hips, and the foot nearer the seat and the other. */
+  hips: number;
+  inner: number;
+  outer: number;
+  /** How far the door stands open (rad). */
+  open: number;
+  /** How long whoever sat there has been on his way out by his hand (s), 0 before; -1 with nobody to pull out. */
+  pull: number;
+  frame: number;
+}
+
+interface Swing {
+  v: Vehicle;
+  k: number;
+  side: 1 | -1;
+  angle: number;
+  want: number;
+  most: number;
+}
+
+interface Last {
+  v: Vehicle | null;
+  seat: number;
+  x: number;
+  z: number;
+  frame: number;
+}
+
+/** (x, z) in the car's frame. */
+function local(v: Vehicle, x: number, z: number): [number, number] {
+  const [dx, dz] = [x - v.pos.x, z - v.pos.z];
+  const [s, c] = [Math.sin(v.heading), Math.cos(v.heading)];
+  return [dx * c - dz * s, dx * s + dz * c];
+}
+
+export class Boarding {
+  private readonly passages = new Map<Character, Passage>();
+  private readonly last = new Map<Character, Last>();
+  private readonly swings = new Map<string, Swing>();
+  private readonly doors = new Map<Vehicle, Swing[]>();
+  private frame = 0;
+  private dt = 0;
+  /** The other cars, for doors that would open into one; and whether a point is in a wall. */
+  cars: readonly Vehicle[] = [];
+  blocked: ((x: number, y: number, z: number) => boolean) | null = null;
+
+  begin(dt: number): void {
+    this.frame++;
+    this.dt = dt;
+    for (const s of this.swings.values()) s.want = 0;
+  }
+
+  reset(): void {
+    this.passages.clear();
+    this.last.clear();
+    for (const s of this.swings.values()) drawnView(s.v)?.setDoors([]);
+    this.swings.clear();
+    this.doors.clear();
+  }
+
+  /** Follows `c` for a frame, seen or not; how he goes in or out, or null when he does neither. */
+  follow(c: Character, camX: number, camZ: number): Passage | null {
+    const was = this.last.get(c);
+    const v = c.state === 'inVehicle' ? c.vehicle : null;
+    const now = was ?? { v: null, seat: 0, x: 0, z: 0, frame: -1 };
+    const [px, pz, pv, ps] = [now.x, now.z, now.v, now.seat];
+    const fresh = now.frame !== this.frame - 1;
+    now.frame = this.frame;
+    now.v = v;
+    now.seat = c.seat;
+    now.x = c.pos.x;
+    now.z = c.pos.z;
+    if (!was) this.last.set(c, now);
+    let p = this.passages.get(c);
+    if (p && (p.v.removed || p.v.destroyed || c.state === 'dead' || c.state === 'swimming' || p.v.pos.y - c.pos.y > 2)) p = this.stop(c);
+    if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > RANGE * RANGE) return this.stop(c) ?? null;
+    if (c.state === 'entering') {
+      const to = c.enterTarget;
+      if (!to || to.spec.class !== 'car') return null;
+      if (!p || p.dir < 0 || p.v !== to) p = this.start(c, to, 0, 1, c.pos.x, c.pos.z, false);
+      if (p) this.approach(p, c);
+    } else if (v) {
+      if (v.spec.class !== 'car') p = this.stop(c);
+      else if (p && (p.dir < 0 || p.v !== v)) p = this.stop(c);
+      else if (!p && !fresh && !pv && Math.hypot(px - v.pos.x, pz - v.pos.z) < v.halfL + 2.5 && v.speed < 3) p = this.start(c, v, c.seat, 1, px, pz, false);
+      if (p) {
+        p.seated += this.dt;
+        this.approach(p, c);
+      }
+    } else if (p && p.dir > 0) {
+      const { v: car, seat, t, walking, seated, hips } = p;
+      p = this.stop(c);
+      // Out again before he was quite in: back the way he came.
+      if (seated > 0 && !walking && t > IN_OPEN && c.state === 'normal') {
+        p = this.start(c, car, seat, -1, c.pos.x, c.pos.z, false);
+        p.t = lerp(0.8, 0.2, hips);
+      }
+    } else if (!p && !fresh && pv && !pv.removed && !pv.destroyed && pv.spec.class === 'car' && (c.state === 'normal' || c.state === 'knocked') && pv.speed < 4.5) {
+      const [x, z] = local(pv, c.pos.x, c.pos.z);
+      // (Out beside the car: with both doors blocked he is put behind it or in front.)
+      if (Math.abs(x) > pv.halfW && Math.abs(x) < pv.halfW + 2.5 && Math.abs(z) < pv.halfL) p = this.start(c, pv, ps, -1, c.pos.x, c.pos.z, c.state === 'knocked');
+    }
+    if (p && p.dir < 0) p = this.leave(p, c);
+    if (p) this.pose(p);
+    return p ?? null;
+  }
+
+  private stop(c: Character): undefined {
+    this.passages.delete(c);
+    return undefined;
+  }
+
+  private start(c: Character, v: Vehicle, seat: number, dir: 1 | -1, x: number, z: number, pulled: boolean): Passage {
+    const [lx, lz] = local(v, x, z);
+    const side = lx >= 0 ? 1 : -1;
+    const k = seat >= 2 ? 1 : 0;
+    const place = this.place(v, k);
+    const p: Passage = { v, seat, side, k, place, dir, t: 0, seated: 0, walking: dir > 0, x: lx, z: lz, vx: 0, vz: 0, yaw: wrapAngle(c.heading - v.heading), trail: [], pulled, hips: dir > 0 ? 0 : 1, inner: dir > 0 ? 0 : 1, outer: dir > 0 ? 0 : 1, open: 0, pull: -1, frame: this.frame };
+    this.passages.set(c, p);
+    return p;
+  }
+
+  /** The door as the car drawn has it, or about where one would be. */
+  private place(v: Vehicle, k: number): DoorPlace {
+    const own = drawnView(v)?.doorPlace(k);
+    if (own) return own;
+    const z = k ? -0.55 : 0.35;
+    return { hingeX: v.halfW - 0.05, hingeZ: z + 0.5, frontZ: z + 0.5, rearZ: z - 0.5, outX: v.halfW, sillY: 0.32, beltY: 0.95, handleY: 0.8 };
+  }
+
+  /** Where he stands to open it: behind its edge, out of its way. */
+  static stand(p: Passage): [number, number] {
+    return [p.side * (p.place.outX + 0.46), p.place.rearZ - 0.14];
+  }
+
+  /** Up to the door on his feet, then in. */
+  private approach(p: Passage, c: Character): void {
+    const { v, trail } = p;
+    const dt = this.dt;
+    if (p.walking) {
+      const [cx, cz] = local(v, c.pos.x, c.pos.z);
+      const there = p.seated > 0 || Math.abs(Math.abs(cx) - v.halfW - 0.55) < 0.25 && Math.abs(cz - 0.35) < 0.25;
+      if (p.seated === 0) {
+        p.side = cx >= 0 ? 1 : -1;
+        const tail = trail[trail.length - 1];
+        if (!tail || Math.hypot(tail[0] - cx, tail[1] - cz) > 0.15) trail.push([cx, cz]);
+      } else if (!trail.length && p.x * p.side < v.halfW * 0.5) p.side = p.x >= 0 ? 1 : -1;
+      const door = Boarding.stand(p);
+      // (Alongside already, he goes straight to it.)
+      if (there && p.x * p.side > v.halfW + 0.2) trail.length = 0;
+      let left = Math.hypot(door[0] - p.x, door[1] - p.z);
+      let step = Math.max(PACE, p.seated > 0 ? left / Math.max(0.05, LAG - p.seated) : 0) * dt;
+      const [x0, z0] = [p.x, p.z];
+      while (step > 0) {
+        const to = trail[0] ?? (there ? door : null);
+        if (!to) break;
+        const d = Math.hypot(to[0] - p.x, to[1] - p.z);
+        const go = Math.min(d, step);
+        if (d > 1e-6) {
+          p.x += ((to[0] - p.x) / d) * go;
+          p.z += ((to[1] - p.z) / d) * go;
+        }
+        step -= go;
+        if (go < d - 1e-6) break;
+        if (!trail.length) break;
+        trail.shift();
+      }
+      p.vx = dt > 0 ? (p.x - x0) / dt : 0;
+      p.vz = dt > 0 ? (p.z - z0) / dt : 0;
+      left = Math.hypot(door[0] - p.x, door[1] - p.z);
+      const to = left < 0.6 ? -p.side * (Math.PI / 2 - 0.25) : Math.hypot(p.vx, p.vz) > 0.3 ? Math.atan2(p.vx, p.vz) : p.yaw;
+      p.yaw = wrapAngle(p.yaw + clamp(wrapAngle(to - p.yaw), -11 * dt, 11 * dt));
+      if (there && left < 0.04) {
+        p.walking = false;
+        p.t = 0;
+      }
+      return;
+    }
+    p.t += dt * (1 + Math.min(1.5, v.speed * 0.25));
+    if (p.seated === 0) p.t = Math.min(p.t, IN_OPEN);
+    if (v.driver && v.driver !== c) p.pull = 0;
+    else if (p.pull >= 0) p.pull += dt;
+    if (p.t >= IN_ALL) this.passages.delete(c);
+  }
+
+  /** Out, and the door shut behind him if he does not walk off. */
+  private leave(p: Passage, c: Character): Passage | undefined {
+    const armed = c.aiming || c.shotTimer > 0;
+    p.t += this.dt * (p.pulled ? 2.4 : armed ? 2.2 : 1 + Math.min(2, c.speed * 0.4));
+    const [x, z] = local(p.v, c.pos.x, c.pos.z);
+    p.x = x;
+    p.z = z;
+    p.yaw = wrapAngle(c.heading - p.v.heading);
+    if (p.pulled ? p.t > 0.62 : p.t > OUT_STOOD && (armed || c.speed > 0.4 || p.t > OUT_ALL)) return this.stop(c);
+    if (!p.pulled && c.state === 'knocked') return this.stop(c);
+    return p;
+  }
+
+  /** How far he and the door are at his time. */
+  private pose(p: Passage): void {
+    const t = p.t;
+    let want: number;
+    // By the door across from his seat he slides over: his legs are in before he is there, and out after he has come back.
+    const over = seatSide(p.seat) !== p.side;
+    if (p.dir > 0) {
+      p.hips = over ? smoothstep(0.36, 1.16, t) : smoothstep(0.36, 0.96, t);
+      p.inner = over ? smoothstep(0.4, 0.68, t) : smoothstep(0.44, 0.82, t);
+      p.outer = over ? smoothstep(0.56, 0.86, t) : smoothstep(0.82, 1.12, t);
+      want = p.walking || t < 0.12 || t > 1.1 ? 0 : 1;
+    } else {
+      p.outer = 1 - (over ? smoothstep(0.34, 0.56, t) : smoothstep(0.12, 0.42, t));
+      p.hips = 1 - (over ? smoothstep(0.06, 0.82, t) : smoothstep(0.26, 0.82, t));
+      p.inner = 1 - (over ? smoothstep(0.56, 0.82, t) : smoothstep(0.46, 0.8, t));
+      want = t > 0.95 ? 0 : 1;
+    }
+    const key = `${p.v.id}:${p.k}:${p.side}`;
+    let s = this.swings.get(key);
+    if (!s) this.swings.set(key, (s = { v: p.v, k: p.k, side: p.side, angle: 0, want: 0, most: this.room(p) }));
+    s.want = Math.max(s.want, want * s.most);
+    p.open = s.angle;
+  }
+
+  /** How far the door may open before it meets a wall or another car (rad). */
+  private room(p: Passage): number {
+    const { v, place, side } = p;
+    const l = place.hingeZ - place.rearZ;
+    const [s, c] = [Math.sin(v.heading), Math.cos(v.heading)];
+    for (let a = DOOR_OPEN; a > 0.35; a -= 0.13) {
+      let free = true;
+      for (const share of [1, 0.6]) {
+        const x = side * (place.hingeX + 0.05 + Math.sin(a) * l * share);
+        const z = place.hingeZ - Math.cos(a) * l * share;
+        const [wx, wz] = [v.pos.x + x * c + z * s, v.pos.z - x * s + z * c];
+        if (this.blocked?.(wx, v.pos.y + 0.7, wz)) free = false;
+        for (const o of this.cars) {
+          if (o === v || o.removed || Math.abs(o.pos.x - wx) + Math.abs(o.pos.z - wz) > 9) continue;
+          const [ox, oz] = local(o, wx, wz);
+          if (Math.abs(ox) < o.halfW + 0.03 && Math.abs(oz) < o.halfL) free = false;
+        }
+      }
+      if (free) return a;
+    }
+    return 0.35;
+  }
+
+  /** Swings the doors, once everyone has been followed. */
+  end(): void {
+    for (const list of this.doors.values()) list.length = 0;
+    for (const [key, s] of this.swings) {
+      s.angle = moveTowards(s.angle, s.want, SWING * this.dt);
+      let list = this.doors.get(s.v);
+      if (!list) this.doors.set(s.v, (list = []));
+      if (s.angle > 0.01) list.push(s);
+      else if (s.want === 0) this.swings.delete(key);
+    }
+    for (const [v, list] of this.doors) {
+      drawnView(v)?.setDoors(list);
+      if (!list.length) this.doors.delete(v);
+    }
+    for (const [c, l] of this.last) if (l.frame !== this.frame) this.last.delete(c);
+    for (const c of this.passages.keys()) if (!this.last.has(c)) this.passages.delete(c);
+  }
+}
+
+/** Which hand is nearer the door (0 left). */
+export const doorHand = (p: Passage): 0 | 1 => (p.side > 0 ? 0 : 1);
+export const seatX = (p: Passage): number => seatSide(p.seat) * p.v.halfW * 0.45;

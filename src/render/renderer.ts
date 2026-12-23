@@ -1364,6 +1364,7 @@ export class GameRenderer {
       // Scoped, or riding AzuraLink (he waits out of sight at the far station), the player is not drawn.
       this.crowd.scopeHiddenId = this.cameraCtl.scoped || riding ? this.me(sim).character.id : -1;
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
+      this.crowd.boarding.cars = sim.vehicles;
       this.crowd.sync(sim.characters, cam.position.x, cam.position.z, dt, this.me(sim).character.id);
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId);
       // A cow's marker only takes the E beside her: it has no beam.

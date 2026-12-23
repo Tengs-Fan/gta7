@@ -8,6 +8,13 @@ const fire = (gun, at = 0.6) => ({
   input: new Function('f', `return { aim: true, firePressed: f === 2, fire: f >= 2 && f < 20 };`),
 });
 
+/** In at `press` and out at `off` (steps), from `out` m to the car's left and `ahead` m along it. */
+const door = ({ kind = 'sedan', out = 1.6, ahead = 0.3, press = 0, off = 100, driver = false, eye }) => ({
+  eye, at: [0.7, 0.85, 0], fov: 40, player: true, frames: 15, cols: 5, size: [440, 360], every: press < 0 ? 6 : 7, warm: 100,
+  setup: new Function('k', `const v = k.v = k.sim.spawnVehicle('${kind}', k.home.x, k.home.z, 0); v.persistent = true; const p = k.sim.player.pos; p.x = k.home.x + ${out} * (1 + (v.halfW - 0.9) * 0.6); p.z = k.home.z + ${ahead}; if (${driver}) k.sim.seat(k.person(5, 0), v, 0);`),
+  input: new Function('f', `return { enterExit: f === ${press} || f === ${off} };`),
+});
+
 export const SCENES = {
   walk: { eye: side, setup: (k) => { k.track = k.person(0, 0, { speed: 1.4 }); }, frames: 8, every: 8 },
   hands: { eye: [0.75, 1.15, 0.9], at: [0.1, 1.0, 0.1], fov: 38, size: [420, 420], frames: 4, every: 30, setup: (k) => { k.track = k.person(0, 0); } },
@@ -31,6 +38,9 @@ export const SCENES = {
   fireShotgun: fire('shotgun'),
   reload: { eye: [2.0, 1.6, 2.0], at: [0, 1.15, 0.2], player: true, frames: 8, every: 14, setup: (k) => { k.g.give('rifle'); const p = k.sim.player; p.inventory.current = 'rifle'; p.inventory.slot().clip = 5; k.track = p; }, input: (f) => ({ aim: true, reload: f === 0 }) },
   punch: { eye: [3.2, 1.45, 0.5], at: [0, 1.1, 0.5], player: true, frames: 12, cols: 6, size: [420, 400], every: 3, setup: (k) => { k.track = k.sim.player; k.person(0, 0.95, { heading: Math.PI }); }, input: (f) => ({ firePressed: f % 22 === 0 && f >= 0, fire: false }) },
+  // One wound at 0.05 s, a sixtieth of a second a picture: how soon it shows.
+  flinch: { eye: [3.0, 1.5, 0.4], at: [0, 1.0, -0.1], fov: 40, frames: 14, cols: 7, size: [280, 380], every: 1, setup: (k) => { k.track = null; k.person(0, 0); }, each: (f, k) => { if (f === 2) k.sim.combat.damageCharacter(k.made[0], 30, null, 'bullet', 0, 0, -1); } },
+  faceMan: { eye: [0.55, 1.75, 0.55], at: [0, 1.66, 0], fov: 30, frames: 6, cols: 6, size: [330, 330], every: 9, setup: (k) => { k.track = k.person(0, 0); const w = k.R.crowd.avatars.people?.get('male_adult_04'); if (w) k.R.crowd.avatars.cast?.set(k.track, w); } },
   shotFront: { eye: [4.2, 1.5, 0.4], at: [0, 0.6, -0.4], fov: 40, frames: 12, cols: 6, size: [440, 330], every: 7, setup: (k) => { k.track = null; k.person(0, 0); }, each: (f, k) => { const c = k.made[0]; if (f === 0) k.sim.combat.damageCharacter(c, 30, null, 'bullet', 0, 0, -1); if (f === 24) k.sim.combat.damageCharacter(c, 300, null, 'bullet', 0, 0, -1); } },
   shotRun: { eye: [4.4, 1.5, 0.6], at: [0, 0.55, 0.3], fov: 40, frames: 12, cols: 6, size: [440, 330], every: 7, setup: (k) => { k.track = k.person(0, -1, { speed: 5 }); }, each: (f, k) => { const c = k.made[0]; if (f === 3) k.sim.combat.damageCharacter(c, 300, null, 'bullet', 0.5, 0, 0.8); } },
   shotSide: { eye: [0.6, 1.5, 4.2], at: [0, 0.6, 0], fov: 40, frames: 12, cols: 6, size: [440, 330], every: 7, setup: (k) => { k.track = k.person(0, 0, { gun: 'pistol' }); }, each: (f, k) => { const c = k.made[0]; if (f === 3) k.sim.combat.damageCharacter(c, 300, null, 'bullet', 1, 0, 0); } },
@@ -45,7 +55,21 @@ export const SCENES = {
   phone: { eye: [-0.9, 1.6, 1.9], at: [0, 1.25, 0], frames: 4, every: 20, setup: (k) => { k.track = k.person(0, 0); }, each: (f, k) => { k.track.phoneTimer = 5; } },
   car: { eye: [2.8, 1.75, 2.3], at: [0.3, 0.95, 0.2], fov: 26, size: [560, 420], frames: 2, every: 20, setup: (k) => { const v = k.sim.spawnVehicle('sedan', k.home.x, k.home.z, 0); const c = k.person(3, 0); k.sim.seat(c, v, 0); v.persistent = true; } },
   bike: { eye: [2.4, 1.4, 1.8], at: [0, 0.9, 0], fov: 36, size: [560, 480], frames: 2, every: 20, setup: (k) => { const v = k.sim.spawnVehicle('sportbike', k.home.x, k.home.z, 0); const c = k.person(3, 0); k.sim.seat(c, v, 0); v.persistent = true; } },
-  enter: { eye: [5.2, 1.2, 0.5], at: [1, 0.9, 0], fov: 40, player: true, frames: 10, cols: 5, size: [420, 340], every: 9, setup: (k) => { const v = k.sim.spawnVehicle('sedan', k.home.x, k.home.z, 0); v.persistent = true; k.sim.player.pos.x = k.home.x + 2.4; k.sim.player.pos.z = k.home.z + 0.3; }, input: (f) => ({ enterExit: f === 0 || f === 60 }) },
+enter: door({ eye: [4.2, 1.5, -2.6], out: 1.6, ahead: -0.6 }),
+  enterFront: door({ eye: [3.8, 1.5, 3.2], out: 1.6, ahead: 0.3, press: 0, off: 9999 }),
+  exit: door({ eye: [3.6, 1.6, 3.4], press: -88, off: 6 }),
+  exitBack: door({ eye: [4.0, 1.6, -2.8], press: -88, off: 6, kind: 'compact' }),
+  enterPolice: door({ eye: [4.2, 1.5, -2.6], kind: 'police', off: 9999 }),
+  enterSports: door({ eye: [4.2, 1.5, -2.6], kind: 'sports', off: 9999 }),
+  enterVan: door({ eye: [4.6, 1.8, -2.6], kind: 'van', off: 9999 }),
+  enterTruck: door({ eye: [4.6, 1.8, -2.6], kind: 'pickup', off: 9999 }),
+  enterRight: door({ eye: [-4.2, 1.5, -2.6], out: -1.6, off: 9999 }),
+  jack: door({ eye: [4.6, 2.0, -4.2], off: 9999, driver: true, ahead: -0.6 }),
+  passengers: {
+    eye: [4.6, 1.9, 3.4], at: [0.4, 0.8, 0], fov: 46, frames: 8, cols: 4, size: [520, 380], every: 9,
+    setup: (k) => { const v = k.v = k.sim.spawnVehicle('police', k.home.x, k.home.z, 0); v.persistent = true; for (let i = 0; i < 4; i++) k.sim.seat(k.person(4, i), v, i); },
+    each: (f, k) => { if (f === 2) k.made.forEach((c, i) => { k.sim.unseat(c); c.state = 'normal'; const s = i % 2 ? -1 : 1; c.pos.x = k.v.pos.x + s * (k.v.halfW + 0.7); c.pos.z = k.v.pos.z + (i < 2 ? 0.3 : -0.8); }); },
+  },
   swim: { eye: [2.6, 1.6, 1.6], at: [0, 0.9, 0], frames: 8, every: 9, setup: (k) => { const w = k.sim.world; let x = k.home.x, z = k.home.z; for (let r = 50; r < 3000; r += 20) { let hit = false; for (let a = 0; a < 16; a++) { const px = k.home.x + Math.sin(a * 0.39) * r, pz = k.home.z + Math.cos(a * 0.39) * r; if (w.waterDepth(px, pz) > 4 && w.waterDepth(px + 15, pz + 15) > 4) { x = px; z = pz; hit = true; break; } } if (hit) break; } const c = k.track = k.person(x - k.home.x, z - k.home.z, { speed: 1.8 }); k.log = [x, z, c.state]; } },
   crowd: { eye: [0, 1.7, 8], at: [0, 1.2, 0], fov: 60, size: [1600, 900], frames: 1, cols: 1, setup: (k) => { for (let i = 0; i < 24; i++) k.person(-5 + (i % 8) * 1.4 + Math.floor(i / 8) * 0.4, -Math.floor(i / 8) * 2.2, { heading: 0.3 - (i % 5) * 0.15 }); } },
   bat: { eye: [2.6, 1.5, 2.0], at: [0, 1.1, 0.2], player: true, frames: 10, cols: 10, size: [250, 400], every: 3, setup: (k) => { k.g.give('bat'); k.sim.player.inventory.current = 'bat'; k.track = k.sim.player; }, input: (f) => ({ firePressed: f === 2 }) },

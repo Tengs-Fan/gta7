@@ -21,6 +21,7 @@ import { carModel, LENS_UV, type CarModel, type ModelLamp, type CarParts } from 
 import { mixedPaint } from './paintColors';
 import { mirrorStreet, PAINT, paintPatch, PAINT_PROGRAM } from './streetMirror';
 import { carRim, carTyre } from './carWheels';
+import { doorKit, dropView, viewOf, without, type DoorKit, type DoorPlace } from './carDoors';
 import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';
 import type { Suspension } from './suspension';
 import { PART_LAYER, SHADOW_LAYER, type VehiclePartBatches } from './vehicleBatches';
@@ -1923,6 +1924,12 @@ function markPart(m: THREE.Object3D): void {
 /** The view that last drew each vehicle (see drawnFrame). */
 const drawing = new WeakMap<Vehicle, VehicleView>();
 
+/** The view that draws `v` now, or null. */
+export function drawnView(v: Vehicle): VehicleView | null {
+  const view = drawing.get(v);
+  return view && view.vehicle === v ? view : null;
+}
+
 /**
  * The transform a vehicle's body was last drawn with: its view's local frame (+x left, +y up from the wheel contact
  * point, +z forward) to the world, with heading, pitch, roll, body lean and a wreck's sag; null when no view draws it.
@@ -2430,6 +2437,7 @@ export class VehicleView {
   setDistant(distant: boolean, coarse = false): void {
     const mode = distant ? (coarse ? 'coarse' : 'far') : false;
     if (mode === this.distant) return;
+    this.shutDoors();
     if (mode === 'coarse' && !this.distantMesh && this.kindAssets.model) {
       // An imported body: its unrefined paint (with its painted stripe) and trim, dark glass and the wheels in one mesh.
       const a = kindAssets(this.kind, true);
@@ -2546,6 +2554,120 @@ export class VehicleView {
     this.shadowCaster.geometry = this.dentShadow.geometry;
   }
 
+  /** The doors that stand open (carDoors.ts). */
+  private open: OpenDoors | null = null;
+
+  /**
+   * Opens the doors listed (`k` 0 front, 1 rear; `side` +1 the car's left; `angle` rad) and shuts the others: the caller
+   * says so each frame while any is open. Nothing opens on a car without such doors or drawn too simply for them.
+   */
+  setDoors(list: ReadonlyArray<{ readonly k: number; readonly side: 1 | -1; readonly angle: number }>): void {
+    let key = '';
+    for (const d of list) key += `${d.k}${d.side}`;
+    if (this.open && this.open.key !== key) this.shutDoors();
+    if (!list.length) return;
+    if (!this.open) {
+      const model = this.kindAssets.model;
+      if (!model || this.distant !== false || this.burnt || this.fadeState) return;
+      this.hang(key, list.map((d) => doorKit(model, d.k, d.side)));
+    }
+    const o = this.open!;
+    for (let i = 0; i < list.length; i++) {
+      const d = o.doors[i];
+      if (!d) continue;
+      for (const m of d.meshes) {
+        m.material = m.userData.like.material;
+        m.visible = m.userData.like.visible;
+      }
+      const { side, angle } = list[i]!;
+      const { hingeX, hingeZ } = d.kit.place;
+      d.group.matrix.makeRotationY(-side * angle).setPosition(side * hingeX, 0, hingeZ).multiply(this.partTmp.makeTranslation(-side * hingeX, 0, -hingeZ));
+      d.group.matrixWorldNeedsUpdate = true;
+    }
+  }
+
+  private hang(key: string, kits: ReadonlyArray<DoorKit | null>): void {
+    const dents = this.vehicle?.dents ?? [];
+    const o: OpenDoors = { key, own: [], doors: [] };
+    const part = (g: THREE.BufferGeometry, to: THREE.Object3D, like: THREE.Mesh): THREE.Mesh => {
+      const m = new THREE.Mesh(g, like.material);
+      m.name = 'door';
+      m.matrixAutoUpdate = false;
+      m.frustumCulled = false;
+      m.receiveShadow = true;
+      m.renderOrder = like.renderOrder;
+      m.userData.like = like;
+      to.add(m);
+      return m;
+    };
+    // (The pieces built for the door are bent with the skin they meet.)
+    const bent = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+      if (dents.length === 0) return g;
+      const c = g.clone();
+      displace(g.getAttribute('position').array, c.getAttribute('position').array as Float32Array, dents);
+      return c;
+    };
+    const a = this.kindAssets;
+    const meshes: Array<readonly [THREE.Mesh, THREE.BufferGeometry, 'skin' | 'fittings' | 'glass']> = [[this.body, a.body, 'skin'], [this.exterior, a.exterior, 'fittings'], [this.cabin, a.cabin, 'glass']];
+    if (this.stripe) meshes.push([this.stripe.mesh, stripeGeometry(this.kind), 'skin']);
+    const have = kits.filter((k): k is DoorKit => k !== null);
+    for (const kit of kits) {
+      if (!kit) {
+        o.doors.push(null);
+        continue;
+      }
+      const group = new THREE.Group();
+      group.name = 'door';
+      group.matrixAutoUpdate = false;
+      const list: THREE.Mesh[] = [];
+      for (const [mesh, source, role] of meshes) {
+        const cut = kit.cut(source, role);
+        const m = part(viewOf(mesh.geometry, cut.door, cut.liner), group, mesh);
+        hideLiningInside(m);
+        list.push(m);
+      }
+      // (Its panel throws its own shadow; the car's shadow body stays shut.)
+      list[0]!.castShadow = true;
+      const rim = part(bent(kit.rim), group, this.body);
+      const frame = part(bent(kit.frame), this.group, this.body);
+      this.group.add(group);
+      list.push(rim, frame);
+      o.doors.push({ kit, group, meshes: list, rim, frame });
+    }
+    if (have.length) {
+      for (const [mesh, source, role] of meshes) {
+        const rest = without(source, have.map((k) => k.cut(source, role).door));
+        o.own.push({ mesh, geometry: mesh.geometry });
+        mesh.geometry = viewOf(mesh.geometry, rest.index, rest.liner);
+      }
+    }
+    this.open = o;
+  }
+
+  /** Shuts the open doors at once: the car's meshes whole again. */
+  private shutDoors(): void {
+    const o = this.open;
+    if (!o) return;
+    this.open = null;
+    for (const h of o.own) {
+      dropView(h.mesh.geometry);
+      h.mesh.geometry = h.geometry;
+    }
+    for (const d of o.doors) {
+      if (!d) continue;
+      for (const m of d.meshes) if (m !== d.rim && m !== d.frame) dropView(m.geometry);
+      if (d.rim.geometry !== d.kit.rim) d.rim.geometry.dispose();
+      if (d.frame.geometry !== d.kit.frame) d.frame.geometry.dispose();
+      this.group.remove(d.group, d.frame);
+    }
+  }
+
+  /** Where door `k` is in the car's frame (its left one's), or null when this car has none. */
+  doorPlace(k: number): DoorPlace | null {
+    const model = this.kindAssets.model;
+    return model ? (doorKit(model, k, 1)?.place ?? null) : null;
+  }
+
   /**
    * Adds this car's tyres, rims, lamps, roof gear and the shade under it to the shared part batches, placed by the
    * transform the last sync set; the far version adds its glass, fittings and livery too (the coarse one has its wheels
@@ -2619,6 +2741,7 @@ export class VehicleView {
    */
   beginFade(): void {
     if (this.fadeState) return;
+    this.shutDoors();
     const entries: FadeEntry[] = [];
     const depth = new THREE.MeshDepthMaterial({ alphaHash: true });
     this.group.traverse((o) => {
@@ -2690,6 +2813,7 @@ export class VehicleView {
 
   /** Back to the kind's shared, undamaged geometry and working lamps. */
   private restoreShape(): void {
+    this.shutDoors();
     if (this.dentBody) {
       this.body.geometry = this.kindAssets.body;
       this.dentBody.dispose();
@@ -2733,6 +2857,7 @@ export class VehicleView {
    * along with the metal, and the lamps a dent reaches smashed (how far one reaches grows with its depth).
    */
   private applyDents(v: Vehicle): void {
+    this.shutDoors();
     if (v.dents.length === 0) {
       this.restoreShape();
       this.dentVersion = v.dentVersion;
@@ -2800,6 +2925,7 @@ export class VehicleView {
 
   private setBurnt(b: boolean): void {
     if (this.burnt === b) return;
+    this.shutDoors();
     this.burnt = b;
     // The glass of a burnt-out wreck is gone, and its livery, light bar and taxi sign are charred with the rest.
     this.cabin.material = glassMat;
@@ -3056,6 +3182,15 @@ export class VehicleView {
       else this.sirenBlue.emissive.setRGB(0, 0.005, 0.1);
     }
   }
+}
+
+interface OpenDoors {
+  /** Which are open. */
+  key: string;
+  /** The car's own meshes, drawn without the doors, and the geometry each has whole. */
+  own: Array<{ mesh: THREE.Mesh; geometry: THREE.BufferGeometry }>;
+  /** Each door turned about its hinge (`frame` stays with the car); null for one this car does not have. */
+  doors: Array<{ kit: DoorKit; group: THREE.Group; meshes: THREE.Mesh[]; rim: THREE.Mesh; frame: THREE.Mesh } | null>;
 }
 
 /** A body with no springs to turn it (tests, without a world to read). */

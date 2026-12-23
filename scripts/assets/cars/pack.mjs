@@ -256,7 +256,7 @@ export async function packCar(raw, kind) {
   }
   const m = car.meta;
   for (const [name, x, z] of [['wheelFL', 1, 1], ['wheelFR', -1, 1], ['wheelRL', 1, -1], ['wheelRR', -1, -1]]) scene.addChild(doc.createNode(name).setTranslation([x * m.track, z > 0 ? m.wheelR : (m.rearR ?? m.wheelR), z * m.axle]));
-  scene.setExtras({ lamps: { head: m.head, tail: m.tail } });
+  scene.setExtras({ lamps: { head: m.head, tail: m.tail }, ...(m.doors?.length > 1 ? { doors: m.doors } : {}) });
   await doc.transform(reorder({ encoder: MeshoptEncoder, target: 'size' }));
   doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
   const io = new NodeIO().registerExtensions([EXTMeshoptCompression, KHRMeshQuantization]).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });

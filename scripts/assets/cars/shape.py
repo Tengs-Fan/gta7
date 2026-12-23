@@ -28,6 +28,7 @@ class Shape:
     back_bow = 0.09
 
     side_lines, gate, panels, side_panels = (), (), (), ()
+    hinged = 3         # how many of the shut lines in `doors` (front to back) are hinged doors' edges
     plate_z = None     # the front plate stands upright here (on a bumper of its own)
     livery, bed, clad, boot_side, shelf = 0, None, None, None, None
     bars, bar_step = 'plastic', 0.034
