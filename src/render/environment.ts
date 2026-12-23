@@ -17,6 +17,8 @@ import { BOLTS, CIRRUS_VEER, CLOUD_DRIFT, CLOUD_HEADING, CLOUD_RISE, CLOUD_TILE,
 import { CALM_SEA, SEA_GRIDS, type SeaGridName, type SeaGridSpec } from './waves';
 import { assets } from './assets';
 import { snapToTexels } from './shadowCascade';
+import { CanyonFrame, type CanyonLight } from './canyonLight';
+import { newAir, type Air } from './air';
 
 interface Key {
   h: number;
@@ -36,8 +38,9 @@ const KEYS: Key[] = [
   { h: 7.5, top: 0x3a6fc0, horizon: 0xf2c49c, sun: 0xffc890, hemiI: 0.66, exposure: 1.0 },
   { h: 8.5, top: 0x3d7bd0, horizon: 0xd6dde6, sun: 0xffe2bc, hemiI: 0.74, exposure: 1.0 },
   { h: 12, top: 0x2b6cd4, horizon: 0xaed0f2, sun: 0xfff6e8, hemiI: 0.8, exposure: 1.0 },
-  { h: 16.5, top: 0x3570cc, horizon: 0xf0d8b0, sun: 0xffe2b0, hemiI: 0.74, exposure: 1.0 },
-  { h: 18.4, top: 0x34478a, horizon: 0xff8a4c, sun: 0xff8040, hemiI: 0.6, exposure: 1.08 },
+  { h: 16.5, top: 0x3a78c8, horizon: 0xc6d8e8, sun: 0xffe2b0, hemiI: 0.74, exposure: 1.0 },
+  { h: 17.4, top: 0x3c72b8, horizon: 0xe0cdb4, sun: 0xffba80, hemiI: 0.68, exposure: 1.03 },
+  { h: 18.4, top: 0x3a5a94, horizon: 0xff9a58, sun: 0xff8040, hemiI: 0.6, exposure: 1.08 },
   { h: 19.4, top: 0x161e44, horizon: 0xb44a3e, sun: 0xff5a30, hemiI: 0.36, exposure: 1.05 },
   { h: 20.6, top: 0x070c20, horizon: 0x1e2648, sun: 0x8fa8ff, hemiI: 0.24, exposure: 1.0 },
   { h: 24, top: 0x03060f, horizon: 0x0b1530, sun: 0x8fa8ff, hemiI: 0.22, exposure: 1.0 },
@@ -386,7 +389,9 @@ function moonRamp(y: number): number {
 
 /**
  * Sun and moon directions at a time of day (hours). The sun rises in the east (+X) at 06:00 and sets in
- * the west at 19:00, tilted south; through the night it carries on below the horizon back to the east,
+ * the west at 19:00. It is a summer sun: high in the south at noon, and rising and setting well north of the east-west
+ * line, so late in the day (17:00: 19 degrees up, 11 north of west) it rakes along the avenues and lights the walls that
+ * face north, which a sun kept in the south left in shade all day. Through the night it carries on below the horizon back to the east,
  * so both paths run on through midnight without a jump. The moon stands opposite it, never lower than
  * 0.25 (sine of its elevation).
  */
@@ -394,16 +399,19 @@ export function skyPath(hours: number, sunDir: THREE.Vector3, moonDir: THREE.Vec
   const h = ((hours % 24) + 24) % 24;
   let az: number;
   let elev: number;
+  let z = -0.4;
   if (h >= 6 && h <= 19) {
     const t = (h - 6) / 13;
     az = t * Math.PI;
-    elev = Math.sin(t * Math.PI) * 1.15;
+    const s = Math.sin(t * Math.PI);
+    elev = s * (0.3 + 0.7 * s) * 1.15;
+    z = 0.35 - 0.75 * (1 - s ** 1.42);
   } else {
     const t = (h < 6 ? h + 5 : h - 19) / 11;
     az = Math.PI + t * Math.PI;
     elev = -Math.sin(t * Math.PI) * 1.15;
   }
-  sunDir.set(Math.cos(az), Math.sin(elev), 0.35).normalize();
+  sunDir.set(Math.cos(az), Math.sin(elev), z).normalize();
   moonDir.set(-Math.cos(az) * 0.8, Math.max(0.25, -Math.sin(elev) * 0.9), -0.35).normalize();
 }
 
@@ -507,6 +515,9 @@ const STORM_DARK = 0.3;
 /** The sun's light lost at full cloud, and the shadows' strength left. */
 const CLOUD_SUN_LOSS = 0.8;
 const CLOUD_SHADOW = 0.4;
+/** Without the air pass: where the fog starts (m, behind the lens: the first metres hold next to none) in air as thick as HAZY (per metre), an evening's. */
+const FOG_NEAR_HAZY = -80;
+const HAZY = 0.0013;
 /** Fog distances at full haze, as a share of the clear ones. */
 const HAZE_FAR = 0.45;
 const HAZE_NEAR = 0.5;
@@ -551,6 +562,7 @@ function weatherTint(c: THREE.Color, l: number, k: number, scale: number): void 
 const PUFF_KEY = 0.5;
 /** The smoke light never drops below this luminance (lamps, headlights and lit windows light the smoke too). */
 const SMOKE_FLOOR = 0.15;
+const CITY_SMOKE_FLOOR = 0.05;
 
 /**
  * Light (linear RGB) a diffuse puff scatters towards the viewer per unit albedo, near enough, as three
@@ -636,6 +648,54 @@ function twoLayerRipples(mat: THREE.MeshStandardMaterial, offsetA: { value: THRE
 
 /** The shadow camera stands this far from its target, towards the light (m). */
 const SHADOW_REACH = 220;
+
+/**
+ * The light over the city where the canyon volume (canyonLight.ts) spreads it: sunlight dimmed and reddened by the air it
+ * crosses, and the sky's light as a share of it, both in three's units (a noon sun of SUN_NOON on a surface facing it).
+ * A clear sky gives open ground a fifth of what the sun gives a wall that faces it, so shade between buildings is two to
+ * three stops under the sun.
+ */
+export const SUN_NOON = 5.2;
+const AIR_LOSS = [0.075, 0.2, 0.46] as const;
+/** The sunlight on a surface facing the sun at a height `y` (the sine of its elevation), into `out`. */
+export function sunLight(y: number, out: THREE.Color): THREE.Color {
+  const mass = Math.min(6, 1 / Math.max(0.02, y + 0.06 * Math.exp(-14 * Math.max(0, y))));
+  const c = (i: 0 | 1 | 2): number => SUN_NOON * Math.exp(-AIR_LOSS[i] * (mass - 1));
+  return out.setRGB(c(0), c(1) * 0.965, c(2) * 0.9);
+}
+/** The share of the shops still lit at an hour: they shut between nine and one, but for the all-night ones, and open from six. */
+export function shopsLit(hours: number): number {
+  const h = ((hours % 24) + 24) % 24;
+  return h < 12 ? lerp(0.2, 1, h < 1 ? 1 - smoothstep(-3, 1, h) : smoothstep(6, 9, h)) : lerp(0.2, 1, 1 - smoothstep(21, 25, h));
+}
+/** The clear sky's light on open ground at a sun height `y`. */
+export function skyShare(y: number): number {
+  return SUN_NOON * (0.03 + 0.085 * Math.sqrt(Math.max(0, y)));
+}
+/**
+ * What colour a clear sky's light is, at its zenith and at its horizon: as light the drawn sky's colours turned the shade
+ * mauve late in the day, when the painted zenith goes violet and the horizon pink.
+ */
+const SKY_ZENITH_LIGHT = new THREE.Color(0.48, 0.78, 1.38);
+const SKY_HORIZON_LIGHT = new THREE.Color(1, 0.93, 0.84);
+const DECK_COLOR = new THREE.Color(0.93, 1, 1.09);
+const NIGHT_AIR_LIGHT = new THREE.Color(0.95, 0.97, 1.2);
+/** The camera's exposure over the city: near half a stop more under the low sun than at noon. */
+export const CITY_EXPOSURE = { noon: 1.18, low: 1.6, night: 1.15 } as const;
+/** Seconds in which the eye goes most of the way to a new brightness. */
+const EYE_SECONDS = 1.2;
+/** The exposure's gain where a share `open` of the sky is seen (CanyonLight.openness): 1 in a street of low houses, near a stop between towers. */
+export function eyeGain(open: number): number {
+  return clamp((0.86 / (open + 0.1)) ** 0.75, 1, 2);
+}
+/** Overcast: what the closed deck gives open ground, a little more than the clear sky does. */
+const DECK_LIGHT = 1.25;
+/** The night sky's light on open ground: the moon's and the city's glow off the air. */
+const NIGHT_SKY = 0.12;
+/** The moon's share of its old strength: it was the night's key light, and the lamps are now. */
+const CITY_MOON = 0.25;
+/** What the walls and streets send back of the sky's light they catch. */
+const SKY_BOUNCE = 0.2;
 
 export class Environment {
   readonly sun: THREE.DirectionalLight;
@@ -869,6 +929,32 @@ export class Environment {
     renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
   }
 
+  /** The city's light volume, and the frame's light it is read with (null: three's own hemisphere fill). */
+  private canyon: CanyonLight | null = null;
+  readonly frame = new CanyonFrame();
+  /** The haze between the buildings, for the air pass. */
+  readonly air: Air = newAir();
+  private readonly tmpSun = new THREE.Color();
+  /** What the eye is used to (CanyonLight.openness, following the camera), and when it last looked. */
+  private eyeOpen = 0;
+  private eyeTime = 0;
+  private readonly tmpGlow = new THREE.Vector3();
+
+  /** Lights the city by its volume from now on (hardware tiers): the hemisphere light keeps the moon's and the lightning's fill. */
+  setCanyon(canyon: CanyonLight): void {
+    this.canyon = canyon;
+    this.frame.mode.set(1, 60, SKY_BOUNCE);
+    this.scene.add(this.frame.probe);
+  }
+
+  /** From how far (m) the city's baked shade stands in for the sun's shadow map (see CanyonFrame.mode). */
+  setCityShade(from: number): void {
+    this.frame.mode.y = from;
+  }
+
+  /** Whether the air pass (air.ts, High) draws the street's haze; without it the scene's fog starts nearer instead. */
+  marchedAir = false;
+
   /** The palette and scratch colours update reuses each frame. */
   private readonly palette = newPalette();
   private readonly tmpGlowHorizon = new THREE.Color();
@@ -887,6 +973,7 @@ export class Environment {
   private ratioNow = 1;
   private bakedHourForTint = 12;
   private readonly lightTop = new THREE.Color();
+  private readonly lightHorizon = new THREE.Color();
   private readonly tmpGrad = new THREE.Color();
   private readonly tmpTop = new THREE.Color();
   private readonly tmpHor = new THREE.Color();
@@ -1036,6 +1123,7 @@ export class Environment {
   /** Sky detail per graphics quality: the clouds' maps (CLOUD_MAP), and on Low no crumble on their edges. */
   setQuality(q: CloudMapTier): void {
     this.clouds?.setTier(q);
+    this.canyon?.setQuality(q);
     this.skyMat.uniforms.uFine!.value = q === 'low' ? 0 : 1;
   }
 
@@ -1127,6 +1215,19 @@ export class Environment {
     if (useMoon) this.sun.color.copy(MOON_COLOR);
     else this.sun.color.copy(s.sun).lerp(KEY_GOLD, KEY_GOLD_MIX * goldenHour(hours));
     this.sun.intensity = Math.max(sunI, moonI);
+    if (this.canyon) {
+      if (useMoon) {
+        this.sun.color.setRGB(0.68, 0.82, 1);
+        this.sun.intensity = moonI * CITY_MOON;
+      }
+      else {
+        // Colour and strength from the air the light crosses: the colour's strongest channel 1, the intensity the irradiance.
+        const c = sunLight(sunDir.y, this.sun.color);
+        const top = Math.max(c.r, c.g, c.b);
+        c.multiplyScalar(1 / top);
+        this.sun.intensity = top * sunVis * (1 - CLOUD_SUN_LOSS * cloud) * (1 - 0.5 * rain);
+      }
+    }
     this.keyLight.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
     // Under cloud the light is diffuse: softer shadows.
     this.sun.shadow.intensity = 1 - (1 - CLOUD_SHADOW) * cloud;
@@ -1145,7 +1246,18 @@ export class Environment {
     // The baked sky's sun, which sets with the sky's own (sunVisibility).
     const envSun = this.envSun.copy(s.sun).multiplyScalar(Math.min(1.5, s.sunI / 2) * sunVis);
     const skyLight = { top: skyLightTop(s.top, night, this.lightTop), horizon: s.horizon };
-    skyIrradiance(skyLight.top, s.horizon, envSun, sunDir.y, this.envUp, this.envDown);
+    if (this.canyon) {
+      const day = (1 - night) * (1 - cloud);
+      // A closed deck lights the street a cool white, and hides the sun's glow; the night's sky is the city's own light on the air.
+      const deck = Math.max(cloud * (1 - night), 0.85 * night);
+      const over = night > 0.5 ? NIGHT_AIR_LIGHT : DECK_COLOR;
+      envSun.multiplyScalar(1 - cloud);
+      skyLight.top.lerp(cA.copy(over).multiplyScalar(luminance(s.top) / luminance(over)), deck);
+      skyLight.top.lerp(cA.copy(SKY_ZENITH_LIGHT).multiplyScalar(luminance(s.top) / luminance(SKY_ZENITH_LIGHT)), day);
+      skyLight.horizon = this.lightHorizon.copy(s.horizon).lerp(cA.copy(SKY_HORIZON_LIGHT).multiplyScalar(luminance(s.horizon) / luminance(SKY_HORIZON_LIGHT)), 0.75 * day)
+        .lerp(cA.copy(over).multiplyScalar(luminance(s.horizon) / luminance(over)), deck);
+    }
+    skyIrradiance(skyLight.top, skyLight.horizon, envSun, sunDir.y, this.envUp, this.envDown);
     this.upNow.copy(this.envUp);
     if (this.hdri && !this.envFill) {
       // The map's up-facing light with the HDRI part brightened or dimmed to the smoothed curve (see iblSmoothing).
@@ -1163,8 +1275,8 @@ export class Environment {
       this.skyReflection.intensity.value = envI;
     } else {
       // Re-bake when the sky has visibly changed since the last bake or the sun has fully set or risen
-      // (so its reflection is gone, or whole, with the sky's), at most every half real second (a bake
-      // costs about a millisecond); and at once after a jump in time or a quarter game hour. NaN
+      // (so its reflection is gone, or whole, with the sky's): the first at most every half real second (a bake
+      // costs about a millisecond), the second, twice a day, at once, as after a jump in time or a quarter game hour. NaN
       // (first frame, context restore) forces a bake.
       const diff = Math.abs(hours - this.envHours);
       const jumped = !(Math.min(diff, 24 - diff) <= 0.25);
@@ -1172,7 +1284,7 @@ export class Environment {
       const changed = relDiff(s.top, this.bakedTop) > BAKE_REL || relDiff(s.horizon, this.bakedHorizon) > BAKE_REL || relDiff(envSun, this.bakedSun) > BAKE_REL
         || Math.abs(this.hdriMixNow - this.bakedHdriMix) > HDRI_REBAKE;
       const due = time - this.lastBakeTime >= BAKE_INTERVAL || time < this.lastBakeTime;
-      if (jumped || ((changed || settled) && due)) {
+      if (jumped || settled || (changed && due)) {
         this.envHours = hours;
         this.envSunVis = sunVis;
         this.lastBakeTime = time;
@@ -1191,8 +1303,20 @@ export class Environment {
       const k = clamp(luminance(this.upNow) / Math.max(luminance(this.bakedUp), 1e-4), 0.5, 2);
       this.scene.environmentIntensity = envI * k;
     }
+    if (this.canyon) this.lightCity(hours, night, cloud, rain, storm, haze, flash);
     this.updateSmokeLight(s);
     renderer.toneMappingExposure = s.exposure * (1 + CLOUD_EXPOSURE * cloud);
+    if (this.canyon) {
+      const e = CITY_EXPOSURE;
+      // The eye opens in the shade of towers, over about a second as one walks in, and a little more at sundown.
+      const c = camera.position;
+      const seen = this.canyon.openness(c.x, c.y, c.z);
+      const dt = time - this.eyeTime;
+      this.eyeTime = time;
+      this.eyeOpen = dt >= 0 && dt < 1 && this.eyeOpen > 0 ? seen + (this.eyeOpen - seen) * Math.exp(-dt / EYE_SECONDS) : seen;
+      const day = lerp(e.low * (1 + 0.65 * smoothstep(0.25, 0.02, sunDir.y)), e.noon, smoothstep(0.25, 0.85, sunDir.y)) * eyeGain(this.eyeOpen);
+      renderer.toneMappingExposure = lerp(day * (1 + 0.5 * cloud), e.night, night);
+    }
 
     // Each ripple sample's offset wraps by whole tiles of its own (see twoLayerRipples).
     this.rippleA.value.set((time * RIPPLE_A_DRIFT[0]) % 1, (time * RIPPLE_A_DRIFT[1]) % 1);
@@ -1201,6 +1325,36 @@ export class Environment {
     const oz = snapSea(camera.position.z, this.gridSpec.snap);
     this.water.position.set(ox, WATER_Y, oz);
     updateSea(this.sea, time, weather.seaState ?? CALM_SEA, ox, oz);
+  }
+
+  /** The frame's light for the canyon volume: the sky's strength on open ground sets the baked map's, whatever it was baked from. */
+  private lightCity(hours: number, night: number, cloud: number, rain: number, storm: number, haze: number, flash: number): void {
+    const y = this.sunDir.y;
+    const day = skyShare(y) * smoothstep(-0.2, 0.06, y) * lerp(1, DECK_LIGHT * (1 - 0.2 * rain - 0.12 * storm), cloud);
+    const open = day + NIGHT_SKY * night * (1 + 0.3 * cloud);
+    const up = this.envFill ? this.upNow : this.bakedUp;
+    this.scene.environmentIntensity = open / (Math.PI * Math.max(luminance(up), 1e-4));
+    const f = this.frame;
+    f.sky.set(up.r, up.g, up.b).multiplyScalar(Math.PI * this.scene.environmentIntensity);
+    f.fill.set(0, 0, 0);
+    // The hemisphere light is the lightning's alone.
+    this.hemi.color.setRGB(0.8, 0.88, 1);
+    this.hemi.groundColor.setRGB(0.25, 0.27, 0.3);
+    this.hemi.intensity = 2.2 * FLASH_HEMI * flash;
+    const key = this.tmpSun.copy(this.sun.color).multiplyScalar(this.sun.intensity);
+    f.sun.set(key.r, key.g, key.b);
+    f.sunY.set(this.keyDir.y, 0, 0);
+    f.lamps.set(night, shopsLit(hours), 0);
+    this.canyon!.update(this.keyDir, night > 0.95);
+    // Clear noon air shows its haze some way off; the low sun's evening air within the street; rain and fog close in.
+    const low = 1 - smoothstep(0.12, 0.75, y);
+    const a = this.air;
+    a.density = (lerp(0.0005, 0.0013, low) * (1 - 0.5 * night) + 0.0011 * rain + 0.0006 * cloud) * (1 + 2.5 * haze);
+    if (!this.marchedAir) this.fog.near = lerp(this.fog.near, FOG_NEAR_HAZY, clamp(a.density / HAZY, 0, 1));
+    a.dir.copy(this.keyDir);
+    a.sun.copy(f.sun);
+    const n = 0.03 * night;
+    a.glow.copy(f.sky).multiplyScalar(0.115).add(this.tmpGlow.set(n * 1.1, n * 0.85, n * 0.62));
   }
 
   /** Centres the sun's shadow map on the focus, snapped to whole texels (the live map size's: 1024 on Medium) as seen from `eye` (snapToTexels). */
@@ -1214,6 +1368,15 @@ export class Environment {
 
   /** smokeLight from the lights just set: puffLight relative to noon, never darker than SMOKE_FLOOR. */
   private updateSmokeLight(s: { top: THREE.Color; horizon: THREE.Color }): void {
+    if (this.canyon) {
+      // A puff sees the whole sky and half the sun; relative to noon, as below.
+      const n = this.frame;
+      const noon = 0.7 * skyShare(0.93) + PUFF_KEY * SUN_NOON;
+      this.smokeLight.setRGB((0.7 * n.sky.x + PUFF_KEY * n.sun.x) / noon, (0.7 * n.sky.y + PUFF_KEY * n.sun.y) / noon, (0.7 * n.sky.z + PUFF_KEY * n.sun.z) / noon);
+      const lum = luminance(this.smokeLight);
+      if (lum < CITY_SMOKE_FLOOR) this.smokeLight.multiplyScalar(CITY_SMOKE_FLOOR / Math.max(lum, 1e-6));
+      return;
+    }
     const c = puffLight(this.hemi.color, this.hemi.groundColor, this.hemi.intensity, this.sun.color, this.sun.intensity, this.scene.environmentIntensity, s.top, s.horizon, this.smokeLight);
     const noon = noonPuffLight();
     c.setRGB(c.r / noon.r, c.g / noon.g, c.b / noon.b);
@@ -1367,6 +1530,7 @@ export class Environment {
     this.hdri?.texture.dispose();
     this.noHdri.dispose();
     this.envMat.dispose();
+    this.canyon?.dispose();
   }
 
   /**
@@ -1375,6 +1539,7 @@ export class Environment {
    */
   contextRestored(): void {
     this.envTarget = null;
+    this.canyon?.invalidate();
     this.envHours = Number.NaN;
     this.envSunVis = Number.NaN;
   }

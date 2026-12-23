@@ -1,5 +1,5 @@
 // The last effect on every hardware tier: optional FXAA, then the colour grade and vignette, all in
-// linear HDR. three's own output pass applies ACES and sRGB afterwards, so the colour pipeline is the
+// linear HDR. three's own output pass applies AgX and sRGB afterwards, so the colour pipeline is the
 // same on every tier.
 
 import * as THREE from 'three';
@@ -52,7 +52,7 @@ const GRADE = /* glsl */ `
 			float k = smoothstep( -2.5, 2.5, log2( max( dot( c, LUMA ), 1e-6 ) / 0.18 ) );
 			vec3 tone = mix( vec3( 0.92, 0.98, 1.1 ), vec3( 1.08, 1.0, 0.9 ), k );
 			c *= mix( vec3( 1.0 ), tone / dot( tone, LUMA ), uSplit );
-			// Night black level: a cool grey floor under what the ACES toe would crush (uLift, 0 by day). It fades out
+			// Night black level: a cool grey floor under what the tone curve's toe would crush (uLift, 0 by day). It fades out
 			// above a few times the lift, so lit facades and the sky keep their brightness (and the curve stays monotonic).
 			c += uLift * vec3( 0.92, 0.98, 1.1 ) * exp( - dot( c, LUMA ) / max( 3.0 * uLift, 1e-6 ) );
 			vec2 q = uv - 0.5;

@@ -4,6 +4,7 @@
 // fake WebGLRenderer here also records what it is told (pixel ratio, effects, compiles, options).
 
 import * as THREE from 'three';
+import { AirPass } from '../../src/render/air';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ContactShadows } from '../../src/render/contactShadows';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -20,6 +21,7 @@ import type { Sim } from '../../src/sim/sim';
 import type { Prop } from '../../src/world/layout';
 import { axisOf, type Dir } from '../../src/world/roads';
 import type { StaticWorld } from '../../src/world/staticWorld';
+import { displayAtNight } from './display';
 import { makeSim, step, teleport, world } from './helpers';
 
 vi.hoisted(() => {
@@ -329,7 +331,7 @@ describe('GameRenderer quality tiers', () => {
     expect(made.map((r) => r.msaa)).toEqual([false, true, true]);
     for (const f of [low!, medium!, high!]) {
       expect(f.params.outputBufferType).toBe(THREE.HalfFloatType);
-      expect(f.toneMapping).toBe(THREE.ACESFilmicToneMapping);
+      expect(f.toneMapping).toBe(THREE.AgXToneMapping);
       expect(f.outputColorSpace).toBe(THREE.SRGBColorSpace);
     }
     // Switching tiers later never touches MSAA (the context attribute), only the rest.
@@ -345,7 +347,7 @@ describe('GameRenderer quality tiers', () => {
     expect(f.params.antialias).toBe(false);
     expect(r.scene.environment).toBeNull();
     expect(r.env.envFill).not.toBeNull();
-    expect(f.toneMapping).toBe(THREE.ACESFilmicToneMapping);
+    expect(f.toneMapping).toBe(THREE.AgXToneMapping);
     expect(f.outputColorSpace).toBe(THREE.SRGBColorSpace);
     const facade = r.city.group.getObjectByName('facade-office') as THREE.Mesh;
     expect(facade.material).toBeInstanceOf(THREE.MeshLambertMaterial);
@@ -360,15 +362,16 @@ describe('GameRenderer quality tiers', () => {
     expect(f.shadowMap.enabled).toBe(true);
     expect(r.env.sun.castShadow).toBe(true);
     expect(r.env.sun.shadow.mapSize.x).toBe(2048);
-    expect(f.effects.length).toBe(3);
+    expect(f.effects.length).toBe(4);
     expect(f.effects[0]).toBeInstanceOf(ContactShadows);
-    expect(f.effects[1]).toBeInstanceOf(UnrealBloomPass);
-    expect(f.effects[2]).toBeInstanceOf(FinishPass);
-    const finish = f.effects[2] as FinishPass;
+    expect(f.effects[1]).toBeInstanceOf(AirPass);
+    expect(f.effects[2]).toBeInstanceOf(UnrealBloomPass);
+    expect(f.effects[3]).toBeInstanceOf(FinishPass);
+    const finish = f.effects[3] as FinishPass;
     expect(finish.fxaa).toBe(false);
     const finishDispose = vi.spyOn(finish, 'dispose');
     const contactDispose = vi.spyOn(f.effects[0] as ContactShadows, 'dispose');
-    const bloom = f.effects[1];
+    const bloom = f.effects[2];
     let lights = visibleLights(r.scene);
     expect(lights.point.length).toBe(3); // siren, muzzle flash, explosion flash
     expect(lights.spot.length).toBe(7); // player's headlight and six nearby street lamps
@@ -401,11 +404,11 @@ describe('GameRenderer quality tiers', () => {
     r.setQuality('high');
     expect(f.shadowMap.enabled).toBe(true);
     expect(r.env.sun.castShadow).toBe(true);
-    expect(f.effects.length).toBe(3);
+    expect(f.effects.length).toBe(4);
     expect(f.effects[0]).toBeInstanceOf(ContactShadows);
-    expect(f.effects[1]).toBeInstanceOf(UnrealBloomPass);
-    expect(f.effects[1]).not.toBe(bloom);
-    expect(f.effects[2]).toBe(finish);
+    expect(f.effects[2]).toBeInstanceOf(UnrealBloomPass);
+    expect(f.effects[2]).not.toBe(bloom);
+    expect(f.effects[3]).toBe(finish);
     expect(finish.fxaa).toBe(false);
     expect(visibleLights(r.scene).point.length).toBe(3);
     expect(visibleLights(r.scene).spot.length).toBe(7);
@@ -450,7 +453,7 @@ describe('GameRenderer quality tiers', () => {
 
   it('every hardware tier ends its effects with FinishPass; software and hdr=false renderers get none', () => {
     const names = (r: GameRenderer) => fakeOf(r).effects.map((e) => (e as object).constructor.name);
-    const chains: Record<QualityTier, string[]> = { high: ['ContactShadows', 'UnrealBloomPass', 'FinishPass'], medium: ['UnrealBloomPass', 'FinishPass'], low: ['FinishPass'] };
+    const chains: Record<QualityTier, string[]> = { high: ['ContactShadows', 'AirPass', 'UnrealBloomPass', 'FinishPass'], medium: ['UnrealBloomPass', 'FinishPass'], low: ['FinishPass'] };
     for (const q of QUALITY_TIERS) {
       const r = new GameRenderer(eventCanvas(), W, { quality: q, fov: 68, gpu: HDR });
       const f = fakeOf(r);
@@ -459,7 +462,7 @@ describe('GameRenderer quality tiers', () => {
       expect(finish.fxaa, q).toBe(q === 'low');
       expect(finish.grade, q).toBe(true);
       expect(r.post).toMatchObject({ aa: q === 'low' ? 'fxaa' : 'msaa', grade: true });
-      expect(f.toneMapping).toBe(THREE.ACESFilmicToneMapping);
+      expect(f.toneMapping).toBe(THREE.AgXToneMapping);
       expect(f.outputColorSpace).toBe(THREE.SRGBColorSpace);
       for (const e of f.effects) {
         const p = e as Record<string, unknown>;
@@ -704,16 +707,7 @@ describe('coloured lamps with and without bloom', () => {
     W = world();
   });
 
-  /** 8-bit display colour of a linear colour after three's ACESFilmicToneMapping (r186, exposure 1) and the sRGB transfer. */
-  function display(c: { r: number; g: number; b: number }): [number, number, number] {
-    // GLSL mat3 constructors take columns: m * v = sum of column j times v[j].
-    const IN = [[0.59719, 0.076, 0.0284], [0.35458, 0.90834, 0.13383], [0.04823, 0.01566, 0.83777]];
-    const OUT = [[1.60475, -0.10208, -0.00327], [-0.53108, 1.10813, -0.07276], [-0.07367, -0.00605, 1.07602]];
-    const mul = (m: number[][], v: number[]) => [0, 1, 2].map((i) => m[0]![i]! * v[0]! + m[1]![i]! * v[1]! + m[2]![i]! * v[2]!);
-    const rrt = (x: number) => (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081);
-    const lin = mul(OUT, mul(IN, [c.r / 0.6, c.g / 0.6, c.b / 0.6]).map(rrt)).map((x) => Math.min(1, Math.max(0, x)));
-    return lin.map((x) => Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055))) as [number, number, number];
-  }
+  const display = displayAtNight;
 
   /** Luminance with the weights three's bloom high pass uses. */
   function lum(c: THREE.Color): number {
@@ -783,7 +777,7 @@ describe('coloured lamps with and without bloom', () => {
     expect(rr - rb, `red ${rr},${rg},${rb}`).toBeGreaterThan(150);
     const [yr, yg, yb] = display(litBulb(r, 'yellow'));
     expect(yr - yb, `yellow ${yr},${yg},${yb}`).toBeGreaterThan(120);
-    expect(yg - yb, `yellow ${yr},${yg},${yb}`).toBeGreaterThan(100);
+    expect(yg - yb, `yellow ${yr},${yg},${yb}`).toBeGreaterThan(80);
     expect(yr, `yellow ${yr},${yg},${yb}`).toBeGreaterThan(yg);
     const [gr, gg, gb] = display(litBulb(r, 'green'));
     expect(gg - gr, `green ${gr},${gg},${gb}`).toBeGreaterThan(80);
@@ -852,7 +846,7 @@ describe('WebGL context loss (renderer side)', () => {
     expect(r.isContextLost).toBe(false);
     expect(f.compiles).toBe(compiles + 1);
     // The effects chain survives: three rebuilds its programs and targets on first use.
-    expect(f.effects.map((e) => (e as object).constructor.name)).toEqual(['ContactShadows', 'UnrealBloomPass', 'FinishPass']);
+    expect(f.effects.map((e) => (e as object).constructor.name)).toEqual(['ContactShadows', 'AirPass', 'UnrealBloomPass', 'FinishPass']);
     r.render(DT, false);
     expect(refresh).toHaveBeenCalledTimes(1);
     r.render(DT, false);

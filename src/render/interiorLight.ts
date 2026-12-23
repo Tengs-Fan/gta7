@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { CURB_H } from '../world/constants';
 import type { CityLayout, Garage, Rect } from '../world/layout';
+import { CANYON_APPLY, CANYON_PARS } from './canyonLight';
 
 /**
  * Garages the shader can hold (the city has five: Lou's, three spray shacks and Hollister Farm's barn). Each has its own
@@ -232,15 +233,28 @@ export function wallFieldTexture(f: WallField): THREE.DataTexture {
  * wall field (none: no wall occlusion). Call it before any material is compiled; programs compiled before it keep no
  * darkening. Throws if three's chunks changed.
  */
-export function installInteriorLight(list: readonly Interior[], field: { texture: THREE.Texture; field: WallField } | null = null): void {
+export function installInteriorLight(list: readonly Interior[], field: { texture: THREE.Texture; field: WallField } | null = null, canyon: THREE.Texture | null = null): void {
   if (!installed) {
     const chunks = THREE.ShaderChunk as unknown as Record<string, string>;
-    if (!chunks.lights_pars_begin!.includes('vec3 gta7Interior(')) chunks.lights_pars_begin = PARS + chunks.lights_pars_begin;
-    patchChunk('lights_fragment_begin', VIEW_DIR, 'vec3 gta7In = gta7Interior( geometryPosition );');
-    patchChunk('lights_fragment_begin', DIR_INFO, 'directLight.color *= gta7In.y;');
+    if (!chunks.lights_pars_begin!.includes('vec3 gta7Interior(')) chunks.lights_pars_begin = `${PARS}${chunks.lights_pars_begin}\n${CANYON_PARS}`;
+    patchChunk('lights_fragment_begin', VIEW_DIR, 'vec3 gta7In = gta7Interior( geometryPosition );\nvec3 gta7P = ( ( vec4( geometryPosition, 1.0 ) - viewMatrix[ 3 ] ) * viewMatrix ).xyz;\nfloat gta7Past = 1.0;');
+    // The city's baked shade (canyonLight.ts): what the cascade fades to at its map's edge, and on the tiers without it the
+    // sun's shade from GTA7_MODE.y m out (Low has no shadow map, and takes it from the lens on).
+    patchChunk('lights_fragment_begin', DIR_INFO, `directLight.color *= gta7In.y;
+#if defined( USE_LIGHT_PROBES ) && UNROLLED_LOOP_INDEX == 0
+    if ( GTA7_MODE.x > 0.5 && length( geometryPosition ) > max( GTA7_MODE.y, GTA7_CASCADE_EDGE ) ) {
+      gta7Past = gta7CitySun( gta7P, transformNormalByInverseViewMatrix( geometryNormal, viewMatrix ) );
+      if ( GTA7_MODE.y >= 0.0 ) directLight.color *= mix( 1.0, gta7Past, smoothstep( GTA7_MODE.y, GTA7_MODE.y + 12.0, length( geometryPosition ) ) );
+    }
+#endif`);
+    // three's light probe uniform carries the frame's light for the city's volume (canyonLight.ts), not a probe.
+    const probe = 'irradiance += getLightProbeIrradiance( lightProbe, geometryNormal );';
+    if (!chunks.lights_fragment_begin!.includes(probe)) throw new Error("interiorLight: three's light probe line changed; the canyon light patch no longer applies");
+    chunks.lights_fragment_begin = chunks.lights_fragment_begin!.replace(probe, '');
     const end = chunks.lights_fragment_end!;
     if (!end.includes(MARK)) {
       chunks.lights_fragment_end = `${MARK}:lights_fragment_end
+${CANYON_APPLY}
 #if defined( RE_IndirectDiffuse )
   irradiance *= gta7In.x;
   iblIrradiance *= gta7In.x;
@@ -272,6 +286,7 @@ ${end}`;
     u.gta7InteriorLight = { value: new THREE.Vector3(INTERIOR_SKY, INTERIOR_SUN, INTERIOR_REFLECT) };
     u.gta7WallField = { value: field?.texture ?? null };
     u.gta7WallFieldRect = { value: field ? new THREE.Vector4(field.field.minX, field.field.minZ, 1 / field.field.extent, 1 / field.field.extent) : new THREE.Vector4() };
+    u.gta7Canyon = { value: canyon };
     u.gta7WallAO = { value: field ? WALL_AO : 0 };
   }
 }

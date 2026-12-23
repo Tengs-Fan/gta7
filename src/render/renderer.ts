@@ -15,6 +15,9 @@ import type { StaticWorld } from '../world/staticWorld';
 import { CameraController } from './camera';
 import { ContactShadows, FootShadows } from './contactShadows';
 import { FAR_AHEAD, FAR_BIAS_M, FAR_NORMAL_BIAS, installCascadeShadows, LampShadows, NEAR_AHEAD, NEAR_SIZE, NearCascade, SHADOW_DEPTH } from './shadowCascade';
+import { AirPass } from './air';
+import { CanyonLight } from './canyonLight';
+import { nightSources } from './streetLighting';
 import { installInteriorLight, interiorsOf, wallFieldOf, wallFieldTexture } from './interiorLight';
 import { LightSprites, BLOOM_THRESHOLD, STREAK_RANGE, type LampGlow } from './lightSprites';
 import { LocalReflections } from './localReflections';
@@ -27,7 +30,7 @@ import { swimRipples } from './foamRings';
 import { ThrowView } from './throwView';
 import { Environment } from './environment';
 import { FinishPass, rushAt } from './finishPass';
-import { gradeAt, type Grade } from './grade';
+import { gradeAt, type Grade, installAgxLook } from './grade';
 import { MarkerView } from './markers';
 import { MonorailView } from './monorail';
 import { OffshoreView } from './offshore';
@@ -177,6 +180,8 @@ export function seaCrossing(world: StaticWorld, fx: number, fy: number, fz: numb
  * hid the car. Patches UnrealBloomPass's high-pass shader, and throws if three's shader no longer has the line.
  */
 export const BLOOM_CEIL = 6;
+/** By day the threshold stands as much higher as the sun is stronger than any lamp, or its glint on a boot lid hid the car. */
+export const DAY_BLOOM_THRESHOLD = 5.6;
 /**
  * What passes the threshold is only the light above it, eased in over BLOOM_KNEE either side (a quadratic knee), so a
  * surface just over BLOOM_THRESHOLD glows a little and a lamp's lens a lot. three's high pass sends the whole colour of
@@ -307,6 +312,9 @@ export class GameRenderer {
   private autoRounds = 0;
   private lastAutoRound = -Infinity;
   private quality: Quality = 'high';
+  private readonly canyon: CanyonLight | null;
+  /** The street's haze (High). */
+  private air: AirPass | null = null;
   private warmedUp = false;
   private shadowStandInGroup: THREE.Group | null = null;
   time = 0;
@@ -320,8 +328,6 @@ export class GameRenderer {
     // Garage interiors and the occlusion at the foot of walls: patched into three's lighting chunks before the first program is built.
     const field = this.software ? null : wallFieldOf(world.layout);
     this.wallField = field ? wallFieldTexture(field) : null;
-    installInteriorLight(interiorsOf(world.layout.garages, (x, z) => world.groundHeight(x, z)), field && this.wallField ? { texture: this.wallField, field } : null);
-    installCascadeShadows();
     // MSAA is a context attribute that also sizes three's internal HDR scene target, so it can only
     // be chosen here, from the starting tier. Hardware tiers keep the HDR output pass. Software
     // GPUs use an LDR canvas, with the same tone mapping/sRGB conversion in each material shader.
@@ -332,8 +338,12 @@ export class GameRenderer {
       powerPreference: 'high-performance',
       outputBufferType: this.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
     });
+    const canyon = this.canyon = this.hdr ? new CanyonLight(this.renderer, world.layout, nightSources(world.layout)) : null;
+    installInteriorLight(interiorsOf(world.layout.garages, (x, z) => world.groundHeight(x, z)), field && this.wallField ? { texture: this.wallField, field } : null, canyon?.texture ?? null);
+    installCascadeShadows();
+    installAgxLook();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -345,6 +355,7 @@ export class GameRenderer {
 
     // Without half-float targets there is no environment map (three's PMREM needs them).
     this.env = new Environment(this.scene, this.renderer, { hdr: this.hdr, software: this.software });
+    if (canyon) this.env.setCanyon(canyon);
     this.env.setShore(world);
     setPilings(this.env.sea, world.layout.decks.filter((d) => !d.bridge && !d.dirt));
     setSeaCuts(this.env.sea, world.layout.water.map((w) => w.bounds));
@@ -639,6 +650,7 @@ export class GameRenderer {
     // 14.6 cm texel and three's five-tap kernel.
     const cascade = !this.software && q === 'high' && t.shadows;
     this.nearCascade.setEnabled(cascade);
+    this.env.setCityShade(cascade ? -1 : t.shadows ? 58 : 0);
     shadow.bias = cascade ? -FAR_BIAS_M / SHADOW_DEPTH : MEDIUM_SHADOW_BIAS;
     shadow.normalBias = cascade ? FAR_NORMAL_BIAS : MEDIUM_NORMAL_BIAS;
     this.setPost(t);
@@ -698,6 +710,14 @@ export class GameRenderer {
       this.bloom?.dispose();
       this.bloom = null;
     }
+    // High's alone: resolving the multisampled depth it needs costs an integrated GPU some 3.5 ms a frame.
+    const marched = this.env.marchedAir = this.quality === 'high' && this.canyon !== null;
+    if (marched) {
+      this.air ??= new AirPass(this.cameraCtl.camera, this.canyon!.shadeMap);
+    } else {
+      this.air?.dispose();
+      this.air = null;
+    }
     if (t.aa === 'fxaa' || t.grade) {
       // Kept across tier switches: they only change its uniforms, so its program is never rebuilt.
       this.finish ??= new FinishPass();
@@ -709,7 +729,7 @@ export class GameRenderer {
       this.finish?.dispose();
       this.finish = null;
     }
-    this.renderer.setEffects([this.contactShadows, this.bloom, this.finish].filter((p) => p !== null));
+    this.renderer.setEffects([this.contactShadows, this.air, this.bloom, this.finish].filter((p) => p !== null));
   }
 
   /** Debug override of FinishPass until the next setQuality. A vignette of null returns it to the time of day. */
@@ -1378,6 +1398,17 @@ export class GameRenderer {
       this.finish.rush = dt > 0 ? damp(this.finish.rush, rush, 4, dt) : this.finish.rush;
     }
     this.contactShadows?.track(dt);
+    if (this.air) {
+      const ao = this.contactShadows;
+      this.air.occlusion = ao?.enabled ? { texture: ao.texture, strength: ao.blendIntensity } : null;
+      this.air.setAir(this.env.air, this.renderer.toneMappingExposure);
+      this.air.prepare();
+    }
+    // The halo keeps its strength on the screen, however far the eye has opened.
+    if (this.bloom) {
+      this.bloom.strength = BLOOM_STRENGTH / Math.max(1, this.renderer.toneMappingExposure);
+      if (this.canyon) this.bloom.threshold = DAY_BLOOM_THRESHOLD + (BLOOM_THRESHOLD - DAY_BLOOM_THRESHOLD) * this.env.frame.lamps.x;
+    }
     // The batches draw the vehicles' part meshes: no pass need walk them or update their matrices.
     freezeVehicleParts(true);
     for (const view of this.vehicleViews.values()) view.hideParts(true);
@@ -1455,6 +1486,7 @@ export class GameRenderer {
     canvas.removeEventListener('webglcontextlost', this.onContextLost);
     canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.bloom?.dispose();
+    this.air?.dispose();
     this.contactShadows?.dispose();
     this.finish?.dispose();
     this.lightSprites.dispose();

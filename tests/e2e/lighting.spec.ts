@@ -64,7 +64,8 @@ test.describe('lighting and sky', () => {
       expect(noon.streaks, `${q} noon streaks`).toBe(0);
       expect(night.haze, `${q} rain-night haze`).toBeGreaterThan(1.3);
       expect(night.glow, `${q} night city glow`).toBeGreaterThan(0.02);
-      expect(night.lift, `${q} night black level`).toBeGreaterThan(0.01);
+      // A trace: the lamps light the night, not a grey floor.
+      expect(night.lift, `${q} night black level`).toBeGreaterThan(0.001);
       expect(night.streaks, `${q} rain-night streaks`).toBeGreaterThan(0);
     }
     expect(errors).toEqual([]);
@@ -96,7 +97,7 @@ test.describe('lighting and sky', () => {
     expect(after.haze).toBeGreaterThan(1.3);
     expect(after.streaks).toBeGreaterThan(0);
     expect(after.glow).toBeGreaterThan(0.02);
-    expect(after.lift).toBeGreaterThan(0.01);
+    expect(after.lift).toBeGreaterThan(0.001);
     expect(after.grade).toBe(true);
     expect(after.colors).toBeGreaterThan(6);
     expect(errors.filter((e) => !/CONTEXT_LOST_WEBGL/.test(e))).toEqual([]);

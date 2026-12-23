@@ -403,19 +403,19 @@ diffuseColor.rgb = vLit * ledTexel.r + uLitDots * ledTexel.g;`,
 }
 
 /**
- * The signals' lit quads' palette (update sets the unlit lenses'): every lit part on every tier just where ACES keeps
+ * The signals' lit quads' palette (update sets the unlit lenses'): every lit part on every tier just where AgX keeps
  * its hue (brighter, it pales towards white: a red light must read red), far under the bloom threshold, so the
  * countdowns' digits stay sharp; at night a halo glows round a lit lens.
  */
 function litPalette(): THREE.Color[] {
   const c = Array.from({ length: LIT_COLORS }, () => new THREE.Color(0, 0, 0));
-  c[LIT.red]!.setRGB(1.25, 0.01, 0.005);
-  c[LIT.yellow]!.setRGB(1.15, 0.45, 0);
-  c[LIT.green]!.setRGB(0, 0.78, 0.3);
-  c[LIT.countRed]!.setRGB(1.2, 0.03, 0.01);
-  c[LIT.countGreen]!.setRGB(0, 0.75, 0.28);
-  c[LIT.walk]!.setRGB(0.1, 0.8, 0.42);
-  c[LIT.hand]!.setRGB(1.2, 0.22, 0);
+  c[LIT.red]!.setRGB(0.8, 0.006, 0.003);
+  c[LIT.yellow]!.setRGB(0.7, 0.36, 0);
+  c[LIT.green]!.setRGB(0, 0.55, 0.2);
+  c[LIT.countRed]!.setRGB(0.8, 0.02, 0.006);
+  c[LIT.countGreen]!.setRGB(0, 0.55, 0.2);
+  c[LIT.walk]!.setRGB(0.07, 0.58, 0.3);
+  c[LIT.hand]!.setRGB(0.85, 0.15, 0);
   return c;
 }
 
@@ -469,17 +469,17 @@ const GLOW_COLOR = new THREE.Color(0xffe6b0);
 type Rgb = readonly [number, number, number];
 
 /**
- * The aircraft warning lights, lit. ACES tone-maps a lamp far above 1 to a near-white core, so with bloom its luminance
+ * The aircraft warning lights, lit. AgX tone-maps a lamp far above 1 to a near-white core, so with bloom its luminance
  * stays above the bloom threshold (2.6) and the halo round it carries the colour (the red leans a little orange to get
- * there). Without bloom (Low, or no half-float target) only that core is drawn, so it stays where ACES keeps the hue.
+ * there). Without bloom (Low, or no half-float target) only that core is drawn, so it stays where AgX keeps the hue.
  * The signals' lenses keep a saturated core on every tier instead (litPalette): a lens 30 cm across is many pixels of
  * that near-white core, and a red light must read red.
  */
-const WARNING: Readonly<Record<'glow' | 'flat', Rgb>> = { glow: [9.5, 1.1, 0.22], flat: [1.1, 0.02, 0.015] };
+const WARNING: Readonly<Record<'glow' | 'flat', Rgb>> = { glow: [9.5, 1.1, 0.22], flat: [0.8, 0.015, 0.01] };
 /**
  * The Ferris wheel's lights: 64 bulbs round the rim, alternately on its front and back tube, standing
  * proud of the tube (centred FERRIS_BULB_Z out, the tubes' centre lines being 1.6 out with a 0.3 m
- * radius) so that a viewer sees the whole bulb rather than a sliver. Each is a saturated core (ACES
+ * radius) so that a viewer sees the whole bulb rather than a sliver. Each is a saturated core (AgX
  * keeps its hue, as on Low) with its own additive halo FERRIS_HALO m across (never under
  * HALO_MIN_PX pixels), so the colour no longer hangs on the bloom pass catching a 2-3 px cap.
  */

@@ -51,7 +51,7 @@ export interface TierSpec {
 }
 
 /** The lighting and sky features and what each tier draws of them (docs/graphics.md has the same table). */
-export type LightingFeature = 'hdriIbl' | 'lampHalos' | 'tintedReflections' | 'cityGlow' | 'nightBlackLevel' | 'sunsetGrade' | 'garageDarkening' | 'contactShadows';
+export type LightingFeature = 'hdriIbl' | 'lampHalos' | 'tintedReflections' | 'cityGlow' | 'nightBlackLevel' | 'cityLight' | 'streetHaze' | 'sunsetGrade' | 'garageDarkening' | 'contactShadows';
 export type LightingTier = QualityTier | 'software';
 
 export const LIGHTING_TIERS: Readonly<Record<LightingFeature, Readonly<Record<LightingTier, string>>>> = {
@@ -59,7 +59,9 @@ export const LIGHTING_TIERS: Readonly<Record<LightingFeature, Readonly<Record<Li
   lampHalos: { high: 'lamp halo + haze, stronger in rain', medium: 'lamp halo + haze, stronger in rain', low: 'lamp halo + haze, stronger in rain', software: 'lamp halo + haze, stronger in rain' },
   tintedReflections: { high: 'wet-road streaks in each light\'s colour (lamps, signals, car lamps)', medium: 'wet-road streaks in each light\'s colour (lamps, signals, car lamps)', low: 'wet-road streaks in each light\'s colour (lamps, signals, car lamps)', software: 'wet-road streaks in each light\'s colour (lamps, signals, car lamps)' },
   cityGlow: { high: 'warm glow on the night sky over the horizon', medium: 'warm glow on the night sky over the horizon', low: 'warm glow on the night sky over the horizon', software: 'warm glow on the night sky over the horizon' },
-  nightBlackLevel: { high: 'grade black-level lift + night city fill', medium: 'grade black-level lift + night city fill', low: 'grade black-level lift + night city fill', software: 'night city fill only (no FinishPass)' },
+  nightBlackLevel: { high: 'trace of black-level lift; lamp and shop light', medium: 'trace of black-level lift; lamp and shop light', low: 'trace of black-level lift; lamp and shop light', software: 'night city fill only (no FinishPass)' },
+  cityLight: { high: 'baked sky, bounce and lamp volume, updated a layer a frame', medium: 'baked sky, bounce and lamp volume, updated in strips', low: 'baked sky, bounce and lamp volume, with its shade for the sun', software: 'none: hemisphere fill' },
+  streetHaze: { high: 'ray-marched air with the buildings\' shade in it', medium: 'fog that starts nearer under a low sun', low: 'fog that starts nearer under a low sun', software: 'fog' },
   sunsetGrade: { high: 'golden key light + yellow-leaning grade', medium: 'golden key light + yellow-leaning grade', low: 'golden key light + yellow-leaning grade', software: 'golden key light only (no FinishPass)' },
   garageDarkening: { high: 'sky and sun light cut under garage roofs', medium: 'sky and sun light cut under garage roofs', low: 'sky and sun light cut under garage roofs', software: 'none (vertex-lit stand-ins)' },
   contactShadows: { high: 'GTAO + wall-foot occlusion + foot contact shadows', medium: 'wall-foot occlusion + foot contact shadows', low: 'wall-foot occlusion + foot contact shadows', software: 'foot contact shadows' },

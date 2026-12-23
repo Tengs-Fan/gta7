@@ -1,7 +1,7 @@
 // The time-of-day colour grade (src/render/grade.ts): continuity, a neutral noon, and weather modulation.
 
 import { describe, expect, it } from 'vitest';
-import { CLEAR_WEATHER, gradeAt, type Grade, type GradeWeather } from '../../src/render/grade';
+import { AGX_LOOK, CLEAR_WEATHER, gradeAt, type Grade, type GradeWeather } from '../../src/render/grade';
 
 function params(g: Grade): number[] {
   return [...g.tint, g.sat, g.contrast, g.vignette, g.splitTone];
@@ -33,14 +33,15 @@ describe('gradeAt', () => {
     expect(maxDelta(gradeAt(-1), gradeAt(23))).toBeLessThan(1e-9);
   });
 
-  it('keeps noon in clear weather near its white balance, with fuller colour and a firmer curve than ungraded (round 8)', () => {
+  it('keeps noon in clear weather near its white balance, with fuller colour and a firmer curve than ungraded, as AgX asks', () => {
     const g = gradeAt(12);
     for (const c of g.tint) expect(Math.abs(c - 1)).toBeLessThanOrEqual(0.03);
     // It was all but neutral (1.03 and 1.02) and the city read as a model of itself; not so far as to look painted.
-    expect(g.sat).toBeGreaterThanOrEqual(1.08);
-    expect(g.sat).toBeLessThanOrEqual(1.16);
-    expect(g.contrast).toBeGreaterThanOrEqual(1.05);
-    expect(g.contrast).toBeLessThanOrEqual(1.12);
+    // The colour comes back after the curve (AGX_LOOK).
+    expect(g.sat * AGX_LOOK).toBeGreaterThanOrEqual(1.2);
+    expect(g.sat * AGX_LOOK).toBeLessThanOrEqual(1.4);
+    expect(g.contrast).toBeGreaterThanOrEqual(1.2);
+    expect(g.contrast).toBeLessThanOrEqual(1.35);
     expect(gradeAt(12, CLEAR_WEATHER)).toEqual(g);
   });
 
