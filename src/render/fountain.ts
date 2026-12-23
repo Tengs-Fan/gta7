@@ -226,34 +226,28 @@ export function buildFountain(kind: FountainKind, time: { value: number }): THRE
   const stone = stoneMaterial();
   const bronze = new THREE.MeshStandardMaterial({ color: 0x6b8474, roughness: 0.5, metalness: 0.4 });
   // Up the outer face from its plinth, under a rounded coping, over it and down inside to just under the water.
-  const ring = new THREE.Mesh(lathe([[3.62, 0], [3.62, 0.1], [3.34, 0.1], [3.3, 0.16], [3.16, 0.22], [3.14, 0.46], [3.2, 0.52], [3.3, 0.55], [3.36, 0.6], [3.35, 0.68], [3.28, 0.72], [2.9, 0.72], [2.84, 0.68], [2.84, 0.6], [2.93, 0.56], [2.95, 0.3]], 56), stone);
-  ring.name = 'fountainBasin';
-  const pool = new THREE.Mesh(new THREE.CircleGeometry(2.97, 48).rotateX(-Math.PI / 2), poolMaterial(time));
-  pool.position.y = WATER;
-  const solids: THREE.Mesh[] = [ring, pool];
+  const cut = [lathe([[3.62, 0], [3.62, 0.1], [3.34, 0.1], [3.3, 0.16], [3.16, 0.22], [3.14, 0.46], [3.2, 0.52], [3.3, 0.55], [3.36, 0.6], [3.35, 0.68], [3.28, 0.72], [2.9, 0.72], [2.84, 0.68], [2.84, 0.6], [2.93, 0.56], [2.95, 0.3]], 56)];
+  const still = (r: number, y: number, n: number) => new THREE.CircleGeometry(r, n).rotateX(-Math.PI / 2).translate(0, y, 0);
+  const pools = [still(2.97, WATER, 48)];
+  const solids: THREE.Mesh[] = [];
   const water: THREE.BufferGeometry[] = [];
   if (kind === 'bowls') {
-    const bowls = [
+    cut.push(
       lathe([[0.62, 0.3], [0.62, 0.75], [0.52, 0.8], [0.36, 0.9], [0.27, 1.15], [0.3, 1.35], [0.42, 1.45], [0.7, 1.52], [1.15, 1.66], [1.42, 1.86], [1.46, 1.93], [1.4, 1.96], [1.3, 1.88], [0.3, 1.82]], 44),
       lathe([[0.34, 1.8], [0.3, 1.95], [0.19, 2.05], [0.15, 2.3], [0.19, 2.46], [0.4, 2.54], [0.66, 2.68], [0.73, 2.8], [0.68, 2.82], [0.6, 2.76], [0.14, 2.74]], 32),
       lathe([[0.14, 2.7], [0.1, 2.88], [0.06, 2.95], [0.13, 3.05], [0.15, 3.16], [0.09, 3.28], [0.02, 3.42], [0, 3.46]], 20),
-    ];
-    solids.push(new THREE.Mesh(join(bowls), stone));
-    for (const [r, y] of [[1.36, 1.9], [0.64, 2.78]] as const) {
-      const w = new THREE.Mesh(new THREE.CircleGeometry(r, 32).rotateX(-Math.PI / 2), pool.material);
-      w.position.y = y;
-      solids.push(w);
-    }
+    );
+    pools.push(still(1.36, 1.9, 32), still(0.64, 2.78, 32));
     water.push(curtain(1.46, 1.93, WATER, 0.16), curtain(0.73, 2.81, 1.9, 0.1));
     for (let k = 0; k < 8; k++) water.push(stream((k / 8) * Math.PI * 2, 0.04, 3.4, 0.5, 2.8, 0.22, 0.03));
   } else if (kind === 'dolphins') {
-    solids.push(new THREE.Mesh(lathe([[0.95, 0.3], [0.9, 0.62], [0.7, 0.74], [0.42, 0.86], [0.34, 1.2], [0.3, 1.9], [0.38, 2.02], [0.62, 2.1], [0.8, 2.26], [0.78, 2.31], [0.66, 2.26], [0, 2.24]], 36), stone));
+    cut.push(lathe([[0.95, 0.3], [0.9, 0.62], [0.7, 0.74], [0.42, 0.86], [0.34, 1.2], [0.3, 1.9], [0.38, 2.02], [0.62, 2.1], [0.8, 2.26], [0.78, 2.31], [0.66, 2.26], [0, 2.24]], 36));
     solids.push(new THREE.Mesh(join([0, 1, 2].map((k) => dolphin((k / 3) * Math.PI * 2 + 0.5))), bronze));
     water.push(curtain(0.8, 2.3, WATER, 0.14));
     for (let k = 0; k < 6; k++) water.push(stream((k / 6) * Math.PI * 2, 0.02, 2.28, 0.4, 2.28, 0.95, 0.045));
     for (let k = 0; k < 12; k++) water.push(stream((k / 12) * Math.PI * 2 + 0.2, 2.72, WATER, 1.5, WATER, 0.62, 0.03));
   } else {
-    solids.push(new THREE.Mesh(lathe([[0.9, 0.3], [0.9, 0.78], [0.86, 0.82], [0, 0.82]], 6), stone));
+    cut.push(lathe([[0.9, 0.3], [0.9, 0.78], [0.86, 0.82], [0, 0.82]], 6));
     // A Moebius-like band of bronze: a ring that turns half over once round.
     const [n, m] = [96, 4];
     const pos: number[] = [];
@@ -282,7 +276,12 @@ export function buildFountain(kind: FountainKind, time: { value: number }): THRE
     solids.push(new THREE.Mesh(band.rotateY(0.6), polished));
     for (let k = 0; k < 20; k++) water.push(stream((k / 20) * Math.PI * 2, 2.6, WATER, 1.15, WATER, 1.15, 0.035));
   }
-  for (const o of solids) {
+  // One mesh to a material.
+  const basin = new THREE.Mesh(join(cut), stone);
+  basin.name = 'fountainBasin';
+  const pool = new THREE.Mesh(join(pools), poolMaterial(time));
+  pool.name = 'fountain-pool';
+  for (const o of [basin, pool, ...solids]) {
     o.castShadow = o !== pool;
     o.receiveShadow = true;
     group.add(o);
