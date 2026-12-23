@@ -134,6 +134,21 @@ const BODY_STOPS = 60;
 /** One who has stood behind a body this long (s) without a way round it creeps on over it, for this long (s). */
 const BODY_WAIT = 7;
 const BODY_PASS = 5;
+/**
+ * Nobody drives into a junction where somebody at the wheel stands or crawls (under JAM_CRAWL m/s): each who does locks
+ * it further. He looks from JAM_LOOK m short of the line, and after JAM_PATIENCE s goes all the same. (Not for one who
+ * waits there to turn left: that is his place, and he is gone with the first gap.)
+ */
+const JAM_LOOK = 25;
+/**
+ * Cars that have caught on each other in a junction and got nowhere for WEDGED s: one of them backs off, for up to
+ * STAND_BACK s, and then lets the rest go by before it drives on (STAND_ASIDE s at the most). One nobody can see is taken
+ * away (TrafficSystem).
+ */
+const WEDGED = 9;
+const STAND_BACK = 3;
+const STAND_ASIDE = 5;
+const JAM_PATIENCE = 25;
 /** Seconds held up behind a tractor before a civilian first honks at it. */
 const TRACTOR_PATIENCE = 6;
 /** Seconds a civilian held up by a vehicle nobody drives, standing on its lane, waits before overtaking it (7 s otherwise). */
@@ -498,6 +513,10 @@ export class DriverAI {
   /** A police driver getting a corner wrong: too fast into it. */
   slip = false;
   private weaveHeld = 0;
+  /** Since when (s) he has kept out of a junction that is jammed; Infinity when he does not. */
+  private jamSince = Infinity;
+  /** Until when (s) he stands aside, having backed off from cars he was wedged with. */
+  private asideUntil = -Infinity;
   /** Debug/telemetry: why the car is slowing down. */
   limiter: 'none' | 'light' | 'obstacle' | 'turn' | 'yield' = 'none';
 
@@ -1239,6 +1258,8 @@ export class DriverAI {
       if (dest && !this.arrived && Math.hypot(v.pos.x - dest.x, v.pos.z - dest.z) <= this.arriveRadius) this.arrived = true;
       // There: brake to a stop on the lane (the hold above takes over once stopped).
       if (dest && this.arrived) targetSpeed = 0;
+      // Backed off from the cars he was wedged with: they go first.
+      if (this.host.time < this.asideUntil && this.obeyLights) targetSpeed = 0;
       const ease = this.ease;
       if (ease) {
         const q = this.pointAhead(look + 2);
@@ -1450,7 +1471,11 @@ export class DriverAI {
         this.honkCooldown = this.host.rng.range(2.5, 6);
         this.host.onHorn(v);
       }
-      if (this.waitObstacle > WAIT_REVERSE || (this.waitObstacle > DEADLOCK_PATIENCE && this.deadlockLoser() === this)) {
+      if (this.wedged && this.waitObstacle > 1 && this.standsBack()) {
+        this.waitObstacle = 0;
+        this.asideUntil = this.host.time + STAND_BACK + STAND_ASIDE;
+        this.startReverse(0, 'queue', STAND_BACK);
+      } else if (this.waitObstacle > WAIT_REVERSE || (this.waitObstacle > DEADLOCK_PATIENCE && this.deadlockLoser() === this)) {
         // Make room, nose towards the passing side (not the curb), less so if it points out already.
         this.waitObstacle = 0;
         this.startReverse(this.outSteer(), 'queue');
@@ -1608,6 +1633,8 @@ export class DriverAI {
             mustStop = i > 0 || !this.goFromStop(seg.lane, next.turn, lineGap, speed);
             if (i === 0) this.stopHeld = mustStop ? seg.lane.id : -1;
           }
+          // Green, but the junction is jammed: he waits at the line until those in it are out.
+          if (i === 0 && !mustStop && state !== 'red' && lineGap >= 0 && lineGap < JAM_LOOK && this.keepsOutOfJam(seg.lane)) mustStop = true;
           const forSignal = mustStop;
           // Once we decide to stop for a light we stay stopped until it turns green.
           if (state === 'green') {
@@ -1637,6 +1664,43 @@ export class DriverAI {
       if (dist > 90) break;
     }
     return limit;
+  }
+
+  /** Whether he is caught in a junction and has got nowhere for a while. */
+  get wedged(): boolean {
+    return this.obeyLights && this.vehicle.stuckTime > WEDGED && !!this.segs[0]?.turn;
+  }
+
+  /** Whether it is he who backs off from the cars he is wedged with: one at a time, the one with the most room behind him. */
+  private standsBack(): boolean {
+    const v = this.vehicle;
+    const room = this.gapBehind(v);
+    if (room < 1.5) return false;
+    for (const o of this.host.vehicles) {
+      const ai = o !== v && !o.removed && o.driver ? o.ai : null;
+      if (!ai || Math.hypot(o.pos.x - v.pos.x, o.pos.z - v.pos.z) > 16) continue;
+      if (this.host.time < ai.asideUntil) return false;
+      if (!ai.wedged) continue;
+      const theirs = ai.gapBehind(o);
+      if (theirs > room || (theirs === room && o.id < v.id)) return false;
+    }
+    return true;
+  }
+
+  /** Whether he waits short of the junction at the end of `lane` because somebody stands in it. */
+  private keepsOutOfJam(lane: Lane): boolean {
+    const node = this.host.roads.nodes[lane.to]!;
+    // The junction from stop line to stop line: past his own he is in it.
+    const line = Math.abs((lane.ex - node.x) * lane.dx + (lane.ez - node.z) * lane.dz) - (lane.dx !== 0 ? node.halfX : node.halfZ);
+    const w = node.halfX + line;
+    const l = node.halfZ + line;
+    const jammed = this.host.vehicles.some((o) => o !== this.vehicle && !o.removed && !!o.ai && !!o.driver && o.stuckTime > 2 && Math.abs(o.pos.x - node.x) < w && Math.abs(o.pos.z - node.z) < l);
+    if (!jammed) {
+      this.jamSince = Infinity;
+      return false;
+    }
+    this.jamSince = Math.min(this.jamSince, this.host.time);
+    return this.host.time - this.jamSince < JAM_PATIENCE;
   }
 
   /**
