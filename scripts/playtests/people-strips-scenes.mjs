@@ -15,7 +15,43 @@ const door = ({ kind = 'sedan', out = 1.6, ahead = 0.3, press = 0, off = 100, dr
   input: new Function('f', `return { enterExit: f === ${press} || f === ${off} };`),
 });
 
+/** Two on a bike, standing or on the move: from its left, ahead, its right and behind, then the hands and the feet. */
+const EYES = [[[3.0, 1.2, 0.2], [0, 0.8, 0]], [[1.7, 1.5, 2.6], [0, 0.85, 0]], [[-3.0, 1.2, 0.2], [0, 0.8, 0]], [[1.6, 1.7, -2.6], [0, 0.85, 0]], [[0.95, 1.55, 1.15], [0.12, 1.05, 0.25]], [[1.1, 0.75, 0.9], [0.12, 0.4, 0]], [[-0.95, 1.6, 0.95], [-0.12, 1.05, 0.25]], [[-1.1, 0.75, 0.9], [-0.12, 0.4, 0]]];
+const riders = (kind, { two = true, go = 0, height = 1 } = {}) => ({
+  eye: EYES[0][0], at: EYES[0][1], fov: 40, frames: 8, cols: 4, size: [540, 460], every: 12, player: true, warm: go ? 70 : 60,
+  setup: new Function('k', `const v = k.v = k.track = k.sim.spawnVehicle('${kind}', k.home.x, k.home.z, 0); v.persistent = true; k.eyes = ${JSON.stringify(EYES)}; const p = k.sim.player; p.pos.x = v.pos.x; p.pos.z = v.pos.z; k.sim.seat(p, v, 0); if (${two}) k.sim.seat(k.person(4, 0, { height: ${height} }), v, 1);`),
+  each: (f, k) => { const e = k.eyes[Math.min(7, Math.max(0, Math.floor((f + 1) / 12)))]; k.eye = e[0]; k.at = e[1]; },
+  input: new Function('f', `return { throttle: ${go} };`),
+});
+
 export const SCENES = {
+  sportbike: riders('sportbike', { go: 0.35 }),
+  scooter: riders('scooter', { go: 0.35 }),
+  sportbikeStill: riders('sportbike'),
+  scooterStill: riders('scooter'),
+  bikeOn: door({ eye: [4.2, 1.6, 2.4], at: [0.6, 0.85, 0], kind: 'sportbike', every: 8 }),
+  scooterOn: door({ eye: [4.2, 1.6, -2.4], at: [0.6, 0.85, 0], kind: 'scooter', every: 8 }),
+  bikeOnNear: door({ eye: [-2.6, 1.5, 1.6], at: [0, 0.9, -0.1], kind: 'sportbike', press: -50, off: 200, every: 6 }),
+  bikeOff: door({ eye: [3.4, 1.5, 2.0], at: [0.5, 0.85, 0], kind: 'sportbike', press: -200, off: 4, every: 6 }),
+  scooterOff: door({ eye: [3.4, 1.5, 2.0], at: [0.5, 0.85, 0], kind: 'scooter', press: -200, off: 4, every: 6 }),
+  pillion: {
+    eye: [3.2, 1.6, -2.2], at: [0.4, 0.85, -0.2], fov: 40, player: true, frames: 24, cols: 6, size: [360, 330], every: 9, warm: 60,
+    setup: (k) => { const v = k.v = k.sim.spawnVehicle('scooter', k.home.x, k.home.z, 0); v.persistent = true; k.sim.seat(k.sim.player, v, 0); k.c = k.person(1.5, -0.6, { heading: -1.5 }); },
+    each: (f, k) => { const { c, v } = k; if (f === 6) k.sim.seat(c, v, 1); if (f === 116) { k.sim.unseat(c); c.pos.x = v.pos.x + 1.1; c.pos.z = v.pos.z - 0.2; c.heading = 0; } },
+  },
+  bikeStop: {
+    eye: [2.9, 1.3, 1.9], at: [0, 0.75, 0], fov: 40, player: true, frames: 18, cols: 6, size: [360, 330], every: 10, warm: 60,
+    setup: (k) => { const v = k.v = k.track = k.sim.spawnVehicle('sportbike', k.home.x, k.home.z, 0); v.persistent = true; k.sim.seat(k.sim.player, v, 0); },
+    input: (f) => (f < 0 ? { throttle: 0.3 } : f < 90 ? { brake: 0.5, handbrake: true } : { throttle: 0.4 }),
+  },
+  bikeShort: riders('sportbike', { height: 0.92 }),
+  scooterGun: {
+    eye: [2.6, 1.6, 2.4], at: [0, 0.9, 0], fov: 40, player: true, frames: 6, size: [360, 400], every: 8, warm: 60,
+    setup: (k) => { const v = k.v = k.track = k.sim.spawnVehicle('scooter', k.home.x, k.home.z, 0); v.persistent = true; const p = k.sim.player; k.sim.seat(p, v, 0); p.inventory.give('pistol', 50); p.inventory.current = 'pistol'; },
+    each: (f, k) => { const p = k.sim.player; p.aimYaw = 1.1; if (f >= 4) p.shotTimer = 0.3; },
+    input: () => ({ throttle: 0.4 }),
+  },
+  bikeOnRight: door({ eye: [-4.2, 1.6, 2.4], at: [-0.6, 0.85, 0], out: -1.6, kind: 'sportbike', every: 8 }),
   walk: { eye: side, setup: (k) => { k.track = k.person(0, 0, { speed: 1.4 }); }, frames: 8, every: 8 },
   hands: { eye: [0.75, 1.15, 0.9], at: [0.1, 1.0, 0.1], fov: 38, size: [420, 420], frames: 4, every: 30, setup: (k) => { k.track = k.person(0, 0); } },
   guns: {
