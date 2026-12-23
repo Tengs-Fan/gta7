@@ -169,20 +169,20 @@ describe('High\'s near detail', () => {
 
   it('a view follows the tier: High to Medium and back, its dents kept', () => {
     const { v, car } = view('sedan', true);
-    car.dents.push({ lx: 0, ly: 0.5, lz: car.spec.length / 2, nx: 0, nz: -1, depth: 0.15 });
+    car.dents.push({ lx: 0, ly: 0.5, lz: car.spec.length / 2, nx: 0, nz: -1, depth: 0.15 }); // (deep enough to crack the windscreen: carGlass)
     car.dentVersion++;
     v.sync(car, 1 / 60, 0, 0);
     const moved = (): boolean => mesh(v, 'body').geometry !== (v as unknown as { kindAssets: { body: THREE.BufferGeometry } }).kindAssets.body;
     expect(moved()).toBe(true);
     const glass = (): string => (mesh(v, 'glass').material as THREE.Material).name;
-    expect(glass()).toBe('vehicle-glass-high');
+    expect(glass()).toBe('vehicle-glass-high-broken');
     setVehicleDetail(false);
     v.sync(car, 1 / 60, 0, 0);
     expect(moved()).toBe(true);
-    expect(glass()).toBe('vehicle-glass');
+    expect(glass()).toBe('vehicle-glass-broken');
     setVehicleDetail(true);
     v.sync(car, 1 / 60, 0, 0);
-    expect(glass()).toBe('vehicle-glass-high');
+    expect(glass()).toBe('vehicle-glass-high-broken');
     expect(moved()).toBe(true);
   });
 

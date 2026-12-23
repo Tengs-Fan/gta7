@@ -21,6 +21,9 @@ import { carModel, LENS_UV, type CarModel, type ModelLamp, type CarParts } from 
 import { mixedPaint } from './paintColors';
 import { mirrorStreet, PAINT, paintPatch, PAINT_PROGRAM } from './streetMirror';
 import { carRim, carTyre } from './carWheels';
+import { breakPanes, PANE_FRAGMENT, PANE_PARS, PANE_VERTEX, panesOf } from './carGlass';
+import { markPanels, panelInsides } from './carPanels';
+import { asWornPaint, carWear, dirtTints, setWear, wearOf, wearUniforms, type CarWear, type WearUniforms } from './carWear';
 import { doorKit, dropView, viewOf, without, type DoorKit, type DoorPlace } from './carDoors';
 import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';
 import type { Suspension } from './suspension';
@@ -1406,6 +1409,7 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
     body.userData.linerStart = near.paint.getAttribute('position').count;
     body.computeBoundingBox();
     body.computeBoundingSphere();
+    markPanels(body, m.panels, body.userData.linerStart as number);
   }
   const wheel = coarse ? new THREE.CylinderGeometry(m.wheelR, m.wheelR, 0.26, 6).rotateZ(Math.PI / 2) : ownWheel(kind, m.wheelR, false).tyre;
   const rim = m.rearR ? rimFor(kind, m.wheelR) : ownWheel(kind, m.wheelR, false).rim;
@@ -1427,10 +1431,12 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
     const list = [seats, layout ? cabinInterior(prof, kind, layout, false, true) : null].filter((g): g is THREE.BufferGeometry => g !== null && g.getAttribute('position').count > 0);
     inside = list.length ? mergeGeometries(list) : null;
   }
+  const exterior = coarse ? new THREE.BufferGeometry() : richFittings(near.trim, [near.lens], kind, body, inside);
+  if (!coarse) markPanels(exterior, m.panels, exterior.userData.linerStart as number | undefined, true);
   return {
     body,
     cabin: coarse ? m.farGlass : rich ? withShadeBand(near.glass) : near.glass,
-    exterior: coarse ? new THREE.BufferGeometry() : richFittings(near.trim, [near.lens], kind, body, inside),
+    exterior,
     wheel,
     rim,
     rearWheel,
@@ -1756,6 +1762,8 @@ const FAR_PAINT = { ...FAR_BODY, tinted: true } as const;
 const FAR_FITTINGS = { receiveShadow: true, noContact: true } as const;
 /** A part drawn plain (one object for every frame's adds). */
 const PLAIN = {} as const;
+/** A wheel's parts, tinted by the dirt on them (carWear.dirtTints). */
+const WHEEL = { tinted: true } as const;
 
 /**
  * The shade under a car. The ground beneath it sees almost none of the sky, which neither the sun's shadow (none in a
@@ -1830,45 +1838,17 @@ const shadowOnlyMat = new THREE.MeshBasicMaterial();
 
 const bodyMats = new Map<string, THREE.MeshPhysicalMaterial>();
 
-/**
- * Road dust on High: a film low on the flanks of some cars (DUST_LEVELS, by a hash of the car's id), dull and pale, full
- * up to DUST_LOW m over the road and gone by DUST_HIGH, on the paint only (not its dark wheel wells or interior).
- */
+/** Road dust on High: how much of it some cars wear from the start (by a hash of the car's id), a film low on the flanks (carWear). */
 const DUST_LEVELS = [0, 0, 0, 0.45, 0.45, 0.8] as const;
-const DUST_LOW = 0.2;
-const DUST_HIGH = 0.6;
-/** (Linear. Paler or stronger, a black car's lower half read as beige primer.) */
-const DUST = '0.16, 0.135, 0.105';
 
 /** The dust level of vehicle `id` (0 for most). */
 export function dustOf(id: number): number {
   return DUST_LEVELS[(Math.imul(id ^ 0x2545f491, 0x9e3779b1) >>> 24) % DUST_LEVELS.length]!;
 }
 
-function dustPatch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
-  mirrorStreet(shader, this);
-  shader.uniforms.dustAmount = { value: (this.userData.dust as number | undefined) ?? 0 };
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying float vDustY;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDustY = position.y;');
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying float vDustY;\nuniform float dustAmount;')
-    .replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
-float dust = 0.0;
-#ifdef USE_COLOR
-dust = dustAmount * ( 1.0 - smoothstep( ${DUST_LOW.toFixed(2)}, ${DUST_HIGH.toFixed(2)}, vDustY ) ) * step( 0.5, vColor.r );
-#endif
-diffuseColor.rgb = mix( diffuseColor.rgb, vec3( ${DUST} ), dust * 0.5 );`,
-    )
-    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.85, dust );')
-    .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - 0.85 * dust;\n#endif');
-}
-
 /**
  * Body paint; the geometry's vertex shade darkens the interior and wheel wells within the same draw. On High (`rich`)
- * every body is drawn with the dust patch (one program: a clean car's dust is 0).
+ * every body is drawn as a worn one (carWear: one program, clean or not); on Medium and Low only a car that is.
  */
 function bodyMaterial(color: number, dust = 0, rich = false): THREE.MeshPhysicalMaterial {
   const key = `${color}:${rich ? dust : 0}:${rich}`;
@@ -1877,8 +1857,7 @@ function bodyMaterial(color: number, dust = 0, rich = false): THREE.MeshPhysical
     m = new THREE.MeshPhysicalMaterial({ color: mixedPaint(color), ...PAINT });
     if (rich) {
       m.userData.dust = dust;
-      m.onBeforeCompile = dustPatch;
-      m.customProgramCacheKey = () => 'vehicle-paint-dust';
+      asWornPaint(m, wearUniforms(dust));
     } else {
       m.onBeforeCompile = paintPatch;
       m.customProgramCacheKey = () => PAINT_PROGRAM;
@@ -1887,6 +1866,48 @@ function bodyMaterial(color: number, dust = 0, rich = false): THREE.MeshPhysical
     bodyMats.set(key, m);
   }
   return m;
+}
+
+/** The state of `v`'s paint, panels, glass and dirt; on High it starts with the dust its id gives it. */
+export function wearFor(v: Vehicle): CarWear {
+  return carWear(v, richDetail ? dustOf(v.id) : 0);
+}
+
+/** A car's own worn paint, showing `u` (its colour is set as it is worn). */
+function ownPaint(u: WearUniforms): THREE.MeshPhysicalMaterial {
+  const m = asWornPaint(new THREE.MeshPhysicalMaterial({ ...PAINT }), u);
+  m.name = 'vehicle-paint-worn';
+  return keepsPatches(m);
+}
+
+/** A car's own broken glass, showing `u`'s panes: its tier's glass with their cracks and holes. */
+function ownGlass(rich: boolean, u: WearUniforms): THREE.MeshStandardMaterial {
+  const whole = rich ? richGlassMat : glassMat;
+  const m = whole.clone();
+  m.name = `${whole.name}-broken`;
+  setWear(m, u);
+  m.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
+    whole.onBeforeCompile.call(this, shader, renderer);
+    shader.uniforms.paneHit = wearOf(this).paneHit;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${PANE_VERTEX.pars}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${PANE_VERTEX.position}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${PANE_PARS}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${PANE_FRAGMENT}`);
+  };
+  m.customProgramCacheKey = () => `${whole.customProgramCacheKey()}-broken`;
+  return m;
+}
+
+/** What each kind's loose panels show (panelInsides), made when the first one comes loose. */
+const insides = new Map<string, THREE.BufferGeometry | null>();
+function insidesOf(kind: VehicleKind): THREE.BufferGeometry | null {
+  const model = carModel(kind);
+  if (!model) return null;
+  let g = insides.get(model.key);
+  if (g === undefined) insides.set(model.key, (g = panelInsides(kindAssets(kind).body, model.panels)));
+  return g;
 }
 
 /** Panels painted in a colour of their own, in the body's finish: a cruiser's white doors and roof, the sheriff's tan ones. */
@@ -2047,8 +2068,25 @@ export class VehicleView {
   private readonly headMat = new THREE.MeshStandardMaterial({ color: 0xa9b1b8, emissive: 0xfff2c8, emissiveIntensity: 0, roughness: 0.5, metalness: 0.2 });
   private readonly tailMat = new THREE.MeshStandardMaterial({ color: 0x9a0c0c, emissive: 0xff0000, emissiveIntensity: 0, roughness: 0.16, metalness: 0.2 });
   private readonly reverseMat = new THREE.MeshStandardMaterial({ color: 0xa8acae, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.14, metalness: 0.45 });
-  /** This car's fittings material (vehicleLamps): its plate's characters and what its lenses show. */
-  private readonly fittings = ownFittings(exteriorMat);
+  /** What this car's own materials show of its wear (carWear), and those it wears only once it is worn or damaged. */
+  private readonly wear = wearUniforms();
+  private wornPaint: THREE.MeshPhysicalMaterial | null = null;
+  private wornStripe: THREE.MeshPhysicalMaterial | null = null;
+  private readonly brokenGlass: [THREE.MeshStandardMaterial | null, THREE.MeshStandardMaterial | null] = [null, null];
+  /** What its loose panels let one see: the one draw a badly damaged car near by costs on top. */
+  private inside: THREE.Mesh | null = null;
+  private dentInside: DentedGeometry | null = null;
+  /** The CarWear.version shown (-1: to be shown afresh), and whether a panel stands out of its place. */
+  private wearShown = -1;
+  private posed = false;
+  /** The dirt on its wheels, and on its body far away. */
+  private readonly tyreTint = new THREE.Color(1, 1, 1);
+  private readonly rimTint = new THREE.Color(1, 1, 1);
+  private readonly dirtTint = new THREE.Color();
+  private readonly farTint = new THREE.Color();
+  private farDirt = 0;
+  /** This car's fittings material (vehicleLamps): its plate's characters, what its lenses show and its wear. */
+  private readonly fittings = ownFittings(exteriorMat, this.wear);
   /** The lamp meshes among lensParts (drawn in the batches only while the fittings are not drawn: far). */
   private readonly lampMeshes = new Set<THREE.Object3D>();
   /** Its turn signals and hazards. */
@@ -2406,6 +2444,12 @@ export class VehicleView {
   /** Hands the view back to the pool: frees its dented geometry. */
   release(): void {
     this.restoreShape();
+    // (Whole and clean for whoever draws it next.)
+    this.body.material = bodyMaterial(0xffffff, 0, this.rich);
+    this.cabin.material = this.rich ? richGlassMat : glassMat;
+    this.tyreTint.setScalar(1);
+    this.rimTint.setScalar(1);
+    this.farDirt = 0;
     this.vehicle = null;
     this.group.visible = false;
   }
@@ -2571,6 +2615,7 @@ export class VehicleView {
       this.fittings.polygonOffset = bent;
     }
     this.cabin.visible = near && !this.burnt;
+    if (this.inside) this.inside.visible = near && !this.burnt;
     this.shadowCaster.visible = near;
     this.syncShadow();
     if (this.stripe) {
@@ -2740,13 +2785,13 @@ export class VehicleView {
       for (const w of this.wheels) {
         const pm = this.partTmp.multiplyMatrices(m, w.pivot.matrix);
         if (light) {
-          if (w.tire.visible) batches.add(light.tyre, w.tire.material as THREE.Material, this.partTmp2.multiplyMatrices(pm, w.tire.matrix), PLAIN, undefined, fade);
-          if (w.rim.visible) batches.add(light.rim, w.rim.material as THREE.Material, this.partTmp2.multiplyMatrices(pm, w.rim.matrix), PLAIN, undefined, fade);
+          if (w.tire.visible) batches.add(light.tyre, w.tire.material as THREE.Material, this.partTmp2.multiplyMatrices(pm, w.tire.matrix), WHEEL, this.tyreTint, fade);
+          if (w.rim.visible) batches.add(light.rim, w.rim.material as THREE.Material, this.partTmp2.multiplyMatrices(pm, w.rim.matrix), WHEEL, this.rimTint, fade);
           continue;
         }
-        this.addWheelPart(batches, pm, w.tire, fade);
-        this.addWheelPart(batches, pm, w.rim, fade);
-        if (w.inner) this.addWheelPart(batches, pm, w.inner, fade);
+        this.addWheelPart(batches, pm, w.tire, this.tyreTint, fade);
+        this.addWheelPart(batches, pm, w.rim, this.rimTint, fade);
+        if (w.inner) this.addWheelPart(batches, pm, w.inner, this.rimTint, fade);
       }
     }
     if (this.distant === 'far') {
@@ -2755,10 +2800,10 @@ export class VehicleView {
       if (!this.body.visible) {
         const paint = this.body.material as THREE.MeshStandardMaterial;
         if (this.burnt) batches.add(a.farBody, burntMat, m, FAR_BODY, undefined, fade);
-        else batches.add(a.farBody, farPaintMat, m, FAR_PAINT, paint.color, fade);
+        else batches.add(a.farBody, farPaintMat, m, FAR_PAINT, this.farDirt > 0.02 ? this.farTint.copy(paint.color).lerp(this.dirtTint, this.farDirt) : paint.color, fade);
       }
       // (High's glass wants its near geometry's shade band: far, the plain glass.)
-      const glass = this.cabin.material === richGlassMat ? glassMat : (this.cabin.material as THREE.Material);
+      const glass = this.kindAssets.model ? glassMat : (this.cabin.material as THREE.Material);
       if (!this.burnt) batches.add(a.farCabin, glass, m, PLAIN, undefined, fade);
       if (!this.exterior.visible) {
         // The near fittings on a far car near the eye (the drive-in's) on High, the far ones otherwise.
@@ -2859,9 +2904,9 @@ export class VehicleView {
     }
   }
 
-  private addWheelPart(batches: VehiclePartBatches, pivot: THREE.Matrix4, part: THREE.Mesh, fade: number): void {
+  private addWheelPart(batches: VehiclePartBatches, pivot: THREE.Matrix4, part: THREE.Mesh, tint: THREE.Color, fade: number): void {
     if (!part.visible) return;
-    batches.add(part.geometry, part.material as THREE.Material, this.partTmp2.multiplyMatrices(pivot, part.matrix), PLAIN, undefined, fade);
+    batches.add(part.geometry, part.material as THREE.Material, this.partTmp2.multiplyMatrices(pivot, part.matrix), WHEEL, tint, fade);
   }
 
   /** Back to the kind's shared, undamaged geometry and working lamps. */
@@ -2897,7 +2942,14 @@ export class VehicleView {
     }
     for (const l of this.lamps) l.broken = false;
     for (const g of this.gearLenses) g.broken = false;
+    if (this.inside) {
+      this.group.remove(this.inside);
+      this.inside = null;
+      this.dentInside?.dispose();
+      this.dentInside = null;
+    }
     this.dentVersion = -1;
+    this.wearShown = -1;
     this.applyLampMaterials();
     this.applyVisibility();
   }
@@ -2958,6 +3010,55 @@ export class VehicleView {
     this.applyVisibility();
   }
 
+  /**
+   * Shows the car's wear: its own worn paint and broken glass once it has any (the shared ones otherwise), and behind its
+   * loose panels what they covered, bent by the same dents.
+   */
+  private showWear(v: Vehicle, w: CarWear): void {
+    if (this.wearShown === w.version || this.burnt || this.fadeState) return;
+    this.wearShown = w.version;
+    w.show(this.wear);
+    const s = v.spec;
+    const prof = this.kindAssets.prof;
+    this.wear.wearSize.value.set(s.width / 2, s.length / 2, prof.wheelFront * s.length, prof.wheelRear * s.length);
+    dirtTints(w.dust, w.mud, this.tyreTint, this.rimTint, this.dirtTint);
+    this.farDirt = Math.min(0.6, 0.3 * w.dust + 0.45 * w.mud);
+    const dust = this.rich ? dustOf(v.id) : 0;
+    if (w.marked(dust)) {
+      const paint = (this.wornPaint ??= ownPaint(this.wear));
+      paint.color.set(mixedPaint(v.color));
+      this.body.material = paint;
+      if (this.stripe) {
+        const stripe = (this.wornStripe ??= ownPaint(this.wear));
+        stripe.color.copy((this.sheriff ? sheriffDoorMat : stripeMat).color);
+        this.stripe.mesh.material = stripe;
+      }
+    } else {
+      this.body.material = bodyMaterial(v.color, dust, this.rich);
+      if (this.stripe) this.stripe.mesh.material = this.sheriff ? sheriffDoorMat : stripeMat;
+    }
+    const panes = panesOf(this.kindAssets.cabin);
+    const out = panes.length ? breakPanes(v, panes, this.wear.paneHit.value) : -1;
+    w.lose(out);
+    if (panes.length) this.cabin.material = out < 0 ? (this.rich ? richGlassMat : glassMat) : (this.brokenGlass[this.rich ? 1 : 0] ??= ownGlass(this.rich, this.wear));
+    const inside = w.open ? insidesOf(this.kind) : null;
+    if (inside && !this.inside) {
+      this.dentInside = new DentedGeometry(inside);
+      this.inside = new THREE.Mesh(this.dentInside.geometry, this.fittings);
+      this.inside.name = 'inside';
+      this.inside.receiveShadow = true;
+      this.group.add(this.inside);
+    }
+    this.dentInside?.update(v.dents);
+    if (this.inside) this.inside.visible = this.distant === false;
+  }
+
+  /** The renderer's warm-up draws one view worn and broken (their programs); a bound view never calls this. */
+  warmWear(): void {
+    this.body.material = this.wornPaint ??= ownPaint(this.wear);
+    this.cabin.material = this.brokenGlass[this.rich ? 1 : 0] ??= ownGlass(this.rich, this.wear);
+  }
+
   private applyLampMaterials(): void {
     for (const l of [...this.lamps, ...this.gearLenses]) l.mesh.material = this.burnt ? burntMat : l.broken ? brokenLampMat : l.mat;
   }
@@ -2980,6 +3081,7 @@ export class VehicleView {
     if (this.burnt === b) return;
     this.shutDoors();
     this.burnt = b;
+    this.wearShown = -1;
     // The glass of a burnt-out wreck is gone, and its livery, light bar and taxi sign are charred with the rest.
     this.cabin.material = glassMat;
     for (const w of this.wheels) w.rim.material = b ? burntMat : this.rimMaterial;
@@ -3039,18 +3141,23 @@ export class VehicleView {
       this.setBurnt(false);
       this.body.material = bodyMaterial(v.color, dustOf(v.id), this.rich);
       this.color = v.color;
+      this.wearShown = -1;
       if (this.stripe) {
         this.sheriff = v.color === SHERIFF_COLOR;
         this.stripe.mesh.material = this.sheriff ? sheriffDoorMat : stripeMat;
         this.applyVisibility();
       }
     }
-    if (this.distantMesh) this.distantMesh.material = this.body.material;
     if (v.dentVersion !== this.dentVersion) this.applyDents(v);
-    if (!this.burnt) {
+    if (this.kindAssets.model) {
+      const w = wearFor(v);
+      w.follow();
+      this.showWear(v, w);
+    } else if (!this.burnt) {
       const glass = this.rich && v.condition >= 0.55 ? richGlassMat : glassFor(v.condition);
       if (this.cabin.material !== glass) this.cabin.material = glass;
     }
+    if (this.distantMesh) this.distantMesh.material = this.body.material;
     // A far car the last frame did not draw (out of the view: its parts were not batched) is only placed where it is,
     // its lean, springs, wheels and lamps left as they were; the time it skipped is caught up the next time it is drawn
     // (drawParts), so it comes into view leaning and lit as if it had never stopped. Of a street's 49 cars about 9 are in
@@ -3124,6 +3231,12 @@ export class VehicleView {
   /** Lean, springs, wheels and lamps: what a car in view or near shows of its motion and its lamps. */
   private animate(v: Vehicle, dt: number, time: number, night: number, glow: boolean): void {
     const s = v.spec;
+    const model = this.kindAssets.model;
+    if (model?.panels && (this.posed || this.inside)) {
+      const w = wearFor(v);
+      w.pose(this.wear, model.panels, time, v.forwardSpeed, model.bottom);
+      this.posed = w.open;
+    }
     // Body lean from acceleration and cornering, scaled per vehicle class, and never so far that a wheel arch comes
     // down onto a tyre (long and tall vehicles reach that sooner).
     const acc = dt > 0 ? (v.forwardSpeed - this.lastSpeed) / dt : 0;

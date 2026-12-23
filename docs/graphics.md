@@ -52,7 +52,22 @@ On High each common car with a see-through cabin draws an interior in its fittin
 No vertex of it comes within 9 cm of a seated rider's head, short or tall, capped or not.
 The van keeps its dark cab windows: its riders are not drawn (`CrowdView.seated` draws nobody without a seat frame), and an interior behind them would show an empty driver's seat.
 High's glass (`richGlassMaterial`) darkens a band along the windscreen's top (from 17 cm under it, full at 5 cm, on the triangles facing forward in the front half: `withShadeBand`'s `glassTop`) and mirrors the sky up to 3 times more towards grazing angles (Schlick on the environment's reflection); the far version and the cracked panes keep the plain glass.
-Some cars wear a film of road dust low on their flanks (`dustOf`: none on four in six, 0.45 or 0.8 on the rest, by a hash of the id), full up to 20 cm over the road and gone by 60 cm, on the paint only, dulling its clearcoat; every body on High is drawn with the dust patch (one program).
+Some cars on High start with a film of road dust (`dustOf`: none on four in six, 0.45 or 0.8 on the rest, by a hash of the id); from there the dirt changes as they are driven (below).
+
+#### Crashes, scrapes and dirt
+
+All of it is drawing: `carWear.ts` keeps one `CarWear` per vehicle on this machine, fed by the dents, the condition and the `scrape` event the simulation already sends, and nothing goes back.
+In multiplayer each player's machine works it out from the same dents and events, so loose panels and broken glass agree; scrapes and dirt from before a player joined are not sent to them.
+
+- Loose panels (`carPanels.ts`): `build.py` writes the lines a model's bonnet, boot lid and bumpers were cut along into its glTF extras, every triangle of the body and fittings gets the panel it lies on (`aPanel`), and the materials place each panel by a matrix, so a shaking lid uploads no vertices.
+  The worst dent at an end, a share of the others there and a little for the condition decide: a bumper hangs by the end that was not hit, then falls; a lid springs ajar and shakes with the speed, then flies off. What came off lies on the road (`Effects.shedPanel`).
+  What a loose panel uncovers (the lid's inside, a tub with a plain engine or an empty boot, the crash beam behind a bumper) is one more draw, there only while a panel is loose and the car is near.
+- Scrapes: 24 cells along each face remember how long it ground on something, from the contact back along the slide; the paint goes to primer, then bare metal, in streaks along the way it slid.
+- Glass (`carGlass.ts`): each pane is known by itself (`aPane`: its number and the distance to its frame). A dent near a pane cracks it from where the blow landed; tempered glass crazes and then drops out but for its teeth, the windscreen cracks and only gives way last.
+- Dirt: dust gathers on bare earth and sand (`dustAt`), mud when that is wet, and rain or water washes them off, not under a roof. Wheels take it through their batches' instance colours, far bodies through theirs, so it adds no draw.
+
+A respray or a repair to full health puts every panel and pane back and cleans the car.
+On High every body has the worn paint's program; on Medium and Low only a car that shows wear has.
 The compact's, sports car's and cruiser's refined paint is rounded off between the model's smooth faces (`SMOOTHED`): each new middle of an edge two painted faces share with the same corner normals goes onto the cubic curve those normals describe (a PN triangle's edge), up to 1.4 cm off the faces, so the rear deck's corners, the roof's edges and the arches lose their facets against the road from the chase camera; creases and the glass's and trim's edges stay, the pieces are the same, and the kit is carried with its triangle onto the rounded paint. The sedan, taxi, muscle car and pickup keep their own outlines.
 A view follows the tier as it changes (`ensureDetail`): its shape goes back to the kind's and its dents come back at the next sync.
 The taxi model's roof is a ring round its sign's foot: the sign's drop box clears the ring, and the opening is fanned closed with paint faces (`closeDrops`), so the sedan and the taxi have a whole roof (they drove with a hole in it, read as a sunroof).
@@ -729,7 +744,7 @@ Medium and Low emit fewer puffs (the pool's cap over High's), their wreck plumes
 A new puff takes the next free slot, and a live puff's only when every slot is taken.
 The fires' light and the embers have pushed slots of their own, apart from the fireballs' lobes.
 
-Vehicle explosions throw modelled debris (`fx/debris.ts`: bent panels, bumpers, burnt wheels, struts, mirrors, crumpled chunks; crash parts use the same pieces). All shapes are in one geometry and a per-instance shape index collapses the others in the vertex shader, so any mix of pieces is one draw and one shadow draw. Pieces bounce off walls (the sim's line of sight), and on High every other piece of a blast trails smoke as it flies (a drawn-out puff every 0.9 m for 1.6 s), settle flat with their lowest vertex on the highest ground under them and shrink away after 12 s. Scorches (`fx/scorch.ts`) are 17 x 17 grids draped on `groundHeight`, a centimetre up and depth-offset; points over water or beside a height step drop out, so nothing is drawn on the sea or across a kerb's face. They multiply what is under them (wet ground, night light), last 26 s and fade over 4 s, with a cap where the oldest starts fading as the cap is reached. Wrecks of cars, bikes and boats share one burnt material (`fx/burnt.ts`): soot and char with flaking bare metal and a little rust from 3D noise of the model-space position, on the near body, its dents and the far batches.
+Vehicle explosions throw modelled debris (`fx/debris.ts`: bent panels, bumpers, burnt wheels, struts, mirrors, crumpled chunks; crash parts use the same pieces). All shapes are in one geometry and a per-instance shape index collapses the others in the vertex shader, so any mix of pieces is one draw and one shadow draw. Pieces bounce off walls (the sim's line of sight), and on High every other piece of a blast trails smoke as it flies (a drawn-out puff every 0.9 m for 1.6 s), settle flat with their lowest vertex on the highest ground under them and shrink away after 45 s (crash parts after 60), sooner when the tier's cap needs the room. Scorches (`fx/scorch.ts`) are 17 x 17 grids draped on `groundHeight`, a centimetre up and depth-offset; points over water or beside a height step drop out, so nothing is drawn on the sea or across a kerb's face. They multiply what is under them (wet ground, night light), last 26 s and fade over 4 s, with a cap where the oldest starts fading as the cap is reached. Wrecks of cars, bikes and boats share one burnt material (`fx/burnt.ts`): soot and char with flaking bare metal and a little rust from 3D noise of the model-space position, on the near body, its dents and the far batches.
 
 Counters and caps are in `state().render.effects` (live, peak and cap per type) and `__gta7.ext.fx` (`stats`, `lobes`, `debris`, `scorches`, `scorchAt`). Pools are built for High once; a tier switch only lowers or raises the caps, and the warm-up compiles the puff, decal and debris programs, the debris shadow program and the burnt material's plain, instanced and fade variants.
 
@@ -980,7 +995,7 @@ window or high-DPI screen from multiplying the software rasterisation cost. Menu
 navigation, and the minimap retain their CSS resolution. Selecting High increases world resolution
 on software GPUs; it does not enable the physical hardware rendering path.
 
-Skid marks submit only written segments and stop drawing after fading. Broken prop bounds are
+Skid marks lie for two minutes, darker the harder the tyre slid and brown on bare earth; they submit only written segments and stop drawing after fading. Broken prop bounds are
 recomputed, and lamp clip attributes and traffic-light indexing survive spatial batching.
 
 ## Hardware validation

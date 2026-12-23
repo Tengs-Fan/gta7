@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { assets } from './assets';
 import type { DoorLines } from './carDoors';
+import { markPanes } from './carGlass';
+import type { PanelLines } from './carPanels';
 import { LAMP_ID, type Pt } from './vehicleGeometry';
 import { FINISH_UV } from './vehicleTextures';
 import { LENS_UV, PLATE_UV, type CarModel, type CarParts, type ModelLamp } from './vehicleModels';
@@ -147,14 +149,14 @@ interface Bulkheads {
 }
 
 /** The parts of one level. */
-function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: Triple; tail: Triple }, beltY: number, walls: Bulkheads | null): CarParts {
+function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: Triple; tail: Triple }, beltY: number, walls: Bulkheads | null, falling: boolean): CarParts {
   const by = level(scene, k);
   const near = k < 2;
   // (A dent on a big vehicle is a broad one.)
   const spread = length > 9 ? 2.2 : length > 5.35 ? 1.4 : 1;
   const get = (n: string): Soup => {
     const s = by.get(n) ?? { p: [], n: [], t: [] };
-    return near && !INSIDE.has(n) ? split(s, n === 'plate' ? 0.09 : (COARSE.has(n) ? 0.7 : n in TONES || n === 'livery' ? MAX_EDGE : 0.45) * spread) : s;
+    return near && !INSIDE.has(n) ? split(s, n === 'plate' ? 0.09 : (COARSE.has(n) ? 0.7 : n in TONES || n === 'livery' || (falling && (GLASS as readonly string[]).includes(n)) ? MAX_EDGE : 0.45) * spread) : s;
   };
   const merge = (list: ReadonlyArray<readonly [Soup, number]>): THREE.BufferGeometry => {
     const all: Soup = { p: [], n: [], t: [] };
@@ -225,11 +227,13 @@ function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: 
       lamp.push(id, s.t[i * 2]!, s.t[i * 2 + 1]!, size[0] / size[1]);
     }
   }
+  const panes = geometry(glass);
+  if (near) markPanes(panes);
   return {
     paint: merge(painted),
     livery: livery ? merge([[plain(livery), 1]]) : null,
     trim: geometry(trim),
-    glass: geometry(glass),
+    glass: panes,
     liner: geometry(liner, { color: new Array<number>(liner.p.length).fill(LINER_SHADE) }),
     lens: geometry(lens, { lamp }),
     interior: geometry(interior),
@@ -324,9 +328,11 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
   // (Not in the bus, whose saloon runs from end to end, nor the tractor, whose cab stands on its bonnet's end.)
   const rb: Pt = rear?.foot ?? [z0, beltY];
   const walls = kind === 'bus' || kind === 'tractor' ? null : { front: front.foot[0] - 0.12, rear: rb[0] + (rear ? 0.3 : 0.02), half: cabinHalf - 0.02, y0: 0.3, frontTop: Math.max(beltY, front.low) - 0.02, rearTop: Math.max(beltY, rear?.low ?? 0) - 0.02 };
-  const fine = parts(scene, 0, s.length, lampSizes, beltY, walls);
-  const near = parts(scene, 1, s.length, lampSizes, beltY, walls);
-  const far = parts(scene, 2, s.length, lampSizes, beltY, walls);
+  // (Glass is split finer for the teeth a broken pane leaves in its frame; the riot van's is armoured, and never falls out.)
+  const falling = kind !== 'swat';
+  const fine = parts(scene, 0, s.length, lampSizes, beltY, walls, falling);
+  const near = parts(scene, 1, s.length, lampSizes, beltY, walls, falling);
+  const far = parts(scene, 2, s.length, lampSizes, beltY, walls, falling);
   const box = new THREE.Box3().copy(near.paint.boundingBox!);
   let roofTopY = roof;
   const pp = near.paint.getAttribute('position');
@@ -352,6 +358,7 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
     cabin: [front.foot, [front.top[0], roof], [rear?.top[0] ?? z0 - 0.4, roof], rear ? rb : [z0 - 0.4, beltY]],
     cabinHalf,
     beltY,
+    panels: (scene.userData.panels as PanelLines | undefined) ?? null,
     doors: (scene.userData.doors as DoorLines | undefined) ?? null,
     roofY: roof - 0.015,
     roofTopY,

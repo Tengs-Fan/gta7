@@ -9,6 +9,8 @@
 // are flat.
 
 import * as THREE from 'three';
+import { PANEL_VERTEX } from './carPanels';
+import { DIRT_FRAGMENT, setWear, shareWear, WEAR_DUST, WEAR_MUD, WEAR_VARYINGS, wearOf, wearUniforms, type WearUniforms } from './carWear';
 import { mirrorStreet } from './streetMirror';
 import { LAMP_IDS } from './vehicleGeometry';
 
@@ -74,6 +76,14 @@ function plateFont(): THREE.Texture {
  * enamel between the state's name and its motto, as on real plates: smaller, the characters read as dashes a few metres off.
  */
 const PLATE_BAND = [0.045, 0.63, 0.41, 0.202] as const;
+/**
+ * A plate's depth is that of a plate a hand's breadth nearer the eye (its place on the screen stays): where a panel buckles, the
+ * paint between two corners of the plate stood through it.
+ */
+const PLATE_NEARER = `if ( uv.x < 0.52 && uv.y > 0.48 ) {
+  vec4 nearer = projectionMatrix * vec4( mvPosition.xyz * ( 1.0 - 0.06 / max( 0.6, length( mvPosition.xyz ) ) ), 1.0 );
+  gl_Position.z = nearer.z / nearer.w * gl_Position.w;
+}`;
 /** Plate enamel and ink (linear). */
 const PLATE_BG = [0.879, 0.823, 0.651] as const;
 const PLATE_INK = [0.009, 0.027, 0.042] as const;
@@ -88,14 +98,18 @@ export const LENS_AMBER = [1, 0.15, 0.002] as const;
 
 function patch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
   mirrorStreet(shader, this);
+  const { wearDirt, wearSize, panelPose } = wearOf(this);
+  Object.assign(shader.uniforms, { wearDirt, wearSize, panelPose });
   const u = uniformsOf(this);
   shader.uniforms.lampState = u.lampState;
   shader.uniforms.plateGlyph = u.plateGlyph;
   shader.uniforms.lampDetail = lampDetail;
   shader.uniforms.plateFont = { value: plateFont() };
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute vec4 lamp;\nvarying vec4 vLamp;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = lamp;');
+    .replace('#include <common>', `#include <common>\nattribute vec4 lamp;\nvarying vec4 vLamp;\n${PANEL_VERTEX.pars}\n${WEAR_VARYINGS.pars}`)
+    .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${WEAR_VARYINGS.normal}\n${PANEL_VERTEX.normal}`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLamp = lamp;\n${WEAR_VARYINGS.position}\n${PANEL_VERTEX.position}`)
+    .replace('#include <project_vertex>', `#include <project_vertex>\n${PLATE_NEARER}`);
   shader.fragmentShader = shader.fragmentShader
     .replace(
       '#include <common>',
@@ -104,7 +118,8 @@ varying vec4 vLamp;
 uniform vec4 lampState[ ${LAMP_IDS} ];
 uniform float plateGlyph[ 7 ];
 uniform float lampDetail;
-uniform sampler2D plateFont;`,
+uniform sampler2D plateFont;
+${DIRT_FRAGMENT}`,
     )
     .replace(
       '#include <map_fragment>',
@@ -130,8 +145,13 @@ uniform sampler2D plateFont;`,
     }
   }
   diffuseColor *= sampledDiffuseColor;
-#endif`,
+#endif
+// Dirt on the trim outside (not on the seats and the dashboard).
+vec2 wearDirty = max( abs( vWearAt.x ) / wearSize.x, abs( vWearAt.z ) / wearSize.y ) > 0.8 ? wearFilm() : vec2( 0.0 );
+diffuseColor.rgb = mix( mix( diffuseColor.rgb, ${WEAR_DUST}, wearDirty.x * 0.82 ), ${WEAR_MUD}, wearDirty.y );`,
     )
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.88, max( wearDirty.x, wearDirty.y ) );')
+    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - max( wearDirty.x, wearDirty.y );')
     .replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
@@ -283,18 +303,20 @@ export function asFittings<T extends THREE.Material>(m: T): T {
   return keepsPatches(m);
 }
 
-/** A car's own copy of the fittings material `base`, with its own lamps and plate. */
-export function ownFittings(base: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+/** A car's own copy of the fittings material `base`, with its own lamps, plate and wear. */
+export function ownFittings(base: THREE.MeshStandardMaterial, wear: WearUniforms = wearUniforms()): THREE.MeshStandardMaterial {
   const m = asFittings(THREE.MeshStandardMaterial.prototype.clone.call(base) as THREE.MeshStandardMaterial);
   m.name = 'vehicle-fittings-own';
+  setWear(m, wear);
   uniformsOf(m);
   return m;
 }
 
-/** A fade copy `copy` of a fittings material shows what `from` does (the same uniforms). */
+/** A copy `copy` of a vehicle's material (its fade copy, the player's reflective finish) shows what `from` does: the same lamps, plate and wear. */
 export function shareFittings(from: THREE.Material, copy: THREE.Material): void {
   const u = uniforms.get(from);
   if (u) uniforms.set(copy, u);
+  shareWear(from, copy);
 }
 
 /** Sets lamp `id` of the car drawn with `m`: its main glow, its second (brake or reverse), its indicator, and smashed. */

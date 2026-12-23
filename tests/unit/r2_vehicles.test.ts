@@ -853,7 +853,7 @@ describe('crash effects', () => {
   });
 
   function settle(): void {
-    for (let i = 0; i < 120; i++) R.render(0.1, false);
+    for (let i = 0; i < 250; i++) R.render(0.25, false);
   }
 
   it('sparks fly where a car scrapes, glass where it hits hard', () => {
@@ -904,7 +904,7 @@ describe('crash effects', () => {
         expect(pos.y).toBeGreaterThan(ground);
         expect(pos.y).toBeLessThan(ground + 0.5);
       }
-      for (let i = 0; i < 40; i++) R.render(0.25, false);
+      for (let i = 0; i < 250; i++) R.render(0.25, false);
       expect(R.effects.partCount).toBe(0);
       expect(parts.count).toBe(0);
     }
