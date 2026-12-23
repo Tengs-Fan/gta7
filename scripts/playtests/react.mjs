@@ -310,10 +310,16 @@ const SCENES = {
           if (who.length && (k < 3 || !shots)) {
             const cx = who.reduce((n, c) => n + c.pos.x, 0) / who.length;
             const cz = who.reduce((n, c) => n + c.pos.z, 0) / who.length;
-            const d = Math.hypot(cx - a.x, cz - a.z) || 1;
-            const [ux, uz] = [(cx - a.x) / d, (cz - a.z) / d];
-            const back = k % 2 ? 1 - Math.max(0, d - 8) : 6;
-            R.cam = { x: a.x - ux * back, y: k % 2 ? 1.8 : 3.4, z: a.z - uz * back, tx: cx, ty: 1.1, tz: cz };
+            // From the open road (no awning overhead), 6 to 9 m from them, clear of the fire.
+            let best = null;
+            for (const r of [7, 8, 6, 9, 10, 12]) {
+              for (let q = 0; q < 16 && !best; q++) {
+                const [x, z] = [cx + Math.sin((q * Math.PI) / 8) * r, cz + Math.cos((q * Math.PI) / 8) * r];
+                const clear = window.__what !== 'wreck' || Math.hypot(x - a.x, z - a.z) > 5;
+                if (clear && g.sim.world.isOnRoad(x, z) && g.sim.world.lineOfSight(x, 2.2, z, cx, 1.2, cz)) best = { x, z };
+              }
+            }
+            if (best && (!R.cam || k % 2 === 0)) R.cam = { x: best.x, y: 2.2, z: best.z, tx: cx, ty: 1.1, tz: cz };
           } else if (!R.cam) R.cam = { x: a.x + 8, y: 5, z: a.z + 8, tx: a.x, ty: 0.5, tz: a.z };
           const yaw = R.cam ? Math.atan2(R.cam.tx - a.x, R.cam.tz - a.z) : 0;
           R.step(60 * (shots ? 0.8 : 2.5), (i) => ({ yaw, input: shots && k > 0 && k < 4 ? { aim: true, fire: i < 4, firePressed: i === 0 } : {} }));
@@ -340,6 +346,8 @@ const SCENES = {
       g.godMode(true);
       g.game.hud.root.style.visibility = 'hidden';
       R.frozen = true;
+      g.setWanted(0);
+      for (const v of [...sim.vehicles]) if (v.owner === 'police' && !v.occupants().includes(sim.player)) sim.removeVehicle(v);
       const i = sim.buses.stops.findIndex((p) => p.s > 40 && p.lane.length - p.s > 20);
       const p = (window.__stop = sim.buses.stops[i]);
       const [fx, fz] = [Math.sin(p.rot), Math.cos(p.rot)];
