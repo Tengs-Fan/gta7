@@ -9,7 +9,7 @@ import { trimGlow } from './facadeShader';
 import { prism } from './rooftops';
 
 /** A corner of a plan. Plans run as GeoBuilder.box walks its walls: south, east, north, west, facing out. */
-type P = readonly [number, number];
+export type P = readonly [number, number];
 /** One stretch of wall between two corners of the tower: a line, or the short faces of a rounded corner. */
 export type Run = readonly P[];
 
@@ -44,7 +44,7 @@ export function towerLooks(layout: CityLayout, landmarks: ReadonlySet<number>): 
   const out = new Map<number, TowerLook>();
   const placed: Array<{ x: number; z: number; look: TowerLook }> = [];
   for (const b of layout.buildings) {
-    if (b.district === 'country' || b.special === 'stadium' || b.special === 'bank' || b.roof === 'gable' || b.height < TALL || b.tiers.length === 0) continue;
+    if (b.district === 'country' || b.district === 'beachfront' || b.special === 'stadium' || b.special === 'bank' || b.roof === 'gable' || b.height < TALL || b.tiers.length === 0) continue;
     const top = b.tiers[b.tiers.length - 1]!;
     if (Math.min(rectW(top), rectD(top)) < 6) continue;
     const x = (b.rect.minX + b.rect.maxX) / 2;
@@ -116,7 +116,7 @@ export function planOf(r: Rect, shape: Shaft, cw: number): Run[] {
   }
 }
 
-const points = (runs: readonly Run[]): P[] => runs.flatMap((r) => r.slice(0, -1));
+export const points = (runs: readonly Run[]): P[] => runs.flatMap((r) => r.slice(0, -1));
 
 /** A plan's outline moved out by `o` m (in, if negative), its corners mitred. */
 export function outset(p: readonly P[], o: number): P[] {
@@ -133,12 +133,12 @@ export function outset(p: readonly P[], o: number): P[] {
   });
 }
 
-const inset = (r: Rect, k: number): Rect => ({ minX: r.minX + k, minZ: r.minZ + k, maxX: r.maxX - k, maxZ: r.maxZ - k });
+export const inset = (r: Rect, k: number): Rect => ({ minX: r.minX + k, minZ: r.minZ + k, maxX: r.maxX - k, maxZ: r.maxZ - k });
 const UVW = { kind: 'world', scale: 3 } as const;
-const UV4 = [0, 0, 1, 0, 1, 1, 0, 1];
+export const UV4 = [0, 0, 1, 0, 1, 1, 0, 1];
 
 /** Upright walls round an outline. `inner` faces them in. */
-function wallsRound(g: GeoBuilder, p: readonly P[], y0: number, y1: number, c: RGB, inner = false): void {
+export function wallsRound(g: GeoBuilder, p: readonly P[], y0: number, y1: number, c: RGB, inner = false): void {
   p.forEach((a, i) => {
     const b = p[(i + 1) % p.length]!;
     if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.02) return;
@@ -148,7 +148,7 @@ function wallsRound(g: GeoBuilder, p: readonly P[], y0: number, y1: number, c: R
 }
 
 /** The flat ring between two outlines at `y`, facing up or down. */
-function ring(g: GeoBuilder, outer: readonly P[], inner: readonly P[], y: number, c: RGB, up = true): void {
+export function ring(g: GeoBuilder, outer: readonly P[], inner: readonly P[], y: number, c: RGB, up = true): void {
   outer.forEach((a, i) => {
     const j = (i + 1) % outer.length;
     const [b, e, f] = [outer[j]!, inner[j]!, inner[i]!];
@@ -158,7 +158,7 @@ function ring(g: GeoBuilder, outer: readonly P[], inner: readonly P[], y: number
 }
 
 /** A band `out` m proud of an outline: a ledge, a cornice, a spandrel. */
-function band(g: GeoBuilder, p: readonly P[], out: number, y0: number, y1: number, c: RGB): void {
+export function band(g: GeoBuilder, p: readonly P[], out: number, y0: number, y1: number, c: RGB): void {
   const o = outset(p, out);
   wallsRound(g, o, y0, y1, c);
   ring(g, o, p, y1, c);
@@ -166,7 +166,7 @@ function band(g: GeoBuilder, p: readonly P[], out: number, y0: number, y1: numbe
 }
 
 /** A lid over an outline that its middle sees all of. */
-function lid(g: GeoBuilder, p: readonly P[], y: number, c: RGB, scale = 6): void {
+export function lid(g: GeoBuilder, p: readonly P[], y: number, c: RGB, scale = 6): void {
   const x = p.reduce((s, q) => s + q[0], 0) / p.length;
   const z = p.reduce((s, q) => s + q[1], 0) / p.length;
   const uv = (q: P) => [q[0] / scale, -q[1] / scale];
@@ -176,10 +176,10 @@ function lid(g: GeoBuilder, p: readonly P[], y: number, c: RGB, scale = 6): void
   });
 }
 
-const lengthOf = (r: Run): number => r.slice(1).reduce((s, b, i) => s + Math.hypot(b[0] - r[i]![0], b[1] - r[i]![1]), 0);
+export const lengthOf = (r: Run): number => r.slice(1).reduce((s, b, i) => s + Math.hypot(b[0] - r[i]![0], b[1] - r[i]![1]), 0);
 
 /** A box standing on a straight run, from `s0` to `s1` along it and `o0` to `o1` out: its front and its ends. */
-function rib(g: GeoBuilder, r: Run, s0: number, s1: number, o0: number, o1: number, y0: number, y1: number, c: RGB, top = false): void {
+export function rib(g: GeoBuilder, r: Run, s0: number, s1: number, o0: number, o1: number, y0: number, y1: number, c: RGB, top = false): void {
   const [a, b] = [r[0]!, r[1]!];
   const l = lengthOf(r);
   const [ux, uz] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
@@ -233,7 +233,7 @@ export interface TowerDraw {
  * One storey-aligned stretch of a tower between y0 and y1 on `runs`: its windows, centred on each face between solid corners,
  * and the ribs or ledges of its rhythm.
  */
-function stretch(d: TowerDraw, b: Building, runs: readonly Run[], y0: number, y1: number, rhythm: Rhythm): void {
+export function stretch(d: TowerDraw, b: Building, runs: readonly Run[], y0: number, y1: number, rhythm: Rhythm): void {
   const { w: cw, h: ch } = d.cell;
   const outline = points(runs);
   const glass = isGlass(b);
@@ -304,7 +304,7 @@ function sections(look: TowerLook, shaft: Rect, top: Rect, cw: number): Array<{ 
 }
 
 /** The parapet and roof over a plan, and the roof between it and what stands on it. */
-function roofOver(d: TowerDraw, p: readonly P[], y: number, height = 1.1): void {
+export function roofOver(d: TowerDraw, p: readonly P[], y: number, height = 1.1): void {
   lid(d.roofs, p, y, d.roof);
   const back = outset(p, -0.3);
   wallsRound(d.trim, p, y, y + height, scaleRgb(d.stone, 0.9));
@@ -370,7 +370,7 @@ export function drawTop(d: TowerDraw, b: Building, t: Tier, look: TowerLook): vo
 }
 
 /** Copper gone green, lead and slate: a hipped roof's covering (linear). */
-const ROOFINGS: readonly RGB[] = [[0.2, 0.36, 0.29], [0.2, 0.21, 0.23], [0.3, 0.17, 0.12]];
+export const ROOFINGS: readonly RGB[] = [[0.2, 0.36, 0.29], [0.2, 0.21, 0.23], [0.3, 0.17, 0.12]];
 
 /**
  * Draws a crown over the roof of `t`. Returns the tips of its masts, for their beacons. `flood`: the seed that lights it from

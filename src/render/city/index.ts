@@ -56,7 +56,7 @@ export class CityView {
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
 
-  constructor(readonly world: StaticWorld, private readonly chunkSize = Infinity, readonly software = false) {
+  constructor(readonly world: StaticWorld, readonly chunkSize = Infinity, readonly software = false) {
     this.group.name = 'city';
     this.ground = new GroundSurfaces(software);
     if (software) this.buildingU.skyline.value = 0;
@@ -128,8 +128,9 @@ export class CityView {
   shopMaterials: { trim: THREE.Material; glass: THREE.Material } | null = null;
 
   /** The kit's fronts, drawn whole near the camera and coarse beyond (city/kitLod.ts; hardware tiers only). */
-  addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false): void {
-    for (const m of batch.meshes(mat, this.chunkSize)) {
+  addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false): THREE.Mesh[] {
+    const meshes = batch.meshes(mat, this.chunkSize);
+    for (const m of meshes) {
       m.name = name;
       m.castShadow = shadow;
       m.receiveShadow = true;
@@ -138,6 +139,7 @@ export class CityView {
       this.lods.push(m);
       this.group.add(m);
     }
+    return meshes;
   }
 
   /** Which fronts are whole for a camera at (x, z), `zoom` times closer than its field of view at rest. */

@@ -200,6 +200,13 @@ It is drawing only: every plan is cut out of its tier's box, which is what the s
 The windows of each face are centred on it in whole cells between solid corners, and one or two storeys of a shaft are plant floors: louvres set back between two ledges.
 At the street a three-tier tower stands on a base of its own (`ShopKit.towerBase`): giant piers under an entablature, bronze boxes round the upper windows or a screen of blades; a portal with a canopy hung on rods and, at some, flags round a revolving door; and shops in some of the bays away from it. By day the lobbies' lamps show through their glass.
 The other flat roofs carry cooling towers, runs of duct and roof lights on what room their items leave, and are laid in gravel, white membrane, tar or paving. `tests/unit/city_towers.test.ts` holds the plans inside their boxes and neighbours apart.
+
+The blocks between 6.5 and 38 m, the hotels of the beach front and the brick, stucco and concrete behind them, are buildings of their own too (`city/blocks.ts`, `blockLooks`, 346 of them).
+Each gets a plan over its ground floor (square, rounded, cut or stepped corners, and at some a court or a light well), a face (balcony ribbons, separate balconies, a frame, bay windows, ledges, piers or a plain wall), a roofline (a stepped Art Deco parapet, tiles, a cornice, a mansard, a pool deck, a penthouse or a coping), a rail and a paint, each picked as the one its neighbours use least.
+The beach front takes only the faces with balconies and the pale paints, and its hotels carry their names on their roofs (`roof-names`, a cut-out texture of its own: the street signs' atlas is full).
+On High the roofs and balconies are lived on: washing lines, satellite dishes, loungers, stair heads and water tanks.
+The plans stay inside their tiers' boxes, which are what the sim collides with; `tests/unit/city_blocks.test.ts` holds them there and neighbours apart.
+The hotels' pools are on their roofs, not at their feet, because nothing at the foot could be solid.
 `tests/unit/city_shaders.test.ts` compiles the city's patched materials with glslangValidator where it is installed, and the software tier's stand-ins for them.
 `tests/unit/buildings_detail.test.ts` checks the stain share, the doorways, the normals, the mesh count, the balconies, the fire escapes, the shutters, the roofs in the facade seeds, the windows' fit under the roofs, the podiums and the penthouses.
 

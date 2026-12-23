@@ -13,7 +13,8 @@ import {
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
 import { balconies, facadeRelief, fireEscape, houseShutters, officePiers, trimColors, windowUnits } from '../cityArchitecture';
 import { drawLandmark, landmarkTowers } from './landmarks';
-import { drawCrown, drawShaft, drawTop, towerColors, towerLooks, type TowerDraw, type TowerLook } from './towers';
+import { drawCrown, drawShaft, drawTop, roofOver, towerColors, towerLooks, type TowerDraw, type TowerLook } from './towers';
+import { blockLooks, drawBlockTier, drawBlockTop, drawRoofLife, itemsOver, roofSign, type BlockDraw, type BlockLook, type Taken } from './blocks';
 import { BEACON_ROOF, COPING_H, PARAPET_H, beaconLamp, billboardFace, drawRooftopItem, parapetThickness, roofBeacons, rooftopItems } from './rooftops';
 import { CityLights, type CityHalo, type CityLightClass, type CityPool } from '../lightSprites';
 import { createStorefrontMaterial, frontKey, hasStep, lobbySeed, shopDressing, shopHours, STEP_TOP, storefrontPlan, type AwningStyle } from './storefronts';
@@ -25,7 +26,7 @@ import { STREET_TINTS, STREET_WALLS, createStreetFacade, sidingPaint, streetKitR
 import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, lampGlow, withBuildingFog, withTrimGlow } from './facadeShader';
 import {
   CELLS, CELL_DESIGN, DOOR_OPENING, DOOR_U, FACADE_LOOK, facadeWindowAt, LOBBY_GLASS, FACADE_CELL, FACADE_COLS, FACADE_ROWS, HOUSE_SILL, SHOP_AWNING_TOP, SHOP_FASCIA_FRAC, SHOPS, SWATCHES,
-  BANK_STEP_TOP, SIGN_ASPECT, facadeSeed, printAdUv, printsTexture, signUv, letterTexture, signsTexture, storefrontAtlas, storefrontUv, swatchUv, type DoorOpening,
+  BANK_STEP_TOP, SIGN_ASPECT, facadeSeed, printAdUv, printsTexture, signUv, letterTexture, roofNameUv, roofNamesTexture, signsTexture, storefrontAtlas, storefrontUv, swatchUv, type DoorOpening,
 } from '../textures';
 import type { BuildingSign, PlanterSpot } from './shared';
 import type { CityView } from './index';
@@ -326,6 +327,9 @@ export function buildBuildings(view: CityView): void {
   const farmhouses = new Set(layout.country.farms.farmsteads.map((f) => f.house));
   const landmarks = new Map(landmarkTowers(layout).map((l) => [l.id, l]));
   const looks = kit ? towerLooks(layout, new Set(landmarks.keys())) : new Map<number, TowerLook>();
+  // The mid-rise blocks' (blocks.ts); a helipad's roof stays as the layout has it.
+  const faces = kit ? blockLooks(layout, new Set([...landmarks.keys(), ...layout.buildings.filter((b) => b.roof === 'helipad').map((b) => b.id)]), looks) : new Map<number, BlockLook>();
+  const names = new GeoBuilder();
   const atlas = storefrontAtlas();
   const lights: NightLights = { relief, halos: [], pools: [] };
   view.storefronts.clear();
@@ -346,7 +350,9 @@ export function buildBuildings(view: CityView): void {
     const tint = hexToRgb(tints[Math.floor(b.tint * tints.length) % tints.length]!);
     const shade = 0.88 + rng.next() * 0.14;
     const paint = kit ? sidingPaint(b) : null;
-    const color = paint ? scaleRgb(paint, shade) : scaleRgb(tint, shade);
+    const face = faces.get(b.id);
+    const plainColor = paint ? scaleRgb(paint, shade) : scaleRgb(tint, shade);
+    const color: RGB = face ? [plainColor[0] * face.paint[0], plainColor[1] * face.paint[1], plainColor[2] * face.paint[2]] : plainColor;
     // A downtown glass tower's podium (the lowest of its three tiers, 10-16 m) is in stone with a pier between every
     // bay, so the shaft above reads as a tower standing on a base.
     const podium = (b.style === 'glassBlue' || b.style === 'glassTeal') && b.tiers.length >= 3;
@@ -368,7 +374,8 @@ export function buildBuildings(view: CityView): void {
     const tips: Array<readonly [number, number, number]> = [];
     const drawIn = (t: Tier, facade: GeoBuilder): TowerDraw => {
       const glass = b.style === 'glassBlue' || b.style === 'glassTeal';
-      const tone = wallTone(b, color);
+      const w = kit ? blockWall(b) : [1, 1, 1];
+      const tone: RGB = kit ? [w[0]! * color[0], w[1]! * color[1], w[2]! * color[2]] : wallTone(b, color);
       facade.seed = facadeSeed(t.y1, night);
       return {
         facade, trim: relief, roofs, wall: color, cell, night, uv: { kind: 'facade', w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU, offV, baseY },
@@ -376,7 +383,27 @@ export function buildBuildings(view: CityView): void {
         piers: officePiers(night, Math.round(offU * FACADE_COLS)), roof: roofTone(b),
       };
     };
+    let taken: Taken | null = null;
+    if (face) shops!.fine.open((b.rect.minX + b.rect.maxX) / 2, (b.rect.minZ + b.rect.maxZ) / 2);
+    const drawFace = (t: Tier): BlockDraw => {
+      const d = drawIn(t, gb);
+      return { ...d, iron: iron!, fine: shops!.fine.near, cap: face!.accent, accent: face!.accent };
+    };
     for (const t of b.tiers) {
+      if (face) {
+        // The same draws as an ordinary block takes, so that the buildings after it keep theirs.
+        rng.next();
+        const d = drawFace(t);
+        const streets = new Set<Side>(b.groundSides);
+        const plains = new Set<Side>(plainStreetSides(b));
+        if (t === b.tiers[0] && block && street.size > 0) groundTier(view, gb, front, decor, relief, b, block, t, street, d.uv, color, b.style, lights, shops, null, false);
+        const outline = drawBlockTier(d, b, t, face, streets, plains);
+        if (face.escape && t === b.tiers[0]) fireEscape(decor, b, t, baseY, plainStreetSides(b), iron);
+        const crowned = look && look.crown !== 'flat';
+        if (crowned && t === b.tiers[b.tiers.length - 1]) roofOver(d, outline, t.y1);
+        else taken = drawBlockTop(d, b, t, face, outline, b.sign?.side ?? b.groundSides[0] ?? 'S') ?? taken;
+        continue;
+      }
       if (look && b.tiers.length >= 3 && t !== b.tiers[0]) {
         rng.next();
         const d = drawIn(t, gb);
@@ -451,12 +478,23 @@ export function buildBuildings(view: CityView): void {
         beaconLamp(relief, x, y + 0.3, z, phase, 0.3);
         beacons.push([x, y + 0.3, z, phase]);
       }
-    } else if (!lm) for (const it of rooftopItems(b)) {
+    } else if (!lm) for (const it of itemsOver(rooftopItems(b), taken)) {
       const tip = drawRooftopItem(relief, it);
       if (tip) beacons.push(tip);
       if (it.kind === 'billboard') billboardFace(prints, it, printAdUv(ads++));
     }
     for (const [x, y, z, phase] of beacons) lights.halos.push({ cls: 'beacon', x, y: y - 0.3, z, size: BEACON_HALO.size, seed: phase, color: BEACON_HALO.color });
+    if (face && !(look && look.crown !== 'flat')) {
+      const t = b.tiers[b.tiers.length - 1]!;
+      drawRoofLife(drawFace(t), b, t, itemsOver(rooftopItems(b), taken), taken);
+      if (face.name) {
+        const side = b.groundSides.includes('E') ? 'E' : b.groundSides[0]!;
+        const at = roofSign(drawFace(t), t, side);
+        const [ux, uz] = { S: [1, 0], N: [-1, 0], E: [0, -1], W: [0, 1] }[side] as [number, number];
+        const h = at.w / 8;
+        quadUv(names, at.x - (ux * at.w) / 2, at.z - (uz * at.w) / 2, at.x + (ux * at.w) / 2, at.z + (uz * at.w) / 2, at.y, at.y + h, roofNameUv(face.name), WHITE);
+      }
+    }
     if (b.sign) addSign(view, b, b.sign.text, b.sign.color, b.sign.side, false, shops !== null && b.special === 'bank');
     else identitySign(view, b);
   }
@@ -553,6 +591,13 @@ export function buildBuildings(view: CityView): void {
   withTrimGlow(withBuildingFog(reliefMat, 'gta7-building-trim', bu), nu);
   if (kit) withGrime(reliefMat, 'grime');
   view.add(relief.build(), reliefMat, { shadow: true, name: 'architectural-trim' });
+  if (kit) {
+    const map = roofNamesTexture();
+    const mat = withBuildingFog(new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.4, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.5 }), 'gta7-roof-names', bu);
+    view.materials.signs.push(mat);
+    view.kitTextures.push(map);
+    view.add(names.build(), mat, { name: 'roof-names' });
+  }
   const printTex = printsTexture();
   const printMat = new THREE.MeshStandardMaterial({ map: printTex, emissiveMap: printTex, emissive: 0xffffff, emissiveIntensity: 0.12, roughness: 0.6 });
   view.materials.prints = printMat;
@@ -563,6 +608,17 @@ export function buildBuildings(view: CityView): void {
 const ROOF_TONES: readonly RGB[] = [[0.55, 0.54, 0.52], [0.86, 0.87, 0.88], [0.27, 0.25, 0.24], [0.62, 0.57, 0.49], [0.42, 0.43, 0.45]];
 function roofTone(b: Building): RGB {
   return scaleRgb(ROOF_TONES[hashInts(b.id, 0x200f) % ROOF_TONES.length]!, 0.88 + 0.24 * (hashInts(b.id, 0x2010) / 4294967296));
+}
+
+/** What a mid-rise block's scanned wall comes to, for the trim drawn in the same stuff: by its style's walls (STREET_WALLS). */
+const BLOCK_WALLS: Readonly<Partial<Record<FacadeStyle, readonly RGB[]>>> = {
+  brick: [[0.21, 0.112, 0.082], [0.15, 0.088, 0.068], [0.36, 0.3, 0.225]],
+  stucco: [[0.5, 0.49, 0.46], [0.36, 0.3, 0.225], [0.46, 0.41, 0.33]],
+  hotel: [[0.5, 0.49, 0.46]],
+};
+function blockWall(b: Building): RGB {
+  const k = streetWallOf(b);
+  return BLOCK_WALLS[b.style]?.[k] ?? towerColors('office', k).stone;
 }
 
 /** The names on the signs of a few ordinary downtown blocks, three to a kind of block, and their colours. */
@@ -586,9 +642,9 @@ function identitySign(view: CityView, b: Building): void {
 /**
  * The ground tier of a building with street-facing walls: those walls stop at the top of the
  * ground floor and the band below becomes shop, lobby, house or loading-bay frontage; the other
- * walls stay full height.
+ * walls stay full height. Not `upper`: what stands over the band is drawn elsewhere.
  */
-function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: GeoBuilder, relief: GeoBuilder, b: Building, block: Block, t: Tier, street: Set<Side>, uv: UvMode, color: RGB, style: FacadeStyle, lights: NightLights, shops: ShopKit | null, tower: ReturnType<typeof towerColors> | null = null): void {
+function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: GeoBuilder, relief: GeoBuilder, b: Building, block: Block, t: Tier, street: Set<Side>, uv: UvMode, color: RGB, style: FacadeStyle, lights: NightLights, shops: ShopKit | null, tower: ReturnType<typeof towerColors> | null = null, upper = true): void {
   const w = t.maxX - t.minX;
   const d = t.maxZ - t.minZ;
   const lot = block.lot;
@@ -607,10 +663,10 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
   const { trim } = trimColors(b, color, style);
   for (const wl of walls) {
     if (!street.has(wl.side)) {
-      gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, t.y0, t.y1, uv, color, wl.u);
+      gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, t.y0, upper ? t.y1 : top, uv, color, wl.u);
       continue;
     }
-    gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, top, t.y1, uv, color, wl.u);
+    if (upper) gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, top, t.y1, uv, color, wl.u);
     const plainWall: BandWall | null = shops && uv.kind === 'facade' ? { gb, uv, u: wl.u } : null;
     const main = wl.side === entrance;
     const edges = frontage(view, front, decor, b, wl, t.y0, top, color, main, main && poi ? poi : null, lights, shops, plainWall, tower !== null);
