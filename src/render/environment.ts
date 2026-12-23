@@ -1495,6 +1495,8 @@ export class Environment {
     if (!useMoon) {
       cloudSun.lerp(this.tmpNight.copy(dawn ? DAWN_ROSE : AFTERGLOW).multiplyScalar(cuSun), 0.55 * smoothstep(0.05, -0.03, sunY));
     }
+    // The evening's clouds are cream and rose, not sweets: a cloud scatters the blue overhead back with the sun's red.
+    if (!useMoon) cloudSun.lerp(this.tmpNight.setScalar(luminance(cloudSun)), 0.38 * evening(sunY));
     // Sunlight through a closing sky is white: left warm, the walls of the last gaps look like sandstone.
     cloudSun.lerp(this.tmpNight.setScalar(luminance(cloudSun)), 0.8 * cloud);
     const highSun = u.uHighSun!.value as THREE.Color;
