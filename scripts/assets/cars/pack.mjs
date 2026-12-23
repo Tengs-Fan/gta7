@@ -17,8 +17,8 @@ const LEVELS = [
   { error: 0.018, normal: 0.05, pieces: 2, merge: { gap: 'paint', cup: 'paint', shade: 'paint', pocket: 'plastic', mesh: 'plastic', chrome: 'satin', under: 'plastic', screen: 'glass', back: 'glass' } },
 ];
 
-/** Kinds whose skin is simplified in several passes (the others' files were made in one, and are kept as they are). */
-const AGAIN = new Set(['ambulance', 'firetruck']);
+/** Kinds whose skin is simplified once only: again, the riot van's dark panels shade in smears beside its lamps. */
+const ONCE = new Set(['swat']);
 
 /** The positions' range either side of the origin (m): 16 bits over it, in steps of 0.4 mm. */
 const SPAN = 6.6;
@@ -105,12 +105,15 @@ export function skinLevel(car, level) {
     A.set(Q.subarray(i * 3, i * 3 + 3), i * 5);
     A.set(U.subarray(i * 2, i * 2 + 2), i * 5 + 3);
   }
-  const simplified = (from) => MeshoptSimplifier.simplifyWithAttributes(from, P, 3, A, 5, [level.normal, level.normal, level.normal, level.normal, level.normal], null, 0, level.error, level.flags ?? ['ErrorAbsolute'])[0];
-  let out = simplified(index);
+  const simplified = (from, lock) => MeshoptSimplifier.simplifyWithAttributes(from, P, 3, A, 5, [level.normal, level.normal, level.normal, level.normal, level.normal], lock, 0, level.error, level.flags ?? ['ErrorAbsolute'])[0];
+  let out = simplified(index, null);
   // (The simplifier stops long before its error is used up, even on a flat pane: again, while it still takes a twentieth away.)
-  for (let k = 0, before = Infinity; level.again && k < 4 && out.length < before * 0.95; k++) {
+  // (Not the lamps, nor what meets them: with fewer points their lenses' pattern skews.)
+  const lensed = new Set(src.filter((_, i) => part[i] === 'head' || part[i] === 'tail'));
+  const lamps = Uint8Array.from(src, (v) => (lensed.has(v) ? 1 : 0));
+  for (let k = 0, before = Infinity; k < level.passes && out.length < before * 0.95; k++) {
     before = out.length;
-    out = simplified(out);
+    out = simplified(out, lamps);
   }
   const by = new Map();
   let wedges = 0;
@@ -380,7 +383,7 @@ export async function packCar(raw, kind) {
   // (A bigger vehicle is looked at from further off, and has more of everything.)
   const big = car.meta.length > 5.35;
   LEVELS.forEach((base, k) => {
-    const level = { ...base, again: AGAIN.has(kind), error: base.error * (big ? [2.6, 1.15, 1.4][k] : 1), loose: big ? [5, 1.6, 1.6][k] : 1 };
+    const level = { ...base, passes: ONCE.has(kind) ? 0 : 4, error: base.error * (big ? [2.6, 1.15, 1.4][k] : 1), loose: big ? [5, 1.6, 1.6][k] : 1 };
     let half = [...skinLevel(car, level), ...piecesLevel(car, level, k, false)];
     // (Doors open on the two near levels, never on the far one; those along shut lines have the lines' own edges.)
     if (k < 2 && car.meta.parted) half = half.map((g) => parted(g, outlines(car.meta.doors)));
