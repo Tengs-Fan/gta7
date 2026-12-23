@@ -140,7 +140,9 @@ interface Bulkheads {
   rear: number;
   half: number;
   y0: number;
-  y1: number;
+  /** The tops: the windscreen's and the rear window's feet. */
+  frontTop: number;
+  rearTop: number;
 }
 
 /** The parts of one level. */
@@ -178,7 +180,7 @@ function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: 
   const liner: Soup = { p: [], n: [], t: [] };
   const line = (s: Soup): void => {
     for (let i = 0; i < s.p.length; i += 9) {
-      if ((s.p[i + 1]! + s.p[i + 4]! + s.p[i + 7]!) / 3 < beltY - 0.12) continue;
+      if ((s.p[i + 1]! + s.p[i + 4]! + s.p[i + 7]!) / 3 < beltY - 0.24) continue;
       for (const j of [6, 3, 0]) {
         liner.p.push(s.p[i + j]!, s.p[i + j + 1]!, s.p[i + j + 2]!);
         liner.n.push(-s.n[i + j]!, -s.n[i + j + 1]!, -s.n[i + j + 2]!);
@@ -187,8 +189,8 @@ function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: 
     }
   };
   for (const [s] of painted) line(s);
-  for (const [z, n] of walls ? [[walls.front, -1], [walls.rear, 1]] as const : []) {
-    const { half: h, y0, y1 } = walls!;
+  for (const [z, n, y1] of walls ? [[walls.front, -1, walls.frontTop], [walls.rear, 1, walls.rearTop]] as const : []) {
+    const { half: h, y0 } = walls!;
     const [a, b, c, d]: Triple[] = [[-h * n, y0, z], [h * n, y0, z], [h * n, y1, z], [-h * n, y1, z]];
     for (const p of [a, b, c, a, c, d]) {
       liner.p.push(...p);
@@ -320,7 +322,7 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
   const lampSizes = (scene.userData.lamps ?? { head: [0.6, 0.15, 0], tail: [0.6, 0.15, 0] }) as { head: Triple; tail: Triple };
   // (Not in the bus, whose saloon runs from end to end, nor the tractor, whose cab stands on its bonnet's end.)
   const rb: Pt = rear?.foot ?? [z0, beltY];
-  const walls = kind === 'bus' || kind === 'tractor' ? null : { front: front.foot[0] - 0.12, rear: rb[0] + (rear ? 0.3 : 0.02), half: cabinHalf - 0.08, y0: 0.3, y1: beltY - 0.02 };
+  const walls = kind === 'bus' || kind === 'tractor' ? null : { front: front.foot[0] - 0.12, rear: rb[0] + (rear ? 0.3 : 0.02), half: cabinHalf - 0.02, y0: 0.3, frontTop: Math.max(beltY, front.low) - 0.02, rearTop: Math.max(beltY, rear?.low ?? 0) - 0.02 };
   const fine = parts(scene, 0, s.length, lampSizes, beltY, walls);
   const near = parts(scene, 1, s.length, lampSizes, beltY, walls);
   const far = parts(scene, 2, s.length, lampSizes, beltY, walls);
@@ -346,7 +348,8 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
     wheelR: wheel.y,
     ...(rearR - wheel.y > 0.05 ? { rearR } : {}),
     wheelX: (0.85 * s.width) / 2 - 0.018,
-    cabin: [front.foot, [front.top[0], roof], [rear?.top[0] ?? z0 + 0.05, roof], rb],
+    // (Without a rear window the roof runs on behind the side windows, over the riders' heads leaning back.)
+    cabin: [front.foot, [front.top[0], roof], [rear?.top[0] ?? z0 - 0.4, roof], rear ? rb : [z0 - 0.4, beltY]],
     cabinHalf,
     beltY,
     roofY: roof - 0.015,
