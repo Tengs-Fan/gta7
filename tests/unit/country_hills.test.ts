@@ -17,7 +17,7 @@ import { COUNTRY_ROADS, COUNTY_PLOTS, countryGround, PASS_Z, plotAt } from '../.
 import { countyCores, FIRE_ROAD, FIRE_ROAD_W, fireRoadLine, LOOKOUT, ridgeRise } from '../../src/world/country/hills';
 import { PARAPET_H, rectContains } from '../../src/world/layout';
 import { CORE_COVER, CORE_INSET, riseAt } from '../../src/world/terrain';
-import { freshWorld, input, placeInCar, world } from './helpers';
+import { freshWorld, input, placeInCar, world, olderColliders } from './helpers';
 
 await vi.hoisted(async () => {
   const m = await import('../support/canvasStub');
@@ -98,7 +98,7 @@ describe('the landscape keeps off everything that assumes flat ground', () => {
   });
 
   it('keeps every collider the county had before, and its props, appending the ridge\'s', () => {
-    const rows = W.grid.colliders.slice(0, COLLIDERS).map((c) => [c.id, c.circle, c.minX, c.minZ, c.maxX, c.maxZ, c.cx, c.cz, c.r, c.y0, c.y1, c.tag, c.breakable, c.propIndex]);
+    const rows = olderColliders(W).slice(0, COLLIDERS).map((c) => [c.id, c.circle, c.minX, c.minZ, c.maxX, c.maxZ, c.cx, c.cz, c.r, c.y0, c.y1, c.tag, c.breakable, c.propIndex]);
     expect(sha(rows)).toBe('2aeae4f3892af32178650ec7814f28a94a7f0b2486351722d6a1922203709d85');
     const turbines = L.props.filter((p) => p.kind === 'turbine' && p.x < L.bounds.landMinX);
     expect(turbines.length).toBe(6);

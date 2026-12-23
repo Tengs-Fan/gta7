@@ -438,17 +438,17 @@ describe('wet ground on the new materials (VAL-GND-006)', () => {
       const s = compiled(m);
       expect(s.uniforms.uWet, n).toBe(r.city.wet.uniforms.uWet);
       const fs = s.fragmentShader;
-      expect(fs, n).toContain('diffuseColor.rgb *= 1.0 - 0.35 * wetK - 0.2 * wetPuddle;');
-      expect(fs, n).toContain('roughnessFactor = mix( roughnessFactor, 0.12, wetK );');
+      expect(fs, n).toContain('diffuseColor.rgb *= 1.0 - 0.6 * wetK - 0.2 * wetPuddle;');
+      expect(fs, n).toContain('roughnessFactor = mix( roughnessFactor, mix( 0.12, 0.6, uWetSoil ), wetK );');
       // Wetness flattens the normal map's relief, so the glossy asphalt does not glitter.
       expect(fs, n).toContain(`normal = normalize( mix( normal, nonPerturbedNormal, ${WET_FLATTEN} * wetK ) );`);
-      if (n !== 'road-decals') expect(fs.indexOf('roughnessFactor = clamp( roughnessFactor + gRough'), n).toBeLessThan(fs.indexOf('roughnessFactor = mix( roughnessFactor, 0.12, wetK )'));
+      if (n !== 'road-decals') expect(fs.indexOf('roughnessFactor = clamp( roughnessFactor + gRough'), n).toBeLessThan(fs.indexOf('roughnessFactor = mix( roughnessFactor, mix( 0.12'));
     }
     r.dispose();
   });
 
   it('CPU mirror of the darkening and gloss matches the shader constants', () => {
-    expect(WET_DARKEN).toBe(0.35);
+    expect(WET_DARKEN).toBe(0.6);
     expect(WET_ROUGHNESS).toBe(0.12);
     expect(puddleMask(1, 1)).toBe(1);
     expect(coverWetness(1, 3, 0)).toBe(0);
@@ -476,7 +476,7 @@ describe('wet ground on the new materials (VAL-GND-006)', () => {
     const m = matOf(soft.city, 'roads');
     expect(m).toBeInstanceOf(THREE.MeshLambertMaterial);
     const fs = compiled(m, 'lambert').fragmentShader;
-    expect(fs).toContain('diffuseColor.rgb *= 1.0 - 0.35 * wetK');
+    expect(fs).toContain('diffuseColor.rgb *= 1.0 - 0.6 * wetK');
     expect(fs).not.toContain('gHash');
     soft.dispose();
   });
@@ -553,7 +553,7 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     const fs = compiled(r.env.water.material as THREE.MeshStandardMaterial).fragmentShader;
     expect(fs).toContain('vec2 seaRippleUv = vNormalMapUv + seaWarp;');
     expect(fs).toContain('#define vNormalMapUv seaRippleUv');
-    expect(fs).toContain('vec2 seaNormalScale = normalScale * mix( 1.0, 0.38, seaInLake( vSeaXZ ) ) * ( 0.85 + 0.3 * smoothstep(');
+    expect(fs).toContain('vec2 seaNormalScale = normalScale * mix( 1.0, 0.38, lake ) * mix( 1.0, 0.2, seaStill ) * ( 0.85 + 0.3 * smoothstep(');
     expect(fs).toContain('vec2 seaCuv = mat2(');
     // The second layer turns 37 degrees; the third layer turns another way and drifts with uFoamDrift (whole tiles at wrap).
     expect(Math.atan2(RIPPLE_B.sin, RIPPLE_B.cos)).not.toBeCloseTo(Math.atan2(RIPPLE_C.sin, RIPPLE_C.cos), 2);
@@ -831,7 +831,7 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     expect(fs.indexOf(weight)).toBeGreaterThan(fs.indexOf('#include <lights_fragment_begin>'));
     expect(fs.indexOf(weight)).toBeLessThan(fs.indexOf('#include <lights_fragment_end>'));
     // The sky is still looked up at the faded roughness, so the far sea's reflection blurs.
-    expect(fs).toContain('radiance += seaSkyRadiance( geometryViewDir, geometryNormal, material.roughness ) * mix( 1.0, 0.56, seaInLake( vSeaXZ ) );');
+    expect(fs).toContain('vec3 seaMirrored = seaSkyRadiance( geometryViewDir, geometryNormal, material.roughness ) * mix( 1.0, 0.56, lake );');
   });
 
   it('crests glow towards the light, steep ones more, and whitecaps break on the steep ones: in a storm, not on a calm day', () => {

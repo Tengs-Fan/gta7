@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { farRange } from './farRange';
 import { clamp, lerp, smoothstep } from '../core/math';
 import { darkness, sunIntensity } from '../sim/clock';
+import { duskLamps } from '../sim/lamps';
 import type { WeatherState } from '../sim/weather';
 import { WATER_Y } from '../world/constants';
 import { CAUSEWAY_NAME } from '../world/country';
@@ -524,6 +525,8 @@ const CLOUD_SUN_LOSS = 0.8;
 const CLOUD_SHADOW = 0.4;
 /** Without the air pass: where the fog starts (m, behind the lens: the first metres hold next to none) in air as thick as HAZY (per metre), an evening's. */
 const FOG_NEAR_HAZY = -80;
+/** ...and where little of the sky is seen: the air between towers is in shade as the street is, and drawn from the lens on it lay over it as an orange film. */
+const FOG_NEAR_SHADED = 40;
 const HAZY = 0.0013;
 /** Fog distances at full haze, as a share of the clear ones. */
 const HAZE_FAR = 0.45;
@@ -670,6 +673,8 @@ export function sunLight(y: number, out: THREE.Color): THREE.Color {
   const c = (i: 0 | 1 | 2): number => SUN_NOON * Math.exp(-AIR_LOSS[i] * (mass - 1));
   return out.setRGB(c(0), c(1) * 0.965, c(2) * 0.9);
 }
+/** The street lamps' light by the clock at dusk (sim/lamps.ts), before it is dark: a warm hint in the shade, against their full strength at night. */
+const DUSK_LAMPS = 0.15;
 /** The share of the shops still lit at an hour: they shut between nine and one, but for the all-night ones, and open from six. */
 export function shopsLit(hours: number): number {
   const h = ((hours % 24) + 24) % 24;
@@ -678,9 +683,12 @@ export function shopsLit(hours: number): number {
 /**
  * The sky's light on open ground at a sun height `y`. Under a high sun and a `clear` sky it is over a third of the sun's, for the walls:
  * those facing away from it have only this and what the street sends up, and with less stood brown and dull over a white street.
+ * It falls more slowly than the sun does: with the sun twenty degrees up a clear sky still gives half of what it does at noon, and
+ * ten degrees up a third. With a fifth, everything in shade was nearly black from five o'clock on under a bright sky.
  */
 export function skyShare(y: number, clear = 1): number {
-  return SUN_NOON * (0.03 + 0.085 * Math.sqrt(Math.max(0, y)) + 0.25 * clear * smoothstep(0.36, 0.85, y));
+  const up = Math.sqrt(Math.max(0, y));
+  return SUN_NOON * (0.03 + 0.085 * up + clear * (0.015 + 0.025 * up + 0.211 * smoothstep(0, 0.85, y)));
 }
 /**
  * What colour a clear sky's light is, at its zenith and at its horizon: as light the drawn sky's colours turned the shade
@@ -691,7 +699,7 @@ const SKY_HORIZON_LIGHT = new THREE.Color(1, 0.93, 0.84);
 const DECK_COLOR = new THREE.Color(0.93, 1, 1.09);
 const NIGHT_AIR_LIGHT = new THREE.Color(0.95, 0.97, 1.2);
 /** The camera's exposure over the city: at noon for the sunlit ground, half as much again and more under the low sun or a closed deck. */
-export const CITY_EXPOSURE = { noon: 0.5, deck: 1.18, low: 1.6, night: 1.15 } as const;
+export const CITY_EXPOSURE = { noon: 0.5, deck: 1.18, low: 1.42, night: 1.15 } as const;
 /** Seconds in which the eye goes most of the way to a new brightness. */
 const EYE_SECONDS = 1.2;
 /** The exposure's gain where a share `open` of the sky is seen (CanyonLight.openness): 1 in a street of low houses, near a stop between towers. */
@@ -743,6 +751,8 @@ export class Environment {
   private cubeTarget: THREE.WebGLCubeRenderTarget | null = null;
   private cubeCamera: THREE.CubeCamera | null = null;
   night = 0;
+  /** How strongly the street lamps shine: as the night, but lit from before sundown to after sunrise. */
+  lamps = 0;
   sunDir = new THREE.Vector3(0, 1, 0);
   moonDir = new THREE.Vector3(0, 1, 0);
   /** Where the key light (this.sun: the sun, or the moon at night) comes from. */
@@ -1184,6 +1194,7 @@ export class Environment {
     const sunDir = this.sunDir;
     const moonDir = this.moonDir;
     this.night = darkness(hours);
+    this.lamps = Math.max(this.night, DUSK_LAMPS * duskLamps(hours));
     const night = this.night;
     // At night the city's light glows warm on the horizon and the fog blends part of the way towards
     // it, so distant buildings fade into a warm haze rather than a navy wall. Only once it is
@@ -1336,7 +1347,7 @@ export class Environment {
       const c = camera.position;
       // The low sun still lights the fronts over a shaded street, so there the sky alone sets it.
       const high = smoothstep(0.35, 0.7, sunDir.y) * (1 - cloud);
-      const open = lerp(e.low * (1 + 0.65 * smoothstep(0.25, 0.02, sunDir.y)), lerp(e.noon, e.deck, cloud), smoothstep(0.25, 0.85, sunDir.y)) * (1 + 0.5 * cloud);
+      const open = lerp(e.low * (1 + 0.58 * smoothstep(0.25, 0.02, sunDir.y)), lerp(e.noon, e.deck, cloud), smoothstep(0.25, 0.85, sunDir.y)) * (1 + 0.5 * cloud);
       // (In a room the lamps set it, whatever the hour and the sky.)
       const seen = this.roomEye > 0 ? (this.roomEye * e.noon) / open : eyeGain(this.canyon.openness(c.x, c.y, c.z)) * (high > 0 ? lerp(1, shadeGain(this.canyon.sunlit(c.x, c.z, camera.getWorldDirection(this.eyeDir), sunDir)), high) : 1);
       const dt = time - this.eyeTime;
@@ -1376,17 +1387,18 @@ export class Environment {
     const key = this.tmpSun.copy(this.sun.color).multiplyScalar(this.sun.intensity);
     f.sun.set(key.r, key.g, key.b);
     f.sunY.set(this.keyDir.y, 0, 0);
-    f.lamps.set(night, shopsLit(hours), lerp(-0.55, 1.2, night));
+    f.lamps.set(this.lamps, shopsLit(hours), lerp(-0.55, 1.2, night));
     this.canyon!.update(this.keyDir, night > 0.95, f);
     // Clear noon air shows its haze some way off; the low sun's evening air within the street; rain and fog close in.
     const low = 1 - smoothstep(0.12, 0.75, y);
     const a = this.air;
     a.density = (lerp(0.0005, 0.0013, low) * (1 - 0.5 * night) + 0.0011 * rain + 0.0006 * cloud) * (1 + 2.5 * haze);
-    if (!this.marchedAir) this.fog.near = lerp(this.fog.near, FOG_NEAR_HAZY, clamp(a.density / HAZY, 0, 1));
+    if (!this.marchedAir) this.fog.near = lerp(this.fog.near, lerp(FOG_NEAR_HAZY, FOG_NEAR_SHADED, low * clamp((this.eyeOpen - 1) / 0.3, 0, 1)), clamp(a.density / HAZY, 0, 1));
     a.dir.copy(this.keyDir);
     a.sun.copy(f.sun);
     const n = 0.03 * night;
-    a.glow.copy(f.sky).multiplyScalar(0.115).add(this.tmpGlow.set(n * 1.1, n * 0.85, n * 0.62));
+    // (Under a low sun the haze takes less of the sky's light than the ground does, or it greys the gold out of the evening.)
+    a.glow.copy(f.sky).multiplyScalar(0.115 * lerp(1, 0.5, low * (1 - night) * (1 - cloud))).add(this.tmpGlow.set(n * 1.1, n * 0.85, n * 0.62));
   }
 
   /** Centres the sun's shadow map on the focus, snapped to whole texels (the live map size's: 1024 on Medium) as seen from `eye` (snapToTexels). */

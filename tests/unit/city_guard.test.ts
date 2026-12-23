@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { Rng } from '../../src/core/rng';
 import { buildStreetRunCourses } from '../../src/sim/streetRuns';
 import { SIGNAL_CYCLE, type Lane } from '../../src/world/roads';
-import { frozenNearestLane, frozenNearestNode, laneScore, world } from './helpers';
+import { frozenNearestLane, frozenNearestNode, laneScore, olderColliders, world } from './helpers';
 
 const W = world();
 const roads = W.roads;
@@ -151,7 +151,7 @@ describe('city guard: the walk graph, the props and the colliders', () => {
     const rows = props.slice(0, PROPS).map((p, i) => [p.kind, moved.has(i) ? null : p.x, p.y, moved.has(i) ? null : p.z, p.rot, p.scale, p.color, p.w, p.d, p.h, p.node, p.dir]);
     const skip = new Set(MOVED.map((m) => W.propColliders[m.index]!));
     expect(W.grid.colliders.length).toBeGreaterThanOrEqual(COLLIDERS);
-    const colliders = W.grid.colliders.slice(0, COLLIDERS).map((c) =>
+    const colliders = olderColliders(W).slice(0, COLLIDERS).map((c) =>
       skip.has(c.id) ? [c.id, c.circle, c.r, c.y0, c.y1, c.tag, c.breakable, c.propIndex] : [c.id, c.circle, c.minX, c.minZ, c.maxX, c.maxZ, c.cx, c.cz, c.r, c.y0, c.y1, c.tag, c.breakable, c.propIndex],
     );
     const propColliders = W.propColliders.slice(0, PROPS);

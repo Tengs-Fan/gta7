@@ -22,7 +22,7 @@ export const bakedMaps = [
   { set: 'window_atlas', map: 'albedo', src: 'baked/windows_albedo.png', quality: 88, license: 'bake-windows' },
   { set: 'window_atlas', map: 'normal', src: 'baked/windows_normal.png', quality: 90, license: 'bake-windows' },
   { set: 'room_atlas', map: 'albedo', src: 'baked/rooms.png', quality: 82, license: 'bake-rooms' },
-  { set: 'leaf_atlas', map: 'albedo', src: 'baked/leaves.png', quality: 86, license: 'bake-leaves' },
+  { set: 'leaf_atlas', map: 'albedo', src: 'baked/leaves_small.png', quality: 86, license: 'bake-leaves' },
   { set: 'palm_frond', map: 'albedo', src: 'baked/palm_frond.png', quality: 84, license: 'bake-palmfrond' },
   { set: 'palm_bark', map: 'albedo', src: 'polyhaven/palm_bark/diff_1k.jpg', size: 512, quality: 84, license: 'ph-palm_bark' },
   { set: 'palm_bark', map: 'normal', src: 'polyhaven/palm_bark/nor_gl_1k.jpg', size: 512, quality: 86, license: 'ph-palm_bark' },

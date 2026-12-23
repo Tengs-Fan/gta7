@@ -666,9 +666,9 @@ describe('traffic ahead of a fast driver (P41)', () => {
 const isTree = (q: Prop) => q.kind === 'tree' || q.kind === 'palm';
 const rayHit = makeRayHit();
 
-/** A foliage material: fadeNearCamera's shader (its varying), or the pines' own program, which wraps it with the occluder dissolve. */
+/** A foliage material: fadeNearCamera's shader (its varying), or a program that wraps it: the leaves', with each tree's own boughs, and the pines', with the occluder dissolve. */
 function fadesNearCamera(mat: THREE.Material): boolean {
-  return mat.onBeforeCompile.toString().includes('vFadeWorld') || mat.customProgramCacheKey().startsWith('gta7-pine');
+  return mat.onBeforeCompile.toString().includes('vFadeWorld') || /^gta7-(pine|foliage)/.test(mat.customProgramCacheKey());
 }
 
 /** Share of the screen showing foliage, by rays through a pixel grid: building occlusion and the near-camera dissolve included. */
@@ -888,20 +888,22 @@ describe('the camera and street trees (P21)', () => {
       if (o instanceof THREE.InstancedMesh && fadesNearCamera(o.material as THREE.Material)) foliage.push(o);
     });
     // Spatial cells share the same canopy/bush/frond/corn geometries and materials (the cemetery's cypresses wear
-    // a tight crown of the trees' leaves, Las Lomas County's apple trees the bushes' leaves, and Pinewood's pines their own model and
+    // a tight crown of the trees' leaves, Las Lomas County's apple trees the bushes' leaves on a copy with every bough, and Pinewood's pines their own model and
     // material; the yards' shrubs, which are dressing and no props, the bushes' leaves on a smaller model of their own).
     // The dissolve remains one colour pass for each batch, with every foliage prop drawn once.
     expect(new Set(foliage.map((mesh) => mesh.material)).size).toBe(5);
-    expect(new Set(foliage.map((mesh) => mesh.geometry)).size).toBe(7);
+    expect(new Set(foliage.map((mesh) => mesh.geometry)).size).toBe(8);
     const drawnProps = foliage.flatMap((mesh) => (mesh.userData.propIndices as number[] | undefined) ?? []).sort((a, b) => a - b);
     const expectedProps = world().layout.props.flatMap((p, i) => ['tree', 'bush', 'palm', 'cypress', 'corn', 'orchardTree', 'pine'].includes(p.kind) ? [i] : []);
     expect(drawnProps).toEqual(expectedProps);
     for (const mesh of foliage) {
       const mat = mesh.material as THREE.MeshStandardMaterial;
       expect(mat.transparent).toBe(false);
-      // Shadows come from the default depth material, but for the pines', which takes each tree's shape (pineModels.ts).
-      if (mesh.geometry.name === 'pine') expect(mesh.customDepthMaterial?.customProgramCacheKey()).toBe('gta7-pine-depth');
-      else expect(mesh.customDepthMaterial).toBeUndefined();
+      // Shadows come from the default depth material, but for those that take each tree's own shape: the pines' (pineModels.ts)
+      // and the broad crowns' with their boughs (props.ts). Neither dissolves near the camera.
+      const own = mesh.customDepthMaterial?.customProgramCacheKey();
+      if (mesh.geometry.name === 'pine') expect(own).toBe('gta7-pine-depth');
+      else expect([undefined, 'gta7-foliage-depth']).toContain(own);
       // The injection anchors exist in this three.js version's standard shader.
       const shader = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader, uniforms: {} } as unknown as THREE.WebGLProgramParametersWithUniforms;
       mat.onBeforeCompile(shader, null as unknown as THREE.WebGLRenderer);

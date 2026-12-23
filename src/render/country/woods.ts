@@ -104,7 +104,7 @@ function flowerAtlas(): THREE.Texture {
 }
 
 /** The clumps' sheet the right way up: a bitmap decoded for the GPU (flipY off) lies upside down. */
-function uprightSheet(scan: THREE.Texture): HTMLCanvasElement {
+export function uprightSheet(scan: THREE.Texture): HTMLCanvasElement {
   const image = scan.image as CanvasImageSource & { width: number; height: number };
   const [c, ctx] = canvas(image.width, image.height);
   if (!scan.flipY) ctx.setTransform(1, 0, 0, -1, 0, image.height);
