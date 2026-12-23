@@ -8,8 +8,11 @@ import type { Lane } from '../../world/roads';
 import { guideOnFoot, secureCar, TIBURONES } from './helpers';
 import type { MissionCtx, MissionDef } from './runner';
 import { missionSpots } from './spots';
+import { goUp, outOfTheBack, ROCKET } from './fireworks';
+import { near, onTheWay } from './onTheWay';
 
 const DEX_NAME = 'Dex Moreau';
+const DEX_PHONE = 'Dex Moreau (phone)';
 /** Police officers on foot the bank alarm keeps around the bank at most (see The Big Score). */
 const MAX_RESPONDERS = 6;
 
@@ -284,6 +287,52 @@ function clearHeatwaveLeftovers(m: MissionCtx): void {
   }
 }
 
+/** Rockets in each van, and their colours: Dex paid extra for the gold ones. */
+const VAN_LOADS: ReadonlyArray<readonly [rockets: number, colors: readonly number[]]> = [
+  [16, [ROCKET.green, ROCKET.red, ROCKET.blue, ROCKET.green, ROCKET.pink]],
+  [16, [ROCKET.gold]],
+  [24, [ROCKET.red, ROCKET.gold, ROCKET.blue, ROCKET.pink, ROCKET.green, ROCKET.violet]],
+];
+
+/** Heatwave's turn: what the Tiburones stole is a birthday's worth of fireworks. The show, and what Dex has to say about it on the phone. */
+function heatwaveCalls(m: MissionCtx, vans: readonly Vehicle[]): { burnt(v: Vehicle, n: number): void; running(v: Vehicle): void } {
+  const { sim } = m;
+  /** When the last van burnt in this attempt, and how many have by now in all. */
+  let at = Infinity;
+  let gone = 0;
+  let fired = () => false;
+  let runAt = Infinity;
+  const after = (n: number, s: number) => () => gone === n && sim.time - at > s;
+  onTheWay(m, {
+    when: [
+      [() => gone === 0 && vans.some((v) => near(sim, v.pos, 95)()), [DEX_PHONE, 'Teal van, two men, no manners. When it burns, stand well back. Further than you think.']],
+      [after(1, 3.5), [DEX_PHONE, 'Yes. Those are fireworks. Everybody always assumes it is drugs.']],
+      [after(1, 5), [DEX_PHONE, 'Nine thousand Portuguese rockets, for my birthday. I was going to be surprised.']],
+      [() => fired(), [DEX_PHONE, 'They are shooting my own birthday at you? Kai, that is personal now.']],
+      [after(2, 3), [DEX_PHONE, 'The gold ones! I paid extra for the gold ones. Look up, somebody should enjoy it.']],
+      [after(1, 32), [DEX_PHONE, 'My neighbours are out on their terraces, applauding. They think it is the city council.']],
+      [() => sim.time - runAt > 24, [DEX_PHONE, 'Do not let that last van get away. It has the finale in it.']],
+      [after(3, 4), [DEX_PHONE, 'And that was the finale. I am not crying. It is the smoke.']],
+    ],
+    chat: [
+      [DEX_PHONE, 'Three vans, all in teal. A gang with a colour scheme. I would respect it, if they paid for things.'],
+      [DEX_PHONE, 'People ask what is in the vans. You did not. That is why I like you, Kai. It is also a mistake.'],
+    ],
+  });
+  return {
+    burnt(v, n) {
+      at = sim.time;
+      gone = n;
+      const [rockets, colors] = VAN_LOADS[n - 1]!;
+      if (v.destroyed) goUp(m, v, rockets, colors);
+    },
+    running(v) {
+      runAt = sim.time;
+      fired = outOfTheBack(m, v, VAN_LOADS[2]![1]);
+    },
+  };
+}
+
 const heatwave: MissionDef = {
   id: 'heatwave',
   title: 'Heatwave',
@@ -297,10 +346,10 @@ const heatwave: MissionDef = {
     clearHeatwaveLeftovers(m);
     if (m.resume < 1) {
       vansBurnt.delete(sim);
-      yield* m.intro([
+      yield* m.meet([
         [DEX_NAME, 'The Tiburones keep three vans full of my merchandise. They stole it. I want it gone.'],
         [DEX_NAME, 'Burn every van. A gift for the job.'],
-      ]);
+      ], { gift: 'gun' });
     }
     m.givePlayer('smg', SMG_ROUNDS);
     if (m.resume < HEATWAVE_VANS) {
@@ -326,6 +375,7 @@ const heatwave: MissionDef = {
         const s = spots.vans[i]!;
         return m.spawnVehicle('van', s.x, s.z, s.heading, TIBURONES);
       });
+      const show = heatwaveCalls(m, vans);
       const crews = new Map<Vehicle, Character[]>();
       for (const v of vans) crews.set(v, vanCrew(m, v));
       const marks = vans.map((v) => m.mark(v, 'Van'));
@@ -338,6 +388,7 @@ const heatwave: MissionDef = {
         const runner = d === HEATWAVE_VANS - 1 ? vans.find((v) => !gone(v)) : undefined;
         if (runner && runner.drivable && !runner.driver) {
           makeRun(m, runner, crews.get(runner) ?? []);
+          show.running(runner);
           sim.events.emit('message', { text: 'The last van is making a run for it!', duration: 3 });
         }
       };
@@ -348,6 +399,7 @@ const heatwave: MissionDef = {
           if (gone(v) && !order.includes(standing[i]!)) {
             order.push(standing[i]!);
             m.unmark(marks[i]!);
+            show.burnt(v, order.length);
           }
         });
         const d = order.length;

@@ -37,6 +37,8 @@ export interface SimEvents {
   /** Every hit CombatSystem.damageCharacter applies, also one the armour absorbed completely; (dirX, dirZ) is the normalised hit direction, 0 when it has none. */
   damage: { victim: Character; attacker: Character | null; healthLoss: number; armourLoss: number; kind: DamageKind; zone: HitZone; killed: boolean; dirX: number; dirZ: number } & PlayerScoped & UnresolvedIds;
   explosion: { x: number; y: number; z: number; radius: number };
+  /** A firework leaves (x, y, z) and bursts at (tx, ty, tz) `flight` s later; `size` 1 is a big one. For show only (missions/fireworks.ts). */
+  firework: { x: number; y: number; z: number; tx: number; ty: number; tz: number; flight: number; color: number; size: number };
   impact: { x: number; y: number; z: number; strength: number; vehicle: Vehicle | null };
   blood: { x: number; y: number; z: number; dx: number; dy: number; dz: number };
   melee: { x: number; y: number; z: number; hit: boolean };
