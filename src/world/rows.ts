@@ -1,0 +1,468 @@
+// The parcels of a block with bent streets: rows along every side, each parcel turned to its street's way there with its
+// front on the building line, a building's corner where two streets meet squarely, and yards and car parks inside them.
+// Works on an outline and its sides alone; the generator (layout.ts) puts on each parcel what the district has.
+
+import { makeContact, obbVsObb, type OBB } from '../core/collision';
+import { Rng } from '../core/rng';
+import type { FaceSide } from './cityShape';
+import { SIDEWALK_W } from './constants';
+import { frameAt, inPlanRect, localX, localZ, rectCentre, toWorld, type Frame } from './frame';
+import type { District, Rect, Side } from './layout';
+import { insetLoop, lineLength, nearestOnLine, offsetLine, OutlineIndex, pointAt, simplify } from './outline';
+
+/** A piece of a block in a plan of its own. */
+export interface Parcel {
+  frame: Frame;
+  /** In the plan; the side it is turned to lies on the pavement's inner edge. */
+  rect: Rect;
+  /** Its sides on a street, the one it is turned to first. */
+  fronts: Side[];
+  /** In a row along one street, on the corner of two, within the block, or the way in to a yard: paving. */
+  kind: 'row' | 'corner' | 'inside' | 'paved';
+  /** A yard that can be driven to from the street, by the way in. */
+  way: boolean;
+}
+
+/** Widths along the street and depths of a district's parcels (m). */
+const SIZES: Record<District, { wide: readonly [number, number]; deep: readonly [number, number] }> = {
+  hillcrest: { wide: [12, 18], deep: [20, 26] },
+  westside: { wide: [13, 20], deep: [17, 24] },
+  midtown: { wide: [14, 24], deep: [16, 24] },
+  southgate: { wide: [14, 24], deep: [16, 24] },
+  beachfront: { wide: [16, 26], deep: [18, 26] },
+  downtown: { wide: [24, 45], deep: [24, 34] },
+  docks: { wide: [40, 80], deep: [26, 36] },
+  park: { wide: [24, 45], deep: [24, 34] },
+  country: { wide: [24, 45], deep: [24, 34] },
+};
+
+/** The building line's play (m): a front stands this far behind the pavement at the least and at the most. */
+const FRONT = 0.03;
+const PLAY = 0.5;
+/** The widest gap (m) that the parcels beside it close by growing into it. */
+const GROW = 9.5;
+/** How far (m) a row's end may stand from the pavement and still be a front. */
+const FLANK = 11;
+/** The shallowest and the narrowest parcel with a front (m), and the least yard (m, m2). */
+const SHALLOW = 10;
+const NARROW = 9;
+const YARD = 7;
+const YARD_AREA = 90;
+/** A yard longer than this is cut in two (m). */
+const YARD_LONG = 38;
+/** The way in (m), and how much ground inside is worth one (m2). */
+const WAY = 4;
+const WORTH = 250;
+/** The streets' angle at a corner building (rad). */
+const SQUARE = [(75 * Math.PI) / 180, (105 * Math.PI) / 180] as const;
+/** How far (m) the building lines are looked for beyond the kerbs' roundings. */
+const EXT = 14;
+
+/** A side's building line, run on straight at both ends, with the metres at which the kerb proper starts and stops. */
+interface Line {
+  pts: Float64Array;
+  length: number;
+}
+
+function buildingLine(s: FaceSide): Line {
+  const p = offsetLine(s.pts, SIDEWALK_W);
+  const l = lineLength(p);
+  const [a, b] = [pointAt(p, -EXT), pointAt(p, l + EXT)];
+  return { pts: Float64Array.from([a.x, a.z, ...p, b.x, b.z]), length: l + 2 * EXT };
+}
+
+/** The frame turned to a way along a street (block on its right), its names of sides as near the compass as they go, and the side in front. */
+function turnedTo(x: number, z: number, dx: number, dz: number): { frame: Frame; front: Side } {
+  const way = Math.atan2(-dz, dx);
+  const quarter = Math.round(way / (Math.PI / 2));
+  const rot = way - (quarter * Math.PI) / 2;
+  return { frame: frameAt(x, z, x, z, Math.abs(rot) < 1e-6 ? 0 : rot), front: (['N', 'W', 'S', 'E'] as const)[((quarter % 4) + 4) % 4]! };
+}
+
+/** A side's rectangle in a plan from its front: `a0`..`a1` along the street's way, `deep` in from `at`. */
+function onFront(front: Side, a0: number, a1: number, at: number, deep: number): Rect {
+  switch (front) {
+    case 'N':
+      return { minX: a0, maxX: a1, minZ: at, maxZ: at + deep };
+    case 'S':
+      return { minX: -a1, maxX: -a0, minZ: -at - deep, maxZ: -at };
+    case 'W':
+      return { minX: at, maxX: at + deep, minZ: -a1, maxZ: -a0 };
+    case 'E':
+      return { minX: -at - deep, maxX: -at, minZ: a0, maxZ: a1 };
+  }
+}
+
+/** A point of a plan by its front: how far along the street's way, and how far in. */
+function byFront(f: Frame, front: Side, x: number, z: number): [number, number] {
+  const [lx, lz] = [localX(f, x, z), localZ(f, x, z)];
+  return front === 'N' ? [lx, lz] : front === 'S' ? [-lx, -lz] : front === 'W' ? [-lz, lx] : [lz, -lx];
+}
+
+const contact = makeContact();
+const boxOf = (f: Frame, r: Rect, by: number): OBB => ({ ...rectCentre(f, r), hw: (r.maxX - r.minX) / 2 + by, hl: (r.maxZ - r.minZ) / 2 + by, h: f.rot });
+
+class Ground {
+  readonly parcels: Parcel[] = [];
+  private readonly boxes: OBB[] = [];
+  private readonly inner: Float64Array;
+  private readonly index: OutlineIndex;
+
+  constructor(outline: Float64Array) {
+    const p = insetLoop(outline, SIDEWALK_W);
+    this.inner = Float64Array.from(simplify([...p, p[0]!, p[1]!], 0.01).slice(0, -2));
+    this.index = new OutlineIndex([this.inner]);
+  }
+
+  /** Whether a point is within the pavements and on no parcel, by `margin` m. */
+  open(x: number, z: number, margin = 0): boolean {
+    return this.index.contains(x, z) && !this.parcels.some((p) => inPlanRect(p.frame, p.rect, x, z, margin));
+  }
+
+  within(f: Frame, r: Rect): boolean {
+    for (const [lx, lz] of [[r.minX, r.minZ], [r.maxX, r.minZ], [r.maxX, r.maxZ], [r.minX, r.maxZ]] as const) {
+      const p = toWorld(f, lx, lz);
+      if (!this.index.contains(p.x, p.z)) return false;
+    }
+    // No edge of the outline comes in between the corners.
+    const n = this.inner.length;
+    let [ax, az] = [localX(f, this.inner[n - 2]!, this.inner[n - 1]!), localZ(f, this.inner[n - 2]!, this.inner[n - 1]!)];
+    for (let k = 0; k < n; k += 2) {
+      const [bx, bz] = [localX(f, this.inner[k]!, this.inner[k + 1]!), localZ(f, this.inner[k]!, this.inner[k + 1]!)];
+      let [t0, t1] = [0, 1];
+      for (const [o, d, lo, hi] of [[ax, bx - ax, r.minX, r.maxX], [az, bz - az, r.minZ, r.maxZ]] as const) {
+        if (Math.abs(d) < 1e-12) {
+          if (o <= lo || o >= hi) t0 = 2;
+          continue;
+        }
+        t0 = Math.max(t0, Math.min((lo - o) / d, (hi - o) / d));
+        t1 = Math.min(t1, Math.max((lo - o) / d, (hi - o) / d));
+      }
+      if (t0 < t1) return false;
+      [ax, az] = [bx, bz];
+    }
+    return true;
+  }
+
+  fits(f: Frame, r: Rect, self: OBB | null = null): boolean {
+    const b = boxOf(f, r, -0.01);
+    return !this.boxes.some((o) => o !== self && obbVsObb(b, o, contact)) && this.within(f, r);
+  }
+
+  /** Lets the parcels at a street grow along it, turn by turn, into gaps with something close on their other side; a corner's grows along both its streets. */
+  grow(): void {
+    const ends: Array<{ p: Parcel; k: number; key: keyof Rect; by: number }> = [];
+    this.parcels.forEach((p, k) => {
+      if (p.kind === 'paved') return;
+      const along: Array<[keyof Rect, number]> = [['minX', -1], ['maxX', 1]];
+      const across: Array<[keyof Rect, number]> = [['minZ', -1], ['maxZ', 1]];
+      const lies = p.fronts[0] === 'N' || p.fronts[0] === 'S';
+      for (const [key, sign] of p.kind === 'corner' ? [...along, ...across] : lies ? along : across) {
+        if (!this.fits(p.frame, { ...p.rect, [key]: p.rect[key] + sign * GROW }, this.boxes[k])) ends.push({ p, k, key, by: sign * 0.25 });
+      }
+    });
+    for (let round = 0; round < GROW * 4 && ends.length; round++) {
+      for (let e = ends.length - 1; e >= 0; e--) {
+        const { p, k, key, by } = ends[e]!;
+        const wider = { ...p.rect, [key]: p.rect[key] + by };
+        if (!this.fits(p.frame, wider, this.boxes[k])) {
+          ends.splice(e, 1);
+          continue;
+        }
+        p.rect = wider;
+        this.boxes[k] = boxOf(p.frame, wider, -0.01);
+      }
+    }
+  }
+
+  add(p: Parcel): Parcel {
+    this.parcels.push(p);
+    this.boxes.push(boxOf(p.frame, p.rect, -0.01));
+    return p;
+  }
+
+  /** Names the ends of the rows that look on a street across nothing but paving: at a slanted corner, or beside a way in. */
+  flanks(): void {
+    for (const p of this.parcels) {
+      if (p.kind !== 'row') continue;
+      const { minX, maxX, minZ, maxZ } = p.rect;
+      const lies = p.fronts[0] === 'N' || p.fronts[0] === 'S';
+      for (const side of lies ? (['W', 'E'] as const) : (['N', 'S'] as const)) {
+        const clear = [0.2, 0.5, 0.8].every((t) => {
+          for (let d = 0.3; d <= FLANK; d += 0.5) {
+            const [x, z] = lies ? [side === 'W' ? minX - d : maxX + d, minZ + (maxZ - minZ) * t] : [minX + (maxX - minX) * t, side === 'N' ? minZ - d : maxZ + d];
+            const q = toWorld(p.frame, x, z);
+            if (!this.index.contains(q.x, q.z)) return true;
+            if (!this.open(q.x, q.z)) return false;
+          }
+          return false;
+        });
+        if (clear) p.fronts.push(side);
+      }
+    }
+  }
+
+  /** The deepest of a front's rectangle that fits, `deep` at the most; null when even the shallowest does not. */
+  deepest(f: Frame, front: Side, a0: number, a1: number, at: number, deep: number, least: number): Rect | null {
+    if (!this.fits(f, onFront(front, a0, a1, at, least))) return null;
+    let [lo, hi] = [least, deep];
+    if (this.fits(f, onFront(front, a0, a1, at, hi))) lo = hi;
+    while (hi - lo > 0.25) {
+      const mid = (lo + hi) / 2;
+      if (this.fits(f, onFront(front, a0, a1, at, mid))) lo = mid;
+      else hi = mid;
+    }
+    return onFront(front, a0, a1, at, lo);
+  }
+}
+
+interface Spot {
+  frame: Frame;
+  front: Side;
+  a0: number;
+  a1: number;
+  at: number;
+}
+
+/** Where a front from `s0` to `s1` metres along a building line stands: on the chord, moved in to where the line bends inwards. */
+function spotOn(line: Line, s0: number, s1: number, like: Spot | null): { spot: Spot; behind: number } {
+  const [p, q] = [pointAt(line.pts, s0), pointAt(line.pts, s1)];
+  const long = Math.hypot(q.x - p.x, q.z - p.z);
+  const { frame, front } = like ?? turnedTo(p.x, p.z, (q.x - p.x) / long, (q.z - p.z) / long);
+  let [lo, hi] = [Infinity, -Infinity];
+  for (let k = 0; k <= 8; k++) {
+    const c = pointAt(line.pts, s0 + ((s1 - s0) * k) / 8);
+    const [, d] = byFront(frame, front, c.x, c.z);
+    lo = Math.min(lo, d);
+    hi = Math.max(hi, d);
+  }
+  const at = like ? like.at : hi + FRONT;
+  const [[a0], [a1]] = [byFront(frame, front, p.x, p.z), byFront(frame, front, q.x, q.z)];
+  return { spot: { frame, front, a0: like ? Math.max(a0, like.a1) : a0, a1, at }, behind: like && hi > at - FRONT / 2 ? Infinity : at - lo };
+}
+
+/** The angle between two sides that follow each other, inside the block (rad). */
+function angleBetween(a: FaceSide, b: FaceSide): number {
+  const p = a.pts;
+  const [u, v] = [pointAt(p, lineLength(p) - 0.01), pointAt(b.pts, 0.01)];
+  return Math.PI - Math.atan2(u.dx * v.dz - u.dz * v.dx, u.dx * v.dx + u.dz * v.dz);
+}
+
+/** The stretches of a building line with open ground behind them, from and to in metres. */
+function openRuns(g: Ground, line: Line): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  let from = -1;
+  for (let s = 0; s <= line.length + 0.25; s += 0.5) {
+    const p = pointAt(line.pts, s);
+    const ok = s <= line.length && [0.6, SHALLOW / 2].every((d) => g.open(p.x - p.dz * d, p.z + p.dx * d));
+    if (ok && from < 0) from = s;
+    if (!ok && from >= 0) {
+      if (s - from > NARROW - 1) out.push([Math.max(0, from - 0.5), s]);
+      from = -1;
+    }
+  }
+  return out;
+}
+
+/** How much of a side its first and its last parcel take, from an even division of it (m). */
+function shares(s: FaceSide, district: District, rng: Rng): [number, number] {
+  const [least, most] = SIZES[district].wide;
+  const l = lineLength(s.pts);
+  const n = Math.max(1, Math.round(l / ((least + most) / 2)));
+  if (n === 1) return [l, l];
+  if (n === 2) {
+    const t = rng.range(0.42, 0.58);
+    return [l * t, l * (1 - t)];
+  }
+  return [(l / n) * rng.range(0.85, 1.2), (l / n) * rng.range(0.85, 1.2)];
+}
+
+/** The corner parcel between side `i` and the next, turned to the longer of them. */
+function corner(g: Ground, lines: readonly Line[], share: ReadonlyArray<readonly [number, number]>, i: number, district: District): void {
+  const j = (i + 1) % lines.length;
+  const own = lines[i]!.length >= lines[j]!.length;
+  const line = own ? lines[i]! : lines[j]!;
+  const wide = own ? share[i]![1] : share[j]![0];
+  const deep = Math.max(SHALLOW + 2, Math.min(own ? share[j]![0] : share[i]![1], SIZES[district].deep[1] * 1.15));
+  for (const w of [wide, wide * 0.8, Math.max(NARROW, wide * 0.6)]) {
+    for (let back = 0; back < EXT + 12; back += 0.25) {
+      const [s0, s1] = own ? [line.length - back - w, line.length - back] : [back, back + w];
+      const { spot: q } = spotOn(line, s0, s1, null);
+      const rect = g.deepest(q.frame, q.front, q.a0, q.a1, q.at, deep, SHALLOW + 2);
+      if (!rect) continue;
+      // The way along the street goes clockwise round the block, and so do the names of its sides.
+      const names = ['N', 'E', 'S', 'W'] as const;
+      const k = names.indexOf(q.front);
+      g.add({ frame: q.frame, rect, fronts: [q.front, names[(k + (own ? 1 : 3)) % 4]!], kind: 'corner', way: false });
+      return;
+    }
+  }
+}
+
+/** Fills a building line's open stretches with parcels, and leaves a way in at the joint nearest to `way` (m) if one is asked for. */
+function row(g: Ground, line: Line, district: District, rng: Rng, way: number | null): void {
+  const size = SIZES[district];
+  const [least, most] = size.wide;
+  const deepOf = () => rng.range(...size.deep);
+  let deep = deepOf();
+  let led = false;
+  const runs = openRuns(g, line);
+  runs.forEach(([from, to], r) => {
+    let s = from;
+    let last: Spot | null = null;
+    while (to - s >= NARROW) {
+      const rest = to - s;
+      let w = rng.range(least, most);
+      // What is left over goes to the last ones, so that no gap is left that no parcel fits.
+      if (rest <= most) w = rest;
+      else if (rest - w < least) w = rest / 2;
+      if (way !== null && !led && (way < s + w / 2 || (r === runs.length - 1 && w === rest))) {
+        const { spot: q } = spotOn(line, s, s + WAY, null);
+        const rect = g.deepest(q.frame, q.front, q.a0, q.a1, q.at, deep, SHALLOW);
+        if (rect) {
+          g.add({ frame: q.frame, rect, fronts: [q.front], kind: 'paved', way: false });
+          led = true;
+          last = null;
+          s += WAY;
+          continue;
+        }
+      }
+      if (rng.chance(0.4)) deep = deepOf();
+      // A neighbour in line with the last one stands wall to wall with it; else it takes its own turn, and gives way where the two would meet behind.
+      let done = false;
+      for (const width of [w, w * 0.85, Math.max(NARROW, w * 0.7)]) {
+        const flush: ReturnType<typeof spotOn> | null = last && spotOn(line, s, s + width, last);
+        const { spot: q } = flush && flush.behind <= PLAY ? flush : spotOn(line, s, s + width, null);
+        const rect = q.a1 - q.a0 >= NARROW - 1 ? g.deepest(q.frame, q.front, q.a0, q.a1, q.at, deep, SHALLOW) : null;
+        if (!rect) continue;
+        g.add({ frame: q.frame, rect, fronts: [q.front], kind: 'row', way: false });
+        last = q;
+        s += width;
+        done = true;
+        break;
+      }
+      if (!done) {
+        s += 0.25;
+        last = null;
+      }
+    }
+  });
+}
+
+/** The largest boxes of open ground left, along `frame`, on a lattice of a metre. */
+function inside(g: Ground, frame: Frame, bounds: Rect): void {
+  const [nx, nz] = [Math.floor(bounds.maxX - bounds.minX), Math.floor(bounds.maxZ - bounds.minZ)];
+  const free = new Uint8Array(nx * nz);
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+    const p = toWorld(frame, bounds.minX + i + 0.5, bounds.minZ + k + 0.5);
+    free[k * nx + i] = g.open(p.x, p.z, 0.4) ? 1 : 0;
+  }
+  const height = new Int32Array(nx);
+  for (let round = 0; round < 8; round++) {
+    let best: { a: number; i0: number; i1: number; k0: number; k1: number } | null = null;
+    height.fill(0);
+    for (let k = 0; k < nz; k++) {
+      for (let i = 0; i < nx; i++) height[i] = free[k * nx + i] ? height[i]! + 1 : 0;
+      for (let i = 0; i < nx; i++) {
+        let h = height[i]!;
+        for (let e = i; e < nx && height[e]! > 0; e++) {
+          h = Math.min(h, height[e]!);
+          if (h < YARD) break;
+          const a = h * (e - i + 1);
+          if (e - i + 1 >= YARD && a > (best?.a ?? YARD_AREA - 1)) best = { a, i0: i, i1: e + 1, k0: k + 1 - h, k1: k + 1 };
+        }
+      }
+    }
+    if (!best) return;
+    for (let k = best.k0; k < best.k1; k++) free.fill(0, k * nx + best.i0, k * nx + best.i1);
+    const r = { minX: bounds.minX + best.i0, maxX: bounds.minX + best.i1, minZ: bounds.minZ + best.k0, maxZ: bounds.minZ + best.k1 };
+    // Between two corners of cells the ground may still be another's by a hand's breadth.
+    for (let by = 0; by < 6 && !g.fits(frame, r); by++) Object.assign(r, { minX: r.minX + 0.2, minZ: r.minZ + 0.2, maxX: r.maxX - 0.2, maxZ: r.maxZ - 0.2 });
+    if (!g.fits(frame, r)) continue;
+    const [w, d] = [r.maxX - r.minX, r.maxZ - r.minZ];
+    if (Math.max(w, d) <= YARD_LONG) g.add({ frame, rect: r, fronts: [], kind: 'inside', way: false });
+    else {
+      const [cx, cz] = [w >= d ? r.minX + w / 2 : r.maxX, w >= d ? r.maxZ : r.minZ + d / 2];
+      g.add({ frame, rect: { ...r, maxX: cx, maxZ: cz }, fronts: [], kind: 'inside', way: false });
+      g.add({ frame, rect: w >= d ? { ...r, minX: cx } : { ...r, minZ: cz }, fronts: [], kind: 'inside', way: false });
+    }
+  }
+}
+
+/** Lengthens the way in through open ground until it reaches a yard, and marks that one and all that lie against it; whether it reaches one. */
+function reach(g: Ground): boolean {
+  const p = g.parcels.find((q) => q.kind === 'paved');
+  if (!p) return false;
+  const front = p.fronts[0]!;
+  const yards = g.parcels.filter((q) => q.kind === 'inside');
+  const { minX, maxX, minZ, maxZ } = p.rect;
+  const [ex, ez, ux, uz] = front === 'N' ? [(minX + maxX) / 2, maxZ, 0, 1] : front === 'S' ? [(minX + maxX) / 2, minZ, 0, -1] : front === 'W' ? [maxX, (minZ + maxZ) / 2, 1, 0] : [minX, (minZ + maxZ) / 2, -1, 0];
+  for (let d = 0.2; d < 30; d += 0.2) {
+    const q = toWorld(p.frame, ex + ux * d, ez + uz * d);
+    const first = yards.find((y) => inPlanRect(y.frame, y.rect, q.x, q.z));
+    if (first) {
+      const by = d - 0.2;
+      if (front === 'N') p.rect.maxZ += by;
+      else if (front === 'S') p.rect.minZ -= by;
+      else if (front === 'W') p.rect.maxX += by;
+      else p.rect.minX -= by;
+      const found = [first];
+      first.way = true;
+      for (let y = found.pop(); y; y = found.pop()) {
+        const b = boxOf(y.frame, y.rect, 0.8);
+        for (const o of yards) if (!o.way && obbVsObb(b, boxOf(o.frame, o.rect, 0), contact)) {
+          o.way = true;
+          found.push(o);
+        }
+      }
+      return true;
+    }
+    if (!g.open(q.x, q.z)) return false;
+  }
+  return false;
+}
+
+/**
+ * The parcels of the block within `outline` (its kerb, clockwise from above), whose `sides` are its streets' kerbs between
+ * the roundings. No two overlap, and none lies on the pavement.
+ */
+export function layRows(outline: Float64Array, sides: readonly FaceSide[], district: District, rng: Rng): Parcel[] {
+  const lines = sides.map(buildingLine);
+  const order = lines.map((_, i) => i).sort((a, b) => lines[b]!.length - lines[a]!.length || a - b);
+  const long = lines[order[0]!]!;
+  const seed = rng.int(0, 0x7fffffff);
+  const mid = pointAt(long.pts, long.length / 2);
+  const { frame } = turnedTo(mid.x, mid.z, mid.dx, mid.dz);
+  const bounds: Rect = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
+  for (let k = 0; k < outline.length; k += 2) {
+    const [x, z] = [localX(frame, outline[k]!, outline[k + 1]!), localZ(frame, outline[k]!, outline[k + 1]!)];
+    Object.assign(bounds, { minX: Math.min(bounds.minX, x), minZ: Math.min(bounds.minZ, z), maxX: Math.max(bounds.maxX, x), maxZ: Math.max(bounds.maxZ, z) });
+  }
+  /** All of it, with a way in on side `on` at `way` metres along its building line. */
+  const lay = (on: number, way: number): Ground => {
+    const own = new Rng(seed);
+    const g = new Ground(outline);
+    const share = sides.map((s) => shares(s, district, own));
+    sides.forEach((s, i) => {
+      const angle = angleBetween(s, sides[(i + 1) % sides.length]!);
+      if (angle >= SQUARE[0] && angle <= SQUARE[1]) corner(g, lines, share, i, district);
+    });
+    for (const i of order) row(g, lines[i]!, district, own, i === on ? way : null);
+    g.grow();
+    inside(g, frame, bounds);
+    g.flanks();
+    return g;
+  };
+  const closed = lay(-1, 0);
+  // Laid again with a way in where there is ground enough inside to go to: opposite the largest yard, on the longest side where it gets there.
+  const yards = closed.parcels.filter((p) => p.kind === 'inside');
+  const area = (r: Rect) => (r.maxX - r.minX) * (r.maxZ - r.minZ);
+  if (yards.reduce((a, p) => a + area(p.rect), 0) < WORTH) return closed.parcels;
+  const yard = yards.reduce((a, p) => (area(p.rect) > area(a.rect) ? p : a));
+  const c = rectCentre(yard.frame, yard.rect);
+  for (const i of order) {
+    const g = lay(i, nearestOnLine(lines[i]!.pts, c.x, c.z).s);
+    if (reach(g)) return g.parcels;
+  }
+  return closed.parcels;
+}
