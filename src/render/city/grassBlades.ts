@@ -4,11 +4,12 @@
 
 import * as THREE from 'three';
 import { CURB_H } from '../../world/constants';
-import { hashInts, type CityLayout } from '../../world/layout';
+import { inPlanRect, planRect, worldBounds, type PlanRect } from '../../world/frame';
+import { hashInts, type CityLayout, type Rect } from '../../world/layout';
 import { riseAt } from '../../world/terrain';
 import { housePaving } from './houses';
 import { offLawn } from './parkMap';
-import { vergesOf } from './verges';
+import { onWedge, vergesOf, wedgesOf } from './verges';
 
 const TILE = 8;
 /** Tufts stand within this far (m) of the camera, all of them within FULL m. */
@@ -20,7 +21,12 @@ const PER_TILE = (TILE / CELL) ** 2;
 const POOL = 45;
 const BLADES = 7;
 
-interface Lawn { minX: number; minZ: number; maxX: number; maxZ: number; /** Blade height, times. */ tall: number }
+interface Lawn {
+  /** Whether a tuft may stand at (x, z), `rim` m clear of its edge. */
+  on: (x: number, z: number, rim: number) => boolean;
+  /** Blade height, times. */
+  tall: number;
+}
 
 const unit = (a: number, b: number, c: number) => hashInts(a, b, c) / 4294967296;
 
@@ -67,8 +73,8 @@ function tuftGeometry(): THREE.BufferGeometry {
 
 export class GrassBlades {
   readonly group = new THREE.Group();
-  private readonly lawns: Lawn[] = [];
-  private readonly houses = new Map<string, Array<{ minX: number; minZ: number; maxX: number; maxZ: number }>>();
+  /** What stands on the lawns and is laid on them, by the tiles it touches. */
+  private readonly houses = new Map<string, PlanRect[]>();
   /** The lawns that touch each tile. */
   private readonly tiles = new Map<string, Lawn[]>();
   private readonly pool: Array<{ mesh: THREE.InstancedMesh; key: string; count: number }> = [];
@@ -77,14 +83,16 @@ export class GrassBlades {
 
   constructor(private readonly layout: CityLayout) {
     this.group.name = 'grass-blades';
-    for (const v of vergesOf(layout)) this.lawns.push({ ...v.rect, tall: 1.15 });
-    for (const g of layout.ground) if (g.kind === 'grass' || g.kind === 'yard') this.lawns.push({ ...g.rect, tall: g.kind === 'grass' ? 0.75 : 0.95 });
-    const each = (r: Lawn | { minX: number; minZ: number; maxX: number; maxZ: number }, fn: (key: string) => void) => {
-      for (let i = Math.floor(r.minX / TILE); i <= Math.floor(r.maxX / TILE); i++) for (let j = Math.floor(r.minZ / TILE); j <= Math.floor(r.maxZ / TILE); j++) fn(`${i},${j}`);
+    const each = <T>(map: Map<string, T[]>, r: Rect, what: T) => {
+      for (let i = Math.floor(r.minX / TILE); i <= Math.floor(r.maxX / TILE); i++) for (let j = Math.floor(r.minZ / TILE); j <= Math.floor(r.maxZ / TILE); j++) {
+        const k = `${i},${j}`;
+        (map.get(k) ?? map.set(k, []).get(k)!).push(what);
+      }
     };
-    for (const l of this.lawns) each(l, (k) => (this.tiles.get(k) ?? this.tiles.set(k, []).get(k)!).push(l));
-    for (const b of layout.buildings) each(b.rect, (k) => (this.houses.get(k) ?? this.houses.set(k, []).get(k)!).push(b.rect));
-    for (const r of housePaving(layout)) each(r, (k) => (this.houses.get(k) ?? this.houses.set(k, []).get(k)!).push(r));
+    for (const v of vergesOf(layout)) each(this.tiles, v.box, { on: (x, z, rim) => v.contains(x, z, -rim), tall: 1.15 });
+    for (const g of layout.ground) if (g.kind === 'grass' || g.kind === 'yard') each(this.tiles, worldBounds(g.frame, g.rect), { on: (x, z, rim) => inPlanRect(g.frame, g.rect, x, z, -rim), tall: g.kind === 'grass' ? 0.75 : 0.95 });
+    for (const w of wedgesOf(layout)) if (w.kind === 'grass' || w.kind === 'yard') each(this.tiles, w.box, { on: (x, z) => onWedge(w, x, z), tall: w.kind === 'grass' ? 0.75 : 0.95 });
+    for (const b of [...layout.buildings.map((q) => planRect(q.frame, q.rect)), ...housePaving(layout)]) each(this.houses, worldBounds(b.frame, b), b);
   }
 
   setEnabled(on: boolean): void {
@@ -140,8 +148,8 @@ export class GrassBlades {
         const z = (j + unit(i, j, 2)) * CELL;
         // Clear of the lawn's rim by a hand's breadth, less some stragglers.
         const rim = 0.02 + 0.1 * unit(i, j, 3);
-        const l = lawns.find((q) => x > q.minX + rim && x < q.maxX - rim && z > q.minZ + rim && z < q.maxZ - rim);
-        if (!l || houses.some((q) => x > q.minX && x < q.maxX && z > q.minZ && z < q.maxZ) || offLawn(this.layout, x, z)) continue;
+        const l = lawns.find((q) => q.on(x, z, rim));
+        if (!l || houses.some((q) => inPlanRect(q.frame, q, x, z)) || offLawn(this.layout, x, z)) continue;
         tufts.push({ x, z, h: unit(i, j, 4), tall: l.tall });
       }
     }

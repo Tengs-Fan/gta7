@@ -1,7 +1,7 @@
 // People on foot near trouble: three seconds of shots, someone knocked down dead in the street, and a burnt-out car.
 // What those within sight do, how far apart in time they begin, how many ways they run, how near a fire they go.
 //
-//   npx tsx scripts/react/bystanders.ts [--seeds 1,2,...] [--off]
+//   npx tsx scripts/react/bystanders.ts [--seeds 1,2,...] [--off] [--only wreck]
 
 import type { Character } from '../../src/sim/entities';
 import { neutralInput } from '../../src/sim/input';
@@ -11,6 +11,7 @@ const seeds = nums(arg('seeds', '1,2,3,4,5,6'));
 const SPOTS = [[-44.8, -278.2], [-226, 11]] as const;
 
 for (const what of ['shots', 'body', 'wreck'] as const) {
+  if (!arg('only', what).split(',').includes(what)) continue;
   const total = new Map<string, number>();
   const starts: number[] = [];
   const spread: number[] = [];
@@ -18,6 +19,9 @@ for (const what of ['shots', 'body', 'wreck'] as const) {
   let people = 0;
   let nearest: number[] = [];
   let through = 0;
+  const looking: number[] = [];
+  const most: number[] = [];
+  const phones: number[] = [];
   for (const seed of seeds) for (const [px, pz] of SPOTS) {
     const sim = gameSim(seed);
     if (process.argv.includes('--off')) (sim.streetCrime as unknown as Record<string, boolean>).crowd = false;
@@ -52,7 +56,15 @@ for (const what of ['shots', 'body', 'wreck'] as const) {
     const seen = new Map<Character, { did: Set<string>; first: number; yaw: number | null }>();
     const inReach = (c: Character) => c !== p && c.role === 'civilian' && c.alive && !c.removed && c.onFoot && c.state === 'normal' && Math.hypot(c.pos.x - x, c.pos.z - z) < reach;
     const secs = what === 'shots' ? 14 : 60;
+    let top = 0;
+    let ring = 0;
     for (let t = 0; t < secs; t += DT) {
+      if (what !== 'shots' && t > 10 && Math.floor(t) !== Math.floor(t - DT)) {
+        const on = sim.characters.filter((c) => !c.removed && c.alive && c.speed < 0.3 && ['film', 'gawk', 'call', 'help'].includes(c.act) && Math.hypot(c.pos.x - x, c.pos.z - z) < 26);
+        looking.push(on.length);
+        top = Math.max(top, on.length);
+        ring = Math.max(ring, on.filter((c) => c.act === 'film' || c.act === 'call').length);
+      }
       if (what === 'shots' && Math.floor(t * 2) !== Math.floor((t - DT) * 2) && t < 3) sim.events.emit('weaponFired', { shooter: p, weapon: 'pistol', x, y: 1.4, z, dx: 0, dy: 0, dz: 1, pellets: 1 });
       sim.update(DT, still());
       p.health = 100;
@@ -76,6 +88,8 @@ for (const what of ['shots', 'body', 'wreck'] as const) {
         }
       }
     }
+    most.push(top);
+    phones.push(ring);
     const first = [...seen.values()].filter((s) => s.first >= 0).map((s) => s.first);
     if (first.length > 1) spread.push(Math.max(...first) - Math.min(...first));
     starts.push(...first);
@@ -88,5 +102,5 @@ for (const what of ['shots', 'body', 'wreck'] as const) {
     }
   }
   const share = [...total].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${((n / people) * 100).toFixed(0)}%`).join(', ');
-  console.log(`${what.padEnd(6)} | ${people} people: ${share} | began ${f1(median(starts))} s after (median), first to last ${f1(median(spread))} s | ran ${f1(median(ways))} degrees off straight away${what === 'wreck' ? ` | came within 6 m of it: ${through}` : ''}`);
+  console.log(`${what.padEnd(6)} | ${people} people: ${share} | began ${f1(median(starts))} s after (median), first to last ${f1(median(spread))} s | ran ${f1(median(ways))} degrees off straight away${what === 'wreck' ? ` | came within 6 m of it: ${through}` : ''}${what === 'shots' ? '' : ` | standing there looking, within 26 m, from 10 s on: ${f1(looking.reduce((a, b) => a + b, 0) / looking.length)} on average, at most ${most.join(' ')} (with a phone ${phones.join(' ')})`}`);
 }

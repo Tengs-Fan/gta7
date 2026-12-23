@@ -2,7 +2,10 @@
 // player, and a picture is taken every so many seconds from his own camera and from a camera over the street.
 //
 //   node scripts/playtest.mjs --size 960x540 --script scripts/playtests/react.mjs --out /tmp/react
-//   REACT_PARTS=fight,chase,arrest,people,crowds,bus,push,depot (default: fight)
+//   REACT_PARTS=fight,chase,arrest,people,crowds,bus,push,depot,views,witness,gather (default: fight)
+//   REACT_VIEWS=docks@12,promenade@4 (views: which of streetViews.mjs, at what hour; default: all at noon)
+
+import { standOf, VIEWS } from './streetViews.mjs';
 
 const PARTS = (process.env.REACT_PARTS ?? 'fight').split(',');
 
@@ -261,9 +264,7 @@ const SCENES = {
         g.game.hud.root.style.visibility = 'hidden';
         R.frozen = true;
         R.cam = null;
-        g.teleport(what === 'wreck' ? -44.8 : what === 'body' ? -226 : 60, what === 'wreck' ? -278.2 : what === 'body' ? 11 : -100);
-        sim.populate();
-        R.step(60 * 4);
+        g.setWanted(0);
         const folk = () => sim.characters.filter((c) => c.role === 'civilian' && !c.removed && c.alive && c.onFoot && c.state === 'normal' && c.brain?.mode !== 'shop' && !c.brain?.indoors && !sim.world.places.containing(c.pos.x, c.pos.z) && !sim.world.isOnRoad(c.pos.x, c.pos.z));
         // (g.teleport would fill the streets afresh.)
         const put = (px, pz) => {
@@ -271,13 +272,32 @@ const SCENES = {
           [p.x, p.z] = [px, pz];
           p.y = sim.world.groundHeight(px, pz);
         };
-        const all = folk();
-        let best = all[0];
+        // The busiest of a few streets, round somebody walking there.
+        const walking = (c) => c.brain?.mode === 'wander';
+        const busiest = () => {
+          const all = folk();
+          let [most, best] = [-1, null];
+          for (const c of all) {
+            if (!walking(c) || Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z) > 70) continue;
+            const n = all.filter((o) => Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z) < 14).length;
+            if (n > most) [most, best] = [n, c];
+          }
+          return { most, best };
+        };
+        const spots = [[-44.8, -278.2], [60, -100], [-4, 171], [-89, 80], [90, 20]];
+        const visit = ([sx, sz]) => {
+          g.teleport(sx, sz);
+          sim.populate();
+          R.step(60 * 4, undefined, false);
+          return busiest();
+        };
+        let where = spots[0];
         let most = -1;
-        for (const c of all) {
-          const n = all.filter((o) => Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z) < 16).length;
-          if (n > most && Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z) < 90) [most, best] = [n, c];
+        for (const q of spots) {
+          const b = visit(q);
+          if (b.most > most) [most, where] = [b.most, q];
         }
+        const best = visit(where).best;
         const l = sim.roads.nearestLane(best.pos.x, best.pos.z);
         const x = l.lane.sx + l.lane.dx * l.s;
         const z = l.lane.sz + l.lane.dz * l.s;
@@ -307,12 +327,14 @@ const SCENES = {
           const shots = window.__what === 'shots';
           // From across the trouble at those who react to it.
           const who = window.__folk().filter((c) => (c.act !== 'none' || shots) && Math.hypot(c.pos.x - a.x, c.pos.z - a.z) < 28);
-          if (who.length && (k < 3 || !shots)) {
-            const cx = who.reduce((n, c) => n + c.pos.x, 0) / who.length;
-            const cz = who.reduce((n, c) => n + c.pos.z, 0) / who.length;
-            // From the open road (no awning overhead), 6 to 9 m from them, clear of the fire.
+          who.sort((c, d) => Math.hypot(c.pos.x - a.x, c.pos.z - a.z) - Math.hypot(d.pos.x - a.x, d.pos.z - a.z));
+          const few = who.slice(0, 4);
+          if (few.length && (k < 3 || !shots)) {
+            const cx = few.reduce((n, c) => n + c.pos.x, 0) / few.length;
+            const cz = few.reduce((n, c) => n + c.pos.z, 0) / few.length;
+            // From the open road (no awning overhead), 5 m from them or a little more, clear of the fire.
             let best = null;
-            for (const r of [7, 8, 6, 9, 10, 12]) {
+            for (const r of [5, 6, 7, 8, 10, 12]) {
               for (let q = 0; q < 16 && !best; q++) {
                 const [x, z] = [cx + Math.sin((q * Math.PI) / 8) * r, cz + Math.cos((q * Math.PI) / 8) * r];
                 const clear = window.__what !== 'wreck' || Math.hypot(x - a.x, z - a.z) > 5;
@@ -415,6 +437,123 @@ const SCENES = {
         window.__react.cam = null;
       });
     }
+  },
+  /** Three times: a shot is fired, somebody who saw it gets himself away and rings for the police. From beside him and from above. */
+  async witness(t) {
+    for (const [n, [x, z]] of [[-44.8, -278.2], [88, -218], [-14, 218]].entries()) {
+      await t.game((g, { x, z }) => {
+        const { sim } = g;
+        const R = window.__react;
+        g.setTime(12);
+        g.setClockRate(0);
+        g.godMode(true);
+        sim.missions.noBust = true;
+        g.game.hud.root.style.visibility = 'hidden';
+        R.frozen = true;
+        R.cam = null;
+        g.setWanted(0);
+        sim.witnesses.reset();
+        sim.witnesses.log.length = 0;
+        g.teleport(x, z);
+        sim.populate();
+        R.step(60 * 3);
+        const p = sim.player;
+        sim.events.emit('weaponFired', { shooter: p, weapon: 'pistol', x: p.pos.x, y: 1.4, z: p.pos.z, dx: 0, dy: 0, dz: 1, pellets: 1 });
+        sim.witnesses.witnessed('gunfire', p.pos.x, p.pos.z, sim.players[0]);
+      }, { x, z });
+      for (let k = 0; k < 6; k++) {
+        const m = await t.game((g, k) => {
+          const { sim } = g;
+          const call = sim.witnesses.log[0];
+          if (!call) return 'nobody saw it';
+          const c = call.caller;
+          const p = sim.player.pos;
+          window.__react.step(k === 0 ? 20 : 75);
+          // Behind the player on the line to him, over the player's shoulder; every other one from the side near him.
+          const d = Math.hypot(c.pos.x - p.x, c.pos.z - p.z) || 1;
+          const [fx, fz] = [(c.pos.x - p.x) / d, (c.pos.z - p.z) / d];
+          window.__react.cam = k % 2 === 0 ? { x: p.x - fx * 4 + fz * 1.5, y: 4, z: p.z - fz * 4 - fx * 1.5, tx: c.pos.x, ty: 1, tz: c.pos.z } : { x: c.pos.x - fx * 4 + fz * 3, y: 2.2, z: c.pos.z - fz * 4 - fx * 3, tx: c.pos.x, ty: 1.1, tz: c.pos.z };
+          window.__react.step(1);
+          return `${d.toFixed(0)} m off, ${c.brain?.mode}, phone ${c.phoneTimer.toFixed(1)}, ${call.state}`;
+        }, k);
+        t.note(`witness ${n}-${k}: ${m}`);
+        await t.shot(`witness${n}-${k}`);
+      }
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
+  },
+  /** A burnt-out car by the kerb of a shopping street, from across the road, every seven seconds: who comes to look and goes again. */
+  async gather(t) {
+    await t.game((g) => {
+      const { sim } = g;
+      const R = window.__react;
+      g.setTime(12);
+      g.setClockRate(0);
+      g.godMode(true);
+      sim.missions.noBust = true;
+      g.game.hud.root.style.visibility = 'hidden';
+      R.frozen = true;
+      g.setWanted(0);
+      const l = sim.roads.nearestLane(14, -218);
+      const [x, z] = [l.lane.sx + l.lane.dx * l.s, l.lane.sz + l.lane.dz * l.s];
+      g.teleport(x + 18 * l.lane.dz, z - 18 * l.lane.dx);
+      sim.populate();
+      R.step(60 * 6, undefined, false);
+      const car = sim.spawnVehicle('sedan', x, z, l.lane.heading + 0.3);
+      car.health = 0;
+      car.destroyed = true;
+      car.wreckTime = 26;
+      window.__at = { x, z };
+      window.__side = { x: l.lane.dz, z: -l.lane.dx };
+    });
+    for (let k = 0; k < 9; k++) {
+      const m = await t.game((g) => {
+        const { x, z } = window.__at;
+        const s = window.__side;
+        window.__react.cam = { x: x + s.x * 9 + s.z * 7, y: 4.5, z: z + s.z * 9 - s.x * 7, tx: x - s.x * 5, ty: 0.8, tz: z - s.z * 5 };
+        window.__react.step(60 * 7);
+        const n = {};
+        for (const c of g.sim.characters) if (!c.removed && c.alive && c.act !== 'none' && Math.hypot(c.pos.x - x, c.pos.z - z) < 26) n[c.act] = (n[c.act] ?? 0) + 1;
+        return JSON.stringify(n);
+      });
+      t.note(`gather ${k}: ${m}`);
+      await t.shot(`gather-${k}`);
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
+  },
+  /** The eight fixed views of the pavements, twenty seconds after he got there, from his own height. */
+  async views(t) {
+    const list = (process.env.REACT_VIEWS ?? VIEWS.map((v) => `${v.name}@12`).join(',')).split(',').map((w) => w.split('@'));
+    await t.page.evaluate(`window.__standOf = ${standOf.toString()}`);
+    for (const [name, hour] of list) {
+      const n = await t.game((g, { view, hour }) => {
+        const { sim } = g;
+        const R = window.__react;
+        g.setTime(hour);
+        g.setClockRate(0);
+        g.godMode(true);
+        sim.missions.noBust = true;
+        g.game.hud.root.style.visibility = 'hidden';
+        R.frozen = true;
+        const at = window.__standOf(sim.world.walk, view);
+        g.teleport(at.x, at.z);
+        R.step(1, () => ({ yaw: at.yaw }), false);
+        sim.populate();
+        const [fx, fz] = [Math.sin(at.yaw), Math.cos(at.yaw)];
+        R.cam = { x: at.x - fx * 3.5, y: 2.1, z: at.z - fz * 3.5, tx: at.x + fx * 20, ty: 1.5, tz: at.z + fz * 20 };
+        R.step(60 * 20, () => ({ yaw: at.yaw }));
+        return sim.characters.filter((c) => c.owner === 'ped' && !c.removed && Math.hypot(c.pos.x - at.x, c.pos.z - at.z) < 90 && (c.pos.x - at.x) * fx + (c.pos.z - at.z) * fz > 0).length;
+      }, { view: VIEWS.find((v) => v.name === name), hour: Number(hour) });
+      t.note(`${name} at ${hour}: ${n} people ahead within 90 m`);
+      await t.shot(`view-${name}-${hour}`);
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
   },
   /** The fire truck in its passage: from the pavement across the street, from beside it, and from above. */
   async depot(t) {

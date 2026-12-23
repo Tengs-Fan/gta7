@@ -10,7 +10,7 @@ import { rectContains, type Deck } from '../world/layout';
 import { type Lane, laneDist, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
 import { makeBrain, type PedBrain } from './brains';
-import { roundBlock, siegePost } from './bank';
+import { roundBlock, siegeCar, siegePost } from './bank';
 import { DispatchSystem } from './dispatch';
 import { DriverAI } from './driver';
 import { Helicopter, type Character, type Vehicle } from './entities';
@@ -76,6 +76,8 @@ const RECYCLE_CLOSING = 5;
 /** A unit that has made no progress for this long (s) within this distance (m) of a player on foot or sitting in a stopped car sends its crew on foot. */
 const STUCK_DEPLOY_TIME = 2.5;
 const STUCK_DEPLOY_DIST = 55;
+/** Pulling up before the bank, a unit swings in to its place from this far (m) however it comes. */
+const SWING_FROM = 9;
 /**
  * With roadblocks and spike strips (sim.streetCrime.roadblocks) a player brought to a stop is common, and the units
  * caught in the traffic queued behind him lie further back: out to this far (m) they send their crews on foot.
@@ -234,6 +236,8 @@ export class PoliceSystem {
   /** The deck each officer keeping to one walks along (see deckWay), and his line along it. */
   private readonly deckLines = new WeakMap<Character, { deck: Deck; w: number }>();
 
+  /** Units on their way to the bank's front (see pullUp), and what they make for first. */
+  private readonly pulledUp = new WeakMap<Vehicle, { x: number; z: number }>();
   /** Officers sent out on foot from a stuck unit round a player whose car goes nowhere (see deploy). */
   private readonly sentOut = new WeakSet<Character>();
   /** Where each of the others stands meanwhile, and where the player was when he took it up. */
@@ -980,7 +984,13 @@ export class PoliceSystem {
         ai.hold = boarding || Math.hypot(v.pos.x - stop.x, v.pos.z - stop.z) < 6 + (v.speed * v.speed) / 16;
         continue;
       }
-      if (resumed) {
+      // He is robbing the bank: before its front, for their crews to stand behind (bank.ts).
+      const front = siegeCar(sim, v, this.cur.slot);
+      if (front) {
+        this.pullUp(v, front, boarding);
+        continue;
+      }
+      if (this.pulledUp.delete(v) || resumed) {
         // Back to full pursuit speed (see assignSearch).
         ai.setPolicy('chase');
         ai.resetPath();
@@ -1037,6 +1047,21 @@ export class PoliceSystem {
       }
     }
     if (team.length > 0) this.tactics.drive(this.cur.chase, team, pv!, level, dt);
+  }
+
+  /** Drives a unit up to `front.at`, in by its second lane, and sends its crew out there, or from where it is held up in that street. */
+  private pullUp(v: Vehicle, front: { at: { x: number; z: number }; via: { x: number; z: number }; street: boolean }, boarding: boolean): void {
+    const ai = v.ai!;
+    let to = this.pulledUp.get(v);
+    if (!to) this.pulledUp.set(v, (to = front.via));
+    const left = Math.hypot(v.pos.x - front.at.x, v.pos.z - front.at.z);
+    if (to !== front.at && (Math.hypot(v.pos.x - to.x, v.pos.z - to.z) < 7 || left < SWING_FROM)) this.pulledUp.set(v, (to = front.at));
+    ai.target = null;
+    ai.dest = to;
+    if (left < 45) ai.maxSpeed = left < 18 ? 6 : 12;
+    const there = left < 1.6 + (v.speed * v.speed) / 14;
+    if (v.speed < 1 && (there || (front.street && left < 55 && v.stuckTime > STUCK_DEPLOY_TIME))) this.deploy(v);
+    else ai.hold = boarding || there;
   }
 
   /**
@@ -1283,12 +1308,19 @@ export class PoliceSystem {
       const post = siegePost(sim, c, this.cur.slot);
       if (post) {
         const off = Math.hypot(post.x - c.pos.x, post.z - c.pos.z);
-        if (off > 0.8) this.runTo(c, post.x, post.z, off > 6 ? 6.2 : 2.6, dt);
+        if (off > (post.car ? 0.35 : 0.8)) this.runTo(c, post.x, post.z, off > 6 ? 6.2 : 2.6, dt);
         else {
           c.moveSpeed = 0;
           c.aiming = true;
           c.aimYaw = c.heading = moveAngleTowards(c.heading, Math.atan2(post.door.x - c.pos.x, post.door.z - c.pos.z), 9 * dt);
           c.aimPitch = 0;
+          if (post.car) post.car.doorOpen = true;
+          // At the bank's door he sees who is in there.
+          if (post.tries && fireAtWill && d < 20 && !this.down && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.6, c.pos.z, pp.x, pp.y + 1.2, pp.z)) {
+            sim.combat.holdAim(c, p);
+            c.heading = moveAngleTowards(c.heading, Math.atan2(pp.x - c.pos.x, pp.z - c.pos.z), 9 * dt);
+            if (!sim.combat.inLineOfFire(c, p, () => true) && !sim.combat.bystanderInFire(c, p)) sim.combat.npcFire(c, p, b.accuracy);
+          }
         }
         continue;
       }

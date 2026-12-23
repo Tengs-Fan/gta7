@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Atlas } from './parts';
-import { NO_RECT, rectRange, setGroundAttribute, type GroundRange } from '../city/surfaces';
+import { NO_EDGE, rectRange, setGroundAttribute, type GroundRange } from '../city/surfaces';
 import type { Rect } from '../../world/layout';
 import { assets } from '../assets';
 import { GeoBuilder, type RGB, type UvMode } from '../geo';
@@ -70,7 +70,7 @@ export class PlacesKit {
     dirtMat.polygonOffset = true;
     dirtMat.polygonOffsetFactor = -1;
     dirtMat.polygonOffsetUnits = -1;
-    view.add(setGroundAttribute(this.dirt.build(), this.pads, NO_RECT), dirtMat, { split: false, name: 'places-dirt' });
+    view.add(setGroundAttribute(this.dirt.build(), this.pads, NO_EDGE), dirtMat, { split: false, name: 'places-dirt' });
     // Repeating along u, so tin and concrete run on round a silo or along a wall; every band spans the atlas's width.
     const map = this.atlas.texture();
     map.wrapS = THREE.RepeatWrapping;

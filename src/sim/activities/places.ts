@@ -96,13 +96,19 @@ export function places(world: StaticWorld): Places {
     customsBay: area(hospital, -10.5, 147, -2.5, 159),
     customsSign: by(hospital, -6.5, 146.5, 0),
   };
-  // Where the streets bend, the two that stand across a street from their point of interest have lots of their own.
-  const { garage, customs } = world.layout.sites ?? {};
+  // Where the streets bend, those that stand across a street or beside a building have lots of their own.
+  const { garage, customs, ambulance, firetruck } = world.layout.sites ?? {};
   if (garage) {
     const [x, z] = [garage.maxX - 3.6, garage.minZ + 2.2];
     p.garageBays = [0, 1, 2, 3].map((k) => at(garage, x, z + k * 3.4, Math.PI / 2));
     p.garageMarker = at(garage, x - 5.9, z - 4.6, 0);
     p.garageArea = planRect(garage.frame, mkRect(x - 3.4, z - 2.2, x + 3.4, z + 3 * 3.4 + 2.2));
+  }
+  if (ambulance) Object.assign(p.depots[0]!, at(ambulance, (ambulance.minX + ambulance.maxX) / 2, ambulance.maxZ - 5, 0));
+  if (firetruck) {
+    // Between the walls: SAPD Central's stands 1.2 m in from its parcel's edge.
+    const x = (firetruck.minX + firetruck.maxX + 1.2) / 2;
+    Object.assign(p.depots[1]!, at(firetruck, x - 0.3, firetruck.maxZ - 4.5, 0), { sign: { ...at(firetruck, x, firetruck.maxZ - 1.5, 0), width: 4.1, bottom: 3.35 } });
   }
   if (customs) {
     const x = (customs.minX + customs.maxX) / 2;

@@ -11,7 +11,7 @@ import type { FireTower } from '../../world/country/lakeland';
 import { PARAPET_H } from '../../world/layout';
 import { boulder } from '../city/coast';
 import { withRockScan } from '../city/rockScan';
-import { NO_RECT, setGroundAttribute } from '../city/surfaces';
+import { NO_EDGE, setGroundAttribute } from '../city/surfaces';
 import { GeoBuilder } from '../geo';
 import type { CountryView } from './index';
 import { withDirtScan } from './dirt';
@@ -63,7 +63,7 @@ export function buildHills(view: CountryView): void {
   gravelMat.polygonOffset = true;
   gravelMat.polygonOffsetFactor = -1;
   gravelMat.polygonOffsetUnits = -1;
-  view.add(setGroundAttribute(gravel.build(), [], NO_RECT), gravelMat, { name: 'fire-road', split: false });
+  view.add(setGroundAttribute(gravel.build(), [], NO_EDGE), gravelMat, { name: 'fire-road', split: false });
 
   // The parapet along the car park's east edge, as the lookout's at Azura Point.
   const wall = new GeoBuilder(false);

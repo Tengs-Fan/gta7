@@ -97,6 +97,8 @@ export interface StreetCrime {
   crowd: boolean;
   /** Buses call at the bus stops near a player (sim/buses.ts). */
   buses: boolean;
+  /** Every driver of the ordinary traffic brakes, waits and pulls away in his own way (sim/temper.ts). */
+  tempers: boolean;
 }
 
 const PHYSICS_STEP = 1 / 120;
@@ -175,7 +177,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.policeEnabled = opts.police ?? true;
     this.serviceVehicles = opts.serviceVehicles ?? false;
     const extras = opts.streetCrime ?? false;
-    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras, pursuit: extras, crowd: extras, buses: extras };
+    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras, pursuit: extras, crowd: extras, buses: extras, tempers: extras };
     this.multiplayer = opts.multiplayer ?? false;
 
     // Start on the sidewalk a few steps from the safehouse door, facing the street.
@@ -600,6 +602,11 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     const cos = (dx * slot.camDir.x + dy * slot.camDir.y + dz * slot.camDir.z) / d;
     if (cos < 0.42) return false;
     return this.world.lineOfSight(cam.x, cam.y, cam.z, x, y + 1, z);
+  }
+
+  /** Whether the drivers have their temperaments now (not on a clock: a run's medals are set on the traffic as it was). */
+  get tempers(): boolean {
+    return this.streetCrime.tempers && !this.traffic.onTheClock;
   }
 
   nearestVehicle(x: number, z: number, maxDist: number, filter?: (v: Vehicle) => boolean): Vehicle | null {

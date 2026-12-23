@@ -8,15 +8,14 @@ import { ATTRACTIONS, buildAttractions, type Attraction } from './attractions';
 import { buildCountry, noCountry, type Country } from './country';
 import { CityShape, type FaceSide } from './cityShape';
 import { IDENTITY, inPlanRect, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect, worldX, worldZ } from './frame';
-import { crossing, lineCum, lineLength, pointAt } from './outline';
+import { crossing, lineCum, lineLength, OutlineIndex, pointAt } from './outline';
 import { buildMonorail, noMonorail, type Monorail } from './monorail';
 import {
   AVENUE_W, BEACH_W, BOARDWALK_W, CITY_SEED, CROSSWALK_W, CURB_H, GRID_N, PED_INSET,
   PROMENADE_W, PROP_INSET, SAND_DROP, SIDEWALK_W, STREET_W, WATER_Y,
 } from './constants';
 import { buildOffshore, type Offshore } from './offshore';
-import { layRows, type Parcel } from './rows';
-import { layWedges } from './wedges';
+import { layRows, standOn, type Parcel } from './rows';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
 import { settleTerrain, type Rise } from './terrain';
 
@@ -521,13 +520,32 @@ interface SpecialDef {
 
 /**
  * Lots for the activities (sim/activities/places.ts) on a plan that bends, paved, at the middle of a side of a cell's
- * block: the garage across the street from the safehouse, and Azura Customs. `w` along the street, `d` into the block (m).
+ * block: the garage across the street from the safehouse, and Azura Customs.
  */
 const SITES = [
-  { id: 'garage', bi: 4, bj: 2, side: 'N', w: 19, d: 17 },
-  { id: 'customs', bi: 7, bj: 4, side: 'S', w: 12, d: 14 },
+  { id: 'garage', bi: 4, bj: 2, side: 'N' },
+  { id: 'customs', bi: 7, bj: 4, side: 'S' },
 ] as const;
-export type SiteId = (typeof SITES)[number]['id'];
+export type SiteId = (typeof SITES)[number]['id'] | 'ambulance' | 'firetruck';
+
+/**
+ * The places that rows of buildings stand round on a plan that bends: `wide` along the street and `deep` (m), and west of
+ * the building, within that width, the way out of the vehicle that stands ready there. The others keep the whole block.
+ */
+const STANDS: Readonly<Record<string, { wide: number; deep: number; beside?: { id: SiteId; wide: number } }>> = {
+  safehouse: { wide: 15, deep: 15 },
+  hospital: { wide: 44, deep: 28, beside: { id: 'ambulance', wide: 8 } },
+  police: { wide: 34, deep: 24, beside: { id: 'firetruck', wide: 3.3 } },
+  spray_docks: { wide: 14, deep: 14.5 },
+  spray_south: { wide: 14, deep: 14.5 },
+  spray_hill: { wide: 14, deep: 14.5 },
+  guns_south: { wide: 18, deep: 18 },
+  guns_west: { wide: 18, deep: 18 },
+  bank: { wide: 42.2, deep: 28.2 },
+  vera: { wide: 26, deep: 24 },
+  garage: { wide: 19, deep: 17 },
+  customs: { wide: 12, deep: 14 },
+};
 
 const inBlock = (block: Block, c: { bi: number; bj: number }) => c.bi >= block.bi && c.bi <= block.bi2 && c.bj >= block.bj && c.bj <= block.bj2;
 
@@ -741,7 +759,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = cityPl
   const reserved: PlanRect[] = [];
 
   for (const block of layout.blocks) {
-    if (bent && buildRows(layout, block)) continue;
+    if (bent && buildRows(layout, block, reserved)) continue;
     const before = marks(layout);
     generateBlock(block);
     settle(layout, block.frame, before);
@@ -782,7 +800,6 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = cityPl
   buildCountry(layout);
   layout.firstQuaySignal = layout.props.length;
   layout.props.push(...quaySignals);
-  if (bent) layWedges(layout);
 
   // Once drown() has closed the bays' roads.
   if (!bent) {
@@ -1230,32 +1247,11 @@ function bayOf(g: Rect, side: Side): Rect {
   }
 }
 
-/** The least the bank's parcel is on a plan that bends (m). */
-const BANK_PARCEL = { deep: 28.2, wide: 42.2 } as const;
-
-function buildBlock(layout: CityLayout, block: Block, rng: Rng, specials: SpecialDef[], reserved: PlanRect[], areas: Rect[] = [block.lot]): void {
+function buildBlock(layout: CityLayout, block: Block, rng: Rng, specials: SpecialDef[], reserved: PlanRect[], areas: Rect[] = [block.lot], whole = false): void {
   const [minS, maxS] = PARCEL_SIZES[block.district];
   const parcels: Rect[] = [];
-  // The bank's room and its loading bay are drawn for a building this wide and deep: on a plan that bends it takes its
-  // parcel first, at the street side's north or west end, and the rest of the lot is parcelled round it.
-  if (layout.shape && specials.some((s) => s.kind === 'bank')) {
-    const { lot } = block;
-    const bank = mkRect(lot.minX, lot.minZ, lot.minX + BANK_PARCEL.deep, lot.minZ + Math.max(BANK_PARCEL.wide, rectD(lot) / 2 + 1));
-    parcels.push(bank);
-    areas = rectsMinus(areas, [bank]);
-  }
-  if (layout.shape) {
-    for (const s of SITES) {
-      if (!inBlock(block, s)) continue;
-      const { lot } = block;
-      const cx = rectCX(lot);
-      const site = mkRect(cx - s.w / 2, s.side === 'N' ? lot.minZ : lot.maxZ - s.d, cx + s.w / 2, s.side === 'N' ? lot.minZ + s.d : lot.maxZ);
-      areas = rectsMinus(areas, [site]);
-      layout.ground.push({ frame: IDENTITY, rect: site, kind: 'parking' });
-      (layout.sites ??= {})[s.id] = planRect(block.frame, site);
-    }
-  }
-  for (const a of areas) splitParcels(a, minS, maxS, rng, parcels);
+  if (whole) parcels.push(block.lot);
+  else for (const a of areas) splitParcels(a, minS, maxS, rng, parcels);
 
   const blocked: Rect[] = []; // areas consumed by special structures
   const specialParcels = new Map<Rect, SpecialDef>();
@@ -1318,34 +1314,75 @@ function rowFootprint(row: Parcel, setback: number, rng: Rng): Rect {
 /** The least side (m) of a parcel within a block that cars are parked on. */
 const COURT_PARKING = 15;
 
-/** Lays a block out in rows along its streets, if nothing on it has a place of its own; whether it did. */
-function buildRows(layout: CityLayout, block: Block): boolean {
-  if (block.district === 'park' || [...SPECIALS, ...ATTRACTIONS, ...SITES, STADIUM_BLOCK, PLAZA_BLOCK].some((s) => inBlock(block, s))) return false;
+/** Lays a block out in rows along its streets, round what has a place of its own on it; whether it did. */
+function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): boolean {
+  if (block.district === 'park' || [...SPECIALS.filter((s) => !STANDS[s.id]), ...ATTRACTIONS, PLAZA_BLOCK].some((s) => inBlock(block, s))) return false;
   const rng = new Rng((layout.seed * 7919 + block.id * 104729) >>> 0);
-  const parcels = layRows(block.outline, layout.shape!.faceOfBlock(block).sides, block.district, rng);
-  for (const p of parcels) buildParcel(layout, p, block, rng);
-  return parcels.length > 0;
+  const within = new OutlineIndex([block.outline]);
+  const drives = (layout.plan.drives ?? []).filter((d) => within.contains(d.pts[d.pts.length - 2]!, d.pts[d.pts.length - 1]!));
+  const { sides } = layout.shape!.faceOfBlock(block);
+  const taken: PlanRect[] = [];
+  if (inBlock(block, STADIUM_BLOCK)) {
+    // The bowl as large as it goes.
+    let bowl: PlanRect | null = null;
+    for (let deep = rectD(block.lot); !bowl; deep -= 2) bowl = standOn(block.outline, sides, 'N', 1.45 * deep, deep);
+    const before = marks(layout);
+    buildStadium(layout, { ...block, frame: bowl.frame, lot: mkRect(bowl.minX, bowl.minZ, bowl.maxX, bowl.maxZ) }, rng);
+    settle(layout, bowl.frame, before);
+    taken.push(bowl);
+  }
+  for (const s of [...SPECIALS, ...SITES]) {
+    if (!inBlock(block, s)) continue;
+    const { wide, deep, beside } = STANDS[s.id]!;
+    const stand = standOn(block.outline, sides, s.side, wide, deep, taken);
+    if (!stand) throw new Error(`No room for ${s.id}`);
+    taken.push(stand);
+    const { frame } = stand;
+    const before = marks(layout);
+    const lot = mkRect(stand.minX + (beside?.wide ?? 0), stand.minZ, stand.maxX, stand.maxZ);
+    const own: Block = { ...block, frame, lot };
+    if ('kind' in s) {
+      buildBlock(layout, own, rng, [s], reserved, [lot], true);
+      for (const b of layout.buildings.slice(before.buildings)) b.parcel = { block: block.id, rect: lot, fronts: [s.side] };
+    } else {
+      layout.ground.push({ frame: IDENTITY, rect: lot, kind: 'parking' });
+      (layout.sites ??= {})[s.id] = stand;
+      reserved.push(planRect(frame, frontageSpan(layout, own, s.side, lot, 1, 0)));
+    }
+    if (beside) {
+      const way = mkRect(stand.minX, stand.minZ, lot.minX, stand.maxZ);
+      layout.ground.push({ frame: IDENTITY, rect: way, kind: 'plaza' });
+      (layout.sites ??= {})[beside.id] = planRect(frame, way);
+      reserved.push(planRect(frame, mkRect(way.minX - 1, way.maxZ - 1, way.maxX + 1, way.maxZ + SIDEWALK_W + 1)));
+    }
+    settle(layout, frame, before);
+  }
+  const parcels = layRows(block.outline, sides, block.district, rng, drives, taken);
+  for (const p of parcels) buildParcel(layout, p, block, rng, taken.length + parcels.length > 2);
+  return taken.length + parcels.length > 0;
 }
 
 /** What comes on a parcel of a row (rows.ts): a building by the block's district, and within the block its yards and car parks. */
-function buildParcel(layout: CityLayout, p: Parcel, block: Block, rng: Rng): void {
+function buildParcel(layout: CityLayout, p: Parcel, block: Block, rng: Rng, parking: boolean): void {
   const from = marks(layout);
   const d = block.district;
   const least = Math.min(rectW(p.rect), rectD(p.rect));
   if (p.kind === 'paved') layout.ground.push({ frame: IDENTITY, rect: p.rect, kind: 'plaza' });
   else if (p.kind === 'inside' && d !== 'hillcrest' && d !== 'westside') {
     if (d === 'docks' && least >= 24) makeContainerYard(layout, p.rect, rng);
-    else if (least >= COURT_PARKING) makeParkingLot(layout, p.rect, rng);
+    else if (p.way && least >= COURT_PARKING) makeParkingLot(layout, p.rect, rng);
+    // One that no car gets to is a garden.
+    else if (!p.way && least >= COURT_PARKING && d !== 'docks') makeYard(layout, p.rect, rng);
     else layout.ground.push({ frame: IDENTITY, rect: p.rect, kind: d === 'docks' ? 'dirt' : 'plaza' });
   } else {
     const c = rectCentre(p.frame, p.rect);
-    makeParcel(layout, p.rect, block, rng, Math.hypot(c.x, c.z), p);
+    makeParcel(layout, p.rect, block, rng, Math.hypot(c.x, c.z), p, parking && !(d === 'downtown' && p.kind === 'corner'));
     for (const b of layout.buildings.slice(from.buildings)) b.parcel = { block: block.id, rect: p.rect, fronts: p.fronts };
   }
   settle(layout, p.frame, from);
 }
 
-function makeParcel(layout: CityLayout, p: Rect, block: Block, rng: Rng, distCenter: number, row?: Parcel): void {
+function makeParcel(layout: CityLayout, p: Rect, block: Block, rng: Rng, distCenter: number, row?: Parcel, parking = true): void {
   const d = block.district;
   const w = rectW(p);
   const dd = rectD(p);
@@ -1353,7 +1390,7 @@ function makeParcel(layout: CityLayout, p: Rect, block: Block, rng: Rng, distCen
 
   // Some parcels are parking lots or yards instead of buildings.
   const parkingChance = d === 'midtown' ? 0.14 : d === 'southgate' ? 0.2 : d === 'beachfront' ? 0.15 : d === 'westside' ? 0.1 : d === 'docks' ? 0.12 : d === 'downtown' ? 0.06 : 0;
-  if (!interior && w >= 18 && dd >= 18 && rng.chance(parkingChance)) {
+  if (parking && !interior && w >= 18 && dd >= 18 && rng.chance(parkingChance)) {
     makeParkingLot(layout, p, rng);
     return;
   }
@@ -1752,9 +1789,9 @@ function buildStadium(layout: CityLayout, block: Block, rng: Rng): void {
   const lot = block.lot;
   // The bowl in the middle, a car park at either end.
   const bowlW = Math.min(rectW(lot) - 50, 1.45 * rectD(lot));
-  const bowl = mkRect(rectCX(lot) - bowlW / 2, lot.minZ, rectCX(lot) + bowlW / 2, lot.maxZ);
+  const bowl = layout.shape ? lot : mkRect(rectCX(lot) - bowlW / 2, lot.minZ, rectCX(lot) + bowlW / 2, lot.maxZ);
   layout.ground.push({ frame: IDENTITY, rect: bowl, kind: 'plaza' });
-  for (const side of [mkRect(lot.minX, lot.minZ, bowl.minX, lot.maxZ), mkRect(bowl.maxX, lot.minZ, lot.maxX, lot.maxZ)]) makeParkingLot(layout, side, rng);
+  if (!layout.shape) for (const side of [mkRect(lot.minX, lot.minZ, bowl.minX, lot.maxZ), mkRect(bowl.maxX, lot.minZ, lot.maxX, lot.maxZ)]) makeParkingLot(layout, side, rng);
   const fp = insetRect(bowl, 5);
   layout.stadium = fp;
   const stadium: Building = {
