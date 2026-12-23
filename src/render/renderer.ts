@@ -1293,6 +1293,8 @@ export class GameRenderer {
   render(dt: number, aiming: boolean): void {
     if (this.contextLost) return;
     this.hookShadowMap();
+    const skin = this.crowd.avatars.nextSkin();
+    if (skin) this.renderer.initTexture(skin);
     this.time += dt;
     const sim = this.sim;
     const cam = this.cameraCtl.camera;
@@ -1487,6 +1489,7 @@ export class GameRenderer {
     this.hookShadowMap();
     this.clearLocalReflections();
     this.env.contextRestored();
+    this.crowd.avatars.reupload();
     this.warmup();
   };
 

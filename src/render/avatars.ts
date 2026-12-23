@@ -120,6 +120,8 @@ interface Hold {
   pole: THREE.Vector3;
 }
 
+const skinsOf = (m: THREE.MeshStandardMaterial): THREE.Texture[] => [...new Set([m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap])].filter((t) => t !== null);
+
 export class AvatarCrowd {
   readonly group = new THREE.Group();
   private readonly people = new Map<string, Person>();
@@ -146,6 +148,8 @@ export class AvatarCrowd {
   private readonly pending = { root: V(), mid: V(), side: V() };
   private readonly holds = Array.from({ length: 2 }, (): Hold => ({ on: false, m: new THREE.Matrix4(), grip: { q: Q(), wrist: V(), pose: HAND.grip }, pole: V() }));
   private readonly act: Act = makeAct();
+  /** Skins not on the graphics card yet, the first people's last. */
+  private skins: THREE.Texture[] = [];
   /** What falling bodies land on and lean against (CrowdView.bindGround). */
   solid: Solid | null = null;
 
@@ -165,6 +169,16 @@ export class AvatarCrowd {
 
   get ready(): boolean {
     return this.people.size > 0;
+  }
+
+  /** The next skin to upload, or undefined: the renderer takes one a frame, so nobody's costs a hitch as he first comes into view. */
+  nextSkin(): THREE.Texture | undefined {
+    return this.skins.pop();
+  }
+
+  /** The graphics card lost them all: once more. */
+  reupload(): void {
+    this.skins = [...this.people.values()].flatMap((p) => skinsOf(p.lods[0]!.mesh.material as THREE.MeshStandardMaterial)).reverse();
   }
 
   get drawn(): number {
@@ -254,6 +268,7 @@ export class AvatarCrowd {
     writeHandPoses(rig, this.motions.hands, this.fingers.image.data as Float32Array, at * HAND_TEXELS * 4);
     this.fingers.needsUpdate = true;
     this.people.set(name, { name, woman: name.includes('female'), rig, at, lods });
+    this.skins.unshift(...skinsOf(material!));
   }
 
   private skin(shader: THREE.WebGLProgramParametersWithUniforms, lit: boolean): void {
