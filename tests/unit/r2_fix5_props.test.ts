@@ -115,7 +115,8 @@ describe('street lamps glow by themselves', () => {
     expect(halos, 'a lampHalos Points').toBeInstanceOf(THREE.Points);
     expect(lamps.length).toBeGreaterThan(500);
     const pos = halos.geometry.getAttribute('position');
-    expect(pos.count).toBe(lamps.length);
+    // The parks' lanterns (world/parkLamps.ts) follow the street lamps in the same batch.
+    expect(pos.count).toBe(lamps.length + world().parkLamps.length);
     const L = world().layout.props;
     const bad: string[] = [];
     lamps.forEach((pi, k) => {
