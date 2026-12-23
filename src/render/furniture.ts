@@ -425,7 +425,15 @@ function backplate(b: ModelBuilder, f: SignalFace, w: number, h: number, back: n
 function vehicleHead(b: ModelBuilder, h: SignalHead): void {
   const long = 3 * h.gap;
   const [w, tall] = h.across ? [long, h.lens + 0.12] : [h.lens + 0.14, long];
-  b.add('head', faceBox(h, w, tall, 0.24), HOUSING);
+  // Three sections bolted end to end, each with its door standing proud of it and the seam open between.
+  b.add('head', faceBox(h, w - 0.03, tall - 0.03, 0.22, 0, 0, -0.012), HOUSING, 0.8);
+  for (const k of [-1, 0, 1]) {
+    const at = k * h.gap;
+    const [dw, dh] = h.across ? [h.gap - 0.014, tall] : [w, h.gap - 0.014];
+    b.add('door', faceBox(h, dw, dh, 0.13, h.across ? at : 0, h.across ? 0 : at), HOUSING, 1.15);
+    // The hinges show on the head at the pole; those over the road hang too high.
+    if (!h.across) for (const e of [-1, 1]) b.add('hinge', faceBox(h, 0.03, 0.03, 0.05, w / 2 + 0.008, at + e * h.gap * 0.28, -0.03), HOUSING, 1.4);
+  }
   // The head on the pole keeps a narrow plate, as d98da7b's did.
   const [bw, bh] = h.across ? [w + 0.24, tall + 0.24] : [w + 0.06, tall + 0.16];
   backplate(b, h, bw, bh, 0.24);
@@ -457,9 +465,23 @@ function walkHead(b: ModelBuilder, f: SignalFace): void {
 
 /** The pole every city signal stands on: a cast base and collar, the tapered shaft and its cap. */
 function signalPole(b: ModelBuilder): void {
-  b.add('base', cyl(0.26, 0.28, 0.1, 12), POLE, 0.8);
-  b.add('base', cyl(0.19, 0.2, 0.35, 12, 0, 0.1, 0, true), POLE, 0.85);
-  b.add('pole', cyl(0.12, 0.16, POLE_TOP - 0.45, 12, 0, 0.45, 0, true), POLE);
+  // A square plate on a bed of grout, held by four anchor bolts with their nuts and washers; the shaft welded to it.
+  b.add('grout', cyl(0.3, 0.33, 0.035, 4).rotateY(Math.PI / 4), 0x8d8a82);
+  b.add('base', box(0.42, 0.035, 0.42, 0, 0.0525, 0), POLE, 0.85);
+  for (const [x, z] of [[-1, -1], [-1, 1], [1, -1], [1, 1]] as const) {
+    b.add('bolt', cyl(0.032, 0.032, 0.03, 6, x * 0.165, 0.07, z * 0.165), POLE, 0.6);
+    b.add('bolt', cyl(0.014, 0.014, 0.06, 6, x * 0.165, 0.09, z * 0.165), POLE, 0.7);
+  }
+  b.add('base', cyl(0.166, 0.185, 0.03, 16, 0, 0.07, 0, true), POLE, 0.75);
+  b.add('pole', cyl(0.12, 0.16, POLE_TOP - 0.07, 16, 0, 0.07, 0, true), POLE);
+  // The hand hole's cover near the foot, on the side away from the traffic, and its screws.
+  b.add('cover', box(0.12, 0.22, 0.02, 0, 0.5, -0.155), POLE, 0.88);
+  for (const y of [0.42, 0.58]) b.add('bolt', box(0.018, 0.018, 0.01, 0, y, -0.168), POLE, 0.5);
+  // The walkers' button under its plate, at the height of a hand, facing the kerb.
+  b.add('button', box(0.03, 0.34, 0.2, 0.165, 1.24, 0), 0xe8e6dc);
+  b.add('button', box(0.012, 0.09, 0.15, 0.178, 1.33, 0), 0x17191b);
+  b.add('button', box(0.07, 0.13, 0.11, 0.18, 1.12, 0), 0xd9a51c);
+  b.add('button', new THREE.CylinderGeometry(0.028, 0.028, 0.02, 10).rotateZ(Math.PI / 2).translate(0.222, 1.12, 0), POLE, 1.3);
   b.add('cap', new THREE.SphereGeometry(0.125, 12, 3, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, POLE_TOP, 0), POLE, 0.9);
 }
 
@@ -507,7 +529,13 @@ export function signalGeometry(style: SignalStyle): THREE.BufferGeometry {
   signalPole(b);
   const reach = ARM_REACH[style];
   b.add('arm', new THREE.CylinderGeometry(0.055, 0.085, reach, 10).rotateZ(Math.PI / 2).translate(-reach / 2, ARM_Y, 0), POLE);
-  b.add('arm', cyl(0.165, 0.165, 0.34, 12, 0, ARM_Y - 0.17, 0), POLE, 0.9);
+  b.add('arm', cyl(0.165, 0.165, 0.34, 16, 0, ARM_Y - 0.17, 0), POLE, 0.9);
+  // The arm's flange bolted to the pole's, the slip joint half way out and the cap on its end.
+  b.add('arm', box(0.03, 0.3, 0.3, -0.185, ARM_Y, 0), POLE, 0.85);
+  b.add('arm', box(0.03, 0.3, 0.3, -0.225, ARM_Y, 0), POLE, 0.95);
+  for (const [y, z] of [[-1, -1], [-1, 1], [1, -1], [1, 1]] as const) b.add('bolt', new THREE.CylinderGeometry(0.02, 0.02, 0.1, 6).rotateZ(Math.PI / 2).translate(-0.21, ARM_Y + y * 0.115, z * 0.115), POLE, 0.6);
+  b.add('arm', new THREE.CylinderGeometry(0.078, 0.078, 0.12, 10).rotateZ(Math.PI / 2).translate(-reach * 0.5, ARM_Y, 0), POLE, 0.85);
+  b.add('arm', new THREE.CylinderGeometry(0.062, 0.062, 0.03, 10).rotateZ(Math.PI / 2).translate(-reach, ARM_Y, 0), POLE, 0.7);
   b.add('arm', bar(v3(0, POLE_TOP - 0.08, 0), v3(-reach / 2, ARM_Y + 0.05, 0), 0.025), POLE, 0.9);
   for (const h of layout.heads) {
     vehicleHead(b, h);

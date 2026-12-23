@@ -354,6 +354,43 @@ function collapseSpares(mat: THREE.Material, key: string): void {
 }
 
 /**
+ * Hot-dip zinc on a signal's steel, by its place on the pole (collapseSpares, patched after it, keys the program): the spangle's crystals
+ * close by, rain streaks down the shaft and road dirt at its foot. The black housings and the yellow tape are left alone.
+ */
+function zinc(mat: THREE.Material): void {
+  const patched = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    patched(shader, renderer);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vZinc;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvZinc = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vZinc;
+float gZinc = 0.0;
+float zHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float zNoise( vec2 p ) {
+  vec2 i = floor( p ); vec2 f = p - i; f *= f * ( 3.0 - 2.0 * f );
+  return mix( mix( zHash( i ), zHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( zHash( i + vec2( 0.0, 1.0 ) ), zHash( i + 1.0 ), f.x ), f.y );
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  float hi = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) );
+  float steel = smoothstep( 0.05, 0.1, hi ) * ( 1.0 - smoothstep( 0.08, 0.2, ( hi - diffuseColor.b ) / max( hi, 0.001 ) ) );
+  vec2 q = vec2( vZinc.x * 1.3 + vZinc.z, vZinc.y );
+  vec2 w = fwidth( q );
+  float crystal = ( zHash( floor( q * 34.0 + 2.0 * zNoise( q * 21.0 ) ) ) - 0.5 ) * ( 1.0 - smoothstep( 0.008, 0.024, max( w.x, w.y ) ) );
+  float streak = zNoise( vec2( q.x * 46.0, q.y * 0.9 ) );
+  float cloud = zNoise( q * vec2( 5.0, 1.7 ) );
+  float foot = exp( - max( vZinc.y, 0.0 ) * 2.6 );
+  vec3 c = diffuseColor.rgb * ( 0.78 + 0.22 * crystal + 0.24 * streak + 0.22 * cloud );
+  c = mix( c, vec3( 0.07, 0.06, 0.05 ), foot * ( 0.35 + 0.4 * cloud ) );
+  diffuseColor.rgb = mix( diffuseColor.rgb, c, steel );
+  gZinc = steel * ( 0.25 * crystal + 0.18 * cloud );
+}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp( roughnessFactor + gZinc, 0.3, 1.0 );');
+  };
+}
+
+/**
  * Draws the signals' lit parts (signalHeads.ts) from one instanced unit quad. Each instance carries its signal's own
  * matrix, so the quads stand, fall and dissolve with their pole (dissolveOccluder, patched first); in that frame, its
  * place and turn (aQuad) and size (aSize); and what it shows (aLit: an atlas tile and a palette entry), so a light that
@@ -1538,6 +1575,7 @@ export class PropsView {
     // heads' black and their borders' yellow in its vertex colours.
     const poleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.5, metalness: 0.35 });
     dissolveOccluder(poleMat, OCCLUDER_AXIS.signal, this.occUniforms);
+    zinc(poleMat);
     collapseSpares(poleMat, 'gta7-signal-pole');
     const depth = new THREE.MeshDepthMaterial();
     collapseSpares(depth, 'gta7-signal-depth');

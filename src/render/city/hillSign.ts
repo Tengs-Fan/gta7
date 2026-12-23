@@ -9,6 +9,8 @@ import { viewpoints, type ViewpointItem } from '../dressing';
 import { box, cyl, bar, ModelBuilder } from '../furniture';
 import { canvas, toTexture } from '../textures/misc';
 import type { CityView } from './index';
+import { withGrime } from './shopKit';
+import { streetKitReady } from './streetFacade';
 
 /** The uplights' warm white, and how far (m) in front of the letters they stand on the lawn. */
 const UPLIGHT = 0xffcf8a;
@@ -200,6 +202,30 @@ export class HillSign {
     }
     // White painted sheet metal; at night the uplights' wash glows warm up from the foot of each letter.
     this.letterMat = new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.45, metalness: 0.15, emissive: UPLIGHT, emissiveMap: washTexture(), emissiveIntensity: 0 });
+    if (streetKitReady()) {
+      // Sheet steel on a frame: seams every couple of metres with their rivets, a sheet here and there lighter than the next, rust run down from them.
+      this.letterMat.color.set(0xe2ded2);
+      this.letterMat.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec2 lp = abs( vKNrm.y ) > 0.7 ? vKPos.xz : vec2( vKPos.x + vKPos.z, vKPos.y );
+  vec2 cell = vec2( 1.9, 1.15 );
+  vec2 id = floor( lp / cell );
+  vec2 q = ( fract( lp / cell ) - 0.5 ) * cell;
+  vec2 e = cell * 0.5 - abs( q );
+  vec2 w = max( fwidth( lp ), vec2( 1e-4 ) );
+  float seam = max( 1.0 - smoothstep( 0.008, 0.012 + w.x, e.x ), 1.0 - smoothstep( 0.008, 0.012 + w.y, e.y ) );
+  float sheet = fract( sin( dot( id, vec2( 12.99, 78.23 ) ) ) * 43758.5 );
+  vec2 rv = vec2( e.x - 0.05, ( fract( q.y / 0.19 ) - 0.5 ) * 0.19 );
+  float rivet = ( 1.0 - smoothstep( 0.008, 0.014 + w.x, length( rv ) ) ) * ( 1.0 - smoothstep( 0.01, 0.03, w.x ) );
+  float run = exp( - ( cell.y * 0.5 - q.y ) * 2.2 ) * smoothstep( 0.52, 0.8, texture2D( uScan, vec2( lp.x * 0.9, lp.y * 0.05 ) ).r * 1.6 );
+  diffuseColor.rgb *= ( 0.9 + 0.13 * sheet ) * ( 1.0 - 0.6 * seam ) * ( 1.0 - 0.35 * rivet );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.09, 0.04 ), 0.55 * run );
+}`);
+      };
+      this.letterMat.customProgramCacheKey = () => 'gta7-letters';
+      withGrime(this.letterMat, 'grime', 0.6);
+    }
     view.add(mergeGeometries(geos, false)!, this.letterMat, { shadow: true, name: 'hill-sign', split: false });
     for (const g of geos) g.dispose();
     this.buildViewpoints(view, viewpoints(world), housings);

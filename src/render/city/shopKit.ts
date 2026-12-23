@@ -636,6 +636,39 @@ export function shopSignTexture(): THREE.CanvasTexture {
 const WORLD_VARY = '#include <common>\nvarying vec3 vKPos;\nvarying vec3 vKNrm;';
 const WORLD_SET = '#include <begin_vertex>\nvKPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvKNrm = normalize(mat3(modelMatrix) * objectNormal);';
 
+/**
+ * A lobby runs on along its front, bay after bay, so its picture is laid along it without side walls: mirrored from one
+ * bay to the next, with a clad column standing 2.2 m in at each bay's end that slides across it as one walks by.
+ */
+const HALL_AT = /* glsl */ `
+vec3 hallAt(sampler2D tex, vec2 p, vec3 d, vec3 box, vec2 cell, float flip, vec2 gx, vec2 gy, out float deep) {
+  float ey = abs(d.y) < 1e-4 ? 1e-4 : d.y;
+  float t = min(((ey > 0.0 ? box.y : 0.0) - p.y) / ey, box.z / d.z);
+  vec3 h = vec3(p, 0.0) + d * max(t, 0.0);
+  deep = clamp(h.z / box.z, 0.0, 1.0);
+  float x = h.x / box.x;
+  float bay = floor(x);
+  x -= bay;
+  if (mod(bay + flip, 2.0) > 0.5) x = 1.0 - x;
+  float k = 1.0 / (1.0 + deep);
+  vec2 uv = clamp(0.5 + (vec2(x, h.y / box.y) - 0.5) * k, 0.004, 0.996);
+  vec3 c = textureGrad(tex, (cell + uv) / vec2(2.0, 5.0), gx * k / vec2(2.0, 5.0), gy * k / vec2(2.0, 5.0)).rgb;
+  // The column: its face, then the side the eye sees past the edge of it.
+  const float W = 0.36;
+  float zc = 2.2;
+  vec3 f = vec3(p, 0.0) + d * (zc / d.z);
+  float off = f.x - floor(f.x / box.x + 0.5) * box.x;
+  float far = off + d.x / d.z * 2.0 * W;
+  bool face = abs(off) < W;
+  bool side = !face && off * far < 0.0 || !face && abs(far) < W;
+  if ((face || side) && f.y > 0.0 && f.y < box.y) {
+    float seam = smoothstep(0.0, 0.03, abs(fract(f.y / 1.3) - 0.5) * 1.3);
+    c = vec3(0.36, 0.33, 0.29) * (0.55 + 0.45 * f.y / box.y) * (face ? 1.0 : 0.6) * mix(0.75, 1.0, seam) * (f.y < 0.18 ? 0.35 : 1.0);
+    deep = zc / box.z;
+  }
+  return c;
+}`;
+
 /** Weathering of painted and stone trim, chained after a material's own patches: blotches off a scan, splashed dirt above the pavement, streaks. */
 export function withGrime<T extends THREE.MeshStandardMaterial>(mat: T, key: string, foot = 0.5): T {
   const prev = mat.onBeforeCompile.bind(mat);
@@ -707,7 +740,7 @@ export function shopGlassMaterial(bu: BuildingUniforms, nu: NightUniforms): THRE
       .replace('#include <common>', '#include <common>\nattribute float aSeed;\nattribute vec3 color;\nflat varying vec4 vPane;\nvarying vec2 vIn;\nvarying vec3 vKPos;\nvarying vec3 vKNrm;')
       .replace('#include <begin_vertex>', `${WORLD_SET}\nvPane = vec4(color, aSeed);\nvIn = uv;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nflat varying vec4 vPane;\nvarying vec2 vIn;\nvarying vec3 vKPos;\nvarying vec3 vKNrm;\nuniform sampler2D uRooms;\nuniform float uHour;\nuniform float uNight;\nuniform float uOccupancy;${FRONT_LIT_GLSL}\n${roomGlsl(true)}`)
+      .replace('#include <common>', `#include <common>\nflat varying vec4 vPane;\nvarying vec2 vIn;\nvarying vec3 vKPos;\nvarying vec3 vKNrm;\nuniform sampler2D uRooms;\nuniform float uHour;\nuniform float uNight;\nuniform float uOccupancy;${FRONT_LIT_GLSL}\n${roomGlsl(true)}\n${HALL_AT}`)
       .replace('#include <map_fragment>', `
 ${GLASS_VARS}
 vec3 kLight = vec3(0.0);
@@ -720,8 +753,14 @@ float kRough = 0.04;
   float room = floor(vPane.y);
   float flip = step(0.25, fract(vPane.y));
   float deep;
-  vec3 box = vec3(max(vPane.x, 4.0), 3.6, 6.0);
-  vec3 rm = roomAt(uRooms, vec3(vIn, 0.0), Vt, box, vec2(mod(room, 2.0), 4.0 - floor(room / 2.0)), vec2(2.0, 5.0), flip, dFdx(vIn) / box.xy, dFdy(vIn) / box.xy, deep);
+  // A lobby is a storey and a half, its glass coated as the tower's over it is.
+  bool hall = vPane.w < 0.0;
+  vec3 box = hall ? vec3(max(vPane.x, 6.5), 5.2, 8.0) : vec3(max(vPane.x, 4.0), 3.6, 6.0);
+  if (hall) box.x = max(vPane.x, 3.0);
+  vec2 cell = vec2(mod(room, 2.0), 4.0 - floor(room / 2.0));
+  vec3 rm = hall
+    ? hallAt(uRooms, vIn, Vt, box, cell, flip, dFdx(vIn) / box.xy, dFdy(vIn) / box.xy, deep)
+    : roomAt(uRooms, vec3(vIn, 0.0), Vt, box, cell, vec2(2.0, 5.0), flip, dFdx(vIn) / box.xy, dFdy(vIn) / box.xy, deep);
   float open = vPane.w < 0.0 ? frontLit(1.0, 0.0, uHour, uOccupancy) : frontLit(0.0, vPane.w, uHour, 0.0);
   float shut = vPane.z > 0.5 && open < 0.5 && (uHour >= 20.0 || uHour < 8.0) ? 1.0 : 0.0;
   // Daylight reaches a little way in; the shop's own lamps show the rest.
@@ -738,8 +777,17 @@ float kRough = 0.04;
     gGlass = 0.0;
     kRough = 0.5;
   }
-  gF0 = vec3(0.085);
-  gSky = vec2(vKPos.y, floor(vPane.w) * 0.013);
+  gF0 = hall ? vec3(0.25, 0.265, 0.275) : vec3(0.085);
+  // By day a lobby lies in the dark behind its glass, and the glass gives back the street; by night it is the other way about.
+  if (hall) {
+    diffuseColor.rgb *= 0.3;
+    // Late, most porters leave only the lamps over the desk on.
+    float late = step(21.5, uHour) + step(uHour, 6.0);
+    kLight *= mix(0.3, 0.5, uNight) * (late * nightHash(vec2(vPane.w, 3.0)) > 0.4 ? 0.4 : 1.0);
+  }
+  gSky = vec2(hall ? 90.0 : 26.0, floor(vPane.w) * 0.013);
+  gPos = vKPos;
+  gN = N;
 }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = kRough;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += kLight;')
