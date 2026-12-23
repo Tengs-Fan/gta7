@@ -183,11 +183,15 @@ export class Body {
     this.blow.kind = kind;
     this.blow.time = 0;
     const b = this.bent;
-    const v = 6 + 6 * force;
+    // (The first of it is there in the frame he is hit.)
+    const v = 9 + 8 * force;
+    const at = 0.04 + 0.06 * force;
+    b.x += x * at;
+    b.z += z * at;
     b.vx += x * v;
     b.vz += z * v;
     b.head = zone === 'head' ? 1.8 : 1.15;
-    b.vt += (hash(this.id, Math.round(this.age * 60)) < 0.5 ? -1 : 1) * v * 0.8;
+    b.vt += (hash(this.id, Math.round(this.age * 60)) < 0.5 ? -1 : 1) * v * 0.75;
     this.eyes.blink = 1;
   }
 
@@ -258,6 +262,8 @@ export class Body {
       this.offP.sub(p[PELVIS]!);
       this.offAge = 0;
       this.offTime = EASE[mode] ?? (was === 'crouch' || was === 'sit' || was === 'joints' ? 0.45 : EASE_ELSE);
+      // (Set down somewhere else altogether he is there at once: he does not glide over.)
+      if (this.offP.lengthSq() > 2.25) this.offAge = this.offTime;
     } else if (this.offAge < this.offTime) this.offAge += dt;
     if (mode !== 'fall' && this.offAge < this.offTime) {
       const w = 1 - smoothstep(0, 1, this.offAge / this.offTime);
@@ -622,7 +628,7 @@ export class Body {
   private sway(dt: number): void {
     const b = this.bent;
     if (Math.abs(b.x) + Math.abs(b.z) + Math.abs(b.vx) + Math.abs(b.vz) + Math.abs(b.turn) + Math.abs(b.vt) < 1e-3) return;
-    const w = 13;
+    const w = 16;
     for (let t = Math.min(dt, 0.05); t > 0; t -= 1 / 120) {
       const h = Math.min(t, 1 / 120);
       b.vx += (-w * w * b.x - 1.5 * w * b.vx) * h;

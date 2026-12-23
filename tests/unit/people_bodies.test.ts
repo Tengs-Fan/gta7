@@ -136,6 +136,20 @@ describe('scanned bodies', () => {
     }
   });
 
+  it('are at once where they are set down: only a change of pose where they stand is eased', () => {
+    const { body, act, run } = make(0);
+    run(1);
+    act.x += 3;
+    act.mode = 'crouch';
+    run(STEP);
+    expect(Math.abs(body.p[PELVIS]!.x - act.x)).toBeLessThan(0.4);
+    run(1);
+    const before = body.p[PELVIS]!.clone();
+    act.mode = 'move';
+    run(STEP);
+    expect(body.p[PELVIS]!.distanceTo(before)).toBeLessThan(0.1);
+  });
+
   it('keep the chest on the aim while the legs go another way', () => {
     const { body, act, run } = make(0);
     act.aim = 1;

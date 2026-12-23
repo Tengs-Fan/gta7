@@ -205,6 +205,7 @@ class SwatVan(Slab):
     cowl, cowl_x = None, 0
     doors = [[(1.12, 0.62), (1.13, 0.80), (1.26, 1.06), (1.50, 1.16), (1.96, 1.18), (1.97, 1.45), (1.64, 2.18)], [(0.88, 0.62), (0.88, 1.4), (0.88, 2.18)], [(-2.0, 1.45), (-2.0, 1.9), (-2.0, 2.2)]]
     door_foot = [(1.12, 0.62), (0.88, 0.62)]
+    hinged = 2
     side_lines = [[(0.88, 2.18), (1.64, 2.18)]]
     gate = [[(0.008, 0.66), (0.008, 1.4), (0.008, 2.30)], [(0.84, 0.66), (0.84, 1.4), (0.82, 2.30)], [(0.0, 0.66), (0.84, 0.66)], [(0.0, 2.30), (0.82, 2.30)]]
     handles = [(1.02, 1.40)]
@@ -431,6 +432,9 @@ class Bus(Slab):
     cowl, cowl_x = None, 0
     doors = [[(4.0, 0.36), (4.0, 0.7), (4.0, 1.0)], [(2.0, 0.36), (2.0, 0.7), (2.0, 1.0)]]
     door_foot = [(4.0, 0.96), (2.0, 0.96)]
+    hinged = 0
+    # The front door's two leaves (on the kerb side alone), each hinged at its own outer edge.
+    hinges = [[[z, 0.32], [z, 1.3], [z, 2.27]] for z in (5.21, 4.78, 4.35)]
     side_lines = [[(z, 0.36), (z, 0.7), (z, 0.96)] for z in (0.4, -1.2, -2.4, -4.5)] + [[(0.4, 0.96), (-2.4, 0.96)], [(-4.5, 0.96), (-5.5, 0.96)]]
     gate = []
     handles = []
@@ -501,7 +505,7 @@ class Bus(Slab):
         d.box((-0.0, 0.44, 5.05), (1.12, 1.18, 5.45), 0.03)
         wall = Patch('dash', 1)
         over = lambda z: 1.08 if min(abs(z - s.a), abs(z + s.a)) < 0.66 else 0.42  # clear of the wheels
-        zs = sorted([*np.linspace(-5.4, 5.4, 7), *(k * s.a + d for k in (-1, 1) for d in (-0.661, -0.659, 0.659, 0.661))])
+        zs = sorted([*np.linspace(-5.4, 5.4, 7), *(k * s.a + d for k in (-1, 1) for d in (-0.661, -0.659, 0.659, 0.661)), *(z for z, _ in (h[0] for h in s.hinges))])
         wall.grid(np.array([[[s.side_pt(z, y)[0] - 0.05, y, z] for y in (over(z), (over(z) + 1.24) / 2, 1.24)] for z in zs]), smooth=False)
         out.append(two_sided(wall))
         cab = Patch('dash', 1)
@@ -547,12 +551,15 @@ class Tractor(Slab):
     panels = [('black', [(-1, 0.9, 0), (0.9, 0.9, 0), (0.9, 2.63, 0), (-1, 2.63, 0)], -1)]
     bonnet_edge = bonnet_side = None
     cowl, cowl_x = None, 0
-    doors, side_lines, gate, handles, exhausts = [], [], [], [(-0.92, 1.42)], []
+    doors, side_lines, gate, handles, exhausts = [], [], [], [(-0.30, 1.30)], []
     door_foot = [(0.02, 1.02), (-0.6, 1.02)]
+    hinged = 0
+    # The cab's door, its rear edge up over the mudguard.
+    hinges = [[[0.10, 1.02], [0.12, 1.5], [0.0, 2.58]], [[-0.42, 1.02], [-0.45, 1.34], [-0.72, 1.62], [-1.03, 1.80], [-1.05, 2.58]]]
     bumper_f, bumper_r = [(0.0, 1.225), (0.2, 1.225)], [(0.0, 1.30), (0.4, 1.30)]
     plate_f, plate_r = 1.24, 1.38
     mirror = None
-    rows, dash = (-0.55, None), (0.02, -0.12)
+    rows, dash, seat_x = (-0.55, None), (0.02, -0.12), 0
 
     def extra(s, _):
         a, r = s.a, s.rear_r
