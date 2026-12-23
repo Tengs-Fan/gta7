@@ -234,6 +234,17 @@ describe('scenes', () => {
     expect(sim.controlLock).toBe(0);
   });
 
+  it('a stroller about to walk through the shot is gone with the cut, one down the street is not', () => {
+    const { sim, who } = at('lou', []);
+    const near = sim.spawnCharacter('civilian', who.pos.x + 4, who.pos.z);
+    const far = sim.spawnCharacter('civilian', who.pos.x + 25, who.pos.z);
+    for (const c of [near, far]) c.owner = 'ped';
+    sim.missions.start('wheels');
+    until(sim, () => !!sim.missions.scene, 3);
+    expect(near.removed).toBe(true);
+    expect(far.removed).toBe(false);
+  });
+
   it('gives him back the gun he held', () => {
     const { sim } = at('lou', ['wheels', 'delivery']);
     sim.player.inventory.give('smg', 30);

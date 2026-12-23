@@ -91,6 +91,8 @@ export const SCENE_MAX = 15;
 /** ...is only played with the player this close (m) to the contact, and stands him this far from them. */
 const SCENE_WITHIN = 14;
 const SCENE_APART = 1.55;
+/** Passers-by this close (m) to a contact are gone when a scene with them begins. */
+const SCENE_CLEAR = 9;
 /** Nobody stands about talking this soon (s) after someone hurt the player. */
 const SCENE_CALM = 6;
 /** The first shot, which shows where they are, stays this long (s) at most, and a line's own shot this long. */
@@ -379,6 +381,11 @@ export class ContactPeople {
     p.pos.z = home.z + Math.cos(home.heading) * SCENE_APART;
     p.pos.y = sim.world.groundHeight(p.pos.x, p.pos.z);
     for (const q of [c, p]) q.vel.x = q.vel.z = 0;
+    // The view cuts to the two of them: a stroller about to walk through the shot is not there after the cut.
+    for (const q of sim.characters) {
+      if (q.owner !== 'ped' || q.role !== 'civilian' || q.persistent || q.missionTag !== '' || q.vehicle || !q.alive || q.isPlayer) continue;
+      if (Math.hypot(q.pos.x - c.pos.x, q.pos.z - c.pos.z) < SCENE_CLEAR) sim.removeCharacter(q);
+    }
     p.heading = home.heading + Math.PI;
     this.put = p.inventory.current;
     p.inventory.current = 'fists';
