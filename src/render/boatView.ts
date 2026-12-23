@@ -15,7 +15,7 @@ import { lampsLit } from '../sim/lamps';
 import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { WATER_Y } from '../world/constants';
 import { boatModel, type BoatLamp, type BoatModel } from './boatModels';
-import type { LampGlow } from './lightSprites';
+import { HEAD_COOL, type LampGlow } from './lightSprites';
 import { setRiderMount, type RiderMount } from './riders';
 import { seaSurface, seaWaveUniforms, type SeaWaveUniforms } from './sea';
 import { paintMaterial, paletteMaterial } from './shapeKit';
@@ -536,6 +536,10 @@ export class BoatView {
     };
     // A speedboat's bow lamp lights the water like a head lamp; a dinghy's is a running light, white like the stern's.
     add(this.bowLamp, this.model.headLamp ? 'head' : 'reverse', 1);
+    const bow = out[n - 1]!;
+    bow.halfW = this.bowLamp.scale.x / 2;
+    bow.halfH = this.bowLamp.scale.y / 2;
+    bow.tint = HEAD_COOL;
     add(this.sternLamp, 'reverse', -1);
     return n;
   }

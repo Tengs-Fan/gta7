@@ -247,12 +247,13 @@ def headset(b):
     split = Curve([(0.95, 0.395), (1.05, 0.400), (1.10, 0.412), (1.2, 0.44)], 0.01)
     s.region_fn('plastic', lambda P: bike(side)(P)[0] - split(bike(side)(P)[1]), yes, over=('paint',))
     s.stroke(bike(side), np.stack([split(np.linspace(0.98, 1.17, 12)) + 0.002, np.linspace(0.98, 1.17, 12)], 1), 0.003, yes, over=('paint', 'plastic'))
-    lamp = lambda P: bike(side)(P)[0] > 0.52
-    ring = lambda k: [(-0.05, 1.063 - 0.040 * k, 0), (0.040 * k, 1.063 - 0.040 * k, 0.03), (0.078 * k, 1.063 - 0.012 * k, 0.03), (0.074 * k, 1.063 + 0.020 * k, 0.02), (0.045 * k, 1.063 + 0.034 * k, 0.03), (-0.05, 1.063 + 0.036 * k, 0)]
+    lamp = lambda P: bike(side)(P)[0] > 0.50
+    # (Its ends wrap round the headset's nose: lit, it shows from the front quarter.)
+    ring = lambda k: [(-0.05, 1.063 - 0.043 * k, 0), (0.045 * k, 1.063 - 0.043 * k, 0.03), (0.101 * k, 1.063 - 0.010 * k, 0.03), (0.099 * k, 1.063 + 0.020 * k, 0.015), (0.055 * k, 1.063 + 0.036 * k, 0.03), (-0.05, 1.063 + 0.039 * k, 0)]
     s.region('chrome', bike(front), rounded(ring(1.10)), lamp, over=('paint',))
     s.region('throat', bike(front), rounded(ring(1.0)), lamp, over=('chrome',))
     s.lens('head', bike(front), ring(0.96), lamp, ('throat',), u=(0.36, 0.90))
-    b.lamps['head'] = [0.150, 0.073]
+    b.lamps['head'] = [0.190, 0.078]
     walls = s.sunk(('throat', 'head'), 0.004, 'black')
     s.finish()
     b.add(s, walls, group='steer')
@@ -291,7 +292,13 @@ def headset(b):
     e.oval(smooth_line([H(0.178, 1.098, 0.312), H(0.205, 1.094, 0.330), H(0.255, 1.088, 0.338), H(0.305, 1.082, 0.332)], 0.02), 0.0060, 0.0042, 8, 2.6)
     b.add(r, g, e, group='steer')
     m = Part('chrome')
-    m.hose([H(0.150, 1.120, 0.350), H(0.175, 1.165, 0.365), H(0.230, 1.205, 0.385), H(0.270, 1.222, 0.395)], 0.0052, 8, 0.02)
+    stalk = [H(0.150, 1.120, 0.350), H(0.175, 1.165, 0.365), H(0.230, 1.205, 0.385), H(0.270, 1.222, 0.395)]
+    t = Part('chrome', 1)
+    t.hose(stalk, 0.0052, 8, 0.02)
+    u = Part('plastic')
+    u.far = True
+    u.tube(stalk, 0.010, 4)
+    b.add(t, u, group='steer')
     face = xf(b.H, H(0.285, 1.232, 0.392))
     back = np.array([-0.10, 0.06, -1.0])
     q = Part('')

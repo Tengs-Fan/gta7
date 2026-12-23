@@ -10,7 +10,7 @@ import { lampsLit, lampsPowered } from '../sim/lamps';
 import { firingRow, GUN_PORT, SKELETON } from '../sim/pose';
 import { SHERIFF_COLOR, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
 import { chaseOffset, CHASE_TARGET_Y } from './camera';
-import type { LampGlow } from './lightSprites';
+import { HEAD_COOL, HEAD_WARM, type LampGlow } from './lightSprites';
 import { taxiSignTexture } from './textures';
 import { addPanel, addPrism, bendNormals, DentedGeometry, DentedPoints, displace, GeoBuilder, LAMP_ID, leanRoomFor, spanAt, topAt, type DentLike, type Pt } from './vehicleGeometry';
 import { asFittings, keepsPatches, LENS_AMBER, ownFittings, plateText, setLamp, setLensDetail, setPlate, shareFittings } from './vehicleLamps';
@@ -94,6 +94,9 @@ export function headGlow(v: Vehicle, night: number): number {
 }
 
 type Rgb = readonly [number, number, number];
+
+/** The kinds with halogen head lamps, a warm white; the others' are LED or xenon, a cool one. */
+const HALOGEN: ReadonlySet<VehicleKind> = new Set(['taxi', 'compact', 'muscle', 'pickup', 'van', 'bus', 'ambulance', 'firetruck', 'tractor']);
 /**
  * A light bar's lit red and blue lenses (linear RGB; unlit they fall to a tenth of plain red and blue). AgX tone-maps a
  * lamp far above 1 to a near-white core, so with bloom each one's luminance stays above the bloom threshold (2.6) and
@@ -2432,7 +2435,13 @@ export class VehicleView {
     for (const l of this.lamps) {
       if (l.broken) continue;
       if (l.role === 'head') {
-        if (lights) add(l.mesh, 'head', 1);
+        if (lights) {
+          add(l.mesh, 'head', 1);
+          const g = out[n - 1]!;
+          g.halfW = l.mesh.scale.x / 2;
+          g.halfH = l.mesh.scale.y / 2;
+          g.tint = HALOGEN.has(this.kind) ? HEAD_WARM : HEAD_COOL;
+        }
       } else if (l.role === 'tail') {
         if (v.braking) add(l.mesh, 'brake', -1);
         else if (lights) add(l.mesh, 'tail', -1);
