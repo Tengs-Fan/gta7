@@ -59,6 +59,8 @@ const meets = (id, speaker, lines, { gift = null, guest = false, eye = [-0.95, 1
       if (${id !== 'buyer' && id !== 'sergeant'}) {
         k.g.markDone(...k.sim.missions.defs.map((d) => d.id));
         const poi = k.g.poi('${id}'); k.g.teleport(poi.x, poi.z); k.home = { x: poi.x, z: poi.z };
+        // (The one of a scene before was cleared away with everybody else.)
+        people.dismiss('${id}'); people.missed.clear();
         k.c = people.call('${id}');
         const guests = [];
         if (${guest}) { const c = k.person(1, 1, { role: 'mission', height: 0.97, build: 1.05 }); c.contact = 'owner'; guests.push({ c, name: 'The Owner' }); }
@@ -183,6 +185,9 @@ export const SCENES = {
   dex: meets('dex', 'Dex Moreau', [[0.2, 'The Tiburones keep three vans full of my merchandise. They stole it. I want it gone.'], [6.2, 'Burn every van. A gift for the job.']], { gift: 'gun' }),
   vera: meets('vera', 'Vera Salgado', [[0.2, 'The sergeant told the Tiburones who was watching. Now they are coming here. To my hotel.'], [6.2, 'Take this and hold the door. Nobody walks into Hotel Salgado without a reservation.']], { gift: 'gun' }),
   owner: meets('vera', 'Vera Salgado', [[0.2, 'Kai. There is a man in my car.'], [2.8, 'Look at her! Look what he did to her!', 'The Owner'], [6.6, 'He looked at the dents and paid half. Half, Kai.']], { guest: true }),
+  dexFace: meets('dex', 'Dex Moreau', [[0.1, 'Benny will be very quiet from now on. Come see me, there is more.']], { eye: [-0.42, 1.68, 0.95], at: [0, 1.64, 0], fov: 19, every: 9 }),
+  veraFace: meets('vera', 'Vera Salgado', [[0.1, 'At my own hotel? You will pay for that, Kai.']], { eye: [-0.42, 1.64, 0.95], at: [0, 1.6, 0], fov: 19, every: 9 }),
+  sergeantFace: meets('sergeant', 'The Sergeant', [[0.1, 'You hit a man with his hands up! There are rules! I sell them!']], { eye: [-0.42, 1.7, 0.95], at: [0, 1.66, 0], fov: 19, every: 9 }),
   buyer: meets('buyer', 'Buyer', [[0.6, 'You are late. No, you are early. Even my watch is nervous. Give it here.']]),
   sergeant: meets('sergeant', 'The Sergeant', [[0.4, 'Do not shoot! I am a police officer! No. Wait. Forget I said that.'], [6.4, 'That is my pension! That is my pension, blowing into a field!']], { eye: [-1.0, 1.6, 1.25], at: [0, 1.48, 0], fov: 50 }),
   // Life on the pavement: against a wall, a cigarette close up, a bus stop, a talk on a bench, one reading there, a call.
