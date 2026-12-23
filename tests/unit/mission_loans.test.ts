@@ -9,6 +9,7 @@ import type { MissionCtx } from '../../src/sim/missions/runner';
 import { missionSpots } from '../../src/sim/missions/spots';
 import type { Sim } from '../../src/sim/sim';
 import type { WeaponId } from '../../src/sim/specs';
+import { robTheBank } from './bank_bot';
 import { aimAt, input, makeSim, step, teleport } from './helpers';
 import { CHAPTER1 } from './story2_helpers';
 
@@ -129,8 +130,7 @@ function pass(sim: Sim, id: string, during: (m: MissionCtx) => void): void {
     sim.missions.noBust = true;
     stepUntil(sim, () => objective(sim) === 'Go to the First Azura Bank', 20);
     during(m);
-    teleport(sim, spots.bank.x, spots.bank.z);
-    stepUntil(sim, () => objective(sim) === 'Get in the getaway car', 40);
+    robTheBank(sim);
     const car = m.vehicles[0]!;
     enterVehicle(sim, car);
     stepUntil(sim, () => objective(sim) === 'Escape to the Marina', 2);

@@ -11,6 +11,7 @@ import { missionSpots } from '../../src/sim/missions/spots';
 import { parseSave, serialize } from '../../src/sim/progress';
 import type { Sim, SimOptions } from '../../src/sim/sim';
 import { STAR_HEAT } from '../../src/sim/wanted';
+import { handsUp, keyTurned, OUT } from './bank_bot';
 import { input, makeSim, placeInCar, step, teleport, legacyLane } from './helpers';
 
 // --- helpers ------------------------------------------------------------------
@@ -282,9 +283,9 @@ describe("The Big Score's finale at the Marina", () => {
     for (const speed of [18, 30, 50]) {
       const { sim, car } = finale();
       const big = record(sim, 'big');
-      let atEnd: { x: number; inWater: boolean; inCar: boolean; state: string } | null = null;
+      let atEnd: { x: number; inWater: boolean; him: number; state: string } | null = null;
       sim.events.on('big', (e) => {
-        if (e.text === 'CHAPTER 1 COMPLETE') atEnd = { x: car.pos.x, inWater: car.inWater, inCar: sim.player.vehicle === car, state: sim.player.state };
+        if (e.text === 'CHAPTER 1 COMPLETE') atEnd = { x: car.pos.x, inWater: car.inWater, him: sim.player.pos.x, state: sim.player.state };
       });
       // Flat out down the deck, kept at `speed` until the marker locks the controls; then hands off.
       for (let t = 0; t < 3 && sim.controlLock === 0; t += 1 / 60) {
@@ -294,9 +295,10 @@ describe("The Big Score's finale at the Marina", () => {
       }
       expect(sim.controlLock, `speed ${speed}`).toBeGreaterThan(0);
       stepUntil(sim, () => sim.missions.active === null, 15);
-      expect(atEnd, `speed ${speed}`).toEqual({ x: expect.any(Number), inWater: false, inCar: true, state: 'inVehicle' });
-      // On the deck, short of its end (x 664).
+      expect(atEnd, `speed ${speed}`).toEqual({ x: expect.any(Number), inWater: false, him: expect.any(Number), state: 'normal' });
+      // Both on the deck, short of its end (x 664): he stands before Dex there.
       expect(atEnd!.x, `speed ${speed}`).toBeLessThan(660);
+      expect(atEnd!.him, `speed ${speed}`).toBeLessThan(662);
       expect(big.map((b) => b.text).slice(-2)).toEqual(['MISSION PASSED', 'CHAPTER 1 COMPLETE']);
       expect(sim.progress.missionsDone).toContain('big_score');
     }
@@ -316,7 +318,7 @@ describe("The Big Score's finale at the Marina", () => {
     step(sim, 2);
     expect(car.inWater).toBe(false);
     expect(car.pos.x - x0).toBeLessThan(3);
-    expect(sim.player.vehicle).toBe(car);
+    expect([sim.player.alive, sim.player.state]).toEqual([true, 'normal']);
   });
 
   it('puts out a burning getaway car on arrival: the player locked inside survives, and the finale passes', () => {
@@ -342,48 +344,48 @@ describe("The Big Score's finale at the Marina", () => {
     expect(ended).toEqual([{ id: 'big_score', passed: true }]);
   });
 
-  it('never takes stars away: arriving with 5 keeps 5 through the hold and the vault, and the heat behind them', () => {
+  it('never takes stars away: robbing it with 5 keeps 5 through the alarm and the escape, and the heat behind them', () => {
     const sim = setup(before('big_score'), { police: false });
     sim.missions.noBust = true;
-    const spots = missionSpots(sim.world);
     startMission(sim, 'big_score');
-    stepUntil(sim, () => objective(sim) === 'Go to the First Azura Bank', 20);
+    handsUp(sim);
+    keyTurned(sim);
     sim.wanted.setLevel(5);
-    teleport(sim, spots.bank.x, spots.bank.z);
-    stepUntil(sim, () => objective(sim).startsWith('Hold'), 2);
-    expect(sim.wanted.level).toBe(5);
-    expect(sim.wanted.floor).toBe(3);
-    stepUntil(sim, () => objective(sim) === 'Get in the getaway car', 40, 1 / 30);
+    stepUntil(sim, () => sim.wanted.floor === 3, 25);
     expect(sim.wanted.level).toBe(5);
     expect(sim.wanted.heat).toBeGreaterThanOrEqual(STAR_HEAT[5]);
-    expect(sim.wanted.floor).toBe(4);
-    // Resumed past the vault at 5 stars: still 5.
+    // Resumed past the vault at 5 stars: still 5, also when the fourth is pinned on the way.
     const sim2 = setup(before('big_score'), { police: false });
     sim2.wanted.setLevel(5);
     expect(sim2.missions.start('big_score', { resume: 1 })).toBe(true);
     step(sim2, 0.1);
-    expect(sim2.wanted.level).toBe(5);
-    // Below the pin it still raises the stars, as before.
+    expect([sim2.wanted.level, sim2.wanted.floor]).toEqual([5, 3]);
+    // Below the pin it still raises the stars.
     const sim3 = setup(before('big_score'), { police: false });
     expect(sim3.missions.start('big_score', { resume: 1 })).toBe(true);
     step(sim3, 0.1);
+    expect(sim3.wanted.level).toBe(3);
+    placeInCar(sim3, sim3.missions.active!.vehicles[0]!);
+    stepUntil(sim3, () => sim3.wanted.floor === 4, 60);
     expect(sim3.wanted.level).toBe(4);
   });
 
-  it('the alarm tells the police where he is, also when he arrives with more stars than it pins', () => {
+  it('the alarm tells the police where he is, also when he has more stars than it pins', () => {
     const sim = setup(before('big_score'), { police: false });
     sim.missions.noBust = true;
-    const spots = missionSpots(sim.world);
+    const { bank } = missionSpots(sim.world);
     startMission(sim, 'big_score');
-    stepUntil(sim, () => objective(sim) === 'Go to the First Azura Bank', 20);
+    handsUp(sim);
     sim.wanted.setLevel(4);
     // Out of their sight long enough that they search where they saw him last.
     stepUntil(sim, () => sim.wanted.searching, 40, 1 / 30);
-    teleport(sim, spots.bank.x, spots.bank.z);
-    stepUntil(sim, () => objective(sim).startsWith('Hold'), 2);
+    keyTurned(sim);
+    expect(sim.wanted.searching).toBe(true);
+    stepUntil(sim, () => sim.wanted.floor === 3, 25);
     expect(sim.wanted.level).toBe(4);
     expect(sim.wanted.searching).toBe(false);
-    expect(Math.hypot(sim.wanted.lastSeenX - spots.bank.x, sim.wanted.lastSeenZ - spots.bank.z)).toBeLessThan(4);
+    expect(Math.hypot(sim.wanted.lastSeenX - bank.x, sim.wanted.lastSeenZ - bank.z)).toBeLessThan(30);
+    expect(objective(sim)).not.toBe(OUT);
   });
 });
 

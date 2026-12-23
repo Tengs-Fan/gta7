@@ -50,15 +50,30 @@ function atGunpoint(sim: Sim, c: Character): boolean {
   return d < 22 && (dx * Math.sin(p.heading) + dz * Math.cos(p.heading)) / d > 0.97;
 }
 
-/** Hands up where they stand, or down on the floor. */
-function yields(sim: Sim, c: Character, hands: boolean): void {
-  if (!c.alive) return;
-  const b = c.brain!;
-  b.mode = 'cower';
-  b.modeTimer = 9;
-  b.threat = sim.player;
-  c.surrendered = hands;
-  c.moveSpeed = 0;
+/** Who does as he is told, and whether with his hands up or down on the floor. For as long as the script says so. */
+type Held = Map<Character, boolean>;
+
+function keepHeld(m: MissionCtx): Held {
+  const held: Held = new Map();
+  m.watch(() => {
+    for (const [c, hands] of held) {
+      if (!c.alive || c.removed) continue;
+      const b = c.brain!;
+      b.mode = 'cower';
+      b.modeTimer = 1;
+      b.threat = m.sim.player;
+      c.shopAct = hands ? 1 : 0;
+      c.moveSpeed = 0;
+    }
+  });
+  return held;
+}
+
+/** He is let go of, to do what the script has for him. */
+function letGo(held: Held, c: Character): void {
+  held.delete(c);
+  c.shopAct = 0;
+  c.brain!.mode = 'stand';
 }
 
 /** In by the front door, a gun out, and everybody's hands up. */
@@ -86,7 +101,7 @@ function* theHall(m: MissionCtx, hold: BankHold): Script {
 }
 
 /** The manager's key, the vault's twenty seconds, and the teller who is going to be brave. Whether the alarm rang before its time. */
-function* theVault(m: MissionCtx, hold: BankHold): Script {
+function* theVault(m: MissionCtx, hold: BankHold, held: Held): Script {
   const { sim } = m;
   const { manager } = hold;
   const place = sim.world.places.bank!;
@@ -98,8 +113,7 @@ function* theVault(m: MissionCtx, hold: BankHold): Script {
     yield m.until(() => !manager.alive || (sim.distToPlayer(manager.pos.x, manager.pos.z) < MANAGER_NEAR && !sim.player.vehicle));
     if (manager.alive) {
       m.call(MANAGER, BANK_LINES[MANAGER]!.key![0]!);
-      manager.surrendered = false;
-      manager.brain!.mode = 'stand';
+      letGo(held, manager);
       m.objective('Follow the manager to the vault');
       walkTo(sim, manager, lock.x, lock.z, 2.3);
       let t = 0;
@@ -114,7 +128,7 @@ function* theVault(m: MissionCtx, hold: BankHold): Script {
     yield* m.goTo(lock.x, lock.z, { radius: 1.3, label: 'Vault', onFoot: true });
   } else {
     manager.heading = Math.atan2(place.at(vault.panel.x, vault.panel.d + 1).x - manager.pos.x, place.at(vault.panel.x, vault.panel.d + 1).z - manager.pos.z);
-    yields(sim, manager, true);
+    held.set(manager, true);
     m.call(...TWENTY);
   }
   m.objective('Keep your gun on the hall while the vault opens');
@@ -136,8 +150,7 @@ function* theVault(m: MissionCtx, hold: BankHold): Script {
     if (brave && !rang && tries < TELLER_TAKES && open > TELLER_TRIES) {
       if (tries < 0) {
         tries = 0;
-        brave.surrendered = false;
-        brave.brain!.mode = 'stand';
+        letGo(held, brave);
         mark = m.markEnemy(brave, 'Going for the alarm');
         m.objective('Point your gun at the teller before the alarm goes');
       }
@@ -147,12 +160,12 @@ function* theVault(m: MissionCtx, hold: BankHold): Script {
       }
       if (!brave.alive || atGunpoint(sim, brave)) {
         tries = TELLER_TAKES;
-        yields(sim, brave, true);
+        held.set(brave, true);
         calm();
         m.objective('Keep your gun on the hall while the vault opens');
       } else if ((tries += dt) >= TELLER_TAKES) {
         rang = true;
-        yields(sim, brave, false);
+        held.set(brave, false);
         calm();
         hold.setAlarm(true);
         pinWanted(sim, 3);
@@ -290,11 +303,11 @@ export const bigScore: MissionDef = {
       sim.player.armor = 100;
       if (!resumed) {
         yield* theHall(m, hold);
-        const everybody = [hold.guard, hold.manager, ...hold.tellers].filter((c): c is Character => !!c);
-        for (const c of everybody) yields(sim, c, true);
-        for (const c of hold.customers) yields(sim, c, false);
+        const held = keepHeld(m);
+        for (const c of [hold.guard, hold.manager, ...hold.tellers]) if (c) held.set(c, true);
+        for (const c of hold.customers) held.set(c, false);
         const front = theFront(m);
-        yield* theVault(m, hold);
+        yield* theVault(m, hold, held);
         yield* theBags(m, hold);
         front();
         m.checkpoint(1);

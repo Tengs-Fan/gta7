@@ -395,12 +395,12 @@ export class Places {
   /** The floor of the bank (and its steps, as a slope) at (x, z), which stands over the pavement: 0 anywhere else. */
   floorAt(x: number, z: number): number {
     const b = this.bank;
-    if (!b || x < b.rect.minX - 1.5 || x > b.rect.maxX + 1.5 || z < b.rect.minZ || z > b.rect.maxZ) return 0;
+    if (!b || x < b.rect.minX - 1.5 || x > b.rect.maxX + 1.5 || z < b.rect.minZ || z > b.rect.maxZ) return -Infinity;
     const p = b.local(x, z);
     const { back, d, rise } = b.plan;
-    if (p.d >= d) return p.d < d + BACK_STEPS.deep && Math.abs(p.x - back.x) < BACK_STEPS.half ? CURB_H + rise * (1 - (p.d - d) / BACK_STEPS.deep) : 0;
+    if (p.d >= d) return p.d < d + BACK_STEPS.deep && Math.abs(p.x - back.x) < BACK_STEPS.half ? CURB_H + rise * (1 - (p.d - d) / BACK_STEPS.deep) : -Infinity;
     if (p.d >= 0) return b.floor;
-    return p.d > -STEPS && Math.abs(p.x - b.plan.door.x) < STEPS_HALF ? CURB_H + b.plan.rise * (1 + p.d / STEPS) : 0;
+    return p.d > -STEPS && Math.abs(p.x - b.plan.door.x) < STEPS_HALF ? CURB_H + b.plan.rise * (1 + p.d / STEPS) : -Infinity;
   }
 
   /** Whether a shop's front stands between two people near each other: one in its room and one outside, neither at the door. */
