@@ -56,23 +56,28 @@ function wallLamp(near: GeoBuilder, far: GeoBuilder, glass: GeoBuilder, p: WallL
   tube(glass, at(0.62, -0.05), at(0.62, 0.01), 0.045, 0.06, 8, WARM);
 }
 
+/** Every lantern: its post into `posts` (the promenade's railings and the parks' things share one material and its draws), its panes into `glass`. */
+export function lanternPosts(view: CityView, posts: LodBatch, glass: GeoBuilder): void {
+  for (const p of view.world.parkLamps) {
+    posts.open(p.x, p.z);
+    lantern(posts.near, posts.far, glass, p);
+  }
+  for (const p of wallLamps(view.world.layout)) {
+    posts.open(p.x, p.z);
+    wallLamp(posts.near, posts.far, glass, p);
+  }
+}
+
 export class Lanterns {
   private readonly glass = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
   /** `glass`: what else shines with them. */
   constructor(view: CityView, glass: GeoBuilder) {
-    const posts = new LodBatch();
-    for (const p of view.world.parkLamps) {
-      posts.open(p.x, p.z);
-      lantern(posts.near, posts.far, glass, p);
+    if (view.software) {
+      const posts = new LodBatch();
+      lanternPosts(view, posts, glass);
+      view.addLod(posts, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 'lantern-posts', true);
     }
-    for (const p of wallLamps(view.world.layout)) {
-      posts.open(p.x, p.z);
-      wallLamp(posts.near, posts.far, glass, p);
-    }
-    const iron = new THREE.MeshStandardMaterial({ name: 'lantern-posts', vertexColors: true, roughness: 0.55, metalness: 0.3 });
-    view.addLod(posts, iron, 'lantern-posts', true, view.chunkSize * 3);
-    view.lit.things.push(iron);
     this.glass.name = 'lantern-glass';
     view.add(glass.build(), this.glass, { name: 'lantern-glass', split: false });
   }

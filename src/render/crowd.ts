@@ -9,6 +9,7 @@ import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/m
 import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { fistsUp, SHOVE } from '../sim/combat';
+import { speaksAs } from '../sim/missions/contacts';
 import { cowerHandsUp } from '../sim/peds';
 import {
   aimed, aimFrame, anchor, cycleFraction, hipSpread, makeFootTarget, makeTrunk, makeWeaponPose, reloading, SKELETON, stanceFoot, trunkPose,
@@ -18,6 +19,7 @@ import {
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { AvatarCrowd } from './avatars';
 import { hash, makeAct, type Body, type Mien } from './people/body';
+import { moodOf, quietMood } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, HEAD, LEGS, PELVIS } from './people/rig';
@@ -2607,7 +2609,16 @@ export class CrowdView {
       pole.copy(high).negate().addScaledVector(left, -0.4).addScaledVector(fwd, -0.3);
       this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.25), S.d1.copy(high), pole);
       const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
-      this.put(gun ?? this.phone, b.carried(1, gun ? ROD : PHONE_READ, S.inst), gun ? 0xffffff : 0x6f8f66);
+      if (gun) {
+        // Flat on the palm, the grip to whoever takes it, the muzzle aside and a little back at himself.
+        const y = S.pb.copy(fwd).multiplyScalar(-0.94).addScaledVector(left, -0.34).normalize();
+        const x = S.d1.copy(high).negate();
+        const z = S.d2.crossVectors(x, y).normalize();
+        const { grip } = WEAPON_POINTS.pistol;
+        S.inst.makeBasis(x.crossVectors(y, z), y, z).setPosition(S.pa.addScaledVector(high, 0.03));
+        S.inst.multiply(S.weapon.makeTranslation(-grip.x, -grip.y - 0.02, -grip.z - 0.05));
+        this.put(gun, S.inst, 0xffffff);
+      } else this.put(this.phone, b.carried(1, PHONE_READ, S.inst), 0x6f8f66);
       free = 1;
     } else if (smokes) {
       this.smoking(c, b, s);
@@ -2647,6 +2658,9 @@ export class CrowdView {
     const mode = c.brain?.mode;
     const talks = this.speakerOf(c);
     if (talks === c && m.speaks === 0) babble(this.time, c.id, m);
+    // One of the story's people, as he says his line or hears another's.
+    const story = c.contact || c.talk ? this.storyName(c) : null;
+    if (story && this.time < this.said.until && this.said.speaker === story && moodOf(story, this.said.text, 1 - (this.said.until - this.time) / this.said.lasts, m)) return;
     const ran = this.time - (this.ranFrom.get(c) ?? -Infinity) < RUNS_LOW;
     if (mode === 'flee' || mode === 'cower' || c.act === 'duck' || ran) m.fear = 1;
     else if (c.punchTimer > 0 || mode === 'fight' || fistsUp(c) || this.boxed.has(c)) m.anger = 1;
@@ -2654,7 +2668,19 @@ export class CrowdView {
     else if (c.act === 'gawk') m.fear = 0.35;
     else if (talks) m.smile = 0.25 + 0.75 * Math.max(0, Math.sin(this.time * 0.7 + hash(c.id, 71) * 7));
     else if (c.hailTimer > 0) m.smile = 0.5;
+    else if (story) quietMood(story, m);
   }
+
+  /** The name `c`'s lines in the story go by: his own, or that of whoever says this one to the player's face. */
+  private storyName(c: Character): string | null {
+    return speaksAs(c) ?? (c.talk?.speaks && c.talk.to.isPlayer ? this.said.speaker : null);
+  }
+
+  /** A line of the story begins ('' ends the one there is), for the face of whoever says it. */
+  noteSaid(speaker: string, text: string, lasts: number): void {
+    Object.assign(this.said, { speaker, text, lasts: Math.max(lasts, 0.1), until: this.time + lasts });
+  }
+  private readonly said = { speaker: '', text: '', lasts: 1, until: -1 };
 
   /** The vehicle the player drawn as himself is in. */
   get localVehicle(): Vehicle | null {

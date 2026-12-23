@@ -157,7 +157,7 @@ export class CountryView {
     this.fields.setTier(CROP_RING[tier], tier);
     setLandTier(this.land, tier === 'high');
     this.life.setTier(tier);
-    this.meadow.setSpread(tier === 'high' || tier === 'medium' ? tier : null);
+    this.meadow.setEnabled(tier === 'high');
     this.flowerRing = FLOWER_RING[tier];
     this.vergeRing = VERGE_RING[tier];
   }

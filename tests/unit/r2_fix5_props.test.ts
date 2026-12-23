@@ -11,6 +11,7 @@ import { LEG_VERTICES } from '../../src/render/setPieceModels';
 import { VEHICLE_SPECS } from '../../src/sim/specs';
 import { WATER_Y } from '../../src/world/constants';
 import type { Prop } from '../../src/world/layout';
+import { wallLamps } from '../../src/world/wallLamps';
 import { makeSim, world } from './helpers';
 
 vi.hoisted(() => {
@@ -115,7 +116,8 @@ describe('street lamps glow by themselves', () => {
     expect(halos, 'a lampHalos Points').toBeInstanceOf(THREE.Points);
     expect(lamps.length).toBeGreaterThan(500);
     const pos = halos.geometry.getAttribute('position');
-    expect(pos.count).toBe(lamps.length);
+    // The parks' lanterns (world/parkLamps.ts) follow the street lamps in the same batch.
+    expect(pos.count).toBe(lamps.length + world().parkLamps.length + wallLamps(world().layout).length);
     const L = world().layout.props;
     const bad: string[] = [];
     lamps.forEach((pi, k) => {
