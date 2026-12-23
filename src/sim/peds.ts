@@ -637,11 +637,18 @@ export class PedSystem {
       case 'cross':
         this.crossWait(c, b, dt);
         break;
-      case 'idle':
+      case 'idle': {
+        // On his way back to the car he ran from (panic.ts).
+        const car = this.sim.panic.returning.get(c);
+        if (car) {
+          this.steer(c, car.x, car.z, 2.8, dt);
+          break;
+        }
         c.moveSpeed = 0;
         b.modeTimer -= dt;
         if (b.modeTimer <= 0) b.mode = 'wander';
         break;
+      }
       case 'flee':
         this.doFlee(c, b, dt);
         break;

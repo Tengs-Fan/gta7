@@ -37,6 +37,7 @@ for (const seed of seeds) {
     me.inventory.current = 'rifle';
     me.inventory.infinite = true;
     sim.wanted.setLevel(level);
+    const began = new Set(sim.vehicles.filter((v) => !v.driver));
     const inside = new Set<Vehicle>();
     const start = new Map<Vehicle, number>();
     const entered = new Set<Vehicle>();
@@ -96,9 +97,36 @@ for (const seed of seeds) {
     me.inventory.current = 'fists';
     const count = (r: number) => sim.vehicles.filter((v) => civilian(v) && d(v) < r).length;
     const after: number[] = [];
-    for (let i = 0, t = 0; t < 120; i++, t = i * DT) {
+    // Everything on the road within 160 m as the fight ends: what of it is still in the way 45 and 90 s later, nobody at
+    // the wheel or going nowhere, and whether he could see it then.
+    const mixed = sim.vehicles.filter((v) => !v.removed && !v.persistent && v.owner === 'traffic' && !v.spec.police && v !== me.vehicle && d(v) < 160);
+    const inTheWay = (v: Vehicle) => !v.removed && (v.driver ? v.stuckTime > 25 : sim.roads.nearestLane(v.pos.x, v.pos.z).dist < 2.6);
+    for (let i = 0, t = 0; t < Number(arg('after', '120')); i++, t = i * DT) {
       sim.update(DT, footCam(sim, yaw0 + (Math.floor(t / 8) % 2 ? Math.PI : 0), {}, neutralInput()));
       if (i === 600 || i === 1800 || i === 3600 || i === 7199) after.push(count(100));
+      if (process.argv.includes('--jam') && i % 900 === 0) {
+        console.log(`-- ${t.toFixed(0)} s after`);
+        for (const v of sim.vehicles) {
+          const ai = v.ai;
+          if (v.removed || !v.driver || !ai || v.driver.isPlayer || d(v) > 90 || v.stuckTime < 8) continue;
+          const b = ai.blocker as { id: number; kind?: string; pos: { x: number; z: number } } | null;
+          console.log(`   #${v.id} ${v.kind} ${v.pos.x.toFixed(0)},${v.pos.z.toFixed(0)} heading ${((v.heading * 180) / Math.PI).toFixed(0)} stuck ${v.stuckTime.toFixed(0)} ${ai.limiter} ${ai.policy} ${ai.manoeuvre?.kind ?? ''} blocker ${b ? `#${b.id} ${b.kind ?? 'person'} ${b.pos.x.toFixed(0)},${b.pos.z.toFixed(0)}` : '-'} keepOut ${!!ai.keepOut} ease ${ai.ease ? 'yes' : 'no'} speed ${v.speed.toFixed(1)} throttle ${v.controls.throttle.toFixed(1)} handbrake ${v.controls.handbrake} door ${v.doorOpen} hold ${ai.hold}`);
+        }
+      }
+      if (process.argv.includes('--fetch') && i % 300 === 0) for (const q of sim.panic.strays) {
+        const b = sim.panic.bailed.find((w) => w.car === q.car);
+        const c = b?.driver ?? q.car.lastDriver;
+        console.log(`  ${t.toFixed(0)} s #${q.car.id} ${d(q.car).toFixed(0)} m off, goes ${q.goes} unseen ${q.unseen.toFixed(1)} visible ${sim.isVisible(q.car.pos.x, 0, q.car.pos.z)} | ${b ? `coming (back ${b.back})` : 'nobody coming'} ${c ? `${c.state} ${c.removed ? 'removed' : ''} ${c.brain?.mode} ${Math.hypot(c.pos.x - q.car.pos.x, c.pos.z - q.car.pos.z).toFixed(0)} m from it, speed ${c.speed.toFixed(1)}, seen ${sim.isVisible(c.pos.x, c.pos.y, c.pos.z)}` : 'no owner'}`);
+      }
+      if (i === 2700 || i === 5400) {
+        const bad = mixed.filter(inTheWay);
+        add(i === 2700 ? 'way45' : 'way90', bad.length);
+        if (i === 5400) {
+          if (process.argv.includes('--way')) for (const v of bad) console.log(`IN THE WAY seed ${seed} ${name}: #${v.id} ${v.kind} owner ${v.owner} ${v.usedByPlayer ? 'his ' : ''}${v.destroyed ? 'wreck ' : ''}${v.drivable ? '' : 'undrivable '}door ${v.doorOpen} tag '${v.missionTag}' ${d(v).toFixed(0)} m off, lane ${sim.roads.nearestLane(v.pos.x, v.pos.z).dist.toFixed(1)}, at ${v.pos.x.toFixed(0)},${v.pos.z.toFixed(0)}, last driver ${v.lastDriver ? `${v.lastDriver.role} ${v.lastDriver.state}` : '-'}, zones ${sim.panic.zones.length}, stray ${sim.panic.strays.some((q) => q.car === v)}, there when it began ${began.has(v)}`);
+          add('empty90', bad.filter((v) => !v.driver).length);
+          add('seen90', bad.filter((v) => sim.isVisible(v.pos.x, v.pos.y, v.pos.z)).length);
+        }
+      }
     }
     const stuck = sim.vehicles.filter((v) => civilian(v) && d(v) < 160 && v.stuckTime > 20).length;
     if (trace) for (const v of sim.vehicles) if (!v.removed && v.driver && d(v) < 160 && v.stuckTime > 20) {
@@ -120,4 +148,5 @@ for (const seed of seeds) {
     console.log(`seed ${seed} ${name.padEnd(8)} | within 45 m: ${f1(carSecs / FIGHT)} cars, ${f1(sit / FIGHT)} of them standing | drove in after 3 s: ${entered.size}, closing ${f1(towards)} car-s | first ${out.length} gone after ${f1(median(out))} s (worst ${f1(Math.max(0, ...out))}) | crashes ${hit}, in walls ${wall} | after 10/30/60/120 s: ${after.join('/')} cars, stuck ${stuck}, left in lanes ${left} | ${Object.entries(sim.panic.counts).map(([k, n]) => `${k} ${n}`).join(' ')}`);
   }
 }
-console.log(`MEAN | in ${f1(mean(rows.in!))}, standing ${f1(mean(rows.sit!))} | drove in ${f1(mean(rows.entered!))}, closing ${f1(mean(rows.towards!))} car-s | gone after median ${f1(median(rows.out ?? []))} s, still there at the end ${(rows.out ?? []).filter((t) => t >= FIGHT).length}/${(rows.out ?? []).length} | crashes ${f1(mean(rows.hits!))} walls ${f1(mean(rows.wall!))} | back ${['a0', 'a1', 'a2', 'a3'].map((k) => f1(mean(rows[k]!))).join('/')} stuck ${f1(mean(rows.stuck!))} left ${f1(mean(rows.left!))}`);
+const sum = (k: string) => rows[k]!.reduce((a, b) => a + b, 0);
+console.log(`MEAN | in ${f1(mean(rows.in!))}, standing ${f1(mean(rows.sit!))} | drove in ${f1(mean(rows.entered!))}, closing ${f1(mean(rows.towards!))} car-s | gone after median ${f1(median(rows.out ?? []))} s, still there at the end ${(rows.out ?? []).filter((t) => t >= FIGHT).length}/${(rows.out ?? []).length} | crashes ${f1(mean(rows.hits!))} walls ${f1(mean(rows.wall!))} | back ${['a0', 'a1', 'a2', 'a3'].map((k) => f1(mean(rows[k]!))).join('/')} stuck ${f1(mean(rows.stuck!))} left ${f1(mean(rows.left!))} | IN THE WAY, all runs: 45 s after ${sum('way45')}, 90 s after ${sum('way90')} (${sum('empty90')} empty, ${sum('seen90')} in his sight) in ${rows.way90!.length} fights`);

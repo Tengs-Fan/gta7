@@ -43,6 +43,22 @@ const FLED = 70;
 const FLEE_MAX = 22;
 /** One who left his car comes back to it from this near (m), once the zone is this small a share of its size. */
 const BACK_FROM = 45;
+/** ...or from this near when he can see it from where he stands. */
+const BACK_IN_SIGHT = 80;
+/**
+ * What a fight leaves standing in the road (a car its driver ran from and does not come back to, one whose driver is
+ * dead, one wedged for WEDGED s) is cleared away once the street has calmed down, when no player has had it in sight for
+ * UNSEEN s or is within CLEAR_NEAR m of it. Where a player is by it or looking at it, its driver comes back for it
+ * instead, on foot from a place out of sight FETCH_FROM m off. A car a player has driven stays.
+ */
+const WEDGED = 20;
+const UNSEEN = 4;
+const CLEAR_NEAR = 25;
+/** Looked for this far (m) beyond the reach of the fight. */
+const LEFT_WITHIN = 125;
+const FETCH_FROM = [28, 75] as const;
+/** Times he sets out for it before it is left where it is. */
+const FETCH_GOES = 3;
 /** Someone held up trying to flee for this long (s) with the fight still on gets out. */
 const TRAPPED = 5;
 
@@ -82,6 +98,17 @@ interface Bailed {
   back: boolean;
 }
 
+/** A car a fight left in the road. */
+interface Stray {
+  car: Vehicle;
+  zone: Zone;
+  /** Seconds out of every player's sight. */
+  unseen: number;
+  /** Times its driver has set out to fetch it, and when he may next. */
+  goes: number;
+  next: number;
+}
+
 export class PanicSystem implements SimSystem {
   readonly id = 'panic';
   // Before the vehicle AI runs, so what he decides is what he drives this frame.
@@ -89,6 +116,11 @@ export class PanicSystem implements SimSystem {
   readonly zones: Zone[] = [];
   readonly scares = new Map<Character, Scare>();
   readonly bailed: Bailed[] = [];
+  readonly strays: Stray[] = [];
+  /** Those walking back to their cars, and the door each makes for (PedSystem walks them). */
+  readonly returning = new Map<Character, { x: number; z: number }>();
+  /** Telemetry: strays cleared away. */
+  cleared = 0;
   /** Telemetry: every move begun. */
   readonly counts: Record<PanicMove, number> = { reverse: 0, turn: 0, flee: 0, freeze: 0, bail: 0, back: 0, about: 0 };
   private readonly rng: Rng;
@@ -122,6 +154,8 @@ export class PanicSystem implements SimSystem {
     this.zones.length = 0;
     this.scares.clear();
     this.bailed.length = 0;
+    this.strays.length = 0;
+    this.returning.clear();
     this.rams.length = 0;
     this.aimed.clear();
   }
@@ -186,22 +220,35 @@ export class PanicSystem implements SimSystem {
       return;
     }
     this.watchAim(dt);
-    if (this.zones.length === 0 && this.scares.size === 0 && this.bailed.length === 0) return;
+    if (this.zones.length === 0 && this.scares.size === 0 && this.bailed.length === 0 && this.strays.length === 0) return;
     const now = sim.time;
     while (this.rams.length > 0 && now - this.rams[0]!.at > RAM_MEMORY) this.rams.shift();
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const k = this.zones[i]!;
       const quiet = now - k.last - QUIET_FOR;
       k.r = k.reach * clamp(1 - quiet / CALM_IN, 0, 1);
-      if (k.r <= 0.5) this.zones.splice(i, 1);
+      if (k.r > 0.5) continue;
+      this.zones.splice(i, 1);
+      // Over: nobody keeps out of it any more.
+      for (const v of sim.vehicles)
+        if (v.ai && v.ai.keepOut === k) {
+          v.ai.keepOut = null;
+          v.ai.replan();
+        }
     }
     this.scan -= dt;
     if (this.scan <= 0) {
       this.scan = 0.2;
       this.look();
+      this.clearAway(0.2);
     }
     for (const s of [...this.scares.values()]) this.act(s, dt);
-    for (let i = this.bailed.length - 1; i >= 0; i--) if (this.walkBack(this.bailed[i]!)) this.bailed.splice(i, 1);
+    for (let i = this.bailed.length - 1; i >= 0; i--) {
+      const b = this.bailed[i]!;
+      if (!this.walkBack(b)) continue;
+      this.returning.delete(b.driver);
+      this.bailed.splice(i, 1);
+    }
   }
 
   /** A player's gun held on someone at the wheel. */
@@ -280,6 +327,75 @@ export class PanicSystem implements SimSystem {
         if (v.spec.class === 'car' && this.begin(v, 'turn', false)) this.counts.about++;
       }
     }
+  }
+
+  /** Finds what the fights leave in the road, and has it gone once they are over and nobody is looking. */
+  private clearAway(dt: number): void {
+    const sim = this.sim;
+    const now = sim.time;
+    // A police car whose crew is dead or gone is left behind like any other.
+    const crewless = (v: Vehicle) => v.occupants().length === 0 && !sim.roadblocks.isParked(v) && !sim.characters.some((c) => !c.removed && c.alive && c.brain?.car === v);
+    const inTheWay = (v: Vehicle) =>
+      !v.removed && !v.destroyed && !v.usedByPlayer && !v.persistent && v.missionTag === '' && (v.owner === 'traffic' ? !v.driver || !v.driver.alive || v.stuckTime > WEDGED : v.owner === 'police' && crewless(v));
+    for (const k of this.zones)
+      for (const v of sim.vehicles)
+        if (inTheWay(v) && Math.hypot(v.pos.x - k.x, v.pos.z - k.z) < k.reach + LEFT_WITHIN && !this.strays.some((s) => s.car === v)) this.strays.push({ car: v, zone: k, unseen: 0, goes: 0, next: 0 });
+    for (let i = this.strays.length - 1; i >= 0; i--) {
+      const s = this.strays[i]!;
+      const v = s.car;
+      if (!inTheWay(v)) {
+        this.strays.splice(i, 1);
+        continue;
+      }
+      // Its driver on his way back to it, or somebody getting in.
+      const wanted = this.bailed.some((b) => b.car === v) || sim.characters.some((c) => !c.removed && c.enterTarget === v) || v.occupants().some((c) => c.isPlayer);
+      const calm = now - s.zone.last > QUIET_FOR + CALM_IN;
+      if (wanted || !calm || sim.distToPlayer(v.pos.x, v.pos.z) < CLEAR_NEAR || sim.isVisible(v.pos.x, v.pos.y, v.pos.z)) {
+        s.unseen = 0;
+        if (!wanted && calm && v.owner === 'traffic' && !v.driver && v.drivable && s.goes < FETCH_GOES && now >= s.next) {
+          s.next = now + 1;
+          if (this.fetch(s)) s.goes++;
+        }
+        continue;
+      }
+      s.unseen += dt;
+      if (s.unseen < UNSEEN) continue;
+      this.strays.splice(i, 1);
+      sim.removeVehicle(v);
+      this.cleared++;
+    }
+  }
+
+  /** Its driver sets out to fetch the car, from a spot on its street that no player sees; false when there is none now. */
+  private fetch(s: Stray): boolean {
+    const sim = this.sim;
+    const v = s.car;
+    let c = v.lastDriver && !v.lastDriver.removed ? v.lastDriver : null;
+    // Dead, he does not come; in somebody's sight, he is not to be moved.
+    if (c && (!c.alive || c.isPlayer || c.role !== 'civilian' || c.vehicle || sim.isVisible(c.pos.x, c.pos.y, c.pos.z))) return false;
+    const lane = sim.roads.nearestLane(v.pos.x, v.pos.z).lane;
+    for (let tries = 0; tries < 12; tries++) {
+      const along = this.rng.range(FETCH_FROM[0], FETCH_FROM[1]) * (this.rng.chance(0.5) ? 1 : -1);
+      const side = (lane.line.width / 2 + 2) * (this.rng.chance(0.5) ? 1 : -1);
+      const mx = lane.line.vertical ? lane.line.pos : v.pos.x;
+      const mz = lane.line.vertical ? v.pos.z : lane.line.pos;
+      const x = mx + lane.dx * along + lane.dz * side;
+      const z = mz + lane.dz * along - lane.dx * side;
+      if (sim.distToPlayer(x, z) < CLEAR_NEAR || sim.isVisible(x, 1, z) || !sim.world.isFree(x, z, 0.5) || !sim.world.lineOfSight(x, 1.2, z, v.pos.x, 1.1, v.pos.z)) continue;
+      c ??= sim.spawnCharacter('civilian', x, z);
+      c.pos.x = x;
+      c.pos.z = z;
+      c.pos.y = sim.world.groundHeight(x, z);
+      c.state = 'normal';
+      c.owner = 'ped';
+      c.brain ??= makeBrain('wander');
+      c.brain.mode = 'idle';
+      c.brain.modeTimer = 1;
+      c.brain.toNode = c.brain.fromNode = sim.world.walk.nearestNode(x, z);
+      this.bailed.push({ driver: c, car: v, zone: s.zone, at: sim.time, back: false });
+      return true;
+    }
+    return false;
   }
 
   private begin(v: Vehicle, kind: ManoeuvreKind, hurried: boolean, wait = 0): boolean {
@@ -396,7 +512,8 @@ export class PanicSystem implements SimSystem {
     this.scares.delete(s.driver);
     ai.fleeFrom = null;
     if (ai.policy === 'flee') ai.setPolicy('traffic', this.rng);
-    if (wary) ai.keepOut = s.zone;
+    // (A fright of his own, a gun held on him, is no place the street keeps out of.)
+    if (wary && this.zones.includes(s.zone)) ai.keepOut = s.zone;
     ai.replan();
   }
 
@@ -427,18 +544,16 @@ export class PanicSystem implements SimSystem {
     const dz = z - c.pos.z;
     const d = Math.hypot(dx, dz);
     if (!b.back) {
-      if (d > BACK_FROM) return true;
+      if (d > BACK_FROM && (d > BACK_IN_SIGHT || !sim.world.lineOfSight(c.pos.x, c.pos.y + 1.5, c.pos.z, v.pos.x, v.pos.y + 1.1, v.pos.z))) return true;
       b.back = true;
+      this.counts.back++;
       b.at = sim.time;
     }
-    if (c.state !== 'normal' || (brain.mode !== 'idle' && brain.mode !== 'wander') || sim.time - b.at > 40) return true;
+    if (c.state !== 'normal' || (brain.mode !== 'idle' && brain.mode !== 'wander') || sim.time - b.at > 30) return true;
     if (d > 1) {
       brain.mode = 'idle';
       brain.modeTimer = 1;
-      c.moveX = dx / d;
-      c.moveZ = dz / d;
-      c.moveSpeed = 2.4;
-      c.heading = Math.atan2(dx, dz);
+      this.returning.set(c, { x, z });
       return false;
     }
     sim.seat(c, v, 0);

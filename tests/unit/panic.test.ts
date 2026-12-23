@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Vehicle } from '../../src/sim/entities';
-import { GUN_REACH } from '../../src/sim/panic';
+import { GUN_REACH, leaveCar } from '../../src/sim/panic';
 import { Manoeuvre } from '../../src/sim/panicDriving';
 import type { Sim } from '../../src/sim/sim';
 import { input, makeSim, step, teleport } from './helpers';
@@ -67,6 +67,23 @@ describe('traffic in danger', () => {
         nearest = Math.min(nearest, Math.hypot(v.pos.x - at.x, v.pos.z - at.z));
       }
       expect(nearest).toBeGreaterThan(GUN_REACH - 2);
+    }
+  });
+
+  it('once it is over nobody keeps out of it any more', () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const sim = quiet(seed);
+      const lane = street(sim);
+      const next = lane.turns.find((t) => t.kind === 'straight')?.to ?? lane.turns[0]!.to;
+      const v = car(sim, 4, 10);
+      for (let i = 0; i < 60 * 8; i++) {
+        if (i % 30 === 0) sim.panic.danger(next.sx + next.dx * 40, next.sz + next.dz * 40, GUN_REACH);
+        step(sim, 1 / 60);
+      }
+      step(sim, 45);
+      expect(sim.panic.zones).toHaveLength(0);
+      expect(v.ai!.keepOut).toBeNull();
+      expect(v.stuckTime).toBeLessThan(20);
     }
   });
 
@@ -136,6 +153,48 @@ describe('traffic in danger', () => {
     }
     expect(stood).toBe(true);
     expect(past).toBe(true);
+  });
+
+  it('a car a fight left in the road is gone within 90 s once out of sight; one looked at, stood beside or driven by the player stays', () => {
+    for (const how of ['unseen', 'looked at', 'beside', 'his'] as const) {
+      const sim = quiet(7);
+      const lane = street(sim);
+      const v = car(sim, 30);
+      const d = v.driver!;
+      sim.unseat(d);
+      sim.removeCharacter(d);
+      v.doorOpen = true;
+      if (how === 'his') v.usedByPlayer = true;
+      // 45 m up the street from it (or beside it), looking at it or away.
+      const off = how === 'beside' ? 8 : 45;
+      teleport(sim, v.pos.x + lane.dx * off, v.pos.z + lane.dz * off);
+      const p = sim.player;
+      const yaw = Math.atan2(lane.dx, lane.dz) + (how === 'looked at' ? Math.PI : 0);
+      const cmd = () => input({ cameraYaw: yaw, aimOrigin: { x: p.pos.x, y: p.pos.y + 2, z: p.pos.z }, aimDir: { x: Math.sin(yaw), y: 0, z: Math.cos(yaw) } });
+      sim.panic.danger(v.pos.x, v.pos.z, GUN_REACH);
+      step(sim, 20, cmd);
+      // Not while the street is still in fear.
+      expect(v.removed, how).toBe(false);
+      step(sim, 70, cmd);
+      expect(v.removed, how).toBe(how === 'unseen');
+    }
+  });
+
+  it('a driver who ran comes back for his car', () => {
+    const sim = quiet(8);
+    const v = car(sim, 30);
+    const d = v.driver!;
+    teleport(sim, v.pos.x + 200, v.pos.z);
+    leaveCar(sim, d, v);
+    v.doorOpen = true;
+    const zone = sim.panic.danger(v.pos.x, v.pos.z, GUN_REACH);
+    sim.panic.bailed.push({ driver: d, car: v, zone, at: sim.time, back: false });
+    d.brain!.mode = 'idle';
+    d.brain!.modeTimer = 60;
+    step(sim, 60);
+    expect(v.removed).toBe(false);
+    expect(v.driver).toBe(d);
+    expect(v.doorOpen).toBe(false);
   });
 
   it('runs the same twice', () => {
