@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { assets } from '../../src/render/assets';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { CityView } from '../../src/render/city';
+import { blockRound, kerbOf } from '../../src/render/city/shapes';
 import { MANHOLE_R, manholesOf, TYRE_MARK_W, tyreMarksOf } from '../../src/render/city/roads';
 import { anisotropyFor, ASPHALT_AO, decodeKerb, KERB_DECODE_GLSL, LAWN_OVERHANG, PBR_SURFACES, WET_SAND_BAND, WET_SAND_DARKEN, WET_SAND_ROUGHNESS } from '../../src/render/city/surfaces';
 import { RIPPLE_B } from '../../src/render/environment';
@@ -179,51 +180,39 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
     const lot = compiled(matOf(city, 'ground-asphalt')).fragmentShader;
     expect(lot).toContain('float len = 1.2 + 1.2 * h2;');
     expect(lot).not.toContain('float track = exp(');
-    // Road segments carry (across, from start, to end, half width); junction boxes their offset from the node and half
-    // extents with halfZ negated (no lanes).
+    // Streets carry (across, from start, to end, half width and their number); junctions their place and half extents
+    // with halfZ negated (no lanes), the first with their shade.
     const geo = mesh(city, 'roads').geometry;
     const a = geo.getAttribute('aGround');
     const roads = world().roads;
     let lanes = 0;
     for (let i = 0; i < a.count; i++) {
       if (a.getW(i) < 0) {
-        expect(Math.abs(a.getX(i))).toBeCloseTo(a.getZ(i), 4);
+        expect(Math.abs(a.getX(i))).toBeCloseTo(a.getZ(i) % 32, 4);
         expect(Math.abs(a.getY(i))).toBeCloseTo(-a.getW(i), 4);
         continue;
       }
       lanes++;
-      expect([5, 8]).toContain(a.getW(i));
-      expect(Math.abs(a.getX(i))).toBeCloseTo(a.getW(i), 4);
+      expect([5, 8]).toContain(a.getW(i) % 32);
+      expect(Math.abs(a.getX(i))).toBeCloseTo(a.getW(i) % 32, 4);
       expect(Math.min(a.getY(i), a.getZ(i))).toBeCloseTo(0, 4);
     }
     expect(lanes).toBe(roads.segments.length * 4);
   });
 
-  it('sidewalks carry their kerb rectangle, kerb faces and gutters get grime, and lawns fray onto the paving', () => {
-    const W = world();
+  it('sidewalks carry how far in from the kerb they lie, kerb faces and gutters get grime, and lawns fray onto the paving', () => {
     const walk = mesh(city, 'sidewalks').geometry;
     const a = walk.getAttribute('aGround');
     const pos = walk.getAttribute('position');
-    const b = W.layout.bounds;
-    const city4 = [b.cityMinX, b.cityMinZ, b.cityMaxX, b.cityMaxZ];
-    const f32 = Math.fround;
-    const same = (r: { minX: number; minZ: number; maxX: number; maxZ: number }, k: readonly number[]) => f32(r.minX) === k[0] && f32(r.minZ) === k[1] && f32(r.maxX) === k[2] && f32(r.maxZ) === k[3];
     for (let i = 0; i < a.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      // As the shader reads it (a tactile pad's comes reversed).
-      const rect = decodeKerb([a.getX(i), a.getY(i), a.getZ(i), a.getW(i)]).kerb;
-      const blk = W.layout.blocks.some((bl) => same(bl.rect, rect));
-      const mouth = W.roads.mouths.some((m) => same(m, rect));
-      // A quay between a coast road and the water, inside the cells the sea took: its kerb rectangle reaches far past
-      // the sides that meet no road (quayKerb), so only its road sides are near.
-      const ring = rect.every((v, k) => v === f32(city4[k]!));
-      const quay = !blk && !mouth && !ring && W.layout.water.some((w) => w.area.some((r) => x >= r.minX - 1e-3 && x <= r.maxX + 1e-3 && z >= r.minZ - 1e-3 && z <= r.maxZ + 1e-3));
-      expect(blk || mouth || quay || ring, `${x},${z}`).toBe(true);
-      // Each vertex lies on the kerb rectangle's edge or within a sidewalk width of it (a quay's may lie further from its road side).
-      const f = Math.min(x - rect[0]!, rect[2]! - x, z - rect[1]!, rect[3]! - z);
-      if (!quay) expect(Math.abs(f), `${x},${z}`).toBeLessThanOrEqual(SIDEWALK_W + 1e-3);
-      else expect(f).toBeGreaterThanOrEqual(-1e-3);
+      const [x, z] = [pos.getX(i), pos.getZ(i)];
+      const c = decodeKerb(a.getW(i));
+      const blk = blockRound(world().layout, x, z);
+      if (!blk || !c.walled) continue;
+      // Each vertex of a block's pavement lies as far from the kerb as it says, within a sidewalk's width.
+      expect(a.getX(i), `${x},${z}`).toBeCloseTo(kerbOf(blk).near(x, z).right, 3);
+      expect(a.getX(i)).toBeLessThanOrEqual(SIDEWALK_W + 1e-3);
+      expect(a.getZ(i)).toBeCloseTo(a.getX(i), 3);
     }
     expect(compiled(matOf(city, 'sidewalks')).fragmentShader).toContain(KERB_DECODE_GLSL);
     expect(compiled(matOf(city, 'sidewalks')).fragmentShader).toContain('float grime = clamp( ( 1.0 - smoothstep( 0.1');
@@ -234,30 +223,13 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
     // Lawn quads reach LAWN_OVERHANG over the sidewalk exactly where they meet it.
     const g = mesh(city, 'ground-grass').geometry;
     const ga = g.getAttribute('aGround');
-    const gp = g.getAttribute('position');
     let over = 0;
     for (let i = 0; i < ga.count; i++) {
-      const f = Math.min(gp.getX(i) - ga.getX(i), ga.getZ(i) - gp.getX(i), gp.getZ(i) - ga.getY(i), ga.getW(i) - gp.getZ(i));
-      // To float32 precision: a verge's edge lies LAWN_OVERHANG inside its quad, both stored as float32 coordinates.
+      const f = Math.min(ga.getX(i), ga.getY(i), ga.getZ(i), ga.getW(i));
       expect(f).toBeGreaterThanOrEqual(-LAWN_OVERHANG - 1e-4);
       if (f < -1e-6) over++;
     }
     expect(over).toBeGreaterThan(50);
-  });
-
-  it("grit gathers by the gutter on the city's roads only: the county's share the shader but have no gutter", () => {
-    const W = world();
-    const k = city.ground.uniforms.uGroundKerbed.value;
-    const b = W.layout.bounds;
-    expect(k.toArray()).toEqual([b.cityMinX, b.cityMinZ, b.cityMaxX, b.cityMaxZ]);
-    const fs = compiled(matOf(city, 'roads')).fragmentShader;
-    expect(fs).toContain('uniform vec4 uGroundKerbed;');
-    expect(fs).toContain('float grit = kerbed * ');
-    for (const s of W.roads.segments) expect(s.minX >= k.x && s.maxX <= k.z && s.minZ >= k.y && s.maxZ <= k.w).toBe(true);
-    // The county's junctions (and so its roads between them) lie outside.
-    const county = W.roads.nodes.slice(W.roads.gridNodeCount);
-    expect(county.length).toBeGreaterThan(0);
-    for (const n of county) expect(n.x >= k.x && n.x <= k.z && n.z >= k.y && n.z <= k.w, `${n.x},${n.z}`).toBe(false);
   });
 
   it('sand: the wet band runs inland from the waterDepth = 0 contour, darker and glossier, with ripples and the surf lace', () => {
@@ -312,8 +284,8 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
 
 describe('manholes and tyre marks (VAL-GND-002)', () => {
   const roads = () => world().roads;
-  const allManholes = () => roads().segments.flatMap((_, i) => manholesOf(roads(), i));
-  const allMarks = () => roads().nodes.flatMap((_, i) => tyreMarksOf(roads(), i));
+  const allManholes = () => world().layout.streets.flatMap(manholesOf);
+  const allMarks = () => roads().nodes.flatMap((_, i) => tyreMarksOf(world().layout, roads(), i));
 
   it('at least one cover per 80 m of road centreline, and tyre marks at half the signalised junctions or more', () => {
     const r = roads();

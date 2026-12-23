@@ -2,17 +2,18 @@
 
 import * as THREE from 'three';
 import { CROSSWALK_W, CURB_H, LANE_W, SIDEWALK_W } from '../../world/constants';
-import { hashInts, mkRect, rectContains, rectsOverlap, type CityLayout } from '../../world/layout';
+import { hashInts, type CityLayout } from '../../world/layout';
 import type { RoadNetwork } from '../../world/roads';
+import type { Street } from '../../world/streets';
 import { GeoBuilder, type RGB } from '../geo';
-import { manhole, stormDrain } from '../cityArchitecture';
+import { manhole } from '../cityArchitecture';
 import { tyreMarkTexture } from '../textures';
+import { Flats } from './flats';
 import { tactilePads } from './ground';
 import { KERBSTONE_W, vergesOf } from './verges';
 import type { CityView } from './index';
-import { quadLine } from './shared';
-import { PAINT_LANE, PAINT_STOP, PAINT_ZEBRA } from './groundDetail';
-import { setGroundAttribute, type GroundRange } from './surfaces';
+import { boxW, PAINT_LANE, PAINT_STOP, PAINT_ZEBRA, roadW } from './groundDetail';
+import { acrossSign, armAt, blockRound, junctionPad, kerbOf, streetArms, streetAt, streetCurve, streetFrom, streetTo, type P } from './shapes';
 
 /** Manhole cover radius as drawn (cityArchitecture.manhole). */
 export const MANHOLE_R = 0.48;
@@ -43,41 +44,34 @@ export const DRAIN_HALF_LONG = 0.48;
 export const DRAIN_HALF_SHORT = 0.19;
 
 /**
- * The storm drains of a segment: against both kerbs, 1.5 m past the end of each crosswalk band (clear of the zebra and
- * the stop line), where the gutter takes the water running down to the junction.
+ * The storm drains of a street: against both kerbs, 1.5 m past the end of each crosswalk band (clear of the zebra and
+ * the stop line), where the gutter takes the water running down to the junction; `dir` is the way the kerb runs.
  */
-export function drainsOf(roads: RoadNetwork, segment: number): Array<{ x: number; z: number }> {
-  const s = roads.segments[segment]!;
-  const c = s.line.pos;
-  const a0 = (s.vertical ? s.minZ : s.minX) + CROSSWALK_W;
-  const a1 = (s.vertical ? s.maxZ : s.maxX) - CROSSWALK_W;
-  const out: Array<{ x: number; z: number }> = [];
+export function drainsOf(st: Street): Array<P & { dir: P }> {
+  const c = streetCurve(st);
+  const out: Array<P & { dir: P }> = [];
   for (const side of [-1, 1]) {
-    const o = c + side * (s.line.width / 2 - 0.22);
-    for (const along of [a0 + 1.5, a1 - 1.5]) out.push(s.vertical ? { x: o, z: along } : { x: along, z: o });
+    for (const s of [streetFrom(st) + CROSSWALK_W + 1.5, streetTo(st) - CROSSWALK_W - 1.5]) out.push({ ...streetAt(st, s, side * (st.width / 2 - 0.22)), dir: c.dir(s) });
   }
   return out;
 }
 
-/** Where along a segment (from its node at `a0` + CROSSWALK_W to `a1` - CROSSWALK_W) and in which lane the covers go. */
-export function manholesOf(roads: RoadNetwork, segment: number): Manhole[] {
-  const s = roads.segments[segment]!;
-  const line = s.line;
-  const a0 = (s.vertical ? s.minZ : s.minX) + CROSSWALK_W;
-  const a1 = (s.vertical ? s.maxZ : s.maxX) - CROSSWALK_W;
+/** Where along a street (from its first crosswalk band to its last) and in which lane the covers go. */
+export function manholesOf(st: Street): Manhole[] {
+  const a0 = streetFrom(st) + CROSSWALK_W;
+  const a1 = streetTo(st) - CROSSWALK_W;
   const len = a1 - a0;
   if (len < 8) return [];
   const count = Math.max(1, Math.round(len / MANHOLE_SPACING));
   const out: Manhole[] = [];
   for (let k = 0; k < count; k++) {
-    const h = hash(s.a, s.b, k + 7);
+    const h = hash(st.a, st.b, k + 7);
     // Spread evenly with a deterministic jitter, clear of the stop lines and drains at the ends.
     const t = (k + 0.5) / count + (((h % 1000) / 1000) - 0.5) * (0.5 / count);
-    const along = Math.min(a1 - 3, Math.max(a0 + 3, a0 + t * len));
-    const lane = line.lanes === 2 ? ((h >> 10) & 1) : 0;
+    const s = Math.min(a1 - 3, Math.max(a0 + 3, a0 + t * len));
+    const lane = st.line.lanes === 2 ? ((h >> 10) & 1) : 0;
     const side = (h >> 11) & 1 ? 1 : -1;
-    const across = line.pos + side * LANE_W * (lane + 0.5);
-    out.push(s.vertical ? { x: across, z: along, segment } : { x: along, z: across, segment });
+    out.push({ ...streetAt(st, s, side * LANE_W * (lane + 0.5)), segment: st.id });
   }
   return out;
 }
@@ -87,57 +81,61 @@ export function manholesOf(roads: RoadNetwork, segment: number): Manhole[] {
  * some junctions an arc of a hard turn inside the junction box. All lie on asphalt clear of the crosswalk stripes
  * and the lane paint.
  */
-export function tyreMarksOf(roads: RoadNetwork, nodeId: number): TyreMark[] {
+export function tyreMarksOf(layout: CityLayout, roads: RoadNetwork, nodeId: number): TyreMark[] {
   const n = roads.nodes[nodeId]!;
-  if (!n.signal) return [];
+  const arms = streetArms(layout)[nodeId];
+  if (!n.signal || !arms) return [];
   const h0 = hash(nodeId, 9137);
   if ((h0 % 1000) / 1000 < TYRE_MARK_SKIP) return [];
   const out: TyreMark[] = [];
-  for (let d = 0; d < 4; d++) {
-    if (n.neighbors[d]! < 0) continue;
+  arms.forEach((arm, d) => {
+    if (!arm) return;
     const h = hash(nodeId, d, 433);
-    if (h % 3 === 0) continue;
-    const vertical = d === 0 || d === 2;
-    const sign = d === 0 || d === 3 ? -1 : 1;
-    const halfAlong = vertical ? n.halfZ : n.halfX;
-    const halfWidth = vertical ? n.halfX : n.halfZ;
-    // The lanes arriving from side d are on the half the stop line covers (see buildRoads).
-    const inSide = vertical ? (d === 0 ? -1 : 1) : d === 1 ? -1 : 1;
-    const lanes = halfWidth > 6.5 ? 2 : 1;
-    const lane = lanes === 2 ? (h >> 8) & 1 : 0;
-    const centre = inSide * LANE_W * (lane + 0.5);
-    const stop = halfAlong + CROSSWALK_W + 0.9;
+    if (h % 3 === 0) return;
+    // The lanes that arrive along an arm are on the half its stop line covers (see buildRoads).
+    const lane = arm.street.line.lanes === 2 ? (h >> 8) & 1 : 0;
+    const centre = inHalf(d) * LANE_W * (lane + 0.5);
+    const stop = arm.trim + CROSSWALK_W + 0.9;
     const length = 5 + ((h >>> 4) % 9);
     const wobble = (((h >>> 12) % 100) / 100 - 0.5) * 0.5;
     for (const track of [-0.8, 0.8]) {
-      const points: Array<{ x: number; z: number }> = [];
-      for (let i = 0; i <= 8; i++) {
+      out.push({ node: nodeId, points: Array.from({ length: 9 }, (_, i) => {
         const t = i / 8;
-        const along = stop + t * length;
-        const across = centre + track + wobble * t * t;
-        points.push(vertical ? { x: n.x + across, z: n.z + sign * along } : { x: n.x + sign * along, z: n.z + across });
-      }
-      out.push({ node: nodeId, points });
+        return armAt(arm, stop + t * length, centre + track + wobble * t * t);
+      }) });
     }
-  }
+  });
   // A hard turn's arc inside the junction box, on about half of the marked junctions.
   if ((h0 >> 6) & 1) {
-    const r = Math.min(n.halfX, n.halfZ) - 1.6;
+    const [hx, hz] = junctionHalf(arms);
+    const least = Math.min(hx, hz);
+    const r = least - 1.6;
     if (r > 1.5) {
       const a0 = (((h0 >>> 8) % 4) * Math.PI) / 2 + 0.3;
       const span = 1.1 + ((h0 >>> 10) % 5) * 0.15;
       for (const dr of [-0.75, 0.75]) {
-        const rr = r + dr * 0.5;
-        const points: Array<{ x: number; z: number }> = [];
+        const rr = (r + dr * 0.5) * 0.999;
+        const points: P[] = [];
         for (let i = 0; i <= 10; i++) {
           const a = a0 + (span * i) / 10;
-          points.push({ x: n.x + Math.cos(a) * rr * (n.halfX / Math.min(n.halfX, n.halfZ)) * 0.999, z: n.z + Math.sin(a) * rr * (n.halfZ / Math.min(n.halfX, n.halfZ)) * 0.999 });
+          points.push({ x: n.x + Math.cos(a) * rr * (hx / least), z: n.z + Math.sin(a) * rr * (hz / least) });
         }
         out.push({ node: nodeId, points });
       }
     }
   }
   return out;
+}
+
+/** Which half of an arm (N, E, S, W) its incoming traffic drives on, across the street as streetAt measures: it keeps to its right. */
+const inHalf = (d: number): 1 | -1 => (d < 2 ? -1 : 1);
+
+/** How far (m) a junction reaches from its middle along the streets that run west to east and north to south: to the nearer arm. */
+function junctionHalf(arms: ReturnType<typeof streetArms>[number]): [number, number] {
+  const least = (p: number, q: number) => Math.min(arms[p]?.trim ?? Infinity, arms[q]?.trim ?? Infinity);
+  const wide = (p: number, q: number) => Math.max(arms[p]?.half ?? 0, arms[q]?.half ?? 0);
+  const [x, z] = [least(1, 3), least(0, 2)];
+  return [Number.isFinite(x) ? x : wide(0, 2), Number.isFinite(z) ? z : wide(1, 3)];
 }
 
 /** Half side (m) of a street tree's cast-iron grate, and the half side of its opening round the trunk. */
@@ -149,64 +147,75 @@ const TREE_GRATE_OPEN = 0.24;
  * kerbstones (KERBSTONE_W to SIDEWALK_W from the kerb), except those in a grass verge (verges.ts) and those whose grate
  * would overlap a tactile pad (a superblock's mid-side T-junction can bring a crossing to a street tree).
  */
-export function gratedTrees(layout: CityLayout, roads: RoadNetwork): Array<{ x: number; z: number }> {
-  const out: Array<{ x: number; z: number }> = [];
+export function gratedTrees(layout: CityLayout, roads: RoadNetwork): TreeGrate[] {
+  const out: TreeGrate[] = [];
   const verges = vergesOf(layout);
   const pads = tactilePads(layout, roads);
   for (const p of layout.props) {
     if (p.kind !== 'tree' && p.kind !== 'palm') continue;
-    const b = layout.blocks.find((k) => p.x >= k.rect.minX && p.x <= k.rect.maxX && p.z >= k.rect.minZ && p.z <= k.rect.maxZ);
-    if (!b || verges.some((v) => rectContains(v.rect, p.x, p.z))) continue;
-    const d = Math.min(p.x - b.rect.minX, b.rect.maxX - p.x, p.z - b.rect.minZ, b.rect.maxZ - p.z);
-    if (d - TREE_GRATE_HALF < KERBSTONE_W || d + TREE_GRATE_HALF > SIDEWALK_W) continue;
-    const grate = mkRect(p.x - TREE_GRATE_HALF, p.z - TREE_GRATE_HALF, p.x + TREE_GRATE_HALF, p.z + TREE_GRATE_HALF);
-    if (pads.some((t) => rectsOverlap(t.rect, grate))) continue;
-    out.push({ x: p.x, z: p.z });
+    const b = blockRound(layout, p.x, p.z);
+    if (!b) continue;
+    const line = kerbOf(b);
+    const { s, right } = line.near(p.x, p.z);
+    if (right - TREE_GRATE_HALF < KERBSTONE_W || right + TREE_GRATE_HALF > SIDEWALK_W) continue;
+    if (verges.some((v) => v.contains(p.x, p.z)) || pads.some((t) => t.contains(p.x, p.z, TREE_GRATE_HALF))) continue;
+    out.push({ x: p.x, z: p.z, dir: line.dir(s) });
   }
   return out;
 }
 
-const UNIT = { kind: 'unit' } as const;
+/** A street tree's grate, square to the kerb, which runs along `dir`. */
+export interface TreeGrate extends P {
+  dir: P;
+}
 
-/** Four flat rectangles framing the square of half side `inner` out to `outer`, centred on (x, z). */
-function squareRing(g: GeoBuilder, x: number, z: number, inner: number, outer: number, y: number, color: RGB): void {
-  g.flat(x - outer, z - outer, x + outer, z - inner, y, UNIT, color);
-  g.flat(x - outer, z + inner, x + outer, z + outer, y, UNIT, color);
-  g.flat(x - outer, z - inner, x - inner, z + inner, y, UNIT, color);
-  g.flat(x + inner, z - inner, x + outer, z + inner, y, UNIT, color);
+/** A flat rectangle about (x, z) turned to run along `dir`: from a0 to a1 along it and c0 to c1 to its right. */
+function plate(g: GeoBuilder, o: P, dir: P, a0: number, a1: number, c0: number, c1: number, y: number, color: RGB): void {
+  const at = (a: number, c: number): [number, number, number] => [o.x + dir.x * a - dir.z * c, y, o.z + dir.z * a + dir.x * c];
+  g.quad(...at(a0, c1), ...at(a1, c1), ...at(a1, c0), ...at(a0, c0), [0, 0, 1, 0, 1, 1, 0, 1], color);
+}
+
+/** Four plates framing the square of half side `inner` out to `outer`, centred on o. */
+function squareRing(g: GeoBuilder, o: P, dir: P, inner: number, outer: number, y: number, color: RGB): void {
+  plate(g, o, dir, -outer, outer, -outer, -inner, y, color);
+  plate(g, o, dir, -outer, outer, inner, outer, y, color);
+  plate(g, o, dir, -outer, -inner, -inner, inner, y, color);
+  plate(g, o, dir, inner, outer, -inner, inner, y, color);
 }
 
 /**
  * A street tree's grate, flush on the paving at height y: dark soil round the trunk, a cast-iron plate with two rings of
  * slots, and a paler worn frame (17 quads).
  */
-export function treeGrate(g: GeoBuilder, x: number, z: number, y: number): void {
-  g.flat(x - TREE_GRATE_OPEN, z - TREE_GRATE_OPEN, x + TREE_GRATE_OPEN, z + TREE_GRATE_OPEN, y + 0.009, UNIT, [0.06, 0.045, 0.032]);
-  squareRing(g, x, z, TREE_GRATE_OPEN, TREE_GRATE_HALF - 0.04, y + 0.01, [0.05, 0.05, 0.052]);
-  for (const r of [0.34, 0.46]) squareRing(g, x, z, r - 0.014, r + 0.014, y + 0.012, [0.012, 0.011, 0.01]);
-  squareRing(g, x, z, TREE_GRATE_HALF - 0.04, TREE_GRATE_HALF, y + 0.012, [0.12, 0.118, 0.112]);
+export function treeGrate(g: GeoBuilder, t: TreeGrate, y: number): void {
+  plate(g, t, t.dir, -TREE_GRATE_OPEN, TREE_GRATE_OPEN, -TREE_GRATE_OPEN, TREE_GRATE_OPEN, y + 0.009, [0.06, 0.045, 0.032]);
+  squareRing(g, t, t.dir, TREE_GRATE_OPEN, TREE_GRATE_HALF - 0.04, y + 0.01, [0.05, 0.05, 0.052]);
+  for (const r of [0.34, 0.46]) squareRing(g, t, t.dir, r - 0.014, r + 0.014, y + 0.012, [0.012, 0.011, 0.01]);
+  squareRing(g, t, t.dir, TREE_GRATE_HALF - 0.04, TREE_GRATE_HALF, y + 0.012, [0.12, 0.118, 0.112]);
+}
+
+/** A storm drain's grate, its bars across the kerb that runs along `dir`. */
+function stormDrain(g: GeoBuilder, d: P & { dir: P }): void {
+  plate(g, d, d.dir, -DRAIN_HALF_LONG, DRAIN_HALF_LONG, -DRAIN_HALF_SHORT, DRAIN_HALF_SHORT, 0.009, [0.03, 0.032, 0.034]);
+  for (let k = -3; k <= 3; k++) plate(g, d, d.dir, k * 0.12 - 0.024, k * 0.12 + 0.024, -DRAIN_HALF_SHORT, DRAIN_HALF_SHORT, 0.013, [0.07, 0.07, 0.068]);
 }
 
 /**
- * A painted stripe (quadLine) whose four vertices carry the paint's aGround: across from the road's centre (`across` at
- * the vertex), the road's half width, the stripe's own -1..1 from one long edge to the other, and the paint's kind.
+ * A painted stripe from a to b whose four vertices carry the paint's aGround: across from the road's centre, the road's
+ * half width, the stripe's own -1..1 from one long edge to the other, and the paint's kind.
  */
-export function paintLine(g: GeoBuilder, ranges: GroundRange[], ax: number, az: number, bx: number, bz: number, width: number, y: number, across: (x: number, z: number) => number, halfW: number, kind: number): void {
-  const start = g.vertexCount;
-  quadLine(g, ax, az, bx, bz, width, y);
-  const l = Math.hypot(bx - ax, bz - az) || 1;
-  const nx = -(bz - az) / l;
-  const nz = (bx - ax) / l;
-  ranges.push({
-    start,
-    end: g.vertexCount,
-    fill: (x, _y, z, out) => {
-      out[0] = across(x, z);
-      out[1] = halfW;
-      out[2] = Math.max(-1, Math.min(1, ((x - ax) * nx + (z - az) * nz) / (width / 2)));
-      out[3] = kind;
-    },
-  });
+export function paintLine(f: Flats, a: P, b: P, width: number, y: number, acrossA: number, acrossB: number, half: number, kind: number): void {
+  const l = Math.hypot(b.x - a.x, b.z - a.z);
+  const [nx, nz] = [(-(b.z - a.z) / l) * (width / 2), ((b.x - a.x) / l) * (width / 2)];
+  const at = (p: P, side: number, across: number) => ({ x: p.x + nx * side, z: p.z + nz * side, a: [across, half, side, kind] });
+  f.face([at(a, -1, acrossA), at(b, -1, acrossB), at(b, 1, acrossB), at(a, 1, acrossA)], y);
+}
+
+/** A stripe along a street from s0 to s1 (m along it), its middle `across` m from the centre line, bending as the street does. */
+function paintAlong(f: Flats, st: Street, s0: number, s1: number, across: number, width: number, y: number): void {
+  const v = (s: number, side: number) => ({ ...streetAt(st, s, across + (side * width) / 2), a: [across + (side * width) / 2, st.width / 2, side, PAINT_LANE] });
+  const line = streetCurve(st).stations(s0, s1);
+  for (let k = 0; k + 1 < line.length; k++) f.face([v(line[k]!, -1), v(line[k + 1]!, -1), v(line[k + 1]!, 1), v(line[k]!, 1)], y);
 }
 
 /** A strip of quads along a polyline (y up), fading in and out at its ends through vertex alpha. */
@@ -265,154 +274,94 @@ function stripGeometry(marks: readonly TyreMark[]): THREE.BufferGeometry {
   return g;
 }
 
+/** How far (m) a bent street's asphalt runs on under the kerb, whose own bend is another's. */
+const UNDER_KERB = 0.3;
+
 export function buildRoads(view: CityView): void {
-  const roads = view.world.roads;
+  const { layout, roads } = view.world;
   const surfaces = view.ground;
-  const asphalt = new GeoBuilder(false);
-  const asphaltRanges: GroundRange[] = [];
-  // Which half of a segment comes in at its start (-1 on the vertical ones), for the oil at the stop lines; 0 on a box.
-  const sideRanges: GroundRange[] = [];
-  const whiteRanges: GroundRange[] = [];
-  const yellowRanges: GroundRange[] = [];
-  const gutters = new GeoBuilder(false);
+  // aRoadSide: which half of a street comes in at its start (-1 on those from north to south), for the oil at the stop lines; 0 on a junction.
+  const asphalt = new Flats(surfaces.tile('road'), [['aGround', 4], ['aRoadSide', 1]]);
+  const gutters = new Flats(surfaces.tile('curb'));
   const ironwork = new GeoBuilder(true);
-  const white = new GeoBuilder(false);
-  const yellow = new GeoBuilder(false);
+  const white = new Flats(1);
+  const yellow = new Flats(1);
   const yM = 0.02;
-  const uv = { kind: 'world', scale: surfaces.tile('road') } as const;
-  // A junction box carries its offset from the node and its half extents, halfZ negated (the shader's mark of a box).
-  for (const n of roads.live) {
-    const start = asphalt.vertexCount;
-    asphalt.flat(n.x - n.halfX, n.z - n.halfZ, n.x + n.halfX, n.z + n.halfZ, 0, uv);
-    asphaltRanges.push({
-      start,
-      end: asphalt.vertexCount,
-      fill: (x, _y, z, out) => {
-        out[0] = x - n.x;
-        out[1] = z - n.z;
-        out[2] = n.halfX;
-        out[3] = -n.halfZ;
-      },
+  const arms = streetArms(layout);
+  // A junction carries how far a point lies from the middle of the two streets that cross there, and half their widths,
+  // the second negated (the shader's mark of a junction).
+  for (const n of roads.gridNodes) {
+    const pad = junctionPad(arms[n.id]!);
+    if (pad.length < 3) continue;
+    const [hx, hz] = junctionHalf(arms[n.id]!).map((h) => Math.max(1, Math.round(h * 2) / 2)) as [number, number];
+    const z = boxW(hx, Math.round(n.x), Math.round(n.z));
+    const v = (p: P, u: number, w: number) => ({ x: p.x, z: p.z, a: [u * hx, w * hz, z, -hz, 0] });
+    if (pad.length === 4 && isBox(pad)) asphalt.face(pad.map((p) => v(p, p.u, p.v)), 0);
+    else pad.forEach((p, k) => {
+      const q = pad[(k + 1) % pad.length]!;
+      asphalt.face([v(n, 0, 0), v(p, p.u, p.v), v(q, q.u, q.v)], 0);
     });
   }
-  roads.segments.forEach((s, si) => {
-    const start = asphalt.vertexCount;
-    asphalt.flat(s.minX, s.minZ, s.maxX, s.maxZ, 0, uv);
-    const line = s.line;
-    const c = line.pos;
-    const lo = s.vertical ? s.minZ : s.minX;
-    const hi = s.vertical ? s.maxZ : s.maxX;
+  for (const st of layout.streets) {
+    const curve = streetCurve(st);
+    const hw = st.width / 2;
+    const [from, to] = [streetFrom(st), streetTo(st)];
+    const side = acrossSign(st);
+    const w = roadW(st);
+    const run = curve.stations(from, to);
     // Lane wear needs the distance across from the centre line, along from either end and the half width.
-    asphaltRanges.push({
-      start,
-      end: asphalt.vertexCount,
-      fill: (x, _y, z, out) => {
-        const along = s.vertical ? z : x;
-        out[0] = (s.vertical ? x : z) - c;
-        out[1] = along - lo;
-        out[2] = hi - along;
-        out[3] = line.width / 2;
-      },
-    });
-    const side = s.vertical ? -1 : 1;
-    sideRanges.push({ start, end: asphalt.vertexCount, fill: (_x, _y, _z, out) => { out[0] = side; } });
-    const across = (x: number, z: number) => (s.vertical ? x : z) - c;
-    const hw = line.width / 2;
-    // Markings run between the crosswalk bands.
-    const a0 = (s.vertical ? s.minZ : s.minX) + CROSSWALK_W;
-    const a1 = (s.vertical ? s.maxZ : s.maxX) - CROSSWALK_W;
-    const L = (a: number, o: number) => (s.vertical ? { x: c + o, z: a } : { x: a, z: c + o });
-    // Narrow concrete gutters make the asphalt meet the raised pavement cleanly.
-    // Grates and service covers are flush finishes, below all road paint.
-    for (const side of [-1, 1]) {
-      const off = side * (line.width / 2 - 0.15);
-      const startP = L(s.vertical ? s.minZ : s.minX, off);
-      const endP = L(s.vertical ? s.maxZ : s.maxX, off);
-      quadLine(gutters, startP.x, startP.z, endP.x, endP.z, 0.3, 0.004);
+    const edge = curve.n > 2 ? hw + UNDER_KERB : hw;
+    for (let k = 0; k + 1 < run.length; k++) {
+      const v = (s: number, c: number) => ({ ...streetAt(st, s, c), a: [c, s - from, to - s, w, side] });
+      asphalt.face([v(run[k]!, -edge), v(run[k + 1]!, -edge), v(run[k + 1]!, edge), v(run[k]!, edge)], 0);
+      // Narrow concrete gutters make the asphalt meet the raised pavement cleanly.
+      // Grates and service covers are flush finishes, below all road paint.
+      const g = (s: number, c: number) => ({ ...streetAt(st, s, c), a: [0, 0, 0, 0] });
+      for (const o of [-1, 1]) gutters.face([g(run[k]!, o * (hw - 0.3)), g(run[k + 1]!, o * (hw - 0.3)), g(run[k + 1]!, o * edge), g(run[k]!, o * edge)], 0.004);
     }
-    for (const d of drainsOf(roads, si)) stormDrain(ironwork, d.x, d.z, s.vertical);
-    for (const m of manholesOf(roads, si)) {
+    // Markings run between the crosswalk bands.
+    const a0 = from + CROSSWALK_W;
+    const a1 = to - CROSSWALK_W;
+    for (const d of drainsOf(st)) stormDrain(ironwork, d);
+    for (const m of manholesOf(st)) {
       manhole(ironwork, m.x, m.z);
       surfaces.manholes.push(m);
     }
     // Centre line(s).
-    if (line.lanes === 2) {
-      for (const o of [-0.16, 0.16]) {
-        const p = L(a0, o);
-        const q = L(a1, o);
-        paintLine(yellow, yellowRanges, p.x, p.z, q.x, q.z, 0.12, yM, across, hw, PAINT_LANE);
-      }
+    if (st.line.lanes === 2) {
+      for (const o of [-0.16, 0.16]) paintAlong(yellow, st, a0, a1, o, 0.12, yM);
       // Dashed lane dividers.
-      for (const o of [-LANE_W, LANE_W]) {
-        for (let a = a0 + 2; a + 3 <= a1; a += 9) {
-          const p = L(a, o);
-          const q = L(a + 3, o);
-          paintLine(white, whiteRanges, p.x, p.z, q.x, q.z, 0.12, yM, across, hw, PAINT_LANE);
-        }
-      }
-    } else {
-      for (let a = a0 + 1; a + 4 <= a1; a += 7) {
-        const p = L(a, 0);
-        const q = L(a + 4, 0);
-        paintLine(yellow, yellowRanges, p.x, p.z, q.x, q.z, 0.13, yM, across, hw, PAINT_LANE);
-      }
-    }
+      for (const o of [-LANE_W, LANE_W]) for (let a = a0 + 2; a + 3 <= a1; a += 9) paintAlong(white, st, a, a + 3, o, 0.12, yM);
+    } else for (let a = a0 + 1; a + 4 <= a1; a += 7) paintAlong(yellow, st, a, a + 4, 0, 0.13, yM);
     // Edge lines.
-    for (const o of [-(line.width / 2 - 0.35), line.width / 2 - 0.35]) {
-      const p = L(a0, o);
-      const q = L(a1, o);
-      paintLine(white, whiteRanges, p.x, p.z, q.x, q.z, 0.1, yM, across, hw, PAINT_LANE);
-    }
-  });
+    for (const o of [-(hw - 0.35), hw - 0.35]) paintAlong(white, st, a0, a1, o, 0.1, yM);
+  }
   // Stop lines and zebra crossings (Las Lomas County's junctions draw their own, render/country/roads.ts).
   const marks: TyreMark[] = [];
-  roads.gridNodes.forEach((n, ni) => {
-    for (let d = 0; d < 4; d++) {
-      if (n.neighbors[d]! < 0) continue;
-      const vertical = d === 0 || d === 2;
-      const sign = d === 0 || d === 3 ? -1 : 1;
-      const halfAlong = vertical ? n.halfZ : n.halfX;
-      const width = vertical ? n.halfX * 2 : n.halfZ * 2;
-      const c0 = halfAlong;
-      const c1 = halfAlong + CROSSWALK_W;
-      const across = (x: number, z: number) => (vertical ? x - n.x : z - n.z);
+  for (const n of roads.gridNodes) {
+    arms[n.id]!.forEach((arm, d) => {
+      if (!arm) return;
+      const { half, trim } = arm;
       // Zebra: stripes parallel to the road.
-      for (let o = -width / 2 + 0.6; o <= width / 2 - 0.6; o += 1.2) {
-        const a = c0 + 0.4;
-        const b = c1 - 0.4;
-        if (vertical) paintLine(white, whiteRanges, n.x + o, n.z + sign * a, n.x + o, n.z + sign * b, 0.55, yM, across, width / 2, PAINT_ZEBRA);
-        else paintLine(white, whiteRanges, n.x + sign * a, n.z + o, n.x + sign * b, n.z + o, 0.55, yM, across, width / 2, PAINT_ZEBRA);
-      }
-      // Stop line across the incoming half (traffic arriving from direction d drives on its right).
-      const sl = c1 + 0.3;
-      if (vertical) {
-        // Arriving from north (d=0 side) travels south; its lanes are on the west half.
-        const x0 = d === 0 ? n.x - width / 2 + 0.2 : n.x + 0.3;
-        const x1 = d === 0 ? n.x - 0.3 : n.x + width / 2 - 0.2;
-        paintLine(white, whiteRanges, x0, n.z + sign * sl, x1, n.z + sign * sl, 0.45, yM, across, width / 2, PAINT_STOP);
-      } else {
-        const z0 = d === 1 ? n.z - width / 2 + 0.2 : n.z + 0.3;
-        const z1 = d === 1 ? n.z - 0.3 : n.z + width / 2 - 0.2;
-        paintLine(white, whiteRanges, n.x + sign * sl, z0, n.x + sign * sl, z1, 0.45, yM, across, width / 2, PAINT_STOP);
-      }
-    }
-    marks.push(...tyreMarksOf(roads, ni));
-  });
-  const grated = gratedTrees(view.world.layout, roads);
-  for (const t of grated) treeGrate(ironwork, t.x, t.z, CURB_H);
-  const lb = view.world.layout.bounds;
-  surfaces.setPits(grated, TREE_GRATE_HALF, mkRect(lb.cityMinX - SIDEWALK_W, lb.cityMinZ - SIDEWALK_W, lb.cityMaxX + SIDEWALK_W, lb.cityMaxZ + SIDEWALK_W));
+      for (let o = -half + 0.6; o <= half - 0.6; o += 1.2) paintLine(white, armAt(arm, trim + 0.4, o), armAt(arm, trim + CROSSWALK_W - 0.4, o), 0.55, yM, o, o, half, PAINT_ZEBRA);
+      // Stop line across the incoming half.
+      const at = trim + CROSSWALK_W + 0.3;
+      const [c0, c1] = [inHalf(d) * 0.3, inHalf(d) * (half - 0.2)];
+      paintLine(white, armAt(arm, at, c0), armAt(arm, at, c1), 0.45, yM, c0, c1, half, PAINT_STOP);
+    });
+    marks.push(...tyreMarksOf(layout, roads, n.id));
+  }
+  const grated = gratedTrees(layout, roads);
+  for (const t of grated) treeGrate(ironwork, t, CURB_H);
+  surfaces.setPits(grated, TREE_GRATE_HALF, cityBox(layout));
   surfaces.tyreMarks.push(...marks);
   const wet = view.wet;
-  const cb = view.world.layout.bounds;
-  surfaces.uniforms.uGroundKerbed.value.set(cb.cityMinX, cb.cityMinZ, cb.cityMaxX, cb.cityMaxZ);
-  const roadMat = surfaces.patch(wet.patch(surfaces.material('road')), 'road', true);
-  view.add(setGroundAttribute(setGroundAttribute(asphalt.build(), asphaltRanges), sideRanges, [0], 'aRoadSide'), roadMat, { name: 'roads' });
-  view.add(setGroundAttribute(gutters.build(), []), surfaces.patch(wet.patch(surfaces.material('curb')), 'curb'), { name: 'road-gutters' });
+  view.add(asphalt.build(), surfaces.patch(wet.patch(surfaces.material('road')), 'road', true), { name: 'roads' });
+  view.add(gutters.build(), surfaces.patch(wet.patch(surfaces.material('curb')), 'curb'), { name: 'road-gutters' });
   view.add(ironwork.build(), wet.patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.15 })), { name: 'street-ironwork' });
   const mk = (color: number) => surfaces.paint(wet.patch(new THREE.MeshStandardMaterial({ color, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
-  view.add(setGroundAttribute(white.build(), whiteRanges), mk(0xe6e6e0), { name: 'markings-white' });
-  view.add(setGroundAttribute(yellow.build(), yellowRanges), mk(0xe8b923), { name: 'markings-yellow' });
+  view.add(white.build(), mk(0xe6e6e0), { name: 'markings-white' });
+  view.add(yellow.build(), mk(0xe8b923), { name: 'markings-yellow' });
   if (marks.length > 0) {
     // Rubber laid on the asphalt: a dark, slightly glossy film that the rain wets like the road under it.
     const tyreMat = wet.patch(
@@ -431,4 +380,21 @@ export function buildRoads(view: CityView): void {
     tyreMat.name = 'tyre-marks';
     view.add(stripGeometry(marks), tyreMat, { name: 'road-decals' });
   }
+}
+
+/** Whether a junction's pad is a rectangle (its place on the plain crossing then runs evenly over it). */
+function isBox(p: readonly P[]): boolean {
+  return Math.hypot(p[0]!.x + p[2]!.x - p[1]!.x - p[3]!.x, p[0]!.z + p[2]!.z - p[1]!.z - p[3]!.z) < 0.01;
+}
+
+/** The box round every block, with a sidewalk's width more: where the street trees stand. */
+function cityBox(layout: CityLayout): { minX: number; minZ: number; maxX: number; maxZ: number } {
+  const b = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
+  for (const { outline } of layout.blocks) for (let i = 0; i < outline.length; i += 2) {
+    b.minX = Math.min(b.minX, outline[i]! - SIDEWALK_W);
+    b.maxX = Math.max(b.maxX, outline[i]! + SIDEWALK_W);
+    b.minZ = Math.min(b.minZ, outline[i + 1]! - SIDEWALK_W);
+    b.maxZ = Math.max(b.maxZ, outline[i + 1]! + SIDEWALK_W);
+  }
+  return b;
 }
