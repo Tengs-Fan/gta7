@@ -11,9 +11,13 @@ import { lastCall } from './lastCall';
 import { hunted, near, onTheWay } from './onTheWay';
 import { critic, letOut, rider } from './rider';
 import type { MissionCtx, MissionDef, Script, Wait } from './runner';
-import { chapter2Spots } from './spots';
+import { putSomebody } from './placed';
+import { chapter2Spots, type LaneSpot } from './spots';
+import { walkTo } from './walk';
 
 const VERA = 'Vera Salgado';
+const SERGEANT = 'The Sergeant';
+const SERGEANT_LOOK = { skin: 0xd9a878, shirt: 0x24303f, pants: 0x1d2733, hair: 0x3a2f28, hat: 0, height: 1.02, build: 1.12 } as const;
 // Every mission here requires big_score as well as the one before it, so that no set of done missions without The Big
 // Score (a hand-edited save, say) ever offers one of them.
 const VERA_PHONE = 'Vera Salgado (phone)';
@@ -107,6 +111,50 @@ export function rushTime(sim: Sim, from: { x: number; z: number }, stops: Readon
 
 // --- 1. Shadow Play: tail a courier without being seen ------------------------
 
+/** The sergeant on the pavement where the courier's drive ends, his cruiser at the kerb. */
+function theBuyer(m: MissionCtx, end: LaneSpot): Character {
+  const { sim } = m;
+  const { lane } = end;
+  const by = (along: number, side: number) => ({ x: end.x + lane.dx * along - lane.dz * side, z: end.z + lane.dz * along + lane.dx * side });
+  const cruiser = by(13, 2.6);
+  m.spawnVehicle('police', cruiser.x, cruiser.z, lane.heading);
+  const spot = by(6, 5.4);
+  const at = sim.world.findFreeSpot(spot.x, spot.z, 0.5, 5) ?? spot;
+  return putSomebody(m, 'sergeant', { ...SERGEANT_LOOK }, { ...at, heading: Math.atan2(end.x - at.x, end.z - at.z) });
+}
+
+/** The courier gets out and hands him the envelope, and the player, once he has pulled up behind, sees who takes it. */
+function* theEnvelope(m: MissionCtx, courier: Vehicle, driver: Character, buyer: Character): Script {
+  const { sim } = m;
+  m.objective('Pull up and see who he meets');
+  let waited = 0;
+  const pace = () => sim.player.vehicle?.speed ?? sim.player.speed;
+  yield m.until((dt) => (waited += dt) > 9 || pace() < 2);
+  letOut(sim, driver);
+  driver.brain!.mode = 'stand';
+  courier.controls.handbrake = true;
+  const [fx, fz] = [Math.sin(buyer.heading), Math.cos(buyer.heading)];
+  walkTo(sim, driver, buyer.pos.x + fx * 1.05, buyer.pos.z + fz * 1.05, 1.7);
+  // (Not with him on the move: he would be driving blind.)
+  const scene = pace() < 5 ? sim.missions.people.watch(driver, buyer, 13) : null;
+  let t = 0;
+  yield m.until((dt) => (t += dt) > 7 || Math.hypot(driver.pos.x - buyer.pos.x, driver.pos.z - buyer.pos.z) < 1.5);
+  let given = 0;
+  const hands = m.watch((dt) => {
+    given += dt;
+    driver.moveSpeed = 0;
+    driver.heading = Math.atan2(buyer.pos.x - driver.pos.x, buyer.pos.z - driver.pos.z);
+    driver.talk = { speaks: false, to: buyer, gives: given > 0.5 && given < 2.3 ? 'page' : null };
+    buyer.talk = { speaks: given > 2.1, to: driver, gives: given >= 2.3 && given < 3.4 ? 'page' : null };
+  });
+  yield* m.wait(2.1);
+  yield* m.say(SERGEANT, 'It feels light. It always feels light.');
+  m.unwatch(hands);
+  driver.talk = null;
+  buyer.talk = null;
+  if (scene) sim.missions.people.end(scene);
+}
+
 const shadowPlay: MissionDef = {
   id: 'shadow_play',
   title: 'Shadow Play',
@@ -141,7 +189,8 @@ const shadowPlay: MissionDef = {
       const p = sim.playerPos();
       return Math.hypot(p.x - courier.pos.x, p.z - courier.pos.z);
     };
-    m.failIf(() => courier.destroyed || courier.removed || !driver.alive || driver.vehicle !== courier, 'You blew your cover.');
+    let there = false;
+    m.failIf(() => courier.destroyed || courier.removed || !driver.alive || (!there && driver.vehicle !== courier), 'You blew your cover.');
     let close = 0;
     m.failIf((dt) => {
       close = dist() < TAIL_SPOT_DIST ? close + dt : 0;
@@ -178,10 +227,13 @@ const shadowPlay: MissionDef = {
       ai.maxSpeed = COURIER_SPEED;
       m.objective(tail);
     }
+    const buyer = theBuyer(m, spots.tailEnd);
     yield m.until(() => ai.arrived);
+    there = true;
     m.unwatch(counter);
     m.counter = null;
     m.unmark(mk);
+    yield* theEnvelope(m, courier, driver, buyer);
     m.complete();
     yield* m.say(VERA_PHONE, 'An SAPD sergeant buying from the Tiburones. That is worth more than money. Come by the hotel.');
   },
@@ -480,14 +532,13 @@ function onOpenHighway(m: MissionCtx): boolean {
   return near.dist < 10 && near.lane.line.name === HIGHWAY && !rectContains(town, v.pos.x, v.pos.z);
 }
 
-const SERGEANT = 'The Sergeant';
 
 /**
  * Off the Road's turn: the sergeant himself is in the back of the second car, come for his money. Notes fly out of it at
  * every blow; once it is off the road he is out of it with his hands up while the rest blows across the highway.
  */
 function sergeantAboard(m: MissionCtx, car: Vehicle): Character {
-  const c = rider(m, car, 'sergeant', { skin: 0xd9a878, shirt: 0x24303f, pants: 0x1d2733, hair: 0x3a2f28, hat: 0, height: 1.02, build: 1.12 }, 2);
+  const c = rider(m, car, 'sergeant', { ...SERGEANT_LOOK }, 2);
   let whole = car.condition;
   m.watch(() => {
     if (car.condition < whole - 0.02 && !car.inWater) m.sim.events.emit('cash', { x: car.pos.x, y: car.pos.y + 1.2, z: car.pos.z, notes: 9 });

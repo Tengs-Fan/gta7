@@ -110,8 +110,8 @@ const SHOT_FOR = 4.5;
 const GIFT_AFTER = 0.9;
 const GIFT_FOR = 1.8;
 
-/** 'hand': the two of them from the side and near, on what goes from hand to hand; 'guest': a third person while he speaks. */
-export type Shot = 'wide' | 'over' | 'close' | 'hand' | 'guest';
+/** 'hand': the two of them from the side and near, on what goes from hand to hand; 'guest': a third person while he speaks; 'long': two others, from where the player watches them. */
+export type Shot = 'wide' | 'over' | 'close' | 'hand' | 'guest' | 'long';
 
 /** What a contact hands over in a scene: notes, a gun, or a page out of a book. */
 export type Gift = 'cash' | 'gun' | 'page';
@@ -140,6 +140,8 @@ export interface Scene {
   /** The line that goes with it (-1: the last). */
   readonly giftLine: number;
   giftAt: number;
+  /** The player is no part of it: he watches the two of them (contact and guest) from afar, his hands off the wheel. */
+  readonly watched: boolean;
   /** The player had enough of it: the rest of its lines are not said. */
   skipped: boolean;
 }
@@ -431,8 +433,17 @@ export class ContactPeople {
     this.put = p.inventory.current;
     p.inventory.current = 'fists';
     this.jumpWas = true;
-    this.scene = { contact: c, guests, car, max: opts.max ?? SCENE_MAX, shot: 'wide', start: sim.time, shotAt: sim.time, gift, giftLine: opts.giftLine ?? -1, giftAt: Infinity, skipped: false };
+    this.scene = { contact: c, guests, car, max: opts.max ?? SCENE_MAX, shot: 'wide', start: sim.time, shotAt: sim.time, gift, giftLine: opts.giftLine ?? -1, giftAt: Infinity, watched: false, skipped: false };
     this.direct();
+    return this.scene;
+  }
+
+  /** The player watches `a` and `b` from where he is, for `max` s at most; what they do is the job's to say. Null while something else is being shown. */
+  watch(a: Character, b: Character, max: number): Scene | null {
+    const { time } = this.sim;
+    if (this.scene || this.sim.playerDown) return null;
+    this.jumpWas = true;
+    this.scene = { contact: b, guests: [{ c: a, name: '' }], car: null, max, shot: 'long', start: time, shotAt: time, gift: null, giftLine: -1, giftAt: Infinity, watched: true, skipped: false };
     return this.scene;
   }
 
@@ -486,6 +497,10 @@ export class ContactPeople {
     const sim = this.sim;
     if (this.scene !== scene) return;
     this.scene = null;
+    if (scene.watched) {
+      sim.controlLock = 0;
+      return;
+    }
     scene.contact.talk = null;
     for (const g of scene.guests) g.c.talk = null;
     sim.player.talk = null;
@@ -509,6 +524,11 @@ export class ContactPeople {
     this.jumpWas = jump;
     if (!s) return;
     if (pressed) s.skipped = true;
+    if (s.watched) {
+      if (s.skipped || sim.playerDown || sim.wanted.level > 0 || s.contact.removed || sim.time - s.start > s.max) this.end(s);
+      else sim.controlLock = Math.max(sim.controlLock, 0.2);
+      return;
+    }
     if (s.skipped || !this.calm() || s.contact.removed || s.contact.state !== 'normal' || sim.time - s.start > s.max) {
       this.end(s);
       return;

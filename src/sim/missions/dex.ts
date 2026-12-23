@@ -8,6 +8,7 @@ import type { Lane } from '../../world/roads';
 import { guideOnFoot, secureCar, TIBURONES } from './helpers';
 import type { MissionCtx, MissionDef } from './runner';
 import { missionSpots } from './spots';
+import { bennysChoice, carGivesUp, cornered, setBennySpared } from './benny';
 import { goUp, outOfTheBack, ROCKET } from './fireworks';
 import { near, onTheWay } from './onTheWay';
 
@@ -184,13 +185,22 @@ const looseLips: MissionDef = {
       const d = sim.distToPlayer(p.x, p.z);
       m.counter = bennyDown() ? null : `BENNY ${Math.round(d / 10) * 10} m${d > BENNY_AWAY - 80 ? ' - GETTING AWAY' : ''}`;
     });
-    yield m.until(bennyDown);
+    // He is no hero: once his car is done for he runs, and once he is caught up with he gives up.
+    carGivesUp(m, benny, t);
+    const caught = cornered(sim, benny);
+    yield m.until(() => bennyDown() || caught());
     m.unwatch(flight);
     m.counter = null;
+    const spared = !bennyDown() && (yield* bennysChoice(m, benny)) === 'spared';
+    setBennySpared(sim, spared);
+    if (spared) m.news = 'loose_lips_spared';
     m.complete();
     m.clearFail(escape);
     m.unmark(mk);
-    yield* m.say(DEX_NAME, 'Benny will be very quiet from now on. Come see me, there is more.');
+    if (spared) {
+      yield* m.wait(1.5);
+      yield* m.say(DEX_PHONE, 'A bus. I ask you to close a mouth, and you buy it a ticket. Well. Gone is gone. Come and see me.');
+    } else yield* m.say(DEX_NAME, 'Benny will be very quiet from now on. Come see me, there is more.');
   },
 };
 

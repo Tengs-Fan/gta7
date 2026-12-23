@@ -1,5 +1,5 @@
 // Loose Lips can be played: a bot that drives (with a stick's steering), rams and shoots catches Benny in most runs, from
-// the slowest common car up, and not in all of them.
+// the slowest common car up.
 
 import { describe, expect, it } from 'vitest';
 import type { VehicleKind } from '../../src/sim/specs';
@@ -19,7 +19,7 @@ describe('Loose Lips', () => {
       expect(won, rows.join('\n')).toBeGreaterThanOrEqual(5);
     }
     console.log(rows.join('\n'));
-    // Over 144 seeds a car: 121, 115 and 106.
+    // (All 24 since his car gives up before it burns; 121, 115 and 106 of 144 while he had to be killed in it.)
     expect(passed).toBeGreaterThanOrEqual(18);
   }, 240_000);
 

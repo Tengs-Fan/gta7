@@ -3,19 +3,17 @@
 // the sheriff's roadblock into Las Lomas Valley, and, with nobody left behind him, down to the lake in the last of the light.
 
 import type { Character, Vehicle } from '../entities';
-import type { Sim } from '../sim';
 import { SHERIFF_COLOR, type VehicleKind } from '../specs';
 import { COUNTY_JUNCTIONS, inValley, PASS_Z } from '../../world/country';
 import type { Lane } from '../../world/roads';
-import { makeBrain } from '../brains';
 import { ROADBLOCK_LEVEL, ROADBLOCK_REMOVE_FAR, type Roadblock } from '../roadblocks';
-import { registerSystem } from '../systems';
 import { bennySpared } from './benny';
 import type { ContactId } from './contacts';
 import { crateUp, ROCKET } from './fireworks';
 import { clearLeftovers, curbCar, getIn, guideOnFoot, pinWanted, secureCar } from './helpers';
 import { onTheWay, type Line } from './onTheWay';
 import { contactLook } from './people';
+import { clearPlaced, putSomebody } from './placed';
 import type { MissionCtx, MissionDef, Script, Wait } from './runner';
 import { chapter2Spots } from './spots';
 
@@ -60,54 +58,11 @@ function dusk(m: MissionCtx, by: number, hurry = true): number {
   return m.watch((dt) => clock.set(Math.min(by, clock.hours + (hurry ? (Math.max(0, by - clock.hours) * dt) / 45 : 0))));
 }
 
-// --- the people who are out there ----------------------------------------------
-
-/** Those the job put somewhere (at the wheel, by the crate, at the lake): they stay as they are until nobody sees them go. */
-interface Placed {
-  c: Character;
-  m: MissionCtx;
-}
-const placed = new WeakMap<Sim, Placed[]>();
-const GONE_BEYOND = 90;
-
-/** One of the three, away from their own place: no harm comes to them there either (their `contact` is set). */
+/** One of the three, away from their own place. */
 function place(m: MissionCtx, who: ContactId, at: { x: number; z: number; heading: number }): Character {
-  const { sim } = m;
-  const { woman, look } = contactLook(who);
-  const c = sim.spawnCharacter('mission', at.x, at.z, look);
-  c.contact = who;
-  c.woman = woman;
-  c.heading = at.heading;
-  c.owner = 'mission';
-  c.persistent = true;
-  c.brain = makeBrain('stand');
-  c.brain.homeX = at.x;
-  c.brain.homeZ = at.z;
-  let all = placed.get(sim);
-  if (!all) placed.set(sim, (all = []));
-  all.push({ c, m });
-  return c;
+  const { look, woman } = contactLook(who);
+  return putSomebody(m, who, look, at, woman);
 }
-
-registerSystem({
-  id: 'lastCall',
-  slot: 'afterMissions',
-  update(sim) {
-    const all = placed.get(sim);
-    if (!all) return;
-    for (let i = all.length - 1; i >= 0; i--) {
-      const { c, m } = all[i]!;
-      // Their part is over with the job, or, in it, once he is on his way from them.
-      const over = sim.missions.active !== m;
-      if (!c.removed && sim.distToPlayer(c.pos.x, c.pos.z) > (over ? GONE_BEYOND : 380) && !sim.isVisible(c.pos.x, c.pos.y + 1, c.pos.z)) sim.removeCharacter(c);
-      if (c.removed) all.splice(i, 1);
-      else if (!c.vehicle && c.brain && c.state === 'normal') {
-        c.brain.mode = 'stand';
-        c.moveSpeed = 0;
-      }
-    }
-  },
-});
 
 // --- Lou's bus -----------------------------------------------------------------
 
@@ -496,7 +451,7 @@ function* finale(m: MissionCtx): Script {
   const sim = m.sim;
   const spots = chapter2Spots(sim.world);
   clearLeftovers(m);
-  for (const { c, m: of } of placed.get(sim) ?? []) if (of !== m && !c.removed) sim.removeCharacter(c);
+  clearPlaced(m);
   if (!m.retrying) {
     // It is an afternoon's work, and ends in the evening.
     sim.controlLock = 1.2;

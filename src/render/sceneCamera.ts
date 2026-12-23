@@ -15,7 +15,7 @@ export interface SceneView {
 }
 
 /** Vertical fields of view (degrees): longer lenses than the game's own, as faces want. */
-const FOV = { wide: 40, over: 30, close: 24, hand: 34, guest: 34 } as const;
+const FOV = { wide: 40, over: 30, close: 24, hand: 34, guest: 34, long: 15 } as const;
 /** How far (m) the camera creeps in over a second, and at most. */
 const CREEP = 0.035;
 const CREEP_MAX = 0.2;
@@ -45,6 +45,20 @@ export function sceneView(world: StaticWorld, scene: Scene, player: Character, t
   const [fx, fz] = [dx / d, dz / d];
   mid.set((c.pos.x + player.pos.x) / 2, (head(c) + head(player)) / 2, (c.pos.z + player.pos.z) / 2);
   const { car } = scene;
+  if (scene.shot === 'long') {
+    // Two others, seen from where he sits: a long lens down the street, over the roofs of the cars.
+    const g = scene.guests[0]!.c;
+    mid.set((c.pos.x + g.pos.x) / 2, (head(c) + head(g)) / 2 - 0.35, (c.pos.z + g.pos.z) / 2);
+    const [px, pz] = [player.pos.x - mid.x, player.pos.z - mid.z];
+    const far = Math.hypot(px, pz) || 1;
+    const off = Math.min(far, 15);
+    out.eye.set(mid.x + (px / far) * off, mid.y + 0.55, mid.z + (pz / far) * off);
+    out.at.copy(mid);
+    out.fov = FOV.long;
+    const free = room(world, mid.x, mid.y, mid.z, out.eye);
+    if (free < off) out.eye.lerpVectors(mid, out.eye, free / off);
+    return out;
+  }
   // The side of the line between them: away from the car, which is to be in the picture, else the one with more room.
   const wide = (side: number) => out.eye.set(mid.x + (fz * 3.5 * side) - fx * 1.7, mid.y - 0.12, mid.z - (fx * 3.5 * side) - fz * 1.7);
   let side = 1;
