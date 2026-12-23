@@ -25,7 +25,7 @@ function launch(m: MissionCtx, from: { x: number; y: number; z: number }, to: { 
 
 /**
  * What a burnt van had in it goes up: `rockets` of them, most of them high over the street in front of the player,
- * wherever he looks from by then, and every fifth low and wild.
+ * wherever he looks from by then, and every sixth low and wild.
  */
 export function goUp(m: MissionCtx, v: Vehicle, rockets: number, colors: readonly number[]): void {
   const { sim } = m;
@@ -36,24 +36,24 @@ export function goUp(m: MissionCtx, v: Vehicle, rockets: number, colors: readonl
     wait -= dt;
     if (wait > 0) return;
     n++;
-    // Two or three close together, then a breath.
-    wait = n % 3 === 0 ? 1.5 + roll(n, 1) * 0.7 : 0.3 + roll(n, 2) * 0.5;
+    // Four close together, then a breath.
+    wait = n % 4 === 0 ? 1.4 + roll(n, 1) * 0.6 : 0.2 + roll(n, 2) * 0.35;
     const color = colors[n % colors.length]!;
-    if (n % 5 === 0) {
+    if (n % 6 === 0) {
       const a = roll(n, 3) * Math.PI * 2;
       const d = 10 + roll(n, 4) * 12;
       launch(m, from, { x: from.x + Math.cos(a) * d, y: from.y + 9 + roll(n, 5) * 7, z: from.z + Math.sin(a) * d }, color, 0.6);
     } else {
       const p = sim.player.vehicle ?? sim.player;
-      const way = p !== sim.player && p.speed > 5 ? p.heading : Math.atan2(from.x - p.pos.x, from.z - p.pos.z);
+      const way = p !== sim.player ? p.heading : Math.atan2(from.x - p.pos.x, from.z - p.pos.z);
       const [dx, dz] = [Math.sin(way), Math.cos(way)];
       // (Low enough for the windscreen: from the wheel the view ends some 25 degrees up.)
       const ahead = 80 + roll(n, 6) * 40;
-      const aside = (roll(n, 7) - 0.5) * 50;
+      const aside = (roll(n, 7) - 0.5) * 40;
       let [x, z] = [p.pos.x + dx * ahead + dz * aside, p.pos.z + dz * ahead - dx * aside];
       const far = Math.hypot(x - from.x, z - from.z);
       if (far > REACH) [x, z] = [from.x + ((x - from.x) * REACH) / far, from.z + ((z - from.z) * REACH) / far];
-      launch(m, from, { x, y: from.y + 20 + roll(n, 8) * 14, z }, color, 1);
+      launch(m, from, { x, y: from.y + 17 + roll(n, 8) * 14, z }, color, 1);
     }
     if (n >= rockets) m.unwatch(id);
   });
@@ -84,9 +84,10 @@ export function outOfTheBack(m: MissionCtx, v: Vehicle, colors: readonly number[
     const [fx, fz] = [Math.sin(v.heading), Math.cos(v.heading)];
     const half = v.spec.length / 2;
     const back = { x: v.pos.x - fx * half, y: v.pos.y + 1.5, z: v.pos.z - fz * half };
-    const away = 20 + roll(n, 12) * 16;
-    const aside = (roll(n, 13) - 0.5) * 20;
-    launch(m, back, { x: back.x - fx * away + fz * aside, y: back.y + 7 + roll(n, 14) * 10, z: back.z - fz * away - fx * aside }, colors[n % colors.length]!, 0.7);
+    // Nearer the van than him, so that it goes off before his eyes and not over his roof.
+    const away = Math.min(32, d * (0.2 + roll(n, 12) * 0.3));
+    const aside = (roll(n, 13) - 0.5) * 16;
+    launch(m, back, { x: back.x - fx * away + fz * aside, y: back.y + 4 + roll(n, 14) * 6, z: back.z - fz * away - fx * aside }, colors[n % colors.length]!, 0.35);
   });
   return () => n > 0;
 }

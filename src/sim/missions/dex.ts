@@ -289,9 +289,9 @@ function clearHeatwaveLeftovers(m: MissionCtx): void {
 
 /** Rockets in each van, and their colours: Dex paid extra for the gold ones. */
 const VAN_LOADS: ReadonlyArray<readonly [rockets: number, colors: readonly number[]]> = [
-  [16, [ROCKET.green, ROCKET.red, ROCKET.blue, ROCKET.green, ROCKET.pink]],
-  [16, [ROCKET.gold]],
-  [24, [ROCKET.red, ROCKET.gold, ROCKET.blue, ROCKET.pink, ROCKET.green, ROCKET.violet]],
+  [22, [ROCKET.green, ROCKET.red, ROCKET.blue, ROCKET.green, ROCKET.pink]],
+  [22, [ROCKET.gold]],
+  [32, [ROCKET.red, ROCKET.gold, ROCKET.blue, ROCKET.pink, ROCKET.green, ROCKET.violet]],
 ];
 
 /** Heatwave's turn: what the Tiburones stole is a birthday's worth of fireworks. The show, and what Dex has to say about it on the phone. */

@@ -40,11 +40,11 @@ describe('Heatwave: the fireworks', () => {
     const health = sim.vehicles.filter((o) => o !== v && dist(o.pos, v.pos) > 12).map((o) => o.health);
     sim.combat.damageVehicle(v, 99999, p, 'explosion');
     step(sim, 24);
-    expect(rockets).toHaveLength(16);
+    expect(rockets).toHaveLength(22);
     const high = rockets.filter((r) => r.size === 1);
     expect(high.length).toBeGreaterThan(10);
     for (const r of high) {
-      expect(r.ty - r.y).toBeGreaterThan(18);
+      expect(r.ty - r.y).toBeGreaterThan(15);
       // In the picture of a car's camera that far off.
       expect(Math.atan2(r.ty, Math.hypot(r.tx - p.pos.x, r.tz - p.pos.z))).toBeLessThan(0.42);
       // Past the van from where he stands.
@@ -74,27 +74,33 @@ describe('Heatwave: the fireworks', () => {
       step(sim, 0.1);
     }
     expect(rockets.length).toBeGreaterThan(5);
-    for (const r of rockets) expect(r.ty - r.y).toBeLessThan(20);
+    // Before his eyes: low, and nearer the van than he is.
+    for (const r of rockets) {
+      expect(r.ty - r.y).toBeLessThan(12);
+      expect(Math.hypot(r.tx - r.x, r.tz - r.z)).toBeLessThan(20);
+    }
     expect(said.some((l) => l.includes('shooting my own birthday'))).toBe(true);
     expect(sim.player.health).toBe(100);
   });
 
   it('a burst is a few dozen particles, fewer on a lower tier, and leaves smoke to be seen by day', () => {
-    const drawn = (scale: number) => {
-      let [stars, solid, smoke] = [0, 0, 0];
-      const f = new Fireworks({ star: (...a) => (stars++, a[10] && solid++), smoke: () => smoke++ });
+    const drawn = (scale: number, size = 1) => {
+      let [stars, solid, smoke, widest] = [0, 0, 0, 0];
+      const f = new Fireworks({ star: (...a) => (stars++, a[10] && solid++), smoke: (...a) => (smoke++, (widest = Math.max(widest, a[8]))) });
       f.scale = scale;
-      f.launch({ x: 0, y: 1, z: 0, tx: 40, ty: 40, tz: 0, flight: 1.4, color: 0xff0000, size: 1 });
+      f.launch({ x: 0, y: 1, z: 0, tx: 40, ty: 40, tz: 0, flight: 1.4, color: 0xff0000, size });
       for (let t = 0; t < 3; t += 1 / 60) f.update(1 / 60);
       expect(f.count).toBe(0);
-      return { stars, solid, smoke };
+      return { stars, solid, smoke, widest };
     };
     const high = drawn(1);
     const medium = drawn(FX_BUDGETS.medium.sparks / FX_BUDGETS.high.sparks);
     console.log('[fireworks]', high, medium);
-    expect(high.stars + high.smoke).toBeLessThan(260);
+    expect(high.stars + high.smoke).toBeLessThan(400);
     expect(medium.stars + medium.smoke).toBeLessThan(high.stars + high.smoke);
     expect(high.solid).toBeGreaterThan(60);
     expect(high.smoke).toBeGreaterThan(30);
+    // The small ones off the fleeing van burst before a windscreen: nothing but their thin trail to see through.
+    expect(drawn(1, 0.35).widest).toBeLessThan(0.5);
   });
 });

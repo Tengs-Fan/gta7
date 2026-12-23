@@ -819,7 +819,7 @@ export class Effects {
       if (solid) this.smoke.emit(x, y, z, vx, vy, vz, life, size, size * 0.4, color, color, 1, drag > 0 ? 6 : 0, drag, 0, 3, 0, STAR_BY_DAY);
     },
     smoke: (x, y, z, vx, vy, vz, life, s0, s1, color, alpha) => {
-      this.smoke.emit(x, y, z, vx + WIND_X, vy, vz + WIND_Z, life, s0, s1, color, 0xe9e7e2, alpha, 0.3, 2.1);
+      this.smoke.emit(x, y, z, vx + WIND_X, vy, vz + WIND_Z, life, s0, s1, color, color, alpha, 0.3, 2.1);
     },
   });
   readonly skids = new SkidMarks(3000);
