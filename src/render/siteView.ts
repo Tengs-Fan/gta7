@@ -4,9 +4,11 @@
 import * as THREE from 'three';
 import { places } from '../sim/activities/places';
 import { VEHICLE_SPECS } from '../sim/specs';
+import { IDENTITY, toWorld, type Frame } from '../world/frame';
 import type { StaticWorld } from '../world/staticWorld';
 import { SAFEHOUSE_BAY_LENGTH } from './dressing';
 import { assets } from './assets';
+import { toPlan, turned } from './placed';
 import { ModelBuilder, signFrameGeometry } from './furniture';
 import { GeoBuilder } from './geo';
 import { StaticVisibility } from './spatial';
@@ -35,6 +37,9 @@ function signTexture(text: string, fg: string, bg: string): THREE.CanvasTexture 
 
 export class SiteView {
   readonly group = new THREE.Group();
+  /** The plan that is being built in: what the methods below are given and make is laid out in it. */
+  private frame = IDENTITY;
+  private into = this.group;
   private readonly visibility = new StaticVisibility();
   private readonly post = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.6, metalness: 0.5 });
   /** A sign's unprinted back: painted sheet metal. */
@@ -47,7 +52,9 @@ export class SiteView {
     const board = at.exportBoard;
     // Just behind the marker, on the building side of the sidewalk.
     this.sign("LOU'S EXPORT LIST", '#ffb347', '#1d140c', board.x - Math.sin(board.heading) * 1.3, board.z - Math.cos(board.heading) * 1.3, board.heading, 2.6, 0.75, 1.6);
-    this.sign('AZURA EXPRESS', '#ffd23d', '#16161a', at.courier.x + 4.8, at.courier.z, -Math.PI / 2, 3, 0.8, 2.4);
+    // (The office's spot looks north in its plan.)
+    const turn = at.courier.heading - Math.PI;
+    this.sign('AZURA EXPRESS', '#ffd23d', '#16161a', at.courier.x + Math.cos(turn) * 4.8, at.courier.z - Math.sin(turn) * 4.8, turn - Math.PI / 2, 3, 0.8, 2.4);
     for (const d of at.depots) {
       // Beside the parked vehicle on its driver's side (clear of the chase camera behind it), facing the way it does.
       const side = VEHICLE_SPECS[d.kind].width / 2 + 1.6;
@@ -58,25 +65,48 @@ export class SiteView {
     // The safehouse garage: a carport over its four bays, a back wall, bay lines with a stop line at the head of each
     // bay (its furnishing keeps behind it, dressing.ts) and a sign over the aisle.
     const g = at.garageArea;
+    this.lay(g.frame);
+    const bays = at.garageBays.map((s) => toPlan(g.frame, s));
     this.carport(g.minX, g.minZ, g.maxX, g.maxZ, 3.1, 0x6b7179, 'x+');
-    const bx = at.garageBays[0]!.x;
+    const bx = bays[0]!.x;
     const half = SAFEHOUSE_BAY_LENGTH / 2;
-    for (let k = 0; k <= at.garageBays.length; k++) {
-      const z = at.garageBays[0]!.z - 1.7 + k * 3.4;
+    for (let k = 0; k <= bays.length; k++) {
+      const z = bays[0]!.z - 1.7 + k * 3.4;
       this.box(bx - half, z - 0.06, bx + half, z + 0.06, 0.03, 0xf2f2f2, 0.01);
     }
-    this.box(bx + half - 0.12, at.garageBays[0]!.z - 1.7, bx + half, at.garageBays[at.garageBays.length - 1]!.z + 1.7, 0.03, 0xf2c94c, 0.01);
+    this.box(bx + half - 0.12, bays[0]!.z - 1.7, bx + half, bays[bays.length - 1]!.z + 1.7, 0.03, 0xf2c94c, 0.01);
     this.sign('SAFEHOUSE GARAGE', '#3fd96b', '#101614', g.minX + 0.1, (g.minZ + g.maxZ) / 2, -Math.PI / 2, 4, 0.8, 3.25);
     // Azura Customs: a canopy over its drive-in bay, a purple floor and its sign over the way in.
     const c = at.customsBay;
+    this.lay(c.frame);
     this.carport(c.minX, c.minZ, c.maxX, c.maxZ, 4.2, 0x2a2238, 'z-');
     this.box(c.minX + 0.3, c.minZ + 0.3, c.maxX - 0.3, c.maxZ - 0.3, 0.02, 0x4b2a6e, 0.01);
     this.sign('AZURA CUSTOMS', '#d8b4ff', '#1a1024', (c.minX + c.maxX) / 2, c.maxZ, 0, 6, 1.1, 4.35);
     // The Pier Arcade's sign on the pier's south rail, facing the boardwalk.
-    this.sign('PIER ARCADE', '#ff5fd2', '#140a1c', at.arcade.x, at.arcade.z - 3.7, 0, 4.2, 1.1, 2.0);
+    this.lay(IDENTITY);
+    const pier = world.layout.decks.find((d) => d.name === 'Azura Pier')!.frame;
+    const [ox, oz] = turned(pier, 0, -3.7);
+    this.sign('PIER ARCADE', '#ff5fd2', '#140a1c', at.arcade.x + ox, at.arcade.z + oz, pier.rot, 4.2, 1.1, 2.0);
     this.group.traverse((o) => {
       if (o instanceof THREE.Mesh) this.visibility.add(o);
     });
+  }
+
+  /** What is built next is laid out in the plan of `f`. */
+  private lay(f: Frame): void {
+    this.frame = f;
+    this.into = this.group;
+    if (f === IDENTITY) return;
+    this.into = new THREE.Group();
+    this.into.position.set(f.x, 0, f.z);
+    this.into.rotation.y = f.rot;
+    this.group.add(this.into);
+  }
+
+  /** The ground's height under the plan's (x, z). */
+  private ground(x: number, z: number): number {
+    const p = toWorld(this.frame, x, z);
+    return this.world.groundHeight(p.x, p.z);
   }
 
   /** Each frame: hides the meshes farther than `distance` m from (x, z). */
@@ -89,9 +119,9 @@ export class SiteView {
     const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, h, z1 - z0), new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
     const x = (x0 + x1) / 2;
     const z = (z0 + z1) / 2;
-    m.position.set(x, this.world.groundHeight(x, z) + lift + h / 2, z);
+    m.position.set(x, this.ground(x, z) + lift + h / 2, z);
     m.receiveShadow = true;
-    this.group.add(m);
+    this.into.add(m);
     return m;
   }
 
@@ -103,12 +133,12 @@ export class SiteView {
     }
     const roof = this.box(x0 - 0.2, z0 - 0.2, x1 + 0.2, z1 + 0.2, 0.18, color, height);
     roof.castShadow = true;
-    const y = this.world.groundHeight((x0 + x1) / 2, (z0 + z1) / 2);
+    const y = this.ground((x0 + x1) / 2, (z0 + z1) / 2);
     for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]] as const) {
       const p = new THREE.Mesh(new THREE.BoxGeometry(0.16, height, 0.16), this.post);
       p.position.set(x, y + height / 2, z);
       p.castShadow = true;
-      this.group.add(p);
+      this.into.add(p);
     }
     const w = wall === 'x+' ? this.box(x1 - 0.12, z0, x1, z1, height, color, 0) : this.box(x0, z0, x1, z0 + 0.12, height, color, 0);
     w.castShadow = true;
@@ -116,7 +146,7 @@ export class SiteView {
 
   /** The street kit's: ribbed sheet on purlins and beams inside a pressed fascia, flanged posts on their base plates, a block wall behind. */
   private steelCarport(x0: number, z0: number, x1: number, z1: number, height: number, color: number, wall: 'x+' | 'z-'): void {
-    const y = this.world.groundHeight((x0 + x1) / 2, (z0 + z1) / 2);
+    const y = this.ground((x0 + x1) / 2, (z0 + z1) / 2);
     const top = y + height;
     const [ax, bx, az, bz] = [x0 - 0.2, x1 + 0.2, z0 - 0.2, z1 + 0.2];
     const b = new ModelBuilder();
@@ -151,7 +181,7 @@ export class SiteView {
     }
     const frame = new THREE.Mesh(b.build('carport'), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 }));
     frame.castShadow = frame.receiveShadow = true;
-    this.group.add(frame);
+    this.into.add(frame);
     const w = wall === 'x+' ? [x1 - 0.14, z0, x1, z1] as const : [x0, z0, x1, z0 + 0.14] as const;
     const g = new GeoBuilder();
     g.box(w[0], y, w[1], w[2], top - 0.05, w[3], { uv: { kind: 'world', scale: 2.4 } });
@@ -162,13 +192,13 @@ export class SiteView {
     };
     const back = new THREE.Mesh(g.build(), new THREE.MeshStandardMaterial({ map: set('albedo'), normalMap: set('normal'), color: new THREE.Color(1.15, 1.13, 1.08), roughness: 0.92 }));
     back.castShadow = back.receiveShadow = true;
-    this.group.add(back);
+    this.into.add(back);
   }
 
   /** A sign board on two posts facing `heading` (its printed face; the back is plain), its bottom edge at `bottom` m. */
   protected sign(text: string, fg: string, bg: string, x: number, z: number, heading: number, w: number, h: number, bottom: number): THREE.Group {
     const g = new THREE.Group();
-    const y = this.world.groundHeight(x, z);
+    const y = this.ground(x, z);
     g.position.set(x, y, z);
     g.rotation.y = heading;
     const tex = signTexture(text, fg, bg);
@@ -183,7 +213,7 @@ export class SiteView {
     frame.name = 'sign-frame';
     frame.castShadow = true;
     g.add(frame);
-    this.group.add(g);
+    this.into.add(g);
     return g;
   }
 }

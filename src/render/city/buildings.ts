@@ -7,11 +7,13 @@ import { Rng } from '../../core/rng';
 import { attractionOf } from '../../world/attractions';
 import { BACK_STEPS, type Place } from '../../world/shops';
 import { CURB_H, SIDEWALK_W } from '../../world/constants';
+import { worldX, worldZ, type Frame } from '../../world/frame';
 import {
   SPECIALS, blockOf, hashInts, rectD, rectW,
   type Block, type Building, type FacadeStyle, type Side, type Tier,
 } from '../../world/layout';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
+import { standSpots, toPlan } from '../placed';
 import { balconies, facadeRelief, fireEscape, houseShutters, officePiers, trimColors, windowUnits } from '../cityArchitecture';
 import { drawLandmark, landmarkTowers } from './landmarks';
 import { drawCrown, drawShaft, drawTop, roofOver, towerColors, towerLooks, type TowerDraw, type TowerLook } from './towers';
@@ -338,11 +340,24 @@ export function buildBuildings(view: CityView): void {
   view.planters.length = 0;
   for (const f of storefrontPlan(layout)) view.storefronts.set(frontKey(f.building, f.side, f.index), f);
 
+  // Everything of a building is laid out in its plan and stood in the world when it is done.
+  const standing = (f: Frame, from: { halos: number; pools: number; planters: number }): void => {
+    for (const g of [...builders.values(), ...walls.values(), roofs, front, decor, relief, prints, names]) g.stand(f);
+    iron?.stand(f);
+    houses?.shingles.stand(f);
+    houses?.masonry.stand(f);
+    shops?.stand(f);
+    standSpots(lights.halos, from.halos, f);
+    standSpots(lights.pools, from.pools, f);
+    standSpots(view.planters, from.planters, f);
+  };
+
   for (const b of layout.buildings) {
     // The county's other buildings are drawn by its own code (Dry Creek's stores: town.ts; the valley's winery and ranch house: valley.ts).
     if (b.district === 'country' && !farmhouses.has(b.id)) continue;
     // The Azura Bowl is drawn as a stadium, its name on its cornice (setPieces.ts), over the box the sim makes of it.
     if (b.special === 'stadium') continue;
+    const from = { halos: lights.halos.length, pools: lights.pools.length, planters: view.planters.length };
     const gb = builderOf(b, b.style);
     // Per-building seed (k / 1000) for the night windows, so neighbours of one style never match; each tier's walls carry
     // it under their roof's height (facadeSeed).
@@ -499,6 +514,7 @@ export function buildBuildings(view: CityView): void {
     }
     if (b.sign) addSign(view, b, b.sign.text, b.sign.color, b.sign.side, false, shops !== null && b.special === 'bank');
     else identitySign(view, b);
+    standing(b.frame, from);
   }
 
   // A lamp over each garage's door (the header's face, 4.65 m up), lit all night, its light on the apron.
@@ -506,13 +522,15 @@ export function buildBuildings(view: CityView): void {
   for (const g of layout.garages) {
     if (!layout.pois.some((p) => p.id === g.poi)) continue;
     const r = g.rect;
+    const from = { halos: lights.halos.length, pools: lights.pools.length, planters: view.planters.length };
     const n = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[g.side] as [number, number];
     const x = g.side === 'E' ? r.maxX : g.side === 'W' ? r.minX : (r.minX + r.maxX) / 2;
     const z = g.side === 'S' ? r.maxZ : g.side === 'N' ? r.minZ : (r.minZ + r.maxZ) / 2;
     const w = g.side === 'N' || g.side === 'S' ? r.maxX - r.minX : r.maxZ - r.minZ;
     lampLens(lights, x, 4.65, z, n[0], n[1], 0.5, 0.2, 0.14);
     lights.halos.push({ cls: 'lamp', x: x + n[0] * 0.3, y: 4.62, z: z + n[1] * 0.3, size: 1.2, seed: 0, color: [0.85, 0.88, 0.95] });
-    lights.pools.push({ cls: 'lamp', x, y: view.world.groundHeight(x + n[0] * 2, z + n[1] * 2) + 0.03, z, nx: n[0], nz: n[1], w: w + 2, reach: 6, seed: 0, color: [0.22, 0.23, 0.25] });
+    lights.pools.push({ cls: 'lamp', x, y: view.world.groundHeight(worldX(g.frame, x + n[0] * 2, z + n[1] * 2), worldZ(g.frame, x + n[0] * 2, z + n[1] * 2)) + 0.03, z, nx: n[0], nz: n[1], w: w + 2, reach: 6, seed: 0, color: [0.22, 0.23, 0.25] });
+    standing(g.frame, from);
   }
   const nu = view.nightU;
   const bu = view.buildingU;
@@ -661,14 +679,15 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
   const entrance = entranceSide(b, block, walls.filter((wl) => street.has(wl.side)));
   // The sim and the missions put a special's entrance at its POI marker on the sidewalk.
   const def = specialDef(b, block);
-  const poi = def ? view.world.layout.pois.find((p) => p.id === def.id) : undefined;
+  const marker = def ? view.world.layout.pois.find((p) => p.id === def.id) : undefined;
+  const poi = marker && toPlan(b.frame, marker);
   const top = t.y0 + b.groundH;
   const piers = b.ground !== 'house';
   const { trim } = trimColors(b, color, style);
   for (const wl of walls) {
     if (!street.has(wl.side)) {
       const bay = shops && b.special === 'bank' && wl.side === 'E' ? view.world.places.bank : null;
-      if (bay?.bay) backWall(gb, relief, bay, wl, t.y0, upper ? t.y1 : top, uv, color);
+      if (bay?.bay) backWall(gb, relief, b.frame, bay, wl, t.y0, upper ? t.y1 : top, uv, color);
       else gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, t.y0, upper ? t.y1 : top, uv, color, wl.u);
       continue;
     }
@@ -691,7 +710,7 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
       const over = shops.towerBase({ ax: wl.x0, az: wl.z0, bx: wl.x1, bz: wl.z1, y0: t.y0, y1: t.y1, gap: wl.gap, seed: hashInts(b.id, SIDE_INDEX[wl.side]) }, edges, bay >= 0 ? { bay, at } : null, { ...tower, kind: hashInts(b.id, 0xba5e) % 4, band: b.groundH });
       if (over) {
         const len = Math.hypot(wl.x1 - wl.x0, wl.z1 - wl.z0);
-        view.overhangs.addOnWall(wl.x0, wl.z0, (wl.x1 - wl.x0) / len, (wl.z1 - wl.z0) / len, over.s0, over.s1, over.depth, t.y0 + over.y);
+        view.overhangs.addOnWall(wl.x0, wl.z0, (wl.x1 - wl.x0) / len, (wl.z1 - wl.z0) / len, over.s0, over.s1, over.depth, t.y0 + over.y, b.frame);
       }
     } else if (piers) for (const e of edges.slice(1, -1)) pilaster(relief, wl, e, t.y0, top, trim);
   }
@@ -712,7 +731,7 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
 }
 
 /** The bank's wall on the alley with its loading bay in it: the bay's walls, its ceiling, the steps to the back door, a yellow edge. */
-function backWall(gb: GeoBuilder, relief: GeoBuilder, p: Place<'bank'>, wl: TierWall, y0: number, y1: number, uv: UvMode, color: RGB): void {
+function backWall(gb: GeoBuilder, relief: GeoBuilder, f: Frame, p: Place<'bank'>, wl: TierWall, y0: number, y1: number, uv: UvMode, color: RGB): void {
   const r = p.bay!;
   const { back, bay } = p.plan;
   const head = CURB_H + bay.h;
@@ -725,7 +744,7 @@ function backWall(gb: GeoBuilder, relief: GeoBuilder, p: Place<'bank'>, wl: Tier
   const dado: RGB = [0.13, 0.14, 0.15];
   // (A finger's breadth before the end of the room's corridor, whose edges would show in it.)
   const inner = r.minX + 0.02;
-  const [d0, d1] = [p.at(back.x - back.half, 0).z, p.at(back.x + back.half, 0).z].sort((a, b) => a - b) as [number, number];
+  const [d0, d1] = [toPlan(f, p.at(back.x - back.half, 0)).z, toPlan(f, p.at(back.x + back.half, 0)).z].sort((a, b) => a - b) as [number, number];
   for (const [lo, hi, c] of [[y0 - 0.1, CURB_H + 1.1, dado], [CURB_H + 1.1, head, paint]] as const) {
     relief.wall(inner, r.maxZ, inner, d1, lo, hi, TRIM_UV, c);
     relief.wall(inner, d0, inner, r.minZ, lo, hi, TRIM_UV, c);
@@ -913,7 +932,7 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         cell = plan?.shop ?? 0;
         cls = FRONT_SHOP;
         // (The chase camera keeps under it: 2.1 m down from the band's top reaches the lowest valance of either kit.)
-        if (plan && plan.awning !== 'none') view.overhangs.addOnWall(ax, az, ux, uz, 0.2, seg - 0.2, awningDepth(wl.gap), y1 - 2.1);
+        if (plan && plan.awning !== 'none') view.overhangs.addOnWall(ax, az, ux, uz, 0.2, seg - 0.2, awningDepth(wl.gap), y1 - 2.1, b.frame);
         if (shops && plan) {
           const place = view.world.places.behind(frontKey(b.id, wl.side, i));
           const kitDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, plan, door && split.mirror, place);
@@ -941,7 +960,7 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         else if (door && !(tower && shops)) {
           canopy(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, special);
           const w = Math.min(seg * 0.8, 4.6);
-          view.overhangs.addOnWall(ax, az, ux, uz, (seg - w) / 2, (seg + w) / 2, Math.min(2.4, Math.max(1.4, wl.gap + 0.8)), y0 + Math.min(4.3, (y1 - y0) * 0.62));
+          view.overhangs.addOnWall(ax, az, ux, uz, (seg - w) / 2, (seg + w) / 2, Math.min(2.4, Math.max(1.4, wl.gap + 0.8)), y0 + Math.min(4.3, (y1 - y0) * 0.62), b.frame);
         }
         if (shops) {
           const frame = { ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h };
@@ -1442,7 +1461,7 @@ export function addSign(view: CityView, b: Building, text: string, color: string
   const off = letters ? BANK_FACE - 0.045 : 0.08;
   const x = ns ? r.minX + c : side === 'E' ? r.maxX + off : r.minX - off;
   const z = ns ? (side === 'S' ? r.maxZ + off : r.minZ - off) : r.minZ + c;
-  view.signs.push({ building: b.id, text, color, side, x, y, z, w, h, ...(letters && { letters }) });
+  view.signs.push({ frame: b.frame, building: b.id, text, color, side, x, y, z, w, h, ...(letters && { letters }) });
 }
 
 /** Every sign hung on the city's buildings and garages, in one draw. */
@@ -1459,6 +1478,7 @@ export function buildSigns(view: CityView): void {
     const [ux, uz] = { S: [1, 0], N: [-1, 0], E: [0, -1], W: [0, 1] }[s.side] as [number, number];
     const k = s.w / 2;
     quadUv(g, s.x - ux * k, s.z - uz * k, s.x + ux * k, s.z + uz * k, s.y - s.h / 2, s.y + s.h / 2, signUv(i), WHITE);
+    g.stand(s.frame);
   }
   const tex = signsTexture(names);
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.4, roughness: 0.6 });
@@ -1479,6 +1499,7 @@ function bronzeLetters(view: CityView, s: BuildingSign): void {
     const z = s.z + ux * o;
     quadUv(g, x - ux * k, z - uz * k, x + ux * k, z + uz * k, s.y - s.h / 2, s.y + s.h / 2, [0, 0, 1, 1], i === layers - 1 ? [0.5, 0.34, 0.14] : [0.09, 0.06, 0.03]);
   }
+  g.stand(s.frame);
   const mat = withBuildingFog(new THREE.MeshStandardMaterial({ map, vertexColors: true, alphaTest: 0.5, roughness: 0.42, metalness: 0.45 }), 'gta7-bronze-letters', view.buildingU);
   view.kitTextures.push(map);
   view.add(g.build(), mat, { name: 'bank-letters' });

@@ -76,13 +76,24 @@ export class Curve {
     return { i, j: (i + 1) % this.n, t: (w - this.s[i]!) / (this.s[i + 1]! - this.s[i]!) };
   }
 
-  /** The point s metres along and `right` metres to the right; past an open end the line runs straight on. */
+  /**
+   * The point s metres along and `right` metres to the right, square to the curve but near its corners, where it goes over
+   * to the corner's mitre; past an open end the line runs straight on.
+   */
   at(s: number, right = 0): P {
     const { i, j, t } = this.place(s);
     const p = this.pts;
-    const ax = p[2 * i]! + this.mx[i]! * right;
-    const az = p[2 * i + 1]! + this.mz[i]! * right;
-    return { x: ax + (p[2 * j]! + this.mx[j]! * right - ax) * t, z: az + (p[2 * j + 1]! + this.mz[j]! * right - az) * t };
+    const l = this.s[i + 1]! - this.s[i]!;
+    const dx = (p[2 * j]! - p[2 * i]!) / l;
+    const dz = (p[2 * j + 1]! - p[2 * i + 1]!) / l;
+    // How far each end's mitre lies along the piece from square to that end, over twice as much of its length.
+    let a = t * l;
+    for (const [k, from] of [[i, a], [j, l - a]] as const) {
+      const shift = right * (this.mx[k]! * dx + this.mz[k]! * dz);
+      const zone = Math.min(l, 2 * Math.abs(shift));
+      if (from < zone) a += shift * (1 - from / zone);
+    }
+    return { x: p[2 * i]! + dx * a - dz * right, z: p[2 * i + 1]! + dz * a + dx * right };
   }
 
   /** The direction of travel s metres along. */

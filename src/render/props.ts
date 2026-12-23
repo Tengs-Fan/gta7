@@ -17,6 +17,7 @@ import { BeachLitter } from './city/beachLitter';
 import { buildFountain, fountainKind } from './fountain';
 import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
+import { inPlanRect, worldBounds, worldX, worldZ } from '../world/frame';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
 import { PARK_LAMP } from '../world/parkLamps';
 import { wallLamps } from '../world/wallLamps';
@@ -1435,7 +1436,7 @@ export class PropsView {
     this.makeInstanced(propaneGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.4, metalness: 0.2 }), get('propane'), PropsView.standard, one);
     this.makeInstanced(scarecrowGeometry(), painted, get('scarecrow'), PropsView.standard, one);
     const bale = new THREE.MeshStandardMaterial({ map: baleTexture(), roughness: 0.95 });
-    this.makeInstanced(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), bale, get('bale'), (p, m) => m.compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion(), new THREE.Vector3(p.w, p.h, p.d)), one);
+    this.makeInstanced(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), bale, get('bale'), (p, m) => m.compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rot), new THREE.Vector3(p.w, p.h, p.d)), one);
     const hide = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: cowTexture(), roughness: 0.85 });
     const time = this.windUniforms.uWindTime;
     hide.onBeforeCompile = (shader) => {
@@ -1554,8 +1555,8 @@ export class PropsView {
    */
   poolClip(p: { x: number; z: number }): Rect {
     const L = this.world.layout;
-    const deck = L.decks.find((d) => rectContains(d.rect, p.x, p.z));
-    if (deck) return deck.rect;
+    const deck = L.decks.find((d) => inPlanRect(d.frame, d.rect, p.x, p.z));
+    if (deck) return worldBounds(deck.frame, deck.rect);
     const head = L.headlands.flatMap((h) => h.rects).find((r) => rectContains(r, p.x, p.z));
     if (head) return head;
     const b = L.bounds;
@@ -1789,7 +1790,7 @@ export class PropsView {
 
   /**
    * The docks' containers: the framed, corrugated model (setPieceModels.ts), its length turned along the prop's long side
-   * and scaled to its box, one instanced batch per cell as the plain boxes were.
+   * and scaled to its box, which stands turned by `rot`, one instanced batch per cell as the plain boxes were.
    */
   private buildContainers(list: number[]): void {
     const mat = new THREE.MeshStandardMaterial({ map: containerTexture(), vertexColors: true, roughness: 0.65, metalness: 0.3 });
@@ -1797,7 +1798,7 @@ export class PropsView {
     const up = new THREE.Vector3(0, 1, 0);
     this.makeInstanced(containerGeometry(), mat, list, (p, m) => {
       const alongX = p.w > p.d;
-      q.setFromAxisAngle(up, alongX ? Math.PI / 2 : 0);
+      q.setFromAxisAngle(up, p.rot + (alongX ? Math.PI / 2 : 0));
       const len = Math.max(p.w, p.d);
       const wid = Math.min(p.w, p.d);
       m.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(wid / CONTAINER.wid, p.h / CONTAINER.h, len / CONTAINER.len));
@@ -1805,7 +1806,7 @@ export class PropsView {
   }
 
   private buildFountain(p: Prop): void {
-    const block = this.world.layout.blocks.find((b) => p.x > b.rect.minX && p.x < b.rect.maxX && p.z > b.rect.minZ && p.z < b.rect.maxZ);
+    const block = this.world.layout.blocks.find((b) => inPlanRect(b.frame, b.rect, p.x, p.z));
     const g = buildFountain(fountainKind(block?.zone ?? ''), this.windUniforms.uWindTime, this.fountainLight);
     g.position.set(p.x, p.y, p.z);
     this.group.add(g);
@@ -1956,7 +1957,7 @@ export class PropsView {
   private buildRoofProps(): void {
     // A landmark's roof is the crown's (render/city/landmarks.ts): the layout's units and antennas stood where the crown rises (on tower 307 a 7.5 m antenna in a pyramid whose surface is 5.8 m up there).
     const crowned = new Set(landmarkTowers(this.world.layout).map((l) => l.id));
-    const all = this.world.layout.buildings.filter((b) => !crowned.has(b.id)).flatMap((b) => b.roofProps);
+    const all = this.world.layout.buildings.filter((b) => !crowned.has(b.id)).flatMap(({ frame, roofProps }) => roofProps.map((r) => ({ ...r, x: worldX(frame, r.x, r.z), z: worldZ(frame, r.x, r.z), rot: r.rot + frame.rot })));
     const ac = all.filter((r) => r.kind === 'ac');
     const tanks = all.filter((r) => r.kind === 'tank');
     const antennas = all.filter((r) => r.kind === 'antenna');

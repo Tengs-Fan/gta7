@@ -1387,7 +1387,7 @@ function makeContainerYard(layout: CityLayout, p: Rect, rng: Rng): void {
           x,
           z,
           y: CURB_H + s * hgt,
-          rot: alongX ? Math.PI / 2 : 0,
+          rot: 0,
           scale: 1,
           color: rng.pick(colors),
           w: alongX ? len : wid,

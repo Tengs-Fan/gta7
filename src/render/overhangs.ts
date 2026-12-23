@@ -3,8 +3,11 @@
 // builder adds a box for each; the camera asks how high it may stand. No three.js here, so tests run it directly.
 
 import type { V3 } from '../core/math';
+import { IDENTITY, localX, localZ, worldBounds, type Frame } from '../world/frame';
 
+/** A box in the plan of `frame`. */
 interface Overhang {
+  frame: Frame;
   minX: number;
   minZ: number;
   maxX: number;
@@ -26,12 +29,13 @@ export class Overhangs {
     return (cx + 4096) * 8192 + (cz + 4096);
   }
 
-  /** A box over the ground from (ax, az) to (bx, bz), any two opposite corners, its underside at `y0`. */
-  add(ax: number, az: number, bx: number, bz: number, y0: number): void {
-    const b: Overhang = { minX: Math.min(ax, bx), minZ: Math.min(az, bz), maxX: Math.max(ax, bx), maxZ: Math.max(az, bz), y0 };
+  /** A box over the ground from (ax, az) to (bx, bz), any two opposite corners in the plan of `frame`, its underside at `y0`. */
+  add(ax: number, az: number, bx: number, bz: number, y0: number, frame = IDENTITY): void {
+    const b: Overhang = { frame, minX: Math.min(ax, bx), minZ: Math.min(az, bz), maxX: Math.max(ax, bx), maxZ: Math.max(az, bz), y0 };
     const i = this.boxes.push(b) - 1;
-    for (let cx = Math.floor(b.minX / CELL); cx <= Math.floor(b.maxX / CELL); cx++) {
-      for (let cz = Math.floor(b.minZ / CELL); cz <= Math.floor(b.maxZ / CELL); cz++) {
+    const w = worldBounds(frame, b);
+    for (let cx = Math.floor(w.minX / CELL); cx <= Math.floor(w.maxX / CELL); cx++) {
+      for (let cz = Math.floor(w.minZ / CELL); cz <= Math.floor(w.maxZ / CELL); cz++) {
         const k = this.key(cx, cz);
         const list = this.cells.get(k);
         if (list) list.push(i);
@@ -41,8 +45,8 @@ export class Overhangs {
   }
 
   /** The same along a wall from (ax, az): `s0`..`s1` along its unit direction (ux, uz), `depth` out from it (to its street side (-uz, ux)). */
-  addOnWall(ax: number, az: number, ux: number, uz: number, s0: number, s1: number, depth: number, y0: number): void {
-    this.add(ax + ux * s0, az + uz * s0, ax + ux * s1 - uz * depth, az + uz * s1 + ux * depth, y0);
+  addOnWall(ax: number, az: number, ux: number, uz: number, s0: number, s1: number, depth: number, y0: number, frame = IDENTITY): void {
+    this.add(ax + ux * s0, az + uz * s0, ax + ux * s1 - uz * depth, az + uz * s1 + ux * depth, y0, frame);
   }
 
   /**
@@ -68,7 +72,8 @@ export class Overhangs {
           // The stretch of the line over the box grown by `side`.
           let t0 = 0;
           let t1 = 1;
-          for (const [p, d, lo, hi] of [[from.x, dx, b.minX - side, b.maxX + side], [from.z, dz, b.minZ - side, b.maxZ + side]] as const) {
+          const f = b.frame;
+          for (const [p, d, lo, hi] of [[localX(f, from.x, from.z), f.cos * dx - f.sin * dz, b.minX - side, b.maxX + side], [localZ(f, from.x, from.z), f.sin * dx + f.cos * dz, b.minZ - side, b.maxZ + side]] as const) {
             if (Math.abs(d) < 1e-6) {
               if (p < lo || p > hi) t1 = -1;
               continue;

@@ -14,6 +14,7 @@ import { PAYPHONE_SPEAKER } from '../sim/payphone';
 import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import type { VehicleKind, WeaponId } from '../sim/specs';
 import { attractionOf } from '../world/attractions';
+import { rectCentre } from '../world/frame';
 import { LAKE_CENTRE } from '../world/country';
 import { lakeGap } from '../world/country/lakeland';
 import type { Rect } from '../world/layout';
@@ -1373,9 +1374,10 @@ export class AudioEngine {
     f.wanted = this.me(sim).wanted.level;
     f.seaPan = shore.dirX * rx + shore.dirZ * rz;
     f.trafficPan = w > 0 ? (sx * rx + sz * rz) / w : 0;
-    const tower = attractionOf(world.layout, 'cemetery').anchors.tower.rect;
-    const bx = (tower.minX + tower.maxX) / 2 - L.x;
-    const bz = (tower.minZ + tower.maxZ) / 2 - L.z;
+    const cemetery = attractionOf(world.layout, 'cemetery');
+    const tower = rectCentre(cemetery.frame, cemetery.anchors.tower.rect);
+    const bx = tower.x - L.x;
+    const bz = tower.z - L.z;
     f.bell = { dist: Math.hypot(bx, bz), pan: bearingPan(bx, bz, rx, rz) };
     // Lake Lomas's loons and ducks, and the campground's fire: how far, and which way.
     const fire = world.layout.country.lakeland.camp.fire;

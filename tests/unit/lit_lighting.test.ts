@@ -20,6 +20,7 @@ import { SIGNAL_STREAK, StreetLighting } from '../../src/render/streetLighting';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { axisOf, type Dir } from '../../src/world/roads';
 import type { StaticWorld } from '../../src/world/staticWorld';
+import { toWorld } from '../../src/world/frame';
 import { wallLamps } from '../../src/world/wallLamps';
 import { world } from './helpers';
 
@@ -180,7 +181,13 @@ describe('garage interiors', () => {
       const city = W.layout.garages.slice(0, W.layout.country.firstGarage);
       expect(u.gta7InteriorCount!.value).toBe(city.length);
       expect(city.length).toBeLessThanOrEqual(MAX_INTERIORS);
-      for (let i = 0; i < city.length; i++) expect((u[`gta7InteriorRect${i}`]!.value as THREE.Vector4).z, id).toBeCloseTo(city[i]!.rect.maxX, 6);
+      for (let i = 0; i < city.length; i++) {
+        const { rect: r, side, frame } = city[i]!;
+        const [cx, cz] = [(r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2];
+        const at = toWorld(frame, side === 'E' ? r.maxX : side === 'W' ? r.minX : cx, side === 'S' ? r.maxZ : side === 'N' ? r.minZ : cz);
+        const door = u[`gta7InteriorDoor${i}`]!.value as THREE.Vector4;
+        expect([door.x, door.y], `${id} ${i}`).toEqual([expect.closeTo(at.x, 6), expect.closeTo(at.z, 6)]);
+      }
       expect(Object.values(u).some((x) => Array.isArray(x.value) && x.value.length > 0 && Object.keys(u).find((k) => u[k] === x)!.startsWith('gta7')), id).toBe(false);
       expect((u.gta7InteriorLight!.value as THREE.Vector3).toArray()).toEqual([INTERIOR_SKY, INTERIOR_SUN, INTERIOR_REFLECT]);
       expect(INTERIOR_SKY).toBeLessThan(0.7);
