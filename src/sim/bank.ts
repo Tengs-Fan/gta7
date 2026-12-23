@@ -566,7 +566,8 @@ function updateTellers(sim: Sim, b: Bank, h: Heist, by: PlayerSlot, dt: number):
   b.tellers.forEach((c, i) => {
     if (c && ours(c) && h.reach?.teller !== i) cower(c, by.character, true);
   });
-  if (b.alarm > 0) {
+  // (Nor when the police stand outside already.)
+  if (b.alarm > 0 || h.hailed) {
     h.reach = null;
     return;
   }

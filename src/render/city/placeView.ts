@@ -42,8 +42,8 @@ const LAMP_COLOR_DAY = new THREE.Color(0.96, 1, 1.04);
 /** Police cars whose lights fall into the bank through its front, from how near its doors (m), and how strongly by day and by night. */
 const BEACONS = 3;
 const BEACON_REACH = 26;
-const BEACON_DAY = 1.5;
-const BEACON_NIGHT = 1.9;
+const BEACON_DAY = 1.15;
+const BEACON_NIGHT = 1.5;
 /** How fast (1/s) a colour comes and goes on the walls: softer than the lamps themselves flash. */
 const BEACON_FADE = 14;
 const BEACON_RED = new THREE.Color(1, 0.05, 0.03);
