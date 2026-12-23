@@ -305,7 +305,7 @@ export interface HeadlightUniforms {
  * past a crest); then added to the direct diffuse light, so it takes the surface's albedo, wetness and fog like every
  * other light. A field's (`field`) is held under FIELD_LIGHT_MAX first.
  */
-function headlightGlsl(field: boolean): { vertexPars: string; vertex: string; fragmentPars: string; fragment: string } {
+function headlightGlsl(field: boolean, albedo = 'material.diffuseColor'): { vertexPars: string; vertex: string; fragmentPars: string; fragment: string } {
   const f = (n: number): string => n.toFixed(3);
   return {
     vertexPars: /* glsl */ `
@@ -338,7 +338,7 @@ ${poolShapeGlsl()}`,
     float facing = clamp( dot( headN, vec3( 0.0, ${f(POOL_LAMP_Y)}, 0.0 ) - r ) * 4.0, 0.0, 1.0 );
     headE += a.w * poolShape( d, x ) * band * facing;
   }
-  vec3 headLit = BRDF_Lambert( material.diffuseColor ) * vec3( ${POOL_LIGHT.map(f).join(', ')} ) * headE;${field ? `
+  vec3 headLit = BRDF_Lambert( ${albedo} ) * vec3( ${POOL_LIGHT.map(f).join(', ')} ) * headE;${field ? `
   float headY = dot( headLit, vec3( 0.2126, 0.7152, 0.0722 ) ) / ${f(FIELD_LIGHT_MAX)};
   headLit *= inversesqrt( 1.0 + headY * headY );` : ''}
   reflectedLight.directDiffuse += headLit;
@@ -346,8 +346,28 @@ ${poolShapeGlsl()}`,
   };
 }
 
-/** The head of three's loop over the spot lights in `lights_fragment_begin`. */
+/** A surface's albedo by day, and what the headlights find it to be. */
+export interface HeadAlbedo { day: number; lamps: number }
+
+/** The heads of three's loops over the sun's lights and over the spot lights in `lights_fragment_begin`. */
+const SUN_LOOP = '#if ( NUM_SUN_LIGHTS > 0 ) && defined( RE_Direct )';
 const SPOT_LOOP = '#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )';
+
+/**
+ * three's lights with the spots' (the player's own head lamps' among them) and the pools' light falling on `headAlbedo`,
+ * the surface's own albedo brought down so that `day` becomes `lamps`, what is darker by less, so its seams and wheel paths
+ * stay in sight: a road paler than asphalt is grey in the lamps, not white, and by day as pale as it is.
+ */
+const paleLights = ({ day, lamps }: HeadAlbedo): string => THREE.ShaderChunk.lights_fragment_begin
+  .replace(SPOT_LOOP, `vec3 headAlbedo = material.diffuseColor;
+{
+  float pale = max( dot( headAlbedo, vec3( 0.2126, 0.7152, 0.0722 ) ), 0.001 ) / ${day.toFixed(3)};
+  headAlbedo *= min( 1.0, ${(lamps / day).toFixed(4)} * pow( pale, -0.45 ) );
+}
+vec3 dayAlbedo = material.diffuseContribution;
+material.diffuseContribution = headAlbedo;
+${SPOT_LOOP}`)
+  .replace(SUN_LOOP, `material.diffuseContribution = dayAlbedo;\n${SUN_LOOP}`);
 
 const STREAK_FS = /* glsl */ `
 varying vec2 vUv;
@@ -505,10 +525,12 @@ export class LightSprites {
    * shining patch: what the headlights add is held under FIELD_LIGHT_MAX, and no spot light shines on them: the player's,
    * whose inverse square a plant in front of the bumper takes in full, is the only one in reach (a street lamp's spot
    * reaches 22 m, and the nearest lamp is 72 m from a field); the headlights' own light lights them, as it lights the soil.
+   * A material with `userData.headAlbedo` (the county's bleached road) takes them at a lower albedo than the day's (paleLights).
    */
   lightGround(materials: Iterable<THREE.Material>, field = false): void {
-    const glsl = headlightGlsl(field);
     for (const mat of materials) {
+      const pale = mat.userData.headAlbedo as HeadAlbedo | undefined;
+      const glsl = headlightGlsl(field, pale ? 'headAlbedo' : undefined);
       const prev = mat.onBeforeCompile.bind(mat);
       const prevKey = mat.customProgramCacheKey.bind(mat);
       mat.onBeforeCompile = (shader, renderer) => {
@@ -521,8 +543,9 @@ export class LightSprites {
           .replace('#include <common>', `#include <common>${glsl.fragmentPars}`)
           .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${glsl.fragment}`);
         if (field) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(SPOT_LOOP, '#if 0'));
+        else if (pale) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', paleLights(pale));
       };
-      mat.customProgramCacheKey = () => `${prevKey()}|gta7-headlights${field ? '-field' : ''}`;
+      mat.customProgramCacheKey = () => `${prevKey()}|gta7-headlights${field ? '-field' : pale ? `-pale${pale.day}-${pale.lamps}` : ''}`;
     }
   }
 
