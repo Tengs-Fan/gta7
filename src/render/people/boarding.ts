@@ -372,8 +372,6 @@ export interface Climb {
   readonly behind: readonly Key[];
   /** The upright his hand ahead takes, and between which heights. */
   readonly rail: readonly [x: number, z: number, low: number, high: number];
-  /** Where he sits and his ankles then rest (y), in a car with no seat of its own to say (vehicleView.cabinLayout). */
-  readonly seat: readonly [x: number, y: number, z: number, foot: number] | null;
 }
 
 /** Measured off the two bodies (scripts/assets/cars/service.py): the bus's floor at 0.44; the tractor's steps at 0.54 and 0.80, its floor at 0.95. */
@@ -383,14 +381,12 @@ export const CLIMBS: Readonly<Record<'bus' | 'tractor', Climb>> = {
     ahead: [[0, 1.8, 0, 4.86], [0.27, 1.12, 0.44, 4.84], [0.64, 0.28, 0.44, 4.68]],
     behind: [[0, 1.8, 0, 4.66], [0.13, 1.5, 0, 4.66], [0.46, 0.72, 0.44, 4.64], [0.82, -0.3, 0.44, 4.5]],
     rail: [1.27, 5.18, 0.9, 1.7],
-    seat: [-0.585, 1.05, 4.36, 0.53],
   },
   tractor: {
     hips: [[0, 1.72, 0, -0.2], [0.14, 1.32, 0, -0.16], [0.27, 1.12, 0.07, -0.14], [0.46, 0.95, 0.46, -0.14], [0.64, 0.7, 0.72, -0.18], [0.82, 0.36, 0.6, -0.36]],
     ahead: [[0, 1.72, 0, -0.1], [0.27, 0.8, 0.535, -0.02], [0.64, 0.42, 0.96, -0.1]],
     behind: [[0, 1.72, 0, -0.3], [0.13, 1.34, 0, -0.26], [0.46, 0.78, 0.795, -0.2]],
     rail: [0.735, 0.11, 1.2, 1.85],
-    seat: null,
   },
 };
 

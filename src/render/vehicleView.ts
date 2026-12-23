@@ -301,8 +301,14 @@ export function cabinLayout(kind: VehicleKind): CabinLayout | null {
 /** How far ahead of the middle (m) the driver of an authored cab-forward vehicle sits (its seats: scripts/assets/cars, `rows`). */
 const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, swat: 1.0, bus: 4.25 };
 
-/** The authored tractor's one seat, in the middle of its tall cab (its drawn seat: scripts/assets/cars): shoulders this high, over a floor this high. */
-const TRACTOR_SEAT = { shoulders: 1.75, z: -0.55, wheelY: 1.63, footwell: 1.05 };
+/**
+ * The driver's seat of the authored vehicles climbed into, high over a floor of their own (their drawn seats: scripts/assets/cars):
+ * the tractor's one in the middle of its cab, and the bus's. `floor` is the height of the shoulders in it.
+ */
+const HIGH_SEATS: Readonly<Partial<Record<VehicleKind, Pick<CabinLayout, 'floor' | 'frontZ' | 'footwell' | 'recline'> & { readonly seatX?: number; readonly wheelY: number }>>> = {
+  tractor: { floor: 1.75, frontZ: -0.55, seatX: 0, footwell: 1.05, recline: SEAT_RECLINE, wheelY: 1.63 },
+  bus: { floor: 1.64, frontZ: 4.3, footwell: 0.53, recline: 0.12, wheelY: 1.5 },
+};
 /** A car's footwell, over the ground its wheels stand on (m). */
 const FOOTWELL = 0.38;
 
@@ -333,7 +339,12 @@ function computeLayout(kind: VehicleKind, prof: Profile, model: CarModel | null)
   const seatLow = prof.body[0]![1] - BEVEL + THIGH_LOW;
   const layout = { floor, frontZ, seatX: hw * 0.45, footwell: FOOTWELL, rearZ, recline: SEAT_RECLINE, seatLow, wheel, glass: prof.cabin, roof: { z0: rt[0] - 0.03, z1: ft[0] + 0.03, y: model ? model.roofY : top - 0.015 }, glassMargin: model ? -MODEL_GLASS_CLEAR : CABIN_GLASS_BEVEL * 0.4 };
   // An imported body's roof is its own (it is not cut back for the chase camera): the riders sit under it.
-  if (model && kind === 'tractor') return { ...layout, floor: TRACTOR_SEAT.shoulders, frontZ: TRACTOR_SEAT.z, seatX: 0, footwell: TRACTOR_SEAT.footwell, wheel: { ...wheel, x: 0, y: TRACTOR_SEAT.wheelY, z: TRACTOR_SEAT.z + WHEEL_AHEAD } };
+  const high = model && HIGH_SEATS[kind];
+  if (high) {
+    const { wheelY, ...seat } = high;
+    const at = { ...layout, ...seat };
+    return { ...at, wheel: { ...wheel, x: at.seatX, y: wheelY, z: at.frontZ + WHEEL_AHEAD } };
+  }
   if (model) return layout;
   // The player's head must show through the rear window from the chase camera (camera.ts chaseOffset), which looks
   // steeply down past the roof's rear edge, most steeply at rest (at speed it drops and pulls back, zoomed out it stands

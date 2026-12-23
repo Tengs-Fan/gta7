@@ -67,6 +67,12 @@ enter: door({ eye: [4.2, 1.5, -2.6], out: 1.6, ahead: -0.6 }),
   enterBusLeft: door({ eye: [5.5, 3.2, 10.5], at: [-0.6, 1.1, 4.2], kind: 'bus', off: 9999, every: 13 }),
   enterTractor: door({ eye: [5.0, 1.9, 2.6], at: [0.8, 1.3, -0.2], kind: 'tractor', off: 9999, every: 10 }),
   exitTractor: door({ eye: [4.6, 1.9, -3.8], at: [0.9, 1.3, 0], kind: 'tractor', press: -160, off: 6, every: 8 }),
+  tractorGun: {
+    eye: [4.4, 2.2, 2.0], at: [0.5, 1.7, -0.4], fov: 40, frames: 8, cols: 4, size: [520, 420], every: 4,
+    setup: (k) => { const v = k.v = k.sim.spawnVehicle('tractor', k.home.x, k.home.z, 0); v.persistent = true; k.driver = k.person(4, 0, { gun: 'pistol' }); k.sim.seat(k.driver, v, 0); },
+    each: (f, k) => { if (f === 4) k.driver.shotTimer = 0.3; k.driver.aimYaw = 1.4; },
+  },
+  busDriver: { eye: [2.6, 2.0, 8.4], at: [0.3, 1.5, 4.5], fov: 40, frames: 2, cols: 2, size: [620, 480], every: 20, setup: (k) => { const v = k.v = k.sim.spawnVehicle('bus', k.home.x, k.home.z, 0); v.persistent = true; k.sim.seat(k.person(4, 0), v, 0); } },
   enterRight: door({ eye: [-4.2, 1.5, -2.6], out: -1.6, off: 9999 }),
   jack: door({ eye: [4.6, 2.0, -4.2], off: 9999, driver: true, ahead: -0.6 }),
   passengers: {
