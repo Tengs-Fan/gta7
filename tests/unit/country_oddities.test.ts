@@ -9,7 +9,7 @@ import { insulator, inFrame, isMown, ODDITY_CLEAR, POLE, ROADSIDE, SIGN_TEXT, sa
 import { blocksCamera, makeRayHit, type StaticCollider } from '../../src/world/colliders';
 import { mkRect, rectContains, rectsOverlap, type Rect } from '../../src/world/layout';
 import { rectClearance, roadClearance } from './farm_helpers';
-import { world } from './helpers';
+import { olderColliders, world } from './helpers';
 
 const W = world();
 const L = W.layout;
@@ -108,8 +108,9 @@ describe('the telephone poles', () => {
   it('are solid and see-through (rocks, which camera, sight and shots pass), the height of the pole, appended after the places\' solids', () => {
     const poles = odd.solids.filter((s) => s.tag === 'rock' && s.round && s.y1 - s.y0 === POLE.h);
     expect(poles.length).toBe(odd.poles.length);
-    const cs = W.grid.colliders;
-    // The oddities' colliders are the last of the grid's but the drowned corners' signals' (layout.firstQuaySignal on), in
+    // Of the colliders there were before the shops' rooms and the lanterns, which follow all of them (olderColliders).
+    const cs = olderColliders(W);
+    // The oddities' colliders are the last of those but the drowned corners' signals' (layout.firstQuaySignal on), in
     // order, and none of them breaks.
     const first = cs.length - (L.props.length - L.firstQuaySignal) - odd.solids.length;
     expect(first).toBeGreaterThan(4000);

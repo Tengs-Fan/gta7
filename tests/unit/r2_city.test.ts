@@ -768,11 +768,14 @@ describe('round 2 city: sky and environment map', () => {
 const DT = 1 / 60;
 const sightHit = makeRayHit();
 
+/** A foliage material: fadeNearCamera's shader (its varying), or a program that wraps it: the leaves', with each tree's own boughs, and the pines'. */
+const fades = (mat: THREE.Material): boolean => mat.onBeforeCompile.toString().includes('vFadeWorld') || /^gta7-(pine|foliage)/.test(mat.customProgramCacheKey());
+
 /** Share of a frame's pixels (rays through a grid) whose nearest visible leaf is inside the dissolve band. */
 function dissolving(props: PropsView, sim: Sim, cam: THREE.PerspectiveCamera, cols: number, rows: number): number {
   const foliage: THREE.Object3D[] = [];
   props.group.traverse((o) => {
-    if (o instanceof THREE.InstancedMesh && (o.material as THREE.Material).onBeforeCompile.toString().includes('vFadeWorld')) foliage.push(o);
+    if (o instanceof THREE.InstancedMesh && fades(o.material as THREE.Material)) foliage.push(o);
   });
   const rc = new THREE.Raycaster();
   cam.updateMatrixWorld(true);
@@ -846,7 +849,7 @@ describe('round 2 fix: the camera and street trees', () => {
     const props = new PropsView(world());
     const meshes: THREE.InstancedMesh[] = [];
     props.group.traverse((o) => {
-      if (o instanceof THREE.InstancedMesh && (o.material as THREE.Material).onBeforeCompile.toString().includes('vFadeWorld')) meshes.push(o);
+      if (o instanceof THREE.InstancedMesh && fades(o.material as THREE.Material)) meshes.push(o);
     });
     let checked = 0;
     for (const kind of ['tree', 'bush'] as const) {
