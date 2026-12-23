@@ -246,6 +246,8 @@ test.describe('GTA 7 onboarding', () => {
       }
       // The line gone, the prompt has not moved: it stands at the top left, under the district's name.
       await page.evaluate(() => (window as Api).__gta7.sim.events.emit('subtitle', { speaker: '', text: '', duration: 0 }));
+      // (The shop's one-time tip stands above the prompt until it has faded.)
+      await expect(page.locator('.toast.show, .toast-prev.show')).toHaveCount(0, { timeout: 15_000 });
       const prompt = await box('.prompt');
       expect(prompt.x).toBeLessThanOrEqual(26);
       expect(prompt.y).toBeGreaterThanOrEqual(50);
