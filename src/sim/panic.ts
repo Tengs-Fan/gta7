@@ -17,6 +17,7 @@ import { arcRoom, Manoeuvre, type ManoeuvreKind } from './panicDriving';
 import type { Sim } from './sim';
 import { isGun } from './specs';
 import type { SimSystem } from './systems';
+import { Weave } from './weave';
 
 /** Dangers this near each other (m) are one zone. */
 const MERGE = 40;
@@ -94,6 +95,7 @@ export class PanicSystem implements SimSystem {
   private readonly rams: Array<{ x: number; z: number; at: number }> = [];
   private readonly aimed = new Map<Character, number>();
   private scan = 0;
+  private sirens = 0;
 
   constructor(private readonly sim: Sim) {
     this.rng = new Rng(((sim.seed * 2654435789) ^ 0x70616e63) >>> 0);
@@ -172,6 +174,13 @@ export class PanicSystem implements SimSystem {
   }
 
   update(sim: Sim, dt: number): void {
+    if (sim.streetCrime.pursuit) {
+      this.sirens -= dt;
+      if (this.sirens <= 0) {
+        this.sirens = 0.25;
+        sim.police.tactics.makeWay();
+      }
+    }
     if (!sim.streetCrime.panic) {
       if (this.zones.length > 0) this.zones.length = 0;
       return;
@@ -327,6 +336,7 @@ export class PanicSystem implements SimSystem {
       ai.manoeuvre = null;
       ai.setPolicy('flee', this.rng);
       ai.fleeFrom = s.zone;
+      if (v.spec.class === 'car' && v.kind !== 'bus') ai.weave = new Weave();
       ai.replan();
     }
   }

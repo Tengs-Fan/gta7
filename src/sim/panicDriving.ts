@@ -83,6 +83,24 @@ export function arcRoom(host: DriverHost, v: Vehicle, steer: number, dir: 1 | -1
   return reach;
 }
 
+/** The side (-1 left, 1 right) there is room on to swing the car round at speed; null when there is none. */
+export function spinSide(host: DriverHost, v: Vehicle): 1 | -1 | null {
+  const fx = Math.sin(v.heading);
+  const fz = Math.cos(v.heading);
+  const run = clamp(v.speed * 0.7, 4, 10);
+  for (const side of [-1, 1] as const) {
+    let ok = true;
+    for (const [a, b] of [[run * 0.5, 1.5], [run, 3.5], [run * 0.8, 6]] as const) {
+      const x = v.pos.x + fx * a - fz * b * side;
+      const z = v.pos.z + fz * a + fx * b * side;
+      if (!host.world.isFree(x, z, 1.6)) ok = false;
+      for (const o of host.vehicles) if (ok && o !== v && !o.removed && !o.driver?.isPlayer && Math.hypot(o.pos.x - x, o.pos.z - z) < o.halfW + 2) ok = false;
+    }
+    if (ok) return side;
+  }
+  return null;
+}
+
 /** Works the pedals towards `target` m/s (negative: backwards). */
 function pedals(v: Vehicle, target: number): void {
   const c = v.controls;
@@ -109,7 +127,7 @@ function pedals(v: Vehicle, target: number): void {
   }
 }
 
-export type ManoeuvreKind = 'stop' | 'reverse' | 'turn';
+export type ManoeuvreKind = 'stop' | 'reverse' | 'turn' | 'spin';
 export type ManoeuvreResult = 'running' | 'done' | 'failed';
 
 /** How often (s) the sweep is made afresh. */
@@ -159,6 +177,7 @@ export class Manoeuvre {
     this.room -= Math.abs(this.v.forwardSpeed) * dt;
     if (this.kind === 'stop') this.stop();
     else if (this.kind === 'reverse') this.reverse();
+    else if (this.kind === 'spin') this.spin();
     else this.turn();
   }
 
@@ -196,6 +215,24 @@ export class Manoeuvre {
     pedals(v, -speed);
     if (this.way >= REVERSE_OUT) this.result = 'done';
     else if (this.still > 0.7 && this.t > 1) this.result = this.way > 5 ? 'done' : 'failed';
+  }
+
+  /** Round at speed on the handbrake to face the other way: a police driver's, as the car he is after goes past. */
+  private spin(): void {
+    const v = this.v;
+    if (!this.started) {
+      this.started = true;
+      this.side = spinSide(this.host, v) ?? -1;
+    }
+    const left = wrapAngle(this.goal - v.heading);
+    const c = v.controls;
+    // Positive steer turns right, which takes the heading down.
+    c.steer = Math.abs(left) < 0.9 && Math.sign(left) === this.side ? 0.4 * this.side : this.side;
+    c.handbrake = v.speed > 4 && Math.abs(left) > 0.9;
+    c.brake = 0;
+    c.throttle = Math.abs(left) < 1.6 ? 1 : 0.35;
+    if (Math.abs(left) < 0.4) this.result = 'done';
+    else if (this.t > 3 || (this.t > 0.6 && v.speed < 1.5)) this.result = 'failed';
   }
 
   /** Round in the road to face the other way: forwards on full lock, back on the other, and again, until he can drive off. */

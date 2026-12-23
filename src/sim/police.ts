@@ -14,6 +14,7 @@ import { Helicopter, type Character, type Vehicle } from './entities';
 import { HELI_ROOF_BLAST, heliCrashHit } from './heliCrash';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
+import { Chase, HELI_AWAY, HELI_SHIFT, Tactics } from './tactics';
 import { SHERIFF_COLOR } from './specs';
 import { COP_SIGHT, type WantedSystem } from './wanted';
 
@@ -139,6 +140,8 @@ export class Pursuit {
   contactAt = -Infinity;
   /** No helicopter is sent before this sim time (one was just shot down). */
   heliCooldownUntil = -Infinity;
+  /** The helicopter is off refuelling until this sim time (see Tactics' HELI_SHIFT). */
+  heliAwayUntil = -Infinity;
   /** Seconds the player's vehicle has been (nearly) stationary. */
   still = 0;
   /** Seconds the player's vehicle has been stopped (below 1.2 m/s). */
@@ -159,6 +162,8 @@ export class Pursuit {
   reach: { x: number; z: number; gap: number } | null = null;
   /** Police radio chatter for this player's HUD, updated after everything else in his pursuit. */
   readonly dispatcher: DispatchSystem;
+  /** Who does what among the cars after him, and when the next joins (tactics.ts). */
+  readonly chase = new Chase();
 
   constructor(sim: Sim, readonly slot: PlayerSlot) {
     this.dispatcher = new DispatchSystem(sim, slot);
@@ -178,6 +183,8 @@ export class PoliceSystem {
    * the valley.) Off, a chase in the valley starts its units on any of its roads, however far in he is.
    */
   passOnly = false;
+  /** How the cars after a player on wheels work together (with sim.streetCrime.pursuit). */
+  readonly tactics: Tactics;
   /** Seconds each unit has been waiting for its crew to get back in. */
   private readonly crewWait = new WeakMap<Vehicle, number>();
   /** Destinations handed out to units searching for the player: when, and how far from the last sighting the unit was then. */
@@ -206,6 +213,7 @@ export class PoliceSystem {
 
   constructor(private readonly sim: Sim) {
     this.cur = new Pursuit(sim, sim.players[0]!);
+    this.tactics = new Tactics(sim);
     this.pursuits.push(this.cur);
   }
 
@@ -224,6 +232,10 @@ export class PoliceSystem {
 
   set heliCooldownUntil(t: number) {
     this.cur.heliCooldownUntil = t;
+  }
+
+  private get heliAwayUntil(): number {
+    return this.cur.heliAwayUntil;
   }
 
   /** Police radio chatter for slot 0's HUD. */
@@ -583,10 +595,59 @@ export class PoliceSystem {
 
   private dispatch(dt: number, level: number): void {
     if (level === 0 || !this.sim.ambient) return;
+    if (this.reinforce(level)) return;
     this.dispatchTimer -= dt;
     if (this.dispatchTimer > 0) return;
     this.dispatchTimer = 2.4;
     if (this.chasingUnits() < UNITS_BY_LEVEL[level]!) this.spawnUnit(level >= 4 && this.sim.rng.chance(0.45) ? 'swat' : 'police', true);
+  }
+
+  /** The player is on wheels, getting away, and the police have him in sight: the cars after him work as Tactics has them. */
+  private running(level: number): boolean {
+    const pv = this.p.vehicle;
+    return this.sim.streetCrime.pursuit && level > 0 && !!pv && pv.spec.class !== 'boat' && !this.passOnly && !this.searching(level) && !this.reach;
+  }
+
+  /**
+   * While he runs, the next car joins where and when Tactics says rather than on the dispatcher's clock, in place of the
+   * furthest one out of sight when his level's cars are all out. True when that is how it goes just now.
+   */
+  private reinforce(level: number): boolean {
+    const pv = this.p.vehicle;
+    if (!pv || pv.speed < 8 || !this.running(level)) return false;
+    const sim = this.sim;
+    const pp = this.pp();
+    const chase = this.cur.chase;
+    let near = 0;
+    let n = 0;
+    let far: Vehicle | null = null;
+    // One that has lost touch with him is worth more coming out of a street ahead.
+    let fd = 75;
+    for (const v of sim.vehicles) {
+      if (!this.isUnit(v) || !this.mine(v) || sim.roadblocks.isParked(v)) continue;
+      n++;
+      if (Tactics.near(v, pp)) near++;
+      const d = this.multi ? sim.distToPlayer(v.pos.x, v.pos.z) : Math.hypot(v.pos.x - pp.x, v.pos.z - pp.z);
+      if (d > fd && !sim.isVisible(v.pos.x, v.pos.y, v.pos.z)) {
+        fd = d;
+        far = v;
+      }
+    }
+    if (!this.tactics.wantsJoin(chase, near, level)) return true;
+    if (n >= UNITS_BY_LEVEL[level]! && !far) return true;
+    const spot = this.tactics.joinAt(chase, this.cur.slot, level);
+    if (!spot) return true;
+    if (n >= UNITS_BY_LEVEL[level]! && far) this.retire(far);
+    const v = this.placeUnit(level >= 4 && sim.rng.chance(0.3) ? 'swat' : 'police', true, false, spot.lane, spot.s);
+    v.vel.x = spot.lane.dx * spot.speed;
+    v.vel.z = spot.lane.dz * spot.speed;
+    return true;
+  }
+
+  /** A unit out of everyone's sight goes, its crew on foot left to the cleanup. */
+  private retire(v: Vehicle): void {
+    for (const c of this.sim.characters) if (c.brain?.car === v && c.state !== 'inVehicle') c.brain.car = null;
+    this.sim.removeVehicle(v);
   }
 
   private patrols(dt: number, level: number): void {
@@ -817,6 +878,8 @@ export class PoliceSystem {
     this.wasSearching = searching;
     const reach = this.reach;
     const kp = this.knownPos(level);
+    const team: Vehicle[] = [];
+    const running = this.running(level) && !!pv && pv.speed > 5;
     for (const v of sim.vehicles) {
       // No siren or light bar on any police car once the stars are gone: not on one whose crew is still walking
       // back to it (it drives off as a patrol), nor on one they left behind. (A cruiser the player took is his.)
@@ -888,8 +951,15 @@ export class PoliceSystem {
       else {
         ai.hold = boarding || (yielding && contact && v.speed < 4) || this.holdForCrew(v, dt, level);
         if (level >= 2) this.fireFromCar(v, d, level);
+        if (running && !ai.hold) team.push(v);
+        else if (ai.station) {
+          // He has stopped, or left his car: each for himself again, at full pursuit speed.
+          ai.station = null;
+          ai.setPolicy('chase');
+        }
       }
     }
+    if (team.length > 0) this.tactics.drive(this.cur.chase, team, pv!, level, dt);
   }
 
   /**
@@ -906,6 +976,12 @@ export class PoliceSystem {
     const pp = this.pp();
     const closing = ((v.vel.x - (pv ? pv.vel.x : p.vel.x)) * (pp.x - v.pos.x) + (v.vel.z - (pv ? pv.vel.z : p.vel.z)) * (pp.z - v.pos.z)) / Math.max(d, 1e-6);
     if ((d < 8 && closing > 4) || (!pv && d < 6)) return;
+    // Below four stars a man at the wheel is shot at only from where he can see it coming: from beside him or in front,
+    // in bursts, not from behind his back.
+    if (pv && level < 4 && sim.streetCrime.pursuit) {
+      const along = (v.pos.x - pp.x) * Math.sin(pv.heading) + (v.pos.z - pp.z) * Math.cos(pv.heading);
+      if (along < -5 || (sim.time + v.id * 0.7) % 3.5 > 1.3) return;
+    }
     for (const c of v.passengers) {
       if (!c || !c.alive || !c.isLaw) continue;
       // The line of fire from the window the shot leaves by (see CombatSystem.muzzle), which no wall
@@ -1518,7 +1594,9 @@ export class PoliceSystem {
     const pp = this.pp();
     // It circles, and lights up, where the police think the player is.
     const kp = this.knownPos(level);
-    if (level >= 3 && sim.time >= this.heliCooldownUntil && sim.helis.filter((h) => !h.destroyed && this.mine(h)).length === 0 && sim.ambient) {
+    const chase = this.cur.chase;
+    const away = sim.time < this.heliAwayUntil;
+    if (level >= 3 && !away && sim.time >= this.heliCooldownUntil && sim.helis.filter((h) => !h.destroyed && this.mine(h)).length === 0 && sim.ambient) {
       const a = sim.rng.range(0, Math.PI * 2);
       const x = kp.x + Math.cos(a) * HELI_SPAWN_DIST;
       const z = kp.z + Math.sin(a) * HELI_SPAWN_DIST;
@@ -1559,7 +1637,7 @@ export class PoliceSystem {
         }
         continue;
       }
-      if (level < 3) {
+      if (level < 3 || away) {
         // Leave the area. Sent back in, it dashes in again.
         this.heliArrived.delete(h);
         h.vel.y = damp1(h.vel.y, 6, dt);
@@ -1617,6 +1695,11 @@ export class PoliceSystem {
       // On the scene: once its crew makes him out; while the police search, once at its spot over the place. (Being
       // near him is not enough: at night, or high over the towers, the crew may still not see him.)
       if (!this.heliArrived.has(h) && (this.w.heliSees(h, pp.x, pp.z) || (searching && lag <= HELI_CATCH_UP))) this.heliArrived.add(h);
+      // At three stars there is the one crew, and it has to go and refuel.
+      if (sim.streetCrime.pursuit && level === 3 && this.heliArrived.has(h) && (chase.heliOn += dt) > HELI_SHIFT) {
+        chase.heliOn = 0;
+        this.cur.heliAwayUntil = sim.time + HELI_AWAY;
+      }
       const quarry = searching ? 0 : this.playerSpeed();
       const dash = !this.heliArrived.has(h) || (quarry < HELI_SPEED && lag > HELI_CATCH_UP);
       const maxV = dash ? HELI_DASH_SPEED : HELI_SPEED;
@@ -1741,8 +1824,7 @@ export class PoliceSystem {
       const hopeless = level > 0 && !visible && this.hopeless(v) && (!multi || far > HOPELESS_DIST);
       if ((far > 290 && !visible) || lagging || hopeless || (v.destroyed && v.wreckTime > 40 && !visible) || (level === 0 && this.calm > 25 && far > 110 && !visible && v.ai?.policy !== 'traffic')) {
         // Remove the crew of an abandoned unit as well.
-        for (const c of sim.characters) if (c.brain?.car === v && c.state !== 'inVehicle') c.brain.car = null;
-        sim.removeVehicle(v);
+        this.retire(v);
       }
     }
     for (const c of sim.characters) {

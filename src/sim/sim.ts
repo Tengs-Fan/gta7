@@ -85,6 +85,8 @@ export interface StreetCrime {
   pickups: boolean;
   /** Drivers react to gunfire, rammings and bodies (sim/panic.ts). */
   panic: boolean;
+  /** Police cars hunt in company and join a chase from round the corner (sim/tactics.ts). */
+  pursuit: boolean;
 }
 
 const PHYSICS_STEP = 1 / 120;
@@ -158,7 +160,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.policeEnabled = opts.police ?? true;
     this.serviceVehicles = opts.serviceVehicles ?? false;
     const extras = opts.streetCrime ?? false;
-    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras };
+    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras, pursuit: extras };
     this.multiplayer = opts.multiplayer ?? false;
 
     // Start on the sidewalk a few steps from the safehouse door, facing the street.

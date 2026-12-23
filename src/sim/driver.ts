@@ -11,6 +11,7 @@ import { axisOf, reverseDir, type Lane, type RoadNetwork, type Turn } from '../w
 import type { StaticWorld } from '../world/staticWorld';
 import type { Character, Vehicle } from './entities';
 import type { Manoeuvre } from './panicDriving';
+import type { Weave } from './weave';
 import type { VehicleSpec } from './specs';
 import { ENGINE_BRAKE, STEER_FADE, steerLimit } from './vehiclePhysics';
 
@@ -486,6 +487,15 @@ export class DriverAI {
   private overBody = -Infinity;
   /** Letting trouble go by: no faster than `cap` m/s, `shift` m over to the right of his line. */
   ease: { cap: number; shift: number } | null = null;
+  /** Going straight at a quarry on wheels: the place beside, ahead of or behind him to make for (m, along his way and to his left). */
+  station: { ahead: number; side: number } | null = null;
+  /** Through the traffic by the best line across the road, in place of waiting behind it to overtake. */
+  weave: Weave | null = null;
+  /** Straight at a quarry in sight from this near (m). */
+  directFrom = 55;
+  /** A police driver getting a corner wrong: too fast into it. */
+  slip = false;
+  private weaveHeld = 0;
   /** Debug/telemetry: why the car is slowing down. */
   limiter: 'none' | 'light' | 'obstacle' | 'turn' | 'yield' = 'none';
 
@@ -537,6 +547,9 @@ export class DriverAI {
     this.cornering = aggressive ? 11 : 4.5;
     this.decel = aggressive ? 9 : 4.5;
     this.direct = false;
+    this.weave = null;
+    this.directFrom = 55;
+    this.station = null;
   }
 
   /**
@@ -791,6 +804,33 @@ export class DriverAI {
   }
 
   private pointAhead(dist: number): { x: number; z: number } {
+    const off = this.weave ? this.weave.offset : 0;
+    if (off === 0) return this.pathAhead(dist);
+    const p = this.pathAhead(dist);
+    const q = this.pathAhead(dist + 0.5);
+    const l = Math.hypot(q.x - p.x, q.z - p.z);
+    return l < 1e-6 ? p : { x: p.x + ((q.z - p.z) / l) * off, z: p.z - ((q.x - p.x) / l) * off };
+  }
+
+  /** The line across the road for this moment (see weave), and backing off to pull round what stopped him nose to tail. */
+  private steerWeave(w: Weave, dt: number): void {
+    const v = this.vehicle;
+    const seg = this.segs[0]!;
+    const lane = seg.lane ?? (seg.turn?.kind === 'straight' ? seg.turn.to : null);
+    const next = seg.lane ? this.segs[1] : seg;
+    const corner = !!next?.turn && next.turn.kind !== 'straight' && seg.length - this.s < w.back(v.speed);
+    const t = this.target;
+    w.update(dt, v, lane, corner, this.maxSpeed, this.host.vehicles, this.host.characters, t ? ('kind' in t ? t : t.vehicle) : null);
+    this.blockedTime = 0;
+    const held = v.speed < 1 && this.limiter === 'obstacle' && this.blockerGap < 3;
+    this.weaveHeld = held ? this.weaveHeld + dt : 0;
+    if (this.weaveHeld > 0.5 && Math.abs(w.target) > 0.5 && this.gapBehind(v) > 2.5) {
+      this.weaveHeld = 0;
+      this.startReverse(w.target > 0 ? 1 : -1, 'queue', 1.1);
+    }
+  }
+
+  private pathAhead(dist: number): { x: number; z: number } {
     let d = this.s + dist;
     for (const seg of this.segs) {
       if (d <= seg.length) return pointOnSeg(seg, d);
@@ -1081,7 +1121,7 @@ export class DriverAI {
         const d = Math.hypot(tp.x - v.pos.x, tp.z - v.pos.z);
         this.visibleTarget = d < 70 && this.host.world.lineOfSight(v.pos.x, v.pos.y + 1.2, v.pos.z, tp.x, v.pos.y + 1.2, tp.z);
         const wasDirect = this.direct;
-        this.direct = this.visibleTarget && d < 55;
+        this.direct = this.visibleTarget && d < this.directFrom;
         if (wasDirect && !this.direct) this.resetPath();
       }
     } else {
@@ -1119,6 +1159,12 @@ export class DriverAI {
       }
       aimX = tp.x + tvx * lead;
       aimZ = tp.z + tvz * lead;
+      const at = this.station;
+      const tv = Math.hypot(tvx, tvz);
+      if (at && tv > 3) {
+        aimX += (tvx / tv) * at.ahead + (tvz / tv) * at.side;
+        aimZ += (tvz / tv) * at.ahead - (tvx / tv) * at.side;
+      }
       targetSpeed = this.maxSpeed;
       // Feeler rays to steer around buildings.
       const avoid = this.feelers(v, aimX, aimZ);
@@ -1140,6 +1186,7 @@ export class DriverAI {
     } else {
       this.track();
       if (this.segs.length === 0) return;
+      if (this.weave) this.steerWeave(this.weave, dt);
       const look = 4.5 + Math.abs(speed) * 0.42;
       const p = this.pointAhead(look);
       aimX = p.x;
@@ -1519,7 +1566,8 @@ export class DriverAI {
       const seg = this.segs[i]!;
       if (i > 0 || seg.turn) {
         const d = Math.max(0, dist);
-        const vs = Math.sqrt(seg.speed * this.speedMul * seg.speed * this.speedMul + 2 * this.decel * d);
+        const top = seg.speed * this.speedMul * (this.slip ? 1.6 : 1);
+        const vs = Math.sqrt(top * top + 2 * this.decel * d);
         if (vs < limit) {
           limit = vs;
           if (vs < this.maxSpeed) this.limiter = 'turn';

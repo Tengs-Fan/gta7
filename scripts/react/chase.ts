@@ -16,9 +16,9 @@ const levels = nums(arg('levels', '1,2,3,4,5'));
 const off = process.argv.includes('--off');
 const SECONDS = Number(arg('seconds', '60'));
 
-interface Run { near: number; tail: number; beside: number; ahead: number; two: number; lost: number; popIn: number; wrecks: number; blocks: number; caught: number }
+interface Run { near: number; tail: number; beside: number; ahead: number; two: number; view: number; viewAll: number; hp: Record<string, number>; dead: number; lost: number; popIn: number; wrecks: number; blocks: number; caught: number }
 
-function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', turny: boolean, untilLost: boolean, seconds: number): Run {
+function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', turny: boolean, untilLost: boolean, seconds: number, mortal = false): Run {
   const sim = gameSim(seed);
   if (off) Object.assign(sim.streetCrime, { pursuit: false });
   sim.cheats.godMode = true;
@@ -51,17 +51,41 @@ function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', tu
   bot.ai.resetPath();
   sim.wanted.setLevel(level);
   const seen = new Set<Vehicle>(sim.vehicles);
-  const r: Run = { near: 0, tail: 0, beside: 0, ahead: 0, two: 0, lost: -1, popIn: 0, wrecks: 0, blocks: 0, caught: 0 };
+  const r: Run = { near: 0, tail: 0, beside: 0, ahead: 0, two: 0, view: 0, viewAll: 0, hp: {}, dead: -1, lost: -1, popIn: 0, wrecks: 0, blocks: 0, caught: 0 };
   sim.events.on('roadblock', () => void r.blocks++);
   sim.events.on('vehicleDestroyed', (e) => {
     if (e.vehicle.spec.police) r.wrecks++;
   });
+  // What wears the player's car (and him) down, with god mode off.
+  if (mortal) {
+    sim.cheats.godMode = false;
+    let hitBy: Vehicle | null = null;
+    const blow = sim.onVehicleImpact.bind(sim);
+    sim.onVehicleImpact = (v, other, ...rest) => {
+      hitBy = other;
+      blow(v, other, ...rest);
+    };
+    const hurt = sim.combat.damageVehicle.bind(sim.combat);
+    sim.combat.damageVehicle = (v, amount, attacker, kind) => {
+      const was = v.health;
+      hurt(v, amount, attacker, kind);
+      const from = kind === 'impact' ? (hitBy ? (hitBy.spec.police ? '-police' : '-traffic') : '-wall') : attacker ? (attacker.vehicle ? '-car' : '-foot') : '-heli';
+      if (v === car) r.hp[kind + from] = (r.hp[kind + from] ?? 0) + Math.max(0, was - v.health);
+    };
+    sim.events.on('damage', (e) => {
+      if (e.victim.isPlayer) r.hp[`him-${e.kind}`] = (r.hp[`him-${e.kind}`] ?? 0) + e.healthLoss + e.armourLoss;
+    });
+  }
   let stood = 0;
   let loose = 0;
   let lock = 1;
   let samples = 0;
   let wanted = 0;
   for (let i = 0, t = 0; t < seconds; i++, t = i * DT) {
+    if (mortal && (car.destroyed || car.burning || !sim.player.alive)) {
+      r.dead = t;
+      break;
+    }
     if (sim.wanted.level === 0) {
       if (r.lost < 0) r.lost = t;
       if (untilLost) break;
@@ -88,8 +112,23 @@ function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', tu
       const d = Math.hypot(v.pos.x - car.pos.x, v.pos.z - car.pos.z);
       if (v.spec.police && v.driver && d < 180 && sim.isVisible(v.pos.x, 1, v.pos.z)) r.popIn++;
     }
+    if (process.argv.includes('--units') && i % 60 === 0 && t < 60) {
+      const w = liveUnits(sim).filter((v) => v.driver).map((v) => `#${v.id}:${sim.police.tactics?.roleOf(v) ?? '-'} ${Math.hypot(v.pos.x - car.pos.x, v.pos.z - car.pos.z).toFixed(0)}m a${((v.pos.x - car.pos.x) * Math.sin(car.heading) + (v.pos.z - car.pos.z) * Math.cos(car.heading)).toFixed(0)} ${v.speed.toFixed(0)}/${v.ai?.maxSpeed.toFixed(0)} ${v.ai?.manoeuvre?.kind ?? ''}${(v.ai as any)?.direct ? 'D' : 'L'} ${v.ai?.limiter}${v.stuckTime > 2 ? ` stuck ${v.stuckTime.toFixed(0)}` : ''}`);
+      console.log(`  ${t.toFixed(0)} s at ${car.speed.toFixed(0)} m/s ${sim.wanted.searching ? 'SEARCH ' : ''}| ${w.join(' | ')}`);
+    }
     if (i % 15 === 0 && sim.wanted.level > 0) {
       wanted++;
+      // In the picture: within 35 degrees of where the camera looks, 90 m, nothing in between.
+      const cam = sim.cam;
+      const look = sim.camDir;
+      const ll = Math.hypot(look.x, look.z) || 1;
+      const seen = liveUnits(sim).some((v) => {
+        const dx = v.pos.x - cam.x;
+        const dz = v.pos.z - cam.z;
+        const d = Math.hypot(dx, dz);
+        return d < 90 && d > 2 && (dx * look.x + dz * look.z) / (d * ll) > Math.cos((35 * Math.PI) / 180) && sim.world.lineOfSight(cam.x, cam.y, cam.z, v.pos.x, v.pos.y + 1, v.pos.z);
+      });
+      if (seen) r.viewAll++;
       // Boxed in or crashed: counted as that, not as a chase.
       if (car.speed < 3) {
         r.caught++;
@@ -100,6 +139,7 @@ function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', tu
         continue;
       }
       samples++;
+      if (seen) r.view++;
       const s = Math.max(car.speed, 1);
       const fx = car.speed > 3 ? car.vel.x / s : Math.sin(car.heading);
       const fz = car.speed > 3 ? car.vel.z / s : Math.cos(car.heading);
@@ -125,21 +165,32 @@ function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', tu
       if (k >= 2) r.two++;
     }
   }
-  for (const k of ['near', 'tail', 'beside', 'ahead', 'two'] as const) r[k] /= Math.max(1, samples);
+  for (const k of ['near', 'tail', 'beside', 'ahead', 'two', 'view'] as const) r[k] /= Math.max(1, samples);
+  r.viewAll /= Math.max(1, wanted);
   r.caught /= Math.max(1, wanted);
   return r;
 }
 
 if (mode === 'near') {
-  console.log('stars road km/h | cars within 80 m | on the tail  alongside  ahead  two or more | stars lost  pop-ins  police wrecks  road blocks  standing');
+  console.log('stars road km/h | cars within 80 m | IN VIEW | on the tail  alongside  ahead  two or more | stars lost  pop-ins  police wrecks  road blocks  standing');
   for (const level of levels)
     for (const road of ['city', 'ring'] as const)
       for (const kmh of [60, 120]) {
         const rs = seeds.map((s) => run(level, s, kmh, road, false, false, SECONDS));
         const m = (k: keyof Run) => mean(rs.map((r) => r[k]));
         const pc = (k: keyof Run) => `${(m(k) * 100).toFixed(0)}%`.padStart(5);
-        console.log(`${level}     ${road} ${String(kmh).padStart(4)} | ${f2(m('near')).padStart(6)}            | ${pc('tail')}       ${pc('beside')}      ${pc('ahead')}   ${pc('two')}      | ${rs.filter((r) => r.lost >= 0).length}/${rs.length}         ${f1(m('popIn'))}      ${f1(m('wrecks'))}            ${f1(m('blocks'))}          ${pc('caught')}`);
+        console.log(`${level}     ${road} ${String(kmh).padStart(4)} | ${f2(m('near')).padStart(6)}            | ${pc('view')}   | ${pc('tail')}       ${pc('beside')}      ${pc('ahead')}   ${pc('two')}      | ${rs.filter((r) => r.lost >= 0).length}/${rs.length}         ${f1(m('popIn'))}      ${f1(m('wrecks'))}            ${f1(m('blocks'))}          ${pc('caught')}`);
       }
+} else if (mode === 'survive') {
+  console.log('stars km/h | car burning or him dead after (median, quarters) | lost the stars first | what did it (car: hit points of 800, him: of 100), mean');
+  for (const level of levels)
+    for (const kmh of [80, 120]) {
+      const rs = seeds.map((s) => run(level, s, kmh, 'city', true, true, 240, true));
+      const t = rs.map((r) => (r.dead < 0 ? Infinity : r.dead)).sort((a, b) => a - b);
+      const q = (p: number) => t[Math.min(t.length - 1, Math.floor(p * t.length))]!;
+      const kinds = [...new Set(rs.flatMap((r) => Object.keys(r.hp)))].sort();
+      console.log(`${level}     ${String(kmh).padStart(4)} | ${f1(median(t))} s (${f1(q(0.25))} to ${f1(q(0.75))}) | ${rs.filter((r) => r.lost >= 0).length}/${rs.length} after ${f1(median(rs.filter((r) => r.lost >= 0).map((r) => r.lost)))} s | ${kinds.map((k) => `${k} ${mean(rs.map((r) => r.hp[k] ?? 0)).toFixed(0)}`).join(', ')}`);
+    }
 } else {
   console.log('stars km/h | time to lose them: median, quarters; not lost in 240 s');
   for (const level of levels)
