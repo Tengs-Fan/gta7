@@ -386,7 +386,7 @@ export class BoatView {
 
   /** Draws the far version from afar: the same draws with a fifth of the triangles. */
   setDistant(distant: boolean, _coarse = false): void {
-    if (this.distant === distant) return;
+    if (this.distant === distant || this.levels[0] === this.levels[1]) return;
     this.distant = distant;
     const l = this.levels[distant ? 1 : 0];
     this.hull.geometry = l.paint;
