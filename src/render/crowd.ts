@@ -160,6 +160,10 @@ interface GunState {
   hasHeld: boolean;
   /** How far he has got up from the one seat of a cab to shoot out of its window (0..1). */
   up: number;
+  /** How far the barrel is swung down out of a wall's way (0..1). */
+  tuck: number;
+  /** How far it is drawn in to his body there (m). */
+  drawnIn: number;
   reloading: boolean;
   empty: boolean;
   gun: THREE.Matrix4;
@@ -167,10 +171,20 @@ interface GunState {
   drawn: number;
 }
 
+/** Where along a gun carried low (0 grip, 1 muzzle: from, to) a wall is looked for, how closely (m: a door is 0.1 thick), how fast (1/s) it swings down out of one, and how far short (rad) of straight down. */
+const TUCK_AT = [0.3, 1.08] as const;
+const TUCK_STEP = 0.1;
+const TUCK_RATE = 5;
+const TUCK_LEFT = 0.06;
+/** Where the wall is so near that his hands are in it, he draws it in: to this near the middle of him (m), how fast (m/s), and this clear of the wall. */
+const TUCK_NEAR = 0.17;
+const TUCK_IN = 1.4;
+const TUCK_CLEAR = 0.06;
+
 function makeGunState(): GunState {
   return {
     last: 0, fired: NaN, frame: 0, age: Infinity, n: 0, weapon: 'fists', raise: false, mode: '', from: new THREE.Matrix4(), ease: Infinity, easeTime: 1,
-    held: new THREE.Matrix4(), hasHeld: false, up: 0, reloading: false, empty: false, gun: new THREE.Matrix4(), muzzle: new THREE.Vector3(), drawn: -1,
+    held: new THREE.Matrix4(), hasHeld: false, up: 0, tuck: 0, drawnIn: 0, reloading: false, empty: false, gun: new THREE.Matrix4(), muzzle: new THREE.Vector3(), drawn: -1,
   };
 }
 
@@ -1480,7 +1494,7 @@ export class CrowdView {
       s.mode = '';
       s.ease = Infinity;
       s.hasHeld = false;
-      s.up = 0;
+      s.up = s.tuck = s.drawnIn = 0;
       s.reloading = reloading(c);
       s.empty = false;
       s.drawn = -1;
@@ -2021,7 +2035,7 @@ export class CrowdView {
       }
       if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > 200 * 200) continue;
       // Player characters (the local one and the other players' in multiplayer) are whole at once; pedestrians fade in.
-      const fade = this.fadeFor(c, c === this.player || c.role === 'player', dt);
+      const fade = this.fadeFor(c, c === this.player || c.role === 'player' || !!c.talk || this.saysNow(c), dt);
       fade.foot = true;
       this.drawFade = fade.f;
       const share = this.farShare(c, fade, dt);
@@ -2106,7 +2120,7 @@ export class CrowdView {
   }
 
   /**
-   * The fade `c` is drawn with this frame: 0 the first time (the player and riders whole at once), then up by
+   * The fade `c` is drawn with this frame: 0 the first time (the player, riders and a scene's cast whole at once), then up by
    * dt / PED_FADE_IN a frame.
    */
   private fadeFor(c: Character, whole: boolean, dt: number): Fade {
@@ -2533,7 +2547,8 @@ export class CrowdView {
     a.reads = reads && c.sit > 0 ? 1 : 0;
     a.back = idles && (c.act === 'lean' || smokes) ? 1 : 0;
     a.wall = LEAN_OUT;
-    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (this.saysNow(c) ? 'talk' : 'listen') : watches ? 'move' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
+    a.pleads = handsUp && c.sit <= 0 && c.speed < 0.3 && this.saysNow(c);
+    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (a.pleads ? 'talk' : 'listen') : watches ? 'move' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
 
     // The chest a gun, a guard or a swing turns, rocked back by a shot.
     let kick = 0;
@@ -2625,9 +2640,9 @@ export class CrowdView {
       for (const side of [0, 1] as const) {
         const sg = side ? -1 : 1;
         const first = side ? b.lead * (1 - down) : 1 - b.lead;
-        const plea = b.stress * (0.3 + 0.7 * first);
+        const plea = Math.min(0.55, b.stress) * (0.25 + 0.75 * first);
         const drift = (side ? 1 - down : 1) * 0.025 * Math.sin(this.time * 1.6 + own + side * 1.3) + (side ? 1 - down : 1) * 0.004 * Math.sin(this.time * 47 + side);
-        S.pa.copy(side ? S.shR : S.shL).addScaledVector(high, (0.27 + drift + 0.07 * first - 0.2 * plea) * s).addScaledVector(left, sg * (0.17 - drift * 0.6) * s).addScaledVector(fwd, (0.1 + 0.05 * first + 0.42 * plea) * s);
+        S.pa.copy(side ? S.shR : S.shL).addScaledVector(high, (0.27 + drift + 0.07 * first - 0.42 * plea) * s).addScaledVector(left, sg * (0.17 - drift * 0.6) * s).addScaledVector(fwd, (0.1 + 0.05 * first + 0.8 * plea) * s);
         pole.copy(left).multiplyScalar(sg).addScaledVector(high, -0.7).addScaledVector(fwd, -0.2);
         S.pb.copy(high).addScaledVector(left, sg * 0.12);
         S.d1.copy(fwd);
@@ -2836,6 +2851,37 @@ export class CrowdView {
     return true;
   }
 
+  /** `m`, a long gun carried across the body, its barrel swung down about the grip where it would stand in a wall or a door's frame, and drawn in to him off a wall at his hands. */
+  private tucked(c: Character, m: THREE.Matrix4, st: GunState, gun: Gun, low: boolean): void {
+    const { grip, tip } = WEAPON_POINTS[gun];
+    let into = false;
+    const step = TUCK_STEP / Math.hypot(tip.x - grip.x, tip.y - grip.y, tip.z - grip.z);
+    for (let k = TUCK_AT[1]; low && !into && k > TUCK_AT[0]; k -= step) {
+      const at = S.pa.set(lerp(grip.x, tip.x, k), lerp(grip.y, tip.y, k), lerp(grip.z, tip.z, k)).applyMatrix4(m);
+      if (this.boarding.blocked?.(at.x, at.y, at.z)) into = true;
+    }
+    st.tuck = moveTowards(st.tuck, into ? 1 : 0, this.dt * TUCK_RATE);
+    if (!(st.tuck > 0)) {
+      st.drawnIn = 0;
+      return;
+    }
+    const hold = S.pa.set(grip.x, grip.y, grip.z).applyMatrix4(m);
+    const dir = S.pb.setFromMatrixColumn(m, 2).normalize();
+    const turn = Math.max(0, Math.acos(clamp(-dir.y, -1, 1)) - TUCK_LEFT) * smoothstep(0, 1, st.tuck);
+    // Straight in to the middle of him, as far as it takes to have the grip out of the wall.
+    const off = Math.hypot(c.pos.x - hold.x, c.pos.z - hold.z);
+    const [ix, iz] = [(c.pos.x - hold.x) / (off || 1), (c.pos.z - hold.z) / (off || 1)];
+    // (Looked for from him outwards: his hands may be through a door already.)
+    let out = into ? Math.min(TUCK_NEAR, off) : off;
+    while (out < off && !this.boarding.blocked?.(c.pos.x - ix * (out + TUCK_CLEAR), hold.y, c.pos.z - iz * (out + TUCK_CLEAR))) out = Math.min(off, out + 0.03);
+    const want = off - out;
+    st.drawnIn = moveTowards(st.drawnIn, want, this.dt * TUCK_IN);
+    // (About the level axis across the barrel, from the way it points towards the floor.)
+    S.qa.setFromAxisAngle(dir.set(dir.z, 0, -dir.x).normalize(), turn);
+    S.carry.makeRotationFromQuaternion(S.qa).setPosition(hold.x + ix * st.drawnIn, hold.y, hold.z + iz * st.drawnIn).multiply(S.carry2.makeTranslation(-hold.x, -hold.y, -hold.z));
+    m.premultiply(S.carry);
+  }
+
   /** A gun in a scanned body's hands, drawn; whether both are on it. */
   private gunInHands(c: Character, b: Body, t: Trunk, w: WeaponPose, kick: number, aim: boolean): boolean {
     const { left, up, fwd, pole } = S;
@@ -2857,6 +2903,7 @@ export class CrowdView {
       }
     }
     this.eased(m, c, t, st, gun, low ? 'lowered' : w.mode);
+    this.tucked(c, m, st, gun, low && gun !== 'pistol');
     this.kicked(m, gun, c, kick, st.n);
     const act = actionAt(gun, st.age, S.act);
     const mag = S.mag.set(0, 0, 0);

@@ -43,7 +43,7 @@ function civ(sim: Sim, x: number, z: number): Character {
   return c;
 }
 
-/** The player punches a man 1.2 m ahead with a witness 8 m off to the side and no police about: the witness calls. */
+/** The player punches a man 1.2 m ahead with a witness 8 m off to the side and no police about: the witness gets away and calls. */
 function called() {
   const sim = makeSim({ ambient: false, police: true, streetCrime: true });
   const f = openRoad(sim);
@@ -51,7 +51,7 @@ function called() {
   victim.heading = f.h + Math.PI;
   const w = civ(sim, f.x + f.rx * 8 + f.fx * 2, f.z + f.rz * 8 + f.fz * 2);
   sim.combat.melee(sim.player);
-  step(sim, 0.3);
+  for (let t = 0; t < 8 && w.phoneTimer <= 0; t += 1 / 60) step(sim, 1 / 60);
   expect(w.phoneTimer).toBeGreaterThan(0);
   return { sim, f, w };
 }
