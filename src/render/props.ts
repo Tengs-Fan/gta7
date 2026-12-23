@@ -1311,10 +1311,11 @@ export class PropsView {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
     });
-    // Cypresses: a tight crown drawn tall and narrow, its leaves from about a metre up to eight, dark, over a short trunk.
-    this.makeInstanced(broadleafGeometry('cypress'), canopyMat, cypresses, (p, m) => {
+    // Cypresses: a tight crown drawn tall and narrow, its leaves from about a metre up to eight, dark, over a short trunk; none
+    // of its boughs missing, which would leave a hole through the whole column.
+    this.makeInstanced(wholeCrown(broadleafGeometry('cypress')), canopyMat, cypresses, (p, m) => {
       PropsView.standard(p, m);
-      m.multiply(this.tmpM.makeScale(0.42, 2.4, 0.42)).multiply(this.tmpM.makeTranslation(0, -2.95, 0));
+      m.multiply(this.tmpM.makeScale(0.5, 2.4, 0.5)).multiply(this.tmpM.makeTranslation(0, -2.95, 0));
     }, {
       depth,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.31 + rng.range(-0.02, 0.02), 0.38, rng.range(0.2, 0.26)), 0.75),
@@ -1327,16 +1328,20 @@ export class PropsView {
       m.multiply(this.tmpM.makeScale(0.5, 0.42, 0.5));
     }, { chunked: true, far: trunkFar, below: 'far' });
     const appleCrown = wholeCrown(shrub);
+    const crownFit = new THREE.Matrix4().makeTranslation(0, 1.55, 0).multiply(new THREE.Matrix4().makeScale(1.85, 2.1, 1.85));
     this.makeInstanced(appleCrown, shrubMat, orchard, (p, m) => {
       apple(p, m);
-      m.multiply(this.tmpM.makeTranslation(0, 1.55, 0)).multiply(this.tmpM.makeScale(1.85, 2.1, 1.85));
+      m.multiply(crownFit);
     }, {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.03, 0.03), 0.5, rng.range(0.36, 0.44)), 0.5),
       chunked: true,
       far: firstOf(appleCrown, LEAF_CARDS_FAR.bush * CARD_VERTICES),
       below: CROWNS_BELOW_HIGH,
     });
-    this.makeInstanced(applesGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45 }), orchard, apple, { shadow: false, track: false, chunked: true });
+    const apples = applesGeometry(appleCrown, CARD_VERTICES, LEAF_CARDS_FAR.bush, crownFit);
+    this.makeInstanced(apples, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45 }), orchard, apple, {
+      shadow: false, track: false, chunked: true, far: boundedAs(applesGeometry(appleCrown, CARD_VERTICES, LEAF_CARDS_FAR.bush, crownFit, true), apples),
+    });
     // The valley's farms' oaks and bushes: the same trunk and leaves, drawn after everything above so no older tree's tint moves.
     this.makeInstanced(treeTrunkGeometry(), trunk, valleyTrees, PropsView.standard, { chunked: true, far: trunkFar, below: 'far' });
     this.makeInstanced(canopy, canopyMat, valleyTrees, PropsView.standard, {
