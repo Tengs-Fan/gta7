@@ -123,7 +123,7 @@ if ( vBent > 0.5 && dentCount > 0.5 ) {
   dentHere = dentMove( vWearAt );
   if ( dentNear ) {
     // The paint cracks off along the sharpest creases, here and there; the hollows see less sky.
-    float bare = smoothstep( 0.35, 0.6, dentCrease * ( 0.35 + wearNoise( vWearAt.zy * 23.0 + vWearAt.x * 17.0 ) ) );
+    float bare = smoothstep( 0.5, 0.68, dentCrease * ( 0.1 + wearNoise( vWearAt.zy * 13.0 + vWearAt.x * 9.0 ) + 0.4 * wearNoise( vWearAt.zy * 60.0 + vWearAt.x * 41.0 ) ) );
     wearScraped = max( wearScraped, vec2( bare, bare * smoothstep( 0.6, 0.75, dentCrease ) ) );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.36, 0.36, 0.36 ), bare * 0.85 );
     diffuseColor.rgb *= 1.0 - 0.4 * dentHollow;
