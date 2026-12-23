@@ -176,14 +176,23 @@ export function patrol(m: MissionCtx, to: { x: number; z: number }, after: numbe
   });
 }
 
-/** A car of the Tiburones coming the other way on the player's road to `to`: it drives by, and does not know him yet. */
+/**
+ * A car of the Tiburones coming the other way on the player's road to `to`: it drives by, and does not know him yet. It
+ * makes for where he was, so as not to turn off before they meet, and is a car like any other once it is there.
+ */
 export function prowler(m: MissionCtx, to: { x: number; z: number }, after: number): () => Vehicle | null {
   const { sim } = m;
   return once(m, after, () => {
     const at = aheadOf(sim, to, 110, 260, 1, true);
     if (!at) return null;
-    const v = m.spawnDriver('muscle', at.lane, at.s, 'gang', 'traffic');
+    const { x, z } = sim.player.pos;
+    const v = m.spawnDriver('muscle', at.lane, at.s, 'gang', 'traffic', { x, z });
     v.color = TIBURONES;
+    const id = m.watch(() => {
+      if (v.ai && !v.removed && Math.hypot(v.pos.x - x, v.pos.z - z) > 25) return;
+      v.ai?.setPolicy('traffic');
+      m.unwatch(id);
+    });
     return v;
   });
 }
