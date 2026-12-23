@@ -169,27 +169,28 @@ describe('High\'s near detail', () => {
 
   it('a view follows the tier: High to Medium and back, its dents kept', () => {
     const { v, car } = view('sedan', true);
-    car.dents.push({ lx: 0, ly: 0.5, lz: car.spec.length / 2, nx: 0, nz: -1, depth: 0.15 });
+    car.dents.push({ lx: 0, ly: 0.5, lz: car.spec.length / 2, nx: 0, nz: -1, depth: 0.15 }); // (deep enough to crack the windscreen: carGlass)
     car.dentVersion++;
     v.sync(car, 1 / 60, 0, 0);
     const moved = (): boolean => mesh(v, 'body').geometry !== (v as unknown as { kindAssets: { body: THREE.BufferGeometry } }).kindAssets.body;
     expect(moved()).toBe(true);
     const glass = (): string => (mesh(v, 'glass').material as THREE.Material).name;
-    expect(glass()).toBe('vehicle-glass-high');
+    expect(glass()).toBe('vehicle-glass-high-broken');
     setVehicleDetail(false);
     v.sync(car, 1 / 60, 0, 0);
     expect(moved()).toBe(true);
-    expect(glass()).toBe('vehicle-glass');
+    expect(glass()).toBe('vehicle-glass-broken');
     setVehicleDetail(true);
     v.sync(car, 1 / 60, 0, 0);
-    expect(glass()).toBe('vehicle-glass-high');
+    expect(glass()).toBe('vehicle-glass-high-broken');
     expect(moved()).toBe(true);
   });
 
   it('road dust on some cars on High, from a hash of the id; none on Medium and Low', () => {
     const levels = new Map<number, number>();
     for (let id = 1; id <= 600; id++) levels.set(dustOf(id), (levels.get(dustOf(id)) ?? 0) + 1);
-    expect(levels.get(0)!).toBeGreaterThan(250);
+    // At most about one car in five is dusty (revised: it was half of them).
+    expect(levels.get(0)!).toBeGreaterThan(450);
     expect([...levels.keys()].filter((k) => k > 0).length).toBe(2);
     let dusty = 0;
     for (let id = 1; id <= 40; id++) {
@@ -198,8 +199,8 @@ describe('High\'s near detail', () => {
       const lo = view('sedan', false, id).v;
       expect((mesh(lo, 'body').material as THREE.Material).userData.dust).toBeUndefined();
     }
-    expect(dusty).toBeGreaterThan(5);
-    expect(dusty).toBeLessThan(35);
+    expect(dusty).toBeGreaterThan(2);
+    expect(dusty).toBeLessThan(15);
   });
 
   it('the models keep their own shapes on High: the same paint, the same glass', () => {

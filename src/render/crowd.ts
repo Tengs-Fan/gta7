@@ -35,7 +35,7 @@ import { onDrawn, riderMount, type RiderMount } from './riders';
 import { BENCH_SIT, LEAN_OUT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { Boarding, climbed, CLIMBS, doorHand, seatX, type Passage } from './people/boarding';
-import { cabinLayout, type CabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat } from './vehicleView';
+import { cabinLayout, type CabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat, type SeatBody } from './vehicleView';
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
 import { uploadLive } from './fx/upload';
@@ -4129,7 +4129,7 @@ export class CrowdView {
     const a = c.appearance;
     const s = a.height;
     const bw = a.build;
-    const seat = riderSeat(layout, c.seat >= 2, s, a.hat !== 0, this.seat);
+    const seat = riderSeat(layout, c.seat >= 2, s, a.hat !== 0, this.seat, this.seatBody(c));
     const frame = this.vehicleFrame(v);
     const vrot = S.vrot.extractRotation(frame);
     // (From the one seat in the middle of a cab he gets half up and leans over to the high window to shoot.)
@@ -4190,6 +4190,10 @@ export class CrowdView {
     }
   }
 
+  private seatBody(c: Character): SeatBody {
+    return !this.avatars.posing ? 'figure' : woman(c, c === this.player) ? 'woman' : 'man';
+  }
+
   /** Where hand `sd` (+1 the left) of someone sitting at `P` rests: on the wheel, or in his lap. What it holds goes into S.inst. */
   private seatHand(c: Character, v: Vehicle, layout: CabinLayout, sd: number, frame: THREE.Matrix4, vrot: THREE.Matrix4, P: THREE.Vector3, target: THREE.Vector3, pole: THREE.Vector3): void {
     if (c.seat === 0) {
@@ -4241,7 +4245,7 @@ export class CrowdView {
     S.vup.set(0, 1, 0).transformDirection(vrot);
     S.vfwd.set(0, 0, 1).transformDirection(vrot);
     const seat = this.seat;
-    if (layout) riderSeat(layout, p.seat >= 2, s, c.appearance.hat !== 0, seat);
+    if (layout) riderSeat(layout, p.seat >= 2, s, c.appearance.hat !== 0, seat, this.seatBody(c));
     else Object.assign(seat, { y: place.beltY - 0.42, z: place.rearZ + 0.2, recline: 0.2 });
     const e = p.hips;
     const ground = c.state === 'inVehicle' ? 0 : c.pos.y - v.pos.y;
@@ -4367,7 +4371,7 @@ export class CrowdView {
     S.vup.set(0, 1, 0).transformDirection(vrot);
     S.vfwd.set(0, 0, 1).transformDirection(vrot);
     const seat = this.seat;
-    riderSeat(layout, false, s, c.appearance.hat !== 0, seat);
+    riderSeat(layout, false, s, c.appearance.hat !== 0, seat, this.seatBody(c));
     const sx = side * seatX(p);
     const u = p.hips;
     const ground = c.state === 'inVehicle' ? 0 : c.pos.y - v.pos.y;

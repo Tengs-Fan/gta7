@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { Connection, type ConnectionOptions } from '../../server/connection';
 import { RoomManager } from '../../server/rooms';
 import { Mirror } from '../../src/net/mirror';
+import { carWear, LOOSE } from '../../src/render/carWear';
 import { ANGLE_STEP, decodeMessage, encodeMessage, PROTOCOL_VERSION, type Message, type SnapshotMsg, type WelcomeMsg } from '../../src/net/protocol';
 import type { Character, Vehicle } from '../../src/sim/entities';
 import { linkRandom } from '../../src/net/transport';
@@ -32,8 +33,7 @@ interface Harness {
   t: number;
 }
 
-function harness(): Harness {
-  const mgr = new RoomManager({ emptyRoomTtlMs: 60_000, log: () => {}, room: { realtime: false, log: () => {}, dev: true } });
+function harness(mgr = new RoomManager({ emptyRoomTtlMs: 60_000, log: () => {}, room: { realtime: false, log: () => {}, dev: true } })): Harness {
   const peer = new FakePeer();
   const opts: ConnectionOptions = { defaultRoom: 'lobby', maxErrors: 32, ratePerSec: 1e6, rateBurst: 1e6, log: () => {}, now: () => performance.now() };
   const conn = new Connection(peer, mgr, opts);
@@ -423,5 +423,66 @@ describe('a witness and the first star on a client', () => {
     run(0);
     expect(h.mirror.me.wanted.level).toBeGreaterThan(0);
     expect(h.mirror.me.wanted.starCause).toBe('phoned');
+  });
+});
+
+describe('damaged cars look the same to every player', () => {
+  it('loose and lost panels agree between the server, a player who saw the crashes and one who joins after them', () => {
+    const h = harness();
+    const room = h.mgr.room('mir')!;
+    const sim = room.sim;
+    const p = sim.player.pos;
+    const crash = sim as unknown as { dentAt(v: Vehicle, x: number, z: number, nx: number, nz: number, depth: number): void };
+    let seed = 7;
+    const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const cars = Array.from({ length: 24 }, (_, i) => {
+      const v = sim.spawnVehicle(i % 2 ? 'sedan' : 'muscle', p.x + 8 + (i % 6) * 7, p.z + 8 + Math.floor(i / 6) * 9, 0.3, 0x2c5f94);
+      v.persistent = true;
+      return v;
+    });
+    let fell = 0;
+    for (let i = 0; i < 90; i++) {
+      if (i % 12 === 11) {
+        for (const v of cars) {
+          const [s, c] = [Math.sin(v.heading), Math.cos(v.heading)];
+          const end = rnd() < 0.7 ? 1 : -1;
+          const x = (rnd() * 2 - 1) * v.halfW;
+          crash.dentAt(v, v.pos.x + x * c + end * v.halfL * s, v.pos.z - x * s + end * v.halfL * c, -end * s, -end * c, 0.08 + rnd() * 0.25);
+          v.health -= v.spec.health * 0.07 * rnd();
+        }
+      }
+      room.step();
+      h.apply();
+      for (const v of cars) carWear(v).follow();
+      for (const v of h.mirror.vehicles) {
+        carWear(v).follow();
+        fell += carWear(v).takeShed().length;
+      }
+    }
+    const late = harness(h.mgr);
+    for (let i = 0; i < 6; i++) {
+      room.step();
+      h.apply();
+      late.apply();
+    }
+    const states = [0, 0, 0];
+    let seen = 0;
+    for (const v of cars) {
+      const [near, joined] = [h.mirror.vehicle(v.id) as Vehicle, late.mirror.vehicle(v.id) as Vehicle];
+      if (!near || !joined) continue;
+      seen++;
+      const [a, b, c] = [v, near, joined].map((q) => {
+        const w = carWear(q);
+        w.follow();
+        return w;
+      }) as [ReturnType<typeof carWear>, ReturnType<typeof carWear>, ReturnType<typeof carWear>];
+      for (const w of [b, c]) expect([[...w.panel], [...w.give], [...w.held]], `car ${v.id}`).toEqual([[...a.panel], [...a.give], [...a.held]]);
+      for (const x of a.panel) states[x]!++;
+      expect(c.takeShed(), 'nothing falls off again for the one who joins').toEqual([]);
+    }
+    expect(seen).toBeGreaterThan(15);
+    expect(states[LOOSE.loose]).toBeGreaterThan(5);
+    expect(states[LOOSE.gone]).toBeGreaterThan(5);
+    expect(fell).toBeGreaterThan(5);
   });
 });

@@ -55,26 +55,58 @@ function crumple(g: THREE.BufferGeometry, amount: number, seed: number): THREE.B
   return g;
 }
 
+/** Paints a sheet's outside white (the instance's colour shows) and its inside, the vertices from `inner` on, dark. */
+function twoFaced(g: THREE.BufferGeometry, inner: (i: number, n: THREE.Vector3) => boolean, dark: number): THREE.BufferGeometry {
+  const out = tint(g, 0xffffff);
+  const c = out.getAttribute('color') as THREE.BufferAttribute;
+  const normals = out.getAttribute('normal');
+  const n = new THREE.Vector3();
+  for (let i = 0; i < c.count; i++) if (inner(i, n.fromBufferAttribute(normals, i))) c.setXYZ(i, dark, dark, dark);
+  return out;
+}
+
 function panel(): THREE.BufferGeometry {
-  // A hood or door skin, bent across and crumpled at one corner.
-  const g = new THREE.BoxGeometry(1.0, 0.035, 0.72, 5, 1, 3).toNonIndexed();
+  // A bonnet or door skin: thin sheet, bowed across, buckled along a crease and turned up at one corner; dark underneath.
+  // (Indexed while it is bent: each face shades smooth, its edges stay sharp.)
+  const g = new THREE.BoxGeometry(1.0, 0.014, 0.72, 8, 1, 6);
   const p = g.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i);
     const z = p.getZ(i);
-    p.setY(i, p.getY(i) + 0.13 * Math.cos((x / 1.0) * Math.PI) - 0.06 * Math.max(0, x + z) ** 2);
+    const crease = Math.max(0, 1 - Math.abs(z + 0.05 + 0.12 * x) / 0.26);
+    p.setXYZ(i, x, p.getY(i) + 0.05 * Math.cos(x * Math.PI) + 0.085 * crease + 0.16 * Math.max(0, x + z - 0.45), z * (1 - 0.06 * crease));
   }
-  return tint(crumple(g, 0.025, 3), 0xffffff);
+  crumple(g, 0.014, 3);
+  return twoFaced(g, (_, n) => n.y < 0.2, 0.05);
 }
 
 function bumper(): THREE.BufferGeometry {
-  const g = new THREE.BoxGeometry(1.4, 0.14, 0.18, 6, 1, 1).toNonIndexed();
-  const p = g.getAttribute('position') as THREE.BufferAttribute;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    p.setY(i, p.getY(i) - 0.22 * (x / 0.7) ** 2);
+  // A moulded skin, a shallow C from above to below, swept back at the ends; one end is torn down.
+  const section = [[0, 0.15], [0.09, 0.14], [0.13, 0.05], [0.12, -0.08], [0.07, -0.15], [-0.02, -0.16]] as const;
+  const along = 12;
+  const at: number[] = [];
+  const index: number[] = [];
+  for (const [side, inset] of [[1, 0], [-1, 0.012]] as const) {
+    const base = at.length / 3;
+    for (let i = 0; i <= along; i++) {
+      const x = (i / along - 0.5) * 1.4;
+      const back = 0.3 * Math.abs(x / 0.7) ** 3;
+      for (const [z, y] of section) at.push(x, y * (1 - 0.25 * Math.abs(x / 0.7) ** 4) - 0.1 * Math.max(0, x - 0.25) + 0.02 * Math.sin(x * 9), z - inset - back);
+    }
+    const w = section.length;
+    for (let i = 0; i < along; i++) {
+      for (let k = 0; k + 1 < w; k++) {
+        const [a, b, c, d] = [base + i * w + k, base + (i + 1) * w + k, base + i * w + k + 1, base + (i + 1) * w + k + 1];
+        if (side > 0) index.push(a, c, b, b, c, d);
+        else index.push(a, b, c, b, d, c);
+      }
+    }
   }
-  return tint(crumple(g, 0.02, 5), 0xffffff);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return twoFaced(g, (i) => i >= index.length / 2, 0.04);
 }
 
 function wheel(): THREE.BufferGeometry {

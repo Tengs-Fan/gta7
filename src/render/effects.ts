@@ -16,7 +16,8 @@ import { Banknotes } from './fx/banknotes';
 import { Fireworks } from './fx/fireworks';
 import { FIREBALL_LIFE, FIREBALL_SCALE, fireballLobes, lobeAt, type FireballLobe, type LobeState } from './fx/fireball';
 import { hash01 } from './fx/noise';
-import { PuffKind, PuffLayer } from './fx/puffs';
+import { mixedPaint } from './paintColors';
+import { dustAt, PuffKind, PuffLayer } from './fx/puffs';
 import { ScorchDecals, type ScorchGround } from './fx/scorch';
 import { Casings } from './fx/casings';
 import { FLASH_STYLE, Flashes, type FlashStyle } from './fx/flash';
@@ -442,13 +443,18 @@ class ParticleLayer {
   }
 }
 
+/** Tyre marks lie this long (s), fading over the last part of it. */
+const SKID_LIFE = 120;
 const SKID_VS = /* glsl */ `
 attribute float aBirth;
+attribute vec2 aMark;
 uniform float uNow;
 varying float vA;
+varying vec2 vMark;
 #include <fog_pars_vertex>
 void main() {
-  vA = clamp(1.0 - (uNow - aBirth) / 40.0, 0.0, 1.0) * 0.55;
+  vMark = aMark;
+  vA = clamp((${SKID_LIFE.toFixed(1)} - (uNow - aBirth)) / 40.0, 0.0, 1.0) * abs(aMark.y);
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -456,11 +462,15 @@ void main() {
 
 const SKID_FS = /* glsl */ `
 varying float vA;
+varying vec2 vMark;
 uniform vec3 uLight;
 #include <fog_pars_fragment>
 void main() {
   // Rubber on the road takes the scene's light like the road does: not lighter than the asphalt at night.
-  gl_FragColor = vec4(vec3(0.04) * uLight, vA);
+  // (Two darker bands where the shoulders press, soft at the edges; on earth a rut in its own colour.)
+  float x = abs(vMark.x);
+  float bands = (0.6 + 0.4 * smoothstep(0.25, 0.6, x)) * (1.0 - smoothstep(0.78, 1.0, x));
+  gl_FragColor = vec4((vMark.y < 0.0 ? vec3(0.085, 0.06, 0.04) : vec3(0.04)) * uLight, vA * bands);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -470,6 +480,8 @@ class SkidMarks {
   readonly mesh: THREE.Mesh;
   private readonly pos: Float32Array;
   private readonly birth: Float32Array;
+  /** Across the mark (-1..1), and how dark it is (below 0 on bare earth). */
+  private readonly mark: Float32Array;
   private next = 0;
   private count = 0;
   private newest = -Infinity;
@@ -479,6 +491,7 @@ class SkidMarks {
   constructor(private readonly max: number) {
     this.pos = new Float32Array(max * 4 * 3);
     this.birth = new Float32Array(max * 4).fill(-1e6);
+    this.mark = new Float32Array(max * 8);
     const idx = new Uint32Array(max * 6);
     for (let i = 0; i < max; i++) {
       idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6);
@@ -486,6 +499,7 @@ class SkidMarks {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aBirth', new THREE.BufferAttribute(this.birth, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aMark', new THREE.BufferAttribute(this.mark, 2).setUsage(THREE.DynamicDrawUsage));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.setDrawRange(0, 0);
     this.mat = new THREE.ShaderMaterial({
@@ -505,8 +519,8 @@ class SkidMarks {
     this.mesh.visible = false;
   }
 
-  /** Adds a segment for wheel `key` if it moved enough since its previous point. */
-  add(key: string, x: number, y: number, z: number, now: number): void {
+  /** Adds a segment for wheel `key` if it moved enough since its previous point; `dark` 0..1: how hard it slides, on bare `earth` or paving. */
+  add(key: string, x: number, y: number, z: number, now: number, dark = 0.55, earth = false): void {
     const prev = this.last.get(key);
     if (!prev || now - prev.t > 0.25 || Math.hypot(x - prev.x, z - prev.z) > 4) {
       this.last.set(key, { x, y, z, t: now });
@@ -526,6 +540,8 @@ class SkidMarks {
     const yy = y + 0.025;
     this.pos.set([prev.x + nx, prev.y + 0.025, prev.z + nz, prev.x - nx, prev.y + 0.025, prev.z - nz, x - nx, yy, z - nz, x + nx, yy, z + nz], i * 12);
     this.birth.fill(now, i * 4, i * 4 + 4);
+    const k = earth ? -dark : dark;
+    this.mark.set([-1, k, 1, k, 1, k, -1, k], i * 8);
     const g = this.mesh.geometry;
     g.setDrawRange(0, this.count * 6);
     this.mesh.visible = true;
@@ -537,6 +553,9 @@ class SkidMarks {
     const birth = g.getAttribute('aBirth') as THREE.BufferAttribute;
     birth.addUpdateRange(i * 4, 4);
     birth.needsUpdate = true;
+    const mark = g.getAttribute('aMark') as THREE.BufferAttribute;
+    mark.addUpdateRange(i * 8, 8);
+    mark.needsUpdate = true;
     this.last.set(key, { x, y, z, t: now });
   }
 
@@ -546,7 +565,7 @@ class SkidMarks {
 
   update(now: number): void {
     this.mat.uniforms.uNow!.value = now;
-    if (now - this.newest >= 40) {
+    if (now - this.newest >= SKID_LIFE) {
       this.mesh.visible = false;
       this.mesh.geometry.setDrawRange(0, 0);
       this.count = 0;
@@ -741,13 +760,15 @@ class Tracers {
 }
 
 /** Body parts a hard crash knocks off, and the debris shape each is drawn with. */
-const PART_SHAPES = { bumper: 'bumper', hood: 'panel', mirror: 'mirror' } as const;
+const PART_SHAPES = { bumper: 'bumper', hood: 'panel', mirror: 'mirror', trim: 'chunk' } as const;
 export type PartKind = keyof typeof PART_SHAPES;
-/** Crash parts lie on the road this long, then shrink away over PART_FADE. */
-const PART_LIFE = 8;
+/** Crash parts lie where they fell this long (the oldest make room for new ones), then shrink away over PART_FADE. */
+const PART_LIFE = 60;
+/** The broken plastic of a car's trim. */
+const TRIM_COLOR = 0x17181a;
 const PART_FADE = 1;
-/** Explosion debris lies longer. */
-const DEBRIS_LIFE = 12;
+/** Explosion debris. */
+const DEBRIS_LIFE = 45;
 const DEBRIS_FADE = 1.5;
 const BURNT_COLOR = 0x1d1b19;
 /** Drift of smoke plumes (m/s): a light sea breeze. */
@@ -822,7 +843,7 @@ export class Effects {
       this.smoke.emit(x, y, z, vx + WIND_X, vy, vz + WIND_Z, life, s0, s1, color, color, alpha, 0.3, 2.1);
     },
   });
-  readonly skids = new SkidMarks(3000);
+  readonly skids = new SkidMarks(5000);
   private readonly tracers = new Tracers(160);
   private readonly parts = new Debris(FX_POOL_SIZES.debris);
   private readonly puffs = new PuffLayer(FX_POOL_SIZES.puffs, FX_POOL_SIZES.fireballs * FX_POOL_SIZES.fireballPuffs);
@@ -1635,6 +1656,11 @@ export class Effects {
   }
 
   /** Dust off unpaved ground behind a driving vehicle's wheels, unless it is wet, and its exhaust pulling away (fx/puffs.ts PuffLayer.driving). */
+  /** Whether (x, z) is bare earth or sand, not paving. */
+  bareGround(x: number, z: number): boolean {
+    return dustAt(this.world, x, z, this.tmpColor);
+  }
+
   driving(v: Vehicle, dt: number, wet = false): void {
     this.puffs.driving(v, wet ? null : this.world, dt, this.budget.plumeRate);
   }
@@ -1710,7 +1736,7 @@ export class Effects {
    * mirrors from the sides. Crushed off between the car and what it hit, they squeeze out from the contact sideways, up
    * and back towards the car (never into the obstacle) on top of the car's own velocity, then bounce and settle.
    */
-  shedParts(v: Vehicle, x: number, y: number, z: number, strength: number, ground: (x: number, z: number) => number): void {
+  shedParts(v: Vehicle, x: number, y: number, z: number, strength: number, ground: (x: number, z: number) => number, panels = true): void {
     const n = Math.max(1, Math.min(3, 1 + Math.floor((strength - 20) / 8)));
     const fx = Math.sin(v.heading);
     const fz = Math.cos(v.heading);
@@ -1720,6 +1746,8 @@ export class Effects {
     const across = dx * fz - dz * fx;
     const end = Math.abs(along) / v.halfL >= Math.abs(across) / v.halfW;
     const kinds: PartKind[] = end ? (along > 0 ? ['bumper', 'hood', 'mirror'] : ['bumper', 'mirror', 'mirror']) : ['mirror', 'bumper', 'mirror'];
+    // (A car whose own bumpers and bonnet come loose, carWear, sheds those when they go: shedPanel.)
+    if (!panels) kinds.splice(0, 3, 'trim', end ? 'trim' : 'mirror', 'trim');
     // Outward through the hit face (from the centre, or straight up for a hit at the centre, e.g. a landing).
     const hl = Math.hypot(dx, dz);
     const ox = hl > 1e-6 ? dx / hl : 0;
@@ -1734,8 +1762,22 @@ export class Effects {
       const py = Math.max(y + 0.1, ground(px, pz) + 0.3);
       const vx = v.vel.x - oz * side - ox * back + this.r(-0.5, 0.5);
       const vz = v.vel.z + ox * side - oz * back + this.r(-0.5, 0.5);
-      this.parts.spawn(PART_SHAPES[kinds[i]!], px, py, pz, vx, this.r(2.5, 5), vz, spin, kinds[i] === 'hood' ? 0.85 : 1, this.tmpColor.set(color), PART_LIFE, PART_FADE, this.world ?? ground);
+      this.parts.spawn(PART_SHAPES[kinds[i]!], px, py, pz, vx, this.r(2.5, 5), vz, spin, kinds[i] === 'hood' ? 0.85 : kinds[i] === 'trim' ? this.r(0.25, 0.5) : 1, this.tmpColor.set(kinds[i] === 'trim' ? TRIM_COLOR : color), PART_LIFE, PART_FADE, this.world ?? ground);
     }
+  }
+
+  /** A panel of `v` came off at its front or rear `end` (1 or -1): its bonnet or boot `lid`, that wide and long (m), or its bumper. */
+  shedPanel(v: Vehicle, lid: readonly [number, number] | null, end: 1 | -1, ground: (x: number, z: number) => number): void {
+    const fx = Math.sin(v.heading);
+    const fz = Math.cos(v.heading);
+    const at = end * v.halfL * (lid ? 0.7 : 0.98);
+    // A lid flies up over the car and is left behind it; a bumper drops and is run over or pushed ahead.
+    const keep = lid ? this.r(0.35, 0.6) : this.r(0.5, 0.8);
+    const spin = lid ? new THREE.Vector3(this.r(-5, 5), this.r(-3, 3), this.r(-5, 5)) : new THREE.Vector3(this.r(-2, 2), this.r(-4, 4), this.r(-2, 2));
+    const scale = lid ? Math.min(lid[0], (lid[1] / 0.72) * 1.2) : (v.halfW * 1.9) / 1.4;
+    const side = this.r(-1.5, 1.5);
+    this.parts.spawn(PART_SHAPES[lid ? 'hood' : 'bumper'], v.pos.x + fx * at, v.pos.y + (lid ? v.spec.height * 0.75 : 0.45), v.pos.z + fz * at, v.vel.x * keep + fz * side, lid ? this.r(3, 5) : this.r(0.5, 1.5),
+      v.vel.z * keep - fx * side, spin, scale, this.tmpColor.set(v.destroyed ? BURNT_COLOR : mixedPaint(v.color)), PART_LIFE, PART_FADE, this.world ?? ground);
   }
 
   get partCount(): number {

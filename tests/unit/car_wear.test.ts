@@ -1,0 +1,193 @@
+// What a crash, a wall and the road leave on a car as drawn: loose panels (carPanels), scrapes and dirt (carWear), broken
+// panes (carGlass), and all of it gone after a respray or a repair. The simulation knows none of it.
+import * as THREE from 'three';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  const g = globalThis as Record<string, unknown>;
+  const ctx2d = (): unknown => {
+    const store: Record<string | symbol, unknown> = {
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+      measureText: () => ({ width: 100 }),
+      createLinearGradient: () => ({ addColorStop: () => {} }),
+      createRadialGradient: () => ({ addColorStop: () => {} }),
+    };
+    return new Proxy(store, { get: (o, k) => (k in o ? o[k] : () => {}), set: (o, k, v) => ((o[k] = v), true) });
+  };
+  const canvas = (): Record<string, unknown> => ({ width: 300, height: 150, clientWidth: 1280, clientHeight: 720, style: {}, getContext: (kind: string) => (kind === '2d' ? ctx2d() : null), addEventListener: () => {}, removeEventListener: () => {} });
+  g.document ??= { createElement: canvas, createElementNS: canvas };
+  g.window ??= { devicePixelRatio: 1, innerWidth: 1280, innerHeight: 720, addEventListener: () => {} };
+});
+
+import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
+import { PANEL } from '../../src/render/carPanels';
+import { carWear, LOOSE } from '../../src/render/carWear';
+import { carModel } from '../../src/render/vehicleModels';
+import { VehicleView } from '../../src/render/vehicleView';
+import { Vehicle } from '../../src/sim/entities';
+import type { VehicleKind } from '../../src/sim/specs';
+
+beforeAll(async () => {
+  await loadAssetsFromDisk({ filter: (e) => e.kind === 'vehicle' });
+});
+afterAll(() => unloadAssets());
+
+const DT = 1 / 60;
+let nextId = 1;
+function car(kind: VehicleKind = 'sedan'): Vehicle {
+  return new Vehicle(nextId++, kind, 0, 0, 0, 0, 0x2c5f94);
+}
+/** A blow on the front (or rear) at `lx`, as deep as the simulation makes one at `speed` m/s. */
+function hit(v: Vehicle, end: 1 | -1, lx: number, speed: number): void {
+  v.dents.push({ lx, ly: 0.7, lz: end * v.halfL, nx: 0, nz: -end, depth: Math.min(0.4, 0.011 * speed * v.spec.durability) });
+  v.dentVersion++;
+  v.health -= v.spec.health * 0.08;
+}
+function view(v: Vehicle): VehicleView {
+  const w = new VehicleView(v.kind);
+  w.bind(v);
+  w.sync(v, DT, 0, 0);
+  return w;
+}
+const part = (w: VehicleView, name: string): THREE.Mesh | undefined => w.group.children.find((o) => o.name === name) as THREE.Mesh | undefined;
+
+describe('loose panels', () => {
+  it('every car model has bumpers to lose, and every one with a bonnet or a boot lid has triangles on it', () => {
+    for (const kind of ['sedan', 'compact', 'sports', 'muscle', 'pickup', 'police', 'van', 'ambulance', 'swat', 'bus', 'tractor', 'firetruck'] as const) {
+      const lines = carModel(kind)!.panels;
+      expect(lines, kind).not.toBeNull();
+      // (Some bumpers are bare plastic or a steel step: the fittings'.)
+      const shown = view(car(kind));
+      const count = [0, 0, 0, 0, 0];
+      for (const name of ['body', 'exterior']) {
+        const ids = part(shown, name)!.geometry.getAttribute('aPanel');
+        for (let i = 0; i < ids.count; i += 3) count[ids.getX(i)]!++;
+      }
+      if (lines!.bonnet) expect(count[PANEL.bonnet], `${kind} bonnet`).toBeGreaterThan(20);
+      if (lines!.boot) expect(count[PANEL.boot], `${kind} boot`).toBeGreaterThan(20);
+      if (lines!.front?.length) expect(count[PANEL.front], `${kind} front`).toBeGreaterThan(20);
+      if (lines!.rear?.length) expect(count[PANEL.rear], `${kind} rear`).toBeGreaterThan(20);
+      // The cabin and the flanks stay put.
+      expect(count[0]!, kind).toBeGreaterThan(count.slice(1).reduce((a, b) => a + b, 0) * 0.6);
+    }
+  });
+
+  it('a parking knock loosens nothing, a crash hangs the bumper by its other end, more tear it and the bonnet off', () => {
+    for (let k = 0; k < 20; k++) {
+      const v = car();
+      const w = carWear(v);
+      hit(v, 1, 0.5, 8);
+      w.follow();
+      expect(w.open, 'after a knock at 29 km/h').toBe(false);
+    }
+    const v = car();
+    const w = carWear(v);
+    hit(v, 1, 0.5, 25);
+    w.follow();
+    expect(w.panel[PANEL.front]).toBe(LOOSE.loose);
+    expect(w.held[PANEL.front], 'hit on the left, held on the right').toBe(-1);
+    expect(w.panel[PANEL.rear]).toBe(LOOSE.fast);
+    expect(w.takeShed()).toEqual([]);
+    for (const x of [0, -0.6, 0.7]) hit(v, 1, x, 36);
+    w.follow();
+    expect([...w.takeShed()].sort()).toEqual([PANEL.bonnet, PANEL.front]);
+    expect(w.takeShed(), 'told once').toEqual([]);
+    expect(w.panel[PANEL.boot]).toBe(LOOSE.fast);
+  });
+
+  it('what lies behind loose panels is one more mesh, there only while a panel is loose', () => {
+    const v = car();
+    const w = view(v);
+    const meshes = (): number => {
+      let n = 0;
+      w.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.visible) n++; });
+      return n;
+    };
+    const whole = meshes();
+    hit(v, 1, 0.5, 30);
+    w.sync(v, DT, 0, 0);
+    expect(part(w, 'inside')?.visible).toBe(true);
+    expect(meshes()).toBeLessThanOrEqual(whole + 1);
+    v.dents.length = 0;
+    v.dentVersion++;
+    v.health = v.spec.health;
+    w.sync(v, DT, 0, 0);
+    expect(part(w, 'inside')?.visible ?? false, 'repaired').toBe(false);
+  });
+});
+
+describe('scrapes and dirt', () => {
+  it('a wall along the left marks the left, behind the contact, and nothing else', () => {
+    const v = car();
+    const w = carWear(v);
+    v.vel.z = 12;
+    for (let i = 0; i < 15; i++) w.scrape(v.halfW, 0, 12);
+    const face = (f: number): number[] => Array.from({ length: w.cells.length / 4 }, (_, i) => w.cells[i * 4 + f]!);
+    const left = face(0);
+    const half = left.length / 2;
+    const sum = (a: number[]): number => a.reduce((x, y) => x + y, 0);
+    expect(sum(left.slice(0, half))).toBeGreaterThan(2 * sum(left.slice(half)));
+    for (const f of [1, 2, 3]) expect(sum(face(f))).toBe(0);
+    expect(w.marked(0)).toBe(true);
+  });
+
+  it('tracks dust a car, wet ones muddy it, rain washes both off; paving does neither', () => {
+    const w = carWear(car());
+    const drive = (s: number, loose: boolean, wet: number, rain: number): void => {
+      for (let t = 0; t < s; t += 0.1) w.soil(0.1, 20, loose, wet, rain, false);
+    };
+    drive(60, false, 0, 0);
+    expect([w.dust, w.mud]).toEqual([0, 0]);
+    drive(20, true, 0, 0);
+    expect(w.dust).toBeGreaterThan(0.5);
+    drive(10, true, 0.8, 0);
+    expect(w.mud).toBeGreaterThan(0.5);
+    drive(120, false, 1, 1);
+    expect(w.dust).toBe(0);
+    expect(w.mud).toBe(0);
+  });
+});
+
+describe('as good as new', () => {
+  it.each(['respray', 'repair'] as const)('a %s takes the scrapes and the dirt off and puts every panel and pane back', (how) => {
+    const v = car();
+    const w = view(v);
+    const state = carWear(v);
+    const fresh = part(w, 'body')!.material;
+    const glass = part(w, 'glass')!.material;
+    for (const x of [0.6, 0, -0.6]) hit(v, 1, x, 36);
+    v.vel.z = 10;
+    state.scrape(v.halfW, 0, 12);
+    for (let i = 0; i < 100; i++) state.soil(0.1, 20, true, 0, 0, false);
+    w.sync(v, DT, 0, 0);
+    expect(state.open).toBe(true);
+    expect(part(w, 'body')!.material).not.toBe(fresh);
+    expect(part(w, 'glass')!.material).not.toBe(glass);
+    // (Both leave full health and no dents; the spray shop always picks another colour.)
+    v.dents.length = 0;
+    v.dentVersion++;
+    v.health = v.spec.health;
+    if (how === 'respray') v.color = 0xb03a2e;
+    w.sync(v, DT, 0, 0);
+    expect(state.open).toBe(false);
+    expect(state.hurt).toBe(false);
+    expect([state.dust, state.mud]).toEqual([0, 0]);
+    expect(part(w, 'glass')!.material).toBe(glass);
+    if (how === 'repair') expect(part(w, 'body')!.material).toBe(fresh);
+  });
+
+  it('a view passed on to another car shows none of the last one\'s wear', () => {
+    const v = car();
+    const w = view(v);
+    for (const x of [0.6, 0, -0.6]) hit(v, 1, x, 36);
+    w.sync(v, DT, 0, 0);
+    w.release();
+    const next = car();
+    w.bind(next);
+    w.sync(next, DT, 0, 0);
+    expect((part(w, 'body')!.material as THREE.Material).name).not.toBe('vehicle-paint-worn');
+    expect((part(w, 'glass')!.material as THREE.Material).name).not.toContain('broken');
+    expect(part(w, 'inside')?.visible ?? false).toBe(false);
+  });
+});
