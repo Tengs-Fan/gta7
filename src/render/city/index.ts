@@ -27,7 +27,7 @@ export type { CityMaterials, Entrance } from './shared';
 
 export class CityView {
   readonly group = new THREE.Group();
-  readonly materials: CityMaterials = { facades: new Map(), signs: [], prints: null, storefront: null, decor: null };
+  readonly materials: CityMaterials = { facades: new Map(), facadeWalls: [], signs: [], prints: null, storefront: null, decor: null };
   /** The drawn main door of every building with one, by building id (a special's stands in front of its POI marker). */
   readonly entrances = new Map<number, Entrance>();
   /** The signs on the buildings and garages. */
@@ -54,7 +54,7 @@ export class CityView {
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
 
-  constructor(readonly world: StaticWorld, private readonly chunkSize = Infinity, private readonly software = false) {
+  constructor(readonly world: StaticWorld, private readonly chunkSize = Infinity, readonly software = false) {
     this.group.name = 'city';
     this.ground = new GroundSurfaces(software);
     if (software) this.buildingU.skyline.value = 0;
@@ -84,7 +84,10 @@ export class CityView {
     for (const mesh of this.softwareMeshes) mesh.prepare(this.frustum, camera.position.x, camera.position.z, distance);
   }
 
-  /** `split: false` keeps a shadow caster in one mesh: for a few pieces across the city, cells would only add draws. */
+  /** The kit's ground floors' textures (shop rooms, signboards), for the tier's filtering. */
+  readonly kitTextures: THREE.Texture[] = [];
+
+  /** `split: false` keeps a shadow caster in one mesh: for a few pieces across the city, cells would only add draws; `split: true` gives a big batch that casts none its cells all the same. */
   add(geo: THREE.BufferGeometry, mat: THREE.Material, opts: { shadow?: boolean; receive?: boolean; name?: string; split?: boolean } = {}): void {
     if (this.software) {
       const mesh = new CulledStaticMesh(geo, mat, this.chunkSize);
@@ -94,7 +97,7 @@ export class CityView {
       return;
     }
     // Layers that cast no shadow are thin ground surfaces: a few triangles a cell, so culling them saves nothing but draws.
-    const parts = spatialGeometry(geo, opts.shadow && opts.split !== false ? this.chunkSize : Infinity);
+    const parts = spatialGeometry(geo, (opts.split ?? opts.shadow) ? this.chunkSize : Infinity);
     for (const part of parts) {
       const m = new THREE.Mesh(part, mat);
       m.castShadow = opts.shadow ?? false;
@@ -148,7 +151,7 @@ export class CityView {
     this.nightU.time.value = time % 86400;
     this.nightU.rain.value = Math.max(0, Math.min(1, rain));
     this.ground.update(time, this.world.layout.bounds.beachStartX);
-    for (const m of this.materials.facades.values()) m.emissiveIntensity = night * 1.4;
+    for (const m of [...this.materials.facades.values(), ...this.materials.facadeWalls]) m.emissiveIntensity = night * 1.4;
     if (this.materials.storefront) this.materials.storefront.emissiveIntensity = night * STORE_NIGHT;
     if (this.materials.prints) this.materials.prints.emissiveIntensity = 0.12 + night * 1.1;
     this.materials.signs.forEach((m, i) => {

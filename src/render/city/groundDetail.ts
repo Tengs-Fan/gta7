@@ -435,7 +435,7 @@ export const KERB_HIGH_GLSL = /* glsl */ `
     float ang = gH( vec3( flag, 32.0 ) ) * 3.1416;
     vec2 cdir = vec2( cos( ang ), sin( ang ) );
     vec2 cq = gp - flag - 0.5 - ( gH( vec3( flag, 33.0 ) ) - 0.5 ) * vec2( - cdir.y, cdir.x ) * 0.5;
-    float fcrack = step( c0, 0.09 ) * ( 1.0 - stone ) * gBand( dot( cq, vec2( - cdir.y, cdir.x ) ) + 0.015 * ( wn - 0.5 ), 0.005, gpx );
+    float fcrack = step( c0, 0.09 ) * ( 1.0 - stone ) * gBand( dot( cq, vec2( - cdir.y, cdir.x ) ) + 0.22 * ( wn - 0.5 ) + 0.05 * ( gN( gp * 2.3 + 0.2 ) - 0.5 ), 0.005, gpx );
     // Only a block's ring has a wall behind it (wallBack).
     float walled = step( 0.0, min( min( lo2.x, hi2.x ), min( lo2.y, hi2.y ) ) ) * step( max( max( abs( kr.x ), abs( kr.y ) ), max( abs( kr.z ), abs( kr.w ) ) ), ${n(NO_WALL_PAST)} );
     float wall = ( pad ? 0.0 : walled ) * smoothstep( ${n(SIDEWALK_W - 0.6)} - 0.25 * nk, ${n(SIDEWALK_W - 0.02)}, d ) * step( d, ${n(SIDEWALK_W + 0.05)} );

@@ -17,6 +17,7 @@ import { corniceProjection } from '../../src/render/cityArchitecture';
 import { HARDWARE_CHUNK_SIZE } from '../../src/render/spatial';
 import { assets } from '../../src/render/assets';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
+import { STREET_WALLS, streetKitReady } from '../../src/render/city/streetFacade';
 import { CELL_DESIGN, CELLS, FACADE_LOOK, FACADE_WINDOW, LOBBY_GLASS, PRINT_ADS, SHOP_DOOR_H, SHOPS, facadeMapIds, storefrontUv } from '../../src/render/textures';
 import type { FacadeStyle } from '../../src/world/layout';
 import type { StaticWorld } from '../../src/world/staticWorld';
@@ -120,7 +121,8 @@ describe('m3 buildings: PBR facade materials (VAL-BLD-001)', () => {
     const rows: string[] = [];
     for (const style of STYLES) {
       const m = city.materials.facades.get(style)!;
-      const ids = facadeMapIds(style);
+      const wall = streetKitReady() ? STREET_WALLS[style][0]!.set : null;
+      const ids = wall ? { albedo: `tex.${wall}.albedo`, normal: `tex.${wall}.normal`, orm: `tex.${wall}.orm` } : facadeMapIds(style);
       for (const [tex, id] of [[m.map, ids.albedo], [m.normalMap, ids.normal], [m.roughnessMap, ids.orm]] as const) {
         expect(tex, `${style} ${id}`).toBeTruthy();
         expect(tex!.userData.assetId).toBe(id);

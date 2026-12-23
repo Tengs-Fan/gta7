@@ -532,7 +532,7 @@ export const PEAK_OCCUPANCY = 0.6;
  * a blind half down or the curtains drawn in, a few flickering with a television. The recessed glass carries the glow,
  * so lit panes stay inside their reveals. Then the wall's own light (fGlow), at night only.
  */
-const FACADE_NIGHT = /* glsl */ `
+export const FACADE_NIGHT = /* glsl */ `
 float nightK = totalEmissiveRadiance.r;
 #ifdef USE_EMISSIVEMAP
   totalEmissiveRadiance *= fEm;
@@ -795,7 +795,8 @@ export function createFacadeMaterial(style: FacadeStyle, seed: number, night: Fa
 
 /** Every texture a facade material samples (for anisotropy per tier). */
 export function facadeTexturesOf(mat: THREE.MeshStandardMaterial): THREE.Texture[] {
-  const out = [mat.map, mat.normalMap, mat.roughnessMap, mat.emissiveMap, (mat.userData.facade as { glass?: THREE.Texture } | undefined)?.glass];
+  const facade = mat.userData.facade as { glass?: THREE.Texture; textures?: THREE.Texture[] } | undefined;
+  const out = [mat.map, mat.normalMap, mat.roughnessMap, mat.emissiveMap, facade?.glass, ...(facade?.textures ?? [])];
   return out.filter((t): t is THREE.Texture => !!t);
 }
 

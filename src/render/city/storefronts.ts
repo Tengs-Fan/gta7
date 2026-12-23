@@ -15,6 +15,11 @@ import { frontageSplit } from './buildings';
 
 export type AwningStyle = 'none' | 'slope' | 'striped' | 'dome' | 'box';
 
+/** What an awning style is on the street kit's fronts (shopKit.ts): cloth, striped cloth or a metal canopy. */
+export function awningKind(style: AwningStyle): 'cloth' | 'striped' | 'metal' {
+  return style === 'box' ? 'metal' : style === 'striped' ? 'striped' : 'cloth';
+}
+
 export interface FrontDesign {
   /** Shop atlas cell (SHOPS index). */
   shop: number;

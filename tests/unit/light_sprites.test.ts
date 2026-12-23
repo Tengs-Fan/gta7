@@ -732,9 +732,9 @@ describe('street lamp luminaires', () => {
     expect(lens.boundingBox!.min.y).toBeCloseTo(LAMP_HEAD.y, 6);
     expect((lens.boundingBox!.min.z + lens.boundingBox!.max.z) / 2).toBeCloseTo(LAMP_HEAD.reach, 6);
     expect((head.boundingBox!.min.z + head.boundingBox!.max.z) / 2).toBeCloseTo(LAMP_HEAD.reach, 6);
-    // Light metal that reads by day.
+    // Painted dark, but not to black by day.
     const mat = parts.get('lamp-pole')![0]!.material as THREE.MeshStandardMaterial;
-    expect(mat.color.getHSL({ h: 0, s: 0, l: 0 }).l).toBeGreaterThan(0.25);
+    expect(mat.color.getHSL({ h: 0, s: 0, l: 0 }).l).toBeGreaterThan(0.05);
   });
 
   it('halo, light pool and street-light spot all sit straight under the head', () => {
@@ -837,7 +837,7 @@ describe('Las Lomas County at night', () => {
     r.cameraCtl.mode = 'play';
     const meshes: THREE.Mesh[] = [];
     r.props.group.traverse((o) => {
-      if (o instanceof THREE.Mesh && o.name !== 'lighthouseBeam') meshes.push(o);
+      if (o instanceof THREE.Mesh && o.name !== 'lighthouseBeam' && o.parent?.name !== 'grass-blades') meshes.push(o);
     });
     // A batch of the county's own props alone (from country.firstProp up to the city's signals on the drowned cells'
     // corners, layout.firstQuaySignal on); a batch that mixes them with the city's is the city's.

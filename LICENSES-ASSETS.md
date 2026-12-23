@@ -30,7 +30,6 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | kenney-city-kit-roads | Kenney City Kit (Roads) | Kenney | https://kenney.nl/assets/city-kit-roads | CC0 |  | prop.k.construction_barrier, prop.k.construction_cone, prop.k.construction_fence, prop.k.dumpster, prop.k.electricity_pole, prop.k.light_curved, prop.k.light_square, prop.k.light_square_double, prop.k.road_sign_stop, prop.k.road_sign_street, prop.k.road_sign_warning, prop.k.traffic_light, prop.k.traffic_light_hanging |
 | kenney-nature-kit | Kenney Nature Kit | Kenney | https://kenney.nl/assets/nature-kit | CC0 |  | prop.k.plant_bush, prop.k.plant_bushLarge, prop.k.plant_bushSmall, prop.k.rock_largeA, prop.k.rock_smallA, prop.k.rock_smallB, prop.k.tree_palm, prop.k.tree_palmBend, prop.k.tree_palmDetailedShort, prop.k.tree_palmDetailedTall, prop.k.tree_palmShort, prop.k.tree_palmTall |
 | ph-asphalt_02 | asphalt_02 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/asphalt_02 | CC0 |  | tex.asphalt_02.albedo, tex.asphalt_02.normal, tex.asphalt_02.orm |
-| ph-worn_asphalt | worn_asphalt (Poly Haven texture, 1K) | Amal Kumar | https://polyhaven.com/a/worn_asphalt | CC0 |  | tex.worn_asphalt.albedo, tex.worn_asphalt.normal, tex.worn_asphalt.orm |
 | ph-concrete_pavement | concrete_pavement (Poly Haven texture, 1K) | Charlotte Baglioni | https://polyhaven.com/a/concrete_pavement | CC0 |  | tex.concrete_pavement.albedo, tex.concrete_pavement.normal, tex.concrete_pavement.orm |
 | ph-brick_wall_001 | brick_wall_001 (Poly Haven texture, 1K) | Rob Tuytel, Dimitrios Savva | https://polyhaven.com/a/brick_wall_001 | CC0 |  | tex.brick_wall_001.albedo, tex.brick_wall_001.normal, tex.brick_wall_001.orm |
 | ph-brick_pavement_02 | brick_pavement_02 (Poly Haven texture, 1K) | Charlotte Baglioni | https://polyhaven.com/a/brick_pavement_02 | CC0 |  | tex.brick_pavement_02.albedo, tex.brick_pavement_02.normal, tex.brick_pavement_02.orm |
@@ -44,7 +43,56 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | acg-Facade005 | Facade005 (ambientCG material, 1K) | ambientCG | https://ambientcg.com/a/Facade005 | CC0 |  | tex.facade005.albedo, tex.facade005.normal, tex.facade005.orm |
 | acg-Facade006 | Facade006 (ambientCG material, 1K) | ambientCG | https://ambientcg.com/a/Facade006 | CC0 |  | tex.facade006.albedo, tex.facade006.normal, tex.facade006.orm |
 | acg-Facade009 | Facade009 (ambientCG material, 1K) | ambientCG | https://ambientcg.com/a/Facade009 | CC0 |  | tex.facade009.albedo, tex.facade009.emissive, tex.facade009.normal, tex.facade009.orm |
-| acg-LeafSet024 | LeafSet024 (ambientCG leaf atlas, 1K) | ambientCG | https://ambientcg.com/a/LeafSet024 | CC0 |  | tex.leaf_atlas.albedo |
+| acg-LeafSet024 | LeafSet024 (ambientCG leaf atlas, 1K) | ambientCG | https://ambientcg.com/a/LeafSet024 | CC0 |  |  |
+| ph-red_brick | red_brick (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/red_brick | CC0 |  | tex.red_brick.albedo, tex.red_brick.normal, tex.red_brick.orm |
+| ph-red_brick_03 | red_brick_03 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/red_brick_03 | CC0 |  | tex.red_brick_03.albedo, tex.red_brick_03.normal, tex.red_brick_03.orm |
+| ph-yellow_brick | yellow_brick (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/yellow_brick | CC0 |  | tex.yellow_brick.albedo, tex.yellow_brick.normal, tex.yellow_brick.orm |
+| ph-concrete_wall_008 | concrete_wall_008 (Poly Haven texture, 1K) | Dario Barresi, Charlotte Baglioni | https://polyhaven.com/a/concrete_wall_008 | CC0 |  | tex.concrete_wall_008.albedo, tex.concrete_wall_008.normal, tex.concrete_wall_008.orm |
+| ph-plastered_wall | plastered_wall (Poly Haven texture, 1K) | Amal Kumar | https://polyhaven.com/a/plastered_wall | CC0 |  | tex.plastered_wall.albedo, tex.plastered_wall.normal, tex.plastered_wall.orm |
+| ph-asphalt_04 | asphalt_04 (Poly Haven texture, 1K) | Jenelle van Heerden, Sergej Majboroda | https://polyhaven.com/a/asphalt_04 | CC0 |  | tex.asphalt_04.albedo, tex.asphalt_04.normal, tex.asphalt_04.orm |
+| ph-painted_plaster_wall | painted_plaster_wall (Poly Haven texture, 1K) | Amal Kumar | https://polyhaven.com/a/painted_plaster_wall | CC0 |  |  |
+| ph-wood_floor | wood_floor (Poly Haven texture, 1K) | Dimitrios Savva | https://polyhaven.com/a/wood_floor | CC0 |  |  |
+| ph-floor_tiles_06 | floor_tiles_06 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/floor_tiles_06 | CC0 |  |  |
+| ph-old_linoleum_flooring_01 | old_linoleum_flooring_01 (Poly Haven texture, 1K) | Charlotte Baglioni | https://polyhaven.com/a/old_linoleum_flooring_01 | CC0 |  |  |
+| ph-modular_urban_apartments_facade | modular_urban_apartments_facade (Poly Haven model, 1K) | James Ray Cock | https://polyhaven.com/a/modular_urban_apartments_facade | CC0 |  |  |
+| ph-sofa_02 | sofa_02 (Poly Haven model, 1K) | Kirill Sannikov | https://polyhaven.com/a/sofa_02 | CC0 |  |  |
+| ph-potted_plant_01 | potted_plant_01 (Poly Haven model, 1K) | Rico Cilliers | https://polyhaven.com/a/potted_plant_01 | CC0 |  |  |
+| ph-side_table_01 | side_table_01 (Poly Haven model, 1K) | James Ray Cock | https://polyhaven.com/a/side_table_01 | CC0 |  |  |
+| ph-modern_ceiling_lamp_01 | modern_ceiling_lamp_01 (Poly Haven model, 1K) | James Ray Cock | https://polyhaven.com/a/modern_ceiling_lamp_01 | CC0 |  |  |
+| ph-wooden_bookshelf_worn | wooden_bookshelf_worn (Poly Haven model, 1K) | Ulan Cabanilla | https://polyhaven.com/a/wooden_bookshelf_worn | CC0 |  |  |
+| ph-GreenChair_01 | GreenChair_01 (Poly Haven model, 1K) | Kirill Sannikov | https://polyhaven.com/a/GreenChair_01 | CC0 |  |  |
+| ph-round_wooden_table_01 | round_wooden_table_01 (Poly Haven model, 1K) | Ulan Cabanilla | https://polyhaven.com/a/round_wooden_table_01 | CC0 |  |  |
+| ph-dining_chair_02 | dining_chair_02 (Poly Haven model, 1K) | James Ray Cock | https://polyhaven.com/a/dining_chair_02 | CC0 |  |  |
+| ph-vintage_cabinet_01 | vintage_cabinet_01 (Poly Haven model, 1K) | Rico Cilliers | https://polyhaven.com/a/vintage_cabinet_01 | CC0 |  |  |
+| ph-hanging_industrial_lamp | hanging_industrial_lamp (Poly Haven model, 1K) | Kuutti Siitonen | https://polyhaven.com/a/hanging_industrial_lamp | CC0 |  |  |
+| ph-ceramic_vase_01 | ceramic_vase_01 (Poly Haven model, 1K) | James Ray Cock | https://polyhaven.com/a/ceramic_vase_01 | CC0 |  |  |
+| ph-vintage_microwave | vintage_microwave (Poly Haven model, 1K) | Adam Nekola | https://polyhaven.com/a/vintage_microwave | CC0 |  |  |
+| ph-wicker_basket_01 | wicker_basket_01 (Poly Haven model, 1K) | Kuutti Siitonen | https://polyhaven.com/a/wicker_basket_01 | CC0 |  |  |
+| ph-bar_chair_round_01 | bar_chair_round_01 (Poly Haven model, 1K) | Dairon Sanchez | https://polyhaven.com/a/bar_chair_round_01 | CC0 |  |  |
+| ph-painted_wooden_cabinet | painted_wooden_cabinet (Poly Haven model, 1K) | Kirill Sannikov | https://polyhaven.com/a/painted_wooden_cabinet | CC0 |  |  |
+| ph-ornate_mirror_01 | ornate_mirror_01 (Poly Haven model, 1K) | James Ray Cock | https://polyhaven.com/a/ornate_mirror_01 | CC0 |  |  |
+| ph-drawer_cabinet | drawer_cabinet (Poly Haven model, 1K) | Ulan Cabanilla | https://polyhaven.com/a/drawer_cabinet | CC0 |  |  |
+| ph-ceramic_vase_03 | ceramic_vase_03 (Poly Haven model, 1K) | James Ray Cock | https://polyhaven.com/a/ceramic_vase_03 | CC0 |  |  |
+| ph-vintage_suitcase | vintage_suitcase (Poly Haven model, 1K) | Maximilian Schuster | https://polyhaven.com/a/vintage_suitcase | CC0 |  |  |
+| ph-metal_office_desk | metal_office_desk (Poly Haven model, 1K) | Ulan Cabanilla | https://polyhaven.com/a/metal_office_desk | CC0 |  |  |
+| ph-classic_laptop | classic_laptop (Poly Haven model, 1K) | Arrangemonk | https://polyhaven.com/a/classic_laptop | CC0 |  |  |
+| ph-steel_frame_shelves_01 | steel_frame_shelves_01 (Poly Haven model, 1K) | James Ray Cock | https://polyhaven.com/a/steel_frame_shelves_01 | CC0 |  |  |
+| ph-potted_plant_04 | potted_plant_04 (Poly Haven model, 1K) | James Ray Cock | https://polyhaven.com/a/potted_plant_04 | CC0 |  |  |
+| ph-potted_plant_02 | potted_plant_02 (Poly Haven model, 1K) | Rico Cilliers | https://polyhaven.com/a/potted_plant_02 | CC0 |  |  |
+| ph-BarberShopChair_01 | BarberShopChair_01 (Poly Haven model, 1K) | Fernando Quinn | https://polyhaven.com/a/BarberShopChair_01 | CC0 |  |  |
+| ph-CashRegister_01 | CashRegister_01 (Poly Haven model, 1K) | Joe Seabuhr | https://polyhaven.com/a/CashRegister_01 | CC0 |  |  |
+| ph-croissant | croissant (Poly Haven model, 1K) | Greg Zaal, Dario Barresi | https://polyhaven.com/a/croissant | CC0 |  |  |
+| ph-carrot_cake | carrot_cake (Poly Haven model, 1K) | Greg Zaal, James Ray Cock | https://polyhaven.com/a/carrot_cake | CC0 |  |  |
+| ph-boombox | boombox (Poly Haven model, 1K) | Thomas Paul Mouilleron | https://polyhaven.com/a/boombox | CC0 |  |  |
+| ph-Television_01 | Television_01 (Poly Haven model, 1K) | Gabriel Radić | https://polyhaven.com/a/Television_01 | CC0 |  |  |
+| ph-cassette_player | cassette_player (Poly Haven model, 1K) | Oday Abuzaeed | https://polyhaven.com/a/cassette_player | CC0 |  |  |
+| ph-Camera_01 | Camera_01 (Poly Haven model, 1K) | Rajil Jose Macatangay | https://polyhaven.com/a/Camera_01 | CC0 |  |  |
+| ph-desk_lamp_arm_01 | desk_lamp_arm_01 (Poly Haven model, 1K) | Yann Kervran, Kuutti Siitonen | https://polyhaven.com/a/desk_lamp_arm_01 | CC0 |  |  |
+| ph-sofa_03 | sofa_03 (Poly Haven model, 1K) | Fran Calvente | https://polyhaven.com/a/sofa_03 | CC0 |  |  |
+| bake-windows | Window joinery baked with scripts/assets/bake/windows.py from ph-modular_urban_apartments_facade and modelled frames | this project, from Poly Haven models | https://polyhaven.com/a/modular_urban_apartments_facade | CC0 |  | tex.window_atlas.albedo, tex.window_atlas.normal |
+| bake-rooms | Rooms and shops rendered with scripts/assets/bake/rooms.py from the Poly Haven furniture and floors listed here | this project, from Poly Haven models | https://polyhaven.com/models | CC0 |  | tex.room_atlas.albedo, tex.shop_atlas.albedo |
+| bake-leaves | Leaf sprays laid out with scripts/assets/bake/leafatlas.py from the leaves of jacaranda_tree | this project, from a Poly Haven model | https://polyhaven.com/a/jacaranda_tree | CC0 |  | tex.leaf_atlas.albedo |
+| bake-hydrant | fire_hydrant (Poly Haven model, 1K), reduced with scripts/assets/bake/hydrant.py | this project, from a Poly Haven model | https://polyhaven.com/a/fire_hydrant | CC0 |  | street.hydrant, street.hydrant_far |
 
 ## Speech
 

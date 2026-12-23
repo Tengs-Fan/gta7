@@ -9,7 +9,7 @@ export type Rect4 = [number, number, number, number];
 /** Width (m) of the kerbstone band along the kerb edge of every sidewalk. */
 export const KERBSTONE_W = 0.3;
 /** Lawns spill this far (m) onto the paving where they meet a sidewalk; the shader frays the strip. */
-export const LAWN_OVERHANG = 0.18;
+export const LAWN_OVERHANG = 0.1;
 
 /**
  * In front of a house lot a grass verge runs between the kerbstones and the footpath, from VERGE_FROM to VERGE_TO (m)

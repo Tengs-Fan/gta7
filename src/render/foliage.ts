@@ -10,12 +10,25 @@ import { assets } from './assets';
 import { WIND_AMP_MAX, windMaxDisplacement } from './wind';
 
 type Point = readonly [number, number, number];
-export type BroadleafKind = 'tree' | 'bush';
+export type BroadleafKind = 'tree' | 'bush' | 'cypress';
 export interface FoliageCluster { readonly scale: Point; readonly at: Point }
 
 // The camera uses these same envelopes and the actual surface vertices below. Keep foliage above
 // the pedestrian corridor; the woody trunks retain the simulation's original collision radii.
+const ball = (r: number, x: number, y: number, z: number): FoliageCluster => ({ scale: [r, r * 0.92, r], at: [x, y, z] });
+/**
+ * A honey locust, the common street tree: an open vase of a crown from 3.3 to 8.3 m, its masses out at the ends of the
+ * limbs with sky between them.
+ */
 const TREE: readonly FoliageCluster[] = [
+  ball(1.35, 0.05, 6.75, 0),
+  ball(1.15, 1.25, 6.35, 0.35), ball(1.15, -1.2, 6.45, -0.25), ball(1.1, 0.25, 6.15, 1.3), ball(1.1, -0.15, 6.3, -1.25),
+  ball(1.0, 1.5, 5.15, -0.65), ball(1.0, -1.5, 5.25, 0.65), ball(0.95, 0.75, 4.85, 1.45), ball(0.95, -0.7, 5.0, -1.45),
+  ball(0.95, 0.4, 7.45, 0.35), ball(0.9, -0.45, 7.3, -0.4),
+  ball(0.8, 0.45, 4.3, -0.95), ball(0.8, -0.6, 4.25, 0.85),
+];
+/** The cypresses' crown, before PropsView draws it tall and narrow: a tight oval. */
+const CYPRESS: readonly FoliageCluster[] = [
   { scale: [1.18, 1.25, 1.10], at: [0, 4.25, 0] },
   { scale: [0.98, 1.12, 0.93], at: [0.15, 5.25, 0.12] },
   { scale: [1.00, 0.90, 0.85], at: [-0.88, 4.15, 0.10] },
@@ -36,7 +49,7 @@ const BUSH: readonly FoliageCluster[] = [
 ];
 
 export function broadleafClusters(kind: BroadleafKind): readonly FoliageCluster[] {
-  return kind === 'tree' ? TREE : BUSH;
+  return kind === 'tree' ? TREE : kind === 'cypress' ? CYPRESS : BUSH;
 }
 
 /** The range of prop scales trees and bushes are placed at (world/layout.ts): the cards keep clear of the envelopes for all of them. */
@@ -51,13 +64,13 @@ export function leafMargin(y: number): number {
 }
 
 /** Leaf cards per canopy (each a spray of the atlas, drawn from both sides). */
-export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 150, bush: 76 };
+export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 180, bush: 76, cypress: 150 };
 /**
  * The cards a canopy keeps when its batch is far from the camera (PropsView's distance level): the first of the list,
  * which mixes rim and body cards. Past 60 m a card is a few pixels, and the coverage boost (FOLIAGE_COVERAGE) keeps
  * the crown as full as the near one: High's alone, which has the boost, draws this model.
  */
-export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 104, bush: 52 };
+export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 96, bush: 52, cypress: 104 };
 
 /** The atlas: three open sprays (tiles 0-2) and a dense round clump (tile 3) in a 2x2 grid; [u0, v0, u1, v1] with v up. */
 const PAD = 0.004;
@@ -113,7 +126,7 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
   const cached = broadleafCache.get(kind);
   if (cached) return cached;
   const clusters = broadleafClusters(kind);
-  const rng = new Rng(kind === 'tree' ? 4411 : 4412);
+  const rng = new Rng(kind === 'bush' ? 4412 : 4411);
   const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [];
   const push = (p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, shade: number, warm: number): void => {
     pos.push(p.x, p.y, p.z);
@@ -128,7 +141,7 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
   const total = volume.reduce((a, b) => a + b, 0);
   // A card's half side: large enough that the cards cover a crown thickly (half their area again over 140 and 72 cards
   // of 0.28-0.41 and 0.17-0.26 m) within the triangle budget of a tree drawn hundreds of times a street.
-  const half = kind === 'tree' ? [0.33, 0.47] : [0.2, 0.29];
+  const half = kind === 'tree' ? [0.52, 0.78] : kind === 'cypress' ? [0.33, 0.47] : [0.22, 0.32];
   // The crown's height, for its shading: a crown is darker underneath, where the leaves above shade it.
   const bottom = Math.min(...clusters.map(({ at, scale }) => at[1] - scale[1]));
   const top = Math.max(...clusters.map(({ at, scale }) => at[1] + scale[1]));
@@ -177,7 +190,7 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
     const quad = (order: readonly number[]): void => {
       for (const k of order) {
         corner.copy(corners[k]!);
-        normal.set((corner.x - at[0]) / scale[0], (corner.y - at[1]) / scale[1], (corner.z - at[2]) / scale[2]).normalize().multiplyScalar(0.7).addScaledVector(n, 0.3).normalize();
+        normal.set((corner.x - at[0]) / scale[0], (corner.y - at[1]) / scale[1], (corner.z - at[2]) / scale[2]).normalize().multiplyScalar(0.5).addScaledVector(n, 0.5).normalize();
         push(corner, normal, uvs[k]![0], uvs[k]![1], shade, warm);
       }
     };
@@ -347,25 +360,25 @@ export interface Limb { readonly from: Point; readonly to: Point; readonly r0: n
 
 /**
  * The broadleaf trunk's four main limbs: each leaves the trunk below the canopy (which starts near 2.9 m) and runs
- * 0.55 to 0.6 m out to where it forks, under the canopy's edge, so the fork shows from the street.
+ * about 0.8 m out to where it forks, in the canopy's foot, so the fork shows from the street.
  */
 export const TREE_LIMBS: readonly Limb[] = [
-  { from: [0, 2.3, 0], to: [-0.55, 3.05, 0.06], r0: 0.095, r1: 0.06 },
-  { from: [0, 2.5, 0], to: [0.5, 3.15, 0.3], r0: 0.09, r1: 0.058 },
-  { from: [0, 2.7, 0], to: [-0.1, 3.3, -0.55], r0: 0.085, r1: 0.055 },
-  { from: [0, 2.85, 0], to: [0.06, 3.45, 0.6], r0: 0.08, r1: 0.05 },
+  { from: [0, 2.35, 0], to: [-0.75, 3.85, 0.2], r0: 0.1, r1: 0.062 },
+  { from: [0, 2.6, 0], to: [0.72, 4.0, 0.3], r0: 0.095, r1: 0.06 },
+  { from: [0, 2.85, 0], to: [-0.15, 4.2, -0.75], r0: 0.09, r1: 0.056 },
+  { from: [0, 3.05, 0], to: [0.15, 4.35, 0.78], r0: 0.085, r1: 0.052 },
 ];
 
 /** Where each fork of a main limb (TREE_LIMBS, two each) reaches, into the canopy's lower clusters. */
 export const TREE_FORKS: readonly Point[][] = [
-  [[-1.0, 3.75, -0.35], [-0.85, 4.3, 0.35]],
-  [[0.8, 3.75, 0.75], [0.95, 4.35, 0.05]],
-  [[0.35, 4.0, -0.95], [-0.5, 4.25, -0.9]],
-  [[-0.4, 4.15, 1.0], [0.42, 4.25, 0.92]],
+  [[-1.55, 5.3, 0.65], [-1.2, 6.3, -0.2]],
+  [[1.5, 5.2, -0.5], [1.25, 6.2, 0.4]],
+  [[0.45, 4.9, -1.2], [-0.6, 5.6, -1.4]],
+  [[0.75, 5.3, 1.4], [-0.55, 4.9, 1.0]],
 ];
 
 /** The trunk's height: it tapers from its flared foot into the canopy's middle. */
-const TRUNK_TOP = 4.4;
+const TRUNK_TOP = 6.2;
 
 /** The trunk's radius at height y, before the root flare: 0.2 m at the foot, 0.07 m at the top. */
 function trunkRadius(y: number): number {
@@ -385,7 +398,7 @@ function trunkShade(y: number): number {
 export function treeTrunkGeometry(): THREE.BufferGeometry {
   const flare = (a: number, y: number) => 1 + 0.45 * Math.exp(-y / 0.22) * (0.68 + 0.32 * Math.cos(5 * a + 0.7));
   const trunk = barkTube(
-    [[0, 0, 0], [0.03, 1.3, 0.02], [-0.03, 2.6, 0.04], [0.05, 3.6, -0.02], [0.08, TRUNK_TOP, 0]],
+    [[0, 0, 0], [0.03, 1.3, 0.02], [-0.04, 2.6, 0.05], [0.06, 4.3, -0.03], [0.12, TRUNK_TOP, 0]],
     [0, 0.03, 0.08, 0.2, 0.42, 0.64, 0.82, 1],
     7,
     (_t, a, y) => trunkRadius(y) * flare(a, y),
