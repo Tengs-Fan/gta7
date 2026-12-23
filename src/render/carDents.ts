@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { MAX_DENTS } from '../sim/entities';
-import { blowOf, DENT, DENT_SLACK, type DentLike } from './vehicleGeometry';
+import { blowsOf, DENT, DENT_SLACK, FOLD, FOLD_CORNER, FOLD_SIDES, type DentLike } from './vehicleGeometry';
 
 export interface DentUniforms {
   readonly dentCount: { value: number };
@@ -13,19 +13,29 @@ export interface DentUniforms {
   readonly dentIn: { value: THREE.Vector4[] };
   readonly dentBy: { value: THREE.Vector4[] };
   readonly dentSeed: { value: Float32Array };
+  /** A folded dent's sides, two a vector (Medium and Low). */
+  readonly dentSides: { value: THREE.Vector4[] };
 }
 
-const vectors = (): THREE.Vector4[] => Array.from({ length: MAX_DENTS }, () => new THREE.Vector4());
+const vectors = (n = MAX_DENTS): THREE.Vector4[] => Array.from({ length: n }, () => new THREE.Vector4());
 
 export function dentUniforms(): DentUniforms {
-  return { dentCount: { value: 0 }, dentAt: { value: vectors() }, dentIn: { value: vectors() }, dentBy: { value: vectors() }, dentSeed: { value: new Float32Array(MAX_DENTS) } };
+  return { dentCount: { value: 0 }, dentAt: { value: vectors() }, dentIn: { value: vectors() }, dentBy: { value: vectors() }, dentSeed: { value: new Float32Array(MAX_DENTS) }, dentSides: { value: vectors((MAX_DENTS * FOLD_SIDES) / 2) } };
 }
 
-export function setDents(u: DentUniforms, dents: readonly DentLike[]): void {
+/** `beaten`: as High shows them; else as Medium and Low do. */
+export function setDents(u: DentUniforms, dents: readonly DentLike[], beaten: boolean): void {
   u.dentCount.value = Math.min(MAX_DENTS, dents.length);
+  const blows = blowsOf(dents, beaten);
   for (let i = 0; i < u.dentCount.value; i++) {
-    const b = blowOf(dents[i]!);
+    const b = blows[i]!;
     u.dentAt.value[i]!.set(b.x, b.y, b.z, b.r);
+    if (b.sides) {
+      u.dentIn.value[i]!.set(b.ix, b.iy, b.iz, b.turn!);
+      u.dentBy.value[i]!.set(b.amount, b.fold, b.lift, 0);
+      for (let k = 0; k < FOLD_SIDES / 2; k++) u.dentSides.value[(i * FOLD_SIDES) / 2 + k]!.fromArray(b.sides, k * 4);
+      continue;
+    }
     u.dentIn.value[i]!.set(b.ix, b.iy, b.iz, b.fold);
     u.dentBy.value[i]!.set(b.amount, b.lift, b.runX, b.runY);
     u.dentSeed.value[i] = b.seed;
@@ -41,7 +51,7 @@ export const DENT_VERTEX = {
 } as const;
 
 /** (Needs PANEL_VERTEX's panelPose in the fragment shader too, for a panel that stands out of its place.) */
-export const DENT_PARS = `
+const DENT_PARS = `
 uniform float dentCount;
 uniform vec4 dentAt[ ${MAX_DENTS} ];
 uniform vec4 dentIn[ ${MAX_DENTS} ];
@@ -118,7 +128,7 @@ vec3 dentMove( vec3 p ) {
 }`;
 
 /** With the paint's colour: how bare and how shaded the metal is where it is beaten in (dentHere: the point's own shift, kept for the normal). */
-export const DENT_COLOR = `
+const DENT_COLOR = `
 if ( vBent > 0.5 && dentCount > 0.5 ) {
   dentHere = dentMove( vWearAt );
   if ( dentNear ) {
@@ -131,7 +141,7 @@ if ( vBent > 0.5 && dentCount > 0.5 ) {
 }`;
 
 /** After the normal is set: the bent one, where a dent reaches. */
-export const DENT_NORMAL = `
+const DENT_NORMAL = `
 if ( vBent > 0.5 && dentCount > 0.5 ) {
   vec3 n0 = normalize( vWearN );
   vec3 at0 = dentHere;
@@ -146,3 +156,83 @@ if ( vBent > 0.5 && dentCount > 0.5 ) {
     }
   }
 }`;
+
+// ---- Medium and Low: the folded dents (vehicleGeometry.ts foldedBlowOf), a program of its own without any of the above
+
+/** Folded sides a vector holds two of. */
+const HALF = FOLD_SIDES / 2;
+
+const FOLDED_PARS = `
+uniform float dentCount;
+uniform vec4 dentAt[ ${MAX_DENTS} ];
+uniform vec4 dentIn[ ${MAX_DENTS} ];
+uniform vec4 dentBy[ ${MAX_DENTS} ];
+uniform vec4 dentSides[ ${MAX_DENTS * HALF} ];
+uniform mat3 normalMatrix;
+varying float vBent;
+varying float vPanelId;
+float dentFolds( float s ) { return sqrt( s * s + 0.02 ); }
+float dentRise( float k ) { return k <= 0.0 ? 0.0 : k * k * ${f(1 + FOLD.rim)} / ( k + ${f(FOLD.rim)} ); }
+bool dentNear = false;
+vec3 dentMove( vec3 p ) {
+  vec3 moved = vec3( 0.0 );
+  int n = int( dentCount + 0.5 );
+  for ( int j = 0; j < ${MAX_DENTS}; j++ ) {
+    if ( j >= n ) break;
+    vec4 at = dentAt[ j ];
+    vec3 d = p - at.xyz;
+    if ( dot( d, d ) >= 2.6 * at.w * at.w ) continue;
+    vec4 push = dentIn[ j ];
+    vec4 by = dentBy[ j ];
+    float along = dot( d, push.xyz );
+    float deep = max( 0.0, along - ${f(DENT_SLACK)} );
+    if ( deep >= at.w ) continue;
+    vec2 q = push.y < -0.5 ? d.xz : vec2( d.x * push.z - d.z * push.x, d.y );
+    float side = 0.0;
+    for ( int i = 0; i < ${HALF}; i++ ) {
+      vec4 s = dentSides[ j * ${HALF} + i ];
+      side = max( side, max( dot( q, s.xy ), dot( q, s.zw ) ) );
+    }
+    float k = 1.0 - length( vec2( side * ${f(FOLD_CORNER)}, deep ) ) / at.w;
+    if ( k > 0.0 ) {
+      dentNear = true;
+      float t = dentRise( k ) * ${f(FOLD.flat)};
+      float w = by.x * 0.5 * ( t + 1.0 - sqrt( ( t - 1.0 ) * ( t - 1.0 ) + ${f(FOLD.round)} ) );
+      float inward = w;
+      if ( by.y > 0.0 ) {
+        inward += w * by.y * ${f(FOLD.foldIn)} * ( dentFolds( cos( ${f(FOLD.foldK)} * q.x + ${f(FOLD.foldLean)} * q.y + push.w ) ) - 0.5 );
+        moved.y += w * by.y * ${f(FOLD.foldUp)} * dentFolds( sin( ${f(FOLD.ridgeK)} * along + ${f(FOLD.ridgeSkew)} * q.x ) );
+      }
+      moved += push.xyz * inward;
+    }
+    if ( by.z > 0.0 && d.y > -0.05 && d.y < 0.6 ) {
+      float ridge = dentRise( 1.0 - sqrt( ( along - ${f(FOLD.liftAt)} ) * ( along - ${f(FOLD.liftAt)} ) + 0.0016 ) / ${f(FOLD.liftWide)} );
+      float wide = dentRise( 1.0 - abs( q.x ) / ( 0.9 * at.w ) );
+      if ( ridge * wide > 0.0 ) {
+        dentNear = true;
+        moved.y += by.z * ridge * wide * smoothstep( -0.05, 0.1, d.y ) * smoothstep( -0.6, -0.35, - d.y );
+      }
+    }
+  }
+  return moved;
+}`;
+
+const FOLDED_NORMAL = `
+if ( vBent > 0.5 && dentCount > 0.5 ) {
+  vec3 n0 = normalize( vWearN );
+  vec3 at0 = dentMove( vWearAt );
+  if ( dentNear ) {
+    vec3 a = normalize( abs( n0.y ) > 0.9 ? vec3( 0.0, - n0.z, n0.y ) : vec3( n0.z, 0.0, - n0.x ) );
+    vec3 b = cross( n0, a );
+    const float h = 0.004;
+    vec3 bent = cross( a * h + dentMove( vWearAt + a * h ) - at0, b * h + dentMove( vWearAt + b * h ) - at0 );
+    if ( dot( bent, bent ) > 1e-14 ) {
+      normal = normalize( normalMatrix * ( mat3( panelPose[ int( vPanelId + 0.5 ) ] ) * bent ) ) * faceDirection;
+      nonPerturbedNormal = normal;
+    }
+  }
+}`;
+
+/** The dents' parts of the paint's shader, High's and that of Medium and Low. */
+export const BEATEN = { pars: DENT_PARS, color: DENT_COLOR, normal: DENT_NORMAL } as const;
+export const FOLDED = { pars: FOLDED_PARS, color: '', normal: FOLDED_NORMAL } as const;

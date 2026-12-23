@@ -152,9 +152,12 @@ test.describe('GTA 7 mission 3 cars', () => {
       await clearRow(page);
       await page.waitForTimeout(800);
     }
-    // The first cycle warms up; the later ones hold vehicle geometries and textures within 3 % of it.
+    // The street goes on filling while this runs (traffic, passers-by), with or without the row: up to 9 geometries a cycle, 3.4 % in eight.
+    // A leak of a single geometry per car would add at least a row's worth in EVERY cycle, so the quietest cycle tells the two apart.
+    const steps = cycles.slice(1).map((c, i) => c.geometries - cycles[i]!.geometries);
+    expect(Math.min(...steps), `geometries added per cycle: ${steps.join(', ')}`).toBeLessThan(KINDS.length);
     for (const c of cycles.slice(1)) {
-      expect(c.geometries).toBeLessThanOrEqual(cycles[0]!.geometries * 1.03);
+      expect(c.geometries).toBeLessThanOrEqual(cycles[0]!.geometries * 1.06);
       expect(c.textures).toBeLessThanOrEqual(cycles[0]!.textures * 1.03);
     }
     // A lost and restored context: every car is drawn again with its glass, and the frame is not blank.

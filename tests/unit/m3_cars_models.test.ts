@@ -578,6 +578,44 @@ describe('car models', () => {
     console.log(`model number plates:\n${rows.join('\n')}`);
   });
 
+  it('a dented car: High beats the metal, Medium folds it in a program without that code; a change of quality bends it again', () => {
+    const shaderOf = (v: VehicleView): string => {
+      const m = mesh(v, 'body').material as THREE.Material;
+      const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+      m.onBeforeCompile(shader as never, undefined as never);
+      return shader.fragmentShader;
+    };
+    const car = new Vehicle(1, 'sedan', 0, 0, 0, 0, 0x2e86c1);
+    car.dents.push({ lx: 0.2, ly: 0.6, lz: VEHICLE_SPECS.sedan.length / 2, nx: 0, nz: -1, depth: 0.25 });
+    car.dentVersion++;
+    const shown = (v: VehicleView, high: boolean): { shader: string; key: string; at: number[] } => {
+      setVehicleDetail(high);
+      v.sync(car, 1 / 60, 0, 0);
+      return { shader: shaderOf(v), key: (mesh(v, 'body').material as THREE.Material).customProgramCacheKey(), at: [...mesh(v, 'body').geometry.getAttribute('position').array] };
+    };
+    try {
+      setVehicleDetail(false);
+      const v = view('sedan');
+      v.bind(car);
+      const medium = shown(v, false);
+      const high = shown(v, true);
+      const again = shown(v, false);
+      expect(medium.shader).toContain('dentSides');
+      expect(medium.shader).not.toMatch(/dentNoise|dentSeed/);
+      expect(high.shader).toContain('dentNoise');
+      expect(high.shader).not.toContain('dentSides');
+      expect(high.key).not.toBe(medium.key);
+      expect(again.key).toBe(medium.key);
+      expect(again.at).toEqual(medium.at);
+      // (What a view made on High shows, and one that was first drawn on Medium.)
+      const fresh = view('sedan');
+      fresh.bind(car);
+      expect(shown(fresh, true).at).toEqual(high.at);
+    } finally {
+      setVehicleDetail(false);
+    }
+  });
+
   it('a far car draws its fittings with a polygon offset, not lifted off the paint; near the eye (the drive-in) the near ones on High', () => {
     const batches = new VehiclePartBatches();
     setVehicleDetail(true);

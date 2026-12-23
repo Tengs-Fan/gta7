@@ -98,8 +98,13 @@ describe('The Big Score in the bank', () => {
   });
 
   it('the getaway can be driven: a bot on the roads, shot at like anybody, makes the Marina more often than not', () => {
-    // (9 of 12 as this was written, and none of 12 when the car stood at the front door with four stars on it.)
-    const runs = [1, 2, 3, 4, 5, 8].map((seed) => getaway(seed));
-    expect(runs.filter((r) => r.outcome.startsWith('passed')).length, runs.map((r) => `${r.seed} ${r.outcome} ${r.seconds.toFixed(0)} s ${r.where} ${r.cause}`).join('\n')).toBeGreaterThanOrEqual(4);
-  }, 240_000);
+    // (19 of seeds 1 to 24 on 2772b93a and 17 on ddc1d45e, before the drivers had tempers: three in four, and none of 12 when
+    // the car stood at the front door with four stars on it. At that rate 14 of 24 fails by chance once in fifty, 4 of 6 did
+    // once in nine; a getaway made in every other run fails it three times in four. It ends as soon as it is decided.)
+    const [SEEDS, WANT] = [24, 14];
+    const runs: ReturnType<typeof getaway>[] = [];
+    const made = () => runs.filter((r) => r.outcome.startsWith('passed')).length;
+    while (made() < WANT && runs.length - made() <= SEEDS - WANT) runs.push(getaway(runs.length + 1));
+    expect(made(), runs.map((r) => `${r.seed} ${r.outcome} ${r.seconds.toFixed(0)} s ${r.where} ${r.cause}`).join('\n')).toBeGreaterThanOrEqual(WANT);
+  }, 400_000);
 });
