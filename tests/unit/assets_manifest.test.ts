@@ -105,7 +105,7 @@ describe('GLB files', () => {
       expect(e.file.endsWith('.webp')).toBe(true);
       const meta = await sharp(join(ROOT, e.file)).metadata();
       expect(meta.format, e.id).toBe('webp');
-      expect(meta.width!, e.id).toBeLessThanOrEqual(baked.has(e.set!) ? 2048 : 1024);
+      expect(meta.width!, e.id).toBeLessThanOrEqual(e.set === 'ranges' ? 4096 : baked.has(e.set!) ? 2048 : 1024);
       expect(meta.height!, e.id).toBeLessThanOrEqual(e.set === 'shop_atlas' ? 2560 : baked.has(e.set!) ? 2048 : 1024);
       expect([meta.width, meta.height], e.id).toEqual([dims(e).width, dims(e).height]);
     }

@@ -17,8 +17,14 @@ const DIRT = /* glsl */ `
   diffuseColor.rgb = mix( loose, packed, worn ) * mix( 1.0, d2.r * 2.0, 0.45 );
 }`;
 
-/** Lays the scan over a dirt material's own picture; without the scan the material is left as it was. */
-export function withDirtScan<T extends THREE.MeshStandardMaterial>(mat: T): T {
+/** How far (m) a pad's dirt is trodden out over the grass round it. */
+export const SPILL = 1.3;
+/** The spill's edge: tongues and crumbs past the pad's own rectangle (aGround), which stays whole. */
+const FRAY = /* glsl */ `
+if ( gRect( vDirt.xz ) < - ${SPILL.toFixed(2)} * smoothstep( 0.28, 0.72, gN( vDirt.xz * 0.19 + 0.4 ) * 0.62 + gN( vDirt.xz * 0.83 + 0.1 ) * 0.38 ) ) discard;`;
+
+/** Lays the scan over a dirt material's own picture; without the scan the material is left as it was. `spill`: it has pads trodden out past their edges (kit.ts pad: they need the ground's patch and its aGround). */
+export function withDirtScan<T extends THREE.MeshStandardMaterial>(mat: T, spill = false): T {
   if (!assets.texture('tex.land.orm')) return mat;
   const prior = mat.onBeforeCompile.bind(mat);
   const key = mat.customProgramCacheKey.bind(mat);
@@ -30,8 +36,8 @@ export function withDirtScan<T extends THREE.MeshStandardMaterial>(mat: T): T {
       .replace('#include <project_vertex>', '#include <project_vertex>\nvDirt = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D uLandScan;\nvarying vec3 vDirt;')
-      .replace('#include <map_fragment>', `#include <map_fragment>\n${DIRT}`);
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${DIRT}${spill ? FRAY : ''}`);
   };
-  mat.customProgramCacheKey = () => `${key()}|gta7-dirt-scan`;
+  mat.customProgramCacheKey = () => `${key()}|gta7-dirt-scan${spill ? '-spill' : ''}`;
   return mat;
 }
