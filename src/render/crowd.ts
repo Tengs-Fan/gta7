@@ -19,7 +19,7 @@ import {
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { AvatarCrowd } from './avatars';
 import { hash, makeAct, type Body, type Mien } from './people/body';
-import { moodOf, quietMood } from './people/moods';
+import { moodOf, quietMood, sentenceAt } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, HEAD, LEGS, PELVIS } from './people/rig';
@@ -2533,7 +2533,7 @@ export class CrowdView {
     a.reads = reads && c.sit > 0 ? 1 : 0;
     a.back = idles && (c.act === 'lean' || smokes) ? 1 : 0;
     a.wall = LEAN_OUT;
-    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : watches ? 'move' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
+    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (this.saysNow(c) ? 'talk' : 'listen') : watches ? 'move' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
 
     // The chest a gun, a guard or a swing turns, rocked back by a shot.
     let kick = 0;
@@ -2617,12 +2617,17 @@ export class CrowdView {
       this.guard(b, s, blow, combo, a.yaw);
       free = 0;
     } else if (handsUp) {
+      // Never quite still; and pushed out at whoever has him so on the words he stresses, now the one hand first, now the other.
+      const own = c.id * 1.7;
       if (c.shopAct !== 2) b.pressing = -1;
       else if (b.pressing < 0) b.pressing = this.time;
       const down = b.pressing < 0 ? 0 : smoothstep(0.1, 1.5, this.time - b.pressing);
       for (const side of [0, 1] as const) {
         const sg = side ? -1 : 1;
-        S.pa.copy(side ? S.shR : S.shL).addScaledVector(high, 0.3 * s).addScaledVector(left, sg * 0.17 * s).addScaledVector(fwd, 0.12 * s);
+        const first = side ? b.lead * (1 - down) : 1 - b.lead;
+        const plea = b.stress * (0.3 + 0.7 * first);
+        const drift = (side ? 1 - down : 1) * 0.025 * Math.sin(this.time * 1.6 + own + side * 1.3) + (side ? 1 - down : 1) * 0.004 * Math.sin(this.time * 47 + side);
+        S.pa.copy(side ? S.shR : S.shL).addScaledVector(high, (0.27 + drift + 0.07 * first - 0.2 * plea) * s).addScaledVector(left, sg * (0.17 - drift * 0.6) * s).addScaledVector(fwd, (0.1 + 0.05 * first + 0.42 * plea) * s);
         pole.copy(left).multiplyScalar(sg).addScaledVector(high, -0.7).addScaledVector(fwd, -0.2);
         S.pb.copy(high).addScaledVector(left, sg * 0.12);
         S.d1.copy(fwd);
@@ -2701,8 +2706,11 @@ export class CrowdView {
   /** The face of the character about to be posed (Mien), if he is near enough to have one: what he says, and what he feels. */
   private feel(c: Character): void {
     const m = this.avatars.mien;
-    if (!this.avatars.hasFace(this.tall)) return;
-    if (this.voice && c.alive && this.voice(c, S.mouth)) {
+    // (In a talk of the story what he feels is in his hands too, seen from further off than a face.)
+    const near = this.avatars.hasFace(this.tall);
+    this.act.beat = 0;
+    if (!near && !c.talk) return;
+    if (near && this.voice && c.alive && this.voice(c, S.mouth)) {
       m.speaks = 1;
       m.open = S.mouth.open;
       m.wide = S.mouth.wide;
@@ -2713,7 +2721,11 @@ export class CrowdView {
     if (talks === c && m.speaks === 0) babble(this.time, c.id, m);
     // One of the story's people, as he says his line or hears another's.
     const story = c.contact || c.talk ? this.storyName(c) : null;
-    if (story && this.time < this.said.until && this.said.speaker === story && moodOf(story, this.said.text, 1 - (this.said.until - this.time) / this.said.lasts, m)) return;
+    if (story && this.saysNow(c)) {
+      const u = 1 - (this.said.until - this.time) / this.said.lasts;
+      this.act.beat = sentenceAt(this.said.text, u);
+      if (moodOf(story, this.said.text, u, m)) return;
+    }
     const ran = this.time - (this.ranFrom.get(c) ?? -Infinity) < RUNS_LOW;
     if (mode === 'flee' || mode === 'cower' || c.act === 'duck' || ran) m.fear = 1;
     else if (c.punchTimer > 0 || mode === 'fight' || fistsUp(c) || this.boxed.has(c)) m.anger = 1;
@@ -2727,6 +2739,11 @@ export class CrowdView {
   /** The name `c`'s lines in the story go by: his own, or that of whoever says this one to the player's face. */
   private storyName(c: Character): string | null {
     return speaksAs(c) ?? (c.talk?.speaks && c.talk.to.isPlayer ? this.said.speaker : null);
+  }
+
+  /** Whether the line of the story there is now is `c`'s. */
+  private saysNow(c: Character): boolean {
+    return this.time < this.said.until && (!!c.contact || !!c.talk) && this.said.speaker === this.storyName(c);
   }
 
   /** A line of the story begins ('' ends the one there is), for the face of whoever says it. */

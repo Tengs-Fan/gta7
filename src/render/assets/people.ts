@@ -3,6 +3,7 @@
 // drawn as CrowdView's own figure until it is.
 import type { AvatarCrowd } from '../avatars';
 import { createGltfLoader, parseGlb } from './gltf';
+import MOODS_URL from '../../assets/people/moods.json?url';
 import MOVES_URL from '../../assets/people/moves.json?url';
 import type { RawMoves } from '../people/motions';
 
@@ -69,4 +70,11 @@ export async function loadPeople(crowd: AvatarCrowd): Promise<void> {
       console.warn(`person ${path} not loaded`, e);
     }
   });
+  // Last, how they talk in anger and in fear: till then they do it calmly.
+  try {
+    const r = await fetch(MOODS_URL);
+    if (r.ok) crowd.setMoods((await r.json()) as Pick<RawMoves, 'clips'>);
+  } catch (e) {
+    console.warn('moods not loaded', e);
+  }
 }
