@@ -21,6 +21,14 @@ export interface Flood {
 /** A searchlight's arc: white, a little to the blue. */
 export const SEARCHLIGHT_COLOR = new THREE.Color(0.86, 0.94, 1);
 export const SEARCHLIGHT = 6.5;
+/**
+ * The share of its light a floodlight has where no street lamp shines. The night's exposure is fixed, and an eye's is not:
+ * on a dark pavement a fifth is as plain a circle as the whole under a lamp, where the whole would double the frame's light.
+ */
+export const FLOOD_DARK = 0.18;
+/** A street lamp counts whole within the first of these distances (m) of the circle's middle, and not at all past the second. */
+const LAMP_NEAR = 5;
+const LAMP_FAR = 16;
 /** The share of the cone's angle over which the edge falls off: a mirror's hard rim, not a lamp shade's. */
 export const FLOOD_EDGE = 0.09;
 /** A circle farther than this (m) from the camera lights nothing one could see it by. */
@@ -64,6 +72,9 @@ export class Floodlights {
   /** The top of what stands over a point of the ground (m), if anything (rainCover.ts): a roof keeps the light off what is under it. */
   roofAt: (x: number, z: number) => number = () => -Infinity;
 
+  /** The street lamps' heads (x, y, z) and whether each shines (its first of three numbers), as PropsView.lampLights gives them. */
+  lamps: () => { positions: ArrayLike<number>; on: ArrayLike<number> } | null = () => null;
+
   constructor() {
     this.light.name = 'floodlight';
     this.light.visible = false;
@@ -89,7 +100,21 @@ export class Floodlights {
     b.at.copy(at);
     b.radius = radius;
     b.color.copy(color);
-    b.light = light * open * (1 + WET_GAIN * this.wet);
+    b.light = light * open * (1 + WET_GAIN * this.wet) * THREE.MathUtils.lerp(FLOOD_DARK, 1, this.lamplight(at));
+  }
+
+  /** 0..1: how much the street lamps light the ground at `at`. */
+  private lamplight(at: THREE.Vector3): number {
+    const l = this.lamps();
+    if (!l) return 0;
+    let sum = 0;
+    for (let i = 0; i < l.positions.length; i += 3) {
+      const dx = l.positions[i]! - at.x;
+      const dz = l.positions[i + 2]! - at.z;
+      const d = dx * dx + dz * dz;
+      if (d < LAMP_FAR * LAMP_FAR && l.on[i]! > 0) sum += 1 - THREE.MathUtils.smoothstep(Math.sqrt(d), LAMP_NEAR, LAMP_FAR);
+    }
+    return Math.min(1, sum);
   }
 
   /** The lamp that shines, if any. */

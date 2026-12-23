@@ -453,6 +453,7 @@ export class GameRenderer {
     this.scene.add(this.headlight, this.headlight.target);
     this.scene.add(this.floods.light, this.floods.light.target);
     this.floods.roofAt = (x, z) => coverAt(this.cover, x, z);
+    this.floods.lamps = () => this.props.lampLights;
     this.siren = new THREE.PointLight(0xff2020, 0, SIREN_RANGE, SIREN_DECAY);
     this.scene.add(this.siren);
     for (let i = 0; i < FEW_POINT_LIGHTS; i++) {

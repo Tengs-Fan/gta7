@@ -2,7 +2,7 @@
 // lamps' shadowed lights, which is a street lamp's again once it is out.
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { FLOOD_EDGE, Floodlights, SEARCHLIGHT, SEARCHLIGHT_COLOR } from '../../src/render/floodlight';
+import { FLOOD_DARK, FLOOD_EDGE, Floodlights, SEARCHLIGHT, SEARCHLIGHT_COLOR } from '../../src/render/floodlight';
 import { LAMP_SHADOWS, LampShadows } from '../../src/render/shadowCascade';
 
 const eye = new THREE.Vector3(0, 2, 0);
@@ -21,11 +21,28 @@ describe('floodlights', () => {
     const d = Math.hypot(20, 50);
     expect(d * Math.tan(f.light.angle)).toBeCloseTo(5, 6);
     expect(f.light.penumbra).toBe(FLOOD_EDGE);
-    expect(f.light.intensity / (d * d)).toBeCloseTo(SEARCHLIGHT, 6);
+    expect(f.light.intensity / (d * d)).toBeCloseTo(SEARCHLIGHT * FLOOD_DARK, 6);
     f.begin(eye);
     f.end();
     expect(f.lit).toBeNull();
     expect(f.light.intensity).toBe(0);
+  });
+
+  it('it is strongest under a street lamp, and a knocked-down one counts for nothing', () => {
+    const f = new Floodlights();
+    f.light.visible = true;
+    const thrown = (lampX: number, on: number): number => {
+      f.lamps = () => ({ positions: [lampX, 6, over(8)[1].z], on: [on, on, on] });
+      f.begin(eye);
+      f.offer(1, ...over(8), 5, SEARCHLIGHT_COLOR, SEARCHLIGHT);
+      f.end();
+      return (f.lit?.light ?? 0) / SEARCHLIGHT;
+    };
+    const x = over(8)[1].x;
+    expect(thrown(x + 2, 1)).toBeCloseTo(1, 6);
+    expect(thrown(x + 2, 0)).toBeCloseTo(FLOOD_DARK, 6);
+    expect(thrown(x + 30, 1)).toBeCloseTo(FLOOD_DARK, 6);
+    expect(thrown(x + 8, 1)).toBeGreaterThan(thrown(x + 12, 1));
   });
 
   it('a roof keeps it off what is under it, by as much of the circle as it covers', () => {
@@ -36,7 +53,7 @@ describe('floodlights', () => {
       f.begin(eye);
       f.offer(1, ...over(8), 5, SEARCHLIGHT_COLOR, SEARCHLIGHT);
       f.end();
-      return (f.lit?.light ?? 0) / SEARCHLIGHT;
+      return (f.lit?.light ?? 0) / (SEARCHLIGHT * FLOOD_DARK);
     };
     expect(thrown(100)).toBeCloseTo(1, 6);
     expect(thrown(9)).toBeCloseTo(0.8, 6);
