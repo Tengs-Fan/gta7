@@ -84,7 +84,7 @@ export class CityShape {
   /** The ring road's middle line on each side of the city, from west to east or north to south, run on past its corners. */
   private readonly ring: Record<Side, Float64Array>;
   private readonly asphalt: OutlineIndex;
-  private readonly land: OutlineIndex;
+  private land: OutlineIndex;
   private readonly cellLoops: OutlineIndex[] = [];
   private readonly faceOf = new Map<number, Face>();
 
@@ -626,6 +626,41 @@ export class CityShape {
       }
     }
     return out;
+  }
+
+  /** Land off the city's own, an island. */
+  addLand(c: Coast): void {
+    this.coast.push(c);
+    this.land = new OutlineIndex(this.coast.map((q) => q.pts));
+  }
+
+  /**
+   * The point of land that reaches north over (x, z): how far west, north and east it comes, and south as far as the
+   * ring road's promenade leaves it.
+   */
+  pointAt(x: number, z: number): Rect {
+    const north = this.kerbs.flatMap((k) => (k.kind === 'ring' ? [k.back] : []));
+    let box = mkRect(x, z, x, z);
+    let foot = z;
+    // The promenade's northernmost under the point, which is as wide as it is there.
+    for (let pass = 0; pass < 3; pass++) {
+      for (const c of this.coast) {
+        const n = c.pts.length / 2;
+        let top = -1;
+        for (let k = 0; k < n; k++) if (Math.abs(c.pts[k * 2]! - x) < 40 && c.pts[k * 2 + 1]! < foot && (top < 0 || c.pts[k * 2 + 1]! < c.pts[top * 2 + 1]!)) top = k;
+        if (top < 0) continue;
+        const reach = (step: number) => {
+          let k = top;
+          while (c.pts[((k + step + n) % n) * 2 + 1]! < foot) k = (k + step + n) % n;
+          return c.pts[k * 2]!;
+        };
+        const [a, b] = [reach(-1), reach(1)];
+        box = mkRect(Math.min(a, b), c.pts[top * 2 + 1]!, Math.max(a, b), foot);
+      }
+      for (const p of north) for (let k = 0; k < p.length; k += 2) if (p[k]! > box.minX && p[k]! < box.maxX && Math.abs(p[k + 1]! - z) < 80) foot = Math.min(foot, p[k + 1]!);
+      box.maxZ = foot;
+    }
+    return box;
   }
 
   /** The middles of the streets round the cells bi..bi2 by bj..bj2, clockwise. */
