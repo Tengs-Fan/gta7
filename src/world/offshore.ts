@@ -3,6 +3,7 @@
 // (generateCity runs it after assignGroundFloors): it only appends props, ground, a deck and a headland, and draws from
 // its own generator, so every prop index and every draw of the shared generator stays what it was.
 
+import { IDENTITY } from './frame';
 import { Rng } from '../core/rng';
 import { CURB_H, WATER_Y } from './constants';
 import { addProp, hashInts, mkRect, rectsMinus, type CityLayout, type Rect } from './layout';
@@ -59,8 +60,8 @@ export function buildOffshore(layout: CityLayout): void {
   const path = mkRect(247, FORT.maxZ, 253, -610);
   const [body, knoll] = KEY_RECTS as [Rect, Rect];
   const land = [body, mkRect(knoll.minX, knoll.minZ, knoll.maxX, body.minZ)];
-  for (const r of rectsMinus(land, [FORT, path])) layout.ground.push({ rect: r, kind: 'grass' });
-  layout.ground.push({ rect: FORT, kind: 'dirt' }, { rect: path, kind: 'dirt' });
+  for (const r of rectsMinus(land, [FORT, path])) layout.ground.push({ frame: IDENTITY, rect: r, kind: 'grass' });
+  layout.ground.push({ frame: IDENTITY, rect: FORT, kind: 'dirt' }, { frame: IDENTITY, rect: path, kind: 'dirt' });
 
   // The battery's walls, broken down to between 1 and 2.5 m: two embrasures for the guns on the seaward side, breaches
   // in the flanks, a gateway towards the jetty, and the shell of a powder magazine in the yard.

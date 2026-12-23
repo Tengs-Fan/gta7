@@ -5,6 +5,7 @@
 // and it keeps every open spot, free: the hidden packages are placed over the open spots (pickups.ts), so losing one
 // would move all twenty. Pure data, like the rest of the layout.
 
+import { IDENTITY } from './frame';
 import { Rng } from '../core/rng';
 import type { ColliderTag } from './colliders';
 import { CURB_H, SIDEWALK_W } from './constants';
@@ -150,7 +151,7 @@ function addBoxProp(layout: CityLayout, kind: Prop['kind'], x: number, z: number
 }
 
 function pushGround(layout: CityLayout, rects: readonly Rect[], kind: GroundKind): void {
-  for (const rect of rects) if (rect.maxX - rect.minX > 0.01 && rect.maxZ - rect.minZ > 0.01) layout.ground.push({ rect, kind });
+  for (const rect of rects) if (rect.maxX - rect.minX > 0.01 && rect.maxZ - rect.minZ > 0.01) layout.ground.push({ frame: IDENTITY, rect, kind });
 }
 
 /** 1 + the largest building id: drown() left gaps, so the list's length could name a building that exists. */
@@ -207,6 +208,7 @@ function buildFarm(layout: CityLayout, block: Block, rng: Rng): Attraction {
   const hr = mkRect(lot.minX + H.west, lot.maxZ - H.south - H.d, lot.minX + H.west + H.w, lot.maxZ - H.south);
   const house = nextBuildingId(layout);
   layout.buildings.push({
+    frame: IDENTITY,
     id: house, rect: hr, height: H.h, tiers: [{ ...hr, y0: CURB_H, y1: H.h }], style: 'house', roof: 'gable', tint: rng.next(), district: block.district,
     roofProps: [], sign: null, special: null, ground: 'none', groundH: 0, groundSides: [],
   });
@@ -215,7 +217,7 @@ function buildFarm(layout: CityLayout, block: Block, rng: Rng): Attraction {
   // The barn opens onto the lane; walls and roof as a garage's (StaticWorld), its gable drawn on top (render/city/attractions.ts).
   const B = FARM.barn;
   const barn = mkRect(lane.maxX + B.gap, lot.maxZ - B.south - B.width, lane.maxX + B.gap + B.depth, lot.maxZ - B.south);
-  layout.garages.push({ poi: 'farm_barn', rect: barn, side: 'W', walls: garageWalls(barn, 'W', 0.5), height: B.h, color: B.color });
+  layout.garages.push({ frame: IDENTITY, poi: 'farm_barn', rect: barn, side: 'W', walls: garageWalls(barn, 'W', 0.5), height: B.h, color: B.color });
   const silo = { x: lane.maxX + FARM.silo.east, z: lot.maxZ - FARM.silo.south, r: FARM.silo.r, height: FARM.silo.h };
   const R = FARM.ramp;
   const ramp = layout.ramps.length;

@@ -1,5 +1,6 @@
 // Garages, ramps, helipads, and the set pieces drawn as city geometry (setPieces.ts: the dock cranes, the Azura Bowl).
 
+import { IDENTITY } from '../../world/frame';
 import * as THREE from 'three';
 import { attractionOf } from '../../world/attractions';
 import type { Building, Garage } from '../../world/layout';
@@ -23,7 +24,7 @@ export function buildStructures(view: CityView): void {
     garageDress(garageGeo, g, col);
     const text = poi.kind === 'spray' ? 'SPRAY SHACK' : "LOU'S AUTO";
     const color = poi.kind === 'spray' ? '#5cff9d' : '#ff9a5c';
-    const fake: Building = { id: -1, rect: g.rect, height: g.height + 3.2, tiers: [], style: 'office', roof: 'flat', tint: 0, district: 'docks', roofProps: [], sign: null, special: null, ground: 'none', groundH: 0, groundSides: [] };
+    const fake: Building = { frame: IDENTITY, id: -1, rect: g.rect, height: g.height + 3.2, tiers: [], style: 'office', roof: 'flat', tint: 0, district: 'docks', roofProps: [], sign: null, special: null, ground: 'none', groundH: 0, groundSides: [] };
     addSign(view, fake, text, color, g.side);
   }
   view.add(garageGeo.build(), new THREE.MeshStandardMaterial({ map: groundTexture('metal'), vertexColors: true, roughness: 0.7, metalness: 0.2 }), { shadow: true, name: 'garages' });

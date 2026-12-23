@@ -3,6 +3,7 @@
 // shore (tents, a fire ring and its campfire, a camper van, a pit toilet), picnic tables, the signs, an overturned
 // rowboat, reeds in the shallows and the ducks and loons on the water.
 
+import { IDENTITY } from '../frame';
 import { Rng } from '../../core/rng';
 import { mkRect, type CityLayout, type Rect } from '../layout';
 import { countryGround, LAKE_NAME } from './index';
@@ -92,6 +93,7 @@ export function buildLake(layout: CityLayout, land: CountyLakeland, rng: Rng, ke
     const rect = mkRect(x - w / 2, z - d / 2, x + w / 2, z + d / 2);
     const id = nextBuildingId(layout);
     layout.buildings.push({
+      frame: IDENTITY,
       id, rect, height: RIDGE_Y, tiers: [{ ...rect, y0: 0, y1: EAVES_Y }], style: 'house', roof: 'gable', tint, district: 'country', roofProps: [],
       sign: null, special: null, ground: 'none', groundH: 0, groundSides: [],
     });

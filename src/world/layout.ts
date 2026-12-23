@@ -6,12 +6,14 @@ import { Rng } from '../core/rng';
 import { clamp } from '../core/math';
 import { buildAttractions, type Attraction } from './attractions';
 import { buildCountry, noCountry, type Country } from './country';
+import { IDENTITY, type Frame } from './frame';
 import { buildMonorail, noMonorail, type Monorail } from './monorail';
 import {
   AVENUE_W, BEACH_W, BOARDWALK_W, CITY_SEED, CROSSWALK_W, CURB_H, GRID_N, PED_INSET,
   PROMENADE_W, PROP_INSET, SAND_DROP, SIDEWALK_W, STREET_W, WATER_Y,
 } from './constants';
 import { buildOffshore, type Offshore } from './offshore';
+import { gridStreets, type Street } from './streets';
 import { settleTerrain, type Rise } from './terrain';
 
 export interface Rect {
@@ -76,6 +78,9 @@ export interface RoofProp {
 
 export interface Building {
   id: number;
+  /** Where its plan stands: every rectangle, side and roof prop of a building is in the plan (frame.ts). */
+  frame: Frame;
+  /** Its footprint, in the plan. */
   rect: Rect;
   height: number;
   tiers: Tier[];
@@ -106,6 +111,11 @@ export interface Block {
   bj: number;
   bi2: number;
   bj2: number;
+  /** Where its plan stands (frame.ts). */
+  frame: Frame;
+  /** Its kerbs' line in the world, x, z pairs clockwise seen from above (x east, z south), the first point not repeated. */
+  outline: Float64Array;
+  /** Its box and its lot within the sidewalks, in the plan. */
   rect: Rect;
   lot: Rect;
   district: District;
@@ -113,6 +123,9 @@ export interface Block {
 }
 
 export interface GroundPatch {
+  /** Where its plan stands. */
+  frame: Frame;
+  /** In the plan. */
   rect: Rect;
   kind: GroundKind;
 }
@@ -151,6 +164,8 @@ export interface Poi {
 
 export interface Garage {
   poi: string;
+  /** Where its plan stands: its footprint, side and walls are in the plan. */
+  frame: Frame;
   rect: Rect;
   side: Side;
   walls: Rect[];
@@ -236,6 +251,8 @@ export interface CityLayout {
    */
   roadH: boolean[];
   roadV: boolean[];
+  /** The streets as they lie on the ground (streets.ts). */
+  streets: Street[];
   water: WaterBody[];
   headlands: Headland[];
   /** Parapets along the bridges' footways over the water, PARAPET_H high above the footway. */
@@ -587,6 +604,7 @@ export function generateCity(seed: number = CITY_SEED): CityLayout {
     cells: [],
     roadH: [],
     roadV: [],
+    streets: [],
     water: [],
     headlands: [],
     parapets: [],
@@ -634,6 +652,8 @@ export function generateCity(seed: number = CITY_SEED): CityLayout {
         bj,
         bi2,
         bj2,
+        frame: IDENTITY,
+        outline: Float64Array.of(r.minX, r.minZ, r.maxX, r.minZ, r.maxX, r.maxZ, r.minX, r.maxZ),
         rect: r,
         lot: insetRect(r, SIDEWALK_W),
         district,
@@ -686,6 +706,9 @@ export function generateCity(seed: number = CITY_SEED): CityLayout {
   buildCountry(layout);
   layout.firstQuaySignal = layout.props.length;
   layout.props.push(...quaySignals);
+
+  // Once drown() has closed the bays' roads.
+  layout.streets = gridStreets(layout);
 
   // Final sanity: never leave NaN in generated data.
   for (const b of layout.buildings) {
@@ -988,9 +1011,9 @@ function frontageSpan(block: Block, side: Side, g: Rect, pad: number): Rect {
 function addGarage(layout: CityLayout, block: Block, def: SpecialDef, along: number, color: number, reserved: Rect[]): Rect {
   const g = garageRect(block.lot, def.side, along, 11, 13);
   const walls = garageWalls(g, def.side, 0.5);
-  layout.garages.push({ poi: def.id, rect: g, side: def.side, walls, height: 5.5, color });
+  layout.garages.push({ frame: IDENTITY, poi: def.id, rect: g, side: def.side, walls, height: 5.5, color });
   reserved.push(frontageSpan(block, def.side, g, 2));
-  layout.ground.push({ rect: g, kind: 'plaza' });
+  layout.ground.push({ frame: IDENTITY, rect: g, kind: 'plaza' });
   return g;
 }
 
@@ -1043,13 +1066,13 @@ function buildBlock(layout: CityLayout, block: Block, rng: Rng, specials: Specia
   const centerZ = 0;
   for (const parcel of parcels) {
     if (blocked.some((b) => rectsOverlap(b, parcel))) {
-      layout.ground.push({ rect: parcel, kind: 'plaza' });
+      layout.ground.push({ frame: IDENTITY, rect: parcel, kind: 'plaza' });
       continue;
     }
     const def = specialParcels.get(parcel);
     if (def) {
       layout.buildings.push(specialBuilding(layout.buildings.length, parcel, def, block.district, rng));
-      layout.ground.push({ rect: parcel, kind: 'plaza' });
+      layout.ground.push({ frame: IDENTITY, rect: parcel, kind: 'plaza' });
       continue;
     }
     const cx = rectCX(parcel);
@@ -1178,6 +1201,7 @@ function makeParcel(layout: CityLayout, p: Rect, block: Block, rng: Rng, distCen
   }
 
   const b: Building = {
+    frame: IDENTITY,
     id,
     rect: fp,
     height,
@@ -1198,16 +1222,16 @@ function makeParcel(layout: CityLayout, p: Rect, block: Block, rng: Rng, distCen
 
   // Front yards for houses get a tree or bush.
   if (style === 'house') {
-    layout.ground.push({ rect: p, kind: 'yard' });
+    layout.ground.push({ frame: IDENTITY, rect: p, kind: 'yard' });
     if (rng.chance(0.6)) {
       const tx = rng.chance(0.5) ? p.minX + 1.6 : p.maxX - 1.6;
       const tz = rng.chance(0.5) ? p.minZ + 1.6 : p.maxZ - 1.6;
       if (!rectContains(fp, tx, tz, 1.2)) addProp(layout, 'tree', tx, tz, rng.range(0, 6.28), rng.range(0.7, 1.05));
     }
   } else if (d === 'docks') {
-    layout.ground.push({ rect: p, kind: 'dirt' });
+    layout.ground.push({ frame: IDENTITY, rect: p, kind: 'dirt' });
   } else {
-    layout.ground.push({ rect: p, kind: 'plaza' });
+    layout.ground.push({ frame: IDENTITY, rect: p, kind: 'plaza' });
   }
   // Leftover space between building and parcel edge is a good collectible spot.
   if (setback >= 2.5) layout.openSpots.push({ x: (p.minX + fp.minX) / 2, z: rectCZ(p), district: d });
@@ -1297,13 +1321,13 @@ function specialBuilding(id: number, parcel: Rect, def: SpecialDef, district: Di
   } else {
     tiers.push({ ...fp, y0: CURB_H, y1: height });
   }
-  const b: Building = { id, rect: fp, height, tiers, style, roof, tint: rng.next(), district, roofProps: [], sign, special: def.kind, ground: 'none', groundH: 0, groundSides: [] };
+  const b: Building = { frame: IDENTITY, id, rect: fp, height, tiers, style, roof, tint: rng.next(), district, roofProps: [], sign, special: def.kind, ground: 'none', groundH: 0, groundSides: [] };
   addRoofProps(b, rng);
   return b;
 }
 
 function makeParkingLot(layout: CityLayout, p: Rect, rng: Rng): void {
-  layout.ground.push({ rect: p, kind: 'parking' });
+  layout.ground.push({ frame: IDENTITY, rect: p, kind: 'parking' });
   // A row of spots along the longer axis, cars facing inward.
   const w = rectW(p);
   const d = rectD(p);
@@ -1328,7 +1352,7 @@ function makeParkingLot(layout: CityLayout, p: Rect, rng: Rng): void {
 }
 
 function makeContainerYard(layout: CityLayout, p: Rect, rng: Rng): void {
-  layout.ground.push({ rect: p, kind: 'dirt' });
+  layout.ground.push({ frame: IDENTITY, rect: p, kind: 'dirt' });
   const colors = [0xc0392b, 0x2471a3, 0x1e8449, 0xd68910, 0x7d3c98, 0x839192, 0xa04000];
   const len = 12.2;
   const wid = 2.45;
@@ -1366,7 +1390,7 @@ function makeContainerYard(layout: CityLayout, p: Rect, rng: Rng): void {
 }
 
 function makeYard(layout: CityLayout, p: Rect, rng: Rng): void {
-  layout.ground.push({ rect: p, kind: 'grass' });
+  layout.ground.push({ frame: IDENTITY, rect: p, kind: 'grass' });
   const cx = rectCX(p);
   const cz = rectCZ(p);
   const count = Math.floor((rectW(p) * rectD(p)) / 120);
@@ -1386,13 +1410,13 @@ function buildPark(layout: CityLayout, block: Block, rng: Rng): void {
   const cz = rectCZ(lot);
   // Cross-shaped paths with a fountain in the middle; ground patches never overlap.
   const pw = 2.5;
-  layout.ground.push({ rect: mkRect(lot.minX, lot.minZ, cx - pw, cz - pw), kind: 'grass' });
-  layout.ground.push({ rect: mkRect(cx + pw, lot.minZ, lot.maxX, cz - pw), kind: 'grass' });
-  layout.ground.push({ rect: mkRect(lot.minX, cz + pw, cx - pw, lot.maxZ), kind: 'grass' });
-  layout.ground.push({ rect: mkRect(cx + pw, cz + pw, lot.maxX, lot.maxZ), kind: 'grass' });
-  layout.ground.push({ rect: mkRect(cx - pw, lot.minZ, cx + pw, lot.maxZ), kind: 'plaza' });
-  layout.ground.push({ rect: mkRect(lot.minX, cz - pw, cx - pw, cz + pw), kind: 'plaza' });
-  layout.ground.push({ rect: mkRect(cx + pw, cz - pw, lot.maxX, cz + pw), kind: 'plaza' });
+  layout.ground.push({ frame: IDENTITY, rect: mkRect(lot.minX, lot.minZ, cx - pw, cz - pw), kind: 'grass' });
+  layout.ground.push({ frame: IDENTITY, rect: mkRect(cx + pw, lot.minZ, lot.maxX, cz - pw), kind: 'grass' });
+  layout.ground.push({ frame: IDENTITY, rect: mkRect(lot.minX, cz + pw, cx - pw, lot.maxZ), kind: 'grass' });
+  layout.ground.push({ frame: IDENTITY, rect: mkRect(cx + pw, cz + pw, lot.maxX, lot.maxZ), kind: 'grass' });
+  layout.ground.push({ frame: IDENTITY, rect: mkRect(cx - pw, lot.minZ, cx + pw, lot.maxZ), kind: 'plaza' });
+  layout.ground.push({ frame: IDENTITY, rect: mkRect(lot.minX, cz - pw, cx - pw, cz + pw), kind: 'plaza' });
+  layout.ground.push({ frame: IDENTITY, rect: mkRect(cx + pw, cz - pw, lot.maxX, cz + pw), kind: 'plaza' });
   addProp(layout, 'fountain', cx, cz, 0, 1);
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2 + Math.PI / 4;
@@ -1432,13 +1456,13 @@ function buildPlaza(layout: CityLayout, block: Block, rng: Rng, reserved: Rect[]
   const inner = mkRect(sq.minX + 10, sq.minZ + 8, sq.maxX - 10, sq.maxZ - 8);
   const lawnN = mkRect(inner.minX, inner.minZ, inner.maxX, cz - 14);
   const lawnS = mkRect(inner.minX, cz + 14, inner.maxX, inner.maxZ);
-  layout.ground.push({ rect: lawnN, kind: 'grass' }, { rect: lawnS, kind: 'grass' });
+  layout.ground.push({ frame: IDENTITY, rect: lawnN, kind: 'grass' }, { frame: IDENTITY, rect: lawnS, kind: 'grass' });
   layout.ground.push(
-    { rect: mkRect(sq.minX, sq.minZ, sq.maxX, inner.minZ), kind: 'plaza' },
-    { rect: mkRect(sq.minX, inner.maxZ, sq.maxX, sq.maxZ), kind: 'plaza' },
-    { rect: mkRect(sq.minX, inner.minZ, inner.minX, inner.maxZ), kind: 'plaza' },
-    { rect: mkRect(inner.maxX, inner.minZ, sq.maxX, inner.maxZ), kind: 'plaza' },
-    { rect: mkRect(inner.minX, lawnN.maxZ, inner.maxX, lawnS.minZ), kind: 'plaza' },
+    { frame: IDENTITY, rect: mkRect(sq.minX, sq.minZ, sq.maxX, inner.minZ), kind: 'plaza' },
+    { frame: IDENTITY, rect: mkRect(sq.minX, inner.maxZ, sq.maxX, sq.maxZ), kind: 'plaza' },
+    { frame: IDENTITY, rect: mkRect(sq.minX, inner.minZ, inner.minX, inner.maxZ), kind: 'plaza' },
+    { frame: IDENTITY, rect: mkRect(inner.maxX, inner.minZ, sq.maxX, inner.maxZ), kind: 'plaza' },
+    { frame: IDENTITY, rect: mkRect(inner.minX, lawnN.maxZ, inner.maxX, lawnS.minZ), kind: 'plaza' },
   );
   for (const lawn of [lawnN, lawnS]) {
     for (const [fx, fz] of [[0.25, 0.5], [0.75, 0.5]] as const) {
@@ -1464,11 +1488,12 @@ function buildStadium(layout: CityLayout, block: Block, rng: Rng): void {
   // The bowl in the middle, a car park at either end.
   const bowlW = Math.min(rectW(lot) - 50, 1.45 * rectD(lot));
   const bowl = mkRect(rectCX(lot) - bowlW / 2, lot.minZ, rectCX(lot) + bowlW / 2, lot.maxZ);
-  layout.ground.push({ rect: bowl, kind: 'plaza' });
+  layout.ground.push({ frame: IDENTITY, rect: bowl, kind: 'plaza' });
   for (const side of [mkRect(lot.minX, lot.minZ, bowl.minX, lot.maxZ), mkRect(bowl.maxX, lot.minZ, lot.maxX, lot.maxZ)]) makeParkingLot(layout, side, rng);
   const fp = insetRect(bowl, 5);
   layout.stadium = fp;
   const stadium: Building = {
+    frame: IDENTITY,
     id: layout.buildings.length,
     rect: fp,
     height: 22,
@@ -1806,8 +1831,8 @@ function buildPoint(layout: CityLayout, rng: Rng): void {
   const cx = rectCX(tip);
   const yard = mkRect(cx - 9, tip.minZ + 4, cx + 9, tip.minZ + 22);
   const path = mkRect(cx - 2.5, yard.maxZ, cx + 2.5, base.maxZ);
-  for (const r of rectsMinus([base, tip], [yard, path])) layout.ground.push({ rect: r, kind: 'grass' });
-  layout.ground.push({ rect: yard, kind: 'plaza' }, { rect: path, kind: 'plaza' });
+  for (const r of rectsMinus([base, tip], [yard, path])) layout.ground.push({ frame: IDENTITY, rect: r, kind: 'grass' });
+  layout.ground.push({ frame: IDENTITY, rect: yard, kind: 'plaza' }, { frame: IDENTITY, rect: path, kind: 'plaza' });
   addProp(layout, 'lighthouse', cx, yard.minZ + 7, 0, 1);
   for (let z = path.maxZ - 10, k = 0; z > path.minZ + 4; z -= 16, k++) {
     const side = k % 2 === 0 ? -1 : 1;

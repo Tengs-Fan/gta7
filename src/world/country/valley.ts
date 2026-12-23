@@ -7,6 +7,7 @@
 // z 43) and out of the pass's plot. Its animals (the ranch's horses and sheep) are
 // presentation only: where they live is data here, how they move is render/country/livestock.ts.
 
+import { IDENTITY } from '../frame';
 import { Rng } from '../../core/rng';
 import type { AttractionSolid } from '../attractions';
 import { addProp, hashInts, insetRect, mkRect, rectContains, type CityLayout, type Rect, type Side } from '../layout';
@@ -180,6 +181,7 @@ export function noValley(): ValleyFarms {
 function building(layout: CityLayout, rect: Rect, y: number, h: number, style: 'house' | 'brick', rng: Rng): number {
   const id = layout.buildings.reduce((m, b) => Math.max(m, b.id), -1) + 1;
   layout.buildings.push({
+    frame: IDENTITY,
     id, rect, height: h, tiers: [{ ...rect, y0: 0, y1: y + h }], style, roof: 'gable', tint: rng.next(), district: 'country',
     roofProps: [], sign: null, special: null, ground: 'none', groundH: 0, groundSides: [],
   });

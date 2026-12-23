@@ -5,6 +5,7 @@
 // props, POIs, footpaths and parking bays, and the solids StaticWorld adds after the county's props. It draws nothing
 // from the city's generator, and builds only in its own plots.
 
+import { IDENTITY } from '../frame';
 import { Rng } from '../../core/rng';
 import type { AttractionSolid } from '../attractions';
 import { addProp, hashInts, mkRect, type CityLayout, type FacadeStyle, type Poi, type Rect, type Side } from '../layout';
@@ -220,6 +221,7 @@ function addStore(layout: CityLayout, rng: Rng, d: StoreDef, front: Side, frontZ
   const body = north ? mkRect(d.x0, z0, d.x1, z1 - FRONT_T) : mkRect(d.x0, z0 + FRONT_T, d.x1, z1);
   const id = layout.buildings.reduce((m, b) => Math.max(m, b.id), -1) + 1;
   layout.buildings.push({
+    frame: IDENTITY,
     id, rect: mkRect(d.x0, z0, d.x1, z1), height: d.top, tiers: [{ ...slab, y0: 0, y1: d.top }, { ...body, y0: 0, y1: d.eaves }],
     style: d.style, roof: 'gable', tint: rng.next(), district: 'country', roofProps: [], sign: { text: d.name, color: '#f2e6c8', side: front },
     special: null, ground: 'none', groundH: 0, groundSides: [],
