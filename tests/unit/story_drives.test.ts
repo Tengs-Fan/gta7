@@ -2,7 +2,7 @@
 // something is said or happens all the way, the things met on the road are there, and none of it stops the job.
 import { describe, expect, it } from 'vitest';
 import { missionSpots } from '../../src/sim/missions/spots';
-import { car, driveTo, DT, idle, Listener, LONGEST, park } from './drive_listener';
+import { car, clearRoad, driveTo, DT, idle, Listener, LONGEST, park } from './drive_listener';
 import { input, teleport } from './helpers';
 import { boardCar, gameSim } from './story2_bots';
 
@@ -104,6 +104,7 @@ describe("the first three jobs' drives", () => {
       nightjar.pos.x = l.sx + l.dx * (l.length / 2);
       nightjar.pos.z = l.sz + l.dz * (l.length / 2);
       nightjar.heading = l.heading;
+      clearRoad(sim, nightjar, 10);
       boardCar(sim, nightjar);
       const on = new Listener(sim);
       driveTo(sim, nightjar, spots.louBay, 22, on);

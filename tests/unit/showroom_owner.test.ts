@@ -10,7 +10,7 @@ import type { Character, Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
 import { lineSeconds } from '../../src/sim/speech';
 import { SHOWROOM_CONDITION } from '../../src/sim/missions/vera';
-import { driveTo, idle, Listener } from './drive_listener';
+import { driveTo, idle, Listener, park } from './drive_listener';
 import { gameSim } from './story2_bots';
 import { chapter2Spots } from '../../src/sim/missions/spots';
 import { input, step } from './helpers';
@@ -62,6 +62,8 @@ describe("Showroom Condition: the car's owner", () => {
     // Never into somebody else's line.
     for (const l of his) for (const o of said) if (o !== l && o.at <= l.at) expect(l.at).toBeGreaterThan(o.at + o.s - 0.1);
     expect(ear.longest).toBeLessThan(40);
+    // (The bot does not slow down for the kerb.)
+    park(car, spots.curb);
     const good = car.condition >= SHOWROOM_CONDITION;
     for (let t = 0; t < 30 && !sim.progress.missionsDone.includes('showroom'); t += 1 / 60) sim.update(1 / 60, input({ brake: car.speed > 1 ? 1 : 0 }));
     expect(sim.progress.missionsDone.includes('showroom')).toBe(true);
