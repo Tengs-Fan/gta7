@@ -165,6 +165,23 @@ describe('getting in and out', () => {
     return { most, busy, last };
   }
 
+  it('left open by a driver who ran for it, it stands open with nobody by it, and shuts for the next one or at speed', () => {
+    const { v, view: w } = view('sedan');
+    const b = new Boarding();
+    b.cars = [v];
+    const c = person({ pos: { x: 30, y: 0, z: 0 } });
+    v.doorOpen = true;
+    const open = play(60, b, c, w, () => {});
+    expect(open.busy).toBe(0);
+    expect(open.last).toBeGreaterThan(0.8);
+    v.speed = 9;
+    expect(play(40, b, c, w, () => {}).last).toBe(0);
+    v.speed = 0;
+    expect(play(40, b, c, w, () => {}).last).toBeGreaterThan(0.8);
+    v.doorOpen = false;
+    expect(play(40, b, c, w, () => {}).last).toBe(0);
+  });
+
   it('in: up to the door, which opens and shuts again, within two seconds of the simulation seating him', () => {
     const { v, view: w } = view('sedan');
     const b = new Boarding();

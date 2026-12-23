@@ -20,6 +20,14 @@ export function entityRng(id: number): Rng {
 
 export type CharacterRole = 'player' | 'civilian' | 'cop' | 'swat' | 'gang' | 'mission';
 
+/**
+ * What someone is doing about what goes on round him (Character.act), beyond walking, running, cowering and phoning:
+ * `duck` down behind the wheel, head under the dashboard, hands over it (sim/panic.ts); `film` a phone held up at it in
+ * both hands; `gawk` stopped and staring, a hand to the mouth now and then; `help` on one knee beside someone lying down.
+ */
+export const CHARACTER_ACTS = ['none', 'duck', 'film', 'gawk', 'help'] as const;
+export type CharacterAct = (typeof CHARACTER_ACTS)[number];
+
 export type CharState = 'normal' | 'knocked' | 'dead' | 'inVehicle' | 'entering' | 'swimming';
 
 /** A vehicle's headlight switch: `auto` follows the dark. */
@@ -152,6 +160,9 @@ export class Character {
   aimPitch = 0;
   aimYaw = 0;
   punchTimer = 0;
+  /** How far down he crouches (0 upright, 1 low; stepCharacter moves it), and whether he means to: the trunk, the gun and what of him can be hit follow it (pose.ts crouchDrop). */
+  crouch = 0;
+  crouching = false;
   shotTimer = 0;
   /** Seconds to keep the aiming pose after the last shot. */
   aimHold = 0;
@@ -179,6 +190,13 @@ export class Character {
   meleeComboTimer = 0;
   /** Counts consecutive hits for knock-downs from melee (blows to a man on his feet only). */
   staggerHits = 0;
+  /** Seconds he still reels from a blow (STAGGER_TIME): he goes nowhere of his own will and strikes no one (never a player). */
+  staggerTimer = 0;
+  /** A player stepping in to land a blow (CombatSystem.strike): seconds until it lands, and who it is for. */
+  strikeTimer = 0;
+  strikeAt: Character | null = null;
+  /** ...with a run behind it. */
+  running = false;
   /** Seconds left of the moment after getting up from a knockdown in which blows do not count towards the next one. */
   getUpTimer = 0;
   /** Sim time until which this character's next melee swing chains on his last one (see MeleeSpec.combo). */
@@ -196,6 +214,8 @@ export class Character {
   gang: GangId | null = null;
   /** A witness on the phone to the police: seconds left of the call (witnesses.ts), 0 when not calling. */
   phoneTimer = 0;
+  /** What he is doing about what goes on round him, for the renderer to pose: see CHARACTER_ACTS. */
+  act: CharacterAct = 'none';
   /** Waving down a taxi (activities/taxiHail.ts), or a fare waiting for his cab: > 0 while his arm is up, 0 otherwise. */
   hailTimer = 0;
   /**
@@ -307,6 +327,8 @@ export class Vehicle {
   missionTag = '';
   removed = false;
   lastDriver: Character | null = null;
+  /** The driver ran for it and left his door standing open (sim/panic.ts), until someone drives the car again. */
+  doorOpen = false;
   /** Visual / audio helpers. */
   speed = 0;
   forwardSpeed = 0;

@@ -46,6 +46,8 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Move / steer | W A S D or the arrow keys | Left stick |
 | Look (in a vehicle it orbits the camera) | Mouse | Right stick |
 | Sprint (on foot) | Shift | A |
+| Walk (on foot, hold) | Z | left stick |
+| Crouch (on foot) | C | L3 |
 | Jump (on foot) | Space | X |
 | Shoot / punch / throw (on foot) | Left click | RT |
 | Aim, or the throwing arc for grenades and molotovs, or the sniper scope (on foot) | Right click | LT |
@@ -254,7 +256,9 @@ To play with friends on your network, run the optional multiplayer server (see [
   Drive off Azura Point's cliffs and the car sails into the bay and sinks; jump off on foot from more than 8 m up and you come up swimming with a CLIFF DIVE bonus of $100, once a game day.
   The bikes lean into turns, the sport bike pulls wheelies, a hard crash throws the rider off, and bikes ride in traffic, park in the bays and can be stolen like cars.
   Boats wait at the Marina: step aboard from the pier (or climb in from the water) with F, run them on the open sea where they ride the waves; they run aground on the beach, stop at quays, piers and the turbines' towers, and leaving one puts you on the pier or in the water.
-- **On foot and in the water.** Walk, sprint and jump (long falls hurt).
+- **On foot and in the water.** Jog, sprint and jump (long falls hurt), or hold Z to walk.
+  You have some weight on your feet: you move the moment you press, take a step or two to stop, and swing round a turn instead of snapping to it.
+  C (or the left stick, pressed) crouches: you go slower and lower, behind walls and parked cars, are a smaller target and shoot steadier, and stay down until you press it again, sprint or jump.
   The camera stands close behind you over your right shoulder on a lens a little longer than the Field of view setting, so you fill about half the frame's height with the street close round you; V steps it back to a wider view on the full setting, and aiming draws it in over the shoulder.
   It keeps up with you at any pace, sprinting opens the lens a little, and it has a little weight as you set off, stop and turn, without bob or roll.
   With a wall or a car behind you the camera draws in toward your shoulder at your own pitch and slides along the wall as you turn the view, aiming or not (the crosshair stays where the drawn view points; the sniper scope is still your eye); getting into or out of a vehicle, it swings round to the chase camera and back.
@@ -263,6 +267,10 @@ To play with friends on your network, run the optional multiplayer server (see [
   On the water, the Gull Regatta runs from the Marina through Turbine Row and round Smuggler's Key and the lighthouse (see [The Gull Regatta](#the-gull-regatta)).
 - **Combat.** Fists, Pistol, SMG, Shotgun, Assault Rifle and Rocket Launcher, and a Baseball Bat and Combat Knife (combos: the bat floors people, the knife makes them bleed), Grenades and Molotov cocktails (hold right mouse for the throwing arc; grenades bounce and blow 3 s later, molotovs start a spreading fire that sets people and cars alight) and a Sniper Rifle (right mouse for the scope, the wheel zooms), sold at Bang Bang Guns and found around the city.
   Hip fire is quick and loose, while aiming zooms over the shoulder and tightens the spread; hit markers show hits, headshots and kills, and red arcs show where fire is coming from.
+  With fists, a bat or a knife you step in on whoever is within three metres ahead of you, and a blow sends them reeling for over half a second, so the next one lands too; a press during a blow is the next blow.
+  Two or three blows in a row floor someone, fewer with a run behind the first.
+  Some people push and hit back, some cower, and most run once they have their feet under them; hold aim with your fists to block what comes from ahead.
+  In a gunfight the police and the gangs crouch now and then, and to reload.
   Body armor, jab-jab-hook punch combos, drive-bys with the pistol or SMG, and explosions that throw people and cars and set off damaged or light cars nearby.
   The dead drop their cash, and the police helicopter can be shot down.
 - **Wanted level.** Five stars.

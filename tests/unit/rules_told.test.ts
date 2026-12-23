@@ -117,7 +117,8 @@ describe('a witness on the phone', () => {
 
   it('driving away does not stop the call: the star comes all the same', () => {
     const { sim, f, w } = called();
-    const car = sim.spawnVehicle('sedan', sim.player.pos.x - f.fx * 4, sim.player.pos.z - f.fz * 4, f.h);
+    const car = sim.spawnVehicle('sedan', sim.player.pos.x - f.fx * 4, sim.player.pos.z - f.fz * 4, f.h + Math.PI);
+    // (Away from the man he hit, who is still reeling in the road ahead: running him over is a crime of its own.)
     placeInCar(sim, car);
     step(sim, 8, input({ throttle: 1 }));
     console.log(`[rules] drove ${Math.hypot(car.pos.x - w.pos.x, car.pos.z - w.pos.z).toFixed(0)} m off; stars ${sim.wanted.level}`);
