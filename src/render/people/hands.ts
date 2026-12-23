@@ -141,7 +141,7 @@ export function gunGrips(gun: Gun): GunGrips {
       // Under the forend from the left, along it and across.
       const along = new THREE.Vector3(-0.62, 0.02, 0.78);
       const palm = new THREE.Vector3(-0.35, 1, 0);
-      left = gripAt(0, v(pts.fore).add(new THREE.Vector3(0, 0.02, 0)), along, new THREE.Vector3().crossVectors(palm, along), HAND.forend, undefined, 0.07, 0.034);
+      left = gripAt(0, v(pts.fore).add(new THREE.Vector3(0, 0.034, 0)), along, new THREE.Vector3().crossVectors(palm, along), HAND.forend, undefined, 0.07, 0.034);
     }
     const port = gripAt(0, v(pts.grip).add(new THREE.Vector3(0, 0.012, 0)), new THREE.Vector3(-0.14, -0.12, 1), up, HAND.trigger, undefined, 0.074, 0.028);
     g = { right, left, port };

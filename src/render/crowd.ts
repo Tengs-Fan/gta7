@@ -3587,8 +3587,8 @@ export class CrowdView {
       S.knee.copy(hip).addScaledVector(S.vfwd, SKELETON.thigh * s).addScaledVector(S.vup, 0.04 * s).addScaledVector(S.vleft, sd * 0.03);
       if (this.avatars.posing) {
         // A scanned body's legs go on into the footwell, the knees up as they are in a low seat.
-        S.knee.copy(hip).addScaledVector(S.vfwd, SKELETON.thigh * 0.94 * s).addScaledVector(S.vup, SKELETON.thigh * 0.34 * s).addScaledVector(S.vleft, sd * 0.05);
-        const drop = clamp(seat.y + SKELETON.thigh * 0.34 * s - FOOTWELL, 0, SKELETON.shin * 0.9 * s);
+        S.knee.copy(hip).addScaledVector(S.vfwd, SKELETON.thigh * 0.82 * s).addScaledVector(S.vup, SKELETON.thigh * 0.57 * s).addScaledVector(S.vleft, sd * 0.05);
+        const drop = clamp(seat.y + SKELETON.thigh * 0.57 * s - FOOTWELL, 0, SKELETON.shin * 0.9 * s);
         S.ankle.copy(S.knee).addScaledVector(S.vfwd, Math.sqrt((SKELETON.shin * s) ** 2 - drop * drop)).addScaledVector(S.vup, -drop);
         this.leg(hip, S.knee, S.ankle, S.vleft, c);
         this.put(this.parts.shoe, S.inst.copy(vrot).multiply(S.rot.makeRotationX(-0.5)).setPosition(S.ankle), 0xffffff);
