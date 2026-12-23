@@ -847,10 +847,10 @@ float seaFoam(vec2 p, float depth, vec4 sh, vec3 b, float e, float noise, float 
  * offshore one as the drawn shelf falls away (seaShelf).
  */
 vec3 seaShallows(vec3 mid, float depth, vec2 p) {
-  // Off the beach the bed's edge is no ruled line: the colour deepens over some eighty metres, sand lying farther out here than there.
+  // Off the beach the bed's edge is no ruled line: the colour deepens over some hundred metres, sand lying farther out here than there.
   float out_ = max(p.x - uShoreLand.w, 0.0);
-  float bars = 4.2 + 1.3 * sin(p.y * 0.021) + 0.9 * sin(p.y * 0.053 + 1.3 + out_ * 0.03);
-  float shelf = seaShelf(p, depth) - bars * smoothstep(0.0, 25.0, out_) * exp(-out_ / 45.0)
+  float bars = 5.6 + 1.8 * sin(p.y * 0.021 + out_ * 0.012) + 1.5 * sin(p.y * 0.053 + 1.3 + out_ * 0.03);
+  float shelf = seaShelf(p, depth) - bars * smoothstep(0.0, 25.0, out_) * exp(-out_ / 85.0)
     * smoothstep(-20.0, 20.0, p.y - uShoreLand.y) * smoothstep(-20.0, 20.0, uShoreLand.z - p.y);
   // Inside Lake Lomas's box (its water lies in holes in the land; the box holds no sea) the water is fresh: greener and darker, over mud.
   float lake = seaInLake(p);
