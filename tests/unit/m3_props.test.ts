@@ -11,7 +11,7 @@ import { attractionOf } from '../../src/world/attractions';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { DRESSING_SIZE, DressingRules, dressingItems, footprint, GARAGE_ITEM_HEIGHT, garageSpecs, houseLots, type DressingItem } from '../../src/render/dressing';
 import {
-  broadleafClusters, broadleafGeometry, broadleafTexture, BROADLEAF_SCALE, cypressTrunkGeometry, LEAF_ATLAS_ID, LEAF_CARDS, LEAF_CARDS_FAR, LEAF_TILES, PALM_RING, palmCurve, palmFrondsGeometry, palmTrunkGeometry, TREE_FORKS, TREE_LIMBS, treeTrunkFarGeometry, treeTrunkGeometry,
+  broadleafClusters, broadleafGeometry, broadleafTexture, BROADLEAF_SCALE, cypressTrunkGeometry, LEAF_ATLAS_ID, LEAF_CARDS, LEAF_CARDS_FAR, LEAF_TILES, leafMargin, LOBE_SIZE, PALM_RING, palmCurve, palmFrondsGeometry, palmTrunkGeometry, TREE_FORKS, TREE_LIMBS, treeTrunkFarGeometry, treeTrunkGeometry, wholeCrown,
 } from '../../src/render/foliage';
 import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, mailboxGeometry, planterGeometry, lampHeadGeometry, lampLensGeometry, lampPoleGeometry, lampShadowGeometry, lensAt, railGeometry, signalGeometry, signalLayout, triangles } from '../../src/render/furniture';
 import { CityView } from '../../src/render/city';
@@ -215,6 +215,31 @@ describe('VAL-PRP-003 trees have branches and leaf cards', () => {
         const inTile = LEAF_TILES.some(([u0, v0, u1, v1]) => uv.getX(i) >= u0 - 1e-6 && uv.getX(i) <= u1 + 1e-6 && uv.getY(i) >= v0 - 1e-6 && uv.getY(i) <= v1 + 1e-6);
         if (!inTile) throw new Error(`${kind}: uv ${i} outside the atlas tiles`);
       }
+    }
+  });
+
+  it('a bough made shorter or flatter by its tree, or left out, stays in the envelopes the camera keeps clear of', () => {
+    for (const kind of ['tree', 'bush'] as const) {
+      const g = broadleafGeometry(kind);
+      const clusters = broadleafClusters(kind);
+      const p = g.getAttribute('position');
+      const lobe = g.getAttribute('aLobe');
+      let worst = -Infinity;
+      for (let i = 0; i < p.count; i++) {
+        const at = clusters[lobe.getW(i)]!.at;
+        expect([lobe.getX(i), lobe.getY(i), lobe.getZ(i)].every((v, k) => Math.abs(v - at[k]!) < 1e-6)).toBe(true);
+        const wide = [LOBE_SIZE.wide, 0.7, 0.9, 1];
+        for (const x of wide) for (const y of [LOBE_SIZE.high, 0.65, 0.8, LOBE_SIZE.highest]) for (const z of wide) {
+          const q = [at[0] + (p.getX(i) - at[0]) * x, at[1] + (p.getY(i) - at[1]) * y, at[2] + (p.getZ(i) - at[2]) * z];
+          worst = Math.max(worst, Math.min(...clusters.map((c) => Math.hypot(q[0]! - c.at[0], q[1]! - c.at[1], q[2]! - c.at[2]) - Math.max(...c.scale))) + leafMargin(q[1]!));
+        }
+      }
+      console.log(`[props] ${kind}: a changed bough's leaves in a storm come within ${(-worst * 100).toFixed(1)} cm of the envelopes' surface`);
+      expect(worst, kind).toBeLessThanOrEqual(1e-6);
+      // The apple trees' crowns keep every bough.
+      const whole = wholeCrown(g).getAttribute('aLobe');
+      for (let i = 0; i < whole.count; i++) expect(whole.getW(i)).toBe(-1);
+      expect(lobe.getW(0)).toBeGreaterThanOrEqual(0);
     }
   });
 

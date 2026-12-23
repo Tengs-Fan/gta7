@@ -63,6 +63,11 @@ export function leafMargin(y: number): number {
   return windMaxDisplacement(y * BROADLEAF_SCALE.max, WIND_AMP_MAX) / BROADLEAF_SCALE.min + 0.01;
 }
 
+/** The share of a crown's boughs that a tree has not got. */
+const LOBE_GONE = 0.17;
+/** What is left of a bough at the least: of its width, and of its height, which is never whole. */
+export const LOBE_SIZE = { wide: 0.62, high: 0.5, highest: 0.95 } as const;
+
 /** Leaf cards per canopy: each a spray of the atlas on two triangles, drawn from both sides (props.ts leafMaterial). */
 export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 340, bush: 130, cypress: 240 };
 /**
@@ -117,9 +122,52 @@ function hullSamples(kind: BroadleafKind): number[] {
   return samples;
 }
 
-/** Whether `p` (local) lies in some cluster's envelope with `margin` to spare. */
-function inEnvelope(clusters: readonly FoliageCluster[], p: THREE.Vector3, margin: number): boolean {
-  return clusters.some(({ scale, at }) => Math.hypot(p.x - at[0], p.y - at[1], p.z - at[2]) <= Math.max(...scale) - margin);
+/**
+ * Whether a leaf at `p` (local) on the bough round `at` keeps in the envelopes, in a storm, whatever size its tree gives the
+ * bough: everywhere it can go is a box, so one envelope holding the box's corners holds all of it.
+ */
+function staysIn(clusters: readonly FoliageCluster[], at: Point, p: THREE.Vector3): boolean {
+  const ends = (v: number, a: number, least: number) => [v, a + (v - a) * least];
+  const [xs, ys, zs] = [ends(p.x, at[0], LOBE_SIZE.wide), ends(p.y, at[1], LOBE_SIZE.high), ends(p.z, at[2], LOBE_SIZE.wide)];
+  const margin = leafMargin(Math.max(...ys));
+  return clusters.some((c) => {
+    const r = Math.max(...c.scale) - margin;
+    return xs.every((x) => ys.every((y) => zs.every((z) => Math.hypot(x - c.at[0], y - c.at[1], z - c.at[2]) <= r)));
+  });
+}
+
+/** Each vertex's bough: its cluster's middle, and which it is. */
+const LOBE = 'aLobe';
+
+/**
+ * No two crowns alike off one model: by a hash of where the tree stands each of its boughs is shorter, flatter or not
+ * there at all, drawn in toward its own middle, so that the leaves stay in the envelopes the camera keeps clear of. The
+ * first cluster, round the trunk's top, always stays. For a vertex shader, after begin_vertex and before the wind.
+ */
+export const LOBE_GLSL = /* glsl */ `
+#ifdef USE_INSTANCING
+if ( aLobe.w >= 0.0 ) {
+  vec2 lobeAt = mod( floor( instanceMatrix[ 3 ].xz * 4.0 ), 1024.0 );
+  vec3 lobeHash = fract( sin( vec3( dot( lobeAt, vec2( 12.9898, 78.233 ) ), dot( lobeAt, vec2( 39.346, 11.135 ) ), dot( lobeAt, vec2( 73.156, 52.235 ) ) ) + aLobe.w * vec3( 7.13, 3.71, 5.39 ) ) * 43758.5453 );
+  vec3 lobeSize = vec3( mix( ${LOBE_SIZE.wide}, 1.0, lobeHash.y ), mix( ${LOBE_SIZE.high}, ${LOBE_SIZE.highest}, lobeHash.z ), mix( ${LOBE_SIZE.wide}, 1.0, fract( lobeHash.y * 7.0 ) ) );
+  lobeSize *= aLobe.w < 0.5 ? 1.0 : step( ${LOBE_GONE.toFixed(2)}, lobeHash.x );
+  transformed = aLobe.xyz + ( transformed - aLobe.xyz ) * lobeSize;
+}
+#endif`;
+
+/** A copy of `g` whose crowns all keep every bough: the apple trees', whose fruit hangs on them. */
+export function wholeCrown(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const c = g.clone();
+  const a = c.getAttribute(LOBE);
+  for (let i = 0; i < a.count; i++) a.setW(i, -1);
+  return c;
+}
+
+/** `g`, leaves and the middles of their boughs, made larger or smaller. */
+export function scaledLeaves(g: THREE.BufferGeometry, x: number, y: number, z: number): THREE.BufferGeometry {
+  const a = g.getAttribute(LOBE);
+  for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getX(i) * x, a.getY(i) * y, a.getZ(i) * z);
+  return g.scale(x, y, z);
 }
 
 const broadleafCache = new Map<BroadleafKind, { geometry: THREE.BufferGeometry; samples: number[]; cards: number }>();
@@ -129,9 +177,10 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
   if (cached) return cached;
   const clusters = broadleafClusters(kind);
   const rng = new Rng(kind === 'bush' ? 4412 : 4411);
-  const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [];
-  const push = (p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, shade: number, warm: number): void => {
+  const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [], lobe: number[] = [];
+  const push = (p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, shade: number, warm: number, ci: number): void => {
     pos.push(p.x, p.y, p.z);
+    lobe.push(...clusters[ci]!.at, ci);
     nrm.push(n.x, n.y, n.z);
     uv.push(u, v);
     col.push(shade * (1 + warm), shade, shade * (0.92 - warm * 0.5));
@@ -148,7 +197,8 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
   const bottom = Math.min(...clusters.map(({ at, scale }) => at[1] - scale[1]));
   const top = Math.max(...clusters.map(({ at, scale }) => at[1] + scale[1]));
   const centre = new THREE.Vector3(), d = new THREE.Vector3(), n = new THREE.Vector3(), up = new THREE.Vector3(), right = new THREE.Vector3();
-  const corner = new THREE.Vector3(), normal = new THREE.Vector3(), out = new THREE.Vector3();
+  const corner = new THREE.Vector3(), normal = new THREE.Vector3(), out = new THREE.Vector3(), whole = new THREE.Vector3();
+  const middle = (bottom + top) / 2;
   let cards = 0;
   for (let attempt = 0; cards < LEAF_CARDS[kind] && attempt < 20000; attempt++) {
     // Rim and body cards alternate through the list, so a far crown drawn with its first LEAF_CARDS_FAR cards keeps both.
@@ -178,22 +228,26 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
     const s = rng.range(half[0]!, half[1]!) * (rim ? 0.75 : 1) * (attempt > 8000 ? 0.75 : 1);
     const corners: THREE.Vector3[] = [];
     for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) corners.push(centre.clone().addScaledVector(right, a * s).addScaledVector(up, b * s));
-    if (!corners.every((c) => inEnvelope(clusters, c, leafMargin(c.y)))) continue;
+    if (!corners.every((c) => staysIn(clusters, at, c))) continue;
     // Inside the crown, three in five cards are dense clumps, which give it body; the rest, and every rim card, are open sprays.
     const [u0, v0, u1, v1] = LEAF_TILES[!rim && f < 0.7 && rng.chance(0.6) ? 3 : rng.int(0, 2)]!;
     const uvs = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]] as const;
     // Lighter outward and upward: 0.62 of the light at the crown's foot, the full light at its top.
     const height = Math.min(1, Math.max(0, (centre.y - bottom) / (top - bottom)));
-    const shade = (0.62 + 0.38 * Math.sqrt(height)) * (0.9 + f * 0.2) + rng.range(-0.06, 0.06);
-    const warm = rng.range(-0.04, 0.06);
+    // And so is each of its boughs, whose sprays are none of them the same green.
+    const shade = (0.56 + 0.44 * Math.sqrt(height)) * (0.72 + 0.28 * Math.min(1, 0.65 + 0.6 * d.y)) * (0.84 + f * 0.3) + rng.range(-0.09, 0.1);
+    const warm = rng.range(-0.06, 0.1);
     // Both sides carry the same normal, bent out from the cluster, so the canopy shades as one soft mass.
     out.copy(d);
     if (n.dot(out) < 0) n.negate();
     const quad = (order: readonly number[]): void => {
       for (const k of order) {
         corner.copy(corners[k]!);
-        normal.set((corner.x - at[0]) / scale[0], (corner.y - at[1]) / scale[1], (corner.z - at[2]) / scale[2]).normalize().multiplyScalar(0.7).addScaledVector(n, 0.3).normalize();
-        push(corner, normal, uvs[k]![0], uvs[k]![1], shade, warm);
+        normal.set((corner.x - at[0]) / scale[0], (corner.y - at[1]) / scale[1], (corner.z - at[2]) / scale[2]).normalize();
+        // Half the whole crown's roundness and half the bough's: by its own alone each was lit as a ball.
+        whole.set(corner.x, (corner.y - middle) * 0.8, corner.z).normalize();
+        normal.multiplyScalar(0.4).addScaledVector(whole, 0.35).addScaledVector(n, 0.35).normalize();
+        push(corner, normal, uvs[k]![0], uvs[k]![1], shade, warm, ci);
       }
     };
     quad([0, 1, 2, 0, 2, 3]);
@@ -205,6 +259,7 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geometry.setAttribute(LOBE, new THREE.Float32BufferAttribute(lobe, 4));
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   geometry.userData.leafCards = cards;

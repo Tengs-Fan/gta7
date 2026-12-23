@@ -23,7 +23,7 @@ import { DARK_SIGNAL, hasOpposite, LIT, LIT_COLORS, quadLit, showKey, showScratc
 import { spatialKey, STATIC_CHUNK_SIZE, StaticVisibility } from './spatial';
 import { OCCLUDER_AXIS, OCCLUDER_FADE_EDGES, OCCLUDER_GLSL, OCCLUDER_LENS_FAR, OCCLUDER_SEGMENTS, PINE_REACH, occluderAxisPoints, occluderOpacityPath, type OccluderKind } from './occluderFade';
 import { assets } from './assets';
-import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, CARD_VERTICES, PALM_CROWN, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, PALM_BARK_ID, PALM_FROND_ID, palmBarkTrunkGeometry, palmCrownGeometry, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry } from './foliage';
+import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, CARD_VERTICES, LOBE_GLSL, PALM_CROWN, scaledLeaves, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, PALM_BARK_ID, PALM_FROND_ID, palmBarkTrunkGeometry, palmCrownGeometry, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry, wholeCrown } from './foliage';
 import {
   benchGeometry, binGeometry, bollardGeometry, drumGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, jackGeometry, lampHeadGeometry, lampHousingGeometry, lampLensGeometry, lampShadowGeometry,
   lampPoleGeometry, lampTubeGeometry, lifeguardGeometry, loungerGeometry, mailboxGeometry, planterGeometry, posterGeometry, railGeometry, shelvingGeometry, shrubGeometry,
@@ -1248,11 +1248,25 @@ export class PropsView {
       PropsView.standard(p, m);
       m.multiply(this.tmpM.makeScale(0.6, 0.4, 0.6));
     });
+    const boughs = (shader: { vertexShader: string }): void => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec4 aLobe;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${LOBE_GLSL}`);
+    };
+    // The crown's shadow has the boughs the tree has.
+    const depth = new THREE.MeshDepthMaterial({ map: broadleafTexture(), alphaTest: 0.5, side: THREE.DoubleSide });
+    depth.onBeforeCompile = boughs;
+    depth.customProgramCacheKey = () => 'gta7-foliage-depth';
     // Leaf cards: alpha-tested (never sorted), the atlas's own greens with a per-tree tint, swaying in the wind.
     const leafMaterial = (name: string): THREE.MeshStandardMaterial => {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: broadleafTexture(), alphaTest: 0.5, roughness: 0.86, side: THREE.DoubleSide });
       m.name = name;
       fadeNearCamera(m, { shared: this.windUniforms, pivot: new THREE.Vector4(0, 0, 0, 0) }, true);
+      const prior = m.onBeforeCompile.bind(m);
+      m.onBeforeCompile = (shader, renderer) => {
+        prior(shader, renderer);
+        boughs(shader);
+      };
       m.customProgramCacheKey = () => 'gta7-foliage-leaves';
       return m;
     };
@@ -1261,6 +1275,7 @@ export class PropsView {
     const canopyFar = firstOf(canopy, LEAF_CARDS_FAR.tree * CARD_VERTICES);
     const canopyMat = leafMaterial('broadleaf-canopy');
     this.makeInstanced(canopy, canopyMat, trees, PropsView.standard, {
+      depth,
       far: canopyFar,
       below: CROWNS_BELOW_HIGH,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.04, 0.04), rng.range(0.4, 0.55), rng.range(0.4, 0.5)), 0.5),
@@ -1285,6 +1300,7 @@ export class PropsView {
       PropsView.standard(p, m);
       m.multiply(this.tmpM.makeScale(0.42, 2.4, 0.42)).multiply(this.tmpM.makeTranslation(0, -2.95, 0));
     }, {
+      depth,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.31 + rng.range(-0.02, 0.02), 0.38, rng.range(0.2, 0.26)), 0.75),
     });
     // Las Lomas County's apple trees: the trees' trunk, short, under the shrubs' leaves grown into a round crown, apples on
@@ -1294,19 +1310,21 @@ export class PropsView {
       apple(p, m);
       m.multiply(this.tmpM.makeScale(0.5, 0.42, 0.5));
     }, { chunked: true, far: trunkFar, below: 'far' });
-    this.makeInstanced(shrub, shrubMat, orchard, (p, m) => {
+    const appleCrown = wholeCrown(shrub);
+    this.makeInstanced(appleCrown, shrubMat, orchard, (p, m) => {
       apple(p, m);
       m.multiply(this.tmpM.makeTranslation(0, 1.55, 0)).multiply(this.tmpM.makeScale(1.85, 2.1, 1.85));
     }, {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.03, 0.03), 0.5, rng.range(0.36, 0.44)), 0.5),
       chunked: true,
-      far: shrubFar,
+      far: firstOf(appleCrown, LEAF_CARDS_FAR.bush * CARD_VERTICES),
       below: CROWNS_BELOW_HIGH,
     });
     this.makeInstanced(applesGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45 }), orchard, apple, { shadow: false, track: false, chunked: true });
     // The valley's farms' oaks and bushes: the same trunk and leaves, drawn after everything above so no older tree's tint moves.
     this.makeInstanced(treeTrunkGeometry(), trunk, valleyTrees, PropsView.standard, { chunked: true, far: trunkFar, below: 'far' });
     this.makeInstanced(canopy, canopyMat, valleyTrees, PropsView.standard, {
+      depth,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.04, 0.04), rng.range(0.4, 0.55), rng.range(0.4, 0.5)), 0.5),
       chunked: true,
       far: canopyFar,
@@ -1986,7 +2004,7 @@ export class PropsView {
     // the cells with yards, when the cap on prop batches has two to spare.
     const leafy = (k: DressingKind): boolean => k === 'shrub' && this.shrubMat !== null;
     for (const [kind, list] of byKind) {
-      const geo = leafy(kind) ? broadleafGeometry('bush').scale(0.55, 0.75, 0.55) : builders[kind]();
+      const geo = leafy(kind) ? scaledLeaves(broadleafGeometry('bush'), 0.55, 0.75, 0.55) : builders[kind]();
       if (leafy(kind)) geo.name = 'shrub';
       const mat = leafy(kind) ? this.shrubMat! : kind === 'poster' ? this.posterMat : kind === 'lamptube' ? this.tubeMat : this.dressMat;
       const cells = new Map<string, DressingItem[]>();
