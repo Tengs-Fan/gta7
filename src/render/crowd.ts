@@ -1088,6 +1088,11 @@ const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.
 
 /** How long (s) somebody on his way has his eyes on one thing, or on nothing. */
 const GLANCE = 2.6;
+/** What a docker does by turns, and for how long (s): the places are those of Moves.work. */
+const TASK = { crate: 0, paper: 1, stretch: 2, bar: 3 } as const;
+const WORK: ReadonlyArray<readonly [number, number]> = [[TASK.bar, 6.2], [TASK.crate, 11], [TASK.bar, 6.2], [TASK.stretch, 6.6], [TASK.paper, 14], [TASK.crate, 11]];
+/** A sheet of paper by its lower corner in the left hand. */
+const SHEET_GRIP = gripAt(0, new THREE.Vector3(-0.03, -0.09, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0), HAND.leaf);
 /** What people carry is drawn on whoever is this tall on the screen (pixels). */
 const CARRY_PIXELS = 26;
 /** How the left hand has the cords of a shopping bag, and the right a cup. */
@@ -1996,7 +2001,7 @@ export class CrowdView {
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
     this.phone.n = this.envelope.n = this.leaf.n = this.note.n = 0;
-    this.cigarette.n = 0;
+    this.cigarette.n = this.things.n = 0;
     this.frame++;
     this.time += dt;
     this.player = null;
@@ -2574,8 +2579,10 @@ export class CrowdView {
     a.reads = reads && c.sit > 0 ? 1 : 0;
     a.back = idles && (c.act === 'lean' || smokes) ? 1 : 0;
     a.wall = LEAN_OUT;
+    const works = calm && c.act === 'work' && c.speed < 0.3 && !this.speakerOf(c) ? this.taskOf(c) : null;
+    if (works) [a.task, a.taskFor] = [works.is, works.at];
     a.pleads = handsUp && c.sit <= 0 && c.speed < 0.3 && this.saysNow(c);
-    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (a.pleads ? 'talk' : 'listen') : watches ? 'move' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
+    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (a.pleads ? 'talk' : 'listen') : watches ? 'move' : works ? 'work' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
 
     // The chest a gun, a guard or a swing turns, rocked back by a shot.
     let kick = 0;
@@ -2633,6 +2640,8 @@ export class CrowdView {
       free = 0;
     } else if (watches) {
       free = watches === 'film' ? this.filming(c, b, s) : this.gawking(c, b, s);
+    } else if (works) {
+      free = this.working(c, b, s, works);
     } else if (down || a.mode === 'crouch' || ran > 0.5) {
       if (!down) {
         // Hands clasped over the back of the head.
@@ -2739,7 +2748,7 @@ export class CrowdView {
   private carrying(c: Character, b: Body, s: number, free: number): number {
     if (c.role !== 'civilian' || c.isPlayer || c.contact || c.talk || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
     let load = this.loads.get(c);
-    if (!load) this.loads.set(c, (load = loadOf(c.id, isWoman(c), c.appearance.wear)));
+    if (!load) this.loads.set(c, (load = loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work')));
     const { left, up, fwd, pole } = S;
     const a = this.act;
     const put = (kind: Kind, m: THREE.Matrix4, colour: number) => {
@@ -2806,6 +2815,39 @@ export class CrowdView {
     S.worn.makeRotationFromQuaternion(S.q.setFromUnitVectors(UP, S.wrist)).setPosition(at);
     put(load.held, S.worn, load.heldColour);
     return took | 2;
+  }
+
+  /** What a docker at a container's doors is about now (one of WORK, motions.ts Moves.work), how long, and for how long in all (s). */
+  private taskOf(c: Character): { is: number; at: number; of: number } {
+    let t = (this.time + hash(c.id, 96) * 60) % WORK.reduce((sum, [, of]) => sum + of, 0);
+    for (const [is, of] of WORK) {
+      if (t < of) return { is, at: t, of };
+      t -= of;
+    }
+    return { is: 0, at: 0, of: 1 };
+  }
+
+  /** His arms at it: on the locking bar, which he throws his weight back on, or about the paper he looks over. Returns the hands left free. */
+  private working(c: Character, b: Body, s: number, task: { is: number; at: number; of: number }): number {
+    const { left, up, pole } = S;
+    const on = smoothstep(0, 0.7, task.at) * (1 - smoothstep(task.of - 0.7, task.of, task.at));
+    if (task.is === TASK.bar && on > 0.02) {
+      // The bar beside the doors' seam stands upright just over half a metre before him (streetLife.ts), a little to his left.
+      const [sin, cos] = [Math.sin(c.heading), Math.cos(c.heading)];
+      for (const side of [0, 1] as const) {
+        const at = S.pa.set(c.pos.x + sin * 0.53 + cos * 0.2, c.pos.y + (side ? 1.34 : 1.0) * s, c.pos.z + cos * 0.53 - sin * 0.2);
+        gripAt(side, S.holdEnd2.set(0, 0, 0), S.d2.subVectors(at, b.p[ARMS[side] + 1]!), up, HAND.grip, S.gripR);
+        pole.copy(up).negate().addScaledVector(left, side ? -0.7 : 0.7);
+        b.hold(side, S.inst.makeTranslation(at.x, at.y, at.z), S.gripR, pole, on);
+      }
+      return 0;
+    }
+    if (task.is === TASK.paper && on > 0.5) {
+      this.put(this.envelope, b.carried(0, SHEET_GRIP, S.inst), 0xe9e7df);
+      b.fingers(0, HAND.leaf);
+      return 2;
+    }
+    return 3;
   }
 
   /** What was let go of: it falls, tips over and lies there a while. */

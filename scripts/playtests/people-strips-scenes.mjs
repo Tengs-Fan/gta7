@@ -368,6 +368,24 @@ export const SCENES = {
     },
     each: (f, k) => { if (f === 5) for (const { m, compile, key } of k.was) { m.onBeforeCompile = compile; m.customProgramCacheKey = key; m.needsUpdate = true; } },
   }])),
+  // A docker at a container's doors, all he does there in turn.
+  docker: {
+    eye: [0, 0, 0], at: [0, 0, 0], fov: 36, frames: 28, cols: 7, size: [420, 420], every: 118, warm: 40,
+    setup: (k) => {
+      const p = k.sim.world.layout.props.filter((q) => q.kind === 'container' && !(q.y > 1))[+(k.which ?? 0)];
+      const out = Math.max(p.w, p.d) / 2 + 0.55; const [ux, uz] = [Math.sin(p.rot), Math.cos(p.rot)];
+      k.home = { x: p.x + ux * out, z: p.z + uz * out };
+      const c = k.person(0, 0, { heading: Math.atan2(-ux, -uz) }); c.act = 'work'; c.pos.y = k.sim.world.groundHeight(c.pos.x, c.pos.z);
+      k.eye = [ux * 1.6 + uz * 2.6, 1.5, uz * 1.6 - ux * 2.6]; k.at = [0, 0.95, 0];
+      k.log = [JSON.stringify(p)];
+    },
+  },
+  // Ten who walk at one pace, from the side, and then stand and wait: each has a walk and a way to stand of his own.
+  ways: {
+    eye: [6.4, 1.5, 1.4], at: [0, 0.95, 1.4], fov: 52, frames: 8, cols: 2, size: [1500, 460], every: 16, warm: 60,
+    setup: (k) => { for (let i = 0; i < 10; i++) k.person(i % 2 ? -1.1 : 0, -4.6 + i * 0.95, { heading: 0, speed: 1.35 }); },
+    each: (f, k) => { if (f === 68) for (const c of k.made) c.moveSpeed = 0; if (f > 68) k.R.crowd.time += 0.12; },
+  },
   // Each of the four things carried, close, as he walks by (people/carry.ts); then four who run from something.
   carries: {
     eye: [0.6, 1.4, 4.4], at: [0, 0.95, 0], fov: 46, frames: 12, cols: 3, size: [800, 560], every: 11, warm: 40,

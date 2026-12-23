@@ -22,11 +22,11 @@ const HANDBAGS = [0x1d1c1d, 0x1d1c1d, 0x7a5a40, 0x4a3528, 0x8d8375, 0x55262b];
 const SHOPPING = [0xa98660, 0xa98660, 0xd8d5cc, 0xd8d5cc, 0x26282c, 0x7f2b28];
 
 /** What a civilian of this id is out with, at work with nothing: some four in ten have something. */
-export function loadOf(id: number, woman: boolean, wear: Appearance['wear']): Load {
+export function loadOf(id: number, woman: boolean, wear: Appearance['wear'], works = false): Load {
   const of = (list: readonly number[], salt: number) => list[Math.floor(hash(id, salt) * list.length)]!;
   const [a, b] = [hash(id, 91), hash(id, 92)];
-  const worn = wear ? null : woman ? (a < 0.24 ? KIND.handbag : a < 0.32 ? KIND.backpack : null) : a < 0.17 ? KIND.backpack : null;
-  const held = wear ? null : b < 0.13 && worn !== KIND.handbag ? KIND.shopping : b < 0.21 ? KIND.cup : null;
+  const worn = wear || works ? null : woman ? (a < 0.24 ? KIND.handbag : a < 0.32 ? KIND.backpack : null) : a < 0.17 ? KIND.backpack : null;
+  const held = wear || works ? null : b < 0.13 && worn !== KIND.handbag ? KIND.shopping : b < 0.21 ? KIND.cup : null;
   return { worn, held, wornColour: worn === KIND.handbag ? of(HANDBAGS, 93) : of(PACKS, 93), heldColour: held === KIND.cup ? 0xffffff : of(SHOPPING, 94) };
 }
 
