@@ -35,6 +35,10 @@ let crossings = 0;
 let rams = 0;
 let misses = 0;
 let touches = 0;
+const whose = new Map<string, number>();
+const hardWhy = new Map<string, number>();
+const struck = new Map<Vehicle, number>();
+const born = new Map<Vehicle, number>();
 let carSecs = 0;
 let lampOn = 0;
 let forNothing = 0;
@@ -46,6 +50,7 @@ let changes = 0;
 const stops: { peak: number; mean: number; why: string }[] = [];
 const pulls: number[] = [];
 const past = new Map<string, number[]>();
+const lastSeen = new Map<string, number>();
 const nothingWhy = new Map<string, number>();
 for (const seed of seeds) {
   const sim = gameSim(seed, 12);
@@ -79,6 +84,7 @@ for (const seed of seeds) {
   a.on = true;
   const was = new Map<number, { lamp: boolean; speed: number; lane: number; atLine: boolean; green: number; off: boolean; stood: number }>();
   let acc = 0;
+  sim.events.on('impact', (e) => void (e.vehicle && struck.set(e.vehicle, sim.time)));
   let inside = -1;
   const met = new Map<Vehicle, { gap: number; hit: boolean }>();
   const touching = new Set<Vehicle>();
@@ -106,6 +112,12 @@ for (const seed of seeds) {
       if (hit && !touching.has(o)) {
         touching.add(o);
         touches++;
+        // Whose nose it was: the one whose middle is behind the other's along its own way, and is the faster along it.
+        const [dx, dz] = [o.pos.x - me.pos.x, o.pos.z - me.pos.z];
+        const mine = dx * Math.sin(me.heading) + dz * Math.cos(me.heading) > me.halfL * 0.8;
+        const theirs = -(dx * Math.sin(o.heading) + dz * Math.cos(o.heading)) > o.halfL * 0.8;
+        const kind = mine && !theirs ? 'he ran into them' : theirs && !mine ? 'they ran into him' : 'nose to nose or side to side';
+        whose.set(kind, (whose.get(kind) ?? 0) + 1);
       }
       // (Going the same way or past each other in their lanes is no near miss.)
       if (here < 0 || !(hit || (gap < 1.2 && between > 5 && Math.abs(Math.cos(o.heading - me.heading)) < 0.9))) continue;
@@ -123,6 +135,7 @@ for (const seed of seeds) {
     for (const v of near) {
       if (v === me || !v.ai || !v.driver || v.owner !== 'traffic' || v.destroyed || Math.hypot(v.pos.x - me.pos.x, v.pos.z - me.pos.z) > 70) continue;
       carSecs += 0.1;
+      if (!born.has(v)) born.set(v, sim.time);
       every.push(v.speed);
       const at = place.get(v);
       const limiter = v.ai.limiter;
@@ -161,8 +174,10 @@ for (const seed of seeds) {
       if (old && (old.speed - v.speed) / 0.1 > 6 && v.speed > 2) hard++;
       // The whole stop, from the last 6 s of speeds (every 0.1 s, the change taken over 0.3 s).
       const key = `${seed}/${v.id}`;
-      const row = past.get(key) ?? [];
+      // (Out of the circle for a moment, he begins afresh.)
+      const row = lastSeen.get(key) === f - 6 ? past.get(key)! : [];
       past.set(key, row);
+      lastSeen.set(key, f);
       const n = row.push(v.speed);
       if (n > 60) row.shift();
       if (row.length > 20 && row[row.length - 2]! >= 0.5 && v.speed < 0.5) {
@@ -171,6 +186,16 @@ for (const seed of seeds) {
         if (top > 8) {
           let peak = 0;
           for (let i = from; i + 3 < row.length; i++) peak = Math.max(peak, (row[i]! - row[i + 3]!) / 0.3);
+          if (peak > 6) {
+            const b = (v.ai as unknown as { blocker: Vehicle | { state: string; vel: { x: number; z: number } } | null }).blocker;
+            const hit = sim.time - (struck.get(v) ?? -99) < 6;
+            const what = hit ? 'crashed' : !b ? `nothing (${limiter})` : !('kind' in b) ? 'someone on foot' : b === me ? 'the player' : !b.driver ? 'an empty car' : Math.cos(b.heading - v.heading) > 0.7 ? `a car ahead (${limiter})` : 'a car across';
+            if (process.argv.includes('--trace') && !hit) {
+              const k = v.ai as unknown as Record<string, unknown>;
+              console.log(`  ${seed}/${v.id} ${v.kind} t ${sim.time.toFixed(1)} ${what}: ${row.slice(from).map((u) => u.toFixed(1)).join(' ')} | temper ${k.temper ? 'yes' : 'no'} age ${(sim.time - (born.get(v) ?? 0)).toFixed(1)} line ${toLine.toFixed(1)}`);
+            }
+            hardWhy.set(what, (hardWhy.get(what) ?? 0) + 1);
+          }
           stops.push({ peak, mean: (top - v.speed) / ((row.length - 1 - from) * 0.1), why: limiter });
         }
       }
@@ -216,7 +241,8 @@ console.log(`first in line off after the green (s): ${spread(firstOff)}`);
 console.log(`gap when the next one gets going (m): ${spread(nextOff)}`);
 console.log(`speed on a free road, of the limit: ${spread(speeds)}`);
 console.log(`speed of all, standing or not (m/s): mean ${f2(mean(every))}; standing ${share(every.filter((x) => x < 0.3).length, every.length)}`);
-console.log(`the player straight through ${crossings} junctions: rammed ${rams} (${f2((100 * rams) / crossings)} per 100), near misses ${misses} (${f2((100 * misses) / crossings)}); touched by traffic anywhere ${touches}`);
+console.log(`the player straight through ${crossings} junctions: rammed ${rams} (${f2((100 * rams) / crossings)} per 100), near misses ${misses} (${f2((100 * misses) / crossings)}); touched by traffic anywhere ${touches} (${[...whose].map(([k, n]) => `${k} ${n}`).join(', ')})`);
+if (hardWhy.size > 0) console.log(`stops harder than 6 m/s2, behind what: ${[...hardWhy].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);
 console.log(`brake lamps on at speed: ${f1(lampOn / cm)} a car-minute, for nothing ${f1(forNothing / cm)} (${share(forNothing, lampOn)}: ${[...nothingWhy].map(([k, n]) => `${k} ${n}`).join(', ')}); braking over 6 m/s2 ${f2(hard / cm)} a car-minute`);
 for (const w of ['light', 'obstacle', 'yield', 'turn']) {
   const l = stops.filter((x) => x.why === w);
