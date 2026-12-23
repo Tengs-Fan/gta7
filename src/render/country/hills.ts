@@ -59,7 +59,7 @@ export function buildHills(view: CountryView): void {
   const pad = LOOKOUT.pad;
   const top = ground(LOOKOUT.tower.x, LOOKOUT.tower.z);
   gravel.flat(pad.minX, pad.minZ, pad.maxX, pad.maxZ, top + GRAVEL_Y, uv);
-  const gravelMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt', 7)), 'plain'));
+  const gravelMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt', 7), true), 'plain'));
   gravelMat.polygonOffset = true;
   gravelMat.polygonOffsetFactor = -1;
   gravelMat.polygonOffsetUnits = -1;

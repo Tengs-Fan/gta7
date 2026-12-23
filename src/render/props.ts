@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { mooredCruiser } from './boatBodies';
 import { paletteMaterial } from './shapeKit';
+import { busStops } from '../world/busStops';
+import { BusStopSigns } from './busStops';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smoothstep, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
@@ -16,6 +18,7 @@ import { buildFountain, fountainKind } from './fountain';
 import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
+import { PARK_LAMP } from '../world/parkLamps';
 import { FERRIS_HUB, FERRIS_LEG_X, FERRIS_LEG_Z, type StaticWorld } from '../world/staticWorld';
 import { riseAt } from '../world/terrain';
 import { adTexture, AD_COUNT, barkTextures, glowTexture, groundTexture, radialTexture, signalAtlas, signalGlowTexture, SIGNAL_TILE_RECTS } from './textures';
@@ -23,7 +26,7 @@ import { DARK_SIGNAL, hasOpposite, LIT, LIT_COLORS, quadLit, showKey, showScratc
 import { spatialKey, STATIC_CHUNK_SIZE, StaticVisibility } from './spatial';
 import { OCCLUDER_AXIS, OCCLUDER_FADE_EDGES, OCCLUDER_GLSL, OCCLUDER_LENS_FAR, OCCLUDER_SEGMENTS, PINE_REACH, occluderAxisPoints, occluderOpacityPath, type OccluderKind } from './occluderFade';
 import { assets } from './assets';
-import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, CARD_VERTICES, PALM_CROWN, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, PALM_BARK_ID, PALM_FROND_ID, palmBarkTrunkGeometry, palmCrownGeometry, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry } from './foliage';
+import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, CARD_VERTICES, LOBE_GLSL, PALM_CROWN, scaledLeaves, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, PALM_BARK_ID, PALM_FROND_ID, palmBarkTrunkGeometry, palmCrownGeometry, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry, wholeCrown } from './foliage';
 import {
   benchGeometry, binGeometry, bollardGeometry, drumGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, jackGeometry, lampHeadGeometry, lampHousingGeometry, lampLensGeometry, lampShadowGeometry,
   lampPoleGeometry, lampTubeGeometry, lifeguardGeometry, loungerGeometry, mailboxGeometry, planterGeometry, posterGeometry, railGeometry, shelvingGeometry, shrubGeometry,
@@ -560,6 +563,10 @@ export const LAMP_LIGHT = { color: 0xffd09a, intensity: 55, angle: 1.12, penumbr
 /** The light pool under a lamp: LAMP_POOL m across, at full night LAMP_POOL_GAIN of LAMP_LIGHT's colour at its centre. */
 export const LAMP_POOL = 18;
 const LAMP_POOL_GAIN = 0.22;
+/** What the ground sends back of a lantern's light: brick and grass, or slabs. */
+const LANTERN_POOL = { park: [0.34, 0.29, 0.2], square: [0.8, 0.76, 0.66], quay: [0.75, 0.7, 0.6] };
+/** The share of it that wet ground swallows: at full strength the pool lay over a wet road as dry dust. */
+const WET_POOL_LOSS = 0.8;
 
 /**
  * The lamp's light on flat ground `r` m from straight under its head, 1 there: from a point LAMP_HEAD.y up, falling as the
@@ -793,6 +800,7 @@ function posterTexture(): THREE.CanvasTexture {
 
 export class PropsView {
   readonly group = new THREE.Group();
+  private readonly busStops: BusStopSigns;
   /**
    * The batches holding any of the city's props, and those of Las Lomas County's alone (from country.firstProp up to
    * layout.firstQuaySignal, where the city's signals on the drowned cells' corners follow them).
@@ -804,6 +812,8 @@ export class PropsView {
   private readonly shadowRefs = new Map<number, InstanceRef[]>();
   private readonly bulbMat = new THREE.MeshBasicMaterial({ color: 0x333333 });
   private readonly poolMat: THREE.MeshBasicMaterial;
+  /** How wet the ground is (0..1), for the lamps' pools on it. */
+  wet = 0;
   /** Every signal's lit parts citywide, one quad each (litQuads), and by signal its first quad, their roles and what they show. */
   private signalLit: THREE.InstancedMesh | null = null;
   private readonly signalSlots: Array<{ first: number; roles: readonly QuadRole[]; blank: readonly boolean[]; halo: number; lenses: number; pole: THREE.Object3D; shown: boolean }> = [];
@@ -835,6 +845,9 @@ export class PropsView {
   private signalProps: Prop[] = [];
   private signalPropIndex: number[] = [];
   private readonly brokenSignals = new Set<number>();
+  /** The fountains' lamps under water: 0 by day, 1 at night. */
+  private readonly fountainLight = { value: 0 };
+  private lanternPools: THREE.InstancedMesh | null = null;
   private lampHalos: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | null = null;
   /** The vertex of lampHalos for each lamp's prop index. */
   private readonly lampHaloIndex = new Map<number, number>();
@@ -888,6 +901,7 @@ export class PropsView {
   private readonly litter: BeachLitter;
 
   constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE, planters: readonly PlanterSpot[] = []) {
+    this.busStops = new BusStopSigns(busStops(world));
     this.group.name = 'props';
     this.grass = new GrassBlades(world.layout);
     this.litter = new BeachLitter(world.layout);
@@ -917,6 +931,7 @@ export class PropsView {
     this.buildPalms(get('palm'));
     this.buildLamps(get('lamp'));
     this.buildSignals(get('signal'));
+    this.group.add(this.busStops.mesh);
     const hydrant = streetModel('street.hydrant');
     const hydrantFar = streetModel('street.hydrant_far');
     if (hydrant) this.makeInstanced(hydrant.geometry, hydrant.material, get('hydrant'), PropsView.standard, hydrantFar ? { far: boundedAs(hydrantFar.geometry, hydrant.geometry), below: 'far' } : {});
@@ -1258,11 +1273,25 @@ export class PropsView {
       PropsView.standard(p, m);
       m.multiply(this.tmpM.makeScale(0.6, 0.4, 0.6));
     });
+    const boughs = (shader: { vertexShader: string }): void => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec4 aLobe;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${LOBE_GLSL}`);
+    };
+    // The crown's shadow has the boughs the tree has.
+    const depth = new THREE.MeshDepthMaterial({ map: broadleafTexture(), alphaTest: 0.5, side: THREE.DoubleSide });
+    depth.onBeforeCompile = boughs;
+    depth.customProgramCacheKey = () => 'gta7-foliage-depth';
     // Leaf cards: alpha-tested (never sorted), the atlas's own greens with a per-tree tint, swaying in the wind.
     const leafMaterial = (name: string): THREE.MeshStandardMaterial => {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: broadleafTexture(), alphaTest: 0.5, roughness: 0.86, side: THREE.DoubleSide });
       m.name = name;
       fadeNearCamera(m, { shared: this.windUniforms, pivot: new THREE.Vector4(0, 0, 0, 0) }, true);
+      const prior = m.onBeforeCompile.bind(m);
+      m.onBeforeCompile = (shader, renderer) => {
+        prior(shader, renderer);
+        boughs(shader);
+      };
       m.customProgramCacheKey = () => 'gta7-foliage-leaves';
       return m;
     };
@@ -1271,6 +1300,7 @@ export class PropsView {
     const canopyFar = firstOf(canopy, LEAF_CARDS_FAR.tree * CARD_VERTICES);
     const canopyMat = leafMaterial('broadleaf-canopy');
     this.makeInstanced(canopy, canopyMat, trees, PropsView.standard, {
+      depth,
       far: canopyFar,
       below: CROWNS_BELOW_HIGH,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.04, 0.04), rng.range(0.4, 0.55), rng.range(0.4, 0.5)), 0.5),
@@ -1290,11 +1320,13 @@ export class PropsView {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
     });
-    // Cypresses: a tight crown drawn tall and narrow, its leaves from about a metre up to eight, dark, over a short trunk.
-    this.makeInstanced(broadleafGeometry('cypress'), canopyMat, cypresses, (p, m) => {
+    // Cypresses: a tight crown drawn tall and narrow, its leaves from about a metre up to eight, dark, over a short trunk; none
+    // of its boughs missing, which would leave a hole through the whole column.
+    this.makeInstanced(wholeCrown(broadleafGeometry('cypress')), canopyMat, cypresses, (p, m) => {
       PropsView.standard(p, m);
-      m.multiply(this.tmpM.makeScale(0.42, 2.4, 0.42)).multiply(this.tmpM.makeTranslation(0, -2.95, 0));
+      m.multiply(this.tmpM.makeScale(0.5, 2.4, 0.5)).multiply(this.tmpM.makeTranslation(0, -2.95, 0));
     }, {
+      depth,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.31 + rng.range(-0.02, 0.02), 0.38, rng.range(0.2, 0.26)), 0.75),
     });
     // Las Lomas County's apple trees: the trees' trunk, short, under the shrubs' leaves grown into a round crown, apples on
@@ -1304,19 +1336,25 @@ export class PropsView {
       apple(p, m);
       m.multiply(this.tmpM.makeScale(0.5, 0.42, 0.5));
     }, { chunked: true, far: trunkFar, below: 'far' });
-    this.makeInstanced(shrub, shrubMat, orchard, (p, m) => {
+    const appleCrown = wholeCrown(shrub);
+    const crownFit = new THREE.Matrix4().makeTranslation(0, 1.55, 0).multiply(new THREE.Matrix4().makeScale(1.85, 2.1, 1.85));
+    this.makeInstanced(appleCrown, shrubMat, orchard, (p, m) => {
       apple(p, m);
-      m.multiply(this.tmpM.makeTranslation(0, 1.55, 0)).multiply(this.tmpM.makeScale(1.85, 2.1, 1.85));
+      m.multiply(crownFit);
     }, {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.03, 0.03), 0.5, rng.range(0.36, 0.44)), 0.5),
       chunked: true,
-      far: shrubFar,
+      far: firstOf(appleCrown, LEAF_CARDS_FAR.bush * CARD_VERTICES),
       below: CROWNS_BELOW_HIGH,
     });
-    this.makeInstanced(applesGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45 }), orchard, apple, { shadow: false, track: false, chunked: true });
+    const apples = applesGeometry(appleCrown, CARD_VERTICES, LEAF_CARDS_FAR.bush, crownFit);
+    this.makeInstanced(apples, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45 }), orchard, apple, {
+      shadow: false, track: false, chunked: true, far: boundedAs(applesGeometry(appleCrown, CARD_VERTICES, LEAF_CARDS_FAR.bush, crownFit, true), apples),
+    });
     // The valley's farms' oaks and bushes: the same trunk and leaves, drawn after everything above so no older tree's tint moves.
     this.makeInstanced(treeTrunkGeometry(), trunk, valleyTrees, PropsView.standard, { chunked: true, far: trunkFar, below: 'far' });
     this.makeInstanced(canopy, canopyMat, valleyTrees, PropsView.standard, {
+      depth,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.04, 0.04), rng.range(0.4, 0.55), rng.range(0.4, 0.5)), 0.5),
       chunked: true,
       far: canopyFar,
@@ -1513,7 +1551,7 @@ export class PropsView {
    * sloping beach, which lie below it). The pool is a flat sheet at the pole's foot, so past that it
    * would hang in the air.
    */
-  poolClip(p: Prop): Rect {
+  poolClip(p: { x: number; z: number }): Rect {
     const L = this.world.layout;
     const deck = L.decks.find((d) => rectContains(d.rect, p.x, p.z));
     if (deck) return deck.rect;
@@ -1574,17 +1612,21 @@ export class PropsView {
       const slope = new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(h(-1, 0) - h(1, 0), 2, h(0, -1) - h(0, 1)).normalize());
       m.compose(new THREE.Vector3(x, p.y + 0.04 + h(0, 0) - riseAt(rises, p.x, p.z), z), slope, new THREE.Vector3(LAMP_POOL, 1, LAMP_POOL));
     }, { shadow: false, color: lampTint });
-    // Each lamp's halo (LAMP_HALO), just under its bulb; a knocked-over lamp's goes dark (breakProp).
-    if (lamps.length === 0) return;
-    const haloPos = new Float32Array(lamps.length * 3);
+    // Each lamp's halo (LAMP_HALO), just under its bulb; a knocked-over lamp's goes dark (breakProp). Then the lanterns'.
+    const lanterns = this.world.parkLamps;
+    const count = lamps.length + lanterns.length;
+    if (count === 0) return;
+    this.buildLanternPools(pool);
+    const haloPos = new Float32Array(count * 3);
+    const lampTints = new Float32Array(count * 3).fill(1);
+    lanterns.forEach((p, k) => haloPos.set([p.x, p.y + PARK_LAMP.light, p.z], (lamps.length + k) * 3));
     lamps.forEach((pi, k) => {
       haloPos.set(placed(this.world.layout.props[pi]!, 0, LAMP_HALO_Y, LAMP_HEAD.reach), k * 3);
       this.lampHaloIndex.set(pi, k);
     });
     const haloGeo = new THREE.BufferGeometry();
     haloGeo.setAttribute('position', new THREE.BufferAttribute(haloPos, 3));
-    haloGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(lamps.length * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage));
-    const lampTints = new Float32Array(lamps.length * 3);
+    haloGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage));
     const tint = new THREE.Color();
     lamps.forEach((pi, k) => {
       lampTint(this.world.layout.props[pi]!, tint);
@@ -1596,6 +1638,30 @@ export class PropsView {
     halos.visible = false;
     this.group.add(halos);
     this.lampHalos = halos;
+  }
+
+  /** The lanterns' pools (world/parkLamps.ts): a street lamp's, as much smaller as they hang lower, taking the ground's own colour. */
+  private buildLanternPools(plane: THREE.BufferGeometry): void {
+    const lanterns = this.world.parkLamps;
+    const geo = plane.clone();
+    const clip = new Float32Array(lanterns.length * 4);
+    const pools = new THREE.InstancedMesh(geo, this.poolMat, lanterns.length);
+    const side = (LAMP_POOL * PARK_LAMP.light) / LAMP_HEAD.y;
+    const at = new THREE.Matrix4();
+    const c = new THREE.Color();
+    const g = (x: number, z: number) => this.world.groundHeight(x, z);
+    lanterns.forEach((p, k) => {
+      const slope = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(g(p.x - 1, p.z) - g(p.x + 1, p.z), 2, g(p.x, p.z - 1) - g(p.x, p.z + 1)).normalize());
+      pools.setMatrixAt(k, at.compose(new THREE.Vector3(p.x, p.y + 0.04, p.z), slope, new THREE.Vector3(side, 1, side)));
+      pools.setColorAt(k, c.fromArray(LANTERN_POOL[p.on]));
+      const r = this.poolClip(p);
+      clip.set([r.minX, r.minZ, r.maxX, r.maxZ], k * 4);
+    });
+    geo.setAttribute('aClip', new THREE.InstancedBufferAttribute(clip, 4));
+    pools.name = 'lantern-pools';
+    pools.computeBoundingSphere();
+    this.group.add(pools);
+    this.lanternPools = pools;
   }
 
   private buildSignals(signals: number[]): void {
@@ -1737,7 +1803,7 @@ export class PropsView {
 
   private buildFountain(p: Prop): void {
     const block = this.world.layout.blocks.find((b) => p.x > b.rect.minX && p.x < b.rect.maxX && p.z > b.rect.minZ && p.z < b.rect.maxZ);
-    const g = buildFountain(fountainKind(block?.zone ?? ''), this.windUniforms.uWindTime);
+    const g = buildFountain(fountainKind(block?.zone ?? ''), this.windUniforms.uWindTime, this.fountainLight);
     g.position.set(p.x, p.y, p.z);
     this.group.add(g);
   }
@@ -1996,7 +2062,7 @@ export class PropsView {
     // the cells with yards, when the cap on prop batches has two to spare.
     const leafy = (k: DressingKind): boolean => k === 'shrub' && this.shrubMat !== null;
     for (const [kind, list] of byKind) {
-      const geo = leafy(kind) ? broadleafGeometry('bush').scale(0.55, 0.75, 0.55) : builders[kind]();
+      const geo = leafy(kind) ? scaledLeaves(broadleafGeometry('bush'), 0.55, 0.75, 0.55) : builders[kind]();
       if (leafy(kind)) geo.name = 'shrub';
       const mat = leafy(kind) ? this.shrubMat! : kind === 'poster' ? this.posterMat : kind === 'lamptube' ? this.tubeMat : this.dressMat;
       const cells = new Map<string, DressingItem[]>();
@@ -2117,6 +2183,7 @@ export class PropsView {
 
   /** Knocks over a breakable prop in the given direction. */
   breakProp(index: number, dirX: number, dirZ: number): void {
+    this.busStops.fell(index, true);
     const refs = this.refs.get(index);
     if (!refs) return;
     const p = this.world.layout.props[index]!;
@@ -2280,6 +2347,7 @@ export class PropsView {
 
   /** Puts every knocked-over prop back in place (new game). */
   restoreAll(): void {
+    this.busStops.restoreAll();
     const moved = new Set<THREE.InstancedMesh>();
     for (const refs of [...this.refs.values(), ...this.shadowRefs.values()]) {
       for (const r of refs) {
@@ -2302,20 +2370,22 @@ export class PropsView {
 
   /**
    * `time` drives the decorative animation only. `signalTime` must be the simulation clock
-   * (sim.time) so the bulbs show the phase that drivers and pedestrians obey.
+   * (sim.time) so the bulbs show the phase that drivers and pedestrians obey. `lamps`: how strongly the street lamps shine.
    */
-  update(time: number, night: number, signalTime: number): void {
+  update(time: number, night: number, signalTime: number, lamps = night): void {
     this.windUniforms.uWindTime.value = time;
     // Lamps: the bulb, its halo added on top and the pool under it (see LAMP_HALO).
-    const k = night;
+    const k = lamps;
     // By day the lens is frosted glass, a pale grey under the dark housing that shows from a car below; lit at night as before.
     this.bulbMat.color.setRGB(0.5 + k * 1.1, 0.5 + k * 0.84, 0.49 + k * 0.43);
-    this.poolMat.opacity = k * LAMP_POOL_GAIN;
+    this.poolMat.opacity = k * LAMP_POOL_GAIN * (1 - WET_POOL_LOSS * this.wet);
+    this.fountainLight.value = k;
+    if (this.lanternPools) this.lanternPools.count = k > 0.02 ? this.world.parkLamps.length : 0;
     if (this.lampHalos) {
       this.lampHalos.material.color.copy(LAMP_HALO_COLOR).multiplyScalar(k);
       this.lampHalos.visible = k > 0.02;
     }
-    for (const m of this.adMaterials) m.emissiveIntensity = 0.12 + k * 1.1;
+    for (const m of this.adMaterials) m.emissiveIntensity = 0.12 + night * 1.1;
     // Signals: unlit LEDs dimmer at night, with no daylight on them.
     const palette = this.litColors;
     const dim = 1 - 0.75 * night;

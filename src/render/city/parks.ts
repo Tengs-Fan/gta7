@@ -8,11 +8,14 @@ import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
 import { DressingRules } from '../dressing';
+import { broadleafTexture } from '../foliage';
 import { scaleRgb, type GeoBuilder, type RGB } from '../geo';
 import { block, face, strut, type V } from '../setPieceModels';
 import type { CityView } from './index';
 import { FlowerBeds, PLANTS, type Plant } from './flowerBeds';
 import { LodBatch } from './kitLod';
+import { dressLouYard } from './louYard';
+import { dressPromenade } from './promenade';
 import { lineDist, parkPlan, PIT, type Bed, type ParkArea } from './parkMap';
 
 const UV = [0, 0, 1, 0, 1, 1, 0, 1];
@@ -20,14 +23,14 @@ const STEEL: RGB = [0.42, 0.43, 0.44];
 const TIMBER: RGB = [0.27, 0.17, 0.095];
 
 /** A frame at (x, y, z) turned by `rot`: +z faces (sin rot, cos rot). */
-const frame = (x: number, y: number, z: number, rot: number) => {
+export const frame = (x: number, y: number, z: number, rot: number) => {
   const [c, s] = [Math.cos(rot), Math.sin(rot)];
   return (lx: number, ly: number, lz: number): V => [x + lx * c + lz * s, y + ly, z - lx * s + lz * c];
 };
 type Frame = ReturnType<typeof frame>;
 
 /** A round bar from a to b, its radius at each end, in `n` flats, open at the ends. */
-function tube(g: GeoBuilder, a: V, b: V, ra: number, rb: number, n: number, c: RGB): void {
+export function tube(g: GeoBuilder, a: V, b: V, ra: number, rb: number, n: number, c: RGB): void {
   const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
   const s = new THREE.Vector3().crossVectors(Math.abs(d.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0), d).normalize();
   const t = new THREE.Vector3().crossVectors(d, s);
@@ -241,8 +244,8 @@ const picnic: Piece = {
   },
 };
 
-/** A cafe table with its chairs, under a parasol of colour `c`. */
-const cafe = (c: RGB): Piece => ({
+/** A cafe table with its chairs, under a parasol of colour `c`; the bulbs strung round under it go into `glass`. */
+const cafe = (c: RGB, glass: GeoBuilder): Piece => ({
   hx: 1.0, hz: 1.0,
   draw: (near, far, at) => {
     const disc = (g: GeoBuilder, y: number, r: number, n: number, col: RGB) => {
@@ -262,6 +265,12 @@ const cafe = (c: RGB): Piece => ({
         g.tri(...on(k, 1.35, 2.09), ...on(k + 1, 1.35, 2.09), ...at(0, 2.57, 0), [0, 0, 1, 0, 0.5, 1], scaleRgb(tone, 0.55));
         for (const d of [0, 1]) g.quad(...on(k + d, 1.35, 1.94), ...on(k + 1 - d, 1.35, 1.94), ...on(k + 1 - d, 1.35, 2.1), ...on(k + d, 1.35, 2.1), UV, scaleRgb(tone, 0.85));
       }
+    }
+    for (let k = 0; k < 16; k++) {
+      // Eight at the ribs' ends and one hanging lower between each two.
+      const a = (k / 16) * 6.283;
+      const [r, y] = k % 2 ? [1.19, 1.9] : [1.26, 1.96];
+      tube(glass, at(Math.cos(a) * r, y - 0.035, Math.sin(a) * r), at(Math.cos(a) * r, y + 0.025, Math.sin(a) * r), 0.03, 0.012, 4, [1, 0.82, 0.55]);
     }
     for (let k = 0; k < 4; k++) {
       // The chairs as people leave them, never square to the table.
@@ -284,8 +293,8 @@ const cafe = (c: RGB): Piece => ({
 
 // ---------------------------------------------------------------------------
 
-/** Plants and furnishes every park; the pieces' places, for the tests. */
-export function buildParks(view: CityView): Array<{ x: number; z: number; rot: number; hx: number; hz: number; back: boolean }> {
+/** Plants and furnishes every park; what glows at night goes into `glass` (lanterns.ts). The pieces' places, for the tests. */
+export function buildParks(view: CityView, glass: GeoBuilder): Array<{ x: number; z: number; rot: number; hx: number; hz: number; back: boolean }> {
   const rules = new DressingRules(view.world);
   const leaves = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
   leaves.name = 'park-flowers';
@@ -295,7 +304,13 @@ export function buildParks(view: CityView): Array<{ x: number; z: number; rot: n
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );');
   };
   leaves.customProgramCacheKey = () => 'gta7-park-flowers';
-  const beds = new FlowerBeds(view.group, leaves);
+  const hedges = new THREE.MeshStandardMaterial({ map: broadleafTexture(), alphaTest: 0.5, vertexColors: true, roughness: 0.86, side: THREE.DoubleSide });
+  hedges.name = 'park-hedges';
+  hedges.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );');
+  };
+  hedges.customProgramCacheKey = () => 'gta7-park-hedges';
+  const beds = new FlowerBeds(view.group, leaves, hedges);
   const things = new LodBatch();
   const placed: Array<{ x: number; z: number; rot: number; hx: number; hz: number; back: boolean }> = [];
   const put = (p: Piece, x: number, z: number, rot: number): boolean => {
@@ -309,7 +324,6 @@ export function buildParks(view: CityView): Array<{ x: number; z: number; rot: n
   };
   parkPlan(view.world.layout).forEach((area, n) => {
     const rng = new Rng(9100 + n);
-    beds.park();
     for (const bed of area.beds) plantBed(view, beds, area, bed, rng);
     if (area.square) {
       // Granite kerbs round the lawns, and tables on both sides of the fountain.
@@ -320,7 +334,7 @@ export function buildParks(view: CityView): Array<{ x: number; z: number; rot: n
         }
       }
       const colours: RGB[] = [[0.62, 0.56, 0.44], [0.4, 0.05, 0.04], [0.05, 0.16, 0.14]];
-      for (const s of [-1, 1]) for (let k = 0; k < 6; k++) put(cafe(colours[s > 0 ? 0 : 1 + (k % 2)]!), area.cx + s * (16 + (k % 2) * 3.4), area.cz - 7.6 + k * 3.1, rng.range(0, 6.28));
+      for (const s of [-1, 1]) for (let k = 0; k < 6; k++) put(cafe(colours[s > 0 ? 0 : 1 + (k % 2)]!, glass), area.cx + s * (16 + (k % 2) * 3.4), area.cz - 7.6 + k * 3.1, rng.range(0, 6.28));
       return;
     }
     const pit = area.pit;
@@ -357,11 +371,16 @@ export function buildParks(view: CityView): Array<{ x: number; z: number; rot: n
       if (put(picnic, x, z, rng.range(0, 6.28))) k++;
     }
   });
+  const painted = new THREE.MeshStandardMaterial({ name: 'park-things', vertexColors: true, roughness: 0.6 });
+  // Few and far between: in larger cells than the parks' own.
+  const waterfront = new LodBatch();
+  dressPromenade(view, beds, waterfront);
+  dressLouYard(view.world, waterfront);
+  view.addLod(waterfront, painted, 'promenade-things', true, view.chunkSize * 3);
   beds.finish();
   view.detailed(beds);
-  const painted = new THREE.MeshStandardMaterial({ name: 'park-things', vertexColors: true, roughness: 0.6 });
   view.lit.things.push(painted);
-  view.lit.leaves.push(leaves);
+  view.lit.leaves.push(leaves, hedges);
   view.addLod(things, painted, 'park-things', true);
   return placed;
 }

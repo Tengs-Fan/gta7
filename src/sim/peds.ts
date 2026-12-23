@@ -26,10 +26,11 @@ function hash01(...xs: number[]): number {
 }
 
 /**
- * Should a cowering ped put his hands up: the player is aiming a gun at him. Otherwise he crouches with his hands over
+ * Should a cowering ped put his hands up: the player is aiming a gun at him, or he is a clerk held up (shops.ts). Otherwise he crouches with his hands over
  * his head (cowerCrouched). CrowdView draws him by this rule, and combat hits him by it.
  */
 export function cowerHandsUp(c: Character, p: Character | null): boolean {
+  if (c.shopAct === 1) return true;
   if (!p || p === c || !p.aiming || p.state !== 'normal' || !isGun(p.inventory.current)) return false;
   if (c.brain?.threat === p) return true;
   // Peds that freeze when a gun is pointed at them keep no threat: judge by the aim line instead.
@@ -169,7 +170,8 @@ export class PedSystem {
     // flames of a car he set alight dealt the fatal hit, whoever hit him before): the fire is what they see.
     sim.events.on('characterKilled', (e) => {
       const seen = e.killer !== null && e.victim.lastHitBy === e.killer;
-      this.onViolence(e.victim.pos.x, e.victim.pos.z, seen ? e.killer : null, 16);
+      sim.crowd.body(e.victim, seen ? e.killer : null);
+      this.onViolence(e.victim.pos.x, e.victim.pos.z, seen ? e.killer : null, 16, e.victim);
     });
   }
 
@@ -213,6 +215,8 @@ export class PedSystem {
       }
       // Some of them sat on the benches round him (a fifth of the crowd at most).
       for (let k = Math.round(this.targetCount / 5); k > 0 && count < this.targetCount && this.life.spawnSeated(ARRIVE_NEAR, true); k--) count++;
+      // An eighth at most stood against the walls and at the bus stops.
+      for (let k = Math.round(this.targetCount / 8); k > 0 && count < this.targetCount && this.life.spawnPosted(ARRIVE_NEAR, true); k--) count++;
       for (let tries = this.targetCount * 3; count < this.targetCount && tries > 0; tries--) if (this.trySpawn(me)) count++;
     } finally {
       this.arriving = false;
@@ -376,12 +380,12 @@ export class PedSystem {
   // Reactions
 
   /** Something violent happened at (x, z): nearby civilians panic. */
-  onViolence(x: number, z: number, attacker: Character | null, radius: number): void {
+  onViolence(x: number, z: number, attacker: Character | null, radius: number, victim: Character | null = null): void {
     for (const c of this.sim.characters) {
       if (c.removed || !c.brain || c.isLaw || c.isPlayer || !c.alive) continue;
       if (c.state === 'inVehicle' || c === attacker) continue;
       const b = c.brain;
-      if (b.mode === 'stand' || c.contact) continue;
+      if (b.mode === 'stand' || b.indoors || c.contact) continue;
       const d = Math.hypot(c.pos.x - x, c.pos.z - z);
       if (d > radius) continue;
       if (attacker && this.allied(c, attacker)) {
@@ -394,7 +398,8 @@ export class PedSystem {
       if (attacker && attacker.isPlayer && (b.hostile || (b.brave && c.role === 'gang' && d < 25))) {
         this.fight(c, attacker);
       } else if (b.mode !== 'fight' && !(b.hostile && attacker)) {
-        this.flee(c, attacker ? attacker.pos.x : x, attacker ? attacker.pos.z : z, attacker);
+        if (this.sim.crowd.on && c.role === 'civilian' && !c.persistent && !c.contact && c.missionTag === '') this.sim.crowd.hears(c, x, z, attacker, victim);
+        else this.flee(c, attacker ? attacker.pos.x : x, attacker ? attacker.pos.z : z, attacker);
       }
     }
   }
@@ -506,8 +511,10 @@ export class PedSystem {
       const speed = v ? Math.hypot(v.vel.x, v.vel.z) : 0;
       if (v && v.driver === s.character && speed > DODGE_SPEED) this.oncoming.push({ v, ux: v.vel.x / speed, uz: v.vel.z / speed });
     }
+    this.life.serveBuses(dt);
     for (const c of sim.characters) {
       if (c.removed || !c.brain || c.isLaw || c.isPlayer) continue;
+      this.life.leavePost(c, c.brain);
       if (c.state !== 'normal' && c.state !== 'swimming') {
         c.moveSpeed = 0;
         c.brain.dodge = 0;
@@ -525,9 +532,10 @@ export class PedSystem {
       if (c.state === 'normal' && this.dodge(c, c.brain, dt)) continue;
       // The story's contacts think for themselves (missions/people.ts).
       if (c.contact) continue;
+      if (c.state === 'normal' && sim.crowd.on && sim.crowd.giveWay(c, c.brain, dt)) continue;
       for (const s of aiming) {
         const m = c.brain.mode;
-        if (m !== 'wander' && m !== 'idle' && m !== 'cross' && m !== 'sit' && m !== 'chat' && m !== 'browse') break;
+        if (m !== 'wander' && m !== 'idle' && m !== 'cross' && m !== 'sit' && m !== 'chat' && m !== 'browse' && m !== 'watch') break;
         this.checkAimedAt(c, s);
       }
       this.think(c, c.brain, dt);
@@ -589,7 +597,7 @@ export class PedSystem {
     }
     if (b.dodge === 0) {
       const m = b.mode;
-      if (this.oncoming.length === 0 || (m !== 'wander' && m !== 'cross' && m !== 'idle' && m !== 'sit' && m !== 'chat' && m !== 'browse')) return false;
+      if (this.oncoming.length === 0 || (m !== 'wander' && m !== 'cross' && m !== 'idle' && m !== 'sit' && m !== 'chat' && m !== 'browse' && m !== 'watch')) return false;
       const notice = DODGE_NOTICE + ((c.id % 5) / 4) * DODGE_NOTICE_SPREAD;
       const reach = DODGE_RUN * DODGE_TIME;
       for (const o of this.oncoming) {
@@ -672,11 +680,18 @@ export class PedSystem {
       case 'cross':
         this.crossWait(c, b, dt);
         break;
-      case 'idle':
+      case 'idle': {
+        // On his way back to the car he ran from (panic.ts).
+        const car = this.sim.panic.returning.get(c);
+        if (car) {
+          this.steer(c, car.x, car.z, 2.8, dt);
+          break;
+        }
         c.moveSpeed = 0;
         b.modeTimer -= dt;
         if (b.modeTimer <= 0) b.mode = 'wander';
         break;
+      }
       case 'flee':
         this.doFlee(c, b, dt);
         break;
@@ -709,6 +724,11 @@ export class PedSystem {
       case 'browse':
         this.life.browse(c, b, dt);
         break;
+      case 'watch':
+        this.sim.crowd.watch(c, b, dt);
+        break;
+      case 'shop':
+        break;
       case 'stand':
       case 'chase':
       case 'return':
@@ -731,10 +751,31 @@ export class PedSystem {
       c.moveSpeed = 0;
       return 0;
     }
-    c.moveX = dx / d;
-    c.moveZ = dz / d;
+    // Into, out of and about a shop's room by its door (world/shops.ts).
+    const via = this.sim.world.places.way(c.pos.x, c.pos.z, tx, tz);
+    const wx = via ? via.x - c.pos.x : dx;
+    const wz = via ? via.z - c.pos.z : dz;
+    const w = via ? Math.hypot(wx, wz) || 1 : d;
+    c.moveX = wx / w;
+    c.moveZ = wz / w;
     c.moveSpeed = speed;
-    c.heading = moveAngleTowards(c.heading, Math.atan2(dx, dz), 9 * dt);
+    c.heading = moveAngleTowards(c.heading, Math.atan2(wx, wz), 9 * dt);
+    return d;
+  }
+
+  /** As `steer`, round whoever is in his way (CrowdSystem.course). */
+  private steerRound(c: Character, b: PedBrain, tx: number, tz: number, speed: number, dt: number): number {
+    const dx = tx - c.pos.x;
+    const dz = tz - c.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 1e-3) return this.steer(c, tx, tz, speed, dt);
+    const pace = this.sim.crowd.course(c, b, dx / d, dz / d, speed, dt);
+    const cos = Math.cos(b.aside);
+    const sin = Math.sin(b.aside);
+    c.moveX = (dx / d) * cos + (dz / d) * sin;
+    c.moveZ = (dz / d) * cos - (dx / d) * sin;
+    c.moveSpeed = pace;
+    c.heading = moveAngleTowards(c.heading, Math.atan2(c.moveX, c.moveZ), 9 * dt);
     return d;
   }
 
@@ -757,9 +798,17 @@ export class PedSystem {
       b.fromNode = b.toNode;
     }
     const t = this.nodeTarget(b);
-    const d = this.steer(c, t.x, t.z, this.pace(c, b), dt);
-    this.unstick(c, b, dt);
-    if (d < 0.8) {
+    const crowd = sim.crowd.on;
+    if (crowd && b.toNode !== b.fromNode && sim.crowd.bars(c, t.x, t.z)) {
+      const back = b.fromNode;
+      b.fromNode = b.toNode;
+      b.toNode = back;
+      return;
+    }
+    const d = crowd ? this.steerRound(c, b, t.x, t.z, this.pace(c, b), dt) : this.steer(c, t.x, t.z, this.pace(c, b), dt);
+    if (!b.waits) this.unstick(c, b, dt);
+    // (Someone standing on the very corner he makes for: past him is there.)
+    if (d < 0.8 || (d < 2.2 && b.asideTo !== 0)) {
       b.hurry = false;
       const node = walk.nodes[b.toNode]!;
       const options = node.edges.filter((e) => e.to !== b.fromNode);
@@ -895,6 +944,13 @@ export class PedSystem {
 
   private doFlee(c: Character, b: PedBrain, dt: number): void {
     const sim = this.sim;
+    const room = sim.world.places.containing(c.pos.x, c.pos.z);
+    if (room) {
+      // Out by the door first.
+      this.steer(c, 2 * room.outside.x - room.door.x, 2 * room.outside.z - room.door.z, 5.6 * b.speedMul, dt);
+      this.unstick(c, b, dt);
+      return;
+    }
     if (b.threat && !b.threat.removed) {
       const tp = b.threat.vehicle ? b.threat.vehicle.pos : b.threat.pos;
       b.threatX = tp.x;
@@ -1028,6 +1084,12 @@ export class PedSystem {
       } else {
         c.moveSpeed = 0;
         c.heading = moveAngleTowards(c.heading, Math.atan2(tp.x - c.pos.x, tp.z - c.pos.z), 12 * dt);
+        const side = this.elbowRoom(c, t);
+        if (side !== 0) {
+          c.moveX = (-(tp.z - c.pos.z) / (d || 1)) * side;
+          c.moveZ = ((tp.x - c.pos.x) / (d || 1)) * side;
+          c.moveSpeed = 1.8;
+        }
         // A man on the ground is let up first (and his first moments up do not count, see GET_UP_GRACE).
         if (c.fireCooldown <= 0 && !t.vehicle && t.state !== 'knocked') {
           // An ordinary person shoves first.
@@ -1038,6 +1100,22 @@ export class PedSystem {
         }
       }
     }
+  }
+
+  /**
+   * Which way (1 or -1, across his line to `t`) a man fighting `t` with his fists steps round him to be off someone else
+   * who does (the one who came to the city first stands): 0 where he has room.
+   */
+  private elbowRoom(c: Character, t: Character): number {
+    for (const o of this.sim.characters) {
+      if (o.id >= c.id || o.removed || o.state !== 'normal' || o.brain?.mode !== 'fight' || o.brain.target !== t) continue;
+      const ox = c.pos.x - o.pos.x;
+      const oz = c.pos.z - o.pos.z;
+      if (Math.hypot(ox, oz) > 0.9) continue;
+      const across = -(t.pos.z - c.pos.z) * ox + (t.pos.x - c.pos.x) * oz;
+      return Math.abs(across) > 0.02 ? Math.sign(across) : c.id % 2 ? 1 : -1;
+    }
+    return 0;
   }
 
   /**

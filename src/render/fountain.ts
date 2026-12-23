@@ -49,15 +49,44 @@ float fNoise( vec3 p ) {
   return mat;
 }
 
+/** How the lamps under the water light what stands in the basin: a ring of them LAMPS_AT m out, shining up and in. */
+const LAMPS_AT = 2.35;
+const uplit = (at: string): string => `#include <emissivemap_fragment>
+{
+  float r = length( ${at}.xz );
+  vec3 way = vec3( ${at}.xz / max( r, 0.01 ) * ( ${LAMPS_AT} - r ), 0.35 - ${at}.y ).xzy;
+  float d2 = dot( way, way );
+  float k = max( dot( normalize( vUpN ), way / sqrt( d2 ) ), 0.0 ) * 0.8 + 0.2;
+  totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.95, 0.82 ) * uLampsOn * step( r, 2.93 ) * k * 1.5 / ( 0.7 + d2 );
+}`;
+
+function lightFromWater(mat: THREE.MeshStandardMaterial, lamps: { value: number }, at = 'vUp'): void {
+  const before = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (shader, renderer) => {
+    before.call(mat, shader, renderer);
+    shader.uniforms.uLampsOn = lamps;
+    const own = at === 'vUp';
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vUpN;${own ? '\nvarying vec3 vUp;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvUpN = normal;${own ? '\nvUp = position;' : ''}`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vUpN;\nuniform float uLampsOn;${own ? '\nvarying vec3 vUp;' : ''}`)
+      .replace('#include <emissivemap_fragment>', uplit(at));
+  };
+  mat.customProgramCacheKey = () => `${key}-uplit-${at}`;
+}
+
 /** Falling or rising water: a sheet torn into streaks that run along v, thinning at both its ends. */
-function streakMaterial(time: { value: number }): THREE.MeshStandardMaterial {
+function streakMaterial(time: { value: number }, lamps: { value: number }): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0xe8f1f4, roughness: 0.18, transparent: true, depthWrite: false, side: THREE.DoubleSide });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = time;
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRun;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRun = uv;');
+    shader.uniforms.uLampsOn = lamps;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRun;\nvarying float vHigh;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRun = uv;\nvHigh = position.y;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec2 vRun;
+varying float vHigh;
+uniform float uLampsOn;
 uniform float uWindTime;
 float rHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float rNoise( vec2 p ) { vec2 i = floor( p ); vec2 f = p - i; f *= f * ( 3.0 - 2.0 * f );
@@ -67,20 +96,23 @@ float rNoise( vec2 p ) { vec2 i = floor( p ); vec2 f = p - i; f *= f * ( 3.0 - 2
   vec2 q = vec2( vRun.x * 9.0, vRun.y * 3.0 - uWindTime * 3.4 );
   float run = rNoise( q ) * 0.55 + rNoise( q * vec2( 2.7, 2.1 ) + 7.0 ) * 0.45;
   diffuseColor.a = 0.72 * smoothstep( 0.36 + 0.24 * vRun.y, 0.8, run ) * ( 1.0 - smoothstep( 0.85, 1.0, vRun.y ) );
-}`);
+}`)
+      // Water that breaks the light carries it: bright at the lamps, dimmer as it climbs.
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3( 1.0, 0.96, 0.86 ) * uLampsOn * 0.75 * exp( -max( vHigh - 0.5, 0.0 ) * 0.75 );');
   };
   mat.customProgramCacheKey = () => 'gta7-fountain-streak';
   return mat;
 }
 
 /** The basin's water: dark tiles seen through it, rings running out from where the streams fall. */
-function poolMaterial(time: { value: number }): THREE.MeshStandardMaterial {
+function poolMaterial(time: { value: number }, lamps: { value: number }): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0x2b4a48, roughness: 0.07, metalness: 0 });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = time;
+    shader.uniforms.uLampsOn = lamps;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPool;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPool = position;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vPool;\nuniform float uWindTime;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPool;\nuniform float uWindTime;\nuniform float uLampsOn;')
       .replace('#include <color_fragment>', `#include <color_fragment>
 {
   vec2 t = abs( fract( vPool.xz / 0.3 + 0.03 * sin( vPool.zx * 9.0 + uWindTime * 2.0 ) ) - 0.5 );
@@ -88,6 +120,19 @@ function poolMaterial(time: { value: number }): THREE.MeshStandardMaterial {
   diffuseColor.rgb *= 1.0 + 0.5 * fade * smoothstep( 0.44, 0.47, max( t.x, t.y ) );
   float froth = smoothstep( 0.55, 0.0, abs( length( vPool.xz ) - 1.45 ) ) * ( 0.5 + 0.5 * sin( vPool.x * 31.0 + uWindTime * 7.0 ) * sin( vPool.z * 27.0 - uWindTime * 6.0 ) );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.55, 0.62, 0.62 ), 0.35 * froth );
+}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{
+  // Twelve lamps on the basin's floor seen through moving water, and the tiles they light; the bowls glow from below.
+  vec2 p = vPool.xz + 0.035 * sin( vPool.zx * 11.0 + uWindTime * vec2( 2.3, 1.9 ) );
+  float r = length( p );
+  float a = ( fract( atan( p.y, p.x ) / 0.5235988 ) - 0.5 ) * 0.5235988;
+  float d = length( vec2( r * cos( a ) - ${LAMPS_AT}, r * sin( a ) ) );
+  float basin = 1.0 - step( 0.7, vPool.y );
+  float shine = 0.35 + 1.1 * exp( -d * d * 7.0 ) + 0.5 * exp( -d * 1.6 );
+  float web = pow( 1.0 - abs( sin( p.x * 6.0 + sin( p.y * 5.0 + uWindTime * 1.3 ) * 1.2 ) * sin( p.y * 6.5 + sin( p.x * 4.0 - uWindTime * 1.1 ) * 1.2 ) ), 5.0 );
+  vec3 glow = diffuseColor.rgb * vec3( 1.1, 1.5, 1.3 ) * mix( 0.8, shine * 2.6 + 1.6 * web, basin ) + basin * vec3( 1.5, 1.45, 1.2 ) * exp( -d * d * 160.0 );
+  totalEmissiveRadiance += glow * uLampsOn;
 }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
@@ -220,11 +265,12 @@ function dolphin(a: number): THREE.BufferGeometry {
   return join(all).rotateY(-a).scale(1.12, 1.12, 1.12);
 }
 
-/** The fountain at its foot's middle; `time` runs its water. */
-export function buildFountain(kind: FountainKind, time: { value: number }): THREE.Group {
+/** The fountain at its foot's middle; `time` runs its water, `lamps` (0 to 1) its light under the water. */
+export function buildFountain(kind: FountainKind, time: { value: number }, lamps: { value: number }): THREE.Group {
   const group = new THREE.Group();
   const stone = stoneMaterial();
   const bronze = new THREE.MeshStandardMaterial({ color: 0x6b8474, roughness: 0.5, metalness: 0.4 });
+  lightFromWater(stone, lamps, 'vStone');
   // Up the outer face from its plinth, under a rounded coping, over it and down inside to just under the water.
   const cut = [lathe([[3.62, 0], [3.62, 0.1], [3.34, 0.1], [3.3, 0.16], [3.16, 0.22], [3.14, 0.46], [3.2, 0.52], [3.3, 0.55], [3.36, 0.6], [3.35, 0.68], [3.28, 0.72], [2.9, 0.72], [2.84, 0.68], [2.84, 0.6], [2.93, 0.56], [2.95, 0.3]], 56)];
   const still = (r: number, y: number, n: number) => new THREE.CircleGeometry(r, n).rotateX(-Math.PI / 2).translate(0, y, 0);
@@ -242,6 +288,7 @@ export function buildFountain(kind: FountainKind, time: { value: number }): THRE
     for (let k = 0; k < 8; k++) water.push(stream((k / 8) * Math.PI * 2, 0.04, 3.4, 0.5, 2.8, 0.22, 0.03));
   } else if (kind === 'dolphins') {
     cut.push(lathe([[0.95, 0.3], [0.9, 0.62], [0.7, 0.74], [0.42, 0.86], [0.34, 1.2], [0.3, 1.9], [0.38, 2.02], [0.62, 2.1], [0.8, 2.26], [0.78, 2.31], [0.66, 2.26], [0, 2.24]], 36));
+    lightFromWater(bronze, lamps);
     solids.push(new THREE.Mesh(join([0, 1, 2].map((k) => dolphin((k / 3) * Math.PI * 2 + 0.5))), bronze));
     water.push(curtain(0.8, 2.3, WATER, 0.14));
     for (let k = 0; k < 6; k++) water.push(stream((k / 6) * Math.PI * 2, 0.02, 2.28, 0.4, 2.28, 0.95, 0.045));
@@ -273,20 +320,21 @@ export function buildFountain(kind: FountainKind, time: { value: number }): THRE
     polished.color.setHex(0xa3a6a6);
     polished.roughness = 0.28;
     polished.side = THREE.DoubleSide;
+    lightFromWater(polished, lamps);
     solids.push(new THREE.Mesh(band.rotateY(0.6), polished));
     for (let k = 0; k < 20; k++) water.push(stream((k / 20) * Math.PI * 2, 2.6, WATER, 1.15, WATER, 1.15, 0.035));
   }
   // One mesh to a material.
   const basin = new THREE.Mesh(join(cut), stone);
   basin.name = 'fountainBasin';
-  const pool = new THREE.Mesh(join(pools), poolMaterial(time));
+  const pool = new THREE.Mesh(join(pools), poolMaterial(time, lamps));
   pool.name = 'fountain-pool';
   for (const o of [basin, pool, ...solids]) {
     o.castShadow = o !== pool;
     o.receiveShadow = true;
     group.add(o);
   }
-  const falls = new THREE.Mesh(join(water), streakMaterial(time));
+  const falls = new THREE.Mesh(join(water), streakMaterial(time, lamps));
   falls.name = 'fountain-water';
   falls.receiveShadow = true;
   group.add(falls);

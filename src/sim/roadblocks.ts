@@ -29,6 +29,8 @@ export const ROADBLOCK_REMOVE_FAR = 400;
 const ROADBLOCK_FIRST = 4;
 const ROADBLOCK_RETRY = 1.5;
 const ROADBLOCK_GAP = 60;
+/** The same per level with sim.streetCrime.pursuit: at four and five stars they come one after another. */
+const GAP_BY_LEVEL = [60, 60, 60, 55, 30, 20] as const;
 /** The strip lies this far (m) short of the cruisers, across the whole road, ROADBLOCK_STRIP_DEPTH m deep. */
 export const STRIP_SHORT = 16;
 export const STRIP_DEPTH = 0.9;
@@ -210,7 +212,7 @@ export class RoadblockSystem implements SimSystem {
     this.makeWay(dt);
     for (const s of this.strips) if (!s.removed && sim.time - s.createdAt > STRIP_LIFE) s.removed = true;
     this.compact();
-    if (this.mine().length >= 1 || sim.time - this.lastPlaced < ROADBLOCK_GAP) return;
+    if (this.mine().length >= 1 || sim.time - this.lastPlaced < (sim.streetCrime.pursuit ? GAP_BY_LEVEL[level]! : ROADBLOCK_GAP)) return;
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = ROADBLOCK_RETRY;

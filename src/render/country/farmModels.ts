@@ -183,15 +183,29 @@ export function baleTexture(): THREE.Texture {
   return baleTex;
 }
 
-/** Apples on an orchard tree's crown (the crown PropsView draws: the shrubs' leaves, scaled up): nine red ones. */
-export function applesGeometry(): THREE.BufferGeometry {
+/**
+ * Apples on an orchard tree, hung from the outer sprays of the crown it is drawn with: `leaves` are its cards of
+ * `perCard` vertices, `fit` the matrix the crown is drawn by, and only the first `cards` count, which every tier draws.
+ * `far`: fewer, plainer and a little larger.
+ */
+export function applesGeometry(leaves: THREE.BufferGeometry, perCard: number, cards: number, fit: THREE.Matrix4, far = false): THREE.BufferGeometry {
   const b = new ModelBuilder();
   const rng = new Rng(1987);
-  for (let k = 0; k < 9; k++) {
-    const a = rng.range(0, Math.PI * 2);
-    const y = rng.range(2.0, 3.2);
-    const r = 1.45 - Math.abs(y - 2.6) * 0.5;
-    b.add('apple', new THREE.OctahedronGeometry(0.08, 0).translate(Math.cos(a) * r, y, Math.sin(a) * r), rng.chance(0.25) ? 0xd9a531 : 0xc0262d);
+  const pos = leaves.getAttribute('position');
+  const v = new THREE.Vector3();
+  const middles = Array.from({ length: cards }, (_, k) => {
+    const c = new THREE.Vector3();
+    for (let i = 0; i < perCard; i++) c.add(v.fromBufferAttribute(pos, k * perCard + i));
+    return c.divideScalar(perCard).applyMatrix4(fit);
+  }).sort((p, q) => Math.hypot(q.x, q.z) - Math.hypot(p.x, p.z));
+  // The outermost third of the crown.
+  const outer = middles.slice(0, Math.ceil(cards / 3));
+  for (let k = 0; k < outer.length; k += far ? 2 : 1) {
+    const c = outer[k]!;
+    const r = Math.hypot(c.x, c.z);
+    const [a, reach] = [Math.atan2(c.z, c.x) + rng.range(-0.1, 0.1), r + rng.range(0, 0.1)];
+    const s = rng.range(0.036, 0.046) * (far ? 1.3 : 1);
+    b.add('apple', new THREE.OctahedronGeometry(s, far ? 0 : 1).translate(Math.cos(a) * reach, c.y - rng.range(0.05, 0.22), Math.sin(a) * reach), rng.chance(0.25) ? 0xb98a35 : rng.chance(0.5) ? 0x9c1f1f : 0xb23a28);
   }
   return b.build('apples');
 }

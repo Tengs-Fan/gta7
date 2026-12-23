@@ -180,6 +180,7 @@ export class Game {
     const gpu = probeGpu();
     this.autoTier = pickTier({ renderer: gpu.renderer, ...displayInfo() });
     this.renderer = new GameRenderer(canvas, this.world, { quality: this.tierOf(this.settings.quality), fov: this.settings.fov, gpu });
+    this.renderer.crowd.voice = (c, out) => this.audio.mouthOf(c, this.renderer.crowd.localVehicle, out);
     this.input = new Input(canvas);
     this.input.attach();
     this.input.wantsPointerLock = () => this.mode === 'game' && !this.menus.open && !this.crashed;
