@@ -60,6 +60,9 @@ export class CarSheet {
 
   constructor() {
     this.geo = new THREE.PlaneGeometry(1, 1, NU, NV);
+    // Its outside is its front (laid flat, the plane's looks down): the contact shading's pass draws fronts only, and
+    // shaded the sheet with the wall behind it.
+    this.geo.index!.array.reverse();
     const n = this.geo.getAttribute('position').count;
     this.geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
     this.mesh = new THREE.Mesh(this.geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0, side: THREE.DoubleSide }));
@@ -105,7 +108,9 @@ export class CarSheet {
         const hem = HANG - 0.05 * wave(u * 2.2, t0 * 3.1);
         const down = Math.min(over, top - 0.02, Math.max(hem, Math.abs(ez)));
         const lying = Math.max(0, over - down);
-        const round = Math.abs(ex) > Math.abs(ez) ? t0 : u;
+        // (Counted along the hem, and on round the corners.)
+        const turn = over > 0 ? Math.atan2(Math.abs(ez), Math.abs(ex)) / (Math.PI / 2) : 0;
+        const round = (z + shift) * (1 - turn) + x * turn;
         // (Narrow ridges and wide hollows: cloth hangs in pleats, not in waves.)
         const pleat = Math.pow(0.5 + 0.5 * wave(round * 11, round * 1.9), 2);
         const fold = (0.02 + 0.17 * pleat) * Math.min(1, down * 1.15);
