@@ -129,10 +129,10 @@ describe('street plan', () => {
     }
   });
 
-  it('gives the bank, the farm and the cemetery the room they need, and turns no block near 45 degrees', () => {
+  it('gives the bank, the farm, the cemetery, the police and the north-west corner the room they need, and turns no block near 45 degrees', () => {
     const { blocks } = generateCity(undefined, streetPlan());
     const lot = (bi: number, bj: number) => blocks.find((b) => b.bi === bi && b.bj === bj)!.lot;
-    for (const [bi, bj, w, d] of [[5, 3, 45, 44], [3, 0, 55, 75], [1, 1, 78, 74]] as const) {
+    for (const [bi, bj, w, d] of [[5, 3, 45, 44], [3, 0, 55, 75], [1, 1, 78, 74], [2, 4, 60, 40], [0, 1, 40, 60]] as const) {
       const r = lot(bi, bj);
       expect(r.maxX - r.minX, `width of ${bi},${bj}`).toBeGreaterThanOrEqual(w);
       expect(r.maxZ - r.minZ, `depth of ${bi},${bj}`).toBeGreaterThanOrEqual(d);
