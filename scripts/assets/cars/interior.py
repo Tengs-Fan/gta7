@@ -41,7 +41,7 @@ def inside(c, P, gap=0.035, sink=0.0):
 def interior(c):
     """Pieces for the left half (mirrored). Rows sit where the game seats people: c.rows, m ahead of the middle."""
     belt = c.belt
-    floor = belt - 0.62
+    floor = max(belt - 0.62, c.BOTTOM + 0.05)
     hw = c.cab_half or c.WIDTH / 2
     side = 0.45 * c.WIDTH / 2
     out = []
@@ -64,10 +64,11 @@ def interior(c):
                 b = up(h * 0.42, 0.0)
                 b[0, 3] += s * (width / 2 - 0.045)
                 cushion(cloth, 0.085, h * 0.72, 0.17, b, nu=7, nv=10)
-        rest = up(h + 0.10, 0.075)
+        # (A back seat's headrests are low ones: a tall rider's head leans back over them, under the rear window.)
+        rest = up(h + (0.02 if bench else 0.10), 0.075)
         if bench:
             rest[0, 3] = side
-        cushion(cloth, 0.27, 0.17, 0.10, rest, nu=7, nv=12)
+        cushion(cloth, 0.27, 0.12 if bench else 0.17, 0.10, rest, nu=7, nv=12)
         for s in (-1, 1):
             q = up(h - 0.01, 0.075)
             q[0, 3] = rest[0, 3]
@@ -117,5 +118,7 @@ def interior(c):
         pan.tris(P[:, ::-1] if flip else P, -N[:, ::-1] if flip else N)
     for p in (cloth, dash):
         P, N, U = p.arrays()
-        p.P = [inside(c, P.reshape(-1, 3), sink=0.14 if p is dash else 0.0).reshape(P.shape)]
+        P = inside(c, P.reshape(-1, 3), sink=0.14 if p is dash else 0.0).reshape(P.shape)
+        P[..., 1] = np.maximum(P[..., 1], floor)
+        p.P = [P]
     return [cloth, dash, con, card, pan]

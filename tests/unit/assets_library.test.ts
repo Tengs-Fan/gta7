@@ -262,7 +262,8 @@ describe('committed assets loaded from disk in Node', () => {
       const b = assets.bounds(id)!;
       expect(b.min[1], id).toBeCloseTo(0, 2);
       expect(Math.abs(b.max[0] + b.min[0]), id).toBeLessThan(0.05);
-      expect(Math.abs(b.max[2] + b.min[2]), id).toBeLessThan(0.05);
+      // (The bus's mirrors stand ahead of it on their arms.)
+      expect(Math.abs(b.max[2] + b.min[2]), id).toBeLessThan(0.1);
       const sockets = assets.entry(id)!.sockets!;
       expect(sockets.wheelFL![2], id).toBeGreaterThan(sockets.wheelRL![2]);
       expect(sockets.wheelFL![0], id).toBeGreaterThan(0);

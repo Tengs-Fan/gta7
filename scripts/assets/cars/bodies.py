@@ -63,7 +63,7 @@ class Sedan(Shape):
     mirror = (0.70, 1.03)
     exhausts = [0.56]
     belt = 0.998
-    rows, dash, shelf = (0.15, -0.635), (1.0, 0.50), (-1.52, -1.0)
+    rows, dash, shelf = (0.15, -0.72), (1.0, 0.50), (-1.52, -1.20)
 
 
 class Police(Sedan):
@@ -117,7 +117,7 @@ class Police(Sedan):
     mirror = (0.73, 1.08)
     cowl, cowl_x = 0.045, 0.75
     belt = 1.048
-    rows, dash, shelf = (0.15, -0.71), (1.03, 0.50), (-1.55, -1.05)
+    rows, dash, shelf = (0.15, -0.79), (1.03, 0.50), (-1.55, -1.18)
 
     def extra(s, _):
         # The push bar on the nose and a spotlight by the driver's pillar.
@@ -271,7 +271,7 @@ class Sports(Sedan):
     mirror = (0.50, 0.90)
     exhausts = [0.16]
     belt = 0.84
-    rows, dash, shelf = (0.02, None), (0.90, 0.36), (-1.0, -0.62)
+    rows, dash, shelf = (-0.07, None), (0.90, 0.36), (-1.0, -0.62)
 
     def extra(s, _):
         # A lip along the tail, a splitter under the nose and a diffuser's fins.
@@ -355,7 +355,7 @@ class Muscle(Sedan):
     mirror = (0.40, 1.005)
     exhausts = [0.62, 0.70]
     belt = 0.975
-    rows, dash, shelf = (0.0, -0.80), (0.78, 0.34), (-1.62, -1.15)
+    rows, dash, shelf = (-0.19, -0.80), (0.78, 0.34), (-1.62, -1.15)
 
     def extra(s, _):
         lip = Patch('black', 1)
