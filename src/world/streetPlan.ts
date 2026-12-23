@@ -10,19 +10,12 @@
 // the harbour's quays. Ocean Dr is an arc of 680 m round one point out in the bay (Copacabana, Naples).
 
 import { GRID_N } from './constants';
-import type { Beach, CellRange, Coast, CoastEdge, StreetPlan } from './streets';
+import type { Beach, CellRange, Coast, CoastEdge, PlanDrive, StreetPlan } from './streets';
 
 /** A corner of a line: where its two straights would meet, and the radius of the arc that joins them (none: a line's end). */
 type Corner = readonly [x: number, z: number, r?: number];
 /** A coast's corner: a curve runs through them all, and is sharp ('cut') at a quay's corners. */
 type Shore = readonly [x: number, z: number, edge: CoastEdge, cut?: 'cut'];
-
-/** A private drive into a block: paving with a turning circle at its end, off the lane graph. */
-export interface PlanDrive {
-  pts: Float64Array;
-  width: number;
-  circle: number;
-}
 
 /**
  * The plan with what the city's makers do not ask of every plan. Its streets are finished lines: straight from point to

@@ -19,9 +19,9 @@ const DIRT = /* glsl */ `
 
 /** How far (m) a pad's dirt is trodden out over the grass round it. */
 export const SPILL = 1.3;
-/** The spill's edge: tongues and crumbs past the pad's own rectangle (aGround), which stays whole. */
+/** The spill's edge: tongues and crumbs past the pad's own edges (aGround), which stays whole. */
 const FRAY = /* glsl */ `
-if ( gRect( vDirt.xz ) < - ${SPILL.toFixed(2)} * smoothstep( 0.28, 0.72, gN( vDirt.xz * 0.19 + 0.4 ) * 0.62 + gN( vDirt.xz * 0.83 + 0.1 ) * 0.38 ) ) discard;`;
+if ( gRect() < - ${SPILL.toFixed(2)} * smoothstep( 0.28, 0.72, gN( vDirt.xz * 0.19 + 0.4 ) * 0.62 + gN( vDirt.xz * 0.83 + 0.1 ) * 0.38 ) ) discard;`;
 
 /** Lays the scan over a dirt material's own picture; without the scan the material is left as it was. `spill`: it has pads trodden out past their edges (kit.ts pad: they need the ground's patch and its aGround). */
 export function withDirtScan<T extends THREE.MeshStandardMaterial>(mat: T, spill = false): T {

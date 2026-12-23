@@ -5,6 +5,7 @@
 import { SIDEWALK_W } from './constants';
 import { frameAt, inPlanRect, localX, localZ, planRect, rectCentre, type Frame, type PlanRect } from './frame';
 import { addProp, hashInts, type Block, type CityLayout, type Rect } from './layout';
+import { lineLength, pointAt } from './outline';
 
 /** A raised bed: its edge on the sidewalk, `STEP` m apart, each spot with the unit direction into the block and the bed's depth (m) there. */
 export interface WedgeBed {
@@ -140,6 +141,10 @@ function behind(L: CityLayout, b: Block): Behind {
     else if (g.side === 'W') r.minX -= LOOK + 6;
     else r.maxX += LOOK + 6;
     open.push([planRect(g.frame, r), 1]);
+  }
+  for (const d of L.plan.drives ?? []) {
+    for (let s = 0; s < lineLength(d.pts); s += 3) add(pointAt(d.pts, s), d.width / 2 + 1);
+    add({ x: d.pts[d.pts.length - 2]!, z: d.pts[d.pts.length - 1]! }, d.circle + 0.5);
   }
   return {
     buildings: [

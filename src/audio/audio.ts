@@ -14,10 +14,10 @@ import { PAYPHONE_SPEAKER } from '../sim/payphone';
 import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import type { VehicleKind, WeaponId } from '../sim/specs';
 import { attractionOf } from '../world/attractions';
-import { IDENTITY, inPlanRect, planRect, rectCentre, type PlanRect } from '../world/frame';
+import { rectCentre } from '../world/frame';
 import { LAKE_CENTRE } from '../world/country';
 import { lakeGap } from '../world/country/lakeland';
-import type { CityLayout, Rect } from '../world/layout';
+import type { Rect } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { Ambience, shoreInfo, whisperDue, type AmbienceFrame, type ShoreInfo } from './ambience';
 import { Barks, nearestCharacter } from './barks';
@@ -35,7 +35,7 @@ import { PoliceScanner } from './scanner';
 import { eagerClips, SpeechBank } from './speech';
 import { SPEECH, type BarkKind } from '../sim/speech';
 import { NodeTally } from './tally';
-import { vergesOf } from '../render/city/verges';
+import { softGroundAt } from '../render/city/verges';
 import { PA_RANGE, TrainVoice, type Hearing } from './trainVoice';
 import { DEFAULT_HORN, engineProfile } from './vehicleProfiles';
 
@@ -170,8 +170,6 @@ export class AudioEngine {
   private readonly glide = new Glider();
   private readonly ambFrame = {} as AmbienceFrame;
   private readonly shore = {} as ShoreInfo;
-  private softWorld: StaticWorld | null = null;
-  private softPatches: PlanRect[] = [];
   /** The water cut into the city (cove, basin, canal), for the surf bed. */
   private waterWorld: StaticWorld | null = null;
   private water: Rect[] = [];
@@ -1330,12 +1328,7 @@ export class AudioEngine {
     if (!finite(x, z)) return false;
     if (x >= world.bounds.beachStartX) return true;
     if (world.isOnRoad(x, z)) return false;
-    if (this.softWorld !== world) {
-      this.softWorld = world;
-      this.softPatches = softGroundRects(world.layout);
-    }
-    for (const r of this.softPatches) if (inPlanRect(r.frame, r, x, z)) return true;
-    return false;
+    return softGroundAt(world.layout, x, z);
   }
 
   private waterRects(world: StaticWorld): Rect[] {
@@ -1394,9 +1387,4 @@ export class AudioEngine {
     f.firePan = bearingPan(fire.x - L.x, fire.z - L.z, rx, rz);
     this.ambience!.update(dt, t, f);
   }
-}
-
-/** The ground the tyres roar louder on, apart from the beach: lawns, yards, dirt and the grass verges drawn on the sidewalks. */
-export function softGroundRects(layout: CityLayout): PlanRect[] {
-  return [...layout.ground.filter((g) => g.kind === 'grass' || g.kind === 'yard' || g.kind === 'dirt').map((g) => planRect(g.frame, g.rect)), ...vergesOf(layout).map((v) => planRect(IDENTITY, v.rect))];
 }

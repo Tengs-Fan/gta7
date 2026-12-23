@@ -669,7 +669,7 @@ function identitySign(view: CityView, b: Building): void {
 function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: GeoBuilder, relief: GeoBuilder, b: Building, block: Block, t: Tier, street: Set<Side>, uv: UvMode, color: RGB, style: FacadeStyle, lights: NightLights, shops: ShopKit | null, tower: ReturnType<typeof towerColors> | null = null, upper = true): void {
   const w = t.maxX - t.minX;
   const d = t.maxZ - t.minZ;
-  const lot = block.lot;
+  const lot = b.parcel?.rect ?? block.lot;
   const walls: TierWall[] = [
     { side: 'S', x0: t.minX, z0: t.maxZ, x1: t.maxX, z1: t.maxZ, u: 0, gap: lot.maxZ - t.maxZ },
     { side: 'E', x0: t.maxX, z0: t.maxZ, x1: t.maxX, z1: t.minZ, u: w, gap: lot.maxX - t.maxX },
