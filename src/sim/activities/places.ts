@@ -2,7 +2,7 @@
 // move with them: service vehicle depots, the hospital drop-off, the courier office, Lou's export board and the crane,
 // the garage across the street from the safehouse, the Pier Arcade and Azura Customs.
 
-import { IDENTITY, inPlanRect, localX, localZ, planRect, toWorld, worldHeading, type Frame, type PlanRect } from '../../world/frame';
+import { frameAt, inPlanRect, localX, localZ, planRect, toWorld, worldHeading, type Frame, type PlanRect } from '../../world/frame';
 import { mkRect } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { VehicleKind } from '../specs';
@@ -69,9 +69,9 @@ export function places(world: StaticWorld): Places {
   const police = poi(world, 'police');
   const lou = poi(world, 'lou');
   const bank = poi(world, 'bank');
-  const pier = world.layout.decks.find((d) => d.name === 'Azura Pier')!.rect;
+  const pier = world.layout.decks.find((d) => d.name === 'Azura Pier')!;
   const cranes = world.layout.props.filter((q) => q.kind === 'crane').sort((a, b) => a.x - b.x);
-  const crane = cranes[Math.floor(cranes.length / 2)] ?? { x: lou.x - 137, z: lou.z + 131 };
+  const crane = cranes[Math.floor(cranes.length / 2)] ?? { x: lou.x - 137, z: lou.z + 131, rot: 0 };
   // The parking lot across the street from the safehouse door: four bays along its east side, facing the wall.
   const bays = { x: 1.4, z: 25.2 };
   p = {
@@ -88,11 +88,11 @@ export function places(world: StaticWorld): Places {
     hospitalDrop: { ...by(hospital, 0, 6.5, -Math.PI / 2), radius: 8 },
     courier: { ...by(bank, -4.2, -9, Math.PI), radius: 7 },
     exportBoard: { ...by(lou, 6, 0, 0), heading: lou.heading },
-    crane: planRect(IDENTITY, mkRect(crane.x - 12, crane.z - 22, crane.x + 12, crane.z - 8)),
+    crane: planRect(frameAt(crane.x, crane.z, crane.x, crane.z, crane.rot), mkRect(crane.x - 12, crane.z - 22, crane.x + 12, crane.z - 8)),
     garageBays: [0, 1, 2, 3].map((k) => by(home, bays.x, bays.z + k * 3.4, Math.PI / 2)),
     garageMarker: by(home, -4.5, 20.6, 0),
     garageArea: area(home, bays.x - 3.4, bays.z - 2.2, bays.x + 3.4, bays.z + 3 * 3.4 + 2.2),
-    arcade: { x: pier.minX + 135, z: (pier.minZ + pier.maxZ) / 2 - 2.5, heading: Math.PI },
+    arcade: at({ ...pier.rect, frame: pier.frame }, pier.rect.minX + 135, (pier.rect.minZ + pier.rect.maxZ) / 2 - 2.5, Math.PI),
     customsBay: area(hospital, -10.5, 147, -2.5, 159),
     customsSign: by(hospital, -6.5, 146.5, 0),
   };

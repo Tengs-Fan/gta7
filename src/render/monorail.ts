@@ -248,7 +248,7 @@ export class MonorailView {
     m.stations.forEach((s, i) => this.addSign(m, s, i));
 
     this.train.name = 'monorail-train';
-    this.train.position.set(m.x, 0, m.z0);
+    this.train.position.set(m.x, 0, m.s0);
     const { body, windows, north, south, glow } = this.buildTrain(m.beamY);
     this.addTo(this.train, body, this.body, 'train-body', true);
     this.addTo(this.train, windows, this.windows, 'train-windows', false);
@@ -293,8 +293,8 @@ export class MonorailView {
   private buildLine(m: Monorail): THREE.BufferGeometry {
     const g = new GeoBuilder(true);
     const top = m.beamY;
-    const z0 = m.z0 - TRAIN_LENGTH / 2 - BEAM_OVERRUN;
-    const z1 = m.z1 + TRAIN_LENGTH / 2 + BEAM_OVERRUN;
+    const z0 = m.s0 - TRAIN_LENGTH / 2 - BEAM_OVERRUN;
+    const z1 = m.s1 + TRAIN_LENGTH / 2 + BEAM_OVERRUN;
     box(g, m.x - BEAM_W / 2, top - BEAM_D, z0, m.x + BEAM_W / 2, top, z1, BEAM, true);
     // The running surface the train's tyres have darkened, and the expansion joints over the pylons.
     box(g, m.x - BEAM_W / 2 + 0.06, top, z0, m.x + BEAM_W / 2 - 0.06, top + 0.01, z1, [0.42, 0.42, 0.41]);
@@ -549,7 +549,7 @@ export class MonorailView {
   update(t: number, night: number): void {
     const m = this.line;
     const s = trainAt(m, t);
-    this.train.position.z = s.z;
+    this.train.position.z = s.s;
     this.setDoors(doorsOpen(s.dwell), s.station < 0 ? 0 : m.stations[s.station]!.side);
     if (s.dir !== this.lampDir) {
       this.lampDir = s.dir;

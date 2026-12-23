@@ -16,6 +16,7 @@ import {
 } from './constants';
 import { buildOffshore, type Offshore } from './offshore';
 import { layRows, standOn, type Parcel } from './rows';
+import { layWedges } from './wedges';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
 import { settleTerrain, type Rise } from './terrain';
 
@@ -530,9 +531,10 @@ export type SiteId = (typeof SITES)[number]['id'] | 'ambulance' | 'firetruck';
 
 /**
  * The places that rows of buildings stand round on a plan that bends: `wide` along the street and `deep` (m), and west of
- * the building, within that width, the way out of the vehicle that stands ready there. The others keep the whole block.
+ * the building, within that width, the way out of the vehicle that stands ready there; `behind` it, within that depth, an
+ * alley (the bank's loading bay opens on it). The others keep the whole block.
  */
-const STANDS: Readonly<Record<string, { wide: number; deep: number; beside?: { id: SiteId; wide: number } }>> = {
+const STANDS: Readonly<Record<string, { wide: number; deep: number; beside?: { id: SiteId; wide: number }; behind?: number }>> = {
   safehouse: { wide: 15, deep: 15 },
   hospital: { wide: 44, deep: 28, beside: { id: 'ambulance', wide: 8 } },
   police: { wide: 34, deep: 24, beside: { id: 'firetruck', wide: 3.3 } },
@@ -541,7 +543,7 @@ const STANDS: Readonly<Record<string, { wide: number; deep: number; beside?: { i
   spray_hill: { wide: 14, deep: 14.5 },
   guns_south: { wide: 18, deep: 18 },
   guns_west: { wide: 18, deep: 18 },
-  bank: { wide: 42.2, deep: 28.2 },
+  bank: { wide: 42.2, deep: 29.6, behind: 1.4 },
   vera: { wide: 26, deep: 24 },
   garage: { wide: 19, deep: 17 },
   customs: { wide: 12, deep: 14 },
@@ -800,6 +802,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = cityPl
   buildCountry(layout);
   layout.firstQuaySignal = layout.props.length;
   layout.props.push(...quaySignals);
+  if (bent) layWedges(layout);
 
   // Once drown() has closed the bays' roads.
   if (!bent) {
@@ -1298,12 +1301,12 @@ function buildBlock(layout: CityLayout, block: Block, rng: Rng, specials: Specia
   }
 }
 
-/** A building in a row: on the building line, against its neighbours, its back as far off the parcel's as others keep. */
-function rowFootprint(row: Parcel, setback: number, rng: Rng): Rect {
+/** A building in a row: on the building line, against its neighbours (`beside` m off its parcel's sides there), its back as far off the parcel's as others keep. */
+function rowFootprint(row: Parcel, setback: number, beside: number, rng: Rng): Rect {
   const fp = { ...row.rect };
   const line = rng.range(0, 0.5);
   const back: Record<Side, Side> = { N: 'S', S: 'N', E: 'W', W: 'E' };
-  const by = (s: Side) => (row.fronts.includes(s) ? line : row.fronts.length === 1 && row.fronts[0] === back[s] ? setback : 0.1);
+  const by = (s: Side) => (row.fronts.includes(s) ? line : row.fronts.length === 1 && row.fronts[0] === back[s] ? setback : beside);
   fp.minZ += by('N');
   fp.maxZ -= by('S');
   fp.maxX -= by('E');
@@ -1333,13 +1336,13 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
   }
   for (const s of [...SPECIALS, ...SITES]) {
     if (!inBlock(block, s)) continue;
-    const { wide, deep, beside } = STANDS[s.id]!;
+    const { wide, deep, beside, behind = 0 } = STANDS[s.id]!;
     const stand = standOn(block.outline, sides, s.side, wide, deep, taken);
     if (!stand) throw new Error(`No room for ${s.id}`);
     taken.push(stand);
     const { frame } = stand;
     const before = marks(layout);
-    const lot = mkRect(stand.minX + (beside?.wide ?? 0), stand.minZ, stand.maxX, stand.maxZ);
+    const lot = mkRect(stand.minX + (beside?.wide ?? 0), stand.minZ, stand.maxX - behind, stand.maxZ);
     const own: Block = { ...block, frame, lot };
     if ('kind' in s) {
       buildBlock(layout, own, rng, [s], reserved, [lot], true);
@@ -1349,6 +1352,7 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
       (layout.sites ??= {})[s.id] = stand;
       reserved.push(planRect(frame, frontageSpan(layout, own, s.side, lot, 1, 0)));
     }
+    if (behind) layout.ground.push({ frame: IDENTITY, rect: mkRect(lot.maxX, stand.minZ, stand.maxX, stand.maxZ), kind: 'plaza' });
     if (beside) {
       const way = mkRect(stand.minX, stand.minZ, lot.minX, stand.maxZ);
       layout.ground.push({ frame: IDENTITY, rect: way, kind: 'plaza' });
@@ -1462,7 +1466,7 @@ function makeParcel(layout: CityLayout, p: Rect, block: Block, rng: Rng, distCen
       break;
   }
 
-  const fp = row ? rowFootprint(row, setback, rng) : insetRect(p, setback);
+  const fp = row ? rowFootprint(row, setback, roof === 'gable' ? 1.2 : 0.1, rng) : insetRect(p, setback);
   // Random asymmetric shrink of one side for variety (never grows the footprint).
   if (row) {
     // Its neighbours stand against it.

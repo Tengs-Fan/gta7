@@ -2,7 +2,7 @@
 // solid (staticWorld.ts gives each a thin collider after every other, so no older one changes its number) but are not props:
 // nothing breaks them, and no prop's number depends on them.
 
-import { toWorld } from './frame';
+import { inPlanRect, toWorld } from './frame';
 import { hashInts, type Side } from './layout';
 import type { StaticWorld } from './staticWorld';
 
@@ -50,7 +50,7 @@ export function parkLamps(world: StaticWorld): ParkLamp[] {
   const L = world.layout;
   const out: ParkLamp[] = [];
   // People get on and off the monorail at the foot of its stations' towers.
-  const byStation = (x: number, z: number) => L.monorail.stations.some(({ tower: t }) => x > t.minX - STATION_CLEAR && x < t.maxX + STATION_CLEAR && z > t.minZ - STATION_CLEAR && z < t.maxZ + STATION_CLEAR);
+  const byStation = (x: number, z: number) => L.monorail.stations.some((s) => inPlanRect(s.frame, s.tower, x, z, STATION_CLEAR));
   const put = (x: number, z: number, on: ParkLamp['on']): boolean => {
     if (world.isOnRoad(x, z) || !world.isFree(x, z, 0.7) || byStation(x, z) || onWalk(world, x, z) || L.openSpots.some((s) => Math.hypot(s.x - x, s.z - z) < 3.5)) return false;
     out.push({ x, y: world.groundHeight(x, z), z, on });
