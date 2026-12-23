@@ -1378,7 +1378,7 @@ export class GameRenderer {
     const night = this.env.night;
     this.city.wet.uniforms.uWetNight.value = night;
     this.lightSprites.haze.update(night, rain, this.bufferSize.y / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));
-    this.streetLighting.update(cam.position, night, dt);
+    this.streetLighting.update(cam.position, this.env.lamps, dt);
     this.lampShadows.update(subject ? this.tmpV.set(subject.x, subject.y + 1, subject.z) : cam.position);
     this.city.update(night, hours, this.time, rain);
     this.city.detail(cam.position.x, cam.position.z, this.cameraCtl.baseFov / cam.fov);
@@ -1392,7 +1392,7 @@ export class GameRenderer {
     if (!this.software) this.props.cull(cam.position.x, cam.position.z, cityReach, reach, this.cameraCtl.baseFov / cam.fov);
     this.sites.cull(cam.position.x, cam.position.z, cityReach);
     // Signals run on the sim clock, the one drivers and pedestrians obey.
-    this.props.update(this.time, night, sim ? sim.time : this.time);
+    this.props.update(this.time, night, sim ? sim.time : this.time, this.env.lamps);
     this.props.setWind(weather?.wind ?? NO_WIND);
     this.turbines.update(dt, this.time, night, weather?.wind ?? NO_WIND, this.env.smokeLight);
     this.props.setOccluderView(cam.position, sim ? this.cameraCtl.occlusionSubject() : null);

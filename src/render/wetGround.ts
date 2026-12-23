@@ -166,6 +166,8 @@ const FILM_MIRROR = 0.5;
 const PUDDLE_MIRROR = 0.95;
 /** Without that frame (Low, and what it does not show): what a street mirrors by night, against the city's mean light. */
 const NIGHT_MIRROR = 0.25;
+/** The share of the lamps' light a wet road does not scatter back, over what its darker albedo loses. */
+const LAMP_SINK = 0.45;
 /** How bright a lamp's image is against the lamp, where the water mirrors all it can: in the film, and in a puddle. */
 const FILM_IMAGE = 0.32;
 const PUDDLE_IMAGE = 0.8;
@@ -211,6 +213,10 @@ ${street ? FS_STREET : ''}
     wetF = ( 0.02 + 0.98 * wetF2 * wetF2 * wetF ) * mix( ${FILM_MIRROR} * mix( 0.6, 1.0, wetFilm ), ${PUDDLE_MIRROR}, wetPuddle );
     vec3 wetElse = reflectedLight.indirectSpecular * mix( 1.0, ${NIGHT_MIRROR}, uWetNight );
     reflectedLight.indirectSpecular = mix( reflectedLight.indirectSpecular, wetStreet * ( 0.25 * wetF ) + wetElse * ( 1.0 - 0.25 * wetSeen ), wetShine );
+    // Under a lamp a wet road stays dark: the film keeps in much of the light that a dry one scatters back.
+    float wetSink = 1.0 - ${LAMP_SINK} * uWetNight * wetShine;
+    reflectedLight.directDiffuse *= wetSink;
+    reflectedLight.indirectDiffuse *= wetSink;
     vec3 wetSum = vec3( 0.0 );
     for ( int i = 0; i < ${WET_LIGHTS}; i ++ ) {
       if ( i >= uWetLightN ) break;

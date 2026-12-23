@@ -2302,12 +2302,12 @@ export class PropsView {
 
   /**
    * `time` drives the decorative animation only. `signalTime` must be the simulation clock
-   * (sim.time) so the bulbs show the phase that drivers and pedestrians obey.
+   * (sim.time) so the bulbs show the phase that drivers and pedestrians obey. `lamps`: how strongly the street lamps shine.
    */
-  update(time: number, night: number, signalTime: number): void {
+  update(time: number, night: number, signalTime: number, lamps = night): void {
     this.windUniforms.uWindTime.value = time;
     // Lamps: the bulb, its halo added on top and the pool under it (see LAMP_HALO).
-    const k = night;
+    const k = lamps;
     // By day the lens is frosted glass, a pale grey under the dark housing that shows from a car below; lit at night as before.
     this.bulbMat.color.setRGB(0.5 + k * 1.1, 0.5 + k * 0.84, 0.49 + k * 0.43);
     this.poolMat.opacity = k * LAMP_POOL_GAIN;
@@ -2315,7 +2315,7 @@ export class PropsView {
       this.lampHalos.material.color.copy(LAMP_HALO_COLOR).multiplyScalar(k);
       this.lampHalos.visible = k > 0.02;
     }
-    for (const m of this.adMaterials) m.emissiveIntensity = 0.12 + k * 1.1;
+    for (const m of this.adMaterials) m.emissiveIntensity = 0.12 + night * 1.1;
     // Signals: unlit LEDs dimmer at night, with no daylight on them.
     const palette = this.litColors;
     const dim = 1 - 0.75 * night;
