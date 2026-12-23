@@ -174,10 +174,14 @@ const OLD = /* glsl */ `#include <color_fragment>
 {
   vec3 n = abs( normalize( vOldUp ) );
   vec2 k = n.y > 0.6 ? vOldAt.xz : n.x > n.z ? vOldAt.zy : vOldAt.xy;
-  vec3 fine = texture2D( uOldScan, k * 1.7 ).rgb;
-  vec3 mid = texture2D( uOldScan, k.yx * 0.43 + 0.37 ).rgb;
-  float broad = texture2D( uOldScan, k * 0.083 + 0.71 ).g;
-  float run = texture2D( uOldScan, vec2( k.x * 0.31, k.y * 0.028 ) ).g * 0.7 + 0.3 * mid.g;
+  // At a level of our own: the runs are drawn out eleven times, which the card would filter in as many steps as it is allowed.
+  vec2 kw = fwidth( k );
+  float level = 0.5 * log2( max( kw.x * kw.y, 1e-12 ) ) + log2( float( textureSize( uOldScan, 0 ).x ) );
+  vec3 fine = textureLod( uOldScan, k * 1.7, level + 0.77 ).rgb;
+  vec3 mid = textureLod( uOldScan, k.yx * 0.43 + 0.37, level - 1.22 ).rgb;
+  float wall = 1.0 - smoothstep( 0.4, 0.8, n.y );
+  // Patches metres across, by sum: a third read of the scan would show no more.
+  float broad = 0.5 + 0.11 * ( sin( k.x * 0.9 + 1.7 * sin( k.y * 0.53 + 0.4 ) ) + sin( k.y * 1.27 + 1.3 * sin( k.x * 0.41 + 2.0 ) ) );
   // Joints of ashlar, every block of its own bed.
   vec2 q = vCut;
   float course = floor( q.y );
@@ -191,7 +195,7 @@ const OLD = /* glsl */ `#include <color_fragment>
   float age = OLD_AGE;
   diffuseColor.rgb *= mix( 1.0, ( 0.55 + 0.9 * fine.g ) * ( 0.72 + 0.56 * mid.g ) * ( 0.6 + 0.8 * broad ) * ( 0.88 + 0.24 * bed ), age );
   // Where the rain runs it is black with soot and algae, where it never comes pale.
-  float wall = 1.0 - smoothstep( 0.4, 0.8, n.y );
+  float run = textureLod( uOldScan, vec2( k.x * 0.31, k.y * 0.028 ), level - 1.69 ).g * 0.7 + 0.3 * mid.g;
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.075, 0.074, 0.062 ), age * wall * 0.42 * smoothstep( 0.5, 0.74, run ) );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.12, 0.118, 0.09 ), age * ( 1.0 - wall ) * 0.55 * smoothstep( 0.4, 0.6, mid.r ) );
   // Lichen: grey-green rosettes, a few of them orange.

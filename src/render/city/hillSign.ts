@@ -218,7 +218,7 @@ export class HillSign {
   float sheet = fract( sin( dot( id, vec2( 12.99, 78.23 ) ) ) * 43758.5 );
   vec2 rv = vec2( e.x - 0.05, ( fract( q.y / 0.19 ) - 0.5 ) * 0.19 );
   float rivet = ( 1.0 - smoothstep( 0.008, 0.014 + w.x, length( rv ) ) ) * ( 1.0 - smoothstep( 0.01, 0.03, w.x ) );
-  float run = exp( - ( cell.y * 0.5 - q.y ) * 2.2 ) * smoothstep( 0.52, 0.8, texture2D( uScan, vec2( lp.x * 0.9, lp.y * 0.05 ) ).r * 1.6 );
+  float run = exp( - ( cell.y * 0.5 - q.y ) * 2.2 ) * smoothstep( 0.52, 0.8, textureLod( uScan, vec2( lp.x * 0.9, lp.y * 0.05 ), log2( max( 0.9 * length( fwidth( lp.xy ) ), 1e-6 ) * float( textureSize( uScan, 0 ).x ) ) ).r * 1.6 );
   diffuseColor.rgb *= ( 0.9 + 0.13 * sheet ) * ( 1.0 - 0.6 * seam ) * ( 1.0 - 0.35 * rivet );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.09, 0.04 ), 0.55 * run );
 }`);
