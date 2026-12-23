@@ -548,9 +548,10 @@ function updateTellers(sim: Sim, b: Bank, h: Heist, by: PlayerSlot, dt: number):
       h.nerve = b.rng.range(...NERVE) + 2;
       return;
     }
-    c.brain!.mode = 'shop';
-    c.shopAct = 2;
     stand(c, b.place.heading(Math.PI), dt);
+    // One hand still up, the other on its way down (peds.ts cowerHandsUp).
+    cower(c, by.character, true);
+    c.shopAct = 2;
     h.reach.timer -= dt;
     if (h.reach.timer <= 0) raise(sim, b, by);
     return;

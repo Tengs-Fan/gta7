@@ -2550,11 +2550,22 @@ export class CrowdView {
       this.guard(b, s, blow, combo, a.yaw);
       free = 0;
     } else if (handsUp) {
+      if (c.shopAct !== 2) b.pressing = -1;
+      else if (b.pressing < 0) b.pressing = this.time;
+      const down = b.pressing < 0 ? 0 : smoothstep(0.1, 1.5, this.time - b.pressing);
       for (const side of [0, 1] as const) {
         const sg = side ? -1 : 1;
         S.pa.copy(side ? S.shR : S.shL).addScaledVector(high, 0.3 * s).addScaledVector(left, sg * 0.17 * s).addScaledVector(fwd, 0.12 * s);
         pole.copy(left).multiplyScalar(sg).addScaledVector(high, -0.7).addScaledVector(fwd, -0.2);
-        this.palmOn(b, side, S.pa, S.pb.copy(high).addScaledVector(left, sg * 0.12), fwd, pole, 0);
+        S.pb.copy(high).addScaledVector(left, sg * 0.12);
+        S.d1.copy(fwd);
+        if (side && down > 0) {
+          // The bank's teller (sim/bank.ts): the right hand sinks to the button on the counter, palm down.
+          S.pa.addScaledVector(high, -0.62 * s * down).addScaledVector(fwd, 0.46 * s * down);
+          S.pb.lerp(fwd, down).normalize();
+          S.d1.lerp(high, -down).normalize();
+        }
+        this.palmOn(b, side, S.pa, S.pb, S.d1, pole, 0);
       }
       free = 0;
     } else if (entering && !walk) {

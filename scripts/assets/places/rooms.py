@@ -99,7 +99,7 @@ TINT = {'label0': 0xbfd6e0, 'label1': 0x24120c, 'label2': 0xb8702a, 'label3': 0x
 def row(fr, a0, a1, z, deep, room, kinds, r, thin=.06):
     """One shelf's goods from a0 to a1, each a few facings wide; now and then a gap where one sold out."""
     a = a0 + .01; last = None
-    while a < a1 - .05:
+    while kinds and a < a1 - .05:
         k = r.choice(kinds); cell = r.choice(k[1])
         if cell == last: continue
         last = cell; w = k[2] * (2 if k[0] in ('can', 'bottle') else 1) + .008; h = min(k[3] * r.uniform(.94, 1.04), room - .02); n = r.randint(2, 4) if w < .15 else r.randint(1, 3)

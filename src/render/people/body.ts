@@ -173,6 +173,8 @@ export class Body {
   /** A blow: how far he is bent by it (x, z of the way it pushes him, rad) and turned, and how fast. */
   private readonly bent = { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0, head: 1, spring: 16 };
   readonly blow = { x: 0, z: 0, force: 0, zone: 'body', kind: '', time: -1 };
+  /** Since when, hands up, he has had one of them on its way down to a button; -1: he has not. */
+  pressing = -1;
   doll: Ragdoll | null = null;
   private rise = 0;
 

@@ -4,7 +4,20 @@ SLAB, BLACK, COURSES = 10, 11, 12
 BRONZE, BRASS, WALNUT, IVORY, STONE = 0x4a3520, 0xb08d4a, 0x6b4a32, 0xe4ddcc, 0xd9d0c0
 MGATE, MVAULT, MLOAD = Mesh(), Mesh(), Mesh()  # the gate, x from its left post; the vault's door, from its hinge; one load of money, from its corner
 
-BINDERS = [('packet', ['side', 'box13', 'box8', 'plain'], .06, .3, .2)]
+EMPTY = [[]] * 5
+def binders(fr, L, zs, seed):
+    """Files on the office's shelves: black, navy, green and red backs in runs of one colour, a pale label on each, here and there a gap."""
+    r = random.Random(seed)
+    for z in zs:
+        a = .04
+        while a < L - .1:
+            tint = r.choice([0x1d2024, 0x1d2024, 0x22324e, 0x27402f, 0x5a2226, 0x8a8478])
+            for _ in range(r.randint(3, 8)):
+                if a > L - .1: break
+                if r.random() > .06:
+                    o = .35 - r.uniform(0, .012); box(fr, a, a + .064, .1, o, z + .003, z + .305, PLAIN, tint, .25, 'bu', mesh=MG)
+                    quad(fr, [(a + .012, o + .002, z + .17), (a + .052, o + .002, z + .17), (a + .052, o + .002, z + .265), (a + .012, o + .002, z + .265)], (0, 1, 0), PLAIN, 0xe6e0d0, .1, mesh=MG)
+                a += .067
 def tiles_of(L, n): return [(L * k / n, L * (k + 1) / n) for k in range(n)]
 def plane(fr, a0, a1, z0, z1, layer, tint=0xffffff, gloss=0, o=0, step=5.5):
     """A wall in pieces, none longer than `step`, so that each finds its place on the light map."""
@@ -133,6 +146,8 @@ def bank():
         a = x - c['x0']; l, q = posts[k] - c['x0'] + .03, posts[k + 1] - c['x0'] - .03
         for a0, a1, z0, z1 in ((l, a - .24, h, 2.28), (a + .24, q, h, 2.28), (a - .24, a + .24, h + .2, 2.28)): glass(shift(f, 0, -go), a0, a1, 0, z0, z1)
         box(f, a - .25, a + .25, -go - .012, -go + .012, h + .19, h + .205, PLAIN, BRASS, .7); lathe(shift(f, a, -go + .12), 0, 0, 2.5, [(.1, 0), (.1, .1), (.02, .13)], BRASS, gloss=.7, seg=10, arc=math.pi); box(f, a - .14, a + .14, -go + .03, -go + .05, 2.27, 2.55, PLAIN, BRONZE, .4, '', mesh=MG); quad(f, [(a - .12, -go + .053, 2.33), (a + .12, -go + .053, 2.33), (a + .12, -go + .053, 2.53), (a - .12, -go + .053, 2.53)], (0, 1, 0), cell=f'num{k}', emit=.35)
+        # (The alarm: a red button on a steel plate by the teller's right hand; crowd.ts puts it there.)
+        lathe(shift(f, a - .36, -dp + .08), 0, 0, h, [(.055, 0), (.055, .012), (.04, .016)], 0xb8bcc0, gloss=.7, seg=12, arc=2 * math.pi); lathe(shift(f, a - .36, -dp + .08), 0, 0, h + .012, [(.032, 0), (.032, .022), (.022, .032), (.001, .034)], 0xd01810, gloss=.6, seg=12, arc=2 * math.pi)
         monitor(x + .5, c['d1'] - .12, h, math.pi); box(f, a - .22, a + .2, -dp + .04, -go - .08, h, h + .1, PLAIN, 0x3a3c3e, .4, 'u'); PANELS.append((x, c['d0'] - .1, 2.9, .3, .2, .9, (1, .9, .74))) if k < 4 else None
     box(north(e['x0'], e['d0']), 0, 1.0, -.7, 0, 0, 2.35, LAM, WALNUT, .35, 'blu'); [chair(q['x'] + .1, q['d'] + .5, 0) for q in P['tellers']]; box(fs, 2, 4.4, .02, .5, 0, 1.0, LAM, 0x54392a, .3, 'bu'); box(fs, 5.4, 6.3, .02, .55, 0, 1.4, METAL, 0x6a6e70, .4, 'bu')
     # --- the hall's furniture: columns, lamps, ropes, the high desk, sofas, the loan desk, machines, plants.
@@ -148,7 +163,7 @@ def bank():
     f = east(5.56, 0)
     for a, b in ((.36, 4.3), (5.3, 6.2)):
         n = max(1, round((b - a) / 1.3)); [box(f, a + (b - a) * k / n - .025, a + (b - a) * k / n + .025, -.03, .03, 0, 2.7, PLAIN, BRONZE, .5, 'tu') for k in range(n + 1)]; box(f, a, b, -.03, .03, 0, .1, PLAIN, BRONZE, .5, 'u'); glass(f, a + .02, b - .02, 0, .1, 2.65)
-    box(f, .36, 6.2, -.05, .05, 2.65, 2.78, PLAIN, BRONZE, .5); q = s['officeDesk']; desk(q['x0'], q['x1'], q['d0'], q['d1']); monitor(2.1, 3.2, .76, math.pi); chair(2.6, 4.25, 0, 0x5a2a1c); [chair(x, 1.9, math.pi, 0x3a2a22) for x in (2.1, 3.2)]; q = s['officeShelf']; shelves(east(0, q['d0']), 2.2, .4, [.16, .56, .96, 1.36, 1.7], 2, BINDERS, 7, back=LAM, tint=0x6a4a30, frame=0x54392a, tickets=False); shelves(east(0, q['d0'] + 2.2), 2.2, .4, [.16, .56, .96, 1.36, 1.7], 2, BINDERS, 8, back=LAM, tint=0x6a4a30, frame=0x54392a, tickets=False); picture(north(0, 6.17), 2.8, 2.0, 1.5, .64, 'bankSave', .03, BRASS); pendant(2.8, 3.2, 2.6, .7)
+    box(f, .36, 6.2, -.05, .05, 2.65, 2.78, PLAIN, BRONZE, .5); q = s['officeDesk']; desk(q['x0'], q['x1'], q['d0'], q['d1']); monitor(2.1, 3.2, .76, math.pi); chair(2.6, 4.25, 0, 0x5a2a1c); [chair(x, 1.9, math.pi, 0x3a2a22) for x in (2.1, 3.2)]; q = s['officeShelf']; shelves(east(0, q['d0']), 2.2, .4, [.16, .56, .96, 1.36, 1.7], 2, EMPTY, 7, back=LAM, tint=0x6a4a30, frame=0x54392a, tickets=False); shelves(east(0, q['d0'] + 2.2), 2.2, .4, [.16, .56, .96, 1.36, 1.7], 2, EMPTY, 8, back=LAM, tint=0x6a4a30, frame=0x54392a, tickets=False); [binders(east(0, q['d0'] + 2.2 * k), 2.2, [.16, .56, .96, 1.36, 1.7], 7 + k) for k in (0, 1)]; picture(north(0, 6.17), 2.8, 2.0, 1.5, .64, 'bankSave', .03, BRASS); pendant(2.8, 3.2, 2.6, .7)
     # --- behind the gate: the passage, the corridor to the bay, their low ceiling and the signs that show the way out.
     ceiling(13.5, 22.9, ys, 17.7, low, 0xe6e2d8); ceiling(13.5, 15.1, 17.7, D, low, 0xe6e2d8, layer=CEIL); ceiling(17.2, 24.1, 18.2, D, low, 0xb8b6b0)
     vl, vr = V['x'] - V['half'], V['x'] + V['half']; fi = south(22.9, ys); plane(fi, 0, 22.9 - G['x1'], 0, low, COURSES, 0xcfc8ba, .1); plane(fi, 22.9 - G['x0'], 9.4, 0, low, COURSES, 0xcfc8ba, .1); plane(fi, 22.9 - G['x1'], 22.9 - G['x0'], 2.5, low, COURSES, 0xcfc8ba, .1); plane(north(vr + 1.0, 17.7), 0, 22.9 - vr - 1.0, 0, low, COURSES, 0xcfc8ba, .1); plane(west(22.9, 17.7), 0, 2.3, 0, low, COURSES, 0xcfc8ba, .1)
