@@ -12,7 +12,7 @@ import { CAUSEWAY } from '../../world/country';
 import { mkRect, rectsMinus, rectsOverlap, type Rect } from '../../world/layout';
 import { riseBounds } from '../../world/terrain';
 import { withTerrainFog } from '../city/facadeShader';
-import { NO_RECT, setGroundAttribute } from '../city/surfaces';
+import { NO_EDGE, setGroundAttribute } from '../city/surfaces';
 import { GeoBuilder, type UvMode } from '../geo';
 import { COUNTRY_CELL } from '../quality';
 import type { CountryView } from './index';
@@ -143,7 +143,7 @@ export function buildCountryGround(view: CountryView): void {
       if (verge) for (const g of [near.grass, far.grass]) g.flat(verge.minX, verge.minZ, verge.maxX, verge.maxZ, 0, grassUv);
       const mesh = (g: GeoBuilder, mat: THREE.Material, name: string) => {
         if (g.vertexCount === 0) return null;
-        const m = new THREE.Mesh(setGroundAttribute(g.build(), [], NO_RECT), mat);
+        const m = new THREE.Mesh(setGroundAttribute(g.build(), [], NO_EDGE), mat);
         m.name = name;
         return m;
       };

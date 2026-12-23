@@ -10,7 +10,7 @@ import { CROSSWALK_W, LANE_W } from '../../world/constants';
 import { mkRect, rectContains, type Rect } from '../../world/layout';
 import type { RoadNode } from '../../world/roads';
 import { quadLine } from '../city/shared';
-import { NO_RECT, setGroundAttribute, type GroundRange } from '../city/surfaces';
+import { NO_EDGE, setGroundAttribute, type GroundRange } from '../city/surfaces';
 import { GeoBuilder } from '../geo';
 import { COUNTRY_CELL } from '../quality';
 import type { CountryView } from './index';
@@ -109,7 +109,7 @@ export function buildCountryRoads(view: CountryView): void {
   gravelMat.polygonOffset = true;
   gravelMat.polygonOffsetFactor = -1;
   gravelMat.polygonOffsetUnits = -1;
-  view.add(setGroundAttribute(gravel.build(), [], NO_RECT), gravelMat, { name: 'country-shoulders', split: false });
+  view.add(setGroundAttribute(gravel.build(), [], NO_EDGE), gravelMat, { name: 'country-shoulders', split: false });
   const paint = (color: number) => withWornPaint(view.city.wet.patch(new THREE.MeshStandardMaterial({ color, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
   view.add(white.build(), paint(0xe6e6e0), { name: 'country-markings-white', split: false });
   view.add(yellow.build(), paint(0xe8b923), { name: 'country-markings-yellow', split: false });
