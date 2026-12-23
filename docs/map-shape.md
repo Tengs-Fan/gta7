@@ -21,6 +21,9 @@ This page is the contract for changing that. It replaces "The road network stays
 - What hangs on a POI as an offset (`sim/activities/places.ts`: bays, depots, the crane) goes through the POI's block frame; `wallLamps.ts` through its garage's.
 - `housePaving()` returns rectangles that carry their frame.
 - `src/render/city/{parks,parkGround,flowerBeds,lanterns}.ts` are the streets builder's.
+- `Street.trimA`, `trimB`: metres along `pts` from each end to where the junction stops, the one number for lane ends, crossings, signals, stop lines and paint. Against each neighbouring arm at angle t with half width h2 (its own h1): (h2 + h1 cos t) / sin t, the larger of the two sides; an arm nearly straight across counts for nothing. The zebra lies from trim to trim + `CROSSWALK_W`, lanes start and end after it.
+- `layout.kerbs` (`pts`, `kind: 'ring' | 'quay'`): kerbs that belong to no block, built and walked like an outline.
+- `layout.coast` (`pts`, `edge` per edge: quay, beach, rock or cliff): closed curves, land inside, clockwise from above. `layout.beach` (`top`, `foot`): the sand falls evenly between two lines with the same number of points. `baseGround` is the only truth about water and land; maps for shaders are baked from it.
 
 ## Stages
 
