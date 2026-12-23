@@ -6,6 +6,7 @@
 import { formatMoney } from '../../core/math';
 import type { Vehicle } from '../entities';
 import type { Progress } from '../progress';
+import { isOwnCar } from '../ownCar';
 import { registerSaveCodec } from '../saveExt';
 import { VEHICLE_SPECS, type VehicleKind } from '../specs';
 import { places } from './places';
@@ -79,6 +80,10 @@ function updateExport(host: ActivityHost, j: ExportJob): void {
   }
   if (j.judged === v || v.speed >= CRANE_SPEED) return;
   j.judged = v;
+  if (isOwnCar(v)) {
+    host.say('Lou: Not your own truck, baby. Six years I kept it for you.', 3);
+    return;
+  }
   const p = sim.progress;
   const done = exportDone(p);
   const entry = v.missionTag || v.destroyed ? null : exportMatch(p, v);

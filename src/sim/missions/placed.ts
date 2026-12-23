@@ -32,10 +32,15 @@ export function putSomebody(m: MissionCtx, who: string, look: Appearance, at: { 
   c.brain = makeBrain('stand');
   c.brain.homeX = at.x;
   c.brain.homeZ = at.z;
-  let all = placed.get(sim);
-  if (!all) placed.set(sim, (all = []));
-  all.push({ c, m, met: false });
+  place(m, c);
   return c;
+}
+
+/** Sees to somebody the job has put out (his `contact` is set) as putSomebody's are seen to: he stands where he is told, and goes when nobody can see it. */
+export function place(m: MissionCtx, c: Character): void {
+  let all = placed.get(m.sim);
+  if (!all) placed.set(m.sim, (all = []));
+  all.push({ c, m, met: false });
 }
 
 /** Takes away whoever an earlier attempt or job left standing. */

@@ -92,7 +92,7 @@ export const WORK_CAST: Readonly<Record<NonNullable<Appearance['wear']>, { m: re
   shirt: { m: ['business_male_06', 'business_male_02'], f: ['business_female_01', 'female_adult_05'] },
 };
 /** The story's contacts (sim/missions/people.ts), whom nobody else looks like. */
-export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'], owner: ['business_male_06'], sergeant: ['police_male_07'], teo: ['male_adult_16'], marisol: ['female_adult_11'], pepe: ['male_adult_05'] };
+export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'], owner: ['business_male_06'], sergeant: ['police_male_07'], teo: ['male_adult_16'], marisol: ['female_adult_11'], pepe: ['male_adult_05'], walt: ['male_adult_03'] };
 
 const X = new THREE.Vector3(1, 0, 0);
 const LIDS = [[0, 1], [1, 1], [0, -1], [1, -1]] as const;

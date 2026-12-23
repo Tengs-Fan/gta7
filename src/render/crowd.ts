@@ -40,6 +40,7 @@ import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnv
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
 import { uploadLive } from './fx/upload';
 import { LEAF, NOTE, leafGeometry, leafTexture } from './ledgerPage';
+import { cakeGeometry, cakeTexture, keysGeometry } from './presents';
 import { GUN_IDS, gunGeometry, heldModel, HELD_IDS, type GunId } from './weaponModels';
 
 const MAX = 240;
@@ -1087,6 +1088,8 @@ const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.
 const ENVELOPE = { w: 0.115, h: 0.215 } as const;
 /** Paper held out: how far its face is turned up (rad), and from the middle of the palm to the paper and to the edge under the thumb (m). */
 const PAPER = { up: 1.08, off: 0.024, thumb: 0.06 } as const;
+/** What lies on an open palm is this far (m) above its middle. */
+const PALM_UP = 0.022;
 /** Someone helping goes down this much nearer whoever lies there than he stands (m). */
 const KNEELS_IN = 0.3;
 /** Someone smoking draws on his cigarette once in this long (s). */
@@ -1172,6 +1175,8 @@ export class CrowdView {
   private readonly envelope: Part;
   private readonly leaf: Part;
   private readonly note: Part;
+  private readonly cake: Part;
+  private readonly keys: Part;
   private readonly cigarette: Part;
   /** One puff of someone smoking: off the lit end, which glows by `draw` (0..1), or the breath from his lips going `way` (Effects). */
   smoke: ((what: 'tip' | 'breath', at: THREE.Vector3, way: THREE.Vector3, draw: number) => void) | null = null;
@@ -1361,6 +1366,11 @@ export class CrowdView {
     this.note = make(leafGeometry(NOTE), 1);
     this.note.mesh.name = 'held-note';
     (this.note.mesh.material as THREE.MeshStandardMaterial).map = leafTexture(true);
+    this.cake = make(cakeGeometry(), 1);
+    this.cake.mesh.name = 'held-cake';
+    (this.cake.mesh.material as THREE.MeshStandardMaterial).map = cakeTexture();
+    this.keys = make(keysGeometry(), 1);
+    this.keys.mesh.name = 'held-keys';
     this.cigarette = make(cigaretteGeometry(), 24);
     this.cigarette.mesh.name = 'held-cigarette';
     // Melee weapons and throwables (weaponModels.ts heldModel): along +y out of the fist, coloured by their vertices.
@@ -1956,7 +1966,7 @@ export class CrowdView {
     this.camX = camX;
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
-    this.phone.n = this.envelope.n = this.leaf.n = this.note.n = 0;
+    this.phone.n = this.envelope.n = this.leaf.n = this.note.n = this.cake.n = this.keys.n = 0;
     this.cigarette.n = 0;
     this.frame++;
     this.time += dt;
@@ -2092,6 +2102,8 @@ export class CrowdView {
     finish(this.envelope);
     finish(this.leaf);
     finish(this.note);
+    finish(this.cake);
+    finish(this.keys);
     finish(this.cigarette);
     const far = this.far;
     far.geometry.instanceCount = far.n;
@@ -2661,7 +2673,11 @@ export class CrowdView {
       } else {
         this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.25), S.d1.copy(high), pole);
         const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
-        if (gun) {
+        if (c.talk.gives === 'cake' || c.talk.gives === 'keys') {
+          const part = c.talk.gives === 'cake' ? this.cake : this.keys;
+          S.inst.makeBasis(left, high, fwd).setPosition(S.pa.addScaledVector(high, PALM_UP));
+          this.put(part, S.inst, 0xffffff);
+        } else if (gun) {
           // Flat on the palm, the grip to whoever takes it, the muzzle aside and a little back at himself.
           const y = S.pb.copy(fwd).multiplyScalar(-0.94).addScaledVector(left, -0.34).normalize();
           const x = S.d1.copy(high).negate();
