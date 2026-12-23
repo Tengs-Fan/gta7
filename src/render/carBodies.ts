@@ -12,6 +12,13 @@ import { LENS_UV, PLATE_UV, type CarModel, type CarParts, type ModelLamp } from 
 /** The file each kind is drawn with. */
 const FILES: Readonly<Partial<Record<VehicleKind, string>>> = {
   sedan: 'veh.car.sedan',
+  taxi: 'veh.car.sedan',
+  police: 'veh.car.police',
+  compact: 'veh.car.compact',
+  sports: 'veh.car.sports',
+  muscle: 'veh.car.muscle',
+  pickup: 'veh.car.pickup',
+  van: 'veh.car.van',
 };
 
 export function carFile(kind: VehicleKind): string | null {

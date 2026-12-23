@@ -22,9 +22,13 @@ def cushion(p, w, h, d, m, n=2.6, nu=9, nv=14):
     p.tris(xf(m, P), rot(m, N))
 
 
-def inside(c, P, gap=0.035):
-    """Points moved towards the middle of the car until they lie `gap` within its skin."""
+def inside(c, P, gap=0.035, sink=0.0):
+    """Points moved towards the middle of the car until they lie `gap` within its skin, first down by up to `sink` (under a bonnet)."""
     P = P.copy()
+    y0 = P[:, 1].copy()
+    for _ in range(10 if sink else 0):
+        f = c(P[:, 0], P[:, 1], P[:, 2])
+        P[:, 1] = np.maximum(P[:, 1] - np.maximum(f + gap, 0) * 1.05, y0 - sink)
     for _ in range(14):
         f = c(P[:, 0], P[:, 1], P[:, 2])
         out = f > -gap
@@ -74,7 +78,7 @@ def interior(c):
     xs = np.linspace(0, hw, 9)
     prof = [(zf, belt - 0.03), (zb + 0.12, belt + 0.035), (zb + 0.05, belt + 0.03), (zb, belt - 0.01), (zb + 0.015, belt - 0.10), (zb + 0.09, belt - 0.22), (zb + 0.15, floor)]
     G = np.array([[[x, y, z] for z, y in prof] for x in xs])
-    G = inside(c, G.reshape(-1, 3)).reshape(G.shape)
+    G = inside(c, G.reshape(-1, 3), sink=0.14).reshape(G.shape)
     dash.grid(G, flip=True)
     # The cowl over the driver's instruments, a centre screen and the console between the seats.
     cushion(dash, 0.40, 0.09, 0.22, mat((side, belt + 0.035, zb + 0.10)), nu=7, nv=12)
@@ -89,6 +93,8 @@ def interior(c):
     G = np.zeros((len(zs), len(ys), 3))
     for i, z in enumerate(zs):
         for j, y in enumerate(ys):
+            if z > zb and c.cabin:
+                y = min(y, float(c.top(z)) - 0.09)  # under the bonnet's edge, ahead of the door
             p = c.side_pt(z, y)
             G[i, j] = [max(0.2, (p[0] if p is not None else 0.7) - ins[j]), y, z]
     card = Patch('dash', 1)
@@ -111,5 +117,5 @@ def interior(c):
         pan.tris(P[:, ::-1] if flip else P, -N[:, ::-1] if flip else N)
     for p in (cloth, dash):
         P, N, U = p.arrays()
-        p.P = [inside(c, P.reshape(-1, 3)).reshape(P.shape)]
+        p.P = [inside(c, P.reshape(-1, 3), sink=0.14 if p is dash else 0.0).reshape(P.shape)]
     return [cloth, dash, con, card, pan]

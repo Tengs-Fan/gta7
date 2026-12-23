@@ -22,8 +22,19 @@ class Shape:
     flare = 0.012
     crown_p = 2.2
     cabin = True
+    creases = ()
     screen_bow = 0.13  # how far the windscreen's edges sit behind its middle
     back_bow = 0.09
+
+    side_lines, gate, panels, side_panels = (), (), (), ()
+    livery, bed, clad, boot_side, shelf = 0, None, None, None, None
+    bars, bar_step = 'plastic', 0.034
+    mirror_size, mirror_tall, mirror_cap = 1.0, 1.0, True
+    fog_lamp, grille_to, bulkhead = True, 9.0, None
+    bpillar = quarter = None
+
+    def extra(self, s):
+        return []
 
     def __init__(self):
         self.a = 0.3 * self.L
@@ -33,7 +44,12 @@ class Shape:
 
     def flank(self, y, z):
         """The flank's half width at (y, z), before the arches."""
-        return self.plan(z) + self.sect(y)
+        W = self.plan(z) + self.sect(y)
+        for line, amp, w in self.creases:
+            # A crisp fold along the flank: it stands out by amp and falls away either side over w.
+            d = np.sqrt((y - line(z)) ** 2 + 0.005 ** 2)
+            W = W + np.maximum(amp(z), 0) * np.exp(-d / w)
+        return W
 
     def lower(self, ax, y, z):
         W = self.flank(y, z)
@@ -112,6 +128,16 @@ class Shape:
             g.append(self(a[0:1], a[1:2], a[2:3])[0] - self(b[0:1], b[1:2], b[2:3])[0])
         g = np.array(g)
         return g / np.linalg.norm(g)
+
+    def normal_x(self, P, e=0.004):
+        """The skin's lean outwards at each point (its unit normal's x)."""
+        g = []
+        for k in range(3):
+            d = np.zeros(3)
+            d[k] = e
+            a, b = P + d, P - d
+            g.append(self(a[:, 0], a[:, 1], a[:, 2]) - self(b[:, 0], b[:, 1], b[:, 2]))
+        return g[0] / np.maximum(np.sqrt(g[0] ** 2 + g[1] ** 2 + g[2] ** 2), 1e-9)
 
     def side_pt(self, z, y):
         return self.ray((1.6, y, z), (-1, 0, 0), 0, 1.6)
