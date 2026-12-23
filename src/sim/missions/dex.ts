@@ -302,9 +302,12 @@ function heatwaveCalls(m: MissionCtx, vans: readonly Vehicle[]): { burnt(v: Vehi
   let gone = 0;
   let fired = () => false;
   let runAt = Infinity;
+  const began = m.resume > 0 ? Infinity : sim.time;
   const after = (n: number, s: number) => () => gone === n && sim.time - at > s;
   onTheWay(m, {
     when: [
+      [() => gone === 0 && !!sim.player.vehicle && sim.time - began > 16, [DEX_PHONE, 'Three vans, all in teal. A gang with a colour scheme. I would respect it, if they paid for things.']],
+      [() => gone === 0 && !!sim.player.vehicle && sim.time - began > 42, [DEX_PHONE, 'People ask what is in the vans. You did not. That is why I like you, Kai. It is also a mistake.']],
       [() => gone === 0 && vans.some((v) => near(sim, v.pos, 95)()), [DEX_PHONE, 'Teal van, two men, no manners. When it burns, stand well back. Further than you think.']],
       [after(1, 3.5), [DEX_PHONE, 'Yes. Those are fireworks. Everybody always assumes it is drugs.']],
       [after(1, 5), [DEX_PHONE, 'Nine thousand Portuguese rockets, for my birthday. I was going to be surprised.']],
@@ -315,8 +318,8 @@ function heatwaveCalls(m: MissionCtx, vans: readonly Vehicle[]): { burnt(v: Vehi
       [after(3, 4), [DEX_PHONE, 'And that was the finale. I am not crying. It is the smoke.']],
     ],
     chat: [
-      [DEX_PHONE, 'Three vans, all in teal. A gang with a colour scheme. I would respect it, if they paid for things.'],
-      [DEX_PHONE, 'People ask what is in the vans. You did not. That is why I like you, Kai. It is also a mistake.'],
+      [DEX_PHONE, 'The Tiburones just rang me. They would like to talk about this like adults. I hung up on them.'],
+      [DEX_PHONE, 'My mother rang. She can see it from her window. She says happy birthday.'],
     ],
   });
   return {

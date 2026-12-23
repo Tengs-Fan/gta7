@@ -122,8 +122,10 @@ export function critic(m: MissionCtx, v: Vehicle, c: Character, lines: Critic): 
       cost = 0;
       if (say(hard ? (left.crash.shift() ?? left.knock.shift()) : left.knock.shift())) return;
     }
+    // Asleep, until the car moves with the player at the wheel.
+    if (first.length === lines.first.length && !(driven && v.speed > 4)) return;
     if (driven && first.length > 0) {
-      if (v.speed > 4 || first.length < lines.first.length) say(first.shift());
+      say(first.shift());
       return;
     }
     const due = when.findIndex(([so]) => so());

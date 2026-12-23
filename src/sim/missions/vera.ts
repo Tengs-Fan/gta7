@@ -419,10 +419,12 @@ const showroom: MissionDef = {
         // On the drive there.
         [() => !stolen && !!sim.player.vehicle && sim.time - began > 18, [VERA_PHONE, 'They made eleven of them in that yellow. Ten live in locked garages. This one, he drives to the bakery.']],
         [() => !stolen && !!sim.player.vehicle && sim.time - began > 42, [VERA_PHONE, 'I am told the owner never lets that car out of his sight. Find a moment when he does.']],
+        [() => !stolen && !!sim.player.vehicle && sim.time - began > 68, [VERA_PHONE, 'Two Tiburones are minding it. I doubt they have looked inside. They never look inside anything.']],
         // And back.
         [() => sim.time - took > 30, [VERA_PHONE, 'Kai, there is a man shouting behind you. Tell me that is the radio.']],
         [() => sim.time - took > 55, [VERA_PHONE, 'The owner was in it? Then bring him along. The collector asked for the original interior.']],
       ],
+      chat: [[VERA_PHONE, 'The collector rang again. He is choosing which wall to park it in front of.']],
     });
     const condition = m.watch(() => {
       m.counter = sim.player.vehicle === car ? `NIGHTJAR CONDITION ${Math.round(car.condition * 100)}%` : null;
