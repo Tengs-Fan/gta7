@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { pickupIconColor } from '../../sim/pickups';
+import { toWorld } from '../../world/frame';
 import type { Place, RoomKind } from '../../world/shops';
 import { createGltfLoader, parseGlb } from '../assets/gltf';
 import type { CanyonFrame } from '../canyonLight';
@@ -161,6 +162,8 @@ interface Door {
 interface View {
   front: PlaceFront;
   place: Place<RoomKind>;
+  /** Where its cube map is taken from. */
+  eye: THREE.Vector3;
   far: THREE.Mesh;
   doors: Door[];
   glassMat: THREE.Material;
@@ -327,6 +330,17 @@ function repeated(geo: THREE.BufferGeometry, at: ReadonlyArray<readonly [number,
   return g;
 }
 
+/** A world spot in a room's own axes, whichever way its building stands: x along its front, z out of it to the street. */
+const inRoom = (p: Place<RoomKind>, x: number, y: number, z: number): [number, number, number] => [x * p.ux + z * p.uz, y, z * p.ux - x * p.uz];
+
+/** The room between its walls, in those axes. */
+function roomBox(p: Place<RoomKind>): { minX: number; minZ: number; maxX: number; maxZ: number } {
+  const [a, b] = [toWorld(p.frame, p.rect.minX, p.rect.minZ), toWorld(p.frame, p.rect.maxX, p.rect.maxZ)];
+  const [x0, , z0] = inRoom(p, a.x, 0, a.z);
+  const [x1, , z1] = inRoom(p, b.x, 0, b.z);
+  return { minX: Math.min(x0, x1), minZ: Math.min(z0, z1), maxX: Math.max(x0, x1), maxZ: Math.max(z0, z1) };
+}
+
 export class PlaceViews {
   private readonly views: View[] = [];
   private readonly kinds = new Map<string, Kind | null>();
@@ -346,11 +360,15 @@ export class PlaceViews {
     leafMat.name = 'shop-door';
     for (const front of fronts) {
       const place = front.place;
+      const box = roomBox(place);
+      const c = place.at(place.plan.w * 0.5, place.plan.d * 0.42);
+      const eye = new THREE.Vector3(c.x, place.floor + 1.6, c.z);
       const u: Uniforms = {
         uRoomCube: { value: null },
-        uRoomMin: { value: new THREE.Vector3(place.rect.minX, place.floor, place.rect.minZ) },
-        uRoomMax: { value: new THREE.Vector3(place.rect.maxX, place.ceiling, place.rect.maxZ) },
-        uRoomEye: { value: new THREE.Vector3() },
+        uRoomTurn: { value: new THREE.Vector2(place.ux, place.uz) },
+        uRoomMin: { value: new THREE.Vector3(box.minX, place.floor, box.minZ) },
+        uRoomMax: { value: new THREE.Vector3(box.maxX, place.ceiling, box.maxZ) },
+        uRoomEye: { value: new THREE.Vector3(...inRoom(place, eye.x, eye.y, eye.z)) },
         uRoomLamps: { value: new THREE.Color() },
         uGoods: { value: null },
         uSurfaces: { value: null },
@@ -360,8 +378,6 @@ export class PlaceViews {
         uDay: { value: new THREE.Vector3() },
         uFeet: { value: Array.from({ length: FEET }, () => new THREE.Vector3()) },
       };
-      const c = place.at(place.plan.w * 0.5, place.plan.d * 0.42);
-      u.uRoomEye.value.set(c.x, place.floor + 1.6, c.z);
       const put = (geo: THREE.BufferGeometry, mat: THREE.Material, name: string): THREE.Mesh => {
         const m = new THREE.Mesh(geo, mat);
         m.name = name;
@@ -379,7 +395,7 @@ export class PlaceViews {
         if (glass) glass.visible = false;
         return { leaf, glass, turn: f.turn, way: f.way, open: 0 };
       });
-      this.views.push({ front, place, far: put(front.far.build(), farGlass, 'shop-glass'), doors, glassMat, moving: null, tape: null, room: null, glass: null, bag: null, u, lit: 1 });
+      this.views.push({ front, place, eye, far: put(front.far.build(), farGlass, 'shop-glass'), doors, glassMat, moving: null, tape: null, room: null, glass: null, bag: null, u, lit: 1 });
     }
   }
 
@@ -486,7 +502,7 @@ export class PlaceViews {
   private reflect(v: View, renderer: THREE.WebGLRenderer): void {
     const target = new THREE.WebGLCubeRenderTarget(v.place.spec.kind === 'clothes' ? 512 : 128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     const cam = new THREE.CubeCamera(0.05, 30, target);
-    cam.position.copy(v.u.uRoomEye.value);
+    cam.position.copy(v.eye);
     const scene = new THREE.Scene();
     const parent = v.room!.parent!;
     const lamps = v.u.uRoomLamps.value.clone();
@@ -558,7 +574,9 @@ export class PlaceViews {
     if (!frame) return;
     // People and what they carry are lit by the nearest room's lamps (interiorLight.ts).
     if (nearest) {
-      const { minX, minZ, maxX, maxZ } = nearest.place.rect;
+      const { minX, minZ, maxX, maxZ } = roomBox(nearest.place);
+      frame.sunY.y = nearest.place.ux;
+      frame.sunY.z = nearest.place.uz;
       frame.roomMin.set(minX, minZ, nearest.place.floor);
       frame.roomMax.set(maxX, maxZ, nearest.place.ceiling);
       const l = nearest.u.uRoomLamps.value;

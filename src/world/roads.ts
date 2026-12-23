@@ -3,11 +3,12 @@
 // Las Lomas County's roads (world/country) follow the grid's nodes, lanes and turns, which keep their ids: chains of
 // straight lanes through bend nodes, joined to the grid at two gateways (docs/map.md).
 
+import { pointSegDist } from '../core/math';
 import { Rng } from '../core/rng';
 import { CROSSWALK_W, LANE_W } from './constants';
 import { COUNTRY_SPEED, laneEnd, slotOf, STOP_SIGNS, type CountryGraph, type CountryRoad, type CountyJunction } from './country';
 import { DIR_VECTORS, hashInts, mkRect, rectContains, roadFrom, type CityLayout, type Rect, type RoadLine } from './layout';
-import { lineCum, lineLength, offsetLine, reversed, simplify, subLine } from './outline';
+import { lineCum, lineLength, nearestOnLine, offsetLine, reversed, simplify, subLine } from './outline';
 import type { Street } from './streets';
 
 export type Dir = 0 | 1 | 2 | 3; // N E S W
@@ -160,6 +161,11 @@ export function laneRight(l: Lane, x: number, z: number): number {
   if (!l.pts) return (z - l.sz) * l.dx - (x - l.sx) * l.dz;
   const s = laneAlong(l, x, z);
   return (z - laneZ(l, s)) * laneDX(l, s) - (x - laneX(l, s)) * laneDZ(l, s);
+}
+
+/** The distance (m) from (x, z) to a lane. */
+export function laneDist(l: Lane, x: number, z: number): number {
+  return l.pts ? nearestOnLine(l.pts, x, z).d : pointSegDist(x, z, l.sx, l.sz, l.ex, l.ez);
 }
 
 export interface RoadSegment {

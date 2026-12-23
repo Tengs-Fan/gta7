@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import type { GeoBuilder, RGB } from '../geo';
+import { toWorld } from '../../world/frame';
 import { hashInts, type Building, type CityLayout, type Side } from '../../world/layout';
 import {
   ATLAS_CELLS, ATLAS_SIZE, BANK_ROOM, BLADE_SIZE, CELL_DESIGN, CELLS, DOOR_OPENING, DOOR_U, INTERIORS, OPEN_SIGN, ROOM_LOOK, SHOP_AWNING_TOP, SHOP_BOARD, SHOP_CELLS, SHOPS,
@@ -114,8 +115,7 @@ export function storefrontPlan(layout: CityLayout): ShopFrontage[] {
       const split = frontageSplit(len, null);
       for (let i = 0; i + 1 < split.edges.length; i++) {
         const mid = (split.edges[i]! + split.edges[i + 1]!) / 2;
-        const x = wl.x0 + ux * mid;
-        const z = wl.z0 + uz * mid;
+        const { x, z } = toWorld(b.frame, wl.x0 + ux * mid, wl.z0 + uz * mid);
         const h = hashInts(b.id, SIDE_INDEX[wl.side], i, 0xf00d);
         const rnd = (k: number) => hashInts(h, k) / 4294967296;
         const pool = b.district === 'beachfront' && rnd(2) < 0.75 ? BEACH_SHOPS : INLAND_SHOPS;

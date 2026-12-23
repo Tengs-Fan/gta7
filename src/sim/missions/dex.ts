@@ -4,7 +4,7 @@ import type { Character, Vehicle } from '../entities';
 import { makeBrain } from '../brains';
 import { DriverAI } from '../driver';
 import type { Sim } from '../sim';
-import type { Lane } from '../../world/roads';
+import { type Lane, laneAlong, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../world/roads';
 import { TIBURONES } from './helpers';
 import type { MissionCtx, MissionDef } from './runner';
 import { missionSpots } from './spots';
@@ -250,7 +250,7 @@ function vanRetrySpot(sim: Sim, from: { x: number; z: number }, to: { x: number;
     route = r;
     if (r.length < 2 || r[r.length - 2] !== w.to) break;
   }
-  const at = Math.max(0, Math.min(lane.length, (to.x - lane.sx) * lane.dx + (to.z - lane.sz) * lane.dz));
+  const at = Math.max(0, Math.min(lane.length, laneAlong(lane, to.x, to.z)));
   let s = at - VAN_RETRY_BACK;
   let left = VAN_RETRY_BACK - at;
   for (let i = route.length - 1; i > 0 && left > 0; i--) {
@@ -261,13 +261,13 @@ function vanRetrySpot(sim: Sim, from: { x: number; z: number }, to: { x: number;
     left -= kerb.length;
   }
   s = Math.min(Math.max(s, 8), lane.length - 8);
-  const car = { x: lane.sx + lane.dx * s, z: lane.sz + lane.dz * s, heading: lane.heading };
+  const car = { x: laneX(lane, s), z: laneZ(lane, s), heading: laneHeading(lane, s) };
   // The kerb side: of the two sides, the one farther from any lane.
-  const sides = [1, -1].map((k) => ({ x: car.x + lane.dz * 4 * k, z: car.z - lane.dx * 4 * k }));
+  const sides = [1, -1].map((k) => ({ x: car.x + laneDZ(lane, s) * 4 * k, z: car.z - laneDX(lane, s) * 4 * k }));
   const off = (q: { x: number; z: number }) => roads.nearestLane(q.x, q.z).dist;
   const side = off(sides[0]!) >= off(sides[1]!) ? sides[0]! : sides[1]!;
   const foot = sim.world.findFreeSpot(side.x, side.z, 0.5, 6) ?? side;
-  return { car, foot: { x: foot.x, z: foot.z, heading: lane.heading } };
+  return { car, foot: { x: foot.x, z: foot.z, heading: car.heading } };
 }
 
 /** A retry takes the failed attempt's crews and the vans still standing off the streets: the fresh ones take over. */

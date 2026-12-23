@@ -1,6 +1,5 @@
 // Garages, ramps, helipads, and the set pieces drawn as city geometry (setPieces.ts: the dock cranes, the Azura Bowl).
 
-import { IDENTITY } from '../../world/frame';
 import * as THREE from 'three';
 import { attractionOf } from '../../world/attractions';
 import type { Building, Garage } from '../../world/layout';
@@ -20,11 +19,12 @@ export function buildStructures(view: CityView): void {
     garageGeo.box(g.rect.minX - 0.3, g.height, g.rect.minZ - 0.3, g.rect.maxX + 0.3, g.height + 0.4, g.rect.maxZ + 0.3, { uv: { kind: 'world', scale: 3 }, color: scaleRgb(col, 0.7), bottom: true });
     // Hollister Farm's barn has no marker: its sign is painted on (attractions.ts).
     const poi = layout.pois.find((p) => p.id === g.poi);
+    if (poi) garageDress(garageGeo, g, col);
+    garageGeo.stand(g.frame);
     if (!poi) continue;
-    garageDress(garageGeo, g, col);
     const text = poi.kind === 'spray' ? 'SPRAY SHACK' : "LOU'S AUTO";
     const color = poi.kind === 'spray' ? '#5cff9d' : '#ff9a5c';
-    const fake: Building = { frame: IDENTITY, id: -1, rect: g.rect, height: g.height + 3.2, tiers: [], style: 'office', roof: 'flat', tint: 0, district: 'docks', roofProps: [], sign: null, special: null, ground: 'none', groundH: 0, groundSides: [] };
+    const fake: Building = { frame: g.frame, id: -1, rect: g.rect, height: g.height + 3.2, tiers: [], style: 'office', roof: 'flat', tint: 0, district: 'docks', roofProps: [], sign: null, special: null, ground: 'none', groundH: 0, groundSides: [] };
     addSign(view, fake, text, color, g.side);
   }
   view.add(garageGeo.build(), new THREE.MeshStandardMaterial({ map: groundTexture('metal'), vertexColors: true, roughness: 0.7, metalness: 0.2 }), { shadow: true, name: 'garages' });
@@ -68,12 +68,13 @@ export function buildStructures(view: CityView): void {
   buildSetPieces(view);
 
   // Helipads on rooftops.
-  const pads = layout.buildings.flatMap((b) => b.roofProps.filter((p) => p.kind === 'helipad'));
+  const pads = layout.buildings.flatMap((b) => b.roofProps.filter((p) => p.kind === 'helipad').map((p) => [b.frame, p] as const));
   if (pads.length > 0) {
     const g = new GeoBuilder(false);
-    for (const p of pads) {
+    for (const [frame, p] of pads) {
       const h = p.w / 2;
       g.quad(p.x - h, p.y + 0.06, p.z + h, p.x + h, p.y + 0.06, p.z + h, p.x + h, p.y + 0.06, p.z - h, p.x - h, p.y + 0.06, p.z - h, [0, 0, 1, 0, 1, 1, 0, 1]);
+      g.stand(frame);
     }
     view.add(g.build(), new THREE.MeshStandardMaterial({ map: helipadTexture(), roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { name: 'helipads' });
   }

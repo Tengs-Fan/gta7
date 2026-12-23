@@ -14,6 +14,8 @@ import type { V } from '../setPieceModels';
 const REACH = 1 / 6;
 /** How far off they are drawn at all, as a share of the same: 450 m on High, 275 on Medium. */
 const SIGHT = 2.5;
+/** The same for the flowers of the streets' many small beds (wedges.ts): 60 m on High, 37 on Medium. Past it their hedge and soil are left. */
+export const STREET_SIGHT = 1 / 3;
 const LEAF: readonly RGB[] = [[0.06, 0.12, 0.03], [0.085, 0.15, 0.04], [0.05, 0.1, 0.035]];
 const HEDGE_LEAF: RGB = [0.06, 0.11, 0.035];
 const TRI = [0, 0, 1, 0, 0.5, 1];
@@ -114,7 +116,7 @@ function hedgeModel(rng: Rng): THREE.BufferGeometry {
   return g;
 }
 
-interface Stretch { bounds: THREE.Box3; whole: boolean; seen: boolean; far: [number, number]; near: Array<{ model: number; m: THREE.Matrix4 }> }
+interface Stretch { bounds: THREE.Box3; sight: number; whole: boolean; seen: boolean; far: [number, number]; near: Array<{ model: number; m: THREE.Matrix4 }> }
 
 export class FlowerBeds {
   private readonly models: THREE.BufferGeometry[] = [];
@@ -137,9 +139,9 @@ export class FlowerBeds {
     this.mesh = new THREE.Mesh(undefined, material);
   }
 
-  /** What is planted from here on belongs to another stretch of bed. */
-  open(): void {
-    this.stretches.push({ bounds: new THREE.Box3(), whole: false, seen: true, far: [this.g.indexCount, this.g.indexCount], near: [] });
+  /** What is planted from here on belongs to another stretch of bed, drawn as far as `sight` of the fronts' reach. */
+  open(sight = SIGHT): void {
+    this.stretches.push({ sight, bounds: new THREE.Box3(), whole: false, seen: true, far: [this.g.indexCount, this.g.indexCount], near: [] });
   }
 
   private put(model: number, m: THREE.Matrix4): GeoBuilder {
@@ -190,6 +192,29 @@ export class FlowerBeds {
     }
   }
 
+  /** A clipped hedge from one spot to another in any direction, about a piece's length apart; `size` times as high and thick as a bed's. */
+  hedgeBetween(ax: number, az: number, bx: number, bz: number, y: number, size = 1): void {
+    const long = Math.hypot(bx - ax, bz - az);
+    const [ux, uz] = [(bx - ax) / long, (bz - az) / long];
+    // Every other piece the other way round, as in a straight one.
+    const flip = (this.stretches[this.stretches.length - 1]!.near.length & 1) === 1;
+    const m = new THREE.Matrix4().makeRotationY(Math.atan2(-uz, ux) + (flip ? Math.PI : 0)).setPosition(flip ? bx : ax, y, flip ? bz : az);
+    const g = this.put(this.models.length - 1, m.scale(new THREE.Vector3(long / HEDGE.long, size, size)));
+    const r = (HEDGE.half - 0.02) * size;
+    const [px, pz] = [-uz * r, ux * r];
+    for (let q = 0; q < 4; q++) {
+      const [s, e] = [(q / 4) * long, ((q + 1) / 4) * long];
+      const [x0, z0, x1, z1] = [ax + ux * s, az + uz * s, ax + ux * e, az + uz * e];
+      const h = y + (HEDGE.high * wander(ax + az + s) - 0.01) * size;
+      const tone = 0.8 + 0.4 * ((this.stretches.length * 0.31 + q * 0.618) % 1);
+      const [side, top] = [scaleRgb(HEDGE_LEAF, 0.7 * tone), scaleRgb(HEDGE_LEAF, 1.45 * tone)];
+      g.wall(x0 + px, z0 + pz, x1 + px, z1 + pz, y - 0.05, h, { kind: 'world', scale: 1 }, side);
+      g.wall(x1 - px, z1 - pz, x0 - px, z0 - pz, y - 0.05, h, { kind: 'world', scale: 1 }, side);
+      g.quad(x0 + px, h, z0 + pz, x1 + px, h, z1 + pz, x1 - px, h, z1 - pz, x0 - px, h, z0 - pz, UV, top);
+    }
+    this.close();
+  }
+
   private close(): void {
     this.stretches[this.stretches.length - 1]!.far[1] = this.g.indexCount;
   }
@@ -216,13 +241,13 @@ export class FlowerBeds {
 
   /** The stretches near (x, z) whole, the others in sight far; `reach` as the shop fronts have it. */
   update(x: number, z: number, reach: number): void {
-    const [r, sight] = [reach * REACH, reach * SIGHT];
+    const r = reach * REACH;
     let changed = false;
     for (const s of this.stretches) {
       const b = s.bounds;
       const d = Math.hypot(Math.max(b.min.x - x, 0, x - b.max.x), Math.max(b.min.z - z, 0, z - b.max.z));
       const whole = d <= (s.whole ? r + 2 : r);
-      const seen = d <= (s.seen ? sight + 20 : sight);
+      const seen = d <= reach * s.sight + (s.seen ? Math.min(20, reach * s.sight * 0.1) : 0);
       if (whole !== s.whole || seen !== s.seen) changed = true;
       s.whole = whole;
       s.seen = seen;

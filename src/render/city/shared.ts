@@ -1,6 +1,7 @@
 // Types and helpers shared by the city builders.
 
 import type * as THREE from 'three';
+import type { Frame } from '../../world/frame';
 import type { FacadeStyle, Side } from '../../world/layout';
 import type { GeoBuilder } from '../geo';
 
@@ -27,8 +28,9 @@ export interface NightUniforms {
   rain: { value: number };
 }
 
-/** A sign on a wall (city/buildings.ts addSign): its centre, 8 cm out from the wall, its size and what it says. */
+/** A sign on a wall (city/buildings.ts addSign): its centre, 8 cm out from the wall, its size and what it says, in the plan of `frame`. */
 export interface BuildingSign {
+  frame: Frame;
   /** Raised bronze letters on the building's own stone (the bank's), not a lit panel. */
   letters?: true;
   building: number;
@@ -42,7 +44,7 @@ export interface BuildingSign {
   h: number;
 }
 
-/** The drawn main door of a building: the wall it is in and its centre at the foot of that wall. */
+/** The drawn main door of a building: the wall it is in and its centre at the foot of that wall, in the building's plan. */
 export interface Entrance {
   side: Side;
   x: number;

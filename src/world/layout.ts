@@ -16,6 +16,7 @@ import {
 } from './constants';
 import { buildOffshore, type Offshore } from './offshore';
 import { layRows, type Parcel } from './rows';
+import { layWedges } from './wedges';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
 import { settleTerrain, type Rise } from './terrain';
 
@@ -219,6 +220,8 @@ export interface WaterBody {
 /** Land reaching out beyond the promenade into the sea. */
 export interface Headland {
   name: string;
+  /** On a plan that bends, the box round it: it is the land in there (its rects are where its paths and lawns are laid). */
+  box?: Rect;
   /** Its ground's height before any rise: the kerb's for a point or an island, the road's for the causeway. */
   y: number;
   rects: Rect[];
@@ -379,6 +382,10 @@ const OPEN_SEA: WaterBody = { name: 'San Azura Bay', rects: [], bounds: { minX: 
 
 /** The headland at (x, z), or null. */
 export function headlandAt(layout: CityLayout, x: number, z: number): Headland | null {
+  if (layout.shape && x >= layout.bounds.landMinX) {
+    if (!layout.shape.isLand(x, z)) return null;
+    for (const h of layout.headlands) if (h.box && rectContains(h.box, x, z)) return h;
+  }
   for (const h of layout.headlands) for (const r of h.rects) if (rectContains(r, x, z)) return h;
   return null;
 }
@@ -761,6 +768,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = cityPl
   buildCountry(layout);
   layout.firstQuaySignal = layout.props.length;
   layout.props.push(...quaySignals);
+  if (bent) layWedges(layout);
 
   // Once drown() has closed the bays' roads.
   if (!bent) {
@@ -884,6 +892,9 @@ function openRoads(layout: CityLayout, keys: Iterable<string>): void {
  * Stands the city on a plan that bends (cityShape.ts): the roads over the sea cells' mouths open, every block takes its
  * outline, its frame and its lot from the streets round it, and wherever a street's width is not on land a bridge carries it.
  */
+/** Half the lookout's length (terrain.ts), and a step (m). */
+const LOOKOUT_HALF = 13;
+
 function shapeCity(layout: CityLayout, sea: NonNullable<StreetPlan['sea']>): void {
   openRoads(layout, sea.flatMap((s) => s.bridges ?? []));
   const shape = new CityShape(layout, { ...layout.plan, sea });
@@ -897,6 +908,14 @@ function shapeCity(layout: CityLayout, sea: NonNullable<StreetPlan['sea']>): voi
     block.outline = face.pts;
     Object.assign(block, shape.lotOf(face));
   }
+  // Azura Point as far as the coast lets it reach, its lookout at the cliff.
+  const point = layout.headlands.find((h) => h.name === 'Azura Point')!;
+  const [base, tip] = point.rects as [Rect, Rect];
+  const cx = rectCX(tip);
+  point.box = shape.pointAt(cx, base.maxZ);
+  base.maxZ = point.box.maxZ;
+  while (tip.minZ > point.box.minZ && shape.isLand(cx - LOOKOUT_HALF, tip.minZ - 1) && shape.isLand(cx + LOOKOUT_HALF, tip.minZ - 1)) tip.minZ--;
+  while (!shape.isLand(cx - LOOKOUT_HALF, tip.minZ) || !shape.isLand(cx + LOOKOUT_HALF, tip.minZ)) tip.minZ++;
   for (const name of [CANAL.name, ...sea.map((s) => s.name)]) layout.water.push({ name, rects: [], bounds: shape.waterBounds(name), area: [] });
   for (const street of layout.streets) {
     for (const span of shape.overWater(street)) {
@@ -2166,6 +2185,7 @@ function buildPoint(layout: CityLayout, rng: Rng): void {
       const x = rng.range(r.minX + 3, r.maxX - 3);
       const z = rng.range(r.minZ + 3, r.maxZ - 3);
       if (Math.abs(x - cx) < 7 || rectContains(yard, x, z, 4)) continue;
+      if (layout.shape && ![-3, 3].every((d) => layout.shape!.isLand(x + d, z) && layout.shape!.isLand(x, z + d))) continue;
       addProp(layout, rng.chance(0.75) ? 'tree' : 'bush', x, z, rng.range(0, 6.28), rng.range(0.8, 1.2));
     }
   }

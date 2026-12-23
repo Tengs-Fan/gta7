@@ -13,6 +13,18 @@ This page is the contract for changing that. It replaces "The road network stays
 - The new shape comes from one file, `src/world/streetPlan.ts`: where each junction stands, how each street bends, which streets are closed or added, where the coast runs. Nothing else holds a coordinate of the city that the plan could move.
 - Las Lomas County across the Sound stays as it is, joined at its two gateway junctions, which keep their places.
 
+## Agreed since
+
+- Buildings follow their street on a bent plan: `src/world/rows.ts` (pure, the houses builder's) lays a block's parcels, `layRows(outline, sides, district, rng): { frame, rect, fronts, kind: 'row' | 'corner' | 'inside' | 'paved' }[]`; the generator puts a building, a car park or a yard on each. Blocks with a special place keep their one lot.
+- `src/world/wedges.ts` (pure, the houses builder's) plants what the parcels leave at a pavement; called last, on a bent plan only.
+- The rule everywhere: a rectangle or a side is in a plan and has a frame beside it; a point or a heading is in the world.
+- `Place` (shops.ts): `rect`, `solids`, `bay` in the building's plan, with `place.frame`; `ax, az, ux, uz`, `at()`, `door`, `clerk`, `till`, `goods`, `heading()` in the world.
+- `Attraction` has its block's `frame`; its rectangles and the silo are in the plan, its spots and props in the world.
+- What hangs on a POI as an offset (`sim/activities/places.ts`: bays, depots, the crane) goes through the POI's block frame; `wallLamps.ts` through its garage's.
+- `housePaving()` returns rectangles that carry their frame.
+- `src/render/city/{parks,parkGround,flowerBeds,lanterns}.ts` are the streets builder's.
+- `Street.trimA`, `trimB`: metres along `pts` from each end to where the junction stops, the one number for lane ends, crossings, signals, stop lines and paint. Against each neighbouring arm at angle t with half width h2 (its own h1): (h2 + h1 cos t) / sin t, the larger of the two sides; an arm nearly straight across counts for nothing. The zebra lies from trim to trim + `CROSSWALK_W`, lanes start and end after it.
+
 ## What the plan gives, and what comes of it
 
 `generateCity(seed, plan)` and `new StaticWorld(seed, plan)` take a `StreetPlan` (`src/world/streets.ts`); without one they stand on `GRID_PLAN`, or on what `setStreetPlan` was given last.

@@ -1,6 +1,7 @@
 // Landmark towers: four of the tallest downtown towers with a flat roof get a crown of their own above the roof (visual only:
 // footprints, heights and colliders stay those of the layout, and every addition stands inside the top tier's plan).
 
+import { rectCentre, worldBounds } from '../../world/frame';
 import { hashInts, rectD, rectW, type Building, type CityLayout } from '../../world/layout';
 import { scaleRgb, type GeoBuilder, type RGB, type UvMode } from '../geo';
 import { facadeSeed } from '../textures';
@@ -35,10 +36,13 @@ const HIDE_H = 4;
 
 /** Whether a tower nearer the sea covers at least half of `b`'s width and reaches within HIDE_H of its roof. */
 function hiddenFromSea(b: Building, all: readonly Building[]): boolean {
+  const r = worldBounds(b.frame, b.rect);
   return all.some((o) => {
-    if (o === b || o.rect.minX <= b.rect.maxX || o.height < b.height - HIDE_H) return false;
-    const overlap = Math.min(o.rect.maxZ, b.rect.maxZ) - Math.max(o.rect.minZ, b.rect.minZ);
-    return overlap > 0.5 * rectD(b.rect);
+    if (o === b || o.height < b.height - HIDE_H) return false;
+    const q = worldBounds(o.frame, o.rect);
+    if (q.minX <= r.maxX) return false;
+    const overlap = Math.min(q.maxZ, r.maxZ) - Math.max(q.minZ, r.minZ);
+    return overlap > 0.5 * rectD(r);
   });
 }
 
@@ -51,7 +55,7 @@ export function landmarkTowers(layout: CityLayout): Landmark[] {
   const candidates = layout.buildings
     .filter((b) => (b.district === 'downtown' || b.district === 'midtown') && b.roof === 'flat' && b.tiers.length > 0)
     .sort((a, b) => b.height - a.height || a.id - b.id);
-  const cz = (b: Building) => (b.rect.minZ + b.rect.maxZ) / 2;
+  const cz = (b: Building) => rectCentre(b.frame, b.rect).z;
   const towers: Building[] = [];
   for (const b of candidates) {
     if (towers.length === ORDER.length) break;

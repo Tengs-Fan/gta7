@@ -10,7 +10,7 @@ import { clamp } from '../core/math';
 import { busStops, type BusStop } from '../world/busStops';
 import { LANE_W } from '../world/constants';
 import { hashInts } from '../world/layout';
-import type { Lane } from '../world/roads';
+import { type Lane, laneAlong, laneDX, laneDZ, laneHeading, laneRight, laneX, laneZ } from '../world/roads';
 import { throughAvenues } from './driver';
 import type { Vehicle } from './entities';
 import type { Sim } from './sim';
@@ -114,7 +114,7 @@ export class BusSystem implements SimSystem {
       // (The first one does not wait for him: a while after he has come.)
       if (due === undefined) this.due.set(i, sim.time + HEADWAY * chance(sim.seed, i, 0));
       if (due === undefined || sim.time < due) continue;
-      const coming = [...this.calls.values()].some((c) => c.stop === i) || sim.vehicles.some((v) => v.kind === 'bus' && !v.removed && v.ai && v.ai.currentLane() === p.lane && (v.pos.x - p.x) * p.lane.dx + (v.pos.z - p.z) * p.lane.dz < -30);
+      const coming = [...this.calls.values()].some((c) => c.stop === i) || sim.vehicles.some((v) => v.kind === 'bus' && !v.removed && v.ai && v.ai.currentLane() === p.lane && (v.pos.x - p.x) * laneDX(p.lane, p.s) + (v.pos.z - p.z) * laneDZ(p.lane, p.s) < -30);
       this.due.set(i, sim.time + (coming || this.spawn(sim, p) ? HEADWAY * (1 + chance(sim.seed, i, Math.floor(sim.time)) / 2) : RETRY));
     }
   }
@@ -126,17 +126,17 @@ export class BusSystem implements SimSystem {
     const from: Array<{ lane: Lane; way: readonly Lane[] }> = [{ lane: p.lane, way: [p.lane] }];
     for (const { lane, way } of from) {
       for (let s = lane === p.lane ? p.s - 60 : lane.length - 25; s > 8; s -= 10) {
-        const x = lane.sx + lane.dx * s;
-        const z = lane.sz + lane.dz * s;
+        const x = laneX(lane, s);
+        const z = laneZ(lane, s);
         const d = sim.distToPlayer(x, z);
         if (d < SENT_FROM[0] || d > SENT_FROM[1] || sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 13)) continue;
-        const v = sim.spawnVehicle('bus', x, z, lane.heading);
+        const v = sim.spawnVehicle('bus', x, z, laneHeading(lane, s));
         v.owner = 'traffic';
         sim.addDriver(v, 'civilian', 'traffic').owner = 'traffic';
         v.ai!.round = new Set(way);
         v.ai!.setLane(lane, s);
-        v.vel.x = lane.dx * lane.speedLimit * 0.55;
-        v.vel.z = lane.dz * lane.speedLimit * 0.55;
+        v.vel.x = laneDX(lane, s) * lane.speedLimit * 0.55;
+        v.vel.z = laneDZ(lane, s) * lane.speedLimit * 0.55;
         return true;
       }
       if (way.length > WAY_BACK) continue;
@@ -165,8 +165,8 @@ export class BusSystem implements SimSystem {
   private taken(sim: Sim, v: Vehicle, lane: Lane, at: number): boolean {
     return sim.vehicles.some((o) => {
       if (o === v || o.removed || o.speed > 1 || (o.driver && !o.driver.isPlayer)) return false;
-      const along = (o.pos.x - lane.sx) * lane.dx + (o.pos.z - lane.sz) * lane.dz - at;
-      const right = -(o.pos.x - lane.sx) * lane.dz + (o.pos.z - lane.sz) * lane.dx;
+      const along = laneAlong(lane, o.pos.x, o.pos.z) - at;
+      const right = laneRight(lane, o.pos.x, o.pos.z);
       return along > -22 && along < 10 && Math.abs(right) < 3;
     });
   }

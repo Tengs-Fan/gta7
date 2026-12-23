@@ -5,7 +5,7 @@ import type { Objective } from '../activities';
 import type { Character, Vehicle } from '../entities';
 import type { Sim } from '../sim';
 import { planRect } from '../../world/frame';
-import type { Lane } from '../../world/roads';
+import { type Lane, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../world/roads';
 import { guideOnFoot, secureCar, TIBURONES } from './helpers';
 import { crashed, hunted, met, near, onTheWay, patrol, pileUp, prowler } from './onTheWay';
 import type { MissionCtx, MissionDef, Script, Wait } from './runner';
@@ -252,12 +252,12 @@ function sendTail(m: MissionCtx): Vehicle | null {
   if (!v) return null;
   const near = sim.roads.nearestLane(v.pos.x, v.pos.z, v.heading);
   // Under way down a lane, not pulling out across it: behind him on it is behind him on his road.
-  if (near.dist > 3 || Math.abs(wrapAngle(v.heading - near.lane.heading)) > 0.35) return null;
+  if (near.dist > 3 || Math.abs(wrapAngle(v.heading - laneHeading(near.lane, near.s))) > 0.35) return null;
   for (let back = TAIL_BACK_MIN; back <= TAIL_BACK_MAX; back += 5) {
     const at = laneBehind(sim, near.lane, near.s, back);
     if (!at) continue;
-    const x = at.lane.sx + at.lane.dx * at.s;
-    const z = at.lane.sz + at.lane.dz * at.s;
+    const x = laneX(at.lane, at.s);
+    const z = laneZ(at.lane, at.s);
     // Never out of the air in front of a player who looks back.
     if (sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 9) || !sim.world.lineOfSight(x, v.pos.y + 1.2, z, v.pos.x, v.pos.y + 1.2, v.pos.z)) continue;
     // Nothing between it and him: a car queued in the way would hold it back out of the chase before it starts.
@@ -267,8 +267,8 @@ function sendTail(m: MissionCtx): Vehicle | null {
     tail.ai!.target = sim.player;
     // Already rolling at his speed: it has been on his heels since the lot.
     const speed = Math.max(0, v.forwardSpeed);
-    tail.vel.x = at.lane.dx * speed;
-    tail.vel.z = at.lane.dz * speed;
+    tail.vel.x = laneDX(at.lane, at.s) * speed;
+    tail.vel.z = laneDZ(at.lane, at.s) * speed;
     return tail;
   }
   return null;
@@ -312,7 +312,7 @@ function driveTail(m: MissionCtx, tail: Vehicle): number {
     // goes on making for the junction, and takes its own way through it unless it sees him on his new road in time.
     const h = pv?.heading ?? sim.player.heading;
     const on = sim.roads.nearestLane(p.x, p.z, h);
-    const down = on.dist < 3 && Math.abs(wrapAngle(h - on.lane.heading)) < 0.35;
+    const down = on.dist < 3 && Math.abs(wrapAngle(h - laneHeading(on.lane, on.s))) < 0.35;
     if (sees && (down || lost)) {
       const node = sim.roads.nodes[on.lane.to]!;
       if (lost || node.id !== aheadNode) {

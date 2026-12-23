@@ -29,6 +29,8 @@ export interface Rise {
   bounds: Rect;
   /** Climb: the land it covers (a headland's rects), 0 off it. A bell or a ridge covers its whole bounds (none listed). */
   within: Rect[];
+  /** Climb, on a plan that bends: whether there is land at a place in there, up to the cliff. */
+  land?: (x: number, z: number) => boolean;
   /** Ridge: its west run, and the runs (m) over which its crest falls away at the north and the south end. */
   runs?: { west: number; north: number; south: number };
   /**
@@ -108,7 +110,7 @@ export function hillRise(rises: readonly Rise[]): Rise {
 }
 
 function climbAt(r: Rise, x: number, z: number): number {
-  return r.within.some((q) => inRect(q, x, z)) ? climbOver(r, z) : 0;
+  return r.within.some((q) => inRect(q, x, z)) && (!r.land || r.land(x, z)) ? climbOver(r, z) : 0;
 }
 
 /** A climb's height at z over its land. */
@@ -198,8 +200,24 @@ function rayOver(r: Rise, q: Rect, ox: number, oy: number, oz: number, dx: numbe
   const n = Math.max(1, Math.ceil(((b - a) * run) / RAY_STEP));
   let pt = a;
   let pf = 0;
+  let dry = true;
   for (let k = 0; k <= n; k++) {
-    const t = a + ((b - a) * k) / n;
+    let t = a + ((b - a) * k) / n;
+    if (r.land) {
+      const was = dry;
+      dry = r.land(ox + dx * t, oz + dz * t);
+      if (!dry) continue;
+      // In through the cliff since the last sample: from its face.
+      if (!was && k > 0) {
+        let sea = a + ((b - a) * (k - 1)) / n;
+        for (let i = 0; i < 8; i++) {
+          const mid = (sea + t) / 2;
+          if (r.land(ox + dx * mid, oz + dz * mid)) t = mid;
+          else sea = mid;
+        }
+        pf = 0;
+      }
+    }
     const x = ox + dx * t;
     const z = oz + dz * t;
     const h = r.kind === 'bell' ? bellAt(r, x, z) : r.kind === 'climb' ? climbOver(r, z) : ridgeAt(r, x, z);
@@ -226,7 +244,8 @@ export function cityRises(layout: CityLayout): Rise[] {
   };
   // The bluff climbs from the promenade's edge (the headland's south side) over its whole width.
   const point = layout.headlands.find((h) => h.name === BLUFF.name)!;
-  const bounds = {
+  const { shape } = layout;
+  const bounds = point.box ? { ...point.box } : {
     minX: Math.min(...point.rects.map((q) => q.minX)),
     minZ: Math.min(...point.rects.map((q) => q.minZ)),
     maxX: Math.max(...point.rects.map((q) => q.maxX)),
@@ -242,7 +261,8 @@ export function cityRises(layout: CityLayout): Rise[] {
     plateau: bounds.maxZ - BLUFF.run - bounds.minZ,
     height: BLUFF.height,
     bounds,
-    within: point.rects.map((q) => ({ ...q })),
+    within: point.box ? [bounds] : point.rects.map((q) => ({ ...q })),
+    ...(shape && { land: (x: number, z: number) => shape.isLand(x, z) }),
   };
   return [hill, bluff];
 }
@@ -317,6 +337,10 @@ export function terrainCores(rises: readonly Rise[], base = CURB_H): Core[] {
       } else {
         // North of zc the climb stands over c (smoothstep inverted), across the narrowest land it spans there.
         const zc = r.cz - r.rz * (0.5 - Math.sin(Math.asin(1 - (2 * c) / r.height) / 3));
+        if (r.land) {
+          out.push({ ...landCore(r, zc), y1: base + k });
+          continue;
+        }
         const minZ = Math.min(...r.within.map((q) => q.minZ));
         const over = r.within.filter((q) => q.minZ < zc && q.maxZ > minZ);
         out.push({
@@ -330,6 +354,20 @@ export function terrainCores(rises: readonly Rise[], base = CURB_H): Core[] {
     }
   }
   return out;
+}
+
+/** The largest box within a climb's land north of zc that has the climb's middle in it, inset CORE_INSET. */
+function landCore(r: Rise, zc: number): Rect {
+  let [w, e] = [r.bounds.minX, r.bounds.maxX];
+  let best: Rect = { minX: r.cx, minZ: zc, maxX: r.cx, maxZ: zc };
+  for (let z = zc; z >= r.bounds.minZ && r.land!(r.cx, z); z -= 1) {
+    let [a, b] = [r.cx, r.cx];
+    while (a > w && r.land!(a - 1, z)) a--;
+    while (b < e && r.land!(b + 1, z)) b++;
+    [w, e] = [a, b];
+    if ((e - w - 2 * CORE_INSET) * (zc - z - 2 * CORE_INSET) > (best.maxX - best.minX) * (best.maxZ - best.minZ) && e - w > 2 * CORE_INSET && zc - z > 2 * CORE_INSET) best = { minX: w + CORE_INSET, minZ: z + CORE_INSET, maxX: e - CORE_INSET, maxZ: zc - CORE_INSET };
+  }
+  return best;
 }
 
 /** Samples of the share of a ridge's height its flanks keep over a core, among which ridgeContour takes the best. */

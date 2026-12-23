@@ -6,7 +6,7 @@
 
 import type { Building, District, FacadeStyle, Side } from '../../world/layout';
 import { colliderDist, type StaticCollider } from '../../world/colliders';
-import { inPlanRect, worldBounds } from '../../world/frame';
+import { inPlanRect, worldBounds, type Frame } from '../../world/frame';
 
 export type Surface = 'brick' | 'concrete' | 'plaster' | 'glass' | 'metal' | 'wood' | 'asphalt' | 'dirt' | 'leaves';
 export const SURFACES: readonly Surface[] = ['brick', 'concrete', 'plaster', 'glass', 'metal', 'wood', 'asphalt', 'dirt', 'leaves'];
@@ -82,8 +82,10 @@ const probe = {
   },
 };
 
-/** The side of a building a face looking along (nx, nz) is on (N faces -z, E +x: layout.ts sideHeading). */
-function sideOf(nx: number, nz: number): Side {
+/** The side of a building standing by `f` that a face looking along the world's (wx, wz) is on (N faces -z, E +x: layout.ts sideHeading). */
+function sideOf(f: Frame, wx: number, wz: number): Side {
+  const nx = f.cos * wx - f.sin * wz;
+  const nz = f.sin * wx + f.cos * wz;
   return Math.abs(nx) > Math.abs(nz) ? (nx > 0 ? 'E' : 'W') : nz > 0 ? 'S' : 'N';
 }
 
@@ -118,7 +120,7 @@ export function surfaceAt(w: SurfaceWorld | null, x: number, y: number, z: numbe
   if (tag === 'wall' || tag === 'pillar') return 'concrete';
   const b = buildingAt(w, px, pz);
   if (b) {
-    if ((b.ground === 'shops' || b.ground === 'lobby') && y - ground < b.groundH + 0.3 && b.groundSides.includes(sideOf(b.frame.cos * nx - b.frame.sin * nz, b.frame.sin * nx + b.frame.cos * nz))) return 'glass';
+    if ((b.ground === 'shops' || b.ground === 'lobby') && y - ground < b.groundH + 0.3 && b.groundSides.includes(sideOf(b.frame, nx, nz))) return 'glass';
     if (ny > 0.6) return 'concrete';
     return FACADE[b.style] ?? 'concrete';
   }

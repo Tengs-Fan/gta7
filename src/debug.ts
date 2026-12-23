@@ -5,6 +5,7 @@ import type { Game } from './game';
 import { playerOf, type ViewState } from './sim/viewState';
 import type { VehicleKind, WeaponId } from './sim/specs';
 import { WEATHER_KINDS, type WeatherFields, type WeatherKind, type WeatherMode } from './sim/weather';
+import { laneAlong, laneHeading, laneX, laneZ } from './world/roads';
 
 const registered = new Map<string, unknown>();
 let installedExt: Record<string, unknown> | null = null;
@@ -85,8 +86,8 @@ export function installDebugApi(game: Game): void {
       const sim = game.sim;
       const p = sim.player;
       const lane = sim.roads.nearestLane(p.pos.x, p.pos.z).lane;
-      const s = Math.min(lane.length - 5, Math.max(5, (p.pos.x - lane.sx) * lane.dx + (p.pos.z - lane.sz) * lane.dz));
-      const v = sim.spawnVehicle(kind, lane.sx + lane.dx * s, lane.sz + lane.dz * s, lane.heading);
+      const s = Math.min(lane.length - 5, Math.max(5, laneAlong(lane, p.pos.x, p.pos.z)));
+      const v = sim.spawnVehicle(kind, laneX(lane, s), laneZ(lane, s), laneHeading(lane, s));
       if (enter) {
         if (p.vehicle) sim.playerCtl.ejectPlayer(true);
         sim.seat(p, v, 0);
