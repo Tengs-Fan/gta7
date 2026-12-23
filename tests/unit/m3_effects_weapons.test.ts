@@ -564,6 +564,32 @@ describe('VAL-FXW-002: the flash and the held tracer ride the drawn muzzle as th
     expect(fx.muzzle.position.distanceTo(light0)).toBeLessThan(1e-9);
   });
 
+  it('a long gun carried low stays out of a thin door he stands at, whichever way he turns', () => {
+    const cv = new CrowdView();
+    // A door 0.1 m thick across z, as near as he can come to it.
+    const thin = (z: number, r: number) => z > 0.35 - r && z < 0.45 + r;
+    cv.boarding.blocked = (_x, _y, z) => thin(z, 0.03);
+    const inner = cv as unknown as { dt: number; gunBasis(w: unknown, m: THREE.Matrix4): void; tucked(c: Character, m: THREE.Matrix4, st: { tuck: number; drawnIn: number }, gun: string, low: boolean): void };
+    inner.dt = 1 / 60;
+    for (const gun of ['smg', 'rifle', 'shotgun'] as const) {
+      for (let k = 0; k < 16; k++) {
+        const c = new Character(1, 'civilian', 0, 0, 0, { ...LOOK });
+        c.inventory.give(gun, 100);
+        c.inventory.current = gun;
+        c.heading = (k / 16) * Math.PI * 2;
+        const st = { tuck: 0, drawnIn: 0 };
+        const m = new THREE.Matrix4();
+        for (let f = 0; f < 60; f++) {
+          inner.gunBasis(weaponPose(c), m);
+          inner.tucked(c, m, st, gun, true);
+        }
+        const { grip, tip } = WEAPON_POINTS[gun];
+        const inIt = Array.from({ length: 21 }, (_, i) => v3(grip).lerp(v3(tip), i / 20).applyMatrix4(m)).filter((p) => p.z > 0.35);
+        expect(inIt.map((p) => +p.z.toFixed(2)), `${gun} ${k} ${JSON.stringify(st)}`).toEqual([]);
+      }
+    }
+  });
+
   it('CrowdView.muzzleOf is the sim tip with no kick, and moves with the recoil', () => {
     const c = new Character(1, 'civilian', 0, 0, 0, { ...LOOK });
     c.inventory.give('pistol', 100);

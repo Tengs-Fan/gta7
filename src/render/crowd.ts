@@ -2818,10 +2818,19 @@ export class CrowdView {
   /** `m`, a long gun carried across the body, its barrel swung down about the grip where it would stand in a wall or a door's frame, and drawn in to him off a wall at his hands. */
   private tucked(c: Character, m: THREE.Matrix4, st: GunState, gun: Gun, low: boolean): void {
     const { grip, tip } = WEAPON_POINTS[gun];
-    let into = false;
+    const hold = S.pa.set(grip.x, grip.y, grip.z).applyMatrix4(m);
+    // How far his hands may come out from the middle of him: they may be through a door already, so from him outwards.
+    const off = Math.hypot(c.pos.x - hold.x, c.pos.z - hold.z);
+    const [ix, iz] = [(c.pos.x - hold.x) / (off || 1), (c.pos.z - hold.z) / (off || 1)];
+    // (Hanging down, the barrel is as much farther out than the grip as it lies above it.)
+    const clear = TUCK_CLEAR + tip.y - grip.y;
+    let out = low ? Math.min(TUCK_NEAR, off) : off;
+    while (out < off && !this.boarding.blocked?.(c.pos.x - ix * (out + clear), hold.y, c.pos.z - iz * (out + clear))) out = Math.min(off, out + 0.03);
+    const want = off - out;
+    let into = want > 0;
     const step = TUCK_STEP / Math.hypot(tip.x - grip.x, tip.y - grip.y, tip.z - grip.z);
     for (let k = TUCK_AT[1]; low && !into && k > TUCK_AT[0]; k -= step) {
-      const at = S.pa.set(lerp(grip.x, tip.x, k), lerp(grip.y, tip.y, k), lerp(grip.z, tip.z, k)).applyMatrix4(m);
+      const at = S.pb.set(lerp(grip.x, tip.x, k), lerp(grip.y, tip.y, k), lerp(grip.z, tip.z, k)).applyMatrix4(m);
       if (this.boarding.blocked?.(at.x, at.y, at.z)) into = true;
     }
     st.tuck = moveTowards(st.tuck, into ? 1 : 0, this.dt * TUCK_RATE);
@@ -2829,16 +2838,9 @@ export class CrowdView {
       st.drawnIn = 0;
       return;
     }
-    const hold = S.pa.set(grip.x, grip.y, grip.z).applyMatrix4(m);
     const dir = S.pb.setFromMatrixColumn(m, 2).normalize();
     const turn = Math.max(0, Math.acos(clamp(-dir.y, -1, 1)) - TUCK_LEFT) * smoothstep(0, 1, st.tuck);
-    // Straight in to the middle of him, as far as it takes to have the grip out of the wall.
-    const off = Math.hypot(c.pos.x - hold.x, c.pos.z - hold.z);
-    const [ix, iz] = [(c.pos.x - hold.x) / (off || 1), (c.pos.z - hold.z) / (off || 1)];
-    // (Looked for from him outwards: his hands may be through a door already.)
-    let out = into ? Math.min(TUCK_NEAR, off) : off;
-    while (out < off && !this.boarding.blocked?.(c.pos.x - ix * (out + TUCK_CLEAR), hold.y, c.pos.z - iz * (out + TUCK_CLEAR))) out = Math.min(off, out + 0.03);
-    const want = off - out;
+    // (Straight in to the middle of him.)
     st.drawnIn = moveTowards(st.drawnIn, want, this.dt * TUCK_IN);
     // (About the level axis across the barrel, from the way it points towards the floor.)
     S.qa.setFromAxisAngle(dir.set(dir.z, 0, -dir.x).normalize(), turn);
