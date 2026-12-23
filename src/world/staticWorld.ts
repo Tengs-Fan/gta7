@@ -14,7 +14,7 @@ import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
 import { RoadNetwork } from './roads';
 import { SidewalkGraph } from './sidewalks';
-import { addPlace, carve, Places, type Place } from './shops';
+import { addBank, addPlace, carve, Places, type Place, type BankLocks } from './shops';
 import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './terrain';
 
 /**
@@ -52,6 +52,8 @@ export class StaticWorld {
   readonly grid: StaticGrid;
   /** The shops with a room to walk into (world/shops.ts). */
   readonly places: Places;
+  /** The bank's doors that shut (world/shops.ts), where there is a bank with a room. */
+  bankLocks: BankLocks | null = null;
   /** Collider id for each prop index (or -1). */
   readonly propColliders: number[] = [];
   /** The cemetery's epitaph stones (prop indices): headstones that stand whatever hits them. */
@@ -144,6 +146,13 @@ export class StaticWorld {
       for (const r of carve(b.tiers[0]!, rooms)) g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, 0, Math.max(...rooms.map((p) => p.ceiling)), 'building');
     }
     for (const p of this.places.list) addPlace(g, p);
+    // The bank's, after the shops'.
+    const { bank } = this.places;
+    if (bank) {
+      const b = this.layout.buildings.find((o) => o.id === bank.spec.building)!;
+      for (const r of carve(b.tiers[0]!, [bank])) g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, 0, bank.ceiling, 'building');
+      this.bankLocks = addBank(g, bank);
+    }
   }
 
   private placesByBuilding(): Map<number, Place[]> {
@@ -154,7 +163,7 @@ export class StaticWorld {
 
   /** A box for each tier; that of the ground floor starts over the ceiling of the shops' rooms in it. */
   private addBuilding(b: Building): void {
-    const rooms = this.places.list.filter((p) => p.spec.building === b.id);
+    const rooms = this.places.rooms.filter((p) => p.spec.building === b.id);
     b.tiers.forEach((t, i) => this.grid.addBox(t.minX, t.minZ, t.maxX, t.maxZ, i > 0 ? t.y0 : rooms.length ? Math.max(...rooms.map((p) => p.ceiling)) : 0, t.y1, 'building'));
   }
 
@@ -353,7 +362,7 @@ export class StaticWorld {
         if (top > h) h = top;
       }
     }
-    return h;
+    return Math.max(h, this.places.floorAt(x, z));
   }
 
   /** Positive when the point is under water by that many metres. */

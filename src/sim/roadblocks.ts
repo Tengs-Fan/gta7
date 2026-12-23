@@ -122,8 +122,9 @@ export class RoadblockSystem implements SimSystem {
   private readonly live: SpikeStrip[] = [];
   private readonly prevWheels = new Float64Array(8);
   private readonly curWheels = new Float64Array(8);
-  /** Officers that wait at their cruisers, and until when. */
+  /** Officers that wait at their cruisers, and until when; and how near he comes before they stop waiting, if not POST_RANGE. */
   private readonly posted = new Map<Character, number>();
+  private readonly ranges = new WeakMap<Character, number>();
 
   constructor(private readonly sim: Sim) {
     this.rng = new Rng(((sim.seed * 3266489917) ^ 0x726f6164) >>> 0);
@@ -324,6 +325,32 @@ export class RoadblockSystem implements SimSystem {
     return null;
   }
 
+  /**
+   * One cruiser across a way out that is no street (the alley behind the bank), its officers behind it facing (`ux`, `uz`),
+   * who wait there until `slot`'s player is within `range` m. False while there is no room, or he would see it come.
+   */
+  post(car: { x: number; z: number; heading: number }, officers: ReadonlyArray<{ x: number; z: number }>, face: { x: number; z: number }, slot: PlayerSlot, range: number): boolean {
+    const sim = this.sim;
+    if (sim.isVisible(car.x, 1, car.z) || !sim.traffic.isClear(car.x, car.z, 4)) return false;
+    const v = sim.spawnVehicle('police', car.x, car.z, car.heading);
+    v.owner = 'police';
+    v.siren = true;
+    this.parked.add(v);
+    const rb: Roadblock = { id: ++this.ids, x: car.x, z: car.z, ux: face.x, uz: face.z, cars: [v], officers: [], strip: null, createdAt: sim.time, level: slot.wanted.level, ahead: 0, visibleAtSpawn: false, removedAt: -1, behindFor: 0, blockedFor: 0, slot: slot.id };
+    if (slot.id !== 0) sim.police.assign(v, slot.id);
+    for (const at of officers) {
+      const o = sim.spawnCharacter('cop', at.x, at.z);
+      sim.police.equipOfficer(o, null, slot.id);
+      o.heading = Math.atan2(face.x, face.z);
+      rb.officers.push(o);
+      this.posted.set(o, Infinity);
+      this.ranges.set(o, range);
+    }
+    this.roadblocks.push(rb);
+    this.log.push(rb);
+    return true;
+  }
+
   /** Room for a cruiser's body at (x, z) facing `heading`: no building, wall or prop under it. */
   private bodyClear(x: number, z: number, heading: number): boolean {
     const w = this.sim.world;
@@ -341,7 +368,7 @@ export class RoadblockSystem implements SimSystem {
     for (const [o, until] of this.posted) {
       // His own player, the one his roadblock was placed for.
       const op = multi ? sim.playerPos(sim.police.targetSlotOf(o)) : pp;
-      if (o.removed || !o.alive || sim.time > until || Math.hypot(o.pos.x - op.x, o.pos.z - op.z) < POST_RANGE) this.posted.delete(o);
+      if (o.removed || !o.alive || sim.time > until || Math.hypot(o.pos.x - op.x, o.pos.z - op.z) < (this.ranges.get(o) ?? POST_RANGE)) this.posted.delete(o);
     }
   }
 

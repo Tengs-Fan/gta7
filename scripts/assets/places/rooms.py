@@ -13,7 +13,7 @@ W, D, H = P['w'], P['d'], P['h']; F = P['front']
 SOL = {s['id']: s for s in P['solids']}
 # Layers of surfaces.png, the metres one square covers and its mean colour (linear), for the light it throws back.
 PLAIN, LINO, TILES, WOOD, PLASTER, CEIL, METAL, LAM, WTILE, PEG = range(10); GOODS = 32
-TILE = [2, 1.22, 1.6, 1.6, 2.4, 1.22, 1.5, 1.2, .8, .4]; MEAN = [.83, .42, .16, .12, .74, .7, .6, .58, .76, .62]
+TILE = [2, 1.22, 1.6, 1.6, 2.4, 1.22, 1.5, 1.2, .8, .4, 1.8, 1.9, 2.2]; MEAN = [.83, .42, .16, .12, .74, .7, .6, .58, .76, .62, .54, .04, .57]
 def lin(h):
     return [(v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4) for v in (((h >> k) & 255) / 255 for k in (16, 8, 0))]
 
@@ -487,7 +487,14 @@ def guns():
     for z in (1.4, 2.2): box(WORLD, a0, W, -.176, -.15, z, z + .025, PLAIN, 0x1a1b1c, .3, 'lr')
     box(WORLD, .28, 1.22, -1.25, -.25, .002, .014, PLAIN, 0x2b2a28, 0, 'u')
 
-{'deli': deli, 'liquor': liquor, 'diner': diner, 'clothes': clothes, 'guns': guns}[KIND]()
+MOVING = []  # (part, its mesh, where it stands while it is shut): what is drawn apart from the room
+if KIND == 'bank':
+    exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bank_room.py')).read()); bank(); V = P['vault']; MOVING = [('D', MVAULT, (V['x'] + V['half'] * 1.12, 17.75, 0)), ('E', MGATE, (P['gate']['x0'], P['gate']['d'], 0)), ('F', MLOAD, tuple(P['loads'][2]))]
+    for m in (MS, MG, MGATE, MVAULT, MLOAD):  # every face looks the way its corners' normals do
+        for i, f in enumerate(m.f):
+            a, b, c = (np.array(m.p[k]) for k in f[:3]); w = np.cross(b - a, c - a)
+            if np.dot(w, np.sum([m.n[k] for k in f], 0)) < 0: m.f[i] = f[::-1]
+else: {'deli': deli, 'liquor': liquor, 'diner': diner, 'clothes': clothes, 'guns': guns}[KIND]()
 
 # --- the light ------------------------------------------------------------------------------------------------------------------
 bpy.ops.wm.read_factory_settings(use_empty=True); scene = bpy.context.scene
@@ -502,7 +509,7 @@ def pack(size):
             if y + h + 2 > size: ok = False; break
             out[i] = (x + 1, y + 1, w, h, turned); x += w + 2; rowh = max(rowh, h + 2)
         if ok: print('light map', dens, 'texels a metre'); return out
-SIZE = 1024; place = pack(SIZE); lm = [(0, 0)] * len(MS.p)
+SIZE = 1536 if KIND == 'bank' else 1024; place = pack(SIZE); lm = [(0, 0)] * len(MS.p)
 for i, b in enumerate(MS.quads):
     x, y, w, h, turned = place[i]; c = [(x + .5, y + .5), (x + w - .5, y + .5), (x + w - .5, y + h - .5), (x + .5, y + h - .5)]
     if turned: c = [c[0], c[3], c[2], c[1]]
@@ -513,7 +520,8 @@ def build(name, m, uv=None):
     if uv: u = me.uv_layers.new(name='lm'); u.data.foreach_set('uv', np.array([uv[l.vertex_index] for l in me.loops], np.float32).ravel())
     mt = bpy.data.materials.new(name); mt.use_nodes = True; nt = mt.node_tree; bs = nt.nodes['Principled BSDF']; at = nt.nodes.new('ShaderNodeAttribute'); at.attribute_name = 'alb'; nt.links.new(at.outputs['Color'], bs.inputs['Base Color']); bs.inputs['Roughness'].default_value = 1; bs.inputs['Specular IOR Level'].default_value = 0; me.materials.append(mt)
     o = bpy.data.objects.new(name, me); scene.collection.objects.link(o); return o
-os_, og = build('S', MS, lm), build('G', MG)
+os_, og = build('S', MS, lm), build('G', MG); moving = []
+for k, m, at in MOVING: o = build(k, m); o.location = at; o.hide_render = True; moving.append((k, m, o))
 # What keeps the day out: the building round the room, and the pavement before it, lit by the sky.
 def slab(c, col):
     me = bpy.data.meshes.new('w'); me.from_pydata(c, [], [(0, 1, 2, 3)]); mt = bpy.data.materials.new('w'); mt.use_nodes = True; mt.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (col, col, col, 1); me.materials.append(mt); scene.collection.objects.link(bpy.data.objects.new('w', me))
@@ -523,7 +531,7 @@ slab([(-40, -.12, -.02), (40, -.12, -.02), (40, -30, -.02), (-40, -30, -.02)], .
 lampobs = []
 for L in PANELS:
     x, y, z, sx, sy, e, col = L[:7]; l = bpy.data.lights.new('l', 'AREA'); l.shape = 'RECTANGLE'; l.size = sx; l.size_y = sy; l.color = col; l.energy = 62 * e * (sx * sy / .36 if len(L) == 7 else sx * sy); o = bpy.data.objects.new('l', l); o.location = (x, y, z)
-    if len(L) > 7: o.rotation_euler = (math.pi / 2, 0, 0)  # shines in (+y)
+    if len(L) > 7: o.rotation_euler = (math.pi / 2, 0, 0) if L[7] != 'up' else (math.pi, 0, 0)  # shines in (+y), or up
     scene.collection.objects.link(o); lampobs.append(o)
 wd = bpy.data.worlds.new('w'); scene.world = wd; wd.use_nodes = True; bg = wd.node_tree.nodes['Background']; bg.inputs[0].default_value = (1, 1, 1, 1)
 scene.render.engine = 'CYCLES'; pr = bpy.context.preferences.addons['cycles'].preferences; pr.compute_device_type = 'OPTIX'; pr.get_devices(); [setattr(d, 'use', d.type != 'CPU') for d in pr.devices]; scene.cycles.device = 'GPU'
@@ -537,7 +545,11 @@ res = {}
 for what in ('lamps', 'day'):
     bg.inputs[1].default_value = 1.0 if what == 'day' else 0
     for o in lampobs: o.hide_render = what == 'day'
-    img = bpy.data.images.new(what, SIZE, SIZE, float_buffer=True); res[what] = (bake(os_, img), bake(og, None)); print('BAKED', what, [round(float(np.percentile(res[what][0], q)), 3) for q in (5, 50, 95)], [round(float(np.percentile(res[what][1], q)), 3) for q in (5, 50, 95)])
+    img = bpy.data.images.new(what, SIZE, SIZE, float_buffer=True); res[what] = (bake(os_, img), bake(og, None), []); print('BAKED', what, [round(float(np.percentile(res[what][0], q)), 3) for q in (5, 50, 95)], [round(float(np.percentile(res[what][1], q)), 3) for q in (5, 50, 95)])
+for what in ('lamps', 'day') if MOVING else ():
+    bg.inputs[1].default_value = 1.0 if what == 'day' else 0
+    for o in lampobs: o.hide_render = what == 'day'
+    for _, _, o in moving: o.hide_render = False; res[what][2].append(bake(o, None)); o.hide_render = True
 def smooth(a):
     """The bake's grain taken out: a small median, then a light blur kept off sharp edges."""
     s = np.stack([np.roll(a, (dy, dx), (0, 1)) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]); return .5 * np.median(s, 0) + .5 * a
@@ -551,6 +563,7 @@ def out(m, light):
 zero = np.zeros((len(MS.p), 4), np.float32); g = np.concatenate([enc(res['lamps'][1], LAMP), enc(res['day'][1].mean(1, keepdims=True), DAY)], 1).astype(np.float32) / 255
 parts = {'S': {**out(MS, zero), 'lm': np.array(lm, np.float32)}, 'G': {**out(MG, g), 'lm': np.zeros((len(MG.p), 2), np.float32)}, 'V': {**out(MV, np.zeros((len(MV.p), 4), np.float32)), 'lm': np.zeros((len(MV.p), 2), np.float32)}}
 if not MV.p: del parts['V']
+for i, (k, m, _) in enumerate(moving): parts[k] = {**out(m, np.concatenate([enc(res['lamps'][2][i], LAMP), enc(res['day'][2][i].mean(1, keepdims=True), DAY)], 1).astype(np.float32) / 255), 'lm': np.zeros((len(m.p), 2), np.float32)}
 head, blob = {}, b''
 for k, v in parts.items():
     head[k] = {}

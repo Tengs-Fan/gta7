@@ -11,7 +11,7 @@
 import { hashInts } from '../world/layout';
 import { Rng } from '../core/rng';
 import { moveAngleTowards } from '../core/math';
-import type { GoodsKind, Place, PlaceKind, Spot } from '../world/shops';
+import type { GoodsKind, Place, PlaceKind, RoomKind, Spot } from '../world/shops';
 import { isWoman, randomAppearance } from './appearance';
 import { nextOutfit, ownedOutfits, wear, type Outfit } from './outfits';
 import { makeBrain } from './brains';
@@ -180,7 +180,7 @@ export function shopsOf(sim: Sim): Shop[] {
 }
 
 /** What a shop's room shows of its state; null where the shops are not simulated here (a multiplayer client's mirror). */
-export function shopSeen(view: object, place: Place): { shut: boolean; bag: number } | null {
+export function shopSeen(view: object, place: Place<RoomKind>): { shut: boolean; bag: number } | null {
   const s = shops.get(view as Sim)?.[place.index];
   return s ? { shut: s.shut > 0, bag: s.bag } : null;
 }
@@ -292,7 +292,8 @@ function say(sim: Sim, s: Shop, kind: ClerkLine, tag: { playerId?: number }): vo
   sim.events.emit('subtitle', { speaker, text, duration, ...tag });
 }
 
-function person(sim: Sim, s: Shop, at: Spot, heading: number): Character {
+/** One of a room's own people (a shop's, the bank's) at `at`, numbered after its others. */
+export function person(sim: Sim, s: { nextId: number; rng: Rng; place: { floor: number } }, at: Spot, heading: number): Character {
   const c = new Character(s.nextId++, 'civilian', at.x, s.place.floor, at.z, randomAppearance(s.rng, 'civilian'));
   c.heading = heading;
   c.persistent = true;
@@ -360,7 +361,7 @@ function clear(s: Shop): void {
 }
 
 /** One of the shop's people becomes one of the street's, whom PedSystem moves, counts and clears away. */
-function release(c: Character): void {
+export function release(c: Character): void {
   c.persistent = false;
   c.owner = 'ped';
   c.shopAct = 0;
@@ -369,7 +370,7 @@ function release(c: Character): void {
 }
 
 /** Walks `c` to a spot inside or outside the shop; true once he is there. */
-function walkTo(sim: Sim, c: Character, to: Spot, speed: number, dt: number, near = 0.3): boolean {
+export function walkTo(sim: Sim, c: Character, to: Spot, speed: number, dt: number, near = 0.3): boolean {
   const d = Math.hypot(to.x - c.pos.x, to.z - c.pos.z);
   if (d < near) {
     c.moveSpeed = 0;
@@ -380,22 +381,22 @@ function walkTo(sim: Sim, c: Character, to: Spot, speed: number, dt: number, nea
 }
 
 /** On their feet and still the shop's to move: not knocked down, running for their life or fighting (PedSystem's then). */
-const ours = (c: Character): boolean => c.alive && c.state === 'normal' && c.brain?.mode !== 'flee' && c.brain?.mode !== 'fight';
+export const ours = (c: Character): boolean => c.alive && c.state === 'normal' && c.brain?.mode !== 'flee' && c.brain?.mode !== 'fight';
 
-function stand(c: Character, heading: number, dt: number): void {
+export function stand(c: Character, heading: number, dt: number): void {
   c.moveSpeed = 0;
   c.heading = moveAngleTowards(c.heading, heading, 5 * dt);
 }
 
-const armed = (slot: PlayerSlot): boolean => isGun(slot.character.inventory.current) && slot.character.state === 'normal';
+export const armed = (slot: PlayerSlot): boolean => isGun(slot.character.inventory.current) && slot.character.state === 'normal';
 
-/** Whether `slot`'s gun is on `c`, who sees it. */
-function aimsAt(sim: Sim, slot: PlayerSlot, c: Character): boolean {
+/** Whether `slot`'s gun is on `c`, who sees it, within `range` m. */
+export function aimsAt(sim: Sim, slot: PlayerSlot, c: Character, range = AIM_RANGE): boolean {
   const p = slot.character;
   if (!p.aiming || !armed(slot)) return false;
   const [dx, dz] = [c.pos.x - p.pos.x, c.pos.z - p.pos.z];
   const d = Math.hypot(dx, dz);
-  if (d > AIM_RANGE) return false;
+  if (d > range) return false;
   const off = Math.atan2(dx, dz) - p.aimYaw;
   if (d > 0.8 && Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) > Math.max(0.12, Math.atan2(0.45, d))) return false;
   return sim.world.lineOfSight(p.pos.x, p.pos.y + 1.5, p.pos.z, c.pos.x, c.pos.y + 1.4, c.pos.z);

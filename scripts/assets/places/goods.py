@@ -241,5 +241,24 @@ for k in range(5): art.ell(.5, .6, .26 - k * .05, .174 - k * .0335, [(232, 224, 
 art.text('SECOND OPINIONS', .5, .03, .045, (150, 40, 30), BOLD, .8)
 for u, v in ((.47, .57), (.55, .63), (.44, .66), (.6, .5), (.52, .19)): art.ell(u, v, .016, .011, (250, 248, 240))
 place('target', art.done(), 1884, 1466)
+# --- the bank's: its name, the way out, money, the doors of its safe boxes, notices and a screen, in the strips still free -----------------
+GOLD = (222, 184, 104)
+art = Art(1016, 72, (30, 24, 19)); art.grad((40, 32, 25), (23, 18, 14)); art.text('FIRST AZURA BANK', .5, .5, .66, GOLD, SERIF, .72); place('bankName', art.done(), 514, 1386)
+for name, at in (('exit', (1922, 2)), ('exitLeft', (1922, 62))):
+    art = Art(124, 56, (238, 240, 236)); left = name != 'exit'; art.text('EXIT', .62 if left else .5, .5, .62, (200, 22, 18), HEAVY, .6 if left else .86)
+    if left: art.d.polygon([(u * art.w, v * art.h) for u, v in ((.05, .5), (.17, .22), (.17, .41), (.29, .41), (.29, .59), (.17, .59), (.17, .78))], fill=(200, 22, 18))
+    place(name, art.done(), *at)
+art = Art(124, 54, (176, 192, 166)); art.rect(.02, .05, .98, .95, (92, 122, 96)); art.rect(.04, .1, .96, .9, (184, 200, 172)); art.ell(.3, .5, .11, .36, (98, 128, 102)); art.ell(.3, .46, .055, .19, (170, 186, 160)); art.text('100', .84, .26, .3, (74, 104, 80), SERIF, .18); art.text('100', .12, .76, .22, (74, 104, 80), SERIF, .12); art.rect(.48, 0, .66, 1, (226, 206, 120)); place('note', art.done(), 1922, 122)
+art = Art(124, 40, (168, 184, 158)); r = random.Random(8); [art.rect(0, k / 20, 1, k / 20 + .02 + .02 * r.random(), shade((168, 184, 158), r.uniform(.62, .92))) for k in range(20)]; art.rect(.48, 0, .66, 1, (214, 194, 110)); place('noteEdge', art.done(), 1922, 180)
+art = Art(124, 200, (120, 104, 72)); r = random.Random(5)
+for j in range(8):
+    for i in range(3):
+        u, v = i / 3, j / 8; k = r.uniform(.9, 1.08); art.rect(u + .008, v + .005, u + .325, v + .12, shade((168, 146, 100), k)); art.rect(u + .02, v + .012, u + .313, v + .113, shade((150, 129, 88), k)); art.ell(u + .23, v + .062, .034, .021, (216, 198, 150)); art.ell(u + .23, v + .062, .014, .009, (52, 44, 30)); art.rect(u + .05, v + .035, u + .15, v + .06, (206, 188, 142)); art.text(str(101 + j * 3 + i), u + .1, v + .049, .017, (50, 40, 24), BOLD, .09)
+place('boxes', art.done(), 1922, 224)
+def notice(name, w, h, bg, ink, head, sub, at, big=.2):
+    art = Art(w, h, hexc(bg)); art.grad(shade(hexc(bg), 1.12), shade(hexc(bg), .86)); art.text(head, .5, .24, big, hexc(ink), SERIF, .86); art.text(sub, .5, .5, big * .52, hexc(ink), TEXT, .86); art.small(.14, .68, .86, 3, shade(hexc(ink), .8), 3, .08); place(name, art.done(), *at)
+notice('bankLoans', 250, 108, 0x173a5e, 0xf4ead0, 'Your first home', 'loans from 4.9 %', (2, 1937)); notice('bankSave', 250, 108, 0xe9e2d0, 0x5a2a1c, 'Save with us', 'since 1911', (256, 1937)); notice('bankWait', 250, 108, 0x2a2420, 0xe8d8ac, 'Please wait here', 'for the next free window', (510, 1937))
+art = Art(120, 76, (18, 36, 58)); art.rect(0, 0, 1, .14, (44, 92, 140)); art.text('FIRST AZURA', .26, .07, .09, W, BOLD, .4); [art.rect(.06, .24 + k * .11, .06 + [.5, .7, .42, .62, .55, .3][k], .29 + k * .11, (120, 160, 196)) for k in range(6)]; art.rect(.8, .24, .94, .62, (90, 190, 120)); place('screen', art.done(), 764, 1940)
+for i in range(5): art = Art(26, 26, (60, 46, 30)); art.text(str(i + 1), .5, .5, .8, GOLD, SERIF, .7); place(f'num{i}', art.done(), 888 + i * 27, 1940)
 print('used', x, y + 344)
 sheet.save(os.path.join(OUT, 'goods.png')); json.dump(cells, open(os.path.join(OUT, 'goods.json'), 'w'))

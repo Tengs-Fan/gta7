@@ -58,12 +58,16 @@ for (const kind of kinds) {
     const acc = (type, array, norm = false) => doc.createAccessor().setType(type).setArray(array).setNormalized(norm).setBuffer(buffer);
     const prim = doc.createPrimitive().setIndices(acc('SCALAR', n > 65535 ? new Uint32Array(index) : new Uint16Array(index)))
       .setAttribute('POSITION', acc('VEC3', pos)).setAttribute('NORMAL', acc('VEC3', nrm, true)).setAttribute('TEXCOORD_0', acc('VEC2', uv));
-    if (name === 'room') prim.setAttribute('TEXCOORD_1', acc('VEC2', lm, true)).setAttribute('COLOR_0', acc('VEC4', col, true)).setAttribute('_LIGHT', acc('VEC4', light, true)).setAttribute('_MAT', acc('VEC4', mat));
+    if (name !== 'glass') prim.setAttribute('TEXCOORD_1', acc('VEC2', lm, true)).setAttribute('COLOR_0', acc('VEC4', col, true)).setAttribute('_LIGHT', acc('VEC4', light, true)).setAttribute('_MAT', acc('VEC4', mat));
     scene.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)));
     return n;
   };
   const n = mesh('room', ['S', 'G']);
   if (head.parts.V) mesh('glass', ['V']);
+  // What moves in the bank: the vault's door, from its hinge, the gate, and one load of its money.
+  if (head.parts.D) mesh('vault', ['D']);
+  if (head.parts.E) mesh('gate', ['E']);
+  if (head.parts.F) mesh('load', ['F']);
   await doc.transform(reorder({ encoder: MeshoptEncoder, target: 'size' }));
   const glb = await io.writeBinary(doc);
   fs.writeFileSync(path.join(out, `${kind}.glb`), glb);

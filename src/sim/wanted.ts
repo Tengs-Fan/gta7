@@ -199,6 +199,14 @@ export class WantedSystem {
     if (lvl > 0) this.unearned = true;
   }
 
+  /** What the player has begun goes on (the bank's vault, bank.ts): his heat is worth `level` stars from now, which rise one at a time as any crime's do. */
+  atLeast(level: number): void {
+    if (!this.sim.policeEnabled || this.slot.cheats.neverWanted || this.slot.down) return;
+    this.heat = Math.max(this.heat, STAR_HEAT[level]!);
+    this.told();
+    this.rise(level);
+  }
+
   /** Drops the wanted level, but never below a mission's floor (missions reset the floor themselves). */
   clear(): void {
     this.heat = STAR_HEAT[this.floor];
