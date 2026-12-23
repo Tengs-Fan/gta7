@@ -38,8 +38,9 @@ export function temperOf(id: number): Temper {
   const sleepy = kind > 1 - SLEEPY;
   // How calm he is, and each habit mostly after that.
   const calm = draw(id, 1);
+  // (Most see the green soon; it takes the few to make the queue wait.)
   const habit = (k: number) => clamp(calm * 0.65 + draw(id, k) * 0.35, 0, 1);
   if (sporty) return { brake: 4.4, pull: lerp(4.2, 5.5, calm), react: lerp(0.15, 0.4, calm), gap: lerp(1.2, 1.7, calm), follow: 0.4, short: 0 };
   if (sleepy) return { brake: 2.3, pull: lerp(1.5, 1.9, calm), react: lerp(1.9, 3, calm), gap: lerp(3.8, 5, calm), follow: lerp(1.6, 2.6, calm), short: lerp(0.6, 1.6, calm) };
-  return { brake: lerp(3.9, 2.8, habit(2)), pull: lerp(3.5, 2.4, habit(3)), react: lerp(0.4, 1.5, habit(4)), gap: lerp(1.5, 3.7, habit(5)), follow: lerp(0.3, 1.2, habit(6)), short: 0.7 * habit(7) };
+  return { brake: lerp(3.9, 2.8, habit(2)), pull: lerp(3.5, 2.5, habit(3)), react: 0.2 + 1.2 * habit(4) ** 2, gap: lerp(1.5, 3.7, habit(5)), follow: lerp(0.1, 0.7, habit(6)), short: 0.7 * habit(7) };
 }

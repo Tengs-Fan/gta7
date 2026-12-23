@@ -36,7 +36,7 @@ describe('the drivers temperaments', () => {
   it('belong to the driver, most within the usual and a few beyond', () => {
     const all = Array.from({ length: 2000 }, (_, i) => temperOf(i));
     expect(temperOf(77)).toEqual(temperOf(77));
-    const usual = all.filter((t) => t.react >= 0.4 && t.react <= 1.8 && t.brake >= 2.4 && t.brake <= 4 && t.pull >= 2 && t.pull <= 3.6);
+    const usual = all.filter((t) => t.react >= 0.2 && t.react <= 1.5 && t.brake >= 2.5 && t.brake <= 4 && t.pull >= 2.4 && t.pull <= 3.6);
     expect(usual.length / all.length).toBeGreaterThan(0.8);
     expect(all.filter((t) => t.pull > 4).length).toBeGreaterThan(40);
     expect(all.filter((t) => t.react > 1.9).length).toBeGreaterThan(40);

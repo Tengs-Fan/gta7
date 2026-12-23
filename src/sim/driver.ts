@@ -1487,10 +1487,10 @@ export class DriverAI {
     if (calm) {
       // Off the throttle just before the brake, and on it with what it takes from here until that is hardly any more.
       this.easing = speed > 0.3 && this.need > calm.brake * (this.easing ? 0.55 : 1);
-      if (this.easing || this.need > calm.brake * 0.92) c.throttle = 0;
+      if (this.easing || this.need > calm.brake * 0.97) c.throttle = 0;
       if (this.easing && !c.handbrake) c.brake = Math.max(c.brake, clamp((this.need - 0.4) / (v.spec.brake * v.tune.brake), 0, 1));
       // (Once rolling he gives it more.) Across others' way (from a stop sign, or turning left) he goes while there is a gap.
-      const pull = this.stopPassed >= 0 || this.segs[0]?.turn?.kind === 'left' ? Math.max(calm.pull, 5) : calm.pull * (1 + 1.6 * clamp((speed - 3.5) / 3, 0, 1));
+      const pull = this.stopPassed >= 0 || this.segs[0]?.turn?.kind === 'left' ? Math.max(calm.pull, 5) : calm.pull * (1 + 2.2 * clamp((speed - 3) / 3, 0, 1));
       if (c.throttle > 0) c.throttle = Math.min(c.throttle, (pull + 0.4) / (v.spec.accel * v.tune.accel * Math.max(0.2, 1 - (speed / v.spec.maxSpeed) ** 2)));
     } else this.easing = false;
     if (lz < 0 && speed > 6) {
