@@ -11,7 +11,7 @@ import { runBoot } from './boot';
 import { loadingMarkup, setLoadingProgress } from './loadingScreen';
 import { assets, type AssetKind } from './render/assets';
 import { browserBackend } from './render/assets/browser';
-import { loadPeople } from './render/assets/people';
+import { fetchFirstPeople, loadPeople } from './render/assets/people';
 
 function webgl2Available(): boolean {
   try {
@@ -54,7 +54,9 @@ async function boot(): Promise<void> {
         }
       },
       // Never rejects: assets that fail or stall fall back to the procedural models.
-      assets: (onProgress) => (useAssets ? assets.preload(onProgress, { backend: browserBackend }) : Promise.resolve()),
+      assets: async (onProgress) => {
+        if (useAssets) await Promise.all([assets.preload(onProgress, { backend: browserBackend }), fetchFirstPeople()]);
+      },
       onProgress: (f) => setLoadingProgress(ui, f),
       paint: () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))),
       startGame: () => startGame(ui, canvas, useAssets),
