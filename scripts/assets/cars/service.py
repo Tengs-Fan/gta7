@@ -210,7 +210,7 @@ class SwatVan(Slab):
     handles = [(1.02, 1.40)]
     bumper_f = [(0.0, 0.73), (0.6, 0.73), (1.3, 0.73)]
     bumper_r = [(0.0, 0.625), (0.6, 0.625), (1.1, 0.625)]
-    plate_f, plate_r = 0.56, 0.98
+    plate_f, plate_r, plate_z = 0.56, 0.98, 2.89
     mirror = (1.88, 1.55)
     exhausts = []
     rows, dash = (1.0, None), (1.86, 1.46)
@@ -521,7 +521,7 @@ class Tractor(Slab):
     cab_half = 0.66
     BOTTOM = 0.5
     view_y = 1.22
-    zmid = 0.0
+    zmid = -0.6
     bars, bar_step = 'plastic', 0.05
     mirror_size, mirror_tall, mirror_cap = 1.0, 1.7, False
     clad = None

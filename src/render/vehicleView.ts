@@ -1365,7 +1365,7 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
     body.computeBoundingSphere();
   }
   const wheel = coarse ? new THREE.CylinderGeometry(m.wheelR, m.wheelR, 0.26, 6).rotateZ(Math.PI / 2) : ownWheel(kind, m.wheelR, false).tyre;
-  const rim = ownWheel(kind, m.wheelR, false).rim;
+  const rim = m.rearR ? rimFor(kind, m.wheelR) : ownWheel(kind, m.wheelR, false).rim;
   // A tractor's big rear wheels: broad lugged tyres on deep dished rims.
   let [rearWheel, rearRim] = [wheel, rim];
   if (m.rearR) {
@@ -2830,7 +2830,7 @@ export class VehicleView {
   private ensureDetail(): void {
     const near = this.distant === false;
     const close = near && this.close;
-    const rich = richDetail && (near || !hasDetail(this.kind));
+    const rich = richDetail && (near || !hasDetail(this.kind) || carModel(this.kind) !== null);
     const detailed = richDetail && near && hasGearDetail(this.kind);
     if (this.rich === rich && this.detailed === detailed && this.closeDrawn === close) return;
     this.detailed = detailed;

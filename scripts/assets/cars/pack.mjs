@@ -104,12 +104,29 @@ function skinLevel(car, level) {
   }
   const [out] = MeshoptSimplifier.simplifyWithAttributes(index, P, 3, A, 5, [level.normal, level.normal, level.normal, level.normal, level.normal], null, 0, level.error, ['ErrorAbsolute']);
   const by = new Map();
+  let wedges = 0;
   for (let t = 0; t < out.length; t += 3) {
-    const f = part[out[t]];
+    let f = part[out[t]];
+    // (A shut line whose corner the simplifier pulled into a wedge: the wedge is panel.)
+    if (f === 'gap' && altitude(P, out[t], out[t + 1], out[t + 2]) > 0.02) {
+      wedges++;
+      f = 'paint';
+    }
     if (!by.has(f)) by.set(f, []);
     by.get(f).push(out[t], out[t + 1], out[t + 2]);
   }
+  if (wedges && process.env.PARTS) console.log(`  ${wedges} wedges of shut lines given to the paint`);
   return [...by].map(([name, idx]) => compact(name, idx, P, Q, U));
+}
+
+/** The shortest height of a triangle (m). */
+function altitude(P, a, b, c) {
+  const at = (i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
+  const [A, B, C] = [at(a), at(b), at(c)];
+  const d = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  const [x, y, z] = [d(A, B), d(B, C), d(C, A)];
+  const h = (x + y + z) / 2;
+  return (2 * Math.sqrt(Math.max(0, h * (h - x) * (h - y) * (h - z)))) / Math.max(x, y, z, 1e-9);
 }
 
 function compact(name, idx, P, N, U) {

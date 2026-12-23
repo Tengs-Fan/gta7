@@ -150,7 +150,7 @@ function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: 
   const by = level(scene, k);
   const near = k < 2;
   // (A dent on a big vehicle is a broad one.)
-  const spread = length > 8 ? 2.2 : length > 5.35 ? 1.4 : 1;
+  const spread = length > 9 ? 2.2 : length > 5.35 ? 1.4 : 1;
   const get = (n: string): Soup => {
     const s = by.get(n) ?? { p: [], n: [], t: [] };
     return near && !INSIDE.has(n) ? split(s, (COARSE.has(n) ? 0.7 : n in TONES || n === 'livery' ? MAX_EDGE : 0.45) * spread) : s;
