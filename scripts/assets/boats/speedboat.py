@@ -38,7 +38,7 @@ def build():
     cx, cy = (float(c) for c in h.chine(-3.2))
     O = np.array([(0, -h.draft)] + [(cx * q, -h.draft + (cy + h.draft) * q) for q in (0.35, 0.7)] + list(zip(x, y)))
     G = np.array([[(o[0] * q, o[1], -3.2) for q in np.linspace(0, 1, 7)] for o in O])
-    b.add(middle(Part('paint').grid(G, flip=False)))
+    b.add(middle(Part('white').grid(G, flip=False)))
     # ---- the deck moulding: down over the hull's edge to the rub rail, round the coaming and down the cockpit's side ----------
     d = Part('white')
     floor = Part('nonSkid')
