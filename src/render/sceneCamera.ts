@@ -3,6 +3,7 @@
 // of the line between them, the side with the more room, so nobody swaps places over a cut.
 import * as THREE from 'three';
 import type { Character } from '../sim/entities';
+import type { Opening } from '../sim/missions/opening';
 import type { Scene } from '../sim/missions/people';
 import { blocksCamera, makeRayHit } from '../world/colliders';
 import type { StaticWorld } from '../world/staticWorld';
@@ -77,5 +78,38 @@ export function sceneView(world: StaticWorld, scene: Scene, player: Character, t
     way.copy(out.at).sub(out.eye).normalize();
     out.eye.addScaledVector(way, Math.min(CREEP_MAX, (time - scene.shotAt) * CREEP));
   }
+  return out;
+}
+
+/**
+ * A new game's opening (sim/missions/opening.ts): low on the pavement as he gets off the bus, then from behind his
+ * shoulder down the street it leaves by, the lens rising a little, then his face with the phone at his ear.
+ */
+export function openingView(world: StaticWorld, o: Opening, time: number, still: boolean, out: SceneView): SceneView {
+  const p = o.player.pos;
+  const head = p.y + 1.6 * o.player.appearance.height;
+  const t = still ? 0 : time - o.shotAt;
+  const { dx, dz } = o;
+  // Off the road, to the right of the bus's way.
+  const [kx, kz] = [-dz, dx];
+  if (o.shot === 'bus') {
+    out.eye.set(p.x + dx * (6.4 - 0.12 * t) + kx * 1.5, p.y + 1.05, p.z + dz * (6.4 - 0.12 * t) + kz * 1.5);
+    out.at.set(p.x - kx * 0.5, p.y + 1.35, p.z - kz * 0.5);
+    out.fov = 42;
+  } else if (o.shot === 'street') {
+    const back = 2.5 + 0.12 * t;
+    out.eye.set(p.x - dx * back + kx * 0.85, head + 0.05 + 0.09 * t, p.z - dz * back + kz * 0.85);
+    out.at.set(p.x + dx * 14 - kx * 2.2, head + 0.35, p.z + dz * 14 - kz * 2.2);
+    out.fov = 44;
+  } else {
+    const off = 1.55 - Math.min(0.2, 0.05 * t);
+    out.eye.set(p.x + dx * off + kx * 0.75, head + 0.02, p.z + dz * off + kz * 0.75);
+    out.at.set(p.x, head - 0.06, p.z);
+    out.fov = 30;
+  }
+  from.set(p.x, head, p.z);
+  const len = from.distanceTo(out.eye);
+  const free = room(world, from.x, from.y, from.z, out.eye);
+  if (free < len) out.eye.lerpVectors(from, out.eye, free / len);
   return out;
 }

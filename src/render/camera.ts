@@ -14,7 +14,7 @@ import { CAR_GAP, CAR_LENGTH, trainAt } from '../world/monorail';
 import type { StaticWorld } from '../world/staticWorld';
 import { riseTop } from '../world/terrain';
 import type { Overhangs } from './overhangs';
-import { sceneView, type SceneView } from './sceneCamera';
+import { openingView, sceneView, type SceneView } from './sceneCamera';
 import { FOLIAGE_FADE_FAR, foliageKept, foliagePoints, foliageSpheres } from './props';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 
@@ -438,6 +438,9 @@ const CEILING_GAP = 0.35;
 const CEILING_SIDE = 0.9;
 const CEILING_LOW = 0.3;
 
+/** After a scene the view stands this far (rad) round from straight at whoever he talked to: they are seen past his right shoulder. */
+const SCENE_ASIDE = 0.6;
+
 /** The orbit over the dead player turns through about this much (rad) before the screen goes. */
 const DEATH_ARC = 1.6;
 
@@ -598,6 +601,8 @@ export class CameraController {
   private railing = false;
   /** The last frame was a story scene's (see sceneShot). */
   private filming = false;
+  /** ...and whom it was with (null: nobody). */
+  private filmed: Character | null = null;
   private readonly sceneAt: SceneView = { eye: new THREE.Vector3(), at: new THREE.Vector3(), fov: 40 };
   private vehYaw = 0;
   private orbitYaw = 0;
@@ -989,11 +994,19 @@ export class CameraController {
     // Off the train at the far station: the camera starts again behind him there.
     if (this.railing) this.reset(sim);
     const scene = me.id === 0 ? sim.missions.scene : null;
-    if (scene) return this.sceneShot(sim, me.character, scene);
-    // The scene is over: behind him again, as it cut away from him.
+    if (scene) return this.sceneShot(scene, sceneView(sim.world, scene, me.character, sim.time, this.reducedMotion, this.sceneAt));
+    const opening = me.id === 0 ? sim.missions.opening : null;
+    if (opening) return this.sceneShot(null, openingView(sim.world, opening, sim.time, this.reducedMotion, this.sceneAt));
+    // The scene is over: behind him again, as it cut away from him, and to one side of whom he talked to, who would stand
+    // hidden behind him.
     if (this.filming) {
+      const met = this.filmed;
       this.reset(sim);
       this.fov = this.baseFov;
+      const p = me.character;
+      if (met && !p.vehicle && Math.hypot(met.pos.x - p.pos.x, met.pos.z - p.pos.z) < 4) {
+        this.yaw = this.lastYaw = wrapAngle(Math.atan2(met.pos.x - p.pos.x, met.pos.z - p.pos.z) + SCENE_ASIDE);
+      }
     }
     const p = me.character;
     const v = p.vehicle;
@@ -1460,11 +1473,11 @@ export class CameraController {
   }
 
   /** A scene with one of the story's contacts, shot by shot (sceneCamera.ts): the player's own view waits for its end. */
-  private sceneShot(sim: ViewState, p: Character, scene: Scene): void {
+  private sceneShot(scene: Scene | null, v: SceneView): void {
     this.level();
     const cam = this.camera;
-    const v = sceneView(sim.world, scene, p, sim.time, this.reducedMotion, this.sceneAt);
     this.filming = true;
+    this.filmed = scene?.contact ?? null;
     cam.position.copy(v.eye);
     cam.lookAt(v.at);
     this.dir.copy(v.at).sub(v.eye).normalize();

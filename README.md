@@ -34,7 +34,7 @@ npm run preview    # serves dist/ at http://localhost:4173
 
 `dist/` is a static site with relative paths, so it can be hosted anywhere, under a sub-path too.
 
-Choose NEW GAME on the title screen, and a few seconds later Mama Lou calls with your first job: steal a car (walk up to one and press F) and drive it into her garage in the Docks, following the route on the radar.
+Choose NEW GAME on the title screen: a bus lets you off outside the safehouse (Space skips it), and Mama Lou calls with your first job: steal a car (walk up to one and press F) and drive it into her garage in the Docks, following the route on the radar.
 Choose STREET RUN for an immediate drive in a Nightjar GT and a choice of three timed courses.
 Progress stays in this browser: the game autosaves after every mission passed and street run finished, E at the safehouse saves, and CONTINUE on the title screen picks up from there.
 To play with friends on your network, run the optional multiplayer server (see [Multiplayer](#multiplayer-optional)).
@@ -203,7 +203,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   On High a shaped muzzle flash per gun, spent cases that bounce and lie, smoke off a hot gun, bullet marks by surface and a ring off metal; on every tier impacts by surface (brick, concrete, plaster, glass, metal, wood, asphalt, dirt, leaves) and the camera's kick for your own shots.
   The bat, knife, grenade and molotov are modelled too, in the hand and in flight, and a weapon pickup shows that weapon's own model, at its kind's size, over a ring on the ground.
   Explosions: a volumetric fireball (noise-shaded puffs, HDR core) scaled to the blast that rolls and darkens into smoke, a flash that lights the street, a ring of dust, spark streaks, modelled debris (trailing smoke on High) that settles on the ground, a dense dark smoke plume from burning wrecks, scorch marks draped on the ground (not on the sea), and a burnt (soot, char, bare metal) wreck material for cars, bikes and boats that smoulders a while after its fire.
-  Smoke is soft, lit puffs that grow, thin and pale as they rise, overlap into one column (a trail behind a moving car) and lean with the wind; fires have flame tongues, embers and a flickering pool of light on the ground; tyre smoke and the dust off unpaved ground hug the ground in its colour.
+  Smoke is soft, lit puffs that grow, thin and pale as they rise, overlap into one column (a trail behind a moving car; the one you drive smokes thinner and lower, and thins out between you and it) and lean with the wind; fires have flame tongues, embers and a flickering pool of light on the ground; tyre smoke and the dust off unpaved ground hug the ground in its colour.
   Lighting: the city is lit by a sky HDRI blended with the time-of-day sky (smooth dawn and dusk kept); at night a warm city glow on the sky, a lifted black level so streets read, street lamps that lay a broad, soft pool of their own light on the ground, lamp haze that grows in rain and wet-road reflections in each light's colour, strong at grazing angles and faint under your feet as on real wet asphalt, traffic signals included; a golden sunset; darker garage interiors; ambient occlusion at the foot of walls and contact shadows under people.
 - **Day and night.** A day lasts 24 minutes, and a new game starts at five in the afternoon: the first minutes play through the golden hour and the lights come on about the end of the first job.
   The sky has heaped cumulus with grey flat bases and sunlit heads, of every size, drifting over blue air, and cirrus above them; overcast closes it into a mottled lid, rain lowers it with scud and grey shafts, and a storm brings it down dark over the roofs, with forked lightning that stands where the thunder comes from.
@@ -244,7 +244,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   With speed it drops, draws back and its lens opens; it falls behind as you pull away, closes up as you brake, knocks over kerbs and in crashes, and passes under shop awnings instead of through them.
   Look round with the mouse or stick and the view is yours for two seconds after you let go, or for as long as you stand still, before it swings back behind.
   Above 90 km/h the edges of the frame streak (not on Low, nor with Camera shake off).
-  Arcade handling with handbrake drifts, skid marks and tire smoke, and the body rocks on its springs over curbs and bumps and rolls with the slope on Hillcrest Green's hill; cars dent, lose their lamps and glass, spark along walls, catch fire when they land on their roof and blow up, and you can see who is inside through the glass.
+  Arcade handling with handbrake drifts, a slip of a few degrees in fast corners and crashes that throw and spin what they hit, skid marks and tire smoke, and the body rocks on its springs over curbs and bumps and rolls with the slope on Hillcrest Green's hill; cars dent, lose their lamps and glass, spark along walls, catch fire when they land on their roof and blow up, and you can see who is inside through the glass.
   A bike you run into is knocked about and may lose its rider, but a bump at town speeds no longer sets it alight (a scooter at the tail of a queue used to burn from a 29 km/h bump and blow up under your bonnet); it takes a blow of well over 60 km/h to finish one off.
   Headlights come on by themselves in the dark (and under dark skies), and L, or B on a gamepad, switches a vehicle's lamps on or off: on by day they show as running lights, and each vehicle keeps its switch when you get out and back in.
   At night headlights light the road ahead the way a lamp does, adding the same light to a dark county road and to lamp-lit asphalt, so a car's beam under a street lamp reads as lit road, not as a light shining at you.
@@ -275,7 +275,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   In Hollister Farm's corn maze, and in the corn and the sunflowers of Las Lomas County's farms, officers spot you only within 10 m and the helicopter only from almost overhead, and in a farm's barn it can't see you at all; a car drags through the tall crops, and a cow you hit slows it hard.
   BUSTED costs bail ($100 plus $150 a star) and, from two stars, your guns (unless you have vigilante level 5); WASTED costs a hospital bill ($100 plus $100 a star) and your armor.
   A first-time hint says why the first star came (an officer saw it, a witness phoned it in, or it is a crime always reported), and another at two stars that officers now shoot and a bust costs your guns (not shown once vigilante level 5 keeps them).
-- **Story.** You are Kai Navarro, just out after six years inside, and a new game opens with a call from Mama Lou.
+- **Story.** You are Kai Navarro, just out after six years inside, and a new game opens with the bus that brings you back and a call from Mama Lou (11 seconds; Space, E, F or a click ends it at once).
   Twelve missions in two chapters. Chapter 1: Wheels, Hot Delivery and Repo Man for Lou, then Loose Lips, Heatwave and The Big Score for Dex Moreau, the last a raid on the First Azura Bank with a getaway to the Marina; Hot Delivery, Repo Man and Heatwave pit you against the Tiburones.
   The Big Score ends with CHAPTER 1 COMPLETE and a pointer to Vera Salgado, who has work at Hotel Salgado in Southgate (the lime V on the map).
   Chapter 2 for Vera: Shadow Play (tail a courier without being seen), Room Service (hold the hotel against three waves), Showroom Condition (steal a yellow Nightjar GT; under 70% condition pays half), Off the Road (drive out to the Lomas Highway, meet two cars coming the other way and ram them off it), Rush Hour (a timed four-stop pickup) and Last Call, the finale: an alarm holds three stars on you all the way out through Coyote Pass, past the sheriff's roadblock, and you lose the police in Las Lomas Valley. They pay $7,000 to $15,000.
@@ -729,7 +729,7 @@ node scripts/playtest.mjs --script my-steps.mjs --url http://localhost:4173/
 | `--swiftshader` | software rendering (or `GTA7_SWIFTSHADER=1`) | off |
 | `--headed` | show the browser window | headless |
 | `--pointer-lock` | allow pointer lock (adds `lock=1`) | off |
-| `--intro` | keep Mama Lou's opening call | off (adds `intro=0`) |
+| `--intro` | keep the opening and Mama Lou's call | off (adds `intro=0`) |
 | `--video` | record the whole run to `<out>/video.webm` | off |
 
 `scripts/playtests/motion.mjs` is a custom script that judges the game in motion: an autopilot drives the player's car with the real keys along a route through Midtown and Downtown (a cruise, a flat-out sprint, a three-star chase), and the page logs ten times a second what a player sees: the speed, the camera's distance and field of view, how wide the car is on screen, the cars and people in view, the police, the sim's and the renderer's time.
@@ -762,7 +762,7 @@ scripts/with-slot.sh cpu npx vitest run
 
 ### Test hooks
 
-- `?intro=0` turns off Mama Lou's opening call, which otherwise starts the first mission 2.5 s into a new game; the end-to-end tests and playtests add it.
+- `?intro=0` turns off the opening and Mama Lou's call, which otherwise starts the first mission 8 s into a new game, or just after the opening is skipped; the end-to-end tests and playtests add it.
 - `?lock=1` allows pointer lock under automation (see above).
 - `window.__gta7` (`src/debug.ts`) is the console and test API, present in every build, production included.
   `state()` reports the mode, the player, money, the clock, the wanted level, the mission, entity counts, render stats and frame timings; `game` and `sim` are the live objects; `newGame`, `teleport`, `place`, `spawnVehicle`, `give`, `setWanted`, `setTime`, `setClockRate`, `setWeather`, `clearWeather`, `lightning`, `forceWeather`, `setPost`, `godMode`, `startMission`, `markDone`, `setCamera` and `spawnPedAhead` set up a scene; and `poi`, `weather`, `envStats`, `samplePixels` and `characterAlive` look things up.

@@ -1,6 +1,7 @@
 // Top-level game: owns the world, the current simulation, the renderer, input,
 // HUD, menus and audio, and runs the frame loop.
 
+import { beginOpening, openingRings } from './sim/missions/opening';
 import { AudioEngine } from './audio/audio';
 import { registerDebug } from './debug';
 import type { TypedCheat } from './input/cheats';
@@ -45,6 +46,8 @@ export { CHEAT_CODES as CHEATS } from './input/cheats';
 
 /** Seconds into a fresh game before Mama Lou calls with the first mission. */
 export const INTRO_DELAY = 2.5;
+/** ...or this long after the opening was skipped. */
+const AFTER_OPENING = 0.8;
 /**
  * Seconds the world stays muted after QUIT TO TITLE: the in-game voices (siren, engine, horn, radio) still hold the
  * frozen game's levels, and only fade (time constants up to 0.2 s) once the title's audio updates take them down, or
@@ -447,6 +450,8 @@ export class Game {
     this.input.requestPointerLock();
     // A fresh game gets Lou's call a moment in; the radar's pink route leads to her without it.
     this.introTimer = !save && intro ? INTRO_DELAY : -1;
+    // It opens on the bus that brings him; the call comes with its last shot.
+    if (this.introTimer > 0) beginOpening(sim);
     if (!save || sim.progress.missionsDone.length === 0) {
       if (this.introTimer <= 0) this.hud.help(WELCOME, 9);
     } else {
@@ -491,6 +496,14 @@ export class Game {
   private updateIntro(dt: number): void {
     const sim = this.sim;
     if (this.introTimer <= 0 || sim.playerDown) return;
+    if (sim.missions.opening) {
+      if (!openingRings(sim)) {
+        // Skipped, the call comes soon after.
+        this.introTimer = AFTER_OPENING;
+        return;
+      }
+      this.introTimer = dt;
+    }
     this.introTimer -= dt;
     if (this.introTimer > 0) return;
     // Once only: a running mission or job, a wanted level or a finished Wheels call it off.

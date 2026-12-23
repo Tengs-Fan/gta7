@@ -1218,11 +1218,12 @@ export class Hud {
     const driving = !!v && v.driver === this.me(sim).character;
     const riding = !!monorailRide(sim, this.me(sim));
     const swimming = this.me(sim).character.state === 'swimming';
-    const scene = !!sim.missions.scene;
+    const opening = !!sim.missions.opening;
+    const scene = !!sim.missions.scene || opening;
     this.root.classList.toggle('scene', scene);
     // The line is a reminder for the moment the controls change: it fades once read, except on a train ride, where F is the one thing to do.
     el.quickControls!.classList.toggle('faded', this.timers.controls <= 0 && !riding && !scene);
-    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${scene}:${this.keys.keymap.version}`;
+    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${scene}:${opening}:${this.keys.keymap.version}`;
     const shownLine = `${mode}:${swimming}`;
     if (shownLine === this.controlLine) return;
     this.controlLine = shownLine;
@@ -1233,7 +1234,7 @@ export class Hud {
       el.quickControls!.classList.remove('faded');
     }
     const line = scene
-      ? '<span><kbd>E</kbd> Next line</span><span><kbd>Space</kbd> Skip scene</span>'
+      ? `${opening ? '' : '<span><kbd>E</kbd> Next line</span>'}<span><kbd>Space</kbd> Skip scene</span>`
       : riding
       ? '<span><kbd>F</kbd> Skip ride</span>'
       : driving

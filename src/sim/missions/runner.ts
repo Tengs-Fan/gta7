@@ -16,6 +16,7 @@ import type { VehicleKind, WeaponId } from '../specs';
 import { findVehicleRoom, vehiclesInTheWay } from '../vehicleRoom';
 import { CONTACTS, contactById, contactColorNumber, type ContactId } from './contacts';
 import { STORY } from './index';
+import { openingOf, type Opening } from './opening';
 import { ContactPeople, type Gift, type Scene } from './people';
 
 /**
@@ -770,6 +771,11 @@ export class MissionSystem {
   /** The scene being played with a contact, if any. */
   get scene(): Scene | null {
     return this.people.scene;
+  }
+
+  /** A new game's opening being played (opening.ts), or null. */
+  get opening(): Opening | null {
+    return openingOf(this.sim);
   }
 
   available(): MissionDef[] {
