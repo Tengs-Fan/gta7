@@ -95,4 +95,29 @@ describe('the city\'s shop fronts', () => {
       expect(count('shop-fine')).toBe(0);
     }
   });
+
+  it('stand on walls whose depth is laid down first, in one draw that colours nothing and casts nothing', () => {
+    const found: THREE.Mesh[] = [];
+    let facades = 0;
+    let least = Infinity;
+    view.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (o.name === 'walls-depth') found.push(o);
+      else least = Math.min(least, o.renderOrder);
+      if (o.name.startsWith('facade-')) facades += o.geometry.index!.count / 3;
+    });
+    expect(found).toHaveLength(1);
+    const [m] = found;
+    const mat = m!.material as THREE.MeshBasicMaterial;
+    expect(m!.renderOrder).toBeLessThan(least);
+    expect(m!.castShadow).toBe(false);
+    expect([mat.colorWrite, mat.depthWrite, mat.transparent, mat.side]).toEqual([false, true, false, THREE.FrontSide]);
+    // Behind what is drawn, never before it.
+    expect(mat.polygonOffset && mat.polygonOffsetFactor > 0 && mat.polygonOffsetUnits > 0).toBe(true);
+    // Every wall, and a back behind each shop front.
+    const n = m!.geometry.index!.count / 3;
+    console.log(`[walls depth] ${n} triangles, ${facades} of them walls`);
+    expect(n).toBeGreaterThan(facades);
+    expect(n).toBeLessThan(20000);
+  });
 });
