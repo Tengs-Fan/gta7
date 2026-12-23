@@ -2,7 +2,7 @@
 // player, and a picture is taken every so many seconds from his own camera and from a camera over the street.
 //
 //   node scripts/playtest.mjs --size 960x540 --script scripts/playtests/react.mjs --out /tmp/react
-//   REACT_PARTS=fight,chase,arrest,people,crowds,bus,push,depot,views,witness,gather (default: fight)
+//   REACT_PARTS=fight,chase,arrest,people,crowds,bus,push,depot,views,witness,gather,doors (default: fight)
 //   REACT_VIEWS=docks@12,promenade@4 (views: which of streetViews.mjs, at what hour; default: all at noon)
 
 import { standOf, VIEWS } from './streetViews.mjs';
@@ -522,6 +522,46 @@ const SCENES = {
       });
       t.note(`gather ${k}: ${m}`);
       await t.shot(`gather-${k}`);
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
+  },
+  /** Somebody coming out of a shop, then somebody going in: eight pictures each, a third of a second apart, from the kerb. */
+  async doors(t) {
+    await t.game((g) => {
+      const { sim } = g;
+      g.setTime(12);
+      g.setClockRate(0);
+      g.godMode(true);
+      sim.missions.noBust = true;
+      g.game.hud.root.style.visibility = 'hidden';
+      window.__react.frozen = true;
+      g.teleport(88, -211);
+      sim.populate();
+    });
+    for (const [name, phase] of [['out', 14], ['in', 13]]) {
+      const found = await t.game((g, phase) => {
+        const { sim } = g;
+        const p = sim.player.pos;
+        for (let i = 0; i < 60 * 120; i++) {
+          window.__react.step(1, () => ({ yaw: Math.PI / 2 }), false);
+          const c = sim.characters.find((o) => o.doorway && !o.removed && o.brain?.phase === phase && Math.hypot(o.pos.x - p.x, o.pos.z - p.z) < 60);
+          if (!c) continue;
+          const b = c.brain;
+          // The way out of the door: from the place he makes for, or against the way he goes in.
+          const h = phase === 14 ? c.heading : b.spotYaw + Math.PI;
+          const [nx, nz] = [Math.sin(h), Math.cos(h)];
+          window.__react.cam = { x: b.spotX + nx * 4.5 + nz * 3, y: 1.8, z: b.spotZ + nz * 4.5 - nx * 3, tx: b.spotX - nx * 0.7, ty: 1.1, tz: b.spotZ - nz * 0.7 };
+          return true;
+        }
+        return false;
+      }, phase);
+      t.note(`doors ${name}: ${found}`);
+      for (let k = 0; found && k < 8; k++) {
+        await t.game(() => window.__react.step(20, () => ({ yaw: Math.PI / 2 })));
+        await t.shot(`door-${name}-${k}`);
+      }
     }
     await t.game(() => {
       window.__react.cam = null;
