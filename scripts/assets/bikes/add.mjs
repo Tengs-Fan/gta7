@@ -14,11 +14,14 @@ import { compact, faced, join, quantized, skinLevel, weld } from '../cars/pack.m
 import { OUT_DIR, ROOT, readSources } from '../lib.mjs';
 import { writeLicenses } from '../licenses.mjs';
 
-/** Per level: how far a simplified skin (error) and the loose pieces (loose) may lie from the full ones (m), and their normals' weight. */
+/**
+ * Per level: how far a simplified skin (error) and the loose pieces (loose) may lie from the full ones (m), and their normals' weight.
+ * The pieces may fold over their hard edges (`Permissive`); a skin of several finishes may not, since they meet along such edges.
+ */
 const LEVELS = [
   { error: 0.0009, normal: 0.014, loose: 0.0004, merge: {} },
-  { error: 0.0032, normal: 0.013, loose: 0.0028, merge: {}, flags: ['ErrorAbsolute', 'Prune', 'Permissive'] },
-  { error: 0.0130, normal: 0.03, loose: 0.0110, flags: ['ErrorAbsolute', 'Prune', 'Permissive'], merge: { gap: null, black: 'plastic', mesh: 'plastic', rubber: 'plastic', engine: 'plastic', graphite: 'plastic', steel: 'satin', chrome: 'satin', alloy: 'satin', titan: 'plastic', mirror: 'satin', white: 'plastic', glass: 'plastic' } },
+  { error: 0.0022, normal: 0.010, loose: 0.0020, merge: {}, flags: ['ErrorAbsolute', 'Prune', 'Permissive'] },
+  { error: 0.0130, normal: 0.03, loose: 0.0110, flags: ['ErrorAbsolute', 'Prune', 'Permissive'], merge: { gap: null, black: 'plastic', mesh: 'plastic', rubber: 'plastic', engine: 'plastic', graphite: 'plastic', steel: 'satin', chrome: 'satin', alloy: 'satin', titan: 'plastic', mirror: 'satin', glass: 'plastic' } },
 ];
 /** The positions' range either side of the origin (m): 16 bits over it, in steps of 0.08 mm. */
 const SPAN = 1.3;
@@ -38,13 +41,13 @@ function read(raw, kind) {
   };
 }
 
-/** A panel's face and its back (the finishes named `back:`), which is seen little and simplified more. */
+/** A skin's face, and its back a finish at a time (the finishes named `back:`), which is seen little and simplified more. */
 function sides(s) {
-  const part = (back) => {
-    const on = [...s.label.keys()].filter((t) => s.names[s.label[t]].startsWith('back:') === back);
-    return { ...s, back, names: s.names.map((n) => n.replace('back:', '')), F: Uint32Array.from(on.flatMap((t) => [s.F[t * 3], s.F[t * 3 + 1], s.F[t * 3 + 2]])), label: Uint32Array.from(on, (t) => s.label[t]) };
+  const part = (names) => {
+    const on = [...s.label.keys()].filter((t) => names.includes(s.names[s.label[t]]));
+    return { ...s, back: names[0].startsWith('back:'), names: s.names.map((n) => n.replace('back:', '')), F: Uint32Array.from(on.flatMap((t) => [s.F[t * 3], s.F[t * 3 + 1], s.F[t * 3 + 2]])), label: Uint32Array.from(on, (t) => s.label[t]) };
   };
-  return s.names.some((n) => n.startsWith('back:')) ? [part(false), part(true)] : [s];
+  return [part(s.names.filter((n) => !n.startsWith('back:'))), ...s.names.filter((n) => n.startsWith('back:')).map((n) => part([n]))];
 }
 
 /** One level of the loose pieces, by finish. */
@@ -65,16 +68,19 @@ async function packBike(raw, kind) {
   const scene = doc.createScene(kind);
   const mats = new Map();
   const tris = [];
-  LEVELS.forEach((level, k) => {
+  LEVELS.forEach((base, k) => {
     let count = 0;
     for (const group of ['body', 'steer', 'wheelF', 'wheelR']) {
+      // (The wheels are half of the middle level, and turn.)
+      const rough = k === 1 && group.startsWith('wheel') ? 1.7 : 1;
+      const level = { ...base, error: base.error * rough, loose: base.loose * rough };
       for (const side of ['half', 'whole']) {
         const mine = (q) => q.group === group && q.whole === (side === 'whole') && q.lod >= k;
         const list = bike.skins.filter(mine).flatMap(sides).flatMap((s) => {
           // (Far off a shut line is panel.)
           const merge = { ...level.merge };
           if (merge.gap === null) merge.gap = merge[s.names[0]] ?? s.names[0];
-          return skinLevel(s, { ...level, merge, ...(s.back ? { error: level.error * 3, normal: level.normal / 20 } : {}) });
+          return skinLevel(s, { ...level, merge, flags: new Set(s.label).size > 1 ? ['ErrorAbsolute'] : level.flags, ...(s.back ? { error: level.error * 3, normal: level.normal / 20 } : {}) });
         });
         const merge = { ...level.merge, gap: level.merge.gap === null ? 'plastic' : 'gap' };
         list.push(...piecesLevel(bike.pieces.filter((q) => mine(q) && q.P.length > 0), level, merge));

@@ -70,13 +70,17 @@ def fairing(b):
     s.stroke(side, smooth_line(np.stack([z[12:], fold(z[12:]) - 0.008], 1)), 0.0035, yes)
     s.stroke(side, smooth_line(np.stack([z, blade(z) + 0.009], 1)), 0.0035, yes)
     s.region_fn('black', lambda P: P[:, 1] - blade(P[:, 2]) - 0.007, yes, over=('paint',))
+    # The livery: a black flash along the top of the side panel, over a white line.
+    band = lambda lo, hi: rounded([(0.735, fold(0.735) - 0.012 - lo * 0.2, 0.004), (0.45, fold(0.45) - 0.012, 0.1), (0.10, fold(0.10) - 0.012, 0.004), (0.13, fold(0.13) - 0.012 - hi, 0.004), (0.45, fold(0.45) - 0.012 - hi * 0.72, 0.1)])
+    s.region('white', side, band(0, 0.066), yes, over=('paint',))
+    s.region('black', side, band(0, 0.054), yes, over=('white',))
     walls = s.sunk(('throat',), 0.006, 'black')
     s.finish(0.0035, 'plastic', {'glass': 'glass', 'paint': 'plastic', 'black': 'plastic', 'head': 'plastic', 'gap': 'plastic'})
     b.add(s, walls)
     # Behind the vent: the dark of the radiator's side, with two vanes across.
     m = Part('mesh', 1)
     for (z0, y0), (z1, y1) in (((0.35, 0.675), (0.05, 0.50)),):
-        m.box((0.118, 0.49, 0.06), (0.122, 0.70, 0.345), 0)
+        m.box((0.118, 0.49, 0.075), (0.122, 0.70, 0.400), 0)
     v = Part('plastic', 1)
     for y in (0.572, 0.625):
         v.oval([(0.150, y - 0.02, 0.10), (0.158, y - 0.006, 0.20), (0.160, y + 0.012, 0.31)], 0.014, 0.0035, 8, 3)
@@ -333,8 +337,10 @@ def exhaust(b):
     k.whole = True
     end = [(0.292, 0.0585), (0.294, 0.060), (0.330, 0.060), (0.350, 0.055), (0.392, 0.037), (0.394, 0.033), (0.380, 0.030)]
     k.oval([at(t) for t, _ in end], [r * 0.88 for _, r in end], [r * 1.22 for _, r in end], 24, 2.7)
+    r = Part('plastic', 0)
+    r.whole = True
     for t in (0.075, 0.24):
-        k.oval([at(t - 0.007), at(t - 0.006), at(t + 0.006), at(t + 0.007)], [0.0515, 0.0530, 0.0530, 0.0515], [0.071, 0.0725, 0.0725, 0.071], 24, 2.7, cap=False)
+        r.oval([at(t - 0.007), at(t - 0.006), at(t + 0.006), at(t + 0.007)], [0.0515, 0.0530, 0.0530, 0.0515], [0.071, 0.0725, 0.0725, 0.071], 24, 2.7, cap=False)
     k.oval(smooth_line([(-0.150, 0.655, -0.700), (-0.105, 0.78, -0.655), (-0.085, 0.90, -0.60)]), 0.005, 0.013, 8, 3)
     n = Part('gap')
     n.whole = True
@@ -342,8 +348,7 @@ def exhaust(b):
     t = Part('steel', 1)
     t.whole = True
     t.turn(at(0.360), at(0.43), [(0, 0.020), (0, 0.0225), (0.042, 0.0225), (0.042, 0.020), (0.010, 0.019)], 18)
-    # The heel's shield on the link pipe.
-    b.add(c, k, n, t)
+    b.add(c, k, r, n, t)
 
 
 def cockpit(b):
