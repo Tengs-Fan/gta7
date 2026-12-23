@@ -7,7 +7,7 @@ import type { Character } from '../../sim/entities';
 import { hash } from './body';
 
 type Key = number[];
-const cloth = CLOTH as Record<string, { top?: Key; legs?: Key }>;
+const cloth = CLOTH as Record<string, { top?: Key; legs?: Key; apart?: number }>;
 
 /** What people wear, in sRGB: shirts and jackets, then trousers and skirts. */
 const TOPS = [0x23262c, 0xd8d4cb, 0x6d7379, 0x22314f, 0x5a1f27, 0x3f4a35, 0x7d8fa6, 0x8c6a4a, 0x2f5a5c, 0xa85a3c, 0xc7a65b, 0x4d3a5c];
@@ -23,6 +23,15 @@ export const plain = (name: string): boolean => !!(cloth[name]?.top || cloth[nam
 export function clothKeys(name: string): [THREE.Vector4, THREE.Vector4] {
   const of = (k?: Key) => (k ? new THREE.Vector4(k[0], k[1], k[2], k[3]) : new THREE.Vector4(1, 1, 1, 0));
   return [of(cloth[name]?.top), of(cloth[name]?.legs)];
+}
+
+/**
+ * Where on `name`'s atlas the trousers lie that a shirt's new colour must keep off (v from, to; none: 1, 0): in the
+ * corners beside the trunk, at the top for the men and the bottom for the women.
+ */
+export function trousersAt(name: string): THREE.Vector2 {
+  if (!cloth[name]?.apart) return new THREE.Vector2(1, 0);
+  return name.includes('female') ? new THREE.Vector2(0.5, 1) : new THREE.Vector2(0, 0.428);
 }
 
 const T = new THREE.Color();
@@ -46,6 +55,7 @@ export function dye(c: Character, local: boolean, out: Float32Array): void {
 /** Colours the cloth in the fragment shader: `vTop` and `vLegs` as dye gives them, the keys as uniforms. */
 export const CLOTH_PARS = `
 uniform vec4 clothKeys[ 2 ];
+uniform vec2 clothApart;
 flat varying vec4 vTop;
 flat varying vec4 vLegs;
 // How much of a texel is cloth of the key's colour, and the light on it.
@@ -61,6 +71,7 @@ export const CLOTH_MAP = `
 	if ( vMapUv.x < 0.5 && vTop.a + vLegs.a > 0.0 ) {
 		vec3 c = diffuseColor.rgb;
 		vec2 top = clothAt( c, clothKeys[ 0 ] );
+		if ( abs( vMapUv.x - 0.25 ) > 0.095 && vMapUv.y > clothApart.x && vMapUv.y < clothApart.y ) top.x = 0.0;
 		vec2 legs = clothAt( c, clothKeys[ 1 ] );
 		legs.x *= 1.0 - top.x;
 		// (Folds in black cloth are deeper than in light: the light on it is drawn towards even.)

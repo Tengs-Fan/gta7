@@ -713,6 +713,14 @@ export class Body {
       const mid = T.low.copy(chest).slerp(to, 0.45);
       q[NECK]!.slerp(T.q.copy(mid).multiply(rig.restQ[NECK]!), this.gaze);
       q[HEAD]!.slerp(T.q.copy(to).multiply(rig.restQ[HEAD]!), this.gaze * (mode === 'move' ? 1 : 0.8));
+      // (Looking at a man does not hold his head still when he is hit by him: it goes back further than the chest.)
+      const b = this.bent;
+      const tip = Math.min(0.75, Math.hypot(b.x, b.z)) * (b.head - 1) * this.gaze;
+      if (tip > 1e-3) {
+        const axis = T.a.set(b.z, 0, -b.x).normalize();
+        q[NECK]!.premultiply(T.q.setFromAxisAngle(axis, tip * 0.5));
+        q[HEAD]!.premultiply(T.q.setFromAxisAngle(axis, tip));
+      }
       p[HEAD]!.copy(rig.offset[HEAD]!).multiplyScalar(k).applyQuaternion(q[NECK]!).add(p[NECK]!);
     }
     if (this.cheek > 0.01) {

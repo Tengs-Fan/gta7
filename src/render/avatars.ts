@@ -11,7 +11,7 @@ import type { Character } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { SKELETON } from '../sim/pose';
 import { Body, hash, makeAct, type Act } from './people/body';
-import { CLOTH_MAP, CLOTH_PARS, clothKeys, dye } from './people/cloth';
+import { CLOTH_MAP, CLOTH_PARS, clothKeys, dye, trousersAt } from './people/cloth';
 import { HAND, HAND_TEXELS, writeHandPoses, type Grip } from './people/hands';
 import { decodeMoves, type MotionSet, type RawMoves } from './people/motions';
 import type { Solid } from './people/ragdoll';
@@ -346,6 +346,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
   /** Clothes in the colours of whoever wears them (cloth.ts). */
   private dress(shader: THREE.WebGLProgramParametersWithUniforms, name: string): void {
     shader.uniforms.clothKeys = { value: clothKeys(name) };
+    shader.uniforms.clothApart = { value: trousersAt(name) };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nflat varying vec4 vTop;\nflat varying vec4 vLegs;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n	vTop = boneTexel( ${DYE_AT} );\n	vLegs = boneTexel( ${DYE_AT + 1} );\n	// (A jacket's colour stays off his shoes.)\n	int own = int( aBone.x + 0.5 );\n	if ( own == ${LEGS[0] + 2} || own == ${LEGS[0] + 3} || own == ${LEGS[1] + 2} || own == ${LEGS[1] + 3} ) vTop.a = 0.0;`);

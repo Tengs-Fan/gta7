@@ -1,6 +1,6 @@
 // node scripts/assets/people/cloth.mjs [sheet.jpg] : which of each person's clothes are of one plain colour, so the game
 // may wear them in another (src/render/people/cloth.ts). Reads the built GLBs, writes src/assets/people/cloth.json:
-// { person: { top?: [r, g, b, spread], legs?: [...] } }, linear colours; a garment whose colour is near the skin's, or that
+// { person: { top?: [r, g, b, spread], legs?: [...], apart?: 1 } }, linear colours (apart: the trousers are not of the shirt's); a garment whose colour is near the skin's, or that
 // has no one colour, is left out. With a path, a picture of the texels each key takes.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { MeshoptDecoder } from 'meshoptimizer';
@@ -77,6 +77,8 @@ for (const f of readdirSync(dir).filter((f) => f.endsWith('.glb'))) {
     if (process.argv[3]) console.log('   even', even.toFixed(2));
     if (best.share > 0.58 && even > EVEN && bare > best.spread + 0.08) entry[part] = [...best.key, best.spread].map((v) => Math.round(v * 1e4) / 1e4);
   }
+  // Trousers partly of the shirt's colour (blue jeans under a blue shirt) must not take its new one in patches.
+  if (entry.top && texels.legs.filter((c) => near(c, entry.top, entry.top[3])).length / texels.legs.length < 0.9) entry.apart = 1;
   cloth[f.replace('.glb', '')] = entry;
   if (process.argv[2]) {
     const px = Buffer.alloc(info.width * info.height * 3);

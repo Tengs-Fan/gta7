@@ -1030,6 +1030,8 @@ const LOOK_NEAR = 6;
 const PUNCH_TIME = 0.32;
 /** His fists stay up this long after a blow (s). */
 const GUARD_FOR = 1.1;
+/** A player hit with a fist has them up this long (s). */
+const BOXED_FOR = 3;
 /** A rod in the right fist, along its +y; a phone at the ear, and one being read (the phone's length its y, its face its z). */
 const AT0 = new THREE.Vector3();
 const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), HAND.grip);
@@ -1167,6 +1169,8 @@ export class CrowdView {
   private frameDt = 0;
   /** How far down a ducking driver is (Character.act), and when someone ran from a car he left standing open (`time`). */
   private readonly ducks = new WeakMap<Character, number>();
+  /** Players someone stands up to with his fists this frame. */
+  private readonly boxed = new Set<Character>();
   private readonly ranFrom = new WeakMap<Character, number>();
   private readonly chestTurn = new THREE.Quaternion();
   private chestOf: Character | null = null;
@@ -1851,6 +1855,8 @@ export class CrowdView {
     }
     this.boarding.begin(dt);
     this.frameDt = dt;
+    this.boxed.clear();
+    for (const c of chars) if (c.brain?.target?.isPlayer && fistsUp(c)) this.boxed.add(c.brain.target);
     for (const c of chars) {
       if (c.removed) continue;
       const passage = this.boarding.follow(c, camX, camZ);
@@ -2334,7 +2340,7 @@ export class CrowdView {
     const punching = weapon === 'fists' && up && c.punchTimer > 0;
     // Once he has struck, his fists stay up a moment.
     const anim = this.lie.get(c.id);
-    if (anim && punching) anim.guard = this.time + GUARD_FOR;
+    if (anim && (punching || this.boxed.has(c))) anim.guard = Math.max(anim.guard, this.time + GUARD_FOR);
     const fists = weapon === 'fists' && up && (punching || aim || fistsUp(c) || (!!anim && this.time < anim.guard && c.speed < 2.5));
     const held = !isGun(weapon) && weapon !== 'fists' && up ? weapon : null;
     const swingAt = held && c.punchTimer > 0 ? clamp(1 - c.punchTimer / SWING_TIME, 0, 1) : -1;
@@ -3530,7 +3536,11 @@ export class CrowdView {
   /** Someone hit (the simulation's damage event), pushed the way (x, z) points: his body gives way to it. */
   noteHit(c: Character, x: number, z: number, loss: number, zone: string, kind: string): void {
     const l = Math.hypot(x, z);
-    if (l > 1e-3) this.avatars.struck(c, x / l, z / l, clamp(loss / 60, kind === 'melee' ? 0.6 : 0.3, 1), zone, kind);
+    // (A fist's 9 to 13 rocks him, a bat's 40 and more throws him about.)
+    if (l > 1e-3) this.avatars.struck(c, x / l, z / l, kind === 'melee' ? clamp(0.5 + loss / 70, 0.5, 1) : clamp(loss / 60, 0.3, 1), zone, kind);
+    // His hands come up, and stay up while he is being hit.
+    const anim = this.lie.get(c.id);
+    if (anim && kind === 'melee' && c.isPlayer) anim.guard = this.time + BOXED_FOR;
   }
 
   /** Shares the sea's wave uniforms, so swimmers ride the waves the sea draws. */
