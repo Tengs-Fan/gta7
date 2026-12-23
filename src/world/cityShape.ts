@@ -515,8 +515,10 @@ export class CityShape {
     return this.asphalt.contains(x, z);
   }
 
-  /** How far down the sand (x, z) lies: 0 at the boardwalk's edge, 1 at the end of the slope, less than 0 short of it. */
+  /** How far down the sand (x, z) lies: 0 at the boardwalk's edge, 1 at the end of the slope, less than 0 short of it and beyond the beach's two ends. */
   sandAt(x: number, z: number): number {
+    const [north, south] = this.sandEnds();
+    if (z < north || z > south) return -1;
     const x0 = xAtZ(this.beach.top, z);
     return (x - x0) / (xAtZ(this.beach.foot, z) - x0);
   }
