@@ -14,6 +14,7 @@ import { PAYPHONE_SPEAKER } from '../sim/payphone';
 import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import type { VehicleKind, WeaponId } from '../sim/specs';
 import { attractionOf } from '../world/attractions';
+import { IDENTITY, inPlanRect, planRect, rectCentre, type PlanRect } from '../world/frame';
 import { LAKE_CENTRE } from '../world/country';
 import { lakeGap } from '../world/country/lakeland';
 import type { CityLayout, Rect } from '../world/layout';
@@ -170,7 +171,7 @@ export class AudioEngine {
   private readonly ambFrame = {} as AmbienceFrame;
   private readonly shore = {} as ShoreInfo;
   private softWorld: StaticWorld | null = null;
-  private softPatches: Rect[] = [];
+  private softPatches: PlanRect[] = [];
   /** The water cut into the city (cove, basin, canal), for the surf bed. */
   private waterWorld: StaticWorld | null = null;
   private water: Rect[] = [];
@@ -1333,7 +1334,7 @@ export class AudioEngine {
       this.softWorld = world;
       this.softPatches = softGroundRects(world.layout);
     }
-    for (const r of this.softPatches) if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) return true;
+    for (const r of this.softPatches) if (inPlanRect(r.frame, r, x, z)) return true;
     return false;
   }
 
@@ -1380,9 +1381,10 @@ export class AudioEngine {
     f.wanted = this.me(sim).wanted.level;
     f.seaPan = shore.dirX * rx + shore.dirZ * rz;
     f.trafficPan = w > 0 ? (sx * rx + sz * rz) / w : 0;
-    const tower = attractionOf(world.layout, 'cemetery').anchors.tower.rect;
-    const bx = (tower.minX + tower.maxX) / 2 - L.x;
-    const bz = (tower.minZ + tower.maxZ) / 2 - L.z;
+    const cemetery = attractionOf(world.layout, 'cemetery');
+    const tower = rectCentre(cemetery.frame, cemetery.anchors.tower.rect);
+    const bx = tower.x - L.x;
+    const bz = tower.z - L.z;
     f.bell = { dist: Math.hypot(bx, bz), pan: bearingPan(bx, bz, rx, rz) };
     // Lake Lomas's loons and ducks, and the campground's fire: how far, and which way.
     const fire = world.layout.country.lakeland.camp.fire;
@@ -1395,6 +1397,6 @@ export class AudioEngine {
 }
 
 /** The ground the tyres roar louder on, apart from the beach: lawns, yards, dirt and the grass verges drawn on the sidewalks. */
-export function softGroundRects(layout: CityLayout): Rect[] {
-  return [...layout.ground.filter((g) => g.kind === 'grass' || g.kind === 'yard' || g.kind === 'dirt').map((g) => g.rect), ...vergesOf(layout).map((v) => v.rect)];
+export function softGroundRects(layout: CityLayout): PlanRect[] {
+  return [...layout.ground.filter((g) => g.kind === 'grass' || g.kind === 'yard' || g.kind === 'dirt').map((g) => planRect(g.frame, g.rect)), ...vergesOf(layout).map((v) => planRect(IDENTITY, v.rect))];
 }

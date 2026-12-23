@@ -665,12 +665,12 @@ export class CanyonFrame {
   /** x: 1 while the volume lights the city (0: none, the light is three's own); y: from how far (m) the buildings' baked shade stands in for the shadow map (-1: the cascade does it); z: how much of the light the sky sends the walls and streets comes back off them. */
   readonly mode = this.probe.sh.coefficients[3]!;
 
-  /** x: the sine of the sun's elevation. */
+  /** x: the sine of the sun's elevation; y, z: the way along the front of the nearest shop's room. */
   readonly sunY = this.probe.sh.coefficients[4]!;
   /** The sky's irradiance on open ground. */
   readonly sky = this.probe.sh.coefficients[5]!;
 
-  /** The nearest shop's room (city/placeView.ts): least x, least z, floor; most x, most z, ceiling; its lamps' irradiance (0: no room near). */
+  /** The nearest shop's room (city/placeView.ts), x along its front and z out of it (sunY): least x, least z, floor; most x, most z, ceiling; its lamps' irradiance (0: no room near). */
   readonly roomMin = this.probe.sh.coefficients[6]!;
   readonly roomMax = this.probe.sh.coefficients[7]!;
   readonly roomLight = this.probe.sh.coefficients[8]!;
@@ -701,13 +701,15 @@ uniform highp sampler3D gta7Canyon;
 #define GTA7_CASCADE_EDGE ( GTA7_MODE.y < 0.0 ? 18.0 : 0.0 )
 #define GTA7_SUNY lightProbe[ 4 ].x
 #define GTA7_SKY lightProbe[ 5 ]
+#define GTA7_ROOM_TURN lightProbe[ 4 ].yz
 #define GTA7_ROOM_MIN lightProbe[ 6 ]
 #define GTA7_ROOM_MAX lightProbe[ 7 ]
 #define GTA7_ROOM_LIGHT lightProbe[ 8 ]
 // How far inside the nearest shop's room a point is: its lamps light what is in there, not the sky (city/placeView.ts).
 float gta7InRoom( vec3 p ) {
   if ( GTA7_ROOM_LIGHT.x <= 0.0 ) return 0.0;
-  vec2 e = min( p.xz - GTA7_ROOM_MIN.xy, GTA7_ROOM_MAX.xy - p.xz );
+  vec2 q = vec2( dot( p.xz, GTA7_ROOM_TURN ), dot( vec2( - p.x, p.z ), GTA7_ROOM_TURN.yx ) );
+  vec2 e = min( q - GTA7_ROOM_MIN.xy, GTA7_ROOM_MAX.xy - q );
   return smoothstep( - 0.35, 0.35, min( e.x, e.y ) ) * step( p.y, GTA7_ROOM_MAX.z ) * step( GTA7_ROOM_MIN.z - 0.5, p.y );
 }
 vec4 gta7Slab( vec2 uv, float level, float slab ) {

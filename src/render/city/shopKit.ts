@@ -4,9 +4,11 @@
 // and hours as the painted fronts (storefronts.ts), which remain where the kit's textures are not loaded.
 
 import * as THREE from 'three';
+import type { Frame } from '../../world/frame';
 import { hashInts } from '../../world/layout';
 import { DOOR_H, SIDE_WALL, type Place, type RoomKind } from '../../world/shops';
 import { GeoBuilder, type RGB } from '../geo';
+import { standSpots } from '../placed';
 import { BANK_STEP_TOP, CELL_DESIGN, DOOR_OPENING, DOOR_U, SHOPS } from '../textures';
 import { canvas, toTexture } from '../textures/misc';
 import { patchBuildingFog, type BuildingUniforms } from './facadeShader';
@@ -69,6 +71,7 @@ export interface PlaceFront {
 export interface FrontDoor {
   leaf: GeoBuilder;
   glass: GeoBuilder;
+  /** In the world, once its front stands there. */
   hinge: { x: number; z: number };
   /** The way it swings: 1 for a leaf hung on its right (as seen from the street) that opens inwards, -1 the other way about. */
   turn: 1 | -1;
@@ -166,6 +169,18 @@ export class ShopKit {
   readonly backs = new GeoBuilder();
 
   readonly places: PlaceFront[] = [];
+  private stood = 0;
+
+  /** As GeoBuilder.stand: the building whose fronts were drawn since the last call stands in the world by `f`. */
+  stand(f: Frame): void {
+    for (const b of [this.trim, this.fine, this.covers, this.glass, this.signs, this.backs]) b.stand(f);
+    for (const p of this.places.slice(this.stood)) {
+      p.far.stand(f);
+      p.near.stand(f);
+      standSpots(p.doors.map((d) => d.hinge), 0, f);
+    }
+    this.stood = this.places.length;
+  }
 
   /** Starts a front: what is drawn next belongs to it, and changes between near and far with it. */
   private front(f: FrontFrame, open = false): Front {
@@ -1017,7 +1032,8 @@ export function withGrime<T extends THREE.MeshStandardMaterial>(mat: T, key: str
       .replace('#include <common>', '#include <common>\nvarying vec3 vKPos;\nvarying vec3 vKNrm;\nuniform sampler2D uScan;\nuniform float uFoot;\nfloat kGrit = 1.0;')
       .replace('#include <color_fragment>', `#include <color_fragment>
 {
-  vec2 k = abs(vKNrm.y) > 0.7 ? vKPos.xz : vec2(vKPos.x + vKPos.z, vKPos.y);
+  // (Along a wall whichever way it faces, by whichever of the diagonals lies nearer to it.)
+  vec2 k = abs(vKNrm.y) > 0.7 ? vKPos.xz : vec2(vKPos.x + (vKNrm.x * vKNrm.z > 0.01 ? -vKPos.z : vKPos.z), vKPos.y);
   float a = dot(texture2D(uScan, k * 0.62).rgb, vec3(1.35));
   float b = dot(texture2D(uScan, k * 0.11 + 0.37).rgb, vec3(1.35));
   float s = dot(texture2D(uScan, vec2(k.x * 1.3, k.y * 0.06)).rgb, vec3(1.35));
@@ -1065,6 +1081,8 @@ export function shopSignMaterial(bu: BuildingUniforms, nu: NightUniforms): THREE
 /** What the glass of a room that is drawn shows from inside: the room's own reflection (placeView.ts). */
 export interface RoomMirror {
   uRoomCube: { value: THREE.CubeTexture | null };
+  /** The way along its front: its box and its eye are in the room's own axes, along the front and out of it. */
+  uRoomTurn: { value: THREE.Vector2 };
   uRoomMin: { value: THREE.Vector3 };
   uRoomMax: { value: THREE.Vector3 };
   uRoomEye: { value: THREE.Vector3 };
@@ -1076,13 +1094,16 @@ export const ROOM_MIRROR_GLSL = /* glsl */ `
 uniform samplerCube uRoomCube;
 uniform vec3 uRoomMin;
 uniform vec3 uRoomMax;
+uniform vec2 uRoomTurn;
 uniform vec3 uRoomEye;
 uniform vec3 uRoomLamps;
 vec3 roomMirror(vec3 p, vec3 r, float lod) {
+  p = vec3(dot(p.xz, uRoomTurn), p.y, uRoomTurn.x * p.z - uRoomTurn.y * p.x);
+  r = vec3(dot(r.xz, uRoomTurn), r.y, uRoomTurn.x * r.z - uRoomTurn.y * r.x);
   vec3 q = clamp(p, uRoomMin + 0.01, uRoomMax - 0.01);
   vec3 k = max((uRoomMin - q) / (r + vec3(1e-5)), (uRoomMax - q) / (r + vec3(1e-5)));
   vec3 d = q + r * min(k.x, min(k.y, k.z)) - uRoomEye;
-  return textureLod(uRoomCube, vec3(-d.x, d.yz), lod).rgb * uRoomLamps;
+  return textureLod(uRoomCube, vec3(uRoomTurn.y * d.z - uRoomTurn.x * d.x, d.y, uRoomTurn.y * d.x + uRoomTurn.x * d.z), lod).rgb * uRoomLamps;
 }`;
 
 /**

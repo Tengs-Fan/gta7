@@ -208,7 +208,7 @@ export class HillSign {
       this.letterMat.onBeforeCompile = (shader) => {
         shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
 {
-  vec2 lp = abs( vKNrm.y ) > 0.7 ? vKPos.xz : vec2( vKPos.x + vKPos.z, vKPos.y );
+  vec2 lp = abs( vKNrm.y ) > 0.7 ? vKPos.xz : vec2( vKPos.x + ( vKNrm.x * vKNrm.z > 0.01 ? - vKPos.z : vKPos.z ), vKPos.y );
   vec2 cell = vec2( 1.9, 1.15 );
   vec2 id = floor( lp / cell );
   vec2 q = ( fract( lp / cell ) - 0.5 ) * cell;

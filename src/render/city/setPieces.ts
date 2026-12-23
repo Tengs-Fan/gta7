@@ -5,6 +5,7 @@
 // world's colliders (staticWorld.ts, layout.ts buildStadium), and everything drawn keeps to them or stands above reach.
 
 import * as THREE from 'three';
+import { frameAt } from '../../world/frame';
 import type { Prop, Rect } from '../../world/layout';
 import { GeoBuilder, type RGB } from '../geo';
 import { block, face, strut, texel, type V } from '../setPieceModels';
@@ -45,8 +46,8 @@ function solid(atlas: Atlas, color: string, glow: string | null): number[] {
 // Port Basin's cranes
 
 /**
- * A ship-to-shore crane at its prop (its legs where the colliders are: x +-6, z +-5, 30 m tall; the cranes stand square
- * to the wharf, rot 0, as their colliders do), its boom out over the basin to +z. The portal: four box legs on dark
+ * A ship-to-shore crane at its prop (its legs where the colliders are: x +-6, z +-5, 30 m tall; turned by its
+ * `rot`), its boom out over the basin to +z. The portal: four box legs on dark
  * shoes, portal beams round their heads and K-braces in the two frames along the wharf (traffic runs along x under it,
  * so the frames across it stay open to 22 m). On it the two box girders of the boom, 54 m from the backreach to the
  * tip, with the machinery house on the backreach, the apex frame rising to 47 m with its forestays out to the boom and
@@ -510,8 +511,17 @@ export function buildSetPieces(view: CityView): void {
   const bands: Bands = { plain: solid(atlas, '#ffffff', null), lamp: solid(atlas, '#fff6e0', '#e8dcc0'), beacon: solid(atlas, '#ff4030', '#ff2a18'), concourse: solid(atlas, '#2a3442', '#2c2418') };
   const g = new GeoBuilder(true);
   const hi = new GeoBuilder(true);
-  for (const p of L.props) if (p.kind === 'crane') crane(g, p, bands);
-  if (L.stadium) stadium(g, hi, atlas, L.stadium, bands);
+  for (const p of L.props) {
+    if (p.kind !== 'crane') continue;
+    crane(g, p, bands);
+    g.stand(frameAt(p.x, p.z, p.x, p.z, p.rot));
+  }
+  if (L.stadium) {
+    const { frame } = L.buildings.find((b) => b.special === 'stadium')!;
+    stadium(g, hi, atlas, L.stadium, bands);
+    g.stand(frame);
+    hi.stand(frame);
+  }
   const map = atlas.texture();
   const emissiveMap = atlas.texture(true);
   const material = (name: string) => {

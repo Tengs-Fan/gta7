@@ -4,6 +4,7 @@
 // a paint, picked so that no two near each other share them. Drawing only: everything stands inside the tier's box, which
 // the sim collides with, but for balconies, ledges and what rises over the roof.
 
+import { rectCentre } from '../../world/frame';
 import { hashInts, rectD, rectW, type Building, type CityLayout, type Rect, type Side, type Tier } from '../../world/layout';
 import { scaleRgb, type GeoBuilder, type RGB } from '../geo';
 import { ROOF_NAMES, facadeSeed } from '../textures';
@@ -76,8 +77,7 @@ export function blockLooks(layout: CityLayout, skip: ReadonlySet<number>, towers
     if (!['hotel', 'stucco', 'brick', 'office'].includes(b.style)) continue;
     const beach = b.district === 'beachfront';
     const kind = beach ? 'beach' : b.style === 'hotel' ? 'stucco' : (b.style as 'stucco' | 'brick' | 'office');
-    const x = (b.rect.minX + b.rect.maxX) / 2;
-    const z = (b.rect.minZ + b.rect.maxZ) / 2;
+    const { x, z } = rectCentre(b.frame, b.rect);
     const near = placed.map((p) => ({ look: p.look, w: 1 - Math.hypot(p.x - x, p.z - z) / NEAR })).filter((p) => p.w > 0);
     const h = (k: number) => hashInts(b.id, k, 0xb10c) / 4294967296;
     const pick = <T>(all: readonly T[], key: (l: BlockLook) => T, salt: number): T => {

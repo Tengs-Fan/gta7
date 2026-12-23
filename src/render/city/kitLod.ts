@@ -3,7 +3,9 @@
 // draws the one or the other by cells of the city: one draw a mesh as before, its index list written anew when a cell changes.
 
 import * as THREE from 'three';
+import type { Frame } from '../../world/frame';
 import { GeoBuilder } from '../geo';
+import { standSpots } from '../placed';
 import { HARDWARE_CHUNK_SIZE, spatialKey } from '../spatial';
 
 /** Side (m) of the cells that change between near and far together. */
@@ -25,6 +27,7 @@ export class LodBatch {
   readonly near = new GeoBuilder(true);
   readonly far = new GeoBuilder(true);
   private readonly spans: Span[] = [];
+  private stood = 0;
 
   /** What is built from here on belongs to the front round (x, z). */
   open(x: number, z: number): void {
@@ -37,6 +40,14 @@ export class LodBatch {
     if (!last) return;
     last.near[1] = this.near.indexCount;
     last.far[1] = this.far.indexCount;
+  }
+
+  /** As GeoBuilder.stand: the fronts opened since the last call stand in the world by `f`. */
+  stand(f: Frame): void {
+    this.near.stand(f);
+    this.far.stand(f);
+    standSpots(this.spans, this.stood, f);
+    this.stood = this.spans.length;
   }
 
   meshes(material: THREE.Material, size = HARDWARE_CHUNK_SIZE): LodMesh[] {

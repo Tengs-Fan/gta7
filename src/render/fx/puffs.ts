@@ -10,6 +10,7 @@
 // is, wobbles a little, and starts with a share of its source's velocity, so a moving car leaves a trail and a stopped one
 // a column. The emitters lay puffs closer than their birth size, so a column reads as one body, not a string of beads.
 
+import { inPlanRect, type Frame } from '../../world/frame';
 import * as THREE from 'three';
 import type { Vehicle } from '../../sim/entities';
 import { hash01, puffNoiseTexture } from './noise';
@@ -283,7 +284,7 @@ export function fireTexel(t: number): [number, number, number] {
 interface DustWorld {
   isOnRoad?(x: number, z: number): boolean;
   districtAt?(x: number, z: number): string;
-  layout?: { ground: ReadonlyArray<{ rect: { minX: number; minZ: number; maxX: number; maxZ: number }; kind: string }> };
+  layout?: { ground: ReadonlyArray<{ frame: Frame; rect: { minX: number; minZ: number; maxX: number; maxZ: number }; kind: string }> };
 }
 
 /**
@@ -304,8 +305,7 @@ export function dustAt(from: object | null, x: number, z: number, out: THREE.Col
     return true;
   }
   for (const g of world.layout?.ground ?? []) {
-    const r = g.rect;
-    if (g.kind === 'dirt' && x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) {
+    if (g.kind === 'dirt' && inPlanRect(g.frame, g.rect, x, z)) {
       out.setRGB(0.46, 0.39, 0.29);
       return true;
     }
