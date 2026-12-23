@@ -577,6 +577,8 @@ interface Anim {
   slump: number;
   /** Until when his fists stay up after a blow (`time`). */
   guard: number;
+  /** How far forward (m) someone helping has gone down to whoever lies before him: the simulation stands him out of arm's reach. */
+  kneel: number;
 }
 
 type P3 = { readonly x: number; readonly y: number; readonly z: number };
@@ -1049,6 +1051,8 @@ const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0
 const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
 const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
 
+/** Someone helping goes down this much nearer whoever lies there than he stands (m). */
+const KNEELS_IN = 0.3;
 /** Someone smoking draws on his cigarette once in this long (s). */
 const SMOKE_EVERY = 8.5;
 
@@ -2073,7 +2077,7 @@ export class CrowdView {
   private poseOnFoot(c: Character, dt: number): void {
     let anim = this.lie.get(c.id);
     if (!anim) {
-      anim = { lie: c.state === 'dead' || c.state === 'knocked' ? 1 : 0, walk: c.speed > 0.3 ? 1 : 0, air: c.onGround ? 0 : 1, ease: 0, frame: 0, yaw: c.heading, turn: 0, shift: 0, stepper: -1, loose: 1, feet: [makeFoothold(), makeFoothold()], raw: c.animPhase, phase: c.animPhase, px: c.pos.x, pz: c.pos.z, speed: c.speed, held: -1, still: false, slump: c.state === 'dead' ? 1 : 0, guard: -1 };
+      anim = { lie: c.state === 'dead' || c.state === 'knocked' ? 1 : 0, walk: c.speed > 0.3 ? 1 : 0, air: c.onGround ? 0 : 1, ease: 0, frame: 0, yaw: c.heading, turn: 0, shift: 0, stepper: -1, loose: 1, feet: [makeFoothold(), makeFoothold()], raw: c.animPhase, phase: c.animPhase, px: c.pos.x, pz: c.pos.z, speed: c.speed, held: -1, still: false, slump: c.state === 'dead' ? 1 : 0, guard: -1, kneel: 0 };
       this.lie.set(c.id, anim);
     }
     anim.frame = this.frame;
@@ -2463,6 +2467,11 @@ export class CrowdView {
       a.vx = walk.vx * cos + walk.vz * sin;
       a.vz = -walk.vx * sin + walk.vz * cos;
       a.grounded = true;
+    }
+    if (anim) {
+      anim.kneel = moveTowards(anim.kneel, helps ? KNEELS_IN * s : 0, this.dt * 0.7);
+      a.x += Math.sin(c.heading) * anim.kneel;
+      a.z += Math.cos(c.heading) * anim.kneel;
     }
     a.panic = mode === 'flee';
     a.sit = c.state === 'normal' ? c.sit : 0;
@@ -2856,7 +2865,7 @@ export class CrowdView {
     for (const side of [0, 1] as const) {
       const sg = side ? -1 : 1;
       const apart = press > 0 || hash(c.id, 91) < 0.5 ? 0.02 : 0.13;
-      S.pa.set(c.pos.x, c.pos.y + 0.27 - press, c.pos.z).addScaledVector(ahead, 0.66 * s).addScaledVector(left, sg * apart);
+      S.pa.set(c.pos.x, c.pos.y + 0.3 - press, c.pos.z).addScaledVector(ahead, 0.76 * s).addScaledVector(left, sg * apart);
       pole.copy(left).multiplyScalar(sg).addScaledVector(ahead, -0.4).setY(-0.1);
       this.handTo(b, side, 1, S.pa, S.pb.copy(ahead).addScaledVector(left, -sg * 0.35).setY(-0.25), S.d1.set(0, -1, 0), pole);
     }

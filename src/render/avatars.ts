@@ -377,7 +377,10 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
       .replace('#include <common>', '#include <common>\nvarying float vBehindLips;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 	if ( vBehindLips > -0.02 && ( ${within} ) ) {
-		reflectedLight.indirectDiffuse += 0.12 * reflectedLight.directDiffuse;
+		// (The atlas has its flesh all but black, and the tongue grey: dark red instead, the teeth as they are.)
+		float flesh = 1.0 - smoothstep( 0.12, 0.3, diffuseColor.r );
+		vec3 lit = reflectedLight.indirectDiffuse / max( diffuseColor.rgb, vec3( 1e-3 ) );
+		reflectedLight.indirectDiffuse = lit * mix( diffuseColor.rgb, vec3( 0.085, 0.02, 0.018 ) + dot( diffuseColor.rgb, vec3( 0.333 ) ) * vec3( 1.7, 0.7, 0.65 ), flesh );
 		reflectedLight.indirectDiffuse *= mix( 1.5, 0.45, smoothstep( 0.008, 0.045, vBehindLips ) );
 		reflectedLight.directDiffuse = vec3( 0.0 );
 		reflectedLight.directSpecular = vec3( 0.0 );
