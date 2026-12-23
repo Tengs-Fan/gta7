@@ -25,12 +25,12 @@ const RING = 13;
 const BESIDE = 3.1;
 /**
  * Out from the ring road, between the trees' beds and the cycle path: a car off a stunt ramp comes down along the middle of the
- * promenade (15 m out, 4.75 m to either side). And from the city's corner: in every other gap between the trees, whose crowns
+ * promenade (15 m out, 4.75 m to either side). And from the city's corner: in the gaps between the trees, whose crowns
  * would hide it, across from the tall lamps along the water.
  */
 const QUAY_OUT = 9.7;
 const QUAY_FROM = 26;
-const QUAY_GAP = 60;
+const QUAY_GAP = 30;
 
 /** Whether people walk within 1.4 m of (x, z). */
 function onWalk({ walk }: StaticWorld, x: number, z: number): boolean {
@@ -42,12 +42,19 @@ function onWalk({ walk }: StaticWorld, x: number, z: number): boolean {
   }));
 }
 
+/** Whether a car may come down on (x, z) or roll out over it from a ramp, wherever that stands. */
+const inRunOut = ({ layout }: StaticWorld, x: number, z: number): boolean => layout.ramps.some((r) => {
+  const [fx, fz, dx, dz] = [Math.sin(r.heading), Math.cos(r.heading), x - r.x, z - r.z];
+  const along = dx * fx + dz * fz;
+  return along > 0 && along < 300 && Math.abs(dx * fz - dz * fx) < r.width / 2 + 1.7;
+});
+
 /** Every lantern, where nothing solid stands and no road runs. The world's older colliders must be in its grid. */
 export function parkLamps(world: StaticWorld): ParkLamp[] {
   const L = world.layout;
   const out: ParkLamp[] = [];
   const put = (x: number, z: number, on: ParkLamp['on']): boolean => {
-    if (world.isOnRoad(x, z) || !world.isFree(x, z, 0.7) || onWalk(world, x, z) || L.openSpots.some((s) => Math.hypot(s.x - x, s.z - z) < 3.5)) return false;
+    if (world.isOnRoad(x, z) || !world.isFree(x, z, 0.7) || onWalk(world, x, z) || inRunOut(world, x, z) || L.openSpots.some((s) => Math.hypot(s.x - x, s.z - z) < 3.5)) return false;
     out.push({ x, y: world.groundHeight(x, z), z, on });
     return true;
   };
