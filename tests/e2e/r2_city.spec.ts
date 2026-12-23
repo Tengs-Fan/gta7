@@ -12,15 +12,20 @@ test.describe('GTA 7 round 2 city look', () => {
       g.setTime(10);
       R.render(1 / 60, false);
       const uuid0: string | null = R.scene.environment?.uuid ?? null;
-      const textures0: number = R.renderer.info.memory.textures;
       const uuids = new Set<string>();
       // Clock jumps of more than a quarter hour force a re-bake on every frame.
-      for (let i = 1; i <= 10; i++) {
-        g.setTime((10 + i * 1.7) % 24);
-        R.render(1 / 60, false);
-        uuids.add(R.scene.environment?.uuid ?? 'none');
-      }
-      return { uuid0, uuids: [...uuids], textures0, textures1: R.renderer.info.memory.textures as number };
+      const lap = (): number => {
+        for (let i = 1; i <= 10; i++) {
+          g.setTime((10 + i * 1.7) % 24);
+          R.render(1 / 60, false);
+          uuids.add(R.scene.environment?.uuid ?? 'none');
+        }
+        return R.renderer.info.memory.textures;
+      };
+      // (The first lap uploads what only the night draws; the second must add nothing.)
+      const textures0 = lap();
+      const textures1 = lap();
+      return { uuid0, uuids: [...uuids], textures0, textures1 };
     });
     expect(r.uuid0).not.toBeNull();
     expect(r.uuids).toEqual([r.uuid0]);
