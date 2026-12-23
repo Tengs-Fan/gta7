@@ -418,6 +418,10 @@
   "dlg-cashier-07bccc97c2": 1.238,
   "dlg-manager-5a28507767": 2.63,
   "dlg-manager-c2a0e5ddef": 3.074,
+  "dlg-hailer-ebb214be96": 4.343,
+  "dlg-hailer-fa561e66dc": 3.084,
+  "dlg-hailer-3f3e3c9ae4": 3.283,
+  "dlg-hailer-6ef471b427": 3.021,
   "dsp-all-units-return-to-patrol": 1.94,
   "dsp-swat-is-rolling": 1.257,
   "dsp-air-unit-on-scene": 1.39,
@@ -2223,7 +2227,11 @@
   "Cashier|Please! I only started on Monday!": "dlg-cashier-a4efa13d62",
   "Cashier|Take it, just take it!": "dlg-cashier-07bccc97c2",
   "Bank manager|All right! I have the key. Do not hurt anyone.": "dlg-manager-5a28507767",
-  "Bank manager|It still takes thirty seconds. I did not build the thing.": "dlg-manager-c2a0e5ddef"
+  "Bank manager|It still takes thirty seconds. I did not build the thing.": "dlg-manager-c2a0e5ddef",
+  "Police loudhailer|This is the San Azura Police! The bank is surrounded. Come out with your hands up!": "dlg-hailer-ebb214be96",
+  "Police loudhailer|You in the bank! Put the gun down and let those people go!": "dlg-hailer-fa561e66dc",
+  "Police loudhailer|There is one door, and we are all looking at it. Walk out slowly!": "dlg-hailer-3f3e3c9ae4",
+  "Police loudhailer|Nobody has to get hurt over this! Think about your mother!": "dlg-hailer-6ef471b427"
  },
  "dispatch": {
   "all units return to patrol": "dsp-all-units-return-to-patrol",
