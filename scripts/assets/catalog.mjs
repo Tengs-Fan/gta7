@@ -22,23 +22,13 @@ export const SPEC_DIMS = {
   speedboat: [2.3, 1.5, 6.4], dinghy: [1.7, 0.9, 3.8],
 };
 
-// Vehicles. `spec` is the VEHICLE_SPECS kind the body is meant for (null: no matching kind yet), `length` its spec length.
+// Vehicles (the cars the game draws are its own: scripts/assets/cars). `spec` is the VEHICLE_SPECS kind the body is meant for (null: no matching kind yet), `length` its spec length.
 // `wheels` maps the wheel roles to node names; a single `rear` node means both rear wheels are one mesh on a common axle.
-const quat = (name, id, spec, length, nodes, extra = {}) => ({
-  id: `veh.q.${name}`, kind: 'vehicle', src: PP(id), license: `pp-${id}`, out: `models/vehicles/q_${name}.glb`, spec, length, origin: 'bottom-center', wheels: nodes, ...extra,
-});
 const ken = (name, spec, length) => ({
   id: `veh.k.${name.replaceAll('-', '_')}`, kind: 'vehicle', src: KC(name), license: 'kenney-car-kit', out: `models/vehicles/k_${name.replaceAll('-', '_')}.glb`, spec, length, origin: 'bottom-center', lossless: true,
   wheels: { fl: 'wheel-front-left', fr: 'wheel-front-right', rl: 'wheel-back-left', rr: 'wheel-back-right' },
 });
 export const vehicles = [
-  quat('police', 'BwwnUrWGmV', 'police', 4.9, { fl: 'Cop_FrontLeftWheel_Cylinder.011', fr: 'Cop_FrontRightWheel_Cylinder.012', rear: 'Cop_BackWheels_Cylinder.001' }),
-  quat('taxi', 'x43lOScTpN', 'taxi', 4.7, { fl: 'Taxi_FrontLeftWheel_Cube.013', fr: 'Taxi_FrontRightWheel_Cube.014', rear: 'Taxi_BackWheels_Cube.010' }),
-  quat('sports2', '1mkmFkAz5v', 'sports', 4.5, { fl: 'SportsCar2_FrontLeftWheel_Cylinder.017', fr: 'SportsCar2_FrontRightWheel_Cylinder.018', rear: 'SportsCar2_BackWheels_Cylinder.002' }),
-  quat('suv', 'xsMtZhBkxL', null, 4.9, { fl: 'SUV_FrontLeftWheel_Cylinder.010', fr: 'SUV_FrontRightWheel_Cylinder.005', rear: 'SUV_BackWheels_Cylinder.009' }),
-  quat('pickup', 'qn4grQgHm8', 'pickup', 5.3, { fl: 'FrontWheel_L', fr: 'FrontWheel_R', rear: 'BackWheels' }),
-  quat('truck', 'cXw6oiFtZ8', null, 6.5, { fl: 'FrontWheel_L', fr: 'FrontWheel_R', rear: 'BackWheels' }),
-  quat('sports', 'Gzj704DXdr', 'muscle', 4.9, { fl: 'FrontWheel_L', fr: 'FrontWheel_R', rear: 'BackWheels' }),
   ken('sedan', 'sedan', 4.7),
   ken('sedan-sports', 'muscle', 4.9),
   ken('hatchback-sports', 'compact', 3.8),

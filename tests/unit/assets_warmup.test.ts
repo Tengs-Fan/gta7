@@ -117,7 +117,7 @@ const hasProbe = (scene: THREE.Object3D): boolean => !!scene.getObjectByName('as
 
 describe('asset warm-up', () => {
   it('compiles every asset material on every tier, then leaves the warm-up objects out of the scene', async () => {
-    await loadAssetsFromDisk({ filter: (e) => e.id === 'veh.q.police' || e.id === 'veh.k.van' || e.id === 'prop.q.hydrant' });
+    await loadAssetsFromDisk({ filter: (e) => e.id === 'veh.car.police' || e.id === 'veh.k.van' || e.id === 'prop.q.hydrant' });
     const materials = assets.materials();
     expect(materials.length).toBeGreaterThan(5);
     for (const gpu of [{ renderer: '', halfFloat: true }, { renderer: 'SwiftShader', halfFloat: false }]) {
@@ -139,7 +139,7 @@ describe('asset warm-up', () => {
   });
 
   it('compiles the asset materials again when a lost WebGL context is restored', async () => {
-    await loadAssetsFromDisk({ filter: (e) => e.id === 'veh.q.police' });
+    await loadAssetsFromDisk({ filter: (e) => e.id === 'veh.car.police' });
     const r = new GameRenderer(canvas(), W, { quality: 'high', fov: 68, gpu: { renderer: '', halfFloat: true } });
     compiled.length = 0;
     (r as unknown as { onContextRestored(): void }).onContextRestored();

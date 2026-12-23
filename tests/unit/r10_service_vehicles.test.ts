@@ -33,12 +33,10 @@ import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 const KINDS = (Object.keys(VEHICLE_SPECS) as VehicleKind[]).filter((k) => VEHICLE_SPECS[k].class === 'car');
 const DETAILED: VehicleKind[] = ['bus', 'firetruck', 'ambulance', 'swat', 'tractor'];
 
-beforeAll(async () => {
-  await loadAssetsFromDisk({ filter: (e) => e.kind === 'vehicle' });
-});
+// (Since the cars have models of their own, m3_cars_models tests those; the first two suites here test the procedural bodies
+// drawn when a model did not load, the third the gear on the models.)
 beforeAll(() => setVehicleDetail(true));
 afterEach(() => setVehicleDetail(true));
-afterAll(() => unloadAssets());
 
 const tris = (g: THREE.BufferGeometry): number => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
 const mesh = (v: VehicleView, name: string): THREE.Mesh => v.group.getObjectByName(name) as THREE.Mesh;
@@ -90,16 +88,16 @@ const MAIN: Readonly<Record<string, { body: number; glass: number; exterior: num
 };
 
 describe('Medium and Low cost no more than main', () => {
-  it('every kind draws main\'s glass and no more triangles (the pickup\'s round lamp faces aside)', () => {
+  it('every working vehicle draws main\'s glass and no more triangles', () => {
     setVehicleDetail(false);
     const rows: string[] = [];
-    for (const kind of KINDS) {
+    for (const kind of [...DETAILED, 'van'] as VehicleKind[]) {
       const d = drawn(view(kind).view);
       const m = MAIN[kind]!;
       // (main drew its lamp lenses through the batches, 252 triangles each: now in the fittings.)
       rows.push(`${kind}: ${total(m)} -> ${total(d)}`);
       expect(d.glass, kind).toBe(m.glass);
-      expect(total(d), kind).toBeLessThanOrEqual(total(m) + (kind === 'pickup' ? 224 : 0));
+      expect(total(d), kind).toBeLessThanOrEqual(total(m));
       expect(d.wheels, kind).toBeLessThanOrEqual(m.wheels);
     }
     console.log(`[r10 medium] ${rows.join('; ')}`);
@@ -304,6 +302,11 @@ describe('High: the working vehicles\' near detail', () => {
 });
 
 describe('High: gear that follows the vehicle', () => {
+  beforeAll(async () => {
+    await loadAssetsFromDisk({ filter: (e) => e.kind === 'vehicle' });
+  });
+  afterAll(() => unloadAssets());
+
   it('dents carry the detail and smash the lenses near them; a wreck chars it all; a respray keeps the livery', () => {
     for (const kind of ['ambulance', 'firetruck', 'swat', 'bus'] as const) {
       const { v, view: w } = view(kind);

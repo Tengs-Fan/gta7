@@ -330,7 +330,8 @@ describe('bikes: where the riders sit, hold and stand, and the lamps', () => {
       grips: [[0.29, 0.1695, -0.0643], [-0.29, 0.1695, -0.0643]],
       pegs: [[0.21, 0.44, -0.16], [-0.21, 0.44, -0.16]],
       seatTop: [1.05, 1.125],
-      head: [[-0.05, 0.85, 0.845, 0.07, 0.04, 0.03, -0.55, 1], [0.05, 0.85, 0.845, 0.07, 0.04, 0.03, 0.55, 1]],
+      // (Revised: in the blunter nose of the full fairing.)
+      head: [[-0.066, 0.868, 0.892, 0.085, 0.045, 0.03, -0.7, 1], [0.066, 0.868, 0.892, 0.085, 0.045, 0.03, 0.7, 1]],
       tail: [0, 1.03, -0.88, 0.08, 0.035, 0.02],
       tris: 7784,
     },
@@ -375,8 +376,9 @@ describe('bikes: where the riders sit, hold and stand, and the lamps', () => {
     near(v(m.tailLamp.at), [p.tail[0]!, p.tail[1]!, p.tail[2]!], tol, `${kind} tail lamp`);
   });
 
-  /** Each bike's triangles now (the pass took the sport bike from 7,784 to 8,580 and the scooter from 5,244 to 5,372; the silencer's longer sweep added 32). */
-  const NOW: Record<string, number> = { sportbike: 8612, scooter: 5372 };
+  /** Each bike's triangles now (the pass took the sport bike from 7,784 to 8,580 and the scooter from 5,244 to 5,372; the silencer's longer sweep added 32; the sport bike's side fairings
+   * and the scooter's trim took them to 9,328 and 5,920). */
+  const NOW: Record<string, number> = { sportbike: 9328, scooter: 5920 };
 
   it.each(Object.keys(PINS))('%s: within 2%% of the triangles it has now', (kind) => {
     const m = bikeModel(kind as VehicleKind);
@@ -532,8 +534,8 @@ describe('bikes: the front mudguard clears the fairing and the headers, and the 
   it('the sport bike\'s mudguard is 5 mm or more off the fairing and every header at five steering angles (full lock either way)', () => {
     const m = bikeModel('sportbike');
     const guard = solidParts(m.steer).find((p) => p.name === 'mudguard')!;
-    const targets = [...solidParts(m.painted).filter((p) => p.name === 'fairing'), ...solidParts(m.frame).filter((p) => /^header/.test(p.name))];
-    expect(targets.length).toBe(5);
+    const targets = [...solidParts(m.painted).filter((p) => /^(fairing|sideL|sideR)$/.test(p.name)), ...solidParts(m.frame).filter((p) => /^header/.test(p.name))];
+    expect(targets.length).toBe(7);
     const H = headFrame(m.headY, m.headZ, m.rake);
     const bad: string[] = [];
     for (const angle of [-0.55, -0.275, 0, 0.275, 0.55]) {

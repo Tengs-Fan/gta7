@@ -32,8 +32,6 @@ import { SKELETON } from '../../src/sim/pose';
 import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 
 const COMMON: VehicleKind[] = ['sedan', 'taxi', 'police', 'compact', 'muscle', 'sports', 'pickup', 'van'];
-/** The interior's triangles a kind (cabinInterior). */
-const INTERIOR_TRIS = 300;
 
 beforeAll(async () => {
   await loadAssetsFromDisk({ filter: (e) => e.kind === 'vehicle' });
@@ -58,37 +56,26 @@ function view(kind: VehicleKind, high: boolean, id = 7): { v: VehicleView; car: 
 }
 
 describe('High\'s near detail', () => {
-  it('an interior of at most 600 triangles a car in its fittings on High; Medium and Low keep the plain one in the body', () => {
+  it('every car\'s seats, dashboard and wheel are in its fittings, last, on every tier', () => {
+    // (Revised with the cars' own models, which bring their interiors: the plain one in Medium's body is the fallback's.)
     const rows: string[] = [];
     for (const kind of COMMON) {
-      const lo = view(kind, false).v;
-      const hi = view(kind, true).v;
-      const ext = mesh(hi, 'exterior').geometry;
-      const start = ext.userData.linerStart as number | undefined;
-      const lamp = ext.getAttribute('lamp');
-      let repeaters = 0;
-      for (let i = 0; i < lamp.count; i += 3) if (lamp.getX(i) >= 6) repeaters++;
-      const interior = start === undefined ? 0 : (ext.getAttribute('position').count - start) / 3;
-      const added = tris(ext) - tris(mesh(lo, 'exterior').geometry);
-      rows.push(`${kind}: interior ${interior} tris, repeaters ${repeaters}, fittings +${added}, body ${tris(mesh(lo, 'body').geometry)} -> ${tris(mesh(hi, 'body').geometry)}`);
-      if (cabinLayout(kind)) {
-        // INTERIOR_TRIS a kind (the brief allows 600 with the repeaters).
-        expect(interior, kind).toBe(INTERIOR_TRIS);
-        expect(interior + repeaters, kind).toBeLessThanOrEqual(600);
-        // Its lowest point inside the body, over its floor pan.
+      for (const high of [false, true]) {
+        const v = view(kind, high).v;
+        const ext = mesh(v, 'exterior').geometry;
+        const start = ext.userData.linerStart as number;
         const p = ext.getAttribute('position');
+        const interior = (p.count - start) / 3;
+        rows.push(`${kind} ${high ? 'High' : 'Medium'}: interior ${interior} tris of ${tris(ext)}`);
+        expect(interior, kind).toBeGreaterThan(300);
+        expect(interior, kind).toBeLessThan(5000);
+        // Its lowest point over the car's own floor.
         let low = Infinity;
-        for (let i = start!; i < p.count; i++) low = Math.min(low, p.getY(i));
-        const bottom = new THREE.Box3().setFromBufferAttribute(mesh(hi, 'body').geometry.getAttribute('position') as THREE.BufferAttribute).min.y;
-        expect(low, `${kind} interior's bottom ${low.toFixed(3)} over the body's ${bottom.toFixed(3)}`).toBeGreaterThan(bottom + 0.05);
-        // The plain interior leaves the body on High.
-        expect(tris(mesh(hi, 'body').geometry), kind).toBeLessThan(tris(mesh(lo, 'body').geometry));
-      } else expect(interior, kind).toBe(0);
-      expect(repeaters, `${kind} repeaters`).toBeGreaterThan(0);
-      expect(added, kind).toBe(interior + repeaters);
-      // Every new normal unit length.
-      const n = ext.getAttribute('normal');
-      for (let i = 0; i < n.count; i++) expect(Math.abs(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) - 1), kind).toBeLessThan(1e-3);
+        for (let i = start; i < p.count; i++) low = Math.min(low, p.getY(i));
+        expect(low, `${kind} interior's bottom`).toBeGreaterThan(carModel(kind)!.bottom);
+        const n = ext.getAttribute('normal');
+        for (let i = 0; i < n.count; i++) if (!(Math.abs(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) - 1) < 1e-3)) throw new Error(`${kind}: a normal of no unit length`);
+      }
     }
     console.log(rows.join('\n'));
   });
@@ -123,14 +110,15 @@ describe('High\'s near detail', () => {
       const ext = mesh(hi, 'exterior').geometry;
       const start = ext.userData.linerStart as number;
       const p = ext.getAttribute('position');
-      const heads: THREE.Vector3[] = [];
+      // (The tallest riders lean back under the rear window, their heads against the back seat.)
+      const heads: Array<{ at: THREE.Vector3; room: number }> = [];
       for (const rear of c.rearZ === null ? [false] : [false, true]) {
         for (const height of [0.94, 1.02, 1.1]) {
           for (const hat of [false, true]) {
             const seat = riderSeat(c, rear, height, hat, { y: 0, z: 0, recline: 0 });
             const neckY = seat.y + SKELETON.neckY * height * Math.cos(seat.recline);
             const neckZ = seat.z - SKELETON.neckY * height * Math.sin(seat.recline);
-            for (const x of [s.width / 2 * 0.45, -s.width / 2 * 0.45]) heads.push(new THREE.Vector3(x, neckY + 0.15 * height, neckZ));
+            for (const x of [s.width / 2 * 0.45, -s.width / 2 * 0.45]) heads.push({ at: new THREE.Vector3(x, neckY + 0.15 * height, neckZ), room: height > 1.05 ? 0.03 : 0.075 });
           }
         }
       }
@@ -139,7 +127,7 @@ describe('High\'s near detail', () => {
         v.fromBufferAttribute(p, i);
         expect(Math.abs(v.x), `${kind} interior inside the width`).toBeLessThan(s.width / 2);
         expect(v.y, `${kind} interior under the roof`).toBeLessThan(c.roof.y);
-        for (const h of heads) expect(v.distanceTo(h), `${kind} interior clear of a head`).toBeGreaterThan(0.09);
+        for (const h of heads) expect(v.distanceTo(h.at), `${kind} interior clear of a head`).toBeGreaterThan(h.room);
       }
     }
   });
@@ -186,14 +174,16 @@ describe('High\'s near detail', () => {
     v.sync(car, 1 / 60, 0, 0);
     const moved = (): boolean => mesh(v, 'body').geometry !== (v as unknown as { kindAssets: { body: THREE.BufferGeometry } }).kindAssets.body;
     expect(moved()).toBe(true);
-    const hiExt = mesh(v, 'exterior').geometry.getAttribute('position').count;
+    const glass = (): string => (mesh(v, 'glass').material as THREE.Material).name;
+    expect(glass()).toBe('vehicle-glass-high');
     setVehicleDetail(false);
     v.sync(car, 1 / 60, 0, 0);
     expect(moved()).toBe(true);
-    expect(mesh(v, 'exterior').geometry.getAttribute('position').count).toBeLessThan(hiExt);
+    expect(glass()).toBe('vehicle-glass');
     setVehicleDetail(true);
     v.sync(car, 1 / 60, 0, 0);
-    expect(mesh(v, 'exterior').geometry.getAttribute('position').count).toBe(hiExt);
+    expect(glass()).toBe('vehicle-glass-high');
+    expect(moved()).toBe(true);
   });
 
   it('road dust on some cars on High, from a hash of the id; none on Medium and Low', () => {

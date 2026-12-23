@@ -664,7 +664,7 @@ describe('vehicle views', () => {
     view.sync(v, DT, 0, 0);
     const lamp = view.group.children.find((o) => o.name === 'lamp' && o.position.z > 0 && o.position.x > 0)!;
     const lampZ = lamp.position.z;
-    const stripe = view.group.children.find((o): o is THREE.Mesh => o instanceof THREE.Mesh && (o.material as THREE.MeshStandardMaterial).color?.getHex() === 0xf2f2f2)!;
+    const stripe = view.group.children.find((o): o is THREE.Mesh => o instanceof THREE.Mesh && (o.material as THREE.MeshStandardMaterial).color?.getHex() === 0xd9dad8)!;
     const flank = (): number => {
       const q = stripe.geometry.getAttribute('position');
       let x = -Infinity;
@@ -1328,8 +1328,9 @@ describe('round-2 fixes: wrecks, lamps, livery, lean and dents', () => {
         t1.normalize();
         t2.crossVectors(n, t1);
         const h = 1e-3;
-        const p0 = at(p);
-        const want = at(p.clone().addScaledVector(t1, h)).sub(p0).cross(at(p.clone().addScaledVector(t2, h)).sub(p0)).normalize();
+        // (Central differences, revised with the crumpling of deep dents: its creases curve sharply.)
+        const along = (t: THREE.Vector3): THREE.Vector3 => at(p.clone().addScaledVector(t, h)).sub(at(p.clone().addScaledVector(t, -h)));
+        const want = along(t1).cross(along(t2)).normalize();
         worst = Math.max(worst, want.angleTo(new THREE.Vector3().fromBufferAttribute(gn, i)));
         checked++;
       }

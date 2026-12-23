@@ -156,6 +156,8 @@ export function guardStaleDeletes(gl: object): () => void {
  */
 export const FAR_LOD_DISTANCE = 40;
 const FAR_LOD_BAND = 2;
+/** High draws the closest level of the cars within this distance (m) of the eye; every tier that of the player's own. */
+const CLOSE_LOD_DISTANCE = 15;
 const SOFTWARE_FAR_DISTANCE = 32;
 /** A vehicle removed within this distance (m) of the camera and in view fades out over VEHICLE_FADE_OUT s. */
 export const VEHICLE_FADE_RANGE = 150;
@@ -1095,6 +1097,10 @@ export class GameRenderer {
     }
     const d = FAR_LOD_DISTANCE + (view.isDistant ? -FAR_LOD_BAND : FAR_LOD_BAND);
     view.setDistant(!mine && (d2 > d * d || (v.owner === 'parked' && rectContains(this.world.layout.country.places.driveIn.lot, v.pos.x, v.pos.z))));
+    if (view instanceof VehicleView) {
+      const c = CLOSE_LOD_DISTANCE + (view.isClose ? 1 : -1);
+      view.setClose(mine || (this.quality === 'high' && d2 < c * c));
+    }
   }
 
   /** Refills the part batches with the cars drawn this frame (fading ones included) whose bounds are in the camera's view. */
