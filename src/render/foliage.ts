@@ -69,7 +69,7 @@ export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 340, 
  * which mixes rim and body cards. Past 60 m a card is a few pixels, and the coverage boost (FOLIAGE_COVERAGE) keeps
  * the crown as full as the near one: High's alone, which has the boost, draws this model.
  */
-export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 190, bush: 96, cypress: 170 };
+export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 140, bush: 70, cypress: 140 };
 
 /** The atlas: three open sprays (tiles 0-2) and a dense round clump (tile 3) in a 2x2 grid; [u0, v0, u1, v1] with v up. */
 const PAD = 0.004;
