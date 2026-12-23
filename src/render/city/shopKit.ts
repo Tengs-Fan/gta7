@@ -239,8 +239,204 @@ export class ShopKit {
     return { x: dx, z: dz, w: d1 - d0, top: f.y0 + winTop, depth };
   }
 
-  /** A lobby's front: tall panes in dark metal between stone, a pair of doors where `door` is its place along the wall. */
-  lobby(f: FrontFrame, door: number | null, hours: number, building: number): KitDoorway | null {
+  /**
+   * The base of a tower along one street wall, over its frontage (`f` from the pavement to the base's roof): piers in stone
+   * between the bays (`edges`) from the pavement to an entablature, or bronze boxes round the windows, or a screen of blades
+   * over them; round the door's bay a portal, a canopy hung on rods and, at some, flags.
+   */
+  towerBase(f: FrontFrame, edges: readonly number[], door: { bay: number; at: number } | null, o: { kind: number; stone: RGB; metal: RGB; cap: RGB; band: number }): void {
+    for (const b of [this.trim, this.fine, this.covers]) b.open((f.ax + f.bx) / 2, (f.az + f.bz) / 2);
+    const w = new Front(this.trim.near, f, this.trim.far);
+    const r = (k: number) => hashInts(f.seed, k, 0x7ba5e) / 4294967296;
+    const H = f.y1 - f.y0;
+    const { stone, metal, cap, band } = o;
+    const dark = lin(GRANITE);
+    const inDoor = (i: number) => door !== null && (i === door.bay || i === door.bay + 1);
+    const pier = (s: number, half: number, out: number, top: number): void => {
+      w.box(s - half - 0.09, s + half + 0.09, -0.05, out + 0.09, 0, 0.62, dark);
+      if (o.kind === 1) this.ashlar(w, s - half, s + half, 0.62, top, -0.05, out, 2, 0.62, stone, hashInts(f.seed, Math.round(s * 10)));
+      else {
+        w.box(s - half, s + half, -0.05, out, 0.62, top, stone);
+        // Two flutes up its face.
+        for (const k of [-0.34, 0.1]) w.close.box(s + k * half * 2, s + k * half * 2 + 0.09, out, out + 0.03, 1.1, top - 0.3, mul(stone, 1.12), 'tb');
+      }
+      w.box(s - half - 0.08, s + half + 0.08, -0.05, out + 0.08, top - 0.32, top, cap);
+    };
+    if (o.kind <= 1) {
+      // Giant piers under an entablature with its deep cornice.
+      const top = H - 1.25;
+      edges.forEach((s, i) => {
+        if (!inDoor(i)) pier(Math.min(w.len - 0.35, Math.max(0.35, s)), 0.42, 0.3, top);
+      });
+      w.box(-0.3, w.len + 0.3, -0.05, 0.32, top, H - 0.3, stone);
+      w.box(-0.4, w.len + 0.4, -0.05, 0.42, top + 0.28, top + 0.38, cap);
+      w.box(-0.62, w.len + 0.62, -0.05, 0.66, H - 0.3, H + 0.02, cap);
+      if (o.kind === 0) for (let s = 0.3; s < w.len - 0.3; s += 0.7) w.on(this.fine, null).box(s, s + 0.3, 0.3, 0.55, H - 0.52, H - 0.3, cap);
+    } else if (o.kind === 2) {
+      // Each bay's upper windows in one bronze box standing out of the stone.
+      const [y0, y1] = [band + 0.55, H - 0.95];
+      for (let i = 0; i + 1 < edges.length; i++) {
+        const [a, b] = [edges[i]! + 0.55, edges[i + 1]! - 0.55];
+        if (b - a < 1.5 || y1 - y0 < 2) continue;
+        w.box(a, a + 0.22, 0, 0.55, y0, y1, metal);
+        w.box(b - 0.22, b, 0, 0.55, y0, y1, metal);
+        w.box(a, b, 0, 0.6, y1 - 0.02, y1 + 0.22, metal);
+        w.box(a, b, 0, 0.6, y0 - 0.22, y0, metal);
+      }
+      edges.forEach((s, i) => {
+        if (!inDoor(i)) pier(Math.min(w.len - 0.3, Math.max(0.3, s)), 0.34, 0.24, band - 0.05);
+      });
+      w.box(-0.45, w.len + 0.45, -0.05, 0.48, H - 0.4, H + 0.02, cap);
+    } else {
+      // Blades from over the shop windows past the roof, hung before the base's upper storeys.
+      const [y0, y1] = [band + 0.35, H + 1.3];
+      const n = Math.round(w.len / 0.95);
+      for (let i = 0; i <= n; i++) {
+        const s = Math.min(w.len - 0.04, Math.max(0.04, (w.len * i) / n));
+        w.close.box(s - 0.045, s + 0.045, 0.12, 0.62, y0, y1, metal);
+        if (i % 2 === 0) w.afar.box(s - 0.06, s + 0.06, 0.12, 0.62, y0, y1, metal);
+      }
+      for (const y of [y0 + 0.1, (y0 + y1) / 2, y1 - 0.4]) w.box(0, w.len, 0, 0.2, y, y + 0.16, mul(metal, 0.8));
+      edges.forEach((s, i) => {
+        if (!inDoor(i)) pier(Math.min(w.len - 0.3, Math.max(0.3, s)), 0.3, 0.2, band - 0.05);
+      });
+    }
+    if (!door) return;
+    // The portal: two broad jambs and a lintel, in polished granite where the wall is pale and in pale stone where it is dark.
+    const [a, b] = [edges[door.bay]!, edges[door.bay + 1]!];
+    const face = stone[1] > 0.2 ? lin(0x3a3835) : lin(LIMESTONE);
+    const top = Math.min(H - 0.5, Math.max(band + 2.2, H * 0.72));
+    const j = 0.62;
+    const out = 0.72;
+    w.box(a - 0.2, a - 0.2 + j, -0.05, out, 0, top, face);
+    w.box(b + 0.2 - j, b + 0.2, -0.05, out, 0, top, face);
+    w.box(a - 0.2, b + 0.2, -0.05, out, top - 1.05, top, face);
+    w.box(a - 0.26, b + 0.26, -0.05, out + 0.06, top, top + 0.14, cap);
+    // The canopy: a deep steel tray with a lit soffit, on rods from the lintel.
+    const c = w.on(this.covers);
+    const y = Math.min(band - 0.75, 4.1);
+    const half = Math.min((b - a) / 2 + 0.7, 4.4);
+    const mid = Math.min(w.len - half, Math.max(half, (a + b) / 2));
+    const deep = Math.min(3, Math.max(1.8, f.gap + 1.1));
+    c.box(mid - half, mid + half, 0, deep, y, y + 0.34, mul(metal, 0.9));
+    c.box(mid - half - 0.05, mid + half + 0.05, deep - 0.08, deep + 0.05, y - 0.06, y + 0.44, cap);
+    w.quad([[mid - half + 0.25, 0.3, y - 0.012], [mid + half - 0.25, 0.3, y - 0.012], [mid + half - 0.25, deep - 0.3, y - 0.012], [mid - half + 0.25, deep - 0.3, y - 0.012]], [0, 0, 1, 0, 1, 1, 0, 1], lin(0xf2ead8));
+    for (const s of [mid - half + 0.5, mid + half - 0.5]) {
+      const [y0, y1] = [y + 0.3, Math.min(top - 0.4, y + 2.6)];
+      w.close.quad([[s - 0.03, deep - 0.4, y0], [s + 0.03, deep - 0.4, y0], [s + 0.03, out, y1], [s - 0.03, out, y1]], [0, 0, 1, 0, 1, 1, 0, 1], cap);
+    }
+    if (r(3) < 0.4) {
+      const cloth = lin(AWNINGS[Math.floor(r(4) * AWNINGS.length)]!);
+      for (const s of [a + 0.3, b - 0.3]) {
+        const yf = top + 0.3;
+        w.close.quad([[s - 0.035, out, yf], [s + 0.035, out, yf], [s + 0.035, out + 1.9, yf + 1.7], [s - 0.035, out + 1.9, yf + 1.7]], [0, 0, 1, 0, 1, 1, 0, 1], lin(0xb8bcc0));
+        const fold = (k: number, t: number): [number, number, number] => [s + 0.05 + 0.09 * Math.sin(k * 1.9 + t * 2), out + 0.55 + k * 0.32, yf + 0.5 + k * 0.29 - t * 1.75];
+        for (let k = 0; k < 4; k++) w.quad([fold(k, 1), fold(k + 1, 1), fold(k + 1, 0), fold(k, 0)], [0, 0, 1, 0, 1, 1, 0, 1], mul(cloth, k % 2 ? 0.86 : 1));
+      }
+    }
+  }
+
+  /** A revolving door in a lobby's opening `half` m either side of `s`: a glass drum with four leaves under a steel lid. */
+  private revolving(w: Front, s: number, half: number, o: number, head: number, c: RGB, room: number, hours: number): void {
+    const n = 14;
+    const p = (i: number, k = 1): [number, number] => {
+      const a = (i / n) * Math.PI * 2;
+      return [s - Math.cos(a) * half * k, o + Math.sin(a) * half * k];
+    };
+    const wall = (a: readonly [number, number], b: readonly [number, number], y0: number, y1: number, col: RGB) => w.quad([[a[0], a[1], y0], [b[0], b[1], y0], [b[0], b[1], y1], [a[0], a[1], y1]], [0, 0, 1, 0, 1, 1, 0, 1], col);
+    for (let i = 0; i < n / 2; i++) {
+      wall(p(i), p(i + 1), head, head + 0.32, c);
+      wall(p(i), p(i + 1), 0, 0.1, mul(c, 0.7));
+      w.quad([[s, o, head], [...p(i + 1), head], [...p(i), head], [...p(i), head]], [0, 0, 1, 0, 1, 1, 0, 1], mul(c, 0.6));
+      // Curved glass at the sides; the way in is the middle of the arc.
+      if (i === 2 || i === 3 || i === 4) continue;
+      const [a, b] = [p(i), p(i + 1)];
+      this.glass.seed = hours;
+      w.quad([[a[0], a[1], 0.1], [b[0], b[1], 0.1], [b[0], b[1], head], [a[0], a[1], head]], [a[0], 0.1, b[0], 0.1, b[0], head, a[0], head], [w.len, room, 0], this.glass);
+      this.glass.seed = 0;
+    }
+    for (const i of [0, 2, 5, 7]) {
+      const [x, z] = p(i);
+      w.box(x - 0.035, x + 0.035, z - 0.05, z + 0.035, 0, head, c, 'tb');
+    }
+    // The leaves, a little off square to the street, each a frame round its glass.
+    for (const a of [0.55, 0.55 + Math.PI / 2]) {
+      const [x, z] = [Math.cos(a) * half * 0.94, Math.sin(a) * half * 0.94];
+      for (const [y0, y1] of [[0.06, 0.32], [1.0, 1.08], [head - 0.14, head]] as const) wall([s - x, o + z], [s + x, o - z], y0, y1, c);
+      for (const k of [-1, 1]) wall([s - x * k, o + z * k], [s - x * k * 0.92, o + z * k * 0.92], 0.06, head, c);
+    }
+    w.box(s - 0.05, s + 0.05, o - 0.05, o + 0.05, 0, head, c, 'tb');
+  }
+
+  /**
+   * A country store's timber front (country/town.ts), from wall to wall: panelled bulkheads under show windows of old
+   * glass in painted bars, a row of small lights over them, a pair of half-glazed doors set back between slanting reveals
+   * at `door`, all under a boarded frieze. `kind` is what the shop behind the glass sells.
+   */
+  countryFront(f: FrontFrame, door: number, kind: 'store' | 'guns' | 'diner' | 'saloon' | 'office', paint: RGB, trim: RGB, hours: number): KitDoorway {
+    const w = this.front(f);
+    const room = { store: 2, guns: 4, diner: 3, saloon: 6, office: 5 }[kind];
+    const top = f.y1 - f.y0;
+    const dark = mul(paint, 0.62);
+    const half = 0.92;
+    // As deep as a false front is thick, less its back.
+    const depth = 0.34;
+    const [d0, d1] = [door - half, door + half];
+    const bulk = kind === 'diner' ? 0.85 : 0.68;
+    const winTop = top - 0.62;
+    const lights = winTop - 0.02;
+    const run = (a0: number, a1: number) => {
+      if (a1 - a0 < 0.6) return;
+      const n = Math.max(1, Math.round((a1 - a0) / 2.3));
+      const bay = (a1 - a0) / n;
+      this.panels(w, a0, a1, 0, bulk, paint, false);
+      w.box(a0, a1, -0.06, 0.16, bulk, bulk + 0.07, trim);
+      this.pane(w, a0, a1, -0.08, bulk + 0.07, winTop, room, hours, 0, false);
+      this.pane(w, a0, a1, -0.08, winTop + 0.08, top - 0.1, room, hours, 0, false);
+      w.box(a0, a1, -0.1, 0.05, winTop, winTop + 0.08, trim, 'e');
+      for (let i = 0; i <= n; i++) {
+        const s = a0 + bay * i;
+        const e = i === 0 || i === n;
+        w.box(Math.max(a0, s - 0.09), Math.min(a1, s + 0.09), -0.1, 0.12, bulk + 0.07, top, trim, 'tb');
+        w.close.box(Math.max(a0, s - 0.13), Math.min(a1, s + 0.13), 0, 0.17, 0, bulk, trim, 't');
+        if (e) continue;
+        w.close.box(s - 0.13, s + 0.13, 0.1, 0.16, top - 0.16, top, trim);
+      }
+      for (let i = 0; i < n; i++) {
+        const s = a0 + bay * i;
+        // Two bars to a window, five small lights over it.
+        if (kind !== 'diner') for (const k of [1 / 3, 2 / 3]) w.close.box(s + bay * k - 0.02, s + bay * k + 0.02, -0.1, -0.02, bulk + 0.07, lights, trim, 'tb');
+        for (let k = 1; k < 5; k++) w.close.box(s + (bay * k) / 5 - 0.014, s + (bay * k) / 5 + 0.014, -0.1, -0.03, winTop + 0.08, top - 0.1, trim, 'tb');
+      }
+    };
+    run(0.05, d0 - 0.12);
+    run(d1 + 0.12, w.len - 0.05);
+    // The doors, set back, in a boarded recess.
+    for (const [a, b] of [[d0 - 0.12, d0], [d1, d1 + 0.12]] as const) {
+      w.box(a, b, -depth, 0.14, 0, top, trim, 't');
+    }
+    w.box(d0, d1, -depth, 0.1, -0.02, 0.09, lin(0x6a5a47), 'e');
+    w.quad([[d0, -depth, winTop + 0.3], [d1, -depth, winTop + 0.3], [d1, 0, winTop + 0.3], [d0, 0, winTop + 0.3]], [0, 0, 1, 0, 1, 1, 0, 1], mul(trim, 0.7));
+    w.box(d0, d1, -0.06, 0.1, winTop + 0.3, top, paint, 'e');
+    const head = 2.28;
+    this.pane(w, d0, d1, -depth + 0.02, head + 0.08, winTop + 0.3, room, hours, 0, false);
+    w.box(d0, d1, -depth, -depth + 0.09, head, head + 0.08, trim, 'et');
+    for (const [a, b] of [[d0, door], [door, d1]] as const) {
+      this.pane(w, a + 0.1, b - 0.1, -depth + 0.02, 1.02, head - 0.12, room, hours, 0, false);
+      for (const [s0, s1, y0, y1] of [[a, a + 0.11, 0.09, head], [b - 0.11, b, 0.09, head], [a, b, head - 0.13, head], [a, b, 0.88, 1.03], [a, b, 0.09, 0.32]] as const) w.box(s0, s1, -depth, -depth + 0.07, y0, y1, dark, 'e');
+      w.box(a + 0.1, b - 0.1, -depth, -depth + 0.03, 0.32, 0.88, mul(dark, 0.8), 'e');
+      const pull = a === d0 ? b - 0.06 : a + 0.06;
+      w.close.box(pull - 0.015, pull + 0.015, -depth + 0.07, -depth + 0.12, 0.98, 1.3, lin(0x9c7a3a));
+    }
+    // The frieze over it all, in boards.
+    w.box(0, w.len, -0.05, 0.1, top - 0.1, top + 0.26, paint);
+    w.box(-0.06, w.len + 0.06, -0.05, 0.2, top + 0.26, top + 0.36, trim);
+    const [dx, , dz] = w.at(door, 0, 0);
+    return { x: dx, z: dz, w: 2 * half, top: f.y0 + winTop, depth };
+  }
+
+  /** A lobby's front: tall panes in dark metal between stone, doors where `door` is its place along the wall (`turning`: a revolving one). */
+  lobby(f: FrontFrame, door: number | null, hours: number, building: number, turning = false): KitDoorway | null {
     const w = this.front(f);
     const room = LOBBY_ROOMS[hashInts(building, 0x10bc) % 2]!;
     const r = (k: number) => hashInts(f.seed, k, 0x10bb) / 4294967296;
@@ -267,8 +463,8 @@ export class ShopKit {
       run(m, w.len - m);
       return null;
     }
-    const half = 0.95;
-    const depth = 0.6;
+    const half = turning ? 1.2 : 0.95;
+    const depth = turning ? 1.1 : 0.6;
     run(m, door - half - 0.25);
     run(door + half + 0.25, w.len - m);
     for (const s of [door - half - 0.25, door + half]) w.box(s, s + 0.25, -depth, 0.1, 0, top, stone);
@@ -276,8 +472,13 @@ export class ShopKit {
     w.box(door - half, door + half, -depth, 0, -0.02, 0.015, lin(0x3f3c38));
     pane(door - half, door + half, -depth + 0.02, 2.5, top);
     w.box(door - half, door + half, -depth, -depth + 0.08, 2.42, 2.5, metal);
-    this.door(w, door - half, door, -depth, 0, 2.42, metal, room, -hours - 1);
-    this.door(w, door, door + half, -depth, 0, 2.42, metal, room, -hours - 1);
+    if (turning) {
+      pane(door - half, door + half, -depth + 0.02, 0, 2.42);
+      this.revolving(w, door, 1.08, -0.02, 2.36, mul(metal, 1.6), room, -hours - 1);
+    } else {
+      this.door(w, door - half, door, -depth, 0, 2.42, metal, room, -hours - 1);
+      this.door(w, door, door + half, -depth, 0, 2.42, metal, room, -hours - 1);
+    }
     const [dx, , dz] = w.at(door, 0, 0);
     return { x: dx, z: dz, w: 2 * half, top: f.y0 + top, depth };
   }
@@ -820,13 +1021,13 @@ float kRough = 0.04;
     gGlass = 0.0;
     kRough = 0.5;
   }
-  gF0 = hall ? vec3(0.25, 0.265, 0.275) : vec3(0.085);
-  // By day a lobby lies in the dark behind its glass, and the glass gives back the street; by night it is the other way about.
+  gF0 = hall ? vec3(0.13, 0.137, 0.142) : vec3(0.085);
+  // By day a lobby's lamps show through the street its glass gives back; by night they have it to themselves.
   if (hall) {
-    diffuseColor.rgb *= 0.3;
+    diffuseColor.rgb *= 0.6;
     // Late, most porters leave only the lamps over the desk on.
     float late = step(21.5, uHour) + step(uHour, 6.0);
-    kLight *= mix(0.3, 0.5, uNight) * (late * nightHash(vec2(vPane.w, 3.0)) > 0.4 ? 0.4 : 1.0);
+    kLight *= mix(1.5, 0.5, uNight) * (late * nightHash(vec2(vPane.w, 3.0)) > 0.4 ? 0.4 : 1.0);
   }
   gSky = vec2(hall ? 90.0 : 26.0, floor(vPane.w) * 0.013);
   gPos = vKPos;
