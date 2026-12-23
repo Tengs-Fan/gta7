@@ -8,6 +8,7 @@ import type { Vehicle } from './entities';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
 import { formatRunTime, greenWave, runMedal, type StreetRunCourse, type StreetRunMedal } from './streetRuns';
+import { laneHeading, laneX, laneZ } from '../world/roads';
 
 /** Seconds from the start of the countdown to GO. */
 export const RACE_COUNTDOWN = 3;
@@ -124,7 +125,7 @@ export class HeadToHead {
     const along = FRONT_ROW - ROW_GAP * Math.floor(i / n);
     // The rows behind the front one run back towards the junction box; past it they line up ahead instead.
     const at = along >= 4 ? along : FRONT_ROW + ROW_GAP * (Math.floor(i / n) - 1);
-    return { x: lane.sx + lane.dx * at, z: lane.sz + lane.dz * at, heading: lane.heading };
+    return { x: laneX(lane, at), z: laneZ(lane, at), heading: laneHeading(lane, at) };
   }
 
   /** Closes the entries and starts the countdown at `tick`: every entrant gets a car on the grid, held still. */

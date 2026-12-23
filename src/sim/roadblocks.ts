@@ -6,7 +6,7 @@
 import { circleVsObb, makeContact, type OBB } from '../core/collision';
 import { Rng } from '../core/rng';
 import { LANE_W } from '../world/constants';
-import type { Lane } from '../world/roads';
+import { type Lane, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../world/roads';
 import { DriverAI } from './driver';
 import type { Character, Vehicle } from './entities';
 import type { PlayerSlot } from './playerSlot';
@@ -264,29 +264,31 @@ export class RoadblockSystem implements SimSystem {
     for (const { sp } of order) {
       const { lane } = sp;
       if (sp.s < 16 || sp.s > lane.length - 16) continue;
-      const lx = lane.sx + lane.dx * sp.s;
-      const lz = lane.sz + lane.dz * sp.s;
+      const lx = laneX(lane, sp.s);
+      const lz = laneZ(lane, sp.s);
       if (Math.hypot(lx - pp.x, lz - pp.z) < ROADBLOCK_MIN_AHEAD) continue;
-      // The road's centre line through this point (a county lane's, its own offset back to its left), and the way across it.
-      const along = Math.abs(lane.dx) > 0.5;
+      // The road's centre line through this point (a county lane's or one that may bend, its own offset back to its left), and the way across it.
+      const [dx, dz] = [laneDX(lane, sp.s), laneDZ(lane, sp.s)];
+      const along = Math.abs(dx) > 0.5;
       const off = LANE_W * (lane.index + 0.5);
-      const outer = lane.line.index < 0;
-      const cx = outer ? lx + lane.dz * off : along ? lx : lane.line.pos;
-      const cz = outer ? lz - lane.dx * off : along ? lane.line.pos : lz;
+      const outer = lane.line.index < 0 || !!sim.world.layout.shape;
+      const cx = outer ? lx + dz * off : along ? lx : lane.line.pos;
+      const cz = outer ? lz - dx * off : along ? lane.line.pos : lz;
       if (sim.isVisible(cx, 1, cz)) continue;
       // Across the road, positive towards the curb of the player's side. The cruisers block the road but for an opening
       // the width of his lane, where it runs on through the roadblock; the spike strip covers that too.
-      let ax = -lane.dz;
-      let az = lane.dx;
+      let ax = -dz;
+      let az = dx;
       const laneOff = (lx - cx) * ax + (lz - cz) * az;
       if (laneOff < 0) {
         ax = -ax;
         az = -az;
       }
       const half = lane.line.width / 2;
-      const ux = -lane.dx;
-      const uz = -lane.dz;
-      const carSpots = cruiserLayout(half, Math.abs(laneOff)).map((c) => ({ x: cx + ax * c.off - ux * c.back, z: cz + az * c.off - uz * c.back, heading: c.cross ? lane.heading + Math.PI / 2 : lane.heading }));
+      const ux = -dx;
+      const uz = -dz;
+      const way = laneHeading(lane, sp.s);
+      const carSpots = cruiserLayout(half, Math.abs(laneOff)).map((c) => ({ x: cx + ax * c.off - ux * c.back, z: cz + az * c.off - uz * c.back, heading: c.cross ? way + Math.PI / 2 : way }));
       const heads = carSpots.map((c) => c.heading);
       if (!carSpots.every((c) => sim.traffic.isClear(c.x, c.z, 6.5) && Math.hypot(c.x - pp.x, c.z - pp.z) > 30 && this.bodyClear(c.x, c.z, c.heading))) continue;
       // Nor on top of another player.

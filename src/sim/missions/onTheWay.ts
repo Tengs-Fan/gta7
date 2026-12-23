@@ -5,7 +5,7 @@ import type { Character, Vehicle } from '../entities';
 import type { Sim } from '../sim';
 import { lineSeconds } from '../speech';
 import { registerSystem } from '../systems';
-import type { Lane } from '../../world/roads';
+import { type Lane, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../world/roads';
 import { TIBURONES } from './helpers';
 import type { MissionCtx } from './runner';
 
@@ -103,8 +103,8 @@ function aheadOf(sim: Sim, to: { x: number; z: number }, min: number, max: numbe
     if (back && his.length >= lanes) {
       for (let s = Math.max(CLEAR_OF_NODE, at + min); s <= Math.min(kerb.length - CLEAR_OF_NODE, at + max); s += 12) {
         const own = oncoming ? back.length - s : s;
-        const x = back.sx + back.dx * own;
-        const z = back.sz + back.dz * own;
+        const x = laneX(back, own);
+        const z = laneZ(back, own);
         if (sim.isVisible(x, 1, z, UNSEEN) || !sim.traffic.isClear(x, z, 12)) continue;
         const at = { lane: back, s: own, x, z };
         if (fits(at)) return at;
@@ -147,10 +147,10 @@ export function pileUp(m: MissionCtx, to: { x: number; z: number }, after: numbe
   const { sim } = m;
   return once(m, after, () => {
     // (Kerbside: to the right of the way the lane runs.)
-    const place = (at: Spot, along: number, side: number): [number, number] => [at.x + at.lane.dx * along - at.lane.dz * side, at.z + at.lane.dz * along + at.lane.dx * side];
+    const place = (at: Spot, along: number, side: number): [number, number] => [at.x + laneDX(at.lane, at.s) * along - laneDZ(at.lane, at.s) * side, at.z + laneDZ(at.lane, at.s) * along + laneDX(at.lane, at.s) * side];
     const at = aheadOf(sim, to, 130, 260, 2, false, (o) => WRECKS.every(({ along, side }) => sim.world.isFree(...place(o, along, side), 1.7)));
     if (!at) return null;
-    const { dx, dz, heading } = at.lane;
+    const [dx, dz, heading] = [laneDX(at.lane, at.s), laneDZ(at.lane, at.s), laneHeading(at.lane, at.s)];
     const [behind, front] = WRECKS.map(({ kind, along, side, turn }) => m.spawnVehicle(kind, ...place(at, along, side), heading + turn)) as [Vehicle, Vehicle];
     const [hx, hz] = [(behind.pos.x + front.pos.x) / 2, (behind.pos.z + front.pos.z) / 2];
     sim.onVehicleImpact(behind, front, 13, hx, hz, false, -dx, -dz);

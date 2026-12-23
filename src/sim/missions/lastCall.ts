@@ -5,7 +5,7 @@
 import type { Character, Vehicle } from '../entities';
 import { SHERIFF_COLOR, type VehicleKind } from '../specs';
 import { COUNTY_JUNCTIONS, inValley, PASS_Z } from '../../world/country';
-import type { Lane } from '../../world/roads';
+import { type Lane, laneX, laneZ } from '../../world/roads';
 import { ROADBLOCK_LEVEL, ROADBLOCK_REMOVE_FAR, type Roadblock } from '../roadblocks';
 import { bennySpared } from './benny';
 import type { ContactId } from './contacts';
@@ -309,7 +309,7 @@ function passBeats(m: MissionCtx): (dt: number) => void {
     // Once: again only if it was taken down behind him as he drove off some other way.
     if ((block && block.removedAt < 0) || wait > 0 || sim.wanted.level < ROADBLOCK_LEVEL || pp.x < tx - 10) return;
     wait = 0.25;
-    const near = spots.filter((s) => Math.hypot(s.lane.sx + s.lane.dx * s.s - pp.x, s.lane.sz + s.lane.dz * s.s - pp.z) < PASS_BLOCK_NEAR);
+    const near = spots.filter((s) => Math.hypot(laneX(s.lane, s.s) - pp.x, laneZ(s.lane, s.s) - pp.z) < PASS_BLOCK_NEAR);
     if (near.length === 0) return;
     block = sim.roadblocks.place(sim.wanted.level, near);
     if (!block) return;

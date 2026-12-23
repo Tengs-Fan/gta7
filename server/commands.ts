@@ -7,6 +7,7 @@ import type { PlayerSlot } from '../src/sim/playerSlot';
 import { WEAPONS, type VehicleKind, type WeaponId } from '../src/sim/specs';
 import { VEHICLE_SPECS } from '../src/sim/specs';
 import type { Member, Room } from './room';
+import { laneHeading, laneX, laneZ } from '../src/world/roads';
 
 type Handler = (room: Room, m: Member, arg: string) => void;
 
@@ -88,7 +89,7 @@ registerCommand('debug', (room, m, arg) => {
   }
   if (a.drive && a.drive in VEHICLE_SPECS) {
     const lane = sim.roads.nearestLane(p.pos.x, p.pos.z).lane;
-    const v = sim.spawnVehicle(a.drive as VehicleKind, lane.sx + lane.dx * 5, lane.sz + lane.dz * 5, lane.heading);
+    const v = sim.spawnVehicle(a.drive as VehicleKind, laneX(lane, 5), laneZ(lane, 5), laneHeading(lane, 5));
     if (p.vehicle) sim.unseat(p);
     sim.seat(p, v, 0);
     v.usedByPlayer = true;

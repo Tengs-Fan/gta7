@@ -7,7 +7,7 @@ import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { COUNTY_BOUNDS, inValley, pastCitySea } from '../world/country';
 import { inPlanRect, localX, localZ, toWorld } from '../world/frame';
 import { rectContains, type Deck } from '../world/layout';
-import type { Lane } from '../world/roads';
+import { type Lane, laneDist, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
 import { makeBrain, type PedBrain } from './brains';
 import { roundBlock, siegeCar, siegePost } from './bank';
@@ -598,7 +598,7 @@ export class PoliceSystem {
     // Robbing the bank: before its front, not in the street its alley comes out on (bank.ts).
     const { bank } = sim.world.places;
     if (bank?.contains(kp.x, kp.z)) near = { ...sim.roads.nearestLane(bank.outside.x, bank.outside.z), dist: near.dist };
-    return { x: near.lane.sx + near.lane.dx * near.s, z: near.lane.sz + near.lane.dz * near.s, gap: near.dist };
+    return { x: laneX(near.lane, near.s), z: laneZ(near.lane, near.s), gap: near.dist };
   }
 
   // ---------------------------------------------------------------------------
@@ -706,8 +706,8 @@ export class PoliceSystem {
     if (!spot) return true;
     if (n >= UNITS_BY_LEVEL[level]! && far) this.retire(far);
     const v = this.placeUnit(level >= 4 && sim.rng.chance(0.3) ? 'swat' : 'police', true, false, spot.lane, spot.s);
-    v.vel.x = spot.lane.dx * spot.speed;
-    v.vel.z = spot.lane.dz * spot.speed;
+    v.vel.x = laneDX(spot.lane, spot.s) * spot.speed;
+    v.vel.z = laneDZ(spot.lane, spot.s) * spot.speed;
     return true;
   }
 
@@ -764,7 +764,7 @@ export class PoliceSystem {
     const goal = searching ? { x: w.lastSeenX, z: w.lastSeenZ } : pp;
     // Anywhere the world reached before Las Lomas County every lane of the grid, as ever; out past it those within reach
     // of him, and no unit (nor any draw) when none is.
-    const lanes = pastCitySea(sim.world.layout, pp.x) ? sim.roads.lanes.filter((l) => pointSegDist(pp.x, pp.z, l.sx, l.sz, l.ex, l.ez) < 215 && (!this.passOnly || valleyWayIn(l))) : sim.roads.gridLanes;
+    const lanes = pastCitySea(sim.world.layout, pp.x) ? sim.roads.lanes.filter((l) => laneDist(l, pp.x, pp.z) < 215 && (!this.passOnly || valleyWayIn(l))) : sim.roads.gridLanes;
     if (lanes.length === 0) return null;
     // Search reinforcements preferably start a short drive from the search area; failing that, nearer to
     // it than the player is. Either way out of his sight and at least SEARCH_FLOOR from him, well beyond
@@ -775,7 +775,7 @@ export class PoliceSystem {
     const seenDist = Math.hypot(pp.x - goal.x, pp.z - goal.z);
     const away = searching && w.outside;
     const floor = searching ? SEARCH_FLOOR : 95;
-    const gap = (x: number, z: number, l: Lane) => pointSegDist(x, z, l.sx, l.sz, l.ex, l.ez);
+    const gap = (x: number, z: number, l: Lane) => laneDist(l, x, z);
     const near = searching ? lanes.filter((l) => gap(goal.x, goal.z, l) < reach && gap(pp.x, pp.z, l) < 215) : lanes;
     // The fallback lanes: those reaching into his floor-215 m ring that come nearer the sighting than he is.
     const ring = searching ? lanes.filter((l) => gap(pp.x, pp.z, l) < 215 && Math.max(Math.hypot(l.sx - pp.x, l.sz - pp.z), Math.hypot(l.ex - pp.x, l.ez - pp.z)) > floor && gap(goal.x, goal.z, l) < seenDist) : lanes;
@@ -783,15 +783,15 @@ export class PoliceSystem {
       const first = tries < 20 && near.length > 0;
       const lane = sim.rng.pick(first ? near : ring.length > 0 ? ring : lanes);
       const s = sim.rng.range(5, Math.max(6, lane.length - 5));
-      const x = lane.sx + lane.dx * s;
-      const z = lane.sz + lane.dz * s;
+      const x = laneX(lane, s);
+      const z = laneZ(lane, s);
       const d = Math.hypot(x - pp.x, z - pp.z);
       if (d < floor || d > 215) continue;
       // Never into another player's lap either.
       if (this.multi && sim.distToPlayer(x, z) < Math.min(floor, 95)) continue;
       if (searching && Math.hypot(x - goal.x, z - goal.z) > (first ? reach : seenDist)) continue;
-      if (pursuit && (goal.x - x) * lane.dx + (goal.z - z) * lane.dz < 0 && (tries < 20 || searching)) continue;
-      if (away && (x - pp.x) * lane.dx + (z - pp.z) * lane.dz < 0) continue;
+      if (pursuit && (goal.x - x) * laneDX(lane, s) + (goal.z - z) * laneDZ(lane, s) < 0 && (tries < 20 || searching)) continue;
+      if (away && (x - pp.x) * laneDX(lane, s) + (z - pp.z) * laneDZ(lane, s) < 0) continue;
       // In his view: never for a search (the fog at 180 m by day does not hide a car down the street he looks
       // along), and for a pursuit unit only within 160 m while other spots may still turn up.
       if ((searching || (d < 160 && tries < 25)) && sim.isVisible(x, 1, z)) continue;
@@ -809,9 +809,9 @@ export class PoliceSystem {
   /** Puts a crewed police car on `lane` at `s`, on patrol, joining the search, or chasing the player. */
   private placeUnit(kind: 'police' | 'swat', pursuit: boolean, searching: boolean, lane: Lane, s: number): Vehicle {
     const sim = this.sim;
-    const x = lane.sx + lane.dx * s;
-    const z = lane.sz + lane.dz * s;
-    const v = sim.spawnVehicle(kind, x, z, lane.heading);
+    const x = laneX(lane, s);
+    const z = laneZ(lane, s);
+    const v = sim.spawnVehicle(kind, x, z, laneHeading(lane, s));
     // In Las Lomas County the cruisers are the sheriff's.
     if (kind === 'police' && rectContains(COUNTY_BOUNDS, x, z)) v.color = SHERIFF_COLOR;
     v.owner = 'police';
@@ -830,8 +830,8 @@ export class PoliceSystem {
       sim.seat(c, v, i + 1);
     }
     const sp = lane.speedLimit * (pursuit ? 1 : 0.6);
-    v.vel.x = lane.dx * sp;
-    v.vel.z = lane.dz * sp;
+    v.vel.x = laneDX(lane, s) * sp;
+    v.vel.z = laneDZ(lane, s) * sp;
     this.assign(v, this.cur.slot.id);
     return v;
   }
@@ -855,12 +855,12 @@ export class PoliceSystem {
     const cz = pp.z + uz * mid;
     // Off the city's land, Las Lomas County's lanes too: on it the grid's alone.
     const pool = pp.x < sim.world.bounds.landMinX ? sim.roads.lanes : sim.roads.gridLanes;
-    const lanes = pool.filter((l) => l.dx * ux + l.dz * uz < -0.5 && pointSegDist(cx, cz, l.sx, l.sz, l.ex, l.ez) < mid);
+    const lanes = pool.filter((l) => l.dx * ux + l.dz * uz < -0.5 && laneDist(l, cx, cz) < mid);
     for (let tries = 0; tries < 16 && lanes.length > 0; tries++) {
       const lane = sim.rng.pick(lanes);
       const s = sim.rng.range(5, Math.max(6, lane.length - 5));
-      const x = lane.sx + lane.dx * s;
-      const z = lane.sz + lane.dz * s;
+      const x = laneX(lane, s);
+      const z = laneZ(lane, s);
       const ahead = (x - pp.x) * ux + (z - pp.z) * uz;
       const side = Math.abs((x - pp.x) * uz - (z - pp.z) * ux);
       if (ahead < AHEAD_MIN || ahead > AHEAD_MAX || side > ahead) continue;
@@ -885,9 +885,10 @@ export class PoliceSystem {
     const vz = p.vehicle ? p.vehicle.vel.z : p.vel.z;
     const sp = Math.hypot(vx, vz);
     if (sp < 1e-6) return null;
-    let lane: Lane | null = roads.nearestLane(pp.x, pp.z, Math.atan2(vx, vz)).lane;
+    const on = roads.nearestLane(pp.x, pp.z, Math.atan2(vx, vz));
+    let lane: Lane | null = on.lane;
     // Only along a road (not across a plaza or the beach).
-    if (lane.dx * vx + lane.dz * vz < 0.7 * sp) return null;
+    if (laneDX(lane, on.s) * vx + laneDZ(lane, on.s) * vz < 0.7 * sp) return null;
     const spans: Array<{ lane: Lane; s0: number; s1: number }> = [];
     for (let n = 0; n < 4 && lane; ) {
       const node = roads.nodes[lane.to]!;
@@ -912,8 +913,8 @@ export class PoliceSystem {
     for (let tries = 0; tries < 12 && spans.length > 0; tries++) {
       const span = sim.rng.pick(spans);
       const s = sim.rng.range(span.s0, span.s1);
-      const x = span.lane.sx + span.lane.dx * s;
-      const z = span.lane.sz + span.lane.dz * s;
+      const x = laneX(span.lane, s);
+      const z = laneZ(span.lane, s);
       if (sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 9)) continue;
       return { lane: span.lane, s };
     }
@@ -1115,7 +1116,7 @@ export class PoliceSystem {
     const fz = Math.cos(v.heading);
     const roadNear = (x: number, z: number) => {
       const { lane, s } = roads.nearestLane(x, z);
-      return { x: lane.sx + lane.dx * s, z: lane.sz + lane.dz * s };
+      return { x: laneX(lane, s), z: laneZ(lane, s) };
     };
     // The lane the route starts from (see DriverAI.resetPath).
     const lane = roads.nearestLane(v.pos.x, v.pos.z, v.heading).lane;
