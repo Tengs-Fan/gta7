@@ -113,12 +113,18 @@ for (const seed of seeds) {
           console.log(`   #${v.id} ${v.kind} ${v.pos.x.toFixed(0)},${v.pos.z.toFixed(0)} heading ${((v.heading * 180) / Math.PI).toFixed(0)} stuck ${v.stuckTime.toFixed(0)} ${ai.limiter} ${ai.policy} ${ai.manoeuvre?.kind ?? ''} blocker ${b ? `#${b.id} ${b.kind ?? 'person'} ${b.pos.x.toFixed(0)},${b.pos.z.toFixed(0)}` : '-'} keepOut ${!!ai.keepOut} ease ${ai.ease ? 'yes' : 'no'} speed ${v.speed.toFixed(1)} throttle ${v.controls.throttle.toFixed(1)} handbrake ${v.controls.handbrake} door ${v.doorOpen} hold ${ai.hold}`);
         }
       }
+      if (process.argv.includes('--police') && i % 900 === 0)
+        for (const v of sim.vehicles)
+          if (!v.removed && v.owner === 'police' && !v.driver)
+            console.log(`  ${t.toFixed(0)} s, ${sim.wanted.level} stars, police #${v.id} at ${v.pos.x.toFixed(0)},${v.pos.z.toFixed(0)}, ${d(v).toFixed(0)} m off, road block ${sim.roadblocks.isParked(v)}, wreck ${v.destroyed}, his ${v.usedByPlayer}, stray ${sim.panic.strays.some((q) => q.car === v)}, seen ${sim.isVisible(v.pos.x, v.pos.y, v.pos.z)}, crew ${sim.characters.filter((c) => !c.removed && c.brain?.car === v).map((c) => `${c.state}${c.alive ? '' : ' dead'} ${c.brain?.mode} ${Math.hypot(c.pos.x - v.pos.x, c.pos.z - v.pos.z).toFixed(0)} m from it at ${c.speed.toFixed(1)}`).join(' ') || '-'}`);
       if (process.argv.includes('--fetch') && i % 300 === 0) for (const q of sim.panic.strays) {
         const b = sim.panic.bailed.find((w) => w.car === q.car);
         const c = b?.driver ?? q.car.lastDriver;
         console.log(`  ${t.toFixed(0)} s #${q.car.id} ${d(q.car).toFixed(0)} m off, goes ${q.goes} unseen ${q.unseen.toFixed(1)} visible ${sim.isVisible(q.car.pos.x, 0, q.car.pos.z)} | ${b ? `coming (back ${b.back})` : 'nobody coming'} ${c ? `${c.state} ${c.removed ? 'removed' : ''} ${c.brain?.mode} ${Math.hypot(c.pos.x - q.car.pos.x, c.pos.z - q.car.pos.z).toFixed(0)} m from it, speed ${c.speed.toFixed(1)}, seen ${sim.isVisible(c.pos.x, c.pos.y, c.pos.z)}` : 'no owner'}`);
       }
       if (i === 2700 || i === 5400) {
+        const cops = sim.vehicles.filter((v) => !v.removed && !v.destroyed && v.owner === 'police' && !v.driver && d(v) < 160 && sim.roads.nearestLane(v.pos.x, v.pos.z).dist < 2.6).length;
+        add(i === 2700 ? 'cops45' : 'cops90', cops);
         const bad = mixed.filter(inTheWay);
         add(i === 2700 ? 'way45' : 'way90', bad.length);
         if (i === 5400) {
@@ -149,4 +155,4 @@ for (const seed of seeds) {
   }
 }
 const sum = (k: string) => rows[k]!.reduce((a, b) => a + b, 0);
-console.log(`MEAN | in ${f1(mean(rows.in!))}, standing ${f1(mean(rows.sit!))} | drove in ${f1(mean(rows.entered!))}, closing ${f1(mean(rows.towards!))} car-s | gone after median ${f1(median(rows.out ?? []))} s, still there at the end ${(rows.out ?? []).filter((t) => t >= FIGHT).length}/${(rows.out ?? []).length} | crashes ${f1(mean(rows.hits!))} walls ${f1(mean(rows.wall!))} | back ${['a0', 'a1', 'a2', 'a3'].map((k) => f1(mean(rows[k]!))).join('/')} stuck ${f1(mean(rows.stuck!))} left ${f1(mean(rows.left!))} | IN THE WAY, all runs: 45 s after ${sum('way45')}, 90 s after ${sum('way90')} (${sum('empty90')} empty, ${sum('seen90')} in his sight) in ${rows.way90!.length} fights`);
+console.log(`MEAN | in ${f1(mean(rows.in!))}, standing ${f1(mean(rows.sit!))} | drove in ${f1(mean(rows.entered!))}, closing ${f1(mean(rows.towards!))} car-s | gone after median ${f1(median(rows.out ?? []))} s, still there at the end ${(rows.out ?? []).filter((t) => t >= FIGHT).length}/${(rows.out ?? []).length} | crashes ${f1(mean(rows.hits!))} walls ${f1(mean(rows.wall!))} | back ${['a0', 'a1', 'a2', 'a3'].map((k) => f1(mean(rows[k]!))).join('/')} stuck ${f1(mean(rows.stuck!))} left ${f1(mean(rows.left!))} | IN THE WAY, all runs: 45 s after ${sum('way45')}, 90 s after ${sum('way90')} (${sum('empty90')} empty, ${sum('seen90')} in his sight); empty police cars ${sum('cops45')}, ${sum('cops90')}; in ${rows.way90!.length} fights`);

@@ -1,6 +1,7 @@
 // Traffic and danger (sim/panic.ts): what drivers do about a shootout, a gun pointed at them and a body in the road.
 
 import { describe, expect, it } from 'vitest';
+import { makeBrain } from '../../src/sim/brains';
 import type { Vehicle } from '../../src/sim/entities';
 import { GUN_REACH, leaveCar } from '../../src/sim/panic';
 import { Manoeuvre } from '../../src/sim/panicDriving';
@@ -177,6 +178,26 @@ describe('traffic in danger', () => {
       expect(v.removed, how).toBe(false);
       step(sim, 70, cmd);
       expect(v.removed, how).toBe(how === 'unseen');
+    }
+  });
+
+  it('a police car whose crew is gone is cleared away too; one whose officer is about is not', () => {
+    for (const crew of [false, true]) {
+      const sim = quiet(7);
+      const lane = street(sim);
+      const v = sim.spawnVehicle('police', lane.sx + lane.dx * 30, lane.sz + lane.dz * 30, lane.heading);
+      v.owner = 'police';
+      if (crew) {
+        const c = sim.spawnCharacter('cop', v.pos.x + lane.dz * 5, v.pos.z - lane.dx * 5);
+        c.brain = makeBrain('stand');
+        c.brain.car = v;
+      }
+      teleport(sim, v.pos.x + lane.dx * 45, v.pos.z + lane.dz * 45);
+      const p = sim.player;
+      const yaw = Math.atan2(lane.dx, lane.dz);
+      sim.panic.danger(v.pos.x, v.pos.z, GUN_REACH);
+      step(sim, 90, () => input({ cameraYaw: yaw, aimOrigin: { x: p.pos.x, y: p.pos.y + 2, z: p.pos.z }, aimDir: { x: Math.sin(yaw), y: 0, z: Math.cos(yaw) } }));
+      expect(v.removed).toBe(!crew);
     }
   });
 
