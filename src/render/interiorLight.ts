@@ -214,6 +214,25 @@ function patchChunk(name: keyof typeof THREE.ShaderChunk, find: string, add: str
   chunks[name] = src.replace(find, `${find}\n${MARK}\n${add}`);
 }
 
+/**
+ * three shades every point and spot light of the scene at every pixel, those that are out or do not reach it too: the lamp
+ * and headlight pool stands at nought all day (their number is fixed, or every program would be built again). A light that
+ * is out is passed over, and one that does not reach the pixel is not shaded; the picture is the same.
+ */
+export function skipUnlit(begin: string): string {
+  const re = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+  let out = begin;
+  for (const [name, count] of [['point', 'POINT'], ['spot', 'SPOT']] as const) {
+    const at = out.indexOf(`#if ( NUM_${count}_LIGHTS > 0 ) && defined( RE_Direct )`);
+    const end = at < 0 ? -1 : out.indexOf('#pragma unroll_loop_end', at);
+    const block = end < 0 ? '' : out.slice(at, end);
+    const take = `${name}Light = ${name}Lights[ i ];`;
+    if (!block.includes(take) || !block.includes(re)) throw new Error("interiorLight: three's point and spot light loops changed; the skip of unlit lights no longer applies");
+    out = out.slice(0, at) + block.replace(take, `${take}\n\t\tif ( ${name}Light.color != vec3( 0.0 ) ) {`).replace(re, `if ( directLight.visible ) ${re}\n\t\t}`) + out.slice(end);
+  }
+  return out;
+}
+
 /** The wall field's texture (one per field; disposed with the renderer that made it). */
 export function wallFieldTexture(f: WallField): THREE.DataTexture {
   const t = new THREE.DataTexture(f.data, f.size, f.size, THREE.RedFormat, THREE.UnsignedByteType);
@@ -251,6 +270,7 @@ export function installInteriorLight(list: readonly Interior[], field: { texture
     const probe = 'irradiance += getLightProbeIrradiance( lightProbe, geometryNormal );';
     if (!chunks.lights_fragment_begin!.includes(probe)) throw new Error("interiorLight: three's light probe line changed; the canyon light patch no longer applies");
     chunks.lights_fragment_begin = chunks.lights_fragment_begin!.replace(probe, '');
+    chunks.lights_fragment_begin = skipUnlit(chunks.lights_fragment_begin!);
     const end = chunks.lights_fragment_end!;
     if (!end.includes(MARK)) {
       chunks.lights_fragment_end = `${MARK}:lights_fragment_end

@@ -50,6 +50,7 @@ vi.mock('three', async (importOriginal) => {
     getDrawingBufferSize(v: InstanceType<typeof actual.Vector2>): InstanceType<typeof actual.Vector2> {
       return v.set(1280, 720);
     }
+    setOpaqueSort(): void {}
     setEffects(): void {}
     compile(scene: InstanceType<typeof actual.Object3D>, _camera?: unknown, targetScene?: unknown): void {
       // The shadow stand-ins (Effects.shadowProbes) compile in a scene of their own with the main scene's lights: not a

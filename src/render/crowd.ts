@@ -185,6 +185,12 @@ const JOINT_FOLD = (100 * Math.PI) / 180;
 /** The share of the light reaching a figure at night that comes back to him from below and from the camera's side (nightBounce). */
 const NIGHT_BOUNCE = 0.3;
 const NIGHT_FACING = 0.25;
+/**
+ * The pavement, walls and shop fronts within a few metres of a figure send light back that the city's volume, in cells of
+ * 4 m, spreads out: this much more of the light round him on the sides seen, and half of it all over. Without it a dark
+ * face or jacket in the shade was a black shape.
+ */
+const NEAR_FILL = 1.9;
 /** How much lighter cloth and skin are drawn at a grazing angle (fadeNearLens). */
 const NAP = 0.14;
 
@@ -224,7 +230,10 @@ if ( vViewPosition.z < ${LENS_FADE_FULL.toFixed(2)} && lensBayer4( gl_FragCoord.
 function nightBounce(shader: THREE.WebGLProgramParametersWithUniforms, night: { value: number }): void {
   shader.uniforms.crowdNight = night;
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform float crowdNight;')
+    .replace('#include <common>', `#include <common>
+uniform float crowdNight;
+// The city's light at a figure (canyonLight.ts), with what the things near him send back.
+#define GTA7_NEAR_FILL ( 1.0 + ${NEAR_FILL.toFixed(2)} * ( 0.5 + 0.5 * saturate( dot( geometryNormal, geometryViewDir ) ) ) )`)
     // Every light three adds up passes through RE_Direct: it also adds up what reaches the figure.
     .replace(
       '#include <lights_physical_pars_fragment>',
