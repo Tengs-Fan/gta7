@@ -12,7 +12,7 @@ const DT = 1 / 60;
 
 /** A long lane up to a signal, the player out of the way beside it, and `n` cars driven down it, the first `first` m along. */
 function lane(sim: Sim, n: number, first = 50, apart = 16, speed = 11): { cars: Vehicle[]; lane: Sim['roads']['lanes'][number] } {
-  const l = sim.roads.gridLanes.find((k) => k.length > first + 24 && k.length < 130 && sim.roads.nodes[k.to]!.signal && k.turns.some((t) => t.kind === 'straight'))!;
+  const l = sim.roads.gridLanes.find((k) => k.length > first + 18 && k.length < 130 && sim.roads.nodes[k.to]!.signal && k.turns.some((t) => t.kind === 'straight'))!;
   teleport(sim, l.sx - l.dz * 60, l.sz + l.dx * 60);
   const cars: Vehicle[] = [];
   for (let i = 0; i < n; i++) {
@@ -45,12 +45,11 @@ describe('the drivers temperaments', () => {
 
   it('pull up softly at the red, each with his own room, and go off one after the other at the green', () => {
     const gaps: number[] = [];
-    const firsts: number[] = [];
     for (let seed = 1; seed <= 6; seed++) {
       const sim = make(true, seed);
       // Cars with other drivers each time.
       for (let i = 0; i < seed * 7; i++) sim.removeCharacter(sim.spawnCharacter('civilian', 0, 0));
-      const { cars, lane: l } = lane(sim, 3);
+      const { cars, lane: l } = lane(sim, 3, 58, 24);
       const state = () => sim.roads.signalState(l.to, axisOf(l.dir), sim.time);
       // To the middle of the red's beginning, the cars held at their places and speeds meanwhile by coming later.
       const from = cars.map((v) => ({ x: v.pos.x, z: v.pos.z }));
@@ -75,8 +74,10 @@ describe('the drivers temperaments', () => {
         sim.update(DT, input());
         cars.forEach((v, i) => v.speed > 0.7 && (off[i] = Math.min(off[i]!, sim.time - t0)));
       }
-      firsts.push(off[0]!);
-      expect(off[0]!).toBeLessThan(3.6);
+      // The first when he has seen it, which is his own time.
+      const { react } = temperOf(cars[0]!.driver!.id);
+      expect(off[0]!).toBeGreaterThan(react);
+      expect(off[0]!).toBeLessThan(react + 0.7);
       expect(off[1]!).toBeGreaterThan(off[0]! + 0.2);
       expect(off[2]!).toBeGreaterThan(off[1]! + 0.2);
       expect(off[2]!).toBeLessThan(11);
@@ -86,7 +87,6 @@ describe('the drivers temperaments', () => {
       expect(g).toBeLessThan(5.6);
     }
     expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(0.6);
-    expect(Math.max(...firsts) - Math.min(...firsts)).toBeGreaterThan(0.3);
   });
 
   it('brake as hard as ever for a car that is suddenly there', () => {

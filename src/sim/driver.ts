@@ -1748,13 +1748,13 @@ export class DriverAI {
             mustStop = i > 0 || !this.goFromStop(seg.lane, next.turn, lineGap, speed);
             if (i === 0) this.stopHeld = mustStop ? seg.lane.id : -1;
           }
-          const forSignal = mustStop;
+          let forSignal = mustStop;
           // Once we decide to stop for a light we stay stopped until it turns green.
           if (state === 'green') {
             // (Standing there, he takes a moment to see it.)
             if (committed && this.temper && speed < 0.5) {
               this.greenAt = Math.min(this.greenAt, this.host.time);
-              if (this.host.time - this.greenAt < this.temper.react) mustStop = true;
+              if (this.host.time - this.greenAt < this.temper.react) mustStop = forSignal = true;
             }
             if (committed && !mustStop) this.stopLane = -1;
             if (!mustStop && i === 0) this.greenAt = Infinity;
