@@ -26,6 +26,16 @@ export const FINISH_UV: Readonly<Record<string, readonly [number, number]>> = {
   lime: [0.578, 0.078],
   blue: [0.922, 0.078],
   amber: [0.75, 0.422],
+  // (The motorbikes' own, and their tyres'.)
+  rubber: [0.25, 0.25],
+  gold: [0.75, 0.922],
+  alloy: [0.75, 0.578],
+  graphite: [0.578, 0.75],
+  engine: [0.922, 0.75],
+  leather: [0.078, 0.25],
+  tan: [0.422, 0.25],
+  steel: [0.578, 0.25],
+  titan: [0.922, 0.25],
 };
 
 /** A shared atlas gives rubber, polished trim, plates and mirrors their own physically based surface response. */
@@ -65,6 +75,15 @@ export function exteriorTextures(): { color: THREE.Texture; surface: THREE.Textu
     ctx.fillRect(x - 24, y - 24, 48, 48);
     mat.fillStyle = `rgb(255,${Math.round(roughness * 255)},${Math.round(metalness * 255)})`;
     mat.fillRect(x - 24, y - 24, 48, 48);
+  }
+  // The motorbikes' finishes between them, clear of the cells' middles: gold and cast alloy, graphite and the engine's
+  // black casting, seat leathers, bare and heat-blued steel.
+  for (const [x, y, color, roughness, metalness] of [[384, 40, '#b8892e', 0.3, 1], [384, 216, '#8d9296', 0.45, 0.9], [296, 128, '#46494d', 0.42, 0.8], [472, 128, '#26282b', 0.55, 0.55],
+    [40, 384, '#17181a', 0.62, 0], [216, 384, '#5a3a22', 0.6, 0], [296, 384, '#b9b6b0', 0.22, 1], [472, 384, '#8f7a66', 0.3, 1]] as const) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x - 20, y - 20, 40, 40);
+    mat.fillStyle = `rgb(255,${Math.round(roughness * 255)},${Math.round(metalness * 255)})`;
+    mat.fillRect(x - 20, y - 20, 40, 40);
   }
   // The lenses' colours in the mirror cell's corners (vehicleModels LENS_UV), clear of its middle where the mirrors
   // sample it: what the software tier's plain stand-ins show of a lens (the hardware tiers shade lenses themselves).

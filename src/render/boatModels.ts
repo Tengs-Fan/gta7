@@ -1,4 +1,5 @@
-// The boat models BoatView draws, and the cabin cruisers moored at the Marina (props.ts): procedural planing hulls
+// The boats' hulls, seats, helms, lamps and waterlines, which BoatView draws by, and procedural bodies for them and for the
+// Marina's cabin cruisers, drawn when the authored ones (boatBodies.ts) are not loaded: planing hulls
 // (hullGeometry.ts) with their fittings. The Kenney watercraft in the asset sources fit the specs badly (1.3-2.6 times
 // too wide or tall at the spec length) and are a few hundred triangles of boxes, so none is imported.
 //
@@ -600,18 +601,24 @@ function cruiserGeometry(): { painted: THREE.BufferGeometry; fittings: THREE.Buf
 
 const cruiserPaints = new Map<number, THREE.MeshStandardMaterial>();
 
-/**
- * A moored cabin cruiser in its prop frame (bow +x, the waterline at y 0): its painted hull and its fittings, two draws
- * that cast and take the sun's shadow.
- */
-export function mooredBoat(color: number, palette: THREE.Material): THREE.Group {
-  const g = cruiserGeometry();
+/** The moored boats' hull paint in `color`, shared by those of one colour. */
+export function mooredPaint(color: number): THREE.MeshStandardMaterial {
   let paint = cruiserPaints.get(color);
   if (!paint) {
     paint = new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.1, vertexColors: true });
     paint.name = 'moored-hull';
     cruiserPaints.set(color, paint);
   }
+  return paint;
+}
+
+/**
+ * A moored cabin cruiser in its prop frame (bow +x, the waterline at y 0): its painted hull and its fittings, two draws
+ * that cast and take the sun's shadow.
+ */
+export function mooredBoat(color: number, palette: THREE.Material): THREE.Group {
+  const g = cruiserGeometry();
+  const paint = mooredPaint(color);
   const group = new THREE.Group();
   group.name = 'mooredBoat';
   for (const [geo, mat, name] of [[g.painted, paint, 'hull'], [g.fittings, palette, 'fittings']] as const) {

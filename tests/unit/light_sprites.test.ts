@@ -5,8 +5,8 @@
 import * as THREE from 'three';
 import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { FIELD_LIGHT_MAX, fieldLight, GLOW, glowLuminance, HEADLIGHTS, LightSprites, poolFragment, poolHalfWidth, poolShape, POOL_FADE, POOL_LENGTH, POOL_LIGHT, POOL_PAINT, POOL_RANGE, POOL_START, POOL_WIDTH, waterFresnel, type GlowKind, type LampGlow, streakSize } from '../../src/render/lightSprites';
-import { LAMP_HEAD, PropsView } from '../../src/render/props';
+import { FIELD_LIGHT_MAX, fieldLight, GLOW, glowLuminance, HEAD_COOL, HEAD_WARM, headBeam, HEADLIGHTS, LightSprites, poolFragment, poolHalfWidth, poolShape, POOL_FADE, POOL_LENGTH, POOL_LIGHT, POOL_PAINT, POOL_RANGE, POOL_START, POOL_WIDTH, waterFresnel, type GlowKind, type LampGlow, streakSize } from '../../src/render/lightSprites';
+import { DRESSING_GONE, LAMP_HEAD, PropsView } from '../../src/render/props';
 import { COUNTRY_FOG_MARGIN } from '../../src/render/quality';
 import { GameRenderer } from '../../src/render/renderer';
 import { StreetLighting } from '../../src/render/streetLighting';
@@ -210,6 +210,18 @@ describe('lamp glows', () => {
     v.siren = false;
     view.sync(v, DT, 0.05, 1);
     expect(kinds(view).sirenRed ?? 0).toBe(0);
+  });
+
+  it("a head lamp dazzles an eye in its beam, hardly one at the front quarter and none at its side; warm or cool, never a pure white", () => {
+    const deg = (d: number) => headBeam(Math.cos((d * Math.PI) / 180));
+    expect(deg(0).halo).toBeGreaterThan(0.95);
+    expect(deg(35).halo).toBeLessThan(0.2);
+    expect(deg(35).core).toBeGreaterThan(0.9);
+    expect(deg(88).halo).toBe(0);
+    expect(deg(88).core).toBe(0);
+    expect(HEAD_WARM[0] / HEAD_WARM[2]).toBeGreaterThan(1.5);
+    expect(HEAD_COOL[2] / HEAD_COOL[0]).toBeGreaterThan(1.2);
+    for (const [cr, cg, cb] of [HEAD_WARM, HEAD_COOL]) expect(0.2126 * cr + 0.7152 * cg + 0.0722 * cb).toBeLessThan(2.6 / 1.5);
   });
 
   it('LightSprites dims a glow turned away from the camera and drops one beyond its range', () => {
@@ -868,12 +880,13 @@ describe('Las Lomas County at night', () => {
       }
     }
     expect(hidden).toBeGreaterThan(300);
-    // In the city every one of the city's props is drawn, as before the county; the county's past the fog are not.
+    // In the city every one of the city's props is drawn, as before the county, but the towels and loungers lying on a sand too
+    // far off to show them; the county's past the fog are not.
     cam = at(0, 0);
     let far = 0;
     let near = 0;
     for (const m of meshes) {
-      if (!county(m)) expect(m.visible).toBe(true);
+      if (!county(m)) expect(m.visible, m.name).toBe(!(['towel', 'lounger'].includes(m.userData.dressing) && off(m, cam) > DRESSING_GONE));
       else if (off(m, cam) > reach + 9) {
         expect(m.visible).toBe(false);
         far++;

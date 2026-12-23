@@ -93,6 +93,8 @@ export interface CharacterStatus {
   sit: number;
   /** A witness on the phone to the police (Character.phoneTimer > 0), whom a client marks. */
   phoning: boolean;
+  /** How far down he crouches (Character.crouch, in 255ths on the wire). */
+  crouch: number;
 }
 
 export interface CharacterCombat {
@@ -213,9 +215,10 @@ export function captureCharacter(c: Character): CapturedCharacter {
       seat: c.seat,
       health: c.health,
       armor: c.armor,
-      cower: c.brain?.mode === 'cower',
+      cower: c.brain?.mode === 'cower' && !(c.staggerTimer > 0),
       sit: c.sit,
       phoning: c.phoneTimer > 0,
+      crouch: c.crouch,
     },
     combat: {
       weapon: c.inventory.current,
@@ -305,7 +308,7 @@ export function applyCharacterUpdate(c: Character, u: CharacterUpdate, resolve: 
   if (s) {
     c.state = s.state;
     c.vehicle = s.vehicle ? resolve(s.vehicle) : null;
-    c.seat = s.seat; c.health = s.health; c.armor = s.armor; c.sit = s.sit;
+    c.seat = s.seat; c.health = s.health; c.armor = s.armor; c.sit = s.sit; c.crouch = s.crouch;
     // How long his call has left is the server's to know: over 0 is on the phone (witnesses.ts callers, and the pose).
     c.phoneTimer = s.phoning ? 1 : 0;
   }

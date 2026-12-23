@@ -242,9 +242,9 @@ export class ShopKit {
   /**
    * The base of a tower along one street wall, over its frontage (`f` from the pavement to the base's roof): piers in stone
    * between the bays (`edges`) from the pavement to an entablature, or bronze boxes round the windows, or a screen of blades
-   * over them; round the door's bay a portal, a canopy hung on rods and, at some, flags.
+   * over them; round the door's bay a portal, a canopy hung on rods and, at some, flags. Returns where the canopy hangs.
    */
-  towerBase(f: FrontFrame, edges: readonly number[], door: { bay: number; at: number } | null, o: { kind: number; stone: RGB; metal: RGB; cap: RGB; band: number }): void {
+  towerBase(f: FrontFrame, edges: readonly number[], door: { bay: number; at: number } | null, o: { kind: number; stone: RGB; metal: RGB; cap: RGB; band: number }): { s0: number; s1: number; depth: number; y: number } | null {
     for (const b of [this.trim, this.fine, this.covers]) b.open((f.ax + f.bx) / 2, (f.az + f.bz) / 2);
     const w = new Front(this.trim.near, f, this.trim.far);
     const r = (k: number) => hashInts(f.seed, k, 0x7ba5e) / 4294967296;
@@ -301,7 +301,7 @@ export class ShopKit {
         if (!inDoor(i)) pier(Math.min(w.len - 0.3, Math.max(0.3, s)), 0.3, 0.2, band - 0.05);
       });
     }
-    if (!door) return;
+    if (!door) return null;
     // The portal: two broad jambs and a lintel, in polished granite where the wall is pale and in pale stone where it is dark.
     const [a, b] = [edges[door.bay]!, edges[door.bay + 1]!];
     const face = stone[1] > 0.2 ? lin(0x3a3835) : lin(LIMESTONE);
@@ -334,6 +334,7 @@ export class ShopKit {
         for (let k = 0; k < 4; k++) w.quad([fold(k, 1), fold(k + 1, 1), fold(k + 1, 0), fold(k, 0)], [0, 0, 1, 0, 1, 1, 0, 1], mul(cloth, k % 2 ? 0.86 : 1));
       }
     }
+    return { s0: mid - half, s1: mid + half, depth: deep, y };
   }
 
   /** A revolving door in a lobby's opening `half` m either side of `s`: a glass drum with four leaves under a steel lid. */

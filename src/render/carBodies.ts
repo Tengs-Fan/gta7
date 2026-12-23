@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { assets } from './assets';
+import type { DoorLines } from './carDoors';
 import { LAMP_ID, type Pt } from './vehicleGeometry';
 import { FINISH_UV } from './vehicleTextures';
 import { LENS_UV, PLATE_UV, type CarModel, type CarParts, type ModelLamp } from './vehicleModels';
@@ -352,6 +353,7 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
     cabin: [front.foot, [front.top[0], roof], [rear?.top[0] ?? z0 - 0.4, roof], rear ? rb : [z0 - 0.4, beltY]],
     cabinHalf,
     beltY,
+    doors: (scene.userData.doors as DoorLines | undefined) ?? null,
     roofY: roof - 0.015,
     roofTopY,
     bottom: Math.max(0.12, box.min.y),

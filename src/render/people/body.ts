@@ -3,6 +3,7 @@
 // he holds; AvatarCrowd (avatars.ts) draws him.
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../../core/math';
+import { CROUCH_DOWN, CROUCH_LEAN } from '../../sim/pose';
 import type { Clip, Moves } from './motions';
 import { Blend } from './motions';
 import { HAND, type Grip, type HandPose } from './hands';
@@ -44,6 +45,8 @@ export interface Act {
   stance: number;
   /** How far his hips go forward over his feet, into a blow (m). */
   lunge: number;
+  /** Crouching, 0 to 1 (Character.crouch): only in 'move'. */
+  crouch: number;
   /** His right arm as he holds a phone to his ear (0..1). */
   phone: number;
   /** Near enough for feet on kerbs and eyes that move. */
@@ -51,7 +54,7 @@ export interface Act {
 }
 
 export function makeAct(): Act {
-  return { mode: 'move', x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, phone: 0, near: true };
+  return { mode: 'move', x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, near: true };
 }
 
 interface Foot {
@@ -71,6 +74,8 @@ const foot = (): Foot => ({ x: 0, z: 0, yaw: 0, step: 1, fromX: 0, fromZ: 0, fro
 
 /** Someone standing looks round once in this long (s). */
 const LOOK_EVERY = 24;
+/** Stopped, he stands plainly for this long (s) before he puts his hands on his hips. */
+const SETTLES = 5;
 /** A change of what he does is eased over this (s): the pose he was in fades out of the one he goes into. */
 const EASE: Partial<Record<Mode, number>> = { fall: 0.08, crouch: 0.4, rise: 0.5, sit: 0.35, joints: 0.4 };
 const EASE_ELSE = 0.3;
@@ -125,6 +130,8 @@ export class Body {
   private phase: number;
   private speed = 0;
   private walk = 0;
+  /** How he speeds up or slows down (m/s2, eased), and the velocity it is taken from. */
+  private readonly push = { x: 0, z: 0, vx: 0, vz: 0 };
   private still: number;
   private hipTurn = 0;
   private skew = 0;
@@ -183,11 +190,15 @@ export class Body {
     this.blow.kind = kind;
     this.blow.time = 0;
     const b = this.bent;
-    const v = 6 + 6 * force;
+    // (The first of it is there in the frame he is hit.)
+    const v = 9 + 8 * force;
+    const at = 0.04 + 0.06 * force;
+    b.x += x * at;
+    b.z += z * at;
     b.vx += x * v;
     b.vz += z * v;
     b.head = zone === 'head' ? 1.8 : 1.15;
-    b.vt += (hash(this.id, Math.round(this.age * 60)) < 0.5 ? -1 : 1) * v * 0.8;
+    b.vt += (hash(this.id, Math.round(this.age * 60)) < 0.5 ? -1 : 1) * v * 0.75;
     this.eyes.blink = 1;
   }
 
@@ -201,6 +212,7 @@ export class Body {
     if (fresh) {
       this.speed = speed;
       this.walk = speed > 0.3 ? 1 : 0;
+      Object.assign(this.push, { x: 0, z: 0, vx: act.vx, vz: act.vz });
       this.y = act.y;
       this.step = 0;
       // (Still lying where he fell, if he was out of sight.)
@@ -218,6 +230,13 @@ export class Body {
       Object.assign(this.bent, { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0 });
     } else {
       this.speed = damp(this.speed, speed, 10, dt);
+      const a = this.push;
+      if (dt > 0) {
+        a.x = damp(a.x, clamp((act.vx - a.vx) / dt, -20, 20), 11, dt);
+        a.z = damp(a.z, clamp((act.vz - a.vz) / dt, -20, 20), 11, dt);
+      }
+      a.vx = act.vx;
+      a.vz = act.vz;
       this.walk = damp(this.walk, speed > 0.3 ? 1 : 0, 9, dt);
       // A kerb is stepped, not jumped: his height goes over to the new ground's in a moment.
       const up = act.y - this.y;
@@ -258,6 +277,8 @@ export class Body {
       this.offP.sub(p[PELVIS]!);
       this.offAge = 0;
       this.offTime = EASE[mode] ?? (was === 'crouch' || was === 'sit' || was === 'joints' ? 0.45 : EASE_ELSE);
+      // (Set down somewhere else altogether he is there at once: he does not glide over.)
+      if (this.offP.lengthSq() > 2.25) this.offAge = this.offTime;
     } else if (this.offAge < this.offTime) this.offAge += dt;
     if (mode !== 'fall' && this.offAge < this.offTime) {
       const w = 1 - smoothstep(0, 1, this.offAge / this.offTime);
@@ -329,10 +350,13 @@ export class Body {
       else {
         // Standing, and every so often a long look up and down the street.
         const stand = M.stand[Math.floor(hash(this.id, 13) * M.stand.length)]!;
+        // (Just come to a stop he only stands; how he waits comes after a while.)
+        const wait = smoothstep(SETTLES, SETTLES + 1.6, this.still);
         const look = M.look;
         const at = (this.still % LOOK_EVERY) - (LOOK_EVERY - look.seconds);
         const l = clamp(Math.min(at, look.seconds - at) / 0.6, 0, 1) * (1 - this.aim) * (1 - this.stance);
-        here(stand, 1 - l);
+        here(stand, (1 - l) * wait);
+        here(M.stand[0]!, (1 - l) * (1 - wait));
         add(look, clamp(at / look.seconds, 0, 0.999), l * spot);
       }
     }
@@ -410,8 +434,17 @@ export class Body {
     });
     const root = p[PELVIS]!;
     const upright = mode !== 'sit' && mode !== 'rise' && mode !== 'crouch';
-    const s = upright ? this.stance * (1 - this.walk) : 0;
+    const s = upright ? Math.max(this.stance, mode === 'move' ? act.crouch : 0) * (1 - this.walk) : 0;
     let moved = false;
+    const low = mode === 'move' ? act.crouch : 0;
+    if (low > 0) {
+      // Down between his knees, the chest on over them (a gun up sets the chest itself).
+      root.y -= CROUCH_DOWN * k * low;
+      const across = T.a.set(Math.cos(act.yaw), 0, -Math.sin(act.yaw));
+      const over = low * CROUCH_LEAN * (1 - this.aim);
+      for (const [b, w] of ABOVE) q[b]!.premultiply(T.q.setFromAxisAngle(across, over * (b === HEAD ? 0.25 : w)));
+      moved = true;
+    }
     if (s > 0.01) {
       // Feet apart, the left one ahead, the knees a little bent.
       root.y -= 0.045 * k * s;
@@ -448,6 +481,24 @@ export class Body {
       // The spine shares the turn out between the hips and the chest.
       q[SPINE]!.slerp(T.q.copy(low).slerp(want, 0.36).multiply(rig.restQ[SPINE]!), this.aim);
       q[SPINE1]!.slerp(T.q.copy(low).slerp(want, 0.7).multiply(rig.restQ[SPINE1]!), this.aim);
+    }
+    // Setting off he leans into it, his hips ahead of his feet; stopping they hang back behind the foot he plants, and he
+    // sinks onto it.
+    const lean = upright && mode === 'move' && act.grounded ? 1 - 0.6 * this.aim : 0;
+    const ax = this.push.x * lean;
+    const az = this.push.z * lean;
+    const hard = Math.hypot(ax, az);
+    if (hard > 0.4) {
+      const tip = Math.min(0.24, hard * 0.022);
+      const braking = clamp(-(ax * act.vx + az * act.vz) / (hard * Math.max(0.6, Math.hypot(act.vx, act.vz))), 0, 1);
+      const over = (rig.hip * k * Math.tan(tip)) / hard;
+      root.x += ax * over * 0.8;
+      root.z += az * over * 0.8;
+      root.y -= tip * (0.12 + 0.22 * braking) * k;
+      const axis = T.a.set(az / hard, 0, -ax / hard);
+      // (Braking, his chest comes on over his hips; he does not fall back.)
+      for (const [i, share] of ABOVE) if (i !== HEAD && i !== NECK) q[i]!.premultiply(T.q.setFromAxisAngle(axis, tip * share * (1 - 1.5 * braking)));
+      moved = true;
     }
     this.sway(dt);
     // Struck, he gives way and his feet hold.
@@ -622,7 +673,7 @@ export class Body {
   private sway(dt: number): void {
     const b = this.bent;
     if (Math.abs(b.x) + Math.abs(b.z) + Math.abs(b.vx) + Math.abs(b.vz) + Math.abs(b.turn) + Math.abs(b.vt) < 1e-3) return;
-    const w = 13;
+    const w = 16;
     for (let t = Math.min(dt, 0.05); t > 0; t -= 1 / 120) {
       const h = Math.min(t, 1 / 120);
       b.vx += (-w * w * b.x - 1.5 * w * b.vx) * h;
@@ -727,7 +778,10 @@ export class Body {
       const d = this.doll;
       const b = this.blow;
       const recent = !fresh && b.time >= 0 && b.time < 0.25;
-      d.start(rig, k, q, p, fresh ? [] : this.was, fresh ? 0 : this.wasDt, act.vx, act.grounded ? 0 : 2.2, act.vz);
+      // Knocked down by a fist he is not thrown: his knees go, he sits down on it and then goes over.
+      const felled = recent && b.kind === 'melee';
+      const on = felled ? 0.55 : 1;
+      d.start(rig, k, q, p, fresh ? [] : this.was, fresh ? 0 : this.wasDt, act.vx * on, act.grounded || felled ? 0 : 2.2, act.vz * on);
       const x = recent ? b.x : Math.sin(act.yaw) * (hash(this.id, 31) < 0.6 ? -1 : 1);
       const z = recent ? b.z : Math.cos(act.yaw) * (hash(this.id, 31) < 0.6 ? -1 : 1);
       if (recent && b.kind === 'vehicle') {
@@ -735,11 +789,12 @@ export class Body {
         d.shove(x, 0.35, z, (i) => (i >= 8 ? 3.2 : i < 2 ? -2.6 : -1));
       } else if (recent && b.kind === 'explosion') d.shove(x, 0.8, z, (i) => (i < 8 ? 3.4 : 2.4));
       else {
-        const f = recent ? 1.1 + 1.5 * b.force : 0.9;
+        const f = felled ? 0.9 + 0.5 * b.force : recent ? 1.1 + 1.5 * b.force : 0.9;
         const high = b.zone === 'head' && recent;
         d.shove(x, 0, z, (i) => f * (i === 1 ? (high ? 2.6 : 1.3) : i === 0 ? 1.4 : i === 2 || i === 5 ? 1.2 : i === 8 || i === 12 ? 0.5 : i === 9 || i === 13 ? 0 : 0.3));
         // Turned a little by it, and his knees going.
         const side = hash(this.id, 37) < 0.5 ? 1 : -1;
+        if (felled) d.shove(x, -1, z, (i) => (i === 8 || i === 12 ? 1.1 : i === 10 || i === 14 ? -0.4 : 0));
         const [fx, fz] = [Math.sin(act.yaw), Math.cos(act.yaw)];
         d.shove(fx, 0, fz, (i) => (i === (side > 0 ? 9 : 13) ? 2.6 : i === (side > 0 ? 13 : 9) ? 1.4 : 0));
         d.shove(0, -1, 0, (i) => (i === 8 || i === 12 ? 1.6 : i < 8 ? 0.6 : 0));

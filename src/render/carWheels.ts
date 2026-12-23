@@ -32,12 +32,27 @@ const STYLES: Readonly<Partial<Record<VehicleKind, RimStyle>>> = {
   sports: { spokes: 5, hub: 0.075, lip: 0.055, split: 0.16, face: 0.4, side: 0.1, size: 0.76, caliper: [0.62, 0.03, 0.02] },
   muscle: { spokes: 5, hub: 0.17, lip: 0.15, split: 0, face: 0.2, side: 0.07, size: 0.73, caliper: [0.62, 0.03, 0.02] },
   pickup: { spokes: 6, hub: 0.13, lip: 0.17, split: 0, face: 0.8, side: 0.2, size: 0.62 },
-  bus: { spokes: 10, hub: 0.17, lip: 0.1, split: 0, face: 0.55, side: 0.25, size: 0.6, steel: true },
-  firetruck: { spokes: 10, hub: 0.19, lip: 0.08, split: 0, face: 0.6, side: 0.25, size: 0.6 },
-  ambulance: { spokes: 8, hub: 0.14, lip: 0.14, split: 0, face: 0.6, side: 0.2, size: 0.62 },
-  swat: { spokes: 8, hub: 0.15, lip: 0.12, split: 0, face: 0.65, side: 0.25, size: 0.58, steel: true },
   van: { spokes: 12, hub: 0.07, lip: 0.08, split: 0, face: 0.5, side: 0.2, size: 0.64, steel: true },
 };
+
+/** A lorry's wheel: a disc set deep in the rim, hand holes through its cone, a ring of nuts round the hub that stands out of it. */
+interface TruckStyle {
+  readonly nuts: number;
+  readonly holes: number;
+  /** The lip's and disc's tone, the nuts' and hub cap's. */
+  readonly face: number;
+  readonly metal: number;
+  /** The rim's radius as a share of the tyre's. */
+  readonly size: number;
+}
+
+const TRUCKS: Readonly<Partial<Record<VehicleKind, TruckStyle>>> = {
+  bus: { nuts: 10, holes: 10, face: 0.72, metal: 0.9, size: 0.57 },
+  firetruck: { nuts: 10, holes: 10, face: 0.95, metal: 1, size: 0.57 },
+  ambulance: { nuts: 8, holes: 8, face: 0.85, metal: 0.6, size: 0.57 },
+  swat: { nuts: 8, holes: 8, face: 0.1, metal: 0.22, size: 0.54 },
+};
+
 const PLAIN: RimStyle = { spokes: 10, hub: 0.08, lip: 0.09, split: 0, face: 0.55, side: 0.2, size: 0.62, steel: true };
 
 const styleOf = (kind: VehicleKind): RimStyle => STYLES[kind] ?? PLAIN;
@@ -59,7 +74,7 @@ function turned(section: ReadonlyArray<readonly [number, number, number]>, segme
 /** A tyre `radius` across its tread for a kind's rim: open in the middle. `far`: a light one. */
 export function carTyre(radius: number, kind: VehicleKind, far: boolean): THREE.BufferGeometry {
   const w = CAR_TYRE_HALF;
-  const rim = radius * styleOf(kind).size;
+  const rim = radius * (TRUCKS[kind] ?? styleOf(kind)).size;
   const T = TYRE_TREAD;
   const S = TYRE_SIDEWALL;
   const h = radius - rim;
@@ -106,7 +121,12 @@ class Facets {
   private readonly col: number[] = [];
 
   quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, tone: number): void {
-    for (const p of [a, b, c, a, c, d]) {
+    this.tri(a, b, c, tone);
+    this.tri(a, c, d, tone);
+  }
+
+  tri(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, tone: number): void {
+    for (const p of [a, b, c]) {
       this.pos.push(p.x, p.y, p.z);
       this.col.push(tone, tone, tone);
     }
@@ -130,6 +150,8 @@ const tinted = (g: THREE.BufferGeometry, r: number, gg = r, b = r): THREE.Buffer
 
 /** The rim of a `kind` whose tyre is `radius` across, its outer face on +x. `far`: a light one. */
 export function carRim(radius: number, kind: VehicleKind, far: boolean): THREE.BufferGeometry {
+  const truck = TRUCKS[kind];
+  if (truck) return truckRim(radius * truck.size, truck, far);
   const st = styleOf(kind);
   const R = radius * st.size;
   const w = CAR_TYRE_HALF;
@@ -207,6 +229,69 @@ export function carRim(radius: number, kind: VehicleKind, far: boolean): THREE.B
   const g = mergeGeometries(flat)!;
   for (const p of [...pieces, ...flat]) p.dispose();
   // (Every face looks out: a lathe's winding follows the way its section was written.)
+  outward(g, R);
+  return g;
+}
+
+/** A lorry's rim of radius `R`, its outer face on +x. `far`: a light one. */
+function truckRim(R: number, st: TruckStyle, far: boolean): THREE.BufferGeometry {
+  const lip = CAR_TYRE_HALF - 0.008;
+  const { face, metal } = st;
+  // The disc's bottom, the flat its nuts stand on, and the hub's end.
+  const [deep, flat, hub] = [lip - 0.095, lip - 0.055, lip - 0.012];
+  const seg = far ? 16 : 48;
+  const cone = (r: number): number => deep + ((flat - deep) * (R * 0.86 - r)) / (R * 0.3);
+  const pieces: THREE.BufferGeometry[] = far
+    ? [
+        turned([[R * 0.87, deep, face * 0.12], [R - 0.022, lip - 0.012, face * 0.6], [R + 0.002, lip, face]], seg),
+        turned([[R * 0.3, flat, face * 0.7], [R * 0.56, flat, face * 0.7], [R * 0.88, deep, face * 0.12]], seg),
+        turned([[0.001, hub, metal * 0.7], [R * 0.26, hub - 0.01, metal * 0.7], [R * 0.3, flat, metal * 0.3]], 10),
+      ]
+    : [
+        // The lip, rolled over the tyre's bead, and the barrel back to the disc, darker as less light falls in.
+        turned([[R - 0.024, lip - 0.022, face * 0.62], [R - 0.02, lip - 0.01, face * 0.85], [R - 0.013, lip - 0.002, face], [R - 0.004, lip, face], [R + 0.004, lip - 0.005, face * 0.8]], seg),
+        turned([[R * 0.87, deep, face * 0.13], [R * 0.885, deep + 0.03, face * 0.24], [R - 0.026, lip - 0.045, face * 0.42], [R - 0.024, lip - 0.022, face * 0.62]], seg),
+        turned([[R * 0.56, flat, face * 0.72], [R * 0.6, cone(R * 0.6) + 0.002, face * 0.66], [R * 0.84, deep + 0.001, face * 0.2], [R * 0.88, deep, face * 0.13]], seg),
+        turned([[R * 0.29, flat, face * 0.5], [R * 0.33, flat, face * 0.78], [R * 0.56, flat, face * 0.74]], seg),
+        // The hub: its barrel, a flange, the cap.
+        turned([[R * 0.3, flat, metal * 0.25], [R * 0.275, flat + 0.004, metal * 0.4], [R * 0.27, hub - 0.012, metal * 0.6], [R * 0.25, hub - 0.004, metal * 0.8]], 28),
+        turned([[0.001, hub, metal * 0.85], [R * 0.12, hub, metal * 0.85], [R * 0.13, hub - 0.004, metal * 0.35], [R * 0.25, hub - 0.004, metal * 0.75]], 28),
+      ];
+  // The hand holes: dark ovals over the cone, each with a lit lower edge.
+  const f = new Facets();
+  const tilt = (flat - deep) / (R * 0.3);
+  const n = far ? 6 : 12;
+  for (let k = 0; k < st.holes; k++) {
+    const a = ((k + 0.5) / st.holes) * Math.PI * 2;
+    const r = R * 0.72;
+    const at = (t: number, s: number, lift: number): THREE.Vector3 => {
+      const along = Math.cos(t) * R * 0.082 * s;
+      const side = Math.sin(t) * R * 0.125 * s;
+      const q = r + along;
+      return new THREE.Vector3(cone(r) - along * tilt + lift, q * Math.cos(a) - side * Math.sin(a), q * Math.sin(a) + side * Math.cos(a));
+    };
+    const mid = at(0, 0, 0.0035);
+    for (let i = 0; i < n; i++) {
+      const [t0, t1] = [(i / n) * Math.PI * 2, ((i + 1) / n) * Math.PI * 2];
+      f.tri(mid, at(t0, 1, 0.0035), at(t1, 1, 0.0035), 0.008);
+      if (!far) f.quad(at(t0, 1, 0.0035), at(t0, 1.16, 0.0025), at(t1, 1.16, 0.0025), at(t1, 1, 0.0035), face * 0.55);
+    }
+  }
+  pieces.push(f.build());
+  if (!far) {
+    for (let k = 0; k < st.nuts; k++) {
+      const a = (k / st.nuts) * Math.PI * 2;
+      for (const [r, h] of [[0.0145, 0.02], [0.008, 0.034]] as const) {
+        const nut = new THREE.CylinderGeometry(r, r, h, r > 0.01 ? 6 : 8).toNonIndexed();
+        nut.rotateZ(-Math.PI / 2);
+        nut.translate(flat + h / 2, Math.cos(a) * R * 0.435, Math.sin(a) * R * 0.435);
+        pieces.push(tinted(nut, metal * (r > 0.01 ? 0.75 : 0.45)));
+      }
+    }
+  }
+  const open = pieces.map((p) => (p.index ? p.toNonIndexed() : p));
+  const g = mergeGeometries(open)!;
+  for (const p of [...pieces, ...open]) p.dispose();
   outward(g, R);
   return g;
 }

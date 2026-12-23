@@ -29,7 +29,8 @@ const HIGHWAY = /* glsl */ `
   road *= mix( 1.0, 0.62 + 0.76 * chip, near * 0.75 );
   // A stretch in five was relaid not long ago, a lane or the whole width, with a cut edge.
   float cellL = floor( run / 74.0 );
-  float relay = gHash( vec2( cellL, 3.0 + floor( vGround.w ) ) );
+  // (The half width is a whole number that arrives a hair under or over it, pixel by pixel.)
+  float relay = gHash( vec2( cellL, 3.0 + floor( vGround.w + 0.5 ) ) );
   float from = ( cellL + 0.08 + 0.3 * gHash( vec2( cellL, 9.0 ) ) ) * 74.0;
   float runs = 18.0 + 30.0 * gHash( vec2( cellL, 14.0 ) );
   float fresh = seg * step( relay, 0.2 ) * smoothstep( 0.0, 0.05 + gpx, run - from ) * smoothstep( 0.0, 0.05 + gpx, from + runs - run );

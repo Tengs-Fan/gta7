@@ -682,7 +682,11 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
       const door = main ? view.entrances.get(b.id) : undefined;
       const at = door ? Math.hypot(door.x - wl.x0, door.z - wl.z0) : 0;
       const bay = door ? edges.findIndex((e, i) => i + 1 < edges.length && at >= e - 1e-6 && at <= edges[i + 1]! + 1e-6) : -1;
-      shops.towerBase({ ax: wl.x0, az: wl.z0, bx: wl.x1, bz: wl.z1, y0: t.y0, y1: t.y1, gap: wl.gap, seed: hashInts(b.id, SIDE_INDEX[wl.side]) }, edges, bay >= 0 ? { bay, at } : null, { ...tower, kind: hashInts(b.id, 0xba5e) % 4, band: b.groundH });
+      const over = shops.towerBase({ ax: wl.x0, az: wl.z0, bx: wl.x1, bz: wl.z1, y0: t.y0, y1: t.y1, gap: wl.gap, seed: hashInts(b.id, SIDE_INDEX[wl.side]) }, edges, bay >= 0 ? { bay, at } : null, { ...tower, kind: hashInts(b.id, 0xba5e) % 4, band: b.groundH });
+      if (over) {
+        const len = Math.hypot(wl.x1 - wl.x0, wl.z1 - wl.z0);
+        view.overhangs.addOnWall(wl.x0, wl.z0, (wl.x1 - wl.x0) / len, (wl.z1 - wl.z0) / len, over.s0, over.s1, over.depth, t.y0 + over.y);
+      }
     } else if (piers) for (const e of edges.slice(1, -1)) pilaster(relief, wl, e, t.y0, top, trim);
   }
   // A pier on every corner of the band that turns onto a street wall, clasping the corner as the piers above do.
@@ -869,6 +873,8 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         const plan = view.storefronts.get(frontKey(b.id, wl.side, i));
         cell = plan?.shop ?? 0;
         cls = FRONT_SHOP;
+        // (The chase camera keeps under it: 2.1 m down from the band's top reaches the lowest valance of either kit.)
+        if (plan && plan.awning !== 'none') view.overhangs.addOnWall(ax, az, ux, uz, 0.2, seg - 0.2, awningDepth(wl.gap), y1 - 2.1);
         if (shops && plan) {
           const kitDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, plan, door && split.mirror);
           frontLight(lights, 'shop', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, packHours(shopHours(plan.shop, plan.seed)), kitDoor);
@@ -892,7 +898,11 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         cls = FRONT_LOBBY;
         if (!door && i % 2 === 0) planter(decor, view.planters, ax + ux * seg * 0.5, az + uz * seg * 0.5, ux, uz, y0, Math.min(2.2, seg * 0.36), rnd(7));
         if (door && special === 'bank') steps(decor, ax, az, bx, bz, ux, uz, y0);
-        else if (door && !(tower && shops)) canopy(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, special);
+        else if (door && !(tower && shops)) {
+          canopy(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, special);
+          const w = Math.min(seg * 0.8, 4.6);
+          view.overhangs.addOnWall(ax, az, ux, uz, (seg - w) / 2, (seg + w) / 2, Math.min(2.4, Math.max(1.4, wl.gap + 0.8)), y0 + Math.min(4.3, (y1 - y0) * 0.62));
+        }
         if (shops) {
           const frame = { ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h };
           const kitDoor = special === 'bank' ? shops.bank(frame, door ? doorAlong : null) : shops.lobby(frame, door ? doorAlong : null, 0, b.id, tower && !special);

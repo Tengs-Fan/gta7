@@ -22,7 +22,8 @@ UP = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
 LODS = (1, 0.28, 0.07)
 ATLAS = (2048, 1024)
 # Where each of an avatar's textures goes in the atlas: x, y (from the bottom), size.
-CELL = {'body': (0, 0, 1024), 'head': (1024, 0, 768), 'opacity': (1792, 0, 256)}
+# (Glasses, which few wear, lie above the head, clear of the hair's cards.)
+CELL = {'body': (0, 0, 1024), 'head': (1024, 0, 768), 'opacity': (1792, 0, 256), 'glasses_opacity': (1024, 768, 256)}
 
 
 def load(path):
@@ -75,7 +76,7 @@ def person(name):
     rest = [{'name': n, 'parent': kept(bones[n].parent) if bones[n].parent else -1, 'q': turn(W @ bones[n].matrix_local), 'p': place((W @ bones[n].matrix_local).to_translation())} for n in ALL]
     files = {os.path.basename(p).lower(): p for p in glob.glob(f'{d}/Textures/*.tga')}
     # (Some name the colour of the clothes after it: m154_body_color_blue.tga.)
-    find = lambda k: next((p for f, p in sorted(files.items()) if f.endswith(k + '.tga') or f'{k}_' in f), None)
+    find = lambda k: next((p for f, p in sorted(files.items()) if (f.endswith(k + '.tga') or f'{k}_' in f) and ('glasses' in k) == ('glasses' in f)), None)
     # (With no textures downloaded build.mjs keeps the atlas the person already has.)
     for kind in ('color', 'normal') if files else ():
         atlas = np.zeros((ATLAS[1], ATLAS[0], 4), np.float32)
@@ -85,7 +86,7 @@ def person(name):
             if not p:
                 continue
             a = pixels(p, s)
-            if cell != 'opacity' or kind == 'normal':
+            if 'opacity' not in cell or kind == 'normal':
                 a[..., 3] = 1
             atlas[y:y + s, x:x + s] = a
         (atlas[::-1] * 255 + 0.5).astype(np.uint8).tofile(f'{out}/{name}.{kind}.rgba')
@@ -118,7 +119,7 @@ def person(name):
             uv = me.uv_layers[0].data
             for t in me.polygons:
                 mat = (o.material_slots[t.material_index].material.name if o.material_slots else '').lower()
-                x, y, s = CELL['head' if 'head' in mat else 'opacity' if 'opacity' in mat else 'body']
+                x, y, s = CELL['head' if 'head' in mat else 'glasses_opacity' if 'glasses' in mat else 'opacity' if 'opacity' in mat else 'body']
                 for i in t.loop_indices:
                     v = me.loops[i].vertex_index
                     P += at[v]

@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../core/rng';
 import type { Offshore } from '../world/offshore';
 import type { StaticWorld } from '../world/staticWorld';
-import { mooredBoat } from './boatModels';
+import { mooredCruiser } from './boatBodies';
 import { paletteMaterial } from './shapeKit';
 
 /** Merges geometries of one vertex layout, each painted `color` (vertex colours, no uvs). */
@@ -167,7 +167,7 @@ export class OffshoreView {
     this.group.add(cannons);
 
     for (const w of o.wrecks) {
-      const boat = mooredBoat(0x7b8f86, paletteMaterial());
+      const boat = mooredCruiser(0x7b8f86, paletteMaterial());
       boat.name = 'keyWreck';
       boat.position.set(w.x, w.y, w.z);
       boat.rotation.set(w.pitch, w.rot + Math.PI / 2, w.roll, 'YXZ');

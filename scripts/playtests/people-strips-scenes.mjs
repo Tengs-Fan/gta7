@@ -8,7 +8,92 @@ const fire = (gun, at = 0.6) => ({
   input: new Function('f', `return { aim: true, firePressed: f === 2, fire: f >= 2 && f < 20 };`),
 });
 
+/** In at `press` and out at `off` (steps), from `out` m to the car's left and `ahead` m along it. */
+const door = ({ kind = 'sedan', out = 1.6, ahead = 0.3, press = 0, off = 100, driver = false, eye, at = [0.7, 0.85, 0], every = press < 0 ? 6 : 7 }) => ({
+  eye, at, fov: 40, player: true, frames: 15, cols: 5, size: [440, 360], every, warm: Math.max(100, 60 - press),
+  setup: new Function('k', `const v = k.v = k.sim.spawnVehicle('${kind}', k.home.x, k.home.z, 0); v.persistent = true; const p = k.sim.player.pos; p.x = k.home.x + ${out} * (1 + (v.halfW - 0.9) * 0.6); p.z = k.home.z + ${ahead}; if (${driver}) k.sim.seat(k.person(5, 0), v, 0);`),
+  input: new Function('f', `return { enterExit: f === ${press} || f === ${off} };`),
+});
+
+/** Two on a bike, standing or on the move: from its left, ahead, its right and behind, then the hands and the feet. */
+const EYES = [[[3.0, 1.2, 0.2], [0, 0.8, 0]], [[1.7, 1.5, 2.6], [0, 0.85, 0]], [[-3.0, 1.2, 0.2], [0, 0.8, 0]], [[1.6, 1.7, -2.6], [0, 0.85, 0]], [[0.95, 1.55, 1.15], [0.12, 1.05, 0.25]], [[1.1, 0.75, 0.9], [0.12, 0.4, 0]], [[-0.95, 1.6, 0.95], [-0.12, 1.05, 0.25]], [[-1.1, 0.75, 0.9], [-0.12, 0.4, 0]]];
+const riders = (kind, { two = true, go = 0, height = 1 } = {}) => ({
+  eye: EYES[0][0], at: EYES[0][1], fov: 40, frames: 8, cols: 4, size: [540, 460], every: 12, player: true, warm: go ? 70 : 60,
+  setup: new Function('k', `const v = k.v = k.track = k.sim.spawnVehicle('${kind}', k.home.x, k.home.z, 0); v.persistent = true; k.eyes = ${JSON.stringify(EYES)}; const p = k.sim.player; p.pos.x = v.pos.x; p.pos.z = v.pos.z; k.sim.seat(p, v, 0); if (${two}) k.sim.seat(k.person(4, 0, { height: ${height} }), v, 1);`),
+  each: (f, k) => { const e = k.eyes[Math.min(7, Math.max(0, Math.floor((f + 1) / 12)))]; k.eye = e[0]; k.at = e[1]; },
+  input: new Function('f', `return { throttle: ${go} };`),
+});
+
+/** The player from the side, going one way and then as `keys` says (by frame). */
+const steps = (keys, { eye = [4.6, 1.3, 0.4], at = [0, 0.95, 0.2], frames = 18, every = 4, warm = 70 } = {}) => ({
+  eye, at, fov: 34, player: true, frames, cols: 9, size: [240, 330], every, warm,
+  setup: (k) => { k.track = k.sim.player; },
+  input: new Function('f', `return (${keys})(f);`),
+});
+
+/** The player and someone `d` m ahead whose id gives him a nature in [lo, hi) (PedSystem.struckBy), pressing at the frames `at`. */
+const brawl = ({ d = 1.2, lo = 0.45, hi = 1, press = [0, 20, 40], run = false, aim = false, role = 'civilian', eye = [5.2, 1.6, 1.1], frames = 24, every = 4, who = 1 }) => ({
+  eye, at: [0, 0.95, 1.1], fov: 38, player: true, frames, cols: 6, size: [420, 330], every, warm: role === 'gang' ? 6 : 40,
+  setup: new Function('k', `
+    k.track = k.sim.player; const sim = k.sim; const p = sim.player; p.health = p.maxHealth;
+    const hash = (id) => { let h = 0x9e3779b9; for (const x of [id, 77]) { let q = Math.imul(x, 0xcc9e2d51); q = (q << 15) | (q >>> 17); q = Math.imul(q, 0x1b873593); h ^= q; h = (h << 13) | (h >>> 19); h = (Math.imul(h, 5) + 0xe6546b64) | 0; } h ^= 2; h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+    for (let n = 0; n < ${who}; n++) for (let i = 0; i < 300; i++) {
+      const c = k.person(n ? (n % 2 ? 1.3 : -1.3) : 0, ${d} + n * 0.4, { role: '${role}', brain: true, heading: Math.PI });
+      const h = hash(c.id);
+      if ('${role}' === 'gang' || (h >= ${lo} && h < ${hi})) { const b = sim.peds.makeGangBrain(c.pos.x, c.pos.z); b.brave = '${role}' === 'gang'; b.mode = 'idle'; b.modeTimer = 1e6; c.brain = b; if ('${role}' === 'gang') sim.peds.fight(c, p); break; }
+      k.made.pop(); sim.removeCharacter(c);
+    }`),
+  input: new Function('f', `return { aim: ${aim}, moveZ: ${run} && f < 0 ? 1 : 0, sprint: ${run}, firePressed: ${JSON.stringify(press)}.includes(f) };`),
+});
+
 export const SCENES = {
+  duck: { eye: [3.4, 1.7, 3.0], at: [0.2, 0.95, 0.2], fov: 30, frames: 12, cols: 6, size: [420, 330], every: 5, setup: (k) => { const v = k.sim.spawnVehicle('sedan', k.home.x, k.home.z, 0); v.persistent = true; k.sim.seat(k.person(5, 0), v, 0); }, each: (f, k) => { k.made[0].act = f > 4 && f < 44 ? 'duck' : 'none'; } },
+  bailOut: { eye: [6.2, 1.8, 3.4], at: [1.4, 0.9, 0.6], fov: 44, frames: 16, cols: 4, size: [520, 360], every: 6, setup: (k) => { const v = k.v = k.sim.spawnVehicle('sedan', k.home.x, k.home.z, 0); v.persistent = true; k.sim.seat(k.person(5, 0), v, 0); }, each: (f, k) => { const c = k.made[0]; if (f === 4) { k.sim.unseat(c); c.pos.x = k.v.pos.x + k.v.halfW + 0.7; c.pos.z = k.v.pos.z; c.act = 'none'; k.v.doorOpen = true; } if (f < 4) c.act = 'duck'; if (f > 6) { c.heading = 0.5; c.moveX = Math.sin(0.5); c.moveZ = Math.cos(0.5); c.moveSpeed = 5.6; } if (f === 80) k.v.doorOpen = false; } },
+  crouchMove: steps('(f) => ({ crouch: f >= 0 && f < 130, moveZ: f > 24 && f < 100 ? 1 : 0 })', { every: 8, warm: 40 }),
+  crouchAim: { eye: [2.6, 1.3, 1.6], at: [0, 0.8, 0.2], fov: 40, player: true, frames: 10, cols: 5, size: [360, 330], every: 6, setup: (k) => { k.g.give('rifle'); k.sim.player.inventory.current = 'rifle'; k.track = k.sim.player; }, input: (f) => ({ crouch: true, aim: f > 14, firePressed: f === 40, fire: f >= 40, moveX: f > 46 ? 1 : 0 }) },
+  crouchPistol: { eye: [2.0, 1.3, 2.0], at: [0, 0.8, 0.2], fov: 40, player: true, frames: 5, cols: 5, size: [360, 330], every: 8, setup: (k) => { k.g.give('pistol'); k.sim.player.inventory.current = 'pistol'; k.track = k.sim.player; }, input: (f) => ({ crouch: true, aim: true, pitch: f > 20 ? 0.4 : 0 }) },
+  crouchView: { playerCamera: true, player: true, frames: 6, cols: 3, size: [640, 360], every: 10, setup: (k) => { const v = k.sim.spawnVehicle('sedan', k.home.x, k.home.z + 2.2, Math.PI / 2); v.persistent = true; k.g.give('pistol'); k.sim.player.inventory.current = 'pistol'; }, input: (f) => ({ crouch: f > 12, aim: f > 36 }) },
+  copsLow: { eye: [6, 2.2, 3], at: [0, 0.8, 0.6], fov: 44, frames: 8, cols: 4, size: [440, 330], every: 10, setup: (k) => { for (let i = 0; i < 3; i++) { const c = k.person(-1.6 + i * 1.6, 0, { role: i === 1 ? 'swat' : 'cop', gun: i === 1 ? 'rifle' : 'pistol' }); c.aimYaw = 0; } }, each: (f, k) => { for (const c of k.made) { c.aiming = true; c.crouching = f > 8 && f < 60; } } },
+  brawlRun: brawl({}),
+  brawlLunge: brawl({ d: 2.8, every: 2, frames: 16, press: [0] }),
+  brawlBack: brawl({ lo: 0, hi: 0.25, press: [0], frames: 32, every: 6 }),
+  brawlMeek: brawl({ lo: 0.25, hi: 0.45, press: [0], every: 5 }),
+  brawlGang: brawl({ role: 'gang', d: 3, press: [50, 70, 90, 110, 130], frames: 30, every: 5, who: 2 }),
+  brawlGuard: brawl({ role: 'gang', d: 2.4, press: [], aim: true, frames: 24, every: 5 }),
+  stopRun: steps('(f) => ({ moveZ: f < 0 ? 1 : 0 })'),
+  stopSprint: steps('(f) => ({ moveZ: f < 0 ? 1 : 0, sprint: true })'),
+  startRun: steps('(f) => ({ moveZ: f < 2 ? 0 : 1 })'),
+  turnBack: steps('(f) => ({ moveZ: f < 0 ? 1 : -1 })'),
+  turnSide: steps('(f) => (f < 0 ? { moveZ: 1 } : { moveX: 1 })', { eye: [3.0, 1.6, 3.6] }),
+  turnStand: steps('(f) => ({ moveZ: f < 2 ? 0 : -1 })'),
+  walkKey: steps('(f) => ({ moveZ: f < 50 ? 1 : 0, walk: true })', { every: 5 }),
+  sportbike: riders('sportbike', { go: 0.35 }),
+  scooter: riders('scooter', { go: 0.35 }),
+  sportbikeStill: riders('sportbike'),
+  scooterStill: riders('scooter'),
+  bikeOn: door({ eye: [4.2, 1.6, 2.4], at: [0.6, 0.85, 0], kind: 'sportbike', every: 8 }),
+  scooterOn: door({ eye: [4.2, 1.6, -2.4], at: [0.6, 0.85, 0], kind: 'scooter', every: 8 }),
+  bikeOnNear: door({ eye: [-2.6, 1.5, 1.6], at: [0, 0.9, -0.1], kind: 'sportbike', press: -50, off: 200, every: 6 }),
+  bikeOff: door({ eye: [3.4, 1.5, 2.0], at: [0.5, 0.85, 0], kind: 'sportbike', press: -200, off: 4, every: 6 }),
+  scooterOff: door({ eye: [3.4, 1.5, 2.0], at: [0.5, 0.85, 0], kind: 'scooter', press: -200, off: 4, every: 6 }),
+  pillion: {
+    eye: [3.2, 1.6, -2.2], at: [0.4, 0.85, -0.2], fov: 40, player: true, frames: 24, cols: 6, size: [360, 330], every: 9, warm: 60,
+    setup: (k) => { const v = k.v = k.sim.spawnVehicle('scooter', k.home.x, k.home.z, 0); v.persistent = true; k.sim.seat(k.sim.player, v, 0); k.c = k.person(1.5, -0.6, { heading: -1.5 }); },
+    each: (f, k) => { const { c, v } = k; if (f === 6) k.sim.seat(c, v, 1); if (f === 116) { k.sim.unseat(c); c.pos.x = v.pos.x + 1.1; c.pos.z = v.pos.z - 0.2; c.heading = 0; } },
+  },
+  bikeStop: {
+    eye: [2.9, 1.3, 1.9], at: [0, 0.75, 0], fov: 40, player: true, frames: 18, cols: 6, size: [360, 330], every: 10, warm: 60,
+    setup: (k) => { const v = k.v = k.track = k.sim.spawnVehicle('sportbike', k.home.x, k.home.z, 0); v.persistent = true; k.sim.seat(k.sim.player, v, 0); },
+    input: (f) => (f < 0 ? { throttle: 0.3 } : f < 90 ? { brake: 0.5, handbrake: true } : { throttle: 0.4 }),
+  },
+  bikeShort: riders('sportbike', { height: 0.92 }),
+  scooterGun: {
+    eye: [2.6, 1.6, 2.4], at: [0, 0.9, 0], fov: 40, player: true, frames: 6, size: [360, 400], every: 8, warm: 60,
+    setup: (k) => { const v = k.v = k.track = k.sim.spawnVehicle('scooter', k.home.x, k.home.z, 0); v.persistent = true; const p = k.sim.player; k.sim.seat(p, v, 0); p.inventory.give('pistol', 50); p.inventory.current = 'pistol'; },
+    each: (f, k) => { const p = k.sim.player; p.aimYaw = 1.1; if (f >= 4) p.shotTimer = 0.3; },
+    input: () => ({ throttle: 0.4 }),
+  },
+  bikeOnRight: door({ eye: [-4.2, 1.6, 2.4], at: [-0.6, 0.85, 0], out: -1.6, kind: 'sportbike', every: 8 }),
   walk: { eye: side, setup: (k) => { k.track = k.person(0, 0, { speed: 1.4 }); }, frames: 8, every: 8 },
   hands: { eye: [0.75, 1.15, 0.9], at: [0.1, 1.0, 0.1], fov: 38, size: [420, 420], frames: 4, every: 30, setup: (k) => { k.track = k.person(0, 0); } },
   guns: {
@@ -31,6 +116,9 @@ export const SCENES = {
   fireShotgun: fire('shotgun'),
   reload: { eye: [2.0, 1.6, 2.0], at: [0, 1.15, 0.2], player: true, frames: 8, every: 14, setup: (k) => { k.g.give('rifle'); const p = k.sim.player; p.inventory.current = 'rifle'; p.inventory.slot().clip = 5; k.track = p; }, input: (f) => ({ aim: true, reload: f === 0 }) },
   punch: { eye: [3.2, 1.45, 0.5], at: [0, 1.1, 0.5], player: true, frames: 12, cols: 6, size: [420, 400], every: 3, setup: (k) => { k.track = k.sim.player; k.person(0, 0.95, { heading: Math.PI }); }, input: (f) => ({ firePressed: f % 22 === 0 && f >= 0, fire: false }) },
+  // One wound at 0.05 s, a sixtieth of a second a picture: how soon it shows.
+  flinch: { eye: [3.0, 1.5, 0.4], at: [0, 1.0, -0.1], fov: 40, frames: 14, cols: 7, size: [280, 380], every: 1, setup: (k) => { k.track = null; k.person(0, 0); }, each: (f, k) => { if (f === 2) k.sim.combat.damageCharacter(k.made[0], 30, null, 'bullet', 0, 0, -1); } },
+  faceMan: { eye: [0.55, 1.75, 0.55], at: [0, 1.66, 0], fov: 30, frames: 6, cols: 6, size: [330, 330], every: 9, setup: (k) => { k.track = k.person(0, 0); const w = k.R.crowd.avatars.people?.get('male_adult_04'); if (w) k.R.crowd.avatars.cast?.set(k.track, w); } },
   shotFront: { eye: [4.2, 1.5, 0.4], at: [0, 0.6, -0.4], fov: 40, frames: 12, cols: 6, size: [440, 330], every: 7, setup: (k) => { k.track = null; k.person(0, 0); }, each: (f, k) => { const c = k.made[0]; if (f === 0) k.sim.combat.damageCharacter(c, 30, null, 'bullet', 0, 0, -1); if (f === 24) k.sim.combat.damageCharacter(c, 300, null, 'bullet', 0, 0, -1); } },
   shotRun: { eye: [4.4, 1.5, 0.6], at: [0, 0.55, 0.3], fov: 40, frames: 12, cols: 6, size: [440, 330], every: 7, setup: (k) => { k.track = k.person(0, -1, { speed: 5 }); }, each: (f, k) => { const c = k.made[0]; if (f === 3) k.sim.combat.damageCharacter(c, 300, null, 'bullet', 0.5, 0, 0.8); } },
   shotSide: { eye: [0.6, 1.5, 4.2], at: [0, 0.6, 0], fov: 40, frames: 12, cols: 6, size: [440, 330], every: 7, setup: (k) => { k.track = k.person(0, 0, { gun: 'pistol' }); }, each: (f, k) => { const c = k.made[0]; if (f === 3) k.sim.combat.damageCharacter(c, 300, null, 'bullet', 1, 0, 0); } },
@@ -45,7 +133,31 @@ export const SCENES = {
   phone: { eye: [-0.9, 1.6, 1.9], at: [0, 1.25, 0], frames: 4, every: 20, setup: (k) => { k.track = k.person(0, 0); }, each: (f, k) => { k.track.phoneTimer = 5; } },
   car: { eye: [2.8, 1.75, 2.3], at: [0.3, 0.95, 0.2], fov: 26, size: [560, 420], frames: 2, every: 20, setup: (k) => { const v = k.sim.spawnVehicle('sedan', k.home.x, k.home.z, 0); const c = k.person(3, 0); k.sim.seat(c, v, 0); v.persistent = true; } },
   bike: { eye: [2.4, 1.4, 1.8], at: [0, 0.9, 0], fov: 36, size: [560, 480], frames: 2, every: 20, setup: (k) => { const v = k.sim.spawnVehicle('sportbike', k.home.x, k.home.z, 0); const c = k.person(3, 0); k.sim.seat(c, v, 0); v.persistent = true; } },
-  enter: { eye: [5.2, 1.2, 0.5], at: [1, 0.9, 0], fov: 40, player: true, frames: 10, cols: 5, size: [420, 340], every: 9, setup: (k) => { const v = k.sim.spawnVehicle('sedan', k.home.x, k.home.z, 0); v.persistent = true; k.sim.player.pos.x = k.home.x + 2.4; k.sim.player.pos.z = k.home.z + 0.3; }, input: (f) => ({ enterExit: f === 0 || f === 60 }) },
+enter: door({ eye: [4.2, 1.5, -2.6], out: 1.6, ahead: -0.6 }),
+  enterFront: door({ eye: [3.8, 1.5, 3.2], out: 1.6, ahead: 0.3, press: 0, off: 9999 }),
+  exit: door({ eye: [3.6, 1.6, 3.4], press: -88, off: 6 }),
+  exitBack: door({ eye: [4.0, 1.6, -2.8], press: -88, off: 6, kind: 'compact' }),
+  enterPolice: door({ eye: [4.2, 1.5, -2.6], kind: 'police', off: 9999 }),
+  enterSports: door({ eye: [4.2, 1.5, -2.6], kind: 'sports', off: 9999 }),
+  enterVan: door({ eye: [4.6, 1.8, -2.6], kind: 'van', off: 9999 }),
+  enterTruck: door({ eye: [4.6, 1.8, -2.6], kind: 'pickup', off: 9999 }),
+  enterBus: door({ eye: [-5.4, 1.8, 7.6], at: [-1.3, 1.25, 4.4], out: -1.6, kind: 'bus', off: 9999, every: 11 }),
+  enterBusLeft: door({ eye: [5.5, 3.2, 10.5], at: [-0.6, 1.1, 4.2], kind: 'bus', off: 9999, every: 13 }),
+  enterTractor: door({ eye: [5.0, 1.9, 2.6], at: [0.8, 1.3, -0.2], kind: 'tractor', off: 9999, every: 10 }),
+  exitTractor: door({ eye: [4.6, 1.9, -3.8], at: [0.9, 1.3, 0], kind: 'tractor', press: -160, off: 6, every: 8 }),
+  tractorGun: {
+    eye: [4.4, 2.2, 2.0], at: [0.5, 1.7, -0.4], fov: 40, frames: 8, cols: 4, size: [520, 420], every: 4,
+    setup: (k) => { const v = k.v = k.sim.spawnVehicle('tractor', k.home.x, k.home.z, 0); v.persistent = true; k.driver = k.person(4, 0, { gun: 'pistol' }); k.sim.seat(k.driver, v, 0); },
+    each: (f, k) => { if (f === 4) k.driver.shotTimer = 0.3; k.driver.aimYaw = 1.4; },
+  },
+  busDriver: { eye: [2.6, 2.0, 8.4], at: [0.3, 1.5, 4.5], fov: 40, frames: 2, cols: 2, size: [620, 480], every: 20, setup: (k) => { const v = k.v = k.sim.spawnVehicle('bus', k.home.x, k.home.z, 0); v.persistent = true; k.sim.seat(k.person(4, 0), v, 0); } },
+  enterRight: door({ eye: [-4.2, 1.5, -2.6], out: -1.6, off: 9999 }),
+  jack: door({ eye: [4.6, 2.0, -4.2], off: 9999, driver: true, ahead: -0.6 }),
+  passengers: {
+    eye: [4.6, 1.9, 3.4], at: [0.4, 0.8, 0], fov: 46, frames: 8, cols: 4, size: [520, 380], every: 9,
+    setup: (k) => { const v = k.v = k.sim.spawnVehicle('police', k.home.x, k.home.z, 0); v.persistent = true; for (let i = 0; i < 4; i++) k.sim.seat(k.person(4, i), v, i); },
+    each: (f, k) => { if (f === 2) k.made.forEach((c, i) => { k.sim.unseat(c); c.state = 'normal'; const s = i % 2 ? -1 : 1; c.pos.x = k.v.pos.x + s * (k.v.halfW + 0.7); c.pos.z = k.v.pos.z + (i < 2 ? 0.3 : -0.8); }); },
+  },
   swim: { eye: [2.6, 1.6, 1.6], at: [0, 0.9, 0], frames: 8, every: 9, setup: (k) => { const w = k.sim.world; let x = k.home.x, z = k.home.z; for (let r = 50; r < 3000; r += 20) { let hit = false; for (let a = 0; a < 16; a++) { const px = k.home.x + Math.sin(a * 0.39) * r, pz = k.home.z + Math.cos(a * 0.39) * r; if (w.waterDepth(px, pz) > 4 && w.waterDepth(px + 15, pz + 15) > 4) { x = px; z = pz; hit = true; break; } } if (hit) break; } const c = k.track = k.person(x - k.home.x, z - k.home.z, { speed: 1.8 }); k.log = [x, z, c.state]; } },
   crowd: { eye: [0, 1.7, 8], at: [0, 1.2, 0], fov: 60, size: [1600, 900], frames: 1, cols: 1, setup: (k) => { for (let i = 0; i < 24; i++) k.person(-5 + (i % 8) * 1.4 + Math.floor(i / 8) * 0.4, -Math.floor(i / 8) * 2.2, { heading: 0.3 - (i % 5) * 0.15 }); } },
   bat: { eye: [2.6, 1.5, 2.0], at: [0, 1.1, 0.2], player: true, frames: 10, cols: 10, size: [250, 400], every: 3, setup: (k) => { k.g.give('bat'); k.sim.player.inventory.current = 'bat'; k.track = k.sim.player; }, input: (f) => ({ firePressed: f === 2 }) },

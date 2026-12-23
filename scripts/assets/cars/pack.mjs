@@ -17,14 +17,17 @@ const LEVELS = [
   { error: 0.018, normal: 0.05, pieces: 2, merge: { gap: 'paint', cup: 'paint', shade: 'paint', pocket: 'plastic', mesh: 'plastic', chrome: 'satin', under: 'plastic', screen: 'glass', back: 'glass' } },
 ];
 
+/** Kinds whose skin is simplified in several passes (the others' files were made in one, and are kept as they are). */
+const AGAIN = new Set(['ambulance', 'firetruck']);
+
 /** The positions' range either side of the origin (m): 16 bits over it, in steps of 0.4 mm. */
 const SPAN = 6.6;
 
 /** `a` in 16-bit steps of `step` over -span..span. (Finer normals than usual: clear paint mirrors every step of them.) */
-const quantized = (a, span, step) => Int16Array.from(a, (v) => Math.max(-32767, Math.min(32767, Math.round(((v / span) * 32767) / step) * step)));
+export const quantized = (a, span, step) => Int16Array.from(a, (v) => Math.max(-32767, Math.min(32767, Math.round(((v / span) * 32767) / step) * step)));
 
 /** Joins corners equal in every attribute; returns indexed arrays. */
-function weld(P, N, U, step = 1e-5) {
+export function weld(P, N, U, step = 1e-5) {
   const map = new Map();
   const index = new Uint32Array(P.length / 3);
   const pick = [];
@@ -66,7 +69,7 @@ function smoothNormals(P, N) {
 }
 
 /** One level of the skin: per finish, an indexed mesh. */
-function skinLevel(car, level) {
+export function skinLevel(car, level) {
   const { V, N, UV, F, label, names } = car;
   const finish = names.map((n) => level.merge[n] ?? n);
   // A vertex for every finish that meets there: the simplifier takes the copies along together.
@@ -102,7 +105,13 @@ function skinLevel(car, level) {
     A.set(Q.subarray(i * 3, i * 3 + 3), i * 5);
     A.set(U.subarray(i * 2, i * 2 + 2), i * 5 + 3);
   }
-  const [out] = MeshoptSimplifier.simplifyWithAttributes(index, P, 3, A, 5, [level.normal, level.normal, level.normal, level.normal, level.normal], null, 0, level.error, ['ErrorAbsolute']);
+  const simplified = (from) => MeshoptSimplifier.simplifyWithAttributes(from, P, 3, A, 5, [level.normal, level.normal, level.normal, level.normal, level.normal], null, 0, level.error, level.flags ?? ['ErrorAbsolute'])[0];
+  let out = simplified(index);
+  // (The simplifier stops long before its error is used up, even on a flat pane: again, while it still takes a twentieth away.)
+  for (let k = 0, before = Infinity; level.again && k < 4 && out.length < before * 0.95; k++) {
+    before = out.length;
+    out = simplified(out);
+  }
   const by = new Map();
   let wedges = 0;
   for (let t = 0; t < out.length; t += 3) {
@@ -129,7 +138,7 @@ function altitude(P, a, b, c) {
   return (2 * Math.sqrt(Math.max(0, h * (h - x) * (h - y) * (h - z)))) / Math.max(x, y, z, 1e-9);
 }
 
-function compact(name, idx, P, N, U) {
+export function compact(name, idx, P, N, U) {
   const m = new Map();
   const index = Uint32Array.from(idx, (i) => {
     if (!m.has(i)) m.set(i, m.size);
@@ -162,11 +171,95 @@ function piecesLevel(car, level, k, whole) {
 }
 
 /**
+ * Turns closed parts built inside out (a tube or a bar wound the wrong way round), or partly so, to face outward: their faces and, with them, their normals.
+ * A part is what hangs together by its edges; it is closed when every edge has two triangles, or lies on x = 0, where its mirrored half meets it.
+ */
+export function outward(g) {
+  const ids = new Map();
+  const id = Array.from({ length: g.P.length / 3 }, (_, i) => {
+    const k = [0, 1, 2].map((c) => Math.round(g.P[i * 3 + c] * 2e4)).join();
+    if (!ids.has(k)) ids.set(k, ids.size);
+    return ids.get(k);
+  });
+  const n = g.index.length / 3;
+  const edges = new Map();
+  for (let t = 0; t < n; t++) {
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [g.index[t * 3 + k], g.index[t * 3 + ((k + 1) % 3)]];
+      if (id[a] === id[b]) continue;
+      const key = `${Math.min(id[a], id[b])}_${Math.max(id[a], id[b])}`;
+      if (!edges.has(key)) edges.set(key, { t: [], mid: Math.abs(g.P[a * 3]) < 2e-4 && Math.abs(g.P[b * 3]) < 2e-4 });
+      edges.get(key).t.push([t, id[a] < id[b]]);
+    }
+  }
+  const beside = Array.from({ length: n }, () => []);
+  const loose = new Uint8Array(n);
+  for (const { t, mid } of edges.values()) {
+    if (t.length === 2 && t[0][0] !== t[1][0]) {
+      beside[t[0][0]].push([t[1][0], t[0][1] === t[1][1]]);
+      beside[t[1][0]].push([t[0][0], t[0][1] === t[1][1]]);
+    } else if (!mid) for (const [q] of t) loose[q] = 1;
+  }
+  const P = g.P;
+  // (By the faces' x, so that the missing cap at x = 0 adds nothing.)
+  const volume = (t) => {
+    const [a, b, c] = [0, 1, 2].map((k) => g.index[t * 3 + k] * 3);
+    return ((P[a] + P[b] + P[c]) / 6) * ((P[b + 1] - P[a + 1]) * (P[c + 2] - P[a + 2]) - (P[b + 2] - P[a + 2]) * (P[c + 1] - P[a + 1]));
+  };
+  const seen = new Uint8Array(n);
+  const [index, N] = [Array.from(g.index), Array.from(g.N)];
+  const [at, U] = [Array.from(g.P), Array.from(g.U)];
+  let turned = 0;
+  for (let s = 0; s < n; s++) {
+    if (seen[s]) continue;
+    seen[s] = 1;
+    const part = [[s, false]];
+    let closed = true;
+    let vol = 0;
+    for (let q = 0; q < part.length; q++) {
+      const [t, over] = part[q];
+      if (loose[t]) closed = false;
+      vol += over ? -volume(t) : volume(t);
+      for (const [o, against] of beside[t]) {
+        if (seen[o]) continue;
+        seen[o] = 1;
+        part.push([o, over !== against]);
+      }
+    }
+    if (!closed || Math.abs(vol) < 1e-9) continue;
+    const copy = new Map();
+    for (const [t, over] of part) {
+      if (over === vol < 0) continue;
+      turned++;
+      const tri = [0, 2, 1].map((k) => {
+        const v = g.index[t * 3 + k];
+        if (!copy.has(v)) {
+          copy.set(v, at.length / 3);
+          at.push(...P.slice(v * 3, v * 3 + 3));
+          N.push(...Array.from(g.N.slice(v * 3, v * 3 + 3), (x) => -x));
+          U.push(...g.U.slice(v * 2, v * 2 + 2));
+        }
+        return copy.get(v);
+      });
+      index.splice(t * 3, 3, ...tri);
+    }
+  }
+  if (turned === 0) return g;
+  if (process.env.PARTS) console.log(`    turned outward: ${turned} of ${n} ${g.name}`);
+  // (Without the corners nothing uses any more.)
+  const used = [...new Set(index)];
+  const to = new Map(used.map((v, i) => [v, i]));
+  const pick = (A, w) => Float32Array.from(used.flatMap((v) => A.slice(v * w, v * w + w)));
+  return { name: g.name, index: Uint32Array.from(index, (v) => to.get(v)), P: pick(at, 3), N: pick(N, 3), U: pick(U, 2) };
+}
+
+/**
  * The mesh with no normal of a corner turned away from its triangle, and no triangle without an area: where normals of a
  * triangle oppose each other there is a point between them with none, whose shading is not a number, and one such pixel
  * blacks out the whole picture (bloom spreads it).
  */
-function faced(g) {
+export function faced(part) {
+  const g = outward(part);
   const [P, N, U] = [Array.from(g.P), Array.from(g.N), Array.from(g.U)];
   const index = [];
   for (let t = 0; t < g.index.length; t += 3) {
@@ -193,7 +286,66 @@ function faced(g) {
   return { name: g.name, index: Uint32Array.from(index), P: Float32Array.from(P), N: Float32Array.from(N), U: Float32Array.from(U) };
 }
 
-function join(name, list) {
+/**
+ * The mesh with an edge along each of the segments `cuts` (pairs of points z, y, seen from the side): the triangles
+ * that cross one are parted there. A door cut out along them has a clean edge.
+ */
+function parted(g, cuts) {
+  const [P, N, U] = [Array.from(g.P), Array.from(g.N), Array.from(g.U)];
+  let index = Array.from(g.index);
+  for (const [[az, ay], [bz, by]] of cuts) {
+    const len = Math.hypot(bz - az, by - ay);
+    const off = (i) => ((P[i * 3 + 2] - az) * (by - ay) - (P[i * 3 + 1] - ay) * (bz - az)) / len;
+    const along = (i) => ((P[i * 3 + 2] - az) * (bz - az) + (P[i * 3 + 1] - ay) * (by - ay)) / len;
+    const made = new Map();
+    const between = (a, b) => {
+      const key = a < b ? `${a},${b}` : `${b},${a}`;
+      let v = made.get(key);
+      if (v === undefined) {
+        made.set(key, (v = P.length / 3));
+        const [i, j] = a < b ? [a, b] : [b, a];
+        const w = off(i) / (off(i) - off(j));
+        for (let k = 0; k < 3; k++) P.push(P[i * 3 + k] + (P[j * 3 + k] - P[i * 3 + k]) * w);
+        const n = [0, 1, 2].map((k) => N[i * 3 + k] + (N[j * 3 + k] - N[i * 3 + k]) * w);
+        const l = Math.hypot(...n) || 1;
+        N.push(...n.map((x) => x / l));
+        for (let k = 0; k < 2; k++) U.push(U[i * 2 + k] + (U[j * 2 + k] - U[i * 2 + k]) * w);
+      }
+      return v;
+    };
+    const next = [];
+    for (let t = 0; t < index.length; t += 3) {
+      const tri = [index[t], index[t + 1], index[t + 2]];
+      const s = tri.map((i) => (Math.abs(off(i)) < 1e-3 ? 0 : Math.sign(off(i))));
+      const at = tri.map(along);
+      if (!(s.includes(1) && s.includes(-1)) || Math.max(...at) < 0 || Math.min(...at) > len) {
+        next.push(...tri);
+        continue;
+      }
+      for (const sign of [1, -1]) {
+        const poly = [];
+        for (let k = 0; k < 3; k++) {
+          const j = (k + 1) % 3;
+          if (s[k] !== -sign) poly.push(tri[k]);
+          if (s[k] * s[j] < 0) poly.push(between(tri[k], tri[j]));
+        }
+        for (let k = 1; k + 1 < poly.length; k++) next.push(poly[0], poly[k], poly[k + 1]);
+      }
+    }
+    index = next;
+  }
+  return { name: g.name, index: Uint32Array.from(index), P: Float32Array.from(P), N: Float32Array.from(N), U: Float32Array.from(U) };
+}
+
+/** The outlines of the doors between neighbouring `lines`, as segments. */
+function outlines(lines) {
+  const cuts = [];
+  for (const l of lines) for (let i = 0; i + 1 < l.length; i++) cuts.push([l[i], l[i + 1]]);
+  for (let k = 0; k + 1 < lines.length; k++) cuts.push([lines[k][0], lines[k + 1][0]], [lines[k].at(-1), lines[k + 1].at(-1)]);
+  return cuts;
+}
+
+export function join(name, list) {
   let base = 0;
   const index = [];
   for (const g of list) {
@@ -228,8 +380,10 @@ export async function packCar(raw, kind) {
   // (A bigger vehicle is looked at from further off, and has more of everything.)
   const big = car.meta.length > 5.35;
   LEVELS.forEach((base, k) => {
-    const level = { ...base, error: base.error * (big ? [2.6, 1.15, 1.4][k] : 1), loose: big ? [5, 1.6, 1.6][k] : 1 };
-    const half = [...skinLevel(car, level), ...piecesLevel(car, level, k, false)];
+    const level = { ...base, again: AGAIN.has(kind), error: base.error * (big ? [2.6, 1.15, 1.4][k] : 1), loose: big ? [5, 1.6, 1.6][k] : 1 };
+    let half = [...skinLevel(car, level), ...piecesLevel(car, level, k, false)];
+    // (Doors open on the two near levels, never on the far one; those along shut lines have the lines' own edges.)
+    if (k < 2 && car.meta.parted) half = half.map((g) => parted(g, outlines(car.meta.doors)));
     const names = [...new Set(half.map((g) => g.name))];
     const parts = { half: names.map((n) => join(n, half.filter((g) => g.name === n))), whole: piecesLevel(car, level, k, true) };
     let count = 0;
@@ -256,7 +410,7 @@ export async function packCar(raw, kind) {
   }
   const m = car.meta;
   for (const [name, x, z] of [['wheelFL', 1, 1], ['wheelFR', -1, 1], ['wheelRL', 1, -1], ['wheelRR', -1, -1]]) scene.addChild(doc.createNode(name).setTranslation([x * m.track, z > 0 ? m.wheelR : (m.rearR ?? m.wheelR), z * m.axle]));
-  scene.setExtras({ lamps: { head: m.head, tail: m.tail } });
+  scene.setExtras({ lamps: { head: m.head, tail: m.tail }, ...(m.doors?.length > 1 ? { doors: m.doors } : {}) });
   await doc.transform(reorder({ encoder: MeshoptEncoder, target: 'size' }));
   doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
   const io = new NodeIO().registerExtensions([EXTMeshoptCompression, KHRMeshQuantization]).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });

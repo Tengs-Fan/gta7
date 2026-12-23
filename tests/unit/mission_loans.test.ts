@@ -347,6 +347,8 @@ describe('a player who never visits a shop', () => {
       sim.update(1 / 60, input({ enterExit: i % 10 === 0 }));
     }
     expect(benny.vehicle, 'pulled out of his car').toBeNull();
+    // (Which seat of it he is on his way into depends on the tick Benny came out.)
+    stepUntil(sim, () => sim.player.state !== 'entering', 4);
     if (sim.player.vehicle) sim.playerCtl.ejectPlayer(true);
     // After him on foot, fists only.
     let punches = 0;

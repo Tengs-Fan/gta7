@@ -9,6 +9,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bodies  # noqa: E402
 import service  # noqa: E402
+from carkit import smooth_line  # noqa: E402
 
 KINDS = {**bodies.KINDS, **service.KINDS}
 
@@ -39,6 +40,20 @@ def lens_uv(c, s, name, end):
     return np.clip(np.stack([(u - lo) / (hi - lo), 0.5 + (v - m) / hh], 1), 0, 1)
 
 
+def door_lines(c):
+    """The hinged doors' shut lines, front to back, as points (z, y) up from the sill: the game cuts the doors out along them."""
+    if c.hinges:
+        return c.hinges
+    foot = max((y for _, y in c.door_foot), default=0)
+    out = []
+    for d in c.doors[:c.hinged]:
+        P = smooth_line(d)
+        P = P[P[:, 1] > foot + 0.01]
+        keep = sorted({*range(0, len(P), 4), len(P) - 1})
+        out.append([[round(float(P[0][0]), 4), round(foot, 4)], *P[keep].round(4).tolist()])
+    return out
+
+
 def write(path, c, s, pieces):
     """The left half's skin (indexed, a part per triangle) and the loose pieces, for pack.mjs."""
     blob, head = [], {'arrays': {}, 'pieces': []}
@@ -62,7 +77,7 @@ def write(path, c, s, pieces):
     put('label', s.label[keep], np.uint32)
     head['names'] = s.names
     size = lambda o: (np.array([q[:2] for q in o]).max(0) - np.array([q[:2] for q in o]).min(0)).round(4).tolist()
-    head['meta'] = {'spec': c.spec, 'wheelR': c.R, 'rearR': c.rear_r or c.R, 'length': c.L, 'head': size(c.head), 'tail': size(c.tail_lamp), 'track': 0.85 * c.WIDTH / 2, 'axle': c.a}
+    head['meta'] = {'spec': c.spec, 'wheelR': c.R, 'rearR': c.rear_r or c.R, 'length': c.L, 'head': size(c.head), 'tail': size(c.tail_lamp), 'track': 0.85 * c.WIDTH / 2, 'axle': c.a, 'doors': door_lines(c), 'parted': bool(c.hinges)}
     for i, p in enumerate(q for p in pieces for q in (p, getattr(p, 'extra', None)) if q is not None):
         P, NN, U = p.arrays()
         put(f'P{i}', P, np.float32)

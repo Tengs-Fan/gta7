@@ -82,7 +82,10 @@ export const CAST = {
     f: ['female_adult_01', 'female_adult_02', 'female_adult_03', 'female_adult_04', 'female_adult_05', 'female_adult_07', 'female_adult_08', 'female_adult_09', 'female_adult_11', 'female_adult_12', 'female_adult_13', 'female_adult_14', 'female_adult_15', 'female_adult_17', 'business_female_01', 'female_party_02', 'sports_female_02'],
   },
 } as const;
+/** The story's contacts (sim/missions/people.ts), whom nobody else looks like. */
+export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'] };
 
+const X = new THREE.Vector3(1, 0, 0);
 const LIDS = [[0, 1], [1, 1], [0, -1], [1, -1]] as const;
 const T = {
   a: V(), b: V(), c: V(), s: V(), up: V(), target: V(), mid: V(), hinge: V(), eye: V(), q: Q(), r: Q(), body: Q(), head: Q(),
@@ -91,6 +94,27 @@ const T = {
 
 export type MaterialPatch = (shader: THREE.WebGLProgramParametersWithUniforms) => void;
 
+/** The hair's cards are drawn from this far along the atlas on (scripts/assets/people/export.py, CELL). */
+const CARDS_U = 0.875;
+
+/**
+ * Turns the normals of the hair's cards out from the head. A card is a flat strip standing at any angle to the hair about
+ * it, and with its own normals one lay pale or black as a slab across the rest; lit as the head under them is, they
+ * read as one head of hair.
+ */
+function brushed(g: THREE.BufferGeometry, rig: Rig): void {
+  const [uv, pos, nor] = [g.getAttribute('uv'), g.getAttribute('position'), g.getAttribute('normal')];
+  const c = rig.restP[HEAD]!;
+  const n = new THREE.Vector3();
+  for (let i = 0; i < uv.count; i++) {
+    if (uv.getX(i) <= CARDS_U || uv.getY(i) >= 1) continue;
+    // (Hair hanging past the jaw faces out, not down.)
+    n.set(pos.getX(i) - c.x, Math.max(0, pos.getY(i) - c.y - 0.06), pos.getZ(i) - c.z - 0.01).normalize();
+    nor.setXYZ(i, n.x, n.y, n.z);
+  }
+  nor.needsUpdate = true;
+}
+
 /** Something CrowdView has a rider's hand hold: where it is, how, and which way his elbow goes. */
 interface Hold {
   on: boolean;
@@ -98,6 +122,8 @@ interface Hold {
   grip: Grip;
   pole: THREE.Vector3;
 }
+
+const skinsOf = (m: THREE.MeshStandardMaterial): THREE.Texture[] => [...new Set([m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap])].filter((t) => t !== null);
 
 export class AvatarCrowd {
   readonly group = new THREE.Group();
@@ -121,10 +147,13 @@ export class AvatarCrowd {
   private readonly head = new THREE.Matrix4();
   private hasBody = false;
   private hasHead = false;
+  private curl = 0;
   private readonly limbs = Array.from({ length: 4 }, () => ({ on: false, mid: V(), end: V(), side: V(), q: Q() }));
   private readonly pending = { root: V(), mid: V(), side: V() };
   private readonly holds = Array.from({ length: 2 }, (): Hold => ({ on: false, m: new THREE.Matrix4(), grip: { q: Q(), wrist: V(), pose: HAND.grip }, pole: V() }));
   private readonly act: Act = makeAct();
+  /** Skins not on the graphics card yet, the first people's last. */
+  private skins: THREE.Texture[] = [];
   /** What falling bodies land on and lean against (CrowdView.bindGround). */
   solid: Solid | null = null;
 
@@ -144,6 +173,16 @@ export class AvatarCrowd {
 
   get ready(): boolean {
     return this.people.size > 0;
+  }
+
+  /** The next skin to upload, or undefined: the renderer takes one a frame, so nobody's costs a hitch as he first comes into view. */
+  nextSkin(): THREE.Texture | undefined {
+    return this.skins.pop();
+  }
+
+  /** The graphics card lost them all: once more. */
+  reupload(): void {
+    this.skins = [...this.people.values()].flatMap((p) => skinsOf(p.lods[0]!.mesh.material as THREE.MeshStandardMaterial)).reverse();
   }
 
   get drawn(): number {
@@ -173,7 +212,7 @@ export class AvatarCrowd {
     };
     depth.customProgramCacheKey = () => 'people-depth';
     // What contactShadows.ts draws him with: the shade in corners falls behind him, not through him, and under his feet.
-    const contact = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide, blending: THREE.NoBlending });
+    const contact = new THREE.MeshNormalMaterial({ blending: THREE.NoBlending });
     contact.customProgramCacheKey = () => 'people-contact';
     for (let i = 0; i < LOD_COUNT; i++) {
       const src = scene.getObjectByName(`lod${i}`) as THREE.Mesh | undefined;
@@ -182,12 +221,20 @@ export class AvatarCrowd {
         material = src.material as THREE.MeshStandardMaterial;
         material.transparent = false;
         material.alphaTest = 0.4;
-        material.side = THREE.DoubleSide;
+        // (A card of hair has both its faces in the mesh, each drawn from its own side alone.)
+        material.side = material.shadowSide = THREE.FrontSide;
         if (material.map) material.map.anisotropy = 4;
         material.onBeforeCompile = (shader) => {
           this.patch(shader);
           this.skin(shader, true);
           this.dress(shader, name);
+          // (Hair is near black, and what the sky and the sun lay on it showed each lit card as a grey patch on the shaded ones.)
+          shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+	if ( vMapUv.x > ${CARDS_U} ) {
+		material.specularColor *= 0.3;
+		material.specularColorBlended *= 0.3;
+		material.specularF90 *= 0.3;
+	}`);
         };
         material.customProgramCacheKey = () => 'people';
         const { map } = material;
@@ -203,6 +250,7 @@ export class AvatarCrowd {
       }
       const geometry = new THREE.InstancedBufferGeometry();
       geometry.setIndex(src.geometry.index);
+      brushed(src.geometry, rig);
       for (const [from, to] of [['position', 'position'], ['normal', 'normal'], ['uv', 'uv'], ['_bone', 'aBone'], ['_weight', 'aWeight']] as const) geometry.setAttribute(to, src.geometry.getAttribute(from));
       const row = new Float32Array(MAX_EACH);
       const fade = new Float32Array(MAX_EACH);
@@ -224,6 +272,7 @@ export class AvatarCrowd {
     writeHandPoses(rig, this.motions.hands, this.fingers.image.data as Float32Array, at * HAND_TEXELS * 4);
     this.fingers.needsUpdate = true;
     this.people.set(name, { name, woman: name.includes('female'), rig, at, lods });
+    this.skins.unshift(...skinsOf(material!));
   }
 
   private skin(shader: THREE.WebGLProgramParametersWithUniforms, lit: boolean): void {
@@ -320,6 +369,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     const kind = c.state === 'inVehicle' ? c.vehicle?.kind : undefined;
     if (local) list = CAST.player;
     else if (c.role === 'player') list = CAST.guest;
+    else if (CONTACT_CAST[c.contact]) list = CONTACT_CAST[c.contact]!;
     else if (c.role === 'cop' || c.role === 'gang') list = CAST[c.role][sex];
     else if (c.role === 'swat') list = CAST.swat;
     else if (c.role === 'mission') list = CAST.mission;
@@ -368,6 +418,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     }
     this.now = s;
     this.posed = this.hasBody = this.hasHead = false;
+    this.curl = 0;
     for (const l of this.limbs) l.on = false;
     for (const h of this.holds) h.on = false;
     return true;
@@ -401,6 +452,11 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     h.m.copy(m);
     h.grip = grip;
     h.pole.copy(pole);
+  }
+
+  /** The back of whoever is being posed bends by `curl` (rad) from his hips up to his chest, which is as CrowdView puts his trunk. */
+  bend(curl: number): void {
+    this.curl = curl;
   }
 
   /** A body part CrowdView has put at `m`: the joints it stands for. */
@@ -573,7 +629,12 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     const up = T.up.set(0, 1, 0).applyQuaternion(body);
     // His own hips, a little higher or lower than the simulation's.
     p[PELVIS]!.addScaledVector(up, (rig.restP[PELVIS]!.y - SKELETON.hipY) * k);
-    for (const b of [PELVIS, SPINE, SPINE1, CHEST, ...CLAVICLES]) q[b]!.copy(body).multiply(rig.restQ[b]!);
+    for (const b of [PELVIS, SPINE, SPINE1, CHEST, ...CLAVICLES]) {
+      q[b]!.copy(body);
+      const back = b === PELVIS ? 1 : b === SPINE ? 0.62 : b === SPINE1 ? 0.28 : 0;
+      if (this.curl && back) q[b]!.multiply(T.r.setFromAxisAngle(X, -this.curl * back));
+      q[b]!.multiply(rig.restQ[b]!);
+    }
     if (this.hasHead) this.head.decompose(T.a, T.head, T.s);
     else T.head.copy(body);
     q[HEAD]!.copy(T.head).multiply(rig.restQ[HEAD]!);

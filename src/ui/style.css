@@ -2216,6 +2216,77 @@ body {
   opacity: 0;
 }
 
+/* A scene with one of the story's contacts (Hud.updateDrive): the picture between two bars, with nothing on it but the
+   line being said and the keys that move it on. */
+.letterbox i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 10vh;
+  background: #000;
+  transform: translateY(-100%);
+  transition: transform 0.35s ease-out;
+}
+.letterbox i + i {
+  top: auto;
+  bottom: 0;
+  transform: translateY(100%);
+}
+.hud.scene .letterbox i {
+  transform: none;
+}
+.hud.scene .hud-right,
+.hud.scene .hud-left,
+.hud.scene .radar,
+.hud.scene .navigation,
+.hud.scene .drive-panel,
+.hud.scene .radio,
+.hud.scene .objective,
+.hud.scene .zone,
+.hud.scene .district,
+.hud.scene .crosshair {
+  visibility: hidden;
+}
+/* A job's title stands in the corner of its first scene: across the middle it lies over their faces. */
+.hud .big.aside {
+  text-align: left;
+  padding-left: 4vw;
+}
+
+.hud .big.aside::before {
+  flex: 0 0 12.5vh;
+}
+
+.hud .big.aside .t,
+.hud .big.aside .s {
+  align-self: flex-start;
+}
+
+.hud .big.aside .t {
+  font-size: clamp(28px, min(3.6vw, 7vh), 54px);
+}
+
+.hud .big.aside .s {
+  font-size: clamp(16px, min(1.5vw, 3vh), 22px);
+  margin-top: 0;
+}
+
+.hud.scene .subtitle {
+  bottom: calc(10vh + 14px);
+}
+.hud.hud.scene .quick-controls {
+  right: 26px;
+  bottom: calc(5vh - 15px);
+  max-width: none;
+  background: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .letterbox i {
+    transition: none;
+  }
+}
+
 .quick-controls > span {
   white-space: nowrap;
 }
