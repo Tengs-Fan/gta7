@@ -218,8 +218,8 @@ float landWet = 0.0;
 float lN( vec2 p ) { return texture2D( uGroundNoise, p ).r; }`;
 
 /**
- * The grass: the PBR set's albedo turned by the land map and the noise. 1 sample of the map, 6 of the noise and 3 of the
- * scans on every tier (the lawn patch it replaces took 9), 3 more on High.
+ * The grass: the PBR set's albedo turned by the land map and the noise. On every tier 1 sample of the map, 4 of the noise and 1
+ * of the scans, on High 4 more of the noise and 1 more of the scans; by the lake 1 of its map and 1 more of the scans.
  */
 const LAND_GRASS = /* glsl */ `
 {
@@ -253,11 +253,17 @@ const LAND_GRASS = /* glsl */ `
   col = mix( col, vec3( 0.045, 0.071, 0.033 ), weeds * 0.6 ) * blade;
   col *= mix( 0.84, 1.12, mid ) * mix( 0.9, 1.1, macro );
   // Two scans of one picture: dirt and needles as they lie, and from further off at another scale, so no tile shows.
+  // Medium and Low take the second, and the clumps' noise, from the noise they have.
   vec3 scan = texture2D( uLandScan, lp / 3.4 ).rgb;
+#ifdef LAND_DETAIL
   vec3 scan2 = texture2D( uLandScan, lp.yx / 13.7 ).rgb;
+  float clump = lN( lp * 0.9 + 0.21 );
+#else
+  vec3 scan2 = vec3( mix( 0.36, 0.64, patchy ) );
+  float clump = fray;
+#endif
   // The verges: longer grass, yellower, in clumps darker at their feet.
   float verge = land.r * smoothstep( 0.25, 0.6, land.r + ( fray - 0.5 ) * 0.5 );
-  float clump = lN( lp * 0.9 + 0.21 );
   vec3 rough = col * mix( vec3( 0.62, 0.66, 0.55 ), vec3( 1.3, 1.2, 0.95 ), smoothstep( 0.35, 0.7, clump ) );
 #ifdef LAND_DETAIL
   float heads = smoothstep( 0.72, 0.86, lN( lp * 3.1 + 0.83 ) ) * ( 1.0 - smoothstep( 0.02, 0.08, length( fwidth( lp ) ) ) );
