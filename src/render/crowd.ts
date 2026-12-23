@@ -1010,6 +1010,8 @@ const ROCKET_RELOAD = [0, 0.25, 0.35, 0.6, 0.8, 1] as const;
 
 /** A knocked-down scanned body starts to get up this long (s) before the simulation has him on his feet. */
 const UP_BEFORE = 0.7;
+/** The ankles of someone sitting in a car, over the ground (m). */
+const FOOTWELL = 0.38;
 /** The eye over the barrel's line, looking along the sights of a shouldered gun (m). */
 const SIGHT_UP = 0.075;
 /** Faces turn to what they look at for those at least this tall on screen (pixels), and to the player within this far (m). */
@@ -2295,7 +2297,7 @@ export class CrowdView {
     const blow = punching ? clamp(1 - c.punchTimer / PUNCH_TIME, 0, 1) : -1;
     const combo = (((c.meleeCombo + 2) % 3) + 3) % 3;
     const calm = up && !armed && !held && !fists;
-    const texting = calm && c.speed < 0.3 && c.sit <= 0 && c.role === 'civilian' && (mode === 'idle' || mode === 'cross') && hash(c.id, 41) < 0.4;
+    const texting = calm && c.speed < 0.3 && c.sit <= 0 && c.role === 'civilian' && c.hailTimer <= 0 && (mode === 'idle' || mode === 'cross') && hash(c.id, 41) < 0.4;
     const phone = calm && c.phoneTimer > 0;
 
     a.x = c.pos.x;
@@ -2333,7 +2335,7 @@ export class CrowdView {
       lean -= r.lean * kick;
       yaw -= r.twist * kick;
     }
-    a.lunge = fists ? 0.17 * guardOut.out : 0;
+    a.lunge = fists ? 0.26 * guardOut.out : 0;
     a.aim = aim || fists || swingAt >= 0 ? 1 : 0;
     a.chest.setFromEuler(S.e.set(lean, yaw, 0, 'YXZ'));
     a.stance = aim || fists ? 1 : 0;
@@ -2520,7 +2522,7 @@ export class CrowdView {
           const from = side ? S.shR : S.shL;
           S.d2.set(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(0.72 * s).add(S.chest).setY(S.chest.y + 0.15 * s).sub(from).normalize();
           along.lerp(S.d2, g.out);
-          S.d2.multiplyScalar(0.58 * s).add(from);
+          S.d2.multiplyScalar(0.66 * s).add(from);
           at.lerp(S.d2, g.out);
           // The fist turns over on the way: the knuckles up as it lands.
           thumb.lerp(S.d2.copy(left).multiplyScalar(-sg), g.out);
@@ -3458,7 +3460,7 @@ export class CrowdView {
   /** Someone hit (the simulation's damage event), pushed the way (x, z) points: his body gives way to it. */
   noteHit(c: Character, x: number, z: number, loss: number, zone: string, kind: string): void {
     const l = Math.hypot(x, z);
-    if (l > 1e-3) this.avatars.struck(c, x / l, z / l, clamp(loss / 60, 0.25, 1), zone, kind);
+    if (l > 1e-3) this.avatars.struck(c, x / l, z / l, clamp(loss / 60, kind === 'melee' ? 0.6 : 0.3, 1), zone, kind);
   }
 
   /** Shares the sea's wave uniforms, so swimmers ride the waves the sea draws. */
@@ -3584,8 +3586,10 @@ export class CrowdView {
       const hip = (sd > 0 ? S.hipL : S.hipR).copy(P).addScaledVector(S.vleft, sd * hx);
       S.knee.copy(hip).addScaledVector(S.vfwd, SKELETON.thigh * s).addScaledVector(S.vup, 0.04 * s).addScaledVector(S.vleft, sd * 0.03);
       if (this.avatars.posing) {
-        // A scanned body's legs go on into the footwell.
-        S.ankle.copy(S.knee).addScaledVector(S.vfwd, 0.3 * s).addScaledVector(S.vup, -0.24 * s);
+        // A scanned body's legs go on into the footwell, the knees up as they are in a low seat.
+        S.knee.copy(hip).addScaledVector(S.vfwd, SKELETON.thigh * 0.94 * s).addScaledVector(S.vup, SKELETON.thigh * 0.34 * s).addScaledVector(S.vleft, sd * 0.05);
+        const drop = clamp(seat.y + SKELETON.thigh * 0.34 * s - FOOTWELL, 0, SKELETON.shin * 0.9 * s);
+        S.ankle.copy(S.knee).addScaledVector(S.vfwd, Math.sqrt((SKELETON.shin * s) ** 2 - drop * drop)).addScaledVector(S.vup, -drop);
         this.leg(hip, S.knee, S.ankle, S.vleft, c);
         this.put(this.parts.shoe, S.inst.copy(vrot).multiply(S.rot.makeRotationX(-0.5)).setPosition(S.ankle), 0xffffff);
       } else this.leg(hip, S.knee, null, S.vleft, c);

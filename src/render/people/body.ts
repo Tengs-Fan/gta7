@@ -89,6 +89,9 @@ export function hash(id: number, salt: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+/** To and fro in the middle of a clip that starts and ends with the arms down. */
+const middleOf = (time: number, own: number): number => 0.5 + 0.1 * Math.sin(time * 0.6 + own * 6.28);
+
 const T = {
   a: V(), b: V(), c: V(), d: V(), e: V(), hip: V(), mid: V(), hinge: V(), pole: V(), t: V(), u: V(), f: V(), old: V(), oldHinge: V(),
   q: Q(), r: Q(), s: Q(), t2: Q(), yaw: Q(), un: Q(), low: Q(), high: Q(), full: Q(), e1: new THREE.Euler(0, 0, 0, 'YXZ'), m: new THREE.Matrix4(),
@@ -148,7 +151,8 @@ export class Body {
   doll: Ragdoll | null = null;
   private rise = 0;
 
-  readonly hands: [{ pose: HandPose; from: HandPose; t: number }, { pose: HandPose; from: HandPose; t: number }] = [{ pose: HAND.relaxed, from: HAND.relaxed, t: 1 }, { pose: HAND.relaxed, from: HAND.relaxed, t: 1 }];
+  /** Each hand's shape, the one it comes from and how far it has come, and the one it was last told to take. */
+  readonly hands = [0, 1].map(() => ({ pose: HAND.relaxed as HandPose, from: HAND.relaxed as HandPose, t: 1, next: HAND.relaxed as HandPose }));
   readonly eyes = { yaw: 0, pitch: 0, blink: 0, jaw: 0 };
   private blinkAt: number;
   frame = -10;
@@ -267,7 +271,14 @@ export class Body {
     } else chain(rig, k, q, p);
     this.face(act, dt, time, mode);
     this.wasDt = dt;
-    for (const h of this.hands) h.t = Math.min(1, h.t + dt / 0.14);
+    for (const h of this.hands) {
+      if (h.next !== h.pose) {
+        h.from = fresh ? h.next : h.t >= 0.5 ? h.pose : h.from;
+        h.pose = h.next;
+        h.t = 0;
+      }
+      h.t = Math.min(1, h.t + dt / 0.14);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -300,8 +311,8 @@ export class Body {
       // Up out of a crouch.
       const out = smoothstep(0.2, 0.42, this.rise);
       add(M.crouch, own, 1 - out);
-      const stood = smoothstep(0.7, 1, this.rise);
-      add(M.crouchOut, lerp(0.3, 0.92, smoothstep(0.1, 1, this.rise)), out * (1 - stood));
+      const stood = smoothstep(0.75, 1, this.rise);
+      add(M.crouchOut, lerp(0.1, 0.6, smoothstep(0.2, 1, this.rise)), out * (1 - stood));
       this.gait(M, act, v, dt, out * stood * this.walk);
       add(M.stand[0]!, own, out * stood * (1 - this.walk));
     } else if (mode === 'sit') {
@@ -311,9 +322,9 @@ export class Body {
       if (down) add(clip, time / clip.seconds + own * 7, 1);
       else add(M.sitDown, at * 0.92, 1);
     } else if (spot > 0.001) {
-      if (mode === 'talk') here(M.talk[own < 0.5 ? 0 : 1]!, 1);
+      if (mode === 'text') add(M.text, middleOf(time, own), spot);
+      else if (mode === 'talk') here(M.talk[own < 0.5 ? 0 : 1]!, 1);
       else if (mode === 'listen') here(M.listen, 1);
-      else if (mode === 'text') here(M.text, 1);
       else if (mode === 'wave') here(M.wave, 1);
       else {
         // Standing, and every so often a long look up and down the street.
@@ -349,7 +360,7 @@ export class Body {
     // Phone to his ear: the arm (and the tilt of the head) of someone on the phone, on whatever the rest of him does.
     if (this.phone > 0.01) {
       extra.clear();
-      extra.add(M.phone, time / M.phone.seconds + own * 7, 1);
+      extra.add(M.phone, middleOf(time, own), 1);
       const face = T.r.copy(q[CHEST]!).multiply(T.q.copy(extra.q[CHEST]!).normalize().invert());
       for (const b of [CLAVICLES[1], ARMS[1], ARMS[1] + 1, ARMS[1] + 2]) q[b]!.slerp(T.q.copy(extra.q[b]!).normalize().premultiply(face), this.phone);
       q[HEAD]!.slerp(T.q.copy(extra.q[HEAD]!).normalize().premultiply(face), this.phone * 0.8);
@@ -809,10 +820,6 @@ export class Body {
   }
 
   fingers(side: 0 | 1, pose: HandPose): void {
-    const h = this.hands[side]!;
-    if (h.pose === pose) return;
-    h.from = h.t >= 0.5 ? h.pose : h.from;
-    h.pose = pose;
-    h.t = 0;
+    this.hands[side]!.next = pose;
   }
 }

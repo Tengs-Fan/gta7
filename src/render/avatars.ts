@@ -301,7 +301,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     shader.uniforms.clothKeys = { value: clothKeys(name) };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nflat varying vec4 vTop;\nflat varying vec4 vLegs;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n	vTop = boneTexel( ${DYE_AT} );\n	vLegs = boneTexel( ${DYE_AT + 1} );`);
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n	vTop = boneTexel( ${DYE_AT} );\n	vLegs = boneTexel( ${DYE_AT + 1} );\n	// (A jacket's colour stays off his shoes.)\n	int own = int( aBone.x + 0.5 );\n	if ( own == ${LEGS[0] + 2} || own == ${LEGS[0] + 3} || own == ${LEGS[1] + 2} || own == ${LEGS[1] + 3} ) vTop.a = 0.0;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>${CLOTH_PARS}`)
       .replace('#include <map_fragment>', `#include <map_fragment>${CLOTH_MAP}`);

@@ -40,7 +40,10 @@ const kit = () => {
     const pitch = over.pitch ?? 0;
     const inp = { ...neutral, cameraYaw: yaw, aimOrigin: { x: p.pos.x, y: p.pos.y + 1.55, z: p.pos.z }, aimDir: { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(yaw) * Math.cos(pitch) }, ...over };
     sim.update(dt, inp);
+    // (What someone is up to for the picture only: the simulation would think better of it.)
+    for (const c of k.made) if (c.pretend) c.brain = c.pretend;
     R.render(dt, false);
+    for (const c of k.made) if (c.pretend) c.brain = null;
   };
   k.person = (x, z, o = {}) => {
     const c = sim.spawnCharacter(o.role ?? 'civilian', k.home.x + x, k.home.z + z, { skin: 0xf1c27d, shirt: 0xc0392b, pants: 0x2c3e50, hair: 0x3b2a1a, hat: 0, height: o.height ?? 1, build: o.build ?? 1 });
@@ -50,6 +53,7 @@ const kit = () => {
     c.heading = o.heading ?? 0;
     if (o.gun) { c.inventory.give(o.gun, 200); c.inventory.current = o.gun; }
     if (o.speed) { c.moveX = Math.sin(o.toward ?? c.heading); c.moveZ = Math.cos(o.toward ?? c.heading); c.moveSpeed = o.speed; }
+    if (o.pretend) c.pretend = { threat: null, target: null, group: 0, ...o.pretend };
     k.made.push(c);
     return c;
   };
@@ -122,9 +126,10 @@ export default async function (t) {
         ctx.fillText(`${(f / 60).toFixed(2)}s`, (i % cols) * w + 4, Math.floor(i / cols) * h + 14);
         i++;
       }
-      return { url: out.toDataURL('image/jpeg', 0.88), log: k.log };
+      return { url: out.toDataURL('image/jpeg', 0.88), log: k.log, who: [...(k.R.crowd.avatars.states ?? [])].filter(([c]) => k.made.includes(c)).map(([, s]) => s.person?.name) };
     }, src);
     writeFileSync(`${t.out}/${name}.jpg`, Buffer.from(data.url.split(',')[1], 'base64'));
+    console.log(name, data.who.join(' '));
     if (data.log) console.log(name, JSON.stringify(data.log));
   }
 }

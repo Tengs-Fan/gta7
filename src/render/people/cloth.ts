@@ -50,6 +50,7 @@ flat varying vec4 vTop;
 flat varying vec4 vLegs;
 // How much of a texel is cloth of the key's colour, and the light on it.
 vec2 clothAt( vec3 c, vec4 key ) {
+	if ( key.a <= 0.0 ) return vec2( 0.0, 1.0 );
 	float k = dot( c, key.rgb ) / dot( key.rgb, key.rgb );
 	// (How far from the key's colour whatever the light in the photograph: cloth.mjs off.)
 	float off = length( c - key.rgb * k ) / ( length( c ) + 0.03 );
