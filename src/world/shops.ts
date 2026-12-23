@@ -5,7 +5,7 @@
 
 import { CITY_SEED, CURB_H } from './constants';
 import type { StaticCollider, StaticGrid } from './colliders';
-import { inPlanRect, localX, localZ, worldX, worldZ, type Frame } from './frame';
+import { inPlanRect, rectCentre, localX, localZ, worldX, worldZ, type Frame } from './frame';
 import { rectsMinus, type Building, type CityLayout, type Rect, type Side } from './layout';
 import ROOMS from './shopRooms.json' with { type: 'json' };
 
@@ -75,18 +75,20 @@ export interface PlaceSpec<K extends RoomKind = PlaceKind> {
   run?: readonly [number, number];
   /** The layout's place it is (a gun shop): its counter is where that is used. */
   poi?: string;
+  /** On a plan that bends, whose buildings are others: the cell the shop is on, or the one its poi's block has. */
+  cell?: readonly [bi: number, bj: number];
 }
 
 /** Every shop with a room, in the order of its colliders (add new ones at the end). */
 export const PLACE_SPECS: readonly PlaceSpec[] = [
-  { id: 'deli_hill', kind: 'deli', name: 'Corner Deli', building: 160, side: 'N', quad: 2 },
-  { id: 'diner_mid', kind: 'diner', name: 'Midtown Diner', building: 160, side: 'E', quad: 0 },
-  { id: 'liquor_mid', kind: 'liquor', name: 'Midtown Liquor', building: 153, side: 'N', quad: 0 },
-  { id: 'deli_north', kind: 'deli', name: 'Hillcrest Deli', building: 3, side: 'N', quad: 0 },
-  { id: 'deli_beach', kind: 'deli', name: 'Ocean Deli', building: 126, side: 'E', quad: 1 },
-  { id: 'clothes_beach', kind: 'clothes', name: 'Wipeout', building: 125, side: 'E', quad: 0 },
-  { id: 'diner_beach', kind: 'diner', name: 'Ocean Diner', building: 50, side: 'E', quad: 3 },
-  { id: 'liquor_south', kind: 'liquor', name: 'Southgate Liquor', building: 450, side: 'N', quad: 1 },
+  { id: 'deli_hill', kind: 'deli', name: 'Corner Deli', building: 160, side: 'N', quad: 2, cell: [4, 2] },
+  { id: 'diner_mid', kind: 'diner', name: 'Midtown Diner', building: 160, side: 'E', quad: 0, cell: [4, 2] },
+  { id: 'liquor_mid', kind: 'liquor', name: 'Midtown Liquor', building: 153, side: 'N', quad: 0, cell: [3, 2] },
+  { id: 'deli_north', kind: 'deli', name: 'Hillcrest Deli', building: 3, side: 'N', quad: 0, cell: [2, 0] },
+  { id: 'deli_beach', kind: 'deli', name: 'Ocean Deli', building: 126, side: 'E', quad: 1, cell: [9, 1] },
+  { id: 'clothes_beach', kind: 'clothes', name: 'Wipeout', building: 125, side: 'E', quad: 0, cell: [9, 1] },
+  { id: 'diner_beach', kind: 'diner', name: 'Ocean Diner', building: 50, side: 'E', quad: 3, cell: [9, 0] },
+  { id: 'liquor_south', kind: 'liquor', name: 'Southgate Liquor', building: 450, side: 'N', quad: 1, cell: [4, 7] },
   { id: 'guns_south', kind: 'guns', name: 'Bang Bang Guns', building: 456, side: 'N', quad: 0, run: [0, 5.6], poi: 'guns_south' },
   { id: 'guns_west', kind: 'guns', name: 'Bang Bang Guns', building: 208, side: 'E', quad: 0, run: [0, 5.2], poi: 'guns_west' },
 ];
@@ -373,6 +375,42 @@ export class Place<K extends RoomKind = PlaceKind> {
   }
 }
 
+/** The width (m) of a gun shop's room along its front on a plan that bends. */
+const GUNS_RUN = 5.6;
+
+/**
+ * A spec's front in a city on a plan that bends: at the same place (its poi's building, or its cell's), on the same side
+ * where a building there has a shop front on it that the room fits behind.
+ */
+function findFront<K extends RoomKind>(layout: CityLayout, s: PlaceSpec<K>, taken: Set<string>): PlaceSpec<K> {
+  const plan = ROOM_PLANS[s.kind];
+  const poi = s.poi ? layout.pois.find((p) => p.id === s.poi) : undefined;
+  const cell = s.cell ? layout.cells[s.cell[1] * layout.n + s.cell[0]] : undefined;
+  let best: { spec: PlaceSpec<K>; score: number } | null = null;
+  for (const b of layout.buildings) {
+    if (poi ? b.frame !== poi.frame || b.special !== poi.kind : b.special || b.ground !== 'shops') continue;
+    const t = b.tiers[0]!;
+    // Its own block's building before any other's, then the nearest.
+    const c = rectCentre(b.frame, b.rect);
+    const at = cell ? rectCentre(cell.frame, cell.lot) : c;
+    const far = cell && b.frame !== cell.frame ? 100 + Math.hypot(c.x - at.x, c.z - at.z) : 0;
+    for (const side of b.groundSides) {
+      const across = side === 'N' || side === 'S';
+      const [len, deep] = across ? [t.maxX - t.minX, t.maxZ - t.minZ] : [t.maxZ - t.minZ, t.maxX - t.minX];
+      const fronts = Math.max(1, Math.round(len / 6.5));
+      if (deep < plan.d + 0.3 || (poi ? len < plan.w + 0.3 : len / fronts < 5.2)) continue;
+      const quad = poi ? s.quad : Math.min(s.quad, fronts - 1);
+      if (taken.has(`${b.id}:${side}:${quad}`)) continue;
+      const run: readonly [number, number] | undefined = !poi ? undefined : s.kind === 'bank' ? [len - (plan.w + 2 * SIDE_WALL), len] : [0, GUNS_RUN];
+      const score = far + (side === s.side ? 0 : 50);
+      if (!best || score < best.score) best = { spec: { ...s, building: b.id, side, quad, run }, score };
+    }
+  }
+  if (!best) throw new Error(`${layout.plan.name}: no front for ${s.id}`);
+  taken.add(`${best.spec.building}:${best.spec.side}:${best.spec.quad}`);
+  return best.spec;
+}
+
 /** Every shop with a room, and the ways in and out. */
 export class Places {
   readonly list: readonly Place[];
@@ -384,9 +422,13 @@ export class Places {
 
   constructor(layout: CityLayout) {
     // The fronts are named by their building in the game's own city; another seed's has other buildings, and no rooms.
-    const specs = layout.seed === CITY_SEED ? PLACE_SPECS : [];
+    const taken = new Set<string>();
+    const own = layout.seed === CITY_SEED;
+    const named = <K extends RoomKind>(s: PlaceSpec<K>) => (layout.shape ? findFront(layout, s, taken) : s);
+    const specs = own ? PLACE_SPECS.map(named) : [];
+    const bank = own ? named(BANK_SPEC) : null;
     this.list = specs.map((s, i) => new Place(s, i, layout.buildings.find((b) => b.id === s.building)!));
-    this.bank = layout.seed === CITY_SEED ? new Place(BANK_SPEC, this.list.length, layout.buildings.find((b) => b.id === BANK_SPEC.building)!) : null;
+    this.bank = bank ? new Place(bank, this.list.length, layout.buildings.find((b) => b.id === bank.building)!) : null;
     this.rooms = this.bank ? [...this.list, this.bank] : this.list;
     for (const p of this.list) this.byFront.set(`${p.spec.building}:${p.spec.side}:${p.spec.quad}`, p);
   }

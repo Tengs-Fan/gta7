@@ -4,7 +4,7 @@
 
 import { Rng } from '../core/rng';
 import { WATER_Y } from './constants';
-import { hashInts, rectContains, type Rect } from './layout';
+import { hashInts, rectContains, waterAt, type Rect } from './layout';
 import type { StaticWorld } from './staticWorld';
 
 /** A stretch of shore from (x0, z0) to (x1, z1), the water on the side of (nx, nz). */
@@ -29,6 +29,20 @@ const REACH_WAVE = 28;
 
 export function shores(world: StaticWorld): Shore[] {
   const layout = world.layout;
+  if (layout.shape) {
+    return layout.coast.flatMap((c) =>
+      c.edge.flatMap((kind, k): Shore[] => {
+        const [x0, z0] = [c.pts[k * 2]!, c.pts[k * 2 + 1]!];
+        const [x1, z1] = [c.pts[(k * 2 + 2) % c.pts.length]!, c.pts[(k * 2 + 3) % c.pts.length]!];
+        const l = Math.hypot(x1 - x0, z1 - z0);
+        if (kind === 'beach' || l < 0.01) return [];
+        const [nx, nz] = [(z1 - z0) / l, (x0 - x1) / l];
+        const [mx, mz] = [(x0 + x1) / 2 + nx, (z0 + z1) / 2 + nz];
+        const water = waterAt(layout, mx, mz)?.name;
+        return [{ x0, z0, x1, z1, nx, nz, built: water === 'Port Basin' || water === 'Cortez Canal', headland: kind !== 'quay' }];
+      }),
+    );
+  }
   const b = layout.bounds;
   const land = (x: number, z: number) => world.baseGround(x, z) > WATER_Y;
   const built: Rect[] = layout.water.filter((w) => w.name === 'Port Basin' || w.name === 'Cortez Canal').flatMap((w) => w.area);

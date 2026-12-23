@@ -2,7 +2,7 @@
 // kerbs leave. The junctions keep their grid names (i, j) and their four arms; where they stand and how the streets run
 // between them is the street plan's business (streetPlan.ts).
 
-import type { CityLayout, RoadLine } from './layout';
+import type { CityLayout, Rect, RoadLine } from './layout';
 
 export interface Street {
   /** Its place in layout.streets. */
@@ -26,8 +26,12 @@ export interface Street {
 /** A kerb that belongs to no block, walked with the pavement on the same side as a block's outline (its right). */
 export interface Kerb {
   pts: Float64Array;
+  /** The pavement's far edge, opposite each point: SIDEWALK_W off, or the coast where it is nearer (the water's edge). */
+  back: Float64Array;
   /** The ring road's outer kerb, or a kerb along the quay round a sea cell. */
   kind: 'ring' | 'quay';
+  /** Whether it runs round to its first point; one broken at a bridge or at a county road's mouth is open. */
+  closed: boolean;
 }
 
 export type CoastEdge = 'quay' | 'beach' | 'rock' | 'cliff';
@@ -38,10 +42,105 @@ export interface Coast {
   edge: CoastEdge[];
 }
 
-/** The beach: the sand falls evenly from top[k] (the boardwalk's edge) to foot[k] (the end of the slope under the sea). */
+/** The beach: the sand falls evenly from top[k] (the boardwalk's edge) to foot[k] (the end of the slope under the sea), both at the same z, from north to south. */
 export interface Beach {
   top: Float64Array;
   foot: Float64Array;
+}
+
+/** A run of cells: bi..bi2 by bj..bj2. */
+export interface CellRange {
+  bi: number;
+  bj: number;
+  bi2: number;
+  bj2: number;
+}
+
+/**
+ * The city's shape: where its junctions stand and how its streets run. A street is named by its place in the grid,
+ * `h<i>,<j>` from junction (i, j) to (i + 1, j) and `v<i>,<j>` from (i, j) to (i, j + 1). The county's gateways, (0, 2) and
+ * (0, 8), stay where the grid has them.
+ */
+export interface StreetPlan {
+  name: string;
+  /** Where each junction (i, j) stands: x, z at 2 * (j * (n + 1) + i). */
+  nodes: Float64Array;
+  /** What a street runs through between its junctions, x, z pairs from a to b (Cortez Canal's stretches v3,<j> among them). */
+  bends?: Readonly<Record<string, readonly number[]>>;
+  /** Run a smooth line along each whole grid line through its junctions and bends; else they are joined as they are. */
+  smooth?: boolean;
+  /** One block over several cells, the streets between them closed; today's when left out. */
+  superblocks?: readonly CellRange[];
+  /**
+   * The cells without a block, by the water in them, the streets that cross its mouth though no block borders them, and
+   * the quay (m) left round it where the coast is not given (a sidewalk's width when left out); today's when left out.
+   */
+  sea?: ReadonlyArray<{ name: string; cells: ReadonlyArray<readonly [number, number]>; bridges?: readonly string[]; quay?: number }>;
+  /** The land's edge without the canal, which is cut along line 3; round the ring road with today's bays when left out. */
+  coast?: readonly Coast[];
+  beach?: Beach;
+}
+
+/** The straight grid: the city as it was. */
+export const GRID_PLAN: StreetPlan = { name: 'grid', nodes: new Float64Array(0) };
+
+export const streetKey = (vertical: boolean, i: number, j: number) => `${vertical ? 'v' : 'h'}${i},${j}`;
+
+/** Where the straight grid's junctions stand, as a plan has them. */
+export function gridNodes(layout: CityLayout): Float64Array {
+  return Float64Array.from(layout.hLines.flatMap((h) => layout.vLines.flatMap((v) => [v.pos, h.pos])));
+}
+
+/** The straight grid's coast: the land's rectangle and the headlands without the water's rectangles, traced along their sides. */
+export function gridCoast(layout: CityLayout): Coast[] {
+  const { bounds: b } = layout;
+  const land: Rect[] = [{ minX: b.landMinX, minZ: b.landMinZ, maxX: b.beachEndX, maxZ: b.landMaxZ }, ...layout.headlands.flatMap((h) => h.rects)];
+  const water = layout.water.flatMap((w) => w.rects);
+  const sorted = (v: number[]) => [...new Set(v)].sort((p, q) => p - q);
+  // The beach begins at a point of the curve.
+  const xs = sorted([...[...land, ...water].flatMap((r) => [r.minX, r.maxX]), b.beachStartX]);
+  const zs = sorted([...land, ...water].flatMap((r) => [r.minZ, r.maxZ]));
+  const W = xs.length + 1;
+  const has = (r: Rect, x: number, z: number) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ;
+  const dry = (i: number, k: number) => {
+    if (i < 0 || k < 0 || i > xs.length - 2 || k > zs.length - 2) return false;
+    const x = (xs[i]! + xs[i + 1]!) / 2;
+    const z = (zs[k]! + zs[k + 1]!) / 2;
+    return land.some((r) => has(r, x, z)) && !water.some((r) => has(r, x, z));
+  };
+  // Every side between a dry cell and a wet one, walked with the dry one on its right.
+  const next = new Map<number, number[]>();
+  const side = (i0: number, k0: number, i1: number, k1: number) => {
+    const from = k0 * W + i0;
+    next.set(from, [...(next.get(from) ?? []), k1 * W + i1]);
+  };
+  for (let k = 0; k < zs.length - 1; k++) {
+    for (let i = 0; i < xs.length - 1; i++) {
+      if (!dry(i, k)) continue;
+      if (!dry(i, k - 1)) side(i, k, i + 1, k);
+      if (!dry(i + 1, k)) side(i + 1, k, i + 1, k + 1);
+      if (!dry(i, k + 1)) side(i + 1, k + 1, i, k + 1);
+      if (!dry(i - 1, k)) side(i, k + 1, i, k);
+    }
+  }
+  const out: Coast[] = [];
+  const at = (key: number): [number, number] => [xs[key % W]!, zs[Math.floor(key / W)]!];
+  for (const start of next.keys()) {
+    const loop: Array<[number, number]> = [];
+    for (let key = start, to = next.get(key)?.pop(); to !== undefined; key = to, to = next.get(key)?.pop()) loop.push(at(key));
+    if (!loop.length) continue;
+    const keep = loop.filter(([x, z], k) => {
+      const [px, pz] = loop[(k + loop.length - 1) % loop.length]!;
+      const [qx, qz] = loop[(k + 1) % loop.length]!;
+      return (px !== qx && pz !== qz) || (x === b.beachStartX && z === pz);
+    });
+    const edge = keep.map(([x, z], k): CoastEdge => {
+      const [qx, qz] = keep[(k + 1) % keep.length]!;
+      return (x + qx) / 2 > b.beachStartX ? 'beach' : (z + qz) / 2 < b.landMinZ ? 'rock' : 'quay';
+    });
+    out.push({ pts: Float64Array.from(keep.flat()), edge });
+  }
+  return out;
 }
 
 /** The streets of the straight grid, in the order the road network numbers its segments. */
