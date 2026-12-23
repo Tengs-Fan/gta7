@@ -3,6 +3,7 @@
 // he holds; AvatarCrowd (avatars.ts) draws him.
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../../core/math';
+import { CROUCH_DOWN, CROUCH_LEAN } from '../../sim/pose';
 import type { Clip, Moves } from './motions';
 import { Blend } from './motions';
 import { HAND, type Grip, type HandPose } from './hands';
@@ -44,6 +45,8 @@ export interface Act {
   stance: number;
   /** How far his hips go forward over his feet, into a blow (m). */
   lunge: number;
+  /** Crouching, 0 to 1 (Character.crouch): only in 'move'. */
+  crouch: number;
   /** His right arm as he holds a phone to his ear (0..1). */
   phone: number;
   /** Near enough for feet on kerbs and eyes that move. */
@@ -51,7 +54,7 @@ export interface Act {
 }
 
 export function makeAct(): Act {
-  return { mode: 'move', x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, phone: 0, near: true };
+  return { mode: 'move', x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, near: true };
 }
 
 interface Foot {
@@ -431,8 +434,17 @@ export class Body {
     });
     const root = p[PELVIS]!;
     const upright = mode !== 'sit' && mode !== 'rise' && mode !== 'crouch';
-    const s = upright ? this.stance * (1 - this.walk) : 0;
+    const s = upright ? Math.max(this.stance, mode === 'move' ? act.crouch : 0) * (1 - this.walk) : 0;
     let moved = false;
+    const low = mode === 'move' ? act.crouch : 0;
+    if (low > 0) {
+      // Down between his knees, the chest on over them (a gun up sets the chest itself).
+      root.y -= CROUCH_DOWN * k * low;
+      const across = T.a.set(Math.cos(act.yaw), 0, -Math.sin(act.yaw));
+      const over = low * CROUCH_LEAN * (1 - this.aim);
+      for (const [b, w] of ABOVE) q[b]!.premultiply(T.q.setFromAxisAngle(across, over * (b === HEAD ? 0.25 : w)));
+      moved = true;
+    }
     if (s > 0.01) {
       // Feet apart, the left one ahead, the knees a little bent.
       root.y -= 0.045 * k * s;

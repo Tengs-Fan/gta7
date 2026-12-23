@@ -26,6 +26,8 @@ const CONVERGE_FULL = 1;
 const CONVERGE_RATE = 9.5;
 /** With the walk key held (m/s): the pace of the people about him. */
 export const WALK_SPEED = 1.6;
+/** ...and crouched, low behind a car or a wall. */
+export const CROUCH_SPEED = 2.1;
 
 
 export class PlayerController {
@@ -146,6 +148,9 @@ export class PlayerController {
 
     let speed = swimming ? SWIM_SPEED : input.sprint ? 7.4 : input.walk ? WALK_SPEED : 4.3;
     if (p.aimZoom) speed = input.sprint ? 4.3 : input.walk ? WALK_SPEED : 2.8;
+    // (He gets up to sprint, to jump and to use his fists.)
+    p.crouching = input.crouch && !swimming && !(input.sprint && m > 0.05) && !input.jump && !(p.punchTimer > 0);
+    if (p.crouch > 0.3) speed = Math.min(speed, p.aimZoom ? 1.4 : input.walk ? 1.1 : CROUCH_SPEED);
     p.moveX = dx;
     p.moveZ = dz;
     p.moveSpeed = m > 0.05 ? speed * m : 0;

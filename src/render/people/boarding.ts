@@ -31,6 +31,9 @@ const BIKE_OUT = 1.2;
 const BIKE_WAIT = 0.12;
 /** Passages are drawn within this far of the camera (m). */
 const RANGE = 45;
+/** A door left open is drawn so within this far of the camera (m), and falls shut once the car goes this fast (m/s). */
+const LEFT_RANGE = 120;
+const FALLS_SHUT = 5;
 /** How fast a door swings (rad/s). */
 const SWING = 5.5;
 
@@ -372,8 +375,19 @@ export class Boarding {
     return 0.35;
   }
 
+  /** The driver's door someone ran from and left (Vehicle.doorOpen) stands open, unless the car is off with it: then it falls shut. */
+  private left(camX: number, camZ: number): void {
+    for (const v of this.cars) {
+      if (!v.doorOpen || v.removed || v.destroyed || v.spec.class !== 'car' || v.speed > FALLS_SHUT || (v.pos.x - camX) ** 2 + (v.pos.z - camZ) ** 2 > LEFT_RANGE * LEFT_RANGE) continue;
+      const side = v.kind === 'bus' ? -1 : 1;
+      const s = this.swing(v, 0, side, this.place(v, 0));
+      s.want = s.most;
+    }
+  }
+
   /** Swings the doors, once everyone has been followed. */
-  end(): void {
+  end(camX = 0, camZ = 0): void {
+    this.left(camX, camZ);
     for (const list of this.doors.values()) list.length = 0;
     for (const [key, s] of this.swings) {
       s.angle = moveTowards(s.angle, s.want, SWING * this.dt);

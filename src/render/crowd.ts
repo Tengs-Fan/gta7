@@ -4,7 +4,7 @@
 // passengers are drawn in their seats.
 
 import * as THREE from 'three';
-import { clamp, damp, lerp, wrapAngle, smoothstep } from '../core/math';
+import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { SHOVE } from '../sim/combat';
@@ -1036,6 +1036,11 @@ const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0
 const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
 const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
 
+/** A driver ducks behind the dashboard in this long (s), and comes up again; one who ran from his car keeps down for this long. */
+const DUCK_DOWN = 0.28;
+const DUCK_UP = 0.6;
+const RUNS_LOW = 3.2;
+
 /** The `combo` of a shove with both hands (Character.meleeCombo SHOVE), beside the three blows. */
 const PUSH = 3;
 
@@ -1159,6 +1164,10 @@ export class CrowdView {
   private posing: Character | null = null;
   /** Those getting into cars and out of them, and the doors. */
   readonly boarding = new Boarding();
+  private frameDt = 0;
+  /** How far down a ducking driver is (Character.act), and when someone ran from a car he left standing open (`time`). */
+  private readonly ducks = new WeakMap<Character, number>();
+  private readonly ranFrom = new WeakMap<Character, number>();
   private readonly chestTurn = new THREE.Quaternion();
   private chestOf: Character | null = null;
   /** The player's shortened jacket hem (torso()). */
@@ -1841,9 +1850,11 @@ export class CrowdView {
       }
     }
     this.boarding.begin(dt);
+    this.frameDt = dt;
     for (const c of chars) {
       if (c.removed) continue;
       const passage = this.boarding.follow(c, camX, camZ);
+      if (passage && passage.dir < 0 && passage.v.doorOpen) this.ranFrom.set(c, this.time);
       if (c.id === this.hiddenId || c.id === this.scopeHiddenId) continue;
       if (c.state === 'inVehicle') {
         // Riders come and go with their car, which does not fade: whole, and whole when they get out.
@@ -1881,7 +1892,7 @@ export class CrowdView {
       else this.poseOnFoot(c, dt);
       this.endFar();
     }
-    this.boarding.end();
+    this.boarding.end(camX, camZ);
     // Characters removed while drawn on foot (a body or a despawned ped) fade out where they were; the rest are gone.
     for (const [c, s] of this.fades) {
       if (s.frame === this.frame) continue;
@@ -2381,6 +2392,9 @@ export class CrowdView {
       yaw -= r.twist * kick;
     }
     a.lunge = fists ? 0.26 * guardOut.out : 0;
+    // Run from his car under fire, he keeps down with his hands over his head for the first of the way.
+    const ran = up && !armed && !fists && !held && !walk && c.speed > 2 ? 1 - smoothstep(RUNS_LOW - 0.6, RUNS_LOW, this.time - (this.ranFrom.get(c) ?? -Infinity)) : 0;
+    a.crouch = Math.max(c.crouch, 0.42 * ran);
     a.aim = aim || fists || swingAt >= 0 ? 1 : 0;
     a.chest.setFromEuler(S.e.set(lean, yaw, 0, 'YXZ'));
     a.stance = aim || fists ? 1 : 0;
@@ -2406,8 +2420,8 @@ export class CrowdView {
     S.pelvis.copy(b.p[PELVIS]!);
     const pole = S.pole;
     let free = 3;
-    if (down || a.mode === 'crouch') {
-      if (a.mode === 'crouch') {
+    if (down || a.mode === 'crouch' || ran > 0.5) {
+      if (!down) {
         // Hands clasped over the back of the head.
         const turn = b.headTurn(S.q);
         for (const side of [0, 1] as const) {
@@ -2556,8 +2570,8 @@ export class CrowdView {
       pole.copy(up).negate().addScaledVector(left, sg * 0.35).addScaledVector(fwd, 0.05);
       if (combo === PUSH && u >= 0) {
         // Open hands at his chest, the fingers up.
-        S.d2.copy(side ? S.shR : S.shL).addScaledVector(fwd, 0.56 * s).addScaledVector(up, -0.06 * s).addScaledVector(left, -sg * 0.05 * s);
-        this.palmOn(b, side, at.lerp(S.d2, g.out), along.copy(up).addScaledVector(fwd, 0.35).addScaledVector(left, -sg * 0.2), fwd, pole);
+        S.d2.set(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(0.54 * s).add(side ? S.shR : S.shL).addScaledVector(left, -sg * 0.05 * s).setY(S.chest.y - 0.02 * s);
+        this.palmOn(b, side, at.lerp(S.d2, g.out), along.set(0, 1, 0).addScaledVector(fwd, 0.35).addScaledVector(left, -sg * 0.2), fwd, pole);
         continue;
       }
       if (g.side === side && g.out > 0) {
@@ -3608,6 +3622,10 @@ export class CrowdView {
    * and in front of the low seat back), carried by the car body as drawn; the driver's hands on the wheel the car draws.
    */
   private seated(c: Character, v: Vehicle): void {
+    const was = this.ducks.get(c) ?? 0;
+    const low = moveTowards(was, c.act === 'duck' ? 1 : 0, this.frameDt / (c.act === 'duck' ? DUCK_DOWN : DUCK_UP));
+    if (low > 0) this.ducks.set(c, low);
+    else if (was > 0) this.ducks.delete(c);
     if (v.spec.class !== 'car') {
       this.riding(c, v);
       return;
@@ -3635,8 +3653,10 @@ export class CrowdView {
     S.vup.set(0, 1, 0).transformDirection(vrot);
     S.vfwd.set(0, 0, 1).transformDirection(vrot);
     // Leaning back against the seat, head tipped forward to look ahead.
-    S.body.copy(vrot).multiply(S.rot2.makeRotationZ(-0.35 * side * up)).multiply(S.rot2.makeRotationX(-seat.recline * (1 - up)));
-    this.torso(c, P, seat.recline * 0.8 * (1 - up));
+    // (Ducking he goes down beside the wheel, over towards the seat next to him, his chin on his chest.)
+    const duck = smoothstep(0, 1, low) * (1 - up);
+    S.body.copy(vrot).multiply(S.rot2.makeRotationZ(side * (0.8 * duck * (layout.seatX === 0 ? 0 : 1) - 0.35 * up))).multiply(S.rot2.makeRotationX(lerp(-seat.recline * (1 - up), 0.85, duck)));
+    this.torso(c, P, lerp(seat.recline * 0.8 * (1 - up), 0.45, duck));
     this.shoulders(c, P);
     // Thighs along the seat, under the waistline; shins and shoes are down in the footwell, out of sight.
     const hx = hipSpread(bw);
@@ -3670,7 +3690,16 @@ export class CrowdView {
       if (sd === busy) continue;
       const target = sd > 0 ? S.targetL : S.targetR;
       this.seatHand(c, v, layout, sd, frame, vrot, P, target, pole);
-      this.avatars.hold(sd > 0 ? 0 : 1, S.inst, (c.seat === 0 ? WHEEL_GRIP : LAP_GRIP)[sd > 0 ? 0 : 1], pole);
+      if (duck > 0.15) {
+        // Off the wheel and clasped over the back of his head.
+        const hand = sd > 0 ? 0 : 1;
+        target.lerp(S.d1.copy(S.neck).addScaledVector(S.up, 0.17 * s).addScaledVector(S.fwd, -0.075 * s).addScaledVector(S.left, sd * 0.06 * s), smoothstep(0.15, 0.8, duck));
+        pole.copy(S.fwd).multiplyScalar(0.7).addScaledVector(S.left, sd);
+        const along = S.holdEnd.copy(S.left).multiplyScalar(-sd * 0.8).addScaledVector(S.up, 0.45);
+        const thumb = S.hold.crossVectors(S.fwd, along).multiplyScalar(sd);
+        gripAt(hand, S.hold2.set(0, 0, 0), along, thumb, HAND.open, S.gripR, GRASP.along, 0.015);
+        this.avatars.hold(hand, S.inst.makeTranslation(target.x, target.y, target.z), S.gripR, pole);
+      } else this.avatars.hold(sd > 0 ? 0 : 1, S.inst, (c.seat === 0 ? WHEEL_GRIP : LAP_GRIP)[sd > 0 ? 0 : 1], pole);
       this.armTo(sd > 0 ? S.shL : S.shR, target, pole, S.left, c);
     }
   }

@@ -25,6 +25,7 @@ const ROW_OF: Record<ActionId, string> = {
   right: 'Move / steer',
   sprint: 'Sprint',
   walk: 'Walk',
+  crouch: 'Crouch',
   jump: 'Jump',
   enterExit: 'Enter / exit vehicle',
   interact: 'Interact',

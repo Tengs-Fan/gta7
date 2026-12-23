@@ -1,7 +1,7 @@
 // Weapons, damage, deaths, burning vehicles, explosions and rockets.
 
 import { rayCapsule, rayCylinderY, rayObb3, type OBB } from '../core/collision';
-import { clamp, pointSegDist, wrapAngle, type V3 } from '../core/math';
+import { clamp, lerp, pointSegDist, wrapAngle, type V3 } from '../core/math';
 import { makeRayHit, type RayHit } from '../world/colliders';
 import { WATER_Y } from '../world/constants';
 import { hashInts } from '../world/layout';
@@ -13,7 +13,7 @@ import type { HitKind } from './events';
 import type { PlayerInput } from './input';
 import type { PlayerSlot } from './playerSlot';
 import { cowerCrouched } from './peds';
-import { makeTrunk, makeWeaponPose, reloading, seatSide, SKELETON, trunkPose, upright, weaponPose, weaponPoseInto, windowMuzzle, type WeaponPose } from './pose';
+import { crouchDrop, makeTrunk, makeWeaponPose, reloading, seatSide, SKELETON, trunkPose, upright, weaponPose, weaponPoseInto, windowMuzzle, type WeaponPose } from './pose';
 import type { Sim } from './sim';
 import { hasPerk } from './activities/records';
 import { FireSystem, BURN_DPS } from './fire';
@@ -61,11 +61,18 @@ export const STAGGER_TIME = 0.6;
 /** The player steps in to land a blow on someone up to this far off (m), at up to this pace (m/s), to this distance of him. */
 export const LUNGE = 3;
 const LUNGE_SPEED = 7.5;
-const ARM = 1.05;
+const ARM = 0.92;
 /** Closer than this (m) it lands as he presses. */
-const STRIKE_NOW = 1.4;
+const STRIKE_NOW = 1.12;
 /** Faster than this (m/s) he has a run behind it. */
 const RUNNING_BLOW = 5.5;
+/** Shooting from a crouch: this much of the spread, and of an NPC's error of aim. */
+const CROUCH_STEADY = 0.6;
+const CROUCH_STEADY_NPC = 0.8;
+/** An NPC shooting it out gets down no nearer than this (m), in turns of LOW_FOR of every LOW_EVERY s. */
+const LOW_FROM = 7;
+const LOW_EVERY = 5;
+const LOW_FOR = 2.2;
 /** Of blows at someone with his fists up, the share he takes on his arms, and what is left of those. */
 const BLOCKS = 0.3;
 const BLOCKED = 0.25;
@@ -190,10 +197,10 @@ const headAt = { x: 0, z: 0 };
 function headAxis(c: Character): typeof headAt {
   headAt.x = c.pos.x;
   headAt.z = c.pos.z;
-  if (c.state !== 'normal' || c.speed <= 1.45) return headAt;
+  if (c.state !== 'normal' || (c.speed <= 1.45 && !(c.crouch > 0))) return headAt;
   const t = trunkPose(c, headTrunk);
   const s = c.appearance.height;
-  const k = t.move * Math.max(0, headReach(t.lean, s) - headReach(WALK_LEAN, s));
+  const k = Math.max(t.move, c.crouch) * Math.max(0, headReach(t.lean, s) - headReach(WALK_LEAN, s));
   headAt.x += Math.sin(t.chestYaw) * k;
   headAt.z += Math.cos(t.chestYaw) * k;
   return headAt;
@@ -248,7 +255,7 @@ function bodyOf(c: Character, crouch = false): typeof body {
   const down = lying(c);
   body.r = down ? 0.6 : BODY_R;
   body.y0 = c.state === 'swimming' ? c.pos.y + 0.9 : c.pos.y;
-  body.y1 = c.state === 'swimming' ? c.pos.y + c.height : c.pos.y + (down ? 0.45 : c.height);
+  body.y1 = c.state === 'swimming' ? c.pos.y + c.height : c.pos.y + (down ? 0.45 : c.height - crouchDrop(c));
   return body;
 }
 
@@ -272,12 +279,12 @@ function zoneOf(c: Character, zone: HitZone, crouch = false): typeof zoneVol {
     zoneVol.x = h.x;
     zoneVol.z = h.z;
     zoneVol.r = HEAD_R;
-    zoneVol.y0 = c.pos.y + NECK * c.height;
-    zoneVol.y1 = c.pos.y + c.height;
+    zoneVol.y0 = c.pos.y + NECK * c.height - crouchDrop(c);
+    zoneVol.y1 = c.pos.y + c.height - crouchDrop(c);
   } else {
     zoneVol.r = BODY_R;
     zoneVol.y0 = c.pos.y;
-    zoneVol.y1 = c.pos.y + NECK * c.height;
+    zoneVol.y1 = c.pos.y + NECK * c.height - crouchDrop(c);
   }
   return zoneVol;
 }
@@ -490,7 +497,7 @@ export class CombatSystem {
     dy /= l;
     dz /= l;
     // Hip fire is looser than aiming, and so is shooting on the move: together at most twice the spread.
-    const spreadMul = fromVehicle ? 1.6 : Math.min(2, (p.speed > 3 ? 1.5 : 1) * (p.aimZoom ? 1 : 1.5));
+    const spreadMul = fromVehicle ? 1.6 : Math.min(2, (p.speed > 3 ? 1.5 : 1) * (p.aimZoom ? 1 : 1.5)) * lerp(1, CROUCH_STEADY, p.crouch);
     this.aimed = target.character ? { character: target.character, zone: target.zone } : null;
     try {
       this.discharge(p, w, from, dx, dy, dz, w.spread * spreadMul, fromVehicle && p.vehicle ? null : this.muzzleWall(p, from));
@@ -535,7 +542,7 @@ export class CombatSystem {
     c.shotTimer = 0.07;
     c.aimHold = 1.2;
     const tp = target.vehicle ? target.vehicle.pos : target.pos;
-    const ty = target.vehicle ? tp.y + 0.9 : tp.y + target.height * 0.62;
+    const ty = target.vehicle ? tp.y + 0.9 : tp.y + target.height * 0.62 - crouchDrop(target) * 0.7;
     const fromWindow = fromVehicle && !!c.vehicle;
     // On foot the gun is raised at the target first, its barrel as drawn pointing through him, and the shot leaves from
     // its tip along it: the aim, the drawn gun, the flash and the tracer all agree.
@@ -582,10 +589,19 @@ export class CombatSystem {
       if (!pose) this.aimAlong(c, dx, dy, dz);
     }
     const tSpeed = target.vehicle ? target.vehicle.speed : target.speed;
-    const err = w.spread + (1 - accuracy) * 0.075 + tSpeed * 0.004 + dist * 0.0009;
+    const err = w.spread + (1 - accuracy) * 0.075 * lerp(1, CROUCH_STEADY_NPC, c.crouch) + tSpeed * 0.004 + dist * 0.0009;
     // From a car window there is no chest-to-muzzle wall check; on foot (also when asked for a car he has left) there is.
     this.discharge(c, w, from, dx, dy, dz, err, fromWindow ? null : this.muzzleWall(c, from));
     if (slot.clip === 0) this.startReload(c);
+  }
+
+  /**
+   * Whether an NPC in a gunfight, `d` m from his man, keeps low just now: most do, in turns, and to reload. Low, he is
+   * steadier and less to hit, and what he shoots over may be his cover: the caller lets him wait behind it till he is up.
+   */
+  keepLow(c: Character, d: number): boolean {
+    c.crouching = c.state === 'normal' && d > LOW_FROM && (c.reloadTimer > 0 || (c.id % 4 !== 0 && (this.sim.time + c.id * 1.7) % LOW_EVERY < LOW_FOR));
+    return c.crouching;
   }
 
   /**
@@ -613,7 +629,7 @@ export class CombatSystem {
     }
     if (!cover || target.vehicle) return null;
     // The shot itself, from the muzzle at his chest as npcFire aims it, kept `pad` clear of every vehicle.
-    const dy = target.pos.y + target.height * 0.62 - m.y;
+    const dy = target.pos.y + target.height * 0.62 - crouchDrop(target) * 0.7 - m.y;
     const l = Math.hypot(dx, dy, dz);
     for (const v of sim.vehicles) {
       if (v.removed || v === shooter.vehicle || pointSegDist(v.pos.x, v.pos.z, m.x, m.z, tp.x, tp.z) > v.halfL + v.halfW + pad) continue;
@@ -699,7 +715,7 @@ export class CombatSystem {
    */
   holdAim(c: Character, target: Character): void {
     const tp = target.vehicle ? target.vehicle.pos : target.pos;
-    const ty = target.vehicle ? tp.y + 0.9 : tp.y + target.height * 0.62;
+    const ty = target.vehicle ? tp.y + 0.9 : tp.y + target.height * 0.62 - crouchDrop(target) * 0.7;
     const bearing = Math.atan2(tp.x - c.pos.x, tp.z - c.pos.z);
     c.aiming = true;
     if (c.vehicle || !isGun(c.inventory.current) || !(upright(c) || c.state === 'swimming')) {
@@ -760,7 +776,7 @@ export class CombatSystem {
     const sim = this.sim;
     if (wall) {
       const ax = shooter.pos.x;
-      const ay = shooter.pos.y + CHEST * shooter.height;
+      const ay = shooter.pos.y + CHEST * shooter.height - crouchDrop(shooter);
       const az = shooter.pos.z;
       sim.events.emit('weaponFired', { shooter, weapon: w.id, x: ax, y: ay, z: az, dx, dy, dz, pellets: w.pellets, ...this.tagOf(shooter) });
       for (let i = 0; i < w.pellets; i++) {
@@ -800,7 +816,7 @@ export class CombatSystem {
    * The hit is a shared scratch object.
    */
   private muzzleWall(c: Character, muzzle: V3): RayHit | null {
-    return this.sim.world.grid.lineOfSight(c.pos.x, c.pos.y + CHEST * c.height, c.pos.z, muzzle.x, muzzle.y, muzzle.z, wallHit) ? null : wallHit;
+    return this.sim.world.grid.lineOfSight(c.pos.x, c.pos.y + CHEST * c.height - crouchDrop(c), c.pos.z, muzzle.x, muzzle.y, muzzle.z, wallHit) ? null : wallHit;
   }
 
   /**
@@ -901,7 +917,7 @@ export class CombatSystem {
    * are passed over.
    */
   crosshairPerson(o: V3, d: V3, range: number, shooter: Character): V3 | null {
-    const t0 = Math.max(0, (shooter.pos.x - o.x) * d.x + (shooter.pos.y + CHEST * shooter.height - o.y) * d.y + (shooter.pos.z - o.z) * d.z);
+    const t0 = Math.max(0, (shooter.pos.x - o.x) * d.x + (shooter.pos.y + CHEST * shooter.height - crouchDrop(shooter) - o.y) * d.y + (shooter.pos.z - o.z) * d.z);
     const r = this.castRay(o.x, o.y, o.z, d.x, d.y, d.z, t0 + range, shooter, t0);
     const c = r.character;
     const flat = d.x * d.x + d.z * d.z;
@@ -992,10 +1008,11 @@ export class CombatSystem {
         zone = l.zone;
       } else if (standing) {
         // Standing: a body cylinder up to the shoulders and a narrower head on top; the nearer hit counts.
-        const neck = c.pos.y + NECK * c.height;
+        const drop = crouchDrop(c);
+        const neck = c.pos.y + NECK * c.height - drop;
         t = rayCylinderY(ox, oy, oz, dx, dy, dz, c.pos.x, c.pos.z, BODY_R, c.pos.y, neck, res.t);
         const h = headAxis(c);
-        const th = rayCylinderY(ox, oy, oz, dx, dy, dz, h.x, h.z, HEAD_R, neck, c.pos.y + c.height, res.t);
+        const th = rayCylinderY(ox, oy, oz, dx, dy, dz, h.x, h.z, HEAD_R, neck, c.pos.y + c.height - drop, res.t);
         if (th >= 0 && (t < 0 || th < t)) {
           t = th;
           zone = 'head';
@@ -1125,10 +1142,10 @@ export class CombatSystem {
       const dz = o.pos.z - p.pos.z;
       const d = Math.hypot(dx, dz);
       const down = o.state === 'knocked';
-      if (d > (down ? STRIKE_NOW : far) || sim.peds.allied(p, o)) continue;
+      if (d > (down ? 1.6 : far) || sim.peds.allied(p, o)) continue;
       const against = o.staggerTimer > 0 || (o.brain?.mode === 'fight' && o.brain.target === p);
       const off = d < 0.3 ? 0 : Math.abs(wrapAngle(Math.atan2(dx, dz) - yaw));
-      if (off > (against ? 1.7 : d < STRIKE_NOW ? 1.1 : 0.6)) continue;
+      if (off > (against ? 1.7 : d < 1.5 ? 1.1 : 0.6)) continue;
       const cost = d + off * 1.2 + (down ? 2 : 0) - (against ? 0.8 : 0);
       if (cost >= least || !this.within(p, o)) continue;
       best = o;
@@ -1667,7 +1684,8 @@ export class CombatSystem {
   private exposure(c: Character, x: number, y: number, z: number): number {
     const world = this.sim.world;
     let seen = 0;
-    for (const k of EXPOSURE_HEIGHTS) if (world.lineOfSight(x, y + 0.5, z, c.pos.x, c.pos.y + k, c.pos.z)) seen++;
+    const low = 1 - crouchDrop(c) / c.height;
+    for (const k of EXPOSURE_HEIGHTS) if (world.lineOfSight(x, y + 0.5, z, c.pos.x, c.pos.y + k * low, c.pos.z)) seen++;
     return Math.max(0.25, seen / EXPOSURE_HEIGHTS.length);
   }
 
@@ -1782,7 +1800,7 @@ export class CombatSystem {
  * blank): from the chest, 0.55 m ahead along (fx, fz) and 0.18 m to the right, at 0.76 of the height, where a punch lands.
  */
 function chestMuzzle(c: Character, fx: number, fz: number): V3 {
-  return { x: c.pos.x + fx * 0.55 - fz * 0.18, y: c.pos.y + c.height * 0.76, z: c.pos.z + fz * 0.55 + fx * 0.18 };
+  return { x: c.pos.x + fx * 0.55 - fz * 0.18, y: c.pos.y + c.height * 0.76 - crouchDrop(c), z: c.pos.z + fz * 0.55 + fx * 0.18 };
 }
 
 /**

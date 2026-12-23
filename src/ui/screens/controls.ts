@@ -14,6 +14,7 @@ export function showControls(ctx: MenuCtx): void {
     ['Look / Aim', 'Mouse'],
     ['Sprint', k('ShiftLeft')],
     ['Walk (hold)', k('KeyZ')],
+    ['Crouch', k('KeyC')],
     ['Jump / Handbrake', k('Space')],
     ['Shoot / Punch / Throw', 'Left click'],
     ['Aim / Throwing arc / Sniper scope', 'Right click'],

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { rayAabb3 } from '../core/collision';
 import { clamp, damp, dampAngle, smoothstep, wrapAngle, type V3 } from '../core/math';
-import type { Vehicle } from '../sim/entities';
+import type { Character, Vehicle } from '../sim/entities';
 import { isGun, weaponKindOf, WEAPONS, type WeaponId } from '../sim/specs';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { blocksCamera, makeRayHit, type StaticCollider } from '../world/colliders';
@@ -14,6 +14,7 @@ import type { StaticWorld } from '../world/staticWorld';
 import { riseTop } from '../world/terrain';
 import { FOLIAGE_FADE_FAR, foliageKept, foliagePoints, foliageSpheres } from './props';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
+import { crouchDrop } from '../sim/pose';
 
 export type CameraMode = 'play' | 'title';
 
@@ -901,7 +902,7 @@ export class CameraController {
     if (!this.initialized) {
       this.initialized = true;
       this.yaw = p.heading;
-      this.target.set(p.pos.x, p.pos.y + 1.55, p.pos.z);
+      this.target.set(p.pos.x, p.pos.y + 1.55 - crouchDrop(p) * 0.85, p.pos.z);
     }
     // Moved further in a frame than he or his vehicle could go (a mission's script putting him somewhere, which does not
     // reset the camera: the follow point glided across in about 0.2 s): the camera starts again behind him there.
@@ -926,7 +927,7 @@ export class CameraController {
       // as after a reset.
       this.freshBoom = true;
       // The follow point starts at his head: eased from the car's (in its body), the boom's root began inside the car.
-      this.target.set(p.pos.x, p.pos.y + 1.58 * p.appearance.height, p.pos.z);
+      this.target.set(p.pos.x, p.pos.y + 1.58 * p.appearance.height - crouchDrop(p) * 0.85, p.pos.z);
       this.dist = this.restBoom;
       const car = this.chaseCar as Vehicle | null;
       if (car && !car.removed) {
@@ -1021,7 +1022,7 @@ export class CameraController {
       const lying = p.state === 'knocked' || p.state === 'dead';
       // A swimmer rides the drawn swell (CrowdView.swim), the camera eased after him as after a boat.
       this.seaLift = damp(this.seaLift, swimming ? seaHeightAt(this.sea, p.pos.x, p.pos.z) : 0, 3, dt);
-      const headY = swimming ? 1.6 + this.seaLift : lying ? 0.7 : 1.58 * p.appearance.height;
+      const headY = swimming ? 1.6 + this.seaLift : lying ? 0.7 : 1.58 * p.appearance.height - crouchDrop(p) * 0.85;
       // The follow point eases after him (a step up a kerb, a landing), aiming as far ahead of him as that easing alone
       // would leave it behind, so at a steady pace it keeps up (it trailed a sprinter by 0.34 m, a tenth of the boom).
       const ease = 1 - Math.exp(-22 * dt);
@@ -1338,7 +1339,7 @@ export class CameraController {
    * field of view, swaying by up to about `sway` rad. The field of view snaps in on raising the scope and between zoom
    * levels eases quickly.
    */
-  private scopeView(dt: number, p: { pos: V3; appearance: { height: number } }, zoom: number, sway: number, was: boolean): void {
+  private scopeView(dt: number, p: Character, zoom: number, sway: number, was: boolean): void {
     this.level();
     const cam = this.camera;
     this.scoped = true;
@@ -1350,8 +1351,8 @@ export class CameraController {
     const pitch = this.pitch + this.swayPitch;
     const cp = Math.cos(pitch);
     this.dir.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp);
-    this.eye.set(p.pos.x + Math.sin(this.yaw) * 0.15, p.pos.y + 1.62 * p.appearance.height, p.pos.z + Math.cos(this.yaw) * 0.15);
-    this.target.set(p.pos.x, p.pos.y + 1.58 * p.appearance.height, p.pos.z);
+    this.eye.set(p.pos.x + Math.sin(this.yaw) * 0.15, p.pos.y + 1.62 * p.appearance.height - crouchDrop(p), p.pos.z + Math.cos(this.yaw) * 0.15);
+    this.target.set(p.pos.x, p.pos.y + 1.58 * p.appearance.height - crouchDrop(p) * 0.85, p.pos.z);
     this.head.copy(this.target);
     this.desired.copy(this.eye);
     cam.position.copy(this.eye);

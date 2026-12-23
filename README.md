@@ -47,6 +47,7 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Look (in a vehicle it orbits the camera) | Mouse | Right stick |
 | Sprint (on foot) | Shift | A |
 | Walk (on foot, hold) | Z | left stick |
+| Crouch (on foot) | C | L3 |
 | Jump (on foot) | Space | X |
 | Shoot / punch / throw (on foot) | Left click | RT |
 | Aim, or the throwing arc for grenades and molotovs, or the sniper scope (on foot) | Right click | LT |

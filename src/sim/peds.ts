@@ -10,6 +10,7 @@ import { MAX_STEP } from './characterPhysics';
 import type { Character, Vehicle } from './entities';
 import { gangAt, setGang } from './gangs';
 import type { PlayerSlot } from './playerSlot';
+import { crouchDrop } from './pose';
 import type { Sim } from './sim';
 import { clusterTarget, mpBudget, playerClusters } from './traffic';
 import { isGun } from './specs';
@@ -468,6 +469,7 @@ export class PedSystem {
     const b = c.brain;
     const was = b.mode;
     b.mode = 'flee';
+    c.crouching = false;
     b.threat = threat;
     b.threatX = fromX;
     b.threatZ = fromZ;
@@ -979,6 +981,7 @@ export class PedSystem {
         b.fromNode = b.toNode;
       }
       c.aiming = false;
+      c.crouching = false;
       return;
     }
     const tp = t.vehicle ? t.vehicle.pos : t.pos;
@@ -989,8 +992,9 @@ export class PedSystem {
     }
     const armed = isGun(c.inventory.current);
     c.aiming = false;
+    c.crouching = false;
     if (armed) {
-      const canSee = d < 38 && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.5, c.pos.z, tp.x, tp.y + 1.2, tp.z);
+      const canSee = d < 38 && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.5, c.pos.z, tp.x, tp.y + 1.2 - (t.vehicle ? 0 : crouchDrop(t)), tp.z);
       if (canSee && d < 30) {
         const yaw = Math.atan2(tp.x - c.pos.x, tp.z - c.pos.z);
         c.moveSpeed = 0;
@@ -1002,9 +1006,11 @@ export class PedSystem {
         // round of that spread may graze it).
         const spare = (o: Character) => this.allied(c, o);
         const block = sim.combat.inLineOfFire(c, t, spare, true);
-        const side = block ? this.stepSide(c, b, tp, d) : 0;
+        // Low behind a car, he waits there until he is up again.
+        const low = sim.combat.keepLow(c, d);
+        const side = block && !(low && 'kind' in block) ? this.stepSide(c, b, tp, d) : 0;
         if (!block) b.stepTurned = false;
-        if (!block || (side === 0 && 'kind' in block && !sim.combat.inLineOfFire(c, t, spare, true, 0))) sim.combat.npcFire(c, t, b.accuracy);
+        if (!block || (side === 0 && !low && 'kind' in block && !sim.combat.inLineOfFire(c, t, spare, true, 0))) sim.combat.npcFire(c, t, b.accuracy);
         else if (side !== 0) {
           c.moveX = (-(tp.z - c.pos.z) / d) * side;
           c.moveZ = ((tp.x - c.pos.x) / d) * side;
@@ -1033,6 +1039,8 @@ export class PedSystem {
           // An ordinary person shoves first.
           if (c.role === 'civilian' && !b.hostile && !(c.meleeCombo > 0)) sim.combat.shove(c, t);
           else sim.combat.melee(c);
+          // (Nor is he a boxer.)
+          if (c.role === 'civilian' && !b.hostile) c.fireCooldown += 0.35;
         }
       }
     }

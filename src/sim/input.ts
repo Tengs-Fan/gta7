@@ -17,6 +17,8 @@ export interface PlayerInput {
   sprint: boolean;
   /** Held: he walks. */
   walk: boolean;
+  /** Down: he crouches, until he sprints or jumps. (The key turns it on and off: Input.poll.) */
+  crouch: boolean;
   jump: boolean;
   fire: boolean;
   firePressed: boolean;
@@ -56,6 +58,7 @@ export function neutralInput(): PlayerInput {
     aimDir: { x: 0, y: 0, z: 1 },
     sprint: false,
     walk: false,
+    crouch: false,
     jump: false,
     fire: false,
     firePressed: false,

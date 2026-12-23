@@ -223,7 +223,7 @@ const AXES = ['NS', 'EW'] as const;
 // ---------------------------------------------------------------------------
 // PlayerInput (input message)
 
-const INPUT_FLAGS = ['sprint', 'jump', 'fire', 'firePressed', 'aim', 'enterExit', 'interact', 'reload', 'nextWeapon', 'prevWeapon', 'steerDigital', 'handbrake', 'horn', 'hornPressed', 'lightsPressed', 'job', 'walk'] as const;
+const INPUT_FLAGS = ['sprint', 'jump', 'fire', 'firePressed', 'aim', 'enterExit', 'interact', 'reload', 'nextWeapon', 'prevWeapon', 'steerDigital', 'handbrake', 'horn', 'hornPressed', 'lightsPressed', 'job', 'walk', 'crouch'] as const;
 export type InputFlag = (typeof INPUT_FLAGS)[number];
 export const INPUT_FLAG_NAMES: readonly InputFlag[] = INPUT_FLAGS;
 
@@ -399,9 +399,10 @@ const characterStatus: Codec<CharacterStatus> = {
     wBool(w, c.cower);
     w.u8(clampInt(fin(c.sit) * 255, 0, 255));
     wBool(w, c.phoning);
+    w.u8(clampInt(fin(c.crouch) * 255, 0, 255));
   },
   r(r) {
-    return { state: rEnum(r, CHAR_STATES) as CharState, vehicle: r.varu(), seat: r.u8(), health: rFinite(r, r.f32), armor: rFinite(r, r.f32), cower: rBool(r), sit: r.u8() / 255, phoning: rBool(r) };
+    return { state: rEnum(r, CHAR_STATES) as CharState, vehicle: r.varu(), seat: r.u8(), health: rFinite(r, r.f32), armor: rFinite(r, r.f32), cower: rBool(r), sit: r.u8() / 255, phoning: rBool(r), crouch: r.u8() / 255 };
   },
 };
 

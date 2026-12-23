@@ -1,7 +1,7 @@
 // On-foot locomotion and collisions for characters (player and NPCs).
 
 import { circleVsAabb, circleVsObb, makeContact, type Contact, type OBB } from '../core/collision';
-import { clamp, lerp, wrapAngle } from '../core/math';
+import { clamp, lerp, moveTowards, wrapAngle } from '../core/math';
 import { GRAVITY, SWIM_DEPTH, WATER_Y } from '../world/constants';
 import type { StaticWorld } from '../world/staticWorld';
 import type { Character, Vehicle } from './entities';
@@ -34,6 +34,8 @@ export interface CharacterPhysicsHost {
 export const NPC_PUSH = 30;
 /** What stops someone reeling back from a blow: a step or so of it. */
 export const STAGGER_PUSH = 6;
+/** Down into a crouch, and up out of it, in a fifth of a second. */
+const CROUCH_RATE = 5;
 /** Stepping in to strike (Character.strikeTimer). */
 const LUNGE_PUSH = 70;
 export function playerPush(c: Character, tx: number, tz: number): number {
@@ -56,7 +58,11 @@ const contact: Contact = makeContact();
 const obb: OBB = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
 
 export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHost): void {
-  if (c.removed || c.state === 'inVehicle' || c.state === 'entering') return;
+  if (c.removed) return;
+  if (c.state === 'inVehicle' || c.state === 'entering') {
+    c.crouch = 0;
+    return;
+  }
   const world = host.world;
   const controllable = c.state === 'normal' || c.state === 'swimming';
 
@@ -87,6 +93,7 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
     c.vel.z *= k;
   }
   c.wantJump = false;
+  c.crouch = moveTowards(c.crouch, c.crouching && c.state === 'normal' && c.onGround ? 1 : 0, CROUCH_RATE * dt);
 
   const oldX = c.pos.x;
   const oldZ = c.pos.z;

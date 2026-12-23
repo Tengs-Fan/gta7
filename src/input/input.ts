@@ -292,6 +292,8 @@ export class Input {
   /** A move too big for one frame that the next move has to confirm as part of a turn (see the mousemove handler). */
   private heldMove: { t: number; x: number; y: number } | null = null;
   /** E skipped a line of dialogue in a vehicle: it does not honk until released. */
+  /** Crouched: the key (or L3) turns it on and off. */
+  private crouching = false;
   private eSkipped = false;
   /** Key presses so far (auto-repeats aside), numbering each one. */
   private presses = 0;
@@ -658,6 +660,7 @@ export class Input {
       p.steerDigital = left + right > 0;
       p.sprint = this.key('ShiftLeft', 'ShiftRight');
       p.walk = this.key('KeyZ');
+      if (this.pressed('KeyC')) this.crouching = !this.crouching;
       p.jump = this.pressed('Space');
       p.handbrake = this.key('Space');
       p.fire = (this.mouseHeld & 1) !== 0;
@@ -748,6 +751,7 @@ export class Input {
           p.firePressed = p.firePressed || (this.rtDown && !rtWas);
           p.aim = p.aim || bv(6) > 0.4;
           p.jump = p.jump || tap(2);
+          if (tap(10)) this.crouching = !this.crouching;
           p.reload = p.reload || tap(1);
           p.prevWeapon = p.prevWeapon || tap(4);
           p.nextWeapon = p.nextWeapon || tap(5);
@@ -779,6 +783,9 @@ export class Input {
       ui.stickY = ly;
       this.padPrev = pad.buttons.map((x) => x.pressed);
     } else this.rtDown = false;
+    // Up to run, to jump, and out of a vehicle.
+    if (p.sprint || p.jump || this.inVehicle) this.crouching = false;
+    p.crouch = this.enabled && this.crouching;
     return { player: p, lookX, lookY, ui, device: this.device };
   }
 
