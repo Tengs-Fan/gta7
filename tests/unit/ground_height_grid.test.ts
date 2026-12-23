@@ -8,6 +8,12 @@ import { rampHeight, StaticWorld } from '../../src/world/staticWorld';
 
 const W = new StaticWorld();
 
+/** The bank's own floor and steps, which stand over the ground the scan knows (world/shops.ts floorAt; bank.test.ts pins them). */
+function onBank(x: number, z: number): boolean {
+  const r = W.places.bank!.rect;
+  return x > r.minX - 1.5 && x < r.maxX + 1.5 && z > r.minZ && z < r.maxZ;
+}
+
 /** The pre-grid implementation: every deck and every ramp, per call. */
 function scanGroundHeight(w: StaticWorld, x: number, z: number): number {
   let h = w.baseGround(x, z);
@@ -87,7 +93,7 @@ describe('groundHeight grid', () => {
     for (let i = 0; i < pts.length; i += 2) {
       const x = pts[i]!;
       const z = pts[i + 1]!;
-      if (W.groundHeight(x, z) !== scanGroundHeight(W, x, z)) mismatches++;
+      if (W.groundHeight(x, z) !== scanGroundHeight(W, x, z) && !onBank(x, z)) mismatches++;
     }
     console.log(`groundHeight grid: ${pts.length / 2} points compared, ${mismatches} mismatches (${W.layout.decks.length} decks, ${W.layout.ramps.length} ramps)`);
     expect(pts.length / 2).toBeGreaterThanOrEqual(200_000);
@@ -99,7 +105,7 @@ describe('groundHeight grid', () => {
   it('waterDepth follows groundHeight', () => {
     const pts = testPoints();
     let mismatches = 0;
-    for (let i = 0; i < pts.length; i += 2) if (W.waterDepth(pts[i]!, pts[i + 1]!) !== WATER_Y - scanGroundHeight(W, pts[i]!, pts[i + 1]!)) mismatches++;
+    for (let i = 0; i < pts.length; i += 2) if (W.waterDepth(pts[i]!, pts[i + 1]!) !== WATER_Y - scanGroundHeight(W, pts[i]!, pts[i + 1]!) && !onBank(pts[i]!, pts[i + 1]!)) mismatches++;
     expect(mismatches).toBe(0);
   });
 

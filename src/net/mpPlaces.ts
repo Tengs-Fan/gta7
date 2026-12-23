@@ -9,6 +9,7 @@ import { jobMarkers, MP_NO_PLACE_JOB } from '../sim/activities/placeJobs';
 import { places } from '../sim/activities/places';
 import { MP_NO_REGATTA } from '../sim/activities/regatta';
 import { streetRunCourses } from '../sim/activities/streetRun';
+import { bankMarkers, MP_NO_BANK } from '../sim/bank';
 import { canTakeVehicle, enterPromptFor } from '../sim/entry';
 import type { Vehicle } from '../sim/entities';
 import { gunCounter, monorailMarker, MP_NO_EXPORT, MP_NO_PROPERTY, MP_NO_SAVE, type Marker } from '../sim/interactions';
@@ -55,6 +56,7 @@ function markersOf(world: StaticWorld): Marker[] {
   }
   // The shops one walks into work here as they do alone (the server's sim keeps them).
   for (const p of world.places.list) out.push(...placeMarkers(p));
+  out.push(...bankMarkers(world, MP_NO_BANK));
   out.push(...jobMarkers(world, MP_NO_PLACE_JOB));
   return out;
 }

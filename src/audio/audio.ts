@@ -381,7 +381,7 @@ export class AudioEngine {
         if (this.mine(e)) this.failTimer = 0;
       }),
       on('missionEnded', (e) => {
-        if (this.mine(e) && e.passed) newsroom.mission(e.id, sim);
+        if (this.mine(e) && e.passed) newsroom.mission(e.news ?? e.id, sim);
       }),
       on('vehicleDestroyed', (e) => newsroom.wreck(e.vehicle, sim, this.me(sim))),
       on('subtitle', (e) => {

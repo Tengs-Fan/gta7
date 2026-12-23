@@ -9,6 +9,7 @@ import { rectContains, type Deck } from '../world/layout';
 import type { Lane } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
 import { makeBrain, type PedBrain } from './brains';
+import { roundBlock, siegePost } from './bank';
 import { DispatchSystem } from './dispatch';
 import { DriverAI } from './driver';
 import { Helicopter, type Character, type Vehicle } from './entities';
@@ -19,7 +20,7 @@ import type { Sim } from './sim';
 import { Chase, HELI_AWAY, HELI_SHIFT, Tactics } from './tactics';
 import { SHERIFF_COLOR } from './specs';
 import { vehicleObb } from './vehiclePhysics';
-import { COP_SIGHT, type WantedSystem } from './wanted';
+import { COP_SIGHT, policeForce, type WantedSystem } from './wanted';
 
 const postContact = makeContact();
 const postObb = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
@@ -211,6 +212,8 @@ export class PoliceSystem {
    */
   shutUntil = -Infinity;
   heliOrder: 'free' | 'up' | 'gone' = 'free';
+  /** Where the helicopter plants itself instead of circling, so high (m) over the ground: low before him, to stop him. */
+  heliPost: { x: number; z: number; up: number } | null = null;
   /** Units that got no further than a closed road (see standDown), and where each pulls up. */
   private readonly stood = new WeakMap<Vehicle, { x: number; z: number }>();
   /** How the cars after a player on wheels work together (with sim.streetCrime.pursuit). */
@@ -585,8 +588,11 @@ export class PoliceSystem {
     const onFoot = !pv && (p.state === 'normal' || p.state === 'knocked') && p.pos.y < sim.world.groundHeight(p.pos.x, p.pos.z) + 1;
     if (!this.searching(level) && !onFoot && !(pv && pv.speed < 1.5 && this.playerStill > 2.5)) return null;
     const kp = this.knownPos(level);
-    const near = sim.roads.nearestLane(kp.x, kp.z);
+    let near = sim.roads.nearestLane(kp.x, kp.z);
     if (near.dist < OFF_ROAD) return null;
+    // Robbing the bank: before its front, not in the street its alley comes out on (bank.ts).
+    const { bank } = sim.world.places;
+    if (bank?.contains(kp.x, kp.z)) near = { ...sim.roads.nearestLane(bank.outside.x, bank.outside.z), dist: near.dist };
     return { x: near.lane.sx + near.lane.dx * near.s, z: near.lane.sz + near.lane.dz * near.s, gap: near.dist };
   }
 
@@ -650,7 +656,7 @@ export class PoliceSystem {
    */
   carDamage(v: Vehicle): number {
     const slot = this.sim.streetCrime.pursuit ? this.sim.slotOf(v.driver) : undefined;
-    return slot && slot.wanted.level > 0 && slot.wanted.level < 4 ? LIGHT_DAMAGE : 1;
+    return slot && slot.wanted.level > 0 && slot.wanted.level < 4 ? LIGHT_DAMAGE * policeForce(slot.wanted.level) : 1;
   }
 
   /** Below four stars they fire at a car in short bursts with a breather between, each in his own time: a warning, not a hosing. */
@@ -1271,6 +1277,19 @@ export class PoliceSystem {
         this.searchOnFoot(c, b, dt);
         continue;
       }
+      // He is robbing the bank: they stand round its front with their guns on the door, until he comes out or it goes on too long.
+      const post = siegePost(sim, c, this.cur.slot);
+      if (post) {
+        const off = Math.hypot(post.x - c.pos.x, post.z - c.pos.z);
+        if (off > 0.8) this.runTo(c, post.x, post.z, off > 6 ? 6.2 : 2.6, dt);
+        else {
+          c.moveSpeed = 0;
+          c.aiming = true;
+          c.aimYaw = c.heading = moveAngleTowards(c.heading, Math.atan2(post.door.x - c.pos.x, post.door.z - c.pos.z), 9 * dt);
+          c.aimPitch = 0;
+        }
+        continue;
+      }
       const canSee = d < 48 && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.6, c.pos.z, pp.x, pp.y + 1.2 - (pv ? 0 : crouchDrop(p)), pp.z);
       if (calm && d < ARREST_RANGE) {
         this.stage(c, party.indexOf(c), dt);
@@ -1513,8 +1532,8 @@ export class PoliceSystem {
   }
 
   private runTo(c: Character, x: number, z: number, speed: number, dt: number): void {
-    // Into and out of a shop's room by its door (world/shops.ts).
-    const via = this.sim.world.places.way(c.pos.x, c.pos.z, x, z);
+    // Into and out of a shop's room by its door (world/shops.ts), and to the bank while it is robbed not through the alley.
+    const via = roundBlock(this.sim, c, x, z) ?? this.sim.world.places.way(c.pos.x, c.pos.z, x, z);
     const dx = (via ? via.x : x) - c.pos.x;
     const dz = (via ? via.z : z) - c.pos.z;
     const d = Math.hypot(dx, dz) || 1;
@@ -1780,7 +1799,7 @@ export class PoliceSystem {
     }
     if (close) this.bustTimer += dt;
     else this.bustTimer = Math.max(0, this.bustTimer - dt * 2);
-    const need = p.vehicle ? 2.2 : level === 1 ? 1.0 : 1.6;
+    const need = (p.vehicle ? 2.2 : level === 1 ? 1.0 : 1.6) / policeForce(level);
     if (this.bustTimer > need) {
       this.bustTimer = 0;
       sim.bustPlayer(this.cur.slot);
@@ -1874,11 +1893,16 @@ export class PoliceSystem {
         }
         if (y <= base) break;
       }
+      const post = stays ? this.heliPost : null;
+      if (post) {
+        [tx, tz] = [post.x, post.z];
+        ty = Math.max(sim.world.groundHeight(tx, tz) + post.up, this.skyTop(tx, tz) + 4);
+      }
       // Towards its spot, and along with the player while the police know where he is: it keeps pace with
       // anything up to its own speed instead of trailing it.
       const p = this.p;
       const searching = !stays && this.searching(level);
-      const qv = searching ? null : p.vehicle ? p.vehicle.vel : p.vel;
+      const qv = searching || post ? null : p.vehicle ? p.vehicle.vel : p.vel;
       let dvx = (tx - h.pos.x) * 0.9 + (qv ? qv.x : 0);
       let dvz = (tz - h.pos.z) * 0.9 + (qv ? qv.z : 0);
       // Climb early for anything in the way there, and for anything on its course over the next 2 s.

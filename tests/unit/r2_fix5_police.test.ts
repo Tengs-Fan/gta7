@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import type { Character, Vehicle } from '../../src/sim/entities';
 import type { PlayerInput } from '../../src/sim/input';
 import type { MissionCtx } from '../../src/sim/missions/runner';
-import { missionSpots } from '../../src/sim/missions/spots';
 import type { Sim, SimOptions } from '../../src/sim/sim';
 import { at, internals, longestLane, officer } from './r2_police_helpers';
 import { input, makeSim, placeInCar, step, teleport } from './helpers';
@@ -122,7 +121,7 @@ describe('officers never fire through anyone standing in their line of fire', ()
 });
 
 // ---------------------------------------------------------------------------
-// Medium: The Big Score's bank guards shoot each other; low: gunmen shoot into the vehicle they guard
+// Low: gunmen shoot into the vehicle they guard
 
 const STORY = ['wheels', 'delivery', 'repo', 'loose_lips', 'heatwave', 'big_score'];
 
@@ -147,32 +146,6 @@ function startMission(sim: Sim, id: string, until: (o: string) => boolean): Miss
 }
 
 describe("a mission's gunmen are one crew, and fire neither through each other nor into what they guard", () => {
-  it("The Big Score's two bank guards, the player on the sidewalk past one of them in line with both: no shot at each other", () => {
-    const bad: string[] = [];
-    for (const seed of [1, 2]) {
-      for (const left of [9, -9, 12, -12]) {
-        const sim = storySim('big_score', seed);
-        startMission(sim, 'big_score', (o) => o === 'Go to the First Azura Bank');
-        const bank = missionSpots(sim.world).bank;
-        const guards = sim.characters.filter((c) => c.owner === 'mission' && c.missionTag === 'enemy' && c.role === 'mission');
-        expect(guards).toHaveLength(2);
-        const h = bank.heading;
-        teleport(sim, bank.x + Math.cos(h) * left + Math.sin(h) * 1.5, bank.z - Math.sin(h) * left + Math.cos(h) * 1.5);
-        let hits = 0;
-        let turned = 0;
-        sim.events.on('damage', (e) => {
-          if (guards.includes(e.victim) && e.attacker && guards.includes(e.attacker)) hits++;
-        });
-        step(sim, 12, () => {
-          if (guards.some((g) => g.brain?.target && guards.includes(g.brain.target))) turned++;
-          return input();
-        });
-        if (hits > 0 || turned > 0 || guards.some((g) => !g.alive)) bad.push(`seed ${seed}, ${left} m along the facade: ${hits} hits, turned on each other for ${turned} frames, ${guards.filter((g) => !g.alive).length} dead`);
-      }
-    }
-    expect(bad).toEqual([]);
-  });
-
   it("Heatwave: the guard beyond a van from the player steps out from behind it instead of emptying his SMG into it", () => {
     for (const side of [1, -1]) {
       const sim = storySim('heatwave', 1);

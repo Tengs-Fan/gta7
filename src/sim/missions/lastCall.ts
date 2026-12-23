@@ -3,19 +3,17 @@
 // the sheriff's roadblock into Las Lomas Valley, and, with nobody left behind him, down to the lake in the last of the light.
 
 import type { Character, Vehicle } from '../entities';
-import type { Sim } from '../sim';
 import { SHERIFF_COLOR, type VehicleKind } from '../specs';
 import { COUNTY_JUNCTIONS, inValley, PASS_Z } from '../../world/country';
 import type { Lane } from '../../world/roads';
-import { makeBrain } from '../brains';
 import { ROADBLOCK_LEVEL, ROADBLOCK_REMOVE_FAR, type Roadblock } from '../roadblocks';
-import { registerSystem } from '../systems';
 import { bennySpared } from './benny';
 import type { ContactId } from './contacts';
 import { crateUp, ROCKET } from './fireworks';
 import { clearLeftovers, curbCar, getIn, guideOnFoot, pinWanted, secureCar } from './helpers';
 import { onTheWay, type Line } from './onTheWay';
 import { contactLook } from './people';
+import { clearPlaced, putSomebody } from './placed';
 import type { MissionCtx, MissionDef, Script, Wait } from './runner';
 import { chapter2Spots } from './spots';
 
@@ -49,10 +47,11 @@ const QUIET = 4;
 
 /** The job starts in the afternoon and gets to the lake in the evening, however long he takes over it. */
 const STARTS_AT = 14.6;
-const RETRY_AT: readonly number[] = [STARTS_AT, 16.6, 17.3, 18.1, 18.3];
-const ALARM_BY = 16.8;
-const BREAK_OUT_BY = 18.1;
-const LAKE_BY = 18.65;
+const RETRY_AT: readonly number[] = [STARTS_AT, 16.3, 16.9, 17.6, 17.8];
+const ALARM_BY = 16.5;
+const BREAK_OUT_BY = 17.6;
+/** The sun is low then, but the sky has its blue yet and the coats their colours. */
+const LAKE_BY = 18.05;
 
 /** Lets the day run on to `by` and no further, `hurry` or in its own time; faster the farther off it is. */
 function dusk(m: MissionCtx, by: number, hurry = true): number {
@@ -60,62 +59,24 @@ function dusk(m: MissionCtx, by: number, hurry = true): number {
   return m.watch((dt) => clock.set(Math.min(by, clock.hours + (hurry ? (Math.max(0, by - clock.hours) * dt) / 45 : 0))));
 }
 
-// --- the people who are out there ----------------------------------------------
-
-/** Those the job put somewhere (at the wheel, by the crate, at the lake): they stay as they are until nobody sees them go. */
-interface Placed {
-  c: Character;
-  m: MissionCtx;
-}
-const placed = new WeakMap<Sim, Placed[]>();
-const GONE_BEYOND = 90;
-
-/** One of the three, away from their own place: no harm comes to them there either (their `contact` is set). */
+/** One of the three, away from their own place. */
 function place(m: MissionCtx, who: ContactId, at: { x: number; z: number; heading: number }): Character {
-  const { sim } = m;
-  const { woman, look } = contactLook(who);
-  const c = sim.spawnCharacter('mission', at.x, at.z, look);
-  c.contact = who;
-  c.woman = woman;
-  c.heading = at.heading;
-  c.owner = 'mission';
-  c.persistent = true;
-  c.brain = makeBrain('stand');
-  c.brain.homeX = at.x;
-  c.brain.homeZ = at.z;
-  let all = placed.get(sim);
-  if (!all) placed.set(sim, (all = []));
-  all.push({ c, m });
-  return c;
+  const { look, woman } = contactLook(who);
+  return putSomebody(m, who, look, at, woman);
 }
-
-registerSystem({
-  id: 'lastCall',
-  slot: 'afterMissions',
-  update(sim) {
-    const all = placed.get(sim);
-    if (!all) return;
-    for (let i = all.length - 1; i >= 0; i--) {
-      const { c, m } = all[i]!;
-      // Their part is over with the job, or, in it, once he is on his way from them.
-      const over = sim.missions.active !== m;
-      if (!c.removed && sim.distToPlayer(c.pos.x, c.pos.z) > (over ? GONE_BEYOND : 380) && !sim.isVisible(c.pos.x, c.pos.y + 1, c.pos.z)) sim.removeCharacter(c);
-      if (c.removed) all.splice(i, 1);
-      else if (!c.vehicle && c.brain && c.state === 'normal') {
-        c.brain.mode = 'stand';
-        c.moveSpeed = 0;
-      }
-    }
-  },
-});
 
 // --- Lou's bus -----------------------------------------------------------------
 
-/** It is there once he is this near (m) on the causeway, and swings once he is this far past its front. */
+/** It is there once he is this near (m) on the causeway, and shuts the road once he is this far past its front. */
 const BUS_WITHIN = 260;
 const BUS_LETS_BY = 5;
-/** Across the road in this long (s). */
+/** Lou pulls out before his eyes, this far (m) or this long (s) ahead of him, to this share of the way across: its nose at the road's middle. */
+const BUS_OUT_AT = 65;
+const BUS_AHEAD = 3.4;
+const BUS_HALF = 0.44;
+/** The whole way across takes this long (s) once he is past, and the half way before that at this share of the pace. */
 const BUS_SWING = 1.5;
+const BUS_CREEPS = 0.45;
 /** No police car comes round by another way for this long (s) at most; sooner once he is past Dex's crate. */
 const SHUT_FOR = 75;
 
@@ -126,14 +87,17 @@ const ONE_GOT_BY: Line = [LOU_PHONE, 'Oh no, my bus! It just died, officer! Kai,
 
 /**
  * Mama Lou stands with a city bus by the kerb at the causeway's far end, two vans of hers already on the pavements.
- * When he is past her she pulls it across all four lanes, and whoever is behind him stays behind it.
+ * She pulls it out over half the road before his eyes, he goes through what she leaves him, and she shuts it: whoever is
+ * behind him stays behind it.
  */
 function lousBus(m: MissionCtx): (dt: number) => void {
   const { sim } = m;
   const at = chapter2Spots(sim.world).causeway;
   const kerb = at.z + 6;
   let bus: Vehicle | null = null;
-  let across = -1;
+  /** How far across it is (0 by the kerb, 1 shut), and he is past. */
+  let across = 0;
+  let past1 = false;
   let done = false;
   let stopped = 0;
   let called = false;
@@ -173,43 +137,42 @@ function lousBus(m: MissionCtx): (dt: number) => void {
     // (It is to stand there, whatever runs into it.)
     bus.health = bus.spec.health;
     bus.burning = false;
-    bus.controls.handbrake = across !== 0;
     if (!called && pp.x < at.x + 170) {
       called = true;
       m.call(...THERE_YOU_ARE);
     }
-    if (across < 0) {
-      if (pp.x > at.x - 9 - bus.halfL - BUS_LETS_BY || pp.x < at.x - 200) return;
-      across = 0;
+    bus.controls.handbrake = true;
+    const to = pp.x - at.x;
+    if (!past1 && to <= -9 - bus.halfL - BUS_LETS_BY && to >= -200) {
+      past1 = true;
       bus.hornTimer = 1.2;
       // Whoever has the road to stop stops; the ones on his bumper are through before it is shut.
       sim.police.shutUntil = sim.time + SHUT_FOR;
     }
-    if (across < BUS_SWING) {
-      across = Math.min(BUS_SWING, across + dt);
-      const { x, z } = bus.pos;
-      const h = bus.heading;
-      put(bus, across / BUS_SWING);
-      bus.vel.x = (bus.pos.x - x) / dt;
-      bus.vel.z = (bus.pos.z - z) / dt;
-      bus.angVel = (bus.heading - h) / dt;
-      if (across >= BUS_SWING) bus.vel.x = bus.vel.z = bus.angVel = 0;
-    } else {
-      put(bus, 1);
-      bus.vel.x = bus.vel.z = bus.angVel = 0;
-    }
+    // Out to the middle as he comes; never into him, should he come on her side of the road.
+    const speed = sim.player.vehicle?.speed ?? 0;
+    const coming = !past1 && to < Math.max(BUS_OUT_AT, speed * BUS_AHEAD) && (to > 30 || pp.z < at.z - 1.2);
+    if (coming && across === 0) bus.hornTimer = 0.8;
+    const was = { x: bus.pos.x, z: bus.pos.z, h: bus.heading };
+    if (past1) across = Math.min(1, across + dt / BUS_SWING);
+    else if (coming) across = Math.min(BUS_HALF, across + (dt / BUS_SWING) * BUS_CREEPS);
+    put(bus, across);
+    bus.vel.x = (bus.pos.x - was.x) / dt;
+    bus.vel.z = (bus.pos.z - was.z) / dt;
+    bus.angVel = (bus.heading - was.h) / dt;
+    if (!past1) return;
     let past = 0;
     for (const v of sim.police.chasers()) {
       if (v.pos.x < at.x - 1) {
         if (sim.distToPlayer(v.pos.x, v.pos.z) < 160) past++;
         continue;
       }
-      if (across < BUS_SWING && v.pos.x - at.x < Math.max(0, -v.vel.x) * 0.5) continue;
+      if (across < 1 && v.pos.x - at.x < Math.max(0, -v.vel.x) * 0.5) continue;
       // Up to the bus, side by side and one behind the other.
       const n = stopped++;
       sim.police.standDown(v, at.x + 7 + 7 * Math.floor(n / 3), at.z + ((n % 3) - 1) * 4);
     }
-    if (across < BUS_SWING || done) return;
+    if (across < 1 || done) return;
     done = true;
     sim.events.emit('message', { text: 'Lou has closed the causeway. Nobody is coming after you that way.', duration: 4 });
     after = past > 0 && stopped > 0 ? [ONE_GOT_BY] : stopped > 0 ? [BUS_STOPS_THEM] : [NOBODY_BEHIND];
@@ -221,6 +184,9 @@ function lousBus(m: MissionCtx): (dt: number) => void {
 /** The helicopter counts as over it this close (m) to it, and it goes up after so long (s) of that. */
 const CRATE_OVER = 45;
 const CRATE_HOLD = 4;
+/** Before he is there it comes down in front of him, over the crate's side of the road, so low (m), from this far (m) out: he sees it hang there. */
+const HELI_LOW = 13;
+const HELI_LOW_FROM = 150;
 /** What is left of the helicopter's 1600 HP: it flies, trailing smoke, and has had enough. */
 const HELI_LEFT = 420;
 
@@ -251,6 +217,7 @@ function dexsCrate(m: MissionCtx, onward: () => void): (dt: number) => void {
     if (ring) m.unmark(ring);
     ring = null;
     m.counter = null;
+    sim.police.heliPost = null;
     // The sheriff's deputies come round by the other road from here on.
     sim.police.shutUntil = Math.min(sim.police.shutUntil, sim.time + 3);
     onward();
@@ -263,11 +230,11 @@ function dexsCrate(m: MissionCtx, onward: () => void): (dt: number) => void {
       if (pp.x > COUNTY_EAST) return;
       truck = m.spawnVehicle('pickup', at.x, at.z, at.heading, 0x1f4e79);
       place(m, 'dex', { x: at.x - 1.5, z: at.z - 3.4, heading: at.heading });
-      ring = m.mark(at, "Dex's crate", 0xff4fc3, CRATE_OVER * 0.8);
+      ring = m.mark(at, "Dex's crate", 0xff4fc3, 4);
       // First on the GPS.
       m.markers.splice(m.markers.indexOf(ring), 1);
       m.markers.unshift(ring);
-      m.objective(`Keep the helicopter over Dex's crate for ${CRATE_HOLD} seconds, or drive on to Coyote Pass`);
+      m.objective(`Slow down by Dex's crate: the helicopter has to hang over it for ${CRATE_HOLD} seconds. Or drive on to Coyote Pass`);
       return;
     }
     if (truck.removed || truck.destroyed) {
@@ -281,6 +248,8 @@ function dexsCrate(m: MissionCtx, onward: () => void): (dt: number) => void {
       if (heli) m.call(...BY_THE_BEND);
       else m.call(...NO_HELICOPTER);
     }
+    // (Level with the crate or beyond it, there is nobody for it to stop: it follows him again.)
+    sim.police.heliPost = d < HELI_LOW_FROM && !missed && pp.z < at.z + 25 ? { x: at.x - 8, z: at.z + 4, up: HELI_LOW } : null;
     near ||= d < 70;
     if (near && !missed && d > 150) {
       missed = true;
@@ -487,7 +456,7 @@ function* thePage(m: MissionCtx, { vera, lou, dex }: { vera: Character; lou: Cha
         : [VERA, 'Benny Two-Tone. There is a line through his name now. I will not ask you about it, and nobody else will either.'],
       [VERA, 'The rest of this book belongs to me. This page was never in it.'],
     ],
-    { at: { who: vera, ...lakeside }, guests: [{ c: lou, name: LOU }, { c: dex, name: DEX }], gift: 'page', max: 50 },
+    { at: { who: vera, ...lakeside }, guests: [{ c: lou, name: LOU }, { c: dex, name: DEX }], gift: 'page', insert: 2.6, max: 54 },
   );
   yield* m.say(LOU, 'Come on, baby. The coffee is getting cold.');
 }
@@ -496,7 +465,7 @@ function* finale(m: MissionCtx): Script {
   const sim = m.sim;
   const spots = chapter2Spots(sim.world);
   clearLeftovers(m);
-  for (const { c, m: of } of placed.get(sim) ?? []) if (of !== m && !c.removed) sim.removeCharacter(c);
+  clearPlaced(m);
   if (!m.retrying) {
     // It is an afternoon's work, and ends in the evening.
     sim.controlLock = 1.2;
@@ -560,6 +529,7 @@ export const lastCall: MissionDef = {
       police.passOnly = false;
       police.shutUntil = -Infinity;
       police.heliOrder = 'free';
+      police.heliPost = null;
     }
   },
 };

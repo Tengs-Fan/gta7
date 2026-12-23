@@ -191,13 +191,13 @@ function laneSpot(lane: Lane, s: number): LaneSpot {
 }
 
 /** The lane nearest (x, z) (travelling along `heading` when given), at the point nearest it. */
-function laneAt(world: StaticWorld, x: number, z: number, heading?: number): LaneSpot {
+export function laneAt(world: StaticWorld, x: number, z: number, heading?: number): LaneSpot {
   const near = world.roads.nearestLane(x, z, heading);
   return laneSpot(near.lane, near.s);
 }
 
 /** A free spot `out` m to the side of a lane point, on the side away from the road (the kerb's). */
-function besideLane(world: StaticWorld, p: LaneSpot, out: number): { x: number; z: number; heading: number } {
+export function besideLane(world: StaticWorld, p: LaneSpot, out: number): { x: number; z: number; heading: number } {
   const sides = [1, -1].map((k) => ({ x: p.x + p.lane.dz * out * k, z: p.z - p.lane.dx * out * k }));
   const off = (q: { x: number; z: number }) => world.roads.nearestLane(q.x, q.z).dist;
   const side = off(sides[0]!) >= off(sides[1]!) ? sides[0]! : sides[1]!;

@@ -618,12 +618,14 @@ body {
   border-radius: 2px;
   border-left: 2px solid var(--gold);
   opacity: 0;
-  transition: opacity 0.3s;
+  /* It goes at once, so that a line of dialogue never comes up over it, and comes back once the line has faded. */
+  transition: none;
   white-space: normal;
 }
 
 .objective.show {
   opacity: 1;
+  transition: opacity 0.3s 0.25s;
 }
 
 /* Where the story goes next: a quieter line than a live objective. */
@@ -640,6 +642,7 @@ body {
 /* A line of dialogue has the bottom centre (Hud.update): the objective waits under it, unseen. */
 .objective.show.held {
   opacity: 0;
+  transition: none;
 }
 
 .big {

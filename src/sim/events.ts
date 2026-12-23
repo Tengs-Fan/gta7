@@ -87,7 +87,7 @@ export interface SimEvents {
   /** Someone (`who`, a character's id) a player on foot has walked into. */
   pedBumped: { x: number; y: number; z: number; who: number };
   missionStarted: { id: string; title: string } & PlayerScoped;
-  missionEnded: { id: string; passed: boolean } & PlayerScoped;
+  missionEnded: { id: string; passed: boolean; news?: string } & PlayerScoped;
   /** A side activity is over, whatever the outcome. */
   activityEnded: { kind: string } & PlayerScoped;
   /** A paid side-activity milestone, after all of its cash, bonuses and progress have been committed. */

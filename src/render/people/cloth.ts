@@ -47,11 +47,11 @@ const washed = (hex: number): THREE.Color => {
 };
 /**
  * The colours `c` wears them in, as two texels (linear colour, how much of it) into `out`. A gang's, a guest's in a
- * multiplayer room and a named man's are the simulation's (they say who he is); one in three of the others wears what
+ * multiplayer room, a named man's and those worn for work are the simulation's (they say who he is); one in three of the others wears what
  * he was photographed in, and so does the player here till he buys something else (sim/outfits.ts).
  */
 export function dye(c: Character, local: boolean, out: Float32Array): void {
-  const told = c.role === 'gang' || c.role === 'mission' || (c.role === 'player' && !local);
+  const told = !!c.appearance.wear || c.role === 'gang' || c.role === 'mission' || (c.role === 'player' && !local);
   const bought = local && c.role === 'player' && (outfitOf(c.appearance) ?? OUTFITS[0]) !== OUTFITS[0];
   if (bought) {
     [c.appearance.shirt, c.appearance.pants].forEach((h, i) => {

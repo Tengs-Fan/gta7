@@ -15,10 +15,15 @@ export interface SceneView {
 }
 
 /** Vertical fields of view (degrees): longer lenses than the game's own, as faces want. */
-const FOV = { wide: 40, over: 30, close: 24, hand: 34, guest: 34 } as const;
+const FOV = { wide: 40, over: 30, close: 24, hand: 34, guest: 34, long: 15, page: 13 } as const;
 /** How far (m) the camera creeps in over a second, and at most. */
 const CREEP = 0.035;
 const CREEP_MAX = 0.2;
+/** Two he watches have met when they are this near (m), and are then seen from so far beside them. */
+const MET = 1.8;
+const HANDS_OFF = 3.4;
+/** Where the leaf is held (m): out before whoever holds it, to the right of them, and how high. */
+const LEAF_AT = { out: 0.5, right: 0.1, up: 1.16 } as const;
 /** It keeps this far (m) off a wall. */
 const SKIN = 0.3;
 
@@ -45,6 +50,42 @@ export function sceneView(world: StaticWorld, scene: Scene, player: Character, t
   const [fx, fz] = [dx / d, dz / d];
   mid.set((c.pos.x + player.pos.x) / 2, (head(c) + head(player)) / 2, (c.pos.z + player.pos.z) / 2);
   const { car } = scene;
+  if (scene.shot === 'long') {
+    // Two others, seen from where he sits: a long lens down the street, over the roofs of the cars.
+    const g = scene.guests[0]!.c;
+    mid.set((c.pos.x + g.pos.x) / 2, (head(c) + head(g)) / 2 - 0.35, (c.pos.z + g.pos.z) / 2);
+    const [px, pz] = [player.pos.x - mid.x, player.pos.z - mid.z];
+    const far = Math.hypot(px, pz) || 1;
+    const [gx, gz] = [c.pos.x - g.pos.x, c.pos.z - g.pos.z];
+    const apart = Math.hypot(gx, gz) || 1;
+    if (apart < MET) {
+      // They have met: from beside the two of them, on his side if there is room, on what goes from hand to hand.
+      const beside = (side: number) => out.eye.set(mid.x + (gz / apart) * HANDS_OFF * side, mid.y + 0.15, mid.z - (gx / apart) * HANDS_OFF * side);
+      let side = px * gz - pz * gx > 0 ? 1 : -1;
+      const got = room(world, mid.x, mid.y, mid.z, beside(side));
+      if (got < HANDS_OFF && room(world, mid.x, mid.y, mid.z, beside(-side)) > got) side = -side;
+      const clear = room(world, mid.x, mid.y, mid.z, beside(side));
+      if (clear < HANDS_OFF) out.eye.lerpVectors(mid, out.eye, clear / HANDS_OFF);
+      out.at.copy(mid);
+      out.fov = FOV.hand;
+      return out;
+    }
+    const off = Math.min(far, 15);
+    out.eye.set(mid.x + (px / far) * off, mid.y + 0.55, mid.z + (pz / far) * off);
+    out.at.copy(mid);
+    out.fov = FOV.long;
+    const free = room(world, mid.x, mid.y, mid.z, out.eye);
+    if (free < off) out.eye.lerpVectors(mid, out.eye, free / off);
+    return out;
+  }
+  if (scene.shot === 'page') {
+    // Over his shoulder on the leaf in the other's hand (crowd.ts holds it there), near enough to read.
+    const s = c.appearance.height;
+    out.at.set(c.pos.x - fx * LEAF_AT.out + fz * LEAF_AT.right, c.pos.y + LEAF_AT.up * s, c.pos.z - fz * LEAF_AT.out - fx * LEAF_AT.right);
+    out.eye.set(out.at.x - fx * 1.3 + fz * 0.26, out.at.y + 0.72, out.at.z - fz * 1.3 - fx * 0.26);
+    out.fov = FOV.page;
+    return out;
+  }
   // The side of the line between them: away from the car, which is to be in the picture, else the one with more room.
   const wide = (side: number) => out.eye.set(mid.x + (fz * 3.5 * side) - fx * 1.7, mid.y - 0.12, mid.z - (fx * 3.5 * side) - fz * 1.7);
   let side = 1;
