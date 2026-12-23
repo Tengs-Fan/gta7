@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { assets } from './assets';
+import { carBody, carFile } from './carBodies';
 import { LAMP_ID, leanRoomFor, type FollowSurface, type Pt } from './vehicleGeometry';
 
 /** What each triangle of a model becomes. */
@@ -105,8 +106,24 @@ export interface ModelLamp {
   readonly across: THREE.Vector3;
 }
 
+/** The near parts of a car at one level of detail (see CarModel's). */
+export interface CarParts {
+  readonly paint: THREE.BufferGeometry;
+  readonly livery: THREE.BufferGeometry | null;
+  readonly trim: THREE.BufferGeometry;
+  readonly glass: THREE.BufferGeometry;
+  readonly liner: THREE.BufferGeometry;
+  readonly lens: THREE.BufferGeometry;
+  /** The cabin's seats, dashboard and door cards (the steering wheel is the view's). */
+  readonly interior?: THREE.BufferGeometry;
+}
+
 export interface CarModel {
   readonly kind: VehicleKind;
+  /** One of the game's own cars (carBodies), with its closest level's parts; else a fitted pack model. */
+  readonly own?: boolean;
+  readonly interior?: THREE.BufferGeometry;
+  readonly fine?: CarParts;
   readonly id: string;
   /** Distinguishes one load of the model from another (caches key on it). */
   readonly key: string;
@@ -161,6 +178,8 @@ const shapes = new Map<string, CarModel>();
 
 /** The kind's imported body, fitted and split, or null (no model for the kind, or not loaded): draw it procedurally. */
 export function carModel(kind: VehicleKind): CarModel | null {
+  const own = carBody(kind);
+  if (own) return own;
   const spec = MODELS[kind];
   if (!spec) return null;
   const t = assets.model(spec.id);
@@ -183,7 +202,7 @@ export function carModel(kind: VehicleKind): CarModel | null {
 
 /** The model id each kind is drawn with when loaded (for tools and tests). */
 export function modelIdFor(kind: VehicleKind): string | null {
-  return MODELS[kind]?.id ?? null;
+  return carFile(kind) ?? MODELS[kind]?.id ?? null;
 }
 
 interface Tri {
@@ -473,6 +492,7 @@ const PLATE_U0 = 0.015;
 const PLATE_U1 = 0.485;
 const PLATE_V0 = 0.515;
 const PLATE_V1 = 0.985;
+export const PLATE_UV = [PLATE_U0, PLATE_U1, PLATE_V0, PLATE_V1] as const;
 
 /** Surfaces meeting at less than this angle are shaded smooth across their shared edge; sharper edges stay hard. */
 const CREASE = Math.cos((38 * Math.PI) / 180);

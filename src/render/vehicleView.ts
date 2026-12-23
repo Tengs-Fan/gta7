@@ -17,7 +17,9 @@ import { asFittings, keepsPatches, LENS_AMBER, ownFittings, plateText, setLamp, 
 import { TurnSignals } from './vehicleSignals';
 import { crackedGlassTexture, exteriorTextures, GLASS_TINT } from './vehicleTextures';
 import { EndRounding, exteriorGeometry, lensGeometry, lugTireGeometry, sculptBody, tailLamp, taperCabin, tireGeometry } from './vehicleDetails';
-import { carModel, LENS_UV, type CarModel, type ModelLamp } from './vehicleModels';
+import { carModel, LENS_UV, type CarModel, type ModelLamp, type CarParts } from './vehicleModels';
+import { mirrorStreet } from './streetMirror';
+import { carRim, carTyre } from './carWheels';
 import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, paintedRim, rimGeometry, routeOf, routeTexture, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearRole } from './vehicleService';
 import type { Suspension } from './suspension';
 import { PART_LAYER, SHADOW_LAYER, type VehiclePartBatches } from './vehicleBatches';
@@ -725,7 +727,7 @@ const HEADREST_H = 0.13;
  * cards with armrests; a centre console; and on a procedural body a rear shelf. Its vertices carry the fittings' `lamp`
  * attribute (0). About 450 triangles a kind, shared by every car of it.
  */
-function cabinInterior(prof: Profile, kind: VehicleKind, c: CabinLayout, shelf: boolean): THREE.BufferGeometry {
+function cabinInterior(prof: Profile, kind: VehicleKind, c: CabinLayout, shelf: boolean, wheelOnly = false): THREE.BufferGeometry {
   const s = VEHICLE_SPECS[kind];
   const hw = s.width / 2;
   const cabinHalf = hw - prof.cabinInset;
@@ -762,13 +764,13 @@ function cabinInterior(prof: Profile, kind: VehicleKind, c: CabinLayout, shelf: 
   // A floor 25 cm under the waistline (over the floor pan, where the riders' thighs rest), under the door cards and seat
   // backs: what a look down through a side window meets.
   const deck = Math.max(floor - 0.25, c.seatLow - THIGH_LOW + 0.03);
-  box(-(cabinHalf - 0.03), deck - 0.02, fl[0] + 0.03, cabinHalf - 0.03, deck, fl[1] - 0.03, DASH_UV);
+  if (!wheelOnly) box(-(cabinHalf - 0.03), deck - 0.02, fl[0] + 0.03, cabinHalf - 0.03, deck, fl[1] - 0.03, DASH_UV);
   const w = c.wheel;
   // The dashboard ahead of the wheel (low, so the hands on the rim stay in view), and a cowl over the instruments.
   const dashTop = floor + 0.05;
   const dash = spanAt(prof.cabin, dashTop);
   const dashFront = dash ? dash[1] - 0.03 : w.z + 0.15;
-  if (dashFront > w.z + 0.12) {
+  if (!wheelOnly && dashFront > w.z + 0.12) {
     box(-(cabinHalf - 0.05), deck, w.z + 0.06, cabinHalf - 0.05, dashTop, dashFront, DASH_UV);
     const cowl = spanAt(prof.cabin, dashTop + 0.06);
     if (cowl && cowl[1] - 0.04 > w.z + 0.14) box(w.x - 0.17, dashTop - 0.01, w.z + 0.09, w.x + 0.17, dashTop + 0.055, Math.min(cowl[1] - 0.04, w.z + 0.26), DASH_UV, 0, 0.15);
@@ -779,6 +781,11 @@ function cabinInterior(prof: Profile, kind: VehicleKind, c: CabinLayout, shelf: 
   add(new THREE.CylinderGeometry(0.055, 0.06, 0.04, 8).rotateX(Math.PI / 2), tilt.clone().multiply(M().makeTranslation(0, 0, 0.02)), RUBBER_UV);
   const colLen = 0.3;
   add(new THREE.CylinderGeometry(0.025, 0.032, colLen, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, colLen / 2 + 0.03), tilt, DASH_UV);
+  if (wheelOnly) {
+    const only = mergeGeometries(pieces)!;
+    for (const piece of pieces) piece.dispose();
+    return only;
+  }
   // Seats: backs reclined like the rider, their front face just behind the back of a
   // rider of average size (as the plain interior's), and headrests above them.
   const ref: RiderSeat = { y: 0, z: 0, recline: 0 };
@@ -893,6 +900,8 @@ interface KindAssets {
   farBody: THREE.BufferGeometry;
   farCabin: THREE.BufferGeometry;
   farExterior: THREE.BufferGeometry;
+  /** An authored car's light wheel, drawn past WHEEL_RANGE. */
+  farWheel?: { tyre: THREE.BufferGeometry; rim: THREE.BufferGeometry } | null;
   /** The imported body this kind is drawn with, or null (procedural). */
   model: CarModel | null;
 }
@@ -1055,7 +1064,7 @@ function repeaterPieces(kind: VehicleKind, body: THREE.BufferGeometry, wheelR: n
  * goes last: a camera inside the body (pressed against a wall) draws them without it (hideLiningInside, `linerStart`).
  */
 function richFittings(base: THREE.BufferGeometry, lenses: readonly THREE.BufferGeometry[], kind: VehicleKind, body: THREE.BufferGeometry, interior: THREE.BufferGeometry | null): THREE.BufferGeometry {
-  const extra = REPEATERS.has(kind) ? repeaterPieces(kind, body, profile(kind).wheelR) : [];
+  const extra = REPEATERS.has(kind) && !carModel(kind)?.own ? repeaterPieces(kind, body, profile(kind).wheelR) : [];
   const inside = interior && interior.getAttribute('position') ? [interior] : [];
   const g = withLenses(base, [...lenses, ...extra, ...inside]);
   if (inside.length) g.userData.linerStart = g.getAttribute('position').count - inside[0]!.getAttribute('position').count;
@@ -1123,16 +1132,17 @@ function rimFor(kind: VehicleKind, radius: number, offset = 0): THREE.BufferGeom
  * (vehicleService.hasDetail) gets its own fittings, painted parts and glass over the base ones, and shares the base's
  * tyres, rims and far versions, so its far version draws exactly the base.
  */
-function kindAssets(kind: VehicleKind, coarse = false, high = false): KindAssets {
+function kindAssets(kind: VehicleKind, coarse = false, high = false, close = false): KindAssets {
   high &&= !coarse;
-  const key = `${shapeKey(kind)}:${coarse}:${high}`;
+  close &&= !coarse && carModel(kind)?.fine !== undefined;
+  const key = `${shapeKey(kind)}:${coarse}:${high}:${close}`;
   let a = assets.get(key);
   if (a) return a;
   const model = carModel(kind);
   const detailed = high && !model && hasDetail(kind);
   const rich = high && !detailed;
   if (model) {
-    a = modelAssets(kind, model, coarse, rich);
+    a = modelAssets(kind, model, coarse, rich, close);
     assets.set(key, a);
     return a;
   }
@@ -1343,14 +1353,25 @@ function shaded(g: THREE.BufferGeometry, shade: number): THREE.BufferGeometry {
  * interior (floor, seats, dash and steering wheel, laid out by cabinLayout) merged in, its windows as the glass, its trim
  * as the fittings, and the unrefined parts for the far versions. Tyres and rims are the view's own, at the model's size.
  */
-function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: boolean): KindAssets {
+/** An authored car's wheel (carWheels), near or light, shared by all of a kind's versions. */
+const ownWheels = new Map<string, { tyre: THREE.BufferGeometry; rim: THREE.BufferGeometry }>();
+function ownWheel(kind: VehicleKind, radius: number, far: boolean): { tyre: THREE.BufferGeometry; rim: THREE.BufferGeometry } {
+  const key = `${kind}:${radius}:${far}`;
+  let w = ownWheels.get(key);
+  if (!w) ownWheels.set(key, (w = { tyre: carTyre(radius, kind, far), rim: carRim(radius, kind, far) }));
+  return w;
+}
+
+function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: boolean, close: boolean): KindAssets {
+  const near: CarParts = (close && m.fine) || m;
   const prof = profile(kind);
   const layout = cabinLayout(kind);
   let body: THREE.BufferGeometry;
   if (coarse) body = mergeGeometries([shaded(m.farPaint, 1), shaded(m.farTrim, 0.12)])!;
   else {
     const bb = new GeoBuilder();
-    if (layout && !rich) addInterior(bb, prof, kind, layout);
+    if (layout && !rich && !m.own) addInterior(bb, prof, kind, layout);
+    if (!m.own) {
     // Dark bulkheads closing the cabin off from the bonnet and the boot below the windows: the model's panels are
     // single surfaces facing out, so a look through the windscreen down past the rear seats saw out of the boot.
     // (Inside the glass's own half width: the body draws in above the beltline, and wider they showed through it.)
@@ -1367,30 +1388,39 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
     // And the parcel shelf under the rear window, filled down to the floor pan, so no look passes under its foot.
     const rw = m.rearWindow;
     if (rw && rw.z < rb[0] - 0.05) bb.box(-half, m.bottom + 0.05, Math.max(rw.z - 0.03, lampIn + 0.02), half, rw.y - 0.01, rear, DARK, 0, DENT_CELL);
+    }
     const interior = bb.build();
     // The paint, the cabin's dark lining (seen through the windows) and the interior, in the body's one draw.
     // The lining last: a camera inside the body (pressed against a wall) leaves it out (hideLiningInside).
-    const pieces = [m.paint];
+    const pieces = [near.paint];
     if (interior.getAttribute('position').count > 0) pieces.push(interior);
-    pieces.push(m.liner);
+    pieces.push(near.liner);
     body = mergeGeometries(pieces)!;
-    body.userData.linerStart = body.getAttribute('position').count - m.liner.getAttribute('position').count;
+    body.userData.linerStart = body.getAttribute('position').count - near.liner.getAttribute('position').count;
     interior.dispose();
     body.computeBoundingBox();
     body.computeBoundingSphere();
   }
-  const wheel = coarse ? new THREE.CylinderGeometry(m.wheelR, m.wheelR, 0.26, 6) : tireGeometry(m.wheelR);
+  const wheel = coarse ? new THREE.CylinderGeometry(m.wheelR, m.wheelR, 0.26, 6) : m.own ? ownWheel(kind, m.wheelR, false).tyre : tireGeometry(m.wheelR);
   if (coarse) wheel.rotateZ(Math.PI / 2);
-  const rim = rimFor(kind, m.wheelR);
+  const rim = m.own ? ownWheel(kind, m.wheelR, false).rim : rimFor(kind, m.wheelR);
   const lamp: LensSize = [0.36, 0.14, 0.05];
   const reverse: LensSize = [0.18, 0.08, 0.04];
   const round = new EndRounding(kind, prof, ARCH_GAP, true);
   // The near fittings carry the model's own lamp faces as its lenses (and the made-up reverse lamp's, where it has none).
+  let inside: THREE.BufferGeometry | null = null;
+  if (m.own && !coarse) {
+    const wheel = layout ? cabinInterior(prof, kind, layout, false, true) : null;
+    const seats = near.interior?.clone() ?? null;
+    seats?.setAttribute('lamp', new THREE.Float32BufferAttribute(new Float32Array(seats.getAttribute('position').count * 4), 4));
+    const list = [seats, wheel].filter((g): g is THREE.BufferGeometry => g !== null && (g.getAttribute('position')?.count ?? 0) > 0);
+    inside = list.length ? mergeGeometries(list) : null;
+  } else if (rich && layout) inside = cabinInterior(prof, kind, layout, false);
   const made = m.ownReverse ? [] : lensPieces(lampPlaces(kind, prof, round, lamp, reverse, m).filter((p) => p.role === 'reverse'));
   return {
     body,
-    cabin: coarse ? m.farGlass : rich ? withShadeBand(m.glass) : m.glass,
-    exterior: coarse ? new THREE.BufferGeometry() : rich ? richFittings(m.trim, [m.lens, ...made], kind, body, layout ? cabinInterior(prof, kind, layout, false) : null) : withLenses(m.trim, [m.lens, ...made]),
+    cabin: coarse ? m.farGlass : rich ? withShadeBand(near.glass) : near.glass,
+    exterior: coarse ? new THREE.BufferGeometry() : rich ? richFittings(near.trim, [near.lens, ...made], kind, body, inside) : m.own ? richFittings(near.trim, [near.lens], kind, body, inside) : withLenses(near.trim, [near.lens, ...made]),
     wheel,
     rim,
     rearWheel: wheel,
@@ -1399,6 +1429,7 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
     reverse,
     prof,
     round,
+    farWheel: m.own ? ownWheel(kind, m.wheelR, true) : null,
     farBody: m.farPaint,
     farCabin: m.farGlass,
     farExterior: m.farTrim,
@@ -1505,13 +1536,14 @@ const GLASS_EDGE = 1 / GLASS_OPACITY;
 const GLASS = { transparent: true, opacity: GLASS_OPACITY, depthWrite: false, roughness: 0.04, metalness: 0, side: THREE.DoubleSide } as const;
 const GLASS_PROGRAM = 'vehicle-glass-fresnel';
 /** Extra share of the environment reflection the glass adds on top of the standard BRDF's. */
-const GLASS_SHEEN = 2.5;
+const GLASS_SHEEN = 1.2;
 
 /**
  * The glass's Fresnel term (Schlick, power 4) on its opacity. It reads only varyings every lit material declares, so it
  * also works under the software tier's vertex-lit swap (which drops the per-fragment normal).
  */
-function glassFresnel(shader: THREE.WebGLProgramParametersWithUniforms): void {
+function glassFresnel(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
+  mirrorStreet(shader, this);
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <opaque_fragment>',
     `{
@@ -1540,7 +1572,7 @@ const BAND_FROM = 0.17;
 const BAND_FULL = 0.05;
 const BAND_TINT = '0.012, 0.03, 0.05';
 /** High's glass mirrors the sky this much more at grazing angles (times its Fresnel term) than face on. */
-const GLASS_GRAZE = 3;
+const GLASS_GRAZE = 1.6;
 
 /**
  * High's intact glass: the tinted glass with a sky reflection that brightens towards grazing angles (Schlick on the
@@ -1550,7 +1582,8 @@ const GLASS_GRAZE = 3;
 function richGlassMaterial(color: number, map: THREE.Texture): THREE.MeshStandardMaterial {
   const m = glassMaterial(color, map);
   m.name = 'vehicle-glass-high';
-  m.onBeforeCompile = (shader) => {
+  m.onBeforeCompile = function (this: THREE.Material, shader) {
+    mirrorStreet(shader, this);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float glassTop;\nvarying float vGlassBand;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlassBand = position.y - glassTop;');
@@ -1602,6 +1635,9 @@ const shatteredGlassMat = glassMaterial(0xffffff, crackedGlassTexture(true));
 const tireMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, vertexColors: true });
 tireMat.name = 'vehicle-tyre';
 const rimMat = new THREE.MeshStandardMaterial({ color: 0xc4c6c8, roughness: 0.24, metalness: 0.92, vertexColors: true });
+rimMat.onBeforeCompile = paintPatch;
+rimMat.customProgramCacheKey = () => 'vehicle-rim';
+keepsPatches(rimMat);
 /** Painted steel wheels (vehicleService.paintedRim): satin paint, not polished alloy; the geometry's tones colour them. */
 const steelRimMat = new THREE.MeshStandardMaterial({ color: 0xd4d6d8, roughness: 0.42, metalness: 0.35, vertexColors: true });
 /** The working vehicles' gear in fixed colours (vehicleService.GearRole): an unlit clear lens, the liveries. */
@@ -1650,6 +1686,8 @@ farFittingsMat.polygonOffsetFactor = -1;
 farFittingsMat.polygonOffsetUnits = -2;
 /** A far car this near (a parked car in the drive-in's lot, drawn far however near) draws the near fittings. */
 const NEAR_TRIM_RANGE = 40;
+/** Past this (m) an authored car's wheels are the light ones. */
+const WHEEL_RANGE = 24;
 /** Soot, char and bare metal (fx/burnt.ts), shared by every wreck. */
 const burntMat = burntMaterial();
 /** A smashed lamp: dark, never lit. */
@@ -1699,9 +1737,12 @@ const smvFaceMat = new THREE.MeshStandardMaterial({ color: 0xff6a10, emissive: 0
  * Car paint: a satin metallic base under a glossy clearcoat that mirrors the sky and street (the scene environment),
  * shared by the near bodies and the far batches so a car keeps its colour across the switch.
  */
-const PAINT = { roughness: 0.38, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.2, vertexColors: true } as const;
+const PAINT = { roughness: 0.42, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03, vertexColors: true } as const;
 const farPaintMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, ...PAINT });
 farPaintMat.name = 'vehicle-far-paint';
+farPaintMat.onBeforeCompile = paintPatch;
+farPaintMat.customProgramCacheKey = () => 'vehicle-paint';
+keepsPatches(farPaintMat);
 /** Far bodies cast the car's shadow and stay out of the contact-shadow pass, like the dented body drawn by itself. */
 const FAR_BODY = { castShadow: true, receiveShadow: true, noContact: true } as const;
 const FAR_PAINT = { ...FAR_BODY, tinted: true } as const;
@@ -1797,7 +1838,13 @@ export function dustOf(id: number): number {
   return DUST_LEVELS[(Math.imul(id ^ 0x2545f491, 0x9e3779b1) >>> 24) % DUST_LEVELS.length]!;
 }
 
+/** The paint's shader: the street it mirrors. */
+function paintPatch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
+  mirrorStreet(shader, this);
+}
+
 function dustPatch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
+  mirrorStreet(shader, this);
   shader.uniforms.dustAmount = { value: (this.userData.dust as number | undefined) ?? 0 };
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying float vDustY;')
@@ -1830,8 +1877,11 @@ function bodyMaterial(color: number, dust = 0, rich = false): THREE.MeshPhysical
       m.userData.dust = dust;
       m.onBeforeCompile = dustPatch;
       m.customProgramCacheKey = () => 'vehicle-paint-dust';
-      keepsPatches(m);
+    } else {
+      m.onBeforeCompile = paintPatch;
+      m.customProgramCacheKey = () => 'vehicle-paint';
     }
+    keepsPatches(m);
     bodyMats.set(key, m);
   }
   return m;
@@ -1921,6 +1971,9 @@ export class VehicleView {
   private kindAssets: KindAssets;
   /** Whether the view draws High's near assets, and High's roof gear (ensureDetail). */
   private rich = false;
+  /** Whether the car is near enough for its closest level (setClose), and whether that is drawn. */
+  private close = false;
+  private closeDrawn = false;
   private detailed = false;
   /** Gear drawn by one version only: true, the detailed one's (High, near); false, the base one's. */
   private readonly tierOf = new Map<THREE.Object3D, boolean>();
@@ -2452,6 +2505,17 @@ export class VehicleView {
     this.applyVisibility();
   }
 
+  /** Draws an authored car's closest level (the player's own car, and on High those a few steps away). */
+  setClose(close: boolean): void {
+    if (close === this.close) return;
+    this.close = close;
+    this.ensureDetail();
+  }
+
+  get isClose(): boolean {
+    return this.close;
+  }
+
   /** Shows the near or a far version, and what a burnt-out wreck has lost. */
   private applyVisibility(): void {
     const near = this.distant === false;
@@ -2519,8 +2583,16 @@ export class VehicleView {
     const fade = this.fadeLeft;
     if (this.underLevel > 0.02) batches.add(UNDER_GEOMETRY, underShadeMat, this.under, UNDER_STYLE, this.underHalf, fade * this.underLevel);
     if (this.distant !== 'coarse') {
+      const eye = batches.eye;
+      const away = eye ? (m.elements[12]! - eye.x) ** 2 + (m.elements[14]! - eye.z) ** 2 : 0;
+      const light = away > WHEEL_RANGE * WHEEL_RANGE ? this.kindAssets.farWheel : null;
       for (const w of this.wheels) {
         const pm = this.partTmp.multiplyMatrices(m, w.pivot.matrix);
+        if (light) {
+          if (w.tire.visible) batches.add(light.tyre, w.tire.material as THREE.Material, this.partTmp2.multiplyMatrices(pm, w.tire.matrix), PLAIN, undefined, fade);
+          if (w.rim.visible) batches.add(light.rim, w.rim.material as THREE.Material, this.partTmp2.multiplyMatrices(pm, w.rim.matrix), PLAIN, undefined, fade);
+          continue;
+        }
         this.addWheelPart(batches, pm, w.tire, fade);
         this.addWheelPart(batches, pm, w.rim, fade);
         if (w.inner) this.addWheelPart(batches, pm, w.inner, fade);
@@ -2773,18 +2845,21 @@ export class VehicleView {
    */
   private ensureDetail(): void {
     const near = this.distant === false;
+    const close = near && this.close;
     const rich = richDetail && (near || !hasDetail(this.kind));
     const detailed = richDetail && near && hasGearDetail(this.kind);
-    if (this.rich === rich && this.detailed === detailed) return;
+    if (this.rich === rich && this.detailed === detailed && this.closeDrawn === close) return;
     this.detailed = detailed;
     for (const [o, detail] of this.tierOf) o.visible = detail === detailed;
-    if (this.rich === rich) {
+    const a = kindAssets(this.kind, false, rich, close);
+    this.closeDrawn = close;
+    if (this.kindAssets === a) {
+      this.rich = rich;
       this.applyVisibility();
       return;
     }
     this.restoreShape();
     this.rich = rich;
-    const a = kindAssets(this.kind, false, rich);
     this.kindAssets = a;
     this.body.geometry = a.body;
     this.cabin.geometry = a.cabin;

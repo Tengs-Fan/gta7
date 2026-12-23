@@ -1,0 +1,95 @@
+"""blender -b --factory-startup -P build.py -- <out dir> <kind,...> [--preview views]"""
+import os
+import sys
+import time
+
+import numpy as np
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bodies  # noqa: E402
+
+args = sys.argv[sys.argv.index('--') + 1:]
+out, kinds = args[0], args[1].split(',')
+views = args[3].split(',') if len(args) > 3 and args[2] == '--preview' else None
+os.makedirs(out, exist_ok=True)
+
+
+def lens_uv(c, s, name, end):
+    """Where each vertex of a lamp lies across it (from its inner end to its outer one) and up it between its own lower
+    and upper edge there, 0 to 1: what is drawn along v = const follows the lamp's outline."""
+    from carkit import rounded
+    O = rounded(c.head if end > 0 else c.tail_lamp)
+    u, v = c.end_view(end)(s.V if s.O is None else s.O)
+    lo, hi = O[:, 0].min(), O[:, 0].max()
+    grid = np.linspace(lo, hi, 161)
+    y0, y1 = np.full(161, np.inf), np.full(161, -np.inf)
+    for (ax, ay), (bx, by) in zip(O, np.roll(O, -1, 0)):
+        if abs(bx - ax) < 1e-9:
+            continue
+        m = (grid >= min(ax, bx) - 1e-9) & (grid <= max(ax, bx) + 1e-9)
+        y = ay + (by - ay) * (grid[m] - ax) / (bx - ax)
+        y0[m], y1[m] = np.minimum(y0[m], y), np.maximum(y1[m], y)
+    # (Towards a pointed end the lamp has no height left to divide by.)
+    mid, h = (y0 + y1) / 2, np.maximum(y1 - y0, 0.35 * (y1 - y0).max())
+    m, hh = np.interp(u, grid, mid), np.interp(u, grid, h)
+    return np.clip(np.stack([(u - lo) / (hi - lo), 0.5 + (v - m) / hh], 1), 0, 1)
+
+
+def write(path, c, s, pieces):
+    """The left half's skin (indexed, a part per triangle) and the loose pieces, for pack.mjs."""
+    blob, head = [], {'arrays': {}, 'pieces': []}
+
+    def put(name, a, kind):
+        a = np.asarray(a, kind)
+        head['arrays'][name] = [sum(len(b) for b in blob), int(a.size), 'f' if kind == np.float32 else 'u']
+        blob.append(a.tobytes())
+
+    N = s.normals(s.V if s.O is None else s.O)
+    uv = np.zeros((len(s.V), 2))
+    for name, end in (('head', 1), ('tail', -1)):
+        vid = np.unique(s.F[s.is_(name)])
+        if len(vid):
+            uv[vid] = lens_uv(c, s, name, end)[vid]
+    keep = ~s.is_('hole')
+    put('V', s.V, np.float32)
+    put('N', N, np.float32)
+    put('UV', uv, np.float32)
+    put('F', s.F[keep], np.uint32)
+    put('label', s.label[keep], np.uint32)
+    head['names'] = s.names
+    size = lambda o: (np.array([q[:2] for q in o]).max(0) - np.array([q[:2] for q in o]).min(0)).round(4).tolist()
+    head['meta'] = {'spec': c.spec, 'wheelR': c.R, 'length': c.L, 'head': size(c.head), 'tail': size(c.tail_lamp), 'track': 0.85 * c.WIDTH / 2, 'axle': c.a}
+    for i, p in enumerate(q for p in pieces for q in (p, getattr(p, 'extra', None)) if q is not None):
+        P, NN, U = p.arrays()
+        put(f'P{i}', P, np.float32)
+        put(f'N{i}', NN, np.float32)
+        put(f'U{i}', U, np.float32)
+        head['pieces'].append({'name': p.name, 'lod': p.lod, 'whole': bool(getattr(p, 'whole', False)), 'wall': bool(getattr(p, 'wall', False))})
+    import json
+    with open(path + '.json', 'w') as f:
+        json.dump(head, f)
+    with open(path + '.bin', 'wb') as f:
+        f.write(b''.join(blob))
+
+
+for kind in kinds:
+    t0 = time.time()
+    c = bodies.KINDS[kind]()
+    s, pieces = bodies.build(c)
+    write(os.path.join(out, kind), c, s, pieces)
+    lo, hi = s.V.min(0), s.V.max(0)
+    print(kind, 'half skin', len(s.F), 'size', (2 * hi[0]).round(3), hi[1].round(3), (hi[2] - lo[2]).round(3), f'{time.time() - t0:.1f} s', flush=True)
+    if views:
+        import preview
+        N = s.normals(s.V if s.O is None else s.O)
+        ms = np.array([-1, 1, 1.0])
+        skin = {}
+        for i, name in enumerate(s.names):
+            F = s.F[s.label == i]
+            if name != 'hole' and len(F):
+                skin[name] = (np.concatenate([s.V[F], s.V[F][:, ::-1] * ms]), np.concatenate([N[F], N[F][:, ::-1] * ms]))
+        loose = []
+        for p in pieces:
+            loose += [p, p.extra] if hasattr(p, 'extra') else [p] if getattr(p, 'whole', False) else [p, p.mirrored()]
+        preview.render(c, skin, loose, os.path.join(out, kind), views)

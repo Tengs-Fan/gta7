@@ -83,5 +83,6 @@
   {"id":"bake-foam","name":"Sea foam drawn by scripts/assets/bake/foam.py","author":"this project","page":"scripts/assets/bake/foam.py","license":"CC0","files":[]},
   {"id":"bake-rooms","name":"Rooms and shops rendered with scripts/assets/bake/rooms.py from the Poly Haven furniture and floors listed here","author":"this project, from Poly Haven models","page":"https://polyhaven.com/models","license":"CC0","files":[]},
   {"id":"bake-leaves","name":"Leaf sprays laid out with scripts/assets/bake/leafatlas.py from the leaves of LeafSet024","author":"this project, from an ambientCG scan","page":"https://ambientcg.com/a/LeafSet024","license":"CC0","files":[]},
-  {"id":"bake-hydrant","name":"fire_hydrant (Poly Haven model, 1K), reduced with scripts/assets/bake/hydrant.py","author":"this project, from a Poly Haven model","page":"https://polyhaven.com/a/fire_hydrant","license":"CC0","files":[]}
+  {"id":"bake-hydrant","name":"fire_hydrant (Poly Haven model, 1K), reduced with scripts/assets/bake/hydrant.py","author":"this project, from a Poly Haven model","page":"https://polyhaven.com/a/fire_hydrant","license":"CC0","files":[]},
+  {"id":"own-cars","name":"The cars, modelled by scripts/assets/cars (bodies.py) in Blender's Python","author":"this project","page":"scripts/assets/cars/bodies.py","license":"CC0","files":[]}
 ]}

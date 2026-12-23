@@ -1,0 +1,230 @@
+#!/usr/bin/env node
+// Turns a car built by build.py (<raw>/<kind>.json + .bin) into its game file: three levels of the body's left half (the
+// game mirrors it) and the pieces that stand across the middle, one primitive a finish, quantized and meshopt-packed.
+//   node scripts/assets/cars/pack.mjs <raw dir> <out dir> <kind,...>
+import fs from 'node:fs';
+import path from 'node:path';
+import { Document, NodeIO } from '@gltf-transform/core';
+import { EXTMeshoptCompression, KHRMeshQuantization } from '@gltf-transform/extensions';
+import { reorder } from '@gltf-transform/functions';
+import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
+
+/** Per level: how far the simplified skin may lie from the full one (m), the weight of its normals, and what is left out. */
+const LEVELS = [
+  { error: 0.0007, normal: 0.02, pieces: 0, merge: {} },
+  { error: 0.0035, normal: 0.03, pieces: 1, merge: { cup: 'paint' } },
+  // (Far: no shut lines; a finish hardly told from its neighbour at that size joins it.)
+  { error: 0.018, normal: 0.05, pieces: 2, merge: { gap: 'paint', cup: 'paint', shade: 'paint', pocket: 'plastic', mesh: 'plastic', chrome: 'satin', under: 'plastic', screen: 'glass', back: 'glass' } },
+];
+
+/** The positions' range either side of the origin (m): 16 bits over it, in steps of 0.4 mm. */
+const SPAN = 6.6;
+
+/** `a` in 16-bit steps of `step` over -span..span. (Finer normals than usual: clear paint mirrors every step of them.) */
+const quantized = (a, span, step) => Int16Array.from(a, (v) => Math.max(-32767, Math.min(32767, Math.round(((v / span) * 32767) / step) * step)));
+
+/** Joins corners equal in every attribute; returns indexed arrays. */
+function weld(P, N, U, step = 1e-5) {
+  const map = new Map();
+  const index = new Uint32Array(P.length / 3);
+  const pick = [];
+  for (let i = 0; i < index.length; i++) {
+    const k = [0, 1, 2].map((c) => Math.round(P[i * 3 + c] / step)).join() + '|' + [0, 1, 2].map((c) => Math.round(N[i * 3 + c] * 200)).join() + '|' + [0, 1].map((c) => Math.round(U[i * 2 + c] * 2000)).join();
+    let j = map.get(k);
+    if (j === undefined) {
+      j = pick.length;
+      map.set(k, j);
+      pick.push(i);
+    }
+    index[i] = j;
+  }
+  const take = (a, n) => Float32Array.from(pick.flatMap((i) => Array.from(a.subarray(i * n, i * n + n))));
+  return { index, P: take(P, 3), N: take(N, 3), U: take(U, 2) };
+}
+
+/** Corner normals averaged over the faces that meet there at less than 40 degrees. */
+function smoothNormals(P, N) {
+  const at = new Map();
+  const key = (i) => [0, 1, 2].map((c) => Math.round(P[i * 3 + c] * 1e5)).join();
+  for (let i = 0; i < P.length / 3; i++) {
+    const k = key(i);
+    if (!at.has(k)) at.set(k, []);
+    at.get(k).push(i);
+  }
+  const out = new Float32Array(N.length);
+  for (let i = 0; i < P.length / 3; i++) {
+    const n = [N[i * 3], N[i * 3 + 1], N[i * 3 + 2]];
+    const s = [0, 0, 0];
+    for (const j of at.get(key(i))) {
+      const m = [N[j * 3], N[j * 3 + 1], N[j * 3 + 2]];
+      if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] > 0.766) for (let c = 0; c < 3; c++) s[c] += m[c];
+    }
+    const l = Math.hypot(...s) || 1;
+    for (let c = 0; c < 3; c++) out[i * 3 + c] = s[c] / l;
+  }
+  return out;
+}
+
+/** One level of the skin: per finish, an indexed mesh. */
+function skinLevel(car, level) {
+  const { V, N, UV, F, label, names } = car;
+  const finish = names.map((n) => level.merge[n] ?? n);
+  // A vertex for every finish that meets there: the simplifier takes the copies along together.
+  const map = new Map();
+  const src = [];
+  const part = [];
+  const index = new Uint32Array(F.length);
+  for (let t = 0; t < label.length; t++) {
+    const f = finish[label[t]];
+    for (let k = 0; k < 3; k++) {
+      const key = `${F[t * 3 + k]}|${f}`;
+      let j = map.get(key);
+      if (j === undefined) {
+        j = src.length;
+        map.set(key, j);
+        src.push(F[t * 3 + k]);
+        part.push(f);
+      }
+      index[t * 3 + k] = j;
+    }
+  }
+  const P = new Float32Array(src.length * 3);
+  const Q = new Float32Array(src.length * 3);
+  const U = new Float32Array(src.length * 2);
+  src.forEach((v, i) => {
+    P.set(V.subarray(v * 3, v * 3 + 3), i * 3);
+    Q.set(N.subarray(v * 3, v * 3 + 3), i * 3);
+    U.set(UV.subarray(v * 2, v * 2 + 2), i * 2);
+  });
+  // (The lamps' places on their lenses count as their normals do, so their patterns stay straight.)
+  const A = new Float32Array(src.length * 5);
+  for (let i = 0; i < src.length; i++) {
+    A.set(Q.subarray(i * 3, i * 3 + 3), i * 5);
+    A.set(U.subarray(i * 2, i * 2 + 2), i * 5 + 3);
+  }
+  const [out] = MeshoptSimplifier.simplifyWithAttributes(index, P, 3, A, 5, [level.normal, level.normal, level.normal, level.normal, level.normal], null, 0, level.error, ['ErrorAbsolute']);
+  const by = new Map();
+  for (let t = 0; t < out.length; t += 3) {
+    const f = part[out[t]];
+    if (!by.has(f)) by.set(f, []);
+    by.get(f).push(out[t], out[t + 1], out[t + 2]);
+  }
+  return [...by].map(([name, idx]) => compact(name, idx, P, Q, U));
+}
+
+function compact(name, idx, P, N, U) {
+  const m = new Map();
+  const index = Uint32Array.from(idx, (i) => {
+    if (!m.has(i)) m.set(i, m.size);
+    return m.get(i);
+  });
+  const take = (a, n) => {
+    const o = new Float32Array(m.size * n);
+    for (const [i, j] of m) o.set(a.subarray(i * n, i * n + n), j * n);
+    return o;
+  };
+  return { name, index, P: take(P, 3), N: take(N, 3), U: take(U, 2) };
+}
+
+function piecesLevel(car, level, k, whole) {
+  const by = new Map();
+  for (const p of car.pieces) {
+    if (p.whole !== whole || p.lod < k || p.P.length === 0) continue;
+    const name = level.merge[p.name] ?? p.name;
+    if (!by.has(name)) by.set(name, []);
+    let w = weld(p.P, p.wall ? smoothNormals(p.P, p.N) : p.N, p.U);
+    const soft = ['cloth', 'dash', 'carpet'].includes(p.name);
+    if (k > 0 || p.wall || soft) {
+      const [idx] = MeshoptSimplifier.simplifyWithAttributes(w.index, w.P, 3, w.N, 3, [0.01, 0.01, 0.01], null, 0, (soft ? [0.0015, 0.007, 0.02] : [0.0006, 0.002, 0.012])[k], p.wall || soft ? ['ErrorAbsolute'] : ['ErrorAbsolute', 'LockBorder']);
+      w = { ...w, index: idx };
+    }
+    by.get(name).push(compact(name, w.index, w.P, w.N, w.U));
+  }
+  return [...by].map(([name, list]) => join(name, list));
+}
+
+function join(name, list) {
+  let base = 0;
+  const index = [];
+  for (const g of list) {
+    for (const i of g.index) index.push(i + base);
+    base += g.P.length / 3;
+  }
+  const cat = (k) => Float32Array.from(list.flatMap((g) => Array.from(g[k])));
+  return { name, index: Uint32Array.from(index), P: cat('P'), N: cat('N'), U: cat('U') };
+}
+
+function read(raw, kind) {
+  const head = JSON.parse(fs.readFileSync(path.join(raw, `${kind}.json`), 'utf8'));
+  const b = fs.readFileSync(path.join(raw, `${kind}.bin`));
+  const bin = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  const arr = (n) => {
+    const [at, len, type] = head.arrays[n];
+    return new (type === 'f' ? Float32Array : Uint32Array)(bin, at, len);
+  };
+  return { V: arr('V'), N: arr('N'), UV: arr('UV'), F: arr('F'), label: arr('label'), names: head.names, meta: head.meta, pieces: head.pieces.map((p, i) => ({ ...p, P: arr(`P${i}`), N: arr(`N${i}`), U: arr(`U${i}`) })) };
+}
+
+/** The game file of a built car, and its triangles by level (whole car). */
+export async function packCar(raw, kind) {
+  await Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]);
+  const car = read(raw, kind);
+  const doc = new Document();
+  doc.createExtension(KHRMeshQuantization).setRequired(true);
+  const buffer = doc.createBuffer();
+  const scene = doc.createScene(kind);
+  const mats = new Map();
+  const tris = [];
+  LEVELS.forEach((level, k) => {
+    const half = [...skinLevel(car, level), ...piecesLevel(car, level, k, false)];
+    const names = [...new Set(half.map((g) => g.name))];
+    const parts = { half: names.map((n) => join(n, half.filter((g) => g.name === n))), whole: piecesLevel(car, level, k, true) };
+    let count = 0;
+    for (const [side, list] of Object.entries(parts)) {
+      if (list.length === 0) continue;
+      const mesh = doc.createMesh(`L${k}.${side}`);
+      for (const g of list) {
+        if (!mats.has(g.name)) mats.set(g.name, doc.createMaterial(g.name));
+        const prim = doc.createPrimitive().setMaterial(mats.get(g.name));
+        prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(g.index).setBuffer(buffer));
+        prim.setAttribute('POSITION', doc.createAccessor().setType('VEC3').setNormalized(true).setArray(quantized(g.P, SPAN, 2)).setBuffer(buffer));
+        prim.setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setNormalized(true).setArray(quantized(g.N, 1, 32)).setBuffer(buffer));
+        if (g.name === 'head' || g.name === 'tail' || g.name === 'plate') prim.setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setNormalized(true).setArray(quantized(g.U, 1, 32)).setBuffer(buffer));
+        mesh.addPrimitive(prim);
+        count += (g.index.length / 3) * (side === 'half' ? 2 : 1);
+      }
+      scene.addChild(doc.createNode(`L${k}.${side}`).setMesh(mesh).setScale([SPAN, SPAN, SPAN]));
+    }
+    tris.push(count);
+  });
+  const m = car.meta;
+  for (const [name, x, z] of [['wheelFL', 1, 1], ['wheelFR', -1, 1], ['wheelRL', 1, -1], ['wheelRR', -1, -1]]) scene.addChild(doc.createNode(name).setTranslation([x * m.track, m.wheelR, z * m.axle]));
+  scene.setExtras({ lamps: { head: m.head, tail: m.tail } });
+  await doc.transform(reorder({ encoder: MeshoptEncoder, target: 'size' }));
+  doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
+  const io = new NodeIO().registerExtensions([EXTMeshoptCompression, KHRMeshQuantization]).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
+  // The whole car's extent, from the full skin and pieces.
+  const lo = [0, 0, Infinity];
+  const hi = [0, 0, -Infinity];
+  for (const P of [car.V, ...car.pieces.map((p) => p.P)]) {
+    for (let i = 0; i < P.length; i += 3) {
+      hi[0] = Math.max(hi[0], Math.abs(P[i]));
+      hi[1] = Math.max(hi[1], P[i + 1]);
+      lo[2] = Math.min(lo[2], P[i + 2]);
+      hi[2] = Math.max(hi[2], P[i + 2]);
+    }
+  }
+  lo[0] = -hi[0];
+  const bounds = { min: lo.map((v) => +v.toFixed(3)), max: hi.map((v) => +v.toFixed(3)) };
+  return { glb: Buffer.from(await io.writeBinary(doc)), tris, meta: m, bounds };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const [raw, out, kinds] = process.argv.slice(2);
+  fs.mkdirSync(out, { recursive: true });
+  for (const kind of kinds.split(',')) {
+    const { glb, tris } = await packCar(raw, kind);
+    fs.writeFileSync(path.join(out, `${kind}.glb`), glb);
+    console.log(`${kind}: ${(glb.length / 1024).toFixed(0)} KB, triangles ${tris.join(' / ')}`);
+  }
+}

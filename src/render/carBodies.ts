@@ -1,0 +1,336 @@
+// The cars built by scripts/assets/cars (veh.car.*): each file holds three levels of the body's left half and the pieces
+// that stand across its middle, one primitive a finish. This turns them into the parts the vehicle view draws (CarModel):
+// both halves, split small enough for dents to bend, each finish in its colour of the fittings atlas.
+
+import * as THREE from 'three';
+import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
+import { assets } from './assets';
+import { LAMP_ID, type Pt } from './vehicleGeometry';
+import { FINISH_UV } from './vehicleTextures';
+import { LENS_UV, PLATE_UV, type CarModel, type CarParts, type ModelLamp } from './vehicleModels';
+
+/** The file each kind is drawn with. */
+const FILES: Readonly<Partial<Record<VehicleKind, string>>> = {
+  sedan: 'veh.car.sedan',
+};
+
+export function carFile(kind: VehicleKind): string | null {
+  return FILES[kind] ?? null;
+}
+
+/** Longest edge of the near bodies' triangles (m): dents move vertices this far apart smoothly. */
+const MAX_EDGE = 0.24;
+/** The paint's shade on the cars' inner lips, their handles' cups and the cabin's lining (vertex tones of the paint). */
+const TONES: Readonly<Record<string, number>> = { paint: 1, cup: 0.5, shade: 0.2 };
+const LINER_SHADE = 0.05;
+
+type Triple = [number, number, number];
+
+/** Triangles of one finish: positions, normals and texture coordinates per corner. */
+interface Soup {
+  p: number[];
+  n: number[];
+  t: number[];
+}
+
+/** The triangles of level `k` by finish, both halves. */
+function level(scene: THREE.Object3D, k: number): Map<string, Soup> {
+  const out = new Map<string, Soup>();
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const host = o.name.startsWith(`L${k}`) ? o.name : (o.parent?.name ?? '');
+    if (!host.startsWith(`L${k}`)) return;
+    const half = host.includes('half');
+    const name = (o.material as THREE.Material).name;
+    let s = out.get(name);
+    if (!s) out.set(name, (s = { p: [], n: [], t: [] }));
+    const g = o.geometry as THREE.BufferGeometry;
+    const pos = g.getAttribute('position');
+    const nor = g.getAttribute('normal');
+    const uv = g.getAttribute('uv') as THREE.BufferAttribute | undefined;
+    const idx = g.getIndex()!;
+    const v = new THREE.Vector3();
+    const m = new THREE.Vector3();
+    const normal = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
+    const put = (i: number, side: number): void => {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      m.fromBufferAttribute(nor, i).applyMatrix3(normal).normalize();
+      s.p.push(v.x * side, v.y, v.z);
+      s.n.push(m.x * side, m.y, m.z);
+      s.t.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
+    };
+    for (let i = 0; i < idx.count; i += 3) {
+      for (const j of [0, 1, 2]) put(idx.getX(i + j), 1);
+      if (half) for (const j of [0, 2, 1]) put(idx.getX(i + j), -1);
+    }
+  });
+  return out;
+}
+
+/** Halves every edge longer than `max` until none is left (both sides of an edge split alike, so no crack opens). */
+function split(s: Soup, max: number): Soup {
+  const out: Soup = { p: [], n: [], t: [] };
+  type V = readonly number[];
+  const at = (i: number): V => [...s.p.slice(i * 3, i * 3 + 3), ...s.n.slice(i * 3, i * 3 + 3), ...s.t.slice(i * 2, i * 2 + 2)];
+  const len = (a: V, b: V): number => (a[0]! - b[0]!) ** 2 + (a[1]! - b[1]!) ** 2 + (a[2]! - b[2]!) ** 2;
+  const mid = (a: V, b: V): V => {
+    const m = a.map((x, i) => (x + b[i]!) / 2);
+    const l = Math.hypot(m[3]!, m[4]!, m[5]!) || 1;
+    for (let i = 3; i < 6; i++) m[i]! /= l;
+    return m;
+  };
+  const go = (a: V, b: V, c: V): void => {
+    const [ab, bc, ca] = [len(a, b), len(b, c), len(c, a)];
+    const top = Math.max(ab, bc, ca);
+    if (top <= max * max) {
+      for (const v of [a, b, c]) {
+        out.p.push(v[0]!, v[1]!, v[2]!);
+        out.n.push(v[3]!, v[4]!, v[5]!);
+        out.t.push(v[6]!, v[7]!);
+      }
+      return;
+    }
+    // (The longest first, so no split makes a longer edge than it takes away.)
+    const [p, q, r] = top === ab ? [a, b, c] : top === bc ? [b, c, a] : [c, a, b];
+    const m = mid(p, q);
+    go(p, m, r);
+    go(m, q, r);
+  };
+  for (let i = 0; i < s.p.length / 3; i += 3) go(at(i), at(i + 1), at(i + 2));
+  return out;
+}
+
+function geometry(s: Soup, extra: { color?: number[]; lamp?: number[] } = {}): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(s.p, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(s.n, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(s.t, 2));
+  if (extra.color) g.setAttribute('color', new THREE.Float32BufferAttribute(extra.color, 3));
+  if (extra.lamp) g.setAttribute('lamp', new THREE.Float32BufferAttribute(extra.lamp, 4));
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** Finishes low or deep enough that a dent bends them in bigger pieces. */
+const COARSE: ReadonlySet<string> = new Set(['under', 'plastic', 'mesh', 'satin']);
+/** The interior's finishes, drawn last of the fittings (a camera inside the body leaves them out). */
+const INSIDE: ReadonlySet<string> = new Set(['cloth', 'dash', 'carpet']);
+const GLASS = ['glass', 'screen', 'back'] as const;
+
+/** The parts of one level. */
+function parts(scene: THREE.Object3D, k: number, lamps: { head: Triple; tail: Triple }, beltY: number): CarParts {
+  const by = level(scene, k);
+  const near = k < 2;
+  const get = (n: string): Soup => {
+    const s = by.get(n) ?? { p: [], n: [], t: [] };
+    return near && !INSIDE.has(n) ? split(s, COARSE.has(n) ? 0.7 : n in TONES || n === 'livery' ? MAX_EDGE : 0.45) : s;
+  };
+  const merge = (list: ReadonlyArray<readonly [Soup, number]>): THREE.BufferGeometry => {
+    const all: Soup = { p: [], n: [], t: [] };
+    const color: number[] = [];
+    for (const [s, tone] of list) {
+      for (const key of ['p', 'n', 't'] as const) for (const x of s[key]) all[key].push(x);
+      for (let i = 0; i < s.p.length; i++) color.push(tone);
+    }
+    return geometry(all, { color });
+  };
+  const plain = (s: Soup): Soup => ({ ...s, t: new Array<number>((s.p.length / 3) * 2).fill(0) });
+  const painted = Object.entries(TONES).map(([n, tone]) => [plain(get(n)), tone] as const);
+  // Glass: planar coordinates, so the cracked panes' texture spreads over the windows.
+  const glass: Soup = { p: [], n: [], t: [] };
+  for (const n of GLASS) {
+    const s = get(n);
+    for (const x of s.p) glass.p.push(x);
+    for (const x of s.n) glass.n.push(x);
+    for (let i = 0; i < s.p.length; i += 3) glass.t.push((s.p[i + 2]! + s.p[i]!) * 0.9, s.p[i + 1]! * 0.9);
+  }
+  const trim: Soup = { p: [], n: [], t: [] };
+  const interior: Soup = { p: [], n: [], t: [] };
+  // The cabin's lining: the shell above the waistline again, facing in and dark.
+  const liner: Soup = { p: [], n: [], t: [] };
+  const line = (s: Soup): void => {
+    for (let i = 0; i < s.p.length; i += 9) {
+      if ((s.p[i + 1]! + s.p[i + 4]! + s.p[i + 7]!) / 3 < beltY - 0.12) continue;
+      for (const j of [6, 3, 0]) {
+        liner.p.push(s.p[i + j]!, s.p[i + j + 1]!, s.p[i + j + 2]!);
+        liner.n.push(-s.n[i + j]!, -s.n[i + j + 1]!, -s.n[i + j + 2]!);
+        liner.t.push(0, 0);
+      }
+    }
+  };
+  for (const [s] of painted) line(s);
+  const livery = by.has('livery') ? get('livery') : null;
+  if (livery) line(livery);
+  for (const name of by.keys()) {
+    if (name in TONES || name === 'livery' || name === 'head' || name === 'tail' || (GLASS as readonly string[]).includes(name)) continue;
+    const s = get(name);
+    if (name === 'black' || name === 'gap') line(s);
+    const uv = FINISH_UV[name] ?? FINISH_UV.plastic!;
+    const to = INSIDE.has(name) ? interior : trim;
+    for (const x of s.p) to.p.push(x);
+    for (const x of s.n) to.n.push(x);
+    if (name === 'plate') for (let i = 0; i < s.t.length; i += 2) trim.t.push(PLATE_UV[0] + s.t[i]! * (PLATE_UV[1] - PLATE_UV[0]), PLATE_UV[2] + s.t[i + 1]! * (PLATE_UV[3] - PLATE_UV[2]));
+    else for (let i = 0; i < s.p.length; i += 3) to.t.push(uv[0], uv[1]);
+  }
+  const lens: Soup = { p: [], n: [], t: [] };
+  const lamp: number[] = [];
+  for (const [name, left, right, size] of [['head', LAMP_ID.headLeft, LAMP_ID.headRight, lamps.head], ['tail', LAMP_ID.tailLeft, LAMP_ID.tailRight, lamps.tail]] as const) {
+    const s = get(name);
+    for (let i = 0; i < s.p.length / 3; i++) {
+      const tri = i - (i % 3);
+      const id = s.p[tri * 3]! + s.p[tri * 3 + 3]! + s.p[tri * 3 + 6]! > 0 ? left : right;
+      lens.p.push(s.p[i * 3]!, s.p[i * 3 + 1]!, s.p[i * 3 + 2]!);
+      lens.n.push(s.n[i * 3]!, s.n[i * 3 + 1]!, s.n[i * 3 + 2]!);
+      lens.t.push(...LENS_UV[id]!);
+      lamp.push(id, s.t[i * 2]!, s.t[i * 2 + 1]!, size[0] / size[1]);
+    }
+  }
+  return {
+    paint: merge(painted),
+    livery: livery ? merge([[plain(livery), 1]]) : null,
+    trim: geometry(trim),
+    glass: geometry(glass),
+    liner: geometry(liner, { color: new Array<number>(liner.p.length).fill(LINER_SHADE) }),
+    lens: geometry(lens, { lamp }),
+    interior: geometry(interior),
+  };
+}
+
+/** A lamp of the car (left first): its lens's middle, its face's normal and its size. */
+function lampOf(lens: THREE.BufferGeometry, id: number): ModelLamp {
+  const p = lens.getAttribute('position');
+  const lamp = lens.getAttribute('lamp');
+  const at = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  let area = 0;
+  for (let i = 0; i < p.count; i += 3) {
+    if (Math.round(lamp.getX(i)) !== id) continue;
+    a.fromBufferAttribute(p, i);
+    b.fromBufferAttribute(p, i + 1);
+    c.fromBufferAttribute(p, i + 2);
+    const mid = a.clone().add(b).add(c).divideScalar(3);
+    const cross = b.sub(a).cross(c.sub(a));
+    const w = cross.length() / 2;
+    n.add(cross);
+    at.addScaledVector(mid, w);
+    area += w;
+  }
+  at.divideScalar(area || 1);
+  n.normalize();
+  const across = new THREE.Vector3(0, 1, 0).cross(n).normalize();
+  const up = new THREE.Vector3().crossVectors(n, across);
+  let [u0, u1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (let i = 0; i < p.count; i++) {
+    if (Math.round(lamp.getX(i)) !== id) continue;
+    a.fromBufferAttribute(p, i).sub(at);
+    u0 = Math.min(u0, a.dot(across));
+    u1 = Math.max(u1, a.dot(across));
+    v0 = Math.min(v0, a.dot(up));
+    v1 = Math.max(v1, a.dot(up));
+  }
+  at.addScaledVector(across, (u0 + u1) / 2).addScaledVector(up, (v0 + v1) / 2);
+  return { at, size: [Math.max(0.08, u1 - u0), Math.max(0.05, v1 - v0)], normal: n, across };
+}
+
+const built = new Map<string, CarModel>();
+
+/** The kind's own car, or null when it has none or it is not loaded. */
+export function carBody(kind: VehicleKind): CarModel | null {
+  const id = FILES[kind];
+  const t = id ? assets.model(id) : null;
+  if (!id || !t) return null;
+  const key = `${kind}:${t.scene.uuid}`;
+  let m = built.get(key);
+  if (!m) built.set(key, (m = build(kind, id, key, t.scene)));
+  return m;
+}
+
+function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D): CarModel {
+  const s = VEHICLE_SPECS[kind];
+  const mid = level(scene, 1);
+  // The windows' side outline: the waistline under the side windows, and the windscreen's and rear window's slopes at the
+  // middle of the car, carried down to it.
+  const side = mid.get('glass')!;
+  let beltY = Infinity;
+  let cabinHalf = 0;
+  let sideTop = -Infinity;
+  for (let i = 0; i < side.p.length; i += 3) {
+    beltY = Math.min(beltY, side.p[i + 1]!);
+    sideTop = Math.max(sideTop, side.p[i + 1]!);
+  }
+  let [z0, z1] = [Infinity, -Infinity];
+  for (let i = 0; i < side.p.length; i += 3) {
+    if (side.p[i + 1]! < beltY + 0.08) cabinHalf = Math.max(cabinHalf, Math.abs(side.p[i]!));
+    z0 = Math.min(z0, side.p[i + 2]!);
+    z1 = Math.max(z1, side.p[i + 2]!);
+  }
+  const slope = (name: string): { top: Pt; foot: Pt; low: number } | null => {
+    const g = mid.get(name);
+    if (!g) return null;
+    let [top, low]: [Pt, Pt] = [[0, -Infinity], [0, Infinity]];
+    for (let i = 0; i < g.p.length; i += 3) {
+      if (Math.abs(g.p[i]!) > 0.2) continue;
+      if (g.p[i + 1]! > top[1]) top = [g.p[i + 2]!, g.p[i + 1]!];
+      if (g.p[i + 1]! < low[1]) low = [g.p[i + 2]!, g.p[i + 1]!];
+    }
+    const k = (low[0] - top[0]) / Math.min(-1e-3, low[1] - top[1]);
+    return { top, foot: [top[0] + k * (beltY - top[1]), beltY], low: low[1] };
+  };
+  const front = slope('screen') ?? { top: [z1 - 0.3, sideTop] as Pt, foot: [z1, beltY] as Pt, low: beltY };
+  const rear = slope('back');
+  const roof = Math.max(front.top[1], rear?.top[1] ?? sideTop);
+  const lampSizes = (scene.userData.lamps ?? { head: [0.6, 0.15, 0], tail: [0.6, 0.15, 0] }) as { head: Triple; tail: Triple };
+  const fine = parts(scene, 0, lampSizes, beltY);
+  const near = parts(scene, 1, lampSizes, beltY);
+  const far = parts(scene, 2, lampSizes, beltY);
+  const box = new THREE.Box3().copy(near.paint.boundingBox!);
+  let roofTopY = roof;
+  const pp = near.paint.getAttribute('position');
+  for (let i = 0; i < pp.count; i++) if (Math.abs(pp.getX(i)) < 0.3 && pp.getZ(i) < front.top[0] && pp.getZ(i) > (rear?.top[0] ?? z0)) roofTopY = Math.max(roofTopY, pp.getY(i));
+  const tail = [lampOf(near.lens, LAMP_ID.tailLeft), lampOf(near.lens, LAMP_ID.tailRight)];
+  const wheel = scene.getObjectByName('wheelFL')!.position;
+  const rb: Pt = rear?.foot ?? [z0, beltY];
+  return {
+    kind,
+    id,
+    key,
+    own: true,
+    scale: [1, 1, 1],
+    ...near,
+    fine,
+    farPaint: withLiner(far),
+    farTrim: far.trim,
+    farGlass: far.glass,
+    ownReverse: true,
+    head: [lampOf(near.lens, LAMP_ID.headLeft), lampOf(near.lens, LAMP_ID.headRight)],
+    tail,
+    reverse: { at: new THREE.Vector3(tail[0]!.at.x * 0.7, tail[0]!.at.y, tail[0]!.at.z), size: [0.12, 0.06], normal: new THREE.Vector3(0, 0, -1), across: new THREE.Vector3(-1, 0, 0) },
+    wheelR: wheel.y,
+    wheelX: (0.85 * s.width) / 2 - 0.018,
+    cabin: [front.foot, [front.top[0], roof], [rear?.top[0] ?? z0 + 0.05, roof], rb],
+    cabinHalf,
+    beltY,
+    roofY: roof - 0.015,
+    roofTopY,
+    bottom: Math.max(0.12, box.min.y),
+    rearWindow: rear ? { z: rear.foot[0] + (rear.foot[0] - rear.top[0]) * Math.max(0, (beltY - rear.low) / (rear.top[1] - beltY)), y: Math.min(rear.low, beltY) } : null,
+  };
+}
+
+/** A far body's paint with the cabin's lining, so its windows are as dark a band as the near one's. */
+function withLiner(far: CarParts): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv', 'color'] as const) {
+    const [a, b] = [far.paint.getAttribute(name), far.liner.getAttribute(name)];
+    const all = new Float32Array(a.array.length + b.array.length);
+    all.set(a.array as Float32Array);
+    all.set(b.array as Float32Array, a.array.length);
+    g.setAttribute(name, new THREE.BufferAttribute(all, a.itemSize));
+  }
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
