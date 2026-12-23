@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CANYON_CELLS, CANYON_LEVELS, CANYON_MIN, CANYON_SIZE, CanyonLight, cityHeights, levelHeight, nightVolume, openness, sunlit, type NightSource } from '../../src/render/canyonLight';
+import { CanyonFrame, CANYON_CELLS, CANYON_LEVELS, CANYON_MIN, CANYON_SIZE, CanyonLight, cityHeights, levelHeight, nightVolume, openness, sunlit, type NightSource } from '../../src/render/canyonLight';
 import { eyeGain, shadeGain, shopsLit, skyPath, skyShare, sunLight } from '../../src/render/environment';
 import { nightSources } from '../../src/render/streetLighting';
 import { world } from './helpers';
@@ -100,19 +100,26 @@ describe('the city\'s baked light', () => {
     expect(rgb[cell(18, 2, 1)]).toBe(0);
   });
 
-  it('bakes a jump of the sun in one frame on High alone: elsewhere it is one strip a frame, dusk and dawn included', () => {
+  it('bakes a jump of the sun in one frame on High alone: elsewhere it is one strip a frame (and one level of the light put together), dusk and dawn included', () => {
     let draws = 0;
     const renderer = { autoClear: true, getRenderTarget: () => null, setRenderTarget: () => {}, render: () => { draws++; } } as unknown as THREE.WebGLRenderer;
     const canyon = new CanyonLight(renderer, layout, []);
-    const frame = (sun: THREE.Vector3): number => { draws = 0; canyon.update(sun); return draws; };
+    const light = new CanyonFrame();
+    light.sun.set(3, 3, 3);
+    const frame = (sun: THREE.Vector3): number => { draws = 0; canyon.update(sun, false, light); return draws; };
     const evening = new THREE.Vector3(-1, 0.1, 0).normalize();
     const moon = new THREE.Vector3(1, 0.4, 0).normalize();
     canyon.setQuality('medium');
     // The first bake, under the loading screen, is whole.
     expect(frame(evening)).toBeGreaterThan(30);
     expect(canyon.bakes).toBe(1);
-    for (let i = 0; i < 400 && canyon.bakes < 2; i++) expect(frame(moon)).toBeLessThanOrEqual(1);
+    for (let i = 0; i < 400 && canyon.bakes < 2; i++) expect(frame(moon)).toBeLessThanOrEqual(3);
     expect(canyon.bakes).toBe(2);
+    // With nothing to bake there is the level alone; when the light jumps (lightning aside, the weather or the clock set) all sixteen.
+    expect(frame(moon)).toBe(2);
+    light.sun.set(1, 1, 1);
+    expect(frame(moon)).toBe(32);
+    expect(frame(moon)).toBe(2);
     canyon.setQuality('high');
     expect(frame(evening)).toBeGreaterThan(30);
     expect(canyon.bakes).toBe(3);

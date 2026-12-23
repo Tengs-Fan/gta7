@@ -1356,8 +1356,8 @@ export class Environment {
     const key = this.tmpSun.copy(this.sun.color).multiplyScalar(this.sun.intensity);
     f.sun.set(key.r, key.g, key.b);
     f.sunY.set(this.keyDir.y, 0, 0);
-    f.lamps.set(night, shopsLit(hours), 0);
-    this.canyon!.update(this.keyDir, night > 0.95);
+    f.lamps.set(night, shopsLit(hours), lerp(-0.55, 1.2, night));
+    this.canyon!.update(this.keyDir, night > 0.95, f);
     // Clear noon air shows its haze some way off; the low sun's evening air within the street; rain and fog close in.
     const low = 1 - smoothstep(0.12, 0.75, y);
     const a = this.air;

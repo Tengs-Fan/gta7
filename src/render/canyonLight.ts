@@ -22,7 +22,8 @@ export const CANYON_SIZE = 1024;
 export const CANYON_CELLS = 256;
 export const CANYON_LEVELS = 16;
 export const CANYON_TOP = 150;
-const SLABS = 5;
+/** A the sky, B the sun's bounce, C where it comes from, N the lamps, M where they are, X all of it as it is now (COMBINE_FS). */
+const SLABS = 6;
 const DEPTH = SLABS * CANYON_LEVELS + 1;
 /** The height map: 1 m texels, height in red and albedo in the rest. */
 const MAP = 1024;
@@ -306,8 +307,15 @@ void main() {
 /** One layer of a slab: uSlab 0 A, 1 B, 2 C, 5 S (at the volume's cells). */
 const PROBE_FS = /* glsl */ `${BAKE_PARS}
 uniform int uSlab;
+#ifdef COARSE
+const int AZ = 9;
+const int STEPS = 14;
+const float FARTHER = 1.45;
+#else
 const int AZ = 14;
 const int STEPS = 22;
+const float FARTHER = 1.265;
+#endif
 const vec3 LUM = vec3( 0.2126, 0.7152, 0.0722 );
 void main() {
   vec2 p = MIN + vUv * SIZE;
@@ -373,7 +381,7 @@ void main() {
       }
       before = c.r;
       q0 = q;
-      d *= 1.265;
+      d *= FARTHER;
     }
     float h = max( low, 0.0 );
     float s = sin( h );
@@ -387,6 +395,29 @@ void main() {
   else gl_FragColor = vec4( way * norm, 1.0 );
 }`;
 
+/**
+ * What the tiers under High read instead of the slabs, at a level: the light from all round (the sun's bounce, the sky's,
+ * the lamps') as it is in this frame, and in alpha the share of the sky over level ground.
+ */
+const COMBINE_FS = /* glsl */ `
+precision highp float;
+precision highp sampler3D;
+varying vec2 vUv;
+uniform sampler3D uFrom;
+uniform float uLevel;
+uniform vec3 uSunLight;
+uniform vec3 uSky;
+uniform vec2 uLamps;
+vec4 slab( float s ) { return textureLod( uFrom, vec3( vUv, ( s * ${f(CANYON_LEVELS)} + uLevel + 0.5 ) / ${f(DEPTH)} ), 0.0 ); }
+void main() {
+  vec4 a = slab( 0.0 );
+  vec4 lamps = slab( 3.0 );
+  vec3 c = uSunLight * slab( 1.0 ).rgb + uSky * ( 1.0 - a.x ) + 0.68 * uLamps.x * ( 1.0 - lamps.a * ( 1.0 - uLamps.y ) ) * lamps.rgb;
+  gl_FragColor = vec4( c, clamp( a.x + 2.0 * a.z, 0.0, 1.0 ) );
+}`;
+
+const FLAT_FS = 'precision highp float; varying vec2 vUv; uniform sampler2D uFlat; void main() { gl_FragColor = texture2D( uFlat, vUv ); }';
+
 const COPY_FS = /* glsl */ `
 precision highp float;
 precision highp sampler3D;
@@ -397,8 +428,8 @@ void main() { gl_FragColor = textureLod( uFrom, vec3( vUv, ( uLevel + 0.5 ) / ${
 
 const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 1.0, 1.0 ); }';
 
-/** The sun's direction moving this far (radians) re-bakes S, B and C. */
-const SUN_STEP = 0.022;
+/** The sun's direction moving this far (radians) re-bakes S, B and C: every five seconds or so on High, every quarter minute elsewhere. */
+const SUN_STEP = { high: 0.022, medium: 0.066, low: 0.066 } as const;
 /** By night the moon sends back next to nothing: its slabs follow it in larger steps. */
 const MOON_STEP = 0.15;
 /** Strips a layer (or the shade map) is baked in, one a frame, while the sun's slabs are brought up to date: whole layers on High, thin ones where the GPU is shared. */
@@ -416,7 +447,15 @@ export class CanyonLight {
   /** The next step of a running bake: 0 the shade map, then the layer of S, then B's and C's; -1 when none runs. */
   private step = -1;
   private strip = 0;
+  private tier: keyof typeof STRIPS = 'high';
   private strips: number = STRIPS.high;
+  /** The next level of X to be drawn, and the light it was last drawn whole in (its sum: a jump of it draws it whole again). */
+  private level = 0;
+  private drawnIn = NaN;
+  private readonly flat: THREE.WebGLRenderTarget;
+  private readonly combineMat: THREE.ShaderMaterial;
+  private readonly flatMat: THREE.ShaderMaterial;
+  private readonly coarseMat: THREE.ShaderMaterial;
   private fixed = false;
   /** Whole bakes of the sun's slabs so far. */
   bakes = 0;
@@ -440,6 +479,12 @@ export class CanyonLight {
     const sun = { value: new THREE.Vector3(0, 1, 0) };
     this.shadeMat = mat(SHADE_FS, { uMap: { value: this.map }, uSun: sun });
     this.probeMat = mat(PROBE_FS, { uMap: { value: this.map }, uShade: { value: this.shade.texture }, uSun: sun, uLevel: { value: 0 }, uSlab: { value: 0 } });
+    this.coarseMat = mat(PROBE_FS, this.probeMat.uniforms);
+    this.coarseMat.defines = { COARSE: 1 };
+    // A target cannot be read while it is drawn to, so a level of X goes through a flat one.
+    this.flat = new THREE.WebGLRenderTarget(CANYON_CELLS, CANYON_CELLS, { ...opts, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.combineMat = mat(COMBINE_FS, { uFrom: { value: tex }, uLevel: { value: 0 }, uSunLight: { value: new THREE.Vector3() }, uSky: { value: new THREE.Vector3() }, uLamps: { value: new THREE.Vector2() } });
+    this.flatMat = mat(FLAT_FS, { uFlat: { value: this.flat.texture } });
     this.quad = new FullScreenQuad(this.probeMat);
   }
 
@@ -481,8 +526,36 @@ export class CanyonLight {
   }
 
   setQuality(q: keyof typeof STRIPS): void {
+    if (q === this.tier) return;
+    // C is High's alone, and X the others'.
+    if (q === 'high') this.bakedSun.set(NaN, NaN, NaN);
+    this.drawnIn = NaN;
+    this.tier = q;
     this.strips = STRIPS[q];
     this.strip = 0;
+  }
+
+  /** X in the frame's light: a level a frame, or all of them at once when the light has jumped. A level costs an integrated GPU under 0.1 ms. */
+  private combine(f: CanyonFrame): void {
+    const u = this.combineMat.uniforms;
+    const more = bounceGain(f.sunY.x);
+    (u.uSunLight!.value as THREE.Vector3).copy(f.sun).multiplyScalar(more);
+    (u.uSky!.value as THREE.Vector3).copy(f.sky).multiplyScalar(f.mode.z);
+    (u.uLamps!.value as THREE.Vector2).set(f.lamps.x, f.lamps.y);
+    const sum = f.sun.x + f.sun.y + f.sun.z + f.sky.x + f.sky.y + f.sky.z + f.lamps.x;
+    const jump = !(Math.abs(sum - this.drawnIn) < 0.15 * Math.max(sum, this.drawnIn));
+    if (jump || this.level === 0) this.drawnIn = sum;
+    if (jump) this.level = 0;
+    do {
+      u.uLevel!.value = this.level;
+      this.renderer.setRenderTarget(this.flat);
+      this.quad.material = this.combineMat;
+      this.quad.render(this.renderer);
+      this.renderer.setRenderTarget(this.target, 5 * CANYON_LEVELS + this.level);
+      this.quad.material = this.flatMat;
+      this.quad.render(this.renderer);
+      this.level = (this.level + 1) % CANYON_LEVELS;
+    } while (jump && this.level > 0);
   }
 
   /** One strip of the running bake's step, of `strips`. */
@@ -503,12 +576,13 @@ export class CanyonLight {
       const k = this.step - 2;
       const l = k >> 1;
       this.probeMat.uniforms.uSlab!.value = 1 + (k & 1);
-      this.layer(this.probeMat, l, (1 + (k & 1)) * CANYON_LEVELS + l);
+      this.layer(this.tier === 'high' ? this.probeMat : this.coarseMat, l, (1 + (k & 1)) * CANYON_LEVELS + l);
     }
     this.shade.scissorTest = this.target.scissorTest = false;
     if (++this.strip < strips) return;
     this.strip = 0;
-    this.step++;
+    // The tiers under High do not read C.
+    this.step += this.step >= 2 && this.tier !== 'high' ? 2 : 1;
     if (this.step >= 2 + 2 * CANYON_LEVELS) {
       this.step = -1;
       this.bakes++;
@@ -516,16 +590,18 @@ export class CanyonLight {
   }
 
   /** Follows the sun: a jump (dusk and dawn, a new game) is baked at once on High; where the GPU is shared that froze the picture for a second, and it goes in strips like the slow turn, a strip a frame. Outside a frame's own draw. */
-  update(sun: THREE.Vector3, night = false): void {
+  update(sun: THREE.Vector3, night: boolean, f: CanyonFrame): void {
     const turned = this.bakedSun.angleTo(sun);
-    const step = night ? MOON_STEP : SUN_STEP;
+    const step = night ? MOON_STEP : SUN_STEP[this.tier];
     const jump = !(turned < step * 4);
-    if (this.fixed && !jump && this.step < 0 && turned < step) return;
+    const still = this.fixed && !jump && this.step < 0 && turned < step;
+    if (still && this.tier === 'high') return;
     const r = this.renderer;
     const target = r.getRenderTarget();
     const auto = r.autoClear;
     r.autoClear = false;
     try {
+      if (still) { this.combine(f); return; }
       const first = !this.fixed;
       if (first) this.bakeFixed();
       if (jump || (this.step < 0 && turned >= step)) {
@@ -536,6 +612,7 @@ export class CanyonLight {
       }
       if (first || (jump && this.strips === 1)) while (this.step >= 0) this.runStep(1);
       else if (this.step >= 0) this.runStep(this.strips);
+      if (this.tier !== 'high') this.combine(f);
     } finally {
       r.autoClear = auto;
       r.setRenderTarget(target);
@@ -555,6 +632,7 @@ export class CanyonLight {
   /** After a context restore, or a change of what is baked: everything again at the next update. */
   invalidate(): void {
     this.fixed = false;
+    this.drawnIn = NaN;
     this.bakedSun.set(NaN, NaN, NaN);
   }
 
@@ -564,6 +642,10 @@ export class CanyonLight {
     this.map.dispose();
     this.shadeMat.dispose();
     this.probeMat.dispose();
+    this.coarseMat.dispose();
+    this.combineMat.dispose();
+    this.flatMat.dispose();
+    this.flat.dispose();
     this.quad.dispose();
   }
 }
@@ -578,7 +660,7 @@ export class CanyonFrame {
   readonly fill = this.probe.sh.coefficients[0]!;
   /** The sun's irradiance on a surface facing it. */
   readonly sun = this.probe.sh.coefficients[1]!;
-  /** The lamps' strength (their slabs hold unit sources of their own colour). */
+  /** x: the lamps' strength (their slabs hold unit sources of their own colour); y: the share of the shops still lit; z: how much more of the light about a surface turned up gets than one on edge (under High). */
   readonly lamps = this.probe.sh.coefficients[2]!;
   /** x: 1 while the volume lights the city (0: none, the light is three's own); y: from how far (m) the buildings' baked shade stands in for the shadow map (-1: the cascade does it); z: how much of the light the sky sends the walls and streets comes back off them. */
   readonly mode = this.probe.sh.coefficients[3]!;
@@ -629,6 +711,7 @@ float gta7CitySun( vec3 p, vec3 n ) {
   float s = textureLod( gta7Canyon, vec3( uv, ${f((DEPTH - 0.5) / DEPTH)} ), 0.0 ).r;
   return mix( 1.0, smoothstep( -1.6, 1.6, q.y - s ), gta7InCity( uv ) );
 }
+#if NUM_DIR_LIGHTS > 1
 struct Gta7Sky { float open; float seen; float along; vec3 back; vec3 around; };
 // At a point: how much of the baked sky's light a surface facing n gets (open), the share of sky a reflection along r
 // meets (along), the light coming back off the walls and streets on the surface (back) and the radiance a reflection meets
@@ -671,11 +754,45 @@ Gta7Sky gta7Sky( vec3 p, vec3 n, vec3 r ) {
   return o;
 }
 #endif
+#endif
 `;
+
+/** What the sun's bounce is raised by for the bounces after the first, under a high sun (as in gta7Sky). */
+export function bounceGain(sunY: number): number {
+  return 1 + 0.6 * THREE.MathUtils.smoothstep(sunY, 0.36, 0.85);
+}
 
 /** In lights_fragment_end, before three hands the indirect light to the material. */
 export const CANYON_APPLY = /* glsl */ `
 #if defined( USE_LIGHT_PROBES ) && defined( RE_IndirectDiffuse )
+#if NUM_DIR_LIGHTS < 2
+// Under High (whose near shadow is a second light): one read of the light already put together (COMBINE_FS), and none in
+// the country. Its light has no side it comes from but up and down (GTA7_LAMPS.z: the pavement sends the sun's up, the
+// lamps send theirs down).
+if ( GTA7_MODE.x > 0.5 ) {
+  vec3 gta7N = transformDirectionByInverseViewMatrix( geometryNormal, viewMatrix );
+  vec3 gta7Q = gta7P + gta7N * 2.2;
+  vec2 gta7Uv = ( gta7Q.xz - ${f(CANYON_MIN)} ) / ${f(CANYON_SIZE)};
+  float gta7K = gta7InCity( gta7Uv );
+  vec4 gta7X = vec4( GTA7_SUN * vec3( 0.105, 0.1, 0.085 ) * max( GTA7_SUNY, 0.0 ) + 0.5 * GTA7_MODE.z * GTA7_SKY, 1.0 );
+  if ( gta7K > 0.0 ) {
+    float gta7L = clamp( sqrt( max( gta7Q.y, 0.0 ) * ${f(1 / CANYON_TOP)} ) * ${f(CANYON_LEVELS)}, 0.5, ${f(CANYON_LEVELS - 0.5)} );
+    gta7X = mix( gta7X, gta7Slab( gta7Uv, gta7L, 5.0 ), gta7K );
+  }
+  gta7X.a = mix( gta7X.a, 1.0, clamp( ( 1.0 - gta7In.y ) * 1.25, 0.0, 1.0 ) );
+  irradiance = irradiance * gta7X.a + gta7X.rgb * ( 1.0 + GTA7_LAMPS.z * gta7N.y );
+  iblIrradiance *= gta7X.a;
+  #if defined( RE_IndirectSpecular )
+    vec3 gta7Around = gta7X.rgb * ( RECIPROCAL_PI * ( 1.0 - gta7X.a ) );
+    radiance = radiance * gta7X.a + gta7Around;
+    clearcoatRadiance = clearcoatRadiance * gta7X.a + gta7Around;
+  #endif
+  #ifdef GTA7_NEAR_FILL
+    irradiance *= GTA7_NEAR_FILL;
+    iblIrradiance *= GTA7_NEAR_FILL;
+  #endif
+}
+#else
 if ( GTA7_MODE.x > 0.5 ) {
   vec3 gta7N = transformDirectionByInverseViewMatrix( geometryNormal, viewMatrix );
   vec3 gta7R = transformDirectionByInverseViewMatrix( reflect( - geometryViewDir, geometryNormal ), viewMatrix );
@@ -695,5 +812,6 @@ if ( GTA7_MODE.x > 0.5 ) {
     clearcoatRadiance = clearcoatRadiance * gta7S.along + gta7S.around * ( 1.0 - gta7S.along );
   #endif
 }
+#endif
 #endif
 `;
