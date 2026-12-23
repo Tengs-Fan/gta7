@@ -486,16 +486,35 @@ describe('6. Last Call (finale)', () => {
     expect(sim.wanted.floor).toBe(0);
     expect(sim.wanted.level).toBe(LAST_CALL_STARS);
     expect(sim.wanted.evadeProgress()).toBeLessThan(0.1);
-    expect(active(sim).checkpointReached).toBe(2);
+    expect(active(sim).checkpointReached).toBe(3);
     expect(active(sim).objectiveText).toBe('Lose the cops in Las Lomas Valley');
     expect(active(sim).won).toBe(false);
     const said: string[] = [];
-    sim.events.on('message', (e) => said.push(e.text));
+    sim.events.on('subtitle', (e) => said.push(`${e.speaker}: ${e.text}`));
     sim.police.dismissAll();
     parkAt(sim, -1990, -520);
     stepUntil(sim, () => sim.wanted.level === 0, 150);
-    stepUntil(sim, objectiveIs(sim, 'The story ends here: San Azura is yours'), 5);
-    stepUntil(sim, () => said.some((t) => /^Vera's people meet you/.test(t)), 5);
+    // Nobody behind him: down to the lake, where the three of them wait, in the evening.
+    stepUntil(sim, objectiveIs(sim, 'Drive down to the dock on Lake Lomas'), 5);
+    expect(active(sim).checkpointReached).toBe(4);
+    expect(active(sim).won).toBe(false);
+    const { lake } = chapter2Spots(sim.world);
+    parkAt(sim, lake.x, lake.z);
+    stepUntil(sim, () => !!sim.missions.scene, 5);
+    const scene = sim.missions.scene!;
+    expect(scene.contact.contact).toBe('vera');
+    expect(scene.guests.map((g) => g.c.contact)).toEqual(['lou', 'dex']);
+    expect(sim.clock.hours).toBeGreaterThan(17.5);
+    expect(sim.clock.hours).toBeLessThan(19);
+    let page = 0;
+    stepUntil(sim, () => !sim.missions.scene, 50, () => {
+      if (scene.contact.talk?.gives === 'page') page++;
+      return input();
+    });
+    expect(page).toBeGreaterThan(60);
+    // Nobody in this save let Benny go.
+    expect(said.some((t) => /There is a line through his name/.test(t))).toBe(true);
+    expect(said.some((t) => /^Benny/.test(t))).toBe(false);
     console.log(`Last Call wanted timeline:\n${timeline.join('\n')}`);
     expect(timeline.some((l) => /: [345]★/.test(l))).toBe(true);
     expectPassed(sim, 'last_call', money, reward('last_call'), saves);

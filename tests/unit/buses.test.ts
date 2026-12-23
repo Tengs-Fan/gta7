@@ -1,6 +1,7 @@
 // Buses at the bus stops (sim/buses.ts).
 
 import { describe, expect, it } from 'vitest';
+import { kerbRoom } from '../../src/sim/buses';
 import type { Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
 import { BUS_DOOR } from '../../src/sim/streetLife';
@@ -36,6 +37,11 @@ function stands(sim: Sim, bus: Vehicle, secs = 25): number {
   }
   return -1;
 }
+
+it('the room to the kerb is known on every lane, in the country too', () => {
+  const { sim, bus } = coming();
+  for (const lane of sim.roads.lanes) expect(kerbRoom(lane, bus), `lane ${lane.id}`).toBeGreaterThan(0.5);
+});
 
 describe('a bus with a stop ahead', () => {
   it('draws up by the sign, its front door just short of it, stays on the road, and drives on after a while', () => {

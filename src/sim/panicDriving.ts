@@ -8,6 +8,7 @@
 import { circleVsObb, makeContact, obbBounds, obbVsAabb, type AABB, type OBB } from '../core/collision';
 import { clamp, wrapAngle } from '../core/math';
 import { bodyGapAt, type DriverHost } from './driver';
+import { LANE_W } from '../world/constants';
 import type { Lane } from '../world/roads';
 import type { Vehicle } from './entities';
 import { steerLimit } from './vehiclePhysics';
@@ -130,6 +131,11 @@ function pedals(v: Vehicle, target: number): void {
 
 /** `swerve` out of the way at speed, and back on his way; `aside` over to the kerb, and there he stops for a while. */
 export type ManoeuvreKind = 'stop' | 'reverse' | 'turn' | 'spin' | 'swerve' | 'aside';
+/** How far (m) to the left of the middle of `lane`'s road (x, z) is, going its way; on a country road too, whose line has no `pos`. */
+export function leftOfMiddle(lane: Lane, x: number, z: number): number {
+  return (x - lane.sx) * lane.dz - (z - lane.sz) * lane.dx - LANE_W * (lane.index + 0.5);
+}
+
 export type ManoeuvreResult = 'running' | 'done' | 'failed';
 
 /** How often (s) the sweep is made afresh. */
@@ -225,7 +231,7 @@ export class Manoeuvre {
     const v = this.v;
     const lane = this.host.roads.nearestLane(v.pos.x, v.pos.z, this.startHeading).lane;
     // Metres to the left of the middle of the road (the lanes of his way lie to its right).
-    const mid = lane.line.vertical ? (v.pos.x - lane.line.pos) * lane.dz : -(v.pos.z - lane.line.pos) * lane.dx;
+    const mid = leftOfMiddle(lane, v.pos.x, v.pos.z);
     if (!this.started) {
       this.started = true;
       const half = lane.line.width / 2 - v.halfW - 0.5;
@@ -254,7 +260,7 @@ export class Manoeuvre {
       for (const o of this.host.vehicles) {
         if (o === this.v || o.removed || o.driver?.isPlayer) continue;
         const along = (o.pos.x - this.v.pos.x) * lane.dx + (o.pos.z - this.v.pos.z) * lane.dz;
-        const across = lane.line.vertical ? (o.pos.x - lane.line.pos) * lane.dz : -(o.pos.z - lane.line.pos) * lane.dx;
+        const across = leftOfMiddle(lane, o.pos.x, o.pos.z);
         if (Math.abs(across - to) < o.halfW + this.v.halfW + 0.4 && along > -8 && along < gap) gap = Math.max(0, along);
       }
       return gap;

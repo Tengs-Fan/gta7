@@ -13,7 +13,7 @@ import { hashInts } from '../world/layout';
 import { makeBrain } from './brains';
 import { DriverAI, type KeepOut } from './driver';
 import type { Character, Vehicle } from './entities';
-import { arcRoom, Manoeuvre, type ManoeuvreKind } from './panicDriving';
+import { arcRoom, Manoeuvre, type ManoeuvreKind, leftOfMiddle } from './panicDriving';
 import type { Sim } from './sim';
 import { isGun } from './specs';
 import type { SimSystem } from './systems';
@@ -384,8 +384,9 @@ export class PanicSystem implements SimSystem {
     for (let tries = 0; tries < 12; tries++) {
       const along = this.rng.range(FETCH_FROM[0], FETCH_FROM[1]) * (this.rng.chance(0.5) ? 1 : -1);
       const side = (lane.line.width / 2 + 2) * (this.rng.chance(0.5) ? 1 : -1);
-      const mx = lane.line.vertical ? lane.line.pos : v.pos.x;
-      const mz = lane.line.vertical ? v.pos.z : lane.line.pos;
+      const mid = leftOfMiddle(lane, v.pos.x, v.pos.z);
+      const mx = v.pos.x - lane.dz * mid;
+      const mz = v.pos.z + lane.dx * mid;
       const x = mx + lane.dx * along + lane.dz * side;
       const z = mz + lane.dz * along - lane.dx * side;
       if (sim.distToPlayer(x, z) < CLEAR_NEAR || sim.isVisible(x, 1, z) || !sim.world.isFree(x, z, 0.5) || !sim.world.lineOfSight(x, 1.2, z, v.pos.x, 1.1, v.pos.z)) continue;

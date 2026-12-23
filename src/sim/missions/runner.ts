@@ -17,7 +17,7 @@ import { findVehicleRoom, vehiclesInTheWay } from '../vehicleRoom';
 import { CONTACTS, contactById, contactColorNumber, type ContactId } from './contacts';
 import { STORY } from './index';
 import { openingOf, type Opening } from './opening';
-import { ContactPeople, type Gift, type Scene } from './people';
+import { ContactPeople, type Gift, type Scene, type SceneOpts } from './people';
 
 /**
  * A wait condition: the script resumes once it returns true. `dt` is the mission
@@ -212,6 +212,9 @@ export class MissionCtx {
     if (skipped) this.sim.events.emit('subtitle', { speaker: '', text: '', duration: 0 });
   }
 
+  /** Whoever the player hit of those no harm comes to but who are no contact (missions/rider.ts), for the script to look at. */
+  readonly struck = new Set<Character>();
+
   /** Whose line of dialogue is up (a caller's name ends in "(phone)"), or null. */
   get speaking(): string | null {
     const l = this.line ?? this.aside;
@@ -238,18 +241,18 @@ export class MissionCtx {
 
   /**
    * Lines the mission's giver says to the player's face, as a scene of a few shots with the two of them (see
-   * ContactPeople.begin; `car` is in the first, `gift` is held out during the last line). The interact key goes on to the
+   * ContactPeople.begin and SceneOpts). The interact key goes on to the
    * next line, the jump key ends the scene. When it is no moment for one, or it is broken off by trouble or its time is up,
    * the lines are said as any others are.
    */
-  *inPerson(lines: ReadonlyArray<readonly [speaker: string, text: string]>, opts: { car?: Vehicle | null; gift?: Gift } = {}): Script {
+  *inPerson(lines: ReadonlyArray<readonly [speaker: string, text: string]>, opts: SceneOpts = {}): Script {
     const { people } = this.sim.missions;
-    const scene = people.begin(this.def.giver, opts.car ?? null, opts.gift ?? null);
+    const scene = people.begin(this.def.giver, opts);
     this.scene = scene;
     try {
       for (const [n, [speaker, text]] of lines.entries()) {
         if (scene?.skipped) break;
-        if (scene) people.line(scene, n, lines.length);
+        if (scene) people.line(scene, n, lines.length, speaker);
         yield* this.say(speaker, text);
       }
     } finally {

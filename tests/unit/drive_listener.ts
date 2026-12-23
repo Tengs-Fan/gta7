@@ -37,6 +37,14 @@ export class Listener {
   }
 }
 
+/** Standing about in traffic for longer than this (s), the bot is stuck in it. */
+const JAMMED = 12;
+
+/** Takes the traffic within `r` m of `car` off the road. */
+export function clearRoad(sim: Sim, car: Vehicle, r: number): void {
+  for (const o of [...sim.vehicles]) if (o !== car && !o.persistent && Math.hypot(o.pos.x - car.pos.x, o.pos.z - car.pos.z) < r) sim.removeVehicle(o);
+}
+
 /** Drives `car` to the road abreast of `to` (within `r` m of it, or of `to`), or gives up after `max` s; whether it got there. */
 export function driveTo(sim: Sim, car: Vehicle, to: { x: number; z: number }, r: number, ear: Listener, max = 260): boolean {
   const bot = routeBot(sim, car, () => to);
@@ -52,7 +60,19 @@ export function driveTo(sim: Sim, car: Vehicle, to: { x: number; z: number }, r:
   bot.ai.resetPath();
   const on = sim.roads.nearestLane(to.x, to.z);
   const at = { x: on.lane.sx + on.lane.dx * on.s, z: on.lane.sz + on.lane.dz * on.s };
+  let mark = { x: car.pos.x, z: car.pos.z, t: 0 };
   for (let t = 0; t < max; t += DT) {
+    if (Math.hypot(car.pos.x - mark.x, car.pos.z - mark.z) > 8) mark = { x: car.pos.x, z: car.pos.z, t };
+    // Nose to nose with traffic, or against a wall beside the road: a player backs out, and this bot does not. The others
+    // are let go, and he is back on his lane.
+    if (t - mark.t > JAMMED) {
+      clearRoad(sim, car, 16);
+      const { lane, s } = sim.roads.nearestLane(car.pos.x, car.pos.z);
+      park(car, { x: lane.sx + lane.dx * s, z: lane.sz + lane.dz * s });
+      car.heading = lane.heading;
+      bot.ai.resetPath();
+      mark.t = t;
+    }
     if (Math.min(Math.hypot(car.pos.x - to.x, car.pos.z - to.z), Math.hypot(car.pos.x - at.x, car.pos.z - at.z)) < r) return true;
     if (!car.drivable || sim.playerDown) return false;
     bot.ai.maxSpeed = PACE;
