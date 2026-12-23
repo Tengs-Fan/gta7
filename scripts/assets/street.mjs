@@ -29,6 +29,10 @@ export const bakedMaps = [
   { set: 'conifer', map: 'albedo', src: 'baked/conifer.png', quality: 84, license: 'bake-conifer' },
   { set: 'pine_bark', map: 'albedo', src: 'polyhaven/pine_bark/diff_1k.jpg', size: 512, quality: 82, license: 'ph-pine_bark' },
   { set: 'tufts', map: 'albedo', src: 'baked/tufts.png', quality: 84, license: 'bake-tufts' },
+  // The mountains across the bay (bake/ranges.py): slope, height, and the colour of the ground.
+  { set: 'ranges', map: 'normal', src: 'baked/ranges_slope.png', quality: 80, license: 'bake-ranges' },
+  { set: 'ranges', map: 'orm', src: 'baked/ranges_height.png', quality: 98, license: 'bake-ranges' },
+  { set: 'ranges', map: 'albedo', src: 'baked/ranges_diff.png', quality: 80, license: 'bake-ranges' },
   // The county's bare ground: dirt, rock and the pines' floor, a channel each.
   { set: 'land', map: 'orm', src: 'baked/land.png', quality: 80, license: 'bake-land' },
   { set: 'rock_face_03', map: 'albedo', src: 'polyhaven/rock_face_03/diff_1k.jpg', size: 1024, quality: 82, license: 'ph-rock_face_03' },

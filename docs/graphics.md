@@ -439,6 +439,14 @@ At dusk and dawn the horizon warms towards the sun and cools away from it, the s
 The gradient meets the fog's colour at the horizon (`uFog` is `scene.fog.color` itself), so the distant city, the hills and the sea fade into the sky's own haze at every hour; the night's and the city's glows and the sun's are light added over it, as before.
 By day the dome's gradient climbs from the palette's horizon to its top as `pow(h, 0.55)` up to 17 degrees, which the sea's reflection regrades to, and towards `pow(h, 0.4)` above, so the sky between the clouds is blue in the afternoon too.
 
+**The mountains.**
+North, west and south across the water stands a worn range (`src/render/farRange.ts`), 3 to 9 km off at its true angles.
+Its heights, slopes and ground are baked by `scripts/assets/bake/ranges.py`: ridged noise cut by simulated rain, then scrub in the gullies and on the shaded sides, dry grass on the slopes and bare rock where it is steep, stored in polar maps (bearing by distance, two half turns over each other, 2.4 MB).
+The slopes and the heights are grey pictures, because WebP keeps a colour picture's hues at half the size, which put spikes of 300 m on the hills.
+A grid of 1152 by 44 in nine sectors, of which only those in view are drawn, is part of the sky, squeezed just inside the far plane, after the sea and before the dome, lit by the sky's sun and hazed into the fog by distance and most of all low down.
+At night a few towns show at its feet and the masts on its crests blink red.
+Without its maps (the software tier) the dome's painted hills stay (`FAR_RANGE`).
+
 ### Shadows
 
 The sun (or the moon) casts its shadow from one 150 m map (`Environment.sun`, 2048 texels on High, 1024 on Medium), centred `FAR_AHEAD` (45 m) ahead of the camera along the view and at the player's height, so it covers from 26 m behind the lens to 116 m ahead; centred between the camera and the player it spent half its texels behind the camera and ended 75 m ahead.
