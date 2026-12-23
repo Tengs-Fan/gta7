@@ -32,8 +32,9 @@ export const COVER = 9;
 /** He is after a place to phone from for this long (s) at most, and moves at this speed (m/s) to it. */
 const AWAY_TIME = LATEST - CALL_MIN;
 const AWAY_SPEED = 5.4;
-/** On the phone, the culprit in sight this near (m) sets him running again, the phone at his ear. */
+/** On the phone, the culprit in sight this near (m) sets him running again, the phone at his ear: with a gun out or in a car, or on foot with his fists (who can so get to him and stop him). */
 const TOO_NEAR = 12;
+const TOO_NEAR_FISTS = 2.5;
 /** The ways out he looks at, off the straight one away (rad), and how far down each (m). */
 const WAYS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6] as const;
 const WAY_STEP = 3;
@@ -195,7 +196,7 @@ export class WitnessSystem implements SimSystem {
     c.moveSpeed = 0;
     c.heading = moveAngleTowards(c.heading, Math.atan2(call.x - c.pos.x, call.z - c.pos.z), 6 * dt);
     const p = call.slot.character;
-    if (Math.hypot(p.pos.x - c.pos.x, p.pos.z - c.pos.z) < TOO_NEAR && !this.hidden(c.pos.x, c.pos.z, p)) this.sim.peds.flee(c, p.pos.x, p.pos.z, p);
+    if (Math.hypot(p.pos.x - c.pos.x, p.pos.z - c.pos.z) < (p.vehicle || p.inventory.current !== 'fists' ? TOO_NEAR : TOO_NEAR_FISTS) && !this.hidden(c.pos.x, c.pos.z, p)) this.sim.peds.flee(c, p.pos.x, p.pos.z, p);
   }
 
   /**
