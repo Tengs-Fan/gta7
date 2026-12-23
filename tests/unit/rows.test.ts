@@ -95,6 +95,22 @@ describe.each([streetPlan(), BENT_PLAN])('the rows of a bent block on the plan $
     expect(all.filter((b) => b.parcels.some((p) => p.way)).length).toBeGreaterThan(all.length * 0.4);
   });
 
+  it('keeps every private drive and its circle clear', () => {
+    for (const d of plan.drives ?? []) {
+      const n = d.pts.length;
+      const b = all.find((q) => new OutlineIndex([q.block.outline]).contains(d.pts[n - 2]!, d.pts[n - 1]!))!;
+      const parcels = layRows(b.block.outline, b.sides, b.block.district, new Rng(1), [d]);
+      expect(parcels.length, b.name).toBeGreaterThan(8);
+      const on = (x: number, z: number) => parcels.some((p) => inPlanRect(p.frame, p.rect, x, z));
+      const l = lineLength(d.pts);
+      for (let s = 0; s <= l; s += 1) {
+        const c = pointAt(d.pts, s);
+        for (const e of [-1, 0, 1]) expect(on(c.x - (c.dz * e * d.width) / 2, c.z + (c.dx * e * d.width) / 2), `${b.name} at ${s} m`).toBe(false);
+      }
+      for (let a = 0; a < 24; a++) expect(on(d.pts[n - 2]! + Math.cos(a * 0.262) * d.circle, d.pts[n - 1]! + Math.sin(a * 0.262) * d.circle), b.name).toBe(false);
+    }
+  });
+
   it('comes out the same every time', () => {
     for (const { block, parcels } of all.slice(0, 5)) expect(lay(block.id)).toEqual(parcels);
   });

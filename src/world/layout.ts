@@ -8,7 +8,7 @@ import { ATTRACTIONS, buildAttractions, type Attraction } from './attractions';
 import { buildCountry, noCountry, type Country } from './country';
 import { CityShape, type FaceSide } from './cityShape';
 import { IDENTITY, inPlanRect, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect } from './frame';
-import { crossing, lineCum, lineLength, pointAt } from './outline';
+import { crossing, lineCum, lineLength, OutlineIndex, pointAt } from './outline';
 import { buildMonorail, noMonorail, type Monorail } from './monorail';
 import {
   AVENUE_W, BEACH_W, BOARDWALK_W, CITY_SEED, CROSSWALK_W, CURB_H, GRID_N, PED_INSET,
@@ -1259,7 +1259,9 @@ function buildRows(layout: CityLayout, block: Block): boolean {
   const own = [...SPECIALS, ...ATTRACTIONS, STADIUM_BLOCK, PLAZA_BLOCK];
   if (block.district === 'park' || own.some((s) => s.bi === block.bi && s.bj === block.bj)) return false;
   const rng = new Rng((layout.seed * 7919 + block.id * 104729) >>> 0);
-  const parcels = layRows(block.outline, layout.shape!.faceOfBlock(block).sides, block.district, rng);
+  const within = new OutlineIndex([block.outline]);
+  const drives = (layout.plan.drives ?? []).filter((d) => within.contains(d.pts[d.pts.length - 2]!, d.pts[d.pts.length - 1]!));
+  const parcels = layRows(block.outline, layout.shape!.faceOfBlock(block).sides, block.district, rng, drives);
   for (const p of parcels) buildParcel(layout, p, block, rng);
   return parcels.length > 0;
 }

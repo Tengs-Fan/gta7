@@ -9,6 +9,7 @@ import { SIDEWALK_W } from './constants';
 import { frameAt, inPlanRect, localX, localZ, rectCentre, toWorld, type Frame } from './frame';
 import type { District, Rect, Side } from './layout';
 import { insetLoop, lineCum, lineLength, nearestOnLine, offsetLine, OutlineIndex, pointAt, simplify } from './outline';
+import type { PlanDrive } from './streets';
 
 /** A piece of a block in a plan of its own. */
 export interface Parcel {
@@ -54,6 +55,8 @@ const YARD_LONG = 38;
 const WAY = 4;
 const WAY_LONG = 6;
 const WORTH = 250;
+/** What is left beside a private drive and round its circle for a kerb and a hedge (m). */
+const DRIVE_EDGE = 1.2;
 /** The streets' angle at a corner building (rad). */
 const SQUARE = [(75 * Math.PI) / 180, (105 * Math.PI) / 180] as const;
 /** The turn (rad) from which two sides make a corner at all. */
@@ -63,16 +66,14 @@ const SLANT = 3;
 /** How far (m) the building lines are looked for beyond the kerbs' roundings. */
 const EXT = 14;
 
-/** A side's building line, run on straight for EXT m at both ends. */
+/** A line that fronts stand on, with the block on its right. */
 class Line {
   readonly length: number;
   private readonly pts: Float64Array;
   private readonly cum: Float64Array;
 
-  constructor(s: FaceSide) {
-    const p = offsetLine(s.pts, SIDEWALK_W);
-    const [a, b] = [pointAt(p, -EXT), pointAt(p, lineLength(p) + EXT)];
-    this.pts = Float64Array.from([a.x, a.z, ...p, b.x, b.z]);
+  constructor(pts: Float64Array) {
+    this.pts = pts;
     this.cum = lineCum(this.pts);
     this.length = this.cum[this.cum.length - 1]!;
   }
@@ -96,6 +97,49 @@ class Line {
   nearest(x: number, z: number): number {
     return nearestOnLine(this.pts, x, z).s;
   }
+}
+
+/** A side's building line, run on straight for EXT m at both ends. */
+function sideLine(s: FaceSide): Line {
+  const p = offsetLine(s.pts, SIDEWALK_W);
+  const [a, b] = [pointAt(p, -EXT), pointAt(p, lineLength(p) + EXT)];
+  return new Line(Float64Array.from([a.x, a.z, ...p, b.x, b.z]));
+}
+
+/** The line round a drive that its houses stand on: in along one edge, about the circle and out along the other. */
+function driveLine(d: PlanDrive): Line {
+  const n = d.pts.length;
+  const [cx, cz] = [d.pts[n - 2]!, d.pts[n - 1]!];
+  const r = d.circle + DRIVE_EDGE;
+  const edge = (side: number) => {
+    const p = offsetLine(d.pts, side * (d.width / 2 + DRIVE_EDGE));
+    const out: number[] = [];
+    for (let k = 0; k < n && Math.hypot(p[k]! - cx, p[k + 1]! - cz) > r; k += 2) out.push(p[k]!, p[k + 1]!);
+    return out;
+  };
+  const [right, left] = [edge(1), edge(-1)];
+  const a0 = Math.atan2(right[right.length - 1]! - cz, right[right.length - 2]! - cx);
+  let a1 = Math.atan2(left[left.length - 1]! - cz, left[left.length - 2]! - cx);
+  // The land is on the right all the way, so the circle is walked against the clock.
+  while (a1 > a0) a1 -= 2 * Math.PI;
+  const pts = right;
+  for (let k = 0; k <= 24; k++) pts.push(cx + Math.cos(a0 + ((a1 - a0) * k) / 24) * r, cz + Math.sin(a0 + ((a1 - a0) * k) / 24) * r);
+  for (let k = left.length - 2; k >= 0; k -= 2) pts.push(left[k]!, left[k + 1]!);
+  return new Line(Float64Array.from(pts));
+}
+
+/** A drive's ground with what is left beside it, as boxes. */
+function driveBoxes(d: PlanDrive): OBB[] {
+  const out: OBB[] = [];
+  const p = d.pts;
+  for (let k = 2; k < p.length; k += 2) {
+    const [ux, uz] = [p[k]! - p[k - 2]!, p[k + 1]! - p[k - 1]!];
+    out.push({ x: (p[k]! + p[k - 2]!) / 2, z: (p[k + 1]! + p[k - 1]!) / 2, hw: Math.hypot(ux, uz) / 2, hl: d.width / 2 + DRIVE_EDGE - 0.02, h: Math.atan2(-uz, ux) });
+  }
+  // Three about the circle's middle make a six-sided figure round it.
+  const r = d.circle + DRIVE_EDGE - 0.02;
+  for (let k = 0; k < 3; k++) out.push({ x: p[p.length - 2]!, z: p[p.length - 1]!, hw: r, hl: r * Math.tan(Math.PI / 6), h: (k * Math.PI) / 3 });
+  return out;
 }
 
 /** The frame turned to a way along a street (block on its right), its names of sides as near the compass as they go, and the side in front. */
@@ -129,6 +173,12 @@ function byFront(f: Frame, front: Side, x: number, z: number): [number, number] 
 const contact = makeContact();
 const boxOf = (f: Frame, r: Rect, by: number): OBB => ({ ...rectCentre(f, r), hw: (r.maxX - r.minX) / 2 + by, hl: (r.maxZ - r.minZ) / 2 + by, h: f.rot });
 
+/** Whether a point is in a box, or within half a metre of it. */
+function inBox(o: OBB, x: number, z: number): boolean {
+  const [dx, dz, c, s] = [x - o.x, z - o.z, Math.cos(o.h), Math.sin(o.h)];
+  return Math.abs(c * dx - s * dz) < o.hw + 0.5 && Math.abs(s * dx + c * dz) < o.hl + 0.5;
+}
+
 class Ground {
   readonly parcels: Parcel[] = [];
   private readonly boxes: OBB[] = [];
@@ -136,7 +186,11 @@ class Ground {
   private readonly edges: Float64Array;
   private readonly index: OutlineIndex;
 
-  constructor(outline: Float64Array) {
+  constructor(
+    outline: Float64Array,
+    /** What is no parcel's ground: the drives. */
+    private readonly closed: readonly OBB[],
+  ) {
     const p = insetLoop(outline, SIDEWALK_W);
     const inner = Float64Array.from(simplify([...p, p[0]!, p[1]!], 0.01).slice(0, -2));
     const n = inner.length;
@@ -151,7 +205,7 @@ class Ground {
 
   /** Whether a point is within the pavements and on no parcel. */
   open(x: number, z: number): boolean {
-    return !this.parcels.some((p) => inPlanRect(p.frame, p.rect, x, z)) && this.index.contains(x, z);
+    return !this.parcels.some((p) => inPlanRect(p.frame, p.rect, x, z)) && !this.closed.some((o) => inBox(o, x, z)) && this.index.contains(x, z);
   }
 
   /** The open ground by the square metres of `b` in a frame's plan, row by row: 1 where a cell's middle is 0.4 m clear of every parcel. */
@@ -170,7 +224,7 @@ class Ground {
     for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
       if (!free[k * nx + i]) continue;
       const q = toWorld(f, b.minX + i + 0.5, b.minZ + k + 0.5);
-      if (!this.index.contains(q.x, q.z)) free[k * nx + i] = 0;
+      if (!this.index.contains(q.x, q.z) || this.closed.some((o) => inBox(o, q.x, q.z))) free[k * nx + i] = 0;
     }
     return free;
   }
@@ -199,7 +253,7 @@ class Ground {
 
   fits(f: Frame, r: Rect, self: OBB | null = null): boolean {
     const b = boxOf(f, r, -0.01);
-    return !this.boxes.some((o) => o !== self && obbVsObb(b, o, contact)) && this.within(f, r);
+    return !this.boxes.some((o) => o !== self && obbVsObb(b, o, contact)) && !this.closed.some((o) => obbVsObb(b, o, contact)) && this.within(f, r);
   }
 
   /** Lets the parcels at a street grow along it, turn by turn, into gaps with something close on their other side; a corner's grows along both its streets. */
@@ -491,10 +545,11 @@ function mark(g: Ground): boolean {
 
 /**
  * The parcels of the block within `outline` (its kerb, clockwise from above), whose `sides` are its streets' kerbs between
- * the roundings. No two overlap, and none lies on the pavement.
+ * the roundings. No two overlap, and none lies on the pavement
+ * or on a private drive of the block's (`drives`), which houses stand along and about.
  */
-export function layRows(outline: Float64Array, sides: readonly FaceSide[], district: District, rng: Rng): Parcel[] {
-  const lines = sides.map((s) => new Line(s));
+export function layRows(outline: Float64Array, sides: readonly FaceSide[], district: District, rng: Rng, drives: readonly PlanDrive[] = []): Parcel[] {
+  const lines = sides.map(sideLine);
   const angles = sides.map((s, i) => angleBetween(s, sides[(i + 1) % sides.length]!));
   const order = lines.map((_, i) => i).sort((a, b) => lines[b]!.length - lines[a]!.length || a - b);
   const long = lines[order[0]!]!;
@@ -509,7 +564,7 @@ export function layRows(outline: Float64Array, sides: readonly FaceSide[], distr
   /** All of it, with a way in on side `on` at `way` metres along its building line. */
   const lay = (on: number, way: number): Ground => {
     const own = new Rng(seed);
-    const g = new Ground(outline);
+    const g = new Ground(outline, drives.flatMap(driveBoxes));
     const share = sides.map((s) => shares(s, district, own));
     const square = angles.map((a) => a >= SQUARE[0] && a <= SQUARE[1]);
     square.forEach((ok, i) => {
@@ -518,6 +573,7 @@ export function layRows(outline: Float64Array, sides: readonly FaceSide[], distr
     const n = sides.length;
     const slanted = (i: number) => !square[i]! && Math.abs(Math.PI - angles[i]!) > TURN;
     for (const i of order) row(g, lines[i]!, district, own, i === on ? way : null, [slanted((i + n - 1) % n), slanted(i)]);
+    for (const d of drives) row(g, driveLine(d), district, own, null, [false, false]);
     g.grow();
     g.lead();
     inside(g, frame, bounds);
@@ -525,6 +581,7 @@ export function layRows(outline: Float64Array, sides: readonly FaceSide[], distr
     return g;
   };
   const closed = lay(-1, 0);
+  if (drives.length) return closed.parcels;
   // Laid again with a way in where there is ground enough inside to go to: opposite the largest yard, on the longest side where it gets there.
   const yards = closed.parcels.filter((p) => p.kind === 'inside');
   const area = (r: Rect) => (r.maxX - r.minX) * (r.maxZ - r.minZ);
