@@ -13,6 +13,28 @@ This page is the contract for changing that. It replaces "The road network stays
 - The new shape comes from one file, `src/world/streetPlan.ts`: where each junction stands, how each street bends, which streets are closed or added, where the coast runs. Nothing else holds a coordinate of the city that the plan could move.
 - Las Lomas County across the Sound stays as it is, joined at its two gateway junctions, which keep their places.
 
+## What the plan gives, and what comes of it
+
+`generateCity(seed, plan)` and `new StaticWorld(seed, plan)` take a `StreetPlan` (`src/world/streets.ts`); without one they stand on `GRID_PLAN`, or on what `setStreetPlan` was given last.
+
+- `nodes`: x, z of junction (i, j) at `2 * (j * 11 + i)`. The gateways (0, 2) and (0, 8) stay where the grid has them; the city throws if they do not.
+- `bends['h<i>,<j>']`, `bends['v<i>,<j>']`: the points between a street's two junctions, from west to east or from north to south, taken as they are. The canal's stretches are `v3,<j>`. With `smooth` a spline runs through them instead.
+- `superblocks`, `sea`: as today's lists when left out. A street that runs only between sea cells is there only when named in `bridges`.
+- `coast`: closed curves with the land on their right (clockwise from above), a kind for every edge; the canal is not in them, it is cut out along line 3. Left out, the coast follows the ring road at a promenade's width. `beach`: top and foot of the sand, at the same z point for point.
+
+`layout.shape` (`src/world/cityShape.ts`, null on the grid) answers for the ground: `isLand`, `isRoad`, `sandAt`, `cellAt`, `cellNear`, `ringAt`, `cornerSpot`. What the rest reads is in the layout itself, on the grid too:
+
+- `streets[].pts`, `trimA`, `trimB`: a junction reaches as far as its trims along its streets; a zebra lies from there to `CROSSWALK_W` further, and the lanes run on from there.
+- `blocks[].outline` with its rounded corners, `frame`, `lot` (the largest box that fits within the pavements) and `rect` (the lot and a pavement's width; on a bent block it is not the kerb).
+- `kerbs`: the ring road's outer kerb and those round the sea cells, with the pavement's far edge in `back`, point for point, broken over water and at the county's mouths.
+- `coast`, `beach`: the one truth about where water begins.
+- `decks` with a frame: wherever a street is not wholly on land a bridge carries it, in straight pieces along its bends.
+
+A lane that bends has its points in `Lane.pts`; `laneX`, `laneZ`, `laneDX`, `laneDZ`, `laneHeading`, `laneAlong` and `laneRight` (`src/world/roads.ts`) read a straight one and a bent one alike.
+The shops with rooms find their fronts by block on a bent plan. A gun shop's room is the first 5.6 m of its wall, the bank's the last 27.6 m: `Place.spec.run` says so, and the fronts drawn there have to keep to it.
+
+`tests/support/bentPlan.ts` is a plan to try all this with, and `tests/unit/bent_city.test.ts` says what must hold of any plan. The dev build (`npm run dev`) stands on it with `?plan=bent`.
+
 ## Stages
 
 1. Frames, rotated colliders and polygon outlines everywhere, on the identity: nothing changes on the screen or in the traces.

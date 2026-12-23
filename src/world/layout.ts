@@ -6,14 +6,16 @@ import { Rng } from '../core/rng';
 import { clamp } from '../core/math';
 import { buildAttractions, type Attraction } from './attractions';
 import { buildCountry, noCountry, type Country } from './country';
-import { IDENTITY, planRect, type Frame, type PlanRect } from './frame';
+import { CityShape, type FaceSide } from './cityShape';
+import { IDENTITY, inPlanRect, planRect, toWorld, worldHeading, type Frame, type PlanRect } from './frame';
+import { crossing, lineCum, lineLength, pointAt } from './outline';
 import { buildMonorail, noMonorail, type Monorail } from './monorail';
 import {
   AVENUE_W, BEACH_W, BOARDWALK_W, CITY_SEED, CROSSWALK_W, CURB_H, GRID_N, PED_INSET,
   PROMENADE_W, PROP_INSET, SAND_DROP, SIDEWALK_W, STREET_W, WATER_Y,
 } from './constants';
 import { buildOffshore, type Offshore } from './offshore';
-import { gridStreets, type Beach, type Coast, type Kerb, type Street } from './streets';
+import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
 import { settleTerrain, type Rise } from './terrain';
 
 export interface Rect {
@@ -258,6 +260,9 @@ export interface CityLayout {
   roadV: boolean[];
   /** The streets as they lie on the ground (streets.ts). */
   streets: Street[];
+  /** The plan the city stands on, and its shape where that bends (null on the straight grid, whose lines say it all). */
+  plan: StreetPlan;
+  shape: CityShape | null;
   /** The kerbs of no block: the ring road's outer kerb and those round the sea cells. */
   kerbs: Kerb[];
   /** The land's edge against the sea, and the beach. */
@@ -353,12 +358,21 @@ export function rectsMinus(rects: readonly Rect[], cuts: readonly Rect[]): Rect[
 
 /** The water body at (x, z), or null. */
 export function waterAt(layout: CityLayout, x: number, z: number): WaterBody | null {
+  const { shape, bounds: b } = layout;
+  if (shape) {
+    if (shape.isLand(x, z) || x < b.landMinX || x > b.beachEndX || z < b.landMinZ || z > b.landMaxZ) return null;
+    const on = shape.onCanal(x, z) ? CANAL.name : shape.seaName(x, z);
+    return layout.water.find((w) => w.name === on) ?? OPEN_SEA;
+  }
   for (const w of layout.water) {
     if (!rectContains(w.bounds, x, z)) continue;
     for (const r of w.rects) if (rectContains(r, x, z)) return w;
   }
   return null;
 }
+
+/** The sea off a coast that has moved in from the land rectangle's edge. */
+const OPEN_SEA: WaterBody = { name: 'San Azura Bay', rects: [], bounds: { minX: 0, minZ: 0, maxX: 0, maxZ: 0 }, area: [] };
 
 /** The headland at (x, z), or null. */
 export function headlandAt(layout: CityLayout, x: number, z: number): Headland | null {
@@ -570,7 +584,15 @@ const DISTRICT_ZONE: Record<District, string> = {
 
 // ---------------------------------------------------------------------------
 
-export function generateCity(seed: number = CITY_SEED): CityLayout {
+let cityPlan: StreetPlan = GRID_PLAN;
+
+/** The plan cities are generated on from now on, unless told another. */
+export function setStreetPlan(plan: StreetPlan): void {
+  cityPlan = plan;
+}
+
+export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = cityPlan): CityLayout {
+  const bent = plan !== GRID_PLAN;
   const rng = new Rng(seed);
   const n = GRID_N;
 
@@ -615,6 +637,8 @@ export function generateCity(seed: number = CITY_SEED): CityLayout {
     roadH: [],
     roadV: [],
     streets: [],
+    plan,
+    shape: null,
     kerbs: [],
     coast: [],
     beach: { top: new Float64Array(0), foot: new Float64Array(0) },
@@ -643,11 +667,14 @@ export function generateCity(seed: number = CITY_SEED): CityLayout {
   // Blocks: one per cell, one per superblock, none on a sea cell.
   const cells: (Block | null)[] = layout.cells;
   for (let k = 0; k < n * n; k++) cells.push(null);
-  const sea = new Set(SEA_BODIES.filter((w) => !w.drowned).flatMap((w) => w.cells.map(([bi, bj]) => bj * n + bi)));
+  const superblocks = plan.superblocks ?? SUPERBLOCKS;
+  // On a plan that bends every sea cell is one from the start, and nothing is drowned later.
+  const seaBodies = plan.sea ?? SEA_BODIES;
+  const sea = new Set((bent ? seaBodies : SEA_BODIES.filter((w) => !w.drowned)).flatMap((w) => w.cells.map(([bi, bj]) => bj * n + bi)));
   for (let bj = 0; bj < n; bj++) {
     for (let bi = 0; bi < n; bi++) {
       if (sea.has(bj * n + bi) || cells[bj * n + bi]) continue;
-      const sb = SUPERBLOCKS.find((q) => q.bi === bi && q.bj === bj);
+      const sb = superblocks.find((q) => q.bi === bi && q.bj === bj);
       const bi2 = sb ? sb.bi2 : bi;
       const bj2 = sb ? sb.bj2 : bj;
       const r = mkRect(
@@ -677,38 +704,49 @@ export function generateCity(seed: number = CITY_SEED): CityLayout {
     }
   }
   layoutRoads(layout);
-  buildWater(layout, SEA_BODIES.filter((w) => !w.drowned), new Set());
-  buildCanal(layout);
-  buildHeadland(layout);
+  if (bent) {
+    buildHeadland(layout);
+    shapeCity(layout, plan.sea ?? SEA_BODIES.map((w) => ({ name: w.name, cells: w.cells, quay: w.quay, bridges: w.drowned ? mouthRoads(w.cells, n) : [] })));
+  } else {
+    buildWater(layout, SEA_BODIES.filter((w) => !w.drowned), new Set());
+    buildCanal(layout);
+    buildHeadland(layout);
+  }
 
   // Reserved sidewalk spans (drive-in entrances) where no street furniture may stand.
-  const reserved: Rect[] = [];
+  const reserved: PlanRect[] = [];
 
   for (const block of layout.blocks) {
+    const before = marks(layout);
+    generateBlock(block);
+    settle(layout, block.frame, before);
+  }
+
+  function generateBlock(block: Block): void {
     const brng = new Rng((seed * 7919 + block.id * 104729) >>> 0);
     const special = SPECIALS.filter((s) => s.bi === block.bi && s.bj === block.bj);
     if (block.bi === STADIUM_BLOCK.bi && block.bj === STADIUM_BLOCK.bj) {
       buildStadium(layout, block, brng);
-      continue;
+      return;
     }
     if (block.district === 'park') {
       buildPark(layout, block, brng);
-      continue;
+      return;
     }
     if (block.bi === PLAZA_BLOCK.bi && block.bj === PLAZA_BLOCK.bj) {
       buildPlaza(layout, block, brng, reserved);
-      continue;
+      return;
     }
     buildBlock(layout, block, brng, special, reserved);
   }
 
   buildStreetFurniture(layout, rng, reserved);
-  const quaySignals = drown(layout, SEA_BODIES.filter((w) => w.drowned));
+  const quaySignals = bent ? [] : drown(layout, SEA_BODIES.filter((w) => w.drowned));
   // The coast draws from its own generator, so changes to the city's blocks leave the beach and promenade as they are.
   buildCoast(layout, new Rng(seed === CITY_SEED ? COAST_STATE : hashInts(seed, 6151)));
   buildRamps(layout);
   removePropsInRamps(layout);
-  layout.props = layout.props.filter((p) => p.kind === 'boat' || !waterAt(layout, p.x, p.z));
+  layout.props = layout.props.filter((p) => (p.kind === 'boat' ? !bent || !layout.shape!.isLand(p.x, p.z) : !waterAt(layout, p.x, p.z)));
   layout.parking = layout.parking.filter((p) => !waterAt(layout, p.x, p.z));
   layout.openSpots = layout.openSpots.filter((p) => !waterAt(layout, p.x, p.z));
   buildAttractions(layout);
@@ -721,7 +759,12 @@ export function generateCity(seed: number = CITY_SEED): CityLayout {
   layout.props.push(...quaySignals);
 
   // Once drown() has closed the bays' roads.
-  layout.streets = gridStreets(layout);
+  if (!bent) {
+    layout.streets = gridStreets(layout);
+    layout.beach = { top: Float64Array.of(beachStartX, bounds.landMinZ, beachStartX, bounds.landMaxZ), foot: Float64Array.of(beachEndX, bounds.landMinZ, beachEndX, bounds.landMaxZ) };
+    layout.coast = gridCoast(layout);
+    layout.kerbs = new CityShape(layout, { name: 'grid', nodes: gridNodes(layout), coast: layout.coast, beach: layout.beach }, true).kerbs;
+  }
 
   // Final sanity: never leave NaN in generated data.
   for (const b of layout.buildings) {
@@ -799,20 +842,8 @@ function drown(layout: CityLayout, bodies: readonly SeaBody[]): Prop[] {
   layout.roadH = [];
   layout.roadV = [];
   layoutRoads(layout);
-  const bridged = new Set<string>();
-  for (const body of bodies) {
-    for (const [bi, bj] of body.cells) {
-      if (bj === 0) bridged.add(`h${bi},0`);
-      if (bj === n - 1) bridged.add(`h${bi},${n}`);
-      if (bi === 0) bridged.add(`v0,${bj}`);
-      if (bi === n - 1) bridged.add(`v${n},${bj}`);
-    }
-  }
-  for (const key of bridged) {
-    const [i, j] = key.slice(1).split(',').map(Number) as [number, number];
-    if (key[0] === 'h') layout.roadH[j * n + i] = true;
-    else layout.roadV[j * (n + 1) + i] = true;
-  }
+  const bridged = new Set(bodies.flatMap((body) => mouthRoads(body.cells, n)));
+  openRoads(layout, bridged);
   const live = (p: Prop) => {
     const i = p.node % (n + 1);
     const j = Math.floor(p.node / (n + 1));
@@ -823,6 +854,80 @@ function drown(layout: CityLayout, bodies: readonly SeaBody[]): Prop[] {
   buildWater(layout, bodies, bridged);
   return corners.filter(live);
 }
+
+/** The ring road's stretches past sea cells, by streetKey: they cross the bay's mouth. */
+function mouthRoads(cells: ReadonlyArray<readonly [number, number]>, n: number): string[] {
+  const out: string[] = [];
+  for (const [bi, bj] of cells) {
+    if (bj === 0) out.push(`h${bi},0`);
+    if (bj === n - 1) out.push(`h${bi},${n}`);
+    if (bi === 0) out.push(`v0,${bj}`);
+    if (bi === n - 1) out.push(`v${n},${bj}`);
+  }
+  return out;
+}
+
+function openRoads(layout: CityLayout, keys: Iterable<string>): void {
+  const { n } = layout;
+  for (const key of keys) {
+    const [i, j] = key.slice(1).split(',').map(Number) as [number, number];
+    if (key[0] === 'h') layout.roadH[j * n + i] = true;
+    else layout.roadV[j * (n + 1) + i] = true;
+  }
+}
+
+/**
+ * Stands the city on a plan that bends (cityShape.ts): the roads over the sea cells' mouths open, every block takes its
+ * outline, its frame and its lot from the streets round it, and wherever a street's width is not on land a bridge carries it.
+ */
+function shapeCity(layout: CityLayout, sea: NonNullable<StreetPlan['sea']>): void {
+  openRoads(layout, sea.flatMap((s) => s.bridges ?? []));
+  const shape = new CityShape(layout, { ...layout.plan, sea });
+  layout.shape = shape;
+  layout.streets = shape.streets;
+  layout.kerbs = shape.kerbs;
+  layout.coast = shape.coast;
+  layout.beach = shape.beach;
+  for (const block of layout.blocks) {
+    const face = shape.faceOfBlock(block);
+    block.outline = face.pts;
+    Object.assign(block, shape.lotOf(face));
+  }
+  for (const name of [CANAL.name, ...sea.map((s) => s.name)]) layout.water.push({ name, rects: [], bounds: shape.waterBounds(name), area: [] });
+  for (const street of layout.streets) {
+    for (const span of shape.overWater(street)) {
+      const name = waterAt(layout, span.x, span.z)?.name ?? OPEN_SEA.name;
+      const half = street.width / 2;
+      const deck = (x0: number, x1: number, y: number) => layout.decks.push({ frame: span.frame, rect: mkRect(x0, -span.half, x1, span.half), y, name, bridge: true });
+      deck(-half, half, 0);
+      deck(-half - SIDEWALK_W, -half, CURB_H);
+      deck(half, half + SIDEWALK_W, CURB_H);
+      layout.parapets.push(
+        planRect(span.frame, mkRect(-half - SIDEWALK_W, -span.half, -half - SIDEWALK_W + PARAPET_T, span.half)),
+        planRect(span.frame, mkRect(half + SIDEWALK_W - PARAPET_T, -span.half, half + SIDEWALK_W, span.half)),
+      );
+    }
+  }
+}
+
+/** How much of the layout there is, so that what comes after can be told apart (see settle). */
+function marks(layout: CityLayout): { buildings: number; ground: number; garages: number; props: number; pois: number; parking: number; openSpots: number; ramps: number } {
+  const { buildings, ground, garages, props, pois, parking, openSpots, ramps } = layout;
+  return { buildings: buildings.length, ground: ground.length, garages: garages.length, props: props.length, pois: pois.length, parking: parking.length, openSpots: openSpots.length, ramps: ramps.length };
+}
+
+/** Stands in the world, through frame `f`, everything laid out in its plan since `from`: rectangles take the frame, points and headings are moved. */
+export function settle(layout: CityLayout, f: Frame, from: ReturnType<typeof marks>): void {
+  if (f === IDENTITY) return;
+  for (const b of layout.buildings.slice(from.buildings)) b.frame = f;
+  for (const g of layout.ground.slice(from.ground)) g.frame = f;
+  for (const g of layout.garages.slice(from.garages)) g.frame = f;
+  const { props, pois, parking, openSpots, ramps } = layout;
+  for (const p of [...props.slice(from.props), ...pois.slice(from.pois), ...parking.slice(from.parking), ...openSpots.slice(from.openSpots), ...ramps.slice(from.ramps)]) Object.assign(p, toWorld(f, p.x, p.z));
+  for (const p of props.slice(from.props)) p.rot = worldHeading(f, p.rot);
+  for (const p of [...pois.slice(from.pois), ...parking.slice(from.parking), ...ramps.slice(from.ramps)]) p.heading = worldHeading(f, p.heading);
+}
+export { marks };
 
 /**
  * The sea cells' water: each cell out to the coast or to the middle of its roads, short of the live roads and their
@@ -961,9 +1066,31 @@ function sidePoint(lot: Rect, side: Side): { x: number; z: number } {
   }
 }
 
+/**
+ * A block's box, but on a plan that bends with `side` where the kerb runs `along` m off the side's middle: the lot does not
+ * reach the pavement everywhere.
+ */
+function kerbRect(layout: CityLayout, block: Block, side: Side, along: number): Rect {
+  if (!layout.shape) return block.rect;
+  const { lot, frame } = block;
+  const p = sidePoint(lot, side);
+  const [nx, nz] = side === 'N' ? [0, -1] : side === 'S' ? [0, 1] : side === 'E' ? [1, 0] : [-1, 0];
+  const [x, z] = [p.x + Math.abs(nz) * along, p.z + Math.abs(nx) * along];
+  const from = toWorld(frame, x, z);
+  const to = toWorld(frame, x + nx * 120, z + nz * 120);
+  const hit = crossing([from.x, from.z, to.x, to.z], [...block.outline, block.outline[0]!, block.outline[1]!]);
+  const by = hit?.sa ?? SIDEWALK_W;
+  const r = insetRect(lot, -SIDEWALK_W);
+  if (side === 'N') r.minZ = lot.minZ - by;
+  else if (side === 'S') r.maxZ = lot.maxZ + by;
+  else if (side === 'E') r.maxX = lot.maxX + by;
+  else r.minX = lot.minX - by;
+  return r;
+}
+
 /** Marker position on the sidewalk in front of the middle of a block side. */
-function sidewalkMarker(block: Block, side: Side, along = 0): { x: number; z: number } {
-  const r = block.rect;
+function sidewalkMarker(layout: CityLayout, block: Block, side: Side, along = 0): { x: number; z: number } {
+  const r = kerbRect(layout, block, side, along);
   switch (side) {
     case 'N':
       return { x: rectCX(r) + along, z: r.minZ + PED_INSET };
@@ -1007,25 +1134,26 @@ export function garageWalls(g: Rect, side: Side, t: number): Rect[] {
 }
 
 /** Sidewalk span in front of a garage, kept clear of street furniture. */
-function frontageSpan(block: Block, side: Side, g: Rect, pad: number): Rect {
-  const r = block.rect;
+function frontageSpan(layout: CityLayout, block: Block, side: Side, g: Rect, pad: number, along: number): Rect {
+  const r = kerbRect(layout, block, side, along);
+  const { lot } = block;
   switch (side) {
     case 'N':
-      return mkRect(g.minX - pad, r.minZ - 1, g.maxX + pad, r.minZ + SIDEWALK_W + 1);
+      return mkRect(g.minX - pad, r.minZ - 1, g.maxX + pad, lot.minZ + 1);
     case 'S':
-      return mkRect(g.minX - pad, r.maxZ - SIDEWALK_W - 1, g.maxX + pad, r.maxZ + 1);
+      return mkRect(g.minX - pad, lot.maxZ - 1, g.maxX + pad, r.maxZ + 1);
     case 'E':
-      return mkRect(r.maxX - SIDEWALK_W - 1, g.minZ - pad, r.maxX + 1, g.maxZ + pad);
+      return mkRect(lot.maxX - 1, g.minZ - pad, r.maxX + 1, g.maxZ + pad);
     case 'W':
-      return mkRect(r.minX - 1, g.minZ - pad, r.minX + SIDEWALK_W + 1, g.maxZ + pad);
+      return mkRect(r.minX - 1, g.minZ - pad, lot.minX + 1, g.maxZ + pad);
   }
 }
 
-function addGarage(layout: CityLayout, block: Block, def: SpecialDef, along: number, color: number, reserved: Rect[]): Rect {
+function addGarage(layout: CityLayout, block: Block, def: SpecialDef, along: number, color: number, reserved: PlanRect[]): Rect {
   const g = garageRect(block.lot, def.side, along, 11, 13);
   const walls = garageWalls(g, def.side, 0.5);
   layout.garages.push({ frame: IDENTITY, poi: def.id, rect: g, side: def.side, walls, height: 5.5, color });
-  reserved.push(frontageSpan(block, def.side, g, 2));
+  reserved.push(planRect(block.frame, frontageSpan(layout, block, def.side, g, 2, along)));
   layout.ground.push({ frame: IDENTITY, rect: g, kind: 'plaza' });
   return g;
 }
@@ -1045,9 +1173,20 @@ function bayOf(g: Rect, side: Side): Rect {
   }
 }
 
-function buildBlock(layout: CityLayout, block: Block, rng: Rng, specials: SpecialDef[], reserved: Rect[], areas: Rect[] = [block.lot]): void {
+/** The least the bank's parcel is on a plan that bends (m). */
+const BANK_PARCEL = { deep: 28.2, wide: 42.2 } as const;
+
+function buildBlock(layout: CityLayout, block: Block, rng: Rng, specials: SpecialDef[], reserved: PlanRect[], areas: Rect[] = [block.lot]): void {
   const [minS, maxS] = PARCEL_SIZES[block.district];
   const parcels: Rect[] = [];
+  // The bank's room and its loading bay are drawn for a building this wide and deep: on a plan that bends it takes its
+  // parcel first, at the street side's north or west end, and the rest of the lot is parcelled round it.
+  if (layout.shape && specials.some((s) => s.kind === 'bank')) {
+    const { lot } = block;
+    const bank = mkRect(lot.minX, lot.minZ, lot.minX + BANK_PARCEL.deep, lot.minZ + Math.max(BANK_PARCEL.wide, rectD(lot) / 2 + 1));
+    parcels.push(bank);
+    areas = rectsMinus(areas, [bank]);
+  }
   for (const a of areas) splitParcels(a, minS, maxS, rng, parcels);
 
   const blocked: Rect[] = []; // areas consumed by special structures
@@ -1059,19 +1198,19 @@ function buildBlock(layout: CityLayout, block: Block, rng: Rng, specials: Specia
     if (garage) {
       const g = addGarage(layout, block, def, 0, garage.color, reserved);
       blocked.push(insetRect(g, -1.5));
-      const marker = sidewalkMarker(block, def.side, garage.markerOffset);
+      const marker = sidewalkMarker(layout, block, def.side, garage.markerOffset);
       layout.pois.push({ id: def.id, kind: def.kind, name: def.name, x: marker.x, z: marker.z, heading, frame: block.frame, bay: bayOf(g, def.side), block: block.id });
       // The marker beside the door stays clear of lamps, trees and benches too, for a bus parked on it.
-      reserved.push(mkRect(marker.x - 6, marker.z - 6, marker.x + 6, marker.z + 6));
+      reserved.push(planRect(block.frame, mkRect(marker.x - 6, marker.z - 6, marker.x + 6, marker.z + 6)));
     } else {
       const p = sidePoint(block.lot, def.side);
       const parcel = parcels.find((q) => rectContains(q, p.x, p.z, 0.01));
       if (!parcel) throw new Error(`No parcel for special ${def.id}`);
       specialParcels.set(parcel, def);
-      const marker = sidewalkMarker(block, def.side, 0);
+      const marker = sidewalkMarker(layout, block, def.side, 0);
       layout.pois.push({ id: def.id, kind: def.kind, name: def.name, x: marker.x, z: marker.z, heading, frame: block.frame, bay: null, block: block.id });
       // Keep the entrance clear of lamps, trees and benches.
-      reserved.push(mkRect(marker.x - 3.5, marker.z - 3.5, marker.x + 3.5, marker.z + 3.5));
+      reserved.push(planRect(block.frame, mkRect(marker.x - 3.5, marker.z - 3.5, marker.x + 3.5, marker.z + 3.5)));
     }
   }
 
@@ -1387,7 +1526,7 @@ function makeContainerYard(layout: CityLayout, p: Rect, rng: Rng): void {
           x,
           z,
           y: CURB_H + s * hgt,
-          rot: alongX ? Math.PI / 2 : 0,
+          rot: 0,
           scale: 1,
           color: rng.pick(colors),
           w: alongX ? len : wid,
@@ -1459,7 +1598,7 @@ function buildPark(layout: CityLayout, block: Block, rng: Rng): void {
 }
 
 /** Towers at either end of the block and an open square between them, with a fountain, trees and benches. */
-function buildPlaza(layout: CityLayout, block: Block, rng: Rng, reserved: Rect[]): void {
+function buildPlaza(layout: CityLayout, block: Block, rng: Rng, reserved: PlanRect[]): void {
   const lot = block.lot;
   const sq = mkRect(rectCX(lot) - 34, lot.minZ, rectCX(lot) + 34, lot.maxZ);
   buildBlock(layout, block, rng, [], reserved, [mkRect(lot.minX, lot.minZ, sq.minX, lot.maxZ), mkRect(sq.maxX, lot.minZ, lot.maxX, lot.maxZ)]);
@@ -1558,7 +1697,7 @@ export function hashInts(...xs: number[]): number {
 export function blockOf(layout: CityLayout, b: Building): Block | null {
   const cx = rectCX(b.rect);
   const cz = rectCZ(b.rect);
-  return layout.blocks.find((bl) => rectContains(bl.lot, cx, cz)) ?? null;
+  return layout.blocks.find((bl) => bl.frame === b.frame && rectContains(bl.lot, cx, cz)) ?? null;
 }
 
 /**
@@ -1580,7 +1719,7 @@ export function frontages(layout: CityLayout): Map<Building, { block: Block; sid
   const out = new Map<Building, { block: Block; sides: Side[] }>();
   for (const [block, list] of byBlock) {
     const lot = block.lot;
-    const garages = layout.garages.filter((g) => rectsOverlap(g.rect, lot)).map((g) => g.rect);
+    const garages = layout.garages.filter((g) => g.frame === block.frame && rectsOverlap(g.rect, lot)).map((g) => g.rect);
     for (const b of list) {
       const t = b.tiers[0];
       if (!t) continue;
@@ -1642,29 +1781,66 @@ export function addProp(layout: CityLayout, kind: PropKind, x: number, z: number
   return p;
 }
 
-function inReserved(reserved: Rect[], x: number, z: number): boolean {
-  return reserved.some((r) => rectContains(r, x, z));
+function inReserved(reserved: PlanRect[], x: number, z: number): boolean {
+  return reserved.some((r) => inPlanRect(r.frame, r, x, z));
 }
 
-function buildStreetFurniture(layout: CityLayout, rng: Rng, reserved: Rect[]): void {
+/** One side of a block's kerb: its length, and the points `t` m along it and `inset` m in from it. */
+interface KerbSide {
+  side: Side;
+  avenue: boolean;
+  len: number;
+  face(t: number): number;
+  x(t: number, inset: number): number;
+  z(t: number, inset: number): number;
+}
+
+/** A side of a block walked clockwise along a street that bends: east along its north, south along its east. */
+function bentSide(s: FaceSide): KerbSide {
+  return {
+    side: (['W', 'N', 'E', 'S'] as const)[s.dir]!,
+    avenue: s.street!.line.avenue,
+    len: lineLength(s.pts),
+    face: (t) => {
+      const p = pointAt(s.pts, t);
+      return Math.atan2(p.dz, 0 - p.dx);
+    },
+    x: (t, inset) => {
+      const p = pointAt(s.pts, t);
+      return p.x - p.dz * inset;
+    },
+    z: (t, inset) => {
+      const p = pointAt(s.pts, t);
+      return p.z + p.dx * inset;
+    },
+  };
+}
+
+function buildStreetFurniture(layout: CityLayout, rng: Rng, reserved: PlanRect[]): void {
   const { vLines, hLines, n } = layout;
   const cornerClear = CROSSWALK_W + 4;
 
   for (const block of layout.blocks) {
     const r = block.rect;
     const d = block.district;
-    const sides: Array<{ side: Side; ax: number; az: number; bx: number; bz: number; nx: number; nz: number; avenue: boolean }> = [
+    const straight: Array<{ side: Side; ax: number; az: number; bx: number; bz: number; nx: number; nz: number; avenue: boolean }> = [
       { side: 'N', ax: r.minX, az: r.minZ, bx: r.maxX, bz: r.minZ, nx: 0, nz: 1, avenue: hLines[block.bj]!.avenue },
       { side: 'S', ax: r.minX, az: r.maxZ, bx: r.maxX, bz: r.maxZ, nx: 0, nz: -1, avenue: hLines[block.bj2 + 1]!.avenue },
       { side: 'W', ax: r.minX, az: r.minZ, bx: r.minX, bz: r.maxZ, nx: 1, nz: 0, avenue: vLines[block.bi]!.avenue },
       { side: 'E', ax: r.maxX, az: r.minZ, bx: r.maxX, bz: r.maxZ, nx: -1, nz: 0, avenue: vLines[block.bi2 + 1]!.avenue },
     ];
+    const sides: KerbSide[] = layout.shape
+      ? layout.shape.faceOfBlock(block).sides.filter((s) => s.street && lineLength(s.pts) > 2 * cornerClear + 4).map(bentSide)
+      : straight.map((s) => {
+          const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+          const ux = (s.bx - s.ax) / len;
+          const uz = (s.bz - s.az) / len;
+          // Facing the street: opposite of the inward normal.
+          const face = Math.atan2(-s.nx, -s.nz);
+          return { side: s.side, avenue: s.avenue, len, face: () => face, x: (t, inset) => s.ax + ux * t + s.nx * inset, z: (t, inset) => s.az + uz * t + s.nz * inset };
+        });
     for (const s of sides) {
-      const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
-      const ux = (s.bx - s.ax) / len;
-      const uz = (s.bz - s.az) / len;
-      // Facing the street: opposite of the inward normal.
-      const faceRot = Math.atan2(-s.nx, -s.nz);
+      const { len } = s;
       const lampSpacing = 26;
       const lampCount = Math.max(1, Math.floor((len - 2 * cornerClear) / lampSpacing) + 1);
       const span = (lampCount - 1) * lampSpacing;
@@ -1672,10 +1848,10 @@ function buildStreetFurniture(layout: CityLayout, rng: Rng, reserved: Rect[]): v
       const used: number[] = [];
       for (let i = 0; i < lampCount; i++) {
         const t = start + i * lampSpacing;
-        const x = s.ax + ux * t + s.nx * PROP_INSET;
-        const z = s.az + uz * t + s.nz * PROP_INSET;
+        const x = s.x(t, PROP_INSET);
+        const z = s.z(t, PROP_INSET);
         if (inReserved(reserved, x, z)) continue;
-        addProp(layout, 'lamp', x, z, faceRot, 1);
+        addProp(layout, 'lamp', x, z, s.face(t), 1);
         used.push(t);
       }
       // Trees / palms between the lamps.
@@ -1685,8 +1861,8 @@ function buildStreetFurniture(layout: CityLayout, rng: Rng, reserved: Rect[]): v
         for (let i = 0; i < lampCount - 1; i++) {
           const t = start + (i + 0.5) * lampSpacing;
           if (rng.chance(treeKind === 'palm' ? 0.95 : 0.75)) {
-            const x = s.ax + ux * t + s.nx * (PROP_INSET + 0.2);
-            const z = s.az + uz * t + s.nz * (PROP_INSET + 0.2);
+            const x = s.x(t, PROP_INSET + 0.2);
+            const z = s.z(t, PROP_INSET + 0.2);
             if (inReserved(reserved, x, z)) continue;
             addProp(layout, treeKind, x, z, rng.range(0, 6.28), rng.range(0.8, 1.1));
             used.push(t);
@@ -1699,10 +1875,10 @@ function buildStreetFurniture(layout: CityLayout, rng: Rng, reserved: Rect[]): v
           const t = rng.range(cornerClear, len - cornerClear);
           if (used.some((u) => Math.abs(u - t) < 4)) continue;
           const inset = kind === 'hydrant' ? PROP_INSET : SIDEWALK_W - 0.55;
-          const x = s.ax + ux * t + s.nx * inset;
-          const z = s.az + uz * t + s.nz * inset;
+          const x = s.x(t, inset);
+          const z = s.z(t, inset);
           if (inReserved(reserved, x, z)) continue;
-          addProp(layout, kind, x, z, kind === 'bench' ? faceRot : 0, 1);
+          addProp(layout, kind, x, z, kind === 'bench' ? s.face(t) : 0, 1);
           used.push(t);
           break;
         }
@@ -1716,6 +1892,18 @@ function buildStreetFurniture(layout: CityLayout, rng: Rng, reserved: Rect[]): v
       const roads = [0, 1, 2, 3].map((d) => roadFrom(layout, i, j, d));
       if (roads.filter(Boolean).length < 3) continue;
       const node = j * (n + 1) + i;
+      if (layout.shape) {
+        for (const dir of [0, 2, 1, 3]) {
+          const from = (dir + 2) % 4;
+          if (!roads[from]) continue;
+          const c = layout.shape.cornerSpot(node, from);
+          const way = layout.shape.armDir(node, from)!;
+          const p = addProp(layout, 'signal', c.x + c.nx * PROP_INSET, c.z + c.nz * PROP_INSET, Math.atan2(way.x, way.z), 1);
+          p.node = node;
+          p.dir = dir;
+        }
+        continue;
+      }
       const x = vLines[i]!.pos;
       const z = hLines[j]!.pos;
       const hw = vLines[i]!.width / 2;
@@ -1753,89 +1941,152 @@ function buildCoast(layout: CityLayout, rng: Rng): void {
   const b = layout.bounds;
   const { cityMinX, cityMaxX, cityMinZ, cityMaxZ, landMinX, landMinZ, landMaxZ, beachStartX, beachEndX } = b;
 
-  // Promenade lamps, trees and benches (W, N, S strips). Keep the middle lane clear for ramps.
-  const strips: Array<{ ax: number; az: number; bx: number; bz: number; ox: number; oz: number }> = [
-    { ax: landMinX, az: landMinZ, bx: landMinX, bz: landMaxZ, ox: 1, oz: 0 }, // west, outward edge at landMinX
-    { ax: landMinX, az: landMinZ, bx: beachStartX, bz: landMinZ, ox: 0, oz: 1 }, // north
-    { ax: landMinX, az: landMaxZ, bx: beachStartX, bz: landMaxZ, ox: 0, oz: -1 }, // south
-  ];
-  for (const s of strips) {
-    const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
-    const ux = (s.bx - s.ax) / len;
-    const uz = (s.bz - s.az) / len;
-    for (let t = 30; t < len - 30; t += 30) {
-      const px = s.ax + ux * t;
-      const pz = s.az + uz * t;
-      // Seaward railing lamps.
-      addProp(layout, 'lamp', px + s.ox * 1.2, pz + s.oz * 1.2, Math.atan2(s.ox, s.oz), 1);
-      // Inner tree row near the ring road sidewalk.
-      if (rng.chance(0.8)) addProp(layout, 'tree', px + s.ox * (PROMENADE_W - SIDEWALK_W - 3) + ux * 15, pz + s.oz * (PROMENADE_W - SIDEWALK_W - 3) + uz * 15, rng.range(0, 6.28), rng.range(0.85, 1.15));
-      if (rng.chance(0.5)) addProp(layout, 'bench', px + s.ox * 2.6 + ux * 7, pz + s.oz * 2.6 + uz * 7, Math.atan2(-s.ox, -s.oz), 1);
+  const { shape } = layout;
+  if (shape) {
+    bentPromenade(layout, shape, rng);
+  } else {
+    // Promenade lamps, trees and benches (W, N, S strips). Keep the middle lane clear for ramps.
+    const strips: Array<{ ax: number; az: number; bx: number; bz: number; ox: number; oz: number }> = [
+      { ax: landMinX, az: landMinZ, bx: landMinX, bz: landMaxZ, ox: 1, oz: 0 }, // west, outward edge at landMinX
+      { ax: landMinX, az: landMinZ, bx: beachStartX, bz: landMinZ, ox: 0, oz: 1 }, // north
+      { ax: landMinX, az: landMaxZ, bx: beachStartX, bz: landMaxZ, ox: 0, oz: -1 }, // south
+    ];
+    for (const s of strips) {
+      const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+      const ux = (s.bx - s.ax) / len;
+      const uz = (s.bz - s.az) / len;
+      for (let t = 30; t < len - 30; t += 30) {
+        const px = s.ax + ux * t;
+        const pz = s.az + uz * t;
+        // Seaward railing lamps.
+        addProp(layout, 'lamp', px + s.ox * 1.2, pz + s.oz * 1.2, Math.atan2(s.ox, s.oz), 1);
+        // Inner tree row near the ring road sidewalk.
+        if (rng.chance(0.8)) addProp(layout, 'tree', px + s.ox * (PROMENADE_W - SIDEWALK_W - 3) + ux * 15, pz + s.oz * (PROMENADE_W - SIDEWALK_W - 3) + uz * 15, rng.range(0, 6.28), rng.range(0.85, 1.15));
+        if (rng.chance(0.5)) addProp(layout, 'bench', px + s.ox * 2.6 + ux * 7, pz + s.oz * 2.6 + uz * 7, Math.atan2(-s.ox, -s.oz), 1);
+      }
     }
+    layout.openSpots.push({ x: landMinX + 4, z: 0, district: 'westside' });
+    layout.openSpots.push({ x: 0, z: landMinZ + 4, district: 'hillcrest' });
   }
-  layout.openSpots.push({ x: landMinX + 4, z: 0, district: 'westside' });
-  layout.openSpots.push({ x: 0, z: landMinZ + 4, district: 'hillcrest' });
 
+  // Where the sand begins at z.
+  const sand = (z: number) => (shape ? shape.sandTop(z) : beachStartX);
   // Boardwalk palms along the east coast.
   for (let z = landMinZ + 20; z < landMaxZ - 20; z += 18) {
-    addProp(layout, 'palm', beachStartX - 2.2, z, rng.range(0, 6.28), rng.range(0.9, 1.2));
+    addProp(layout, 'palm', sand(z) - 2.2, z, rng.range(0, 6.28), rng.range(0.9, 1.2));
   }
   // The pier and the marina deck span the whole beach.
   const pierZ = (cityMinZ + cityMaxZ) / 2 + 40;
-  const pierRect = mkRect(beachStartX - 1, pierZ - 7, beachEndX + 90, pierZ + 7);
+  const [pierX, pierEnd] = [sand(pierZ), shape ? shape.sandFoot(pierZ) : beachEndX];
+  const pierRect = mkRect(pierX - 1, pierZ - 7, pierEnd + 90, pierZ + 7);
   const marinaZ = landMaxZ - 70;
-  const marinaMain = mkRect(beachStartX - 1, marinaZ - 5, beachEndX + 60, marinaZ + 5);
+  const marinaEnd = shape ? shape.sandFoot(marinaZ) : beachEndX;
+  const marinaMain = mkRect(sand(marinaZ) - 1, marinaZ - 5, marinaEnd + 60, marinaZ + 5);
   // Scattered beach palms on dry sand, seaward of the ramp corridor (x in [start+15, start+29]) and
   // of the collectible spots at start+30, at least 0.15 m above the water.
   const dryEnd = beachOffsetAt(WATER_Y + 0.15);
   for (let i = 0; i < 26; i++) {
-    const x = beachStartX + rng.range(31.5, dryEnd);
+    const off = rng.range(31.5, dryEnd);
     const z = rng.range(landMinZ + 30, landMaxZ - 30);
+    const x = sand(z) + off;
     const rot = rng.range(0, 6.28);
     const scale = rng.range(0.9, 1.3);
     if (rectContains(pierRect, x, z, 1.5) || rectContains(marinaMain, x, z, 1.5)) continue;
-    addProp(layout, 'palm', x, z, rot, scale, sandHeight(b, x));
+    addProp(layout, 'palm', x, z, rot, scale, shape ? CURB_H - shape.sandAt(x, z) * SAND_DROP : sandHeight(b, x));
   }
 
   // Azura Pier with a Ferris wheel (centre of the beach) and the marina piers (south).
   layout.decks.push({ frame: IDENTITY, rect: pierRect, y: 0.45, name: 'Azura Pier', bridge: false });
-  addProp(layout, 'ferris', beachEndX + 70, pierZ, Math.PI / 2, 1, 0.45);
+  addProp(layout, 'ferris', pierEnd + 70, pierZ, Math.PI / 2, 1, 0.45);
   // Railing lamps along both edges, their heads over the deck.
-  for (let x = beachStartX + 20; x < beachEndX + 85; x += 22) {
+  for (let x = pierX + 20; x < pierEnd + 85; x += 22) {
     addProp(layout, 'lamp', x, pierZ - 6.2, 0, 1, 0.45);
     addProp(layout, 'lamp', x, pierZ + 6.2, Math.PI, 1, 0.45);
   }
-  layout.openSpots.push({ x: beachEndX + 50, z: pierZ + 3, district: 'beachfront' });
+  layout.openSpots.push({ x: pierEnd + 50, z: pierZ + 3, district: 'beachfront' });
 
   layout.decks.push({ frame: IDENTITY, rect: marinaMain, y: 0.45, name: 'Marina', bridge: false });
   for (let k = 0; k < 3; k++) {
-    const x = beachEndX - 10 + k * 26;
+    const x = marinaEnd - 10 + k * 26;
     layout.decks.push({ frame: IDENTITY, rect: mkRect(x - 2, marinaZ + 5, x + 2, marinaZ + 34), y: 0.45, name: 'Marina', bridge: false });
     const boat = addProp(layout, 'boat', x + 6, marinaZ + 20, 0, 1, -1.0);
     boat.color = rng.pick([0xffffff, 0xe8e2d0, 0x1f4e79, 0xb03a2e]);
   }
-  layout.pois.push({ id: 'marina', kind: 'marina', name: 'Marina', x: beachEndX + 52, z: marinaZ, heading: Math.PI / 2, frame: IDENTITY, bay: null, block: -1 });
+  layout.pois.push({ id: 'marina', kind: 'marina', name: 'Marina', x: marinaEnd + 52, z: marinaZ, heading: Math.PI / 2, frame: IDENTITY, bay: null, block: -1 });
 
   // Dock cranes on the wharf between the docks' last street and Port Basin, boats moored in the basin.
   const dockSt = layout.hLines[layout.n - 1]!;
   const wharf = dockSt.pos + dockSt.width / 2 + 10;
-  for (let k = 0; k < 3; k++) addProp(layout, 'crane', cityMinX + 30 + k * 60, wharf, 0, 1);
+  /** The same spot off Dock St's south kerb, however that bends: x along the shore and z from the wharf's middle. */
+  const byDock = (x: number, z: number) => {
+    if (!shape) return { x, z, rot: 0 };
+    const way = shape.lines.get(streetKey(false, 0, layout.n - 1))!;
+    const p = pointAt(way, x - layout.vLines[0]!.pos);
+    const out = z - dockSt.pos;
+    return { x: p.x - p.dz * out, z: p.z + p.dx * out, rot: Math.atan2(-p.dz, p.dx) };
+  };
+  for (let k = 0; k < 3; k++) {
+    const p = byDock(cityMinX + 30 + k * 60, wharf);
+    if (!shape || shape.isLand(p.x, p.z)) addProp(layout, 'crane', p.x, p.z, p.rot, 1);
+  }
   for (let k = 0; k < 4; k++) {
-    const boat = addProp(layout, 'boat', cityMinX + 10 + k * 46, wharf + 40 + (k % 2) * 16, 0, 1, -1.0);
+    const p = byDock(cityMinX + 10 + k * 46, wharf + 40 + (k % 2) * 16);
+    const boat = addProp(layout, 'boat', p.x, p.z, p.rot, 1, -1.0);
     boat.color = rng.pick([0xffffff, 0xe8e2d0, 0x1f4e79, 0xb03a2e]);
   }
 
   // Billboards on the promenade facing the ring roads, 9 m inland of the stunt ramp lines
   // (the promenade ramps sit at landMin + 15) so cars landing a jump do not run into the posts.
-  addProp(layout, 'billboard', cityMinX - 10, (cityMinZ + cityMaxZ) / 2 - 120, Math.PI / 2, 1);
-  addProp(layout, 'billboard', (cityMinX + cityMaxX) / 2 + 60, cityMinZ - 10, 0, 1);
-  addProp(layout, 'billboard', (cityMinX + cityMaxX) / 2 - 150, cityMaxZ + 10, Math.PI, 1);
+  if (shape) {
+    for (const [side, at] of [['W', (cityMinZ + cityMaxZ) / 2 - 120], ['N', (cityMinX + cityMaxX) / 2 + 60], ['S', (cityMinX + cityMaxX) / 2 - 150]] as const) {
+      const p = shape.ringAt(side, at, 10);
+      addProp(layout, 'billboard', p.x, p.z, Math.atan2(-p.nx, -p.nz), 1);
+    }
+  } else {
+    addProp(layout, 'billboard', cityMinX - 10, (cityMinZ + cityMaxZ) / 2 - 120, Math.PI / 2, 1);
+    addProp(layout, 'billboard', (cityMinX + cityMaxX) / 2 + 60, cityMinZ - 10, 0, 1);
+    addProp(layout, 'billboard', (cityMinX + cityMaxX) / 2 - 150, cityMaxZ + 10, Math.PI, 1);
+  }
 
   // Beach collectibles, just seaward of the ramp corridor where the sand is still dry.
-  layout.openSpots.push({ x: beachStartX + 30, z: landMinZ + 60, district: 'beachfront' });
-  layout.openSpots.push({ x: beachStartX + 30, z: landMaxZ - 120, district: 'beachfront' });
+  layout.openSpots.push({ x: sand(landMinZ + 60) + 30, z: landMinZ + 60, district: 'beachfront' });
+  layout.openSpots.push({ x: sand(landMaxZ - 120) + 30, z: landMaxZ - 120, district: 'beachfront' });
 
   buildPoint(layout, rng);
+}
+
+/** The promenade of a shore that bends: lamps and benches along the open quays, and a row of trees by the ring road's pavement. */
+function bentPromenade(layout: CityLayout, shape: CityShape, rng: Rng): void {
+  // The county's roads go through it at its west side.
+  const mouth = (x: number, z: number) => [2, 8].some((j) => x < layout.vLines[0]!.pos && Math.abs(z - layout.hLines[j]!.pos) < layout.hLines[j]!.width / 2 + 3);
+  const put = (kind: PropKind, p: { x: number; z: number; dx: number; dz: number }, inset: number, rot: number, scale: number) => {
+    const [x, z] = [p.x - p.dz * inset, p.z + p.dx * inset];
+    if (!mouth(x, z) && shape.isLand(x, z)) addProp(layout, kind, x, z, rot, scale);
+  };
+  for (const c of shape.coast) {
+    const line = [...c.pts, c.pts[0]!, c.pts[1]!];
+    const cum = lineCum(Float64Array.from(line));
+    for (let t = 15; t < cum[cum.length - 1]!; t += 30) {
+      const p = pointAt(line, t);
+      let k = 0;
+      while (k < c.edge.length - 1 && cum[k + 1]! < t) k++;
+      if (c.edge[k] !== 'quay' || headlandAt(layout, p.x, p.z) || !shape.openQuay(p.x, p.z, 12)) continue;
+      // The land lies to the right of the way round: the lamps face it, the benches the sea.
+      put('lamp', p, 1.2, Math.atan2(-p.dz, p.dx), 1);
+      if (rng.chance(0.5)) put('bench', pointAt(line, t + 7), 2.6, Math.atan2(p.dz, -p.dx), 1);
+    }
+  }
+  for (const kerb of shape.kerbs) {
+    if (kerb.kind !== 'ring') continue;
+    for (let t = 15; t < lineLength(kerb.pts) - 5; t += 30) {
+      const p = pointAt(kerb.pts, t);
+      const [x, z] = [p.x - p.dz * (SIDEWALK_W + 3), p.z + p.dx * (SIDEWALK_W + 3)];
+      if (rng.chance(0.8) && !shape.isEast(x, z) && shape.isLand(x - p.dz * 4, z + p.dx * 4)) put('tree', p, SIDEWALK_W + 3, rng.range(0, 6.28), rng.range(0.85, 1.15));
+    }
+  }
+  const west = shape.ringAt('W', 0, 20);
+  const north = shape.ringAt('N', 0, 20);
+  layout.openSpots.push({ x: west.x, z: west.z, district: 'westside' }, { x: north.x, z: north.z, district: 'hillcrest' });
 }
 
 /** Azura Point: lawns either side of a path out to the lighthouse, trees, benches and lamps along it. */
@@ -1882,6 +2133,20 @@ function buildRamps(layout: CityLayout): void {
   const b = layout.bounds;
   const addRamp = (x: number, z: number, heading: number, height = 2.4) =>
     layout.ramps.push({ id: layout.ramps.length, x, z, heading, length: 11, width: 6.5, height, stunt: true });
+  const { shape } = layout;
+  if (shape) {
+    // Where the grid has them, along the sand and the promenades as these run there.
+    for (const [z, way, height] of [[b.landMinZ + 150, 1, 2.6], [b.landMaxZ - 190, -1, 2.6]] as const) {
+      const on = shape.sandTop(z + way * 40) - shape.sandTop(z - way * 10);
+      addRamp(shape.sandTop(z) + 22, z, Math.atan2(on, way * 50), height);
+    }
+    for (const [side, at, dx, dz] of [['W', 290, 0, -1], ['N', 62, 1, 0], ['S', 120, -1, 0]] as const) {
+      const p = shape.ringAt(side, at, PROMENADE_W - 15);
+      const way = Math.sign(dx * -p.nz + dz * p.nx);
+      addRamp(p.x, p.z, Math.atan2(-p.nz * way, p.nx * way), 2.2);
+    }
+    return;
+  }
   // Beach, launching south and north along the sand.
   addRamp(b.beachStartX + 22, b.landMinZ + 150, 0, 2.6);
   addRamp(b.beachStartX + 22, b.landMaxZ - 190, Math.PI, 2.6);

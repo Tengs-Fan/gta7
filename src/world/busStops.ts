@@ -3,7 +3,7 @@
 
 import { hashInts, type Prop } from './layout';
 import { throughAvenues } from '../sim/driver';
-import type { Lane, RoadNetwork } from './roads';
+import { laneAlong, laneRight, type Lane, type RoadNetwork } from './roads';
 import type { StaticWorld } from './staticWorld';
 
 export interface BusStop {
@@ -35,9 +35,8 @@ function laneAt(roads: RoadNetwork, x: number, z: number): { lane: Lane; s: numb
   let best: { lane: Lane; s: number } | null = null;
   let near = KERB;
   for (const lane of throughAvenues(roads)) {
-    const [px, pz] = [x - lane.sx, z - lane.sz];
-    const s = px * lane.dx + pz * lane.dz;
-    const off = pz * lane.dx - px * lane.dz;
+    const s = laneAlong(lane, x, z);
+    const off = laneRight(lane, x, z);
     if (off <= 0 || off >= near || s < FROM_START || s > lane.length - FROM_END) continue;
     near = off;
     best = { lane, s };
@@ -49,7 +48,9 @@ export function busStops(world: StaticWorld): BusStop[] {
   const { layout } = world;
   const lamps: Array<{ p: Prop; i: number; h: number }> = [];
   layout.props.forEach((p, i) => {
-    if (p.kind !== 'lamp' || !layout.blocks.some((b) => b.district !== 'park' && p.x > b.rect.minX && p.x < b.rect.maxX && p.z > b.rect.minZ && p.z < b.rect.maxZ)) return;
+    if (p.kind !== 'lamp') return;
+    const on = layout.shape ? layout.cells[layout.shape.cellAt(p.x, p.z)] : layout.blocks.find((b) => p.x > b.rect.minX && p.x < b.rect.maxX && p.z > b.rect.minZ && p.z < b.rect.maxZ);
+    if (!on || on.district === 'park') return;
     // (A few face a lane that is closed or a square.)
     if (![2, 4].every((d) => [-3, 0, 3].every((a) => world.isOnRoad(p.x + Math.sin(p.rot) * d + Math.cos(p.rot) * a, p.z + Math.cos(p.rot) * d - Math.sin(p.rot) * a)))) return;
     lamps.push({ p, i, h: hashInts(layout.seed, 0xb05, i) >>> 0 });
