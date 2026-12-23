@@ -580,10 +580,12 @@ export class AudioEngine {
   mouthOf(c: Character, ridesWith: Vehicle | null, out: Mouth): boolean {
     if (!this.ready()) return false;
     if (this.barks!.mouth(c.id, out)) return true;
-    // (A line's speaker is a contact by name, or whoever rides with the player.)
-    if (c.isPlayer || (!c.contact && !(c.vehicle && c.vehicle === ridesWith))) return false;
+    // (A line's speaker is a contact by name, or whoever says something to the player's face or rides with him; not
+    // a contact on the phone.)
+    const met = !!c.talk?.speaks && c.talk.to.isPlayer;
+    if (c.isPlayer || (!c.contact && !met && !(c.vehicle && c.vehicle === ridesWith))) return false;
     const speaker = this.dialogue!.mouth(out);
-    return speaker !== null && (c.contact ? findContact(c.contact)?.name === speaker : !CONTACTS.some((k) => k.name === speaker));
+    return speaker !== null && (c.contact ? findContact(c.contact)?.name === speaker : !CONTACTS.some((k) => k.name === speaker || k.phoneName === speaker));
   }
 
   /** `c` shouts from where he or she stands, in a voice of his or her own sex (sim/appearance.ts isWoman). */
