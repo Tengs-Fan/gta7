@@ -13,11 +13,11 @@ import { DRESSING_SIZE, DressingRules, dressingItems, footprint, GARAGE_ITEM_HEI
 import {
   broadleafClusters, broadleafGeometry, broadleafTexture, BROADLEAF_SCALE, cypressTrunkGeometry, LEAF_ATLAS_ID, LEAF_CARDS, LEAF_CARDS_FAR, LEAF_TILES, PALM_RING, palmCurve, palmFrondsGeometry, palmTrunkGeometry, TREE_FORKS, TREE_LIMBS, treeTrunkFarGeometry, treeTrunkGeometry,
 } from '../../src/render/foliage';
-import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, mailboxGeometry, planterGeometry, lampHeadGeometry, lampLensGeometry, lampPoleGeometry, lampShadowGeometry, lensAt, railGeometry, signalGeometry, signalLayout, triangles } from '../../src/render/furniture';
+import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, mailboxGeometry, planterGeometry, lampHeadGeometry, lampLensGeometry, lampPoleGeometry, lampShadowGeometry, lensAt, railGeometry, signalGeometry, signalLayout, triangles, umbrellaGeometry } from '../../src/render/furniture';
 import { CityView } from '../../src/render/city';
 import { landmarkTowers } from '../../src/render/city/landmarks';
 import { OCCLUDER_AXIS, occluderOpacity } from '../../src/render/occluderFade';
-import { CROWNS_BELOW_HIGH, foliageSpheres, LAMP_HEAD, LOD_FAR, LOD_NEAR, PLANTER_REACH, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
+import { CROWNS_BELOW_HIGH, foliageSpheres, LAMP_HEAD, DRESSING_GONE, LOD_FAR, LOD_NEAR, PLANTER_REACH, palmAxis, palmLean, palmMatrix, PropsView } from '../../src/render/props';
 import { SiteView } from '../../src/render/siteView';
 import { HARDWARE_CHUNK_SIZE, spatialKey } from '../../src/render/spatial';
 import { SHADOW_LAYER } from '../../src/render/vehicleBatches';
@@ -1226,6 +1226,35 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     // The far run's normals are finite and of unit length, as every model's.
     const nrm = fenceFarGeometry().getAttribute('normal');
     for (let i = 0; i < nrm.count; i++) expect(Math.abs(Math.hypot(nrm.getX(i), nrm.getY(i), nrm.getZ(i)) - 1)).toBeLessThan(1e-3);
+  });
+
+  it('the beach\'s umbrellas and towels draw their far models from the boardwalk\'s far end, and nothing flat on the sand is drawn from downtown', () => {
+    const props = new PropsView(W);
+    const beach = (kind: string): { tris: number; drawn: number } => {
+      let tris = 0;
+      let drawn = 0;
+      props.group.traverse((o) => {
+        if (!(o instanceof THREE.InstancedMesh) || o.userData.dressing !== kind || !o.visible) return;
+        drawn++;
+        tris += ((o.geometry.index?.count ?? o.geometry.getAttribute('position').count) / 3) * o.count;
+      });
+      return { tris, drawn };
+    };
+    const at = (x: number): void => props.cull(x, -128, Infinity, Infinity);
+    at(W.bounds.beachStartX + 30);
+    const near = { umbrella: beach('umbrella'), towel: beach('towel'), lounger: beach('lounger') };
+    at(W.bounds.beachStartX - DRESSING_GONE - 40);
+    const far = { umbrella: beach('umbrella'), towel: beach('towel'), lounger: beach('lounger') };
+    console.log('[props] beach dressing, near and from downtown', JSON.stringify({ near, far }));
+    expect(far.umbrella.drawn).toBe(near.umbrella.drawn);
+    const one = (g: THREE.BufferGeometry): number => (g.index?.count ?? g.getAttribute('position').count) / 3;
+    expect(one(umbrellaGeometry(true))).toBeLessThan(one(umbrellaGeometry()) / 4);
+    expect(far.umbrella.tris).toBeLessThan(near.umbrella.tris);
+    expect(near.towel.drawn).toBeGreaterThan(0);
+    expect(near.lounger.drawn).toBeGreaterThan(0);
+    expect([far.towel.drawn, far.lounger.drawn]).toEqual([0, 0]);
+    at(W.bounds.beachStartX + 30);
+    expect(beach('towel')).toEqual(near.towel);
   });
 
   it('a tree or lamp batch draws its far model, the same batch, once every instance is more than LOD_FAR m away, and its near one again inside LOD_NEAR', () => {
