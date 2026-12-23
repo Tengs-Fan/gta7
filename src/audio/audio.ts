@@ -346,6 +346,11 @@ export class AudioEngine {
       }),
       // The payphone at the end of Hollister Lane, ringing for whoever is within earshot.
       on('payphoneRing', (e) => this.payphoneRing(e.x, e.y, e.z)),
+      // The shops one walks into: the bell over the door, the till, the alarm of one just robbed.
+      on('shopSound', (e) => this.shopSound(e.x, e.y, e.z, e.kind)),
+      on('shopAlarm', (e) => {
+        if (this.ctx) this.alarms.push({ x: e.x, y: e.y, z: e.z, next: this.ctx.currentTime, until: this.ctx.currentTime + e.seconds });
+      }),
       // Dawn in Las Lomas County: the first cow back on her feet says so.
       on('propsRestored', (e) => {
         const p = sim.world.layout.props[e.indices[0]!]!;
@@ -842,6 +847,39 @@ export class AudioEngine {
     }
   }
 
+  private alarms: Array<{ x: number; y: number; z: number; next: number; until: number }> = [];
+
+  /** The alarms that ring now, half a second of bell at a time from where each hangs: an electric gong struck 22 times a second. */
+  private ringAlarms(t: number): void {
+    if (!this.alarms.length) return;
+    this.alarms = this.alarms.filter((a) => a.until > t);
+    for (const a of this.alarms) {
+      if (a.next > t + 0.15) continue;
+      const at = Math.max(a.next, t);
+      a.next = at + 0.5;
+      const s = this.spatial(a.x, a.y, a.z, 9, 160);
+      if (!s) continue;
+      const out = this.out(s.pan, s.cutoff);
+      for (let k = 0; k < 11; k++) {
+        for (const [hz, g] of [[1960, 0.11], [2790, 0.07], [4130, 0.035]] as const) this.tone(out, at + k / 22, 'sine', hz, hz * 0.998, 0.09, g * s.gain);
+      }
+    }
+  }
+
+  private shopSound(x: number, y: number, z: number, kind: 'bell' | 'till'): void {
+    if (!this.ready()) return;
+    const s = this.spatial(x, y, z, 4, 30);
+    if (!s) return;
+    const out = this.out(s.pan, s.cutoff);
+    const t = this.ctx!.currentTime + this.sample;
+    if (kind === 'bell') {
+      for (const [at, hz] of [[0, 2350], [0.09, 2790], [0.21, 2350]] as const) for (const [m, g] of [[1, 0.09], [2.7, 0.03]] as const) this.tone(out, t + at, 'sine', hz * m, hz * m, 0.5, g * s.gain);
+      return;
+    }
+    this.tone(out, t, 'sine', 3100, 3100, 0.7, 0.1 * s.gain);
+    this.noiseBurst(out, t + 0.03, 0.16, 'bandpass', 1500, 0.8, 0.22 * s.gain, 500);
+  }
+
   /** The bell stops (the phone is answered and the stranger speaks): the shared gain let down in a few milliseconds, so that the cut does not click. */
   private cutBell(): void {
     if (!this.bell) return;
@@ -1116,6 +1154,7 @@ export class AudioEngine {
     this.inVehicle = !!pv;
     this.engine!.update(live, t, live ? this.softGround(sim.world, live.pos.x, live.pos.z) : false);
     this.updateHorn(live, t);
+    this.ringAlarms(t);
     this.updateSwitch(sim, live);
     this.updateSiren(sim, inGame, t);
     this.hear(sim);

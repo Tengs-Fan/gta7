@@ -48,6 +48,9 @@ export const CAST = {
   sheriff: 'am_santa,am_adam',
   // Whoever is on the payphone at the end of Hollister Lane (src/sim/payphone.ts).
   stranger: 'am_adam,am_fenrir',
+  // The shops' clerks (src/sim/shops.ts).
+  clerk: 'am_puck,am_echo',
+  cashier: 'af_nova,af_kore',
 } as const;
 
 export type Role = keyof typeof CAST;
@@ -79,6 +82,8 @@ export const SPEAKERS: Readonly<Record<string, Role>> = {
   'Commuter': 'commuter',
   'Tourist': 'tourist',
   'Local': 'local',
+  Clerk: 'clerk',
+  Cashier: 'cashier',
   'Stranger': 'stranger',
 };
 

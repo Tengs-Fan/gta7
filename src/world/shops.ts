@@ -22,6 +22,8 @@ export interface RoomSolid {
 }
 
 export interface RoomPlan {
+  /** The window: its sill, its head and how many panes it has. */
+  front: { bulk: number; top: number; bays: number };
   w: number;
   d: number;
   h: number;
@@ -53,7 +55,7 @@ export const PLACE_SPECS: readonly PlaceSpec[] = [
 ];
 
 /** From the ends of a front to the room's side walls (m), and from the wall's line in to where the room begins. */
-const SIDE_WALL = 0.15;
+export const SIDE_WALL = 0.15;
 const FRONT_WALL = 0.12;
 /** Height (m) of the opening of a door. */
 export const DOOR_H = 2.18;

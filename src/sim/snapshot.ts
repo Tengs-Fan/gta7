@@ -93,6 +93,8 @@ export interface CharacterStatus {
   sit: number;
   /** A witness on the phone to the police (Character.phoneTimer > 0), whom a client marks. */
   phoning: boolean;
+  /** What someone in a shop does with his hands (Character.act), which the renderer poses. */
+  act: Character['act'];
 }
 
 export interface CharacterCombat {
@@ -216,6 +218,7 @@ export function captureCharacter(c: Character): CapturedCharacter {
       cower: c.brain?.mode === 'cower',
       sit: c.sit,
       phoning: c.phoneTimer > 0,
+      act: c.act,
     },
     combat: {
       weapon: c.inventory.current,
@@ -308,6 +311,7 @@ export function applyCharacterUpdate(c: Character, u: CharacterUpdate, resolve: 
     c.seat = s.seat; c.health = s.health; c.armor = s.armor; c.sit = s.sit;
     // How long his call has left is the server's to know: over 0 is on the phone (witnesses.ts callers, and the pose).
     c.phoneTimer = s.phoning ? 1 : 0;
+    c.act = s.act;
   }
   const k = u.combat;
   if (k) {

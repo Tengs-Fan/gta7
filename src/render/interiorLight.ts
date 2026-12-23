@@ -284,7 +284,7 @@ export function installInteriorLight(list: readonly Interior[], field: { texture
   if (!installed) {
     const chunks = THREE.ShaderChunk as unknown as Record<string, string>;
     if (!chunks.lights_pars_begin!.includes('vec3 gta7Interior(')) chunks.lights_pars_begin = `${PARS}${chunks.lights_pars_begin}\n${CANYON_PARS}`;
-    patchChunk('lights_fragment_begin', VIEW_DIR, 'vec3 gta7In = gta7Interior( geometryPosition );\nvec3 gta7P = ( ( vec4( geometryPosition, 1.0 ) - viewMatrix[ 3 ] ) * viewMatrix ).xyz;\nfloat gta7Past = 1.0;');
+    patchChunk('lights_fragment_begin', VIEW_DIR, 'vec3 gta7In = gta7Interior( geometryPosition );\nvec3 gta7P = ( ( vec4( geometryPosition, 1.0 ) - viewMatrix[ 3 ] ) * viewMatrix ).xyz;\nfloat gta7Past = 1.0;\n#if defined( USE_LIGHT_PROBES )\nfloat gta7Shop = gta7InRoom( gta7P );\ngta7In.y *= 1.0 - gta7Shop;\n#endif');
     // The city's baked shade (canyonLight.ts): what the cascade fades to at its map's edge, and on the tiers without it the
     // sun's shade from GTA7_MODE.y m out (Low has no shadow map, and takes it from the lens on).
     patchChunk('lights_fragment_begin', DIR_INFO, `directLight.color *= gta7In.y;
@@ -311,6 +311,20 @@ ${CANYON_APPLY}
 #if defined( RE_IndirectSpecular )
   radiance *= gta7In.z;
   clearcoatRadiance *= gta7In.z;
+#endif
+#if defined( USE_LIGHT_PROBES )
+if ( gta7Shop > 0.0 ) {
+  // Lamps all over the ceiling: most from above, much of it back off the shelves and the floor.
+  float gta7Up = transformDirectionByInverseViewMatrix( geometryNormal, viewMatrix ).y;
+  #if defined( RE_IndirectDiffuse )
+    irradiance = mix( irradiance, GTA7_ROOM_LIGHT * ( 0.78 + 0.34 * gta7Up ), gta7Shop );
+    iblIrradiance *= 1.0 - gta7Shop;
+  #endif
+  #if defined( RE_IndirectSpecular )
+    radiance = mix( radiance, GTA7_ROOM_LIGHT * 0.16, gta7Shop );
+    clearcoatRadiance = mix( clearcoatRadiance, GTA7_ROOM_LIGHT * 0.16, gta7Shop );
+  #endif
+}
 #endif
 ${end}`;
     }

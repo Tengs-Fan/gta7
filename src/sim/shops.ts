@@ -53,6 +53,9 @@ export const GOODS: Readonly<Record<GoodsKind, { name: string; price: number; he
 /** What the till holds ($), from and to, by kind of shop, and how many customers it draws at most. */
 const TILL: Readonly<Record<PlaceKind, { from: number; to: number; customers: number }>> = {
   deli: { from: 240, to: 520, customers: 2 },
+  liquor: { from: 380, to: 760, customers: 1 },
+  diner: { from: 180, to: 420, customers: 2 },
+  clothes: { from: 320, to: 680, customers: 2 },
 };
 /** How likely the clerk pulls a gun, and in a wary shop. */
 const DRAW = 0.12;
@@ -143,6 +146,12 @@ export function shopsOf(sim: Sim): Shop[] {
     for (const s of list) sim.interactions.markers.push(...s.markers);
   }
   return list;
+}
+
+/** What a shop's room shows of its state; null where the shops are not simulated here (a multiplayer client's mirror). */
+export function shopSeen(view: object, place: Place): { shut: boolean; bag: number } | null {
+  const s = shops.get(view as Sim)?.[place.index];
+  return s ? { shut: s.shut > 0, bag: s.bag } : null;
 }
 
 export const goodsLabel = (item: GoodsKind): string => `Press E to buy ${GOODS[item].name} ($${GOODS[item].price})`;
@@ -398,6 +407,7 @@ function updateHoldUp(sim: Sim, s: Shop, dt: number): void {
     if (r.timer <= 0) {
       r.state = 'bagging';
       r.timer = BAGGING;
+      sim.events.emit('shopSound', { x: s.place.till.x, y: s.place.till.y, z: s.place.till.z, kind: 'till' });
       if (robber) say(sim, s, 'bag', robber.tag);
     }
     return;
@@ -520,6 +530,11 @@ function invite(sim: Sim, s: Shop): void {
   }
 }
 
+/** The bell over the door. */
+function bell(sim: Sim, s: Shop): void {
+  sim.events.emit('shopSound', { x: s.place.door.x, y: s.place.floor + 2.2, z: s.place.door.z, kind: 'bell' });
+}
+
 /** The players who came in and went out since the last step. */
 function updateVisits(sim: Sim, s: Shop): void {
   for (const slot of sim.players) {
@@ -531,6 +546,7 @@ function updateVisits(sim: Sim, s: Shop): void {
       continue;
     }
     s.within.add(slot.id);
+    bell(sim, s);
     if (s.clerk && ours(s.clerk) && !s.robbery && !s.closing && s.talk <= 0) say(sim, s, s.wary > 0 ? 'wary' : 'greet', slot.tag);
   }
   if (s.within.size > sim.players.length) for (const id of [...s.within]) if (!sim.players.some((o) => o.id === id)) s.within.delete(id);

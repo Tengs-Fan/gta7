@@ -15,6 +15,7 @@ import { CONTACTS, contactColorNumber, contactUnlocked } from '../sim/missions/c
 import { STORY } from '../sim/missions';
 import { MP_NO_STORY } from '../sim/missions/runner';
 import { Progress } from '../sim/progress';
+import { placeMarkers } from '../sim/shops';
 import type { InteractionsView, PlayerView } from '../sim/viewState';
 import type { Sim } from '../sim/sim';
 import type { StaticWorld } from '../world/staticWorld';
@@ -51,6 +52,8 @@ function markersOf(world: StaticWorld): Marker[] {
   for (const c of streetRunCourses({ roads: world.roads } as unknown as Sim)) {
     out.push({ id: `race:${c.id}`, kind: 'streetRun', x: c.start.x, z: c.start.z, radius: 8, label: `Press T to race ${c.name} head-to-head`, color: 0x50f1d1, ref: c.id });
   }
+  // The shops one walks into work here as they do alone (the server's sim keeps them).
+  for (const p of world.places.list) out.push(...placeMarkers(p));
   return out;
 }
 
