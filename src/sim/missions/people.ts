@@ -7,7 +7,8 @@
 // Nothing here draws sim.rng or takes one of sim.newId's: a run with a contact in it goes as it did without one.
 
 import { moveAngleTowards } from '../../core/math';
-import { rectContains, type Poi } from '../../world/layout';
+import { inPlanRect } from '../../world/frame';
+import type { Poi } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
 import { makeBrain } from '../brains';
 import { Character, type Appearance, type Vehicle } from '../entities';
@@ -177,12 +178,11 @@ export interface SceneOpts {
 /** Where a contact stands: a step from their marker on the building's side, clear of walls and of a garage's car bay. */
 export function contactSpot(world: StaticWorld, poi: Poi): { x: number; z: number; heading: number } {
   const back = poi.heading + Math.PI;
-  const bay = poi.bay && { minX: poi.bay.minX - 1.5, maxX: poi.bay.maxX + 1.5, minZ: poi.bay.minZ - 1.5, maxZ: poi.bay.maxZ + 1.5 };
   // (A little to one side first: beside the door, not in it.)
   for (const off of [0.6, -0.6, 1, -1, 1.4, -1.4, 0.2, 1.9, -1.9, 2.6, -2.6]) {
     const x = poi.x + Math.sin(back + off) * BESIDE;
     const z = poi.z + Math.cos(back + off) * BESIDE;
-    if (bay && rectContains(bay, x, z)) continue;
+    if (poi.bay && inPlanRect(poi.frame, poi.bay, x, z, 1.5)) continue;
     if (!world.isFree(x, z, 0.5) || world.waterDepth(x, z) > -0.1) continue;
     if (!world.lineOfSight(poi.x, 1.5, poi.z, x, 1.5, z)) continue;
     return { x, z, heading: Math.atan2(poi.x - x, poi.z - z) };

@@ -12,6 +12,7 @@
 // its doors, its tills and its vault do is not sent): the markers say so.
 
 import { Rng } from '../core/rng';
+import { localX, localZ, toWorld } from '../world/frame';
 import { hashInts } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { BANK_OPEN, type Place, type RoomKind, type Spot } from '../world/shops';
@@ -712,17 +713,19 @@ export function roundBlock(sim: Sim, c: Character, tx: number, tz: number): Spot
   const at = place.local(c.pos.x, c.pos.z);
   // (Behind the bank and not in it; bound for its room, or for the street before it.)
   if (at.d < 0.5 || place.contains(c.pos.x, c.pos.z) || (to.d > 0.5 && !place.contains(tx, tz))) return null;
-  const { rect: r } = sim.world.blockNear(place.door.x, place.door.z);
+  const { rect: r, frame: f } = sim.world.blockNear(place.door.x, place.door.z);
   const edge = 7;
   const kerb = 2;
-  const { x, z } = c.pos;
+  // In the block's plan, which is the bank's own.
+  const x = localX(f, c.pos.x, c.pos.z);
+  const z = localZ(f, c.pos.x, c.pos.z);
   const north = z < (r.minZ + r.maxZ) / 2;
   const row = north ? r.minZ + kerb : r.maxZ - kerb;
-  if (z < r.minZ + edge || z > r.maxZ - edge) return { x: r.minX + kerb, z: row };
-  if (x > r.maxX - edge) return { x: r.maxX - kerb, z: row };
+  if (z < r.minZ + edge || z > r.maxZ - edge) return toWorld(f, r.minX + kerb, row);
+  if (x > r.maxX - edge) return toWorld(f, r.maxX - kerb, row);
   // Between the houses: out the way he came.
   const alley = sim.world.places.bank!.bay!.maxX;
-  return x > alley + 9 ? { x: r.maxX - kerb, z } : { x, z: row };
+  return x > alley + 9 ? toWorld(f, r.maxX - kerb, z) : toWorld(f, x, row);
 }
 
 // ---------------------------------------------------------------------------

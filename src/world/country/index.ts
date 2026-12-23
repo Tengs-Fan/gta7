@@ -8,6 +8,7 @@
 // city or land rectangle.
 
 import { CROSSWALK_W, CURB_H, PROP_INSET, SEABED_Y, WATER_Y } from '../constants';
+import { IDENTITY, planRect } from '../frame';
 import { addProp, mkRect, PARAPET_T, rectContains, rectsMinus, type CityLayout, type Rect } from '../layout';
 import { riseAt, type Rise } from '../terrain';
 import { buildFarms, noFarms, type CountyFarms } from './farms';
@@ -557,8 +558,8 @@ export function buildCountry(layout: CityLayout): void {
   // none at either end, where it meets land; the bridge is a deck at road level with a parapet along either edge and no
   // footways.
   layout.headlands.push({ name: CAUSEWAY_NAME, y: 0, rects: [CAUSEWAY] });
-  layout.decks.push({ rect: BRIDGE, y: 0, name: BRIDGE_NAME, bridge: true });
-  layout.parapets.push(mkRect(BRIDGE.minX, BRIDGE.minZ, BRIDGE.maxX, BRIDGE.minZ + PARAPET_T), mkRect(BRIDGE.minX, BRIDGE.maxZ - PARAPET_T, BRIDGE.maxX, BRIDGE.maxZ));
+  layout.decks.push({ frame: IDENTITY, rect: BRIDGE, y: 0, name: BRIDGE_NAME, bridge: true });
+  for (const r of [mkRect(BRIDGE.minX, BRIDGE.minZ, BRIDGE.maxX, BRIDGE.minZ + PARAPET_T), mkRect(BRIDGE.minX, BRIDGE.maxZ - PARAPET_T, BRIDGE.maxX, BRIDGE.maxZ)]) layout.parapets.push(planRect(IDENTITY, r));
   for (const m of MOUTH_MOVES) for (const p of layout.props) if (Math.abs(p.x - m.x) < 0.01 && Math.abs(p.z - m.z) < 0.01) p.z = m.to;
 
   // Signal heads: for the eastbound approach the gateways gain, and for every approach at the county's junctions. At a

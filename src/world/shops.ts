@@ -5,6 +5,7 @@
 
 import { CITY_SEED, CURB_H } from './constants';
 import type { StaticCollider, StaticGrid } from './colliders';
+import { inPlanRect, localX, localZ, worldX, worldZ, type Frame } from './frame';
 import { rectsMinus, type Building, type CityLayout, type Rect, type Side } from './layout';
 import ROOMS from './shopRooms.json' with { type: 'json' };
 
@@ -125,7 +126,7 @@ export interface PlaceDoor {
   inside: Spot;
 }
 
-/** A solid of a room in the world. */
+/** A solid of a room, in its building's plan. */
 export interface PlaceSolid extends Rect {
   id: string;
   y0: number;
@@ -135,12 +136,19 @@ export interface PlaceSolid extends Rect {
 /** One shop with its room (or, of kind 'bank', the bank). */
 export class Place<K extends RoomKind = PlaceKind> {
   readonly plan: (typeof ROOM_PLANS)[K];
+  /** Its building's frame: `rect`, `solids`, `bay` and what `box` gives are in the building's plan, the rest in the world. */
+  readonly frame: Frame;
   /** The front from its left end as seen from the street: where it starts, the way along it and the way in. */
   readonly ax: number;
   readonly az: number;
   readonly ux: number;
   readonly uz: number;
   readonly len: number;
+  /** The same front in the building's plan. */
+  private readonly px: number;
+  private readonly pz: number;
+  private readonly pux: number;
+  private readonly puz: number;
   /** The room between its walls. */
   readonly rect: Rect;
   readonly floor: number;
@@ -179,14 +187,20 @@ export class Place<K extends RoomKind = PlaceKind> {
     const t = building.tiers[0]!;
     const [x0, z0, x1, z1] = { S: [t.minX, t.maxZ, t.maxX, t.maxZ], E: [t.maxX, t.maxZ, t.maxX, t.minZ], N: [t.maxX, t.minZ, t.minX, t.minZ], W: [t.minX, t.minZ, t.minX, t.maxZ] }[spec.side] as [number, number, number, number];
     const wall = Math.hypot(x1 - x0, z1 - z0);
-    this.ux = (x1 - x0) / wall;
-    this.uz = (z1 - z0) / wall;
+    this.pux = (x1 - x0) / wall;
+    this.puz = (z1 - z0) / wall;
     // The wall's fronts are equal (buildings.ts frontageSplit, a wall with no door of its own).
     const len = wall / Math.max(1, Math.round(wall / 6.5));
     const [from, to] = spec.run ?? [len * spec.quad, len * (spec.quad + 1)];
     this.len = to - from;
-    this.ax = x0 + this.ux * from;
-    this.az = z0 + this.uz * from;
+    this.px = x0 + this.pux * from;
+    this.pz = z0 + this.puz * from;
+    const f = building.frame;
+    this.frame = f;
+    this.ax = worldX(f, this.px, this.pz);
+    this.az = worldZ(f, this.px, this.pz);
+    this.ux = f.cos * this.pux + f.sin * this.puz;
+    this.uz = f.cos * this.puz - f.sin * this.pux;
     this.scale = (this.len - 2 * SIDE_WALL) / plan.w;
     this.floor = CURB_H + ('rise' in plan ? plan.rise : 0);
     this.ceiling = this.floor + plan.h;
@@ -241,7 +255,10 @@ export class Place<K extends RoomKind = PlaceKind> {
   /** Whether (x, z) is in the loading bay or before it: whoever stands there sees the back door. */
   private inBay(x: number, z: number): boolean {
     const r = this.bay;
-    return !!r && x > r.minX - 1 && x < r.maxX + 4 && z > r.minZ - 4 && z < r.maxZ + 4;
+    if (!r) return false;
+    const lx = localX(this.frame, x, z);
+    const lz = localZ(this.frame, x, z);
+    return lx > r.minX - 1 && lx < r.maxX + 4 && lz > r.minZ - 4 && lz < r.maxZ + 4;
   }
 
   /** The world spot at the plan's (x, d). */
@@ -264,17 +281,20 @@ export class Place<K extends RoomKind = PlaceKind> {
     return Math.atan2(this.ux * x + this.uz * d, this.uz * x - this.ux * d);
   }
 
-  /** The world box round the plan's x0..x1, d0..d1. */
+  /** The box round the plan's x0..x1, d0..d1, in the building's plan. */
   box(x0: number, x1: number, d0: number, d1: number): Rect {
-    const a = this.at(x0, d0);
-    const b = this.at(x1, d1);
+    const at = (x: number, d: number) => {
+      const s = SIDE_WALL + x * this.scale;
+      return { x: this.px + this.pux * s + this.puz * d, z: this.pz + this.puz * s - this.pux * d };
+    };
+    const a = at(x0, d0);
+    const b = at(x1, d1);
     return { minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) };
   }
 
   /** Whether (x, z) is in the room or its doorway, `by` metres past its walls and the front's line. */
   contains(x: number, z: number, by = 0): boolean {
-    const r = this.rect;
-    if (x < r.minX - 1 || x > r.maxX + 1 || z < r.minZ - 1 || z > r.maxZ + 1) return false;
+    if (!inPlanRect(this.frame, this.rect, x, z, 1)) return false;
     const p = this.local(x, z);
     return p.x > -by && p.x < this.plan.w + by && p.d > -by && p.d < this.plan.d + by;
   }
@@ -395,7 +415,10 @@ export class Places {
   /** The floor of the bank (and its steps, as a slope) at (x, z), which stands over the pavement: -Infinity anywhere else (0 would be ground over the sea). */
   floorAt(x: number, z: number): number {
     const b = this.bank;
-    if (!b || x < b.rect.minX - 1.5 || x > b.rect.maxX + 1.5 || z < b.rect.minZ || z > b.rect.maxZ) return -Infinity;
+    if (!b) return -Infinity;
+    const lx = localX(b.frame, x, z);
+    const lz = localZ(b.frame, x, z);
+    if (lx < b.rect.minX - 1.5 || lx > b.rect.maxX + 1.5 || lz < b.rect.minZ || lz > b.rect.maxZ) return -Infinity;
     const p = b.local(x, z);
     const { back, d, rise } = b.plan;
     if (p.d >= d) return p.d < d + BACK_STEPS.deep && Math.abs(p.x - back.x) < BACK_STEPS.half ? CURB_H + rise * (1 - (p.d - d) / BACK_STEPS.deep) : -Infinity;
@@ -432,7 +455,7 @@ export class Places {
   }
 }
 
-/** The building's ground floor round its rooms: `tier` less every room in it, as boxes up to the rooms' ceiling. */
+/** The building's ground floor round its rooms: `tier` less every room in it, as boxes up to the rooms' ceiling, in its plan. */
 export function carve(tier: Rect, rooms: ReadonlyArray<Place<RoomKind>>): Rect[] {
   // Each room open to the street, so that nothing is left before it: its front is its own (addPlace).
   return rectsMinus([{ minX: tier.minX, maxX: tier.maxX, minZ: tier.minZ, maxZ: tier.maxZ }], rooms.flatMap((p) => [p.box(0, p.plan.w, -0.5, p.plan.d), ...(p.bay ? [p.bay] : [])]));
@@ -441,7 +464,7 @@ export function carve(tier: Rect, rooms: ReadonlyArray<Place<RoomKind>>): Rect[]
 /** A room's front (its piers and the glass between them, open at the door) and what stands in it. */
 export function addPlace(g: StaticGrid, p: Place): void {
   const { door, w } = p.plan;
-  const add = (r: Rect, y0: number, y1: number, tag: 'wall' | 'glass' | 'door' | 'fitting') => g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, y0, y1, tag);
+  const add = (r: Rect, y0: number, y1: number, tag: 'wall' | 'glass' | 'door' | 'fitting') => g.addPlanBox(p.frame, r, y0, y1, tag);
   // The window is on the door's wider side.
   const [d0, d1] = [door.x - door.half, door.x + door.half];
   const [win, post, end] = d0 > w - d1 ? [[0, d0 - 0.16], [d0 - 0.16, d0], [d1, w]] : [[d1 + 0.16, w], [d1, d1 + 0.16], [0, d0]];
@@ -467,7 +490,7 @@ export interface BankLocks {
 /** The bank's front, its inner walls and what stands in it, the wall and the roof of its loading bay. */
 export function addBank(g: StaticGrid, p: Place<'bank'>): BankLocks {
   const { door, w, d, windows, back, gate, vault, bay } = p.plan;
-  const add = (r: Rect, y0: number, y1: number, tag: 'wall' | 'glass' | 'door' | 'fitting') => g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, y0, y1, tag);
+  const add = (r: Rect, y0: number, y1: number, tag: 'wall' | 'glass' | 'door' | 'fitting') => g.addPlanBox(p.frame, r, y0, y1, tag);
   const out = p.floor - 0.51;
   // The front: glass in its windows over a stone sill, wall between them, doors and glass over them in the middle of their bay.
   const doorway: [number, number] = [door.x - door.half, door.x + door.half];

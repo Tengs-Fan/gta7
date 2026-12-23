@@ -5,8 +5,7 @@
 // cars are the vehicles standing in the garage, tracked per Sim. Only slot 0 owns properties for now.
 
 import { formatMoney } from '../core/math';
-import { rectContains } from '../world/layout';
-import { places } from './activities/places';
+import { inRect, places } from './activities/places';
 import { registerCompletion } from './completion';
 import { registerStatRow } from './statRows';
 import type { Vehicle } from './entities';
@@ -101,7 +100,7 @@ export function storedCars(sim: Sim): readonly Vehicle[] {
 }
 
 function inGarage(sim: Sim, v: Vehicle): boolean {
-  return rectContains(places(sim.world).garageArea, v.pos.x, v.pos.z);
+  return inRect(places(sim.world).garageArea, v.pos.x, v.pos.z);
 }
 
 function say(sim: Sim, text: string, duration = 3): void {
@@ -211,7 +210,7 @@ function updateCustoms(sim: Sim): void {
   const slot = sim.players[0]!;
   const v = slot.character.vehicle;
   const bay = places(sim.world).customsBay;
-  if (!v || v.driver !== slot.character || slot.down || !rectContains(bay, v.pos.x, v.pos.z)) {
+  if (!v || v.driver !== slot.character || slot.down || !inRect(bay, v.pos.x, v.pos.z)) {
     r.customs = null;
     return;
   }
