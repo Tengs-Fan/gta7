@@ -1730,7 +1730,7 @@ export class CameraController {
   private footStop(sim: ViewState, from: V3, d: V3, len: number, view?: V3, sight = true): number {
     let stop = len;
     if (sim.world.grid.raycast(from.x, from.y, from.z, d.x, d.y, d.z, len, hit, blocksCamera)) stop = Math.max(0, hit.t - WALL_SKIN);
-    stop = Math.min(stop, Math.max(0, this.vehicleHit(sim, from, d, len) - BODY_SKIN));
+    stop = Math.min(stop, Math.max(0, this.vehicleHit(sim, from, d, len) - BODY_SKIN), this.shopDoorStop(sim.world, from, d, len));
     if (this.onLand) {
       stop = Math.min(stop, this.floorStop(sim.world, from, d, stop));
       // Raised ground (a ramp, a deck, a quay) between his head and the lens: the boom is drawn in short of it (in the
@@ -1755,6 +1755,19 @@ export class CameraController {
       else hi = m;
     }
     return lo;
+  }
+
+  /**
+   * The longest boom (m) back out of the door of the shop he is in (world/shops.ts), which has no collider while it is open:
+   * as he goes in from the door it comes in after him, all of it by the time the door has shut behind him.
+   */
+  private shopDoorStop(world: StaticWorld, from: V3, d: V3, len: number): number {
+    const room = world.places.containing(from.x, from.z);
+    if (!room || from.y > room.ceiling) return len;
+    const deep = room.local(from.x, from.z).d;
+    const back = deep - room.local(from.x + d.x, from.z + d.z).d;
+    if (back <= 1e-3) return len;
+    return Math.max(0, (deep - 0.2) / back) + len * (1 - smoothstep(0.2, 1.6, deep));
   }
 
   /**

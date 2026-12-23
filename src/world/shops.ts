@@ -9,7 +9,7 @@ import { rectsMinus, type Building, type CityLayout, type Rect, type Side } from
 import ROOMS from './shopRooms.json';
 
 export type PlaceKind = keyof typeof ROOMS;
-export type GoodsKind = 'drink' | 'snack' | 'coffee';
+export type GoodsKind = 'drink' | 'snack' | 'coffee' | 'beer' | 'bottle' | 'meal' | 'outfit';
 
 export interface RoomSolid {
   id: string;
@@ -33,8 +33,8 @@ export interface RoomPlan {
   till: { x: number; d: number; h: number };
   /** Where a customer stands to pay. */
   pay: { x: number; d: number };
-  /** Where goods are taken from the shelves and fridges. */
-  goods: Array<{ item: GoodsKind; x: number; d: number }>;
+  /** Where goods are taken from the shelves and fridges; with no `item`, where a customer only looks. `seat`: the stool he has it on. */
+  goods: Array<{ item?: GoodsKind; x: number; d: number; seat?: { x: number; d: number; face: number } }>;
 }
 
 export const ROOM_PLANS = ROOMS as unknown as Readonly<Record<PlaceKind, RoomPlan>>;
@@ -47,11 +47,24 @@ export interface PlaceSpec {
   building: number;
   side: Side;
   quad: number;
+  /** Where the front starts and ends along the wall (m), where the wall's fronts are not equal: one with a door of its own (buildings.ts frontageSplit). */
+  run?: readonly [number, number];
+  /** The layout's place it is (a gun shop): its counter is where that is used. */
+  poi?: string;
 }
 
 /** Every shop with a room, in the order of its colliders (add new ones at the end). */
 export const PLACE_SPECS: readonly PlaceSpec[] = [
   { id: 'deli_hill', kind: 'deli', name: 'Corner Deli', building: 160, side: 'N', quad: 2 },
+  { id: 'diner_mid', kind: 'diner', name: 'Midtown Diner', building: 160, side: 'E', quad: 0 },
+  { id: 'liquor_mid', kind: 'liquor', name: 'Midtown Liquor', building: 153, side: 'N', quad: 0 },
+  { id: 'deli_north', kind: 'deli', name: 'Hillcrest Deli', building: 3, side: 'N', quad: 0 },
+  { id: 'deli_beach', kind: 'deli', name: 'Ocean Deli', building: 126, side: 'E', quad: 1 },
+  { id: 'clothes_beach', kind: 'clothes', name: 'Wipeout', building: 125, side: 'E', quad: 0 },
+  { id: 'diner_beach', kind: 'diner', name: 'Ocean Diner', building: 50, side: 'E', quad: 3 },
+  { id: 'liquor_south', kind: 'liquor', name: 'Southgate Liquor', building: 450, side: 'N', quad: 1 },
+  { id: 'guns_south', kind: 'guns', name: 'Bang Bang Guns', building: 456, side: 'N', quad: 0, run: [0, 5.6], poi: 'guns_south' },
+  { id: 'guns_west', kind: 'guns', name: 'Bang Bang Guns', building: 208, side: 'E', quad: 0, run: [0, 5.2], poi: 'guns_west' },
 ];
 
 /** From the ends of a front to the room's side walls (m), and from the wall's line in to where the room begins. */
@@ -99,7 +112,7 @@ export class Place {
   readonly clerk: Spot & { heading: number };
   readonly till: Spot & { y: number };
   readonly pay: Spot;
-  readonly goods: Array<Spot & { item: GoodsKind }>;
+  readonly goods: Array<Spot & { item: GoodsKind | null; seat: (Spot & { heading: number }) | null }>;
   /** The door's collider: there only while the shop is shut (Places.setShut). */
   lock: StaticCollider | null = null;
   private readonly nx: number;
@@ -121,9 +134,11 @@ export class Place {
     this.ux = (x1 - x0) / wall;
     this.uz = (z1 - z0) / wall;
     // The wall's fronts are equal (buildings.ts frontageSplit, a wall with no door of its own).
-    this.len = wall / Math.max(1, Math.round(wall / 6.5));
-    this.ax = x0 + this.ux * this.len * spec.quad;
-    this.az = z0 + this.uz * this.len * spec.quad;
+    const len = wall / Math.max(1, Math.round(wall / 6.5));
+    const [from, to] = spec.run ?? [len * spec.quad, len * (spec.quad + 1)];
+    this.len = to - from;
+    this.ax = x0 + this.ux * from;
+    this.az = z0 + this.uz * from;
     this.scale = (this.len - 2 * SIDE_WALL) / plan.w;
     this.floor = CURB_H;
     this.ceiling = this.floor + plan.h;
@@ -135,7 +150,7 @@ export class Place {
     this.clerk = { ...this.at(plan.clerk.x, plan.clerk.d), heading: this.heading(plan.clerk.face) };
     this.till = { ...this.at(plan.till.x, plan.till.d), y: this.floor + plan.till.h };
     this.pay = this.at(plan.pay.x, plan.pay.d);
-    this.goods = plan.goods.map((g) => ({ ...this.at(g.x, g.d), item: g.item }));
+    this.goods = plan.goods.map((g) => ({ ...this.at(g.x, g.d), item: g.item ?? null, seat: g.seat ? { ...this.at(g.seat.x, g.seat.d), heading: this.heading(g.seat.face) } : null }));
     this.nx = Math.ceil(plan.w / CELL);
     this.nd = Math.ceil(plan.d / CELL);
     this.open = new Uint8Array(this.nx * this.nd);
@@ -275,6 +290,11 @@ export class Places {
     return this.byFront.get(key);
   }
 
+  /** The place the layout's `poi` is. */
+  ofPoi(poi: string): Place | undefined {
+    return this.list.find((p) => p.spec.poi === poi);
+  }
+
   /** The place whose room (or doorway) (x, z) is in. */
   containing(x: number, z: number, by = 0): Place | null {
     for (const p of this.list) if (p.contains(x, z, by)) return p;
@@ -324,9 +344,12 @@ export function carve(tier: Rect, rooms: readonly Place[]): Rect[] {
 export function addPlace(g: StaticGrid, p: Place): void {
   const { door, w } = p.plan;
   const add = (r: Rect, y0: number, y1: number, tag: 'wall' | 'glass' | 'door' | 'fitting') => g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, y0, y1, tag);
-  add(p.box(0, door.x - door.half - 0.16, -0.06, FRONT_WALL), p.floor - 0.15, p.ceiling, 'glass');
-  add(p.box(door.x - door.half - 0.16, door.x - door.half, -0.06, FRONT_WALL), p.floor - 0.15, p.ceiling, 'wall');
-  add(p.box(door.x + door.half, w, -0.06, FRONT_WALL), p.floor - 0.15, p.ceiling, 'wall');
+  // The window is on the door's wider side.
+  const [d0, d1] = [door.x - door.half, door.x + door.half];
+  const [win, post, end] = d0 > w - d1 ? [[0, d0 - 0.16], [d0 - 0.16, d0], [d1, w]] : [[d1 + 0.16, w], [d1, d1 + 0.16], [0, d0]];
+  add(p.box(win[0]!, win[1]!, -0.06, FRONT_WALL), p.floor - 0.15, p.ceiling, 'glass');
+  add(p.box(post[0]!, post[1]!, -0.06, FRONT_WALL), p.floor - 0.15, p.ceiling, 'wall');
+  add(p.box(end[0]!, end[1]!, -0.06, FRONT_WALL), p.floor - 0.15, p.ceiling, 'wall');
   add(p.box(door.x - door.half, door.x + door.half, -0.06, FRONT_WALL), p.floor + DOOR_H, p.ceiling, 'glass');
   p.lock = add(p.box(door.x - door.half, door.x + door.half, 0, 0.1), p.floor - 0.15, p.floor + DOOR_H, 'door');
   p.lock.broken = true;

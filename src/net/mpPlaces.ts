@@ -10,7 +10,7 @@ import { MP_NO_REGATTA } from '../sim/activities/regatta';
 import { streetRunCourses } from '../sim/activities/streetRun';
 import { canTakeVehicle, enterPromptFor } from '../sim/entry';
 import type { Vehicle } from '../sim/entities';
-import { monorailMarker, MP_NO_EXPORT, MP_NO_PROPERTY, MP_NO_SAVE, type Marker } from '../sim/interactions';
+import { gunCounter, monorailMarker, MP_NO_EXPORT, MP_NO_PROPERTY, MP_NO_SAVE, type Marker } from '../sim/interactions';
 import { CONTACTS, contactColorNumber, contactUnlocked } from '../sim/missions/contacts';
 import { STORY } from '../sim/missions';
 import { MP_NO_STORY } from '../sim/missions/runner';
@@ -37,7 +37,7 @@ function markersOf(world: StaticWorld): Marker[] {
   }
   for (const poi of world.layout.pois) {
     if (poi.kind === 'safehouse') out.push({ id: poi.id, kind: 'save', x: poi.x, z: poi.z, radius: 1.5, label: MP_NO_SAVE, color: 0x55ccff, ref: poi.id });
-    if (poi.kind === 'gunshop') out.push({ id: poi.id, kind: 'gunshop', x: poi.x, z: poi.z, radius: 1.5, label: MP_NO_SHOP, color: 0xff8a1f, ref: poi.id });
+    if (poi.kind === 'gunshop') out.push(gunCounter(world, poi, MP_NO_SHOP));
     if (poi.kind === 'marina') out.push({ id: 'regatta', kind: 'regatta', x: poi.x, z: poi.z, radius: 1.5, label: MP_NO_REGATTA, color: 0x50f1d1, ref: 'regatta' });
   }
   const at = places(world);

@@ -293,10 +293,10 @@ const KINDS: Record<string, BlipKind> = {
   police: { name: 'Police station', color: '#3a6bff', label: 'P', shape: 'circle', category: 'places' },
   monorail: { name: 'AzuraLink station', color: '#0aa5ad', label: 'M', shape: 'circle', category: 'places' },
   gunshop: { name: 'Gun shop', color: '#ff8a1f', label: 'G', shape: 'circle', category: 'shops' },
-  deli: { name: 'Corner shop', color: '#f2c94c', label: 'C', shape: 'circle', category: 'shops' },
-  liquor: { name: 'Liquor store', color: '#d86a7a', label: 'L', shape: 'circle', category: 'shops' },
-  diner: { name: 'Diner', color: '#ff9d6b', label: 'D', shape: 'circle', category: 'shops' },
-  clothes: { name: 'Clothes shop', color: '#7fd0ff', label: 'T', shape: 'circle', category: 'shops' },
+  deli: { name: 'Corner shop', color: '#f2c94c', label: 'cup', shape: 'circle', category: 'shops' },
+  liquor: { name: 'Liquor store', color: '#d86a7a', label: 'bottle', shape: 'circle', category: 'shops' },
+  diner: { name: 'Diner', color: '#ff9d6b', label: 'fork', shape: 'circle', category: 'shops' },
+  clothes: { name: 'Clothes shop', color: '#7fd0ff', label: 'shirt', shape: 'circle', category: 'shops' },
   spray: { name: 'Spray Shack', color: '#3fd96b', label: 'S', shape: 'circle', category: 'shops' },
   customs: { name: 'Azura Customs', color: '#b36bff', label: 'wrench', shape: 'circle', category: 'shops' },
   garage: { name: 'Safehouse garage (for sale)', color: FOR_SALE, label: 'garage', shape: 'circle', category: 'properties' },
@@ -658,6 +658,61 @@ const BLIP_ICONS: Record<string, (ctx: CanvasRenderingContext2D, s: number, colo
     });
     whiteLines(ctx, 0.13 * s, () => ctx.arc(0.15 * s, -0.15 * s, 0.17 * s, -Math.PI / 4 + 0.95, -Math.PI / 4 - 0.95 + Math.PI * 2));
   },
+  // A corner shop: a drink with its straw.
+  cup: (ctx, s) => {
+    whiteShape(ctx, () => {
+      ctx.moveTo(-0.28 * s, -0.16 * s);
+      ctx.lineTo(0.28 * s, -0.16 * s);
+      ctx.lineTo(0.18 * s, 0.42 * s);
+      ctx.lineTo(-0.18 * s, 0.42 * s);
+      ctx.closePath();
+    });
+    whiteLines(ctx, 0.09 * s, () => {
+      ctx.moveTo(0, -0.18 * s);
+      ctx.lineTo(0.12 * s, -0.46 * s);
+    });
+  },
+  // A liquor store: a bottle.
+  bottle: (ctx, s) =>
+    whiteShape(ctx, () => {
+      ctx.moveTo(-0.07 * s, -0.46 * s);
+      ctx.lineTo(0.07 * s, -0.46 * s);
+      ctx.lineTo(0.07 * s, -0.2 * s);
+      ctx.lineTo(0.18 * s, -0.04 * s);
+      ctx.lineTo(0.18 * s, 0.44 * s);
+      ctx.lineTo(-0.18 * s, 0.44 * s);
+      ctx.lineTo(-0.18 * s, -0.04 * s);
+      ctx.lineTo(-0.07 * s, -0.2 * s);
+      ctx.closePath();
+    }),
+  // A diner: a fork and a knife.
+  fork: (ctx, s) =>
+    whiteLines(ctx, 0.09 * s, () => {
+      ctx.moveTo(-0.16 * s, 0.42 * s);
+      ctx.lineTo(-0.16 * s, -0.12 * s);
+      ctx.moveTo(-0.28 * s, -0.42 * s);
+      ctx.lineTo(-0.28 * s, -0.12 * s);
+      ctx.lineTo(-0.04 * s, -0.12 * s);
+      ctx.lineTo(-0.04 * s, -0.42 * s);
+      ctx.moveTo(0.2 * s, 0.42 * s);
+      ctx.lineTo(0.2 * s, -0.42 * s);
+    }),
+  // A clothes shop: a shirt.
+  shirt: (ctx, s) =>
+    whiteShape(ctx, () => {
+      ctx.moveTo(-0.14 * s, -0.36 * s);
+      ctx.lineTo(0, -0.26 * s);
+      ctx.lineTo(0.14 * s, -0.36 * s);
+      ctx.lineTo(0.46 * s, -0.14 * s);
+      ctx.lineTo(0.34 * s, 0.06 * s);
+      ctx.lineTo(0.22 * s, 0);
+      ctx.lineTo(0.22 * s, 0.4 * s);
+      ctx.lineTo(-0.22 * s, 0.4 * s);
+      ctx.lineTo(-0.22 * s, 0);
+      ctx.lineTo(-0.34 * s, 0.06 * s);
+      ctx.lineTo(-0.46 * s, -0.14 * s);
+      ctx.closePath();
+    }),
   // The Pier Arcade: a dollar sign, its bar through the S drawn long so that it never reads as the Spray Shack's S.
   $: (ctx, s) => {
     ctx.font = `700 ${Math.round(s * 0.95)}px Rajdhani, sans-serif`;

@@ -68,7 +68,8 @@ void main() {
   #include <fog_vertex>
 }`;
 
-const FRAG = /* glsl */ `
+// (A function: buildings.ts, shopKit.ts and this import one another, and ROOM_MIRROR_GLSL may come after this.)
+const frag = (): string => /* glsl */ `
 #include <common>
 #include <fog_pars_fragment>
 uniform sampler2D uGoods;
@@ -268,7 +269,7 @@ export class PlaceViews {
   }
 
   private build(v: View, k: Kind): void {
-    const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...v.u }, fog: true });
+    const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag(), uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...v.u }, fog: true });
     mat.name = 'shop-room';
     mat.onBeforeCompile = (shader) => patchBuildingFog(shader, this.bu);
     mat.customProgramCacheKey = () => 'gta7-shop-room';

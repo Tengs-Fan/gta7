@@ -7,11 +7,13 @@ import { shopsOf, ALARM, BAGGING, GOODS, HANDS_UP, SHUT, WARY, type Shop } from 
 import type { Sim } from '../../src/sim/sim';
 import { applyExt, parseExt, serializeExt } from '../../src/sim/saveExt';
 import { storefrontPlan } from '../../src/render/city/storefronts';
-import { SHOPS } from '../../src/render/textures';
+import { DOOR_U, SHOPS } from '../../src/render/textures';
+import { frontageSplit } from '../../src/render/city';
+import { OUTFITS, outfitOf } from '../../src/sim/outfits';
 import type { Place } from '../../src/world/shops';
 import { input, makeSim, step, teleport } from './helpers';
 
-const FRONT_NAME: Record<string, string> = { deli: 'DELI' };
+const FRONT_NAME: Record<string, string> = { deli: 'DELI', liquor: 'LIQUOR', diner: 'DINER', clothes: 'SURF SHOP' };
 
 function atPlace(k = 0, opts: { police?: boolean; ambient?: boolean } = {}): { sim: Sim; place: Place; shop: Shop } {
   const sim = makeSim({ police: false, ...opts });
@@ -57,14 +59,40 @@ describe('a room behind the front', () => {
     const sim = makeSim();
     const plan = storefrontPlan(sim.world.layout);
     for (const p of sim.world.places.list) {
-      const f = plan.find((o) => o.building === p.spec.building && o.side === p.spec.side && o.index === p.spec.quad)!;
-      expect(SHOPS[f.shop]!.name).toBe(FRONT_NAME[p.spec.kind]);
-      expect(Math.hypot(f.x - p.at(p.plan.w / 2, 0).x, f.z - p.at(p.plan.w / 2, 0).z)).toBeLessThan(0.01);
-      const t = sim.world.layout.buildings.find((b) => b.id === p.spec.building)!.tiers[0]!;
+      const b = sim.world.layout.buildings.find((o) => o.id === p.spec.building)!;
+      const t = b.tiers[0]!;
+      if (p.spec.kind === 'guns') {
+        // The front a gun shop's wall is split into round its door (render/city/buildings.ts), the door where its POI stands.
+        const poi = sim.world.layout.pois.find((o) => o.id === p.spec.poi)!;
+        const at = (poi.x - p.ax) * p.ux + (poi.z - p.az) * p.uz;
+        const len = p.spec.side === 'N' ? t.maxX - t.minX : t.maxZ - t.minZ;
+        const split = frontageSplit(len, { at, u: DOOR_U[SHOPS.findIndex((o) => o.name === 'GUNS')]!, pull: 2 });
+        expect(b.special).toBe('gunshop');
+        expect(split.door).toBe(p.spec.quad);
+        expect([split.edges[split.door], split.edges[split.door + 1]]).toEqual(p.spec.run);
+        expect(Math.hypot(p.door.x - poi.x, p.door.z - poi.z)).toBeLessThan(3.2);
+      } else {
+        const f = plan.find((o) => o.building === p.spec.building && o.side === p.spec.side && o.index === p.spec.quad)!;
+        expect(SHOPS[f.shop]!.name, p.spec.id).toBe(FRONT_NAME[p.spec.kind]);
+        expect(Math.hypot(f.x - p.at(p.plan.w / 2, 0).x, f.z - p.at(p.plan.w / 2, 0).z)).toBeLessThan(0.01);
+      }
       expect(p.rect.minX).toBeGreaterThan(t.minX);
       expect(p.rect.maxX).toBeLessThan(t.maxX);
       expect(p.rect.minZ).toBeGreaterThan(t.minZ);
       expect(p.rect.maxZ).toBeLessThan(t.maxZ);
+    }
+  });
+
+  it('is walked into from the pavement and up to its counter, every one of them', () => {
+    const sim = makeSim({ police: false });
+    for (const p of sim.world.places.list) {
+      teleport(sim, p.outside.x, p.outside.z);
+      expect(walk(sim, p.inside.x, p.inside.z, 3), p.spec.id).toBeLessThan(0.3);
+      for (let k = 0; k < 20; k++) {
+        const w = p.walk(sim.player.pos.x, sim.player.pos.z, p.pay.x, p.pay.z);
+        walk(sim, w.x, w.z, 2);
+      }
+      expect(Math.hypot(sim.player.pos.x - p.pay.x, sim.player.pos.z - p.pay.z), p.spec.id).toBeLessThan(0.6);
     }
   });
 
@@ -180,13 +208,86 @@ describe('E at a shelf', () => {
     teleport(sim, g.x, g.z);
     sim.player.health = 40;
     sim.progress.money = 10;
-    expect(sim.interactions.prompt()).toContain(GOODS[g.item].name);
+    expect(sim.interactions.prompt()).toContain(GOODS[g.item!].name);
     step(sim, 1 / 60, input({ interact: true }));
-    expect(sim.progress.money).toBe(10 - GOODS[g.item].price);
-    expect(sim.player.health).toBeGreaterThanOrEqual(40 + GOODS[g.item].health);
+    expect(sim.progress.money).toBe(10 - GOODS[g.item!].price);
+    expect(sim.player.health).toBeGreaterThanOrEqual(40 + GOODS[g.item!].health);
     sim.progress.money = 1;
     step(sim, 1 / 60, input({ interact: true }));
     expect(sim.progress.money).toBe(1);
+  });
+});
+
+describe('the other kinds', () => {
+  const at = (kind: string): { sim: Sim; place: Place; shop: Shop } => atPlace(makeSim().world.places.list.findIndex((p) => p.spec.kind === kind));
+
+  it('a diner seats the player at its counter, where he eats, and gets up again', () => {
+    const { sim, place, shop } = at('diner');
+    for (const o of shop.customers) o.c.removed = true;
+    step(sim, 0.1);
+    const g = place.goods[2]!;
+    teleport(sim, g.x, g.z);
+    sim.player.health = 20;
+    sim.progress.money = 50;
+    expect(sim.interactions.prompt()).toContain(GOODS.meal.name);
+    step(sim, 1 / 60, input({ interact: true }));
+    expect(sim.progress.money).toBe(50 - GOODS.meal.price);
+    step(sim, 3);
+    expect(sim.player.sit).toBe(1);
+    expect(Math.hypot(sim.player.pos.x - g.seat!.x, sim.player.pos.z - g.seat!.z)).toBeLessThan(0.05);
+    expect(sim.player.pos.y).toBeCloseTo(place.floor, 1);
+    step(sim, 5);
+    expect(sim.player.sit).toBe(0);
+    expect(sim.player.health).toBeGreaterThan(75);
+    expect(sim.player.health).toBeLessThan(85);
+    expect(walk(sim, place.at(3.8, 4).x, place.at(3.8, 4).z, 3)).toBeLessThan(0.3);
+  });
+
+  it('a clothes shop dresses him, for money once, and the save keeps it', () => {
+    const { sim, place } = at('clothes');
+    teleport(sim, place.goods[1]!.x, place.goods[1]!.z);
+    sim.progress.money = 500;
+    const o = OUTFITS[1]!;
+    expect(sim.interactions.prompt()).toContain(o.name);
+    step(sim, 1 / 60, input({ interact: true }));
+    step(sim, 1.5);
+    expect(outfitOf(sim.player.appearance)).toBe(o);
+    expect(sim.progress.money).toBe(500 - o.price);
+    // The fitting room: back into his own, for nothing.
+    teleport(sim, place.goods[0]!.x, place.goods[0]!.z);
+    step(sim, 1 / 60, input({ interact: true }));
+    step(sim, 1.5);
+    expect(outfitOf(sim.player.appearance)).toBe(OUTFITS[0]);
+    step(sim, 1 / 60, input({ interact: true }));
+    step(sim, 1.5);
+    expect(sim.progress.money).toBe(500 - o.price);
+    const again = makeSim();
+    applyExt(again, parseExt(JSON.parse(JSON.stringify(serializeExt(sim)))));
+    expect(outfitOf(again.player.appearance)).toBe(o);
+  });
+
+  it('a gun shop opens its list at the counter, not to a robber', () => {
+    const { sim, place, shop } = at('guns');
+    let opened = 0;
+    sim.events.on('shopOpen', (e) => (e.poi === place.spec.poi ? opened++ : 0));
+    teleport(sim, place.pay.x, place.pay.z);
+    expect(sim.interactions.prompt()).toContain('Bang Bang Guns');
+    step(sim, 1 / 60, input({ interact: true }));
+    expect(opened).toBe(1);
+    shop.rng.chance = () => false;
+    sim.player.inventory.give('pistol', 60);
+    sim.player.inventory.current = 'pistol';
+    holdUp(sim, shop, 0.2);
+    expect(shop.robbery?.state).toBe('handsUp');
+    step(sim, 1 / 60, input({ interact: true }));
+    expect(opened).toBe(1);
+  });
+
+  it('says nothing to someone on the roof', () => {
+    const { sim, place } = at('deli');
+    teleport(sim, place.goods[0]!.x, place.goods[0]!.z);
+    sim.player.pos.y = 8;
+    expect(sim.interactions.current()).toBeNull();
   });
 });
 

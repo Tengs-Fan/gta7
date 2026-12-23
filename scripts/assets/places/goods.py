@@ -232,5 +232,14 @@ r = random.Random(12)
 for k, (t, pr) in enumerate([('Eggs any way', '6'), ('Short stack', '7'), ('Cud burger', '9'), ('Club sandwich', '8'), ('Meat loaf', '10'), ('Catch of the day', '12'), ('Pie of the day', '4'), ('Coffee, endless', '2'), ('Milk shake', '5'), ('Soup and bread', '6')]):
     u = .06 + (k // 5) * .48; v = .3 + (k % 5) * .145; art.text(t, u, v, .095, (236, 232, 220), SCRIPT, .3, anchor='lm'); art.text('$' + pr, u + .4, v, .095, (242, 201, 76), BOLD, .06, anchor='rm'); [art.rect(u + .27 + q * .012, v + .03, u + .274 + q * .012, v + .037, (130, 130, 124)) for q in range(7)]
 place('menu', art.done(), x, y); x += 516
+# --- the gun shop's: cartridge boxes and a paper target, in what is left of the sheet ------------------------------------------
+for i, (n, sub, a, b, f) in enumerate([('9 mm', '50 CARTRIDGES', 0x1f3a2a, 0xe8c04a, HEAVY), ('12 GAUGE', '25 SHELLS', 0x8a1c18, 0xf4ecd8, COND), ('5.56', '20 ROUNDS', 0x2a2c30, 0xff8a1f, HEAVY), ('.308 WIN', '20 ROUNDS', 0xc9a24a, 0x241c14, SLAB), ('.45 AUTO', '50 CARTRIDGES', 0x1c3f7a, 0xf4f0e4, HEAVY), ('BUCKSHOT', 'DOUBLE OUGHT', 0xd8d2c0, 0x7a1a14, COND)]):
+    art = Art(120, 76, hexc(a)); art.grad(shade(hexc(a), 1.2), shade(hexc(a), .8)); art.rect(0, .74, 1, 1, hexc(b)); art.text(n, .5, .38, .36, hexc(b), f, .86); art.text(sub, .5, .87, .13, hexc(a), BOLD, .8); place(f'ammo{i}', art.done(), 1670 + (i % 3) * 124, 1814 + (i // 3) * 80)
+art = Art(160, 240, (232, 224, 204)); INK = (28, 28, 30)
+art.ell(.5, .2, .13, .11, INK); art.rect(.43, .28, .57, .36, INK); art.rect(.2, .34, .8, .98, INK, .12)
+for k in range(5): art.ell(.5, .6, .26 - k * .05, .174 - k * .0335, [(232, 224, 204), INK][k % 2])
+art.text('SECOND OPINIONS', .5, .03, .045, (150, 40, 30), BOLD, .8)
+for u, v in ((.47, .57), (.55, .63), (.44, .66), (.6, .5), (.52, .19)): art.ell(u, v, .016, .011, (250, 248, 240))
+place('target', art.done(), 1884, 1466)
 print('used', x, y + 344)
 sheet.save(os.path.join(OUT, 'goods.png')); json.dump(cells, open(os.path.join(OUT, 'goods.json'), 'w'))

@@ -2336,7 +2336,7 @@ export class CrowdView {
     }
     a.panic = mode === 'flee';
     a.sit = c.state === 'normal' ? c.sit : 0;
-    a.seatY = BENCH_SIT.hipY;
+    a.seatY = BENCH_SIT.hipY + c.seatLift;
     a.phone = phone ? 1 : 0;
     a.mode = down ? 'fall' : cower && !handsUp ? 'crouch' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.act === 3 ? 'talk' : c.act === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting ? 'text' : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
 

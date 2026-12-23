@@ -155,6 +155,7 @@ export function collideCharacterStatic(c: Character, world: StaticWorld): void {
     if (col.y1 < bottom || col.y0 > top) return;
     // Sitting on a bench is being inside its collider.
     if (c.seatProp >= 0 && col.propIndex === c.seatProp) return;
+    if (c.seatLift > 0 && col.tag === 'fitting') return;
     let hit: boolean;
     if (col.circle) {
       const dx = c.pos.x - col.cx;

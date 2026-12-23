@@ -1379,7 +1379,7 @@ export class GameRenderer {
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId);
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
-      this.markers.syncMarkers(sim.interactions.markers.filter((m) => m.kind !== 'cow' && m.kind !== 'goods' && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
+      this.markers.syncMarkers(sim.interactions.markers.filter((m) => m.kind !== 'cow' && !m.indoors && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
       const objectives = [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives(), ...callerMarks(sim)];
       // One out on the sea (a regatta gate) stands on its surface, not the seabed.
       this.markers.syncObjectives(objectives, (x, z) => Math.max(WATER_Y + seaHeightAt(this.env.sea, x, z), sim.world.groundHeight(x, z)), this.time);

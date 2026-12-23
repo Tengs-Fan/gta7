@@ -2,6 +2,7 @@
 // and drive-in garages (Spray Shack).
 
 import { rectContains, type Poi } from '../world/layout';
+import type { StaticWorld } from '../world/staticWorld';
 import { getActivity } from './activities';
 import { cabTakesEnter } from './activities/cab';
 import { monorailPrompt, rideMonorail } from './activities/monorail';
@@ -10,7 +11,7 @@ import { canTakeVehicle, enterPromptFor } from './entry';
 import { epitaphMarkers, readEpitaph } from './epitaphs';
 import { cowMarkers, cowPrompt, tipCow } from './farms';
 import { answerPayphone } from './payphone';
-import { buyGoods, goodsPrompt } from './shops';
+import { buyGoods, goodsPrompt, placeMarkers, serving } from './shops';
 import { formatMoney } from '../core/math';
 import { BUSINESS_DAILY, BUSINESS_NAME, BUSINESS_PRICE, buyProperty, GARAGE_PRICE, GARAGE_SLOTS, propertyState, storedCars } from './properties';
 import { Inventory } from './entities';
@@ -40,6 +41,8 @@ export interface Marker {
   ref: string;
   /** The kind of the place's radar and map icon (KINDS in ui/mapRender.ts), or none. */
   blip?: string;
+  /** Inside a shop: no beam over it, and not from its roof. */
+  indoors?: boolean;
 }
 
 /** AzuraLink's teal. */
@@ -90,6 +93,12 @@ export function shopItems(): ShopItem[] {
   return items;
 }
 
+/** The marker at a gun shop: at its counter where it is a room, else on the pavement before it. */
+export function gunCounter(world: StaticWorld, poi: { id: string; x: number; z: number }, label: string): Marker {
+  const room = world.places.ofPoi(poi.id);
+  return { id: poi.id, kind: 'gunshop', x: room?.pay.x ?? poi.x, z: room?.pay.z ?? poi.z, radius: 1.5, label, color: 0xff8a1f, ref: poi.id, ...(room ? { indoors: true } : {}) };
+}
+
 export class Interactions {
   readonly markers: Marker[] = [];
   /** The spray bay each slot's car is in and has been served at. */
@@ -97,7 +106,7 @@ export class Interactions {
 
   constructor(private readonly sim: Sim) {
     for (const poi of sim.world.layout.pois) {
-      if (poi.kind === 'gunshop') this.markers.push({ id: poi.id, kind: 'gunshop', x: poi.x, z: poi.z, radius: 1.5, label: 'Press E to shop at Bang Bang Guns', color: 0xff8a1f, ref: poi.id });
+      if (poi.kind === 'gunshop') this.markers.push(gunCounter(sim.world, poi, 'Press E to shop at Bang Bang Guns'));
       if (poi.kind === 'safehouse') this.markers.push({ id: poi.id, kind: 'save', x: poi.x, z: poi.z, radius: 1.5, label: 'Press E to save your game', color: 0x55ccff, ref: poi.id });
     }
     const at = places(sim.world);
@@ -115,16 +124,28 @@ export class Interactions {
     sim.world.layout.monorail.stations.forEach((s, i) => this.markers.push(monorailMarker(s.foot, i, '')));
     // Beside each of Las Lomas County's cows, to tip her at night: in single player only, as the scarecrows count.
     if (!sim.multiplayer) this.markers.push(...cowMarkers(sim.world));
+    // At the shelves, counters and stools of the shops one walks into (shops.ts).
+    for (const p of sim.world.places.list) this.markers.push(...placeMarkers(p));
   }
 
   /** The marker under the player (on foot), if any. `slot` is slot 0 by default. */
   current(slot: PlayerView = this.sim.players[0]!): Marker | null {
     const p = slot.character;
     if (p.state !== 'normal' || slot.down) return null;
+    let shelf: Marker | null = null;
+    let near = Infinity;
     for (const m of this.markers) {
-      if (Math.hypot(m.x - p.pos.x, m.z - p.pos.z) <= m.radius) return m;
+      const d = Math.hypot(m.x - p.pos.x, m.z - p.pos.z);
+      // (Not from the roof over a shop.)
+      if (d > m.radius || (m.indoors && p.pos.y > 2)) continue;
+      if (m.kind !== 'goods') return m;
+      // Shelves and stools stand close together: the nearest.
+      if (d < near) {
+        near = d;
+        shelf = m;
+      }
     }
-    return null;
+    return shelf;
   }
 
   /** The safehouse can restore health and save now; an exited vehicle job can be ended by saving. */
@@ -153,6 +174,7 @@ export class Interactions {
     if (m.kind === 'garage' || m.kind === 'business') return this.propertyPrompt(m.kind);
     if (m.kind === 'monorail') return monorailPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'goods') return goodsPrompt(sim, m);
+    if (m.kind === 'gunshop' && !serving(sim, m.ref)) return null;
     if (m.kind === 'cow') return cowPrompt(sim, Number(m.ref));
     if (m.kind === 'exportBoard') return sim.activities.job?.kind === 'carExport' ? "Press E to read Lou's export list" : m.label;
     if (m.kind === 'save') {
@@ -248,6 +270,7 @@ export class Interactions {
     }
     switch (m.kind) {
       case 'gunshop':
+        if (!serving(sim, m.ref)) return;
         sim.events.emit('shopOpen', { poi: m.ref, ...slot.tag });
         break;
       case 'save':

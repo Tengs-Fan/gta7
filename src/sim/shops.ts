@@ -13,6 +13,7 @@ import { Rng } from '../core/rng';
 import { moveAngleTowards } from '../core/math';
 import type { GoodsKind, Place, PlaceKind, Spot } from '../world/shops';
 import { isWoman, randomAppearance } from './appearance';
+import { nextOutfit, ownedOutfits, wear, type Outfit } from './outfits';
 import { makeBrain } from './brains';
 import { Character } from './entities';
 import type { Marker } from './interactions';
@@ -49,24 +50,43 @@ export const GOODS: Readonly<Record<GoodsKind, { name: string; price: number; he
   drink: { name: 'a cold drink', price: 3, health: 15 },
   snack: { name: 'a snack', price: 4, health: 20 },
   coffee: { name: 'a coffee', price: 2, health: 10 },
+  beer: { name: 'a cold beer', price: 4, health: 10 },
+  bottle: { name: 'a bottle of something strong', price: 18, health: 35 },
+  meal: { name: 'the plate of the day', price: 9, health: 60 },
+  // Priced by what hangs there (outfits.ts).
+  outfit: { name: 'new clothes', price: 0, health: 0 },
 };
+/** A meal on a stool (s): sitting down, eating till, and up again by. */
+const SAT = 0.9;
+const EATEN = 6;
+const UP = 6.8;
+/** How much higher than a bench a diner's stool is (m). */
+const STOOL = 0.27;
+/** The screen is dark this long after the player reaches for new clothes (s). */
+const DRESS = 0.5;
 /** What the till holds ($), from and to, by kind of shop, and how many customers it draws at most. */
 const TILL: Readonly<Record<PlaceKind, { from: number; to: number; customers: number }>> = {
   deli: { from: 240, to: 520, customers: 2 },
   liquor: { from: 380, to: 760, customers: 1 },
   diner: { from: 180, to: 420, customers: 2 },
   clothes: { from: 320, to: 680, customers: 2 },
+  guns: { from: 620, to: 1250, customers: 1 },
 };
-/** How likely the clerk pulls a gun, and in a wary shop. */
+/** How likely the clerk pulls a gun, and in a wary shop; who sells them is likelier to. */
 const DRAW = 0.12;
 const DRAW_WARY = 0.45;
+const DRAW_GUNS = 0.6;
 
 /** Who speaks for the shop, by the clerk's sex (each a voice of their own: scripts/assets/speech). */
 export const CLERK = 'Clerk';
 export const CASHIER = 'Cashier';
-export type ClerkLine = 'greet' | 'thanks' | 'wary' | 'hands' | 'bag' | 'done' | 'draw' | 'shut';
+export type ClerkLine = 'greet' | 'greetLiquor' | 'greetDiner' | 'greetClothes' | 'greetGuns' | 'thanks' | 'wary' | 'hands' | 'bag' | 'done' | 'draw' | 'shut';
 export const CLERK_LINES: Readonly<Record<ClerkLine, readonly string[]>> = {
   greet: ['Hey there. Coffee is fresh, more or less.', 'Afternoon, evening, whatever it is. Come on in.', 'Hi. Cold drinks are at the back.'],
+  greetLiquor: ['Evening. Red is on the left, regret is on the right.', 'If you are driving, buy chips.'],
+  greetDiner: ['Sit anywhere. The stools are friendlier than the coffee.', 'Kitchen is open. So are the eggs.'],
+  greetClothes: ['Welcome in. Fitting room is at the back.', 'That jacket has seen things. Let us fix that.'],
+  greetGuns: ['Welcome to Bang Bang. Look with your eyes first.', 'Help you find something loud?'],
   thanks: ['Thanks. Have a good one.', 'There you go. Mind the step.'],
   wary: ['You again? Keep your hands where I can see them.'],
   hands: ['Whoa, whoa! Okay! Do not shoot!', 'Easy! Take whatever you want!'],
@@ -75,6 +95,9 @@ export const CLERK_LINES: Readonly<Record<ClerkLine, readonly string[]>> = {
   draw: ['Not today, pal!'],
   shut: ['We are closed. Out, please.'],
 };
+
+/** How each kind of shop greets who comes in. */
+const GREET: Readonly<Record<PlaceKind, ClerkLine>> = { deli: 'greet', liquor: 'greetLiquor', diner: 'greetDiner', clothes: 'greetClothes', guns: 'greetGuns' };
 
 type CustomerState = 'toShelf' | 'browse' | 'toPay' | 'pay' | 'leave' | 'cower' | 'run';
 
@@ -113,7 +136,10 @@ export interface Shop {
   /** Players in the room at the last step (slot ids). */
   within: Set<number>;
   nextId: number;
-  markers: Marker[];
+  /** Players on the stools (slot ids), at which, and since when (s). */
+  meals: Array<{ slot: number; at: number; time: number }>;
+  /** The player changing his clothes, single player only. */
+  dressing: { outfit: Outfit; timer: number } | null;
 }
 
 const shops = new WeakMap<Sim, Shop[]>();
@@ -140,10 +166,10 @@ export function shopsOf(sim: Sim): Shop[] {
       talk: 0,
       within: new Set<number>(),
       nextId: FIRST_ID + place.index * 1000,
-      markers: placeMarkers(place),
+      meals: [],
+      dressing: null,
     }));
     shops.set(sim, list);
-    for (const s of list) sim.interactions.markers.push(...s.markers);
   }
   return list;
 }
@@ -155,17 +181,35 @@ export function shopSeen(view: object, place: Place): { shut: boolean; bag: numb
 }
 
 export const goodsLabel = (item: GoodsKind): string => `Press E to buy ${GOODS[item].name} ($${GOODS[item].price})`;
+/** What the clothes shop's racks say in a multiplayer room, where a player's colours tell who he is. */
+export const MP_NO_OUTFITS = 'New clothes are for sale in single player only.';
 
-/** The markers of a shop's shelves; the first carries the shop's icon on the map. */
+/** The markers of a shop's shelves; the first carries the shop's icon on the map (a gun shop has its own). */
 export function placeMarkers(place: Place): Marker[] {
-  return place.goods.map((g, i) => ({ id: `${place.spec.id}:${i}`, kind: 'goods', x: g.x, z: g.z, radius: 0.85, label: goodsLabel(g.item), color: 0xf2c94c, ref: `${place.index}:${i}`, ...(i === 0 ? { blip: place.spec.kind } : {}) }));
+  const out: Marker[] = [];
+  place.goods.forEach((g, i) => {
+    if (!g.item) return;
+    out.push({ id: `${place.spec.id}:${i}`, kind: 'goods', x: g.x, z: g.z, radius: 0.85, label: g.item === 'outfit' ? MP_NO_OUTFITS : goodsLabel(g.item), color: 0xf2c94c, ref: `${place.index}:${i}`, indoors: true, ...(out.length ? {} : { blip: place.spec.kind }) });
+  });
+  return out;
 }
 
-/** What the marker of a shelf says to `slot`: null while the shop has other things on its mind. */
+/** Whether somebody has the stool at the shop's `i`-th goods spot. */
+const taken = (s: Shop, i: number): boolean => s.meals.some((m) => m.at === i) || s.customers.some((o) => o.shelf === i && o.state === 'browse' && !!s.place.goods[i]!.seat);
+
+/** What the marker of a shelf says to the player: null while the shop has other things on its mind. */
 export function goodsPrompt(sim: Sim, m: Marker): string | null {
   const [s, i] = shelfOf(sim, m);
-  if (s.robbery) return null;
-  return s.clerk?.alive ? goodsLabel(s.place.goods[i]!.item) : `Press E to take ${GOODS[s.place.goods[i]!.item].name}`;
+  const { item } = s.place.goods[i]!;
+  if (!item || s.robbery || s.dressing || taken(s, i)) return null;
+  if (item === 'outfit') {
+    if (sim.multiplayer) return MP_NO_OUTFITS;
+    const o = nextOutfit(sim, i);
+    if (!o || !s.clerk?.alive) return null;
+    return `Press E to put on the ${o.name}${ownedOutfits(sim).has(o.id) ? '' : ` ($${o.price})`}`;
+  }
+  if (item === 'meal' && !s.clerk?.alive) return null;
+  return s.clerk?.alive ? goodsLabel(item) : `Press E to take ${GOODS[item].name}`;
 }
 
 function shelfOf(sim: Sim, m: Marker): [Shop, number] {
@@ -173,21 +217,64 @@ function shelfOf(sim: Sim, m: Marker): [Shop, number] {
   return [shopsOf(sim)[p]!, i];
 }
 
-/** `slot` presses E at a shelf: he pays for a drink or a snack and has it there and then. */
+/** `slot` presses E at a shelf: he pays for a drink or a snack and has it there and then; at a diner's stool he sits down to eat. */
 export function buyGoods(sim: Sim, slot: PlayerView, m: Marker): void {
   const [s, i] = shelfOf(sim, m);
-  if (s.robbery) return;
-  const g = GOODS[s.place.goods[i]!.item];
+  const { item, seat } = s.place.goods[i]!;
+  if (!item || goodsPrompt(sim, m) === null || (item === 'outfit' && sim.multiplayer)) return;
+  const outfit = item === 'outfit' ? nextOutfit(sim, i)! : null;
+  const g = GOODS[item];
+  const price = outfit ? (ownedOutfits(sim).has(outfit.id) ? 0 : outfit.price) : g.price;
   const p = slot.character;
-  const sold = !!s.clerk?.alive;
-  if (sold && !slot.progress.spend(g.price)) {
-    sim.events.emit('message', { text: `You can't afford ${g.name} ($${g.price}).`, duration: 2.5, ...slot.tag });
+  const sold = !!s.clerk?.alive && price > 0;
+  if (sold && !slot.progress.spend(price)) {
+    sim.events.emit('message', { text: `You can't afford ${outfit ? `the ${outfit.name}` : g.name} ($${price}).`, duration: 2.5, ...slot.tag });
     return;
   }
-  p.health = Math.min(p.maxHealth, p.health + g.health);
-  if (sold) sim.events.emit('money', { amount: -g.price, ...slot.tag });
-  sim.events.emit('pickup', { kind: 'health', x: p.pos.x, y: p.pos.y + 1, z: p.pos.z });
+  if (sold) sim.events.emit('money', { amount: -price, ...slot.tag });
+  if (outfit) {
+    s.dressing = { outfit, timer: DRESS };
+    sim.players[0]!.controlLock = 2 * DRESS;
+    sim.events.emit('fade', { duration: 2 * DRESS, ...slot.tag });
+  } else if (seat && !sim.multiplayer) s.meals.push({ slot: slot.id, at: i, time: 0 });
+  else {
+    p.health = Math.min(p.maxHealth, p.health + g.health);
+    sim.events.emit('pickup', { kind: 'health', x: p.pos.x, y: p.pos.y + 1, z: p.pos.z });
+  }
   if (sold && s.talk <= 0 && s.rng.chance(0.5)) say(sim, s, 'thanks', slot.tag);
+}
+
+/** Puts `c` on the stool of the `i`-th goods spot, `sit` of the way down (0: on his feet before it). */
+function perch(p: Place, c: Character, i: number, sit: number): void {
+  const at = p.goods[i]!;
+  const { seat } = at;
+  if (!seat) return;
+  const k = sit * sit * (3 - 2 * sit);
+  c.pos.x = at.x + (seat.x - at.x) * k;
+  c.pos.z = at.z + (seat.z - at.z) * k;
+  c.vel.x = c.vel.z = 0;
+  c.moveSpeed = 0;
+  c.heading = seat.heading;
+  c.sit = sit;
+  c.seatLift = STOOL * k;
+}
+
+/** The players at their meals. */
+function updateMeals(sim: Sim, s: Shop, dt: number): void {
+  s.meals = s.meals.filter((m) => {
+    const slot = sim.players.find((o) => o.id === m.slot);
+    if (!slot) return false;
+    const c = slot.character;
+    if (slot.down || c.state !== 'normal') {
+      c.sit = c.seatLift = 0;
+      return false;
+    }
+    m.time += dt;
+    slot.controlLock = Math.max(slot.controlLock, 0.1);
+    perch(s.place, c, m.at, m.time < SAT ? m.time / SAT : m.time < EATEN ? 1 : Math.max(0, 1 - (m.time - EATEN) / (UP - EATEN)));
+    if (m.time > SAT && m.time <= EATEN) c.health = Math.min(c.maxHealth, c.health + (GOODS.meal.health * dt) / (EATEN - SAT));
+    return m.time < UP;
+  });
 }
 
 /** The clerk says a line of `kind` to one player. */
@@ -230,7 +317,7 @@ function shelfHeading(p: Place, i: number): number {
 function freeShelf(s: Shop): number {
   for (let k = 0; k < 8; k++) {
     const i = s.rng.int(0, s.place.goods.length - 1);
-    if (!s.customers.some((o) => o.shelf === i)) return i;
+    if (!s.customers.some((o) => o.shelf === i) && !s.meals.some((m) => m.at === i)) return i;
   }
   return 0;
 }
@@ -246,7 +333,7 @@ function staff(sim: Sim, s: Shop): void {
   const n = s.rng.int(1, TILL[p.spec.kind].customers);
   for (let k = 0; k < n; k++) {
     const shelf = freeShelf(s);
-    s.customers.push({ c: person(sim, s, p.goods[shelf]!, shelfHeading(p, shelf)), state: 'browse', timer: s.rng.range(5, 18), shelf, left: s.rng.int(0, 2) });
+    s.customers.push({ c: person(sim, s, p.goods[shelf]!, shelfHeading(p, shelf)), state: 'browse', timer: p.goods[shelf]!.seat ? s.rng.range(15, 50) : s.rng.range(5, 18), shelf, left: s.rng.int(0, 2) });
   }
   s.nextCustomer = s.rng.range(15, 40);
 }
@@ -261,6 +348,7 @@ function clear(s: Shop): void {
   }
   s.clerk = null;
   s.customers = [];
+  s.meals = [];
   s.staffed = false;
   s.robbery = null;
   s.bag = 0;
@@ -271,6 +359,7 @@ function release(c: Character): void {
   c.persistent = false;
   c.owner = 'ped';
   c.act = 0;
+  c.sit = c.seatLift = 0;
   if (c.brain) c.brain.indoors = false;
 }
 
@@ -314,7 +403,7 @@ function raise(sim: Sim, s: Shop, slot: PlayerSlot | undefined): void {
   s.alarm = ALARM;
   const at = s.place.till;
   sim.events.emit('shopAlarm', { x: at.x, y: at.y + 1.8, z: at.z, seconds: ALARM });
-  slot?.wanted.crime('robbery', at.x, at.z);
+  slot?.wanted.crime('robbery', at.x, at.z, slot);
 }
 
 function scatter(s: Shop, slot: PlayerSlot): void {
@@ -326,6 +415,7 @@ function scatter(s: Shop, slot: PlayerSlot): void {
     const barred = Math.hypot(p.x - door.x, p.z - door.z) < Math.hypot(o.c.pos.x - door.x, o.c.pos.z - door.z);
     o.state = barred || s.rng.chance(0.5) ? 'cower' : 'run';
     o.timer = s.rng.range(0.2, 0.9);
+    if (o.c.sit > 0) perch(s.place, o.c, o.shelf, 0);
     o.c.brain!.threat = slot.character;
   }
 }
@@ -355,7 +445,7 @@ function updateHoldUp(sim: Sim, s: Shop, dt: number): void {
     const by = inRoom.find((slot) => aimsAt(sim, slot, clerk) || (armed(slot) && slot.character.shotTimer > 0));
     if (!by) return;
     scatter(s, by);
-    if (s.rng.chance(s.wary > 0 ? DRAW_WARY : DRAW)) {
+    if (s.rng.chance(s.place.spec.kind === 'guns' ? DRAW_GUNS : s.wary > 0 ? DRAW_WARY : DRAW)) {
       say(sim, s, 'draw', by.tag);
       clerk.inventory.give('pistol', 36);
       b.accuracy = 0.4;
@@ -456,12 +546,19 @@ function updateCustomer(sim: Sim, s: Shop, o: Customer, dt: number): void {
   switch (o.state) {
     case 'toShelf':
       if (walkTo(sim, c, p.goods[o.shelf]!, 1.25 * b.speedMul, dt)) {
-        o.state = 'browse';
-        o.timer = s.rng.range(5, 14);
+        // (The player took the stool on his way there.)
+        if (s.meals.some((m) => m.at === o.shelf)) o.shelf = freeShelf(s);
+        else {
+          o.state = 'browse';
+          o.timer = p.goods[o.shelf]!.seat ? s.rng.range(25, 60) : s.rng.range(5, 14);
+        }
       }
       break;
     case 'browse':
-      stand(c, shelfHeading(p, o.shelf), dt);
+      if (p.goods[o.shelf]!.seat) {
+        perch(p, c, o.shelf, Math.min(1, Math.max(0, c.sit + (o.timer > 0 ? dt / SAT : -dt / (UP - EATEN)))));
+        if (o.timer <= 0 && c.sit > 0) break;
+      } else stand(c, shelfHeading(p, o.shelf), dt);
       if (o.timer > 0) break;
       if (s.closing) o.state = 'leave';
       else if (o.left > 0) {
@@ -530,6 +627,12 @@ function invite(sim: Sim, s: Shop): void {
   }
 }
 
+/** Whether the gun shop at the layout's `poi` serves now: not while it is held up, or its seller is gone. */
+export function serving(sim: Sim, poi: string): boolean {
+  const s = shopsOf(sim).find((o) => o.place.spec.poi === poi);
+  return !s || (!s.robbery && !s.closing && s.shut <= 0 && (!s.staffed || !!s.clerk?.alive));
+}
+
 /** The bell over the door. */
 function bell(sim: Sim, s: Shop): void {
   sim.events.emit('shopSound', { x: s.place.door.x, y: s.place.floor + 2.2, z: s.place.door.z, kind: 'bell' });
@@ -547,7 +650,7 @@ function updateVisits(sim: Sim, s: Shop): void {
     }
     s.within.add(slot.id);
     bell(sim, s);
-    if (s.clerk && ours(s.clerk) && !s.robbery && !s.closing && s.talk <= 0) say(sim, s, s.wary > 0 ? 'wary' : 'greet', slot.tag);
+    if (s.clerk && ours(s.clerk) && !s.robbery && !s.closing && s.talk <= 0) say(sim, s, s.wary > 0 ? 'wary' : GREET[s.place.spec.kind], slot.tag);
   }
   if (s.within.size > sim.players.length) for (const id of [...s.within]) if (!sim.players.some((o) => o.id === id)) s.within.delete(id);
 }
@@ -578,6 +681,11 @@ function updateShop(sim: Sim, s: Shop, dt: number): void {
     staff(sim, s);
   }
   updateVisits(sim, s);
+  updateMeals(sim, s, dt);
+  if (s.dressing && (s.dressing.timer -= dt) <= 0) {
+    wear(sim, s.dressing.outfit);
+    s.dressing = null;
+  }
   updateHoldUp(sim, s, dt);
   updateClerk(sim, s, dt);
   s.customers = s.customers.filter((o) => {
@@ -587,7 +695,11 @@ function updateShop(sim: Sim, s: Shop, dt: number): void {
     release(o.c);
     return false;
   });
-  for (const o of s.customers) if (ours(o.c)) updateCustomer(sim, s, o, dt);
+  for (const o of s.customers) {
+    if (ours(o.c)) updateCustomer(sim, s, o, dt);
+    // Knocked off his stool, or up from it in a hurry.
+    else o.c.sit = o.c.seatLift = 0;
+  }
   if (s.closing) {
     if (s.within.size === 0 && s.alarm <= 0 && !s.customers.some((o) => s.place.contains(o.c.pos.x, o.c.pos.z)) && !(near < 12 && sim.isVisible(s.place.till.x, s.place.floor, s.place.till.z))) {
       clear(s);
@@ -615,7 +727,6 @@ registerSystem({
     for (const s of list) {
       clear(s);
       sim.world.places.setShut(s.place, false);
-      for (const m of s.markers) if (sim.interactions.markers.includes(m)) sim.interactions.markers.splice(sim.interactions.markers.indexOf(m), 1);
     }
     shops.delete(sim);
   },

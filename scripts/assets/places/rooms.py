@@ -84,7 +84,9 @@ def bag(fr, a, o, z, w, h, cell, r):
     m.add(pts, nrm, uv, [1, 1, 1], GOODS, .55, 0, [(3 * i + j, 3 * i + 3 + j, 3 * i + 4 + j, 3 * i + 1 + j) for i in range(3) for j in range(2)])
 def can(fr, a, o, z, cell, r, rad=.033, h=.12, seg=6): lathe(fr, a, o, z, [(rad, 0), (rad, h - .01), (rad * .84, h)], cell=cell, seg=seg, turn=r.uniform(-.06, .06)); disc(fr, a, o, z + h, rad * .84, seg=6)
 def bottle(fr, a, o, z, h, rad, tint, label, r, neck=.34, cap=0xc8c8c4, seg=6):
-    n = rad * neck; s = h * .6; lathe(fr, a, o, z, [(rad, 0), (rad, h * .16), (rad * 1.01, h * .5), (rad, s), (n * 1.25, h * .74), (n, h * .9)], tint, gloss=.8, seg=seg, band=(1, label), turn=r.uniform(-.05, .05)); lathe(fr, a, o, z, [(n * 1.15, h * .9), (n * 1.15, h), (0.001, h + .001)], cap, gloss=.4, seg=4)
+    n = rad * neck; s = h * .6
+    if seg == 3: lathe(fr, a, o, z, [(rad, 0), (rad, s), (n, h * .78), (n, h)], tint, gloss=.8, seg=3); return
+    lathe(fr, a, o, z, [(rad, 0), (rad, h * .16), (rad * 1.01, h * .5), (rad, s), (n * 1.25, h * .74), (n, h * .9)], tint, gloss=.8, seg=seg, band=(1, label), turn=r.uniform(-.05, .05)); lathe(fr, a, o, z, [(n * 1.15, h * .9), (n * 1.15, h), (0.001, h + .001)], cap, gloss=.4, seg=4)
 
 DRY = [('packet', [f'box{i}' for i in (0, 1, 2, 3, 8, 9, 14, 15, 18)], .17, .245, .06), ('packet', [f'box{i}' for i in (4, 5, 16, 17)], .1, .2, .05), ('can', [f'can{i}' for i in range(8, 16)], .038, .11), ('bottle', ['label13', 'label14'], .034, .2)]
 HOME = [('packet', [f'box{i}' for i in (6, 7, 11, 12, 13, 19)], .15, .21, .07), ('bottle', ['label15'], .042, .27), ('can', ['can15', 'can9'], .038, .11)]
@@ -160,7 +162,7 @@ def model(name, x, y, z, face=0, size=None, tris=1500, cell=None, tint=0xffffff,
 # --- the shell -----------------------------------------------------------------------------------------------------------------
 PANELS = []
 def shell(floor=LINO, ftint=0xffffff, wall=PLASTER, wtint=0xd9d2be, dado=None, ceil=CEIL, ctint=0xffffff, skirt=0x3a3833, header=0xc9c2b0, frame=0x2a2b2c, fgloss=.42):
-    dx, dh = P['door']['x'], P['door']['half']; y0 = .1; top = F['top']; bulk = F['bulk']; a1 = dx - dh - .16
+    dx, dh = P['door']['x'], P['door']['half']; y0 = .1; top = F['top']; bulk = F['bulk']; a0, a1 = (0, dx - dh - .16) if dx > W / 2 else (dx + dh + .16, W)  # the window's run, left or right of the door
     quad(WORLD, [(0, 0, 0), (W, 0, 0), (W, -D, 0), (0, -D, 0)], (0, 0, 1), floor, ftint, fgloss); quad(WORLD, [(0, -D, H), (W, -D, H), (W, 0, H), (0, 0, H)], (0, 0, -1), ceil, ctint)
     for fr, L in ((Frame(0, 0, 1, 0), D), (Frame(W, D, -1, 0), D), (Frame(0, D, 0, -1), W)):
         z0 = 0
@@ -169,13 +171,13 @@ def shell(floor=LINO, ftint=0xffffff, wall=PLASTER, wtint=0xd9d2be, dado=None, c
     # The front from within: under the window, its frame, the piers, and the wall over it.
     f = Frame(W, y0, 0, 1)  # a runs from the right end
     A = lambda x: W - x
-    quad(f, [(A(a1), 0, 0), (W, 0, 0), (W, 0, bulk), (A(a1), 0, bulk)], (0, 1, 0), wall, wtint); box(f, A(a1), W, -.1, .06, bulk, bulk + .04, PLAIN, frame, .3, 'b')
-    for x0, x1 in ((a1, dx - dh), (dx + dh, W)): quad(f, [(A(x1), 0, 0), (A(x0), 0, 0), (A(x0), 0, H), (A(x1), 0, H)], (0, 1, 0), wall, wtint)
-    quad(f, [(A(a1), 0, top), (W, 0, top), (W, 0, H), (A(a1), 0, H)], (0, 1, 0), wall, header); quad(f, [(A(dx + dh), 0, top), (A(dx - dh), 0, top), (A(dx - dh), 0, H), (A(dx + dh), 0, H)], (0, 1, 0), wall, header)
+    quad(f, [(A(a1), 0, 0), (A(a0), 0, 0), (A(a0), 0, bulk), (A(a1), 0, bulk)], (0, 1, 0), wall, wtint); box(f, A(a1), A(a0), -.1, .06, bulk, bulk + .04, PLAIN, frame, .3, 'b')
+    for x0, x1 in ((a1, dx - dh), (dx + dh, W)) if dx > W / 2 else ((0, dx - dh), (dx + dh, a0)): quad(f, [(A(x1), 0, 0), (A(x0), 0, 0), (A(x0), 0, H), (A(x1), 0, H)], (0, 1, 0), wall, wtint)
+    quad(f, [(A(a1), 0, top), (A(a0), 0, top), (A(a0), 0, H), (A(a1), 0, H)], (0, 1, 0), wall, header); quad(f, [(A(dx + dh), 0, top), (A(dx - dh), 0, top), (A(dx - dh), 0, H), (A(dx + dh), 0, H)], (0, 1, 0), wall, header)
     for x in (dx - dh, dx + dh): s = 1 if x < dx else -1; quad(WORLD, [(x, .06 if s > 0 else -y0, 0), (x, -y0 if s > 0 else .06, 0), (x, -y0 if s > 0 else .06, top), (x, .06 if s > 0 else -y0, top)], (s, 0, 0), PLAIN, frame, .2)
     n = F['bays']
-    for i in range(n + 1): x = a1 * i / n; box(f, A(min(a1, x + .025)), A(max(0, x - .025)), -.1, .0, bulk, top, PLAIN, frame, .3, 'btu')
-    box(f, A(a1), W, -.1, .0, top - .05, top, PLAIN, frame, .3, 'bt'); box(f, A(dx + dh), A(dx - dh), -.1, .0, 2.18, 2.25, PLAIN, frame, .3, 'b')
+    for i in range(n + 1): x = a0 + (a1 - a0) * i / n; box(f, A(min(a1, x + .025)), A(max(a0, x - .025)), -.1, .0, bulk, top, PLAIN, frame, .3, 'btu')
+    box(f, A(a1), A(a0), -.1, .0, top - .05, top, PLAIN, frame, .3, 'bt'); box(f, A(dx + dh), A(dx - dh), -.1, .0, 2.18, 2.25, PLAIN, frame, .3, 'b')
 def lights(rows, cols, sx=1.2, sy=.3, y0=1.1, y1=None, x0=1.2, x1=None, e=1.0, col=(1, .94, .84)):
     y1 = y1 or D - 1.2; x1 = x1 or W - 1.2
     for j in range(rows):
@@ -418,7 +420,74 @@ def clothes():
     for x, y, a, t, l in ((1.25, .62, .15, 0x7a2f28, 0x24262b), (2.25, .6, -.1, 0x2a3a5a, 0xb0a184), (3.2, .64, -.3, 0xc8c0ae, 0x3a4658)): figure(x, y, a, t, l, r)
     box(WORLD, 5.1, 6.34, -1.35, -.25, .002, .014, PLAIN, 0x2b2a28, 0, 'u')
 
-{'deli': deli, 'liquor': liquor, 'diner': diner, 'clothes': clothes}[KIND]()
+ARMS = None
+def arm(kind, f, a, o, z, left=True, up=False, tint=1):
+    """One of the game's own weapons (arms.ts), its side to the looker: its muzzle to the left (or right), or `up`; or lying flat on a shelf."""
+    global ARMS
+    ARMS = ARMS or json.load(open(f'{OUT}/arms.json')); g = ARMS[kind]; p, q, c = (np.array(g[k]).reshape(-1, 3) for k in 'pnc')
+    def turn(v):  # the weapon's (x to its left, y up, z along the barrel) to (a, o, z)
+        x, y, zz = v[:, 0], v[:, 1], v[:, 2]; s = -1 if left else 1
+        if up == 'flat': return np.stack([s * zz, y, x * s], 1)
+        if up: return np.stack([-y, x, zz], 1)
+        return np.stack([s * zz, -x * s, y], 1)
+    P3, N3 = turn(p), turn(q); b = len(MG.p); MG.p += [f.at(a + v[0], o + v[1], z + v[2]) for v in P3]; MG.n += [f.dir(*v) for v in N3]; MG.uv += [cell_uv('plain', .5, .5)] * len(p); MG.t += [[float(k) for k in np.minimum(1, v * tint)] for v in c]; MG.m += [(GOODS, .55, 0)] * len(p)
+    for t in np.array(g['i']).reshape(-1, 3):
+        w = np.cross(P3[t[1]] - P3[t[0]], P3[t[2]] - P3[t[0]]); MG.f.append(tuple(b + int(k) for k in (t if np.dot(w, N3[t].sum(0)) < 0 else t[::-1])))  # (a, o, z is left-handed)
+
+def guns():
+    s = SOL; shell(floor=LINO, ftint=0xb0a898, wall=PLASTER, wtint=0xc2b69c, dado=(1.05, LAM, 0x5e4630, 0x2a2420), header=0x8f836c, frame=0x1c1d1e, fgloss=.3); r = random.Random(41); lights(2, 1, sx=1.3, sy=.32, x0=2.5, x1=2.5, y0=1.9, y1=4.5, e=2.3, col=(1, .93, .82))
+    # The wall he stands before: long guns on pegs over a run of drawers, lit from above.
+    fw = Frame(0, D, 0, -1); quad(fw, [(.1, .02, .95), (W - .1, .02, .95), (W - .1, .02, 2.55), (.1, .02, 2.55)], (0, 1, 0), PEG, 0x8a7a64, .1); box(fw, .06, W - .06, .0, .05, 2.55, 2.6, LAM, 0x3e2c1e, .3, 'b')
+    rows = [(2.32, ['sniper', 'rifle', 'rifle', 'rifle']), (2.02, ['rifle', 'shotgun', 'shotgun', 'rifle']), (1.74, ['shotgun', 'rifle', 'sniper', 'shotgun']), (1.46, ['smg', 'smg', 'smg', 'smg', 'smg', 'smg', 'smg']), (1.16, ['pistol'] * 10)]
+    for z, ks in rows:
+        w = (W - .5) / len(ks)
+        for k, kind in enumerate(ks):
+            a = .25 + w * (k + .5); lo = {'sniper': .37, 'rifle': .22, 'shotgun': .25, 'smg': .16, 'pistol': .09}[kind]; arm(kind, fw, a + lo, .075, z, tint=.42)
+            for q in ((-.2, .2) if len(ks) < 5 else (0,)): box(fw, a + q - .006, a + q + .006, .02, .1, z - .045, z - .033, METAL, 0xc8ccce, .5, 'b')
+            quad(fw, [(a - .05, .026, z - .15), (a + .03, .026, z - .15), (a + .03, .026, z - .11), (a - .05, .026, z - .11)], (0, 1, 0), cell='tickets', uv=[(.1, 0), (.2, 0), (.2, 1), (.1, 1)], mesh=MG)
+    PANELS.append((W / 2, D - .95, H - .08, 4.2, .12, 2.6, (1, .9, .74))); box(fw, .4, W - .4, .68, .82, H - .06, H, PLAIN, 0x1c1d1e, .2, 't')
+    b = s['backbar']; box(fw, 0, W, 0, .4, 0, b['h'] - .04, LAM, 0x4a3422, .2, 'bu'); box(fw, 0, W, 0, .42, b['h'] - .04, b['h'], LAM, 0x6b4a30, .45, 'b')
+    for k in range(6):
+        for z in (.08, .34, .6): a = .04 + k * (W - .08) / 6; box(fw, a + .02, a + (W - .08) / 6 - .02, .4, .415, z, z + .23, LAM, 0x5e432c, .3, 'b'); box(fw, a + .34, a + .46, .415, .435, z + .11, z + .125, METAL, 0xb8bcbe, .6, 'b')
+    for k in range(13):
+        a = .2 + k * .36
+        for j in range(r.randint(1, 4)): box(shift(fw, a + r.uniform(-.01, .01), .3), 0, .17, -.1, 0, b['h'] + j * .078, b['h'] + .075 + j * .078, GOODS, 0x2a2a2a, .2, 'bu', front=f'ammo{r.randrange(6)}', mesh=MG, side='plain')
+    picture(fw, W / 2, 2.84, 2.6, .3, 'boardGuns', .04, 0x141414, emit=.5)
+    # The counter: a glass case with pistols on felt, lit within.
+    c = s['counter']; f = Frame(c['x0'], c['d0'], 0, -1); L, dp, h = c['x1'] - c['x0'], c['d1'] - c['d0'], c['h']; box(f, 0, L, -dp, 0, 0, .42, LAM, 0x4a3422, .2, 'u'); quad(f, [(0, -.02, .43), (L, -.02, .43), (L, -dp + .04, .43), (0, -dp + .04, .43)], (0, 0, 1), PLAIN, 0x3a1c1c, 0); quad(f, [(0, -dp + .04, .42), (L, -dp + .04, .42), (L, -dp + .04, h - .05), (0, -dp + .04, h - .05)], (0, 1, 0), PLAIN, 0x6a5a48, .1); box(f, 0, L, -dp + .04, -.12, .72, .73, PLAIN, 0x9ab0b0, .8, 'b')
+    for z, o in ((.45, -.26), (.75, -.34)):
+        for k in range(9): arm('pistol' if (k + int(z > .5)) % 4 else 'smg', f, .3 + k * .43, o, z, up='flat', tint=.5)
+    for a in (0, L / 3, 2 * L / 3, L): box(f, max(0, a - .012), min(L, a + .012), -.03, 0, .42, h - .05, METAL, 0xb8bcbe, .6, 'btu')
+    box(f, 0, L, -dp, .02, h - .05, h, PLAIN, 0x24211e, .75, ''); box(f, L - .02, L, -dp, 0, .42, h, LAM, 0x4a3422, .2, 'btu'); glass(f, .012, L - .012, -.008, .43, h - .055); quad(f, [(.05, -.05, h - .055), (.05, -.08, h - .055), (L - .05, -.08, h - .055), (L - .05, -.05, h - .055)], (0, 0, -1), PLAIN, 0xfff2dc, 0, 1); PANELS.append((L / 2, c['d0'] + .1, h - .075, L - .2, .05, 1.6, (1, .92, .78)))
+    till(P['till'], 0); box(f, 1.6, 2.5, -.45, -.08, h, h + .006, PLAIN, 0x1f3a2a, .02); arm('rifle', f, 2.1, -.24, h + .035, up='flat', tint=.42); [box(shift(f, .5 + k * .2, -.2), 0, .17, -.1, 0, h, h + .076, GOODS, 0x2a2a2a, .2, 'u', front=f'ammo{k}', mesh=MG, side='plain') for k in range(3)]
+    # Long guns stood in a rack along the wall, a chain across them.
+    w = s['rackL']; fl = Frame(0, w['d0'], 1, 0); L = w['d1'] - w['d0']; quad(fl, [(0, .01, 0), (L, .01, 0), (L, .01, 2.0), (0, .01, 2.0)], (0, 1, 0), LAM, 0x5e432c, .2); box(fl, 0, L, 0, .34, .0, .32, LAM, 0x4a3422, .2, 'bu'); box(fl, 0, L, 0, .16, 1.12, 1.17, LAM, 0x6b4a30, .3, 'b'); [box(fl, a, a + .03, 0, .34, 0, 2.05, LAM, 0x4a3422, .2, 'bu') for a in (0, L - .03)]; box(fl, 0, L, 0, .34, 2.0, 2.05, LAM, 0x4a3422, .2, 'b')
+    for k in range(13): arm(['shotgun', 'rifle', 'sniper', 'shotgun'][k % 4], fl, .18 + k * .2, .19, .32 + {'shotgun': .26, 'rifle': .26, 'sniper': .28}[['shotgun', 'rifle', 'sniper', 'shotgun'][k % 4]], up=True, tint=.42)
+    lathe_h(fl, .03, L - .03, .26, .95, .006, 0xd0d4d6)
+    # Cartridges by the shelf-full, boots and bags under them.
+    w = s['shelfR']; L = w['d1'] - w['d0']; fr = Frame(W, w['d1'], -1, 0); n = 3; dw = w['x1'] - w['x0']
+    for k in range(n):
+        shelves(shift(fr, k * L / n, 0), L / n, dw, [.16, .56, .92, 1.26, 1.6], 2.05, [('packet', [f'ammo{i}' for i in range(6)], .16, .1, .1)], 140 + k, back=PEG, tint=0x8a7a64, frame=0x3a3c3e)
+        for z in (.16, .56, .92, 1.26, 1.6): [packet(shift(fr, k * L / n, dw - .1), .04 + j * .168, 0, z + .105, .16, .095, .1, f'ammo{r.randrange(6)}', r) for j in range(6) if r.random() < .55]
+    # The case in the middle: knives and grenades under glass.
+    t = s['case']; tw, tl = t['x1'] - t['x0'], t['d1'] - t['d0']; h = t['h']; f = Frame(t['x0'], t['d0'], 0, -1); box(f, 0, tw, -tl, 0, 0, .7, LAM, 0x4a3422, .2, 'tu'); quad(f, [(0, 0, .7), (tw, 0, .7), (tw, -tl, .7), (0, -tl, .7)], (0, 0, 1), PLAIN, 0x24382c, .02)
+    for a in (0, tw - .025):
+        for o in (0, -tl + .025): box(f, a, a + .025, o - .025, o, .7, h, METAL, 0xb8bcbe, .6, 'tu')
+    for a0, a1, o0, o1 in ((0, tw, -.025, 0), (0, tw, -tl, -tl + .025), (0, .025, -tl, 0), (tw - .025, tw, -tl, 0)): box(f, a0, a1, o0, o1, h - .025, h, METAL, 0xb8bcbe, .6)
+    fs = Frame(t['x0'], t['d1'], -1, 0); q = Frame(t['x1'], t['d0'], 1, 0)
+    for k in range(7): arm('knife', shift(q, .2 + k * .24, -.2), 0, 0, .73, up='flat', tint=.42) if k % 2 else arm('pistol', shift(q, .2 + k * .24, -.2), 0, 0, .73, up='flat', tint=.5)
+    for k in range(5): arm('grenade', fs, .3 + k * .28, -.25, .71, tint=.45)
+    for fg, a in ((f, tw), (Frame(t['x1'], t['d1'], 0, 1), tw), (fs, tl), (q, tl)): glass(fg, .02, a - .02, -.005, .7, h - .025)
+    quad(f, [(.02, -.02, h - .008), (tw - .02, -.02, h - .008), (tw - .02, -tl + .02, h - .008), (.02, -tl + .02, h - .008)], (0, 0, 1), PLAIN, 0xffffff, 1, 0, uv=[(0, 0), (1, 0), (1, 1), (0, 1)], mesh=MV)
+    # Paper targets, bars inside the window, a mat at the door.
+    for k, x in enumerate((.62, 1.02, 1.42)): picture(Frame(0, 0, 1, 0), 5.4 + k * .52 if k < 1 else 5.4 + k * .52, 1.75, .44, .66, 'target')
+    picture(Frame(W, 5.6, -1, 0), 0, 1.8, .5, .67, 'target', frame=0x222222); picture(Frame(W, 6.5, -1, 0), 0, 1.9, .5, .31, 'signCard', frame=0x222222)
+    a0 = P['door']['x'] + P['door']['half'] + .16; n = 17
+    for i in range(n + 1): x = a0 + .04 + (W - a0 - .08) * i / n; box(WORLD, x - .008, x + .008, -.17, -.154, F['bulk'] + .05, F['top'] - .05, PLAIN, 0x1a1b1c, .3, 'tu')
+    for z in (1.4, 2.2): box(WORLD, a0, W, -.176, -.15, z, z + .025, PLAIN, 0x1a1b1c, .3, 'lr')
+    box(WORLD, .28, 1.22, -1.25, -.25, .002, .014, PLAIN, 0x2b2a28, 0, 'u')
+
+{'deli': deli, 'liquor': liquor, 'diner': diner, 'clothes': clothes, 'guns': guns}[KIND]()
 
 # --- the light ------------------------------------------------------------------------------------------------------------------
 bpy.ops.wm.read_factory_settings(use_empty=True); scene = bpy.context.scene
