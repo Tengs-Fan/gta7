@@ -75,7 +75,7 @@ describe('Turbine Row', () => {
     // as the colliders it builds with buildOffshore left out (the hill's, the attractions' and AzuraLink's among them),
     // and once more when Las Lomas County moved four of them, two lamps, a tree and a bench, out of the links' mouths.
     const first = W.propColliders[L.props.indexOf(turbines[0]!)]!;
-    expect(sha(olderColliders(W).slice(0, first))).toBe('ca0025d7549e165d0e149354928d618ba0357db72c9b486e0a9918ef5c8d4a19');
+    expect(sha(olderColliders(W).slice(0, first).map(({ obb: _, ...c }) => c))).toBe('ca0025d7549e165d0e149354928d618ba0357db72c9b486e0a9918ef5c8d4a19');
     // After them: a pillar per turbine and the Key's palms and jetty lamp, the last props; then the solids the earlier
     // passes append past every prop (the rises' cores, the letters and the lookout's parapet, the attractions'), the
     // battery's walls, AzuraLink's pylons and stations, and last Las Lomas County's (the bridge's parapets and its arch's

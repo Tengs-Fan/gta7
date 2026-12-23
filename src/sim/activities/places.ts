@@ -2,7 +2,7 @@
 // move with them: service vehicle depots, the hospital drop-off, the courier office, Lou's export board and the crane,
 // the garage across the street from the safehouse, the Pier Arcade and Azura Customs.
 
-import { IDENTITY, inPlanRect, localX, localZ, planRect, worldHeading, type Frame, type PlanRect } from '../../world/frame';
+import { IDENTITY, inPlanRect, localX, localZ, planRect, toWorld, worldHeading, type Frame, type PlanRect } from '../../world/frame';
 import { mkRect } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { VehicleKind } from '../specs';
@@ -48,6 +48,11 @@ function by(p: { x: number; z: number; frame: Frame }, dx: number, dz: number, h
   return { x: p.x + (f.cos * dx + f.sin * dz), z: p.z + (f.cos * dz - f.sin * dx), heading: worldHeading(f, heading) };
 }
 
+/** The spot (x, z) of a site's plan. */
+function at(site: PlanRect, x: number, z: number, heading: number): Spot {
+  return { ...toWorld(site.frame, x, z), heading: worldHeading(site.frame, heading) };
+}
+
 /** The rectangle from (x0, z0) to (x1, z1) off a point of interest, in its block's plan. */
 function area(p: { x: number; z: number; frame: Frame }, x0: number, z0: number, x1: number, z1: number): PlanRect {
   const f = p.frame;
@@ -91,6 +96,19 @@ export function places(world: StaticWorld): Places {
     customsBay: area(hospital, -10.5, 147, -2.5, 159),
     customsSign: by(hospital, -6.5, 146.5, 0),
   };
+  // Where the streets bend, the two that stand across a street from their point of interest have lots of their own.
+  const { garage, customs } = world.layout.sites ?? {};
+  if (garage) {
+    const [x, z] = [garage.maxX - 3.6, garage.minZ + 2.2];
+    p.garageBays = [0, 1, 2, 3].map((k) => at(garage, x, z + k * 3.4, Math.PI / 2));
+    p.garageMarker = at(garage, x - 5.9, z - 4.6, 0);
+    p.garageArea = planRect(garage.frame, mkRect(x - 3.4, z - 2.2, x + 3.4, z + 3 * 3.4 + 2.2));
+  }
+  if (customs) {
+    const x = (customs.minX + customs.maxX) / 2;
+    p.customsBay = planRect(customs.frame, mkRect(x - 4, customs.maxZ - 13, x + 4, customs.maxZ - 1));
+    p.customsSign = at(customs, x, customs.maxZ - 13.5, 0);
+  }
   cache.set(world, p);
   return p;
 }
