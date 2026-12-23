@@ -148,6 +148,9 @@ interface Bulkheads {
   rearTop: number;
 }
 
+/** How much narrower a bulkhead is for each metre over the waistline, as the body draws in. */
+const DRAWN_IN = 0.13;
+
 /** The parts of one level. */
 function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: Triple; tail: Triple }, beltY: number, walls: Bulkheads | null, falling: boolean): CarParts {
   const by = level(scene, k);
@@ -194,7 +197,8 @@ function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: 
   for (const [s] of painted) line(s);
   for (const [z, n, y1] of walls ? [[walls.front, -1, walls.frontTop], [walls.rear, 1, walls.rearTop]] as const : []) {
     const { half: h, y0 } = walls!;
-    const [a, b, c, d]: Triple[] = [[-h * n, y0, z], [h * n, y0, z], [h * n, y1, z], [-h * n, y1, z]];
+    const t = h - Math.max(0, y1 - beltY) * DRAWN_IN;
+    const [a, b, c, d]: Triple[] = [[-h * n, y0, z], [h * n, y0, z], [t * n, y1, z], [-t * n, y1, z]];
     for (const p of [a, b, c, a, c, d]) {
       liner.p.push(...p);
       liner.n.push(0, 0, n);
@@ -328,6 +332,8 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
   // (Not in the bus, whose saloon runs from end to end, nor the tractor, whose cab stands on its bonnet's end.)
   const rb: Pt = rear?.foot ?? [z0, beltY];
   const walls = kind === 'bus' || kind === 'tractor' ? null : { front: front.foot[0] - 0.12, rear: rb[0] + (rear ? 0.3 : 0.02), half: cabinHalf - 0.02, y0: 0.3, frontTop: Math.max(beltY, front.low) - 0.02, rearTop: Math.max(beltY, rear?.low ?? 0) - 0.02 };
+  // (The van's goes up to its roof: past the driver one looked through the hold and out at the back.)
+  if (walls && kind === 'van') walls.rearTop = roof + 0.05;
   // (Glass is split finer for the teeth a broken pane leaves in its frame; the riot van's is armoured, and never falls out.)
   const falling = kind !== 'swat';
   const fine = parts(scene, 0, s.length, lampSizes, beltY, walls, falling);

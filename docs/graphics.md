@@ -53,7 +53,7 @@ No vertex of it comes within 9 cm of a seated rider's head, short or tall, cappe
 The van keeps its dark cab windows: its riders are not drawn (`CrowdView.seated` draws nobody without a seat frame), and an interior behind them would show an empty driver's seat.
 High's glass (`richGlassMaterial`) darkens a band along the windscreen's top (from 15 cm under it, full at 3 cm, on the triangles facing forward in the front half: `withShadeBand`'s `glassTop`); the far version and the cracked panes keep the plain glass.
 The panes mirror the sky at half its colour (`glassLight`): at its full blue, a clear pane under the zenith read as blue paint. What a pane mirrors is not dimmed by its opacity.
-The riders in front of an authored car sit with their eyes at 60 % of the side window beside them (`seatFor`, at most 0.45 m over its sill), under the modelled roof (`roofOver`), leaning back in a low car; the rear row and the procedural cars keep the shoulders just over the waistline.
+The riders in front of an authored car sit with their eyes at 60 % of the side window beside them (`seatFor`, at most 0.35 m over its sill), under the modelled roof (`roofOver`), leaning back in a low car, the wheel's rim below their eyes; the rear row and the procedural cars keep the shoulders just over the waistline.
 Some cars on High start with a film of road dust (`dustOf`: none on four in five, 0.2 or 0.4 on the rest, by a hash of the id); from there the dirt changes as they are driven (below).
 
 #### Crashes, scrapes and dirt

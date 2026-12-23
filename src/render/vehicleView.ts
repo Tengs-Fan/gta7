@@ -305,7 +305,7 @@ function seatFor(c: CabinLayout, rear: boolean, height: number, hat: boolean, ou
   // In front of an authored car the eyes come first: at EYE_UP of the side window (no higher over a van's sill than a
   // person sits), so the sill never cuts a face. Everywhere else the shoulders sit just over the waistline.
   const w = rear ? null : c.window;
-  const eyes = w ? w.sill + Math.min(EYE_UP * (w.top - w.sill), 0.45) : 0;
+  const eyes = w ? w.sill + Math.min(EYE_UP * (w.top - w.sill), 0.35) : 0;
   const hipFor = (r: number): number => (w ? eyes - (SKELETON.neckY * Math.cos(r) + HEADS[body].eyes) * s : c.floor + SEAT_SHOULDER_CLEAR - SKELETON.shoulderY * s * Math.cos(r));
   // (Bounded: a head corner outside the cabin's length would see no roof at all.)
   const overAt = (r: number): number => clamp(headOver(c, hipFor(r), z, r, s, hat, body), 0, 0.5);
@@ -451,8 +451,16 @@ function computeLayout(kind: VehicleKind, prof: Profile, model: CarModel | null)
   // Riders sit no lower than their thighs' depth over the body's bevelled floor pan.
   const seatLow = prof.body[0]![1] - BEVEL + THIGH_LOW;
   const layout = { floor, frontZ, seatX: hw * 0.45, footwell: FOOTWELL, rearZ, recline: SEAT_RECLINE, seatLow, wheel, glass: prof.cabin, roof: { z0: rt[0] - 0.03, z1: ft[0] + 0.03, y: model ? model.roofY : top - 0.015 }, glassMargin: model ? -MODEL_GLASS_CLEAR : CABIN_GLASS_BEVEL * 0.4, ...drawnRoom(model, hw * 0.45, frontZ) };
-  // The wheel's rim stays under the glass as modelled, which bows back towards the pillars.
-  while (layout.over && layout.wheel.z > frontZ + 0.3 && drawnOver(layout.over, layout.wheel.z + WHEEL_RADIUS * Math.sin(WHEEL_TILT)) < rimTop + 0.04) layout.wheel = { ...layout.wheel, z: layout.wheel.z - 0.02 };
+  if (layout.window) {
+    // The rim below the driver's eyes, so that he looks over it (and his face shows from the front): in a low car the wheel
+    // is lower than its waistline says, and as much nearer.
+    const drv = seatFor(layout, false, REF_RIDER, false, { y: 0, z: 0, recline: 0 }, 'man');
+    const eyes = drv.y + (SKELETON.neckY * Math.cos(drv.recline) + HEADS.man.eyes) * REF_RIDER;
+    const down = Math.max(0, rimTop + 0.06 - eyes);
+    layout.wheel = { ...wheel, y: wheel.y - down, z: wheel.z - down };
+  }
+  // It stays under the glass as modelled, which bows back towards the pillars.
+  while (layout.over && layout.wheel.z > frontZ + 0.3 && drawnOver(layout.over, layout.wheel.z + WHEEL_RADIUS * Math.sin(WHEEL_TILT)) < layout.wheel.y + rimTop - wheel.y + 0.04) layout.wheel = { ...layout.wheel, z: layout.wheel.z - 0.02 };
   // An imported body's roof is its own (it is not cut back for the chase camera): the riders sit under it.
   const high = model && HIGH_SEATS[kind];
   if (high) {
