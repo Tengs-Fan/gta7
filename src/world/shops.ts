@@ -6,7 +6,7 @@
 import { CITY_SEED, CURB_H } from './constants';
 import type { StaticCollider, StaticGrid } from './colliders';
 import { inPlanRect, rectCentre, localX, localZ, worldX, worldZ, type Frame } from './frame';
-import { rectsMinus, type Building, type CityLayout, type Rect, type Side } from './layout';
+import { blockOf, rectsMinus, type Building, type CityLayout, type Rect, type Side } from './layout';
 import ROOMS from './shopRooms.json' with { type: 'json' };
 
 /** The shops' kinds; and the bank, whose room is of the same make (`Places.bank`) but which is no shop. */
@@ -388,12 +388,13 @@ function findFront<K extends RoomKind>(layout: CityLayout, s: PlaceSpec<K>, take
   const cell = s.cell ? layout.cells[s.cell[1] * layout.n + s.cell[0]] : undefined;
   let best: { spec: PlaceSpec<K>; score: number } | null = null;
   for (const b of layout.buildings) {
+    const home = blockOf(layout, b);
     if (poi ? b.frame !== poi.frame || b.special !== poi.kind : b.special || b.ground !== 'shops') continue;
     const t = b.tiers[0]!;
     // Its own block's building before any other's, then the nearest.
     const c = rectCentre(b.frame, b.rect);
     const at = cell ? rectCentre(cell.frame, cell.lot) : c;
-    const far = cell && b.frame !== cell.frame ? 100 + Math.hypot(c.x - at.x, c.z - at.z) : 0;
+    const far = cell && home !== cell ? 100 + Math.hypot(c.x - at.x, c.z - at.z) : 0;
     for (const side of b.groundSides) {
       const across = side === 'N' || side === 'S';
       const [len, deep] = across ? [t.maxX - t.minX, t.maxZ - t.minZ] : [t.maxZ - t.minZ, t.maxX - t.minX];

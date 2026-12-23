@@ -11,6 +11,7 @@ import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/
 import { blocksCamera, makeRayHit, type StaticCollider } from '../world/colliders';
 import { CURB_H, GRAVITY, WATER_Y } from '../world/constants';
 import { CAR_GAP, CAR_LENGTH, trainAt } from '../world/monorail';
+import { worldBounds } from '../world/frame';
 import type { StaticWorld } from '../world/staticWorld';
 import { riseTop } from '../world/terrain';
 import type { Overhangs } from './overhangs';
@@ -540,7 +541,9 @@ function floorAt(world: StaticWorld, x: number, z: number): number {
 function terrainTop(world: StaticWorld, x0: number, z0: number, x1: number, z1: number): number {
   let top = CURB_H + Math.max(riseTop(world.layout.rises, x0, z0, x1, z1), riseTop(world.layout.country.rises, x0, z0, x1, z1));
   for (const d of world.layout.decks) {
-    if (d.y > top && d.rect.minX <= x1 && d.rect.maxX >= x0 && d.rect.minZ <= z1 && d.rect.maxZ >= z0) top = d.y;
+    if (d.y <= top) continue;
+    const r = d.frame.rot === 0 ? d.rect : worldBounds(d.frame, d.rect);
+    if (r.minX <= x1 && r.maxX >= x0 && r.minZ <= z1 && r.maxZ >= z0) top = d.y;
   }
   for (const r of world.layout.ramps) {
     const reach = Math.hypot(r.length, r.width) / 2;

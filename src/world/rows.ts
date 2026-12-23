@@ -50,11 +50,16 @@ const YARD = 7;
 const YARD_AREA = 90;
 /** A yard longer than this is cut in two (m). */
 const YARD_LONG = 38;
-/** The way in (m), and how much ground inside is worth one (m2). */
+/** The way in's width, how far it goes on behind the row (m), and how much ground inside is worth one (m2). */
 const WAY = 4;
+const WAY_LONG = 6;
 const WORTH = 250;
 /** The streets' angle at a corner building (rad). */
 const SQUARE = [(75 * Math.PI) / 180, (105 * Math.PI) / 180] as const;
+/** The turn (rad) from which two sides make a corner at all. */
+const TURN = 0.35;
+/** How far (m) a corner building's second front may draw back from its street, where the two do not meet squarely. */
+const SLANT = 3;
 /** How far (m) the building lines are looked for beyond the kerbs' roundings. */
 const EXT = 14;
 
@@ -181,6 +186,20 @@ class Ground {
     return p;
   }
 
+  /** Lengthens the way in as far as the ground behind the row is open. */
+  lead(): void {
+    const k = this.parcels.findIndex((q) => q.kind === 'paved');
+    if (k < 0) return;
+    const p = this.parcels[k]!;
+    const [key, by] = ({ N: ['maxZ', 0.25], S: ['minZ', -0.25], W: ['maxX', 0.25], E: ['minX', -0.25] } as const)[p.fronts[0]!];
+    for (let d = 0; d < WAY_LONG; d += 0.25) {
+      const longer = { ...p.rect, [key]: p.rect[key] + by };
+      if (!this.fits(p.frame, longer, this.boxes[k])) break;
+      p.rect = longer;
+      this.boxes[k] = boxOf(p.frame, longer, -0.01);
+    }
+  }
+
   /** Names the ends of the rows that look on a street across nothing but paving: at a slanted corner, or beside a way in. */
   flanks(): void {
     for (const p of this.parcels) {
@@ -252,7 +271,7 @@ function angleBetween(a: FaceSide, b: FaceSide): number {
 function openRuns(g: Ground, line: Line): Array<[number, number]> {
   const out: Array<[number, number]> = [];
   let from = -1;
-  for (let s = 0; s <= line.length + 0.25; s += 0.5) {
+  for (let s = 0; s < line.length + 0.5; s += 0.5) {
     const p = pointAt(line.pts, s);
     const ok = s <= line.length && [0.6, SHALLOW / 2].every((d) => g.open(p.x - p.dz * d, p.z + p.dx * d));
     if (ok && from < 0) from = s;
@@ -283,11 +302,16 @@ function corner(g: Ground, lines: readonly Line[], share: ReadonlyArray<readonly
   const own = lines[i]!.length >= lines[j]!.length;
   const line = own ? lines[i]! : lines[j]!;
   const wide = own ? share[i]![1] : share[j]![0];
-  const deep = Math.max(SHALLOW + 2, Math.min(own ? share[j]![0] : share[i]![1], SIZES[district].deep[1] * 1.15));
+  const deepest = Math.min(own ? share[j]![0] : share[i]![1], SIZES[district].deep[1] * 1.15);
+  // The other street's way over that length, against which the second front leans.
+  const other = own ? lines[j]! : lines[i]!;
+  const [from, to] = [pointAt(other.pts, own ? EXT : other.length - EXT - deepest), pointAt(other.pts, own ? EXT + deepest : other.length - EXT)];
   for (const w of [wide, wide * 0.8, Math.max(NARROW, wide * 0.6)]) {
     for (let back = 0; back < EXT + 12; back += 0.25) {
       const [s0, s1] = own ? [line.length - back - w, line.length - back] : [back, back + w];
       const { spot: q } = spotOn(line, s0, s1, null);
+      const [[a0, d0], [a1, d1]] = [byFront(q.frame, q.front, from.x, from.z), byFront(q.frame, q.front, to.x, to.z)];
+      const deep = Math.max(SHALLOW + 2, Math.min(deepest, SLANT * Math.abs((d1 - d0) / (a1 - a0))));
       const rect = g.deepest(q.frame, q.front, q.a0, q.a1, q.at, deep, SHALLOW + 2);
       if (!rect) continue;
       // The way along the street goes clockwise round the block, and so do the names of its sides.
@@ -300,7 +324,7 @@ function corner(g: Ground, lines: readonly Line[], share: ReadonlyArray<readonly
 }
 
 /** Fills a building line's open stretches with parcels, and leaves a way in at the joint nearest to `way` (m) if one is asked for. */
-function row(g: Ground, line: Line, district: District, rng: Rng, way: number | null): void {
+function row(g: Ground, line: Line, district: District, rng: Rng, way: number | null, slanted: readonly [boolean, boolean]): void {
   const size = SIZES[district];
   const [least, most] = size.wide;
   const deepOf = () => rng.range(...size.deep);
@@ -329,22 +353,33 @@ function row(g: Ground, line: Line, district: District, rng: Rng, way: number | 
       }
       if (rng.chance(0.4)) deep = deepOf();
       // A neighbour in line with the last one stands wall to wall with it; else it takes its own turn, and gives way where the two would meet behind.
-      let done = false;
-      for (const width of [w, w * 0.85, Math.max(NARROW, w * 0.7)]) {
+      const at = (width: number): Spot => {
         const flush: ReturnType<typeof spotOn> | null = last && spotOn(line, s, s + width, last);
-        const { spot: q } = flush && flush.behind <= PLAY ? flush : spotOn(line, s, s + width, null);
-        const rect = q.a1 - q.a0 >= NARROW - 1 ? g.deepest(q.frame, q.front, q.a0, q.a1, q.at, deep, SHALLOW) : null;
-        if (!rect) continue;
-        g.add({ frame: q.frame, rect, fronts: [q.front], kind: 'row', way: false });
-        last = q;
-        s += width;
-        done = true;
-        break;
-      }
-      if (!done) {
+        return flush && flush.behind <= PLAY ? flush.spot : spotOn(line, s, s + width, null).spot;
+      };
+      const stands = (width: number): boolean => {
+        const q = at(width);
+        return g.fits(q.frame, onFront(q.front, q.a0, q.a1, q.at, SHALLOW));
+      };
+      if (!stands(NARROW)) {
         s += 0.25;
         last = null;
+        continue;
       }
+      // As wide as it was meant, or as there is room.
+      let [lo, hi] = [NARROW, w];
+      if (stands(w)) lo = w;
+      while (hi - lo > 0.25) {
+        const mid = (lo + hi) / 2;
+        if (stands(mid)) lo = mid;
+        else hi = mid;
+      }
+      const q = at(lo);
+      // Beside a corner that is not square it leaves the next street room for fronts of its own.
+      const shallow = (slanted[0] && s < EXT + SHALLOW) || (slanted[1] && s + lo > line.length - EXT - SHALLOW);
+      g.add({ frame: q.frame, rect: g.deepest(q.frame, q.front, q.a0, q.a1, q.at, shallow ? Math.min(deep, SHALLOW + 4) : deep, SHALLOW)!, fronts: [q.front], kind: 'row', way: false });
+      last = q;
+      s += lo;
     }
   });
 }
@@ -389,37 +424,24 @@ function inside(g: Ground, frame: Frame, bounds: Rect): void {
   }
 }
 
-/** Lengthens the way in through open ground until it reaches a yard, and marks that one and all that lie against it; whether it reaches one. */
-function reach(g: Ground): boolean {
+/** Marks the yard the way in ends at and all that lie against it; whether there is one. */
+function mark(g: Ground): boolean {
   const p = g.parcels.find((q) => q.kind === 'paved');
   if (!p) return false;
-  const front = p.fronts[0]!;
   const yards = g.parcels.filter((q) => q.kind === 'inside');
+  const front = p.fronts[0]!;
   const { minX, maxX, minZ, maxZ } = p.rect;
-  const [ex, ez, ux, uz] = front === 'N' ? [(minX + maxX) / 2, maxZ, 0, 1] : front === 'S' ? [(minX + maxX) / 2, minZ, 0, -1] : front === 'W' ? [maxX, (minZ + maxZ) / 2, 1, 0] : [minX, (minZ + maxZ) / 2, -1, 0];
-  for (let d = 0.2; d < 30; d += 0.2) {
-    const q = toWorld(p.frame, ex + ux * d, ez + uz * d);
-    const first = yards.find((y) => inPlanRect(y.frame, y.rect, q.x, q.z));
-    if (first) {
-      const by = d - 0.2;
-      if (front === 'N') p.rect.maxZ += by;
-      else if (front === 'S') p.rect.minZ -= by;
-      else if (front === 'W') p.rect.maxX += by;
-      else p.rect.minX -= by;
-      const found = [first];
-      first.way = true;
-      for (let y = found.pop(); y; y = found.pop()) {
-        const b = boxOf(y.frame, y.rect, 0.8);
-        for (const o of yards) if (!o.way && obbVsObb(b, boxOf(o.frame, o.rect, 0), contact)) {
-          o.way = true;
-          found.push(o);
-        }
-      }
-      return true;
+  // Just beyond its end, as wide as a car.
+  const [x, z] = [(minX + maxX) / 2, (minZ + maxZ) / 2];
+  const end: Rect = front === 'N' ? { minX: x - 1, maxX: x + 1, minZ: maxZ, maxZ: maxZ + 1 } : front === 'S' ? { minX: x - 1, maxX: x + 1, minZ: minZ - 1, maxZ: minZ } : front === 'W' ? { minX: maxX, maxX: maxX + 1, minZ: z - 1, maxZ: z + 1 } : { minX: minX - 1, maxX: minX, minZ: z - 1, maxZ: z + 1 };
+  const found: OBB[] = [boxOf(p.frame, end, 0)];
+  for (let b = found.pop(); b; b = found.pop()) {
+    for (const o of yards) if (!o.way && obbVsObb(b, boxOf(o.frame, o.rect, 0), contact)) {
+      o.way = true;
+      found.push(boxOf(o.frame, o.rect, 0.8));
     }
-    if (!g.open(q.x, q.z)) return false;
   }
-  return false;
+  return yards.some((y) => y.way);
 }
 
 /**
@@ -428,6 +450,7 @@ function reach(g: Ground): boolean {
  */
 export function layRows(outline: Float64Array, sides: readonly FaceSide[], district: District, rng: Rng): Parcel[] {
   const lines = sides.map(buildingLine);
+  const angles = sides.map((s, i) => angleBetween(s, sides[(i + 1) % sides.length]!));
   const order = lines.map((_, i) => i).sort((a, b) => lines[b]!.length - lines[a]!.length || a - b);
   const long = lines[order[0]!]!;
   const seed = rng.int(0, 0x7fffffff);
@@ -443,12 +466,15 @@ export function layRows(outline: Float64Array, sides: readonly FaceSide[], distr
     const own = new Rng(seed);
     const g = new Ground(outline);
     const share = sides.map((s) => shares(s, district, own));
-    sides.forEach((s, i) => {
-      const angle = angleBetween(s, sides[(i + 1) % sides.length]!);
-      if (angle >= SQUARE[0] && angle <= SQUARE[1]) corner(g, lines, share, i, district);
+    const square = angles.map((a) => a >= SQUARE[0] && a <= SQUARE[1]);
+    square.forEach((ok, i) => {
+      if (ok) corner(g, lines, share, i, district);
     });
-    for (const i of order) row(g, lines[i]!, district, own, i === on ? way : null);
+    const n = sides.length;
+    const slanted = (i: number) => !square[i]! && Math.abs(Math.PI - angles[i]!) > TURN;
+    for (const i of order) row(g, lines[i]!, district, own, i === on ? way : null, [slanted((i + n - 1) % n), slanted(i)]);
     g.grow();
+    g.lead();
     inside(g, frame, bounds);
     g.flanks();
     return g;
@@ -461,8 +487,10 @@ export function layRows(outline: Float64Array, sides: readonly FaceSide[], distr
   const yard = yards.reduce((a, p) => (area(p.rect) > area(a.rect) ? p : a));
   const c = rectCentre(yard.frame, yard.rect);
   for (const i of order) {
-    const g = lay(i, nearestOnLine(lines[i]!.pts, c.x, c.z).s);
-    if (reach(g)) return g.parcels;
+    for (const by of [0, 9, -9]) {
+      const g = lay(i, nearestOnLine(lines[i]!.pts, c.x, c.z).s + by);
+      if (mark(g)) return g.parcels;
+    }
   }
   return closed.parcels;
 }
