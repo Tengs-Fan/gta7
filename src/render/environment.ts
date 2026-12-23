@@ -377,6 +377,12 @@ const KEY_GOLD_MIX = 0.85;
  */
 const KEY_MIN_Y = 0;
 
+/**
+ * The sun in the baked sky is gone when this much of the drawn one is left, a little over BAKE_INTERVAL before it sets at the
+ * clock's pace: the bake that takes it out may come that much later, and none may show it under the horizon.
+ */
+const BAKED_SUN_LEAD = 0.005;
+
 /** 0..1: how much of the sun the sky shows, and how much of its light reaches the scene, at a sun height sunDir.y. */
 export function sunVisibility(y: number): number {
   return smoothstep(SUN_LO, SUN_HI, y);
@@ -990,7 +996,7 @@ export class Environment {
   private readonly envMat: THREE.ShaderMaterial;
   private pmrem: THREE.PMREMGenerator | null;
   private envHours = Number.NaN;
-  /** sunVisibility at the last bake: the reflected sun is re-baked as it sets, not only every quarter hour. */
+  /** The baked sun's visibility at the last bake: the reflected sun is re-baked as it sets, not only every quarter hour. */
   private envSunVis = Number.NaN;
   private readonly envUp = new THREE.Color();
   private readonly envDown = new THREE.Color();
@@ -1253,7 +1259,8 @@ export class Environment {
     this.fog.far = (this.software ? 220 : lerp(960, 520, night)) * (1 - (1 - HAZE_FAR) * haze);
     const envI = envIntensity(night);
     // The baked sky's sun, which sets with the sky's own (sunVisibility).
-    const envSun = this.envSun.copy(s.sun).multiplyScalar(Math.min(1.5, s.sunI / 2) * sunVis);
+    const bakedVis = Math.max(0, (sunVis - BAKED_SUN_LEAD) / (1 - BAKED_SUN_LEAD));
+    const envSun = this.envSun.copy(s.sun).multiplyScalar(Math.min(1.5, s.sunI / 2) * bakedVis);
     const skyLight = { top: skyLightTop(s.top, night, this.lightTop), horizon: s.horizon };
     if (this.canyon) {
       const day = (1 - night) * (1 - cloud);
@@ -1289,13 +1296,13 @@ export class Environment {
       // (first frame, context restore) forces a bake.
       const diff = Math.abs(hours - this.envHours);
       const jumped = !(Math.min(diff, 24 - diff) <= 0.25);
-      const settled = (sunVis === 0 || sunVis === 1) && sunVis !== this.envSunVis;
+      const settled = (bakedVis === 0 || bakedVis === 1) && bakedVis !== this.envSunVis;
       const changed = relDiff(s.top, this.bakedTop) > BAKE_REL || relDiff(s.horizon, this.bakedHorizon) > BAKE_REL || relDiff(envSun, this.bakedSun) > BAKE_REL
         || Math.abs(this.hdriMixNow - this.bakedHdriMix) > HDRI_REBAKE;
       const due = time - this.lastBakeTime >= BAKE_INTERVAL || time < this.lastBakeTime;
       if (jumped || ((changed || settled) && due)) {
         this.envHours = hours;
-        this.envSunVis = sunVis;
+        this.envSunVis = bakedVis;
         this.lastBakeTime = time;
         this.envBakes++;
         this.bakedTop.copy(s.top);
