@@ -438,6 +438,9 @@ const CEILING_GAP = 0.35;
 const CEILING_SIDE = 0.9;
 const CEILING_LOW = 0.3;
 
+/** The orbit over the dead player turns through about this much (rad) before the screen goes. */
+const DEATH_ARC = 1.6;
+
 /** The foliage of a prop near a reset: its bounding spheres, to skip it cheaply, and points on its faces (see props.ts). */
 interface Leaves {
   spheres: Array<{ x: number; y: number; z: number; r: number }>;
@@ -679,6 +682,8 @@ export class CameraController {
   private stillFor = Infinity;
   private titleT = 0;
   private deathT = 0;
+  /** Where the orbit over him starts (clearDeathYaw). */
+  private deathYaw = 0;
   private wasInVehicle = false;
   private initialized = false;
   /** Where the player (or his vehicle) was last frame, for TELEPORT. */
@@ -828,6 +833,11 @@ export class CameraController {
   }
 
   private shakeOn = true;
+
+  /** The look-back key is held (set by the game each frame): in a vehicle the view cuts to its bonnet's side, looking out behind it. */
+  lookBack = false;
+  /** ...as drawn last frame. */
+  private rearView = false;
 
   /** Shares the sea's wave uniforms: the camera stays above the drawn sea and rides it with a swimmer or a boat. */
   bindSea(u: SeaWaveUniforms): void {
@@ -1041,11 +1051,12 @@ export class CameraController {
         this.perchHeld.copy(cam.position);
         cam.getWorldDirection(this.perchHeldDir);
       }
+      if (this.deathT === 0) this.deathYaw = this.clearDeathYaw(sim, p.pos);
       this.deathT += dt;
       const tx = p.pos.x;
       const tz = p.pos.z;
       this.target.lerp(new THREE.Vector3(tx, p.pos.y + 0.5, tz), 1 - Math.exp(-6 * dt));
-      const a = this.yaw + this.deathT * 0.35;
+      const a = this.deathYaw + this.deathT * 0.35;
       const r = 6 + this.deathT * 0.6;
       this.desired.set(tx - Math.sin(a) * r, p.pos.y + 3 + this.deathT * 0.8, tz - Math.cos(a) * r);
       lookFrom = this.target.clone();
@@ -1077,13 +1088,22 @@ export class CameraController {
       } else {
         this.orbitYawVel = this.orbitPitchVel = 0;
       }
-      const yaw = this.vehYaw + this.orbitYaw;
+      const rear = this.lookBack;
+      if (rear !== this.rearView) {
+        // A cut each way: nothing swings or eases over it.
+        this.rearView = rear;
+        this.chaseReach = Infinity;
+        this.dip = this.dipVel = 0;
+        this.floorY = -Infinity;
+        this.entryT = Infinity;
+      }
+      const yaw = rear ? v.heading + Math.PI : this.vehYaw + this.orbitYaw;
       this.yaw = wrapAngle(yaw);
       const s = v.spec;
       // Selling the speed: from 15 m/s the camera drops and draws back as the lens widens (see chaseOffset and chaseFov),
       // by the absolute speed rather than the fraction of each car's top speed.
       const k = calm ? 0 : smoothstep(15, 55, speed);
-      const boom = chaseOffset(s, k, this.zoomLevel === 1, this.orbitPitch, this.chase);
+      const boom = chaseOffset(s, k, this.zoomLevel === 1, rear ? 0 : this.orbitPitch, this.chase);
       // Its weight: behind a car pulling away, up on one braking, leaning into the turn.
       const same = this.chaseCar === v;
       const gained = dt > 0 && same && !calm ? clamp((v.forwardSpeed - this.chaseSpeed) / dt, -25, 25) : 0;
@@ -1100,9 +1120,9 @@ export class CameraController {
         this.addKick(0, 0, 60 * (KERB_KICK + 0.0007 * Math.min(40, speed)));
       }
       this.chaseY = v.pos.y;
-      const lean = this.shakeOn && !calm && !v.airborne && s.class !== 'boat' ? clamp(-v.angVel * v.forwardSpeed * CHASE_ROLL, -CHASE_ROLL_MAX, CHASE_ROLL_MAX) : 0;
+      const lean = this.shakeOn && !calm && !rear && !v.airborne && s.class !== 'boat' ? clamp(-v.angVel * v.forwardSpeed * CHASE_ROLL, -CHASE_ROLL_MAX, CHASE_ROLL_MAX) : 0;
       this.roll = damp(this.roll, lean, 5, dt);
-      const back = boom.back + this.chaseLag;
+      const back = boom.back + (rear ? 0 : this.chaseLag);
       // A boat afloat rides the drawn swell (the sim's sea is flat): the camera rises and falls with it.
       const afloat = s.class === 'boat' && !v.inWater && Math.abs(v.pos.y - WATER_Y) < 0.05;
       this.seaLift = damp(this.seaLift, afloat ? seaHeightAt(this.sea, v.pos.x, v.pos.z) : 0, 3, dt);
@@ -1116,10 +1136,10 @@ export class CameraController {
       this.dipUnder(v, dt);
       const lead = CHASE_LEAD + CHASE_LEAD_SPEED * k;
       // Hung back in a turn, it looks some way into it (not while the player looks elsewhere).
-      const into = yaw - wrapAngle(this.vehYaw - v.heading) * SWING_LOOK * Math.max(0, Math.cos(this.orbitYaw)) * (v.forwardSpeed > 0 ? smoothstep(SWING_SLOW, SWING_FAST, speed) : 0);
+      const into = rear ? yaw : yaw - wrapAngle(this.vehYaw - v.heading) * SWING_LOOK * Math.max(0, Math.cos(this.orbitYaw)) * (v.forwardSpeed > 0 ? smoothstep(SWING_SLOW, SWING_FAST, speed) : 0);
       // The player's look up or down moves the look point by half the angle (the boom's own rise and fall, see
       // chaseOffset, does the rest): at the upper limit the car is still in the bottom of the frame.
-      this.chaseLook.set(this.target.x + Math.sin(into) * lead, this.target.y + 0.3 + Math.tan(this.orbitPitch * 0.5) * (boom.back + lead), this.target.z + Math.cos(into) * lead);
+      this.chaseLook.set(this.target.x + Math.sin(into) * lead, this.target.y + 0.3 + Math.tan(rear ? 0 : this.orbitPitch * 0.5) * (boom.back + lead), this.target.z + Math.cos(into) * lead);
       if (this.entryT < ENTRY_TIME) this.handOver(v, dt);
       this.dir.copy(this.chaseLook).sub(this.desired).normalize();
       lookFrom = this.target.clone();
@@ -1368,6 +1388,7 @@ export class CameraController {
     if (!v) {
       this.roll = damp(this.roll, 0, 8, dt);
       this.chaseCar = null;
+      this.rearView = false;
       this.chaseAccel = 0;
       this.chaseUsed = 0;
       this.chaseLag = 0;
@@ -2161,6 +2182,32 @@ export class CameraController {
       v.z += (-w2 * p.z - c * v.z) * h;
       p.addScaledVector(v, h);
     }
+  }
+
+  /**
+   * Where the orbit over a dead player at `at` starts: the yaw nearest the view's own from which the camera, over its
+   * first DEATH_ARC rad, keeps the most trees out of its way to him.
+   */
+  private clearDeathYaw(sim: ViewState, at: V3): number {
+    const trees = sim.world.layout.props.filter((q) => (q.kind === 'tree' || q.kind === 'palm' || q.kind === 'pine') && Math.hypot(q.x - at.x, q.z - at.z) < 12);
+    let best = this.yaw;
+    let least = Infinity;
+    for (let k = 0; k < 24 && least > 0 && trees.length > 0; k++) {
+      const yaw = this.yaw + (k % 2 === 1 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 12);
+      let met = 0;
+      for (let s = 0; s <= DEATH_ARC; s += 0.2) {
+        const r = 6 + (s / 0.35) * 0.6;
+        const [dx, dz] = [-Math.sin(yaw + s), -Math.cos(yaw + s)];
+        for (const q of trees) {
+          const along = Math.min(r, Math.max(0, (q.x - at.x) * dx + (q.z - at.z) * dz));
+          // Its canopy hangs over the last of the way; by the body only the trunk is in it.
+          const reach = along > 2.5 ? 2.4 * q.scale : 0.8;
+          if (Math.hypot(at.x + dx * along - q.x, at.z + dz * along - q.z) < reach) met++;
+        }
+      }
+      if (met < least) [least, best] = [met, yaw];
+    }
+    return best;
   }
 
   /**

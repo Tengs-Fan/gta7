@@ -406,7 +406,7 @@ describe('the speed camera (P34)', () => {
     expect(low).toBeLessThan(-0.1);
   });
 
-  it("a hit on the player's car kicks the camera instead of shaking it", () => {
+  it("a hit on the player's car kicks the camera, and only a real crash rattles it after that", () => {
     const R = new GameRenderer(document.createElement('canvas') as unknown as HTMLCanvasElement, world(), { quality: 'low', fov: 68 });
     const { sim, v } = cruise('sedan', 0, 0.2);
     R.attach(sim);
@@ -416,10 +416,17 @@ describe('the speed camera (P34)', () => {
     // Contact on the car's left side (local +X).
     const lx = Math.cos(v.heading);
     const lz = -Math.sin(v.heading);
-    sim.events.emit('impact', { x: v.pos.x + lx * 1.2, y: v.pos.y + 0.6, z: v.pos.z + lz * 1.2, strength: 20, vehicle: v });
+    const hit = (strength: number) => sim.events.emit('impact', { x: v.pos.x + lx * 1.2, y: v.pos.y + 0.6, z: v.pos.z + lz * 1.2, strength, vehicle: v });
+    hit(6);
+    for (let i = 0; i < 4; i++) R.render(DT, false);
+    expect(camPriv(R.cameraCtl).kickPos.length()).toBeGreaterThan(0.01);
+    expect(camPriv(R.cameraCtl).shakeAmt).toBe(0);
+    for (let i = 0; i < 60; i++) R.render(DT, false);
+    hit(20);
     for (let i = 0; i < 4; i++) R.render(DT, false);
     const k = camPriv(R.cameraCtl).kickPos;
-    expect(camPriv(R.cameraCtl).shakeAmt).toBe(0);
+    expect(camPriv(R.cameraCtl).shakeAmt).toBeGreaterThan(0.5);
+    expect(camPriv(R.cameraCtl).shakeAmt).toBeLessThan(1.5);
     expect(k.x * lx + k.z * lz).toBeGreaterThan(0.1);
   });
 });

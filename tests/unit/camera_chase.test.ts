@@ -4,6 +4,7 @@ import { wrapAngle } from '../../src/core/math';
 import { CameraController } from '../../src/render/camera';
 import { Overhangs } from '../../src/render/overhangs';
 import type { Vehicle } from '../../src/sim/entities';
+import { neutralInput } from '../../src/sim/input';
 import { Sim } from '../../src/sim/sim';
 import type { VehicleKind } from '../../src/sim/specs';
 import { StaticWorld } from '../../src/world/staticWorld';
@@ -249,5 +250,66 @@ describe('the chase camera and what hangs over the pavement', () => {
     expect(along).toBeGreaterThan(-(r.v.halfL + 0.9));
     const car = onScreen(r.cam, { x: r.v.pos.x, y: r.v.pos.y + 1, z: r.v.pos.z });
     expect(Math.max(Math.abs(car.x), Math.abs(car.y))).toBeLessThan(1);
+  });
+});
+
+describe('looking back', () => {
+  it('shows the road behind while it is held, the car still in the picture, and is back behind the car at once', () => {
+    const r = rig();
+    r.go(2, 25, 0);
+    const before = r.cam.camera.position.clone();
+    const chaser = () => ({ x: r.v.pos.x - Math.sin(r.v.heading) * 18, y: r.v.pos.y + 0.8, z: r.v.pos.z - Math.cos(r.v.heading) * 18 });
+    expect(onScreen(r.cam, chaser()).z).toBeGreaterThan(1);
+    r.cam.lookBack = true;
+    r.go(DT, 25, 0);
+    for (const at of [chaser(), r.v.pos]) {
+      const p = onScreen(r.cam, at);
+      expect(p.z).toBeLessThan(1);
+      expect(Math.abs(p.x)).toBeLessThan(0.4);
+      expect(Math.abs(p.y)).toBeLessThan(0.95);
+    }
+    r.go(1, 25, 0.5);
+    r.cam.lookBack = false;
+    r.go(DT, 25, 0);
+    expect(onScreen(r.cam, chaser()).z).toBeGreaterThan(1);
+    expect(Math.abs(r.flank())).toBeLessThan(0.5);
+    expect(before.distanceTo(r.v.pos as THREE.Vector3)).toBeGreaterThan(5);
+  });
+
+  it('does nothing on foot', () => {
+    const sim = new Sim({ world: W, ambient: false, police: false });
+    const cam = new CameraController(16 / 9);
+    cam.mode = 'play';
+    cam.reset(sim);
+    cam.lookBack = true;
+    cam.update(DT, sim, false);
+    const yaw = cam.yaw;
+    cam.lookBack = false;
+    cam.update(DT, sim, false);
+    expect(cam.yaw).toBe(yaw);
+  });
+});
+
+describe('the camera over a dead player', () => {
+  it('starts its turn where no street tree stands between it and him', () => {
+    const tree = W.layout.props.find((q) => q.kind === 'tree' && q.scale > 0.8 && W.layout.props.filter((o) => o.kind === 'tree' && Math.hypot(o.x - q.x, o.z - q.z) < 14).length === 1)!;
+    for (const a of [0, 1, 2, 3, 4, 5, 6]) {
+      const sim = new Sim({ world: W, ambient: false, police: false });
+      const p = sim.player;
+      p.pos.x = tree.x + Math.sin(a) * 3;
+      p.pos.z = tree.z + Math.cos(a) * 3;
+      const cam = new CameraController(16 / 9);
+      cam.mode = 'play';
+      cam.reset(sim);
+      cam.yaw = Math.atan2(p.pos.x - tree.x, p.pos.z - tree.z);
+      sim.combat.damageCharacter(p, 1e4, null, 'bullet', 0, 0, 1);
+      sim.update(DT, neutralInput());
+      expect(sim.playerDown).toBe(true);
+      for (let i = 0; i < 60; i++) cam.update(DT, sim, false);
+      const c = cam.camera.position;
+      const [dx, dz] = [p.pos.x - c.x, p.pos.z - c.z];
+      const t = Math.min(1, Math.max(0, ((tree.x - c.x) * dx + (tree.z - c.z) * dz) / (dx * dx + dz * dz)));
+      expect(Math.hypot(c.x + dx * t - tree.x, c.z + dz * t - tree.z), `at ${a}`).toBeGreaterThan(1.5);
+    }
   });
 });

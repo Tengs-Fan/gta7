@@ -21,6 +21,7 @@ attribute vec4 iTint;
 attribute vec4 iLook;
 attribute vec3 iAxis;
 uniform vec3 uSunDir;
+uniform vec4 uCar;
 varying vec2 vUv;
 varying vec4 vParam;
 varying vec3 vTint;
@@ -74,6 +75,13 @@ void main() {
     float wy = iPos.y + r.x * viewMatrix[1][0] + r.y * viewMatrix[1][1];
     vAbove = (wy - iTint.w) / max(size * 0.3, 0.05);
     vNear = -mvPosition.z / max(size, 0.05);
+    // Smoke in the way from the eye to the car he drives (uCar, w 1 while he does) thins out to a haze.
+    vec3 way = uCar.xyz - cameraPosition;
+    float far = max(length(way), 0.01);
+    float along = clamp(dot(iPos.xyz - cameraPosition, way) / (far * far), 0.0, 1.0);
+    float off = length(iPos.xyz - cameraPosition - way * along);
+    float in_ = uCar.w * (1.0 - smoothstep(1.4 + size * 0.5, 2.4 + size, off)) * (1.0 - vFlame);
+    vParam.z *= 1.0 - 0.82 * in_;
   }
   vBasis = vec4(right, up);
   vSunV = (viewMatrix * vec4(uSunDir, 0.0)).xyz;
@@ -174,6 +182,11 @@ void main() {
   // Premultiplied: fire a little see-through, smoke opaque where dense.
   gl_FragColor = vec4(gl_FragColor.rgb * cover, cover * mix(1.0, 0.7, hot));
 }`;
+
+/** How much of its rise the smoke of the player's own car keeps at `speed` (m/s): all of it standing, a fifth from 14 m/s. */
+function smoothOwn(speed: number): number {
+  return 1 - 0.8 * Math.min(1, speed / 14);
+}
 
 /** What a puff is, for the counters (Effects.stats). Embers and fire light count as flames. */
 export const PuffKind = { Flame: 0, Smoke: 1, Dust: 2, Fireball: 3 } as const;
@@ -308,6 +321,7 @@ export class PuffLayer {
   private readonly sunDir: THREE.Vector3;
   private readonly sunAmt: { value: number };
   private readonly time: { value: number };
+  private readonly car: THREE.Vector4;
   private readonly geo: THREE.InstancedBufferGeometry;
   private readonly iPos: Float32Array;
   private readonly iParam: Float32Array;
@@ -397,7 +411,7 @@ export class PuffLayer {
       fragmentShader: FS,
       uniforms: THREE.UniformsUtils.merge([
         THREE.UniformsLib.fog,
-        { uNoise: { value: null }, uLight: { value: new THREE.Color(1, 1, 1) }, uFire: { value: 1 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: 0 }, uTime: { value: 0 } },
+        { uNoise: { value: null }, uLight: { value: new THREE.Color(1, 1, 1) }, uFire: { value: 1 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: 0 }, uTime: { value: 0 }, uCar: { value: new THREE.Vector4() } },
       ]),
       transparent: true,
       depthWrite: false,
@@ -414,6 +428,7 @@ export class PuffLayer {
     this.sunDir = mat.uniforms.uSunDir!.value as THREE.Vector3;
     this.sunAmt = mat.uniforms.uSun as { value: number };
     this.time = mat.uniforms.uTime as { value: number };
+    this.car = mat.uniforms.uCar!.value as THREE.Vector4;
     this.mesh = new THREE.Mesh(this.geo, mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 4;
@@ -490,6 +505,12 @@ export class PuffLayer {
       this.windX = wind.x;
       this.windZ = wind.z;
     }
+  }
+
+  /** See Effects.seeThrough. */
+  seeThrough(car: { x: number; y: number; z: number } | null): void {
+    if (car) this.car.set(car.x, car.y + 0.7, car.z, 1);
+    else this.car.w = 0;
   }
 
   /** A fresh copy-on-write style for the next emits (the layer's own; never allocated per puff). */
@@ -886,8 +907,10 @@ export class PuffLayer {
    *
    * At speed each puff is shorter-lived, smaller and drawn out along the way, and few more are made: the trail stays one
    * line and a car driven burning at 25 m/s holds no more puffs than a stopped one.
+   *
+   * The car the player drives (`own`) smokes thinner and lower: the chase camera looks along its whole trail.
    */
-  vehicle(x: number, y: number, z: number, condition: number, burning: boolean, wreck: boolean, dt: number, wreckAge: number, vx: number, vz: number, plume: number, ground: number): void {
+  vehicle(x: number, y: number, z: number, condition: number, burning: boolean, wreck: boolean, dt: number, wreckAge: number, vx: number, vz: number, plume: number, ground: number, own = false): void {
     const speed = Math.hypot(vx, vz);
     if (burning || wreck) {
       const k = plume * (wreck ? Math.max(0.15, Math.min(1, (WRECK_BURN - wreckAge) / (WRECK_BURN - WRECK_THIN))) : 0.55);
@@ -920,9 +943,11 @@ export class PuffLayer {
       st.ax = vx * stretch;
       st.az = vz * stretch;
     }
+    // Its own driver's: half as dense, smaller, and laid down past the flanks instead of rising over the roof.
+    const [thin, low] = own ? [0.5, smoothOwn(speed)] : [1, 1];
     for (let i = this.count(rate, dt); i > 0; i--) {
       const lag = this.range(0, dt);
-      const v = this.vary(0.4);
+      const v = this.vary(0.4) * (own ? 0.75 : 1);
       const edge = heavy ? 0.25 : 0.3;
       const px = x - vx * lag + this.range(-edge, edge);
       const pz = z - vz * lag + this.range(-edge, edge);
@@ -932,13 +957,13 @@ export class PuffLayer {
         st.r1 = 0.15;
         st.g1 = 0.147;
         st.b1 = 0.142;
-        this.emit(PuffKind.Smoke, px, y + 0.05, pz, vx * 0.35 + this.range(-0.3, 0.3), this.range(1.1, 1.7), vz * 0.35 + this.range(-0.3, 0.3), life * 1.2, 0.5 * v, 2.2 * v, 0, 0, 0.8, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.3, 0.3), 0.6, -0.15, ground, st);
+        this.emit(PuffKind.Smoke, px, y + 0.05, pz, vx * 0.35 + this.range(-0.3, 0.3), this.range(1.1, 1.7) * low, vz * 0.35 + this.range(-0.3, 0.3), life * 1.2, 0.5 * v, 2.2 * v, 0, 0, 0.8 * thin, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.3, 0.3), 0.6, -0.15, ground, st);
       } else {
         this.c0.setRGB(0.28, 0.275, 0.27);
         st.r1 = 0.52;
         st.g1 = 0.52;
         st.b1 = 0.52;
-        this.emit(PuffKind.Smoke, px, y + 0.05, pz, vx * 0.35 + this.range(-0.25, 0.25), this.range(0.7, 1.1), vz * 0.35 + this.range(-0.25, 0.25), life, 0.3 * v, 1.5 * v, 0, 0, 0.6, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.4, 0.4), 0.7, -0.08, ground, st);
+        this.emit(PuffKind.Smoke, px, y + 0.05, pz, vx * 0.35 + this.range(-0.25, 0.25), this.range(0.7, 1.1) * low, vz * 0.35 + this.range(-0.25, 0.25), life, 0.3 * v, 1.5 * v, 0, 0, 0.6 * thin, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.4, 0.4), 0.7, -0.08, ground, st);
       }
     }
   }

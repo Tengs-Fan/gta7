@@ -1106,7 +1106,9 @@ export class Hud {
 
     // The prompt slot, under the help box at the top left: what stands where he is, else the job key's offer, which
     // waits for a title card (the card may need the column's room) but not for the help box above it.
-    const shownPrompt = prompt ?? (jobPrompt && !this.bigCur && this.bigQueue.length === 0 ? jobPrompt : null);
+    // A contact's next offer waits out the card that the last job was passed with: one thing at a time.
+    const ended = (this.bigCur?.style === 'passed' || this.bigQueue.some((b) => b.style === 'passed')) && !sim.missions.active && sim.interactions.current(this.me(sim))?.kind === 'mission';
+    const shownPrompt = (ended ? null : prompt) ?? (jobPrompt && !this.bigCur && this.bigQueue.length === 0 ? jobPrompt : null);
     if (shownPrompt) {
       this.renderPrompt(sim, shownPrompt);
       el.prompt!.classList.remove('hidden');

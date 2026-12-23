@@ -63,6 +63,7 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Start / cancel a street run (road car), taxi job (taxi), vigilante job (police vehicle), the Gull Regatta (boat at the Marina), the Coyote Ridge Hill Climb (at the foot of the fire road), or the Gravel Gulch scramble (anything with wheels at its gate) | T | D-pad down |
 | Phone (on foot), answer a call | Tab | D-pad right |
 | Camera distance | V | R3 |
+| Look back (in a vehicle) | Hold C | Hold R3 |
 | Map | M | Back |
 | Pause | Esc or P | Start |
 | Menus | W S or Up Down choose, A D or Left Right adjust, Enter or Space confirm, Esc or Backspace back | D-pad or left stick choose and adjust, A confirm, B back |

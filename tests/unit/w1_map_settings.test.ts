@@ -167,10 +167,10 @@ describe('new settings', () => {
 
   it('each bad new value falls back to its default without touching the others', () => {
     const { items } = page();
-    const bad = { ...DEFAULT_SETTINGS, master: 0.3, resolutionScale: 0.1, fpsCap: 45, subtitleSize: 'huge', cameraShake: 'yes', bindings: { forward: 'Keyboard' }, mapLayers: { missions: false, 'Bad Key': false, shops: 'no' } };
+    const bad = { ...DEFAULT_SETTINGS, master: 0.3, resolutionScale: 0.1, fpsCap: 45, subtitleSize: 'huge', cameraShake: 'yes', reducedMotion: 3, bindings: { forward: 'Keyboard' }, mapLayers: { missions: false, 'Bad Key': false, shops: 'no' } };
     items.set('gta7.settings.v1', JSON.stringify(bad));
     const s = loadSettings();
-    const out = { master: s.master, resolutionScale: s.resolutionScale, fpsCap: s.fpsCap, subtitleSize: s.subtitleSize, cameraShake: s.cameraShake, bindings: s.bindings === DEFAULT_BINDINGS || JSON.stringify(s.bindings) === JSON.stringify(DEFAULT_BINDINGS), mapLayers: s.mapLayers };
+    const out = { master: s.master, resolutionScale: s.resolutionScale, fpsCap: s.fpsCap, subtitleSize: s.subtitleSize, cameraShake: s.cameraShake, reducedMotion: s.reducedMotion, bindings: s.bindings === DEFAULT_BINDINGS || JSON.stringify(s.bindings) === JSON.stringify(DEFAULT_BINDINGS), mapLayers: s.mapLayers };
     console.log(JSON.stringify(out));
     expect(out).toEqual({ master: 0.3, resolutionScale: 1, fpsCap: 0, subtitleSize: 'normal', cameraShake: true, reducedMotion: false, bindings: true, mapLayers: { missions: false } });
     // A good set survives a save and a load.

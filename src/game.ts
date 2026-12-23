@@ -826,6 +826,7 @@ export class Game {
 
     const sim = this.sim;
     cam.look(fi.lookX, fi.lookY);
+    cam.lookBack = !!fi.lookBack;
     // This frame's look, not the last frame's view: aimRay() only catches up in render().
     const aim = cam.rayFor();
     const inp = fi.player;
@@ -1049,6 +1050,7 @@ export class Game {
       if (fi.ui.camera) cam.zoomLevel = cam.zoomLevel === 0 ? 1 : 0;
       this.radioKeys(fi.ui);
       cam.look(fi.lookX, fi.lookY);
+      cam.lookBack = !!fi.lookBack;
       const aim = cam.rayFor();
       inp = fi.player;
       inp.aimOrigin = aim.origin;

@@ -318,6 +318,8 @@ export class Vehicle {
   reversing = false;
   climbRate = 0;
   impactTimer = 0;
+  /** Seconds left of its tyres having broken loose in a hard crash: until then it slides and spins on (vehiclePhysics.ts JOLT_*). */
+  loose = 0;
   /** Crash damage the renderer shows as dents (at most MAX_DENTS); dentVersion changes with every change to it. */
   readonly dents: Dent[] = [];
   dentVersion = 0;
