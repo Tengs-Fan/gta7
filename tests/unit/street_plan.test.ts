@@ -125,7 +125,9 @@ describe('street plan', () => {
     expect(sand).toEqual([[top[0], top[1]], ...pairs(foot)]);
     for (let k = 0; k < top.length; k += 2) {
       expect(foot[k + 1]).toBe(top[k + 1]);
-      expect(foot[k]! - top[k]!).toBeGreaterThan(40);
+      // 110 m wide along the middle, running out at both ends.
+      const middle = Math.min(k, top.length - 2 - k) / top.length > 0.25;
+      expect(foot[k]! - top[k]!).toBeGreaterThan(middle ? 100 : 12);
     }
   });
 
