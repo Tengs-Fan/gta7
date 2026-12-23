@@ -1,14 +1,22 @@
-// The street kit: scanned walls, road and pavement (Poly Haven, CC0), and atlases baked from Poly Haven models with the
+// The street kit: scanned walls, road and pavement (Poly Haven and ambientCG, CC0), and atlases baked from Poly Haven models with the
 // Blender scripts in scripts/assets/bake (their outputs go in the source cache under baked/). Built by add.mjs.
 const ph = (set, size = 1024) => ({
   set, license: `ph-${set}`, size,
   maps: { albedo: `polyhaven/${set}/diff_1k.jpg`, normal: `polyhaven/${set}/nor_gl_1k.jpg`, orm: `polyhaven/${set}/arm_1k.jpg` },
 });
+const acg = (id, size = 1024) => ({
+  set: id.toLowerCase(), license: `acg-${id}`, size,
+  maps: { albedo: `ambientcg/${id}/${id}_1K-PNG_Color.png`, normal: `ambientcg/${id}/${id}_1K-PNG_NormalGL.png`, rough: `ambientcg/${id}/${id}_1K-PNG_Roughness.png`, ao: `ambientcg/${id}/${id}_1K-PNG_AmbientOcclusion.png` },
+});
 
-export const streetSets = [ph('red_brick'), ph('red_brick_03'), ph('yellow_brick'), ph('concrete_wall_008'), ph('plastered_wall'), ph('asphalt_04')];
+export const streetSets = [acg('Ground054'), ph('red_brick'), ph('red_brick_03'), ph('yellow_brick'), ph('concrete_wall_008'), ph('plastered_wall'), ph('asphalt_04')];
 
 /** Single maps: window joinery (albedo with a joinery mask in alpha; normal xy with occlusion in blue), rooms and shops seen through glass. */
 export const bakedMaps = [
+  // Sea foam's threads, ranked so that a threshold leaves a known share white (bake/foam.py).
+  { set: 'shore_foam', map: 'orm', src: 'baked/foam.png', quality: 80, license: 'bake-foam' },
+  // The tide's ripples, laid over the damp sand by its normals alone.
+  { set: 'sand_ripples', map: 'normal', src: 'ambientcg/Ground055S/Ground055S_1K-PNG_NormalGL.png', quality: 88, license: 'acg-Ground055S' },
   { set: 'window_atlas', map: 'albedo', src: 'baked/windows_albedo.png', quality: 88, license: 'bake-windows' },
   { set: 'window_atlas', map: 'normal', src: 'baked/windows_normal.png', quality: 90, license: 'bake-windows' },
   { set: 'room_atlas', map: 'albedo', src: 'baked/rooms.png', quality: 82, license: 'bake-rooms' },

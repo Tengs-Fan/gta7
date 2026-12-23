@@ -33,7 +33,6 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | ph-concrete_pavement | concrete_pavement (Poly Haven texture, 1K) | Charlotte Baglioni | https://polyhaven.com/a/concrete_pavement | CC0 |  | tex.concrete_pavement.albedo, tex.concrete_pavement.normal, tex.concrete_pavement.orm |
 | ph-brick_wall_001 | brick_wall_001 (Poly Haven texture, 1K) | Rob Tuytel, Dimitrios Savva | https://polyhaven.com/a/brick_wall_001 | CC0 |  | tex.brick_wall_001.albedo, tex.brick_wall_001.normal, tex.brick_wall_001.orm |
 | ph-brick_pavement_02 | brick_pavement_02 (Poly Haven texture, 1K) | Charlotte Baglioni | https://polyhaven.com/a/brick_pavement_02 | CC0 |  | tex.brick_pavement_02.albedo, tex.brick_pavement_02.normal, tex.brick_pavement_02.orm |
-| ph-coast_sand_01 | coast_sand_01 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/coast_sand_01 | CC0 |  | tex.coast_sand_01.albedo, tex.coast_sand_01.normal, tex.coast_sand_01.orm |
 | ph-white_plaster_02 | white_plaster_02 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/white_plaster_02 | CC0 |  | tex.white_plaster_02.albedo, tex.white_plaster_02.normal, tex.white_plaster_02.orm |
 | ph-leafy_grass | leafy_grass (Poly Haven texture, 1K) | Charlotte Baglioni | https://polyhaven.com/a/leafy_grass | CC0 |  | tex.leafy_grass.albedo, tex.leafy_grass.normal, tex.leafy_grass.orm |
 | ph-box_profile_metal_sheet | box_profile_metal_sheet (Poly Haven texture, 1K) | Amal Kumar | https://polyhaven.com/a/box_profile_metal_sheet | CC0 |  | tex.box_profile_metal_sheet.albedo, tex.box_profile_metal_sheet.normal, tex.box_profile_metal_sheet.orm |
@@ -43,6 +42,8 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | acg-Facade005 | Facade005 (ambientCG material, 1K) | ambientCG | https://ambientcg.com/a/Facade005 | CC0 |  | tex.facade005.albedo, tex.facade005.normal, tex.facade005.orm |
 | acg-Facade006 | Facade006 (ambientCG material, 1K) | ambientCG | https://ambientcg.com/a/Facade006 | CC0 |  | tex.facade006.albedo, tex.facade006.normal, tex.facade006.orm |
 | acg-Facade009 | Facade009 (ambientCG material, 1K) | ambientCG | https://ambientcg.com/a/Facade009 | CC0 |  | tex.facade009.albedo, tex.facade009.emissive, tex.facade009.normal, tex.facade009.orm |
+| acg-Ground054 | Ground054 (ambientCG trodden beach sand, 1K) | ambientCG | https://ambientcg.com/a/Ground054 | CC0 |  | tex.ground054.albedo, tex.ground054.normal, tex.ground054.orm |
+| acg-Ground055S | Ground055S (ambientCG rippled beach sand, 1K) | ambientCG | https://ambientcg.com/a/Ground055S | CC0 |  | tex.sand_ripples.normal |
 | acg-LeafSet024 | LeafSet024 (ambientCG leaf atlas, 1K) | ambientCG | https://ambientcg.com/a/LeafSet024 | CC0 |  |  |
 | ph-red_brick | red_brick (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/red_brick | CC0 |  | tex.red_brick.albedo, tex.red_brick.normal, tex.red_brick.orm |
 | ph-red_brick_03 | red_brick_03 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/red_brick_03 | CC0 |  | tex.red_brick_03.albedo, tex.red_brick_03.normal, tex.red_brick_03.orm |
@@ -90,6 +91,7 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | ph-desk_lamp_arm_01 | desk_lamp_arm_01 (Poly Haven model, 1K) | Yann Kervran, Kuutti Siitonen | https://polyhaven.com/a/desk_lamp_arm_01 | CC0 |  |  |
 | ph-sofa_03 | sofa_03 (Poly Haven model, 1K) | Fran Calvente | https://polyhaven.com/a/sofa_03 | CC0 |  |  |
 | bake-windows | Window joinery baked with scripts/assets/bake/windows.py from ph-modular_urban_apartments_facade and modelled frames | this project, from Poly Haven models | https://polyhaven.com/a/modular_urban_apartments_facade | CC0 |  | tex.window_atlas.albedo, tex.window_atlas.normal |
+| bake-foam | Sea foam drawn by scripts/assets/bake/foam.py | this project | scripts/assets/bake/foam.py | CC0 |  | tex.shore_foam.orm |
 | bake-rooms | Rooms and shops rendered with scripts/assets/bake/rooms.py from the Poly Haven furniture and floors listed here | this project, from Poly Haven models | https://polyhaven.com/models | CC0 |  | tex.room_atlas.albedo, tex.shop_atlas.albedo |
 | bake-leaves | Leaf sprays laid out with scripts/assets/bake/leafatlas.py from the leaves of jacaranda_tree | this project, from a Poly Haven model | https://polyhaven.com/a/jacaranda_tree | CC0 |  | tex.leaf_atlas.albedo |
 | bake-hydrant | fire_hydrant (Poly Haven model, 1K), reduced with scripts/assets/bake/hydrant.py | this project, from a Poly Haven model | https://polyhaven.com/a/fire_hydrant | CC0 |  | street.hydrant, street.hydrant_far |

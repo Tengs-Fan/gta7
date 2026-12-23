@@ -11,6 +11,7 @@ import { SEABED_Y } from '../world/constants';
 import { attractionOf } from '../world/attractions';
 import { landmarkTowers } from './city/landmarks';
 import { streetModel } from './city/streetModel';
+import { BeachLitter } from './city/beachLitter';
 import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
@@ -836,11 +837,14 @@ export class PropsView {
    */
   /** Standing grass round the camera, High only. */
   private readonly grass: GrassBlades;
+  private readonly litter: BeachLitter;
 
   constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE, planters: readonly PlanterSpot[] = []) {
     this.group.name = 'props';
     this.grass = new GrassBlades(world.layout);
+    this.litter = new BeachLitter(world.layout);
     this.group.add(this.grass.group);
+    this.group.add(this.litter.group);
     // Each pool's tint is its instance colour; vertexColors would multiply it by a `color` the quad does not have, which reads as black.
     this.poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(lampPoolDecal), color: LAMP_LIGHT.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     clipToRect(this.poolMat);
@@ -936,6 +940,7 @@ export class PropsView {
     this.pickLods(x, z, zoom);
     this.pickPlanters(x, z, zoom);
     this.grass.update(x, z);
+    this.litter.update(x, z);
   }
 
   /** Draws the planter shrubs within PLANTER_REACH of (x, z), by the zoom as pickLods has it: each host's own instances, then those. */
@@ -1005,6 +1010,7 @@ export class PropsView {
   setDetail(full: boolean): void {
     this.detail = full;
     this.grass.setEnabled(full);
+    this.litter.setEnabled(full);
     foliageCoverage.value = full ? 0.25 : 0;
   }
 

@@ -12,6 +12,7 @@ import { BEACH_W, CURB_H, SAND_DROP, SEABED_Y, WATER_Y } from '../world/constant
 import { countryGround, type Country } from '../world/country';
 import { rectContains, type Bounds, type Rect } from '../world/layout';
 import { WATER_TILE, WATER_TILT } from './textures';
+import { FOAM_LACE_GLSL, foamTexture } from './shoreFoam';
 import {
   CALM_SEA, OPEN_SEA, SEA_GRIDS, SEA_SLOPE2_GLSL, SEA_WAVES_GLSL, SKIRT_EXTENT, SURF_DEPTH, SURF_REACH, SURF_BAR, SURF_GAMMA, SURF_SHELVE, SURF_SHOAL, SWELL, seaHeight,
   surfPhases as breakerPhases, wavePhases, WAVES, type SeaGridSpec, type SeaSurface, type ShelterMap, type WaveUniform,
@@ -19,9 +20,11 @@ import {
 
 /** The sand's drop-off into deep water past the beach's end (CityView.buildCoast), m. */
 const DROP_OFF = 25;
-/** Shallows colour over sand, and the wet sand seen through the thinnest water (sRGB). */
-const SHALLOW = 0x2fa89e;
-const SAND_TINT = 0x86a89a;
+/** The light scattered back by shallow water, and the wet sand seen through it (sRGB). */
+const SHALLOW = 0x2a7a78;
+const SAND_TINT = 0x7d6c55;
+/** How fast the sand's colour is lost in the water, red, green and blue (1 / m of depth, there and back). */
+export const BED_EXTINCTION = [2.1, 0.75, 0.62] as const;
 /** Fresh water inside Lake Lomas's box: its shallows, the muddy bed seen through the thinnest water, and the body's colour (sRGB). */
 const LAKE_SHALLOW = new THREE.Color(0x4f7d57);
 const LAKE_MUD = new THREE.Color(0x6b6a47);
@@ -366,7 +369,9 @@ export function seaShallowsCpu(u: SeaUniforms, mid: THREE.Color, depth: number, 
   out.copy(lake ? LAKE_SHALLOW : u.uShallow.value).lerp(lake ? LAKE_MID : mid, smooth(0, 3, depth));
   out.lerp(u.uSeaDeep.value, smooth(3, 9, shelf));
   out.lerp(u.uSeaAbyss.value, smooth(9, 30, shelf));
-  return out.lerpColors(lake ? LAKE_MUD : u.uSandTint.value, out, smooth(0, 0.15, depth));
+  const bed = lake ? LAKE_MUD : u.uSandTint.value;
+  const through = BED_EXTINCTION.map((k) => Math.exp(-k * Math.max(depth, 0)));
+  return out.setRGB(out.r + (bed.r - out.r) * through[0]!, out.g + (bed.g - out.g) * through[1]!, out.b + (bed.b - out.b) * through[2]!);
 }
 
 /**
@@ -410,6 +415,8 @@ export interface SeaUniforms extends SeaWaveUniforms {
   uShoreLand: { value: THREE.Vector4 };
   /** beachStartX, BEACH_W, SAND_DROP, CURB_H. */
   uShoreBeach: { value: THREE.Vector4 };
+  /** The foam's threads (foamTexture). */
+  uFoamTex: { value: THREE.Texture };
   uShallow: { value: THREE.Color };
   uSandTint: { value: THREE.Color };
   uSeaDeep: { value: THREE.Color };
@@ -497,6 +504,7 @@ export function seaUniforms(): SeaUniforms {
     // No land until setShore: deep water everywhere.
     uShoreLand: { value: new THREE.Vector4(1e6, 1e6, -1e6, -1e6) },
     uShoreBeach: { value: new THREE.Vector4(1e6, BEACH_W, SAND_DROP, CURB_H) },
+    uFoamTex: { value: foamTexture() },
     uShallow: { value: new THREE.Color(SHALLOW) },
     uSandTint: { value: new THREE.Color(SAND_TINT) },
     uSeaDeep: { value: new THREE.Color(DEEP) },
@@ -802,9 +810,10 @@ float seaFoam(vec2 p, float depth, vec4 sh, vec3 b, float e, float noise, float 
     // foam at the waterline stays a band that hugs it.
     float surf = seaSurfFoam(b, e, depth, noise, cyc) * shelve * smoothstep(${n(SURF_BAND_FADE[0])}, ${n(SURF_BAND_FADE[1])}, depth);
     float wash = (1.0 - shelve) * (1.0 - smoothstep(0.05, 0.4 + 0.3 * sea, depth)) * (0.35 + 0.5 * surge);
-    // The swash surges up the sand and draws back with the breakers (1.3-2.5 m out at sea state 0.3).
-    float swash = 1.0 - smoothstep(0.0, (0.04 + 0.06 * sea) * (0.65 + 0.6 * surge), depth);
-    beach = clamp((max(surf, wash) * (0.95 + 0.25 * sea) + swash * 0.8) * onBeach, 0.0, 1.0);
+    // The swash surges up the sand and draws back with the breakers: seaward of the waterline its threads thin out as the
+    // sand's do behind the front (surfaces.ts FS_SAND, the same cover at depth 0), so no line shows where the two meet.
+    float swash = swashCover(0.7 + 2.4 * seaSwash(uSurfPhase, p.y) + depth * ${n(BEACH_W / SAND_DROP)}) * (1.0 - smoothstep(0.0, (0.1 + 0.1 * sea) * (0.65 + 0.6 * surge), depth));
+    beach = clamp((max(surf, wash) * (0.95 + 0.25 * sea) + swash) * onBeach, 0.0, 1.0);
   }
   float d = seaQuay(p);
   float quay = 0.0;
@@ -817,7 +826,7 @@ float seaFoam(vec2 p, float depth, vec4 sh, vec3 b, float e, float noise, float 
   return clamp(max(max(beach, quay), seaPilingFoam(p, noise, px)), 0.0, 1.0);
 }
 /**
- * The sea's albedo by depth: wet sand through the thinnest water, turquoise shallows, the material's own colour (mid)
+ * The sea's albedo by depth: the wet sand through the water over it, lost red first (BED_EXTINCTION), into the shallows' own green, the material's own colour (mid)
  * by 3 m, then the dark open-water body by 9 m (the quays' 7 m water is most of the way there) and the darker
  * offshore one as the drawn shelf falls away (seaShelf).
  */
@@ -829,7 +838,7 @@ vec3 seaShallows(vec3 mid, float depth, vec2 p) {
   // Overlapping ramps, so the colour keeps darkening steadily with depth rather than pausing between them.
   c = mix(c, uSeaDeep, smoothstep(3.0, 9.0, shelf));
   c = mix(c, uSeaAbyss, smoothstep(9.0, 30.0, shelf));
-  return mix(mix(uSandTint, ${vec3Glsl(LAKE_MUD)}, lake), c, smoothstep(0.0, 0.15, depth));
+  return mix(c, mix(uSandTint, ${vec3Glsl(LAKE_MUD)}, lake), exp(-max(depth, 0.0) * vec3(${BED_EXTINCTION.map(n).join(', ')})));
 }
 `;
 
@@ -1045,7 +1054,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed += uDisplace * seaDisplaceEdge( seaBase.xz, aEdge );');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>\n${SEA_TILE_GLSL}`)
-      .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>\n${SEA_WAVES_GLSL}\n${SHORE_GLSL}\n${SEA_SKY_GLSL}\n${SEA_CREST_GLSL}\nuniform float uSeaSkip;\nvarying vec2 vSeaXZ;`)
+      .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>\n${SEA_WAVES_GLSL}\n${SHORE_GLSL}\n${SEA_SKY_GLSL}\n${SEA_CREST_GLSL}\n${FOAM_LACE_GLSL}\nuniform float uSeaSkip;\nvarying vec2 vSeaXZ;`)
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${SEA_DIRECT_GLSL}`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n  material.specularColor = vec3( ${n(SEA_F0)} );\n  material.specularColorBlended = material.specularColor;`)
       .replace(
@@ -1088,6 +1097,8 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
     vec2 fuv = vSeaXZ * 0.031 + uFoamDrift;
     float seaNoise = seaTileNear( fuv, seaSlowCubic ).x * 0.6 + seaTileNear( fuv * 2.37 + 0.31, seaSlowCubic ).y * 0.4;
     seaFoamAmt = seaFoam( vSeaXZ, seaDepth, seaSh, seaBrk, seaW.surfDepth, seaNoise, uSeaAmp, seaPx, seaCyc, seaW.deep ) * mix( 1.0, 0.18, lake );
+    // The whitewater is a net of threads, pushed about by the ripples' own noise.
+    if ( seaFoamAmt > 0.0 ) seaFoamAmt = foamLace( vSeaXZ + ( ( seaNoise - 0.5 ) * 0.9 + uFoamDrift * 6.0 ) * smoothstep( 0.02, 0.25, seaDepth ), seaFoamAmt, seaPx );
     float seaLace = seaTile( vSeaXZ * 0.21 + uFoamDrift.yx * 4.0 ).y;
     seaFoamAmt = max( seaFoamAmt, seaWhitecap( seaW.steep, seaW.spread, seaW.most, seaNoise, seaLace, seaPx ) * smoothstep( 0.5, 2.0, seaDepth ) );
   }

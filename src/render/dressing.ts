@@ -64,7 +64,8 @@ function hash01(...xs: number[]): number {
   return (h >>> 0) / 4294967296;
 }
 
-const PALETTE = [0xe74c3c, 0x2e86c1, 0xf4d03f, 0x27ae60, 0xe67e22, 0x8e44ad, 0x16a085, 0xf06292];
+/** Sun-faded canvas and cotton. */
+const PALETTE = [0xa5473a, 0x2f5470, 0xd8b45c, 0x5f7d62, 0xc0703f, 0xe2d8c0, 0x4d8280, 0xc98f86];
 
 /** World footprint corners of an item. */
 export function footprint(it: Pick<DressingItem, 'x' | 'z' | 'rot' | 'hx' | 'hz' | 'back'>): Array<[number, number]> {

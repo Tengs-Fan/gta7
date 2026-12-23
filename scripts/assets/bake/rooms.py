@@ -205,13 +205,43 @@ def s_lobby():
     shell(6, 3.2, 6, 0xb8ab93, 0x9c9488, wtex='plastered_wall', ftex='floor_tiles_06', skirt=0x3a342c); d = mat(0x4a3624, .35); box(2.0, 4.3, 0, 4.4, 4.9, 1.1, d); box(1.95, 4.25, 1.1, 4.45, 4.95, 1.15, mat(0xd2c8b4, .15)); box(1.5, 5.9, 0, 4.9, 6, 3.2, mat(0x6a5038, .4))
     st = mat(0xa8aaac, .25, 1)
     for x in (.15, 5.05): box(x, 5.9, 0, x + .8, 5.97, 2.2, st); box(x + .395, 5.88, 0, x + .405, 5.9, 2.2, mat(0x222222))
-    put('sofa_03', 1.0, 2.6, rot=90); put('potted_plant_01', 5.4, 4.4); put('potted_plant_01', .5, 4.4)
+    put('mid_century_lounge_chair', .75, 3.3, rot=70); put('mid_century_lounge_chair', .75, 2.0, rot=110); put('side_table_01', .45, 2.65); put('potted_plant_01', 5.4, 4.4); put('potted_plant_01', .5, 4.4)
     for y in (1.4, 3.2, 5.0):
         for x in (1.5, 3, 4.5): lamp(x, y, 3.05, 30, NEUT); cyl(x, y, 3.19, .07, .02, mat(0xfff0d8, emit=12))
 
+def s_lobby2():
+    # An apartment house: a runner over tiles, letter boxes, a mirror and two chairs under a pendant.
+    shell(6, 3.2, 6, 0x8f9a92, 0xb9ae9c, wtex='painted_plaster_wall', ftex='floor_tiles_06', skirt=0x2f2a24); br = mat(0xa8854a, .3, 1); wd = mat(0x4a3020, .4)
+    box(2.3, .1, 0, 3.7, 5.9, .012, mat(0x5a2420, .95)); box(2.36, .1, .012, 2.42, 5.9, .014, mat(0xb08a4a, .9)); box(3.58, .1, .012, 3.64, 5.9, .014, mat(0xb08a4a, .9))
+    for k in range(6):
+        for j in range(4): box(5.96, 2.2 + k * .36, 1.0 + j * .2, 5.985, 2.52 + k * .36, 1.17 + j * .2, br)
+    box(5.985, 2.1, .9, 6, 4.5, 1.9, wd); box(2.35, 5.94, 0, 3.65, 6, 2.25, wd); box(2.45, 5.92, .1, 2.98, 5.95, 2.15, mat(0x6a4a30, .35)); box(3.02, 5.92, .1, 3.55, 5.95, 2.15, mat(0x6a4a30, .35))
+    put('mid_century_lounge_chair', .7, 4.0, rot=75); put('mid_century_lounge_chair', .7, 2.4, rot=105); put('side_table_01', .45, 3.2); put('potted_plant_02', 5.4, 5.2); put('potted_plant_01', .6, 5.3)
+    picture(3.2, 0, 1.8, 1.1, .8, 0x2a211a, 101, 'left')
+    for y in (1.6, 4.2): put('modern_ceiling_lamp_01', 3, y, 3.2, top=True); lamp(3, y, 2.1, 110, WARM)
+    for x in (1.2, 4.8):
+        for y in (1.2, 3, 4.8): lamp(x, y, 3.05, 14, WARM); cyl(x, y, 3.19, .06, .02, mat(0xffe2b8, emit=9))
+def s_bank():
+    # A banking hall: a marble floor, a teller counter under glass screens across the back, a desk to the right, rope posts.
+    shell(6, 3.2, 6, 0xcfc6b2, 0xcfc8ba, wtex='plastered_wall', ftex='floor_tiles_06', skirt=0x3a2f26); wd = mat(0x4b2f1c, .3); br = mat(0xb08d4c, .25, 1); mar = mat(0xd8d2c6, .12); dk = mat(0x241a14, .4)
+    box(.3, 4.4, 0, 4.6, 4.95, 1.05, wd); box(.22, 4.32, 1.05, 4.68, 5.0, 1.11, mar)
+    for k in range(4): box(.42 + k * 1.05, 4.385, .15, 1.3 + k * 1.05, 4.4, .92, mat(0x5e3d26, .3)); box(.3 + k * 1.075, 4.62, 1.11, .34 + k * 1.075, 4.66, 2.15, br); box(.62 + k * 1.05, 4.6, 1.11, 1.1 + k * 1.05, 4.61, 1.13, br); put('classic_laptop', .86 + k * 1.05, 4.82, 1.11, rot=180, s=.6)
+    box(4.6, 4.62, 1.11, 4.64, 4.66, 2.15, br); box(.28, 4.6, 2.15, 4.66, 4.68, 2.24, br)
+    box(.0, 5.94, 0, 6, 6, 2.5, wd); [box(.1 + k * .98, 5.92, .2, .98 + k * .98, 5.95, 2.35, mat(0x5e3d26, .3)) for k in range(6)]; put('wall_clock', 2.45, 5.9, 2.62) if os.path.exists(f'{DL}/wall_clock') else None
+    for x in (1.4, 2.5, 3.6): cyl(x, 3.1, .5, .022, 1, br); cyl(x, 3.1, .015, .16, .03, br); cyl(x, 3.1, 1.0, .035, .05, br)
+    for a, b in ((1.4, 2.5), (2.5, 3.6)):
+        n = 14
+        for i in range(n):
+            t = (i + .5) / n; cyl(a + (b - a) * t, 3.1, .92 - .22 * (1 - (2 * t - 1) ** 2), .018, (b - a) / n * 1.15, mat(0x5a1420, .9), axis='X', seg=10)
+    put('metal_office_desk', 5.2, 2.5, rot=90); put('classic_laptop', 5.2, 2.5, .79, rot=90, s=.6); put('modern_arm_chair_01', 4.3, 2.5, rot=-90); put('potted_plant_01', 5.5, 4.6); put('potted_plant_02', .4, 1.4)
+    picture(2.6, 0, 1.8, 1.2, .8, 0x3a2a18, 111, 'left'); picture(2.6, 0, 1.8, 1.2, .8, 0x3a2a18, 112, 'right', 6)
+    for y in (1.5, 3.4):
+        for x in (1.5, 4.5): lamp(x, y, 2.9, 70, NEUT); cyl(x, y, 3.17, .22, .05, mat(0xfff0d0, emit=5))
+    for x in (.9, 2.0, 3.0, 4.1): lamp(x, 4.7, 2.7, 16, WARM)
+
 ROOMS = {f.__name__: (f, W, H, D) for f, W, H, D in [
     (r_living, 3.2, 2.9, 3.8), (r_books, 3.2, 2.9, 3.6), (r_dining, 3.2, 2.9, 4.2), (r_kitchen, 3.2, 2.9, 3.4), (r_bed, 3.2, 2.9, 3.6), (r_office, 3.4, 2.9, 5), (r_openoffice, 3.4, 2.9, 7), (r_hall, 3.2, 2.9, 5),
-    (s_laundry, 6, 3.2, 5), (s_salon, 6, 3.2, 5), (s_grocery, 6, 3.2, 6), (s_cafe, 6, 3.2, 5.5), (s_pawn, 6, 3.2, 5), (s_office, 6, 3.2, 5), (s_bar, 6, 3.2, 6), (s_lobby, 6, 3.2, 6)]}
+    (s_laundry, 6, 3.2, 5), (s_salon, 6, 3.2, 5), (s_grocery, 6, 3.2, 6), (s_cafe, 6, 3.2, 5.5), (s_pawn, 6, 3.2, 5), (s_office, 6, 3.2, 5), (s_bar, 6, 3.2, 6), (s_lobby, 6, 3.2, 6), (s_lobby2, 6, 3.2, 6), (s_bank, 6, 3.2, 6)]}
 def render(name):
     f, W, H, D = ROOMS[name]; reset(); random.seed(name); f()
     cam = bpy.data.cameras.new('c'); co = bpy.data.objects.new('c', cam); scene.collection.objects.link(co); scene.camera = co

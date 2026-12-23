@@ -408,6 +408,10 @@ const vec3 = (vals: readonly number[]): string => `vec3(${vals.map(f).join(', ')
 export const SURF_SWASH_GLSL = /* glsl */ `
 const vec3 SURF_KZ3 = ${vec3(SURF_KZ)};
 const vec3 SURF_W3 = ${vec3(SURF_W)};
+/* The share of the water foam covers a distance back (m) behind the swash's front: a bright lip, then threads thinning out. */
+float swashCover(float back) {
+  return step(0.0, back) * max(0.95 * exp(-back * 3.5), 0.42 * exp(-back * 0.45));
+}
 float seaSwash(vec3 surf, float z) {
   return 0.5 + 0.5 * dot(SURF_W3, sin(surf - SURF_KZ3 * z - ${f(SWASH_DELAY)}));
 }
