@@ -972,6 +972,9 @@ describe('menus', () => {
     press({ down: true }); // camera shake
     press({ confirm: true });
     expect(settings().cameraShake).toBe(false);
+    press({ down: true }); // reduced motion
+    press({ confirm: true });
+    expect(settings().reducedMotion).toBe(true);
     press({ down: true }); // key bindings (opens its own screen on confirm)
     press({ down: true }); // DELETE SAVE is disabled without a save: straight to BACK
     press({ confirm: true });
@@ -5397,8 +5400,13 @@ describe('San Azura driving HUD', () => {
     step(sim, 1.6);
     update(0.1);
     expect(sim.missions.active).toBe(mission);
+    expect(el.subtitle!.textContent).toContain('Look at you');
+    for (let t = 0; t < 10 && !el.subtitle!.textContent!.includes('Not bad, baby'); t += 0.25) {
+      step(sim, 0.25);
+      update(0.25);
+      expect(el.objective!.classList.contains('show')).toBe(false);
+    }
     expect(el.subtitle!.textContent).toContain('Not bad, baby');
-    expect(el.objective!.classList.contains('show')).toBe(false);
     step(sim, 8);
     update(8);
     expect(sim.missions.active).toBe(null);
