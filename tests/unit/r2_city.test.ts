@@ -108,7 +108,9 @@ const STREET_FACING_DIST = 10;
  * corners' signals (the props from firstQuaySignal on) and that field, as the layout stood before they stood again.
  */
 function layoutHash(older = false): string {
-  const full = generateCity();
+  // Without the docks' fences (world/dockFence.ts), which follow every other prop.
+  const { firstDockFence, ...rest } = generateCity();
+  const full = { ...rest, props: rest.props.slice(0, firstDockFence) };
   const { firstQuaySignal, ...before } = full;
   const L = older ? { ...before, props: full.props.slice(0, firstQuaySignal) } : full;
   const buildings = L.buildings.map((b) => {
@@ -521,7 +523,7 @@ describe('round 2 fix: entrances where the sim puts them', () => {
     }
   });
 
-  it('holding the drawn bank doors in The Big Score fills the vault', () => {
+  it('the drawn bank doors in The Big Score let him in', () => {
     const sim: Sim = makeSim({ ambient: false, police: false });
     for (const id of ['wheels', 'delivery', 'repo', 'loose_lips', 'heatwave']) sim.progress.markDone(id);
     sim.cheats.godMode = true;
@@ -537,18 +539,14 @@ describe('round 2 fix: entrances where the sim puts them', () => {
     const m = sim.missions.active!;
     expect(m.def.id).toBe('big_score');
     until(() => m.objectiveText === 'Go to the First Azura Bank', 30);
-    const poi = W.layout.pois.find((p) => p.id === 'bank')!;
-    teleport(sim, poi.x, poi.z);
-    until(() => m.objectiveText.startsWith('Hold the bank entrance'), 3);
     // Stand on the steps of the doors drawn in the bank's west wall, 1.2 m out from it.
     const bank = W.layout.buildings.find((b) => b.special === 'bank')!;
     const w = wallOf(bank, 'W');
     const doors = drawnDoors(front, w);
     expect(doors.length).toBe(1);
     teleport(sim, w.coord - 1.2, doors[0]!);
-    step(sim, 6);
-    // The vault opens in 20 s of holding: 6 s is 30%.
-    expect(Number(/VAULT (\d+)%/.exec(m.counter ?? '')?.[1] ?? 0)).toBeGreaterThanOrEqual(25);
+    for (let t = 0; t < 4 && m.objectiveText === 'Go to the First Azura Bank'; t += 1 / 60) sim.update(1 / 60, input({ moveZ: 1, cameraYaw: Math.PI / 2 }));
+    expect(m.objectiveText).toBe('Draw a gun and point it at somebody');
   });
 
   it("hangs each sign over its building's door, centred on it unless that runs it off the wall", () => {

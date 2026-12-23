@@ -87,11 +87,21 @@ describe('the cars\' patched shaders', () => {
         const car = new Vehicle(5, 'sedan', 0, 0, 0, 0, 0x2e86c1);
         v.bind(car);
         v.sync(car, 1 / 60, 0, 0);
+        // And one that has been through it: worn paint, broken glass.
+        const w = new VehicleView('sedan');
+        const wreck = new Vehicle(6, 'sedan', 0, 0, 0, 0, 0x2e86c1);
+        wreck.dents.push({ lx: 0.3, ly: 0.7, lz: 2.3, nx: 0, nz: -1, depth: 0.3 });
+        wreck.dentVersion++;
+        w.bind(wreck);
+        w.sync(wreck, 1 / 60, 0, 0);
+        const hurt = (n: string): THREE.Material => (w.group.getObjectByName(n) as THREE.Mesh).material as THREE.Material;
         const own = (n: string): THREE.Material => (v.group.getObjectByName(n) as THREE.Mesh).material as THREE.Material;
         const materials: Array<[string, THREE.Material, 'standard' | 'physical', string[]]> = [
           ['fittings', own('exterior'), 'standard', ['STANDARD', 'USE_MAP', 'MAP_UV uv', 'USE_UV', 'USE_ROUGHNESSMAP', 'ROUGHNESSMAP_UV uv', 'USE_METALNESSMAP', 'METALNESSMAP_UV uv']],
           ['glass', own('glass'), 'standard', ['STANDARD', 'USE_MAP', 'MAP_UV uv', 'USE_UV', 'DOUBLE_SIDED']],
           ['cracked glass', vehicleGlass.cracked, 'standard', ['STANDARD', 'USE_MAP', 'MAP_UV uv', 'USE_UV', 'DOUBLE_SIDED']],
+          ['broken glass', hurt('glass'), 'standard', ['STANDARD', 'USE_MAP', 'MAP_UV uv', 'USE_UV', 'DOUBLE_SIDED']],
+          ['worn paint', hurt('body'), 'physical', ['STANDARD', 'PHYSICAL', 'USE_COLOR', 'USE_CLEARCOAT']],
           ['paint', own('body'), 'physical', ['STANDARD', 'PHYSICAL', 'USE_COLOR', 'USE_CLEARCOAT']],
         ];
         const sw = new SoftwareMaterials();

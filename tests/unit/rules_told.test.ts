@@ -200,6 +200,24 @@ describe("each rule's line", () => {
     expect(h.shown).not.toContain('stars2');
   });
 
+  it('nor in a job that brings its own stars: The Big Score, whose vault he empties at three', () => {
+    const sim = makeSim({ ambient: false, police: true });
+    step(sim, 0.1);
+    for (const id of CHAPTER1) if (id !== 'big_score') sim.progress.markDone(id);
+    expect(sim.missions.start('big_score')).toBeTruthy();
+    sim.missions.active!.clearTimer();
+    sim.wanted.setLevel(3);
+    const h = hintRig(sim);
+    h.update();
+    expect(h.shown).not.toContain('stars2');
+    sim.missions.abandon();
+    step(sim, 1);
+    expect(sim.missions.active).toBeNull();
+    sim.wanted.setLevel(3);
+    h.update();
+    expect(h.shown).toContain('stars2');
+  });
+
   it("the job vehicle's line says pay stops growing where it does", () => {
     const sim = makeSim({ ambient: false, police: true });
     step(sim, 0.1);

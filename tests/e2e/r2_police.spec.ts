@@ -70,7 +70,8 @@ test.describe('GTA 7 police', () => {
     });
     // The light adds a little, and never blacks the frame out (a NaN in the beam would, through the bloom).
     expect(lit).toBeGreaterThanOrEqual(dark - 1);
-    expect(lit).toBeLessThanOrEqual(dark * 1.25 + 1);
+    // (A street at night is a mean of 37 of 255 here; with the pool of light round the player it is 51.)
+    expect(lit).toBeLessThanOrEqual(dark * 1.5 + 1);
     expect(errors).toEqual([]);
   });
 });

@@ -12,6 +12,7 @@ import { drownsInSinkingCar } from '../../src/sim/sinking';
 import { WATER_Y } from '../../src/world/constants';
 import { rectContains, rectCX, rectCZ, type Rect } from '../../src/world/layout';
 import type { StaticCollider } from '../../src/world/colliders';
+import { handsUp, keyTurned } from './bank_bot';
 import { input, makeSim, placeInCar, step, teleport, world, legacyLane } from './helpers';
 
 // --- helpers ------------------------------------------------------------------
@@ -79,13 +80,11 @@ describe('mission timers run on mission time, not frames', () => {
   for (const dt of [1 / 30, 1 / 144]) {
     it(`The Big Score vault takes 20 s at ${Math.round(1 / dt)} fps`, () => {
       const sim = setup(['wheels', 'delivery', 'repo', 'loose_lips', 'heatwave'], { police: false });
-      const spots = missionSpots(sim.world);
       startMission(sim, 'big_score');
-      stepUntil(sim, () => objective(sim) === 'Go to the First Azura Bank', 20);
-      teleport(sim, spots.bank.x, spots.bank.z);
-      stepUntil(sim, () => objective(sim).startsWith('Hold'), 2, dt);
+      handsUp(sim);
+      keyTurned(sim);
       const t0 = sim.time;
-      stepUntil(sim, () => objective(sim) === 'Get in the getaway car', 60, dt);
+      stepUntil(sim, () => objective(sim) === 'Fill the bags', 60, dt);
       expect(Math.abs(sim.time - t0 - 20)).toBeLessThan(0.25);
     });
 

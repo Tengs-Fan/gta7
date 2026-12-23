@@ -489,6 +489,16 @@ The front's own width stretches the plan across, so one plan serves every front 
 - Only the city of the shipped seed (`CITY_SEED`) has them; a world of another seed has none.
 - A gun shop's front is a stretch of its building's wall (`run`) round the door its point of interest marks. Bang Bang Guns & Bait in Dry Creek is still a marker on its boardwalk.
 
+## The bank
+
+First Azura Bank (building 238 of the shipped seed) has one room of its own, `world.places.bank`, with a plan like the shops' in `src/world/shopRooms.json` (`bank`).
+It is 27.3 by 23.2 m and 6 m high, its floor 0.36 m over the pavement: the hall, the manager's office, the tellers behind their counter, and behind a gate the vault and a corridor to the back door.
+
+- The back door opens on a loading bay cut into the building's alley wall (11.5 m long, 2.4 m deep), where a car or a van stands clear of the alley.
+- Its colliders (70) come after the ten shops', and `world.bankLocks` names those that open: the gate, the vault's door, that door's open leaf and the back door.
+- `src/sim/bank.ts` runs it. `takeBank` hands it to a mission with its people, its vault and its alarm, and it is given back when the mission ends.
+- While it is robbed, officers on foot go round the block to its front (`roundBlock`) and not through the alley.
+
 ## Known limits
 
 - Bridges are decks, like the pier: boats cannot pass under them, so the canal is for looking at from a boat rather than for sailing through, and a swimmer passing under a bridge climbs out onto it.

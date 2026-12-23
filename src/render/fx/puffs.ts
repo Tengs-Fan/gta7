@@ -158,6 +158,9 @@ void main() {
   // Soft edged, softer with age as it thins; never cut by the quad's circle.
   float soft = mix(mix(0.3, 0.75, age), 0.22, flame);
   float dens = smoothstep(0.0, soft, shape) * smoothstep(1.0, 0.62, r);
+  // Smoke is deepest through the middle of a puff: least light comes out there, and its rim is a thin veil.
+  float deep = mix(smoothstep(0.05, 0.8, shape), 1.0, flame);
+  dens *= mix(0.45, 1.0, deep);
   float cover = dens * vParam.z * clamp(vAbove, 0.0, 1.0) * smoothstep(0.15, 0.6, vNear);
   if (cover < 0.003) discard;
   // A ball's normal in view space, bumped by the noise.
@@ -167,7 +170,7 @@ void main() {
   // The sun lights one side and leaves the other in the puff's own shade; the sky lights it from above.
   float sunSide = mix(0.86, mix(0.58, 1.2, clamp(dot(nrm, vSunV) * 0.5 + 0.5, 0.0, 1.0)), uSun);
   float sky = 0.82 + 0.18 * dot(nrm, vUpV);
-  vec3 smoke = vTint * sunSide * sky * (0.86 + 0.28 * n) * uLight;
+  vec3 smoke = vTint * sunSide * sky * (0.86 + 0.28 * n) * mix(1.2, 0.62, deep) * uLight;
   // The fire under it lights its underside: plain by night, swamped by daylight.
   float under = clamp(0.35 - dot(nrm, vUpV) * 0.8, 0.0, 1.0);
   float dark = 1.0 / (1.0 + 3.0 * dot(uLight, vec3(0.3, 0.59, 0.11)));

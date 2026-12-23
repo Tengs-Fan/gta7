@@ -4,6 +4,7 @@ import { rectContains, type CityLayout } from '../world/layout';
 import { mastSources } from './city/dockYard';
 import { PARK_LAMP, type ParkLamp } from '../world/parkLamps';
 import type { StaticWorld } from '../world/staticWorld';
+import { wallLamps } from '../world/wallLamps';
 import { shopSources, type NightSource } from './canyonLight';
 import { lensAt, signalLayout } from './furniture';
 import type { LightSprites } from './lightSprites';
@@ -24,6 +25,8 @@ const SHOP_LIGHT = [24, 19.2, 13.4] as const;
 
 /** A park lantern's light all round it, a fountain's from under its water and the cafe tables' bulbs, in the light volume's units. */
 const LANTERN_LIGHT = 42;
+/** A wall's lamp throws its light down and out. */
+const WALL_LAMP_LIGHT = 80;
 const FOUNTAIN_LIGHT = [27, 26, 22] as const;
 const CAFE_LIGHT = [15, 11, 6] as const;
 
@@ -49,13 +52,16 @@ export function nightSources({ layout, parkLamps }: Pick<StaticWorld, 'layout' |
     x: p.x + Math.sin(p.rot) * LAMP_HEAD.reach * p.scale, y: p.y + LAMP_HEAD.y * p.scale, z: p.z + Math.cos(p.rot) * LAMP_HEAD.reach * p.scale,
     dx: 0, dy: -1, dz: 0, r: c.r * k, g: c.g * k, b: c.b * k,
   }]);
-  return [...lamps, ...mastSources(layout), ...parkSources(layout, parkLamps), ...shopSources(layout, SHOP_LIGHT)];
+  const walls = wallLamps(layout).map((p) => ({ x: p.x, y: p.y, z: p.z, dx: p.dx * 0.6, dy: -0.8, dz: p.dz * 0.6, r: c.r * WALL_LAMP_LIGHT, g: c.g * WALL_LAMP_LIGHT, b: c.b * WALL_LAMP_LIGHT }));
+  return [...lamps, ...walls, ...mastSources(layout), ...parkSources(layout, parkLamps), ...shopSources(layout, SHOP_LIGHT)];
 }
 
 /** A small, stable pool of real lamp light: cars and facades pick up warm light as they pass. */
 export class StreetLighting {
   readonly group = new THREE.Group();
-  /** The lamps' prop indices, then the lanterns (world/parkLamps.ts), each its place in their list counted down from -2. */
+  /** The lanterns (world/parkLamps.ts) and the walls' lamps (world/wallLamps.ts): where each shines from, and at. */
+  private readonly hung: ReadonlyArray<{ x: number; y: number; z: number; ground: number; tx: number; tz: number }>;
+  /** The lamps' prop indices, then the hung ones, each its place in their list counted down from -2. */
   private readonly lamps: number[];
   private readonly signals: number[];
   /** Each signal's lenses in the world, a head after a head (the heads facing its traffic: the one on its pole, those over the road), red, yellow, green each. */
@@ -69,14 +75,18 @@ export class StreetLighting {
 
   constructor(private readonly world: StaticWorld) {
     this.group.name = 'street-lighting';
-    this.lamps = [...world.layout.props.flatMap((p, i) => p.kind === 'lamp' ? [i] : []), ...world.parkLamps.map((_, k) => -2 - k)];
+    this.hung = [
+      ...world.parkLamps.map((p) => ({ x: p.x, y: p.y + PARK_LAMP.light, z: p.z, ground: p.y, tx: p.x, tz: p.z })),
+      ...wallLamps(world.layout).map((p) => ({ x: p.x, y: p.y, z: p.z, ground: p.ground, tx: p.x + p.dx * 3, tz: p.z + p.dz * 3 })),
+    ];
+    this.lamps = [...world.layout.props.flatMap((p, i) => p.kind === 'lamp' ? [i] : []), ...this.hung.map((_, k) => -2 - k)];
     this.signals = world.layout.props.flatMap((p, i) => p.kind === 'signal' ? [i] : []);
     this.lenses = this.signals.map((i) => {
       const p = world.layout.props[i]!;
       const heads = signalLayout(signalStyle(world.roads, p)).heads.filter((h) => h.turn === 0);
       return Float32Array.from(heads.flatMap((h) => [0, 1, 2].flatMap((k) => placed(p, ...lensAt(h, k)))));
     });
-    this.lampXZ = Float64Array.from(this.lamps.flatMap((i) => { const p = i < 0 ? world.parkLamps[-2 - i]! : world.layout.props[i]!; return [p.x, p.z]; }));
+    this.lampXZ = Float64Array.from(this.lamps.flatMap((i) => { const p = i < 0 ? this.hung[-2 - i]! : world.layout.props[i]!; return [p.x, p.z]; }));
     this.near = new Int32Array(6);
     this.nearD = new Float64Array(6);
     for (let i = 0; i < 6; i++) {
@@ -125,11 +135,11 @@ export class StreetLighting {
       }
       if (slot.lamp < 0) {
         // A lantern shines from its own middle, as strong on the ground under it as a street lamp.
-        const p = this.world.parkLamps[-2 - slot.lamp]!;
-        slot.light.position.set(p.x, p.y + PARK_LAMP.light - 0.25, p.z);
-        slot.light.target.position.set(p.x, p.y, p.z);
+        const p = this.hung[-2 - slot.lamp]!;
+        slot.light.position.set(p.x, p.y - 0.25, p.z);
+        slot.light.target.position.set(p.tx, p.ground, p.tz);
         slot.light.target.updateMatrixWorld();
-        slot.light.intensity = LAMP_LIGHT.intensity * (PARK_LAMP.light / LAMP_HEAD.y) ** 2 * night * slot.fade;
+        slot.light.intensity = LAMP_LIGHT.intensity * ((p.y - p.ground) / LAMP_HEAD.y) ** 2 * night * slot.fade;
         continue;
       }
       const p = this.world.layout.props[slot.lamp]!;

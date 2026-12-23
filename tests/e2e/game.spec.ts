@@ -24,7 +24,7 @@ test.describe('GTA 7', () => {
     await expect(page.locator('.radar canvas')).toBeVisible();
     // Shown, not only written: both keep their text after they fade.
     await expect(page.locator('.help.show')).toContainText('Welcome to San Azura');
-    await expect(page.locator('.objective.next.show:not(.held)')).toContainText('Mama Lou');
+    await expect(page.locator('.objective.next.show')).toContainText('Mama Lou');
     for (const sel of ['.help', '.objective']) await expect.poll(() => page.locator(sel).evaluate((e) => Number(getComputedStyle(e).opacity)), { message: sel }).toBeGreaterThan(0.5);
     const s0 = await state(page);
     await holdKey(page, 'KeyW', 1500);

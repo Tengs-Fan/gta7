@@ -561,15 +561,15 @@ body {
 }
 
 /*
- * The bottom centre, under the player's feet and his car's bumper at either camera distance: a line of dialogue, and
- * when none is up the objective line in the same place (Hud holds it while a line is up). Below 768 px wide the radar
+ * The bottom centre, under the player's feet and his car's bumper at either camera distance: the objective line, and
+ * a line of dialogue over it (Hud measures how far it has to rise into --line-rise). Below 768 px wide the radar
  * leaves no room beside it, so both stand above it instead.
  */
 .subtitle {
   position: absolute;
   left: 50%;
   bottom: 20px;
-  transform: translateX(-50%);
+  transform: translate(-50%, calc(-1 * var(--line-rise, 0px)));
   /* Centred, and narrow enough to clear the radar (22 + 220 px plus its ring) on both sides. */
   width: min(900px, max(280px, calc(100vw - 580px)));
   text-align: center;
@@ -601,7 +601,7 @@ body {
 .objective {
   position: absolute;
   left: 50%;
-  /* Level with the radar's foot, where a subtitle stands while it holds this line. */
+  /* Level with the radar's foot. */
   bottom: 20px;
   transform: translateX(-50%);
   width: max-content;
@@ -618,12 +618,14 @@ body {
   border-radius: 2px;
   border-left: 2px solid var(--gold);
   opacity: 0;
-  transition: opacity 0.3s;
+  /* It goes at once: a line of dialogue may come down into its place. */
+  transition: none;
   white-space: normal;
 }
 
 .objective.show {
   opacity: 1;
+  transition: opacity 0.3s;
 }
 
 /* Where the story goes next: a quieter line than a live objective. */
@@ -635,11 +637,6 @@ body {
 
 .objective.next.show {
   opacity: 0.85;
-}
-
-/* A line of dialogue has the bottom centre (Hud.update): the objective waits under it, unseen. */
-.objective.show.held {
-  opacity: 0;
 }
 
 .big {

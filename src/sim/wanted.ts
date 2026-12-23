@@ -60,6 +60,13 @@ export const RISE_GAP = 8;
 /** After every rise the units called in know where the player is for RESPONSE_BASE + RESPONSE_PER_STAR * stars seconds. */
 export const RESPONSE_BASE = 4;
 export const RESPONSE_PER_STAR = 3;
+/**
+ * At one and two stars the police are this much as hard on the player as they would be: what their bullets and rams do to
+ * him and his car, how soon the next car joins the chase, how long they know where he is and look for him, and how soon
+ * an officer at his side has him arrested.
+ */
+export const LOW_STARS_FORCE = 0.85;
+export const policeForce = (level: number): number => (level === 1 || level === 2 ? LOW_STARS_FORCE : 1);
 /** Hiding inside the search area clears the stars too, after this many times the evade time. */
 const HIDE_FACTOR = 2.6;
 /** How far (m) officers see the player, in a car or on foot, given a clear line of sight. */
@@ -96,6 +103,12 @@ export const SPOT_SEE = 2 * SPOT_RADIUS;
  * 9 + 5 per star left 1-star escapes sticky (a flee-bot median of 29-30 s over 21 seeds, at the 30 s bound).
  */
 const EVADE_TIME = [0, 10, 16, 20, 32, 46] as const;
+/**
+ * ...times this, for chases to last LOW_STARS_FORCE of what they did at one and two stars. A chase at two stars is mostly the
+ * next car finding him again, so it takes a shorter search to get there: over 200 flee-bot runs a median of 58 s, not 69 (at
+ * 0.85 it stayed at 67).
+ */
+const EVADE_EASE = [1, LOW_STARS_FORCE, 0.65, 1, 1, 1] as const;
 /**
  * A getaway from GETAWAY_MIN_STARS or more pays GETAWAY_PER_STAR a star when the stars clear (see WantedSystem.update).
  * The flee bot, earning three stars by murders and running in a sports car with arrests on, loses them in 23 of 42 runs
@@ -145,7 +158,8 @@ export class WantedSystem {
   constructor(private readonly sim: Sim, readonly slot: PlayerSlot) {}
 
   evadeTime(level = this.level): number {
-    return EVADE_TIME[Math.max(0, Math.min(MAX_STARS, Math.round(level)))]!;
+    const l = Math.max(0, Math.min(MAX_STARS, Math.round(level)));
+    return EVADE_TIME[l]! * EVADE_EASE[l]!;
   }
 
   /**
@@ -199,6 +213,14 @@ export class WantedSystem {
     if (lvl > 0) this.unearned = true;
   }
 
+  /** What the player has begun goes on (the bank's vault, bank.ts): his heat is worth `level` stars from now, which rise one at a time as any crime's do. */
+  atLeast(level: number): void {
+    if (!this.sim.policeEnabled || this.slot.cheats.neverWanted || this.slot.down) return;
+    this.heat = Math.max(this.heat, STAR_HEAT[level]!);
+    this.told();
+    this.rise(level);
+  }
+
   /** Drops the wanted level, but never below a mission's floor (missions reset the floor themselves). */
   clear(): void {
     this.heat = STAR_HEAT[this.floor];
@@ -233,7 +255,7 @@ export class WantedSystem {
     if (prev === 0) this.unearned = false;
     if (level > prev) {
       this.lastRiseAt = sim.time;
-      this.responseUntil = sim.time + RESPONSE_BASE + RESPONSE_PER_STAR * level;
+      this.responseUntil = sim.time + (RESPONSE_BASE + RESPONSE_PER_STAR * level) * policeForce(level);
     } else if (level === 0) {
       this.responseUntil = -Infinity;
       this.lastCrime = null;

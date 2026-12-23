@@ -1,8 +1,8 @@
-# surfaces.py <polyhaven dir> <out.png>: the rooms' walls, floors and ceilings, 512 px squares one under another (rooms.py LAYERS).
+# surfaces.py <polyhaven dir> <out.png> <ambientcg dir>: the rooms' walls, floors and ceilings, 512 px squares one under another (rooms.py LAYERS).
 import sys, random
 from PIL import Image, ImageDraw, ImageFilter
 import numpy as np
-PH, OUT = sys.argv[1:3]
+PH, OUT, ACG = sys.argv[1:4]
 N = 512
 def scan(name, gain=1.0):
     a = np.asarray(Image.open(f'{PH}/{name}/diff_1k.jpg').convert('RGB').resize((N, N), Image.LANCZOS)).astype(np.float32); return np.clip(a * gain, 0, 255)
@@ -45,6 +45,15 @@ for j in range(8):
 tile = np.repeat(t[..., None], 3, 2)
 b = np.full((N, N), 214.0) + noise(9, 1.5)
 yy, xx = np.mgrid[0:N, 0:N]; b[((xx % 32 - 16) ** 2 + (yy % 32 - 16) ** 2) < 16] = 70; peg = np.repeat(b[..., None], 3, 2)
-out = np.concatenate([plain, lino, tiles, wood, plaster, c, metal, lam, tile, peg])
+# The bank's stone: cream marble slabs, polished black marble, travertine in courses; each slab cut from another part of its scan.
+def stone(name, nx, ny, stagger=0, joint=.62, w=2, seed=0, gain=1.0, contrast=1.0, colour=1.0):
+    a = np.asarray(Image.open(f'{ACG}/{name}/{name}_1K-JPG_Color.jpg').convert('RGB')).astype(np.float32); a = a.mean((0, 1)) + (a - a.mean((0, 1))) * contrast; a = a.mean(2, keepdims=True) + (a - a.mean(2, keepdims=True)) * colour; r = np.random.default_rng(seed); out = np.zeros((N, N, 3), np.float32); bw, bh = N // nx, N // ny
+    for j in range(ny):
+        for i in range(nx):
+            q = a[(y := r.integers(0, 1024 - bh)):y + bh, (x := r.integers(0, 1024 - bw)):x + bw][::r.choice([-1, 1]), ::r.choice([-1, 1])] * r.uniform(.95, 1.04) * gain; q = q.copy(); q[:w] *= joint; q[:, :w] *= joint
+            out[j * bh:(j + 1) * bh] = np.where(np.isin(np.arange(N), (np.arange(bw) + i * bw + (j % 2) * stagger) % N)[None, :, None], np.roll(np.tile(q, (1, nx, 1)), (j % 2) * stagger, 1), out[j * bh:(j + 1) * bh])
+    return np.clip(out, 0, 255)
+slab, black, courses = stone('Marble014', 2, 2, seed=1, contrast=.5, colour=.8), stone('Marble016', 1, 1, joint=.8, w=1, seed=2, gain=.9), stone('Travertine009', 2, 4, 128, .7, 2, 3, contrast=.8, colour=.55)
+out = np.concatenate([plain, lino, tiles, wood, plaster, c, metal, lam, tile, peg, slab, black, courses])
 Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).save(OUT)
-print([tuple(int(v) for v in l.reshape(-1, 3).mean(0)) for l in np.split(out, 10)])
+print([tuple(int(v) for v in l.reshape(-1, 3).mean(0)) for l in np.split(out, 13)])

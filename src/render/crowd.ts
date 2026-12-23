@@ -9,6 +9,7 @@ import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/m
 import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { fistsUp, SHOVE } from '../sim/combat';
+import { speaksAs } from '../sim/missions/contacts';
 import { cowerHandsUp } from '../sim/peds';
 import {
   aimed, aimFrame, anchor, cycleFraction, hipSpread, makeFootTarget, makeTrunk, makeWeaponPose, reloading, SKELETON, stanceFoot, trunkPose,
@@ -18,6 +19,7 @@ import {
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { AvatarCrowd } from './avatars';
 import { hash, makeAct, type Body, type Mien } from './people/body';
+import { moodOf, quietMood, sentenceAt } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, HEAD, LEGS, PELVIS } from './people/rig';
@@ -33,10 +35,11 @@ import { onDrawn, riderMount, type RiderMount } from './riders';
 import { BENCH_SIT, LEAN_OUT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { Boarding, climbed, CLIMBS, doorHand, seatX, type Passage } from './people/boarding';
-import { cabinLayout, type CabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat } from './vehicleView';
+import { cabinLayout, type CabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat, type SeatBody } from './vehicleView';
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
 import { uploadLive } from './fx/upload';
+import { LEAF, NOTE, leafGeometry, leafTexture } from './ledgerPage';
 import { GUN_IDS, gunGeometry, heldModel, HELD_IDS, type GunId } from './weaponModels';
 
 const MAX = 240;
@@ -201,6 +204,9 @@ const NIGHT_FACING = 0.25;
  * face or jacket in the shade was a black shape.
  */
 const NEAR_FILL = 1.9;
+/** A story scene's own light goes on past a figure's edge to the lit side by this much, soft as a big lamp's, and fades out past the pair (m). */
+const KEY_WRAP = 0.45;
+const KEY_REACH = [4.5, 7] as const;
 /** How much lighter cloth and skin are drawn at a grazing angle (fadeNearLens). */
 const NAP = 0.14;
 
@@ -228,6 +234,12 @@ if ( vViewPosition.z < ${LENS_FADE_FULL.toFixed(2)} && lensBayer4( gl_FragCoord.
   );
 }
 
+/** Where a scene's key light stands, and its light (linear). */
+export interface SceneKey {
+  readonly at: { readonly value: THREE.Vector3 };
+  readonly light: { readonly value: THREE.Color };
+}
+
 /**
  * Light bounced up off the street and the walls round a figure at night: each lamp's, a car's lamps' and the moon's
  * light where the figure stands (as it reaches him, whichever way he faces) comes back off the ground and the walls
@@ -237,11 +249,15 @@ if ( vViewPosition.z < ${LENS_FADE_FULL.toFixed(2)} && lensBayer4( gl_FragCoord.
  * at night, lit from above and from his front, was an unlit slab.) Standard materials only: the software tier lights in
  * the vertices without it.
  */
-function nightBounce(shader: THREE.WebGLProgramParametersWithUniforms, night: { value: number }): void {
+function nightBounce(shader: THREE.WebGLProgramParametersWithUniforms, night: { value: number }, key: SceneKey): void {
   shader.uniforms.crowdNight = night;
+  shader.uniforms.crowdKeyAt = key.at;
+  shader.uniforms.crowdKeyLight = key.light;
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
 uniform float crowdNight;
+uniform vec3 crowdKeyAt;
+uniform vec3 crowdKeyLight;
 // The city's light at a figure (canyonLight.ts), with what the things near him send back.
 #define GTA7_NEAR_FILL ( 1.0 + ${NEAR_FILL.toFixed(2)} * ( 0.5 + 0.5 * saturate( dot( geometryNormal, geometryViewDir ) ) ) )`)
     // Every light three adds up passes through RE_Direct: it also adds up what reaches the figure.
@@ -256,6 +272,13 @@ uniform float crowdNight;
     .replace(
       '#include <lights_fragment_maps>',
       `#include <lights_fragment_maps>
+if ( crowdKeyLight.r > 0.0 ) {
+  // A story scene's key light (Renderer.syncSceneKey), on the people in it alone.
+  vec3 crowdTo = ( viewMatrix * vec4( crowdKeyAt, 1.0 ) ).xyz - geometryPosition;
+  float crowdAway = length( crowdTo );
+  float crowdLit = saturate( ( dot( geometryNormal, crowdTo / crowdAway ) + ${KEY_WRAP.toFixed(2)} ) / ${(1 + KEY_WRAP).toFixed(2)} );
+  reflectedLight.directDiffuse += crowdKeyLight * ( crowdLit * smoothstep( ${KEY_REACH[1].toFixed(1)}, ${KEY_REACH[0].toFixed(1)}, crowdAway ) ) * BRDF_Lambert( diffuseColor.rgb );
+}
 if ( crowdNight > 0.0 ) {
   float crowdBelow = 0.5 - 0.5 * dot( geometryNormal, normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) );
   float crowdFacing = saturate( dot( geometryNormal, geometryViewDir ) );
@@ -850,12 +873,12 @@ const STEP_CLEAR = SHOE_HALF + 0.005;
 const FOOT_REACH = 0.34;
 
 function shortSleeved(c: Character, local: boolean): boolean {
-  if (local || c.role === 'player' || c.role === 'swat') return false;
+  if (local || c.role === 'player' || c.role === 'swat' || c.appearance.wear === 'suit') return false;
   return seeded(c.id, 31) < (c.role === 'cop' ? 0.4 : 0.55);
 }
 
 function inShorts(c: Character, local: boolean): boolean {
-  if (local || c.role === 'player' || c.isLaw) return false;
+  if (local || c.role === 'player' || c.isLaw || c.appearance.wear) return false;
   return seeded(c.id, 32) < 0.24;
 }
 
@@ -929,8 +952,15 @@ function dressOf(c: Character, out: Dress): Dress {
     Object.assign(out, { top: 4, inner: 0xc8c7bc, zip: true, untucked: true, collar: true, belt: BELTS[0]!, jeans: true, shoe: 0x272d34, sole: 0xe4e4e2, tie: 0, skirt: 0, carry: 0, bag: 0 });
     return out;
   }
-  if (c.isLaw) {
+  if (c.isLaw || c.appearance.wear === 'guard') {
     Object.assign(out, { top: 3, inner: 0, zip: false, untucked: false, collar: true, belt: BELTS[1]!, jeans: false, shoe: 0x141518, sole: 0x141518, tie: 0, skirt: 0, carry: 0, bag: 0 });
+    return out;
+  }
+  const { wear } = c.appearance;
+  if (wear) {
+    // At work in the bank: a jacket buttoned over a shirt and a tie, or a shirt tucked in.
+    const suit = wear === 'suit';
+    Object.assign(out, { top: suit ? 4 : 2, inner: suit ? SUIT_SHIRT : 0x283b48, zip: false, untucked: suit, collar: true, belt: BELTS[1]!, jeans: false, shoe: 0x19191b, sole: 0x2b2622, tie: suit ? 1 + Math.floor(seeded(id, 65) * TIES) : 0, skirt: 0, carry: 0, bag: 0 });
     return out;
   }
   const short = shortSleeved(c, false);
@@ -1053,6 +1083,10 @@ const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0
 const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
 const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
 
+/** An envelope with money in it (m). */
+const ENVELOPE = { w: 0.115, h: 0.215 } as const;
+/** Paper held out: how far its face is turned up (rad), and from the middle of the palm to the paper and to the edge under the thumb (m). */
+const PAPER = { up: 1.08, off: 0.024, thumb: 0.06 } as const;
 /** Someone helping goes down this much nearer whoever lies there than he stands (m). */
 const KNEELS_IN = 0.3;
 /** Someone smoking draws on his cigarette once in this long (s). */
@@ -1135,9 +1169,12 @@ export class CrowdView {
   private readonly weapons = new Map<WeaponId, Part>();
   /** A witness's phone held to his ear (Character.phoneTimer). */
   private readonly phone: Part;
+  private readonly envelope: Part;
+  private readonly leaf: Part;
+  private readonly note: Part;
   private readonly cigarette: Part;
   /** One puff of someone smoking: off the lit end, which glows by `draw` (0..1), or the breath from his lips going `way` (Effects). */
-  smoke: ((what: 'tip' | 'breath', at: THREE.Vector3, way: THREE.Vector3, draw: number) => void) | null = null;
+  smoke: ((what: 'glow' | 'tip' | 'breath', at: THREE.Vector3, way: THREE.Vector3, draw: number) => void) | null = null;
   private puffs = 0;
   private dt = 0;
   /** Per-character pose smoothing: the lying angle, and the gait and airborne weights. */
@@ -1151,10 +1188,12 @@ export class CrowdView {
   private readonly lens = { camera: null as THREE.PerspectiveCamera | null, height: 0, tier: 'high' as QualityTier, light: null as THREE.Vector3 | null };
   /** This frame's lens, worked out once (sync): the camera's place and way, pixels per metre at a metre, the frame's corner's cosine. */
   private readonly lensNow = { at: new THREE.Vector3(), way: new THREE.Vector3(), focal: 0, corner: 1, shadow: new THREE.Vector3() };
+  /** A story scene's key light, on people alone; black without a scene. */
+  readonly sceneKey: SceneKey = { at: { value: new THREE.Vector3() }, light: { value: new THREE.Color(0, 0, 0) } };
   /** The scanned bodies that stand in for the figures here once they are loaded (avatars.ts). */
   readonly avatars = new AvatarCrowd((s) => {
     fadeNearLens(s);
-    nightBounce(s, this.nightLight);
+    nightBounce(s, this.nightLight, this.sceneKey);
   }, fadeByInstance);
   /** The height on screen (pixels) of the person being posed. */
   private tall = Infinity;
@@ -1251,7 +1290,7 @@ export class CrowdView {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors });
       m.onBeforeCompile = (shader) => {
         fadeNearLens(shader);
-        nightBounce(shader, this.nightLight);
+        nightBounce(shader, this.nightLight, this.sceneKey);
         if (shaped) shapeByInstance(shader);
         if (paint) paintShader(shader, paint.glsl, paint.masked);
         if (held) heldToParent(shader, held);
@@ -1314,6 +1353,14 @@ export class CrowdView {
     const weaponGeo = Object.fromEntries(GUN_IDS.map((g) => [g, gunGeometry(g)])) as Partial<Record<Gun, THREE.BufferGeometry>>;
     this.phone = make(box(0.05, 0.1, 0.016, 0, 0.03, 0), MAX);
     this.phone.mesh.name = 'held-phone';
+    this.envelope = make(box(ENVELOPE.w, ENVELOPE.h, 0.007, 0, 0, 0), 4);
+    this.envelope.mesh.name = 'held-envelope';
+    this.leaf = make(leafGeometry(), 1);
+    this.leaf.mesh.name = 'held-page';
+    (this.leaf.mesh.material as THREE.MeshStandardMaterial).map = leafTexture();
+    this.note = make(leafGeometry(NOTE), 1);
+    this.note.mesh.name = 'held-note';
+    (this.note.mesh.material as THREE.MeshStandardMaterial).map = leafTexture(true);
     this.cigarette = make(cigaretteGeometry(), 24);
     this.cigarette.mesh.name = 'held-cigarette';
     // Melee weapons and throwables (weaponModels.ts heldModel): along +y out of the fist, coloured by their vertices.
@@ -1384,7 +1431,7 @@ export class CrowdView {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors: true });
     m.onBeforeCompile = (shader) => {
       fadeNearLens(shader);
-      nightBounce(shader, this.nightLight);
+      nightBounce(shader, this.nightLight, this.sceneKey);
       farShader(shader, bones);
     };
     m.customProgramCacheKey = () => 'crowd-far';
@@ -1909,7 +1956,7 @@ export class CrowdView {
     this.camX = camX;
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
-    this.phone.n = 0;
+    this.phone.n = this.envelope.n = this.leaf.n = this.note.n = 0;
     this.cigarette.n = 0;
     this.frame++;
     this.time += dt;
@@ -2042,6 +2089,9 @@ export class CrowdView {
       uploadLive(p.mesh.geometry.getAttribute('instanceMag') as THREE.BufferAttribute, p.n);
     }
     finish(this.phone);
+    finish(this.envelope);
+    finish(this.leaf);
+    finish(this.note);
     finish(this.cigarette);
     const far = this.far;
     far.geometry.instanceCount = far.n;
@@ -2432,7 +2482,8 @@ export class CrowdView {
     const punching = weapon === 'fists' && up && c.punchTimer > 0;
     // Once he has struck, his fists stay up a moment.
     const anim = this.lie.get(c.id);
-    if (anim && (punching || this.boxed.has(c))) anim.guard = Math.max(anim.guard, this.time + GUARD_FOR);
+    if (anim && c.isPlayer && c.talk) anim.guard = 0;
+    else if (anim && (punching || this.boxed.has(c))) anim.guard = Math.max(anim.guard, this.time + GUARD_FOR);
     const fists = weapon === 'fists' && up && (punching || aim || fistsUp(c) || (!!anim && this.time < anim.guard && !runsOff(c)));
     const held = !isGun(weapon) && weapon !== 'fists' && up ? weapon : null;
     const swingAt = held && c.punchTimer > 0 ? clamp(1 - c.punchTimer / SWING_TIME, 0, 1) : -1;
@@ -2482,7 +2533,7 @@ export class CrowdView {
     a.reads = reads && c.sit > 0 ? 1 : 0;
     a.back = idles && (c.act === 'lean' || smokes) ? 1 : 0;
     a.wall = LEAN_OUT;
-    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : watches ? 'move' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
+    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (this.saysNow(c) ? 'talk' : 'listen') : watches ? 'move' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
 
     // The chest a gun, a guard or a swing turns, rocked back by a shot.
     let kick = 0;
@@ -2566,11 +2617,27 @@ export class CrowdView {
       this.guard(b, s, blow, combo, a.yaw);
       free = 0;
     } else if (handsUp) {
+      // Never quite still; and pushed out at whoever has him so on the words he stresses, now the one hand first, now the other.
+      const own = c.id * 1.7;
+      if (c.shopAct !== 2) b.pressing = -1;
+      else if (b.pressing < 0) b.pressing = this.time;
+      const down = b.pressing < 0 ? 0 : smoothstep(0.1, 1.5, this.time - b.pressing);
       for (const side of [0, 1] as const) {
         const sg = side ? -1 : 1;
-        S.pa.copy(side ? S.shR : S.shL).addScaledVector(high, 0.3 * s).addScaledVector(left, sg * 0.17 * s).addScaledVector(fwd, 0.12 * s);
+        const first = side ? b.lead * (1 - down) : 1 - b.lead;
+        const plea = b.stress * (0.3 + 0.7 * first);
+        const drift = (side ? 1 - down : 1) * 0.025 * Math.sin(this.time * 1.6 + own + side * 1.3) + (side ? 1 - down : 1) * 0.004 * Math.sin(this.time * 47 + side);
+        S.pa.copy(side ? S.shR : S.shL).addScaledVector(high, (0.27 + drift + 0.07 * first - 0.2 * plea) * s).addScaledVector(left, sg * (0.17 - drift * 0.6) * s).addScaledVector(fwd, (0.1 + 0.05 * first + 0.42 * plea) * s);
         pole.copy(left).multiplyScalar(sg).addScaledVector(high, -0.7).addScaledVector(fwd, -0.2);
-        this.palmOn(b, side, S.pa, S.pb.copy(high).addScaledVector(left, sg * 0.12), fwd, pole, 0);
+        S.pb.copy(high).addScaledVector(left, sg * 0.12);
+        S.d1.copy(fwd);
+        if (side && down > 0) {
+          // The bank's teller (sim/bank.ts): the right hand sinks to the button on the counter, palm down.
+          S.pa.addScaledVector(high, -0.62 * s * down).addScaledVector(fwd, 0.46 * s * down);
+          S.pb.lerp(fwd, down).normalize();
+          S.d1.lerp(high, -down).normalize();
+        }
+        this.palmOn(b, side, S.pa, S.pb, S.d1, pole, 0);
       }
       free = 0;
     } else if (entering && !walk) {
@@ -2580,12 +2647,36 @@ export class CrowdView {
       this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.3), S.d1.copy(left).addScaledVector(high, -0.4), pole);
       free = 1;
     } else if (c.talk?.gives && calm) {
-      // Held out to whoever they talk to, on an open palm: a gun, or a fold of notes.
+      // Held out to whoever they talk to, on an open palm: a gun, a fold of notes, an envelope, or a page out of a book.
       S.pa.copy(S.shR).addScaledVector(fwd, 0.46 * s).addScaledVector(high, -0.24 * s).addScaledVector(left, 0.1);
       pole.copy(high).negate().addScaledVector(left, -0.4).addScaledVector(fwd, -0.3);
-      this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.25), S.d1.copy(high), pole);
-      const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
-      this.put(gun ?? this.phone, b.carried(1, gun ? ROD : PHONE_READ, S.inst), gun ? 0xffffff : 0x6f8f66);
+      if (c.talk.gives === 'page' || c.talk.gives === 'note' || c.talk.gives === 'envelope') {
+        // Paper is held by its head, the fingers under it and the thumb over its edge, and reaches on to whoever is to take
+        // or read it, its face up and a little to them.
+        const [part, { w, h }] = c.talk.gives === 'page' ? ([this.leaf, LEAF] as const) : c.talk.gives === 'note' ? ([this.note, NOTE] as const) : ([this.envelope, ENVELOPE] as const);
+        const face = S.pb.copy(high).multiplyScalar(Math.sin(PAPER.up)).addScaledVector(fwd, Math.cos(PAPER.up)).normalize();
+        const foot = S.d1.copy(fwd).multiplyScalar(Math.sin(PAPER.up)).addScaledVector(high, -Math.cos(PAPER.up)).normalize();
+        S.pa.addScaledVector(fwd, -0.08 * s).addScaledVector(high, 0.064 * s);
+        this.palmOn(b, 1, S.pa, foot, face, pole);
+        b.fingers(1, HAND.leaf);
+        S.pa.addScaledVector(face, PAPER.off * s).addScaledVector(foot, (h / 2 + 0.005) * s).addScaledVector(left, (w / 2 - PAPER.thumb) * s);
+        const head = foot.negate();
+        S.inst.makeBasis(S.hold2.crossVectors(head, face), head, face).setPosition(S.pa);
+        this.put(part, S.inst, part === this.envelope ? 0xe8dcbc : 0xffffff);
+      } else {
+        this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.25), S.d1.copy(high), pole);
+        const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
+        if (gun) {
+          // Flat on the palm, the grip to whoever takes it, the muzzle aside and a little back at himself.
+          const y = S.pb.copy(fwd).multiplyScalar(-0.94).addScaledVector(left, -0.34).normalize();
+          const x = S.d1.copy(high).negate();
+          const z = S.d2.crossVectors(x, y).normalize();
+          const { grip } = WEAPON_POINTS.pistol;
+          S.inst.makeBasis(x.crossVectors(y, z), y, z).setPosition(S.pa.addScaledVector(high, 0.03));
+          S.inst.multiply(S.weapon.makeTranslation(-grip.x, -grip.y - 0.02, -grip.z - 0.05));
+          this.put(gun, S.inst, 0xffffff);
+        } else this.put(this.phone, b.carried(1, PHONE_READ, S.inst), 0x6f8f66);
+      }
       free = 1;
     } else if (smokes) {
       this.smoking(c, b, s);
@@ -2615,8 +2706,11 @@ export class CrowdView {
   /** The face of the character about to be posed (Mien), if he is near enough to have one: what he says, and what he feels. */
   private feel(c: Character): void {
     const m = this.avatars.mien;
-    if (!this.avatars.hasFace(this.tall)) return;
-    if (this.voice && c.alive && this.voice(c, S.mouth)) {
+    // (In a talk of the story what he feels is in his hands too, seen from further off than a face.)
+    const near = this.avatars.hasFace(this.tall);
+    this.act.beat = 0;
+    if (!near && !c.talk) return;
+    if (near && this.voice && c.alive && this.voice(c, S.mouth)) {
       m.speaks = 1;
       m.open = S.mouth.open;
       m.wide = S.mouth.wide;
@@ -2625,6 +2719,13 @@ export class CrowdView {
     const mode = c.brain?.mode;
     const talks = this.speakerOf(c);
     if (talks === c && m.speaks === 0) babble(this.time, c.id, m);
+    // One of the story's people, as he says his line or hears another's.
+    const story = c.contact || c.talk ? this.storyName(c) : null;
+    if (story && this.saysNow(c)) {
+      const u = 1 - (this.said.until - this.time) / this.said.lasts;
+      this.act.beat = sentenceAt(this.said.text, u);
+      if (moodOf(story, this.said.text, u, m)) return;
+    }
     const ran = this.time - (this.ranFrom.get(c) ?? -Infinity) < RUNS_LOW;
     if (mode === 'flee' || mode === 'cower' || c.act === 'duck' || ran) m.fear = 1;
     else if (c.punchTimer > 0 || mode === 'fight' || fistsUp(c) || this.boxed.has(c)) m.anger = 1;
@@ -2632,7 +2733,24 @@ export class CrowdView {
     else if (c.act === 'gawk') m.fear = 0.35;
     else if (talks) m.smile = 0.25 + 0.75 * Math.max(0, Math.sin(this.time * 0.7 + hash(c.id, 71) * 7));
     else if (c.hailTimer > 0) m.smile = 0.5;
+    else if (story) quietMood(story, m);
   }
+
+  /** The name `c`'s lines in the story go by: his own, or that of whoever says this one to the player's face. */
+  private storyName(c: Character): string | null {
+    return speaksAs(c) ?? (c.talk?.speaks && c.talk.to.isPlayer ? this.said.speaker : null);
+  }
+
+  /** Whether the line of the story there is now is `c`'s. */
+  private saysNow(c: Character): boolean {
+    return this.time < this.said.until && (!!c.contact || !!c.talk) && this.said.speaker === this.storyName(c);
+  }
+
+  /** A line of the story begins ('' ends the one there is), for the face of whoever says it. */
+  noteSaid(speaker: string, text: string, lasts: number): void {
+    Object.assign(this.said, { speaker, text, lasts: Math.max(lasts, 0.1), until: this.time + lasts });
+  }
+  private readonly said = { speaker: '', text: '', lasts: 1, until: -1 };
 
   /** The vehicle the player drawn as himself is in. */
   get localVehicle(): Vehicle | null {
@@ -2970,8 +3088,9 @@ export class CrowdView {
     this.puffs += this.dt * 18;
     const out = t > 3 && t < 4.5;
     const way = S.d1.set(0, 0.02, 1).applyQuaternion(turn);
+    this.smoke('glow', tip, up, draw);
     for (; this.puffs > 1; this.puffs--) {
-      this.smoke('tip', tip, up, draw);
+      if (draw < 0.5) this.smoke('tip', tip, up, draw);
       if (out) this.smoke('breath', S.pb.copy(lips).addScaledVector(way, 0.02), way, 1);
     }
   }
@@ -4010,7 +4129,7 @@ export class CrowdView {
     const a = c.appearance;
     const s = a.height;
     const bw = a.build;
-    const seat = riderSeat(layout, c.seat >= 2, s, a.hat !== 0, this.seat);
+    const seat = riderSeat(layout, c.seat >= 2, s, a.hat !== 0, this.seat, this.seatBody(c));
     const frame = this.vehicleFrame(v);
     const vrot = S.vrot.extractRotation(frame);
     // (From the one seat in the middle of a cab he gets half up and leans over to the high window to shoot.)
@@ -4071,6 +4190,10 @@ export class CrowdView {
     }
   }
 
+  private seatBody(c: Character): SeatBody {
+    return !this.avatars.posing ? 'figure' : woman(c, c === this.player) ? 'woman' : 'man';
+  }
+
   /** Where hand `sd` (+1 the left) of someone sitting at `P` rests: on the wheel, or in his lap. What it holds goes into S.inst. */
   private seatHand(c: Character, v: Vehicle, layout: CabinLayout, sd: number, frame: THREE.Matrix4, vrot: THREE.Matrix4, P: THREE.Vector3, target: THREE.Vector3, pole: THREE.Vector3): void {
     if (c.seat === 0) {
@@ -4122,7 +4245,7 @@ export class CrowdView {
     S.vup.set(0, 1, 0).transformDirection(vrot);
     S.vfwd.set(0, 0, 1).transformDirection(vrot);
     const seat = this.seat;
-    if (layout) riderSeat(layout, p.seat >= 2, s, c.appearance.hat !== 0, seat);
+    if (layout) riderSeat(layout, p.seat >= 2, s, c.appearance.hat !== 0, seat, this.seatBody(c));
     else Object.assign(seat, { y: place.beltY - 0.42, z: place.rearZ + 0.2, recline: 0.2 });
     const e = p.hips;
     const ground = c.state === 'inVehicle' ? 0 : c.pos.y - v.pos.y;
@@ -4248,7 +4371,7 @@ export class CrowdView {
     S.vup.set(0, 1, 0).transformDirection(vrot);
     S.vfwd.set(0, 0, 1).transformDirection(vrot);
     const seat = this.seat;
-    riderSeat(layout, false, s, c.appearance.hat !== 0, seat);
+    riderSeat(layout, false, s, c.appearance.hat !== 0, seat, this.seatBody(c));
     const sx = side * seatX(p);
     const u = p.hips;
     const ground = c.state === 'inVehicle' ? 0 : c.pos.y - v.pos.y;

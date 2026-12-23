@@ -20,6 +20,7 @@ import { SIGNAL_STREAK, StreetLighting } from '../../src/render/streetLighting';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { axisOf, type Dir } from '../../src/world/roads';
 import type { StaticWorld } from '../../src/world/staticWorld';
+import { wallLamps } from '../../src/world/wallLamps';
 import { world } from './helpers';
 
 vi.hoisted(() => {
@@ -265,7 +266,7 @@ describe('street-lamp haze', () => {
     expect(haze.geometry.getAttribute('position')).toBe(halos.geometry.getAttribute('position'));
     expect(haze.geometry.getAttribute('color')).toBe(halos.geometry.getAttribute('color'));
     const lamps = W.layout.props.filter((p) => p.kind === 'lamp').length;
-    expect(haze.geometry.getAttribute('position').count).toBe(lamps + W.parkLamps.length);
+    expect(haze.geometry.getAttribute('position').count).toBe(lamps + W.parkLamps.length + wallLamps(W.layout).length);
     const index = W.layout.props.findIndex((p) => p.kind === 'lamp');
     r.props.breakProp(index, 1, 0);
     const on = haze.geometry.getAttribute('color') as THREE.BufferAttribute;

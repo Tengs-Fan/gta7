@@ -2,6 +2,8 @@
 // (facadeShader.ts, the trim's glow) and the light on the pavement before it (lightSprites.ts), so none burns without
 // the others.
 
+import { BANK_OPEN } from '../../world/shops';
+
 /** A front's hours: from `open` to `close` (past 24 runs into the next morning; 24 hours or more never shuts). */
 export interface FrontHours {
   open: number;
@@ -10,8 +12,8 @@ export interface FrontHours {
 
 /** Never shuts: the diner, the gun shop, loading bays. */
 export const ALWAYS_OPEN: FrontHours = { open: 0, close: 24 };
-/** The bank's hall is lit in banking hours only. */
-export const BANK_HOURS: FrontHours = { open: 9, close: 17 };
+/** The bank's hall is lit in banking hours only (world/shops.ts). */
+export const BANK_HOURS: FrontHours = BANK_OPEN;
 
 /** Whether a front of these hours is open at `hours` (any number, wrapped to a day). */
 export function openAt(h: FrontHours, hours: number): boolean {

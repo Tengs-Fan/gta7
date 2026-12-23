@@ -876,6 +876,34 @@ describe('HUD', () => {
     for (let t = 0; t < 7; t += 1 / 60) frame(null);
     expect(props['--stack-top']).toBe('0px');
   });
+
+  it('a line of dialogue stands on top of the objective line, which stays where it is and readable', () => {
+    const { hud, el } = makeHud();
+    const sim = quickSim();
+    hud.bind(sim);
+    const props: Record<string, string> = {};
+    const root = (hud as unknown as { root: FakeElement }).root;
+    (root.style as unknown as { setProperty: (k: string, v: string) => void }).setProperty = (k, v) => {
+      props[k] = v;
+    };
+    el.subtitle!.getBoundingClientRect = () => ({ left: 340, top: 640, width: 600, height: 60 });
+    el.objective!.getBoundingClientRect = () => ({ left: 500, top: 662, width: 280, height: 38 });
+    const frame = () => hud.update(1 / 60, sim, 0, false, null, 0);
+    sim.events.emit('subtitle', { speaker: 'Mama Lou (phone)', text: 'That was quick.', duration: 6 });
+    frame();
+    expect(props['--line-rise']).toBe('0px');
+    sim.events.emit('objective', { text: "Drive it into Lou's garage" });
+    frame();
+    expect(el.objective!.classList.contains('show')).toBe(true);
+    // Its foot 8 px over the objective's head, and the title card above both.
+    expect(props['--line-rise']).toBe('46px');
+    expect(props['--stack-top']).toBe('126px');
+    for (let t = 0; t < 3; t += 1 / 60) frame();
+    expect(el.objective!.classList.contains('show')).toBe(true);
+    sim.events.emit('objective', { text: '' });
+    frame();
+    expect(props['--line-rise']).toBe('0px');
+  });
 });
 
 describe('menus', () => {
@@ -5156,15 +5184,13 @@ describe('San Azura driving HUD', () => {
     const rp = roadPoint(sim);
     placeInCar(sim, sim.spawnVehicle('sedan', rp.x, rp.z, rp.heading));
     step(sim, 0.2);
-    // Lou's lines over (the objective line waits under dialogue, and the card names the place meanwhile).
+    // (The objective line stays up while Lou talks.)
     update();
-    expect(el.objective!.classList.contains('held')).toBe(true);
-    expect(unnamed()).toBe(false);
+    expect(el.objective!.classList.contains('show')).toBe(true);
     update(10);
     update(1);
     expect(el.objective!.textContent).toBe("Drive it into Lou's garage");
     expect(el.objective!.classList.contains('show')).toBe(true);
-    expect(el.objective!.classList.contains('held')).toBe(false);
     expect(el.navLabel!.textContent).toBe('MISSION ROUTE');
     expect(el.navigation!.classList.contains('hidden')).toBe(false);
     expect(unnamed()).toBe(true);

@@ -9,6 +9,7 @@ import type { Character, Vehicle } from '../sim/entities';
 import { lampDarkness, lampsLit } from '../sim/lamps';
 import { VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
 import { callerMarks } from '../sim/witnesses';
+import { bankSeen } from '../sim/bank';
 import { shopSeen } from '../sim/shops';
 import { WATER_Y } from '../world/constants';
 import { rectContains } from '../world/layout';
@@ -27,6 +28,7 @@ import { LightSprites, BLOOM_THRESHOLD, STREAK_RANGE, WET_LIGHTS, type LampGlow 
 import { LocalReflections } from './localReflections';
 import { StreetLighting } from './streetLighting';
 import { damp } from '../core/math';
+import type { Scene } from '../sim/missions/people';
 import { CityView } from './city';
 import { CrowdView } from './crowd';
 import { pushOut } from './people/solid';
@@ -36,6 +38,7 @@ import { ThrowView } from './throwView';
 import { Environment } from './environment';
 import { FinishPass, rushAt } from './finishPass';
 import { WaterMirrorPass } from './waterMirror';
+import { STREET_READS } from './wetGround';
 import { gradeAt, type Grade, installAgxLook } from './grade';
 import { MarkerView } from './markers';
 import { MonorailView } from './monorail';
@@ -55,7 +58,9 @@ import { ClassViewPool, type AnyVehicleView } from './classViews';
 import { BikeView } from './bikeView';
 import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
-import { fadeMaterial, freezeVehicleParts, setLampExposure, setVehicleDetail, VehicleView } from './vehicleView';
+import { PANEL } from './carPanels';
+import { carModel } from './vehicleModels';
+import { fadeMaterial, freezeVehicleParts, setLampExposure, setVehicleDetail, VehicleView, wearFor } from './vehicleView';
 import { assets } from './assets';
 
 export type Quality = QualityTier;
@@ -78,10 +83,18 @@ export interface RenderSettings {
 /** How far the eye opens in a shop's room by day: its lamps are well under the sun outside (city/placeView.ts). */
 const ROOM_EYE = 3;
 const SMOKE_CONDITION = 0.45;
+/** A helicopter (1600 HP whole) trails smoke below this health. */
+const HELI_SMOKES = 700;
 /**
  * The siren's light: intensity by day plus at night, and a short reach with inverse-square falloff, so it washes the
  * street around the car red and blue but leaves the facades a few metres away their own colour (P27).
  */
+/** A story scene's key light (syncSceneKey): how far out from between the two, how far to the contact's end and how high (m), its colour, and its light on a face once exposed. */
+const KEY_OUT = 2.5;
+const KEY_ALONG = 1.7;
+const KEY_HIGH = 2.5;
+const KEY_COLOR = [1, 0.8, 0.58] as const;
+const KEY_STRENGTH = 2.3;
 /** Full-beam intensity of the player's headlight at night (both lamps intact). */
 export const HEADLIGHT_INTENSITY = 160;
 const SIREN_DAY = 25;
@@ -260,6 +273,8 @@ export class GameRenderer {
   readonly cover: CoverMap;
   /** Ground wetness 0..1 drawn this frame (the sim's weather.wet). */
   private wet = 0;
+  /** Rain falling on it this frame, 0..1. */
+  private raining = 0;
   /** How dark the weather makes the day (0 clear .. 1), from the sim each frame: vehicles light up at lampDarkness (the night, or this if it is darker). */
   weatherDim = 0;
   /** The lightning flash on sky and light (Settings: Lightning flashes). Off, a strike changes nothing drawn. */
@@ -298,6 +313,8 @@ export class GameRenderer {
   private finish: FinishPass | null = null;
   /** Keeps the last frame for still water to mirror (High and Medium). */
   private waterMirror: WaterMirrorPass | null = null;
+  /** The story scene its key light was placed for. */
+  private keyScene: Scene | null = null;
   private readonly gradeNow: Grade = gradeAt(17.5);
   private localReflections: LocalReflections | null = null;
   private readonly reflectionPosition = new THREE.Vector3();
@@ -413,7 +430,7 @@ export class GameRenderer {
     this.softwareMaterials?.apply(this.regatta.mesh);
     this.softwareMaterials?.apply(this.activityFx.group);
     this.scene.add(this.streetLighting.group, this.footShadows.mesh);
-    this.crowd.smoke = (what, at, way, draw) => (what === 'tip' ? this.effects.ember(at.x, at.y, at.z, draw) : this.effects.puff(at.x, at.y, at.z, way.x * 1.5, way.y * 1.5, way.z * 1.5, 1.3, 0.03, 0.3, 0xe4e6e9, 0xc4c8ce, 0.035, -0.3, 2));
+    this.crowd.smoke = (what, at, way, draw) => (what === 'glow' ? this.effects.ember(at.x, at.y, at.z, draw) : what === 'tip' ? this.effects.puff(at.x, at.y, at.z, 0, 0.16, 0, 1.2, 0.008, 0.07, 0xe4e6e9, 0xc4c8ce, 0.05, -0.12, 0.6) : this.effects.puff(at.x, at.y, at.z, way.x * 1.5, way.y * 1.5, way.z * 1.5, 1.3, 0.03, 0.3, 0xe4e6e9, 0xc4c8ce, 0.035, -0.3, 2));
     this.scene.add(this.city.group, this.props.group, this.crowd.group, this.effects.group, this.markers.group, this.lightSprites.group, this.vehicleParts.group, this.throwView.group);
     this.lightSprites.haze.attach(this.props.group.getObjectByName('lampHalos'));
     this.softwareMaterials?.apply(this.city.group);
@@ -546,6 +563,15 @@ export class GameRenderer {
       v.setDistant(true, this.software);
       v.drawParts(this.vehicleParts);
       v.setDistant(false);
+    }
+    // One worn and broken (carWear), its fade copies too.
+    for (const list of reflections ? [tmp, whole, shiny] : [tmp, whole]) {
+      const v = this.pool.acquire('sedan') as VehicleView;
+      v.group.position.set(0, -50, 0);
+      v.warmWear();
+      this.scene.add(v.group);
+      this.softwareMaterials?.apply(v.group);
+      list.push(v);
     }
     // The player car's reflective finishes and the cube filter, so the first drive compiles neither; the finished rims
     // join the part batches too, whose copies of them have a program of their own.
@@ -696,7 +722,8 @@ export class GameRenderer {
     this.monorail.setGlow(t.railGlow);
     this.rain.setCount(this.software ? SOFTWARE_RAIN_DROPS : t.rainDrops);
     this.city.wet.setMode(t.wetGround);
-    this.lightSprites.wetLimit = t.pointLights === 'all' ? WET_LIGHTS : t.pointLights === 'few' ? 14 : 8;
+    this.lightSprites.wetLimit = t.pointLights === 'all' ? WET_LIGHTS : t.pointLights === 'few' ? 10 : 8;
+    this.city.wet.uniforms.uWetReads.value = t.pointLights === 'all' ? STREET_READS : 2;
     const maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
     this.city.setAnisotropy(this.software ? 'software' : q, maxAnisotropy);
     this.city.setQuality(q, maxAnisotropy, this.software);
@@ -915,6 +942,7 @@ export class GameRenderer {
         if (e.weapon === 'rocket') fx.rocketLaunched(p.x, p.y, p.z);
         if (e.shooter && e.shooter === this.me(sim).character) this.cameraCtl.addRecoil(e.weapon);
       }),
+      ev.on('subtitle', (e) => this.crowd.noteSaid(e.speaker, e.text, e.duration)),
       ev.on('damage', (e) => this.crowd.noteHit(e.victim, e.dirX, e.dirZ, e.healthLoss + e.armourLoss, e.zone, e.kind)),
       // Every bullet or pellet: its tracer and its impact.
       ev.on('shot', (e) => {
@@ -981,14 +1009,19 @@ export class GameRenderer {
     );
     // Crash feedback: sparks where a vehicle grinds along something, glass and body parts flying off hard hits.
     const ground = (x: number, z: number): number => sim.world.groundHeight(x, z);
+    // God mode keeps the player's car whole, so nothing comes off it.
+    const kept = (v: Vehicle): boolean => v.driver !== null && sim.players.some((p) => p.cheats.godMode && p.character === v.driver);
     this.unsub.push(
-      ev.on('scrape', (e) => fx.scrapeSparks(e.vehicle, e.x, e.y, e.z, e.speed)),
+      ev.on('scrape', (e) => {
+        fx.scrapeSparks(e.vehicle, e.x, e.y, e.z, e.speed);
+        for (const v of [e.vehicle, e.other]) if (v && !v.destroyed && v.spec.class === 'car' && !kept(v)) wearFor(v).scrape(e.x, e.z, e.speed);
+      }),
       ev.on('impact', (e) => {
         const v = e.vehicle;
-        // God mode keeps the player's car whole, so nothing comes off it; a burnt-out wreck has no glass left.
-        if (v && v.driver && sim.players.some((p) => p.cheats.godMode && p.character === v.driver)) return;
+        if (v && kept(v)) return;
+        // (A burnt-out wreck has no glass left.)
         if (e.strength > 15 && !v?.destroyed) fx.glassShards(e.x, e.y, e.z);
-        if (e.strength > 20 && v) fx.shedParts(v, e.x, e.y, e.z, e.strength, ground);
+        if (e.strength > 20 && v) fx.shedParts(v, e.x, e.y, e.z, e.strength, ground, !carModel(v.kind)?.panels);
       }),
     );
   }
@@ -1207,6 +1240,7 @@ export class GameRenderer {
         fx.vehicleSmoke(s.x, s.y, s.z, v.condition, v.burning, v.destroyed && v.wreckTime < 25, dt, v.destroyed ? v.wreckTime : -1, v.vel.x, v.vel.z, s.y - v.spec.height * 0.55, v === own);
       }
       if (d2 < 120 * 120) fx.driving(v, dt, this.wet > TYRE_SPRAY_WET);
+      if (v.spec.class === 'car' && d2 < 120 * 120) this.wearDown(v, dt);
       if (v.spec.class === 'boat') {
         // Foam and spray on the tiers that draw tyre spray; a boat in its own view rides the drawn swell.
         const sea = WATER_Y + seaHeightAt(this.env.sea, v.pos.x, v.pos.z);
@@ -1230,12 +1264,13 @@ export class GameRenderer {
       if (v.skid > 0.25 && !v.airborne && !v.inWater && v.speed > 2) {
         const sx = Math.cos(v.heading);
         const sz = -Math.sin(v.heading);
+        const earth = fx.bareGround(v.pos.x, v.pos.z);
         const rx = v.pos.x - fxh * v.halfL * 0.62;
         const rz = v.pos.z - fzh * v.halfL * 0.62;
         for (const [side, key] of [[1, 'l'], [-1, 'r']] as const) {
           const wx = rx + sx * side * (v.halfW - 0.18);
           const wz = rz + sz * side * (v.halfW - 0.18);
-          fx.skids.add(`${v.id}:${key}`, wx, v.pos.y, wz, this.time);
+          fx.skids.add(`${v.id}:${key}`, wx, v.pos.y, wz, this.time, 0.3 + 0.45 * Math.min(1, v.skid), earth);
           if (tireSmoke && v.skid > 0.55 && d2 < 90 * 90) fx.tireSmoke(wx, v.pos.y, wz);
         }
       } else if (v.airborne) {
@@ -1243,6 +1278,22 @@ export class GameRenderer {
         fx.skids.break(`${v.id}:r`);
       }
     }
+  }
+
+  /** Dirt on and rain off a car, and what came off it since the last frame: a panel left on the road, a pane's crumbs. */
+  private wearDown(v: Vehicle, dt: number): void {
+    const fx = this.effects;
+    const w = wearFor(v);
+    const rain = coverAt(this.cover, v.pos.x, v.pos.z) < v.pos.y + 0.3 ? this.raining : 0;
+    if (!v.airborne && (v.speed > 2 || rain > 0 || v.inWater)) w.soil(dt, v.speed, v.speed > 2 && fx.bareGround(v.pos.x, v.pos.z), this.wet, rain, v.inWater);
+    const ground = (x: number, z: number): number => this.world.groundHeight(x, z);
+    for (const id of w.takeShed()) {
+      const lines = carModel(v.kind)?.panels;
+      const lid = id === PANEL.bonnet ? lines?.bonnet : id === PANEL.boot ? lines?.boot : null;
+      const size = lid ? ([2 * Math.max(...lid.side.map((p) => p[0])), Math.abs(lid.side[0]![1] - lid.hinge[1])] as const) : null;
+      fx.shedPanel(v, size, id === PANEL.bonnet || id === PANEL.front ? 1 : -1, ground);
+    }
+    for (let n = Math.min(3, w.takeFallen()); n > 0; n--) fx.glassShards(v.pos.x, v.pos.y + v.spec.height * 0.7, v.pos.z);
   }
 
   /** Lamp glows of every drawn vehicle, and the headlights of the lit ones for the ground (LightSprites keeps the nearest). */
@@ -1302,6 +1353,34 @@ export class GameRenderer {
       if (dx * dx + dz * dz > STREAK_RANGE * STREAK_RANGE) continue;
       this.lightSprites.offerStreakLight(p[i]!, p[i + 1]!, p[i + 2]!, c.r * LAMP_STREAK, c.g * LAMP_STREAK, c.b * LAMP_STREAK);
     }
+  }
+
+  /**
+   * After dark a story scene has a key light of its own, as a film would: warm, from over the camera's side of the two
+   * who talk, on them alone (crowd.ts), so their faces read wherever the scene is played: from the contact's end, so that it
+   * falls full on the player's face, the darker of the two. One place for all its shots.
+   */
+  private syncSceneKey(sim: ViewState, dark: number): void {
+    const { at, light } = this.crowd.sceneKey;
+    const scene = sim.missions.scene;
+    if (!scene || dark <= 0) {
+      this.keyScene = null;
+      light.value.setRGB(0, 0, 0);
+      return;
+    }
+    if (this.keyScene !== scene) {
+      this.keyScene = scene;
+      const [c, p, eye] = [scene.contact.pos, this.me(sim).character.pos, this.cameraCtl.camera.position];
+      const [x, z] = [(c.x + p.x) / 2, (c.z + p.z) / 2];
+      const d = Math.hypot(c.x - p.x, c.z - p.z) || 1;
+      const [ax, az] = [(c.z - p.z) / d, (p.x - c.x) / d];
+      const side = (eye.x - x) * ax + (eye.z - z) * az < 0 ? -1 : 1;
+      const [fx, fz] = [(c.x - p.x) / d, (c.z - p.z) / d];
+      at.value.set(x + ax * side * KEY_OUT + fx * KEY_ALONG, Math.max(c.y, p.y) + KEY_HIGH, z + az * side * KEY_OUT + fz * KEY_ALONG);
+    }
+    // What a face needs on the screen, whatever the exposure; less of it while the evening still lights him.
+    const k = (KEY_STRENGTH * THREE.MathUtils.smoothstep(dark, 0, 0.35) * THREE.MathUtils.lerp(0.35, 1, this.env.night)) / Math.max(this.renderer.toneMappingExposure, 0.1);
+    light.value.setRGB(KEY_COLOR[0] * k, KEY_COLOR[1] * k, KEY_COLOR[2] * k);
   }
 
   private syncLights(sim: ViewState, night: number): void {
@@ -1377,6 +1456,7 @@ export class GameRenderer {
     this.effects.setLight(this.env.smokeLight, this.env.sunDir, weather?.wind ?? NO_WIND);
     this.wet = weather?.wet ?? 0;
     const rain = weather?.rain ?? 0;
+    this.raining = rain;
     this.city.wet.update(this.wet, rain, this.time);
     this.lightSprites.wet = this.wet;
     this.props.wet = this.wet;
@@ -1410,6 +1490,7 @@ export class GameRenderer {
       const lights = lampDarkness(hours, this.weatherDim);
       this.syncVehicles(sim, dt, lights);
       this.lightSprites.dark = lights;
+      this.syncSceneKey(sim, lights);
       this.syncLightSprites(sim, lights);
       this.effects.syncRockets(sim.projectiles);
       this.throwView.sync(sim, this.me(sim).character, this.cameraCtl.aimRay().dir, this.effects, dt, this.time, cam.position);
@@ -1437,14 +1518,19 @@ export class GameRenderer {
       this.markers.syncPickups(sim.pickups, this.time, cam.position.x, cam.position.z, cam, this.me(sim).pos());
       this.markers.syncHelis(sim.helis, night, (x, z) => sim.world.groundHeight(x, z));
       // Paused (dt 0), nothing new is emitted.
-      if (dt > 0) for (const h of sim.helis) if (h.crashing && !h.removed) this.effects.heliCrash(h.pos.x, h.pos.y, h.pos.z, dt);
+      if (dt > 0) for (const h of sim.helis) {
+        if (h.removed) continue;
+        if (h.crashing) this.effects.heliCrash(h.pos.x, h.pos.y, h.pos.z, dt);
+        // Hit badly, it trails smoke, as a car does.
+        else if (h.health < HELI_SMOKES) this.effects.vehicleSmoke(h.pos.x, h.pos.y + 0.6, h.pos.z, 0.12, false, false, dt, -1, h.vel.x, h.vel.z, h.pos.y - 3);
+      }
       this.syncLights(sim, lights);
     }
     this.effects.update(dt, this.time, this.cameraCtl.camera.position);
     const rooms = this.city.rooms;
     if (rooms) {
       const afoot = sim ? sim.characters.filter((c) => !c.vehicle && Math.abs(c.pos.x - cam.position.x) < 60 && Math.abs(c.pos.z - cam.position.z) < 60).map((c) => c.pos) : [];
-      rooms.update(dt, cam, this.canyon ? this.env.frame : null, this.renderer, afoot, (p) => (sim ? shopSeen(sim, p) : null));
+      rooms.update(dt, cam, this.canyon ? this.env.frame : null, this.renderer, afoot, (p) => (sim ? (shopSeen(sim, p) ?? bankSeen(sim, p)) : null));
       this.env.roomEye = rooms.inside ? ROOM_EYE : 0;
     }
     this.syncLightPool();

@@ -5,28 +5,16 @@ import { makeBrain } from '../brains';
 import { DriverAI } from '../driver';
 import type { Sim } from '../sim';
 import type { Lane } from '../../world/roads';
-import { guideOnFoot, secureCar, TIBURONES } from './helpers';
+import { TIBURONES } from './helpers';
 import type { MissionCtx, MissionDef } from './runner';
 import { missionSpots } from './spots';
+import { bigScore } from './bigScore';
+import { bennysChoice, carGivesUp, cornered, setBennySpared } from './benny';
 import { goUp, outOfTheBack, ROCKET } from './fireworks';
 import { near, onTheWay } from './onTheWay';
 
 const DEX_NAME = 'Dex Moreau';
 const DEX_PHONE = 'Dex Moreau (phone)';
-/** Police officers on foot the bank alarm keeps around the bank at most (see The Big Score). */
-const MAX_RESPONDERS = 6;
-
-/**
- * The bank's alarm: the wanted level rises to `n` stars and is pinned there, never lowered, nor the heat behind it,
- * and the police learn where the player is (setLevel's sighting), even when he already has `n` stars or more.
- */
-function pinWanted(sim: Sim, n: number): void {
-  const w = sim.wanted;
-  w.floor = n;
-  const heat = w.heat;
-  w.setLevel(Math.max(w.level, n));
-  w.heat = Math.max(w.heat, heat);
-}
 
 /** A van's crew, those still by it, piles in and drives off away from the player (a new driver if none is). */
 function makeRun(m: MissionCtx, v: Vehicle, crew: Character[]): void {
@@ -184,13 +172,22 @@ const looseLips: MissionDef = {
       const d = sim.distToPlayer(p.x, p.z);
       m.counter = bennyDown() ? null : `BENNY ${Math.round(d / 10) * 10} m${d > BENNY_AWAY - 80 ? ' - GETTING AWAY' : ''}`;
     });
-    yield m.until(bennyDown);
+    // He is no hero: once his car is done for he runs, and once he is caught up with he gives up.
+    carGivesUp(m, benny, t);
+    const caught = cornered(sim, benny);
+    yield m.until(() => bennyDown() || caught());
     m.unwatch(flight);
     m.counter = null;
+    const spared = !bennyDown() && (yield* bennysChoice(m, benny)) === 'spared';
+    setBennySpared(sim, spared);
+    if (spared) m.news = 'loose_lips_spared';
     m.complete();
     m.clearFail(escape);
     m.unmark(mk);
-    yield* m.say(DEX_NAME, 'Benny will be very quiet from now on. Come see me, there is more.');
+    if (spared) {
+      yield* m.wait(1.5);
+      yield* m.say(DEX_PHONE, 'A bus. I ask you to close a mouth, and you buy it a ticket. Well. Gone is gone. Come and see me.');
+    } else yield* m.say(DEX_NAME, 'Benny will be very quiet from now on. Come see me, there is more.');
   },
 };
 
@@ -426,113 +423,6 @@ const heatwave: MissionDef = {
     m.complete();
     yield* m.say(DEX_NAME, 'I can smell it from my balcony. Wonderful. Now, the real job...');
   },
-};
-
-const bigScore: MissionDef = {
-  id: 'big_score',
-  title: 'The Big Score',
-  giver: 'dex',
-  reward: 25000,
-  requires: ['heatwave'],
-  blurb: 'Rob the First Azura Bank and escape to the Marina.',
-  *run(m) {
-    const sim = m.sim;
-    const spots = missionSpots(sim.world);
-    const bank = spots.bank;
-    if (m.resume < 1) {
-      // Two armed guards watch the door.
-      const fx = Math.sin(bank.heading);
-      const fz = Math.cos(bank.heading);
-      const sx = Math.cos(bank.heading);
-      const sz = -Math.sin(bank.heading);
-      for (const side of [1, -1]) {
-        const at = sim.world.findFreeSpot(bank.x + sx * side * 3 + fx * 1.5, bank.z + sz * side * 3 + fz * 1.5, 0.4, 4);
-        if (!at) continue;
-        const g = m.spawnCharacter('mission', at.x, at.z, 'guard', 'pistol');
-        g.missionTag = 'enemy';
-        g.brain!.hostile = true;
-        g.brain!.brave = true;
-        g.heading = bank.heading;
-        g.appearance = { ...g.appearance, shirt: 0xc9ccd1, pants: 0x26282b, hat: 0x17181a };
-      }
-      yield* m.intro([
-        [DEX_NAME, 'First Azura Bank. The vault opens on a timer: twenty seconds, and the whole city will hear it.'],
-        [DEX_NAME, 'Hold the entrance, take the car outside, and my boat waits at the Marina. Do not be late.'],
-      ]);
-      m.givePlayer('rifle', 180);
-      sim.player.armor = 100;
-      const bankGuide = guideOnFoot(m, bank, 'Go to the First Azura Bank', 'Get out of the car and reach the bank entrance');
-      yield* m.goTo(bank.x, bank.z, { radius: 2.5, label: 'Bank', onFoot: true });
-      m.unwatch(bankGuide);
-      m.objective('Hold the bank entrance while the vault opens');
-      pinWanted(sim, 3);
-      let progress = 0;
-      let wave = 0;
-      let swat: Vehicle | null = null;
-      const responders: Character[] = [];
-      yield m.until((dt) => {
-        const p = sim.player;
-        const inside = p.state === 'normal' && Math.hypot(p.pos.x - bank.x, p.pos.z - bank.z) < 9;
-        progress = Math.max(0, progress + (inside ? dt : -0.5 * dt));
-        m.counter = `VAULT ${Math.floor((progress / 20) * 100)}%`;
-        // The alarm brings the police: officers on foot every few seconds, a SWAT team halfway through.
-        if (sim.policeEnabled) {
-          wave += dt;
-          if (wave >= 4) {
-            wave -= 4;
-            const n = Math.min(2, MAX_RESPONDERS - responders.filter((c) => !c.removed && c.alive).length);
-            if (n > 0) responders.push(...m.spawnResponders(bank.x, bank.z, n, 'cop'));
-          }
-          // Another if the police recycle the first before it gets here (one placed heading away lags and goes).
-          if (progress >= 10 && (!swat || swat.removed)) swat = sim.police.spawnUnit('swat', true);
-        }
-        return progress >= 20;
-      });
-      m.counter = null;
-      m.checkpoint(1);
-    } else {
-      // Back at the bank's door with the vault open and the alarm still ringing.
-      m.givePlayer('rifle', 180);
-      sim.player.armor = 100;
-      const p = sim.player;
-      const at = sim.world.findFreeSpot(bank.x, bank.z, 0.5, 6) ?? bank;
-      p.pos.x = at.x;
-      p.pos.z = at.z;
-      p.pos.y = sim.world.groundHeight(at.x, at.z);
-      p.heading = bank.heading;
-    }
-    pinWanted(sim, 4);
-    const g = spots.getaway;
-    const free = sim.world.findFreeSpot(g.x, g.z, 2.2, 14) ?? { x: g.x, z: g.z };
-    for (const v of sim.vehicles) {
-      if (!v.persistent && v.driver !== sim.player && Math.hypot(v.pos.x - free.x, v.pos.z - free.z) < 6) sim.removeVehicle(v);
-    }
-    const car = m.spawnVehicle('sports', free.x, free.z, g.heading, 0x1c1c1c);
-    const mk = m.mark(car, 'Getaway car', 0x3dd9ff);
-    m.objective('Get in the getaway car');
-    yield m.until(() => sim.player.vehicle === car || car.destroyed || car.removed);
-    m.unmark(mk);
-    m.objective('Escape to the Marina');
-    const marina = spots.marina;
-    yield* m.goTo(marina.x, marina.z, { radius: 7, label: 'Marina' });
-    m.complete();
-    sim.wanted.floor = 0;
-    sim.wanted.clear();
-    // Dex's people take the car: they stop it dead on the deck (the marker is some 15 m from its open end, which
-    // a car arriving at chase speed would run off under the lock) and put out any fire, before the lock keeps
-    // the player in it. Until the lock ends, nothing (a pursuer running into it) moves it on.
-    const v = m.playerVehicle();
-    secureCar(v);
-    sim.controlLock = 2.5;
-    sim.events.emit('fade', { duration: 2.5 });
-    const hold = m.watch(() => {
-      if (v && sim.controlLock > 0) secureCar(v);
-    });
-    yield* m.say(DEX_NAME, 'Twenty-five grand for you, the rest for me. Welcome to the top of San Azura, Kai.');
-    m.unwatch(hold);
-  },
-  // After MISSION PASSED, which the runner shows once the script is over. Chapter 2 (Vera Salgado) opens with it.
-  outro: { text: 'CHAPTER 1 COMPLETE', sub: 'Vera Salgado has work: the lime V, Hotel Salgado', duration: 6 },
 };
 
 export const DEX: MissionDef[] = [looseLips, heatwave, bigScore];

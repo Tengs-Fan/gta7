@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { hashInts } from '../../world/layout';
-import { DOOR_H, SIDE_WALL, type Place } from '../../world/shops';
+import { DOOR_H, SIDE_WALL, type Place, type RoomKind } from '../../world/shops';
 import { GeoBuilder, type RGB } from '../geo';
 import { BANK_STEP_TOP, CELL_DESIGN, DOOR_OPENING, DOOR_U, SHOPS } from '../textures';
 import { canvas, toTexture } from '../textures/misc';
@@ -57,15 +57,23 @@ export interface KitDoorway {
 
 /** What the front of a shop one can walk into leaves to placeView.ts: its panes and its door, which are drawn there. */
 export interface PlaceFront {
-  place: Place;
+  place: Place<RoomKind>;
   /** Every pane, the door's too, before the rendered interior: the whole front's glass from afar. */
   far: GeoBuilder;
   /** The panes that stay when the room behind is drawn. */
   near: GeoBuilder;
-  /** The door's leaf and its pane, from its hinge: x along the leaf, z out to the street. */
+  doors: FrontDoor[];
+}
+
+/** A door's leaf and its pane, from its hinge: x along the front, z out to the street. */
+export interface FrontDoor {
   leaf: GeoBuilder;
-  leafGlass: GeoBuilder;
+  glass: GeoBuilder;
   hinge: { x: number; z: number };
+  /** The way it swings: 1 for a leaf hung on its right (as seen from the street) that opens inwards, -1 the other way about. */
+  turn: 1 | -1;
+  /** Which of the place's ways in and out it hangs in (world/shops.ts Place.doors). */
+  way: number;
 }
 
 export interface FrontFrame {
@@ -172,7 +180,7 @@ export class ShopKit {
   /** A shop's front, its door the other way round when `flip`; returns its doorway for the lamps. With `place`, the front of its room: glass and door where the room has them. */
   shop(f: FrontFrame, plan: Pick<ShopFrontage, 'shop' | 'awning' | 'color' | 'building' | 'index' | 'side' | 'seed'>, flip = false, place?: Place): KitDoorway {
     const w = this.front(f, !!place);
-    const own: PlaceFront | null = place ? { place, far: new GeoBuilder(true, true), near: new GeoBuilder(true, true), leaf: new GeoBuilder(true), leafGlass: new GeoBuilder(true, true), hinge: { x: 0, z: 0 } } : null;
+    const own: PlaceFront | null = place ? { place, far: new GeoBuilder(true, true), near: new GeoBuilder(true, true), doors: [] } : null;
     const r = (k: number) => hashInts(f.seed, k, plan.building, 0x5c0b) / 4294967296;
     const name = SHOPS[plan.shop]!.name;
     const k = w.len / CELL_DESIGN.shop.w;
@@ -233,9 +241,8 @@ export class ShopKit {
     const doorPaint = metal ? lin(0x7d7f80) : r(5) < 0.5 ? frame : lin(PAINTS[Math.floor(r(6) * PAINTS.length)]!);
     if (own) {
       this.pane(w, d0, d1, -0.06, 0.02, dTop, room, hours, 0, false, own.far);
-      this.leaf(own, d1 - d0, doorPaint);
       const [hx, , hz] = w.at(d1, -0.06, 0);
-      own.hinge = { x: hx, z: hz };
+      this.leaf(own, { x: hx, z: hz }, d1 - d0, doorPaint);
       this.places.push(own);
     } else this.door(w, d0, d1, -depth, step, dTop, doorPaint, room, hours);
     if (step) w.box(d0 - 0.15, d1 + 0.15, 0, 0.34, -0.02, STEP_TOP, lin(0x77736b));
@@ -547,12 +554,33 @@ export class ShopKit {
     for (let i = 0; i < n; i++) w.close.quad([p(i, y0 + 0.24, 1), p(i + 1, y0 + 0.24, 1), p(i + 1, y1 - 0.26, 0.86), p(i, y1 - 0.26, 0.86)], [0, 0, 1, 0, 1, 1, 0, 1], c);
   }
 
+  /** The steel door from the bank's back corridor to its loading bay: hung on its right as seen from the street, into the corridor. */
+  bankBack(place: Place<'bank'>): void {
+    const own = this.places.find((p) => p.place === place);
+    if (!own) return;
+    const { back, d } = place.plan;
+    const { x, z } = place.at(back.x + back.half, d - 0.07);
+    const door: FrontDoor = { leaf: new GeoBuilder(true), glass: new GeoBuilder(true, true), hinge: { x, z }, turn: -1, way: 1 };
+    const w = 2 * back.half - 0.01;
+    const uv = { kind: 'world', scale: 1 } as const;
+    const paint = lin(0x5a6266);
+    door.leaf.box(-w, 0.01, -0.025, 0, back.h - 0.01, 0.025, { uv, color: paint, bottom: true });
+    // A kick plate and the bar one pushes, inside; a plate with a pull outside.
+    door.leaf.box(-w + 0.04, 0.03, -0.03, -0.04, 0.3, 0.03, { uv, color: lin(0x8b9093) });
+    door.leaf.box(-w + 0.1, 0.98, 0.03, -0.1, 1.05, 0.085, { uv, color: lin(0xa8adb0), bottom: true });
+    door.leaf.box(-w + 0.06, 0.95, -0.075, -w + 0.1, 1.25, -0.03, { uv, color: lin(0xa8adb0), bottom: true });
+    own.doors.push(door);
+  }
+
   /**
    * One bay of the bank's ground floor: rusticated limestone piers on a granite plinth, a tall bronze window set deep
-   * between them; or, where `door` is its place along the wall, bronze doors between fluted columns.
+   * between them; or, where `door` is its place along the wall, bronze doors between fluted columns. With `place`, one sees
+   * the hall behind it through this bay.
    */
-  bank(f: FrontFrame, door: number | null): KitDoorway | null {
-    const w = this.front(f);
+  bank(f: FrontFrame, door: number | null, place?: Place<'bank'>): KitDoorway | null {
+    const w = this.front(f, !!place);
+    let own = place && this.places.find((p) => p.place === place);
+    if (place && !own) this.places.push((own = { place, far: new GeoBuilder(true, true), near: new GeoBuilder(true, true), doors: [] }));
     const fine = w.on(this.fine, null);
     const band = f.y1 - f.y0;
     const hours = packHours(BANK_HOURS);
@@ -562,7 +590,9 @@ export class ShopKit {
     const top = band - 0.62;
     const pier = 0.7;
     const back = -0.34;
-    const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => this.pane(w, s0, s1, o, y0, y1, BANK_ROOM, hours, 0, false);
+    const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => {
+      for (const g of own ? [own.far, own.near] : [this.glass]) this.pane(w, s0, s1, o, y0, y1, BANK_ROOM, hours, 0, false, g);
+    };
     // Piers, their plinths, and the plain architrave over the bay.
     for (const [k, s0, s1] of [[0, 0, pier], [1, w.len - pier, w.len]] as const) {
       this.ashlar(w, s0, s1, 0.62, top, back, BANK_FACE, 2, 0.5, stone, hashInts(f.seed, k));
@@ -627,8 +657,16 @@ export class ShopKit {
     pane(door - half, door + half, -depth + 0.04, head + 0.12, top);
     w.box(door - half, door + half, -depth, -depth + 0.14, head, head + 0.14, bronze, 'e');
     for (const s of [door - 0.36, door + 0.36]) w.box(s - 0.025, s + 0.025, -depth, -depth + 0.09, head + 0.14, top, bronze, 'tb');
-    this.door(w, door - half, door, -depth, floor, head, mul(bronze, 1.4), BANK_ROOM, hours);
-    this.door(w, door, door + half, -depth, floor, head, mul(bronze, 1.4), BANK_ROOM, hours);
+    if (own) {
+      this.pane(w, door - half, door + half, -depth + 0.02, floor + 0.02, head, BANK_ROOM, hours, 0, false, own.far);
+      for (const turn of [-1, 1] as const) {
+        const [x, , z] = w.at(door + turn * half, -depth + 0.05, 0);
+        this.leaf(own, { x, z }, half - 0.004, mul(bronze, 1.4), head - floor, turn);
+      }
+    } else {
+      this.door(w, door - half, door, -depth, floor, head, mul(bronze, 1.4), BANK_ROOM, hours);
+      this.door(w, door, door + half, -depth, floor, head, mul(bronze, 1.4), BANK_ROOM, hours);
+    }
     const [dx, , dz] = w.at(door, 0, 0);
     return { x: dx, z: dz, w: 2 * half, top: f.y0 + top, depth };
   }
@@ -713,12 +751,17 @@ export class ShopKit {
     glass.seed = 0;
   }
 
-  /** The leaf of a room's door, `len` wide, hung from its right as seen from the street: stiles, rails, a kick plate, a push bar. */
-  private leaf(own: PlaceFront, len: number, c: RGB): void {
-    const h = DOOR_H - 0.02;
+  /**
+   * The leaf of a room's door, `len` wide, hung from its right as seen from the street, or from its left (`turn` -1): stiles,
+   * rails, a kick plate, a push bar.
+   */
+  private leaf(own: PlaceFront, hinge: { x: number; z: number }, len: number, c: RGB, top = DOOR_H, turn: 1 | -1 = 1): void {
+    const door: FrontDoor = { leaf: new GeoBuilder(true), glass: new GeoBuilder(true, true), hinge, turn, way: 0 };
+    own.doors.push(door);
+    const h = top - 0.02;
     const st = 0.085;
     const uv = { kind: 'unit' } as const;
-    const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: RGB) => own.leaf.box(-x1, y0, z0, -x0, y1, z1, { uv, color, bottom: true });
+    const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: RGB) => door.leaf.box(turn > 0 ? -x1 : x0, y0, z0, turn > 0 ? -x0 : x1, y1, z1, { uv, color, bottom: true });
     box(0.01, st, 0.02, h, -0.022, 0.022, c);
     box(len - st, len - 0.01, 0.02, h, -0.022, 0.022, c);
     box(st, len - st, h - 0.1, h, -0.022, 0.022, c);
@@ -727,9 +770,10 @@ export class ShopKit {
       box(0.03, len - 0.03, 0.04, 0.23, s * 0.024 - 0.002, s * 0.024 + 0.002, lin(0x8b8a86));
       box(st, len - st, 1.0, 1.04, s * 0.06 - 0.012, s * 0.06 + 0.012, lin(0x9a9a98));
     }
-    own.leafGlass.seed = 48;
-    own.leafGlass.quad(-(len - st), 0.26, 0, -st, 0.26, 0, -st, h - 0.1, 0, -(len - st), h - 0.1, 0, [st, 0.26, len - st, 0.26, len - st, h - 0.1, st, h - 0.1], [len, 0, 0]);
-    own.leafGlass.seed = 0;
+    const [g0, g1] = turn > 0 ? [st - len, -st] : [st, len - st];
+    door.glass.seed = 48;
+    door.glass.quad(g0, 0.26, 0, g1, 0.26, 0, g1, h - 0.1, 0, g0, h - 0.1, 0, [st, 0.26, len - st, 0.26, len - st, h - 0.1, st, h - 0.1], [len, 0, 0]);
+    door.glass.seed = 0;
   }
 
   /** A glazed door leaf standing at `o`: stiles, rails, a kick plate and a pull. */

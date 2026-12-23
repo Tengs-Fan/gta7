@@ -7,13 +7,13 @@
 // which the shader reads from a table and hangs on the hand's own matrix.
 import * as THREE from 'three';
 import { clamp } from '../core/math';
-import type { Character } from '../sim/entities';
+import type { Appearance, Character } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { SKELETON } from '../sim/pose';
 import { Body, hash, makeAct, STILL, type Act, type Mien } from './people/body';
 import { CLOTH_MAP, CLOTH_PARS, clothKeys, cutOut, dye, trousersAt } from './people/cloth';
 import { HAND, HAND_TEXELS, writeHandPoses, type Grip } from './people/hands';
-import { decodeMoves, type MotionSet, type RawMoves } from './people/motions';
+import { addMoods, decodeMoves, type MotionSet, type RawMoves } from './people/motions';
 import type { Solid } from './people/ragdoll';
 import { ARMS, CHEST, chain, CLAVICLES, FACE_AT, FINGERS, FINGERS_AT, HEAD, JAW_AT, LEGS, limbFrame, makeRig, middle, N, NECK, PELVIS, Q, SOFT, SOFT_AT, SPINE, SPINE1, V, type RestBone, type Rig } from './people/rig';
 
@@ -85,8 +85,14 @@ export const CAST = {
     f: ['female_adult_01', 'female_adult_02', 'female_adult_03', 'female_adult_04', 'female_adult_05', 'female_adult_07', 'female_adult_08', 'female_adult_09', 'female_adult_11', 'female_adult_12', 'female_adult_13', 'female_adult_14', 'female_adult_15', 'female_adult_17', 'business_female_01', 'female_party_02', 'sports_female_02'],
   },
 } as const;
+/** Who looks the part of what someone wears for work (Appearance.wear, the bank's people): men, and women where there are any. */
+export const WORK_CAST: Readonly<Record<NonNullable<Appearance['wear']>, { m: readonly string[]; f: readonly string[] }>> = {
+  guard: { m: ['security_male_01'], f: ['security_female_01'] },
+  suit: { m: ['business_male_02'], f: ['business_female_01'] },
+  shirt: { m: ['business_male_06', 'business_male_02'], f: ['business_female_01', 'female_adult_05'] },
+};
 /** The story's contacts (sim/missions/people.ts), whom nobody else looks like. */
-export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'], owner: ['business_male_06'], sergeant: ['police_male_07'] };
+export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'], owner: ['business_male_06'], sergeant: ['police_male_07'], teo: ['male_adult_16'], marisol: ['female_adult_11'], pepe: ['male_adult_05'] };
 
 const X = new THREE.Vector3(1, 0, 0);
 const LIDS = [[0, 1], [1, 1], [0, -1], [1, -1]] as const;
@@ -203,6 +209,11 @@ export class AvatarCrowd {
   /** The motions everyone moves by (moves.json): nobody is drawn as a scanned body before they are in. */
   setMotions(raw: RawMoves): void {
     this.motions = decodeMoves(raw);
+  }
+
+  /** The motions of anger and fear, after them (moods.json). */
+  setMoods(raw: Pick<RawMoves, 'clips'>): void {
+    if (this.motions) addMoods(this.motions, raw);
   }
 
   /** Where every head drawn last frame turns. */
@@ -415,6 +426,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     if (local) list = CAST.player;
     else if (c.role === 'player') list = CAST.guest;
     else if (CONTACT_CAST[c.contact]) list = CONTACT_CAST[c.contact]!;
+    else if (c.appearance.wear) list = WORK_CAST[c.appearance.wear][sex];
     else if (c.role === 'cop' || c.role === 'gang') list = CAST[c.role][sex];
     else if (c.role === 'swat') list = CAST.swat;
     else if (c.role === 'mission') list = CAST.mission;

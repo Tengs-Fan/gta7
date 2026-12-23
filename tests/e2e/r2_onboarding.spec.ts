@@ -59,7 +59,7 @@ test.describe('GTA 7 onboarding', () => {
     const errors = await boot(page);
     await newGame(page);
     // On screen, not only in the page: both keep their text after they fade.
-    const strip = page.locator('.objective.next.show:not(.held)');
+    const strip = page.locator('.objective.next.show');
     await expect(strip).toHaveText('Mama Lou has work: find the L on your radar');
     await expect.poll(() => strip.evaluate((e) => Number(getComputedStyle(e).opacity))).toBeGreaterThan(0.5);
     // The welcome says hello and names the key; it leaves Lou to the line.
@@ -220,10 +220,9 @@ test.describe('GTA 7 onboarding', () => {
       expect(overlap(sub, title) || overlap(sub, titleSub), `subtitle vs title card at ${at}`).toBe(false);
       expect(overlap(sub, radar), `subtitle vs radar at ${at}`).toBe(false);
       expect(overlap(obj, radar), `objective vs radar at ${at}`).toBe(false);
-      // The line has the bottom centre: the objective waits under it, unseen, or stands clear of it.
-      const objSeen = await page.locator('.objective').evaluate((e) => e.classList.contains('show') && !e.classList.contains('held'));
-      if (objSeen) expect(overlap(obj, sub), `objective vs subtitle at ${at}`).toBe(false);
-      await expect(page.locator('.objective.held'), at).toHaveCount(1);
+      // The objective stays readable while the line is up, and the line clear of it.
+      await expect(page.locator('.objective.show'), at).toHaveCount(1);
+      expect(overlap(obj, sub), `objective vs subtitle at ${at}`).toBe(false);
       // Inside the window.
       expect(sub.x).toBeGreaterThanOrEqual(0);
       expect(sub.x + sub.width).toBeLessThanOrEqual(width);

@@ -28,7 +28,7 @@ const riders = (kind, { two = true, go = 0, height = 1 } = {}) => ({
 const says = (eye) => ({
   eye, at: [0, 1.57, 0], fov: 16, frames: 24, cols: 6, size: [380, 340], every: 6, warm: 50, player: true,
   before: (k) => { k.log = []; k.game.audio.unlock(); k.sim.events.emit('subtitle', { speaker: 'Mama Lou', text: 'Kai Navarro! Six years inside and you still walk like you own the street.', duration: 8 }); },
-  setup: (k) => { const p = k.sim.player; p.pos.x = k.home.x + 0.4; p.pos.z = k.home.z + 2.2; k.lou = k.person(0, 0, { contact: 'lou' }); k.lou.contact = 'lou'; k.lou.talk = { speaks: true, to: p, gives: '' }; k.eye[1] = 1.62 * k.lou.appearance.height; k.at[1] = 1.57 * k.lou.appearance.height; },
+  setup: (k) => { delete k.game.audio.dialogue.mouth; const p = k.sim.player; p.pos.x = k.home.x + 0.4; p.pos.z = k.home.z + 2.2; k.lou = k.person(0, 0, { contact: 'lou' }); k.lou.contact = 'lou'; k.lou.talk = { speaks: true, to: p, gives: '' }; k.eye[1] = 1.62 * k.lou.appearance.height; k.at[1] = 1.57 * k.lou.appearance.height; },
   each: (f, k) => {
     if (f < 0) return;
     const t0 = performance.now(); while (performance.now() - t0 < 12);
@@ -37,33 +37,92 @@ const says = (eye) => ({
 });
 
 /**
- * The story's people as a job begins, `lines` said to the player's face (each [s from the start, text]) and `gift` handed
- * over: a contact by `id` in his own place, or the buyer in the park.
+ * The story's people face to face: `lines` [s from the start, text, who says it] and `gift` handed over. `id`: a contact in
+ * his own place, the buyer, or the sergeant with his hands up; `guest`: the Nightjar's owner beside them, and seen.
  */
-const meets = (id, speaker, lines, { gift = null, eye = [-0.95, 1.58, 1.0], at = [0, 1.36, 0], fov = 44 } = {}) => ({
-  eye, at, fov, frames: 28, cols: 7, size: [360, 400], every: 24, warm: 40, player: true,
-  before: new Function('k', `k.log = []; k.game.audio.unlock(); for (const [, text] of ${JSON.stringify(lines)}) k.sim.events.emit('subtitle', { speaker: ${JSON.stringify(speaker)}, text, duration: 1 });`),
+const meets = (id, speaker, lines, { gift = null, guest = false, car = null, eye = [-0.95, 1.58, 1.0], at = [0, 1.36, 0], fov = 44, every = 24 } = {}) => {
+  const said = lines.map(([t, text, who]) => [t, text, who ?? speaker]);
+  return {
+    eye, at, fov, frames: 28, cols: 7, size: [360, 400], every, warm: 40, player: true,
+    before: new Function('k', `k.log = []; k.game.audio.unlock(); k.clips = []; return (async () => {
+      // (Each clip is fetched here, and its mouth goes by the pictures' clock: they take longer than it does.)
+      for (const [, text, speaker] of ${JSON.stringify(said)}) { k.sim.events.emit('subtitle', { speaker, text, duration: 1 }); await new Promise((r) => setTimeout(r, 700)); const d = k.game.audio.dialogue; k.clips.push(d.line ? { ...d.line } : null); }
+      k.game.audio.dialogue.cut();
+    })();`),
+    setup: new Function('k', `
+      const p = k.sim.player; const people = k.sim.missions.people; k.log = ['clips ' + k.clips.map((c) => !!c)];
+      if (people.scene) people.end(people.scene);
+      delete people.guestSpeaking; k.scene = null; k.saying = '';
+      const d = k.game.audio.dialogue; const own = Object.getPrototypeOf(d).mouth; d.line = null; k.clip = null;
+      d.mouth = function (out) { const l = this.line; this.line = k.clip && { ...k.clip, offset: 0, startedAt: this.ctx.currentTime - (k.now - k.from) / 60 }; const r = own.call(this, out); this.line = l; return r; };
+      k.g.setTime(12);
+      if (${id !== 'buyer' && id !== 'sergeant' && !car}) {
+        k.g.markDone(...k.sim.missions.defs.map((d) => d.id));
+        const poi = k.g.poi('${id}'); k.g.teleport(poi.x, poi.z); k.home = { x: poi.x, z: poi.z };
+        // (The one of a scene before was cleared away with everybody else.)
+        people.dismiss('${id}'); people.missed.clear();
+        k.c = people.call('${id}');
+        const guests = [];
+        if (${guest}) { const c = k.person(1, 1, { role: 'mission', height: 0.97, build: 1.05 }); c.contact = 'owner'; guests.push({ c, name: 'The Owner' }); }
+        k.scene = people.begin('${id}', { gift: ${JSON.stringify(gift)}, guests });
+        k.log.push(k.scene ? 'scene' : 'no scene');
+        if (${guest}) { people.guestSpeaking = () => (k.saying === 'The Owner' ? guests[0].c : null); k.c = guests[0].c; }
+      } else {
+        const up = ${id === 'sergeant'};
+        k.c = k.person(0, 0, { role: 'mission', height: up ? 1.02 : 1, build: up ? 1.12 : 1, pretend: up ? { mode: 'cower', threat: p } : undefined });
+        p.pos.x = k.home.x; p.pos.z = k.home.z + (up ? 2.6 : 1.55); p.heading = Math.PI;
+        if (up) { k.c.contact = 'sergeant'; k.c.surrendered = true; }
+        if (${!!car}) { const v = k.v = k.sim.spawnVehicle('${car}', k.home.x, k.home.z, 0); v.persistent = true; k.c.contact = '${id}'; k.sim.seat(p, v, 0); k.sim.seat(k.c, v, 1); }
+      }
+      k.track = ${!!car} ? k.v : k.c; const h = ${!!car} ? 0 : k.c.heading; const turn = (v) => [v[0] * Math.cos(h) + v[2] * Math.sin(h), v[1], v[2] * Math.cos(h) - v[0] * Math.sin(h)];
+      k.eye = turn(${JSON.stringify(eye)}); k.at = turn(${JSON.stringify(at)});`),
+    each: new Function('f', 'k', `
+      const lines = ${JSON.stringify(said)}; const n = lines.findIndex(([s]) => Math.round(s * 60) === f);
+      if (n >= 0) {
+        const lasts = k.clips[n] ? k.clips[n].buffer.duration + 0.3 : 3; k.until = f + lasts * 60; k.saying = lines[n][2];
+        const people = k.sim.missions.people;
+        if (k.scene) { people.line(k.scene, n, lines.length, k.saying); if (k.saying === '${speaker}') { people.talker = k.scene.contact; people.talkUntil = k.sim.time + lasts; } }
+        k.R.crowd.noteSaid(k.saying, lines[n][1], lasts);
+        k.clip = k.clips[n]; k.from = f;
+      }
+      if (f > k.until) k.saying = '';
+      k.now = f + 1;
+      if (${id === 'buyer' && !car}) k.c.talk = f >= 0 ? { speaks: f < k.until, to: k.sim.player, gives: null } : null;
+      if (f < 0) return;
+      const st = k.R.crowd.avatars.states.get(k.c); const e = st?.body?.eyes;
+      if (e) { if (e.blink > 0.5 && !k.shut) k.blinks = (k.blinks ?? 0) + 1; k.shut = e.blink > 0.5; }
+      if (f % ${every} === 0) { const m = { open: 0, wide: 0 }; k.log.push((k.c.talk ? (k.c.talk.speaks ? 'says ' : 'hears ') : '- ') + (k.game.audio.mouthOf(k.c, null, m) ? m.open.toFixed(2) : '.') + (e ? ' eyes ' + e.yaw.toFixed(2) : '')); }
+      if (f === ${28 * every - 1}) { k.log.push('blinks ' + k.blinks); k.blinks = 0; }`),
+  };
+};
+
+/**
+ * Somebody in his own running job: `play(k, run)` takes the mission `id` as far as the first of `lines`, whoever is in it
+ * goes by the mission's script from there on, and `who(k)` is the one looked at (`eye` and `at` by his heading then).
+ */
+const job = (id, lines, { play, who, eye, at, fov, every = 24, frames = 28 }) => ({
+  eye, at, fov, frames, cols: 7, size: [360, 400], every, warm: 24, player: true,
+  before: new Function('k', `k.game.audio.unlock(); k.spoken = {}; return (async () => {
+    for (const [speaker, text] of ${JSON.stringify(lines)}) { k.sim.events.emit('subtitle', { speaker, text, duration: 1 }); await new Promise((r) => setTimeout(r, 700)); const d = k.game.audio.dialogue; k.spoken[text] = d.line ? { ...d.line } : null; }
+    k.game.audio.dialogue.cut();
+  })();`),
   setup: new Function('k', `
-    const p = k.sim.player; const people = k.sim.missions.people; k.log = []; k.g.setTime(12);
-    if (${id !== 'buyer'}) {
-      k.g.markDone(...k.sim.missions.defs.map((d) => d.id));
-      const poi = k.g.poi('${id}'); k.g.teleport(poi.x, poi.z); k.home = { x: poi.x, z: poi.z };
-      k.c = people.call('${id}'); k.scene = people.begin('${id}', null, ${JSON.stringify(gift)});
-      k.log.push(k.scene ? 'scene' : 'no scene');
-    } else {
-      k.c = k.person(0, 0, { role: 'mission' }); p.pos.x = k.home.x; p.pos.z = k.home.z + 1.55; p.heading = Math.PI;
-    }
-    k.track = k.c; const h = k.c.heading; const turn = (v) => [v[0] * Math.cos(h) + v[2] * Math.sin(h), v[1], v[2] * Math.cos(h) - v[0] * Math.sin(h)];
-    k.eye = turn(${JSON.stringify(eye)}); k.at = turn(${JSON.stringify(at)});`),
-  each: new Function('f', 'k', `
-    const lines = ${JSON.stringify(lines)}; const n = lines.findIndex(([s]) => Math.round(s * 60) === f);
-    if (n >= 0) { const next = n + 1 < lines.length ? lines[n + 1][0] - lines[n][0] : 4.5; k.until = f + next * 60 - 12;
-      if (k.scene) { k.sim.missions.people.line(k.scene, n, lines.length); k.sim.missions.people.talker = k.c; k.sim.missions.people.talkUntil = k.sim.time + next - 0.2; }
-      k.sim.events.emit('subtitle', { speaker: ${JSON.stringify(speaker)}, text: lines[n][1], duration: next }); }
-    if (${id === 'buyer'}) k.c.talk = f >= 0 ? { speaks: f < k.until, to: k.sim.player, gives: null } : null;
-    if (f < 0) return;
-    const t0 = performance.now(); while (performance.now() - t0 < 12);
-    if (f % 24 === 0) { const m = { open: 0, wide: 0 }; k.log.push((k.c.talk ? (k.c.talk.speaks ? 'says ' : 'hears ') : '- ') + (k.game.audio.mouthOf(k.c, null, m) ? m.open.toFixed(2) : '.')); }`),
+    const { sim, g } = k; const d = k.game.audio.dialogue; const own = Object.getPrototypeOf(d).mouth;
+    k.log = ['clips ' + Object.values(k.spoken).map((c) => !!c)]; k.now = 0; k.clip = null; d.line = null;
+    d.mouth = function (out) { const l = this.line; this.line = k.clip && { ...k.clip, offset: 0, startedAt: this.ctx.currentTime - (k.now - k.from) / 60 }; const r = own.call(this, out); this.line = l; return r; };
+    sim.events.on('subtitle', (e) => { if (!e.text) return; k.log.push((k.now / 60).toFixed(1) + ' ' + e.speaker + ': ' + e.text); k.clip = k.spoken[e.text] ?? null; k.from = k.now; k.last = e.text; });
+    const run = (until, max) => { for (let i = 0; i < max * 60; i++) { if (until()) return; k.tick(); } throw new Error('stuck at ' + sim.missions.active?.objectiveText + ' / ' + k.last); };
+    const all = sim.missions.defs.map((m) => m.id); sim.progress.missionsDone.length = 0; g.markDone(...all.slice(0, all.indexOf('${id}')));
+    if (sim.missions.people.scene) sim.missions.people.end(sim.missions.people.scene);
+    g.setTime(15);
+    k.log.push('starts ' + g.startMission('${id}'));
+    (${play})(k, run);
+    k.c = (${who})(k);
+    const h = k.c.heading; const turn = (v) => [v[0] * Math.cos(h) + v[2] * Math.sin(h), v[1], v[2] * Math.cos(h) - v[0] * Math.sin(h)];
+    k.home = { x: k.c.pos.x, z: k.c.pos.z }; k.eye = turn(${JSON.stringify(eye)}); k.at = turn(${JSON.stringify(at)});
+    k.now = k.from = -24;`),
+  each: new Function('f', 'k', `k.now = f + 1;
+    if (f >= 0 && f % ${every} === 0) { const b = k.R.crowd.avatars.states.get(k.c)?.body; k.log.push((f / 60).toFixed(1) + (b?.gesture ? ' ' + b.gesture.temper + b.gesture.which : '')); }`),
 });
 
 /**
@@ -155,7 +214,14 @@ export const SCENES = {
   // The story's other people face to face: a line, a second one with what goes with it, and the wait after it.
   dex: meets('dex', 'Dex Moreau', [[0.2, 'The Tiburones keep three vans full of my merchandise. They stole it. I want it gone.'], [6.2, 'Burn every van. A gift for the job.']], { gift: 'gun' }),
   vera: meets('vera', 'Vera Salgado', [[0.2, 'The sergeant told the Tiburones who was watching. Now they are coming here. To my hotel.'], [6.2, 'Take this and hold the door. Nobody walks into Hotel Salgado without a reservation.']], { gift: 'gun' }),
+  owner: meets('vera', 'Vera Salgado', [[0.2, 'Kai. There is a man in my car.'], [2.8, 'Look at her! Look what he did to her!', 'The Owner'], [6.6, 'He looked at the dents and paid half. Half, Kai.']], { guest: true }),
+  ownerCar: meets('owner', 'The Owner', [[0.2, 'Do you know how long one waits for this yellow? Eleven months!'], [6.2, 'That panel was perfect! I used to say good night to it!']], { car: 'sports', eye: [-2.3, 1.02, 0.6], at: [-0.38, 0.9, -0.3], fov: 26 }),
+  ownerCarFront: meets('owner', 'The Owner', [[0.2, 'Do you know how long one waits for this yellow? Eleven months!'], [6.2, 'That panel was perfect! I used to say good night to it!']], { car: 'sports', eye: [-0.8, 1.12, 2.9], at: [-0.36, 0.9, -0.2], fov: 18 }),
+  dexFace: meets('dex', 'Dex Moreau', [[0.1, 'Benny will be very quiet from now on. Come see me, there is more.']], { eye: [-0.42, 1.68, 0.95], at: [0, 1.64, 0], fov: 19, every: 9 }),
+  veraFace: meets('vera', 'Vera Salgado', [[0.1, 'At my own hotel? You will pay for that, Kai.']], { eye: [-0.42, 1.64, 0.95], at: [0, 1.6, 0], fov: 19, every: 9 }),
+  sergeantFace: meets('sergeant', 'The Sergeant', [[0.1, 'You hit a man with his hands up! There are rules! I sell them!']], { eye: [-0.42, 1.7, 0.95], at: [0, 1.66, 0], fov: 19, every: 9 }),
   buyer: meets('buyer', 'Buyer', [[0.6, 'You are late. No, you are early. Even my watch is nervous. Give it here.']]),
+  sergeant: meets('sergeant', 'The Sergeant', [[0.4, 'Do not shoot! I am a police officer! No. Wait. Forget I said that.'], [6.4, 'That is my pension! That is my pension, blowing into a field!']], { eye: [-1.0, 1.6, 1.25], at: [0, 1.48, 0], fov: 50 }),
   // Life on the pavement: against a wall, a cigarette close up, a bus stop, a talk on a bench, one reading there, a call.
   walls: about({ kind: 'wall', skip: 6, who: [[0, 'smoke', 0, 1], [1.1, 'lean', 0.25, 0.6], [2.2, 'lean', 0, 0.2], [3.2, 'lean', 0.65, 1]], eye: [3.4, 1.5, 4.6], at: [1.5, 0.95, 0], size: [560, 400], frames: 6, cols: 3 }),
   wallSide: about({ kind: 'wall', district: 'downtown', skip: 4, who: [[0, 'smoke', 0, 1], [1.1, 'lean', 0.25, 0.6]], eye: [-3.2, 1.3, 0.4], at: [0, 0.95, -0.1], frames: 5 }),
@@ -173,6 +239,62 @@ export const SCENES = {
   brawlPush: { ...brawl({ press: [0], frames: 36, every: 2 }), each: (f, k) => { const c = k.made[k.made.length - 1]; if (f === 24 || f === 56) { c.fireCooldown = c.staggerTimer = 0; k.sim.combat.shove(c, k.sim.player); } } },
   phoneWalk: about({ kind: 'bus', skip: 3, who: [[0, 'walk', 0, 0.07, 1.57]], eye: [2.6, 1.5, 2.4], at: [0.2, 1.0, 0], frames: 5, every: 14, warm: 30 }),
   // Those whose clothes are dyed, a row of them in new colours: no patch of the shirt's on the trousers.
+  // Put somewhere else in one frame, standing: 4 m to the side, then turned about, every frame of it.
+  cut: {
+    eye: [2.2, 1.5, 3.4], at: [0, 0.9, 0], fov: 40, frames: 21, cols: 7, size: [360, 400], every: 1, warm: 90, player: true,
+    setup: (k) => { k.track = k.sim.player; },
+    each: (f, k) => { const p = k.sim.player; if (f === 2) p.pos.x += 4; if (f === 11) p.heading += Math.PI; },
+  },
+  // The Owner at the hotel and the Sergeant on the highway, in their jobs as they are played.
+  ownerJob: job('showroom', [['Vera Salgado', 'Kai. There is a man in my car.'], ['The Owner', 'Look at her! Look what he did to her!'], ['Vera Salgado', 'He looked at the dents and paid half. Half, Kai.']], {
+    eye: [2.5, 1.55, 1.5], at: [0, 1.05, 0.1], fov: 44,
+    who: (k) => k.owner,
+    play: (k, run) => {
+      const { sim } = k; const p = sim.player;
+      run(() => sim.missions.active?.objectiveText === 'Steal the yellow Nightjar GT', 60);
+      const m = sim.missions.active;
+      const car = m.vehicles.find((v) => v.kind === 'sports');
+      k.owner = car.passengers.find((c) => c);
+      for (const c of [...m.characters]) if (c.role === 'gang') sim.removeCharacter(c);
+      if (p.vehicle) sim.unseat(p);
+      sim.seat(p, car, 0);
+      run(() => m.objectiveText.startsWith('Deliver'), 5);
+      const to = m.markers.find((o) => !o.vehicle);
+      car.health = car.spec.health * 0.55;
+      car.pos.x = to.x; car.pos.z = to.z; car.vel.x = car.vel.z = 0;
+      run(() => k.last === 'Kai. There is a man in my car.', 20);
+    },
+  }),
+  sergeantJob: job('off_the_road', [['The Sergeant', 'Do not shoot! I am a police officer! No. Wait. Forget I said that.'], ['The Sergeant', 'That is my pension! That is my pension, blowing into a field!']], {
+    eye: [-1.5, 1.6, 2.4], at: [0.1, 1.1, 0], fov: 48, every: 36,
+    who: (k) => k.sergeant,
+    play: (k, run) => {
+      const { sim } = k; const p = sim.player;
+      run(() => sim.missions.active?.objectiveText === 'Get in the Dustrunner', 60);
+      const m = sim.missions.active; const truck = m.vehicles[0];
+      if (p.vehicle) sim.unseat(p);
+      sim.seat(p, truck, 0);
+      run(() => m.objectiveText.startsWith('Drive out'), 5);
+      const to = m.markers.find((o) => !o.vehicle);
+      truck.pos.x = to.x; truck.pos.z = to.z; truck.vel.x = truck.vel.z = 0;
+      const target = () => m.markers.find((o) => o.vehicle && o.vehicle !== truck && o.color === 0xff3b3b)?.vehicle;
+      run(target, 12);
+      const first = target();
+      first.health = first.spec.health * 0.4;
+      run(() => target() && target() !== first, 12);
+      const car = target();
+      k.sergeant = car.passengers.find((c) => c);
+      sim.unseat(p);
+      car.vel.x = car.vel.z = 0;
+      p.pos.x = car.pos.x + 7; p.pos.z = car.pos.z;
+      car.health = car.spec.health * 0.45;
+      run(() => !k.sergeant.vehicle, 8);
+      p.pos.x = k.sergeant.pos.x + (k.sergeant.pos.x - car.pos.x) * 1.6; p.pos.z = k.sergeant.pos.z + (k.sergeant.pos.z - car.pos.z) * 1.6;
+      run(() => k.last?.startsWith('Do not shoot'), 6);
+      // (Till he has turned to him.)
+      k.tick();
+    },
+  }),
   dyed: { eye: [0, 1.3, 7], at: [0, 0.95, 0], fov: 40, frames: 3, cols: 1, size: [1500, 560], every: 30, warm: 40, setup: (k) => { for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); }, each: (f, k) => { if (f === 0 || f === 31) { const made = k.made.splice(0); for (const c of made) k.sim.removeCharacter(c); for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); } } },
   // What people do about something that has happened (Character.act): two filming, one calling, staring in a row, one down by someone hurt; a look at the player in the way.
   films: { eye: [-2.6, 1.6, 3.4], at: [0.2, 1.25, 0], fov: 34, frames: 8, cols: 4, size: [520, 400], every: 20, warm: 40, setup: (k) => { for (let i = 0, n = 0; i < 40 && n < 3; i++) { const c = k.person(-0.9 + n, 0); c.act = n === 2 ? 'call' : 'film'; const h = Math.imul(c.id ^ (93 * 0x9e3779b1), 0x85ebca6b); const g = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); if (n < 2 && ((g ^ (g >>> 16)) >>> 0) / 4294967296 < 0.5 !== (n === 1)) { k.sim.removeCharacter(k.made.pop()); continue; } n++; } } },
