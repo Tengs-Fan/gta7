@@ -104,6 +104,8 @@ const EASE: Partial<Record<Mode, number>> = { fall: 0.08, crouch: 0.4, rise: 0.5
 const EASE_ELSE = 0.3;
 /** The hips turn this far (rad) to the way he goes while his chest faces another; the rest is in his steps. */
 const HIP_TURN = 0.75;
+/** Further than this (m) in a frame, over what he walks, he has been put there. */
+const MOVED = 0.6;
 /** Standing, a foot steps to its place when it is this far off it (m, rad). */
 const STEP_OFF = 0.1;
 const STEP_TURN = 0.4;
@@ -163,6 +165,9 @@ export class Body {
   private step = 0;
   private readonly feet = [foot(), foot()] as const;
   private standing = false;
+  /** Where he was in the last frame, and whether he has been put somewhere else since (a scene's cut, a teleport, a correction). */
+  private readonly last = { x: 0, z: 0, yaw: 0 };
+  private moved = false;
   /** How far his seat has his hips from the height the motion does (m): his feet are the ground's, not theirs. */
   private seat = 0;
 
@@ -246,6 +251,11 @@ export class Body {
     this.age += dt;
     if (this.blow.time >= 0) this.blow.time += dt;
     const speed = Math.hypot(act.vx, act.vz);
+    const l = this.last;
+    this.moved = fresh || Math.hypot(act.x - l.x, act.z - l.z) > MOVED + speed * dt || Math.abs(wrapAngle(act.yaw - l.yaw)) > Math.PI / 2;
+    l.x = act.x;
+    l.z = act.z;
+    l.yaw = act.yaw;
     if (fresh) {
       this.speed = speed;
       this.walk = speed > 0.3 ? 1 : 0;
@@ -712,6 +722,11 @@ export class Body {
     const g = this.ground;
     let moved = false;
     const hold = this.walk < 0.25 && this.offAge >= this.offTime;
+    // (Put somewhere else in one frame, he has his feet under him there at once.)
+    if (this.moved) {
+      this.standing = false;
+      for (const f of this.feet) f.step = 1;
+    }
     const yaw = act.yaw;
     ankles.forEach((a, i) => {
       const f = this.feet[i]!;
@@ -760,7 +775,7 @@ export class Body {
         // Over the ground under the ball and the heel, whichever is higher: quickly while it is in the air, not at a jump.
         T.a.set(0, 0, 0.11 * this.k).applyQuaternion(T.q.copy(heels[i]!).multiply(this.rig.restInv[LEGS[i]! + 2]!));
         const want = clamp(Math.max(g(a.x, a.z), g(a.x + T.a.x, a.z + T.a.z)) - act.y, -0.35, 0.35);
-        f.lift = damp(f.lift, want, 20, dt);
+        f.lift = this.moved ? want : damp(f.lift, want, 20, dt);
         if (Math.abs(f.lift) > 0.002) {
           // (What his body still has to come up or down by is not his feet's.)
           a.y += f.lift;

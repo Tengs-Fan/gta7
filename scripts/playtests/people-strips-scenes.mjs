@@ -100,7 +100,7 @@ const meets = (id, speaker, lines, { gift = null, guest = false, car = null, eye
  * Somebody in his own running job: `play(k, run)` takes the mission `id` as far as the first of `lines`, whoever is in it
  * goes by the mission's script from there on, and `who(k)` is the one looked at (`eye` and `at` by his heading then).
  */
-const job = (id, before, lines, { play, who, eye, at, fov, every = 24, frames = 28 }) => ({
+const job = (id, lines, { play, who, eye, at, fov, every = 24, frames = 28 }) => ({
   eye, at, fov, frames, cols: 7, size: [360, 400], every, warm: 2, player: true,
   before: new Function('k', `k.game.audio.unlock(); k.spoken = {}; return (async () => {
     for (const [speaker, text] of ${JSON.stringify(lines)}) { k.sim.events.emit('subtitle', { speaker, text, duration: 1 }); await new Promise((r) => setTimeout(r, 700)); const d = k.game.audio.dialogue; k.spoken[text] = d.line ? { ...d.line } : null; }
@@ -112,7 +112,8 @@ const job = (id, before, lines, { play, who, eye, at, fov, every = 24, frames = 
     d.mouth = function (out) { const l = this.line; this.line = k.clip && { ...k.clip, offset: 0, startedAt: this.ctx.currentTime - (k.now - k.from) / 60 }; const r = own.call(this, out); this.line = l; return r; };
     sim.events.on('subtitle', (e) => { if (!e.text) return; k.log.push((k.now / 60).toFixed(1) + ' ' + e.speaker + ': ' + e.text); k.clip = k.spoken[e.text] ?? null; k.from = k.now; k.last = e.text; });
     const run = (until, max) => { for (let i = 0; i < max * 60; i++) { if (until()) return; k.tick(); } throw new Error('stuck at ' + sim.missions.active?.objectiveText + ' / ' + k.last); };
-    const all = sim.missions.defs.map((m) => m.id); g.markDone(...all.filter((m) => m !== '${id}' && !${JSON.stringify(before)}.includes(m)));
+    const all = sim.missions.defs.map((m) => m.id); sim.progress.missionsDone.length = 0; g.markDone(...all.slice(0, all.indexOf('${id}')));
+    if (sim.missions.people.scene) sim.missions.people.end(sim.missions.people.scene);
     g.setTime(15);
     k.log.push('starts ' + g.startMission('${id}'));
     (${play})(k, run);
@@ -238,8 +239,14 @@ export const SCENES = {
   brawlPush: { ...brawl({ press: [0], frames: 36, every: 2 }), each: (f, k) => { const c = k.made[k.made.length - 1]; if (f === 24 || f === 56) { c.fireCooldown = c.staggerTimer = 0; k.sim.combat.shove(c, k.sim.player); } } },
   phoneWalk: about({ kind: 'bus', skip: 3, who: [[0, 'walk', 0, 0.07, 1.57]], eye: [2.6, 1.5, 2.4], at: [0.2, 1.0, 0], frames: 5, every: 14, warm: 30 }),
   // Those whose clothes are dyed, a row of them in new colours: no patch of the shirt's on the trousers.
+  // Put somewhere else in one frame, standing: 4 m to the side, then turned about, every frame of it.
+  cut: {
+    eye: [2.2, 1.5, 3.4], at: [0, 0.9, 0], fov: 40, frames: 21, cols: 7, size: [360, 400], every: 1, warm: 90, player: true,
+    setup: (k) => { k.track = k.sim.player; },
+    each: (f, k) => { const p = k.sim.player; if (f === 2) p.pos.x += 4; if (f === 11) p.heading += Math.PI; },
+  },
   // The Owner at the hotel and the Sergeant on the highway, in their jobs as they are played.
-  ownerJob: job('showroom', [], [['Vera Salgado', 'Kai. There is a man in my car.'], ['The Owner', 'Look at her! Look what he did to her!'], ['Vera Salgado', 'He looked at the dents and paid half. Half, Kai.']], {
+  ownerJob: job('showroom', [['Vera Salgado', 'Kai. There is a man in my car.'], ['The Owner', 'Look at her! Look what he did to her!'], ['Vera Salgado', 'He looked at the dents and paid half. Half, Kai.']], {
     eye: [-1.7, 1.55, 2.5], at: [0.1, 1.05, 0], fov: 46,
     who: (k) => k.owner,
     play: (k, run) => {
@@ -258,7 +265,7 @@ export const SCENES = {
       run(() => k.last === 'Kai. There is a man in my car.', 20);
     },
   }),
-  sergeantJob: job('off_the_road', [], [['The Sergeant', 'Do not shoot! I am a police officer! No. Wait. Forget I said that.'], ['The Sergeant', 'That is my pension! That is my pension, blowing into a field!']], {
+  sergeantJob: job('off_the_road', [['The Sergeant', 'Do not shoot! I am a police officer! No. Wait. Forget I said that.'], ['The Sergeant', 'That is my pension! That is my pension, blowing into a field!']], {
     eye: [-1.5, 1.6, 2.4], at: [0.1, 1.1, 0], fov: 48, every: 36,
     who: (k) => k.sergeant,
     play: (k, run) => {

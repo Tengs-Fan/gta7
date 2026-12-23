@@ -10,6 +10,7 @@ import { CIGARETTE, GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses }
 import { decodeMoves, type RawMoves } from '../../src/render/people/motions';
 import type { Solid } from '../../src/render/people/ragdoll';
 import { ARMS, CHEST, FINGERS, FINGERS_AT, HEAD, LEGS, makeRig, N, PELVIS, type RestBone } from '../../src/render/people/rig';
+import { wrapAngle } from '../../src/core/math';
 
 const ROOT = join(process.cwd(), 'src/assets/people');
 const moves = decodeMoves(MOVES as RawMoves);
@@ -212,6 +213,29 @@ describe('scanned bodies', () => {
       }
     }
     expect(tops.angry / (n / 2)).toBeGreaterThan(tops.calm / (n / 2) + 0.03);
+  });
+
+  it('put somewhere else or turned about in one frame, have their feet under them in that very frame', () => {
+    for (const mode of ['move', 'talk'] as const) {
+      for (const [x, z, turn] of [[9, -4, 0], [0.9, 0, 0], [0, 0, 2.6], [400, 300, 1]] as const) {
+        const { body, act, run } = make(1, 3);
+        act.mode = mode;
+        run(1.5);
+        const under = () => LEGS.map((l) => Math.hypot(body.p[l + 2]!.x - body.p[PELVIS]!.x, body.p[l + 2]!.z - body.p[PELVIS]!.z));
+        const before = Math.max(...under());
+        act.x += x;
+        act.z += z;
+        act.yaw += turn;
+        run(STEP);
+        expect(Math.max(...under()), `${mode} ${x}, ${z}, ${turn}`).toBeLessThan(before + 0.03);
+        // And the toes ahead of the heels the way he faces.
+        for (const l of LEGS) {
+          const toe = body.p[l + 3]!;
+          const heel = body.p[l + 2]!;
+          expect(Math.abs(wrapAngle(Math.atan2(toe.x - heel.x, toe.z - heel.z) - act.yaw)), `${mode} ${turn} toes`).toBeLessThan(0.7);
+        }
+      }
+    }
   });
 
   it('in anger or fear make another gesture for every sentence, never the same twice running, their feet not sliding under them', () => {
