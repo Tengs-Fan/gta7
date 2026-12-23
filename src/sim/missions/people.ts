@@ -540,7 +540,7 @@ export class ContactPeople {
     sim.controlLock = Math.max(sim.controlLock, 0.2);
     const heard = this.guestSpeaking(s);
     sim.player.talk = { speaks: false, to: heard ?? s.contact, gives: null };
-    for (const g of s.guests) g.c.talk = { speaks: g.c === heard, to: s.contact, gives: null };
+    for (const g of s.guests) g.c.talk = { speaks: g.c === heard, to: heard && heard !== g.c ? heard : s.contact, gives: null };
     const held = sim.time - s.shotAt;
     const given = s.gift ? sim.time - s.giftAt : -1;
     const insert = sim.time < s.insertUntil;

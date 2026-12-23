@@ -190,6 +190,9 @@ export class Body {
   private pain = 0;
   private blinkAt: number;
   private aside = 0;
+  /** The talk clip's clock less the world's (s), and his turns to speak so far. */
+  private talkFrom = 0;
+  private turns = 0;
   frame = -10;
   /** How long he has been drawn (s). */
   private age = 0;
@@ -378,7 +381,16 @@ export class Body {
       else add(M.sitDown, at * 0.92, 1);
     } else if (spot > 0.001) {
       if (mode === 'text') add(M.text, middleOf(time, own), spot);
-      else if (mode === 'talk') here(M.talk[own < 0.5 ? 0 : 1]!, 1);
+      else if (mode === 'talk') {
+        const which = own < 0.5 ? 0 : 1;
+        const clip = M.talk[which]!;
+        if (this.mode !== 'talk') {
+          // His turn: he begins with a gesture, a large one in anger.
+          const begins = M.gestures[which]!;
+          this.talkFrom = begins[act.anger > 0.5 ? 0 : Math.floor(hash(this.id, 40 + this.turns++) * begins.length)]! - time;
+        }
+        add(clip, (time + this.talkFrom) / clip.seconds, spot);
+      }
       else if (mode === 'listen') here(M.listen, 1);
       else if (mode === 'wave') here(M.wave, 1);
       else {

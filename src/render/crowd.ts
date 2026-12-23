@@ -1169,7 +1169,7 @@ export class CrowdView {
   private readonly leaf: Part;
   private readonly cigarette: Part;
   /** One puff of someone smoking: off the lit end, which glows by `draw` (0..1), or the breath from his lips going `way` (Effects). */
-  smoke: ((what: 'tip' | 'breath', at: THREE.Vector3, way: THREE.Vector3, draw: number) => void) | null = null;
+  smoke: ((what: 'glow' | 'tip' | 'breath', at: THREE.Vector3, way: THREE.Vector3, draw: number) => void) | null = null;
   private puffs = 0;
   private dt = 0;
   /** Per-character pose smoothing: the lying angle, and the gait and airborne weights. */
@@ -3053,8 +3053,9 @@ export class CrowdView {
     this.puffs += this.dt * 18;
     const out = t > 3 && t < 4.5;
     const way = S.d1.set(0, 0.02, 1).applyQuaternion(turn);
+    this.smoke('glow', tip, up, draw);
     for (; this.puffs > 1; this.puffs--) {
-      this.smoke('tip', tip, up, draw);
+      if (draw < 0.5) this.smoke('tip', tip, up, draw);
       if (out) this.smoke('breath', S.pb.copy(lips).addScaledVector(way, 0.02), way, 1);
     }
   }

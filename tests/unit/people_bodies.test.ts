@@ -189,6 +189,31 @@ describe('scanned bodies', () => {
     }
   });
 
+  it('begin a turn to speak with a gesture, and a large one in anger', () => {
+    const tops = { calm: 0, angry: 0 };
+    let n = 0;
+    for (const { name } of [rigs.find((r) => r.name.includes('female'))!, rigs.find((r) => !r.name.includes('female'))!]) {
+      for (let id = 1; id <= 8; id++) {
+        for (const temper of ['calm', 'angry'] as const) {
+          const { body, act, run } = make(rigs.findIndex((r) => r.name === name), id);
+          act.anger = temper === 'angry' ? 1 : 0;
+          for (let turn = 0; turn < 4; turn++) {
+            act.mode = 'listen';
+            run(1.3 + turn);
+            act.mode = 'talk';
+            let top = -1;
+            run(1.6, () => (top = Math.max(top, ...ARMS.map((a) => body.p[a + 2]!.y - body.p[PELVIS]!.y))));
+            // (Hanging, the wrists are at the hips or below.)
+            expect(top, `${name} ${id} ${temper} turn ${turn}`).toBeGreaterThan(0.09);
+            tops[temper] += top;
+            n++;
+          }
+        }
+      }
+    }
+    expect(tops.angry / (n / 2)).toBeGreaterThan(tops.calm / (n / 2) + 0.03);
+  });
+
   it('look the other in the eye in a talk, aside now and then, more as they speak than as they listen, and blink', () => {
     const away = { talk: 0, listen: 0 };
     let blinks = 0;
