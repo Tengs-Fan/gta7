@@ -99,7 +99,7 @@ function roadDistance(sim: Sim, from: { x: number; z: number }, to: { x: number;
   return len;
 }
 
-/** Rush Hour's clock for driving from `from` through `stops`: the road distance at 12 m/s plus 10 s a stop. */
+/** Rush Hour's clock for driving from `from` through `stops`: the road distance at 10 m/s plus 10 s a stop. */
 export function rushTime(sim: Sim, from: { x: number; z: number }, stops: ReadonlyArray<{ x: number; z: number }>): number {
   let len = 0;
   let at = from;
@@ -107,7 +107,7 @@ export function rushTime(sim: Sim, from: { x: number; z: number }, stops: Readon
     len += roadDistance(sim, at, s);
     at = s;
   }
-  return Math.round(len / 12 + 10 * stops.length);
+  return Math.round(len / 10 + 10 * stops.length);
 }
 
 // --- 1. Shadow Play: tail a courier without being seen ------------------------
@@ -711,7 +711,7 @@ const rushHour: MissionDef = {
   giver: 'vera',
   reward: 12000,
   requires: ['big_score', 'off_the_road'],
-  blurb: 'Three runners, three envelopes, three kinds of trouble. Bring them all home before the banks close.',
+  blurb: 'Three runners, three envelopes, three kinds of trouble. Bring them all home; before the banks close, for the whole pay.',
   outro: { text: 'BANKED', sub: 'Every envelope home before the banks closed', duration: 4 },
   *run(m) {
     const sim = m.sim;
@@ -725,17 +725,24 @@ const rushHour: MissionDef = {
     yield* getIn(m, car, 'Thunderhoof');
     /** Envelopes in hand. */
     let got = 0;
+    let late = false;
     const [teo, bus, busEnd] = spots.pickupStops as [LaneSpot, LaneSpot, LaneSpot];
     const stops = [teo, dinerStop(sim.world), bus, spots.curb];
     const first = m.resume >= 1 ? 2 : 0;
     const trouble = TROUBLE.bus + (first ? 0 : TROUBLE.fight + TROUBLE.diner);
-    m.setTimer('RUSH HOUR', rushTime(sim, sim.playerPos(), stops.slice(first)) + trouble, 'Out of time: the banks closed.');
+    m.setTimer('RUSH HOUR', rushTime(sim, sim.playerPos(), stops.slice(first)) + trouble, () => {
+      late = true;
+      m.reward = Math.round(m.def.reward / 2);
+      m.outro = { text: 'ALL THREE', sub: 'The banks were closed, and the envelopes came home anyway', duration: 4 };
+      sim.events.emit('message', { text: 'The banks have closed: half the pay', duration: 4 });
+    });
     const calls = onTheWay(m, {
       when: [
         [() => !first && got === 0 && !near(sim, teo, 140)(), [VERA_PHONE, 'Teo is first. He is late, and Teo is never late.']],
         [() => got === 1, [VERA_PHONE, 'Marisol is in the Midtown Diner. She says she cannot leave. She did not say why.']],
         [() => got === 2, [VERA_PHONE, 'Pepe took a bus. It is a good disguise, but he has missed his stop.']],
         [() => got === 3 && !!m.timer && m.timer.endsAt - sim.time < 25, [VERA_PHONE, 'The man at the bank is looking at his watch, Kai.']],
+        [() => late, [VERA_PHONE, 'The banks are closed. Bring them anyway, Kai. It will be half.']],
       ],
     });
     const jobs = [() => teosFight(m, teo), () => marisolsPie(m), () => pepesBus(m, bus, busEnd)];
@@ -752,7 +759,8 @@ const rushHour: MissionDef = {
     m.unwatch(calls);
     m.clearTimer();
     m.complete();
-    yield* m.say(VERA, 'With time to spare. Now, Kai, the real job. The sergeant keeps his ledger in the SAPD impound.');
+    if (late) yield* m.say(VERA, 'Late, but all three, and all three in one piece. Now, Kai, the real job. The sergeant keeps his ledger in the SAPD impound.');
+    else yield* m.say(VERA, 'With time to spare. Now, Kai, the real job. The sergeant keeps his ledger in the SAPD impound.');
   },
 };
 

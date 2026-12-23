@@ -478,13 +478,25 @@ describe('5. Rush Hour (three runners in trouble)', () => {
     console.log(`Rush Hour: the bus was in after ${t.toFixed(0)} s`);
   });
 
-  it('fails when the clock runs out', () => {
+  it('the clock running out costs half the pay, not the job', () => {
     const sim = storySim('rush_hour');
-    const shown = cards(sim);
+    const money = sim.progress.money;
+    const saves = autosaves(sim);
     startRush(sim);
-    const t = active(sim).timer!.endsAt - sim.time;
-    stepUntil(sim, () => sim.missions.active === null, t + 5);
-    failedWith(sim, shown, /Out of time/, 'rush_hour');
+    const m = active(sim);
+    const at = rushStops(sim);
+    parkAt(sim, at.teo.x, at.teo.z, at.teo.heading);
+    helpTeo(sim);
+    step(sim, m.timer!.endsAt - sim.time + 0.1);
+    expect(sim.missions.active).toBe(m);
+    expect(m.timer).toBeNull();
+    const kerb = dinerStop(sim.world);
+    parkAt(sim, kerb.x, kerb.z, kerb.heading);
+    payForThePie(sim);
+    stopTheBus(sim);
+    parkAt(sim, at.home.x, at.home.z, at.home.heading);
+    step(sim, 0.2);
+    expectPassed(sim, 'rush_hour', money - PIE, reward('rush_hour') / 2, saves);
   });
 });
 

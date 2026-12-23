@@ -59,6 +59,8 @@ function windowOf(sim: Sim, v: Vehicle): { x: number; z: number } {
 /** He has come this close (m) and got no closer for so long (s): it goes over by a long arm. */
 const LONG_ARM = 4.5;
 const TRIED = 8;
+/** The envelope handed over, he walks off to the pavement after this long (s). */
+const OFF_AGAIN = 1.9;
 
 /** `who` comes up to the player, or to the window of his car once it stands, and hands the envelope over. */
 function* handOver(m: MissionCtx, c: Character, line: Line): Script {
@@ -80,10 +82,17 @@ function* handOver(m: MissionCtx, c: Character, line: Line): Script {
   stopWalk(sim, c);
   m.unmark(mk);
   let t = 0;
+  let off = false;
   const hand = m.watch((dt) => {
     t += dt;
     const p = sim.playerPos();
-    c.heading = Math.atan2(p.x - c.pos.x, p.z - c.pos.z);
+    if (t < OFF_AGAIN) c.heading = Math.atan2(p.x - c.pos.x, p.z - c.pos.z);
+    // Off the road again, out of the way of his car.
+    else if (!off) {
+      off = true;
+      const node = sim.world.walk.nodes[sim.world.walk.nearestNode(c.pos.x, c.pos.z)]!;
+      walkTo(sim, c, node.x, node.z, 1.8);
+    }
     c.talk = t < 4 ? { speaks: true, to: sim.player, gives: t > 0.2 && t < 1.7 ? 'page' : null } : null;
     if (t >= 4) m.unwatch(hand);
   });

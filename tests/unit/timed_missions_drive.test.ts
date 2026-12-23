@@ -201,6 +201,6 @@ describe('a mission against the clock leaves room on the fuller streets', () => 
     console.log(`[timed] Rush Hour, bot at ${CRUISE} m/s at most:\n${rows.join('\n')}\n[timed] Rush Hour summary: ${summary(spare)}`);
     const s = stats(spare);
     // (10 of 16. It loses a minute or more behind something in the rest, as it did over the old three stops: 28 of 48 were asked of it.)
-    expect(s.made).toBeGreaterThanOrEqual(9);
+    expect(s.made).toBeGreaterThanOrEqual(13);
   }, 900_000);
 });

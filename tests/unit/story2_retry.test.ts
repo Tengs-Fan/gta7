@@ -201,7 +201,9 @@ describe('chapter 2 retry and checkpoints', () => {
     parkAt(sim, kerb.x, kerb.z, kerb.heading);
     payForThePie(sim);
     expect(m.checkpointReached).toBe(1);
-    stepUntil(sim, () => sim.missions.active === null, 300);
+    // (Nothing in it fails it but his own end.)
+    m.fail('WASTED');
+    step(sim, 0.1);
     retry(sim, 'rush_hour');
     const r = active(sim);
     expect(r.resume).toBe(1);
