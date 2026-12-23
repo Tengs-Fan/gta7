@@ -10,12 +10,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { BENCH_SEAT } from '../../src/render/furniture';
 import { CrowdView } from '../../src/render/crowd';
 import { makeBrain, type PedBrain } from '../../src/sim/brains';
-import type { Character } from '../../src/sim/entities';
+import { throughAvenues } from '../../src/sim/driver';
+import type { Character, Vehicle } from '../../src/sim/entities';
 import { decodeMessage, encodeMessage } from '../../src/net/protocol';
 import { SKELETON } from '../../src/sim/pose';
 import type { Sim } from '../../src/sim/sim';
 import { captureCharacter, applyCharacterUpdate } from '../../src/sim/snapshot';
-import { BENCH_SIT, SIT_DOWN } from '../../src/sim/streetLife';
+import { BENCH_SIT, BUS_DOOR, SIT_DOWN } from '../../src/sim/streetLife';
+import { busStops, type BusStop } from '../../src/world/busStops';
 import { input, makeSim, placeInCar, step, world } from './helpers';
 
 // The canvas and document CrowdView's textures are drawn on, as camera_wall.test.ts fakes them.
@@ -672,7 +674,8 @@ describe('waiting to cross', () => {
 
 describe('waiting as a clock starts and stops', () => {
   it('people who came to a red crossing on the clock stay there as it stops, up to the kerb and no further, and none of them on the road', () => {
-    for (const seed of [5, 7]) {
+    // (Seeds with two people or more waiting as the clock stops.)
+    for (const seed of [1, 2, 4, 10]) {
       const sim = makeSim({ world: world(), ambient: true, police: false, seed, startHour: 12 });
       let clock = false;
       Object.defineProperty(sim.traffic, 'onTheClock', { get: () => clock });
@@ -740,7 +743,7 @@ describe('looking in shop windows', () => {
       const at: Array<{ c: Character; s: Spot }> = [];
       for (let k = 0; k < 200 && at.length < n; k++) {
         const c = walker(sim, a, b);
-        if (L.choose(c, c.brain!) && c.brain!.mode === 'browse') at.push({ c, s: spots.find((s) => s.by === c)! });
+        if (L.choose(c, c.brain!) && c.brain!.mode === 'browse' && c.brain!.spotAct === 'none') at.push({ c, s: spots.find((s) => s.by === c)! });
         else sim.removeCharacter(c);
       }
       if (at.length === n) return { sim, at };
@@ -754,11 +757,13 @@ describe('looking in shop windows', () => {
     expect(at[0]!.s).not.toBe(at[1]!.s);
     const looked = new Map(at.map(({ c }) => [c, 0]));
     const facing = new Map(at.map(({ c }) => [c, 0]));
+    const onward = new Set<Character>();
     for (let t = 0; t < 80; t += DT) {
       sim.update(DT, input());
       for (const { c, s } of at) {
         const b = c.brain!;
-        if (b.mode !== 'browse' || b.phase !== 1) continue;
+        if (looked.get(c)! > 0 && b.mode === 'wander' && c.speed > 1) onward.add(c);
+        if (b.mode !== 'browse' || b.phase !== 1 || onward.has(c)) continue;
         looked.set(c, looked.get(c)! + DT);
         expect(Math.hypot(c.pos.x - s.x, c.pos.z - s.z)).toBeLessThan(0.3);
         if (Math.abs(Math.atan2(Math.sin(c.heading - s.yaw), Math.cos(c.heading - s.yaw))) < 0.1) facing.set(c, facing.get(c)! + DT);
@@ -769,8 +774,8 @@ describe('looking in shop windows', () => {
       expect(looked.get(c)!).toBeLessThan(15.1);
       // Turned to it within a second.
       expect(looked.get(c)! - facing.get(c)!).toBeLessThan(1);
-      expect(c.brain!.mode).toBe('wander');
-      expect(c.speed).toBeGreaterThan(1);
+      // (By now he may have stopped at a wall or a bus stop further on.)
+      expect(onward.has(c)).toBe(true);
     }
   });
 
@@ -791,6 +796,142 @@ describe('looking in shop windows', () => {
     Object.defineProperty(two.sim.traffic, 'onTheClock', { get: () => true });
     step(two.sim, 0.1);
     expect(two.at[0]!.c.brain!.mode).toBe('wander');
+  });
+});
+
+describe('against a wall and at the bus stops', () => {
+  interface PostView { kind: 'wall' | 'bus'; x: number; z: number; yaw: number; by: Character | null; edgeA: number; edgeB: number }
+  const posts = (sim: Sim) => (sim.peds.life as unknown as { posts: PostView[] }).posts;
+
+  /** Someone walking who has just chosen a post of `kind`. */
+  function chooser(kind: 'wall' | 'bus'): { sim: Sim; c: Character; p: PostView } {
+    const sim = makeSim({ world: world(), ambient: false, police: false, startHour: 12 });
+    const L = sim.peds.life as unknown as { wanted(p: PostView): boolean };
+    for (const p of posts(sim).filter((p) => p.kind === kind)) {
+      L.wanted = (q) => q === p;
+      sim.player.pos.x = p.x + 25;
+      sim.player.pos.z = p.z + 25;
+      for (let k = 0; k < 30; k++) {
+        const c = walker(sim, p.edgeA, p.edgeB);
+        if (sim.peds.life.choose(c, c.brain!) && p.by === c) return { sim, c, p };
+        sim.removeCharacter(c);
+      }
+    }
+    throw new Error('nobody stopped');
+  }
+
+  it('they are clear, off the road and the walking line, and those at a wall have it at their backs', () => {
+    const sim = makeSim({ world: world(), ambient: false, police: false });
+    const all = posts(sim);
+    expect(all.filter((p) => p.kind === 'wall').length).toBeGreaterThan(300);
+    expect(all.filter((p) => p.kind === 'bus').length).toBeGreaterThan(40);
+    for (const p of all) {
+      expect(sim.world.isFree(p.x, p.z, 0.36)).toBe(true);
+      expect(sim.world.isOnRoad(p.x, p.z)).toBe(false);
+      if (p.kind === 'wall') expect(sim.world.isFree(p.x - Math.sin(p.yaw) * 0.5, p.z - Math.cos(p.yaw) * 0.5, 0.05)).toBe(false);
+      else expect(sim.world.isOnRoad(p.x + Math.sin(p.yaw) * 2.2, p.z + Math.cos(p.yaw) * 2.2)).toBe(true);
+    }
+  });
+
+  it.each(['wall', 'bus'] as const)('a passer-by stops at one (%s), stands there a while and walks on', (kind) => {
+    const { sim, c, p } = chooser(kind);
+    let there = 0;
+    for (let t = 0; t < 260 && !(there && c.brain!.mode === 'wander'); t += DT) {
+      sim.update(DT, input());
+      if (c.act === 'none') continue;
+      there += DT;
+      expect(kind === 'bus' ? ['wait'] : ['lean', 'smoke']).toContain(c.act);
+      expect(Math.hypot(c.pos.x - p.x, c.pos.z - p.z)).toBeLessThan(0.31);
+      expect(Math.cos(c.heading - p.yaw)).toBeGreaterThan(0.99);
+    }
+    expect(there).toBeGreaterThan(30);
+    step(sim, 2);
+    expect(c.act).toBe('none');
+    expect(c.speed).toBeGreaterThan(1);
+  });
+
+  it('every stop is beside a kerb lane buses use, the queue clear of where they get on and off', () => {
+    const w = world();
+    const stops = busStops(w);
+    expect(stops.length).toBeGreaterThan(20);
+    for (const p of stops) {
+      expect(throughAvenues(w.roads).has(p.lane)).toBe(true);
+      const on = { x: p.lane.sx + p.lane.dx * p.s, z: p.lane.sz + p.lane.dz * p.s };
+      expect(Math.hypot(on.x - p.x, on.z - p.z)).toBeLessThan(4);
+      const door = doorOf(busAt(p));
+      expect(w.isFree(door.x, door.z, 0.3), `door ${p.x} ${p.z}`).toBe(true);
+    }
+  });
+
+  /** Where the middle of a bus calling at `p` is: its front door 1 m short of the sign. */
+  const busAt = (p: BusStop) => { const s = p.s - 1 - BUS_DOOR.z; return { x: p.lane.sx + p.lane.dx * s, z: p.lane.sz + p.lane.dz * s, heading: p.lane.heading }; };
+  const doorOf = (b: { x: number; z: number; heading: number }) => {
+    const [s, c] = [Math.sin(b.heading), Math.cos(b.heading)];
+    return { x: b.x + BUS_DOOR.x * c + BUS_DOOR.z * s, z: b.z - BUS_DOOR.x * s + BUS_DOOR.z * c };
+  };
+
+  function called(): { sim: Sim; c: Character; bus: Vehicle; stop: number } {
+    const { sim, c, p } = chooser('bus');
+    for (let t = 0; t < 90 && c.act === 'none'; t += DT) sim.update(DT, input());
+    expect(c.act).toBe('wait');
+    c.brain!.modeTimer = 200;
+    const stop = (p as unknown as { stop: number }).stop;
+    const at = busAt(busStops(sim.world)[stop]!);
+    const bus = sim.spawnVehicle('bus', at.x, at.z, at.heading);
+    bus.persistent = true;
+    return { sim, c, bus, stop };
+  }
+
+  it('a bus stands at the stop: whoever gets off is set down by its front door and walks away, whoever waits gets on', () => {
+    const { sim, c, bus, stop } = called();
+    const before = new Set(sim.characters);
+    bus.atStop = stop;
+    let off = 0;
+    let onAt = -1;
+    let done = -1;
+    for (let t = 0; t < 20; t += DT) {
+      sim.update(DT, input());
+      if (t < 0.5) expect(c.act).toBe('wait');
+      for (const o of sim.characters) if (!before.has(o) && o.state === 'normal') {
+        before.add(o);
+        off++;
+        const d = doorOf({ x: bus.pos.x, z: bus.pos.z, heading: bus.heading });
+        expect(Math.hypot(o.pos.x - d.x, o.pos.z - d.z)).toBeLessThan(0.3);
+      }
+      if (onAt < 0 && c.state === 'inVehicle') {
+        onAt = t;
+        expect(c.vehicle).toBe(bus);
+      }
+      if (done < 0 && t > 1 && !sim.peds.life.boarding(bus)) done = t;
+    }
+    expect(off).toBeLessThanOrEqual(2);
+    expect(onAt).toBeGreaterThan(0.7);
+    expect(c.removed).toBe(true);
+    // (As long as a bus waits for them.)
+    expect(done).toBeGreaterThan(0);
+    expect(done).toBeLessThan(12);
+    for (const o of before) if (o !== c && o.brain && !o.removed) expect(o.state).toBe('normal');
+  });
+
+  it('it drives off before he is at the door: he stays on the pavement', () => {
+    const { sim, c, bus, stop } = called();
+    bus.atStop = stop;
+    for (let t = 0; t < 12 && c.brain!.phase < 10; t += DT) sim.update(DT, input());
+    expect(c.brain!.phase).toBe(10);
+    bus.atStop = -1;
+    step(sim, 0.2);
+    expect(c.state).toBe('normal');
+    expect(c.brain!.mode).toBe('wander');
+    expect(sim.peds.life.boarding(bus)).toBe(false);
+  });
+
+  it('gunfire takes him off the wall at once', () => {
+    const { sim, c } = chooser('wall');
+    for (let t = 0; t < 90 && c.act === 'none'; t += DT) sim.update(DT, input());
+    expect(c.act).not.toBe('none');
+    sim.peds.flee(c, c.pos.x + 5, c.pos.z, null);
+    step(sim, 0.1);
+    expect(c.act).toBe('none');
   });
 });
 

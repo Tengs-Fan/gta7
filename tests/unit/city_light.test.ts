@@ -16,7 +16,20 @@ describe('the balance of sun and sky', () => {
     // Open shade is lit by the sky alone: about three stops under the low sun, less under the high one.
     expect(lum(noon) / skyShare(0.93)).toBeGreaterThan(2);
     expect(lum(noon) / skyShare(0.93, 0)).toBeGreaterThan(4);
-    expect(lum(five) / skyShare(0.343)).toBeGreaterThan(4);
+    expect(lum(five) / skyShare(0.343)).toBeGreaterThan(3);
+  });
+
+  it('keeps the shade readable late in the day: a clear sky gives half its noon light at 17:00 and a quarter at 18:00, and never less than a closed one', () => {
+    const share = (hours: number): number => {
+      const sun = new THREE.Vector3();
+      skyPath(hours, sun, new THREE.Vector3());
+      return skyShare(sun.y) / skyShare(0.906);
+    };
+    expect(share(17)).toBeGreaterThan(0.45);
+    expect(share(17.7)).toBeGreaterThan(0.3);
+    expect(share(18)).toBeGreaterThan(0.25);
+    for (let h = 13; h < 19; h += 0.25) expect(share(h)).toBeGreaterThanOrEqual(share(h + 0.25));
+    for (let y = 0; y <= 1; y += 0.1) expect(skyShare(y)).toBeGreaterThanOrEqual(skyShare(y, 0));
   });
 
   it('stands low in the west and a little north of it at 17:00, so it reaches the fronts that face north', () => {

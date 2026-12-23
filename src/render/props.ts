@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { mooredCruiser } from './boatBodies';
 import { paletteMaterial } from './shapeKit';
+import { busStops } from '../world/busStops';
+import { BusStopSigns } from './busStops';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smoothstep, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
@@ -563,6 +565,8 @@ export const LAMP_POOL = 18;
 const LAMP_POOL_GAIN = 0.22;
 /** What the ground sends back of a lantern's light: brick and grass, or slabs. */
 const LANTERN_POOL = { park: [0.34, 0.29, 0.2], square: [0.8, 0.76, 0.66], quay: [0.75, 0.7, 0.6] };
+/** The share of it that wet ground swallows: at full strength the pool lay over a wet road as dry dust. */
+const WET_POOL_LOSS = 0.8;
 
 /**
  * The lamp's light on flat ground `r` m from straight under its head, 1 there: from a point LAMP_HEAD.y up, falling as the
@@ -796,6 +800,7 @@ function posterTexture(): THREE.CanvasTexture {
 
 export class PropsView {
   readonly group = new THREE.Group();
+  private readonly busStops: BusStopSigns;
   /**
    * The batches holding any of the city's props, and those of Las Lomas County's alone (from country.firstProp up to
    * layout.firstQuaySignal, where the city's signals on the drowned cells' corners follow them).
@@ -807,6 +812,8 @@ export class PropsView {
   private readonly shadowRefs = new Map<number, InstanceRef[]>();
   private readonly bulbMat = new THREE.MeshBasicMaterial({ color: 0x333333 });
   private readonly poolMat: THREE.MeshBasicMaterial;
+  /** How wet the ground is (0..1), for the lamps' pools on it. */
+  wet = 0;
   /** Every signal's lit parts citywide, one quad each (litQuads), and by signal its first quad, their roles and what they show. */
   private signalLit: THREE.InstancedMesh | null = null;
   private readonly signalSlots: Array<{ first: number; roles: readonly QuadRole[]; blank: readonly boolean[]; halo: number; lenses: number; pole: THREE.Object3D; shown: boolean }> = [];
@@ -894,6 +901,7 @@ export class PropsView {
   private readonly litter: BeachLitter;
 
   constructor(private readonly world: StaticWorld, private readonly chunk = STATIC_CHUNK_SIZE, planters: readonly PlanterSpot[] = []) {
+    this.busStops = new BusStopSigns(busStops(world));
     this.group.name = 'props';
     this.grass = new GrassBlades(world.layout);
     this.litter = new BeachLitter(world.layout);
@@ -923,6 +931,7 @@ export class PropsView {
     this.buildPalms(get('palm'));
     this.buildLamps(get('lamp'));
     this.buildSignals(get('signal'));
+    this.group.add(this.busStops.mesh);
     const hydrant = streetModel('street.hydrant');
     const hydrantFar = streetModel('street.hydrant_far');
     if (hydrant) this.makeInstanced(hydrant.geometry, hydrant.material, get('hydrant'), PropsView.standard, hydrantFar ? { far: boundedAs(hydrantFar.geometry, hydrant.geometry), below: 'far' } : {});
@@ -2174,6 +2183,7 @@ export class PropsView {
 
   /** Knocks over a breakable prop in the given direction. */
   breakProp(index: number, dirX: number, dirZ: number): void {
+    this.busStops.fell(index, true);
     const refs = this.refs.get(index);
     if (!refs) return;
     const p = this.world.layout.props[index]!;
@@ -2337,6 +2347,7 @@ export class PropsView {
 
   /** Puts every knocked-over prop back in place (new game). */
   restoreAll(): void {
+    this.busStops.restoreAll();
     const moved = new Set<THREE.InstancedMesh>();
     for (const refs of [...this.refs.values(), ...this.shadowRefs.values()]) {
       for (const r of refs) {
@@ -2359,22 +2370,22 @@ export class PropsView {
 
   /**
    * `time` drives the decorative animation only. `signalTime` must be the simulation clock
-   * (sim.time) so the bulbs show the phase that drivers and pedestrians obey.
+   * (sim.time) so the bulbs show the phase that drivers and pedestrians obey. `lamps`: how strongly the street lamps shine.
    */
-  update(time: number, night: number, signalTime: number): void {
+  update(time: number, night: number, signalTime: number, lamps = night): void {
     this.windUniforms.uWindTime.value = time;
     // Lamps: the bulb, its halo added on top and the pool under it (see LAMP_HALO).
-    const k = night;
+    const k = lamps;
     // By day the lens is frosted glass, a pale grey under the dark housing that shows from a car below; lit at night as before.
     this.bulbMat.color.setRGB(0.5 + k * 1.1, 0.5 + k * 0.84, 0.49 + k * 0.43);
-    this.poolMat.opacity = k * LAMP_POOL_GAIN;
+    this.poolMat.opacity = k * LAMP_POOL_GAIN * (1 - WET_POOL_LOSS * this.wet);
     this.fountainLight.value = k;
     if (this.lanternPools) this.lanternPools.count = k > 0.02 ? this.world.parkLamps.length : 0;
     if (this.lampHalos) {
       this.lampHalos.material.color.copy(LAMP_HALO_COLOR).multiplyScalar(k);
       this.lampHalos.visible = k > 0.02;
     }
-    for (const m of this.adMaterials) m.emissiveIntensity = 0.12 + k * 1.1;
+    for (const m of this.adMaterials) m.emissiveIntensity = 0.12 + night * 1.1;
     // Signals: unlit LEDs dimmer at night, with no daylight on them.
     const palette = this.litColors;
     const dim = 1 - 0.75 * night;

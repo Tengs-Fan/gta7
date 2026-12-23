@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import MOVES from '../../src/assets/people/moves.json';
 import { Body, makeAct } from '../../src/render/people/body';
-import { GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
+import { CIGARETTE, GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
 import { decodeMoves, type RawMoves } from '../../src/render/people/motions';
 import type { Solid } from '../../src/render/people/ragdoll';
 import { ARMS, CHEST, FINGERS, FINGERS_AT, HEAD, LEGS, makeRig, N, PELVIS, type RestBone } from '../../src/render/people/rig';
@@ -161,5 +161,56 @@ describe('scanned bodies', () => {
       expect(body.chestTurn(new THREE.Quaternion()).angleTo(act.chest)).toBeLessThan(0.08);
       expect(body.p[CHEST]!.y).toBeGreaterThan(1.1);
     }
+  });
+
+  it('hold a cigarette by the first two fingers, its lit end out of the back of the hand', () => {
+    const { body, run, rig } = make(0);
+    run(0.5);
+    const at = body.carried(1, CIGARETTE, new THREE.Matrix4());
+    const lit = new THREE.Vector3().setFromMatrixColumn(at, 1);
+    const hand = ARMS[1] + 2;
+    const palm = rig.hands[1].palm.clone().applyQuaternion(rig.restInv[hand]!).applyQuaternion(body.q[hand]!);
+    expect(lit.dot(palm)).toBeLessThan(-0.95);
+  });
+
+  it('lean on a wall behind them: hips and shoulders back to it and not through, the feet on the ground or one sole against it', () => {
+    for (let i = 0; i < rigs.length; i++) {
+      const { body, act, run, rig } = make(i, i * 3 + 1);
+      Object.assign(act, { back: 1, wall: 0.42 });
+      run(2.5);
+      for (const b of [PELVIS, CHEST]) {
+        expect(body.p[b]!.z, rigs[i]!.name).toBeLessThan(-0.12);
+        expect(body.p[b]!.z, rigs[i]!.name).toBeGreaterThan(-0.36);
+      }
+      const [a, b] = LEGS.map((r) => body.p[r + 2]!);
+      expect(Math.min(a!.y, b!.y), rigs[i]!.name).toBeCloseTo(rig.ankle, 1);
+      for (const f of [a!, b!]) if (f.y > rig.ankle + 0.1) expect(f.z).toBeCloseTo(-0.32, 1);
+      whole(body, 1);
+    }
+  });
+
+  it('open the mouth for what they say, spread or round it, and only near the camera', () => {
+    const { body, act, run } = make(0);
+    Object.assign(act, { speaks: 1, open: 1 });
+    run(0.5);
+    expect(body.eyes.jaw).toBeGreaterThan(0.35);
+    expect(body.eyes.jaw).toBeLessThan(0.5);
+    const corner = () => body.soft[2]!.x;
+    Object.assign(act, { open: 0.4, wide: 1 });
+    run(0.5);
+    const spread = corner();
+    act.wide = -1;
+    run(0.5);
+    expect(spread - corner()).toBeGreaterThan(0.002);
+    act.open = 0;
+    run(0.5);
+    expect(body.eyes.jaw).toBeLessThan(0.05);
+    // No part of a face moves further than a face does.
+    Object.assign(act, { open: 1, wide: 1, anger: 1, fear: 1, smile: 1 });
+    run(1);
+    for (const v of body.soft) expect(v.length()).toBeLessThan(0.02);
+    Object.assign(act, { close: false, open: 1 });
+    run(0.5);
+    expect(body.eyes.wide).toBe(0);
   });
 });

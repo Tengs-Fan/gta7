@@ -9,6 +9,7 @@ import { WetGround } from '../wetGround';
 import { groundSurface, type GroundTex } from '../textures';
 import { Overhangs } from '../overhangs';
 import { buildBuildings, buildSigns, buildingTextures, occupancy } from './buildings';
+import type { PlaceViews } from './placeView';
 import { LOD_REACH, type LodBatch, type LodMesh } from './kitLod';
 import type { BuildingUniforms } from './facadeShader';
 import { setStorefrontDetail, STORE_NIGHT, type ShopFrontage } from './storefronts';
@@ -133,6 +134,8 @@ export class CityView {
     for (const m of this.group.children.slice(from)) m.customDepthMaterial = this.iron.depth;
   }
 
+  /** The shops one can walk into (city/placeView.ts; hardware tiers only). */
+  rooms: PlaceViews | null = null;
   private readonly lods: Array<Pick<LodMesh, 'update'>> = [];
   private lodReach: number = LOD_REACH.high;
 
@@ -208,7 +211,8 @@ export class CityView {
   }
 
   /** Night factor 0..1, the time of day in hours (lit windows and shops) and the render time in seconds (TV flicker). */
-  update(night: number, hours: number, time: number, rain = 0): void {
+  /** `lamps`: how strongly the street lamps shine, which are lit before the night is. */
+  update(night: number, hours: number, time: number, rain = 0, lamps = night): void {
     this.nightU.night.value = night;
     this.nightU.occupancy.value = occupancy(hours);
     this.nightU.hour.value = ((hours % 24) + 24) % 24;
@@ -224,7 +228,7 @@ export class CityView {
       m.emissiveIntensity = 0.35 + night * 3.8 * pulse;
     });
     this.hillSign.update(night);
-    this.lanterns.update(night);
+    this.lanterns.update(lamps);
   }
 }
 

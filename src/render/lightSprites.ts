@@ -67,8 +67,24 @@ export interface LampGlow {
 
 export const GLOW_CAPACITY = 512;
 export const STREAK_CAPACITY = 64;
+/**
+ * The lights the wet ground mirrors in its own shading (wetGround.ts), as uniforms: at most this many, those that count
+ * most from where the camera stands. The software tier, whose ground has no such shading, lays painted streaks instead.
+ */
+export const WET_LIGHTS = 24;
+/** A light this far behind the camera (m) mirrors out of its view. */
+const WET_BEHIND = 3;
+/** Height and width (m) of an ordinary lamp in the water: its image is never drawn sharper than this. */
+const WET_LAMP_SIZE = 0.14;
+
+/** x, y, z and size (m) of each mirrored light; its colour; how many there are. */
+export interface WetLightUniforms {
+  uWetLightA: { value: Float32Array };
+  uWetLightC: { value: Float32Array };
+  uWetLightN: { value: number };
+}
 /** Lights farther than this (m) from the camera, and ground drier than STREAK_MIN_WET, get no streak. */
-export const STREAK_RANGE = 60;
+export const STREAK_RANGE = 90;
 const STREAK_MIN_WET = 0.01;
 /** Streaks of lights nearer the camera than this (m) are faded out, full from three times as far. */
 const STREAK_NEAR = 4;
@@ -439,6 +455,16 @@ export class LightSprites {
     uHeadB: { value: new Float32Array(HEADLIGHTS * 4) },
     uHeadCount: { value: 0 },
   };
+  /** The lights the wet ground mirrors, written by finish. */
+  readonly wetLights: WetLightUniforms = {
+    uWetLightA: { value: new Float32Array(WET_LIGHTS * 4) },
+    uWetLightC: { value: new Float32Array(WET_LIGHTS * 4) },
+    uWetLightN: { value: 0 },
+  };
+  /** How many lights the wet ground may mirror (by tier). */
+  wetLimit = WET_LIGHTS;
+  /** Where the camera looks, across the ground (set before finish; zero: all round). */
+  readonly look = new THREE.Vector2();
   /** The street lamps' haze (see LampHaze), attached once the props are built. */
   readonly haze: LampHaze;
   /** Ground wetness 0..1 (set before begin): streaks are drawn only on a wet road. */
@@ -452,8 +478,8 @@ export class LightSprites {
   private glowCount = 0;
   private poolCount = 0;
   private streakCount = 0;
-  /** Fixed lights offered this frame (offerStreakLight): x, y, z, r, g, b each. */
-  private readonly lights = new Float32Array(LIGHT_CAPACITY * 6);
+  /** Fixed lights offered this frame (offerStreakLight): x, y, z, r, g, b, size each. */
+  private readonly lights = new Float32Array(LIGHT_CAPACITY * 7);
   private lightCount = 0;
   private readonly bestD = new Float32Array(STREAK_CAPACITY);
   private readonly bestI = new Int32Array(STREAK_CAPACITY);
@@ -663,7 +689,8 @@ export class LightSprites {
         this.pools.instanceColor!.needsUpdate = true;
       }
     }
-    this.layStreaks(ground);
+    if (this.pools) this.layStreaks(ground);
+    else this.layWetLights();
   }
 
   /** Slot `i` of the headlights (and of the software tier's painted pools): car `c` at strength `k`, on `ground`. */
@@ -692,22 +719,23 @@ export class LightSprites {
   }
 
   /**
-   * Offers a fixed light (a street lamp's head) for a wet-road streak this frame: its position and linear colour. The
-   * streaks go to the STREAK_CAPACITY lights nearest the camera, these and the vehicle glows together.
+   * Offers a fixed light (a street lamp's head, a signal's lens, a lit shop front) for the wet ground to mirror this frame:
+   * its position, linear colour and size (m). These and the vehicle glows compete for the WET_LIGHTS places.
    */
-  offerStreakLight(x: number, y: number, z: number, r: number, g: number, b: number): void {
+  offerStreakLight(x: number, y: number, z: number, r: number, g: number, b: number, size = WET_LAMP_SIZE): void {
     if (this.wet <= STREAK_MIN_WET || this.lightCount >= LIGHT_CAPACITY) return;
     const dx = x - this.cam.x;
     const dz = z - this.cam.z;
     if (dx * dx + dz * dz > STREAK_RANGE * STREAK_RANGE) return;
     const L = this.lights;
-    const o = this.lightCount++ * 6;
+    const o = this.lightCount++ * 7;
     L[o] = x;
     L[o + 1] = y;
     L[o + 2] = z;
     L[o + 3] = r;
     L[o + 4] = g;
     L[o + 5] = b;
+    L[o + 6] = size;
   }
 
   /** Keeps candidate `id` at squared distance d2 if it is among the STREAK_CAPACITY nearest so far. */
@@ -727,7 +755,51 @@ export class LightSprites {
   }
 
   /**
-   * Wet-road reflections: a flat streak under each of the nearest lights, centred on the mirror point (h / (h + c) of
+   * The lights the wet ground mirrors this frame: the brightest for their distance, none from behind the camera, the last
+   * of them faded out against the first left out, so none comes or goes at once.
+   */
+  private layWetLights(): void {
+    const u = this.wetLights;
+    const n0 = Math.min(this.wetLimit, WET_LIGHTS);
+    let n = 0;
+    if (this.wet > STREAK_MIN_WET && this.dark > 0 && n0 > 0) {
+      const { cam, look, lights: L } = this;
+      const pos = this.glowPos.array as Float32Array;
+      const col = this.glowColor.array as Float32Array;
+      // bestD holds minus the score, so rank() keeps the highest.
+      const score = (id: number, x: number, z: number, sum: number, size: number): void => {
+        const dx = x - cam.x;
+        const dz = z - cam.z;
+        const d = Math.hypot(dx, dz);
+        if (d > STREAK_RANGE || dx * look.x + dz * look.y < -WET_BEHIND) return;
+        const s = (sum * (1 + size) * (1 - THREE.MathUtils.smoothstep(d, STREAK_RANGE * 0.75, STREAK_RANGE))) / (d + 8);
+        if (s > 1e-4) n = this.rank(id, -s, n);
+      };
+      for (let i = 0; i < this.glowCount; i++) score(i, pos[i * 3]!, pos[i * 3 + 2]!, col[i * 3]! + col[i * 3 + 1]! + col[i * 3 + 2]!, 0);
+      for (let j = 0; j < this.lightCount; j++) score(GLOW_CAPACITY + j, L[j * 7]!, L[j * 7 + 2]!, L[j * 7 + 3]! + L[j * 7 + 4]! + L[j * 7 + 5]!, L[j * 7 + 6]!);
+      const cut = n > n0 ? -this.bestD[n0]! : 0;
+      n = Math.min(n, n0);
+      const A = u.uWetLightA.value;
+      const C = u.uWetLightC.value;
+      for (let r = 0; r < n; r++) {
+        const id = this.bestI[r]!;
+        const glow = id < GLOW_CAPACITY;
+        const o = glow ? id * 3 : (id - GLOW_CAPACITY) * 7;
+        const p = glow ? pos : L;
+        for (let k = 0; k < 3; k++) A[r * 4 + k] = p[o + k]!;
+        A[r * 4 + 3] = glow ? WET_LAMP_SIZE : L[o + 6]!;
+        const fade = this.dark * (cut > 0 ? THREE.MathUtils.smoothstep(-this.bestD[r]! / cut, 1, 1.4) : 1);
+        for (let k = 0; k < 3; k++) C[r * 4 + k] = (glow ? col[o + k]! : L[o + 3 + k]!) * fade;
+      }
+    }
+    u.uWetLightN.value = n;
+    this.lightCount = 0;
+    this.streakCount = n;
+    this.streaks.count = 0;
+  }
+
+  /**
+   * The software tier's wet-road reflections: a flat streak under each of the nearest lights, centred on the mirror point (h / (h + c) of
    * the way from the light's foot to the camera's, h the light's height and c the camera's) and stretched towards the
    * camera. Their brightness follows the wetness and the water's Fresnel at the mirror point (STREAK_FRESNEL).
    */
@@ -743,13 +815,13 @@ export class LightSprites {
         if (d2 <= STREAK_RANGE * STREAK_RANGE) ranked = this.rank(i, d2, ranked);
       }
       const L = this.lights;
-      for (let j = 0; j < this.lightCount; j++) ranked = this.rank(GLOW_CAPACITY + j, (cam.x - L[j * 6]!) ** 2 + (cam.z - L[j * 6 + 2]!) ** 2, ranked);
+      for (let j = 0; j < this.lightCount; j++) ranked = this.rank(GLOW_CAPACITY + j, (cam.x - L[j * 7]!) ** 2 + (cam.z - L[j * 7 + 2]!) ** 2, ranked);
       const col = this.glowColor.array as Float32Array;
       for (let r = 0; r < ranked; r++) {
         const id = this.bestI[r]!;
         const glow = id < GLOW_CAPACITY;
         const src = glow ? pos : L;
-        const o = glow ? id * 3 : (id - GLOW_CAPACITY) * 6;
+        const o = glow ? id * 3 : (id - GLOW_CAPACITY) * 7;
         const x = src[o]!;
         const y = src[o + 1]!;
         const z = src[o + 2]!;

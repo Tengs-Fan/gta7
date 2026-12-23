@@ -9,6 +9,7 @@ import type { Character, Vehicle } from '../sim/entities';
 import { lampDarkness, lampsLit } from '../sim/lamps';
 import { VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
 import { callerMarks } from '../sim/witnesses';
+import { shopSeen } from '../sim/shops';
 import { WATER_Y } from '../world/constants';
 import { rectContains } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -21,7 +22,8 @@ import { nightSources } from './streetLighting';
 import { nearestFirst } from './drawOrder';
 import { installInteriorLight, interiorsOf, wallFieldOf, wallFieldTexture } from './interiorLight';
 import { helicopterGlows } from './helicopter';
-import { LightSprites, BLOOM_THRESHOLD, STREAK_RANGE, type LampGlow } from './lightSprites';
+import { shopOpenAt } from './city/storefronts';
+import { LightSprites, BLOOM_THRESHOLD, STREAK_RANGE, WET_LIGHTS, type LampGlow } from './lightSprites';
 import { LocalReflections } from './localReflections';
 import { StreetLighting } from './streetLighting';
 import { damp } from '../core/math';
@@ -33,6 +35,7 @@ import { swimRipples } from './foamRings';
 import { ThrowView } from './throwView';
 import { Environment } from './environment';
 import { FinishPass, rushAt } from './finishPass';
+import { WaterMirrorPass } from './waterMirror';
 import { gradeAt, type Grade, installAgxLook } from './grade';
 import { MarkerView } from './markers';
 import { MonorailView } from './monorail';
@@ -72,6 +75,8 @@ export interface RenderSettings {
 }
 
 /** Vehicles below this condition smoke (as in vehicleEffects). */
+/** How far the eye opens in a shop's room by day: its lamps are well under the sun outside (city/placeView.ts). */
+const ROOM_EYE = 3;
 const SMOKE_CONDITION = 0.45;
 /**
  * The siren's light: intensity by day plus at night, and a short reach with inverse-square falloff, so it washes the
@@ -100,6 +105,10 @@ const MEDIUM_SHADOW_BIAS = -0.06 / SHADOW_DEPTH;
 const MEDIUM_NORMAL_BIAS = 0.08;
 /** A street lamp's wet-road streak against its halo's colour: the lamp's own light pool already brightens the road. */
 const LAMP_STREAK = 0.3;
+/** A lit shop front in the wet ground: its colour (linear), how wide its glow is (m) and how far off it still shows (m). */
+const SHOP_STREAK = [0.4, 0.33, 0.24] as const;
+const SHOP_STREAK_SIZE = 1.5;
+const SHOP_STREAK_RANGE = 45;
 
 /**
  * Brightness 0..1 of a lightning flash `t` seconds after the strike: a bright stroke, a dip, a second stroke fading
@@ -287,6 +296,8 @@ export class GameRenderer {
   private readonly shotFrom = new THREE.Vector3();
   private readonly smokeFrom = new THREE.Vector3();
   private finish: FinishPass | null = null;
+  /** Keeps the last frame for still water to mirror (High and Medium). */
+  private waterMirror: WaterMirrorPass | null = null;
   private readonly gradeNow: Grade = gradeAt(17.5);
   private localReflections: LocalReflections | null = null;
   private readonly reflectionPosition = new THREE.Vector3();
@@ -402,6 +413,7 @@ export class GameRenderer {
     this.softwareMaterials?.apply(this.regatta.mesh);
     this.softwareMaterials?.apply(this.activityFx.group);
     this.scene.add(this.streetLighting.group, this.footShadows.mesh);
+    this.crowd.smoke = (what, at, way, draw) => (what === 'tip' ? this.effects.ember(at.x, at.y, at.z, draw) : this.effects.puff(at.x, at.y, at.z, way.x * 1.5, way.y * 1.5, way.z * 1.5, 1.3, 0.03, 0.3, 0xe4e6e9, 0xc4c8ce, 0.035, -0.3, 2));
     this.scene.add(this.city.group, this.props.group, this.crowd.group, this.effects.group, this.markers.group, this.lightSprites.group, this.vehicleParts.group, this.throwView.group);
     this.lightSprites.haze.attach(this.props.group.getObjectByName('lampHalos'));
     this.softwareMaterials?.apply(this.city.group);
@@ -412,6 +424,7 @@ export class GameRenderer {
     this.rain = new Rain(this.cover);
     this.scene.add(this.rain.mesh);
     this.city.wet.setCover(this.rain.cover, this.rain.coverRect);
+    this.city.wet.mirror(this.lightSprites.wetLights, this.env.sea);
 
     // After the sun (added by Environment), so three orders the cascade second among the shadowed directional lights.
     this.scene.add(this.nearCascade.light, this.nearCascade.light.target);
@@ -683,6 +696,7 @@ export class GameRenderer {
     this.monorail.setGlow(t.railGlow);
     this.rain.setCount(this.software ? SOFTWARE_RAIN_DROPS : t.rainDrops);
     this.city.wet.setMode(t.wetGround);
+    this.lightSprites.wetLimit = t.pointLights === 'all' ? WET_LIGHTS : t.pointLights === 'few' ? 14 : 8;
     const maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
     this.city.setAnisotropy(this.software ? 'software' : q, maxAnisotropy);
     this.city.setQuality(q, maxAnisotropy, this.software);
@@ -739,7 +753,12 @@ export class GameRenderer {
       this.finish?.dispose();
       this.finish = null;
     }
-    this.renderer.setEffects([this.contactShadows, this.air, this.bloom, this.finish].filter((p) => p !== null));
+    if (this.hdr && this.quality !== 'low') this.waterMirror ??= new WaterMirrorPass(this.cameraCtl.camera, this.world.layout.water.flatMap((w) => w.rects), this.env.sea);
+    else {
+      this.waterMirror?.dispose();
+      this.waterMirror = null;
+    }
+    this.renderer.setEffects([this.contactShadows, this.air, this.waterMirror, this.bloom, this.finish].filter((p) => p !== null));
   }
 
   /** Debug override of FinishPass until the next setQuality. A vignette of null returns it to the time of day. */
@@ -1247,8 +1266,22 @@ export class GameRenderer {
       this.offerLampStreaks();
       // By day the sky-lit road outshines a signal's reflection (streaks scale with the dark too).
       if (lights > 0.05) this.streetLighting.offerSignalStreaks(ls, cam.position, sim.time);
+      if (lights > 0.05) this.offerShopStreaks(sim.clock.hours);
+      const e = cam.matrixWorld.elements;
+      ls.look.set(-e[8]!, -e[10]!).normalize();
     }
     ls.finish((x, z) => sim.world.groundHeight(x, z));
+  }
+
+  /** Shop fronts that are lit, for the wet ground's wide faint glows. */
+  private offerShopStreaks(hours: number): void {
+    const cam = this.cameraCtl.camera.position;
+    for (const f of this.city.storefronts.values()) {
+      const dx = f.x - cam.x;
+      const dz = f.z - cam.z;
+      if (dx * dx + dz * dz > SHOP_STREAK_RANGE * SHOP_STREAK_RANGE || !shopOpenAt(f.shop, f.seed, hours)) continue;
+      this.lightSprites.offerStreakLight(f.x, 2, f.z, SHOP_STREAK[0], SHOP_STREAK[1], SHOP_STREAK[2], SHOP_STREAK_SIZE);
+    }
   }
 
   /** Street lamps that are lit and standing, for wet-road streaks (LightSprites keeps the nearest). */
@@ -1343,13 +1376,16 @@ export class GameRenderer {
     const rain = weather?.rain ?? 0;
     this.city.wet.update(this.wet, rain, this.time);
     this.lightSprites.wet = this.wet;
+    this.props.wet = this.wet;
+    if (this.waterMirror) this.waterMirror.wet = this.wet;
     this.renderer.getDrawingBufferSize(this.bufferSize);
     this.rain.update(dt, cam.position, rain, weather?.wind ?? NO_WIND, this.env.smokeLight, (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / Math.max(1, this.bufferSize.y));
     const night = this.env.night;
+    this.city.wet.uniforms.uWetNight.value = night;
     this.lightSprites.haze.update(night, rain, this.bufferSize.y / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));
-    this.streetLighting.update(cam.position, night, dt);
+    this.streetLighting.update(cam.position, this.env.lamps, dt);
     this.lampShadows.update(subject ? this.tmpV.set(subject.x, subject.y + 1, subject.z) : cam.position);
-    this.city.update(night, hours, this.time, rain);
+    this.city.update(night, hours, this.time, rain, this.env.lamps);
     this.city.detail(cam.position.x, cam.position.z, this.cameraCtl.baseFov / cam.fov);
     // Off the city's land (Las Lomas County and the links to it), a prop, an activity site's sign or an interaction
     // marker past the fog's far end and the county's margin is fully fogged: it is not drawn, as the county's own cells
@@ -1361,7 +1397,7 @@ export class GameRenderer {
     if (!this.software) this.props.cull(cam.position.x, cam.position.z, cityReach, reach, this.cameraCtl.baseFov / cam.fov);
     this.sites.cull(cam.position.x, cam.position.z, cityReach);
     // Signals run on the sim clock, the one drivers and pedestrians obey.
-    this.props.update(this.time, night, sim ? sim.time : this.time);
+    this.props.update(this.time, night, sim ? sim.time : this.time, this.env.lamps);
     this.props.setWind(weather?.wind ?? NO_WIND);
     this.turbines.update(dt, this.time, night, weather?.wind ?? NO_WIND, this.env.smokeLight);
     this.props.setOccluderView(cam.position, sim ? this.cameraCtl.occlusionSubject() : null);
@@ -1386,11 +1422,11 @@ export class GameRenderer {
       this.crowd.boarding.cars = sim.vehicles;
       this.crowd.sync(sim.characters, cam.position.x, cam.position.z, dt, this.me(sim).character.id);
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId);
-      // A cow's marker only takes the E beside her: it has no beam.
+      // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
       // (Nor does any mark float in a story scene's shots.)
       const filmed = !!sim.missions.scene || !!sim.missions.opening;
-      this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
+      this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !m.indoors && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
       const objectives = filmed ? [] : [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives(), ...callerMarks(sim)];
       // One out on the sea (a regatta gate) stands on its surface, not the seabed.
       this.markers.syncObjectives(objectives, (x, z) => Math.max(WATER_Y + seaHeightAt(this.env.sea, x, z), sim.world.groundHeight(x, z)), this.time);
@@ -1402,6 +1438,12 @@ export class GameRenderer {
       this.syncLights(sim, lights);
     }
     this.effects.update(dt, this.time, this.cameraCtl.camera.position);
+    const rooms = this.city.rooms;
+    if (rooms) {
+      const afoot = sim ? sim.characters.filter((c) => !c.vehicle && Math.abs(c.pos.x - cam.position.x) < 60 && Math.abs(c.pos.z - cam.position.z) < 60).map((c) => c.pos) : [];
+      rooms.update(dt, cam, this.canyon ? this.env.frame : null, this.renderer, afoot, (p) => (sim ? shopSeen(sim, p) : null));
+      this.env.roomEye = rooms.inside ? ROOM_EYE : 0;
+    }
     this.syncLightPool();
     this.country.cull(cam.position.x, cam.position.z, this.env.fog.far);
     this.country.update(cam.position.x, cam.position.y, cam.position.z, night, this.time, hours, weather?.wind ?? NO_WIND, sim);
@@ -1522,6 +1564,7 @@ export class GameRenderer {
     this.air?.dispose();
     this.contactShadows?.dispose();
     this.finish?.dispose();
+    this.waterMirror?.dispose();
     this.lightSprites.dispose();
     this.footShadows.dispose();
     this.wallField?.dispose();

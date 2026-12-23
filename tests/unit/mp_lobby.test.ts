@@ -503,7 +503,8 @@ describe('single-player places in multiplayer', () => {
     expect(prompt(poi('safehouse').x, poi('safehouse').z)).toBe(MP_NO_SAVE);
     expect(prompt(at.exportBoard.x, at.exportBoard.z)).toBe(MP_NO_EXPORT);
     expect(prompt(at.garageMarker.x, at.garageMarker.z)).toBe(MP_NO_PROPERTY);
-    const gun = world().layout.pois.find((p) => p.kind === 'gunshop')!;
+    // At its counter, in the shop.
+    const gun = view.markers.find((m) => m.kind === 'gunshop')!;
     expect(prompt(gun.x, gun.z)).toBe(MP_NO_SHOP);
     const contacts = view.markers.filter((m) => m.kind === 'mission');
     expect(contacts.map((m) => m.ref).sort()).toEqual(['dex', 'lou']);

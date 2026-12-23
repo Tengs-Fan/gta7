@@ -54,8 +54,11 @@ export class Lanterns {
     view.add(glass.build(), this.glass, { name: 'lantern-glass', split: false });
   }
 
-  update(night: number): void {
-    // By day white glass under a hood; at night as bright as the street lamps' lenses.
-    this.glass.color.setRGB(0.42 + night * 1.2, 0.42 + night * 1.13, 0.42 + night * 1.0);
+  /** `lamps`: how strongly the street lamps shine. */
+  update(lamps: number): void {
+    // By day white glass under a hood; at night as bright as the street lamps' lenses. A pane is a hundred times their size
+    // to the eye and must look lit as soon as it is: at dusk (0.15) already four tenths of the way there.
+    const k = Math.sqrt(lamps);
+    this.glass.color.setRGB(0.42 + k * 1.2, 0.42 + k * 1.13, 0.42 + k * 1.0);
   }
 }

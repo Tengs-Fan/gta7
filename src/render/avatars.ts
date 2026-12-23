@@ -10,12 +10,12 @@ import { clamp } from '../core/math';
 import type { Character } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { SKELETON } from '../sim/pose';
-import { Body, hash, makeAct, type Act } from './people/body';
-import { CLOTH_MAP, CLOTH_PARS, clothKeys, dye } from './people/cloth';
+import { Body, hash, makeAct, STILL, type Act, type Mien } from './people/body';
+import { CLOTH_MAP, CLOTH_PARS, clothKeys, cutOut, dye, trousersAt } from './people/cloth';
 import { HAND, HAND_TEXELS, writeHandPoses, type Grip } from './people/hands';
 import { decodeMoves, type MotionSet, type RawMoves } from './people/motions';
 import type { Solid } from './people/ragdoll';
-import { ARMS, CHEST, chain, CLAVICLES, FACE_AT, FINGERS, FINGERS_AT, HEAD, LEGS, limbFrame, makeRig, middle, N, NECK, PELVIS, Q, SPINE, SPINE1, V, type RestBone, type Rig } from './people/rig';
+import { ARMS, CHEST, chain, CLAVICLES, FACE_AT, FINGERS, FINGERS_AT, HEAD, JAW_AT, LEGS, limbFrame, makeRig, middle, N, NECK, PELVIS, Q, SOFT, SOFT_AT, SPINE, SPINE1, V, type RestBone, type Rig } from './people/rig';
 
 const LOD_COUNT = 3;
 /** Drawn at the first level of detail he is at least this tall for (pixels). */
@@ -24,8 +24,9 @@ const LOD_PIXELS = [170, 60, 0] as const;
 const NEAR_PIXELS = 60;
 const MAX = 240;
 const MAX_EACH = 64;
-/** A person's row: his bones, his face's, a texel for each hand (its pose, the one it leaves, how far, whose hands), and the colours of his clothes (cloth.ts). */
-const HANDS_AT = FINGERS_AT * 3;
+/** A person's row: his bones, his eyes', lids' and jaw's, a texel for how far each of the soft ones is shifted, one for each hand (its pose, the one it leaves, how far, whose hands), and the colours of his clothes (cloth.ts). */
+const SHIFTS_AT = SOFT_AT * 3;
+const HANDS_AT = SHIFTS_AT + SOFT.length;
 const DYE_AT = HANDS_AT + 2;
 const TEXELS = DYE_AT + 2;
 const PER_ROW = 8;
@@ -39,6 +40,8 @@ const PALM = 0.085;
 /** An eyelid closes by this much (rad), the lower one and the jaw by these. */
 const LID = 0.62;
 const LOWER_LID = 0.16;
+/** ...and is drawn back by this when he stares. */
+const WIDE_LID = 0.16;
 const JAW = 0.3;
 
 /** One body: its skeleton, and its batches. */
@@ -94,6 +97,12 @@ const T = {
 
 export type MaterialPatch = (shader: THREE.WebGLProgramParametersWithUniforms) => void;
 
+/**
+ * The inside of a mouth: teeth, gums, tongue and cheeks have the same place in every head's part of the atlas, three
+ * boxes of it (uv: left, top, right, bottom).
+ */
+const MOUTH_UV = [[0, 480, 84.5, 768], [0, 560, 107.5, 688], [97, 633, 151, 768]].map(([x, y, X, Y]) => [(1024 + x!) / 2048, (256 + y!) / 1024, (1024 + X!) / 2048, (256 + Y!) / 1024] as const);
+
 /** The hair's cards are drawn from this far along the atlas on (scripts/assets/people/export.py, CELL). */
 const CARDS_U = 0.875;
 
@@ -131,6 +140,8 @@ export class AvatarCrowd {
   private readonly states = new Map<Character, State>();
   private readonly cast = new WeakMap<Character, Person>();
   private readonly data: Float32Array;
+  /** What the face of the character begun is doing, for CrowdView to say before he is posed. */
+  readonly mien: Mien = { ...STILL };
   private readonly bones: THREE.DataTexture;
   private readonly fingers: THREE.DataTexture;
   private motions: MotionSet | null = null;
@@ -228,6 +239,7 @@ export class AvatarCrowd {
           this.patch(shader);
           this.skin(shader, true);
           this.dress(shader, name);
+          this.mouth(shader, rig);
           // (Hair is near black, and what the sky and the sun lay on it showed each lit card as a grey patch on the shaded ones.)
           shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 	if ( vMapUv.x > ${CARDS_U} ) {
@@ -302,10 +314,15 @@ vec4 boneTexel( int i ) {
 		if ( aWeight[ i ] <= 0.0 ) continue;
 		int b = int( aBone[ i ] + 0.5 );
 		if ( b < ${FINGERS_AT} ) {
+			vec3 shift = vec3( 0.0 );
+			if ( b >= ${SOFT_AT} ) {
+				shift = boneTexel( ${SHIFTS_AT - SOFT_AT} + b ).xyz;
+				b = b == ${SOFT_AT + 1} ? ${JAW_AT} : ${HEAD};
+			}
 			b *= 3;
-			bone0 += aWeight[ i ] * boneTexel( b );
-			bone1 += aWeight[ i ] * boneTexel( b + 1 );
-			bone2 += aWeight[ i ] * boneTexel( b + 2 );
+			bone0 += aWeight[ i ] * ( boneTexel( b ) + vec4( 0.0, 0.0, 0.0, shift.x ) );
+			bone1 += aWeight[ i ] * ( boneTexel( b + 1 ) + vec4( 0.0, 0.0, 0.0, shift.y ) );
+			bone2 += aWeight[ i ] * ( boneTexel( b + 2 ) + vec4( 0.0, 0.0, 0.0, shift.z ) );
 			continue;
 		}
 		// A finger: its pose in the hand at rest, and the hand.
@@ -345,9 +362,37 @@ vec4 boneTexel( int i ) {
 objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, objectNormal ), dot( bone2.xyz, objectNormal ) ) + vec3( 0.0, 1e-5, 0.0 ) );`);
   }
 
+  /**
+   * The inside of the mouth has light of its own: what falls in between the lips, less the further back. The shadow map
+   * is too coarse for a mouth: its edge ran across the opening, one corner black and the rest grey with the sky's sheen.
+   */
+  private mouth(shader: THREE.WebGLProgramParametersWithUniforms, rig: Rig): void {
+    shader.uniforms.lips = { value: rig.restP[SOFT_AT]! };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 lips;\nvarying float vBehindLips;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+	vBehindLips = abs( position.x ) < 0.045 && abs( position.y - lips.y ) < 0.05 ? lips.z - position.z : -1.0;`);
+    const within = MOUTH_UV.map((b) => `( all( greaterThan( vMapUv, vec2( ${b[0].toFixed(5)}, ${b[1].toFixed(5)} ) ) ) && all( lessThan( vMapUv, vec2( ${b[2].toFixed(5)}, ${b[3].toFixed(5)} ) ) ) )`).join(' || ');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vBehindLips;')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+	if ( vBehindLips > -0.02 && ( ${within} ) ) {
+		// (The atlas has its flesh all but black, and the tongue grey: dark red instead, the teeth as they are.)
+		float flesh = 1.0 - smoothstep( 0.12, 0.3, diffuseColor.r );
+		vec3 lit = reflectedLight.indirectDiffuse / max( diffuseColor.rgb, vec3( 1e-3 ) );
+		reflectedLight.indirectDiffuse = lit * mix( diffuseColor.rgb, vec3( 0.085, 0.02, 0.018 ) + dot( diffuseColor.rgb, vec3( 0.333 ) ) * vec3( 1.7, 0.7, 0.65 ), flesh );
+		reflectedLight.indirectDiffuse *= mix( 1.5, 0.45, smoothstep( 0.008, 0.045, vBehindLips ) );
+		reflectedLight.directDiffuse = vec3( 0.0 );
+		reflectedLight.directSpecular = vec3( 0.0 );
+		reflectedLight.indirectSpecular *= 0.12;
+	}`);
+  }
+
   /** Clothes in the colours of whoever wears them (cloth.ts). */
   private dress(shader: THREE.WebGLProgramParametersWithUniforms, name: string): void {
     shader.uniforms.clothKeys = { value: clothKeys(name) };
+    shader.uniforms.clothCut = { value: cutOut(name) };
+    shader.uniforms.clothApart = { value: trousersAt(name) };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nflat varying vec4 vTop;\nflat varying vec4 vLegs;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n	vTop = boneTexel( ${DYE_AT} );\n	vLegs = boneTexel( ${DYE_AT + 1} );\n	// (A jacket's colour stays off his shoes.)\n	int own = int( aBone.x + 0.5 );\n	if ( own == ${LEGS[0] + 2} || own == ${LEGS[0] + 3} || own == ${LEGS[1] + 2} || own == ${LEGS[1] + 3} ) vTop.a = 0.0;`);
@@ -416,8 +461,11 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
       dye(c, local, s.dye);
       this.states.set(c, s);
     }
+    // (The player may have bought new clothes.)
+    if (local) dye(c, true, s.dye);
     this.now = s;
     this.posed = this.hasBody = this.hasHead = false;
+    Object.assign(this.mien, STILL);
     this.curl = 0;
     for (const l of this.limbs) l.on = false;
     for (const h of this.holds) h.on = false;
@@ -432,11 +480,18 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
   pose(act: Act, tall: number): Body {
     const s = this.now!;
     act.near = tall >= NEAR_PIXELS;
+    act.close = tall >= LOD_PIXELS[0];
+    Object.assign(act, this.mien);
     s.body.ground = act.near && this.solid ? this.solid.height : null;
     s.body.pose(act, this.dt, this.time, s.frame < this.frame - 1, this.solid, () => this.fromJoints(s));
     s.frame = this.frame;
     this.posed = true;
     return s.body;
+  }
+
+  /** Whether whoever is `tall` pixels high has a face that moves. */
+  hasFace(tall: number): boolean {
+    return tall >= LOD_PIXELS[0];
   }
 
   /** Hit from the way (x, z) points: see Body.struck. */
@@ -587,12 +642,16 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
       for (const [e, upper] of LIDS) {
         // About the middle of the eye; the upper lid follows a look up or down.
         const pivot = rig.restP[FACE_AT + e]!;
-        T.e.set(upper > 0 ? lidTurn(eyes.blink, -eyes.pitch) : -LOWER_LID * eyes.blink, 0, 0);
+        T.e.set(upper > 0 ? lidTurn(eyes.blink, -eyes.pitch) - WIDE_LID * eyes.wide : -LOWER_LID * (eyes.blink - 0.5 * eyes.wide), 0, 0);
         o = this.bone(T.q.copy(head).multiply(T.r.setFromEuler(T.e)), pivot, at(pivot), k, o);
       }
-      const jaw = rig.restP[FACE_AT + 6]!;
+      const jaw = rig.restP[JAW_AT]!;
       T.e.set(JAW * eyes.jaw, 0, 0);
-      this.bone(T.q.copy(head).multiply(T.r.setFromEuler(T.e)), jaw, at(jaw), k, o);
+      o = this.bone(T.q.copy(head).multiply(T.r.setFromEuler(T.e)), jaw, at(jaw), k, o);
+      for (const v of s.body.soft) {
+        T.a.copy(v).multiplyScalar(k).applyQuaternion(head).toArray(d, o);
+        o += 4;
+      }
     }
     o = start + HANDS_AT * 4;
     for (const h of hands) {

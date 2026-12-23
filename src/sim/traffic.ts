@@ -789,6 +789,8 @@ export class TrafficSystem {
       }
       let x = lane.sx + lane.dx * s;
       let z = lane.sz + lane.dz * s;
+      // Nobody is sent into a shootout (sim/panic.ts).
+      if (sim.streetCrime.panic && sim.panic.closed(x, z, lane.dx, lane.dz)) continue;
       const d = Math.hypot(x - pp.x, z - pp.z);
       if (ahead ? d < (band?.[0] ?? aheadMin) || d > (band?.[1] ?? aheadMax) : d < nearMin || d > nearMax) continue;
       // Not into another player's lap either.
