@@ -81,7 +81,7 @@ void main() {
     float along = clamp(dot(iPos.xyz - cameraPosition, way) / (far * far), 0.0, 1.0);
     float off = length(iPos.xyz - cameraPosition - way * along);
     float in_ = uCar.w * (1.0 - smoothstep(1.4 + size * 0.5, 2.4 + size, off)) * (1.0 - vFlame);
-    vParam.z *= 1.0 - 0.82 * in_;
+    vParam.z *= 1.0 - 0.6 * in_;
   }
   vBasis = vec4(right, up);
   vSunV = (viewMatrix * vec4(uSunDir, 0.0)).xyz;
@@ -183,9 +183,9 @@ void main() {
   gl_FragColor = vec4(gl_FragColor.rgb * cover, cover * mix(1.0, 0.7, hot));
 }`;
 
-/** How much of its rise the smoke of the player's own car keeps at `speed` (m/s): all of it standing, a fifth from 14 m/s. */
+/** How much of its rise the smoke of the player's own car keeps at `speed` (m/s): all of it standing, two fifths from 14 m/s. */
 function smoothOwn(speed: number): number {
-  return 1 - 0.8 * Math.min(1, speed / 14);
+  return 1 - 0.6 * Math.min(1, speed / 14);
 }
 
 /** What a puff is, for the counters (Effects.stats). Embers and fire light count as flames. */
@@ -943,8 +943,9 @@ export class PuffLayer {
       st.ax = vx * stretch;
       st.az = vz * stretch;
     }
-    // Its own driver's: half as dense, smaller, and laid down past the flanks instead of rising over the roof.
-    const [thin, low] = own ? [0.5, smoothOwn(speed)] : [1, 1];
+    // Its own driver's: thinner (the heavy smoke less so: it is the warning that the car is about to go), smaller, and
+    // laid down past the flanks instead of rising over the roof.
+    const [thin, low] = own ? [heavy ? 0.85 : 0.55, smoothOwn(speed)] : [1, 1];
     for (let i = this.count(rate, dt); i > 0; i--) {
       const lag = this.range(0, dt);
       const v = this.vary(0.4) * (own ? 0.75 : 1);

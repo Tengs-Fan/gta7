@@ -72,6 +72,27 @@ describe("a new game's opening", () => {
     expect(Math.cos(cam.yaw - sim.player.heading)).toBeGreaterThan(0.7);
   });
 
+  it('takes the strollers off his stretch of pavement, on the side the lens is, and nobody else', () => {
+    const sim = makeSim({ ambient: false, police: false });
+    const home = { ...sim.player.pos };
+    const put = (along: number, across = 0) => {
+      // (The kerb lane there runs towards -x, and the pavement's far side is -z.)
+      const c = sim.spawnCharacter('civilian', home.x - along, home.z - across);
+      c.owner = 'ped';
+      return c;
+    };
+    const [near, behind, far, porch] = [put(6), put(-6), put(24), put(3, 9)];
+    expect(beginOpening(sim)).toBe(true);
+    expect([sim.missions.opening!.dx, near.removed, behind.removed, far.removed, porch.removed]).toEqual([-1, true, true, false, false]);
+    while (sim.missions.opening!.shot === 'bus') step(sim, DT);
+    // The cut to the street, from behind him: one coming up from there would be in the lens.
+    const [later, ahead] = [put(-7), put(8)];
+    while (sim.missions.opening!.shot === 'street') step(sim, DT);
+    expect([later.removed, ahead.removed]).toEqual([false, true]);
+    while (sim.missions.opening) step(sim, DT);
+    expect(later.removed).toBe(true);
+  });
+
   it('is no witness on the phone, and none in a multiplayer room', () => {
     const { sim } = begun();
     step(sim, 9);

@@ -931,7 +931,7 @@ export class Hud {
     this.bigCur = m;
     this.bigTimer = m.duration;
     const big = this.el.big!;
-    big.className = `big show ${m.style}`;
+    big.className = `big show ${m.style}${this.root.classList.contains('scene') ? ' aside' : ''}`;
     this.el.bigT!.textContent = m.text;
     this.bigInVehicle = !!this.localCharacter()?.vehicle;
     this.renderBigSub(m);
@@ -1221,6 +1221,8 @@ export class Hud {
     const opening = !!sim.missions.opening;
     const scene = !!sim.missions.scene || opening;
     this.root.classList.toggle('scene', scene);
+    // A card up in a scene stands in its corner, and stays there if the scene ends before it does.
+    if (scene && this.bigCur) el.big!.classList.add('aside');
     // The line is a reminder for the moment the controls change: it fades once read, except on a train ride, where F is the one thing to do.
     el.quickControls!.classList.toggle('faded', this.timers.controls <= 0 && !riding && !scene);
     const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${scene}:${opening}:${this.keys.keymap.version}`;

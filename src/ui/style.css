@@ -2249,25 +2249,25 @@ body {
   visibility: hidden;
 }
 /* A job's title stands in the corner of its first scene: across the middle it lies over their faces. */
-.hud.scene .big {
+.hud .big.aside {
   text-align: left;
   padding-left: 4vw;
 }
 
-.hud.scene .big::before {
+.hud .big.aside::before {
   flex: 0 0 12.5vh;
 }
 
-.hud.scene .big .t,
-.hud.scene .big .s {
+.hud .big.aside .t,
+.hud .big.aside .s {
   align-self: flex-start;
 }
 
-.hud.scene .big .t {
+.hud .big.aside .t {
   font-size: clamp(28px, min(3.6vw, 7vh), 54px);
 }
 
-.hud.scene .big .s {
+.hud .big.aside .s {
   font-size: clamp(16px, min(1.5vw, 3vh), 22px);
   margin-top: 0;
 }

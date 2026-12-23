@@ -32,6 +32,8 @@ const LEAVES_AT = 2.4;
 /** Its front door stands this far (m) behind its middle's front end. */
 const DOOR = 1.3;
 const BUS_L = 11.5;
+/** No stroller starts a shot within this far (m) of him on the side the lens is: at a walk, none reaches it before the cut. */
+const LENS_CLEAR = 16;
 
 interface State {
   o: Opening;
@@ -83,7 +85,9 @@ export function beginOpening(sim: Sim): boolean {
   p.pos.y = sim.world.groundHeight(p.pos.x, p.pos.z);
   p.heading = Math.atan2(to.x - p.pos.x, to.z - p.pos.z);
   const o: Opening = { player: p, bus, dx, dz, shot: 'bus', shotAt: sim.time, start: sim.time };
-  running.set(sim, { o, ai, to, jumpWas: true });
+  const st: State = { o, ai, to, jumpWas: true };
+  running.set(sim, st);
+  clearPavement(sim, st, -LENS_CLEAR, LENS_CLEAR);
   return true;
 }
 
@@ -93,6 +97,7 @@ export function endOpening(sim: Sim): void {
   if (!st) return;
   running.delete(sim);
   leave(st);
+  clearPavement(sim, st, -LENS_CLEAR, 0);
   const p = st.o.player;
   p.phoneTimer = 0;
   if (p.vehicle || !p.alive) return;
@@ -101,6 +106,17 @@ export function endOpening(sim: Sim): void {
   p.pos.y = sim.world.groundHeight(p.pos.x, p.pos.z);
   p.vel.x = p.vel.z = 0;
   p.heading = Math.atan2(st.o.dx, st.o.dz);
+}
+
+/** Takes the strollers off his pavement between `from` and `until` metres down the street from him. */
+function clearPavement(sim: Sim, st: State, from: number, until: number): void {
+  const { dx, dz } = st.o;
+  for (const c of sim.characters) {
+    if (c.owner !== 'ped' || c.role !== 'civilian' || c.persistent || c.missionTag !== '' || c.vehicle) continue;
+    const [x, z] = [c.pos.x - st.to.x, c.pos.z - st.to.z];
+    const along = x * dx + z * dz;
+    if (along > from && along < until && Math.abs(x * -dz + z * dx) < 5) c.removed = true;
+  }
 }
 
 function leave(st: State): void {
@@ -131,7 +147,9 @@ registerSystem({
     if (shot !== o.shot) {
       o.shot = shot;
       o.shotAt = sim.time;
-      if (shot === 'street') sim.events.emit('big', { text: 'SAN AZURA', sub: 'Six years later', style: 'title', duration: 3.2 });
+      // The lens turns round with the cut: whoever would walk into the shot goes while it cannot see them.
+      clearPavement(sim, st, shot === 'street' ? -LENS_CLEAR : 0, shot === 'street' ? 0 : LENS_CLEAR);
+      if (shot === 'street') sim.events.emit('big', { text: 'SAN AZURA', sub: 'First day out', style: 'title', duration: 3.2 });
     }
     if (t >= LEAVES_AT) leave(st);
     if (shot === 'phone') p.phoneTimer = 1;
