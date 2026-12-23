@@ -35,8 +35,10 @@ const CHUNK = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
 		// The fronts are lit by the sky over the street; the road under them a little less.
 		vec3 ambient = textureCubeUV( envMap, envMapRotation * vec3( 0.0, 1.0, 0.0 ), 1.0 ).rgb;
 		vec3 tint = mix( vec3( 1.0, 0.82, 0.66 ), vec3( 0.82, 0.88, 0.95 ), streetHash( id + 7.0 ) );
-		float sharp = 1.0 - smoothstep( 0.08, 0.3, rough );
-		float panes = step( 0.55, fract( along / 1.9 ) ) * step( 0.42, fract( ( r.y * reach + 1.0 ) / 3.1 ) );
+		// (Windows on what looks sideways, the doors and the glass; stretched over a bonnet or a roof they were blotches.)
+		float sharp = ( 1.0 - smoothstep( 0.08, 0.3, rough ) ) * ( 1.0 - smoothstep( 0.12, 0.32, r.y ) );
+		vec2 pane = abs( fract( vec2( along / 1.9, ( r.y * reach + 1.0 ) / 3.1 ) ) - 0.5 );
+		float panes = smoothstep( 0.29, 0.21, pane.x ) * smoothstep( 0.33, 0.25, pane.y );
 		vec3 front = ambient * tint * ( 0.26 + 0.12 * streetHash( id + 3.0 ) ) * ( 1.0 - 0.55 * panes * sharp );
 		vec3 road = ambient * 0.17;
 		float below = smoothstep( 0.03 + rough * 0.4, -0.03 - rough * 0.4, r.y + 0.02 );

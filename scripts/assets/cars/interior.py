@@ -89,8 +89,9 @@ def interior(c):
     con.whole = True
     # Door cards: the skin's own shape, set in 6 cm, with an armrest.
     zr = (rear if rear is not None else front) - 0.55
-    zs, ys = np.linspace(zr, zf - 0.05, 12), np.array([floor, belt - 0.30, belt - 0.27, belt - 0.2, belt - 0.04, belt + 0.012])
-    ins = np.array([0.075, 0.075, 0.13, 0.085, 0.07, 0.075])
+    zs, ys = np.linspace(zr, zf - 0.05, 12), np.array([floor, floor + (belt - 0.30 - floor) * 0.33, floor + (belt - 0.30 - floor) * 0.67, belt - 0.30, belt - 0.27, belt - 0.2, belt - 0.04, belt + 0.012])
+    # (Close-set low down too, and the floor well in from the sills: a dented door must not meet them.)
+    ins = np.array([0.10, 0.10, 0.09, 0.075, 0.13, 0.085, 0.07, 0.075])
     G = np.zeros((len(zs), len(ys), 3))
     for i, z in enumerate(zs):
         for j, y in enumerate(ys):
@@ -106,7 +107,7 @@ def interior(c):
     card.P, card.N = [P], [N]
     # The floor, and behind the last row a shelf (or the load floor) up under the rear window.
     pan = Patch('carpet', 1)
-    pan.add_quads(*[np.array(q) for q in ([0, floor, zr - 0.3], [0, floor, zf], [hw - 0.1, floor, zf], [hw - 0.1, floor, zr - 0.3])])
+    pan.add_quads(*[np.array(q) for q in ([0, floor, zr - 0.3], [0, floor, zf], [hw - 0.22, floor, zf], [hw - 0.22, floor, zr - 0.3])])
     if c.shelf:
         z0, z1 = c.shelf
         G = np.array([[[x, y, z] for z, y in ((z0, belt - 0.02), (z1, belt - 0.02), (z1 + 0.02, floor))] for x in np.linspace(0, hw, 7)])
