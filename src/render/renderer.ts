@@ -953,6 +953,8 @@ export class GameRenderer {
         // The only blast shake: grows with the radius and fades out by about 70 m.
         this.cameraCtl.addShake((e.radius / 7.5) * Math.max(0, 2.4 - d / 30));
       }),
+      ev.on('firework', (e) => fx.firework(e)),
+      ev.on('cash', (e) => fx.cash(e.x, e.y, e.z, e.notes)),
       ev.on('impact', (e) => {
         if (e.strength > 7) fx.debris(e.x, e.y, e.z);
         if (e.vehicle && e.vehicle.driver === this.me(sim).character) {

@@ -22,7 +22,7 @@ export const MISSION_NEWS: Readonly<Record<string, { breaking: readonly string[]
     followUp: ["Police have found Benny Two-Tone's notebook.", 'It contains a shopping list, and the word sorry, underlined twice.'],
   },
   heatwave: {
-    breaking: ['Three vans have burned in three different neighborhoods.', 'Fire crews say the vans belonged to the Tiburones, and the smoke smelled, quote, expensive.'],
+    breaking: ['Three vans have burned in three different neighborhoods, under the best fireworks this city has seen in years.', 'Fire crews say the vans belonged to the Tiburones, and the smoke smelled, quote, expensive.'],
     followUp: ['The Tiburones say the three vans that burned were full of blankets for orphans.', 'The orphans could not be reached for comment.'],
   },
   big_score: {

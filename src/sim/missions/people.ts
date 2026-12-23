@@ -91,9 +91,13 @@ export const SCENE_MAX = 15;
 /** ...is only played with the player this close (m) to the contact, and stands him this far from them. */
 const SCENE_WITHIN = 14;
 const SCENE_APART = 1.55;
+/** A guest stands this far (m) from the middle between the two, on the car's side. */
+const GUEST_APART = 1.25;
+/** Passers-by this close (m) to a contact are gone when a scene with them begins. */
+const SCENE_CLEAR = 9;
 /** Nobody stands about talking this soon (s) after someone hurt the player. */
 const SCENE_CALM = 6;
-/** The first shot, which shows where they are, stays this long (s) at most, and a line's own shot this long. */
+/** The first shot, which shows where they are, stays this long (s) at most (with a guest, for the first line), and a line's own shot this long. */
 const WIDE_FOR = 2.6;
 const SHOT_FOR = 4.5;
 
@@ -101,14 +105,21 @@ const SHOT_FOR = 4.5;
 const GIFT_AFTER = 0.9;
 const GIFT_FOR = 1.8;
 
-/** 'hand': the two of them from the side and near, on what goes from hand to hand. */
-export type Shot = 'wide' | 'over' | 'close' | 'hand';
+/** 'hand': the two of them from the side and near, on what goes from hand to hand; 'guest': a third person while he speaks. */
+export type Shot = 'wide' | 'over' | 'close' | 'hand' | 'guest';
 
 /** What a contact hands over in a scene: notes, or a gun. */
 export type Gift = 'cash' | 'gun';
 
+/** A third person in a scene, and the name his lines are said under. */
+export interface Guest {
+  readonly c: Character;
+  readonly name: string;
+}
+
 export interface Scene {
   readonly contact: Character;
+  readonly guest: Guest | null;
   /** What the first shot shows besides the two of them (the car he brought). */
   readonly car: Vehicle | null;
   shot: Shot;
@@ -243,7 +254,11 @@ export class ContactPeople {
   /** `c` was hit by `by`: no harm done, but they mind. */
   struck(c: Character, by: Character | null): void {
     const o = this.out.get(c.contact);
-    if (!o) return;
+    if (!o) {
+      // Somebody a job needs whole (missions/rider.ts): that job's to answer.
+      if (by?.isPlayer) this.sim.missions.active?.struck.add(c);
+      return;
+    }
     c.hurtTimer = 0.35;
     o.duckUntil = this.sim.time + DUCK_FOR;
     if (this.scene?.contact === c) this.end(this.scene);
@@ -331,7 +346,7 @@ export class ContactPeople {
     const speaking = sim.missions.active?.speaking === name || (this.talker === c && sim.time < this.talkUntil);
     const s = this.scene?.contact === c ? this.scene : null;
     const giving = !!s && sim.time >= s.giftAt && sim.time < s.giftAt + GIFT_FOR;
-    if (speaking || s) c.talk = { speaks: speaking, to: p, gives: giving ? s!.gift : null };
+    if (speaking || s) c.talk = { speaks: speaking, to: (s && this.guestSpeaking(s)) ?? p, gives: giving ? s!.gift : null };
     if (d < c.radius + p.radius + 0.12 && !p.vehicle && p.speed > 1.5) this.remark(o, o.def.bumped);
     else if (d < 3 && !o.greeted && !p.vehicle && p.speed < 0.5 && !sim.missions.active && sim.wanted.level === 0 && !sim.missions.offers().some((m) => m.giver === c.contact)) {
       o.greeted = true;
@@ -362,7 +377,7 @@ export class ContactPeople {
    * Begins a scene with a contact, the player stood before them, or returns null when this is no moment for one (they are
    * not here, he is in a car, hunted, or was just hurt): then the job's lines are said as he goes.
    */
-  begin(id: ContactId, car: Vehicle | null = null, gift: Gift | null = null): Scene | null {
+  begin(id: ContactId, car: Vehicle | null = null, gift: Gift | null = null, guest: Guest | null = null): Scene | null {
     const sim = this.sim;
     const c = this.call(id);
     const o = this.out.get(id);
@@ -379,19 +394,45 @@ export class ContactPeople {
     p.pos.z = home.z + Math.cos(home.heading) * SCENE_APART;
     p.pos.y = sim.world.groundHeight(p.pos.x, p.pos.z);
     for (const q of [c, p]) q.vel.x = q.vel.z = 0;
+    if (guest) this.stand(guest.c, c, p, car);
+    // The view cuts to the two of them: a stroller about to walk through the shot is not there after the cut.
+    for (const q of sim.characters) {
+      if (q.owner !== 'ped' || q.role !== 'civilian' || q.persistent || q.missionTag !== '' || q.vehicle || !q.alive || q.isPlayer) continue;
+      if (Math.hypot(q.pos.x - c.pos.x, q.pos.z - c.pos.z) < SCENE_CLEAR) sim.removeCharacter(q);
+    }
     p.heading = home.heading + Math.PI;
     this.put = p.inventory.current;
     p.inventory.current = 'fists';
     this.jumpWas = true;
-    this.scene = { contact: c, car, shot: 'wide', start: sim.time, shotAt: sim.time, gift, giftAt: Infinity, skipped: false };
+    this.scene = { contact: c, guest, car, shot: 'wide', start: sim.time, shotAt: sim.time, gift, giftAt: Infinity, skipped: false };
     this.direct();
     return this.scene;
   }
 
+  /** Stands a guest beside the two, on the car's side (else where there is room), turned to them. */
+  private stand(g: Character, c: Character, p: Character, car: Vehicle | null): void {
+    const { world } = this.sim;
+    const [mx, mz] = [(c.pos.x + p.pos.x) / 2, (c.pos.z + p.pos.z) / 2];
+    const [px, pz] = [(c.pos.z - p.pos.z) / SCENE_APART, -(c.pos.x - p.pos.x) / SCENE_APART];
+    const near = car && (car.pos.x - mx) * px + (car.pos.z - mz) * pz < 0 ? -1 : 1;
+    for (const side of [near, -near]) {
+      const [x, z] = [mx + px * GUEST_APART * side, mz + pz * GUEST_APART * side];
+      if (!world.isFree(x, z, 0.35)) continue;
+      g.pos.x = x;
+      g.pos.z = z;
+      g.pos.y = world.groundHeight(x, z);
+      break;
+    }
+    g.vel.x = g.vel.z = 0;
+    g.moveSpeed = 0;
+    g.heading = Math.atan2(mx - g.pos.x, mz - g.pos.z);
+  }
+
   /** Line `n` of the scene's `of` begins: the first is heard over the shot that shows where they are, the rest each on its own; what they hand over goes with the last. */
-  line(scene: Scene, n: number, of: number): void {
+  line(scene: Scene, n: number, of: number, speaker: string): void {
     if (this.scene !== scene) return;
-    if (n > 0) this.cut(scene, n % 2 ? 'close' : 'over');
+    if (speaker === scene.guest?.name) this.cut(scene, 'guest');
+    else if (n > 0) this.cut(scene, n % 2 ? 'close' : 'over');
     if (n === of - 1) scene.giftAt = this.sim.time + GIFT_AFTER;
   }
 
@@ -407,10 +448,16 @@ export class ContactPeople {
     if (this.scene !== scene) return;
     this.scene = null;
     scene.contact.talk = null;
+    if (scene.guest) scene.guest.c.talk = null;
     sim.player.talk = null;
     const inv = sim.player.inventory;
     if (inv.current === 'fists' && inv.has(this.put)) inv.current = this.put;
     sim.controlLock = 0;
+  }
+
+  /** The scene's guest while a line of his is up. */
+  private guestSpeaking(s: Scene): Character | null {
+    return s.guest && this.sim.missions.active?.speaking === s.guest.name ? s.guest.c : null;
   }
 
   /** The running scene's cuts, its skip key and its end. */
@@ -427,13 +474,15 @@ export class ContactPeople {
       return;
     }
     sim.controlLock = Math.max(sim.controlLock, 0.2);
-    sim.player.talk = { speaks: false, to: s.contact, gives: null };
+    const heard = this.guestSpeaking(s);
+    sim.player.talk = { speaks: false, to: heard ?? s.contact, gives: null };
+    if (s.guest) s.guest.c.talk = { speaks: !!heard, to: s.contact, gives: null };
     const held = sim.time - s.shotAt;
     const given = s.gift ? sim.time - s.giftAt : -1;
     if (given >= 0 && given < GIFT_FOR) this.cut(s, 'hand');
     else if (s.shot === 'hand') this.cut(s, 'over');
-    else if (s.shot === 'wide' && held > WIDE_FOR) this.cut(s, 'over');
-    else if (s.shot !== 'wide' && held > SHOT_FOR) this.cut(s, s.shot === 'over' ? 'close' : 'over');
+    else if (s.shot === 'wide' && held > WIDE_FOR && !s.guest) this.cut(s, 'over');
+    else if (s.shot !== 'wide' && s.shot !== 'guest' && held > SHOT_FOR) this.cut(s, s.shot === 'over' ? 'close' : 'over');
   }
 }
 

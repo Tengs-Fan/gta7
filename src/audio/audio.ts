@@ -298,6 +298,7 @@ export class AudioEngine {
         if (this.confirm === null || CONFIRM_RANK[kind] > CONFIRM_RANK[this.confirm]) this.confirm = kind;
       }),
       on('explosion', (e) => this.explosion(e.x, e.y, e.z, e.radius)),
+      on('firework', (e) => this.firework(e)),
       // The player's own crashes (his car hitting something, landing, running someone over) sound inside the car,
       // not through the in-car muffling of the world outside.
       on('impact', (e) => this.impact(e.x, e.y, e.z, e.strength, !!e.vehicle && e.vehicle === this.me(sim).character.vehicle)),
@@ -725,6 +726,27 @@ export class AudioEngine {
         this.noiseBurst(out, t + dt, 0.015 + Math.random() * 0.03, 'bandpass', 1400 + Math.random() * 3000, 2, 0.22 * k * (1 - dt / 1.8));
       }
     }
+  }
+
+  /** A firework's whistle on its way up, the thump of its burst when the sound gets here, and the crackle after it. */
+  private firework(e: SimEvents['firework']): void {
+    if (!this.ready()) return;
+    const t = this.ctx!.currentTime + 0.01;
+    const up = this.spatial(e.x, e.y, e.z, 25, 260);
+    if (up) {
+      const out = this.out(up.pan, up.cutoff);
+      this.noiseBurst(out, t, e.flight, 'bandpass', 1500, 1.2, 0.3 * up.gain, 3800);
+      this.tone(out, t, 'sine', 950 + 400 * e.size, 2300 + 500 * Math.random(), e.flight, 0.07 * up.gain, 0.05);
+    }
+    const s = this.spatial(e.tx, e.ty, e.tz, 45, 700);
+    if (!s) return;
+    const out = this.out(s.pan, s.cutoff);
+    const b = t + e.flight + s.dist / 343;
+    const k = s.gain * (0.45 + 0.55 * e.size);
+    this.noiseBurst(out, b, 0.05, 'highpass', 900, 0.6, 0.5 * k);
+    this.noiseBurst(out, b, 0.55, 'lowpass', 1100, 0.6, 0.95 * k, 90);
+    this.tone(out, b, 'sine', 120, 42, 0.5, 0.8 * k, 0.004);
+    for (let i = 0; i < 10; i++) this.noiseBurst(out, b + 0.55 + Math.random() * 0.75, 0.018, 'highpass', 2600 + Math.random() * 2600, 0.8, 0.22 * k);
   }
 
   /** A collision at (x, y, z); `own` is one of the player's car, which plays on the vehicle bus. */
