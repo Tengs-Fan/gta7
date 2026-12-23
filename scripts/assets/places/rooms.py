@@ -251,34 +251,34 @@ def disc_under(x, y, z, r, seg=12):
 def till(t, face): model('CashRegister_01', t['x'], t['d'], t['h'], face, .36, 2200, 'till')
 
 def liquor():
-    s = SOL; shell(floor=WOOD, ftint=0xd0c2b0, wall=PLASTER, wtint=0xc2b79e, dado=(1.05, LAM, 0x94694a, 0x6a4a32), header=0xb0a68e, frame=0x33271c, fgloss=.3); lights(2, 2, x0=1.9, x1=4.9, y0=1.6, y1=4.6, e=1.9, col=(1, .9, .76)); r = random.Random(17)
+    s = SOL; shell(floor=WOOD, ftint=0xc4bcb2, wall=PLASTER, wtint=0xc2b79e, dado=(1.05, LAM, 0x94694a, 0x6a4a32), header=0xb0a68e, frame=0x33271c, fgloss=.3); lights(2, 2, x0=1.9, x1=4.9, y0=1.6, y1=4.6, e=1.9, col=(1, .9, .76)); r = random.Random(17)
     c = s['counter']; fr = Frame(c['x0'], c['d0'], 0, -1); L = c['x1'] - c['x0']; dp = c['d1'] - c['d0']; h = c['h']
-    box(fr, 0, L, -dp, 0, 0, h - .05, LAM, 0x8c6240, .25, 'tu'); box(fr, 0, L + .03, -dp, .03, h - .05, h, LAM, 0xb0805a, .55)
-    for k in range(5): box(fr, .06 + k * .79, .74 + k * .79, 0, .015, .14, h - .16, LAM, 0xa06e46, .3, 'b')
+    box(fr, 0, L, -dp, 0, 0, h - .05, LAM, 0x7e6650, .25, 'tu'); box(fr, 0, L + .03, -dp, .03, h - .05, h, LAM, 0xa88868, .55)
+    for k in range(5): box(fr, .06 + k * .79, .74 + k * .79, 0, .015, .14, h - .16, LAM, 0x907456, .3, 'b')
     till(P['till'], 0); [bottle(shift(fr, .3 + k * .1, -.25), 0, 0, h, .22, .03, TINT[l], l, r) for k, l in enumerate(('label6', 'label8', 'label9', 'label7'))]
     box(fr, 1.1, 1.5, -.35, -.05, h, h + .28, PLAIN, 0xd8d8d2, .8, 'u', front='posterLotto', mesh=MG); box(fr, 2.1, 2.5, -.4, -.1, h, h + .012, PLAIN, 0x6a1a14, .1)
-    b = s['backbar']; fb = Frame(b['x0'], b['d1'], 0, -1); Lb = b['x1'] - b['x0']; box(fb, 0, Lb, 0, .32, 0, .9, LAM, 0x8c6240, .2, 'bu'); box(fb, 0, Lb, 0, .33, .9, .94, LAM, 0xb0805a, .5, 'b')
-    for k in range(3): shelves(shift(fb, k * Lb / 3, 0), Lb / 3, .24, [.98, 1.34, 1.7], 2.1, BOOZE, 70 + k, back=LAM, tint=0x6a4a30, frame=0x8e6642, tickets=False)
+    b = s['backbar']; fb = Frame(b['x0'], b['d1'], 0, -1); Lb = b['x1'] - b['x0']; box(fb, 0, Lb, 0, .32, 0, .9, LAM, 0x7e6650, .2, 'bu'); box(fb, 0, Lb, 0, .33, .9, .94, LAM, 0xa88868, .5, 'b')
+    for k in range(3): shelves(shift(fb, k * Lb / 3, 0), Lb / 3, .24, [.98, 1.34, 1.7], 2.1, BOOZE, 70 + k, back=LAM, tint=0x6a4a30, frame=0x80684e, tickets=False)
     picture(fb, Lb / 2, 2.6, 2.5, .3, 'boardWine', .04, 0x2a1810, emit=.35); picture(Frame(0, 5.75, 1, 0), 0, 1.9, .5, .31, 'signCard', frame=0x222222)
     for id_, fx, ox, seeds in (('shelfL', 0, 1, 80), ('shelfR', W, -1, 90)):
         w = s[id_]; Lw = w['d1'] - w['d0']; n = 3 if ox > 0 else 4
-        for k in range(n): shelves(Frame(fx, w['d0'] + k * Lw / n if ox > 0 else w['d1'] - k * Lw / n, ox, 0), Lw / n, w['x1'] - w['x0'], [.16, .54, .92, 1.3, 1.67], 2.05, [BEER, BOOZE, BOOZE, BOOZE, BOOZE] if (k + (ox < 0)) % 3 else [BEER, BEER, SNACK, SNACK, BOOZE], seeds + k, back=LAM, tint=0x7e5c3e, frame=0xa87c54)
+        for k in range(n): shelves(Frame(fx, w['d0'] + k * Lw / n if ox > 0 else w['d1'] - k * Lw / n, ox, 0), Lw / n, w['x1'] - w['x0'], [.16, .54, .92, 1.3, 1.67], 2.05, [BEER, BOOZE, BOOZE, BOOZE, BOOZE] if (k + (ox < 0)) % 3 else [BEER, BEER, SNACK, SNACK, BOOZE], seeds + k, back=LAM, tint=0x7e5c3e, frame=0x9c8268)
     # The island: wine lying in a rack of crates, bottles standing on it.
     g = s['island']; f0 = Frame(g['x0'], g['d0'], 0, -1)
     for face, fx, fy, ox, oy, Lg in ((0, g['x0'], g['d1'], -1, 0, g['d1'] - g['d0']), (1, g['x1'], g['d0'], 1, 0, g['d1'] - g['d0'])):
         f = Frame(fx, fy, ox, oy) if face else Frame(fx, g['d1'], ox, oy)
         quad(f, [(0, -.3, 0), (Lg, -.3, 0), (Lg, -.3, .98), (0, -.3, .98)], (0, 1, 0), LAM, 0x6a4a30)
         n = 9
-        for i in range(n + 1): box(f, Lg * i / n - .01, Lg * i / n + .01, -.3, 0, 0, .98, LAM, 0xa87a50, .1, 'bu')
-        for j in range(4): box(f, 0, Lg, -.3, 0, .08 + j * .3 - .02, .08 + j * .3, LAM, 0xa87a50, .1, 'b')
+        for i in range(n + 1): box(f, Lg * i / n - .01, Lg * i / n + .01, -.3, 0, 0, .98, LAM, 0x9c8060, .1, 'bu')
+        for j in range(4): box(f, 0, Lg, -.3, 0, .08 + j * .3 - .02, .08 + j * .3, LAM, 0x9c8060, .1, 'b')
         for j in range(3):
             for i in range(n):
                 for q in range(2):
                     if r.random() < .88:
                         a, z = Lg * (i + .3 + q * .42) / n, .12 + j * .3 + (q * .03); c0 = f.at(a, .0, z)
                         MG.add([(c0[0] + f.dir(math.sin(t) * .036, -.02, math.cos(t) * .036)[0], c0[1] + f.dir(math.sin(t) * .036, -.02, math.cos(t) * .036)[1], z + math.cos(t) * .036) for t in (2 * math.pi * k / 7 for k in range(7))], [f.dir(0, 1, 0)] * 7, [cell_uv('plain', .5, .5)] * 7, lin(r.choice([0x5a1420, 0x1c3a24, 0x7a1a24, 0xb89a4a, 0x24201c])), GOODS, .5, 0, [tuple(range(7))[::-1]])
-    for sy, oy in ((g['d0'], -1), (g['d1'], 1)): f = Frame(g['x0'] if oy < 0 else g['x1'], sy, 0, oy); box(f, 0, g['x1'] - g['x0'], -.02, 0, 0, .98, LAM, 0xa87c54, .15, 'bu')
-    box(f0, -.02, g['x1'] - g['x0'] + .02, -(g['d1'] - g['d0']) - .02, .02, .98, 1.01, LAM, 0xb0805a, .35)
+    for sy, oy in ((g['d0'], -1), (g['d1'], 1)): f = Frame(g['x0'] if oy < 0 else g['x1'], sy, 0, oy); box(f, 0, g['x1'] - g['x0'], -.02, 0, 0, .98, LAM, 0x9c8268, .15, 'bu')
+    box(f0, -.02, g['x1'] - g['x0'] + .02, -(g['d1'] - g['d0']) - .02, .02, .98, 1.01, LAM, 0xa88868, .35)
     for k in range(3): row(Frame(g['x1'], g['d0'] + .1, 1, 0) if k == 0 else Frame(g['x0'], g['d1'] - .1, -1, 0) if k == 1 else Frame(g['x0'] + .1, g['d0'], 0, -1), .05, (g['d1'] - g['d0'] - .3) if k < 2 else .7, 1.012, .12, .4, BOOZE, r, .25)
     fridges(s['fridges'], 2, 61, BEER + COLD[:1])
     q = s['cases']
