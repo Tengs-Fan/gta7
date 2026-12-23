@@ -778,7 +778,10 @@ export class Body {
       const d = this.doll;
       const b = this.blow;
       const recent = !fresh && b.time >= 0 && b.time < 0.25;
-      d.start(rig, k, q, p, fresh ? [] : this.was, fresh ? 0 : this.wasDt, act.vx, act.grounded ? 0 : 2.2, act.vz);
+      // Knocked down by a fist he is not thrown: his knees go, he sits down on it and then goes over.
+      const felled = recent && b.kind === 'melee';
+      const on = felled ? 0.55 : 1;
+      d.start(rig, k, q, p, fresh ? [] : this.was, fresh ? 0 : this.wasDt, act.vx * on, act.grounded || felled ? 0 : 2.2, act.vz * on);
       const x = recent ? b.x : Math.sin(act.yaw) * (hash(this.id, 31) < 0.6 ? -1 : 1);
       const z = recent ? b.z : Math.cos(act.yaw) * (hash(this.id, 31) < 0.6 ? -1 : 1);
       if (recent && b.kind === 'vehicle') {
@@ -786,11 +789,12 @@ export class Body {
         d.shove(x, 0.35, z, (i) => (i >= 8 ? 3.2 : i < 2 ? -2.6 : -1));
       } else if (recent && b.kind === 'explosion') d.shove(x, 0.8, z, (i) => (i < 8 ? 3.4 : 2.4));
       else {
-        const f = recent ? 1.1 + 1.5 * b.force : 0.9;
+        const f = felled ? 0.9 + 0.5 * b.force : recent ? 1.1 + 1.5 * b.force : 0.9;
         const high = b.zone === 'head' && recent;
         d.shove(x, 0, z, (i) => f * (i === 1 ? (high ? 2.6 : 1.3) : i === 0 ? 1.4 : i === 2 || i === 5 ? 1.2 : i === 8 || i === 12 ? 0.5 : i === 9 || i === 13 ? 0 : 0.3));
         // Turned a little by it, and his knees going.
         const side = hash(this.id, 37) < 0.5 ? 1 : -1;
+        if (felled) d.shove(x, -1, z, (i) => (i === 8 || i === 12 ? 1.1 : i === 10 || i === 14 ? -0.4 : 0));
         const [fx, fz] = [Math.sin(act.yaw), Math.cos(act.yaw)];
         d.shove(fx, 0, fz, (i) => (i === (side > 0 ? 9 : 13) ? 2.6 : i === (side > 0 ? 13 : 9) ? 1.4 : 0));
         d.shove(0, -1, 0, (i) => (i === 8 || i === 12 ? 1.6 : i < 8 ? 0.6 : 0));

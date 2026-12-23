@@ -1186,6 +1186,12 @@ export class CombatSystem {
       return;
     }
     p.strikeTimer = 0;
+    // The blow takes the run out of him: he does not go on into the man.
+    const v = Math.hypot(p.vel.x, p.vel.z);
+    if (v > 1.2) {
+      p.vel.x *= 1.2 / v;
+      p.vel.z *= 1.2 / v;
+    }
     p.heading = d > 1e-3 ? Math.atan2(dx, dz) : p.heading;
     this.melee(p, o);
     p.running = false;
