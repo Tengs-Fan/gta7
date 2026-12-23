@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import type { Vehicle } from '../sim/entities';
+import { DENT_NORMAL, DENT_PARS, DENT_VERTEX, dentUniforms, setDents, type DentUniforms } from './carDents';
 import { PANES } from './carGlass';
 import { PANEL, PANEL_VERTEX, PANELS, type PanelLines } from './carPanels';
 import { mirrorStreet } from './streetMirror';
@@ -14,7 +15,7 @@ import { mirrorStreet } from './streetMirror';
 export const WEAR_CELLS = 24;
 
 /** The uniforms the worn paint, the fittings and the broken glass of one car share. */
-export interface WearUniforms {
+export interface WearUniforms extends DentUniforms {
   readonly wearCells: { value: Float32Array };
   /** Dust and mud, 0..1. */
   readonly wearDirt: { value: THREE.Vector2 };
@@ -27,6 +28,7 @@ export interface WearUniforms {
 
 export function wearUniforms(dust = 0): WearUniforms {
   return {
+    ...dentUniforms(),
     wearCells: { value: new Float32Array(WEAR_CELLS * 4) },
     wearDirt: { value: new THREE.Vector2(dust, 0) },
     wearSize: { value: new THREE.Vector4(0.95, 2.3, 1.4, -1.4) },
@@ -102,14 +104,15 @@ export const WEAR_VARYINGS = {
 /** The worn paint's shader patch: the street it mirrors, loose panels, dirt, and scrapes down to primer and metal. */
 function wearPatch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
   mirrorStreet(shader, this);
-  const { wearCells, wearDirt, wearSize, panelPose } = wearOf(this);
-  Object.assign(shader.uniforms, { wearCells, wearDirt, wearSize, panelPose });
+  const { wearCells, wearDirt, wearSize, panelPose, dentCount, dentAt, dentIn, dentBy, dentSides } = wearOf(this);
+  Object.assign(shader.uniforms, { wearCells, wearDirt, wearSize, panelPose, dentCount, dentAt, dentIn, dentBy, dentSides });
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', `#include <common>\n${PANEL_VERTEX.pars}\n${WEAR_VARYINGS.pars}`)
-    .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${WEAR_VARYINGS.normal}\n${PANEL_VERTEX.normal}`)
-    .replace('#include <begin_vertex>', `#include <begin_vertex>\n${WEAR_VARYINGS.position}\n${PANEL_VERTEX.position}`);
+    .replace('#include <common>', `#include <common>\n${PANEL_VERTEX.pars}\n${WEAR_VARYINGS.pars}\n${DENT_VERTEX.pars}`)
+    .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${WEAR_VARYINGS.normal}\n${DENT_VERTEX.normal}\n${PANEL_VERTEX.normal}`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\n${WEAR_VARYINGS.position}\n${DENT_VERTEX.position}\n${PANEL_VERTEX.position}`);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>\nuniform vec4 wearCells[ ${WEAR_CELLS} ];\n${DIRT_FRAGMENT}`)
+    .replace('#include <common>', `#include <common>\nuniform vec4 wearCells[ ${WEAR_CELLS} ];\nuniform mat4 panelPose[ ${PANELS} ];\n${DIRT_FRAGMENT}\n${DENT_PARS}`)
+    .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${DENT_NORMAL}`)
     .replace(
       '#include <color_fragment>',
       `#include <color_fragment>
@@ -173,6 +176,11 @@ function own(id: number, k: number): number {
   return (Math.imul((id * 31 + k) ^ 0x2545f491, 0x9e3779b1) >>> 16) / 65536;
 }
 
+/** A length as it crosses to the other players (net/protocol.ts: places to 1 cm, depths to 0.1 mm), so every machine counts the same damage. */
+const sent = (x: number, per: number): number => Math.round(x * per) / per;
+/** The condition in steps of 2 %, from the health as it crosses (32 bits): 1 only at full health. */
+const conditionOf = (v: Vehicle): number => Math.floor((Math.max(0, Math.fround(v.health)) / v.spec.health) * 50) / 50;
+
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
 const states = new WeakMap<Vehicle, CarWear>();
@@ -207,7 +215,7 @@ export class CarWear {
   constructor(private readonly v: Vehicle, dust: number) {
     this.dust = dust;
     this.color = v.color;
-    this.condition = v.condition;
+    this.condition = conditionOf(v);
     this.follow();
     this.shed = [];
   }
@@ -228,12 +236,14 @@ export class CarWear {
   follow(): void {
     const v = this.v;
     // A respray, or a repair to full health: as good as new.
-    if (v.color !== this.color || (v.condition >= 1 && this.condition < 1)) this.renew();
+    const condition = conditionOf(v);
+    const renewed = v.color !== this.color || (condition >= 1 && this.condition < 1);
     this.color = v.color;
-    if (v.dentVersion === this.dentVersion && Math.abs(v.condition - this.condition) < 0.02 && !(v.condition >= 1 && this.condition < 1)) return;
-    this.condition = v.condition;
+    if (!renewed && v.dentVersion === this.dentVersion && condition === this.condition) return;
+    this.condition = condition;
     this.dentVersion = v.dentVersion;
-    this.recount();
+    if (renewed) this.renew();
+    else this.recount();
   }
 
   /** Clean and whole again. */
@@ -253,8 +263,9 @@ export class CarWear {
     const ends = [0, 0];
     const sum = [0, 0];
     const lean = [0, 0];
-    for (const d of v.dents) {
-      if (d.nx === 0 && d.nz === 0) continue;
+    for (const dent of v.dents) {
+      if (dent.nx === 0 && dent.nz === 0) continue;
+      const d = { lx: sent(dent.lx, 100), lz: sent(dent.lz, 100), nx: dent.nx, nz: dent.nz, depth: sent(dent.depth, 1e4) };
       const side = Math.abs(d.nx) > Math.abs(d.nz);
       const face = side ? (d.nx < 0 ? 0 : 1) : d.nz < 0 ? 2 : 3;
       const reach = 0.35 + d.depth;
@@ -273,14 +284,14 @@ export class CarWear {
       lean[e]! += d.depth * share * Math.sign(d.lx || own(v.id, 5) - 0.5);
     }
     for (const [e, lid, bumper] of [[0, PANEL.bonnet, PANEL.front], [1, PANEL.boot, PANEL.rear]] as const) {
-      const bad = ends[e]! > 0.08 ? ends[e]! + 0.35 * (sum[e]! - ends[e]!) + 0.12 * (1 - v.condition) : 0;
+      const bad = ends[e]! > 0.08 ? ends[e]! + 0.35 * (sum[e]! - ends[e]!) + 0.12 * (1 - this.condition) : 0;
       // (No two cars give at quite the same blow.)
       this.place(bumper, bad / (0.9 + 0.2 * own(v.id, bumper)), HANGS, FALLS);
       this.place(lid, bad / (0.9 + 0.2 * own(v.id, lid)), SPRINGS, FLIES);
       // The end that was hit comes away; the other holds.
       this.held[bumper] = lean[e]! > 0 ? -1 : 1;
     }
-    this.hurt = this.open || this.cells.some((c) => c > 0.01);
+    this.hurt = this.open || v.dents.length > 0 || this.cells.some((c) => c > 0.01);
     this.version++;
   }
 
@@ -368,6 +379,7 @@ export class CarWear {
   show(u: WearUniforms): void {
     u.wearCells.value.set(this.cells);
     u.wearDirt.value.set(this.dust, this.mud);
+    setDents(u, this.v.dents);
   }
 
   /** Places the panels at `time` (s), the car moving at `speed`; `low` is how high the bumpers' undersides stand off the road. */

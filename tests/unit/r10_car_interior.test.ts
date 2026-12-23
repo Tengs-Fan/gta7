@@ -189,7 +189,8 @@ describe('High\'s near detail', () => {
   it('road dust on some cars on High, from a hash of the id; none on Medium and Low', () => {
     const levels = new Map<number, number>();
     for (let id = 1; id <= 600; id++) levels.set(dustOf(id), (levels.get(dustOf(id)) ?? 0) + 1);
-    expect(levels.get(0)!).toBeGreaterThan(250);
+    // At most about one car in five is dusty (revised: it was half of them).
+    expect(levels.get(0)!).toBeGreaterThan(450);
     expect([...levels.keys()].filter((k) => k > 0).length).toBe(2);
     let dusty = 0;
     for (let id = 1; id <= 40; id++) {
@@ -198,8 +199,8 @@ describe('High\'s near detail', () => {
       const lo = view('sedan', false, id).v;
       expect((mesh(lo, 'body').material as THREE.Material).userData.dust).toBeUndefined();
     }
-    expect(dusty).toBeGreaterThan(5);
-    expect(dusty).toBeLessThan(35);
+    expect(dusty).toBeGreaterThan(2);
+    expect(dusty).toBeLessThan(15);
   });
 
   it('the models keep their own shapes on High: the same paint, the same glass', () => {

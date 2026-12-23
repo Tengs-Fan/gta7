@@ -1844,7 +1844,7 @@ const shadowOnlyMat = new THREE.MeshBasicMaterial();
 const bodyMats = new Map<string, THREE.MeshPhysicalMaterial>();
 
 /** Road dust on High: how much of it some cars wear from the start (by a hash of the car's id), a film low on the flanks (carWear). */
-const DUST_LEVELS = [0, 0, 0, 0.2, 0.2, 0.4] as const;
+const DUST_LEVELS = [0, 0, 0, 0, 0, 0, 0, 0, 0.2, 0.4] as const;
 
 /** The dust level of vehicle `id` (0 for most). */
 export function dustOf(id: number): number {
@@ -2976,7 +2976,7 @@ export class VehicleView {
     this.dentVersion = v.dentVersion;
     const a = this.kindAssets;
     if (!this.dentBody) {
-      this.dentBody = new DentedGeometry(a.body);
+      this.dentBody = new DentedGeometry(a.body, true, true);
       this.body.geometry = this.dentBody.geometry;
     }
     this.dentBody.update(v.dents);

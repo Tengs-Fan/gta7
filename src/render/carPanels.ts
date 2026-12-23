@@ -165,7 +165,7 @@ export function panelInsides(paint: THREE.BufferGeometry, lines: PanelLines | nu
     const edges = new Map<string, [number[], number[]] | null>();
     const key = (q: readonly number[]): string => q.map((x) => Math.round(x * 500)).join();
     for (const i of tris) {
-      out.tri(under(i), under(i + 2), under(i + 1), 'graphite', id);
+      out.tri(under(i), under(i + 2), under(i + 1), 'cloth', id);
       const q = [at(i), at(i + 1), at(i + 2)];
       out.tri(low(q[0]!), low(q[1]!), low(q[2]!), id === PANEL.boot ? 'carpet' : 'plastic', PANEL.body);
       for (let e = 0; e < 3; e++) {
@@ -181,8 +181,8 @@ export function panelInsides(paint: THREE.BufferGeometry, lines: PanelLines | nu
       if (!e) continue;
       const [a, b] = e.map((q) => [q[0]!, q[1]! - 0.01, q[2]!]) as [number[], number[]];
       const [la, lb] = [low(a), low(b)];
-      out.tri(a, b, lb, 'graphite', PANEL.body);
-      out.tri(a, lb, la, 'graphite', PANEL.body);
+      out.tri(a, b, lb, 'cloth', PANEL.body);
+      out.tri(a, lb, la, 'cloth', PANEL.body);
     }
     if (id === PANEL.bonnet) engine(out, box, floor);
   }
@@ -196,15 +196,21 @@ function engine(out: Inside, box: THREE.Box3, floor: number): void {
   const d = box.max.z - box.min.z;
   const z = (box.max.z + box.min.z) / 2;
   const h = Math.max(0.1, box.min.y - 0.02 - floor);
-  out.box(0, floor + h * 0.45, z, w * 0.4, h * 0.9, d * 0.5, 'engine');
-  out.box(0, floor + h * 0.94, z, w * 0.3, 0.03, d * 0.4, 'satin');
-  for (const s of [-0.09, 0, 0.09]) out.box(s * w, floor + h * 0.98, z, 0.03, 0.02, d * 0.34, 'black');
-  out.box(w * 0.33, floor + h * 0.45, z - d * 0.12, w * 0.16, h * 0.9, d * 0.24, 'black');
+  // The block, its ribbed cover and the heads' edges either side of it.
+  out.box(0, floor + h * 0.42, z, w * 0.42, h * 0.84, d * 0.5, 'casting');
+  out.box(0, floor + h * 0.9, z, w * 0.27, h * 0.14, d * 0.42, 'plastic');
+  for (const s of [-0.08, 0, 0.08]) out.box(s * w, floor + h * 0.98, z, 0.03, 0.02, d * 0.36, 'casting');
+  // The battery with its red lead, the air filter and its duct to the block, the bottles.
+  out.box(w * 0.33, floor + h * 0.45, z - d * 0.12, w * 0.16, h * 0.9, d * 0.24, 'cloth');
   out.box(w * 0.33, floor + h * 0.92, z - d * 0.12, w * 0.12, 0.025, d * 0.05, 'red');
-  out.box(-w * 0.34, floor + h * 0.4, z + d * 0.1, w * 0.15, h * 0.8, d * 0.3, 'plastic');
+  out.box(w * 0.2, floor + h * 0.9, z - d * 0.12, w * 0.14, 0.025, 0.025, 'red');
+  out.box(-w * 0.34, floor + h * 0.42, z + d * 0.1, w * 0.16, h * 0.84, d * 0.3, 'cloth');
+  out.box(-w * 0.22, floor + h * 0.82, z + d * 0.1, w * 0.12, 0.07, 0.07, 'plastic');
   out.box(-w * 0.33, floor + h * 0.45, z - d * 0.24, w * 0.12, h * 0.8, d * 0.14, 'white');
-  out.box(0, floor + h * 0.8, z + d * 0.42, w * 0.84, 0.05, 0.05, 'satin');
-  out.box(0, floor + h * 0.5, z + d * 0.38, w * 0.74, h, 0.05, 'mesh');
+  // The hoses to the radiator, the radiator and the panel over it.
+  for (const s of [-1, 1]) out.box(s * w * 0.14, floor + h * (0.8 - 0.1 * s), z + d * 0.32, 0.05, 0.05, d * 0.16, 'rubber');
+  out.box(0, floor + h * 0.84, z + d * 0.42, w * 0.84, 0.05, 0.06, 'casting');
+  out.box(0, floor + h * 0.45, z + d * 0.4, w * 0.7, h * 0.72, 0.05, 'mesh');
 }
 
 /** Behind bumper `id`: its inside, moving with it, the dark nose or tail it covers and the crash beam across that. */
