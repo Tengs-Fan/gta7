@@ -6,7 +6,7 @@ import type { Vehicle } from '../../src/sim/entities';
 import { Manoeuvre } from '../../src/sim/panicDriving';
 import type { Sim } from '../../src/sim/sim';
 import { Chase } from '../../src/sim/tactics';
-import { SEARCH_SIGHT } from '../../src/sim/wanted';
+import { LOW_STARS_FORCE, SEARCH_SIGHT } from '../../src/sim/wanted';
 import { input, makeSim, placeInCar, step } from './helpers';
 import { fleeBot, liveUnits, startLane } from './r2_police_helpers';
 
@@ -117,11 +117,11 @@ describe('police tactics', () => {
     expect(Math.sin(v.heading) * lane.dx + Math.cos(v.heading) * lane.dz).toBeLessThan(-0.6);
   });
 
-  it('police rams and shots do a car a third of the damage below four stars, all of it from four', () => {
+  it('police rams and shots do a car a third of the damage at three stars, a little less below, all of it from four', () => {
     const sim = makeSim({ ambient: false, police: true, streetCrime: true });
     const car = sim.spawnVehicle('sedan', 0, 0, 0);
     placeInCar(sim, car);
-    for (const [level, share] of [[0, 1], [2, 0.33], [3, 0.33], [4, 1], [5, 1]] as const) {
+    for (const [level, share] of [[0, 1], [1, 0.33 * LOW_STARS_FORCE], [2, 0.33 * LOW_STARS_FORCE], [3, 0.33], [4, 1], [5, 1]] as const) {
       sim.wanted.setLevel(level);
       expect(sim.police.carDamage(car)).toBe(share);
     }
