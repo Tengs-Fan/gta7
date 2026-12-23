@@ -22,13 +22,15 @@ const FETCH = 140;
 const LEAF_REACH = 110;
 const DOOR_REACH = 1.55;
 const LAYERS = 10;
+/** The room's floor over the paving under it (m). */
+const FLOOR_LIFT = 0.015;
 const LAYER_PX = 512;
 /** People whose feet darken the floor. */
 const FEET = 8;
 /** What the lamps' light in the bake stands for (rooms.py LAMP, DAY). */
 const LAMP_TOP = 2;
 const DAY_TOP = 0.5;
-/** The lamps against the scene's own light, by day and by night: the painted glass (shopKit.ts) has the same. */
+/** The lamps against the scene's own light, by day and by night. */
 const LAMPS_DAY = 0.5;
 const LAMPS_NIGHT = 0.8;
 const LAMP_COLOR = new THREE.Color(1, 0.94, 0.84);
@@ -250,7 +252,7 @@ export class PlaceViews {
   /** The way a room's own frame (x along the front, y up, z out to the street) stands in the world. */
   private frame(p: Place, k: number): THREE.Matrix4 {
     const o = p.at(0, 0);
-    return new THREE.Matrix4().makeBasis(new THREE.Vector3(p.ux * k * p.scale, 0, p.uz * k * p.scale), new THREE.Vector3(0, k, 0), new THREE.Vector3(-p.uz * k, 0, p.ux * k)).setPosition(o.x, p.floor + 0.004, o.z);
+    return new THREE.Matrix4().makeBasis(new THREE.Vector3(p.ux * k * p.scale, 0, p.uz * k * p.scale), new THREE.Vector3(0, k, 0), new THREE.Vector3(-p.uz * k, 0, p.ux * k)).setPosition(o.x, p.floor + FLOOR_LIFT, o.z);
   }
 
   private async load(kind: string): Promise<void> {
@@ -272,6 +274,10 @@ export class PlaceViews {
 
   private build(v: View, k: Kind): void {
     const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag(), uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...v.u }, fog: true });
+    // (The block's paving runs on under the shop.)
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = -1;
+    mat.polygonOffsetUnits = -4;
     mat.name = 'shop-room';
     mat.onBeforeCompile = (shader) => patchBuildingFog(shader, this.bu);
     mat.customProgramCacheKey = () => 'gta7-shop-room';

@@ -251,34 +251,34 @@ def disc_under(x, y, z, r, seg=12):
 def till(t, face): model('CashRegister_01', t['x'], t['d'], t['h'], face, .36, 2200, 'till')
 
 def liquor():
-    s = SOL; shell(floor=WOOD, ftint=0xb8a898, wall=PLASTER, wtint=0x8a7f6c, dado=(1.05, LAM, 0x5a3a24, 0x3e2a1c), header=0x7d735f, frame=0x33271c, fgloss=.3); lights(2, 2, x0=1.9, x1=4.9, y0=1.6, y1=4.6, e=1.3, col=(1, .86, .68)); r = random.Random(17)
+    s = SOL; shell(floor=WOOD, ftint=0xd0c2b0, wall=PLASTER, wtint=0xc2b79e, dado=(1.05, LAM, 0x94694a, 0x6a4a32), header=0xb0a68e, frame=0x33271c, fgloss=.3); lights(2, 2, x0=1.9, x1=4.9, y0=1.6, y1=4.6, e=1.9, col=(1, .9, .76)); r = random.Random(17)
     c = s['counter']; fr = Frame(c['x0'], c['d0'], 0, -1); L = c['x1'] - c['x0']; dp = c['d1'] - c['d0']; h = c['h']
-    box(fr, 0, L, -dp, 0, 0, h - .05, LAM, 0x4e301c, .25, 'tu'); box(fr, 0, L + .03, -dp, .03, h - .05, h, LAM, 0x7a4a2a, .55)
-    for k in range(5): box(fr, .06 + k * .79, .74 + k * .79, 0, .015, .14, h - .16, LAM, 0x6b4226, .3, 'b')
+    box(fr, 0, L, -dp, 0, 0, h - .05, LAM, 0x8c6240, .25, 'tu'); box(fr, 0, L + .03, -dp, .03, h - .05, h, LAM, 0xb0805a, .55)
+    for k in range(5): box(fr, .06 + k * .79, .74 + k * .79, 0, .015, .14, h - .16, LAM, 0xa06e46, .3, 'b')
     till(P['till'], 0); [bottle(shift(fr, .3 + k * .1, -.25), 0, 0, h, .22, .03, TINT[l], l, r) for k, l in enumerate(('label6', 'label8', 'label9', 'label7'))]
     box(fr, 1.1, 1.5, -.35, -.05, h, h + .28, PLAIN, 0xd8d8d2, .8, 'u', front='posterLotto', mesh=MG); box(fr, 2.1, 2.5, -.4, -.1, h, h + .012, PLAIN, 0x6a1a14, .1)
-    b = s['backbar']; fb = Frame(b['x0'], b['d1'], 0, -1); Lb = b['x1'] - b['x0']; box(fb, 0, Lb, 0, .32, 0, .9, LAM, 0x4e301c, .2, 'bu'); box(fb, 0, Lb, 0, .33, .9, .94, LAM, 0x7a4a2a, .5, 'b')
-    for k in range(3): shelves(shift(fb, k * Lb / 3, 0), Lb / 3, .24, [.98, 1.34, 1.7], 2.1, BOOZE, 70 + k, back=LAM, tint=0x3a2416, frame=0x5a3820, tickets=False)
+    b = s['backbar']; fb = Frame(b['x0'], b['d1'], 0, -1); Lb = b['x1'] - b['x0']; box(fb, 0, Lb, 0, .32, 0, .9, LAM, 0x8c6240, .2, 'bu'); box(fb, 0, Lb, 0, .33, .9, .94, LAM, 0xb0805a, .5, 'b')
+    for k in range(3): shelves(shift(fb, k * Lb / 3, 0), Lb / 3, .24, [.98, 1.34, 1.7], 2.1, BOOZE, 70 + k, back=LAM, tint=0x6a4a30, frame=0x8e6642, tickets=False)
     picture(fb, Lb / 2, 2.6, 2.5, .3, 'boardWine', .04, 0x2a1810, emit=.35); picture(Frame(0, 5.75, 1, 0), 0, 1.9, .5, .31, 'signCard', frame=0x222222)
     for id_, fx, ox, seeds in (('shelfL', 0, 1, 80), ('shelfR', W, -1, 90)):
         w = s[id_]; Lw = w['d1'] - w['d0']; n = 3 if ox > 0 else 4
-        for k in range(n): shelves(Frame(fx, w['d0'] + k * Lw / n if ox > 0 else w['d1'] - k * Lw / n, ox, 0), Lw / n, w['x1'] - w['x0'], [.16, .54, .92, 1.3, 1.67], 2.05, [BEER, BOOZE, BOOZE, BOOZE, BOOZE] if (k + (ox < 0)) % 3 else [BEER, BEER, SNACK, SNACK, BOOZE], seeds + k, back=LAM, tint=0x4a2f1c, frame=0x6b4428)
+        for k in range(n): shelves(Frame(fx, w['d0'] + k * Lw / n if ox > 0 else w['d1'] - k * Lw / n, ox, 0), Lw / n, w['x1'] - w['x0'], [.16, .54, .92, 1.3, 1.67], 2.05, [BEER, BOOZE, BOOZE, BOOZE, BOOZE] if (k + (ox < 0)) % 3 else [BEER, BEER, SNACK, SNACK, BOOZE], seeds + k, back=LAM, tint=0x7e5c3e, frame=0xa87c54)
     # The island: wine lying in a rack of crates, bottles standing on it.
     g = s['island']; f0 = Frame(g['x0'], g['d0'], 0, -1)
     for face, fx, fy, ox, oy, Lg in ((0, g['x0'], g['d1'], -1, 0, g['d1'] - g['d0']), (1, g['x1'], g['d0'], 1, 0, g['d1'] - g['d0'])):
         f = Frame(fx, fy, ox, oy) if face else Frame(fx, g['d1'], ox, oy)
-        quad(f, [(0, -.3, 0), (Lg, -.3, 0), (Lg, -.3, .98), (0, -.3, .98)], (0, 1, 0), LAM, 0x3a2416)
+        quad(f, [(0, -.3, 0), (Lg, -.3, 0), (Lg, -.3, .98), (0, -.3, .98)], (0, 1, 0), LAM, 0x6a4a30)
         n = 9
-        for i in range(n + 1): box(f, Lg * i / n - .01, Lg * i / n + .01, -.3, 0, 0, .98, LAM, 0x7a5030, .1, 'bu')
-        for j in range(4): box(f, 0, Lg, -.3, 0, .08 + j * .3 - .02, .08 + j * .3, LAM, 0x7a5030, .1, 'b')
+        for i in range(n + 1): box(f, Lg * i / n - .01, Lg * i / n + .01, -.3, 0, 0, .98, LAM, 0xa87a50, .1, 'bu')
+        for j in range(4): box(f, 0, Lg, -.3, 0, .08 + j * .3 - .02, .08 + j * .3, LAM, 0xa87a50, .1, 'b')
         for j in range(3):
             for i in range(n):
                 for q in range(2):
                     if r.random() < .88:
                         a, z = Lg * (i + .3 + q * .42) / n, .12 + j * .3 + (q * .03); c0 = f.at(a, .0, z)
                         MG.add([(c0[0] + f.dir(math.sin(t) * .036, -.02, math.cos(t) * .036)[0], c0[1] + f.dir(math.sin(t) * .036, -.02, math.cos(t) * .036)[1], z + math.cos(t) * .036) for t in (2 * math.pi * k / 7 for k in range(7))], [f.dir(0, 1, 0)] * 7, [cell_uv('plain', .5, .5)] * 7, lin(r.choice([0x5a1420, 0x1c3a24, 0x7a1a24, 0xb89a4a, 0x24201c])), GOODS, .5, 0, [tuple(range(7))[::-1]])
-    for sy, oy in ((g['d0'], -1), (g['d1'], 1)): f = Frame(g['x0'] if oy < 0 else g['x1'], sy, 0, oy); box(f, 0, g['x1'] - g['x0'], -.02, 0, 0, .98, LAM, 0x6b4428, .15, 'bu')
-    box(f0, -.02, g['x1'] - g['x0'] + .02, -(g['d1'] - g['d0']) - .02, .02, .98, 1.01, LAM, 0x7a4a2a, .35)
+    for sy, oy in ((g['d0'], -1), (g['d1'], 1)): f = Frame(g['x0'] if oy < 0 else g['x1'], sy, 0, oy); box(f, 0, g['x1'] - g['x0'], -.02, 0, 0, .98, LAM, 0xa87c54, .15, 'bu')
+    box(f0, -.02, g['x1'] - g['x0'] + .02, -(g['d1'] - g['d0']) - .02, .02, .98, 1.01, LAM, 0xb0805a, .35)
     for k in range(3): row(Frame(g['x1'], g['d0'] + .1, 1, 0) if k == 0 else Frame(g['x0'], g['d1'] - .1, -1, 0) if k == 1 else Frame(g['x0'] + .1, g['d0'], 0, -1), .05, (g['d1'] - g['d0'] - .3) if k < 2 else .7, 1.012, .12, .4, BOOZE, r, .25)
     fridges(s['fridges'], 2, 61, BEER + COLD[:1])
     q = s['cases']
@@ -291,7 +291,7 @@ def stool(x, y, tint):
     f = Frame(x, y, 0, -1); lathe(f, 0, 0, 0, [(.2, 0), (.19, .02), (.035, .05), (.035, .62)], 0xc8cccf, gloss=.9, seg=12, arc=math.pi); lathe(f, 0, 0, .62, [(.17, 0), (.185, .03), (.185, .08), (.15, .115), (.001, .12)], tint, gloss=.45, seg=14, arc=math.pi)
 def bench(fr, L, tint, back=True):
     """A booth's seat: L long, its back against the frame's line."""
-    box(fr, 0, L, 0, .1, 0, 1.12, PLAIN, 0x3a2a20, .2, 'u'); box(fr, 0, L, .1, .52, 0, .12, PLAIN, 0x241c18, .1, 'bu'); box(fr, 0, L, .1, .5, .12, .34, PLAIN, 0x4a2a20, .2, 'bu')
+    box(fr, 0, L, 0, .1, 0, 1.12, LAM, 0xa87c54, .2, 'u'); box(fr, 0, L, .1, .52, 0, .12, PLAIN, 0x4a4644, .1, 'bu'); box(fr, 0, L, .1, .5, .12, .34, PLAIN, 0x8a5c40, .2, 'bu')
     n = max(1, round(L / .3))
     for i in range(n):
         a0, a1 = L * i / n, L * (i + 1) / n; m = MG; pts, nr = [], []
@@ -309,7 +309,7 @@ def caddy(x, y, z, r):
     f = Frame(x, y, 0, -1); box(f, -.055, .055, -.045, .045, z, z + .13, METAL, 0xc0c4c6, .7, 'u'); bottle(shift(f, .1, .0), 0, 0, z, .17, .026, TINT['label13'], 'label13', r); bottle(shift(f, .16, .02), 0, 0, z, .17, .026, TINT['label14'], 'label14', r); [lathe(f, -.1 - k * .05, .01, z, [(.018, 0), (.016, .06), (.014, .08)], 0xe6e8ea, gloss=.6, seg=7, arc=math.pi) for k in range(2)]
 
 def diner():
-    s = SOL; red = 0x9a241e; shell(floor=TILES, ftint=0xffffff, wall=PLASTER, wtint=0xd8cdb4, dado=(1.02, WTILE, 0xffffff, 0x9a241e), header=0xcfc4aa, frame=0x8f9496, fgloss=.6); lights(2, 1, sx=1.2, sy=.3, x0=3.9, x1=3.9, y0=2.4, y1=6.2, e=1.7, col=(1, .9, .74)); r = random.Random(23)
+    s = SOL; red = 0x9a241e; shell(floor=TILES, ftint=0xffffff, wall=PLASTER, wtint=0xd8cdb4, dado=(1.02, WTILE, 0xffffff, 0x9a241e), header=0xcfc4aa, frame=0x8f9496, fgloss=.6); lights(2, 1, sx=1.2, sy=.3, x0=3.9, x1=3.9, y0=2.4, y1=6.2, e=2.2, col=(1, .92, .8)); r = random.Random(23)
     c = s['counter']; fr = Frame(c['x1'], c['d0'], 1, 0); L = c['d1'] - c['d0']; dp = c['x1'] - c['x0']; h = c['h']
     box(fr, 0, L, -dp, -.12, 0, h - .06, METAL, 0xb8bcbe, .7, 'tu'); [box(fr, 0, L, -.12, -.11, z, z + .05, PLAIN, red, .5, 'b') for z in (.2, .5, .8)]; box(fr, -.02, L + .02, -dp - .02, .1, h - .06, h, PLAIN, 0xd8d4c8, .6); box(fr, -.025, L + .025, -dp - .02, .108, h - .05, h - .012, METAL, 0xd8dcde, .85, 'tu'); box(fr, 0, L, -.12, .12, .14, .17, METAL, 0xb0b4b6, .7)
     ce = s['counterEnd']; fe = Frame(ce['x0'], ce['d0'], 0, -1); box(fe, 0, ce['x1'] - ce['x0'] + dp, -.3, 0, 0, h - .06, METAL, 0xb8bcbe, .7, 'u'); box(fe, 0, ce['x1'] - ce['x0'] + dp + .1, -.3, .03, h - .06, h, PLAIN, 0xd8d4c8, .6)
@@ -391,21 +391,21 @@ def clothes():
     s = SOL; shell(floor=WOOD, ftint=0xffffff, wall=PLASTER, wtint=0xe2ddd2, header=0xd8d2c6, frame=0x1c1d1e, fgloss=.35); r = random.Random(31)
     for a, b in ((1.7, 1.8), (4.7, 1.8), (1.7, 4.6), (4.7, 4.6), (3.2, 6.6)): PANELS.append((a, b, H - .02, .5, .5, 1.7, (1, .9, .76))); [lathe(Frame(a + q * .25, b, 0, -1), 0, 0, H - .16, [(.05, 0), (.05, .12), (.02, .16)], 0x1c1d1e, gloss=.3, seg=10, arc=math.pi) or disc_under(a + q * .25, b, H - .155, .045) for q in (-1, 1)]
     for y in (1.8, 4.6): box(WORLD, .4, W - .4, -y - .012, -y + .012, H - .03, H - .005, PLAIN, 0x1c1d1e, .2)
-    w = s['railL']; fl = Frame(0, w['d0'], 1, 0); L = w['d1'] - w['d0']; quad(fl, [(0, .01, .0), (L, .01, .0), (L, .01, 2.15), (0, .01, 2.15)], (0, 1, 0), LAM, 0x9a7a58, .1)
+    w = s['railL']; fl = Frame(0, w['d0'], 1, 0); L = w['d1'] - w['d0']; quad(fl, [(0, .01, .0), (L, .01, .0), (L, .01, 2.15), (0, .01, 2.15)], (0, 1, 0), LAM, 0xb8966e, .1)
     n = 3
     for k in range(n):
         q = shift(fl, k * L / n, 0); rail(q, L / n - .05, 1.98, r, deep=.3); rail(q, L / n - .05, 1.02, r, deep=.3, L=.66) if k != 1 else [stack(q, .06 + i * .33, .42, .5 + j * .36, r) for i in range(4) for j in range(2)]
-        for a in (0, L / n - .05): box(q, a, a + .03, .02, .45, 0, 2.1, LAM, 0x7a5c40, .15, 'bu')
-        if k == 1: [box(q, 0, L / n - .03, .02, .45, z - .03, z, LAM, 0x7a5c40, .15, 'b') for z in (.5, .86, 1.16)]
+        for a in (0, L / n - .05): box(q, a, a + .03, .02, .45, 0, 2.1, LAM, 0xb48e66, .15, 'bu')
+        if k == 1: [box(q, 0, L / n - .03, .02, .45, z - .03, z, LAM, 0xb48e66, .15, 'b') for z in (.5, .86, 1.16)]
     w = s['shelfR']; L = w['d1'] - w['d0']; fr = Frame(W, w['d1'], -1, 0); n = 4
     for k in range(n):
-        q = shift(fr, k * L / n, 0); quad(q, [(0, .01, 0), (L / n, .01, 0), (L / n, .01, 2.1), (0, .01, 2.1)], (0, 1, 0), LAM, 0x9a7a58, .1)
-        for z in (.2, .58, .96, 1.34, 1.72): box(q, 0, L / n, .01, .42, z - .03, z, LAM, 0x7a5c40, .2, 'b'); [stack(q, .05 + i * .31, .4, z, r, w=.27) for i in range(3) if r.random() < .93]
-        box(q, -.015, .015, 0, .43, 0, 2.1, LAM, 0x7a5c40, .15, 'bu')
-    box(shift(fr, L, 0), -.015, .015, 0, .43, 0, 2.1, LAM, 0x7a5c40, .15, 'bu')
+        q = shift(fr, k * L / n, 0); quad(q, [(0, .01, 0), (L / n, .01, 0), (L / n, .01, 2.1), (0, .01, 2.1)], (0, 1, 0), LAM, 0xb8966e, .1)
+        for z in (.2, .58, .96, 1.34, 1.72): box(q, 0, L / n, .01, .42, z - .03, z, LAM, 0xb48e66, .2, 'b'); [stack(q, .05 + i * .31, .4, z, r, w=.27) for i in range(3) if r.random() < .93]
+        box(q, -.015, .015, 0, .43, 0, 2.1, LAM, 0xb48e66, .15, 'bu')
+    box(shift(fr, L, 0), -.015, .015, 0, .43, 0, 2.1, LAM, 0xb48e66, .15, 'bu')
     a = s['rackA']; f = Frame((a['x0'] + a['x1']) / 2, a['d0'], 1, 0); L = a['d1'] - a['d0']; rail(f, L, 1.36, r, deep=0, L=.8)
     for q in (0.0, L): lathe_v = [box(f, q - .012, q + .012, -.012, .012, .05, 1.37, METAL, 0xc4c8ca, .8, 'u'), box(f, q - .014, q + .014, -.28, .28, .03, .058, METAL, 0xc4c8ca, .8)]
-    t = s['table']; f = Frame(t['x0'], t['d0'], 0, -1); tw, tl = t['x1'] - t['x0'], t['d1'] - t['d0']; box(f, 0, tw, -tl, 0, .74, .8, LAM, 0xa07a52, .35); [box(f, x, x + .06, -y - .06, -y, 0, .74, LAM, 0x7a5c40, .2, 'tu') for x in (.03, tw - .09) for y in (.03, tl - .09)]; [stack(Frame(t['x0'], t['d0'], 0, -1), .05 + i * .31, -.04, .8, r, w=.28) for i in range(3)]; [stack(Frame(t['x1'], t['d1'], 0, 1), .05 + i * .31, -.04, .8, r, w=.28) for i in range(3)]; [stack(Frame(t['x1'], t['d0'] + .4, 1, 0), .02 + i * .4, -.03, .8, r, w=.3) for i in range(2)]
+    t = s['table']; f = Frame(t['x0'], t['d0'], 0, -1); tw, tl = t['x1'] - t['x0'], t['d1'] - t['d0']; box(f, 0, tw, -tl, 0, .74, .8, LAM, 0xa07a52, .35); [box(f, x, x + .06, -y - .06, -y, 0, .74, LAM, 0xb48e66, .2, 'tu') for x in (.03, tw - .09) for y in (.03, tl - .09)]; [stack(Frame(t['x0'], t['d0'], 0, -1), .05 + i * .31, -.04, .8, r, w=.28) for i in range(3)]; [stack(Frame(t['x1'], t['d1'], 0, 1), .05 + i * .31, -.04, .8, r, w=.28) for i in range(3)]; [stack(Frame(t['x1'], t['d0'] + .4, 1, 0), .02 + i * .4, -.03, .8, r, w=.3) for i in range(2)]
     c = s['counter']; f = Frame(c['x0'], c['d0'], 0, -1); L = c['x1'] - c['x0']; dp = c['d1'] - c['d0']; h = c['h']; box(f, 0, L, -dp, 0, 0, h - .05, LAM, 0x8a6a48, .2, 'tu'); box(f, 0, L + .03, -dp, .03, h - .05, h, PLAIN, 0xe4e0d8, .6); till(P['till'], 0); stack(f, .5, -.12, h, r, 3); box(f, 1.0, 1.24, -.3, -.1, h, h + .3, PLAIN, 0xc8a878, .1, 'u')
     fw = Frame(0, D, 0, -1); [garment(shift(fw, .6 + k * .62, .07), 0, 2.35, r, L=.78, wide=.52, face=True) for k in range(4)]
     for k in range(4): box(fw, .45 + k * .62, .75 + k * .62, .0, .08, 2.34, 2.355, METAL, 0x1c1d1e, .3)

@@ -1067,7 +1067,7 @@ export class CameraController {
       } else {
         const turn = clamp(this.yawRate * BOOM_LEAD, -BOOM_LEAD_MAX, BOOM_LEAD_MAX);
         const ahead = this.leadFrom.set(this.target.x + p.vel.x * BOOM_LEAD_MOVE, this.target.y, this.target.z + p.vel.z * BOOM_LEAD_MOVE);
-        const soft = Math.min(room, this.sideRoom(sim, ahead, this.yaw + turn, shoulder));
+        const soft = Math.min(room, this.sideRoom(sim, ahead, this.yaw + turn, shoulder), this.shopDoorSide(sim.world, this.target, shoulder, rx, rz));
         this.pivotTo = soft;
         spring(this.pivotK, this.pivotVel, soft, soft < this.pivotK ? BOOM_IN : BOOM_OUT, dt, this.eased);
         let k = Math.min(this.eased.x, room);
@@ -1758,6 +1758,20 @@ export class CameraController {
       else hi = m;
     }
     return lo;
+  }
+
+  /**
+   * sideRoom at the jambs of the shop door he is walking up to: they are too thin for the point ahead to meet, and the
+   * root came in 0.3 m in the one frame he passed them. (rx, rz): the view's right.
+   */
+  private shopDoorSide(world: StaticWorld, at: V3, shoulder: number, rx: number, rz: number): number {
+    const place = Math.abs(shoulder) < 1e-3 ? null : world.places.containing(at.x, at.z, 1);
+    if (!place || at.y > place.ceiling) return 1;
+    const { door } = place.plan;
+    const l = place.local(at.x, at.z);
+    const to = (rx * place.ux + rz * place.uz) * Math.sign(shoulder);
+    if (l.d > 0.3 || Math.abs(l.x - door.x) > door.half || Math.abs(to) < 0.3) return 1;
+    return clamp(((door.half - (l.x - door.x) * Math.sign(to)) / Math.abs(to) - SIDE_CLEAR) / Math.abs(shoulder), 0, 1);
   }
 
   /** Whether `at` is on the floor of a shop's room (world/shops.ts). */

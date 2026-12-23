@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { CameraController } from '../../src/render/camera';
-import { makeSim, step, teleport } from './helpers';
+import { input, makeSim, step, teleport } from './helpers';
 
 describe('the camera in a shop', () => {
   it('never leaves the room he is in', () => {
@@ -39,6 +39,32 @@ describe('the camera in a shop', () => {
           expect(l.d, where).toBeGreaterThan(at === p.inside ? 0 : 0.1);
         }
       }
+    }
+  });
+
+  it('comes in through the door with him, and stays behind his shoulder, without a jump', () => {
+    const sim = makeSim({ police: false });
+    for (const p of sim.world.places.list) {
+      const far = p.at(p.plan.door.x, -4);
+      teleport(sim, far.x, far.z);
+      const cam = new CameraController(16 / 9);
+      cam.mode = 'play';
+      const yaw = Math.atan2(p.inside.x - far.x, p.inside.z - far.z);
+      sim.player.heading = yaw;
+      cam.reset(sim);
+      cam.yaw = yaw;
+      cam.pitch = 0;
+      const was = cam.camera.position.clone();
+      for (let i = 0; i < 180; i++) {
+        const d = p.local(sim.player.pos.x, sim.player.pos.z).d;
+        sim.update(1 / 60, input({ moveZ: d < 3 && i > 20 ? 1 : 0, cameraYaw: yaw }));
+        cam.update(1 / 60, sim, false);
+        const now = cam.camera.position;
+        if (i > 0) expect(now.distanceTo(was), `${p.spec.id} frame ${i}, he is ${d.toFixed(2)} m in`).toBeLessThan(0.25);
+        expect(now.y - p.floor, `${p.spec.id} frame ${i}`).toBeLessThan(2.1);
+        was.copy(now);
+      }
+      expect(p.local(sim.player.pos.x, sim.player.pos.z).d, p.spec.id).toBeGreaterThan(1.5);
     }
   });
 });
