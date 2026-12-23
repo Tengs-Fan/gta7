@@ -6,7 +6,8 @@
 //   sawtooth -> lowpass (whine) -----------------------------------+
 
 import { clamp } from '../core/math';
-import { TRAIN_LENGTH, TRAIN_SPEED, trainAt, type Monorail } from '../world/monorail';
+import { railAt, TRAIN_LENGTH, TRAIN_SPEED, trainAt, type Monorail } from '../world/monorail';
+import { nearestOnLine } from '../world/outline';
 import { dopplerFactor } from './doppler';
 import type { Glider } from './mixer';
 
@@ -108,12 +109,13 @@ export class TrainVoice {
     const s = trainAt(m, t);
     // The nearest point of the train, its middle 1 m over the beam.
     const half = TRAIN_LENGTH / 2;
-    const nz = clamp(ear.z, s.z - half, s.z + half);
+    const n = railAt(m, clamp(m.line ? nearestOnLine(m.line, ear.x, ear.z).s : ear.z, s.s - half, s.s + half));
+    const v = s.dir * s.speed;
     const sy = m.beamY + 1;
-    const d = Math.hypot(m.x - ear.x, sy - ear.y, nz - ear.z);
+    const d = Math.hypot(n.x - ear.x, sy - ear.y, n.z - ear.z);
     const k = s.speed / TRAIN_SPEED;
     const near = d < RANGE;
-    const f = near ? dopplerFactor(m.x, nz, 0, s.dir * s.speed, ear.x, ear.z, ear.vx, ear.vz) : 1;
+    const f = near ? dopplerFactor(n.x, n.z, Math.sin(n.heading) * v, Math.cos(n.heading) * v, ear.x, ear.z, ear.vx, ear.vz) : 1;
     this.doppler = f;
     const lv = this.levels;
     lv.rumble = near ? (0.06 + 0.45 * k) * falloff(d, 22) : 0;
@@ -131,8 +133,8 @@ export class TrainVoice {
     g.set(this.whooshF.frequency, WHOOSH_HZ * f, now, GLIDE, 0.0005);
     g.set(this.whineOsc.frequency, (WHINE_HZ + WHINE_RISE * s.speed) * f, now, GLIDE, 0.0005);
     if (this.pan) {
-      const dx = m.x - ear.x;
-      const dz = nz - ear.z;
+      const dx = n.x - ear.x;
+      const dz = n.z - ear.z;
       const hd = Math.hypot(dx, dz) || 1;
       g.set(this.pan.pan, clamp(((dx * -Math.cos(ear.yaw) + dz * Math.sin(ear.yaw)) / hd) * 0.8, -1, 1), now, GLIDE);
     }

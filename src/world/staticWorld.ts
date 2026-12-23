@@ -117,8 +117,8 @@ export class StaticWorld {
     const m = this.layout.monorail;
     for (const p of m.pylons) g.addCircle(p.x, p.z, 0.9, WATER_Y - 1.5, m.beamY, 'rock');
     for (const s of m.stations) {
-      g.addBox(s.tower.minX, s.tower.minZ, s.tower.maxX, s.tower.maxZ, 0, TOWER_H, 'building');
-      for (const r of s.platform) g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, m.beamY - PLATFORM_SLAB, m.beamY, 'building');
+      g.addPlanBox(s.frame, s.tower, 0, TOWER_H, 'building');
+      for (const r of s.platform) g.addPlanBox(s.frame, r, m.beamY - PLATFORM_SLAB, m.beamY, 'building');
     }
     // Las Lomas County's (world/country), after every older collider so each keeps its id: the bridge's parapets and its
     // arch's portal posts, and the county's props.
