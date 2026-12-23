@@ -69,7 +69,8 @@ def fairing(b):
     z = np.linspace(-0.1, 0.70, 40)
     s.stroke(side, smooth_line(np.stack([z[12:], fold(z[12:]) - 0.008], 1)), 0.0035, yes)
     s.stroke(side, smooth_line(np.stack([z, blade(z) + 0.009], 1)), 0.0035, yes)
-    s.region_fn('black', lambda P: P[:, 1] - blade(P[:, 2]) - 0.007, yes, over=('paint',))
+    # (Body colour down to the belly, which ends in a black lip.)
+    s.region_fn('black', lambda P: P[:, 1] - 0.205 - 0.05 * step01(P[:, 2], 0.0, 0.32), yes, over=('paint',))
     # The livery: a black flash along the top of the side panel, over a white line.
     band = lambda lo, hi: rounded([(0.735, fold(0.735) - 0.012 - lo * 0.2, 0.004), (0.45, fold(0.45) - 0.012, 0.1), (0.10, fold(0.10) - 0.012, 0.004), (0.13, fold(0.13) - 0.012 - hi, 0.004), (0.45, fold(0.45) - 0.012 - hi * 0.72, 0.1)])
     s.region('white', side, band(0, 0.066), yes, over=('paint',))

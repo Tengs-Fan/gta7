@@ -17,6 +17,7 @@ import { writeLicenses } from '../licenses.mjs';
 /**
  * Per level: how far a simplified skin (error) and the loose pieces (loose) may lie from the full ones (m), and their normals' weight.
  * The pieces may fold over their hard edges (`Permissive`); a skin of several finishes may not, since they meet along such edges.
+ * A piece marked `far` stands in the last level alone, as it is: a thin rod drawn thick enough to be seen from there.
  */
 const LEVELS = [
   { error: 0.0009, normal: 0.014, loose: 0.0004, merge: {} },
@@ -54,7 +55,7 @@ function sides(s) {
 function piecesLevel(pieces, level, merge) {
   return pieces.map((p) => {
     const w = weld(p.P, p.N, p.U);
-    const [index] = MeshoptSimplifier.simplifyWithAttributes(w.index, w.P, 3, w.N, 3, [0.004, 0.004, 0.004], null, 0, level.loose, level.flags ?? ['ErrorAbsolute']);
+    const [index] = MeshoptSimplifier.simplifyWithAttributes(w.index, w.P, 3, w.N, 3, [0.004, 0.004, 0.004], null, 0, p.far ? 0.001 : level.loose, p.far ? ['ErrorAbsolute'] : level.flags ?? ['ErrorAbsolute']);
     return compact(merge[p.name] ?? p.name, index, w.P, w.N, w.U);
   });
 }
@@ -75,7 +76,7 @@ async function packBike(raw, kind) {
       const rough = k === 1 && group.startsWith('wheel') ? 1.7 : 1;
       const level = { ...base, error: base.error * rough, loose: base.loose * rough };
       for (const side of ['half', 'whole']) {
-        const mine = (q) => q.group === group && q.whole === (side === 'whole') && q.lod >= k;
+        const mine = (q) => q.group === group && q.whole === (side === 'whole') && q.lod >= k && (!q.far || k === LEVELS.length - 1);
         const list = bike.skins.filter(mine).flatMap(sides).flatMap((s) => {
           // (Far off a shut line is panel.)
           const merge = { ...level.merge };
