@@ -10,14 +10,20 @@ import { CONTAINER, dockThings, dockYards, MAST } from './dockPlan';
 /** A box's sheet: five faces side by side (its two sides, its two ends, its roof), this many texels each. */
 const FACE = { w: 8, h: 4, n: 5 } as const;
 /** The light the sheets can hold; it is kept as its root, so that the dark has steps enough. */
-const FULL = 2.2;
+const FULL = 3.6;
 /** How strongly the lamps to one side of a mast shine (a street lamp has 55 from half the height), and how far. */
-const POWER = 330;
+const POWER = 560;
 const REACH = 42;
 /** Sodium. */
 const SODIUM = [1, 0.69, 0.36] as const;
 /** What the ground's sheet has a texel for (m). */
 const STEP = 1;
+/**
+ * What is left at night of the light from all about, times the share of the sky once more. The night sky, bright enough to
+ * walk the city by, gives a box turned away from the masts four fifths of its light and every side the same; the eye beside a
+ * floodlight sees nothing in the gaps. (The city's volume, canyonLight.ts, has the masts too, straight through the stacks: a little.)
+ */
+const DIM = 0.38;
 /** Of the sky a box hides, what its lit side sends back. */
 const BOUNCE = 0.22;
 
@@ -152,8 +158,9 @@ const TINT = `vec3( ${SODIUM.map((v) => v.toFixed(2)).join(', ')} )`;
 export const DOCK_LIGHT = (sheet: string): string => /* glsl */ `
 {
   vec2 dock = ${sheet};
-  reflectedLight.indirectDiffuse *= dock.y;
-  reflectedLight.indirectSpecular *= dock.y;
+  float about = dock.y * mix( 1.0, ${DIM.toFixed(2)} * dock.y, uDockNight );
+  reflectedLight.indirectDiffuse *= about;
+  reflectedLight.indirectSpecular *= about;
   reflectedLight.directDiffuse += uDockNight * dock.x * dock.x * ${FULL.toFixed(2)} * ${TINT} * BRDF_Lambert( material.diffuseColor );
 }
 #include <aomap_fragment>`;

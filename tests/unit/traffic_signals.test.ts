@@ -477,7 +477,7 @@ describe('the signals\' meshes', () => {
     const props = new PropsView(W, STATIC_CHUNK_SIZE);
     const priv = props as unknown as { refs: Map<number, Array<{ mesh: THREE.InstancedMesh }>> };
     const first = W.layout.firstQuaySignal;
-    const meshes = new Set(W.layout.props.slice(first).map((_p, k) => priv.refs.get(first + k)![0]!.mesh));
+    const meshes = new Set(W.layout.props.slice(first, W.layout.firstDockFence).map((_p, k) => priv.refs.get(first + k)![0]!.mesh));
     const alone = [...meshes].filter((m) => (m.userData.propIndices as number[]).every((i) => i >= first));
     expect(alone.length).toBe(5);
     props.cull(0, 0, Infinity, 50);
