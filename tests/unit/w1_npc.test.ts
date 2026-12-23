@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Character, Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
-import { CALL_MAX, CALL_MIN } from '../../src/sim/witnesses';
+import { CALL_MAX, CALL_MIN, COVER, SAFE } from '../../src/sim/witnesses';
 import { DOOR_CLEAR, DOOR_SPEED, GIVE_UP, STAY_IN } from '../../src/sim/angryDrivers';
 import { aimAt, input, makeSim, placeInCar, step, teleport } from './helpers';
 
@@ -39,6 +39,13 @@ function civ(sim: Sim, x: number, z: number): Character {
 }
 
 /** A witness scene: the player, a victim 1.2 m ahead and a witness 10 m off to the side; no police about. */
+/** Lets the witness get himself away until he takes out the phone; how long that took (s). */
+function untilHeRings(sim: Sim, w: Character): number {
+  const t0 = sim.time;
+  while (w.phoneTimer <= 0 && sim.time - t0 < 8) step(sim, 1 / 60);
+  return sim.time - t0;
+}
+
 function scene(witnesses = 1) {
   const sim = makeSim({ ambient: false, police: true, streetCrime: true });
   const f = openRoad(sim);
@@ -55,16 +62,29 @@ function scene(witnesses = 1) {
 }
 
 describe('VAL-NPC-001: witnesses phone in a crime after a delay', () => {
-  it('a punch seen by a civilian only: no star at once, he takes out his phone, the star comes 2-10 s later', () => {
+  it('a punch seen by a civilian only: no star at once, he gets himself away, takes out his phone, the star comes 2-10 s after the punch', () => {
     const { sim, ws, levelAt } = scene();
     const t0 = sim.time;
     sim.combat.melee(sim.player);
     expect(sim.wanted.level).toBe(0);
     step(sim, 0.2);
+    expect(ws[0]!.phoneTimer).toBe(0);
+    untilHeRings(sim, ws[0]!);
     expect(ws[0]!.phoneTimer).toBeGreaterThan(0);
     expect(ws[0]!.brain!.mode).toBe('phone');
+    // From SAFE m off, or out of the player's sight; and he turns round to where it happened.
+    const w = ws[0]!;
+    const p = sim.player;
+    const d = Math.hypot(w.pos.x - p.pos.x, w.pos.z - p.pos.z);
+    if (d < SAFE - 1) {
+      expect(d).toBeGreaterThan(COVER - 1);
+      expect(sim.world.lineOfSight(w.pos.x, w.pos.y + 1.5, w.pos.z, p.pos.x, p.pos.y + 1.6, p.pos.z)).toBe(false);
+    }
     expect(sim.wanted.level).toBe(0);
-    step(sim, 12);
+    step(sim, 1);
+    expect(w.speed).toBeLessThan(0.3);
+    expect(Math.cos(w.heading - Math.atan2(p.pos.x - w.pos.x, p.pos.z - w.pos.z))).toBeGreaterThan(0.95);
+    step(sim, 11);
     expect(sim.wanted.level).toBe(1);
     const dt = levelAt[0]! - t0;
     console.log(`[witness] punch at ${t0.toFixed(2)} s, star at ${levelAt[0]!.toFixed(2)} s (+${dt.toFixed(2)} s)`);
@@ -83,7 +103,7 @@ describe('VAL-NPC-001: witnesses phone in a crime after a delay', () => {
     const at = { x: f.x + f.fx * 15, y: sim.world.groundHeight(f.x + f.fx * 15, f.z + f.fz * 15), z: f.z + f.fz * 15 };
     step(sim, 1 / 60, aimAt(sim, at, { aim: true, fire: true, firePressed: true }));
     expect(sim.wanted.level).toBe(0);
-    step(sim, 0.3);
+    untilHeRings(sim, ws[0]!);
     expect(ws[0]!.phoneTimer).toBeGreaterThan(0);
     step(sim, 12);
     expect(sim.wanted.level).toBe(1);
@@ -105,8 +125,8 @@ describe('VAL-NPC-002: stopping the witness prevents the call', () => {
     for (const how of ['kill', 'knock'] as const) {
       const { sim, f, ws } = scene();
       sim.combat.melee(sim.player);
-      step(sim, 1);
       const w = ws[0]!;
+      untilHeRings(sim, w);
       expect(w.phoneTimer).toBeGreaterThan(0);
       if (how === 'kill') sim.combat.damageCharacter(w, 1000, null, 'fall', 0, 0, 0);
       else {

@@ -2,7 +2,10 @@
 // player, and a picture is taken every so many seconds from his own camera and from a camera over the street.
 //
 //   node scripts/playtest.mjs --size 960x540 --script scripts/playtests/react.mjs --out /tmp/react
-//   REACT_PARTS=fight,chase,arrest,people,crowds,bus,push,depot (default: fight)
+//   REACT_PARTS=fight,chase,arrest,people,crowds,bus,push,depot,views (default: fight)
+//   REACT_VIEWS=docks@12,promenade@4 (views: which of streetViews.mjs, at what hour; default: all at noon)
+
+import { standOf, VIEWS } from './streetViews.mjs';
 
 const PARTS = (process.env.REACT_PARTS ?? 'fight').split(',');
 
@@ -434,6 +437,36 @@ const SCENES = {
         window.__react.cam = null;
       });
     }
+  },
+  /** The eight fixed views of the pavements, twenty seconds after he got there, from his own height. */
+  async views(t) {
+    const list = (process.env.REACT_VIEWS ?? VIEWS.map((v) => `${v.name}@12`).join(',')).split(',').map((w) => w.split('@'));
+    await t.page.evaluate(`window.__standOf = ${standOf.toString()}`);
+    for (const [name, hour] of list) {
+      const n = await t.game((g, { view, hour }) => {
+        const { sim } = g;
+        const R = window.__react;
+        g.setTime(hour);
+        g.setClockRate(0);
+        g.godMode(true);
+        sim.missions.noBust = true;
+        g.game.hud.root.style.visibility = 'hidden';
+        R.frozen = true;
+        const at = window.__standOf(sim.world.walk, view);
+        g.teleport(at.x, at.z);
+        R.step(1, () => ({ yaw: at.yaw }), false);
+        sim.populate();
+        const [fx, fz] = [Math.sin(at.yaw), Math.cos(at.yaw)];
+        R.cam = { x: at.x - fx * 3.5, y: 2.1, z: at.z - fz * 3.5, tx: at.x + fx * 20, ty: 1.5, tz: at.z + fz * 20 };
+        R.step(60 * 20, () => ({ yaw: at.yaw }));
+        return sim.characters.filter((c) => c.owner === 'ped' && !c.removed && Math.hypot(c.pos.x - at.x, c.pos.z - at.z) < 90 && (c.pos.x - at.x) * fx + (c.pos.z - at.z) * fz > 0).length;
+      }, { view: VIEWS.find((v) => v.name === name), hour: Number(hour) });
+      t.note(`${name} at ${hour}: ${n} people ahead within 90 m`);
+      await t.shot(`view-${name}-${hour}`);
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
   },
   /** The fire truck in its passage: from the pavement across the street, from beside it, and from above. */
   async depot(t) {
