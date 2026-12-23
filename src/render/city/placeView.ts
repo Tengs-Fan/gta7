@@ -5,9 +5,11 @@
 // The rooms' files arrive in the background once one is within FETCH m.
 
 import * as THREE from 'three';
+import { pickupIconColor } from '../../sim/pickups';
 import type { Place } from '../../world/shops';
 import { createGltfLoader, parseGlb } from '../assets/gltf';
 import type { CanyonFrame } from '../canyonLight';
+import { pickupRingMaterial } from '../pickupRing';
 import { patchBuildingFog, type BuildingUniforms } from './facadeShader';
 import type { NightUniforms } from './shared';
 import { ROOM_MIRROR_GLSL, shopGlassMaterial, type PlaceFront, type RoomMirror } from './shopKit';
@@ -152,7 +154,7 @@ interface View {
   leafGlass: THREE.Mesh;
   room: THREE.Mesh | null;
   glass: THREE.Mesh | null;
-  bag: THREE.Mesh | null;
+  bag: THREE.Group | null;
   u: Uniforms;
   open: number;
   /** The way the light goes up or down when the shop shuts or opens. */
@@ -195,6 +197,25 @@ function sack(): THREE.BufferGeometry {
     p.setXYZ(i, x * k * 1.25 + y * 0.12, y, z * k);
   }
   g.computeVertexNormals();
+  return g;
+}
+
+/** The till's money for a robber to take: notes sticking out of a canvas bag, on the ring every pickup of money has. */
+function tillBag(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'till-bag';
+  g.add(new THREE.Mesh(sack(), new THREE.MeshStandardMaterial({ color: 0xc9b68c, roughness: 0.9, side: THREE.DoubleSide, emissive: 0x2a2416 })));
+  const green = pickupIconColor('money');
+  const notes = new THREE.MeshStandardMaterial({ color: 0x9fcf9a, roughness: 0.8, emissive: green, emissiveIntensity: 0.35 });
+  const wad = new THREE.BoxGeometry(0.066, 0.15, 0.016);
+  for (const [x, y, z, ry, rz] of [[-0.03, 0.29, 0.02, 0.3, 0.25], [0.05, 0.31, -0.02, 1.2, -0.2], [0.02, 0.28, 0.06, -0.5, 0.1], [0.06, 0.28, 0.03, 2.2, -0.45]] as const) {
+    const m = new THREE.Mesh(wad, notes);
+    m.position.set(x, y, z);
+    m.rotation.set(0, ry, rz);
+    g.add(m);
+  }
+  const ring = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62).rotateX(-Math.PI / 2).translate(0, 0.012, 0), pickupRingMaterial(green));
+  g.add(ring);
   return g;
 }
 
@@ -315,10 +336,8 @@ export class PlaceViews {
     v.glass.name = 'shop-room-glass';
     v.glass.renderOrder = 1;
     this.group.add(v.glass);
-    v.bag = new THREE.Mesh(sack(), new THREE.MeshStandardMaterial({ color: 0x2c3427, roughness: 0.85, side: THREE.DoubleSide }));
-    v.bag.name = 'till-bag';
-    const t = v.place.at(v.place.plan.till.x, v.place.plan.till.d - 0.42);
-    v.bag.position.set(t.x, v.place.till.y, t.z);
+    v.bag = tillBag();
+    v.bag.position.set(v.place.bag.x, v.place.till.y, v.place.bag.z);
     v.bag.visible = false;
     this.group.add(v.bag);
   }
@@ -377,7 +396,6 @@ export class PlaceViews {
       v.leaf.rotation.y = v.leafGlass.rotation.y = Math.atan2(-p.uz, p.ux) - swing;
       if (v.bag) {
         v.bag.visible = near && !!s && s.bag > 0;
-        v.bag.scale.set(1, 0.55 + 0.45 * Math.min(1, (s?.bag ?? 0) / 300), 1);
       }
       if (!near) continue;
       if (!v.u.uMirror.value) this.reflect(v, renderer);

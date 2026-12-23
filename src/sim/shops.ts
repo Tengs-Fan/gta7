@@ -36,8 +36,9 @@ export const HANDS_UP = 1.6;
 export const BAGGING = 8;
 /** The alarm rings this long (s). */
 export const ALARM = 25;
-/** How near (m) a player takes the bag from the counter. */
-const TAKE = 1.75;
+/** How near (m) a player takes the bag from the counter, and how long it stands there first (s), so that it is seen. */
+const TAKE = 2.3;
+const STANDS = 1;
 /** A gun held on the clerk from this near (m) is a hold-up. */
 const AIM_RANGE = 9;
 /** The robber out of the room, or his gun put away, for this long (s) and the clerk goes for the alarm. */
@@ -449,7 +450,9 @@ function updateHoldUp(sim: Sim, s: Shop, dt: number): void {
     const by = inRoom.find((slot) => aimsAt(sim, slot, clerk) || (armed(slot) && slot.character.shotTimer > 0));
     if (!by) return;
     scatter(s, by);
-    if (s.rng.chance(s.place.spec.kind === 'guns' ? DRAW_GUNS : s.wary > 0 ? DRAW_WARY : DRAW)) {
+    // (The shop a gun seller's tip names has a clerk who gives in: bad luck would end the job before it began.)
+    const job = sim.activities.job as { kind: string; shop?: Place } | null;
+    if (!(job?.kind === 'tip' && job.shop === s.place && by.id === 0) && s.rng.chance(s.place.spec.kind === 'guns' ? DRAW_GUNS : s.wary > 0 ? DRAW_WARY : DRAW)) {
       say(sim, s, 'draw', by.tag);
       clerk.inventory.give('pistol', 36);
       b.accuracy = 0.4;
@@ -469,16 +472,17 @@ function updateHoldUp(sim: Sim, s: Shop, dt: number): void {
     b.mode = 'cower';
     b.modeTimer = 1;
     clerk.shopAct = 1;
-    const taker = inRoom.find((o) => o.character.state === 'normal' && Math.hypot(o.character.pos.x - s.place.till.x, o.character.pos.z - s.place.till.z) < TAKE);
+    r.timer -= dt;
+    const taker = inRoom.find((o) => o.character.state === 'normal' && r.timer <= 0 && Math.hypot(o.character.pos.x - s.place.bag.x, o.character.pos.z - s.place.bag.z) < TAKE);
     if (taker) {
       taker.progress.addMoney(s.bag);
       sim.events.emit('money', { amount: s.bag, ...taker.tag });
-      sim.events.emit('pickup', { kind: 'money', x: s.place.till.x, y: s.place.till.y, z: s.place.till.z });
+      sim.events.emit('pickup', { kind: 'money', x: s.place.bag.x, y: s.place.till.y, z: s.place.bag.z });
       sim.events.emit('message', { text: `$${s.bag} from the till. The alarm is ringing: get out of here.`, duration: 4, ...taker.tag });
       sim.events.emit('tillTaken', { shop: s.place.index, amount: s.bag, ...taker.tag });
       s.bag = 0;
     }
-    r.lost = robber && s.within.has(robber.id) ? 0 : r.lost + dt;
+    r.lost = there ? 0 : r.lost + dt;
     if (taker || r.lost > NERVE) {
       raise(sim, s, taker ?? robber);
       s.robbery = null;
@@ -512,12 +516,10 @@ function updateHoldUp(sim: Sim, s: Shop, dt: number): void {
   stand(clerk, Math.atan2(s.place.till.x - clerk.pos.x, s.place.till.z - clerk.pos.z), dt);
   if (r.timer <= 0) {
     r.state = 'bagged';
+    r.timer = STANDS;
     s.bag = r.amount;
     s.emptied = true;
-    if (robber) {
-      say(sim, s, 'done', robber.tag);
-      sim.events.emit('message', { text: 'The money is in the bag on the counter: walk up and take it.', duration: 5, ...robber.tag });
-    }
+    if (robber) say(sim, s, 'done', robber.tag);
   }
 }
 

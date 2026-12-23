@@ -31,6 +31,8 @@ export interface RoomPlan {
   solids: RoomSolid[];
   clerk: { x: number; d: number; face: number };
   till: { x: number; d: number; h: number };
+  /** Where the clerk puts the till's money down for a robber: the counter's front edge. */
+  bag: { x: number; d: number };
   /** Where a customer stands to pay. */
   pay: { x: number; d: number };
   /** Where goods are taken from the shelves and fridges; with no `item`, where a customer only looks. `seat`: the stool he has it on. */
@@ -111,6 +113,7 @@ export class Place {
   readonly inside: Spot;
   readonly clerk: Spot & { heading: number };
   readonly till: Spot & { y: number };
+  readonly bag: Spot;
   readonly pay: Spot;
   readonly goods: Array<Spot & { item: GoodsKind | null; seat: (Spot & { heading: number }) | null }>;
   /** The door's collider: there only while the shop is shut (Places.setShut). */
@@ -149,6 +152,7 @@ export class Place {
     this.inside = this.at(plan.door.x, STOOP);
     this.clerk = { ...this.at(plan.clerk.x, plan.clerk.d), heading: this.heading(plan.clerk.face) };
     this.till = { ...this.at(plan.till.x, plan.till.d), y: this.floor + plan.till.h };
+    this.bag = this.at(plan.bag.x, plan.bag.d);
     this.pay = this.at(plan.pay.x, plan.pay.d);
     this.goods = plan.goods.map((g) => ({ ...this.at(g.x, g.d), item: g.item ?? null, seat: g.seat ? { ...this.at(g.seat.x, g.seat.d), heading: this.heading(g.seat.face) } : null }));
     this.nx = Math.ceil(plan.w / CELL);

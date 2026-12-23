@@ -167,6 +167,8 @@ export const dinnerActivity: ActivityDef<DinnerJob> = {
   status: (j) => `DINNER ${j.index + 1}/${DINNERS}  ·  ${heat(j) > 0 ? `HOT ${Math.ceil(heat(j) * 100)}%` : 'COLD'}`,
 };
 
+const clock = (s: number): string => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
 export const tipActivity: ActivityDef<TipJob> = {
   kind: 'tip',
   onFoot: true,
@@ -248,5 +250,5 @@ export const tipActivity: ActivityDef<TipJob> = {
     return [{ x: at.inside.x, z: at.inside.z, label: j.take ? 'The seller' : at.spec.name, color: 0xffd23d, radius: 1.2 }];
   },
 
-  status: (j) => (!j.take ? `FULL TILL  ·  ${Math.max(0, Math.ceil(j.timer))}` : j.hot ? 'LOSE THE POLICE' : `BAG  ·  ${formatMoney(j.take)}`),
+  status: (j) => (!j.take ? `FULL TILL  ·  ${clock(Math.max(0, Math.ceil(j.timer)))}` : j.hot ? 'LOSE THE POLICE' : `BAG  ·  ${formatMoney(j.take)}`),
 };

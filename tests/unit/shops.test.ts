@@ -372,7 +372,7 @@ describe('work to be had in them', () => {
 describe('a hold-up', () => {
   it('fills a bag while the robber minds the door, and the alarm brings the police', () => {
     const { sim, shop, place } = robbed();
-    const back = place.at(2.6, 3.4);
+    const back = place.at(2.6, 5.2);
     teleport(sim, back.x, back.z);
     let alarms = 0;
     sim.events.on('shopAlarm', () => alarms++);
@@ -385,6 +385,9 @@ describe('a hold-up', () => {
     expect(shop.robbery?.state).toBe('bagging');
     step(sim, BAGGING);
     expect(shop.robbery?.state).toBe('bagged');
+    // It stands there to be seen; from here it is out of reach.
+    step(sim, 2);
+    expect(shop.bag).toBeGreaterThan(100);
     expect(sim.wanted.level).toBe(0);
     const before = sim.progress.money;
     walk(sim, place.pay.x, place.pay.z, 4);
@@ -441,7 +444,7 @@ describe('a hold-up', () => {
 
   it('is followed in by the police', () => {
     const { sim, shop, place } = robbed(true);
-    holdUp(sim, shop, HANDS_UP + BAGGING + 1);
+    holdUp(sim, shop, HANDS_UP + BAGGING + 2);
     sim.player.inventory.current = 'fists';
     const deep = place.at(2.4, 7);
     teleport(sim, deep.x, deep.z);
