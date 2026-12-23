@@ -1,0 +1,430 @@
+// The contacts in person: Mama Lou at her garage, Dex Moreau at his tower's door and Vera Salgado at her hotel's, each
+// a character of the sim beside the marker their work starts on, while the player is about. They turn to him, talk while
+// a line of theirs is up, put their hands up at a gun, duck when it is fired and mind being walked into; nothing kills
+// them (CombatSystem.damageCharacter passes them by), so no save can be left without the one who gives its next job.
+// The scenes a mission plays with them (MissionCtx.inPerson) are cut here; render/sceneCamera.ts films them.
+//
+// Nothing here draws sim.rng or takes one of sim.newId's: a run with a contact in it goes as it did without one.
+
+import { moveAngleTowards } from '../../core/math';
+import { rectContains, type Poi } from '../../world/layout';
+import type { StaticWorld } from '../../world/staticWorld';
+import { makeBrain } from '../brains';
+import { Character, type Appearance, type Vehicle } from '../entities';
+import type { Sim } from '../sim';
+import { isGun } from '../specs';
+import { lineSeconds } from '../speech';
+import { registerSystem } from '../systems';
+import { contactById, CONTACTS, type ContactId } from './contacts';
+
+const MAMA_LOU = 'Mama Lou';
+const DEX_NAME = 'Dex Moreau';
+const VERA = 'Vera Salgado';
+
+type Line = readonly [speaker: string, text: string];
+
+interface PersonDef {
+  /** The entity's id: far past any the sim hands out. */
+  id: number;
+  woman: boolean;
+  look: Appearance;
+  /** What they say with a gun pointed at them, hit or shot at, walked into, and to a player with no work to come for. */
+  aimed: Line;
+  hurt: Line;
+  bumped: Line;
+  idle: Line;
+}
+
+/** (The clothes are the scanned body's own, see render/avatars.ts CONTACT_CAST; the colours are the plain figure's, drawn until it is loaded.) */
+const PEOPLE: Readonly<Record<ContactId, PersonDef>> = {
+  lou: {
+    id: 900001,
+    woman: true,
+    look: { skin: 0xf1c27d, shirt: 0x5a1f27, pants: 0x2a211b, hair: 0xb79a6a, hat: 0, height: 0.98, build: 1.08 },
+    aimed: [MAMA_LOU, "Put that away, baby. I've been robbed by professionals."],
+    hurt: [MAMA_LOU, 'In front of my own garage? I taught you better than that!'],
+    bumped: [MAMA_LOU, 'Easy, baby. These hips are not insured.'],
+    idle: [MAMA_LOU, 'Nothing for you today, baby. Go get some sun.'],
+  },
+  dex: {
+    id: 900002,
+    woman: false,
+    look: { skin: 0xb98050, shirt: 0x26282b, pants: 0x26282b, hair: 0x1a1a1a, hat: 0, height: 1.01, build: 1.02 },
+    aimed: [DEX_NAME, 'Do lower that. You would never get paid again.'],
+    hurt: [DEX_NAME, 'This is a very expensive suit, you animal!'],
+    bumped: [DEX_NAME, 'Careful. The suit costs more than your car.'],
+    idle: [DEX_NAME, 'Nothing today. Enjoy the view, it is free.'],
+  },
+  vera: {
+    id: 900003,
+    woman: true,
+    look: { skin: 0xe0ac69, shirt: 0x23262c, pants: 0x23262c, hair: 0x2a1a12, hat: 0, height: 1, build: 0.98 },
+    aimed: [VERA, 'Men have pointed those at me since I was nineteen. Put it down.'],
+    hurt: [VERA, 'At my own hotel? You will pay for that, Kai.'],
+    bumped: [VERA, 'The door is wide enough for both of us, Kai.'],
+    idle: [VERA, 'No work tonight. The bar is open.'],
+  },
+};
+
+/** Out while the player is within NEAR m of their place, and gone past FAR. */
+const NEAR = 120;
+const FAR = 150;
+/** From this far (m) nobody notices one appear. */
+const UNSEEN = 70;
+/** How far from their marker they stand: further than its radius, near enough to talk. */
+const BESIDE = 2.5;
+/** They turn to a player this close (m). */
+const FACE_WITHIN = 14;
+/** A line of theirs outside a job is said to someone this close (m), and the same one again only after this long (s). */
+const HEARD_WITHIN = 9;
+const SAID_FOR = 14;
+/** A gun counts as pointed at them within this (m) and this close to its line (cos). */
+const GUNPOINT = 18;
+const GUNPOINT_COS = 0.985;
+/** Hands stay up this long (s) after it, and they stay down this long after a shot within DUCK_WITHIN m. */
+const HANDS_FOR = 1.6;
+const DUCK_FOR = 4;
+const DUCK_WITHIN = 35;
+
+/** A scene goes on this long (s) at most; then the player has his hands free whatever is still being said. */
+export const SCENE_MAX = 15;
+/** ...is only played with the player this close (m) to the contact, and stands him this far from them. */
+const SCENE_WITHIN = 14;
+const SCENE_APART = 1.55;
+/** Nobody stands about talking this soon (s) after someone hurt the player. */
+const SCENE_CALM = 6;
+/** The first shot, which shows where they are, stays this long (s) at most, and a line's own shot this long. */
+const WIDE_FOR = 2.6;
+const SHOT_FOR = 4.5;
+
+/** They hold out what they hand over this long (s) into the line that goes with it, for so long. */
+const GIFT_AFTER = 0.9;
+const GIFT_FOR = 1.8;
+
+/** 'hand': the two of them from the side and near, on what goes from hand to hand. */
+export type Shot = 'wide' | 'over' | 'close' | 'hand';
+
+/** What a contact hands over in a scene: notes, or a gun. */
+export type Gift = 'cash' | 'gun';
+
+export interface Scene {
+  readonly contact: Character;
+  /** What the first shot shows besides the two of them (the car he brought). */
+  readonly car: Vehicle | null;
+  shot: Shot;
+  /** Sim time the scene and its shot began. */
+  readonly start: number;
+  shotAt: number;
+  /** What they hand him, and from when (sim time; Infinity until the line it goes with). */
+  readonly gift: Gift | null;
+  giftAt: number;
+  /** The player had enough of it: the rest of its lines are not said. */
+  skipped: boolean;
+}
+
+/** Where a contact stands: a step from their marker on the building's side, clear of walls and of a garage's car bay. */
+export function contactSpot(world: StaticWorld, poi: Poi): { x: number; z: number; heading: number } {
+  const back = poi.heading + Math.PI;
+  const bay = poi.bay && { minX: poi.bay.minX - 1.5, maxX: poi.bay.maxX + 1.5, minZ: poi.bay.minZ - 1.5, maxZ: poi.bay.maxZ + 1.5 };
+  // (A little to one side first: beside the door, not in it.)
+  for (const off of [0.6, -0.6, 1, -1, 1.4, -1.4, 0.2, 1.9, -1.9, 2.6, -2.6]) {
+    const x = poi.x + Math.sin(back + off) * BESIDE;
+    const z = poi.z + Math.cos(back + off) * BESIDE;
+    if (bay && rectContains(bay, x, z)) continue;
+    if (!world.isFree(x, z, 0.5) || world.waterDepth(x, z) > -0.1) continue;
+    if (!world.lineOfSight(poi.x, 1.5, poi.z, x, 1.5, z)) continue;
+    return { x, z, heading: Math.atan2(poi.x - x, poi.z - z) };
+  }
+  const at = world.findFreeSpot(poi.x, poi.z, 0.5, 6) ?? poi;
+  return { x: at.x, z: at.z, heading: poi.heading };
+}
+
+interface Out {
+  c: Character;
+  def: PersonDef;
+  home: { x: number; z: number; heading: number };
+  handsUntil: number;
+  duckUntil: number;
+  /** Sim time each kind of line was last said, and whether he was told already this visit that there is no work. */
+  said: Map<Line, number>;
+  greeted: boolean;
+}
+
+export class ContactPeople {
+  scene: Scene | null = null;
+  private readonly out = new Map<ContactId, Out>();
+  /** Indoors for as long as a job has them there (Vera with the Tiburones at her door). */
+  private readonly indoors = new Set<ContactId>();
+  /** Who went while the player was about, and he has not been away since. */
+  private readonly missed = new Set<ContactId>();
+  private jumpWas = false;
+  /** The weapon he put away for the scene. */
+  private put: Character['inventory']['current'] = 'fists';
+
+  constructor(private readonly sim: Sim) {
+    sim.events.on('weaponFired', (e) => this.alarm(e.x, e.z));
+    sim.events.on('explosion', (e) => this.alarm(e.x, e.z));
+  }
+
+  /** The contact, while they stand at their place. */
+  person(id: ContactId): Character | null {
+    return this.out.get(id)?.c ?? null;
+  }
+
+  /** Whether they are there to be found: they have, or had, a job for him that nothing before it bars. */
+  private about(id: ContactId): boolean {
+    if (this.indoors.has(id)) return false;
+    const { defs } = this.sim.missions;
+    return defs.some((d) => d.giver === id && d.requires.every((r) => this.sim.progress.hasDone(r)));
+  }
+
+  /** A job sends a contact in, out of what is coming (where a cut or a fade hides it), or lets them out again: they are back once nobody is looking, or a scene calls them. */
+  setIndoors(id: ContactId, indoors: boolean): void {
+    if (indoors) {
+      this.indoors.add(id);
+      this.dismiss(id);
+    } else this.indoors.delete(id);
+  }
+
+  /** Brings a contact out now if the player is near enough to meet them. */
+  call(id: ContactId): Character | null {
+    const sim = this.sim;
+    const def = PEOPLE[id];
+    const had = this.out.get(id);
+    if (had) return had.c;
+    if (sim.multiplayer || !def || !this.about(id)) return null;
+    const poi = sim.world.layout.pois.find((p) => p.id === contactById(id).poiId);
+    if (!poi) return null;
+    const pp = sim.playerPos();
+    if (Math.hypot(pp.x - poi.x, pp.z - poi.z) > NEAR) return null;
+    const home = contactSpot(sim.world, poi);
+    const c = new Character(def.id, 'mission', home.x, sim.world.groundHeight(home.x, home.z), home.z, { ...def.look });
+    c.contact = id;
+    c.woman = def.woman;
+    c.heading = home.heading;
+    c.persistent = true;
+    c.owner = 'mission';
+    c.brain = makeBrain('stand');
+    c.brain.homeX = home.x;
+    c.brain.homeZ = home.z;
+    sim.characters.push(c);
+    this.out.set(id, { c, def, home, handsUntil: 0, duckUntil: 0, said: new Map(), greeted: false });
+    return c;
+  }
+
+  private dismiss(id: ContactId): void {
+    const o = this.out.get(id);
+    if (!o) return;
+    if (this.scene?.contact === o.c) this.end(this.scene);
+    this.out.delete(id);
+    this.missed.add(id);
+    if (!o.c.removed) this.sim.removeCharacter(o.c);
+  }
+
+  /** A shot or a blast at (x, z): whoever is near it gets down. */
+  private alarm(x: number, z: number): void {
+    for (const o of this.out.values()) {
+      if (Math.hypot(o.c.pos.x - x, o.c.pos.z - z) > DUCK_WITHIN) continue;
+      o.duckUntil = this.sim.time + DUCK_FOR;
+      if (this.scene?.contact === o.c) this.end(this.scene);
+    }
+  }
+
+  /** `c` was hit by `by`: no harm done, but they mind. */
+  struck(c: Character, by: Character | null): void {
+    const o = this.out.get(c.contact);
+    if (!o) return;
+    c.hurtTimer = 0.35;
+    o.duckUntil = this.sim.time + DUCK_FOR;
+    if (this.scene?.contact === c) this.end(this.scene);
+    if (by?.isPlayer) this.remark(o, o.def.hurt);
+  }
+
+  /** Says a line of their own, unless one of a job's is up, or it is the one just said. */
+  private remark(o: Out, line: Line): void {
+    const sim = this.sim;
+    const [speaker, text] = line;
+    if (this.scene || sim.missions.active?.speaking || sim.playerDown || sim.time - (o.said.get(line) ?? -Infinity) < SAID_FOR) return;
+    if (this.talkUntil > sim.time || sim.distToPlayer(o.c.pos.x, o.c.pos.z) > HEARD_WITHIN) return;
+    const s = lineSeconds(speaker, text);
+    o.said.set(line, sim.time);
+    this.talker = o.c;
+    this.talkUntil = sim.time + s;
+    sim.events.emit('subtitle', { speaker, text, duration: s });
+  }
+  private talker: Character | null = null;
+  private talkUntil = 0;
+
+  /** Every tick, after the pedestrians have decided and before anyone moves. */
+  update(dt: number): void {
+    const sim = this.sim;
+    if (sim.multiplayer) return;
+    const pp = sim.playerPos();
+    for (const { id, poiId } of CONTACTS) {
+      if (!PEOPLE[id]) continue;
+      const o = this.out.get(id);
+      if (!o) {
+        const poi = sim.world.layout.pois.find((p) => p.id === poiId);
+        if (!poi) continue;
+        const d = Math.hypot(pp.x - poi.x, pp.z - poi.z);
+        if (d >= NEAR) this.missed.delete(id);
+        // (Gone in while he was about: not back out of the air before his eyes.)
+        else if (!this.missed.has(id) || d > UNSEEN || !sim.isVisible(poi.x, sim.world.groundHeight(poi.x, poi.z) + 1, poi.z)) this.call(id);
+      } else if (o.c.removed || Math.hypot(pp.x - o.home.x, pp.z - o.home.z) > FAR || !this.about(id)) this.dismiss(id);
+    }
+    for (const o of this.out.values()) this.behave(o, dt);
+    this.direct();
+  }
+
+  private behave(o: Out, dt: number): void {
+    const sim = this.sim;
+    const { c, home } = o;
+    const b = c.brain!;
+    const p = sim.player;
+    c.talk = null;
+    if (c.state !== 'normal') return;
+    // Out of the way of a car (PedSystem.dodge): nothing else for now.
+    if (b.dodge !== 0) return;
+    const pp = sim.playerPos();
+    const d = Math.hypot(pp.x - c.pos.x, pp.z - c.pos.z);
+    if (this.atGunpoint(c, d)) {
+      o.handsUntil = sim.time + HANDS_FOR;
+      this.remark(o, o.def.aimed);
+    }
+    b.target = null;
+    b.threat = null;
+    const facing = d < FACE_WITHIN ? Math.atan2(pp.x - c.pos.x, pp.z - c.pos.z) : home.heading;
+    if (sim.time < o.handsUntil || sim.time < o.duckUntil) {
+      b.mode = 'cower';
+      b.modeTimer = 9;
+      if (sim.time < o.handsUntil) {
+        b.threat = p;
+        c.heading = moveAngleTowards(c.heading, facing, 6 * dt);
+      }
+      return;
+    }
+    b.mode = 'stand';
+    const away = Math.hypot(home.x - c.pos.x, home.z - c.pos.z);
+    if (away > 0.45 || (away > 0.12 && c.moveSpeed > 0)) {
+      // Knocked or pushed off their spot: back to it, unseen at once if something is in the way.
+      if (away > 6 && !sim.isVisible(c.pos.x, c.pos.y + 1, c.pos.z) && !sim.isVisible(home.x, c.pos.y + 1, home.z)) {
+        c.pos.x = home.x;
+        c.pos.z = home.z;
+        c.pos.y = sim.world.groundHeight(home.x, home.z);
+      } else sim.peds.steerTo(c, home.x, home.z, 1.4, dt);
+      return;
+    }
+    c.moveSpeed = 0;
+    c.heading = moveAngleTowards(c.heading, facing, 4 * dt);
+    if (d < FACE_WITHIN) b.target = p;
+    const name = contactById(c.contact).name;
+    const speaking = sim.missions.active?.speaking === name || (this.talker === c && sim.time < this.talkUntil);
+    const s = this.scene?.contact === c ? this.scene : null;
+    const giving = !!s && sim.time >= s.giftAt && sim.time < s.giftAt + GIFT_FOR;
+    if (speaking || s) c.talk = { speaks: speaking, to: p, gives: giving ? s!.gift : null };
+    if (d < c.radius + p.radius + 0.12 && !p.vehicle && p.speed > 1.5) this.remark(o, o.def.bumped);
+    else if (d < 3 && !o.greeted && !p.vehicle && p.speed < 0.5 && !sim.missions.active && sim.wanted.level === 0 && !sim.missions.offers().some((m) => m.giver === c.contact)) {
+      o.greeted = true;
+      this.remark(o, o.def.idle);
+    }
+  }
+
+  private atGunpoint(c: Character, d: number): boolean {
+    const sim = this.sim;
+    const p = sim.player;
+    if (d > GUNPOINT || !p.aiming || p.state !== 'normal' || !isGun(p.inventory.current)) return false;
+    const { aimOrigin: o, aimDir: a } = sim.lastInput;
+    const [x, y, z] = [c.pos.x - o.x, c.pos.y + 1.2 - o.y, c.pos.z - o.z];
+    if ((x * a.x + y * a.y + z * a.z) / (Math.hypot(x, y, z) || 1) < GUNPOINT_COS) return false;
+    return sim.world.lineOfSight(p.pos.x, p.pos.y + 1.5, p.pos.z, c.pos.x, c.pos.y + 1.2, c.pos.z);
+  }
+
+  // --- scenes ----------------------------------------------------------------
+
+  /** Whether nothing about the player is against standing and talking: on his feet, not hunted, not just hurt. */
+  private calm(): boolean {
+    const sim = this.sim;
+    const p = sim.player;
+    return p.alive && !sim.playerDown && p.state === 'normal' && sim.wanted.level === 0 && sim.time - p.lastAttackTime > SCENE_CALM;
+  }
+
+  /**
+   * Begins a scene with a contact, the player stood before them, or returns null when this is no moment for one (they are
+   * not here, he is in a car, hunted, or was just hurt): then the job's lines are said as he goes.
+   */
+  begin(id: ContactId, car: Vehicle | null = null, gift: Gift | null = null): Scene | null {
+    const sim = this.sim;
+    const c = this.call(id);
+    const o = this.out.get(id);
+    const p = sim.player;
+    if (!c || !o || this.scene || !this.calm() || c.state !== 'normal' || sim.time < o.duckUntil || sim.time < o.handsUntil) return null;
+    if (Math.hypot(p.pos.x - c.pos.x, p.pos.z - c.pos.z) > SCENE_WITHIN) return null;
+    const { home } = o;
+    c.pos.x = home.x;
+    c.pos.z = home.z;
+    c.pos.y = sim.world.groundHeight(home.x, home.z);
+    c.heading = home.heading;
+    c.moveSpeed = 0;
+    p.pos.x = home.x + Math.sin(home.heading) * SCENE_APART;
+    p.pos.z = home.z + Math.cos(home.heading) * SCENE_APART;
+    p.pos.y = sim.world.groundHeight(p.pos.x, p.pos.z);
+    for (const q of [c, p]) q.vel.x = q.vel.z = 0;
+    p.heading = home.heading + Math.PI;
+    this.put = p.inventory.current;
+    p.inventory.current = 'fists';
+    this.jumpWas = true;
+    this.scene = { contact: c, car, shot: 'wide', start: sim.time, shotAt: sim.time, gift, giftAt: Infinity, skipped: false };
+    this.direct();
+    return this.scene;
+  }
+
+  /** Line `n` of the scene's `of` begins: the first is heard over the shot that shows where they are, the rest each on its own; what they hand over goes with the last. */
+  line(scene: Scene, n: number, of: number): void {
+    if (this.scene !== scene) return;
+    if (n > 0) this.cut(scene, n % 2 ? 'close' : 'over');
+    if (n === of - 1) scene.giftAt = this.sim.time + GIFT_AFTER;
+  }
+
+  private cut(scene: Scene, shot: Shot): void {
+    if (scene.shot === shot) return;
+    scene.shot = shot;
+    scene.shotAt = this.sim.time;
+  }
+
+  /** Ends `scene` if it is still on: the player has his hands, and what he held in them, back. */
+  end(scene: Scene): void {
+    const sim = this.sim;
+    if (this.scene !== scene) return;
+    this.scene = null;
+    scene.contact.talk = null;
+    sim.player.talk = null;
+    const inv = sim.player.inventory;
+    if (inv.current === 'fists' && inv.has(this.put)) inv.current = this.put;
+    sim.controlLock = 0;
+  }
+
+  /** The running scene's cuts, its skip key and its end. */
+  private direct(): void {
+    const sim = this.sim;
+    const s = this.scene;
+    const { jump } = sim.lastInput;
+    const pressed = jump && !this.jumpWas;
+    this.jumpWas = jump;
+    if (!s) return;
+    if (pressed) s.skipped = true;
+    if (s.skipped || !this.calm() || s.contact.removed || s.contact.state !== 'normal' || sim.time - s.start > SCENE_MAX) {
+      this.end(s);
+      return;
+    }
+    sim.controlLock = Math.max(sim.controlLock, 0.2);
+    sim.player.talk = { speaks: false, to: s.contact, gives: null };
+    const held = sim.time - s.shotAt;
+    const given = s.gift ? sim.time - s.giftAt : -1;
+    if (given >= 0 && given < GIFT_FOR) this.cut(s, 'hand');
+    else if (s.shot === 'hand') this.cut(s, 'over');
+    else if (s.shot === 'wide' && held > WIDE_FOR) this.cut(s, 'over');
+    else if (s.shot !== 'wide' && held > SHOT_FOR) this.cut(s, s.shot === 'over' ? 'close' : 'over');
+  }
+}
+
+registerSystem({ id: 'contacts', slot: 'afterTraffic', update: (sim, dt) => sim.missions.people.update(dt) });

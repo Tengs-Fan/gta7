@@ -16,6 +16,7 @@ import type { VehicleKind, WeaponId } from '../specs';
 import { findVehicleRoom, vehiclesInTheWay } from '../vehicleRoom';
 import { CONTACTS, contactById, contactColorNumber, type ContactId } from './contacts';
 import { STORY } from './index';
+import { ContactPeople, type Gift, type Scene } from './people';
 
 /**
  * A wait condition: the script resumes once it returns true. `dt` is the mission
@@ -91,7 +92,11 @@ export class MissionCtx {
   /** Markers on enemies. They stay behind every other marker, so the GPS keeps leading to the objective. */
   private readonly enemyMarks = new Set<Objective>();
   /** The line of dialogue on screen (see say): when it started and when it ends, in mission time. */
-  private line: { start: number; end: number } | null = null;
+  private line: { speaker: string; start: number; end: number } | null = null;
+  /** The last line said while the job went on (see call). */
+  private aside: { speaker: string; start: number; end: number } | null = null;
+  /** The scene its lines are said in (see inPerson). */
+  private scene: Scene | null = null;
   /** What this attempt lent the player per weapon (see givePlayer): rounds, whether the gun too, and rounds fired since. */
   private readonly loans = new Map<WeaponId, { rounds: number; gun: boolean; fired: number }>();
 
@@ -170,8 +175,8 @@ export class MissionCtx {
     if (this.won) this.done = true;
     else this.failedReason = reason;
     // Its dialogue ends with it: a line cut short must not run on over MISSION FAILED (or the offer card).
-    if (this.line && this.time < this.line.end) this.sim.events.emit('subtitle', { speaker: '', text: '', duration: 0 });
-    this.line = null;
+    if (this.speaking) this.sim.events.emit('subtitle', { speaker: '', text: '', duration: 0 });
+    this.line = this.aside = null;
     this.it.return(undefined);
   }
 
@@ -193,16 +198,30 @@ export class MissionCtx {
   *say(speaker: string, text: string, seconds?: number): Script {
     const s = seconds ?? lineSeconds(speaker, text);
     this.sim.events.emit('subtitle', { speaker, text, duration: s });
-    const line = { start: this.time, end: this.time + s };
+    const line = { speaker, start: this.time, end: this.time + s };
+    this.aside = null;
     this.line = line;
     let skipped = false;
     yield () => {
-      if (this.time - line.start >= SKIP_AFTER && this.sim.missions.skipPressed) skipped = true;
+      if ((this.time - line.start >= SKIP_AFTER && this.sim.missions.skipPressed) || this.scene?.skipped) skipped = true;
       return skipped || this.time >= line.end;
     };
     if (this.line === line) this.line = null;
     // Take the skipped line off the screen; a next line replaces it in the same frame anyway.
     if (skipped) this.sim.events.emit('subtitle', { speaker: '', text: '', duration: 0 });
+  }
+
+  /** Whose line of dialogue is up (a caller's name ends in "(phone)"), or null. */
+  get speaking(): string | null {
+    const l = this.line ?? this.aside;
+    return l && this.time < l.end ? l.speaker : null;
+  }
+
+  /** A line said while the job goes on (missions/onTheWay.ts): nothing waits for it, and the next line of the job's own takes its place. */
+  call(speaker: string, text: string): void {
+    const s = lineSeconds(speaker, text);
+    this.aside = { speaker, start: this.time, end: this.time + s };
+    this.sim.events.emit('subtitle', { speaker, text, duration: s });
   }
 
   /** A line of dialogue is on screen and has been up long enough to be skipped. */
@@ -214,6 +233,33 @@ export class MissionCtx {
   *intro(lines: ReadonlyArray<readonly [speaker: string, text: string]>): Script {
     if (this.retrying) return;
     for (const [speaker, text] of lines) yield* this.say(speaker, text);
+  }
+
+  /**
+   * Lines the mission's giver says to the player's face, as a scene of a few shots with the two of them (see
+   * ContactPeople.begin; `car` is in the first, `gift` is held out during the last line). The interact key goes on to the
+   * next line, the jump key ends the scene. When it is no moment for one, or it is broken off by trouble or its time is up,
+   * the lines are said as any others are.
+   */
+  *inPerson(lines: ReadonlyArray<readonly [speaker: string, text: string]>, opts: { car?: Vehicle | null; gift?: Gift } = {}): Script {
+    const { people } = this.sim.missions;
+    const scene = people.begin(this.def.giver, opts.car ?? null, opts.gift ?? null);
+    this.scene = scene;
+    try {
+      for (const [n, [speaker, text]] of lines.entries()) {
+        if (scene?.skipped) break;
+        if (scene) people.line(scene, n, lines.length);
+        yield* this.say(speaker, text);
+      }
+    } finally {
+      this.scene = null;
+      if (scene) people.end(scene);
+    }
+  }
+
+  /** The opening dialogue as a scene (see inPerson), skipped entirely on a retry. */
+  *meet(lines: ReadonlyArray<readonly [speaker: string, text: string]>, opts: { gift?: Gift } = {}): Script {
+    if (!this.retrying) yield* this.inPerson(lines, opts);
   }
 
   objective(text: string): void {
@@ -605,6 +651,7 @@ export class MissionCtx {
     for (const p of this.pickups) p.removed = true;
     this.markers.length = 0;
     this.enemyMarks.clear();
+    this.sim.missions.people.setIndoors(this.def.giver, false);
     this.returnLoans();
   }
 }
@@ -709,12 +756,20 @@ export class MissionSystem {
   private pendingRetry: (RetryOffer & { at: number }) | null = null;
   /** A mission passed while the player was down: its autosave waits until he is back up (see settle and finish). */
   private saveOnRespawn = false;
+  /** Lou, Dex and Vera where they stand. */
+  readonly people: ContactPeople;
 
   constructor(private readonly sim: Sim) {
+    this.people = new ContactPeople(sim);
     sim.events.on('respawn', () => this.armRetry());
     sim.events.on('weaponFired', (e) => {
       if (e.shooter === sim.player) this.active?.fired(e.weapon);
     });
+  }
+
+  /** The scene being played with a contact, if any. */
+  get scene(): Scene | null {
+    return this.people.scene;
   }
 
   available(): MissionDef[] {

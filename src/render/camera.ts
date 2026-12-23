@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { rayAabb3 } from '../core/collision';
 import { clamp, damp, smoothstep, wrapAngle, type V3 } from '../core/math';
-import type { Vehicle } from '../sim/entities';
+import type { Character, Vehicle } from '../sim/entities';
+import type { Scene } from '../sim/missions/people';
 import { isGun, weaponKindOf, WEAPONS, type WeaponId } from '../sim/specs';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { blocksCamera, makeRayHit, type StaticCollider } from '../world/colliders';
@@ -13,6 +14,7 @@ import { CAR_GAP, CAR_LENGTH, trainAt } from '../world/monorail';
 import type { StaticWorld } from '../world/staticWorld';
 import { riseTop } from '../world/terrain';
 import type { Overhangs } from './overhangs';
+import { sceneView, type SceneView } from './sceneCamera';
 import { FOLIAGE_FADE_FAR, foliageKept, foliagePoints, foliageSpheres } from './props';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 
@@ -591,6 +593,9 @@ export class CameraController {
   mode: CameraMode = 'title';
   /** The last update rode the train (railView): the next one off it starts again behind the player. */
   private railing = false;
+  /** The last frame was a story scene's (see sceneShot). */
+  private filming = false;
+  private readonly sceneAt: SceneView = { eye: new THREE.Vector3(), at: new THREE.Vector3(), fov: 40 };
   private vehYaw = 0;
   private orbitYaw = 0;
   private orbitPitch = 0;
@@ -973,6 +978,13 @@ export class CameraController {
     if (monorailRide(sim, me)) return this.railView(sim, dt);
     // Off the train at the far station: the camera starts again behind him there.
     if (this.railing) this.reset(sim);
+    const scene = me.id === 0 ? sim.missions.scene : null;
+    if (scene) return this.sceneShot(sim, me.character, scene);
+    // The scene is over: behind him again, as it cut away from him.
+    if (this.filming) {
+      this.reset(sim);
+      this.fov = this.baseFov;
+    }
     const p = me.character;
     const v = p.vehicle;
     const cam = this.camera;
@@ -1424,6 +1436,25 @@ export class CameraController {
     this.desired.lerp(this.perchHeld, this.perch);
     this.dir.lerp(this.perchHeldDir, this.perch).normalize();
     return this.perch;
+  }
+
+  /** A scene with one of the story's contacts, shot by shot (sceneCamera.ts): the player's own view waits for its end. */
+  private sceneShot(sim: ViewState, p: Character, scene: Scene): void {
+    this.level();
+    const cam = this.camera;
+    const v = sceneView(sim.world, scene, p, sim.time, this.reducedMotion, this.sceneAt);
+    this.filming = true;
+    cam.position.copy(v.eye);
+    cam.lookAt(v.at);
+    this.dir.copy(v.at).sub(v.eye).normalize();
+    this.target.copy(v.at);
+    this.subject.set(v.at.x, v.at.y, v.at.z);
+    // (A lens between two angles is no shot: it is there with the cut.)
+    this.fov = v.fov;
+    if (Math.abs(cam.fov - v.fov) > 0.01) {
+      cam.fov = v.fov;
+      cam.updateProjectionMatrix();
+    }
   }
 
   /**
@@ -2213,5 +2244,6 @@ export class CameraController {
     this.wasInVehicle = !!p.vehicle;
     this.initialized = true;
     this.railing = false;
+    this.filming = false;
   }
 }

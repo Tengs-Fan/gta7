@@ -127,6 +127,12 @@ export class Character {
   persistent = false;
   /** One of a mission's named men ("he" in its lines), whatever his id would make him (appearance.ts isWoman). */
   man = false;
+  /** One of the story's named women, likewise. */
+  woman = false;
+  /** Which of the story's contacts this is (missions/people.ts), else empty. Nothing harms one. */
+  contact = '';
+  /** Face to face with someone (missions/people.ts): whether a line of theirs is being said, to whom, and what they hold out to him. */
+  talk: { speaks: boolean; to: Character; gives: 'cash' | 'gun' | null } | null = null;
   missionTag = '';
   removed = false;
 
