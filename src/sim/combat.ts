@@ -206,6 +206,14 @@ function headAxis(c: Character): typeof headAt {
   return headAt;
 }
 
+/** Has he his fists up: a player aiming with them, anyone else in a fight with his man this close (m). */
+export function fistsUp(c: Character): boolean {
+  if (c.inventory.current !== 'fists' || c.state !== 'normal') return false;
+  if (c.isPlayer) return c.aiming;
+  const t = c.brain?.mode === 'fight' && !(c.staggerTimer > 0) ? c.brain.target : null;
+  return !!t && !t.vehicle && Math.hypot(t.pos.x - c.pos.x, t.pos.z - c.pos.z) < 3.5;
+}
+
 /** Up on his feet as far as being hit goes: standing, or climbing into a car beside it. */
 function onFeet(c: Character): boolean {
   return c.state === 'normal' || c.state === 'entering';
@@ -1215,7 +1223,7 @@ export class CombatSystem {
    * ahead; someone fighting him with his fists does now and then (by his id and the moment, not a draw).
    */
   private blocks(o: Character, c: Character): boolean {
-    if (o.state !== 'normal' || o.staggerTimer > 0 || !o.aiming || o.inventory.current !== 'fists' || o.punchTimer > 0) return false;
+    if (o.state !== 'normal' || o.staggerTimer > 0 || !fistsUp(o) || o.inventory.current !== 'fists' || o.punchTimer > 0) return false;
     if (Math.abs(wrapAngle(Math.atan2(c.pos.x - o.pos.x, c.pos.z - o.pos.z) - o.heading)) > 1.1) return false;
     return o.isPlayer || hashInts(o.id, Math.round(this.sim.time * 60)) >>> 0 < BLOCKS * 4294967296;
   }
@@ -1357,6 +1365,9 @@ export class CombatSystem {
       c.reloadWeapon = null;
     }
     if (c.drawnWeapon === current) return;
+    // (A blow on its way, or a press kept for the next shot, was the other weapon's.)
+    c.strikeTimer = 0;
+    c.fireQueued = 0;
     // The weapon a character is first seen with (spawned with) is ready at once.
     if (c.drawnWeapon !== null) c.fireCooldown = Math.max(SWAP_TIME, c.inventory.slot().readyAt - this.sim.time);
     c.drawnWeapon = current;

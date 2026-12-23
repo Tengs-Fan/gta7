@@ -49,8 +49,6 @@ export function cowerCrouched(c: Character, player: Character | null): boolean {
 /** Of ordinary people hit by a player, the share who hit back, and with those who crouch down where they are (PedSystem.struckBy). */
 const FIGHTS_BACK = 0.25;
 const COWERS = 0.45;
-/** An unarmed fighter has his fists up from this close (m). */
-const GUARD_WITHIN = 3.5;
 /** Those who hit back run once they are down to this share of their health. */
 const HAD_ENOUGH = 0.45;
 /** Someone just struck runs no faster than this (m/s) until he has got his wind back (Character.meleeComboTimer). */
@@ -1022,12 +1020,6 @@ export class PedSystem {
         this.unstick(c, b, dt);
       }
     } else {
-      // Fists up as they close (the raised pose of a man with no gun).
-      if (d < GUARD_WITHIN && !t.vehicle && c.inventory.current === 'fists') {
-        c.aiming = true;
-        c.aimYaw = Math.atan2(tp.x - c.pos.x, tp.z - c.pos.z);
-        c.aimPitch = 0;
-      }
       if (d > 1.15) {
         this.steer(c, tp.x, tp.z, d > 6 ? 6.2 : 4.5, dt);
         this.unstick(c, b, dt);

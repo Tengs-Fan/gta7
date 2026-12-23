@@ -1423,7 +1423,8 @@ describe('the crowd draws the local player by id', () => {
   // hips rose to near standing height and his swinging foot stopped bending up past what an ankle does; and in round
   // 11, over round 10's arms drawn from 1.5 cm lower with their tops held to the shoulder and no deltoid caps, glasses
   // in frames, planted feet held where they came down, and a lowered gun carried by the drawn chest:
-  // scripts/record-crowd-baseline.test.ts.)
+  // scripts/record-crowd-baseline.test.ts. And once the player had weight on his feet: he alone is elsewhere, 0.2 to 0.7 m,
+  // and whoever he brushes against by a centimetre.)
   it('with a single player the crowd reproduces the output on record', () => {
     const baseline = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'crowd_sp.json'), 'utf8')) as CrowdBaseline;
     const now = recordCrowdScene(new CrowdView(), (sim) => sim.player.id);

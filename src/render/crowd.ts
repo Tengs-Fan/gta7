@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
-import { SHOVE } from '../sim/combat';
+import { fistsUp, SHOVE } from '../sim/combat';
 import { cowerHandsUp } from '../sim/peds';
 import {
   aimed, aimFrame, anchor, cycleFraction, hipSpread, makeFootTarget, makeTrunk, makeWeaponPose, reloading, SKELETON, stanceFoot, trunkPose,
@@ -2335,7 +2335,7 @@ export class CrowdView {
     // Once he has struck, his fists stay up a moment.
     const anim = this.lie.get(c.id);
     if (anim && punching) anim.guard = this.time + GUARD_FOR;
-    const fists = weapon === 'fists' && up && (punching || aim || (!!anim && this.time < anim.guard && c.speed < 2.5));
+    const fists = weapon === 'fists' && up && (punching || aim || fistsUp(c) || (!!anim && this.time < anim.guard && c.speed < 2.5));
     const held = !isGun(weapon) && weapon !== 'fists' && up ? weapon : null;
     const swingAt = held && c.punchTimer > 0 ? clamp(1 - c.punchTimer / SWING_TIME, 0, 1) : -1;
     const blow = punching ? clamp(1 - c.punchTimer / PUNCH_TIME, 0, 1) : -1;

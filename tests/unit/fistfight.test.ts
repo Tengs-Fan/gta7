@@ -82,7 +82,7 @@ describe('a blow of the player’s', () => {
   });
 
   it('leaves him reeling: he goes no further than the blow sends him for STAGGER_TIME, then runs or stands up to it', () => {
-    const { step, man, press } = ring(1.2);
+    const { step, man, press } = ring(1.05);
     const c = natured(() => man(), 0.45, 1);
     step(press);
     expect(c.staggerTimer).toBeGreaterThan(STAGGER_TIME - 0.05);
@@ -120,7 +120,7 @@ describe('a blow of the player’s', () => {
 
 describe('people who are hit', () => {
   it('some hit back, a shove first; some crouch down; all of it by who they are and not by a draw', () => {
-    const a = ring(1.2);
+    const a = ring(1.05);
     const fighter = natured(() => a.man(), 0, 0.25);
     a.step(a.press);
     expect(fighter.brain!.mode).toBe('fight');
@@ -133,7 +133,7 @@ describe('people who are hit', () => {
     a.step({}, 150);
     expect(a.p.health + a.p.armor).toBeLessThan(health);
 
-    const b = ring(1.2);
+    const b = ring(1.05);
     const meek = natured(() => b.man(), 0.25, 0.45);
     b.step(b.press);
     b.step({}, 60);
