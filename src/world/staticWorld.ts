@@ -12,7 +12,6 @@ import { ROADSIDE } from './country/oddities';
 import { cellBlock, generateCity, headlandAt, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect } from './layout';
 import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
-import { cemeteryWall, type WallPiece } from './cemeteryWall';
 import { PARK_LAMP, parkLamps, type ParkLamp } from './parkLamps';
 import { RoadNetwork } from './roads';
 import { SidewalkGraph } from './sidewalks';
@@ -64,8 +63,6 @@ export class StaticWorld {
   /** Decks and ramps by grid cell, for groundHeight. */
   /** The lanterns of the parks and the promenade: solid, but no props. */
   readonly parkLamps: readonly ParkLamp[];
-  /** The wall round the cemetery and its gate's piers, solid after the lanterns. */
-  readonly cemeteryWall: readonly WallPiece[];
   private readonly surfaces: SurfaceGrid;
   readonly scratchHit = makeRayHit();
   /** The ground Las Lomas County's rises stand on (countryFloor), for riseRay. */
@@ -84,8 +81,6 @@ export class StaticWorld {
     // After every other collider, so each keeps its id.
     this.parkLamps = parkLamps(this);
     for (const p of this.parkLamps) this.grid.addCircle(p.x, p.z, PARK_LAMP.radius, p.y, p.y + PARK_LAMP.top, 'lamp');
-    this.cemeteryWall = cemeteryWall(this.layout);
-    for (const { rect: r, top } of this.cemeteryWall) this.grid.addBox(r.minX, r.minZ, r.maxX, r.maxZ, CURB_H, top, 'wall');
     const props = this.layout.props;
     for (let i = this.layout.firstDockFence; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
   }

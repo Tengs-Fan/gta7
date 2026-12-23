@@ -2,18 +2,18 @@
 // solids and the barn's garage walls. Hollister Farm: the barn over the garage it is (structures.ts draws its walls and
 // roof slab) and the farmhouse's porch, in the county's farm kit (render/country/farms.ts), the barn's sign, the silo,
 // the farm stand and the hay bales over the farm's kicker.
-// All of it is one draw (see Atlas). Eternal Palms Cemetery is in cemetery.ts, but for its lettering.
+// Eternal Palms Cemetery: the chapel with its bell tower and stained glass (lit at night with the signs), the three
+// mausoleums and the gate. All of it is one draw (see Atlas).
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attractionOf } from '../../world/attractions';
 import { CURB_H } from '../../world/constants';
-import { rectCX } from '../../world/layout';
+import { rectCX, rectCZ } from '../../world/layout';
 import { barn, farmPorch, tinBand, WHITE, type PorchSpec } from '../country/farms';
 import { GeoBuilder, type RGB } from '../geo';
 import { toTexture } from '../textures/misc';
 import type { CityView } from './index';
-import { buildCemeteryView } from './cemetery';
 import { prism } from './rooftops';
 import { Atlas, boxC, face, pitched, tri, type V } from '../country/parts';
 
@@ -32,6 +32,7 @@ export function buildAttractionViews(view: CityView): void {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, 1024, 8);
   });
+  const glassV = atlas.glass();
   const painted = new GeoBuilder(true);
   /** A board of w x h m, centred at (x, y, z) and facing (sin rot, cos rot), painted with the atlas band `v`. */
   const board = (v: [number, number], w: number, h: number, x: number, y: number, z: number, rot: number) => {
@@ -89,12 +90,80 @@ export function buildAttractionViews(view: CityView): void {
   tri(g, P(-hl, -hw, 0), P(hl, -hw, 0), P(hl, -hw, r.height), [-sx, 0, -sz], straw);
   face(g, P(hl, -hw, 0), P(hl, hw, 0), P(hl, hw, r.height), P(hl, -hw, r.height), [fx, 0, fz], [0.72, 0.58, 0.3]);
 
-  // --- Eternal Palms Cemetery: its names, cut in the vaults' friezes and painted on the gate's plate, are this atlas's.
-  buildCemeteryView(view, (text, stone, w, h, x, y, z, rot) => {
-    const px = Math.round((1024 * h) / w);
-    const serif = 'Georgia, "Times New Roman", serif';
-    board(stone ? atlas.board([[text, px * 0.72, '#33332f']], '#8f8f86', px, '', false, serif) : atlas.board([[text, px * 0.66, '#cfc6ad']], '#17181a', px, '', false, serif), w, h, x, y, z, rot);
-  });
+  // --- Eternal Palms Cemetery
+  const cem = attractionOf(L, 'cemetery').anchors;
+  const plaster: RGB = [0.94, 0.93, 0.89];
+  const slate: RGB = [0.24, 0.26, 0.3];
+  const n = cem.nave;
+  boxC(g, n.rect.minX, CURB_H, n.rect.minZ, n.rect.maxX, n.eaves, n.rect.maxZ, plaster);
+  pitched(g, n.rect, n.eaves, n.ridge, false, 0.45, slate, plaster);
+  // Three tall windows down each long wall, a square one high in the south gable.
+  for (const [x, out] of [[n.rect.minX - 0.04, -1], [n.rect.maxX + 0.04, 1]] as const) {
+    for (let k = 0; k < 3; k++) {
+      const z = n.rect.minZ + ((k + 1) * (n.rect.maxZ - n.rect.minZ)) / 4;
+      face(painted, [x, 2, z - 0.55], [x, 2, z + 0.55], [x, 5.1, z + 0.55], [x, 5.1, z - 0.55], [out, 0, 0], [1, 1, 1], [0.1 * k, glassV[0], 0.1 * k + 0.08, glassV[0], 0.1 * k + 0.08, glassV[1], 0.1 * k, glassV[1]]);
+    }
+  }
+  const ncx = rectCX(n.rect);
+  face(painted, [ncx - 1, n.eaves + 0.3, n.rect.maxZ + 0.04], [ncx + 1, n.eaves + 0.3, n.rect.maxZ + 0.04], [ncx + 1, n.eaves + 2.1, n.rect.maxZ + 0.04], [ncx - 1, n.eaves + 2.1, n.rect.maxZ + 0.04], [0, 0, 1], [1, 1, 1], [0.6, glassV[0], 0.8, glassV[0], 0.8, glassV[1], 0.6, glassV[1]]);
+  // The tower: plain to the belfry, open arches there, a cornice and a slate spire with its cross.
+  const t = cem.tower;
+  const tr = t.rect;
+  const tcx = rectCX(tr);
+  const tcz = rectCZ(tr);
+  boxC(g, tr.minX, CURB_H, tr.minZ, tr.maxX, t.height, tr.maxZ, plaster);
+  boxC(g, tr.minX - 0.2, t.height - 0.35, tr.minZ - 0.2, tr.maxX + 0.2, t.height, tr.maxZ + 0.2, [0.85, 0.84, 0.8]);
+  const dark: RGB = [0.08, 0.07, 0.07];
+  for (const [nx, nz] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
+    const x = nx === 0 ? tcx : nx < 0 ? tr.minX - 0.03 : tr.maxX + 0.03;
+    const z = nz === 0 ? tcz : nz < 0 ? tr.minZ - 0.03 : tr.maxZ + 0.03;
+    const ax = nz !== 0 ? 1 : 0;
+    const az = nx !== 0 ? 1 : 0;
+    face(g, [x - ax * 0.9, 13.6, z - az * 0.9], [x + ax * 0.9, 13.6, z + az * 0.9], [x + ax * 0.9, 16.4, z + az * 0.9], [x - ax * 0.9, 16.4, z - az * 0.9], [nx, 0, nz], dark);
+  }
+  const ty = t.height;
+  const corners: V[] = [[tr.minX - 0.1, ty, tr.minZ - 0.1], [tr.maxX + 0.1, ty, tr.minZ - 0.1], [tr.maxX + 0.1, ty, tr.maxZ + 0.1], [tr.minX - 0.1, ty, tr.maxZ + 0.1]];
+  const apex: V = [tcx, ty + 6, tcz];
+  for (let k = 0; k < 4; k++) {
+    const a = corners[k]!;
+    const c = corners[(k + 1) % 4]!;
+    tri(g, a, c, apex, [(a[0] + c[0]) / 2 - tcx, 0.5, (a[2] + c[2]) / 2 - tcz], slate);
+  }
+  const gold: RGB = [0.75, 0.6, 0.25];
+  boxC(g, tcx - 0.06, ty + 6, tcz - 0.06, tcx + 0.06, ty + 7.6, tcz + 0.06, gold);
+  boxC(g, tcx - 0.45, ty + 6.95, tcz - 0.06, tcx + 0.45, ty + 7.1, tcz + 0.06, gold);
+  // The door under the tower, facing the gate.
+  face(g, [tcx - 0.8, CURB_H, tr.minZ - 0.03], [tcx + 0.8, CURB_H, tr.minZ - 0.03], [tcx + 0.8, 3.2, tr.minZ - 0.03], [tcx - 0.8, 3.2, tr.minZ - 0.03], [0, 0, -1], [0.3, 0.18, 0.1]);
+
+  // The mausoleums: grey stone, a pediment over the door on two columns, the family's name on the frieze.
+  const stone: RGB = [0.66, 0.65, 0.62];
+  for (const m of cem.mausoleums) {
+    const q = m.rect;
+    const mx = rectCX(q);
+    boxC(g, q.minX, CURB_H, q.minZ, q.maxX, 4.2, q.maxZ, stone);
+    boxC(g, q.minX - 0.25, 4.2, q.minZ - 0.6, q.maxX + 0.25, 4.5, q.maxZ + 0.25, [0.58, 0.57, 0.55]);
+    tri(g, [q.minX - 0.25, 4.5, q.minZ - 0.6], [q.maxX + 0.25, 4.5, q.minZ - 0.6], [mx, 5.4, q.minZ - 0.6], [0, 0, -1], [0.7, 0.69, 0.66]);
+    for (const dx of [-1.3, 1.3]) prism(g, mx + dx, q.minZ - 0.35, 0.2, 0.2, CURB_H, 4.2, 10, [0.8, 0.79, 0.76], false);
+    face(g, [mx - 0.75, CURB_H, q.minZ - 0.03], [mx + 0.75, CURB_H, q.minZ - 0.03], [mx + 0.75, 2.6, q.minZ - 0.03], [mx - 0.75, 2.6, q.minZ - 0.03], [0, 0, -1], [0.2, 0.17, 0.12]);
+    board(atlas.board([[m.family, 130, '#2a2a2c']], '#b4b1a9', 160), 3, 0.47, mx, 3.55, q.minZ - 0.62, Math.PI);
+  }
+
+  // The gate: two stone piers and an iron arch carrying the name.
+  const gz = cem.fence.minZ + 0.1;
+  for (const x of [cem.gate.x0 - 0.4, cem.gate.x1 + 0.4]) {
+    boxC(g, x - 0.4, CURB_H, gz - 0.4, x + 0.4, 2.8, gz + 0.4, [0.62, 0.6, 0.57]);
+    boxC(g, x - 0.48, 2.8, gz - 0.48, x + 0.48, 3.0, gz + 0.48, [0.55, 0.53, 0.5]);
+  }
+  const iron: RGB = [0.1, 0.1, 0.11];
+  const gx0 = cem.gate.x0 - 0.4;
+  const gx1 = cem.gate.x1 + 0.4;
+  for (const y of [3.0, 4.15]) boxC(g, gx0, y, gz - 0.04, gx1, y + 0.08, gz + 0.04, iron);
+  for (let k = 0; k <= 8; k++) {
+    const x = gx0 + ((gx1 - gx0) * k) / 8;
+    const y = 4.23 + Math.sin((k / 8) * Math.PI) * 0.7;
+    boxC(g, x - 0.04, 4.15, gz - 0.04, x + 0.04, y, gz + 0.04, iron);
+  }
+  board(atlas.board([['ETERNAL PALMS CEMETERY', 120, '#e8dcc0']], '#1a1a1c', 180, '#8a7a50'), gx1 - gx0 - 0.4, 0.9, (gx0 + gx1) / 2, 3.6, gz - 0.06, Math.PI);
 
   // The buildings sample the atlas's white band; one geometry, one material, one draw (casting shadows: a few
   // pieces in two places, which cells would only split into more draws).

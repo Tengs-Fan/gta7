@@ -13,7 +13,7 @@ import { dockYardMaterial, pavedSides, yardAt, yardKind } from './dockYard';
 import { PAINT_BAY } from './groundDetail';
 import { paintLine } from './roads';
 import { addParkGround, parkOf } from './parkGround';
-import { groundPlan } from './parkMap';
+import { parkPlan } from './parkMap';
 import { louYardRect } from './louYard';
 import { promenadeMaterial, promenadePlan, strips } from './promenade';
 import { LAWN_OVERHANG, NO_RECT, padKerb, rectRange, setGroundAttribute, type GroundDetail, type GroundRange } from './surfaces';
@@ -162,7 +162,7 @@ export function buildGround(view: CityView): void {
     if (!waterAt(layout, r.minX - 0.5, cz)) curbs.wall(r.minX, r.minZ, r.minX, r.maxZ, 0, y, curbUv);
   }
   // The parks' own ground, lawns and paving in one (parkGround.ts); the software tier keeps the plain patches.
-  const plan = view.software ? [] : groundPlan(layout);
+  const plan = view.software ? [] : parkPlan(layout);
   const park = new GeoBuilder(false);
   const parkSpans: Parameters<typeof addParkGround>[2][number][] = [];
   const louGarage = layout.garages.find((g) => g.poi === 'lou')!.rect;

@@ -111,7 +111,6 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | bake-tufts | Grass clumps cut with scripts/assets/bake/tufts.py from grass_medium_01 | this project, from a Poly Haven model | https://polyhaven.com/a/grass_medium_01 | CC0 |  | tex.tufts.albedo |
 | bake-land | Dirt, rock and needle floor packed with scripts/assets/bake/land.py from dry_ground_rocks, rock_face_03 and forrest_ground_03 | this project, from Poly Haven textures | https://polyhaven.com/a/dry_ground_rocks | CC0 |  | tex.land.orm |
 | bake-ranges | Mountains worn by simulated rain with scripts/assets/bake/ranges.py | this project | scripts/assets/bake/ranges.py | CC0 |  | tex.ranges.albedo, tex.ranges.normal, tex.ranges.orm |
-| ph-castle_wall_slates | castle_wall_slates (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/castle_wall_slates | CC0 |  | tex.castle_wall_slates.albedo, tex.castle_wall_slates.normal, tex.castle_wall_slates.orm |
 
 ## People
 
