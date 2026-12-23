@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { missionSpots } from '../../src/sim/missions/spots';
 import type { Sim } from '../../src/sim/sim';
 import type { Vehicle } from '../../src/sim/entities';
+import { OUT, robTheBank } from './bank_bot';
 import { input, makeSim, step, teleport } from './helpers';
 
 function setup(done: string[]): Sim {
@@ -160,15 +161,11 @@ describe('story missions are completable', () => {
     const spots = missionSpots(sim.world);
     const money = sim.progress.money;
     startMission(sim, 'big_score');
-    stepUntil(sim, () => sim.missions.active!.objectiveText === 'Go to the First Azura Bank', 20);
-    // Officers answer the alarm during the hold; whether they may arrest a player standing there is
-    // the police's business (the e2e test sets the same flag).
+    // (Whether the officers who answer the alarm may arrest him is the police's business.)
     sim.missions.noBust = true;
-    teleport(sim, spots.bank.x, spots.bank.z);
-    stepUntil(sim, () => sim.missions.active!.objectiveText.startsWith('Hold'), 2);
+    robTheBank(sim);
+    expect(sim.missions.active!.objectiveText).toBe(OUT);
     expect(sim.wanted.level).toBe(3);
-    stepUntil(sim, () => sim.missions.active!.objectiveText === 'Get in the getaway car', 30);
-    expect(sim.wanted.level).toBe(4);
     const car = sim.missions.active!.vehicles[0]!;
     enterVehicle(sim, car);
     stepUntil(sim, () => sim.missions.active!.objectiveText === 'Escape to the Marina', 2);

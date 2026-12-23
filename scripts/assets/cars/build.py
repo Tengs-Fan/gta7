@@ -54,6 +54,51 @@ def door_lines(c):
     return out
 
 
+def panels(c):
+    """Where the bonnet, the boot lid and the bumpers part from the body (left half), for the damage the game shows (panels that
+    hang loose). A lid: its side cut as points (x, z) from its free end to its hinge, the height of its free edge as points
+    (x, y) out from the middle, and the hinge's (y, z). A bumper: its upper edge as points (x, y, z) out from the middle."""
+    thin = lambda q: q[sorted({*range(0, len(q), 4), len(q) - 1})]
+    places = lambda a: np.asarray(a, float).round(3).tolist()
+    out = {}
+    if c.bonnet_side:
+        side = thin(np.array(smooth_line(c.bonnet_side)))
+        edge = np.array(c.bonnet_edge) if c.bonnet_edge else np.array([(0, float(c.top(side[0][1])) - 0.03)])
+        out['bonnet'] = {'side': places(side), 'edge': places(edge), 'hinge': places([float(c.top(side[-1][1])), side[-1][1]])}
+    if c.boot_side:
+        side = thin(np.array(smooth_line(c.boot_side)))[::-1]
+        out['boot'] = {'side': places(side), 'edge': places([(0, c.boot_foot)]), 'hinge': places([float(c.top(side[-1][1])), side[-1][1]])}
+    for name, line, end in (('front', c.bumper_f, 1), ('rear', c.bumper_r, -1)):
+        line = [*(nose_line(c, line[0][0]) if end > 0 else []), *thin(np.array(smooth_line(line)))]
+        pts = [c.end_at(end, a, b) for a, b in line]
+        out[name] = places([p for p in pts if np.isfinite(p).all()])
+    if c.grille:
+        out['grille'] = places([max(p[0] for p in c.grille), min(p[1] for p in c.grille)])
+    return out
+
+
+def nose_line(c, end):
+    """The front bumper's upper edge from the middle out to `end`, where its own cut starts: through the middle of the grille and
+    of the lamp, whose rims it is parted along, and with no grille up at the bonnet's edge."""
+    if end < 0.3:
+        return []
+
+    def middle(outline, u):
+        q = [p[:2] for p in outline]
+        ys = [a[1] + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0]) for a, b in zip(q, q[1:] + q[:1]) if a[0] != b[0] and min(a[0], b[0]) <= u <= max(a[0], b[0])]
+        return (min(ys) + max(ys)) / 2 if ys else None
+
+    lamp = min(p[0] for p in c.head)
+    known = []
+    for u in np.arange(0.0, end - 0.02, 0.04):
+        y = middle(c.grille, u) if c.grille else (float(np.interp(u, *np.array(c.bonnet_edge or [(0, float(c.top(c.bonnet_side[0][1])))]).T)) if u < lamp else None)
+        y = middle(c.head, u) if y is None else y
+        if y is not None:
+            known.append((u, y))
+    u, y = np.array(known).T
+    return [(a, float(np.interp(a, u, y))) for a in np.arange(0.0, end - 0.02, 0.04)]
+
+
 def write(path, c, s, pieces):
     """The left half's skin (indexed, a part per triangle) and the loose pieces, for pack.mjs."""
     blob, head = [], {'arrays': {}, 'pieces': []}
@@ -77,7 +122,7 @@ def write(path, c, s, pieces):
     put('label', s.label[keep], np.uint32)
     head['names'] = s.names
     size = lambda o: (np.array([q[:2] for q in o]).max(0) - np.array([q[:2] for q in o]).min(0)).round(4).tolist()
-    head['meta'] = {'spec': c.spec, 'wheelR': c.R, 'rearR': c.rear_r or c.R, 'length': c.L, 'head': size(c.head), 'tail': size(c.tail_lamp), 'track': 0.85 * c.WIDTH / 2, 'axle': c.a, 'doors': door_lines(c), 'parted': bool(c.hinges)}
+    head['meta'] = {'spec': c.spec, 'wheelR': c.R, 'rearR': c.rear_r or c.R, 'length': c.L, 'head': size(c.head), 'tail': size(c.tail_lamp), 'track': 0.85 * c.WIDTH / 2, 'axle': c.a, 'doors': door_lines(c), 'parted': bool(c.hinges), 'panels': panels(c)}
     for i, p in enumerate(q for p in pieces for q in (p, getattr(p, 'extra', None)) if q is not None):
         P, NN, U = p.arrays()
         put(f'P{i}', P, np.float32)

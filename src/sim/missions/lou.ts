@@ -367,10 +367,13 @@ const delivery: MissionDef = {
     const buyer = m.spawnCharacter('mission', at.x, at.z, 'stand');
     buyer.heading = Math.atan2(drop.x - at.x, drop.z - at.z);
     const deal = m.failIf(() => buyer.removed || !buyer.alive, 'The buyer is dead.');
-    yield* m.intro([
-      [MAMA_LOU, "One of my boys dropped a package in a Midtown parking lot. Don't ask what's in it."],
-      [MAMA_LOU, 'Buyer waits in Hillcrest. He gets nervous, he walks. Move it!'],
-    ]);
+    yield* m.meet(
+      [
+        [MAMA_LOU, "One of my boys dropped a package in a Midtown parking lot. Don't ask what's in it."],
+        [MAMA_LOU, 'Buyer waits in Hillcrest. He gets nervous, he walks. Move it!'],
+      ],
+      { gift: 'note', insert: 2 },
+    );
     const cruiser = patrol(m, pick, 14);
     const there = onTheWay(m, {
       when: [

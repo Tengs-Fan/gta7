@@ -9,6 +9,7 @@ import { quantize } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 import { io } from '../pipeline.mjs';
+import { paintLips } from './lips.mjs';
 import { EXTMeshoptCompression } from '@gltf-transform/extensions';
 
 const raw = process.argv[2];
@@ -50,9 +51,10 @@ async function person(name) {
   const file = `${out}${name.toLowerCase()}.glb`;
   let color, normal;
   if (files.includes(`${name}.color.rgba`)) {
-    const image = (kind) => sharp(readFileSync(`${raw}/${name}.${kind}.rgba`), { raw: { width: w, height: h, channels: 4 } });
-    color = await image('color').webp({ quality: 80, alphaQuality: 80, effort: 6 }).toBuffer();
-    normal = await image('normal').removeAlpha().resize(w / 2, h / 2).webp({ quality: 78, effort: 6 }).toBuffer();
+    const image = (px) => sharp(px, { raw: { width: w, height: h, channels: 4 } });
+    const bytes = (kind) => readFileSync(`${raw}/${name}.${kind}.rgba`);
+    color = await image(await paintLips(name, bytes('color'), w, h)).webp({ quality: 80, alphaQuality: 80, effort: 6 }).toBuffer();
+    normal = await image(bytes('normal')).removeAlpha().resize(w / 2, h / 2).webp({ quality: 78, effort: 6 }).toBuffer();
   } else {
     // Exported without its textures: the atlas it already has.
     const had = (await io.readBinary(readFileSync(file))).getRoot().listMaterials()[0];
@@ -94,6 +96,8 @@ const CLIPS = {
   run_neutral_01: { fps: 30 }, run_fast_01: { fps: 30 }, run_extremefemale: { fps: 30 },
   idle_neutral_01: { fps: 10 }, idle_neutral_02: { fps: 10 }, idle_waiting_01: { fps: 10, max: 16 }, idle_look_around_01: { fps: 10 },
   gestic_talk_neutral_01: { fps: 10, max: 16 }, gestic_talk_relaxed_01: { fps: 10, max: 16 }, gestic_listen_neutral_01: { fps: 10, max: 12 },
+  gestic_talk_angry_01: { fps: 15, max: 16 }, gestic_talk_angry_02: { fps: 15, max: 16 }, gestic_listen_angry_01: { fps: 10, max: 12 },
+  gestic_talk_nervous_01: { fps: 15, max: 14 }, gestic_listen_nervous_01: { fps: 10, max: 12 },
   cell_phone_talk_01: { fps: 10, max: 12 }, cell_phone_textmessage: { fps: 10, max: 12 }, wave_01: { fps: 15 },
   sit_chair_idle_neutral_01: { fps: 10, max: 14 }, sit_chair_idle_relaxed_01: { fps: 10, max: 14 },
   sit_down_chair_01: { fps: 15, once: true }, sit_stand_up_chair_01: { fps: 15, once: true },
@@ -109,8 +113,15 @@ const mix = (a, b, t) => {
   const l = Math.hypot(...q);
   return q.map((v) => v / l);
 };
-const clips = {};
-const hands = {};
+// (Those exported are added to the ones there are: a motion not exported again stays as it is.)
+// (Those of the moods are in a file of their own, which the loading screen does not wait for.)
+const late = (name) => /_(angry|nervous)_/.test(name);
+const had = JSON.parse(readFileSync(`${out}moves.json`, 'utf8'));
+Object.assign(had.clips, JSON.parse(readFileSync(`${out}moods.json`, 'utf8')).clips);
+const clips = Object.fromEntries(Object.entries(had.clips).filter(([name]) => CLIPS[name.slice(2)]));
+const hands = had.hands;
+/** A person's bones at rest, from the scene's extras of his GLB. */
+const restOf = (name) => { const b = readFileSync(`${out}${name}.glb`); return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')).scenes[0].extras.rest; };
 let kept = 0;
 for (const f of files.filter((f) => /^[mf]_.*\.json$/.test(f)).sort()) {
   const m = JSON.parse(readFileSync(`${raw}/${f}`, 'utf8'));
@@ -126,7 +137,7 @@ for (const f of files.filter((f) => /^[mf]_.*\.json$/.test(f)).sort()) {
   let start = 0;
   if (travel > 0.1) for (let k = 0; k < n; k++) if (m.p[k][L_FOOT][2] - m.p[k][0][2] > m.p[start][L_FOOT][2] - m.p[start][0][2]) start = k;
   // Some are recorded facing off to one side: turned so the hips face ahead on the whole.
-  const rest = JSON.parse(readFileSync(`${raw}/${f[0] === 'm' ? 'Male_Adult_01' : 'Female_Adult_01'}.json`, 'utf8')).rest[0].q;
+  const rest = restOf(f[0] === 'm' ? 'male_adult_01' : 'female_adult_01')[0].q;
   let sx = 0, sz = 0;
   for (let k = 0; k < n; k++) { const d = mul(m.q[k][0], [-rest[0], -rest[1], -rest[2], rest[3]]); sx += 2 * (d[0] * d[2] + d[3] * d[1]); sz += 1 - 2 * (d[0] * d[0] + d[1] * d[1]); }
   const off = -Math.atan2(sx, sz);
@@ -152,6 +163,10 @@ for (const f of files.filter((f) => /^[mf]_.*\.json$/.test(f)).sort()) {
   clips[m.clip] = { frames, seconds: Math.round(((frames * step) / m.fps) * 1e4) / 1e4, stride: Math.round(travel * 1e4) / 1e4, ...(how.once ? { once: true } : {}), p, q: Buffer.from(Int16Array.from(q).buffer).toString('base64') };
   if (travel > 0.1) console.log(m.clip, frames, 'turned', Math.round((off * 180) / Math.PI), 'stride', travel.toFixed(2), 'speed', (travel / clips[m.clip].seconds).toFixed(2));
 }
-const json = JSON.stringify({ hands, clips });
-if (kept) writeFileSync(`${out}moves.json`, json);
+const pick = (want) => Object.fromEntries(Object.entries(clips).filter(([name]) => late(name) === want));
+const json = JSON.stringify({ hands, clips: pick(false) });
+if (kept) {
+  writeFileSync(`${out}moves.json`, json);
+  writeFileSync(`${out}moods.json`, JSON.stringify({ clips: pick(true) }));
+}
 console.log(Object.keys(clips).length, 'motions', kept, 'frames', json.length >> 10, 'KB');

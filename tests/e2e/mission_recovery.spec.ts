@@ -46,7 +46,7 @@ test.describe('mission recovery presentation', () => {
       // Start from the real post-vault script branch, then fail that retained checkpoint.
       g.sim.missions.start('big_score', { retrying: true, resume: 1 });
     });
-    await page.waitForFunction(() => (window as Api).__gta7.state().objective === 'Get in the getaway car');
+    await page.waitForFunction(() => (window as Api).__gta7.state().objective === 'Out by the back door, and into the getaway car');
     await page.evaluate(() => (window as Api).__gta7.sim.missions.active.fail('The getaway went wrong.'));
     await page.waitForFunction(() => (window as Api).__gta7.state().mission === null);
     await page.evaluate(() => (window as Api).__gta7.sim.wanted.clear());
@@ -63,7 +63,7 @@ test.describe('mission recovery presentation', () => {
     await expect(retry).toHaveAttribute('data-description', /The Big Score/);
     await page.screenshot({ path: test.info().outputPath('retained-checkpoint.png') });
     await retry.click();
-    await page.waitForFunction(() => (window as Api).__gta7.state().objective === 'Get in the getaway car');
+    await page.waitForFunction(() => (window as Api).__gta7.state().objective === 'Out by the back door, and into the getaway car');
     const state = await page.evaluate(() => {
       const g = (window as Api).__gta7;
       return { menu: g.game.menus.open, checkpoint: g.sim.missions.active.checkpointReached, retrying: g.sim.missions.active.retrying, crashed: g.state().crashed };

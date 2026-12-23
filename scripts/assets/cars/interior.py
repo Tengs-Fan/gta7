@@ -82,11 +82,11 @@ def interior(c):
     G = inside(c, G.reshape(-1, 3), sink=0.14).reshape(G.shape)
     dash.grid(G, flip=True)
     # The cowl over the driver's instruments, a centre screen and the console between the seats.
-    cushion(dash, 0.40, 0.09, 0.22, mat((side, belt + 0.035, zb + 0.10)), nu=7, nv=12)
+    cushion(dash, 0.38, 0.07, 0.20, mat((side, belt + 0.012, zb + 0.10)), nu=7, nv=12)
     con = Patch('dash', 1)
     if side:
         con.box((-0.11, floor, front - 0.45), (0.11, belt - 0.33, zb + 0.10), 0.02)
-    con.box((-0.13, belt - 0.02, zb + 0.005), (0.13, belt + 0.10, zb + 0.03), 0.008)
+    con.box((-0.13, belt - 0.02, zb + 0.005), (0.13, belt + 0.08, zb + 0.03), 0.008)
     con.whole = True
     # Door cards: the skin's own shape, set in 6 cm, with an armrest.
     # (In a piece for each door, a hair apart: the game swings the doors open with their cards.)

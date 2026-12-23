@@ -1,7 +1,7 @@
 // The fireworks in Dex's stolen vans (Heatwave). For show only: nobody is hurt by one and nothing is lit by one. The
 // simulation says where each rocket starts and bursts; the renderer and the sound draw the rest from the event.
 
-import type { Vehicle } from '../entities';
+import type { Helicopter, Vehicle } from '../entities';
 import type { MissionCtx } from './runner';
 
 export const ROCKET = { red: 0xff3326, green: 0x2fd65a, blue: 0x3a86ff, gold: 0xffb920, pink: 0xff4fc3, violet: 0x9a5bff } as const;
@@ -56,6 +56,37 @@ export function goUp(m: MissionCtx, v: Vehicle, rockets: number, colors: readonl
       launch(m, from, { x, y: from.y + 17 + roll(n, 8) * 14, z }, color, 1);
     }
     if (n >= rockets) m.unwatch(id);
+  });
+}
+
+/** Dex's crate (Last Call): this many rockets, all of them at the helicopter. */
+const CRATE_ROCKETS = 26;
+const HIT_BY = 4;
+
+/** What is in the crate goes up at `h`: it bursts all round the helicopter, wherever that has got to; `hit` at the fourth of it. */
+export function crateUp(m: MissionCtx, from: { x: number; y: number; z: number }, h: Helicopter, colors: readonly number[], hit: () => void): void {
+  let n = 0;
+  let wait = 0;
+  let first = Infinity;
+  const id = m.watch((dt) => {
+    first -= dt;
+    if (first <= 0) {
+      first = Infinity;
+      hit();
+    }
+    wait -= dt;
+    if (n >= CRATE_ROCKETS) {
+      if (first === Infinity) m.unwatch(id);
+      return;
+    }
+    if (wait > 0) return;
+    wait = 0.08 + roll(n, 21) * 0.16;
+    n++;
+    const flight = Math.min(FLIGHT[1], Math.max(FLIGHT[0], Math.hypot(h.pos.x - from.x, h.pos.y - from.y, h.pos.z - from.z) / CLIMB));
+    if (n === HIT_BY) first = flight;
+    const a = roll(n, 22) * Math.PI * 2;
+    const d = 5 + roll(n, 23) * 9;
+    launch(m, from, { x: h.pos.x + h.vel.x * flight + Math.cos(a) * d, y: h.pos.y + (roll(n, 24) - 0.45) * 12, z: h.pos.z + h.vel.z * flight + Math.sin(a) * d }, colors[n % colors.length]!, n % 5 === 0 ? 1 : 0.6);
   });
 }
 

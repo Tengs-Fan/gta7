@@ -36,6 +36,7 @@ function until(sim: Sim, pred: () => boolean, max: number, each?: () => void): n
 
 const MEETINGS: Array<[ContactId, string, string[]]> = [
   ['lou', 'wheels', []],
+  ['lou', 'delivery', ['wheels']],
   ['lou', 'repo', ['wheels', 'delivery']],
   ['dex', 'loose_lips', ['wheels', 'delivery', 'repo']],
   ['vera', 'shadow_play', CHAPTER1],
@@ -277,6 +278,27 @@ describe('scenes', () => {
     // She has more work, and is still there to give it.
     expect(sim.missions.people.person('lou')).not.toBeNull();
     expect(sim.missions.offers().map((d) => d.id)).toEqual(['delivery']);
+  });
+
+  it('still at her door after a job, he hears of the next one from her, once; not if he has gone', () => {
+    for (const stays of [true, false]) {
+      const { sim } = at('lou', []);
+      const said: string[] = [];
+      sim.events.on('subtitle', (e) => e.speaker === 'Mama Lou' && said.push(e.text));
+      const bay = missionSpots(sim.world).louBay;
+      teleport(sim, bay.x + 40, bay.z);
+      sim.missions.start('wheels');
+      until(sim, () => sim.missions.active!.objectiveText === 'Steal a car', 30);
+      sim.seat(sim.player, sim.spawnVehicle('sedan', bay.x, bay.z, 0), 0);
+      until(sim, () => sim.missions.active === null, 30);
+      const spot = poiOf(sim, 'lou');
+      teleport(sim, spot.x + (stays ? 0 : 30), spot.z);
+      said.length = 0;
+      step(sim, 14);
+      expect(said.filter((l) => /^You still here/.test(l)).length).toBe(stays ? 1 : 0);
+      expect(sim.missions.active).toBeNull();
+      expect(sim.missions.offers().map((d) => d.id)).toEqual(['delivery']);
+    }
   });
 
   it('Vera is indoors while her door is fought over, and out again after', () => {

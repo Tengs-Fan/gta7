@@ -93,6 +93,9 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | ph-roof_slates_03 | roof_slates_03 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/roof_slates_03 | CC0 |  |  |
 | bake-shingles | Roof shingles cut from roof_slates_03 with scripts/assets/bake/shingles.py | this project, from a Poly Haven scan | https://polyhaven.com/a/roof_slates_03 | CC0 |  | tex.shingles.albedo, tex.shingles.normal, tex.shingles.orm |
 | acg-Foliage001 | Foliage001 (ambientCG, 1K) | ambientCG | https://ambientcg.com/a/Foliage001 | CC0 |  |  |
+| acg-Marble014 | Marble014 (ambientCG, 1K) | ambientCG | https://ambientcg.com/a/Marble014 | CC0 |  |  |
+| acg-Marble016 | Marble016 (ambientCG, 1K) | ambientCG | https://ambientcg.com/a/Marble016 | CC0 |  |  |
+| acg-Travertine009 | Travertine009 (ambientCG, 1K) | ambientCG | https://ambientcg.com/a/Travertine009 | CC0 |  |  |
 | ph-palm_bark | palm_bark (Poly Haven texture, 1K) | Charlotte Baglioni | https://polyhaven.com/a/palm_bark | CC0 |  | tex.palm_bark.albedo, tex.palm_bark.normal |
 | bake-palmfrond | Palm frond laid out with scripts/assets/bake/palmfrond.py from the blades of Foliage001 | this project, from an ambientCG scan | https://ambientcg.com/a/Foliage001 | CC0 |  | tex.palm_frond.albedo |
 | own-bikes | The motorbikes, modelled by scripts/assets/bikes (sport.py, scooter.py) in Blender's Python | this project | scripts/assets/bikes/sport.py | CC0 |  | veh.bike.scooter, veh.bike.sportbike |
@@ -115,11 +118,11 @@ The bodies and motions under `src/assets/people/` are converted by `scripts/asse
 
 | Library | Author | Source | License | Used by |
 | --- | --- | --- | --- | --- |
-| Microsoft Rocketbox avatar library | Microsoft | https://github.com/microsoft/Microsoft-Rocketbox | MIT | people/*.glb, people/moves.json |
+| Microsoft Rocketbox avatar library | Microsoft | https://github.com/microsoft/Microsoft-Rocketbox | MIT | people/*.glb, people/moves.json, people/moods.json |
 
 ## Places
 
-The shops one walks into, under `src/assets/places/`, are modelled and lit by `scripts/assets/places`; their labels, signs and posters are drawn there for the game, and the guns on the gun shop's wall are the game's own. What they take from others is Poly Haven's, all CC0, in the table above: ph-CashRegister_01, ph-croissant, ph-carrot_cake, ph-painted_plaster_wall, ph-wood_floor, ph-floor_tiles_06.
+The shops and the bank one walks into, under `src/assets/places/`, are modelled and lit by `scripts/assets/places`; their labels, signs and posters are drawn there for the game, and the guns on the gun shop's wall are the game's own. What they take from others is Poly Haven's and ambientCG's, all CC0, in the table above: ph-CashRegister_01, ph-croissant, ph-carrot_cake, ph-potted_plant_02, ph-painted_plaster_wall, ph-wood_floor, ph-floor_tiles_06, and for the bank acg-Marble014, acg-Marble016, acg-Travertine009.
 
 ## Speech
 

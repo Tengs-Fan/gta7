@@ -6,6 +6,7 @@ import type * as THREE from 'three';
 import type { VehicleKind } from '../sim/specs';
 import { carBody, carFile } from './carBodies';
 import type { DoorLines } from './carDoors';
+import type { PanelLines } from './carPanels';
 import { LAMP_ID, type Pt } from './vehicleGeometry';
 
 /**
@@ -67,6 +68,8 @@ export interface CarModel {
   /** The rear wheels' radius when bigger than the front ones' (a tractor's). */
   readonly rearR?: number;
   readonly wheelX: number;
+  /** Where its bonnet, boot lid and bumpers part from the body, for a crash to loosen them. */
+  readonly panels: PanelLines | null;
   /** Side outline of the windows: front-bottom, front-top, rear-top, rear-bottom (z, y). */
   readonly cabin: readonly Pt[];
   /** Half width of the glass at the beltline, the beltline (bottom of the side windows), the inner roof and the roof top. */
