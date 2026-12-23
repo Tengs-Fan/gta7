@@ -220,6 +220,8 @@ describe('traffic in danger', () => {
 
   it('runs the same twice', () => {
     const run = () => {
+      // (Whether a driver comes near in these 25 s is luck. Panics by seed, 1 to 12, counted in the game's own set-up: 0 1 0 0 1 0 0 0 3 0
+      // 2 0 with the pavements' plan, 0 2 0 2 1 1 0 1 0 2 0 0 without. Seed 9 has some.)
       const sim = makeSim({ ambient: true, police: true, seed: 9, streetCrime: true });
       sim.cheats.godMode = true;
       const p = sim.player;
