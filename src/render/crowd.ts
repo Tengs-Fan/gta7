@@ -190,7 +190,7 @@ const NIGHT_FACING = 0.25;
  * 4 m, spreads out: this much more of the light round him on the sides seen, and half of it all over. Without it a dark
  * face or jacket in the shade was a black shape.
  */
-const NEAR_FILL = 1.1;
+const NEAR_FILL = 1.9;
 /** How much lighter cloth and skin are drawn at a grazing angle (fadeNearLens). */
 const NAP = 0.14;
 
