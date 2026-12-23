@@ -338,6 +338,8 @@ export class Vehicle {
   lastDriver: Character | null = null;
   /** The driver ran for it and left his door standing open (sim/panic.ts), until someone drives the car again. */
   doorOpen = false;
+  /** A bus standing at a stop with its doors open: which (its place in world/busStops.ts busStops), else -1. */
+  atStop = -1;
   /** Visual / audio helpers. */
   speed = 0;
   forwardSpeed = 0;

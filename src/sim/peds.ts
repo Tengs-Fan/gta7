@@ -511,6 +511,7 @@ export class PedSystem {
       const speed = v ? Math.hypot(v.vel.x, v.vel.z) : 0;
       if (v && v.driver === s.character && speed > DODGE_SPEED) this.oncoming.push({ v, ux: v.vel.x / speed, uz: v.vel.z / speed });
     }
+    this.life.serveBuses(dt);
     for (const c of sim.characters) {
       if (c.removed || !c.brain || c.isLaw || c.isPlayer) continue;
       this.life.leavePost(c, c.brain);
