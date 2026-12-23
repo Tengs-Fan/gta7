@@ -125,6 +125,9 @@ class Front {
   }
 }
 
+/** How far (m) behind the wall a front's `backs` stand: behind the deepest doorway. */
+const BACK = 1.2;
+
 /** The batches of the kit's ground floors. */
 export class ShopKit {
   /** Joinery, boards, awnings, steps: vertex coloured, weathered, two-sided. */
@@ -137,10 +140,17 @@ export class ShopKit {
   readonly glass = new GeoBuilder(true, true);
   readonly signs = new GeoBuilder(true, true);
 
+  /** The back of every front, behind its deepest doorway: hides what stands behind the building (buildings.ts depthFirst), never drawn. */
+  readonly backs = new GeoBuilder();
+
   /** Starts a front: what is drawn next belongs to it, and changes between near and far with it. */
   private front(f: FrontFrame): Front {
     for (const b of [this.trim, this.fine, this.covers]) b.open((f.ax + f.bx) / 2, (f.az + f.bz) / 2);
-    return new Front(this.trim.near, f, this.trim.far);
+    const w = new Front(this.trim.near, f, this.trim.far);
+    // Short of the corners, where it would stand before the next wall's set-back panes.
+    const [a, b, h] = [BACK, w.len - BACK, f.y1 - f.y0];
+    if (b > a) w.quad([[a, -BACK, 0], [b, -BACK, 0], [b, -BACK, h], [a, -BACK, h]], [0, 0, 1, 0, 1, 1, 0, 1], [0, 0, 0], this.backs);
+    return w;
   }
 
   /** A shop's front, its door the other way round when `flip`; returns its doorway for the lamps. */

@@ -975,7 +975,7 @@ export function rippleCubicTaps(st: number): { p0: number; p1: number; g0: numbe
  * still filters that way. seaTile(uv): the tile, as that cubic where a pixel spans less than a texel (RIPPLE_CUBIC_TEXELS),
  * else as the one filtered tap it always was (the cubic's four taps in place of it, not on top). seaTileNear(uv, cubic):
  * the tile, as the cubic by the share cubic (for the tile's slow samples, magnified everywhere). Call them in uniform
- * control flow (their derivatives). Compiled only into High's program (SEA_NEAR, see patchSeaMaterial): elsewhere both
+ * control flow (their derivatives), or behind a test at whose edge their weight is nought. Compiled only into High's program (SEA_NEAR, see patchSeaMaterial): elsewhere both
  * are the one bilinear read, so Medium's and Low's shaders are as they were.
  */
 const SEA_TILE_GLSL = /* glsl */ `
@@ -1104,8 +1104,11 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
     seaFoamAmt = seaFoam( vSeaXZ, seaDepth, seaSh, seaBrk, seaW.surfDepth, seaNoise, uSeaAmp, seaPx, seaCyc, seaW.deep ) * mix( 1.0, 0.18, lake );
     // The whitewater is a net of threads, pushed about by the ripples' own noise.
     if ( seaFoamAmt > 0.0 ) seaFoamAmt = foamLace( vSeaXZ + ( ( seaNoise - 0.5 ) * 0.9 + uFoamDrift * 6.0 ) * smoothstep( 0.02, 0.25, seaDepth ), seaFoamAmt, seaPx );
+    // No whitecap stands in the shallows, and no ripple layer is read where it has faded out (below).
+    if ( seaDepth > 0.5 ) {
     float seaLace = seaTile( vSeaXZ * 0.21 + uFoamDrift.yx * 4.0 ).y;
     seaFoamAmt = max( seaFoamAmt, seaWhitecap( seaW.steep, seaW.spread, seaW.most, seaNoise, seaLace, seaPx ) * smoothstep( 0.5, 2.0, seaDepth ) );
+    }
   }
 #endif
   // A breaker's face darkens as it rears up before it breaks.
@@ -1169,15 +1172,15 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
     // A third, finer ripple layer, turned and drifting its own way (uFoamDrift wraps at 1: whole tiles of this layer).
     float seaKeptC = ${kept(c.tile)};
     vec2 seaCuv = mat2( ${n(c.cos)}, ${n(-c.sin)}, ${n(c.sin)}, ${n(c.cos)} ) * seaRippleUv * ${n(cScale)} + uFoamDrift.yx * 3.0;
-    seaS += ( seaTile( seaCuv ).xy * 2.0 - 1.0 ) * seaNormalScale * ${n(c.weight)} * seaKeptC;
+    if ( seaKeptC > 0.0 ) seaS += ( seaTile( seaCuv ).xy * 2.0 - 1.0 ) * seaNormalScale * ${n(c.weight)} * seaKeptC;
     // A fourth layer at the first one's scale, turned the other way (uFoamDrift times a whole number wraps by whole tiles).
     float seaKeptD = ${kept(RIPPLE_A_TILE / d.scale)};
     vec2 seaDuv = mat2( ${n(d.cos)}, ${n(d.sin)}, ${n(-d.sin)}, ${n(d.cos)} ) * seaRippleUv * ${n(d.scale)} - uFoamDrift * 2.0 + vec2( 0.37, 0.71 );
-    seaS += ( seaTile( seaDuv ).xy * 2.0 - 1.0 ) * seaNormalScale * ${n(d.weight)} * seaKeptD;
+    if ( seaKeptD > 0.0 ) seaS += ( seaTile( seaDuv ).xy * 2.0 - 1.0 ) * seaNormalScale * ${n(d.weight)} * seaKeptD;
     // The fine capillary ripples, near the camera only.
     float seaKeptE = ${kept(e.tile)};
     vec2 seaEuv = mat2( ${n(e.cos)}, ${n(-e.sin)}, ${n(e.sin)}, ${n(e.cos)} ) * seaRippleUv * ${n(eScale)} + uFoamDrift * 5.0;
-    seaS += ( seaTile( seaEuv ).xy * 2.0 - 1.0 ) * seaNormalScale * ${n(e.weight)} * seaKeptE;
+    if ( seaKeptE > 0.0 ) seaS += ( seaTile( seaEuv ).xy * 2.0 - 1.0 ) * seaNormalScale * ${n(e.weight)} * seaKeptE;
     // A layer at normal scale s has a mean square slope of (WATER_TILT s)^2; the first two sum to one layer's.
     seaLost += ${n(WATER_TILT * WATER_TILT)} * seaNormalScale.x * seaNormalScale.x * (
       ${n(RIPPLE_AB_GAIN * RIPPLE_AB_GAIN)} * ( 1.0 - seaKeptAB * seaKeptAB ) + ${n(c.weight * c.weight)} * ( 1.0 - seaKeptC * seaKeptC )

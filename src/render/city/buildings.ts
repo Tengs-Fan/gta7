@@ -1,6 +1,7 @@
 // Buildings: facades, storefront frontages, roofs, signs and the night-window shaders.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { attractionOf } from '../../world/attractions';
@@ -269,6 +270,19 @@ function mirrored(uv: readonly [number, number, number, number]): [number, numbe
   return [uv[2], uv[1], uv[0], uv[3]];
 }
 
+/**
+ * The buildings' walls laid down as depth alone, before anything is shaded: a few thousand triangles in one draw. The city is
+ * drawn in cells far larger than a building, which no order sorts nearest first, so what stands behind a wall would be
+ * shaded in full and painted over. Pushed a hair back, so that the walls themselves and what hangs on them still pass.
+ */
+export function depthFirst(geo: THREE.BufferGeometry): THREE.Mesh {
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ colorWrite: false, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 }));
+  m.name = 'walls-depth';
+  m.renderOrder = -1;
+  m.matrixAutoUpdate = false;
+  return m;
+}
+
 /** Every texture the building materials sample (facade walls, glass and night masks, the storefront atlases). */
 export function buildingTextures(view: CityView): THREE.Texture[] {
   const out = new Set<THREE.Texture>();
@@ -436,17 +450,27 @@ export function buildBuildings(view: CityView): void {
   view.group.add(cityLights.group);
   // The stepped landmark's setbacks are the only walls whose roof stands over every tier's roof in the city: those are floodlit.
   const flood = Math.max(...layout.buildings.flatMap((b) => b.tiers.map((t) => t.y1))) + 0.3;
+  const solid: THREE.BufferGeometry[] = [];
+  const outline = (geo: THREE.BufferGeometry): void => {
+    if (view.software || geo.getAttribute('position').count === 0) return;
+    const g = new THREE.BufferGeometry().setIndex(geo.index!.clone());
+    g.setAttribute('position', geo.getAttribute('position').clone());
+    solid.push(g);
+  };
   STYLES.forEach((style, i) => {
     const mat = kit ? createStreetFacade(style, 0, nu, bu, flood) : createFacadeMaterial(style, 100 + i, nu, bu, flood);
     view.materials.facades.set(style, mat);
     const geo = builders.get(style)!.build();
+    outline(geo);
     if (geo.getAttribute('position').count > 0) view.add(geo, mat, { shadow: true, name: `facade-${style}` });
     for (let k = 1; kit && k < STREET_WALLS[style].length; k++) {
       const more = walls.get(`${style}/${k}`);
       if (!more) continue;
       const m = createStreetFacade(style, k, nu, bu, flood);
       view.materials.facadeWalls.push(m);
-      view.add(more.build(), m, { shadow: true, name: `facade-${style}` });
+      const wall = more.build();
+      outline(wall);
+      view.add(wall, m, { shadow: true, name: `facade-${style}` });
     }
   });
   // Two-sided: from the street a pitched roof's eaves, rakes and the attic gap above the walls are seen
@@ -475,6 +499,7 @@ export function buildBuildings(view: CityView): void {
     const signMat = shopSignMaterial(bu, nu);
     view.addLod(shops.trim, trimMat, 'shop-kit');
     const fineMat = shopTrimMaterial(bu);
+    outline(shops.backs.build());
     view.addLod(shops.fine, fineMat, 'shop-fine');
     view.highDetail.push(fineMat);
     view.addLod(shops.covers, trimMat, 'shop-awnings', true);
@@ -482,6 +507,11 @@ export function buildBuildings(view: CityView): void {
     view.add(shops.signs.build(), signMat, { split: true, name: 'shop-signs' });
     view.kitTextures.push(...(glassMat.userData.textures as THREE.Texture[]), signMat.map!);
     withGrime(decorMat, 'grime');
+  }
+  if (solid.length) {
+    const depth = depthFirst(mergeGeometries(solid)!);
+    view.group.add(depth);
+    for (const g of solid) g.dispose();
   }
   const reliefMat = view.surface('concrete');
   // A neutral albedo retains the per-building finish; concrete supplies microrelief.
