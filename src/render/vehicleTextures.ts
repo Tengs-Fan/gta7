@@ -20,6 +20,12 @@ export const FINISH_UV: Readonly<Record<string, readonly [number, number]>> = {
   cloth: [0.078, 0.422],
   dash: [0.422, 0.422],
   carpet: [0.422, 0.422],
+  // (The working vehicles' stripes and lamps.)
+  red: [0.25, 0.078],
+  white: [0.25, 0.422],
+  lime: [0.578, 0.078],
+  blue: [0.922, 0.078],
+  amber: [0.75, 0.422],
 };
 
 /** A shared atlas gives rubber, polished trim, plates and mirrors their own physically based surface response. */
@@ -53,7 +59,8 @@ export function exteriorTextures(): { color: THREE.Texture; surface: THREE.Textu
   }
   // The authored cars' finishes (FINISH_UV): moulded plastic and gloss black in the rubber cell's lower corners, the dark of
   // shut lines and grilles and bright chrome in the metal cell's upper ones.
-  for (const [x, y, color, roughness, metalness] of [[216, 472, '#1c1e20', 0.6, 0], [40, 472, '#08090a', 0.07, 0], [296, 296, '#020202', 0.95, 0], [472, 296, '#dfe2e4', 0.09, 1]] as const) {
+  for (const [x, y, color, roughness, metalness] of [[216, 472, '#1c1e20', 0.6, 0], [40, 472, '#08090a', 0.07, 0], [296, 296, '#020202', 0.95, 0], [472, 296, '#dfe2e4', 0.09, 1],
+    [128, 472, '#a51212', 0.3, 0], [128, 296, '#d6d8d6', 0.3, 0], [296, 472, '#a9c21a', 0.3, 0], [472, 472, '#173f8c', 0.3, 0], [384, 296, '#c9871a', 0.25, 0]] as const) {
     ctx.fillStyle = color;
     ctx.fillRect(x - 24, y - 24, 48, 48);
     mat.fillStyle = `rgb(255,${Math.round(roughness * 255)},${Math.round(metalness * 255)})`;

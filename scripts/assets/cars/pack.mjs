@@ -127,6 +127,7 @@ function compact(name, idx, P, N, U) {
 }
 
 function piecesLevel(car, level, k, whole) {
+  const big = level.loose > 1;
   const by = new Map();
   for (const p of car.pieces) {
     if (p.whole !== whole || p.lod < k || p.P.length === 0) continue;
@@ -135,12 +136,44 @@ function piecesLevel(car, level, k, whole) {
     let w = weld(p.P, p.wall ? smoothNormals(p.P, p.N) : p.N, p.U);
     const soft = ['cloth', 'dash', 'carpet'].includes(p.name);
     if (k > 0 || p.wall || soft) {
-      const [idx] = MeshoptSimplifier.simplifyWithAttributes(w.index, w.P, 3, w.N, 3, [0.01, 0.01, 0.01], null, 0, (soft ? [0.0015, 0.007, 0.02] : [0.0006, 0.002, 0.012])[k], p.wall || soft ? ['ErrorAbsolute'] : ['ErrorAbsolute', 'LockBorder']);
+      const [idx] = MeshoptSimplifier.simplifyWithAttributes(w.index, w.P, 3, w.N, 3, [0.01, 0.01, 0.01], null, 0, (soft ? [0.0015, 0.007, 0.02] : [0.0006, 0.002, 0.012])[k] * level.loose, p.wall || soft || big ? ['ErrorAbsolute'] : ['ErrorAbsolute', 'LockBorder']);
       w = { ...w, index: idx };
     }
     by.get(name).push(compact(name, w.index, w.P, w.N, w.U));
   }
   return [...by].map(([name, list]) => join(name, list));
+}
+
+/**
+ * The mesh with no normal of a corner turned away from its triangle, and no triangle without an area: where normals of a
+ * triangle oppose each other there is a point between them with none, whose shading is not a number, and one such pixel
+ * blacks out the whole picture (bloom spreads it).
+ */
+function faced(g) {
+  const [P, N, U] = [Array.from(g.P), Array.from(g.N), Array.from(g.U)];
+  const index = [];
+  for (let t = 0; t < g.index.length; t += 3) {
+    const tri = [g.index[t], g.index[t + 1], g.index[t + 2]];
+    const [a, b, c] = tri.map((i) => [0, 1, 2].map((k) => P[i * 3 + k]));
+    const [u, v] = [b, c].map((q) => q.map((x, k) => x - a[k]));
+    const f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const l = Math.hypot(...f);
+    if (l < 1e-10) continue;
+    for (const i of tri) {
+      const n = [0, 1, 2].map((k) => N[i * 3 + k]);
+      if (n[0] * f[0] + n[1] * f[1] + n[2] * f[2] > 0.08 * l && Math.hypot(...n) > 0.5) {
+        index.push(i);
+        continue;
+      }
+      index.push(P.length / 3);
+      for (let k = 0; k < 3; k++) {
+        P.push(P[i * 3 + k]);
+        N.push(f[k] / l);
+      }
+      U.push(U[i * 2], U[i * 2 + 1]);
+    }
+  }
+  return { name: g.name, index: Uint32Array.from(index), P: Float32Array.from(P), N: Float32Array.from(N), U: Float32Array.from(U) };
 }
 
 function join(name, list) {
@@ -175,7 +208,10 @@ export async function packCar(raw, kind) {
   const scene = doc.createScene(kind);
   const mats = new Map();
   const tris = [];
-  LEVELS.forEach((level, k) => {
+  // (A bigger vehicle is looked at from further off, and has more of everything.)
+  const big = car.meta.length > 5.35;
+  LEVELS.forEach((base, k) => {
+    const level = { ...base, error: base.error * (big ? [2.6, 1.15, 1.4][k] : 1), loose: big ? [5, 1.6, 1.6][k] : 1 };
     const half = [...skinLevel(car, level), ...piecesLevel(car, level, k, false)];
     const names = [...new Set(half.map((g) => g.name))];
     const parts = { half: names.map((n) => join(n, half.filter((g) => g.name === n))), whole: piecesLevel(car, level, k, true) };
@@ -183,7 +219,7 @@ export async function packCar(raw, kind) {
     for (const [side, list] of Object.entries(parts)) {
       if (list.length === 0) continue;
       const mesh = doc.createMesh(`L${k}.${side}`);
-      for (const g of list) {
+      for (const g of list.map(faced)) {
         if (!mats.has(g.name)) mats.set(g.name, doc.createMaterial(g.name));
         const prim = doc.createPrimitive().setMaterial(mats.get(g.name));
         prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(g.index).setBuffer(buffer));
@@ -197,8 +233,12 @@ export async function packCar(raw, kind) {
     }
     tris.push(count);
   });
+  if (process.env.PARTS) {
+    const by = (k) => doc.getRoot().listMeshes().filter((q) => q.getName().startsWith(`L${k}`)).map((q) => `${q.getName()}: ${q.listPrimitives().map((r) => `${r.getMaterial().getName()} ${r.getIndices().getCount() / 3}`).join(', ')}`).join('\n  ');
+    console.log(`  ${by(0)}\n  ${by(1)}`);
+  }
   const m = car.meta;
-  for (const [name, x, z] of [['wheelFL', 1, 1], ['wheelFR', -1, 1], ['wheelRL', 1, -1], ['wheelRR', -1, -1]]) scene.addChild(doc.createNode(name).setTranslation([x * m.track, m.wheelR, z * m.axle]));
+  for (const [name, x, z] of [['wheelFL', 1, 1], ['wheelFR', -1, 1], ['wheelRL', 1, -1], ['wheelRR', -1, -1]]) scene.addChild(doc.createNode(name).setTranslation([x * m.track, z > 0 ? m.wheelR : (m.rearR ?? m.wheelR), z * m.axle]));
   scene.setExtras({ lamps: { head: m.head, tail: m.tail } });
   await doc.transform(reorder({ encoder: MeshoptEncoder, target: 'size' }));
   doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });

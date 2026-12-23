@@ -42,8 +42,8 @@ def interior(c):
     """Pieces for the left half (mirrored). Rows sit where the game seats people: c.rows, m ahead of the middle."""
     belt = c.belt
     floor = belt - 0.62
-    hw = c.WIDTH / 2
-    side = 0.45 * hw
+    hw = c.cab_half or c.WIDTH / 2
+    side = 0.45 * c.WIDTH / 2
     out = []
     cloth, dash = Patch('cloth', 1), Patch('dash', 1)
     front, rear = c.rows

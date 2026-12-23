@@ -28,16 +28,16 @@ const CHUNK = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
 		float along = ( ew ? at.z + d.y * reach : at.x + d.x * reach );
 		float cell = along / ${FRONT_WIDTH.toFixed(1)};
 		float id = floor( cell ) + ( ew ? 17.0 : 53.0 ) * ( ew ? sign( d.x ) : sign( d.y ) );
-		float soft = 0.25 + rough * 14.0;
-		float tall = 5.5 + 8.5 * streetHash( id );
-		tall = mix( tall, 5.5 + 8.5 * streetHash( id + 1.0 ), smoothstep( 1.0 - min( 0.02 + rough, 0.5 ), 1.0, fract( cell ) ) );
+		// (The skyline rises and falls gently: steps in it showed on a bonnet as patches.)
+		float soft = 1.6 + rough * 14.0;
+		float tall = 7.0 + 4.0 * mix( streetHash( id ), streetHash( id + 1.0 ), smoothstep( 0.0, 1.0, fract( cell ) ) );
 		float open = smoothstep( tall - soft, tall + soft, r.y * reach + 1.0 );
 		// The fronts are lit by the sky over the street; the road under them a little less.
 		vec3 ambient = textureCubeUV( envMap, envMapRotation * vec3( 0.0, 1.0, 0.0 ), 1.0 ).rgb;
 		vec3 tint = mix( vec3( 1.0, 0.82, 0.66 ), vec3( 0.82, 0.88, 0.95 ), streetHash( id + 7.0 ) );
 		float sharp = 1.0 - smoothstep( 0.08, 0.3, rough );
 		float panes = step( 0.55, fract( along / 1.9 ) ) * step( 0.42, fract( ( r.y * reach + 1.0 ) / 3.1 ) );
-		vec3 front = ambient * tint * ( 0.20 + 0.24 * streetHash( id + 3.0 ) ) * ( 1.0 - 0.55 * panes * sharp );
+		vec3 front = ambient * tint * ( 0.26 + 0.12 * streetHash( id + 3.0 ) ) * ( 1.0 - 0.55 * panes * sharp );
 		vec3 road = ambient * 0.17;
 		float below = smoothstep( 0.03 + rough * 0.4, -0.03 - rough * 0.4, r.y + 0.02 );
 		return mix( mix( front, sky, open ), road, below );

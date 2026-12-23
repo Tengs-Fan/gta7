@@ -32,6 +32,10 @@ const STYLES: Readonly<Partial<Record<VehicleKind, RimStyle>>> = {
   sports: { spokes: 5, hub: 0.075, lip: 0.055, split: 0.16, face: 0.4, side: 0.1, size: 0.76, caliper: [0.62, 0.03, 0.02] },
   muscle: { spokes: 5, hub: 0.17, lip: 0.15, split: 0, face: 0.2, side: 0.07, size: 0.73, caliper: [0.62, 0.03, 0.02] },
   pickup: { spokes: 6, hub: 0.13, lip: 0.17, split: 0, face: 0.8, side: 0.2, size: 0.62 },
+  bus: { spokes: 10, hub: 0.17, lip: 0.1, split: 0, face: 0.55, side: 0.25, size: 0.6, steel: true },
+  firetruck: { spokes: 10, hub: 0.19, lip: 0.08, split: 0, face: 0.6, side: 0.25, size: 0.6 },
+  ambulance: { spokes: 8, hub: 0.14, lip: 0.14, split: 0, face: 0.6, side: 0.2, size: 0.62 },
+  swat: { spokes: 8, hub: 0.15, lip: 0.12, split: 0, face: 0.65, side: 0.25, size: 0.58, steel: true },
   van: { spokes: 12, hub: 0.07, lip: 0.08, split: 0, face: 0.5, side: 0.2, size: 0.64, steel: true },
 };
 const PLAIN: RimStyle = { spokes: 10, hub: 0.08, lip: 0.09, split: 0, face: 0.55, side: 0.2, size: 0.62, steel: true };

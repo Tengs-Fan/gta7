@@ -158,6 +158,8 @@ export interface CarModel {
   readonly reverse: ModelLamp;
   /** The fitted model's wheel radius (the drawn tyres are this big and spin by it) and wheel x (outer track). */
   readonly wheelR: number;
+  /** The rear wheels' radius when bigger than the front ones' (a tractor's). */
+  readonly rearR?: number;
   readonly wheelX: number;
   /** Side outline of the windows: front-bottom, front-top, rear-top, rear-bottom (z, y). */
   readonly cabin: readonly Pt[];

@@ -18,9 +18,10 @@ import { TurnSignals } from './vehicleSignals';
 import { crackedGlassTexture, exteriorTextures, GLASS_TINT } from './vehicleTextures';
 import { EndRounding, exteriorGeometry, lensGeometry, lugTireGeometry, sculptBody, tailLamp, taperCabin, tireGeometry } from './vehicleDetails';
 import { carModel, LENS_UV, type CarModel, type ModelLamp, type CarParts } from './vehicleModels';
+import { mixedPaint } from './paintColors';
 import { mirrorStreet } from './streetMirror';
 import { carRim, carTyre } from './carWheels';
-import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, paintedRim, rimGeometry, routeOf, routeTexture, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearRole } from './vehicleService';
+import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';
 import type { Suspension } from './suspension';
 import { PART_LAYER, SHADOW_LAYER, type VehiclePartBatches } from './vehicleBatches';
 
@@ -291,6 +292,9 @@ export function cabinLayout(kind: VehicleKind): CabinLayout | null {
   return l;
 }
 
+/** How far ahead of the middle (m) the driver of an authored cab-forward vehicle sits (its seats: scripts/assets/cars, `rows`). */
+const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, swat: 1.0, bus: 4.25 };
+
 function computeLayout(kind: VehicleKind, prof: Profile, model: CarModel | null): CabinLayout {
   const s = VEHICLE_SPECS[kind];
   const hw = s.width / 2;
@@ -308,7 +312,8 @@ function computeLayout(kind: VehicleKind, prof: Profile, model: CarModel | null)
   const rimTop = wy + WHEEL_RADIUS * Math.cos(WHEEL_TILT);
   const shield = spanAt(prof.cabin, rimTop + 0.03);
   const wzMax = (shield ? shield[1] : ft[0]) - 0.03 - WHEEL_RADIUS * Math.sin(WHEEL_TILT);
-  const frontZ = Math.min(0.15, wzMax - WHEEL_AHEAD);
+  // (A cab ahead of the axle, as the authored van's, riot van's and bus's, seats its driver up there.)
+  const frontZ = Math.min((model?.own ? CAB_SEAT[kind] : undefined) ?? 0.15, wzMax - WHEEL_AHEAD);
   const wheel = { x: hw * 0.45, y: wy, z: Math.min(wzMax, frontZ + WHEEL_AHEAD), radius: WHEEL_RADIUS, tilt: WHEEL_TILT };
   // The rear row where its riders fire from their windows (sim/pose.ts), far enough forward that their heads, tall and
   // capped ones too, are under the roof, not the sloping rear window.
@@ -417,7 +422,7 @@ function modelProfile(kind: VehicleKind, m: CarModel): Profile {
   const top = m.beltY - BEVEL;
   const body: Pt[] = [[-half, m.bottom], [half, m.bottom], [half, top], [-half, top]];
   const base = baseProfile(kind);
-  return { body, cabin: m.cabin.map((p) => [p[0], p[1]] as Pt), cabinInset: s.width / 2 - m.cabinHalf, wheelR: m.wheelR, wheelFront: AXLE, wheelRear: -AXLE, lightY: base.lightY, panes: [], ports: [], rearSeats: base.rearSeats, drop: 0 };
+  return { body, cabin: m.cabin.map((p) => [p[0], p[1]] as Pt), cabinInset: s.width / 2 - m.cabinHalf, wheelR: m.wheelR, rearR: m.rearR, wheelFront: AXLE, wheelRear: -AXLE, lightY: base.lightY, panes: [], ports: [], rearSeats: base.rearSeats, drop: 0 };
 }
 
 function fitProfile(kind: VehicleKind, p: Profile): Profile {
@@ -1404,6 +1409,13 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
   const wheel = coarse ? new THREE.CylinderGeometry(m.wheelR, m.wheelR, 0.26, 6) : m.own ? ownWheel(kind, m.wheelR, false).tyre : tireGeometry(m.wheelR);
   if (coarse) wheel.rotateZ(Math.PI / 2);
   const rim = m.own ? ownWheel(kind, m.wheelR, false).rim : rimFor(kind, m.wheelR);
+  // A tractor's big rear wheels: broad lugged tyres on deep dished rims.
+  let [rearWheel, rearRim] = [wheel, rim];
+  if (m.rearR) {
+    rearWheel = coarse ? new THREE.CylinderGeometry(m.rearR, m.rearR, 0.26, 8).rotateZ(Math.PI / 2) : lugTireGeometry(m.rearR);
+    rearWheel.scale(REAR_TYRE_BROAD, 1, 1);
+    rearRim = rimFor(kind, m.rearR, (REAR_TYRE_BROAD - 1) * TYRE_HALF);
+  }
   const lamp: LensSize = [0.36, 0.14, 0.05];
   const reverse: LensSize = [0.18, 0.08, 0.04];
   const round = new EndRounding(kind, prof, ARCH_GAP, true);
@@ -1423,13 +1435,13 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
     exterior: coarse ? new THREE.BufferGeometry() : rich ? richFittings(near.trim, [near.lens, ...made], kind, body, inside) : m.own ? richFittings(near.trim, [near.lens], kind, body, inside) : withLenses(near.trim, [near.lens, ...made]),
     wheel,
     rim,
-    rearWheel: wheel,
-    rearRim: rim,
+    rearWheel,
+    rearRim,
     lamp,
     reverse,
     prof,
     round,
-    farWheel: m.own ? ownWheel(kind, m.wheelR, true) : null,
+    farWheel: m.own && !m.rearR ? ownWheel(kind, m.wheelR, true) : null,
     farBody: m.farPaint,
     farCabin: m.farGlass,
     farExterior: m.farTrim,
@@ -1456,6 +1468,8 @@ function wheelTrack(kind: VehicleKind, front = true): number {
   const model = carModel(kind);
   // Broad rear tyres (Profile.rearR) come in by their extra breadth, so they stay inside the spec's width.
   if (!model) return hw - 0.15 - (front || profile(kind).rearR === undefined ? 0 : (REAR_TYRE_BROAD - 1) * TYRE_HALF);
+  // (A tractor's broad rear tyres stay inside the spec's width.)
+  if (!front && model.rearR) return hw - REAR_TYRE_BROAD * TYRE_HALF - 0.01;
   return clamp(model.wheelX, TRACK_SHARE * hw - 0.045, TRACK_SHARE * hw + 0.045);
 }
 /** The physics' track as a share of the half width (roadblocks.ts wheelPoints). */
@@ -1693,9 +1707,7 @@ const burntMat = burntMaterial();
 /** A smashed lamp: dark, never lit. */
 const brokenLampMat = new THREE.MeshStandardMaterial({ color: 0x161616, emissive: 0x000000, emissiveIntensity: 0, roughness: 0.7 });
 const barBaseMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
-const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.4, metalness: 0.3 });
-/** The sheriff's cruisers (SHERIFF_COLOR): doors in the body's tan, and a gold star on each front door. */
-const sheriffDoorMat = new THREE.MeshStandardMaterial({ color: SHERIFF_COLOR, roughness: 0.4, metalness: 0.3 });
+/** The gold star on each front door of the sheriff's cruisers (SHERIFF_COLOR). */
 const starMat = new THREE.MeshStandardMaterial({ color: 0xd9a826, emissive: 0x3a2800, emissiveIntensity: 1, roughness: 0.3, metalness: 0.85 });
 const stars = new Map<VehicleKind, THREE.BufferGeometry>();
 
@@ -1872,7 +1884,7 @@ function bodyMaterial(color: number, dust = 0, rich = false): THREE.MeshPhysical
   const key = `${color}:${rich ? dust : 0}:${rich}`;
   let m = bodyMats.get(key);
   if (!m) {
-    m = new THREE.MeshPhysicalMaterial({ color, ...PAINT });
+    m = new THREE.MeshPhysicalMaterial({ color: mixedPaint(color), ...PAINT });
     if (rich) {
       m.userData.dust = dust;
       m.onBeforeCompile = dustPatch;
@@ -1886,6 +1898,17 @@ function bodyMaterial(color: number, dust = 0, rich = false): THREE.MeshPhysical
   }
   return m;
 }
+
+/** Panels painted in a colour of their own, in the body's finish: a cruiser's white doors and roof, the sheriff's tan ones. */
+function panelPaint(color: number): THREE.MeshPhysicalMaterial {
+  const m = new THREE.MeshPhysicalMaterial({ color, ...PAINT });
+  m.onBeforeCompile = paintPatch;
+  m.customProgramCacheKey = () => 'vehicle-paint';
+  keepsPatches(m);
+  return m;
+}
+const stripeMat = panelPaint(0xd9dad8);
+const sheriffDoorMat = panelPaint(SHERIFF_COLOR);
 
 const taxiSignMat = new THREE.MeshStandardMaterial({ map: taxiSignTexture(), emissiveMap: taxiSignTexture(), emissive: 0xffffff, emissiveIntensity: 0.4 });
 
@@ -2180,8 +2203,9 @@ export class VehicleView {
       this.sirenRed = red;
       this.sirenBlue = blue;
       // The cruiser's bar stands on its painted roof panel (see addRoof).
-      const roofY = kind === 'swat' ? 0.95 * s.height : roofTop(kind);
-      const barZ = kind === 'swat' ? s.length * 0.3 : -0.1 * s.length;
+      const armoured = kind === 'swat' ? (a.model?.own ? SWAT_BAR : { y: 0.95 * s.height, z: 0.3 * s.length }) : null;
+      const roofY = armoured ? armoured.y : roofTop(kind);
+      const barZ = armoured ? armoured.z : -0.1 * s.length;
       const base = new THREE.Mesh(sharedBox(s.width * 0.7, 0.08, 0.32), barBaseMat);
       base.position.set(0, roofY + 0.04, barZ);
       const r = new THREE.Mesh(sharedBox(s.width * 0.32, 0.14, 0.28), red);
@@ -2230,7 +2254,10 @@ export class VehicleView {
     }
     // The service vehicles' gear (spec data) are plain boxes too, so the loop below batches them.
     const flashBase: THREE.MeshStandardMaterial[] = [];
+    // (An authored body carries its ladder, stripes and lamps itself, or in ownGear.)
+    const own = a.model?.own ? ownGear(kind) : null;
     for (const gear of s.gear ?? []) {
+      if (own && gearReplaced(kind, gear)) continue;
       const mat = new THREE.MeshStandardMaterial({ color: gear.color, emissive: gear.emissive ?? 0x000000, emissiveIntensity: gear.emissive === undefined ? 0 : 1.6, roughness: 0.4, metalness: 0.3 });
       if (kind === 'tractor') this.beacon = mat;
       else if (gear.emissive !== undefined) flashBase.push(mat);
@@ -2242,7 +2269,7 @@ export class VehicleView {
       this.livery.push({ mesh: m, mat });
       if (gearReplaced(kind, gear)) this.tierOf.set(m, false);
     }
-    if (hasGearDetail(kind)) this.addDetailGear(kind, a, flashBase);
+    if (hasGearDetail(kind)) this.addDetailGear(kind, a, flashBase, own);
     if (kind === 'tractor') {
       // The orange SLOW MOVING VEHICLE triangle in its red border, on the back of the cab under the rear window, drawn
       // with the lamp lenses (one batch per shape).
@@ -2282,11 +2309,13 @@ export class VehicleView {
   }
 
   /** The detailed roof gear and livery of a kind (vehicleService.gearPieces), drawn near on High in place of the base gear. */
-  private addDetailGear(kind: VehicleKind, a: KindAssets, flashBase: THREE.MeshStandardMaterial[]): void {
+  private addDetailGear(kind: VehicleKind, a: KindAssets, flashBase: THREE.MeshStandardMaterial[], own: GearPiece[] | null): void {
     const s = VEHICLE_SPECS[kind];
     const prof = hasDetail(kind) ? detailProfile(kind) : a.prof;
     const roof = kind === 'swat' ? topAt(prof.body, 0.3 * s.length) + BEVEL - 0.01 : roofTop(kind);
-    const pieces = gearPieces(kind, { ...prof, paneOut: BEVEL + GLASS_LIFT }, roof);
+    const pieces = own ?? gearPieces(kind, { ...prof, paneOut: BEVEL + GLASS_LIFT }, roof);
+    // (An authored vehicle's gear is the same near and far, on every tier; a police bar has a plain version in the batches.)
+    const always = own !== null && !s.police;
     if (pieces.some((p) => p.role.startsWith('flash')) || flashBase.length > 0) {
       const lens = (c: number): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: c, emissive: 0x000000, emissiveIntensity: 1, roughness: 0.3 });
       this.flash = { a: lens(0x400000), b: lens(0x400000), white: lens(0x9a9a9a), base: flashBase, glow: null };
@@ -2301,10 +2330,10 @@ export class VehicleView {
       m.position.set(...piece.at);
       if (piece.turn) m.rotation.set(...piece.turn);
       m.name = 'gear';
-      m.visible = false;
+      m.visible = always;
       this.group.add(m);
       this.attached.push({ obj: m, base: m.position.clone() });
-      this.tierOf.set(m, true);
+      if (!always) this.tierOf.set(m, true);
       const lens = piece.role === 'sirenRed' || piece.role === 'sirenBlue' || piece.role === 'clear' || piece.role.startsWith('flash');
       if (lens) this.gearLenses.push({ mesh: m, mat, base: m.position.clone(), broken: false });
       else this.livery.push({ mesh: m, mat });

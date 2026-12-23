@@ -27,11 +27,18 @@ class Shape:
     back_bow = 0.09
 
     side_lines, gate, panels, side_panels = (), (), (), ()
+    plate_out = 0.0    # the front plate stands this far off the skin (on a bumper of its own)
     livery, bed, clad, boot_side, shelf = 0, None, None, None, None
     bars, bar_step = 'plastic', 0.034
     mirror_size, mirror_tall, mirror_cap = 1.0, 1.0, True
     fog_lamp, grille_to, bulkhead = True, 9.0, None
     bpillar = quarter = None
+    posts, screen_post = (), 0  # bars across the side windows (z), and half the width of one down the windscreen's middle
+    MESH = 0.016       # the surface's grid
+    view_y = 0.6
+    cab_half = None    # the cab's half width where it is narrower than the car's
+    arches, rear_r = True, None  # whether the wheels stand in arches; the rear ones' radius when bigger
+    reach = 2.2        # how far out the rays round an end start
 
     def extra(self, s):
         return []
@@ -149,14 +156,14 @@ class Shape:
         return self.ray((x, y, end * (self.L / 2 + 0.6)), (0, 0, -end), 0, 3)
 
     # ---- views ----------------------------------------------------------------------------------------------------------
-    def unroll(self, end, y=0.6):
-        """Arc length round the nose (or tail) at height y, from the middle, as a function of the angle about z = zc."""
-        zc = end * (self.a - 0.35)
+    def unroll(self, end):
+        """Arc length round the nose (or tail) at height `view_y`, from the middle, as a function of the angle about z = zc."""
+        zc, y = end * (self.a - 0.35), self.view_y
         phi = np.linspace(0, math.pi * 0.62, 220)
         pts = []
         for f in phi:
             d = np.array([math.sin(f), 0, end * math.cos(f)])
-            p = self.ray(np.array([0, y, zc]) + d * 2.2, -d, 0, 2.2, 500)
+            p = self.ray(np.array([0, y, zc]) + d * self.reach, -d, 0, self.reach, 500)
             pts.append(p if p is not None else [np.nan] * 3)
         pts = np.array(pts)
         ok = ~np.isnan(pts[:, 0])
@@ -185,7 +192,7 @@ class Shape:
         zc, phi, S, _ = self._un[end]
         f = np.interp(s, S, phi)
         d = np.array([math.sin(f), 0, end * math.cos(f)])
-        return self.ray(np.array([0, y, zc]) + d * 2.2, -d, 0, 2.2, 700)
+        return self.ray(np.array([0, y, zc]) + d * self.reach, -d, 0, self.reach, 700)
 
 
 def side_view(P):

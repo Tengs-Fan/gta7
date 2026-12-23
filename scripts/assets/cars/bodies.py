@@ -460,7 +460,7 @@ class Van(Sedan):
     mirror_size, mirror_tall, mirror_cap = 1.1, 1.9, False
 
     def setup(s):
-        s.top = Curve([(-2.6, 2.33), (-2.3, 2.375), (-1.0, 2.395), (0.2, 2.39), (0.6, 2.345), (0.85, 2.23), (1.1, 2.0), (1.45, 1.62), (1.70, 1.35), (1.9, 1.215), (2.15, 1.12), (2.4, 1.03), (2.56, 0.93)], 0.06)
+        s.top = Curve([(-2.6, 2.33), (-2.3, 2.375), (-1.0, 2.395), (0.3, 2.39), (0.72, 2.345), (0.98, 2.23), (1.24, 2.0), (1.55, 1.62), (1.76, 1.36), (1.93, 1.215), (2.15, 1.12), (2.4, 1.03), (2.56, 0.93)], 0.06)
         s.crown = Curve([(-2.6, 0.045), (0.2, 0.045), (0.9, 0.09), (1.6, 0.13), (2.1, 0.10), (2.55, 0.08)], 0.1)
         s.plan = Curve([(-2.55, -0.03), (-2.2, -0.01), (-1.0, 0.0), (0.6, 0.0), (1.2, -0.012), (1.7, -0.04), (2.1, -0.085), (2.55, -0.16)], 0.12)
         s.sect = Curve([(0.1, 0.93), (0.24, 0.965), (0.36, 0.995), (0.5, 1.002), (0.7, 1.008), (0.95, 1.012), (1.2, 1.005), (1.5, 0.985), (1.8, 0.955), (2.1, 0.915), (2.3, 0.885), (2.5, 0.85)], 0.02)
@@ -471,7 +471,7 @@ class Van(Sedan):
         s.creases = [(Curve([(-2.5, 1.12), (0.4, 1.10), (1.6, 1.02), (2.3, 0.90)], 0.1), Curve([(-2.5, 0.008), (1.0, 0.008), (1.8, 0.004), (2.3, 0)], 0.08), 0.05),
                      (Curve([(-2.5, 0.60), (2.3, 0.60)], 0.05), Curve([(-2.5, 0.006), (1.0, 0.006), (1.2, 0)], 0.05), 0.05)]
 
-    dlo = [(1.60, 1.25, 0.04), (1.28, 1.58, 0.3), (0.90, 1.965, 0.08), (0.42, 1.985, 0.06), (0.38, 1.6, 0.3), (0.38, 1.245, 0.05), (1.0, 1.215, 0.6)]
+    dlo = [(1.66, 1.25, 0.04), (1.40, 1.58, 0.3), (1.04, 1.975, 0.08), (0.42, 1.985, 0.06), (0.38, 1.6, 0.3), (0.38, 1.245, 0.05), (1.0, 1.215, 0.6)]
     bpillar = quarter = None
     screen = [(0.0, 2.165, 0), (0.70, 2.125, 0.08), (0.79, 1.75, 0.4), (0.86, 1.335, 0.06), (0.0, 1.285, 0)]
     back = [(0.0, 1.95, 0), (0.0, 1.95, 0), (0.0, 1.95, 0)]
@@ -488,7 +488,7 @@ class Van(Sedan):
     bonnet_side = [(0.80, 2.15), (0.82, 2.0), (0.835, 1.85), (0.845, 1.72)]
     cowl, cowl_x = None, 0
     doors = [
-        [(1.13, 0.36), (1.13, 0.55), (1.28, 0.78), (1.60, 0.98), (1.72, 1.10), (1.70, 1.21)],
+        [(1.13, 0.36), (1.13, 0.55), (1.28, 0.78), (1.62, 0.98), (1.76, 1.10), (1.75, 1.21)],
         [(0.30, 0.36), (0.30, 0.8), (0.30, 1.4), (0.31, 2.02), (0.40, 2.07), (0.86, 2.05)],
     ]
     door_foot = [(1.13, 0.36), (0.30, 0.36)]
@@ -499,10 +499,10 @@ class Van(Sedan):
     bumper_f = [(1.12, 0.66), (1.5, 0.66)]
     bumper_r = [(1.0, 0.60), (1.35, 0.60)]
     plate_f, plate_r = 0.62, 0.78
-    mirror = (1.36, 1.36)
+    mirror = (1.44, 1.36)
     exhausts = []
     belt = 1.235
-    rows, dash, shelf = (0.62, None), (1.68, 1.10), None
+    rows, dash, shelf = (0.72, None), (1.74, 1.18), None
     bulkhead = 0.30
 
     def roof(s, z):
@@ -532,8 +532,9 @@ def two_sided(p):
     return q
 
 
-def build(c, h=0.016):
+def build(c, h=None):
     """The body's surface cut into parts, and the loose pieces."""
+    h = h or c.MESH
     s = Surface(c, (0, 0.05, -c.L / 2 - 0.06), (c.HW + 0.09, c.H + 0.06, c.L / 2 + 0.06), h)
     pieces = []
     a, R = c.a, c.R
@@ -542,7 +543,7 @@ def build(c, h=0.016):
 
     # Wheel arches: openings in the flank.
     Ra = R + c.ARCH
-    for zc in (a, -a):
+    for zc in (a, -a) if c.arches else ():
         fn = lambda P, zc=zc: np.hypot(P[:, 1] - R, P[:, 2] - zc) - Ra
         s.region_fn('hole', fn, lambda P, zc=zc: (np.abs(P[:, 2] - zc) < Ra + 0.1) & (P[:, 0] > 0.52))
     # Underside.
@@ -557,6 +558,8 @@ def build(c, h=0.016):
     for q in (c.bpillar, c.quarter):
         if q:
             s.region('black', side_view, np.array(q), flankside, over=('glass',))
+    for z in c.posts:
+        s.region_fn('black', lambda P: np.abs(P[:, 2] - z) - 0.035, flankside, over=('glass',))
     for name, pts, end in (('screen', c.screen, 1), ('back', c.back, -1)):
         if not pts:
             continue
@@ -564,7 +567,7 @@ def build(c, h=0.016):
         foot = pts[-1][1]
         # Where the glasshouse's own slope comes down to the outline's foot: nothing beyond it (the bonnet, the boot lid).
         zs = np.linspace(c.zmid + end * 0.3, end * half, 800)
-        zf = zs[np.nonzero(c.roof(zs) < foot - 0.012)[0][0]] if (c.roof(zs) < foot - 0.012).any() else end * half
+        zf = zs[np.nonzero(c.roof(zs) < foot - 0.012)[0][0]] if (c.roof(zs) < foot - 0.012).any() else end * (half + 0.05)
         bow = c.screen_bow if end > 0 else c.back_bow
         where = lambda P: (end * (P[:, 2] - c.zmid) > 0.25) & (P[:, 1] > foot - 0.05) & (end * (P[:, 2] - zf) < -bow * (P[:, 0] / 0.7) ** 2 * (1 if end > 0 else -1) + 0.03)
         # The glass's foot, as a line across the car: a wing that rises above it beside the bonnet is no window.
@@ -573,6 +576,8 @@ def build(c, h=0.016):
         p = np.vstack([p, [[-0.2, pts[-1][1]], [-0.2, pts[0][1]]]])
         s.region_fn('black', lambda P: np.maximum(np.maximum(poly_sdf(P[:, 0], P[:, 1], p) - 0.012, toe(P, 0.012)), (c.normal_x(P) - 0.56) * 0.15), where)
         s.region_fn(name, lambda P: np.maximum(np.maximum(poly_sdf(P[:, 0], P[:, 1], p) + 0.018, toe(P, -0.012)), (c.normal_x(P) - 0.50) * 0.15), where, over=('black',))
+        if end > 0 and c.screen_post:
+            s.region_fn('black', lambda P: P[:, 0] - c.screen_post, where, over=(name,))
         if end > 0 and c.cowl:
             # The black tray between the bonnet's edge and the glass.
             # (Its ends are rounded into the outline, not cut by a mask, which would leave torn triangles.)
@@ -659,6 +664,8 @@ def recesses(c, s, fv, rv):
     if s.is_('cup').any():
         out.append(s.inset(('cup',), lambda V, N: -N * 0.016, 'shade'))
     # Arch lips: the flank turned in 35 mm round each opening.
+    if not s.is_('hole').any():
+        return out
     h = s.inset(('hole',), lambda V, N: np.stack([np.full(len(V), -0.04), 0 * V[:, 1], 0 * V[:, 2]], 1), 'shade')
     out.append(h)
     return out
@@ -668,7 +675,7 @@ def fittings(c, s):
     out = []
     a, R, half = c.a, c.R, c.L / 2
     # Wheel wells: a liner over each wheel, open to the flank.
-    for zc in (a, -a):
+    for zc in (a, -a) if c.arches else ():
         p = Patch('under')
         r = R + c.ARCH + 0.004
         w = c.HW - 0.075
@@ -753,7 +760,7 @@ def plate(c, end, y, w=0.36, h=0.13):
     lo, mid, hi = (c.end_pt(0.0, y + k * h / 2, end) for k in (-1, 0, 1))
     sl = (hi[2] - lo[2]) / h
     out = max((q[2] - (mid[2] + sl * (q[1] - y))) * end for q in [c.end_pt(x, y + k * h / 2, end) for x in (0, w / 2) for k in (-1, 0, 1)])
-    z0 = mid[2] + end * (max(out, 0) + 0.012)
+    z0 = mid[2] + end * (max(out, 0) + 0.012 + (c.plate_out if end > 0 else 0))
     f = lambda x, yy: np.array([x, yy, z0 + sl * (yy - y)])
     a, b, cc, d = f(-w / 2, y - h / 2), f(w / 2, y - h / 2), f(w / 2, y + h / 2), f(-w / 2, y + h / 2)
     uv = [(0, 0), (1, 0), (1, 1), (0, 1)] if end > 0 else [(1, 0), (0, 0), (0, 1), (1, 1)]

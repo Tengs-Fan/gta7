@@ -19,6 +19,11 @@ const FILES: Readonly<Partial<Record<VehicleKind, string>>> = {
   muscle: 'veh.car.muscle',
   pickup: 'veh.car.pickup',
   van: 'veh.car.van',
+  bus: 'veh.car.bus',
+  ambulance: 'veh.car.ambulance',
+  firetruck: 'veh.car.firetruck',
+  swat: 'veh.car.swat',
+  tractor: 'veh.car.tractor',
 };
 
 export function carFile(kind: VehicleKind): string | null {
@@ -127,12 +132,14 @@ const INSIDE: ReadonlySet<string> = new Set(['cloth', 'dash', 'carpet']);
 const GLASS = ['glass', 'screen', 'back'] as const;
 
 /** The parts of one level. */
-function parts(scene: THREE.Object3D, k: number, lamps: { head: Triple; tail: Triple }, beltY: number): CarParts {
+function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: Triple; tail: Triple }, beltY: number): CarParts {
   const by = level(scene, k);
   const near = k < 2;
+  // (A dent on a big vehicle is a broad one.)
+  const spread = length > 8 ? 2.2 : length > 5.35 ? 1.4 : 1;
   const get = (n: string): Soup => {
     const s = by.get(n) ?? { p: [], n: [], t: [] };
-    return near && !INSIDE.has(n) ? split(s, COARSE.has(n) ? 0.7 : n in TONES || n === 'livery' ? MAX_EDGE : 0.45) : s;
+    return near && !INSIDE.has(n) ? split(s, (COARSE.has(n) ? 0.7 : n in TONES || n === 'livery' ? MAX_EDGE : 0.45) * spread) : s;
   };
   const merge = (list: ReadonlyArray<readonly [Soup, number]>): THREE.BufferGeometry => {
     const all: Soup = { p: [], n: [], t: [] };
@@ -290,15 +297,16 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
   const rear = slope('back');
   const roof = Math.max(front.top[1], rear?.top[1] ?? sideTop);
   const lampSizes = (scene.userData.lamps ?? { head: [0.6, 0.15, 0], tail: [0.6, 0.15, 0] }) as { head: Triple; tail: Triple };
-  const fine = parts(scene, 0, lampSizes, beltY);
-  const near = parts(scene, 1, lampSizes, beltY);
-  const far = parts(scene, 2, lampSizes, beltY);
+  const fine = parts(scene, 0, s.length, lampSizes, beltY);
+  const near = parts(scene, 1, s.length, lampSizes, beltY);
+  const far = parts(scene, 2, s.length, lampSizes, beltY);
   const box = new THREE.Box3().copy(near.paint.boundingBox!);
   let roofTopY = roof;
   const pp = near.paint.getAttribute('position');
   for (let i = 0; i < pp.count; i++) if (Math.abs(pp.getX(i)) < 0.3 && pp.getZ(i) < front.top[0] && pp.getZ(i) > (rear?.top[0] ?? z0)) roofTopY = Math.max(roofTopY, pp.getY(i));
   const tail = [lampOf(near.lens, LAMP_ID.tailLeft), lampOf(near.lens, LAMP_ID.tailRight)];
   const wheel = scene.getObjectByName('wheelFL')!.position;
+  const rearR = scene.getObjectByName('wheelRL')!.position.y;
   const rb: Pt = rear?.foot ?? [z0, beltY];
   return {
     kind,
@@ -316,6 +324,7 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
     tail,
     reverse: { at: new THREE.Vector3(tail[0]!.at.x * 0.7, tail[0]!.at.y, tail[0]!.at.z), size: [0.12, 0.06], normal: new THREE.Vector3(0, 0, -1), across: new THREE.Vector3(-1, 0, 0) },
     wheelR: wheel.y,
+    ...(rearR - wheel.y > 0.05 ? { rearR } : {}),
     wheelX: (0.85 * s.width) / 2 - 0.018,
     cabin: [front.foot, [front.top[0], roof], [rear?.top[0] ?? z0 + 0.05, roof], rb],
     cabinHalf,
