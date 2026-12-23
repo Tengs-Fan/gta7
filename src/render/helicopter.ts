@@ -6,13 +6,12 @@ import * as THREE from 'three';
 import type { Helicopter } from '../sim/entities';
 import { assets } from './assets';
 import { HEAD_COOL, type GlowKind, type LampGlow } from './lightSprites';
-import { finishU, paletteMaterial, type FinishName } from './shapeKit';
+import { gather, type GatherOptions } from './paletteModel';
+import { paletteMaterial } from './shapeKit';
 import { canvas, toTexture } from './textures/misc';
 
-/** The model's finishes in the palette; the lamps' own lenses are drawn in the plain finish nearest their glass. */
-const FINISH: Readonly<Record<string, FinishName>> = {
-  paint: 'navy', white: 'gelcoat', glass: 'window', black: 'black', mesh: 'black', gap: 'black', plastic: 'plastic', satin: 'steel', titan: 'exhaust', red: 'red', green: 'plastic', beacon: 'red', tailLight: 'gelcoat',
-};
+/** The model's finishes in the palette; its lamps' lenses are drawn in the plain finish nearest their glass. */
+const PLAIN: GatherOptions = { uv: 'none', finishes: { paint: 'navy', titan: 'exhaust', green: 'plastic', beacon: 'red', tailLight: 'gelcoat' } };
 
 /** The lamps, in the helicopter's frame: port red, starboard green, white astern, the searchlight under its belly, and the two red beacons, which flash. */
 const LAMPS: ReadonlyArray<{ kind: GlowKind; at: readonly [number, number, number]; flash?: number }> = [
@@ -41,46 +40,6 @@ export function poseHelicopter(g: THREE.Object3D, h: Helicopter): void {
   }
   const [s, c] = [Math.sin(h.heading), Math.cos(h.heading)];
   g.rotation.set(clampLean(h.vel.x * s + h.vel.z * c), h.heading, -clampLean(h.vel.x * c - h.vel.z * s));
-}
-
-/** One group's triangles of the finishes `take` picks, both halves, as one geometry with palette coordinates. */
-function gather(scene: THREE.Object3D, group: string, take: (finish: string) => boolean): THREE.BufferGeometry {
-  const [pos, nor, uvs, index]: [number[], number[], number[], number[]] = [[], [], [], []];
-  const v = new THREE.Vector3();
-  const m = new THREE.Matrix4();
-  const turn = new THREE.Matrix3();
-  const flip = new THREE.Matrix4().makeScale(-1, 1, 1);
-  scene.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const host = o.name.startsWith(group) ? o.name : (o.parent?.name ?? '');
-    const name = (o.material as THREE.Material).name;
-    if (!host.startsWith(group) || !take(name)) return;
-    const g = o.geometry as THREE.BufferGeometry;
-    const [p, n, t, idx] = [g.getAttribute('position'), g.getAttribute('normal'), g.getAttribute('uv') as THREE.BufferAttribute | undefined, g.getIndex()!];
-    const u = finishU(FINISH[name] ?? 'plastic');
-    for (const side of host.includes('half') ? [1, -1] : [1]) {
-      m.copy(o.matrixWorld);
-      if (side < 0) m.premultiply(flip);
-      turn.getNormalMatrix(m);
-      const base = pos.length / 3;
-      for (let i = 0; i < p.count; i++) {
-        v.fromBufferAttribute(p, i).applyMatrix4(m);
-        pos.push(v.x, v.y, v.z);
-        v.fromBufferAttribute(n, i).applyMatrix3(turn).normalize();
-        nor.push(v.x, v.y, v.z);
-        if (t) uvs.push(t.getX(i), t.getY(i));
-        else uvs.push(u, 0.5);
-      }
-      for (let i = 0; i < idx.count; i += 3) index.push(base + idx.getX(i), base + idx.getX(i + (side > 0 ? 1 : 2)), base + idx.getX(i + (side > 0 ? 2 : 1)));
-    }
-  });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  g.setIndex(index);
-  g.computeBoundingSphere();
-  return g;
 }
 
 /**
@@ -134,8 +93,8 @@ export function helicopterModel(): THREE.Group | null {
   const { hub, tail } = t.scene.userData as { hub: [number, number, number]; tail: [number, number, number] };
   const g = new THREE.Group();
   g.rotation.order = 'YXZ';
-  const hull = new THREE.Mesh(gather(t.scene, 'body', (n) => n !== 'livery'), paletteMaterial());
-  const name = new THREE.Mesh(gather(t.scene, 'body', (n) => n === 'livery'), new THREE.MeshStandardMaterial({ map: word(), roughness: 0.4, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
+  const hull = new THREE.Mesh(gather(t.scene, 'body', (n) => n !== 'livery', PLAIN)!, paletteMaterial());
+  const name = new THREE.Mesh(gather(t.scene, 'body', (n) => n === 'livery', { uv: 'texture' })!, new THREE.MeshStandardMaterial({ map: word(), roughness: 0.4, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
   hull.castShadow = true;
   g.add(hull, name);
   const blur = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
@@ -143,7 +102,7 @@ export function helicopterModel(): THREE.Group | null {
     const turning = new THREE.Group();
     turning.name = id;
     turning.position.set(...at);
-    const blades = new THREE.Mesh(gather(t.scene, id, () => true), paletteMaterial());
+    const blades = new THREE.Mesh(gather(t.scene, id, () => true, PLAIN)!, paletteMaterial());
     blades.castShadow = id === 'rotor';
     const disc = new THREE.Mesh(blurDisc(r, rise), blur);
     if (id === 'tailRotor') disc.geometry.rotateZ(Math.PI / 2).translate(0.04, 0, 0);

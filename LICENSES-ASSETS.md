@@ -96,6 +96,7 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | ph-palm_bark | palm_bark (Poly Haven texture, 1K) | Charlotte Baglioni | https://polyhaven.com/a/palm_bark | CC0 |  | tex.palm_bark.albedo, tex.palm_bark.normal |
 | bake-palmfrond | Palm frond laid out with scripts/assets/bake/palmfrond.py from the blades of Foliage001 | this project, from an ambientCG scan | https://ambientcg.com/a/Foliage001 | CC0 |  | tex.palm_frond.albedo |
 | own-bikes | The motorbikes, modelled by scripts/assets/bikes (sport.py, scooter.py) in Blender's Python | this project | scripts/assets/bikes/sport.py | CC0 |  | veh.bike.scooter, veh.bike.sportbike |
+| own-boats | The boats, modelled by scripts/assets/boats (boatkit.py) in Blender's Python | this project | scripts/assets/boats/boatkit.py | CC0 |  | veh.boat.cruiser, veh.boat.dinghy, veh.boat.speedboat |
 | own-helicopter | The police helicopter, modelled by scripts/assets/heli (heli.py) in Blender's Python | this project | scripts/assets/heli/heli.py | CC0 |  | air.helicopter |
 | ph-pine_bark | pine_bark (Poly Haven texture, 1K) | Dimitrios Savva | https://polyhaven.com/a/pine_bark | CC0 |  | tex.pine_bark.albedo |
 | ph-rock_face_03 | rock_face_03 (Poly Haven texture, 1K) | Dario Barresi, Rico Cilliers | https://polyhaven.com/a/rock_face_03 | CC0 |  | tex.rock_face_03.albedo |

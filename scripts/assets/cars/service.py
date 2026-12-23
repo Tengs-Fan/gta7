@@ -544,8 +544,8 @@ class FireEngine(Slab):
         for z in (-3.98, -3.2, -2.4, -1.52):
             rail(k, [(w - 0.06, 2.32, z), (w - 0.06, 2.46, z)], 0.014, 5)
         # The ladder up the back.
-        rail(k, [(0.20, 0.62, -4.13), (0.20, 2.42, -4.13)], 0.018, 5)
-        for y in np.arange(0.80, 2.4, 0.28):
+        rail(k, [(0.20, 0.98, -4.13), (0.20, 2.42, -4.13)], 0.018, 5)
+        for y in np.arange(1.08, 2.4, 0.28):
             rail(k, [(0, y, -4.13), (0.20, y, -4.13)], 0.012, 5)
         out.append(k)
         # The ladder on the roof: two rails and rungs, over dark hose.

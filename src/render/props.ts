@@ -2,7 +2,7 @@
 // live traffic signal bulbs and breakable props.
 
 import * as THREE from 'three';
-import { mooredBoat } from './boatModels';
+import { mooredCruiser } from './boatBodies';
 import { paletteMaterial } from './shapeKit';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smoothstep, type V3 } from '../core/math';
@@ -1861,9 +1861,9 @@ export class PropsView {
     this.ferris = { wheel, gondolas, lights, halos, x: p.x, y: hubY, z: p.z, rot: p.rot };
   }
 
-  /** A moored cabin cruiser on the hull and cabin the sim's colliders use (boatModels.ts mooredBoat). */
+  /** A moored cabin cruiser on the hull and cabin the sim's colliders use (boatBodies.ts). */
   private buildBoat(p: Prop): void {
-    const g = mooredBoat(p.color, paletteMaterial());
+    const g = mooredCruiser(p.color, paletteMaterial());
     g.position.set(p.x, p.y, p.z);
     g.rotation.y = p.rot + Math.PI / 2;
     this.group.add(g);
