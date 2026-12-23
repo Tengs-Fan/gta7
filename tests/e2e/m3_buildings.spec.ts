@@ -71,11 +71,12 @@ test.describe('mission 3 buildings', () => {
       if (r.tier === 'medium') expect(r.aniso as number).toBeGreaterThanOrEqual(Math.min(4, r.max as number));
       expect(r.parallax).toBe(r.tier === 'low' ? 0 : 1);
     }
-    const highs = rows.filter((r) => r.tier === 'high');
     const warm = rows[3]!;
     const last = rows[rows.length - 1]!;
-    expect(last.geometries as number).toBeLessThanOrEqual((highs[0]!.geometries as number) * 1.03);
-    expect(last.textures as number).toBeLessThanOrEqual((highs[0]!.textures as number) * 1.03);
+    // Against High's second visit, as the programs are: on the first, the people's skins are still going up one a frame (321 of
+    // 333 textures), and what a visit leaves behind shows from the second to the third.
+    expect(last.geometries as number).toBeLessThanOrEqual((warm.geometries as number) * 1.01);
+    expect(last.textures as number).toBeLessThanOrEqual((warm.textures as number) * 1.01);
     expect(last.programs as number).toBeLessThanOrEqual(warm.programs as number);
     expect(errors).toEqual([]);
   });

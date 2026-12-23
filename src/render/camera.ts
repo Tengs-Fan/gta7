@@ -221,6 +221,9 @@ const FLOOR_FALL = 9;
  */
 const PERCH_NEAR = 0.9;
 const PERCH_FAR = 1.5;
+/** In a shop's room the camera stays low, close over his shoulder, down to a boom this short (m): from under its ceiling he was all crown. */
+const PERCH_NEAR_ROOM = 0.5;
+const PERCH_FAR_ROOM = 0.72;
 const PERCH_RISE = 1.05;
 const PERCH_BACK = 0.3;
 const PERCH_PITCH = 0.81;
@@ -1216,7 +1219,7 @@ export class CameraController {
       } else {
         const turn = clamp(this.yawRate * BOOM_LEAD, -BOOM_LEAD_MAX, BOOM_LEAD_MAX);
         const ahead = this.leadFrom.set(this.target.x + p.vel.x * BOOM_LEAD_MOVE, this.target.y, this.target.z + p.vel.z * BOOM_LEAD_MOVE);
-        const soft = Math.min(room, this.sideRoom(sim, ahead, this.yaw + turn, shoulder));
+        const soft = Math.min(room, this.sideRoom(sim, ahead, this.yaw + turn, shoulder), this.shopDoorSide(sim.world, this.target, shoulder, rx, rz));
         this.pivotTo = soft;
         spring(this.pivotK, this.pivotVel, soft, soft < this.pivotK ? BOOM_IN : BOOM_OUT, dt, this.eased);
         let k = Math.min(this.eased.x, room);
@@ -1425,7 +1428,7 @@ export class CameraController {
   private perchOverShortBoom(sim: ViewState, reach: number, aiming: boolean, fresh: boolean, dt: number): number {
     const p = this.me(sim).character;
     const reticle = weaponKindOf(p.inventory.current) !== 'melee';
-    const want = reticle || aiming || p.state !== 'normal' ? 0 : 1 - smoothstep(PERCH_NEAR, PERCH_FAR, reach);
+    const want = reticle || aiming || p.state !== 'normal' ? 0 : 1 - (this.inRoom(sim.world, p.pos) ? smoothstep(PERCH_NEAR_ROOM, PERCH_FAR_ROOM, reach) : smoothstep(PERCH_NEAR, PERCH_FAR, reach));
     if (fresh) {
       this.perch = want;
       this.perchVel = 0;
@@ -1992,7 +1995,7 @@ export class CameraController {
   private footStop(sim: ViewState, from: V3, d: V3, len: number, view?: V3, sight = true): number {
     let stop = len;
     if (sim.world.grid.raycast(from.x, from.y, from.z, d.x, d.y, d.z, len, hit, blocksCamera)) stop = Math.max(0, hit.t - WALL_SKIN);
-    stop = Math.min(stop, Math.max(0, this.vehicleHit(sim, from, d, len) - BODY_SKIN));
+    stop = Math.min(stop, Math.max(0, this.vehicleHit(sim, from, d, len) - BODY_SKIN), this.shopDoorStop(sim.world, from, d, len));
     if (this.onLand) {
       stop = Math.min(stop, this.floorStop(sim.world, from, d, stop));
       // Raised ground (a ramp, a deck, a quay) between his head and the lens: the boom is drawn in short of it (in the
@@ -2017,6 +2020,39 @@ export class CameraController {
       else hi = m;
     }
     return lo;
+  }
+
+  /**
+   * sideRoom at the jambs of the shop door he is walking up to: they are too thin for the point ahead to meet, and the
+   * root came in 0.3 m in the one frame he passed them. (rx, rz): the view's right.
+   */
+  private shopDoorSide(world: StaticWorld, at: V3, shoulder: number, rx: number, rz: number): number {
+    const place = Math.abs(shoulder) < 1e-3 ? null : world.places.containing(at.x, at.z, 1);
+    if (!place || at.y > place.ceiling) return 1;
+    const { door } = place.plan;
+    const l = place.local(at.x, at.z);
+    const to = (rx * place.ux + rz * place.uz) * Math.sign(shoulder);
+    if (l.d > 0.3 || Math.abs(l.x - door.x) > door.half || Math.abs(to) < 0.3) return 1;
+    return clamp(((door.half - (l.x - door.x) * Math.sign(to)) / Math.abs(to) - SIDE_CLEAR) / Math.abs(shoulder), 0, 1);
+  }
+
+  /** Whether `at` is on the floor of a shop's room (world/shops.ts). */
+  private inRoom(world: StaticWorld, at: V3): boolean {
+    const room = world.places.containing(at.x, at.z);
+    return !!room && at.y < room.ceiling;
+  }
+
+  /**
+   * The longest boom (m) back out of the door of the shop he is in (world/shops.ts), which has no collider while it is open:
+   * as he goes in from the door it comes in after him, all of it by the time the door has shut behind him.
+   */
+  private shopDoorStop(world: StaticWorld, from: V3, d: V3, len: number): number {
+    const room = world.places.containing(from.x, from.z);
+    if (!room || from.y > room.ceiling) return len;
+    const deep = room.local(from.x, from.z).d;
+    const back = deep - room.local(from.x + d.x, from.z + d.z).d;
+    if (back <= 1e-3) return len;
+    return Math.max(0, (deep - 0.2) / back) + len * (1 - smoothstep(0.2, 1.6, deep));
   }
 
   /**

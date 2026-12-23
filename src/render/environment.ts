@@ -1347,12 +1347,15 @@ export class Environment {
       const c = camera.position;
       // The low sun still lights the fronts over a shaded street, so there the sky alone sets it.
       const high = smoothstep(0.35, 0.7, sunDir.y) * (1 - cloud);
-      const seen = eyeGain(this.canyon.openness(c.x, c.y, c.z)) * (high > 0 ? lerp(1, shadeGain(this.canyon.sunlit(c.x, c.z, camera.getWorldDirection(this.eyeDir), sunDir)), high) : 1);
+      const open = lerp(e.low * (1 + 0.58 * smoothstep(0.25, 0.02, sunDir.y)), lerp(e.noon, e.deck, cloud), smoothstep(0.25, 0.85, sunDir.y)) * (1 + 0.5 * cloud);
+      // (In a room the lamps set it, whatever the hour and the sky.)
+      const seen = this.roomEye > 0 ? (this.roomEye * e.noon) / open : eyeGain(this.canyon.openness(c.x, c.y, c.z)) * (high > 0 ? lerp(1, shadeGain(this.canyon.sunlit(c.x, c.z, camera.getWorldDirection(this.eyeDir), sunDir)), high) : 1);
       const dt = time - this.eyeTime;
       this.eyeTime = time;
       this.eyeOpen = dt >= 0 && dt < 1 && this.eyeOpen > 0 ? seen + (this.eyeOpen - seen) * Math.exp(-dt / EYE_SECONDS) : seen;
-      const day = lerp(e.low * (1 + 0.58 * smoothstep(0.25, 0.02, sunDir.y)), lerp(e.noon, e.deck, cloud), smoothstep(0.25, 0.85, sunDir.y)) * this.eyeOpen;
-      renderer.toneMappingExposure = lerp(day * (1 + 0.5 * cloud), e.night, night);
+      renderer.toneMappingExposure = lerp(open * this.eyeOpen, e.night, night);
+      // In a lit room after dark the eye closes a little.
+      if (this.roomEye > 0) renderer.toneMappingExposure *= lerp(1, 0.8, night);
     }
 
     // Each ripple sample's offset wraps by whole tiles of its own (see twoLayerRipples).
@@ -1363,6 +1366,9 @@ export class Environment {
     this.water.position.set(ox, WATER_Y, oz);
     updateSea(this.sea, time, weather.seaState ?? CALM_SEA, ox, oz);
   }
+
+  /** How far the eye opens in the room the camera is in (city/placeView.ts), 0 out of doors. */
+  roomEye = 0;
 
   /** The frame's light for the canyon volume: the sky's strength on open ground sets the baked map's, whatever it was baked from. */
   private lightCity(hours: number, night: number, cloud: number, rain: number, storm: number, haze: number, flash: number): void {

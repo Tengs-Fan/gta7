@@ -478,6 +478,17 @@ A three-car monorail runs along Cortez Canal on a beam 9.6 m up, from Northshore
   The beam has no collider at all.
 - The ride is a side activity (`src/sim/activities/monorail.ts`): E at the foot of a station's stairs, $5 as the train leaves.
 
+## Shops to walk into
+
+`PLACE_SPECS` (`src/world/shops.ts`) names ten shop fronts of the city that have a room behind them: three delis (one across from where a new game starts), two liquor stores, two diners, a clothes shop and the two city gun shops.
+A place is a front that already exists in the storefront plan (a building, a side and the front's index along it); its plan (`src/world/shopRooms.json`) gives the room's size, its door, its fittings, where the clerk stands and where the goods are, in metres across the front from the left as seen from the street and inward.
+The front's own width stretches the plan across, so one plan serves every front of its kind.
+
+- The building's collider is cut round the room: walls, a ceiling at 3.2 m, the front with a gap at the door, then the fittings, all after the building's own colliders so that every older collider keeps its id.
+- `StaticWorld.isFree` counts a room as taken for anyone not already in one, so nothing of the street's is put there.
+- Only the city of the shipped seed (`CITY_SEED`) has them; a world of another seed has none.
+- A gun shop's front is a stretch of its building's wall (`run`) round the door its point of interest marks. Bang Bang Guns & Bait in Dry Creek is still a marker on its boardwalk.
+
 ## Known limits
 
 - Bridges are decks, like the pier: boats cannot pass under them, so the canal is for looking at from a boat rather than for sailing through, and a swimmer passing under a bridge climbs out onto it.

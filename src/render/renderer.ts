@@ -9,6 +9,7 @@ import type { Character, Vehicle } from '../sim/entities';
 import { lampDarkness, lampsLit } from '../sim/lamps';
 import { VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
 import { callerMarks } from '../sim/witnesses';
+import { shopSeen } from '../sim/shops';
 import { WATER_Y } from '../world/constants';
 import { rectContains } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -74,6 +75,8 @@ export interface RenderSettings {
 }
 
 /** Vehicles below this condition smoke (as in vehicleEffects). */
+/** How far the eye opens in a shop's room by day: its lamps are well under the sun outside (city/placeView.ts). */
+const ROOM_EYE = 3;
 const SMOKE_CONDITION = 0.45;
 /**
  * The siren's light: intensity by day plus at night, and a short reach with inverse-square falloff, so it washes the
@@ -410,6 +413,7 @@ export class GameRenderer {
     this.softwareMaterials?.apply(this.regatta.mesh);
     this.softwareMaterials?.apply(this.activityFx.group);
     this.scene.add(this.streetLighting.group, this.footShadows.mesh);
+    this.crowd.smoke = (what, at, way, draw) => (what === 'tip' ? this.effects.ember(at.x, at.y, at.z, draw) : this.effects.puff(at.x, at.y, at.z, way.x * 1.5, way.y * 1.5, way.z * 1.5, 1.3, 0.03, 0.3, 0xe4e6e9, 0xc4c8ce, 0.035, -0.3, 2));
     this.scene.add(this.city.group, this.props.group, this.crowd.group, this.effects.group, this.markers.group, this.lightSprites.group, this.vehicleParts.group, this.throwView.group);
     this.lightSprites.haze.attach(this.props.group.getObjectByName('lampHalos'));
     this.softwareMaterials?.apply(this.city.group);
@@ -1418,11 +1422,11 @@ export class GameRenderer {
       this.crowd.boarding.cars = sim.vehicles;
       this.crowd.sync(sim.characters, cam.position.x, cam.position.z, dt, this.me(sim).character.id);
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId);
-      // A cow's marker only takes the E beside her: it has no beam.
+      // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
       // (Nor does any mark float in a story scene's shots.)
       const filmed = !!sim.missions.scene || !!sim.missions.opening;
-      this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
+      this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !m.indoors && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
       const objectives = filmed ? [] : [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives(), ...callerMarks(sim)];
       // One out on the sea (a regatta gate) stands on its surface, not the seabed.
       this.markers.syncObjectives(objectives, (x, z) => Math.max(WATER_Y + seaHeightAt(this.env.sea, x, z), sim.world.groundHeight(x, z)), this.time);
@@ -1434,6 +1438,12 @@ export class GameRenderer {
       this.syncLights(sim, lights);
     }
     this.effects.update(dt, this.time, this.cameraCtl.camera.position);
+    const rooms = this.city.rooms;
+    if (rooms) {
+      const afoot = sim ? sim.characters.filter((c) => !c.vehicle && Math.abs(c.pos.x - cam.position.x) < 60 && Math.abs(c.pos.z - cam.position.z) < 60).map((c) => c.pos) : [];
+      rooms.update(dt, cam, this.canyon ? this.env.frame : null, this.renderer, afoot, (p) => (sim ? shopSeen(sim, p) : null));
+      this.env.roomEye = rooms.inside ? ROOM_EYE : 0;
+    }
     this.syncLightPool();
     this.country.cull(cam.position.x, cam.position.z, this.env.fog.far);
     this.country.update(cam.position.x, cam.position.y, cam.position.z, night, this.time, hours, weather?.wind ?? NO_WIND, sim);

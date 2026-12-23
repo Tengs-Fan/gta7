@@ -14,6 +14,7 @@ import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
 import { RoadNetwork } from './roads';
 import { SidewalkGraph } from './sidewalks';
+import { addPlace, carve, Places, type Place } from './shops';
 import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './terrain';
 
 /**
@@ -49,6 +50,8 @@ export class StaticWorld {
   readonly roads: RoadNetwork;
   readonly walk: SidewalkGraph;
   readonly grid: StaticGrid;
+  /** The shops with a room to walk into (world/shops.ts). */
+  readonly places: Places;
   /** Collider id for each prop index (or -1). */
   readonly propColliders: number[] = [];
   /** The cemetery's epitaph stones (prop indices): headstones that stand whatever hits them. */
@@ -67,6 +70,7 @@ export class StaticWorld {
     this.walk = new SidewalkGraph(this.layout, this.roads);
     const b = this.layout.bounds;
     this.grid = new StaticGrid(b.worldMinX, b.worldMinZ, b.worldMaxX, b.worldMaxZ, 12);
+    this.places = new Places(this.layout);
     this.buildColliders();
     this.surfaces = buildSurfaceGrid(this.layout.decks.map((d) => d.rect), this.layout.ramps.map(rampBounds));
   }
@@ -74,7 +78,7 @@ export class StaticWorld {
   private buildColliders(): void {
     const g = this.grid;
     const country = this.layout.country;
-    for (const b of this.layout.buildings.slice(0, country.firstBuilding)) this.addBuilding(b.tiers);
+    for (const b of this.layout.buildings.slice(0, country.firstBuilding)) this.addBuilding(b);
     for (const gar of this.layout.garages.slice(0, country.firstGarage)) this.addGarage(gar);
     const parapets = this.layout.parapets;
     const props = this.layout.props;
@@ -119,7 +123,7 @@ export class StaticWorld {
     g.addBox(t.x - t.half - 0.3, t.z - t.half - 0.3, t.x + t.half + 0.3, t.z + t.half + 0.3, top + t.cab, top + t.top, 'wall');
     // Its buildings, the farms' farmhouses then Dry Creek's stores, the farms' barns and hedgerows (world/country/farms.ts),
     // and the places' and the oddities' solids (world/country/places.ts, oddities.ts).
-    for (const b of this.layout.buildings.slice(country.firstBuilding)) this.addBuilding(b.tiers);
+    for (const b of this.layout.buildings.slice(country.firstBuilding)) this.addBuilding(b);
     for (const gar of this.layout.garages.slice(country.firstGarage)) this.addGarage(gar);
     for (const h of country.farms.hedges) g.addBox(h.minX, h.minZ, h.maxX, h.maxZ, 0, HEDGE_H, 'hedge');
     // The places', then Lake Lomas's and Pinewood's (world/country/lakeland.ts), the valley's farms' (their hedgerows, then their
@@ -134,10 +138,24 @@ export class StaticWorld {
     for (const s of [...country.valley.solids, ...country.oddities.solids]) solid(s);
     // The signals on the drowned cells' corners (layout.ts drown), the last props, after every older collider.
     for (let i = this.layout.firstQuaySignal; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
+    // The shops' rooms (shops.ts), after every older collider: the ground floor of their buildings round them, and what is in them.
+    for (const [id, rooms] of this.placesByBuilding()) {
+      const b = this.layout.buildings.find((o) => o.id === id)!;
+      for (const r of carve(b.tiers[0]!, rooms)) g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, 0, Math.max(...rooms.map((p) => p.ceiling)), 'building');
+    }
+    for (const p of this.places.list) addPlace(g, p);
   }
 
-  private addBuilding(tiers: Building['tiers']): void {
-    tiers.forEach((t, i) => this.grid.addBox(t.minX, t.minZ, t.maxX, t.maxZ, i === 0 ? 0 : t.y0, t.y1, 'building'));
+  private placesByBuilding(): Map<number, Place[]> {
+    const out = new Map<number, Place[]>();
+    for (const p of this.places.list) out.set(p.spec.building, [...(out.get(p.spec.building) ?? []), p]);
+    return out;
+  }
+
+  /** A box for each tier; that of the ground floor starts over the ceiling of the shops' rooms in it. */
+  private addBuilding(b: Building): void {
+    const rooms = this.places.list.filter((p) => p.spec.building === b.id);
+    b.tiers.forEach((t, i) => this.grid.addBox(t.minX, t.minZ, t.maxX, t.maxZ, i > 0 ? t.y0 : rooms.length ? Math.max(...rooms.map((p) => p.ceiling)) : 0, t.y1, 'building'));
   }
 
   private addGarage(gar: Garage): void {
@@ -402,11 +420,13 @@ export class StaticWorld {
 
   /**
    * True when a circle at ground level overlaps no solid static collider and is not deep water (or, with
-   * allowWater, a body floating there in deep water overlaps none: a moored boat's hull blocks it).
+   * allowWater, a body floating there in deep water overlaps none: a moored boat's hull blocks it). A shop's room is
+   * free only to those already in one (`indoors`): nothing is put there for want of room in the street.
    */
-  isFree(x: number, z: number, r: number, allowWater = false): boolean {
+  isFree(x: number, z: number, r: number, allowWater = false, indoors = false): boolean {
     // NaN fails every bounds test below and would come out free.
     if (!Number.isFinite(x + z + r)) return false;
+    if (!indoors && this.places.containing(x, z, r)) return false;
     const b = this.layout.bounds;
     if (x < b.worldMinX + 1 || x > b.worldMaxX - 1 || z < b.worldMinZ + 1 || z > b.worldMaxZ - 1) return false;
     const depth = this.waterDepth(x, z);
@@ -428,7 +448,8 @@ export class StaticWorld {
   /** Searches outward in rings for a free spot near (x, z). */
   findFreeSpot(x: number, z: number, r: number, maxRadius = 30, allowWater = false): { x: number; z: number } | null {
     if (!Number.isFinite(x + z)) return null;
-    if (this.isFree(x, z, r, allowWater)) return { x, z };
+    const indoors = !!this.places.containing(x, z);
+    if (this.isFree(x, z, r, allowWater, indoors)) return { x, z };
     for (let ring = 1; ring * 1.5 <= maxRadius; ring++) {
       const rad = ring * 1.5;
       const steps = Math.max(8, Math.round(rad * 4));
@@ -436,7 +457,7 @@ export class StaticWorld {
         const a = (k / steps) * Math.PI * 2;
         const px = x + Math.cos(a) * rad;
         const pz = z + Math.sin(a) * rad;
-        if (this.isFree(px, pz, r, allowWater)) return { x: px, z: pz };
+        if (this.isFree(px, pz, r, allowWater, indoors)) return { x: px, z: pz };
       }
     }
     return null;
@@ -449,9 +470,9 @@ export class StaticWorld {
     return c.propIndex;
   }
 
-  /** Restores every broken prop (new game). */
+  /** Restores every broken prop, and opens the shops (new game). */
   resetBroken(): void {
-    for (const c of this.grid.colliders) c.broken = false;
+    for (const c of this.grid.colliders) c.broken = c.tag === 'door';
   }
 
   /** Stands every broken prop of `kind` up again (the cows at dawn, sim/farms.ts); their indices, ascending. */
