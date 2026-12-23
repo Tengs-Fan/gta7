@@ -86,6 +86,12 @@ describe('lampDarkness', () => {
     expect(darkness(23)).toBeGreaterThan(LAMPS_DARK);
     expect(darkness(12)).toBeLessThan(LAMPS_DARK);
   });
+
+  it('counts dusk as dark enough for lamps from about 17:40, before it is dark, and dawn until about 6:45', () => {
+    for (const h of [17.75, 18, 18.5, 6.5]) expect(lampDarkness(h, 0), `${h}`).toBeGreaterThan(LAMPS_DARK);
+    for (const h of [7, 9, 12, 16, 17.5]) expect(lampDarkness(h, 0), `${h}`).toBeLessThanOrEqual(LAMPS_DARK);
+    for (let h = 17; h < 22; h += 0.1) expect(lampDarkness(h + 0.1, 0)).toBeGreaterThanOrEqual(lampDarkness(h, 0));
+  });
 });
 
 describe('switchFor', () => {
@@ -105,7 +111,7 @@ describe('switchFor', () => {
   });
 });
 
-/** The emissive intensities of a view's lamp lenses, head pair then tail pair (a car has a fifth, reverse lamp). */
+/** The emissive intensities of a view's lamp lenses, head pair then tail pair (a car's reverse lamps come after them). */
 function lenses(view: VehicleView): { head: number; tail: number } {
   const lamps: THREE.Mesh[] = [];
   view.group.traverse((o) => o.name === 'lamp' && lamps.push(o as THREE.Mesh));

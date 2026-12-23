@@ -6,17 +6,21 @@
 // only the darkening has anything to act on.
 
 import * as THREE from 'three';
+import { WET_LIGHTS, type WetLightUniforms } from './lightSprites';
 import { COVER_NONE } from './rainCover';
+import { BANK_READ_GLSL, waterMirrorUniforms, type WaterMirrorUniforms } from './waterMirror';
 import { CLOUD_NOISE_SIZE, cloudNoiseTexture } from './textures';
 
 export type WetMode = 'full' | 'simple';
 
 /** How much albedo full wetness takes off, and a puddle more on top. */
-export const WET_DARKEN = 0.35;
+export const WET_DARKEN = 0.6;
 const PUDDLE_DARKEN = 0.2;
 /** Roughness at full wetness, and in a puddle. */
 export const WET_ROUGHNESS = 0.12;
 const PUDDLE_ROUGHNESS = 0.03;
+/** Soil soaks the water up: it darkens, but only its puddles shine. */
+const SOIL_ROUGHNESS = 0.6;
 /** Puddles fade in over the first 1 / PUDDLE_FADE_IN of wetness. */
 const PUDDLE_FADE_IN = 8;
 /** A roof this far above the ground keeps it dry. */
@@ -71,7 +75,7 @@ varying vec3 vWetPos;`;
 const VS_MAIN = /* glsl */ `
 vWetPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`;
 
-const FS_PARS = /* glsl */ `
+const FS_PARS = (street: boolean): string => /* glsl */ `
 uniform float uWet;
 uniform float uRainNow;
 uniform float uWetTime;
@@ -79,6 +83,16 @@ uniform float uWetMode;
 uniform sampler2D uPuddleTex;
 uniform sampler2D uCover;
 uniform vec4 uCoverRect;
+uniform vec4 uWetLightA[ ${WET_LIGHTS} ];
+uniform vec4 uWetLightC[ ${WET_LIGHTS} ];
+uniform int uWetLightN;
+uniform float uWetSoil;
+uniform float uWetNight;
+${street ? `uniform sampler2D uBankTex;
+uniform mat4 uBankView;
+uniform float uBankOn;
+uniform int uWetReads;
+${BANK_READ_GLSL}` : ''}
 varying vec3 vWetPos;
 vec2 wetHash( vec2 c ) {
   return fract( sin( vec2( dot( c, vec2( 127.1, 311.7 ) ), dot( c, vec2( 269.5, 183.3 ) ) ) ) * 43758.5453 );
@@ -89,13 +103,15 @@ const FS_ALBEDO = /* glsl */ `
 float wetK = 0.0;
 float wetPuddle = 0.0;
 vec2 wetRipple = vec2( 0.0 );
+vec2 wetNoise = vec2( 0.5 );
 float wetRipplePulse = 0.0;
 if ( uWet > 0.001 ) {
   wetK = uWet;
   if ( uWetMode > 0.5 ) {
     float roof = texture2D( uCover, ( vWetPos.xz - uCoverRect.xy ) * uCoverRect.zw ).r;
     if ( roof > vWetPos.y + ${COVER_CLEARANCE.toFixed(1)} ) wetK = 0.0;
-    float n = texture2D( uPuddleTex, vWetPos.xz * ${PUDDLE_UV_A} ).r * 0.65 + texture2D( uPuddleTex, vWetPos.xz * ${PUDDLE_UV_B} + ${PUDDLE_UV_B_OFFSET} ).r * 0.35;
+    wetNoise = vec2( texture2D( uPuddleTex, vWetPos.xz * ${PUDDLE_UV_A} ).r, texture2D( uPuddleTex, vWetPos.xz * ${PUDDLE_UV_B} + ${PUDDLE_UV_B_OFFSET} ).r );
+    float n = dot( wetNoise, vec2( 0.65, 0.35 ) );
     float th = mix( 0.8, 0.6, smoothstep( 0.35, 1.0, wetK ) );
     // Scaled by the cover-adjusted wetness: dry ground under a roof gets no puddle, however high the noise.
     wetPuddle = smoothstep( th, th + 0.05, n ) * min( 1.0, wetK * ${PUDDLE_FADE_IN.toFixed(1)} );
@@ -121,7 +137,7 @@ if ( uWet > 0.001 ) {
 }`;
 
 const FS_ROUGHNESS = /* glsl */ `
-roughnessFactor = mix( roughnessFactor, ${WET_ROUGHNESS}, wetK );
+roughnessFactor = mix( roughnessFactor, mix( ${WET_ROUGHNESS}, ${SOIL_ROUGHNESS}, uWetSoil ), wetK );
 roughnessFactor = mix( roughnessFactor, ${PUDDLE_ROUGHNESS}, wetPuddle );`;
 
 /** Water filling the surface's pores flattens WET_FLATTEN of its relief (no glitter off the normal map at roughness 0.12). */
@@ -135,7 +151,102 @@ if ( wetPuddle > 0.0 ) {
   normal = normalize( mix( normal, wetN, wetPuddle ) );
 }`;
 
-export interface WetUniforms {
+/**
+ * How far the film of water on asphalt and paving tilts from place to place (a slope, metres a metre), where it is thin
+ * over the stones and where it is deep enough to level out; and a puddle's. The tilts draw a lamp out into a streak, long
+ * towards the eye and narrow across.
+ */
+const FILM_SLOPE = [0.08, 0.035] as const;
+const PUDDLE_SLOPE = 0.022;
+/**
+ * The street mirrored as it is, out of the last frame (waterMirror.ts), where the mirrored ray has gone this far (m): about
+ * where a street's fronts stand; and the reads up and down it, this far apart (a slope), that smear it as the film does.
+ */
+const STREET_AT = 22;
+const STREET_SMEAR = 0.07;
+export const STREET_READS = 4;
+/** The share of a mirror's light that comes back off the film, broken by the stones; and off a puddle. */
+const FILM_MIRROR = 0.5;
+const PUDDLE_MIRROR = 0.95;
+/** Without that frame (Low, and what it does not show): what a street mirrors by night, against the city's mean light. */
+const NIGHT_MIRROR = 0.25;
+/** The share of the lamps' light a wet road does not scatter back, over what its darker albedo loses. */
+const LAMP_SINK = 0.25;
+/** How bright a lamp's image is against the lamp, where the water mirrors all it can: in the film, and in a puddle. */
+const FILM_IMAGE = 0.32;
+const PUDDLE_IMAGE = 0.8;
+
+/** STREET_READS reads of the last frame along the mirrored ray (uWetReads of them; fewer, farther apart, below High). */
+const FS_STREET = /* glsl */ `    if ( uBankOn > 0.5 ) {
+      float smear = ${STREET_SMEAR} * ( 1.0 - 0.85 * wetPuddle );
+      float share = 1.0 / float( uWetReads );
+      for ( int i = 0; i < ${STREET_READS}; i ++ ) {
+        if ( i >= uWetReads ) break;
+        vec4 c = bankRead( vWetPos + ( wetR + vec3( 0.0, ( ( float( i ) + 0.5 ) * 4.0 * share - 1.3 ) * smear, 0.0 ) ) * ${STREET_AT.toFixed(1)} );
+        wetStreet += c.rgb * share;
+        wetSeen += c.a * share;
+      }
+    }`;
+
+/**
+ * After the lights: the lamps, signals, car lights and lit shop fronts the water mirrors (LightSprites.wetLights). For each,
+ * the slope the water needs here to show the lamp to the eye, against the slopes it has (a normal distribution about the
+ * ripples'): the streaks' length, their taper and their place follow from that alone. Schlick's Fresnel dims what the eye
+ * looks down into, so they die out towards the camera. The film's depth, by the puddles' noise, breaks them up.
+ */
+const FS_LIGHTS = (street: boolean): string => /* glsl */ `
+#include <lights_fragment_end>
+#ifdef STANDARD
+if ( wetK > 0.0 ) {
+  float wetShine = mix( 1.0 - uWetSoil, 1.0, wetPuddle ) * wetK;
+  if ( wetShine > 0.0 ) {
+    vec3 wetV = normalize( cameraPosition - vWetPos );
+    float wetFilm = smoothstep( 0.25, 0.78, wetNoise.x * 0.4 + wetNoise.y * 0.6 );
+    float wetSl = mix( mix( ${FILM_SLOPE[0]}, ${FILM_SLOPE[1]}, wetFilm ), ${PUDDLE_SLOPE}, wetPuddle );
+    float wetGain = mix( mix( 0.45, 1.0, wetFilm ) * ${FILM_IMAGE}, ${PUDDLE_IMAGE}, wetPuddle ) * wetShine;
+    // (What the film leaves of the stones' own relief roughens the streaks' edges.)
+    vec2 wetTilt = wetRipple * 0.5 + ( ( wetNoise - 0.5 ) * 0.1 + ( vec4( normal - nonPerturbedNormal, 0.0 ) * viewMatrix ).xz * 0.35 ) * ( 1.0 - wetPuddle );
+    // The street itself. The city's light (canyonLight.ts) gives a mirror only the mean of what is lit round here, which laid
+    // a grey sheet over the road by night.
+    vec3 wetR = reflect( - wetV, normalize( vec3( wetTilt.x, 1.0, wetTilt.y ) ) );
+    wetR.y = max( abs( wetR.y ), 0.015 );
+    vec3 wetStreet = vec3( 0.0 );
+    float wetSeen = 0.0;
+${street ? FS_STREET : ''}
+    float wetF = 1.0 - max( wetV.y, 0.0 );
+    float wetF2 = wetF * wetF;
+    wetF = ( 0.02 + 0.98 * wetF2 * wetF2 * wetF ) * mix( ${FILM_MIRROR} * mix( 0.6, 1.0, wetFilm ), ${PUDDLE_MIRROR}, wetPuddle );
+    vec3 wetElse = reflectedLight.indirectSpecular * mix( 1.0, ${NIGHT_MIRROR}, uWetNight );
+    reflectedLight.indirectSpecular = mix( reflectedLight.indirectSpecular, wetStreet * wetF + wetElse * ( 1.0 - wetSeen ), wetShine );
+    // Under a lamp a wet road stays dark: the film keeps in much of the light that a dry one scatters back.
+    float wetSink = 1.0 - ${LAMP_SINK} * uWetNight * wetShine;
+    reflectedLight.directDiffuse *= wetSink;
+    reflectedLight.indirectDiffuse *= wetSink;
+    vec3 wetSum = vec3( 0.0 );
+    for ( int i = 0; i < ${WET_LIGHTS}; i ++ ) {
+      if ( i >= uWetLightN ) break;
+      vec3 l = uWetLightA[ i ].xyz - vWetPos;
+      float d = length( l );
+      l /= d;
+      vec3 h = l + wetV;
+      vec2 off = h.xz / max( h.y, 1e-3 ) - wetTilt;
+      float size = uWetLightA[ i ].w / d;
+      float s2 = wetSl * wetSl + size * size;
+      // A front as wide as a shop is a lamp's worth of light spread over its width.
+      float f = 1.0 - dot( l, h ) / length( h );
+      float f2 = f * f;
+      wetSum += uWetLightC[ i ].rgb * ( step( 0.0, l.y ) * min( 1.0, ( 0.02 + 0.98 * f2 * f2 * f ) * 2.5 ) * exp( - 0.5 * dot( off, off ) / s2 ) );
+    }
+    reflectedLight.directSpecular += wetSum * wetGain;
+  }
+}
+#endif`;
+
+export interface WetUniforms extends WetLightUniforms, WaterMirrorUniforms {
+  /** How often the wet street reads the last frame (by tier; at most STREET_READS). */
+  uWetReads: { value: number };
+  /** 0 by day .. 1 at full night. */
+  uWetNight: { value: number };
   uWet: { value: number };
   uRainNow: { value: number };
   uWetTime: { value: number };
@@ -161,24 +272,40 @@ export class WetGround {
       uPuddleTex: { value: cloudNoiseTexture() },
       uCover: { value: this.noCover },
       uCoverRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uWetLightA: { value: new Float32Array(WET_LIGHTS * 4) },
+      uWetLightC: { value: new Float32Array(WET_LIGHTS * 4) },
+      uWetLightN: { value: 0 },
+      uWetNight: { value: 0 },
+      uWetReads: { value: STREET_READS },
+      ...waterMirrorUniforms(),
     };
   }
 
-  /** Adds the patch to a ground material (before it is first drawn). */
-  patch(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  /** What the ground mirrors: the lights (LightSprites writes them each frame) and the last frame (waterMirror.ts); before the first program is built. */
+  mirror(lights: WetLightUniforms, frame: WaterMirrorUniforms): void {
+    const { uBankTex, uBankView, uBankRect, uBankOn } = frame;
+    Object.assign(this.uniforms, lights, { uBankTex, uBankView, uBankRect, uBankOn });
+  }
+
+  /**
+   * Adds the patch to a ground material (before it is first drawn); `soil`: earth, which soaks the water up and mirrors
+   * in its puddles only; `street` false: it mirrors the lights but not the last frame (a material that has no texture unit to spare).
+   */
+  patch(mat: THREE.MeshStandardMaterial, soil = false, street = true): THREE.MeshStandardMaterial {
     const uniforms = this.uniforms;
     mat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, uniforms);
+      Object.assign(shader.uniforms, uniforms, { uWetSoil: { value: soil ? 1 : 0 } });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>${VS_PARS}`)
         .replace('#include <project_vertex>', `#include <project_vertex>${VS_MAIN}`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>${FS_PARS}`)
+        .replace('#include <common>', `#include <common>${FS_PARS(street)}`)
         .replace('#include <map_fragment>', `#include <map_fragment>${FS_ALBEDO}`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${FS_ROUGHNESS}`)
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${FS_NORMAL}`);
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${FS_NORMAL}`)
+        .replace('#include <lights_fragment_end>', FS_LIGHTS(street));
     };
-    mat.customProgramCacheKey = () => 'gta7-wet-ground';
+    mat.customProgramCacheKey = () => (street ? 'gta7-wet-ground' : 'gta7-wet-ground-plain');
     this.materials.push(mat);
     return mat;
   }

@@ -6,7 +6,7 @@
 import { CITY_SEED, CURB_H } from './constants';
 import type { StaticCollider, StaticGrid } from './colliders';
 import { rectsMinus, type Building, type CityLayout, type Rect, type Side } from './layout';
-import ROOMS from './shopRooms.json';
+import ROOMS from './shopRooms.json' with { type: 'json' };
 
 export type PlaceKind = keyof typeof ROOMS;
 export type GoodsKind = 'drink' | 'snack' | 'coffee' | 'beer' | 'bottle' | 'meal' | 'outfit';

@@ -15,7 +15,7 @@ import { headlandAt, rectContains } from '../../src/world/layout';
 import { KEY_NAME, TURBINE_BASE } from '../../src/world/offshore';
 import { hillSignLetters, terrainCores } from '../../src/world/terrain';
 import { StaticWorld } from '../../src/world/staticWorld';
-import { input, makeSim, placeInCar, step, teleport, world } from './helpers';
+import { input, makeSim, placeInCar, step, teleport, world, olderColliders } from './helpers';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -75,7 +75,7 @@ describe('Turbine Row', () => {
     // as the colliders it builds with buildOffshore left out (the hill's, the attractions' and AzuraLink's among them),
     // and once more when Las Lomas County moved four of them, two lamps, a tree and a bench, out of the links' mouths.
     const first = W.propColliders[L.props.indexOf(turbines[0]!)]!;
-    expect(sha(W.grid.colliders.slice(0, first).map((c) => ({ ...c })))).toBe('ca0025d7549e165d0e149354928d618ba0357db72c9b486e0a9918ef5c8d4a19');
+    expect(sha(olderColliders(W).slice(0, first))).toBe('ca0025d7549e165d0e149354928d618ba0357db72c9b486e0a9918ef5c8d4a19');
     // After them: a pillar per turbine and the Key's palms and jetty lamp, the last props; then the solids the earlier
     // passes append past every prop (the rises' cores, the letters and the lookout's parapet, the attractions'), the
     // battery's walls, AzuraLink's pylons and stations, and last Las Lomas County's (the bridge's parapets and its arch's
@@ -111,6 +111,10 @@ describe('Turbine Row', () => {
       ...L.country.valley.solids.map((s) => s.tag),
       ...L.country.oddities.solids.map((s) => s.tag),
       ...L.props.slice(L.firstQuaySignal).map(() => 'signal'),
+      // The shops' rooms (world/shops.ts), whose own tests know them.
+      ...rest.slice(olderColliders(W).length - first, rest.length - W.parkLamps.length).map((c) => c.tag),
+      // The parks' and the promenade's lanterns, after everything older (world/parkLamps.ts).
+      ...W.parkLamps.map(() => 'lamp'),
     ]);
     for (const [i, t] of turbines.entries()) {
       const c = rest[i]!;

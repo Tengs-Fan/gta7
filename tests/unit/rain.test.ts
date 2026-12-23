@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { LightSprites, STREAK_CAPACITY } from '../../src/render/lightSprites';
+import { LightSprites, WET_LIGHTS } from '../../src/render/lightSprites';
 import { QUALITY } from '../../src/render/quality';
 import { Rain, RAIN_BOX, RAIN_CAPACITY, SOFTWARE_RAIN_DROPS } from '../../src/render/rain';
 import { buildCoverMap, COVER_NONE, coverAt } from '../../src/render/rainCover';
@@ -273,7 +273,7 @@ describe('wet ground', () => {
     expect(wet.materials.map((m) => [m.version, m.customProgramCacheKey(), m.onBeforeCompile.toString()])).toEqual(before);
     const s = compiled(wet.materials[0]!);
     expect(s.uniforms.uWet).toBe(wet.uniforms.uWet);
-    expect(s.fragmentShader).toContain('roughnessFactor = mix( roughnessFactor, 0.12, wetK )');
+    expect(s.fragmentShader).toContain('roughnessFactor = mix( roughnessFactor, mix( 0.12, 0.6, uWetSoil ), wetK )');
     expect(s.fragmentShader).toContain('wetPuddle');
     expect(s.fragmentShader).toContain('normal = normalize( mix( normal, wetN, wetPuddle ) )');
     expect(s.vertexShader).toContain('vWetPos = ( modelMatrix');
@@ -367,7 +367,8 @@ describe('wet ground', () => {
     const s = compiled(r.city.wet.materials[0]!);
     expect(s.fragmentShader).toContain('if ( roof > vWetPos.y + 0.3 ) wetK = 0.0;');
     expect(s.fragmentShader).toContain('wetPuddle = smoothstep( th, th + 0.05, n ) * min( 1.0, wetK * 8.0 );');
-    expect(s.fragmentShader).toContain('texture2D( uPuddleTex, vWetPos.xz * 0.045 ).r * 0.65 + texture2D( uPuddleTex, vWetPos.xz * 0.13 + 0.37 ).r * 0.35');
+    expect(s.fragmentShader).toContain('wetNoise = vec2( texture2D( uPuddleTex, vWetPos.xz * 0.045 ).r, texture2D( uPuddleTex, vWetPos.xz * 0.13 + 0.37 ).r );');
+    expect(s.fragmentShader).toContain('float n = dot( wetNoise, vec2( 0.65, 0.35 ) );');
     expect(s.fragmentShader).toContain('wetRipple *= 1.15 * wetPuddle * uRainNow;');
     r.dispose();
   });
@@ -381,7 +382,7 @@ describe('wet ground', () => {
     expect(lambert).toBeInstanceOf(THREE.MeshLambertMaterial);
     const s = compiled(lambert!, 'lambert');
     expect(s.uniforms.uWet).toBe(soft.r.city.wet.uniforms.uWet);
-    expect(s.fragmentShader).toContain('diffuseColor.rgb *= 1.0 - 0.35 * wetK');
+    expect(s.fragmentShader).toContain('diffuseColor.rgb *= 1.0 - 0.6 * wetK');
     expect(s.fragmentShader).not.toContain('roughnessFactor = mix');
     expect(s.fragmentShader).not.toContain('mix( normal, wetN');
     soft.r.dispose();
@@ -389,7 +390,7 @@ describe('wet ground', () => {
 });
 
 describe('wet-road streaks from street lamps and car lights', () => {
-  it('at night on a wet road: at most 64, nearest the camera; none on a dry road', () => {
+  it('at night on a wet road: at most WET_LIGHTS, in the ground\'s own shading; none on a dry road', () => {
     const { r, sim, frame } = setup('high');
     sim.clock.set(23);
     const lamp = W.layout.props.find((p) => p.kind === 'lamp' && W.layout.props.filter((q) => q.kind === 'lamp' && Math.hypot(q.x - p.x, q.z - p.z) < 60).length > 8)!;
@@ -399,20 +400,12 @@ describe('wet-road streaks from street lamps and car lights', () => {
     sim.weather.setFields({ wet: 0.9 });
     const s = frame();
     expect(s.streaks).toBeGreaterThan(0);
-    expect(s.streaks).toBeLessThanOrEqual(STREAK_CAPACITY);
-    // Brighter with more water. (The brightest streak: the one nearest the camera, which comes first, can be faded out
-    // altogether right by the lens.)
-    const brightest = (): number => {
-      const c = new THREE.Color();
-      let most = 0;
-      for (let i = 0; i < r.lightSprites.streaks.count; i++) most = Math.max(most, r.lightSprites.streaks.getColorAt(i, c).r);
-      return most;
-    };
-    const wet = brightest();
-    expect(wet).toBeGreaterThan(0);
-    sim.weather.setFields({ wet: 0.45 });
-    frame();
-    expect(brightest()).toBeLessThan(wet);
+    expect(s.streaks).toBeLessThanOrEqual(WET_LIGHTS);
+    expect(r.lightSprites.streaks.count).toBe(0);
+    // The ground's shader reads the lights LightSprites writes, and scales them by the wetness itself.
+    expect(r.city.wet.uniforms.uWetLightC).toBe(r.lightSprites.wetLights.uWetLightC);
+    expect(r.city.wet.uniforms.uWetLightN.value).toBe(s.streaks);
+    expect(Math.max(...r.lightSprites.wetLights.uWetLightC.value)).toBeGreaterThan(0);
     // By day the lamps are off.
     sim.clock.set(12);
     sim.weather.setFields({ wet: 0.9 });
@@ -420,29 +413,28 @@ describe('wet-road streaks from street lamps and car lights', () => {
     r.dispose();
   });
 
-  it('LightSprites keeps the 64 lights nearest the camera, lamps and glows together', () => {
+  it('LightSprites keeps the lights that count most, lamps and glows together, none from behind the camera, the last faded out', () => {
     const ls = new LightSprites();
     ls.wet = 1;
+    ls.look.set(1, 0);
     ls.begin(new THREE.Vector3(0, 2, 0), 800);
-    // 100 lamps at shuffled distances 1..50 m, and a glow at 12.5 m.
-    for (let i = 0; i < 100; i++) ls.offerStreakLight(((i * 37) % 100) * 0.5 + 1, 6, 0, 0.6, 0.5, 0.3);
+    // 100 lamps at shuffled distances 1..50 m ahead, as many behind, and a glow at 12.5 m.
+    for (let i = 0; i < 100; i++) for (const s of [1, -1]) ls.offerStreakLight(s * (((i * 37) % 100) * 0.5 + 4), 6, 0, 0.6, 0.5, 0.3);
     ls.addGlow({ kind: 'sirenRed', x: 0, y: 1, z: 12.5, fx: 0, fz: 0 });
     ls.finish(() => 0);
-    expect(ls.counts.streaks).toBe(64);
-    // The farthest kept lamp is the 63rd nearest (the glow takes one place).
-    let far = 0;
-    const m = new THREE.Matrix4();
-    const p = new THREE.Vector3();
-    const c = new THREE.Color();
-    let red = 0;
-    for (let i = 0; i < 64; i++) {
-      ls.streaks.getMatrixAt(i, m);
-      far = Math.max(far, Math.abs(p.setFromMatrixPosition(m).x));
-      ls.streaks.getColorAt(i, c);
-      if (c.r > 5 * c.g) red++;
-    }
-    expect(red).toBe(1);
-    expect(far).toBeLessThan(32.5);
+    expect(ls.counts.streaks).toBe(WET_LIGHTS);
+    const { uWetLightA: A, uWetLightC: C } = ls.wetLights;
+    const lights = Array.from({ length: WET_LIGHTS }, (_, i) => ({ x: A.value[i * 4]!, r: C.value[i * 4]!, g: C.value[i * 4 + 1]! }));
+    expect(lights.filter((l) => l.r > 5 * l.g).length).toBe(1);
+    expect(Math.min(...lights.map((l) => l.x))).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...lights.map((l) => l.x))).toBeLessThan(4 + WET_LIGHTS / 2);
+    // The last one kept is all but gone, so its place changes hands unseen.
+    expect(lights[WET_LIGHTS - 1]!.r).toBeLessThan(0.1 * 0.6);
+    ls.wetLimit = 8;
+    ls.begin(new THREE.Vector3(0, 2, 0), 800);
+    for (let i = 0; i < 20; i++) ls.offerStreakLight(5 + i, 6, 0, 0.6, 0.5, 0.3);
+    ls.finish(() => 0);
+    expect(ls.counts.streaks).toBe(8);
     ls.dispose();
   });
 
@@ -454,10 +446,8 @@ describe('wet-road streaks from street lamps and car lights', () => {
       ls.begin(new THREE.Vector3(0, 2, 0), 800);
       ls.addGlow({ kind: 'tail', x: 0, y: 0.8, z: 10, fx: 0, fz: 0 });
       ls.finish(() => 0);
-      const c = new THREE.Color();
-      ls.streaks.getColorAt(0, c);
       ls.dispose();
-      return c.r;
+      return ls.wetLights.uWetLightC.value[0]!;
     };
     const night = streakRed(1);
     expect(night).toBeGreaterThan(0);

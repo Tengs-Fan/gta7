@@ -203,6 +203,9 @@ const NIGHT_FACING = 0.25;
  * face or jacket in the shade was a black shape.
  */
 const NEAR_FILL = 1.9;
+/** A story scene's own light goes on past a figure's edge to the lit side by this much, soft as a big lamp's, and fades out past the pair (m). */
+const KEY_WRAP = 0.45;
+const KEY_REACH = [4.5, 7] as const;
 /** How much lighter cloth and skin are drawn at a grazing angle (fadeNearLens). */
 const NAP = 0.14;
 
@@ -230,6 +233,12 @@ if ( vViewPosition.z < ${LENS_FADE_FULL.toFixed(2)} && lensBayer4( gl_FragCoord.
   );
 }
 
+/** Where a scene's key light stands, and its light (linear). */
+export interface SceneKey {
+  readonly at: { readonly value: THREE.Vector3 };
+  readonly light: { readonly value: THREE.Color };
+}
+
 /**
  * Light bounced up off the street and the walls round a figure at night: each lamp's, a car's lamps' and the moon's
  * light where the figure stands (as it reaches him, whichever way he faces) comes back off the ground and the walls
@@ -239,11 +248,15 @@ if ( vViewPosition.z < ${LENS_FADE_FULL.toFixed(2)} && lensBayer4( gl_FragCoord.
  * at night, lit from above and from his front, was an unlit slab.) Standard materials only: the software tier lights in
  * the vertices without it.
  */
-function nightBounce(shader: THREE.WebGLProgramParametersWithUniforms, night: { value: number }): void {
+function nightBounce(shader: THREE.WebGLProgramParametersWithUniforms, night: { value: number }, key: SceneKey): void {
   shader.uniforms.crowdNight = night;
+  shader.uniforms.crowdKeyAt = key.at;
+  shader.uniforms.crowdKeyLight = key.light;
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
 uniform float crowdNight;
+uniform vec3 crowdKeyAt;
+uniform vec3 crowdKeyLight;
 // The city's light at a figure (canyonLight.ts), with what the things near him send back.
 #define GTA7_NEAR_FILL ( 1.0 + ${NEAR_FILL.toFixed(2)} * ( 0.5 + 0.5 * saturate( dot( geometryNormal, geometryViewDir ) ) ) )`)
     // Every light three adds up passes through RE_Direct: it also adds up what reaches the figure.
@@ -258,6 +271,13 @@ uniform float crowdNight;
     .replace(
       '#include <lights_fragment_maps>',
       `#include <lights_fragment_maps>
+if ( crowdKeyLight.r > 0.0 ) {
+  // A story scene's key light (Renderer.syncSceneKey), on the people in it alone.
+  vec3 crowdTo = ( viewMatrix * vec4( crowdKeyAt, 1.0 ) ).xyz - geometryPosition;
+  float crowdAway = length( crowdTo );
+  float crowdLit = saturate( ( dot( geometryNormal, crowdTo / crowdAway ) + ${KEY_WRAP.toFixed(2)} ) / ${(1 + KEY_WRAP).toFixed(2)} );
+  reflectedLight.directDiffuse += crowdKeyLight * ( crowdLit * smoothstep( ${KEY_REACH[1].toFixed(1)}, ${KEY_REACH[0].toFixed(1)}, crowdAway ) ) * BRDF_Lambert( diffuseColor.rgb );
+}
 if ( crowdNight > 0.0 ) {
   float crowdBelow = 0.5 - 0.5 * dot( geometryNormal, normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) );
   float crowdFacing = saturate( dot( geometryNormal, geometryViewDir ) );
@@ -1153,10 +1173,12 @@ export class CrowdView {
   private readonly lens = { camera: null as THREE.PerspectiveCamera | null, height: 0, tier: 'high' as QualityTier, light: null as THREE.Vector3 | null };
   /** This frame's lens, worked out once (sync): the camera's place and way, pixels per metre at a metre, the frame's corner's cosine. */
   private readonly lensNow = { at: new THREE.Vector3(), way: new THREE.Vector3(), focal: 0, corner: 1, shadow: new THREE.Vector3() };
+  /** A story scene's key light, on people alone; black without a scene. */
+  readonly sceneKey: SceneKey = { at: { value: new THREE.Vector3() }, light: { value: new THREE.Color(0, 0, 0) } };
   /** The scanned bodies that stand in for the figures here once they are loaded (avatars.ts). */
   readonly avatars = new AvatarCrowd((s) => {
     fadeNearLens(s);
-    nightBounce(s, this.nightLight);
+    nightBounce(s, this.nightLight, this.sceneKey);
   }, fadeByInstance);
   /** The height on screen (pixels) of the person being posed. */
   private tall = Infinity;
@@ -1253,7 +1275,7 @@ export class CrowdView {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors });
       m.onBeforeCompile = (shader) => {
         fadeNearLens(shader);
-        nightBounce(shader, this.nightLight);
+        nightBounce(shader, this.nightLight, this.sceneKey);
         if (shaped) shapeByInstance(shader);
         if (paint) paintShader(shader, paint.glsl, paint.masked);
         if (held) heldToParent(shader, held);
@@ -1386,7 +1408,7 @@ export class CrowdView {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors: true });
     m.onBeforeCompile = (shader) => {
       fadeNearLens(shader);
-      nightBounce(shader, this.nightLight);
+      nightBounce(shader, this.nightLight, this.sceneKey);
       farShader(shader, bones);
     };
     m.customProgramCacheKey = () => 'crowd-far';

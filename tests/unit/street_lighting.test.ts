@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { StreetLighting } from '../../src/render/streetLighting';
+import { nightSources, StreetLighting } from '../../src/render/streetLighting';
+import { contactSpot } from '../../src/sim/missions/people';
+import { wallLamps } from '../../src/world/wallLamps';
 import { world } from './helpers';
 
 describe('local street lighting', () => {
@@ -35,7 +37,7 @@ describe('local street lighting', () => {
     expect(spots.every((l) => l.intensity === 0)).toBe(true);
   });
 
-  it('keeps the six standing lamps nearest the camera, as the sorted list did, without walking a list it builds each frame', () => {
+  it('keeps the six standing lamps and lanterns nearest the camera, as the sorted list did, without walking a list it builds each frame', () => {
     const w = world();
     const lights = new StreetLighting(w);
     const spots = lights.group.children.filter((c): c is THREE.SpotLight => c instanceof THREE.SpotLight);
@@ -45,18 +47,34 @@ describe('local street lighting', () => {
       const camera = new THREE.Vector3(p.x + 7, 2, p.z - 5);
       for (let i = 0; i < 30; i++) lights.update(camera, 1, 0.1);
       // The old rule: every lamp within 44 m, by distance (the earlier of two as near), the first six.
-      const want = lamps
-        .map((i) => ({ i, d: (w.layout.props[i]!.x - camera.x) ** 2 + (w.layout.props[i]!.z - camera.z) ** 2 }))
+      const heads = [
+        ...lamps.map((i) => w.layout.props[i]!).map((q) => ({ x: q.x, z: q.z, hx: q.x + Math.sin(q.rot) * 1.55 * q.scale, hz: q.z + Math.cos(q.rot) * 1.55 * q.scale })),
+        ...w.parkLamps.map((q) => ({ x: q.x, z: q.z, hx: q.x, hz: q.z })),
+      ];
+      const want = heads
+        .map((q) => ({ q, d: (q.x - camera.x) ** 2 + (q.z - camera.z) ** 2 }))
         .filter(({ d }) => d < 44 * 44)
         .sort((a, b) => a.d - b.d)
         .slice(0, 6)
-        .map(({ i }) => w.layout.props[i]!)
-        .map((q) => `${(q.x + Math.sin(q.rot) * 1.55 * q.scale).toFixed(3)},${(q.z + Math.cos(q.rot) * 1.55 * q.scale).toFixed(3)}`)
+        .map(({ q }) => `${q.hx.toFixed(3)},${q.hz.toFixed(3)}`)
         .sort();
       const lit = spots.filter((l) => l.intensity > 0).map((l) => `${l.position.x.toFixed(3)},${l.position.z.toFixed(3)}`).sort();
       expect(lit).toEqual(want);
       checked++;
     }
     expect(checked).toBeGreaterThan(5);
+  });
+
+  it("a work lamp on Lou's garage lights the place where she talks to people, on every tier and as a spot on High", () => {
+    const w = world();
+    const [lamp] = wallLamps(w.layout);
+    const lou = contactSpot(w, w.layout.pois.find((p) => p.id === 'lou')!);
+    expect(Math.hypot(lamp!.x - lou.x, lamp!.z - lou.z)).toBeLessThan(8);
+    expect(w.lineOfSight(lamp!.x, lamp!.y, lamp!.z, lou.x, 1.6, lou.z)).toBe(true);
+    expect(nightSources(w).some((s) => s.x === lamp!.x && s.z === lamp!.z && s.dx > 0 && s.dy < 0)).toBe(true);
+    const lights = new StreetLighting(w);
+    for (let i = 0; i < 8; i++) lights.update(new THREE.Vector3(lou.x, 2, lou.z), 1, 0.1);
+    const spot = lights.group.children.find((c): c is THREE.SpotLight => c instanceof THREE.SpotLight && c.position.x === lamp!.x && c.position.z === lamp!.z);
+    expect(spot?.intensity).toBeGreaterThan(0);
   });
 });

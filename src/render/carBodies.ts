@@ -345,7 +345,6 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
     farGlass: far.glass,
     head: [lampOf(near.lens, LAMP_ID.headLeft), lampOf(near.lens, LAMP_ID.headRight)],
     tail,
-    reverse: { at: new THREE.Vector3(tail[0]!.at.x * 0.7, tail[0]!.at.y, tail[0]!.at.z), size: [0.12, 0.06], normal: new THREE.Vector3(0, 0, -1), across: new THREE.Vector3(-1, 0, 0) },
     wheelR: wheel.y,
     ...(rearR - wheel.y > 0.05 ? { rearR } : {}),
     wheelX: (0.85 * s.width) / 2 - 0.018,
