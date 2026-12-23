@@ -217,8 +217,8 @@ def deli():
     for j, z in enumerate((.14, .34, .54, .74)): box(fr, .05, L - .05, -.12, .06 - j * .035, z - .02, z, METAL, 0xc4c6c6, .3, 'b'); row(shift(fr, 0, .05 - j * .035), .07, L - .07, z, .12, .17, SWEET, r, .02)
     ce = s['counterEnd']; fe = Frame(ce['x0'], ce['d0'], 0, -1); box(fe, 0, ce['x1'] - ce['x0'] + dp, -(ce['d1'] - ce['d0']), 0, 0, h - .04, LAM, 0x8a5a34, .15, 'u'); box(fe, 0, ce['x1'] - ce['x0'] + dp + .02, -(ce['d1'] - ce['d0']), .02, h - .04, h, PLAIN, 0x4b4a46, .5)
     t = P['till']; model('CashRegister_01', t['x'], t['d'], h, 90, .36, 2200, 'till')
-    box(fr, 2.35, 2.75, -.42, -.05, h, h + .3, PLAIN, 0xd8d8d2, .8, 'u', front='posterLotto', mesh=MG); [box(shift(fr, 2.95 + k * .16, -.2), 0, .13, -.13, 0, h, h + .17 + .02 * (k % 2), GOODS, 0xf0ece0, .2, 'u', front=f'bar{k + 3}', mesh=MG, side='plain') for k in range(3)]
-    [bottle(shift(fr, .12 + k * .09, -.35), 0, 0, h, .2, .03, TINT[l], l, r) for k, l in enumerate(('label3', 'label3', 'label2'))]; box(fr, .5, .78, -.3, -.06, h, h + .012, PLAIN, 0x1c3f7a, .1)
+    box(fr, .05, .45, -.42, -.05, h, h + .3, PLAIN, 0xd8d8d2, .8, 'u', front='posterLotto', mesh=MG); [box(shift(fr, 2.95 + k * .16, -.2), 0, .13, -.13, 0, h, h + .17 + .02 * (k % 2), GOODS, 0xf0ece0, .2, 'u', front=f'bar{k + 3}', mesh=MG, side='plain') for k in range(3)]
+    [bottle(shift(fr, 2.5 + k * .09, -.3), 0, 0, h, .2, .03, TINT[l], l, r) for k, l in enumerate(('label3', 'label3', 'label2'))]; box(fr, .5, .78, -.3, -.06, h, h + .012, PLAIN, 0x1c3f7a, .1)
     # Behind him: cigarettes in their rack, spirits over it, a card on the wall.
     b = s['backbar']; fb = Frame(b['x0'], b['d0'], 1, 0); Lb = b['d1'] - b['d0']; box(fb, 0, Lb, 0, .3, 0, .9, LAM, 0x6a4a30, .15, 'bu'); box(fb, 0, Lb, 0, .3, .9, .93, PLAIN, 0x4b4a46, .4, 'b')
     for k in range(2): a = .1 + k * 1.05; box(fb, a, a + 1.0, 0, .14, 1.1, 1.62, PLAIN, 0x2a2a2e, .3, 'b', front='cigs')
@@ -309,7 +309,7 @@ def caddy(x, y, z, r):
     f = Frame(x, y, 0, -1); box(f, -.055, .055, -.045, .045, z, z + .13, METAL, 0xc0c4c6, .7, 'u'); bottle(shift(f, .1, .0), 0, 0, z, .17, .026, TINT['label13'], 'label13', r, seg=10, arc=math.pi); bottle(shift(f, .16, .02), 0, 0, z, .17, .026, TINT['label14'], 'label14', r, seg=10, arc=math.pi); [lathe(f, -.1 - k * .05, .01, z, [(.018, 0), (.016, .06), (.014, .08)], 0xe6e8ea, gloss=.6, seg=7, arc=math.pi) for k in range(2)]
 
 def diner():
-    s = SOL; red = 0x9a241e; shell(floor=TILES, ftint=0xffffff, wall=PLASTER, wtint=0xd8cdb4, dado=(1.02, WTILE, 0xffffff, 0x9a241e), header=0xcfc4aa, frame=0x8f9496, fgloss=.6); lights(2, 1, sx=1.2, sy=.3, x0=3.9, x1=3.9, y0=2.4, y1=6.2, e=2.2, col=(1, .92, .8)); r = random.Random(23)
+    s = SOL; red = 0x9a241e; shell(floor=TILES, ftint=0xffffff, wall=PLASTER, wtint=0xd8cdb4, dado=(1.02, WTILE, 0xffffff, 0x9a241e), header=0xcfc4aa, frame=0x8f9496, fgloss=.6); lights(2, 1, sx=1.2, sy=.3, x0=3.9, x1=3.9, y0=2.4, y1=6.2, e=2.6, col=(1, .93, .83)); r = random.Random(23)
     c = s['counter']; fr = Frame(c['x1'], c['d0'], 1, 0); L = c['d1'] - c['d0']; dp = c['x1'] - c['x0']; h = c['h']
     box(fr, 0, L, -dp, -.12, 0, h - .06, METAL, 0xb8bcbe, .7, 'tu'); [box(fr, 0, L, -.12, -.11, z, z + .05, PLAIN, red, .5, 'b') for z in (.2, .5, .8)]; box(fr, -.02, L + .02, -dp - .02, .1, h - .06, h, PLAIN, 0xd8d4c8, .6); box(fr, -.025, L + .025, -dp - .02, .108, h - .05, h - .012, METAL, 0xd8dcde, .85, 'tu'); box(fr, 0, L, -.12, .12, .14, .17, METAL, 0xb0b4b6, .7)
     ce = s['counterEnd']; fe = Frame(ce['x0'], ce['d0'], 0, -1); box(fe, 0, ce['x1'] - ce['x0'] + dp, -.3, 0, 0, h - .06, METAL, 0xb8bcbe, .7, 'u'); box(fe, 0, ce['x1'] - ce['x0'] + dp + .1, -.3, .03, h - .06, h, PLAIN, 0xd8d4c8, .6)
@@ -389,7 +389,7 @@ def figure(x, y, face, tint, legs, r):
 
 def clothes():
     s = SOL; shell(floor=WOOD, ftint=0xffffff, wall=PLASTER, wtint=0xe2ddd2, header=0xd8d2c6, frame=0x1c1d1e, fgloss=.35); r = random.Random(31)
-    for a, b in ((1.7, 1.8), (4.7, 1.8), (1.7, 4.6), (4.7, 4.6), (3.2, 6.6)): PANELS.append((a, b, H - .02, .5, .5, 1.7, (1, .9, .76))); [lathe(Frame(a + q * .25, b, 0, -1), 0, 0, H - .16, [(.05, 0), (.05, .12), (.02, .16)], 0x1c1d1e, gloss=.3, seg=10, arc=math.pi) or disc_under(a + q * .25, b, H - .155, .045) for q in (-1, 1)]
+    for a, b in ((1.7, 1.8), (4.7, 1.8), (1.7, 4.6), (4.7, 4.6), (3.2, 6.6)): PANELS.append((a, b, H - .02, .5, .5, 2.5, (1, .92, .8))); [lathe(Frame(a + q * .25, b, 0, -1), 0, 0, H - .16, [(.05, 0), (.05, .12), (.02, .16)], 0x1c1d1e, gloss=.3, seg=10, arc=math.pi) or disc_under(a + q * .25, b, H - .155, .045) for q in (-1, 1)]
     for y in (1.8, 4.6): box(WORLD, .4, W - .4, -y - .012, -y + .012, H - .03, H - .005, PLAIN, 0x1c1d1e, .2)
     w = s['railL']; fl = Frame(0, w['d0'], 1, 0); L = w['d1'] - w['d0']; quad(fl, [(0, .01, .0), (L, .01, .0), (L, .01, 2.15), (0, .01, 2.15)], (0, 1, 0), LAM, 0xb8966e, .1)
     n = 3

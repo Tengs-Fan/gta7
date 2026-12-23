@@ -66,7 +66,7 @@ export function jobMarkers(world: StaticWorld, label?: string): Marker[] {
   return world.places.list.flatMap((p): Marker[] => {
     const base = { radius: 0.75, color: 0xf2c94c, ref: String(p.index), indoors: true, kind: 'placeJob' as const };
     if (p.spec.kind === 'diner') return [{ ...base, id: `${p.spec.id}:dinner`, x: p.pay.x, z: p.pay.z, label: label ?? 'Press E to carry out the dinner orders' }];
-    if (p.spec.kind === 'guns') return [{ ...base, id: `${p.spec.id}:tip`, x: p.goods[2]!.x, z: p.goods[2]!.z, label: label ?? 'Press E to ask the seller about work' }];
+    if (p.spec.kind === 'guns') return [{ ...base, id: `${p.spec.id}:tip`, x: p.goods[3]!.x, z: p.goods[3]!.z, label: label ?? 'Press E to ask the seller about work' }];
     return [];
   });
 }

@@ -142,8 +142,8 @@ export class Interactions {
       const d = Math.hypot(m.x - p.pos.x, m.z - p.pos.z);
       // (Not from the roof over a shop.)
       if (d > m.radius || (m.indoors && p.pos.y > 2)) continue;
-      if (m.kind !== 'goods') return m;
-      // Shelves and stools stand close together: the nearest.
+      if (!m.indoors && m.kind !== 'goods') return m;
+      // What a shop's room has stands close together: the nearest.
       if (d < near) {
         near = d;
         shelf = m;
