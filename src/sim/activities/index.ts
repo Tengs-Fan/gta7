@@ -21,6 +21,7 @@ import { hillClimbActivity } from './hillClimb';
 import { monorailActivity } from './monorail';
 import './serviceVehicles';
 import './taxiHail';
+import { ridesAlong } from '../missions/rider';
 import type { ActivityDef, ActivityHost, ActivityJob, CancelReason, Job, Objective } from './types';
 
 export type { CabJob } from './cab';
@@ -205,8 +206,9 @@ export class Activities {
     this.startableBy(host, c, v)?.start(host, c, v);
   }
 
-  /** Whether `passenger` stays seated as `driver` takes the wheel of `v`: the running job of that driver says so. */
+  /** Whether `passenger` stays seated as `driver` takes the wheel of `v`: he rides along on a mission, or the running job of that driver says so. */
   keepsPassenger(driver: Character, v: Vehicle, passenger: Character): boolean {
+    if (ridesAlong(this.sim, passenger)) return true;
     const j = this.jobOf(driver);
     if (!j) return false;
     return getActivity(j.kind)?.keepsAboard?.(j, passenger, v) ?? false;

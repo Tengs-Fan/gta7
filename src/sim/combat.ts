@@ -1641,7 +1641,7 @@ function chestMuzzle(c: Character, fx: number, fz: number): V3 {
  * Where the occupant of seat `seat` comes out of `v`: beside his own door, on his seat's side (pose.seatSide), `across`
  * m from the centre line, level with his row (the rear seats 0.9 m back), as Sim.syncOccupant seats him.
  */
-function seatExit(v: Vehicle, seat: number, across: number): { x: number; z: number } {
+export function seatExit(v: Vehicle, seat: number, across: number): { x: number; z: number } {
   const side = seatSide(seat) * across;
   const back = seat >= 2 ? -0.9 : 0.15;
   const sx = Math.cos(v.heading);
