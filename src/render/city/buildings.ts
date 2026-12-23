@@ -17,7 +17,9 @@ import { CityLights, type CityHalo, type CityLightClass, type CityPool } from '.
 import { createStorefrontMaterial, frontKey, hasStep, lobbySeed, shopDressing, shopHours, STEP_TOP, storefrontPlan, type AwningStyle } from './storefronts';
 import { BANK_HOURS, packHours } from './openHours';
 import { BANK_ATTIC, BANK_FACE, ShopKit, shopGlassMaterial, shopSignMaterial, shopTrimMaterial, withGrime } from './shopKit';
-import { STREET_TINTS, STREET_WALLS, createStreetFacade, streetKitReady, streetWallOf } from './streetFacade';
+import { lotsOf, type HouseLot } from './houseLots';
+import { cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
+import { STREET_TINTS, STREET_WALLS, createStreetFacade, sidingPaint, streetKitReady, streetWallOf } from './streetFacade';
 import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, lampGlow, withBuildingFog, withTrimGlow } from './facadeShader';
 import {
   CELLS, CELL_DESIGN, DOOR_OPENING, DOOR_U, FACADE_LOOK, facadeWindowAt, LOBBY_GLASS, FACADE_CELL, FACADE_COLS, FACADE_ROWS, HOUSE_SILL, SHOP_AWNING_TOP, SHOP_FASCIA_FRAC, SHOPS, SWATCHES,
@@ -296,8 +298,12 @@ export function buildBuildings(view: CityView): void {
   const roofs = new GeoBuilder(true);
   const front = new GeoBuilder(true, true);
   const decor = new GeoBuilder(true);
+  // Railings, gratings and glass balustrades (ironwork.ts), with the kit.
+  const iron = kit ? new GeoBuilder(true, true) : null;
   // Seeded: the trim's own light after dark (TRIM_GLOW), 0 where it has none.
   const relief = new GeoBuilder(true, true);
+  const houses = iron ? houseBuilders(relief, iron) : null;
+  const lots = new Map(lotsOf(layout).map((l) => [l.building.id, l]));
   // The rooftop billboards' ads: one draw.
   const prints = new GeoBuilder();
   let ads = 0;
@@ -323,7 +329,8 @@ export function buildBuildings(view: CityView): void {
     const tints = allTints[b.style];
     const tint = hexToRgb(tints[Math.floor(b.tint * tints.length) % tints.length]!);
     const shade = 0.88 + rng.next() * 0.14;
-    const color = scaleRgb(tint, shade);
+    const paint = kit ? sidingPaint(b) : null;
+    const color = paint ? scaleRgb(paint, shade) : scaleRgb(tint, shade);
     // A downtown glass tower's podium (the lowest of its three tiers, 10-16 m) is in stone with a pier between every
     // bay, so the shaft above reads as a tower standing on a base.
     const podium = (b.style === 'glassBlue' || b.style === 'glassTeal') && b.tiers.length >= 3;
@@ -351,14 +358,21 @@ export function buildBuildings(view: CityView): void {
       const uv = { kind: 'facade' as const, w: tcell.w * FACADE_COLS, h: tcell.h * FACADE_ROWS, offU, offV, baseY };
       if (t === b.tiers[0] && block && street.size > 0) groundTier(view, tg, front, decor, relief, b, block, t, street, uv, tc, style, lights, shops);
       else tg.box(t.minX, t.y0, t.minZ, t.maxX, t.y1, t.maxZ, { uv, color: tc, top: false });
-      facadeRelief(relief, b, t, baseY, tc, style, officePiers(stone ? everyBay(night) : night, Math.round(offU * FACADE_COLS)));
+      facadeRelief(relief, b, t, baseY, tc, style, officePiers(stone ? everyBay(night) : night, Math.round(offU * FACADE_COLS)), !houses);
+      if (houses && b.style === 'house' && t === b.tiers[0]) {
+        if (paint) cornerBoards(houses, t, b);
+        const lot = lots.get(b.id);
+        const door = view.entrances.get(b.id);
+        if (lot && door && door.side === lot.front && b.id !== attractionOf(layout, 'farm').anchors.house) houseFront(houses, lot, door, t.y0 + b.groundH);
+      }
       const plainSides = plainStreetSides(b);
-      if (balconyEvery > 0 && !landmarks.has(b.id)) balconies(decor, b, t, baseY, plainSides, wallTone(b, color), balconyEvery);
-      if (escape && t === b.tiers[0]) fireEscape(decor, b, t, baseY, plainSides);
+      if (balconyEvery > 0 && !landmarks.has(b.id)) balconies(decor, b, t, baseY, plainSides, wallTone(b, color), balconyEvery, iron);
+      if (escape && t === b.tiers[0]) fireEscape(decor, b, t, baseY, plainSides, iron);
       // Air conditioners in some windows, not on the walls with balconies or a fire escape.
       if (b.district !== 'country' && !landmarks.has(b.id)) windowUnits(decor, b, t, baseY, balconyEvery > 0 || escape ? plainSides : []);
       if (!kit && b.style === 'house' && b.district !== 'country') houseShutters(relief, t, baseY, b.groundSides, offU * FACADE_COLS, offV * FACADE_ROWS);
-      if (b.roof === 'gable' && t === b.tiers[b.tiers.length - 1]) gable(roofs, relief, decor, t, b, color);
+      if (houses && b.style === 'house' && b.roof === 'gable' && t === b.tiers[b.tiers.length - 1]) houseRoof(houses, tg, t, b, color, night, lots.get(b.id)?.front ?? b.groundSides[0] ?? null);
+      else if (b.roof === 'gable' && t === b.tiers[b.tiers.length - 1]) gable(roofs, relief, decor, t, b, color);
       else {
         const rc = scaleRgb([0.55, 0.54, 0.52], 0.85 + rng.next() * 0.3);
         roofs.flat(t.minX, t.minZ, t.maxX, t.maxZ, t.y1, { kind: 'world', scale: 6 }, rc);
@@ -450,6 +464,11 @@ export function buildBuildings(view: CityView): void {
   const decorMat = withBuildingFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide }), DECOR_PROGRAM, bu);
   view.materials.decor = decorMat;
   view.add(decor.build(), decorMat, { shadow: true, name: 'ground-decor' });
+  if (iron) view.addIronwork(iron.build(), 'ironwork');
+  if (houses) {
+    view.add(houses.shingles.build(), shingleMaterial(bu), { shadow: true, name: 'house-roofs' });
+    view.add(houses.masonry.build(), masonryMaterial(bu), { shadow: true, name: 'house-brick' });
+  }
   if (shops) {
     const trimMat = shopTrimMaterial(bu);
     const glassMat = shopGlassMaterial(bu, nu);
@@ -742,7 +761,7 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         cls = FRONT_HOME;
         tint = wallColor;
         // Hollister Farm's farmhouse wears a farmhouse porch across its front instead (render/city/attractions.ts).
-        if (door && b.id !== attractionOf(view.world.layout, 'farm').anchors.house) porch(decor, ax, az, ux, uz, doorAlong, y0, b, lights, seed(FRONT_HOME));
+        if (door && b.id !== attractionOf(view.world.layout, 'farm').anchors.house) porch(decor, ax, az, ux, uz, doorAlong, y0, b, lights, seed(FRONT_HOME), !!shops && lotOf(view, b)?.front === wl.side);
         if (shops && plain) {
           if (door) shops.houseDoor({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, doorAlong, HOUSE_SILL);
           const sd = seed(FRONT_HOME);
@@ -1008,8 +1027,13 @@ function steps(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, ux
   }
 }
 
+/** The lot a house stands in, if its front is the houses kit's (houses.ts). */
+function lotOf(view: CityView, b: Building): HouseLot | undefined {
+  return lotsOf(view.world.layout).find((l) => l.building === b);
+}
+
 /** Porch deck, a step, two posts and a small roof in front of a house door `along` metres from (ax, az). */
-function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, along: number, y0: number, b: Building, lights: NightLights, seed: number): void {
+function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, along: number, y0: number, b: Building, lights: NightLights, seed: number, lampOnly = false): void {
   const nx = -uz;
   const nz = ux;
   const cx = ax + ux * along;
@@ -1021,6 +1045,7 @@ function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, al
   const wood: RGB = [0.42, 0.3, 0.21];
   const white: RGB = [0.9, 0.9, 0.87];
   const roofCol: RGB = b.tint > 0.5 ? [0.55, 0.22, 0.18] : [0.32, 0.33, 0.36];
+  if (!lampOnly) {
   let [sx, sz] = span(deckW, deckD);
   boxAround(g, cx + nx * (deckD / 2), cz + nz * (deckD / 2), sx, sz, y0 - 0.02, deckTop, wood);
   [sx, sz] = span(1.4, 0.4);
@@ -1033,6 +1058,7 @@ function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, al
   }
   [sx, sz] = span(deckW + 0.4, deckD + 0.25);
   boxAround(g, cx + nx * ((deckD + 0.25) / 2), cz + nz * ((deckD + 0.25) / 2), sx, sz, roofY, roofY + 0.14, roofCol);
+  }
   // A lamp on the wall beside the door, lit after dark in most houses (fewer after midnight), its light on the deck and
   // the path.
   const side = hashInts(b.id, 0x9071) % 2 === 0 ? -1 : 1;

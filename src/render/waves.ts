@@ -412,6 +412,10 @@ const vec3 SURF_W3 = ${vec3(SURF_W)};
 float swashCover(float back) {
   return step(0.0, back) * max(0.95 * exp(-back * 3.5), 0.42 * exp(-back * 0.45));
 }
+/* How deep (m) the city beach's sea has to be at z to be drawn: the waterline wanders up to 3 m along the 1:34 sand in shallow bays. */
+float shoreBay(float z) {
+  return 0.045 * (1.0 + 0.5 * sin(z * 0.047 + 0.6) + 0.3 * sin(z * 0.113 + 2.1) + 0.2 * sin(z * 0.27));
+}
 float seaSwash(vec3 surf, float z) {
   return 0.5 + 0.5 * dot(SURF_W3, sin(surf - SURF_KZ3 * z - ${f(SWASH_DELAY)}));
 }

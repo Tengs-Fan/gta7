@@ -51,7 +51,7 @@ export async function buildTextureSet(def) {
   const normal = await load(m.normal, size);
   result.push({ map: 'normal', ...(await encode(normal.img, 'normal')) });
   let orm;
-  if (m.orm) orm = (await load(m.orm, size)).img;
+  if (m.orm) orm = (await load(m.orm, def.ormSize ?? size)).img;
   else orm = await packOrm(m, def.ormSize ?? albedo.side);
   result.push({ map: 'orm', ...(await encode(orm, 'orm')) });
   if (m.emissive) {

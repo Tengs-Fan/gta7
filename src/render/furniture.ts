@@ -399,7 +399,7 @@ export function signalLayout(style: SignalStyle): SignalLayout {
 /** How far each arm's style reaches over the road (local -x) from the pole: out past the middle of its farthest lane, to hang its last head from. */
 export const ARM_REACH: Readonly<Record<'mast' | 'bracket', number>> = { mast: -laneIn(AVENUE_W, 0) + 0.7, bracket: -laneIn(STREET_W, 0) + 0.75 };
 
-const POLE = 0x8f959b;
+const POLE = 0x7e807c;
 const HOUSING = 0x1b1c1e;
 const BACKPLATE = 0x141516;
 /** The retroreflective tape round a backplate's edge. */

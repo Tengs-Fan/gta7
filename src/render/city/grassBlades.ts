@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { CURB_H } from '../../world/constants';
 import { hashInts, type CityLayout } from '../../world/layout';
 import { riseAt } from '../../world/terrain';
+import { housePaving } from './houses';
 import { vergesOf } from './verges';
 
 const TILE = 8;
@@ -82,6 +83,7 @@ export class GrassBlades {
     };
     for (const l of this.lawns) each(l, (k) => (this.tiles.get(k) ?? this.tiles.set(k, []).get(k)!).push(l));
     for (const b of layout.buildings) each(b.rect, (k) => (this.houses.get(k) ?? this.houses.set(k, []).get(k)!).push(b.rect));
+    for (const r of housePaving(layout)) each(r, (k) => (this.houses.get(k) ?? this.houses.set(k, []).get(k)!).push(r));
   }
 
   setEnabled(on: boolean): void {
