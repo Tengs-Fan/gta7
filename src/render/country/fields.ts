@@ -10,7 +10,7 @@
 //   standing, one alpha-tested mesh; the stubble's small bales one more;
 // - within the ring round the camera (quality.ts CROP_RING: smaller on Medium and Low, none in software or from RING_TOP
 //   up), the plants, from fixed pools: Hollister Farm's corn (its ten-stalk cards, swaying on the props' wind), wheat tufts
-//   (short and green in the green wheat) and sunflowers, whose heads turn with the sun. The pools are refilled when the
+//   (short and green in the green wheat) and sunflowers, their heads to the south-east. The pools are refilled when the
 //   camera crosses into another FIELD_CELL cell, each plant at its own spot of its field's lattice (hashed, so nothing
 //   swims between refills; none in the tramlines), the pool holding the ring round any point of the cell; the ring the
 //   plants are drawn in, and the canopies and walls are not, is round the camera itself, so it moves with it and does
@@ -187,7 +187,7 @@ function fieldWalls(mat: THREE.MeshStandardMaterial, u: FieldUniforms): void {
 /**
  * A plant pool's material on top of the foliage's near-camera dissolve (props.ts fadeNearCamera, which gives the world
  * position vFadeWorld): drawn only inside its ring, the canopies' dither turned round. `vertex` patches the vertex shader
- * further (wheat's ripple, a sunflower's turn to the sun).
+ * further (wheat's ripple, a sunflower's turn).
  */
 function insideRing(mat: THREE.Material, ring: { value: THREE.Vector4 }, key: string, wind?: WindUniforms, vertex?: (s: THREE.WebGLProgramParametersWithUniforms) => void): void {
   fadeNearCamera(mat, wind && !vertex ? { shared: wind, pivot: new THREE.Vector4(0, 0, 0, CORN_H) } : undefined);
@@ -576,8 +576,6 @@ export class FieldsView {
   private far = true;
   private readonly u: FieldUniforms;
   private readonly groundMat: THREE.MeshStandardMaterial;
-  /** The sun's bearing (rad, as a heading: 0 towards +z) the sunflowers face. */
-  private readonly sunYaw = { value: 0 };
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly p = new THREE.Vector3();
@@ -817,17 +815,17 @@ export class FieldsView {
     });
     const sun = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: sunflowerTexture(), alphaTest: 0.5, roughness: 0.85, side: THREE.DoubleSide });
     sun.name = 'county-sunflowers';
-    const yaw = this.sunYaw;
     insideRing(sun, this.u.uTallRing, 'gta7-county-sunflowers', undefined, (shader) => {
-      shader.uniforms.uSunYaw = yaw;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
           `#include <common>
-uniform float uSunYaw;
-// Every head to the sun, give or take a little each: the plant turned about its stem, normals with it.
+// A sunflower in seed no longer follows the sun: the heads hang to the south-east, where the morning warms them, which is
+// towards the highway and Creek Road too; each a good way off its neighbours', and one in eight any way it likes.
 vec3 sunTurn( vec3 v ) {
-  float a = uSunYaw + ( fract( sin( dot( instanceMatrix[ 3 ].xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) - 0.5 ) * 0.5 - atan( instanceMatrix[ 2 ].x, instanceMatrix[ 2 ].z );
+  float h = fract( sin( dot( instanceMatrix[ 3 ].xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+  float g = fract( h * 57.31 );
+  float a = 0.7 + ( h - 0.5 ) * ( g < 0.125 ? 6.2 : 1.5 ) - atan( instanceMatrix[ 2 ].x, instanceMatrix[ 2 ].z );
   return vec3( v.x * cos( a ) + v.z * sin( a ), v.y, -v.x * sin( a ) + v.z * cos( a ) );
 }`,
         )
@@ -864,11 +862,9 @@ vec3 sunTurn( vec3 v ) {
   }
 
   /**
-   * Each frame, with the camera at (x, y, z): the rings round it, the sunflowers to the sun (its direction's x and z),
-   * the pools refilled on a new cell or when the camera rises past RING_TOP or comes back down.
+   * Each frame, with the camera at (x, y, z): the rings round it, the pools refilled on a new cell or when the camera rises past RING_TOP or comes back down.
    */
-  update(x: number, y: number, z: number, sunX: number, sunZ: number): void {
-    this.sunYaw.value = Math.atan2(sunX, sunZ);
+  update(x: number, y: number, z: number): void {
     const cx = Math.floor(x / FIELD_CELL);
     const cz = Math.floor(z / FIELD_CELL);
     const high = y > RING_TOP;
