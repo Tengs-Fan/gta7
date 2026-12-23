@@ -11,7 +11,7 @@ import { attractionOf } from '../../src/world/attractions';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { DRESSING_SIZE, DressingRules, dressingItems, footprint, GARAGE_ITEM_HEIGHT, garageSpecs, houseLots, type DressingItem } from '../../src/render/dressing';
 import {
-  broadleafClusters, broadleafGeometry, broadleafTexture, BROADLEAF_SCALE, cypressTrunkGeometry, LEAF_ATLAS_ID, LEAF_CARDS, LEAF_CARDS_FAR, LEAF_TILES, leafMargin, LOBE_SIZE, PALM_RING, palmCurve, palmFrondsGeometry, palmTrunkGeometry, TREE_FORKS, TREE_LIMBS, treeTrunkFarGeometry, treeTrunkGeometry, wholeCrown,
+  broadleafBoughs, broadleafClusters, broadleafGeometry, broadleafTexture, BROADLEAF_SCALE, cypressTrunkGeometry, LEAF_ATLAS_ID, LEAF_CARDS, LEAF_CARDS_FAR, LEAF_TILES, leafMargin, LOBE_SIZE, PALM_RING, palmCurve, palmFrondsGeometry, palmTrunkGeometry, TREE_FORKS, TREE_LIMBS, treeTrunkFarGeometry, treeTrunkGeometry, wholeCrown,
 } from '../../src/render/foliage';
 import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, mailboxGeometry, planterGeometry, lampHeadGeometry, lampLensGeometry, lampPoleGeometry, lampShadowGeometry, lensAt, railGeometry, signalGeometry, signalLayout, triangles, umbrellaGeometry } from '../../src/render/furniture';
 import { CityView } from '../../src/render/city';
@@ -222,14 +222,17 @@ describe('VAL-PRP-003 trees have branches and leaf cards', () => {
     for (const kind of ['tree', 'bush'] as const) {
       const g = broadleafGeometry(kind);
       const clusters = broadleafClusters(kind);
+      const boughs = broadleafBoughs(kind);
       const p = g.getAttribute('position');
       const lobe = g.getAttribute('aLobe');
       let worst = -Infinity;
       for (let i = 0; i < p.count; i++) {
-        const at = clusters[lobe.getW(i)]!.at;
+        const { at, keep } = boughs[Math.floor(lobe.getW(i) / 2)]!;
+        // Odd where a limb ends in the bough: no tree goes without that one.
+        if (lobe.getW(i) % 2 !== (keep ? 1 : 0)) throw new Error(`bough ${lobe.getW(i)}`);
         expect([lobe.getX(i), lobe.getY(i), lobe.getZ(i)].every((v, k) => Math.abs(v - at[k]!) < 1e-6)).toBe(true);
-        const wide = [LOBE_SIZE.wide, 0.7, 0.9, 1];
-        for (const x of wide) for (const y of [LOBE_SIZE.high, 0.65, 0.8, LOBE_SIZE.highest]) for (const z of wide) {
+        const [wide, tall] = [[LOBE_SIZE.wide, 1], [LOBE_SIZE.high, LOBE_SIZE.highest]].map(([a, b]) => [0, 0.3, 0.7, 1].map((t) => a! + (b! - a!) * t)) as [number[], number[]];
+        for (const x of wide) for (const y of tall) for (const z of wide) {
           const q = [at[0] + (p.getX(i) - at[0]) * x, at[1] + (p.getY(i) - at[1]) * y, at[2] + (p.getZ(i) - at[2]) * z];
           worst = Math.max(worst, Math.min(...clusters.map((c) => Math.hypot(q[0]! - c.at[0], q[1]! - c.at[1], q[2]! - c.at[2]) - Math.max(...c.scale))) + leafMargin(q[1]!));
         }
