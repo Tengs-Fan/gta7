@@ -692,8 +692,12 @@ describe('retrying a failed mission', () => {
     step(sim, 0.1);
     press(sim);
     expect(lines().length).toBe(2);
-    // Skipping the last line clears it at once and goes on with the mission.
+    // Skipping the last line clears it at once; the same key puts the note he is shown away, and the mission goes on.
     expect(subs.at(-1)).toEqual({ speaker: '', text: '', duration: 0 });
+    step(sim, 0.5);
+    expect(objective(sim)).toBe('');
+    press(sim);
+    step(sim, 0.05);
     expect(objective(sim)).toBe('Collect the package');
   });
 
