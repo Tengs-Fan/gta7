@@ -154,19 +154,21 @@ def bank():
     vl, vr = V['x'] - V['half'], V['x'] + V['half']; fi = south(22.9, ys); plane(fi, 0, 22.9 - G['x1'], 0, low, COURSES, 0xcfc8ba, .1); plane(fi, 22.9 - G['x0'], 9.4, 0, low, COURSES, 0xcfc8ba, .1); plane(fi, 22.9 - G['x1'], 22.9 - G['x0'], 2.5, low, COURSES, 0xcfc8ba, .1); plane(north(vr + 1.0, 17.7), 0, 22.9 - vr - 1.0, 0, low, COURSES, 0xcfc8ba, .1); plane(west(22.9, 17.7), 0, 2.3, 0, low, COURSES, 0xcfc8ba, .1)
     plane(north(15.1, 17.7), 0, vl - 15.1 - 1.0, 0, low, COURSES, 0xcfc8ba, .1); plane(east(13.5, ys), 0, D - ys, 0, low, PLASTER, 0xc9c2b2); plane(west(15.1, D), 0, D - 17.7, 0, low, PLASTER, 0xc9c2b2);
     fd = north(13.5, D); bl, br = B['x'] - B['half'] - 13.5, B['x'] + B['half'] - 13.5; plane(fd, 0, bl, 0, low, PLASTER, 0xc9c2b2); plane(fd, br, 1.6, 0, low, PLASTER, 0xc9c2b2); plane(fd, bl, br, B['h'], low, PLASTER, 0xc9c2b2); [box(fd, a, a + .07, 0, .04, 0, B['h'] + .07, METAL, 0x6a6e70, .4, 'bu') for a in (bl - .07, br)]; box(fd, bl - .07, br + .07, 0, .04, B['h'], B['h'] + .07, METAL, 0x6a6e70, .4, 'b')
-    sign(fd, .8, 2.45, .62, .28, 'exit'); PANELS.append((14.3, D - .3, 2.6, .5, .1, .8, (1, .5, .42))); sign(south(G['x0'], ys), .5, 2.0, .72, .33, 'exit'); sign(south(15.1, ys + .02), .8, 2.45, .6, .27, 'exitLeft'); spot(cx, 16.3, low, .8); spot(17, 16.3, low, .6); spot(14.3, 16.4, low, .5); spot(14.3, 19, low, .5); spot(14.3, 21.6, low, .5); box(east(13.5, 18.4), 0, 1.6, 0, .02, .9, 1.0, PLAIN, 0x7a2a22, .1, 'b'); door(east(13.5, 17.6), 2.6, .85, 2.05)
+    sign(fd, .8, 2.45, .62, .28, 'exit'); PANELS.append((14.3, D - .3, 2.6, .5, .1, .8, (1, .5, .42))); sign(south(G['x0'], ys), .55, 1.85, .84, .38, 'exitRight'); sign(east(13.5, ys), 1.15, 2.4, .84, .38, 'exitRight'); spot(cx, 16.3, low, .8); spot(17, 16.3, low, .6); spot(14.3, 16.4, low, .5); spot(14.3, 19, low, .5); spot(14.3, 21.6, low, .5); box(east(13.5, 18.4), 0, 1.6, 0, .02, .9, 1.0, PLAIN, 0x7a2a22, .1, 'b'); door(east(13.5, 17.6), 2.6, .85, 2.05)
     # --- the vault: steel round its door, walls of boxes, trolleys of money, a table.
     m = MG; n = 28; R = V['half'] * 1.12; zc = 1.13; fv = north(vl - 1.0, 17.7); wv = V['half'] * 2 + 2.0; c0 = wv / 2
     ring = sorted([2 * math.pi * k / n for k in range(n)] + [math.atan2(sx * c0, sz) % (2 * math.pi) for sx in (-1, 1) for sz in (low - zc, -zc)]); n = len(ring); ring = [(math.sin(q), math.cos(q)) for q in ring]
     def edge(sx, sz):  # from the ring out to the frame's edge
         k = min((c0 / abs(sx)) if abs(sx) > 1e-6 else 99, ((low - zc) if sz > 0 else zc) / abs(sz) if abs(sz) > 1e-6 else 99); return (c0 + sx * k, zc + sz * k)
-    pts = [fv.at(c0 + sx * R, 0, max(.0, zc + sz * R)) for sx, sz in ring] + [fv.at(e_[0], 0, e_[1]) for e_ in (edge(*q) for q in ring)]
-    m.add(pts, [fv.dir(0, 1, 0)] * (2 * n), [cell_uv('plain', .5, .5)] * (2 * n), lin(0x8d9296), GOODS, .6, 0, [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)])
+    def plate(fr, tint, gloss, loops=6):  # the steel round the hole, in rings, so that the light at its corners lies evenly
+        pts = [fr.at(c0 + sx * R + (e_[0] - c0 - sx * R) * j / (loops - 1), 0, max(0, zc + sz * R) + (e_[1] - max(0, zc + sz * R)) * j / (loops - 1)) for j in range(loops) for (sx, sz), e_ in ((q, edge(*q)) for q in ring)]
+        m.add(pts, [fr.dir(0, 1, 0)] * (loops * n), [cell_uv('plain', .5, .5)] * (loops * n), lin(tint), GOODS, gloss, 0, [(j * n + k, j * n + (k + 1) % n, j * n + n + (k + 1) % n, j * n + n + k) for j in range(loops - 1) for k in range(n)])
+    plate(fv, 0x8d9296, .6)
     for o0, o1, tint, gl in ((0, -.35, 0xa4a8aa, .75), (-.35, -.5, 0x74787a, .6)):
         m.add([fv.at(c0 + sx * R * (1 if o0 == 0 or i else .97), o, max(0, zc + sz * R)) for i, o in enumerate((o0, o1)) for sx, sz in ring], [fv.dir(-sx, 0, -sz) for _ in (0, 1) for sx, sz in ring], [cell_uv('plain', .5, .5)] * (2 * n), lin(tint), GOODS, gl, 0, [(k, n + k, n + (k + 1) % n, (k + 1) % n) for k in range(n)])
     for sx, sz in ((math.sin(q), math.cos(q)) for q in (2 * math.pi * k / 16 for k in range(16))): lathe_x(fv.at(c0 + sx * R * 1.1, .0, max(.05, zc + sz * R * 1.1)), .035)
     fk = south(24.1, 18.2); plane(fk, 0, 24.1 - vr - 1, 0, low, METAL, 0x9a9ea2, .3); plane(fk, 24.1 - vl + 1, 6.9, 0, low, METAL, 0x9a9ea2, .3); fk = south(vr + 1.0, 18.2)
-    m.add([fk.at(c0 + sx * R, 0, max(.0, zc + sz * R)) for sx, sz in ring] + [fk.at(e_[0], 0, e_[1]) for e_ in (edge(*q) for q in ring)], [fk.dir(0, 1, 0)] * (2 * n), [cell_uv('plain', .5, .5)] * (2 * n), lin(0x7c8084), GOODS, .5, 0, [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)]); plane(north(17.2, D), 0, 6.9, 0, low, METAL, 0x9a9ea2, .3)
+    plate(fk, 0x7c8084, .5); sign(fk, c0, 2.6, .84, .38, 'exitRight', .06); plane(north(17.2, D), 0, 6.9, 0, low, METAL, 0x9a9ea2, .3)
     for fr in (east(17.6, 18.2), west(23.7, D)):
         n_ = 9; Lb = (D - 18.2) / n_
         for k in range(n_): quad(fr, [(k * Lb + .014, .004, .11), ((k + 1) * Lb - .014, .004, .11), ((k + 1) * Lb - .014, .004, 1.2), (k * Lb + .014, .004, 1.2)], (0, 1, 0), cell='boxes', gloss=.6); quad(fr, [(k * Lb + .014, .004, 1.2), ((k + 1) * Lb - .014, .004, 1.2), ((k + 1) * Lb - .014, .004, 2.33), (k * Lb + .014, .004, 2.33)], (0, 1, 0), cell='boxes', gloss=.6); box(fr, k * Lb - .012, k * Lb + .012, 0, .02, 0, 2.4, METAL, 0x8a7a54, .6, 'bu')
@@ -175,7 +177,7 @@ def bank():
     for id_ in ('trolleyA', 'trolleyB'):
         q = s[id_]; f = north(q['x0'], q['d0']); [box(f, 0, 1, -.8, 0, z - .03, z, METAL, 0xb8bcbe, .6) for z in (.3, .72)]; [box(f, a, a + .03, o - .03, o, .08, 1.0, METAL, 0xb8bcbe, .7, 'u') for a in (0, .97) for o in (0, -.77)]; [box(f, a, a + .06, o - .06, o, 0, .08, PLAIN, 0x1a1a1a, .2, 'u', mesh=MG) for a in (0, .94) for o in (0, -.74)]
     q = s['cashTable']; f = north(q['x0'], q['d0']); box(f, 0, .9, -.6, 0, .76, .8, METAL, 0xb8bcbe, .6); [box(f, a, a + .04, o - .04, o, 0, .76, METAL, 0xb8bcbe, .6, 'tu') for a in (0, .86) for o in (0, -.56)]; bundles(0, 0, 0, 5, 4, 3, r, MLOAD)
-    for x, y in ((19.3, 19.4), (22, 19.4), (20.65, 22.4)): spot(x, y, low, 1.0, (.96, .98, 1))
+    for x, y in ((19.3, 19.4), (22, 19.4), (20.65, 22.4)): spot(x, y, low, 1.5, (.96, .98, 1))
     # --- what moves: the gate's bars; the vault's door, round, with its wheel and bolts, hung on its right.
     fg = Frame(0, 0, 0, -1); wg = G['x1'] - G['x0']; k_ = dict(mesh=MGATE)
     for k in range(15): a = .04 + (wg - .08) * k / 14; box(fg, a - .013, a + .013, -.013, .013, .02, 2.48, PLAIN, BRASS, .7, 'tu', **k_)

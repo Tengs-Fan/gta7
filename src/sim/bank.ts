@@ -16,11 +16,11 @@ import { hashInts } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { BANK_OPEN, type Place, type RoomKind, type Spot } from '../world/shops';
 import { isWoman } from './appearance';
-import type { Character } from './entities';
+import type { Appearance, Character } from './entities';
 import type { Marker } from './interactions';
 import type { PlayerSlot } from './playerSlot';
 import { registerSaveCodec } from './saveExt';
-import { aimsAt, armed, ours, person, release, stand, walkTo } from './shops';
+import { aimsAt, armed, CASHIER, CLERK, ours, person, release, stand, walkTo } from './shops';
 import type { Sim } from './sim';
 import { lineSeconds } from './speech';
 import { registerSystem } from './systems';
@@ -65,8 +65,8 @@ const CUSTOMERS = 5;
 const FIRST_ID = 830_000;
 
 export const GUARD = 'Guard';
-export const TELLER = 'Teller';
 export const MANAGER = 'Bank manager';
+const PLEAS = ['Please! I only started on Monday!', 'Take it, just take it!'];
 export type BankLine = 'greet' | 'gun' | 'yield' | 'draw' | 'please' | 'key' | 'lock' | 'shut';
 export const BANK_LINES: Readonly<Record<string, Readonly<Partial<Record<BankLine, readonly string[]>>>>> = {
   [GUARD]: {
@@ -76,7 +76,9 @@ export const BANK_LINES: Readonly<Record<string, Readonly<Partial<Record<BankLin
     draw: ['Drop it! Drop the gun!'],
     shut: ['We are closing up. This way out, please.'],
   },
-  [TELLER]: { please: ['Please! I only started on Monday!', 'Take it, just take it!'] },
+  // The tellers', in the shops' clerks' voices.
+  [CLERK]: { please: PLEAS },
+  [CASHIER]: { please: PLEAS },
   [MANAGER]: {
     key: ['All right! I have the key. Do not hurt anyone.'],
     lock: ['It still takes thirty seconds. I did not build the thing.'],
@@ -307,9 +309,18 @@ function say(sim: Sim, b: Bank, who: Character | null, speaker: string, kind: Ba
   sim.events.emit('subtitle', { speaker, text, duration, ...tag });
 }
 
-function put(sim: Sim, b: Bank, x: number, d: number, face: number): Character {
-  return person(sim, b, b.place.at(x, d), b.place.heading(face));
+function put(sim: Sim, b: Bank, x: number, d: number, face: number, wear?: Partial<Appearance>): Character {
+  const c = person(sim, b, b.place.at(x, d), b.place.heading(face));
+  // The guard and the manager are men, as their voices are.
+  if (wear) c.man = wear.wear !== 'shirt';
+  Object.assign(c.appearance, wear);
+  return c;
 }
+
+/** What the bank's people wear: the guard's grey uniform and black cap, the manager's dark suit, the tellers' shirts. */
+const GUARD_WEAR: Partial<Appearance> = { wear: 'guard', shirt: 0x8d99a3, pants: 0x16181c, hat: 0x15171b, build: 1.14 };
+const MANAGER_WEAR: Partial<Appearance> = { wear: 'suit', shirt: 0x232a38, pants: 0x1c212c, hat: 0 };
+const TELLER_SHIRTS = [0xdfe3e6, 0x9db4cc, 0xe9e2d2, 0x5b7590];
 
 const staffOf = (b: Bank): Character[] => [b.guard, b.manager, ...b.tellers].filter((c): c is Character => !!c);
 
@@ -318,10 +329,10 @@ function staff(sim: Sim, b: Bank, guard = true, tellers = 4, customers = b.rng.i
   const { plan } = b.place;
   b.staffed = true;
   b.nextId = FIRST_ID + ((b.nextId - FIRST_ID) % 1000);
-  b.guard = guard ? put(sim, b, plan.guard.x, plan.guard.d, plan.guard.face) : null;
+  b.guard = guard ? put(sim, b, plan.guard.x, plan.guard.d, plan.guard.face, GUARD_WEAR) : null;
   if (b.guard) b.guard.health = b.guard.maxHealth = 130;
-  b.manager = manager ? put(sim, b, plan.clerk.x, plan.clerk.d, plan.clerk.face) : null;
-  b.tellers = plan.tellers.slice(0, tellers).map((t) => put(sim, b, t.x, t.d, t.face));
+  b.manager = manager ? put(sim, b, plan.clerk.x, plan.clerk.d, plan.clerk.face, MANAGER_WEAR) : null;
+  b.tellers = plan.tellers.slice(0, tellers).map((t, i) => put(sim, b, t.x, t.d, t.face, { wear: 'shirt', shirt: TELLER_SHIRTS[i]!, pants: 0x20242c, hat: 0 }));
   const spots = b.rng.shuffle(SPOTS.map((_, i) => i));
   for (const spot of spots.slice(0, customers)) {
     const s = SPOTS[spot]!;
@@ -489,7 +500,7 @@ function start(sim: Sim, b: Bank, by: PlayerSlot): void {
   scatter(b, by.character);
   const teller = b.tellers.find((c) => c && ours(c)) ?? null;
   if (b.guard && ours(b.guard)) say(sim, b, b.guard, GUARD, 'gun', by.tag);
-  else say(sim, b, teller, TELLER, 'please', by.tag);
+  else if (teller) say(sim, b, teller, isWoman(teller) ? CASHIER : CLERK, 'please', by.tag);
 }
 
 function updateGuard(sim: Sim, b: Bank, h: Heist, by: PlayerSlot): void {

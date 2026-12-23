@@ -478,7 +478,7 @@ export class PlaceViews {
       o.matrix.copy(this.frame(v.place, 0.001)).multiply(new THREE.Matrix4().makeRotationY(turn).setPosition(x * 1000, 0, -d * 1000));
       o.matrixWorldNeedsUpdate = true;
     };
-    at(gate, plan.gate.x0 - s.gate * (plan.gate.x1 - plan.gate.x0 - 0.2), plan.gate.d, 0);
+    at(gate, plan.gate.x0 + s.gate * (plan.gate.x1 - plan.gate.x0 - 0.2), plan.gate.d, 0);
     at(vault, plan.vault.x + plan.vault.half * 1.12, 17.75, s.vault * 1.54);
     loads.geometry.setDrawRange(0, load * s.loads);
   }

@@ -53,6 +53,9 @@ export const CAST = {
   // The shops' clerks (src/sim/shops.ts).
   clerk: 'am_puck,am_echo',
   cashier: 'af_nova,af_kore',
+  // The bank's guard and its manager (src/sim/bank.ts).
+  guard: 'am_onyx,am_michael',
+  manager: 'bm_fable,bm_lewis',
 } as const;
 
 export type Role = keyof typeof CAST;
@@ -87,6 +90,8 @@ export const SPEAKERS: Readonly<Record<string, Role>> = {
   'Local': 'local',
   Clerk: 'clerk',
   Cashier: 'cashier',
+  Guard: 'guard',
+  'Bank manager': 'manager',
   'Stranger': 'stranger',
 };
 

@@ -723,14 +723,16 @@ function backWall(gb: GeoBuilder, relief: GeoBuilder, p: Place<'bank'>, wl: Tier
   gb.wall(x, r.minZ, x, wl.z1, y0, y1, uv, color, wl.u + wl.z0 - r.minZ);
   const paint: RGB = [0.36, 0.35, 0.33];
   const dado: RGB = [0.13, 0.14, 0.15];
+  // (A finger's breadth before the end of the room's corridor, whose edges would show in it.)
+  const inner = r.minX + 0.02;
   const [d0, d1] = [p.at(back.x - back.half, 0).z, p.at(back.x + back.half, 0).z].sort((a, b) => a - b) as [number, number];
   for (const [lo, hi, c] of [[y0 - 0.1, CURB_H + 1.1, dado], [CURB_H + 1.1, head, paint]] as const) {
-    relief.wall(r.minX, r.maxZ, r.minX, d1, lo, hi, TRIM_UV, c);
-    relief.wall(r.minX, d0, r.minX, r.minZ, lo, hi, TRIM_UV, c);
+    relief.wall(inner, r.maxZ, inner, d1, lo, hi, TRIM_UV, c);
+    relief.wall(inner, d0, inner, r.minZ, lo, hi, TRIM_UV, c);
     relief.wall(x, r.maxZ, r.minX, r.maxZ, lo, hi, TRIM_UV, c);
     relief.wall(r.minX, r.minZ, x, r.minZ, lo, hi, TRIM_UV, c);
   }
-  relief.wall(r.minX, d1, r.minX, d0, p.floor + back.h, head, TRIM_UV, paint);
+  relief.wall(inner, d1, inner, d0, p.floor + back.h, head, TRIM_UV, paint);
   relief.quad(r.minX, head, r.minZ, x, head, r.minZ, x, head, r.maxZ, r.minX, head, r.maxZ, [0, 0, 1, 0, 1, 1, 0, 1], paint);
   // The door's steel frame, two steps, and a lintel striped for whoever backs a van in.
   const steel: RGB = [0.16, 0.17, 0.18];

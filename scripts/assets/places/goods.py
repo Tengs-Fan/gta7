@@ -244,9 +244,9 @@ place('target', art.done(), 1884, 1466)
 # --- the bank's: its name, the way out, money, the doors of its safe boxes, notices and a screen, in the strips still free -----------------
 GOLD = (222, 184, 104)
 art = Art(1016, 72, (30, 24, 19)); art.grad((40, 32, 25), (23, 18, 14)); art.text('FIRST AZURA BANK', .5, .5, .66, GOLD, SERIF, .72); place('bankName', art.done(), 514, 1386)
-for name, at in (('exit', (1922, 2)), ('exitLeft', (1922, 62))):
-    art = Art(124, 56, (238, 240, 236)); left = name != 'exit'; art.text('EXIT', .62 if left else .5, .5, .62, (200, 22, 18), HEAVY, .6 if left else .86)
-    if left: art.d.polygon([(u * art.w, v * art.h) for u, v in ((.05, .5), (.17, .22), (.17, .41), (.29, .41), (.29, .59), (.17, .59), (.17, .78))], fill=(200, 22, 18))
+for name, at in (('exit', (1922, 2)), ('exitRight', (1922, 62))):
+    art = Art(124, 56, (26, 10, 9)); arrow = name != 'exit'; art.text('EXIT', .37 if arrow else .5, .5, .62, (255, 46, 30), HEAVY, .6 if arrow else .86)
+    if arrow: art.d.polygon([(u * art.w, v * art.h) for u, v in ((.95, .5), (.83, .22), (.83, .41), (.71, .41), (.71, .59), (.83, .59), (.83, .78))], fill=(255, 46, 30))
     place(name, art.done(), *at)
 art = Art(124, 54, (176, 192, 166)); art.rect(.02, .05, .98, .95, (92, 122, 96)); art.rect(.04, .1, .96, .9, (184, 200, 172)); art.ell(.3, .5, .11, .36, (98, 128, 102)); art.ell(.3, .46, .055, .19, (170, 186, 160)); art.text('100', .84, .26, .3, (74, 104, 80), SERIF, .18); art.text('100', .12, .76, .22, (74, 104, 80), SERIF, .12); art.rect(.48, 0, .66, 1, (226, 206, 120)); place('note', art.done(), 1922, 122)
 art = Art(124, 40, (168, 184, 158)); r = random.Random(8); [art.rect(0, k / 20, 1, k / 20 + .02 + .02 * r.random(), shade((168, 184, 158), r.uniform(.62, .92))) for k in range(20)]; art.rect(.48, 0, .66, 1, (214, 194, 110)); place('noteEdge', art.done(), 1922, 180)
