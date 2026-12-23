@@ -13,12 +13,14 @@
 
 import * as THREE from 'three';
 import { CURB_H } from '../world/constants';
+import { IDENTITY, localX, localZ, planRect, rectCentre, toWorld, worldBounds, type Frame } from '../world/frame';
 import type { CityLayout, Garage, Rect } from '../world/layout';
+import { turned } from './placed';
 import { CANYON_APPLY, CANYON_PARS } from './canyonLight';
 
 /**
  * Garages the shader can hold (the city has five: Lou's, three spray shacks and Hollister Farm's barn). Each has its own
- * vec4/vec2 uniforms rather than one array: three re-sends array uniforms on every material switch, while single vectors
+ * two vec4 uniforms rather than one array: three re-sends array uniforms on every material switch, while single vectors
  * are compared with its cache first.
  */
 export const MAX_INTERIORS = 5;
@@ -60,8 +62,8 @@ export interface WallField {
 
 const encode = (d: number): number => Math.round(((Math.min(FIELD_MAX, Math.max(FIELD_MIN, d)) - FIELD_MIN) / (FIELD_MAX - FIELD_MIN)) * 255);
 
-/** The field for a set of footprints: every texel within FIELD_MAX of a footprint gets its signed distance to the nearest. */
-export function wallField(rects: readonly Rect[], minX: number, minZ: number, extent: number): WallField {
+/** The field for a set of footprints (each in the plan of its frame, if it has one): every texel within FIELD_MAX of a footprint gets its signed distance to the nearest. */
+export function wallField(rects: ReadonlyArray<Rect & { frame?: Frame }>, minX: number, minZ: number, extent: number): WallField {
   const size = Math.round(extent / FIELD_TEXEL);
   const best = new Float32Array(size * size).fill(FIELD_MAX);
   for (const r of rects) {
@@ -69,15 +71,19 @@ export function wallField(rects: readonly Rect[], minX: number, minZ: number, ex
     const cz = (r.minZ + r.maxZ) / 2;
     const hx = (r.maxX - r.minX) / 2;
     const hz = (r.maxZ - r.minZ) / 2;
-    const i0 = Math.max(0, Math.floor((r.minX - FIELD_MAX - minX) / FIELD_TEXEL));
-    const i1 = Math.min(size - 1, Math.ceil((r.maxX + FIELD_MAX - minX) / FIELD_TEXEL));
-    const j0 = Math.max(0, Math.floor((r.minZ - FIELD_MAX - minZ) / FIELD_TEXEL));
-    const j1 = Math.min(size - 1, Math.ceil((r.maxZ + FIELD_MAX - minZ) / FIELD_TEXEL));
+    const f = r.frame ?? IDENTITY;
+    const w = worldBounds(f, r);
+    const i0 = Math.max(0, Math.floor((w.minX - FIELD_MAX - minX) / FIELD_TEXEL));
+    const i1 = Math.min(size - 1, Math.ceil((w.maxX + FIELD_MAX - minX) / FIELD_TEXEL));
+    const j0 = Math.max(0, Math.floor((w.minZ - FIELD_MAX - minZ) / FIELD_TEXEL));
+    const j1 = Math.min(size - 1, Math.ceil((w.maxZ + FIELD_MAX - minZ) / FIELD_TEXEL));
     for (let j = j0; j <= j1; j++) {
       // Texel centres, as linear filtering samples them.
-      const qz = Math.abs(minZ + (j + 0.5) * FIELD_TEXEL - cz) - hz;
+      const z = minZ + (j + 0.5) * FIELD_TEXEL;
       for (let i = i0; i <= i1; i++) {
-        const qx = Math.abs(minX + (i + 0.5) * FIELD_TEXEL - cx) - hx;
+        const x = minX + (i + 0.5) * FIELD_TEXEL;
+        const qx = Math.abs(localX(f, x, z) - cx) - hx;
+        const qz = Math.abs(localZ(f, x, z) - cz) - hz;
         const d = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0);
         const o = j * size + i;
         if (d < best[o]!) best[o] = d;
@@ -93,7 +99,7 @@ export function wallField(rects: readonly Rect[], minX: number, minZ: number, ex
 export function wallFieldOf(layout: Pick<CityLayout, 'buildings' | 'garages' | 'bounds'>): WallField {
   const b = layout.bounds;
   const half = Math.ceil(Math.max(-b.cityMinX, b.cityMaxX, -b.cityMinZ, b.cityMaxZ) + FIELD_MAX + 4);
-  return wallField([...layout.buildings.map((x) => x.rect), ...layout.garages.flatMap((g) => g.walls)], -half, -half, 2 * half);
+  return wallField([...layout.buildings.map((x) => planRect(x.frame, x.rect)), ...layout.garages.flatMap((g) => g.walls.map((w) => planRect(g.frame, w)))], -half, -half, 2 * half);
 }
 
 /** The field's signed distance at a point, filtered as the GPU filters it (bilinear between texel centres). */
@@ -115,8 +121,9 @@ export function wallOcclusion(f: WallField, x: number, y: number, z: number): nu
   return 1 - WALL_AO * Math.exp(-Math.max(d, 0) / WALL_AO_REACH) * Math.exp(-Math.max(y - CURB_H, 0) / WALL_AO_REACH);
 }
 
-/** One interior: its footprint, which edge is open, its floor and its ceiling (the roof's underside). */
+/** One interior: its footprint in the plan of its garage's frame, which edge is open, its floor and its ceiling (the roof's underside). */
 export interface Interior {
+  frame: Frame;
   minX: number;
   minZ: number;
   maxX: number;
@@ -129,8 +136,9 @@ export interface Interior {
 
 export function interiorsOf(garages: readonly Garage[], ground: (x: number, z: number) => number): Interior[] {
   return garages.slice(0, MAX_INTERIORS).map((g) => {
-    const floor = ground((g.rect.minX + g.rect.maxX) / 2, (g.rect.minZ + g.rect.maxZ) / 2);
-    return { minX: g.rect.minX, minZ: g.rect.minZ, maxX: g.rect.maxX, maxZ: g.rect.maxZ, door: g.side, floor, ceiling: floor + g.height };
+    const c = rectCentre(g.frame, g.rect);
+    const floor = ground(c.x, c.z);
+    return { frame: g.frame, minX: g.rect.minX, minZ: g.rect.minZ, maxX: g.rect.maxX, maxZ: g.rect.maxZ, door: g.side, floor, ceiling: floor + g.height };
   });
 }
 
@@ -143,7 +151,9 @@ const smoothstep = (a: number, b: number, x: number): number => {
 export function insideness(list: readonly Interior[], x: number, y: number, z: number): number {
   let k = 0;
   for (const r of list) {
-    const d = { W: x - r.minX, N: z - r.minZ, E: r.maxX - x, S: r.maxZ - z };
+    const lx = localX(r.frame, x, z);
+    const lz = localZ(r.frame, x, z);
+    const d = { W: lx - r.minX, N: lz - r.minZ, E: r.maxX - lx, S: r.maxZ - lz };
     const door = d[r.door];
     const closed = Math.min(...(['W', 'N', 'E', 'S'] as const).filter((s) => s !== r.door).map((s) => d[s]));
     const v = smoothstep(WALL_OUT, WALL_IN, closed) * smoothstep(-DOOR_OUT, DOOR_IN, door) * (1 - smoothstep(r.ceiling + 0.02, r.ceiling + 0.2, y)) * (y > r.floor - 1 ? 1 : 0);
@@ -161,7 +171,7 @@ export function interiorLight(list: readonly Interior[], x: number, y: number, z
 const IDS = Array.from({ length: MAX_INTERIORS }, (_, i) => i);
 
 const PARS = /* glsl */ `
-${IDS.map((i) => `uniform vec4 gta7InteriorRect${i};\nuniform vec4 gta7InteriorDoor${i};\nuniform vec2 gta7InteriorSpan${i};`).join('\n')}
+${IDS.map((i) => `uniform vec4 gta7InteriorDoor${i};\nuniform vec4 gta7InteriorSize${i};`).join('\n')}
 uniform int gta7InteriorCount;
 uniform vec3 gta7InteriorLight;
 uniform sampler2D gta7WallField;
@@ -175,15 +185,13 @@ float gta7WallOcclusion( vec3 p ) {
   float d = ${FIELD_MIN.toFixed(1)} + textureLod( gta7WallField, uv, 0.0 ).r * ${(FIELD_MAX - FIELD_MIN).toFixed(1)};
   return 1.0 - gta7WallAO * exp( - max( d, 0.0 ) / ${WALL_AO_REACH.toFixed(3)} ) * exp( - max( p.y - ${CURB_H.toFixed(3)}, 0.0 ) / ${WALL_AO_REACH.toFixed(3)} );
 }
-// How far inside one interior a world point is (0..1): r its footprint, door the open edge (one-hot W, N, E, S), span its floor and ceiling.
-float gta7InsideOne( vec3 p, vec4 r, vec4 door, vec2 span ) {
-  // Distances inside each edge: west, north, east, south.
-  vec4 d = vec4( p.x - r.x, p.z - r.y, r.z - p.x, r.w - p.z );
-  float dd = dot( d, door );
-  vec4 c = d + door * 1e4;
-  float dc = min( min( c.x, c.y ), min( c.z, c.w ) );
+// How far inside one interior a world point is (0..1): the middle of its open door and the way in from there; half its width, its depth, its floor and ceiling.
+float gta7InsideOne( vec3 p, vec4 door, vec4 size ) {
+  vec2 q = p.xz - door.xy;
+  float dd = dot( q, door.zw );
+  float dc = min( size.x - abs( q.x * door.w - q.y * door.z ), size.y - dd );
   return smoothstep( ${WALL_OUT.toFixed(2)}, ${WALL_IN.toFixed(2)}, dc ) * smoothstep( ${(-DOOR_OUT).toFixed(2)}, ${DOOR_IN.toFixed(2)}, dd )
-    * ( 1.0 - smoothstep( span.y + 0.02, span.y + 0.2, p.y ) ) * step( span.x - 1.0, p.y );
+    * ( 1.0 - smoothstep( size.w + 0.02, size.w + 0.2, p.y ) ) * step( size.z - 1.0, p.y );
 }
 // x: the sky's diffuse light kept here, y: the sun's, z: the sky's reflections (1 in the open). viewPos: view space.
 vec3 gta7Interior( vec3 viewPos ) {
@@ -192,7 +200,7 @@ vec3 gta7Interior( vec3 viewPos ) {
   vec3 open = vec3( occ, 1.0, mix( 1.0, occ, ${WALL_AO_SPEC.toFixed(2)} ) );
   if ( gta7InteriorCount <= 0 ) return open;
   float k = 0.0;
-${IDS.map((i) => `  if ( gta7InteriorCount > ${i} ) k = max( k, gta7InsideOne( p, gta7InteriorRect${i}, gta7InteriorDoor${i}, gta7InteriorSpan${i} ) );`).join('\n')}
+${IDS.map((i) => `  if ( gta7InteriorCount > ${i} ) k = max( k, gta7InsideOne( p, gta7InteriorDoor${i}, gta7InteriorSize${i} ) );`).join('\n')}
   return open * mix( vec3( 1.0 ), gta7InteriorLight, k );
 }
 `;
@@ -330,20 +338,20 @@ ${end}`;
     }
     installed = true;
   }
-  const rect = IDS.map(() => new THREE.Vector4());
   const door = IDS.map(() => new THREE.Vector4());
-  const span = IDS.map(() => new THREE.Vector2());
+  const size = IDS.map(() => new THREE.Vector4());
   list.slice(0, MAX_INTERIORS).forEach((r, i) => {
-    rect[i]!.set(r.minX, r.minZ, r.maxX, r.maxZ);
-    door[i]!.set(r.door === 'W' ? 1 : 0, r.door === 'N' ? 1 : 0, r.door === 'E' ? 1 : 0, r.door === 'S' ? 1 : 0);
-    span[i]!.set(r.floor, r.ceiling);
+    const [cx, cz, w, d] = [(r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2, r.maxX - r.minX, r.maxZ - r.minZ];
+    const [x, z, dx, dz] = { W: [r.minX, cz, 1, 0], N: [cx, r.minZ, 0, 1], E: [r.maxX, cz, -1, 0], S: [cx, r.maxZ, 0, -1] }[r.door] as [number, number, number, number];
+    const at = toWorld(r.frame, x, z);
+    door[i]!.set(at.x, at.z, ...turned(r.frame, dx, dz));
+    size[i]!.set((dx ? d : w) / 2, dx ? w : d, r.floor, r.ceiling);
   });
   for (const id of LIT) {
     const u = THREE.ShaderLib[id].uniforms as Record<string, THREE.IUniform>;
     for (const i of IDS) {
-      u[`gta7InteriorRect${i}`] = { value: rect[i] };
       u[`gta7InteriorDoor${i}`] = { value: door[i] };
-      u[`gta7InteriorSpan${i}`] = { value: span[i] };
+      u[`gta7InteriorSize${i}`] = { value: size[i] };
     }
     u.gta7InteriorCount = { value: Math.min(MAX_INTERIORS, list.length) };
     u.gta7InteriorLight = { value: new THREE.Vector3(INTERIOR_SKY, INTERIOR_SUN, INTERIOR_REFLECT) };

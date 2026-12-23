@@ -14,7 +14,7 @@ import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/
 import { isGun, WEAPONS, weaponIconOf, weaponKindOf, type WeaponId } from '../sim/specs';
 import { formatRunTime } from '../sim/streetRuns';
 import { formatKeys, padGlyph, type InputDevice } from './glyphs';
-import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, MAP_SCALE, type Blip, type MapImage } from './mapRender';
+import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, MAP_SCALE, RADAR_SEA, type Blip, type MapImage } from './mapRender';
 
 const NAV_PATHS = {
   bearing: 'm12 3 8 17-8-5-8 5z',
@@ -1389,7 +1389,7 @@ export class Hud {
     ctx.beginPath();
     ctx.arc(cx, cy, W / 2, 0, Math.PI * 2);
     ctx.clip();
-    ctx.fillStyle = '#16384f';
+    ctx.fillStyle = RADAR_SEA;
     ctx.fillRect(0, 0, W, H);
     // Rotate so that the camera's forward direction points up.
     ctx.translate(cx, cy);

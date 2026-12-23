@@ -3,7 +3,8 @@
 // not solid, like the rest of the dressing.
 
 import * as THREE from 'three';
-import { rectsOverlap, type Rect } from '../../world/layout';
+import { worldX, worldZ } from '../../world/frame';
+import { rectsOverlap, type Garage, type Rect } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
 import { DRESSING_SIZE, DressingRules } from '../dressing';
 import { drumGeometry, ModelBuilder, tyreRackGeometry, tyreStackGeometry } from '../furniture';
@@ -17,23 +18,23 @@ const PALLETS = [0.62, 0.52] as const;
 /** Drum paint: blue, oxide red, green and bare steel. */
 const DRUMS = [0x2e5f8a, 0x7a3326, 0x3d5a41, 0x8a8a84];
 
-const louGarage = (world: StaticWorld): Rect => world.layout.garages.find((g) => g.poi === 'lou')!.rect;
+const louGarage = (world: StaticWorld): Garage => world.layout.garages.find((g) => g.poi === 'lou')!;
 
-/** The paved yard Lou's garage stands in. */
+/** The paved yard Lou's garage stands in, in the garage's plan. */
 export function louYardRect(world: StaticWorld): Rect {
-  const lou = louGarage(world);
+  const lou = louGarage(world).rect;
   const area = (r: Rect) => (r.maxX - r.minX) * (r.maxZ - r.minZ);
   return world.layout.ground.filter((g) => g.kind === 'plaza' && rectsOverlap(g.rect, lou)).map((g) => g.rect).sort((a, b) => area(b) - area(a))[0]!;
 }
 
 export function louYardThings(world: StaticWorld): YardThing[] {
   const rules = new DressingRules(world);
-  const lou = louGarage(world);
+  const { rect: lou, frame } = louGarage(world);
   const yard = louYardRect(world);
   const out: YardThing[] = [];
   const add = (kind: Kind, x: number, z: number, rot: number, color = 0xffffff): void => {
     const [hx, hz] = kind === 'pallets' ? PALLETS : DRESSING_SIZE[kind];
-    const it = { kind, x, z, rot, color, hx, hz, back: kind === 'tyrerack' };
+    const it = { kind, x: worldX(frame, x, z), z: worldZ(frame, x, z), rot: rot + frame.rot, color, hx, hz, back: kind === 'tyrerack' };
     // Against the garage's own walls, which keep everything else a metre and a half off.
     const why = rules.violation(it);
     if (!why || why === 'garage lou') out.push(it);

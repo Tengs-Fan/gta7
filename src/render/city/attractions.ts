@@ -9,7 +9,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attractionOf } from '../../world/attractions';
 import { CURB_H } from '../../world/constants';
+import { IDENTITY } from '../../world/frame';
 import { rectCX, rectCZ } from '../../world/layout';
+import { toPlan } from '../placed';
 import { barn, farmPorch, tinBand, WHITE, type PorchSpec } from '../country/farms';
 import { GeoBuilder, type RGB } from '../geo';
 import { toTexture } from '../textures/misc';
@@ -42,7 +44,7 @@ export function buildAttractionViews(view: CityView): void {
   };
 
   // --- Hollister Farm
-  const farm = attractionOf(L, 'farm').anchors;
+  const { anchors: farm, frame: farmFrame } = attractionOf(L, 'farm');
   const b = farm.barn;
   const gar = L.garages.find((q) => q.poi === 'farm_barn')!;
   // The barn as the county's are drawn (render/country/farms.ts): a gambrel roof and gables in ribbed tin over the
@@ -67,11 +69,13 @@ export function buildAttractionViews(view: CityView): void {
   for (const dz of [-0.25, 0.25]) boxC(g, s.x - s.r - 0.15, 0, s.z + dz - 0.03, s.x - s.r - 0.09, s.height, s.z + dz + 0.03, [0.3, 0.3, 0.32]);
   for (let y = 0.4; y < s.height; y += 0.45) boxC(g, s.x - s.r - 0.15, y, s.z - 0.25, s.x - s.r - 0.11, y + 0.04, s.z + 0.25, [0.3, 0.3, 0.32]);
   // The farm stand by the gate: a plank counter, two posts and the sign.
-  const st = farm.stand;
+  const st = { ...toPlan(farmFrame, farm.stand), rot: farm.stand.rot - farmFrame.rot };
   const wood: RGB = [0.48, 0.33, 0.2];
   boxC(g, st.x - 1.3, CURB_H, st.z - 0.5, st.x + 1.3, CURB_H + 1, st.z + 0.5, wood);
   for (const dx of [-1.5, 1.5]) boxC(g, st.x + dx - 0.07, CURB_H, st.z - 0.62, st.x + dx + 0.07, CURB_H + 3.3, st.z - 0.48, wood);
   board(atlas.board([['HOLLISTER FARM', 96, '#fbf3e2'], ['EST. 1952', 44, '#f2c14e'], ['NOT FOR SALE. NOT NOW. NOT EVER.', 56, '#fbf3e2']], '#3f5a2a', 280, '#fbf3e2'), 3.4, 0.95, st.x, CURB_H + 2.65, st.z - 0.46, st.rot);
+  g.stand(farmFrame);
+  painted.stand(farmFrame);
 
   // The hay-bale kicker: the ramp's slope under a skin of bales (its plate's texture), stacked bales down its sides.
   const r = L.ramps[farm.ramp]!;
@@ -91,7 +95,9 @@ export function buildAttractionViews(view: CityView): void {
   face(g, P(hl, -hw, 0), P(hl, hw, 0), P(hl, hw, r.height), P(hl, -hw, r.height), [fx, 0, fz], [0.72, 0.58, 0.3]);
 
   // --- Eternal Palms Cemetery
-  const cem = attractionOf(L, 'cemetery').anchors;
+  g.stand(IDENTITY);
+  painted.stand(IDENTITY);
+  const { anchors: cem, frame: cemFrame } = attractionOf(L, 'cemetery');
   const plaster: RGB = [0.94, 0.93, 0.89];
   const slate: RGB = [0.24, 0.26, 0.3];
   const n = cem.nave;
@@ -164,6 +170,9 @@ export function buildAttractionViews(view: CityView): void {
     boxC(g, x - 0.04, 4.15, gz - 0.04, x + 0.04, y, gz + 0.04, iron);
   }
   board(atlas.board([['ETERNAL PALMS CEMETERY', 120, '#e8dcc0']], '#1a1a1c', 180, '#8a7a50'), gx1 - gx0 - 0.4, 0.9, (gx0 + gx1) / 2, 3.6, gz - 0.06, Math.PI);
+
+  g.stand(cemFrame);
+  painted.stand(cemFrame);
 
   // The buildings sample the atlas's white band; one geometry, one material, one draw (casting shadows: a few
   // pieces in two places, which cells would only split into more draws).

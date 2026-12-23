@@ -606,9 +606,12 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
     envelopes: 'fd01db1aee754e3591abad84c1277311b21c596604ddf6b7b9cf144e8a3ab133',
   };
 
+  /** A container's `rot` turns its w x d box; when these were recorded it said which way it lay, as w and d do. */
+  const rotOf = (p: { kind: string; rot: number; w: number; d: number }) => (p.kind === 'container' && p.w > p.d ? p.rot + Math.PI / 2 : p.rot);
+
   // The envelopes are the full street crown's (foliage.ts TREE), the bushes' let down onto the ground as they are drawn (props.ts letDown); placements and colliders are d98da7b's.
   it('prop placements and world colliders hash as at d98da7b, and the envelopes as the crowns have them', () => {
-    const props = W.layout.props.map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(p.rot), r6(p.scale)]);
+    const props = W.layout.props.map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(rotOf(p)), r6(p.scale)]);
     const colliders = OLDER.map((c) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
     const env = W.layout.props.filter((p) => p.kind === 'tree' || p.kind === 'bush').map((p) => foliageSpheres(p).map((s) => [r6(s.x), r6(s.y), r6(s.z), r6(s.r)]));
     expect({ props: sha(props), colliders: sha(colliders), envelopes: sha(env) }).toEqual(D98);
@@ -627,7 +630,7 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
     // their colliders, the last of each.
     const first = W.layout.firstQuaySignal;
     expect(W.layout.props.length - first).toBe(18);
-    const props = W.layout.props.slice(0, first).map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(p.rot), r6(p.scale)]);
+    const props = W.layout.props.slice(0, first).map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(rotOf(p)), r6(p.scale)]);
     const all = W.grid.colliders;
     const from = all.findIndex((c) => c.propIndex >= first);
     const older = all.slice(0, from);
