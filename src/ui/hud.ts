@@ -37,8 +37,8 @@ interface BigMsg {
 /*
  * What yields to what when several things want the screen, highest first. Each has its own place, so most of them
  * share the screen; where they meet, the lower one waits (and comes back) rather than being dropped:
- * 1. A mission's dialogue, then its objective: a line of dialogue holds the objective line at the bottom centre until
- *    it is over (OBJECTIVE_RETURN), and a hint waits while a line is up. A title card (MISSION PASSED, WASTED) stands
+ * 1. A mission's objective and its dialogue: the objective line keeps the bottom centre, a line of dialogue stands on top
+ *    of it (restack), and a hint waits while a line is up. A title card (MISSION PASSED, WASTED) stands
  *    above them; where it meets the top-left column and fits nowhere else, the column waits under it (fitTitle).
  * 2. What the player can act on now: the prompt slot at the top left (a marker's prompt, the vehicle in reach, an offer
  *    card, else the job key's offer: "Press T to start a taxi job"), shown as soon as it applies, under the help box;
@@ -145,11 +145,8 @@ const HIT_TIME = 0.12;
 const KILL_TIME = 0.25;
 /** The subtitle's fade-out (style.css .subtitle transition, s): the title card stays above it until it is gone. */
 const SUBTITLE_FADE = 0.25;
-/**
- * A line of dialogue and the objective line share the bottom centre, the line first: the objective comes back this
- * long (s) after the last line goes, longer than the pause between two lines of a conversation.
- */
-const OBJECTIVE_RETURN = 0.6;
+/** A line of dialogue stands this far (px) over the objective line, which keeps its place under it. */
+const LINE_GAP = 6;
 /**
  * Within this distance (m) of where the GPS route leads, it is not drawn: the marker is in sight, and the route would only run out to the nearest junction and back.
  * The player's own waypoint is reached there, and cleared.
@@ -200,8 +197,8 @@ export class Hud {
   private hitFrame = -1;
   /** Seconds a subtitle that went has left to fade out. */
   private subtitleFade = 0;
-  /** Seconds the objective line is still held after the last line of dialogue went (see OBJECTIVE_RETURN). */
-  private afterLine = 0;
+  /** The objective line as last seen on screen ('' when it is not): the line of dialogue stands over it. */
+  private objectiveSeen = '';
   /**
    * The subtitle at the bottom centre changed, and the window size it was last measured at, for the title card to stay
    * above it (see restack); stackTop is its top edge above the bottom of the window as measured (px, 0: none up).
@@ -587,9 +584,7 @@ export class Hud {
     this.hitFrame = -1;
     el.hitmarker!.classList.remove('show', 'kill', 'head');
     this.subtitleFade = 0;
-    this.afterLine = 0;
     this.stackDirty = true;
-    el.objective!.classList.remove('held');
     this.setTitleTop('', false);
     for (const a of this.arcs) {
       a.t = 0;
@@ -717,36 +712,25 @@ export class Hud {
   }
 
   /**
-   * Takes the subtitle off when its time is up. The objective line, which shares the bottom centre with it, stays held
-   * until the dialogue has been quiet for OBJECTIVE_RETURN, so it does not blink up between two lines.
+   * Takes the subtitle off when its time is up.
    */
   private updateSubtitle(dt: number): void {
-    if (this.timers.subtitle > 0) {
-      this.afterLine = OBJECTIVE_RETURN;
-      return;
-    }
-    if (this.afterLine > 0) this.afterLine -= dt;
+    if (this.timers.subtitle > 0) return;
     this.el.subtitle!.classList.remove('show');
     if (this.subtitleFade <= 0) return;
     this.subtitleFade -= dt;
     if (this.subtitleFade <= 0) this.stackDirty = true;
   }
 
-  /** A line of dialogue is up, or went less than OBJECTIVE_RETURN ago: it has the bottom centre. */
-  private get dialogue(): boolean {
-    return this.timers.subtitle > 0 || this.afterLine > 0;
-  }
-
-  /** The objective line is on screen: shown, and not held for a line of dialogue. */
+  /** The objective line is on screen. */
   private objectiveShown(): boolean {
-    const o = this.el.objective!;
-    return o.classList.contains('show') && !o.classList.contains('held');
+    return this.el.objective!.classList.contains('show');
   }
 
   /**
-   * Keeps the title card above a subtitle at the bottom centre (up or fading out), whose top edge a long line, a narrow
-   * column or a short window raise. style.css places the card by --stack-top, that edge above the bottom of the window.
-   * Measured only when the line changes, or the window does.
+   * Keeps a subtitle at the bottom centre (up or fading out) above the objective line (--line-rise), where the two would
+   * meet, and the title card above the subtitle, whose top edge a long line, a narrow column or a short window raise. style.css places the card by --stack-top, that edge above the bottom of the window.
+   * Measured only when a line changes, or the window does.
    */
   private restack(): void {
     this.stackDirty = false;
@@ -755,8 +739,19 @@ export class Hud {
     this.stackW = window.innerWidth;
     this.stackH = h;
     let top = 0;
-    const box = this.el.subtitle!.getBoundingClientRect();
-    if ((this.timers.subtitle > 0 || this.subtitleFade > 0) && h > 0 && box.height > 0) top = Math.max(0, Math.round(h - box.top));
+    let rise = 0;
+    if (this.timers.subtitle > 0 || this.subtitleFade > 0) {
+      this.root.style.setProperty('--line-rise', '0px');
+      const box = this.el.subtitle!.getBoundingClientRect();
+      if (h > 0 && box.height > 0) {
+        if (this.objectiveSeen && !this.root.classList.contains('scene')) {
+          const o = this.el.objective!.getBoundingClientRect();
+          if (o.height > 0 && box.top < o.top + o.height && box.top + box.height > o.top - LINE_GAP) rise = Math.ceil(box.top + box.height - o.top) + LINE_GAP;
+        }
+        top = Math.max(0, Math.round(h - box.top) + rise);
+      }
+    }
+    this.root.style.setProperty('--line-rise', `${rise}px`);
     this.stackTop = top;
     this.root.style.setProperty('--stack-top', `${top}px`);
   }
@@ -981,13 +976,11 @@ export class Hud {
 
     // Timed elements. The controls line's time runs only while the player can read it: no menu over the game, and
     // nothing else talking (a line of dialogue, the help box, the next-step line), as at the start of a game.
-    // The objective line's time runs only while it is not held for dialogue.
     const nextLine = el.objective!.classList.contains('next') && this.timers.objective > 0;
     const reading = !this.menuOpen && this.timers.subtitle <= 0 && !this.helpCur && !nextLine;
-    const held = this.dialogue;
     // A column that stepped aside for a title card (fitTitle) is not being read either: its message keeps its time.
     const hidden = el.left!.classList.contains('yield');
-    for (const k of Object.keys(this.timers) as Array<keyof typeof this.timers>) if (this.timers[k] > 0 && (k !== 'controls' || reading) && (k !== 'objective' || !held) && (k !== 'help' || !hidden)) this.timers[k] -= dt;
+    for (const k of Object.keys(this.timers) as Array<keyof typeof this.timers>) if (this.timers[k] > 0 && (k !== 'controls' || reading) && (k !== 'help' || !hidden)) this.timers[k] -= dt;
     this.updateHelp(dt);
     this.updateSubtitle(dt);
     if (this.timers.zone <= 0) el.zone!.classList.remove('show');
@@ -1016,9 +1009,12 @@ export class Hud {
       this.showBig(this.bigQueue.shift()!);
     }
     this.updateNextStep(sim);
-    // Dialogue has the bottom centre: the objective line (a mission's, or the next-step line) steps aside while a line
-    // is up and comes back after it.
-    el.objective!.classList.toggle('held', this.dialogue);
+    // The objective line coming, going or changing under a line of dialogue: the line is placed over it again.
+    const seen = this.objectiveShown() ? `${this.root.classList.contains('scene')}${el.objective!.textContent}` : '';
+    if (seen !== this.objectiveSeen) {
+      this.objectiveSeen = seen;
+      this.stackDirty = true;
+    }
 
     // Status cluster.
     const clock = sim.clock.label();

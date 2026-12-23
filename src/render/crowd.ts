@@ -39,7 +39,7 @@ import { cabinLayout, type CabinLayout, drawnFrame, riderSeat, VehicleView, type
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
 import { uploadLive } from './fx/upload';
-import { leafGeometry, leafTexture } from './ledgerPage';
+import { LEAF, NOTE, leafGeometry, leafTexture } from './ledgerPage';
 import { GUN_IDS, gunGeometry, heldModel, HELD_IDS, type GunId } from './weaponModels';
 
 const MAX = 240;
@@ -1083,6 +1083,8 @@ const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0
 const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
 const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
 
+/** An envelope with money in it (m). */
+const ENVELOPE = { w: 0.115, h: 0.215 } as const;
 /** Someone helping goes down this much nearer whoever lies there than he stands (m). */
 const KNEELS_IN = 0.3;
 /** Someone smoking draws on his cigarette once in this long (s). */
@@ -1167,6 +1169,7 @@ export class CrowdView {
   private readonly phone: Part;
   private readonly envelope: Part;
   private readonly leaf: Part;
+  private readonly note: Part;
   private readonly cigarette: Part;
   /** One puff of someone smoking: off the lit end, which glows by `draw` (0..1), or the breath from his lips going `way` (Effects). */
   smoke: ((what: 'tip' | 'breath', at: THREE.Vector3, way: THREE.Vector3, draw: number) => void) | null = null;
@@ -1348,11 +1351,14 @@ export class CrowdView {
     const weaponGeo = Object.fromEntries(GUN_IDS.map((g) => [g, gunGeometry(g)])) as Partial<Record<Gun, THREE.BufferGeometry>>;
     this.phone = make(box(0.05, 0.1, 0.016, 0, 0.03, 0), MAX);
     this.phone.mesh.name = 'held-phone';
-    this.envelope = make(box(0.115, 0.215, 0.007, 0, 0, 0), 4);
+    this.envelope = make(box(ENVELOPE.w, ENVELOPE.h, 0.007, 0, 0, 0), 4);
     this.envelope.mesh.name = 'held-envelope';
     this.leaf = make(leafGeometry(), 1);
     this.leaf.mesh.name = 'held-page';
     (this.leaf.mesh.material as THREE.MeshStandardMaterial).map = leafTexture();
+    this.note = make(leafGeometry(NOTE), 1);
+    this.note.mesh.name = 'held-note';
+    (this.note.mesh.material as THREE.MeshStandardMaterial).map = leafTexture(true);
     this.cigarette = make(cigaretteGeometry(), 24);
     this.cigarette.mesh.name = 'held-cigarette';
     // Melee weapons and throwables (weaponModels.ts heldModel): along +y out of the fist, coloured by their vertices.
@@ -1948,7 +1954,7 @@ export class CrowdView {
     this.camX = camX;
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
-    this.phone.n = this.envelope.n = this.leaf.n = 0;
+    this.phone.n = this.envelope.n = this.leaf.n = this.note.n = 0;
     this.cigarette.n = 0;
     this.frame++;
     this.time += dt;
@@ -2083,6 +2089,7 @@ export class CrowdView {
     finish(this.phone);
     finish(this.envelope);
     finish(this.leaf);
+    finish(this.note);
     finish(this.cigarette);
     const far = this.far;
     far.geometry.instanceCount = far.n;
@@ -2473,7 +2480,8 @@ export class CrowdView {
     const punching = weapon === 'fists' && up && c.punchTimer > 0;
     // Once he has struck, his fists stay up a moment.
     const anim = this.lie.get(c.id);
-    if (anim && (punching || this.boxed.has(c))) anim.guard = Math.max(anim.guard, this.time + GUARD_FOR);
+    if (anim && c.isPlayer && c.talk) anim.guard = 0;
+    else if (anim && (punching || this.boxed.has(c))) anim.guard = Math.max(anim.guard, this.time + GUARD_FOR);
     const fists = weapon === 'fists' && up && (punching || aim || fistsUp(c) || (!!anim && this.time < anim.guard && !runsOff(c)));
     const held = !isGun(weapon) && weapon !== 'fists' && up ? weapon : null;
     const swingAt = held && c.punchTimer > 0 ? clamp(1 - c.punchTimer / SWING_TIME, 0, 1) : -1;
@@ -2635,25 +2643,35 @@ export class CrowdView {
       // Held out to whoever they talk to, on an open palm: a gun, a fold of notes, an envelope, or a page out of a book.
       S.pa.copy(S.shR).addScaledVector(fwd, 0.46 * s).addScaledVector(high, -0.24 * s).addScaledVector(left, 0.1);
       pole.copy(high).negate().addScaledVector(left, -0.4).addScaledVector(fwd, -0.3);
-      this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.25), S.d1.copy(high), pole);
-      const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
-      if (c.talk.gives === 'page' || c.talk.gives === 'envelope') {
-        // Paper lies across the palm, its head to whoever holds it and its face tipped up to whoever is to read it.
-        const page = c.talk.gives === 'page';
-        const face = S.d1.copy(high).multiplyScalar(0.75).addScaledVector(fwd, 0.66).normalize();
-        const head = S.d2.copy(high).multiplyScalar(0.66).addScaledVector(fwd, -0.75).normalize();
-        S.inst.makeBasis(S.hold2.crossVectors(head, face), head, face).setPosition(S.pa.addScaledVector(high, 0.075 * s).addScaledVector(fwd, 0.04 * s));
-        this.put(page ? this.leaf : this.envelope, S.inst, page ? 0xffffff : 0xe8dcbc);
-      } else if (gun) {
-        // Flat on the palm, the grip to whoever takes it, the muzzle aside and a little back at himself.
-        const y = S.pb.copy(fwd).multiplyScalar(-0.94).addScaledVector(left, -0.34).normalize();
-        const x = S.d1.copy(high).negate();
-        const z = S.d2.crossVectors(x, y).normalize();
-        const { grip } = WEAPON_POINTS.pistol;
-        S.inst.makeBasis(x.crossVectors(y, z), y, z).setPosition(S.pa.addScaledVector(high, 0.03));
-        S.inst.multiply(S.weapon.makeTranslation(-grip.x, -grip.y - 0.02, -grip.z - 0.05));
-        this.put(gun, S.inst, 0xffffff);
-      } else this.put(this.phone, b.carried(1, PHONE_READ, S.inst), 0x6f8f66);
+      if (c.talk.gives === 'page' || c.talk.gives === 'note' || c.talk.gives === 'envelope') {
+        // Paper is held by its head, the fingers under it and the thumb over its edge, and reaches on to whoever is to take
+        // or read it, its face up and a little to them.
+        const [part, { w, h }] = c.talk.gives === 'page' ? ([this.leaf, LEAF] as const) : c.talk.gives === 'note' ? ([this.note, NOTE] as const) : ([this.envelope, ENVELOPE] as const);
+        const L = (globalThis as any).__leaf ?? { e: 58, lift: 0.022, right: 0.05, head: 0.005, back: 0.08, pose: 11 };
+        const e = (L.e * Math.PI) / 180;
+        const face = S.pb.copy(high).multiplyScalar(Math.sin(e)).addScaledVector(fwd, Math.cos(e)).normalize();
+        const foot = S.d1.copy(fwd).multiplyScalar(Math.sin(e)).addScaledVector(high, -Math.cos(e)).normalize();
+        S.pa.addScaledVector(fwd, -L.back * s).addScaledVector(high, L.back * 0.8 * s);
+        this.palmOn(b, 1, S.pa, foot, face, pole);
+        b.fingers(1, L.pose);
+        S.pa.addScaledVector(face, L.lift * s).addScaledVector(foot, (h / 2 + L.head) * s).addScaledVector(left, (w / 2 - L.right) * s);
+        const head = foot.negate();
+        S.inst.makeBasis(S.hold2.crossVectors(head, face), head, face).setPosition(S.pa);
+        this.put(part, S.inst, part === this.envelope ? 0xe8dcbc : 0xffffff);
+      } else {
+        this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.25), S.d1.copy(high), pole);
+        const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
+        if (gun) {
+          // Flat on the palm, the grip to whoever takes it, the muzzle aside and a little back at himself.
+          const y = S.pb.copy(fwd).multiplyScalar(-0.94).addScaledVector(left, -0.34).normalize();
+          const x = S.d1.copy(high).negate();
+          const z = S.d2.crossVectors(x, y).normalize();
+          const { grip } = WEAPON_POINTS.pistol;
+          S.inst.makeBasis(x.crossVectors(y, z), y, z).setPosition(S.pa.addScaledVector(high, 0.03));
+          S.inst.multiply(S.weapon.makeTranslation(-grip.x, -grip.y - 0.02, -grip.z - 0.05));
+          this.put(gun, S.inst, 0xffffff);
+        } else this.put(this.phone, b.carried(1, PHONE_READ, S.inst), 0x6f8f66);
+      }
       free = 1;
     } else if (smokes) {
       this.smoking(c, b, s);

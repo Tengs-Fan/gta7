@@ -109,9 +109,36 @@ function draw(g: CanvasRenderingContext2D): void {
   }
 }
 
+/** The scrap of paper Mama Lou sends him to the buyer with, off the pad on her workbench (m). */
+export const NOTE = { w: 0.1, h: 0.13 } as const;
+
+function drawNote(g: CanvasRenderingContext2D): void {
+  g.fillStyle = '#e9e6d8';
+  g.fillRect(0, 0, W, H);
+  // A thumb with oil on it had it first.
+  const oil = g.createRadialGradient(W * 0.86, H * 0.84, 10, W * 0.86, H * 0.84, 120);
+  oil.addColorStop(0, 'rgba(60,45,30,0.5)');
+  oil.addColorStop(1, 'rgba(60,45,30,0)');
+  g.fillStyle = oil;
+  g.fillRect(0, 0, W, H);
+  g.lineCap = g.lineJoin = 'round';
+  g.strokeStyle = '#7a1f1f';
+  g.lineWidth = 9;
+  write(g, 'HILLCREST', 60, 270, 64, 11);
+  write(g, 'THE PARK', 60, 390, 64, 23);
+  g.lineWidth = 7;
+  write(g, 'HE HAS A WATCH', 60, 560, 42, 37);
+  write(g, 'BE ON TIME', 60, 650, 42, 53);
+  g.lineWidth = 6;
+  g.beginPath();
+  g.moveTo(56, 730);
+  g.quadraticCurveTo(200, 716, 372, 734);
+  g.stroke();
+}
+
 /** The leaf: its face to +z, its head to +y, the back of it bare. */
-export function leafGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.BoxGeometry(LEAF.w, LEAF.h, 0.0012);
+export function leafGeometry({ w, h }: { w: number; h: number } = LEAF): THREE.BufferGeometry {
+  const geo = new THREE.BoxGeometry(w, h, 0.0012);
   const uv = geo.getAttribute('uv');
   // (BoxGeometry's faces: +x, -x, +y, -y, +z, -z, four corners each. All but the face are of the bare paper at its foot.)
   for (let i = 0; i < uv.count; i++) if (i < 16 || i >= 20) uv.setXY(i, 0.04, 0.02);
@@ -119,14 +146,14 @@ export function leafGeometry(): THREE.BufferGeometry {
 }
 
 /** Its writing, or null where there is nothing to draw it on (a test without a page). */
-export function leafTexture(): THREE.Texture | null {
+export function leafTexture(note = false): THREE.Texture | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const g = canvas.getContext('2d');
   if (!g) return null;
-  draw(g);
+  (note ? drawNote : draw)(g);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
