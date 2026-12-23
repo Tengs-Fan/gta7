@@ -359,6 +359,9 @@ export function buildParks(view: CityView): Array<{ x: number; z: number; rot: n
   });
   beds.finish();
   view.detailed(beds);
-  view.addLod(things, new THREE.MeshStandardMaterial({ name: 'park-things', vertexColors: true, roughness: 0.6 }), 'park-things', true);
+  const painted = new THREE.MeshStandardMaterial({ name: 'park-things', vertexColors: true, roughness: 0.6 });
+  view.lit.things.push(painted);
+  view.lit.leaves.push(leaves);
+  view.addLod(things, painted, 'park-things', true);
   return placed;
 }
