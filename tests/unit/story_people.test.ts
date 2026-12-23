@@ -1,5 +1,7 @@
 // The contacts in person (src/sim/missions/people.ts): where they stand, what they mind, and the scenes played with them.
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { CameraController } from '../../src/render/camera';
 import type { Character } from '../../src/sim/entities';
 import { isWoman } from '../../src/sim/appearance';
 import type { ContactId } from '../../src/sim/missions/contacts';
@@ -186,6 +188,31 @@ describe('scenes', () => {
     expect(sim.missions.active!.speaking).toBeNull();
     expect(said.length).toBe(2);
     expect(sim.player.inventory.current).toBe('fists');
+  });
+
+  it.each(MEETINGS)('when %s has said it all (%s), the view he gets back has both of them in it, side by side', (id, mission, done) => {
+    const { sim, who } = at(id, done);
+    const cam = new CameraController(16 / 9);
+    cam.mode = 'play';
+    cam.reset(sim);
+    const frame = () => {
+      sim.update(1 / 60, input({ cameraYaw: cam.yaw }));
+      cam.update(1 / 60, sim, false);
+    };
+    sim.missions.start(mission);
+    for (let i = 0; i < 90; i++) frame();
+    expect(sim.missions.scene?.contact).toBe(who);
+    sim.update(1 / 60, input({ jump: true }));
+    for (let i = 0; i < 30; i++) frame();
+    expect(sim.missions.scene).toBeNull();
+    cam.camera.updateMatrixWorld(true);
+    const on = (c: Character) => new THREE.Vector3(c.pos.x, c.pos.y + 1.4, c.pos.z).project(cam.camera);
+    const [a, b] = [on(who), on(sim.player)];
+    for (const q of [a, b]) {
+      expect(q.z).toBeLessThan(1);
+      expect(Math.max(Math.abs(q.x), Math.abs(q.y))).toBeLessThan(0.9);
+    }
+    expect(Math.abs(a.x - b.x)).toBeGreaterThan(0.2);
   });
 
   it('none while the police are after him, and trouble cuts one short with the job going on', () => {
