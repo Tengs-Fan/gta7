@@ -17,6 +17,7 @@ import { LodBatch } from './kitLod';
 import { lanternPosts } from './lanterns';
 import { dressLouYard } from './louYard';
 import { dressPromenade } from './promenade';
+import { dressWedges } from './wedges';
 import { lineDist, parkPlan, PIT, type Bed, type ParkArea } from './parkMap';
 
 const UV = [0, 0, 1, 0, 1, 1, 0, 1];
@@ -376,6 +377,7 @@ export function buildParks(view: CityView, glass: GeoBuilder): Array<{ x: number
   // Few and far between: in larger cells than the parks' own.
   const waterfront = new LodBatch();
   dressPromenade(view, beds, waterfront);
+  dressWedges(view.world.layout, beds, waterfront);
   dressLouYard(view.world, waterfront);
   lanternPosts(view, waterfront, glass);
   view.addLod(waterfront, painted, 'promenade-things', true, view.chunkSize * 3);

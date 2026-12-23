@@ -1,0 +1,267 @@
+// What stands on the ground a bent block leaves free between its sidewalk and whatever is laid out behind it: raised beds
+// with trees before shops, special buildings and car parks, clipped hedges before houses. Worked out from the kerb's line
+// and what stands behind it, so that the drawing, the props and the colliders agree. The old grid has no such ground.
+
+import { SIDEWALK_W } from './constants';
+import { frameAt, inPlanRect, localX, localZ, planRect, rectCentre, type Frame, type PlanRect } from './frame';
+import { addProp, hashInts, type Block, type CityLayout, type Rect } from './layout';
+
+/** A raised bed: its edge on the sidewalk, `STEP` m apart, each spot with the unit direction into the block and the bed's depth (m) there. */
+export interface WedgeBed {
+  line: Array<{ x: number; z: number; nx: number; nz: number; deep: number }>;
+  seed: number;
+}
+
+/** Bicycle hoops in a way through between two beds; the bicycles stand along (sin rot, cos rot). */
+export interface WedgeRack {
+  x: number;
+  z: number;
+  rot: number;
+  hoops: number;
+  seed: number;
+}
+
+export interface Wedges {
+  beds: WedgeBed[];
+  /** Lines of clipped hedge, `STEP` m from spot to spot. */
+  hedges: Array<Array<{ x: number; z: number }>>;
+  racks: WedgeRack[];
+  /** The trees, which are props as well (layWedges). */
+  trees: Array<{ x: number; z: number; seed: number }>;
+}
+
+export const STEP = 0.5;
+/** Height (m) of a bed's kerb over the pavement. */
+export const BED_KERB = 0.24;
+/** Paving kept free along a building's front, and between a bed and other ground (m). */
+const WALK = 2.2;
+const EDGE = 0.2;
+/** A bed's least and greatest depth, its longest and shortest run, and the way through between two (m). */
+const THIN = 0.9;
+const DEEP = 2.8;
+const RUN = 9;
+const SHORT = 3;
+const GAP = 3.4;
+/** How far (m) from a corner's bend nothing is planted, and how much the kerb turns (rad) over that length to be one. */
+const CORNER = 5;
+const BEND = 0.45;
+/** The least distance (m) between two trees, new or old. */
+const TREES = 9.5;
+/** How far (m) into the block it is looked for what stands there. */
+const LOOK = 14;
+
+const plans = new WeakMap<CityLayout, Wedges>();
+const NONE: Wedges = { beds: [], hedges: [], racks: [], trees: [] };
+
+/** What layWedges put on this layout. */
+export function wedgesOf(L: CityLayout): Wedges {
+  return plans.get(L) ?? NONE;
+}
+
+/** Metres from the world's (x, z) along (nx, nz) to where it enters the rectangle: 0 inside, Infinity where it does not. */
+export function entry(f: Frame, r: Rect, x: number, z: number, nx: number, nz: number): number {
+  let near = 0;
+  let far = Infinity;
+  for (const [p, v, a, b] of [[localX(f, x, z), f.cos * nx - f.sin * nz, r.minX, r.maxX], [localZ(f, x, z), f.sin * nx + f.cos * nz, r.minZ, r.maxZ]] as const) {
+    if (Math.abs(v) < 1e-9) {
+      if (p < a || p > b) return Infinity;
+      continue;
+    }
+    near = Math.max(near, Math.min((a - p) / v, (b - p) / v));
+    far = Math.min(far, Math.max((a - p) / v, (b - p) / v));
+  }
+  return near <= far ? near : Infinity;
+}
+
+interface Kerb {
+  length: number;
+  at(s: number): { x: number; z: number; nx: number; nz: number };
+}
+
+/** A block's kerb by its length: spots on it and the way into the block (it runs clockwise seen from above). */
+function kerbOf(o: Float64Array): Kerb {
+  const n = o.length / 2;
+  const to: number[] = [0];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    to.push(to[i]! + Math.hypot(o[2 * j]! - o[2 * i]!, o[2 * j + 1]! - o[2 * i + 1]!));
+  }
+  const length = to[n]!;
+  return {
+    length,
+    at(s) {
+      const d = ((s % length) + length) % length;
+      let [lo, hi] = [0, n - 1];
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (to[mid]! <= d) lo = mid;
+        else hi = mid - 1;
+      }
+      const [i, j] = [lo, (lo + 1) % n];
+      const l = to[i + 1]! - to[i]!;
+      const [ux, uz] = [(o[2 * j]! - o[2 * i]!) / l, (o[2 * j + 1]! - o[2 * i + 1]!) / l];
+      return { x: o[2 * i]! + ux * (d - to[i]!), z: o[2 * i + 1]! + uz * (d - to[i]!), nx: -uz, nz: ux };
+    },
+  };
+}
+
+/** What a block's edge looks at, gathered once for it. */
+interface Behind {
+  buildings: Array<{ frame: Frame; rect: Rect; house: boolean }>;
+  ground: PlanRect[];
+  /** Rectangles and spots to keep open, each with its margin (m). */
+  open: Array<[PlanRect, number]>;
+  spots: Array<[number, number, number]>;
+}
+
+function behind(L: CityLayout, b: Block): Behind {
+  const c = rectCentre(b.frame, b.rect);
+  const reach = Math.hypot(b.rect.maxX - b.rect.minX, b.rect.maxZ - b.rect.minZ) / 2 + 12;
+  const near = (f: Frame, r: Rect) => {
+    const p = rectCentre(f, r);
+    return Math.hypot(p.x - c.x, p.z - c.z) < reach + Math.hypot(r.maxX - r.minX, r.maxZ - r.minZ) / 2;
+  };
+  const spots: Array<[number, number, number]> = [];
+  const add = (p: { x: number; z: number }, r: number) => {
+    if (Math.hypot(p.x - c.x, p.z - c.z) < reach) spots.push([p.x, p.z, r]);
+  };
+  for (const p of L.pois) add(p, 4);
+  for (const p of L.parking) add(p, 3.2);
+  for (const p of L.openSpots) add(p, 2.5);
+  for (const p of L.ramps) add(p, 9);
+  for (const p of L.props) add(p, p.kind === 'container' ? Math.max(p.w, p.d) / 2 + 0.5 : p.kind === 'bench' ? 1.6 : 0.9);
+  const open: Array<[PlanRect, number]> = [];
+  for (const g of L.garages) {
+    if (!near(g.frame, g.rect)) continue;
+    // Out of its door to the road.
+    const r = { ...g.rect };
+    if (g.side === 'N') r.minZ -= LOOK + 6;
+    else if (g.side === 'S') r.maxZ += LOOK + 6;
+    else if (g.side === 'W') r.minX -= LOOK + 6;
+    else r.maxX += LOOK + 6;
+    open.push([planRect(g.frame, r), 1]);
+  }
+  return {
+    buildings: [
+      ...L.buildings.filter((q) => near(q.frame, q.rect)).map((q) => ({ frame: q.frame, rect: q.rect, house: q.style === 'house' })),
+      ...L.garages.filter((g) => near(g.frame, g.rect)).map((g) => ({ frame: g.frame, rect: g.rect, house: false })),
+    ],
+    ground: L.ground.filter((g) => near(g.frame, g.rect)).map((g) => planRect(g.frame, g.rect)),
+    open,
+    spots,
+  };
+}
+
+/** The wedges of a layout: a bed or a hedge along every stretch of kerb with room behind it. */
+export function wedges(L: CityLayout): Wedges {
+  const out: Wedges = { beds: [], hedges: [], racks: [], trees: [] };
+  const grown = L.props.filter((p) => p.kind === 'tree' || p.kind === 'palm');
+  for (const b of L.blocks) {
+    // The parks and the attractions are laid out to their edges, and the docks' yards stay bare.
+    if (b.district === 'park' || b.district === 'docks' || L.attractions.some((a) => inPlanRect(b.frame, b.rect, rectCentre(a.frame, a.rect).x, rectCentre(a.frame, a.rect).z))) continue;
+    const kerb = kerbOf(b.outline);
+    const B = behind(L, b);
+    const spot = (s: number) => {
+      const k = kerb.at(s);
+      return { ...k, x: k.x + k.nx * (SIDEWALK_W + 0.1), z: k.z + k.nz * (SIDEWALK_W + 0.1) };
+    };
+    /** How deep a bed or a hedge may be at `s`, before what. */
+    const room = (s: number): { deep: number; house: boolean } | null => {
+      const p = spot(s);
+      const [a, c] = [kerb.at(s - CORNER), kerb.at(s + CORNER)];
+      if (a.nx * c.nx + a.nz * c.nz < Math.cos(BEND)) return null;
+      let [front, house, patch] = [Infinity, false, Infinity];
+      for (const q of B.buildings) {
+        const d = entry(q.frame, q.rect, p.x, p.z, p.nx, p.nz);
+        if (d < front) [front, house] = [d, q.house];
+      }
+      for (const g of B.ground) patch = Math.min(patch, entry(g.frame, g, p.x, p.z, p.nx, p.nz));
+      // (Nothing within sight behind it: the middle of a block, whose ground is the streets'.)
+      if (Math.min(front, patch) > LOOK) return null;
+      const deep = Math.min(house ? patch - EDGE : front - WALK, patch - EDGE, DEEP);
+      return { deep, house: house && front < LOOK };
+    };
+    const free = (x: number, z: number, by: number) =>
+      !B.spots.some(([px, pz, r]) => Math.hypot(px - x, pz - z) < r + by) && !B.open.some(([r, m]) => inPlanRect(r.frame, r, x, z, m + by));
+    let bed: WedgeBed['line'] = [];
+    let hedge: Array<{ x: number; z: number }> = [];
+    let hidden = 0;
+    const plantTree = (x: number, z: number, seed: number): void => {
+      if ([...grown, ...out.trees].some((t) => Math.hypot(t.x - x, t.z - z) < TREES) || B.buildings.some((q) => inPlanRect(q.frame, q.rect, x, z, 2.4))) return;
+      out.trees.push({ x, z, seed });
+    };
+    const closeBed = (s: number, through: boolean): void => {
+      if ((bed.length - 1) * STEP >= SHORT) {
+        const seed = hashInts(b.id, Math.round(s * 2), 0x3ed);
+        out.beds.push({ line: bed, seed });
+        // One tree, where the bed is deepest and rather in its middle.
+        const worth = (i: number) => bed[i]!.deep - Math.abs(i - bed.length / 2) * 0.04;
+        let best = 0;
+        for (let i = 1; i < bed.length; i++) if (worth(i) > worth(best)) best = i;
+        const at = bed[best]!;
+        if (at.deep > 1.3) plantTree(at.x + (at.nx * at.deep) / 2, at.z + (at.nz * at.deep) / 2, seed);
+        const r = room(s + GAP / 2);
+        if (through && seed % 3 === 0 && r && r.deep > 2) {
+          const p = spot(s + GAP / 2);
+          const [x, z] = [p.x + p.nx * 1.1, p.z + p.nz * 1.1];
+          if (free(x, z, 1)) out.racks.push({ x, z, rot: Math.atan2(p.nx, p.nz), hoops: 2, seed });
+        }
+      }
+      bed = [];
+    };
+    const closeHedge = (): void => {
+      if ((hedge.length - 1) * STEP >= 2) out.hedges.push(hedge);
+      hedge = [];
+    };
+    for (let s = 0; s < kerb.length; s += STEP) {
+      const r = room(s);
+      const p = spot(s);
+      const ok = r !== null && s >= hidden;
+      if (ok && r.house && r.deep > 0.5 && free(p.x + p.nx * 0.3, p.z + p.nz * 0.3, 0.2)) {
+        closeBed(s, false);
+        hedge.push({ x: p.x + p.nx * 0.3, z: p.z + p.nz * 0.3 });
+        // A way in every so often, as wide as a drive.
+        if ((hedge.length - 1) * STEP >= 11) {
+          closeHedge();
+          hidden = s + 3;
+        }
+        continue;
+      }
+      closeHedge();
+      if (!ok || r.house || r.deep < THIN || !free(p.x + (p.nx * r.deep) / 2, p.z + (p.nz * r.deep) / 2, r.deep / 2)) {
+        closeBed(s, false);
+        continue;
+      }
+      bed.push({ x: p.x, z: p.z, nx: p.nx, nz: p.nz, deep: r.deep });
+      if ((bed.length - 1) * STEP >= RUN) {
+        closeBed(s, true);
+        hidden = s + GAP;
+      }
+    }
+    closeBed(kerb.length, false);
+    closeHedge();
+  }
+  return out;
+}
+
+/** Lays a layout's wedges: their trees are props from here on, after every other. The generator's last step on a bent plan. */
+export function layWedges(L: CityLayout): Wedges {
+  const w = wedges(L);
+  plans.set(L, w);
+  for (const t of w.trees) addProp(L, 'tree', t.x, t.z, (t.seed % 628) / 100, 0.75 + ((t.seed >>> 9) % 26) / 100);
+  return w;
+}
+
+/** A bed as boxes for the colliders, about 2 m long each: between them they cover it to a hand's width on a bend. */
+export function bedBoxes(bed: WedgeBed): PlanRect[] {
+  const out: PlanRect[] = [];
+  const n = 4;
+  for (let i = 0; i + 1 < bed.line.length; i += n) {
+    const [a, b] = [bed.line[i]!, bed.line[Math.min(bed.line.length - 1, i + n)]!];
+    const long = Math.hypot(b.x - a.x, b.z - a.z);
+    // Along +x of its plan, into the block along +z.
+    const f = frameAt(0, 0, a.x, a.z, Math.atan2(-(b.z - a.z), b.x - a.x));
+    out.push(planRect(f, { minX: 0, minZ: 0, maxX: long, maxZ: Math.min(...bed.line.slice(i, i + n + 1).map((q) => q.deep)) }));
+  }
+  return out;
+}

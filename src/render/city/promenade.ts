@@ -255,7 +255,7 @@ const STEEL: RGB = [0.4, 0.41, 0.42];
 const RUBBER: RGB = [0.025, 0.025, 0.026];
 
 /** A bar between two points with four sides, or more. */
-function bar(g: GeoBuilder, a: V, b: V, r: number, c: RGB, n = 4): void {
+export function bar(g: GeoBuilder, a: V, b: V, r: number, c: RGB, n = 4): void {
   const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
   const s = new THREE.Vector3().crossVectors(Math.abs(d.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0), d).normalize();
   const t = new THREE.Vector3().crossVectors(d, s);
@@ -267,7 +267,7 @@ function bar(g: GeoBuilder, a: V, b: V, r: number, c: RGB, n = 4): void {
 }
 
 /** A bicycle standing along the strip's depth at (a, d), leaning a little on its hoop. */
-function bicycle(g: GeoBuilder, at: (a: number, y: number, d: number) => V, c: RGB): void {
+export function bicycle(g: GeoBuilder, at: (a: number, y: number, d: number) => V, c: RGB): void {
   const lean = (y: number) => y * 0.12;
   const p = (d: number, y: number, side = 0): V => at(lean(y) + side, y, d);
   const [R, back, front] = [0.33, -0.5, 0.53];
@@ -285,8 +285,8 @@ function bicycle(g: GeoBuilder, at: (a: number, y: number, d: number) => V, c: R
   bar(g, p(-0.06, 0.28, -0.12), p(-0.06, 0.28, 0.12), 0.02, STEEL, 5);
 }
 
-const BIKES: readonly RGB[] = [[0.35, 0.04, 0.035], [0.03, 0.1, 0.26], [0.05, 0.05, 0.055], [0.42, 0.4, 0.36], [0.05, 0.2, 0.13], [0.5, 0.28, 0.03]];
-const ROWS: ReadonlyArray<readonly Plant[]> = [[PLANTS.white, PLANTS.salvia], [PLANTS.marigold, PLANTS.lily], [PLANTS.petunia, PLANTS.geranium]];
+export const BIKES: readonly RGB[] = [[0.35, 0.04, 0.035], [0.03, 0.1, 0.26], [0.05, 0.05, 0.055], [0.42, 0.4, 0.36], [0.05, 0.2, 0.13], [0.5, 0.28, 0.03]];
+export const ROWS: ReadonlyArray<readonly Plant[]> = [[PLANTS.white, PLANTS.salvia], [PLANTS.marigold, PLANTS.lily], [PLANTS.petunia, PLANTS.geranium]];
 
 /** Plants the beds and puts up the kerbs, hedges, racks and railings. */
 export function dressPromenade(view: CityView, beds: FlowerBeds, things: LodBatch): void {
