@@ -1085,6 +1085,8 @@ const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.
 
 /** An envelope with money in it (m). */
 const ENVELOPE = { w: 0.115, h: 0.215 } as const;
+/** Paper held out: how far its face is turned up (rad), and from the middle of the palm to the paper and to the edge under the thumb (m). */
+const PAPER = { up: 1.08, off: 0.024, thumb: 0.06 } as const;
 /** Someone helping goes down this much nearer whoever lies there than he stands (m). */
 const KNEELS_IN = 0.3;
 /** Someone smoking draws on his cigarette once in this long (s). */
@@ -2647,14 +2649,12 @@ export class CrowdView {
         // Paper is held by its head, the fingers under it and the thumb over its edge, and reaches on to whoever is to take
         // or read it, its face up and a little to them.
         const [part, { w, h }] = c.talk.gives === 'page' ? ([this.leaf, LEAF] as const) : c.talk.gives === 'note' ? ([this.note, NOTE] as const) : ([this.envelope, ENVELOPE] as const);
-        const L = (globalThis as any).__leaf ?? { e: 58, lift: 0.022, right: 0.05, head: 0.005, back: 0.08, pose: 11 };
-        const e = (L.e * Math.PI) / 180;
-        const face = S.pb.copy(high).multiplyScalar(Math.sin(e)).addScaledVector(fwd, Math.cos(e)).normalize();
-        const foot = S.d1.copy(fwd).multiplyScalar(Math.sin(e)).addScaledVector(high, -Math.cos(e)).normalize();
-        S.pa.addScaledVector(fwd, -L.back * s).addScaledVector(high, L.back * 0.8 * s);
+        const face = S.pb.copy(high).multiplyScalar(Math.sin(PAPER.up)).addScaledVector(fwd, Math.cos(PAPER.up)).normalize();
+        const foot = S.d1.copy(fwd).multiplyScalar(Math.sin(PAPER.up)).addScaledVector(high, -Math.cos(PAPER.up)).normalize();
+        S.pa.addScaledVector(fwd, -0.08 * s).addScaledVector(high, 0.064 * s);
         this.palmOn(b, 1, S.pa, foot, face, pole);
-        b.fingers(1, L.pose);
-        S.pa.addScaledVector(face, L.lift * s).addScaledVector(foot, (h / 2 + L.head) * s).addScaledVector(left, (w / 2 - L.right) * s);
+        b.fingers(1, HAND.leaf);
+        S.pa.addScaledVector(face, PAPER.off * s).addScaledVector(foot, (h / 2 + 0.005) * s).addScaledVector(left, (w / 2 - PAPER.thumb) * s);
         const head = foot.negate();
         S.inst.makeBasis(S.hold2.crossVectors(head, face), head, face).setPosition(S.pa);
         this.put(part, S.inst, part === this.envelope ? 0xe8dcbc : 0xffffff);

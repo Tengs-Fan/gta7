@@ -895,9 +895,9 @@ describe('HUD', () => {
     sim.events.emit('objective', { text: "Drive it into Lou's garage" });
     frame();
     expect(el.objective!.classList.contains('show')).toBe(true);
-    // Its foot 6 px over the objective's head, and the title card above both.
-    expect(props['--line-rise']).toBe('44px');
-    expect(props['--stack-top']).toBe('124px');
+    // Its foot 8 px over the objective's head, and the title card above both.
+    expect(props['--line-rise']).toBe('46px');
+    expect(props['--stack-top']).toBe('126px');
     for (let t = 0; t < 3; t += 1 / 60) frame();
     expect(el.objective!.classList.contains('show')).toBe(true);
     sim.events.emit('objective', { text: '' });

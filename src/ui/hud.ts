@@ -146,7 +146,7 @@ const KILL_TIME = 0.25;
 /** The subtitle's fade-out (style.css .subtitle transition, s): the title card stays above it until it is gone. */
 const SUBTITLE_FADE = 0.25;
 /** A line of dialogue stands this far (px) over the objective line, which keeps its place under it. */
-const LINE_GAP = 6;
+const LINE_GAP = 8;
 /**
  * Within this distance (m) of where the GPS route leads, it is not drawn: the marker is in sight, and the route would only run out to the nearest junction and back.
  * The player's own waypoint is reached there, and cleared.

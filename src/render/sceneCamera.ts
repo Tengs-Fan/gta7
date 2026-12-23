@@ -28,7 +28,7 @@ const OVER = { ahead: 2.3, across: 1.6, up: 1.45 } as const;
 /** Which way along the flank each scene is seen from (1 or -1; 0 from over the bonnet), settled as it begins. */
 const windows = new WeakMap<Scene, number>();
 /** Where the leaf is held (m): out before whoever holds it, to the right of them, and how high. */
-const LEAF_AT = { out: 0.48, right: 0.08, up: 1.11 } as const;
+const LEAF_AT = { out: 0.45, right: 0.09, up: 1.12 } as const;
 /** It keeps this far (m) off a wall. */
 const SKIN = 0.3;
 
