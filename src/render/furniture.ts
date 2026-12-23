@@ -676,13 +676,13 @@ export function railGeometry(): THREE.BufferGeometry {
 // ---------------------------------------------------------------------------------------------------------------------
 // Beach and yard dressing
 
-/** A beach umbrella: a canopy of eight cloth panels bellied between its ribs, two tones by turns, over a scalloped valance and a wooden pole. */
-export function umbrellaGeometry(): THREE.BufferGeometry {
+/** A beach umbrella: a canopy of eight cloth panels bellied between its ribs, two tones by turns, over a scalloped valance and a wooden pole; `far`, a panel to each rib gap. */
+export function umbrellaGeometry(far = false): THREE.BufferGeometry {
   const b = new ModelBuilder();
-  b.add('pole', cyl(0.02, 0.024, 2.4, 8), 0x9a7750);
+  b.add('pole', cyl(0.02, 0.024, 2.4, far ? 3 : 8), 0x9a7750);
   const seg = 8;
-  const steps = 4;
-  const rings = [[0.03, 2.4], [0.42, 2.33], [0.82, 2.18], [1.14, 1.97]] as const;
+  const steps = far ? 1 : 4;
+  const rings: ReadonlyArray<readonly [number, number]> = far ? [[0.03, 2.4], [0.82, 2.18], [1.14, 1.97]] : [[0.03, 2.4], [0.42, 2.33], [0.82, 2.18], [1.14, 1.97]];
   for (let i = 0; i < seg; i++) {
     const pos: number[] = [];
     const at = (r: number, y: number, t: number): THREE.Vector3 => {
@@ -714,17 +714,17 @@ export function umbrellaGeometry(): THREE.BufferGeometry {
     b.add('canopy', g.clone(), 0xffffff, tone);
     b.add('canopy', flipped(g), 0xffffff, tone * 0.62);
   }
-  b.add('finial', new THREE.SphereGeometry(0.028, 8, 5).translate(0, 2.42, 0), 0x9a7750);
+  if (!far) b.add('finial', new THREE.SphereGeometry(0.028, 8, 5).translate(0, 2.42, 0), 0x9a7750);
   return b.build('umbrella');
 }
 
-/** A towel thrown down on the sand: it lies in folds, striped across, paler at its hems. */
-export function towelGeometry(): THREE.BufferGeometry {
+/** A towel thrown down on the sand: it lies in folds, striped across, paler at its hems; `far`, flat. */
+export function towelGeometry(far = false): THREE.BufferGeometry {
   const b = new ModelBuilder();
   const n = 14;
   const lie = (x: number, z: number): number => 0.014 + 0.012 * Math.sin(x * 7 + z * 3.1) + 0.01 * Math.sin(z * 9.3 - x * 4) + 0.012 * Math.max(0, Math.sin(x * 3.1 - z * 5.7)) ** 3;
   for (let k = 0; k < n; k++) {
-    const g = new THREE.PlaneGeometry(0.84, 1.72 / n, 10, 1).rotateX(-Math.PI / 2).translate(0, 0, -0.86 + ((k + 0.5) * 1.72) / n);
+    const g = new THREE.PlaneGeometry(0.84, 1.72 / n, far ? 1 : 10, 1).rotateX(-Math.PI / 2).translate(0, 0, -0.86 + ((k + 0.5) * 1.72) / n);
     const p = g.getAttribute('position');
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), z = p.getZ(i);

@@ -84,6 +84,8 @@ export const LOD_NEAR = 55;
  */
 export const CROWNS_BELOW_HIGH: 'near' | 'far' = 'far';
 export const LOD_FAR = 65;
+/** Past this (m) a batch of towels or loungers is not drawn: there one is two pixels long and one high. */
+export const DRESSING_GONE = 320;
 
 /** A street planter's shrub (PropsView.planterInstances): its length along the planter's front, its depth, its height, in metres. */
 const PLANTER_SHRUB = { along: 1.1, deep: 0.5, high: 0.5 } as const;
@@ -854,7 +856,7 @@ export class PropsView {
    * Batches with a far model (pickLods): the near and far geometry, the plan box (min x, min z, max x, max z) of their
    * instances, and what they draw below High whatever the distance (`below`: a trunk its far model, leaves their near one).
    */
-  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; below: 'far' | 'near' | null; beyond: boolean }> = [];
+  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; below: 'far' | 'near' | null; beyond: boolean; gone?: number }> = [];
   /** Full detail (High): see setDetail. */
   private detail = true;
   private readonly occByProp = new Map<number, Occluder>();
@@ -1036,6 +1038,8 @@ export class PropsView {
       // Below High a trunk always draws its far model, and leaves the near one: the far crown's fewer cards were paid for by the coverage boost, which only High has.
       const geo = (this.detail || !l.below ? l.beyond : l.below === 'far') ? l.far : l.near;
       if (l.mesh.geometry !== geo) l.mesh.geometry = geo;
+      // cull() has just shown what its own reach shows.
+      if (l.gone !== undefined && d > l.gone) l.mesh.visible = false;
     }
   }
 
@@ -2007,8 +2011,11 @@ export class PropsView {
         cell.push(it);
       }
       const meshes: THREE.InstancedMesh[] = [];
-      // A picket fence draws its cheaper run past the distance level, as a tree or lamp batch does.
-      const farFence = kind === 'fence' ? boundedAs(fenceFarGeometry(), geo) : null;
+      // A picket fence draws its cheaper run past the distance level, as a tree or lamp batch does, and so do the beach's
+      // umbrellas and towels; what lies flat on the sand is not drawn from downtown at all.
+      const coarse = kind === 'fence' ? fenceFarGeometry() : kind === 'umbrella' ? umbrellaGeometry(true) : kind === 'towel' ? towelGeometry(true) : kind === 'lounger' ? geo : null;
+      const far = coarse && coarse !== geo ? boundedAs(coarse, geo) : coarse;
+      const gone = kind === 'towel' || kind === 'lounger' ? DRESSING_GONE : undefined;
       for (const cell of cells.values()) {
         // The street planters' shrubs this cell's yard shrubs' batch draws (assignPlanters).
         const key = spatialKey(cell[0]!.x, cell[0]!.z, this.chunk);
@@ -2034,9 +2041,9 @@ export class PropsView {
         mesh.computeBoundingSphere();
         this.group.add(mesh);
         meshes.push(mesh);
-        if (farFence) {
+        if (far) {
           const box = [Math.min(...cell.map((it) => it.x)), Math.min(...cell.map((it) => it.z)), Math.max(...cell.map((it) => it.x)), Math.max(...cell.map((it) => it.z))] as [number, number, number, number];
-          this.lods.push({ mesh, near: geo, far: farFence, box, below: null, beyond: false });
+          this.lods.push({ mesh, near: geo, far, box, below: null, beyond: false, gone });
         }
       }
       this.dressing.set(kind, meshes);
