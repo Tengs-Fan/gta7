@@ -2,7 +2,7 @@
 // behind their fronts, with a downpipe before it. Wider gaps stay open: they are passages.
 
 import { CURB_H } from '../../world/constants';
-import { worldBounds, worldX, worldZ } from '../../world/frame';
+import { inPlanRect, worldBounds, worldX, worldZ } from '../../world/frame';
 import type { Building, CityLayout } from '../../world/layout';
 import { entry } from '../../world/wedges';
 
@@ -54,11 +54,15 @@ export function joints(layout: CityLayout): Joint[] {
           if (e < d) [d, to] = [e, o];
         }
         if (!to || d < 0.02 || out.some((j) => Math.hypot(j.ax + j.bx - 2 * px - wx * d, j.az + j.bz - 2 * pz - wz * d) < 1.5)) continue;
+        // Hidden behind a third building there is nothing to close.
+        const [ox, oz] = [f.cos * nx + f.sin * nz, f.cos * nz - f.sin * nx];
+        const [cx, cz] = [px + (wx * d) / 2 + ox * 1.5, pz + (wz * d) / 2 + oz * 1.5];
+        if (near.some((o) => inPlanRect(o.frame, o.rect, cx, cz))) continue;
         const lower = to.tiers[0]!.y1 < b.tiers[0]!.y1 ? to : b;
         const [qx, qz] = [px + wx * d, pz + wz * d];
         out.push({
           ...(hand > 0 ? { ax: px, az: pz, bx: qx, bz: qz } : { ax: qx, az: qz, bx: px, bz: pz }),
-          nx: f.cos * nx + f.sin * nz, nz: f.cos * nz - f.sin * nx, y1: Math.max(CURB_H + 2, lower.tiers[0]!.y1), building: lower,
+          nx: ox, nz: oz, y1: Math.max(CURB_H + 2, lower.tiers[0]!.y1), building: lower,
         });
       }
     }
