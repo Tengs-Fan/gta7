@@ -70,9 +70,10 @@ function plateFont(): THREE.Texture {
 
 /**
  * The plate's character band in the fittings atlas (u0, v0, width, height): where the atlas's own "SA 86" stands, which
- * the shader paints over with the car's own characters (the software tier's stand-ins keep the atlas's).
+ * the shader paints over with the car's own characters (the software tier's stand-ins keep the atlas's). It fills the
+ * enamel between the state's name and its motto, as on real plates: smaller, the characters read as dashes a few metres off.
  */
-const PLATE_BAND = [0.045, 0.668, 0.41, 0.122] as const;
+const PLATE_BAND = [0.045, 0.63, 0.41, 0.202] as const;
 /** Plate enamel and ink (linear). */
 const PLATE_BG = [0.879, 0.823, 0.651] as const;
 const PLATE_INK = [0.009, 0.027, 0.042] as const;
@@ -117,11 +118,12 @@ uniform sampler2D plateFont;`,
       int slot = int( clamp( floor( pc.x * 7.0 ), 0.0, 6.0 ) );
       float g = plateGlyph[ slot ];
       if ( g >= 0.0 ) {
-        vec2 local = vec2( fract( pc.x * 7.0 ) * 1.1 - 0.05, pc.y * 1.05 - 0.02 );
+        // (Cut close round the glyph, which stands in the middle of its cell.)
+        vec2 local = vec2( 0.2, 0.12 ) + vec2( fract( pc.x * 7.0 ), pc.y ) * vec2( 0.6, 0.68 );
         vec2 cell = vec2( mod( g, 6.0 ), floor( g / 6.0 ) );
         vec2 guv = vec2( ( cell.x + clamp( local.x, 0.0, 1.0 ) ) / 6.0, 1.0 - ( cell.y + 1.0 - clamp( local.y, 0.0, 1.0 ) ) / 6.0 );
-        vec2 gx = dFdx( pc * vec2( 7.0, 1.0 ) ) / 6.0;
-        vec2 gy = dFdy( pc * vec2( 7.0, 1.0 ) ) / 6.0;
+        vec2 gx = dFdx( pc * vec2( 4.2, 0.68 ) ) / 6.0;
+        vec2 gy = dFdy( pc * vec2( 4.2, 0.68 ) ) / 6.0;
         float ink = textureGrad( plateFont, guv, gx, gy ).r;
         sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, ${v3(PLATE_INK)}, ink );
       }
