@@ -48,7 +48,7 @@ import { HARDWARE_CHUNK_SIZE, STATIC_CHUNK_SIZE } from './spatial';
 import { SoftwareMaterials } from './softwareMaterials';
 import { TurbineView } from './turbines';
 import { ClassViewPool, type AnyVehicleView } from './classViews';
-import type { BikeView } from './bikeView';
+import { BikeView } from './bikeView';
 import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
 import { fadeMaterial, freezeVehicleParts, setVehicleDetail, VehicleView } from './vehicleView';
@@ -1102,6 +1102,10 @@ export class GameRenderer {
     if (view instanceof VehicleView) {
       const c = CLOSE_LOD_DISTANCE + (view.isClose ? 1 : -1);
       view.setClose(mine || (this.quality === 'high' && d2 < c * c));
+    } else if (view instanceof BikeView) {
+      // (A bike's middle level holds up a chase camera's length away: below High the player's own is drawn with it too.)
+      const c = CLOSE_LOD_DISTANCE + (view.isClose ? 1 : -1);
+      view.setClose(this.quality === 'high' && (mine || d2 < c * c));
     }
   }
 

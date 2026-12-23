@@ -76,7 +76,7 @@ const HEAD_LIT = new THREE.Color(0xfff2c8);
  * The red segment of a near tail lens while braking: brighter than the whole lens's BRAKE_GLOW, as the segment is a
  * part of the lens and must read in the sun.
  */
-const BRAKE_LENS = 3.2;
+export const BRAKE_LENS = 3.2;
 const REVERSE_GLOW = 4;
 /** An indicator's flash: amber (LENS_AMBER), bright enough to read by day. */
 const AMBER = new THREE.Color(...LENS_AMBER);
@@ -1701,8 +1701,10 @@ const SMV_BORDER = triangleGeometry(0.42);
 const SMV_FACE = triangleGeometry(0.3);
 const smvBorderMat = new THREE.MeshStandardMaterial({ color: 0xa01010, emissive: 0x400000, emissiveIntensity: 1, roughness: 0.35 });
 const smvFaceMat = new THREE.MeshStandardMaterial({ color: 0xff6a10, emissive: 0xff5a00, emissiveIntensity: 0.25, roughness: 0.5 });
+/** The fittings of the motorbikes (bikeView): the cars' own material, so both draw with one program. */
+export const vehicleFittings = { near: exteriorMat, far: farFittingsMat } as const;
 /** Body paint of the far version's batches: white, tinted per car by the instance colour. */
-const farPaintMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, ...PAINT });
+export const farPaintMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, ...PAINT });
 farPaintMat.name = 'vehicle-far-paint';
 farPaintMat.onBeforeCompile = paintPatch;
 farPaintMat.customProgramCacheKey = () => PAINT_PROGRAM;

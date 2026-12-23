@@ -167,8 +167,8 @@ describe('vehicles and boats', () => {
     for (const e of manifest.entries.filter((x) => x.spec)) {
       const spec = VEHICLE_SPECS[e.spec as keyof typeof VEHICLE_SPECS];
       const b = e.bounds as { min: number[]; max: number[] };
-      // (With a rear step, or the bus's mirrors on their arms, up to 10 cm more.)
-      expect(Math.abs(b.max[2]! - b.min[2]! - spec.length), e.id).toBeLessThan(e.id.startsWith('veh.car.') ? 0.1 : 0.05);
+      // (With a rear step, or the bus's mirrors on their arms, up to 10 cm more; the bikes keep their wheels and seats, not the last centimetres.)
+      expect(Math.abs(b.max[2]! - b.min[2]! - spec.length), e.id).toBeLessThan(/^veh\.(car|bike)\./.test(e.id) ? 0.1 : 0.05);
     }
   });
 });
