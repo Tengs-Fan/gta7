@@ -95,7 +95,7 @@ export class BusStopSigns {
         };
         const [v1, v2] = [v0 + half, v0 - half];
         // (Each face's left is on the left of whoever looks at it.)
-        const right = u[1] * v[0] - u[0] * v[1] > 0;
+        const right = u[1] * v[0] - u[0] * v[1] < 0;
         const [l, m] = right ? [u0, u1] : [u1, u0];
         quad([[l, v1, y0], [m, v1, y0], [m, v1, y1], [l, v1, y1]], [v[0], 0, v[1]], r);
         quad([[m, v2, y0], [l, v2, y0], [l, v2, y1], [m, v2, y1]], [-v[0], 0, -v[1]], back);

@@ -20,7 +20,7 @@ import { AvatarCrowd } from './avatars';
 import { hash, makeAct, type Body, type Mien } from './people/body';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
-import { ARMS, HEAD, PELVIS } from './people/rig';
+import { ARMS, HEAD, LEGS, PELVIS } from './people/rig';
 import type { Solid } from './people/ragdoll';
 import type { QualityTier } from './quality';
 import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, PACK_IN, SKIRT, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
@@ -2550,12 +2550,14 @@ export class CrowdView {
       this.put(gun ?? this.phone, b.carried(1, gun ? ROD : PHONE_READ, S.inst), gun ? 0xffffff : 0x6f8f66);
       free = 1;
     } else if (smokes) {
-      free = this.smoking(c, b, s) ? 1 : 3;
+      this.smoking(c, b, s);
+      free = 1;
     } else if (phone || texting || reads) {
       this.put(this.phone, b.carried(1, phone ? PHONE_EAR : PHONE_READ, S.inst), 0x1c1c22);
       b.fingers(1, phone ? HAND.phone : HAND.text);
       free = 1;
     }
+    if (a.mode === 'sit' && this.tall > LOOK_PIXELS) this.handsOnLap(b, reads ? 1 : 2);
     if (free & 1) b.fingers(0, HAND.relaxed);
     if (free & 2) b.fingers(1, HAND.relaxed);
     this.live = null;
@@ -2623,6 +2625,12 @@ export class CrowdView {
       a.look.copy(L.way);
       a.look.y *= 0.6;
       a.gaze = 0.75;
+      return;
+    }
+    if (c.act === 'smoke' && a.back && this.draws(c) < 4.2) {
+      // Ahead of him while he draws on it.
+      a.look.set(Math.sin(c.heading + 0.2), -0.08, Math.cos(c.heading + 0.2));
+      a.gaze = 0.9;
       return;
     }
     const b = c.brain;
@@ -2761,29 +2769,56 @@ export class CrowdView {
     b.hold(side, S.inst.makeTranslation(at.x, at.y, at.z), S.gripR, pole);
   }
 
-  /**
-   * A cigarette in his right hand, brought to his lips every few seconds and breathed out after; whether it is lit yet
-   * (the arm is his own until he has settled against the wall).
-   */
-  private smoking(c: Character, b: Body, s: number): boolean {
+  /** The first `n` hands of someone seated, off the inside of his thighs and onto them. */
+  private handsOnLap(b: Body, n: number): void {
+    for (const side of [0, 1] as const) {
+      if (side >= n) return;
+      const wrist = b.p[ARMS[side] + 2]!;
+      const hip = b.p[LEGS[side]]!;
+      const thigh = S.d1.subVectors(b.p[LEGS[side] + 1]!, hip);
+      const long = thigh.length();
+      // The middle of his palm, how far along the thigh it is and how far off its line.
+      const palm = S.pa.subVectors(wrist, b.p[ARMS[side] + 1]!).normalize().multiplyScalar(GRASP.along * b.k).add(wrist).sub(hip);
+      const at = clamp(palm.dot(thigh) / (long * long), 0, 1);
+      const off = palm.addScaledVector(thigh, -at);
+      const flat = Math.hypot(off.x, off.z);
+      const thick = lerp(0.105, 0.075, at) * b.k;
+      if (flat > thick) continue;
+      const up = Math.sqrt(thick * thick - flat * flat) - off.y;
+      if (up <= 0.003 || at <= 0.02) continue;
+      b.raise(side, Math.min(up, 0.16));
+    }
+  }
+
+  /** How far (s) into his round of SMOKE_EVERY s `c` is: the hand up, a draw, down again, and the smoke out. */
+  private draws(c: Character): number {
+    return (this.time + hash(c.id, 89) * SMOKE_EVERY) % SMOKE_EVERY;
+  }
+
+  /** A cigarette in his right hand, brought to his lips every few seconds and breathed out after. */
+  private smoking(c: Character, b: Body, s: number): void {
     const { left, up, fwd, pole } = S;
-    const t = (this.time + hash(c.id, 89) * SMOKE_EVERY) % SMOKE_EVERY;
+    const t = this.draws(c);
     const k = smoothstep(0, 0.9, t) * (1 - smoothstep(2.3, 3.3, t));
-    // Between draws the forearm rests across him, the hand out ahead of his ribs.
-    const rest = S.pa.copy(S.shR).addScaledVector(fwd, 0.27 * s).addScaledVector(up, -0.33 * s).addScaledVector(left, 0.03 * s);
     const turn = b.headTurn(S.q);
     const lips = b.lips(S.pc);
-    // At his lips the fingers point up past his cheek, the palm to his face.
-    const palm = S.pd.set(-0.02, -0.075, 0.055).multiplyScalar(s).applyQuaternion(turn).add(lips);
-    const along = S.pb.copy(up).multiplyScalar(0.45).addScaledVector(left, 0.75).addScaledVector(fwd, 0.35).normalize();
-    along.lerp(S.d1.set(0.32, 0.95, -0.1).applyQuaternion(turn), k).normalize();
-    const face = S.d3.copy(up).multiplyScalar(-0.3).addScaledVector(left, 0.5).addScaledVector(fwd, -0.8);
-    face.lerp(S.d1.set(0.25, -0.1, -0.95).applyQuaternion(turn), k);
-    face.addScaledVector(along, -face.dot(along)).normalize();
-    pole.copy(up).negate().addScaledVector(left, -0.45);
-    this.palmOn(b, 1, rest.lerp(palm, k), along, face, pole);
-    b.fingers(1, HAND.open);
-    if (!(this.tall > LOOK_PIXELS)) return true;
+    if (k > 0.001) {
+      // From where the arm hangs, out round his chest, to his lips: there the fingers point up past his cheek, the palm
+      // to his face.
+      const wrist = b.p[ARMS[1] + 2]!;
+      const along = S.pb.subVectors(wrist, b.p[ARMS[1] + 1]!).normalize();
+      const at = S.pa.copy(wrist).addScaledVector(along, GRASP.along * b.k);
+      const palm = S.pd.set(-0.02, -0.075, 0.055).multiplyScalar(s).applyQuaternion(turn).add(lips);
+      at.lerp(palm, k).addScaledVector(fwd, 0.2 * s * Math.sin(Math.PI * k));
+      along.lerp(S.d1.set(0.32, 0.95, -0.1).applyQuaternion(turn), k).normalize();
+      const face = S.d3.copy(left).addScaledVector(fwd, -0.35);
+      face.lerp(S.d1.set(0.25, -0.1, -0.95).applyQuaternion(turn), k);
+      face.addScaledVector(along, -face.dot(along)).normalize();
+      pole.copy(up).negate().addScaledVector(left, -0.5).addScaledVector(fwd, 0.25);
+      this.palmOn(b, 1, at, along, face, pole);
+    }
+    b.fingers(1, k > 0.35 ? HAND.open : HAND.relaxed);
+    if (!(this.tall > LOOK_PIXELS)) return;
     const cig = b.carried(1, CIGARETTE, S.inst);
     this.put(this.cigarette, cig, 0xffffff);
     if (t > 2.7 && t < 4.1 && this.smoke && this.dt > 0) {
@@ -2791,7 +2826,6 @@ export class CrowdView {
       const way = S.d1.set(0, -0.12, 1).applyQuaternion(turn);
       for (; this.puffs > 1; this.puffs--) this.smoke(lips.x + way.x * 0.03, lips.y + way.y * 0.03, lips.z + way.z * 0.03, way.x * 0.75, way.y * 0.75, way.z * 0.75);
     }
-    return true;
   }
 
   /** A scanned body's hand `side` out to `target` with nothing said of how it is turned: the middle of its palm there. */

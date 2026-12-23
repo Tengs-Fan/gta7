@@ -115,7 +115,7 @@ const middleOf = (time: number, own: number): number => 0.5 + 0.1 * Math.sin(tim
 
 const T = {
   a: V(), b: V(), c: V(), d: V(), e: V(), hip: V(), mid: V(), hinge: V(), pole: V(), t: V(), u: V(), f: V(), old: V(), oldHinge: V(),
-  q: Q(), r: Q(), s: Q(), t2: Q(), yaw: Q(), un: Q(), low: Q(), high: Q(), full: Q(), e1: new THREE.Euler(0, 0, 0, 'YXZ'), m: new THREE.Matrix4(),
+  q: Q(), r: Q(), s: Q(), t2: Q(), yaw: Q(), un: Q(), low: Q(), high: Q(), full: Q(), held: Q(), lift: V(), bend: V(), e1: new THREE.Euler(0, 0, 0, 'YXZ'), m: new THREE.Matrix4(),
 };
 const blend = new Blend();
 const extra = new Blend();
@@ -850,12 +850,12 @@ export class Body {
     const lip = this.soft;
     lip[0]!.set(0, 1.6 * open + 2.6 * pain + 1.2 * anger + 0.8 * smile, 2.6 * round * w);
     lip[1]!.set(0, -1.4 * open * (1 - round) - 1.2 * pain - 1.4 * fear, 2.8 * round * w - 0.5 * anger);
-    const x = 3.2 * spread * w - 5 * round * w + 3.4 * smile + 3 * fear + 3 * pain - 1.2 * anger;
-    const y = -3.4 * e.jaw + 3.6 * smile - 2.2 * fear - 2.2 * anger + 0.6 * pain;
+    const x = 3.2 * spread * w - 5 * round * w + 5.2 * smile + 3 * fear + 3 * pain - 1.2 * anger;
+    const y = -3.4 * e.jaw + 4.8 * smile - 2.2 * fear - 2.2 * anger + 0.6 * pain;
     const iy = 4.2 * fear - 4.6 * anger - 3.4 * pain + 0.8 * smile + 1.4 * open;
     const ix = -1.8 * anger - 1.4 * pain - 0.8 * fear;
     const oy = 1.2 * fear + 1.2 * anger - 2 * pain + 0.8 * smile + 1.4 * open;
-    const cy = 2.4 * smile + 3 * pain + 0.8 * anger;
+    const cy = 3.4 * smile + 3 * pain + 0.8 * anger;
     for (const s of [0, 1] as const) {
       const g = s ? -1 : 1;
       lip[2 + s]!.set(g * x, y, 2 * round * w - 1.6 * (spread * w + smile));
@@ -980,6 +980,15 @@ export class Body {
     const turn = frame.multiply(T.s.copy(grip.q).invert());
     const at = T.a.copy(grip.wrist).applyQuaternion(turn).negate().add(this.p[r]!);
     return out.makeRotationFromQuaternion(turn).setPosition(at);
+  }
+
+  /** Hand `side` `up` m higher, turned as it is, the elbow where it bends now. */
+  raise(side: 0 | 1, up: number): void {
+    const r = ARMS[side];
+    const wrist = T.lift.copy(this.p[r + 2]!);
+    const pole = T.bend.addVectors(this.p[r]!, wrist).multiplyScalar(-0.5).add(this.p[r + 1]!);
+    wrist.y += up;
+    this.reach(side, wrist, pole, T.held.copy(this.q[r + 2]!).multiply(T.r.copy(this.rig.hands[side]!.toBone).invert()));
   }
 
   /** Between his lips. */
