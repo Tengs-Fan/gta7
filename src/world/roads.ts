@@ -7,6 +7,8 @@ import { Rng } from '../core/rng';
 import { CROSSWALK_W, LANE_W } from './constants';
 import { COUNTRY_SPEED, laneEnd, slotOf, STOP_SIGNS, type CountryGraph, type CountryRoad, type CountyJunction } from './country';
 import { DIR_VECTORS, hashInts, mkRect, rectContains, roadFrom, type CityLayout, type Rect, type RoadLine } from './layout';
+import { lineCum, lineLength, offsetLine, reversed, simplify, subLine } from './outline';
+import type { Street } from './streets';
 
 export type Dir = 0 | 1 | 2 | 3; // N E S W
 export type Axis = 'NS' | 'EW';
@@ -25,6 +27,9 @@ export const PED_WALK = SIGNAL_GREEN - 5;
 const OUTER_SALT = 0x1a5;
 /** How near a gateway (m) a point in the city may find a county lane its nearest. */
 const GATEWAY_REACH = 40;
+/** nearestLane's squares (m) on a plan that bends, and how far (m) round one its lanes are looked for. */
+const LANE_CELL = 32;
+const LANE_REACH = 48;
 
 export function axisOf(dir: Dir): Axis {
   return dir === 0 || dir === 2 ? 'NS' : 'EW';
@@ -74,12 +79,87 @@ export interface Lane {
   sz: number;
   ex: number;
   ez: number;
+  /** Which way it runs (a unit) and its heading: from end to end where it bends (laneDX, laneDZ and laneHeading say how it runs at a place). */
   dx: number;
   dz: number;
   length: number;
   heading: number;
+  /** A lane that bends: its points from start to end (x, z pairs) and the metres to each; null on a straight one. */
+  pts: Float64Array | null;
+  cum: Float64Array | null;
   turns: Turn[];
   speedLimit: number;
+}
+
+/** Which piece of a lane that bends holds the point s metres along it: the index of its first point. */
+function piece(cum: Float64Array, s: number): number {
+  let k = 0;
+  while (k < cum.length - 2 && cum[k + 1]! <= s) k++;
+  return k;
+}
+
+/** The point `s` metres along a lane; before its start and past its end, straight on. */
+export function laneX(l: Lane, s: number): number {
+  const { pts, cum } = l;
+  if (!pts || !cum) return l.sx + l.dx * s;
+  const k = piece(cum, s);
+  return pts[k * 2]! + ((pts[k * 2 + 2]! - pts[k * 2]!) * (s - cum[k]!)) / (cum[k + 1]! - cum[k]!);
+}
+
+export function laneZ(l: Lane, s: number): number {
+  const { pts, cum } = l;
+  if (!pts || !cum) return l.sz + l.dz * s;
+  const k = piece(cum, s);
+  return pts[k * 2 + 1]! + ((pts[k * 2 + 3]! - pts[k * 2 + 1]!) * (s - cum[k]!)) / (cum[k + 1]! - cum[k]!);
+}
+
+/** The way a lane runs `s` metres along it (a unit), and its heading there. */
+export function laneDX(l: Lane, s: number): number {
+  const { pts, cum } = l;
+  if (!pts || !cum) return l.dx;
+  const k = piece(cum, s);
+  return (pts[k * 2 + 2]! - pts[k * 2]!) / (cum[k + 1]! - cum[k]!);
+}
+
+export function laneDZ(l: Lane, s: number): number {
+  const { pts, cum } = l;
+  if (!pts || !cum) return l.dz;
+  const k = piece(cum, s);
+  return (pts[k * 2 + 3]! - pts[k * 2 + 1]!) / (cum[k + 1]! - cum[k]!);
+}
+
+export function laneHeading(l: Lane, s: number): number {
+  return l.pts ? Math.atan2(laneDX(l, s), laneDZ(l, s)) : l.heading;
+}
+
+/** Metres along a lane to the point of it nearest (x, z): below 0 before its start, more than its length past its end. */
+export function laneAlong(l: Lane, x: number, z: number): number {
+  const { pts, cum } = l;
+  if (!pts || !cum) return (x - l.sx) * l.dx + (z - l.sz) * l.dz;
+  let best = Infinity;
+  let at = 0;
+  const last = cum.length - 2;
+  for (let k = 0; k <= last; k++) {
+    const len = cum[k + 1]! - cum[k]!;
+    const ux = (pts[k * 2 + 2]! - pts[k * 2]!) / len;
+    const uz = (pts[k * 2 + 3]! - pts[k * 2 + 1]!) / len;
+    const px = x - pts[k * 2]!;
+    const pz = z - pts[k * 2 + 1]!;
+    const t = Math.min(k === last ? Infinity : len, Math.max(k === 0 ? -Infinity : 0, px * ux + pz * uz));
+    const d = (px - ux * t) ** 2 + (pz - uz * t) ** 2;
+    if (d < best) {
+      best = d;
+      at = cum[k]! + t;
+    }
+  }
+  return at;
+}
+
+/** How far (m) to the right of a lane's middle (x, z) lies: below 0 to its left. */
+export function laneRight(l: Lane, x: number, z: number): number {
+  if (!l.pts) return (z - l.sz) * l.dx - (x - l.sx) * l.dz;
+  const s = laneAlong(l, x, z);
+  return (z - laneZ(l, s)) * laneDX(l, s) - (x - laneX(l, s)) * laneDZ(l, s);
 }
 
 export interface RoadSegment {
@@ -119,6 +199,8 @@ export class RoadNetwork {
   private readonly gateways: readonly RoadNode[];
   readonly mouths: readonly Rect[];
   /** The county's road surface: each stretch as its centre line and half width, each junction's box as a disc. */
+  /** On a plan that bends: the lanes near each LANE_CELL m square of the city, for nearestLane. */
+  private readonly laneCells = new Map<number, Lane[]>();
   private readonly outerSurface: { segs: Float64Array; discs: Float64Array; bounds: Rect };
 
   constructor(readonly layout: CityLayout) {
@@ -136,12 +218,13 @@ export class RoadNetwork {
           roadFrom(layout, i, j, 3) ? this.id(i - 1, j) : -1,
         ];
         const degree = neighbors.filter((v) => v >= 0).length;
+        const at = layout.shape?.node(this.id(i, j));
         this.nodes.push({
           id: this.id(i, j),
           i,
           j,
-          x: vLines[i]!.pos,
-          z: hLines[j]!.pos,
+          x: at ? at.x : vLines[i]!.pos,
+          z: at ? at.z : hLines[j]!.pos,
           halfX: vLines[i]!.width / 2,
           halfZ: hLines[j]!.width / 2,
           neighbors,
@@ -155,7 +238,8 @@ export class RoadNetwork {
     for (const node of this.nodes) if (node.degree > 0) this.live.push(node);
 
     // Segments (undirected) and lanes (directed).
-    for (const a of this.nodes) {
+    if (layout.shape) this.addBent();
+    else for (const a of this.nodes) {
       for (let d = 0; d < 4; d++) {
         const bId = a.neighbors[d]!;
         if (bId < 0) continue;
@@ -199,6 +283,8 @@ export class RoadNetwork {
             dz: u.z,
             length: Math.hypot(ex - sx, ez - sz),
             heading: Math.atan2(u.x, u.z),
+            pts: null,
+            cum: null,
             turns: [],
             speedLimit: line.avenue ? 17 : 12.5,
           };
@@ -224,7 +310,7 @@ export class RoadNetwork {
         const outIndex = kind === 'straight' ? Math.min(lane.index, outs.length - 1) : kind === 'left' ? 0 : outs.length - 1;
         const to = outs[outIndex]!;
         const legal = lane.lanesInDir === 1 || kind === 'straight' || (kind === 'left' ? lane.index === 0 : lane.index === lane.lanesInDir - 1);
-        lane.turns.push(makeTurn(kind, lane, to, legal));
+        lane.turns.push(layout.shape ? bentTurn(kind, lane, to, legal) : makeTurn(kind, lane, to, legal));
       }
       // Corner nodes may have no legal turn for some lanes: allow everything there.
       if (lane.turns.length > 0 && !lane.turns.some((t) => t.legal)) for (const t of lane.turns) t.legal = true;
@@ -241,7 +327,7 @@ export class RoadNetwork {
     this.outerLanes = this.lanes.slice(this.gridLaneCount);
     this.gateways = [...new Set(graph.gateways.map((g) => this.nodes[g.node]!))];
     const b = layout.bounds;
-    this.mouths = this.gateways.map((g) => mkRect(b.landMinX, g.z - g.halfZ, b.cityMinX, g.z + g.halfZ));
+    this.mouths = this.gateways.map((g) => mkRect(b.landMinX, g.z - hLines[g.j]!.width / 2, layout.shape ? g.x : b.cityMinX, g.z + hLines[g.j]!.width / 2));
     this.outerSurface = outerSurface(this.nodes, graph);
   }
 
@@ -310,6 +396,8 @@ export class RoadNetwork {
             dz: uz,
             length: Math.hypot(ex - sx, ez - sz),
             heading: Math.atan2(ux, uz),
+            pts: null,
+            cum: null,
             turns: [],
             speedLimit: Math.min(COUNTRY_SPEED[link.road.kind], Math.sqrt(4.5 * link.radius)),
           };
@@ -363,7 +451,92 @@ export class RoadNetwork {
     if (!outs || outs.length === 0) return null;
     const outIndex = kind === 'straight' ? Math.min(lane.index, outs.length - 1) : kind === 'left' ? 0 : outs.length - 1;
     const legal = lane.lanesInDir === 1 || kind === 'straight' || (kind === 'left' ? lane.index === 0 : lane.index === lane.lanesInDir - 1);
-    return outerTurn(kind, lane, outs[outIndex]!, legal);
+    return (this.layout.shape && lane.id < this.gridLaneCount ? bentTurn : outerTurn)(kind, lane, outs[outIndex]!, legal);
+  }
+
+  /**
+   * The streets of a plan that bends (layout.streets), their lanes in the grid's order: every lane runs beside its
+   * street's centre line from one junction's end to the other's (Street.trimA, trimB). A junction's half extents are how
+   * far it reaches along its arms.
+   */
+  private addBent(): void {
+    const { streets } = this.layout;
+    const byArm = new Map<number, Street>();
+    for (const s of streets) {
+      const vertical = s.line.vertical;
+      byArm.set(s.a * 4 + (vertical ? 2 : 1), s);
+      byArm.set(s.b * 4 + (vertical ? 0 : 3), s);
+    }
+    for (const node of this.nodes) {
+      const reach = (d: number) => {
+        const s = byArm.get(node.id * 4 + d);
+        return s ? (s.a === node.id ? s.trimA : s.trimB) : 0;
+      };
+      node.halfX = Math.max(reach(1), reach(3)) || node.halfX;
+      node.halfZ = Math.max(reach(0), reach(2)) || node.halfZ;
+    }
+    for (const a of this.nodes) {
+      for (const dir of [0, 1, 2, 3] as const) {
+        const s = byArm.get(a.id * 4 + dir);
+        if (!s) continue;
+        const away = s.a === a.id;
+        const { line } = s;
+        if (away) {
+          const box = mkRect(Infinity, Infinity, -Infinity, -Infinity);
+          for (let k = 0; k < s.pts.length; k += 2) {
+            box.minX = Math.min(box.minX, s.pts[k]! - s.width / 2);
+            box.maxX = Math.max(box.maxX, s.pts[k]! + s.width / 2);
+            box.minZ = Math.min(box.minZ, s.pts[k + 1]! - s.width / 2);
+            box.maxZ = Math.max(box.maxZ, s.pts[k + 1]! + s.width / 2);
+          }
+          this.segments.push({ a: s.a, b: s.b, vertical: line.vertical, line, ...box });
+        }
+        const [t0, t1] = away ? [s.trimA, s.trimB] : [s.trimB, s.trimA];
+        const way = away ? s.pts : reversed(s.pts);
+        const mid = Float64Array.from(subLine(way, t0 + CROSSWALK_W, lineLength(way) - t1 - CROSSWALK_W));
+        const list: Lane[] = [];
+        for (let k = 0; k < line.lanes; k++) {
+          const pts = Float64Array.from(simplify(offsetLine(mid, LANE_W * (k + 0.5)), 0.01));
+          const [sx, sz, ex, ez] = [pts[0]!, pts[1]!, pts[pts.length - 2]!, pts[pts.length - 1]!];
+          const chord = Math.hypot(ex - sx, ez - sz);
+          const [dx, dz] = [(ex - sx) / chord, (ez - sz) / chord];
+          const cum = lineCum(pts);
+          const lane: Lane = {
+            id: this.lanes.length,
+            from: a.id,
+            to: away ? s.b : s.a,
+            dir,
+            index: k,
+            lanesInDir: line.lanes,
+            line,
+            sx,
+            sz,
+            ex,
+            ez,
+            dx,
+            dz,
+            length: cum[cum.length - 1]!,
+            heading: Math.atan2(dx, dz),
+            pts: pts.length > 4 ? pts : null,
+            cum: pts.length > 4 ? cum : null,
+            turns: [],
+            speedLimit: line.avenue ? 17 : 12.5,
+          };
+          this.lanes.push(lane);
+          list.push(lane);
+          const cells = new Set<number>();
+          for (let q = 0; q <= lane.length + 8; q += 8) {
+            const x = laneX(lane, Math.min(q, lane.length));
+            const z = laneZ(lane, Math.min(q, lane.length));
+            for (let cz = Math.floor((z - LANE_REACH) / LANE_CELL); cz <= Math.floor((z + LANE_REACH) / LANE_CELL); cz++) {
+              for (let cx = Math.floor((x - LANE_REACH) / LANE_CELL); cx <= Math.floor((x + LANE_REACH) / LANE_CELL); cx++) cells.add(cz * 4096 + cx);
+            }
+          }
+          for (const c of cells) this.laneCells.set(c, [...(this.laneCells.get(c) ?? []), lane]);
+        }
+        this.lanesByEdge.set(a.id * 4 + dir, list);
+      }
+    }
   }
 
   /** A county node where its road just bends: two links and no junction. */
@@ -504,7 +677,7 @@ export class RoadNetwork {
 
   private nearestGridNode(x: number, z: number): RoadNode {
     const node = this.node(nearestIndex(this.layout.vLines, x), nearestIndex(this.layout.hLines, z));
-    if (node.degree > 0) return node;
+    if (node.degree > 0 && !this.layout.shape) return node;
     // The nearest crossing of the lines is dead (by the sea or inside a superblock): the nearest live one.
     let best = this.live[0]!;
     let bd = Infinity;
@@ -525,17 +698,21 @@ export class RoadNetwork {
   nearestLane(x: number, z: number, heading?: number): { lane: Lane; s: number; dist: number } {
     const { vLines, hLines } = this.layout;
     const candidates: Lane[] = [];
-    const vi = nearestIndex(vLines, x);
-    const hj = nearestIndex(hLines, z);
-    // Vertical segment around z on line vi.
-    const sj = segmentIndex(hLines, z);
-    const sv = this.lanesBetween(this.id(vi, sj), this.id(vi, sj + 1));
-    const sv2 = this.lanesBetween(this.id(vi, sj + 1), this.id(vi, sj));
-    candidates.push(...sv, ...sv2);
-    const si = segmentIndex(vLines, x);
-    const sh = this.lanesBetween(this.id(si, hj), this.id(si + 1, hj));
-    const sh2 = this.lanesBetween(this.id(si + 1, hj), this.id(si, hj));
-    candidates.push(...sh, ...sh2);
+    if (this.layout.shape) {
+      candidates.push(...(this.laneCells.get(Math.floor(z / LANE_CELL) * 4096 + Math.floor(x / LANE_CELL)) ?? []));
+    } else {
+      const vi = nearestIndex(vLines, x);
+      const hj = nearestIndex(hLines, z);
+      // Vertical segment around z on line vi.
+      const sj = segmentIndex(hLines, z);
+      const sv = this.lanesBetween(this.id(vi, sj), this.id(vi, sj + 1));
+      const sv2 = this.lanesBetween(this.id(vi, sj + 1), this.id(vi, sj));
+      candidates.push(...sv, ...sv2);
+      const si = segmentIndex(vLines, x);
+      const sh = this.lanesBetween(this.id(si, hj), this.id(si + 1, hj));
+      const sh2 = this.lanesBetween(this.id(si + 1, hj), this.id(si, hj));
+      candidates.push(...sh, ...sh2);
+    }
     // No road round the point (by the sea or inside a superblock): every lane of the grid.
     if (candidates.length === 0) candidates.push(...this.gridLanes);
     // Off the city or by a gateway, the county's lanes too, after the grid's: a tie stays on the grid.
@@ -546,13 +723,13 @@ export class RoadNetwork {
     let bestS = 0;
     let bestDist = Infinity;
     for (const lane of candidates) {
-      const s = Math.max(0, Math.min(lane.length, (x - lane.sx) * lane.dx + (z - lane.sz) * lane.dz));
-      const px = lane.sx + lane.dx * s;
-      const pz = lane.sz + lane.dz * s;
+      const s = Math.max(0, Math.min(lane.length, laneAlong(lane, x, z)));
+      const px = laneX(lane, s);
+      const pz = laneZ(lane, s);
       const dist = Math.hypot(x - px, z - pz);
       let score = dist;
       if (heading !== undefined) {
-        const align = Math.sin(heading) * lane.dx + Math.cos(heading) * lane.dz;
+        const align = Math.sin(heading) * laneDX(lane, s) + Math.cos(heading) * laneDZ(lane, s);
         score += (1 - align) * 6;
       }
       if (score < bestScore) {
@@ -663,7 +840,8 @@ export class RoadNetwork {
 
   /** True if the point lies on any road surface (lanes, shoulders, intersections). */
   isOnRoad(x: number, z: number): boolean {
-    const { vLines, hLines, bounds: b } = this.layout;
+    const { vLines, hLines, bounds: b, shape } = this.layout;
+    if (shape) return x >= b.landMinX ? shape.isRoad(x, z) || this.mouths.some((r) => rectContains(r, x, z)) : this.isOnOuterRoad(x, z);
     if (x < b.cityMinX || x > b.cityMaxX || z < b.cityMinZ || z > b.cityMaxZ) return this.isOnOuterRoad(x, z);
     const i = nearestIndex(vLines, x);
     const j = nearestIndex(hLines, z);
@@ -743,6 +921,46 @@ function outerTurn(kind: TurnKind, from: Lane, to: Lane, legal: boolean): Turn {
   let length = 0;
   for (let i = 2; i < arr.length; i += 2) length += Math.hypot(arr[i]! - arr[i - 2]!, arr[i + 1]! - arr[i - 1]!);
   return { kind, from, to, pts: arr, length, legal };
+}
+
+/** About the radius (m) of a right turn on a plan that bends. */
+const RIGHT_R = 7;
+
+/** A turn between two lanes at any angle: a cubic Bezier that leaves the one and meets the other as they run there. */
+function bentTurn(kind: TurnKind, from: Lane, to: Lane, legal: boolean): Turn {
+  const [ax, az] = [laneDX(from, from.length), laneDZ(from, from.length)];
+  const [bx, bz] = [laneDX(to, 0), laneDZ(to, 0)];
+  const [ox, oz] = [to.sx - from.ex, to.sz - from.ez];
+  // Round a corner, the grid's own curve, towards where the two lanes' lines cross. To the right it begins and ends as
+  // near to there as RIGHT_R allows, for a wider one would cut the corner.
+  const den = ax * bz - az * bx;
+  const t0 = (ox * bz - oz * bx) / den;
+  const u0 = (ox * az - oz * ax) / den;
+  const corner = kind !== 'straight' && Math.abs(den) > 0.1 && t0 > 0 && u0 < 0;
+  if (corner) {
+    const m = kind === 'right' ? RIGHT_R * Math.tan(Math.acos(Math.max(-1, Math.min(1, ax * bx + az * bz))) / 2) : Infinity;
+    const [p0, p1] = [Math.max(0, t0 - m), Math.max(0, -u0 - m)];
+    const [cx, cz] = [from.ex + ax * t0, from.ez + az * t0];
+    const [sx, sz, ex, ez] = [from.ex + ax * p0, from.ez + az * p0, to.sx - bx * p1, to.sz - bz * p1];
+    const line = p0 > 0.01 ? [from.ex, from.ez] : [];
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10;
+      const [a, b, c] = [(1 - t) * (1 - t), 2 * (1 - t) * t, t * t];
+      line.push(a * sx + b * cx + c * ex, a * sz + b * cz + c * ez);
+    }
+    if (p1 > 0.01) line.push(to.sx, to.sz);
+    return { kind, from, to, pts: Float64Array.from(line), length: lineLength(line), legal };
+  }
+  const h = Math.hypot(ox, oz) * 0.35;
+  const pts = new Float64Array(22);
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    const u = 1 - t;
+    const [p, q, r, s] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+    pts[i * 2] = p * from.ex + q * (from.ex + ax * h) + r * (to.sx - bx * h) + s * to.sx;
+    pts[i * 2 + 1] = p * from.ez + q * (from.ez + az * h) + r * (to.sz - bz * h) + s * to.sz;
+  }
+  return { kind, from, to, pts, length: lineLength(pts), legal };
 }
 
 function makeTurn(kind: TurnKind, from: Lane, to: Lane, legal: boolean): Turn {

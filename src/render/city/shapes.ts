@@ -261,7 +261,7 @@ function cornersOf(c: Curve): Corner[] {
     while (e + 1 < n && tight[(first + e + 1) % n] && gap(c, (first + e) % n) < CORNER_RADIUS) sum += turn[(first + ++e) % n]!;
     const j = (first + e) % n;
     k = e;
-    if (Math.abs(sum) < CORNER_TURN) continue;
+    if (Math.abs(sum) < CORNER_TURN * 0.7) continue;
     const into = side((i + n - 1) % n);
     const go = side(j);
     const q = into.x * go.z - into.z * go.x;
