@@ -713,6 +713,10 @@ export class PedSystem {
         break;
       case 'phone':
         // On the phone to the police (witnesses.ts): he stands and talks until the call is over.
+        if (this.sim.crowd.on) {
+          this.sim.witnesses.think(c, b, dt);
+          break;
+        }
         c.moveSpeed = 0;
         b.modeTimer -= dt;
         if (c.phoneTimer <= 0 || b.modeTimer <= 0) b.mode = 'wander';

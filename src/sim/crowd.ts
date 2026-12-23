@@ -46,8 +46,8 @@ const BUMP_MEMORY = 25;
 /** What there is to see, how near (m) people go to it, from how far they notice it, and how many stop for it. */
 export type SceneKind = 'shots' | 'body' | 'fire' | 'wreck';
 const KEEP: Record<SceneKind, number> = { shots: 27, body: 2.6, fire: 12, wreck: 8 };
-const NOTICE: Record<SceneKind, number> = { shots: 0, body: 22, fire: 36, wreck: 26 };
-const STOP: Record<SceneKind, number> = { shots: 9, body: 5, fire: 9, wreck: 5 };
+const NOTICE: Record<SceneKind, number> = { shots: 0, body: 22, fire: 45, wreck: 42 };
+const STOP: Record<SceneKind, number> = { shots: 9, body: 6, fire: 10, wreck: 10 };
 /** Shots are one scene within this far (m) of each other, and over this long (s) after the last. */
 const SAME = 30;
 const SHOTS_FOR = 12;
@@ -58,6 +58,11 @@ const NEWS = 100;
 /** A car left standing in this condition or worse smokes for all to see (the renderer begins at 0.45). */
 const SMOKING = 0.3;
 const HELP_NEAR = 16;
+/** Going over to look he stands no nearer than this (m) to anyone else who does, and tries these ways round (rad) off his own. */
+const ELBOWS = 0.95;
+const ROUND = [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8, 1.1, -1.1] as const;
+/** He gives up getting there after this long (s). */
+const GO_OVER = 22;
 
 export interface Scene {
   id: number;
@@ -87,6 +92,9 @@ interface Watch {
   keep: number;
   /** Which way he runs when he does, off the straight line away. */
   threat: Character | null;
+  /** Where he goes over to look from, and how long (s) he stays there once he has got to it (null: he has, or stands where he was). */
+  spot: { x: number; z: number } | null;
+  stay: number;
 }
 
 interface Mind {
@@ -497,10 +505,36 @@ export class CrowdSystem implements SimSystem {
         return;
       default: {
         b.mode = 'watch';
-        const long = m.doing === 'freeze' ? 0.8 + h * 1.6 : m.doing === 'help' ? 18 + h * 14 : s.kind === 'shots' ? 5 + h * 8 : 10 + h * 20;
-        this.watching.set(c, { scene: s, doing: m.doing, until: sim.time + long, keep: this.own(c, s), threat: m.threat });
+        const long = m.doing === 'freeze' ? 0.8 + h * 1.6 : m.doing === 'help' ? 18 + h * 14 : s.kind === 'shots' ? 5 + h * 8 : s.car ? 14 + h * 26 : 10 + h * 20;
+        const spot = s.car ? this.place(c, s) : null;
+        this.watching.set(c, { scene: s, doing: m.doing, until: sim.time + (spot ? GO_OVER : long), keep: this.own(c, s), threat: m.threat, spot, stay: long });
       }
     }
+  }
+
+  /**
+   * Where `c` goes to look at `s` from: at his own distance from it, on his side and off the road, beside the others who
+   * look on; null if he stands well already or cannot walk there straight.
+   */
+  private place(c: Character, s: Scene): { x: number; z: number } | null {
+    const world = this.sim.world;
+    const keep = this.own(c, s);
+    const from = Math.atan2(c.pos.x - s.x, c.pos.z - s.z);
+    if (Math.hypot(c.pos.x - s.x, c.pos.z - s.z) < keep + 2) return null;
+    for (const round of ROUND) {
+      const x = s.x + Math.sin(from + round) * keep;
+      const z = s.z + Math.cos(from + round) * keep;
+      if (world.isOnRoad(x, z) || !world.isFree(x, z, 0.4)) continue;
+      if ([...this.watching.values()].some((w) => w.scene === s && w.spot && Math.hypot(w.spot.x - x, w.spot.z - z) < ELBOWS)) continue;
+      if (this.walkers.some((o) => o !== c && o.speed < 0.3 && Math.hypot(o.pos.x - x, o.pos.z - z) < ELBOWS)) continue;
+      const dx = x - c.pos.x;
+      const dz = z - c.pos.z;
+      const n = Math.ceil(Math.hypot(dx, dz) / 1.2);
+      let open = true;
+      for (let k = 1; k < n && open; k++) open = world.isFree(c.pos.x + (dx * k) / n, c.pos.z + (dz * k) / n, 0.35) && !world.isOnRoad(c.pos.x + (dx * k) / n, c.pos.z + (dz * k) / n);
+      if (open) return { x, z };
+    }
+    return null;
   }
 
   /** Away from it, each his own way. */
@@ -547,6 +581,12 @@ export class CrowdSystem implements SimSystem {
         c.act = 'help';
       }
       return;
+    }
+    if (w.spot) {
+      c.act = 'none';
+      if (sim.peds.steerTo(c, w.spot.x, w.spot.z, 1.5 + (c.id % 5) * 0.25, dt) > 0.5) return;
+      w.spot = null;
+      w.until = sim.time + w.stay;
     }
     if (d < w.keep - 1 && w.doing !== 'freeze') {
       // Too near for his liking: back, still facing it unless he has to go far.

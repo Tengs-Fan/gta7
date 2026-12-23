@@ -66,6 +66,7 @@ export const CAST = {
   // The bank's guard and its manager (src/sim/bank.ts).
   guard: 'am_onyx,am_michael',
   manager: 'bm_fable,bm_lewis',
+  hailer: 'am_onyx,am_echo',
 } as const;
 
 export type Role = keyof typeof CAST;
@@ -86,8 +87,8 @@ export const SAY: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bSAPD\b/g, 'S.A.P.D.'],
 ];
 
-/** Talk station roles heard down a phone line or a radio link: their lines are band-limited when rendered. */
-export const PHONE_ROLES: ReadonlySet<Role> = new Set<Role>(['gary', 'linda', 'marcus', 'doris', 'vince', 'jen', 'kid', 'skip', 'sal', 'trish']);
+/** Roles heard down a phone line, a radio link or a loudhailer: their lines are band-limited when rendered. */
+export const PHONE_ROLES: ReadonlySet<Role> = new Set<Role>(['gary', 'linda', 'marcus', 'doris', 'vince', 'jen', 'kid', 'skip', 'sal', 'trish', 'hailer']);
 
 /** Speakers of subtitled lines (missions, phone, the taxi's fares, the payphone's stranger), by the subtitle's name without " (phone)", and the role that voices them. */
 export const SPEAKERS: Readonly<Record<string, Role>> = {
@@ -108,6 +109,7 @@ export const SPEAKERS: Readonly<Record<string, Role>> = {
   Cashier: 'cashier',
   Guard: 'guard',
   'Bank manager': 'manager',
+  'Police loudhailer': 'hailer',
   'Stranger': 'stranger',
 };
 

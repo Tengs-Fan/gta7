@@ -12,6 +12,7 @@ import { lineCum, subLine } from '../world/outline';
 import type { StaticWorld } from '../world/staticWorld';
 import type { Character, Vehicle } from './entities';
 import type { Manoeuvre } from './panicDriving';
+import { temperOf, type Temper } from './temper';
 import type { Weave } from './weave';
 import type { VehicleSpec } from './specs';
 import { ENGINE_BRAKE, STEER_FADE, steerLimit } from './vehiclePhysics';
@@ -28,6 +29,8 @@ export interface DriverHost {
   onHorn(v: Vehicle): void;
   /** The street systems that are on (Sim.streetCrime): with `panic`, a body in the road stops traffic. */
   streetCrime?: { readonly panic: boolean };
+  /** Whether the ordinary drivers each have their own temperament (Sim.tempers). */
+  tempers?: boolean;
 }
 
 /** Somewhere a driver will not drive into (a shootout, see sim/panic.ts): a circle on the ground. */
@@ -53,6 +56,8 @@ export const STOP_MARGIN = 0.9;
 const CRAWL_SPEED = 2.5;
 /** AI reversing speed, also below the furniture-breaking speed. */
 const REVERSE_SPEED = 3;
+/** The braking a driver with a temperament reckons the car in front may do (m/s2). */
+const LEAD_BRAKE = 4;
 /** A hold that is not asserted again expires after this many seconds. */
 const HOLD_TIMEOUT = 4;
 /** A queue that has not moved for this long is handled like any other blockage (jams, cycles). */
@@ -521,6 +526,22 @@ export class DriverAI {
   /** A police driver getting a corner wrong: too fast into it. */
   slip = false;
   private weaveHeld = 0;
+  /** His temperament while he is ordinary traffic (see calmTemper), and the one that belongs to whoever is at the wheel. */
+  private temper: Temper | null = null;
+  private own: { id: number; temper: Temper } | null = null;
+  /**
+   * With a temperament, what he plans for the things he sees coming (a light, a queue, a bend): the speed for it now, at
+   * the braking he likes, the braking it takes from here (m/s2), and the speed the same things allow at the braking all
+   * drivers plan with, which stays the limit he brakes hard at.
+   */
+  private soft = Infinity;
+  private need = 0;
+  private hard = Infinity;
+  /** Whether his foot is on the brake for that, and whether he stands in a queue waiting for the car in front to go. */
+  private easing = false;
+  private lined = false;
+  /** When he saw the light he stands at turn green. */
+  private greenAt = Infinity;
   /** Until when (s) he stands aside, having backed off from cars he was wedged with. */
   private asideUntil = -Infinity;
   /** Debug/telemetry: why the car is slowing down. */
@@ -1168,6 +1189,9 @@ export class DriverAI {
       this.direct = false;
     }
 
+    this.temper = this.calmTemper();
+    this.soft = this.hard = Infinity;
+    this.need = 0;
     let aimX: number;
     let aimZ: number;
     let steerX: number;
@@ -1315,14 +1339,24 @@ export class DriverAI {
     }
     let gap = this.scanAhead(v, aimX, aimZ);
     if (gap < Infinity) {
-      const stopGap = Math.max(0, gap - 2.2);
+      // (One who leaves less room than that in a queue pulls up closer.)
+      const room = this.temper && this.leads(this.blocker) ? Math.min(2.2, this.temper.gap) : 2.2;
+      const stopGap = Math.max(0, gap - room);
       const vs = Math.sqrt(2 * this.decel * stopGap);
+      this.hard = Math.min(this.hard, vs);
       if (vs < targetSpeed) {
         targetSpeed = vs;
         this.limiter = 'obstacle';
       }
       // (Pulled up behind a car, it is not stuck.)
       intent = Math.min(intent, vs);
+    }
+    if (this.temper) {
+      const vs = this.followSpeed(this.temper, gap);
+      if (vs < targetSpeed) {
+        targetSpeed = vs;
+        this.limiter = 'obstacle';
+      }
     }
     // Still out in the passing lane, slow for anyone coming the other way in it: pulling back in
     // turns the corridor away from them while the car is still in their way.
@@ -1440,7 +1474,11 @@ export class DriverAI {
     c.steer = clamp(steer, -1, 1);
 
     // Longitudinal control.
-    const err = targetSpeed - speed;
+    const calm = this.temper;
+    // What he saw coming he brakes for as he likes to; what the limits all drivers keep to call for, as hard as ever.
+    const eased = calm !== null && targetSpeed === this.soft;
+    let err = targetSpeed - speed;
+    if (eased && err < 0) err = Math.min(0, Math.min(this.hard, targetSpeed + 0.8) - speed);
     c.handbrake = false;
     if (targetSpeed < 0.3 && Math.abs(speed) < 0.6) {
       c.throttle = 0;
@@ -1461,6 +1499,15 @@ export class DriverAI {
       c.throttle = targetSpeed > 1 ? clamp(err, 0, 0.3) : 0;
       c.brake = 0;
     }
+    if (calm) {
+      // Off the throttle just before the brake, and on it with what it takes from here until that is hardly any more.
+      this.easing = speed > 0.3 && this.need > calm.brake * (this.easing ? 0.55 : 1);
+      if (this.easing || this.need > calm.brake * 0.97) c.throttle = 0;
+      if (this.easing && !c.handbrake) c.brake = Math.max(c.brake, clamp((this.need - 0.4) / (v.spec.brake * v.tune.brake), 0, 1));
+      // (Once rolling he gives it more.) Across others' way (from a stop sign, or turning left) he goes while there is a gap.
+      const pull = this.stopPassed >= 0 || this.segs[0]?.turn?.kind === 'left' ? Math.max(calm.pull, 5) : calm.pull * (1 + 2.2 * clamp((speed - 3) / 3, 0, 1));
+      if (c.throttle > 0) c.throttle = Math.min(c.throttle, (pull + 0.4) / (v.spec.accel * v.tune.accel * Math.max(0.2, 1 - (speed / v.spec.maxSpeed) ** 2)));
+    } else this.easing = false;
     if (lz < 0 && speed > 6) {
       // Target behind at speed: brake and turn.
       c.throttle = 0;
@@ -1600,6 +1647,83 @@ export class DriverAI {
     return null;
   }
 
+  /**
+   * His temperament, for one of the ordinary traffic going about his business: not the police, nor a driver with somewhere
+   * to be (a mission's, a pursuer, one who flees), nor one busy getting past something.
+   */
+  private calmTemper(): Temper | null {
+    const v = this.vehicle;
+    if (!this.host.tempers || this.policy !== 'traffic' || v.owner !== 'traffic' || v.spec.police || !v.driver || this.overtake > 0 || this.merging) return null;
+    if (this.own?.id !== v.driver.id) this.own = { id: v.driver.id, temper: temperOf(v.driver.id) };
+    return this.own.temper;
+  }
+
+  /**
+   * The speed now, so as to be down to `end` m/s `d` m on: at the braking all drivers plan with, or, with a temperament,
+   * at his own, begun earlier, and `short` m before it if he is to stop there.
+   */
+  private plan(d: number, end: number, short = 0): number {
+    const vs = Math.sqrt(end * end + 2 * this.decel * d);
+    const t = this.temper;
+    if (!t) return vs;
+    this.hard = Math.min(this.hard, vs);
+    return Math.min(vs, this.softly(t, d - short, end));
+  }
+
+  /** The same at his own braking, remembering what braking it takes from here. */
+  private softly(t: Temper, d: number, end: number): number {
+    const speed = this.vehicle.forwardSpeed;
+    if (speed > end) this.need = Math.max(this.need, (speed * speed - end * end) / (2 * Math.max(d, 0.25)));
+    const vs = Math.sqrt(end * end + 2 * t.brake * Math.max(0, d));
+    this.soft = Math.min(this.soft, vs);
+    return vs;
+  }
+
+  /** Whether `o` is a car someone drives our way (or stands in line in). */
+  private leads(o: Vehicle | Character | null): o is Vehicle {
+    if (!o || !('kind' in o) || !o.driver || o.destroyed) return false;
+    return Math.cos(o.heading - this.vehicle.heading) > 0.7;
+  }
+
+  /**
+   * With a temperament: the speed behind the car in front, `gap` m ahead if the scan has it, or further down the lane. He
+   * reckons with the way it still has if it brakes, pulls up with the room he likes, and stands until it has gone a bit.
+   */
+  private followSpeed(t: Temper, gap: number): number {
+    const v = this.vehicle;
+    let lead = this.leads(this.blocker) ? this.blocker : null;
+    let d = lead ? gap : Infinity;
+    const lane = this.segs[0]?.lane;
+    if (!lead && gap === Infinity && lane && lane.line.index >= 0) {
+      const range = 10 + Math.max(0, v.forwardSpeed) * 2.6;
+      for (const o of this.host.vehicles) {
+        if (o === v || o.removed) continue;
+        const dx = o.pos.x - v.pos.x;
+        const dz = o.pos.z - v.pos.z;
+        const along = dx * lane.dx + dz * lane.dz;
+        if (along <= 0 || along - v.halfL - o.halfL > Math.min(d, range) || Math.abs(dx * lane.dz - dz * lane.dx) > 1.5 || !this.leads(o)) continue;
+        lead = o;
+        d = along - v.halfL - o.halfL;
+      }
+    }
+    if (!lead) {
+      this.lined = false;
+      return Infinity;
+    }
+    const u = Math.max(0, lead.vel.x * Math.sin(v.heading) + lead.vel.z * Math.cos(v.heading));
+    const turning = !lane;
+    // (In a junction he closes up, to leave it clear.)
+    const room = turning ? Math.min(2.2, t.gap) : t.gap;
+    const stands = v.forwardSpeed < 0.4 && !turning;
+    if (this.lined) this.lined = stands && d < t.gap + t.follow;
+    else this.lined = stands && d < room + 0.4 && u < 0.5;
+    if (this.lined) {
+      this.soft = 0;
+      return 0;
+    }
+    return this.softly(t, d - room + (u * u) / (2 * LEAD_BRAKE), 0);
+  }
+
   /** Speed limit from upcoming turns and signals along the planned path. */
   private planSpeed(): number {
     let limit = Infinity;
@@ -1613,7 +1737,7 @@ export class DriverAI {
       if (i > 0 || seg.turn) {
         const d = Math.max(0, dist);
         const top = seg.speed * this.speedMul * (this.slip ? 1.6 : 1);
-        const vs = Math.sqrt(top * top + 2 * this.decel * d);
+        const vs = this.plan(d, top);
         if (vs < limit) {
           limit = vs;
           if (vs < this.maxSpeed) this.limiter = 'turn';
@@ -1631,7 +1755,7 @@ export class DriverAI {
           // A nose already past the line when the light changes (a left turner yielding on its green)
           // is in the junction: only oncoming traffic holds it, and it clears the junction after that.
           const inJunction = lineGap < 0 && !committed;
-          let mustStop = !inJunction && (state === 'red' || (state === 'yellow' && (committed || lineGap > (speed * speed) / (2 * 7) + 1)));
+          let mustStop = !inJunction && (state === 'red' || (state === 'yellow' && (committed || lineGap > (speed * speed) / (2 * (this.temper ? this.temper.brake + 0.8 : 7)) + 1)));
           // A stop sign: the front bumper stops at the line as for a red light, unless the car is past it already without
           // having stopped (then it is in the junction).
           const roads = this.host.roads;
@@ -1639,10 +1763,16 @@ export class DriverAI {
             mustStop = i > 0 || !this.goFromStop(seg.lane, next.turn, lineGap, speed);
             if (i === 0) this.stopHeld = mustStop ? seg.lane.id : -1;
           }
-          const forSignal = mustStop;
+          let forSignal = mustStop;
           // Once we decide to stop for a light we stay stopped until it turns green.
           if (state === 'green') {
-            if (committed) this.stopLane = -1;
+            // (Standing there, he takes a moment to see it.)
+            if (committed && this.temper && speed < 0.5) {
+              this.greenAt = Math.min(this.greenAt, this.host.time);
+              if (this.host.time - this.greenAt < this.temper.react) mustStop = forSignal = true;
+            }
+            if (committed && !mustStop) this.stopLane = -1;
+            if (!mustStop && i === 0) this.greenAt = Infinity;
           } else if (mustStop && i === 0) {
             this.stopLane = seg.lane.id;
           }
@@ -1656,7 +1786,7 @@ export class DriverAI {
             // harder on its own when we are above the profile. Left turners yield (on their own
             // green, or in the junction after it, with no one crossing in front) with the centre
             // near the lane end.
-            const vs = Math.sqrt(2 * this.decel * Math.max(0, forSignal ? lineGap : stopDist - 0.8));
+            const vs = this.plan(Math.max(0, forSignal ? lineGap : stopDist - 0.8), 0, forSignal && !roads.stopsAt(seg.lane) ? this.temper?.short : 0);
             if (vs < limit) {
               limit = vs;
               if (this.limiter !== 'yield') this.limiter = 'light';
