@@ -12,6 +12,7 @@ import { attractionOf } from '../world/attractions';
 import { landmarkTowers } from './city/landmarks';
 import { streetModel } from './city/streetModel';
 import { BeachLitter } from './city/beachLitter';
+import { buildFountain, fountainKind } from './fountain';
 import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
@@ -26,7 +27,7 @@ import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTextur
 import {
   benchGeometry, binGeometry, bollardGeometry, drumGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, jackGeometry, lampHeadGeometry, lampHousingGeometry, lampLensGeometry, lampShadowGeometry,
   lampPoleGeometry, lampTubeGeometry, lifeguardGeometry, loungerGeometry, mailboxGeometry, planterGeometry, posterGeometry, railGeometry, shelvingGeometry, shrubGeometry,
-  signalGeometry, signalLayout, surfboardGeometry, toolChestGeometry, toolWallGeometry, towelGeometry, tyreRackGeometry, tyreStackGeometry, umbrellaGeometry,
+  signalFarGeometry, signalGeometry, signalLayout, surfboardGeometry, toolChestGeometry, toolWallGeometry, towelGeometry, tyreRackGeometry, tyreStackGeometry, umbrellaGeometry,
   volleyballGeometry, wheelieBinGeometry, workbenchGeometry,
 } from './furniture';
 import { dressingItems, type DressingItem, type DressingKind } from './dressing';
@@ -1272,7 +1273,11 @@ export class PropsView {
     const shrubFar = firstOf(shrub, LEAF_CARDS_FAR.bush * CARD_VERTICES);
     const shrubMat = leafMaterial('broadleaf-shrub');
     this.shrubMat = shrubMat;
-    this.makeInstanced(shrub, shrubMat, bushes, PropsView.standard, {
+    // Let down until its lowest leaves lie on the ground.
+    this.makeInstanced(shrub, shrubMat, bushes, (p, m) => {
+      PropsView.standard(p, m);
+      m.multiply(this.tmpM.makeTranslation(0, -0.2, 0));
+    }, {
       planters: this.planterBush,
       far: shrubFar,
       below: CROWNS_BELOW_HIGH,
@@ -1473,12 +1478,15 @@ export class PropsView {
       trunk.color.multiplyScalar(1.9);
       trunk.map = barkMap;
       trunk.normalMap = assets.texture(`${PALM_BARK_ID}.normal`) ?? null;
-      this.makeInstanced(palmBarkTrunkGeometry(), trunk, palms, lean);
+      const bark = palmBarkTrunkGeometry();
+      this.makeInstanced(bark, trunk, palms, lean, { far: boundedAs(palmBarkTrunkGeometry(true), bark) });
       const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: frondMap, alphaTest: 0.36, roughness: 0.62, side: THREE.DoubleSide });
       mat.name = 'palm-crown';
       fadeNearCamera(mat, { shared: this.windUniforms, pivot: new THREE.Vector4(PALM_CROWN[0], PALM_CROWN[1], PALM_CROWN[2], 3) }, true);
       mat.customProgramCacheKey = () => 'gta7-foliage-palm-crown';
-      this.makeInstanced(palmCrownGeometry(), mat, palms, lean, {
+      const crown = palmCrownGeometry();
+      this.makeInstanced(crown, mat, palms, lean, {
+        far: boundedAs(palmCrownGeometry(true), crown),
         color: (_p, c) => c.setHSL(0.23 + rng.range(-0.03, 0.03), 0.42, rng.range(0.6, 0.72)).multiplyScalar(1.2),
       });
       return;
@@ -1600,7 +1608,7 @@ export class PropsView {
       // A pole's second walk head faces the road to its approach's right: none at a T junction (walkAxes), and there it goes.
       const geo = signalGeometry(style);
       geo.setAttribute('aSpareOff', new THREE.InstancedBufferAttribute(Float32Array.from(own, (i) => (walkAxes(this.world.roads, L.props[i]!)[1] === null ? 1 : 0)), 1));
-      this.makeInstanced(geo, poleMat, own, PropsView.standard, { depth });
+      this.makeInstanced(geo, poleMat, own, PropsView.standard, { depth, far: boundedAs(signalFarGeometry(style), geo) });
     }
     this.signalProps = signals.map((i) => L.props[i]!);
     this.signalPropIndex = signals;
@@ -1722,27 +1730,9 @@ export class PropsView {
   }
 
   private buildFountain(p: Prop): void {
-    const g = new THREE.Group();
-    const stone = new THREE.MeshStandardMaterial({ color: 0xc8c2b4, roughness: 0.9 });
-    // The basin wall, lathed: up its outer face, across a 0.3 m rim and down the inner face to just under
-    // the water, so the far side shows its inner face and rim from outside (an open, one-sided ring
-    // showed nothing there). The water's edge tucks under the inner face.
-    const ring = new THREE.Mesh(new THREE.LatheGeometry([new THREE.Vector2(3.4, 0), new THREE.Vector2(3.3, 0.7), new THREE.Vector2(3.0, 0.7), new THREE.Vector2(3.0, 0.45)], 24), stone);
-    ring.name = 'fountainBasin';
-    const water = new THREE.Mesh(new THREE.CircleGeometry(3.02, 24).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3f8fb8, roughness: 0.1, metalness: 0.1 }));
-    water.position.y = 0.5;
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 2.2, 10), stone);
-    col.position.y = 1.1;
-    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 0.4, 0.4, 14), stone);
-    bowl.position.y = 2.2;
-    g.add(ring, water, col, bowl);
+    const block = this.world.layout.blocks.find((b) => p.x > b.rect.minX && p.x < b.rect.maxX && p.z > b.rect.minZ && p.z < b.rect.maxZ);
+    const g = buildFountain(fountainKind(block?.zone ?? ''), this.windUniforms.uWindTime);
     g.position.set(p.x, p.y, p.z);
-    g.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
     this.group.add(g);
   }
 

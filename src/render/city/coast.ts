@@ -8,6 +8,7 @@ import { PARAPET_H, rectContains, sandHeight, type Rect } from '../../world/layo
 import { foreshoreReach, shores, type Shore } from '../../world/shore';
 import { bluffRise, lookoutRail, type Rise } from '../../world/terrain';
 import type { StaticWorld } from '../../world/staticWorld';
+import { spatialKey } from '../spatial';
 import { GeoBuilder, type RGB } from '../geo';
 import { pilingCentres, PILING_RADIUS } from '../sea';
 import { face, type V } from '../setPieceModels';
@@ -354,20 +355,28 @@ function revetments(view: CityView, shore: Shore[]): void {
     }
   }
   const mat = withRockScan(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }));
-  specs.forEach((_, k) => {
-    variants[k]!.forEach((g, v) => {
-      const list = placed[k]![v]!;
-      if (list.length === 0) return;
-      const mesh = new THREE.InstancedMesh(g, mat, list.length);
-      list.forEach((m, i) => {
-        mesh.setMatrixAt(i, m);
-        mesh.setColorAt(i, tints[k]![v]![i]!);
+  specs.forEach((spec, k) => {
+    variants[k]!.forEach((near, v) => {
+      const far = spec.detail > 0 ? boulder([11, 23, 37][v]! + k, 0) : near;
+      // By cells, so that only the shore in view is drawn.
+      const cells = new Map<string, number[]>();
+      placed[k]![v]!.forEach((m, i) => {
+        const key = spatialKey(m.elements[12]!, m.elements[14]!, view.chunkSize * 3);
+        cells.set(key, [...(cells.get(key) ?? []), i]);
       });
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      mesh.receiveShadow = true;
-      mesh.name = 'riprap';
-      view.group.add(mesh);
+      for (const list of cells.values()) {
+        const mesh = new THREE.InstancedMesh(near, mat, list.length);
+        list.forEach((i, n) => {
+          mesh.setMatrixAt(n, placed[k]![v]![i]!);
+          mesh.setColorAt(n, tints[k]![v]![i]!);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+        mesh.receiveShadow = true;
+        mesh.name = 'riprap';
+        view.group.add(mesh);
+        if (far !== near) view.rocks.push({ mesh, near, far });
+      }
     });
   });
 }
