@@ -164,7 +164,7 @@ export const SURF_WAVES = 3;
  * depths (m) so the breakers keep in step with the swell where they take over from it.
  */
 export const SURF_BAR = 0.3;
-export const SURF_BAR_FADE = [1.1, 1.6] as const;
+export const SURF_BAR_FADE = [1.3, 1.95] as const;
 /** The swash runs up the sand this long (rad of each breaker's phase, about 1.4 s) after a breaker reaches the waterline. */
 export const SWASH_DELAY = 1.4;
 /**
