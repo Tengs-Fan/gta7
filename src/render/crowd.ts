@@ -607,6 +607,8 @@ const S = {
   carry: new THREE.Matrix4(),
   carry2: new THREE.Matrix4(),
   q: new THREE.Quaternion(),
+  handNow: V(),
+  ahead: V(),
   cigThere: new THREE.Quaternion(),
   cigNow: new THREE.Quaternion(),
   cigAt: new THREE.Matrix4(),
@@ -2433,10 +2435,13 @@ export class CrowdView {
     const calm = up && !armed && !held && !fists;
     const texting = calm && c.speed < 0.3 && c.sit <= 0 && c.role === 'civilian' && c.hailTimer <= 0 && (mode === 'idle' || mode === 'cross') && hash(c.id, 41) < 0.4;
     // Someone out on his own may be on the phone as he goes; at a wall, a stop or on a bench one in a few reads his.
-    const idles = calm && c.act !== 'none' && c.speed < 0.3;
+    const idles = calm && (c.act === 'lean' || c.act === 'smoke' || c.act === 'wait') && c.speed < 0.3;
+    // What he does about something that has happened (sim/crowd.ts); stepping back from it too.
+    const helps = calm && c.act === 'help' && c.speed < 0.3;
+    const watches = calm && (c.act === 'film' || c.act === 'gawk') && c.speed < 1.2 ? c.act : null;
     const alone = calm && c.role === 'civilian' && !c.isPlayer && c.owner === 'ped' && c.hailTimer <= 0 && !c.talk && !this.speakerOf(c);
     const habit = hash(c.id, 81);
-    const phone = calm && (c.phoneTimer > 0 || (alone && c.sit <= 0 && c.act !== 'smoke' && c.speed < 2.2 && (!mode || mode === 'wander' || mode === 'cross' || idles) && habit < (idles ? 0.2 : 0.07)));
+    const phone = calm && (c.phoneTimer > 0 || c.act === 'call' || (alone && c.sit <= 0 && c.act !== 'smoke' && c.speed < 2.2 && (!mode || mode === 'wander' || mode === 'cross' || idles) && habit < (idles ? 0.2 : 0.07)));
     const smokes = idles && c.act === 'smoke';
     const reads = alone && !phone && (idles ? !smokes && habit < 0.62 : c.sit >= 0.999 && habit < 0.45);
 
@@ -2466,7 +2471,7 @@ export class CrowdView {
     a.reads = reads && c.sit > 0 ? 1 : 0;
     a.back = idles && (c.act === 'lean' || smokes) ? 1 : 0;
     a.wall = LEAN_OUT;
-    a.mode = down ? 'fall' : cower && !handsUp ? 'crouch' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
+    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : watches ? 'move' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
 
     // The chest a gun, a guard or a swing turns, rocked back by a shot.
     let kick = 0;
@@ -2519,7 +2524,12 @@ export class CrowdView {
     S.pelvis.copy(b.p[PELVIS]!);
     const pole = S.pole;
     let free = 3;
-    if (down || a.mode === 'crouch' || ran > 0.5) {
+    if (helps) {
+      this.helping(c, b, s, a.yaw);
+      free = 0;
+    } else if (watches) {
+      free = watches === 'film' ? this.filming(c, b, s) : this.gawking(c, b, s);
+    } else if (down || a.mode === 'crouch' || ran > 0.5) {
       if (!down) {
         // Hands clasped over the back of the head.
         const turn = b.headTurn(S.q);
@@ -2608,6 +2618,7 @@ export class CrowdView {
     if (mode === 'flee' || mode === 'cower' || c.act === 'duck' || ran) m.fear = 1;
     else if (c.punchTimer > 0 || mode === 'fight' || fistsUp(c) || this.boxed.has(c)) m.anger = 1;
     else if (aimed(c)) m.anger = 0.55;
+    else if (c.act === 'gawk') m.fear = 0.35;
     else if (talks) m.smile = 0.25 + 0.75 * Math.max(0, Math.sin(this.time * 0.7 + hash(c.id, 71) * 7));
     else if (c.hailTimer > 0) m.smile = 0.5;
   }
@@ -2634,7 +2645,16 @@ export class CrowdView {
       a.gaze = 1;
       return;
     }
-    if (!(this.tall > LOOK_PIXELS) || a.mode === 'fall' || a.mode === 'text' || a.mode === 'crouch') return;
+    if (!(this.tall > LOOK_PIXELS) || a.mode === 'fall' || a.mode === 'text' || (a.mode === 'crouch' && c.act !== 'help')) return;
+    // Somebody in his way, running at him or who has bumped into him (sim/crowd.ts), before all else.
+    if (c.regard && !c.regard.removed && !local && a.mode !== 'crouch' && this.lookAt(c, c.regard, 1.5)) return;
+    if (c.act === 'film' || c.act === 'gawk' || c.act === 'help') {
+      // At what has happened, on the ground before him.
+      const down = c.act === 'help' ? -0.9 : c.act === 'gawk' ? -0.12 : -0.05;
+      a.look.set(Math.sin(c.heading), down, Math.cos(c.heading)).normalize();
+      a.gaze = 0.9;
+      return;
+    }
     if (local && !c.talk) {
       // The way the camera looks, as far round as a neck goes.
       const L = this.lensNow;
@@ -2673,11 +2693,18 @@ export class CrowdView {
       return;
     }
     if (!at || at === c) return;
-    a.look.set(at.pos.x - c.pos.x, at.pos.y + 1.6 * at.appearance.height - c.pos.y - 1.6 * c.appearance.height, at.pos.z - c.pos.z);
     // Nobody looks over his shoulder at a passer-by.
-    if (Math.abs(wrapAngle(Math.atan2(a.look.x, a.look.z) - c.heading)) > (speaker ? 1.75 : 1.4)) return;
+    this.lookAt(c, at, speaker ? 1.75 : 1.4);
+  }
+
+  /** `c` looks `at` someone in the face, if his neck goes round that far (rad). */
+  private lookAt(c: Character, at: Character, far: number): boolean {
+    const a = this.act;
+    a.look.set(at.pos.x - c.pos.x, at.pos.y + 1.6 * at.appearance.height - c.pos.y - 1.6 * c.appearance.height, at.pos.z - c.pos.z);
+    if (Math.abs(wrapAngle(Math.atan2(a.look.x, a.look.z) - c.heading)) > far) return false;
     a.look.normalize();
     a.gaze = 0.85;
+    return true;
   }
 
   /** A gun in a scanned body's hands, drawn; whether both are on it. */
@@ -2805,6 +2832,97 @@ export class CrowdView {
       if (up <= 0.003 || at <= 0.02) continue;
       b.raise(side, Math.min(up, 0.16));
     }
+  }
+
+  /** Hand `side` of a scanned body `k` (0..1) of the way from where the pose has it to `at`, its fingers `along` and its palm to `face` there. */
+  private handTo(b: Body, side: 0 | 1, k: number, at: THREE.Vector3, along: THREE.Vector3, face: THREE.Vector3, pole: THREE.Vector3, deep?: number): void {
+    if (k <= 0.001) return;
+    if (k < 0.999) {
+      const wrist = b.p[ARMS[side] + 2]!;
+      const now = S.handNow.subVectors(wrist, b.p[ARMS[side] + 1]!).normalize();
+      at.sub(wrist).addScaledVector(now, -GRASP.along * b.k).multiplyScalar(k).add(wrist).addScaledVector(now, GRASP.along * b.k);
+      face.multiplyScalar(k).addScaledVector(S.left, (1 - k) * (side ? 1 : -1));
+      along.multiplyScalar(k).addScaledVector(now, 1 - k).normalize();
+    }
+    face.addScaledVector(along, -face.dot(along)).normalize();
+    this.palmOn(b, side, at, along, face, pole, deep);
+  }
+
+  /** Down by someone lying on the ground, both hands on him: some press on his chest, some only hold him. */
+  private helping(c: Character, b: Body, s: number, yaw: number): void {
+    const { left, pole } = S;
+    const ahead = S.ahead.set(Math.sin(yaw), 0, Math.cos(yaw));
+    const press = hash(c.id, 91) < 0.5 ? 0.035 * Math.max(0, Math.sin(this.time * 11)) : 0;
+    for (const side of [0, 1] as const) {
+      const sg = side ? -1 : 1;
+      const apart = press > 0 || hash(c.id, 91) < 0.5 ? 0.02 : 0.13;
+      S.pa.set(c.pos.x, c.pos.y + 0.27 - press, c.pos.z).addScaledVector(ahead, 0.66 * s).addScaledVector(left, sg * apart);
+      pole.copy(left).multiplyScalar(sg).addScaledVector(ahead, -0.4).setY(-0.1);
+      this.handTo(b, side, 1, S.pa, S.pb.copy(ahead).addScaledVector(left, -sg * 0.35).setY(-0.25), S.d1.set(0, -1, 0), pole);
+    }
+  }
+
+  /** A phone held up at what he looks at: upright in his right hand, or across in both. The hands he has free. */
+  private filming(c: Character, b: Body, s: number): number {
+    const { left, up, pole } = S;
+    const way = S.ahead.set(Math.sin(c.heading), -0.06, Math.cos(c.heading)).normalize();
+    const both = hash(c.id, 93) < 0.5;
+    const sway = Math.sin(this.time * 0.9 + c.id) * 0.012;
+    const high = S.d3.crossVectors(way, S.d2.crossVectors(up, way).normalize()).normalize();
+    const at = S.pc.copy(b.p[HEAD]!).addScaledVector(high, 0.06 * s + sway).addScaledVector(way, (both ? 0.4 : 0.46) * s).addScaledVector(S.d2, both ? 0 : -0.05);
+    const m = S.cigAt;
+    if (!both) {
+      m.makeBasis(S.d2, high, way).setPosition(at);
+      pole.copy(up).negate().addScaledVector(left, -0.35);
+      b.hold(1, m, PHONE_READ, pole);
+      this.put(this.phone, b.carried(1, PHONE_READ, S.inst), 0x1c1c22);
+      return 1;
+    }
+    // (Its middle is 3 cm up its own length.)
+    const across = S.handNow.copy(S.d2).multiplyScalar(-1);
+    m.makeBasis(high, S.d2, S.d1.crossVectors(high, S.d2)).setPosition(S.pa.copy(at).addScaledVector(S.d2, -0.03));
+    this.put(this.phone, m, 0x1c1c22);
+    for (const side of [0, 1] as const) {
+      const sg = side ? 1 : -1;
+      S.pa.copy(at).addScaledVector(across, sg * 0.075).addScaledVector(high, -0.02).addScaledVector(way, -0.02);
+      pole.copy(up).negate().addScaledVector(across, sg * 0.5);
+      this.palmOn(b, side, S.pa, S.pb.copy(high).multiplyScalar(0.5).addScaledVector(way, 0.8).addScaledVector(across, -sg * 0.15), S.d1.copy(across).multiplyScalar(-sg), pole, 0.02);
+    }
+    return 0;
+  }
+
+  /** Staring at it: for a few seconds at a time a hand goes to his mouth, or both to his head, or he points; mostly he stands. The hands he has free. */
+  private gawking(c: Character, b: Body, s: number): number {
+    const { left, up, fwd, pole } = S;
+    const T = 5.5;
+    const now = this.time / T + hash(c.id, 95);
+    const turn = Math.floor(now);
+    const t = (now - turn) * T;
+    const does = hash(c.id, 97 + (turn % 64));
+    const k = smoothstep(0.2, 0.75, t) * (1 - smoothstep(T - 0.9, T - 0.2, t));
+    if (does > 0.62 || k <= 0.001) return 3;
+    const head = b.headTurn(S.q);
+    if (does < 0.3) {
+      const at = S.pa.set(-0.012, -0.045, 0.045).multiplyScalar(s).applyQuaternion(head).add(b.lips(S.pc));
+      pole.copy(up).negate().addScaledVector(left, -0.35).addScaledVector(fwd, 0.15);
+      this.handTo(b, 1, k, at, S.pb.set(0.5, 0.86, 0).applyQuaternion(head), S.d1.set(0.1, 0, -1).applyQuaternion(head), pole);
+      return 1;
+    }
+    if (does < 0.46) {
+      const way = S.ahead.set(Math.sin(c.heading), -0.1, Math.cos(c.heading)).normalize();
+      const at = S.pa.copy(S.shR).addScaledVector(way, 0.6 * s).addScaledVector(up, -0.04 * s);
+      pole.copy(up).negate().addScaledVector(left, -0.5);
+      this.handTo(b, 1, k, at, S.pb.copy(way), S.d1.copy(left).addScaledVector(up, -0.6), pole);
+      if (k > 0.5) b.fingers(1, HAND.point);
+      return 1;
+    }
+    for (const side of [0, 1] as const) {
+      const sg = side ? -1 : 1;
+      const at = S.pa.set(sg * 0.085, 0.15, 0.02).multiplyScalar(s).applyQuaternion(head).add(b.p[HEAD]!);
+      pole.copy(left).multiplyScalar(sg).addScaledVector(up, 0.1).addScaledVector(fwd, 0.35);
+      this.handTo(b, side, k, at, S.pb.set(-sg * 0.45, 0.75, -0.45).applyQuaternion(head), S.d1.set(-sg, -0.25, 0).applyQuaternion(head), pole);
+    }
+    return 0;
   }
 
   /** How far (s) into his round of SMOKE_EVERY s `c` is: the hand up, a draw, down again, and the smoke out. */

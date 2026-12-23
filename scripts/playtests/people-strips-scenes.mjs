@@ -24,10 +24,6 @@ const riders = (kind, { two = true, go = 0, height = 1 } = {}) => ({
   input: new Function('f', `return { throttle: ${go} };`),
 });
 
-/**
- * People stood or sat about in the city: `who` [along (m), what he does, the least and the most of his habits' hash] from the
- * first post of `kind` in `district` (its `skip`th), seen from `eye` (along, up, out from the wall) towards `at`.
- */
 /** Mama Lou saying a line of hers, seen from `eye`. */
 const says = (eye) => ({
   eye, at: [0, 1.57, 0], fov: 16, frames: 24, cols: 6, size: [380, 340], every: 6, warm: 50, player: true,
@@ -37,7 +33,13 @@ const says = (eye) => ({
     if (f < 0) return;
     const t0 = performance.now(); while (performance.now() - t0 < 12);
     if (f % 6 === 0) { const m = { open: 0, wide: 0 }; const is = k.game.audio.mouthOf(k.lou, null, m); k.log.push(is ? `${m.open.toFixed(2)}/${m.wide.toFixed(1)}` : '-'); }
-  });
+  },
+});
+
+/**
+ * People stood or sat about in the city: `who` [along (m), what he does, the least and the most of his habits' hash] from the
+ * first post of `kind` in `district` (its `skip`th), seen from `eye` (along, up, out from the wall) towards `at`.
+ */
 const about = ({ kind, district = 'midtown', skip = 0, who = [], eye, at, act = '', ...rest }) => ({
   eye: [0, 0, 0], at: [0, 0, 0], fov: 34, frames: 10, cols: 5, size: [420, 400], every: 48, warm: 90, player: true, ...rest,
   setup: new Function('k', `
@@ -120,7 +122,6 @@ export const SCENES = {
   // Mama Lou says a line of hers, its clip playing as fast as the pictures are taken (log: how her mouth is, s of the clip).
   voice: says([0.05, 1.62, 1.2]),
   voiceSide: says([0.85, 1.62, 0.85]),
-  },
   // Life on the pavement: against a wall, a cigarette close up, a bus stop, a talk on a bench, one reading there, a call.
   walls: about({ kind: 'wall', skip: 6, who: [[0, 'smoke', 0, 1], [1.1, 'lean', 0.25, 0.6], [2.2, 'lean', 0, 0.2], [3.2, 'lean', 0.65, 1]], eye: [3.4, 1.5, 4.6], at: [1.5, 0.95, 0], size: [560, 400], frames: 6, cols: 3 }),
   wallSide: about({ kind: 'wall', district: 'downtown', skip: 4, who: [[0, 'smoke', 0, 1], [1.1, 'lean', 0.25, 0.6]], eye: [-3.2, 1.3, 0.4], at: [0, 0.95, -0.1], frames: 5 }),
@@ -137,6 +138,38 @@ export const SCENES = {
   phoneWalk: about({ kind: 'bus', skip: 3, who: [[0, 'walk', 0, 0.07, 1.57]], eye: [2.6, 1.5, 2.4], at: [0.2, 1.0, 0], frames: 5, every: 14, warm: 30 }),
   // Those whose clothes are dyed, a row of them in new colours: no patch of the shirt's on the trousers.
   dyed: { eye: [0, 1.3, 7], at: [0, 0.95, 0], fov: 40, frames: 3, cols: 1, size: [1500, 560], every: 30, warm: 40, setup: (k) => { for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); }, each: (f, k) => { if (f === 0 || f === 31) { const made = k.made.splice(0); for (const c of made) k.sim.removeCharacter(c); for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); } } },
+  // What people do about something that has happened (Character.act): two filming, one calling, staring in a row, one down by someone hurt; a look at the player in the way.
+  films: { eye: [-2.6, 1.6, 3.4], at: [0.2, 1.25, 0], fov: 34, frames: 8, cols: 4, size: [520, 400], every: 20, warm: 40, setup: (k) => { for (let i = 0, n = 0; i < 40 && n < 3; i++) { const c = k.person(-0.9 + n, 0); c.act = n === 2 ? 'call' : 'film'; const h = Math.imul(c.id ^ (93 * 0x9e3779b1), 0x85ebca6b); const g = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); if (n < 2 && ((g ^ (g >>> 16)) >>> 0) / 4294967296 < 0.5 !== (n === 1)) { k.sim.removeCharacter(k.made.pop()); continue; } n++; } } },
+  gawkers: { eye: [-1.6, 1.6, 5.2], at: [0, 1.15, 0], fov: 40, frames: 12, cols: 4, size: [620, 380], every: 40, warm: 40, setup: (k) => { for (let i = 0; i < 6; i++) k.person(-2 + i * 0.8, (i % 2) * 0.5).act = 'gawk'; } },
+  helper: { eye: [2.6, 1.3, 1.6], at: [0, 0.4, 0.5], fov: 40, frames: 12, cols: 4, size: [520, 400], every: 10, warm: 100, setup: (k) => { k.hurt = k.person(0, 0.95, { heading: Math.PI / 2 }); k.sim.combat.damageCharacter(k.hurt, 300, null, 'bullet', 0, 0, -1); k.c = k.person(0, 0); }, each: (f, k) => { if (f >= -20 && k.c.act !== 'help') { const h = k.hurt.pos; k.c.heading = Math.atan2(h.x - k.c.pos.x, h.z - k.c.pos.z); k.c.act = 'help'; } } },
+  // A bus at a stop: whoever gets off, then those waiting get on, by the simulation's own hand.
+  busCall: {
+    eye: [0, 0, 0], at: [0, 0, 0], fov: 48, frames: 28, cols: 7, size: [420, 320], every: 24, warm: 30, player: true,
+    setup: (k) => {
+      const L = k.sim.peds.life;
+      const all = L.posts.filter((p) => p.kind === 'bus' && p.district === 'midtown');
+      const stop = all[0].stop;
+      const mine = all.filter((p) => p.stop === stop).slice(0, 2);
+      const lane = [...k.sim.roads.lanes].map((l) => ({ l, s: (mine[0].x - l.sx) * l.dx + (mine[0].z - l.sz) * l.dz })).filter(({ l, s }) => s > 0 && s < l.length).map((o) => ({ ...o, off: Math.hypot(mine[0].x - o.l.sx - o.l.dx * o.s, mine[0].z - o.l.sz - o.l.dz * o.s) })).sort((a, b) => a.off - b.off)[0];
+      const { l } = lane;
+      // (The first in the queue stands 1.15 m past the sign, the door is a metre short of it, and the bus's middle 4.76 m behind that.)
+      const s = lane.s - 1.15 - 1 - 4.76;
+      k.home = { x: mine[0].x, z: mine[0].z };
+      k.bus = k.sim.spawnVehicle('bus', l.sx + l.dx * s, l.sz + l.dz * s, l.heading);
+      k.bus.persistent = true;
+      for (const p of mine) {
+        const { c, b } = L.streamIn(p.x, p.z, p.edgeA, p.edgeB);
+        L.startPost(c, b, p);
+        b.phase = 1; b.modeTimer = 200; c.act = 'wait'; c.heading = p.yaw; c.persistent = true;
+      }
+      k.stop = stop;
+      const right = [-l.dz, l.dx];
+      k.eye = [right[0] * 3.4 + l.dx * 4.2, 1.9, right[1] * 3.4 + l.dz * 4.2];
+      k.at = [-l.dx * 2.2 - right[0] * 0.8, 1.0, -l.dz * 2.2 - right[1] * 0.8];
+      k.sim.player.pos.x = mine[0].x + right[0] * 4 + l.dx * 8; k.sim.player.pos.z = mine[0].z + right[1] * 4 + l.dz * 8;
+    },
+    each: (f, k) => { if (f === 10) k.bus.atStop = k.stop; if (f > 12 && k.bus.atStop >= 0 && !k.sim.peds.life.boarding(k.bus)) { k.log = [`left after ${((f - 10) / 60).toFixed(1)} s`]; k.bus.atStop = -1; } },
+  },
   copsLow: { eye: [6, 2.2, 3], at: [0, 0.8, 0.6], fov: 44, frames: 8, cols: 4, size: [440, 330], every: 10, setup: (k) => { for (let i = 0; i < 3; i++) { const c = k.person(-1.6 + i * 1.6, 0, { role: i === 1 ? 'swat' : 'cop', gun: i === 1 ? 'rifle' : 'pistol' }); c.aimYaw = 0; } }, each: (f, k) => { for (const c of k.made) { c.aiming = true; c.crouching = f > 8 && f < 60; } } },
   brawlRun: brawl({}),
   brawlLunge: brawl({ d: 2.8, every: 2, frames: 16, press: [0] }),
