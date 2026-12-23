@@ -10,6 +10,7 @@ import { clearLeftovers, curbCar, getIn, secureCar, TIBURONES } from './helpers'
 import { lastCall } from './lastCall';
 import { hunted, near, onTheWay } from './onTheWay';
 import { critic, letOut, rider } from './rider';
+import { dinerStop, marisolsPie, pepesBus, teosFight, TROUBLE } from './runners';
 import type { MissionCtx, MissionDef, Script, Wait } from './runner';
 import { putSomebody } from './placed';
 import { chapter2Spots, type LaneSpot } from './spots';
@@ -710,7 +711,7 @@ const rushHour: MissionDef = {
   giver: 'vera',
   reward: 12000,
   requires: ['big_score', 'off_the_road'],
-  blurb: 'Collect three envelopes across town and bring them back before the clock runs out.',
+  blurb: 'Three runners, three envelopes, three kinds of trouble. Bring them all home before the banks close.',
   outro: { text: 'BANKED', sub: 'Every envelope home before the banks closed', duration: 4 },
   *run(m) {
     const sim = m.sim;
@@ -722,18 +723,33 @@ const rushHour: MissionDef = {
     ]);
     const car = curbCar(m, 'muscle', 0x1a5276);
     yield* getIn(m, car, 'Thunderhoof');
-    const stops = [...spots.pickupStops, spots.curb];
-    const total = stops.length;
+    /** Envelopes in hand. */
+    let got = 0;
+    const [teo, bus, busEnd] = spots.pickupStops as [LaneSpot, LaneSpot, LaneSpot];
+    const stops = [teo, dinerStop(sim.world), bus, spots.curb];
     const first = m.resume >= 1 ? 2 : 0;
-    m.setTimer('RUSH HOUR', rushTime(sim, sim.playerPos(), stops.slice(first)), 'Out of time: the banks closed.');
-    for (let i = first; i < total; i++) {
-      const s = stops[i]!;
-      const last = i === total - 1;
-      m.objective(last ? `Bring the envelopes back to Vera (stop ${i + 1}/${total})` : `Collect the envelope (stop ${i + 1}/${total})`);
-      yield* m.goTo(s.x, s.z, { radius: 5, label: last ? 'Hotel Salgado' : `Stop ${i + 1}`, vehicle: 'any', maxSpeed: 9 });
-      if (!last) sim.events.emit('message', { text: `Envelope ${i + 1}/${total - 1} collected`, duration: 2 });
-      if (i === 1) m.checkpoint(1);
+    const trouble = TROUBLE.bus + (first ? 0 : TROUBLE.fight + TROUBLE.diner);
+    m.setTimer('RUSH HOUR', rushTime(sim, sim.playerPos(), stops.slice(first)) + trouble, 'Out of time: the banks closed.');
+    const calls = onTheWay(m, {
+      when: [
+        [() => !first && got === 0 && !near(sim, teo, 140)(), [VERA_PHONE, 'Teo is first. He is late, and Teo is never late.']],
+        [() => got === 1, [VERA_PHONE, 'Marisol is in the Midtown Diner. She says she cannot leave. She did not say why.']],
+        [() => got === 2, [VERA_PHONE, 'Pepe took a bus. It is a good disguise, but he has missed his stop.']],
+        [() => got === 3 && !!m.timer && m.timer.endsAt - sim.time < 25, [VERA_PHONE, 'The man at the bank is looking at his watch, Kai.']],
+      ],
+    });
+    const jobs = [() => teosFight(m, teo), () => marisolsPie(m), () => pepesBus(m, bus, busEnd)];
+    for (got = first; got < jobs.length; ) {
+      m.counter = `ENVELOPES ${got}/${jobs.length}`;
+      yield* jobs[got]!();
+      got++;
+      sim.events.emit('message', { text: `Envelope ${got}/${jobs.length} collected`, duration: 2 });
+      if (got === 2) m.checkpoint(1);
     }
+    m.counter = null;
+    m.objective('Bring the envelopes back to Vera');
+    yield* m.goTo(spots.curb.x, spots.curb.z, { radius: 5, label: 'Hotel Salgado', vehicle: 'any', maxSpeed: 9 });
+    m.unwatch(calls);
     m.clearTimer();
     m.complete();
     yield* m.say(VERA, 'With time to spare. Now, Kai, the real job. The sergeant keeps his ledger in the SAPD impound.');

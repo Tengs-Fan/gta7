@@ -50,6 +50,10 @@ export const CAST = {
   sergeant: 'am_fenrir,am_echo',
   // Loose Lips' (missions/dex.ts), and once more in Last Call (missions/lastCall.ts).
   benny: 'am_eric,am_puck',
+  // Rush Hour's runners (missions/runners.ts).
+  teo: 'am_puck,am_liam',
+  marisol: 'af_bella,af_river',
+  pepe: 'am_santa,am_michael',
   trish: 'af_kore',
   reader: 'af_alloy',
   // The Las Lomas County Sheriff's dispatcher (src/sim/dispatch.ts SHERIFF).
@@ -91,6 +95,9 @@ export const SPEAKERS: Readonly<Record<string, Role>> = {
   'The Owner': 'owner',
   'The Sergeant': 'sergeant',
   'Benny Two-Tone': 'benny',
+  Teo: 'teo',
+  Marisol: 'marisol',
+  Pepe: 'pepe',
   'Commuter': 'commuter',
   'Tourist': 'tourist',
   'Local': 'local',

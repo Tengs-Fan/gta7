@@ -1,5 +1,8 @@
 // Chapter 2 missions, each driven through by a headless bot, and each of their fail conditions.
 
+import { shopsOf } from '../../src/sim/shops';
+import { dinerStop, PIE } from '../../src/sim/missions/runners';
+import { diner, envelopes, helpTeo, payForThePie, runner, rushStops, stopTheBus } from './rush_hour_bot';
 import { describe, expect, it } from 'vitest';
 import type { Vehicle } from '../../src/sim/entities';
 import { chapter2Spots } from '../../src/sim/missions/spots';
@@ -9,7 +12,7 @@ import {
 import type { Sim } from '../../src/sim/sim';
 import { COUNTY_JUNCTIONS, PASS_Z } from '../../src/world/country';
 import { SHERIFF_COLOR } from '../../src/sim/specs';
-import { input, step, teleport } from './helpers';
+import { aimAt, input, step, teleport } from './helpers';
 import { active, enterVehicle, gunner, objectiveIs, parkAt, startAtMarker, stepUntil, storySim } from './story2_helpers';
 
 const reward = (id: string) => VERA_MISSIONS.find((d) => d.id === id)!.reward;
@@ -388,46 +391,91 @@ describe('4. Off the Road (chase and ram)', () => {
   });
 });
 
-describe('5. Rush Hour (timed pickups)', () => {
+describe('5. Rush Hour (three runners in trouble)', () => {
   function startRush(sim: Sim): void {
     startAtMarker(sim, 'rush_hour');
     stepUntil(sim, objectiveIs(sim, 'Get in the Thunderhoof'), 30);
     enterVehicle(sim, active(sim).vehicles[0]!);
-    stepUntil(sim, objectiveIs(sim, 'Collect the envelope (stop 1/4)'), 3);
+    stepUntil(sim, objectiveIs(sim, 'Find Teo'), 3);
   }
 
-  it('a bot visiting every stop in order inside the time passes it', () => {
+  it('Teo is got out of his fight, the pie paid for and the bus stopped, and the envelopes are home in time', () => {
     const sim = storySim('rush_hour');
     const money = sim.progress.money;
     const saves = autosaves(sim);
     startRush(sim);
     const m = active(sim);
     expect(m.timer?.label).toBe('RUSH HOUR');
-    const s = chapter2Spots(sim.world);
-    const stops = [...s.pickupStops, s.curb];
-    const log: string[] = [`start: ${(m.timer!.endsAt - sim.time).toFixed(1)} s on the clock`];
-    for (let i = 0; i < stops.length; i++) {
-      // The stop on the GPS is the current one only.
-      expect(m.markers.filter((o) => o.radius === 5).map((o) => [o.x, o.z])).toEqual([[stops[i]!.x, stops[i]!.z]]);
-      // A drive of about 25 s between stops.
-      step(sim, 25);
-      parkAt(sim, stops[i]!.x, stops[i]!.z, stops[i]!.heading);
-      step(sim, 0.2);
-      log.push(`stop ${i + 1}/4: ${m.timer ? (m.timer.endsAt - sim.time).toFixed(1) : 'done'} s left, objective "${m.objectiveText}"`);
-    }
+    const left = () => (m.timer ? (m.timer.endsAt - sim.time).toFixed(1) : 'done');
+    const at = rushStops(sim);
+    const log: string[] = [`start: ${left()} s on the clock`];
+    // A drive of about 25 s to each.
+    step(sim, 25);
+    parkAt(sim, at.teo.x, at.teo.z, at.teo.heading);
+    log.push(`Teo helped in ${helpTeo(sim).toFixed(1)} s, ${left()} s left`);
+    step(sim, 25);
+    const kerb = dinerStop(sim.world);
+    parkAt(sim, kerb.x, kerb.z, kerb.heading);
+    log.push(`the pie paid in ${payForThePie(sim).toFixed(1)} s, ${left()} s left`);
+    expect(sim.progress.money).toBe(money - PIE);
+    expect(m.checkpointReached).toBe(1);
+    step(sim, 25);
+    log.push(`the bus stopped in ${stopTheBus(sim).toFixed(1)} s, ${left()} s left`);
+    step(sim, 25);
+    parkAt(sim, at.home.x, at.home.z, at.home.heading);
+    step(sim, 0.2);
     console.log(`Rush Hour:\n${log.join('\n')}`);
-    expectPassed(sim, 'rush_hour', money, reward('rush_hour'), saves);
+    expectPassed(sim, 'rush_hour', money - PIE, reward('rush_hour'), saves);
   });
 
-  it('does not count a later stop visited early', () => {
+  it('Teo comes to no harm while nobody helps him, and a gun shown to the two is enough', () => {
     const sim = storySim('rush_hour');
     startRush(sim);
-    const s = chapter2Spots(sim.world);
-    for (const later of [s.pickupStops[1]!, s.pickupStops[2]!, s.curb]) {
-      parkAt(sim, later.x, later.z, later.heading);
-      step(sim, 1);
-      expect(active(sim).objectiveText).toBe('Collect the envelope (stop 1/4)');
-    }
+    const at = rushStops(sim);
+    parkAt(sim, at.teo.x, at.teo.z, at.teo.heading);
+    step(sim, 12);
+    const teo = runner(sim, 'teo')!;
+    expect(teo.alive).toBe(true);
+    expect(envelopes(sim)).toBe(0);
+    sim.playerCtl.ejectPlayer(true);
+    sim.player.inventory.give('pistol', 20);
+    sim.player.inventory.current = 'pistol';
+    stepUntil(sim, () => envelopes(sim) === 1, 15, () => aimAt(sim, { x: teo.pos.x, y: teo.pos.y + 1.2, z: teo.pos.z }, { aim: true }));
+    expect(active(sim).characters.filter((c) => c.role === 'gang').every((c) => c.alive && c.brain!.mode === 'flee')).toBe(true);
+  });
+
+  it('Marisol keeps her stool until the pie is paid for, and leaves nothing behind in the diner', () => {
+    const sim = storySim('rush_hour');
+    startRush(sim);
+    const at = rushStops(sim);
+    parkAt(sim, at.teo.x, at.teo.z, at.teo.heading);
+    helpTeo(sim);
+    const kerb = dinerStop(sim.world);
+    parkAt(sim, kerb.x, kerb.z, kerb.heading);
+    step(sim, 6);
+    const m = runner(sim, 'marisol')!;
+    expect(m.sit).toBe(1);
+    expect(diner(sim).contains(m.pos.x, m.pos.z)).toBe(true);
+    payForThePie(sim);
+    expect(m.sit).toBe(0);
+    expect(shopsOf(sim)[diner(sim).index]!.kept).toBeNull();
+  });
+
+  it('the bus gets in by itself, and he who waits at the end of its line has his envelope there', () => {
+    const sim = storySim('rush_hour');
+    startRush(sim);
+    const at = rushStops(sim);
+    parkAt(sim, at.teo.x, at.teo.z, at.teo.heading);
+    helpTeo(sim);
+    const kerb = dinerStop(sim.world);
+    parkAt(sim, kerb.x, kerb.z, kerb.heading);
+    payForThePie(sim);
+    active(sim).timer!.endsAt += 300;
+    parkAt(sim, at.bus.x, at.bus.z - 60);
+    step(sim, 2);
+    parkAt(sim, at.busEnd.x + 8, at.busEnd.z + 8);
+    const t = stepUntil(sim, () => active(sim).counter === null, 200);
+    console.log(`Rush Hour: the bus was in after ${t.toFixed(0)} s`);
   });
 
   it('fails when the clock runs out', () => {

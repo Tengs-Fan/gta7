@@ -87,7 +87,7 @@ export class MissionCtx {
   private readonly it: Script;
   private current: Wait | null = null;
   /** Its piece in the news (scripts/assets/speech/missionNews.ts), where it can end in more ways than one. */
-  news: string;
+  news?: string;
   /** Reward override (scripts may pay less for a damaged delivery). */
   reward: number;
   /** Highest checkpoint reached: a retry after a failure resumes from it. */
@@ -117,7 +117,6 @@ export class MissionCtx {
     private readonly kept: ReadonlyMap<WeaponId, number> = new Map(),
   ) {
     this.reward = def.reward;
-    this.news = def.id;
     this.checkpointReached = resume;
     this.it = def.run(this);
   }
@@ -943,7 +942,7 @@ export class MissionSystem {
     } else {
       sim.events.emit('big', { text: 'MISSION FAILED', sub, style: 'failed', duration: 4.5 });
     }
-    sim.events.emit('missionEnded', { id: m.def.id, passed, news: m.news });
+    sim.events.emit('missionEnded', { id: m.def.id, passed, ...(m.news ? { news: m.news } : {}) });
     this.refreshMarkers();
   }
 

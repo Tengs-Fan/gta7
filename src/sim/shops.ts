@@ -143,6 +143,8 @@ export interface Shop {
   nextId: number;
   /** Players on the stools (slot ids), at which, and since when (s). */
   meals: Array<{ slot: number; at: number; time: number }>;
+  /** A stool a job keeps (its goods spot), and who of the job's is on it. */
+  kept: { at: number; by: Character | null } | null;
   /** The player changing his clothes, single player only. */
   dressing: { outfit: Outfit; timer: number } | null;
 }
@@ -172,6 +174,7 @@ export function shopsOf(sim: Sim): Shop[] {
       within: new Set<number>(),
       nextId: FIRST_ID + place.index * 1000,
       meals: [],
+      kept: null,
       dressing: null,
     }));
     shops.set(sim, list);
@@ -200,7 +203,7 @@ export function placeMarkers(place: Place): Marker[] {
 }
 
 /** Whether somebody has the stool at the shop's `i`-th goods spot. */
-const taken = (s: Shop, i: number): boolean => s.meals.some((m) => m.at === i) || s.customers.some((o) => o.shelf === i && o.state === 'browse' && !!s.place.goods[i]!.seat);
+const taken = (s: Shop, i: number): boolean => s.kept?.at === i || s.meals.some((m) => m.at === i) || s.customers.some((o) => o.shelf === i && o.state === 'browse' && !!s.place.goods[i]!.seat);
 
 /** What the marker of a shelf says to the player: null while the shop has other things on its mind. */
 export function goodsPrompt(sim: Sim, m: Marker): string | null {
@@ -264,6 +267,25 @@ function perch(p: Place, c: Character, i: number, sit: number): void {
   c.seatLift = STOOL * k;
 }
 
+/** Keeps a stool for somebody of a job's: `sit` puts them on it, `up` has them on their feet again and gives it back. */
+export function reserveSeat(sim: Sim, place: Place, at: number): { sit(c: Character): void; up(c: Character): void } {
+  const s = shopsOf(sim)[place.index]!;
+  const kept: Shop['kept'] = (s.kept = { at, by: null });
+  // Whoever sits there already has had his meal.
+  for (const o of s.customers) if (o.shelf === at) {
+    o.c.sit = o.c.seatLift = 0;
+    o.shelf = -1;
+    o.state = 'leave';
+  }
+  return {
+    sit: (c) => (kept.by = c),
+    up: (c) => {
+      if (s.kept === kept) s.kept = null;
+      if (c.sit > 0) perch(place, c, at, 0);
+    },
+  };
+}
+
 /** The players at their meals. */
 function updateMeals(sim: Sim, s: Shop, dt: number): void {
   s.meals = s.meals.filter((m) => {
@@ -322,7 +344,7 @@ function shelfHeading(p: Place, i: number): number {
 function freeShelf(s: Shop): number {
   for (let k = 0; k < 8; k++) {
     const i = s.rng.int(0, s.place.goods.length - 1);
-    if (!s.customers.some((o) => o.shelf === i) && !s.meals.some((m) => m.at === i)) return i;
+    if (s.kept?.at !== i && !s.customers.some((o) => o.shelf === i) && !s.meals.some((m) => m.at === i)) return i;
   }
   return 0;
 }
@@ -705,6 +727,7 @@ function updateShop(sim: Sim, s: Shop, dt: number): void {
   }
   updateVisits(sim, s);
   updateMeals(sim, s, dt);
+  if (s.kept?.by?.state === 'normal') perch(s.place, s.kept.by, s.kept.at, 1);
   if (s.dressing && (s.dressing.timer -= dt) <= 0) {
     wear(sim, s.dressing.outfit);
     s.dressing = null;
