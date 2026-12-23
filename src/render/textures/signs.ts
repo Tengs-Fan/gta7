@@ -16,6 +16,21 @@ export function signUv(i: number): [number, number, number, number] {
   return [(x + 2) / SIGN_SHEET.w, 1 - (y + SIGN_SHEET.slotH - 2) / SIGN_SHEET.h, (x + SIGN_SHEET.slotW - 2) / SIGN_SHEET.w, 1 - (y + 2) / SIGN_SHEET.h];
 }
 
+/** A name's letters, cut out: white in their shape, clear round them (raised letters, city/buildings.ts), on a sign's proportions. */
+export function letterTexture(text: string): THREE.Texture {
+  const [c, ctx] = canvas(2048, 384);
+  ctx.clearRect(0, 0, 2048, 384);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '22px';
+  let size = 220;
+  do ctx.font = `700 ${(size -= 6)}px "Times New Roman", "Liberation Serif", Tinos, serif`;
+  while (ctx.measureText(text).width > 1900 && size > 60);
+  ctx.fillText(text, 1024, 200);
+  return toTexture(c, true, false);
+}
+
 /** The signs' texture: each name in its colour in a lit frame on a dark board (e.g. "HOSPITAL"), in slot order. */
 export function signsTexture(signs: ReadonlyArray<{ text: string; color: string }>): THREE.Texture {
   const [c, ctx] = canvas(SIGN_SHEET.w, SIGN_SHEET.h);

@@ -6,10 +6,10 @@
 import * as THREE from 'three';
 import { hashInts } from '../../world/layout';
 import { GeoBuilder, type RGB } from '../geo';
-import { CELL_DESIGN, DOOR_OPENING, DOOR_U, SHOPS } from '../textures';
+import { BANK_STEP_TOP, CELL_DESIGN, DOOR_OPENING, DOOR_U, SHOPS } from '../textures';
 import { canvas, toTexture } from '../textures/misc';
 import { patchBuildingFog, type BuildingUniforms } from './facadeShader';
-import { FRONT_LIT_GLSL, packHours } from './openHours';
+import { ALWAYS_OPEN, BANK_HOURS, FRONT_LIT_GLSL, packHours } from './openHours';
 import type { NightUniforms } from './shared';
 import { STEP_TOP, awningKind, hasStep, shopHours, type ShopFrontage } from './storefronts';
 import { GLASS_F0, GLASS_MIRROR, GLASS_VARS, roomGlsl, sharedAtlas } from './streetFacade';
@@ -29,12 +29,20 @@ const CANVAS_PALE = 0xb9b09a;
 const STONE = [0x8f887a, 0x9b9484, 0x77736b, 0x5c5954];
 const DARK_METAL = 0x1b1c1d;
 
-/** Rooms of tex.shop_atlas by shop name; the lobby is the last. */
+const LIMESTONE = 0xb3a891;
+const GRANITE = 0x4d4b49;
+const BRONZE = 0x3b2c1b;
+/** The bank's stone storey over its ground floor (m): its height, and how far its face stands out from the wall. */
+export const BANK_ATTIC = 3.75;
+export const BANK_FACE = 0.2;
+
+/** Rooms of tex.shop_atlas by shop name; then the lobbies' two and the bank's hall. */
 const ROOM: Readonly<Record<string, number>> = {
   LAUNDROMAT: 0, NAILS: 1, TATTOO: 1, LIQUOR: 2, PHARMACY: 2, DELI: 2, CAFE: 3, DONUTS: 3, TACOS: 3, PIZZA: 3, DINER: 3,
   PAWN: 4, 'SURF SHOP': 4, ARCADE: 4, VINYL: 4, PHONES: 4, GUNS: 4, 'BAIL BONDS': 5, BAR: 6,
 };
-const LOBBY_ROOM = 7;
+const LOBBY_ROOMS = [7, 8] as const;
+const BANK_ROOM = 9;
 
 /** What a kit front leaves for the night lights: its doorway's middle, width, soffit and depth. */
 export interface KitDoorway {
@@ -201,8 +209,9 @@ export class ShopKit {
   }
 
   /** A lobby's front: tall panes in dark metal between stone, a pair of doors where `door` is its place along the wall. */
-  lobby(f: FrontFrame, door: number | null, hours: number): KitDoorway | null {
+  lobby(f: FrontFrame, door: number | null, hours: number, building: number): KitDoorway | null {
     const w = new Front(this.trim, f);
+    const room = LOBBY_ROOMS[hashInts(building, 0x10bc) % 2]!;
     const r = (k: number) => hashInts(f.seed, k, 0x10bb) / 4294967296;
     const band = f.y1 - f.y0;
     const metal = lin(r(1) < 0.5 ? 0x232425 : 0x5a4a34);
@@ -211,7 +220,7 @@ export class ShopKit {
     const m = 0.16;
     w.box(m, w.len - m, -0.05, 0.07, top, band - 0.1, stone);
     w.box(m, w.len - m, -0.05, 0.1, top - 0.03, top + 0.05, metal);
-    const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => this.pane(w, s0, s1, o, y0, y1, LOBBY_ROOM, -hours - 1, 0, r(4) < 0.5);
+    const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => this.pane(w, s0, s1, o, y0, y1, room, -hours - 1, 0, r(4) < 0.5);
     const run = (a0: number, a1: number) => {
       if (a1 - a0 < 0.2) return;
       w.box(a0, a1, -0.05, 0.08, 0, 0.34, mul(stone, 0.8), 'e');
@@ -236,10 +245,159 @@ export class ShopKit {
     w.box(door - half, door + half, -depth, 0, -0.02, 0.015, lin(0x3f3c38));
     pane(door - half, door + half, -depth + 0.02, 2.5, top);
     w.box(door - half, door + half, -depth, -depth + 0.08, 2.42, 2.5, metal);
-    this.door(w, door - half, door, -depth, 0, 2.42, metal, LOBBY_ROOM, -hours - 1);
-    this.door(w, door, door + half, -depth, 0, 2.42, metal, LOBBY_ROOM, -hours - 1);
+    this.door(w, door - half, door, -depth, 0, 2.42, metal, room, -hours - 1);
+    this.door(w, door, door + half, -depth, 0, 2.42, metal, room, -hours - 1);
     const [dx, , dz] = w.at(door, 0, 0);
     return { x: dx, z: dz, w: 2 * half, top: f.y0 + top, depth };
+  }
+
+  /** Dressed stone in courses, each block standing a little proud of its joints, `out` from the wall. */
+  private ashlar(w: Front, s0: number, s1: number, y0: number, y1: number, back: number, out: number, block: number, course: number, c: RGB, seed: number): void {
+    const joint = 0.022;
+    w.box(s0, s1, back, out - joint, y0, y1, mul(c, 0.5));
+    const rows = Math.max(1, Math.round((y1 - y0) / course));
+    const h = (y1 - y0) / rows;
+    const n = Math.max(1, Math.round((s1 - s0) / block));
+    const d = (s1 - s0) / n;
+    for (let j = 0; j < rows; j++) {
+      // Courses break joint; a lone block fills its pier.
+      const half = n > 1 && j % 2 === 1 ? 0.5 : 0;
+      for (let i = -half; i < n; i++) {
+        const a = Math.max(s0, s0 + i * d) + joint / 2;
+        const b = Math.min(s1, s0 + (i + 1) * d) - joint / 2;
+        const tone = 0.9 + 0.2 * (hashInts(seed, j, Math.round(i * 2), 0xa511) / 4294967296);
+        w.box(a, b, out - joint, out, y0 + j * h + joint / 2, y0 + (j + 1) * h - joint / 2, mul(c, tone));
+      }
+    }
+  }
+
+  /** A fluted half column standing `o` out from the wall, on a base and under a capital. */
+  private column(w: Front, s: number, o: number, r: number, y0: number, y1: number, c: RGB): void {
+    w.box(s - r * 1.4, s + r * 1.4, -0.1, o + r * 1.4, y0, y0 + 0.14, c);
+    w.box(s - r * 1.22, s + r * 1.22, -0.1, o + r * 1.22, y0 + 0.14, y0 + 0.24, c);
+    w.box(s - r * 1.35, s + r * 1.35, -0.1, o + r * 1.35, y1 - 0.14, y1, c);
+    w.box(s - r * 1.12, s + r * 1.12, -0.1, o + r * 1.12, y1 - 0.26, y1 - 0.14, c);
+    const n = 24;
+    const p = (i: number, y: number, taper: number): [number, number, number] => {
+      const a = -Math.PI * 0.12 + (Math.PI * 1.24 * i) / n;
+      const q = r * taper * (i % 2 ? 0.93 : 1);
+      return [s - Math.cos(a) * q, o + Math.sin(a) * q, y];
+    };
+    for (let i = 0; i < n; i++) w.quad([p(i, y0 + 0.24, 1), p(i + 1, y0 + 0.24, 1), p(i + 1, y1 - 0.26, 0.86), p(i, y1 - 0.26, 0.86)], [0, 0, 1, 0, 1, 1, 0, 1], c);
+  }
+
+  /**
+   * One bay of the bank's ground floor: rusticated limestone piers on a granite plinth, a tall bronze window set deep
+   * between them; or, where `door` is its place along the wall, bronze doors between fluted columns.
+   */
+  bank(f: FrontFrame, door: number | null): KitDoorway | null {
+    const w = new Front(this.trim, f);
+    const fine = w.on(this.fine);
+    const band = f.y1 - f.y0;
+    const hours = packHours(BANK_HOURS);
+    const stone = lin(LIMESTONE);
+    const bronze = lin(BRONZE);
+    const granite = lin(GRANITE);
+    const top = band - 0.62;
+    const pier = 0.7;
+    const back = -0.34;
+    const pane = (s0: number, s1: number, o: number, y0: number, y1: number) => this.pane(w, s0, s1, o, y0, y1, BANK_ROOM, hours, 0, false);
+    // Piers, their plinths, and the plain architrave over the bay.
+    for (const [k, s0, s1] of [[0, 0, pier], [1, w.len - pier, w.len]] as const) {
+      this.ashlar(w, s0, s1, 0.62, top, back, BANK_FACE, 2, 0.5, stone, hashInts(f.seed, k));
+      w.box(s0, s1, back, BANK_FACE + 0.05, 0, 0.62, granite);
+    }
+    w.box(0, w.len, back, BANK_FACE - 0.03, top, band, stone, 'e');
+    w.box(0, w.len, 0, BANK_FACE + 0.02, top + 0.3, top + 0.36, stone, 'e');
+    const window = (a0: number, a1: number): void => {
+      const o = -0.24;
+      w.box(a0, a1, back, BANK_FACE + 0.02, 0, 0.62, granite, 'e');
+      w.box(a0, a1, back, BANK_FACE + 0.06, 0.62, 0.72, stone, 'e');
+      // Bronze panels under the glass, the frame, its mullions and a transom rail.
+      w.box(a0, a1, o - 0.05, o + 0.05, 0.72, 1.12, bronze, 'e');
+      pane(a0, a1, o, 1.12, top);
+      const n = Math.max(1, Math.round((a1 - a0) / 1.15));
+      for (let i = 0; i <= n; i++) {
+        const s = a0 + ((a1 - a0) * i) / n;
+        const half = i === 0 || i === n ? 0.07 : 0.035;
+        w.box(Math.max(a0, s - half), Math.min(a1, s + half), o - 0.04, o + 0.08, 1.12, top, bronze, 'tb');
+        if (i < n) {
+          const e = a0 + ((a1 - a0) * (i + 1)) / n;
+          fine.box(s + 0.12, e - 0.12, o, o + 0.075, 0.79, 1.05, mul(bronze, 1.5));
+        }
+      }
+      w.box(a0, a1, o - 0.04, o + 0.07, top - 0.95, top - 0.86, bronze, 'et');
+      w.box(a0, a1, o - 0.04, o + 0.07, top - 0.08, top, bronze, 'et');
+      // A keystone over the middle.
+      const mid = (a0 + a1) / 2;
+      w.box(mid - 0.16, mid + 0.16, 0, BANK_FACE + 0.1, top - 0.02, top + 0.42, mul(stone, 1.06));
+    };
+    if (door === null) {
+      window(pier, w.len - pier);
+      return null;
+    }
+    const half = 1.05;
+    const depth = 0.7;
+    const col = half + 0.42;
+    const floor = BANK_STEP_TOP;
+    const head = floor + 2.55;
+    // Side windows where the bay leaves room for them, else plain stone.
+    for (const [a0, a1] of [[pier, door - col - 0.42], [door + col + 0.42, w.len - pier]] as const) {
+      if (a1 - a0 > 0.75) window(a0, a1);
+      else if (a1 > a0) this.ashlar(w, a0, a1, 0, top, back, BANK_FACE - 0.06, 2, 0.5, stone, f.seed);
+    }
+    for (const k of [-1, 1]) {
+      const c = door + k * col;
+      w.box(c - 0.42, c + 0.42, -depth, 0.02, 0, top, stone);
+      this.column(w, c, 0.1, 0.27, floor, top, stone);
+      // A bronze lantern on the jamb between the column and the doors.
+      const l = door + k * (half - 0.02);
+      w.box(l - 0.1, l + 0.1, 0.02, 0.24, floor + 1.95, floor + 2.0, bronze);
+      w.box(l - 0.12, l + 0.12, 0.0, 0.26, floor + 2.42, floor + 2.5, bronze);
+      // Lit all night, when the hall is dark.
+      this.signs.seed = packHours(ALWAYS_OPEN);
+      const uv = signUv(0, 1, 9);
+      const u = uv[0]! + 0.006;
+      w.quad([[l - 0.08, 0.22, floor + 2.0], [l + 0.08, 0.22, floor + 2.0], [l + 0.08, 0.22, floor + 2.42], [l - 0.08, 0.22, floor + 2.42]], [u, uv[1]! + 0.004, u + 0.004, uv[1]! + 0.004, u + 0.004, uv[5]! - 0.004, u, uv[5]! - 0.004], [1, 0.5, 0], this.signs);
+      this.signs.seed = 0;
+    }
+    w.box(door - half, door + half, -depth, 0, -0.02, floor, lin(0x6f6a61), 'e');
+    w.quad([[door - half, -depth, top], [door + half, -depth, top], [door + half, 0, top], [door - half, 0, top]], [0, 0, 1, 0, 1, 1, 0, 1], mul(stone, 0.9));
+    pane(door - half, door + half, -depth + 0.04, head + 0.12, top);
+    w.box(door - half, door + half, -depth, -depth + 0.14, head, head + 0.14, bronze, 'e');
+    for (const s of [door - 0.36, door + 0.36]) w.box(s - 0.025, s + 0.025, -depth, -depth + 0.09, head + 0.14, top, bronze, 'tb');
+    this.door(w, door - half, door, -depth, floor, head, mul(bronze, 1.4), BANK_ROOM, hours);
+    this.door(w, door, door + half, -depth, floor, head, mul(bronze, 1.4), BANK_ROOM, hours);
+    const [dx, , dz] = w.at(door, 0, 0);
+    return { x: dx, z: dz, w: 2 * half, top: f.y0 + top, depth };
+  }
+
+  /**
+   * The stone storey over the bank's ground floor along one street wall (`f` from its ground floor's top): a deep cornice
+   * on dentils, coursed blocks with a smooth frieze for the name (its middle and half width along the wall), a second cornice.
+   */
+  bankAttic(f: FrontFrame, frieze: { at: number; half: number } | null): void {
+    const w = new Front(this.trim, f);
+    const fine = w.on(this.fine);
+    const stone = lin(LIMESTONE);
+    const e = BANK_FACE;
+    const h = BANK_ATTIC;
+    for (const [out, y0, y1] of [[0.3, 0, 0.12], [0.5, 0.2, 0.34], [0.58, 0.34, 0.42], [0.3, h - 0.5, h - 0.38], [0.46, h - 0.3, h - 0.12], [0.52, h - 0.12, h - 0.04]] as const) w.box(-out, w.len + out, -0.02, out, y0, y1, stone);
+    w.box(-e, w.len + e, -0.02, e + 0.04, 0.12, 0.2, stone);
+    w.box(-e, w.len + e, -0.02, e + 0.04, h - 0.38, h - 0.3, stone);
+    for (let s = 0; s < w.len; s += 0.26) fine.box(s, s + 0.14, e, 0.42, 0.1, 0.2, stone);
+    const y0 = 0.42;
+    const y1 = h - 0.5;
+    if (!frieze) {
+      this.ashlar(w, -e, w.len + e, y0, y1, -0.02, e, 1.25, 0.56, stone, f.seed);
+      return;
+    }
+    const a = Math.max(0.9, frieze.at - frieze.half);
+    const b = Math.min(w.len - 0.9, frieze.at + frieze.half);
+    this.ashlar(w, -e, a, y0, y1, -0.02, e, 1.25, 0.56, stone, f.seed);
+    this.ashlar(w, b, w.len + e, y0, y1, -0.02, e, 1.25, 0.56, stone, f.seed + 1);
+    w.box(a, b, -0.02, e - 0.05, y0, y1, mul(stone, 1.04));
+    for (const [s0, s1, q0, q1] of [[a, b, y0, y0 + 0.14], [a, b, y1 - 0.14, y1], [a, a + 0.14, y0 + 0.14, y1 - 0.14], [b - 0.14, b, y0 + 0.14, y1 - 0.14]] as const) w.box(s0, s1, 0, e + 0.03, q0, q1, stone);
   }
 
   /** A house's front door at `s`, over a step `sill` high: a panelled door in a white surround under a small transom. */
@@ -563,7 +721,7 @@ float kRough = 0.04;
   float flip = step(0.25, fract(vPane.y));
   float deep;
   vec3 box = vec3(max(vPane.x, 4.0), 3.6, 6.0);
-  vec3 rm = roomAt(uRooms, vec3(vIn, 0.0), Vt, box, vec2(mod(room, 2.0), 3.0 - floor(room / 2.0)), vec2(2.0, 4.0), flip, dFdx(vIn) / box.xy, dFdy(vIn) / box.xy, deep);
+  vec3 rm = roomAt(uRooms, vec3(vIn, 0.0), Vt, box, vec2(mod(room, 2.0), 4.0 - floor(room / 2.0)), vec2(2.0, 5.0), flip, dFdx(vIn) / box.xy, dFdy(vIn) / box.xy, deep);
   float open = vPane.w < 0.0 ? frontLit(1.0, 0.0, uHour, uOccupancy) : frontLit(0.0, vPane.w, uHour, 0.0);
   float shut = vPane.z > 0.5 && open < 0.5 && (uHour >= 20.0 || uHour < 8.0) ? 1.0 : 0.0;
   // Daylight reaches a little way in; the shop's own lamps show the rest.

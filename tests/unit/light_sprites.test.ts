@@ -837,7 +837,7 @@ describe('Las Lomas County at night', () => {
     r.cameraCtl.mode = 'play';
     const meshes: THREE.Mesh[] = [];
     r.props.group.traverse((o) => {
-      if (o instanceof THREE.Mesh && o.name !== 'lighthouseBeam' && o.parent?.name !== 'grass-blades') meshes.push(o);
+      if (o instanceof THREE.Mesh && o.name !== 'lighthouseBeam' && o.parent?.name !== 'grass-blades' && o.parent?.name !== 'beach-litter') meshes.push(o);
     });
     // A batch of the county's own props alone (from country.firstProp up to the city's signals on the drowned cells'
     // corners, layout.firstQuaySignal on); a batch that mixes them with the city's is the city's.

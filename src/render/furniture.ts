@@ -2,7 +2,7 @@
 // part (one material, one instanced draw per cell), its origin at its foot, and `userData.parts` naming what it is made
 // of (tests check the parts and the fit against the older, simpler models).
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AVENUE_W, LANE_W, PROP_INSET, STREET_W } from '../world/constants';
 import { sweep } from './shapeKit';
 
@@ -648,23 +648,63 @@ export function railGeometry(): THREE.BufferGeometry {
 // ---------------------------------------------------------------------------------------------------------------------
 // Beach and yard dressing
 
+/** A beach umbrella: a canopy of eight cloth panels bellied between its ribs, two tones by turns, over a scalloped valance and a wooden pole. */
 export function umbrellaGeometry(): THREE.BufferGeometry {
   const b = new ModelBuilder();
-  b.add('pole', cyl(0.022, 0.026, 2.35, 6), 0xf0ede6);
-  // Alternating panels: the instance colour tints the white ones.
+  b.add('pole', cyl(0.02, 0.024, 2.4, 8), 0x9a7750);
   const seg = 8;
+  const steps = 4;
+  const rings = [[0.03, 2.4], [0.42, 2.33], [0.82, 2.18], [1.14, 1.97]] as const;
   for (let i = 0; i < seg; i++) {
-    const panel = new THREE.ConeGeometry(1.15, 0.38, seg, 1, true, (i / seg) * Math.PI * 2, (Math.PI * 2) / seg).translate(0, 2.2, 0);
-    b.add('canopy', panel.clone(), i % 2 ? 0xffffff : 0xf4f1ea);
-    b.add('canopy', flipped(panel), i % 2 ? 0xffffff : 0xf4f1ea, 0.75);
+    const pos: number[] = [];
+    const at = (r: number, y: number, t: number): THREE.Vector3 => {
+      const a = ((i + t) / seg) * Math.PI * 2;
+      // The cloth sags between two ribs, more towards the rim.
+      const sag = Math.sin(t * Math.PI) * r;
+      return v3(Math.sin(a) * r * (1 - 0.035 * Math.sin(t * Math.PI)), y - 0.045 * sag * sag, Math.cos(a) * r * (1 - 0.035 * Math.sin(t * Math.PI)));
+    };
+    const quad = (p: THREE.Vector3, q: THREE.Vector3, r: THREE.Vector3, s: THREE.Vector3): void => {
+      for (const v of [p, q, r, p, r, s]) pos.push(v.x, v.y, v.z);
+    };
+    for (let k = 0; k < steps; k++) {
+      const t0 = k / steps, t1 = (k + 1) / steps;
+      for (let j = 0; j + 1 < rings.length; j++) {
+        const [r1, y1] = rings[j + 1]!;
+        const [r0, y0] = rings[j]!;
+        quad(at(r1, y1, t0), at(r1, y1, t1), at(r0, y0, t1), at(r0, y0, t0));
+      }
+      const [r, y] = rings[rings.length - 1]!;
+      const hang = (t: number): THREE.Vector3 => at(r, y, t).setY(at(r, y, t).y - 0.09 - 0.05 * Math.sin(t * Math.PI));
+      quad(hang(t0), hang(t1), at(r, y, t1), at(r, y, t0));
+    }
+    const raw = new THREE.BufferGeometry();
+    raw.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    // The cloth curves smoothly between its ribs.
+    const g = mergeVertices(raw);
+    g.computeVertexNormals();
+    const tone = i % 2 ? 1 : 0.72;
+    b.add('canopy', g.clone(), 0xffffff, tone);
+    b.add('canopy', flipped(g), 0xffffff, tone * 0.62);
   }
-  b.add('finial', new THREE.SphereGeometry(0.04, 6, 4).translate(0, 2.42, 0), 0xf0ede6);
+  b.add('finial', new THREE.SphereGeometry(0.028, 8, 5).translate(0, 2.42, 0), 0x9a7750);
   return b.build('umbrella');
 }
 
+/** A towel thrown down on the sand: it lies in folds, striped across, paler at its hems. */
 export function towelGeometry(): THREE.BufferGeometry {
   const b = new ModelBuilder();
-  for (let k = 0; k < 5; k++) b.add('towel', box(0.8, 0.012, 0.34, 0, 0.006, -0.68 + k * 0.34), k % 2 ? 0xffffff : 0xf2efe8, k % 2 ? 1 : 0.9);
+  const n = 14;
+  const lie = (x: number, z: number): number => 0.014 + 0.012 * Math.sin(x * 7 + z * 3.1) + 0.01 * Math.sin(z * 9.3 - x * 4) + 0.012 * Math.max(0, Math.sin(x * 3.1 - z * 5.7)) ** 3;
+  for (let k = 0; k < n; k++) {
+    const g = new THREE.PlaneGeometry(0.84, 1.72 / n, 10, 1).rotateX(-Math.PI / 2).translate(0, 0, -0.86 + ((k + 0.5) * 1.72) / n);
+    const p = g.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i);
+      p.setXYZ(i, x + 0.02 * Math.sin(z * 4.1), Math.max(0.004, lie(x, z)), z + 0.02 * Math.sin(x * 5.3));
+    }
+    g.computeVertexNormals();
+    b.add('towel', g, 0xffffff, k === 0 || k === n - 1 ? 1.25 : k % 4 < 2 ? 0.95 : 0.55);
+  }
   return b.build('towel');
 }
 
@@ -691,9 +731,12 @@ export function lifeguardGeometry(): THREE.BufferGeometry {
   b.add('brace', beam(v3(-1.0, 0.6, -1.0), v3(1.0, 1.6, -1.0), 0.06), white, 0.9);
   b.add('brace', beam(v3(-1.0, 1.6, 1.0), v3(1.0, 0.6, 1.0), 0.06), white, 0.9);
   b.add('deck', box(2.6, 0.12, 2.6, 0, 2.06, 0), 0xc9b48c);
-  b.add('hut', box(1.9, 1.5, 1.7, 0, 2.87, -0.25), 0xe14b3b);
+  b.add('hut', box(1.9, 1.5, 1.7, 0, 2.87, -0.25), 0x8fa8b0);
+  // Clapboards: each course's lip throws a line of shade.
+  for (let k = 0; k < 9; k++) b.add('hut', box(1.94, 0.02, 1.74, 0, 2.2 + k * 0.165, -0.25), 0xa9bfc5);
+  for (const [x, z] of [[-0.95, -1.1], [0.95, -1.1], [-0.95, 0.6], [0.95, 0.6]] as const) b.add('hut', box(0.1, 1.5, 0.1, x, 2.87, z), white);
   b.add('window', box(1.5, 0.55, 0.02, 0, 3.1, 0.61), 0x29384a);
-  b.add('roof', new THREE.ConeGeometry(1.65, 0.7, 4).rotateY(Math.PI / 4).translate(0, 3.97, -0.25), 0xf4d03f);
+  b.add('roof', new THREE.ConeGeometry(1.75, 0.55, 4).rotateY(Math.PI / 4).translate(0, 3.9, -0.25), 0x6f6c66);
   b.add('rail', box(2.6, 0.06, 0.06, 0, 3.0, 1.27), white);
   for (const x of [-1.27, 1.27]) b.add('rail', box(0.06, 0.06, 2.6, x, 3.0, 0), white);
   for (let k = 0; k < 7; k++) b.add('ramp', box(0.9, 0.05, 0.3, 0, 0.3 * k, 1.5 + (6 - k) * 0.28), 0xc9b48c);

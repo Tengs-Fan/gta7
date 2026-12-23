@@ -17,15 +17,14 @@ export interface FoliageCluster { readonly scale: Point; readonly at: Point }
 // the pedestrian corridor; the woody trunks retain the simulation's original collision radii.
 const ball = (r: number, x: number, y: number, z: number): FoliageCluster => ({ scale: [r, r * 0.92, r], at: [x, y, z] });
 /**
- * A honey locust, the common street tree: an open vase of a crown from 3.3 to 8.3 m, its masses out at the ends of the
- * limbs with sky between them.
+ * A well-grown street tree: a full dome of a crown from 3.1 to 8.7 m, its lowest masses hiding the limbs' forks, broken into
+ * lobes that throw shade on one another.
  */
 const TREE: readonly FoliageCluster[] = [
-  ball(1.35, 0.05, 6.75, 0),
-  ball(1.15, 1.25, 6.35, 0.35), ball(1.15, -1.2, 6.45, -0.25), ball(1.1, 0.25, 6.15, 1.3), ball(1.1, -0.15, 6.3, -1.25),
-  ball(1.0, 1.5, 5.15, -0.65), ball(1.0, -1.5, 5.25, 0.65), ball(0.95, 0.75, 4.85, 1.45), ball(0.95, -0.7, 5.0, -1.45),
-  ball(0.95, 0.4, 7.45, 0.35), ball(0.9, -0.45, 7.3, -0.4),
-  ball(0.8, 0.45, 4.3, -0.95), ball(0.8, -0.6, 4.25, 0.85),
+  ball(1.85, 0, 6.0, 0),
+  ball(1.2, 1.4, 4.6, 0.25), ball(1.15, 0.3, 4.35, 1.4), ball(1.2, -1.15, 4.7, 0.85), ball(1.1, -1.05, 4.4, -0.95), ball(1.2, 0.55, 4.75, -1.35),
+  ball(1.3, 1.1, 6.1, 1.0), ball(1.25, -0.6, 6.3, 1.3), ball(1.3, -1.35, 6.0, -0.4), ball(1.2, -0.1, 6.35, -1.4), ball(1.25, 1.35, 6.2, -0.7),
+  ball(1.2, 0.35, 7.4, 0.3), ball(1.1, -0.5, 7.25, -0.3),
 ];
 /** The cypresses' crown, before PropsView draws it tall and narrow: a tight oval. */
 const CYPRESS: readonly FoliageCluster[] = [
@@ -63,17 +62,19 @@ export function leafMargin(y: number): number {
   return windMaxDisplacement(y * BROADLEAF_SCALE.max, WIND_AMP_MAX) / BROADLEAF_SCALE.min + 0.01;
 }
 
-/** Leaf cards per canopy (each a spray of the atlas, drawn from both sides). */
-export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 180, bush: 76, cypress: 150 };
+/** Leaf cards per canopy: each a spray of the atlas on two triangles, drawn from both sides (props.ts leafMaterial). */
+export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 340, bush: 130, cypress: 240 };
 /**
  * The cards a canopy keeps when its batch is far from the camera (PropsView's distance level): the first of the list,
  * which mixes rim and body cards. Past 60 m a card is a few pixels, and the coverage boost (FOLIAGE_COVERAGE) keeps
  * the crown as full as the near one: High's alone, which has the boost, draws this model.
  */
-export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 96, bush: 52, cypress: 104 };
+export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 140, bush: 70, cypress: 140 };
 
 /** The atlas: three open sprays (tiles 0-2) and a dense round clump (tile 3) in a 2x2 grid; [u0, v0, u1, v1] with v up. */
 const PAD = 0.004;
+/** Vertices to a card. */
+export const CARD_VERTICES = 6;
 export const LEAF_TILES: ReadonlyArray<readonly [number, number, number, number]> = [0, 1, 2, 3].map((k) => {
   const c = k % 2;
   const r = Math.floor(k / 2);
@@ -141,7 +142,7 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
   const total = volume.reduce((a, b) => a + b, 0);
   // A card's half side: large enough that the cards cover a crown thickly (half their area again over 140 and 72 cards
   // of 0.28-0.41 and 0.17-0.26 m) within the triangle budget of a tree drawn hundreds of times a street.
-  const half = kind === 'tree' ? [0.52, 0.78] : kind === 'cypress' ? [0.33, 0.47] : [0.22, 0.32];
+  const half = kind === 'tree' ? [0.46, 0.66] : kind === 'cypress' ? [0.33, 0.47] : [0.22, 0.32];
   // The crown's height, for its shading: a crown is darker underneath, where the leaves above shade it.
   const bottom = Math.min(...clusters.map(({ at, scale }) => at[1] - scale[1]));
   const top = Math.max(...clusters.map(({ at, scale }) => at[1] + scale[1]));
@@ -158,7 +159,7 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
     d.set(rng.range(-1, 1), rng.range(-0.55, 1), rng.range(-1, 1));
     if (d.lengthSq() < 1e-3) continue;
     d.normalize();
-    const f = rim ? rng.range(0.72, 0.95) : rng.range(0.35, 0.9);
+    const f = rim ? rng.range(0.6, 0.85) : rng.range(0.35, 0.9);
     centre.set(at[0] + d.x * scale[0] * f, at[1] + d.y * scale[1] * f, at[2] + d.z * scale[2] * f);
     if (rim) {
       // Facing across the radius, its top outward.
@@ -184,18 +185,17 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
     const height = Math.min(1, Math.max(0, (centre.y - bottom) / (top - bottom)));
     const shade = (0.62 + 0.38 * Math.sqrt(height)) * (0.9 + f * 0.2) + rng.range(-0.06, 0.06);
     const warm = rng.range(-0.04, 0.06);
-    // Both faces carry the same normal, bent out from the cluster, so the canopy shades as one soft mass.
+    // Both sides carry the same normal, bent out from the cluster, so the canopy shades as one soft mass.
     out.copy(d);
     if (n.dot(out) < 0) n.negate();
     const quad = (order: readonly number[]): void => {
       for (const k of order) {
         corner.copy(corners[k]!);
-        normal.set((corner.x - at[0]) / scale[0], (corner.y - at[1]) / scale[1], (corner.z - at[2]) / scale[2]).normalize().multiplyScalar(0.5).addScaledVector(n, 0.5).normalize();
+        normal.set((corner.x - at[0]) / scale[0], (corner.y - at[1]) / scale[1], (corner.z - at[2]) / scale[2]).normalize().multiplyScalar(0.7).addScaledVector(n, 0.3).normalize();
         push(corner, normal, uvs[k]![0], uvs[k]![1], shade, warm);
       }
     };
     quad([0, 1, 2, 0, 2, 3]);
-    quad([0, 2, 1, 0, 3, 2]);
     cards++;
   }
   if (cards < LEAF_CARDS[kind]) throw new Error(`${kind}: placed only ${cards} leaf cards`);

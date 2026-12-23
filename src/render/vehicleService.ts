@@ -548,6 +548,16 @@ function busKit(k: Kit, p: ServiceProfile): void {
         at = b;
       }
     }
+    // The livery: a dark skirt between the wheel arches, and a broad satin band with a pin line under it at the waist.
+    const foot = p.body[0]![1];
+    const arch = p.wheelR + 0.14;
+    const runs = [[-L / 2 + 0.14, p.wheelRear * L - arch], [p.wheelRear * L + arch, p.wheelFront * L - arch], [p.wheelFront * L + arch, L / 2 - 0.14]] as const;
+    for (const [a, b] of runs) k.box(side * (hw + 0.002), foot + 0.19, (a + b) / 2, 0.008, 0.36, b - a);
+    let start = -L / 2 + 0.14;
+    for (const [a, b] of [...cuts, [L / 2 - 0.14, L / 2] as const]) {
+      if (a - start > 0.1) for (const [y, h] of [[y0 - 0.24, 0.12], [y0 - 0.34, 0.025]] as const) k.box(side * (hw + 0.003), y, (start + a) / 2, 0.008, h, a - start, SATIN);
+      start = b;
+    }
     // The saloon behind the glass (in the window's recess, vehicleView BUS_SALOON deep): a pale ceiling, a grab rail
     // under it, seat backs with handles, and stanchions by the seats and doors.
     const inner = hw - 0.6;

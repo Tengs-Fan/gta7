@@ -129,7 +129,7 @@ const meshes = (root: THREE.Object3D, name: string): THREE.Mesh[] => {
 };
 const mesh = (c: CityView, name: string): THREE.Mesh => meshes(c.group, name)[0]!;
 const matOf = (c: CityView, name: string) => mesh(c, name).material as THREE.MeshStandardMaterial;
-const GROUND_SETS = ['asphalt_04', 'leafy_grass', 'coast_sand_01'];
+const GROUND_SETS = ['asphalt_04', 'leafy_grass', 'ground054'];
 
 describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
   let city: CityView;
@@ -291,7 +291,7 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
     expect(city.ground.uniforms.uGroundSurf.value.toArray()).toEqual(want.map((v) => expect.closeTo(v, 6)));
     const fs = compiled(matOf(city, 'beach')).fragmentShader;
     expect(fs).toContain('uniform vec3 uGroundSurf;');
-    expect(fs).toContain('float reach = 0.4 + 1.3 * seaSwash( uGroundSurf, gp.y )');
+    expect(fs).toContain('float reach = 0.7 + 2.4 * seaSwash( uGroundSurf, gp.y )');
   });
 
   it('estimated GPU memory of the ground and sea textures stays under 48 MB', () => {
@@ -299,7 +299,7 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
     // The PBR sets as decoded in the browser (manifest sizes), plus the procedural tiles.
     const manifest = JSON.parse(readFileSync('src/assets/manifest.json', 'utf8')) as { entries: Array<{ set?: string; bounds: { width?: number; height?: number } }> };
     let bytes = 0;
-    for (const e of manifest.entries) if (GROUND_SETS.includes(e.set ?? '')) bytes += (e.bounds.width ?? 0) * (e.bounds.height ?? 0) * 4 * 1.33;
+    for (const e of manifest.entries) if ([...GROUND_SETS, 'sand_ripples', 'shore_foam'].includes(e.set ?? '')) bytes += (e.bounds.width ?? 0) * (e.bounds.height ?? 0) * 4 * 1.33;
     bytes += 256 * 256 * 4 * 1.33 * 30 + 128 * 128 * 1.33;
     expect(bytes / 1e6).toBeLessThan(48);
   });

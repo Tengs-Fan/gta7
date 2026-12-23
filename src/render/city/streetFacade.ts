@@ -88,6 +88,8 @@ export function streetKitReady(): boolean {
 /** Which of its style's walls a building has. */
 export function streetWallOf(b: Building, style: FacadeStyle = b.style): number {
   const walls = STREET_WALLS[style];
+  // The bank is limestone.
+  if (b.special === 'bank') return 0;
   let r = hashInts(b.id, 0x3a11) / 4294967296;
   for (let i = 0; i < walls.length - 1; i++) {
     r -= walls[i]!.share;

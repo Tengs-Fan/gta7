@@ -29,6 +29,8 @@ export interface NightUniforms {
 
 /** A sign on a wall (city/buildings.ts addSign): its centre, 8 cm out from the wall, its size and what it says. */
 export interface BuildingSign {
+  /** Raised bronze letters on the building's own stone (the bank's), not a lit panel. */
+  letters?: true;
   building: number;
   text: string;
   color: string;

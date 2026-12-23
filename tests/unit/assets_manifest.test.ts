@@ -34,7 +34,7 @@ function readGlb(file: string): Glb {
 }
 
 const glbEntries = manifest.entries.filter((e) => e.file.endsWith('.glb'));
-/** The street kit's atlases (single maps, 2048 px): windows, rooms and shops, each tile seen from close by. */
+/** The street kit's atlases (single maps, 2048 px wide, the shops' five rows 2560 high): windows, rooms and shops, each tile seen from close by. */
 const baked = new Set(bakedMaps.filter((m) => m.set !== 'leaf_atlas').map((m) => m.set));
 const dims = (e: ManifestEntry) => e.bounds as { width: number; height: number };
 
@@ -105,12 +105,13 @@ describe('GLB files', () => {
       expect(e.file.endsWith('.webp')).toBe(true);
       const meta = await sharp(join(ROOT, e.file)).metadata();
       expect(meta.format, e.id).toBe('webp');
-      expect(Math.max(meta.width!, meta.height!), e.id).toBeLessThanOrEqual(baked.has(e.set!) ? 2048 : 1024);
+      expect(meta.width!, e.id).toBeLessThanOrEqual(baked.has(e.set!) ? 2048 : 1024);
+      expect(meta.height!, e.id).toBeLessThanOrEqual(e.set === 'shop_atlas' ? 2560 : baked.has(e.set!) ? 2048 : 1024);
       expect([meta.width, meta.height], e.id).toEqual([dims(e).width, dims(e).height]);
     }
   });
 
-  it('every PBR set has albedo, normal and orm maps of one size', () => {
+  it('every PBR set has albedo, normal and orm maps of one size (the orm may be half of it)', () => {
     const sets = new Map<string, ManifestEntry[]>();
     // Alpha atlases (the leaf cards) are a single albedo-with-alpha map, not PBR sets; checked below.
     const alpha = new Set([...atlases.map((a) => a.set), ...baked]);
@@ -118,7 +119,9 @@ describe('GLB files', () => {
     for (const [set, maps] of sets) {
       const names = maps.map((m) => m.map);
       expect(names, set).toEqual(expect.arrayContaining(['albedo', 'normal', 'orm']));
-      expect(new Set(maps.map((m) => `${dims(m).width}x${dims(m).height}`)).size, set).toBe(1);
+      expect(new Set(maps.filter((m) => m.map !== 'orm').map((m) => `${dims(m).width}x${dims(m).height}`)).size, set).toBe(1);
+      const side = (map: string) => dims(maps.find((m) => m.map === map)!).width;
+      expect([side('albedo'), side('albedo') / 2], set).toContain(side('orm'));
     }
   });
 
