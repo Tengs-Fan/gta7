@@ -870,12 +870,12 @@ const STEP_CLEAR = SHOE_HALF + 0.005;
 const FOOT_REACH = 0.34;
 
 function shortSleeved(c: Character, local: boolean): boolean {
-  if (local || c.role === 'player' || c.role === 'swat') return false;
+  if (local || c.role === 'player' || c.role === 'swat' || c.appearance.wear === 'suit') return false;
   return seeded(c.id, 31) < (c.role === 'cop' ? 0.4 : 0.55);
 }
 
 function inShorts(c: Character, local: boolean): boolean {
-  if (local || c.role === 'player' || c.isLaw) return false;
+  if (local || c.role === 'player' || c.isLaw || c.appearance.wear) return false;
   return seeded(c.id, 32) < 0.24;
 }
 
@@ -949,8 +949,15 @@ function dressOf(c: Character, out: Dress): Dress {
     Object.assign(out, { top: 4, inner: 0xc8c7bc, zip: true, untucked: true, collar: true, belt: BELTS[0]!, jeans: true, shoe: 0x272d34, sole: 0xe4e4e2, tie: 0, skirt: 0, carry: 0, bag: 0 });
     return out;
   }
-  if (c.isLaw) {
+  if (c.isLaw || c.appearance.wear === 'guard') {
     Object.assign(out, { top: 3, inner: 0, zip: false, untucked: false, collar: true, belt: BELTS[1]!, jeans: false, shoe: 0x141518, sole: 0x141518, tie: 0, skirt: 0, carry: 0, bag: 0 });
+    return out;
+  }
+  const { wear } = c.appearance;
+  if (wear) {
+    // At work in the bank: a jacket buttoned over a shirt and a tie, or a shirt tucked in.
+    const suit = wear === 'suit';
+    Object.assign(out, { top: suit ? 4 : 2, inner: suit ? SUIT_SHIRT : 0x283b48, zip: false, untucked: suit, collar: true, belt: BELTS[1]!, jeans: false, shoe: 0x19191b, sole: 0x2b2622, tie: suit ? 1 + Math.floor(seeded(id, 65) * TIES) : 0, skirt: 0, carry: 0, bag: 0 });
     return out;
   }
   const short = shortSleeved(c, false);

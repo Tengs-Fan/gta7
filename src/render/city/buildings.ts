@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { attractionOf } from '../../world/attractions';
+import { BACK_STEPS, type Place } from '../../world/shops';
 import { CURB_H, SIDEWALK_W } from '../../world/constants';
 import {
   SPECIALS, blockOf, hashInts, rectD, rectW,
@@ -576,6 +577,7 @@ export function buildBuildings(view: CityView): void {
     view.addLod(shops.covers, trimMat, 'shop-awnings', true);
     view.add(shops.glass.build(), glassMat, { split: true, name: 'shop-glass' });
     view.add(shops.signs.build(), signMat, { split: true, name: 'shop-signs' });
+    if (view.world.places.bank) shops.bankBack(view.world.places.bank);
     view.rooms = new PlaceViews(view, shops.places, glassMat);
     view.kitTextures.push(...(glassMat.userData.textures as THREE.Texture[]), signMat.map!);
     withGrime(decorMat, 'grime');
@@ -665,7 +667,9 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
   const { trim } = trimColors(b, color, style);
   for (const wl of walls) {
     if (!street.has(wl.side)) {
-      gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, t.y0, upper ? t.y1 : top, uv, color, wl.u);
+      const bay = shops && b.special === 'bank' && wl.side === 'E' ? view.world.places.bank : null;
+      if (bay?.bay) backWall(gb, relief, bay, wl, t.y0, upper ? t.y1 : top, uv, color);
+      else gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, t.y0, upper ? t.y1 : top, uv, color, wl.u);
       continue;
     }
     if (upper) gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, top, t.y1, uv, color, wl.u);
@@ -705,6 +709,39 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
       relief.box(Math.min(...xs), t.y0 - 0.02, Math.min(...zs), Math.max(...xs), top - 0.07, Math.max(...zs), { uv: TRIM_UV, color: trim, top: false });
     }
   }
+}
+
+/** The bank's wall on the alley with its loading bay in it: the bay's walls, its ceiling, the steps to the back door, a yellow edge. */
+function backWall(gb: GeoBuilder, relief: GeoBuilder, p: Place<'bank'>, wl: TierWall, y0: number, y1: number, uv: UvMode, color: RGB): void {
+  const r = p.bay!;
+  const { back, bay } = p.plan;
+  const head = CURB_H + bay.h;
+  const x = wl.x0;
+  // The wall runs from its south end north.
+  gb.wall(x, wl.z0, x, r.maxZ, y0, y1, uv, color, wl.u);
+  gb.wall(x, r.maxZ, x, r.minZ, head, y1, uv, color, wl.u + wl.z0 - r.maxZ);
+  gb.wall(x, r.minZ, x, wl.z1, y0, y1, uv, color, wl.u + wl.z0 - r.minZ);
+  const paint: RGB = [0.36, 0.35, 0.33];
+  const dado: RGB = [0.13, 0.14, 0.15];
+  // (A finger's breadth before the end of the room's corridor, whose edges would show in it.)
+  const inner = r.minX + 0.02;
+  const [d0, d1] = [p.at(back.x - back.half, 0).z, p.at(back.x + back.half, 0).z].sort((a, b) => a - b) as [number, number];
+  for (const [lo, hi, c] of [[y0 - 0.1, CURB_H + 1.1, dado], [CURB_H + 1.1, head, paint]] as const) {
+    relief.wall(inner, r.maxZ, inner, d1, lo, hi, TRIM_UV, c);
+    relief.wall(inner, d0, inner, r.minZ, lo, hi, TRIM_UV, c);
+    relief.wall(x, r.maxZ, r.minX, r.maxZ, lo, hi, TRIM_UV, c);
+    relief.wall(r.minX, r.minZ, x, r.minZ, lo, hi, TRIM_UV, c);
+  }
+  relief.wall(inner, d1, inner, d0, p.floor + back.h, head, TRIM_UV, paint);
+  relief.quad(r.minX, head, r.minZ, x, head, r.minZ, x, head, r.maxZ, r.minX, head, r.maxZ, [0, 0, 1, 0, 1, 1, 0, 1], paint);
+  // The door's steel frame, two steps, and a lintel striped for whoever backs a van in.
+  const steel: RGB = [0.16, 0.17, 0.18];
+  for (const [a, b] of [[d0 - 0.07, d0], [d1, d1 + 0.07]] as const) relief.box(r.minX - 0.12, p.floor, a, r.minX + 0.03, p.floor + back.h + 0.07, b, { uv: TRIM_UV, color: steel });
+  relief.box(r.minX - 0.12, p.floor + back.h, d0, r.minX + 0.03, p.floor + back.h + 0.07, d1, { uv: TRIM_UV, color: steel, bottom: true });
+  const mid = (d0 + d1) / 2;
+  for (let i = 0; i < 2; i++) relief.box(r.minX - 0.12, CURB_H - 0.05, mid - BACK_STEPS.half, r.minX + (BACK_STEPS.deep * (2 - i)) / 2, CURB_H + (p.plan.rise * (i + 1)) / 2 - 0.01, mid + BACK_STEPS.half, { uv: TRIM_UV, color: [0.3, 0.3, 0.29] });
+  const n = 23;
+  for (let i = 0; i < n; i++) relief.box(x - 0.02, head - 0.02, r.minZ + ((r.maxZ - r.minZ) * i) / n, x + 0.03, head + 0.2, r.minZ + ((r.maxZ - r.minZ) * (i + 1)) / n, { uv: TRIM_UV, color: i % 2 ? [0.5, 0.33, 0.03] : [0.04, 0.04, 0.04], bottom: true });
 }
 
 /** Every how many window columns a building has a balcony on its street walls' storeys (0: none). */
@@ -908,7 +945,8 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         }
         if (shops) {
           const frame = { ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h };
-          const kitDoor = special === 'bank' ? shops.bank(frame, door ? doorAlong : null) : shops.lobby(frame, door ? doorAlong : null, 0, b.id, tower && !special);
+          const hall = special === 'bank' ? view.world.places.bank : null;
+          const kitDoor = special === 'bank' ? shops.bank(frame, door ? doorAlong : null, wl.side === hall?.spec.side && s0 >= hall.spec.run![0] - 0.01 ? hall : undefined) : shops.lobby(frame, door ? doorAlong : null, 0, b.id, tower && !special);
           const lobby = lobbySeed(b);
           if (special === 'bank') frontLight(lights, 'shop', POOL_COLOR.lobby, ax, az, bx, bz, y0, ux, uz, wl.gap, packHours(BANK_HOURS), kitDoor);
           else frontLight(lights, 'lobby', POOL_COLOR.lobby, ax, az, bx, bz, y0, ux, uz, wl.gap, lobby - Math.floor(lobby), kitDoor);

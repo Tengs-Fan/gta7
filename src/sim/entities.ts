@@ -48,6 +48,8 @@ export interface Appearance {
   hat: number;
   height: number;
   build: number;
+  /** What someone wears for work (the bank's people, bank.ts): a guard's uniform, a suit, a shirt with a collar. */
+  wear?: 'guard' | 'suit' | 'shirt';
 }
 
 export interface WeaponSlot {

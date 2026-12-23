@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { pickupIconColor } from '../../sim/pickups';
-import type { Place } from '../../world/shops';
+import type { Place, RoomKind } from '../../world/shops';
 import { createGltfLoader, parseGlb } from '../assets/gltf';
 import type { CanyonFrame } from '../canyonLight';
 import { pickupRingMaterial } from '../pickupRing';
@@ -23,7 +23,7 @@ const FETCH = 140;
 /** How far (m) the door's leaf is drawn, and from how near someone opens it. */
 const LEAF_REACH = 110;
 const DOOR_REACH = 1.55;
-const LAYERS = 10;
+const LAYERS = 13;
 /** The room's floor over the paving under it (m). */
 const FLOOR_LIFT = 0.015;
 const LAYER_PX = 512;
@@ -44,6 +44,8 @@ export interface RoomState {
   shut: boolean;
   /** The bag on the counter: how full, 0 when there is none. */
   bag: number;
+  /** The bank's: how far its gate and its vault stand open (0 to 1), the loads of money left in the vault, whether the police have taped its doors, and whether its back door is unlocked. */
+  bank?: { gate: number; vault: number; loads: number; tape: boolean; back: boolean };
 }
 
 const VERT = /* glsl */ `
@@ -135,6 +137,8 @@ interface Kind {
   room: THREE.BufferGeometry;
   /** Panes within the room (its fridges' doors), if it has any. */
   glass: THREE.BufferGeometry | null;
+  /** What moves in the bank: its gate, its vault's door and one load of the vault's money. */
+  parts: { gate: THREE.BufferGeometry; vault: THREE.BufferGeometry; load: THREE.BufferGeometry } | null;
   light: THREE.Texture;
 }
 
@@ -146,17 +150,27 @@ interface Uniforms extends RoomMirror {
   uFeet: { value: THREE.Vector3[] };
 }
 
+interface Door {
+  leaf: THREE.Mesh;
+  glass: THREE.Mesh | null;
+  turn: number;
+  way: number;
+  open: number;
+}
+
 interface View {
   front: PlaceFront;
-  place: Place;
+  place: Place<RoomKind>;
   far: THREE.Mesh;
-  leaf: THREE.Mesh;
-  leafGlass: THREE.Mesh;
+  doors: Door[];
+  glassMat: THREE.Material;
+  moving: { gate: THREE.Mesh; vault: THREE.Mesh; loads: THREE.Mesh; load: number } | null;
+  /** The police's tape before the bank's doors. */
+  tape: THREE.Mesh | null;
   room: THREE.Mesh | null;
   glass: THREE.Mesh | null;
   bag: THREE.Group | null;
   u: Uniforms;
-  open: number;
   /** The way the light goes up or down when the shop shuts or opens. */
   lit: number;
 }
@@ -230,6 +244,51 @@ function noteTexture(): THREE.Texture {
   return t;
 }
 
+/** Yellow tape across the bank's doorway, three strips of it, tied where it best held. */
+function tape(p: Place<RoomKind>): THREE.Mesh {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 32;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#e8b90c';
+  g.fillRect(0, 0, 512, 32);
+  g.fillStyle = '#111';
+  g.font = 'bold 23px Arial, Helvetica, sans-serif';
+  g.textBaseline = 'middle';
+  g.fillText('POLICE LINE   DO NOT CROSS', 14, 17);
+  g.fillRect(420, 0, 6, 32);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.anisotropy = 4;
+  const { door } = p.plan;
+  const out = -0.12;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  // From one column to the other, slack in the middle; the outer ones cross.
+  for (const [y0, y1, sag] of [[0.75, 1.5, 0.06], [1.12, 1.06, 0.1], [1.55, 0.7, 0.05]] as const) {
+    const base = pos.length / 3;
+    const n = 10;
+    for (let i = 0; i <= n; i++) {
+      const k = i / n;
+      const at = p.at(door.x - door.half - 0.3 + k * (2 * door.half + 0.6), out);
+      const y = p.floor + y0 + (y1 - y0) * k - sag * 4 * k * (1 - k);
+      pos.push(at.x, y - 0.035, at.z, at.x, y + 0.035, at.z);
+      uv.push(k * 2.4, 0, k * 2.4, 1);
+      if (i < n) index.push(base + 2 * i, base + 2 * i + 2, base + 2 * i + 1, base + 2 * i + 1, base + 2 * i + 2, base + 2 * i + 3);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 0.55, side: THREE.DoubleSide }));
+  m.name = 'bank-tape';
+  return m;
+}
+
 /** The till's money for a robber to take: notes sticking out of a canvas bag, on the ring every pickup of money has. */
 function tillBag(): THREE.Group {
   const g = new THREE.Group();
@@ -251,6 +310,23 @@ function tillBag(): THREE.Group {
   return g;
 }
 
+/** `geo` once at each of `at`, in one, in their order (so that a draw range shows the first few). */
+function repeated(geo: THREE.BufferGeometry, at: ReadonlyArray<readonly [number, number, number]>): THREE.BufferGeometry {
+  const n = geo.getAttribute('position').count;
+  const g = new THREE.BufferGeometry();
+  for (const name of Object.keys(geo.attributes)) {
+    const from = geo.getAttribute(name);
+    const move = name === 'position';
+    // (The positions may be packed in whole numbers too small for the room.)
+    const a = new Float32Array(n * at.length * from.itemSize);
+    for (let k = 0; k < at.length; k++) for (let i = 0; i < n; i++) for (let c = 0; c < from.itemSize; c++) a[(k * n + i) * from.itemSize + c] = from.getComponent(i, c) + (move ? at[k]![c]! : 0);
+    g.setAttribute(name, new THREE.BufferAttribute(a, from.itemSize));
+  }
+  const ix = Array.from(geo.index!.array);
+  g.setIndex(at.flatMap((_, k) => ix.map((i) => i + k * n)));
+  return g;
+}
+
 export class PlaceViews {
   private readonly views: View[] = [];
   private readonly kinds = new Map<string, Kind | null>();
@@ -260,7 +336,7 @@ export class PlaceViews {
   private readonly group: THREE.Group;
   private readonly cubes = new Map<View, THREE.WebGLCubeRenderTarget>();
   /** The room the camera is in, for the eye (environment.ts). */
-  inside: Place | null = null;
+  inside: Place<RoomKind> | null = null;
 
   constructor(city: { group: THREE.Group; buildingU: BuildingUniforms; nightU: NightUniforms }, fronts: readonly PlaceFront[], farGlass: THREE.Material) {
     this.bu = city.buildingU;
@@ -294,18 +370,21 @@ export class PlaceViews {
         return m;
       };
       const glassMat = shopGlassMaterial(this.bu, this.nu, u);
-      const leaf = put(front.leaf.build(), leafMat, 'shop-door');
-      const leafGlass = put(front.leafGlass.build(), glassMat, 'shop-door-glass');
-      leaf.position.set(front.hinge.x, place.floor, front.hinge.z);
-      leafGlass.position.copy(leaf.position);
-      const v: View = { front, place, far: put(front.far.build(), farGlass, 'shop-glass'), leaf, leafGlass, room: null, glass: null, bag: null, u, open: 0, lit: 1 };
-      v.leafGlass.visible = false;
-      this.views.push(v);
+      const doors = front.doors.map((f): Door => {
+        const leaf = put(f.leaf.build(), leafMat, 'shop-door');
+        const pane = f.glass.build();
+        const glass = pane.getAttribute('position').count ? put(pane, glassMat, 'shop-door-glass') : null;
+        leaf.position.set(f.hinge.x, place.floor, f.hinge.z);
+        glass?.position.copy(leaf.position);
+        if (glass) glass.visible = false;
+        return { leaf, glass, turn: f.turn, way: f.way, open: 0 };
+      });
+      this.views.push({ front, place, far: put(front.far.build(), farGlass, 'shop-glass'), doors, glassMat, moving: null, tape: null, room: null, glass: null, bag: null, u, lit: 1 });
     }
   }
 
   /** The way a room's own frame (x along the front, y up, z out to the street) stands in the world. */
-  private frame(p: Place, k: number): THREE.Matrix4 {
+  private frame(p: Place<RoomKind>, k: number): THREE.Matrix4 {
     const o = p.at(0, 0);
     return new THREE.Matrix4().makeBasis(new THREE.Vector3(p.ux * k * p.scale, 0, p.uz * k * p.scale), new THREE.Vector3(0, k, 0), new THREE.Vector3(-p.uz * k, 0, p.ux * k)).setPosition(o.x, p.floor + FLOOR_LIFT, o.z);
   }
@@ -320,7 +399,8 @@ export class PlaceViews {
       });
       const [glb, light] = await Promise.all([fetch(url(`${kind}.glb`)).then((r) => r.arrayBuffer()).then((d) => parseGlb(createGltfLoader(), d)), loadTexture(`${kind}_light.webp`, false)]);
       const of = (name: string) => (glb.scene.getObjectByName(name) as THREE.Mesh | undefined)?.geometry ?? null;
-      this.kinds.set(kind, { room: of('room')!, glass: of('glass'), light });
+      const [gate, vault, load] = [of('gate'), of('vault'), of('load')];
+      this.kinds.set(kind, { room: of('room')!, glass: of('glass'), parts: gate && vault && load ? { gate, vault, load } : null, light });
     } catch {
       // The painted front stays; the next visit tries again.
       this.kinds.delete(kind);
@@ -331,7 +411,8 @@ export class PlaceViews {
     const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag(), uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...v.u }, fog: true });
     // (The block's paving runs on under the shop.)
     mat.polygonOffset = true;
-    mat.polygonOffsetFactor = -1;
+    // (By the slope only where a front is replaced in its own plane; it drew the bank's corridor through the bay's wall.)
+    mat.polygonOffsetFactor = v.place.spec.kind === 'bank' ? 0 : -1;
     mat.polygonOffsetUnits = -4;
     mat.name = 'shop-room';
     mat.onBeforeCompile = (shader) => patchBuildingFog(shader, this.bu);
@@ -343,7 +424,6 @@ export class PlaceViews {
     m.name = 'shop-room';
     m.matrixAutoUpdate = false;
     m.matrix.copy(this.frame(v.place, 0.001));
-    m.userData.contactShadow = false;
     this.group.add(m);
     m.updateMatrixWorld(true);
     v.room = m;
@@ -364,14 +444,42 @@ export class PlaceViews {
     g.setIndex([...Array.from(outer.index!.array), ...Array.from(inner?.index!.array ?? [], (i) => i + p)]);
     outer.dispose();
     inner?.dispose();
-    v.glass = new THREE.Mesh(g, v.leafGlass.material);
+    v.glass = new THREE.Mesh(g, v.glassMat);
     v.glass.name = 'shop-room-glass';
     v.glass.renderOrder = 1;
     this.group.add(v.glass);
+    if (k.parts) {
+      const part = (geo: THREE.BufferGeometry): THREE.Mesh => {
+        const o = new THREE.Mesh(geo, mat);
+        o.name = 'shop-room';
+        o.matrixAutoUpdate = false;
+        this.group.add(o);
+        return o;
+      };
+      const { loads } = (v.place as Place<'bank'>).plan;
+      v.moving = { gate: part(k.parts.gate), vault: part(k.parts.vault), loads: part(repeated(k.parts.load, loads.map(([x, d, y]) => [x! * 1000, y! * 1000, -d! * 1000]))), load: k.parts.load.index!.count };
+      v.moving.loads.matrix.copy(m.matrix);
+      v.tape = tape(v.place);
+      this.group.add(v.tape);
+      return;
+    }
     v.bag = tillBag();
     v.bag.position.set(v.place.bag.x, v.place.till.y, v.place.bag.z);
     v.bag.visible = false;
     this.group.add(v.bag);
+  }
+
+  /** The bank's gate slid into its wall, its vault's door turned on its hinge, and the money that is left. */
+  private move(v: View, s: NonNullable<RoomState['bank']>): void {
+    const { gate, vault, loads, load } = v.moving!;
+    const plan = (v.place as Place<'bank'>).plan;
+    const at = (o: THREE.Mesh, x: number, d: number, turn: number): void => {
+      o.matrix.copy(this.frame(v.place, 0.001)).multiply(new THREE.Matrix4().makeRotationY(turn).setPosition(x * 1000, 0, -d * 1000));
+      o.matrixWorldNeedsUpdate = true;
+    };
+    at(gate, plan.gate.x0 + s.gate * (plan.gate.x1 - plan.gate.x0 - 0.2), plan.gate.d, 0);
+    at(vault, plan.vault.x + plan.vault.half * 1.12, 17.75, s.vault * 1.54);
+    loads.geometry.setDrawRange(0, load * s.loads);
   }
 
   /** The room as its own gloss sees it: six small pictures, once (larger where a looking glass hangs). */
@@ -398,7 +506,7 @@ export class PlaceViews {
   }
 
   /** Per frame, before the scene is drawn: which rooms are drawn, their light, their doors. */
-  update(dt: number, cam: THREE.Camera, frame: CanyonFrame | null, renderer: THREE.WebGLRenderer, people: Iterable<{ x: number; y: number; z: number }>, state: (p: Place) => RoomState | null): void {
+  update(dt: number, cam: THREE.Camera, frame: CanyonFrame | null, renderer: THREE.WebGLRenderer, people: Iterable<{ x: number; y: number; z: number }>, state: (p: Place<RoomKind>) => RoomState | null): void {
     const { x, y, z } = cam.position;
     const night = this.nu.night.value;
     this.inside = null;
@@ -408,24 +516,32 @@ export class PlaceViews {
     for (const v of this.views) {
       const p = v.place;
       const d = Math.hypot(p.door.x - x, p.door.z - z);
-      v.leaf.visible = d < LEAF_REACH;
+      for (const l of v.doors) l.leaf.visible = d < LEAF_REACH;
       const kind = this.kinds.get(p.spec.kind);
       if (kind === undefined && d < FETCH) void this.load(p.spec.kind);
       const near = !!kind && d < (v.room?.visible ? NEAR + 6 : NEAR);
       if (near && !v.room) this.build(v, kind);
       if (v.room) v.room.visible = v.glass!.visible = near;
       v.far.visible = !near;
-      v.leafGlass.visible = near;
+      for (const l of v.doors) if (l.glass) l.glass.visible = near;
+      if (v.moving) v.moving.gate.visible = v.moving.vault.visible = v.moving.loads.visible = near;
       if (d > LEAF_REACH) continue;
       const s = state(p);
       const shut = s?.shut ?? false;
       v.lit += Math.max(-dt * 1.5, Math.min(dt * 1.5, (shut ? 0.06 : 1) - v.lit));
       v.u.uRoomLamps.value.copy(LAMP_COLOR_DAY).lerp(LAMP_COLOR, night).multiplyScalar((LAMPS_DAY + (LAMPS_NIGHT - LAMPS_DAY) * night) * v.lit);
       if (frame) v.u.uDay.value.copy(frame.sky).multiplyScalar(0.55 / Math.PI).addScaledVector(frame.sun, 0.05 / Math.PI);
-      const wants = !shut && at.some((c) => Math.abs(c.y - p.floor) < 1.5 && Math.hypot(c.x - p.door.x, c.z - p.door.z) < DOOR_REACH);
-      v.open += Math.max(-dt * 1.6, Math.min(dt * 3.6, (wants ? 1 : 0) - v.open));
-      const swing = v.open * v.open * (3 - 2 * v.open) * 1.62;
-      v.leaf.rotation.y = v.leafGlass.rotation.y = Math.atan2(-p.uz, p.ux) - swing;
+      for (const l of v.doors) {
+        const way = p.doors[l.way]!;
+        const o = p.at(way.x, way.d);
+        const wants = (l.way > 0 ? !!s?.bank?.back : !shut) && at.some((c) => Math.abs(c.y - p.floor) < 1.5 && Math.hypot(c.x - o.x, c.z - o.z) < DOOR_REACH);
+        l.open += Math.max(-dt * 1.6, Math.min(dt * 3.6, (wants ? 1 : 0) - l.open));
+        const swing = l.open * l.open * (3 - 2 * l.open) * 1.62;
+        l.leaf.rotation.y = Math.atan2(-p.uz, p.ux) - swing * l.turn;
+        if (l.glass) l.glass.rotation.y = l.leaf.rotation.y;
+      }
+      if (v.tape) v.tape.visible = near && !!s?.bank?.tape;
+      if (v.moving && near) this.move(v, s?.bank ?? { gate: 0, vault: 0, loads: 10, tape: false, back: false });
       if (v.bag) {
         v.bag.visible = near && !!s && s.bag > 0;
       }

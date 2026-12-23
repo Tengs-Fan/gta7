@@ -9,6 +9,7 @@ import { rectContains, type Deck } from '../world/layout';
 import type { Lane } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
 import { makeBrain, type PedBrain } from './brains';
+import { roundBlock, siegePost } from './bank';
 import { DispatchSystem } from './dispatch';
 import { DriverAI } from './driver';
 import { Helicopter, type Character, type Vehicle } from './entities';
@@ -587,8 +588,11 @@ export class PoliceSystem {
     const onFoot = !pv && (p.state === 'normal' || p.state === 'knocked') && p.pos.y < sim.world.groundHeight(p.pos.x, p.pos.z) + 1;
     if (!this.searching(level) && !onFoot && !(pv && pv.speed < 1.5 && this.playerStill > 2.5)) return null;
     const kp = this.knownPos(level);
-    const near = sim.roads.nearestLane(kp.x, kp.z);
+    let near = sim.roads.nearestLane(kp.x, kp.z);
     if (near.dist < OFF_ROAD) return null;
+    // Robbing the bank: before its front, not in the street its alley comes out on (bank.ts).
+    const { bank } = sim.world.places;
+    if (bank?.contains(kp.x, kp.z)) near = { ...sim.roads.nearestLane(bank.outside.x, bank.outside.z), dist: near.dist };
     return { x: near.lane.sx + near.lane.dx * near.s, z: near.lane.sz + near.lane.dz * near.s, gap: near.dist };
   }
 
@@ -1273,6 +1277,19 @@ export class PoliceSystem {
         this.searchOnFoot(c, b, dt);
         continue;
       }
+      // He is robbing the bank: they stand round its front with their guns on the door, until he comes out or it goes on too long.
+      const post = siegePost(sim, c, this.cur.slot);
+      if (post) {
+        const off = Math.hypot(post.x - c.pos.x, post.z - c.pos.z);
+        if (off > 0.8) this.runTo(c, post.x, post.z, off > 6 ? 6.2 : 2.6, dt);
+        else {
+          c.moveSpeed = 0;
+          c.aiming = true;
+          c.aimYaw = c.heading = moveAngleTowards(c.heading, Math.atan2(post.door.x - c.pos.x, post.door.z - c.pos.z), 9 * dt);
+          c.aimPitch = 0;
+        }
+        continue;
+      }
       const canSee = d < 48 && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.6, c.pos.z, pp.x, pp.y + 1.2 - (pv ? 0 : crouchDrop(p)), pp.z);
       if (calm && d < ARREST_RANGE) {
         this.stage(c, party.indexOf(c), dt);
@@ -1515,8 +1532,8 @@ export class PoliceSystem {
   }
 
   private runTo(c: Character, x: number, z: number, speed: number, dt: number): void {
-    // Into and out of a shop's room by its door (world/shops.ts).
-    const via = this.sim.world.places.way(c.pos.x, c.pos.z, x, z);
+    // Into and out of a shop's room by its door (world/shops.ts), and to the bank while it is robbed not through the alley.
+    const via = roundBlock(this.sim, c, x, z) ?? this.sim.world.places.way(c.pos.x, c.pos.z, x, z);
     const dx = (via ? via.x : x) - c.pos.x;
     const dz = (via ? via.z : z) - c.pos.z;
     const d = Math.hypot(dx, dz) || 1;

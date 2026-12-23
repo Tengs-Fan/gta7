@@ -23,7 +23,7 @@ const SPEECH = [
   '',
   '## Places',
   '',
-  'The shops one walks into, under `src/assets/places/`, are modelled and lit by `scripts/assets/places`; their labels, signs and posters are drawn there for the game, and the guns on the gun shop\'s wall are the game\'s own. What they take from others is Poly Haven\'s, all CC0, in the table above: ph-CashRegister_01, ph-croissant, ph-carrot_cake, ph-painted_plaster_wall, ph-wood_floor, ph-floor_tiles_06.',
+  'The shops and the bank one walks into, under `src/assets/places/`, are modelled and lit by `scripts/assets/places`; their labels, signs and posters are drawn there for the game, and the guns on the gun shop\'s wall are the game\'s own. What they take from others is Poly Haven\'s and ambientCG\'s, all CC0, in the table above: ph-CashRegister_01, ph-croissant, ph-carrot_cake, ph-potted_plant_02, ph-painted_plaster_wall, ph-wood_floor, ph-floor_tiles_06, and for the bank acg-Marble014, acg-Marble016, acg-Travertine009.',
   '',
   '## Speech',
   '',
