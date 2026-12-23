@@ -549,6 +549,35 @@ export function signalGeometry(style: SignalStyle): THREE.BufferGeometry {
   return b.build(`signal-${style}`);
 }
 
+/**
+ * The same signal past LOD_FAR: its pole, arm and rod in a few sides, each head one box on its plate and each countdown a
+ * box; the lit lenses over them are drawn apart (props.ts buildSignals). A tenth of the triangles or less.
+ */
+export function signalFarGeometry(style: SignalStyle): THREE.BufferGeometry {
+  const layout = SIGNAL_LAYOUTS[style];
+  const b = new ModelBuilder();
+  if (style === 'span') spanWire(b);
+  else {
+    const reach = ARM_REACH[style];
+    b.add('base', box(0.42, 0.07, 0.42, 0, 0.035, 0), POLE, 0.85);
+    b.add('pole', cyl(0.12, 0.16, POLE_TOP - 0.07, 6, 0, 0.07, 0, true), POLE);
+    b.add('arm', new THREE.CylinderGeometry(0.055, 0.085, reach, 5, 1, true).rotateZ(Math.PI / 2).translate(-reach / 2, ARM_Y, 0), POLE);
+    for (const h of layout.heads) {
+      const long = 3 * h.gap;
+      const [w, tall] = h.across ? [long, h.lens + 0.12] : [h.lens + 0.14, long];
+      b.add('head', faceBox(h, w, tall, 0.24), HOUSING);
+      backplate(b, h, w + (h.across ? 0.24 : 0.06), tall + (h.across ? 0.24 : 0.16), 0.24);
+    }
+    for (const c of layout.counts) if (!c.back) b.add('count', faceBox(c, c.h * 1.5, c.h * 1.4, 0.16), HOUSING);
+  }
+  layout.walks.forEach((w, k) => {
+    const add = () => b.add('walk', faceBox(w, 0.7, 0.42, 0.16), HOUSING);
+    if (k === 1) b.spare(add);
+    else add();
+  });
+  return b.build(`signal-${style}-far`);
+}
+
 /** A fire hydrant: base flange, barrel, top ring, bonnet with its operating nut, two hose nozzles with caps and a pumper. */
 export function hydrantGeometry(): THREE.BufferGeometry {
   const b = new ModelBuilder();

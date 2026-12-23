@@ -26,7 +26,7 @@ import { broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTextur
 import {
   benchGeometry, binGeometry, bollardGeometry, drumGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, jackGeometry, lampHeadGeometry, lampHousingGeometry, lampLensGeometry, lampShadowGeometry,
   lampPoleGeometry, lampTubeGeometry, lifeguardGeometry, loungerGeometry, mailboxGeometry, planterGeometry, posterGeometry, railGeometry, shelvingGeometry, shrubGeometry,
-  signalGeometry, signalLayout, surfboardGeometry, toolChestGeometry, toolWallGeometry, towelGeometry, tyreRackGeometry, tyreStackGeometry, umbrellaGeometry,
+  signalFarGeometry, signalGeometry, signalLayout, surfboardGeometry, toolChestGeometry, toolWallGeometry, towelGeometry, tyreRackGeometry, tyreStackGeometry, umbrellaGeometry,
   volleyballGeometry, wheelieBinGeometry, workbenchGeometry,
 } from './furniture';
 import { dressingItems, type DressingItem, type DressingKind } from './dressing';
@@ -1469,12 +1469,15 @@ export class PropsView {
       trunk.color.multiplyScalar(1.9);
       trunk.map = barkMap;
       trunk.normalMap = assets.texture(`${PALM_BARK_ID}.normal`) ?? null;
-      this.makeInstanced(palmBarkTrunkGeometry(), trunk, palms, lean);
+      const bark = palmBarkTrunkGeometry();
+      this.makeInstanced(bark, trunk, palms, lean, { far: boundedAs(palmBarkTrunkGeometry(true), bark) });
       const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: frondMap, alphaTest: 0.36, roughness: 0.62, side: THREE.DoubleSide });
       mat.name = 'palm-crown';
       fadeNearCamera(mat, { shared: this.windUniforms, pivot: new THREE.Vector4(PALM_CROWN[0], PALM_CROWN[1], PALM_CROWN[2], 3) }, true);
       mat.customProgramCacheKey = () => 'gta7-foliage-palm-crown';
-      this.makeInstanced(palmCrownGeometry(), mat, palms, lean, {
+      const crown = palmCrownGeometry();
+      this.makeInstanced(crown, mat, palms, lean, {
+        far: boundedAs(palmCrownGeometry(true), crown),
         color: (_p, c) => c.setHSL(0.23 + rng.range(-0.03, 0.03), 0.42, rng.range(0.6, 0.72)).multiplyScalar(1.2),
       });
       return;
@@ -1596,7 +1599,7 @@ export class PropsView {
       // A pole's second walk head faces the road to its approach's right: none at a T junction (walkAxes), and there it goes.
       const geo = signalGeometry(style);
       geo.setAttribute('aSpareOff', new THREE.InstancedBufferAttribute(Float32Array.from(own, (i) => (walkAxes(this.world.roads, L.props[i]!)[1] === null ? 1 : 0)), 1));
-      this.makeInstanced(geo, poleMat, own, PropsView.standard, { depth });
+      this.makeInstanced(geo, poleMat, own, PropsView.standard, { depth, far: boundedAs(signalFarGeometry(style), geo) });
     }
     this.signalProps = signals.map((i) => L.props[i]!);
     this.signalPropIndex = signals;

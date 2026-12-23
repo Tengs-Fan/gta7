@@ -121,7 +121,7 @@ export class CityView {
     for (const m of this.group.children.slice(from)) m.customDepthMaterial = this.iron.depth;
   }
 
-  private readonly lods: LodMesh[] = [];
+  private readonly lods: Array<Pick<LodMesh, 'update'>> = [];
   private lodReach: number = LOD_REACH.high;
 
   /** The shop fronts' joinery and glass, which Dry Creek's stores share (country/town.ts); none without the street kit. */
@@ -142,9 +142,21 @@ export class CityView {
     return meshes;
   }
 
+  /** What else changes with the camera's distance as the fronts do. */
+  detailed(it: Pick<LodMesh, 'update'>): void {
+    this.lods.push(it);
+  }
+
+  /** The shore's rocks by cell, in fewer facets past 60 m (city/coast.ts). */
+  readonly rocks: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }> = [];
+
   /** Which fronts are whole for a camera at (x, z), `zoom` times closer than its field of view at rest. */
   detail(x: number, z: number, zoom = 1): void {
     for (const m of this.lods) m.update(x, z, this.lodReach * Math.max(zoom, 1));
+    for (const r of this.rocks) {
+      const s = r.mesh.boundingSphere!;
+      r.mesh.geometry = Math.hypot(s.center.x - x, s.center.z - z) - s.radius < 60 * Math.max(zoom, 1) ? r.near : r.far;
+    }
   }
 
   /** Albedo, grain/joints and roughness share one UV scale on each ground surface. */
