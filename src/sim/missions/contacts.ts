@@ -30,6 +30,14 @@ export const CONTACTS: ContactDef[] = [
   { id: 'vera', name: 'Vera Salgado', phoneName: 'Vera Salgado (phone)', color: '#b8e62e', cssClass: 'vera', poiId: 'vera', mapLabel: 'V' },
 ];
 
+/** Others of a job's own who have a face and a voice (Character.contact), and the name on their lines. */
+const COMPANY: Readonly<Record<string, string>> = { owner: 'The Owner', sergeant: 'The Sergeant' };
+
+/** The name `c`'s lines go by when he says them in person, or null for someone without one. */
+export function speaksAs(c: { readonly contact: string }): string | null {
+  return findContact(c.contact)?.name ?? COMPANY[c.contact] ?? null;
+}
+
 /** What a contact says on the phone while the player is busy with a mission. */
 export const BUSY_LINE = "You've got your hands full. Call me when you're done.";
 

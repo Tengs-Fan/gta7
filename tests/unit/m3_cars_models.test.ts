@@ -22,9 +22,12 @@ vi.hoisted(() => {
 });
 
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
+import type { LampGlow } from '../../src/render/lightSprites';
 import { PART_LAYER, SHADOW_LAYER, VehiclePartBatches } from '../../src/render/vehicleBatches';
+import { LAMP_ID } from '../../src/render/vehicleGeometry';
+import { lampOf } from '../../src/render/vehicleLamps';
 import { carModel, modelIdFor, type CarParts } from '../../src/render/vehicleModels';
-import { AXLE, cabinCeiling, cabinLayout, riderSeat, setVehicleDetail, VehicleView } from '../../src/render/vehicleView';
+import { AXLE, cabinCeiling, cabinLayout, riderSeat, setLampExposure, setVehicleDetail, VehicleView } from '../../src/render/vehicleView';
 import { Vehicle } from '../../src/sim/entities';
 import { SKELETON } from '../../src/sim/pose';
 import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
@@ -615,7 +618,7 @@ describe('car models', () => {
       const s = VEHICLE_SPECS[kind];
       const v = view(kind);
       const lamps = v.group.children.filter((o) => o.name === 'lamp');
-      expect(lamps.length, kind).toBe(5);
+      expect(lamps.length, kind).toBe(6);
       for (const l of lamps) {
         expect(l.layers.isEnabled(PART_LAYER), kind).toBe(true);
         // At an end of the car, facing out of it.
@@ -640,5 +643,40 @@ describe('car models', () => {
       expect(batches.instancesOf(carModel(kind)!.farPaint), kind).toBe(1);
     }
     batches.dispose();
+  });
+
+  it('reversing lights the clear segment of each tail lamp, its glow no larger than the segment; a signal stays amber in any exposure', () => {
+    for (const kind of MODEL_KINDS) {
+      const car = new Vehicle(1, kind, 0, 0, 0, 0, 0x2e86c1);
+      car.driver = {} as never;
+      car.reversing = true;
+      const v = view(kind);
+      v.bind(car);
+      v.sync(car, 1 / 60, 0, 0);
+      const out: LampGlow[] = [];
+      const n = v.lampWorldPositions(out);
+      const glows = out.slice(0, n).filter((g) => g.kind === 'reverse');
+      expect(glows.length, kind).toBe(2);
+      expect(glows[0]!.x, kind).toBeCloseTo(-glows[1]!.x, 1);
+      const tail = carModel(kind)!.tail;
+      for (const g of glows) {
+        expect(g.halfW! * 2, kind).toBeLessThan(tail[0]!.size[0] / 2);
+        expect(Math.abs(g.x), kind).toBeLessThan(Math.abs(tail[0]!.at.x) + 0.02);
+      }
+      car.reversing = false;
+      v.sync(car, 1 / 60, 0, 0);
+      expect(out.slice(0, v.lampWorldPositions(out)).some((g) => g.kind === 'reverse'), kind).toBe(false);
+      // The right indicator, at noon's exposure and at a shaded street's at dusk: the same to the camera.
+      const shown = [1, 3].map((e) => {
+        setLampExposure(e);
+        v.signals.update = () => {};
+        v.signals.lit = (side) => side === 1;
+        v.sync(car, 1 / 60, 0, 0);
+        return lampOf(mesh(v, 'exterior').material as THREE.Material, LAMP_ID.tailRight)[2] * e;
+      });
+      setLampExposure(1);
+      expect(shown[1], kind).toBeCloseTo(shown[0]!, 4);
+      expect(shown[0]!, kind).toBeLessThan(1.6);
+    }
   });
 });

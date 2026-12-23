@@ -12,6 +12,7 @@ import { ROADSIDE } from './country/oddities';
 import { cellBlock, generateCity, headlandAt, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect } from './layout';
 import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
+import { PARK_LAMP, parkLamps, type ParkLamp } from './parkLamps';
 import { RoadNetwork } from './roads';
 import { SidewalkGraph } from './sidewalks';
 import { addPlace, carve, Places, type Place } from './shops';
@@ -58,6 +59,8 @@ export class StaticWorld {
   private readonly epitaphStones: ReadonlySet<number>;
   private readonly contact = makeContact();
   /** Decks and ramps by grid cell, for groundHeight. */
+  /** The lanterns of the parks and the promenade: solid, but no props. */
+  readonly parkLamps: readonly ParkLamp[];
   private readonly surfaces: SurfaceGrid;
   readonly scratchHit = makeRayHit();
   /** The ground Las Lomas County's rises stand on (countryFloor), for riseRay. */
@@ -73,6 +76,9 @@ export class StaticWorld {
     this.places = new Places(this.layout);
     this.buildColliders();
     this.surfaces = buildSurfaceGrid(this.layout.decks.map((d) => d.rect), this.layout.ramps.map(rampBounds));
+    // After every other collider, so each keeps its id.
+    this.parkLamps = parkLamps(this);
+    for (const p of this.parkLamps) this.grid.addCircle(p.x, p.z, PARK_LAMP.radius, p.y, p.y + PARK_LAMP.top, 'lamp');
   }
 
   private buildColliders(): void {

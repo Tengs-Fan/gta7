@@ -209,7 +209,7 @@ export class Vines {
     }
     // The tilled soil of the county's furrows, over the grass.
     const dirt = new THREE.MeshStandardMaterial({ map: cropTexture('soil'), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-    view.add(soil.build(), view.city.wet.patch(dirt), { name: 'vineyard-soil' });
+    view.add(soil.build(), view.city.wet.patch(dirt, true), { name: 'vineyard-soil' });
   }
 
   /** Hides the chunks past `far` m from (x, z). */

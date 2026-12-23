@@ -9,6 +9,7 @@ import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/m
 import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { fistsUp, SHOVE } from '../sim/combat';
+import { speaksAs } from '../sim/missions/contacts';
 import { cowerHandsUp } from '../sim/peds';
 import {
   aimed, aimFrame, anchor, cycleFraction, hipSpread, makeFootTarget, makeTrunk, makeWeaponPose, reloading, SKELETON, stanceFoot, trunkPose,
@@ -18,6 +19,7 @@ import {
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { AvatarCrowd } from './avatars';
 import { hash, makeAct, type Body, type Mien } from './people/body';
+import { moodOf, quietMood } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, HEAD, LEGS, PELVIS } from './people/rig';
@@ -201,6 +203,9 @@ const NIGHT_FACING = 0.25;
  * face or jacket in the shade was a black shape.
  */
 const NEAR_FILL = 1.9;
+/** A story scene's own light goes on past a figure's edge to the lit side by this much, soft as a big lamp's, and fades out past the pair (m). */
+const KEY_WRAP = 0.45;
+const KEY_REACH = [4.5, 7] as const;
 /** How much lighter cloth and skin are drawn at a grazing angle (fadeNearLens). */
 const NAP = 0.14;
 
@@ -228,6 +233,12 @@ if ( vViewPosition.z < ${LENS_FADE_FULL.toFixed(2)} && lensBayer4( gl_FragCoord.
   );
 }
 
+/** Where a scene's key light stands, and its light (linear). */
+export interface SceneKey {
+  readonly at: { readonly value: THREE.Vector3 };
+  readonly light: { readonly value: THREE.Color };
+}
+
 /**
  * Light bounced up off the street and the walls round a figure at night: each lamp's, a car's lamps' and the moon's
  * light where the figure stands (as it reaches him, whichever way he faces) comes back off the ground and the walls
@@ -237,11 +248,15 @@ if ( vViewPosition.z < ${LENS_FADE_FULL.toFixed(2)} && lensBayer4( gl_FragCoord.
  * at night, lit from above and from his front, was an unlit slab.) Standard materials only: the software tier lights in
  * the vertices without it.
  */
-function nightBounce(shader: THREE.WebGLProgramParametersWithUniforms, night: { value: number }): void {
+function nightBounce(shader: THREE.WebGLProgramParametersWithUniforms, night: { value: number }, key: SceneKey): void {
   shader.uniforms.crowdNight = night;
+  shader.uniforms.crowdKeyAt = key.at;
+  shader.uniforms.crowdKeyLight = key.light;
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
 uniform float crowdNight;
+uniform vec3 crowdKeyAt;
+uniform vec3 crowdKeyLight;
 // The city's light at a figure (canyonLight.ts), with what the things near him send back.
 #define GTA7_NEAR_FILL ( 1.0 + ${NEAR_FILL.toFixed(2)} * ( 0.5 + 0.5 * saturate( dot( geometryNormal, geometryViewDir ) ) ) )`)
     // Every light three adds up passes through RE_Direct: it also adds up what reaches the figure.
@@ -256,6 +271,13 @@ uniform float crowdNight;
     .replace(
       '#include <lights_fragment_maps>',
       `#include <lights_fragment_maps>
+if ( crowdKeyLight.r > 0.0 ) {
+  // A story scene's key light (Renderer.syncSceneKey), on the people in it alone.
+  vec3 crowdTo = ( viewMatrix * vec4( crowdKeyAt, 1.0 ) ).xyz - geometryPosition;
+  float crowdAway = length( crowdTo );
+  float crowdLit = saturate( ( dot( geometryNormal, crowdTo / crowdAway ) + ${KEY_WRAP.toFixed(2)} ) / ${(1 + KEY_WRAP).toFixed(2)} );
+  reflectedLight.directDiffuse += crowdKeyLight * ( crowdLit * smoothstep( ${KEY_REACH[1].toFixed(1)}, ${KEY_REACH[0].toFixed(1)}, crowdAway ) ) * BRDF_Lambert( diffuseColor.rgb );
+}
 if ( crowdNight > 0.0 ) {
   float crowdBelow = 0.5 - 0.5 * dot( geometryNormal, normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) );
   float crowdFacing = saturate( dot( geometryNormal, geometryViewDir ) );
@@ -1151,10 +1173,12 @@ export class CrowdView {
   private readonly lens = { camera: null as THREE.PerspectiveCamera | null, height: 0, tier: 'high' as QualityTier, light: null as THREE.Vector3 | null };
   /** This frame's lens, worked out once (sync): the camera's place and way, pixels per metre at a metre, the frame's corner's cosine. */
   private readonly lensNow = { at: new THREE.Vector3(), way: new THREE.Vector3(), focal: 0, corner: 1, shadow: new THREE.Vector3() };
+  /** A story scene's key light, on people alone; black without a scene. */
+  readonly sceneKey: SceneKey = { at: { value: new THREE.Vector3() }, light: { value: new THREE.Color(0, 0, 0) } };
   /** The scanned bodies that stand in for the figures here once they are loaded (avatars.ts). */
   readonly avatars = new AvatarCrowd((s) => {
     fadeNearLens(s);
-    nightBounce(s, this.nightLight);
+    nightBounce(s, this.nightLight, this.sceneKey);
   }, fadeByInstance);
   /** The height on screen (pixels) of the person being posed. */
   private tall = Infinity;
@@ -1251,7 +1275,7 @@ export class CrowdView {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors });
       m.onBeforeCompile = (shader) => {
         fadeNearLens(shader);
-        nightBounce(shader, this.nightLight);
+        nightBounce(shader, this.nightLight, this.sceneKey);
         if (shaped) shapeByInstance(shader);
         if (paint) paintShader(shader, paint.glsl, paint.masked);
         if (held) heldToParent(shader, held);
@@ -1384,7 +1408,7 @@ export class CrowdView {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors: true });
     m.onBeforeCompile = (shader) => {
       fadeNearLens(shader);
-      nightBounce(shader, this.nightLight);
+      nightBounce(shader, this.nightLight, this.sceneKey);
       farShader(shader, bones);
     };
     m.customProgramCacheKey = () => 'crowd-far';
@@ -2585,7 +2609,16 @@ export class CrowdView {
       pole.copy(high).negate().addScaledVector(left, -0.4).addScaledVector(fwd, -0.3);
       this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.25), S.d1.copy(high), pole);
       const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
-      this.put(gun ?? this.phone, b.carried(1, gun ? ROD : PHONE_READ, S.inst), gun ? 0xffffff : 0x6f8f66);
+      if (gun) {
+        // Flat on the palm, the grip to whoever takes it, the muzzle aside and a little back at himself.
+        const y = S.pb.copy(fwd).multiplyScalar(-0.94).addScaledVector(left, -0.34).normalize();
+        const x = S.d1.copy(high).negate();
+        const z = S.d2.crossVectors(x, y).normalize();
+        const { grip } = WEAPON_POINTS.pistol;
+        S.inst.makeBasis(x.crossVectors(y, z), y, z).setPosition(S.pa.addScaledVector(high, 0.03));
+        S.inst.multiply(S.weapon.makeTranslation(-grip.x, -grip.y - 0.02, -grip.z - 0.05));
+        this.put(gun, S.inst, 0xffffff);
+      } else this.put(this.phone, b.carried(1, PHONE_READ, S.inst), 0x6f8f66);
       free = 1;
     } else if (smokes) {
       this.smoking(c, b, s);
@@ -2625,6 +2658,9 @@ export class CrowdView {
     const mode = c.brain?.mode;
     const talks = this.speakerOf(c);
     if (talks === c && m.speaks === 0) babble(this.time, c.id, m);
+    // One of the story's people, as he says his line or hears another's.
+    const story = c.contact || c.talk ? this.storyName(c) : null;
+    if (story && this.time < this.said.until && this.said.speaker === story && moodOf(story, this.said.text, 1 - (this.said.until - this.time) / this.said.lasts, m)) return;
     const ran = this.time - (this.ranFrom.get(c) ?? -Infinity) < RUNS_LOW;
     if (mode === 'flee' || mode === 'cower' || c.act === 'duck' || ran) m.fear = 1;
     else if (c.punchTimer > 0 || mode === 'fight' || fistsUp(c) || this.boxed.has(c)) m.anger = 1;
@@ -2632,7 +2668,19 @@ export class CrowdView {
     else if (c.act === 'gawk') m.fear = 0.35;
     else if (talks) m.smile = 0.25 + 0.75 * Math.max(0, Math.sin(this.time * 0.7 + hash(c.id, 71) * 7));
     else if (c.hailTimer > 0) m.smile = 0.5;
+    else if (story) quietMood(story, m);
   }
+
+  /** The name `c`'s lines in the story go by: his own, or that of whoever says this one to the player's face. */
+  private storyName(c: Character): string | null {
+    return speaksAs(c) ?? (c.talk?.speaks && c.talk.to.isPlayer ? this.said.speaker : null);
+  }
+
+  /** A line of the story begins ('' ends the one there is), for the face of whoever says it. */
+  noteSaid(speaker: string, text: string, lasts: number): void {
+    Object.assign(this.said, { speaker, text, lasts: Math.max(lasts, 0.1), until: this.time + lasts });
+  }
+  private readonly said = { speaker: '', text: '', lasts: 1, until: -1 };
 
   /** The vehicle the player drawn as himself is in. */
   get localVehicle(): Vehicle | null {

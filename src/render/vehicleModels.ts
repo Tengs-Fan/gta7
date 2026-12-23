@@ -59,10 +59,9 @@ export interface CarModel {
    * The lamps' lenses, with the `lamp` attribute (LAMP_ID, across, up) the fittings' material lights them by; drawn near, in the fittings' draw.
    */
   readonly lens: THREE.BufferGeometry;
-  /** Lamps: left (+x) then right, and one reverse lamp. */
+  /** Lamps: left (+x) then right. */
   readonly head: readonly ModelLamp[];
   readonly tail: readonly ModelLamp[];
-  readonly reverse: ModelLamp;
   /** The fitted model's wheel radius (the drawn tyres are this big and spin by it) and wheel x (outer track). */
   readonly wheelR: number;
   /** The rear wheels' radius when bigger than the front ones' (a tractor's). */

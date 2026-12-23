@@ -186,36 +186,67 @@ async function loadSurfaces(): Promise<THREE.DataArrayTexture> {
   return t;
 }
 
-/** A cloth bag with its mouth open, for the till's money: folds round it, sagging to one side. */
+/** A cloth bag with its mouth open, for the till's money: folds round it, sagging to one side, dark in the folds and at its foot. */
 function sack(): THREE.BufferGeometry {
-  const g = new THREE.LatheGeometry([[0.001, 0], [0.11, 0.005], [0.145, 0.05], [0.14, 0.13], [0.1, 0.2], [0.085, 0.24], [0.115, 0.29]].map(([r, h]) => new THREE.Vector2(r, h)), 20);
+  const g = new THREE.LatheGeometry([[0.001, 0], [0.1, 0.004], [0.142, 0.03], [0.152, 0.07], [0.148, 0.12], [0.128, 0.165], [0.098, 0.2], [0.078, 0.222], [0.082, 0.245], [0.108, 0.27], [0.122, 0.295]].map(([r, h]) => new THREE.Vector2(r, h)), 48);
   const p = g.getAttribute('position');
+  const shade = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
     const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
     const a = Math.atan2(z, x);
-    const k = 1 + (0.03 + y * 0.35) * Math.sin(a * 7 + y * 9) * 0.6 + 0.05 * Math.sin(a * 3 + 1);
-    p.setXYZ(i, x * k * 1.25 + y * 0.12, y, z * k);
+    // Gathered at the neck, slack below it.
+    const gather = Math.min(1, y / 0.22);
+    const fold = 0.65 * Math.sin(a * 9 + y * 6) + 0.35 * Math.sin(a * 14 - y * 11 + 1);
+    const k = 1 + (0.012 + 0.075 * gather * gather) * fold + 0.05 * Math.sin(a * 3 + 1);
+    p.setXYZ(i, x * k * 1.22 + y * 0.12, y, z * k);
+    const neck = Math.exp(-(((y - 0.222) / 0.018) ** 2));
+    const c = (0.72 + 0.28 * fold * gather) * (0.45 + 0.55 * Math.min(1, y / 0.07)) * (1 - 0.5 * neck);
+    shade.fill(Math.min(1, c), i * 3, i * 3 + 3);
   }
+  g.setAttribute('color', new THREE.BufferAttribute(shade, 3));
   g.computeVertexNormals();
   return g;
+}
+
+/** A banknote's face: a border, an oval, two corners' figures. */
+function noteTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 144;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#b9cfae';
+  g.fillRect(0, 0, 64, 144);
+  g.strokeStyle = '#3f6b4a';
+  g.lineWidth = 5;
+  g.strokeRect(7, 7, 50, 130);
+  g.fillStyle = '#5f8a66';
+  g.beginPath();
+  g.ellipse(32, 72, 15, 23, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillRect(13, 13, 11, 15);
+  g.fillRect(40, 116, 11, 15);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 /** The till's money for a robber to take: notes sticking out of a canvas bag, on the ring every pickup of money has. */
 function tillBag(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'till-bag';
-  g.add(new THREE.Mesh(sack(), new THREE.MeshStandardMaterial({ color: 0xc9b68c, roughness: 0.9, side: THREE.DoubleSide, emissive: 0x2a2416 })));
-  const green = pickupIconColor('money');
-  const notes = new THREE.MeshStandardMaterial({ color: 0x9fcf9a, roughness: 0.8, emissive: green, emissiveIntensity: 0.35 });
-  const wad = new THREE.BoxGeometry(0.066, 0.15, 0.016);
-  for (const [x, y, z, ry, rz] of [[-0.03, 0.29, 0.02, 0.3, 0.25], [0.05, 0.31, -0.02, 1.2, -0.2], [0.02, 0.28, 0.06, -0.5, 0.1], [0.06, 0.28, 0.03, 2.2, -0.45]] as const) {
+  g.add(new THREE.Mesh(sack(), new THREE.MeshStandardMaterial({ color: 0xbfa878, roughness: 0.95, side: THREE.DoubleSide, vertexColors: true })));
+  const notes = new THREE.MeshStandardMaterial({ map: noteTexture(), roughness: 0.8 });
+  const wad = new THREE.BoxGeometry(0.066, 0.15, 0.012);
+  for (const [x, y, z, ry, rx, rz] of [[-0.05, 0.3, 0.03, 0.4, 0.2, 0.42], [0.07, 0.315, -0.02, -0.5, -0.1, -0.3], [0.02, 0.33, 0.045, 0.1, 0.25, 0.08], [0.09, 0.29, 0.05, 0.9, 0.3, -0.5], [0, 0.32, -0.05, 2.6, 0.2, 0.2], [-0.04, 0.29, -0.03, 1.7, -0.2, 0.35]] as const) {
     const m = new THREE.Mesh(wad, notes);
     m.position.set(x, y, z);
-    m.rotation.set(0, ry, rz);
+    m.rotation.set(rx, ry, rz, 'YXZ');
     g.add(m);
   }
-  const ring = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62).rotateX(-Math.PI / 2).translate(0, 0.012, 0), pickupRingMaterial(green));
-  g.add(ring);
+  // (Laid over a white counter as well as a dark one, where added light would not show.)
+  const mat = pickupRingMaterial(pickupIconColor('money'));
+  mat.blending = THREE.NormalBlending;
+  g.add(new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6).rotateX(-Math.PI / 2).translate(0.01, 0.01, 0), mat));
   g.scale.setScalar(1.25);
   return g;
 }
@@ -312,7 +343,6 @@ export class PlaceViews {
     m.name = 'shop-room';
     m.matrixAutoUpdate = false;
     m.matrix.copy(this.frame(v.place, 0.001));
-    m.userData.contactShadow = false;
     this.group.add(m);
     m.updateMatrixWorld(true);
     v.room = m;
