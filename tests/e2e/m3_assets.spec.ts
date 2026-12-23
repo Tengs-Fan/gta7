@@ -22,10 +22,13 @@ test.describe('m3 asset library', () => {
   test('every asset loads with HTTP 200 from a relative URL', async ({ page }) => {
     const bad: string[] = [];
     let requests = 0;
+    let people = 0;
     page.on('response', (r) => {
       const path = new URL(r.url()).pathname;
       if (!/\.(glb|webp|hdr)$/.test(path)) return;
-      requests++;
+      // (The people are the crowd's own, loaded by assets/people.ts: they go on arriving behind the title screen.)
+      if (/\/((fe)?male_adult|business|security|police|medical|fire|sport)[a-z_]*\d*-[^/]*\.glb$/.test(path)) people++;
+      else requests++;
       if (r.status() !== 200 || !path.startsWith('/assets/')) bad.push(`${r.status()} ${path}`);
     });
     page.on('requestfailed', (r) => bad.push(`failed ${r.url()}`));
@@ -37,6 +40,7 @@ test.describe('m3 asset library', () => {
     expect(report.failed).toEqual([]);
     expect(report.loaded).toBe(report.manifest);
     expect(requests).toBe(report.manifest);
+    expect(people).toBeGreaterThanOrEqual(13);
     expect(bad).toEqual([]);
     await newGame(page);
     await play(page);

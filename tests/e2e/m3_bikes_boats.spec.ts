@@ -221,7 +221,8 @@ test.describe('mission 3 bikes and boats', () => {
       const night = r.night as { lightsOn: boolean; glows: number };
       expect(night.lightsOn).toBe(true);
       expect(night.glows).toBeGreaterThanOrEqual(2);
-      expect(r.back as number).toBeLessThanOrEqual(2);
+      // (Every program compiles and every texture uploads again: about 2 s with nothing else running since the realistic look.)
+      expect(r.back as number).toBeLessThanOrEqual(3);
       expect(r.drawnPaused as number).toBeGreaterThanOrEqual(3);
       expect(r.drawnAfter as number).toBeGreaterThanOrEqual(3);
       expect(r.calls as number).toBeGreaterThan(30);

@@ -1199,7 +1199,7 @@ export class CrowdView {
 
   /** Where every head drawn last frame turns (the neck pivot, the head's origin), near and far, for tests and browser checks. */
   drawnHeads(): THREE.Vector3[] {
-    const out: THREE.Vector3[] = [];
+    const out = this.avatars.drawnHeads();
     const head = this.parts.head.mesh;
     const m = new THREE.Matrix4();
     if (head.visible) {

@@ -174,6 +174,8 @@ export class AvatarCrowd {
   private readonly states = new Map<Character, State>();
   private readonly data: Float32Array;
   private readonly bones: THREE.DataTexture;
+  /** Where each row's head turns. */
+  private readonly heads = new Float32Array(MAX * 3);
   private rows = 0;
   private frame = 0;
   private time = 0;
@@ -205,6 +207,11 @@ export class AvatarCrowd {
 
   get drawn(): number {
     return this.rows;
+  }
+
+  /** Where every head drawn last frame turns. */
+  drawnHeads(): THREE.Vector3[] {
+    return Array.from({ length: this.rows }, (_, i) => new THREE.Vector3().fromArray(this.heads, i * 3));
   }
 
   /** Adds a body from its decoded GLB (scripts/assets/people/build.mjs). */
@@ -440,6 +447,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     this.chain(P, k, 1);
     const row = this.rows++;
     this.write(P, k, row);
+    this.p[HEAD]!.toArray(this.heads, row * 3);
     let level = 0;
     while (level < P.lods.length - 1 && tall < LOD_PIXELS[level]!) level++;
     const b = P.lods[level]!;
