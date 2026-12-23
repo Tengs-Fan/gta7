@@ -764,6 +764,12 @@ def bar(c, g, poly, y, hh, depth, to=9.0):
     g.grid(G, flip=False)
 
 
+def wound(q, end):
+    """The corners of a flat piece, turned to face the car's end."""
+    n = np.cross(q[1] - q[0], q[2] - q[0])
+    return q if n[2] * end > 0 else q[::-1]
+
+
 def plate(c, end, y, w=0.36, h=0.13):
     p = Patch('plate')
     xs = [0, w / 2]
@@ -771,9 +777,9 @@ def plate(c, end, y, w=0.36, h=0.13):
     lo, mid, hi = (c.end_pt(0.0, y + k * h / 2, end) for k in (-1, 0, 1))
     sl = (hi[2] - lo[2]) / h
     out = max((q[2] - (mid[2] + sl * (q[1] - y))) * end for q in [c.end_pt(x, y + k * h / 2, end) for x in (0, w / 2) for k in (-1, 0, 1)])
-    z0 = mid[2] + end * (max(out, 0) + 0.012)
+    z0 = mid[2] + end * (max(out, 0) + 0.016)
     if end > 0 and c.plate_z:
-        sl, z0 = 0.0, c.plate_z + 0.012
+        sl, z0 = 0.0, c.plate_z + 0.016
     f = lambda x, yy: np.array([x, yy, z0 + sl * (yy - y)])
     a, b, cc, d = f(-w / 2, y - h / 2), f(w / 2, y - h / 2), f(w / 2, y + h / 2), f(-w / 2, y + h / 2)
     uv = [(0, 0), (1, 0), (1, 1), (0, 1)] if end > 0 else [(1, 0), (0, 0), (0, 1), (1, 1)]
@@ -784,10 +790,14 @@ def plate(c, end, y, w=0.36, h=0.13):
     p.whole = True
     b0 = Patch('plastic', 1)
     zb = lambda x, yy: f(x, yy) - np.array([0, 0, end * 0.004])
-    q = [zb(-w / 2 - 0.012, y - h / 2 - 0.012), zb(w / 2 + 0.012, y - h / 2 - 0.012), zb(w / 2 + 0.012, y + h / 2 + 0.012), zb(-w / 2 - 0.012, y + h / 2 + 0.012)]
-    if end < 0:
-        q = q[::-1]
-    b0.add_quads(*[np.array(k) for k in q])
+    # (A frame, open behind the plate, in short pieces: a solid backing came through the plate where a crash creased it.)
+    X, Y = (w / 2 + 0.012, w / 2 - 0.003), (h / 2 + 0.012, h / 2 - 0.003)
+    lx, ly = np.linspace(-1, 1, 5), np.linspace(-1, 1, 3)
+    for ss in (-1, 1):
+        for u, v in zip(lx, lx[1:]):
+            b0.add_quads(*wound([zb(u * X[0], y + ss * Y[0]), zb(v * X[0], y + ss * Y[0]), zb(v * X[1], y + ss * Y[1]), zb(u * X[1], y + ss * Y[1])], end))
+        for u, v in zip(ly, ly[1:]):
+            b0.add_quads(*wound([zb(ss * X[0], y + u * Y[0]), zb(ss * X[0], y + v * Y[0]), zb(ss * X[1], y + v * Y[1]), zb(ss * X[1], y + u * Y[1])], end))
     p.extra = b0
     b0.whole = True
     return p

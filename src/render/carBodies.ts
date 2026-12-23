@@ -153,7 +153,7 @@ function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: 
   const spread = length > 9 ? 2.2 : length > 5.35 ? 1.4 : 1;
   const get = (n: string): Soup => {
     const s = by.get(n) ?? { p: [], n: [], t: [] };
-    return near && !INSIDE.has(n) ? split(s, (COARSE.has(n) ? 0.7 : n in TONES || n === 'livery' ? MAX_EDGE : 0.45) * spread) : s;
+    return near && !INSIDE.has(n) ? split(s, n === 'plate' ? 0.09 : (COARSE.has(n) ? 0.7 : n in TONES || n === 'livery' ? MAX_EDGE : 0.45) * spread) : s;
   };
   const merge = (list: ReadonlyArray<readonly [Soup, number]>): THREE.BufferGeometry => {
     const all: Soup = { p: [], n: [], t: [] };
