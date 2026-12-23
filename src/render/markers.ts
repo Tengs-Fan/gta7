@@ -9,6 +9,7 @@ import type { Marker } from '../sim/interactions';
 import { pickupIconColor } from '../sim/pickups';
 import { SPOT_RADIUS, SPOTLIGHT_DARK } from '../sim/wanted';
 import { beamTexture } from './textures';
+import { SEARCHLIGHT, SEARCHLIGHT_COLOR, type Floodlights } from './floodlight';
 import { helicopterModel, poseHelicopter } from './helicopter';
 import { pickupRingMaterial } from './pickupRing';
 import { pickupModel } from './weaponModels';
@@ -117,7 +118,7 @@ function fadeBeam(cone: THREE.Mesh, camera: THREE.Camera): void {
   fadeA.set(0, 0, 0).applyMatrix4(cone.matrixWorld);
   fadeB.set(0, -1, 0).applyMatrix4(cone.matrixWorld);
   const m = cone.material as THREE.ShaderMaterial;
-  m.uniforms.uFade!.value = beamFade(fadeCam, fadeA, fadeB);
+  m.uniforms.uFade!.value = beamFade(fadeCam, fadeA, fadeB) * ((cone.userData.air as number | undefined) ?? 1);
   m.uniformsNeedUpdate = true;
 }
 
@@ -687,7 +688,11 @@ export class MarkerView {
     return mat;
   }
 
-  syncHelis(helis: readonly Helicopter[], night: number, groundAt: (x: number, z: number) => number): void {
+  /**
+   * `floods` (the tiers with spot lights): what throws the searchlights' light; without it, or for a second helicopter, a
+   * pool is painted on the ground. `air` 0..1: how much rain or haze there is for the beam to show in.
+   */
+  syncHelis(helis: readonly Helicopter[], night: number, groundAt: (x: number, z: number) => number, floods: Floodlights | null = null, air = 1): void {
     const seen = new Set<number>();
     for (const h of helis) {
       if (h.removed) continue;
@@ -700,7 +705,8 @@ export class MarkerView {
       v.tail.rotation.x = h.rotor * 1.6;
       // From the darkness at which the crew sees only by it (see WantedSystem.heliSees).
       const showLight = night > SPOTLIGHT_DARK && !h.destroyed;
-      v.cone.visible = showLight;
+      v.cone.visible = showLight && air > 0.02;
+      v.cone.userData.air = air;
       v.pool.visible = showLight;
       if (showLight) {
         // The pool lies flat at the highest ground under it (its centre and rim), so where it straddles a
@@ -715,9 +721,12 @@ export class MarkerView {
         v.cone.scale.set(1, len, 1);
         v.cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3(dx / len, dy / len, dz / len));
         v.pool.position.set(h.spotlight.x, gy + 0.08, h.spotlight.z);
+        floods?.offer(h.id, v.cone.position, v.pool.position, SPOT_RADIUS, SEARCHLIGHT_COLOR, SEARCHLIGHT * smooth(SPOTLIGHT_DARK, SPOTLIGHT_DARK + 0.25, night));
       }
     }
+    const thrown = floods?.lit?.id ?? -1;
     for (const [id, v] of this.heliViews) {
+      if (id === thrown) v.pool.visible = false;
       if (!seen.has(id)) {
         this.group.remove(v.g, v.cone, v.pool);
         (v.cone.material as THREE.Material).dispose();

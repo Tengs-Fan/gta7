@@ -59,13 +59,20 @@ test.describe('GTA 7 police', () => {
     const dark = await page.evaluate(() => {
       const g = (window as Api).__gta7;
       const m = g.game.renderer.markers;
+      // (The searchlight is a real light on Medium and High: render/floodlight.ts.)
+      const floods = g.game.renderer.floods;
+      const offer = floods.offer;
+      floods.offer = () => {};
       const sync = m.syncHelis.bind(m);
       m.syncHelis = (...args: Api[]) => {
         sync(...args);
         for (const v of m.heliViews.values()) v.cone.visible = v.pool.visible = false;
       };
+      // (High takes the lamp of the frame before.)
+      g.samplePixels();
       const mean = g.samplePixels().mean;
       m.syncHelis = sync;
+      floods.offer = offer;
       return mean;
     });
     // The light adds a little, and never blacks the frame out (a NaN in the beam would, through the bloom).
