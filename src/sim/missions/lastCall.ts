@@ -47,10 +47,11 @@ const QUIET = 4;
 
 /** The job starts in the afternoon and gets to the lake in the evening, however long he takes over it. */
 const STARTS_AT = 14.6;
-const RETRY_AT: readonly number[] = [STARTS_AT, 16.6, 17.3, 18.1, 18.3];
-const ALARM_BY = 16.8;
-const BREAK_OUT_BY = 18.1;
-const LAKE_BY = 18.65;
+const RETRY_AT: readonly number[] = [STARTS_AT, 16.3, 16.9, 17.6, 17.8];
+const ALARM_BY = 16.5;
+const BREAK_OUT_BY = 17.6;
+/** The sun is low then, but the sky has its blue yet and the coats their colours. */
+const LAKE_BY = 18.05;
 
 /** Lets the day run on to `by` and no further, `hurry` or in its own time; faster the farther off it is. */
 function dusk(m: MissionCtx, by: number, hurry = true): number {

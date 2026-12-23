@@ -84,7 +84,7 @@ function draw(g: CanvasRenderingContext2D): void {
   let y = 172;
   for (const [n, [name, time, paid, struck]] of ROWS.entries()) {
     const his = !struck;
-    const size = his ? 62 : 38;
+    const size = his ? 62 : 33;
     g.lineWidth = his ? 7 : 4;
     g.strokeStyle = '#1d2a55';
     if (his) {
@@ -98,8 +98,8 @@ function draw(g: CanvasRenderingContext2D): void {
       continue;
     }
     write(g, name, 92, y, size, n * 97);
-    write(g, time, 372, y, size * 0.85, n * 31 + 7);
-    write(g, paid, 520, y, size * 0.85, n * 53 + 3);
+    write(g, time, 372, y, size * 0.9, n * 31 + 7);
+    write(g, paid, 505, y, size * 0.9, n * 53 + 3);
     g.lineWidth = 5;
     g.beginPath();
     g.moveTo(80, y + 20 + wobble(n) * 6);

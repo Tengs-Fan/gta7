@@ -23,7 +23,7 @@ const CREEP_MAX = 0.2;
 const MET = 1.8;
 const HANDS_OFF = 3.4;
 /** Where the leaf is held (m): out before whoever holds it, to the right of them, and how high. */
-const LEAF_AT = { out: 0.5, right: 0.08, up: 1.2 } as const;
+const LEAF_AT = { out: 0.5, right: 0.1, up: 1.145 } as const;
 /** It keeps this far (m) off a wall. */
 const SKIN = 0.3;
 
@@ -81,7 +81,7 @@ export function sceneView(world: StaticWorld, scene: Scene, player: Character, t
   if (scene.shot === 'page') {
     // Over his shoulder on the leaf in the other's hand (crowd.ts holds it there), near enough to read.
     const s = c.appearance.height;
-    out.at.set(c.pos.x - fx * LEAF_AT.out - fz * LEAF_AT.right, c.pos.y + LEAF_AT.up * s, c.pos.z - fz * LEAF_AT.out + fx * LEAF_AT.right);
+    out.at.set(c.pos.x - fx * LEAF_AT.out + fz * LEAF_AT.right, c.pos.y + LEAF_AT.up * s, c.pos.z - fz * LEAF_AT.out - fx * LEAF_AT.right);
     out.eye.set(out.at.x - fx * 1.3 + fz * 0.26, out.at.y + 0.72, out.at.z - fz * 1.3 - fx * 0.26);
     out.fov = FOV.page;
     return out;
