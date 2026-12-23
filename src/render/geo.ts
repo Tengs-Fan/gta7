@@ -50,6 +50,10 @@ export class GeoBuilder {
     return this.n;
   }
 
+  get indexCount(): number {
+    return this.idx.length;
+  }
+
   /** Adds a quad with vertices a, b, c, d in counter-clockwise order seen from the front. */
   quad(
     ax: number, ay: number, az: number,

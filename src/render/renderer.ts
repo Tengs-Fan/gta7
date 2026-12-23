@@ -1331,6 +1331,7 @@ export class GameRenderer {
     this.streetLighting.update(cam.position, night, dt);
     this.lampShadows.update(subject ? this.tmpV.set(subject.x, subject.y + 1, subject.z) : cam.position);
     this.city.update(night, hours, this.time, rain);
+    this.city.detail(cam.position.x, cam.position.z, this.cameraCtl.baseFov / cam.fov);
     // Off the city's land (Las Lomas County and the links to it), a prop, an activity site's sign or an interaction
     // marker past the fog's far end and the county's margin is fully fogged: it is not drawn, as the county's own cells
     // are not (the software tier culls props nearer, below). On the land only the county's own props are culled so; the
