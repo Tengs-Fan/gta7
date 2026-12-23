@@ -33,7 +33,7 @@ const kit = () => {
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
   };
-  const neutral = { moveX: 0, moveZ: 0, cameraYaw: 0, aimOrigin: { x: 0, y: 0, z: 0 }, aimDir: { x: 0, y: 0, z: 1 }, sprint: false, jump: false, fire: false, firePressed: false, aim: false, enterExit: false, interact: false, reload: false, nextWeapon: false, prevWeapon: false, selectSlot: -1, throttle: 0, brake: 0, steer: 0, steerDigital: false, handbrake: false, horn: false, hornPressed: false, lightsPressed: false, job: false };
+  const neutral = { moveX: 0, moveZ: 0, cameraYaw: 0, aimOrigin: { x: 0, y: 0, z: 0 }, aimDir: { x: 0, y: 0, z: 1 }, sprint: false, walk: false, jump: false, fire: false, firePressed: false, aim: false, enterExit: false, interact: false, reload: false, nextWeapon: false, prevWeapon: false, selectSlot: -1, throttle: 0, brake: 0, steer: 0, steerDigital: false, handbrake: false, horn: false, hornPressed: false, lightsPressed: false, job: false };
   k.step = (over = {}, dt = 1 / 60) => {
     const p = sim.player;
     const yaw = over.yaw ?? 0;

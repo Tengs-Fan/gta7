@@ -403,6 +403,23 @@ export function aimed(c: Character): boolean {
   return c.aiming && upright(c);
 }
 
+/** Crouched (Character.crouch 1), the hip joints of someone of height 1 are this high, and his chest leans this much further on, with a gun up and without. */
+const CROUCH_HIP = 0.52;
+export const CROUCH_LEAN = 0.5;
+const CROUCH_LEAN_AIMED = 0.12;
+/** How far the hips of someone of height 1 come down into a crouch (m). */
+export const CROUCH_DOWN = SKELETON.hipY - CROUCH_HIP;
+
+/**
+ * How much lower than on his feet a crouching character's shoulders and head are (m): what is measured up him from the
+ * ground (where he is hit and aimed at, what he sees over) comes down by it.
+ */
+export function crouchDrop(c: Character): number {
+  if (!(c.crouch > 0) || c.state !== 'normal') return 0;
+  const lean = aimed(c) ? CROUCH_LEAN_AIMED : CROUCH_LEAN;
+  return c.crouch * (CROUCH_DOWN + 0.75 * (1 - Math.cos(lean))) * c.appearance.height;
+}
+
 /** Pose of the hips and chest of an upright character, from simulation state only. */
 export function trunkPose(c: Character, out: Trunk = makeTrunk()): Trunk {
   const s = c.appearance.height;
@@ -448,6 +465,10 @@ export function trunkPose(c: Character, out: Trunk = makeTrunk()): Trunk {
     out.chestYaw = wrapAngle(hipYaw + out.move * counterTwist(speed, out.mz, c.animPhase));
     out.armYaw = out.chestYaw;
     out.lean = grounded ? gaitLean(speed, out.mz) : 0.1;
+  }
+  if (c.crouch > 0 && upright(c)) {
+    out.y -= c.crouch * CROUCH_DOWN * s;
+    out.lean += c.crouch * (isAimed ? CROUCH_LEAN_AIMED : CROUCH_LEAN);
   }
   return out;
 }

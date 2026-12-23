@@ -13,6 +13,8 @@ export const CAST = {
   lou: 'af_bella',
   dex: 'bm_george',
   vera: 'bf_emma',
+  // Hot Delivery's (missions/lou.ts).
+  buyer: 'am_liam,am_puck',
   dispatch: 'af_nova',
   chet: 'am_puck',
   dolores: 'af_sarah',
@@ -77,6 +79,7 @@ export const PHONE_ROLES: ReadonlySet<Role> = new Set<Role>(['gary', 'linda', 'm
 /** Speakers of subtitled lines (missions, phone, the taxi's fares, the payphone's stranger), by the subtitle's name without " (phone)", and the role that voices them. */
 export const SPEAKERS: Readonly<Record<string, Role>> = {
   'Mama Lou': 'lou',
+  'Buyer': 'buyer',
   'Dex Moreau': 'dex',
   'Vera Salgado': 'vera',
   'Commuter': 'commuter',

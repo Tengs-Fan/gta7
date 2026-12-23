@@ -26,6 +26,7 @@ const PAD: Record<string, [onFoot: PadButton, inVehicle: PadButton]> = {
   H: ['l3', 'l3'], // horn
   M: ['back', 'back'], // map
   V: ['r3', 'r3'], // camera distance
+  C: ['r3', 'r3'], // look back (in a vehicle)
   P: ['start', 'start'], // pause
   Esc: ['start', 'start'],
   Tab: ['right', 'right'], // phone (on foot)
@@ -46,7 +47,7 @@ const NAMED = ['Esc', 'Space', 'Shift', 'Enter', 'Tab'];
 /** The keys a named mention stands for that can be rebound (Esc and Enter cannot). */
 const NAMED_CODES: Record<string, string> = { Space: 'Space', Shift: 'ShiftLeft', Tab: 'Tab' };
 /** Keys that '(X)' may name: the bound shortcuts only, so '(A)' in prose stays prose. */
-const PAREN = ['E', 'F', 'T', 'R', 'Q', 'H', 'M', 'V', 'P', 'Esc', 'Space', 'Shift', 'Tab'];
+const PAREN = ['E', 'F', 'T', 'R', 'Q', 'H', 'M', 'V', 'C', 'P', 'Esc', 'Space', 'Shift', 'Tab'];
 
 const KEY = `([A-Z]|${NAMED.join('|')})`;
 // One pass over all four forms, so a keycap written for one key is never read again as another

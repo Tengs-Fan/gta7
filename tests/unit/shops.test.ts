@@ -378,7 +378,7 @@ describe('a hold-up', () => {
     sim.events.on('shopAlarm', () => alarms++);
     holdUp(sim, shop, 0.2);
     expect(shop.robbery?.state).toBe('handsUp');
-    expect(shop.clerk!.act).toBe(1);
+    expect(shop.clerk!.shopAct).toBe(1);
     expect(shop.customers.every((o) => o.state === 'cower' || o.state === 'run')).toBe(true);
     // He looks away; the clerk goes on.
     step(sim, HANDS_UP + 0.5);
@@ -452,5 +452,7 @@ describe('a hold-up', () => {
       came = sim.playerDown || sim.characters.some((c) => c.isLaw && c.alive && place.contains(c.pos.x, c.pos.z));
     }
     expect(came).toBe(true);
+    // Staying in is no way to lose them.
+    expect(sim.wanted.evasions).toBe(0);
   });
 });

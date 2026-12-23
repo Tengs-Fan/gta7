@@ -1190,6 +1190,8 @@ describe('P32: table-driven numbers', () => {
         const punches = record(sim, 'melee');
         const punch = (c: Character) => {
           c.fireCooldown = 0;
+          // (Nobody strikes while he reels from a blow.)
+          c.staggerTimer = 0;
           sim.combat.melee(c);
         };
         const where = `garage ${gar.poi} wall at (${cx.toFixed(1)}, ${cz.toFixed(1)})`;

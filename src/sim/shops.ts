@@ -362,7 +362,7 @@ function clear(s: Shop): void {
 function release(c: Character): void {
   c.persistent = false;
   c.owner = 'ped';
-  c.act = 0;
+  c.shopAct = 0;
   c.sit = c.seatLift = 0;
   if (c.brain) c.brain.indoors = false;
 }
@@ -432,7 +432,7 @@ function updateHoldUp(sim: Sim, s: Shop, dt: number): void {
   const inRoom = sim.players.filter((slot) => !slot.down && s.within.has(slot.id));
   if (!clerk.alive || b.mode === 'flee' || b.mode === 'fight') {
     // Killed, run off or fighting: whoever did it has set the alarm off.
-    clerk.act = 0;
+    clerk.shopAct = 0;
     if (clerk.alive && !s.place.contains(clerk.pos.x, clerk.pos.z)) {
       release(clerk);
       s.clerk = null;
@@ -468,7 +468,7 @@ function updateHoldUp(sim: Sim, s: Shop, dt: number): void {
     // The bag is on the counter: he keeps his hands up until it is taken.
     b.mode = 'cower';
     b.modeTimer = 1;
-    clerk.act = 1;
+    clerk.shopAct = 1;
     const taker = inRoom.find((o) => o.character.state === 'normal' && Math.hypot(o.character.pos.x - s.place.till.x, o.character.pos.z - s.place.till.z) < TAKE);
     if (taker) {
       taker.progress.addMoney(s.bag);
@@ -497,7 +497,7 @@ function updateHoldUp(sim: Sim, s: Shop, dt: number): void {
   if (r.state === 'handsUp') {
     b.mode = 'cower';
     b.modeTimer = 1;
-    clerk.act = 1;
+    clerk.shopAct = 1;
     if (robber) stand(clerk, Math.atan2(robber.character.pos.x - clerk.pos.x, robber.character.pos.z - clerk.pos.z), dt);
     if (r.timer <= 0) {
       r.state = 'bagging';
@@ -508,7 +508,7 @@ function updateHoldUp(sim: Sim, s: Shop, dt: number): void {
     return;
   }
   b.mode = 'shop';
-  clerk.act = 2;
+  clerk.shopAct = 2;
   stand(clerk, Math.atan2(s.place.till.x - clerk.pos.x, s.place.till.z - clerk.pos.z), dt);
   if (r.timer <= 0) {
     r.state = 'bagged';
@@ -531,19 +531,19 @@ function updateClerk(sim: Sim, s: Shop, dt: number): void {
     b.mode = 'cower';
     b.modeTimer = 1;
     b.threat = null;
-    c.act = 0;
+    c.shopAct = 0;
     c.moveSpeed = 0;
     return;
   }
   b.mode = 'shop';
-  c.act = s.talk > 0 ? 3 : 0;
+  c.shopAct = s.talk > 0 ? 3 : 0;
   if (!walkTo(sim, c, p.clerk, 1.3, dt, 0.25)) return;
   // He looks at whoever is paying, else at the player if one is in, else at the shop.
   const paying = s.customers.find((o) => o.state === 'pay' && o.c.alive);
   const player = sim.players.find((o) => s.within.has(o.id));
   const at = paying?.c.pos ?? (player && Math.hypot(player.character.pos.x - c.pos.x, player.character.pos.z - c.pos.z) < 6 ? player.character.pos : null);
   stand(c, at ? Math.atan2(at.x - c.pos.x, at.z - c.pos.z) : p.clerk.heading, dt);
-  if (paying) c.act = c.act || 2;
+  if (paying) c.shopAct = c.shopAct || 2;
 }
 
 function updateCustomer(sim: Sim, s: Shop, o: Customer, dt: number): void {
@@ -592,7 +592,7 @@ function updateCustomer(sim: Sim, s: Shop, o: Customer, dt: number): void {
     case 'cower':
       b.mode = 'cower';
       b.modeTimer = 1;
-      c.act = 0;
+      c.shopAct = 0;
       c.moveSpeed = 0;
       if (!s.robbery && s.alarm <= 0 && s.within.size === 0) {
         b.mode = 'shop';
@@ -680,6 +680,8 @@ function updateShop(sim: Sim, s: Shop, dt: number): void {
     const pp = slot.pos();
     near = Math.min(near, Math.hypot(pp.x - s.place.door.x, pp.z - s.place.door.z));
   }
+  // Whoever stays in a shop that has rung its alarm is not lost to the police: they come in for him.
+  if (s.closing) for (const slot of sim.players) if (s.within.has(slot.id)) slot.wanted.told();
   s.talk = Math.max(0, s.talk - dt);
   s.alarm = Math.max(0, s.alarm - dt);
   if (s.shut > 0) {

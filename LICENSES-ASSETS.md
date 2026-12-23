@@ -96,6 +96,8 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | ph-palm_bark | palm_bark (Poly Haven texture, 1K) | Charlotte Baglioni | https://polyhaven.com/a/palm_bark | CC0 |  | tex.palm_bark.albedo, tex.palm_bark.normal |
 | bake-palmfrond | Palm frond laid out with scripts/assets/bake/palmfrond.py from the blades of Foliage001 | this project, from an ambientCG scan | https://ambientcg.com/a/Foliage001 | CC0 |  | tex.palm_frond.albedo |
 | own-bikes | The motorbikes, modelled by scripts/assets/bikes (sport.py, scooter.py) in Blender's Python | this project | scripts/assets/bikes/sport.py | CC0 |  | veh.bike.scooter, veh.bike.sportbike |
+| own-boats | The boats, modelled by scripts/assets/boats (boatkit.py) in Blender's Python | this project | scripts/assets/boats/boatkit.py | CC0 |  | veh.boat.cruiser, veh.boat.dinghy, veh.boat.speedboat |
+| own-helicopter | The police helicopter, modelled by scripts/assets/heli (heli.py) in Blender's Python | this project | scripts/assets/heli/heli.py | CC0 |  | air.helicopter |
 | ph-pine_bark | pine_bark (Poly Haven texture, 1K) | Dimitrios Savva | https://polyhaven.com/a/pine_bark | CC0 |  | tex.pine_bark.albedo |
 | ph-rock_face_03 | rock_face_03 (Poly Haven texture, 1K) | Dario Barresi, Rico Cilliers | https://polyhaven.com/a/rock_face_03 | CC0 |  | tex.rock_face_03.albedo |
 | ph-dry_ground_rocks | dry_ground_rocks (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/dry_ground_rocks | CC0 |  |  |
@@ -105,6 +107,7 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | bake-conifer | Conifer boughs laid out with scripts/assets/bake/conifer.py from the twigs of fir_tree_01 | this project, from a Poly Haven model | https://polyhaven.com/a/fir_tree_01 | CC0 |  | tex.conifer.albedo |
 | bake-tufts | Grass clumps cut with scripts/assets/bake/tufts.py from grass_medium_01 | this project, from a Poly Haven model | https://polyhaven.com/a/grass_medium_01 | CC0 |  | tex.tufts.albedo |
 | bake-land | Dirt, rock and needle floor packed with scripts/assets/bake/land.py from dry_ground_rocks, rock_face_03 and forrest_ground_03 | this project, from Poly Haven textures | https://polyhaven.com/a/dry_ground_rocks | CC0 |  | tex.land.orm |
+| bake-ranges | Mountains worn by simulated rain with scripts/assets/bake/ranges.py | this project | scripts/assets/bake/ranges.py | CC0 |  | tex.ranges.albedo, tex.ranges.normal, tex.ranges.orm |
 
 ## People
 

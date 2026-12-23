@@ -1,6 +1,7 @@
 // Sky dome (clouds, stars, moon, hills across the bay), sun/moon lighting, fog, environment map and the ocean.
 
 import * as THREE from 'three';
+import { farRange } from './farRange';
 import { clamp, lerp, smoothstep } from '../core/math';
 import { darkness, sunIntensity } from '../sim/clock';
 import type { WeatherState } from '../sim/weather';
@@ -862,6 +863,12 @@ export class Environment {
     this.sky.frustumCulled = false;
     this.sky.renderOrder = 1000;
     scene.add(this.sky);
+    // The mountains across the bay, in place of the hills the sky paints without them.
+    const range = this.software ? null : farRange(this.sky);
+    if (range) {
+      this.sky.add(range);
+      this.skyMat.defines.FAR_RANGE = 1;
+    }
 
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
     this.sun.castShadow = true;

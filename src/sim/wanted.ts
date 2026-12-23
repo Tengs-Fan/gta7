@@ -241,6 +241,12 @@ export class WantedSystem {
     sim.events.emit('wanted', { level, previous: prev, ...this.slot.tag });
   }
 
+  /** The police know where he is without seeing him: the robber still in the shop whose alarm rings (shops.ts). */
+  told(): void {
+    const p = this.slot.pos();
+    if (this.level > 0) this.see(p.x, p.z);
+  }
+
   private see(x: number, z: number): void {
     this.lastSeen = this.sim.time;
     this.lastSeenX = x;

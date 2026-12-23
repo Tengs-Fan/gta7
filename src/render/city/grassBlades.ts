@@ -7,6 +7,7 @@ import { CURB_H } from '../../world/constants';
 import { hashInts, type CityLayout } from '../../world/layout';
 import { riseAt } from '../../world/terrain';
 import { housePaving } from './houses';
+import { offLawn } from './parkMap';
 import { vergesOf } from './verges';
 
 const TILE = 8;
@@ -140,7 +141,7 @@ export class GrassBlades {
         // Clear of the lawn's rim by a hand's breadth, less some stragglers.
         const rim = 0.02 + 0.1 * unit(i, j, 3);
         const l = lawns.find((q) => x > q.minX + rim && x < q.maxX - rim && z > q.minZ + rim && z < q.maxZ - rim);
-        if (!l || houses.some((q) => x > q.minX && x < q.maxX && z > q.minZ && z < q.maxZ)) continue;
+        if (!l || houses.some((q) => x > q.minX && x < q.maxX && z > q.minZ && z < q.maxZ) || offLawn(this.layout, x, z)) continue;
         tufts.push({ x, z, h: unit(i, j, 4), tall: l.tall });
       }
     }

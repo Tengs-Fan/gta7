@@ -87,6 +87,12 @@ const RULES: readonly Rule[] = [
     when: (sim, me) => calm(sim, me) && me.wanted.starCause === 'always',
   },
   {
+    id: 'lookBack',
+    text: 'Hold <kbd>C</kbd> to see who is behind you.',
+    duration: 6,
+    when: (_sim, me) => me.wanted.level > 0 && !me.down && me.character.vehicle?.driver === me.character && me.character.vehicle.speed > 6,
+  },
+  {
     id: 'wanted',
     text: 'Break line of sight and leave the search area, or drive into a Spray Shack (S on the radar).',
     duration: 8,
@@ -121,8 +127,7 @@ const RULES: readonly Rule[] = [
     id: 'gunshop',
     text: 'Bang Bang Guns, the G on your radar: guns, body armor and first aid. Whatever you buy is yours to keep.',
     duration: 7,
-    // (On the way to one: at its counter there is nothing left to say.)
-    when: (sim, me) => calm(sim, me) && me.id === 0 && me.wanted.level === 0 && !sim.world.places.containing(me.pos().x, me.pos().z) && me.progress.money >= WEAPONS.pistol.price && sim.interactions.markers.some((m) => m.kind === 'gunshop' && near(me, m.x, m.z, 35)),
+    when: (sim, me) => calm(sim, me) && me.id === 0 && me.wanted.level === 0 && me.progress.money >= WEAPONS.pistol.price && sim.interactions.markers.some((m) => m.kind === 'gunshop' && near(me, m.x, m.z, 35)),
   },
   {
     id: 'garage',

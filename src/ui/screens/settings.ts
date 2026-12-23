@@ -129,7 +129,7 @@ export function showSettings(ctx: MenuCtx): void {
   slider('Mouse sensitivity', 'sensitivity', 0.2, 3, 0.05, 0.1, (v) => v.toFixed(2));
   slider('Field of view', 'fov', 55, 90, 1, 5, (v) => `${v}°`);
   // On / off rows: a checkbox, with its state spelled out in the value column like the sliders'.
-  const toggle = (label: string, key: 'invertY' | 'hints' | 'lightningFlashes' | 'cameraShake') => {
+  const toggle = (label: string, key: 'invertY' | 'hints' | 'lightningFlashes' | 'cameraShake' | 'reducedMotion') => {
     const row = h('div', 'setting');
     const box = h('input');
     box.type = 'checkbox';
@@ -198,6 +198,7 @@ export function showSettings(ctx: MenuCtx): void {
   choice('FPS cap', 'fpsCap', FPS_CAPS, (v) => (v === 0 ? 'Unlimited' : `${v} FPS`));
   choice('Subtitle size', 'subtitleSize', SUBTITLE_SIZES, (v) => v.charAt(0).toUpperCase() + v.slice(1));
   toggle('Camera shake', 'cameraShake');
+  toggle('Reduced motion', 'reducedMotion');
   const keysRow = h('div', 'setting setting-link');
   keysRow.append(h('span', '', 'Key bindings'), h('span', 'setting-go', 'Change keyboard keys ›'), h('span', '', ''));
   keysRow.addEventListener('click', () => {

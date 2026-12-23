@@ -175,7 +175,7 @@ const shadowPlay: MissionDef = {
     const sim = m.sim;
     const spots = chapter2Spots(sim.world);
     clearLeftovers(m);
-    yield* m.intro([
+    yield* m.meet([
       [VERA, 'So you are the one who emptied the First Azura. Dex talks too much, but he was right about you.'],
       [VERA, 'A Tiburones courier leaves from up the street. Follow him to his buyer. Close enough to see, never close enough to be seen.'],
     ]);
@@ -275,12 +275,14 @@ const roomService: MissionDef = {
     const sim = m.sim;
     const hotel = chapter2Spots(sim.world).vera;
     clearLeftovers(m);
-    yield* m.intro([
+    yield* m.meet([
       [VERA, 'The sergeant told the Tiburones who was watching. Now they are coming here. To my hotel.'],
       [VERA, 'Take this and hold the door. Nobody walks into Hotel Salgado without a reservation.'],
-    ]);
+    ], { gift: 'gun' });
     m.givePlayer('smg', 300);
     sim.player.armor = 100;
+    // She has gone in, and comes back out when it is over.
+    sim.missions.people.setIndoors('vera', true);
     let attackers: Character[] = [];
     const up = (c: Character) => !c.removed && c.alive;
     let held = 0;
@@ -329,7 +331,8 @@ const roomService: MissionDef = {
     m.unwatch(tactics);
     m.counter = null;
     m.complete();
-    yield* m.say(VERA, 'Not one of them got through the door. I like you, Kai. I have a buyer who will like you too.');
+    sim.missions.people.setIndoors('vera', false);
+    yield* m.inPerson([[VERA, 'Not one of them got through the door. I like you, Kai. I have a buyer who will like you too.']], { gift: 'cash' });
   },
 };
 

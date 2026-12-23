@@ -187,7 +187,8 @@ describe('a car shoved or rammed off the side of the pier or the marina deck ove
   });
 
   it('a car rammed side-on off the pier by a police car drives away', () => {
-    // A cruiser coming at 16 m/s from the deck's middle shoves the player's car over the south edge, at the beach end.
+    // A cruiser coming at 12 m/s from the deck's middle shoves the player's car over the south edge, at the beach end (at
+    // 16 the blow throws it clear of the deck: it comes to rest a car's length off).
     const ram = (): { sim: Sim; v: Vehicle } => {
       const sim = makeSim({ police: false });
       const v = sim.spawnVehicle('sedan', 506, 45.8, Math.PI / 2);
@@ -195,7 +196,7 @@ describe('a car shoved or rammed off the side of the pier or the marina deck ove
       placeInCar(sim, v);
       const cop = sim.spawnVehicle('police', 506, 36.8, 0);
       cop.pos.y = sim.world.groundHeight(506, 36.8);
-      cop.vel.z = 16;
+      cop.vel.z = 12;
       step(sim, 4);
       sim.removeVehicle(cop);
       return { sim, v };

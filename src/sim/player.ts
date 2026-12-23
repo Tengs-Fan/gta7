@@ -1,7 +1,7 @@
 // Turns PlayerInput into player character / vehicle behaviour.
 
 import { circleVsObb, makeContact } from '../core/collision';
-import { clamp, moveAngleTowards, moveTowards, smoothstep, wrapAngle } from '../core/math';
+import { clamp, lerp, moveAngleTowards, moveTowards, smoothstep, wrapAngle } from '../core/math';
 import { throwDamage } from './bikes';
 import { SWIM_SPEED } from './characterPhysics';
 import { BOARD_REACH, BOARD_RISE, entryRoute, entryRouteClear, entryWorld, findEnterable, type EntryPoint } from './entry';
@@ -24,6 +24,10 @@ const obb = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
 const CONVERGE_FROM = 3;
 const CONVERGE_FULL = 1;
 const CONVERGE_RATE = 9.5;
+/** With the walk key held (m/s): the pace of the people about him. */
+export const WALK_SPEED = 1.6;
+/** ...and crouched, low behind a car or a wall. */
+export const CROUCH_SPEED = 2.1;
 
 
 export class PlayerController {
@@ -142,8 +146,11 @@ export class PlayerController {
     // Only the aim button zooms in and slows the walk; hip fire keeps the view and the pace.
     p.aimZoom = !swimming && input.aim;
 
-    let speed = swimming ? SWIM_SPEED : input.sprint ? 7.4 : 4.3;
-    if (p.aimZoom) speed = input.sprint ? 4.3 : 2.8;
+    let speed = swimming ? SWIM_SPEED : input.sprint ? 7.4 : input.walk ? WALK_SPEED : 4.3;
+    if (p.aimZoom) speed = input.sprint ? 4.3 : input.walk ? WALK_SPEED : 2.8;
+    // (He gets up to sprint, to jump and to use his fists.)
+    p.crouching = input.crouch && !swimming && !(input.sprint && m > 0.05) && !input.jump && !(p.punchTimer > 0);
+    if (p.crouch > 0.3) speed = Math.min(speed, p.aimZoom ? 1.4 : input.walk ? 1.1 : CROUCH_SPEED);
     p.moveX = dx;
     p.moveZ = dz;
     p.moveSpeed = m > 0.05 ? speed * m : 0;
@@ -152,8 +159,12 @@ export class PlayerController {
     const aimYaw = wrapAngle(rayYaw + this.convergeAim(p, input, rayYaw, p.aiming && gun, dt));
     p.aimYaw = aimYaw;
     p.aimPitch = Math.asin(clamp(input.aimDir.y, -1, 1));
-    if (p.aiming || p.punchTimer > 0) p.heading = moveAngleTowards(p.heading, aimYaw, 16 * dt);
-    else if (m > 0.05) p.heading = moveAngleTowards(p.heading, Math.atan2(dx, dz), 11 * dt);
+    const foe = swimming ? null : sim.combat.foe(p);
+    if (foe) {
+      p.heading = moveAngleTowards(p.heading, Math.atan2(foe.pos.x - p.pos.x, foe.pos.z - p.pos.z), 20 * dt);
+      sim.combat.stepIn(p, foe, dt);
+    } else if (p.aiming || p.punchTimer > 0) p.heading = moveAngleTowards(p.heading, aimYaw, 16 * dt);
+    else if (m > 0.05) p.heading = moveAngleTowards(p.heading, Math.atan2(dx, dz), (swimming ? 11 : lerp(9, 7, smoothstep(2, 6, p.speed))) * dt);
 
     if (input.jump && !swimming) p.wantJump = true;
 

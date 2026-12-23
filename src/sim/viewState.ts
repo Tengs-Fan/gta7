@@ -44,7 +44,9 @@ export interface PlayerView {
   readonly slot?: number;
 }
 
-export type MissionView = Pick<MissionSystem, 'active' | 'defs' | 'offers' | 'retryOffer' | 'retryMenuOffer' | 'retryAfterCops'>;
+export type MissionView = Pick<MissionSystem, 'active' | 'defs' | 'offers' | 'retryOffer' | 'retryMenuOffer' | 'retryAfterCops'> &
+  /** The scene being played with a contact, and a new game's opening (optional: a multiplayer game has neither). */
+  Partial<Pick<MissionSystem, 'scene' | 'opening'>>;
 export type ActivitiesView = Pick<Activities, 'busy' | 'job' | 'objectives' | 'status' | 'streetRunCourses' | 'jobPrompt'>;
 export type InteractionsView = Pick<Interactions, 'markers' | 'current' | 'canSave' | 'prompt' | 'priceOf' | 'buy'>;
 /** Throws in flight and ground fires are optional: a view without them draws none. */

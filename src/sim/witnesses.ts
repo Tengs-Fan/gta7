@@ -31,7 +31,7 @@ export const CALLER_COLOR = 0xffa31a;
  * whichever player the call is about.
  */
 export function callers(view: { readonly characters: readonly Character[] }): Character[] {
-  return view.characters.filter((c) => c.phoneTimer > 0 && c.alive && !c.removed);
+  return view.characters.filter((c) => c.phoneTimer > 0 && c.alive && !c.removed && !c.isPlayer);
 }
 
 /** The callers as objective markers, which the renderer draws as an arrow over each one's head. */
