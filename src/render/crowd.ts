@@ -160,6 +160,8 @@ interface GunState {
   hasHeld: boolean;
   /** How far he has got up from the one seat of a cab to shoot out of its window (0..1). */
   up: number;
+  /** How far the barrel is swung down out of a wall's way (0..1). */
+  tuck: number;
   reloading: boolean;
   empty: boolean;
   gun: THREE.Matrix4;
@@ -167,10 +169,15 @@ interface GunState {
   drawn: number;
 }
 
+/** Where along a gun carried low (grip to muzzle, and a little past it) a wall is looked for, how fast (1/s) it swings down out of one, and how far short (rad) of straight down. */
+const TUCK_AT = [0.55, 1.08] as const;
+const TUCK_RATE = 5;
+const TUCK_LEFT = 0.16;
+
 function makeGunState(): GunState {
   return {
     last: 0, fired: NaN, frame: 0, age: Infinity, n: 0, weapon: 'fists', raise: false, mode: '', from: new THREE.Matrix4(), ease: Infinity, easeTime: 1,
-    held: new THREE.Matrix4(), hasHeld: false, up: 0, reloading: false, empty: false, gun: new THREE.Matrix4(), muzzle: new THREE.Vector3(), drawn: -1,
+    held: new THREE.Matrix4(), hasHeld: false, up: 0, tuck: 0, reloading: false, empty: false, gun: new THREE.Matrix4(), muzzle: new THREE.Vector3(), drawn: -1,
   };
 }
 
@@ -1472,7 +1479,7 @@ export class CrowdView {
       s.mode = '';
       s.ease = Infinity;
       s.hasHeld = false;
-      s.up = 0;
+      s.up = s.tuck = 0;
       s.reloading = reloading(c);
       s.empty = false;
       s.drawn = -1;
@@ -2801,6 +2808,25 @@ export class CrowdView {
     return true;
   }
 
+  /** `m`, a long gun carried across the body, its barrel swung down about the grip where it would stand in a wall or a door's frame. */
+  private tucked(m: THREE.Matrix4, st: GunState, gun: Gun, low: boolean): void {
+    const { grip, tip } = WEAPON_POINTS[gun];
+    let into = false;
+    for (const k of low ? TUCK_AT : []) {
+      const at = S.pa.set(lerp(grip.x, tip.x, k), lerp(grip.y, tip.y, k), lerp(grip.z, tip.z, k)).applyMatrix4(m);
+      if (this.boarding.blocked?.(at.x, at.y, at.z)) into = true;
+    }
+    st.tuck = moveTowards(st.tuck, into ? 1 : 0, this.dt * TUCK_RATE);
+    if (!(st.tuck > 0)) return;
+    const hold = S.pa.set(grip.x, grip.y, grip.z).applyMatrix4(m);
+    const dir = S.pb.setFromMatrixColumn(m, 2).normalize();
+    const turn = Math.max(0, Math.acos(clamp(-dir.y, -1, 1)) - TUCK_LEFT) * smoothstep(0, 1, st.tuck);
+    // (About the level axis across the barrel, from the way it points towards the floor.)
+    S.qa.setFromAxisAngle(dir.set(dir.z, 0, -dir.x).normalize(), turn);
+    S.carry.makeRotationFromQuaternion(S.qa).setPosition(hold.x, hold.y, hold.z).multiply(S.carry2.makeTranslation(-hold.x, -hold.y, -hold.z));
+    m.premultiply(S.carry);
+  }
+
   /** A gun in a scanned body's hands, drawn; whether both are on it. */
   private gunInHands(c: Character, b: Body, t: Trunk, w: WeaponPose, kick: number, aim: boolean): boolean {
     const { left, up, fwd, pole } = S;
@@ -2822,6 +2848,7 @@ export class CrowdView {
       }
     }
     this.eased(m, c, t, st, gun, low ? 'lowered' : w.mode);
+    this.tucked(m, st, gun, low && gun !== 'pistol');
     this.kicked(m, gun, c, kick, st.n);
     const act = actionAt(gun, st.age, S.act);
     const mag = S.mag.set(0, 0, 0);

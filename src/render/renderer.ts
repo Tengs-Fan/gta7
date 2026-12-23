@@ -4,6 +4,7 @@ import { ActivityFxView } from './activityFx';
 import { SiteView } from './siteView';
 import * as THREE from 'three';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import type { Beacon } from './city/placeView';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import type { Character, Vehicle } from '../sim/entities';
 import { lampDarkness, lampsLit } from '../sim/lamps';
@@ -1383,6 +1384,13 @@ export class GameRenderer {
     }
   }
 
+  /** The light bars that flash about the camera, in the colour they show now (as vehicleView.ts has them). */
+  private lightBars(sim: ViewState): Beacon[] {
+    const cam = this.cameraCtl.camera.position;
+    const red = Math.floor(this.time * 6) % 2 === 0;
+    return sim.vehicles.filter((v) => v.siren && !v.removed && !v.destroyed && Math.hypot(v.pos.x - cam.x, v.pos.z - cam.z) < 70).map((v) => ({ x: v.pos.x, y: v.pos.y + v.spec.height + 0.1, z: v.pos.z, red }));
+  }
+
   /** Mirrors the sim (if any) and renders one frame. */
   render(dt: number, aiming: boolean): void {
     if (this.contextLost) return;
@@ -1493,7 +1501,7 @@ export class GameRenderer {
     const rooms = this.city.rooms;
     if (rooms) {
       const afoot = sim ? sim.characters.filter((c) => !c.vehicle && Math.abs(c.pos.x - cam.position.x) < 60 && Math.abs(c.pos.z - cam.position.z) < 60).map((c) => c.pos) : [];
-      rooms.update(dt, cam, this.canyon ? this.env.frame : null, this.renderer, afoot, (p) => (sim ? (shopSeen(sim, p) ?? bankSeen(sim, p)) : null));
+      rooms.update(dt, cam, this.canyon ? this.env.frame : null, this.renderer, afoot, (p) => (sim ? (shopSeen(sim, p) ?? bankSeen(sim, p)) : null), sim ? this.lightBars(sim) : []);
       this.env.roomEye = rooms.inside ? ROOM_EYE : 0;
     }
     this.syncLightPool();

@@ -24,7 +24,7 @@ import { vehicleObb } from '../../src/sim/vehiclePhysics';
 import { Hud } from '../../src/ui/hud';
 import { MapImage } from '../../src/ui/mapRender';
 import { Menus, type MenuHost } from '../../src/ui/menus';
-import { placeInCar, roadPoint, step, world } from './helpers';
+import { placeInCar, roadPoint, step, world, teleport } from './helpers';
 
 vi.mock('../../src/render/renderer', async () => {
   const { CameraController: Cam } = await import('../../src/render/camera');
@@ -5013,6 +5013,21 @@ describe('San Azura driving HUD', () => {
     expect(el.drive!.classList.contains('hidden')).toBe(true);
     expect(unglued(el.quickControls!.innerHTML)).toContain('Enter car');
     expect(el.quickControls!.innerHTML).not.toContain('Handbrake');
+  });
+
+  it('offers a car on the controls line in the street, not in a shop', () => {
+    const { el, sim, update } = rig();
+    update();
+    expect(unglued(el.quickControls!.innerHTML)).toContain('Enter car');
+    const place = sim.world.places.list[0]!;
+    const s = place.at(place.plan.w / 2, place.plan.d / 2);
+    teleport(sim, s.x, s.z);
+    update();
+    expect(unglued(el.quickControls!.innerHTML)).toContain('Sprint');
+    expect(unglued(el.quickControls!.innerHTML)).not.toContain('Enter car');
+    teleport(sim, place.outside.x, place.outside.z);
+    update();
+    expect(unglued(el.quickControls!.innerHTML)).toContain('Enter car');
   });
 
   it('the controls line fades once read and comes back when the controls change', () => {

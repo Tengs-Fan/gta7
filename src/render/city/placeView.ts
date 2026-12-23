@@ -39,6 +39,24 @@ const LAMP_COLOR = new THREE.Color(1, 0.94, 0.84);
 /** By day, beside the daylight at the window, the same lamps look white: the day's grade is the warmer one. */
 const LAMP_COLOR_DAY = new THREE.Color(0.96, 1, 1.04);
 
+/** Police cars whose lights fall into the bank through its front, from how near its doors (m), and how strongly by day and by night. */
+const BEACONS = 3;
+const BEACON_REACH = 26;
+const BEACON_DAY = 1.5;
+const BEACON_NIGHT = 1.9;
+/** How fast (1/s) a colour comes and goes on the walls: softer than the lamps themselves flash. */
+const BEACON_FADE = 14;
+const BEACON_RED = new THREE.Color(1, 0.05, 0.03);
+const BEACON_BLUE = new THREE.Color(0.06, 0.2, 1);
+
+/** A light bar in the street: where it is, and which of its colours is lit. */
+export interface Beacon {
+  x: number;
+  y: number;
+  z: number;
+  red: boolean;
+}
+
 /** What of a shop's state its room shows. */
 export interface RoomState {
   shut: boolean;
@@ -95,6 +113,37 @@ varying vec3 vWorld;
 varying vec3 vN;
 flat varying vec3 vMat;
 ${ROOM_MIRROR_GLSL}
+#ifdef BEACONS
+uniform vec4 uBeacon[BEACONS];
+uniform vec3 uBeaconColor[BEACONS];
+// The front in the room's plan: where its corner is, and the way along it.
+uniform vec4 uFront;
+uniform vec2 uBays[BAYS];
+uniform vec2 uBayTop;
+// The light of the police's cars in the street through the front's windows and doors, a patch of it from each.
+vec3 beacons(vec3 n) {
+  vec3 sum = vec3(0.0);
+  float dp = dot(vWorld.xz - uFront.xy, vec2(uFront.w, -uFront.z));
+  float xp = dot(vWorld.xz - uFront.xy, uFront.zw);
+  for (int i = 0; i < BEACONS; i++) {
+    if (uBeacon[i].w <= 0.0) continue;
+    vec3 to = uBeacon[i].xyz - vWorld;
+    float r = length(to);
+    float dl = dot(uBeacon[i].xz - uFront.xy, vec2(uFront.w, -uFront.z));
+    float k = dp / max(dp - dl, 0.01);
+    float x = mix(xp, dot(uBeacon[i].xz - uFront.xy, uFront.zw), k);
+    float y = mix(vWorld.y, uBeacon[i].y, k);
+    float soft = 0.05 + 0.03 * dp;
+    float open = 0.0;
+    for (int b = 0; b < BAYS; b++) open += smoothstep(uBays[b].x - soft, uBays[b].x + soft, x) * (1.0 - smoothstep(uBays[b].y - soft, uBays[b].y + soft, x));
+    open *= smoothstep(uBayTop.x - soft, uBayTop.x + soft, y) * (1.0 - smoothstep(uBayTop.y - soft, uBayTop.y + soft, y)) * step(0.0, dp);
+    float face = clamp(dot(to, n) / r * 0.85 + 0.15, 0.0, 1.0);
+    // (And a little of it everywhere, off all it falls on.)
+    sum += uBeaconColor[i] * uBeacon[i].w * (open * face / (1.0 + r * r / 140.0) + 0.0025 * step(0.0, dp));
+  }
+  return sum;
+}
+#endif
 void main() {
   bool goods = vMat.x > 31.5;
   vec3 a = goods ? texture2D(uGoods, vUv).rgb : texture(uSurfaces, vec3(vUv, vMat.x)).rgb;
@@ -116,6 +165,9 @@ void main() {
   if (n.y > 0.9 && vWorld.y < uRoomMin.y + 0.05) {
     for (int i = 0; i < ${FEET}; i++) light *= 1.0 - uFeet[i].z * exp(-dot(vWorld.xz - uFeet[i].xy, vWorld.xz - uFeet[i].xy) * 9.0);
   }
+  #ifdef BEACONS
+  light += beacons(n);
+  #endif
   vec3 c = a * light + a * vTint.a * uGlow * uRoomLamps;
   if (uMirror > 0.5 && vMat.y > 0.02) {
     vec3 v = normalize(vWorld - cameraPosition);
@@ -148,6 +200,8 @@ interface Uniforms extends RoomMirror {
   uMirror: { value: number };
   uDay: { value: THREE.Vector3 };
   uFeet: { value: THREE.Vector3[] };
+  uBeacon: { value: THREE.Vector4[] };
+  uBeaconColor: { value: THREE.Color[] };
 }
 
 interface Door {
@@ -359,7 +413,16 @@ export class PlaceViews {
         uMirror: { value: 0 },
         uDay: { value: new THREE.Vector3() },
         uFeet: { value: Array.from({ length: FEET }, () => new THREE.Vector3()) },
+        uBeacon: { value: Array.from({ length: BEACONS }, () => new THREE.Vector4()) },
+        uBeaconColor: { value: Array.from({ length: BEACONS }, () => new THREE.Color()) },
       };
+      if (place.spec.kind === 'bank') {
+        const { windows, door, front: f } = (place as Place<'bank'>).plan;
+        const o = place.at(0, 0);
+        u.uFront = { value: new THREE.Vector4(o.x, o.z, place.ux * place.scale, place.uz * place.scale) };
+        u.uBays = { value: [...windows, [door.x - door.half, door.x + door.half]].map(([a, b]) => new THREE.Vector2(a, b)) };
+        u.uBayTop = { value: new THREE.Vector2(place.floor + f.bulk, place.floor + f.top) };
+      }
       const c = place.at(place.plan.w * 0.5, place.plan.d * 0.42);
       u.uRoomEye.value.set(c.x, place.floor + 1.6, c.z);
       const put = (geo: THREE.BufferGeometry, mat: THREE.Material, name: string): THREE.Mesh => {
@@ -416,6 +479,7 @@ export class PlaceViews {
     mat.polygonOffsetUnits = -4;
     mat.name = 'shop-room';
     mat.onBeforeCompile = (shader) => patchBuildingFog(shader, this.bu);
+    if (v.u.uBays) mat.defines = { BEACONS, BAYS: (v.u.uBays.value as unknown[]).length };
     mat.customProgramCacheKey = () => 'gta7-shop-room';
     v.u.uGoods!.value = this.sheets!.goods;
     v.u.uSurfaces!.value = this.sheets!.surfaces;
@@ -482,6 +546,18 @@ export class PlaceViews {
     loads.geometry.setDrawRange(0, load * s.loads);
   }
 
+  /** The nearest light bars in the street before the bank. */
+  private wash(v: View, beacons: readonly Beacon[], night: number, dt: number): void {
+    const { door } = v.place;
+    const away = (b: Beacon) => Math.hypot(b.x - door.x, b.z - door.z);
+    const list = beacons.filter((b) => away(b) < BEACON_REACH && v.place.local(b.x, b.z).d < -1).sort((a, b) => away(a) - away(b));
+    v.u.uBeacon.value.forEach((u, i) => {
+      const b = list[i];
+      u.set(b?.x ?? 0, b?.y ?? 0, b?.z ?? 0, b ? BEACON_DAY + (BEACON_NIGHT - BEACON_DAY) * night : 0);
+      if (b) v.u.uBeaconColor.value[i]!.lerp(b.red ? BEACON_RED : BEACON_BLUE, 1 - Math.exp(-dt * BEACON_FADE));
+    });
+  }
+
   /** The room as its own gloss sees it: six small pictures, once (larger where a looking glass hangs). */
   private reflect(v: View, renderer: THREE.WebGLRenderer): void {
     const target = new THREE.WebGLCubeRenderTarget(v.place.spec.kind === 'clothes' ? 512 : 128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
@@ -506,7 +582,7 @@ export class PlaceViews {
   }
 
   /** Per frame, before the scene is drawn: which rooms are drawn, their light, their doors. */
-  update(dt: number, cam: THREE.Camera, frame: CanyonFrame | null, renderer: THREE.WebGLRenderer, people: Iterable<{ x: number; y: number; z: number }>, state: (p: Place<RoomKind>) => RoomState | null): void {
+  update(dt: number, cam: THREE.Camera, frame: CanyonFrame | null, renderer: THREE.WebGLRenderer, people: Iterable<{ x: number; y: number; z: number }>, state: (p: Place<RoomKind>) => RoomState | null, beacons: readonly Beacon[] = []): void {
     const { x, y, z } = cam.position;
     const night = this.nu.night.value;
     this.inside = null;
@@ -547,6 +623,7 @@ export class PlaceViews {
       }
       if (!near) continue;
       if (!v.u.uMirror.value) this.reflect(v, renderer);
+      if (v.moving) this.wash(v, beacons, night, dt);
       if (p.contains(x, z, 0.05) && y < p.ceiling) this.inside = p;
       const feet = at.filter((c) => p.contains(c.x, c.z)).slice(0, FEET);
       v.u.uFeet.value.forEach((f, i) => (feet[i] ? f.set(feet[i].x, feet[i].z, 0.6) : f.set(0, 0, 0)));
@@ -563,6 +640,10 @@ export class PlaceViews {
       frame.roomMax.set(maxX, maxZ, nearest.place.ceiling);
       const l = nearest.u.uRoomLamps.value;
       frame.roomLight.set(l.r, l.g, l.b).multiplyScalar(Math.PI * 1.25);
+      nearest.u.uBeacon.value.forEach((b, i) => {
+        const c = nearest!.u.uBeaconColor.value[i]!;
+        if (b.w > 0) frame.roomLight.x += c.r * b.w * 0.05, frame.roomLight.y += c.g * b.w * 0.05, frame.roomLight.z += c.b * b.w * 0.05;
+      });
     } else frame.roomLight.set(0, 0, 0);
   }
 
