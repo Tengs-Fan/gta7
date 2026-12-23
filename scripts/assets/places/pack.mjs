@@ -71,7 +71,7 @@ for (const kind of kinds) {
   await doc.transform(reorder({ encoder: MeshoptEncoder, target: 'size' }));
   const glb = await io.writeBinary(doc);
   fs.writeFileSync(path.join(out, `${kind}.glb`), glb);
-  const light = await sharp(path.join(src, `${kind}_light.png`)).removeAlpha().webp({ quality: 88, smartSubsample: true, effort: 6 }).toBuffer();
+  const light = await sharp(path.join(src, `${kind}_light.png`)).removeAlpha().webp({ quality: kind === 'bank' ? 84 : 88, smartSubsample: true, effort: 6 }).toBuffer();
   fs.writeFileSync(path.join(out, `${kind}_light.webp`), light);
   console.log(kind, n, 'vertices', (glb.length / 1024).toFixed(0), 'KB, light', (light.length / 1024).toFixed(0), 'KB');
 }

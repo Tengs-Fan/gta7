@@ -242,6 +242,8 @@ Each kind of shop is one room, modelled and lit in Blender (`scripts/assets/plac
 - People and what they carry are lit by the nearest room's lamps while inside it: the canyon light's probe carries the room's box and its light (`GTA7_ROOM_LIGHT`), and the chunk in `interiorLight.ts` puts it in place of the sky's.
 - The eye opens to `ROOM_EYE` as the camera comes in.
 - On foot in a room the camera stays low over the shoulder until the boom is under 0.72 m (`PERCH_FAR_ROOM`), instead of going up under the ceiling, and the open door lets the boom out only while the player is within 1.6 m of it (`shopDoorStop`).
+- The rooms are drawn into High's occlusion pass like any wall: left out of it, the shade of the buildings behind them shows on their walls.
+- The bank's room is lit on a map of 1536 x 3072, and its gate, its vault's door and its money are draws of their own that `PlaceViews.move` sets; the money is one draw whose range shrinks with the loads left.
 - The software renderer keeps the painted fronts.
 
 ### Buildings at night
