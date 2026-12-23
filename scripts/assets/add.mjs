@@ -28,7 +28,8 @@ const texture = (set, map, buffer, width, height, license) =>
 
 for (const def of streetSets) for (const m of await buildTextureSet(def)) texture(def.set, m.map, m.buffer, m.width, m.height, def.license);
 for (const def of bakedMaps) {
-  const img = sharp(srcPath(def.src)).webp({ quality: def.quality, alphaQuality: 90, effort: 6, smartSubsample: false });
+  const src = sharp(srcPath(def.src));
+  const img = (def.size ? src.resize(def.size, def.size, { kernel: 'lanczos3' }) : src).webp({ quality: def.quality, alphaQuality: 90, effort: 6, smartSubsample: false });
   const { data, info } = await img.toBuffer({ resolveWithObject: true });
   texture(def.set, def.map, data, info.width, info.height, def.license);
 }

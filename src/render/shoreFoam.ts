@@ -5,13 +5,13 @@ import { assets } from './assets';
 
 /**
  * Foam as threads: which of a pixel at world p is white where foam covers a share c of the water (tex.shore_foam, whose
- * values are ranked, at two scales turned from each other); past a few centimetres a pixel (px, m) its mean, c itself.
+ * values are ranked, at two scales turned from each other, or one for the lower tiers' sand); past a few centimetres a pixel (px, m) its mean, c itself.
  */
-export const FOAM_LACE_GLSL = /* glsl */ `
+export const foamLaceGlsl = (scales: 1 | 2): string => /* glsl */ `
 uniform sampler2D uFoamTex;
 float foamLace(vec2 p, float c, float px) {
-  float v = texture2D(uFoamTex, p * 0.19).r * 0.62 + texture2D(uFoamTex, mat2(0.8, 0.6, -0.6, 0.8) * p * 0.47 + 0.3).r * 0.38;
-  v = clamp((v - 0.5) * 1.35 + 0.5, 0.0, 1.0);
+${scales === 2 ? `  float v = texture2D(uFoamTex, p * 0.19).r * 0.62 + texture2D(uFoamTex, mat2(0.8, 0.6, -0.6, 0.8) * p * 0.47 + 0.3).r * 0.38;
+  v = clamp((v - 0.5) * 1.35 + 0.5, 0.0, 1.0);` : '  float v = texture2D(uFoamTex, p * 0.27).r;'}
   float threads = smoothstep(0.93 - c, 1.13 - c, v) * smoothstep(0.0, 0.04, c);
   return mix(threads, c, smoothstep(0.05, 0.25, px));
 }

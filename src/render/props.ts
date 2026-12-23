@@ -159,7 +159,7 @@ export function foliagePoints(q: Prop): number[] {
  * so a canopy the camera pushes into turns see-through instead of filling the screen. Opaque, so no
  * sorting and no extra draws; shadows come from the default depth material and are unaffected.
  */
-export function fadeNearCamera(mat: THREE.Material, wind?: WindPatch): void {
+export function fadeNearCamera(mat: THREE.Material, wind?: WindPatch, sidesAlike = false): void {
   mat.userData.contactShadow = false; // The normal override cannot reproduce the near-camera dissolve.
   mat.onBeforeCompile = (shader) => {
     if (wind) windVertex(shader, wind);
@@ -198,6 +198,7 @@ float fadeBayer4( vec2 frag ) {
 }`,
       )
       .replace('#include <alphatest_fragment>', `${FOLIAGE_COVERAGE}\n#include <alphatest_fragment>`);
+    if (sidesAlike) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );\nnonPerturbedNormal = normal;');
     shader.uniforms.uFoliageCoverage = foliageCoverage;
   };
 }
@@ -1212,13 +1213,7 @@ export class PropsView {
     const leafMaterial = (name: string): THREE.MeshStandardMaterial => {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: broadleafTexture(), alphaTest: 0.5, roughness: 0.86, side: THREE.DoubleSide });
       m.name = name;
-      fadeNearCamera(m, { shared: this.windUniforms, pivot: new THREE.Vector4(0, 0, 0, 0) });
-      // A card's two sides take the light alike, by its place in the crown.
-      const faded = m.onBeforeCompile;
-      m.onBeforeCompile = (shader, renderer) => {
-        faded.call(m, shader, renderer);
-        shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );\nnonPerturbedNormal = normal;');
-      };
+      fadeNearCamera(m, { shared: this.windUniforms, pivot: new THREE.Vector4(0, 0, 0, 0) }, true);
       m.customProgramCacheKey = () => 'gta7-foliage-leaves';
       return m;
     };

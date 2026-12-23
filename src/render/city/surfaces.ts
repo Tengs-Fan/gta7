@@ -10,7 +10,7 @@ import type { StaticWorld } from '../../world/staticWorld';
 import { assets } from '../assets';
 import { cloudNoiseTexture, groundSurface, type GroundTex } from '../textures';
 import { countyShore, seaDrawnDepth, surfPhases, type CountyShore } from '../sea';
-import { FOAM_LACE_GLSL, foamTexture, sandRipplesTexture } from '../shoreFoam';
+import { foamLaceGlsl, foamTexture, sandRipplesTexture } from '../shoreFoam';
 import { SURF_SWASH_GLSL } from '../waves';
 import { KERBSTONE_W, LAWN_OVERHANG } from './verges';
 import { cityRoadGlsl, crackGlsl, DETAIL_PARS_GLSL, grassHighGlsl, KERB_HIGH_GLSL, LOT_HIGH_GLSL, PAINT_HIGH_GLSL, PAVING_HIGH_GLSL, PLAIN_HIGH_GLSL, ROAD_HIGH_GLSL, SAND_HIGH_GLSL, SAND_NORMAL_HIGH_GLSL, STREET_WEAR_GLSL } from './groundDetail';
@@ -79,8 +79,6 @@ uniform sampler2D uGroundNoise;
 uniform vec3 uGroundSurf;
 uniform vec4 uGroundKerbed;
 ${SURF_SWASH_GLSL}
-${FOAM_LACE_GLSL}
-uniform sampler2D uSandRipples;
 varying vec4 vGround;
 varying vec3 vGroundPos;
 float gN( vec2 p ) { return texture2D( uGroundNoise, p ).r; }
@@ -311,6 +309,9 @@ ${high ? grassHighGlsl(city) : ''}
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.14, 0.115, 0.09 ) * strata * grain, rock );
 }`;
 
+/** What the sand alone declares: the foam's threads and the tide's ripples. */
+const FS_PARS_SAND = (high: boolean) => `${foamLaceGlsl(high ? 2 : 1)}\nuniform sampler2D uSandRipples;`;
+
 /** Sand: colour variation, a wet band from the waterline inland with a frayed edge, and the surf's lace running up and back. */
 const FS_SAND = (high: boolean) => /* glsl */ `
 {
@@ -336,8 +337,8 @@ const FS_SAND = (high: boolean) => /* glsl */ `
   gRip = texture2D( uSandRipples, vec2( gp.y, gp.x ) * 0.36 ).xyz * 2.0 - 1.0;
   // The film of water: whole where the sheet lies, draining off up to the line of the last wave.
   gFilm = 1.0 - smoothstep( left - 1.2, left + 0.5, inland );
-  gRip *= ( 1.0 - gFilm ) * mix( 0.5 * smoothstep( 0.52, 0.7, gN( gp * 0.013 + 0.23 ) ), 1.0, gWetSand );
-  diffuseColor.rgb *= clamp( 1.0 + 1.1 * gRip.y, 0.55, 1.35 ) * mix( 1.0, 0.72 + 0.56 * gN( gp * 0.21 + 0.6 ), 0.7 * gWetSand * ( 1.0 - gFilm ) );
+  gRip *= ( 1.0 - gFilm ) * ${high ? 'mix( 0.5 * smoothstep( 0.52, 0.7, gN( gp * 0.013 + 0.23 ) ), 1.0, gWetSand )' : 'gWetSand'};
+  diffuseColor.rgb *= clamp( 1.0 + 1.1 * gRip.y, 0.55, 1.35 )${high ? ' * mix( 1.0, 0.72 + 0.56 * gN( gp * 0.21 + 0.6 ), 0.7 * gWetSand * ( 1.0 - gFilm ) )' : ''};
 ${high ? SAND_HIGH_GLSL : ''}
   diffuseColor.rgb *= 1.0 - ${n(WET_SAND_DARKEN)} * gWetSand;
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.8, 0.83, 0.83 ), gFoam );
@@ -376,8 +377,8 @@ const FS_NORMAL_SAND = (high: boolean) => /* glsl */ `
 {
   // Wet sand packs smooth: the scan's dents are lost towards the water and gone under its film.
   normal = normalize( mix( normal, nonPerturbedNormal, max( 0.45 * gWetSand, 0.97 * gFilm ) ) );
-  // The ripples, and a slow swell under it all.
-  vec2 swell = vec2( gN( gp * 0.021 + vec2( 0.02, 0.0 ) ) - gN( gp * 0.021 - vec2( 0.02, 0.0 ) ), gN( gp * 0.021 + vec2( 0.0, 0.02 ) ) - gN( gp * 0.021 - vec2( 0.0, 0.02 ) ) ) * ( 1.0 - 0.8 * gFilm );
+  // The ripples${high ? ', and a slow swell under it all' : ''}.
+  vec2 swell = ${high ? 'vec2( gN( gp * 0.021 + vec2( 0.02, 0.0 ) ) - gN( gp * 0.021 - vec2( 0.02, 0.0 ) ), gN( gp * 0.021 + vec2( 0.0, 0.02 ) ) - gN( gp * 0.021 - vec2( 0.0, 0.02 ) ) ) * ( 1.0 - 0.8 * gFilm )' : 'vec2( 0.0 )'};
   normal = normalize( normal + mat3( viewMatrix ) * vec3( gRip.y * 0.9 - swell.x * 0.35, 0.0, gRip.x * 0.9 - swell.y * 0.35 ) );
   vec2 rw = vec2( gN( gp * 0.019 + 0.1 ), gN( gp * 0.019 + 0.6 ) ) - 0.5;
   float field = smoothstep( 0.3, 0.6, gN( gp * 0.029 + 0.42 ) );
@@ -574,7 +575,7 @@ export class GroundSurfaces {
         .replace('#include <common>', `#include <common>${VS_PARS}${cityVs ? `\n${cityVs.pars}` : ''}`)
         .replace('#include <project_vertex>', `#include <project_vertex>${VS_MAIN}${cityVs ? `\n${cityVs.main}` : ''}`);
       let fs = shader.fragmentShader
-        .replace('#include <common>', `#include <common>${FS_PARS}${high ? FS_PARS_HIGH : ''}${cityVs ? `\n${CITY_FS[detail]}` : ''}`)
+        .replace('#include <common>', `#include <common>${FS_PARS}${detail === 'sand' ? FS_PARS_SAND(high) : ''}${high ? FS_PARS_HIGH : ''}${cityVs ? `\n${CITY_FS[detail]}` : ''}`)
         .replace('#include <map_fragment>', `#include <map_fragment>${FS_HEAD}${high ? FS_HEAD_HIGH : ''}${untile && (high || detail === 'sand') ? FS_UNTILE : ''}${albedoGlsl(detail, high, city, scanned)}`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${FS_ROUGH_ALL}${detail === 'sand' ? FS_ROUGH_SAND : ''}`);
       if (detail === 'sand') fs = fs.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${FS_NORMAL_SAND(high)}`);

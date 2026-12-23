@@ -189,8 +189,8 @@ describe('the county\'s beaches as the sea draws them', () => {
     for (let z = box.minZ; z <= box.maxZ; z += 2.5) {
       for (let x = box.minX; x <= box.maxX; x += 2.5) {
         const depth = seaDepthCpu(b, x, z, county);
-        // Past the wet sand's tint (0.15 m) and no further than 20 m off the land; Lake Lomas has no shelf, as deep as the sim makes it.
-        if (!(depth > 0.15) || outsideCounty(county, x, z) > 20 || rectContains(LAKE, x, z)) continue;
+        // Past where the sand shows through the water and pulls its hue to green (BED_EXTINCTION) and no further than 20 m off the land; Lake Lomas has no shelf, as deep as the sim makes it.
+        if (!(depth > 0.8) || outsideCounty(county, x, z) > 20 || rectContains(LAKE, x, z)) continue;
         n++;
         const h = hue(depth, seaDrawnDepth(b, x, z, county));
         expect(h, `${x}, ${z}`).toBeGreaterThan(160);

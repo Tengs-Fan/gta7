@@ -571,10 +571,10 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   const D98 = {
     props: '09d4ff1377bcf7f06bdb96d0bedea6b43b81b910c4340e8c24754a2dda7fdc2e',
     colliders: 'd909d41cda6d6f8845de370776eef67be964083ab7f69b01b9ac02d74d8c3f6b',
-    envelopes: 'be053eacd011d0c097224d55d91aea3df2cdfaeb1ad4cedcfd4982b6d3811f89',
+    envelopes: '6536d760c3afc2f69fc0da99da36e024ce5d12fbc70f4fe45431260c4e3b9988',
   };
 
-  // The envelopes are the honey locusts' (the trees' new crown); placements and colliders are d98da7b's.
+  // The envelopes are the full street crown's (foliage.ts TREE); placements and colliders are d98da7b's.
   it('prop placements and world colliders hash as at d98da7b, and the envelopes as the crowns have them', () => {
     const props = W.layout.props.map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(p.rot), r6(p.scale)]);
     const colliders = W.grid.colliders.map((c) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
@@ -1231,8 +1231,8 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
   it('a tree or lamp batch draws its far model, the same batch, once every instance is more than LOD_FAR m away, and its near one again inside LOD_NEAR', () => {
     expect(LOD_NEAR).toBeLessThan(LOD_FAR);
     const props = new PropsView(W, HARDWARE_CHUNK_SIZE);
-    // The standing grass round the camera (High) is a pool of its own.
-    const count = () => { let n = 0; props.group.traverse((o) => { if (o instanceof THREE.Mesh && o.parent?.name !== 'grass-blades') n++; }); return n; };
+    // The standing grass and the beach's litter round the camera (High) are pools of their own.
+    const count = () => { let n = 0; props.group.traverse((o) => { if (o instanceof THREE.Mesh && !['grass-blades', 'beach-litter'].includes(o.parent?.name ?? '')) n++; }); return n; };
     const before = count();
     const tree = W.layout.props.findIndex((p) => p.kind === 'tree');
     const bush = W.layout.props.findIndex((p) => p.kind === 'bush');
