@@ -88,7 +88,7 @@ vec2 clothAt( vec3 c, vec4 key ) {
 // The light on it as the folds of the new cloth: those of black cloth are deeper than they look in light, those of a white
 // shirt hardly show in a photograph and are drawn deeper.
 float foldsOf( float k, vec4 key ) {
-	return pow( min( k, 4.5 ), mix( 0.75, 2.1, smoothstep( 0.06, 0.45, dot( key.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ) ) );
+	return pow( clamp( k, 1.0, 4.5 ), 0.75 ) * pow( min( k, 1.0 ), mix( 0.75, 2.1, smoothstep( 0.06, 0.45, dot( key.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ) ) );
 }
 // The weave: a twill of threads 3 texels (some 3 mm) wide and yarn that is not even, each gone before it is finer than a pixel.
 float weaveAt( vec2 px, float per ) {

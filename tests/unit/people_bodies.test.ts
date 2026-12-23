@@ -4,16 +4,18 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import MOODS from '../../src/assets/people/moods.json';
 import MOVES from '../../src/assets/people/moves.json';
 import { Body, makeAct } from '../../src/render/people/body';
 import { CIGARETTE, GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
-import { decodeMoves, type RawMoves } from '../../src/render/people/motions';
+import { addMoods, decodeMoves, type RawMoves } from '../../src/render/people/motions';
 import type { Solid } from '../../src/render/people/ragdoll';
 import { ARMS, CHEST, FINGERS, FINGERS_AT, HEAD, LEGS, makeRig, N, PELVIS, type RestBone } from '../../src/render/people/rig';
 import { wrapAngle } from '../../src/core/math';
 
 const ROOT = join(process.cwd(), 'src/assets/people');
 const moves = decodeMoves(MOVES as RawMoves);
+addMoods(moves, MOODS as Pick<RawMoves, 'clips'>);
 const rigs = readdirSync(ROOT).filter((f) => f.endsWith('.glb')).map((f) => {
   const buf = readFileSync(join(ROOT, f));
   const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'));
@@ -251,6 +253,9 @@ describe('scanned bodies', () => {
           let t = 0;
           let slid = 0;
           const was = LEGS.map((l) => body.p[l + 2]!.clone());
+          // Where his hands were in the last 2.5 s, against his hips.
+          const hands: THREE.Vector3[][] = [[], []];
+          let still = Infinity;
           run(20, () => {
             t += STEP;
             // (A sentence every 1.7 s.)
@@ -259,6 +264,14 @@ describe('scanned bodies', () => {
             if (g.begun !== begun.at(-1)) {
               made.push(g.temper + g.which);
               begun.push(g.begun);
+            }
+            hands.forEach((h, i) => {
+              h.push(body.p[ARMS[i]! + 2]!.clone().sub(body.p[PELVIS]!));
+              if (h.length > 150) h.shift();
+            });
+            if (t > 3 && Math.round(t * 60) % 15 === 0) {
+              const box = new THREE.Box3();
+              still = Math.min(still, Math.max(...hands.map((h) => box.setFromPoints(h).getSize(new THREE.Vector3()).length())));
             }
             LEGS.forEach((l, i) => {
               const f = body.p[l + 2]!;
@@ -270,8 +283,23 @@ describe('scanned bodies', () => {
           expect(made.every((m, i) => m !== made[i - 1]), `${temper} ${id}: ${made.join(' ')}`).toBe(true);
           expect(new Set(made).size, `${temper} ${id}: ${made.join(' ')}`).toBeGreaterThan(2);
           for (let i = 1; i < begun.length; i++) expect(begun[i]! - begun[i - 1]!, `${temper} ${id} gesture ${i}`).toBeLessThan(3.1);
+          expect(still, `${mode} ${temper} ${female ? 'f' : 'm'} ${id} hands`).toBeGreaterThan(temper === 'anger' ? 0.15 : 0.06);
           expect(slid, `${temper} ${id} slides`).toBeLessThan(0.6);
         }
+      }
+    }
+  });
+
+  it('talk calmly in any mood while the clips of anger and fear are not here, which the start does not wait for', () => {
+    expect(Object.keys(MOVES.clips).filter((name) => /angry|nervous/.test(name))).toEqual([]);
+    const body = new Body(rigs[0]!.rig, decodeMoves(MOVES as RawMoves).m, 1, 1);
+    const act = makeAct();
+    for (const mode of ['talk', 'listen'] as const) {
+      for (const mood of ['anger', 'fear'] as const) {
+        Object.assign(act, { mode, anger: 0, fear: 0, [mood]: 1 });
+        for (let i = 0; i < 60; i++) body.pose(act, STEP, i * STEP, i === 0, flat);
+        expect(body.gesture.temper).toBe('calm');
+        whole(body, 1);
       }
     }
   });

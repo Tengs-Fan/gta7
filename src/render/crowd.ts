@@ -2594,9 +2594,10 @@ export class CrowdView {
       const own = c.id * 1.7;
       for (const side of [0, 1] as const) {
         const sg = side ? -1 : 1;
-        const plea = b.stress * (a.beat % 2 === side ? 1 : 0.45);
+        const first = side ? b.lead : 1 - b.lead;
+        const plea = b.stress * (0.3 + 0.7 * first);
         const drift = 0.025 * Math.sin(this.time * 1.6 + own + side * 1.3) + 0.004 * Math.sin(this.time * 47 + side);
-        S.pa.copy(side ? S.shR : S.shL).addScaledVector(high, (0.3 + drift - 0.16 * plea) * s).addScaledVector(left, sg * (0.17 - drift * 0.6) * s).addScaledVector(fwd, (0.12 + 0.34 * plea) * s);
+        S.pa.copy(side ? S.shR : S.shL).addScaledVector(high, (0.27 + drift + 0.07 * first - 0.2 * plea) * s).addScaledVector(left, sg * (0.17 - drift * 0.6) * s).addScaledVector(fwd, (0.1 + 0.05 * first + 0.42 * plea) * s);
         pole.copy(left).multiplyScalar(sg).addScaledVector(high, -0.7).addScaledVector(fwd, -0.2);
         this.palmOn(b, side, S.pa, S.pb.copy(high).addScaledVector(left, sg * 0.12), fwd, pole, 0);
       }

@@ -68,13 +68,13 @@ export const GESTURES: Readonly<Record<'m' | 'f', Readonly<Record<Temper, readon
 export const HEARS: typeof GESTURES = {
   m: {
     calm: [],
-    angry: [[2, 0.6, 3.4], [0, 0.2, 2.4], [1, 12.8, 15.8], [2, 9, 11.9], [0, 7.2, 9.4]],
+    angry: [[2, 0.6, 3.4], [0, 0.2, 2.4], [1, 12.8, 15.8], [0, 9.6, 11.4], [0, 7.2, 9.4]],
     nervous: [[1, 2.6, 4.2], [0, 1.4, 3.9], [1, 6, 9], [1, 10.6, 11.9]],
   },
   f: {
     calm: [],
     angry: [[2, 4.8, 7.2], [2, 2.6, 4], [2, 7.4, 10.4], [0, 2, 3.4], [0, 13.4, 14.8]],
-    nervous: [[1, 2.4, 4.6], [0, 0.8, 3.4], [1, 8.2, 11], [1, 5, 7.6]],
+    nervous: [[0, 0.8, 3.4], [1, 2.4, 4.4], [0, 3.6, 6], [0, 11.6, 13.8]],
   },
 };
 
@@ -87,6 +87,7 @@ export interface Moves {
   panic: Clip;
   stand: Clip[];
   look: Clip;
+  /** (Those but the calm ones are empty until addMoods.) */
   talk: Record<Temper, Clip[]>;
   /** GESTURES and HEARS of his or her sex. */
   gestures: Readonly<Record<Temper, readonly Gesture[]>>;
@@ -108,6 +109,15 @@ export interface MotionSet {
   hands: Record<string, number[]>;
 }
 
+/** The clips of anger and fear (moods.json), which come after the start. */
+export function addMoods(set: MotionSet, raw: Pick<RawMoves, 'clips'>): void {
+  for (const sex of ['m', 'f'] as const) {
+    const c = (name: string) => decode(raw.clips[`${sex}_gestic_${name}`]!);
+    set[sex].talk.angry = [c('talk_angry_01'), c('talk_angry_02'), c('listen_angry_01')];
+    set[sex].talk.nervous = [c('talk_nervous_01'), c('listen_nervous_01')];
+  }
+}
+
 export function decodeMoves(raw: RawMoves): MotionSet {
   const of = (sex: 'm' | 'f'): Moves => {
     const c = (name: string) => decode(raw.clips[`${sex}_${name}`]!);
@@ -119,8 +129,8 @@ export function decodeMoves(raw: RawMoves): MotionSet {
       look: c('idle_look_around_01'),
       talk: {
         calm: [c('gestic_talk_neutral_01'), c('gestic_talk_relaxed_01')],
-        angry: [c('gestic_talk_angry_01'), c('gestic_talk_angry_02'), c('gestic_listen_angry_01')],
-        nervous: [c('gestic_talk_nervous_01'), c('gestic_listen_nervous_01')],
+        angry: [],
+        nervous: [],
       },
       gestures: GESTURES[sex],
       hears: HEARS[sex],

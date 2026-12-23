@@ -13,7 +13,7 @@ import { SKELETON } from '../sim/pose';
 import { Body, hash, makeAct, STILL, type Act, type Mien } from './people/body';
 import { CLOTH_MAP, CLOTH_PARS, clothKeys, cutOut, dye, trousersAt } from './people/cloth';
 import { HAND, HAND_TEXELS, writeHandPoses, type Grip } from './people/hands';
-import { decodeMoves, type MotionSet, type RawMoves } from './people/motions';
+import { addMoods, decodeMoves, type MotionSet, type RawMoves } from './people/motions';
 import type { Solid } from './people/ragdoll';
 import { ARMS, CHEST, chain, CLAVICLES, FACE_AT, FINGERS, FINGERS_AT, HEAD, JAW_AT, LEGS, limbFrame, makeRig, middle, N, NECK, PELVIS, Q, SOFT, SOFT_AT, SPINE, SPINE1, V, type RestBone, type Rig } from './people/rig';
 
@@ -203,6 +203,11 @@ export class AvatarCrowd {
   /** The motions everyone moves by (moves.json): nobody is drawn as a scanned body before they are in. */
   setMotions(raw: RawMoves): void {
     this.motions = decodeMoves(raw);
+  }
+
+  /** The motions of anger and fear, after them (moods.json). */
+  setMoods(raw: Pick<RawMoves, 'clips'>): void {
+    if (this.motions) addMoods(this.motions, raw);
   }
 
   /** Where every head drawn last frame turns. */

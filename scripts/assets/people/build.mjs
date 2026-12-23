@@ -114,7 +114,10 @@ const mix = (a, b, t) => {
   return q.map((v) => v / l);
 };
 // (Those exported are added to the ones there are: a motion not exported again stays as it is.)
+// (Those of the moods are in a file of their own, which the loading screen does not wait for.)
+const late = (name) => /_(angry|nervous)_/.test(name);
 const had = JSON.parse(readFileSync(`${out}moves.json`, 'utf8'));
+Object.assign(had.clips, JSON.parse(readFileSync(`${out}moods.json`, 'utf8')).clips);
 const clips = Object.fromEntries(Object.entries(had.clips).filter(([name]) => CLIPS[name.slice(2)]));
 const hands = had.hands;
 /** A person's bones at rest, from the scene's extras of his GLB. */
@@ -160,6 +163,10 @@ for (const f of files.filter((f) => /^[mf]_.*\.json$/.test(f)).sort()) {
   clips[m.clip] = { frames, seconds: Math.round(((frames * step) / m.fps) * 1e4) / 1e4, stride: Math.round(travel * 1e4) / 1e4, ...(how.once ? { once: true } : {}), p, q: Buffer.from(Int16Array.from(q).buffer).toString('base64') };
   if (travel > 0.1) console.log(m.clip, frames, 'turned', Math.round((off * 180) / Math.PI), 'stride', travel.toFixed(2), 'speed', (travel / clips[m.clip].seconds).toFixed(2));
 }
-const json = JSON.stringify({ hands, clips });
-if (kept) writeFileSync(`${out}moves.json`, json);
+const pick = (want) => Object.fromEntries(Object.entries(clips).filter(([name]) => late(name) === want));
+const json = JSON.stringify({ hands, clips: pick(false) });
+if (kept) {
+  writeFileSync(`${out}moves.json`, json);
+  writeFileSync(`${out}moods.json`, JSON.stringify({ clips: pick(true) }));
+}
 console.log(Object.keys(clips).length, 'motions', kept, 'frames', json.length >> 10, 'KB');

@@ -73,9 +73,6 @@ export interface Act extends Mien {
   close: boolean;
 }
 
-/** How he talks or listens by what he feels, from `angry` and `nervous` of it on. */
-const temperOf = (m: Mien, angry: number, nervous: number): Temper => (m.anger > angry && m.anger >= m.fear ? 'angry' : m.fear > nervous ? 'nervous' : 'calm');
-
 export function makeAct(): Act {
   return { mode: 'move', beat: 0, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, reads: 0, back: 0, wall: 0.4, near: true, close: true, ...STILL };
 }
@@ -202,6 +199,8 @@ export class Body {
   readonly gesture = { temper: 'calm' as Temper, which: -1, beat: 0, begun: 0, ends: 0, clip: null as Clip | null, from: 0, was: null as Clip | null, wasFrom: 0, over: 1, count: 0 };
   /** How hard the word he is at comes, in anger or fear (0..1). */
   stress = 0;
+  /** Which hand he pleads with, held up both: 0 the left .. 1 the right; another with each gesture. */
+  lead = 0;
   frame = -10;
   /** How long he has been drawn (s). */
   private age = 0;
@@ -395,9 +394,9 @@ export class Body {
       else add(M.sitDown, at * 0.92, 1);
     } else if (spot > 0.001) {
       if (mode === 'text') add(M.text, middleOf(time, own), spot);
-      else if (mode === 'talk') this.gesturing(M.talk, M.gestures, temperOf(act, 0.7, 0.4), mode, act.beat, time, dt, spot);
+      else if (mode === 'talk') this.gesturing(M.talk, M.gestures, this.temper(act, 0.7, 0.4), mode, act.beat, time, dt, spot);
       else if (mode === 'listen') {
-        const temper = temperOf(act, 0.2, 0.2);
+        const temper = this.temper(act, 0.2, 0.2);
         if (temper === 'calm') here(M.listen, 1);
         else this.gesturing(M.talk, M.hears, temper, mode, 0, time, dt, spot);
       }
@@ -484,6 +483,12 @@ export class Body {
   // ---------------------------------------------------------------------------
   // The trunk, the legs under it
 
+  /** How he talks or listens by what he feels, from `angry` and `nervous` of it on; calmly while the clips for it are not here. */
+  private temper(m: Mien, angry: number, nervous: number): Temper {
+    const t = m.anger > angry && m.anger >= m.fear ? 'angry' : m.fear > nervous ? 'nervous' : 'calm';
+    return this.moves.talk[t].length ? t : 'calm';
+  }
+
   /**
    * Someone who speaks: from gesture to gesture through the talk clips of his temper. A turn begins with one, a large one in
    * anger; angry or nervous he makes another for each sentence and as soon as the last is over, never the same twice running.
@@ -524,11 +529,12 @@ export class Body {
     const s = upright ? Math.max(this.stance, mode === 'move' ? act.crouch : 0) * (1 - this.walk) : 0;
     let moved = false;
     // An angry or a frightened man's chest comes forward, more on the word he stresses.
-    const heat = mode === 'talk' ? Math.max(act.anger, 0.7 * act.fear) : 0;
-    this.stress = damp(this.stress, heat * (act.speaks > 0 ? this.mien.open : 0.3), 9, dt);
+    const heat = mode === 'talk' ? Math.max(act.anger, act.fear) : 0;
+    this.stress = damp(this.stress, heat * (act.speaks > 0 ? 0.3 + this.mien.open : 0.3), 9, dt);
+    this.lead = damp(this.lead, this.gesture.count % 2, 6, dt);
     if (this.stress > 0.01) {
       const across = T.a.set(Math.cos(act.yaw), 0, -Math.sin(act.yaw));
-      for (const [b, w] of ABOVE) if (b !== HEAD) q[b]!.premultiply(T.q.setFromAxisAngle(across, 0.16 * this.stress * w));
+      for (const [b, w] of ABOVE) if (b !== HEAD) q[b]!.premultiply(T.q.setFromAxisAngle(across, 0.14 * this.stress * w));
       moved = true;
     }
     const low = mode === 'move' ? act.crouch : 0;
