@@ -257,7 +257,7 @@ const SKIN = /* glsl */ `#include <color_fragment>
   vec3 oxide = mix( vec3( 0.07, 0.027, 0.014 ), vec3( 0.23, 0.092, 0.036 ), fine );
   if ( part > 6.5 ) {
     // Galvanised rods and catches; the gaskets.
-    paint = part > 7.5 ? vec3( 0.018 ) : vec3( 0.27, 0.275, 0.27 ) * vColor * ( 0.7 + 0.6 * fine );
+    paint = part > 7.5 ? vec3( 0.018 ) : vec3( 0.27, 0.275, 0.27 ) * vColor.rgb * ( 0.7 + 0.6 * fine );
     rust *= part > 7.5 ? 0.0 : 0.8;
     tear = 0.0;
   }
