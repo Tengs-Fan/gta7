@@ -130,8 +130,11 @@ export interface SteeringWheel {
 export interface CabinLayout {
   /** Top of the dark floor laid over the body under the glass: the waistline riders sit behind. */
   readonly floor: number;
-  /** Hip joints of the front and the rear row, m ahead of the vehicle's centre (riders sit 0.45 x the half width out). */
+  /** Hip joints of the front and the rear row, m ahead of the vehicle's centre, and how far out from its middle. */
   readonly frontZ: number;
+  readonly seatX: number;
+  /** Where the ankles of whoever sits there rest, over the ground. */
+  readonly footwell: number;
   readonly rearZ: number | null;
   /** Recline of the seat backs, rad back from upright; riders lean back further when their heads or legs need it. */
   readonly recline: number;
@@ -298,6 +301,11 @@ export function cabinLayout(kind: VehicleKind): CabinLayout | null {
 /** How far ahead of the middle (m) the driver of an authored cab-forward vehicle sits (its seats: scripts/assets/cars, `rows`). */
 const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, swat: 1.0, bus: 4.25 };
 
+/** The authored tractor's one seat, in the middle of its tall cab (its drawn seat: scripts/assets/cars): shoulders this high, over a floor this high. */
+const TRACTOR_SEAT = { shoulders: 1.75, z: -0.55, wheelY: 1.63, footwell: 1.05 };
+/** A car's footwell, over the ground its wheels stand on (m). */
+const FOOTWELL = 0.38;
+
 function computeLayout(kind: VehicleKind, prof: Profile, model: CarModel | null): CabinLayout {
   const s = VEHICLE_SPECS[kind];
   const hw = s.width / 2;
@@ -323,8 +331,9 @@ function computeLayout(kind: VehicleKind, prof: Profile, model: CarModel | null)
   const rearZ = prof.rearSeats ? firingRow(kind, s.length, true) : null;
   // Riders sit no lower than their thighs' depth over the body's bevelled floor pan.
   const seatLow = prof.body[0]![1] - BEVEL + THIGH_LOW;
-  const layout = { floor, frontZ, rearZ, recline: SEAT_RECLINE, seatLow, wheel, glass: prof.cabin, roof: { z0: rt[0] - 0.03, z1: ft[0] + 0.03, y: model ? model.roofY : top - 0.015 }, glassMargin: model ? -MODEL_GLASS_CLEAR : CABIN_GLASS_BEVEL * 0.4 };
+  const layout = { floor, frontZ, seatX: hw * 0.45, footwell: FOOTWELL, rearZ, recline: SEAT_RECLINE, seatLow, wheel, glass: prof.cabin, roof: { z0: rt[0] - 0.03, z1: ft[0] + 0.03, y: model ? model.roofY : top - 0.015 }, glassMargin: model ? -MODEL_GLASS_CLEAR : CABIN_GLASS_BEVEL * 0.4 };
   // An imported body's roof is its own (it is not cut back for the chase camera): the riders sit under it.
+  if (model && kind === 'tractor') return { ...layout, floor: TRACTOR_SEAT.shoulders, frontZ: TRACTOR_SEAT.z, seatX: 0, footwell: TRACTOR_SEAT.footwell, wheel: { ...wheel, x: 0, y: TRACTOR_SEAT.wheelY, z: TRACTOR_SEAT.z + WHEEL_AHEAD } };
   if (model) return layout;
   // The player's head must show through the rear window from the chase camera (camera.ts chaseOffset), which looks
   // steeply down past the roof's rear edge, most steeply at rest (at speed it drops and pulls back, zoomed out it stands
@@ -2580,8 +2589,8 @@ export class VehicleView {
         m.visible = m.userData.like.visible;
       }
       const { side, angle } = list[i]!;
-      const { hingeX, hingeZ } = d.kit.place;
-      d.group.matrix.makeRotationY(-side * angle).setPosition(side * hingeX, 0, hingeZ).multiply(this.partTmp.makeTranslation(-side * hingeX, 0, -hingeZ));
+      const { hingeX, hingeZ, turn } = d.kit.place;
+      d.group.matrix.makeRotationY(-side * turn * angle).setPosition(side * hingeX, 0, hingeZ).multiply(this.partTmp.makeTranslation(-side * hingeX, 0, -hingeZ));
       d.group.matrixWorldNeedsUpdate = true;
     }
   }

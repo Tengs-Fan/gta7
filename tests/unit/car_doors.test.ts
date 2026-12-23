@@ -85,18 +85,37 @@ describe('doors', () => {
     }
   });
 
-  it('two doors open at once, and a bus and a tractor open none', () => {
+  it('two doors open at once; a bus opens the two leaves of its front door, on the kerb side, and a tractor its cab', () => {
     const { view: w } = view('police');
     const whole = own(w).map((m) => drawn(m.geometry));
     w.setDoors([{ k: 0, side: 1, angle: 1 }, { k: 0, side: -1, angle: 0.5 }]);
     expect(hung(w)).toHaveLength(2);
     own(w).forEach((m, i) => expect(drawn(m.geometry) + hung(w).reduce((a, d) => a + drawn((d.children[i] as THREE.Mesh).geometry), 0)).toBe(whole[i]));
-    for (const kind of ['bus', 'tractor'] as const) {
-      const { view: b } = view(kind);
-      b.setDoors([{ k: 0, side: 1, angle: 1 }]);
-      expect(hung(b)).toHaveLength(0);
-      expect(b.doorPlace(0)).toBeNull();
+    const { view: b } = view('bus');
+    b.setDoors([{ k: 0, side: -1, angle: 1.5 }, { k: 1, side: -1, angle: 1.5 }]);
+    const ahead: number[] = [];
+    for (const [i, leaf] of hung(b).entries()) {
+      // Each stands out from the kerb side, at its own end of the doorway.
+      const place = doorKit(carModel('bus')!, i, -1)!.place;
+      const edge = new THREE.Vector3(-place.outX, 1, place.rearZ).applyMatrix4(leaf.matrix);
+      expect(edge.x).toBeLessThan(-place.outX - 0.3);
+      ahead.push(edge.z);
+      expect(drawn((leaf.children[1] as THREE.Mesh).geometry)).toBeGreaterThan(20);
     }
+    expect(ahead[0]! - ahead[1]!).toBeGreaterThan(0.7);
+    // Cut clean: nothing of a leaf reaches past its hinge or out of its doorway.
+    for (const [i, leaf] of hung(b).entries()) {
+      const place = doorKit(carModel('bus')!, i, -1)!.place;
+      const [z0, z1] = [Math.min(place.hingeZ, place.rearZ) - 0.07, Math.max(place.hingeZ, place.rearZ) + 0.07];
+      for (const m of leaf.children as THREE.Mesh[]) {
+        const at = m.geometry.getAttribute('position');
+        for (const v of m.geometry.index?.array ?? []) expect(at.getZ(v) > z0 && at.getZ(v) < z1, `${i} ${at.getZ(v)}`).toBe(true);
+      }
+    }
+    const { view: t } = view('tractor');
+    t.setDoors([{ k: 0, side: 1, angle: 1.8 }]);
+    expect(hung(t)).toHaveLength(1);
+    expect(drawn((hung(t)[0]!.children[2] as THREE.Mesh).geometry)).toBeGreaterThan(0);
   });
 
   it('a dented door opens with its dents, and a new dent, a far view and the pool shut it', () => {
@@ -173,6 +192,37 @@ describe('getting in and out', () => {
       expect(r.last).toBe(0);
       expect(r.busy).toBeLessThan(speed ? 30 : 85);
     }
+  });
+
+  it('up into a bus by its front door from either side of it, and into a tractor and down again', () => {
+    for (const [kind, from] of [['bus', -2.4], ['bus', 2.4], ['tractor', 2.2]] as const) {
+      const { v, view: w } = view(kind);
+      const b = new Boarding();
+      const c = person({ state: 'entering', enterTarget: v, pos: { x: from, y: 0, z: 0.35 } });
+      let near = Infinity;
+      const at = Math.sign(from) * (v.halfW + 0.55);
+      const r = play(300, b, c, w, (i) => {
+        c.pos.x = from > 0 ? Math.max(at, c.pos.x - 7 * DT) : Math.min(at, c.pos.x + 7 * DT);
+        if (i === 30) Object.assign(c, { state: 'inVehicle', vehicle: v, enterTarget: null, pos: { ...v.pos } });
+        const p = (b as unknown as { passages: Map<Character, { walking: boolean; x: number; z: number }> }).passages.get(c);
+        // Never through the bus on his way round it.
+        if (p?.walking) {
+          expect(Math.abs(p.x) > v.halfW || Math.abs(p.z) > v.halfL, `${kind} ${p.x} ${p.z}`).toBe(true);
+          near = Math.hypot(p.x - Math.sign(kind === 'bus' ? -1 : 1) * 1.75, p.z - (kind === 'bus' ? 4.76 : -0.2));
+        }
+      });
+      expect(near).toBeLessThan(0.4);
+      expect(r.most).toBeGreaterThan(0.9);
+      expect(r.last).toBe(0);
+      expect(r.busy).toBeLessThan(300);
+    }
+    const { v, view: w } = view('tractor');
+    const c = person({ state: 'inVehicle', vehicle: v });
+    const r = play(170, new Boarding(), c, w, (i) => {
+      if (i === 5) Object.assign(c, { state: 'normal', vehicle: null, pos: { x: v.halfW + 0.7, y: 0, z: 0.3 } });
+    });
+    expect(r.most).toBeGreaterThan(0.9);
+    expect(r.last).toBe(0);
   });
 
   it('a door opens only as far as the car beside it lets it', () => {

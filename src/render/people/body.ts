@@ -262,6 +262,8 @@ export class Body {
       this.offP.sub(p[PELVIS]!);
       this.offAge = 0;
       this.offTime = EASE[mode] ?? (was === 'crouch' || was === 'sit' || was === 'joints' ? 0.45 : EASE_ELSE);
+      // (Set down somewhere else altogether he is there at once: he does not glide over.)
+      if (this.offP.lengthSq() > 2.25) this.offAge = this.offTime;
     } else if (this.offAge < this.offTime) this.offAge += dt;
     if (mode !== 'fall' && this.offAge < this.offTime) {
       const w = 1 - smoothstep(0, 1, this.offAge / this.offTime);

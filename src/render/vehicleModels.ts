@@ -77,7 +77,7 @@ export interface CarModel {
   readonly roofTopY: number;
   /** Lowest point of the body (ground clearance). */
   readonly bottom: number;
-  /** The hinged doors' shut lines (carDoors.ts), none on a bus or a tractor. */
+  /** The hinged doors' shut lines (carDoors.ts); a bus's are the two leaves of its front door. */
   readonly doors: DoorLines | null;
   /** The rear window's foot: its rearmost z and its lowest y (null without one behind the side windows). */
   readonly rearWindow: { readonly z: number; readonly y: number } | null;

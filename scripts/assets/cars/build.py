@@ -42,6 +42,8 @@ def lens_uv(c, s, name, end):
 
 def door_lines(c):
     """The hinged doors' shut lines, front to back, as points (z, y) up from the sill: the game cuts the doors out along them."""
+    if c.hinges:
+        return c.hinges
     foot = max((y for _, y in c.door_foot), default=0)
     out = []
     for d in c.doors[:c.hinged]:
@@ -75,7 +77,7 @@ def write(path, c, s, pieces):
     put('label', s.label[keep], np.uint32)
     head['names'] = s.names
     size = lambda o: (np.array([q[:2] for q in o]).max(0) - np.array([q[:2] for q in o]).min(0)).round(4).tolist()
-    head['meta'] = {'spec': c.spec, 'wheelR': c.R, 'rearR': c.rear_r or c.R, 'length': c.L, 'head': size(c.head), 'tail': size(c.tail_lamp), 'track': 0.85 * c.WIDTH / 2, 'axle': c.a, 'doors': door_lines(c)}
+    head['meta'] = {'spec': c.spec, 'wheelR': c.R, 'rearR': c.rear_r or c.R, 'length': c.L, 'head': size(c.head), 'tail': size(c.tail_lamp), 'track': 0.85 * c.WIDTH / 2, 'axle': c.a, 'doors': door_lines(c), 'parted': bool(c.hinges)}
     for i, p in enumerate(q for p in pieces for q in (p, getattr(p, 'extra', None)) if q is not None):
         P, NN, U = p.arrays()
         put(f'P{i}', P, np.float32)

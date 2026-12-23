@@ -29,6 +29,8 @@ class Shape:
 
     side_lines, gate, panels, side_panels = (), (), (), ()
     hinged = 3         # how many of the shut lines in `doors` (front to back) are hinged doors' edges
+    seat_x = 0.45      # the front seats, of the half width out from the middle; 0 is one seat in the middle
+    hinges = None      # the hinged doors' edges themselves, where they are not shut lines
     plate_z = None     # the front plate stands upright here (on a bumper of its own)
     livery, bed, clad, boot_side, shelf = 0, None, None, None, None
     bars, bar_step = 'plastic', 0.034

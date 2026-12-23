@@ -193,6 +193,65 @@ function faced(g) {
   return { name: g.name, index: Uint32Array.from(index), P: Float32Array.from(P), N: Float32Array.from(N), U: Float32Array.from(U) };
 }
 
+/**
+ * The mesh with an edge along each of the segments `cuts` (pairs of points z, y, seen from the side): the triangles
+ * that cross one are parted there. A door cut out along them has a clean edge.
+ */
+function parted(g, cuts) {
+  const [P, N, U] = [Array.from(g.P), Array.from(g.N), Array.from(g.U)];
+  let index = Array.from(g.index);
+  for (const [[az, ay], [bz, by]] of cuts) {
+    const len = Math.hypot(bz - az, by - ay);
+    const off = (i) => ((P[i * 3 + 2] - az) * (by - ay) - (P[i * 3 + 1] - ay) * (bz - az)) / len;
+    const along = (i) => ((P[i * 3 + 2] - az) * (bz - az) + (P[i * 3 + 1] - ay) * (by - ay)) / len;
+    const made = new Map();
+    const between = (a, b) => {
+      const key = a < b ? `${a},${b}` : `${b},${a}`;
+      let v = made.get(key);
+      if (v === undefined) {
+        made.set(key, (v = P.length / 3));
+        const [i, j] = a < b ? [a, b] : [b, a];
+        const w = off(i) / (off(i) - off(j));
+        for (let k = 0; k < 3; k++) P.push(P[i * 3 + k] + (P[j * 3 + k] - P[i * 3 + k]) * w);
+        const n = [0, 1, 2].map((k) => N[i * 3 + k] + (N[j * 3 + k] - N[i * 3 + k]) * w);
+        const l = Math.hypot(...n) || 1;
+        N.push(...n.map((x) => x / l));
+        for (let k = 0; k < 2; k++) U.push(U[i * 2 + k] + (U[j * 2 + k] - U[i * 2 + k]) * w);
+      }
+      return v;
+    };
+    const next = [];
+    for (let t = 0; t < index.length; t += 3) {
+      const tri = [index[t], index[t + 1], index[t + 2]];
+      const s = tri.map((i) => (Math.abs(off(i)) < 1e-3 ? 0 : Math.sign(off(i))));
+      const at = tri.map(along);
+      if (!(s.includes(1) && s.includes(-1)) || Math.max(...at) < 0 || Math.min(...at) > len) {
+        next.push(...tri);
+        continue;
+      }
+      for (const sign of [1, -1]) {
+        const poly = [];
+        for (let k = 0; k < 3; k++) {
+          const j = (k + 1) % 3;
+          if (s[k] !== -sign) poly.push(tri[k]);
+          if (s[k] * s[j] < 0) poly.push(between(tri[k], tri[j]));
+        }
+        for (let k = 1; k + 1 < poly.length; k++) next.push(poly[0], poly[k], poly[k + 1]);
+      }
+    }
+    index = next;
+  }
+  return { name: g.name, index: Uint32Array.from(index), P: Float32Array.from(P), N: Float32Array.from(N), U: Float32Array.from(U) };
+}
+
+/** The outlines of the doors between neighbouring `lines`, as segments. */
+function outlines(lines) {
+  const cuts = [];
+  for (const l of lines) for (let i = 0; i + 1 < l.length; i++) cuts.push([l[i], l[i + 1]]);
+  for (let k = 0; k + 1 < lines.length; k++) cuts.push([lines[k][0], lines[k + 1][0]], [lines[k].at(-1), lines[k + 1].at(-1)]);
+  return cuts;
+}
+
 function join(name, list) {
   let base = 0;
   const index = [];
@@ -229,7 +288,9 @@ export async function packCar(raw, kind) {
   const big = car.meta.length > 5.35;
   LEVELS.forEach((base, k) => {
     const level = { ...base, error: base.error * (big ? [2.6, 1.15, 1.4][k] : 1), loose: big ? [5, 1.6, 1.6][k] : 1 };
-    const half = [...skinLevel(car, level), ...piecesLevel(car, level, k, false)];
+    let half = [...skinLevel(car, level), ...piecesLevel(car, level, k, false)];
+    // (Doors open on the two near levels, never on the far one; those along shut lines have the lines' own edges.)
+    if (k < 2 && car.meta.parted) half = half.map((g) => parted(g, outlines(car.meta.doors)));
     const names = [...new Set(half.map((g) => g.name))];
     const parts = { half: names.map((n) => join(n, half.filter((g) => g.name === n))), whole: piecesLevel(car, level, k, true) };
     let count = 0;

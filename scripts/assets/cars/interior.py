@@ -43,7 +43,7 @@ def interior(c):
     belt = c.belt
     floor = max(belt - 0.62, c.BOTTOM + 0.05)
     hw = c.cab_half or c.WIDTH / 2
-    side = 0.45 * c.WIDTH / 2
+    side = c.seat_x * c.WIDTH / 2
     out = []
     cloth, dash = Patch('cloth', 1), Patch('dash', 1)
     front, rear = c.rows
@@ -84,7 +84,8 @@ def interior(c):
     # The cowl over the driver's instruments, a centre screen and the console between the seats.
     cushion(dash, 0.40, 0.09, 0.22, mat((side, belt + 0.035, zb + 0.10)), nu=7, nv=12)
     con = Patch('dash', 1)
-    con.box((-0.11, floor, front - 0.45), (0.11, belt - 0.33, zb + 0.10), 0.02)
+    if side:
+        con.box((-0.11, floor, front - 0.45), (0.11, belt - 0.33, zb + 0.10), 0.02)
     con.box((-0.13, belt - 0.02, zb + 0.005), (0.13, belt + 0.10, zb + 0.03), 0.008)
     con.whole = True
     # Door cards: the skin's own shape, set in 6 cm, with an armrest.
@@ -93,7 +94,7 @@ def interior(c):
     ys = np.array([floor, floor + (belt - 0.30 - floor) * 0.33, floor + (belt - 0.30 - floor) * 0.67, belt - 0.30, belt - 0.27, belt - 0.2, belt - 0.04, belt + 0.012])
     # (Close-set low down too, and the floor well in from the sills: a dented door must not meet them.)
     ins = np.array([0.10, 0.10, 0.09, 0.075, 0.13, 0.085, 0.07, 0.075])
-    edges = [zr, *sorted(z for z in (float(np.mean([p[0] for p in d])) for d in c.doors[:c.hinged]) if zr + 0.1 < z < zf - 0.15), zf - 0.05]
+    edges = [zr, *sorted(z for z in (float(np.mean([p[0] for p in d])) for d in c.hinges or c.doors[:c.hinged]) if zr + 0.1 < z < zf - 0.15), zf - 0.05]
     card = Patch('dash', 1)
     for z0, z1 in zip(edges, edges[1:]):
         zs = np.linspace(z0 + 0.002, z1 - 0.002, max(2, round((z1 - z0) / 0.2) + 1))

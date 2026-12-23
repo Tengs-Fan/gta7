@@ -7,12 +7,14 @@ import * as THREE from 'three';
 import { FINISH_UV } from './vehicleTextures';
 import type { CarModel } from './vehicleModels';
 import type { Pt } from './vehicleGeometry';
+import type { VehicleKind } from '../sim/specs';
 
 /** The shut lines a car's file carries, front to back, as points (z, y) from the sill up; door k is between lines k and k + 1. */
 export type DoorLines = ReadonlyArray<readonly Pt[]>;
 
-/** How far a door opens (rad). */
+/** How far a door opens (rad); the leaves of a bus's stand square to it, and a tractor's swings clear of its steps. */
 export const DOOR_OPEN = 1.02;
+const WIDER: Readonly<Partial<Record<VehicleKind, number>>> = { bus: 1.5, tractor: 1.85 };
 /** How deep a door is, and the frame round it (m). */
 const DEEP = 0.075;
 const FRAME = 0.13;
@@ -23,6 +25,8 @@ const PANEL_IN = 0.045;
 const RIM_TONE = 0.55;
 const FRAME_TONE = 0.3;
 const PANEL_TONE = 0.09;
+/** On a bus and a tractor the doors' edges and frames are black. */
+const BLACK_TONE = 0.05;
 
 /** Where a door is and what takes hold of it, in the car's frame for the left side (x is mirrored for the right). */
 export interface DoorPlace {
@@ -37,6 +41,9 @@ export interface DoorPlace {
   readonly sillY: number;
   readonly beltY: number;
   readonly handleY: number;
+  /** How far it opens (rad), and 1 when it hangs at its front edge, -1 at its rear one (`rearZ`, the free edge, is ahead of that). */
+  readonly wide: number;
+  readonly turn: 1 | -1;
 }
 
 /** A door's triangles as an index list over its source's vertices, and where the lining starts in it. */
@@ -179,17 +186,18 @@ function build(m: CarModel, k: number, side: 1 | -1): DoorKit | null {
   const foot = Math.min(...o.pts.map((p) => p[1]));
   const onFoot = (p: Pt, q: Pt): boolean => p[1] < foot + 0.03 && q[1] < foot + 0.03;
   const floor = Math.max(m.beltY - 0.62, m.bottom + 0.05);
+  const [rimTone, frameTone] = m.kind === 'bus' || m.kind === 'tractor' ? [BLACK_TONE, BLACK_TONE] : [RIM_TONE, FRAME_TONE];
   const rim = new Sheet(side);
   const frame = new Sheet(side);
   const at = (i: number, deep: number, y = 0): THREE.Vector3 => new THREE.Vector3(x[i]! - deep, loop[i]![1] + y, loop[i]![0]);
   for (let i = 0; i < loop.length; i++) {
     const j = (i + 1) % loop.length;
     // The outline runs up the front edge and back along the top: seen from the left its inside is to the left hand.
-    rim.quad(at(i, 0.001), at(j, 0.001), at(j, DEEP), at(i, DEEP), RIM_TONE);
+    rim.quad(at(i, 0.001), at(j, 0.001), at(j, DEEP), at(i, DEEP), rimTone);
     if (onTop(loop[i]!, loop[j]!)) continue;
     if (onFoot(loop[i]!, loop[j]!)) {
-      frame.quad(at(i, 0.001), at(i, SILL_IN, floor - loop[i]![1]), at(j, SILL_IN, floor - loop[j]![1]), at(j, 0.001), FRAME_TONE);
-    } else frame.quad(at(i, 0.001), at(i, FRAME), at(j, FRAME), at(j, 0.001), FRAME_TONE);
+      frame.quad(at(i, 0.001), at(i, SILL_IN, floor - loop[i]![1]), at(j, SILL_IN, floor - loop[j]![1]), at(j, 0.001), frameTone);
+    } else frame.quad(at(i, 0.001), at(i, FRAME), at(j, FRAME), at(j, 0.001), frameTone);
   }
   // Its inside, behind the card: the skin's own shape a little way in, so neither runs through the other.
   const skin = m.paint.getAttribute('position').array;
@@ -212,16 +220,20 @@ function build(m: CarModel, k: number, side: 1 | -1): DoorKit | null {
   const front = m.doors![k]!;
   const rear = m.doors![k + 1]!;
   const middle = (line: readonly Pt[]): number => line.reduce((a, p) => a + p[0], 0) / line.length;
+  // (A bus's front door is two leaves, the one behind hung at its rear.)
+  const back = m.kind === 'bus' && k === 1;
   const place: DoorPlace = {
     hingeX: Math.max(...x) - 0.05,
     // (Ahead of all the door's front edge, whose top runs forward on a cab-forward van: none of it swings in.)
-    hingeZ: Math.max(...front.map((p) => p[0])) - 0.03,
+    hingeZ: back ? Math.min(...rear.map((p) => p[0])) + 0.03 : Math.max(...front.map((p) => p[0])) - 0.03,
     frontZ: front[0]![0],
-    rearZ: middle(rear),
+    rearZ: middle(back ? front : rear),
     outX: Math.max(...x),
     sillY: foot,
     beltY: m.beltY,
     handleY: m.beltY - 0.15,
+    wide: WIDER[m.kind] ?? DOOR_OPEN,
+    turn: back ? -1 : 1,
   };
   const wide = o.low ? raised(o.pts, 0.035) : o.pts;
   // Between this door's pane and its neighbour's: the pillar, which leans back as it goes up.

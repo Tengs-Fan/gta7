@@ -9,8 +9,8 @@ const fire = (gun, at = 0.6) => ({
 });
 
 /** In at `press` and out at `off` (steps), from `out` m to the car's left and `ahead` m along it. */
-const door = ({ kind = 'sedan', out = 1.6, ahead = 0.3, press = 0, off = 100, driver = false, eye }) => ({
-  eye, at: [0.7, 0.85, 0], fov: 40, player: true, frames: 15, cols: 5, size: [440, 360], every: press < 0 ? 6 : 7, warm: 100,
+const door = ({ kind = 'sedan', out = 1.6, ahead = 0.3, press = 0, off = 100, driver = false, eye, at = [0.7, 0.85, 0], every = press < 0 ? 6 : 7 }) => ({
+  eye, at, fov: 40, player: true, frames: 15, cols: 5, size: [440, 360], every, warm: Math.max(100, 60 - press),
   setup: new Function('k', `const v = k.v = k.sim.spawnVehicle('${kind}', k.home.x, k.home.z, 0); v.persistent = true; const p = k.sim.player.pos; p.x = k.home.x + ${out} * (1 + (v.halfW - 0.9) * 0.6); p.z = k.home.z + ${ahead}; if (${driver}) k.sim.seat(k.person(5, 0), v, 0);`),
   input: new Function('f', `return { enterExit: f === ${press} || f === ${off} };`),
 });
@@ -63,6 +63,10 @@ enter: door({ eye: [4.2, 1.5, -2.6], out: 1.6, ahead: -0.6 }),
   enterSports: door({ eye: [4.2, 1.5, -2.6], kind: 'sports', off: 9999 }),
   enterVan: door({ eye: [4.6, 1.8, -2.6], kind: 'van', off: 9999 }),
   enterTruck: door({ eye: [4.6, 1.8, -2.6], kind: 'pickup', off: 9999 }),
+  enterBus: door({ eye: [-5.4, 1.8, 7.6], at: [-1.3, 1.25, 4.4], out: -1.6, kind: 'bus', off: 9999, every: 11 }),
+  enterBusLeft: door({ eye: [5.5, 3.2, 10.5], at: [-0.6, 1.1, 4.2], kind: 'bus', off: 9999, every: 13 }),
+  enterTractor: door({ eye: [5.0, 1.9, 2.6], at: [0.8, 1.3, -0.2], kind: 'tractor', off: 9999, every: 10 }),
+  exitTractor: door({ eye: [4.6, 1.9, -3.8], at: [0.9, 1.3, 0], kind: 'tractor', press: -160, off: 6, every: 8 }),
   enterRight: door({ eye: [-4.2, 1.5, -2.6], out: -1.6, off: 9999 }),
   jack: door({ eye: [4.6, 2.0, -4.2], off: 9999, driver: true, ahead: -0.6 }),
   passengers: {

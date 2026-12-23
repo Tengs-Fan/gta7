@@ -29,7 +29,7 @@ import {
 import { onDrawn, riderMount, type RiderMount } from './riders';
 import { BENCH_SIT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
-import { Boarding, doorHand, seatX, type Passage } from './people/boarding';
+import { Boarding, climbed, CLIMBS, doorHand, seatX, type Passage } from './people/boarding';
 import { cabinLayout, type CabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat } from './vehicleView';
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
@@ -1011,8 +1011,6 @@ const ROCKET_RELOAD = [0, 0.25, 0.35, 0.6, 0.8, 1] as const;
 
 /** A knocked-down scanned body starts to get up this long (s) before the simulation has him on his feet. */
 const UP_BEFORE = 0.7;
-/** The ankles of someone sitting in a car, over the ground (m). */
-const FOOTWELL = 0.38;
 /** The eye over the barrel's line, looking along the sights of a shouldered gun (m). */
 const SIGHT_UP = 0.075;
 /** Faces turn to what they look at for those at least this tall on screen (pixels), and to the player within this far (m). */
@@ -3602,12 +3600,14 @@ export class CrowdView {
     const seat = riderSeat(layout, c.seat >= 2, s, a.hat !== 0, this.seat);
     const frame = this.vehicleFrame(v);
     const vrot = S.vrot.extractRotation(frame);
-    const P = S.pelvis.set(side * v.halfW * 0.45, seat.y, seat.z).applyMatrix4(frame);
+    // (From the one seat in the middle of a cab he leans over to the window to shoot.)
+    const over = shooting && layout.seatX === 0 ? side : 0;
+    const P = S.pelvis.set(side * layout.seatX + over * 0.3, seat.y, seat.z).applyMatrix4(frame);
     S.vleft.set(1, 0, 0).transformDirection(vrot);
     S.vup.set(0, 1, 0).transformDirection(vrot);
     S.vfwd.set(0, 0, 1).transformDirection(vrot);
     // Leaning back against the seat, head tipped forward to look ahead.
-    S.body.copy(vrot).multiply(S.rot2.makeRotationX(-seat.recline));
+    S.body.copy(vrot).multiply(S.rot2.makeRotationZ(-0.4 * over)).multiply(S.rot2.makeRotationX(-seat.recline));
     this.torso(c, P, seat.recline * 0.8);
     this.shoulders(c, P);
     // Thighs along the seat, under the waistline; shins and shoes are down in the footwell, out of sight.
@@ -3618,7 +3618,7 @@ export class CrowdView {
       if (this.avatars.posing) {
         // A scanned body's legs go on into the footwell, the knees up as they are in a low seat.
         S.knee.copy(hip).addScaledVector(S.vfwd, SKELETON.thigh * 0.82 * s).addScaledVector(S.vup, SKELETON.thigh * 0.57 * s).addScaledVector(S.vleft, sd * 0.05);
-        const drop = clamp(seat.y + SKELETON.thigh * 0.57 * s - FOOTWELL, 0, SKELETON.shin * 0.9 * s);
+        const drop = clamp(seat.y + SKELETON.thigh * 0.57 * s - layout.footwell, 0, SKELETON.shin * 0.9 * s);
         S.ankle.copy(S.knee).addScaledVector(S.vfwd, Math.sqrt((SKELETON.shin * s) ** 2 - drop * drop)).addScaledVector(S.vup, -drop);
         this.leg(hip, S.knee, S.ankle, S.vleft, c);
         this.put(this.parts.shoe, S.inst.copy(vrot).multiply(S.rot.makeRotationX(-0.5)).setPosition(S.ankle), 0xffffff);
@@ -3672,6 +3672,10 @@ export class CrowdView {
       this.poseAvatar(c, p);
       return;
     }
+    if (climbed(p.v)) {
+      this.climbing(c, p);
+      return;
+    }
     const { v, side, place } = p;
     const s = c.appearance.height;
     const layout = cabinLayout(v.kind);
@@ -3717,7 +3721,7 @@ export class CrowdView {
       const gy = ground + 0.085 * s + 0.07 * Math.sin(Math.PI * clamp(e / 0.3, 0, 1));
       // Where seated() has them.
       const kneeY = seat.y + SKELETON.thigh * 0.57 * s;
-      const drop = clamp(kneeY - FOOTWELL, 0, SKELETON.shin * 0.9 * s);
+      const drop = clamp(kneeY - (layout?.footwell ?? 0.38), 0, SKELETON.shin * 0.9 * s);
       const [fx, fy, fz] = [bx + sd * (hx + 0.05), kneeY - drop, seat.z + SKELETON.thigh * 0.82 * s + Math.sqrt((SKELETON.shin * s) ** 2 - drop * drop)];
       const y = lerp(gy, fy, w);
       const over = Math.max(0, place.sillY + 0.2 - (gy + fy) / 2);
@@ -3789,6 +3793,109 @@ export class CrowdView {
           const thumb = S.hold.set(Math.sin(swing) * (upright - 1), upright, Math.cos(swing) * (upright - 1)).transformDirection(vrot);
           const on = target.distanceTo(free) > 0.2 * s;
           gripAt(hand, S.hold2.set(0, 0, 0), S.holdEnd.subVectors(target, sh), thumb, on ? HAND.grip : HAND.relaxed, S.gripR);
+          this.avatars.hold(hand, S.inst.makeTranslation(target.x, target.y, target.z), S.gripR, pole);
+        }
+      }
+      this.armTo(sh, target, pole, S.left, c);
+    }
+  }
+
+  /** Up the steps of a bus or a tractor and to the driver's seat, or down them (CLIMBS): a foot at a time, a hand on the rail. */
+  private climbing(c: Character, p: Passage): void {
+    const { v, side } = p;
+    const s = c.appearance.height;
+    const way = CLIMBS[v.kind === 'bus' ? 'bus' : 'tractor'];
+    const layout = v.kind === 'bus' ? null : cabinLayout(v.kind);
+    const frame = this.vehicleFrame(v);
+    const vrot = S.vrot.extractRotation(frame);
+    S.vleft.set(1, 0, 0).transformDirection(vrot);
+    S.vup.set(0, 1, 0).transformDirection(vrot);
+    S.vfwd.set(0, 0, 1).transformDirection(vrot);
+    const seat = this.seat;
+    if (layout) riderSeat(layout, false, s, c.appearance.hat !== 0, seat);
+    else Object.assign(seat, { y: way.seat![1], z: way.seat![2], recline: 0.1 });
+    const sx = layout ? side * seatX(p) : way.seat![0];
+    const u = p.hips;
+    const ground = c.state === 'inVehicle' ? 0 : c.pos.y - v.pos.y;
+    const tall = SKELETON.hipY * s * 0.985;
+    // (Getting out he ends where the simulation has him.)
+    const [x0, z0] = p.dir > 0 ? [way.hips[0]![1], way.hips[0]![3]] : [p.x * side, p.z];
+    // The hips along their points, on a curve through them.
+    const n = way.hips.length;
+    const at = (i: number, a: number): number => {
+      if (i >= n) return [1, sx, seat.y, seat.z][a]!;
+      if (i <= 0) return [0, x0, ground + tall, z0][a]!;
+      return way.hips[i]![a]! + (a === 2 ? tall : 0);
+    };
+    let i = 0;
+    while (i < n - 1 && u > at(i + 1, 0)) i++;
+    const f = clamp((u - at(i, 0)) / (at(i + 1, 0) - at(i, 0)), 0, 1);
+    const curve = (a: number): number => {
+      const [p0, p1, p2, p3] = [at(Math.max(0, i - 1), a), at(i, a), at(i + 1, a), at(Math.min(n, i + 2), a)];
+      return p1 + 0.5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
+    };
+    const P = S.pelvis.set(side * curve(1), curve(2), curve(3)).applyMatrix4(frame);
+    const facing = -side * (Math.PI / 2);
+    // (Down again he comes backwards, as he went up, and turns as he stands.)
+    const yaw = facing * (1 - smoothstep(0.68, 0.96, u)) + (p.dir < 0 ? wrapAngle(p.yaw - facing) * (1 - smoothstep(0, 0.12, u)) : 0);
+    const lean = Math.sin(Math.PI * smoothstep(0.04, 0.86, u));
+    const pitch = lerp(0.05, -seat.recline, smoothstep(0.8, 1, u)) + (layout ? 0.3 : 0.2) * lean;
+    S.body.copy(vrot).multiply(S.rot2.makeRotationFromEuler(S.e.set(pitch, yaw, 0, 'YXZ')));
+    this.torso(c, P, -pitch * 0.6);
+    this.shoulders(c, P);
+
+    const hx = hipSpread(c.appearance.build);
+    const kneeY = seat.y + SKELETON.thigh * 0.57 * s;
+    const drop = clamp(kneeY - (layout?.footwell ?? way.seat![3]), 0, SKELETON.shin * 0.9 * s);
+    for (const sd of [1, -1]) {
+      const keys = sd === side ? way.ahead : way.behind;
+      const hip = (sd > 0 ? S.hipL : S.hipR).copy(P).addScaledVector(S.left, sd * hx);
+      // Set down at each of its places in turn, over a fifth of the way up.
+      const end = keys.length;
+      const down = (j: number): readonly [number, number, number, number] => {
+        if (j >= end) return [sd === side ? 1 : 0.97, sx + side * sd * (hx + 0.05), kneeY - drop, seat.z + SKELETON.thigh * 0.82 * s + Math.sqrt((SKELETON.shin * s) ** 2 - drop * drop)];
+        const k = keys[j]!;
+        if (j === 0) return [0, x0, ground + 0.085 * s, z0 + (k[3] - way.hips[0]![3])];
+        return [k[0], k[1], k[2] + 0.085 * s, k[3]];
+      };
+      let j = 0;
+      while (j < end && u > down(j + 1)[0]) j++;
+      const a = down(Math.min(j, end));
+      const b = down(Math.min(j + 1, end));
+      const w = smoothstep(b[0] - 0.2, b[0], u);
+      const rise = b[1 + 1]! > a[1 + 1]! ? smoothstep(0, 0.65, w) : smoothstep(0.35, 1, w);
+      S.ankle.set(side * lerp(a[1], b[1], w), lerp(a[2], b[2], rise) + 0.08 * Math.sin(Math.PI * w), lerp(a[3], b[3], w)).applyMatrix4(frame);
+      const sat = j + 1 >= end ? w : 0;
+      const pole = S.pole.copy(S.vup).multiplyScalar(0.3 + 0.5 * sat).addScaledVector(S.fwd, 0.85);
+      solveTwoBone(hip.x, hip.y, hip.z, S.ankle.x, S.ankle.y, S.ankle.z, SKELETON.thigh * s, SKELETON.shin * s, pole.x, pole.y, pole.z, ik);
+      S.knee.set(ik.mx, ik.my, ik.mz);
+      S.ankle.set(ik.ex, ik.ey, ik.ez);
+      this.leg(hip, S.knee, S.ankle, S.left, c);
+      this.put(this.parts.shoe, S.inst.copy(vrot).multiply(S.rot.makeRotationFromEuler(S.e.set(-0.5 * sat, yaw * (1 - sat), 0, 'YXZ'))).setPosition(S.ankle), 0xffffff);
+    }
+
+    for (const hand of [0, 1] as const) {
+      const sd = hand ? -1 : 1;
+      const sh = hand ? S.shR : S.shL;
+      const target = hand ? S.targetR : S.targetL;
+      const pole = S.pole;
+      const free = S.pa.copy(sh).addScaledVector(S.vup, -0.53 * s).addScaledVector(S.fwd, 0.1 * s).addScaledVector(S.left, sd * 0.05);
+      const rest = S.pb.copy(free);
+      if (layout) this.seatHand(c, v, layout, sd, frame, vrot, P, rest, pole);
+      const held = smoothstep(0.84, 0.99, u);
+      target.lerpVectors(free, rest, held);
+      let on = 0;
+      if (sd === side) {
+        const [rx, rz, low, high] = way.rail;
+        S.hold.set(side * rx, clamp(curve(2) + 0.36 * s, low, high), rz).applyMatrix4(frame);
+        on = smoothstep(0.02, 0.14, u) * (1 - smoothstep(0.66, 0.82, u)) * (1 - smoothstep(0.95, 1.12, sh.distanceTo(S.hold) / ARM_REACH / s));
+        target.lerp(S.hold, on);
+      }
+      if (held > 0.97 && layout) this.avatars.hold(hand, S.inst, (p.seat === 0 ? WHEEL_GRIP : LAP_GRIP)[hand], pole);
+      else {
+        pole.copy(S.fwd).multiplyScalar(-0.9).addScaledVector(S.vup, -0.2 - on).addScaledVector(S.left, sd * 0.2);
+        if (on > 0.02) {
+          gripAt(hand, S.hold2.set(0, 0, 0), S.holdEnd.subVectors(target, sh), S.vup, on > 0.6 ? HAND.grip : HAND.relaxed, S.gripR);
           this.avatars.hold(hand, S.inst.makeTranslation(target.x, target.y, target.z), S.gripR, pole);
         }
       }
