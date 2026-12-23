@@ -16,7 +16,7 @@ const levels = nums(arg('levels', '1,2,3,4,5'));
 const off = process.argv.includes('--off');
 const SECONDS = Number(arg('seconds', '60'));
 
-interface Run { near: number; tail: number; beside: number; ahead: number; two: number; view: number; viewAll: number; hp: Record<string, number>; dead: number; bust: number; wedged: boolean; lost: number; popIn: number; wrecks: number; blocks: number; caught: number }
+interface Run { near: number; tail: number; beside: number; ahead: number; two: number; view: number; viewAll: number; hp: Record<string, number>; dead: number; bust: number; wedged: boolean; rose: boolean; lost: number; popIn: number; wrecks: number; blocks: number; caught: number }
 
 function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', turny: boolean, untilLost: boolean, seconds: number, mortal = false, arrests = false): Run {
   const sim = gameSim(seed);
@@ -51,7 +51,7 @@ function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', tu
   bot.ai.resetPath();
   if (level > 0) sim.wanted.setLevel(level);
   const seen = new Set<Vehicle>(sim.vehicles);
-  const r: Run = { near: 0, tail: 0, beside: 0, ahead: 0, two: 0, view: 0, viewAll: 0, hp: {}, dead: -1, bust: -1, wedged: false, lost: -1, popIn: 0, wrecks: 0, blocks: 0, caught: 0 };
+  const r: Run = { near: 0, tail: 0, beside: 0, ahead: 0, two: 0, view: 0, viewAll: 0, hp: {}, dead: -1, bust: -1, wedged: false, rose: false, lost: -1, popIn: 0, wrecks: 0, blocks: 0, caught: 0 };
   sim.events.on('roadblock', () => void r.blocks++);
   sim.events.on('vehicleDestroyed', (e) => {
     if (e.vehicle.spec.police) r.wrecks++;
@@ -109,6 +109,7 @@ function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', tu
     }
     if (!untilLost && i % 60 === 0 && sim.wanted.level > level) sim.wanted.setLevel(level);
     // Hemmed in, a player does not wait: back with the wheels turned, then forwards on the other lock, whatever is there.
+    if (sim.wanted.level > level) r.rose = true;
     let cmd = bot(DT);
     stood = car.speed < 2 ? stood + DT : 0;
     if (stood > 1.2 && loose <= 0) {
@@ -213,10 +214,11 @@ if (mode === 'near') {
   for (const level of levels)
     for (const kmh of [80, 120]) {
       const rs = seeds.map((s) => run(level, s, kmh, 'city', true, true, 240, false, true));
-      const ok = rs.filter((r) => !r.wedged);
+      const ok = rs.filter((r) => !r.wedged && !r.rose);
+      console.log(`   (left out besides: ${rs.filter((r) => r.rose).length} in which he ran police down and the stars rose; of those ${rs.filter((r) => r.rose && r.lost >= 0).length} shaken off)`);
       if (process.argv.includes('--each')) rs.forEach((r, i) => console.log(`   seed ${seeds[i]}: ${r.lost >= 0 ? `off after ${r.lost.toFixed(0)}` : r.bust >= 0 ? `arrested ${r.bust.toFixed(0)}` : r.wedged ? 'bot wedged' : 'neither'}, standing ${(r.caught * 100).toFixed(0)}%`));
-      const t = rs.filter((r) => r.lost >= 0).map((r) => r.lost).sort((a, b) => a - b);
-      const b = rs.filter((r) => r.bust >= 0).map((r) => r.bust);
+      const t = ok.filter((r) => r.lost >= 0).map((r) => r.lost).sort((a, b) => a - b);
+      const b = ok.filter((r) => r.bust >= 0).map((r) => r.bust);
       const q = (p: number) => t[Math.min(t.length - 1, Math.floor(p * t.length))]!;
       console.log(`${level}     ${String(kmh).padStart(4)} | ${t.length}/${ok.length}, ${f1(median(t))} s (${f1(q(0.25))} to ${f1(q(0.75))}) | ${b.length}/${ok.length}, ${f1(median(b))} s | ${ok.length - t.length - b.length} | ${rs.length - ok.length} | ${(mean(ok.map((r) => r.caught)) * 100).toFixed(0)}%`);
     }

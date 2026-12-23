@@ -2,7 +2,7 @@
 // player, and a picture is taken every so many seconds from his own camera and from a camera over the street.
 //
 //   node scripts/playtest.mjs --size 960x540 --script scripts/playtests/react.mjs --out /tmp/react
-//   REACT_PARTS=fight,aim,chase,walkers,crowd (default: all)
+//   REACT_PARTS=fight,chase,arrest,people,depot (default: fight)
 
 const PARTS = (process.env.REACT_PARTS ?? 'fight').split(',');
 
@@ -130,6 +130,122 @@ const SCENES = {
       t.note(`chase ${k}: ${m}`);
       await t.shot(`chase-${String(k).padStart(2, '0')}`);
     }
+  },
+  /** Away at REACT_LEVEL stars for 15 s, then he stops dead and gives up: the arrest, a picture a second, arrests on. */
+  async arrest(t) {
+    const level = Number(process.env.REACT_LEVEL ?? 3);
+    await t.game(async (g, level) => {
+      const { fleeBot, startLane } = await import('/tests/unit/r2_police_helpers.ts');
+      const { placeInCar } = await import('/tests/unit/helpers.ts');
+      const sim = g.sim;
+      g.setTime(12);
+      g.setClockRate(0);
+      window.__react.frozen = true;
+      const lane = startLane(sim, 4);
+      const car = sim.spawnVehicle('sports', lane.sx + lane.dx * 10, lane.sz + lane.dz * 10, lane.heading);
+      placeInCar(sim, car);
+      sim.populate();
+      const bot = fleeBot(sim, car, 60 / 3.6);
+      window.__car = car;
+      g.setWanted(level);
+      for (let k = 0; k < 15; k++) {
+        window.__react.step(60, () => ({ yaw: car.heading, input: bot(1 / 60) }));
+        if (sim.wanted.level < level) g.setWanted(level);
+        sim.player.health = 100;
+      }
+    }, level);
+    for (let k = 0; k < 14; k++) {
+      const m = await t.game((g) => {
+        const car = window.__car;
+        const h = car.heading;
+        window.__react.cam = { x: car.pos.x - Math.sin(h) * 11 + Math.cos(h) * 7, y: car.pos.y + 7.5, z: car.pos.z - Math.cos(h) * 11 - Math.sin(h) * 7, tx: car.pos.x, ty: car.pos.y + 0.6, tz: car.pos.z };
+        window.__react.step(60, () => ({ yaw: h, input: { handbrake: true, throttle: 0, brake: car.forwardSpeed > 0.5 ? 1 : 0 } }));
+        return `${g.sim.wanted.level} stars, car ${car.speed.toFixed(1)} m/s, ${g.sim.deathKind ?? 'free'}, officers out ${g.sim.characters.filter((c) => c.isLaw && !c.removed && c.state === 'normal' && Math.hypot(c.pos.x - car.pos.x, c.pos.z - car.pos.z) < 25).length}`;
+      });
+      t.note(`arrest ${k}: ${m}`);
+      await t.shot(`arrest-${String(k).padStart(2, '0')}`);
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
+  },
+  /** On the pavement: he stands in people's way, a man drops dead, a car burns out, then shots. */
+  async people(t) {
+    await t.game((g) => {
+      const sim = g.sim;
+      g.setTime(12);
+      g.setClockRate(0);
+      g.godMode(true);
+      sim.missions.noBust = true;
+      window.__react.frozen = true;
+      g.game.hud.root.style.visibility = 'hidden';
+      g.teleport(-44.8, -278.2);
+      sim.populate();
+      window.__watch = (x, z, from, up) => {
+        const p = sim.player.pos;
+        const d = Math.hypot(x - p.x, z - p.z) || 1;
+        window.__react.cam = { x: x - ((x - p.x) / d) * from, y: up, z: z - ((z - p.z) / d) * from, tx: x, ty: 1, tz: z };
+      };
+      // Into the middle of the walking line nearest him.
+      const w = sim.world.walk;
+      const e = [...w.walkEdges].map(([a, b]) => [w.nodes[a], w.nodes[b]]).filter(([a, b]) => Math.hypot(a.x - b.x, a.z - b.z) > 40).sort((p, q) => Math.hypot((p[0].x + p[1].x) / 2 + 44.8, (p[0].z + p[1].z) / 2 + 278.2) - Math.hypot((q[0].x + q[1].x) / 2 + 44.8, (q[0].z + q[1].z) / 2 + 278.2))[0];
+      g.teleport((e[0].x + e[1].x) / 2, (e[0].z + e[1].z) / 2);
+      window.__yaw = Math.atan2(e[1].x - e[0].x, e[1].z - e[0].z);
+      window.__react.step(60 * 3, () => ({ yaw: window.__yaw }));
+    });
+    const go = async (name, n, secs, each) => {
+      for (let k = 0; k < n; k++) {
+        const m = await t.game(each, { k, secs });
+        t.note(`${name} ${k}: ${m}`);
+        await t.shot(`${name}-${String(k).padStart(2, '0')}`);
+      }
+    };
+    await go('stand', 8, 1.5, (g, { secs }) => {
+      const p = g.sim.player.pos;
+      const y = window.__yaw;
+      window.__react.cam = { x: p.x - Math.sin(y) * 7 + Math.cos(y) * 2.5, y: 3.4, z: p.z - Math.cos(y) * 7 - Math.sin(y) * 2.5, tx: p.x + Math.sin(y) * 2, ty: 1, tz: p.z + Math.cos(y) * 2 };
+      window.__react.step(60 * secs, () => ({ yaw: y }));
+      return g.sim.characters.filter((c) => c.role === 'civilian' && Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < 6).length + ' near him';
+    });
+    const acts = `(g, x, z) => { const n = {}; for (const c of g.sim.characters) if (!c.removed && c.alive && c.role === 'civilian' && c.onFoot && Math.hypot(c.pos.x - x, c.pos.z - z) < 40) { const k = c.act !== 'none' ? c.act : c.brain?.mode; n[k] = (n[k] ?? 0) + 1; } return JSON.stringify(n); }`;
+    await t.page.evaluate(`window.__acts = ${acts}`);
+    for (const what of ['body', 'wreck', 'shots']) {
+      await t.game((g, what) => {
+        const sim = g.sim;
+        const p = sim.player.pos;
+        const y = window.__yaw;
+        if (what === 'body') {
+          const v = sim.characters.filter((c) => c.role === 'civilian' && c.state === 'normal' && c.brain?.mode === 'wander').sort((a, b) => Math.hypot(a.pos.x - p.x, a.pos.z - p.z) - Math.hypot(b.pos.x - p.x, b.pos.z - p.z))[0];
+          window.__at = { x: v.pos.x, z: v.pos.z };
+          sim.combat.damageCharacter(v, 999, null, 'fall', 0, 1);
+        } else if (what === 'wreck') {
+          const l = sim.roads.nearestLane(p.x + Math.sin(y) * 14, p.z + Math.cos(y) * 14);
+          const x = l.lane.sx + l.lane.dx * l.s;
+          const z = l.lane.sz + l.lane.dz * l.s;
+          const car = sim.spawnVehicle('sedan', x, z, l.lane.heading);
+          car.health = 0;
+          car.destroyed = true;
+          car.wreckTime = 1;
+          window.__at = { x, z };
+        } else {
+          window.__at = { x: p.x, z: p.z };
+          g.give('pistol', 900);
+        }
+      }, what);
+      await go(what, 10, what === 'shots' ? 0.8 : 3, (g, { k, secs }) => {
+        const a = window.__at;
+        const p = g.sim.player.pos;
+        const y = window.__yaw;
+        const shooting = g.sim.player.inventory.current === 'pistol';
+        if (shooting) window.__react.cam = { x: p.x - Math.sin(y) * 16, y: 9, z: p.z - Math.cos(y) * 16, tx: p.x + Math.sin(y) * 6, ty: 0, tz: p.z + Math.cos(y) * 6 };
+        else window.__watch(a.x, a.z, 12, 5);
+        window.__react.step(60 * secs, (i) => ({ yaw: y, input: shooting && k < 4 ? { aim: true, fire: i < 4, firePressed: i === 0 } : {} }));
+        return window.__acts(g, a.x, a.z);
+      });
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
   },
   /** The fire truck in its passage: from the pavement across the street, from beside it, and from above. */
   async depot(t) {

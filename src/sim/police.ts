@@ -1,6 +1,7 @@
 // Police response: patrol cars, pursuit units, foot officers, SWAT, the
 // helicopter, and arrests ("busted").
 
+import { circleVsObb, makeContact } from '../core/collision';
 import { clamp, moveAngleTowards, pointSegDist, wrapAngle } from '../core/math';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { COUNTY_BOUNDS, inValley, pastCitySea } from '../world/country';
@@ -16,7 +17,11 @@ import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
 import { Chase, HELI_AWAY, HELI_SHIFT, Tactics } from './tactics';
 import { SHERIFF_COLOR } from './specs';
+import { vehicleObb } from './vehiclePhysics';
 import { COP_SIGHT, type WantedSystem } from './wanted';
+
+const postContact = makeContact();
+const postObb = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
 
 const UNITS_BY_LEVEL = [0, 2, 3, 4, 6, 7];
 /** Seconds after a shot or a punch by the player during which officers treat him as fighting (no arrest, return fire). */
@@ -39,6 +44,16 @@ const ARREST_PATIENCE = 12;
 export const SURRENDER_PATIENCE = 45;
 /** The nearest officer within this distance (m) of the player, on his level, walks up to arrest him. */
 const ARREST_RANGE = 32;
+/**
+ * The arrest as it is staged (with sim.streetCrime.pursuit): two go up to him, one to each door, guns up from this near
+ * (m); the rest stand off, behind the open doors of their own cars where those stand DOOR_FROM to DOOR_TO m from him,
+ * else on a ring RING m out, at least RING_ARC (rad) apart as he sees them.
+ */
+const GUNS_UP = 9;
+const DOOR_FROM = 4.5;
+const DOOR_TO = 20;
+const RING = [6.5, 11] as const;
+const RING_ARC = 0.42;
 /**
  * A player on foot (or in a stopped car) this far (m) from every lane is out of the units' reach: they pull up on the road
  * nearest him and their crews come on foot (see roadEnd). Only the coast and the land's far corners lie this far from a road.
@@ -154,6 +169,8 @@ export class Pursuit {
   /** The officer walking up to arrest the player this frame, and whether everyone else holds fire (see pickArrester). */
   arrester: Character | null = null;
   holdFire = false;
+  /** The two who go up to him when he waits for the arrest (see PoliceSystem.stage). */
+  party: Character[] = [];
   /** Seconds that arrester has been walking up to the player without a bust under way. */
   arrestWalk = 0;
   /** Seconds the police on the scene have waited for an officer to cuff a player who stopped fighting, since they last lost him (see pickArrester). */
@@ -205,6 +222,8 @@ export class PoliceSystem {
 
   /** Officers sent out on foot from a stuck unit round a player whose car goes nowhere (see deploy). */
   private readonly sentOut = new WeakSet<Character>();
+  /** Where each of the others stands meanwhile, and where the player was when he took it up. */
+  private readonly posts = new WeakMap<Character, { x: number; z: number; px: number; pz: number; bearing: number; door: Vehicle | null }>();
   /** One pursuit per player slot, in slot order; pursuits[0] is slot 0's (single player has only that one). */
   readonly pursuits: Pursuit[] = [];
   /** The pursuit the per-player code below works for: the one being updated, else slot 0's. */
@@ -990,6 +1009,8 @@ export class PoliceSystem {
     const p = this.p;
     const pv = p.vehicle;
     if (d > CAR_FIRE_RANGE || this.down || !p.alive || this.holdFire || (v.kind === 'swat' && level < 4)) return;
+    // Nor at one who has stopped and does not fight: he is to be taken in (see stage).
+    if (pv && pv.speed < 1.5 && sim.streetCrime.pursuit && !this.playerHostile()) return;
     const pp = this.pp();
     const closing = ((v.vel.x - (pv ? pv.vel.x : p.vel.x)) * (pp.x - v.pos.x) + (v.vel.z - (pv ? pv.vel.z : p.vel.z)) * (pp.z - v.pos.z)) / Math.max(d, 1e-6);
     if ((d < 8 && closing > 4) || (!pv && d < 6)) return;
@@ -1163,6 +1184,9 @@ export class PoliceSystem {
     // Officers walk up to the driver's door: the arrest radius around a long vehicle's centre does not reach its ends.
     const ax = pv ? pv.pos.x + Math.cos(pv.heading) * (pv.halfW + 0.6) : pp.x;
     const az = pv ? pv.pos.z - Math.sin(pv.heading) * (pv.halfW + 0.6) : pp.z;
+    // He sits in a stopped car, or waits on foot, and does not fight: he is taken in, not shot at.
+    const calm = sim.streetCrime.pursuit && level > 0 && !searching && !this.down && !this.playerHostile() && (pv ? pv.speed < 3 : holdFire);
+    const party = calm ? this.pickParty(pp) : (this.cur.party = []);
     for (const c of sim.characters) {
       if (c.removed || !c.isLaw || !c.alive || !c.brain || !this.mine(c)) continue;
       const b = c.brain;
@@ -1214,9 +1238,11 @@ export class PoliceSystem {
         continue;
       }
       const canSee = d < 48 && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.6, c.pos.z, pp.x, pp.y + 1.2, pp.z);
-      // A car standing still with a driver who does not fight is walked up to for the arrest, not shot to pieces.
-      const boxed = !!pv && pv.speed < 3 && level < 4 && sim.streetCrime.pursuit && !this.playerHostile();
-      const shoot = fireAtWill && canSee && d < 32 && !this.down && c !== arrester && !boxed;
+      if (calm && d < ARREST_RANGE) {
+        this.stage(c, party.indexOf(c), dt);
+        continue;
+      }
+      const shoot = fireAtWill && canSee && d < 32 && !this.down && c !== arrester && !(calm && pv);
       const yaw = Math.atan2(pp.x - c.pos.x, pp.z - c.pos.z);
       if (shoot) {
         c.moveSpeed = 0;
@@ -1253,6 +1279,121 @@ export class PoliceSystem {
         }
       }
     }
+  }
+
+  /** The two nearest to him who can get to him, officers before SWAT; those already on their way keep at it. */
+  private pickParty(pp: { x: number; y: number; z: number }): Character[] {
+    const was = this.cur.party;
+    const near: Array<{ c: Character; d: number }> = [];
+    for (const c of this.sim.characters) {
+      if (c.removed || !c.isLaw || !c.alive || c.state !== 'normal' || !c.brain || c.brain.mode === 'return' || !this.mine(c)) continue;
+      if (Math.abs(c.pos.y - pp.y) >= 1.2 || this.sim.roadblocks.isPosted(c)) continue;
+      const d = Math.hypot(c.pos.x - pp.x, c.pos.z - pp.z);
+      if (d < ARREST_RANGE) near.push({ c, d: d - (was.includes(c) ? 4 : 0) + (c.role === 'cop' ? 0 : 12) + (c.brain.stuckTimer > 1.5 ? 10 : 0) });
+    }
+    near.sort((a, b) => a.d - b.d || a.c.id - b.c.id);
+    const two = near.slice(0, 2).map((n) => n.c);
+    // The same two keep the doors they are making for; else each takes the one on his side.
+    if (two.length === was.length && two.every((c) => was.includes(c))) return was;
+    const h = this.p.vehicle?.heading ?? this.p.heading;
+    const left = (c: Character) => (c.pos.x - pp.x) * Math.cos(h) - (c.pos.z - pp.z) * Math.sin(h);
+    return (this.cur.party = two.sort((a, b) => left(b) - left(a)));
+  }
+
+  /** `c`'s part in the arrest: to a door of his car (`rank` 0 the driver's, 1 the other; on foot, either side), or his post. */
+  private stage(c: Character, rank: number, dt: number): void {
+    const p = this.p;
+    const pv = p.vehicle;
+    const pp = this.pp();
+    const yaw = Math.atan2(pp.x - c.pos.x, pp.z - c.pos.z);
+    let x: number;
+    let z: number;
+    let near = 0.5;
+    if (rank >= 0) {
+      const side = rank === 0 ? 1 : -1;
+      const out = pv ? pv.halfW + 0.6 : 1;
+      const h = pv ? pv.heading : p.heading;
+      x = pp.x + Math.cos(h) * out * side;
+      z = pp.z - Math.sin(h) * out * side;
+      if (pv) {
+        // Round the end of the car, not through it, to the far door.
+        const along = (c.pos.x - pp.x) * Math.sin(h) + (c.pos.z - pp.z) * Math.cos(h);
+        const across = ((c.pos.x - pp.x) * Math.cos(h) - (c.pos.z - pp.z) * Math.sin(h)) * side;
+        if (across < pv.halfW + 0.2 && Math.abs(along) < pv.halfL + 4) {
+          const end = (along >= 0 ? 1 : -1) * (pv.halfL + 0.7);
+          const over = Math.abs(along) > pv.halfL + 0.4 ? out : across;
+          x = pp.x + Math.sin(h) * end + Math.cos(h) * over * side;
+          z = pp.z + Math.cos(h) * end - Math.sin(h) * over * side;
+          near = 0.3;
+        }
+      }
+    } else {
+      const post = this.postOf(c, pp);
+      if (!post) {
+        c.moveSpeed = 0;
+        c.heading = moveAngleTowards(c.heading, yaw, 10 * dt);
+        this.sim.combat.holdAim(c, p);
+        return;
+      }
+      x = post.x;
+      z = post.z;
+      if (post.door && Math.hypot(x - c.pos.x, z - c.pos.z) < 1.2 && post.door.driver === null) post.door.doorOpen = true;
+    }
+    const d = Math.hypot(x - c.pos.x, z - c.pos.z);
+    const up = Math.hypot(pp.x - c.pos.x, pp.z - c.pos.z) < GUNS_UP;
+    if (d > near) this.runTo(c, x, z, rank < 0 ? 5 : up ? 3.6 : 6.4, dt);
+    else {
+      c.moveSpeed = 0;
+      c.heading = moveAngleTowards(c.heading, yaw, 10 * dt);
+    }
+    if (d <= near || (rank >= 0 && up)) this.sim.combat.holdAim(c, p);
+  }
+
+  /** Where `c` covers the arrest from: behind the open door of his car, or on the ring round him; null where he stands. */
+  private postOf(c: Character, pp: { x: number; y: number; z: number }): { x: number; z: number; door: Vehicle | null } | null {
+    const sim = this.sim;
+    const was = this.posts.get(c);
+    if (was && Math.hypot(was.px - pp.x, was.pz - pp.z) < 2) return was;
+    const others: Array<{ x: number; z: number; bearing: number }> = [];
+    for (const o of sim.characters) {
+      const post = o === c || !o.isLaw || !o.alive || o.removed || this.cur.party.includes(o) ? undefined : this.posts.get(o);
+      if (post && Math.hypot(post.px - pp.x, post.pz - pp.z) < 2) others.push(post);
+    }
+    const free = (x: number, z: number) => {
+      if (!sim.world.isFree(x, z, 0.4) || Math.abs(sim.world.groundHeight(x, z) - pp.y) > 0.8) return false;
+      if (others.some((o) => Math.hypot(o.x - x, o.z - z) < 1.6)) return false;
+      for (const v of sim.vehicles) {
+        if (v.removed || Math.hypot(v.pos.x - x, v.pos.z - z) > v.halfL + 1) continue;
+        vehicleObb(v, postObb);
+        if (circleVsObb(x, z, 0.42, postObb, postContact)) return false;
+      }
+      return true;
+    };
+    const take = (x: number, z: number, door: Vehicle | null) => {
+      const post = { x, z, px: pp.x, pz: pp.z, bearing: Math.atan2(x - pp.x, z - pp.z), door };
+      this.posts.set(c, post);
+      return post;
+    };
+    const car = c.brain!.car;
+    if (car && !car.removed && car.speed < 1) {
+      const dc = Math.hypot(car.pos.x - pp.x, car.pos.z - pp.z);
+      if (dc > DOOR_FROM && dc < DOOR_TO) {
+        const lx = Math.cos(car.heading) * (car.halfW + 0.6);
+        const lz = -Math.sin(car.heading) * (car.halfW + 0.6);
+        const left = (c.pos.x - car.pos.x) * lx + (c.pos.z - car.pos.z) * lz >= 0 ? 1 : -1;
+        for (const s of [left, -left]) if (free(car.pos.x + lx * s, car.pos.z + lz * s)) return take(car.pos.x + lx * s, car.pos.z + lz * s, s > 0 ? car : null);
+      }
+    }
+    const from = Math.atan2(c.pos.x - pp.x, c.pos.z - pp.z);
+    const r = Math.min(RING[1], Math.max(RING[0], Math.hypot(c.pos.x - pp.x, c.pos.z - pp.z)));
+    for (let k = 0; k < 16; k++) {
+      const a = from + Math.ceil(k / 2) * (k % 2 ? 1 : -1) * 0.21;
+      if (others.some((o) => Math.abs(wrapAngle(o.bearing - a)) < RING_ARC)) continue;
+      const x = pp.x + Math.sin(a) * r;
+      const z = pp.z + Math.cos(a) * r;
+      if (free(x, z) && sim.world.lineOfSight(x, pp.y + 1.5, z, pp.x, pp.y + 1.2, pp.z)) return take(x, z, null);
+    }
+    return null;
   }
 
   /**

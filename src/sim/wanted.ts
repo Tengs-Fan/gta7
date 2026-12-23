@@ -61,6 +61,8 @@ export const RESPONSE_PER_STAR = 3;
 const HIDE_FACTOR = 2.6;
 /** How far (m) officers see the player, in a car or on foot, given a clear line of sight. */
 export const COP_SIGHT = 80;
+/** ...and once they have lost him and look for him, among everybody else about, no further than this (m). */
+export const SEARCH_SIGHT = 55;
 /**
  * How far (m, along the ground) the helicopter crew sees (see heliSees): a car that outruns the helicopter
  * gets away from it. At night they make out only what is close below (HELI_NIGHT_SIGHT, straight-line) or in
@@ -90,7 +92,7 @@ export const SPOT_SEE = 2 * SPOT_RADIUS;
  * Seconds unseen outside the search area that lose the stars, per level (index = stars). The P10 fallback table:
  * 9 + 5 per star left 1-star escapes sticky (a flee-bot median of 29-30 s over 21 seeds, at the 30 s bound).
  */
-const EVADE_TIME = [0, 10, 18, 28, 40, 55] as const;
+const EVADE_TIME = [0, 10, 16, 20, 32, 46] as const;
 /**
  * A getaway from GETAWAY_MIN_STARS or more pays GETAWAY_PER_STAR a star when the stars clear (see WantedSystem.update).
  * The flee bot, earning three stars by murders and running in a sports car with arrests on, loses them in 23 of 42 runs
@@ -344,7 +346,7 @@ export class WantedSystem {
         this.sightTimer = 0.3;
         // Only in sight: an officer on the far side of a wall, however near, does not see where the player hides (one
         // holding off from an armed player there kept the stars up for ever, never flashing, see PoliceSystem STANDOFF).
-        if (this.copWitness(pp.x, pp.z, COP_SIGHT, 0)) this.see(pp.x, pp.z);
+        if (this.copWitness(pp.x, pp.z, this.searching ? SEARCH_SIGHT : COP_SIGHT, 0)) this.see(pp.x, pp.z);
       }
     }
     this.searching = sim.time - this.lastSeen > 2.5;

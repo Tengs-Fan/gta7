@@ -1,11 +1,13 @@
 // How the police drive a chase (sim/tactics.ts): where cars join, who does what, how it wears off, and what it costs him.
 
 import { describe, expect, it } from 'vitest';
+import { makeBrain } from '../../src/sim/brains';
 import type { Vehicle } from '../../src/sim/entities';
 import { Manoeuvre } from '../../src/sim/panicDriving';
 import type { Sim } from '../../src/sim/sim';
 import { Chase } from '../../src/sim/tactics';
-import { makeSim, placeInCar, step } from './helpers';
+import { SEARCH_SIGHT } from '../../src/sim/wanted';
+import { input, makeSim, placeInCar, step } from './helpers';
 import { fleeBot, liveUnits, startLane } from './r2_police_helpers';
 
 function chase(seed: number, level: number, over: { ambient?: boolean } = {}): { sim: Sim; car: Vehicle; drive: (each?: (t: number) => void, seconds?: number) => void } {
@@ -126,6 +128,59 @@ describe('police tactics', () => {
     // Somebody else's car takes all of it.
     sim.wanted.setLevel(2);
     expect(sim.police.carDamage(sim.spawnVehicle('sedan', 20, 0, 0))).toBe(1);
+  });
+
+  it.each([2, 3, 5])('at %d stars two officers take a driver who has stopped, one at each door, and the rest stand off', (level) => {
+    const sim = makeSim({ ambient: false, police: true, seed: 3, streetCrime: true });
+    const lane = sim.roads.gridLanes.find((l) => l.line.avenue && l.length > 80)!;
+    const at = (s: number) => [lane.sx + lane.dx * s, lane.sz + lane.dz * s] as const;
+    const car = sim.spawnVehicle('sedan', ...at(45), lane.heading);
+    placeInCar(sim, car);
+    sim.wanted.setLevel(level);
+    for (const s of [28, 18, 62]) {
+      const v = sim.spawnVehicle('police', ...at(s), lane.heading);
+      sim.addDriver(v, 'cop', 'chase');
+      const mate = sim.spawnCharacter('cop', v.pos.x, v.pos.z);
+      mate.brain = makeBrain('chase');
+      sim.seat(mate, v, 1);
+      for (const c of v.occupants()) sim.police.equipOfficer(c, v);
+      v.owner = 'police';
+    }
+    const health = car.health;
+    let most = 0;
+    let t = 0;
+    for (; t < 20 && !sim.deathKind; t += 1 / 60) {
+      sim.update(1 / 60, input({ handbrake: true }));
+      most = Math.max(most, sim.characters.filter((c) => c.isLaw && c.state === 'normal' && Math.hypot(c.pos.x - car.pos.x, c.pos.z - car.pos.z) < 3.2).length);
+    }
+    expect(sim.deathKind).toBe('busted');
+    expect(t).toBeLessThan(15);
+    // He did not fight: nobody shot at him.
+    expect(car.health).toBe(health);
+    expect(most).toBeLessThanOrEqual(3);
+    const rest = sim.characters.filter((c) => c.isLaw && c.state === 'normal' && Math.hypot(c.pos.x - car.pos.x, c.pos.z - car.pos.z) >= 3.2);
+    for (const a of rest) for (const b of rest) if (a !== b) expect(Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z)).toBeGreaterThan(0.9);
+  });
+
+  it('once they have lost him, police make him out only from near', () => {
+    const sim = makeSim({ ambient: false, police: true, streetCrime: true });
+    const lane = sim.roads.gridLanes.find((l) => l.line.avenue && l.length > 80)!;
+    const car = sim.spawnVehicle('sedan', lane.sx + 5 * lane.dx, lane.sz + 5 * lane.dz, lane.heading);
+    placeInCar(sim, car);
+    const officer = sim.spawnCharacter('cop', car.pos.x + lane.dx * (SEARCH_SIGHT + 12), car.pos.z + lane.dz * (SEARCH_SIGHT + 12));
+    officer.brain = makeBrain('stand');
+    sim.wanted.setLevel(2);
+    sim.wanted.responseUntil = 0;
+    sim.wanted.update(1);
+    expect(sim.wanted.searching).toBe(false);
+    sim.wanted.lastSeen = sim.time - 5;
+    sim.wanted.searching = true;
+    sim.wanted.update(1);
+    expect(sim.wanted.searching).toBe(true);
+    officer.pos.x = car.pos.x + lane.dx * (SEARCH_SIGHT - 15);
+    officer.pos.z = car.pos.z + lane.dz * (SEARCH_SIGHT - 15);
+    sim.wanted.update(1);
+    expect(sim.wanted.searching).toBe(false);
   });
 
   it('runs the same twice', () => {

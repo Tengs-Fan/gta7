@@ -1,6 +1,6 @@
 // Who keeps a getaway in sight: per second of a turny chase, whether they search, which police could see him and what
 // sent for them. Follows `chase.ts --mode lose`.
-import { fleeBot, liveUnits, startLane } from '../../tests/unit/r2_police_helpers';
+import { fleeBot, liveUnits, shoving, startLane } from '../../tests/unit/r2_police_helpers';
 import { placeInCar } from '../../tests/unit/helpers';
 import type { Lane, Turn } from '../../src/world/roads';
 import { arg, DT, gameSim, nums } from './common';
@@ -10,7 +10,6 @@ const kmh = Number(arg('kmh', '120'));
 for (const seed of nums(arg('seeds', '1,2,3'))) {
   const sim = gameSim(seed);
   sim.cheats.godMode = true;
-  sim.missions.noBust = true;
   const lane = startLane(sim, seed);
   const car = sim.spawnVehicle('sports', lane.sx + lane.dx * 10, lane.sz + lane.dz * 10, lane.heading);
   placeInCar(sim, car);
@@ -25,6 +24,10 @@ for (const seed of nums(arg('seeds', '1,2,3'))) {
     return (n % 2 === 0 && (turns.find((u) => u.kind === (n % 4 === 0 ? 'left' : 'right')) ?? turns.find((u) => u.kind !== 'straight'))) || plain(l);
   };
   bot.ai.resetPath();
+  const drive = shoving(car, bot);
+  const resets: string[] = [];
+  let was = 0;
+  let since = 0;
   const crimes: Record<string, number> = {};
   const crime = sim.wanted.crime.bind(sim.wanted);
   sim.wanted.crime = ((k: string, ...r: never[]) => {
@@ -38,8 +41,16 @@ for (const seed of nums(arg('seeds', '1,2,3'))) {
   let searching = 0;
   let secs = 0;
   let from = 0;
-  for (let i = 0; i < 240 * 60 && sim.wanted.level > 0; i++) {
-    sim.update(DT, bot(DT));
+  for (let i = 0; i < 240 * 60 && sim.wanted.level > 0 && !sim.deathKind; i++) {
+    sim.update(DT, drive(DT));
+    // Whatever ended a stretch of more than 3 s unseen: who, how far off, what he was there for, how long it had lasted.
+    const unseen = sim.time - sim.wanted.lastSeen;
+    if (unseen < was && was > 3) {
+      const w = sim.vehicles.filter((v) => v.owner === 'police' && !v.removed && v.driver).map((v) => ({ v, d: Math.hypot(v.pos.x - car.pos.x, v.pos.z - car.pos.z) })).filter((o) => o.d < 85 && sim.world.lineOfSight(o.v.pos.x, o.v.pos.y + 1.6, o.v.pos.z, car.pos.x, car.pos.y + 1.2, car.pos.z)).sort((a, b) => a.d - b.d)[0];
+      const h = sim.helis.some((h) => sim.wanted.heliSees(h, car.pos.x, car.pos.z));
+      resets.push(`${was.toFixed(0)} s at ${sim.time.toFixed(0)}: ${w ? `${sim.police.tactics.roleOf(w.v) ?? w.v.ai?.policy} ${w.d.toFixed(0)} m` : h ? 'helicopter' : 'foot/other'}${was < 3.2 ? '' : ''}`);
+    }
+    was = unseen;
     if (i % 15) continue;
     secs += 0.25;
     if (sim.wanted.searching) searching += 0.25;
@@ -57,5 +68,5 @@ for (const seed of nums(arg('seeds', '1,2,3'))) {
       longest = Math.max(longest, clear);
     } else clear = 0;
   }
-  console.log(`seed ${seed}: ${sim.wanted.level === 0 ? `lost them after ${secs.toFixed(0)} s` : `still ${sim.wanted.level} stars`}, searching ${((searching / secs) * 100).toFixed(0)}% of the time, longest clear ${longest.toFixed(0)} s | could see him: ${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${((v / secs) * 100).toFixed(0)}%`).join(', ')} | crimes ${Object.entries(crimes).map(([k, v]) => `${k} ${v}`).join(', ') || '-'}`);
+  console.log(`seed ${seed}: ${sim.wanted.level === 0 ? `lost them after ${secs.toFixed(0)} s` : `still ${sim.wanted.level} stars`}, searching ${((searching / secs) * 100).toFixed(0)}% of the time, longest clear ${longest.toFixed(0)} s | could see him: ${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${((v / secs) * 100).toFixed(0)}%`).join(', ')} | ended by: ${resets.join('; ')} | crimes ${Object.entries(crimes).map(([k, v]) => `${k} ${v}`).join(', ') || '-'}`);
 }
