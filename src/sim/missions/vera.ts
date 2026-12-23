@@ -476,7 +476,7 @@ const showroom: MissionDef = {
         delivered < SHOWROOM_CONDITION ? [OWNER, 'Look at her! Look what he did to her!'] : [OWNER, 'Her car, she says. He drove it beautifully, and I will deny I ever said that.'],
         [VERA, delivered < SHOWROOM_CONDITION ? 'He looked at the dents and paid half. Half, Kai.' : 'Not a scratch. The collector cried a little. Here is your money.'],
       ],
-      { car, gift: 'cash' },
+      { car, gift: 'cash', guest: { c: owner, name: OWNER } },
     );
   },
 };
