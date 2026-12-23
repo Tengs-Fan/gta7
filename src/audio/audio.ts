@@ -5,7 +5,7 @@
 import { clamp } from '../core/math';
 import { isWoman } from '../sim/appearance';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
-import { CONTACTS, findContact } from '../sim/missions/contacts';
+import { CONTACTS, speaksAs } from '../sim/missions/contacts';
 import { hollister } from '../sim/farm';
 import { dairyman } from '../sim/farms';
 import type { SimEvents } from '../sim/events';
@@ -581,12 +581,12 @@ export class AudioEngine {
   mouthOf(c: Character, ridesWith: Vehicle | null, out: Mouth): boolean {
     if (!this.ready()) return false;
     if (this.barks!.mouth(c.id, out)) return true;
-    // (A line's speaker is a contact by name, or whoever says something to the player's face or rides with him; not
-    // a contact on the phone.)
+    // (A line's speaker is one of the story's people by name, or whoever says something to the player's face or rides with him.)
+    const name = speaksAs(c);
     const met = !!c.talk?.speaks && c.talk.to.isPlayer;
-    if (c.isPlayer || (!c.contact && !met && !(c.vehicle && c.vehicle === ridesWith))) return false;
+    if (c.isPlayer || (!name && !met && !(c.vehicle && c.vehicle === ridesWith))) return false;
     const speaker = this.dialogue!.mouth(out);
-    return speaker !== null && (c.contact ? findContact(c.contact)?.name === speaker : !CONTACTS.some((k) => k.name === speaker || k.phoneName === speaker));
+    return speaker !== null && (name ? name === speaker : !CONTACTS.some((k) => k.name === speaker));
   }
 
   /** `c` shouts from where he or she stands, in a voice of his or her own sex (sim/appearance.ts isWoman). */

@@ -26,11 +26,11 @@ function hash01(...xs: number[]): number {
 }
 
 /**
- * Should a cowering ped put his hands up: the player is aiming a gun at him, or he is a clerk held up (shops.ts). Otherwise he crouches with his hands over
+ * Should a cowering ped put his hands up: the player is aiming a gun at him, or he is a clerk held up (shops.ts; shopAct 2: one of his hands on its way down to the alarm, bank.ts). Otherwise he crouches with his hands over
  * his head (cowerCrouched). CrowdView draws him by this rule, and combat hits him by it.
  */
 export function cowerHandsUp(c: Character, p: Character | null): boolean {
-  if (c.surrendered || c.shopAct === 1) return true;
+  if (c.surrendered || c.shopAct === 1 || c.shopAct === 2) return true;
   if (!p || p === c || !p.aiming || p.state !== 'normal' || !isGun(p.inventory.current)) return false;
   if (c.brain?.threat === p) return true;
   // Peds that freeze when a gun is pointed at them keep no threat: judge by the aim line instead.
