@@ -61,8 +61,9 @@ export function goUp(m: MissionCtx, v: Vehicle, rockets: number, colors: readonl
 
 /** Dex's crate (Last Call): this many rockets, all of them at the helicopter. */
 const CRATE_ROCKETS = 26;
+const HIT_BY = 4;
 
-/** What is in the crate goes up at `h`: it bursts all round the helicopter, wherever that has got to; `hit` at the first of it. */
+/** What is in the crate goes up at `h`: it bursts all round the helicopter, wherever that has got to; `hit` at the fourth of it. */
 export function crateUp(m: MissionCtx, from: { x: number; y: number; z: number }, h: Helicopter, colors: readonly number[], hit: () => void): void {
   let n = 0;
   let wait = 0;
@@ -82,7 +83,7 @@ export function crateUp(m: MissionCtx, from: { x: number; y: number; z: number }
     wait = 0.08 + roll(n, 21) * 0.16;
     n++;
     const flight = Math.min(FLIGHT[1], Math.max(FLIGHT[0], Math.hypot(h.pos.x - from.x, h.pos.y - from.y, h.pos.z - from.z) / CLIMB));
-    if (n === 1) first = flight;
+    if (n === HIT_BY) first = flight;
     const a = roll(n, 22) * Math.PI * 2;
     const d = 5 + roll(n, 23) * 9;
     launch(m, from, { x: h.pos.x + h.vel.x * flight + Math.cos(a) * d, y: h.pos.y + (roll(n, 24) - 0.45) * 12, z: h.pos.z + h.vel.z * flight + Math.sin(a) * d }, colors[n % colors.length]!, n % 5 === 0 ? 1 : 0.6);

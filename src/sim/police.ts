@@ -211,6 +211,8 @@ export class PoliceSystem {
    */
   shutUntil = -Infinity;
   heliOrder: 'free' | 'up' | 'gone' = 'free';
+  /** Where the helicopter plants itself instead of circling, so high (m) over the ground: low before him, to stop him. */
+  heliPost: { x: number; z: number; up: number } | null = null;
   /** Units that got no further than a closed road (see standDown), and where each pulls up. */
   private readonly stood = new WeakMap<Vehicle, { x: number; z: number }>();
   /** How the cars after a player on wheels work together (with sim.streetCrime.pursuit). */
@@ -1874,11 +1876,16 @@ export class PoliceSystem {
         }
         if (y <= base) break;
       }
+      const post = stays ? this.heliPost : null;
+      if (post) {
+        [tx, tz] = [post.x, post.z];
+        ty = Math.max(sim.world.groundHeight(tx, tz) + post.up, this.skyTop(tx, tz) + 4);
+      }
       // Towards its spot, and along with the player while the police know where he is: it keeps pace with
       // anything up to its own speed instead of trailing it.
       const p = this.p;
       const searching = !stays && this.searching(level);
-      const qv = searching ? null : p.vehicle ? p.vehicle.vel : p.vel;
+      const qv = searching || post ? null : p.vehicle ? p.vehicle.vel : p.vel;
       let dvx = (tx - h.pos.x) * 0.9 + (qv ? qv.x : 0);
       let dvz = (tz - h.pos.z) * 0.9 + (qv ? qv.z : 0);
       // Climb early for anything in the way there, and for anything on its course over the next 2 s.

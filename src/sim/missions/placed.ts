@@ -11,11 +11,14 @@ import type { MissionCtx } from './runner';
 interface Placed {
   c: Character;
   m: MissionCtx;
+  /** He has been near them. */
+  met: boolean;
 }
 const placed = new WeakMap<Sim, Placed[]>();
-/** Gone once he is this far (m) from them and cannot see them: after the job, and while it is on. */
+/** Gone once he is this far (m) from them and cannot see them: after the job, and while it is on, once he has been within MET m. */
 const GONE_AFTER = 90;
 const GONE_DURING = 380;
+const MET = 150;
 
 /** `who` picks the looks (render/avatars.ts CONTACT_CAST), `look` the plain figure's. */
 export function putSomebody(m: MissionCtx, who: string, look: Appearance, at: { x: number; z: number; heading: number }, woman = false): Character {
@@ -31,7 +34,7 @@ export function putSomebody(m: MissionCtx, who: string, look: Appearance, at: { 
   c.brain.homeZ = at.z;
   let all = placed.get(sim);
   if (!all) placed.set(sim, (all = []));
-  all.push({ c, m });
+  all.push({ c, m, met: false });
   return c;
 }
 
@@ -47,8 +50,11 @@ registerSystem({
     const all = placed.get(sim);
     if (!all) return;
     for (let i = all.length - 1; i >= 0; i--) {
-      const { c, m } = all[i]!;
-      if (!c.removed && sim.distToPlayer(c.pos.x, c.pos.z) > (sim.missions.active === m ? GONE_DURING : GONE_AFTER) && !sim.isVisible(c.pos.x, c.pos.y + 1, c.pos.z)) sim.removeCharacter(c);
+      const o = all[i]!;
+      const { c } = o;
+      const d = sim.distToPlayer(c.pos.x, c.pos.z);
+      o.met ||= d < MET;
+      if (!c.removed && d > (sim.missions.active === o.m ? (o.met ? GONE_DURING : Infinity) : GONE_AFTER) && !sim.isVisible(c.pos.x, c.pos.y + 1, c.pos.z)) sim.removeCharacter(c);
       if (c.removed) all.splice(i, 1);
       else if (!c.vehicle && c.brain && c.state === 'normal') c.brain.mode = 'stand';
     }

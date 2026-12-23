@@ -135,11 +135,11 @@ function* theEnvelope(m: MissionCtx, courier: Vehicle, driver: Character, buyer:
   driver.brain!.mode = 'stand';
   courier.controls.handbrake = true;
   const [fx, fz] = [Math.sin(buyer.heading), Math.cos(buyer.heading)];
-  walkTo(sim, driver, buyer.pos.x + fx * 1.05, buyer.pos.z + fz * 1.05, 1.7);
+  walkTo(sim, driver, buyer.pos.x + fx * 1.05, buyer.pos.z + fz * 1.05, 2.4);
   // (Not with him on the move: he would be driving blind.)
-  const scene = pace() < 5 ? sim.missions.people.watch(driver, buyer, 13) : null;
+  const scene = pace() < 5 ? sim.missions.people.watch(driver, buyer, 20) : null;
   let t = 0;
-  yield m.until((dt) => (t += dt) > 7 || Math.hypot(driver.pos.x - buyer.pos.x, driver.pos.z - buyer.pos.z) < 1.5);
+  yield m.until((dt) => (t += dt) > 12 || Math.hypot(driver.pos.x - buyer.pos.x, driver.pos.z - buyer.pos.z) < 1.5);
   let given = 0;
   const hands = m.watch((dt) => {
     given += dt;

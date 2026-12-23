@@ -64,6 +64,24 @@ describe('Last Call on the road', () => {
     expect(crate.x).toBeLessThan(x);
   });
 
+  it('half the road is shut before he is there, and the half he drives on is not', () => {
+    const { sim } = out();
+    const { causeway } = chapter2Spots(sim.world);
+    let noses = 0;
+    for (let x = causeway.x + 240; x > causeway.x - 14; x -= 30 / 60) {
+      parkAt(sim, x, causeway.z - 3, -Math.PI / 2);
+      sim.player.vehicle!.vel.x = -30;
+      sim.update(1 / 60, input());
+      const bus = active(sim).vehicles.find((v) => v.kind === 'bus');
+      if (!bus) continue;
+      const nose = bus.pos.z + Math.cos(bus.heading) * bus.halfL;
+      expect(nose).toBeGreaterThan(causeway.z - 0.9);
+      if (x < causeway.x + 25) noses = nose;
+    }
+    expect(noses).toBeLessThan(causeway.z + 1.5);
+    expect(sim.player.vehicle!.health).toBe(sim.player.vehicle!.spec.health);
+  });
+
   it('she says so when there was nobody to stop', () => {
     const { sim, said } = out();
     sim.ambient = false;
@@ -79,12 +97,17 @@ describe('Last Call on the road', () => {
     parkAt(sim, overCauseway.x, overCauseway.z, overCauseway.heading);
     sim.ambient = true;
     stepUntil(sim, () => sim.helis.length > 0, 5);
-    expect(active(sim).objectiveText).toMatch(/^Keep the helicopter over Dex's crate/);
+    expect(active(sim).objectiveText).toMatch(/^Slow down by Dex's crate/);
     expect(active(sim).markers[0]!.label).toBe("Dex's crate");
     let rockets = 0;
     sim.events.on('firework', () => rockets++);
-    parkAt(sim, -1332, crate.z, 0);
-    stepUntil(sim, () => sim.police.heliOrder === 'gone', 40);
+    // Short of it: the helicopter comes down before him, low over the crate's side of the road.
+    parkAt(sim, -1332, crate.z - 38, 0);
+    stepUntil(sim, () => sim.police.heliOrder === 'gone', 20, () => {
+      const [o, ground] = [sim.helis[0]!, sim.world.groundHeight(-1320, crate.z)];
+      if (rockets === 1) expect(o.pos.y - ground).toBeLessThan(24);
+      if (rockets === 1) expect(o.pos.z).toBeGreaterThan(crate.z - 38 + 15);
+    });
     expect(rockets).toBeGreaterThan(3);
     expect(said.some((l) => /^Dex Moreau.*Happy New Year/.test(l))).toBe(true);
     const h = sim.helis[0]!;
@@ -114,6 +137,28 @@ describe("Benny's fate", () => {
     expect(bennySpared(next)).toBe(true);
     applyExt(next, parseExt({ bennySpared: 'yes' }));
     expect(parseExt({ bennySpared: 'yes' })).toEqual({});
+  });
+
+  it('the three wait at the lake wherever in the valley he lost the police', () => {
+    const sim = storySim('last_call');
+    startAtMarker(sim, 'last_call');
+    stepUntil(sim, objectiveIs(sim, 'Steal the evidence box from the SAPD impound lot'), 30);
+    const s = chapter2Spots(sim.world);
+    teleport(sim, s.evidence.x, s.evidence.z);
+    stepUntil(sim, objectiveIs(sim, /^Get to Vera's Thunderhoof/), 3);
+    enterVehicle(sim, active(sim).vehicles.find((v) => v.kind === 'muscle')!);
+    stepUntil(sim, objectiveIs(sim, /^Break out/), 3);
+    parkAt(sim, s.passMouth.x, s.passMouth.z, s.passMouth.heading);
+    stepUntil(sim, objectiveIs(sim, 'Lose the cops in Las Lomas Valley'), 2);
+    sim.cheats.neverWanted = true;
+    sim.police.dismissAll();
+    sim.wanted.clear();
+    stepUntil(sim, objectiveIs(sim, 'Drive down to the dock on Lake Lomas'), 5);
+    expect(sim.distToPlayer(s.lakeside.x, s.lakeside.z)).toBeGreaterThan(380);
+    step(sim, 5);
+    parkAt(sim, s.lake.x, s.lake.z);
+    stepUntil(sim, () => !!sim.missions.scene, 5);
+    expect(sim.missions.scene!.guests.length).toBe(2);
   });
 
   it('spared, he rings on the way to the lake, and Vera has something to say about it', () => {
