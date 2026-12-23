@@ -27,7 +27,7 @@ test.describe('m3 asset library', () => {
       const path = new URL(r.url()).pathname;
       if (!/\.(glb|webp|hdr)$/.test(path)) return;
       // (The people are the crowd's own, loaded by assets/people.ts: they go on arriving behind the title screen.)
-      if (/\/((fe)?male_adult|business|security|police|medical|fire|sport)[a-z_]*\d*-[^/]*\.glb$/.test(path)) people++;
+      if (/\/([a-z]+_)?(fe)?male_([a-z]+_)?\d+-[^/]*\.glb$/.test(path)) people++;
       else requests++;
       if (r.status() !== 200 || !path.startsWith('/assets/')) bad.push(`${r.status()} ${path}`);
     });
