@@ -200,8 +200,8 @@ export class Body {
   private aside = 0;
   /** The gesture he is in as he speaks and the one before it, each a talk clip with its clock less the world's (s). */
   readonly gesture = { temper: 'calm' as Temper, which: -1, beat: 0, begun: 0, ends: 0, clip: null as Clip | null, from: 0, was: null as Clip | null, wasFrom: 0, over: 1, count: 0 };
-  /** How hard the word he is at comes, in anger (0..1). */
-  private stress = 0;
+  /** How hard the word he is at comes, in anger or fear (0..1). */
+  stress = 0;
   frame = -10;
   /** How long he has been drawn (s). */
   private age = 0;
@@ -395,8 +395,12 @@ export class Body {
       else add(M.sitDown, at * 0.92, 1);
     } else if (spot > 0.001) {
       if (mode === 'text') add(M.text, middleOf(time, own), spot);
-      else if (mode === 'talk') this.gesturing(M, act, time, dt, spot);
-      else if (mode === 'listen') here(M.listen[temperOf(act, 0.2, 0.2)], 1);
+      else if (mode === 'talk') this.gesturing(M.talk, M.gestures, temperOf(act, 0.7, 0.4), mode, act.beat, time, dt, spot);
+      else if (mode === 'listen') {
+        const temper = temperOf(act, 0.2, 0.2);
+        if (temper === 'calm') here(M.listen, 1);
+        else this.gesturing(M.talk, M.hears, temper, mode, 0, time, dt, spot);
+      }
       else if (mode === 'wave') here(M.wave, 1);
       else {
         // Standing, and every so often a long look up and down the street.
@@ -483,23 +487,23 @@ export class Body {
   /**
    * Someone who speaks: from gesture to gesture through the talk clips of his temper. A turn begins with one, a large one in
    * anger; angry or nervous he makes another for each sentence and as soon as the last is over, never the same twice running.
+   * Who listens in such a mood goes through his own.
    */
-  private gesturing(M: Moves, act: Act, time: number, dt: number, spot: number): void {
+  private gesturing(clips: Moves['talk'], lists: Moves['gestures'], temper: Temper, mode: Mode, beat: number, time: number, dt: number, spot: number): void {
     const g = this.gesture;
-    const temper = temperOf(act, 0.7, 0.4);
-    const list = M.gestures[temper];
-    const starts = this.mode !== 'talk';
+    const list = lists[temper];
+    const starts = this.mode !== mode;
     const turned = temper !== g.temper;
-    const next = temper !== 'calm' && (time >= g.ends || (act.beat !== g.beat && time - g.begun > 1.1));
+    const next = temper !== 'calm' && (time >= g.ends || (beat !== g.beat && time - g.begun > 1.1));
     if (starts || turned || next || !g.clip) {
       let which = Math.floor(hash(this.id, 40 + g.count++) * list.length);
       if (starts && temper === 'angry') which = 0;
-      if (which === g.which && !turned) which = (which + 1) % list.length;
+      if (which === g.which && !turned && !starts) which = (which + 1) % list.length;
       const [clip, from, to] = list[which]!;
       // (Out of another mode the whole pose eases over as it is.)
-      Object.assign(g, { was: g.clip, wasFrom: g.from, over: starts ? 1 : 0, temper, which, begun: time, ends: time + to - from, clip: M.talk[temper][clip]!, from: from - time });
+      Object.assign(g, { was: g.clip, wasFrom: g.from, over: starts ? 1 : 0, temper, which, begun: time, ends: time + to - from, clip: clips[temper][clip]!, from: from - time });
     }
-    g.beat = act.beat;
+    g.beat = beat;
     g.over = Math.min(1, g.over + dt / 0.4);
     const w = smoothstep(0, 1, g.over);
     if (g.was && w < 1) blend.add(g.was, (time + g.wasFrom) / g.was.seconds, spot * (1 - w));
@@ -519,9 +523,9 @@ export class Body {
     const upright = mode !== 'sit' && mode !== 'rise' && mode !== 'crouch';
     const s = upright ? Math.max(this.stance, mode === 'move' ? act.crouch : 0) * (1 - this.walk) : 0;
     let moved = false;
-    // An angry man's chest comes forward, more on the word he stresses.
-    const angry = mode === 'talk' ? act.anger : 0;
-    this.stress = damp(this.stress, angry * (act.speaks > 0 ? this.mien.open : 0.3), 9, dt);
+    // An angry or a frightened man's chest comes forward, more on the word he stresses.
+    const heat = mode === 'talk' ? Math.max(act.anger, 0.7 * act.fear) : 0;
+    this.stress = damp(this.stress, heat * (act.speaks > 0 ? this.mien.open : 0.3), 9, dt);
     if (this.stress > 0.01) {
       const across = T.a.set(Math.cos(act.yaw), 0, -Math.sin(act.yaw));
       for (const [b, w] of ABOVE) if (b !== HEAD) q[b]!.premultiply(T.q.setFromAxisAngle(across, 0.16 * this.stress * w));
@@ -832,7 +836,9 @@ export class Body {
       } else {
         const n = time / 2.9 + own;
         const u = (n % 1) * 2.9;
-        if (hash(this.id, Math.floor(n) + 63) < 0.5 && u < 0.9) dip = 0.12 * Math.sin((u / 0.9) * 2 * Math.PI) ** 2;
+        // (An angry man shakes it.)
+        if (act.anger > 0.2) sway += u < 1.2 ? 0.34 * Math.sin((u / 1.2) * 6 * Math.PI) * Math.sin((u / 1.2) * Math.PI) : 0;
+        else if (hash(this.id, Math.floor(n) + 63) < 0.5 && u < 0.9) dip = 0.12 * Math.sin((u / 0.9) * 2 * Math.PI) ** 2;
       }
     }
     if (this.gaze > 0.01) {

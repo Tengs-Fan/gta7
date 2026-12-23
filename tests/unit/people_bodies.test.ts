@@ -238,15 +238,14 @@ describe('scanned bodies', () => {
     }
   });
 
-  it('in anger or fear make another gesture for every sentence, never the same twice running, their feet not sliding under them', () => {
+  it('in anger or fear make another gesture for every sentence, or every few seconds as they listen, never the same twice running, their feet not sliding under them', () => {
     for (const temper of ['anger', 'fear'] as const) {
       for (const female of [true, false]) {
-        for (let id = 1; id <= 5; id++) {
+        for (const mode of ['talk', 'listen'] as const) for (let id = 1; id <= 5; id++) {
           const { body, act, run } = make(rigs.findIndex((r) => r.name.includes('female') === female), id);
-          act.mode = 'listen';
           run(1);
-          act.mode = 'talk';
-          act[temper] = 1;
+          act.mode = mode;
+          act[temper] = mode === 'talk' ? 1 : 0.25;
           const made: string[] = [];
           const begun: number[] = [];
           let t = 0;

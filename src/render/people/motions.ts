@@ -64,6 +64,20 @@ export const GESTURES: Readonly<Record<'m' | 'f', Readonly<Record<Temper, readon
   },
 };
 
+/** What the angry and the nervous do while they are talked to: smaller ones, out of the same clips and the one of listening after them. */
+export const HEARS: typeof GESTURES = {
+  m: {
+    calm: [],
+    angry: [[2, 0.6, 3.4], [0, 0.2, 2.4], [1, 12.8, 15.8], [2, 9, 11.9], [0, 7.2, 9.4]],
+    nervous: [[1, 2.6, 4.2], [0, 1.4, 3.9], [1, 6, 9], [1, 10.6, 11.9]],
+  },
+  f: {
+    calm: [],
+    angry: [[2, 4.8, 7.2], [2, 2.6, 4], [2, 7.4, 10.4], [0, 2, 3.4], [0, 13.4, 14.8]],
+    nervous: [[1, 2.4, 4.6], [0, 0.8, 3.4], [1, 8.2, 11], [1, 5, 7.6]],
+  },
+};
+
 /** A sex's clips, by what they are for. */
 export interface Moves {
   /** By how fast: a stroll, a walk, a brisk one, a run, a sprint. */
@@ -74,9 +88,10 @@ export interface Moves {
   stand: Clip[];
   look: Clip;
   talk: Record<Temper, Clip[]>;
-  /** GESTURES of his or her sex. */
+  /** GESTURES and HEARS of his or her sex. */
   gestures: Readonly<Record<Temper, readonly Gesture[]>>;
-  listen: Record<Temper, Clip>;
+  hears: Readonly<Record<Temper, readonly Gesture[]>>;
+  listen: Clip;
   phone: Clip;
   text: Clip;
   wave: Clip;
@@ -104,11 +119,12 @@ export function decodeMoves(raw: RawMoves): MotionSet {
       look: c('idle_look_around_01'),
       talk: {
         calm: [c('gestic_talk_neutral_01'), c('gestic_talk_relaxed_01')],
-        angry: [c('gestic_talk_angry_01'), c('gestic_talk_angry_02')],
-        nervous: [c('gestic_talk_nervous_01')],
+        angry: [c('gestic_talk_angry_01'), c('gestic_talk_angry_02'), c('gestic_listen_angry_01')],
+        nervous: [c('gestic_talk_nervous_01'), c('gestic_listen_nervous_01')],
       },
       gestures: GESTURES[sex],
-      listen: { calm: c('gestic_listen_neutral_01'), angry: c('gestic_listen_angry_01'), nervous: c('gestic_listen_nervous_01') },
+      hears: HEARS[sex],
+      listen: c('gestic_listen_neutral_01'),
       phone: c('cell_phone_talk_01'),
       text: c('cell_phone_textmessage'),
       wave: c('wave_01'),

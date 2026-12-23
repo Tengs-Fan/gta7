@@ -101,7 +101,7 @@ const meets = (id, speaker, lines, { gift = null, guest = false, car = null, eye
  * goes by the mission's script from there on, and `who(k)` is the one looked at (`eye` and `at` by his heading then).
  */
 const job = (id, lines, { play, who, eye, at, fov, every = 24, frames = 28 }) => ({
-  eye, at, fov, frames, cols: 7, size: [360, 400], every, warm: 2, player: true,
+  eye, at, fov, frames, cols: 7, size: [360, 400], every, warm: 24, player: true,
   before: new Function('k', `k.game.audio.unlock(); k.spoken = {}; return (async () => {
     for (const [speaker, text] of ${JSON.stringify(lines)}) { k.sim.events.emit('subtitle', { speaker, text, duration: 1 }); await new Promise((r) => setTimeout(r, 700)); const d = k.game.audio.dialogue; k.spoken[text] = d.line ? { ...d.line } : null; }
     k.game.audio.dialogue.cut();
@@ -120,7 +120,7 @@ const job = (id, lines, { play, who, eye, at, fov, every = 24, frames = 28 }) =>
     k.c = (${who})(k);
     const h = k.c.heading; const turn = (v) => [v[0] * Math.cos(h) + v[2] * Math.sin(h), v[1], v[2] * Math.cos(h) - v[0] * Math.sin(h)];
     k.home = { x: k.c.pos.x, z: k.c.pos.z }; k.eye = turn(${JSON.stringify(eye)}); k.at = turn(${JSON.stringify(at)});
-    k.now = k.from = 0;`),
+    k.now = k.from = -24;`),
   each: new Function('f', 'k', `k.now = f + 1;
     if (f >= 0 && f % ${every} === 0) { const b = k.R.crowd.avatars.states.get(k.c)?.body; k.log.push((f / 60).toFixed(1) + (b?.gesture ? ' ' + b.gesture.temper + b.gesture.which : '')); }`),
 });
@@ -247,7 +247,7 @@ export const SCENES = {
   },
   // The Owner at the hotel and the Sergeant on the highway, in their jobs as they are played.
   ownerJob: job('showroom', [['Vera Salgado', 'Kai. There is a man in my car.'], ['The Owner', 'Look at her! Look what he did to her!'], ['Vera Salgado', 'He looked at the dents and paid half. Half, Kai.']], {
-    eye: [-1.7, 1.55, 2.5], at: [0.1, 1.05, 0], fov: 46,
+    eye: [2.5, 1.55, 1.5], at: [0, 1.05, 0.1], fov: 44,
     who: (k) => k.owner,
     play: (k, run) => {
       const { sim } = k; const p = sim.player;
@@ -291,6 +291,8 @@ export const SCENES = {
       run(() => !k.sergeant.vehicle, 8);
       p.pos.x = k.sergeant.pos.x + (k.sergeant.pos.x - car.pos.x) * 1.6; p.pos.z = k.sergeant.pos.z + (k.sergeant.pos.z - car.pos.z) * 1.6;
       run(() => k.last?.startsWith('Do not shoot'), 6);
+      // (Till he has turned to him.)
+      k.tick();
     },
   }),
   dyed: { eye: [0, 1.3, 7], at: [0, 0.95, 0], fov: 40, frames: 3, cols: 1, size: [1500, 560], every: 30, warm: 40, setup: (k) => { for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); }, each: (f, k) => { if (f === 0 || f === 31) { const made = k.made.splice(0); for (const c of made) k.sim.removeCharacter(c); for (let i = 0; i < 9; i++) k.person(-3.6 + i * 0.9, 0, { heading: i % 2 ? Math.PI : 0 }); } } },
