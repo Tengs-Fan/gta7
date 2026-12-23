@@ -16,14 +16,14 @@ import { COPING_H, PARAPET_H, billboardFace, drawRooftopItem, parapetThickness, 
 import { CityLights, type CityHalo, type CityLightClass, type CityPool } from '../lightSprites';
 import { createStorefrontMaterial, frontKey, hasStep, lobbySeed, shopDressing, shopHours, STEP_TOP, storefrontPlan, type AwningStyle } from './storefronts';
 import { BANK_HOURS, packHours } from './openHours';
-import { ShopKit, shopGlassMaterial, shopSignMaterial, shopTrimMaterial, withGrime } from './shopKit';
+import { BANK_ATTIC, BANK_FACE, ShopKit, shopGlassMaterial, shopSignMaterial, shopTrimMaterial, withGrime } from './shopKit';
 import { STREET_TINTS, STREET_WALLS, createStreetFacade, streetKitReady, streetWallOf } from './streetFacade';
 import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, lampGlow, withBuildingFog, withTrimGlow } from './facadeShader';
 import {
   CELLS, CELL_DESIGN, DOOR_OPENING, DOOR_U, FACADE_LOOK, facadeWindowAt, LOBBY_GLASS, FACADE_CELL, FACADE_COLS, FACADE_ROWS, HOUSE_SILL, SHOP_AWNING_TOP, SHOP_FASCIA_FRAC, SHOPS, SWATCHES,
-  BANK_STEP_TOP, SIGN_ASPECT, facadeSeed, printAdUv, printsTexture, signUv, signsTexture, storefrontAtlas, storefrontUv, swatchUv, type DoorOpening,
+  BANK_STEP_TOP, SIGN_ASPECT, facadeSeed, printAdUv, printsTexture, signUv, letterTexture, signsTexture, storefrontAtlas, storefrontUv, swatchUv, type DoorOpening,
 } from '../textures';
-import type { PlanterSpot } from './shared';
+import type { BuildingSign, PlanterSpot } from './shared';
 import type { CityView } from './index';
 
 const STYLES: FacadeStyle[] = ['glassBlue', 'glassTeal', 'office', 'brick', 'stucco', 'house', 'warehouse', 'hotel'];
@@ -398,7 +398,7 @@ export function buildBuildings(view: CityView): void {
       if (it.kind === 'billboard') billboardFace(prints, it, printAdUv(ads++));
     }
     for (const [x, y, z, phase] of beacons) lights.halos.push({ cls: 'beacon', x, y: y - 0.3, z, size: BEACON_HALO.size, seed: phase, color: BEACON_HALO.color });
-    if (b.sign) addSign(view, b, b.sign.text, b.sign.color, b.sign.side);
+    if (b.sign) addSign(view, b, b.sign.text, b.sign.color, b.sign.side, false, shops !== null && b.special === 'bank');
     else identitySign(view, b);
   }
 
@@ -527,7 +527,15 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
     const plainWall: BandWall | null = shops && uv.kind === 'facade' ? { gb, uv, u: wl.u } : null;
     const main = wl.side === entrance;
     const edges = frontage(view, front, decor, b, wl, t.y0, top, color, main, main && poi ? poi : null, lights, shops, plainWall);
-    if (piers) for (const e of edges.slice(1, -1)) pilaster(relief, wl, e, t.y0, top, trim);
+    if (shops && b.special === 'bank') {
+      const door = view.entrances.get(b.id);
+      const len = Math.hypot(wl.x1 - wl.x0, wl.z1 - wl.z0);
+      // The frieze is centred where the name hangs (addSign).
+      const half = signWidth(b, wl.side) / 2;
+      const reach = half + SIGN_MARGIN;
+      const at = main && door ? clamp(Math.hypot(door.x - wl.x0, door.z - wl.z0), Math.min(len / 2, reach), Math.max(len / 2, len - reach)) : null;
+      shops.bankAttic({ ax: wl.x0, az: wl.z0, bx: wl.x1, bz: wl.z1, y0: top, y1: top + BANK_ATTIC, gap: wl.gap, seed: b.id }, at === null ? null : { at, half });
+    } else if (piers) for (const e of edges.slice(1, -1)) pilaster(relief, wl, e, t.y0, top, trim);
   }
   // A pier on every corner of the band that turns onto a street wall, clasping the corner as the piers above do.
   if (piers) {
@@ -720,7 +728,8 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         if (door && special === 'bank') steps(decor, ax, az, bx, bz, ux, uz, y0);
         else if (door) canopy(decor, ax, az, bx, bz, ux, uz, y0, y1, wl.gap, special);
         if (shops) {
-          const kitDoor = shops.lobby({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, door ? doorAlong : null, 0);
+          const frame = { ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h };
+          const kitDoor = special === 'bank' ? shops.bank(frame, door ? doorAlong : null) : shops.lobby(frame, door ? doorAlong : null, 0, b.id);
           const lobby = lobbySeed(b);
           if (special === 'bank') frontLight(lights, 'shop', POOL_COLOR.lobby, ax, az, bx, bz, y0, ux, uz, wl.gap, packHours(BANK_HOURS), kitDoor);
           else frontLight(lights, 'lobby', POOL_COLOR.lobby, ax, az, bx, bz, y0, ux, uz, wl.gap, lobby - Math.floor(lobby), kitDoor);
@@ -991,7 +1000,7 @@ function steps(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, ux
   const len = Math.hypot(bx - ax, bz - az);
   const mx = (ax + bx) / 2;
   const mz = (az + bz) / 2;
-  const stone: RGB = [0.62, 0.58, 0.5];
+  const stone: RGB = [0.42, 0.38, 0.31];
   for (let k = 0; k < 3; k++) {
     const depth = 1.05 - k * 0.35;
     const width = len * 0.9 - k * 0.3;
@@ -1184,15 +1193,20 @@ function gable(roofs: GeoBuilder, relief: GeoBuilder, decor: GeoBuilder, t: Tier
   }
 }
 
+/** The width (m) of a building's sign on wall `side`. */
+function signWidth(b: Building, side: Side): number {
+  return Math.min((side === 'N' || side === 'S' ? rectW(b.rect) : rectD(b.rect)) * 0.8, 16);
+}
+
 /**
  * Hangs a sign on wall `side`, 8 cm out: above the ground floor (lobby, shops) when there is one, else from 6 m up;
  * halfway up the wall when `elevated`. All are drawn together (buildSigns).
  */
-export function addSign(view: CityView, b: Building, text: string, color: string, side: Side, elevated = false): void {
+export function addSign(view: CityView, b: Building, text: string, color: string, side: Side, elevated = false, letters = false): void {
   const r = b.rect;
   const ns = side === 'N' || side === 'S';
   const along = ns ? rectW(r) : rectD(r);
-  const w = Math.min(along * 0.8, 16);
+  const w = signWidth(b, side);
   // Centre along the side, from its west (N, S) or north (E, W) end: over the main door when it is
   // in this wall, as near as the sign can get while it stays on the wall; else mid-wall.
   let c = along / 2;
@@ -1201,10 +1215,10 @@ export function addSign(view: CityView, b: Building, text: string, color: string
   const h = w * SIGN_ASPECT;
   const bottom = elevated ? Math.min(b.height * 0.56, b.height - h - 1.2) : b.ground !== 'none' ? CURB_H + b.groundH + 0.3 : 6;
   const y = Math.min(b.height - h / 2 - 0.3, bottom + h / 2);
-  const off = 0.08;
+  const off = letters ? BANK_FACE - 0.045 : 0.08;
   const x = ns ? r.minX + c : side === 'E' ? r.maxX + off : r.minX - off;
   const z = ns ? (side === 'S' ? r.maxZ + off : r.minZ - off) : r.minZ + c;
-  view.signs.push({ building: b.id, text, color, side, x, y, z, w, h });
+  view.signs.push({ building: b.id, text, color, side, x, y, z, w, h, ...(letters && { letters }) });
 }
 
 /** Every sign hung on the city's buildings and garages, in one draw. */
@@ -1212,6 +1226,10 @@ export function buildSigns(view: CityView): void {
   const names: Array<{ text: string; color: string }> = [];
   const g = new GeoBuilder();
   for (const s of view.signs) {
+    if (s.letters) {
+      bronzeLetters(view, s);
+      continue;
+    }
     let i = names.findIndex((n) => n.text === s.text && n.color === s.color);
     if (i < 0) i = names.push({ text: s.text, color: s.color }) - 1;
     const [ux, uz] = { S: [1, 0], N: [-1, 0], E: [0, -1], W: [0, 1] }[s.side] as [number, number];
@@ -1222,6 +1240,24 @@ export function buildSigns(view: CityView): void {
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.4, roughness: 0.6 });
   view.materials.signs.push(mat);
   view.add(g.build(), mat, { name: 'signs' });
+}
+
+/** A name in raised bronze letters on stone: the same cut-out stood off the wall in layers, the sides dark, the face bright. */
+function bronzeLetters(view: CityView, s: BuildingSign): void {
+  const [ux, uz] = { S: [1, 0], N: [-1, 0], E: [0, -1], W: [0, 1] }[s.side] as [number, number];
+  const map = letterTexture(s.text);
+  const g = new GeoBuilder(true);
+  const layers = 7;
+  const k = s.w / 2;
+  for (let i = 0; i < layers; i++) {
+    const o = (0.09 * i) / (layers - 1);
+    const x = s.x - uz * o;
+    const z = s.z + ux * o;
+    quadUv(g, x - ux * k, z - uz * k, x + ux * k, z + uz * k, s.y - s.h / 2, s.y + s.h / 2, [0, 0, 1, 1], i === layers - 1 ? [0.5, 0.34, 0.14] : [0.09, 0.06, 0.03]);
+  }
+  const mat = withBuildingFog(new THREE.MeshStandardMaterial({ map, vertexColors: true, alphaTest: 0.5, roughness: 0.42, metalness: 0.45 }), 'gta7-bronze-letters', view.buildingU);
+  view.kitTextures.push(map);
+  view.add(g.build(), mat, { name: 'bank-letters' });
 }
 
 /** Vertical quad from (ax, az) to (bx, bz) between heights y0 and y1, facing right of the direction, mapped to an atlas rectangle. */
