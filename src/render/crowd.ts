@@ -2835,8 +2835,10 @@ export class CrowdView {
     // Straight in to the middle of him, as far as it takes to have the grip out of the wall.
     const off = Math.hypot(c.pos.x - hold.x, c.pos.z - hold.z);
     const [ix, iz] = [(c.pos.x - hold.x) / (off || 1), (c.pos.z - hold.z) / (off || 1)];
-    let want = 0;
-    while (into && want < off - TUCK_NEAR && this.boarding.blocked?.(hold.x + ix * (want - TUCK_CLEAR), hold.y, hold.z + iz * (want - TUCK_CLEAR))) want += 0.03;
+    // (Looked for from him outwards: his hands may be through a door already.)
+    let out = into ? Math.min(TUCK_NEAR, off) : off;
+    while (out < off && !this.boarding.blocked?.(c.pos.x - ix * (out + TUCK_CLEAR), hold.y, c.pos.z - iz * (out + TUCK_CLEAR))) out = Math.min(off, out + 0.03);
+    const want = off - out;
     st.drawnIn = moveTowards(st.drawnIn, want, this.dt * TUCK_IN);
     // (About the level axis across the barrel, from the way it points towards the floor.)
     S.qa.setFromAxisAngle(dir.set(dir.z, 0, -dir.x).normalize(), turn);
