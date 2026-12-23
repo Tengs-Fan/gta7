@@ -523,6 +523,20 @@ const STORM_DARK = 0.3;
 /** The sun's light lost at full cloud, and the shadows' strength left. */
 const CLOUD_SUN_LOSS = 0.8;
 const CLOUD_SHADOW = 0.4;
+/**
+ * The evening (and the early morning): how far it has come, 0 with the sun above SUNSET[1] (about 11 degrees), 1 once it is under
+ * SUNSET[0]. Only what looks at the sun is gold then. All else is lit by the sky overhead, which is blue still: the haze takes its colour
+ * from both sides of the horizon (EVENING_AIR), the clouds' shade from overhead, and the sun through so much air is weak, as strong as
+ * EVENING_SUN of what the formula's shortest cut leaves. One orange for all of them lay over the picture as a filter.
+ */
+const SUNSET = [0.04, 0.19] as const;
+const EVENING_AIR = 0.62;
+const EVENING_SUN = 0.6;
+/** ...and where its haze starts, on the tiers without the air pass: under a low sun the air close by is as clear as at noon. */
+const FOG_NEAR_EVENING = 30;
+export function evening(sunY: number): number {
+  return 1 - smoothstep(SUNSET[0], SUNSET[1], sunY);
+}
 /** Without the air pass: where the fog starts (m, behind the lens: the first metres hold next to none) in air as thick as HAZY (per metre), an evening's. */
 const FOG_NEAR_HAZY = -80;
 /** ...and where little of the sky is seen: the air between towers is in shade as the street is, and drawn from the lens on it lay over it as an orange film. */
@@ -1258,7 +1272,7 @@ export class Environment {
         const c = sunLight(sunDir.y, this.sun.color);
         const top = Math.max(c.r, c.g, c.b);
         c.multiplyScalar(1 / top);
-        this.sun.intensity = top * sunVis * (1 - CLOUD_SUN_LOSS * cloud) * (1 - 0.5 * rain);
+        this.sun.intensity = top * sunVis * (1 - CLOUD_SUN_LOSS * cloud) * (1 - 0.5 * rain) * lerp(1, EVENING_SUN, evening(sunDir.y));
       }
     }
     this.keyLight.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
@@ -1270,6 +1284,8 @@ export class Environment {
     if (cloud > 0) weatherTint(this.hemi.color, luminance(this.hemi.color), 0.6 * cloud, 1);
 
     this.fog.color.copy(s.horizon).lerp(NIGHT_HORIZON_GLOW, dark * FOG_GLOW_STRENGTH * (1 - FOG_GLOW_AWAY * away)).lerp(s.top, 0.15 * (1 - night));
+    // The dome's own horizon is orange on the sun's side alone (updateSky's uHorizonAway faces it).
+    if (this.canyon) this.fog.color.lerp(u.uHorizonAway!.value as THREE.Color, EVENING_AIR * evening(sunDir.y) * (1 - dark) * (1 - cloud));
     this.fog.near = (this.software ? lerp(70, 50, night) : lerp(180, 90, night)) * (1 - (1 - HAZE_NEAR) * haze);
     // Clear daylight in the county needs a longer atmospheric runway so the far fields and ridge
     // settle into blue distance instead of collapsing into a pale strip at the camera's horizon.
@@ -1288,7 +1304,7 @@ export class Environment {
       envSun.multiplyScalar(1 - cloud);
       skyLight.top.lerp(cA.copy(over).multiplyScalar(luminance(s.top) / luminance(over)), deck);
       skyLight.top.lerp(cA.copy(SKY_ZENITH_LIGHT).multiplyScalar(luminance(s.top) / luminance(SKY_ZENITH_LIGHT)), day);
-      skyLight.horizon = this.lightHorizon.copy(s.horizon).lerp(cA.copy(SKY_HORIZON_LIGHT).multiplyScalar(luminance(s.horizon) / luminance(SKY_HORIZON_LIGHT)), 0.75 * day)
+      skyLight.horizon = this.lightHorizon.copy(s.horizon).lerp(cA.copy(SKY_HORIZON_LIGHT).multiplyScalar(luminance(s.horizon) / luminance(SKY_HORIZON_LIGHT)), lerp(0.75, 1, evening(sunDir.y)) * day)
         .lerp(cA.copy(over).multiplyScalar(luminance(s.horizon) / luminance(over)), deck);
     }
     skyIrradiance(skyLight.top, skyLight.horizon, envSun, sunDir.y, this.envUp, this.envDown);
@@ -1393,7 +1409,7 @@ export class Environment {
     const low = 1 - smoothstep(0.12, 0.75, y);
     const a = this.air;
     a.density = (lerp(0.0005, 0.0013, low) * (1 - 0.5 * night) + 0.0011 * rain + 0.0006 * cloud) * (1 + 2.5 * haze);
-    if (!this.marchedAir) this.fog.near = lerp(this.fog.near, lerp(FOG_NEAR_HAZY, FOG_NEAR_SHADED, low * clamp((this.eyeOpen - 1) / 0.3, 0, 1)), clamp(a.density / HAZY, 0, 1));
+    if (!this.marchedAir) this.fog.near = lerp(this.fog.near, lerp(lerp(FOG_NEAR_HAZY, FOG_NEAR_SHADED, low * clamp((this.eyeOpen - 1) / 0.3, 0, 1)), FOG_NEAR_EVENING, evening(y)), clamp(a.density / HAZY, 0, 1));
     a.dir.copy(this.keyDir);
     a.sun.copy(f.sun);
     const n = 0.03 * night;
@@ -1477,7 +1493,7 @@ export class Environment {
     else cloudSun.copy(s.sun).multiplyScalar(cuSun);
     // Once it is down the clouds it still reaches take its red, pinker at dawn.
     if (!useMoon) {
-      cloudSun.lerp(this.tmpNight.copy(dawn ? DAWN_ROSE : AFTERGLOW).multiplyScalar(cuSun), 0.75 * smoothstep(0.05, -0.03, sunY));
+      cloudSun.lerp(this.tmpNight.copy(dawn ? DAWN_ROSE : AFTERGLOW).multiplyScalar(cuSun), 0.55 * smoothstep(0.05, -0.03, sunY));
     }
     // Sunlight through a closing sky is white: left warm, the walls of the last gaps look like sandstone.
     cloudSun.lerp(this.tmpNight.setScalar(luminance(cloudSun)), 0.8 * cloud);
@@ -1486,7 +1502,7 @@ export class Environment {
     if (useMoon) highSun.copy(cloudSun);
     // From above the sky's light; from below the ground's by day and the night's blue.
     const amb = u.uCloudAmb!.value as THREE.Color;
-    amb.copy(s.top).lerp(s.horizon, 0.45).multiplyScalar(0.85).addScalar(0.1 * dayK * (1 - 0.4 * cloud)).multiplyScalar(darken * (1 + 0.25 * storm));
+    amb.copy(s.top).lerp(s.horizon, lerp(0.45, 0.2, evening(sunY))).multiplyScalar(0.85).addScalar(0.1 * dayK * (1 - 0.4 * cloud)).multiplyScalar(darken * (1 + 0.25 * storm));
     const bounce = u.uCloudBounce!.value as THREE.Color;
     bounce.copy(GROUND_BOUNCE).multiplyScalar((0.06 + 0.32 * dayK) * darken * (1 - 0.7 * cloud)).add(this.tmpNight.copy(NIGHT_UNDERSIDE).multiplyScalar(night));
     // Rain clouds at night keep a moonlit blue: lit by nothing but the city they turned muddy after the tone curve.
