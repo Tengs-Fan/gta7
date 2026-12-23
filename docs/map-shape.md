@@ -13,6 +13,15 @@ This page is the contract for changing that. It replaces "The road network stays
 - The new shape comes from one file, `src/world/streetPlan.ts`: where each junction stands, how each street bends, which streets are closed or added, where the coast runs. Nothing else holds a coordinate of the city that the plan could move.
 - Las Lomas County across the Sound stays as it is, joined at its two gateway junctions, which keep their places.
 
+## Agreed since
+
+- The rule everywhere: a rectangle or a side is in a plan and has a frame beside it; a point or a heading is in the world.
+- `Place` (shops.ts): `rect`, `solids`, `bay` in the building's plan, with `place.frame`; `ax, az, ux, uz`, `at()`, `door`, `clerk`, `till`, `goods`, `heading()` in the world.
+- `Attraction` has its block's `frame`; its rectangles and the silo are in the plan, its spots and props in the world.
+- What hangs on a POI as an offset (`sim/activities/places.ts`: bays, depots, the crane) goes through the POI's block frame; `wallLamps.ts` through its garage's.
+- `housePaving()` returns rectangles that carry their frame.
+- `src/render/city/{parks,parkGround,flowerBeds,lanterns}.ts` are the streets builder's.
+
 ## Stages
 
 1. Frames, rotated colliders and polygon outlines everywhere, on the identity: nothing changes on the screen or in the traces.
