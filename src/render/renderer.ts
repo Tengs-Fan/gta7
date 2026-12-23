@@ -343,7 +343,7 @@ export class GameRenderer {
       powerPreference: 'high-performance',
       outputBufferType: this.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
     });
-    const canyon = this.canyon = this.hdr ? new CanyonLight(this.renderer, world.layout, nightSources(world.layout)) : null;
+    const canyon = this.canyon = this.hdr ? new CanyonLight(this.renderer, world.layout, nightSources(world)) : null;
     installInteriorLight(interiorsOf(world.layout.garages, (x, z) => world.groundHeight(x, z)), field && this.wallField ? { texture: this.wallField, field } : null, canyon?.texture ?? null);
     installCascadeShadows();
     installAgxLook();

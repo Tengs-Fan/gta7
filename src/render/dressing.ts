@@ -119,6 +119,7 @@ export class DressingRules {
       const r = q.kind === 'tree' ? 0.32 * q.scale : q.kind === 'palm' ? 0.3 * q.scale : q.kind === 'bench' ? 0.95 : q.kind === 'container' ? Math.max(q.w, q.d) / 2 : q.kind === 'fountain' ? 3.6 : 0.35;
       this.addPoint(q.x, q.z, r + 0.45, `prop ${i} ${q.kind}`);
     });
+    for (const p of world.parkLamps) this.addPoint(p.x, p.z, 0.6, 'park lamp');
     for (const r of L.ramps) {
       const half = Math.max(r.length, r.width) / 2 + 1.5;
       this.rects.push([mkRect(r.x - half, r.z - half, r.x + half, r.z + half), 0, `ramp ${r.id}`]);

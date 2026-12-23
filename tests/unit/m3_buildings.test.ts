@@ -414,7 +414,9 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
 
   it('leaves building footprints, heights, tiers and the colliders as at d98da7b (VAL-BLD-010)', () => {
     const b = createHash('sha256').update(JSON.stringify(W.layout.buildings.map((x) => ({ id: x.id, rect: x.rect, height: x.height, tiers: x.tiers })))).digest('hex');
-    const c = createHash('sha256').update(JSON.stringify(W.grid.colliders.map((x) => ({ ...x })))).digest('hex');
+    // Without the lanterns of the parks and the promenade (src/world/parkLamps.ts), colliders alone and the last of all.
+    const colliders = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length);
+    const c = createHash('sha256').update(JSON.stringify(colliders.map((x) => ({ ...x })))).digest('hex');
     console.log(`[VAL-BLD-010] buildings ${b}, colliders ${c}`);
     // Captured at d98da7b with the same canonical JSON (tsx over a d98da7b export), re-captured when the map was broken
     // up (docs/map.md): superblocks, the cove, the basin, the canal with its bridges' parapets, and the headland; and again when four bays were drowned into the coast, and when the ring road
@@ -457,8 +459,8 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
     expect(c).toBe('eaaec4f95aff1fde9f1d8da94a568a63d34dd206ed64100874886cf20f2c90f1');
     // And every collider but those 18, the last ones, as at 28dfbee before they stood again.
     const first = W.layout.firstQuaySignal;
-    const older = W.grid.colliders.filter((x) => x.propIndex < first);
-    expect(W.grid.colliders.length - older.length).toBe(18);
+    const older = colliders.filter((x) => x.propIndex < first);
+    expect(colliders.length - older.length).toBe(18);
     expect(createHash('sha256').update(JSON.stringify(older.map((x) => ({ ...x })))).digest('hex')).toBe('9e30cb01443de12df89267513eed57887983c923d97288f3825153418ba4663e');
   });
 });

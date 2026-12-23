@@ -16,6 +16,7 @@ import { buildFountain, fountainKind } from './fountain';
 import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
+import { PARK_LAMP } from '../world/parkLamps';
 import { FERRIS_HUB, FERRIS_LEG_X, FERRIS_LEG_Z, type StaticWorld } from '../world/staticWorld';
 import { riseAt } from '../world/terrain';
 import { adTexture, AD_COUNT, barkTextures, glowTexture, groundTexture, radialTexture, signalAtlas, signalGlowTexture, SIGNAL_TILE_RECTS } from './textures';
@@ -560,6 +561,8 @@ export const LAMP_LIGHT = { color: 0xffd09a, intensity: 55, angle: 1.12, penumbr
 /** The light pool under a lamp: LAMP_POOL m across, at full night LAMP_POOL_GAIN of LAMP_LIGHT's colour at its centre. */
 export const LAMP_POOL = 18;
 const LAMP_POOL_GAIN = 0.22;
+/** What the ground sends back of a lantern's light: brick and grass, or slabs. */
+const LANTERN_POOL = { park: [0.34, 0.29, 0.2], square: [0.8, 0.76, 0.66], quay: [0.75, 0.7, 0.6] };
 
 /**
  * The lamp's light on flat ground `r` m from straight under its head, 1 there: from a point LAMP_HEAD.y up, falling as the
@@ -835,6 +838,9 @@ export class PropsView {
   private signalProps: Prop[] = [];
   private signalPropIndex: number[] = [];
   private readonly brokenSignals = new Set<number>();
+  /** The fountains' lamps under water: 0 by day, 1 at night. */
+  private readonly fountainLight = { value: 0 };
+  private lanternPools: THREE.InstancedMesh | null = null;
   private lampHalos: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | null = null;
   /** The vertex of lampHalos for each lamp's prop index. */
   private readonly lampHaloIndex = new Map<number, number>();
@@ -1531,7 +1537,7 @@ export class PropsView {
    * sloping beach, which lie below it). The pool is a flat sheet at the pole's foot, so past that it
    * would hang in the air.
    */
-  poolClip(p: Prop): Rect {
+  poolClip(p: { x: number; z: number }): Rect {
     const L = this.world.layout;
     const deck = L.decks.find((d) => rectContains(d.rect, p.x, p.z));
     if (deck) return deck.rect;
@@ -1592,17 +1598,21 @@ export class PropsView {
       const slope = new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(h(-1, 0) - h(1, 0), 2, h(0, -1) - h(0, 1)).normalize());
       m.compose(new THREE.Vector3(x, p.y + 0.04 + h(0, 0) - riseAt(rises, p.x, p.z), z), slope, new THREE.Vector3(LAMP_POOL, 1, LAMP_POOL));
     }, { shadow: false, color: lampTint });
-    // Each lamp's halo (LAMP_HALO), just under its bulb; a knocked-over lamp's goes dark (breakProp).
-    if (lamps.length === 0) return;
-    const haloPos = new Float32Array(lamps.length * 3);
+    // Each lamp's halo (LAMP_HALO), just under its bulb; a knocked-over lamp's goes dark (breakProp). Then the lanterns'.
+    const lanterns = this.world.parkLamps;
+    const count = lamps.length + lanterns.length;
+    if (count === 0) return;
+    this.buildLanternPools(pool);
+    const haloPos = new Float32Array(count * 3);
+    const lampTints = new Float32Array(count * 3).fill(1);
+    lanterns.forEach((p, k) => haloPos.set([p.x, p.y + PARK_LAMP.light, p.z], (lamps.length + k) * 3));
     lamps.forEach((pi, k) => {
       haloPos.set(placed(this.world.layout.props[pi]!, 0, LAMP_HALO_Y, LAMP_HEAD.reach), k * 3);
       this.lampHaloIndex.set(pi, k);
     });
     const haloGeo = new THREE.BufferGeometry();
     haloGeo.setAttribute('position', new THREE.BufferAttribute(haloPos, 3));
-    haloGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(lamps.length * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage));
-    const lampTints = new Float32Array(lamps.length * 3);
+    haloGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage));
     const tint = new THREE.Color();
     lamps.forEach((pi, k) => {
       lampTint(this.world.layout.props[pi]!, tint);
@@ -1614,6 +1624,30 @@ export class PropsView {
     halos.visible = false;
     this.group.add(halos);
     this.lampHalos = halos;
+  }
+
+  /** The lanterns' pools (world/parkLamps.ts): a street lamp's, as much smaller as they hang lower, taking the ground's own colour. */
+  private buildLanternPools(plane: THREE.BufferGeometry): void {
+    const lanterns = this.world.parkLamps;
+    const geo = plane.clone();
+    const clip = new Float32Array(lanterns.length * 4);
+    const pools = new THREE.InstancedMesh(geo, this.poolMat, lanterns.length);
+    const side = (LAMP_POOL * PARK_LAMP.light) / LAMP_HEAD.y;
+    const at = new THREE.Matrix4();
+    const c = new THREE.Color();
+    const g = (x: number, z: number) => this.world.groundHeight(x, z);
+    lanterns.forEach((p, k) => {
+      const slope = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(g(p.x - 1, p.z) - g(p.x + 1, p.z), 2, g(p.x, p.z - 1) - g(p.x, p.z + 1)).normalize());
+      pools.setMatrixAt(k, at.compose(new THREE.Vector3(p.x, p.y + 0.04, p.z), slope, new THREE.Vector3(side, 1, side)));
+      pools.setColorAt(k, c.fromArray(LANTERN_POOL[p.on]));
+      const r = this.poolClip(p);
+      clip.set([r.minX, r.minZ, r.maxX, r.maxZ], k * 4);
+    });
+    geo.setAttribute('aClip', new THREE.InstancedBufferAttribute(clip, 4));
+    pools.name = 'lantern-pools';
+    pools.computeBoundingSphere();
+    this.group.add(pools);
+    this.lanternPools = pools;
   }
 
   private buildSignals(signals: number[]): void {
@@ -1755,7 +1789,7 @@ export class PropsView {
 
   private buildFountain(p: Prop): void {
     const block = this.world.layout.blocks.find((b) => p.x > b.rect.minX && p.x < b.rect.maxX && p.z > b.rect.minZ && p.z < b.rect.maxZ);
-    const g = buildFountain(fountainKind(block?.zone ?? ''), this.windUniforms.uWindTime);
+    const g = buildFountain(fountainKind(block?.zone ?? ''), this.windUniforms.uWindTime, this.fountainLight);
     g.position.set(p.x, p.y, p.z);
     this.group.add(g);
   }
@@ -2329,6 +2363,8 @@ export class PropsView {
     // By day the lens is frosted glass, a pale grey under the dark housing that shows from a car below; lit at night as before.
     this.bulbMat.color.setRGB(0.5 + k * 1.1, 0.5 + k * 0.84, 0.49 + k * 0.43);
     this.poolMat.opacity = k * LAMP_POOL_GAIN;
+    this.fountainLight.value = k;
+    if (this.lanternPools) this.lanternPools.count = k > 0.02 ? this.world.parkLamps.length : 0;
     if (this.lampHalos) {
       this.lampHalos.material.color.copy(LAMP_HALO_COLOR).multiplyScalar(k);
       this.lampHalos.visible = k > 0.02;

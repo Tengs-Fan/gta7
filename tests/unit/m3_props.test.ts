@@ -596,6 +596,8 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   // the farms' and the roadside oddities' (mailboxes and signs) last, and the colliders follow in the same order; and when
   // the 18 signals that drowning the four bays had taken off their corners stood again, appended after every other prop and
   // their colliders after every other collider (layout.ts drown).
+  // The parks' and the promenade's lanterns (world/parkLamps.ts) are colliders alone, after every other: left out here.
+  const OLDER = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length);
   const D98 = {
     props: '09d4ff1377bcf7f06bdb96d0bedea6b43b81b910c4340e8c24754a2dda7fdc2e',
     colliders: 'd909d41cda6d6f8845de370776eef67be964083ab7f69b01b9ac02d74d8c3f6b',
@@ -605,7 +607,7 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   // The envelopes are the full street crown's (foliage.ts TREE), the bushes' let down onto the ground as they are drawn (props.ts letDown); placements and colliders are d98da7b's.
   it('prop placements and world colliders hash as at d98da7b, and the envelopes as the crowns have them', () => {
     const props = W.layout.props.map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(p.rot), r6(p.scale)]);
-    const colliders = W.grid.colliders.map((c) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
+    const colliders = OLDER.map((c) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
     const env = W.layout.props.filter((p) => p.kind === 'tree' || p.kind === 'bush').map((p) => foliageSpheres(p).map((s) => [r6(s.x), r6(s.y), r6(s.z), r6(s.r)]));
     expect({ props: sha(props), colliders: sha(colliders), envelopes: sha(env) }).toEqual(D98);
   });
@@ -616,8 +618,8 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
     const first = W.layout.firstQuaySignal;
     expect(W.layout.props.length - first).toBe(18);
     const props = W.layout.props.slice(0, first).map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(p.rot), r6(p.scale)]);
-    const older = W.grid.colliders.filter((c) => c.propIndex < first);
-    expect(W.grid.colliders.slice(older.length).every((c) => c.propIndex >= first)).toBe(true);
+    const older = OLDER.filter((c) => c.propIndex < first);
+    expect(OLDER.slice(older.length).every((c) => c.propIndex >= first)).toBe(true);
     const colliders = older.map((c) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
     expect({ props: sha(props), colliders: sha(colliders) }).toEqual({
       props: '85a2b30dd75027abd2fc3a6bbf4f6cf38ce369c5593a861de65b112a9cb974a6',

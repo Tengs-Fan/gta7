@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { CityView } from '../../src/render/city';
 import { LodMesh } from '../../src/render/city/kitLod';
-import { offLawn, parkAt, parkMapData, parkPlan, PARK_MAP, PARK_STEP, PIT } from '../../src/render/city/parkMap';
+import { lineDist, offLawn, parkAt, parkMapData, parkPlan, PARK_MAP, PARK_STEP, PIT } from '../../src/render/city/parkMap';
 import { promenadePlan } from '../../src/render/city/promenade';
 import { louYardRect, louYardThings } from '../../src/render/city/louYard';
 import { DressingRules, footprint } from '../../src/render/dressing';
@@ -127,6 +127,27 @@ describe('the promenade', () => {
       const [x, z] = strip.at(a, d);
       expect(W.waterDepth(x, z)).toBeLessThan(0);
       for (const r of L.ramps) expect(Math.hypot(r.x - x, r.z - z)).toBeGreaterThan(8);
+    }
+  });
+});
+
+describe('the lanterns', () => {
+  it('stand by the paths of every park, on the plaza and along the promenade, solid, out of the way of walkers, spawns, beds and trees', () => {
+    const rules = new DressingRules(W);
+    for (const a of plan) {
+      const own = W.parkLamps.filter((p) => rectContains(a.box, p.x, p.z));
+      expect(own.length, a.zone).toBeGreaterThanOrEqual(8);
+      for (const p of own) {
+        for (const b of a.beds) expect(lineDist(b.line, p.x, p.z), `${a.zone} ${p.x}, ${p.z}`).toBeGreaterThan(b.half);
+        for (const q of a.paths) expect(lineDist(q, p.x, p.z), `${a.zone} ${p.x}, ${p.z}`).toBeGreaterThan(1.05);
+        for (const it of view.parkThings) expect(Math.hypot(it.x - p.x, it.z - p.z)).toBeGreaterThan(1.2);
+      }
+    }
+    expect(W.parkLamps.filter((p) => p.on === 'quay').length).toBeGreaterThan(30);
+    for (const p of W.parkLamps) {
+      // Its own mark is the only thing the rules find where it stands.
+      expect(rules.violation({ x: p.x, z: p.z, rot: 0, hx: 0.1, hz: 0.1, back: false }), `${p.x}, ${p.z}`).toBe('park lamp');
+      expect(W.isFree(p.x, p.z, 0.05)).toBe(false);
     }
   });
 });

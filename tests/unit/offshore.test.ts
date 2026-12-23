@@ -111,6 +111,8 @@ describe('Turbine Row', () => {
       ...L.country.valley.solids.map((s) => s.tag),
       ...L.country.oddities.solids.map((s) => s.tag),
       ...L.props.slice(L.firstQuaySignal).map(() => 'signal'),
+      // The parks' and the promenade's lanterns, after everything older (world/parkLamps.ts).
+      ...W.parkLamps.map(() => 'lamp'),
     ]);
     for (const [i, t] of turbines.entries()) {
       const c = rest[i]!;

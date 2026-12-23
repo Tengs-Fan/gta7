@@ -23,14 +23,14 @@ const STEEL: RGB = [0.42, 0.43, 0.44];
 const TIMBER: RGB = [0.27, 0.17, 0.095];
 
 /** A frame at (x, y, z) turned by `rot`: +z faces (sin rot, cos rot). */
-const frame = (x: number, y: number, z: number, rot: number) => {
+export const frame = (x: number, y: number, z: number, rot: number) => {
   const [c, s] = [Math.cos(rot), Math.sin(rot)];
   return (lx: number, ly: number, lz: number): V => [x + lx * c + lz * s, y + ly, z - lx * s + lz * c];
 };
 type Frame = ReturnType<typeof frame>;
 
 /** A round bar from a to b, its radius at each end, in `n` flats, open at the ends. */
-function tube(g: GeoBuilder, a: V, b: V, ra: number, rb: number, n: number, c: RGB): void {
+export function tube(g: GeoBuilder, a: V, b: V, ra: number, rb: number, n: number, c: RGB): void {
   const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
   const s = new THREE.Vector3().crossVectors(Math.abs(d.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0), d).normalize();
   const t = new THREE.Vector3().crossVectors(d, s);
@@ -244,8 +244,8 @@ const picnic: Piece = {
   },
 };
 
-/** A cafe table with its chairs, under a parasol of colour `c`. */
-const cafe = (c: RGB): Piece => ({
+/** A cafe table with its chairs, under a parasol of colour `c`; the bulbs strung round under it go into `glass`. */
+const cafe = (c: RGB, glass: GeoBuilder): Piece => ({
   hx: 1.0, hz: 1.0,
   draw: (near, far, at) => {
     const disc = (g: GeoBuilder, y: number, r: number, n: number, col: RGB) => {
@@ -265,6 +265,12 @@ const cafe = (c: RGB): Piece => ({
         g.tri(...on(k, 1.35, 2.09), ...on(k + 1, 1.35, 2.09), ...at(0, 2.57, 0), [0, 0, 1, 0, 0.5, 1], scaleRgb(tone, 0.55));
         for (const d of [0, 1]) g.quad(...on(k + d, 1.35, 1.94), ...on(k + 1 - d, 1.35, 1.94), ...on(k + 1 - d, 1.35, 2.1), ...on(k + d, 1.35, 2.1), UV, scaleRgb(tone, 0.85));
       }
+    }
+    for (let k = 0; k < 16; k++) {
+      // Eight at the ribs' ends and one hanging lower between each two.
+      const a = (k / 16) * 6.283;
+      const [r, y] = k % 2 ? [1.19, 1.9] : [1.26, 1.96];
+      tube(glass, at(Math.cos(a) * r, y - 0.035, Math.sin(a) * r), at(Math.cos(a) * r, y + 0.025, Math.sin(a) * r), 0.03, 0.012, 4, [1, 0.82, 0.55]);
     }
     for (let k = 0; k < 4; k++) {
       // The chairs as people leave them, never square to the table.
@@ -287,8 +293,8 @@ const cafe = (c: RGB): Piece => ({
 
 // ---------------------------------------------------------------------------
 
-/** Plants and furnishes every park; the pieces' places, for the tests. */
-export function buildParks(view: CityView): Array<{ x: number; z: number; rot: number; hx: number; hz: number; back: boolean }> {
+/** Plants and furnishes every park; what glows at night goes into `glass` (lanterns.ts). The pieces' places, for the tests. */
+export function buildParks(view: CityView, glass: GeoBuilder): Array<{ x: number; z: number; rot: number; hx: number; hz: number; back: boolean }> {
   const rules = new DressingRules(view.world);
   const leaves = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
   leaves.name = 'park-flowers';
@@ -328,7 +334,7 @@ export function buildParks(view: CityView): Array<{ x: number; z: number; rot: n
         }
       }
       const colours: RGB[] = [[0.62, 0.56, 0.44], [0.4, 0.05, 0.04], [0.05, 0.16, 0.14]];
-      for (const s of [-1, 1]) for (let k = 0; k < 6; k++) put(cafe(colours[s > 0 ? 0 : 1 + (k % 2)]!), area.cx + s * (16 + (k % 2) * 3.4), area.cz - 7.6 + k * 3.1, rng.range(0, 6.28));
+      for (const s of [-1, 1]) for (let k = 0; k < 6; k++) put(cafe(colours[s > 0 ? 0 : 1 + (k % 2)]!, glass), area.cx + s * (16 + (k % 2) * 3.4), area.cz - 7.6 + k * 3.1, rng.range(0, 6.28));
       return;
     }
     const pit = area.pit;
