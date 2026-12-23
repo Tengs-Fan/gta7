@@ -4,10 +4,10 @@
 
 import { Rng } from '../core/rng';
 import { clamp } from '../core/math';
-import { buildAttractions, type Attraction } from './attractions';
+import { ATTRACTIONS, buildAttractions, type Attraction } from './attractions';
 import { buildCountry, noCountry, type Country } from './country';
 import { CityShape, type FaceSide } from './cityShape';
-import { IDENTITY, inPlanRect, planRect, toWorld, worldHeading, type Frame, type PlanRect } from './frame';
+import { IDENTITY, inPlanRect, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect } from './frame';
 import { crossing, lineCum, lineLength, pointAt } from './outline';
 import { buildMonorail, noMonorail, type Monorail } from './monorail';
 import {
@@ -15,6 +15,7 @@ import {
   PROMENADE_W, PROP_INSET, SAND_DROP, SIDEWALK_W, STREET_W, WATER_Y,
 } from './constants';
 import { buildOffshore, type Offshore } from './offshore';
+import { layRows, type Parcel } from './rows';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
 import { settleTerrain, type Rise } from './terrain';
 
@@ -104,6 +105,8 @@ export interface Building {
   groundH: number;
   /** Sides of the first tier that get the ground floor (empty when ground is 'none'). */
   groundSides: Side[];
+  /** On a parcel of its own in a row along the street (rows.ts): the block it is in, and the parcel, in the building's plan. */
+  parcel?: { block: number; rect: Rect; fronts: readonly Side[] };
 }
 
 export interface Block {
@@ -717,6 +720,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = cityPl
   const reserved: PlanRect[] = [];
 
   for (const block of layout.blocks) {
+    if (bent && buildRows(layout, block)) continue;
     const before = marks(layout);
     generateBlock(block);
     settle(layout, block.frame, before);
@@ -1234,11 +1238,55 @@ function buildBlock(layout: CityLayout, block: Block, rng: Rng, specials: Specia
   }
 }
 
-function makeParcel(layout: CityLayout, p: Rect, block: Block, rng: Rng, distCenter: number): void {
+/** A building in a row: on the building line, against its neighbours, its back as far off the parcel's as others keep. */
+function rowFootprint(row: Parcel, setback: number, rng: Rng): Rect {
+  const fp = { ...row.rect };
+  const line = rng.range(0, 0.5);
+  const back: Record<Side, Side> = { N: 'S', S: 'N', E: 'W', W: 'E' };
+  const by = (s: Side) => (row.fronts.includes(s) ? line : row.fronts.length === 1 && row.fronts[0] === back[s] ? setback : 0.1);
+  fp.minZ += by('N');
+  fp.maxZ -= by('S');
+  fp.maxX -= by('E');
+  fp.minX += by('W');
+  return fp;
+}
+
+/** The least side (m) of a parcel within a block that cars are parked on. */
+const COURT_PARKING = 15;
+
+/** Lays a block out in rows along its streets, if nothing on it has a place of its own; whether it did. */
+function buildRows(layout: CityLayout, block: Block): boolean {
+  const own = [...SPECIALS, ...ATTRACTIONS, STADIUM_BLOCK, PLAZA_BLOCK];
+  if (block.district === 'park' || own.some((s) => s.bi === block.bi && s.bj === block.bj)) return false;
+  const rng = new Rng((layout.seed * 7919 + block.id * 104729) >>> 0);
+  const parcels = layRows(block.outline, layout.shape!.faceOfBlock(block).sides, block.district, rng);
+  for (const p of parcels) buildParcel(layout, p, block, rng);
+  return parcels.length > 0;
+}
+
+/** What comes on a parcel of a row (rows.ts): a building by the block's district, and within the block its yards and car parks. */
+function buildParcel(layout: CityLayout, p: Parcel, block: Block, rng: Rng): void {
+  const from = marks(layout);
+  const d = block.district;
+  const least = Math.min(rectW(p.rect), rectD(p.rect));
+  if (p.kind === 'paved') layout.ground.push({ frame: IDENTITY, rect: p.rect, kind: 'plaza' });
+  else if (p.kind === 'inside' && d !== 'hillcrest' && d !== 'westside') {
+    if (d === 'docks' && least >= 24) makeContainerYard(layout, p.rect, rng);
+    else if (least >= COURT_PARKING) makeParkingLot(layout, p.rect, rng);
+    else layout.ground.push({ frame: IDENTITY, rect: p.rect, kind: d === 'docks' ? 'dirt' : 'plaza' });
+  } else {
+    const c = rectCentre(p.frame, p.rect);
+    makeParcel(layout, p.rect, block, rng, Math.hypot(c.x, c.z), p);
+    for (const b of layout.buildings.slice(from.buildings)) b.parcel = { block: block.id, rect: p.rect, fronts: p.fronts };
+  }
+  settle(layout, p.frame, from);
+}
+
+function makeParcel(layout: CityLayout, p: Rect, block: Block, rng: Rng, distCenter: number, row?: Parcel): void {
   const d = block.district;
   const w = rectW(p);
   const dd = rectD(p);
-  const interior = p.minX > block.lot.minX + 0.5 && p.maxX < block.lot.maxX - 0.5 && p.minZ > block.lot.minZ + 0.5 && p.maxZ < block.lot.maxZ - 0.5;
+  const interior = row ? row.kind === 'inside' : p.minX > block.lot.minX + 0.5 && p.maxX < block.lot.maxX - 0.5 && p.minZ > block.lot.minZ + 0.5 && p.maxZ < block.lot.maxZ - 0.5;
 
   // Some parcels are parking lots or yards instead of buildings.
   const parkingChance = d === 'midtown' ? 0.14 : d === 'southgate' ? 0.2 : d === 'beachfront' ? 0.15 : d === 'westside' ? 0.1 : d === 'docks' ? 0.12 : d === 'downtown' ? 0.06 : 0;
@@ -1314,14 +1362,16 @@ function makeParcel(layout: CityLayout, p: Rect, block: Block, rng: Rng, distCen
       break;
   }
 
-  const fp = insetRect(p, setback);
+  const fp = row ? rowFootprint(row, setback, rng) : insetRect(p, setback);
   // Random asymmetric shrink of one side for variety (never grows the footprint).
-  if (rectW(fp) > 14 && rng.chance(0.4)) {
+  if (row) {
+    // Its neighbours stand against it.
+  } else if (rectW(fp) > 14 && rng.chance(0.4)) {
     const s = rng.range(0, 3);
     if (rng.chance(0.5)) fp.minX += s;
     else fp.maxX -= s;
   }
-  if (rectD(fp) > 14 && rng.chance(0.4)) {
+  if (!row && rectD(fp) > 14 && rng.chance(0.4)) {
     const s = rng.range(0, 3);
     if (rng.chance(0.5)) fp.minZ += s;
     else fp.maxZ -= s;
@@ -1695,6 +1745,7 @@ export function hashInts(...xs: number[]): number {
 
 /** The block whose lot holds a building (every building stands inside one lot). */
 export function blockOf(layout: CityLayout, b: Building): Block | null {
+  if (b.parcel) return layout.blocks.find((bl) => bl.id === b.parcel!.block) ?? null;
   const cx = rectCX(b.rect);
   const cz = rectCZ(b.rect);
   return layout.blocks.find((bl) => bl.frame === b.frame && rectContains(bl.lot, cx, cz)) ?? null;
@@ -1721,6 +1772,10 @@ export function frontages(layout: CityLayout): Map<Building, { block: Block; sid
     const lot = block.lot;
     const garages = layout.garages.filter((g) => g.frame === block.frame && rectsOverlap(g.rect, lot)).map((g) => g.rect);
     for (const b of list) {
+      if (b.parcel) {
+        out.set(b, { block, sides: [...b.parcel.fronts] });
+        continue;
+      }
       const t = b.tiers[0];
       if (!t) continue;
       const blockers = [...list.filter((o) => o !== b).map((o) => o.rect), ...garages];

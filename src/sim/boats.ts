@@ -5,6 +5,8 @@
 // sims with ambient life.
 
 import { WATER_Y } from '../world/constants';
+import { toWorld, worldHeading } from '../world/frame';
+import type { Deck } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import type { Vehicle } from './entities';
 import type { Sim } from './sim';
@@ -33,21 +35,23 @@ const CHECK_EVERY = 0.5;
 export function marinaMoorings(world: StaticWorld): Mooring[] {
   const poi = world.layout.pois.find((p) => p.kind === 'marina');
   if (!poi) return [];
-  let pier: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
+  let pier: Deck | null = null;
   let best = Infinity;
   for (const d of world.layout.decks) {
     const r = d.rect;
     if (d.name !== 'Marina' || r.maxX - r.minX > 8 || r.maxZ - r.minZ < 20) continue;
-    const dd = Math.hypot((r.minX + r.maxX) / 2 - poi.x, r.minZ - poi.z);
+    const end = toWorld(d.frame, (r.minX + r.maxX) / 2, r.minZ);
+    const dd = Math.hypot(end.x - poi.x, end.z - poi.z);
     if (dd < best) {
       best = dd;
-      pier = r;
+      pier = d;
     }
   }
   if (!pier) return [];
   const at = (kind: VehicleKind, along: number): Mooring => {
     const s = VEHICLE_SPECS[kind];
-    return { kind, x: pier!.minX - PIER_GAP - s.width / 2, z: pier!.minZ + along, heading: 0, color: s.colors[0]! };
+    const { frame, rect } = pier!;
+    return { kind, ...toWorld(frame, rect.minX - PIER_GAP - s.width / 2, rect.minZ + along), heading: worldHeading(frame, 0), color: s.colors[0]! };
   };
   return [at('dinghy', 8), at('speedboat', 21)];
 }
