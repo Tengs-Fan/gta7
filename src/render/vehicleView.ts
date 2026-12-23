@@ -13,7 +13,7 @@ import { chaseOffset, CHASE_TARGET_Y } from './camera';
 import { HEAD_COOL, HEAD_WARM, type LampGlow } from './lightSprites';
 import { taxiSignTexture } from './textures';
 import { addPanel, addPrism, bendNormals, DentedGeometry, DentedPoints, displace, GeoBuilder, LAMP_ID, leanRoomFor, spanAt, topAt, type DentLike, type Pt } from './vehicleGeometry';
-import { asFittings, keepsPatches, LENS_AMBER, ownFittings, plateText, setLamp, setLensDetail, setPlate, shareFittings } from './vehicleLamps';
+import { asFittings, keepsPatches, ownFittings, plateText, setLamp, setLensDetail, setPlate, shareFittings } from './vehicleLamps';
 import { TurnSignals } from './vehicleSignals';
 import { crackedGlassTexture, exteriorTextures, GLASS_TINT } from './vehicleTextures';
 import { EndRounding, exteriorGeometry, lensGeometry, lugTireGeometry, sculptBody, tailLamp, taperCabin, tireGeometry } from './vehicleDetails';
@@ -83,8 +83,13 @@ const HEAD_LIT = new THREE.Color(0xfff2c8);
 export const BRAKE_LENS = 3.2;
 /** A reversing lamp's glow, and an indicator's flash (LENS_AMBER, bright enough to read by day), as the camera takes them. */
 const REVERSE_GLOW = 2.6;
-const AMBER = new THREE.Color(...LENS_AMBER);
 const INDICATOR_GLOW = 0.85;
+/**
+ * A far car's whole lens flashes, over the red or white it shows by day: yellower and stronger than the segment near by
+ * (whose own lens is darkened), or a tail lamp's flash passes for a brake light.
+ */
+const FAR_AMBER = new THREE.Color(1, 0.34, 0.02);
+const FAR_FLASH = 1.4;
 /**
  * The camera's exposure, which those two are divided by: it is over three times noon's in a shaded street at dusk, and a
  * glow of one strength at any hour, amber enough at noon, was bleached to a white bar there.
@@ -3305,12 +3310,12 @@ export class VehicleView {
       const m = l.mat;
       // The lens batch (the far version) lights a signalling lamp's whole lens amber.
       if (l.role === 'head') {
-        m.emissive.copy(ind ? AMBER : HEAD_LIT);
-        m.emissiveIntensity = ind || head;
+        m.emissive.copy(ind ? FAR_AMBER : HEAD_LIT);
+        m.emissiveIntensity = ind * FAR_FLASH || head;
         setLamp(this.fittings, l.id, head, 0, ind, l.broken);
       } else if (l.role === 'tail') {
-        m.emissive.copy(ind ? AMBER : v.braking || lightsOn ? TAIL_LIT : TAIL_GLIMMER);
-        m.emissiveIntensity = ind || red;
+        m.emissive.copy(ind ? FAR_AMBER : v.braking || lightsOn ? TAIL_LIT : TAIL_GLIMMER);
+        m.emissiveIntensity = ind * FAR_FLASH || red;
         setLamp(this.fittings, l.id, v.braking ? BRAKE_LENS : red, reverse, ind, l.broken);
       } else {
         m.emissiveIntensity = reverse;
