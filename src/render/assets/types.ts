@@ -1,6 +1,6 @@
 // Shapes shared by the asset manifest (src/assets/manifest.json, written by scripts/assets/build.mjs) and the library.
 
-export type AssetKind = 'vehicle' | 'boat' | 'prop' | 'texture' | 'env';
+export type AssetKind = 'vehicle' | 'bike' | 'boat' | 'prop' | 'texture' | 'env';
 
 /** Model bounds in metres after the build's normalisation (+Y up, +Z forward). */
 export interface ModelBounds {
@@ -28,7 +28,7 @@ export interface ManifestEntry {
   spec?: string | null;
   fit?: [number, number, number];
   scale?: number;
-  /** Vehicles: node names of the wheels (fl, fr, rl, rr, or rear for one mesh on the rear axle) and the wheel centres. */
+  /** Vehicles: node names of the wheels (fl, fr, rl, rr, or rear for one mesh on the rear axle; a bike's front and rear) and the wheel centres. */
   wheelNodes?: Record<string, string>;
   sockets?: Record<string, [number, number, number]>;
   wheelRadius?: number;
@@ -44,7 +44,7 @@ export interface Manifest {
 
 export const WHEEL_SOCKETS = ['wheelFL', 'wheelFR', 'wheelRL', 'wheelRR'] as const;
 
-const KINDS: readonly string[] = ['vehicle', 'boat', 'prop', 'texture', 'env'];
+const KINDS: readonly string[] = ['vehicle', 'bike', 'boat', 'prop', 'texture', 'env'];
 
 /** Throws on a manifest that is not shaped as the build writes it. */
 export function parseManifest(json: unknown): Manifest {

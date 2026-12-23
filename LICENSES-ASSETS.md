@@ -88,6 +88,7 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | bake-leaves | Leaf sprays laid out with scripts/assets/bake/leafatlas.py from the leaves of LeafSet024 | this project, from an ambientCG scan | https://ambientcg.com/a/LeafSet024 | CC0 |  | tex.leaf_atlas.albedo |
 | bake-hydrant | fire_hydrant (Poly Haven model, 1K), reduced with scripts/assets/bake/hydrant.py | this project, from a Poly Haven model | https://polyhaven.com/a/fire_hydrant | CC0 |  | street.hydrant, street.hydrant_far |
 | own-cars | The cars, modelled by scripts/assets/cars (bodies.py) in Blender's Python | this project | scripts/assets/cars/bodies.py | CC0 |  | veh.car.ambulance, veh.car.bus, veh.car.compact, veh.car.firetruck, veh.car.muscle, veh.car.pickup, veh.car.police, veh.car.sedan, veh.car.sports, veh.car.swat, veh.car.tractor, veh.car.van |
+| own-bikes | The motorbikes, modelled by scripts/assets/bikes (sport.py, scooter.py) in Blender's Python | this project | scripts/assets/bikes/sport.py | CC0 |  | veh.bike.scooter, veh.bike.sportbike |
 | acg-Bricks105 | Bricks105 (ambientCG, 1K) | ambientCG | https://ambientcg.com/a/Bricks105 | CC0 |  | tex.bricks105.albedo, tex.bricks105.normal, tex.bricks105.orm |
 | acg-WoodSiding009 | WoodSiding009 (ambientCG, 1K) | ambientCG | https://ambientcg.com/a/WoodSiding009 | CC0 |  | tex.woodsiding009.albedo, tex.woodsiding009.normal, tex.woodsiding009.orm |
 | ph-roof_slates_03 | roof_slates_03 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/roof_slates_03 | CC0 |  |  |

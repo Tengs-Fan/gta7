@@ -21,10 +21,10 @@ const LEVELS = [
 const SPAN = 6.6;
 
 /** `a` in 16-bit steps of `step` over -span..span. (Finer normals than usual: clear paint mirrors every step of them.) */
-const quantized = (a, span, step) => Int16Array.from(a, (v) => Math.max(-32767, Math.min(32767, Math.round(((v / span) * 32767) / step) * step)));
+export const quantized = (a, span, step) => Int16Array.from(a, (v) => Math.max(-32767, Math.min(32767, Math.round(((v / span) * 32767) / step) * step)));
 
 /** Joins corners equal in every attribute; returns indexed arrays. */
-function weld(P, N, U, step = 1e-5) {
+export function weld(P, N, U, step = 1e-5) {
   const map = new Map();
   const index = new Uint32Array(P.length / 3);
   const pick = [];
@@ -66,7 +66,7 @@ function smoothNormals(P, N) {
 }
 
 /** One level of the skin: per finish, an indexed mesh. */
-function skinLevel(car, level) {
+export function skinLevel(car, level) {
   const { V, N, UV, F, label, names } = car;
   const finish = names.map((n) => level.merge[n] ?? n);
   // A vertex for every finish that meets there: the simplifier takes the copies along together.
@@ -102,7 +102,7 @@ function skinLevel(car, level) {
     A.set(Q.subarray(i * 3, i * 3 + 3), i * 5);
     A.set(U.subarray(i * 2, i * 2 + 2), i * 5 + 3);
   }
-  const [out] = MeshoptSimplifier.simplifyWithAttributes(index, P, 3, A, 5, [level.normal, level.normal, level.normal, level.normal, level.normal], null, 0, level.error, ['ErrorAbsolute']);
+  const [out] = MeshoptSimplifier.simplifyWithAttributes(index, P, 3, A, 5, [level.normal, level.normal, level.normal, level.normal, level.normal], null, 0, level.error, level.flags ?? ['ErrorAbsolute']);
   const by = new Map();
   let wedges = 0;
   for (let t = 0; t < out.length; t += 3) {
@@ -129,7 +129,7 @@ function altitude(P, a, b, c) {
   return (2 * Math.sqrt(Math.max(0, h * (h - x) * (h - y) * (h - z)))) / Math.max(x, y, z, 1e-9);
 }
 
-function compact(name, idx, P, N, U) {
+export function compact(name, idx, P, N, U) {
   const m = new Map();
   const index = Uint32Array.from(idx, (i) => {
     if (!m.has(i)) m.set(i, m.size);
@@ -166,7 +166,7 @@ function piecesLevel(car, level, k, whole) {
  * triangle oppose each other there is a point between them with none, whose shading is not a number, and one such pixel
  * blacks out the whole picture (bloom spreads it).
  */
-function faced(g) {
+export function faced(g) {
   const [P, N, U] = [Array.from(g.P), Array.from(g.N), Array.from(g.U)];
   const index = [];
   for (let t = 0; t < g.index.length; t += 3) {
@@ -193,7 +193,7 @@ function faced(g) {
   return { name: g.name, index: Uint32Array.from(index), P: Float32Array.from(P), N: Float32Array.from(N), U: Float32Array.from(U) };
 }
 
-function join(name, list) {
+export function join(name, list) {
   let base = 0;
   const index = [];
   for (const g of list) {
