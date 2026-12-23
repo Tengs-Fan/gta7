@@ -998,7 +998,7 @@ export class CameraController {
     // Off the train at the far station: the camera starts again behind him there.
     if (this.railing) this.reset(sim);
     const scene = me.id === 0 ? sim.missions.scene : null;
-    if (scene) return this.sceneShot(scene, sceneView(sim.world, scene, me.character, sim.time, this.reducedMotion, this.sceneAt));
+    if (scene) return this.sceneShot(scene, sceneView(sim.world, sim.vehicles, scene, me.character, sim.time, this.reducedMotion, this.sceneAt));
     const opening = me.id === 0 ? sim.missions.opening : null;
     if (opening) return this.sceneShot(null, openingView(sim.world, opening, sim.time, this.reducedMotion, this.sceneAt));
     // The scene is over: behind him again, as it cut away from him, and to one side of whom he talked to, who would stand
@@ -1008,7 +1008,7 @@ export class CameraController {
       this.reset(sim);
       this.fov = this.baseFov;
       const p = me.character;
-      if (met && !p.vehicle && Math.hypot(met.pos.x - p.pos.x, met.pos.z - p.pos.z) < 4) {
+      if (met && met !== p && !p.vehicle && Math.hypot(met.pos.x - p.pos.x, met.pos.z - p.pos.z) < 4) {
         this.yaw = this.lastYaw = wrapAngle(Math.atan2(met.pos.x - p.pos.x, met.pos.z - p.pos.z) + SCENE_ASIDE);
       }
     }

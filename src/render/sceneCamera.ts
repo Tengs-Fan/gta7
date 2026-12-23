@@ -2,7 +2,7 @@
 // player's shoulder, close on whoever he is talking to, and near from the side on what they hand him, each shot creeping in a little. Every shot stays on one side
 // of the line between them, the side with the more room, so nobody swaps places over a cut.
 import * as THREE from 'three';
-import type { Character } from '../sim/entities';
+import type { Character, Vehicle } from '../sim/entities';
 import type { Opening } from '../sim/missions/opening';
 import type { Scene } from '../sim/missions/people';
 import { blocksCamera, makeRayHit } from '../world/colliders';
@@ -22,8 +22,13 @@ const CREEP_MAX = 0.2;
 /** Two he watches have met when they are this near (m), and are then seen from so far beside them. */
 const MET = 1.8;
 const HANDS_OFF = 3.4;
+/** With him in his car: this far (m) out from its flank, or, where another stands in the way there, from over his own bonnet. */
+const FLANK = 1.1;
+const OVER = { ahead: 2.3, across: 1.6, up: 1.45 } as const;
+/** Which way along the flank each scene is seen from (1 or -1; 0 from over the bonnet), settled as it begins. */
+const windows = new WeakMap<Scene, number>();
 /** Where the leaf is held (m): out before whoever holds it, to the right of them, and how high. */
-const LEAF_AT = { out: 0.5, right: 0.1, up: 1.16 } as const;
+const LEAF_AT = { out: 0.45, right: 0.09, up: 1.12 } as const;
 /** It keeps this far (m) off a wall. */
 const SKIN = 0.3;
 
@@ -40,8 +45,21 @@ function room(world: StaticWorld, x: number, y: number, z: number, eye: THREE.Ve
   return world.grid.raycast(x, y, z, way.x, way.y, way.z, len + SKIN, hit, blocksCamera) ? Math.max(0.3, hit.t - SKIN) : len;
 }
 
+/** Whether a car or a bus, other than `own`, stands in the way from `mid` to `eye`. */
+function carBetween(cars: readonly Vehicle[], own: Vehicle | null, eye: THREE.Vector3): boolean {
+  return cars.some((v) => {
+    if (v === own || v.removed || Math.hypot(v.pos.x - mid.x, v.pos.z - mid.z) > v.halfL + HANDS_OFF + 2) return false;
+    const [sin, cos] = [Math.sin(v.heading), Math.cos(v.heading)];
+    for (let k = 0.25; k <= 1; k += 0.25) {
+      const [dx, dz] = [mid.x + (eye.x - mid.x) * k - v.pos.x, mid.z + (eye.z - mid.z) * k - v.pos.z];
+      if (Math.abs(dx * sin + dz * cos) < v.halfL + SKIN && Math.abs(dx * cos - dz * sin) < v.halfW + SKIN) return true;
+    }
+    return false;
+  });
+}
+
 /** Where the scene's shot is taken from at sim time `time`, into `out`; `still` for no creep (reduced motion). */
-export function sceneView(world: StaticWorld, scene: Scene, player: Character, time: number, still: boolean, out: SceneView): SceneView {
+export function sceneView(world: StaticWorld, cars: readonly Vehicle[], scene: Scene, player: Character, time: number, still: boolean, out: SceneView): SceneView {
   const c = scene.contact;
   const head = (q: Character) => q.pos.y + 1.6 * q.appearance.height;
   const dx = c.pos.x - player.pos.x;
@@ -58,8 +76,23 @@ export function sceneView(world: StaticWorld, scene: Scene, player: Character, t
     const far = Math.hypot(px, pz) || 1;
     const [gx, gz] = [c.pos.x - g.pos.x, c.pos.z - g.pos.z];
     const apart = Math.hypot(gx, gz) || 1;
-    if (apart < MET) {
+    if (apart < MET || c === player) {
       // They have met: from beside the two of them, on his side if there is room, on what goes from hand to hand.
+      const own = c === player ? player.vehicle : null;
+      if (own) {
+        // Him in his car: along its flank, on the hand that goes in at the window, or down on it from over his bonnet.
+        const beside = (side: number) => out.eye.set(mid.x + (gz * HANDS_OFF * side - gx * FLANK) / apart, mid.y + 0.15, mid.z - (gz * FLANK + gx * HANDS_OFF * side) / apart);
+        let side = windows.get(scene);
+        if (side === undefined) {
+          side = [1, -1].find((k) => !carBetween(cars, own, beside(k)) && room(world, mid.x, mid.y, mid.z, out.eye) >= HANDS_OFF - 0.5) ?? 0;
+          windows.set(scene, side);
+        }
+        if (side) beside(side);
+        else out.eye.set(mid.x + Math.sin(own.heading) * OVER.ahead + (gx / apart) * OVER.across, mid.y + OVER.up, mid.z + Math.cos(own.heading) * OVER.ahead + (gz / apart) * OVER.across);
+        out.at.copy(mid);
+        out.fov = FOV.hand;
+        return out;
+      }
       const beside = (side: number) => out.eye.set(mid.x + (gz / apart) * HANDS_OFF * side, mid.y + 0.15, mid.z - (gx / apart) * HANDS_OFF * side);
       let side = px * gz - pz * gx > 0 ? 1 : -1;
       const got = room(world, mid.x, mid.y, mid.z, beside(side));
@@ -82,7 +115,7 @@ export function sceneView(world: StaticWorld, scene: Scene, player: Character, t
     // Over his shoulder on the leaf in the other's hand (crowd.ts holds it there), near enough to read.
     const s = c.appearance.height;
     out.at.set(c.pos.x - fx * LEAF_AT.out + fz * LEAF_AT.right, c.pos.y + LEAF_AT.up * s, c.pos.z - fz * LEAF_AT.out - fx * LEAF_AT.right);
-    out.eye.set(out.at.x - fx * 1.3 + fz * 0.26, out.at.y + 0.72, out.at.z - fz * 1.3 - fx * 0.26);
+    out.eye.set(out.at.x - fx * 1.05 + fz * 0.22, out.at.y + 1.05, out.at.z - fz * 1.05 - fx * 0.22);
     out.fov = FOV.page;
     return out;
   }

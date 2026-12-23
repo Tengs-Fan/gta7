@@ -17,7 +17,7 @@ import { findVehicleRoom, vehiclesInTheWay } from '../vehicleRoom';
 import { CONTACTS, contactById, contactColorNumber, type ContactId } from './contacts';
 import { STORY } from './index';
 import { openingOf, type Opening } from './opening';
-import { ContactPeople, type Gift, type Scene, type SceneOpts } from './people';
+import { ContactPeople, type Scene, type SceneOpts } from './people';
 
 /**
  * A wait condition: the script resumes once it returns true. `dt` is the mission
@@ -277,7 +277,7 @@ export class MissionCtx {
   }
 
   /** The opening dialogue as a scene (see inPerson), skipped entirely on a retry. */
-  *meet(lines: ReadonlyArray<readonly [speaker: string, text: string]>, opts: { gift?: Gift } = {}): Script {
+  *meet(lines: ReadonlyArray<readonly [speaker: string, text: string]>, opts: Pick<SceneOpts, 'gift' | 'insert'> = {}): Script {
     if (!this.retrying) yield* this.inPerson(lines, opts);
   }
 

@@ -66,6 +66,22 @@ describe('incoming calls', () => {
     console.log('after wheels: Lou rings about "delivery" after', CALL_DELAY, 's');
   });
 
+  it('nobody phones him while he stands at their door; it rings once he has gone without the job', () => {
+    const sim = makeSim({ ambient: false });
+    const calls = new PhoneCalls();
+    calls.reset(sim);
+    const lou = sim.world.layout.pois.find((p) => p.id === 'lou')!;
+    const from = { ...sim.player.pos };
+    sim.player.pos.x = lou.x;
+    sim.player.pos.z = lou.z;
+    sim.progress.markDone('wheels');
+    run(calls, sim, CALL_DELAY + 20);
+    expect(calls.ringing).toBeNull();
+    Object.assign(sim.player.pos, from);
+    run(calls, sim, 1);
+    expect(calls.ringing?.mission.id).toBe('delivery');
+  });
+
   it('no call during a mission, a side job or a line of dialogue; it rings once they are over', () => {
     const sim = makeSim({ ambient: false });
     const calls = new PhoneCalls();
