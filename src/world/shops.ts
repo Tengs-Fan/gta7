@@ -392,7 +392,7 @@ export class Places {
     if (p.lock) p.lock.broken = !shut;
   }
 
-  /** The floor of the bank (and its steps, as a slope) at (x, z), which stands over the pavement: 0 anywhere else. */
+  /** The floor of the bank (and its steps, as a slope) at (x, z), which stands over the pavement: -Infinity anywhere else (0 would be ground over the sea). */
   floorAt(x: number, z: number): number {
     const b = this.bank;
     if (!b || x < b.rect.minX - 1.5 || x > b.rect.maxX + 1.5 || z < b.rect.minZ || z > b.rect.maxZ) return -Infinity;
