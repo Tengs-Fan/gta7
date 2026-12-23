@@ -902,6 +902,7 @@ export class GameRenderer {
         if (e.weapon === 'rocket') fx.rocketLaunched(p.x, p.y, p.z);
         if (e.shooter && e.shooter === this.me(sim).character) this.cameraCtl.addRecoil(e.weapon);
       }),
+      ev.on('subtitle', (e) => this.crowd.noteSaid(e.speaker, e.text, e.duration)),
       ev.on('damage', (e) => this.crowd.noteHit(e.victim, e.dirX, e.dirZ, e.healthLoss + e.armourLoss, e.zone, e.kind)),
       // Every bullet or pellet: its tracer and its impact.
       ev.on('shot', (e) => {

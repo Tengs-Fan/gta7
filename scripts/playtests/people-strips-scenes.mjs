@@ -37,41 +37,61 @@ const says = (eye) => ({
 });
 
 /**
- * The story's people as a job begins, `lines` said to the player's face (each [s from the start, text]) and `gift` handed
- * over: a contact by `id` in his own place, or the buyer in the park.
+ * The story's people face to face: `lines` [s from the start, text, who says it] and `gift` handed over. `id`: a contact in
+ * his own place, the buyer, or the sergeant with his hands up; `guest`: the Nightjar's owner beside them, and seen.
  */
-const meets = (id, speaker, lines, { gift = null, eye = [-0.95, 1.58, 1.0], at = [0, 1.36, 0], fov = 44 } = {}) => ({
-  eye, at, fov, frames: 28, cols: 7, size: [360, 400], every: 24, warm: 40, player: true,
-  before: new Function('k', `k.log = []; k.game.audio.unlock(); k.clips = []; return (async () => {
-    // (Each clip is fetched here, and its mouth goes by the pictures' clock: they take longer than it does.)
-    for (const [, text] of ${JSON.stringify(lines)}) { k.sim.events.emit('subtitle', { speaker: ${JSON.stringify(speaker)}, text, duration: 1 }); await new Promise((r) => setTimeout(r, 700)); const d = k.game.audio.dialogue; k.clips.push(d.line ? { ...d.line } : null); }
-    k.game.audio.dialogue.cut();
-  })();`),
-  setup: new Function('k', `
-    const p = k.sim.player; const people = k.sim.missions.people; k.log = [];
-    if (people.scene) people.end(people.scene);
-    const d = k.game.audio.dialogue; const own = Object.getPrototypeOf(d).mouth; d.line = null; k.clip = null;
-    d.mouth = function (out) { const l = this.line; this.line = k.clip && { ...k.clip, offset: 0, startedAt: this.ctx.currentTime - (k.now - k.from) / 60 }; const r = own.call(this, out); this.line = l; return r; }; k.g.setTime(12);
-    if (${id !== 'buyer'}) {
-      k.g.markDone(...k.sim.missions.defs.map((d) => d.id));
-      const poi = k.g.poi('${id}'); k.g.teleport(poi.x, poi.z); k.home = { x: poi.x, z: poi.z };
-      k.c = people.call('${id}'); k.scene = people.begin('${id}', null, ${JSON.stringify(gift)});
-      k.log.push(k.scene ? 'scene' : 'no scene');
-    } else {
-      k.c = k.person(0, 0, { role: 'mission' }); p.pos.x = k.home.x; p.pos.z = k.home.z + 1.55; p.heading = Math.PI;
-    }
-    k.track = k.c; const h = k.c.heading; const turn = (v) => [v[0] * Math.cos(h) + v[2] * Math.sin(h), v[1], v[2] * Math.cos(h) - v[0] * Math.sin(h)];
-    k.eye = turn(${JSON.stringify(eye)}); k.at = turn(${JSON.stringify(at)});`),
-  each: new Function('f', 'k', `
-    const lines = ${JSON.stringify(lines)}; const n = lines.findIndex(([s]) => Math.round(s * 60) === f);
-    if (n >= 0) { const next = n + 1 < lines.length ? lines[n + 1][0] - lines[n][0] : 4.5; k.until = f + next * 60 - 12;
-      if (k.scene) { k.sim.missions.people.line(k.scene, n, lines.length); k.sim.missions.people.talker = k.c; k.sim.missions.people.talkUntil = k.sim.time + next - 0.2; }
-      k.clip = k.clips[n]; k.from = f; }
-    k.now = f + 1;
-    if (${id === 'buyer'}) k.c.talk = f >= 0 ? { speaks: f < k.until, to: k.sim.player, gives: null } : null;
-    if (f < 0) return;
-    if (f % 24 === 0) { const m = { open: 0, wide: 0 }; k.log.push((k.c.talk ? (k.c.talk.speaks ? 'says ' : 'hears ') : '- ') + (k.game.audio.mouthOf(k.c, null, m) ? m.open.toFixed(2) : '.')); }`),
-});
+const meets = (id, speaker, lines, { gift = null, guest = false, eye = [-0.95, 1.58, 1.0], at = [0, 1.36, 0], fov = 44, every = 24 } = {}) => {
+  const said = lines.map(([t, text, who]) => [t, text, who ?? speaker]);
+  return {
+    eye, at, fov, frames: 28, cols: 7, size: [360, 400], every, warm: 40, player: true,
+    before: new Function('k', `k.log = []; k.game.audio.unlock(); k.clips = []; return (async () => {
+      // (Each clip is fetched here, and its mouth goes by the pictures' clock: they take longer than it does.)
+      for (const [, text, speaker] of ${JSON.stringify(said)}) { k.sim.events.emit('subtitle', { speaker, text, duration: 1 }); await new Promise((r) => setTimeout(r, 700)); const d = k.game.audio.dialogue; k.clips.push(d.line ? { ...d.line } : null); }
+      k.game.audio.dialogue.cut();
+    })();`),
+    setup: new Function('k', `
+      const p = k.sim.player; const people = k.sim.missions.people; k.log = ['clips ' + k.clips.map((c) => !!c)];
+      if (people.scene) people.end(people.scene);
+      delete people.guestSpeaking; k.scene = null; k.saying = '';
+      const d = k.game.audio.dialogue; const own = Object.getPrototypeOf(d).mouth; d.line = null; k.clip = null;
+      d.mouth = function (out) { const l = this.line; this.line = k.clip && { ...k.clip, offset: 0, startedAt: this.ctx.currentTime - (k.now - k.from) / 60 }; const r = own.call(this, out); this.line = l; return r; };
+      k.g.setTime(12);
+      if (${id !== 'buyer' && id !== 'sergeant'}) {
+        k.g.markDone(...k.sim.missions.defs.map((d) => d.id));
+        const poi = k.g.poi('${id}'); k.g.teleport(poi.x, poi.z); k.home = { x: poi.x, z: poi.z };
+        k.c = people.call('${id}');
+        const guests = [];
+        if (${guest}) { const c = k.person(1, 1, { role: 'mission', height: 0.97, build: 1.05 }); c.contact = 'owner'; guests.push({ c, name: 'The Owner' }); }
+        k.scene = people.begin('${id}', { gift: ${JSON.stringify(gift)}, guests });
+        k.log.push(k.scene ? 'scene' : 'no scene');
+        if (${guest}) { people.guestSpeaking = () => (k.saying === 'The Owner' ? guests[0].c : null); k.c = guests[0].c; }
+      } else {
+        const up = ${id === 'sergeant'};
+        k.c = k.person(0, 0, { role: 'mission', height: up ? 1.02 : 1, build: up ? 1.12 : 1, pretend: up ? { mode: 'cower', threat: p } : undefined });
+        p.pos.x = k.home.x; p.pos.z = k.home.z + (up ? 2.6 : 1.55); p.heading = Math.PI;
+        if (up) { k.c.contact = 'sergeant'; k.c.surrendered = true; }
+      }
+      k.track = k.c; const h = k.c.heading; const turn = (v) => [v[0] * Math.cos(h) + v[2] * Math.sin(h), v[1], v[2] * Math.cos(h) - v[0] * Math.sin(h)];
+      k.eye = turn(${JSON.stringify(eye)}); k.at = turn(${JSON.stringify(at)});`),
+    each: new Function('f', 'k', `
+      const lines = ${JSON.stringify(said)}; const n = lines.findIndex(([s]) => Math.round(s * 60) === f);
+      if (n >= 0) {
+        const lasts = k.clips[n] ? k.clips[n].buffer.duration + 0.3 : 3; k.until = f + lasts * 60; k.saying = lines[n][2];
+        const people = k.sim.missions.people;
+        if (k.scene) { people.line(k.scene, n, lines.length, k.saying); if (k.saying === '${speaker}') { people.talker = k.scene.contact; people.talkUntil = k.sim.time + lasts; } }
+        k.R.crowd.noteSaid(k.saying, lines[n][1], lasts);
+        k.clip = k.clips[n]; k.from = f;
+      }
+      if (f > k.until) k.saying = '';
+      k.now = f + 1;
+      if (${id === 'buyer'}) k.c.talk = f >= 0 ? { speaks: f < k.until, to: k.sim.player, gives: null } : null;
+      if (f < 0) return;
+      const st = k.R.crowd.avatars.states.get(k.c); const e = st?.body?.eyes;
+      if (e) { if (e.blink > 0.5 && !k.shut) k.blinks = (k.blinks ?? 0) + 1; k.shut = e.blink > 0.5; }
+      if (f % ${every} === 0) { const m = { open: 0, wide: 0 }; k.log.push((k.c.talk ? (k.c.talk.speaks ? 'says ' : 'hears ') : '- ') + (k.game.audio.mouthOf(k.c, null, m) ? m.open.toFixed(2) : '.') + (e ? ' eyes ' + e.yaw.toFixed(2) : '')); }
+      if (f === ${28 * every - 1}) { k.log.push('blinks ' + k.blinks); k.blinks = 0; }`),
+  };
+};
 
 /**
  * People stood or sat about in the city: `who` [along (m), what he does, the least and the most of his habits' hash] from the
@@ -162,7 +182,9 @@ export const SCENES = {
   // The story's other people face to face: a line, a second one with what goes with it, and the wait after it.
   dex: meets('dex', 'Dex Moreau', [[0.2, 'The Tiburones keep three vans full of my merchandise. They stole it. I want it gone.'], [6.2, 'Burn every van. A gift for the job.']], { gift: 'gun' }),
   vera: meets('vera', 'Vera Salgado', [[0.2, 'The sergeant told the Tiburones who was watching. Now they are coming here. To my hotel.'], [6.2, 'Take this and hold the door. Nobody walks into Hotel Salgado without a reservation.']], { gift: 'gun' }),
+  owner: meets('vera', 'Vera Salgado', [[0.2, 'Kai. There is a man in my car.'], [2.8, 'Look at her! Look what he did to her!', 'The Owner'], [6.6, 'He looked at the dents and paid half. Half, Kai.']], { guest: true }),
   buyer: meets('buyer', 'Buyer', [[0.6, 'You are late. No, you are early. Even my watch is nervous. Give it here.']]),
+  sergeant: meets('sergeant', 'The Sergeant', [[0.4, 'Do not shoot! I am a police officer! No. Wait. Forget I said that.'], [6.4, 'That is my pension! That is my pension, blowing into a field!']], { eye: [-1.0, 1.6, 1.25], at: [0, 1.48, 0], fov: 50 }),
   // Life on the pavement: against a wall, a cigarette close up, a bus stop, a talk on a bench, one reading there, a call.
   walls: about({ kind: 'wall', skip: 6, who: [[0, 'smoke', 0, 1], [1.1, 'lean', 0.25, 0.6], [2.2, 'lean', 0, 0.2], [3.2, 'lean', 0.65, 1]], eye: [3.4, 1.5, 4.6], at: [1.5, 0.95, 0], size: [560, 400], frames: 6, cols: 3 }),
   wallSide: about({ kind: 'wall', district: 'downtown', skip: 4, who: [[0, 'smoke', 0, 1], [1.1, 'lean', 0.25, 0.6]], eye: [-3.2, 1.3, 0.4], at: [0, 0.95, -0.1], frames: 5 }),

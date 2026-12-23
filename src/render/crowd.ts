@@ -9,6 +9,7 @@ import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/m
 import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { fistsUp, SHOVE } from '../sim/combat';
+import { speaksAs } from '../sim/missions/contacts';
 import { cowerHandsUp } from '../sim/peds';
 import {
   aimed, aimFrame, anchor, cycleFraction, hipSpread, makeFootTarget, makeTrunk, makeWeaponPose, reloading, SKELETON, stanceFoot, trunkPose,
@@ -18,6 +19,7 @@ import {
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { AvatarCrowd } from './avatars';
 import { hash, makeAct, type Body, type Mien } from './people/body';
+import { moodOf, quietMood } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, HEAD, LEGS, PELVIS } from './people/rig';
@@ -1053,13 +1055,6 @@ const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0
 const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
 const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
 
-/** How the story's people look at whoever they talk to: Mama Lou warmly, Dex amused, Vera coolly. */
-const TEMPER: Readonly<Record<string, Readonly<{ smile: number; anger: number; fear: number }>>> = {
-  lou: { smile: 0.55, anger: 0, fear: 0 },
-  dex: { smile: 0.42, anger: 0.15, fear: 0 },
-  vera: { smile: 0.2, anger: 0.3, fear: 0 },
-};
-const NERVOUS = { smile: 0, anger: 0, fear: 0.4 };
 /** Someone helping goes down this much nearer whoever lies there than he stands (m). */
 const KNEELS_IN = 0.3;
 /** Someone smoking draws on his cigarette once in this long (s). */
@@ -2641,6 +2636,9 @@ export class CrowdView {
     const mode = c.brain?.mode;
     const talks = this.speakerOf(c);
     if (talks === c && m.speaks === 0) babble(this.time, c.id, m);
+    // One of the story's people, as he says his line or hears another's.
+    const story = c.contact || c.talk ? this.storyName(c) : null;
+    if (story && this.time < this.said.until && this.said.speaker === story && moodOf(story, this.said.text, 1 - (this.said.until - this.time) / this.said.lasts, m)) return;
     const ran = this.time - (this.ranFrom.get(c) ?? -Infinity) < RUNS_LOW;
     if (mode === 'flee' || mode === 'cower' || c.act === 'duck' || ran) m.fear = 1;
     else if (c.punchTimer > 0 || mode === 'fight' || fistsUp(c) || this.boxed.has(c)) m.anger = 1;
@@ -2648,17 +2646,19 @@ export class CrowdView {
     else if (c.act === 'gawk') m.fear = 0.35;
     else if (talks) m.smile = 0.25 + 0.75 * Math.max(0, Math.sin(this.time * 0.7 + hash(c.id, 71) * 7));
     else if (c.hailTimer > 0) m.smile = 0.5;
-    else if (c.talk) {
-      // As he is, coming and going as he talks: a contact by name; whoever else the story has the player meet is afraid.
-      const t = c.contact ? TEMPER[c.contact] : c.talk.to.isPlayer ? NERVOUS : undefined;
-      const now = 0.55 + 0.45 * Math.sin(this.time * 0.9 + hash(c.id, 71) * 7);
-      if (t) {
-        m.smile = t.smile * now;
-        m.anger = t.anger * (1 - 0.5 * now);
-        m.fear = t.fear * now;
-      }
-    }
+    else if (story) quietMood(story, m);
   }
+
+  /** The name `c`'s lines in the story go by: his own, or that of whoever says this one to the player's face. */
+  private storyName(c: Character): string | null {
+    return speaksAs(c) ?? (c.talk?.speaks && c.talk.to.isPlayer ? this.said.speaker : null);
+  }
+
+  /** A line of the story begins ('' ends the one there is), for the face of whoever says it. */
+  noteSaid(speaker: string, text: string, lasts: number): void {
+    Object.assign(this.said, { speaker, text, lasts: Math.max(lasts, 0.1), until: this.time + lasts });
+  }
+  private readonly said = { speaker: '', text: '', lasts: 1, until: -1 };
 
   /** The vehicle the player drawn as himself is in. */
   get localVehicle(): Vehicle | null {

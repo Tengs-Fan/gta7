@@ -189,6 +189,36 @@ describe('scanned bodies', () => {
     }
   });
 
+  it('look the other in the eye in a talk, aside now and then, more as they speak than as they listen, and blink', () => {
+    const away = { talk: 0, listen: 0 };
+    let blinks = 0;
+    for (const mode of ['talk', 'listen'] as const) {
+      for (let id = 1; id <= 6; id++) {
+        const { body, act, run } = make(0, id);
+        act.mode = mode;
+        act.look.set(0, 0, 1);
+        act.gaze = 0.85;
+        run(1.5);
+        const head = new THREE.Quaternion();
+        const way = new THREE.Vector3();
+        let shut = false;
+        run(30, () => {
+          way.set(Math.sin(body.eyes.yaw), 0, Math.cos(body.eyes.yaw)).applyQuaternion(body.headTurn(head));
+          if (Math.abs(Math.atan2(way.x, way.z)) > 0.2) away[mode] += STEP / 180;
+          if (body.eyes.blink > 0.5 && !shut) blinks++;
+          shut = body.eyes.blink > 0.5;
+        });
+      }
+    }
+    expect(away.talk).toBeGreaterThan(0.15);
+    expect(away.talk).toBeLessThan(0.45);
+    expect(away.listen).toBeGreaterThan(0.05);
+    expect(away.listen).toBeLessThan(away.talk - 0.05);
+    // (Six minutes in all: people blink ten to thirty times a minute.)
+    expect(blinks / 6).toBeGreaterThan(10);
+    expect(blinks / 6).toBeLessThan(40);
+  });
+
   it('move their heads in a talk, a little and without a jolt, still turned to the other', () => {
     for (const mode of ['talk', 'listen'] as const) {
       const { body, act, run } = make(0);
@@ -235,7 +265,7 @@ describe('scanned bodies', () => {
     run(0.5);
     expect(body.eyes.jaw).toBeLessThan(0.05);
     // No part of a face moves further than a face does.
-    Object.assign(act, { open: 1, wide: 1, anger: 1, fear: 1, smile: 1 });
+    Object.assign(act, { open: 1, wide: 1, anger: 1, fear: 1, smile: 1, brow: 1 });
     run(1);
     for (const v of body.soft) expect(v.length()).toBeLessThan(0.02);
     Object.assign(act, { close: false, open: 1 });

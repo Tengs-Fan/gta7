@@ -24,8 +24,10 @@ export interface Mien {
   anger: number;
   fear: number;
   smile: number;
+  /** Both brows up: a question, a doubt. */
+  brow: number;
 }
-export const STILL: Readonly<Mien> = { speaks: 0, open: 0, wide: 0, anger: 0, fear: 0, smile: 0 };
+export const STILL: Readonly<Mien> = { speaks: 0, open: 0, wide: 0, anger: 0, fear: 0, smile: 0, brow: 0 };
 
 export interface Act extends Mien {
   mode: Mode;
@@ -185,6 +187,7 @@ export class Body {
   private readonly mien: Mien = { ...STILL };
   private pain = 0;
   private blinkAt: number;
+  private aside = 0;
   frame = -10;
   /** How long he has been drawn (s). */
   private age = 0;
@@ -759,15 +762,15 @@ export class Body {
     const { q, p, rig, k } = this;
     // In a talk nobody holds his head still: it dips as he says something, sways and tilts, and who listens nods.
     let [dip, sway, tilt] = [0, 0, 0];
-    if (mode === 'talk' || mode === 'listen') {
+    const talks = mode === 'talk' || act.speaks > 0;
+    if (talks || mode === 'listen') {
       const own = hash(this.id, 25) * 9;
       sway = 0.05 * Math.sin(time * 0.83 + own) + 0.03 * Math.sin(time * 1.9 + own * 2);
       tilt = 0.05 * Math.sin(time * 0.57 + own * 3);
-      if (mode === 'talk') {
+      sway += 0.16 * this.lookAside(time, talks);
+      if (talks) {
         // (By the loudness of what he says, or in the rhythm of talk with nothing to hear.)
         dip = act.speaks > 0 ? 0.13 * this.mien.open : 0.05 * Math.max(0, Math.sin(time * 4.3 + own));
-        const n = Math.floor(time / 1.7 + own);
-        if (hash(this.id, n + 57) < 0.3) sway += hash(this.id, n + 91) < 0.5 ? -0.16 : 0.16;
       } else {
         const n = time / 2.9 + own;
         const u = (n % 1) * 2.9;
@@ -815,6 +818,16 @@ export class Body {
     }
   }
 
+  /**
+   * Nobody looks another in the eye all through a talk: -1 or 1 while he looks aside, 0 while he does not. For his words
+   * now and then as he speaks, less often as he listens.
+   */
+  private lookAside(time: number, talks: boolean): number {
+    const n = Math.floor(time / 1.15 + hash(this.id, 27) * 9);
+    if (hash(this.id, n + 57) >= (talks ? 0.3 : 0.14)) return 0;
+    return hash(this.id, n + 91) < 0.5 ? -1 : 1;
+  }
+
   private face(act: Act, dt: number, time: number, mode: Mode): void {
     const e = this.eyes;
     if (!act.near) return;
@@ -825,13 +838,17 @@ export class Body {
       const d = T.a.copy(act.look).applyQuaternion(this.headTurn(T.q).invert());
       yaw = clamp(Math.atan2(d.x, d.z), -0.5, 0.5);
       pitch = clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.3, 0.3);
-      // From one eye of the other's to the other and his mouth; who speaks looks aside for his words now and then.
+      // From one eye of the other's to the other and his mouth, and aside; the lids go down as they leave him and come back.
       const n = Math.floor(time * 1.3 + hash(this.id, 23) * 10);
       yaw += (hash(this.id, n) - 0.5) * 0.07;
       pitch += (hash(this.id, n + 31) - 0.6) * 0.05;
-      if (act.speaks > 0 && hash(this.id, Math.floor(n / 2) + 57) < 0.22) {
-        yaw += hash(this.id, n + 91) < 0.5 ? -0.24 : 0.24;
-        pitch += 0.07;
+      const talks = mode === 'talk' || act.speaks > 0;
+      const aside = talks || mode === 'listen' ? this.lookAside(time, talks) : 0;
+      if (aside !== this.aside && this.blinkAt > 0.2) this.blinkAt = 0;
+      this.aside = aside;
+      if (aside) {
+        yaw = clamp(yaw + 0.38 * aside, -0.5, 0.5);
+        pitch += talks ? 0.08 : -0.1;
       }
     } else if (!limp) {
       // Looking about: from one thing to the next, a second or so on each.
@@ -854,12 +871,12 @@ export class Body {
     }
     // What he feels comes over his face in a tenth of a second and goes in a second.
     const m = this.mien;
-    for (const f of ['anger', 'fear', 'smile'] as const) m[f] = damp(m[f], limp ? 0 : act[f], act[f] > m[f] ? 14 : 3, dt);
+    for (const f of ['anger', 'fear', 'smile', 'brow'] as const) m[f] = damp(m[f], limp ? 0 : act[f], act[f] > m[f] ? 14 : 3, dt);
     this.pain = damp(this.pain, limp ? 0 : hurt > 0 ? 1 : mode === 'fall' ? 0.7 : 0, hurt > 0 ? 30 : 2.5, dt);
     const says = act.speaks > 0;
     m.open = damp(m.open, says ? act.open : talk * 1.6, 26, dt);
     m.wide = damp(m.wide, says ? act.wide : talk > 0 ? Math.sin(time * 6.1 + this.id) * 0.5 : 0, 18, dt);
-    const { open, wide, anger, fear, smile } = m;
+    const { open, wide, anger, fear, smile, brow } = m;
     const pain = this.pain;
     e.wide = fear * (1 - pain);
     if (!limp) e.blink = Math.max(shut, hurt * 0.8, 0.22 * anger, 0.55 * pain, 0.12 * smile);
@@ -873,9 +890,9 @@ export class Body {
     lip[1]!.set(0, -1.4 * open * (1 - round) - 1.2 * pain - 1.4 * fear, 2.8 * round * w - 0.5 * anger);
     const x = 3.2 * spread * w - 5 * round * w + 5.2 * smile + 3 * fear + 3 * pain - 1.2 * anger;
     const y = -3.4 * e.jaw + 4.8 * smile - 2.2 * fear - 2.2 * anger + 0.6 * pain;
-    const iy = 4.2 * fear - 4.6 * anger - 3.4 * pain + 0.8 * smile + 1.4 * open;
+    const iy = 4.2 * fear - 4.6 * anger - 3.4 * pain + 0.8 * smile + 1.4 * open + 3.2 * brow;
     const ix = -1.8 * anger - 1.4 * pain - 0.8 * fear;
-    const oy = 1.2 * fear + 1.2 * anger - 2 * pain + 0.8 * smile + 1.4 * open;
+    const oy = 1.2 * fear + 1.2 * anger - 2 * pain + 0.8 * smile + 1.4 * open + 3.6 * brow;
     const cy = 3.4 * smile + 3 * pain + 0.8 * anger;
     for (const s of [0, 1] as const) {
       const g = s ? -1 : 1;
