@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { StreetLighting } from '../../src/render/streetLighting';
+import { nightSources, StreetLighting } from '../../src/render/streetLighting';
+import { contactSpot } from '../../src/sim/missions/people';
+import { wallLamps } from '../../src/world/wallLamps';
 import { world } from './helpers';
 
 describe('local street lighting', () => {
@@ -61,5 +63,18 @@ describe('local street lighting', () => {
       checked++;
     }
     expect(checked).toBeGreaterThan(5);
+  });
+
+  it("a work lamp on Lou's garage lights the place where she talks to people, on every tier and as a spot on High", () => {
+    const w = world();
+    const [lamp] = wallLamps(w.layout);
+    const lou = contactSpot(w, w.layout.pois.find((p) => p.id === 'lou')!);
+    expect(Math.hypot(lamp!.x - lou.x, lamp!.z - lou.z)).toBeLessThan(8);
+    expect(w.lineOfSight(lamp!.x, lamp!.y, lamp!.z, lou.x, 1.6, lou.z)).toBe(true);
+    expect(nightSources(w).some((s) => s.x === lamp!.x && s.z === lamp!.z && s.dx > 0 && s.dy < 0)).toBe(true);
+    const lights = new StreetLighting(w);
+    for (let i = 0; i < 8; i++) lights.update(new THREE.Vector3(lou.x, 2, lou.z), 1, 0.1);
+    const spot = lights.group.children.find((c): c is THREE.SpotLight => c instanceof THREE.SpotLight && c.position.x === lamp!.x && c.position.z === lamp!.z);
+    expect(spot?.intensity).toBeGreaterThan(0);
   });
 });

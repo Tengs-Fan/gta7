@@ -19,6 +19,7 @@ import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
 import { PARK_LAMP } from '../world/parkLamps';
+import { wallLamps } from '../world/wallLamps';
 import { FERRIS_HUB, FERRIS_LEG_X, FERRIS_LEG_Z, type StaticWorld } from '../world/staticWorld';
 import { riseAt } from '../world/terrain';
 import { adTexture, AD_COUNT, barkTextures, glowTexture, groundTexture, radialTexture, signalAtlas, signalGlowTexture, SIGNAL_TILE_RECTS } from './textures';
@@ -1614,12 +1615,14 @@ export class PropsView {
     }, { shadow: false, color: lampTint });
     // Each lamp's halo (LAMP_HALO), just under its bulb; a knocked-over lamp's goes dark (breakProp). Then the lanterns'.
     const lanterns = this.world.parkLamps;
-    const count = lamps.length + lanterns.length;
+    const walls = wallLamps(this.world.layout);
+    const count = lamps.length + lanterns.length + walls.length;
     if (count === 0) return;
     this.buildLanternPools(pool);
     const haloPos = new Float32Array(count * 3);
     const lampTints = new Float32Array(count * 3).fill(1);
     lanterns.forEach((p, k) => haloPos.set([p.x, p.y + PARK_LAMP.light, p.z], (lamps.length + k) * 3));
+    walls.forEach((p, k) => haloPos.set([p.x, p.y, p.z], (lamps.length + lanterns.length + k) * 3));
     lamps.forEach((pi, k) => {
       haloPos.set(placed(this.world.layout.props[pi]!, 0, LAMP_HALO_Y, LAMP_HEAD.reach), k * 3);
       this.lampHaloIndex.set(pi, k);

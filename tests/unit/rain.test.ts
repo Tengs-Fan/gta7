@@ -367,7 +367,8 @@ describe('wet ground', () => {
     const s = compiled(r.city.wet.materials[0]!);
     expect(s.fragmentShader).toContain('if ( roof > vWetPos.y + 0.3 ) wetK = 0.0;');
     expect(s.fragmentShader).toContain('wetPuddle = smoothstep( th, th + 0.05, n ) * min( 1.0, wetK * 8.0 );');
-    expect(s.fragmentShader).toContain('texture2D( uPuddleTex, vWetPos.xz * 0.045 ).r * 0.65 + texture2D( uPuddleTex, vWetPos.xz * 0.13 + 0.37 ).r * 0.35');
+    expect(s.fragmentShader).toContain('wetNoise = vec2( texture2D( uPuddleTex, vWetPos.xz * 0.045 ).r, texture2D( uPuddleTex, vWetPos.xz * 0.13 + 0.37 ).r );');
+    expect(s.fragmentShader).toContain('float n = dot( wetNoise, vec2( 0.65, 0.35 ) );');
     expect(s.fragmentShader).toContain('wetRipple *= 1.15 * wetPuddle * uRainNow;');
     r.dispose();
   });

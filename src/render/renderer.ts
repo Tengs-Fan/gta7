@@ -27,6 +27,7 @@ import { LightSprites, BLOOM_THRESHOLD, STREAK_RANGE, WET_LIGHTS, type LampGlow 
 import { LocalReflections } from './localReflections';
 import { StreetLighting } from './streetLighting';
 import { damp } from '../core/math';
+import type { Scene } from '../sim/missions/people';
 import { CityView } from './city';
 import { CrowdView } from './crowd';
 import { pushOut } from './people/solid';
@@ -36,6 +37,7 @@ import { ThrowView } from './throwView';
 import { Environment } from './environment';
 import { FinishPass, rushAt } from './finishPass';
 import { WaterMirrorPass } from './waterMirror';
+import { STREET_READS } from './wetGround';
 import { gradeAt, type Grade, installAgxLook } from './grade';
 import { MarkerView } from './markers';
 import { MonorailView } from './monorail';
@@ -82,6 +84,12 @@ const SMOKE_CONDITION = 0.45;
  * The siren's light: intensity by day plus at night, and a short reach with inverse-square falloff, so it washes the
  * street around the car red and blue but leaves the facades a few metres away their own colour (P27).
  */
+/** A story scene's key light (syncSceneKey): how far out from between the two, how far to the contact's end and how high (m), its colour, and its light on a face once exposed. */
+const KEY_OUT = 2.5;
+const KEY_ALONG = 1.7;
+const KEY_HIGH = 2.5;
+const KEY_COLOR = [1, 0.8, 0.58] as const;
+const KEY_STRENGTH = 2.3;
 /** Full-beam intensity of the player's headlight at night (both lamps intact). */
 export const HEADLIGHT_INTENSITY = 160;
 const SIREN_DAY = 25;
@@ -298,6 +306,8 @@ export class GameRenderer {
   private finish: FinishPass | null = null;
   /** Keeps the last frame for still water to mirror (High and Medium). */
   private waterMirror: WaterMirrorPass | null = null;
+  /** The story scene its key light was placed for. */
+  private keyScene: Scene | null = null;
   private readonly gradeNow: Grade = gradeAt(17.5);
   private localReflections: LocalReflections | null = null;
   private readonly reflectionPosition = new THREE.Vector3();
@@ -696,7 +706,8 @@ export class GameRenderer {
     this.monorail.setGlow(t.railGlow);
     this.rain.setCount(this.software ? SOFTWARE_RAIN_DROPS : t.rainDrops);
     this.city.wet.setMode(t.wetGround);
-    this.lightSprites.wetLimit = t.pointLights === 'all' ? WET_LIGHTS : t.pointLights === 'few' ? 14 : 8;
+    this.lightSprites.wetLimit = t.pointLights === 'all' ? WET_LIGHTS : t.pointLights === 'few' ? 10 : 8;
+    this.city.wet.uniforms.uWetReads.value = t.pointLights === 'all' ? STREET_READS : 2;
     const maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
     this.city.setAnisotropy(this.software ? 'software' : q, maxAnisotropy);
     this.city.setQuality(q, maxAnisotropy, this.software);
@@ -1304,6 +1315,34 @@ export class GameRenderer {
     }
   }
 
+  /**
+   * After dark a story scene has a key light of its own, as a film would: warm, from over the camera's side of the two
+   * who talk, on them alone (crowd.ts), so their faces read wherever the scene is played: from the contact's end, so that it
+   * falls full on the player's face, the darker of the two. One place for all its shots.
+   */
+  private syncSceneKey(sim: ViewState, dark: number): void {
+    const { at, light } = this.crowd.sceneKey;
+    const scene = sim.missions.scene;
+    if (!scene || dark <= 0) {
+      this.keyScene = null;
+      light.value.setRGB(0, 0, 0);
+      return;
+    }
+    if (this.keyScene !== scene) {
+      this.keyScene = scene;
+      const [c, p, eye] = [scene.contact.pos, this.me(sim).character.pos, this.cameraCtl.camera.position];
+      const [x, z] = [(c.x + p.x) / 2, (c.z + p.z) / 2];
+      const d = Math.hypot(c.x - p.x, c.z - p.z) || 1;
+      const [ax, az] = [(c.z - p.z) / d, (p.x - c.x) / d];
+      const side = (eye.x - x) * ax + (eye.z - z) * az < 0 ? -1 : 1;
+      const [fx, fz] = [(c.x - p.x) / d, (c.z - p.z) / d];
+      at.value.set(x + ax * side * KEY_OUT + fx * KEY_ALONG, Math.max(c.y, p.y) + KEY_HIGH, z + az * side * KEY_OUT + fz * KEY_ALONG);
+    }
+    // What a face needs on the screen, whatever the exposure; less of it while the evening still lights him.
+    const k = (KEY_STRENGTH * THREE.MathUtils.smoothstep(dark, 0, 0.35) * THREE.MathUtils.lerp(0.35, 1, this.env.night)) / Math.max(this.renderer.toneMappingExposure, 0.1);
+    light.value.setRGB(KEY_COLOR[0] * k, KEY_COLOR[1] * k, KEY_COLOR[2] * k);
+  }
+
   private syncLights(sim: ViewState, night: number): void {
     const v = this.me(sim).character.vehicle;
     if (v && lampsLit(v, night)) {
@@ -1410,6 +1449,7 @@ export class GameRenderer {
       const lights = lampDarkness(hours, this.weatherDim);
       this.syncVehicles(sim, dt, lights);
       this.lightSprites.dark = lights;
+      this.syncSceneKey(sim, lights);
       this.syncLightSprites(sim, lights);
       this.effects.syncRockets(sim.projectiles);
       this.throwView.sync(sim, this.me(sim).character, this.cameraCtl.aimRay().dir, this.effects, dt, this.time, cam.position);
