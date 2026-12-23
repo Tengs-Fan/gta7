@@ -8,7 +8,7 @@ import type { FaceSide } from './cityShape';
 import { SIDEWALK_W } from './constants';
 import { frameAt, inPlanRect, localX, localZ, rectCentre, toWorld, type Frame } from './frame';
 import type { District, Rect, Side } from './layout';
-import { insetLoop, lineLength, nearestOnLine, offsetLine, OutlineIndex, pointAt, simplify } from './outline';
+import { insetLoop, lineCum, lineLength, nearestOnLine, offsetLine, OutlineIndex, pointAt, simplify } from './outline';
 
 /** A piece of a block in a plan of its own. */
 export interface Parcel {
@@ -63,17 +63,39 @@ const SLANT = 3;
 /** How far (m) the building lines are looked for beyond the kerbs' roundings. */
 const EXT = 14;
 
-/** A side's building line, run on straight at both ends, with the metres at which the kerb proper starts and stops. */
-interface Line {
-  pts: Float64Array;
-  length: number;
-}
+/** A side's building line, run on straight for EXT m at both ends. */
+class Line {
+  readonly length: number;
+  private readonly pts: Float64Array;
+  private readonly cum: Float64Array;
 
-function buildingLine(s: FaceSide): Line {
-  const p = offsetLine(s.pts, SIDEWALK_W);
-  const l = lineLength(p);
-  const [a, b] = [pointAt(p, -EXT), pointAt(p, l + EXT)];
-  return { pts: Float64Array.from([a.x, a.z, ...p, b.x, b.z]), length: l + 2 * EXT };
+  constructor(s: FaceSide) {
+    const p = offsetLine(s.pts, SIDEWALK_W);
+    const [a, b] = [pointAt(p, -EXT), pointAt(p, lineLength(p) + EXT)];
+    this.pts = Float64Array.from([a.x, a.z, ...p, b.x, b.z]);
+    this.cum = lineCum(this.pts);
+    this.length = this.cum[this.cum.length - 1]!;
+  }
+
+  /** As pointAt (outline.ts), without walking there. */
+  at(s: number): { x: number; z: number; dx: number; dz: number } {
+    const { pts, cum } = this;
+    let [lo, hi] = [0, cum.length - 2];
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (cum[mid]! <= s) lo = mid;
+      else hi = mid - 1;
+    }
+    const l = cum[lo + 1]! - cum[lo]!;
+    const [ax, az] = [pts[lo * 2]!, pts[lo * 2 + 1]!];
+    const [dx, dz] = [(pts[lo * 2 + 2]! - ax) / l, (pts[lo * 2 + 3]! - az) / l];
+    return { x: ax + dx * (s - cum[lo]!), z: az + dz * (s - cum[lo]!), dx, dz };
+  }
+
+  /** Metres along it to its point nearest to (x, z). */
+  nearest(x: number, z: number): number {
+    return nearestOnLine(this.pts, x, z).s;
+  }
 }
 
 /** The frame turned to a way along a street (block on its right), its names of sides as near the compass as they go, and the side in front. */
@@ -110,41 +132,67 @@ const boxOf = (f: Frame, r: Rect, by: number): OBB => ({ ...rectCentre(f, r), hw
 class Ground {
   readonly parcels: Parcel[] = [];
   private readonly boxes: OBB[] = [];
-  private readonly inner: Float64Array;
+  /** The pavements' inner edge: the middle of each piece, half of it as a vector, and that one's length. */
+  private readonly edges: Float64Array;
   private readonly index: OutlineIndex;
 
   constructor(outline: Float64Array) {
     const p = insetLoop(outline, SIDEWALK_W);
-    this.inner = Float64Array.from(simplify([...p, p[0]!, p[1]!], 0.01).slice(0, -2));
-    this.index = new OutlineIndex([this.inner]);
-  }
-
-  /** Whether a point is within the pavements and on no parcel, by `margin` m. */
-  open(x: number, z: number, margin = 0): boolean {
-    return this.index.contains(x, z) && !this.parcels.some((p) => inPlanRect(p.frame, p.rect, x, z, margin));
-  }
-
-  within(f: Frame, r: Rect): boolean {
-    for (const [lx, lz] of [[r.minX, r.minZ], [r.maxX, r.minZ], [r.maxX, r.maxZ], [r.minX, r.maxZ]] as const) {
-      const p = toWorld(f, lx, lz);
-      if (!this.index.contains(p.x, p.z)) return false;
-    }
-    // No edge of the outline comes in between the corners.
-    const n = this.inner.length;
-    let [ax, az] = [localX(f, this.inner[n - 2]!, this.inner[n - 1]!), localZ(f, this.inner[n - 2]!, this.inner[n - 1]!)];
+    const inner = Float64Array.from(simplify([...p, p[0]!, p[1]!], 0.01).slice(0, -2));
+    const n = inner.length;
+    this.index = new OutlineIndex([inner]);
+    this.edges = new Float64Array((n / 2) * 5);
     for (let k = 0; k < n; k += 2) {
-      const [bx, bz] = [localX(f, this.inner[k]!, this.inner[k + 1]!), localZ(f, this.inner[k]!, this.inner[k + 1]!)];
-      let [t0, t1] = [0, 1];
-      for (const [o, d, lo, hi] of [[ax, bx - ax, r.minX, r.maxX], [az, bz - az, r.minZ, r.maxZ]] as const) {
-        if (Math.abs(d) < 1e-12) {
-          if (o <= lo || o >= hi) t0 = 2;
-          continue;
-        }
-        t0 = Math.max(t0, Math.min((lo - o) / d, (hi - o) / d));
-        t1 = Math.min(t1, Math.max((lo - o) / d, (hi - o) / d));
+      const [ax, az, bx, bz] = [inner[k]!, inner[k + 1]!, inner[(k + 2) % n]!, inner[(k + 3) % n]!];
+      const [ux, uz] = [(bx - ax) / 2, (bz - az) / 2];
+      this.edges.set([ax + ux, az + uz, ux, uz, Math.hypot(ux, uz)], (k / 2) * 5);
+    }
+  }
+
+  /** Whether a point is within the pavements and on no parcel. */
+  open(x: number, z: number): boolean {
+    return !this.parcels.some((p) => inPlanRect(p.frame, p.rect, x, z)) && this.index.contains(x, z);
+  }
+
+  /** The open ground by the square metres of `b` in a frame's plan, row by row: 1 where a cell's middle is 0.4 m clear of every parcel. */
+  cells(f: Frame, b: Rect, nx: number, nz: number): Uint8Array {
+    const free = new Uint8Array(nx * nz).fill(1);
+    for (const p of this.parcels) {
+      const c = rectCentre(p.frame, p.rect);
+      const [cx, cz] = [localX(f, c.x, c.z) - b.minX, localZ(f, c.x, c.z) - b.minZ];
+      const r = Math.hypot(p.rect.maxX - p.rect.minX, p.rect.maxZ - p.rect.minZ) / 2 + 1;
+      for (let k = Math.max(0, Math.floor(cz - r)); k < Math.min(nz, cz + r); k++) for (let i = Math.max(0, Math.floor(cx - r)); i < Math.min(nx, cx + r); i++) {
+        if (!free[k * nx + i]) continue;
+        const q = toWorld(f, b.minX + i + 0.5, b.minZ + k + 0.5);
+        if (inPlanRect(p.frame, p.rect, q.x, q.z, 0.4)) free[k * nx + i] = 0;
       }
-      if (t0 < t1) return false;
-      [ax, az] = [bx, bz];
+    }
+    for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+      if (!free[k * nx + i]) continue;
+      const q = toWorld(f, b.minX + i + 0.5, b.minZ + k + 0.5);
+      if (!this.index.contains(q.x, q.z)) free[k * nx + i] = 0;
+    }
+    return free;
+  }
+
+  /** Whether all of a rectangle is within the pavements: a corner is, and no edge of theirs enters it. */
+  within(f: Frame, r: Rect): boolean {
+    const [hw, hd] = [(r.maxX - r.minX) / 2, (r.maxZ - r.minZ) / 2];
+    const [cx, cz] = [r.minX + hw, r.minZ + hd];
+    const corner = toWorld(f, r.minX, r.minZ);
+    if (!this.index.contains(corner.x, corner.z)) return false;
+    const c = toWorld(f, cx, cz);
+    const reach = Math.hypot(hw, hd);
+    const e = this.edges;
+    for (let k = 0; k < e.length; k += 5) {
+      const [x, z] = [e[k]! - c.x, e[k + 1]! - c.z];
+      const near = reach + e[k + 4]!;
+      if (x * x + z * z > near * near) continue;
+      // The edge's middle and half of it, in the plan about the rectangle's middle.
+      const [mx, mz] = [f.cos * x - f.sin * z, f.sin * x + f.cos * z];
+      const [ux, uz] = [f.cos * e[k + 2]! - f.sin * e[k + 3]!, f.sin * e[k + 2]! + f.cos * e[k + 3]!];
+      const [ax, az] = [Math.abs(ux), Math.abs(uz)];
+      if (Math.abs(mx) < hw + ax && Math.abs(mz) < hd + az && Math.abs(mx * uz - mz * ux) < hw * az + hd * ax) return false;
     }
     return true;
   }
@@ -245,12 +293,12 @@ interface Spot {
 
 /** Where a front from `s0` to `s1` metres along a building line stands: on the chord, moved in to where the line bends inwards. */
 function spotOn(line: Line, s0: number, s1: number, like: Spot | null): { spot: Spot; behind: number } {
-  const [p, q] = [pointAt(line.pts, s0), pointAt(line.pts, s1)];
+  const [p, q] = [line.at(s0), line.at(s1)];
   const long = Math.hypot(q.x - p.x, q.z - p.z);
   const { frame, front } = like ?? turnedTo(p.x, p.z, (q.x - p.x) / long, (q.z - p.z) / long);
   let [lo, hi] = [Infinity, -Infinity];
   for (let k = 0; k <= 8; k++) {
-    const c = pointAt(line.pts, s0 + ((s1 - s0) * k) / 8);
+    const c = line.at(s0 + ((s1 - s0) * k) / 8);
     const [, d] = byFront(frame, front, c.x, c.z);
     lo = Math.min(lo, d);
     hi = Math.max(hi, d);
@@ -272,7 +320,7 @@ function openRuns(g: Ground, line: Line): Array<[number, number]> {
   const out: Array<[number, number]> = [];
   let from = -1;
   for (let s = 0; s < line.length + 0.5; s += 0.5) {
-    const p = pointAt(line.pts, s);
+    const p = line.at(s);
     const ok = s <= line.length && [0.6, SHALLOW / 2].every((d) => g.open(p.x - p.dz * d, p.z + p.dx * d));
     if (ok && from < 0) from = s;
     if (!ok && from >= 0) {
@@ -305,7 +353,7 @@ function corner(g: Ground, lines: readonly Line[], share: ReadonlyArray<readonly
   const deepest = Math.min(own ? share[j]![0] : share[i]![1], SIZES[district].deep[1] * 1.15);
   // The other street's way over that length, against which the second front leans.
   const other = own ? lines[j]! : lines[i]!;
-  const [from, to] = [pointAt(other.pts, own ? EXT : other.length - EXT - deepest), pointAt(other.pts, own ? EXT + deepest : other.length - EXT)];
+  const [from, to] = [other.at(own ? EXT : other.length - EXT - deepest), other.at(own ? EXT + deepest : other.length - EXT)];
   for (const w of [wide, wide * 0.8, Math.max(NARROW, wide * 0.6)]) {
     for (let back = 0; back < EXT + 12; back += 0.25) {
       const [s0, s1] = own ? [line.length - back - w, line.length - back] : [back, back + w];
@@ -387,11 +435,7 @@ function row(g: Ground, line: Line, district: District, rng: Rng, way: number | 
 /** The largest boxes of open ground left, along `frame`, on a lattice of a metre. */
 function inside(g: Ground, frame: Frame, bounds: Rect): void {
   const [nx, nz] = [Math.floor(bounds.maxX - bounds.minX), Math.floor(bounds.maxZ - bounds.minZ)];
-  const free = new Uint8Array(nx * nz);
-  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
-    const p = toWorld(frame, bounds.minX + i + 0.5, bounds.minZ + k + 0.5);
-    free[k * nx + i] = g.open(p.x, p.z, 0.4) ? 1 : 0;
-  }
+  const free = g.cells(frame, bounds, nx, nz);
   const height = new Int32Array(nx);
   for (let round = 0; round < 8; round++) {
     let best: { a: number; i0: number; i1: number; k0: number; k1: number } | null = null;
@@ -400,6 +444,7 @@ function inside(g: Ground, frame: Frame, bounds: Rect): void {
       for (let i = 0; i < nx; i++) height[i] = free[k * nx + i] ? height[i]! + 1 : 0;
       for (let i = 0; i < nx; i++) {
         let h = height[i]!;
+        if (h < YARD || h * (nx - i) <= (best?.a ?? 0)) continue;
         for (let e = i; e < nx && height[e]! > 0; e++) {
           h = Math.min(h, height[e]!);
           if (h < YARD) break;
@@ -449,12 +494,12 @@ function mark(g: Ground): boolean {
  * the roundings. No two overlap, and none lies on the pavement.
  */
 export function layRows(outline: Float64Array, sides: readonly FaceSide[], district: District, rng: Rng): Parcel[] {
-  const lines = sides.map(buildingLine);
+  const lines = sides.map((s) => new Line(s));
   const angles = sides.map((s, i) => angleBetween(s, sides[(i + 1) % sides.length]!));
   const order = lines.map((_, i) => i).sort((a, b) => lines[b]!.length - lines[a]!.length || a - b);
   const long = lines[order[0]!]!;
   const seed = rng.int(0, 0x7fffffff);
-  const mid = pointAt(long.pts, long.length / 2);
+  const mid = long.at(long.length / 2);
   const { frame } = turnedTo(mid.x, mid.z, mid.dx, mid.dz);
   const bounds: Rect = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
   for (let k = 0; k < outline.length; k += 2) {
@@ -488,7 +533,7 @@ export function layRows(outline: Float64Array, sides: readonly FaceSide[], distr
   const c = rectCentre(yard.frame, yard.rect);
   for (const i of order) {
     for (const by of [0, 9, -9]) {
-      const g = lay(i, nearestOnLine(lines[i]!.pts, c.x, c.z).s + by);
+      const g = lay(i, lines[i]!.nearest(c.x, c.z) + by);
       if (mark(g)) return g.parcels;
     }
   }
