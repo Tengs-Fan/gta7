@@ -10,6 +10,14 @@ from mathutils import Matrix, Vector
 mode, root, out, *names = sys.argv[sys.argv.index('--') + 1:]
 os.makedirs(out, exist_ok=True)
 BONES = ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head'] + [f'{s} {b}' for s in 'LR' for b in ('Clavicle', 'UpperArm', 'Forearm', 'Hand')] + [f'{s} {b}' for s in 'LR' for b in ('Thigh', 'Calf', 'Foot', 'Toe0')]
+# Bones only a person seen close has: the eyes, their lids and the jaw, turned with the pose, and the fingers, which take
+# a hand's pose from a table (src/render/people/hands.ts). Further off (the second and third level) they go with the
+# head, and from the third level the hands are whole.
+FACE = ['LEye', 'REye', 'LEyeBlinkTop', 'REyeBlinkTop', 'LEyeBlinkBottom', 'REyeBlinkBottom', 'MJaw']
+FINGERS = [f'{s} Finger{f}{j}' for s in 'LR' for f in range(5) for j in ('', '1', '2')]
+ALL = BONES + FACE + FINGERS
+# The bones each level of detail keeps.
+KEEP = (ALL, BONES + FINGERS, BONES)
 UP = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
 LODS = (1, 0.28, 0.07)
 ATLAS = (2048, 1024)
@@ -33,16 +41,21 @@ def turn(m):
     return [q.x, q.y, q.z, q.w]
 
 
+def turn_from(a, b):
+    q = (a.to_3x3().normalized().inverted() @ b.to_3x3().normalized()).to_quaternion()
+    return [q.x, q.y, q.z, q.w]
+
+
 def place(v):
     return list(UP @ v)
 
 
-def kept(bone):
-    while short(bone.name) not in BONES:
+def kept(bone, keep=ALL):
+    while short(bone.name) not in keep:
         bone = bone.parent
         if bone is None:
             return 0
-    return BONES.index(short(bone.name))
+    return ALL.index(short(bone.name))
 
 
 def pixels(path, size):
@@ -59,10 +72,12 @@ def person(name):
     arm = load(f'{d}/Export/{name}.fbx')
     W = arm.matrix_world
     bones = {short(b.name): b for b in arm.data.bones}
-    rest = [{'name': n, 'parent': kept(bones[n].parent) if bones[n].parent else -1, 'q': turn(W @ bones[n].matrix_local), 'p': place((W @ bones[n].matrix_local).to_translation())} for n in BONES]
+    rest = [{'name': n, 'parent': kept(bones[n].parent) if bones[n].parent else -1, 'q': turn(W @ bones[n].matrix_local), 'p': place((W @ bones[n].matrix_local).to_translation())} for n in ALL]
     files = {os.path.basename(p).lower(): p for p in glob.glob(f'{d}/Textures/*.tga')}
-    find = lambda k: next((p for f, p in files.items() if f.endswith(k + '.tga')), None)
-    for kind in ('color', 'normal'):
+    # (Some name the colour of the clothes after it: m154_body_color_blue.tga.)
+    find = lambda k: next((p for f, p in sorted(files.items()) if f.endswith(k + '.tga') or f'{k}_' in f), None)
+    # (With no textures downloaded build.mjs keeps the atlas the person already has.)
+    for kind in ('color', 'normal') if files else ():
         atlas = np.zeros((ATLAS[1], ATLAS[0], 4), np.float32)
         atlas[..., :] = (0.5, 0.5, 1, 1) if kind == 'normal' else (0, 0, 0, 1)
         for cell, (x, y, s) in CELL.items():
@@ -88,7 +103,7 @@ def person(name):
             e = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
             me = e.to_mesh()
             nm = (UP @ o.matrix_world.to_3x3().inverted().transposed()).normalized()
-            group = {g.index: kept(arm.data.bones[g.name]) for g in o.vertex_groups if g.name in arm.data.bones}
+            group = {g.index: kept(arm.data.bones[g.name], KEEP[level]) for g in o.vertex_groups if g.name in arm.data.bones}
             skin = []
             for v in me.vertices:
                 w = {}
@@ -133,7 +148,11 @@ def move(clip):
         pb = {short(x.name): x for x in arm.pose.bones}
         Q.append([turn(arm.matrix_world @ pb[n].matrix) for n in BONES])
         P.append([place((arm.matrix_world @ pb[n].matrix).to_translation()) for n in BONES])
-    json.dump({'clip': clip, 'fps': bpy.context.scene.render.fps, 'q': Q, 'p': P}, open(f'{out}/{clip}.json', 'w'))
+    # How he holds his fingers half way through: each one's turn seen from its hand.
+    bpy.context.scene.frame_set((a + b) // 2)
+    pb = {short(x.name): arm.matrix_world @ x.matrix for x in arm.pose.bones}
+    hands = {n: turn_from(pb[n[0] + ' Hand'], pb[n]) for n in FINGERS if n in pb}
+    json.dump({'clip': clip, 'hands': hands, 'fps': bpy.context.scene.render.fps, 'q': Q, 'p': P}, open(f'{out}/{clip}.json', 'w'))
     p = np.array(P)
     fwd = p[:, 0, 2]
     print('MOVE', clip, len(Q), 'frames', bpy.context.scene.render.fps, 'fps, pelvis z %.2f to %.2f, height %.3f..%.3f' % (fwd[0], fwd[-1], p[:, 0, 1].min(), p[:, 0, 1].max()), 'seam %.3f' % np.abs(np.abs((np.array(Q[0]) * np.array(Q[-1])).sum(1)) - 1).max())

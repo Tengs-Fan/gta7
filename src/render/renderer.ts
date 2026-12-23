@@ -26,6 +26,7 @@ import { StreetLighting } from './streetLighting';
 import { damp } from '../core/math';
 import { CityView } from './city';
 import { CrowdView } from './crowd';
+import { pushOut } from './people/solid';
 import { Effects, flashSize, TYRE_SPRAY_SPEED, WADE_MIN } from './effects';
 import { swimRipples } from './foamRings';
 import { ThrowView } from './throwView';
@@ -368,7 +369,7 @@ export class GameRenderer {
     this.pool.bindSea(this.env.sea);
     this.cameraCtl.bindSea(this.env.sea);
     this.crowd.bindSea(this.env.sea);
-    this.crowd.bindGround((x, z) => world.groundHeight(x, z));
+    this.crowd.bindGround((x, z) => world.groundHeight(x, z), pushOut(world));
     this.pool.bindGround(world);
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.city = new CityView(world, chunk, this.software);
@@ -890,6 +891,7 @@ export class GameRenderer {
         if (e.weapon === 'rocket') fx.rocketLaunched(p.x, p.y, p.z);
         if (e.shooter && e.shooter === this.me(sim).character) this.cameraCtl.addRecoil(e.weapon);
       }),
+      ev.on('damage', (e) => this.crowd.noteHit(e.victim, e.dirX, e.dirZ, e.healthLoss + e.armourLoss, e.zone, e.kind)),
       // Every bullet or pellet: its tracer and its impact.
       ev.on('shot', (e) => {
         if (e.shooter) this.crowd.noteShot(e.shooter.id);

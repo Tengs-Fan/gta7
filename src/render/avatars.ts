@@ -1,94 +1,53 @@
 // The people as scanned bodies (Microsoft Rocketbox, MIT; packed by scripts/assets/people): one batch a person and level
-// of detail, skinned from a texture of bone matrices a row an instance.
+// of detail, skinned from a texture of bone matrices a row an instance. What each one's bones do is worked out by his
+// Body (people/body.ts), from what CrowdView says he is doing; or, for a rider or a swimmer, from the joints CrowdView
+// puts: the spine and head as it turns them, hands and feet brought to its hands and ankles.
 //
-// Two things turn the bones. Out walking, running or standing about with empty hands, motion capture does. In every
-// other pose (aiming, driving, on a bench, down, swimming) they follow the joints CrowdView works out from the
-// simulation: the spine and head as it turns them, hands and feet brought exactly to its hands and ankles by two-bone
-// IK on the body's own limbs. The two blend, bone by bone.
+// Fingers cost nothing a frame: each hand is in one or two of a few poses worked out once for each body (people/hands.ts),
+// which the shader reads from a table and hangs on the hand's own matrix.
 import * as THREE from 'three';
-import { clamp, damp, wrapAngle } from '../core/math';
+import { clamp } from '../core/math';
 import type { Character } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { SKELETON } from '../sim/pose';
-import MOVES_RAW from '../assets/people/moves.json';
+import { Body, hash, makeAct, type Act } from './people/body';
+import { CLOTH_MAP, CLOTH_PARS, clothKeys, dye } from './people/cloth';
+import { HAND, HAND_TEXELS, writeHandPoses, type Grip } from './people/hands';
+import { decodeMoves, type MotionSet, type RawMoves } from './people/motions';
+import type { Solid } from './people/ragdoll';
+import { ARMS, CHEST, chain, CLAVICLES, FACE_AT, FINGERS, FINGERS_AT, HEAD, LEGS, limbFrame, makeRig, middle, N, NECK, PELVIS, Q, SPINE, SPINE1, V, type RestBone, type Rig } from './people/rig';
 
-export const BONES = [
-  'Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head',
-  'L Clavicle', 'L UpperArm', 'L Forearm', 'L Hand', 'R Clavicle', 'R UpperArm', 'R Forearm', 'R Hand',
-  'L Thigh', 'L Calf', 'L Foot', 'L Toe0', 'R Thigh', 'R Calf', 'R Foot', 'R Toe0',
-] as const;
-const N = BONES.length;
-const PELVIS = 0;
-const NECK = 4;
-const HEAD = 5;
-const ARMS = [7, 11] as const;
-const LEGS = [14, 18] as const;
 const LOD_COUNT = 3;
 /** Drawn at the first level of detail he is at least this tall for (pixels). */
 const LOD_PIXELS = [170, 60, 0] as const;
+/** Feet find the ground under them, eyes move and heads turn for those at least this tall (pixels). */
+const NEAR_PIXELS = 60;
 const MAX = 240;
 const MAX_EACH = 64;
-const TEXELS = N * 3;
+/** A person's row: his bones, his face's, a texel for each hand (its pose, the one it leaves, how far, whose hands), and the colours of his clothes (cloth.ts). */
+const HANDS_AT = FINGERS_AT * 3;
+const DYE_AT = HANDS_AT + 2;
+const TEXELS = DYE_AT + 2;
 const PER_ROW = 8;
 const WIDTH = TEXELS * PER_ROW;
-/** Wrist to the middle of the palm of a Rocketbox hand (m). */
+/** Bodies the table of hand poses has room for. */
+const MAX_PEOPLE = 64;
+/** Nobody is drawn as a body already within this far of him (m), as long as there is another. */
+const SAME_WITHIN = 70;
+/** Wrist to the middle of the palm (m), for a hand CrowdView puts that holds nothing. */
 const PALM = 0.085;
-/** How fast motion capture takes over from the simulation's joints and gives way to them (1/s). */
-const TAKE_OVER = 9;
-/** Someone standing looks round once in this long (s). */
-const LOOK_EVERY = 24;
+/** An eyelid closes by this much (rad), the lower one and the jaw by these. */
+const LID = 0.62;
+const LOWER_LID = 0.16;
+const JAW = 0.3;
 
-interface Clip {
-  frames: number;
-  seconds: number;
-  /** Metres a cycle covers; 0 standing still. */
-  stride: number;
-  p: number[];
-  q: Float32Array;
-}
-
-function decodeClip(raw: { frames: number; seconds: number; stride: number; p: number[]; q: string }): Clip {
-  const bytes = Uint8Array.from(atob(raw.q), (c) => c.charCodeAt(0));
-  const ints = new Int16Array(bytes.buffer);
-  return { frames: raw.frames, seconds: raw.seconds, stride: raw.stride, p: raw.p, q: Float32Array.from(ints, (v) => v / 32767) };
-}
-
-interface Moves {
-  idle: Clip[];
-  walk: Clip;
-  brisk: Clip;
-  run: Clip;
-  sprint: Clip;
-}
-
-let moves: { m: Moves; f: Moves } | null = null;
-function motions(): { m: Moves; f: Moves } {
-  if (moves) return moves;
-  const raw = MOVES_RAW as Record<string, { frames: number; seconds: number; stride: number; p: number[]; q: string }>;
-  const c = (n: string) => decodeClip(raw[n]!);
-  const brisk = c('m_walk_fast_01');
-  moves = {
-    m: { idle: [c('m_idle_neutral_01'), c('m_idle_look_around_01')], walk: c('m_walk_neutral_01'), brisk, run: c('m_run_neutral_01'), sprint: c('m_run_fast_01') },
-    f: { idle: [c('f_idle_neutral_01'), c('f_idle_look_around_01')], walk: c('f_walk_neutral_01'), brisk: c('f_walk_neutral_01'), run: c('f_run_neutral_01'), sprint: c('f_run_fast_01') },
-  };
-  return moves;
-}
-
-/** One body: its rest pose worked out for posing, and its batches. */
+/** One body: its skeleton, and its batches. */
 interface Person {
   name: string;
   woman: boolean;
-  parent: number[];
-  /** Each bone's turn and place at rest, its inverse turn, and its place in its parent's frame. */
-  restQ: THREE.Quaternion[];
-  restInv: THREE.Quaternion[];
-  restP: THREE.Vector3[];
-  offset: THREE.Vector3[];
-  /** For a limb's bone: its turn at rest seen from the limb's own frame (limbFrame at rest). */
-  limb: Map<number, THREE.Quaternion>;
-  length: Map<number, number>;
-  hip: number;
-  ankle: number;
+  rig: Rig;
+  /** Its row in the table of hand poses. */
+  at: number;
   lods: Batch[];
 }
 
@@ -103,102 +62,84 @@ interface Batch {
 /** What is kept of a character from frame to frame. */
 interface State {
   person: Person;
-  /** Share of motion capture (0 the simulation's joints). */
-  mocap: number;
-  walk: number;
-  /** How long he has stood (s). */
-  still: number;
-  phase: number;
-  x: number;
-  z: number;
-  speed: number;
+  body: Body;
+  dye: Float32Array;
   frame: number;
 }
 
+/** Who may be drawn as whom. (Whoever is in a gang or another player's character wears clothes that take their colour.) */
 export const CAST = {
   player: ['male_adult_12'],
-  cop: { m: ['security_male_01'], f: ['security_female_01'] },
+  guest: ['male_adult_13', 'male_adult_18', 'male_adult_06', 'male_adult_08', 'male_adult_14', 'business_male_06'],
+  cop: { m: ['security_male_01', 'police_male_07', 'police_male_06'], f: ['security_female_01'] },
   swat: ['police_male_02'],
-  gang: { m: ['male_adult_10', 'male_adult_17', 'male_adult_18', 'male_adult_04', 'male_adult_20'], f: ['female_adult_13', 'female_adult_08'] },
-  mission: ['male_adult_03', 'male_adult_06', 'business_male_02', 'male_adult_11', 'male_adult_13'],
+  medic: ['medical_male_02'],
+  fire: ['fire_male_06'],
+  gang: { m: ['male_adult_10', 'male_adult_18', 'male_adult_07', 'male_adult_08', 'male_adult_09'], f: ['female_adult_13', 'female_adult_02'] },
+  mission: ['male_adult_03', 'male_adult_06', 'business_male_02', 'male_adult_11', 'male_adult_13', 'wood_male_01'],
   civilian: {
-    m: ['male_adult_01', 'male_adult_02', 'male_adult_03', 'male_adult_04', 'male_adult_06', 'male_adult_07', 'male_adult_08', 'male_adult_09', 'male_adult_11', 'male_adult_13', 'male_adult_14', 'male_adult_16', 'male_adult_20', 'business_male_02'],
-    f: ['female_adult_01', 'female_adult_02', 'female_adult_03', 'female_adult_05', 'female_adult_07', 'female_adult_08', 'female_adult_11', 'female_adult_13', 'female_adult_14', 'female_adult_15', 'female_adult_17', 'business_female_01'],
+    m: ['male_adult_01', 'male_adult_02', 'male_adult_03', 'male_adult_04', 'male_adult_05', 'male_adult_06', 'male_adult_07', 'male_adult_08', 'male_adult_09', 'male_adult_11', 'male_adult_13', 'male_adult_14', 'male_adult_16', 'male_adult_17', 'male_adult_20', 'business_male_02', 'business_male_06', 'delivery_male_01', 'wood_male_01'],
+    f: ['female_adult_01', 'female_adult_02', 'female_adult_03', 'female_adult_04', 'female_adult_05', 'female_adult_07', 'female_adult_08', 'female_adult_09', 'female_adult_11', 'female_adult_12', 'female_adult_13', 'female_adult_14', 'female_adult_15', 'female_adult_17', 'business_female_01', 'female_party_02', 'sports_female_02'],
   },
 } as const;
 
-const V = () => new THREE.Vector3();
-const Q = () => new THREE.Quaternion();
-const X = new THREE.Vector3(1, 0, 0);
-const UP = new THREE.Vector3(0, 1, 0);
+const LIDS = [[0, 1], [1, 1], [0, -1], [1, -1]] as const;
 const T = {
-  a: V(), b: V(), c: V(), d: V(), x: V(), y: V(), z: V(), q: Q(), r: Q(), yaw: Q(), m: new THREE.Matrix4(), s: V(),
-  target: V(), pole: V(), mid: V(), side: V(),
+  a: V(), b: V(), c: V(), s: V(), up: V(), target: V(), mid: V(), hinge: V(), eye: V(), q: Q(), r: Q(), body: Q(), head: Q(),
+  m: new THREE.Matrix4(), e: new THREE.Euler(0, 0, 0, 'YXZ'),
 };
 
-/** The frame of a limb from `a` to `b`: its -y along it, its x towards `side` (CrowdView.bone). */
-function limbFrame(a: THREE.Vector3, b: THREE.Vector3, side: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion {
-  const y = T.y.subVectors(a, b).normalize();
-  const x = T.x.copy(side).addScaledVector(y, -side.dot(y));
-  if (x.lengthSq() < 1e-8) x.set(0, 0, 1).addScaledVector(y, -y.z);
-  x.normalize();
-  T.z.crossVectors(x, y);
-  return out.setFromRotationMatrix(T.m.makeBasis(x, y, T.z));
-}
-
-/** Where the middle joint of a two-bone limb from `a` towards `t` goes, bent towards `pole`; `t` is drawn in to its reach. */
-function middle(a: THREE.Vector3, t: THREE.Vector3, pole: THREE.Vector3, l1: number, l2: number, out: THREE.Vector3): void {
-  const d = T.a.subVectors(t, a);
-  const reach = clamp(d.length(), Math.abs(l1 - l2) + 1e-3, (l1 + l2) * 0.999);
-  d.normalize();
-  t.copy(a).addScaledVector(d, reach);
-  const along = (l1 * l1 - l2 * l2 + reach * reach) / (2 * reach);
-  const off = Math.sqrt(Math.max(0, l1 * l1 - along * along));
-  const p = T.b.subVectors(pole, a);
-  p.addScaledVector(d, -p.dot(d));
-  if (p.lengthSq() < 1e-8) p.set(0, 0, 1).addScaledVector(d, -d.z);
-  out.copy(a).addScaledVector(d, along).addScaledVector(p.normalize(), off);
-}
-
-function hash(id: number, salt: number): number {
-  let h = Math.imul(id ^ (salt * 0x9e3779b1), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
 export type MaterialPatch = (shader: THREE.WebGLProgramParametersWithUniforms) => void;
+
+/** Something CrowdView has a rider's hand hold: where it is, how, and which way his elbow goes. */
+interface Hold {
+  on: boolean;
+  m: THREE.Matrix4;
+  grip: Grip;
+  pole: THREE.Vector3;
+}
 
 export class AvatarCrowd {
   readonly group = new THREE.Group();
   private readonly people = new Map<string, Person>();
   private readonly states = new Map<Character, State>();
+  private readonly cast = new WeakMap<Character, Person>();
   private readonly data: Float32Array;
   private readonly bones: THREE.DataTexture;
+  private readonly fingers: THREE.DataTexture;
+  private motions: MotionSet | null = null;
   /** Where each row's head turns. */
   private readonly heads = new Float32Array(MAX * 3);
   private rows = 0;
   private frame = 0;
   private time = 0;
-  /** The character being posed, and the simulation's joints put for him so far (CrowdView.put). */
+  private dt = 0;
+  /** The character being posed, whether his Body has posed him, and the joints put for him so far (CrowdView.put). */
   private now: State | null = null;
+  private posed = false;
   private readonly body = new THREE.Matrix4();
   private readonly head = new THREE.Matrix4();
   private hasBody = false;
   private hasHead = false;
   private readonly limbs = Array.from({ length: 4 }, () => ({ on: false, mid: V(), end: V(), side: V(), q: Q() }));
   private readonly pending = { root: V(), mid: V(), side: V() };
-  private readonly q: THREE.Quaternion[] = BONES.map(Q);
-  private readonly p: THREE.Vector3[] = BONES.map(V);
-  private readonly mq: THREE.Quaternion[] = BONES.map(Q);
-  private readonly mp = V();
+  private readonly holds = Array.from({ length: 2 }, (): Hold => ({ on: false, m: new THREE.Matrix4(), grip: { q: Q(), wrist: V(), pose: HAND.grip }, pole: V() }));
+  private readonly act: Act = makeAct();
+  /** What falling bodies land on and lean against (CrowdView.bindGround). */
+  solid: Solid | null = null;
 
   constructor(private readonly patch: MaterialPatch, private readonly depthPatch: MaterialPatch) {
     this.group.name = 'people';
+    const texture = (data: Float32Array, w: number, h: number) => {
+      const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType);
+      t.minFilter = t.magFilter = THREE.NearestFilter;
+      t.needsUpdate = true;
+      return t;
+    };
     const rows = Math.ceil(MAX / PER_ROW);
     this.data = new Float32Array(WIDTH * rows * 4);
-    this.bones = new THREE.DataTexture(this.data, WIDTH, rows, THREE.RGBAFormat, THREE.FloatType);
-    this.bones.minFilter = this.bones.magFilter = THREE.NearestFilter;
-    this.bones.needsUpdate = true;
+    this.bones = texture(this.data, WIDTH, rows);
+    this.fingers = texture(new Float32Array(HAND_TEXELS * MAX_PEOPLE * 4), HAND_TEXELS, MAX_PEOPLE);
   }
 
   get ready(): boolean {
@@ -209,6 +150,11 @@ export class AvatarCrowd {
     return this.rows;
   }
 
+  /** The motions everyone moves by (moves.json): nobody is drawn as a scanned body before they are in. */
+  setMotions(raw: RawMoves): void {
+    this.motions = decodeMoves(raw);
+  }
+
   /** Where every head drawn last frame turns. */
   drawnHeads(): THREE.Vector3[] {
     return Array.from({ length: this.rows }, (_, i) => new THREE.Vector3().fromArray(this.heads, i * 3));
@@ -216,22 +162,8 @@ export class AvatarCrowd {
 
   /** Adds a body from its decoded GLB (scripts/assets/people/build.mjs). */
   add(name: string, scene: THREE.Object3D): void {
-    const rest = (scene.userData.rest ?? scene.children[0]?.userData.rest) as Array<{ name: string; parent: number; q: number[]; p: number[] }>;
-    const restQ = rest.map((r) => new THREE.Quaternion().fromArray(r.q).normalize());
-    const restP = rest.map((r) => new THREE.Vector3().fromArray(r.p));
-    const restInv = restQ.map((q) => q.clone().invert());
-    const parent = rest.map((r) => r.parent);
-    const offset = rest.map((r, i) => (r.parent < 0 ? V() : restP[i]!.clone().sub(restP[r.parent]!).applyQuaternion(restInv[r.parent]!)));
-    const limb = new Map<number, THREE.Quaternion>();
-    const length = new Map<number, number>();
-    for (const root of [...ARMS, ...LEGS]) {
-      for (const b of [root, root + 1]) {
-        limb.set(b, limbFrame(restP[b]!, restP[b + 1]!, X, new THREE.Quaternion()).invert().multiply(restQ[b]!));
-        length.set(b, restP[b]!.distanceTo(restP[b + 1]!));
-      }
-    }
-    // A hand goes on along its forearm.
-    for (const root of ARMS) limb.set(root + 2, limbFrame(restP[root + 1]!, restP[root + 2]!, X, new THREE.Quaternion()).invert().multiply(restQ[root + 2]!));
+    const rest = (scene.userData.rest ?? scene.children[0]?.userData.rest) as RestBone[];
+    const rig = makeRig(rest);
     const lods: Batch[] = [];
     let material: THREE.MeshStandardMaterial | null = null;
     const depth = new THREE.MeshDepthMaterial();
@@ -240,6 +172,9 @@ export class AvatarCrowd {
       this.skin(shader, false);
     };
     depth.customProgramCacheKey = () => 'people-depth';
+    // What contactShadows.ts draws him with: the shade in corners falls behind him, not through him, and under his feet.
+    const contact = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide, blending: THREE.NoBlending });
+    contact.customProgramCacheKey = () => 'people-contact';
     for (let i = 0; i < LOD_COUNT; i++) {
       const src = scene.getObjectByName(`lod${i}`) as THREE.Mesh | undefined;
       if (!src) continue;
@@ -252,9 +187,19 @@ export class AvatarCrowd {
         material.onBeforeCompile = (shader) => {
           this.patch(shader);
           this.skin(shader, true);
+          this.dress(shader, name);
         };
         material.customProgramCacheKey = () => 'people';
-        material.userData.contactShadow = false;
+        const { map } = material;
+        contact.onBeforeCompile = (shader) => {
+          this.skin(shader, true);
+          shader.uniforms.cutout = { value: map };
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nattribute float instanceFade;\nvarying vec3 vCut;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\n	vCut = vec3( uv, instanceFade );');
+          shader.fragmentShader = shader.fragmentShader
+            .replace('void main() {', 'uniform sampler2D cutout;\nvarying vec3 vCut;\nvoid main() {\n	if ( vCut.z < 0.5 || texture2D( cutout, vCut.xy ).a < 0.4 ) discard;');
+        };
       }
       const geometry = new THREE.InstancedBufferGeometry();
       geometry.setIndex(src.geometry.index);
@@ -267,23 +212,29 @@ export class AvatarCrowd {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = `person-${name}-${i}`;
       mesh.customDepthMaterial = depth;
+      mesh.userData.contactMaterial = contact;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       mesh.visible = false;
       this.group.add(mesh);
       lods.push({ mesh, geometry, row, fade, n: 0 });
     }
-    if (!lods.length) return;
-    this.people.set(name, { name, woman: name.includes('female'), parent, restQ, restInv, restP, offset, limb, length, hip: restP[LEGS[0]]!.y, ankle: restP[LEGS[0] + 2]!.y, lods });
+    if (!lods.length || this.people.size >= MAX_PEOPLE || !this.motions) return;
+    const at = this.people.size;
+    writeHandPoses(rig, this.motions.hands, this.fingers.image.data as Float32Array, at * HAND_TEXELS * 4);
+    this.fingers.needsUpdate = true;
+    this.people.set(name, { name, woman: name.includes('female'), rig, at, lods });
   }
 
   private skin(shader: THREE.WebGLProgramParametersWithUniforms, lit: boolean): void {
     shader.uniforms.boneRows = { value: this.bones };
+    shader.uniforms.handPoses = { value: this.fingers };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
 uniform highp sampler2D boneRows;
+uniform highp sampler2D handPoses;
 attribute vec4 aBone;
 attribute vec4 aWeight;
 attribute float aRow;
@@ -300,10 +251,35 @@ vec4 boneTexel( int i ) {
 	vec4 bone2 = vec4( 0.0 );
 	for ( int i = 0; i < 4; i ++ ) {
 		if ( aWeight[ i ] <= 0.0 ) continue;
-		int b = int( aBone[ i ] + 0.5 ) * 3;
-		bone0 += aWeight[ i ] * boneTexel( b );
-		bone1 += aWeight[ i ] * boneTexel( b + 1 );
-		bone2 += aWeight[ i ] * boneTexel( b + 2 );
+		int b = int( aBone[ i ] + 0.5 );
+		if ( b < ${FINGERS_AT} ) {
+			b *= 3;
+			bone0 += aWeight[ i ] * boneTexel( b );
+			bone1 += aWeight[ i ] * boneTexel( b + 1 );
+			bone2 += aWeight[ i ] * boneTexel( b + 2 );
+			continue;
+		}
+		// A finger: its pose in the hand at rest, and the hand.
+		b -= ${FINGERS_AT};
+		int side = b / ${FINGERS.length / 2};
+		int palm = ( side == 0 ? ${ARMS[0] + 2} : ${ARMS[1] + 2} ) * 3;
+		vec4 hand = boneTexel( ${HANDS_AT} + side );
+		ivec2 to = ivec2( ( int( hand.x + 0.5 ) * ${FINGERS.length} + b ) * 3, int( hand.w + 0.5 ) );
+		vec4 f0 = texelFetch( handPoses, to, 0 );
+		vec4 f1 = texelFetch( handPoses, to + ivec2( 1, 0 ), 0 );
+		vec4 f2 = texelFetch( handPoses, to + ivec2( 2, 0 ), 0 );
+		if ( hand.z < 1.0 ) {
+			ivec2 was = ivec2( ( int( hand.y + 0.5 ) * ${FINGERS.length} + b ) * 3, to.y );
+			f0 = mix( texelFetch( handPoses, was, 0 ), f0, hand.z );
+			f1 = mix( texelFetch( handPoses, was + ivec2( 1, 0 ), 0 ), f1, hand.z );
+			f2 = mix( texelFetch( handPoses, was + ivec2( 2, 0 ), 0 ), f2, hand.z );
+		}
+		vec4 h0 = boneTexel( palm );
+		vec4 h1 = boneTexel( palm + 1 );
+		vec4 h2 = boneTexel( palm + 2 );
+		bone0 += aWeight[ i ] * ( h0.x * f0 + h0.y * f1 + h0.z * f2 + vec4( 0.0, 0.0, 0.0, h0.w ) );
+		bone1 += aWeight[ i ] * ( h1.x * f0 + h1.y * f1 + h1.z * f2 + vec4( 0.0, 0.0, 0.0, h1.w ) );
+		bone2 += aWeight[ i ] * ( h2.x * f0 + h2.y * f1 + h2.z * f2 + vec4( 0.0, 0.0, 0.0, h2.w ) );
 	}
 	// (Weights rounded to bytes do not add up to 1, and a 250th short moves a point a metre a few hundred metres out.)
 	float bones = 1.0 / dot( aWeight, vec4( 1.0 ) );
@@ -320,27 +296,59 @@ vec4 boneTexel( int i ) {
 objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, objectNormal ), dot( bone2.xyz, objectNormal ) ) + vec3( 0.0, 1e-5, 0.0 ) );`);
   }
 
-  /** Who `c` is drawn as: by role and id, his for as long as he is in the world. Null until a body for him is loaded. */
+  /** Clothes in the colours of whoever wears them (cloth.ts). */
+  private dress(shader: THREE.WebGLProgramParametersWithUniforms, name: string): void {
+    shader.uniforms.clothKeys = { value: clothKeys(name) };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nflat varying vec4 vTop;\nflat varying vec4 vLegs;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n	vTop = boneTexel( ${DYE_AT} );\n	vLegs = boneTexel( ${DYE_AT + 1} );\n	// (A jacket's colour stays off his shoes.)\n	int own = int( aBone.x + 0.5 );\n	if ( own == ${LEGS[0] + 2} || own == ${LEGS[0] + 3} || own == ${LEGS[1] + 2} || own == ${LEGS[1] + 3} ) vTop.a = 0.0;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>${CLOTH_PARS}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>${CLOTH_MAP}`);
+  }
+
+  /**
+   * Who `c` is drawn as, his for as long as he is in the world: by role, and of those the one least seen about him now
+   * (then by id). Null until a body for him is loaded.
+   */
   private castOf(c: Character, local: boolean): Person | null {
+    const had = this.cast.get(c);
+    if (had) return had;
     let list: readonly string[];
     const sex = isWoman(c) ? 'f' : 'm';
+    // The crew of an ambulance or a fire engine: whoever sits in one but the player.
+    const kind = c.state === 'inVehicle' ? c.vehicle?.kind : undefined;
     if (local) list = CAST.player;
-    else if (c.role === 'player') list = CAST.civilian.m;
+    else if (c.role === 'player') list = CAST.guest;
     else if (c.role === 'cop' || c.role === 'gang') list = CAST[c.role][sex];
     else if (c.role === 'swat') list = CAST.swat;
     else if (c.role === 'mission') list = CAST.mission;
+    else if (kind === 'ambulance' && c.seat <= 1) list = CAST.medic;
+    else if (kind === 'firetruck') list = CAST.fire;
     else list = CAST.civilian[sex];
     const at = Math.floor(hash(c.id, 7) * list.length);
+    let best: Person | null = null;
+    let least = Infinity;
     for (let i = 0; i < list.length; i++) {
       const p = this.people.get(list[(at + i) % list.length]!);
-      if (p) return p;
+      if (!p) continue;
+      let seen = 0;
+      for (const [o, s] of this.states) if (s.person === p && (o.pos.x - c.pos.x) ** 2 + (o.pos.z - c.pos.z) ** 2 < SAME_WITHIN * SAME_WITHIN) seen++;
+      if (seen < least) {
+        best = p;
+        least = seen;
+        if (!seen) break;
+      }
     }
-    return null;
+    // (While others are still on their way he is not his for good.)
+    if (best && list.every((n) => this.people.has(n))) this.cast.set(c, best);
+    return best;
   }
 
   begin(dt: number): void {
     this.frame++;
     this.time += dt;
+    this.dt = dt;
     this.rows = 0;
     this.now = null;
     for (const p of this.people.values()) for (const b of p.lods) b.n = 0;
@@ -349,22 +357,50 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
   /** Starts `c`; false when he has no body here and CrowdView must draw its own figure. */
   start(c: Character, local: boolean): boolean {
     this.now = null;
-    if (!this.people.size || this.rows >= MAX) return false;
+    if (!this.motions || !this.people.size || this.rows >= MAX) return false;
     let s = this.states.get(c);
     if (!s) {
       const person = this.castOf(c, local);
       if (!person) return false;
-      s = { person, mocap: 1, walk: 0, still: hash(c.id, 5) * LOOK_EVERY, phase: hash(c.id, 3), x: c.pos.x, z: c.pos.z, speed: 0, frame: this.frame };
+      s = { person, body: new Body(person.rig, person.woman ? this.motions.f : this.motions.m, c.id, c.appearance.height), dye: new Float32Array(8), frame: -10 };
+      dye(c, local, s.dye);
       this.states.set(c, s);
     }
     this.now = s;
-    this.hasBody = this.hasHead = false;
+    this.posed = this.hasBody = this.hasHead = false;
     for (const l of this.limbs) l.on = false;
+    for (const h of this.holds) h.on = false;
     return true;
   }
 
   get posing(): boolean {
     return this.now !== null;
+  }
+
+  /** Poses the character begun as `act` says, for CrowdView to bring his arms to what he holds. */
+  pose(act: Act, tall: number): Body {
+    const s = this.now!;
+    act.near = tall >= NEAR_PIXELS;
+    s.body.ground = act.near && this.solid ? this.solid.height : null;
+    s.body.pose(act, this.dt, this.time, s.frame < this.frame - 1, this.solid, () => this.fromJoints(s));
+    s.frame = this.frame;
+    this.posed = true;
+    return s.body;
+  }
+
+  /** Hit from the way (x, z) points: see Body.struck. */
+  struck(c: Character, x: number, z: number, force: number, zone: string, kind: string): void {
+    this.states.get(c)?.body.struck(x, z, force, zone, kind);
+  }
+
+  /** The rider being posed has hand `side` (0 left) closed on the thing at `m` as `grip`, his elbow towards `pole`. */
+  hold(side: 0 | 1, m: THREE.Matrix4, grip: Grip, pole: THREE.Vector3): void {
+    if (!this.now) return;
+    const h = this.holds[side]!;
+    h.on = true;
+    h.m.copy(m);
+    h.grip = grip;
+    h.pole.copy(pole);
   }
 
   /** A body part CrowdView has put at `m`: the joints it stands for. */
@@ -410,46 +446,36 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     }
   }
 
-  /**
-   * Finishes the character begun: `free` when nothing but his own gait moves him (motion capture), `tall` his height on
-   * screen in pixels, `fade` his share of the screen's pixels.
-   */
-  finish(c: Character, free: boolean, tall: number, fade: number, dt: number): void {
+  /** Draws the character begun: `tall` his height on screen in pixels, `fade` his share of the screen's pixels. */
+  finish(c: Character, tall: number, fade: number): void {
     const s = this.now;
-    this.now = null;
-    if (!s || !this.hasBody) return;
-    const P = s.person;
-    const k = c.appearance.height;
-    const fresh = s.frame < this.frame - 1;
-    s.frame = this.frame;
-    // Walking backwards or sideways (a fight, an aim just dropped) is not in the motions.
-    const dx = c.pos.x - s.x;
-    const dz = c.pos.z - s.z;
-    if (free && c.speed > 0.5 && dx * dx + dz * dz > 1e-6 && Math.abs(wrapAngle(Math.atan2(dx, dz) - c.heading)) > 1.2) free = false;
-    s.x = c.pos.x;
-    s.z = c.pos.z;
-    s.mocap = fresh ? (free ? 1 : 0) : clamp(s.mocap + (free ? dt : -dt) * TAKE_OVER, 0, 1);
-    s.speed = fresh ? c.speed : damp(s.speed, c.speed, 10, dt);
-    s.walk = fresh ? (c.speed > 0.3 ? 1 : 0) : damp(s.walk, c.speed > 0.3 ? 1 : 0, 9, dt);
-    s.still = c.speed > 0.3 ? 0 : s.still + dt;
-    if (s.mocap < 1) this.fromJoints(P, k);
-    if (s.mocap > 0) {
-      this.fromMotion(P, c, s, k, dt);
-      const w = s.mocap * s.mocap * (3 - 2 * s.mocap);
-      if (s.mocap >= 1) {
-        for (let b = 0; b < N; b++) this.q[b]!.copy(this.mq[b]!);
-        this.p[PELVIS]!.copy(this.mp);
-      } else {
-        for (let b = 0; b < N; b++) this.q[b]!.slerp(this.mq[b]!, w);
-        this.p[PELVIS]!.lerp(this.mp, w);
+    if (!s) return;
+    if (!this.posed) {
+      if (!this.hasBody) {
+        this.now = null;
+        return;
+      }
+      const a = this.act;
+      a.mode = 'joints';
+      a.x = c.pos.x;
+      a.y = c.pos.y;
+      a.z = c.pos.z;
+      a.yaw = c.heading;
+      a.vx = a.vz = 0;
+      const b = this.pose(a, tall);
+      for (const side of [0, 1] as const) {
+        const h = this.holds[side]!;
+        if (h.on) b.hold(side, h.m, h.grip, h.pole);
+        else b.fingers(side, HAND.relaxed);
       }
     }
-    this.chain(P, k, 1);
+    this.now = null;
+    const P = s.person;
     const row = this.rows++;
-    this.write(P, k, row);
-    this.p[HEAD]!.toArray(this.heads, row * 3);
+    s.body.p[HEAD]!.toArray(this.heads, row * 3);
     let level = 0;
     while (level < P.lods.length - 1 && tall < LOD_PIXELS[level]!) level++;
+    this.write(s, row, level);
     const b = P.lods[level]!;
     if (b.n >= MAX_EACH) return;
     b.row[b.n] = row;
@@ -471,7 +497,8 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
         }
       }
     }
-    for (const [c, s] of this.states) if (s.frame < this.frame - 120 || c.removed) if (s.frame < this.frame) this.states.delete(c);
+    // (Someone lying stays as he lies while nobody looks.)
+    for (const [c, s] of this.states) if (s.frame < this.frame && (c.removed || (!s.body.doll && s.frame < this.frame - 120))) this.states.delete(c);
     if (this.rows) {
       const end = this.rows * TEXELS * 4;
       this.bones.clearUpdateRanges();
@@ -484,139 +511,98 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     this.states.clear();
   }
 
-  /** Every bone's place from the pelvis's and their turns, from bone `from` on. */
-  private chain(P: Person, k: number, from: number): void {
-    for (let b = from; b < N; b++) {
-      const at = P.parent[b]!;
-      this.p[b]!.copy(P.offset[b]!).multiplyScalar(k).applyQuaternion(this.q[at]!).add(this.p[at]!);
-    }
-  }
-
-  private write(P: Person, k: number, row: number): void {
-    const d = this.data;
+  /** The bones of `s` into his row: each the matrix from where the body rests to where it is. */
+  private write(s: State, row: number, level: number): void {
+    const { rig, at: person } = s.person;
+    const { q, p, k, eyes, hands } = s.body;
     let o = row * TEXELS * 4;
-    for (let b = 0; b < N; b++) {
-      const q = T.q.copy(this.q[b]!).multiply(P.restInv[b]!);
-      const e = T.m.makeRotationFromQuaternion(q).elements;
-      const at = this.p[b]!;
-      const r = P.restP[b]!;
-      const t = [at.x, at.y, at.z];
-      for (let i = 0; i < 3; i++) {
-        const x = e[i]! * k;
-        const y = e[4 + i]! * k;
-        const z = e[8 + i]! * k;
-        d[o++] = x;
-        d[o++] = y;
-        d[o++] = z;
-        d[o++] = t[i]! - (x * r.x + y * r.y + z * r.z);
+    const start = o;
+    for (let b = 0; b < N; b++) o = this.bone(T.q.copy(q[b]!).multiply(rig.restInv[b]!), rig.restP[b]!, p[b]!, k, o);
+    const d = this.data;
+    if (level === 0) {
+      const head = s.body.headTurn(T.head);
+      const base = rig.restP[HEAD]!;
+      const at = (p0: THREE.Vector3) => T.a.subVectors(p0, base).multiplyScalar(k).applyQuaternion(head).add(p[HEAD]!);
+      for (let e = 0; e < 2; e++) {
+        const pivot = rig.restP[FACE_AT + e]!;
+        T.e.set(-eyes.pitch, eyes.yaw, 0, 'YXZ');
+        o = this.bone(T.q.copy(head).multiply(T.r.setFromEuler(T.e)), pivot, at(pivot), k, o);
       }
+      for (const [e, upper] of LIDS) {
+        // About the middle of the eye; the upper lid follows a look up or down.
+        const pivot = rig.restP[FACE_AT + e]!;
+        T.e.set(upper > 0 ? lidTurn(eyes.blink, -eyes.pitch) : -LOWER_LID * eyes.blink, 0, 0);
+        o = this.bone(T.q.copy(head).multiply(T.r.setFromEuler(T.e)), pivot, at(pivot), k, o);
+      }
+      const jaw = rig.restP[FACE_AT + 6]!;
+      T.e.set(JAW * eyes.jaw, 0, 0);
+      this.bone(T.q.copy(head).multiply(T.r.setFromEuler(T.e)), jaw, at(jaw), k, o);
     }
+    o = start + HANDS_AT * 4;
+    for (const h of hands) {
+      d[o++] = h.pose;
+      d[o++] = h.from;
+      d[o++] = h.t;
+      d[o++] = person;
+    }
+    d.set(s.dye, o);
   }
 
-  /** The bones as the simulation's joints have them. */
-  private fromJoints(P: Person, k: number): void {
-    const { q, p } = this;
-    const m = T.m;
-    const body = T.r;
+  /** The matrix that turns by `turn` about `pivot` and puts that at `to`, at height `k`, as three rows from float `o` on. */
+  private bone(turn: THREE.Quaternion, pivot: THREE.Vector3, to: THREE.Vector3, k: number, o: number): number {
+    const d = this.data;
+    const e = T.m.makeRotationFromQuaternion(turn).elements;
+    for (let i = 0; i < 3; i++) {
+      const x = e[i]! * k;
+      const y = e[4 + i]! * k;
+      const z = e[8 + i]! * k;
+      d[o++] = x;
+      d[o++] = y;
+      d[o++] = z;
+      d[o++] = (i === 0 ? to.x : i === 1 ? to.y : to.z) - (x * pivot.x + y * pivot.y + z * pivot.z);
+    }
+    return o;
+  }
+
+  /** The bones of `s` as CrowdView's joints have them. */
+  private fromJoints(s: State): void {
+    const { rig } = s.person;
+    const { q, p, k } = s.body;
+    const body = T.body;
     this.body.decompose(p[PELVIS]!, body, T.s);
-    const up = T.d.set(0, 1, 0).applyQuaternion(body);
+    const up = T.up.set(0, 1, 0).applyQuaternion(body);
     // His own hips, a little higher or lower than the simulation's.
-    p[PELVIS]!.addScaledVector(up, (P.restP[PELVIS]!.y - SKELETON.hipY) * k);
-    for (let b = 0; b < NECK; b++) q[b]!.copy(body).multiply(P.restQ[b]!);
-    if (this.hasHead) this.head.decompose(T.a, T.q, T.s);
-    else T.q.copy(body);
-    q[HEAD]!.copy(T.q).multiply(P.restQ[HEAD]!);
-    q[NECK]!.copy(body).slerp(T.q, 0.4).multiply(P.restQ[NECK]!);
-    for (const c of [6, 10]) q[c]!.copy(body).multiply(P.restQ[c]!);
+    p[PELVIS]!.addScaledVector(up, (rig.restP[PELVIS]!.y - SKELETON.hipY) * k);
+    for (const b of [PELVIS, SPINE, SPINE1, CHEST, ...CLAVICLES]) q[b]!.copy(body).multiply(rig.restQ[b]!);
+    if (this.hasHead) this.head.decompose(T.a, T.head, T.s);
+    else T.head.copy(body);
+    q[HEAD]!.copy(T.head).multiply(rig.restQ[HEAD]!);
+    q[NECK]!.copy(body).slerp(T.head, 0.4).multiply(rig.restQ[NECK]!);
     // Limbs nobody put hang as they rest.
-    for (const root of [...ARMS, ...LEGS]) for (let b = root; b < root + (root < 14 ? 3 : 4); b++) q[b]!.copy(body).multiply(P.restQ[b]!);
-    this.chain(P, k, 1);
-    void m;
-    ARMS.forEach((root, i) => {
+    for (const root of [...ARMS, ...LEGS]) for (let b = root; b < root + (root < LEGS[0] ? 3 : 4); b++) q[b]!.copy(body).multiply(rig.restQ[b]!);
+    chain(rig, k, q, p);
+    for (const i of [0, 1] as const) {
       const l = this.limbs[i]!;
-      if (!l.on) return;
-      const l1 = P.length.get(root)! * k;
-      const l2 = P.length.get(root + 1)! * k;
-      // The wrist, the palm's middle on the simulation's hand.
+      if (!l.on) continue;
+      // The wrist, the palm's middle on the hand put.
       T.target.subVectors(l.mid, l.end).normalize().multiplyScalar(PALM * k).add(l.end);
-      middle(p[root]!, T.target, l.mid, l1, l2, T.mid);
-      limbFrame(p[root]!, T.mid, l.side, q[root]!).multiply(P.limb.get(root)!);
-      const f = limbFrame(T.mid, T.target, l.side, T.q);
-      q[root + 1]!.copy(f).multiply(P.limb.get(root + 1)!);
-      q[root + 2]!.copy(f).multiply(P.limb.get(root + 2)!);
-    });
+      s.body.reach(i, T.target, T.c.subVectors(l.mid, p[ARMS[i]]!), null);
+    }
     LEGS.forEach((root, i) => {
       const l = this.limbs[i + 2]!;
       if (!l.on) return;
-      const l1 = P.length.get(root)! * k;
-      const l2 = P.length.get(root + 1)! * k;
-      T.target.set(0, (P.ankle - SKELETON.ankleY) * k, 0).applyQuaternion(l.q).add(l.end);
-      middle(p[root]!, T.target, l.mid, l1, l2, T.mid);
-      limbFrame(p[root]!, T.mid, l.side, q[root]!).multiply(P.limb.get(root)!);
-      limbFrame(T.mid, T.target, l.side, q[root + 1]!).multiply(P.limb.get(root + 1)!);
-      q[root + 2]!.copy(l.q).multiply(P.restQ[root + 2]!);
-      q[root + 3]!.copy(l.q).multiply(P.restQ[root + 3]!);
+      const hip = p[root]!;
+      T.target.set(0, (rig.ankle - SKELETON.ankleY) * k, 0).applyQuaternion(l.q).add(l.end);
+      middle(hip, T.target, T.c.subVectors(l.mid, hip), rig.length.get(root)! * k, rig.length.get(root + 1)! * k, T.mid, T.hinge);
+      limbFrame(T.a.subVectors(T.mid, hip), l.side, q[root]!).multiply(rig.limb.get(root)!);
+      limbFrame(T.a.subVectors(T.target, T.mid), l.side, q[root + 1]!).multiply(rig.limb.get(root + 1)!);
+      q[root + 2]!.copy(l.q).multiply(rig.restQ[root + 2]!);
+      q[root + 3]!.copy(l.q).multiply(rig.restQ[root + 3]!);
     });
   }
+}
 
-  /** The bones as motion capture has them at his pace, into mq and mp. */
-  private fromMotion(P: Person, c: Character, s: State, k: number, dt: number): void {
-    const M = P.woman ? motions().f : motions().m;
-    const v = s.speed / k;
-    const own = hash(c.id, 11);
-    for (const q of this.mq) q.set(0, 0, 0, 0);
-    this.mp.set(0, 0, 0);
-    if (s.walk < 0.999) {
-      // Standing, and every so often a long look up and down the street.
-      const [idle, look] = [M.idle[0]!, M.idle[1]!];
-      const at = (s.still % LOOK_EVERY) - (LOOK_EVERY - look.seconds);
-      const l = clamp(Math.min(at, look.seconds - at) / 0.5, 0, 1);
-      if (l < 1) this.sample(idle, ((this.time + own * 37) / idle.seconds) % 1, (1 - s.walk) * (1 - l));
-      if (l > 0) this.sample(look, clamp(at / look.seconds, 0, 0.999), (1 - s.walk) * l);
-    }
-    if (s.walk > 0.001) {
-      const pace = (clip: Clip) => clip.stride / clip.seconds;
-      const run = clamp((v - 1.9) / 0.6, 0, 1);
-      const brisk = clamp((v - pace(M.walk)) / Math.max(0.1, pace(M.brisk) - pace(M.walk)), 0, 1);
-      const sprint = clamp((v - pace(M.run)) / (pace(M.sprint) - pace(M.run)), 0, 1);
-      const w = [(1 - run) * (1 - brisk), (1 - run) * brisk, run * (1 - sprint), run * sprint];
-      const clips = [M.walk, M.brisk, M.run, M.sprint];
-      let stride = 0;
-      for (let i = 0; i < 4; i++) stride += w[i]! * clips[i]!.stride;
-      // Below a stroll he takes shorter steps rather than slower ones.
-      stride *= v < 1 ? 0.55 + 0.45 * v : 1;
-      s.phase = (s.phase + (v * dt) / stride) % 1;
-      for (let i = 0; i < 4; i++) if (w[i]! > 0.001) this.sample(clips[i]!, s.phase, w[i]! * s.walk);
-    }
-    const yaw = T.yaw.setFromAxisAngle(UP, c.heading);
-    for (const q of this.mq) q.normalize().premultiply(yaw);
-    this.mp.multiplyScalar(k).applyQuaternion(yaw);
-    this.mp.x += c.pos.x;
-    this.mp.y += c.pos.y;
-    this.mp.z += c.pos.z;
-  }
-
-  /** Adds `w` of `clip` at `u` of its cycle to mq and mp. */
-  private sample(clip: Clip, u: number, w: number): void {
-    const f = u * clip.frames;
-    const a = Math.floor(f) % clip.frames;
-    const b = (a + 1) % clip.frames;
-    const t = f - Math.floor(f);
-    const src = clip.q;
-    for (let i = 0; i < N; i++) {
-      const o = (a * N + i) * 4;
-      const n = (b * N + i) * 4;
-      const q = this.mq[i]!;
-      const flip = src[o]! * src[n]! + src[o + 1]! * src[n + 1]! + src[o + 2]! * src[n + 2]! + src[o + 3]! * src[n + 3]! < 0 ? -1 : 1;
-      const x = src[o]! * (1 - t) + src[n]! * t * flip;
-      const y = src[o + 1]! * (1 - t) + src[n + 1]! * t * flip;
-      const z = src[o + 2]! * (1 - t) + src[n + 2]! * t * flip;
-      const ww = src[o + 3]! * (1 - t) + src[n + 3]! * t * flip;
-      const sgn = q.x * x + q.y * y + q.z * z + q.w * ww < 0 ? -w : w;
-      q.set(q.x + sgn * x, q.y + sgn * y, q.z + sgn * z, q.w + sgn * ww);
-    }
-    this.mp.x += w * (clip.p[a * 3]! * (1 - t) + clip.p[b * 3]! * t);
-    this.mp.y += w * (clip.p[a * 3 + 1]! * (1 - t) + clip.p[b * 3 + 1]! * t);
-    this.mp.z += w * (clip.p[a * 3 + 2]! * (1 - t) + clip.p[b * 3 + 2]! * t);
-  }
+/** How far an upper lid is turned down (rad): shut by `blink`, and with the eye as it looks down. */
+function lidTurn(blink: number, down: number): number {
+  return Math.max(LID * blink, clamp(down * 0.7, -0.1, 0.25));
 }

@@ -15,6 +15,10 @@ import {
 } from '../sim/pose';
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { AvatarCrowd } from './avatars';
+import { hash, makeAct, type Body } from './people/body';
+import { BAR_GRIP, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
+import { ARMS, HEAD, PELVIS } from './people/rig';
+import type { Solid } from './people/ragdoll';
 import type { QualityTier } from './quality';
 import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, PACK_IN, SKIRT, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
 import { PAINT, paintShader } from './characterPaint';
@@ -23,7 +27,7 @@ import {
   swingAnkle, unplant, type Foothold, type GaitStyle, type Ground, type HipFrame,
 } from './gait';
 import { onDrawn, riderMount, type RiderMount } from './riders';
-import { makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
+import { BENCH_SIT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { cabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat } from './vehicleView';
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
@@ -565,6 +569,8 @@ interface Anim {
   still: boolean;
   /** 0 .. 1: how far someone killed on a bench has slumped over his knees (onBench). */
   slump: number;
+  /** Until when his fists stay up after a blow (`time`). */
+  guard: number;
 }
 
 type P3 = { readonly x: number; readonly y: number; readonly z: number };
@@ -620,6 +626,10 @@ const S = {
   bx: V(),
   by: V(),
   bz: V(),
+  // Grips worked out on the way (poseAvatar).
+  gripL: { q: new THREE.Quaternion(), wrist: V(), pose: HAND.grip } as Grip,
+  gripR: { q: new THREE.Quaternion(), wrist: V(), pose: HAND.grip } as Grip,
+  holdEnd2: V(),
   // The right hand and elbow as last posed, for a bat, knife or throwable held in it.
   heldHand: V(),
   heldElbow: V(),
@@ -997,6 +1007,43 @@ const MAG_RELOAD = [0, 0.12, 0.24, 0.42, 0.52, 0.7, 0.8, 0.88, 0.94, 1] as const
 const PISTOL_RELOAD = [0, 0.15, 0.35, 0.45, 0.65, 0.76, 0.84, 1] as const;
 /** The launcher's: to the pouch for a rocket, behind the tube, push it in, back to the foregrip. */
 const ROCKET_RELOAD = [0, 0.25, 0.35, 0.6, 0.8, 1] as const;
+
+/** A knocked-down scanned body starts to get up this long (s) before the simulation has him on his feet. */
+const UP_BEFORE = 0.7;
+/** The ankles of someone sitting in a car, over the ground (m). */
+const FOOTWELL = 0.38;
+/** The eye over the barrel's line, looking along the sights of a shouldered gun (m). */
+const SIGHT_UP = 0.075;
+/** Faces turn to what they look at for those at least this tall on screen (pixels), and to the player within this far (m). */
+const LOOK_PIXELS = 90;
+const LOOK_NEAR = 6;
+/** A punch lasts this long (s; Character.punchTimer). */
+const PUNCH_TIME = 0.32;
+/** His fists stay up this long after a blow (s). */
+const GUARD_FOR = 1.1;
+/** A rod in the right fist, along its +y; a phone at the ear, and one being read (the phone's length its y, its face its z). */
+const AT0 = new THREE.Vector3();
+const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), HAND.grip);
+const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
+const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
+
+/** How far blow `u` (0..1, -1 for none) of a combo is out, which hand throws it (0 left), and the chest's turn (rad, + left) and lean with it. */
+const guardOut = { out: 0, side: 1 as 0 | 1, turn: 0, lean: 0 };
+function guardAt(u: number, combo: number): typeof guardOut {
+  const g = guardOut;
+  // Side on, the left ahead.
+  g.turn = -0.35;
+  g.lean = 0;
+  g.out = 0;
+  g.side = combo === 1 ? 0 : 1;
+  if (u < 0) return g;
+  // The simulation lands it as it is pressed: out in a couple of frames, back over the rest.
+  g.out = u < 0.22 ? ease01(u / 0.22) : u < 0.4 ? 1 : 1 - ease01((u - 0.4) / 0.6);
+  g.turn += (combo === 1 ? -0.4 : combo === 2 ? 1.05 : 0.85) * g.out;
+  g.lean = (combo === 1 ? 0.06 : 0.14) * g.out;
+  return g;
+}
+
 /** A shotgun's: shells fed one by one into the loading port between these fractions, then the pump is worked. */
 const SHELLS = 4;
 const SHELLS_FROM = 0.06;
@@ -1026,9 +1073,11 @@ export class CrowdView {
     fadeNearLens(s);
     nightBounce(s, this.nightLight);
   }, fadeByInstance);
-  /** The height on screen (pixels) of the person being posed, and whether only his own gait moves him. */
+  /** The height on screen (pixels) of the person being posed. */
   private tall = Infinity;
-  private free = false;
+  /** The scanned body being posed (poseAvatar), for the arms CrowdView brings to things; null for the figures here and riders. */
+  private live: Body | null = null;
+  private readonly act = makeAct();
   /** The far figures (farShader). */
   private readonly far: FarFigures;
   /**
@@ -1489,10 +1538,10 @@ export class CrowdView {
   }
 
   /** Finishes the far figure begun by beginFar: what he does not wear takes the colour of what it would cover. */
-  private endFar(dt: number): void {
+  private endFar(): void {
     if (this.avatars.posing) {
       this.skirtAt = -1;
-      this.avatars.finish(this.posing!, this.free, this.tall, this.drawFade, dt);
+      this.avatars.finish(this.posing!, this.tall, this.drawFade);
       return;
     }
     if (this.skirtAt >= 0) {
@@ -1779,10 +1828,9 @@ export class CrowdView {
         this.trackShot(c, dt);
         if (c !== this.player && !this.inSight(v.pos.x, v.pos.y, v.pos.z, c.appearance.height)) continue;
         this.posing = c;
-        this.free = false;
         this.beginFar(share);
         this.seated(c, v);
-        this.endFar(dt);
+        this.endFar();
         continue;
       }
       if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > 200 * 200) continue;
@@ -1799,7 +1847,7 @@ export class CrowdView {
       this.posing = c;
       this.beginFar(share);
       this.poseOnFoot(c, dt);
-      this.endFar(dt);
+      this.endFar();
     }
     // Characters removed while drawn on foot (a body or a despawned ped) fade out where they were; the rest are gone.
     for (const [c, s] of this.fades) {
@@ -1821,7 +1869,7 @@ export class CrowdView {
       this.posing = c;
       this.beginFar(s.far);
       this.poseOnFoot(c, dt);
-      this.endFar(dt);
+      this.endFar();
     }
     this.drawFade = 1;
     this.avatars.end();
@@ -1889,13 +1937,14 @@ export class CrowdView {
   private poseOnFoot(c: Character, dt: number): void {
     let anim = this.lie.get(c.id);
     if (!anim) {
-      anim = { lie: c.state === 'dead' || c.state === 'knocked' ? 1 : 0, walk: c.speed > 0.3 ? 1 : 0, air: c.onGround ? 0 : 1, ease: 0, frame: 0, yaw: c.heading, turn: 0, shift: 0, stepper: -1, loose: 1, feet: [makeFoothold(), makeFoothold()], raw: c.animPhase, phase: c.animPhase, px: c.pos.x, pz: c.pos.z, speed: c.speed, held: -1, still: false, slump: c.state === 'dead' ? 1 : 0 };
+      anim = { lie: c.state === 'dead' || c.state === 'knocked' ? 1 : 0, walk: c.speed > 0.3 ? 1 : 0, air: c.onGround ? 0 : 1, ease: 0, frame: 0, yaw: c.heading, turn: 0, shift: 0, stepper: -1, loose: 1, feet: [makeFoothold(), makeFoothold()], raw: c.animPhase, phase: c.animPhase, px: c.pos.x, pz: c.pos.z, speed: c.speed, held: -1, still: false, slump: c.state === 'dead' ? 1 : 0, guard: -1 };
       this.lie.set(c.id, anim);
     }
     anim.frame = this.frame;
-    this.free =
-      c.state === 'normal' && c.onGround && anim.lie <= 0.001 && c.sit <= 0 && c.inventory.current === 'fists' && c.punchTimer <= 0 && !aimed(c) && c.hurtTimer <= 0 &&
-      c.phoneTimer <= 0 && c.hailTimer <= 0 && c.brain?.mode !== 'cower';
+    if (this.avatars.posing && c.state !== 'swimming' && !(c.state === 'dead' && c.sit > SLUMP_FROM)) {
+      this.turnAndFall(c, anim, dt);
+      return this.poseAvatar(c);
+    }
     if (c.sit > 0 && (c.state === 'normal' || (c.state === 'dead' && c.sit > SLUMP_FROM))) return this.onBench(c, anim, dt);
     this.pose(c, anim, dt);
   }
@@ -1971,6 +2020,7 @@ export class CrowdView {
   /** Arm by two-bone IK from the shoulder to a hand target, the elbow bending towards `pole`. Returns the hand. */
   private armTo(shoulder: THREE.Vector3, target: THREE.Vector3, pole: THREE.Vector3, side: THREE.Vector3, c: Character): THREE.Vector3 {
     const s = c.appearance.height;
+    if (this.live) return this.reachFor(this.live, shoulder === S.shR ? 1 : 0, target, pole);
     solveTwoBone(shoulder.x, shoulder.y, shoulder.z, target.x, target.y, target.z, SKELETON.upperArm * s, (SKELETON.forearm + SKELETON.hand) * s, pole.x, pole.y, pole.z, ik);
     S.elbow.set(ik.mx, ik.my, ik.mz);
     S.hand.set(ik.ex, ik.ey, ik.ez);
@@ -2213,6 +2263,300 @@ export class CrowdView {
     if (c.state === 'swimming') this.swim(c);
     else if (anim.lie > 0.001) this.lying(c, anim.lie);
     else this.upright(c, anim, dt);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Scanned bodies
+
+  /**
+   * Someone on foot with a scanned body (avatars.ts): what he is doing goes to his Body, which moves him by motion
+   * capture, and his hands are brought to what he holds. A raised gun is where the simulation has it (shots leave from its
+   * barrel); a lowered one goes with the body that carries it.
+   */
+  private poseAvatar(c: Character): void {
+    const a = this.act;
+    const s = c.appearance.height;
+    const t = trunkPose(c, this.trunk);
+    const local = c === this.player;
+    const down = c.state === 'dead' || (c.state === 'knocked' && c.knockTimer > UP_BEFORE);
+    const entering = c.state === 'entering';
+    const mode = c.brain?.mode;
+    const cower = mode === 'cower' && c.state === 'normal';
+    const handsUp = cower && cowerHandsUp(c, this.player);
+    const weapon = c.inventory.current;
+    const up = c.state === 'normal' && !cower;
+    const armed = isGun(weapon) && up;
+    const aim = aimed(c) && up;
+    const punching = weapon === 'fists' && up && c.punchTimer > 0;
+    // Once he has struck, his fists stay up a moment.
+    const anim = this.lie.get(c.id);
+    if (anim && punching) anim.guard = this.time + GUARD_FOR;
+    const fists = weapon === 'fists' && up && (punching || aim || (!!anim && this.time < anim.guard && c.speed < 2.5));
+    const held = !isGun(weapon) && weapon !== 'fists' && up ? weapon : null;
+    const swingAt = held && c.punchTimer > 0 ? clamp(1 - c.punchTimer / SWING_TIME, 0, 1) : -1;
+    const blow = punching ? clamp(1 - c.punchTimer / PUNCH_TIME, 0, 1) : -1;
+    const combo = (((c.meleeCombo + 2) % 3) + 3) % 3;
+    const calm = up && !armed && !held && !fists;
+    const texting = calm && c.speed < 0.3 && c.sit <= 0 && c.role === 'civilian' && c.hailTimer <= 0 && (mode === 'idle' || mode === 'cross') && hash(c.id, 41) < 0.4;
+    const phone = calm && c.phoneTimer > 0;
+
+    a.x = c.pos.x;
+    a.y = c.pos.y;
+    a.z = c.pos.z;
+    a.yaw = t.hipYaw;
+    a.vx = entering ? Math.sin(c.heading) * 1.8 : c.vel.x;
+    a.vz = entering ? Math.cos(c.heading) * 1.8 : c.vel.z;
+    a.grounded = c.onGround || entering;
+    a.panic = mode === 'flee';
+    a.sit = c.state === 'normal' ? c.sit : 0;
+    a.seatY = BENCH_SIT.hipY;
+    a.phone = phone ? 1 : 0;
+    a.mode = down ? 'fall' : cower && !handsUp ? 'crouch' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.hailTimer > 0 ? 'wave' : texting ? 'text' : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
+
+    // The chest a gun, a guard or a swing turns, rocked back by a shot.
+    let kick = 0;
+    if (armed) {
+      weaponPoseInto(c, this.wp, t);
+      kick = this.kickOf(c);
+    }
+    const w = this.wp;
+    const long = armed && weapon !== 'pistol' && weapon !== 'rocket';
+    const raised = armed && w.mode === 'raised';
+    let lean = t.lean;
+    let yaw = t.chestYaw;
+    if (held) yaw += this.heldTwist(held, swingAt, aim, combo);
+    if (fists) {
+      const g = guardAt(blow, combo);
+      yaw += g.turn;
+      lean += 0.1 + g.lean;
+    }
+    if (kick > 0) {
+      const r = recoilOf(w.weapon);
+      lean -= r.lean * kick;
+      yaw -= r.twist * kick;
+    }
+    a.lunge = fists ? 0.26 * guardOut.out : 0;
+    a.aim = aim || fists || swingAt >= 0 ? 1 : 0;
+    a.chest.setFromEuler(S.e.set(lean, yaw, 0, 'YXZ'));
+    a.stance = aim || fists ? 1 : 0;
+    a.brace = raised && long ? 1 : raised && weapon === 'pistol' ? 0.4 : 0;
+    a.shoulder.set(w.shoulder.x, w.shoulder.y, w.shoulder.z);
+    a.cheek = raised && long ? 1 : 0;
+    if (raised && long) {
+      const p = WEAPON_POINTS[w.weapon as GunId];
+      a.sight.set(0, SIGHT_UP, p.stock.z + 0.13).applyMatrix4(this.gunBasis(w, S.weapon));
+    }
+    this.lookFor(c, local, aim);
+    const b = this.live = this.avatars.pose(a, this.tall);
+
+    // The frames the arms are placed by, off the body as posed.
+    b.chestTurn(S.q);
+    S.body.makeRotationFromQuaternion(S.q);
+    const left = S.left.set(1, 0, 0).applyQuaternion(S.q);
+    const high = S.up.set(0, 1, 0).applyQuaternion(S.q);
+    const fwd = S.fwd.set(0, 0, 1).applyQuaternion(S.q);
+    S.shL.copy(b.p[ARMS[0]]!);
+    S.shR.copy(b.p[ARMS[1]]!);
+    S.neck.copy(b.p[HEAD]!);
+    S.pelvis.copy(b.p[PELVIS]!);
+    const pole = S.pole;
+    let free = 3;
+    if (down || a.mode === 'crouch') {
+      if (a.mode === 'crouch') {
+        // Hands clasped over the back of the head.
+        const turn = b.headTurn(S.q);
+        for (const side of [0, 1] as const) {
+          const sg = side ? -1 : 1;
+          S.pa.set(sg * 0.075, 0.16, -0.045).multiplyScalar(s).applyQuaternion(turn).add(S.neck);
+          pole.copy(fwd).multiplyScalar(0.6).addScaledVector(left, sg);
+          this.palmOn(b, side, S.pa, S.pb.set(-sg * 0.75, 0.5, -0.45).applyQuaternion(turn), S.d1.set(-sg * 0.2, -0.35, 1).applyQuaternion(turn), pole);
+        }
+        free = 0;
+      }
+    } else if (armed) {
+      free = this.gunInHands(c, b, t, w, kick, aim) ? 0 : 1;
+    } else if (held && (held === 'bat' || held === 'knife' || swingAt >= 0 || aim)) {
+      free = this.heldArms(c, held, swingAt, combo) ? 0 : 1;
+    } else if (held) {
+      // At his side, in the hand as it swings.
+      const part = this.weapons.get(held);
+      if (part) this.put(part, b.carried(1, ROD, S.inst), 0xffffff);
+      b.fingers(1, HAND.grip);
+      free = 1;
+    } else if (fists) {
+      this.guard(b, s, blow, combo, a.yaw);
+      free = 0;
+    } else if (handsUp) {
+      for (const side of [0, 1] as const) {
+        const sg = side ? -1 : 1;
+        S.pa.copy(side ? S.shR : S.shL).addScaledVector(high, 0.3 * s).addScaledVector(left, sg * 0.17 * s).addScaledVector(fwd, 0.12 * s);
+        pole.copy(left).multiplyScalar(sg).addScaledVector(high, -0.7).addScaledVector(fwd, -0.2);
+        this.palmOn(b, side, S.pa, S.pb.copy(high).addScaledVector(left, sg * 0.12), fwd, pole, 0);
+      }
+      free = 0;
+    } else if (entering) {
+      // Reaching for the door handle.
+      S.pa.copy(S.shR).addScaledVector(fwd, 0.45 * s).addScaledVector(high, -0.28 * s).addScaledVector(left, 0.05);
+      pole.copy(high).negate().addScaledVector(left, -0.5).addScaledVector(fwd, -0.3);
+      this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.3), S.d1.copy(left).addScaledVector(high, -0.4), pole);
+      free = 1;
+    } else if (phone || texting) {
+      this.put(this.phone, b.carried(1, phone ? PHONE_EAR : PHONE_READ, S.inst), 0x1c1c22);
+      b.fingers(1, phone ? HAND.phone : HAND.text);
+      free = 1;
+    }
+    if (free & 1) b.fingers(0, HAND.relaxed);
+    if (free & 2) b.fingers(1, HAND.relaxed);
+    this.live = null;
+  }
+
+  /** Whether it is `c`'s turn to talk in the group he stands with (a few seconds each). */
+  private speaking(c: Character): boolean {
+    const n = Math.floor(this.time / 4.5 + hash(c.brain!.group, 2) * 5);
+    return (n + c.id) % 2 === 0;
+  }
+
+  /** What `c` looks at, into the act: along his aim, at who threatens him or talks to him, the player along his camera. */
+  private lookFor(c: Character, local: boolean, aim: boolean): void {
+    const a = this.act;
+    a.gaze = 0;
+    if (aim) {
+      const cp = Math.cos(c.aimPitch);
+      a.look.set(Math.sin(c.aimYaw) * cp, Math.sin(c.aimPitch), Math.cos(c.aimYaw) * cp);
+      a.gaze = 1;
+      return;
+    }
+    if (!(this.tall > LOOK_PIXELS) || a.mode === 'fall' || a.mode === 'text' || a.mode === 'crouch') return;
+    if (local) {
+      // The way the camera looks, as far round as a neck goes.
+      const L = this.lensNow;
+      if (!L.focal || Math.abs(wrapAngle(Math.atan2(L.way.x, L.way.z) - c.heading)) > 1.9) return;
+      a.look.copy(L.way);
+      a.look.y *= 0.6;
+      a.gaze = 0.75;
+      return;
+    }
+    const b = c.brain;
+    const p = this.player;
+    let at: Character | null = b && b.mode !== 'flee' && b.threat && !b.threat.removed ? b.threat : (b?.target ?? null);
+    if (!at && p && p.state === 'normal' && hash(c.id, 43) < 0.55 && (p.pos.x - c.pos.x) ** 2 + (p.pos.z - c.pos.z) ** 2 < LOOK_NEAR * LOOK_NEAR) at = p;
+    if (!at || at === c) return;
+    a.look.set(at.pos.x - c.pos.x, at.pos.y + 1.6 * at.appearance.height - c.pos.y - 1.6 * c.appearance.height, at.pos.z - c.pos.z);
+    // Nobody looks over his shoulder at a passer-by.
+    if (Math.abs(wrapAngle(Math.atan2(a.look.x, a.look.z) - c.heading)) > 1.4) return;
+    a.look.normalize();
+    a.gaze = 0.85;
+  }
+
+  /** A gun in a scanned body's hands, drawn; whether both are on it. */
+  private gunInHands(c: Character, b: Body, t: Trunk, w: WeaponPose, kick: number, aim: boolean): boolean {
+    const { left, up, fwd, pole } = S;
+    const gun = w.weapon;
+    const st = this.guns.get(c.id)!;
+    const pts = WEAPON_POINTS[gun];
+    const grips = gunGrips(gun);
+    const m = S.weapon;
+    const low = !aim && w.mode === 'lowered' && !(c.shotTimer > 0) && !(st.age < RECOIL_TRUNK_TIME);
+    if (low && gun === 'pistol') b.carried(1, grips.right, m);
+    else {
+      this.gunBasis(w, m);
+      if (low) {
+        // Across the chest as it moves, a little nearer than the simulation's broader one has it.
+        S.e.set(t.lean, t.chestYaw, 0, 'YXZ');
+        S.carry2.makeRotationFromEuler(S.e).setPosition(c.pos.x, c.pos.y + t.y, c.pos.z).invert();
+        S.carry.copy(S.body).setPosition(S.pelvis).multiply(S.carry2);
+        m.premultiply(S.carry);
+      }
+    }
+    this.eased(m, c, t, st, gun, low ? 'lowered' : w.mode);
+    this.kicked(m, gun, c, kick, st.n);
+    const act = actionAt(gun, st.age, S.act);
+    const mag = S.mag.set(0, 0, 0);
+    const off = S.off.set(w.offLocal.x, w.offLocal.y, w.offLocal.z);
+    if (gun === 'shotgun') off.z -= act.back;
+    if (w.mode === 'reload') this.reloadHands(c, gun, m, st, off, mag, act);
+    this.putGun(gun, m, act, mag, st);
+    const right = S.gripR;
+    right.q.copy(grips.right.q);
+    right.wrist.copy(grips.right.wrist);
+    right.pose = grips.right.pose;
+    if (gun === 'sniper') {
+      const k = plateau(st.age, BOLT_TIMES[0] - 0.12, BOLT_TIMES[0], BOLT_TIMES[2], BOLT_TIMES[2] + 0.12);
+      if (k > 0) right.wrist.add(S.pa.set(-0.05 - pts.grip.x, -0.006 + act.up - pts.grip.y, 0.02 - act.back - pts.grip.z).multiplyScalar(k));
+    }
+    if (!(low && gun === 'pistol') || st.ease < st.easeTime) {
+      pole.copy(up).negate().addScaledVector(left, low ? -0.5 : -0.75).addScaledVector(fwd, low ? -0.7 : -0.15);
+      b.hold(1, m, right, pole);
+    } else b.fingers(1, right.pose);
+    if (!w.twoHands) return false;
+    const l = S.gripL;
+    l.q.copy(grips.left.q);
+    l.wrist.copy(grips.left.wrist).add(S.pa.set(off.x - pts.fore.x, off.y - pts.fore.y, off.z - pts.fore.z));
+    l.pose = grips.left.pose;
+    pole.copy(up).negate().addScaledVector(left, 0.55).addScaledVector(fwd, -0.1);
+    b.hold(0, m, l, pole);
+    return true;
+  }
+
+  /** Fists up before the chin, and the blow `u` (0..1, -1 for none) of a combo: a right cross, a left jab, a right hook. */
+  private guard(b: Body, s: number, u: number, combo: number, yaw: number): void {
+    const { left, up, fwd, pole } = S;
+    const g = guardAt(u, combo);
+    for (const side of [1, 0] as const) {
+      const sg = side ? -1 : 1;
+      const at = S.pa.copy(S.chest.copy(S.shL).add(S.shR).multiplyScalar(0.5)).addScaledVector(fwd, (side ? 0.23 : 0.33) * s).addScaledVector(up, (side ? 0.17 : 0.15) * s).addScaledVector(left, sg * 0.1 * s);
+      const along = S.pb.copy(fwd).multiplyScalar(0.55).addScaledVector(up, 0.8).addScaledVector(left, -sg * 0.25);
+      // Thumbs to the face: the palms towards each other, a little to him.
+      const thumb = S.d1.copy(fwd).multiplyScalar(-0.8).addScaledVector(up, 0.55).addScaledVector(left, sg * 0.1);
+      pole.copy(up).negate().addScaledVector(left, sg * 0.35).addScaledVector(fwd, 0.05);
+      if (g.side === side && g.out > 0) {
+        if (combo === 2) {
+          // Round from the side at chin height, the elbow up behind it.
+          S.d2.copy(S.chest).addScaledVector(fwd, 0.44 * s).addScaledVector(up, 0.1 * s).addScaledVector(left, (0.1 - 0.34 * (1 - g.out)) * s);
+          at.lerp(S.d2, Math.min(1, g.out * 2));
+          along.lerp(S.d2.copy(fwd).addScaledVector(left, 1.2), g.out);
+          thumb.lerp(up, g.out);
+          pole.lerp(S.d2.copy(left).multiplyScalar(-1).addScaledVector(up, 0.1), g.out);
+        } else {
+          // At the face of who stands before him, the arm all but straight.
+          const from = side ? S.shR : S.shL;
+          S.d2.set(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(0.72 * s).add(S.chest).setY(S.chest.y + 0.15 * s).sub(from).normalize();
+          along.lerp(S.d2, g.out);
+          S.d2.multiplyScalar(0.66 * s).add(from);
+          at.lerp(S.d2, g.out);
+          // The fist turns over on the way: the knuckles up as it lands.
+          thumb.lerp(S.d2.copy(left).multiplyScalar(-sg), g.out);
+        }
+      }
+      gripAt(side, S.d2.set(0, 0, 0), along, thumb, HAND.fist, S.gripR, GRASP.along, 0);
+      b.hold(side, S.inst.makeTranslation(at.x, at.y, at.z), S.gripR, pole);
+    }
+  }
+
+  /** The hand `side` of a scanned body laid with its palm's middle at `at`, its fingers `along`, its palm to `face`, `deep` from the bone to what it lies on. */
+  private palmOn(b: Body, side: 0 | 1, at: THREE.Vector3, along: THREE.Vector3, face: THREE.Vector3, pole: THREE.Vector3, deep = 0.015): void {
+    // (palm = along x thumb for the left hand, so thumb = palm x along.)
+    const thumb = S.hold2.crossVectors(face, along).multiplyScalar(side ? -1 : 1);
+    gripAt(side, S.holdEnd.set(0, 0, 0), along, thumb, HAND.open, S.gripR, GRASP.along, deep);
+    b.hold(side, S.inst.makeTranslation(at.x, at.y, at.z), S.gripR, pole);
+  }
+
+  /** The fist `side` of a scanned body closed round a rod at `at` along `dir` (its thumb's way). */
+  private fist(b: Body, side: 0 | 1, at: THREE.Vector3, dir: THREE.Vector3, pole: THREE.Vector3): void {
+    const along = S.d2.subVectors(at, b.p[ARMS[side] + 1]!);
+    gripAt(side, S.holdEnd2.set(0, 0, 0), along, dir, HAND.grip, S.gripR);
+    b.hold(side, S.inst.makeTranslation(at.x, at.y, at.z), S.gripR, pole);
+  }
+
+  /** A scanned body's hand `side` out to `target` with nothing said of how it is turned: the middle of its palm there. */
+  private reachFor(b: Body, side: 0 | 1, target: THREE.Vector3, pole: THREE.Vector3): THREE.Vector3 {
+    const from = b.p[ARMS[side] + 1]!;
+    S.d2.subVectors(target, from).normalize();
+    S.wrist.copy(target).addScaledVector(S.d2, -GRASP.along * b.k);
+    b.reach(side, S.wrist, pole, null);
+    b.fingers(side, HAND.relaxed);
+    S.elbow.copy(b.p[ARMS[side] + 1]!);
+    return S.hand.copy(target);
   }
 
   /**
@@ -2887,6 +3231,8 @@ export class CrowdView {
         S.targetL.copy(hand).addScaledVector(D, -0.085);
         pole.copy(up).negate().addScaledVector(left, 0.6).addScaledVector(fwd, -0.2);
         this.armTo(S.shL, S.targetL, pole, left, c);
+        if (this.live) this.fist(this.live, 0, S.targetL, D, pole);
+        pole.copy(up).negate().addScaledVector(left, -0.6).addScaledVector(fwd, -0.2);
       }
       this.heldAlong(id, hand, D, fwd);
       return both;
@@ -2971,6 +3317,7 @@ export class CrowdView {
   private heldAlong(id: WeaponId, hand: THREE.Vector3, dir: THREE.Vector3, fwd: THREE.Vector3): void {
     const part = this.weapons.get(id);
     if (!part) return;
+    if (this.live) this.fist(this.live, 1, hand, dir, S.pole);
     const Y = S.by.copy(dir);
     const X = S.bx.copy(fwd).cross(Y);
     if (X.lengthSq() < 1e-8) X.set(1, 0, 0).cross(Y);
@@ -3105,8 +3452,15 @@ export class CrowdView {
   }
 
   /** The ground people's feet stand on: a kerb's step, a slope (StaticWorld.groundHeight). */
-  bindGround(ground: Ground): void {
+  bindGround(ground: Ground, push: Solid['push'] = () => undefined): void {
     this.ground = ground;
+    this.avatars.solid = { height: ground, push };
+  }
+
+  /** Someone hit (the simulation's damage event), pushed the way (x, z) points: his body gives way to it. */
+  noteHit(c: Character, x: number, z: number, loss: number, zone: string, kind: string): void {
+    const l = Math.hypot(x, z);
+    if (l > 1e-3) this.avatars.struck(c, x / l, z / l, clamp(loss / 60, kind === 'melee' ? 0.6 : 0.3, 1), zone, kind);
   }
 
   /** Shares the sea's wave uniforms, so swimmers ride the waves the sea draws. */
@@ -3142,6 +3496,7 @@ export class CrowdView {
       const g = WEAPON_POINTS[gun].grip;
       S.pole.copy(S.up).negate().addScaledVector(S.left, -0.6);
       this.armTo(S.shR, S.targetR.set(g.x, g.y, g.z).applyMatrix4(m), S.pole, S.left, c);
+      this.avatars.hold(1, m, gunGrips(gun).right, S.pole);
     }
     const hx = hipSpread(bw);
     for (const side of [1, -1]) {
@@ -3153,10 +3508,10 @@ export class CrowdView {
         continue;
       }
       if (moving) {
-        // Crawl: each arm circles overhead, half a stroke apart; the elbow bends on the pull.
+        // Crawl: each arm pulls down and back through the water and comes forward over it, bent, half a stroke apart.
         const arm = ph * 0.45 + (side > 0 ? 0 : Math.PI);
         const round = Math.PI * 2;
-        this.armFK(sh, side, -(((arm % round) + round) % round), 0.25, 0.5 * Math.max(0, Math.sin(arm)), 0, c);
+        this.armFK(sh, side, ((arm % round) + round) % round, 0.25, 0.9 * Math.max(0, Math.sin(arm)), 0, c);
         const k = ph * 1.2 + side * 1.5;
         this.legFK(hip, side, Math.sin(k) * 0.35, 0.05, 0.25 + 0.15 * Math.sin(k + 1), -1.2, c);
       } else {
@@ -3230,7 +3585,14 @@ export class CrowdView {
     for (const sd of [1, -1]) {
       const hip = (sd > 0 ? S.hipL : S.hipR).copy(P).addScaledVector(S.vleft, sd * hx);
       S.knee.copy(hip).addScaledVector(S.vfwd, SKELETON.thigh * s).addScaledVector(S.vup, 0.04 * s).addScaledVector(S.vleft, sd * 0.03);
-      this.leg(hip, S.knee, null, S.vleft, c);
+      if (this.avatars.posing) {
+        // A scanned body's legs go on into the footwell, the knees up as they are in a low seat.
+        S.knee.copy(hip).addScaledVector(S.vfwd, SKELETON.thigh * 0.82 * s).addScaledVector(S.vup, SKELETON.thigh * 0.57 * s).addScaledVector(S.vleft, sd * 0.05);
+        const drop = clamp(seat.y + SKELETON.thigh * 0.57 * s - FOOTWELL, 0, SKELETON.shin * 0.9 * s);
+        S.ankle.copy(S.knee).addScaledVector(S.vfwd, Math.sqrt((SKELETON.shin * s) ** 2 - drop * drop)).addScaledVector(S.vup, -drop);
+        this.leg(hip, S.knee, S.ankle, S.vleft, c);
+        this.put(this.parts.shoe, S.inst.copy(vrot).multiply(S.rot.makeRotationX(-0.5)).setPosition(S.ankle), 0xffffff);
+      } else this.leg(hip, S.knee, null, S.vleft, c);
     }
     const pole = S.pole;
     let busy = 0;
@@ -3251,10 +3613,14 @@ export class CrowdView {
         const up = sd * w.radius * Math.sin(turn);
         target.set(w.x + across, w.y + up * Math.cos(w.tilt), w.z + up * Math.sin(w.tilt)).applyMatrix4(frame);
         pole.copy(S.vup).negate().addScaledVector(S.vleft, sd * 0.6);
+        // (The rim's own frame there: out from the hub, up along it, down the column.)
+        S.inst.makeRotationX(w.tilt).multiply(S.rot.makeRotationZ(turn)).premultiply(vrot).setPosition(target);
+        this.avatars.hold(sd > 0 ? 0 : 1, S.inst, WHEEL_GRIP[sd > 0 ? 0 : 1], pole);
       } else {
         // Hands resting in the lap.
         target.set(sd * 0.11, 0.1 * s, 0.26 * s).applyMatrix4(vrot).add(P);
         pole.copy(S.vfwd).multiplyScalar(-0.4).addScaledVector(S.vleft, sd * 0.4).sub(S.vup);
+        this.avatars.hold(sd > 0 ? 0 : 1, S.inst.copy(vrot).setPosition(target), LAP_GRIP[sd > 0 ? 0 : 1], pole);
       }
       this.armTo(sd > 0 ? S.shL : S.shR, target, pole, S.left, c);
     }
@@ -3306,6 +3672,7 @@ export class CrowdView {
       const h = seat.hands[sd > 0 ? 0 : 1];
       const target = (sd > 0 ? S.targetL : S.targetR).set(h.x, h.y, h.z).applyMatrix4(frame);
       S.pole.copy(S.vup).negate().addScaledVector(S.vleft, sd * 0.6).addScaledVector(S.vfwd, -0.3);
+      this.avatars.hold(sd > 0 ? 0 : 1, S.inst.copy(vrot).setPosition(target), (v ? BAR_GRIP : LAP_GRIP)[sd > 0 ? 0 : 1], S.pole);
       this.armTo(sd > 0 ? S.shL : S.shR, target, S.pole, S.left, c);
     }
   }
@@ -3367,6 +3734,8 @@ export class CrowdView {
     }
     const st = this.guns.get(c.id);
     if (st) st.hasHeld = false;
-    this.putGun(gun, this.kicked(this.gunBasis(w, S.weapon), gun, c, this.kickOf(c), st?.n ?? 0), null, null, st);
+    const at = this.kicked(this.gunBasis(w, S.weapon), gun, c, this.kickOf(c), st?.n ?? 0);
+    this.putGun(gun, at, null, null, st);
+    if (shoulder) this.avatars.hold(side > 0 ? 0 : 1, at, side > 0 ? gunGrips(gun).port : gunGrips(gun).right, S.pole);
   }
 }

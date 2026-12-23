@@ -1,0 +1,69 @@
+// Clothes in other colours: where a person's shirt or trousers are of one plain colour (src/assets/people/cloth.json, found
+// by scripts/assets/people/cloth.mjs), some of those who wear them have them in another, folds and shading kept. Texels
+// of any other colour (skin, prints, belts, shoes) are left as they are.
+import * as THREE from 'three';
+import CLOTH from '../../assets/people/cloth.json';
+import type { Character } from '../../sim/entities';
+import { hash } from './body';
+
+type Key = number[];
+const cloth = CLOTH as Record<string, { top?: Key; legs?: Key }>;
+
+/** What people wear, in sRGB: shirts and jackets, then trousers and skirts. */
+const TOPS = [0x23262c, 0xd8d4cb, 0x6d7379, 0x22314f, 0x5a1f27, 0x3f4a35, 0x7d8fa6, 0x8c6a4a, 0x2f5a5c, 0xa85a3c, 0xc7a65b, 0x4d3a5c];
+const LEGS = [0x1f2126, 0x2c3a55, 0x4a5d7c, 0x6b6250, 0x8a7d66, 0x3b3a37, 0x4b4f38];
+const linear = (list: number[]) => list.map((h) => new THREE.Color(h));
+const tops = linear(TOPS);
+const legs = linear(LEGS);
+
+/** Whether a body can be dressed in other colours at all. */
+export const plain = (name: string): boolean => !!(cloth[name]?.top || cloth[name]?.legs);
+
+/** The keys of `name`'s clothes for the shader: the colour of each and how far off it a texel may be; none is a spread of 0. */
+export function clothKeys(name: string): [THREE.Vector4, THREE.Vector4] {
+  const of = (k?: Key) => (k ? new THREE.Vector4(k[0], k[1], k[2], k[3]) : new THREE.Vector4(1, 1, 1, 0));
+  return [of(cloth[name]?.top), of(cloth[name]?.legs)];
+}
+
+const T = new THREE.Color();
+/**
+ * The colours `c` wears them in, as two texels (linear colour, how much of it) into `out`. A gang's, a guest's in a
+ * multiplayer room and a named man's are the simulation's (they say who he is); one in three of the others wears what
+ * he was photographed in, and so does the player here.
+ */
+export function dye(c: Character, local: boolean, out: Float32Array): void {
+  const told = c.role === 'gang' || c.role === 'mission' || (c.role === 'player' && !local);
+  const own = local || (!told && c.role !== 'civilian');
+  [tops, legs].forEach((list, i) => {
+    const as = told ? T.set(i ? c.appearance.pants : c.appearance.shirt).multiplyScalar(0.85) : list[Math.floor(hash(c.id, 51 + i) * list.length)]!;
+    out[i * 4] = as.r;
+    out[i * 4 + 1] = as.g;
+    out[i * 4 + 2] = as.b;
+    out[i * 4 + 3] = own || (!told && hash(c.id, 61 + i) < 0.34) ? 0 : 1;
+  });
+}
+
+/** Colours the cloth in the fragment shader: `vTop` and `vLegs` as dye gives them, the keys as uniforms. */
+export const CLOTH_PARS = `
+uniform vec4 clothKeys[ 2 ];
+flat varying vec4 vTop;
+flat varying vec4 vLegs;
+// How much of a texel is cloth of the key's colour, and the light on it.
+vec2 clothAt( vec3 c, vec4 key ) {
+	if ( key.a <= 0.0 ) return vec2( 0.0, 1.0 );
+	float k = dot( c, key.rgb ) / dot( key.rgb, key.rgb );
+	// (How far from the key's colour whatever the light in the photograph: cloth.mjs off.)
+	float off = length( c - key.rgb * k ) / ( length( c ) + 0.03 );
+	return vec2( ( 1.0 - smoothstep( key.a * 0.75, key.a * 1.25, off ) ) * smoothstep( 0.12, 0.25, k ) * ( 1.0 - smoothstep( 3.5, 4.5, k ) ), k );
+}`;
+export const CLOTH_MAP = `
+	// (The body's half of the atlas: not the head's.)
+	if ( vMapUv.x < 0.5 && vTop.a + vLegs.a > 0.0 ) {
+		vec3 c = diffuseColor.rgb;
+		vec2 top = clothAt( c, clothKeys[ 0 ] );
+		vec2 legs = clothAt( c, clothKeys[ 1 ] );
+		legs.x *= 1.0 - top.x;
+		// (Folds in black cloth are deeper than in light: the light on it is drawn towards even.)
+		diffuseColor.rgb = mix( c, vTop.rgb * pow( top.y, 0.75 ), top.x * vTop.a );
+		diffuseColor.rgb = mix( diffuseColor.rgb, vLegs.rgb * pow( legs.y, 0.75 ), legs.x * vLegs.a );
+	}`;

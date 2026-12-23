@@ -1,8 +1,10 @@
 // Fetches the scanned people (scripts/assets/people) for the crowd. The loading screen waits for the player's body and a
-// first dozen others (fetchFirstPeople); the rest arrive behind the title screen. Someone whose body is not here yet is
+// first dozen others and the motions they move by (fetchFirstPeople); the rest arrive behind the title screen. Someone whose body is not here yet is
 // drawn as CrowdView's own figure until it is.
 import type { AvatarCrowd } from '../avatars';
 import { createGltfLoader, parseGlb } from './gltf';
+import MOVES_URL from '../../assets/people/moves.json?url';
+import type { RawMoves } from '../people/motions';
 
 const URLS = import.meta.glob('../../assets/people/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 const nameOf = (path: string) => path.replace(/^.*\/(.*)\.glb$/, '$1');
@@ -19,6 +21,12 @@ const FIRST_TIMEOUT_MS = 12_000;
 function rank(path: string): number {
   const i = FIRST.indexOf(nameOf(path));
   return i < 0 ? FIRST.length : i;
+}
+
+let moves: Promise<RawMoves | null> | null = null;
+
+function fetchMoves(): Promise<RawMoves | null> {
+  return (moves ??= fetch(MOVES_URL).then((r) => (r.ok ? (r.json() as Promise<RawMoves>) : null)).catch(() => null));
 }
 
 const fetching = new Map<string, Promise<ArrayBuffer | null>>();
@@ -41,11 +49,17 @@ async function each(paths: readonly string[], run: (path: string) => Promise<unk
 
 /** Downloads the first people; resolves when they are here or the time is up. Never rejects. */
 export async function fetchFirstPeople(): Promise<void> {
-  await Promise.race([each(PATHS.filter((p) => FIRST.includes(nameOf(p))), fetchOne), new Promise((r) => setTimeout(r, FIRST_TIMEOUT_MS))]);
+  await Promise.race([Promise.all([fetchMoves(), each(PATHS.filter((p) => FIRST.includes(nameOf(p))), fetchOne)]), new Promise((r) => setTimeout(r, FIRST_TIMEOUT_MS))]);
 }
 
 /** Puts every body into `crowd`, the first ones first. Never rejects: a body that fails is not used. */
 export async function loadPeople(crowd: AvatarCrowd): Promise<void> {
+  const motions = await fetchMoves();
+  if (!motions) {
+    console.warn('motions not loaded');
+    return;
+  }
+  crowd.setMotions(motions);
   const loader = createGltfLoader();
   await each(PATHS, async (path) => {
     try {

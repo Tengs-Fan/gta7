@@ -1,0 +1,825 @@
+// One person as drawn: what he keeps from frame to frame, and his pose worked out from motion capture, the simulation's
+// aim, the ground under his feet and the blows he takes. CrowdView says what he is doing (Act) and moves his arms to what
+// he holds; AvatarCrowd (avatars.ts) draws him.
+import * as THREE from 'three';
+import { clamp, damp, lerp, smoothstep, wrapAngle } from '../../core/math';
+import type { Clip, Moves } from './motions';
+import { Blend } from './motions';
+import { HAND, type Grip, type HandPose } from './hands';
+import { Ragdoll, type Solid } from './ragdoll';
+import {
+  ARMS, chain, CHEST, CLAVICLES, HEAD, LEGS, limbFrame, middle, N, NECK, PELVIS, Q, SPINE, SPINE1, twistOf, UP, V, type Rig,
+} from './rig';
+
+/** What someone is doing, for his whole body. */
+export type Mode = 'move' | 'talk' | 'listen' | 'text' | 'wave' | 'crouch' | 'sit' | 'joints' | 'fall' | 'rise';
+
+/** What CrowdView knows of someone this frame. */
+export interface Act {
+  mode: Mode;
+  x: number;
+  y: number;
+  z: number;
+  /** Which way his hips face (rad), and how he goes over the ground (m/s). */
+  yaw: number;
+  vx: number;
+  vz: number;
+  grounded: boolean;
+  /** Runs for his life. */
+  panic: boolean;
+  /** 0 on his feet .. 1 seated, and the height of his hip joints there. */
+  sit: number;
+  seatY: number;
+  /** How far the chest is turned to `chest` (0 as the motion has it), and how far he looks along `look`. */
+  aim: number;
+  chest: THREE.Quaternion;
+  gaze: number;
+  look: THREE.Vector3;
+  /** Where the simulation has his gun's shoulder, and where he lays his cheek to a stock: how much of each. */
+  brace: number;
+  shoulder: THREE.Vector3;
+  cheek: number;
+  sight: THREE.Vector3;
+  /** Feet apart and hips down, as one stands to fight or shoot (0..1), the left foot ahead. */
+  stance: number;
+  /** How far his hips go forward over his feet, into a blow (m). */
+  lunge: number;
+  /** His right arm as he holds a phone to his ear (0..1). */
+  phone: number;
+  /** Near enough for feet on kerbs and eyes that move. */
+  near: boolean;
+}
+
+export function makeAct(): Act {
+  return { mode: 'move', x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, phone: 0, near: true };
+}
+
+interface Foot {
+  x: number;
+  z: number;
+  yaw: number;
+  /** 0..1 through a step to its place, 1 standing. */
+  step: number;
+  fromX: number;
+  fromZ: number;
+  fromYaw: number;
+  /** The ground's height over his own under it, as drawn. */
+  lift: number;
+}
+
+const foot = (): Foot => ({ x: 0, z: 0, yaw: 0, step: 1, fromX: 0, fromZ: 0, fromYaw: 0, lift: 0 });
+
+/** Someone standing looks round once in this long (s). */
+const LOOK_EVERY = 24;
+/** A change of what he does is eased over this (s): the pose he was in fades out of the one he goes into. */
+const EASE: Partial<Record<Mode, number>> = { fall: 0.08, crouch: 0.4, rise: 0.5, sit: 0.35, joints: 0.4 };
+const EASE_ELSE = 0.3;
+/** The hips turn this far (rad) to the way he goes while his chest faces another; the rest is in his steps. */
+const HIP_TURN = 0.75;
+/** Standing, a foot steps to its place when it is this far off it (m, rad). */
+const STEP_OFF = 0.1;
+const STEP_TURN = 0.4;
+const STEP_TIME = 0.26;
+/** Getting up takes this long (s), and less when he is off at once. */
+const RISE_TIME = 1.6;
+
+export function hash(id: number, salt: number): number {
+  let h = Math.imul(id ^ (salt * 0x9e3779b1), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** To and fro in the middle of a clip that starts and ends with the arms down. */
+const middleOf = (time: number, own: number): number => 0.5 + 0.1 * Math.sin(time * 0.6 + own * 6.28);
+
+const T = {
+  a: V(), b: V(), c: V(), d: V(), e: V(), hip: V(), mid: V(), hinge: V(), pole: V(), t: V(), u: V(), f: V(), old: V(), oldHinge: V(),
+  q: Q(), r: Q(), s: Q(), t2: Q(), yaw: Q(), un: Q(), low: Q(), high: Q(), full: Q(), e1: new THREE.Euler(0, 0, 0, 'YXZ'), m: new THREE.Matrix4(),
+};
+const blend = new Blend();
+const extra = new Blend();
+const ankles = [V(), V()] as const;
+const knees = [V(), V()] as const;
+const hips = [V(), V()] as const;
+const heels = [Q(), Q()] as const;
+const wristQ = Q();
+
+/** The chest's bones and all that hangs from them, with how much of a turn of the chest each takes. */
+const ABOVE: ReadonlyArray<readonly [number, number]> = [
+  [SPINE, 0.3], [SPINE1, 0.65], [CHEST, 1], [NECK, 1], [HEAD, 1], ...CLAVICLES.map((b) => [b, 1] as const), ...ARMS.flatMap((r) => [[r, 1], [r + 1, 1], [r + 2, 1]] as const),
+];
+
+export class Body {
+  readonly q = Array.from({ length: N }, Q);
+  readonly p = Array.from({ length: N }, V);
+  /** Last frame's places, for the speed of his limbs. */
+  private readonly was = Array.from({ length: N }, V);
+  private wasDt = 0;
+  /** What is left of the pose he was in when he changed what he does. */
+  private readonly off = Array.from({ length: N }, Q);
+  private readonly offP = V();
+  private offAge = 1;
+  private offTime = 1;
+  private mode: Mode | null = null;
+
+  private phase: number;
+  private speed = 0;
+  private walk = 0;
+  private still: number;
+  private hipTurn = 0;
+  private skew = 0;
+  private reverse = false;
+  private y = 0;
+  private step = 0;
+  private readonly feet = [foot(), foot()] as const;
+  private standing = false;
+  /** How far his seat has his hips from the height the motion does (m): his feet are the ground's, not theirs. */
+  private seat = 0;
+
+  private aim = 0;
+  private brace = 0;
+  private cheek = 0;
+  private stance = 0;
+  private phone = 0;
+  private gaze = 0;
+  private lookYaw = 0;
+  private lookPitch = 0;
+
+  /** A blow: how far he is bent by it (x, z of the way it pushes him, rad) and turned, and how fast. */
+  private readonly bent = { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0, head: 1 };
+  readonly blow = { x: 0, z: 0, force: 0, zone: 'body', kind: '', time: -1 };
+  doll: Ragdoll | null = null;
+  private rise = 0;
+
+  /** Each hand's shape, the one it comes from and how far it has come, and the one it was last told to take. */
+  readonly hands = [0, 1].map(() => ({ pose: HAND.relaxed as HandPose, from: HAND.relaxed as HandPose, t: 1, next: HAND.relaxed as HandPose }));
+  readonly eyes = { yaw: 0, pitch: 0, blink: 0, jaw: 0 };
+  private blinkAt: number;
+  frame = -10;
+  /** How long he has been drawn (s). */
+  private age = 0;
+
+  constructor(readonly rig: Rig, readonly moves: Moves, readonly id: number, readonly k: number) {
+    this.phase = hash(id, 3);
+    this.still = hash(id, 5) * LOOK_EVERY;
+    this.blinkAt = hash(id, 9) * 4;
+  }
+
+  /** The chest's turn in the world, from upright and facing +z. */
+  chestTurn(out: THREE.Quaternion): THREE.Quaternion {
+    return out.copy(this.q[CHEST]!).multiply(this.rig.restInv[CHEST]!);
+  }
+
+  headTurn(out: THREE.Quaternion): THREE.Quaternion {
+    return out.copy(this.q[HEAD]!).multiply(this.rig.restInv[HEAD]!);
+  }
+
+  /** Hit from the way (x, z) points, `force` 0..1: bent by it on his feet, or down with it. */
+  struck(x: number, z: number, force: number, zone: string, kind: string): void {
+    this.blow.x = x;
+    this.blow.z = z;
+    this.blow.force = force;
+    this.blow.zone = zone;
+    this.blow.kind = kind;
+    this.blow.time = 0;
+    const b = this.bent;
+    const v = 6 + 6 * force;
+    b.vx += x * v;
+    b.vz += z * v;
+    b.head = zone === 'head' ? 1.8 : 1.15;
+    b.vt += (hash(this.id, Math.round(this.age * 60)) < 0.5 ? -1 : 1) * v * 0.8;
+    this.eyes.blink = 1;
+  }
+
+  /** Works out his pose but for what his arms reach for. `joints`: the pose CrowdView's own joints gave (mode 'joints'). */
+  pose(act: Act, dt: number, time: number, fresh: boolean, solid: Solid | null, joints?: () => void): void {
+    const { q, p, rig, k } = this;
+    for (let b = 0; b < N; b++) this.was[b]!.copy(p[b]!);
+    this.age += dt;
+    if (this.blow.time >= 0) this.blow.time += dt;
+    const speed = Math.hypot(act.vx, act.vz);
+    if (fresh) {
+      this.speed = speed;
+      this.walk = speed > 0.3 ? 1 : 0;
+      this.y = act.y;
+      this.step = 0;
+      // (Still lying where he fell, if he was out of sight.)
+      this.mode = act.mode === 'fall' && this.doll ? 'fall' : null;
+      this.offAge = this.offTime = 1;
+      this.standing = false;
+      if (act.mode !== 'fall') this.doll = null;
+      this.aim = act.aim;
+      this.brace = act.brace;
+      this.cheek = act.cheek;
+      this.stance = act.stance;
+      this.phone = act.phone;
+      this.gaze = act.gaze;
+      this.hipTurn = this.skew = 0;
+      Object.assign(this.bent, { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0 });
+    } else {
+      this.speed = damp(this.speed, speed, 10, dt);
+      this.walk = damp(this.walk, speed > 0.3 ? 1 : 0, 9, dt);
+      // A kerb is stepped, not jumped: his height goes over to the new ground's in a moment.
+      const up = act.y - this.y;
+      if (act.grounded && Math.abs(up) > 0.02 && Math.abs(up) < 0.6) this.step -= up;
+      this.step *= Math.exp(-9 * dt);
+      this.y = act.y;
+      // A gun comes up in the time the simulation takes to raise it.
+      this.aim = act.aim > this.aim ? Math.min(act.aim, this.aim + dt * 9) : damp(this.aim, act.aim, 8, dt);
+      this.brace = damp(this.brace, act.brace, 14, dt);
+      this.cheek = damp(this.cheek, act.cheek, 10, dt);
+      this.stance = damp(this.stance, act.stance, 7, dt);
+      this.phone = damp(this.phone, act.phone, 7, dt);
+      this.gaze = damp(this.gaze, act.gaze, 5, dt);
+    }
+    this.still = speed > 0.3 ? 0 : this.still + dt;
+
+    let mode = act.mode;
+    if (mode !== 'fall' && this.doll) {
+      // Down, he gets up before he does anything else.
+      if (this.mode === 'fall') this.rise = 0;
+      this.rise += (dt / RISE_TIME) * (speed > 1 ? 1.7 : 1);
+      if (this.rise < 1) mode = 'rise';
+      else this.doll = null;
+    }
+    const was = this.mode;
+    const fell = mode === 'fall' && was !== 'fall';
+    const from = was !== null && was !== mode && !(fell && this.doll === null && was === null);
+    if (from) for (let b = 0; b < N; b++) this.off[b]!.copy(q[b]!);
+    if (from) this.offP.copy(p[PELVIS]!);
+
+    if (mode === 'fall') this.fall(act, dt, solid, fell, fresh);
+    else if (mode === 'joints') joints?.();
+    else this.motion(act, mode, time, dt);
+    this.mode = mode;
+
+    if (from && mode !== 'fall') {
+      for (let b = 0; b < N; b++) this.off[b]!.multiply(T.q.copy(q[b]!).invert());
+      this.offP.sub(p[PELVIS]!);
+      this.offAge = 0;
+      this.offTime = EASE[mode] ?? (was === 'crouch' || was === 'sit' || was === 'joints' ? 0.45 : EASE_ELSE);
+    } else if (this.offAge < this.offTime) this.offAge += dt;
+    if (mode !== 'fall' && this.offAge < this.offTime) {
+      const w = 1 - smoothstep(0, 1, this.offAge / this.offTime);
+      for (let b = 0; b < N; b++) q[b]!.premultiply(T.q.identity().slerp(this.off[b]!, w));
+      p[PELVIS]!.addScaledVector(this.offP, w);
+    }
+    if (mode !== 'fall') {
+      if (mode !== 'joints') this.trunk(act, dt, mode);
+      else chain(rig, k, q, p);
+      this.head(act, dt, mode);
+    } else chain(rig, k, q, p);
+    this.face(act, dt, time, mode);
+    this.wasDt = dt;
+    for (const h of this.hands) {
+      if (h.next !== h.pose) {
+        h.from = fresh ? h.next : h.t >= 0.5 ? h.pose : h.from;
+        h.pose = h.next;
+        h.t = 0;
+      }
+      h.t = Math.min(1, h.t + dt / 0.14);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // The motion under everything
+
+  private motion(act: Act, mode: Mode, time: number, dt: number): void {
+    const M = this.moves;
+    const own = hash(this.id, 11);
+    const v = this.speed / this.k;
+    // Which way he goes against the way he faces: backwards the steps run backwards.
+    let turn = 0;
+    if (this.walk > 0.01 && Math.hypot(act.vx, act.vz) > 0.3) {
+      const way = wrapAngle(Math.atan2(act.vx, act.vz) - act.yaw);
+      if (Math.abs(way) > 1.95) this.reverse = true;
+      else if (Math.abs(way) < 1.6) this.reverse = false;
+      turn = this.reverse ? wrapAngle(way + Math.PI) : way;
+      const hip = clamp(turn, -HIP_TURN, HIP_TURN);
+      this.hipTurn = damp(this.hipTurn, hip, 9, dt);
+      this.skew = damp(this.skew, turn - hip, 9, dt);
+    } else {
+      this.hipTurn = damp(this.hipTurn, 0, 8, dt);
+      this.skew = damp(this.skew, 0, 8, dt);
+    }
+    blend.clear();
+    const add = (clip: Clip, u: number, w: number) => w > 0.001 && blend.add(clip, u, w);
+    const spot = mode === 'move' ? 1 - this.walk : 1;
+    const here = (clip: Clip, w: number) => add(clip, time / clip.seconds + own * 7, w * spot);
+    if (mode === 'crouch') here(M.crouch, 1);
+    else if (mode === 'rise') {
+      // Up out of a crouch.
+      const out = smoothstep(0.2, 0.42, this.rise);
+      add(M.crouch, own, 1 - out);
+      const stood = smoothstep(0.75, 1, this.rise);
+      add(M.crouchOut, lerp(0.1, 0.6, smoothstep(0.2, 1, this.rise)), out * (1 - stood));
+      this.gait(M, act, v, dt, out * stood * this.walk);
+      add(M.stand[0]!, own, out * stood * (1 - this.walk));
+    } else if (mode === 'sit') {
+      const at = act.sit;
+      const down = at >= 0.999 ? 1 : 0;
+      const clip = M.sit[own < 0.5 ? 0 : 1]!;
+      if (down) add(clip, time / clip.seconds + own * 7, 1);
+      else add(M.sitDown, at * 0.92, 1);
+    } else if (spot > 0.001) {
+      if (mode === 'text') add(M.text, middleOf(time, own), spot);
+      else if (mode === 'talk') here(M.talk[own < 0.5 ? 0 : 1]!, 1);
+      else if (mode === 'listen') here(M.listen, 1);
+      else if (mode === 'wave') here(M.wave, 1);
+      else {
+        // Standing, and every so often a long look up and down the street.
+        const stand = M.stand[Math.floor(hash(this.id, 13) * M.stand.length)]!;
+        const look = M.look;
+        const at = (this.still % LOOK_EVERY) - (LOOK_EVERY - look.seconds);
+        const l = clamp(Math.min(at, look.seconds - at) / 0.6, 0, 1) * (1 - this.aim) * (1 - this.stance);
+        here(stand, 1 - l);
+        add(look, clamp(at / look.seconds, 0, 0.999), l * spot);
+      }
+    }
+    if (mode === 'move') this.gait(M, act, v, dt, this.walk);
+
+    const yaw = T.yaw.setFromAxisAngle(UP, act.yaw + this.hipTurn);
+    const { q, p } = this;
+    for (let b = 0; b < N; b++) q[b]!.copy(blend.q[b]!).normalize().premultiply(yaw);
+    const root = p[PELVIS]!.copy(blend.p).multiplyScalar(this.k / Math.max(1e-6, blend.weight));
+    if (mode === 'sit') {
+      // Over the seat, his feet drawn in under the clip's own seat height.
+      root.x = 0;
+      root.z = 0;
+      const own = root.y;
+      root.y = lerp(own, act.seatY + (this.rig.restP[PELVIS]!.y - this.rig.hip) * this.k, smoothstep(0.4, 1, act.sit));
+      this.seat = root.y - own;
+    }
+    root.applyQuaternion(yaw);
+    root.x += act.x;
+    root.y += act.y + this.step;
+    root.z += act.z;
+
+    // The chest faces where he does, not where his hips have turned to go.
+    if (Math.abs(this.hipTurn) > 0.01) for (const [b, w] of ABOVE) q[b]!.premultiply(T.q.setFromAxisAngle(UP, -this.hipTurn * w));
+    // Phone to his ear: the arm (and the tilt of the head) of someone on the phone, on whatever the rest of him does.
+    if (this.phone > 0.01) {
+      extra.clear();
+      extra.add(M.phone, middleOf(time, own), 1);
+      const face = T.r.copy(q[CHEST]!).multiply(T.q.copy(extra.q[CHEST]!).normalize().invert());
+      for (const b of [CLAVICLES[1], ARMS[1], ARMS[1] + 1, ARMS[1] + 2]) q[b]!.slerp(T.q.copy(extra.q[b]!).normalize().premultiply(face), this.phone);
+      q[HEAD]!.slerp(T.q.copy(extra.q[HEAD]!).normalize().premultiply(face), this.phone * 0.8);
+    }
+  }
+
+  /** Adds `w` of his walk or run at `v` m/s (a figure of height 1), and moves its cycle on. */
+  private gait(M: Moves, act: Act, v: number, dt: number, w: number): void {
+    if (w <= 0.001) return;
+    const pace = (c: Clip) => c.stride / c.seconds;
+    const [stroll, walk, brisk, run, sprint] = M.gaits as [Clip, Clip, Clip, Clip, Clip];
+    const plain = hash(this.id, 17) < 0.5 ? walk : M.saunter;
+    const jog = act.panic ? M.panic : run;
+    const running = smoothstep(0, 1, (v - 1.85) / 0.7);
+    const parts: Array<[Clip, number]> = [];
+    const between = (list: Clip[], share: number) => {
+      if (share <= 0.001) return;
+      let i = 0;
+      while (i < list.length - 1 && v > pace(list[i + 1]!)) i++;
+      const a = list[i]!;
+      const b = list[Math.min(i + 1, list.length - 1)]!;
+      const t = a === b ? 0 : clamp((v - pace(a)) / (pace(b) - pace(a)), 0, 1);
+      if (t < 1) parts.push([a, share * (1 - t)]);
+      if (t > 0) parts.push([b, share * t]);
+    };
+    between([stroll, plain, brisk], 1 - running);
+    between([jog, sprint], running);
+    let stride = 0;
+    for (const [c, s] of parts) stride += c.stride * s;
+    // Below a stroll he takes shorter steps rather than slower ones.
+    stride *= v < 0.8 ? 0.5 + 0.625 * v : 1;
+    this.phase = (this.phase + ((this.reverse ? -1 : 1) * v * dt) / stride + 1) % 1;
+    for (const [c, s] of parts) blend.add(c, this.phase, s * w);
+  }
+
+  // ---------------------------------------------------------------------------
+  // The trunk, the legs under it
+
+  private trunk(act: Act, dt: number, mode: Mode): void {
+    const { q, p, rig, k } = this;
+    chain(rig, k, q, p);
+    LEGS.forEach((r, i) => {
+      hips[i]!.copy(p[r]!);
+      knees[i]!.copy(p[r + 1]!);
+      ankles[i]!.copy(p[r + 2]!);
+      heels[i]!.copy(q[r + 2]!);
+    });
+    const root = p[PELVIS]!;
+    const upright = mode !== 'sit' && mode !== 'rise' && mode !== 'crouch';
+    const s = upright ? this.stance * (1 - this.walk) : 0;
+    let moved = false;
+    if (s > 0.01) {
+      // Feet apart, the left one ahead, the knees a little bent.
+      root.y -= 0.045 * k * s;
+      const c = Math.cos(act.yaw);
+      const n = Math.sin(act.yaw);
+      ankles.forEach((a, i) => {
+        const x = (i ? -0.17 : 0.13) * k;
+        const z = (i ? -0.19 : 0.17) * k;
+        a.x = lerp(a.x, act.x + c * x + n * z, s);
+        a.z = lerp(a.z, act.z - n * x + c * z, s);
+        heels[i]!.premultiply(T.q.setFromAxisAngle(UP, (i ? -0.5 : -0.08) * s));
+      });
+      moved = true;
+    } else if (this.stance > 0.01 && upright) {
+      root.y -= 0.03 * k * this.stance;
+      moved = true;
+    }
+
+    if (mode === 'sit') {
+      for (const a of ankles) a.y -= this.seat;
+      moved = true;
+    } else if (mode === 'rise') {
+      // His feet come onto the ground as he gets them under him.
+      for (const a of ankles) a.y = Math.max(a.y, act.y + rig.ankle * k);
+      moved = true;
+    }
+    // Leaning into a turn is left to the motion; a gun, a guard or a crouch sets the chest.
+    if (this.aim > 0.001) {
+      const low = T.low.copy(q[PELVIS]!).multiply(rig.restInv[PELVIS]!);
+      const had = this.chestTurn(T.high);
+      const want = T.full.copy(had).slerp(act.chest, this.aim);
+      const change = T.s.copy(want).multiply(T.t2.copy(had).invert());
+      for (const [b, w] of ABOVE) if (b !== SPINE && b !== SPINE1) q[b]!.premultiply(T.q.identity().slerp(change, w));
+      // The spine shares the turn out between the hips and the chest.
+      q[SPINE]!.slerp(T.q.copy(low).slerp(want, 0.36).multiply(rig.restQ[SPINE]!), this.aim);
+      q[SPINE1]!.slerp(T.q.copy(low).slerp(want, 0.7).multiply(rig.restQ[SPINE1]!), this.aim);
+    }
+    this.sway(dt);
+    // Struck, he gives way and his feet hold.
+    const b = this.bent;
+    if (Math.abs(b.x) + Math.abs(b.z) > 1e-3) {
+      root.x += b.x * 0.16 * k;
+      root.z += b.z * 0.16 * k;
+      root.y -= Math.min(0.06, (Math.abs(b.x) + Math.abs(b.z)) * 0.1) * k;
+      moved = true;
+    }
+    if (act.lunge > 0) {
+      root.x += Math.sin(act.yaw) * act.lunge * k;
+      root.z += Math.cos(act.yaw) * act.lunge * k;
+      root.y -= act.lunge * 0.25 * k;
+      moved = true;
+    }
+    if (this.brace > 0.01) {
+      chain(rig, k, q, p);
+      const e = T.a.subVectors(act.shoulder, p[ARMS[1]]!);
+      e.y = clamp(e.y, -0.12 * k, 0.012 * k);
+      const flat = Math.hypot(e.x, e.z);
+      if (flat > 0.1 * k) {
+        e.x *= (0.1 * k) / flat;
+        e.z *= (0.1 * k) / flat;
+      }
+      root.addScaledVector(e, this.brace);
+      moved = true;
+    }
+
+    // Steps that go another way than the hips face.
+    if (Math.abs(this.skew) > 0.02 && this.walk > 0.05) {
+      const c = Math.cos(this.skew);
+      const n = Math.sin(this.skew);
+      const hc = Math.cos(act.yaw + this.hipTurn);
+      const hs = Math.sin(act.yaw + this.hipTurn);
+      ankles.forEach((a, i) => {
+        // (Each foot about the place under its own hip.)
+        const side = (i ? -0.1 : 0.1) * k;
+        const ox = act.x + hc * side;
+        const oz = act.z - hs * side;
+        const x = a.x - ox;
+        const z = a.z - oz;
+        a.x = ox + (c * x + n * z);
+        a.z = oz + (-n * x + c * z);
+      });
+      moved = true;
+    }
+    if (act.near && act.grounded && upright) moved = this.stand(act, dt) || moved;
+    else this.standing = false;
+
+    chain(rig, k, q, p);
+    if (!moved && this.step === 0) return;
+    // Down far enough for both feet to reach.
+    let sink = 0;
+    LEGS.forEach((r, i) => {
+      const l = (rig.length.get(r)! + rig.length.get(r + 1)!) * k * 0.997;
+      const h = p[r]!;
+      const a = ankles[i]!;
+      const flat2 = (a.x - h.x) ** 2 + (a.z - h.z) ** 2;
+      const reach = Math.sqrt(Math.max(0, l * l - flat2));
+      sink = Math.max(sink, Math.min(0.2 * k, h.y - a.y - reach));
+    });
+    if (sink > 0) for (let i = 0; i < N; i++) p[i]!.y -= sink;
+    LEGS.forEach((r, i) => this.leg(r, i));
+  }
+
+  /** Brings leg `i`'s ankle to where it is to stand, its knee bent the way the motion bends it. */
+  private leg(r: number, i: number): void {
+    const { q, p, rig, k } = this;
+    const hip = p[r]!;
+    // The leg as the motion had it: its line, its bend, and the frames of its two bones.
+    const line = T.d.subVectors(ankles[i]!, hip).normalize();
+    const was = T.a.subVectors(p[r + 2]!, hip).normalize();
+    const knee = T.pole.subVectors(p[r + 1]!, hip);
+    knee.addScaledVector(was, -knee.dot(was));
+    const bend = knee.length();
+    // Nearly straight, it bends the way the foot points.
+    T.b.set(0, 0, 1).applyQuaternion(T.q.copy(heels[i]!).multiply(rig.restInv[r + 2]!));
+    knee.multiplyScalar(1).addScaledVector(T.b.addScaledVector(was, -T.b.dot(was)).normalize(), Math.max(0.004, 0.03 - bend));
+    knee.normalize();
+    T.oldHinge.crossVectors(knee, was).normalize();
+    knee.applyQuaternion(T.r.setFromUnitVectors(was, line));
+    const at = T.t.copy(ankles[i]!);
+    middle(hip, at, knee, rig.length.get(r)! * k, rig.length.get(r + 1)! * k, T.mid, T.hinge);
+    const turn = (b: number, u0: THREE.Vector3, u1: THREE.Vector3) => {
+      limbFrame(u0, T.oldHinge, T.q).invert();
+      limbFrame(u1, T.hinge, T.r).multiply(T.q);
+      q[b]!.premultiply(T.r);
+    };
+    T.u.subVectors(p[r + 1]!, hip);
+    T.f.subVectors(p[r + 2]!, p[r + 1]!);
+    turn(r, T.u, T.e.subVectors(T.mid, hip));
+    turn(r + 1, T.f, T.e.subVectors(at, T.mid));
+    const heel = T.s.copy(heels[i]!).multiply(T.t2.copy(q[r + 2]!).invert());
+    q[r + 2]!.copy(heels[i]!);
+    q[r + 3]!.premultiply(heel);
+    p[r + 1]!.copy(T.mid);
+    p[r + 2]!.copy(at);
+    p[r + 3]!.copy(rig.offset[r + 3]!).multiplyScalar(k).applyQuaternion(q[r + 2]!).add(at);
+  }
+
+  /** The ground the feet stand on, for the feet: set by AvatarCrowd. */
+  ground: ((x: number, z: number) => number) | null = null;
+
+  /** Feet on the ground under them, and standing, where they were put down until they have to step. */
+  private stand(act: Act, dt: number): boolean {
+    const g = this.ground;
+    let moved = false;
+    const hold = this.walk < 0.25 && this.offAge >= this.offTime;
+    const yaw = act.yaw;
+    ankles.forEach((a, i) => {
+      const f = this.feet[i]!;
+      const other = this.feet[1 - i]!;
+      if (hold) {
+        if (!this.standing) {
+          f.x = a.x;
+          f.z = a.z;
+          f.yaw = yaw;
+          f.step = 1;
+        }
+        const off = Math.hypot(a.x - f.x, a.z - f.z);
+        const turn = Math.abs(wrapAngle(yaw - f.yaw));
+        if (f.step >= 1 && other.step >= 1 && (off > STEP_OFF * this.k || turn > STEP_TURN)) {
+          f.step = 0;
+          f.fromX = f.x;
+          f.fromZ = f.z;
+          f.fromYaw = f.yaw;
+        }
+        if (f.step < 1) {
+          f.step = Math.min(1, f.step + dt / STEP_TIME);
+          const u = smoothstep(0, 1, f.step);
+          f.x = lerp(f.fromX, a.x, u);
+          f.z = lerp(f.fromZ, a.z, u);
+          f.yaw = f.fromYaw + wrapAngle(yaw - f.fromYaw) * u;
+          a.y += Math.sin(Math.PI * f.step) * 0.06 * this.k;
+        }
+        a.x = f.x;
+        a.z = f.z;
+        heels[i]!.premultiply(T.q.setFromAxisAngle(UP, wrapAngle(f.yaw - yaw)));
+        moved = true;
+      } else if (this.standing) {
+        // Off again: what is left of where it stood goes in the first of the stride.
+        f.fromX = f.x - a.x;
+        f.fromZ = f.z - a.z;
+        f.step = 0;
+      }
+      if (!hold && f.step < 1) {
+        f.step = Math.min(1, f.step + dt / 0.22);
+        const w = 1 - smoothstep(0, 1, f.step);
+        a.x += f.fromX * w;
+        a.z += f.fromZ * w;
+        moved = true;
+      }
+      if (g) {
+        // Over the ground under the ball and the heel, whichever is higher: quickly while it is in the air, not at a jump.
+        T.a.set(0, 0, 0.11 * this.k).applyQuaternion(T.q.copy(heels[i]!).multiply(this.rig.restInv[LEGS[i]! + 2]!));
+        const want = clamp(Math.max(g(a.x, a.z), g(a.x + T.a.x, a.z + T.a.z)) - act.y, -0.35, 0.35);
+        f.lift = damp(f.lift, want, 20, dt);
+        if (Math.abs(f.lift) > 0.002) {
+          // (What his body still has to come up or down by is not his feet's.)
+          a.y += f.lift;
+          moved = true;
+        }
+        if (this.step !== 0) a.y -= this.step;
+      }
+    });
+    this.standing = hold;
+    return moved;
+  }
+
+  /** The blow's bend, sprung back. */
+  private sway(dt: number): void {
+    const b = this.bent;
+    if (Math.abs(b.x) + Math.abs(b.z) + Math.abs(b.vx) + Math.abs(b.vz) + Math.abs(b.turn) + Math.abs(b.vt) < 1e-3) return;
+    const w = 13;
+    for (let t = Math.min(dt, 0.05); t > 0; t -= 1 / 120) {
+      const h = Math.min(t, 1 / 120);
+      b.vx += (-w * w * b.x - 1.5 * w * b.vx) * h;
+      b.vz += (-w * w * b.z - 1.5 * w * b.vz) * h;
+      b.vt += (-w * w * b.turn - 1.5 * w * b.vt) * h;
+      b.x += b.vx * h;
+      b.z += b.vz * h;
+      b.turn += b.vt * h;
+    }
+    const a = Math.min(0.75, Math.hypot(b.x, b.z));
+    // Tipped the way he is pushed: about the level line square to it.
+    const axis = T.a.set(b.z, 0, -b.x);
+    if (axis.lengthSq() > 1e-10) axis.normalize();
+    else axis.set(1, 0, 0);
+    for (const [i, share] of ABOVE) {
+      const s = i === HEAD ? b.head : i === NECK ? (1 + b.head) / 2 : share;
+      this.q[i]!.premultiply(T.q.setFromAxisAngle(UP, b.turn * share)).premultiply(T.r.setFromAxisAngle(axis, a * s));
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Head and face
+
+  private head(act: Act, dt: number, mode: Mode): void {
+    const { q, p, rig, k } = this;
+    if (this.gaze > 0.01) {
+      // Where he looks, against the way his chest faces.
+      const chest = this.chestTurn(T.high);
+      const d = T.a.copy(act.look).applyQuaternion(T.q.copy(chest).invert());
+      const yaw = clamp(Math.atan2(d.x, d.z), -1.25, 1.25);
+      const pitch = clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.8, 0.8);
+      const quick = this.aim > 0.5 ? 18 : 7;
+      this.lookYaw = damp(this.lookYaw, yaw, quick, dt);
+      this.lookPitch = damp(this.lookPitch, pitch, quick, dt);
+      T.e1.set(-this.lookPitch, this.lookYaw, this.cheek * 0.22, 'YXZ');
+      const to = T.full.copy(chest).multiply(T.q.setFromEuler(T.e1));
+      const mid = T.low.copy(chest).slerp(to, 0.45);
+      q[NECK]!.slerp(T.q.copy(mid).multiply(rig.restQ[NECK]!), this.gaze);
+      q[HEAD]!.slerp(T.q.copy(to).multiply(rig.restQ[HEAD]!), this.gaze * (mode === 'move' ? 1 : 0.8));
+      p[HEAD]!.copy(rig.offset[HEAD]!).multiplyScalar(k).applyQuaternion(q[NECK]!).add(p[NECK]!);
+    }
+    if (this.cheek > 0.01) {
+      // His cheek down to the stock: the neck bent until his right eye comes over it, as far as it goes.
+      const turn = this.headTurn(T.high);
+      const eye = T.b.copy(rig.eyes).multiplyScalar(k);
+      eye.x -= 0.032 * k;
+      eye.applyQuaternion(turn).add(p[HEAD]!);
+      const a = T.a.subVectors(eye, p[NECK]!).normalize();
+      const b = T.c.subVectors(act.sight, p[NECK]!).normalize();
+      T.q.setFromUnitVectors(a, b);
+      const angle = 2 * Math.acos(clamp(Math.abs(T.q.w), 0, 1));
+      const w = this.cheek * Math.min(1, 0.55 / Math.max(1e-3, angle));
+      q[NECK]!.premultiply(T.r.identity().slerp(T.q, w));
+      p[HEAD]!.copy(rig.offset[HEAD]!).multiplyScalar(k).applyQuaternion(q[NECK]!).add(p[NECK]!);
+    }
+  }
+
+  private face(act: Act, dt: number, time: number, mode: Mode): void {
+    const e = this.eyes;
+    if (!act.near) return;
+    const limp = mode === 'fall' && this.doll !== null && act.aim < 0;
+    let yaw = 0;
+    let pitch = 0;
+    if (this.gaze > 0.2 && !limp) {
+      const d = T.a.copy(act.look).applyQuaternion(this.headTurn(T.q).invert());
+      yaw = clamp(Math.atan2(d.x, d.z), -0.5, 0.5);
+      pitch = clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.3, 0.3);
+    } else if (!limp) {
+      // Looking about: from one thing to the next, a second or so on each.
+      const n = Math.floor(time * 0.7 + hash(this.id, 21) * 10);
+      yaw = (hash(this.id, n) - 0.5) * 0.5;
+      pitch = (hash(this.id, n + 77) - 0.6) * 0.16;
+    }
+    e.yaw = damp(e.yaw, yaw, 30, dt);
+    e.pitch = damp(e.pitch, pitch, 30, dt);
+    this.blinkAt -= dt;
+    if (this.blinkAt < -0.16) this.blinkAt = 1.4 + 4 * hash(this.id, Math.floor(time * 10));
+    const shut = this.blinkAt < 0 ? Math.sin((-this.blinkAt / 0.16) * Math.PI) : 0;
+    const hurt = this.blow.time >= 0 && this.blow.time < 0.35 ? 1 - this.blow.time / 0.35 : 0;
+    e.blink = limp ? 0.75 : Math.max(shut, hurt * 0.8);
+    const talk = mode === 'talk' || this.phone > 0.6 ? Math.max(0, Math.sin(time * 11 + this.id) * Math.sin(time * 4.3 + this.id * 2)) * 0.35 : 0;
+    e.jaw = damp(e.jaw, limp ? 0.3 : Math.max(hurt * 0.8, act.panic ? 0.45 : 0, talk), 16, dt);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Down
+
+  private fall(act: Act, dt: number, solid: Solid | null, fell: boolean, fresh: boolean): void {
+    const { q, p, rig, k } = this;
+    if (!solid) return;
+    if (!this.doll || fell) {
+      if (fresh || !this.doll) {
+        if (fresh) {
+          // First seen down: he lies as he would have fallen.
+          this.mode = 'fall';
+          const m: Mode = 'move';
+          this.motion({ ...act, vx: 0, vz: 0 }, m, 0, 0);
+          chain(rig, k, q, p);
+        }
+        this.doll = new Ragdoll();
+      }
+      const d = this.doll;
+      const b = this.blow;
+      const recent = !fresh && b.time >= 0 && b.time < 0.25;
+      d.start(rig, k, q, p, fresh ? [] : this.was, fresh ? 0 : this.wasDt, act.vx, act.grounded ? 0 : 2.2, act.vz);
+      const x = recent ? b.x : Math.sin(act.yaw) * (hash(this.id, 31) < 0.6 ? -1 : 1);
+      const z = recent ? b.z : Math.cos(act.yaw) * (hash(this.id, 31) < 0.6 ? -1 : 1);
+      if (recent && b.kind === 'vehicle') {
+        // A car takes his legs from under him; the rest of him comes after, over the bonnet.
+        d.shove(x, 0.35, z, (i) => (i >= 8 ? 3.2 : i < 2 ? -2.6 : -1));
+      } else if (recent && b.kind === 'explosion') d.shove(x, 0.8, z, (i) => (i < 8 ? 3.4 : 2.4));
+      else {
+        const f = recent ? 1.1 + 1.5 * b.force : 0.9;
+        const high = b.zone === 'head' && recent;
+        d.shove(x, 0, z, (i) => f * (i === 1 ? (high ? 2.6 : 1.3) : i === 0 ? 1.4 : i === 2 || i === 5 ? 1.2 : i === 8 || i === 12 ? 0.5 : i === 9 || i === 13 ? 0 : 0.3));
+        // Turned a little by it, and his knees going.
+        const side = hash(this.id, 37) < 0.5 ? 1 : -1;
+        const [fx, fz] = [Math.sin(act.yaw), Math.cos(act.yaw)];
+        d.shove(fx, 0, fz, (i) => (i === (side > 0 ? 9 : 13) ? 2.6 : i === (side > 0 ? 13 : 9) ? 1.4 : 0));
+        d.shove(0, -1, 0, (i) => (i === 8 || i === 12 ? 1.6 : i < 8 ? 0.6 : 0));
+        d.shove(z * side, 0, -x * side, (i) => (i === 2 ? 0.8 : i === 5 ? -0.8 : i === 1 ? 0.4 : 0));
+      }
+      if (fresh) for (let t = 0; t < 2.6; t += 1 / 40) d.step(1 / 40, solid, act.x, act.z, true);
+    }
+    this.doll.step(dt, solid, act.x, act.z, true);
+    this.doll.pose(rig, k, q, p);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Arms
+
+  /**
+   * Brings the wrist of arm `side` (0 left) to `wrist`, the elbow towards the direction `pole`, and turns the hand as
+   * `hand` (its frame, rig.ts handFrame) or lets it go on along the forearm. `w` how much of it.
+   */
+  reach(side: 0 | 1, wrist: THREE.Vector3, pole: THREE.Vector3, hand: THREE.Quaternion | null, w = 1): void {
+    const { q, p, rig, k } = this;
+    const r = ARMS[side];
+    const sh = p[r]!;
+    const at = T.t.copy(wrist);
+    if (w < 1) at.lerpVectors(p[r + 2]!, wrist, w);
+    // A long reach takes the shoulder with it.
+    const far = T.a.subVectors(at, sh);
+    const l = (rig.length.get(r)! + rig.length.get(r + 1)!) * k;
+    const over = far.length() / l - 0.86;
+    if (over > 0) {
+      const cl = CLAVICLES[side];
+      const arm = T.b.subVectors(sh, p[cl]!);
+      const to = T.c.copy(arm).addScaledVector(far.normalize(), Math.min(0.09, over * l) * 1);
+      const t = T.q.setFromUnitVectors(arm.normalize(), to.normalize());
+      q[cl]!.premultiply(t);
+      sh.copy(rig.offset[r]!).multiplyScalar(k).applyQuaternion(q[cl]!).add(p[cl]!);
+    }
+    middle(sh, at, pole, rig.length.get(r)! * k, rig.length.get(r + 1)! * k, T.mid, T.hinge);
+    const upper = limbFrame(T.u.subVectors(T.mid, sh), T.hinge, T.r).multiply(rig.limb.get(r)!);
+    const f = T.f.subVectors(at, T.mid).normalize();
+    const lower = limbFrame(f, T.hinge, T.s);
+    const free = T.t2.copy(lower).multiply(rig.limb.get(r + 2)!);
+    lower.multiply(rig.limb.get(r + 1)!);
+    if (hand) {
+      wristQ.copy(hand).multiply(rig.hands[side]!.toBone);
+      // The forearm turns over with the hand, most of the way: nobody's wrist twists by itself.
+      const roll = clamp(twistOf(T.q.copy(wristQ).multiply(T.full.copy(free).invert()), f), -2.4, 2.4);
+      lower.premultiply(T.q.setFromAxisAngle(f, roll * 0.6));
+      upper.premultiply(T.q.setFromAxisAngle(T.u.normalize(), roll * 0.08));
+    } else wristQ.copy(free);
+    if (w >= 1) {
+      q[r]!.copy(upper);
+      q[r + 1]!.copy(lower);
+      q[r + 2]!.copy(wristQ);
+    } else {
+      q[r]!.slerp(upper, w);
+      q[r + 1]!.slerp(lower, w);
+      q[r + 2]!.slerp(wristQ, w);
+    }
+    p[r + 1]!.copy(rig.offset[r + 1]!).multiplyScalar(k).applyQuaternion(q[r]!).add(sh);
+    p[r + 2]!.copy(rig.offset[r + 2]!).multiplyScalar(k).applyQuaternion(q[r + 1]!).add(p[r + 1]!);
+  }
+
+  /** The hand `side` closed as `grip` on a thing whose frame is `m`. */
+  hold(side: 0 | 1, m: THREE.Matrix4, grip: Grip, pole: THREE.Vector3, w = 1): void {
+    const at = T.e.copy(grip.wrist).applyMatrix4(m);
+    const turn = T.yaw.setFromRotationMatrix(m).multiply(grip.q);
+    this.fingers(side, grip.pose);
+    this.reach(side, at, pole, turn, w);
+  }
+
+  /** Where a thing held as `grip` in hand `side` is, by the hand as posed. */
+  carried(side: 0 | 1, grip: Grip, out: THREE.Matrix4): THREE.Matrix4 {
+    const r = ARMS[side] + 2;
+    const frame = T.q.copy(this.q[r]!).multiply(T.r.copy(this.rig.hands[side]!.toBone).invert());
+    const turn = frame.multiply(T.s.copy(grip.q).invert());
+    const at = T.a.copy(grip.wrist).applyQuaternion(turn).negate().add(this.p[r]!);
+    return out.makeRotationFromQuaternion(turn).setPosition(at);
+  }
+
+  fingers(side: 0 | 1, pose: HandPose): void {
+    this.hands[side]!.next = pose;
+  }
+}

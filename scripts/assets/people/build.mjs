@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { Document } from '@gltf-transform/core';
 import { EXTTextureWebP } from '@gltf-transform/extensions';
 import { quantize } from '@gltf-transform/functions';
-import { MeshoptEncoder } from 'meshoptimizer';
+import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 import { io } from '../pipeline.mjs';
 import { EXTMeshoptCompression } from '@gltf-transform/extensions';
@@ -14,7 +14,8 @@ import { EXTMeshoptCompression } from '@gltf-transform/extensions';
 const raw = process.argv[2];
 const out = new URL('../../../src/assets/people/', import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
-await MeshoptEncoder.ready;
+await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
+io.registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
 const files = readdirSync(raw);
 const f32 = (f) => { const b = readFileSync(`${raw}/${f}`); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
 const round = (a, k = 1e5) => a.map((v) => Math.round(v * k) / k);
@@ -46,9 +47,18 @@ async function person(name) {
   doc.createExtension(EXTTextureWebP).setRequired(true);
   const buffer = doc.createBuffer();
   const [w, h] = info.atlas;
-  const image = (kind) => sharp(readFileSync(`${raw}/${name}.${kind}.rgba`), { raw: { width: w, height: h, channels: 4 } });
-  const color = await image('color').webp({ quality: 80, alphaQuality: 80, effort: 6 }).toBuffer();
-  const normal = await image('normal').removeAlpha().resize(w / 2, h / 2).webp({ quality: 78, effort: 6 }).toBuffer();
+  const file = `${out}${name.toLowerCase()}.glb`;
+  let color, normal;
+  if (files.includes(`${name}.color.rgba`)) {
+    const image = (kind) => sharp(readFileSync(`${raw}/${name}.${kind}.rgba`), { raw: { width: w, height: h, channels: 4 } });
+    color = await image('color').webp({ quality: 80, alphaQuality: 80, effort: 6 }).toBuffer();
+    normal = await image('normal').removeAlpha().resize(w / 2, h / 2).webp({ quality: 78, effort: 6 }).toBuffer();
+  } else {
+    // Exported without its textures: the atlas it already has.
+    const had = (await io.readBinary(readFileSync(file))).getRoot().listMaterials()[0];
+    color = Buffer.from(had.getBaseColorTexture().getImage());
+    normal = Buffer.from(had.getNormalTexture().getImage());
+  }
   const mat = doc.createMaterial('person').setRoughnessFactor(0.8).setMetallicFactor(0).setAlphaMode('MASK').setAlphaCutoff(0.4)
     .setBaseColorTexture(doc.createTexture('color').setImage(color).setMimeType('image/webp'))
     .setNormalTexture(doc.createTexture('normal').setImage(normal).setMimeType('image/webp'));
@@ -65,22 +75,52 @@ async function person(name) {
   await doc.transform(quantize({ pattern: /^(NORMAL|TEXCOORD_0)$/, quantizeNormal: 10, quantizeTexcoord: 14 }));
   doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
   const glb = await io.writeBinary(doc);
-  writeFileSync(`${out}${name.toLowerCase()}.glb`, glb);
+  writeFileSync(file, glb);
   return [name, glb.byteLength >> 10, color.length >> 10, normal.length >> 10];
 }
 
-const names = files.filter((f) => f.endsWith('.color.rgba')).map((f) => f.replace('.color.rgba', ''));
+const names = files.filter((f) => f.endsWith('.0.f32')).map((f) => f.replace('.0.f32', ''));
 let total = 0;
 for (let i = 0; i < names.length; i += 4) for (const r of await Promise.all(names.slice(i, i + 4).map(person))) { total += r[1]; if (i === 0) console.log(...r); }
 console.log(names.length, 'people', total, 'KB');
 
+/**
+ * The motions the game plays (src/render/people/motions.ts): `fps` to keep of the 30 recorded (a step needs them all, someone
+ * standing ten), `max` the seconds kept of a long one, whose end is then blended into its start, and `once` for one that
+ * does not go round.
+ */
+const CLIPS = {
+  walk_neutral_01: { fps: 30 }, walk_neutral_02: { fps: 30 }, walk_cool_01: { fps: 30 }, walk_fast_01: { fps: 30 }, walk_stroll_01: { fps: 15 },
+  run_neutral_01: { fps: 30 }, run_fast_01: { fps: 30 }, run_extremefemale: { fps: 30 },
+  idle_neutral_01: { fps: 10 }, idle_neutral_02: { fps: 10 }, idle_waiting_01: { fps: 10, max: 16 }, idle_look_around_01: { fps: 10 },
+  gestic_talk_neutral_01: { fps: 10, max: 16 }, gestic_talk_relaxed_01: { fps: 10, max: 16 }, gestic_listen_neutral_01: { fps: 10, max: 12 },
+  cell_phone_talk_01: { fps: 10, max: 12 }, cell_phone_textmessage: { fps: 10, max: 12 }, wave_01: { fps: 15 },
+  sit_chair_idle_neutral_01: { fps: 10, max: 14 }, sit_chair_idle_relaxed_01: { fps: 10, max: 14 },
+  sit_down_chair_01: { fps: 15, once: true }, sit_stand_up_chair_01: { fps: 15, once: true },
+  crouch_idle: { fps: 10 }, crouch_out: { fps: 15, once: true },
+};
+/** Whose fingers are kept, half way through: how a hand hangs, and how it holds a phone. */
+const HANDS = { relaxed: 'm_idle_neutral_01', phone: 'm_cell_phone_talk_01', text: 'm_cell_phone_textmessage' };
+
 const mul = ([a, b, c, d], [x, y, z, w]) => [d * x + a * w + b * z - c * y, d * y - a * z + b * w + c * x, d * z + a * y - b * x + c * w, d * w - a * x - b * y - c * z];
-const moves = {};
-for (const f of files.filter((f) => /^[mf]_.*\.json$/.test(f))) {
+const mix = (a, b, t) => {
+  const s = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -1 : 1;
+  const q = a.map((v, i) => v * (1 - t) + s * b[i] * t);
+  const l = Math.hypot(...q);
+  return q.map((v) => v / l);
+};
+const clips = {};
+const hands = {};
+let kept = 0;
+for (const f of files.filter((f) => /^[mf]_.*\.json$/.test(f)).sort()) {
   const m = JSON.parse(readFileSync(`${raw}/${f}`, 'utf8'));
+  const order = [...'LR'].flatMap((s) => [0, 1, 2, 3, 4].flatMap((d) => ['', '1', '2'].map((j) => `${s} Finger${d}${j}`)));
+  for (const [name, clip] of Object.entries(HANDS)) if (clip === m.clip) hands[name] = round(order.flatMap((b) => m.hands[b]), 1e4);
+  const how = CLIPS[m.clip.slice(2)];
+  if (!how) continue;
   const n = m.q.length - 1; // The last frame is the first again.
-  const travel = m.p[n][0][2] - m.p[0][0][2];
-  const step = travel > 0.1 ? 1 : 3; // Standing still needs no 30 frames a second.
+  const travel = how.once ? 0 : m.p[n][0][2] - m.p[0][0][2];
+  const step = 30 / how.fps;
   const L_FOOT = 16;
   // A stride starts where the left foot is furthest ahead, so any two gaits blend in step.
   let start = 0;
@@ -93,14 +133,25 @@ for (const f of files.filter((f) => /^[mf]_.*\.json$/.test(f))) {
   const back = [0, Math.sin(off / 2), 0, Math.cos(off / 2)];
   const q = [];
   const p = [];
-  for (let k = 0; k < n - (step - 1); k += step) {
-    const at = (start + k) % n;
-    for (const b of m.q[at]) for (const v of mul(back, b)) q.push(Math.round(v * 32767));
-    const [x, y, z] = m.p[at][0];
+  const long = how.max && how.max * 30 < n ? how.max * 30 : how.once ? n + 1 : n;
+  const seam = 24;
+  for (let k = 0; k < long - (step - 1); k += step) {
+    const at = how.once ? k : (start + k) % n;
+    // The last of a shortened one goes over into the frames that led up to its first.
+    const t = long < n ? Math.max(0, (k - (long - seam)) / seam) : 0;
+    const lead = n - (long - k);
+    m.q[at].forEach((b, i) => {
+      const w = mul(back, t > 0 ? mix(b, m.q[lead][i], t) : b);
+      for (let c = 0; c < 3; c++) q.push(Math.round(w[c] * (w[3] < 0 ? -32767 : 32767)));
+    });
+    const [x, y, z] = m.p[at][0].map((v, c) => (t > 0 ? v * (1 - t) + m.p[lead][0][c] * t : v));
     p.push(...round([x, y, z - m.p[0][0][2] - (travel * at) / n], 1e4));
   }
   const frames = p.length / 3;
-  moves[m.clip] = { frames, seconds: (frames * step) / m.fps, stride: Math.round(travel * 1e4) / 1e4, p, q: Buffer.from(Int16Array.from(q).buffer).toString('base64') };
-  console.log(m.clip, frames, 'turned', Math.round((off * 180) / Math.PI), 'stride', travel.toFixed(2), 'speed', (travel / moves[m.clip].seconds).toFixed(2));
+  kept += frames;
+  clips[m.clip] = { frames, seconds: Math.round(((frames * step) / m.fps) * 1e4) / 1e4, stride: Math.round(travel * 1e4) / 1e4, ...(how.once ? { once: true } : {}), p, q: Buffer.from(Int16Array.from(q).buffer).toString('base64') };
+  if (travel > 0.1) console.log(m.clip, frames, 'turned', Math.round((off * 180) / Math.PI), 'stride', travel.toFixed(2), 'speed', (travel / clips[m.clip].seconds).toFixed(2));
 }
-writeFileSync(`${out}moves.json`, JSON.stringify(moves));
+const json = JSON.stringify({ hands, clips });
+if (kept) writeFileSync(`${out}moves.json`, json);
+console.log(Object.keys(clips).length, 'motions', kept, 'frames', json.length >> 10, 'KB');
