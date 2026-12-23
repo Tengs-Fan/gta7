@@ -9,6 +9,7 @@ import type { DoorLines } from './carDoors';
 import { markPanes } from './carGlass';
 import type { PanelLines } from './carPanels';
 import { LAMP_ID, type Pt } from './vehicleGeometry';
+import { SEAM_TONE } from './streetMirror';
 import { FINISH_UV } from './vehicleTextures';
 import { LENS_UV, PLATE_UV, type CarModel, type CarParts, type ModelLamp } from './vehicleModels';
 
@@ -36,7 +37,7 @@ export function carFile(kind: VehicleKind): string | null {
 /** Longest edge of the near bodies' triangles (m): dents move vertices this far apart smoothly. */
 const MAX_EDGE = 0.24;
 /** The paint's shade on the cars' inner lips, their handles' cups and the cabin's lining (vertex tones of the paint). */
-const TONES: Readonly<Record<string, number>> = { paint: 1, cup: 0.5, shade: 0.2 };
+const TONES: Readonly<Record<string, number>> = { paint: 1, lip: 1, cup: 0.5, shade: 0.2, seam: SEAM_TONE };
 const LINER_SHADE = 0.05;
 
 type Triple = [number, number, number];
@@ -159,7 +160,7 @@ function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: 
   const spread = length > 9 ? 2.2 : length > 5.35 ? 1.4 : 1;
   const get = (n: string): Soup => {
     const s = by.get(n) ?? { p: [], n: [], t: [] };
-    return near && !INSIDE.has(n) ? split(s, n === 'plate' ? 0.09 : (COARSE.has(n) ? 0.7 : n in TONES || n === 'livery' || (falling && (GLASS as readonly string[]).includes(n)) ? MAX_EDGE : 0.45) * spread) : s;
+    return near && !INSIDE.has(n) ? split(s, n === 'plate' ? 0.09 : (COARSE.has(n) || n === 'seam' ? 0.7 : n in TONES || n === 'livery' || (falling && (GLASS as readonly string[]).includes(n)) ? MAX_EDGE : 0.45) * spread) : s;
   };
   const merge = (list: ReadonlyArray<readonly [Soup, number]>): THREE.BufferGeometry => {
     const all: Soup = { p: [], n: [], t: [] };

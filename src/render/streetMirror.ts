@@ -14,10 +14,16 @@ const LAMP_STEP = 24;
 
 const LOOKUP = 'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );';
 
+/**
+ * A probe of its own (the player's car) is 128 texels a side: sharp, a kerb's white line ran over the doors in jagged steps, and
+ * through every ripple of the body. Its street is looked up softly, and softest below the horizon.
+ */
+const SOFT_LOOKUP = `if ( streetMirror < 0.5 ) streetRough = max( roughness, mix( 0.5, 0.14, smoothstep( - 0.1, 0.12, reflectVec.y ) ) );`;
+
 /** The last lookup is kept: the city's light (canyonLight) comes after it, and lays one flat tone of the street over it. */
 const CHUNK = THREE.ShaderChunk.envmap_physical_pars_fragment
-  .replace('vec3 getIBLRadiance(', 'vec3 streetRaw = vec3( 0.0 );\n\n\tvec3 getIBLRadiance(')
-  .replace(LOOKUP, `${LOOKUP}\n\t\t\tstreetRaw = envMapColor.rgb * envMapIntensity;`);
+  .replace('vec3 getIBLRadiance(', 'uniform float streetMirror;\n\tvec3 streetRaw = vec3( 0.0 );\n\n\tvec3 getIBLRadiance(')
+  .replace(LOOKUP, `float streetRough = roughness;\n\t\t\t${SOFT_LOOKUP}\n\t\t\t${LOOKUP.replace('roughness )', 'streetRough )')}\n\t\t\tstreetRaw = envMapColor.rgb * envMapIntensity;`);
 
 /**
  * What a smooth surface mirrors, put in place of that flat tone: `level`, the radiance the city's light gives the
@@ -25,7 +31,6 @@ const CHUNK = THREE.ShaderChunk.envmap_physical_pars_fragment
  */
 const STREET = `
 #ifdef USE_ENVMAP
-uniform float streetMirror;
 float streetHash( float n ) { return fract( sin( n * 12.9898 ) * 43758.5453 ); }
 vec3 streetSeen( const in vec3 level, const in vec3 normal, const in vec3 viewDir, const in float rough ) {
   // (A matt surface shows no picture, and on Medium looks none up: interiorLight, mattReflection.)
@@ -72,7 +77,7 @@ vec3 streetSeen( const in vec3 level, const in vec3 normal, const in vec3 viewDi
   sharp *= 1.0 - smoothstep( 0.08, 0.25, max( crowd.x, crowd.y ) );
   vec2 pane = abs( fract( grid ) - 0.5 );
   float panes = smoothstep( 0.29, 0.21, pane.x ) * smoothstep( 0.33, 0.25, pane.y ) * sharp;
-  front *= 1.0 - 0.6 * panes;
+  front *= 1.0 - 0.42 * panes;
   #if defined( GTA7_LAMPS )
   if ( GTA7_LAMPS.x > 0.0 ) {
     // After dark: some of the windows, and the lamps along the kerb, drawn over the car as it passes under them.
@@ -107,18 +112,33 @@ export const PAINT = { roughness: 0.42, metalness: 0.35, clearcoat: 1, clearcoat
  */
 export const COAT = `#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
+material.clearcoat *= 1.0 - paintSeam;
 // (A light colour drowns what the lacquer mirrors, which black shows at once.)
 material.clearcoatF0 = vec3( 0.1 + 0.05 * smoothstep( 0.02, 0.2, max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) ) );
+// (A probe's sky is the bare blue one, without the haze the scene's map has: at that strength red paint went violet.)
+#ifdef USE_ENVMAP
+if ( streetMirror < 0.5 ) material.clearcoatF0 = vec3( 0.07 );
+#endif
 material.specularColor *= 0.15;
 material.specularColorBlended = mix( material.specularColor, diffuseColor.rgb, metalnessFactor );
 material.diffuseContribution *= mix( 0.45, 0.82, smoothstep( 0.0, 0.75, abs( dot( normal, normalize( vViewPosition ) ) ) ) );
+#endif`;
+/** The vertex tone of a body's shut lines, which are part of the paint: a dark gap close by, gone from 15 m on. */
+export const SEAM_TONE = 0.03;
+const SEAM = `#include <color_fragment>
+float paintSeam = 0.0;
+#if defined( USE_CLEARCOAT ) && defined( USE_COLOR )
+if ( vColor.r < ${(SEAM_TONE * 2).toFixed(2)} ) {
+  paintSeam = 1.0 - smoothstep( 7.0, 15.0, length( vViewPosition ) );
+  diffuseColor.rgb *= mix( ${(1 / SEAM_TONE).toFixed(2)}, 0.25, paintSeam );
+}
 #endif`;
 export const PAINT_PROGRAM = 'vehicle-paint';
 
 /** The paint's shader patch (onBeforeCompile): the street it mirrors. */
 export function paintPatch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
   mirrorStreet(shader, this);
-  shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', COAT);
+  shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', SEAM).replace('#include <lights_physical_fragment>', COAT);
 }
 
 /** Patches a lit material's shader (in its onBeforeCompile) so it mirrors a street; `m`: the material being compiled. */
