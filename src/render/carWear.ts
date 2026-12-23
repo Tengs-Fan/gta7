@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import type { Vehicle } from '../sim/entities';
-import { DENT_NORMAL, DENT_PARS, DENT_VERTEX, dentUniforms, setDents, type DentUniforms } from './carDents';
+import { DENT_COLOR, DENT_NORMAL, DENT_PARS, DENT_VERTEX, dentUniforms, setDents, type DentUniforms } from './carDents';
 import { PANES } from './carGlass';
 import { PANEL, PANEL_VERTEX, PANELS, type PanelLines } from './carPanels';
 import { mirrorStreet } from './streetMirror';
@@ -104,8 +104,8 @@ export const WEAR_VARYINGS = {
 /** The worn paint's shader patch: the street it mirrors, loose panels, dirt, and scrapes down to primer and metal. */
 function wearPatch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
   mirrorStreet(shader, this);
-  const { wearCells, wearDirt, wearSize, panelPose, dentCount, dentAt, dentIn, dentBy, dentSides } = wearOf(this);
-  Object.assign(shader.uniforms, { wearCells, wearDirt, wearSize, panelPose, dentCount, dentAt, dentIn, dentBy, dentSides });
+  const { wearCells, wearDirt, wearSize, panelPose, dentCount, dentAt, dentIn, dentBy, dentSeed } = wearOf(this);
+  Object.assign(shader.uniforms, { wearCells, wearDirt, wearSize, panelPose, dentCount, dentAt, dentIn, dentBy, dentSeed });
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${PANEL_VERTEX.pars}\n${WEAR_VARYINGS.pars}\n${DENT_VERTEX.pars}`)
     .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${WEAR_VARYINGS.normal}\n${DENT_VERTEX.normal}\n${PANEL_VERTEX.normal}`)
@@ -138,6 +138,7 @@ if ( vColor.r > 0.5 ) {
     diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.32, 0.32, 0.31 ), diffuseColor.rgb, 0.25 ), wearScraped.x );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.42, 0.43 ), wearScraped.y );
   }
+  ${DENT_COLOR}
   wearDirty = wearFilm();
   diffuseColor.rgb = mix( diffuseColor.rgb, ${WEAR_DUST}, wearDirty.x * 0.82 );
   diffuseColor.rgb = mix( diffuseColor.rgb, ${WEAR_MUD}, wearDirty.y );

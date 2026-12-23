@@ -583,17 +583,17 @@ export function dentRadius(d: DentLike): number {
 }
 
 /**
- * How a panel takes a blow. It is pushed in as flat facets that meet in creases (a pyramid with its point beaten flat, its
- * DENT_SIDES sides turned by where it was hit), by `amount`: 3 cm for a knock, 11 for a hard crash, 24 at the most. From a
- * depth of 10 cm (fully at 27 cm: `fold`) it also folds along creases across the push, what lies along the push buckles up in
- * ridges, and before a car's end the lid rises in one fold across it.
+ * How sheet metal takes a blow. A knock bows it in softly. From a depth of 10 cm (fully at 20 cm: `fold`) it is beaten in:
+ * a hollow of uneven outline with steep walls and a raised lip, crossed by a few long curved creases that stand out of it,
+ * and before a car's end the lid rises in one fold across it. It goes in by `amount`, 0.6 of the depth the simulation gives,
+ * more and over a broader hollow for the hardest (from 20 cm, fully at 30: `wide`).
  * The paint's shader works the same function out at every pixel (carDents.ts), so its creases are as sharp as the metal's
  * whatever the mesh; a change here is one there.
  */
-export const DENT_SIDES = 6;
-/** Keeps the pyramid's corners within the reach (1 / cos of half the widest angle between two sides). */
-export const DENT_CORNER = 1.34;
-export const DENT = { rim: 0.15, flat: 1.3, round: 0.01, foldIn: 0.3, foldUp: 0.35, foldK: 11, foldLean: 2.5, ridgeK: 12, ridgeSkew: 3, lift: 0.55, liftAt: 0.42, liftWide: 0.36 } as const;
+export const DENT = {
+  amount: 0.6, more: 0.25, wobble: 1.1, wobbleK: 2.6, wall0: 0.2, wall1: 0.55, wall2: 0.17, bowl: 0.4, lip: 0.16, lipAt: 0.68, lipWide: 0.24,
+  crease: 0.034, creaseUp: 0.05, creaseK: 7.5, creaseL: 2.3, round: 0.003, lift: 0.55, liftAt: 0.42, liftWide: 0.36,
+} as const;
 
 /** A dent as the skin is bent by it. */
 export interface Blow {
@@ -607,36 +607,47 @@ export interface Blow {
   r: number;
   amount: number;
   fold: number;
+  wide: number;
   /** How high the lid's fold rises (0 but at a car's ends). */
   lift: number;
-  turn: number;
-  /** The sides' directions in the panel, DENT_SIDES pairs (across, up). */
-  sides: Float32Array;
+  /** The creases' run in the panel (cosine and sine), and the dent's own noise. */
+  runX: number;
+  runY: number;
+  seed: number;
 }
 
 export function blowOf(d: DentLike): Blow {
   const roof = d.nx === 0 && d.nz === 0;
-  const fold = roof ? 0 : Math.min(1, Math.max(0, (d.depth - 0.1) / 0.17));
-  const turn = Math.abs(d.lx * 37.7 + d.lz * 91.3 + d.ly * 13.1) % 6.28;
-  const sides = new Float32Array(DENT_SIDES * 2);
-  for (let i = 0; i < DENT_SIDES; i++) {
-    const a = turn + (i * Math.PI * 2) / DENT_SIDES + 0.2 * Math.sin(5 * turn + i * 2.4);
-    sides[i * 2] = Math.cos(a);
-    sides[i * 2 + 1] = Math.sin(a);
-  }
+  const fold = Math.min(1, Math.max(0, (d.depth - 0.1) / 0.1));
+  const wide = Math.min(1, Math.max(0, (d.depth - 0.2) / 0.1));
+  // (To the centimetre, as dents cross to the other players.)
+  const seed = (Math.round(d.lx * 100) * 7 + Math.round(d.lz * 100) * 13 + Math.round(d.ly * 100) * 29) & 1023;
+  const turn = 0.5 + (seed % 17) * 0.13;
   return {
-    x: d.lx, y: d.ly, z: d.lz, ix: d.nx, iy: roof ? -1 : 0, iz: d.nz, r: 0.6 + d.depth, amount: roof ? d.depth : d.depth * (0.35 + 0.25 * fold), fold,
-    lift: Math.abs(d.nz) > 0.7 ? DENT.lift * d.depth * fold : 0, turn, sides,
+    x: d.lx, y: d.ly, z: d.lz, ix: d.nx, iy: roof ? -1 : 0, iz: d.nz, r: 0.6 + d.depth, amount: d.depth * (roof ? 1 : DENT.amount + DENT.more * wide), fold, wide,
+    lift: Math.abs(d.nz) > 0.7 ? DENT.lift * d.depth * fold : 0, runX: Math.cos(turn), runY: Math.sin(turn), seed,
   };
 }
 
-/** A row of folds as a height 0..1, its creases rounded so that a normal turns through them. */
-function folds(sin: number): number {
-  return Math.sqrt(sin * sin + 0.02);
+function lattice(i: number, j: number, seed: number): number {
+  let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(seed, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) & 0xffff) / 65535;
 }
-/** 0 up to 0, then rising to 1 at 1, starting softly. */
-function rise(k: number): number {
-  return k <= 0 ? 0 : (k * k * (1 + DENT.rim)) / (k + DENT.rim);
+/** Smooth noise 0..1 on a unit lattice. */
+function noise(x: number, y: number, seed: number): number {
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  let u = x - i;
+  let v = y - j;
+  u *= u * (3 - 2 * u);
+  v *= v * (3 - 2 * v);
+  const a = lattice(i, j, seed);
+  const c = lattice(i, j + 1, seed);
+  return (a + (lattice(i + 1, j, seed) - a) * u) * (1 - v) + (c + (lattice(i + 1, j + 1, seed) - c) * u) * v;
+}
+function ease(k: number): number {
+  return k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k);
 }
 
 let movedX = 0;
@@ -653,23 +664,25 @@ function move(x: number, y: number, z: number, blows: readonly Blow[]): boolean 
     const dz = z - b.z;
     const along = dx * b.ix + dy * b.iy + dz * b.iz;
     const deep = along > DENT_SLACK ? along - DENT_SLACK : 0;
-    if (deep >= b.r || dx * dx + dy * dy + dz * dz >= 2.6 * b.r * b.r) continue;
     const roof = b.iy !== 0;
     const across = roof ? dx : dx * b.iz - dz * b.ix;
     const up = roof ? dz : dy;
-    let side = 0;
-    for (let i = 0; i < DENT_SIDES; i++) {
-      const s = across * b.sides[i * 2]! + up * b.sides[i * 2 + 1]!;
-      if (s > side) side = s;
-    }
-    const k = 1 - Math.hypot(side * DENT_CORNER, deep) / b.r;
-    if (k > 0) {
-      const t = rise(k) * DENT.flat;
-      const w = b.amount * 0.5 * (t + 1 - Math.sqrt((t - 1) * (t - 1) + DENT.round));
-      let push = w - b.amount * 0.5 * (1 - Math.sqrt(1 + DENT.round));
+    const far = Math.sqrt(across * across + up * up + deep * deep) / b.r;
+    if (far < 1) {
+      // The hollow: round for a knock, its outline uneven for a blow.
+      const at = far * (1 + DENT.wobble * b.fold * (1 - far) * (noise(across * DENT.wobbleK, (up + deep) * DENT.wobbleK, b.seed) - 0.5));
+      const k = 1 - at;
+      const wall = 1 - ease((at - DENT.wall0 - DENT.wall2 * b.wide) / (DENT.wall1 - DENT.wall0));
+      const lip = ease(1 - Math.abs(at - DENT.lipAt) / DENT.lipWide);
+      let push = b.amount * (k * k * (1 - b.fold * (1 - DENT.bowl)) + b.fold * ((1 - DENT.bowl) * wall - DENT.lip * lip));
       if (b.fold > 0) {
-        push += w * b.fold * DENT.foldIn * (folds(Math.cos(DENT.foldK * across + DENT.foldLean * up + b.turn)) - 0.5);
-        movedY += w * b.fold * DENT.foldUp * folds(Math.sin(DENT.ridgeK * along + DENT.ridgeSkew * across));
+        // Creases: where stretched noise crosses its middle, sharp and curved.
+        const p = across * b.runX + (up + deep) * b.runY;
+        const q = (up + deep) * b.runX - across * b.runY;
+        const n = 2 * noise(p * DENT.creaseL + 20, q * DENT.creaseK + 20, b.seed + 7) - 1;
+        const c = b.fold * ease((k - 0.06) * 1.7) * (1 - 2 * Math.sqrt(n * n + DENT.round));
+        push -= DENT.crease * c;
+        movedY += DENT.creaseUp * c * Math.min(1, Math.max(0, along) / 0.2);
       }
       movedX += b.ix * push;
       movedY += b.iy * push;
@@ -678,11 +691,10 @@ function move(x: number, y: number, z: number, blows: readonly Blow[]): boolean 
     }
     // (The lid lies just over the blow: a van's nose rises further up, and stays.)
     if (b.lift > 0 && dy > -0.05 && dy < 0.6) {
-      const ridge = rise(1 - Math.sqrt((along - DENT.liftAt) ** 2 + 0.0016) / DENT.liftWide);
-      const wide = rise(1 - Math.abs(across) / (0.9 * b.r));
+      const ridge = ease(1 - Math.sqrt((along - DENT.liftAt) ** 2 + 0.0016) / DENT.liftWide);
+      const wide = ease(1 - Math.abs(across) / (0.9 * b.r));
       if (ridge > 0 && wide > 0) {
-        const top = Math.min(1, (dy + 0.05) / 0.15, (0.6 - dy) / 0.25);
-        movedY += b.lift * ridge * wide * top * top * (3 - 2 * top);
+        movedY += b.lift * ridge * wide * ease((dy + 0.05) / 0.15) * ease((0.6 - dy) / 0.25);
         any = true;
       }
     }
