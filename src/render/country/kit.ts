@@ -55,7 +55,7 @@ export class PlacesKit {
   /** Adds every place as a mesh of its own (shadow-casting, culled as a whole), all with one material, and the dirt. */
   finish(view: CountryView): void {
     const surfaces = view.city.ground;
-    const dirtMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt')), 'plain'));
+    const dirtMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt'), true), 'plain'));
     dirtMat.polygonOffset = true;
     dirtMat.polygonOffsetFactor = -1;
     dirtMat.polygonOffsetUnits = -1;

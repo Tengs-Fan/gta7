@@ -20,7 +20,8 @@ import { CanyonLight } from './canyonLight';
 import { nightSources } from './streetLighting';
 import { nearestFirst } from './drawOrder';
 import { installInteriorLight, interiorsOf, wallFieldOf, wallFieldTexture } from './interiorLight';
-import { LightSprites, BLOOM_THRESHOLD, STREAK_RANGE, type LampGlow } from './lightSprites';
+import { shopOpenAt } from './city/storefronts';
+import { LightSprites, BLOOM_THRESHOLD, STREAK_RANGE, WET_LIGHTS, type LampGlow } from './lightSprites';
 import { LocalReflections } from './localReflections';
 import { StreetLighting } from './streetLighting';
 import { damp } from '../core/math';
@@ -32,6 +33,7 @@ import { swimRipples } from './foamRings';
 import { ThrowView } from './throwView';
 import { Environment } from './environment';
 import { FinishPass, rushAt } from './finishPass';
+import { WaterMirrorPass } from './waterMirror';
 import { gradeAt, type Grade, installAgxLook } from './grade';
 import { MarkerView } from './markers';
 import { MonorailView } from './monorail';
@@ -99,6 +101,10 @@ const MEDIUM_SHADOW_BIAS = -0.06 / SHADOW_DEPTH;
 const MEDIUM_NORMAL_BIAS = 0.08;
 /** A street lamp's wet-road streak against its halo's colour: the lamp's own light pool already brightens the road. */
 const LAMP_STREAK = 0.3;
+/** A lit shop front in the wet ground: its colour (linear), how wide its glow is (m) and how far off it still shows (m). */
+const SHOP_STREAK = [0.4, 0.33, 0.24] as const;
+const SHOP_STREAK_SIZE = 1.5;
+const SHOP_STREAK_RANGE = 45;
 
 /**
  * Brightness 0..1 of a lightning flash `t` seconds after the strike: a bright stroke, a dip, a second stroke fading
@@ -286,6 +292,8 @@ export class GameRenderer {
   private readonly shotFrom = new THREE.Vector3();
   private readonly smokeFrom = new THREE.Vector3();
   private finish: FinishPass | null = null;
+  /** Keeps the last frame for still water to mirror (High and Medium). */
+  private waterMirror: WaterMirrorPass | null = null;
   private readonly gradeNow: Grade = gradeAt(17.5);
   private localReflections: LocalReflections | null = null;
   private readonly reflectionPosition = new THREE.Vector3();
@@ -410,6 +418,7 @@ export class GameRenderer {
     this.rain = new Rain(this.cover);
     this.scene.add(this.rain.mesh);
     this.city.wet.setCover(this.rain.cover, this.rain.coverRect);
+    this.city.wet.mirror(this.lightSprites.wetLights, this.env.sea);
 
     // After the sun (added by Environment), so three orders the cascade second among the shadowed directional lights.
     this.scene.add(this.nearCascade.light, this.nearCascade.light.target);
@@ -678,6 +687,7 @@ export class GameRenderer {
     this.monorail.setGlow(t.railGlow);
     this.rain.setCount(this.software ? SOFTWARE_RAIN_DROPS : t.rainDrops);
     this.city.wet.setMode(t.wetGround);
+    this.lightSprites.wetLimit = t.pointLights === 'all' ? WET_LIGHTS : t.pointLights === 'few' ? 14 : 8;
     const maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
     this.city.setAnisotropy(this.software ? 'software' : q, maxAnisotropy);
     this.city.setQuality(q, maxAnisotropy, this.software);
@@ -734,7 +744,12 @@ export class GameRenderer {
       this.finish?.dispose();
       this.finish = null;
     }
-    this.renderer.setEffects([this.contactShadows, this.air, this.bloom, this.finish].filter((p) => p !== null));
+    if (this.hdr && this.quality !== 'low') this.waterMirror ??= new WaterMirrorPass(this.cameraCtl.camera, this.world.layout.water.flatMap((w) => w.rects), this.env.sea);
+    else {
+      this.waterMirror?.dispose();
+      this.waterMirror = null;
+    }
+    this.renderer.setEffects([this.contactShadows, this.air, this.waterMirror, this.bloom, this.finish].filter((p) => p !== null));
   }
 
   /** Debug override of FinishPass until the next setQuality. A vignette of null returns it to the time of day. */
@@ -1236,8 +1251,22 @@ export class GameRenderer {
       this.offerLampStreaks();
       // By day the sky-lit road outshines a signal's reflection (streaks scale with the dark too).
       if (lights > 0.05) this.streetLighting.offerSignalStreaks(ls, cam.position, sim.time);
+      if (lights > 0.05) this.offerShopStreaks(sim.clock.hours);
+      const e = cam.matrixWorld.elements;
+      ls.look.set(-e[8]!, -e[10]!).normalize();
     }
     ls.finish((x, z) => sim.world.groundHeight(x, z));
+  }
+
+  /** Shop fronts that are lit, for the wet ground's wide faint glows. */
+  private offerShopStreaks(hours: number): void {
+    const cam = this.cameraCtl.camera.position;
+    for (const f of this.city.storefronts.values()) {
+      const dx = f.x - cam.x;
+      const dz = f.z - cam.z;
+      if (dx * dx + dz * dz > SHOP_STREAK_RANGE * SHOP_STREAK_RANGE || !shopOpenAt(f.shop, f.seed, hours)) continue;
+      this.lightSprites.offerStreakLight(f.x, 2, f.z, SHOP_STREAK[0], SHOP_STREAK[1], SHOP_STREAK[2], SHOP_STREAK_SIZE);
+    }
   }
 
   /** Street lamps that are lit and standing, for wet-road streaks (LightSprites keeps the nearest). */
@@ -1332,9 +1361,11 @@ export class GameRenderer {
     const rain = weather?.rain ?? 0;
     this.city.wet.update(this.wet, rain, this.time);
     this.lightSprites.wet = this.wet;
+    if (this.waterMirror) this.waterMirror.wet = this.wet;
     this.renderer.getDrawingBufferSize(this.bufferSize);
     this.rain.update(dt, cam.position, rain, weather?.wind ?? NO_WIND, this.env.smokeLight, (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / Math.max(1, this.bufferSize.y));
     const night = this.env.night;
+    this.city.wet.uniforms.uWetNight.value = night;
     this.lightSprites.haze.update(night, rain, this.bufferSize.y / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));
     this.streetLighting.update(cam.position, night, dt);
     this.lampShadows.update(subject ? this.tmpV.set(subject.x, subject.y + 1, subject.z) : cam.position);
@@ -1508,6 +1539,7 @@ export class GameRenderer {
     this.air?.dispose();
     this.contactShadows?.dispose();
     this.finish?.dispose();
+    this.waterMirror?.dispose();
     this.lightSprites.dispose();
     this.footShadows.dispose();
     this.wallField?.dispose();

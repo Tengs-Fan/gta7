@@ -285,7 +285,7 @@ export function buildGround(view: CityView): void {
   const wet = view.wet;
   // The city's beach, its promenade along the west edge: High's trodden sand and footprint trails.
   surfaces.uniforms.uGroundBeach.value.set(b.beachStartX, b.landMinZ, b.beachEndX, b.landMaxZ);
-  view.add(setGroundAttribute(walk.build(), walkRanges, NO_RECT), surfaces.patch(wet.patch(surfaces.material('kerb')), 'kerb'), { name: 'sidewalks' });
+  view.add(setGroundAttribute(walk.build(), walkRanges, NO_RECT), surfaces.patch(wet.patch(surfaces.material('kerb'), false, false), 'kerb'), { name: 'sidewalks' });
   view.add(setGroundAttribute(curbs.build(), []), surfaces.patch(wet.patch(surfaces.material('curb')), 'curb'), { name: 'curbs' });
   // Boards gone grey in the sun and salt.
   const boards = wet.patch(view.surface('wood'));
@@ -296,7 +296,7 @@ export function buildGround(view: CityView): void {
     const detail = DETAIL[tex];
     const m = surfaces.material(detail, tex);
     // Grass soaks the rain up rather than shining.
-    if (k !== 'grass') wet.patch(m);
+    if (k !== 'grass') wet.patch(m, k === 'dirt');
     // The lawns and car parks are the city's own: their High detail reads the attributes only these carry.
     surfaces.patch(m, detail, k === 'grass' || k === 'asphalt');
     m.polygonOffset = true;

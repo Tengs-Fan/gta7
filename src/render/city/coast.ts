@@ -48,7 +48,7 @@ export function buildCoast(view: CityView): void {
   // Wet sand along the waterline, ripples and the surf's lace (the detail patch); the sand stays dry under rain.
   const sandMat = view.ground.patch(view.ground.material('sand'), 'sand');
   view.add(setGroundAttribute(sand.build(), []), sandMat, { name: 'beach' });
-  view.add(walls.build(), view.surface('concrete', 1, 3), { name: 'quay' });
+  view.add(walls.build(), waterline(view.surface('concrete', 1, 3)), { name: 'quay' });
 
   // The bridges over the canal and the bays: concrete slabs (the road's asphalt is drawn on the carriageway), each
   // footway's parapet a balustrade on its collider (bridgeParapet), the lookout's rail the same. One mesh to each bridge
@@ -263,6 +263,23 @@ export function bridgeParapet(g: GeoBuilder, r: Rect, y: number): void {
 /** A stretch of Azura Point's shore, round the bluff: a cliff. Smuggler's Key, a headland at the curb's height, has quay walls. */
 function onBluff(bluff: Rise, s: Shore): boolean {
   return s.headland && bluff.within.some((r) => rectContains(r, (s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, 1));
+}
+
+/** What the water leaves on a wall that stands in it: black weed up to the waterline, a green-brown stain over it, a pale line of salt. */
+function waterline(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vStain;').replace('#include <project_vertex>', '#include <project_vertex>\nvStain = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vStain;').replace('#include <map_fragment>', `#include <map_fragment>
+  {
+    float along = vStain.x + vStain.z;
+    // How high over the water, by a tide mark that wanders and runs down the wall in streaks.
+    float up = vStain.y - ${WATER_Y.toFixed(1)} - 0.07 * sin( along * 0.9 ) - 0.05 * sin( along * 2.7 + 1.3 ) - 0.04 * sin( along * 9.1 );
+    diffuseColor.rgb *= mix( vec3( 0.16, 0.19, 0.12 ), vec3( 1.0 ), smoothstep( 0.05, 0.42, up ) );
+    diffuseColor.rgb *= 1.0 - 0.35 * ( 1.0 - smoothstep( 0.35, 0.95, up ) ) * ( 0.6 + 0.4 * sin( along * 5.3 ) * sin( along * 1.7 ) );
+  }`);
+  };
+  mat.customProgramCacheKey = () => 'gta7-waterline';
+  return mat;
 }
 
 /** The quay walls along every stretch of shore but Azura Point's (its cliffs), each facing out over the water. */

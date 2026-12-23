@@ -853,7 +853,7 @@ export class FarmsView {
       }
       driveStrip(drive, 2);
     }
-    view.add(dirt.build(), withDirtScan(view.city.wet.patch(new THREE.MeshStandardMaterial({ map: groundTexture('dirt'), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }))), { name: 'farm-dirt', split: false });
+    view.add(dirt.build(), withDirtScan(view.city.wet.patch(new THREE.MeshStandardMaterial({ map: groundTexture('dirt'), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), true)), { name: 'farm-dirt', split: false });
 
     // The windpumps' wheels (the county's and the ranch's): eighteen sails round a rim, facing +z on its hub over the tower.
     const wg = new GeoBuilder(true);

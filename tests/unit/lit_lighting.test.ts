@@ -288,7 +288,7 @@ describe('street-lamp haze', () => {
 });
 
 describe('wet-road reflections in their light\'s colour', () => {
-  /** The colour of the streak LightSprites lays for one light of colour c. */
+  /** The colour the wet ground mirrors for one light of colour c. */
   function streakOf(c: readonly [number, number, number]): THREE.Color {
     const ls = new LightSprites();
     ls.wet = 1;
@@ -298,8 +298,7 @@ describe('wet-road reflections in their light\'s colour', () => {
     ls.finish(() => 0);
     expect(ls.counts.streaks).toBe(1);
     const out = new THREE.Color();
-    ls.streaks.getColorAt(0, out);
-    return out;
+    return out.fromArray(ls.wetLights.uWetLightC.value);
   }
 
   it('keeps the hue (within 20 degrees) and at least half the saturation of white, sodium, tail-lamp and signal lights', () => {
