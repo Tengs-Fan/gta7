@@ -241,11 +241,11 @@ export const SCENES = {
   // Those whose clothes are dyed, a row of them in new colours: no patch of the shirt's on the trousers.
   // The street as it is at noon by the shops at `poi`: every 2 s through the eyes of whoever walks there with the most people 3 to
   // 15 m before him, and who they are: how far, whose body, how fast, where in his stride, what he is about.
-  ...Object.fromEntries([['bank', 'Bank'], ['vera', 'Vera'], ['guns_west', 'West']].map(([poi, name]) => [`passers${name}`, {
-    fov: 50, frames: 6, cols: 2, size: [1600, 900], every: 120, warm: 0,
+  ...Object.fromEntries([['bank', 'Bank', 1], ['vera', 'Vera', 1], ['guns_west', 'West', 1], ['bank', 'BankFull', 4], ['guns_west', 'WestFull', 4]].map(([poi, name, full]) => [`passers${name}`, {
+    fov: full > 1 ? 36 : 50, frames: 6, cols: 2, size: [1600, 900], every: 120, warm: 0,
     setup: new Function('k', `
       const { sim, g } = k; const p = sim.player; const q = g.poi('${poi}');
-      sim.ambient = true; g.setTime(12); g.teleport(q.x, q.z); sim.populate(); k.log = [];
+      sim.ambient = true; k.wasDense ??= sim.peds.density; sim.peds.density = k.wasDense * ${full}; g.setTime(12); g.teleport(q.x, q.z); sim.populate(); k.log = [];
       for (let i = 0; i < 900; i++) k.tick();
       k.pick = () => {
         let best = null;
@@ -272,6 +272,26 @@ export const SCENES = {
         k.log.push(`${f / 60}s: ${row.length} | ` + row.join(' | '));
       }
       if (f % 120 === 90) k.pick();
+      if (f % 120 === 60) {
+        // Of those on foot within 45 m: doubles of somebody within 20 m of them, pairs side by side in step, and what they do.
+        const on = k.sim.characters.filter((c) => !c.isPlayer && !c.vehicle && c.alive && Math.hypot(c.pos.x - k.home.x, c.pos.z - k.home.z) < 45).map((c) => ({ c, s: k.R.crowd.avatars.states.get(c) })).filter((e) => e.s?.body);
+        const n = { all: on.length, walk: 0, doubles: 0, abreast: 0, step: 0, phone: 0, act: 0, gaze: 0 };
+        // (How far his left foot is before his right, in strides' own metres.)
+        const apart = ({ c, s }) => { const [l, r] = [s.body.p[16], s.body.p[20]]; return (l.x - r.x) * Math.sin(c.heading) + (l.z - r.z) * Math.cos(c.heading); };
+        for (const e of on) {
+          const { c, s } = e;
+          const w = c.speed > 0.5; n.walk += w; n.phone += s.body.phone > 0.5 || s.body.reads > 0.5; n.act += !!c.act && c.act !== 'none'; n.gaze += s.body.gaze > 0.3;
+          let twin = false;
+          for (const o of on) {
+            if (o.c === c) continue;
+            const d = Math.hypot(o.c.pos.x - c.pos.x, o.c.pos.z - c.pos.z);
+            twin ||= d < 20 && o.s.person === s.person;
+            if (o.c.id > c.id && w && o.c.speed > 0.5 && d < 2 && Math.cos(o.c.heading - c.heading) > 0.9) { n.abreast++; if (Math.abs(apart(o) - apart(e)) < 0.12) n.step++; }
+          }
+          n.doubles += twin;
+        }
+        k.log.push(JSON.stringify(n).replaceAll('"', ''));
+      }
     },
   }])),
   // Put somewhere else in one frame, standing: 4 m to the side, then turned about, every frame of it.
