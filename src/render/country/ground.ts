@@ -16,7 +16,7 @@ import { NO_RECT, setGroundAttribute } from '../city/surfaces';
 import { GeoBuilder, type UvMode } from '../geo';
 import { COUNTRY_CELL } from '../quality';
 import type { CountryView } from './index';
-import { LAND_STEP as LAND_STEP_M, landMap, landPatch, landTexture } from './land';
+import { LAND_STEP as LAND_STEP_M, landMap, landPatch, landScan, landTexture } from './land';
 
 /** Lattices (m) of the near mesh where a rise reaches its cell and elsewhere (the beaches), and of the far mesh. */
 const SLOPE_STEP = 2;
@@ -83,10 +83,12 @@ export function buildCountryGround(view: CountryView): void {
   const fog = view.city.buildingU;
   // The land's own shading (land.ts) over the grass, from a map of what grows where; the lake's beach is mud and pebbles.
   const map = landMap(view);
+  view.landMap = map;
   const u = {
     uLandMap: { value: landTexture(map) as THREE.Texture },
     uLandBox: { value: new THREE.Vector4(map.box.minX, map.box.minZ, 1 / (map.w * LAND_STEP_M), 1 / (map.h * LAND_STEP_M)) },
     uGroundNoise: surfaces.uniforms.uGroundNoise,
+    uLandScan: { value: landScan() },
   };
   const grassMat = withTerrainFog(landPatch(surfaces.material('grass'), u, false, view.software), fog);
   const sandMat = withTerrainFog(surfaces.patch(surfaces.material('sand'), 'sand'), fog);

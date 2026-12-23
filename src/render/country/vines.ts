@@ -7,6 +7,8 @@
 // fields' crops, which the headlights light by their own rule at night (render/lightSprites.ts lightGround).
 
 import * as THREE from 'three';
+import { assets } from '../assets';
+import { LEAF_ATLAS_ID } from '../foliage';
 import { Rng } from '../../core/rng';
 import { VINE_ROWS, VINE_SEG, type VineSegment, type Vineyard } from '../../world/country/valley';
 import { GeoBuilder } from '../geo';
@@ -73,7 +75,22 @@ function vineTexture(): THREE.Texture {
     }
   }
   // The foliage: a clump of leaves above the cordon, narrower at its foot and ragged at its top, with gaps either side of it.
-  for (let k = 0; k < 120; k++) {
+  const scan = assets.texture(LEAF_ATLAS_ID);
+  const sheet = scan?.image as (CanvasImageSource & { width: number }) | undefined;
+  for (let k = 0; k < 150 && sheet; k++) {
+    // Off the scan: sprays laid from the shade outwards, the lit ones last.
+    const y = rng.range(16, m(0.8));
+    const half = 44 + 56 * Math.sin((Math.min(1, (m(0.8) - y) / 40) * Math.PI) / 2);
+    const s = rng.range(34, 56) * (k < 60 ? 1.25 : 1);
+    const t = rng.int(0, 3);
+    const a = rng.range(0, Math.PI * 2);
+    ctx.filter = `brightness(${k < 60 ? 0.55 : rng.range(1, 1.5).toFixed(2)}) saturate(0.95)`;
+    ctx.setTransform(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 128 + rng.range(-half, half) * Math.sqrt(rng.next()), y);
+    ctx.drawImage(sheet, ((t % 2) * sheet.width) / 2, (Math.floor(t / 2) * sheet.width) / 2, sheet.width / 2, sheet.width / 2, -s / 2, -s / 2, s, s);
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.filter = 'none';
+  for (let k = 0; k < 120 && !sheet; k++) {
     const y = rng.range(6, m(0.85));
     const half = 38 + 52 * Math.sin((Math.min(1, (m(0.85) - y) / 40) * Math.PI) / 2);
     leaf(128 + rng.range(-half, half) * Math.sqrt(rng.next()), y, rng.range(8, 14), rng.int(80, 150));

@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
+import { hashInts } from '../../world/layout';
 import { canvas, toTexture } from '../textures/misc';
 
 /** The pine's skirts of needles: from the lowest, its hem's height over the foot, its radius there and its height. */
@@ -212,6 +213,129 @@ function boundShapes(g: THREE.BufferGeometry): void {
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, mid, 0), Math.max(...pts.map(([r, y]) => Math.hypot(r, y - mid))));
 }
 
+/** The scanned conifer's textures: the boughs' sheet (scripts/assets/bake/conifer.py) and the bark. Without them the drawn pine stands. */
+export const CONIFER_ID = 'tex.conifer.albedo';
+export const PINE_BARK_ID = 'tex.pine_bark.albedo';
+/** The sheet: a bough, foot left, over its upper half; a treetop, foot down, at the lower left; a dead bough, foot left, at the lower right. */
+const SHEET = { bough: [0.004, 0.505, 0.996, 0.995], top: [0.01, 0.002, 0.49, 0.49], dead: [0.502, 0.01, 0.99, 0.49] } as const;
+/** Boughs of the near model and of the far one. */
+const BOUGHS = 62;
+const BOUGHS_FAR = 30;
+
+/**
+ * The pine off the scan: a barked trunk, BOUGHS boughs round it by the golden angle over shaded twigs that close the crown, each a card folded along its rib so it
+ * shows from the side as well as from above, long and drooping low down, short and rising near the top, and a treetop on
+ * two crossed cards. The parts and their numbers (aPine) are pineGeometry's, so the same shader gives each tree its age,
+ * its droop and its lean; `far` is half the boughs, broader, each flat.
+ */
+export function coniferGeometry(far = false): THREE.BufferGeometry {
+  const pos: number[] = [], nrm: number[] = [], col: number[] = [], uv: number[] = [], pine: number[] = [];
+  const h = (k: number, salt: number) => hashInts(k, salt, 0x91e) / 4294967296;
+  const v = (p: readonly number[], n: readonly number[], shade: number, u: readonly [number, number], part: number, group: number, tip: number) => {
+    pos.push(p[0]!, p[1]!, p[2]!);
+    const l = Math.hypot(n[0]!, n[1]!, n[2]!);
+    nrm.push(n[0]! / l, n[1]! / l, n[2]! / l);
+    col.push(shade, shade, shade);
+    uv.push(u[0], u[1]);
+    pine.push(part, group, tip);
+  };
+  const base = PINE_TIERS[0]!.y;
+  const top = PINE_H - 0.5;
+  const sides = far ? 4 : 7;
+  for (let k = 0; k < sides; k++) {
+    const at = (j: number, y: number) => {
+      const a = (j / sides) * Math.PI * 2;
+      const r = TRUNK_R[0] + (TRUNK_R[1] - TRUNK_R[0]) * (y / top);
+      return [Math.cos(a) * r, y, -Math.sin(a) * r];
+    };
+    for (const [j, y] of [[k, 0], [k + 1, 0], [k + 1, top], [k, 0], [k + 1, top], [k, top]] as const) {
+      const a = (j / sides) * Math.PI * 2;
+      // Under the crown the trunk is in its shade.
+      v(at(j, y), [Math.cos(a), 0.04, -Math.sin(a)], y > 0 ? 0.36 : 1, [(j / sides) * 2, y / 1.1], TRUNK, 0, 0);
+    }
+  }
+  const count = far ? BOUGHS_FAR : BOUGHS;
+  const [u0, v0, u1, v1] = SHEET.bough;
+  // The heart: the twigs near the trunk that the boughs' cards leave out, the treetop's picture stacked up the crown on
+  // crossed cards in half shade, each stack narrower than the one under it.
+  const [c0, e0, c1, e1] = SHEET.top;
+  const stacks = far ? 3 : 4;
+  for (let k = 0; k < stacks * 2; k++) {
+    const t = Math.floor(k / 2) / stacks;
+    const a = k * (Math.PI / 2 + 0.35);
+    const r = 1.35 * (1 - t) + 0.3;
+    const [x, z, y0, y1] = [Math.cos(a) * r, Math.sin(a) * r, base + t * (PINE_H - base) - 0.1, base + Math.min(1, t + 1.5 / stacks) * (PINE_H - base) - 0.4];
+    const q = [[[-x, y0, -z], c0, e0], [[x, y0, z], c1, e0], [[x, y1, z], c1, e1], [[-x, y1, -z], c0, e1]] as const;
+    for (const i of [0, 1, 2, 0, 2, 3]) v(q[i]![0], [q[i]![0][0], 0.7, q[i]![0][2]], 0.5 + 0.2 * t, [q[i]![1], q[i]![2]], NEEDLES, Math.floor(t * 6.99) / 6, 0);
+  }
+  const mid = (v0 + v1) / 2;
+  for (let k = 0; k < count; k++) {
+    // More of them lower down, where they are long.
+    const t = ((k + 0.5) / count) ** 1.12 * 0.9;
+    const y = base + 0.25 + t * (PINE_H - base);
+    const a = k * 2.39996 + (h(k, 1) - 0.5) * 0.7;
+    const len = (1.68 * (1 - t) ** 0.72 + 0.16) * (0.84 + 0.18 * h(k, 2));
+    // Low boughs hang, high ones reach up; the tip of each lifts a little again.
+    const elev = -0.42 + 0.95 * t + (h(k, 3) - 0.5) * 0.24;
+    const half = Math.max(len, 0.5) * (far ? 0.52 : 0.46);
+    const fold = far ? 0.55 * (k % 2 ? 1 : -1) : 0.75 + 0.35 * h(k, 4);
+    const [cx, cz] = [Math.cos(a), -Math.sin(a)];
+    // Each group of boughs keeps to itself in the shader's turn of the crown, so none of it parts from its place among the others.
+    const group = Math.floor(t * 6.99) / 6;
+    const rib = (f: number): number[] => {
+      const out = 0.03 + Math.cos(elev) * len * f;
+      return [cx * out, y + Math.sin(elev) * len * f + 0.08 * len * f * f, cz * out];
+    };
+    const edge = (f: number, s: number): number[] => {
+      const p = rib(f);
+      const down = far ? Math.sin(fold) * s : -Math.sin(fold);
+      return [p[0]! - cz * s * half * Math.cos(fold), p[1]! + half * down, p[2]! + cx * s * half * Math.cos(fold)];
+    };
+    const put = (p: number[], u: number, w: number, f: number) => {
+      // Rounded over the crown: lit from above and from outside, dark towards the trunk.
+      const depth = Math.min(1, Math.hypot(p[0]!, p[2]!) / (1.7 * (1 - t) + 0.25));
+      v(p, [p[0]! * 0.8, 0.55 + 0.5 * t, p[2]! * 0.8], (0.4 + 0.66 * depth) * (0.88 + 0.24 * h(k, 5)), [u, w], NEEDLES, group, f);
+    };
+    if (far) {
+      const q = [[edge(0, -1), u0, v1, 0], [edge(1, -1), u1, v1, 1], [edge(1, 1), u1, v0, 1], [edge(0, 1), u0, v0, 0]] as const;
+      for (const i of [0, 2, 1, 0, 3, 2]) put(q[i]![0], q[i]![1], q[i]![2], q[i]![3]);
+      continue;
+    }
+    for (const s of [-1, 1]) {
+      const w = s < 0 ? v1 : v0;
+      const q = [[rib(0), u0, mid, 0], [rib(1), u1, mid, 1], [edge(1, s), u1, w, 1], [edge(0, s), u0, w, 0]] as const;
+      for (const i of s < 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) put(q[i]![0], q[i]![1], q[i]![2], q[i]![3]);
+    }
+  }
+  // The treetop.
+  const [a0, b0, a1, b1] = SHEET.top;
+  for (let k = 0; k < 2; k++) {
+    const a = k * Math.PI / 2 + 0.4;
+    const [x, z, y0, y1] = [Math.cos(a) * 0.62, Math.sin(a) * 0.62, PINE_H - 2.3, PINE_H];
+    const q = [[[-x, y0, -z], a0, b0], [[x, y0, z], a1, b0], [[x, y1, z], a1, b1], [[-x, y1, -z], a0, b1]] as const;
+    for (const i of [0, 1, 2, 0, 2, 3]) v(q[i]![0], [q[i]![0][0], 0.8, q[i]![0][2]], 0.95, [q[i]![1], q[i]![2]], NEEDLES, 1, 0);
+  }
+  // Dead boughs under the crown, on the older trees.
+  const [d0, f0, d1, f1] = SHEET.dead;
+  for (let k = 0; k < (far ? 2 : 5); k++) {
+    const a = k * 2.39996 + 0.5;
+    const len = 0.8 + 0.6 * h(k, 7);
+    const y = (k + 0.5) / 5;
+    const [cx, cz] = [Math.cos(a), -Math.sin(a)];
+    const q = [[[cx * 0.1, y - 0.17, cz * 0.1], d0, f0], [[cx * len, y - 0.26, cz * len], d1, f0], [[cx * len, y + 0.02, cz * len], d1, f1], [[cx * 0.1, y + 0.11, cz * 0.1], d0, f1]] as const;
+    for (const i of [0, 1, 2, 0, 2, 3]) v(q[i]![0], [cx * 0.3, 1, cz * 0.3], 0.9, [q[i]![1], q[i]![2]], DEAD_PART, y, 0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('aPine', new THREE.Float32BufferAttribute(pine, 3));
+  g.name = far ? 'pine-far' : 'pine';
+  boundShapes(g);
+  return g;
+}
+
 let pineTex: THREE.Texture | null = null;
 
 /**
@@ -284,8 +408,11 @@ export function pineTexture(): THREE.Texture {
  */
 const PINE_VERTEX = /* glsl */ `
 attribute vec3 aPine;
+#ifndef CONIFER
 attribute vec2 aPineUv;
+#endif
 varying vec2 vPineUv;
+varying float vPinePart;
 // An integer hash of the place's own bits: exact on every GPU, so pineHash below is its twin. (A sine of a place two
 // kilometres out keeps none of its fraction in float32.)
 float pineHash( vec2 p, float k ) {
@@ -373,11 +500,21 @@ const PINE_NORMAL = /* glsl */ `
 }`;
 
 /** Patches a pine material (or its depth material, `depth`) with the tree's shape; the colour pass also takes the texture. */
-function shapePine(shader: THREE.WebGLProgramParametersWithUniforms, depth: boolean): void {
+function shapePine(shader: THREE.WebGLProgramParametersWithUniforms, depth: boolean, bark: THREE.Texture | null): void {
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', `#include <common>\n${PINE_VERTEX}`)
-    .replace('#include <begin_vertex>', `#include <begin_vertex>\n${PINE_SHAPE}\nvPineUv = aPineUv;`);
-  if (depth) return;
+    .replace('#include <common>', `#include <common>\n${bark ? '#define CONIFER\n' : ''}${PINE_VERTEX}`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\n${PINE_SHAPE}\nvPineUv = ${bark ? 'uv' : 'aPineUv'};\nvPinePart = aPine.x;`);
+  if (bark) {
+    // The boughs are the material's own map; the trunk takes the bark in its place.
+    shader.uniforms.uBark = { value: bark };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uBark;\nvarying vec2 vPineUv;\nvarying float vPinePart;')
+      .replace('#include <map_fragment>', depth ? '#include <map_fragment>\nif ( vPinePart < 0.5 ) diffuseColor.a = 1.0;' : 'if ( vPinePart < 0.5 ) diffuseColor.rgb = texture2D( uBark, vPineUv ).rgb * 1.1;\nelse {\n#include <map_fragment>\n}');
+  }
+  if (depth || bark) {
+    if (!depth) shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${PINE_NORMAL}`);
+    return;
+  }
   shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${PINE_NORMAL}`);
   shader.uniforms.uPineTex = { value: pineTexture() };
   shader.fragmentShader = shader.fragmentShader
@@ -386,20 +523,20 @@ function shapePine(shader: THREE.WebGLProgramParametersWithUniforms, depth: bool
 }
 
 /** Chains the pine's shape and texture onto the pines' material (PropsView.buildPines), after its fade and sway. */
-export function patchPine(mat: THREE.Material): void {
+export function patchPine(mat: THREE.Material, bark: THREE.Texture | null = null): void {
   const prior = mat.onBeforeCompile;
   const key = mat.customProgramCacheKey.bind(mat);
   mat.onBeforeCompile = (shader, renderer) => {
     prior.call(mat, shader, renderer);
-    shapePine(shader, false);
+    shapePine(shader, false, bark);
   };
-  mat.customProgramCacheKey = () => `${key()}|gta7-pine-shape`;
+  mat.customProgramCacheKey = () => `${key()}|gta7-pine-shape${bark ? '-scan' : ''}`;
 }
 
 /** The pines' shadow: each tree's own shape, so a young one's shadow is a young one's. */
-export function pineDepthMaterial(): THREE.MeshDepthMaterial {
-  const m = new THREE.MeshDepthMaterial();
-  m.onBeforeCompile = (shader) => shapePine(shader, true);
-  m.customProgramCacheKey = () => 'gta7-pine-depth';
+export function pineDepthMaterial(boughs: THREE.Texture | null = null, bark: THREE.Texture | null = null): THREE.MeshDepthMaterial {
+  const m = new THREE.MeshDepthMaterial(boughs ? { map: boughs, alphaTest: 0.4, side: THREE.DoubleSide } : {});
+  m.onBeforeCompile = (shader) => shapePine(shader, true, bark);
+  m.customProgramCacheKey = () => `gta7-pine-depth${bark ? '-scan' : ''}`;
   return m;
 }

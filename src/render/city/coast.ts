@@ -1,6 +1,7 @@
 // Coast: the sloped beach, quay walls, the headland's cliffs and piers.
 
 import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../core/rng';
 import { BEACH_W, CURB_H, DECK_SLAB, SEABED_Y, WATER_Y } from '../../world/constants';
 import { PARAPET_H, rectContains, sandHeight, type Rect } from '../../world/layout';
@@ -11,6 +12,7 @@ import { GeoBuilder, type RGB } from '../geo';
 import { pilingCentres, PILING_RADIUS } from '../sea';
 import { face, type V } from '../setPieceModels';
 import type { CityView } from './index';
+import { withRockScan } from './rockScan';
 import { setGroundAttribute } from './surfaces';
 
 export function buildCoast(view: CityView): void {
@@ -294,10 +296,21 @@ export function boulder(seed: number, detail: number): THREE.BufferGeometry {
     p.fromBufferAttribute(pos, i);
     let r = 1;
     for (const b of bumps) r += b.length() * Math.max(0, p.dot(b) / b.length()) ** 3 - 0.08;
+    // Finer knocks where the mesh has the points to carry them.
+    if (detail > 1) r += 0.05 * Math.sin(p.x * 7.1 + seed) * Math.sin(p.y * 8.3 + seed * 1.7) + 0.045 * Math.abs(Math.sin(p.z * 5.7 + p.y * 4.1 + seed));
     p.multiplyScalar(r);
     // Flatter than tall, as boulders settle.
     p.y *= 0.62;
     pos.setXYZ(i, p.x, p.y, p.z);
+  }
+  if (detail > 1) {
+    // Rounded: its faces share their corners' normals.
+    g.deleteAttribute('uv');
+    g.deleteAttribute('normal');
+    const smooth = mergeVertices(g, 1e-4);
+    smooth.computeVertexNormals();
+    g.dispose();
+    return smooth;
   }
   g.computeVertexNormals();
   return g;
@@ -340,7 +353,7 @@ function revetments(view: CityView, shore: Shore[]): void {
       tints[k]![v]!.push(new THREE.Color(0x7d766c).multiplyScalar(rng.range(0.75, 1.15)).lerp(new THREE.Color(0x5e564b), rng.next() * 0.5));
     }
   }
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
+  const mat = withRockScan(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }));
   specs.forEach((_, k) => {
     variants[k]!.forEach((g, v) => {
       const list = placed[k]![v]!;
@@ -410,5 +423,5 @@ function cliffs(view: CityView, shore: Shore[], bluff: Rise): void {
       for (let k = 0; k < rows; k++) g.quad(...pts[i]![k]!, ...pts[i + 1]![k]!, ...pts[i + 1]![k + 1]!, ...pts[i]![k + 1]!, [0, 0, 1, 0, 1, 1, 0, 1]);
     }
   }
-  view.add(g.build(), new THREE.MeshStandardMaterial({ color: CLIFF_ROCK, roughness: 0.95, flatShading: true }), { shadow: true, name: 'cliffs' });
+  view.add(g.build(), withRockScan(new THREE.MeshStandardMaterial({ color: CLIFF_ROCK, roughness: 0.95, flatShading: true })), { shadow: true, name: 'cliffs' });
 }

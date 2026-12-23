@@ -37,7 +37,7 @@ import { CORN_H, cornGeometry, cornTexture, headstoneGeometry, HEADSTONE_SHAPES,
 import { speakerGeometry } from './country/driveIn';
 import { applesGeometry, baleTexture, COW_NECK, cowGeometry, cowTexture, farmFenceGeometry, propaneGeometry, scarecrowGeometry } from './country/farmModels';
 import { roadsideAtlas, roadsideGeometry } from './country/roadside';
-import { PINE_H, patchPine, pineDepthMaterial, pineGeometry } from './country/pineModels';
+import { PINE_H, CONIFER_ID, coniferGeometry, patchPine, PINE_BARK_ID, pineDepthMaterial, pineGeometry } from './country/pineModels';
 import { stopSignGeometry } from './country/stopSign';
 import { pumpGeometry } from './country/town';
 
@@ -351,6 +351,43 @@ function collapseSpares(mat: THREE.Material, key: string): void {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nif ( aSpare * aSpareOff > 0.5 ) transformed = vec3( 0.0 );');
   };
   mat.customProgramCacheKey = () => key;
+}
+
+/**
+ * Hot-dip zinc on a signal's steel, by its place on the pole (collapseSpares, patched after it, keys the program): the spangle's crystals
+ * close by, rain streaks down the shaft and road dirt at its foot. The black housings and the yellow tape are left alone.
+ */
+function zinc(mat: THREE.Material): void {
+  const patched = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    patched(shader, renderer);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vZinc;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvZinc = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vZinc;
+float gZinc = 0.0;
+float zHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float zNoise( vec2 p ) {
+  vec2 i = floor( p ); vec2 f = p - i; f *= f * ( 3.0 - 2.0 * f );
+  return mix( mix( zHash( i ), zHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( zHash( i + vec2( 0.0, 1.0 ) ), zHash( i + 1.0 ), f.x ), f.y );
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  float hi = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) );
+  float steel = smoothstep( 0.05, 0.1, hi ) * ( 1.0 - smoothstep( 0.08, 0.2, ( hi - diffuseColor.b ) / max( hi, 0.001 ) ) );
+  vec2 q = vec2( vZinc.x * 1.3 + vZinc.z, vZinc.y );
+  vec2 w = fwidth( q );
+  float crystal = ( zHash( floor( q * 34.0 + 2.0 * zNoise( q * 21.0 ) ) ) - 0.5 ) * ( 1.0 - smoothstep( 0.008, 0.024, max( w.x, w.y ) ) );
+  float streak = zNoise( vec2( q.x * 46.0, q.y * 0.9 ) );
+  float cloud = zNoise( q * vec2( 5.0, 1.7 ) );
+  float foot = exp( - max( vZinc.y, 0.0 ) * 2.6 );
+  vec3 c = diffuseColor.rgb * ( 0.78 + 0.22 * crystal + 0.24 * streak + 0.22 * cloud );
+  c = mix( c, vec3( 0.07, 0.06, 0.05 ), foot * ( 0.35 + 0.4 * cloud ) );
+  diffuseColor.rgb = mix( diffuseColor.rgb, c, steel );
+  gZinc = steel * ( 0.25 * crystal + 0.18 * cloud );
+}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp( roughnessFactor + gZinc, 0.3, 1.0 );');
+  };
 }
 
 /**
@@ -1286,8 +1323,14 @@ export class PropsView {
    */
   private buildPines(pines: number[]): void {
     const rng = new Rng(78);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
-    fadeNearCamera(mat, { shared: this.windUniforms, pivot: new THREE.Vector4(0, 0, 0, PINE_H) });
+    const boughs = assets.texture(CONIFER_ID) ?? null;
+    const bark = boughs ? (assets.texture(PINE_BARK_ID) ?? null) : null;
+    if (boughs && bark) {
+      boughs.wrapS = boughs.wrapT = THREE.ClampToEdgeWrapping;
+      boughs.anisotropy = 4;
+    }
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, ...(bark ? { map: boughs, alphaTest: 0.4 } : {}) });
+    fadeNearCamera(mat, { shared: this.windUniforms, pivot: new THREE.Vector4(0, 0, 0, PINE_H) }, !!bark);
     // A pine between the camera and what it frames dissolves whole (its skirts reach about 1.3 m past its axis where the camera looks through them).
     const fade = mat.onBeforeCompile;
     dissolveOccluder(mat, OCCLUDER_AXIS.pine, this.occUniforms, 0, PINE_REACH);
@@ -1297,8 +1340,8 @@ export class PropsView {
       occ.call(mat, shader, renderer);
     };
     mat.customProgramCacheKey = () => 'gta7-pine';
-    patchPine(mat);
-    const depth = pineDepthMaterial();
+    patchPine(mat, bark);
+    const depth = bark ? pineDepthMaterial(boughs, bark) : pineDepthMaterial();
     const tint = new THREE.Color();
     // In cells of half the usual side: a batch is drawn whole (the camera's frustum and the sun's shadow take the batch or leave
     // it) and a pine is a hundred triangles, so the forest's batches are kept to a few hundred pines.
@@ -1310,12 +1353,17 @@ export class PropsView {
       if (!cell) cells.set(key, (cell = []));
       cell.push(i);
     }
-    const geo = pineGeometry();
+    const geo = bark ? coniferGeometry() : pineGeometry();
+    const far = bark ? boundedAs(coniferGeometry(true), geo) : undefined;
     for (const cell of cells.values()) {
       this.makeInstanced(geo, mat, cell, PropsView.standard, {
-        color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.37 + rng.range(-0.04, 0.03), rng.range(0.3, 0.5), rng.range(0.4, 0.52)), 0.3),
+        color: (_p, c) => {
+          c.setRGB(1, 1, 1).lerp(tint.setHSL(0.37 + rng.range(-0.04, 0.03), rng.range(0.3, 0.5), rng.range(0.4, 0.52)), 0.3);
+          if (bark) c.multiplyScalar(1.3).multiply(tint.setRGB(1, 1, 0.88));
+        },
         chunked: true,
         depth,
+        ...(far ? { far, below: 'far' as const } : {}),
       });
     }
   }
@@ -1538,6 +1586,7 @@ export class PropsView {
     // heads' black and their borders' yellow in its vertex colours.
     const poleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.5, metalness: 0.35 });
     dissolveOccluder(poleMat, OCCLUDER_AXIS.signal, this.occUniforms);
+    zinc(poleMat);
     collapseSpares(poleMat, 'gta7-signal-pole');
     const depth = new THREE.MeshDepthMaterial();
     collapseSpares(depth, 'gta7-signal-depth');

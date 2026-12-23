@@ -1,0 +1,239 @@
+// The county's grass where it stands: clumps off the scan (tufts.webp) on two crossed cards, in tiles of TILE m round the
+// camera, High only. Green on the pastures and by the water, straw on the wild ground, as the land map has it (land.ts), thin
+// under the pines and none on dirt, roads, fields and yards. A tile further off draws only the first of its clumps, sorted by
+// a hash, and each shrinks into the ground before its tile drops it.
+
+import * as THREE from 'three';
+import { assets } from '../assets';
+import { hashInts, rectContains, type Rect } from '../../world/layout';
+import { swayOnWind } from './lake';
+import { LAND_STEP, type LandMap } from './land';
+import type { WindUniforms } from '../props';
+import type { CountryView } from './index';
+
+export const TUFTS_ID = 'tex.tufts.albedo';
+/** The sheet's columns (clumps) and rows (green above, dry below). */
+const COLUMNS = 5;
+const TILE = 12;
+const REACH = 58;
+/** All of a tile's clumps stand within FULL m, thinning as the square of the distance from there. */
+const FULL = 17;
+/** One clump to a cell of this side (m). */
+const CELL = 0.5;
+const PER_TILE = (TILE / CELL) ** 2;
+const POOL = 100;
+
+const unit = (a: number, b: number, c: number) => hashInts(a, b, c) / 4294967296;
+
+/** Two crossed cards a metre wide and a metre high, their foot at the origin. */
+function clumpGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [], uv: number[] = [], nrm: number[] = [], col: number[] = [], sway: number[] = [], idx: number[] = [];
+  for (const [dx, dz] of [[0.5, 0], [0.12, 0.48]] as const) {
+    const b = pos.length / 3;
+    pos.push(-dx, 0, -dz, dx, 0, dz, dx, 1, dz, -dx, 1, -dz);
+    uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+    for (let i = 0; i < 4; i++) {
+      nrm.push(0, 1, 0);
+      // Dark at the foot, where the clump shades itself.
+      const c = i < 2 ? 0.5 : 1.12;
+      col.push(c, c, c);
+      sway.push(i < 2 ? 0 : 0.35);
+    }
+    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aSway', new THREE.Float32BufferAttribute(sway, 1));
+  g.setIndex(idx);
+  return g;
+}
+
+interface Slot { mesh: THREE.InstancedMesh; tuft: THREE.InstancedBufferAttribute; key: string; count: number }
+
+export class Meadow {
+  readonly group = new THREE.Group();
+  readonly material: THREE.MeshStandardMaterial | null;
+  private readonly pool: Slot[] = [];
+  private readonly at = new THREE.Vector2(Infinity, Infinity);
+  private readonly off: Rect[];
+  private readonly lanes: Array<readonly [number, number, number, number, number]> = [];
+  private enabled = false;
+
+  constructor(private readonly view: CountryView, private readonly map: LandMap, wind: WindUniforms) {
+    this.group.name = 'meadow';
+    const c = view.world.layout.country;
+    const L = c.lakeland;
+    this.off = [
+      ...c.farms.fields.map((f) => f.rect), ...c.valley.fields.map((f) => f.rect), ...c.farms.farmsteads.map((f) => f.yard),
+      ...c.valley.drives, ...L.pads, ...c.plots.filter((p) => p.kind !== 'farm').map((p) => p.rect),
+    ];
+    for (const l of L.lanes) for (let i = 2; i < l.pts.length; i += 2) this.lanes.push([l.pts[i - 2]!, l.pts[i - 1]!, l.pts[i]!, l.pts[i + 1]!, l.width / 2 + 0.15]);
+    for (const [ax, az, bx, bz] of [...c.farms.farmsteads.map((f) => f.drive), c.valley.ranch.drive]) this.lanes.push([ax, az, bx, bz, 3]);
+    for (const { road, nodes } of view.world.roads.outerRoads) {
+      for (let k = 1; k < nodes.length; k++) {
+        const a = view.world.roads.nodes[nodes[k - 1]!]!;
+        const b = view.world.roads.nodes[nodes[k]!]!;
+        this.lanes.push([a.x, a.z, b.x, b.z, road.width / 2 + 1]);
+      }
+    }
+    const sheet = assets.texture(TUFTS_ID);
+    if (!sheet) {
+      this.material = null;
+      return;
+    }
+    sheet.wrapS = sheet.wrapT = THREE.ClampToEdgeWrapping;
+    const mat = new THREE.MeshStandardMaterial({ map: sheet, vertexColors: true, alphaTest: 0.38, roughness: 0.85, side: THREE.DoubleSide });
+    mat.name = 'meadow';
+    mat.userData.contactShadow = false;
+    swayOnWind(mat, wind, 1.4);
+    const prior = mat.onBeforeCompile.bind(mat);
+    mat.onBeforeCompile = (shader, renderer) => {
+      prior(shader, renderer);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec2 aTuft;')
+        .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = ( vec2( aTuft.x, 1.0 - aTuft.y ) + clamp( uv, 0.01, 0.99 ) ) / vec2( ${COLUMNS.toFixed(1)}, 2.0 );`)
+        .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+{
+  float mDist = distance( cameraPosition.xz, instanceMatrix[ 3 ].xz );
+  float mKeep = min( 1.0, ${(FULL * FULL).toFixed(1)} / max( mDist * mDist, 1.0 ) ) * ( 1.0 - smoothstep( ${(REACH - 16).toFixed(1)}, ${REACH.toFixed(1)}, mDist ) );
+  float mRank = float( gl_InstanceID ) / ${PER_TILE.toFixed(1)};
+  transformed *= smoothstep( mRank - 0.02, mRank + 0.12, mKeep );
+}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );');
+    };
+    const key = mat.customProgramCacheKey.bind(mat);
+    mat.customProgramCacheKey = () => `${key()}|gta7-meadow`;
+    this.material = mat;
+  }
+
+  setEnabled(on: boolean): void {
+    this.enabled = on && !!this.material;
+    if (this.enabled && !this.pool.length) {
+      const geo = clumpGeometry();
+      for (let i = 0; i < POOL; i++) {
+        const g = geo.clone();
+        const tuft = new THREE.InstancedBufferAttribute(new Float32Array(PER_TILE * 2), 2);
+        g.setAttribute('aTuft', tuft);
+        const mesh = new THREE.InstancedMesh(g, this.material!, PER_TILE);
+        mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(PER_TILE * 3).fill(1), 3);
+        mesh.name = 'meadow';
+        mesh.receiveShadow = true;
+        mesh.visible = false;
+        mesh.matrixAutoUpdate = false;
+        this.pool.push({ mesh, tuft, key: '', count: 0 });
+        this.group.add(mesh);
+      }
+      geo.dispose();
+    }
+    this.group.visible = this.enabled;
+    this.at.set(Infinity, Infinity);
+  }
+
+  /** The land map's texel at (x, z): rough grass, dirt, needles, how lush. */
+  private land(x: number, z: number): readonly [number, number, number, number] {
+    const m = this.map;
+    const i = Math.min(m.w - 1, Math.max(0, Math.floor((x - m.box.minX) / LAND_STEP)));
+    const j = Math.min(m.h - 1, Math.max(0, Math.floor((z - m.box.minZ) / LAND_STEP)));
+    const k = (j * m.w + i) * 4;
+    return [m.data[k]! / 255, m.data[k + 1]! / 255, m.data[k + 2]! / 255, m.data[k + 3]! / 255];
+  }
+
+  private fill(slot: Slot, key: string, ti: number, tj: number): void {
+    const world = this.view.world;
+    const country = world.layout.country;
+    const tile = { minX: ti * TILE, minZ: tj * TILE, maxX: (ti + 1) * TILE, maxZ: (tj + 1) * TILE };
+    const touches = (r: Rect) => r.maxX > tile.minX && r.minX < tile.maxX && r.maxZ > tile.minZ && r.minZ < tile.maxZ;
+    const ground = country.land.filter(touches);
+    const off = this.off.filter(touches);
+    const lanes = this.lanes.filter(([ax, az, bx, bz, w]) => touches({ minX: Math.min(ax, bx) - w, minZ: Math.min(az, bz) - w, maxX: Math.max(ax, bx) + w, maxZ: Math.max(az, bz) + w }));
+    const clumps: Array<{ x: number; z: number; rank: number; land: readonly [number, number, number, number]; i: number; j: number }> = [];
+    const n = TILE / CELL;
+    for (let i = ti * n; ground.length && i < (ti + 1) * n; i++) {
+      for (let j = tj * n; j < (tj + 1) * n; j++) {
+        const x = (i + unit(i, j, 21)) * CELL;
+        const z = (j + unit(i, j, 22)) * CELL;
+        if (!ground.some((r) => rectContains(r, x, z)) || off.some((r) => rectContains(r, x, z))) continue;
+        const land = this.land(x, z);
+        // Bare in patches, as the ground's own noise has it; sparse among the needles.
+        if (land[1] > 0.3 || unit(i, j, 23) < 0.12 + land[2] * 1.1 - land[0] * 0.4) continue;
+        const near = lanes.some(([ax, az, bx, bz, w]) => {
+          const [dx, dz] = [bx - ax, bz - az];
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / Math.max(dx * dx + dz * dz, 1e-6)));
+          return Math.hypot(x - ax - dx * t, z - az - dz * t) < w;
+        });
+        if (near || !world.isFree(x, z, 0.2)) continue;
+        clumps.push({ x, z, rank: unit(i, j, 24), land, i, j });
+      }
+    }
+    clumps.sort((a, b) => a.rank - b.rank);
+    const m = new THREE.Matrix4();
+    const c = new THREE.Color();
+    const s = new THREE.Vector3();
+    clumps.forEach((t, k) => {
+      const u = (q: number) => unit(t.i, t.j, 30 + q);
+      const wave = 0.5 + 0.25 * Math.sin(t.x * 0.13 + 1.3 * Math.sin(t.z * 0.11)) + 0.25 * Math.sin(t.z * 0.17 + 1.1 * Math.sin(t.x * 0.09));
+      const dry = (1 - t.land[3]) * 0.95 + (wave - 0.5) * 0.6 > 0.35 + 0.35 * u(1);
+      const wide = 0.55 + 0.45 * u(2) + 0.25 * t.land[0];
+      // The verges' and the wild grass stand taller than what the stock keep down.
+      const tall = wide * (0.62 + 0.3 * u(3)) * (0.55 + 0.45 * wave + 0.5 * t.land[0]) * (1 - 0.4 * t.land[3]);
+      const y = world.groundHeight(t.x, t.z);
+      m.makeRotationY(u(4) * Math.PI * 2).scale(s.set(wide, tall, wide)).setPosition(t.x, y - 0.03, t.z);
+      slot.mesh.setMatrixAt(k, m);
+      const light = 1.25 + 0.4 * u(5);
+      slot.mesh.setColorAt(k, dry ? c.setRGB(light * 1.45, light * 1.5, light * 1.35) : c.setRGB(light * 1.75, light * 1.65, light * 1.3));
+      slot.tuft.setXY(k, Math.floor(u(6) * COLUMNS), dry ? 1 : 0);
+    });
+    slot.mesh.instanceMatrix.needsUpdate = true;
+    slot.mesh.instanceColor!.needsUpdate = true;
+    slot.tuft.needsUpdate = true;
+    slot.mesh.boundingSphere = null;
+    slot.mesh.count = clumps.length;
+    if (clumps.length) slot.mesh.computeBoundingSphere();
+    slot.key = key;
+    slot.count = clumps.length;
+  }
+
+  /** Each frame: the tiles round the camera at (x, z), at most a few new ones a frame, looked at again once it has moved a metre. */
+  update(x: number, z: number): void {
+    if (!this.enabled || Math.hypot(x - this.at.x, z - this.at.y) < 1) return;
+    const b = this.view.world.layout.country.bounds;
+    if (x < b.minX - REACH || x > b.maxX + REACH || z < b.minZ - REACH || z > b.maxZ + REACH) {
+      for (const s of this.pool) s.mesh.visible = false;
+      this.at.set(x, z);
+      return;
+    }
+    const want: Array<{ key: string; i: number; j: number; d: number }> = [];
+    for (let i = Math.floor((x - REACH) / TILE); i <= Math.floor((x + REACH) / TILE); i++) {
+      for (let j = Math.floor((z - REACH) / TILE); j <= Math.floor((z + REACH) / TILE); j++) {
+        const d = Math.hypot(Math.max(i * TILE - x, 0, x - (i + 1) * TILE), Math.max(j * TILE - z, 0, z - (j + 1) * TILE));
+        if (d < REACH - 2) want.push({ key: `${i},${j}`, i, j, d });
+      }
+    }
+    want.sort((p, q) => p.d - q.d);
+    const keep = new Set(want.map((w) => w.key));
+    for (const s of this.pool) if (!keep.has(s.key)) s.mesh.visible = false;
+    let filled = 0;
+    let done = true;
+    for (const w of want) {
+      let slot = this.pool.find((s) => s.key === w.key);
+      if (!slot) {
+        if (filled >= 3) {
+          done = false;
+          continue;
+        }
+        slot = this.pool.find((s) => !keep.has(s.key));
+        if (!slot) break;
+        this.fill(slot, w.key, w.i, w.j);
+        filled++;
+      }
+      const near = Math.max(w.d - 1, 1);
+      slot.mesh.count = Math.min(slot.count, Math.ceil(PER_TILE * (Math.min(1, (FULL * FULL) / (near * near)) + 0.02)));
+      slot.mesh.visible = slot.mesh.count > 0;
+    }
+    if (done) this.at.set(x, z);
+  }
+}

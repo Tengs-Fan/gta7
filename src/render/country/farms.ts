@@ -16,12 +16,17 @@ import { makeRayHit, type StaticCollider } from '../../world/colliders';
 import { rectCX, rectCZ, type Rect } from '../../world/layout';
 import { GARAGE_EAVE, GARAGE_ROOF } from '../../world/staticWorld';
 import { Atlas, boxC, face, tri, type V } from './parts';
+import { assets } from '../assets';
+import { LEAF_ATLAS_ID } from '../foliage';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB } from '../geo';
 import { fadeNearCamera } from '../props';
 import { groundTexture } from '../textures';
 import { canvas, noise, toTexture } from '../textures/misc';
+import { withGrime } from '../city/shopKit';
+import { streetKitReady } from '../city/streetFacade';
 import type { CountryView } from './index';
+import { withDirtScan } from './dirt';
 
 /** Each farm's sign by its drive: lines of [text, px, colour] on its board's colour. */
 const SIGNS: Readonly<Record<FarmId, { lines: ReadonlyArray<readonly [string, number, string]>; bg: string }>> = {
@@ -604,6 +609,8 @@ function ladder(g: GeoBuilder, x: number, z: number, rot: number): void {
 
 /** A hedgerow's leaves: dark and light greens, with a few twigs and gaps. */
 function hedgeTexture(): THREE.Texture {
+  const leaves = assets.texture(LEAF_ATLAS_ID);
+  if (leaves) return scannedHedge(leaves.image as CanvasImageSource & { width: number; height: number });
   const [c, ctx] = canvas(256, 256);
   ctx.fillStyle = '#2f4f22';
   ctx.fillRect(0, 0, 256, 256);
@@ -616,6 +623,35 @@ function hedgeTexture(): THREE.Texture {
     ctx.fill();
   }
   noise(ctx, 256, 256, rng, 18, 2);
+  return toTexture(c);
+}
+
+/** The hedge off the leaf scan: its sprays laid over one another from the shade within to the lit ones outside, wrapping at every edge. */
+function scannedHedge(sheet: CanvasImageSource & { width: number; height: number }): THREE.Texture {
+  const S = 1024;
+  const [c, ctx] = canvas(S, S);
+  const rng = new Rng(4419);
+  ctx.fillStyle = '#0d1409';
+  ctx.fillRect(0, 0, S, S);
+  const cell = sheet.width / 2;
+  // Dark sprays first, then lighter and smaller ones: about 60 cm to 35 cm across (the picture is 3 m).
+  for (const [count, size, light] of [[260, 230, 0.4], [300, 190, 0.75], [340, 150, 1.15]] as const) {
+    ctx.filter = `brightness(${light}) saturate(0.9)`;
+    for (let k = 0; k < count; k++) {
+      const [x, y, a] = [rng.range(0, S), rng.range(0, S), rng.range(0, Math.PI * 2)];
+      const s = size * rng.range(0.8, 1.2);
+      const t = rng.int(0, 3);
+      for (const ox of [-S, 0, S]) {
+        for (const oy of [-S, 0, S]) {
+          if (x + ox < -s || x + ox > S + s || y + oy < -s || y + oy > S + s) continue;
+          ctx.setTransform(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), x + ox, y + oy);
+          ctx.drawImage(sheet, (t % 2) * cell, Math.floor(t / 2) * cell, cell, cell, -s / 2, -s / 2, s, s);
+        }
+      }
+    }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.filter = 'none';
   return toTexture(c);
 }
 
@@ -765,6 +801,7 @@ export class FarmsView {
     const map = toTexture(atlas.canvas, true, false);
     map.wrapS = THREE.RepeatWrapping;
     this.material = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.8 });
+    if (streetKitReady()) withGrime(this.material, 'county-grime', 0.55);
     view.add(geo, this.material, { shadow: true, name: 'farmsteads', split: false });
 
     // The hedgerows: overlapping pillows of leaves along each, so its sides bulge and its top rolls.
@@ -816,7 +853,7 @@ export class FarmsView {
       }
       driveStrip(drive, 2);
     }
-    view.add(dirt.build(), view.city.wet.patch(new THREE.MeshStandardMaterial({ map: groundTexture('dirt'), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })), { name: 'farm-dirt', split: false });
+    view.add(dirt.build(), withDirtScan(view.city.wet.patch(new THREE.MeshStandardMaterial({ map: groundTexture('dirt'), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }))), { name: 'farm-dirt', split: false });
 
     // The windpumps' wheels (the county's and the ranch's): eighteen sails round a rim, facing +z on its hub over the tower.
     const wg = new GeoBuilder(true);

@@ -19,6 +19,7 @@
 //   cut where it is flat, the wheat round it stands in walls, and a decal of flattened straw, swirled, lies on the ground.
 
 import * as THREE from 'three';
+import { Rng } from '../../core/rng';
 import { hashInts } from '../../world/layout';
 import { TALL_CROPS, type Crop, type Field } from '../../world/country/farms';
 import { isMown, type CropCircle } from '../../world/country/oddities';
@@ -46,7 +47,7 @@ const LATTICE: Partial<Record<Crop, { along: number; across: number }>> = {
 const WHEAT_H = 0.95;
 /** A sunflower's head: its height, and the head's radius. */
 const SUN_HEAD_Y = 1.75;
-const SUN_HEAD_R = 0.3;
+const SUN_HEAD_R = 0.17;
 const SLAB_Y = 0.02;
 /**
  * A standing crop's canopy: its height (m: a little under its plants' own tops, which reach past it, where their ears
@@ -293,31 +294,155 @@ function wheatGeometry(): THREE.BufferGeometry {
   return mergeAll(parts, 'wheat');
 }
 
-/** A sunflower facing +z: its stem, two leaves, the head's brown disc and its ring of petals. */
+type V3 = [number, number, number];
+
+/** The sunflower's sheet: the head's face (left half), a leaf (upper right) and the head's green back (lower right). */
+function sunflowerTexture(): THREE.Texture {
+  const [c, ctx] = canvas(512, 256);
+  ctx.clearRect(0, 0, 512, 256);
+  const rng = new Rng(9127);
+  const petals = (n: number, r0: number, r1: number, w: number, tones: readonly string[]) => {
+    for (let k = 0; k < n; k++) {
+      const a = ((k + rng.range(-0.3, 0.3)) / n) * Math.PI * 2;
+      const len = r1 * rng.range(0.84, 1);
+      ctx.save();
+      ctx.translate(128, 128);
+      ctx.rotate(a);
+      const g = ctx.createLinearGradient(r0, 0, len, 0);
+      g.addColorStop(0, tones[0]!);
+      g.addColorStop(0.45, tones[1]!);
+      g.addColorStop(1, tones[2]!);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(r0, 0);
+      ctx.bezierCurveTo(r0 + 10, -w, len - 26, -w * 1.1, len, rng.range(-5, 5));
+      ctx.bezierCurveTo(len - 26, w * 1.1, r0 + 10, w, r0, 0);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(110,60,0,0.35)';
+      ctx.lineWidth = 1;
+      for (const q of [-0.4, 0, 0.4]) {
+        ctx.beginPath();
+        ctx.moveTo(r0 + 6, q * 3);
+        ctx.quadraticCurveTo((r0 + len) / 2, q * w * 1.2, len - 10, 0);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  };
+  petals(21, 52, 124, 12, ['#8a4a04', '#c98308', '#d99a12']);
+  petals(19, 50, 112, 11, ['#a85f06', '#e3a311', '#f0b91f']);
+  // The disc: florets on the golden angle, the ring in flower bright, the middle still green.
+  ctx.fillStyle = '#2a1608';
+  ctx.beginPath();
+  ctx.arc(128, 128, 62, 0, Math.PI * 2);
+  ctx.fill();
+  for (let k = 0; k < 900; k++) {
+    const r = 61 * Math.sqrt(k / 900);
+    const a = k * 2.39996;
+    const t = r / 61;
+    ctx.fillStyle = t < 0.4 ? (k % 3 ? '#5c5a22' : '#3c3a16') : t < 0.78 ? (k % 3 ? '#4a2a10' : '#2c1708') : k % 2 ? '#a86a16' : '#6e3f0c';
+    ctx.fillRect(128 + Math.cos(a) * r - 1.4, 128 + Math.sin(a) * r - 1.4, 2.8, 2.8);
+  }
+  // A heart-shaped leaf, its foot at the left.
+  ctx.save();
+  ctx.translate(256, 64);
+  const lg = ctx.createLinearGradient(0, -60, 0, 60);
+  lg.addColorStop(0, '#5d7a35');
+  lg.addColorStop(0.5, '#41602a');
+  lg.addColorStop(1, '#557231');
+  ctx.fillStyle = lg;
+  ctx.beginPath();
+  ctx.moveTo(6, -3);
+  ctx.lineTo(48, -3);
+  ctx.bezierCurveTo(44, -70, 150, -66, 250, 0);
+  ctx.bezierCurveTo(150, 66, 44, 70, 48, 3);
+  ctx.lineTo(6, 3);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(158,176,104,0.8)';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(6, 0);
+  ctx.lineTo(240, 0);
+  ctx.stroke();
+  ctx.lineWidth = 1.2;
+  for (let k = 0; k < 6; k++) {
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(56 + k * 26, 0);
+      ctx.quadraticCurveTo(80 + k * 26, s * 16, 96 + k * 25, s * (44 - k * 6));
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  // The back: green bracts over a pale cup.
+  ctx.save();
+  ctx.translate(384, 192);
+  for (let k = 0; k < 26; k++) {
+    ctx.save();
+    ctx.rotate(k * 2.39996);
+    ctx.fillStyle = ['#4c6a2a', '#5f7d36', '#3f5a24'][k % 3]!;
+    ctx.beginPath();
+    ctx.ellipse(34, 0, 27, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = '#6f8a45';
+  ctx.beginPath();
+  ctx.arc(0, 0, 30, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  return toTexture(c, true, false);
+}
+
+/** A sunflower facing +z: its stem bent over at the neck, eight leaves folded along their ribs, and the head, a shallow dish of petals. */
 function sunflowerGeometry(): THREE.BufferGeometry {
   const b = new GeoBuilder(true);
-  const stem: [number, number, number] = [0.2, 0.36, 0.1];
-  const leaf: [number, number, number] = [0.07, 0.17, 0.03];
-  const s = 0.025;
-  for (const [ax, az, bx, bz] of [[-s, s, s, s], [s, s, s, -s], [s, -s, -s, -s], [-s, -s, -s, s]] as const) b.quad(ax, 0, az, bx, 0, bz, bx, SUN_HEAD_Y, bz, ax, SUN_HEAD_Y, az, [0, 0, 1, 0, 1, 1, 0, 1], stem);
-  // The leaves droop from the stem.
-  for (const [y, side] of [[0.7, 1], [1.15, -1]] as const) b.quad(0, y, 0, side * 0.2, y + 0.06, -0.13, side * 0.46, y - 0.14, 0, side * 0.2, y + 0.06, 0.13, [0, 0, 1, 0, 1, 1, 0, 1], leaf);
-  // The head, its face to +z, tipped back a little from upright towards the sky.
-  const n = 12;
   const cy = SUN_HEAD_Y + SUN_HEAD_R;
-  const tilt = -0.35;
-  const at = (r: number, a: number): [number, number, number] => [Math.cos(a) * r, cy + Math.sin(a) * r * Math.cos(tilt), 0.08 + Math.sin(a) * r * Math.sin(tilt)];
-  const disc = SUN_HEAD_R * 0.42;
+  // The stem takes the middle of the leaf's rib for its picture.
+  const green: [number, number, number] = [0.62, 0.66, 0.5];
+  const suv = [0.62, 0.72, 0.64, 0.72, 0.64, 0.78, 0.62, 0.78];
+  const s = 0.012;
+  const rings: Array<[number, number, number]> = [[0, 0, 1], [cy - 0.18, 0, 0.8], [cy - 0.02, 0.0, 0.7], [cy + 0.01, 0.05, 0.6]];
+  for (let k = 1; k < rings.length; k++) {
+    const [y0, z0, f0] = rings[k - 1]!;
+    const [y1, z1, f1] = rings[k]!;
+    for (const [ax, az, bx, bz] of [[-s, s, s, s], [s, s, s, -s], [s, -s, -s, -s], [-s, -s, -s, s]] as const) b.quad(ax * f0, y0, z0 + az * f0, bx * f0, y0, z0 + bz * f0, bx * f1, y1, z1 + bz * f1, ax * f1, y1, z1 + az * f1, suv, green);
+  }
+  for (let k = 0; k < 8; k++) {
+    const a = k * 2.39996 + 0.6;
+    const y = 0.5 + k * 0.165;
+    const len = 0.46 - Math.abs(k - 3) * 0.03;
+    const [dx, dz] = [Math.cos(a), Math.sin(a)];
+    const w = len * 0.46;
+    const tone = 0.78 + 0.05 * k;
+    const c: [number, number, number] = [tone, tone, tone];
+    // Out and up to the leaf's shoulder, its blade hanging from there, each half dropping from the rib.
+    const root: V3 = [0, y, 0];
+    const tip: V3 = [dx * len, y - 0.06 - 0.02 * k, dz * len];
+    for (const q of [-1, 1]) {
+      const e0: V3 = [-dz * w * q, y - 0.05, dx * w * q];
+      const e1: V3 = [dx * len - dz * w * q, y - 0.17, dz * len + dx * w * q];
+      const v = q < 0 ? 0.985 : 0.515;
+      b.quad(...root, ...tip, ...e1, ...e0, [0.505, 0.75, 0.995, 0.75, 0.995, v, 0.505, v], c);
+    }
+  }
+  // The head, tipped down a little as a heavy one hangs, its rim standing forward of its middle; its back a second dish.
+  const tilt = 0.28;
+  const at = (r: number, a: number, z: number): V3 => {
+    const [x, y] = [Math.cos(a) * r, Math.sin(a) * r];
+    return [x, cy + y * Math.cos(tilt) - z * Math.sin(tilt), 0.06 + y * -Math.sin(tilt) + z * Math.cos(tilt)];
+  };
+  const n = 10;
+  const uv = (r: number, a: number): [number, number] => [0.25 + Math.cos(a) * r * 0.245, 0.5 + Math.sin(a) * r * 0.49];
+  const back = (r: number, a: number): [number, number] => [0.75 + Math.cos(a) * r * 0.118, 0.25 + Math.sin(a) * r * 0.236];
+  const white: [number, number, number] = [1, 1, 1];
+  const R = SUN_HEAD_R;
   for (let k = 0; k < n; k++) {
     const a0 = (k / n) * Math.PI * 2;
     const a1 = ((k + 1) / n) * Math.PI * 2;
-    const p0 = at(disc, a0);
-    const p1 = at(disc, a1);
-    const c0: [number, number, number] = [0, cy, 0.1];
-    b.tri(...c0, ...p1, ...p0, [0, 0, 1, 0, 0, 1], [0.2, 0.11, 0.04]);
-    // Two rings of petals, the second between the first's.
-    b.tri(...p0, ...p1, ...at(SUN_HEAD_R, (a0 + a1) / 2), [0, 0, 1, 0, 0, 1], [1, 0.62, 0.03]);
-    b.tri(...at(disc, a0 - Math.PI / n), ...at(disc, a0 + Math.PI / n), ...at(SUN_HEAD_R * 0.92, a0), [0, 0, 1, 0, 0, 1], [0.95, 0.52, 0.02]);
+    b.tri(...at(0, 0, 0), ...at(R * 0.52, a0, 0.015), ...at(R * 0.52, a1, 0.015), [...uv(0, 0), ...uv(0.52, a0), ...uv(0.52, a1)], white);
+    b.quad(...at(R * 0.52, a0, 0.015), ...at(R, a0, 0.045), ...at(R, a1, 0.045), ...at(R * 0.52, a1, 0.015), [...uv(0.52, a0), ...uv(1, a0), ...uv(1, a1), ...uv(0.52, a1)], white);
+    b.tri(...at(0, 0, -0.035), ...at(R * 0.7, a1, 0.01), ...at(R * 0.7, a0, 0.01), [...back(0, 0), ...back(1, a1), ...back(1, a0)], white);
   }
   return b.build();
 }
@@ -690,7 +815,7 @@ export class FieldsView {
 }`,
       );
     });
-    const sun = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+    const sun = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: sunflowerTexture(), alphaTest: 0.5, roughness: 0.85, side: THREE.DoubleSide });
     sun.name = 'county-sunflowers';
     const yaw = this.sunYaw;
     insideRing(sun, this.u.uTallRing, 'gta7-county-sunflowers', undefined, (shader) => {

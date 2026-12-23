@@ -312,13 +312,13 @@ const PAINT: Readonly<Record<GroundLayer, { seed: number; grain: number; paint: 
         for (let x = 0.3; x < FIELD_TILE_U; x += 0.9) {
           const cx = x + rng.range(-0.1, 0.1);
           const cy = j + 0.5 + rng.range(-0.1, 0.1);
-          ctx.fillStyle = '#efbf2c';
+          ctx.fillStyle = '#c99616';
           ctx.beginPath();
-          ctx.ellipse(cx, cy, 0.22, 0.22, 0, 0, Math.PI * 2);
+          ctx.ellipse(cx, cy, 0.17, 0.17, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.fillStyle = '#5a3a1a';
           ctx.beginPath();
-          ctx.ellipse(cx, cy, 0.09, 0.09, 0, 0, Math.PI * 2);
+          ctx.ellipse(cx, cy, 0.085, 0.085, 0, 0, Math.PI * 2);
           ctx.fill();
         }
       }

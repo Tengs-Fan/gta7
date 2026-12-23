@@ -91,11 +91,19 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | acg-Bricks105 | Bricks105 (ambientCG, 1K) | ambientCG | https://ambientcg.com/a/Bricks105 | CC0 |  | tex.bricks105.albedo, tex.bricks105.normal, tex.bricks105.orm |
 | acg-WoodSiding009 | WoodSiding009 (ambientCG, 1K) | ambientCG | https://ambientcg.com/a/WoodSiding009 | CC0 |  | tex.woodsiding009.albedo, tex.woodsiding009.normal, tex.woodsiding009.orm |
 | ph-roof_slates_03 | roof_slates_03 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/roof_slates_03 | CC0 |  |  |
-| ph-modular_fire_escape | modular_fire_escape (Poly Haven model, 1K) | Juniix | https://polyhaven.com/a/modular_fire_escape | CC0 |  |  |
 | bake-shingles | Roof shingles cut from roof_slates_03 with scripts/assets/bake/shingles.py | this project, from a Poly Haven scan | https://polyhaven.com/a/roof_slates_03 | CC0 |  | tex.shingles.albedo, tex.shingles.normal, tex.shingles.orm |
 | acg-Foliage001 | Foliage001 (ambientCG, 1K) | ambientCG | https://ambientcg.com/a/Foliage001 | CC0 |  |  |
 | ph-palm_bark | palm_bark (Poly Haven texture, 1K) | Charlotte Baglioni | https://polyhaven.com/a/palm_bark | CC0 |  | tex.palm_bark.albedo, tex.palm_bark.normal |
 | bake-palmfrond | Palm frond laid out with scripts/assets/bake/palmfrond.py from the blades of Foliage001 | this project, from an ambientCG scan | https://ambientcg.com/a/Foliage001 | CC0 |  | tex.palm_frond.albedo |
+| ph-pine_bark | pine_bark (Poly Haven texture, 1K) | Dimitrios Savva | https://polyhaven.com/a/pine_bark | CC0 |  | tex.pine_bark.albedo |
+| ph-rock_face_03 | rock_face_03 (Poly Haven texture, 1K) | Dario Barresi, Rico Cilliers | https://polyhaven.com/a/rock_face_03 | CC0 |  | tex.rock_face_03.albedo |
+| ph-dry_ground_rocks | dry_ground_rocks (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/dry_ground_rocks | CC0 |  |  |
+| ph-forrest_ground_03 | forrest_ground_03 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/forrest_ground_03 | CC0 |  |  |
+| ph-fir_tree_01 | fir_tree_01 (Poly Haven model, its leaf textures, 1K) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/fir_tree_01 | CC0 |  |  |
+| ph-grass_medium_01 | grass_medium_01 (Poly Haven model, its leaf textures, 1K) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/grass_medium_01 | CC0 |  |  |
+| bake-conifer | Conifer boughs laid out with scripts/assets/bake/conifer.py from the twigs of fir_tree_01 | this project, from a Poly Haven model | https://polyhaven.com/a/fir_tree_01 | CC0 |  | tex.conifer.albedo |
+| bake-tufts | Grass clumps cut with scripts/assets/bake/tufts.py from grass_medium_01 | this project, from a Poly Haven model | https://polyhaven.com/a/grass_medium_01 | CC0 |  | tex.tufts.albedo |
+| bake-land | Dirt, rock and needle floor packed with scripts/assets/bake/land.py from dry_ground_rocks, rock_face_03 and forrest_ground_03 | this project, from Poly Haven textures | https://polyhaven.com/a/dry_ground_rocks | CC0 |  | tex.land.orm |
 
 ## People
 

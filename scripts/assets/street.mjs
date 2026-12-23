@@ -26,6 +26,12 @@ export const bakedMaps = [
   { set: 'palm_frond', map: 'albedo', src: 'baked/palm_frond.png', quality: 84, license: 'bake-palmfrond' },
   { set: 'palm_bark', map: 'albedo', src: 'polyhaven/palm_bark/diff_1k.jpg', size: 512, quality: 84, license: 'ph-palm_bark' },
   { set: 'palm_bark', map: 'normal', src: 'polyhaven/palm_bark/nor_gl_1k.jpg', size: 512, quality: 86, license: 'ph-palm_bark' },
+  { set: 'conifer', map: 'albedo', src: 'baked/conifer.png', quality: 84, license: 'bake-conifer' },
+  { set: 'pine_bark', map: 'albedo', src: 'polyhaven/pine_bark/diff_1k.jpg', size: 512, quality: 82, license: 'ph-pine_bark' },
+  { set: 'tufts', map: 'albedo', src: 'baked/tufts.png', quality: 84, license: 'bake-tufts' },
+  // The county's bare ground: dirt, rock and the pines' floor, a channel each.
+  { set: 'land', map: 'orm', src: 'baked/land.png', quality: 80, license: 'bake-land' },
+  { set: 'rock_face_03', map: 'albedo', src: 'polyhaven/rock_face_03/diff_1k.jpg', size: 1024, quality: 82, license: 'ph-rock_face_03' },
   { set: 'shop_atlas', map: 'albedo', src: 'baked/shop_rooms.png', quality: 82, license: 'bake-rooms' },
 ];
 

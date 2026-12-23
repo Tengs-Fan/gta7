@@ -10,9 +10,11 @@ import { FIRE_ROAD_W, fireRoadLine, LOOKOUT, PASS_ROCK_VARIANTS, passRocks, type
 import type { FireTower } from '../../world/country/lakeland';
 import { PARAPET_H } from '../../world/layout';
 import { boulder } from '../city/coast';
+import { withRockScan } from '../city/rockScan';
 import { NO_RECT, setGroundAttribute } from '../city/surfaces';
 import { GeoBuilder } from '../geo';
 import type { CountryView } from './index';
+import { withDirtScan } from './dirt';
 
 /** Height (m) of the gravel over the ground it is draped on, above the ground mesh's chords over the slopes. */
 const GRAVEL_Y = 0.05;
@@ -57,7 +59,7 @@ export function buildHills(view: CountryView): void {
   const pad = LOOKOUT.pad;
   const top = ground(LOOKOUT.tower.x, LOOKOUT.tower.z);
   gravel.flat(pad.minX, pad.minZ, pad.maxX, pad.maxZ, top + GRAVEL_Y, uv);
-  const gravelMat = surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt', 7)), 'plain');
+  const gravelMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt', 7)), 'plain'));
   gravelMat.polygonOffset = true;
   gravelMat.polygonOffsetFactor = -1;
   gravelMat.polygonOffsetUnits = -1;
@@ -76,14 +78,14 @@ export function buildHills(view: CountryView): void {
   view.add(boulders(passRocks(world.layout.country)), rockMaterial(view), { shadow: true, name: 'pass-rocks' });
 }
 
-/** The material of every boulder of the county's: grey-brown flat-shaded rock, wet in the rain. */
+/** The material of every boulder of the county's: grey-brown rock, wet in the rain. */
 export function rockMaterial(view: CountryView): THREE.Material {
-  return view.city.wet.patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }));
+  return withRockScan(view.city.wet.patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true })));
 }
 
 /** Boulders: the foreshore's lumps (city/coast.ts) in their grey-brown rock, each sunk a fifth into the ground. */
 export function boulders(rocks: readonly PassRock[]): THREE.BufferGeometry {
-  const shapes = Array.from({ length: PASS_ROCK_VARIANTS }, (_, v) => boulder(41 + v, 1));
+  const shapes = Array.from({ length: PASS_ROCK_VARIANTS }, (_, v) => boulder(41 + v, 3));
   const parts: THREE.BufferGeometry[] = [];
   const quat = new THREE.Quaternion();
   const rock = new THREE.Color();

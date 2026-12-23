@@ -36,6 +36,8 @@ export interface StreetWall {
   joint: readonly [number, number];
   /** The scan's own colour is dropped (a red-painted sheet), its light and shade kept. */
   grey?: boolean;
+  /** The mirror of this wall's glass head on, where it is not the style's (curtain walls come clear, silvered, bronze or blue). */
+  f0?: readonly [number, number, number];
   /** Share of a style's buildings. */
   share: number;
 }
@@ -53,12 +55,28 @@ const METAL: StreetWall = { set: 'box_profile_metal_sheet', tile: 3, tint: [6.6,
 export const STREET_WALLS: Record<FacadeStyle, readonly StreetWall[]> = {
   brick: [RED, DARK, BUFF],
   stucco: [RENDER, { ...BUFF, share: 0.3 }, { ...LIME, share: 0.35 }],
-  office: [{ ...LIME, share: 0.6 }, { ...BUFF, share: 0.4 }],
+  office: [
+    { ...LIME, share: 0.36 },
+    { ...BUFF, share: 0.16 },
+    // White precast, dark granite and red brick.
+    { ...RENDER, tint: [1.62, 1.63, 1.66], joint: [1.5, 1.2], share: 0.22 },
+    { ...LIME, tint: [0.52, 0.5, 0.55], joint: [1.5, 0.75], f0: [0.2, 0.21, 0.22], share: 0.14 },
+    { ...RED, share: 0.12 },
+  ],
   hotel: [{ ...RENDER, share: 1 }],
   house: [SIDING, { ...RENDER, share: 0.2 }, { ...RED, share: 0.12 }, { ...BUFF, share: 0.08 }],
   warehouse: [METAL, { ...DARK, share: 0.5 }],
-  glassBlue: [SPANDREL],
-  glassTeal: [SPANDREL],
+  glassBlue: [
+    { ...SPANDREL, share: 0.3 },
+    { ...SPANDREL, tint: [1.9, 1.95, 2.0], f0: [0.4, 0.42, 0.43], share: 0.3 },
+    { ...SPANDREL, tint: [0.2, 0.15, 0.1], f0: [0.25, 0.2, 0.15], share: 0.2 },
+    { ...SPANDREL, tint: [0.3, 0.42, 0.6], f0: [0.2, 0.31, 0.45], share: 0.2 },
+  ],
+  glassTeal: [
+    { ...SPANDREL, share: 0.4 },
+    { ...SPANDREL, tint: [1.6, 1.62, 1.62], f0: [0.36, 0.41, 0.41], share: 0.35 },
+    { ...SPANDREL, tint: [0.12, 0.13, 0.14], f0: [0.16, 0.18, 0.2], share: 0.25 },
+  ],
 };
 
 interface StyleLook {
@@ -126,18 +144,56 @@ export const STREET_TINTS: Record<FacadeStyle, readonly number[]> = {
 const COLS = FACADE_COLS.toFixed(1);
 const ROWS = FACADE_ROWS.toFixed(1);
 
-/** The skyline mirrored in glass (after three's environment light): roofs opposite cut off the lower sky, less the higher the pane. */
+/**
+ * The street mirrored in glass (after three's environment light, which knows only the sky): the row of buildings across the
+ * way, 27 m off, each with its storeys, its roof against the sky and the sun on it when it stands behind the viewer,
+ * and the road at its foot. The ray meets them where it would, so the picture slides as one walks past and bends at each pane.
+ */
 export const GLASS_MIRROR = /* glsl */ `
 #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
 if (gGlass > 0.01) {
   vec3 gR = normalize((vec4(reflect(-geometryViewDir, geometryNormal), 0.0) * viewMatrix).xyz);
-  float gA = atan(gR.z, gR.x) * 5.1 + gSky.y;
-  float gH0 = nightHash(vec2(floor(gA), 3.0));
-  float gH = (0.06 + 0.42 * gH0 * gH0) * clamp(1.0 - gSky.x / 40.0, 0.0, 1.0) - 0.02;
-  float gRoof = 1.0 - smoothstep(gH - 0.012, gH + 0.012, gR.y / max(length(gR.xz), 1e-3));
-  float gWin = step(0.45, fract(gA * 7.0)) * step(0.4, fract(gR.y * 24.0));
-  vec3 gWall = iblIrradiance * RECIPROCAL_PI * mix(vec3(0.62, 0.55, 0.47), vec3(0.42, 0.43, 0.45), fract(gH0 * 7.0)) * mix(1.0, 0.45, gWin);
-  radiance = mix(radiance, mix(radiance, gWall, gRoof), gGlass);
+  float gT = 27.0 / max(dot(gR, gN), 0.02);
+  float gDown = gR.y < -1e-3 ? (gPos.y - 0.1) / -gR.y : 1e6;
+  vec3 gP = gPos + gR * min(gT, gDown);
+  // Along the row: lots of 19 m, and every building its own height and stone.
+  float gU = dot(gP, vec3(gN.z, 0.0, -gN.x));
+  float gLot = floor(gU / 19.0 + gSky.y);
+  float gK = nightHash(vec2(gLot, 3.0 + floor(gSky.y * 7.0)));
+  float gK2 = fract(gK * 17.3);
+  float gTop = gSky.x * (0.3 + 0.85 * gK);
+  float gA = clamp(fwidth(gP.y) * 0.6, 0.02, 40.0);
+  float gRoof = gT < gDown ? 1.0 - smoothstep(gTop - gA, gTop + gA, gP.y) : 1.0;
+  // Far down the street the haze has it.
+  float gHaze = clamp(1.0 - gT / 260.0, 0.0, 1.0);
+  vec3 gIrr = iblIrradiance * RECIPROCAL_PI;
+  vec3 gSun = vec3(0.0);
+  #if NUM_DIR_LIGHTS > 0
+    vec3 gL = normalize((vec4(directionalLights[0].direction, 0.0) * viewMatrix).xyz);
+    gSun = directionalLights[0].color * RECIPROCAL_PI;
+    float gFace = max(-dot(gL, gN), 0.0) * smoothstep(0.0, 0.5, gP.y / max(gTop, 1.0) + 0.35);
+  #else
+    vec3 gL = vec3(0.0, 1.0, 0.0);
+    float gFace = 0.0;
+  #endif
+  vec3 gC;
+  if (gT < gDown) {
+    vec2 gW = vec2(gU / 2.9, gP.y / 3.5);
+    vec2 gF = clamp(fwidth(gW), 0.0, 1.0);
+    vec2 gE = abs(fract(gW) - vec2(0.5, 0.55));
+    vec2 gH = gK2 < 0.4 ? vec2(0.6, 0.24) : vec2(0.27, 0.3);
+    vec2 gIn = 1.0 - smoothstep(gH - gF * 0.5 - 0.02, gH + gF * 0.5 + 0.02, gE);
+    float gWin = mix(gIn.x * gIn.y, 0.38, smoothstep(0.35, 0.9, max(gF.x, gF.y)));
+    vec3 gStone = gK2 < 0.25 ? vec3(0.27, 0.12, 0.08) : gK2 < 0.6 ? vec3(0.42, 0.37, 0.3) : gK2 < 0.8 ? vec3(0.5, 0.5, 0.48) : vec3(0.2, 0.22, 0.25);
+    gC = (gIrr * 0.75 + gSun * gFace * 0.8) * mix(gStone, vec3(0.055, 0.06, 0.065), gWin);
+    // Lamps behind some of its windows once the sky is dark.
+    float gDark = 1.0 - smoothstep(0.02, 0.16, dot(gIrr, vec3(0.333)));
+    gC += vec3(1.0, 0.72, 0.42) * 0.42 * gDark * gWin * step(0.72, nightHash(floor(gW) + gLot));
+  } else {
+    // The pavement near the wall, then the road.
+    gC = (gIrr + gSun * max(gL.y, 0.0) * 0.45) * (gDown * dot(gR, gN) < 5.0 ? vec3(0.3, 0.29, 0.27) : vec3(0.1));
+  }
+  radiance = mix(radiance, mix(radiance, gC, gRoof * gHaze), gGlass);
 }
 #endif`;
 
@@ -149,7 +205,10 @@ material.specularColorBlended = mix(material.specularColorBlended, gF0, gGlass);
 export const GLASS_VARS = /* glsl */ `
 float gGlass = 0.0;
 vec3 gF0 = vec3(0.04);
-vec2 gSky = vec2(0.0);`;
+// How tall the row across the street is and the pane's own building's number; the pane's place and the way it faces.
+vec2 gSky = vec2(0.0);
+vec3 gPos = vec3(0.0);
+vec3 gN = vec3(0.0, 0.0, 1.0);`;
 
 const ROOM_AT = /* glsl */ `
 // The room behind a pane: the ray from p (m, from the room's lower left corner in the plane of the glass) along d (z into
@@ -167,7 +226,7 @@ vec3 roomAt(sampler2D tex, vec3 p, vec3 d, vec3 box, vec2 cell, vec2 grid, float
   return textureGrad(tex, (cell + uv) / grid, gx * k / grid, gy * k / grid).rgb;
 }`;
 
-/** The room lookup for another glass material, with the hash the mirrored skyline needs. */
+/** The room lookup for another glass material, with the hash the mirrored street needs. */
 export const roomGlsl = (hash: boolean): string => `${hash ? NIGHT_HASH : ''}${ROOM_AT}`;
 
 const PARS = /* glsl */ `
@@ -513,10 +572,12 @@ ${GLASS_VARS}
     float oc = inT > 0.5 ? jn.b : 1.0;
     vec3 onWall = fAlb * mix(0.35, 1.0, oc);
     vec3 stoneC = join.rgb * (0.62 + 0.38 * clamp(blotch, 0.6, 1.3)) * mix(vec3(1.0), vec3(0.62, 0.59, 0.55), clamp(grime, 0.0, 1.0)) * mix(0.45, 1.0, oc);
-    vec3 c = mix(onWall, stoneC, join.a);
+    // A ribbon's own bars stop at its ends: none on the pier between two.
+    float onA = ribbon && wpm.y > m0.y && wpm.y < m1.y ? 0.0 : join.a;
+    vec3 c = mix(onWall, stoneC, onA);
     fAlb = mix(c, fAlb, win);
-    fNW = normalize(mix(mix(fNW, jN, join.a), fNW, win));
-    fRough = mix(mix(fRough, 0.7, join.a), fRough, win);
+    fNW = normalize(mix(mix(fNW, jN, onA), fNW, win));
+    fRough = mix(mix(fRough, 0.7, onA), fRough, win);
   }
   // Far off, a cell of a few pixels goes to its mean.
   if (big > 0.0) {
@@ -529,7 +590,10 @@ ${GLASS_VARS}
     fEm = mix(fEm, vec3(0.5) * share, big);
   }
   gF0 = uF0;
-  gSky = vec2(vFWorld.y, sN * 0.37);
+  // A tower stands among towers.
+  gSky = vec2(clamp(roofY, 14.0, 120.0), sN * 0.37);
+  gPos = vFWorld;
+  gN = N;
   diffuseColor.rgb *= mix(fAlb, fAlb / max(vColor.rgb, vec3(0.05)), clamp(gGlass + join.a, 0.0, 1.0));
 }`;
 
@@ -566,7 +630,7 @@ export function createStreetFacade(style: FacadeStyle, wallIx: number, night: Fa
     uCellM: { value: new THREE.Vector2(cell.w, cell.h) },
     uWallS: { value: new THREE.Vector4(wall.tile, wall.luma, wall.joint[0], wall.joint[1]) },
     uWallTint: { value: new THREE.Vector3(...wall.tint) },
-    uF0: { value: new THREE.Vector3(...look.f0) },
+    uF0: { value: new THREE.Vector3(...(wall.f0 ?? look.f0)) },
     uRoom: { value: new THREE.Vector3(look.rooms[0], look.rooms[1], look.roomDepth) },
     uParallax: bu.parallax,
     uOccupancy: night.occupancy,
