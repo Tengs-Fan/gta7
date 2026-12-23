@@ -25,6 +25,8 @@ import { ALWAYS_OPEN, BANK_HOURS, packHours } from './openHours';
 import { PlaceViews } from './placeView';
 import { BANK_ATTIC, BANK_FACE, ShopKit, shopGlassMaterial, shopSignMaterial, shopTrimMaterial, withGrime } from './shopKit';
 import { lotsOf, type HouseLot } from './houseLots';
+import { joints } from './joints';
+import { bar } from './promenade';
 import { cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
 import { STREET_TINTS, STREET_WALLS, createStreetFacade, sidingPaint, streetKitReady, streetWallOf } from './streetFacade';
 import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, lampGlow, withBuildingFog, withTrimGlow } from './facadeShader';
@@ -340,6 +342,8 @@ export function buildBuildings(view: CityView): void {
   view.planters.length = 0;
   for (const f of storefrontPlan(layout)) view.storefronts.set(frontKey(f.building, f.side, f.index), f);
 
+  /** Each building's wall as trim shows it. */
+  const tones = new Map<number, RGB>();
   // Everything of a building is laid out in its plan and stood in the world when it is done.
   const standing = (f: Frame, from: { halos: number; pools: number; planters: number }): void => {
     for (const g of [...builders.values(), ...walls.values(), roofs, front, decor, relief, prints, names]) g.stand(f);
@@ -375,6 +379,8 @@ export function buildBuildings(view: CityView): void {
     const podium = (b.style === 'glassBlue' || b.style === 'glassTeal') && b.tiers.length >= 3;
     const podiumTints = allTints[PODIUM_STYLE];
     const podiumColor = scaleRgb(hexToRgb(podiumTints[Math.floor(b.tint * podiumTints.length) % podiumTints.length]!), shade);
+    const stuff = kit ? blockWall(b) : null;
+    tones.set(b.id, stuff ? [stuff[0]! * color[0], stuff[1]! * color[1], stuff[2]! * color[2]] : wallTone(b, color));
     const offU = Math.floor(rng.next() * FACADE_COLS) / FACADE_COLS;
     const offV = Math.floor(rng.next() * FACADE_ROWS) / FACADE_ROWS;
     // The layout decided which sides get a ground floor (Building.groundSides).
@@ -515,6 +521,14 @@ export function buildBuildings(view: CityView): void {
     if (b.sign) addSign(view, b, b.sign.text, b.sign.color, b.sign.side, false, shops !== null && b.special === 'bank');
     else identitySign(view, b);
     standing(b.frame, from);
+  }
+
+  // The slits between neighbours that are turned against each other, closed, with a downpipe.
+  for (const j of joints(layout)) {
+    const tone = scaleRgb(tones.get(j.building.id)!, 0.8);
+    relief.wall(j.bx, j.bz, j.ax, j.az, CURB_H, j.y1, { kind: 'world', scale: 1 }, tone);
+    const [x, z] = [(j.ax + j.bx) / 2 + j.nx * 0.07, (j.az + j.bz) / 2 + j.nz * 0.07];
+    if (Math.hypot(j.bx - j.ax, j.bz - j.az) > 0.16) bar(relief, [x, CURB_H + 0.1, z], [x, j.y1 - 0.1, z], 0.05, [0.12, 0.12, 0.12], 6);
   }
 
   // A lamp over each garage's door (the header's face, 4.65 m up), lit all night, its light on the apron.

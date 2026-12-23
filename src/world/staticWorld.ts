@@ -19,6 +19,7 @@ import { SidewalkGraph } from './sidewalks';
 import type { StreetPlan } from './streets';
 import { addBank, addPlace, carve, Places, type Place, type BankLocks } from './shops';
 import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './terrain';
+import { wedgeSolids } from './wedges';
 
 /**
  * The roof slab over a garage's walls, as render/city/structures.ts draws it: from the top of the walls up this
@@ -162,6 +163,8 @@ export class StaticWorld {
       for (const r of carve(b.tiers[0]!, [bank])) g.addPlanBox(b.frame, r, 0, bank.ceiling, 'building');
       this.bankLocks = addBank(g, bank);
     }
+    // The beds and hedges on the blocks' wedges (wedges.ts), on a plan that bends.
+    for (const s of wedgeSolids(this.layout)) g.addPlanBox(s.rect.frame, s.rect, CURB_H, s.y1, s.tag);
   }
 
   private placesByBuilding(): Map<number, Place[]> {
