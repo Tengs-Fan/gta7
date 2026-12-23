@@ -333,7 +333,7 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
   const rb: Pt = rear?.foot ?? [z0, beltY];
   const walls = kind === 'bus' || kind === 'tractor' ? null : { front: front.foot[0] - 0.12, rear: rb[0] + (rear ? 0.3 : 0.02), half: cabinHalf - 0.02, y0: 0.3, frontTop: Math.max(beltY, front.low) - 0.02, rearTop: Math.max(beltY, rear?.low ?? 0) - 0.02 };
   // (The van's goes up to its roof: past the driver one looked through the hold and out at the back.)
-  if (walls && kind === 'van') walls.rearTop = roof + 0.05;
+  if (walls && kind === 'van') Object.assign(walls, { rear: z0 - 0.12, half: cabinHalf + 0.01, rearTop: roof + 0.05 });
   // (Glass is split finer for the teeth a broken pane leaves in its frame; the riot van's is armoured, and never falls out.)
   const falling = kind !== 'swat';
   const fine = parts(scene, 0, s.length, lampSizes, beltY, walls, falling);
