@@ -35,7 +35,7 @@ describe('local street lighting', () => {
     expect(spots.every((l) => l.intensity === 0)).toBe(true);
   });
 
-  it('keeps the six standing lamps nearest the camera, as the sorted list did, without walking a list it builds each frame', () => {
+  it('keeps the six standing lamps and lanterns nearest the camera, as the sorted list did, without walking a list it builds each frame', () => {
     const w = world();
     const lights = new StreetLighting(w);
     const spots = lights.group.children.filter((c): c is THREE.SpotLight => c instanceof THREE.SpotLight);
@@ -45,13 +45,16 @@ describe('local street lighting', () => {
       const camera = new THREE.Vector3(p.x + 7, 2, p.z - 5);
       for (let i = 0; i < 30; i++) lights.update(camera, 1, 0.1);
       // The old rule: every lamp within 44 m, by distance (the earlier of two as near), the first six.
-      const want = lamps
-        .map((i) => ({ i, d: (w.layout.props[i]!.x - camera.x) ** 2 + (w.layout.props[i]!.z - camera.z) ** 2 }))
+      const heads = [
+        ...lamps.map((i) => w.layout.props[i]!).map((q) => ({ x: q.x, z: q.z, hx: q.x + Math.sin(q.rot) * 1.55 * q.scale, hz: q.z + Math.cos(q.rot) * 1.55 * q.scale })),
+        ...w.parkLamps.map((q) => ({ x: q.x, z: q.z, hx: q.x, hz: q.z })),
+      ];
+      const want = heads
+        .map((q) => ({ q, d: (q.x - camera.x) ** 2 + (q.z - camera.z) ** 2 }))
         .filter(({ d }) => d < 44 * 44)
         .sort((a, b) => a.d - b.d)
         .slice(0, 6)
-        .map(({ i }) => w.layout.props[i]!)
-        .map((q) => `${(q.x + Math.sin(q.rot) * 1.55 * q.scale).toFixed(3)},${(q.z + Math.cos(q.rot) * 1.55 * q.scale).toFixed(3)}`)
+        .map(({ q }) => `${q.hx.toFixed(3)},${q.hz.toFixed(3)}`)
         .sort();
       const lit = spots.filter((l) => l.intensity > 0).map((l) => `${l.position.x.toFixed(3)},${l.position.z.toFixed(3)}`).sort();
       expect(lit).toEqual(want);

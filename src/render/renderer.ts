@@ -55,7 +55,7 @@ import { ClassViewPool, type AnyVehicleView } from './classViews';
 import { BikeView } from './bikeView';
 import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
-import { fadeMaterial, freezeVehicleParts, setVehicleDetail, VehicleView } from './vehicleView';
+import { fadeMaterial, freezeVehicleParts, setLampExposure, setVehicleDetail, VehicleView } from './vehicleView';
 import { assets } from './assets';
 
 export type Quality = QualityTier;
@@ -354,7 +354,7 @@ export class GameRenderer {
       powerPreference: 'high-performance',
       outputBufferType: this.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
     });
-    const canyon = this.canyon = this.hdr ? new CanyonLight(this.renderer, world.layout, nightSources(world.layout)) : null;
+    const canyon = this.canyon = this.hdr ? new CanyonLight(this.renderer, world.layout, nightSources(world)) : null;
     installInteriorLight(interiorsOf(world.layout.garages, (x, z) => world.groundHeight(x, z)), field && this.wallField ? { texture: this.wallField, field } : null, canyon?.texture ?? null);
     installCascadeShadows();
     installAgxLook();
@@ -953,6 +953,8 @@ export class GameRenderer {
         // The only blast shake: grows with the radius and fades out by about 70 m.
         this.cameraCtl.addShake((e.radius / 7.5) * Math.max(0, 2.4 - d / 30));
       }),
+      ev.on('firework', (e) => fx.firework(e)),
+      ev.on('cash', (e) => fx.cash(e.x, e.y, e.z, e.notes)),
       ev.on('impact', (e) => {
         if (e.strength > 7) fx.debris(e.x, e.y, e.z);
         if (e.vehicle && e.vehicle.driver === this.me(sim).character) {
@@ -1007,6 +1009,7 @@ export class GameRenderer {
   }
 
   private syncVehicles(sim: ViewState, dt: number, night: number): void {
+    setLampExposure(this.renderer.toneMappingExposure);
     const seen = new Set<number>();
     for (const v of sim.vehicles) {
       if (v.removed) continue;
@@ -1385,7 +1388,7 @@ export class GameRenderer {
     this.lightSprites.haze.update(night, rain, this.bufferSize.y / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));
     this.streetLighting.update(cam.position, this.env.lamps, dt);
     this.lampShadows.update(subject ? this.tmpV.set(subject.x, subject.y + 1, subject.z) : cam.position);
-    this.city.update(night, hours, this.time, rain);
+    this.city.update(night, hours, this.time, rain, this.env.lamps);
     this.city.detail(cam.position.x, cam.position.z, this.cameraCtl.baseFov / cam.fov);
     // Off the city's land (Las Lomas County and the links to it), a prop, an activity site's sign or an interaction
     // marker past the fog's far end and the county's margin is fully fogged: it is not drawn, as the county's own cells

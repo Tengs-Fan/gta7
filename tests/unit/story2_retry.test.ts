@@ -145,7 +145,8 @@ describe('chapter 2 retry and checkpoints', () => {
     stepUntil(sim, objectiveIs(sim, 'Get back in the Nightjar'), 2);
     console.log(`from the checkpoint: ${tagged(sim, 'showroom').length} Nightjar, ${gangUp(sim).length} minders up, player ${Math.hypot(sim.player.pos.x - m.vehicles[0]!.pos.x, sim.player.pos.z - m.vehicles[0]!.pos.z).toFixed(1)} m from it`);
     expect(tagged(sim, 'showroom').length).toBe(1);
-    expect(m.characters.length).toBe(0);
+    // Nobody but the owner, who is aboard again.
+    expect(m.characters.map((c) => c.contact)).toEqual(['owner']);
     expect(gangUp(sim).length).toBe(0);
     expect(Math.hypot(sim.player.pos.x - m.vehicles[0]!.pos.x, sim.player.pos.z - m.vehicles[0]!.pos.z)).toBeLessThan(6);
   });

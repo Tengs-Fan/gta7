@@ -142,6 +142,8 @@ export class Character {
   woman = false;
   /** Which of the story's contacts this is (missions/people.ts), else empty. Nothing harms one. */
   contact = '';
+  /** Given himself up: he keeps his hands up whoever aims at him or not (while his brain is on 'cower'). */
+  surrendered = false;
   /** Face to face with someone (missions/people.ts): whether a line of theirs is being said, to whom, and what they hold out to him. */
   talk: { speaks: boolean; to: Character; gives: 'cash' | 'gun' | null } | null = null;
   missionTag = '';

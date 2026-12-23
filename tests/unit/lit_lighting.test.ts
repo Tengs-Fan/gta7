@@ -265,7 +265,7 @@ describe('street-lamp haze', () => {
     expect(haze.geometry.getAttribute('position')).toBe(halos.geometry.getAttribute('position'));
     expect(haze.geometry.getAttribute('color')).toBe(halos.geometry.getAttribute('color'));
     const lamps = W.layout.props.filter((p) => p.kind === 'lamp').length;
-    expect(haze.geometry.getAttribute('position').count).toBe(lamps);
+    expect(haze.geometry.getAttribute('position').count).toBe(lamps + W.parkLamps.length);
     const index = W.layout.props.findIndex((p) => p.kind === 'lamp');
     r.props.breakProp(index, 1, 0);
     const on = haze.geometry.getAttribute('color') as THREE.BufferAttribute;

@@ -86,7 +86,7 @@ export const CAST = {
   },
 } as const;
 /** The story's contacts (sim/missions/people.ts), whom nobody else looks like. */
-export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'] };
+export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'], owner: ['business_male_06'], sergeant: ['police_male_07'] };
 
 const X = new THREE.Vector3(1, 0, 0);
 const LIDS = [[0, 1], [1, 1], [0, -1], [1, -1]] as const;

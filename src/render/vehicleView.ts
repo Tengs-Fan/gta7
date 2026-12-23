@@ -78,10 +78,18 @@ const HEAD_LIT = new THREE.Color(0xfff2c8);
  * part of the lens and must read in the sun.
  */
 export const BRAKE_LENS = 3.2;
-const REVERSE_GLOW = 4;
-/** An indicator's flash: amber (LENS_AMBER), bright enough to read by day. */
+/** A reversing lamp's glow, and an indicator's flash (LENS_AMBER, bright enough to read by day), as the camera takes them. */
+const REVERSE_GLOW = 2.6;
 const AMBER = new THREE.Color(...LENS_AMBER);
-const INDICATOR_GLOW = 2.6;
+const INDICATOR_GLOW = 0.85;
+/**
+ * The camera's exposure, which those two are divided by: it is over three times noon's in a shaded street at dusk, and a
+ * glow of one strength at any hour, amber enough at noon, was bleached to a white bar there.
+ */
+let exposure = 1;
+export function setLampExposure(e: number): void {
+  exposure = Math.max(0.25, e);
+}
 
 /**
  * The head lens's emissive intensity at a `night` (sim/lamps.ts lampDarkness). Parked, wrecked or switched off it only
@@ -957,10 +965,17 @@ interface LampPlace {
   readonly scale: THREE.Vector3;
 }
 
+/** The clear reversing segment of the tail lamp `t` (vehicleLamps: the inner 43 % of its lower third). */
+function reverseOf(t: ModelLamp): ModelLamp {
+  const up = new THREE.Vector3().crossVectors(t.normal, t.across);
+  const inboard = -Math.sign(t.at.x * t.across.x || 1);
+  return { ...t, at: t.at.clone().addScaledVector(t.across, inboard * 0.285 * t.size[0]).addScaledVector(up, -0.34 * t.size[1]), size: [0.43 * t.size[0], 0.32 * t.size[1]] };
+}
+
 /**
  * The places of a kind's lamp lenses: on a procedural body, on its nose and tail (turned square to the rounded end where
  * they sit); on an imported body, on its own lamps, square to each lamp's face and mostly sunk into it (its face stands
- * MODEL_LENS_PROUD off the model's), with the made-up reverse lamp where the model has none.
+ * MODEL_LENS_PROUD off the model's), with the reverse lamps in its tail lamps.
  */
 function lampPlaces(kind: VehicleKind, prof: Profile, round: EndRounding, lamp: LensSize, reverse: LensSize, model: CarModel | null): LampPlace[] {
   const s = VEHICLE_SPECS[kind];
@@ -991,7 +1006,8 @@ function lampPlaces(kind: VehicleKind, prof: Profile, round: EndRounding, lamp: 
       onEnd(tail, 'tail', side, side * tl.x, tl.y, true, [tl.w, tl.h, lamp[2]]);
     }
   }
-  if (model) onLamp(LAMP_ID.reverse, 'reverse', 0, model.reverse);
+  // (An imported body's are the clear segments of its tail lamps: inboard and low, as the lenses are drawn.)
+  if (model) for (const t of model.tail) onLamp(LAMP_ID.reverse, 'reverse', 0, reverseOf(t));
   else onEnd(LAMP_ID.reverse, 'reverse', 0, 0, ly - 0.05, true, reverse);
   return out;
 }
@@ -2446,7 +2462,12 @@ export class VehicleView {
       } else if (l.role === 'tail') {
         if (v.braking) add(l.mesh, 'brake', -1);
         else if (lights) add(l.mesh, 'tail', -1);
-      } else if (v.reversing && v.driver) add(l.mesh, 'reverse', -1);
+      } else if (v.reversing && v.driver) {
+        add(l.mesh, 'reverse', -1);
+        const g = out[n - 1]!;
+        g.halfW = l.mesh.scale.x / 2;
+        g.halfH = l.mesh.scale.y / 2;
+      }
     }
     const lens = this.sirenLenses;
     if (lens && this.lit.siren) add(this.lit.siren === 'red' ? lens.red : lens.blue, this.lit.siren === 'red' ? 'sirenRed' : 'sirenBlue', 0);
@@ -3163,11 +3184,11 @@ export class VehicleView {
     // Unlit lenses only glimmer after dark (none by day, so a parked car's lamps are not lit at noon).
     const head = headGlow(v, night);
     const red = v.destroyed ? 0 : v.braking ? BRAKE_GLOW : lightsOn ? TAIL_RUNNING : TAIL_OFF * night;
-    const reverse = v.reversing && v.driver ? REVERSE_GLOW : 0;
+    const reverse = v.reversing && v.driver ? REVERSE_GLOW / exposure : 0;
     this.signals.update(v, dt, time);
     for (const l of this.lamps) {
       // A side's indicators (the signal's -1 is the car's left, +x: side 1).
-      const ind = l.side !== 0 && !v.destroyed && this.signals.lit(l.side > 0 ? -1 : 1, time) ? INDICATOR_GLOW : 0;
+      const ind = l.side !== 0 && !v.destroyed && this.signals.lit(l.side > 0 ? -1 : 1, time) ? INDICATOR_GLOW / exposure : 0;
       const m = l.mat;
       // The lens batch (the far version) lights a signalling lamp's whole lens amber.
       if (l.role === 'head') {
@@ -3184,7 +3205,7 @@ export class VehicleView {
       }
     }
     // High's side repeaters (on the front wings: no lamp mesh of their own) flash with their side.
-    for (const [id, side] of REPEATER_SIDES) setLamp(this.fittings, id, 0, 0, !v.destroyed && this.signals.lit(side, time) ? INDICATOR_GLOW : 0, false);
+    for (const [id, side] of REPEATER_SIDES) setLamp(this.fittings, id, 0, 0, !v.destroyed && this.signals.lit(side, time) ? INDICATOR_GLOW / exposure : 0, false);
     // A tractor's beacon turns once a second while its engine runs: a flash as its lamp sweeps past.
     if (this.beacon) this.beacon.emissiveIntensity = powered ? 0.4 + 3 * Math.max(0, Math.sin(time * Math.PI * 2)) ** 4 : 0;
     if (this.cabinLight) this.cabinLight.emissiveIntensity = powered ? CABIN_LIGHT * night : 0;

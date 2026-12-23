@@ -52,6 +52,8 @@ export interface TipJob {
   take: number;
   /** The police are still about: he will not have the player in. */
   hot: boolean;
+  /** He is in the shop he has to go to. */
+  there: boolean;
 }
 
 declare module './types' {
@@ -192,7 +194,7 @@ export const tipActivity: ActivityDef<TipJob> = {
       return false;
     }
     const shop = sim.rng.pick(near);
-    const j: TipJob = { kind: 'tip', shop, from, timer: Math.round(TIP_TIME + away(shop) * TIP_PACE), take: 0, hot: false };
+    const j: TipJob = { kind: 'tip', shop, from, timer: Math.round(TIP_TIME + away(shop) * TIP_PACE), take: 0, hot: false, there: false };
     host.job = j;
     speakFor(sim, from, 'tip', host.slot.tag);
     sim.events.emit('big', { text: 'A FULL TILL', sub: `${shop.spec.name}, ${sim.world.zoneName(shop.door.x, shop.door.z)}`, style: 'title', duration: 3 });
@@ -214,6 +216,8 @@ export const tipActivity: ActivityDef<TipJob> = {
 
   update(host, j, dt) {
     const { sim } = host;
+    const at = sim.player.pos;
+    j.there = (j.take ? j.from : j.shop).contains(at.x, at.z);
     if (!j.take) {
       // The clock stands while he is at it.
       if (robbable(sim, j.shop, true)) {
@@ -247,6 +251,8 @@ export const tipActivity: ActivityDef<TipJob> = {
   objectives(j): Objective[] {
     if (j.hot) return [];
     const at = j.take ? j.from : j.shop;
+    // (No beam in the room he is already in.)
+    if (j.there) return [];
     return [{ x: at.inside.x, z: at.inside.z, label: j.take ? 'The seller' : at.spec.name, color: 0xffd23d, radius: 1.2 }];
   },
 

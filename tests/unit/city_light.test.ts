@@ -140,9 +140,10 @@ describe('the city\'s baked light', () => {
 
   it('lights the night from every street lamp and from shop fronts', () => {
     const lamps = layout.props.filter((p) => p.kind === 'lamp').length;
-    const sources = nightSources(layout);
+    const sources = nightSources(world());
     expect(lamps).toBeGreaterThan(100);
     expect(sources.length).toBeGreaterThan(lamps);
+    for (const p of world().parkLamps) expect(sources.some((s) => s.x === p.x && s.z === p.z)).toBe(true);
     // Warm light, not a blue fill.
     for (const s of sources) expect(s.r).toBeGreaterThan(s.b);
   });

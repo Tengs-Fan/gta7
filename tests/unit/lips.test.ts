@@ -1,6 +1,8 @@
 // The mouth worked out from a voice clip (src/audio/lips.ts), on made-up vowels, and the face it moves.
 import { describe, expect, it } from 'vitest';
+import { AudioEngine } from '../../src/audio/audio';
 import { mouthTrack, type Mouth } from '../../src/audio/lips';
+import { Character, type Vehicle } from '../../src/sim/entities';
 
 const RATE = 24000;
 /** `parts`: [seconds, the voice's partials as [Hz, level], how much hiss]. */
@@ -43,5 +45,37 @@ describe('lips', () => {
 
   it('outlasts the clip shut', () => {
     expect(at(99).open).toBe(0);
+  });
+});
+
+describe('whose mouth a line moves', () => {
+  const LOOK = { skin: 0, shirt: 0, pants: 0, hair: 0, hat: 0, height: 1, build: 1 };
+  const person = (id: number, role: 'player' | 'mission' = 'mission') => new Character(id, role, 0, 0, 0, LOOK);
+  const me = person(1, 'player');
+  const moves = (speaker: string, c: Character, rides: Vehicle | null = null): boolean =>
+    AudioEngine.prototype.mouthOf.call(Object.assign(Object.create(AudioEngine.prototype), { ready: () => true, barks: { mouth: () => false }, dialogue: { mouth: () => speaker } }), c, rides, { open: 0, wide: 0 });
+
+  it('is that of who says it to the player: a contact, a passenger, or someone met on foot while he talks', () => {
+    const lou = person(2);
+    lou.contact = 'lou';
+    expect(moves('Mama Lou', lou)).toBe(true);
+    expect(moves('Dex Moreau', lou)).toBe(false);
+    const buyer = person(3);
+    expect(moves('Buyer', buyer)).toBe(false);
+    buyer.talk = { speaks: true, to: me, gives: null };
+    expect(moves('Buyer', buyer)).toBe(true);
+    buyer.talk = { speaks: true, to: lou, gives: null };
+    expect(moves('Buyer', buyer)).toBe(false);
+  });
+
+  it('is nobody’s there when a contact is on the phone', () => {
+    const car = {} as Vehicle;
+    const rider = person(4);
+    rider.vehicle = car;
+    expect(moves('Benny', rider, car)).toBe(true);
+    expect(moves('Mama Lou (phone)', rider, car)).toBe(false);
+    const lou = person(2);
+    lou.contact = 'lou';
+    expect(moves('Mama Lou (phone)', lou)).toBe(false);
   });
 });

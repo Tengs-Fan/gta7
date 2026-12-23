@@ -701,7 +701,7 @@ function updateShop(sim: Sim, s: Shop, dt: number): void {
   }
   if (!s.staffed) {
     if (near > NEAR) return;
-    staff(sim, s);
+    if (sim.shopPeople) staff(sim, s);
   }
   updateVisits(sim, s);
   updateMeals(sim, s, dt);
@@ -709,6 +709,7 @@ function updateShop(sim: Sim, s: Shop, dt: number): void {
     wear(sim, s.dressing.outfit);
     s.dressing = null;
   }
+  if (!s.staffed) return;
   updateHoldUp(sim, s, dt);
   updateClerk(sim, s, dt);
   s.customers = s.customers.filter((o) => {

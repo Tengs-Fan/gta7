@@ -437,5 +437,7 @@ export default async function (t) {
   await t.boot();
   await t.newGame();
   await t.page.evaluate(`(${install.toString()})(window.__gta7)`);
+  // One frame of the game's own first: its input is what a held frame is stepped with.
+  await t.page.waitForFunction(() => window.__react.inp !== null);
   for (const p of PARTS) await SCENES[p](t);
 }
