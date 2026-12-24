@@ -147,7 +147,7 @@ for i, (n, s, a, b, food) in enumerate(BAG):
     place(f'bag{i}', Image.fromarray(np.clip(p * f[..., None] + 26 * np.clip(f - 1.05, 0, 1)[..., None] * 3, 0, 255).astype(np.uint8)), x, y); x += 170
 y += 208; x = 0
 # --- cans' and bottles' wraps: the design twice round -------------------------------------------------------------------
-CAN = [('AZUR', 'cola', 0xb01818, W), ('AZUR', 'zero', 0x1a1a1c, (214, 40, 34)), ('Lemonade', 'saint-azur', 0xf0d43a, (30, 100, 50)), ('ORANGE', 'fizz', 0xf07818, W), ('GRAPE', 'fizz', 0x5a2a8a, W), ('VOLT', 'energy', 0x101418, (150, 230, 40)), ('Palm Bay', 'lager', 0xe6dcc0, (24, 74, 110)), ('Red Tide', 'ale', 0x6a1a18, (236, 200, 120)),
+CAN = [('AZUR', 'cola', 0xb01818, W), ('AZUR', 'zero', 0x1a1a1c, (214, 40, 34)), ('Lemonade', 'saint-azur', 0xf0d43a, (30, 100, 50)), ('ORANGE', 'fizz', 0xf07818, W), ('GRAPE', 'fizz', 0x5a2a8a, W), ('VOLT', 'energy', 0x101418, (150, 230, 40)), ('Loon Bay', 'lager', 0xe6dcc0, (24, 74, 110)), ('Red Tide', 'ale', 0x6a1a18, (236, 200, 120)),
        ('NONNA PIA', 'tomatoes', 0xb8201c, W), ('CUD & SONS', 'condensed', 0x1c4a8a, W), ('BIG BEAN', 'baked beans', 0x1d7a7a, (250, 220, 120)), ('SWEET CORN', 'golden acre', 0x2f7a30, (250, 220, 60)), ('TUNA', 'old pier', 0x1b5a9a, W), ('SOUP', 'chicken noodle', 0xc82a20, (250, 240, 220)), ('PEACHES', 'in syrup', 0xf0b070, (140, 50, 20)), ('PUP', 'beef dinner', 0x6a4a1a, (250, 230, 180))]
 for i, (n, s, a, ink) in enumerate(CAN):
     a = hexc(a); art = Art(256, 136, a); art.grad(shade(a, 1.06), shade(a, .9))
@@ -158,8 +158,8 @@ for i, (n, s, a, ink) in enumerate(CAN):
         art.text(n, h + .25, .42, .26, ink, [SCRIPT, COND, HEAVY][i % 3] if i < 8 else SERIF, .42, shade(a, .4) if i % 2 == 0 and sum(a) < 520 else None, .004); art.text(s, h + .25, .8, .12, ink, BOLD, .36)
     place(f'can{i}', art.done(), x, y); x += 256
     if x >= S: x = 0; y += 136
-LABEL = [('CLEAR CREEK', 'spring water', 0xdfeef6, (20, 80, 150)), ('AZUR', 'cola', 0xb01818, W), ('Iced Tea', 'peach', 0xf4e2c0, (150, 70, 20)), ('SPORT', 'blue ice', 0x1a50c0, W), ('Bodega Red', 'merlot 2021', 0xf2ecdc, (110, 20, 30)), ('CASA LOMA', 'chardonnay', 0xf4f0dc, (90, 110, 40)), ('OLD PIER', 'bourbon', 0x1a1612, (214, 170, 90)), ('KRAKOW', 'vodka', 0xe8eef2, (160, 20, 30)),
-         ('Captain Sal', 'spiced rum', 0xc8782a, (40, 20, 12)), ('TIBURON', 'tequila', 0x1b6b5a, (240, 210, 110)), ('Palm Bay', 'lager', 0xe6dcc0, (24, 74, 110)), ('Red Tide', 'ale', 0x6a1a18, (236, 200, 120)), ('LONDON DRY', 'gin', 0x2a6a4a, (240, 236, 214)), ('KETCHUP', 'golden acre', 0xb8201c, W), ('MUSTARD', 'golden acre', 0xf0c428, (120, 40, 20)), ('BRIGHT', 'cleaner', 0x2a9a5a, W)]
+LABEL = [('CLEAR CREEK', 'spring water', 0xdfeef6, (20, 80, 150)), ('AZUR', 'cola', 0xb01818, W), ('Iced Tea', 'peach', 0xf4e2c0, (150, 70, 20)), ('SPORT', 'blue ice', 0x1a50c0, W), ('Cellar Red', 'merlot 2021', 0xf2ecdc, (110, 20, 30)), ('BELLE RIVE', 'chardonnay', 0xf4f0dc, (90, 110, 40)), ('OLD PIER', 'bourbon', 0x1a1612, (214, 170, 90)), ('KRAKOW', 'vodka', 0xe8eef2, (160, 20, 30)),
+         ('Captain Sal', 'spiced rum', 0xc8782a, (40, 20, 12)), ('LE REQUIN', 'rye whisky', 0x1b6b5a, (240, 210, 110)), ('Loon Bay', 'lager', 0xe6dcc0, (24, 74, 110)), ('Red Tide', 'ale', 0x6a1a18, (236, 200, 120)), ('LONDON DRY', 'gin', 0x2a6a4a, (240, 236, 214)), ('KETCHUP', 'golden acre', 0xb8201c, W), ('MUSTARD', 'golden acre', 0xf0c428, (120, 40, 20)), ('BRIGHT', 'cleaner', 0x2a9a5a, W)]
 for i, (n, s, a, ink) in enumerate(LABEL):
     a = hexc(a); art = Art(256, 112, a)
     for h in (0, .5):
