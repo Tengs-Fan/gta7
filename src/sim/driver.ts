@@ -796,7 +796,7 @@ export class DriverAI {
         // After one who is not driving off, where streets bend: the turn with the shortest drive to him. (The junction nearest
         // to him may be reached first from the far side of his block, and passed.)
         const t = this.target;
-        const going = !t ? 0 : 'kind' in t ? t.speed : (t.vehicle ?? t).speed;
+        const going = !t || this.dest ? Infinity : 'kind' in t ? t.speed : (t.vehicle ?? t).speed;
         if (this.host.world.layout.shape && going < AFOOT) {
           const drives = drivesNear(roads, tp.x, tp.z, CHASE_DRIVE);
           let best: Turn | null = null;

@@ -37,6 +37,9 @@
 // so seed 30 stands in for it: all of the script's scenes again, busted at the end.
 // And for the deli with a room to walk into at (185, -110): at seed 11's frame 3300 the player comes near enough for its three
 // people (ids 811000 to 811002) to stand in it. With ids from 811000 up left out, all 120 frames are the old ones.
+// And for the player's flat behind the safehouse's door: the house's one solid box is several round the room, and who brushes
+// along its walls is pushed off them a hair's breadth differently (seed 11 from frame 1868, walker 234 on the west side; seed 30
+// from frame 1719, walker 266 along the front). Without the flat all 120 frames are the old ones.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

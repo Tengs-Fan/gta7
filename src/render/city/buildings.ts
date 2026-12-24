@@ -858,8 +858,8 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
     };
     if (home) {
       // The flat's window stands where the wall's grid has one beside the door; both are holes in it.
-      const { door, window, front: f } = home.plan;
-      const [w0, w1] = window!.map((x) => homeAt - door.x + x) as [number, number];
+      const { door, pane, front: f } = home.plan;
+      const [w0, w1] = pane!.map((x) => homeAt - door.x + x) as [number, number];
       const [d0, d1] = [homeAt - door.half, homeAt + door.half];
       const [a, b1] = [Math.max(0, homeAt - 1.5 * w), Math.min(len, homeAt + 0.5 * w)];
       piece(0, a, y0, y1, false);

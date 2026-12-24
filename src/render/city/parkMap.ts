@@ -212,8 +212,8 @@ export function groundPlan(layout: CityLayout): MapArea[] {
   const strips = layout.ground.filter((g) => g.kind === 'plaza' && g.frame === frame && inside(g.rect)).map((g) => g.rect);
   const paths: P2[][] = strips.map((r) => {
     const [x, z] = [(r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2];
-    /** Where one ends that runs to `edge`: 2 m on, or from an open side of the lot at the pavement. */
-    const end = (way: number, edge: number, lot: number, far: number, free: boolean) => (free && Math.abs(edge - lot) < 0.5 ? far : edge) + 2 * way;
+    /** Where one ends that runs to `edge`: 2 m on; with a lawn outside the lot, from an open side at the pavement and at a wall within it. */
+    const end = (way: number, edge: number, lot: number, far: number, free: boolean) => (!lawn || Math.abs(edge - lot) > 0.5 ? edge + 2 * way : free ? far + 2 * way : edge - 1.6 * way);
     if (r.maxX - r.minX > r.maxZ - r.minZ) return [[end(-1, r.minX, box.minX, all.minX, open(box.minX, z)), z], [end(1, r.maxX, box.maxX, all.maxX, open(box.maxX, z)), z]];
     return [[x, end(-1, r.minZ, box.minZ, all.minZ, open(x, box.minZ))], [x, end(1, r.maxZ, box.maxZ, all.maxZ, open(x, box.maxZ))]];
   });

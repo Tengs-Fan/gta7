@@ -237,7 +237,7 @@ test.describe('GTA 7 side content', () => {
       // Round 2 (police, P62): the shop turns away a car the police watch drive in.
       g.sim.police.dismissAll();
       const spray = g.sim.world.layout.pois.find((p: Api) => p.id === 'spray_south');
-      g.place((spray.bay.minX + spray.bay.maxX) / 2, (spray.bay.minZ + spray.bay.maxZ) / 2, spray.heading + Math.PI);
+      g.place(...(window as Api).__planPoint(spray.frame, spray.bay), spray.heading + Math.PI);
     });
     await page.waitForFunction(() => (window as Api).__gta7.state().wanted === 0, null, { timeout: 5000 });
     await expect(page.locator('.help')).toContainText('lost you', { timeout: 4000 });

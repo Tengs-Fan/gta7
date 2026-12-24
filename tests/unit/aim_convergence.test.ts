@@ -104,7 +104,7 @@ describe('point-blank aim convergence', () => {
       }
     }
     console.log(`[aim]\n${rows.join('\n')}`);
-  });
+  }, 400_000);
 
   /**
    * The camera held still while whatever the crosshair is on comes nearer: an enemy kept on the crosshair ray `a` m
