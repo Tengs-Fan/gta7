@@ -296,7 +296,8 @@ test.describe('icon names on a HiDPI screen', () => {
     await page.mouse.move(at.x + 9, at.y + 7);
     await expect(tip(page)).toContainText('Hospital');
     await page.mouse.move(at.x + 20, at.y + 20);
-    await expect(tip(page)).toBeHidden();
+    // Off it, nothing or what else stands there (a corner shop, on the Bend) is named.
+    await expect.poll(async () => (await tip(page).isVisible()) && (await tip(page).textContent())!.includes('Hospital')).toBe(false);
     expect(errors).toEqual([]);
   });
 });
