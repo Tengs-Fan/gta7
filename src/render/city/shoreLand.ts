@@ -126,15 +126,19 @@ export interface ShorePoint extends P {
   lawn: number;
 }
 
+/** How far (m) it is from (x, z) to the nearest quay and to the nearest rocky shore. */
+function toCoast(layout: CityLayout, x: number, z: number): { left: number; rocks: number } {
+  const { quay, rock } = coastCurves(layout);
+  const near = (i: NearIndex) => Math.abs(i.near(x, z)?.right ?? i.reach);
+  return { left: near(quay), rocks: near(rock) };
+}
+
 /**
  * How far (m) inside a lawn between the outer kerbs and the water (x, z) lies on a plan, below 0 outside: `d` m out from the
  * pavement of the ring road (`ring`) or of a street by a bay. A bay's shore is a green with a walk along the water
  * (world/greens.ts; its paths lie on the lawn, ground.ts); the docks and the canal are paved to their edge.
  */
-function lawnIn(layout: CityLayout, x: number, z: number, d: number, ring: boolean): number {
-  const { quay, rock } = coastCurves(layout);
-  const near = (i: NearIndex) => Math.abs(i.near(x, z)?.right ?? i.reach);
-  const [left, rocks] = [near(quay), near(rock)];
+function lawnIn(layout: CityLayout, x: number, z: number, d: number, ring: boolean, { left, rocks } = toCoast(layout, x, z)): number {
   if (ring) return Math.min(d - LAWN_FROM, Math.max((left - rocks) * 0.7, left - INLAND, Math.min(d - DEEP.from, left - DEEP.short)));
   if (layout.shape!.seaName(x, z) === 'Port Basin') return -FAR;
   return Math.min(d - 0.05, Math.min(left, rocks) - GREEN_WALK);
@@ -196,7 +200,7 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
   const { layout, roads } = world;
   const { bounds: b, beach, rises } = layout;
   const { kerbs, index } = outerKerbs(layout);
-  const { curves, quay } = coastCurves(layout);
+  const { curves } = coastCurves(layout);
   const land = new OutlineIndex(layout.coast.map((c) => c.pts));
   const blocks = new OutlineIndex(layout.blocks.map((q) => q.outline));
   // What is laid as a patch of its own is left to it.
@@ -222,17 +226,29 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
 
   // Which of its cells the coast runs through.
   const cols = xs.length - 1;
-  const cut = new Set<number>();
+  const cut = new Map<number, Set<number>>();
   const after = (at: number[], v: number) => { let lo = 0; let hi = at.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (at[m]! >= v) hi = m; else lo = m + 1; } return lo; };
-  if (layout.shape) for (const c of curves) for (let i = 0; i < c.n; i++) {
+  if (layout.shape) curves.forEach((c, q) => { for (let i = 0; i < c.n; i++) {
     const j = (i + 1) % c.n;
     const [ax, az, bx, bz] = [c.pts[2 * i]!, c.pts[2 * i + 1]!, c.pts[2 * j]!, c.pts[2 * j + 1]!];
     const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / CELL));
     for (let k = 0; k < n; k++) {
       const [px, pz, qx, qz] = [ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, ax + ((bx - ax) * (k + 1)) / n, az + ((bz - az) * (k + 1)) / n];
-      for (let z = after(zs, Math.min(pz, qz)) - 1; z < after(zs, Math.max(pz, qz)) + 1; z++) for (let x = after(xs, Math.min(px, qx)) - 1; x < after(xs, Math.max(px, qx)) + 1; x++) cut.add(z * cols + x);
+      for (let z = after(zs, Math.min(pz, qz)) - 1; z < after(zs, Math.max(pz, qz)) + 1; z++) for (let x = after(xs, Math.min(px, qx)) - 1; x < after(xs, Math.max(px, qx)) + 1; x++) {
+        const at = z * cols + x;
+        (cut.get(at) ?? cut.set(at, new Set()).get(at)!).add(q);
+      }
     }
-  }
+  } });
+  // The lattice's corners, each one object: four cells ask for what is known of it.
+  const corners: P[] = [];
+  const corner = (i: number, j: number): P => (corners[j * xs.length + i] ??= { x: xs[i]!, z: zs[j]! });
+  const known = new Map<P, { left: number; rocks: number; y: number }>();
+  const know = (p: P) => {
+    const k = known.get(p) ?? { ...toCoast(layout, p.x, p.z), y: CURB_H + riseAt(rises, p.x, p.z) };
+    known.set(p, k);
+    return k;
+  };
 
   const point = (p: P, centre: { curve: number; s: number } | null, ring: boolean): ShorePoint => {
     let a = p.x;
@@ -240,13 +256,13 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
     if (centre) {
       // By the stretch of kerb the piece's middle is nearest, so the pattern does not jump within a piece.
       const line = kerbs[centre.curve]!.line;
-      const q = line.closed ? line.near(p.x, p.z) : line.near(p.x, p.z, Math.max(0, centre.s - 5), Math.min(line.length, centre.s + 5));
+      const q = line.closed && (centre.s < 5 || centre.s > line.length - 5) ? line.near(p.x, p.z) : line.near(p.x, p.z, Math.max(0, centre.s - 5), Math.min(line.length, centre.s + 5));
       a = q.s;
       d = q.right - SIDEWALK_W;
     }
-    const left = Math.abs(quay.near(p.x, p.z)?.right ?? quay.reach);
-    const lawn = layout.shape ? lawnIn(layout, p.x, p.z, d, ring) : -FAR;
-    return { ...p, y: CURB_H + riseAt(rises, p.x, p.z), a, d: ring ? d : d + PLAIN, left, lawn };
+    const k = know(p);
+    const lawn = layout.shape ? lawnIn(layout, p.x, p.z, d, ring, k) : -FAR;
+    return { x: p.x, z: p.z, y: k.y, a, d: ring ? d : d + PLAIN, left: k.left, lawn };
   };
 
   const out: ShorePiece[] = [];
@@ -254,10 +270,10 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
     const [x0, x1, z0, z1] = [xs[i]!, xs[i + 1]!, zs[j]!, zs[j + 1]!];
     const [cx, cz] = [(x0 + x1) / 2, (z0 + z1) / 2];
     if (cx < b.landMinX) continue;
-    const onCoast = cut.has(j * cols + i);
+    const onCoast = cut.get(j * cols + i);
     if (!onCoast && !land.contains(cx, cz)) continue;
     if (blocks.contains(cx, cz) || roads.isOnRoad(cx, cz) || roads.mouths.some((m) => rectContains(m, cx, cz)) || patches.some((g) => inPlanRect(g.frame, g.rect, cx, cz))) continue;
-    let rings: P[][] = onCoast ? curves.map((c) => within(c.pts, x0, z0, x1, z1)) : [[{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }]];
+    let rings: P[][] = onCoast ? [...onCoast].map((c) => within(curves[c]!.pts, x0, z0, x1, z1)) : [[corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)]];
     const top = beachX(beach.top, cz);
     if (top !== null && x1 > top - 1) {
       const [p, q] = [beachX(beach.top, z0) ?? top, beachX(beach.top, z1) ?? top];
