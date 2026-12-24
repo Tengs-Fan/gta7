@@ -39,7 +39,7 @@ export type RegattaMedal = 'gold' | 'silver' | 'bronze';
 
 /** Where the course starts, east of the Marina's main deck, facing north up the coast. */
 export const REGATTA_START = { x: 690, z: 400, heading: Math.PI, radius: 10 } as const;
-/** A boat within this distance (m) of the Marina can start the regatta. */
+/** A boat within this distance (m) of the Marina can start the regatta, and one on the start line, which lies further out on a plan that bends. */
 export const REGATTA_REACH = 60;
 /** Every gate's radius (m). */
 export const REGATTA_GATE_R = 14;
@@ -81,7 +81,7 @@ export function regattaMedal(seconds: number): RegattaMedal | null {
 
 function nearMarina(host: ActivityHost, v: Vehicle): boolean {
   const marina = host.sim.world.layout.pois.find((p) => p.kind === 'marina')!;
-  return Math.hypot(v.pos.x - marina.x, v.pos.z - marina.z) <= REGATTA_REACH;
+  return Math.hypot(v.pos.x - marina.x, v.pos.z - marina.z) <= REGATTA_REACH || Math.hypot(v.pos.x - REGATTA_START.x, v.pos.z - REGATTA_START.z) <= REGATTA_START.radius;
 }
 
 function atStart(j: RegattaJob): boolean {

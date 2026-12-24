@@ -459,6 +459,27 @@ function homeSpec(layout: CityLayout): PlaceSpec<'flat'> {
   return { id: 'home', kind: 'flat', name: 'Safehouse', building: b.id, side, quad: 0, run: [from, from + wide], poi: poi.id };
 }
 
+interface Fronts {
+  specs: ReadonlyArray<PlaceSpec>;
+  bank: PlaceSpec<'bank'> | null;
+  flat: PlaceSpec<'flat'> | null;
+}
+
+const fronts = new WeakMap<CityLayout, Fronts>();
+
+/** The fronts the rooms lie behind, chosen once for a layout: its first world moves the shops' markers to their doors, and the flat's is chosen by the marker. */
+function frontsOf(layout: CityLayout): Fronts {
+  let f = fronts.get(layout);
+  if (f) return f;
+  // The fronts are named by their building in the game's own city; another seed's has other buildings, and no rooms.
+  const taken = new Set<string>();
+  const own = layout.seed === CITY_SEED;
+  const named = <K extends RoomKind>(s: PlaceSpec<K>) => (layout.shape ? findFront(layout, s, taken) : s);
+  f = { specs: own ? PLACE_SPECS.map(named) : [], bank: own ? named(BANK_SPEC) : null, flat: own ? homeSpec(layout) : null };
+  fronts.set(layout, f);
+  return f;
+}
+
 /** Every shop with a room, and the ways in and out. */
 export class Places {
   readonly list: readonly Place[];
@@ -471,15 +492,9 @@ export class Places {
   private readonly byFront = new Map<string, Place>();
 
   constructor(layout: CityLayout) {
-    // The fronts are named by their building in the game's own city; another seed's has other buildings, and no rooms.
-    const taken = new Set<string>();
-    const own = layout.seed === CITY_SEED;
-    const named = <K extends RoomKind>(s: PlaceSpec<K>) => (layout.shape ? findFront(layout, s, taken) : s);
-    const specs = own ? PLACE_SPECS.map(named) : [];
-    const bank = own ? named(BANK_SPEC) : null;
+    const { specs, bank, flat } = frontsOf(layout);
     this.list = specs.map((s, i) => new Place(s, i, layout.buildings.find((b) => b.id === s.building)!));
     this.bank = bank ? new Place(bank, this.list.length, layout.buildings.find((b) => b.id === bank.building)!) : null;
-    const flat = own ? homeSpec(layout) : null;
     this.home = flat ? new Place(flat, this.list.length + 1, layout.buildings.find((b) => b.id === flat.building)!) : null;
     this.rooms = [...this.list, ...(this.bank ? [this.bank] : []), ...(this.home ? [this.home] : [])];
     for (const p of this.list) this.byFront.set(`${p.spec.building}:${p.spec.side}:${p.spec.quad}`, p);
