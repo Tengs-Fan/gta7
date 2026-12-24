@@ -82,7 +82,7 @@ def bag(fr, a, o, z, w, h, cell, r):
     for i, (u, out) in enumerate(((0, 0), (.28, d), (.72, d), (1, 0))):
         for v, k, back in ((0, .25, 0), (.5, 1, t * .5), (1, .1, t)): pts.append(fr.at(a + u * w, o - .03 + out * k - back, z + v * h)); nrm.append(fr.dir((u - .5) * 1.4, .8, .15 + (v - .5) * .5)); uv.append(cell_uv(cell, u, v))
     m.add(pts, nrm, uv, [1, 1, 1], GOODS, .55, 0, [(3 * i + j, 3 * i + 3 + j, 3 * i + 4 + j, 3 * i + 1 + j) for i in range(3) for j in range(2)])
-def can(fr, a, o, z, cell, r, rad=.033, h=.12, seg=6): lathe(fr, a, o, z, [(rad, 0), (rad, h - .01), (rad * .84, h)], cell=cell, seg=seg, turn=r.uniform(-.06, .06)); disc(fr, a, o, z + h, rad * .84, seg=6)
+def can(fr, a, o, z, cell, r, rad=.033, h=.12, seg=6, arc=1.25): lathe(fr, a, o, z, [(rad, 0), (rad, h - .01), (rad * .84, h)], cell=cell, seg=seg, arc=arc, turn=r.uniform(-.06, .06)); disc(fr, a, o, z + h, rad * .84, seg=max(6, seg))
 def bottle(fr, a, o, z, h, rad, tint, label, r, neck=.34, cap=0xc8c8c4, seg=6, arc=1.25):
     n = rad * neck; s = h * .6
     if seg == 3: lathe(fr, a, o, z, [(rad, 0), (rad, s), (n, h * .78), (n, h)], tint, gloss=.8, seg=3); return
@@ -162,7 +162,7 @@ def model(name, x, y, z, face=0, size=None, tris=1500, cell=None, tint=0xffffff,
 # --- the shell -----------------------------------------------------------------------------------------------------------------
 PANELS = []
 def shell(floor=LINO, ftint=0xffffff, wall=PLASTER, wtint=0xd9d2be, dado=None, ceil=CEIL, ctint=0xffffff, skirt=0x3a3833, header=0xc9c2b0, frame=0x2a2b2c, fgloss=.42):
-    dx, dh = P['door']['x'], P['door']['half']; y0 = .1; top = F['top']; bulk = F['bulk']; a0, a1 = (0, dx - dh - .16) if dx > W / 2 else (dx + dh + .16, W)  # the window's run, left or right of the door
+    dx, dh = P['door']['x'], P['door']['half']; y0 = .1; top = F['top']; bulk = F['bulk']; a0, a1 = P.get('window') or ((0, dx - dh - .16) if dx > W / 2 else (dx + dh + .16, W))  # the window's run, left or right of the door
     quad(WORLD, [(0, 0, 0), (W, 0, 0), (W, -D, 0), (0, -D, 0)], (0, 0, 1), floor, ftint, fgloss); quad(WORLD, [(0, -D, H), (W, -D, H), (W, 0, H), (0, 0, H)], (0, 0, -1), ceil, ctint)
     for fr, L in ((Frame(0, 0, 1, 0), D), (Frame(W, D, -1, 0), D), (Frame(0, D, 0, -1), W)):
         z0 = 0
@@ -172,7 +172,7 @@ def shell(floor=LINO, ftint=0xffffff, wall=PLASTER, wtint=0xd9d2be, dado=None, c
     f = Frame(W, y0, 0, 1)  # a runs from the right end
     A = lambda x: W - x
     quad(f, [(A(a1), 0, 0), (A(a0), 0, 0), (A(a0), 0, bulk), (A(a1), 0, bulk)], (0, 1, 0), wall, wtint); box(f, A(a1), A(a0), -.1, .06, bulk, bulk + .04, PLAIN, frame, .3, 'b')
-    for x0, x1 in ((a1, dx - dh), (dx + dh, W)) if dx > W / 2 else ((0, dx - dh), (dx + dh, a0)): quad(f, [(A(x1), 0, 0), (A(x0), 0, 0), (A(x0), 0, H), (A(x1), 0, H)], (0, 1, 0), wall, wtint)
+    for x0, x1 in ((0, a0), (a1, dx - dh), (dx + dh, W)) if dx > W / 2 else ((0, dx - dh), (dx + dh, a0)): quad(f, [(A(x1), 0, 0), (A(x0), 0, 0), (A(x0), 0, H), (A(x1), 0, H)], (0, 1, 0), wall, wtint)
     quad(f, [(A(a1), 0, top), (A(a0), 0, top), (A(a0), 0, H), (A(a1), 0, H)], (0, 1, 0), wall, header); quad(f, [(A(dx + dh), 0, top), (A(dx - dh), 0, top), (A(dx - dh), 0, H), (A(dx + dh), 0, H)], (0, 1, 0), wall, header)
     for x in (dx - dh, dx + dh): s = 1 if x < dx else -1; quad(WORLD, [(x, .06 if s > 0 else -y0, 0), (x, -y0 if s > 0 else .06, 0), (x, -y0 if s > 0 else .06, top), (x, .06 if s > 0 else -y0, top)], (s, 0, 0), PLAIN, frame, .2)
     n = F['bays']
@@ -366,7 +366,7 @@ def beermat(x, y, z, tint): f = Frame(x, y, 0, -1); box(f, -.047, .047, -.047, .
 
 def bar():
     s = SOL; oak, dark, brass, hide = 0x7c4c2c, 0x4c2e1c, 0xb98a42, 0x5a1c18; warm = (1, .66, .36); r = random.Random(31)
-    shell(floor=WOOD, ftint=0x94785e, wall=PLASTER, wtint=0x7c5c46, dado=(1.18, LAM, 0x6a4028, 0x3c2416), ceil=PLASTER, ctint=0x6e5f52, skirt=0x24170f, header=0x4a3429, frame=0x22160f, fgloss=.5)
+    shell(floor=WOOD, ftint=0x94785e, wall=PLASTER, wtint=0x7c5c46, dado=(1.18, LAM, 0x6a4028, 0x3c2416), ceil=PLASTER, ctint=0xb4a48e, skirt=0x24170f, header=0x4a3429, frame=0x22160f, fgloss=.5)
     # Beams under the ceiling.
     for y in (2.4, 4.75, 7.1): box(WORLD, 0, W, -y - .09, -y + .09, H - .16, H, LAM, dark, .15, 'tlr')
     # The bar: panelled oak, a thick worn top with a rounded edge, a brass rail for the feet.
@@ -383,7 +383,8 @@ def bar():
     box(t, 0, .7, -.045, .045, h + .3, h + .38, METAL, brass, .85)
     for k, q in enumerate((0x9a1f1a, 0x1f4d7a, 0xd8b04a, 0x24452e)): a = .08 + k * .18; lathe(t, a, .06, h + .22, [(.009, 0), (.012, .1)], 0xc8cccf, gloss=.9, seg=7, arc=math.pi); lathe(t, a, 0, h + .38, [(.01, 0), (.01, .03), (.02, .05), (.026, .2), (.012, .23), (.001, .235)], q, gloss=.7, seg=9, arc=math.pi)
     # What stands on it.
-    for y, k in ((2.98, .8), (3.62, .05), (4.62, .95), (5.2, .4)): beermat(2.02, y, h, 0xe6dcc0); pint(2.02, y, h + .003, k)
+    for y in (2.99, 3.79, 4.59, 5.39): beermat(2.1, y, h, 0xe6dcc0)  # where whoever sits there sets his glass down (crowd.ts COUNTER)
+    for y, k in ((2.28, .05), (5.78, .35)): beermat(2.0, y, h, 0xe6dcc0); pint(2.0, y, h + .003, k)
     for y in (2.72, 4.95): lathe(Frame(1.86, y, 1, 0), 0, 0, h, [(.05, 0), (.085, .045), (.08, .045), (.001, .03)], 0x3a2416, gloss=.5, seg=10, arc=math.pi)
     [lathe(Frame(1.72 + (k % 3) * .085, 5.45 + (k // 3) * .085, 1, 0), 0, 0, h, [(.028, 0), (.037, .13)], 0xaab2b4, gloss=.95, seg=8, arc=math.pi) for k in range(9)]
     box(Frame(1.9, 5.82, 1, 0), -.1, .1, -.06, .06, h, h + .11, METAL, 0x303234, .5, 'u')
@@ -401,7 +402,7 @@ def bar():
             row(shift(fb, 0, .22), a0 + .05, a1 - .05, z, .1, .36, BOOZE, r, .18)
     # The booths, a low lamp over each table, prints between them.
     for k in range(2):
-        q = s[f'booth{k}']; y0, y1 = q['d0'], q['d1']; Lq = q['x1'] - q['x0']; bench(Frame(q['x1'], y0, 0, 1), Lq, hide, (dark, dark)); bench(Frame(q['x0'], y1, 0, -1), Lq, hide, (dark, dark)); m = (y0 + y1) / 2
+        q = s[f'booth{k}']; y0, y1 = q['d0'], q['d1']; Lq = q['x1'] - q['x0']; bench(Frame(q['x1'], y0, 0, 1), Lq, hide, (0x74492e, dark)); bench(Frame(q['x0'], y1, 0, -1), Lq, hide, (0x74492e, dark)); m = (y0 + y1) / 2
         f = Frame(q['x0'] + .05, m, 0, -1); box(f, 0, Lq - .05, -.33, .33, .71, .76, LAM, 0x8e5a34, .7); box(f, .55, .67, -.06, .06, 0, .71, LAM, dark, .3, 'tu'); box(f, .36, .86, -.2, .2, .0, .05, LAM, dark, .3, 'u')
         lamp(5.95, m, 1.3, 0x6a3a18, .62, warm); beermat(5.7, m - .16, .76, 0xe6dcc0); pint(5.7, m - .16, .763, .7 if k else .05); beermat(6.05, m + .15, .76, 0x9a2a20); pint(6.05, m + .15, .763, .3); lathe(Frame(6.4, m, 1, 0), 0, 0, .76, [(.04, 0), (.04, .07), (.034, .09)], 0xb05a20, gloss=.7, seg=9, arc=math.pi)
         if k: g = Frame(W, m, -1, 0); box(g, -.5, .5, 0, .03, 1.42, 2.12, METAL, brass, .8, 'b'); quad(g, [(-.45, .034, 1.47), (.45, .034, 1.47), (.45, .034, 2.07), (-.45, .034, 2.07)], (0, 1, 0), PLAIN, 0x4a4640, 1)
@@ -411,6 +412,8 @@ def bar():
     # Lamps along the bar, and small ones let into the ceiling.
     for x, y, e in ((3.9, 1.35, 5), (3.95, 3.5, 5), (3.95, 5.7, 5), (1.05, 2.6, 3.6), (1.05, 5.0, 3.6), (1.1, 8.1, 4.5), (5.6, 8.1, 4.5)): lathe(Frame(x, y, 0, -1), 0, 0, H - .014, [(.095, 0), (.095, .014)], brass, gloss=.6, seg=12, arc=math.pi); disc_under(x, y, H - .012, .085); PANELS.append((x, y, H - .03, .26, .26, e, (1, .78, .52)))
     for y in (2.3, 3.7, 5.1): lamp(1.9, y, 1.08, 0x6a3a18, .5, warm)
+    # (Their shades are open at the top, and a strip on the back bar shines up the wall.)
+    PANELS.extend((x, y, H - .75, .16, .16, 16, (1, .74, .48), 'up') for x, y in ((1.9, 2.3), (1.9, 3.7), (1.9, 5.1), (5.95, 2.6), (5.95, 4.6), (4.0, 6.2))); PANELS.append((.3, 3.7, 2.45, .1, 3.6, 2.6, (1, .74, .48), 'up'))
     # The pool table under its long shade, a game left standing on it.
     p = s['pool']; f = Frame(p['x0'], p['d1'], 0, -1); Lp, dq, hp = p['x1'] - p['x0'], p['d1'] - p['d0'], p['h']
     for a in (.12, Lp - .3):
@@ -581,13 +584,15 @@ def guns():
     box(WORLD, .28, 1.22, -1.25, -.25, .002, .014, PLAIN, 0x2b2a28, 0, 'u')
 
 MOVING = []  # (part, its mesh, where it stands while it is shut): what is drawn apart from the room
-if KIND == 'bank':
+if KIND == 'flat':
+    exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flat_room.py')).read()); flat(); MOVING = [(f'T{i}', m, (0, 0, 0)) for i, m in enumerate(TROPHIES)]
+elif KIND == 'bank':
     exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bank_room.py')).read()); bank(); V = P['vault']; MOVING = [('D', MVAULT, (V['x'] + V['half'] * 1.12, 17.75, 0)), ('E', MGATE, (P['gate']['x0'], P['gate']['d'], 0)), ('F', MLOAD, tuple(P['loads'][2]))]
-    for m in (MS, MG, MGATE, MVAULT, MLOAD):  # every face looks the way its corners' normals do
-        for i, f in enumerate(m.f):
-            a, b, c = (np.array(m.p[k]) for k in f[:3]); w = np.cross(b - a, c - a)
-            if np.dot(w, np.sum([m.n[k] for k in f], 0)) < 0: m.f[i] = f[::-1]
 else: {'deli': deli, 'liquor': liquor, 'diner': diner, 'clothes': clothes, 'guns': guns, 'bar': bar}[KIND]()
+for m in (MS, MG, *(m for _, m, _ in MOVING)) if MOVING else ():  # every face looks the way its corners' normals do
+    for i, f in enumerate(m.f):
+        a, b, c = (np.array(m.p[k]) for k in f[:3]); w = np.cross(b - a, c - a)
+        if np.dot(w, np.sum([m.n[k] for k in f], 0)) < 0: m.f[i] = f[::-1]
 
 # --- the light ------------------------------------------------------------------------------------------------------------------
 bpy.ops.wm.read_factory_settings(use_empty=True); scene = bpy.context.scene
@@ -602,11 +607,12 @@ def pack(size):
             if y + h + 2 > size: ok = False; break
             out[i] = (x + 1, y + 1, w, h, turned); x += w + 2; rowh = max(rowh, h + 2)
         if ok: print('light map', dens, 'texels a metre'); return out
-SIZE = 1536 if KIND == 'bank' else 1024; place = pack(SIZE); lm = [(0, 0)] * len(MS.p)
+SIZE = {'bank': 1536, 'flat': 768}.get(KIND, 1024); place = pack(SIZE); lm = [(0, 0)] * len(MS.p)
 for i, b in enumerate(MS.quads):
     x, y, w, h, turned = place[i]; c = [(x + .5, y + .5), (x + w - .5, y + .5), (x + w - .5, y + h - .5), (x + .5, y + h - .5)]
     if turned: c = [c[0], c[3], c[2], c[1]]
     for k in range(4): lm[b + k] = (c[k][0] / SIZE, c[k][1] / SIZE)
+if KIND == 'flat': MS.p[:] = [(x, max(y, .05), z) for x, y, z in MS.p]  # its walls end behind the house's own face, or their edges show in it as lines
 def build(name, m, uv=None):
     me = bpy.data.meshes.new(name); me.from_pydata(m.p, [], m.f); alb = me.color_attributes.new('alb', 'FLOAT_COLOR', 'POINT'); em = me.attributes.new('em', 'FLOAT', 'POINT')
     alb.data.foreach_set('color', np.array([[*(c * (MEAN[int(l)] if l < 32 else .55) for c in t), 1] for t, (l, _, _) in zip(m.t, m.m)], np.float32).ravel()); em.data.foreach_set('value', np.array([e for _, _, e in m.m], np.float32))
@@ -624,7 +630,7 @@ slab([(-40, -.12, -.02), (40, -.12, -.02), (40, -30, -.02), (-40, -30, -.02)], .
 lampobs = []
 for L in PANELS:
     x, y, z, sx, sy, e, col = L[:7]; l = bpy.data.lights.new('l', 'AREA'); l.shape = 'RECTANGLE'; l.size = sx; l.size_y = sy; l.color = col; l.energy = 62 * e * (sx * sy / .36 if len(L) == 7 else sx * sy); o = bpy.data.objects.new('l', l); o.location = (x, y, z)
-    if len(L) > 7: o.rotation_euler = (math.pi / 2, 0, 0) if L[7] != 'up' else (math.pi, 0, 0)  # shines in (+y), or up
+    if len(L) > 7: o.rotation_euler = L[7] if isinstance(L[7], tuple) else (math.pi, 0, 0) if L[7] == 'up' else (math.pi / 2, 0, 0)  # shines in (+y), or up
     scene.collection.objects.link(o); lampobs.append(o)
 wd = bpy.data.worlds.new('w'); scene.world = wd; wd.use_nodes = True; bg = wd.node_tree.nodes['Background']; bg.inputs[0].default_value = (1, 1, 1, 1)
 scene.render.engine = 'CYCLES'; pr = bpy.context.preferences.addons['cycles'].preferences; pr.compute_device_type = 'OPTIX'; pr.get_devices(); [setattr(d, 'use', d.type != 'CPU') for d in pr.devices]; scene.cycles.device = 'GPU'
@@ -634,13 +640,13 @@ def bake(o, img):
     if img:
         nt = o.data.materials[0].node_tree; n = nt.nodes.new('ShaderNodeTexImage'); n.image = img; nt.nodes.active = n; bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, target='IMAGE_TEXTURES'); a = np.empty(img.size[0] * img.size[1] * 4, np.float32); img.pixels.foreach_get(a); return a.reshape(img.size[1], img.size[0], 4)[..., :3].copy()
     c = o.data.color_attributes.new('bake', 'FLOAT_COLOR', 'POINT'); o.data.color_attributes.active_color = c; bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, target='VERTEX_COLORS'); a = np.empty(len(o.data.vertices) * 4, np.float32); c.data.foreach_get('color', a); o.data.color_attributes.remove(c); return a.reshape(-1, 4)[:, :3].copy()
-res = {}
+res = {}; SKY = 7.0 if KIND == 'flat' else 1.0  # (the flat has one window, and no other room stands behind it to make it look dark)
 for what in ('lamps', 'day'):
-    bg.inputs[1].default_value = 1.0 if what == 'day' else 0
+    bg.inputs[1].default_value = SKY if what == 'day' else 0
     for o in lampobs: o.hide_render = what == 'day'
     img = bpy.data.images.new(what, SIZE, SIZE, float_buffer=True); res[what] = (bake(os_, img), bake(og, None), []); print('BAKED', what, [round(float(np.percentile(res[what][0], q)), 3) for q in (5, 50, 95)], [round(float(np.percentile(res[what][1], q)), 3) for q in (5, 50, 95)])
 for what in ('lamps', 'day') if MOVING else ():
-    bg.inputs[1].default_value = 1.0 if what == 'day' else 0
+    bg.inputs[1].default_value = SKY if what == 'day' else 0
     for o in lampobs: o.hide_render = what == 'day'
     for _, _, o in moving: o.hide_render = False; res[what][2].append(bake(o, None)); o.hide_render = True
 def smooth(a):

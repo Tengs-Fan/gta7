@@ -239,6 +239,41 @@ describe('sky HDRI as the image-based light', () => {
   });
 });
 
+describe('the evening and the clouds over the bay', () => {
+  it('an hour after sunset the sky\'s foot is violet, not the sunset\'s red', () => {
+    const r = rig({ hdri });
+    effectiveUp(r, 20);
+    const foot = r.bakes[r.bakes.length - 1]!.horizon as THREE.Color;
+    expect(foot.b).toBeGreaterThan(foot.r);
+    expect(foot.r).toBeGreaterThan(foot.g);
+  });
+
+  it('over a city the ground has more of the sky an hour after sunset than at eleven, the moon hardly up yet', () => {
+    const r = rig({ hdri });
+    (r.env as unknown as { canyon: unknown }).canyon = new Proxy({}, { get: () => () => 1 });
+    const [dusk, late] = [effectiveUp(r, 20), effectiveUp(r, 23)];
+    expect(dusk).toBeGreaterThan(1.4 * late);
+    // The sea mirrors the sky as it is drawn until the last light has gone.
+    effectiveUp(r, 19.2);
+    expect(r.env.sea.uSkyLift.value * r.scene.environmentIntensity).toBeCloseTo(1, 1);
+  });
+
+  it('the map\'s own evening colours go to the sea with it, which mirrors the dome\'s', () => {
+    const r = rig({ hdri });
+    effectiveUp(r, 18.5);
+    const b = r.bakes[r.bakes.length - 1]!;
+    const { uMapHorizon, uMapTop } = r.env.sea;
+    for (const c of ['r', 'g', 'b'] as const) {
+      const [own, mix] = [(b.horizon as THREE.Color)[c], b.mix as number];
+      expect(uMapHorizon.value[c]).toBeCloseTo(own * (1 - mix) + hdri!.meanHorizon[c] * (b.gainH as THREE.Color)[c] * mix, 6);
+      expect(uMapTop.value[c]).toBeGreaterThan(0);
+    }
+    // Leaned to a neutral white for the streets, where the drawn sky is red.
+    const redness = (c: THREE.Color) => c.r / c.b;
+    expect(redness(b.horizon as THREE.Color)).toBeGreaterThan(1.1 * redness(uMapHorizon.value));
+  });
+});
+
 describe('city glow on the night sky', () => {
   it('is 0 at noon, full at night and ramps without steps over dusk and dawn', () => {
     expect(cityGlow(12)).toBe(0);

@@ -337,7 +337,11 @@ describe('a bust or death touches only its player (VAL-MPSIM-003)', () => {
       expect(Math.hypot(b.character.pos.x - poi.x, b.character.pos.z - poi.z)).toBeLessThan(12);
       expect(b.progress.money).toBe(5000 - fee);
       expect(b.wanted.level).toBe(0);
-      expect(stateOf(sim, b).pursuit).toEqual([]);
+      // His units are gone, but for those the other player is looking at: they drive on as patrols, after nobody.
+      for (const v of policeBySlot(sim).units.get(b.id) ?? []) {
+        expect(sim.seenFrom(a, v.pos.x, v.pos.y, v.pos.z, 320), `unit ${v.id} kept in player 0's sight`).toBe(true);
+        expect([v.ai!.policy, v.ai!.target], `unit ${v.id}`).toEqual(['traffic', null]);
+      }
       if (how === 'busted') expect(b.character.inventory.owned()).toEqual(['fists']);
       else expect(b.character.armor).toBe(0);
       expect(locked).toBe(0);

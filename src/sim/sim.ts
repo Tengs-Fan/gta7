@@ -49,6 +49,7 @@ import './dryCreek';
 import './payphone';
 import './ownCar';
 import './shops';
+import './home';
 import './driveIn';
 import { collideVehicles, collideVehicleStatic, stepVehicle, type VehiclePhysicsHost } from './vehiclePhysics';
 import type { WantedSystem } from './wanted';

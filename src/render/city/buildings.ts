@@ -6,7 +6,7 @@ import { clamp } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { attractionOf } from '../../world/attractions';
 import { backsOf, partyOf, partyWalls } from '../../world/backs';
-import { BACK_STEPS, type Place } from '../../world/shops';
+import { BACK_STEPS, DOOR_H, SIDE_WALL, type Place } from '../../world/shops';
 import { CURB_H, SIDEWALK_W } from '../../world/constants';
 import { IDENTITY, worldX, worldZ, type Frame } from '../../world/frame';
 import {
@@ -15,7 +15,7 @@ import {
 } from '../../world/layout';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
 import { standSpots, toPlan } from '../placed';
-import { balconies, facadeRelief, fireEscape, houseShutters, officePiers, trimColors, windowUnits } from '../cityArchitecture';
+import { type WallGap, balconies, facadeRelief, fireEscape, houseShutters, officePiers, trimColors, windowUnits } from '../cityArchitecture';
 import { drawLandmark, landmarkTowers } from './landmarks';
 import { drawCrown, drawShaft, drawTop, roofOver, towerColors, towerLooks, type TowerDraw, type TowerLook } from './towers';
 import { blockLooks, drawBlockTier, drawBlockTop, drawRoofLife, itemsOver, roofSign, type BlockDraw, type BlockLook, type Taken } from './blocks';
@@ -363,9 +363,9 @@ export function buildBuildings(view: CityView): void {
       const uv = { kind: 'facade' as const, w: tcell.w * FACADE_COLS, h: tcell.h * FACADE_ROWS, offU, offV, baseY };
       if (t === b.tiers[0] && block && street.size > 0) groundTier(view, tg, front, decor, relief, b, block, t, street, uv, tc, style, lights, shops, look && b.tiers.length >= 3 ? baseColors(b) : null, blind);
       else tg.box(t.minX, t.y0, t.minZ, t.maxX, t.y1, t.maxZ, { uv, color: tc, top: false });
-      facadeRelief(relief, b, t, baseY, tc, style, officePiers(stone ? everyBay(night) : night, Math.round(offU * FACADE_COLS)), !houses);
+      facadeRelief(relief, b, t, baseY, tc, style, officePiers(stone ? everyBay(night) : night, Math.round(offU * FACADE_COLS)), !houses, homeDoor(view, b, !!shops));
       if (houses && b.style === 'house' && t === b.tiers[0]) {
-        if (paint) cornerBoards(houses, t, b);
+        if (paint) cornerBoards(houses, t, b, homeDoor(view, b, !!shops));
         const lot = lots.get(b.id);
         const door = view.entrances.get(b.id);
         if (lot && door && door.side === lot.front && b.id !== attractionOf(layout, 'farm').anchors.house) houseFront(houses, lot, door, t.y0 + b.groundH);
@@ -807,6 +807,20 @@ function besideRoom(view: CityView, b: Building, side: Side, ax: number, az: num
   return view.world.places.rooms.some(({ spec, rect: r }) => spec.building === b.id && spec.side !== side && r.minX < Math.max(ax, bx) + 1 && r.maxX > Math.min(ax, bx) - 1 && r.minZ < Math.max(az, bz) + 1 && r.maxZ > Math.min(az, bz) - 1);
 }
 
+/** The player's flat behind a building's wall on `side`, where the kit draws its front. */
+function homeBehind(view: CityView, b: Building, side: Side): Place<'flat'> | null {
+  const { home } = view.world.places;
+  return home && home.spec.building === b.id && home.spec.side === side ? home : null;
+}
+
+/** Where the flat's doorway is in its building's wall. */
+function homeDoor(view: CityView, b: Building, kit: boolean): WallGap | null {
+  const { home } = view.world.places;
+  if (!kit || home?.spec.building !== b.id) return null;
+  const s = home.spec.run![0] + SIDE_WALL + home.plan.door.x;
+  return { side: home.spec.side, s0: s - home.plan.door.half - 0.14, s1: s + home.plan.door.half + 0.14 };
+}
+
 /** The facade batch and grid a street wall's band is drawn in where its ground floor is plain wall (houses, loading bays). */
 interface BandWall { gb: GeoBuilder; uv: Extract<UvMode, { kind: 'facade' }>; u: number }
 
@@ -826,15 +840,39 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
   // A marker's spot is where the sim puts the entrance; mid-wall is only tidier.
   const spot = marker ? { at: clamp((marker.x - wl.x0) * ux + (marker.z - wl.z0) * uz, 0, len), u: doorU, pull: 2 } : { at: len / 2, u: doorU, pull: 0.3 };
   const split = frontageSplit(len, doorCell >= 0 ? spot : null);
+  // The player's flat has its door where its room does.
+  const home = shops && plain && b.ground === 'house' ? homeBehind(view, b, wl.side) : null;
+  const homeAt = home ? home.spec.run![0] + SIDE_WALL + home.plan.door.x : -1;
   if (plain && b.ground === 'house') {
     // The wall comes down to the ground with its windows: its grid is laid out from the front door (or the middle of the
     // wall), which stands in a cell without one.
-    const at = split.door >= 0 ? split.edges[split.door]! + (split.edges[split.door + 1]! - split.edges[split.door]!) * (split.mirror ? 1 - doorU : doorU) : len / 2;
+    const at = homeAt >= 0 ? homeAt : split.door >= 0 ? split.edges[split.door]! + (split.edges[split.door + 1]! - split.edges[split.door]!) * (split.mirror ? 1 - doorU : doorU) : len / 2;
     const { w, h } = FACADE_CELL.house;
     const row = Math.floor((y1 - 0.01 - plain.uv.baseY) / h + plain.uv.offV * FACADE_ROWS + 1e-3);
     let col = 0;
     while (facadeWindowAt('house', col, FACADE_ROWS - 1 - (((row % FACADE_ROWS) + FACADE_ROWS) % FACADE_ROWS))) col++;
-    plain.gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, y0, y1, { ...plain.uv, offU: 0 }, wallColor, (col + FACADE_COLS + 0.5) * w - at);
+    const uv = { ...plain.uv, offU: 0 };
+    const u = (col + FACADE_COLS + 0.5) * w - at;
+    const piece = (s0: number, s1: number, h0: number, h1: number, blank: boolean): void => {
+      if (s1 - s0 > 1e-3) plain.gb.wall(wl.x0 + ux * s0, wl.z0 + uz * s0, wl.x0 + ux * s1, wl.z0 + uz * s1, h0, h1, blank ? blankUv(uv) : uv, wallColor, u + s0);
+    };
+    if (home) {
+      // The flat's window stands where the wall's grid has one beside the door; both are holes in it.
+      const { door, window, front: f } = home.plan;
+      const [w0, w1] = window!.map((x) => homeAt - door.x + x) as [number, number];
+      const [d0, d1] = [homeAt - door.half, homeAt + door.half];
+      const [a, b1] = [Math.max(0, homeAt - 1.5 * w), Math.min(len, homeAt + 0.5 * w)];
+      piece(0, a, y0, y1, false);
+      piece(a, w0, y0, y1, true);
+      // (A hair over their neighbours: at a corner that meets only an edge the lit room shows through.)
+      const e = 0.004;
+      piece(w0 - e, w1 + e, y0, y0 + f.bulk, true);
+      piece(w0 - e, w1 + e, y0 + f.top, y1, true);
+      piece(w1, d0, y0, y1, true);
+      piece(d0 - e, d1 + e, y0 + DOOR_H, y1, true);
+      piece(d1, b1, y0, y1, true);
+      piece(b1, len, y0, y1, false);
+    } else piece(0, len, y0, y1, false);
   } else if (plain && b.ground === 'loading') {
     // One windowless storey from the pavement up.
     const cell = FACADE_CELL[b.style];
@@ -850,7 +888,7 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
     const bz = az + uz * seg;
     const door = i === split.door;
     // Where the door quad's door stands along it (mirroring moves it across).
-    const doorAlong = seg * (split.mirror ? 1 - doorU : doorU);
+    const doorAlong = home ? homeAt - s0 : seg * (split.mirror ? 1 - doorU : doorU);
     if (door) view.entrances.set(b.id, { side: wl.side, x: ax + ux * doorAlong, z: az + uz * doorAlong });
     const h = hashInts(b.id, sideIx, i, 0xf00d);
     const rnd = (k: number) => hashInts(h, k) / 4294967296;
@@ -927,9 +965,11 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         cls = FRONT_HOME;
         tint = wallColor;
         // Hollister Farm's farmhouse wears a farmhouse porch across its front instead (render/city/attractions.ts).
-        if (door && b.id !== attractionOf(view.world.layout, 'farm').anchors.house) porch(decor, ax, az, ux, uz, doorAlong, y0, b, lights, seed(FRONT_HOME), !!shops && lotOf(view, b)?.front === wl.side);
+        if (door && b.id !== attractionOf(view.world.layout, 'farm').anchors.house) porch(decor, ax, az, ux, uz, doorAlong, y0, b, lights, seed(FRONT_HOME), !!shops && lotOf(view, b)?.front === wl.side, home ? 0.02 : HOUSE_SILL);
         if (shops && plain) {
-          if (door) shops.houseDoor({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, doorAlong, HOUSE_SILL);
+          if (home) {
+            if (door) shops.home({ ax: wl.x0, az: wl.z0, bx: wl.x1, bz: wl.z1, y0, y1, gap: wl.gap, seed: h }, home);
+          } else if (door) shops.houseDoor({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, doorAlong, HOUSE_SILL);
           const sd = seed(FRONT_HOME);
           frontLight(lights, 'home', POOL_COLOR.home, ax, az, bx, bz, y0, ux, uz, wl.gap, sd - Math.floor(sd), null);
           continue;
@@ -1199,14 +1239,14 @@ function lotOf(view: CityView, b: Building): HouseLot | undefined {
 }
 
 /** Porch deck, a step, two posts and a small roof in front of a house door `along` metres from (ax, az). */
-function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, along: number, y0: number, b: Building, lights: NightLights, seed: number, lampOnly = false): void {
+function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, along: number, y0: number, b: Building, lights: NightLights, seed: number, lampOnly = false, sill = HOUSE_SILL): void {
   const nx = -uz;
   const nz = ux;
   const cx = ax + ux * along;
   const cz = az + uz * along;
   const deckW = 2.5;
   const deckD = 1.6;
-  const deckTop = y0 + HOUSE_SILL;
+  const deckTop = y0 + sill;
   const span = (w: number, dpt: number): [number, number] => [Math.abs(ux) * w + Math.abs(nx) * dpt, Math.abs(uz) * w + Math.abs(nz) * dpt];
   const wood: RGB = [0.42, 0.3, 0.21];
   const white: RGB = [0.9, 0.9, 0.87];
@@ -1215,7 +1255,7 @@ function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, al
   let [sx, sz] = span(deckW, deckD);
   boxAround(g, cx + nx * (deckD / 2), cz + nz * (deckD / 2), sx, sz, y0 - 0.02, deckTop, wood);
   [sx, sz] = span(1.4, 0.4);
-  boxAround(g, cx + nx * (deckD + 0.2), cz + nz * (deckD + 0.2), sx, sz, y0 - 0.02, y0 + HOUSE_SILL / 2, [0.6, 0.6, 0.58]);
+  if (sill > 0.1) boxAround(g, cx + nx * (deckD + 0.2), cz + nz * (deckD + 0.2), sx, sz, y0 - 0.02, y0 + sill / 2, [0.6, 0.6, 0.58]);
   const roofY = y0 + 2.75;
   for (const side of [-1, 1]) {
     const px = cx + ux * side * (deckW / 2 - 0.12) + nx * (deckD - 0.12);
@@ -1226,13 +1266,13 @@ function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, al
   boxAround(g, cx + nx * ((deckD + 0.25) / 2), cz + nz * ((deckD + 0.25) / 2), sx, sz, roofY, roofY + 0.14, roofCol);
   }
   // A lamp on the wall beside the door, lit after dark in most houses (fewer after midnight), its light on the deck and
-  // the path.
+  // the path. (By the player's flat its glow is no wider than it stands off the room behind.)
   const side = hashInts(b.id, 0x9071) % 2 === 0 ? -1 : 1;
   const lx = cx + ux * side * 0.85;
   const lz = cz + uz * side * 0.85;
   const sd = seed - Math.floor(seed);
   lampLens(lights, lx, y0 + 2.2, lz, nx, nz, 0.16, 0.26, 0.14, lampGlow('porch', sd));
-  lights.halos.push({ cls: 'porch', x: lx + nx * 0.2, y: y0 + 2.2, z: lz + nz * 0.2, size: 1.1, seed: sd, color: [0.9, 0.6, 0.3] });
+  lights.halos.push({ cls: 'porch', x: lx + nx * 0.2, y: y0 + 2.2, z: lz + nz * 0.2, size: sill < 0.1 ? 0.42 : 1.1, seed: sd, color: [0.9, 0.6, 0.3] });
   // On the ground: the deck hides it under itself, and it lies on the step, the path and the lawn beyond (laid on the
   // deck's top it hung in the air past the deck's edge).
   lights.pools.push({ cls: 'porch', x: cx, y: y0 + 0.03, z: cz, nx, nz, w: 3.6, reach: deckD + 2.6, seed: sd, color: POOL_COLOR.porch });
