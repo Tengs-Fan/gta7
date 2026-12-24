@@ -371,16 +371,21 @@ export class GeoBuilder {
         const [ux, uy, uz, vx, vy, vz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2], d[0] - c[0], d[1] - c[1], d[2] - c[2]];
         const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
         const l = (Math.hypot(nx, ny, nz) || 1) * side;
-        this.pos.push(...p);
-        this.nrm.push(nx / l, ny / l, nz / l);
-        this.uv.push(i / (row - 1), 1 - j / (rows.length - 1));
-        if (this.colored) this.col.push(...color);
-        if (this.seeded) this.seeds.push(this.seed);
+        this.pos.push3(...p);
+        this.nrm.push3(nx / l, ny / l, nz / l);
+        this.uv.push2(i / (row - 1), 1 - j / (rows.length - 1));
+        if (this.colored) this.col.push3(...color);
+        if (this.seeded) this.sow(1);
       }));
       for (let j = 0; j + 1 < rows.length; j++) for (let i = 0; i + 1 < row; i++) {
         const [a, b, c, d] = [base + (j + 1) * row + i, base + (j + 1) * row + i + 1, base + j * row + i + 1, base + j * row + i];
-        if (side > 0) this.idx.push(a, b, c, a, c, d);
-        else this.idx.push(b, a, d, b, d, c);
+        if (side > 0) {
+          this.idx.push3(a, b, c);
+          this.idx.push3(a, c, d);
+        } else {
+          this.idx.push3(b, a, d);
+          this.idx.push3(b, d, c);
+        }
       }
       this.n += rows.length * row;
     }
