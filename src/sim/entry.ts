@@ -10,6 +10,7 @@ import type { StaticWorld } from '../world/staticWorld';
 import { MAX_STEP } from './characterPhysics';
 import type { Character, Vehicle } from './entities';
 import { isOwnCar } from './ownCar';
+import { isTrailer, STREETCAR_DOORS, streetcarFront } from './specs';
 import { vehicleObb } from './vehiclePhysics';
 import type { PlayerView } from './viewState';
 
@@ -79,10 +80,13 @@ export function entryRouteClear(world: EntryWorld, p: Character, v: Vehicle, poi
 /** Both doors, directly or around either end. No general city pathfinding for a nearby car. */
 export function entryRoute(world: EntryWorld, p: Character, v: Vehicle): EntryRoute | null {
   let best: EntryRoute | null = null;
-  for (const side of [1, -1] as const) {
-    const door = { x: (v.halfW + 0.55) * side, z: 0.35 };
+  // A streetcar's section has one door, on the kerb's side, and only its free end can be walked round.
+  const kerb = STREETCAR_DOORS[v.kind];
+  for (const side of kerb === undefined ? ([1, -1] as const) : ([-1] as const)) {
+    const door = { x: (v.halfW + 0.55) * side, z: kerb ?? 0.35 };
     const paths = [[door]];
     for (const end of [1, -1]) {
+      if (kerb !== undefined && end * kerb <= 0) continue;
       const corner = { x: (v.halfW + 0.7) * side, z: (v.halfL + 0.7) * end };
       paths.push([corner, door], [{ x: -corner.x, z: corner.z }, corner, door]);
     }
@@ -123,6 +127,7 @@ export function findEnterable(host: EntryHost, p: Character, swimming = false): 
     }
     if (swimming) continue;
     if (v.removed || !v.drivable || v.airborne || v.speed > 7 || v.cover > 0) continue;
+    if (isTrailer(v) && !rideable(host, v)) continue;
     const d = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z);
     if (d > 12 || Math.abs(v.pos.y - p.pos.y) > 2.5) continue;
     vehicleObb(v, obb);
@@ -134,6 +139,12 @@ export function findEnterable(host: EntryHost, p: Character, swimming = false): 
     }
   }
   return best;
+}
+
+/** The rear sections of a streetcar are for riding: while it stands, somebody drives it and there is a seat. */
+function rideable(host: EntryHost, v: Vehicle): boolean {
+  const front = streetcarFront(v);
+  return v.speed < 0.6 && v.passengers.includes(null) && host.vehicles.some((o) => o.id === front && !o.removed && o.driver !== null);
 }
 
 /** Whether F can take a vehicle for `slot` now: he is on foot or swimming, up, and not locked out of control (a ride on AzuraLink, a countdown). */
@@ -148,6 +159,7 @@ export function canTakeVehicle(slot: PlayerView): boolean {
 export function enterPromptFor(v: Vehicle): string {
   if (isOwnCar(v) && !v.driver) return 'Press F to get in your truck';
   const name = v.spec.name;
+  if (isTrailer(v)) return `Press F to ride the ${name}`;
   if (v.driver) return `Press F to carjack the ${name}`;
   if (v.spec.class === 'boat') return `Press F to board the ${name}`;
   if (v.spec.class === 'bike') return `Press F to get on the ${name}`;

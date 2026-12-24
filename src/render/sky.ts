@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { clamp, smoothstep } from '../core/math';
 import { SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_HALO } from './sea';
 import { CLOUD_MAP_READ } from './cloudMap';
+import { HAZE_BELOW, HAZE_GLSL } from './haze';
 import { SKY_NOISE_SIZE } from './skyNoise';
 
 /** Game hours since midnight before day 1: the one clock every moving part of the sky runs on, shared by every client. */
@@ -199,6 +200,8 @@ uniform vec3 uTop;
 uniform vec3 uHorizon;
 // The fog's colour (the same object as scene.fog.color): the sky's gradient meets it at the horizon.
 uniform vec3 uFog;
+// ...and the haze's by bearing at dusk and dawn, which it meets then (haze.ts).
+${HAZE_GLSL}
 uniform vec3 uGlow;
 uniform vec3 uCityGlow;
 // Towards the city's centre (xz), and how far off the city's land the camera is (cityAway).
@@ -255,6 +258,8 @@ uniform float uFine;
 uniform vec3 uCloudSun;
 uniform vec3 uCloudAmb;
 uniform vec3 uCloudBounce;
+// The last red of the west on the undersides over there, once the sun has left the clouds.
+uniform vec3 uCloudWarm;
 uniform vec3 uHighSun;
 uniform float uHighAmt;
 uniform float uScud;
@@ -362,6 +367,8 @@ vec3 layClouds(vec3 sky, vec3 d, vec3 haze, float pix) {
   // The city's sodium light on the undersides over it.
   float overCity = 1.0 - smoothstep(uCityReach * 0.5, uCityReach * 1.6, length(d.xz * dist - uCityRel));
   vec3 c = uCloudSun * sun + uCloudAmb * light.g + (uCloudBounce + uCityUnder * overCity) * light.b;
+  float west = clamp(0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-5)), normalize(uSunDir.xz + vec2(1e-5))), 0.0, 1.0);
+  c += uCloudWarm * light.b * west * west * west * west;
   // Lightning lights the clouds from inside, most round the strike.
   float near = max(dot(d, uBoltTop), 0.0);
   c += vec3(0.5, 0.55, 0.72) * uFlash * (0.2 + 0.9 * near * near * near * near) * (0.2 + 1.0 * light.g);
@@ -484,17 +491,20 @@ void main() {
   }
   col = max(col, uNightFloor * (0.8 + 0.2 * hp));
   // The haze: the gradient meets the fog's colour at the horizon, so whatever fades into the fog fades into the sky.
-  col = mix(uFog, col, smoothstep(0.0, HAZE_BAND, hp));
+  vec3 air = gta7Air(uFog, vec3(d.x, 0.0, d.z));
+  col = mix(air, col, smoothstep(0.0, HAZE_BAND, hp));
   // Below the horizon a darker haze.
-  if (h < 0.0) col = mix(uFog, uFog * 0.55, clamp(-h * 4.0, 0.0, 1.0));
+  if (h < 0.0) col = mix(air, air * ${HAZE_BELOW}, clamp(-h * 4.0, 0.0, 1.0));
+  // (Under the horizon the glows end at once: from high up they shone in the gap between the sea's end and the hills.)
+  float sunk = exp(60.0 * min(h, 0.0));
   // The glows of light on top: the night's horizon glow and the city's, and the sun's.
-  col = max(col + uGlow * exp(-max(h, 0.0) * ${f(SKY_GLOW_FALL.horizon)}) + uCityGlow * cityK * exp(-max(h, 0.0) * ${f(SKY_GLOW_FALL.city, 2)}), vec3(0.0));
-  vec3 hazeCol = mix(col, uFog, 0.35);
+  col = max(col + uGlow * exp(-max(h, 0.0) * ${f(SKY_GLOW_FALL.horizon)}) * sunk + uCityGlow * cityK * exp(-max(h, 0.0) * ${f(SKY_GLOW_FALL.city, 2)}) * sunk, vec3(0.0));
+  vec3 hazeCol = mix(col, air, 0.35);
   float sd = max(dot(d, uSunDir), 0.0);
   float sunUp = smoothstep(SUN_LO, SUN_HI, uSunDir.y);
   col += uSunColor * (pow(sd, ${f(SKY_SUN_HALO.tight.pow)}) * ${f(SKY_SUN_HALO.tight.gain, 2)} + pow(sd, ${f(SKY_SUN_HALO.wide.pow)}) * ${f(SKY_SUN_HALO.wide.gain, 2)}) * sunUp;
   // At dusk and dawn the sky glows along the horizon towards the sun.
-  col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 5.0) * (0.3 * exp(-hp * 7.0) + 0.55 * exp(-hp * 22.0) * warm);
+  col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 5.0) * (0.3 * exp(-hp * 7.0) + 0.55 * exp(-hp * 22.0) * warm) * sunk;
   // The disc: limb-darkened, larger, flatter and softer low down.
   vec3 sv = d - uSunDir;
   sv.y *= 1.0 + 0.5 * uSunLow;
@@ -560,7 +570,7 @@ void main() {
     float az = atan(hz.y, hz.x) * 0.15915494;
     float streak = textureLod(uSkyNoise, vec2(az * 5.0 + uShaftOff + h * 0.35, 0.31 + h * 0.25), 1.0).g + 0.45 * textureLod(uSkyNoise, vec2(az * 12.0 + uShaftOff * 2.0 + h * 0.6, 0.77 + h * 0.4), 1.0).g;
     float veil = uRainShaft * smoothstep(0.16, 0.01, h) * smoothstep(0.62, 0.95, streak);
-    col = mix(col, mix(uFog, uCloudAmb * 0.7, 0.5), veil * 0.55);
+    col = mix(col, mix(air, uCloudAmb * 0.7, 0.5), veil * 0.55);
   }
 #endif
 #ifndef FAR_RANGE
@@ -577,8 +587,8 @@ void main() {
       float near = ridge(h, hz, 3500.0, 42.0, 150.0, present, pix, 3.0);
       // By day the hills keep their own green-blue under the haze; by night and under a deck they fall back into it.
       float day = (1.0 - uNight) * (1.0 - uOvercast);
-      col = mix(col, mix(land, uFog, mix(0.74, 0.45, day)), far);
-      vec3 nearCol = mix(land * 0.8, uFog, mix(0.52, 0.28, day));
+      col = mix(col, mix(land, air, mix(0.74, 0.45, day)), far);
+      vec3 nearCol = mix(land * 0.8, air, mix(0.52, 0.28, day));
       // A few house lights on the nearer hills at night, a few pixels apart.
       float lights = smoothstep(0.5, 0.9, uNight);
       if (lights > 0.0 && near > 0.0) {

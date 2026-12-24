@@ -1203,6 +1203,8 @@ float kRough = 0.04;
   vec3 box = hall ? vec3(max(vPane.x, 6.5), 5.2, 8.0) : vec3(max(vPane.x, 4.0), 3.6, 6.0);
   if (hall) box.x = max(vPane.x, 3.0);
   vec2 cell = vec2(mod(room, 2.0), ${ROOM_TOP} - floor(room / 2.0));
+  float open = vPane.w < 0.0 ? frontLit(1.0, 0.0, uHour, uOccupancy) : frontLit(0.0, vPane.w, uHour, 0.0);
+  float shut = vPane.z > 0.5 && open < 0.5 && (uHour >= 20.0 || uHour < 8.0) ? 1.0 : 0.0;
   vec2 gx = dFdx(vIn);
   vec2 gy = dFdy(vIn);
   float area = max(abs(gx.x * gy.y - gx.y * gy.x), 1e-9);
@@ -1211,12 +1213,13 @@ float kRough = 0.04;
   vec4 stock = vec4(0.0);
   vec3 rm = vec3(0.0);
   deep = 0.0;
-  // From the glass inwards: what hangs on it, what stands behind it, the room. What is covered is not looked up.
-  if (uDress > 0.5) {
+  // From the glass inwards: what hangs on it, what stands behind it, the room. What is covered is not looked up, and nothing
+  // behind a shutter.
+  if (uDress > 0.5 && shut < 0.5) {
     paper = windowGlass(uRooms, vIn, area, neon);
     if (paper.a < 0.98) stock = windowThings(uRooms, vIn, Vt, area, hall, box.x);
   }
-  if ((1.0 - paper.a) * (1.0 - stock.a) > 0.02) {
+  if (shut < 0.5 && (1.0 - paper.a) * (1.0 - stock.a) > 0.02) {
     if (hall) rm = hallAt(uRooms, vIn, Vt, box, cell, flip, gx / box.xy, gy / box.xy, deep);
     else {
       // Its side walls stand on the atlas by themselves, square to the eye that looks along the street.
@@ -1231,8 +1234,6 @@ float kRough = 0.04;
   }
   // A lobby's walls lie in the dark behind its lamps, by day above all: else the whole of its glass is one pale sheet.
   if (hall) rm = mix(rm, rm * rm * 1.55, mix(1.0, 0.55, uNight));
-  float open = vPane.w < 0.0 ? frontLit(1.0, 0.0, uHour, uOccupancy) : frontLit(0.0, vPane.w, uHour, 0.0);
-  float shut = vPane.z > 0.5 && open < 0.5 && (uHour >= 20.0 || uHour < 8.0) ? 1.0 : 0.0;
   // Daylight reaches a little way in; the shop's own lamps show the rest.
   float lamps = mix(0.26, 0.95, uNight) * mix(0.05, 1.0, open);
   diffuseColor.rgb = rm * mix(0.3, 0.08, deep) * (1.0 - stock.a) + stock.rgb * 0.42;
@@ -1275,7 +1276,7 @@ float kRough = 0.04;
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${ROOM_MIRROR_GLSL}`)
         .replace('  float deep;\n', '  float deep;\n  bool within = vPane.z > 0.5 || !gl_FrontFacing;\n')
-        .replace(/  vec2 gx = [\s\S]*?\n  }\n(?=  float open)/, '  vec4 neon = vec4(0.0);\n  vec4 paper = vec4(0.0);\n  vec4 stock = vec4(0.0);\n  vec3 rm = vec3(0.0);\n  deep = 1.0;\n')
+        .replace(/  vec2 gx = [\s\S]*?\n  }\n(?=  \/\/ A lobby's walls)/, '  vec4 neon = vec4(0.0);\n  vec4 paper = vec4(0.0);\n  vec4 stock = vec4(0.0);\n  vec3 rm = vec3(0.0);\n  deep = 1.0;\n')
         .replace('float shut = vPane.z > 0.5 &&', 'float shut = false &&')
         .replace('  gGlass = 1.0;', '  if (vPane.z > 0.5) diffuseColor.rgb = vec3(0.0);\n  gGlass = 1.0;')
         .replace('#include <opaque_fragment>', `

@@ -2,13 +2,13 @@
 // avenues, at one to five stars. How many police cars are with him, where they came from, and how long it takes
 // someone who drives well (turns off every few junctions) to lose each level.
 //
-//   npx tsx scripts/react/chase.ts [--mode near|lose] [--seeds 1,2,...] [--levels 1,2,3,4,5] [--off]
+//   npx tsx scripts/react/chase.ts [--mode near|lose] [--seeds 1,2,...] [--levels 1,2,3,4,5] [--off] [--near x,z,r]
 
 import type { Vehicle } from '../../src/sim/entities';
 import type { Lane, Turn } from '../../src/world/roads';
-import { fleeBot, liveUnits, startLane } from '../../tests/unit/r2_police_helpers';
+import { fleeBot, liveUnits } from '../../tests/unit/r2_police_helpers';
 import { placeInCar } from '../../tests/unit/helpers';
-import { arg, DT, f1, f2, gameSim, mean, median, nums } from './common';
+import { arg, DT, f1, f2, gameSim, mean, median, nums, startNear, stayNear } from './common';
 
 const mode = arg('mode', 'near');
 const seeds = nums(arg('seeds', '1,2,3,4,5,6'));
@@ -26,7 +26,7 @@ function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', tu
   const L = sim.world.layout;
   const edge = (l: Lane) => (l.line.vertical ? l.line.pos === L.vLines[0]!.pos || l.line.pos === L.vLines[L.vLines.length - 1]!.pos : l.line.pos === L.hLines[0]!.pos || l.line.pos === L.hLines[L.hLines.length - 1]!.pos);
   const lanes = sim.roads.gridLanes.filter((l) => edge(l) && l.length > 60);
-  const lane = road === 'ring' ? lanes[(seed * 7919) % lanes.length]! : startLane(sim, seed);
+  const lane = road === 'ring' ? lanes[(seed * 7919) % lanes.length]! : startNear(sim, seed);
   const car = sim.spawnVehicle('sports', lane.sx + lane.dx * 10, lane.sz + lane.dz * 10, lane.heading);
   placeInCar(sim, car);
   sim.populate();
@@ -48,6 +48,7 @@ function run(level: number, seed: number, kmh: number, road: 'city' | 'ring', tu
       }
       return plain(l);
     };
+  if (road !== 'ring') stayNear(bot, seed);
   bot.ai.resetPath();
   if (level > 0) sim.wanted.setLevel(level);
   const seen = new Set<Vehicle>(sim.vehicles);

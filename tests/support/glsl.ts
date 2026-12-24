@@ -6,6 +6,10 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as THREE from 'three';
+import { installHaze } from '../../src/render/haze';
+
+// As the renderer does before it builds a program.
+installHaze();
 
 export const glslang = spawnSync('glslangValidator', ['--version']).status === 0;
 

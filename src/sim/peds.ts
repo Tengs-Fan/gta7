@@ -7,7 +7,7 @@ import { hashInts } from '../world/layout';
 import type { WalkEdge } from '../world/sidewalks';
 import { makeBrain, type PedBrain } from './brains';
 import { workwear } from './appearance';
-import { atWork, edgeKey, lack, MOST, pull, wantedRound, type Wanted } from './pavements';
+import { atWork, edgeKey, lack, MOST, pull, shut, wantedRound, type Wanted } from './pavements';
 import { MAX_STEP } from './characterPhysics';
 import type { Character, Vehicle } from './entities';
 import { gangAt, setGang } from './gangs';
@@ -245,7 +245,7 @@ export class PedSystem {
         else count++;
       }
       const plan = this.planned(me) ? this.plan(me) : null;
-      const target = plan ? Math.round(plan.reduce((n, w) => n + w.want, 0)) : this.targetCount;
+      let target = plan ? Math.round(plan.reduce((n, w) => n + w.want, 0)) : this.targetCount;
       const fill = (among: Wanted[]) => {
         this.tally(among);
         for (let tries = target * 3; count < target && tries > 0; tries--) {
@@ -254,10 +254,18 @@ export class PedSystem {
           count += this.comeTo(w, sim.rng.chance(0.5), ARRIVE_NEAR, true);
         }
       };
+      // Those who are at something on a square or at a market, over and above the strollers.
+      if (plan) for (let came = 1; came > 0; ) {
+        came = this.life.spawnThere(ARRIVE_NEAR, true, count);
+        count += came;
+        target += came;
+      }
       // What he sees first.
       if (plan) fill(plan.filter((w) => w.seen));
       // Some of them sat on the benches round him (a fifth of the crowd at most).
       for (let k = Math.round(target / 5); k > 0 && count < target && this.life.spawnSeated(ARRIVE_NEAR, true); k--) count++;
+      // The sellers at a market's stalls, over and above the strollers.
+      for (; count < MOST && this.life.spawnPosted(ARRIVE_NEAR, true, 'stall'); target++) count++;
       // An eighth at most stood against the walls and at the bus stops.
       for (let k = Math.round(target / 8); k > 0 && count < target && this.life.spawnPosted(ARRIVE_NEAR, true); k--) count++;
       if (plan) {
@@ -361,8 +369,9 @@ export class PedSystem {
   /** Counts who is on which stretch of `plan`; returns each one's. */
   private tally(plan: Wanted[]): Map<Character, Wanted> {
     const on = new Map<Character, Wanted>();
+    const there = this.life.there;
     for (const c of this.sim.characters) {
-      if (c.removed || c.persistent || c.isPlayer || !c.alive || c.owner !== 'ped') continue;
+      if (c.removed || c.persistent || c.isPlayer || !c.alive || c.owner !== 'ped' || there.has(c)) continue;
       let best: Wanted | null = null;
       let bd = 11;
       for (const w of plan) {
@@ -425,8 +434,10 @@ export class PedSystem {
       const key = edgeKey(w.cell.a, w.cell.b);
       if (lack(w) > 0) this.short.set(key, (this.short.get(key) ?? 0) + lack(w) / w.cell.length);
     }
-    const target = Math.min(MOST, Math.round(plan.reduce((n, w) => n + w.want, 0) + 2 * short.reduce((n, w) => n + lack(w), 0)));
+    const target = Math.min(MOST, Math.round(plan.reduce((n, w) => n + w.want, 0) + 2 * short.reduce((n, w) => n + lack(w), 0) + this.life.sellers + this.life.there.size));
+    count += this.life.spawnThere(COME_NEAR, false, count);
     if (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'work')) count++;
+    while (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'stall')) count++;
     // Out of the shops on a stretch that is short, by how much it is.
     if (count < MOST) {
       const w = this.pickWanted(short, (o) => (lack(o) > 0.35 ? lack(o) : 0));
@@ -440,7 +451,7 @@ export class PedSystem {
     const score = new Map<Wanted, number>();
     const to = new Map<Wanted, Wanted>();
     for (const w of plan) {
-      if (w.seen) continue;
+      if (w.seen || (w.cell.kind === 'quay' && w.want === 0)) continue;
       let sum = Math.max(0, w.want - w.have) * 0.02;
       for (const s of short) sum += draws(w.cell.x, w.cell.z, s);
       const goal = best(w.cell.x, w.cell.z);
@@ -588,7 +599,9 @@ export class PedSystem {
     // With the gangs (sim.streetCrime.gangs) each turf has its own gang (GANG_TURFS); without, the Tiburones all over.
     const turfGang = sim.streetCrime.gangs ? gangAt(sim.world.layout, x, z) : null;
     const gangTurf = sim.streetCrime.gangs ? turfGang !== null : zone === 'Port Azura Docks' || zone === 'Westside' || zone === 'Southgate';
-    const role = !civilian && gangTurf && sim.rng.chance(0.14) ? 'gang' : 'civilian';
+    // (No gang on the squares.)
+    const square = sim.world.walk.squareNodes.has(from) || sim.world.walk.squareNodes.has(to);
+    const role = !civilian && !square && gangTurf && sim.rng.chance(0.14) ? 'gang' : 'civilian';
     const c = sim.spawnCharacter(role, x, z);
     if (role === 'gang' && turfGang) setGang(c, turfGang);
     c.owner = 'ped';
@@ -1136,7 +1149,7 @@ export class PedSystem {
     const rain = sim.weather.state.rain;
     // (Nobody strolls into the docks, and the men there stay.)
     const docker = c.brain!.docker;
-    const weight = pool.map((e) => (e.crosswalk || atWork(sim.world, node, e.to) === docker ? 1 : 0.02) * (0.012 + (e.crosswalk ? 0.03 : pull(sim.world, node, e.to, hour, rain)) + LACK_PULL * (this.short.get(edgeKey(node, e.to)) ?? 0)));
+    const weight = pool.map((e) => (e.crosswalk || (atWork(sim.world, node, e.to) === docker && !shut(sim.world, node, e.to, hour, rain)) ? 1 : 0.02) * (0.012 + (e.crosswalk ? 0.03 : pull(sim.world, node, e.to, hour, rain)) + LACK_PULL * (this.short.get(edgeKey(node, e.to)) ?? 0)));
     let u = sim.rng.next() * weight.reduce((x, y) => x + y, 0);
     for (let i = 0; i < pool.length; i++) if ((u -= weight[i]!) < 0) return pool[i]!;
     return pool[pool.length - 1]!;

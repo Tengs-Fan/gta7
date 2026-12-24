@@ -1,12 +1,12 @@
 // What becomes of each police car sent after a player on wheels: where it joined, how soon it was with him, how long it
 // stayed and was in his picture, and what held it up the rest of the time.
 //
-//   npx tsx scripts/react/units.ts [--seeds 1,2,...] [--level 3] [--kmh 60] [--off]
+//   npx tsx scripts/react/units.ts [--seeds 1,2,...] [--level 3] [--kmh 60] [--off] [--near x,z,r]
 
 import type { Vehicle } from '../../src/sim/entities';
-import { fleeBot, liveUnits, startLane } from '../../tests/unit/r2_police_helpers';
+import { fleeBot, liveUnits } from '../../tests/unit/r2_police_helpers';
 import { placeInCar } from '../../tests/unit/helpers';
-import { arg, DT, f1, gameSim, mean, median, nums } from './common';
+import { arg, DT, f1, gameSim, mean, median, nums, startNear, stayNear } from './common';
 
 const seeds = nums(arg('seeds', '1,2,3,4,5,6'));
 const level = Number(arg('level', '3'));
@@ -21,13 +21,15 @@ for (const seed of seeds) {
   if (process.argv.includes('--off')) sim.streetCrime.pursuit = false;
   sim.cheats.godMode = true;
   sim.missions.noBust = true;
-  const lane = startLane(sim, seed);
+  const lane = startNear(sim, seed);
   const car = sim.spawnVehicle('sports', lane.sx + lane.dx * 10, lane.sz + lane.dz * 10, lane.heading);
   placeInCar(sim, car);
   sim.populate();
   car.vel.x = lane.dx * 14;
   car.vel.z = lane.dz * 14;
   const bot = fleeBot(sim, car, kmh / 3.6);
+  stayNear(bot, seed);
+  bot.ai.resetPath();
   sim.wanted.setLevel(level);
   const tac = sim.police.tactics;
   const join = tac.joinAt.bind(tac);

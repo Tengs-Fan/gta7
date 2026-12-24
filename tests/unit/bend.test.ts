@@ -9,11 +9,13 @@ import { gangAt, turfBorders } from '../../src/sim/gangs';
 import { applySave, parseSave, serialize } from '../../src/sim/progress';
 import { applyExt, saveCodecKeys, serializeExt } from '../../src/sim/saveExt';
 import { Sim } from '../../src/sim/sim';
+import { gpsRoute } from '../../src/ui/mapRender';
 import { WATER_Y } from '../../src/world/constants';
 import { CAUSEWAY } from '../../src/world/country';
 import { toWorld } from '../../src/world/frame';
 import { rectContains } from '../../src/world/layout';
 import { reachesStreet } from '../../src/world/onFoot';
+import { laneHeading, laneX, laneZ } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { GRID_PLAN } from '../../src/world/streets';
 import { input, step, teleport } from './helpers';
@@ -87,6 +89,45 @@ it('sounds the surf from the shore it has: loud on the sand, over the canal none
   }
   expect(looked).toBeGreaterThan(1000);
   expect(at(shape.sandTop(100) + 20, 100).dist).toBeLessThan(60);
+});
+
+it('draws the way to a place along the streets where they bend, not across the houses', () => {
+  const sim = new Sim({ world: W, ambient: false, police: false, seed: 3 });
+  const car = sim.spawnVehicle('sedan', 0, 0, 0);
+  sim.seat(sim.player, car, 0);
+  let bent = 0;
+  for (const lane of sim.roads.lanes.filter((l) => l.pts && l.length > 60 && l.id % 7 === 0)) {
+    const s = lane.length * 0.4;
+    [car.pos.x, car.pos.z, car.heading] = [laneX(lane, s), laneZ(lane, s), laneHeading(lane, s)];
+    for (const to of [sim.roads.node(1, 8), sim.roads.node(9, 2)]) {
+      const way = gpsRoute(sim, to.x, to.z, 0, true);
+      bent += way.length - gpsRoute(sim, to.x, to.z).length;
+      way.slice(1).forEach((b, i) => {
+        const a = way[i]!;
+        const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 5));
+        for (let k = 0; k <= n; k++) expect(W.isOnRoad(a.x + ((b.x - a.x) * k) / n, a.z + ((b.z - a.z) * k) / n), `lane ${lane.id}: ${a.x}, ${a.z} to ${b.x}, ${b.z}`).toBe(true);
+      });
+    }
+  }
+  expect(bent).toBeGreaterThan(100);
+});
+
+describe('the traffic lights', () => {
+  it('stand at every approach of a junction that has them, on dry ground off the road, at a bridge head too', () => {
+    const { roads } = new Sim({ world: W });
+    const lights = W.layout.props.filter((p) => p.kind === 'signal');
+    const missing: string[] = [];
+    for (const l of roads.lanes) {
+      const node = roads.nodes[l.to]!;
+      if (node.signal && !lights.some((p) => p.node === node.id && p.dir === l.dir)) missing.push(`${node.id} from ${l.dir}`);
+    }
+    expect(missing).toEqual([]);
+    for (const p of lights) {
+      expect(W.waterDepth(p.x, p.z), `${p.node} ${p.dir}`).toBeLessThan(0);
+      expect(W.isOnRoad(p.x, p.z), `${p.node} ${p.dir}`).toBe(false);
+      expect(Math.abs(W.groundHeight(p.x, p.z) - p.y), `${p.node} ${p.dir}`).toBeLessThan(0.02);
+    }
+  });
 });
 
 describe('the gangs', () => {

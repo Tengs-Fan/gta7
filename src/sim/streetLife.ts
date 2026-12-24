@@ -17,10 +17,14 @@ import { hashInts, type District } from '../world/layout';
 import type { StaticCollider } from '../world/colliders';
 import { randomAppearance, workwear } from './appearance';
 import { makeBrain, type PedBrain } from './brains';
+import { BUYERS, marketStalls, quayAt, sandBeds, SELLER } from '../world/quays';
 import { containerDoors } from '../world/containers';
 import { shopDoors, type ShopDoor } from '../world/shopDoors';
-import type { Character, CharacterAct, Vehicle } from './entities';
+import { bustle } from './pavements';
+import { squareStops, stoneSeats, type SquareUse } from '../world/squares';
+import { STONE_SEATS, type Character, type CharacterAct, type Vehicle } from './entities';
 import { SKELETON } from './pose';
+import { STREETCAR_DOORS } from './specs';
 import type { Sim } from './sim';
 
 /**
@@ -118,11 +122,22 @@ interface Bench {
   edgeB: number;
   leaveX: number;
   leaveZ: number;
+  /** On which of the places off the street (world/squares.ts) it stands, if on one. */
+  use: SquareUse | undefined;
+  /** Where along it its seats are. */
+  at: readonly number[];
   seats: Array<Character | null>;
 }
 
-/** A place on the pavement in front of a shop window, facing it. */
+/** A place on the pavement in front of a shop window, or before a market's stall, facing it. */
 interface WindowSpot {
+  /** In the open: nobody stands there in the rain. */
+  stall?: boolean;
+  /** On which of the places off the street it is (world/squares.ts), if on one. */
+  use?: SquareUse;
+  /** The walking edge it is reached from. */
+  edgeA: number;
+  edgeB: number;
   x: number;
   z: number;
   yaw: number;
@@ -133,13 +148,10 @@ interface WindowSpot {
 
 /** A place someone stands at for a while: his back to a wall, or by a bus stop facing the road. */
 interface Post extends WindowSpot {
-  kind: 'wall' | 'bus' | 'work';
+  kind: 'wall' | 'bus' | 'work' | 'film';
   /** Which bus stop, or -1. */
   stop: number;
-  /** The walking edge it is reached from. */
-  edgeA: number;
-  edgeB: number;
-  /** In a fenced yard, or too far in from the pavement: he who works there was there before, and stays. */
+  /** Behind the counter of a market's stall, by day in dry weather, or in a fenced yard, or too far in from the pavement: he who works there was there before, and stays. */
   inside: boolean;
 }
 
@@ -152,9 +164,24 @@ interface Group {
   gather: number;
 }
 
+/** Where two or three stand and talk on a place off the street, and the group that does. */
+interface Talk {
+  use: SquareUse;
+  x: number;
+  z: number;
+  yaw: number;
+  edgeA: number;
+  edgeB: number;
+  group: number;
+}
+
 /** Where someone stands to sit down (m out from the bench's middle), and the furthest out its collider may keep him. */
 const SIT_FRONT = 0.72;
 const STAND_FAR = 1.6;
+/** The seat on a lounger is this far (m) from its middle towards its foot. */
+const LOUNGER_FOOT = 0.6;
+/** The loungers' numbers in place of a prop's (Bench.prop, Character.seatProp), past every prop's. */
+const LOUNGERS = 1e6;
 /** How far (m) from a bench the walk it is reached from may be. */
 const WAY_FAR = 45;
 
@@ -211,6 +238,10 @@ const SHOP_STEP = 5;
  */
 const SHOP_OUT = 0.75;
 const SHOP_LINE = 6.5;
+/** Squares (m) the pavements are looked up by, and how near (m) one is found by them: farther than SHOP_LINE. */
+const NET = 16;
+const NET_REACH = 8;
+const netKey = (i: number, k: number) => k * 4096 + i;
 
 /**
  * Someone with his back to a wall stands this far (m) out from it (the renderer leans him back onto it), this far from
@@ -223,12 +254,15 @@ const QUEUE = [1.15, 1.95, 2.9] as const;
 
 /** Where one stands to get on a bus by its front door and is set down (its frame: x out to the kerb's side, z ahead), as render/people/boarding.ts climbs from there. */
 export const BUS_DOOR = { x: -1.8, z: 4.76 } as const;
+const doorAhead = (v: Vehicle): number => STREETCAR_DOORS[v.kind] ?? BUS_DOOR.z;
 /** How long the doors take to open, one takes up or down the steps before the next may, and he is on them in all (s). */
 const DOORS_OPEN = 0.7;
 const STEPS = 1.5;
 const STEPS_ALL = 2.3;
 /** Whoever has not reached the door in this long (s) is left behind. */
 const MISSES_BUS = 7;
+/** (To a streetcar he has a lane to cross.) */
+const MISSES_STREETCAR = 11;
 /** What someone at a bus stop is up to (PedBrain.phase, past those of any post): on his way to the door, or just off the bus. */
 const BOARDS = 10;
 const ALIGHTS = 11;
@@ -265,18 +299,41 @@ interface Call {
   busy: number;
 }
 /** How long (s) someone leans on a wall, smokes a cigarette and waits for a bus; and the share of his kind who smoke. */
-const POST_FOR: Record<'lean' | 'smoke' | 'wait' | 'work', readonly [number, number]> = { lean: [35, 120], smoke: [40, 80], wait: [50, 150], work: [90, 240] };
+const POST_FOR: Record<'lean' | 'smoke' | 'wait' | 'work' | 'film', readonly [number, number]> = { lean: [35, 120], smoke: [40, 80], wait: [50, 150], work: [90, 240], film: [20, 60] };
 const SMOKERS = 0.45;
 /** Of the passers-by on a stretch with a post that wants someone, this share stop at it. */
 const POST_TAKE = 0.5;
 /** The share of the posts wanted at the height of the day, and the least at night. */
-const POST_SHARE = { wall: 0.22, bus: 0.6, work: 0.7 } as const;
+const POST_SHARE = { wall: 0.22, bus: 0.6, work: 0.7, film: 0 } as const;
 /** The docks' containers have somebody at work at their doors, up to this far (m) from the pavement, so far out from them. */
 const WORK_LINE = 32;
 const WORK_OUT = 0.55;
 /** The share of the places inside the yards with somebody at them; and how long (s) he works there: as long as anyone looks. */
 const INSIDE_SHARE = 0.3;
+/** The hours a market is open, with somebody at each stall. */
+const MARKET = [8, 19] as const;
+/** A seller may come to his stall in view from this far (m), and there are some as far off as MARKET_FAR. */
+const SELLER_NEAR = 88;
+const MARKET_FAR = 108;
+/** Of those who stroll by a stall, so many stop at its counter (SHOP_RATE is the shop windows'). */
+const BUY_RATE = 0.7;
+/** And stays this many times as long as before a window. */
+const BUY_LONG = 3;
 const STAYS = 1e6;
+/**
+ * The places off the street: the share of what there is to do there that is wanted at their busiest, how readily two stop
+ * to talk, how many people stand and sit at each at its busiest while others walk by, and with how many in all round the
+ * player no more come to; and one in how many of the market's stalls has nobody behind it, another one every day.
+ */
+const STOP_SHARE = 0.6;
+const CHAT_THERE = 0.45;
+const THERE_MOST: Record<SquareUse, number> = { plaza: 8, lane: 6, hall: 8, market: 6, sand: 6, boats: 3 };
+const THERE_IN_ALL = 60;
+const STALLS_OFF = 3;
+/** How long (s) two or three put there stay together. */
+const TALK_FOR = [40, 150] as const;
+/** No more groups are put there past this share of its people: the rest look at something, sit or lean. */
+const TALK_PART = 0.4;
 const POST_NIGHT = 0.25;
 
 /**
@@ -322,11 +379,19 @@ export class StreetLife {
   private readonly windows: WindowSpot[] = [];
   private readonly windowsByEdge = new Map<number, WindowSpot[]>();
   private readonly posts: Post[] = [];
+  private readonly talks: Talk[] = [];
+  /** The posts behind the market's counters. */
+  private readonly stalls: Post[] = [];
+  /** Which kind of thing to do on the squares comes next, and from which counter on. */
+  private thereTurn = 0;
+  private buyTurn = 0;
   private readonly calls = new Map<Vehicle, Call>();
   private readonly postsByEdge = new Map<number, Post[]>();
   private readonly groups = new Map<number, Group>();
   private readonly doorsByEdge = new Map<number, StreetDoor[]>();
   private nextGroup = 1;
+  /** The city's pavements by the squares of NET m they pass within NET_REACH m of, in their own order. */
+  private readonly net = new Map<number, Array<readonly [number, number]>>();
   /** Looks and pockets of the seated people put on the benches (not the simulation's stream: see the top). */
   private readonly rng: Rng;
   /** Where the next look for a bench to seat someone on starts, so no bench is always first. */
@@ -335,9 +400,11 @@ export class StreetLife {
 
   constructor(private readonly sim: Sim) {
     this.rng = new Rng(hashInts(sim.seed, SALT_LIFE));
+    this.layNet();
     this.findBenches();
     this.findWindows();
     this.findPosts();
+    this.findTalks();
     this.findDoors();
     sim.events.on('propBroken', (e) => {
       for (const b of this.benches) {
@@ -354,13 +421,32 @@ export class StreetLife {
   // ---------------------------------------------------------------------------
   // The places
 
+  private layNet(): void {
+    const { walkEdges, nodes } = this.sim.world.walk;
+    for (const e of walkEdges) {
+      const [a, b] = [nodes[e[0]]!, nodes[e[1]]!];
+      const [i1, k1] = [Math.floor((Math.max(a.x, b.x) + NET_REACH) / NET), Math.floor((Math.max(a.z, b.z) + NET_REACH) / NET)];
+      for (let k = Math.floor((Math.min(a.z, b.z) - NET_REACH) / NET); k <= k1; k++) {
+        for (let i = Math.floor((Math.min(a.x, b.x) - NET_REACH) / NET); i <= i1; i++) {
+          const list = this.net.get(netKey(i, k));
+          if (list) list.push(e);
+          else this.net.set(netKey(i, k), [e]);
+        }
+      }
+    }
+  }
+
+  /** Every pavement within NET_REACH m of a place, and some that are farther. */
+  private edgesBy(x: number, z: number): ReadonlyArray<readonly [number, number]> {
+    return this.net.get(netKey(Math.floor(x / NET), Math.floor(z / NET))) ?? [];
+  }
+
   private findBenches(): void {
     const world = this.sim.world;
     const props = world.layout.props;
     const colliders = new Map<number, StaticCollider>();
     for (const col of world.grid.colliders) if (col.propIndex >= 0 && col.tag === 'bench') colliders.set(col.propIndex, col);
-    props.forEach((p, i) => {
-      if (p.kind !== 'bench') return;
+    const add = (i: number, p: { x: number; y: number; z: number; rot: number }, at: readonly number[], collider: StaticCollider | null) => {
       const fx = Math.sin(p.rot);
       const fz = Math.cos(p.rot);
       const ax = Math.cos(p.rot);
@@ -369,7 +455,7 @@ export class StreetLife {
       let stand = -1;
       for (let k = 0.7; k <= STAND_FAR + 1e-6 && stand < 0; k += 0.05) {
         let ok = true;
-        for (const sx of BENCH_SIT.seats) {
+        for (const sx of at) {
           const x = p.x + ax * sx + fx * k;
           const z = p.z + az * sx + fz * k;
           if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z) || Math.abs(world.groundHeight(x, z) - p.y) > 0.2) ok = false;
@@ -385,9 +471,9 @@ export class StreetLife {
       const district = world.districtAt(p.x, p.z);
       const bench: Bench = {
         prop: i, x: p.x, y: p.y, z: p.z, fx, fz, ax, az, stand, front: Math.min(stand, SIT_FRONT),
-        district: district === 'beach' || district === 'sea' ? 'beachfront' : district,
-        collider: colliders.get(i) ?? null,
-        edgeA: ea, edgeB: eb, leaveX: lx, leaveZ: lz, seats: BENCH_SIT.seats.map(() => null),
+        district: district === 'beach' || district === 'sea' || quayAt(world.layout.plan, p.x, p.z) ? 'beachfront' : district,
+        collider, use: world.walk.squareNodes.get(ea) ?? world.walk.squareNodes.get(eb),
+        edgeA: ea, edgeB: eb, leaveX: lx, leaveZ: lz, at, seats: at.map(() => null),
       };
       this.benches.push(bench);
       for (const key of [this.edgeKey(ea, eb), this.edgeKey(eb, ea)]) {
@@ -395,6 +481,19 @@ export class StreetLife {
         if (list) list.push(bench);
         else this.benchesByEdge.set(key, [bench]);
       }
+    };
+    props.forEach((p, i) => {
+      if (p.kind === 'bench') add(i, p, BENCH_SIT.seats, colliders.get(i) ?? null);
+    });
+    // The loungers on a quay's sand, which are no props: one sits on the foot of each.
+    sandBeds(world.layout).flatMap((b) => b.loungers).forEach((l, k) => {
+      const [x, z] = [l.x + Math.sin(l.rot) * LOUNGER_FOOT, l.z + Math.cos(l.rot) * LOUNGER_FOOT];
+      add(LOUNGERS + k, { x, y: world.groundHeight(x, z), z, rot: l.rot }, [0], null);
+    });
+    stoneSeats(world.layout).forEach((s, k) => {
+      const n = Math.floor(s.long / 0.9);
+      const y = world.groundHeight(s.x + Math.sin(s.rot), s.z + Math.cos(s.rot));
+      add(STONE_SEATS + k, { x: s.x, y, z: s.z, rot: s.rot }, Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * 0.9), null);
     });
   }
 
@@ -408,7 +507,7 @@ export class StreetLife {
     for (const [a, b] of walk.walkEdges) {
       const na = walk.nodes[a]!;
       const nb = walk.nodes[b]!;
-      if (pointSegDist(x, z, na.x, na.z, nb.x, nb.z) > WAY_FAR) continue;
+      if (Math.min(na.x, nb.x) - x > WAY_FAR || x - Math.max(na.x, nb.x) > WAY_FAR || pointSegDist(x, z, na.x, na.z, nb.x, nb.z) > WAY_FAR) continue;
       const ex = nb.x - na.x;
       const ez = nb.z - na.z;
       const el = Math.hypot(ex, ez) || 1;
@@ -426,7 +525,19 @@ export class StreetLife {
 
   private findWindows(): void {
     const world = this.sim.world;
-    const walk = world.walk;
+    const add = (x: number, z: number, yaw: number, stall?: true) => {
+      if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) return;
+      const { best, edge, lx, lz } = this.nearestEdge(x, z);
+      if (!edge || best > SHOP_LINE || !this.open(lx, lz, x, z)) return;
+      const district = world.districtAt(x, z);
+      const spot: WindowSpot = { x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1], ...(stall && { stall, use: world.walk.squareNodes.get(edge[0]) ?? world.walk.squareNodes.get(edge[1]) }) };
+      this.windows.push(spot);
+      for (const key of [this.edgeKey(edge[0], edge[1]), this.edgeKey(edge[1], edge[0])]) {
+        const list = this.windowsByEdge.get(key);
+        if (list) list.push(spot);
+        else this.windowsByEdge.set(key, [spot]);
+      }
+    };
     for (const bd of world.layout.buildings) {
       if (bd.ground !== 'shops') continue;
       const t = bd.tiers[0];
@@ -441,47 +552,25 @@ export class StreetLife {
         const len = Math.hypot(x1 - x0, z1 - z0);
         for (let s = 2.5; s <= len - 2.5; s += SHOP_STEP) {
           const { x, z } = toWorld(bd.frame, x0 + ((x1 - x0) * s) / len + nx * SHOP_OUT, z0 + ((z1 - z0) * s) / len + nz * SHOP_OUT);
-          if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) continue;
-          let best = Infinity;
-          let ea = -1;
-          let eb = -1;
-          for (const [a, b] of walk.walkEdges) {
-            const na = walk.nodes[a]!;
-            const nb = walk.nodes[b]!;
-            const d = pointSegDist(x, z, na.x, na.z, nb.x, nb.z);
-            if (d < best) {
-              best = d;
-              ea = a;
-              eb = b;
-            }
-          }
-          if (ea < 0 || best > SHOP_LINE) continue;
-          const na = walk.nodes[ea]!;
-          const nb = walk.nodes[eb]!;
-          const ex = nb.x - na.x;
-          const ez = nb.z - na.z;
-          const t = clamp(((x - na.x) * ex + (z - na.z) * ez) / (ex * ex + ez * ez || 1), 0, 1);
-          if (!this.open(na.x + ex * t, na.z + ez * t, x, z)) continue;
-          const district = world.districtAt(x, z);
-          const spot: WindowSpot = { x, z, yaw: worldHeading(bd.frame, Math.atan2(-nx, -nz)), district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null };
-          this.windows.push(spot);
-          for (const key of [this.edgeKey(ea, eb), this.edgeKey(eb, ea)]) {
-            const list = this.windowsByEdge.get(key);
-            if (list) list.push(spot);
-            else this.windowsByEdge.set(key, [spot]);
-          }
+          add(x, z, worldHeading(bd.frame, Math.atan2(-nx, -nz)));
         }
       }
     }
+    for (const q of marketStalls(world.layout.plan)) {
+      const [fx, fz] = [Math.sin(q.rot), Math.cos(q.rot)];
+      for (const a of BUYERS.along) add(q.x + fz * a + fx * BUYERS.out, q.z - fx * a + fz * BUYERS.out, q.rot + Math.PI, true);
+    }
+    // What the market hall sells lies under its awnings.
+    for (const s of squareStops(world.layout)) if (s.act === 'none') add(s.x, s.z, s.yaw, true);
   }
 
   /** The walking edge nearest to (x, z), how far off it is and its nearest point. */
-  private nearestEdge(x: number, z: number): { best: number; edge: readonly [number, number] | null; lx: number; lz: number } {
+  private nearestEdge(x: number, z: number, among = this.edgesBy(x, z)): { best: number; edge: readonly [number, number] | null; lx: number; lz: number } {
     const walk = this.sim.world.walk;
     let best = Infinity;
     let edge: readonly [number, number] | null = null;
     let [lx, lz] = [0, 0];
-    for (const e of walk.walkEdges) {
+    for (const e of among) {
       const na = walk.nodes[e[0]]!;
       const nb = walk.nodes[e[1]]!;
       const ex = nb.x - na.x;
@@ -494,7 +583,8 @@ export class StreetLife {
       lx = na.x + ex * t;
       lz = na.z + ez * t;
     }
-    return { best, edge, lx, lz };
+    // (One farther off may be nearer than those of the square.)
+    return best > NET_REACH && among !== walk.walkEdges ? this.nearestEdge(x, z, walk.walkEdges) : { best, edge, lx, lz };
   }
 
   /** The street doors with a pavement before them. */
@@ -565,16 +655,17 @@ export class StreetLife {
   /** The walls people lean on (by the corners of the fronts on a pavement) and the places by the bus stops. */
   private findPosts(): void {
     const world = this.sim.world;
-    const add = (kind: Post['kind'], x: number, z: number, yaw: number, stop = -1) => {
+    const add = (kind: Post['kind'], x: number, z: number, yaw: number, stop = -1, stall = false, use?: SquareUse) => {
       if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) return;
       const { best, edge, lx, lz } = this.nearestEdge(x, z);
       // (Clear of those walking by, and not across a yard from them.)
-      if (!edge || best < 0.95 || Math.abs(world.groundHeight(x, z) - world.groundHeight(lx, lz)) > 0.2) return;
-      const inside = best > (kind === 'work' ? WORK_LINE : SHOP_LINE) || !this.open(lx, lz, x, z);
+      if (!edge || best < (use ? 0.55 : 0.95) || Math.abs(world.groundHeight(x, z) - world.groundHeight(lx, lz)) > 0.2) return;
+      const inside = stall || best > (kind === 'work' ? WORK_LINE : SHOP_LINE) || !this.open(lx, lz, x, z);
       if (inside && kind !== 'work') return;
       const district = world.districtAt(x, z);
-      const post: Post = { kind, stop, x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1], inside };
+      const post: Post = { kind, stop, x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1], inside, ...(stall && { stall }), ...(use && { use }) };
       this.posts.push(post);
+      if (stall) this.stalls.push(post);
       for (const key of [this.edgeKey(edge[0], edge[1]), this.edgeKey(edge[1], edge[0])]) {
         const list = this.postsByEdge.get(key);
         if (list) list.push(post);
@@ -610,13 +701,25 @@ export class StreetLife {
       if (this.posts.some((o) => o.kind === 'work' && Math.hypot(o.x - x, o.z - z) < 1.6)) continue;
       add('work', x, z, Math.atan2(-door.nx, -door.nz));
     }
+    for (const q of marketStalls(world.layout.plan)) add('work', q.x + Math.sin(q.rot) * SELLER, q.z + Math.cos(q.rot) * SELLER, q.rot, -1, true);
+    for (const s of squareStops(world.layout)) if (s.act === 'lean' || s.act === 'film') add(s.act === 'lean' ? 'wall' : 'film', s.x, s.z, s.yaw, -1, false, s.use);
+  }
+
+  /** Where two or three stand and talk on the squares. */
+  private findTalks(): void {
+    for (const s of squareStops(this.sim.world.layout)) {
+      if (s.act !== 'talk') continue;
+      const { best, edge, lx, lz } = this.nearestEdge(s.x, s.z);
+      if (edge && best < SHOP_LINE && this.open(lx, lz, s.x, s.z)) this.talks.push({ use: s.use, x: s.x, z: s.z, yaw: s.yaw, edgeA: edge[0], edgeB: edge[1], group: 0 });
+    }
   }
 
   /** Whether someone can walk straight from (x0, z0) to (x1, z1): clear of everything solid, the road and the sea. */
   private open(x0: number, z0: number, x1: number, z1: number): boolean {
     const world = this.sim.world;
     const d = Math.hypot(x1 - x0, z1 - z0);
-    for (let s = 0.5; s < d; s += 0.5) {
+    // From the far end, where a spot has its bench or its wall and most ways that are blocked are.
+    for (let s = (Math.ceil(d * 2) - 1) / 2; s > 0; s -= 0.5) {
       const x = x0 + ((x1 - x0) * s) / d;
       const z = z0 + ((z1 - z0) * s) / d;
       if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z) || world.waterDepth(x, z) > -0.2) return false;
@@ -630,6 +733,16 @@ export class StreetLife {
   /** Someone just out walking: a civilian of the streets' own, with no business in hand. */
   eligible(c: Character, b: PedBrain): boolean {
     return c.owner === 'ped' && c.role === 'civilian' && !c.persistent && c.missionTag === '' && !b.angryCar && !b.hostile && c.hailTimer === 0 && c.phoneTimer === 0 && c.state === 'normal' && b.dodge === 0;
+  }
+
+  /** How many stand behind a market's stalls now. */
+  get sellers(): number {
+    return this.posts.reduce((n, p) => n + (p.stall && p.by && this.browsing(p.by, p) ? 1 : 0), 0);
+  }
+
+  /** The market's stalls are kept by day while it is dry. */
+  private get marketOpen(): boolean {
+    return !this.raining && this.sim.clock.hours >= MARKET[0] && this.sim.clock.hours < MARKET[1];
   }
 
   private get raining(): boolean {
@@ -646,6 +759,10 @@ export class StreetLife {
     const h = sim.clock.hours;
     const slot = Math.floor(sim.time / BENCH_SLOT);
     const key = this.edgeKey(b.fromNode, b.toNode);
+    const { squareNodes } = sim.world.walk;
+    const use = squareNodes.get(b.fromNode) ?? squareNodes.get(b.toNode);
+    // As many as the place has room for stand and sit there already.
+    if (use && this.full(use)) return false;
     if (!this.raining) {
       for (const bench of this.benchesByEdge.get(key) ?? []) {
         const free = this.freeSeat(bench);
@@ -656,32 +773,31 @@ export class StreetLife {
       }
     }
     const district = this.districtOf(c);
-    if (hash01(sim.seed, SALT_CHAT, c.id, b.fromNode, Math.floor(sim.time / 30)) < CHAT_RATE[district] * dayShare(h, district) && this.startGroup(c, b)) return true;
-    if (shopsOpen(h) && hash01(sim.seed, SALT_SHOP, c.id, b.fromNode, Math.floor(sim.time / 30)) < SHOP_RATE[district]) {
-      const spots = this.windowsByEdge.get(key);
-      if (spots) {
-        const walk = sim.world.walk;
-        const from = walk.nodes[b.fromNode]!;
-        const to = walk.nodes[b.toNode]!;
-        const ex = to.x - from.x;
-        const ez = to.z - from.z;
-        const el = Math.hypot(ex, ez) || 1;
-        const pick = Math.floor(hash01(sim.seed, SALT_SHOP, c.id, b.toNode) * spots.length);
-        for (let k = 0; k < spots.length; k++) {
-          const s = spots[(pick + k) % spots.length]!;
-          const along = ((s.x - from.x) * ex + (s.z - from.z) * ez) / el;
-          if (along < 3 || along > el - 3 || (s.by && this.browsing(s.by, s))) continue;
-          s.by = c;
-          b.mode = 'browse';
-          b.spotX = s.x;
-          b.spotZ = s.z;
-          b.spotYaw = s.yaw;
-          b.spotAct = 'none';
-          b.phase = 0;
-          b.modeTimer = lerp(SHOP_MIN, SHOP_MAX, hash01(sim.seed, SALT_SHOP, c.id, 1));
-          b.waitTimer = -this.walkTime(c, b, s.x, s.z);
-          return true;
-        }
+    if (hash01(sim.seed, SALT_CHAT, c.id, b.fromNode, Math.floor(sim.time / 30)) < (use ? CHAT_THERE * bustle(use, h, sim.weather.state.rain) : CHAT_RATE[district] * dayShare(h, district)) && this.startGroup(c, b)) return true;
+    const spots = shopsOpen(h) ? this.windowsByEdge.get(key) : undefined;
+    if (spots && hash01(sim.seed, SALT_SHOP, c.id, b.fromNode, Math.floor(sim.time / 30)) < (spots[0]!.stall ? BUY_RATE : SHOP_RATE[district])) {
+      const walk = sim.world.walk;
+      const from = walk.nodes[b.fromNode]!;
+      const to = walk.nodes[b.toNode]!;
+      const ex = to.x - from.x;
+      const ez = to.z - from.z;
+      const el = Math.hypot(ex, ez) || 1;
+      const pick = Math.floor(hash01(sim.seed, SALT_SHOP, c.id, b.toNode) * spots.length);
+      for (let k = 0; k < spots.length; k++) {
+        const s = spots[(pick + k) % spots.length]!;
+        const along = ((s.x - from.x) * ex + (s.z - from.z) * ez) / el;
+        const end = s.stall ? 1 : 3;
+        if (along < end || along > el - end || (s.by && this.browsing(s.by, s)) || (s.stall && !this.marketOpen)) continue;
+        s.by = c;
+        b.mode = 'browse';
+        b.spotX = s.x;
+        b.spotZ = s.z;
+        b.spotYaw = s.yaw;
+        b.spotAct = 'none';
+        b.phase = 0;
+        b.modeTimer = lerp(SHOP_MIN, SHOP_MAX, hash01(sim.seed, SALT_SHOP, c.id, 1)) * (s.stall ? BUY_LONG : 1);
+        b.waitTimer = -this.walkTime(c, b, s.x, s.z);
+        return true;
       }
     }
     // In at a door further on, where there are people enough without him.
@@ -718,12 +834,20 @@ export class StreetLife {
     const sim = this.sim;
     if (p.kind === 'work' && (!sim.streetCrime.pavements || sim.multiplayer)) return false;
     if ((p.by && this.browsing(p.by, p)) || (this.raining && p.kind === 'wall')) return false;
+    if (p.stall) return this.marketOpen && (this.stalls.indexOf(p) + sim.clock.day) % STALLS_OFF !== 0;
+    if (p.use) return !this.raining && this.wantedThere(p.use, p.x, p.z);
     const share = (p.inside ? INSIDE_SHARE : POST_SHARE[p.kind]) * Math.max(POST_NIGHT, dayShare(sim.clock.hours, p.district));
     return hash01(sim.seed, SALT_POST, Math.round(p.x * 10), Math.round(p.z * 10), Math.floor(sim.time / BENCH_SLOT)) < share;
   }
 
+  /** Whether what there is to do at (x, z) on a place off the street is wanted now, a `part` of it: by the hour, the rain and a hash of the place and the time. */
+  private wantedThere(use: SquareUse, x: number, z: number, part = STOP_SHARE): boolean {
+    const { sim } = this;
+    return hash01(sim.seed, SALT_POST, Math.round(x * 10), Math.round(z * 10), Math.floor(sim.time / BENCH_SLOT)) < part * bustle(use, sim.clock.hours, sim.weather.state.rain);
+  }
+
   private startPost(c: Character, b: PedBrain, p: Post): void {
-    const act: CharacterAct & keyof typeof POST_FOR = p.kind !== 'wall' ? (p.kind === 'bus' ? 'wait' : 'work') : hash01(this.sim.seed, SALT_POST, c.id, 1) < SMOKERS ? 'smoke' : 'lean';
+    const act: CharacterAct & keyof typeof POST_FOR = p.kind === 'film' ? 'film' : p.kind !== 'wall' ? (p.kind === 'bus' || p.stall ? 'wait' : 'work') : hash01(this.sim.seed, SALT_POST, c.id, 1) < SMOKERS ? 'smoke' : 'lean';
     const [least, most] = POST_FOR[act];
     p.by = c;
     b.mode = 'browse';
@@ -739,6 +863,8 @@ export class StreetLife {
   leavePost(c: Character, b: PedBrain): void {
     if (c.doorway && (b.mode !== 'browse' || c.state !== 'normal')) c.doorway = false;
     if ((c.act === 'lean' || c.act === 'smoke' || c.act === 'wait' || c.act === 'work') && (b.mode !== 'browse' || c.state !== 'normal')) c.act = 'none';
+    // (Who films what goes on round him is crowd.ts's.)
+    if (c.act === 'film' && b.spotAct === 'film' && (b.mode !== 'browse' || c.state !== 'normal')) c.act = b.spotAct = 'none';
   }
 
   /** The bus `v` has someone getting off or on: it should not drive off yet. */
@@ -749,7 +875,7 @@ export class StreetLife {
 
   private doorOf(v: Vehicle, back = 0): { x: number; z: number } {
     const [s, c] = [Math.sin(v.heading), Math.cos(v.heading)];
-    const z = BUS_DOOR.z - back;
+    const z = doorAhead(v) - back;
     return { x: v.pos.x + BUS_DOOR.x * c + z * s, z: v.pos.z - BUS_DOOR.x * s + z * c };
   }
 
@@ -758,11 +884,14 @@ export class StreetLife {
     const sim = this.sim;
     for (const v of sim.vehicles) {
       if (v.atStop < 0 || v.removed || v.destroyed || this.calls.has(v)) continue;
+      // (A streetcar goes its round whether anyone sees it or not: only near a player do people use it, and all who wait get on at its front door.)
+      if (v.train && sim.distToPlayer(v.pos.x, v.pos.z) > 90) continue;
       const waiting = this.posts.filter((p) => p.stop === v.atStop && p.by && this.browsing(p.by, p) && p.by.state === 'normal' && p.by.brain!.phase === 1).map((p) => p.by!);
       const h = hash01(sim.seed, SALT_POST, v.atStop, Math.round(sim.time));
-      const off = Math.floor(h * 3);
+      const rear = v.train !== null && v.train.cars[0] !== v;
+      const off = rear ? (hash01(sim.seed, SALT_POST, v.id, Math.round(sim.time)) < 0.4 ? 1 : 0) : Math.floor(h * 3);
       // (Three in all, or it would stand there too long: the next one is for whoever is left.)
-      this.calls.set(v, { t: 0, off, out: null, on: waiting.slice(0, off === 2 ? 1 : 2), inside: [], busy: 0 });
+      this.calls.set(v, { t: 0, off, out: null, on: rear ? [] : waiting.slice(0, off === 2 ? 1 : 2), inside: [], busy: 0 });
     }
     for (const [v, call] of this.calls) {
       for (const i of call.inside) if ((i.left -= dt) <= 0) sim.removeCharacter(i.c);
@@ -832,7 +961,7 @@ export class StreetLife {
           this.seatIn(first, v);
           call.inside.push({ c: first, left: STEPS_ALL });
           call.busy = STEPS;
-        } else if (first.brain!.waitTimer > MISSES_BUS) {
+        } else if (first.brain!.waitTimer > (v.train ? MISSES_STREETCAR : MISSES_BUS)) {
           call.on.shift();
           this.walkOn(first, first.brain!);
         }
@@ -854,18 +983,19 @@ export class StreetLife {
   }
 
   /** Puts one person at a post that wants one, as spawnSeated does on the benches. */
-  spawnPosted(near: number, inView: boolean, only?: Post['kind']): boolean {
+  spawnPosted(near: number, inView: boolean, only?: Post['kind'] | 'stall' | 'there'): boolean {
     const sim = this.sim;
     if (sim.traffic.onTheClock) return false;
     const n = this.posts.length;
     for (let k = 0; k < n; k++) {
       const p = this.posts[(this.postTurn + k) % n]!;
       const d = sim.distToPlayer(p.x, p.z);
-      if (d > SEAT_SPAWN_FAR || d < near || (only && p.kind !== only) || !this.wanted(p)) continue;
-      if (!inView && sim.isVisible(p.x, sim.world.groundHeight(p.x, p.z) + 1, p.z)) continue;
+      if (d > (p.stall ? MARKET_FAR : SEAT_SPAWN_FAR) || d < near || (only === 'stall' ? !p.stall : only === 'there' ? !p.use : only && (p.kind !== only || p.stall)) || !this.wanted(p)) continue;
+      if (!inView && !(p.stall && d > SELLER_NEAR) && sim.isVisible(p.x, sim.world.groundHeight(p.x, p.z) + 1, p.z)) continue;
+      if (p.use && this.full(p.use)) continue;
       this.postTurn = (this.postTurn + k + 1) % n;
       const { c, b } = this.streamIn(p.x, p.z, p.edgeA, p.edgeB);
-      if (p.kind === 'work') {
+      if (p.kind === 'work' && !p.stall) {
         b.docker = true;
         c.appearance = workwear(this.rng, c.appearance);
       }
@@ -875,6 +1005,91 @@ export class StreetLife {
       b.modeTimer = p.inside ? STAYS : b.modeTimer * this.rng.range(0.3, 1);
       c.act = b.spotAct;
       c.heading = p.yaw;
+      return true;
+    }
+    return false;
+  }
+
+  /** Everybody who stands or sits on a place off the street for what there is to do there (not the sellers). */
+  get there(): Map<Character, SquareUse> {
+    const out = new Map<Character, SquareUse>();
+    for (const t of this.talks) for (const m of this.groups.get(t.group)?.members ?? []) out.set(m, t.use);
+    for (const p of this.posts) if (p.use && p.by && this.browsing(p.by, p)) out.set(p.by, p.use);
+    for (const w of this.windows) if (w.use && w.by && this.browsing(w.by, w)) out.set(w.by, w.use);
+    for (const bench of this.benches) if (bench.use) for (const c of bench.seats) if (c && this.holds(c, bench)) out.set(c, bench.use);
+    return out;
+  }
+
+  /** Whether as many stand and sit on such a place as it has at this hour, or a `part` of them. */
+  private full(use: SquareUse, part = 1): boolean {
+    const { sim } = this;
+    let n = 0;
+    for (const u of this.there.values()) if (u === use) n++;
+    return n >= part * THERE_MOST[use] * bustle(use, sim.clock.hours, sim.weather.state.rain);
+  }
+
+  /**
+   * Somebody more on a place off the street round the player, doing something there already: talking in twos and threes, taking
+   * a picture, against a wall, at a counter, on a seat, each in turn. `inView` as for spawnSeated; how many came.
+   */
+  spawnThere(near: number, inView: boolean, count: number): number {
+    if (!this.talks.length || this.sim.traffic.onTheClock || count >= THERE_IN_ALL) return 0;
+    for (let k = 0; k < 4; k++) {
+      const what = this.thereTurn++ % 4;
+      const came = what === 0 ? this.spawnTalk(near, inView) : what === 1 ? +this.spawnPosted(near, inView, 'there') : what === 2 ? +this.spawnBuyer(near, inView) : +this.spawnSeated(near, inView, true);
+      if (came) return came;
+    }
+    return 0;
+  }
+
+  /** Whether somebody may be put at (x, z) on a square: from `near` m on, out of the players' view or so far off that nobody sees him come. */
+  private mayStart(x: number, z: number, near: number, inView: boolean): boolean {
+    const d = this.sim.distToPlayer(x, z);
+    return d >= near && d <= MARKET_FAR && (inView || d > SELLER_NEAR || !this.sim.isVisible(x, this.sim.world.groundHeight(x, z) + 1, z));
+  }
+
+  private spawnTalk(near: number, inView: boolean): number {
+    const { sim } = this;
+    for (const t of this.talks) {
+      if (this.groups.has(t.group) || this.raining || !this.wantedThere(t.use, t.x, t.z) || !this.mayStart(t.x, t.z, near, inView) || this.full(t.use, TALK_PART)) continue;
+      const [sx, sz] = [Math.cos(t.yaw), -Math.sin(t.yaw)];
+      const three = this.rng.chance(0.4);
+      const at = (three ? [[0.6, -0.3], [-0.6, -0.3], [0, 0.6]] : [[0.5, 0], [-0.5, 0]]).map(([a, o]) => ({ x: t.x + sx * a! + sz * -o!, z: t.z + sz * a! + sx * o! }));
+      if (at.some((p) => !sim.world.isFree(p.x, p.z, 0.36) || sim.characters.some((o) => !o.removed && Math.hypot(o.pos.x - p.x, o.pos.z - p.z) < 0.9))) continue;
+      const g: Group = { id: this.nextGroup++, members: [], until: sim.time + this.rng.range(...TALK_FOR), gather: sim.time + 12 };
+      for (const p of at) {
+        const { c, b } = this.streamIn(p.x, p.z, t.edgeA, t.edgeB);
+        b.mode = 'chat';
+        b.group = g.id;
+        b.phase = 1;
+        [b.spotX, b.spotZ] = [p.x, p.z];
+        c.heading = b.spotYaw = Math.atan2(t.x - p.x, t.z - p.z);
+        g.members.push(c);
+      }
+      this.groups.set(g.id, g);
+      t.group = g.id;
+      return at.length;
+    }
+    return 0;
+  }
+
+  /** One at a market's counter, for some of his time there already. */
+  private spawnBuyer(near: number, inView: boolean): boolean {
+    if (!this.marketOpen) return false;
+    const n = this.windows.length;
+    for (let k = 0; k < n; k++) {
+      // (Round by a stride, so that those who come do not stand in a row.)
+      const s = this.windows[(this.buyTurn + k * 7) % n]!;
+      if (!s.stall || (s.by && this.browsing(s.by, s)) || !this.wantedThere('market', s.x, s.z) || !this.mayStart(s.x, s.z, near, inView) || (s.use && this.full(s.use))) continue;
+      this.buyTurn = (this.buyTurn + (k + 1) * 7) % n;
+      const { c, b } = this.streamIn(s.x, s.z, s.edgeA, s.edgeB);
+      s.by = c;
+      b.mode = 'browse';
+      [b.spotX, b.spotZ, b.spotYaw] = [s.x, s.z, s.yaw];
+      b.spotAct = 'none';
+      b.phase = 1;
+      b.modeTimer = this.rng.range(SHOP_MIN, SHOP_MAX) * BUY_LONG;
+      c.heading = s.yaw;
       return true;
     }
     return false;
@@ -917,10 +1132,12 @@ export class StreetLife {
   private want(bench: Bench): number {
     const sim = this.sim;
     if (this.raining || bench.collider?.broken) return 0;
+    // (On the loungers by day only.)
+    if (bench.prop >= LOUNGERS && bench.prop < STONE_SEATS && !this.marketOpen) return 0;
     // Nobody sits down beside a body.
     if (bench.seats.some((c) => c && !c.alive && this.holds(c, bench))) return 0;
     const slot = Math.floor(sim.time / BENCH_SLOT);
-    const share = BENCH_SHARE[bench.district] * dayShare(sim.clock.hours, bench.district);
+    const share = bench.use ? (bench.use === 'market' ? 0.2 : 0.75) * bustle(bench.use, sim.clock.hours, 0) : BENCH_SHARE[bench.district] * dayShare(sim.clock.hours, bench.district);
     if (hash01(sim.seed, SALT_WANT, bench.prop, slot) >= share) return 0;
     return hash01(sim.seed, SALT_WANT, bench.prop, slot, 2) < 0.45 ? 2 : 1;
   }
@@ -969,7 +1186,7 @@ export class StreetLife {
 
   /** The point on the ground under a sitter's hips on `seat` of `bench` (`out` 1: `far` out in front of it). */
   private seatPoint(bench: Bench, seat: number, out: number, far = bench.stand): { x: number; z: number } {
-    const sx = BENCH_SIT.seats[seat]!;
+    const sx = bench.at[seat]!;
     const k = lerp(BENCH_SIT.hipZ, far, out);
     return { x: bench.x + bench.ax * sx + bench.fx * k, z: bench.z + bench.az * sx + bench.fz * k };
   }
@@ -1127,17 +1344,17 @@ export class StreetLife {
    * run's clock started, and twice as many of its laps through traffic on the coastline crawled for a second or more:
    * 7 in 24 against main's 3; nobody streams in seated now.) True if it did.
    */
-  spawnSeated(near: number, inView: boolean): boolean {
+  spawnSeated(near: number, inView: boolean, there = false): boolean {
     const sim = this.sim;
     if (sim.traffic.onTheClock || this.raining || this.benches.length === 0) return false;
     const n = this.benches.length;
     for (let k = 0; k < n; k++) {
       const bench = this.benches[(this.turn + k) % n]!;
       const d = sim.distToPlayer(bench.x, bench.z);
-      if (d > SEAT_SPAWN_FAR || d < near) continue;
+      if (d > SEAT_SPAWN_FAR || d < near || (there && !bench.use)) continue;
       if (this.taken(bench) >= this.want(bench)) continue;
       const seat = this.freeSeat(bench);
-      if (seat < 0) continue;
+      if (seat < 0 || (bench.use && this.full(bench.use))) continue;
       const s = this.seatPoint(bench, seat, 0);
       if (!inView && sim.isVisible(s.x, bench.y + 0.6, s.z)) continue;
       this.turn = (this.turn + k + 1) % n;
@@ -1294,7 +1511,9 @@ export class StreetLife {
       if (b.modeTimer <= 0) this.walkOn(c, b);
       return;
     }
-    if ((this.sim.traffic.onTheClock && b.modeTimer < STAYS / 2) || (this.raining && (b.spotAct === 'lean' || b.spotAct === 'smoke'))) return this.walkOn(c, b);
+    // A seller packs up in the rain and at night, once nobody looks.
+    if (b.modeTimer > STAYS / 2 && !b.docker && !this.marketOpen && !this.sim.isVisible(c.pos.x, c.pos.y + 1, c.pos.z)) return this.sim.removeCharacter(c);
+    if ((this.sim.traffic.onTheClock && b.modeTimer < STAYS / 2) || (this.raining && (b.spotAct === 'lean' || b.spotAct === 'smoke' || b.spotAct === 'film'))) return this.walkOn(c, b);
     const d = Math.hypot(b.spotX - c.pos.x, b.spotZ - c.pos.z);
     if (b.phase === 0) {
       b.waitTimer += dt;

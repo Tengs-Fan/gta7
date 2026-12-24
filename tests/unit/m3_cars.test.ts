@@ -29,9 +29,10 @@ import { GeoBuilder } from '../../src/render/geo';
 import { AXLE, cabinCeiling, cabinLayout, endRounding, GLASS_OPACITY, LAMP_LENS, riderSeat, UNDER_GEOMETRY, UNDER_REACH, underShadeMat, VehicleView, vehicleGlass } from '../../src/render/vehicleView';
 import { Vehicle } from '../../src/sim/entities';
 import { SKELETON } from '../../src/sim/pose';
-import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
+import { STREETCAR_DOORS, VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 
-const KINDS = (Object.keys(VEHICLE_SPECS) as VehicleKind[]).filter((k) => VEHICLE_SPECS[k].class === 'car');
+/** (The streetcar's sections are drawn as their model alone: tests/unit/streetcar_model.test.ts.) */
+const KINDS = (Object.keys(VEHICLE_SPECS) as VehicleKind[]).filter((k) => VEHICLE_SPECS[k].class === 'car' && STREETCAR_DOORS[k] === undefined);
 /** The physics' spin radius (vehiclePhysics.ts wheelSpin) and its spike-strip wheel track (roadblocks.ts wheelPoints). */
 const SPIN_RADIUS = 0.34;
 const TRACK = 0.85;

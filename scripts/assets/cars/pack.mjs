@@ -394,9 +394,11 @@ export async function packCar(raw, kind) {
   const mats = new Map();
   const tris = [];
   // (A bigger vehicle is looked at from further off, and has more of everything.)
-  const big = car.meta.length > 5.35;
+  const big = car.meta.length > 5.35 || kind === 'streetcarmid';
   LEVELS.forEach((base, k) => {
     if (k === 1 && COARSE.has(kind)) base = { ...base, error: 0.0035, normal: 0.03 };
+    // (A streetcar's long flanks mirror the street over their whole length: beside the camera too, no triangle may bend the picture.)
+    if (k === 0 && kind.startsWith('streetcar')) base = { ...base, normal: 0.25 };
     const level = { ...base, passes: ONCE.has(kind) ? 0 : 4, error: base.error * (big ? [2.6, 1.15, 1.4][k] : 1), loose: big ? [5, 1.6, 1.6][k] : 1 };
     let half = [...skinLevel(car, level), ...piecesLevel(car, level, k, false)];
     // (Doors open on the two near levels, never on the far one; those along shut lines have the lines' own edges.)

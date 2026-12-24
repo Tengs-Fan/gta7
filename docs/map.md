@@ -461,6 +461,19 @@ The cove, the basin and the canal count as shore for the surf in the ambience (`
 
 More sea cells (a west inlet, a south bay, an extended cove) were tried and set aside for now: each one re-rolls every block generated after it, which moved 20 to 48 of the unit tests' scenarios and recorded hashes at once.
 
+## The streetcar
+
+Only the Lakefront has one: `streetcarLine` (`src/world/streetcar.ts`) finds no line on the grid or the Bend, and nothing below is built there.
+
+- **The vehicle** is three vehicles, `streetcar`, `streetcarmid` and `streetcarrear` (22.4 m), each with its own body, so walls, bullets, people and cars meet every part of it where it is drawn. `StreetcarSystem` (`src/sim/streetcars.ts`) puts them on the rails by the metres along the track, two trains each way.
+- **On the rails nothing pushes it.** A car that drives into it stops as at a wall of 38 tonnes. It never swerves: it slows for bends, red lights and whatever stands within its way, rings, and waits.
+- **What blocks it** goes as the buses' way is cleared: a wreck, or a car nobody drives, is taken away after 40 s when nobody looks or it is far off; the player's own car stays as long as he is near it.
+- **Stops.** Its stops are the buses' on its streets and one of its own (`streetcarOnly`), which no bus calls at. It stands in the inner lane with its doors to the kerb, and cars and buses in the lane between wait behind its open doors; a police car after the player does not. If a bus is already at the kerb, it keeps its doors shut until that has gone, at most 10 s.
+- **The player** gets in at the doors of the middle and rear sections and rides, and gets out where it next stands, at a stop or a red light.
+  He sees the street from his seat by the kerb's window (`seatView` in `src/render/camera.ts`), looks round as he likes, and the camera key takes him out over the car and back.
+  At the front door he takes it: it leaves the rails and drives like a heavy bus, the other two sections in tow. Left alone, or burnt out, it is taken away and another comes.
+- **On a client** the sections come from the server like any vehicle; whoever drives one sees the rear sections hung on his predicted front one by the same rule (`trailing`).
+
 ## AzuraLink
 
 A three-car monorail runs along Cortez Canal on a beam 9.6 m up, from Northshore station on the north promenade to Seaview on the south (`src/world/monorail.ts`).

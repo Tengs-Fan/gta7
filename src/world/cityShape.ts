@@ -71,6 +71,8 @@ export class CityShape {
   readonly faces: Face[] = [];
   readonly streets: Street[] = [];
   readonly beach: Beach;
+  /** The least x of the boardwalk's edge. */
+  private readonly sandWest: number;
   readonly coast: Coast[];
   readonly kerbs: Kerb[] = [];
   /** Cortez Canal's middle line from beyond the north shore to beyond the south shore, and its half width. */
@@ -150,7 +152,7 @@ export class CityShape {
       if (loop) canalLoops.push(loop);
     }
     if (this.valley) this.banks = canalLoops;
-    this.asphalt = new OutlineIndex([...this.faces.map((f) => f.pts), ...canalLoops]);
+    this.asphalt = new OutlineIndex([...this.faces.map((f) => f.pts), ...canalLoops], true);
     for (let bj = 0; bj < n; bj++) {
       for (let bi = 0; bi < n; bi++) {
         this.cellLoops.push(new OutlineIndex([this.loopRound(bi, bj, bi, bj)]));
@@ -159,8 +161,9 @@ export class CityShape {
     const side = (vertical: boolean, l: number) => runOn(Float64Array.from(Array.from({ length: n }, (_, k) => [...this.lines.get(streetKey(vertical, vertical ? l : k, vertical ? k : l))!]).flat()), 80);
     this.ring = { N: side(false, 0), S: side(false, n), W: side(true, 0), E: side(true, n) };
     this.beach = plan.beach ?? this.beachByRing();
+    this.sandWest = Math.min(...this.beach.top.filter((_, k) => k % 2 === 0)) - 0.01;
     this.coast = this.square ? [...plan.coast!] : this.cutCanal(plan.coast ?? this.coastByRing());
-    this.land = new OutlineIndex(this.coast.map((c) => c.pts));
+    this.land = new OutlineIndex(this.coast.map((c) => c.pts), true);
     this.layKerbs();
   }
 
@@ -607,6 +610,8 @@ export class CityShape {
   sandAt(x: number, z: number): number {
     const [north, south] = this.sandEnds();
     if (z < north || z > south) return -1;
+    // West of all of it (most of the city): short of it, by how much is all one.
+    if (x < this.sandWest) return -1;
     const x0 = xAtZ(this.beach.top, z);
     return (x - x0) / (xAtZ(this.beach.foot, z) - x0);
   }
@@ -726,7 +731,7 @@ export class CityShape {
   /** Land off the city's own, an island. */
   addLand(c: Coast): void {
     this.coast.push(c);
-    this.land = new OutlineIndex(this.coast.map((q) => q.pts));
+    this.land = new OutlineIndex(this.coast.map((q) => q.pts), true);
   }
 
   /**

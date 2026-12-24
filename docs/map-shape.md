@@ -57,9 +57,9 @@ The shops with rooms find their fronts by block on a bent plan. A gun shop's roo
 
 The game, the server and a multiplayer client stand on San Azura's own plan; a server and a client that disagree are kept apart by `PROTOCOL_VERSION`.
 The unit tests stand on `GRID_PLAN` (`tests/support/gridCity.ts`): it is the engine's test bench, and its coordinates, recorded traces and hashes are its own.
-`vitest.config.ts` has two projects: `grid` runs every file, `bend` runs `tests/unit/bend.test.ts` and, a second time and unchanged, the files named in `BEND`.
+`vitest.config.ts` has three projects: `grid` runs every file on the old straight grid, `bend` and `lake` run the files named in `BEND` a second and a third time, unchanged, on the Bend and on the Lakefront, the city the game stands on.
 A test that is to run on both must name places (`roads.node(i, j)`, a POI, `laneX(lane, s)`) and measure along the lane or in a building's frame, never along x or z.
-In the browser tests a single-player page stands on the grid unless `boot` is told `plan: 'bend'`; a multiplayer page and its server are always on the player's city.
+In the browser tests a single-player page stands on the grid unless `boot` is told `plan: 'city'`; a multiplayer page and its server are always on the player's city.
 
 ## On a bent plan only
 

@@ -261,6 +261,9 @@ if ( vLamp.x > 0.5 ) {
   roughnessFactor = rough;
   metalnessFactor = metal;
 #endif
+} else if ( vLamp.x < -0.5 ) {
+  // A saloon under its own lights (a streetcar's): the same on all of it.
+  totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.83, 0.6 ) * lampState[ 0 ].x;
 }`,
     );
 }

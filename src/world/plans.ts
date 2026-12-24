@@ -1,5 +1,5 @@
 // The street plans by name, for whoever may choose one: the dev page (?plan=), the browser tests, the test projects and the
-// measuring scripts. The game itself stands on streetPlan() until setStreetPlan names another (layout.ts).
+// measuring scripts. The game itself stands on lakePlan() until setStreetPlan names another (layout.ts).
 
 import { lakePlan } from './lakePlan';
 import { streetPlan } from './streetPlan';

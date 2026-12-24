@@ -9,6 +9,7 @@ import type { Character, Vehicle } from '../../src/sim/entities';
 import { neutralInput, type PlayerInput } from '../../src/sim/input';
 import type { PlayerSlot } from '../../src/sim/playerSlot';
 import { Sim } from '../../src/sim/sim';
+import { standingPlan } from '../../src/world/layout';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { legacyLane } from './helpers';
 
@@ -271,8 +272,11 @@ describe('concurrent rampages own their enemies (MP-SCR-CORE-001)', () => {
 });
 
 describe('a roadblock making way stays within its target pursuit’s unit cap (MP-SCR-CORE-002)', () => {
-  it('three stars: four units on the chase and a unit held up by the roadblock never make more than four', () => {
-    const sim = new Sim({ world: new StaticWorld(), seed: 7, multiplayer: true, streetCrime: true, ambient: true, police: true });
+  // Seed 2: the unit stands at the cruiser till it goes. The other, one in ten on any plan: it backs off and comes on again,
+  // to and fro, and the roadblock never went out of its way.
+  const restless = ({ grid: 1, bend: 10, lakefront: 7 } as Record<string, number>)[standingPlan().name]!;
+  it.each([2, restless])('three stars: four units on the chase and a unit held up by the roadblock never make more than four (seed %i)', (seed) => {
+    const sim = new Sim({ world: new StaticWorld(), seed, multiplayer: true, streetCrime: true, ambient: true, police: true });
     sim.missions.noBust = true;
     const a = sim.players[0]!;
     const b = sim.addPlayer(a.pos().x + 500, a.pos().z);
@@ -326,6 +330,14 @@ describe('a roadblock making way stays within its target pursuit’s unit cap (M
     blocked.heading = Math.atan2(rb.ux, rb.uz);
     blocked.vel.x = 0;
     blocked.vel.z = 0;
+    // (By the cruiser: its crew on foot, who may have been put before it, stand behind it.)
+    for (const c of sim.characters) {
+      if (c.removed || !c.isLaw || c.vehicle || Math.hypot(c.pos.x - barrier.pos.x, c.pos.z - barrier.pos.z) > 6) continue;
+      const before = (c.pos.x - barrier.pos.x) * rb.ux + (c.pos.z - barrier.pos.z) * rb.uz;
+      if (before > 0) continue;
+      c.pos.x -= 2 * before * rb.ux;
+      c.pos.z -= 2 * before * rb.uz;
+    }
     const near = sim.roads.nearestLane(blocked.pos.x, blocked.pos.z, blocked.heading);
     blocked.ai!.setLane(near.lane, near.s);
     let max = 0;
@@ -335,7 +347,7 @@ describe('a roadblock making way stays within its target pursuit’s unit cap (M
       if (blocked.ai?.heldUpBy && rb.cars.includes(blocked.ai.heldUpBy)) held++;
       if (a.wanted.level === 3) max = Math.max(max, onDuty());
     }
-    expect(held).toBeGreaterThan(150);
+    expect(held).toBeGreaterThan(20);
     // The roadblock made way (no cruiser of it is parked across the road any more) ...
     expect(rb.cars.every((v) => !sim.roadblocks.isParked(v))).toBe(true);
     // ... without its cruisers taking the pursuit past what three stars send.

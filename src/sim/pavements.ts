@@ -7,10 +7,11 @@
 import { clamp } from '../core/math';
 import { inPlanRect } from '../world/frame';
 import type { Building } from '../world/layout';
-import { OutlineIndex } from '../world/outline';
+import { nearestOnLine, OutlineIndex } from '../world/outline';
+import type { SquareUse } from '../world/squares';
 import type { StaticWorld } from '../world/staticWorld';
 
-export type PavementKind = 'shops' | 'offices' | 'homes' | 'works' | 'park' | 'beach' | 'coast';
+export type PavementKind = 'shops' | 'offices' | 'homes' | 'works' | 'park' | 'beach' | 'coast' | 'quay' | 'square' | 'lane' | 'market';
 
 export interface Cell {
   /** The pavement's edge (walk graph nodes a to b), the middle of the stretch and its length (m). */
@@ -67,8 +68,20 @@ const DAY: Record<PavementKind, Day> = {
   park: [[0, 0.05], [6, 0.05], [9, 0.7], [12, 1], [18, 1], [21, 0.3], [24, 0.05]],
   beach: [[0, 0.12], [2, 0.07], [6, 0.07], [9, 0.6], [12, 1], [19, 1], [21, 0.6], [24, 0.12]],
   coast: [[0, 0.05], [6, 0.08], [9, 0.8], [18, 1], [21, 0.4], [24, 0.05]],
+  quay: [[0, 0], [7, 0], [9, 0.7], [11, 1], [17, 1], [20, 0], [24, 0]],
+  square: [[0, 0.2], [2, 0.08], [6, 0.08], [9, 0.7], [12, 1], [21, 1], [23, 0.5], [24, 0.2]],
+  lane: [[0, 0.5], [2, 0.1], [9, 0.1], [11, 0.7], [12, 0.85], [17, 0.85], [19, 1], [22.5, 1], [24, 0.5]],
+  market: [[0, 0.05], [6, 0.05], [8, 0.6], [10, 1], [18, 1], [20, 0.1], [24, 0.05]],
 };
-const RAIN: Record<PavementKind, number> = { shops: 0.55, offices: 0.7, homes: 0.5, works: 0.8, park: 0.12, beach: 0.06, coast: 0.1 };
+const RAIN: Record<PavementKind, number> = { shops: 0.55, offices: 0.7, homes: 0.5, works: 0.8, park: 0.12, beach: 0.06, coast: 0.1, quay: 0, square: 0.2, lane: 0.3, market: 0.35 };
+
+/** The places off the street (world/squares.ts): what each counts as, and the people a metre of its ways at its busiest. */
+const SQUARES: Record<SquareUse, readonly [PavementKind, number]> = {
+  plaza: ['square', 0.014], lane: ['lane', 0.036], hall: ['market', 0.055], market: ['quay', 0.025], sand: ['quay', 0.025], boats: ['quay', 0.035],
+};
+
+/** How busy such a place is at `hour` in the `rain`, 0 to 1. */
+export const bustle = (use: SquareUse, hour: number, rain: number): number => share(SQUARES[use][0], hour, rain);
 
 function level(day: Day, h: number): number {
   for (let i = 1; i < day.length; i++) {
@@ -99,7 +112,14 @@ export function pavementCells(world: StaticWorld): Cell[] {
   cells = [];
   cache.set(world, cells);
   const { layout, walk } = world;
-  const blocks = layout.blocks.map((b) => ({ district: b.district, within: new OutlineIndex([b.outline]) }));
+  const blocks = layout.blocks.map((b) => ({ district: b.district, bi: b.bi, bj: b.bj, within: new OutlineIndex([b.outline]) }));
+  // The market streets of the old quarters, and the block of the distillery.
+  const { quarters, distillery } = layout.plan;
+  const markets = new Set(quarters?.flatMap((q) => q.market ?? []));
+  const stalls = layout.streets.filter((s) => markets.has(s.line.name));
+  // Before the market hall's doors.
+  const hall = layout.sights.find((s) => s.id === 'market')?.frame;
+  const front = { minX: -26, maxX: 30, minZ: 30, maxZ: 48 };
   for (const [a, b] of walk.walkEdges) {
     const p = walk.nodes[a]!;
     const q = walk.nodes[b]!;
@@ -113,10 +133,16 @@ export function pavementCells(world: StaticWorld): Cell[] {
       const z = p.z + uz * l * ((k + 0.5) / n);
       // What stands behind the pavement, on either side of the line.
       const ground = [8, -8].map((o) => built(layout.buildings, x - uz * o, z + ux * o)?.ground).find((g) => g !== undefined && g !== 'none');
-      const district = blocks.find((o) => o.within.contains(x, z))?.district;
+      const block = blocks.find((o) => o.within.contains(x, z));
+      const district = block?.district;
       let kind: PavementKind = 'homes';
       let full = 0.03;
-      if (!district) [kind, full] = world.districtAt(x, z) === 'beach' ? ['beach', 0.34] : ['coast', 0.035];
+      const use = walk.squareNodes.get(a) ?? walk.squareNodes.get(b);
+      if (use) [kind, full] = SQUARES[use];
+      else if (hall && inPlanRect(hall, front, x, z)) [kind, full] = ['market', 0.13];
+      else if (block && distillery && block.bi === distillery.bi && block.bj === distillery.bj) [kind, full] = ['lane', 0.03];
+      else if (block && ground === 'shops' && quarters?.some((q) => q.market && q.bi === block.bi && q.bj === block.bj) && stalls.some((s) => nearestOnLine(s.pts, x, z).d < s.width / 2 + 6)) [kind, full] = ['shops', 0.18];
+      else if (!district) [kind, full] = world.districtAt(x, z) === 'beach' ? ['beach', 0.34] : ['coast', 0.035];
       else if (district === 'docks') [kind, full] = ['works', 0.05];
       else if (district === 'park') [kind, full] = ['park', 0.07];
       else if (district === 'hillcrest') [kind, full] = ground === 'shops' ? ['shops', 0.045] : ['homes', 0.024];
@@ -158,6 +184,12 @@ export function wantedRound(world: StaticWorld, x: number, z: number, hour: numb
 export function pull(world: StaticWorld, a: number, b: number, hour: number, rain: number): number {
   const c = cellOf(world, a, b);
   return c ? c.full * share(c.kind, hour, rain) : 0;
+}
+
+/** Whether nobody turns into the pavement a-b now: a quay's in the rain and at night. */
+export function shut(world: StaticWorld, a: number, b: number, hour: number, rain: number): boolean {
+  const c = cellOf(world, a, b);
+  return c?.kind === 'quay' && share(c.kind, hour, rain) === 0;
 }
 
 /** Whether the pavement a-b is the docks'. */

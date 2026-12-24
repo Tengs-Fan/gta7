@@ -14,7 +14,8 @@ JOINT = 0.4
 W = 1.25
 FLOOR = 0.36
 ROOF = 3.22
-DOOR = 1.36  # a door's width: two leaves
+DOOR = 1.36  # a door's width: two leaves, which the game draws (render/streetcarParts.ts), as it does the bellows
+LINTEL = 2.56
 HEAD = 2.52  # the windows' upper edge
 SILL = 1.02
 
@@ -48,20 +49,24 @@ class Section(Slab):
     bumper_f = bumper_r = [(0.0, 0.42), (0.7, 0.42), (1.6, 0.42)]
     at = ()
     trucks = ()
+    arches = ()
     seats = ()
     poles = ()
 
     def __init__(s):
         super().__init__()
         s.a = s.truck
+        s.doorways = [(z - DOOR / 2, z + DOOR / 2, 0.20, LINTEL) for z in s.at]
 
     def saloon(s, z0, z1):
         """Floor, seats, poles and grab rails between z0 and z1 (the left half; mirrored)."""
         d, c, y = Patch('dash', 1), Patch('cloth', 1), Patch('amber', 1)
-        d.box((0, FLOOR - 0.04, z0), (W - 0.09, FLOOR, z1), 0)
+        d.box((0, FLOOR - 0.04, z0), (W - 0.055, FLOOR, z1), 0)
         for z in s.trucks:
             # Over the wheels the floor has a box on it, with seats back to back.
             d.box((0.50, FLOOR, z - 0.55), (W - 0.10, 0.62, z + 0.55), 0.03)
+        for z in s.arches:
+            d.box((0.84, FLOOR, z - 0.42), (W - 0.055, 0.70, z + 0.42), 0)
         for z, way in s.seats:
             b = z - way * 0.22
             for x in (0.56, 0.98):
@@ -75,28 +80,21 @@ class Section(Slab):
         rail(y, [(0.40, 2.06, z0 + 0.3), (0.40, 2.06, z1 - 0.3)], 0.014, 6)
         # The walls below the windows, seen from the other side of the car; and the ceiling with its two lines of light.
         w = Patch('dash', 1)
-        w.grid(np.array([[[float(width(v, z)) - 0.05, v, z] for v in (FLOOR, 0.7, SILL)] for z in np.linspace(z0, z1, 5)]), smooth=False)
+        ends = [z0, *(q for z in sorted(s.at) for q in (z - DOOR / 2, z + DOOR / 2)), z1]
+        for q0, q1 in zip(ends[::2], ends[1::2]):
+            w.grid(np.array([[[float(width(v, q)) - 0.05, v, q] for v in (FLOOR, 0.7, SILL)] for q in np.linspace(q0, q1, 3)]), smooth=False)
+        # The same over the windows and beside them, and on the end walls round the gangways.
+        strip = lambda q0, q1, v0, v1: w.grid(np.array([[[float(width(v, q)) - 0.05, v, q] for v in (v0, v1)] for q in (q0, q1)]), smooth=False)
+        strip(z0, z1, LINTEL, 2.72)
+        for q0, q1 in ((z0, min(p[0] for p in s.dlo)), (max(p[0] for p in s.dlo), z1)):
+            if q1 > q0:
+                strip(q0, q1, SILL, LINTEL)
+        for end, x, _, top in s.gangways:
+            q = z0 if end < 0 else z1
+            for x0, x1, v0, v1 in ((x, W - 0.055, FLOOR, 2.72), (0, x, top, 2.72)):
+                w.grid(np.array([[[a, v, q] for v in (v0, v1)] for a in (x0, x1)]), smooth=False)
         d.box((0, 2.72, z0), (1.08, 2.76, z1), 0)
         return [d, c, y, two_sided(w)]
-
-    def leaves(s, z):
-        """A pair of plug doors at z: black glass in thin frames, a hair proud of the flank."""
-        k, g, y = Patch('plastic', 2), Patch('black', 2), Patch('amber', 1)
-        ys = (0.22, 0.9, 1.6, 2.2, HEAD + 0.03)
-        x = lambda v: -(float(width(v, z)) + 0.010)
-        for a, b in ((z - DOOR / 2, z - 0.006), (z + 0.006, z + DOOR / 2)):
-            g.grid(np.array([[[x(v), v, q] for q in np.linspace(a, b, 3)] for v in ys]))
-            for q in (a, b - 0.03):
-                for v0, v1 in zip(ys, ys[1:]):
-                    k.box((min(x(v0), x(v1)) - 0.008, v0, q), (max(x(v0), x(v1)) + 0.02, v1, q + 0.03), 0)
-            for v in (ys[0], ys[-1] - 0.05):
-                k.box((x(v) - 0.008, v, a), (x(v) + 0.03, v + 0.05, b), 0)
-        # The button's ring by the gap, and a yellow line over the step.
-        y.box((x(1.05) - 0.012, 1.02, z - 0.10), (x(1.05) - 0.004, 1.10, z - 0.03), 0)
-        y.box((x(0.25) - 0.004, 0.175, z - DOOR / 2), (x(0.25) + 0.02, 0.195, z + DOOR / 2), 0)
-        for p in (k, g, y):
-            p.whole = True
-        return [k, outward(g), y]
 
     def roof_gear(s, pods, z0, z1):
         """Boxes on the roof behind a low screen along each edge."""
@@ -120,6 +118,7 @@ class Section(Slab):
 class Cab(Section):
     """The front section: the driver's cab under a deep raked screen, a door behind it."""
     spec, L = 'streetcar', 7.8
+    gangways = ((-1, 0.72, FLOOR - 0.02, 2.36),)
     truck = 1.75
     trucks = (1.75 - 2.2, 1.75 - 2.2 - 1.8)
     at = (0.95,)
@@ -141,8 +140,6 @@ class Cab(Section):
 
     def extra(s, _):
         out = s.saloon(-3.86, 2.0) + s.roof_gear(((-3.3, -0.9, 0.24), (-0.4, 1.3, 0.18)), -3.8, 2.2)
-        for z in s.at:
-            out += s.leaves(z)
         # The cab: its back wall with a window, the desk, and the driver's chair in the middle.
         d, c, g = Patch('dash', 1), Patch('cloth', 1), Patch('plastic', 1)
         d.box((0.42, FLOOR, 1.98), (W - 0.09, 2.72, 2.03), 0)
@@ -168,8 +165,10 @@ class Cab(Section):
 class Middle(Section):
     """The middle one, hung between the other two: a wide door, and the pantograph on its roof."""
     spec, L = 'streetcarmid', 5.2
+    gangways = ((-1, 0.72, FLOOR - 0.02, 2.36), (1, 0.72, FLOOR - 0.02, 2.36))
     truck = 1.2
     at = (0.0,)
+    arches = (1.2, -1.2)
     seats = ((1.62, -1), (2.28, -1), (-1.62, 1), (-2.28, 1))
     poles = (0.95, -0.95)
 
@@ -183,8 +182,6 @@ class Middle(Section):
 
     def extra(s, _):
         out = s.saloon(-2.56, 2.56) + s.roof_gear(((-2.3, -1.35, 0.2),), -2.5, 2.5)
-        for z in s.at:
-            out += s.leaves(z)
         # The pantograph: a frame on insulators, one arm with a knee, and the pan with its two carbon strips against the wire.
         f, k, b = Patch('satin', 2), Patch('plastic', 1), Patch('red', 1)
         for z in (-1.0, 0.75):
@@ -213,6 +210,7 @@ class Middle(Section):
 class Tail(Section):
     """The rear section: the front one the other way round, with its door on the same kerb."""
     spec, L = 'streetcarrear', 7.8
+    gangways = ((1, 0.72, FLOOR - 0.02, 2.36),)
     truck = 1.75
     trucks = (-1.75 + 2.2, -1.75 + 2.2 + 1.8)
     at = (-0.95,)
@@ -236,8 +234,6 @@ class Tail(Section):
 
     def extra(s, _):
         out = s.saloon(-2.0, 3.86) + s.roof_gear(((0.9, 3.3, 0.24), (-1.3, 0.4, 0.18)), -2.2, 3.8)
-        for z in s.at:
-            out += s.leaves(z)
         d, c, g = Patch('dash', 1), Patch('cloth', 1), Patch('plastic', 1)
         d.box((0.42, FLOOR, -2.03), (W - 0.09, 2.72, -1.98), 0)
         d.box((0, FLOOR, -3.22), (0.98, 1.02, -2.96), 0.05)

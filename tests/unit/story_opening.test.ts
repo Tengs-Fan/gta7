@@ -151,7 +151,7 @@ describe('the first car of the game', () => {
     const by = sim.roads.node(5, 8);
     const to = missionSpots(sim.world).louBay;
     const len = (r: Array<{ x: number; z: number }>) => r.slice(1).reduce((l, q, i) => l + Math.hypot(q.x - r[i]!.x, q.z - r[i]!.z), 0);
-    const [plain, led] = [gpsRoute(sim, to.x, to.z), gpsRoute(sim, to.x, to.z, 0, by)];
+    const [plain, led] = [gpsRoute(sim, to.x, to.z, 0, true), gpsRoute(sim, to.x, to.z, 0, true, by)];
     expect(led.some((q) => Math.hypot(q.x - by.x, q.z - by.z) < 1)).toBe(true);
     expect(len(led)).toBeLessThan(len(plain) + 60);
   });

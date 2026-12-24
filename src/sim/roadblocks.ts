@@ -45,8 +45,12 @@ const CRUISER_HALF_LENGTH = 2.45;
 /** The player counts as through a roadblock this far (m) past its cruisers along the road. */
 const PASSED = 30;
 const PASSED_FAR = 90;
-/** A cruiser holding up a police unit this long (s) drives off to make way. */
+/**
+ * A roadblock holding up a police unit this long (s) drives off to make way. A unit it once stopped counts as held up while
+ * it is this near (m) to one of the cruisers: it backs off and comes on again, to look for a way round.
+ */
 const MAKE_WAY = 2.5;
+const HELD_NEAR = 14;
 
 export interface SpikeStrip {
   id: number;
@@ -88,9 +92,10 @@ export interface Roadblock {
   ahead: number;
   visibleAtSpawn: boolean;
   removedAt: number;
-  /** Seconds it has been behind the player without a break, and holding up a police unit. */
+  /** Seconds it has been behind the player without a break, and holding up a police unit; and that unit. */
   behindFor: number;
   blockedFor: number;
+  blocked: Vehicle | null;
   /** The player slot it was placed for. */
   slot: number;
 }
@@ -293,7 +298,7 @@ export class RoadblockSystem implements SimSystem {
       if (!carSpots.every((c) => sim.traffic.isClear(c.x, c.z, 6.5) && Math.hypot(c.x - pp.x, c.z - pp.z) > 30 && this.bodyClear(c.x, c.z, c.heading))) continue;
       // Nor on top of another player.
       if (sim.players.length > 1 && carSpots.some((c) => sim.distToPlayer(c.x, c.z) <= 30)) continue;
-      const rb: Roadblock = { id: ++this.ids, x: cx, z: cz, ux, uz, cars: [], officers: [], strip: null, createdAt: sim.time, level, ahead: sp.ahead, visibleAtSpawn: sim.isVisible(cx, 1, cz), removedAt: -1, behindFor: 0, blockedFor: 0, slot: slotId };
+      const rb: Roadblock = { id: ++this.ids, x: cx, z: cz, ux, uz, cars: [], officers: [], strip: null, createdAt: sim.time, level, ahead: sp.ahead, visibleAtSpawn: sim.isVisible(cx, 1, cz), removedAt: -1, behindFor: 0, blockedFor: 0, blocked: null, slot: slotId };
       carSpots.forEach((c, i) => {
         const v = sim.spawnVehicle(level >= 5 && i === 0 ? 'swat' : 'police', c.x, c.z, heads[i]!);
         v.owner = 'police';
@@ -338,7 +343,7 @@ export class RoadblockSystem implements SimSystem {
     v.owner = 'police';
     v.siren = true;
     this.parked.add(v);
-    const rb: Roadblock = { id: ++this.ids, x: car.x, z: car.z, ux: face.x, uz: face.z, cars: [v], officers: [], strip: null, createdAt: sim.time, level: slot.wanted.level, ahead: 0, visibleAtSpawn: false, removedAt: -1, behindFor: 0, blockedFor: 0, slot: slot.id };
+    const rb: Roadblock = { id: ++this.ids, x: car.x, z: car.z, ux: face.x, uz: face.z, cars: [v], officers: [], strip: null, createdAt: sim.time, level: slot.wanted.level, ahead: 0, visibleAtSpawn: false, removedAt: -1, behindFor: 0, blockedFor: 0, blocked: null, slot: slot.id };
     if (slot.id !== 0) sim.police.assign(v, slot.id);
     for (const at of officers) {
       const o = sim.spawnCharacter('cop', at.x, at.z);
@@ -418,22 +423,26 @@ export class RoadblockSystem implements SimSystem {
   }
 
   /**
-   * A cruiser of the roadblock holding up one of their own pursuit units (held up behind it for MAKE_WAY s) is driven
-   * off by its officer to join the chase, and the roadblock is down: the units coming through are never stuck behind it.
+   * A roadblock that holds up one of their own pursuit units, by a cruiser or an officer posted at one, for MAKE_WAY s: its
+   * officers drive the cruisers off to join the chase, and it is down, so the units coming through are never stuck behind it.
    */
   private makeWay(dt: number): void {
-    const sim = this.sim;
-    const blocking = new Set<Vehicle>();
-    for (const v of sim.vehicles) {
-      if (v.removed || v.owner !== 'police' || !v.driver?.isLaw || !v.ai || this.parked.has(v)) continue;
-      const b = v.ai.heldUpBy;
-      if (b && this.parked.has(b)) blocking.add(b);
-    }
+    const units = this.sim.vehicles.filter((v) => !v.removed && v.owner === 'police' && v.driver?.isLaw && v.ai && !this.parked.has(v));
     for (const rb of this.mine()) {
-      if (rb.cars.some((c) => blocking.has(c))) rb.blockedFor += dt;
-      else rb.blockedFor = 0;
+      const stands = (c: Vehicle) => this.parked.has(c) && !c.removed;
+      const near = (v: Vehicle) => rb.cars.some((c) => stands(c) && Math.hypot(c.pos.x - v.pos.x, c.pos.z - v.pos.z) < HELD_NEAR);
+      if (!rb.blocked || !units.includes(rb.blocked) || !near(rb.blocked)) {
+        rb.blockedFor = 0;
+        rb.blocked = units.find((v) => {
+          const b = v.ai!.standsBehind;
+          return b !== null && ('kind' in b ? rb.cars.includes(b) && stands(b) : rb.officers.includes(b) && this.posted.has(b));
+        }) ?? null;
+      }
+      if (!rb.blocked) continue;
+      rb.blockedFor += dt;
       if (rb.blockedFor < MAKE_WAY) continue;
       rb.blockedFor = 0;
+      rb.blocked = null;
       if (rb.strip) rb.strip.removed = true;
       rb.cars.forEach((v, i) => this.driveOff(v, rb.officers[i] ?? null, rb.slot));
     }
