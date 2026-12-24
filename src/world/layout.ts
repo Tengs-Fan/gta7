@@ -20,6 +20,7 @@ import { streetPlan } from './streetPlan';
 import { layRows, standOn, type Parcel } from './rows';
 import { layGreens } from './greens';
 import { layWedges } from './wedges';
+import { SIGHTS, sightOn, type Sight } from './sights';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
 import { HEAD_BROW, settleTerrain, type Rise } from './terrain';
 
@@ -298,6 +299,8 @@ export interface CityLayout {
   /** Single cells rebuilt as places of their own (attractions.ts): the farm, the cemetery. */
   attractions: Attraction[];
   stadium: Rect | null;
+  /** The landmarks of the plan (sights.ts). */
+  sights: Sight[];
   /** Turbine Row's sea and Smuggler's Key: the battery's walls and the Key's dressing (world/offshore.ts). */
   offshore: Offshore;
   /** The ground's rises (world/terrain.ts): set by settleTerrain, last, once every prop stands. */
@@ -643,7 +646,12 @@ export function setStreetPlan(plan: StreetPlan): void {
   cityPlan = plan;
 }
 
-export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityPlan ??= streetPlan())): CityLayout {
+/** The plan cities are generated on when told none. */
+export function standingPlan(): StreetPlan {
+  return (cityPlan ??= streetPlan());
+}
+
+export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standingPlan()): CityLayout {
   const bent = plan !== GRID_PLAN;
   const rng = new Rng(seed);
   const n = GRID_N;
@@ -708,6 +716,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityP
     openSpots: [],
     attractions: [],
     stadium: null,
+    sights: [],
     offshore: { solids: [], cannons: [], wrecks: [], signs: [], stash: [] },
     rises: [],
     bounds,
@@ -1339,7 +1348,8 @@ const COURT_PARKING = 15;
 
 /** Lays a block out in rows along its streets, round what has a place of its own on it; whether it did. */
 function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): boolean {
-  if (block.district === 'park' || [...SPECIALS.filter((s) => !STANDS[s.id]), ...ATTRACTIONS, PLAZA_BLOCK].some((s) => inBlock(block, s))) return false;
+  const sights = (layout.plan.sights ?? []).filter((s) => inBlock(block, s));
+  if (block.district === 'park' || [...SPECIALS.filter((s) => !STANDS[s.id]), ...ATTRACTIONS, ...(sights.length ? [] : [PLAZA_BLOCK])].some((s) => inBlock(block, s))) return false;
   const rng = new Rng((layout.seed * 7919 + block.id * 104729) >>> 0);
   const within = new OutlineIndex([block.outline]);
   const drives = (layout.plan.drives ?? []).filter((d) => within.contains(d.pts[d.pts.length - 2]!, d.pts[d.pts.length - 1]!));
@@ -1353,6 +1363,24 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
     buildStadium(layout, { ...block, frame: bowl.frame, lot: mkRect(bowl.minX, bowl.minZ, bowl.maxX, bowl.maxZ) }, rng);
     settle(layout, bowl.frame, before);
     taken.push(bowl);
+  }
+  for (const { id, front } of sights) {
+    const { wide, deep, alone, spots, trees, lamps } = SIGHTS[id];
+    // Along the street it fronts, or, on a block that street runs aslant past, in the middle of the block's lot.
+    const along = front === 'N' || front === 'S' ? [wide, deep] : [deep, wide];
+    const { lot } = block;
+    const stand = standOn(block.outline, sides, front, wide, deep, taken)
+      ?? (alone && rectW(lot) >= along[0]! && rectD(lot) >= along[1]! ? planRect(block.frame, mkRect(rectCX(lot) - along[0]! / 2, rectCZ(lot) - along[1]! / 2, rectCX(lot) + along[0]! / 2, rectCZ(lot) + along[1]! / 2)) : null);
+    if (!stand) throw new Error(`No room for ${id}`);
+    taken.push(stand);
+    layout.ground.push({ frame: stand.frame, rect: mkRect(stand.minX, stand.minZ, stand.maxX, stand.maxZ), kind: 'plaza' });
+    const sight = sightOn(id, stand, front);
+    layout.sights.push(sight);
+    const before = marks(layout);
+    for (const [x, z] of trees) addProp(layout, 'tree', x, z, rng.range(0, 6.28), rng.range(0.85, 1.1));
+    for (const [x, z] of lamps) addProp(layout, 'lamp', x, z, x < 0 ? Math.PI / 2 : -Math.PI / 2, 1);
+    for (const [x, z] of spots) layout.openSpots.push({ x, z, district: block.district });
+    settle(layout, sight.frame, before);
   }
   for (const s of [...SPECIALS, ...SITES]) {
     if (!inBlock(block, s)) continue;
@@ -1381,7 +1409,8 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
     }
     settle(layout, frame, before);
   }
-  const parcels = layRows(block.outline, sides, block.district, rng, drives, taken);
+  // The city hall has its block to itself: what its ground leaves is paving round the square.
+  const parcels = sights.some((s) => SIGHTS[s.id].alone) ? [] : layRows(block.outline, sides, block.district, rng, drives, taken);
   for (const p of parcels) buildParcel(layout, p, block, rng, taken.length + parcels.length > 2);
   return taken.length + parcels.length > 0;
 }

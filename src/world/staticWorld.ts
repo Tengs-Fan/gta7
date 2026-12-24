@@ -23,6 +23,7 @@ import { addBank, addPlace, carve, Places, type Place, type BankLocks } from './
 import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './terrain';
 import { dumpsters } from './backs';
 import { wedgeSolids } from './wedges';
+import { sightFloor } from './sights';
 
 /**
  * The roof slab over a garage's walls, as render/city/structures.ts draws it: from the top of the walls up this
@@ -197,6 +198,13 @@ export class StaticWorld {
     for (const s of wedgeSolids(this.layout)) g.addPlanBox(s.rect.frame, s.rect, CURB_H, s.y1, s.tag);
     // The dumpsters in the yards of a bent block's rows (backs.ts).
     for (const d of dumpsters(this.layout)) g.addPlanBox(d.rect.frame, d.rect, CURB_H, d.y1, 'rock');
+    // The landmarks (sights.ts).
+    for (const { solids } of this.layout.sights) {
+      for (const { frame, rect: r, round, y0, y1, tag } of solids) {
+        if (round) g.addCircle(frame.x, frame.z, r.maxX, y0, y1, tag);
+        else g.addPlanBox(frame, r, y0, y1, tag);
+      }
+    }
   }
 
   private placesByBuilding(): Map<number, Place[]> {
@@ -426,6 +434,7 @@ export class StaticWorld {
         if (top > h) h = top;
       }
     }
+    for (const s of this.layout.sights) h = Math.max(h, sightFloor(s, x, z));
     return Math.max(h, this.places.floorAt(x, z));
   }
 

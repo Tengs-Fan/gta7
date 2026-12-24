@@ -34,6 +34,7 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL): CoverMap {
     if (map.data[k]! < y) map.data[k] = y;
   });
   for (const bld of L.buildings) for (const t of bld.tiers) cover(bld.frame, t, t.y1);
+  for (const s of L.sights) for (const q of s.solids) cover(q.frame, q.rect, q.y1);
   for (const g of L.garages) {
     const r = g.rect;
     cover(g.frame, { minX: r.minX - GARAGE_EAVE, minZ: r.minZ - GARAGE_EAVE, maxX: r.maxX + GARAGE_EAVE, maxZ: r.maxZ + GARAGE_EAVE }, g.height + GARAGE_ROOF);

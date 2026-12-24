@@ -131,7 +131,7 @@ def tower(near=True):
     return m
 
 # --- The city hall ----------------------------------------------------------------------------------------------------------------
-HALL_Y, POD_H = 21.0, 7.6
+HALL_Y, POD_H, STAIR = 21.0, 7.6, (-22.5, -12.5, -17.2, -3.4)
 def hall(near=True):
     m = Mesh(); cy = HALL_Y; G = (.40, .50, .55); FL = 3.15
     # The square, paved in light fields between dark bands.
@@ -148,8 +148,13 @@ def hall(near=True):
         for x, y, a in ((x1 - r, y0 + r, -PI / 2), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, PI / 2), (x0 + r, y0 + r, PI)): o += [(x + r * math.cos(a + PI / 2 * i / k), y + r * math.sin(a + PI / 2 * i / k)) for i in range(k + 1)]
         return o
     k = 8 if near else 2; P0, P1 = rnd(-31.5, 31.5, -3.5, 45.5, 8, k), rnd(-30.6, 30.6, -2.6, 44.6, 7.4, k); m.pane = (1.8, 5.2, 0, False)
-    m.prism(P1, 0, 4.9, 'glass', G, top=0); m.prism(P0, 4.8, POD_H + 1.0, 'concrete', PALE, top=0, under=True); In = rnd(-31, 31, -3, 45, 7.5, k)
-    for i in range(len(P0)): j = (i + 1) % len(P0); m.face([(*P0[i], POD_H + 1), (*P0[j], POD_H + 1), (*In[j], POD_H + 1), (*In[i], POD_H + 1)], 'concrete', PALE); m.face([(*In[i], POD_H + 1), (*In[j], POD_H + 1), (*In[j], POD_H), (*In[i], POD_H)], 'concrete', PALE)
+    m.prism(P1, 0, 4.9, 'glass', G, top=0); m.prism(P0, 4.8, POD_H, 'concrete', PALE, top=0, under=True); In = rnd(-31, 31, -3, 45, 7.5, k)
+    # Its parapet, open where the stair comes up.
+    def rail(a, b, c, d):
+        z, t = POD_H, POD_H + 1; m.face([(*a, z), (*b, z), (*b, t), (*a, t)], 'concrete', PALE); m.face([(*a, t), (*b, t), (*c, t), (*d, t)], 'concrete', PALE); m.face([(*d, t), (*c, t), (*c, z), (*d, z)], 'concrete', PALE)
+    for i in range(len(P0) - 1): rail(P0[i], P0[i + 1], In[i + 1], In[i])
+    S0, S1 = STAIR[0] - .4, STAIR[1] + .4; rail(P0[-1], (S0, -3.5), (S0, -3), In[-1]); rail((S1, -3.5), P0[0], In[0], (S1, -3)); m.face([(S0, -3.5, POD_H), (S1, -3.5, POD_H), (S1, -3, POD_H), (S0, -3, POD_H)], 'paving', WARM)
+    for x, sg in ((S0, 1), (S1, -1)): q = [(x, -3.5, POD_H), (x, -3, POD_H), (x, -3, POD_H + 1), (x, -3.5, POD_H + 1)]; m.face(q if sg > 0 else q[::-1], 'concrete', PALE)
     m.face([(x, y, POD_H) for x, y in In], 'paving', WARM)
     if near:
         L = 0; per = [(a, b, math.dist(a, b)) for a, b in zip(P1, P1[1:] + P1[:1])]; tot = sum(d for *_, d in per); n = 120; step = tot / n; at = 0; it = iter(per); a, b, d = next(it)
@@ -205,7 +210,7 @@ def hall(near=True):
                 for q in ([g(r0, .13, h0), g(r0, .13, h0 - e(r0)), g(r1, .13, h1 - e(r1)), g(r1, .13, h1)], [g(r1, -.13, h1), g(r1, -.13, h1 - e(r1)), g(r0, -.13, h0 - e(r0)), g(r0, -.13, h0)], [g(r0, .13, h0 - e(r0)), g(r0, -.13, h0 - e(r0)), g(r1, -.13, h1 - e(r1)), g(r1, .13, h1 - e(r1))]): m.face(q, 'concrete', PALE)
         for i in range(48): a = 2 * PI * i / 48; m.post(13 * math.cos(a), cy + 13 * math.sin(a), a, .1, .05, z + 6.3, z + 7.1)
     # A broad stair from the square up to the podium's roof, on the left.
-    n = 44 if near else 1; x0, x1, y0, y1 = -27.0, -17.0, -17.2, -3.4
+    n = 44 if near else 1; x0, x1, y0, y1 = STAIR
     for i in range(n):
         a, b = y0 + (y1 - y0) * i / n, y0 + (y1 - y0) * (i + 1) / n; u, w = POD_H * i / n, POD_H * (i + 1) / n
         if near: m.face([(x0, a, u), (x1, a, u), (x1, a, w), (x0, a, w)], 'concrete', WARM); m.face([(x0, a, w), (x1, a, w), (x1, b, w), (x0, b, w)], 'concrete', PALE)

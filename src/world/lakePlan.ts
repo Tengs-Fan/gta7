@@ -91,6 +91,7 @@ export const LAKEFRONT: Drawing = {
   extras: {
     valley: 36,
     southSea: 480,
+    sights: [{ id: 'tower', bi: 6, bj: 9, front: 'W' }, { id: 'hall', bi: 5, bj: 6, front: 'W' }],
     islands: ISLANDS.map(({ name, sandy, shore }) => ({ name, sandy, pts: closedCurve(shore, 3) })),
   },
 };

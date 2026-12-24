@@ -165,6 +165,7 @@ function behind(L: CityLayout, b: Block, rooms: Places['rooms']): Behind {
     buildings: [
       ...L.buildings.filter((q) => near(q.frame, q.rect)).map((q) => ({ frame: q.frame, rect: q.rect, house: q.style === 'house' })),
       ...L.garages.filter((g) => near(g.frame, g.rect)).map((g) => ({ frame: g.frame, rect: g.rect, house: false })),
+      ...L.sights.map(({ ground: g }) => ({ frame: g.frame, rect: g, house: false })).filter((g) => near(g.frame, g.rect)),
     ],
     ground: L.ground.filter((g) => near(g.frame, g.rect)).map((g) => planRect(g.frame, g.rect)),
     open,

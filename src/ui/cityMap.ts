@@ -377,6 +377,20 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     }
   }
 
+  // The landmarks, as dark as the towers.
+  ctx.beginPath();
+  for (const s of layout.sights) {
+    for (const { frame, rect, round, y0, y1 } of s.solids) {
+      if (y0 > 10 || y1 < 6) continue;
+      if (round) {
+        ctx.moveTo(frame.x + rect.maxX, frame.z);
+        ctx.arc(frame.x, frame.z, rect.maxX, 0, 2 * Math.PI);
+      } else traceRect(ctx, frame, rect);
+    }
+  }
+  ctx.fillStyle = BLOCK.downtown[2];
+  ctx.fill();
+
   // Streets: an edge under all of them, then the side streets, then the avenues and the county's highway over them.
   const outer = world.roads.outerRoads.map(({ road, nodes }) => ({ width: road.width, avenue: road.kind === 'highway', pts: nodes.flatMap((id) => [world.roads.nodes[id]!.x, world.roads.nodes[id]!.z]) }));
   const streets = layout.streets.map((s) => ({ width: s.width, avenue: s.line.avenue, pts: s.pts }));

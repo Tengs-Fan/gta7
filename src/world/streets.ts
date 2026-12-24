@@ -3,6 +3,7 @@
 // between them is the street plan's business (streetPlan.ts).
 
 import type { CityLayout, Rect, RoadLine } from './layout';
+import type { SightPlan } from './sights';
 
 export interface Street {
   /** Its place in layout.streets. */
@@ -94,6 +95,8 @@ export interface StreetPlan {
   islands?: ReadonlyArray<{ name: string; pts: Float64Array; sandy: number }>;
   /** How much further (m) than the grid's the world reaches south: whole cells of the StaticGrid (12 m). */
   southSea?: number;
+  /** The landmarks (sights.ts): each on the block over its cell, before the street on the side it fronts. */
+  sights?: readonly SightPlan[];
 }
 
 /** The straight grid: the city as it was. */
