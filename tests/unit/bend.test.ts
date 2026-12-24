@@ -9,6 +9,7 @@ import { applySave, parseSave, serialize } from '../../src/sim/progress';
 import { applyExt, saveCodecKeys, serializeExt } from '../../src/sim/saveExt';
 import { Sim } from '../../src/sim/sim';
 import { toWorld } from '../../src/world/frame';
+import { reachesStreet } from '../../src/world/onFoot';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { GRID_PLAN } from '../../src/world/streets';
 import { input, step, teleport } from './helpers';
@@ -48,6 +49,15 @@ it("leaves the bank's alley and the ready vehicles' stands clear", () => {
     expect(W.isFree(p.x, p.z, z < minZ + 24 ? 1 : 0.45), `${z}`).toBe(true);
   }
   for (const d of places(W).depots) for (const a of [-3, 0, 3]) expect(W.isFree(d.x + Math.sin(d.heading) * a, d.z + Math.cos(d.heading) * a, 1.2), d.kind).toBe(true);
+});
+
+it('lays every package and pickup where one can walk to it from a street, none in a closed yard', () => {
+  // (Smuggler's Key, with its stash, is an island.)
+  const { pickups } = game(1, { ambient: false });
+  expect(pickups.filter((p) => p.kind === 'package').length).toBe(20);
+  expect(pickups.filter((p) => !p.tag.startsWith('key:') && !reachesStreet(W, p.pos.x, p.pos.z)).map((p) => [p.kind, p.pos.x, p.pos.z])).toEqual([]);
+  // (There are such yards, with room for one: the open spots that fall in them are passed over.)
+  expect(W.layout.openSpots.filter((s) => W.isFree(s.x, s.z, 0.6) && !reachesStreet(W, s.x, s.z)).length).toBeGreaterThan(0);
 });
 
 describe('the gangs', () => {
