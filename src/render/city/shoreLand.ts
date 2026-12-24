@@ -12,7 +12,7 @@ import { rectContains, type CityLayout, type GroundPatch } from '../../world/lay
 import { nearestOnLine, OutlineIndex } from '../../world/outline';
 import type { StaticWorld } from '../../world/staticWorld';
 import { bluffsOf, type Bluffs } from '../../world/bluffs';
-import { BLUFF_STEP, onBluffs, riseAt } from '../../world/terrain';
+import { BLUFF_STEP, onBluffs, riseAt, type Rise } from '../../world/terrain';
 import type { Kerb } from '../../world/streets';
 import { Curve, KerbLine, type P } from './shapes';
 
@@ -150,9 +150,17 @@ function lawnIn(layout: CityLayout, x: number, z: number, d: number, ring: boole
   return Math.min(d - 0.05, Math.min(left, rocks) - GREEN_WALK);
 }
 
+/** How much higher (m) the ground stands a metre from (x, z), to its highest side. */
+export function dropAt(rises: readonly Rise[], x: number, z: number): number {
+  return Math.max(riseAt(rises, x + 1, z), riseAt(rises, x - 1, z), riseAt(rises, x, z + 1), riseAt(rises, x, z - 1)) - riseAt(rises, x, z);
+}
+
 /** How far (m) back from the ragged edge of the turf over a bluff (x, z) lies, below 0 on the bare face. */
-function turfIn(bluffs: Bluffs, x: number, z: number): number {
+function turfIn(bluffs: Bluffs, rises: readonly Rise[], x: number, z: number): number {
   const { off, foot, brink } = bluffs.placeOf(x, z);
+  // It hangs no more than a metre down where the face turns a corner.
+  const drop = dropAt(rises, x, z);
+  if (drop > 1) return 1 - drop;
   // Over deep water it runs out to the edge itself.
   return off - (brink - foot < 0.5 ? brink - 1 : brink - 0.2 + 0.35 * Math.sin(x * 1.9 + z) * Math.sin(z * 2.3 - x * 0.7));
 }
@@ -164,7 +172,7 @@ export function shoreLawn(layout: CityLayout, x: number, z: number): number {
   const n = index.near(x, z);
   if (!layout.shape?.isLand(x, z) || !n || n.right < SIDEWALK_W || (beachX(layout.beach.top, z) ?? Infinity) - BOARDWALK_W - 12 < x) return -FAR;
   let lawn = lawnIn(layout, x, z, n.right - SIDEWALK_W, kerbs[n.curve]!.kind === 'ring');
-  if (lawn > 0 && onBluffs(layout.rises, x, z)) lawn = Math.min(lawn, turfIn(bluffsOf(layout)!, x, z));
+  if (lawn > 0 && onBluffs(layout.rises, x, z)) lawn = Math.min(lawn, turfIn(bluffsOf(layout)!, layout.rises, x, z));
   if (lawn > 0) for (const p of greenPaths(layout)) if (Math.hypot(p.pts[0]! - x, p.pts[1]! - z) < 50) lawn = Math.min(lawn, nearestOnLine(p.pts, x, z).d - p.width / 2);
   return lawn;
 }
@@ -360,7 +368,7 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
         const square: P[] = [{ x, z }, { x: u, z }, { x: u, z: v }, { x, z: v }];
         for (const r of onCoast ? [...onCoast].flatMap((c) => convex(within(curves[c]!.pts, x, z, u, v))) : [square]) {
           if (r.length < 3) continue;
-          const pts = r.map((p) => { const q = point(p, near, true); return { ...q, lawn: Math.min(q.lawn, turfIn(bluffs, p.x, p.z)) }; });
+          const pts = r.map((p) => { const q = point(p, near, true); return { ...q, lawn: Math.min(q.lawn, turfIn(bluffs, rises, p.x, p.z)) }; });
           out.push({ kind: 'bluff', ring: pts, steep: true });
           if (pts.some((p) => p.lawn > -0.1)) out.push({ kind: 'lawn', ring: pts, steep: true });
         }

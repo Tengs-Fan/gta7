@@ -12,7 +12,7 @@ import { Flats } from './flats';
 import type { CityView } from './index';
 import { withRockScan } from './rockScan';
 import type { P } from './shapes';
-import type { ShorePoint } from './shoreLand';
+import { dropAt, type ShorePoint } from './shoreLand';
 
 /** Whether a stretch of shore lies under the bluffs' face: with a beach below it, or in deep water. */
 export function underBluff(bluffs: Bluffs, s: Shore): 'beach' | 'deep' | null {
@@ -103,12 +103,15 @@ function bluffMaterial(): THREE.MeshStandardMaterial {
 
 /** The bluffs, from the pieces of ground they cover (shoreLand.ts); `slope` is how steeply the ground rises there. */
 export function buildBluffs(view: CityView, pieces: readonly ShorePoint[][], slope: (p: P) => P): void {
+  const { rises } = view.world.layout;
   const bluffs = bluffsOf(view.world.layout)!;
   const flats = new Flats(3, ATTRIBUTE);
   for (const ring of pieces) {
     flats.face(ring.map((p) => {
       const q = bluffs.placeOf(p.x, p.z);
-      return { ...p, a: [q.s, q.brink - q.foot < 0.5 ? 1 + q.off : (q.off - q.foot) / (q.brink - q.foot), q.off] };
+      const up = q.brink - q.foot < 0.5 ? 1 + q.off : (q.off - q.foot) / (q.brink - q.foot);
+      // Where the face turns a corner it is steep past its brink: no dark soil down there.
+      return { ...p, a: [q.s, Math.min(up, dropAt(rises, p.x, p.z) > 1 ? 0.5 : 1), q.off] };
     }), (p) => p.y, slope);
   }
   const mat = bluffMaterial();
@@ -121,7 +124,7 @@ export function buildBluffs(view: CityView, pieces: readonly ShorePoint[][], slo
   kinds.forEach((geo, k) => {
     const own = rocks.filter((_, i) => i % kinds.length === k);
     const mesh = new THREE.InstancedMesh(geo, stone, own.length);
-    own.forEach((b, i) => mesh.setMatrixAt(i, new THREE.Matrix4().makeRotationY(b.turn).scale(new THREE.Vector3(b.r * 1.05, b.r * 1.35, b.r * 0.95)).setPosition(b.x, CURB_H + riseAt(view.world.layout.rises, b.x, b.z) + b.r * 0.2, b.z)));
+    own.forEach((b, i) => mesh.setMatrixAt(i, new THREE.Matrix4().makeRotationY(b.turn).scale(new THREE.Vector3(b.r * 1.05, b.r * 1.35, b.r * 0.95)).setPosition(b.x, CURB_H + riseAt(rises, b.x, b.z) + b.r * 0.2, b.z)));
     mesh.computeBoundingSphere();
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.name = 'bluff-boulders';

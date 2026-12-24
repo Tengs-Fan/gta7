@@ -8,7 +8,7 @@ import { frameAt, IDENTITY, inPlanRect, type Frame, localX, localZ, rectCentre, 
 import { PARAPET_H, PARAPET_T, rectContains, type CityLayout, type Rect, type RoadLine } from '../../world/layout';
 import { foreshoreReach, shores, type Shore } from '../../world/shore';
 import { bluffsOf } from '../../world/bluffs';
-import { bluffRise, lookoutRails, riseAt, type Rise } from '../../world/terrain';
+import { bluffRise, HEAD_BROW, lookoutRails, riseAt, type Rise } from '../../world/terrain';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { Street } from '../../world/streets';
 import { spatialKey } from '../spatial';
@@ -449,6 +449,8 @@ function quayWalls(world: StaticWorld, shore: Shore[], walls: GeoBuilder): void 
 const RIPRAP = { perMetre: 1, out: 0.3, size: [0.9, 2.4], rise: 0, climb: 0, detail: 0 } as const;
 /** Round a headland the heap also climbs `climb` m against the cliff for every metre the cliff stands over the curb. */
 const HEADLAND_RIPRAP = { perMetre: 1.4, out: 0.2, size: [1.4, 3.6], rise: 0.5, climb: 0.15, detail: 1 } as const;
+/** Before the sign that forbids to dive off the Bend's spur the water is free of them this far (m) to either side. */
+const DIVE_CLEAR = 7;
 
 /** A lumpy boulder: an icosahedron pushed in and out by a few seeded bumps, flat-shaded (Coyote Pass's walls take them too). */
 export function boulder(seed: number, detail: number): THREE.BufferGeometry {
@@ -496,6 +498,7 @@ function revetments(view: CityView, shore: Shore[]): void {
   const q = new THREE.Quaternion();
   const e = new THREE.Euler();
   const onto = bluffsOf(view.world.layout);
+  const { spur } = view.world.layout.plan;
   for (const s of shore) {
     // None where the water is deep right under a bluff's brink.
     if (s.built || (onto && underBluff(onto, s) === 'deep')) continue;
@@ -521,6 +524,8 @@ function revetments(view: CityView, shore: Shore[]): void {
       const tint = new THREE.Color(0x7d766c).multiplyScalar(rng.range(0.75, 1.15)).lerp(new THREE.Color(0x5e564b), rng.next() * 0.5);
       // None under a bridge, whose deck lies lower than most of them stand, nor on the land where the shore turns in on itself.
       if (decks.some((d) => inPlanRect(d.frame, d.rect, x, z, size * 1.4)) || view.world.baseGround(x, z) > WATER_Y) continue;
+      // Nor where one dives off the Bend's spur.
+      if (spur && Math.abs(x - spur[0]) < DIVE_CLEAR + size && z < spur[1] + HEAD_BROW) continue;
       placed[k]![v]!.push(m);
       tints[k]![v]!.push(tint);
     }
