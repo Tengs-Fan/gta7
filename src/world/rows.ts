@@ -184,28 +184,39 @@ function inBox(o: OBB, x: number, z: number): boolean {
   return Math.abs(c * dx - s * dz) < o.hw + 0.5 && Math.abs(s * dx + c * dz) < o.hl + 0.5;
 }
 
-class Ground {
-  readonly parcels: Parcel[] = [];
-  private readonly boxes: OBB[] = [];
-  /** The pavements' inner edge: the middle of each piece, half of it as a vector, and that one's length. */
-  private readonly edges: Float64Array;
-  private readonly index: OutlineIndex;
+/** The pavements' inner edge round a block. */
+class Rim {
+  /** The middle of each piece, half of it as a vector, and that one's length. */
+  readonly edges: Float64Array;
+  readonly index: OutlineIndex;
 
-  constructor(
-    outline: Float64Array,
-    /** What is no parcel's ground: the drives, and what stands there already. */
-    private readonly closed: readonly OBB[],
-  ) {
+  constructor(outline: Float64Array) {
     const p = insetLoop(outline, SIDEWALK_W);
     const inner = Float64Array.from(simplify([...p, p[0]!, p[1]!], 0.01).slice(0, -2));
     const n = inner.length;
-    this.index = new OutlineIndex([inner]);
+    this.index = new OutlineIndex([inner], true);
     this.edges = new Float64Array((n / 2) * 5);
     for (let k = 0; k < n; k += 2) {
       const [ax, az, bx, bz] = [inner[k]!, inner[k + 1]!, inner[(k + 2) % n]!, inner[(k + 3) % n]!];
       const [ux, uz] = [(bx - ax) / 2, (bz - az) / 2];
       this.edges.set([ax + ux, az + uz, ux, uz, Math.hypot(ux, uz)], (k / 2) * 5);
     }
+  }
+}
+
+class Ground {
+  readonly parcels: Parcel[] = [];
+  private readonly boxes: OBB[] = [];
+  private readonly edges: Float64Array;
+  private readonly index: OutlineIndex;
+
+  constructor(
+    rim: Rim,
+    /** What is no parcel's ground: the drives, and what stands there already. */
+    private readonly closed: readonly OBB[],
+  ) {
+    this.edges = rim.edges;
+    this.index = rim.index;
   }
 
   /** Whether a point is within the pavements and on no parcel. */
@@ -506,7 +517,7 @@ function inside(g: Ground, frame: Frame, bounds: Rect): void {
         if (h < YARD || h * (nx - i) <= (best?.a ?? 0)) continue;
         for (let e = i; e < nx && height[e]! > 0; e++) {
           h = Math.min(h, height[e]!);
-          if (h < YARD) break;
+          if (h < YARD || h * (nx - i) <= (best?.a ?? 0)) break;
           const a = h * (e - i + 1);
           if (e - i + 1 >= YARD && a > (best?.a ?? YARD_AREA - 1)) best = { a, i0: i, i1: e + 1, k0: k + 1 - h, k1: k + 1 };
         }
@@ -553,7 +564,7 @@ function mark(g: Ground): boolean {
  * sides that look `front`, on the building line and turned to the street; null where there is no room for it.
  */
 export function standOn(outline: Float64Array, sides: readonly FaceSide[], front: Side, wide: number, deep: number, taken: readonly PlanRect[] = []): PlanRect | null {
-  const g = new Ground(outline, taken.map((r) => boxOf(r.frame, r, -0.01)));
+  const g = new Ground(new Rim(outline), taken.map((r) => boxOf(r.frame, r, -0.01)));
   const lines = sides.map(sideLine).sort((a, b) => b.length - a.length);
   for (const line of lines) {
     for (let k = 0; k < line.length; k++) {
@@ -602,10 +613,11 @@ export function layRows(outline: Float64Array, sides: readonly FaceSide[], distr
     const [x, z] = [localX(frame, outline[k]!, outline[k + 1]!), localZ(frame, outline[k]!, outline[k + 1]!)];
     Object.assign(bounds, { minX: Math.min(bounds.minX, x), minZ: Math.min(bounds.minZ, z), maxX: Math.max(bounds.maxX, x), maxZ: Math.max(bounds.maxZ, z) });
   }
+  const rim = new Rim(outline);
   /** All of it, with a way in on side `on` at `way` metres along its building line. */
   const lay = (on: number, way: number): Ground => {
     const own = new Rng(seed);
-    const g = new Ground(outline, [...drives.flatMap(driveBoxes), ...taken.map((r) => boxOf(r.frame, r, -0.01))]);
+    const g = new Ground(rim, [...drives.flatMap(driveBoxes), ...taken.map((r) => boxOf(r.frame, r, -0.01))]);
     const share = sides.map((s) => shares(s, size, own));
     const square = angles.map((a) => a >= SQUARE[0] && a <= SQUARE[1]);
     square.forEach((ok, i) => {

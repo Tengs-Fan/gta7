@@ -2,17 +2,28 @@
 // point lies in a set of loops, and the largest box that fits in one. Closed loops do not repeat their first point.
 // Seen from above with x east and z south, a loop is clockwise when its inside lies to the right of the way along it.
 
+import { SURE } from '../core/math';
 import type { CoastEdge } from './streets';
 
 /** A point's index in the rows of an OutlineIndex. */
 const ROW = 4;
 
+/** The squares of ROW m from minX in every row, `n` to a row: 1 inside, 0 outside, MIXED where an edge comes by. */
+interface OutlineCells {
+  minX: number;
+  n: number;
+  is: Uint8Array;
+}
+const MIXED = 2;
+
 /** Whether points lie inside a set of closed loops (even-odd: a loop in another is a hole), by the edges crossing each 4 m row. */
 export class OutlineIndex {
   private readonly rows: Float64Array[];
   private readonly minZ: number;
+  private readonly cells: OutlineCells | null;
 
-  constructor(readonly loops: readonly Float64Array[]) {
+  /** `often`: for many questions all over it, what a square of ROW m is like is worked out beforehand. */
+  constructor(readonly loops: readonly Float64Array[], often = false) {
     let lo = Infinity;
     let hi = -Infinity;
     for (const p of loops) for (let k = 1; k < p.length; k += 2) {
@@ -34,11 +45,60 @@ export class OutlineIndex {
       }
     }
     this.rows = rows.map((r) => Float64Array.from(r));
+    this.cells = null;
+    if (often) this.cells = this.squares();
+  }
+
+  /** The squares no edge comes near are wholly in or out, as their middles are. */
+  private squares(): OutlineCells {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const p of this.loops) for (let k = 0; k < p.length; k += 2) {
+      lo = Math.min(lo, p[k]!);
+      hi = Math.max(hi, p[k]!);
+    }
+    const n = this.loops.length ? Math.floor((hi - lo) / ROW) + 1 : 0;
+    const is = new Uint8Array(n * this.rows.length);
+    // (A hair more than the square itself, against the rounding.)
+    const near = 1e-3;
+    for (const p of this.loops) {
+      for (let k = 0; k < p.length; k += 2) {
+        const [ax, az, bx, bz] = [p[k]!, p[k + 1]!, p[(k + 2) % p.length]!, p[(k + 3) % p.length]!];
+        const r1 = Math.min(this.rows.length - 1, Math.floor((Math.max(az, bz) - this.minZ + near) / ROW));
+        for (let r = Math.max(0, Math.floor((Math.min(az, bz) - this.minZ - near) / ROW)); r <= r1; r++) {
+          // The part of the edge in this row.
+          const [z0, z1] = [this.minZ + r * ROW - near, this.minZ + (r + 1) * ROW + near];
+          let [t0, t1] = [0, 1];
+          if (Math.abs(bz - az) > near) {
+            const [u, v] = [(z0 - az) / (bz - az), (z1 - az) / (bz - az)];
+            [t0, t1] = [Math.max(0, Math.min(u, v)), Math.min(1, Math.max(u, v))];
+          }
+          const [x0, x1] = [ax + (bx - ax) * t0, ax + (bx - ax) * t1];
+          const c1 = Math.min(n - 1, Math.floor((Math.max(x0, x1) - lo + near) / ROW));
+          for (let c = Math.max(0, Math.floor((Math.min(x0, x1) - lo - near) / ROW)); c <= c1; c++) is[r * n + c] = MIXED;
+        }
+      }
+    }
+    for (let r = 0; r < this.rows.length; r++) {
+      for (let c = 0; c < n; c++) {
+        if (is[r * n + c] === MIXED) continue;
+        is[r * n + c] = c > 0 && is[r * n + c - 1] !== MIXED ? is[r * n + c - 1]! : this.contains(lo + (c + 0.5) * ROW, this.minZ + (r + 0.5) * ROW) ? 1 : 0;
+      }
+    }
+    return { minX: lo, n, is };
   }
 
   contains(x: number, z: number): boolean {
-    const e = this.rows[Math.floor((z - this.minZ) / ROW)];
+    const r = Math.floor((z - this.minZ) / ROW);
+    const e = this.rows[r];
     if (!e) return false;
+    const { cells } = this;
+    if (cells) {
+      const c = Math.floor((x - cells.minX) / ROW);
+      if (c < 0 || c >= cells.n) return false;
+      const is = cells.is[r * cells.n + c]!;
+      if (is !== MIXED) return is === 1;
+    }
     let inside = false;
     for (let k = 0; k < e.length; k += 4) {
       const az = e[k + 1]!;
@@ -75,6 +135,24 @@ export function pointAt(p: ArrayLike<number>, s: number): { x: number; z: number
     }
     s -= l;
   }
+}
+
+/** pointAt for a line that is asked for many points: the same, its pieces measured once. */
+export function pointsOn(p: ArrayLike<number>): (s: number) => { x: number; z: number; dx: number; dz: number } {
+  const long = Float64Array.from({ length: p.length / 2 - 1 }, (_, i) => Math.hypot(p[2 * i + 2]! - p[2 * i]!, p[2 * i + 3]! - p[2 * i + 1]!));
+  return (s) => {
+    let i = 0;
+    for (; ; i++) {
+      const l = long[i]!;
+      if ((s <= l && l > 0) || i + 1 >= long.length) break;
+      s -= l;
+    }
+    const k = 2 * i;
+    const l = long[i]! || 1;
+    const dx = (p[k + 2]! - p[k]!) / l;
+    const dz = (p[k + 3]! - p[k + 1]!) / l;
+    return { x: p[k]! + dx * s, z: p[k + 1]! + dz * s, dx, dz };
+  };
 }
 
 /** The part of a line from s0 to s1 metres along it. */
@@ -181,25 +259,44 @@ export function crossing(a: ArrayLike<number>, b: ArrayLike<number>): { sa: numb
 /** The point of a line nearest (x, z): how far off, and metres along the line to it. */
 export function nearestOnLine(p: ArrayLike<number>, x: number, z: number, closed = false): { d: number; s: number } {
   let best = Infinity;
-  let at = 0;
-  let s = 0;
+  // The squares settle all but the pieces about as near as the best (Math.hypot is slow).
+  let most = Infinity;
+  let at = -1;
+  let along = 0;
   const n = p.length;
-  for (let k = 0; k < (closed ? n : n - 2); k += 2) {
+  const end = closed ? n : n - 2;
+  for (let k = 0; k < end; k += 2) {
     const ax = p[k]!;
     const az = p[k + 1]!;
-    const ux = p[(k + 2) % n]! - ax;
-    const uz = p[(k + 3) % n]! - az;
+    const b = k + 2 < n ? k + 2 : k + 2 - n;
+    const ux = p[b]! - ax;
+    const uz = p[b + 1]! - az;
+    const qx = x - ax;
+    const qz = z - az;
     const l2 = ux * ux + uz * uz;
-    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / l2)) : 0;
-    const d = Math.hypot(x - ax - ux * t, z - az - uz * t);
-    const l = Math.sqrt(l2);
+    let t = l2 > 0 ? (qx * ux + qz * uz) / l2 : 0;
+    t = t > 1 ? 1 : t > 0 ? t : 0;
+    const dx = qx - ux * t;
+    const dz = qz - uz * t;
+    if (dx * dx + dz * dz > most) continue;
+    const d = Math.hypot(dx, dz);
     if (d < best) {
       best = d;
-      at = s + t * l;
+      most = d * d * SURE;
+      at = k;
+      along = t;
     }
+  }
+  if (at < 0) return { d: best, s: 0 };
+  let s = 0;
+  for (let k = 0; ; k += 2) {
+    const b = k + 2 < n ? k + 2 : k + 2 - n;
+    const ux = p[b]! - p[k]!;
+    const uz = p[b + 1]! - p[k + 1]!;
+    const l = Math.sqrt(ux * ux + uz * uz);
+    if (k === at) return { d: best, s: s + along * l };
     s += l;
   }
-  return { d: best, s: at };
 }
 
 /** A line without the points it does not need: none left out lies more than `tol` off. */
