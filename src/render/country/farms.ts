@@ -722,7 +722,10 @@ function scannedHedge(sheet: CanvasImageSource & { width: number; height: number
   const cell = sheet.width / 2;
   // Dark sprays first, then lighter and smaller ones: about 60 cm to 35 cm across (the picture is 3 m).
   for (const [count, size, light] of [[260, 230, 0.4], [300, 190, 0.75], [340, 150, 1.15]] as const) {
-    ctx.filter = `brightness(${light}) saturate(0.9)`;
+    // (The sheet is dimmed once: a filter on each of the 1,500 sprays took the browser five seconds of the loading.)
+    const [lit, dim] = canvas(sheet.width, sheet.height);
+    dim.filter = `brightness(${light}) saturate(0.9)`;
+    dim.drawImage(sheet, 0, 0);
     for (let k = 0; k < count; k++) {
       const [x, y, a] = [rng.range(0, S), rng.range(0, S), rng.range(0, Math.PI * 2)];
       const s = size * rng.range(0.8, 1.2);
@@ -731,13 +734,12 @@ function scannedHedge(sheet: CanvasImageSource & { width: number; height: number
         for (const oy of [-S, 0, S]) {
           if (x + ox < -s || x + ox > S + s || y + oy < -s || y + oy > S + s) continue;
           ctx.setTransform(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), x + ox, y + oy);
-          ctx.drawImage(sheet, (t % 2) * cell, Math.floor(t / 2) * cell, cell, cell, -s / 2, -s / 2, s, s);
+          ctx.drawImage(lit, (t % 2) * cell, Math.floor(t / 2) * cell, cell, cell, -s / 2, -s / 2, s, s);
         }
       }
     }
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.filter = 'none';
   return toTexture(c);
 }
 
