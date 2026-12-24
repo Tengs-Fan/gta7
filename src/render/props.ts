@@ -103,8 +103,9 @@ export const LOD_NEAR = 55;
  */
 export const CROWNS_BELOW_HIGH: 'near' | 'far' = 'far';
 export const LOD_FAR = 65;
-/** Past this (m) a batch of the county's brush or maples draws its least model: a thicket is a few pixels high there, and there are thousands. (Below High from LOD_FAR on, the brush from `leastBelow` on.) */
+/** Past this (m) a batch of the county's brush or maples draws its least model: a thicket is a few pixels high there, and there are thousands. (Below High from LOD_FAR on, the brush from BRUSH_NEAR_BELOW on, and past this its dark inside alone, `brushBelow`: on the integrated GPU its leaves cost 1 to 3 ms a frame.) */
 const LOD_LEAST = 130;
+const BRUSH_NEAR_BELOW = 20;
 /** Past this (m) a cell of the county's brush is not drawn: a line three pixels high, in the haze. */
 const BRUSH_GONE = 600;
 /** Past this (m) a batch of towels or loungers is not drawn: there one is two pixels long and one high. */
@@ -902,7 +903,7 @@ export class PropsView {
    * Batches with a far model (pickLods): the near and far geometry, the plan box (min x, min z, max x, max z) of their
    * instances, and what they draw below High whatever the distance (`below`: a trunk its far model, leaves their near one).
    */
-  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; below: 'far' | 'near' | null; beyond: boolean; gone?: number; least?: THREE.BufferGeometry; leastBelow?: number }> = [];
+  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; below: 'far' | 'near' | null; beyond: boolean; gone?: number; least?: THREE.BufferGeometry; brushBelow?: THREE.BufferGeometry }> = [];
   /** Full detail (High): see setDetail. */
   private detail = true;
   private readonly occByProp = new Map<number, Occluder>();
@@ -1092,7 +1093,7 @@ export class PropsView {
       if (d > LOD_FAR) l.beyond = true;
       else if (d < LOD_NEAR) l.beyond = false;
       // Below High a trunk always draws its far model, and leaves the near one: the far crown's fewer cards were paid for by the coverage boost, which only High has.
-      const geo = l.least && d > (this.detail ? LOD_LEAST : l.leastBelow ?? LOD_FAR) ? l.least : (this.detail || !l.below ? l.beyond : l.below === 'far') ? l.far : l.near;
+      const geo = l.brushBelow && !this.detail && d > LOD_LEAST ? l.brushBelow : l.least && d > (this.detail ? LOD_LEAST : l.brushBelow ? BRUSH_NEAR_BELOW : LOD_FAR) ? l.least : (this.detail || !l.below ? l.beyond : l.below === 'far') ? l.far : l.near;
       if (l.mesh.geometry !== geo) l.mesh.geometry = geo;
       // cull() has just shown what its own reach shows.
       if (l.gone !== undefined && d > l.gone) l.mesh.visible = false;
@@ -1432,7 +1433,7 @@ export class PropsView {
   private buildBrush(mat: THREE.Material, colour: (b: Brush, c: THREE.Color) => void): void {
     const cells = new Map<string, Brush[]>();
     for (const b of countyBrush(this.world.layout)) {
-      const key = spatialKey(b.x, b.z, this.chunk);
+      const key = spatialKey(b.x, b.z, this.chunk / 2);
       const cell = cells.get(key);
       if (cell) cell.push(b);
       else cells.set(key, [b]);
@@ -1462,7 +1463,7 @@ export class PropsView {
       });
       mesh.computeBoundingSphere();
       this.group.add(mesh);
-      this.lods.push({ mesh, near, far, box, below: CROWNS_BELOW_HIGH, beyond: false, least, leastBelow: 35, gone: BRUSH_GONE });
+      this.lods.push({ mesh, near, far, box, below: CROWNS_BELOW_HIGH, beyond: false, least, brushBelow: partOf(near, farVertices('brush', 'core')), gone: BRUSH_GONE });
     }
   }
 

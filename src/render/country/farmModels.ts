@@ -18,11 +18,15 @@ export function farmFenceGeometry(): THREE.BufferGeometry {
   const b = new ModelBuilder();
   const cedar = 0x8f897d;
   const top = FENCE_H - 0.03;
-  // (Both runs' posts stand in one place, so the two are one.)
-  for (const x of [-FENCE_RUN / 2, FENCE_RUN / 2]) b.add('post', cyl(0.055, 0.075, top, 6, x, 0, 0), cedar, 0.72);
+  // (Both runs' posts stand in one place, so the two are one.) The county's five hundred runs are all drawn in every frame, and in
+  // the sun's shadows: 60 triangles each.
+  for (const x of [-FENCE_RUN / 2, FENCE_RUN / 2]) {
+    b.add('post', new THREE.CylinderGeometry(0.062, 0.082, top, 4, 1, true).rotateY(0.5).translate(x, top / 2, 0), cedar, 0.72);
+    b.add('cap', new THREE.ConeGeometry(0.062, 0.05, 4, 1, true).rotateY(0.5).translate(x, top + 0.025, 0), cedar, 0.85);
+  }
   // Height at either end, thickness, shade.
   for (const [y0, y1, r, shade] of [[0.36, 0.42, 0.058, 0.82], [0.8, 0.74, 0.05, 1.02], [1.17, 1.13, 0.054, 0.9]] as const) {
-    const rail = new THREE.CylinderGeometry(r * 0.8, r * 1.1, FENCE_RUN + 0.08, 5, 2);
+    const rail = new THREE.CylinderGeometry(r * 0.95, r * 1.25, FENCE_RUN + 0.08, 3, 2, true);
     const p = rail.getAttribute('position');
     // Bent in the middle, and three-cornered as a split log is.
     for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * 0.72 + (Math.abs(p.getY(i)) < 0.1 ? r * 0.5 : 0), p.getY(i), p.getZ(i) * 1.18);
