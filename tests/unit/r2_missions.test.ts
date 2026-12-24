@@ -914,6 +914,8 @@ describe('staged missions', () => {
         for (const v of m.vehicles.filter((v) => v.kind === 'muscle')) sim.removeVehicle(v);
         const buyer = m.characters.find((c) => c.missionTag === 'delivery')!;
         const health = buyer.health;
+        // (Where he stands, not where a car has thrown him.)
+        const b = { x: buyer.pos.x, z: buyer.pos.z };
         // A sedan 15 m out, driven straight at the drop and kept at speed.
         const sx = drop.x + Math.sin(a) * 15;
         const sz = drop.z + Math.cos(a) * 15;
@@ -933,7 +935,6 @@ describe('staged missions', () => {
         if (stopped) stoppedRuns++;
         // Excused only where he stands in the car's way before it reaches the marker: its corridor (half
         // its width plus his own 0.4 m and a margin) runs through his spot, outside the marker.
-        const b = buyer.pos;
         const along = (b.x - sx) * Math.sin(heading) + (b.z - sz) * Math.cos(heading);
         const off = Math.abs((b.x - sx) * Math.cos(heading) - (b.z - sz) * Math.sin(heading));
         const inTheWay = dist(b, drop) > 4 && along > 0 && along < 15 && off < car.halfW + 0.4 + 0.3;
