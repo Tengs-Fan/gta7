@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { afternoonEye, cityGlow, Environment, HDRI_H, HDRI_MAX, HDRI_W, hdriWeight, prepareHdri, type PreparedHdri } from '../../src/render/environment';
+import { HAZE_HEIGHT, HAZE_SKY, hazeThin, installHaze } from '../../src/render/haze';
 import { assets } from '../../src/render/assets';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 
@@ -301,5 +302,55 @@ describe('city glow on the night sky', () => {
     r.update(23, 2);
     expect(sky.r).toBeGreaterThan(sky.b);
     expect(lum(sky)).toBeGreaterThan(0.02);
+  });
+});
+
+describe('the haze by bearing', () => {
+  const at = (h: number) => {
+    const r = rig({ hdri });
+    (r.env as unknown as { canyon: unknown }).canyon = { openness: () => 1, sunlit: () => 1, update: () => {} };
+    effectiveUp(r, h);
+    const v = (i: number) => new THREE.Color(HAZE_SKY[i * 4]!, HAZE_SKY[i * 4 + 1]!, HAZE_SKY[i * 4 + 2]!);
+    return { r, west: v(0), away: v(1), over: v(2), amount: HAZE_SKY[3]!, low: HAZE_SKY[11]! * HAZE_HEIGHT };
+  };
+
+  it('is the plain fog, at every height, by day', () => {
+    for (const h of [9, 12, 15]) {
+      const s = at(h);
+      expect(s.amount).toBe(0);
+      expect(s.low).toBe(0);
+    }
+  });
+
+  it('after sunset is warm on the sun\'s side alone, violet and darker on the other, darkest overhead', () => {
+    const s = at(19.4);
+    expect(s.amount).toBeGreaterThan(0.95);
+    expect(s.west.r).toBeGreaterThan(s.west.b * 1.5);
+    expect(s.away.b).toBeGreaterThan(s.away.r);
+    expect(lum(s.away)).toBeLessThan(lum(s.west) * 0.7);
+    expect(lum(s.over)).toBeLessThan(lum(s.away) * 0.6);
+    // The dome's foot over there is no darker: the haze stands before it as a shape, never as a glow.
+    const dome = (s.r.env as unknown as { skyMat: THREE.ShaderMaterial }).skyMat.uniforms;
+    expect(lum(s.away)).toBeLessThanOrEqual(lum(dome.uHorizonAway!.value as THREE.Color) * 1.1);
+    // The sun has set in the west (-x) and the haze's bearing with it.
+    expect(HAZE_SKY[12]!).toBeLessThan(-0.7);
+  });
+
+  it('thins with height by night, so that one sees further from up there', () => {
+    const k = 1 / HAZE_HEIGHT;
+    expect(hazeThin(1.7, 0, k)).toBeGreaterThan(0.98);
+    expect(hazeThin(1.7, 150, k)).toBeLessThan(0.65);
+    expect(hazeThin(150, -150, k)).toBeCloseTo(hazeThin(0, 150, k), 6);
+    const s = at(22);
+    expect(s.low).toBeCloseTo(1, 5);
+    expect(s.r.env.fogReach).toBeGreaterThan(s.r.env.fog.far * 0.99);
+    const noon = at(12);
+    expect(noon.r.env.fogReach).toBe(noon.r.env.fog.far);
+  });
+
+  it('is shared by all that takes three\'s fog, by one array', () => {
+    installHaze();
+    for (const lib of ['standard', 'lambert', 'basic', 'points', 'sprite'] as const) expect(THREE.UniformsUtils.clone(THREE.ShaderLib[lib].uniforms).gta7Haze!.value).toBe(HAZE_SKY);
+    expect(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]).gta7Haze!.value).toBe(HAZE_SKY);
   });
 });

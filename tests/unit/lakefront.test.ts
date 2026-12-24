@@ -172,7 +172,8 @@ describe('the quays with a use of their own', () => {
 
   it('have sellers and buyers at the market and people on its benches by day, nobody in the rain or at night', () => {
     const day = crowd(-88, 618, 12, 0);
-    expect(day.sells).toBe(stalls.length);
+    // (A third of the stalls has nobody behind it, another third every day.)
+    expect(day.sells).toBe((stalls.length * 2) / 3);
     expect(day.buys).toBeGreaterThan(0);
     expect(day.sits).toBeGreaterThan(3);
     expect(day.most).toBeLessThanOrEqual(64);

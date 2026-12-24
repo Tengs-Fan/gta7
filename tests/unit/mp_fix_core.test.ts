@@ -9,6 +9,7 @@ import type { Character, Vehicle } from '../../src/sim/entities';
 import { neutralInput, type PlayerInput } from '../../src/sim/input';
 import type { PlayerSlot } from '../../src/sim/playerSlot';
 import { Sim } from '../../src/sim/sim';
+import { standingPlan } from '../../src/world/layout';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { legacyLane } from './helpers';
 
@@ -271,9 +272,11 @@ describe('concurrent rampages own their enemies (MP-SCR-CORE-001)', () => {
 });
 
 describe('a roadblock making way stays within its target pursuit’s unit cap (MP-SCR-CORE-002)', () => {
-  it('three stars: four units on the chase and a unit held up by the roadblock never make more than four', () => {
-    // (Seed 2: with one seed in ten, on any plan, the unit backs off to and fro before the cruiser and is never held long enough.)
-    const sim = new Sim({ world: new StaticWorld(), seed: 2, multiplayer: true, streetCrime: true, ambient: true, police: true });
+  // Seed 2: the unit stands at the cruiser till it goes. The other, one in ten on any plan: it backs off and comes on again,
+  // to and fro, and the roadblock never went out of its way.
+  const restless = ({ grid: 1, bend: 10, lakefront: 7 } as Record<string, number>)[standingPlan().name]!;
+  it.each([2, restless])('three stars: four units on the chase and a unit held up by the roadblock never make more than four (seed %i)', (seed) => {
+    const sim = new Sim({ world: new StaticWorld(), seed, multiplayer: true, streetCrime: true, ambient: true, police: true });
     sim.missions.noBust = true;
     const a = sim.players[0]!;
     const b = sim.addPlayer(a.pos().x + 500, a.pos().z);
@@ -344,7 +347,7 @@ describe('a roadblock making way stays within its target pursuit’s unit cap (M
       if (blocked.ai?.heldUpBy && rb.cars.includes(blocked.ai.heldUpBy)) held++;
       if (a.wanted.level === 3) max = Math.max(max, onDuty());
     }
-    expect(held).toBeGreaterThan(150);
+    expect(held).toBeGreaterThan(20);
     // The roadblock made way (no cruiser of it is parked across the road any more) ...
     expect(rb.cars.every((v) => !sim.roadblocks.isParked(v))).toBe(true);
     // ... without its cruisers taking the pursuit past what three stars send.

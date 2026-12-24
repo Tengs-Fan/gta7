@@ -46,6 +46,7 @@ import { Floodlights } from './floodlight';
 import { WaterMirrorPass } from './waterMirror';
 import { STREET_READS } from './wetGround';
 import { gradeAt, type Grade, installAgxLook } from './grade';
+import { installHaze } from './haze';
 import { MarkerView } from './markers';
 import { MonorailView } from './monorail';
 import { OffshoreView } from './offshore';
@@ -391,6 +392,7 @@ export class GameRenderer {
     installInteriorLight(interiorsOf(world.layout.garages, (x, z) => world.groundHeight(x, z)), field && this.wallField ? { texture: this.wallField, field } : null, canyon?.texture ?? null);
     installCascadeShadows();
     installAgxLook();
+    installHaze();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1;
@@ -1517,7 +1519,7 @@ export class GameRenderer {
     // are not (the software tier culls props nearer, below). On the land only the county's own props are culled so; the
     // objective beams, unfogged, are always drawn. Before the props' own update, which shows the lighthouse's beam only
     // at night.
-    const reach = this.env.fog.far + COUNTRY_FOG_MARGIN;
+    const reach = this.env.fogReach + COUNTRY_FOG_MARGIN;
     const cityReach = cam.position.x < this.world.bounds.landMinX ? reach : Infinity;
     if (!this.software) this.props.cull(cam.position.x, cam.position.z, cityReach, reach, this.cameraCtl.baseFov / cam.fov);
     this.sites.cull(cam.position.x, cam.position.z, cityReach);
@@ -1583,7 +1585,7 @@ export class GameRenderer {
       this.env.roomEye = rooms.inside ? ROOM_EYE : 0;
     }
     this.syncLightPool();
-    this.country.cull(cam.position.x, cam.position.z, this.env.fog.far);
+    this.country.cull(cam.position.x, cam.position.z, this.env.fogReach);
     this.country.update(cam.position.x, cam.position.y, cam.position.z, night, this.time, hours, weather?.wind ?? NO_WIND, sim);
     this.country.life.update(dt, cam.position, reach, sim, sim ? this.me(sim).character : null, hours, this.time, weather?.wind ?? NO_WIND, this.effects);
     if (this.software) {
