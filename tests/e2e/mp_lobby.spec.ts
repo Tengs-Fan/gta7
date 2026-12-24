@@ -123,7 +123,7 @@ test.describe('multiplayer lobby', () => {
     test.setTimeout(420_000);
     const server = `127.0.0.1:${MP_PORT}`;
     // A: the mouse.
-    const errorsA = await boot(page, '/?intro=0', { plan: 'bend' });
+    const errorsA = await boot(page, '/?intro=0', { plan: 'city' });
     await page.locator('button[data-id="multiplayer"]').click();
     await expect(page.locator('input[name="mp-server"]')).toHaveValue('ws://localhost:4210');
     await expect(page.locator('input[name="mp-room"]')).toHaveValue('lobby');
@@ -139,7 +139,7 @@ test.describe('multiplayer lobby', () => {
     // B: the keyboard only (arrows, typing, Enter).
     const ctx = await browser.newContext();
     const pageB = await ctx.newPage();
-    const errorsB = await boot(pageB, '/?intro=0', { plan: 'bend' });
+    const errorsB = await boot(pageB, '/?intro=0', { plan: 'city' });
     await pageB.keyboard.press('ArrowDown');
     await pageB.waitForTimeout(150);
     await pageB.keyboard.press('ArrowDown');
