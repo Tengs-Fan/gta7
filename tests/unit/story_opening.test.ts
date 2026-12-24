@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { CameraController } from '../../src/render/camera';
 import { beginOpening, endOpening } from '../../src/sim/missions/opening';
 import { callers } from '../../src/sim/witnesses';
+import { laneDX, laneDZ, laneX, laneZ } from '../../src/world/roads';
 import { input, makeSim, step } from './helpers';
 
 const DT = 1 / 60;
@@ -75,15 +76,20 @@ describe("a new game's opening", () => {
   it('takes the strollers off his stretch of pavement, on the side the lens is, and nobody else', () => {
     const sim = makeSim({ ambient: false, police: false });
     const home = { ...sim.player.pos };
+    const road = sim.roads.nearestLane(home.x, home.z);
+    const lane = { dx: laneDX(road.lane, road.s), dz: laneDZ(road.lane, road.s) };
+    const away = { x: (home.x - laneX(road.lane, road.s)) / road.dist, z: (home.z - laneZ(road.lane, road.s)) / road.dist };
     const put = (along: number, across = 0) => {
-      // (The kerb lane there runs towards -x, and the pavement's far side is -z.)
-      const c = sim.spawnCharacter('civilian', home.x - along, home.z - across);
+      // (Along the kerb lane there, and across to the pavement's far side.)
+      const c = sim.spawnCharacter('civilian', home.x + lane.dx * along + away.x * across, home.z + lane.dz * along + away.z * across);
       c.owner = 'ped';
       return c;
     };
     const [near, behind, far, porch] = [put(6), put(-6), put(24), put(3, 9)];
     expect(beginOpening(sim)).toBe(true);
-    expect([sim.missions.opening!.dx, near.removed, behind.removed, far.removed, porch.removed]).toEqual([-1, true, true, false, false]);
+    const o = sim.missions.opening!;
+    expect(o.dx * lane.dx + o.dz * lane.dz).toBeGreaterThan(0.99);
+    expect([near.removed, behind.removed, far.removed, porch.removed]).toEqual([true, true, false, false]);
     while (sim.missions.opening!.shot === 'bus') step(sim, DT);
     // The cut to the street, from behind him: one coming up from there would be in the lens.
     const [later, ahead] = [put(-7), put(8)];
