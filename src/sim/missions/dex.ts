@@ -317,6 +317,8 @@ function heatwaveCalls(m: MissionCtx, vans: readonly Vehicle[]): { burnt(v: Vehi
     chat: [
       [DEX_PHONE, 'The Tiburones just rang me. They would like to talk about this like adults. I hung up on them.'],
       [DEX_PHONE, 'My mother rang. She can see it from her window. She says happy birthday.'],
+      [DEX_PHONE, 'I have ordered the cake without candles. It seemed tactful.'],
+      [DEX_PHONE, 'The caterer asks if we are still on for Saturday. I told him to look out of the window.'],
     ],
   });
   return {
