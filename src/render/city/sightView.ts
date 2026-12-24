@@ -1,15 +1,15 @@
 // The landmarks (world/sights.ts): each is one mesh, near by its full model and from afar one of some 1,400 triangles
 // (scripts/assets/landmarks), both in one material that draws every surface the models have: weathered concrete with the joints of its
-// castings and the streaks of the rain, stone paving, glass whose rooms are lit by night, steel, water, lines of light and red
+// castings and the streaks of the rain, brick, rubble and slates from the city's scans, copper gone green, stone paving, glass whose rooms are lit by night, steel, water, lines of light and red
 // warning lamps. After dark the tower's lines of light go slowly through a few colours, and what they light goes with them.
 
 import * as THREE from 'three';
 import type { Sight, SightId } from '../../world/sights';
-import { CURB_H } from '../../world/constants';
 import { createGltfLoader, parseGlb } from '../assets/gltf';
 import { NIGHT_HASH, patchBuildingFog, type BuildingUniforms } from './facadeShader';
 import type { NightUniforms } from './shared';
-import { sharedAtlas } from './streetFacade';
+import { assets } from '../assets';
+import { sharedAtlas, streetKitReady } from './streetFacade';
 
 const URLS = import.meta.glob('../../assets/landmarks/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
@@ -84,6 +84,29 @@ uniform float uNight;
 uniform float uOccupancy;
 uniform float uTime;
 uniform float uTower;
+uniform vec3 uWash;
+#ifdef SIGHT_MASONRY
+uniform sampler2D uBrick;
+uniform sampler2D uBrickRelief;
+uniform sampler2D uStone;
+uniform sampler2D uStoneRelief;
+uniform sampler2D uSlate;
+/** The normal n with a scan's relief on it, whose picture lies along uv. */
+vec3 relief( vec3 n, vec3 way, vec2 uv, float strength ) {
+  vec3 q0 = dFdx( - vViewPosition );
+  vec3 q1 = dFdy( - vViewPosition );
+  vec2 s0 = dFdx( uv );
+  vec2 s1 = dFdy( uv );
+  vec3 a = cross( q1, n );
+  vec3 b = cross( n, q0 );
+  vec3 t = a * s0.x + b * s1.x;
+  vec3 u = a * s0.y + b * s1.y;
+  float most = max( dot( t, t ), dot( u, u ) );
+  float k = most == 0.0 ? 0.0 : inversesqrt( most );
+  way = way * 2.0 - 1.0;
+  return normalize( ( t * way.x + u * way.y ) * k * strength + n * way.z );
+}
+#endif
 ${NIGHT_HASH}
 /** How much of a pixel round x lies in the first w of each whole step. */
 float bars( float x, float w ) {
@@ -187,8 +210,29 @@ if ( layer <= 1 ) {
   tone = vec3( 0.35, 0.02, 0.015 );
   sightGlow = vec3( 1.0, 0.045, 0.025 ) * flash * mix( 0.5, 3.6, uNight );
 }
+#ifdef SIGHT_MASONRY
+else if ( layer == 9 ) {
+  // Copper sheet, green where the rain stands on it, browner in its runs.
+  float runs = texture2D( uScan, vSurf * vec2( 0.31, 0.012 ) ).g / 0.242;
+  tone *= vec3( 0.74, 0.8, 0.78 ) * mix( 1.0, runs, 0.5 ) * mix( 1.0, texture2D( uScan, vSurf * 0.05 ).g / 0.242, 0.6 );
+  sightRough = 0.58;
+} else if ( layer >= 8 ) {
+  float streak = texture2D( uScan, vec2( vSurf.x * 0.21, vSurf.y * 0.006 ) ).g / 0.242;
+  float cloud = texture2D( uScan, vSurf * 0.017 + 0.37 ).g / 0.242;
+  if ( layer == 8 ) tone = texture2D( uBrick, vSurf ).rgb * vec3( 1.5, 1.45, 1.4 );
+  else if ( layer == 12 ) tone *= 0.8 * mix( 1.0, texture2D( uBrick, vSurf ).g / 0.1, 0.4 );
+  else if ( layer == 10 ) {
+    vec3 stone = texture2D( uStone, vSurf / 2.2 ).rgb;
+    tone *= mix( vec3( stone.g / 0.231 ), stone / vec3( 0.278, 0.231, 0.152 ), 0.6 );
+    // The rain runs down its towers in dark stripes.
+    tone *= mix( 1.0, smoothstep( 0.72, 1.02, streak ), 0.38 );
+  } else tone *= texture2D( uSlate, vSurf / 4.0 ).g / 0.148 * mix( 1.0, cloud, 0.8 );
+  tone *= mix( 1.0, clamp( streak, 0.6, 1.3 ), 0.3 ) * mix( 1.0, clamp( cloud, 0.6, 1.4 ), 0.5 );
+  if ( layer == 11 ) sightRough = 0.7;
+}
+#endif
 // The building's own light on its walls.
-vec3 wash = mix( vec3( 1.0, 0.8, 0.56 ) * 0.5, towerLight( vOwn.y ) * 0.95, uTower );
+vec3 wash = mix( uWash, towerLight( vOwn.y ) * 0.95, uTower );
 sightGlow += tone * wash * vKind.y * uNight * 1.5;
 diffuseColor.rgb = tone;`;
 
@@ -198,21 +242,35 @@ if ( layer == 5 ) {
   vec2 p = vOwn.xz * 2.1;
   vec2 w = vec2( sin( p.x * 1.3 + uTime * 1.1 ) + sin( p.y * 2.7 - uTime * 1.7 ), sin( p.y * 1.7 + uTime * 1.3 ) + sin( p.x * 2.3 + uTime * 1.9 ) ) * 0.012 / ( 1.0 + away * 0.03 );
   normal = normalize( ( viewMatrix * vec4( normalize( vec3( w.x, 1.0, w.y ) ), 0.0 ) ).xyz );
-}`;
+}
+#ifdef SIGHT_MASONRY
+if ( away < 70.0 && ( layer == 8 || layer == 12 ) ) normal = relief( normal, texture2D( uBrickRelief, vSurf ).xyz, vSurf, 1.0 - away / 70.0 );
+else if ( away < 130.0 && layer == 10 ) normal = relief( normal, texture2D( uStoneRelief, vSurf / 2.2 ).xyz, vSurf, 1.3 * ( 1.0 - away / 130.0 ) );
+#endif`;
 
-function sightMaterial(tower: boolean, of: THREE.Object3D, bu: BuildingUniforms, nu: NightUniforms): THREE.MeshStandardMaterial {
+/** Those of brick and stone; the others are of concrete, and their program does without the scans of these. */
+const MASONRY: ReadonlySet<SightId> = new Set<SightId>(['flatiron', 'market', 'castle']);
+/** The colour of a landmark's own light on its walls (the tower's goes round). */
+const WASH = { warm: new THREE.Vector3(0.5, 0.4, 0.28), white: new THREE.Vector3(0.36, 0.42, 0.52) } as const;
+
+function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUniforms, nu: NightUniforms): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial();
   mat.name = 'landmark';
+  const masonry = MASONRY.has(id);
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uScan: { value: sharedAtlas('tex.concrete_wall_008.albedo', true) }, uNight: nu.night, uOccupancy: nu.occupancy, uTime: nu.time,
-      uTower: { value: tower ? 1 : 0 }, uStep: { value: of.scale.x }, uMid: { value: of.position },
+      uTower: { value: id === 'tower' ? 1 : 0 }, uWash: { value: id === 'dome' ? WASH.white : WASH.warm }, uStep: { value: of.scale.x }, uMid: { value: of.position },
     });
+    if (masonry) {
+      const scan = (name: string) => ({ value: sharedAtlas(`tex.${name}`, true) });
+      Object.assign(shader.uniforms, { uBrick: scan('red_brick_03.albedo'), uBrickRelief: scan('red_brick_03.normal'), uStone: scan('castle_wall_slates.albedo'), uStoneRelief: scan('castle_wall_slates.normal'), uSlate: scan('shingles.albedo') });
+    }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT_BEGIN}`)
       .replace('#include <project_vertex>', VERT_FAR);
-    shader.fragmentShader = '#define GTA7_GLOW_THROUGH_FOG\n' + shader.fragmentShader
+    shader.fragmentShader = '#define GTA7_GLOW_THROUGH_FOG\n' + (masonry ? '#define SIGHT_MASONRY\n' : '') + shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
       .replace('#include <map_fragment>', FRAG_COLOR)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = sightRough;')
@@ -224,7 +282,7 @@ function sightMaterial(tower: boolean, of: THREE.Object3D, bu: BuildingUniforms,
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= vTint.a;\nreflectedLight.indirectSpecular *= mix( 1.0, vTint.a, 0.7 );');
     patchBuildingFog(shader, bu);
   };
-  mat.customProgramCacheKey = () => 'landmark';
+  mat.customProgramCacheKey = () => (masonry ? 'landmark-masonry' : 'landmark');
   return mat;
 }
 
@@ -235,13 +293,14 @@ export class SightViews {
 
   constructor(sights: readonly Sight[], bu: BuildingUniforms, nu: NightUniforms, private readonly software: boolean) {
     this.group.name = 'landmarks';
+    const plain = software || !streetKitReady() || !['castle_wall_slates.albedo', 'castle_wall_slates.normal', 'shingles.albedo'].every((s) => assets.texture(`tex.${s}`));
     for (const sight of sights) {
       const model = models.get(sight.id);
       if (!model) continue;
-      const at = new THREE.Matrix4().makeRotationY(sight.frame.rot).setPosition(sight.frame.x, CURB_H, sight.frame.z);
+      const at = new THREE.Matrix4().makeRotationY(sight.frame.rot).setPosition(sight.frame.x, sight.y, sight.frame.z);
       const put = (of: THREE.Mesh, lod: string): THREE.Mesh => {
         of.updateMatrix();
-        const mat = software ? new THREE.MeshLambertMaterial({ color: 0xa9a49a }) : sightMaterial(sight.id === 'tower', of, bu, nu);
+        const mat = plain ? new THREE.MeshLambertMaterial({ color: 0xa9a49a }) : sightMaterial(sight.id, of, bu, nu);
         const mesh = new THREE.Mesh(of.geometry, mat);
         mesh.name = `landmark-${sight.id}-${lod}`;
         mesh.castShadow = mesh.receiveShadow = !software;

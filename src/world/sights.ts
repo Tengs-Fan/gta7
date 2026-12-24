@@ -1,4 +1,5 @@
-// The city's landmarks: the concrete tower with its pod and the city hall. A plan names the block each stands on and the street
+// The city's landmarks: the concrete tower with its pod, the city hall, the domed stadium, the flatiron with its painted wall, the
+// market hall and the castle on the hill. A plan names the block each stands on and the street
 // it fronts (StreetPlan.sights); here is the ground it needs, what of it is solid and where one can walk on it. Their models are
 // scripts/assets/landmarks/models.py, whose measures these are: x to the right as one stands before it, z out to the street
 // (the models' -y), heights from the pavement. render/city/sightView.ts draws them.
@@ -8,7 +9,7 @@ import { CURB_H } from './constants';
 import { frameAt, localX, localZ, rectCentre, toWorld, type Frame, type PlanRect } from './frame';
 import type { Rect, Side } from './layout';
 
-export type SightId = 'tower' | 'hall';
+export type SightId = 'tower' | 'hall' | 'dome' | 'flatiron' | 'market' | 'castle';
 
 export interface SightPlan {
   id: SightId;
@@ -31,16 +32,19 @@ export interface Sight {
   id: SightId;
   /** Its own frame: the origin in the middle of its ground, z out to the street. */
   frame: Frame;
+  /** The height of the ground it stands on. */
+  y: number;
   ground: PlanRect;
   solids: SightSolid[];
 }
 
 type Spot = readonly [x: number, z: number];
 
-/** The ground each needs along its street and away from it (m), whether it has the block to itself, and what the city puts on it and before it: open spots, trees, lamps, raised beds (from x0 to x1, `deep` out from z). */
-export const SIGHTS: Readonly<Record<SightId, { wide: number; deep: number; alone: boolean; spots: readonly Spot[]; trees: readonly Spot[]; lamps: readonly Spot[]; beds: ReadonlyArray<{ x0: number; x1: number; z: number; deep: number }> }>> = {
-  tower: { wide: 44, deep: 44, alone: false, spots: [], trees: [], lamps: [], beds: [] },
+/** What the map calls each, the ground it needs along its street and away from it (m), whether it has the block to itself, whether it stands in the sharpest corner of its block, and what the city puts on it and before it: open spots, trees, lamps, raised beds (from x0 to x1, `deep` out from z). */
+export const SIGHTS: Readonly<Record<SightId, { name: string; wide: number; deep: number; alone: boolean; corner?: true; spots: readonly Spot[]; trees: readonly Spot[]; lamps: readonly Spot[]; beds: ReadonlyArray<{ x0: number; x1: number; z: number; deep: number }> }>> = {
+  tower: { name: 'Halcyon Tower', wide: 44, deep: 44, alone: false, spots: [], trees: [], lamps: [], beds: [] },
   hall: {
+    name: 'City Hall',
     wide: 66,
     deep: 93,
     alone: true,
@@ -50,24 +54,32 @@ export const SIGHTS: Readonly<Record<SightId, { wide: number; deep: number; alon
     lamps: [[-30.8, 30.7], [-30.8, 18], [30.4, 36], [30.4, 26], [-15.5, 54.8], [-24.5, 63]],
     beds: [{ x0: -13, x1: 5, z: 50.5, deep: 2.4 }, { x0: -13, x1: -4.5, z: 57.5, deep: 2.4 }, { x0: -33, x1: -27, z: 50.5, deep: 2.4 }, { x0: -33, x1: -27, z: 57.5, deep: 2.4 }, { x0: -33, x1: -27, z: 66, deep: 2.4 }],
   },
+  // On the ground the generator gives the bowl.
+  dome: { name: 'Azura Dome', wide: 107.4, deep: 74, alone: false, spots: [], trees: [], lamps: [], beds: [] },
+  flatiron: { name: 'Heron Corner', wide: 27.6, deep: 36, alone: false, corner: true, spots: [], trees: [], lamps: [], beds: [] },
+  market: { name: 'Market Hall', wide: 34, deep: 68, alone: true, spots: [], trees: [[-24, -28], [-24, -17], [-24, -6], [-24, 5], [-24, 16], [-24, 27]], lamps: [[-20.5, -11.5], [-20.5, 10.5]], beds: [] },
+  castle: { name: 'Wrenfield Castle', wide: 45, deep: 31, alone: true, spots: [], trees: [], lamps: [], beds: [] },
 };
+
+/** (The flatiron's ground reaches past its painted wall, so that nothing stands before it.) From where the two walls of the flatiron would meet to the middle of its ground. */
+export const FLATIRON_IN = 22.3;
 
 const TURN: Readonly<Record<Side, number>> = { S: 0, E: Math.PI / 2, N: Math.PI, W: -Math.PI / 2 };
 
 /** The solids of a model, each put down in its own frame. */
 class Solids {
   readonly list: SightSolid[] = [];
-  constructor(private readonly frame: Frame) {}
+  constructor(private readonly frame: Frame, private readonly ground: number) {}
 
   /** `w` by `d` about (x, z), turned by `rot`. */
   box(x: number, z: number, w: number, d: number, y0: number, y1: number, tag: ColliderTag = 'building', rot = 0): void {
     const at = toWorld(this.frame, x, z);
-    this.list.push({ frame: frameAt(0, 0, at.x, at.z, this.frame.rot + rot), rect: { minX: -w / 2, minZ: -d / 2, maxX: w / 2, maxZ: d / 2 }, round: false, y0: CURB_H + y0, y1: CURB_H + y1, tag });
+    this.list.push({ frame: frameAt(0, 0, at.x, at.z, this.frame.rot + rot), rect: { minX: -w / 2, minZ: -d / 2, maxX: w / 2, maxZ: d / 2 }, round: false, y0: this.ground + y0, y1: this.ground + y1, tag });
   }
 
   drum(x: number, z: number, r: number, y0: number, y1: number, tag: ColliderTag = 'building'): void {
     const at = toWorld(this.frame, x, z);
-    this.list.push({ frame: frameAt(0, 0, at.x, at.z, 0), rect: { minX: -r, minZ: -r, maxX: r, maxZ: r }, round: true, y0: CURB_H + y0, y1: CURB_H + y1, tag });
+    this.list.push({ frame: frameAt(0, 0, at.x, at.z, 0), rect: { minX: -r, minZ: -r, maxX: r, maxZ: r }, round: true, y0: this.ground + y0, y1: this.ground + y1, tag });
   }
 }
 
@@ -177,13 +189,125 @@ function hallSolids(s: Solids): void {
   }
 }
 
-/** The landmark on the ground `stand`, whose side `front` lies on its street. */
-export function sightOn(id: SightId, stand: PlanRect, front: Side): Sight {
+// ---------------------------------------------------------------------------
+// The domed stadium: a drum on a superellipse, its roof in steps, a round tower of stairs at each shoulder
+
+const DOME = { a: 48, b: 31.5, wall: 18.4, roofA: 45.4, roofB: 29.6, rise: 24.5 } as const;
+/** How far a superellipse of the stadium's kind reaches across at `t` of its length. */
+const across = (t: number) => Math.max(0, 1 - Math.abs(t) ** 2.7) ** (1 / 2.7);
+
+function domeSolids(s: Solids): void {
+  const { a, b, wall, roofA, roofB, rise } = DOME;
+  const at = (k: number) => {
+    const [c, d] = [Math.cos(k), Math.sin(k)];
+    return { x: 0.985 * a * Math.sign(c) * Math.abs(c) ** (2 / 2.7), z: 0.985 * b * Math.sign(d) * Math.abs(d) ** (2 / 2.7) };
+  };
+  const n = 48;
+  for (let i = 0; i < n; i++) {
+    const [p, q] = [at((2 * Math.PI * i) / n), at((2 * Math.PI * (i + 1)) / n)];
+    const [dx, dz] = [q.x - p.x, q.z - p.z];
+    const len = Math.hypot(dx, dz);
+    // Its outer face on the chord, deep enough to reach what fills the middle.
+    s.box((p.x + q.x) / 2 - (dz / len) * 2.5, (p.z + q.z) / 2 + (dx / len) * 2.5, len, 5, 0, wall, 'building', -Math.atan2(dz, dx));
+  }
+  const slices = 12;
+  for (let i = 0; i < slices; i++) {
+    const [x0, x1] = [-1 + (2 * i) / slices, -1 + (2 * (i + 1)) / slices];
+    const w = across(Math.max(Math.abs(x0), Math.abs(x1)));
+    if (w > 0.05) s.box(((x0 + x1) / 2) * a, 0, (2 * a) / slices, 2 * w * (b - 1.5), 0, wall);
+    // (And across, so that no room is left behind the walls at the two ends.)
+    if (w > 0.05) s.box(0, ((x0 + x1) / 2) * b, 2 * w * (a - 1.5), (2 * b) / slices, 0, wall);
+    const r = across((x0 + x1) / 2);
+    for (const [t0, t1] of [[0, 0.4], [0.4, 0.7], [0.7, 0.9], [0.9, 1]] as const) {
+      const half = roofB * r * Math.sqrt(1 - ((t0 + t1) / 2) ** 2);
+      s.box(((x0 + x1) / 2) * roofA, 0, (2 * roofA) / slices, 2 * half, wall + rise * r * t0, wall + rise * r * t1);
+    }
+  }
+  for (const x of [-0.845, 0.845]) for (const z of [-0.8, 0.8]) s.drum(x * a, z * b, 5.2, 0, 19.6);
+  // The posts of the porch before its doors.
+  for (const x of [-12.4, -6.2, 0, 6.2, 12.4]) s.box(x, 34.75, 0.4, 1.7, 0, 5, 'pillar');
+}
+
+// ---------------------------------------------------------------------------
+// The flatiron: its nose z out to the junction, the painted wall behind
+
+const IRON = { half: (23.2 * Math.PI) / 180, nose: 2.8, at: 15, long: 28.5, top: 20 } as const;
+
+function flatironSolids(s: Solids): void {
+  const { half, nose, at, long, top } = IRON;
+  const [c, d] = [Math.cos(half), Math.sin(half)];
+  // The two walls from the nose's round back to the painted one, and what lies between them.
+  const back = at + nose * d - long * c;
+  for (const side of [-1, 1]) {
+    const mid = { x: nose * c + (long / 2) * d, z: at + nose * d - (long / 2) * c };
+    s.box(side * (mid.x - 0.75 * c), mid.z - 0.75 * d, 1.5, long, 0, top, 'building', -side * half);
+  }
+  const steps = 6;
+  for (let i = 0; i < steps; i++) {
+    const [z0, z1] = [back + ((at - back) * i) / steps, back + ((at - back) * (i + 1)) / steps];
+    const w = nose * c + ((at + nose * d - z1) * d) / c;
+    s.box(0, (z0 + z1) / 2, 2 * w, z1 - z0, 0, top);
+    if (i < steps - 1) s.box(0, (z0 + z1) / 2, 2 * w - 1, z1 - z0, top, top + 4.5);
+  }
+  s.drum(0, at, nose, 0, top);
+  s.drum(0, at, nose + 0.5, top, top + 5);
+  s.drum(0, at, nose / 2, top + 5, top + 8);
+  for (const [x, z] of [[-7, -7.5], [7, -7.5], [0, -1]] as const) s.box(x, z, 1.5, 1.1, top + 4.5, top + 6.7);
+}
+
+// ---------------------------------------------------------------------------
+// The market hall: its long sides under awnings, its gables to the front and the back
+
+const MARKET = { half: 14.5, long: 32.3, eave: 8.6, ridge: 15.6 } as const;
+
+function marketSolids(s: Solids): void {
+  const { half, long, eave, ridge } = MARKET;
+  s.box(0, 0, 2 * half, 2 * long, 0, eave);
+  const steps = 4;
+  for (let i = 0; i < steps; i++) {
+    const [t0, t1] = [i / steps, (i + 1) / steps];
+    s.box(0, 0, 2 * half * (1 - (t0 + t1) / 2), 2 * long - 1, eave + (ridge - eave) * t0, eave + (ridge - eave) * t1);
+  }
+  s.box(0, 0, 6.6, 2 * long - 8, ridge - 1, ridge + 1.6);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) s.drum(x * 14.2, z * 32, 1.75, 0, 13.4);
+}
+
+// ---------------------------------------------------------------------------
+// The castle: the great house and its wings, its towers, the open gatehouse before its door, the balustrade round its terrace
+
+function castleSolids(s: Solids): void {
+  // [from x, to x, from z, to z, its walls' height, its roof's], each roof in two steps along x or z.
+  for (const [x0, x1, z0, z1, wall, roof, along] of [
+    [-9, 13, -12, 1, 11.4, 7.6, 'x'], [13, 21.5, -13.5, -1.5, 8.6, 5.4, 'z'], [-18.5, -9, -13, -1.5, 8, 5.2, 'x'], [6.2, 12.4, 1, 4.6, 11.4, 4.8, 'z'],
+  ] as const) {
+    const [x, z, w, d] = [(x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0];
+    s.box(x, z, w, d, 0, wall);
+    for (const [k, y0, y1] of [[0.7, 0, 0.5], [0.25, 0.5, 1]] as const) s.box(x, z, along === 'x' ? w : w * k, along === 'x' ? d * k : d, wall + roof * y0, wall + roof * y1);
+  }
+  for (const [x, z, r, y0, y1] of [[-11.2, 3.2, 3.9, 0, 15.6], [-11.2, 3.2, 2.4, 15.6, 20], [15.2, 2.2, 4, 0, 22.3], [18.6, 3.9, 1.35, 0, 23.4], [-7, 2, 1.1, 0, 17], [-18, -1.2, 4, 0, 7]] as const) s.drum(x, z, r, y0, y1);
+  // The gatehouse: walls at its corners, all of them under one roof.
+  for (const x of [-3.8, 3.2]) s.box(x, 11.2, 1.6, 0.8, 0, 4.9);
+  for (const x of [-4.2, 3.6]) {
+    s.box(x, 10.25, 0.8, 2.7, 0, 4.9);
+    s.box(x, 2.35, 0.8, 2.7, 0, 4.9);
+  }
+  s.box(-0.3, 6.3, 8.6, 10.6, 4.9, 7.4);
+  for (const [xa, za, xb, zb] of [[-22, 15, -7.5, 15], [6.9, 15, 22, 15], [22, 15, 22, 0], [-22, 4, -22, 15]] as const) {
+    // (0.35 m thick, within its line.)
+    const [w, d] = [Math.abs(xb - xa), Math.abs(zb - za)];
+    s.box((xa + xb) / 2 - (w ? 0 : Math.sign(xa) * 0.17), (za + zb) / 2 - (w ? 0.17 : 0), w || 0.36, d || 0.36, 0, 1.05, 'wall');
+  }
+}
+
+const SOLIDS: Readonly<Record<SightId, (s: Solids) => void>> = { tower: towerSolids, hall: hallSolids, dome: domeSolids, flatiron: flatironSolids, market: marketSolids, castle: castleSolids };
+
+/** The landmark on the ground `stand`, whose side `front` lies on its street, at the height `y`. */
+export function sightOn(id: SightId, stand: PlanRect, front: Side, y = CURB_H): Sight {
   const c = rectCentre(stand.frame, stand);
   const frame = frameAt(0, 0, c.x, c.z, stand.frame.rot + TURN[front]);
-  const s = new Solids(frame);
-  (id === 'tower' ? towerSolids : hallSolids)(s);
-  return { id, frame, ground: stand, solids: s.list };
+  const s = new Solids(frame, y);
+  SOLIDS[id](s);
+  return { id, frame, y, ground: stand, solids: s.list };
 }
 
 /** The height of what one walks on up on the landmark at the world's (x, z), the hall's stair and its podium's roof; -Infinity elsewhere. */

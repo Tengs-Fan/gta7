@@ -36,19 +36,21 @@ const of = (id: string) => layout.sights.find((s) => s.id === id)!;
 
 describe('landmarks', () => {
   it('stand on the Lakefront only', () => {
-    expect(layout.sights.map((s) => s.id).sort()).toEqual(['hall', 'tower']);
+    expect(layout.sights.map((s) => s.id).sort()).toEqual(['castle', 'dome', 'flatiron', 'hall', 'market', 'tower']);
     expect(new StaticWorld(undefined, streetPlan()).layout.sights).toEqual([]);
   });
 
   it('stand on their own ground, clear of houses, garages, props and streets', () => {
     for (const s of layout.sights) {
-      const { wide, deep } = SIGHTS[s.id];
+      const { wide, deep, corner, trees, lamps } = SIGHTS[s.id];
       const own = (x: number, z: number, by = 0) => Math.abs(localX(s.frame, x, z)) < wide / 2 - by && Math.abs(localZ(s.frame, x, z)) < deep / 2 - by;
       for (let lx = -wide / 2 + 0.5; lx < wide / 2; lx += 1) for (let lz = -deep / 2 + 0.5; lz < deep / 2; lz += 1) {
         const p = toWorld(s.frame, lx, lz);
-        expect(world.roads.isOnRoad(p.x, p.z)).toBe(false);
+        // (The flatiron's ground is a wedge of its box.)
+        if (!corner) expect(world.roads.isOnRoad(p.x, p.z)).toBe(false);
       }
       for (const b of [...layout.buildings, ...layout.garages]) {
+        if (s.id === 'dome' && 'special' in b && b.special === 'stadium') continue;
         const c = rectCentre(b.frame, b.rect);
         expect(own(c.x, c.z)).toBe(false);
         for (const [x, z] of [[b.rect.minX, b.rect.minZ], [b.rect.maxX, b.rect.minZ], [b.rect.minX, b.rect.maxZ], [b.rect.maxX, b.rect.maxZ]] as const) {
@@ -57,9 +59,9 @@ describe('landmarks', () => {
         }
       }
       const inside = layout.props.filter((p) => own(p.x, p.z, 0.3));
-      expect(inside.length).toBe([...SIGHTS[s.id].trees, ...SIGHTS[s.id].lamps].filter(([, z]) => z < deep / 2).length);
+      if (!corner) expect(inside.map((p) => p.kind).sort()).toEqual([...trees.map((p) => ({ p, kind: 'tree' })), ...lamps.map((p) => ({ p, kind: 'lamp' }))].filter(({ p: [x, z] }) => Math.abs(x) < wide / 2 && z < deep / 2).map((q) => q.kind).sort());
       // What stands before its ground is off the pavement, too, and clear of the street.
-      for (const [x, z] of [...SIGHTS[s.id].trees, ...SIGHTS[s.id].lamps]) {
+      for (const [x, z] of [...trees, ...lamps]) {
         const p = toWorld(s.frame, x, z);
         for (let a = 0; a < 8; a++) expect(world.roads.isOnRoad(p.x + 3 * Math.cos(a), p.z + 3 * Math.sin(a))).toBe(false);
       }
@@ -68,6 +70,7 @@ describe('landmarks', () => {
         if (q.round) continue;
         const p = toWorld(q.frame, x, z);
         expect(own(p.x, p.z, -0.1)).toBe(true);
+        expect(world.roads.isOnRoad(p.x, p.z)).toBe(false);
       }
     }
   });
@@ -83,6 +86,37 @@ describe('landmarks', () => {
       expect(world.grid.lineOfSight(at.x, y, at.z, back.x, y, back.z, world.scratchHit)).toBe(false);
       if (r < 5) expect(world.grid.lineOfSight(from.x, y, from.z, to.x, y, to.z, world.scratchHit)).toBe(y > 200);
     }
+  });
+
+  it('have no room behind their walls, and stand on their ground', () => {
+    // (The hall's podium and the castle's terrace are walked on.) Nobody fits in anywhere within these outlines, a step in from the walls.
+    const within: Array<[string, (x: number, z: number) => boolean]> = [
+      ['dome', (x, z) => Math.abs(x / 46) ** 2.7 + Math.abs(z / 29.5) ** 2.7 < 1],
+      ['flatiron', (x, z) => z > -9 && z < 16 && Math.abs(x) < 1.5 + (16 - z) * 0.41],
+      ['market', (x, z) => Math.abs(x) < 14 && Math.abs(z) < 32],
+    ];
+    for (const [id, inside] of within) {
+      const s = of(id);
+      for (let x = -48; x <= 48; x += 0.5) for (let z = -33; z <= 33; z += 0.5) {
+        if (!inside(x, z)) continue;
+        const p = toWorld(s.frame, x, z);
+        expect(world.isFree(p.x, p.z, 0.3), `${id} at ${x}, ${z}`).toBe(false);
+      }
+    }
+    const c = of('castle');
+    for (const [x, z] of [[-22, -15], [22, -15], [22, 15], [-22, 15], [0, 0]] as const) {
+      const p = toWorld(c.frame, x, z);
+      expect(Math.abs(world.groundHeight(p.x, p.z) - c.y)).toBeLessThan(0.05);
+    }
+  });
+
+  it('let one up the path through the castle gate to its door', () => {
+    const c = of('castle');
+    const at = walk(toWorld(c.frame, 0, 30), [toWorld(c.frame, -0.3, 14), toWorld(c.frame, -0.3, 0)]);
+    const z = localZ(c.frame, at.x, at.z);
+    expect(z).toBeGreaterThan(1);
+    expect(z).toBeLessThan(2);
+    expect(at.y).toBeCloseTo(c.y, 1);
   });
 
   it('leave the open spots of their square free', () => {

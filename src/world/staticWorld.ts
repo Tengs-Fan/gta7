@@ -112,7 +112,9 @@ export class StaticWorld {
   private buildColliders(): void {
     const g = this.grid;
     const country = this.layout.country;
-    for (const b of this.layout.buildings.slice(0, country.firstBuilding)) this.addBuilding(b);
+    // (The dome over the bowl has its own solids.)
+    const dome = this.layout.sights.some((s) => s.id === 'dome');
+    for (const b of this.layout.buildings.slice(0, country.firstBuilding)) if (!dome || b.special !== 'stadium') this.addBuilding(b);
     for (const gar of this.layout.garages.slice(0, country.firstGarage)) this.addGarage(gar);
     const parapets = this.layout.parapets;
     const props = this.layout.props;

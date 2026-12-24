@@ -17,12 +17,12 @@ import {
 import { dockFence } from './dockFence';
 import { buildOffshore, type Offshore } from './offshore';
 import { streetPlan } from './streetPlan';
-import { layRows, standOn, type Parcel } from './rows';
+import { layRows, sharpestCorner, standOn, type Parcel } from './rows';
 import { layGreens } from './greens';
 import { layWedges } from './wedges';
-import { SIGHTS, sightOn, type Sight } from './sights';
+import { FLATIRON_IN, SIGHTS, sightOn, type Sight } from './sights';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
-import { HEAD_BROW, settleTerrain, type Rise } from './terrain';
+import { HEAD_BROW, riseAt, settleTerrain, type Rise } from './terrain';
 
 export interface Rect {
   minX: number;
@@ -820,6 +820,12 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standi
   buildOffshore(layout);
   buildMonorail(layout);
   settleTerrain(layout);
+  for (const block of layout.blocks) {
+    const stand = castleStand(layout, block);
+    if (!stand) continue;
+    const c = rectCentre(stand.frame, stand);
+    layout.sights.push(sightOn('castle', stand, 'S', CURB_H + riseAt(layout.rises, c.x, c.z)));
+  }
   buildCountry(layout);
   layout.firstQuaySignal = layout.props.length;
   layout.props.push(...quaySignals);
@@ -1355,6 +1361,20 @@ function rowFootprint(row: Parcel, setback: number, beside: number, rng: Rng): R
 /** The least side (m) of a parcel within a block that cars are parked on. */
 const COURT_PARKING = 15;
 
+/** The ground of the flatiron, its front (S in its own frame) out to the junction at the block's sharpest corner. */
+function cornerStand(sides: readonly FaceSide[], wide: number, deep: number): PlanRect {
+  const { x, z, rot } = sharpestCorner(sides);
+  return planRect(frameAt(0, 0, x - FLATIRON_IN * Math.sin(rot), z - FLATIRON_IN * Math.cos(rot), rot), mkRect(-wide / 2, -deep / 2, wide / 2, deep / 2));
+}
+
+/** The castle's ground in the middle of a park, on top of its hill, on a plan that has it there. */
+function castleStand(layout: CityLayout, block: Block): PlanRect | null {
+  if (!layout.plan.sights?.some((s) => s.id === 'castle' && inBlock(block, s))) return null;
+  const { wide, deep } = SIGHTS.castle;
+  const [cx, cz] = [rectCX(block.lot), rectCZ(block.lot)];
+  return planRect(block.frame, mkRect(cx - wide / 2, cz - deep / 2, cx + wide / 2, cz + deep / 2));
+}
+
 /** Lays a block out in rows along its streets, round what has a place of its own on it; whether it did. */
 function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): boolean {
   const sights = (layout.plan.sights ?? []).filter((s) => inBlock(block, s));
@@ -1364,9 +1384,9 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
   const drives = (layout.plan.drives ?? []).filter((d) => within.contains(d.pts[d.pts.length - 2]!, d.pts[d.pts.length - 1]!));
   const { sides } = layout.shape!.faceOfBlock(block);
   const taken: PlanRect[] = [];
+  let bowl: PlanRect | null = null;
   if (inBlock(block, STADIUM_BLOCK)) {
     // The bowl as large as it goes.
-    let bowl: PlanRect | null = null;
     for (let deep = rectD(block.lot); !bowl; deep -= 2) bowl = standOn(block.outline, sides, 'N', 1.45 * deep, deep);
     const before = marks(layout);
     buildStadium(layout, { ...block, frame: bowl.frame, lot: mkRect(bowl.minX, bowl.minZ, bowl.maxX, bowl.maxZ) }, rng);
@@ -1374,15 +1394,19 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
     taken.push(bowl);
   }
   for (const { id, front } of sights) {
-    const { wide, deep, alone, spots, trees, lamps } = SIGHTS[id];
+    if (id === 'dome') {
+      layout.sights.push(sightOn(id, bowl!, front));
+      continue;
+    }
+    const { wide, deep, alone, corner, spots, trees, lamps } = SIGHTS[id];
     // Along the street it fronts, or, on a block that street runs aslant past, in the middle of the block's lot.
     const along = front === 'N' || front === 'S' ? [wide, deep] : [deep, wide];
     const { lot } = block;
-    const stand = standOn(block.outline, sides, front, wide, deep, taken)
+    const stand = (corner ? cornerStand(sides, wide, deep) : standOn(block.outline, sides, front, wide, deep, taken))
       ?? (alone && rectW(lot) >= along[0]! && rectD(lot) >= along[1]! ? planRect(block.frame, mkRect(rectCX(lot) - along[0]! / 2, rectCZ(lot) - along[1]! / 2, rectCX(lot) + along[0]! / 2, rectCZ(lot) + along[1]! / 2)) : null);
     if (!stand) throw new Error(`No room for ${id}`);
     taken.push(stand);
-    layout.ground.push({ frame: stand.frame, rect: mkRect(stand.minX, stand.minZ, stand.maxX, stand.maxZ), kind: 'plaza' });
+    if (!corner) layout.ground.push({ frame: stand.frame, rect: mkRect(stand.minX, stand.minZ, stand.maxX, stand.maxZ), kind: 'plaza' });
     const sight = sightOn(id, stand, front);
     layout.sights.push(sight);
     const before = marks(layout);
@@ -1781,8 +1805,9 @@ function buildPark(layout: CityLayout, block: Block, rng: Rng): void {
   layout.ground.push({ frame: IDENTITY, rect: mkRect(cx - pw, lot.minZ, cx + pw, lot.maxZ), kind: 'plaza' });
   layout.ground.push({ frame: IDENTITY, rect: mkRect(lot.minX, cz - pw, cx - pw, cz + pw), kind: 'plaza' });
   layout.ground.push({ frame: IDENTITY, rect: mkRect(cx + pw, cz - pw, lot.maxX, cz + pw), kind: 'plaza' });
-  addProp(layout, 'fountain', cx, cz, 0, 1);
-  for (let i = 0; i < 4; i++) {
+  const castle = castleStand(layout, block);
+  if (!castle) addProp(layout, 'fountain', cx, cz, 0, 1);
+  for (let i = 0; i < 4 && !castle; i++) {
     const a = (i * Math.PI) / 2 + Math.PI / 4;
     addProp(layout, 'bench', cx + Math.cos(a) * 7.5, cz + Math.sin(a) * 7.5, -a + Math.PI / 2, 1);
   }
@@ -1803,7 +1828,9 @@ function buildPark(layout: CityLayout, block: Block, rng: Rng): void {
       if (placed.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 25)) continue;
       if ((spot.x - x) ** 2 + (spot.z - z) ** 2 < 3 * 3) continue;
       placed.push({ x, z });
-      addProp(layout, rng.chance(0.8) ? 'tree' : 'bush', x, z, rng.range(0, 6.28), rng.range(0.85, 1.35));
+      const grown = [rng.chance(0.8) ? 'tree' : 'bush', rng.range(0, 6.28), rng.range(0.85, 1.35)] as const;
+      // (Clear of the castle's walls, crowns and all.)
+      if (!castle || !inPlanRect(IDENTITY, castle, x, z, 4)) addProp(layout, grown[0], x, z, grown[1], grown[2]);
     }
     layout.openSpots.push({ ...spot, district: 'park' });
   }
