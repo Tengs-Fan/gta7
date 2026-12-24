@@ -268,9 +268,9 @@ const SMOKERS = 0.45;
 /** Of the passers-by on a stretch with a post that wants someone, this share stop at it. */
 const POST_TAKE = 0.5;
 /** The share of the posts wanted at the height of the day, and the least at night. */
-const POST_SHARE = { wall: 0.22, bus: 0.6, work: 0.45 } as const;
+const POST_SHARE = { wall: 0.22, bus: 0.6, work: 0.7 } as const;
 /** The docks' containers have somebody at work at their doors, up to this far (m) from the pavement, so far out from them. */
-const WORK_LINE = 16;
+const WORK_LINE = 32;
 const WORK_OUT = 0.55;
 const POST_NIGHT = 0.25;
 
