@@ -23,9 +23,9 @@ export const SEARCHLIGHT_COLOR = new THREE.Color(0.86, 0.94, 1);
 export const SEARCHLIGHT = 6.5;
 /**
  * The share of its light a floodlight has where no street lamp shines. The night's exposure is fixed, and an eye's is not:
- * on a dark pavement a fifth is as plain a circle as the whole under a lamp, where the whole would double the frame's light.
+ * on a dark pavement a good third is as plain a circle as the whole under a lamp, where the whole would double the frame's light.
  */
-export const FLOOD_DARK = 0.18;
+export const FLOOD_DARK = 0.37;
 /** A street lamp counts whole within the first of these distances (m) of the circle's middle, and not at all past the second. */
 const LAMP_NEAR = 5;
 const LAMP_FAR = 16;

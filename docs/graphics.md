@@ -445,7 +445,7 @@ The police helicopter's searchlight is a real spot light on Medium and High (`Fl
 It is one light for the whole city: whatever wants to throw it offers itself each frame (`offer`), and the nearest to the camera gets it, so other floodlights can use it without a new light in the shaders.
 While nobody throws it, it is dark and the patched spot loop passes over it (`skipUnlit`).
 A roof keeps it off what is under it, by the share of the circle that lies under one (`rainCover.ts`), and on wet roads it is up to 1.9 times stronger, because a wet road gives less of it back.
-Its strength follows the street lamps' light on the ground it falls on: whole under a lamp, 0.18 of that where none shines (`FLOOD_DARK`), because the night's exposure is fixed and the whole on a dark, pale pavement more than doubles the frame's mean brightness.
+Its strength follows the street lamps' light on the ground it falls on: whole under a lamp, 0.37 of that where none shines (`FLOOD_DARK`), because the night's exposure is fixed and the whole on a dark, pale pavement more than doubles the frame's mean brightness.
 The beam in the air shows in rain and haze only.
 On Low the pool painted on the road stays.
 

@@ -55,7 +55,17 @@ test.describe('GTA 7 police', () => {
       null,
       { timeout: 30_000 },
     );
-    const lit = await page.evaluate(() => (window as Api).__gta7.samplePixels().mean);
+    const { lit, clipped } = await page.evaluate(() => {
+      const g = (window as Api).__gta7;
+      const mean = g.samplePixels().mean as number;
+      // (The frame just drawn, before the browser takes it: the share of its pixels that are white.)
+      const gl = g.game.renderer.renderer.getContext() as WebGL2RenderingContext;
+      const px = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+      gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      let n = 0;
+      for (let i = 0; i < px.length; i += 4) if (Math.min(px[i]!, px[i + 1]!, px[i + 2]!) >= 250) n++;
+      return { lit: mean, clipped: (n * 4) / px.length };
+    });
     const dark = await page.evaluate(() => {
       const g = (window as Api).__gta7;
       const m = g.game.renderer.markers;
@@ -77,8 +87,10 @@ test.describe('GTA 7 police', () => {
     });
     // The light adds a little, and never blacks the frame out (a NaN in the beam would, through the bloom).
     expect(lit).toBeGreaterThanOrEqual(dark - 1);
-    // (A street at night is a mean of 37 of 255 here; with the pool of light round the player it is 51.)
-    expect(lit).toBeLessThanOrEqual(dark * 1.5 + 1);
+    // (A street at night is a mean of 37 of 255 here; with the circle of light round the player it is about 63.)
+    expect(lit).toBeLessThanOrEqual(dark * 1.75 + 1);
+    // Washed out is white: what stands in the light keeps its colour.
+    expect(clipped).toBeLessThanOrEqual(0.02);
     expect(errors).toEqual([]);
   });
 });
