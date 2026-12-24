@@ -32,6 +32,9 @@ export type CharacterRole = 'player' | 'civilian' | 'cop' | 'swat' | 'gang' | 'm
 export const CHARACTER_ACTS = ['none', 'duck', 'film', 'gawk', 'help', 'call', 'lean', 'smoke', 'wait', 'work', 'pint', 'whiskey'] as const;
 export type CharacterAct = (typeof CHARACTER_ACTS)[number];
 
+/** Numbers from here on, in place of a prop's (Character.seatProp), are seats of stone: a landmark's, solid under the tag 'bench'. */
+export const STONE_SEATS = 2e6;
+
 export type CharState = 'normal' | 'knocked' | 'dead' | 'inVehicle' | 'entering' | 'swimming';
 
 /** A vehicle's headlight switch: `auto` follows the dark. */
