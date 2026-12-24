@@ -32,7 +32,7 @@ const WALL_LAMP_LIGHT = 80;
 const FOUNTAIN_LIGHT = [27, 26, 22] as const;
 const CAFE_LIGHT = [15, 11, 6] as const;
 /** A string of nine bulbs, and how high over the lane its middle hangs (m). */
-const STRING_LIGHT = [34, 23, 12] as const;
+const STRING_LIGHT = [15, 10, 5] as const;
 const STRING_Y = 4.5;
 
 /** The lanterns, the lit fountains and the cafe on Civic Plaza (render/city/parks.ts sets its tables 16 to 19.4 m either side of the fountain). */

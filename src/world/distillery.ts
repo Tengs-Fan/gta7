@@ -28,7 +28,7 @@ export interface Distillery {
   benches: Array<{ x: number; z: number; rot: number }>;
   /** Where along the lane a string of lamps hangs across it. */
   strings: number[];
-  /** Lamps on the piers beside the doors, on the lane's one side or the other (the way out from the wall along x). */
+  /** Lamps on the piers beside every other door, on the lane's one side or the other (the way out from the wall along x). */
   lamps: Array<{ x: number; z: number; out: 1 | -1 }>;
 }
 
@@ -81,7 +81,7 @@ export function distilleryOn(block: Block): { plan: Distillery; sheds: Building[
     const n = Math.max(2, Math.round((r.maxZ - r.minZ) / SHED_BAY));
     const step = (r.maxZ - r.minZ) / n;
     // The bays count to the right as the lane sees the wall.
-    return Array.from({ length: n }, (_, i) => i).filter(doorBay).map((i) => ({ x: (out > 0 ? r.maxX : r.minX) + out * SHED_PIER, z: out > 0 ? r.maxZ - i * step : r.minZ + i * step, out }) as const);
+    return Array.from({ length: n }, (_, i) => i).filter((i) => doorBay(i) && i % 2 === 1).map((i) => ({ x: (out > 0 ? r.maxX : r.minX) + out * SHED_PIER, z: out > 0 ? r.maxZ - i * step : r.minZ + i * step, out }) as const);
   });
   return {
     sheds,
