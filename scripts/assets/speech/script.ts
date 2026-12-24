@@ -54,6 +54,8 @@ export const CAST = {
   teo: 'am_puck,am_liam',
   marisol: 'af_bella,af_river',
   pepe: 'am_santa,am_michael',
+  // Wheels' man with the cake (missions/walt.ts).
+  walt: 'bm_lewis,am_santa',
   trish: 'af_kore',
   reader: 'af_alloy',
   // The Las Lomas County Sheriff's dispatcher (src/sim/dispatch.ts SHERIFF).
@@ -102,6 +104,7 @@ export const SPEAKERS: Readonly<Record<string, Role>> = {
   Teo: 'teo',
   Marisol: 'marisol',
   Pepe: 'pepe',
+  Walt: 'walt',
   'Commuter': 'commuter',
   'Tourist': 'tourist',
   'Local': 'local',

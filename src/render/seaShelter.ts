@@ -6,8 +6,11 @@
 
 import { DECK_SLAB, WATER_Y } from '../world/constants';
 import { LAKE_RECTS } from '../world/country';
+import { inPlanRect, worldBounds } from '../world/frame';
+import { waterAt } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { seaDepthCpu, type CountyShore } from './sea';
+import { seaShore } from './seaShore';
 import { SURF_GAMMA, WAVES, type ShelterMap } from './waves';
 
 /** The lattice's spacing (m), and how far (m) it reaches past the world's bounds into the open sea. */
@@ -60,6 +63,7 @@ const smooth = (a: number, b: number, x: number): number => {
 export function bakeSeaShelter(world: StaticWorld, county: CountyShore): ShelterMap {
   const layout = world.layout;
   const b = layout.bounds;
+  const shore = seaShore(layout);
   const cell = SHELTER_CELL;
   const minX = Math.floor((b.worldMinX - SHELTER_MARGIN) / cell) * cell;
   const minZ = Math.floor((b.worldMinZ - SHELTER_MARGIN) / cell) * cell;
@@ -81,20 +85,22 @@ export function bakeSeaShelter(world: StaticWorld, county: CountyShore): Shelter
         depth[k] = WATER_Y - g;
         land[k] = 1;
       } else {
-        depth[k] = seaDepthCpu(b, x, z, county);
+        depth[k] = seaDepthCpu(shore, x, z, county);
       }
     }
   }
   // Every lattice point a deck covers any of, so a slip narrower than a cell still counts.
   const cells = (lo: number, hi: number, min: number, count: number): [number, number] => [Math.max(0, Math.floor((lo - min) / cell)), Math.min(count - 1, Math.floor((hi - min) / cell))];
   for (const d of layout.decks) {
-    const [i0, i1] = cells(d.rect.minX, d.rect.maxX, minX, nx);
-    const [j0, j1] = cells(d.rect.minZ, d.rect.maxZ, minZ, nz);
+    const box = worldBounds(d.frame, d.rect);
+    const [i0, i1] = cells(box.minX, box.maxX, minX, nx);
+    const [j0, j1] = cells(box.minZ, box.maxZ, minZ, nz);
     const clearance = d.y - DECK_SLAB - WATER_Y - DECK_MARGIN;
     const piers = !d.bridge && d.name !== 'Marina';
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const k = j * nx + i;
+        if (d.frame.rot !== 0 && !inPlanRect(d.frame, d.rect, minX + (i + 0.5) * cell, minZ + (j + 0.5) * cell, cell / 2)) continue;
         if (piers ? Math.min(STORM_CREST, SURF_GAMMA * depth[k]!) > clearance : depth[k]! > DECK_WALL_DEPTH) (piers ? deckSeed : seed)[k] = 1;
       }
     }
@@ -126,6 +132,12 @@ export function bakeSeaShelter(world: StaticWorld, county: CountyShore): Shelter
     const [i0, i1] = cells(r.minX + cell / 2, r.maxX - cell / 2, minX, nx);
     const [j0, j1] = cells(r.minZ + cell / 2, r.maxZ - cell / 2, minZ, nz);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) seed[j * nx + i] = 1;
+  }
+  // On a plan the city's water has no rectangles: every lattice point of it is asked for.
+  if (layout.shape) for (const w of layout.water) {
+    const [i0, i1] = cells(w.bounds.minX, w.bounds.maxX, minX, nx);
+    const [j0, j1] = cells(w.bounds.minZ, w.bounds.maxZ, minZ, nz);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (waterAt(layout, minX + (i + 0.5) * cell, minZ + (j + 0.5) * cell) === w) seed[j * nx + i] = 1;
   }
   const dist = chamfer(seed, nx, nz, cell);
   const deckDist = chamfer(deckSeed, nx, nz, cell);

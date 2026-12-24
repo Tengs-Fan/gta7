@@ -1,10 +1,10 @@
 // Between neighbours in a bent row: the strips of wall that close the slits (src/render/city/joints.ts), and the party walls
-// (src/render/city/party.ts).
+// (src/world/backs.ts).
 
 import { describe, expect, it } from 'vitest';
 import { joints } from '../../src/render/city/joints';
-import { partyWalls } from '../../src/render/city/party';
 import { GeoBuilder } from '../../src/render/geo';
+import { partyWalls } from '../../src/world/backs';
 import { inPlanRect, toWorld } from '../../src/world/frame';
 import { generateCity } from '../../src/world/layout';
 import { streetPlan } from '../../src/world/streetPlan';

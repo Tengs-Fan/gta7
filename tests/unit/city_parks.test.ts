@@ -80,9 +80,9 @@ describe('the parks', () => {
     expect(geo.drawRange.count).toBe(0);
     const spots = [
       ...plan.map((a) => ({ name: a.zone, x: (a.beds[0]!.line[0]![0] + a.beds[0]!.line[1]![0]) / 2, z: (a.beds[0]!.line[0]![1] + a.beds[0]!.line[1]![1]) / 2 })),
-      ...[...new Set(promenadePlan(W).panels.map((p) => p.strip))].map((s, k) => {
+      ...[...new Set(promenadePlan(W).panels.map((p) => p.strip))].filter((s) => promenadePlan(W).panels.filter((q) => q.strip === s && q.kind === 'tree').length > 3).map((s, k) => {
         const p = promenadePlan(W).panels.filter((q) => q.strip === s && q.kind === 'tree')[3]!;
-        return { name: `promenade ${k}`, x: (p.rect.minX + p.rect.maxX) / 2, z: (p.rect.minZ + p.rect.maxZ) / 2 };
+        return { name: `promenade ${k}`, ...p.band.at((p.band.to - p.band.from) / 2, (p.band.near + p.band.far) / 2) };
       }),
     ];
     const pos = geo.getAttribute('position');
@@ -117,14 +117,15 @@ describe('the promenade', () => {
     expect(panels.filter((p) => p.kind === 'lawn').length).toBeGreaterThan(20);
     expect(racks.length).toBeGreaterThan(5);
     expect(rails.length).toBeGreaterThan(200);
-    for (const p of panels) for (const x of [p.rect.minX, (p.rect.minX + p.rect.maxX) / 2, p.rect.maxX]) for (const z of [p.rect.minZ, p.rect.maxZ]) {
+    for (const { band } of panels) for (const f of [0, 0.5, 1]) for (const d of [band.near, band.far]) {
+      const { x, z } = band.at((band.to - band.from) * f, d);
       const why = rules.violation({ x, z, rot: 0, hx: 0.1, hz: 0.1, back: false });
       if (why) expect(why).toMatch(/^prop \d+ tree$/);
       expect(W.isOnRoad(x, z)).toBe(false);
       expect(W.waterDepth(x, z)).toBeLessThan(0);
     }
-    for (const { strip, a, d } of rails) {
-      const [x, z] = strip.at(a, d);
+    for (const [a, b] of rails) {
+      const [x, z] = [(a.x + b.x) / 2, (a.z + b.z) / 2];
       expect(W.waterDepth(x, z)).toBeLessThan(0);
       for (const r of L.ramps) expect(Math.hypot(r.x - x, r.z - z)).toBeGreaterThan(8);
     }

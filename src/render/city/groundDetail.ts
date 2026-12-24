@@ -5,7 +5,7 @@
 // Discrete things are placed by an integer hash (gU3, mirrored by groundHash), so every GPU and every client draws the
 // same pattern; all of it is world-space and read from uniforms and attributes, so nothing is computed per frame.
 
-import { BEACH_W, CROSSWALK_W, LANE_W, SIDEWALK_W } from '../../world/constants';
+import { BEACH_W, CROSSWALK_W, CURB_H, LANE_W, SAND_DROP, SIDEWALK_W } from '../../world/constants';
 import { worldX, worldZ, type Frame } from '../../world/frame';
 import type { Street } from '../../world/streets';
 import { streetAt, streetFrom, streetTo } from './shapes';
@@ -312,7 +312,7 @@ export function cityRoadGlsl(): string {
     float bd = min( bhx - abs( bp.x ), bhz - abs( bp.y ) );
     float bseam = gBand( bd - 0.09, 0.08, gpx );
     float btone = mix( 0.84, 1.08, boxTone );
-    float box = ( 1.0 + 0.1 * ( bwheel.x + bwheel.y ) - 0.17 * ( bmid.x * ( 0.55 + 0.9 * bst ) + bmid.y * ( 0.55 + 0.9 * bst2 ) ) + 0.4 * ( bst - 0.5 ) * ( 0.3 + bwheel.x + bmid.x ) + 0.4 * ( bst2 - 0.5 ) * ( 0.3 + bwheel.y + bmid.y ) ) * btone * ( 1.0 - 0.55 * bseam );
+    float box = ( 1.0 + 0.1 * ( bwheel.x + bwheel.y ) - 0.17 * ( bmid.x * ( 0.55 + 0.9 * bst ) + bmid.y * ( 0.55 + 0.9 * bst2 ) ) + 0.4 * ( bst - 0.5 ) * ( 0.3 + bwheel.x + bmid.x ) + 0.4 * ( bst2 - 0.5 ) * ( 0.3 + bwheel.y + bmid.y ) ) * btone * ( 1.0 - 0.25 * bseam );
     tone *= mix( 1.0, box, boxK );
     gRough -= boxK * ( 0.04 * ( bwheel.x + bwheel.y ) + 0.25 * bseam );
   }`;
@@ -598,7 +598,7 @@ export function beachTrail(zc: number): { drawn: boolean; shift: number; reach: 
   return { drawn: z0 < 0.55, shift: z0 * 3.1, reach: BEACH_W * (0.15 + 0.4 * groundHash(zc, 123, 0)) };
 }
 
-/** The city's beach (uGroundBeach: minX, minZ, maxX, maxZ): trodden and tracked within this far (m) of its inland edge. */
+/** The city's beach (uGroundBeach: the box round its sand): trodden and tracked within this far (m) of its inland edge. */
 export const BEACH_TRODDEN = 16;
 /** Footprint trails out from the promenade: one per TRAIL_CELL m of shore at most; a stride is TRAIL_STRIDE m. */
 export const TRAIL_CELL = 7;
@@ -623,8 +623,9 @@ export const SAND_HIGH_GLSL = /* glsl */ `
     float wrack = tide * smoothstep( 0.55, 0.68, wn ) * smoothstep( 0.3, 0.5, gN( gp * ${n(WRACK.thin)} + 0.19 ) );
     diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.42, 0.38, 0.3 ), wrack * 0.85 );
     float onBeach = step( uGroundBeach.x, gp.x ) * step( gp.x, uGroundBeach.z ) * step( uGroundBeach.y, gp.y ) * step( gp.y, uGroundBeach.w );
-    // The promenade is the beach's west edge (uGroundBeach.x), the sea to the east.
-    float top = onBeach * ( 1.0 - smoothstep( ${n(BEACH_TRODDEN - 6)}, ${n(BEACH_TRODDEN + 6)}, gp.x - uGroundBeach.x ) );
+    // How far down from the promenade, by how far the sand has fallen: the sea is to the east.
+    float down = ( ${n(CURB_H)} - vGroundPos.y ) * ${n(BEACH_W / SAND_DROP)};
+    float top = onBeach * ( 1.0 - smoothstep( ${n(BEACH_TRODDEN - 6)}, ${n(BEACH_TRODDEN + 6)}, down ) );
     // Dents of trodden sand: a print in nearly half the 0.35 m cells, at a hashed spot, heading and size, where it is trodden.
     vec2 tc = floor( gp / 0.35 );
     float t0 = gH( vec3( tc, 111.0 ) );
@@ -642,7 +643,7 @@ export const SAND_HIGH_GLSL = /* glsl */ `
     float fi = floor( walkX / ${n(TRAIL_STRIDE)} );
     float fside = mod( fi, 2.0 ) * 2.0 - 1.0;
     vec2 fo = vec2( walkX - ( fi + 0.5 ) * ${n(TRAIL_STRIDE)}, gp.y - tz - fside * 0.12 );
-    float trail = onBeach * step( z0, 0.55 ) * step( gp.x - uGroundBeach.x, ${n(BEACH_W)} * ( 0.15 + 0.4 * gH( vec3( zc, 123.0, 0.0 ) ) ) );
+    float trail = onBeach * step( z0, 0.55 ) * step( down, ${n(BEACH_W)} * ( 0.15 + 0.4 * gH( vec3( zc, 123.0, 0.0 ) ) ) );
     float dT = trail > 0.5 ? length( fo / vec2( 0.13, 0.05 ) ) : 1e3;
     float fd = min( dR, dT );
     vec2 fw = dT < dR ? fo : to;
