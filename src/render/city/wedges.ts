@@ -4,16 +4,21 @@
 
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
+import { toWorld } from '../../world/frame';
+import { gardenOf } from '../../world/gables';
 import type { CityLayout } from '../../world/layout';
 import { BED_KERB, STEP, wedgesOf, type WedgeBed, type WedgeRack } from '../../world/wedges';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import type { V } from '../setPieceModels';
 import { STREET_SIGHT, type FlowerBeds } from './flowerBeds';
 import type { LodBatch } from './kitLod';
+import { drawPlots } from './courts';
 import { bar, bicycle, BIKES, ROWS } from './promenade';
 
 const GRANITE: RGB = [0.3, 0.29, 0.27];
 const SOIL: RGB = [0.05, 0.036, 0.026];
+/** The leaves among the flowers, seen from afar. */
+const GREEN: RGB = [0.06, 0.11, 0.03];
 const STEEL: RGB = [0.4, 0.41, 0.42];
 const UV = [0, 0, 1, 0, 1, 1, 0, 1];
 /** Half a kerb's width, the soil over the pavement, and how far in from the back kerb the hedge stands (m). */
@@ -90,6 +95,28 @@ function drawBed(bed: WedgeBed, trees: ReadonlyArray<{ x: number; z: number }>, 
       beds.plant(x, y - 0.02, z, scheme[d < 0.75 ? 0 : 1]!, rng);
     }
   }
+  // Past their sight a low cover in each row's colours, three metres to a piece, no two of quite the same tone.
+  const tone = scheme.map((p): RGB => [0, 1, 2].map((k) => (0.42 * p.petals.reduce((sum, c) => sum + c[k]!, 0)) / p.petals.length + 0.42 * GREEN[k]! + 0.16 * SOIL[k]!) as unknown as RGB);
+  beds.cover((g) => {
+    const at = (q: WedgeBed['line'][number], d: number): P => [q.x + q.nx * d, q.z + q.nz * d];
+    for (let i = 0; i + 1 < line.length; i += 2 * PIECE) {
+      const [p, q] = [line[i]!, line[Math.min(line.length - 1, i + 2 * PIECE)]!];
+      const depth = Math.min(p.deep, q.deep) - 2 * HEDGE_IN + 0.1;
+      let low = y;
+      for (const [k, d0, d1] of [[0, 0.14, Math.min(0.72, depth)], [1, 0.72, depth]] as const) {
+        if (d1 - d0 < 0.1) continue;
+        const c = scaleRgb(tone[k]!, rng.range(0.85, 1.15));
+        const top = y + scheme[k]!.high * 0.8;
+        const [a0, a1, b0, b1] = [at(p, d0), at(p, d1), at(q, d0), at(q, d1)];
+        g.quad(a1[0], top, a1[1], b1[0], top, b1[1], b0[0], top, b0[1], a0[0], top, a0[1], UV, c);
+        const side = scaleRgb(c, 0.7);
+        if (top > low) g.wall(b0[0], b0[1], a0[0], a0[1], low, top, { kind: 'world', scale: 1 }, side);
+        if (i === 0) g.wall(a0[0], a0[1], a1[0], a1[1], y, top, { kind: 'world', scale: 1 }, side);
+        if (i + 2 * PIECE >= line.length - 1) g.wall(b1[0], b1[1], b0[0], b0[1], y, top, { kind: 'world', scale: 1 }, side);
+        low = top;
+      }
+    }
+  });
 }
 
 function drawRack(r: WedgeRack, things: LodBatch): void {
@@ -118,4 +145,15 @@ export function dressWedges(layout: CityLayout, beds: FlowerBeds, things: LodBat
     }
   }
   for (const r of w.racks) drawRack(r, things);
+  drawPlots(w.courts, beds, things);
+  // A bicycle left in a front garden (world/gables.ts).
+  for (const b of layout.buildings) {
+    const bike = gardenOf(b)?.bike;
+    if (!bike) continue;
+    const p = toWorld(b.frame, bike.x, bike.z);
+    const rot = bike.rot + b.frame.rot;
+    const [s, c] = [Math.sin(rot), Math.cos(rot)];
+    things.open(p.x, p.z);
+    bicycle(things.near, (a, y, d) => [p.x + c * a + s * d, CURB_H + y, p.z - s * a + c * d], BIKES[b.id % BIKES.length]!);
+  }
 }

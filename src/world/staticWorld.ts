@@ -10,8 +10,8 @@ import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } f
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
 import { marketStalls, STALL } from './quays';
-import { inPlanRect, rectCentre, worldBounds, worldX, worldZ, frameAt, IDENTITY } from './frame';
-import { addProp, cellBlock, generateCity, headlandAt, insetRect, OPEN_SEA, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
+import { inPlanRect, rectCentre, toWorld, worldBounds, worldX, worldZ, frameAt, IDENTITY } from './frame';
+import { addProp, cellBlock, generateCity, headlandAt, insetRect, OPEN_SEA, PARAPET_H, rectContains, sandHeight, standingPlan, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
 import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
 import { cemeteryWall, type WallPiece } from './cemeteryWall';
@@ -24,6 +24,8 @@ import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './t
 import { dumpsters } from './backs';
 import { SHELTER, streetcarStreet, WIRE_POLE_H, type StreetcarWires } from './streetcarStreet';
 import { wedgeSolids } from './wedges';
+import { BARREL, BOLLARD, CHIMNEY } from './distillery';
+import { sightFloor } from './sights';
 
 /**
  * The roof slab over a garage's walls, as render/city/structures.ts draws it: from the top of the walls up this
@@ -56,13 +58,15 @@ export const FERRIS_LEG_Z = 3.2;
 /** From a room's doorstep to its marker on the pavement (m), as in the old city. */
 const DOOR_TO_MARKER = 2;
 
-const cities = new Map<StreetPlan | undefined, CityLayout>();
+const cities = new WeakMap<StreetPlan, CityLayout>();
+/** The streetcar's street of a layout whose first world has set its poles and shelters out among the layout's props. */
+const streetcars = new WeakMap<CityLayout, StreetcarWires | null>();
 
 /**
  * The game's own city on `plan`, laid out once: that takes seconds on a plan that bends, and nothing changes a layout
  * after its first world stands (locks, broken props and the like belong to the world). Another seed's is made anew.
  */
-function cityOf(seed: number, plan?: StreetPlan): CityLayout {
+function cityOf(seed: number, plan: StreetPlan = standingPlan()): CityLayout {
   if (seed !== CITY_SEED) return generateCity(seed, plan);
   let city = cities.get(plan);
   if (!city) cities.set(plan, (city = generateCity(seed, plan)));
@@ -123,18 +127,26 @@ export class StaticWorld {
     for (const { rect, top } of this.cemeteryWall) this.grid.addPlanBox(frame, rect, CURB_H, top, 'wall');
     const props = this.layout.props;
     for (let i = this.layout.firstDockFence; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
-    // The streetcar's poles and shelters, last of all: where they may stand hangs on everything older.
-    this.streetcar = streetcarStreet(this, (kind, x, z, rot, color) => {
-      const p = addProp(this.layout, kind, x, z, rot, 1);
-      p.color = color;
-      this.propColliders[props.length - 1] = this.addPropCollider(p, props.length - 1);
-    });
+    // The streetcar's poles and shelters, last of all: where they may stand hangs on everything older. The layout's first
+    // world sets them out; a later one has found them among the props.
+    let street = streetcars.get(this.layout);
+    if (street === undefined) {
+      street = streetcarStreet(this, (kind, x, z, rot, color) => {
+        const p = addProp(this.layout, kind, x, z, rot, 1);
+        p.color = color;
+        this.propColliders[props.length - 1] = this.addPropCollider(p, props.length - 1);
+      });
+      streetcars.set(this.layout, street);
+    }
+    this.streetcar = street;
   }
 
   private buildColliders(): void {
     const g = this.grid;
     const country = this.layout.country;
-    for (const b of this.layout.buildings.slice(0, country.firstBuilding)) this.addBuilding(b);
+    // (The dome over the bowl has its own solids.)
+    const dome = this.layout.sights.some((s) => s.id === 'dome');
+    for (const b of this.layout.buildings.slice(0, country.firstBuilding)) if (!dome || b.special !== 'stadium') this.addBuilding(b);
     for (const gar of this.layout.garages.slice(0, country.firstGarage)) this.addGarage(gar);
     const parapets = this.layout.parapets;
     const props = this.layout.props;
@@ -220,6 +232,24 @@ export class StaticWorld {
     for (const s of wedgeSolids(this.layout)) g.addPlanBox(s.rect.frame, s.rect, CURB_H, s.y1, s.tag);
     // The dumpsters in the yards of a bent block's rows (backs.ts).
     for (const d of dumpsters(this.layout)) g.addPlanBox(d.rect.frame, d.rect, CURB_H, d.y1, 'rock');
+    // The distillery's chimney, bollards and barrels.
+    const old = this.layout.distillery;
+    if (old) {
+      const post = (x: number, z: number, r: number, h: number, tag: ColliderTag) => {
+        const p = toWorld(old.frame, x, z);
+        g.addCircle(p.x, p.z, r, CURB_H, CURB_H + h, tag);
+      };
+      post(old.chimney.x, old.chimney.z, CHIMNEY.r + 0.15, CHIMNEY.high, 'building');
+      for (const [x, z] of old.bollards) post(x, z, BOLLARD.r, BOLLARD.h, 'rock');
+      for (const [x, z] of old.barrels) post(x, z, BARREL.r, BARREL.h, 'rock');
+    }
+    // The landmarks (sights.ts).
+    for (const { solids } of this.layout.sights) {
+      for (const { frame, rect: r, round, y0, y1, tag } of solids) {
+        if (round) g.addCircle(frame.x, frame.z, r.maxX, y0, y1, tag);
+        else g.addPlanBox(frame, r, y0, y1, tag);
+      }
+    }
   }
 
   private placesByBuilding(): Map<number, Place[]> {
@@ -457,6 +487,7 @@ export class StaticWorld {
         if (top > h) h = top;
       }
     }
+    for (const s of this.layout.sights) h = Math.max(h, sightFloor(s, x, z));
     return Math.max(h, this.places.floorAt(x, z));
   }
 

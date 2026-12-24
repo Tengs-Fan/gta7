@@ -64,6 +64,8 @@ export function parkLamps(world: StaticWorld): ParkLamp[] {
     };
     const [cx, cz] = [(lot.minX + lot.maxX) / 2, (lot.minZ + lot.maxZ) / 2];
     if (block.zone === 'Civic Plaza') {
+      // (The city hall's square has its own.)
+      if (L.sights.some((s) => s.id === 'hall')) continue;
       // Behind the benches round the fountain.
       for (let k = 0; k < 6; k++) place(cx + Math.cos(k * (Math.PI / 3)) * 13.2, cz + Math.sin(k * (Math.PI / 3)) * 13.2, 'square');
       for (const s of [-1, 1]) for (const x of [-16, 0, 16]) place(cx + x, s < 0 ? lot.minZ + 7.2 : lot.maxZ - 7.2, 'square');

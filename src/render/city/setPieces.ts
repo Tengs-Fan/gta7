@@ -516,7 +516,7 @@ export function buildSetPieces(view: CityView): void {
     crane(g, p, bands);
     g.stand(frameAt(p.x, p.z, p.x, p.z, p.rot));
   }
-  if (L.stadium) {
+  if (L.stadium && !L.sights.some((s) => s.id === 'dome')) {
     const { frame } = L.buildings.find((b) => b.special === 'stadium')!;
     stadium(g, hi, atlas, L.stadium, bands);
     g.stand(frame);

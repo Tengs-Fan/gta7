@@ -292,6 +292,38 @@ Each kind of shop is one room, modelled and lit in Blender (`scripts/assets/plac
 - The bank's room is lit on a map of 1536 x 3072, and its gate, its vault's door and its money are draws of their own that `PlaceViews.move` sets; the money is one draw whose range shrinks with the loads left.
 - The software renderer keeps the painted fronts.
 
+### Landmarks
+
+The Lakefront's six landmarks are models (`src/assets/landmarks/*.glb`, 1.8 MB together, no textures of their own), built by `scripts/assets/landmarks`.
+Each has a near mesh of 9,000 to 27,000 triangles and a far one of 500 to 1,500, one draw each (`src/render/city/sightView.ts`); the near one shows within 2.4 times the shop fronts' reach.
+The far ones are never culled, and past 1,900 m their depth is squeezed in before the far plane, so that the tower is seen from the county and the sea.
+Every vertex carries a surface, a tint, the share of the sky it sees and the light the building throws on it; the uv are metres on the surface, and on glass they count windows.
+Two programs draw them: one of concrete, and one that also reads the city's scans of brick, rubble and slates.
+The baked sky counts for no less than 42 % on any corner, because the corners of a great wall lie hidden under its eaves and in the ground.
+After dark the windows light up by rooms, several windows wide on one floor; within 75 m one looks into a room behind the glass, with a back wall, a floor and lamps on its ceiling, found from the ray through the pane (`inside`).
+The lamps' light falls off up and down the walls by `LAMPS`, and the dome's roof goes dark towards its top; the tower's lines of light go round five colours in five minutes, and red lamps beat on its mast.
+`tests/unit/sight_shader.test.ts` compiles both programs.
+
+### The Lakefront's old quarters
+
+A plan names the blocks with rows of narrow gabled houses (`quarters`), the block with the distillery (`distillery`), and whether the yards have uses (`courts`).
+The Bend and the grid name none, and their cities are the same as without them.
+
+**Narrow houses** (`world/gables.ts`, drawn by `render/city/gables.ts`): plots about 6 m wide, three floors, one of three gable forms, a bay window, a porch with steps, brick in three tones, at most one in six painted.
+No two neighbours have the same form, brick and paint.
+On the market street a shop is built into the ground floor of some.
+A front garden is open or has a hedge, an iron railing or a low brick wall, and always a gap for the path; hedges, railings and walls stop bodies.
+A wall no neighbour stands against (`openEnds`) gets windows, string courses and a chimney breast; two carry a painted advertisement (`ghostSigns.ts`), never on dark brick, where it cannot be read.
+A quarter's `lot` turns the three plots about a spot into a car park: without the one on the side street behind the market, Westside has no bay, and the car Lou wants back stands in Midtown.
+
+**The distillery** (`world/distillery.ts`, drawn by `render/city/distillery.ts`): brick sheds along a cobbled lane 7 m wide with bollards at both ends, a chimney of 30 m, barrels and benches.
+The lane is lit on every tier by the street light volume: a lamp beside every other door and the strings of bulbs over it.
+The setts are a draw of their own; everything else goes into batches the buildings already have.
+
+**The yards** (`world/courts.ts`, drawn by `render/city/courts.ts`): ball courts in chain link, rows of garages across from the residents' bays, drying lines and garden plots on lawns, bins with a loading place, chosen by a hash of the yard's place.
+A module goes only where the ground is free for all of it; the yards' trees and beds take what is left.
+They are drawn into the buildings' trim and ironwork and the parks' beds.
+
 ### Buildings at night
 
 Which windows are lit is decided in the facade shader per window (its cell on the building) and per building (its night seed), against the time of day's occupancy (`occupancy` in `buildings.ts`), by the rule `windowLight` mirrors in JavaScript for the tests.

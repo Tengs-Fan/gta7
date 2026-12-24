@@ -71,8 +71,8 @@ export function cowTrimGeometry(): THREE.BufferGeometry {
   return b.build('cow-trim');
 }
 
-/** The farm stand beside her, 4 x 2.6 m, its counter and awning to +z, a board on its roof for its name: its awning striped in `stripe`. */
-export function standGeometry(stripe = 0xc4262e): THREE.BufferGeometry {
+/** The farm stand beside her, 4 x 2.6 m, its counter and awning to +z, a board on its roof for its name (`named`): its awning striped in `stripe`. */
+export function standGeometry(stripe = 0xc4262e, named = true): THREE.BufferGeometry {
   const b = new ModelBuilder();
   const wood = 0x8a6a45;
   const dark = 0x6a4c2e;
@@ -95,7 +95,7 @@ export function standGeometry(stripe = 0xc4262e): THREE.BufferGeometry {
   // The honesty box, with its coin slot, at the counter's end; the board's frame on the roof.
   b.add('honesty', box(0.34, 0.26, 0.24, -1.62, 1.16, 0.95), 0x2f5d3a);
   b.add('slot', box(0.14, 0.02, 0.01, -1.62, 1.24, 1.075), 0x101010);
-  for (const x of [-1.8, 1.8]) b.add('boardPost', box(0.08, 0.7, 0.08, x, 3.0, 0.2), dark);
+  if (named) for (const x of [-1.8, 1.8]) b.add('boardPost', box(0.08, 0.7, 0.08, x, 3.0, 0.2), dark);
   return b.build('farm-stand');
 }
 

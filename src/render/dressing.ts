@@ -8,6 +8,8 @@ import { IDENTITY, localX, localZ, toWorld, worldBounds, worldX, worldZ, type Fr
 import { mkRect, rectContains, rectsOverlap, type Rect, type Side } from '../world/layout';
 import { marketTables } from '../world/quays';
 import { nearestOnLine } from '../world/outline';
+import { CURB_H } from '../world/constants';
+import { gardenOf } from '../world/gables';
 import { beachX } from './city/shoreLand';
 import { toPlan, turned } from './placed';
 import type { StaticWorld } from '../world/staticWorld';
@@ -299,6 +301,12 @@ export function houseLots(world: StaticWorld): HouseLot[] {
 function yards(world: StaticWorld, rules: DressingRules, out: DressingItem[]): void {
   // Hollister Farm's farmhouse stands in a lot like any, but the attraction draws its porch across the front wall (render/city/attractions.ts): no shrubs or planter there.
   const farmhouse = attractionOf(world.layout, 'farm').anchors.house;
+  for (const b of world.layout.buildings) {
+    const bin = gardenOf(b)?.bin;
+    if (!bin) continue;
+    const it = stand(b.frame, item('wheelie', 'yard', bin.x, CURB_H, bin.z, bin.rot, hash01(b.id, 5) < 0.5 ? 0x24452f : 0x2f3a40, b.id));
+    if (!rules.violation(it)) out.push(it);
+  }
   for (const { building: b, lot, front } of houseLots(world)) {
     const id = b.id;
     const f = b.frame;
@@ -633,7 +641,7 @@ export function viewpoints(world: StaticWorld): ViewpointItem[] {
   const at = (kind: ViewpointKind, x: number, z: number, rot: number, text = '', x2 = x, z2 = z): ViewpointItem => ({ kind, x, y: ground(x, z), z, rot, text, x2, z2 });
   const out: ViewpointItem[] = [];
   const summit = hill.cz + (hill.plateau * hill.rz) / hill.rx - 1;
-  out.push(at('plaque', hill.cx + 4.2, hill.cz + 9, -Math.PI / 2, PLAQUE_TEXT.summit));
+  out.push(at('plaque', hill.cx + 4.2, hill.cz + (L.sights.some((s) => s.id === 'castle') ? 18.5 : 9), -Math.PI / 2, PLAQUE_TEXT.summit));
   for (const dx of [-4.5, 4.5]) out.push(at('telescope', hill.cx + dx, summit, 0, PLAQUE_TEXT.telescope));
   const letters = hillSignLetters(L.rises);
   const front = letters[0]!.box.maxZ + 2.5;

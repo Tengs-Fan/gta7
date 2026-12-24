@@ -12,7 +12,8 @@ import { loadingMarkup, setLoadingProgress } from './loadingScreen';
 import { assets, type AssetKind } from './render/assets';
 import { browserBackend } from './render/assets/browser';
 import { fetchFirstPeople, loadPeople } from './render/assets/people';
-import { setStreetPlan } from './world/layout';
+import { fetchSights } from './render/city/sightView';
+import { setStreetPlan, standingPlan } from './world/layout';
 import { planByName } from './world/plans';
 
 function webgl2Available(): boolean {
@@ -65,7 +66,7 @@ async function boot(): Promise<void> {
       },
       // Never rejects: assets that fail or stall fall back to the procedural models.
       assets: async (onProgress) => {
-        if (useAssets) await Promise.all([assets.preload(onProgress, { backend: browserBackend }), fetchFirstPeople()]);
+        if (useAssets) await Promise.all([assets.preload(onProgress, { backend: browserBackend }), fetchFirstPeople(), fetchSights(standingPlan().sights ?? [])]);
       },
       onProgress: (f) => setLoadingProgress(ui, f),
       paint: () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))),

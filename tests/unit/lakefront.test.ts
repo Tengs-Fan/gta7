@@ -129,7 +129,8 @@ describe('the quays with a use of their own', () => {
     const items = dressingItems(W).filter((d) => d.area === 'quay' && rectContains(sand, d.x, d.z));
     expect(items.filter((d) => d.kind === 'umbrella').length).toBeGreaterThan(8);
     expect(items.filter((d) => d.kind === 'lounger').length).toBeGreaterThan(10);
-    for (const d of items) expect(shorePieceAt(d.x, d.z)).toBe('lawn');
+    // (The sand lies where a lawn would, and no grass grows on it.)
+    for (const d of items) expect([shorePieceAt(d.x, d.z), shoreLawn(L, d.x, d.z) > 0]).toEqual(['lawn', false]);
   });
 
   it('have a boat at each jetty, in water deep enough for it', () => {
