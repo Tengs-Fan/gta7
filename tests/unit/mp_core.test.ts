@@ -10,6 +10,7 @@ import { MP_NO_STORY } from '../../src/sim/missions/runner';
 import { PLAYER_SCOPED_EVENTS } from '../../src/sim/events';
 import type { PlayerSlot } from '../../src/sim/playerSlot';
 import type { Sim } from '../../src/sim/sim';
+import { laneHeading, laneX, laneZ } from '../../src/world/roads';
 import { input, makeSim } from './helpers';
 import { behind, DT, onLane, place, recordEvents, stepSlots } from './mp_helpers';
 
@@ -368,17 +369,19 @@ describe('a bust or death touches only its player (VAL-MPSIM-003)', () => {
     }
     expect(units.length).toBe(2);
     const [mine, shared] = units as [Vehicle, Vehicle];
-    // Player 1's camera looks at both units, player 0's only at the second.
-    const look = (s: PlayerSlot, v: Vehicle) => {
-      s.cam.x = v.pos.x - 20;
+    // Player 1's camera looks at the first unit, player 0's at the second only: from the first one's side, away from it.
+    const look = (s: PlayerSlot, v: Vehicle, dx: number, dz: number) => {
+      s.cam.x = v.pos.x - dx * 10;
       s.cam.y = v.pos.y + 3;
-      s.cam.z = v.pos.z;
-      s.camDir.x = 1;
+      s.cam.z = v.pos.z - dz * 10;
+      s.camDir.x = dx;
       s.camDir.y = 0;
-      s.camDir.z = 0;
+      s.camDir.z = dz;
     };
-    look(b, mine);
-    look(a, shared);
+    const gap = Math.hypot(shared.pos.x - mine.pos.x, shared.pos.z - mine.pos.z);
+    expect(gap).toBeGreaterThan(20);
+    look(b, mine, 1, 0);
+    look(a, shared, (shared.pos.x - mine.pos.x) / gap, (shared.pos.z - mine.pos.z) / gap);
     expect(sim.seenFrom(b, mine.pos.x, mine.pos.y, mine.pos.z, 320)).toBe(true);
     expect(sim.seenFrom(a, mine.pos.x, mine.pos.y, mine.pos.z, 320)).toBe(false);
     sim.police.dismiss(b);
@@ -508,8 +511,8 @@ describe('pickups, purchases and activities per player (VAL-MPSIM-007)', () => {
     // Drive up to the fare and stop: on the road beside him, held on the handbrake (a held brake reverses a car that
     // stands still, and the fare only boards a cab that waits).
     const kerb = sim.roads.nearestLane(fare.pos.x, fare.pos.z);
-    place(sim, b, kerb.lane.sx + kerb.lane.dx * kerb.s, kerb.lane.sz + kerb.lane.dz * kerb.s);
-    taxi.heading = kerb.lane.heading;
+    place(sim, b, laneX(kerb.lane, kerb.s), laneZ(kerb.lane, kerb.s));
+    taxi.heading = laneHeading(kerb.lane, kerb.s);
     taxi.vel.x = 0;
     taxi.vel.z = 0;
     for (let i = 0; i < 600 && (tj as { stage: string }).stage !== 'dropoff'; i++) sim.update(DT, new Map([[1, behind(b.character, { handbrake: true })], [0, behind(a.character)]]));
