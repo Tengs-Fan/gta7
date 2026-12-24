@@ -393,7 +393,8 @@ function vehicleCensus(page: Page) {
       else if (v.owner === 'police' && v.drivable && v.occupants().some((c: Api) => c.isLaw && c.alive)) out.units++;
       const d = Math.hypot(v.pos.x - pp.x, v.pos.z - pp.z);
       const county = (v.ai?.currentLane()?.line.index ?? 0) < 0;
-      if (v.owner !== 'police' && d > (county ? 650 : 450)) out.far.push(`${v.kind} (${v.owner}${v.destroyed ? ', wreck' : ''}) ${Math.round(d)} m away`);
+      // (The streetcars run their whole line, wherever he is: sim/streetcars.ts.)
+      if (v.owner !== 'police' && !v.kind.startsWith('streetcar') && d > (county ? 650 : 450)) out.far.push(`${v.kind} (${v.owner}${v.destroyed ? ', wreck' : ''}) ${Math.round(d)} m away`);
     }
     return out;
   });
