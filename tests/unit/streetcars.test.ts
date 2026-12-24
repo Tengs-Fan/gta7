@@ -92,9 +92,15 @@ describe('on its round', () => {
 });
 
 describe('at a stop it shares with the buses', () => {
-  const bus = (sim: Sim, t: Train, back: number): Vehicle => {
+  /** A stop with room on its own street for a bus to come up behind a standing streetcar: not right behind a junction. */
+  const roomy = (sim: Sim): number => {
+    const k = sim.streetcars.stops![0].findIndex((p) => sim.buses.stops[p.stop]!.s > 52);
+    expect(k).toBeGreaterThanOrEqual(0);
+    return k;
+  };
+  const bus = (sim: Sim, t: Train, k: number, back: number): Vehicle => {
     const r = t.rails!;
-    const at = sim.streetcars.stops![0][0]!.s;
+    const at = sim.streetcars.stops![0][k]!.s;
     const p = trackAt(r.track, at - back);
     const lane = r.track.pieces.find((q) => q.from <= at && q.to > at)!.lane!;
     const outer = sim.roads.lanesBetween(lane.from, lane.to).find((l) => l.index === lane.index + 1)!;
@@ -106,8 +112,9 @@ describe('at a stop it shares with the buses', () => {
   };
 
   it('it keeps its doors shut while one stands between it and the kerb, but no longer than ten seconds', () => {
-    const { sim, t, s } = city(0, 40, 0);
-    const v = bus(sim, t, 6);
+    const k = roomy(makeSim({ ambient: false, police: false, seed: 5 }));
+    const { sim, t, s } = city(k, 40, 0);
+    const v = bus(sim, t, k, 6);
     const stands = () => {
       v.ai!.hold = true;
     };
@@ -118,15 +125,17 @@ describe('at a stop it shares with the buses', () => {
   });
 
   it('one that comes while its doors stand open waits behind them, and calls after it', () => {
-    const { sim, t } = city(0, 5, 0);
-    const stop = sim.streetcars.stops![0][0]!.stop;
-    until(sim, () => t.cars[0].atStop >= 0);
-    const v = bus(sim, t, 58);
+    const k = roomy(makeSim({ ambient: false, police: false, seed: 5 }));
+    const { sim, t } = city(k, 20, 0);
+    const stop = sim.streetcars.stops![0][k]!.stop;
+    expect(until(sim, () => t.cars[0].atStop === stop)).toBeGreaterThan(0);
+    const v = bus(sim, t, k, 48);
     const tail = trackAt(t.rails!.track, t.rails!.s - STREETCAR_L);
     let most = -Infinity;
     until(sim, () => t.cars[0].atStop < 0, 40, () => {
       most = Math.max(most, (v.pos.x - tail.x) * tail.dx + (v.pos.z - tail.z) * tail.dz + v.halfL);
     });
+    expect(most).toBeGreaterThan(-20);
     expect(most).toBeLessThan(0.5);
     expect(until(sim, () => v.atStop === stop, 30)).toBeGreaterThan(0);
   });
