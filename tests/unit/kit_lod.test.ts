@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { assets } from '../../src/render/assets';
 import { CityView } from '../../src/render/city';
-import { LOD_CELL, LOD_REACH, LodBatch, LodMesh } from '../../src/render/city/kitLod';
+import { FAR_MIN, LOD_CELL, LOD_REACH, LodBatch, LodMesh, thinned } from '../../src/render/city/kitLod';
+import { GeoBuilder } from '../../src/render/geo';
 import { world } from './helpers';
 
 await vi.hoisted(async () => {
@@ -43,6 +44,28 @@ describe('a batch of fronts', () => {
     expect(drawn(m!)).toEqual([...coarse(10), ...whole(138), ...whole(202)]);
     m!.update(1e4, 0, 100);
     expect(drawn(m!)).toEqual([...coarse(10), ...coarse(138), ...coarse(202)]);
+  });
+
+  it('leaves the thin faces of a finished batch out far off, but none that shines at night, and keeps its vertices', () => {
+    const g = new GeoBuilder(true, true);
+    const strip = (x: number, h: number): void => g.quad(x, 0, 0, x + 1, 0, 0, x + 1, h, 0, x, h, 0, [0, 0, 1, 0, 1, 1, 0, 1], [1, 1, 1]);
+    strip(0, 1);
+    strip(2, FAR_MIN / 2);
+    g.seed = 60000;
+    strip(4, FAR_MIN / 2);
+    const source = g.build();
+    const vertices = source.getAttribute('position').count;
+    const [m, ...more] = thinned(source, new THREE.MeshBasicMaterial(), 128);
+    expect(more).toEqual([]);
+    expect(m!.geometry.getAttribute('position').count).toBe(vertices);
+    expect(m!.geometry.drawRange.count).toBe(18);
+    m!.update(1e4, 0, 100);
+    expect(m!.geometry.drawRange.count).toBe(12);
+    const { index } = m!.geometry;
+    const left = new Set(Array.from({ length: 12 }, (_, i) => Math.floor(m!.geometry.getAttribute('position').getX(index!.getX(i)) / 2)));
+    expect([...left].sort()).toEqual([0, 2]);
+    m!.update(0, 0, 100);
+    expect(m!.geometry.drawRange.count).toBe(18);
   });
 
   it('does not flicker at the edge of its reach', () => {
