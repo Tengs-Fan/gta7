@@ -12,6 +12,7 @@ import { inPlanRect } from './frame';
 import { headlandAt, rectContains, rectCX, waterAt, type CityLayout } from './layout';
 import { insetLoop, lineLength, nearestOnLine, offsetLine, pointAt, simplify, subLine } from './outline';
 import type { Axis, RoadNetwork } from './roads';
+import { squareWays, type SquareUse } from './squares';
 
 /** The county's verges: a footpath this far (m) outside the road's edge, a node at least every VERGE_STEP m. */
 const VERGE_OUT = 1.5;
@@ -39,8 +40,12 @@ export class SidewalkGraph {
   private readonly keys = new Map<string, number>();
   /** Non-crosswalk edges as [a, b] pairs, used for spawning. */
   readonly walkEdges: Array<[number, number]> = [];
+  /** Those of them along a street, where a cab or an ambulance gets to: not the ways over the squares and round the quays. */
+  private readonly streetEdges: Array<[number, number]> = [];
   /** Las Lomas County's: its footpaths' edges pedestrians spawn on there (the verges are not among them). */
   readonly countyWalkEdges: Array<[number, number]> = [];
+  /** The nodes of the ways off the street, over the squares and round the quays (squares.ts): what the place is. */
+  readonly squareNodes = new Map<number, SquareUse>();
   private readonly county: CityLayout['country'];
 
   constructor(layout: CityLayout, roads: RoadNetwork) {
@@ -202,6 +207,21 @@ export class SidewalkGraph {
         links.push(() => this.link(foot, this.addNode(x, point.rects[1]!.minZ + 24)));
       });
     }
+    // Off the street: over the squares and round the quays, each way joined to the pavement nearest to its end.
+    for (const { use, pts, from, to } of squareWays(layout)) {
+      const foot = [-1, -1];
+      for (const [k, [x, z]] of [[0, pts[0]!], [1, pts[pts.length - 1]!]] as const) {
+        if (!(k ? to : from)) continue;
+        const near = [...walks].reduce((m, w) => (nearestOnLine(w[1].line, x, z).d < nearestOnLine(m[1].line, x, z).d ? w : m));
+        join(near[0], x, z, (id) => (foot[k] = id));
+      }
+      links.push(() => {
+        const way = pts.map(([x, z]) => this.addNode(x, z));
+        for (const id of way) this.squareNodes.set(id, use);
+        const all = [foot[0]!, ...way, foot[1]!].filter((id) => id >= 0);
+        for (let k = 1; k < all.length; k++) this.link(all[k - 1]!, all[k]!);
+      });
+    }
     for (const { line, at } of walks.values()) {
       const len = lineLength(line);
       at.sort((a, b) => a.s - b.s);
@@ -354,7 +374,9 @@ export class SidewalkGraph {
     const length = Math.hypot(nb.x - na.x, nb.z - na.z);
     na.edges.push({ to: b, length, crosswalk, axis, roadNode });
     nb.edges.push({ to: a, length, crosswalk, axis, roadNode });
-    if (!crosswalk && spawn) spawn.push([a, b]);
+    if (crosswalk || !spawn) return;
+    spawn.push([a, b]);
+    if (spawn === this.walkEdges && !this.squareNodes.has(a) && !this.squareNodes.has(b)) this.streetEdges.push([a, b]);
   }
 
   edge(a: number, b: number): WalkEdge | null {
@@ -389,11 +411,11 @@ export class SidewalkGraph {
   }
 
   /**
-   * Random point on a walking edge whose distance to (px, pz) is within [minD, maxD]: the city's, or round Las Lomas
+   * Random point on a walking edge whose distance to (px, pz) is within [minD, maxD]: the city's along its streets, or round Las Lomas
    * County its own (none there, none drawn, where none of its footpaths is in reach).
    */
   randomPointNear(rng: Rng, px: number, pz: number, minD: number, maxD: number): { a: number; b: number; t: number; x: number; z: number } | null {
-    const pool = rectContains(this.county.bounds, px, pz) ? this.countyWalkEdges : this.walkEdges;
+    const pool = rectContains(this.county.bounds, px, pz) ? this.countyWalkEdges : this.streetEdges;
     if (pool.length === 0) return null;
     const near = ([a, b]: readonly [number, number]) => pointSegDist(px, pz, this.nodes[a]!.x, this.nodes[a]!.z, this.nodes[b]!.x, this.nodes[b]!.z) <= maxD;
     if (pool === this.countyWalkEdges && !pool.some(near)) return null;

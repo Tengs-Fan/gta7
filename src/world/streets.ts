@@ -134,6 +134,8 @@ export interface Quay {
   rect: Rect;
   /** The market's lane: its middle, and from where to where its stalls stand. */
   lane?: { x: number; z0: number; z1: number };
+  /** The way people stroll there, from the promenade's walk and back to it (sidewalks.ts): x, z pairs. */
+  stroll?: readonly (readonly [number, number])[];
 }
 
 /** The straight grid: the city as it was. */

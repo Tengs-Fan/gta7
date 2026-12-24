@@ -5,7 +5,7 @@ import { circleVsBox } from '../world/colliders';
 import { clamp, lerp, moveTowards, wrapAngle } from '../core/math';
 import { GRAVITY, SWIM_DEPTH, WATER_Y } from '../world/constants';
 import type { StaticWorld } from '../world/staticWorld';
-import type { Character, Vehicle } from './entities';
+import { STONE_SEATS, type Character, type Vehicle } from './entities';
 import { gaitPhaseStep } from './pose';
 import { slip, vehicleObb } from './vehiclePhysics';
 
@@ -191,7 +191,7 @@ export function collideCharacterStatic(c: Character, world: StaticWorld): void {
   world.grid.query(c.pos.x - r, c.pos.z - r, c.pos.x + r, c.pos.z + r, (col) => {
     if (col.y1 < bottom || col.y0 > top) return;
     // Sitting on a bench is being inside its collider.
-    if (c.seatProp >= 0 && col.propIndex === c.seatProp) return;
+    if (c.seatProp >= 0 && (col.propIndex === c.seatProp || (c.seatProp >= STONE_SEATS && col.tag === 'bench' && col.propIndex < 0))) return;
     if (c.seatLift > 0 && col.tag === 'fitting') return;
     if (c.doorway && c.state === 'normal' && col.tag === 'building') return;
     let hit: boolean;

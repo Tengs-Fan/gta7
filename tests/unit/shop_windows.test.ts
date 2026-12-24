@@ -9,6 +9,9 @@ await vi.hoisted(async () => {
   m.installCanvasStubs();
 });
 const { SHOPS } = await import('../../src/render/textures/storefront');
+const THREE = await import('three');
+const { assets } = await import('../../src/render/assets');
+const { shopGlassMaterial } = await import('../../src/render/city/shopKit');
 
 describe('shop windows', () => {
   it('dress every kind of shop by its own name', () => {
@@ -33,6 +36,19 @@ describe('shop windows', () => {
   it('give two shops of a kind next to each other another number', () => {
     const seeds = Array.from({ length: 60 }, (_, i) => unpackPane(packPane(7, 0, false, 0, 1000 + i, null)).seed);
     expect(new Set(seeds).size).toBeGreaterThan(40);
+  });
+
+  it('show no picture of a room where the room itself stands behind the glass', () => {
+    const got = vi.spyOn(assets, 'texture').mockReturnValue(new THREE.Texture());
+    const compile = (mirror?: object): string => {
+      const mat = shopGlassMaterial({ parallax: { value: 1 }, skyline: { value: 1 } }, {} as never, mirror as never);
+      const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+      mat.onBeforeCompile(shader as never, null as never);
+      return shader.fragmentShader;
+    };
+    expect(compile()).toMatch(/stock = windowThings\(/);
+    expect(compile({})).not.toMatch(/stock = windowThings\(/);
+    got.mockRestore();
   });
 
   it('find their pictures on the atlas', () => {

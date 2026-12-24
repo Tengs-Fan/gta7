@@ -64,7 +64,7 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Interact: missions, shop, save, retry, skip dialogue | E | D-pad up |
 | Start / cancel a street run (road car), taxi job (taxi), vigilante job (police vehicle), the Gull Regatta (boat at the Marina), the Coyote Ridge Hill Climb (at the foot of the fire road), or the Gravel Gulch scramble (anything with wheels at its gate) | T | D-pad down |
 | Phone (on foot), answer a call | Tab | D-pad right |
-| Camera distance | V | R3 |
+| Camera distance (in a streetcar: from your seat, or from above) | V | R3 |
 | Look back (in a vehicle) | Hold C | Hold R3 |
 | Map | M | Back |
 | Pause | Esc or P | Start |
@@ -239,6 +239,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   Passers-by sit down on the benches for a minute or so, up to five in the parks and on the front, one or two to a bench, walking in across the grass to the ones in the middle of the parks and squares; more of the benches are taken at lunchtime in Downtown and Midtown and through the afternoon and the evening in the parks and on the front, and hardly any at night.
   Someone sitting gets up and runs from gunfire, from a car coming at the bench or the bench knocked over, and gets up and walks on when it rains.
   Shot dead there he stays slumped over his knees, and nobody sits down beside him.
+  In the Lakefront city they leave the pavement too: over City Hall's square, where they sit on the pool's edge and take pictures of the towers, down the old distillery's lane, which is livelier in the evening than at noon, round the market hall and over the quays, whose market has sellers and buyers till seven; rain and night empty the quays.
   Two or three stop together on the pavement, out of the walkers' way, face each other for half a minute and go their ways, sooner for a car on the pavement, gunfire or you shoving through; a few stop at the shop windows for a look.
   Others stand with their backs to a wall for a minute, with a cigarette, a phone or neither, and wait at the city's bus stops (a blue sign on a lamp post), looking up the road until a bus calls: it draws in to the kerb, one or two get off and on by its front door, and it drives on (only with you near, and never while a clock runs); a pair on a bench may talk, someone alone there may read his phone, and a few walk along on a call.
   At the docks men work at the open doors of the containers and inside the fenced yards.
@@ -250,6 +251,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   Hit someone or open fire with no police around and a bystander may pull out his phone, and a few seconds later you are wanted unless you knock him down first (killing him is a murder, which is always reported; driving off or scaring him into running does not stop the call); while he calls he is an orange ! on the radar with an arrow over his head.
   Ram another car hard and its driver may jump out to fight you or run for it.
 - **Driving.** Sixteen vehicles: the Pipsqueak compact, Velora sedan, Azura Cab, Nightjar GT sports car, Thunderhoof muscle car, Dustrunner pickup, Breadbox van, Citybus, Patrol Cruiser, Riot Van, an ambulance and a fire truck, the Viper 600 sport bike and the Zippa 50 scooter, and the Marlin speedboat and Puffin dinghy, and you can steal any road vehicle, even with someone inside.
+  On the Lakefront streets an articulated streetcar runs along the main avenue: ride it from a door of its rear two sections, or take it at the front door and drive it off its rails.
   The chase camera rides close and low behind the car on a longer lens than you have on foot, and swings after it: the car turns first, so its flank shows in a corner and more of it in a slide, and the view leans and looks a little into the turn.
   With speed it drops, draws back and its lens opens; it falls behind as you pull away, closes up as you brake, knocks over kerbs and in crashes, and passes under shop awnings instead of through them.
   Look round with the mouse or stick and the view is yours for two seconds after you let go, or for as long as you stand still, before it swings back behind.

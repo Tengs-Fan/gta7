@@ -154,12 +154,14 @@ describe('the sky', () => {
     expect(r.u.uFog!.value).toBe(r.env.fog.color);
     // The gradient blends to it at the horizon before any glow of light (the night's, the city's, the sun's) is added;
     // below the horizon it darkens from it; the far hills haze into it.
-    const blend = 'col = mix(uFog, col, smoothstep(0.0, HAZE_BAND, hp));';
+    // (By bearing at dusk and dawn, which is the haze of all that takes the fog: gta7Air.)
+    expect(r.fs).toContain('vec3 air = gta7Air(uFog, vec3(d.x, 0.0, d.z));');
+    const blend = 'col = mix(air, col, smoothstep(0.0, HAZE_BAND, hp));';
     expect(r.fs).toContain(blend);
-    expect(r.fs).toContain('if (h < 0.0) col = mix(uFog, uFog * 0.55, clamp(-h * 4.0, 0.0, 1.0));');
+    expect(r.fs).toContain('if (h < 0.0) col = mix(air, air * 0.55, clamp(-h * 4.0, 0.0, 1.0));');
     expect(r.fs.indexOf(blend)).toBeLessThan(r.fs.indexOf('col = max(col + uGlow * exp('));
     expect(r.fs.indexOf(blend)).toBeLessThan(r.fs.indexOf('col += uSunColor * ('));
-    expect(r.fs).toContain('col = mix(col, mix(land, uFog, mix(0.74, 0.45, day)), far);');
+    expect(r.fs).toContain('col = mix(col, mix(land, air, mix(0.74, 0.45, day)), far);');
     expect(HAZE_BAND).toBeLessThan(0.06);
     // By day nothing glows there, so the dome's horizon is the fog's colour exactly.
     for (const kind of [{}, { cloud: 0.45 }, { cloud: 1, rain: 1 }, { cloud: 1, rain: 1, storm: 1 }]) {

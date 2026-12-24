@@ -32,12 +32,19 @@ const CHUNK = THREE.ShaderChunk.envmap_physical_pars_fragment
 const STREET = `
 #ifdef USE_ENVMAP
 float streetHash( float n ) { return fract( sin( n * 12.9898 ) * 43758.5453 ); }
+// How red the paint is: a blue sky mirrored in it makes violet, which no red car is seen to be.
+float paintRed = 0.0;
+vec3 streetPale( const in vec3 sky, const in float share ) {
+  float blue = smoothstep( 1.1, 1.8, sky.b / max( sky.r, 1e-4 ) );
+  return mix( sky, dot( sky, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( 0.97, 1.0, 1.05 ), share * blue );
+}
 vec3 streetSeen( const in vec3 level, const in vec3 normal, const in vec3 viewDir, const in float rough ) {
   // (A matt surface shows no picture, and on Medium looks none up: interiorLight, mattReflection.)
   if ( rough > 0.5 ) return level;
-  if ( streetMirror < 0.5 ) return streetRaw;
+  // (A probe's sky is the bare blue one, without the haze and cloud of the scene's map.)
+  if ( streetMirror < 0.5 ) return streetPale( streetRaw, 0.8 * smoothstep( 0.0, 0.25, transformDirectionByInverseViewMatrix( reflect( - viewDir, normal ), viewMatrix ).y ) );
   // (Under a roof the light is a fraction of the sky's, and no sky is seen.)
-  vec3 sky = min( streetRaw, level * 10.0 );
+  vec3 sky = streetPale( min( streetRaw, level * 10.0 ), 0.85 * paintRed );
   vec3 r = transformDirectionByInverseViewMatrix( reflect( - viewDir, normal ), viewMatrix );
   if ( r.y > 0.72 ) return sky;
   // (The band of sky over the roofs is the bright one: haze and cloud near the horizon.)
@@ -117,6 +124,7 @@ material.clearcoat *= 1.0 - paintSeam;
 material.clearcoatF0 = vec3( 0.1 + 0.05 * smoothstep( 0.02, 0.2, max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) ) );
 // (A probe's sky is the bare blue one, without the haze the scene's map has: at that strength red paint went violet.)
 #ifdef USE_ENVMAP
+paintRed = smoothstep( 2.0, 6.0, diffuseColor.r / ( max( diffuseColor.g, diffuseColor.b ) + 0.004 ) );
 if ( streetMirror < 0.5 ) material.clearcoatF0 = vec3( 0.07 );
 #endif
 material.specularColor *= 0.15;
