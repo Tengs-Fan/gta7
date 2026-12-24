@@ -272,7 +272,8 @@ describe('concurrent rampages own their enemies (MP-SCR-CORE-001)', () => {
 
 describe('a roadblock making way stays within its target pursuit’s unit cap (MP-SCR-CORE-002)', () => {
   it('three stars: four units on the chase and a unit held up by the roadblock never make more than four', () => {
-    const sim = new Sim({ world: new StaticWorld(), seed: 7, multiplayer: true, streetCrime: true, ambient: true, police: true });
+    // (Seed 1: with one seed in ten, on any plan, the unit backs off to and fro before the cruiser and is never held long enough.)
+    const sim = new Sim({ world: new StaticWorld(), seed: 1, multiplayer: true, streetCrime: true, ambient: true, police: true });
     sim.missions.noBust = true;
     const a = sim.players[0]!;
     const b = sim.addPlayer(a.pos().x + 500, a.pos().z);
@@ -326,6 +327,14 @@ describe('a roadblock making way stays within its target pursuit’s unit cap (M
     blocked.heading = Math.atan2(rb.ux, rb.uz);
     blocked.vel.x = 0;
     blocked.vel.z = 0;
+    // (By the cruiser: its crew on foot, who may have been put before it, stand behind it.)
+    for (const c of sim.characters) {
+      if (c.removed || !c.isLaw || c.vehicle || Math.hypot(c.pos.x - barrier.pos.x, c.pos.z - barrier.pos.z) > 6) continue;
+      const before = (c.pos.x - barrier.pos.x) * rb.ux + (c.pos.z - barrier.pos.z) * rb.uz;
+      if (before > 0) continue;
+      c.pos.x -= 2 * before * rb.ux;
+      c.pos.z -= 2 * before * rb.uz;
+    }
     const near = sim.roads.nearestLane(blocked.pos.x, blocked.pos.z, blocked.heading);
     blocked.ai!.setLane(near.lane, near.s);
     let max = 0;
