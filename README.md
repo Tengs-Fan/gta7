@@ -358,12 +358,12 @@ To play with friends on your network, run the optional multiplayer server (see [
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/night-chase.jpg" alt="At night in Hillcrest, a police cruiser with its light bar flashing rides alongside a yellow Nightjar GT while the police helicopter arrives with its searchlight"><br>Three stars after dark in Hillcrest, with the helicopter's searchlight closing in.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/combat.jpg" alt="Over the player's shoulder, assault rifle fire goes into a smoking police cruiser in Downtown while two officers shoot back"><br>An assault rifle against a burning Patrol Cruiser in Downtown.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/night-chase.jpg" alt="At night on a downtown avenue, a police cruiser with its light bar flashing red pulls level with the player's green sports car at 111 km/h, with three stars on the wanted meter"><br>Three stars after dark: a cruiser pulls level on a downtown avenue.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/combat.jpg" alt="The player lowers an assault rifle at a street corner as a police cruiser blows up in front of a shop and another one stops behind it, at four stars"><br>Four stars, and one Patrol Cruiser fewer.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/mission.jpg" alt="The player's dark blue car with a Requins car under a red marker behind it, the DELIVERY timer at 0:38 and the objective Lose the tail"><br>Hot Delivery: shaking off a Requins car with the DELIVERY clock running.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/beach.jpg" alt="The player walks along Azur Pier under the Ferris wheel, with the palm-lined beach and the skyline across the water"><br>Azur Pier and its Ferris wheel, with Sable Beach and the skyline behind.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/countryside.jpg" alt="A white sports car at 170 km/h on the highway through Les Collines County, past fields edged with brush, with wind turbines in the haze ahead"><br>Out on the highway through Les Collines County.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/beach.jpg" alt="The player runs along Azur Pier under the Ferris wheel, with Sable Beach, the skyline and the Halcyon Tower across the water"><br>Azur Pier and its Ferris wheel, with the skyline and the Halcyon Tower behind.</td>
   </tr>
   <tr>
     <td colspan="2" align="center"><img src="docs/screenshots/map.jpg" width="50%" alt="The full-screen map of Saint-Azur: the city on its bay with its bent streets, the islands off its south shore, Les Collines County across the sound, and district names, markers and a legend"><br>The full-screen map: the city, its islands and the county across the sound.</td>
