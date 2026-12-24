@@ -372,12 +372,20 @@ export const SCENES = {
   docker: {
     eye: [0, 0, 0], at: [0, 0, 0], fov: 36, frames: 28, cols: 7, size: [420, 420], every: 118, warm: 40,
     setup: (k) => {
-      const p = k.sim.world.layout.props.filter((q) => q.kind === 'container' && !(q.y > 1))[+(k.which ?? 0)];
-      const out = Math.max(p.w, p.d) / 2 + 0.55; const [ux, uz] = [Math.sin(p.rot), Math.cos(p.rot)];
-      k.home = { x: p.x + ux * out, z: p.z + uz * out };
-      const c = k.person(0, 0, { heading: Math.atan2(-ux, -uz) }); c.act = 'work'; c.pos.y = k.sim.world.groundHeight(c.pos.x, c.pos.z);
-      k.eye = [ux * 1.6 + uz * 2.6, 1.5, uz * 1.6 - ux * 2.6]; k.at = [0, 0.95, 0];
-      k.log = [JSON.stringify(p)];
+      // (The place the game itself has for him, one with nothing in the camera's way.)
+      const props = k.sim.world.layout.props;
+      const life = [k.sim.peds?.life, k.sim.life, k.sim.streetLife].find((l) => l?.posts);
+      const clear = (q) => props.every((o) => o.kind !== 'container' || Math.hypot(o.x - q.x - Math.sin(q.yaw) * 7, o.z - q.z - Math.cos(q.yaw) * 7) < 2 || Math.hypot(o.x - q.x + Math.sin(q.yaw) * 6, o.z - q.z + Math.cos(q.yaw) * 6) > 8);
+      const posts = life.posts.filter((q) => q.kind === 'work');
+      // (At the end the doors are on, setPieceModels.ts containerGeometry.)
+      const p = posts.find((q) => Math.sin(q.yaw) + Math.cos(q.yaw) < -0.5 && clear(q)) ?? posts[0];
+      const [ux, uz] = [-Math.sin(p.yaw), -Math.cos(p.yaw)];
+      k.home = { x: p.x, z: p.z };
+      const { c, b } = life.streamIn(p.x, p.z, p.edgeA, p.edgeB);
+      life.startPost(c, b, p);
+      b.phase = 1; b.modeTimer = 200; c.act = 'work'; c.heading = p.yaw; c.persistent = true; k.made.push(c);
+      k.eye = [ux * 2.0 + uz * 2.4, 1.5, uz * 2.0 - ux * 2.4]; k.at = [0, 0.95, 0];
+      k.log = [`${posts.length} places, ${posts.filter(clear).length} clear`, JSON.stringify(p, (key, v) => (key === 'by' ? undefined : v))];
     },
   },
   // Ten who walk at one pace, from the side, and then stand and wait: each has a walk and a way to stand of his own.

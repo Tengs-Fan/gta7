@@ -82,6 +82,8 @@ export const CAST = {
   swat: ['police_male_02'],
   medic: ['medical_male_02'],
   fire: ['fire_male_06'],
+  /** Whoever works at the docks' containers: in rough clothes, not in a suit or a skirt. */
+  docker: { m: ['wood_male_01', 'delivery_male_01', 'male_adult_18', 'male_adult_17', 'male_adult_07'], f: ['female_adult_04', 'female_adult_13'] },
   gang: { m: ['male_adult_10', 'male_adult_18', 'male_adult_07', 'male_adult_08', 'male_adult_09'], f: ['female_adult_13', 'female_adult_02'] },
   mission: ['male_adult_03', 'male_adult_06', 'business_male_02', 'male_adult_11', 'male_adult_13', 'wood_male_01'],
   civilian: {
@@ -439,6 +441,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     else if (c.role === 'mission') list = CAST.mission;
     else if (kind === 'ambulance' && c.seat <= 1) list = CAST.medic;
     else if (kind === 'firetruck') list = CAST.fire;
+    else if (c.act === 'work') list = CAST.docker[sex];
     else list = CAST.civilian[sex];
     const at = Math.floor(hash(c.id, 7) * list.length);
     const person = castFrom(list.flatMap((n) => this.people.get(n) ?? []), at, this.cast, c);
