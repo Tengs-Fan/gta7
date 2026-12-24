@@ -16,7 +16,7 @@ import {
 } from './constants';
 import { dockFence } from './dockFence';
 import { buildOffshore, type Offshore } from './offshore';
-import { streetPlan } from './streetPlan';
+import { lakePlan } from './lakePlan';
 import { layRows, sharpestCorner, standOn, type Parcel } from './rows';
 import { layGreens } from './greens';
 import { layQuays } from './quays';
@@ -654,7 +654,7 @@ const DISTRICT_ZONE: Record<District, string> = {
 
 // ---------------------------------------------------------------------------
 
-/** The plan cities stand on: San Azura's own (streetPlan.ts), drawn when the first is generated, unless setStreetPlan named another. */
+/** The plan cities stand on: San Azura's own (lakePlan.ts), drawn when the first is generated, unless setStreetPlan named another. */
 let cityPlan: StreetPlan | null = null;
 
 /** The plan cities are generated on from now on, unless told another (the unit tests' straight grid, a dev build's ?plan=). */
@@ -664,7 +664,7 @@ export function setStreetPlan(plan: StreetPlan): void {
 
 /** The plan cities are generated on when told none. */
 export function standingPlan(): StreetPlan {
-  return (cityPlan ??= streetPlan());
+  return (cityPlan ??= lakePlan());
 }
 
 export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standingPlan()): CityLayout {

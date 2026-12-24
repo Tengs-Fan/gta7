@@ -132,7 +132,7 @@ test.describe('multiplayer client', () => {
   });
 
   test('single player opens no socket and loads no client code', async ({ page }) => {
-    const errors = await boot(page, '/?intro=0', { plan: 'bend' });
+    const errors = await boot(page, '/?intro=0', { plan: 'city' });
     await page.evaluate(() => (window as Api).__gta7.newGame({ intro: false }));
     await page.waitForTimeout(1500);
     const r = await page.evaluate(() => ({
