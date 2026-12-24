@@ -575,6 +575,14 @@ if (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {
     tint = mix(vec3(0.3, 0.45, 1.0), vec3(0.78, 0.84, 1.0), f);
     bright = 0.28 + 0.22 * f;
   }
+  // The two storeys one looks into from the street: every room has its own lamps, some only the light of the landing.
+  bool tv = uTV > 0.5 && fract(ht * 17.3) < 0.07;
+  if (stair < 0.5 && !tv && vFWorld.y - fract(vFUv.y * ${ROWS}) * uCellM.y < 6.5) {
+    float hr = fract(hCell * 7.3);
+    float hl = fract(hCell * 31.7);
+    tint = hr < 0.42 ? vec3(1.0, 0.62, 0.32) : hr < 0.72 ? vec3(1.0, 0.78, 0.54) : vec3(0.55, 0.78, 1.0);
+    bright = hl < 0.24 ? 0.1 : 0.42 + 0.4 * hl;
+  }
   if (stair < 0.5 && fBlind > 0.0) {
     // The blind let down by day, the room's light dimly through it.
     float down = mix(smoothstep(1.0 - fBlind - fPaneW.y, 1.0 - fBlind + fPaneW.y, fPane.y), fBlind, fBig);

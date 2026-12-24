@@ -143,6 +143,8 @@ export const ROOM_TOP = f1(AH / RM.h - 1);
  * the pixel's own footprint on the glass, drawn out at a flat angle, would blur what stands square to the eye.
  */
 export const WINDOW_GLSL = /* glsl */ `
+// One of four numbers by its place: a varying indexed by a number worked out per pixel goes through memory on some cards.
+float oneOf(vec4 v, float k) { return k < 1.5 ? (k < 0.5 ? v.x : v.y) : (k < 2.5 ? v.z : v.w); }
 vec4 thingAt(sampler2D tex, float k, vec2 uv, float lod) {
   vec2 e = vec2(max(0.5, exp2(min(lod, 4.0))));
   vec2 t = clamp(vec2(uv.x, 1.0 - uv.y) * vec2(${f1(TH.w)}, ${f1(TH.h)}), e, vec2(${f1(TH.w)}, ${f1(TH.h)}) - e);
@@ -180,7 +182,7 @@ vec4 windowGlass(sampler2D tex, vec2 p, float area, out vec4 neon) {
     float foot = h < 0.4 ? 0.98 : 1.38;
     vec2 q = vec2((u - (fract(h * 53.0) - 0.5) * (vWin.z * 0.86 - w)) / w + 0.5, (p.y - foot) / (1.5 * w));
     if (k < 2.5 && all(lessThan(abs(q - 0.5), vec2(0.5)))) {
-      vec4 c = thingAt(tex, vPaper[int(k)], q, lod);
+      vec4 c = thingAt(tex, oneOf(vPaper, k), q, lod);
       if (c.a > 0.5) return c;
     }
   }
@@ -219,12 +221,13 @@ vec4 windowThings(sampler2D tex, vec2 p, vec3 d, float area, bool hall, float le
     for (int n = 0; n < 4; n++, i += dir) {
       float h = nightHash(vec2(i + 3.0, vWin.w + 11.0));
       vec2 at = vec2((i + 0.5) * gap + (h - 0.5) * 0.24, row + (fract(h * 23.0) - 0.5) * 0.26);
+      if ((at.x - mid) * dir > reach + 0.12) break;
       if (at.x < ends.x || at.x > ends.y || h > 0.86) continue;
       vec2 to = vec2(at.x - p.x, at.y);
       float s = size * (0.9 + 0.2 * fract(h * 71.0));
       vec2 q = vec2(0.5 - (to.x * dh.y - to.y * dh.x) / s, (p.y + rise * dot(to, dh) - base) / (1.5 * s));
       if (any(greaterThan(abs(q - 0.5), vec2(0.5)))) continue;
-      vec4 t = thingAt(tex, vThings[int(fract(h * 13.0) * 3.99)], q, max(lod, 0.0));
+      vec4 t = thingAt(tex, oneOf(vThings, floor(fract(h * 13.0) * 3.99)), q, max(lod, 0.0));
       c += vec4(t.rgb, 1.0) * t.a * (1.0 - c.a);
       if (c.a > 0.95) break;
     }
