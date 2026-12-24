@@ -1757,6 +1757,12 @@ const shatteredGlassMat = glassMaterial(0xffffff, crackedGlassTexture(true), CRA
 /** Rubber: the tyre geometry's vertex tones give the tread, sidewall and lettering (TYRE_*). */
 const tireMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, vertexColors: true });
 tireMat.name = 'vehicle-tyre';
+tireMat.onBeforeCompile = (shader) => {
+  // The walls are smooth moulded rubber with a slight sheen; the tread is worn matt.
+  shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( 0.9, 0.5, smoothstep( 0.013, 0.019, vColor.r ) );');
+};
+tireMat.customProgramCacheKey = () => 'vehicle-tyre';
+keepsPatches(tireMat);
 const rimMat = new THREE.MeshStandardMaterial({ color: 0xc4c6c8, roughness: 0.24, metalness: 0.92, vertexColors: true });
 rimMat.onBeforeCompile = paintPatch;
 rimMat.customProgramCacheKey = () => 'vehicle-rim';

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { kerbRoom } from '../../src/sim/buses';
 import type { Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
+import { laneDX, laneDZ, laneHeading, laneRight, laneX, laneZ } from '../../src/world/roads';
 import { BUS_DOOR } from '../../src/sim/streetLife';
 import { input, makeSim, step } from './helpers';
 
@@ -16,16 +17,16 @@ function coming(far = 0): { sim: Sim; bus: Vehicle; stop: number } {
   const stop = sim.buses.stops.findIndex((p) => p.s > 62);
   const p = sim.buses.stops[stop]!;
   const me = sim.player;
-  me.pos.x = p.x - Math.sin(p.rot) * 2 + p.lane.dx * far;
-  me.pos.z = p.z - Math.cos(p.rot) * 2 + p.lane.dz * far;
+  me.pos.x = p.x - Math.sin(p.rot) * 2 + laneDX(p.lane, p.s) * far;
+  me.pos.z = p.z - Math.cos(p.rot) * 2 + laneDZ(p.lane, p.s) * far;
   me.pos.y = sim.world.groundHeight(me.pos.x, me.pos.z);
   const s = p.s - 55;
-  const bus = sim.spawnVehicle('bus', p.lane.sx + p.lane.dx * s, p.lane.sz + p.lane.dz * s, p.lane.heading);
+  const bus = sim.spawnVehicle('bus', laneX(p.lane, s), laneZ(p.lane, s), laneHeading(p.lane, s));
   bus.owner = 'traffic';
   sim.addDriver(bus, 'civilian', 'traffic').owner = 'traffic';
   bus.ai!.setLane(p.lane, s);
-  bus.vel.x = p.lane.dx * 11;
-  bus.vel.z = p.lane.dz * 11;
+  bus.vel.x = laneDX(p.lane, s) * 11;
+  bus.vel.z = laneDZ(p.lane, s) * 11;
   return { sim, bus, stop };
 }
 
@@ -49,14 +50,13 @@ describe('a bus with a stop ahead', () => {
     expect(stands(sim, bus)).toBeGreaterThan(0);
     expect(bus.atStop).toBe(stop);
     const p = sim.buses.stops[stop]!;
-    const door = (bus.pos.x - p.x) * p.lane.dx + (bus.pos.z - p.z) * p.lane.dz + BUS_DOOR.z;
+    const door = (bus.pos.x - p.x) * laneDX(p.lane, p.s) + (bus.pos.z - p.z) * laneDZ(p.lane, p.s) + BUS_DOOR.z;
     expect(door).toBeLessThan(-0.4);
     expect(door).toBeGreaterThan(-2);
     // Nearer the kerb than the middle of its lane has it, and not over it.
-    const rx = -p.lane.dz;
-    const rz = p.lane.dx;
-    expect((bus.pos.x - p.lane.sx) * rx + (bus.pos.z - p.lane.sz) * rz).toBeGreaterThan(0.15);
-    for (const l of [-1, 1]) expect(sim.world.isOnRoad(bus.pos.x + rx * bus.halfW + p.lane.dx * bus.halfL * l, bus.pos.z + rz * bus.halfW + p.lane.dz * bus.halfL * l)).toBe(true);
+    const [fx, fz] = [Math.sin(bus.heading), Math.cos(bus.heading)];
+    expect(laneRight(p.lane, bus.pos.x, bus.pos.z)).toBeGreaterThan(0.15);
+    for (const l of [-1, 1]) expect(sim.world.isOnRoad(bus.pos.x - fz * bus.halfW + fx * bus.halfL * l, bus.pos.z + fx * bus.halfW + fz * bus.halfL * l)).toBe(true);
     let t = 0;
     for (; t < 20 && bus.atStop >= 0; t += DT) sim.update(DT, input());
     expect(t).toBeGreaterThan(5);

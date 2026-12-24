@@ -2,6 +2,7 @@
 // something is said or happens all the way, the things met on the road are there, and none of it stops the job.
 import { describe, expect, it } from 'vitest';
 import { missionSpots } from '../../src/sim/missions/spots';
+import { laneHeading, laneRight, laneX, laneZ } from '../../src/world/roads';
 import { car, clearRoad, driveTo, DT, idle, Listener, LONGEST, park } from './drive_listener';
 import { input, teleport } from './helpers';
 import { boardCar, gameSim } from './story2_bots';
@@ -28,7 +29,7 @@ describe("the first three jobs' drives", () => {
         return wrecks.map((o) => {
           const { lane } = sim.roads.nearestLane(o.pos.x, o.pos.z);
           const [fx, fz] = [Math.sin(o.heading), Math.cos(o.heading)];
-          return Math.min(...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => Math.abs((o.pos.x + fx * o.halfL * a! + fz * o.halfW * b! - lane.sx) * lane.dz - (o.pos.z + fz * o.halfL * a! - fx * o.halfW * b! - lane.sz) * lane.dx)));
+          return Math.min(...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => Math.abs(laneRight(lane, o.pos.x + fx * o.halfL * a! + fz * o.halfW * b!, o.pos.z + fz * o.halfL * a! - fx * o.halfW * b!))));
         });
       };
       let first: number[] = [];
@@ -103,9 +104,9 @@ describe("the first three jobs' drives", () => {
       const nightjar = m.vehicles.find((c) => c.kind === 'sports')!;
       for (const c of m.characters) if (c.role === 'gang') sim.removeCharacter(c);
       const l = sim.roads.nearestLane(nightjar.pos.x, nightjar.pos.z).lane;
-      nightjar.pos.x = l.sx + l.dx * (l.length / 2);
-      nightjar.pos.z = l.sz + l.dz * (l.length / 2);
-      nightjar.heading = l.heading;
+      nightjar.pos.x = laneX(l, l.length / 2);
+      nightjar.pos.z = laneZ(l, l.length / 2);
+      nightjar.heading = laneHeading(l, l.length / 2);
       clearRoad(sim, nightjar, 10);
       boardCar(sim, nightjar);
       const on = new Listener(sim);

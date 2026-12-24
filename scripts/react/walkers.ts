@@ -1,72 +1,103 @@
-// People on the pavement and the player: he stands in their way, walks against them and runs through them. How near
-// they pass, how many touch him, how early they begin to give way, and how many so much as look.
+// Whether the people on foot keep to where people walk, on the straight grid or in the bent city: a player on foot stands
+// two minutes at each of five junctions; twice a second everyone of the streets' own within 90 m of him is looked at.
+// On the asphalt away from a crossing, inside something solid, in the water, setting out on a red light, getting
+// nowhere for ten seconds, knocked down; and what they do: walk, wait at a crossing, chat, look in windows, use doors.
 //
-//   npx tsx scripts/react/walkers.ts [--seeds 1,2,...] [--off]
+//   npx tsx scripts/react/walkers.ts [--plan bend|grid] [--seeds 1,2,3] [--places 5] [--secs 120] [--where]
 
+import { pointSegDist } from '../../src/core/math';
 import type { Character } from '../../src/sim/entities';
 import { neutralInput } from '../../src/sim/input';
-import { arg, DT, f1, f2, footCam, gameSim, mean, median, nums, setOnFoot } from './common';
+import { arg, DT, f2, footCam, gameSim, nums, setOnFoot } from './common';
 
-const seeds = nums(arg('seeds', '1,2,3,4,5,6'));
-/** Touching: middles this near (m), two bodies' width. */
-const TOUCH = 0.75;
-interface Pass { mode?: string; near: number; from: number; looked: boolean; ahead: number }
+const seeds = nums(arg('seeds', '1,2,3'));
+const places = Number(arg('places', '5'));
+const secs = Number(arg('secs', '120'));
+const where = process.argv.includes('--where');
+/** Junctions all over the city, (i, j); each seed takes the next `places` of them. */
+const JUNCTIONS = [[4, 7], [5, 5], [7, 3], [2, 6], [8, 6], [3, 3], [6, 8], [1, 4], [9, 5], [5, 2], [6, 5], [3, 8], [8, 2], [2, 2], [7, 7]] as const;
 
-for (const [how, speed] of [['stands', 0], ['walks against them', 1], ['runs', 2]] as const) {
-  const all: Pass[] = [];
-  let secs = 0;
-  let overlap = 0;
-  for (const seed of seeds) {
-    const sim = gameSim(seed);
-    if (process.argv.includes('--off')) (sim.streetCrime as unknown as Record<string, boolean>).crowd = false;
-    setOnFoot(sim, -44.8, -278.2);
+const n = { looked: 0, asphalt: 0, solid: 0, water: 0, stuck: 0, red: 0, crossings: 0, down: 0, out: 0, into: 0, company: 0 };
+const who = { asphalt: new Set<string>(), solid: new Set<string>(), water: new Set<string>() };
+const doing = new Map<string, number>();
+const notes: string[] = [];
+for (const [k, seed] of seeds.entries()) {
+  const sim = gameSim(seed, 12, { police: false });
+  const { world } = sim;
+  const { walk, roads } = world;
+  sim.cheats.godMode = true;
+  sim.missions.noBust = true;
+  const crossings = walk.nodes.flatMap((a) => a.edges.filter((e) => e.crosswalk && e.to > a.id).map((e) => ({ a, b: walk.nodes[e.to]! })));
+  for (let q = 0; q < places; q++) {
+    const [i, j] = JUNCTIONS[(k * places + q) % JUNCTIONS.length]!;
+    const node = roads.node(i, j);
+    const kerb = walk.nodes.reduce((m, o) => (Math.hypot(o.x - node.x, o.z - node.z) < Math.hypot(m.x - node.x, m.z - node.z) ? o : m));
+    setOnFoot(sim, kerb.x, kerb.z);
+    const at = { ...sim.player.pos };
+    const near = crossings.filter((c) => Math.hypot(c.a.x - at.x, c.a.z - at.z) < 140);
+    let yaw = 0;
+    sim.update(DT, footCam(sim, yaw, {}, neutralInput()));
     sim.populate();
-    const walk = sim.world.walk;
-    // Along the pavement's walking line, there and back between the ends of the edge he stands by.
-    const p = sim.player;
-    const near = [...walk.walkEdges].map(([a, b]) => ({ a: walk.nodes[a]!, b: walk.nodes[b]! })).filter(({ a, b }) => Math.hypot(a.x - b.x, a.z - b.z) > 40);
-    const mid = (e: { a: { x: number; z: number }; b: { x: number; z: number } }) => Math.hypot((e.a.x + e.b.x) / 2 - p.pos.x, (e.a.z + e.b.z) / 2 - p.pos.z);
-    near.sort((x, y) => mid(x) - mid(y));
-    const e = near[0]!;
-    let to = e.b;
-    setOnFoot(sim, (e.a.x + e.b.x) / 2, (e.a.z + e.b.z) / 2);
-    const open = new Map<Character, Pass>();
-    for (let t = 0; t < 120; t += DT) {
-      if (Math.hypot(to.x - p.pos.x, to.z - p.pos.z) < 4) to = to === e.a ? e.b : e.a;
-      const yaw = Math.atan2(to.x - p.pos.x, to.z - p.pos.z);
-      sim.update(DT, footCam(sim, yaw, speed === 0 ? {} : { moveZ: 1, sprint: speed === 2 }, neutralInput()));
-      if (p.state !== 'normal') break;
-      secs += DT;
+    const was = new Map<Character, { x: number; z: number; since: number; crossing: boolean; down: boolean; door: number }>();
+    const note = (what: string, c: Character) => {
+      if (where) notes.push(`seed ${seed} (${i}, ${j}) ${(sim.time).toFixed(0)} s: ${what} ${c.id} (${c.pos.x.toFixed(1)}, ${c.pos.z.toFixed(1)}) ${c.brain!.mode} ${c.act}`);
+    };
+    for (let f = 0; f < secs * 60; f++) {
+      sim.player.pos.x = at.x;
+      sim.player.pos.z = at.z;
+      yaw += 0.15 / 60;
+      sim.update(DT, footCam(sim, yaw, {}, neutralInput()));
+      if (f % 30) continue;
       for (const c of sim.characters) {
-        if (c === p || c.role !== 'civilian' || c.state !== 'normal' || !c.alive || c.removed) continue;
-        const dx = p.pos.x - c.pos.x;
-        const dz = p.pos.z - c.pos.z;
-        const d = Math.hypot(dx, dz);
-        if (d > 7) {
-          const q = open.get(c);
-          if (q) {
-            open.delete(c);
-            // Only those who had him ahead of them on their line, not people across the street or walking away.
-            if (q.from < 1.2 && q.ahead > 3) all.push(q);
+        const b = c.brain;
+        if (c.removed || c.vehicle || c.isPlayer || !b || c.owner !== 'ped' || c.role !== 'civilian' || Math.hypot(c.pos.x - at.x, c.pos.z - at.z) > 90) continue;
+        const old = was.get(c);
+        const down = c.state !== 'normal';
+        if (down && !old?.down) (n.down++, note('down', c));
+        const { x, z } = c.pos;
+        const moved = !old || Math.hypot(x - old.x, z - old.z) > 0.4;
+        const crossing = b.mode === 'wander' && b.fromNode >= 0 && !!walk.nodes[b.fromNode]!.edges.find((e) => e.to === b.toNode)?.crosswalk;
+        const calm = !down && !['flee', 'cower', 'fight', 'chase'].includes(b.mode) && b.dodge === 0;
+        if (calm) {
+          n.looked++;
+          if (b.mate) n.company++;
+          const what = c.doorway ? 'at a door' : c.act !== 'none' ? c.act : crossing ? 'crossing' : b.mode === 'cross' ? 'waiting to cross' : b.mode;
+          doing.set(what, (doing.get(what) ?? 0) + 1);
+          if (world.isOnRoad(x, z) && !near.some((o) => pointSegDist(x, z, o.a.x, o.a.z, o.b.x, o.b.z) < 2.2)) {
+            n.asphalt++;
+            if (!who.asphalt.has(`${seed}:${c.id}`)) note('on the asphalt', c);
+            who.asphalt.add(`${seed}:${c.id}`);
           }
-          continue;
+          if (!c.doorway && c.seatProp < 0 && !world.isFree(x, z, 0.05, true, true)) {
+            n.solid++;
+            if (!who.solid.has(`${seed}:${c.id}`)) note('inside something', c);
+            who.solid.add(`${seed}:${c.id}`);
+          }
+          if (world.waterDepth(x, z) > 0) {
+            n.water++;
+            if (!who.water.has(`${seed}:${c.id}`)) note('in the water', c);
+            who.water.add(`${seed}:${c.id}`);
+          }
+          if (crossing && !old?.crossing) {
+            n.crossings++;
+            const e = walk.nodes[b.fromNode]!.edges.find((o) => o.to === b.toNode)!;
+            if (roads.nodes[e.roadNode]?.signal && !roads.pedCanCross(e.roadNode, e.axis!, sim.time)) (n.red++, note('off on red', c));
+          }
+          if (!moved && b.mode === 'wander' && c.act === 'none' && sim.time - old!.since > 10 && sim.time - old!.since < 10.6) (n.stuck++, note('gets nowhere', c));
         }
-        const v = c.speed;
-        if (v < 0.4 && !open.has(c)) continue;
-        let q = open.get(c);
-        if (!q) {
-          const ahead = (dx * c.vel.x + dz * c.vel.z) / Math.max(v, 0.01);
-          open.set(c, (q = { near: d, from: Math.sqrt(Math.max(0, d * d - ahead * ahead)), looked: false, ahead }));
+        if (c.doorway && b.phase !== old?.door) {
+          if (b.phase === 14) n.out++;
+          if (b.phase === 13) n.into++;
         }
-        q.near = Math.min(q.near, d);
-        if (d < TOUCH) {
-          overlap += DT;
-          q.mode ??= c.brain?.mode;
-        }
-        if ((c as unknown as { regard?: unknown }).regard === p) q.looked = true;
+        was.set(c, { x: moved ? x : old.x, z: moved ? z : old.z, since: moved ? sim.time : old.since, crossing, down, door: c.doorway ? b.phase : -1 });
       }
     }
   }
-  const touch = all.filter((q) => q.near < TOUCH).length;
-  console.log(`${how.padEnd(19)} | ${f1((all.length / secs) * 60)} a minute had him in their way | touched him ${touch}/${all.length} (${((touch / Math.max(1, all.length)) * 100).toFixed(0)}%) | nearest pass, middle to middle: median ${f2(median(all.map((q) => q.near)))} m, mean ${f2(mean(all.map((q) => q.near)))} | touching ${f1((overlap / secs) * 60)} s a minute | looked at him ${all.filter((q) => q.looked).length} | touched while: ${all.filter((q) => q.mode).map((q) => q.mode).slice(0, 12).join(' ')}`);
 }
+for (const l of notes) console.log(l);
+const minutes = (seeds.length * places * secs) / 60;
+const part = (x: number) => `${((100 * x) / n.looked).toFixed(2)} %`;
+console.log(`${arg('plan', 'grid')}, seeds ${seeds.join(',')}: ${(n.looked / 120).toFixed(0)} person-minutes, ${(n.looked / 2 / 60 / minutes).toFixed(1)} about within 90 m`);
+console.log(`on the asphalt off a crossing ${part(n.asphalt)} (${who.asphalt.size} people); inside something ${part(n.solid)} (${who.solid.size}); in the water ${part(n.water)} (${who.water.size}); nowhere for 10 s ${n.stuck}; knocked down ${n.down}`);
+console.log(`crossings begun ${n.crossings} (${f2(n.crossings / minutes)} a minute), on red ${n.red}; out of doors ${f2(n.out / minutes)} a minute, in ${f2(n.into / minutes)}; in company ${part(n.company)}`);
+console.log(`doing: ${[...doing].sort((a, b) => b[1] - a[1]).map(([w, c]) => `${w} ${((100 * c) / n.looked).toFixed(1)} %`).join(', ')}`);

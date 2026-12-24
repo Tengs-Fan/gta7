@@ -14,6 +14,7 @@ import { Projectile } from '../../src/sim/entities';
 import type { SimEvents } from '../../src/sim/events';
 import { SEABED_Y, WATER_Y } from '../../src/world/constants';
 import { input, makeSim, world } from './helpers';
+import { oneAtATime } from './one_renderer';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -91,7 +92,7 @@ const DT = 1 / 60;
 const HDR = { renderer: '', halfFloat: true };
 const SOFTWARE = { renderer: 'Google SwiftShader', halfFloat: true };
 const canvas = (): HTMLCanvasElement => document.createElement('canvas') as unknown as HTMLCanvasElement;
-const renderer = (quality: 'high' | 'medium' | 'low', gpu = HDR): GameRenderer => new GameRenderer(canvas(), world(), { quality, fov: 68, gpu });
+const renderer = oneAtATime((quality: 'high' | 'medium' | 'low', gpu: typeof HDR = HDR) => new GameRenderer(canvas(), world(), { quality, fov: 68, gpu }));
 
 /** A point well out in the sea, east of the beach, and one in the middle of the city. */
 function seaPoint(): { x: number; z: number } {

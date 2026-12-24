@@ -7,7 +7,8 @@
 
 import * as THREE from 'three';
 import { CROSSWALK_W, LANE_W } from '../../world/constants';
-import { mkRect, rectContains, type Rect } from '../../world/layout';
+import { onCountyLand } from '../../world/country';
+import { mkRect } from '../../world/layout';
 import type { RoadNode } from '../../world/roads';
 import { quadLine } from '../city/shared';
 import { NO_EDGE, setGroundAttribute, type GroundRange } from '../city/surfaces';
@@ -51,7 +52,7 @@ export function buildCountryRoads(view: CountryView): void {
   const uv = { kind: 'world', scale: surfaces.tile('road') } as const;
   const gravel = new GeoBuilder(false);
   const dirtUv = { kind: 'world', scale: surfaces.tile('plain') } as const;
-  const land = view.world.layout.country.land;
+  const land = (x: number, z: number) => onCountyLand(view.world.layout.country, x, z);
   const outer = (n: RoadNode) => n.i < 0;
   for (const { road, nodes } of roads.outerRoads) {
     const half = road.width / 2;
@@ -201,8 +202,8 @@ function ribbon(g: GeoBuilder, ranges: GroundRange[], pts: Vertex[], s0: number,
  * each laid only where all of it is on the county's `land`: none on the links' spans over the water or through the city's
  * promenade. A piece that runs off the land is laid metre by metre up to its edge.
  */
-function shoulder(g: GeoBuilder, land: readonly Rect[], pts: Vertex[], s0: number, s1: number, o0: number, o1: number, tile: number): void {
-  const on = (p: { x: number; z: number }) => land.some((r) => rectContains(r, p.x, p.z));
+function shoulder(g: GeoBuilder, land: (x: number, z: number) => boolean, pts: Vertex[], s0: number, s1: number, o0: number, o1: number, tile: number): void {
+  const on = (p: { x: number; z: number }) => land(p.x, p.z);
   const k = 1 / tile;
   // Cut at every vertex of the run, so a piece never chords across a bend, and every SHOULDER_STEP m between.
   const cuts = [s0, s1, ...pts.map((p) => p.s).filter((s) => s > s0 && s < s1)].sort((p, q) => p - q);
@@ -227,7 +228,7 @@ function shoulder(g: GeoBuilder, land: readonly Rect[], pts: Vertex[], s0: numbe
  * Gravel round a junction's pad on the sides no road leaves it by (the far side of a T), SHOULDER m wide and running on
  * past the pad's corners to meet the roads' shoulders, laid only where it is on the county's `land`.
  */
-function padShoulders(g: GeoBuilder, land: readonly Rect[], n: RoadNode, tile: number): void {
+function padShoulders(g: GeoBuilder, land: (x: number, z: number) => boolean, n: RoadNode, tile: number): void {
   const k = 1 / tile;
   const { x, z, halfX: hx, halfZ: hz } = n;
   // By the node's slots: north (-z), east, south, west.
@@ -239,7 +240,7 @@ function padShoulders(g: GeoBuilder, land: readonly Rect[], n: RoadNode, tile: n
   ];
   sides.forEach((r, slot) => {
     if (n.neighbors[slot]! >= 0) return;
-    if (![[r.minX, r.minZ], [r.maxX, r.minZ], [r.maxX, r.maxZ], [r.minX, r.maxZ]].every(([px, pz]) => land.some((l) => rectContains(l, px!, pz!)))) return;
+    if (![[r.minX, r.minZ], [r.maxX, r.minZ], [r.maxX, r.maxZ], [r.minX, r.maxZ]].every(([px, pz]) => land(px!, pz!))) return;
     g.quad(r.minX, SHOULDER_Y, r.maxZ, r.maxX, SHOULDER_Y, r.maxZ, r.maxX, SHOULDER_Y, r.minZ, r.minX, SHOULDER_Y, r.minZ, [r.minX * k, -r.maxZ * k, r.maxX * k, -r.maxZ * k, r.maxX * k, -r.minZ * k, r.minX * k, -r.minZ * k]);
   });
 }

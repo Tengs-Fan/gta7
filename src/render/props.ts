@@ -10,6 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smoothstep, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
 import { SEABED_Y } from '../world/constants';
+import { isTurned } from '../world/containers';
 import { attractionOf } from '../world/attractions';
 import { landmarkTowers } from './city/landmarks';
 import { streetModel } from './city/streetModel';
@@ -17,6 +18,7 @@ import { BeachLitter } from './city/beachLitter';
 import { buildFountain, fountainKind } from './fountain';
 import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
+import { FENCE_GATE, FENCE_NOTICE } from '../world/dockFence';
 import { inPlanRect, worldBounds, worldX, worldZ } from '../world/frame';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
 import { PARK_LAMP } from '../world/parkLamps';
@@ -38,14 +40,19 @@ import {
 import { dressingItems, type DressingItem, type DressingKind } from './dressing';
 import { WIND_GLSL, windAmplitude } from './wind';
 import { SHADOW_LAYER } from './vehicleBatches';
-import { CONTAINER, containerGeometry, containerTexture, ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from './setPieceModels';
-import { CORN_H, cornGeometry, cornTexture, headstoneGeometry, HEADSTONE_SHAPES, ironFenceGeometry, pumpkinGeometry } from './attractionModels';
+import { containerGeometry, containerMaterial, containerPaint } from './city/container';
+import { boxMatrix, dockLight } from './city/dockLight';
+import { ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from './setPieceModels';
+import { CORN_H, cornGeometry, cornTexture, headstoneGeometry, headstoneLetters, HEADSTONE_NAMES, HEADSTONE_SHAPES, lettered, pumpkinGeometry } from './attractionModels';
+import { weathered } from './city/masonry';
+import { EPITAPHS } from '../sim/epitaphs';
 import { speakerGeometry } from './country/driveIn';
 import { applesGeometry, baleTexture, COW_NECK, cowGeometry, cowTexture, farmFenceGeometry, propaneGeometry, scarecrowGeometry } from './country/farmModels';
 import { roadsideAtlas, roadsideGeometry } from './country/roadside';
 import { PINE_H, CONIFER_ID, coniferGeometry, patchPine, PINE_BARK_ID, pineDepthMaterial, pineGeometry } from './country/pineModels';
 import { stopSignGeometry } from './country/stopSign';
 import { pumpGeometry } from './country/town';
+import { chainFrameGeometry, chainFrameMaterial, chainWireGeometry, chainWireMaterial, noticeGeometry, noticeMaterial } from './city/chainLink';
 
 interface InstanceRef {
   mesh: THREE.InstancedMesh;
@@ -941,6 +948,7 @@ export class PropsView {
     this.buildSimple(get('bench'), benchGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.78, metalness: 0.15 }));
     this.buildSimple(get('bin'), binGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.3 }));
     this.buildContainers(get('container'));
+    this.buildChainLink(get('chainlink'));
     this.buildCorn(get('corn'));
     this.makeInstanced(pumpkinGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.55 }), get('pumpkin'), PropsView.standard, {
       color: (p, c) => c.setHSL(0.05 + (p.rot % 1) * 0.02, 0.95, 0.3 + (p.scale - 1) * 0.1),
@@ -1496,17 +1504,42 @@ export class PropsView {
     this.makeInstanced(cornGeometry(), mat, corn, PropsView.standard, { color: (p, c) => c.setRGB(0.92 + (p.color % 7) * 0.012, 0.95 + (p.color % 5) * 0.01, 0.9) });
   }
 
-  /** Headstones, one batch per shape: three by a hash of the place, the epitaph stones their own. */
+  /**
+   * Headstones, one batch per shape: six by a hash of the place, the epitaph stones their own. The old ones are of marble,
+   * granite, brownstone or slate, lean a little, have sunk, and wear a name; the epitaph stones wear their line.
+   */
   private buildHeadstones(stones: number[]): void {
-    const epitaph = new Set(attractionOf(this.world.layout, 'cemetery').anchors.epitaphs.map((e) => e.prop));
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.8, metalness: 0.05 });
-    const shape = (i: number) => {
-      const p = this.world.layout.props[i]!;
-      return epitaph.has(i) ? HEADSTONE_SHAPES - 1 : hashInts(Math.round(p.x * 10), Math.round(p.z * 10)) % (HEADSTONE_SHAPES - 1);
+    const { epitaphs } = attractionOf(this.world.layout, 'cemetery').anchors;
+    const own = new Map(epitaphs.map((e, k) => [e.prop, k]));
+    const letters = headstoneLetters(EPITAPHS);
+    const old = lettered(weathered(1, 0.9, false), letters, false);
+    const polished = lettered(weathered(0.25, 0.3, false), letters, true);
+    old.name = 'headstones';
+    polished.name = 'headstones-polished';
+    const unit = (p: Prop, salt: number) => (hashInts(Math.round(p.x * 10), Math.round(p.z * 10), salt) >>> 0) / 4294967296;
+    const shape = (i: number) => (own.has(i) ? HEADSTONE_SHAPES - 1 : Math.floor((unit(this.world.layout.props[i]!, 1) ** 1.35) * (HEADSTONE_SHAPES - 1)));
+    const lean = new THREE.Matrix4();
+    const leaning = (p: Prop, m: THREE.Matrix4) => {
+      PropsView.standard(p, m);
+      const [a, b] = [unit(p, 2) - 0.5, unit(p, 3) - 0.5];
+      m.multiply(lean.makeTranslation(0, -0.07 * unit(p, 4), 0));
+      m.multiply(lean.makeRotationFromEuler(new THREE.Euler(a * Math.abs(a) * 0.42, (unit(p, 5) - 0.5) * 0.1, b * Math.abs(b) * 0.36)));
+      m.multiply(lean.makeScale(0.88 + 0.12 * unit(p, 6), 0.78 + 0.22 * unit(p, 7), 1));
     };
+    const STONES = [[0.5, 0.49, 0.45], [0.58, 0.57, 0.53], [0.4, 0.39, 0.37], [0.36, 0.29, 0.22], [0.24, 0.25, 0.26]] as const;
     for (let k = 0; k < HEADSTONE_SHAPES; k++) {
-      // Weathered stones vary in tint; the polished granite does not.
-      this.makeInstanced(headstoneGeometry(k), mat, stones.filter((i) => shape(i) === k), PropsView.standard, { color: (p, c) => c.setScalar(k === HEADSTONE_SHAPES - 1 ? 1 : 0.82 + (p.color % 64) / 360) });
+      const list = stones.filter((i) => shape(i) === k);
+      if (!list.length) continue;
+      const last = k === HEADSTONE_SHAPES - 1;
+      const geo = headstoneGeometry(k);
+      geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array(list.map((i) => (last ? HEADSTONE_NAMES + own.get(i)! : Math.floor(unit(this.world.layout.props[i]!, 8) * HEADSTONE_NAMES)))), 1));
+      this.makeInstanced(geo, last ? polished : old, list, last ? PropsView.standard : leaning, {
+        color: (p, c) => {
+          if (last) return void c.setScalar(1);
+          const s = STONES[Math.floor(unit(p, 9) ** 1.4 * STONES.length)]!;
+          c.setRGB(s[0], s[1], s[2]).multiplyScalar(0.9 + 0.25 * unit(p, 10));
+        },
+      });
     }
   }
 
@@ -1797,21 +1830,27 @@ export class PropsView {
     return { at, color: this.litColors[mesh.geometry.getAttribute('aLit').getY(q)]!.clone() };
   }
 
+  /** The docks' fences (city/chainLink.ts): the wire casts no shadow, only what holds it up. All in one place: a batch each, not one per cell. */
+  private buildChainLink(list: number[]): void {
+    const kind = (i: number) => this.world.layout.props[i]!.color;
+    const [frame, wire] = [chainFrameMaterial(), chainWireMaterial()];
+    for (const gate of [false, true]) {
+      const own = list.filter((i) => (kind(i) === FENCE_GATE) === gate);
+      this.makeInstanced(chainFrameGeometry(gate), frame, own, PropsView.standard, { chunked: true });
+      this.makeInstanced(chainWireGeometry(gate), wire, own, PropsView.standard, { shadow: false, chunked: true });
+    }
+    this.makeInstanced(noticeGeometry(), noticeMaterial(), list.filter((i) => kind(i) === FENCE_NOTICE), PropsView.standard, { shadow: false, chunked: true });
+  }
+
   /**
-   * The docks' containers: the framed, corrugated model (setPieceModels.ts), its length turned along the prop's long side
-   * and scaled to its box, which stands turned by `rot`, one instanced batch per cell as the plain boxes were.
+   * The docks' containers (city/container.ts), the length turned along the prop's long side and scaled to its box, one
+   * instanced batch per cell. By their place, half of them show their doors to the other end.
    */
   private buildContainers(list: number[]): void {
-    const mat = new THREE.MeshStandardMaterial({ map: containerTexture(), vertexColors: true, roughness: 0.65, metalness: 0.3 });
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    this.makeInstanced(containerGeometry(), mat, list, (p, m) => {
-      const alongX = p.w > p.d;
-      q.setFromAxisAngle(up, p.rot + (alongX ? Math.PI / 2 : 0));
-      const len = Math.max(p.w, p.d);
-      const wid = Math.min(p.w, p.d);
-      m.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(wid / CONTAINER.wid, p.h / CONTAINER.h, len / CONTAINER.len));
-    }, { color: (p, c) => c.setHex(p.color) });
+    const light = dockLight(this.world.layout);
+    const geo = containerGeometry();
+    geo.setAttribute('aBoxRow', new THREE.InstancedBufferAttribute(Float32Array.from(list, (i) => light.row.get(i)!), 1));
+    this.makeInstanced(geo, containerMaterial(light), list, (p, m) => void boxMatrix(p, isTurned(p), m), { color: (p, c) => c.setHex(containerPaint(p.color)) });
   }
 
   private buildFountain(p: Prop): void {
@@ -2049,7 +2088,7 @@ export class PropsView {
     const builders: Record<DressingKind, () => THREE.BufferGeometry> = {
       umbrella: umbrellaGeometry, towel: towelGeometry, lounger: loungerGeometry, lifeguard: lifeguardGeometry, volleyball: volleyballGeometry, surfboard: surfboardGeometry,
       fence: fenceGeometry, mailbox: mailboxGeometry, shrub: shrubGeometry, planter: planterGeometry, wheelie: wheelieBinGeometry,
-      rail: railGeometry, bollard: bollardGeometry, ironfence: ironFenceGeometry,
+      rail: railGeometry, bollard: bollardGeometry,
       workbench: workbenchGeometry, toolwall: toolWallGeometry, shelving: () => shelvingGeometry(0.5), wallshelf: () => shelvingGeometry(0.26), tyres: tyreStackGeometry,
       tyrerack: tyreRackGeometry, drum: drumGeometry, chest: toolChestGeometry, jack: jackGeometry, poster: posterGeometry, lamphousing: lampHousingGeometry, lamptube: lampTubeGeometry,
     };
@@ -2060,8 +2099,8 @@ export class PropsView {
       l.push(it);
     }
     // Flat or small pieces cast no shadow map shadow; the flattest also stay out of the contact-shadow pass.
-    const shadowless: ReadonlySet<DressingKind> = new Set(['towel', 'poster', 'lamptube', 'toolwall', 'fence', 'ironfence', 'mailbox', 'planter', 'shrub', 'bollard', 'surfboard']);
-    const noContact: ReadonlySet<DressingKind> = new Set(['towel', 'poster', 'lamptube', 'toolwall', 'fence', 'ironfence']);
+    const shadowless: ReadonlySet<DressingKind> = new Set(['towel', 'poster', 'lamptube', 'toolwall', 'fence', 'mailbox', 'planter', 'shrub', 'bollard', 'surfboard']);
+    const noContact: ReadonlySet<DressingKind> = new Set(['towel', 'poster', 'lamptube', 'toolwall', 'fence']);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);

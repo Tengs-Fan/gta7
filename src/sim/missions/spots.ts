@@ -85,7 +85,8 @@ export function missionSpots(world: StaticWorld): MissionSpots {
   const bay = lou.bay!;
 
   const mid = blockCenter(world, 7, 3);
-  const pickupSpot = found(nearestParking(world, mid.x, mid.z));
+  // In Midtown, as Lou says: on the city that bends the block's nearest bays can lie across the zone line.
+  const pickupSpot = found((world.layout.shape && nearestParking(world, mid.x, mid.z, { zone: 'Midtown' })) || nearestParking(world, mid.x, mid.z));
   const hill = blockCenter(world, 7, 1);
   const drop = world.layout.openSpots
     .filter((s) => s.district === 'hillcrest' && world.isFree(s.x, s.z, 0.8))
@@ -229,7 +230,9 @@ export function chapter2Spots(world: StaticWorld): Chapter2Spots {
 
   const hill = blockCenter(world, 3, 1);
   // Hillcrest has no lots: this is the street-side bay nearest to it (Vera names its district, see Showroom Condition).
-  const stealCar = found(nearestParking(world, hill.x, hill.z, { street: true }));
+  // On the city that bends most bays lie in courts behind the rows, each with its way out: the nearest of any kind.
+  // (Vera's line is recorded with Midtown.)
+  const stealCar = found(nearestParking(world, hill.x, hill.z, world.layout.shape ? { zone: 'Midtown' } : { street: true }));
   const stealGuards: Array<{ x: number; z: number }> = [];
   for (const [ox, oz] of [[3.5, 3], [-3.5, -3], [4, -3.5], [-4, 3.5]] as const) {
     const s = world.findFreeSpot(stealCar.x + ox, stealCar.z + oz, 0.5, 4);
@@ -251,7 +254,11 @@ export function chapter2Spots(world: StaticWorld): Chapter2Spots {
   const lot = found(nearestParking(world, police.x, police.z));
   const evidence = aisleSpot(world, lot);
   // The street along the lot's north side, westbound: the first leg of the way to the causeway.
-  const getaway = laneAt(world, evidence.x - 12, evidence.z - 17, -Math.PI / 2);
+  const causeway = { x: -768, z: COUNTY_JUNCTIONS.drycreek[1] };
+  // (On the city that bends the street nearest to it, the way that leads there.)
+  const getaway = world.layout.shape
+    ? laneAt(world, evidence.x, evidence.z, Math.atan2(causeway.x - evidence.x, causeway.z - evidence.z))
+    : laneAt(world, evidence.x - 12, evidence.z - 17, -Math.PI / 2);
 
   // 60 m on from the pass plot's west edge (x -1620), clear of the cut's walls and the boulders at its mouth.
   const passMouth = laneAt(world, -1680, PASS_Z, -Math.PI / 2);
@@ -263,7 +270,6 @@ export function chapter2Spots(world: StaticWorld): Chapter2Spots {
 
   const overCauseway = laneAt(world, -1000, COUNTY_JUNCTIONS.drycreek[1], -Math.PI / 2);
   const overResume = besideLane(world, overCauseway, 6.5);
-  const causeway = { x: -768, z: COUNTY_JUNCTIONS.drycreek[1] };
   // On the inside of the highway's last bend, its bonnet to the road.
   const crate = { x: -1311, z: -58, heading: -Math.PI / 2 };
   const lake = { x: -1842, z: -274 };

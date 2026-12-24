@@ -5,8 +5,9 @@
 
 import { BOARDWALK_W, CURB_H, SIDEWALK_W } from '../../world/constants';
 import { inPlanRect } from '../../world/frame';
+import { GREEN_WALK, greenPaths } from '../../world/greens';
 import { rectContains, type CityLayout, type GroundPatch } from '../../world/layout';
-import { OutlineIndex } from '../../world/outline';
+import { nearestOnLine, OutlineIndex } from '../../world/outline';
 import type { StaticWorld } from '../../world/staticWorld';
 import { riseAt } from '../../world/terrain';
 import { Curve, KerbLine, type P } from './shapes';
@@ -125,6 +126,30 @@ export interface ShorePoint extends P {
   lawn: number;
 }
 
+/**
+ * How far (m) inside a lawn between the outer kerbs and the water (x, z) lies on a plan, below 0 outside: `d` m out from the
+ * pavement of the ring road (`ring`) or of a street by a bay. A bay's shore is a green with a walk along the water
+ * (world/greens.ts; its paths lie on the lawn, ground.ts); the docks and the canal are paved to their edge.
+ */
+function lawnIn(layout: CityLayout, x: number, z: number, d: number, ring: boolean): number {
+  const { quay, rock } = coastCurves(layout);
+  const near = (i: NearIndex) => Math.abs(i.near(x, z)?.right ?? i.reach);
+  const [left, rocks] = [near(quay), near(rock)];
+  if (ring) return Math.min(d - LAWN_FROM, Math.max((left - rocks) * 0.7, left - INLAND, Math.min(d - DEEP.from, left - DEEP.short)));
+  if (layout.shape!.seaName(x, z) === 'Port Basin') return -FAR;
+  return Math.min(d - 0.05, Math.min(left, rocks) - GREEN_WALK);
+}
+
+/** The same at any place of the city, for what grows there: clear of the paths too. */
+export function shoreLawn(layout: CityLayout, x: number, z: number): number {
+  const { kerbs, index } = outerKerbs(layout);
+  const n = index.near(x, z);
+  if (!layout.shape?.isLand(x, z) || !n || n.right < SIDEWALK_W || (beachX(layout.beach.top, z) ?? Infinity) - BOARDWALK_W - 12 < x) return -FAR;
+  let lawn = lawnIn(layout, x, z, n.right - SIDEWALK_W, kerbs[n.curve]!.kind === 'ring');
+  if (lawn > 0) for (const p of greenPaths(layout)) if (Math.hypot(p.pts[0]! - x, p.pts[1]! - z) < 50) lawn = Math.min(lawn, nearestOnLine(p.pts, x, z).d - p.width / 2);
+  return lawn;
+}
+
 export interface ShorePiece {
   kind: 'paved' | 'lawn' | 'boards';
   ring: ShorePoint[];
@@ -138,8 +163,8 @@ const CELL = 2;
 const LAWN_FROM = 12.8;
 /** Behind a quay the promenade gives way to lawn this far out, short of the water by this much. */
 const DEEP = { from: 26, short: 9 } as const;
-/** The walk (m) between a bay's green and its water. */
-const WALK = 4.5;
+/** Farther than this (m) from any quay there is no promenade to pave, only the park: the middle of Azura Point. */
+const INLAND = 30;
 /** Paving past the reach of any kerb. */
 const FAR = 60;
 /** The pattern of plain slabs begins this far out (promenade.ts): a quay in a bay or a dock has no cycle path. */
@@ -171,7 +196,7 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
   const { layout, roads } = world;
   const { bounds: b, beach, rises } = layout;
   const { kerbs, index } = outerKerbs(layout);
-  const { curves, quay, rock } = coastCurves(layout);
+  const { curves, quay } = coastCurves(layout);
   const land = new OutlineIndex(layout.coast.map((c) => c.pts));
   const blocks = new OutlineIndex(layout.blocks.map((q) => q.outline));
   // What is laid as a patch of its own is left to it.
@@ -219,12 +244,8 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
       a = q.s;
       d = q.right - SIDEWALK_W;
     }
-    const near = (i: NearIndex) => Math.abs(i.near(p.x, p.z)?.right ?? i.reach);
-    const left = near(quay);
-    let lawn = -FAR;
-    // A bay's shore is a green with a walk along the water; the docks and the canal are paved to their edge.
-    if (layout.shape && !ring) lawn = layout.shape.seaName(p.x, p.z) === 'Port Basin' ? -FAR : Math.min(d - 0.05, Math.min(left, near(rock)) - WALK);
-    else if (layout.shape) lawn = Math.min(d - LAWN_FROM, Math.max((left - near(rock)) * 0.7, Math.min(d - DEEP.from, left - DEEP.short)));
+    const left = Math.abs(quay.near(p.x, p.z)?.right ?? quay.reach);
+    const lawn = layout.shape ? lawnIn(layout, p.x, p.z, d, ring) : -FAR;
     return { ...p, y: CURB_H + riseAt(rises, p.x, p.z), a, d: ring ? d : d + PLAIN, left, lawn };
   };
 

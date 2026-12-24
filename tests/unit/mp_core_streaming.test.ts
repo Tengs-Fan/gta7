@@ -364,6 +364,6 @@ describe('single player is unchanged by the multiplayer core (VAL-MPSIM-010)', (
     const now = `${JSON.stringify(recordSpTrace({ streetCrime: true }))}\n`;
     const hash = createHash('sha256').update(now).digest('hex');
     console.log(`[mpsim-010] streetCrime trace sha256 ${hash}`);
-    expect(hash).toBe('ecb45d84dd8ecb2a6d0087546ca56284726d567546c806d1325eba8fe4faa881');
+    expect(hash).toBe('2cde8897ef051e5e4ca1f38816c355fbd2eb6ee0d0292aa068dea0bd85c3c8a9');
   }, 120_000);
 });
