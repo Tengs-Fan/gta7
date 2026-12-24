@@ -174,6 +174,8 @@ export const MAX_PILING_DECKS = 12;
 /** Points along x and along z of Las Lomas County's depth map (countyShore): 1.65 m and 2.4 m apart over its 1690 x 1250 m box. */
 export const COUNTY_TEXELS_X = 1024;
 export const COUNTY_TEXELS_Z = 512;
+/** The same for the islands off a city that has some (Country.isles), along z: 2 m apart over their box. */
+export const ISLE_TEXELS_Z = 192;
 /** Rectangles of the county's land the drawn shelf falls away from (Country.shelf has fourteen). */
 export const MAX_COUNTY_LAND = 14;
 /** Water depths (m) over which the beach's surf foam fades in seaward of the swash (4.1-7.6 m out on the 1:34 sand). */
@@ -291,6 +293,8 @@ export interface CountyShore {
   /** How open the water by the shore lies, 0 in a marsh to 1 on an open coast (countyOpen), point by point as the depth. */
   open: Float32Array;
   land: readonly Rect[];
+  /** The islands off the city, which have a box and a map of their own: ISLE_TEXELS_Z rows, laid under the county's in the texture. */
+  isles: { box: Rect; depth: Float32Array; open: Float32Array } | null;
 }
 
 /**
@@ -298,9 +302,17 @@ export interface CountyShore {
  * whose quay walls are no beach (its headland's ground would draw swash along them up to the box's edge).
  */
 export function countyShore(country: Country): CountyShore {
+  const { bounds: box, isles } = country;
+  // (The islands' box ends in the north where the city's quays begin: their harbour side is no open coast.)
+  const bake = (b: Rect, NZ: number, northOpen: boolean) => {
+    const depth = bakeDepth(country, b, NZ);
+    return { box: b, depth, open: countyOpen(b, depth, northOpen) };
+  };
+  return { ...bake(box, COUNTY_TEXELS_Z, true), lake: country.lake, land: country.shelf, isles: isles && bake(isles, ISLE_TEXELS_Z, false) };
+}
+
+function bakeDepth(country: Country, b: Rect, NZ: number): Float32Array {
   const NX = COUNTY_TEXELS_X;
-  const NZ = COUNTY_TEXELS_Z;
-  const b = country.bounds;
   const depth = new Float32Array(NX * NZ);
   for (let j = 0; j < NZ; j++) {
     const z = b.minZ + ((b.maxZ - b.minZ) * j) / (NZ - 1);
@@ -309,7 +321,7 @@ export function countyShore(country: Country): CountyShore {
       depth[j * NX + i] = THREE.DataUtils.fromHalfFloat(THREE.DataUtils.toHalfFloat(WATER_Y - countryGround(country, x, z)));
     }
   }
-  return { box: b, lake: country.lake, depth, open: countyOpen(b, depth), land: country.shelf };
+  return depth;
 }
 
 /** Waves need open water to grow: the shore counts it out to this far (m)... */
@@ -321,9 +333,9 @@ const FETCH_OPEN = [0.14, 0.42] as const;
 const FETCH_BAND = [-0.6, 1.3] as const;
 
 /** How open the water lies along the county's waterline (CountyShore.open), from its depth map; 1 away from it. */
-function countyOpen(b: Rect, depth: Float32Array): Float32Array {
+function countyOpen(b: Rect, depth: Float32Array, northOpen: boolean): Float32Array {
   const NX = COUNTY_TEXELS_X;
-  const NZ = COUNTY_TEXELS_Z;
+  const NZ = depth.length / NX;
   const open = new Float32Array(NX * NZ).fill(1);
   const step = 5;
   const ways = Array.from({ length: FETCH_WAYS }, (_, k) => {
@@ -342,6 +354,7 @@ function countyOpen(b: Rect, depth: Float32Array): Float32Array {
         for (; r < last; r++) {
           const u = Math.round(i + di * r);
           const v = Math.round(j + dj * r);
+          if (v < 0 && !northOpen) break;
           if (u < 0 || v < 0 || u >= NX || v >= NZ) r = last;
           else if (depth[v * NX + u]! < 0) break;
         }
@@ -355,17 +368,17 @@ function countyOpen(b: Rect, depth: Float32Array): Float32Array {
 
 /** CPU twin of the depth of the shader's seaCountyAt: the county's map sampled bilinearly at (x, z) inside its box, else Infinity. */
 export function countyDepthAt(c: CountyShore, x: number, z: number): number {
-  const b = c.box;
-  if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return Infinity;
+  const at = rectContains(c.box, x, z) ? c : c.isles && rectContains(c.isles.box, x, z) ? c.isles : null;
+  if (!at) return Infinity;
+  const { box: b, depth: d } = at;
   const NX = COUNTY_TEXELS_X;
-  const NZ = COUNTY_TEXELS_Z;
+  const NZ = d.length / NX;
   const u = ((x - b.minX) / (b.maxX - b.minX)) * (NX - 1);
   const v = ((z - b.minZ) / (b.maxZ - b.minZ)) * (NZ - 1);
   const i = Math.min(Math.floor(u), NX - 2);
   const j = Math.min(Math.floor(v), NZ - 2);
   const tu = u - i;
   const tv = v - j;
-  const d = c.depth;
   const k = j * NX + i;
   return (d[k]! * (1 - tu) + d[k + 1]! * tu) * (1 - tv) + (d[k + NX]! * (1 - tu) + d[k + NX + 1]! * tu) * tv;
 }
@@ -406,6 +419,7 @@ export function seaDrawnDepth(shore: SeaShore, x: number, z: number, county?: Co
 
 /** CPU twin of the shader's seaOnBeach: 1 where the surf bands and the swash may run, fading to 0 off the city's beach, and mostly off in Lake Lomas's box. */
 export function seaOnBeach(shore: SeaShore, x: number, z: number, county?: CountyShore): number {
+  if (county?.isles && rectContains(county.isles.box, x, z)) return 1;
   if (county && rectContains(county.box, x, z)) return rectContains(county.lake, x, z) ? 1 - LAKE_SURF : 1;
   return shore.onBeach(x, z);
 }
@@ -502,6 +516,9 @@ export interface SeaUniforms extends SeaWaveUniforms, WaterMirrorUniforms {
   /** Las Lomas County's depth map (countyShore; none until setCountyShore), and its box: minX, minZ, 1 / width, 1 / depth. */
   uCountyDepth: { value: THREE.DataTexture | null };
   uCountyBox: { value: THREE.Vector4 };
+  /** The islands' box, as uCountyBox, and where the two maps' rows lie in the texture: scale and offset of the county's, then the islands'. */
+  uIsleBox: { value: THREE.Vector4 };
+  uCountyRows: { value: THREE.Vector4 };
   /** Lake Lomas's box (minX, minZ, maxX, maxZ; far away until setCountyShore), whose water is fresh. */
   uLakeBox: { value: THREE.Vector4 };
   /** The county's land rectangles (minX, minZ, maxX, maxZ) the drawn shelf falls away from; unused slots lie far away. */
@@ -586,6 +603,8 @@ export function seaUniforms(): SeaUniforms {
     uNight: { value: 0 },
     uCountyDepth: { value: null },
     uCountyBox: { value: new THREE.Vector4(1e6, 1e6, 1, 1) },
+    uIsleBox: { value: new THREE.Vector4(1e6, 1e6, 1, 1) },
+    uCountyRows: { value: new THREE.Vector4(1, 0, 1, 0) },
     uLakeBox: { value: new THREE.Vector4(1e6, 1e6, 1e6, 1e6) },
     uCountyLand: { value: Array.from({ length: MAX_COUNTY_LAND }, () => new THREE.Vector4(1e6, 1e6, 1e6, 1e6)) },
   };
@@ -604,18 +623,28 @@ export function setShore(u: SeaUniforms, shore: SeaShore): void {
  * no mipmaps (the caller disposes it), its box and its land.
  */
 export function setCountyShore(u: SeaUniforms, c: CountyShore): void {
-  const half = new Uint16Array(c.depth.length * 2);
-  for (let i = 0; i < c.depth.length; i++) {
-    half[2 * i] = THREE.DataUtils.toHalfFloat(c.depth[i]!);
-    half[2 * i + 1] = THREE.DataUtils.toHalfFloat(c.open[i]!);
+  const maps = c.isles ? [c, c.isles] : [c];
+  const rows = maps.reduce((s, m) => s + m.depth.length, 0) / COUNTY_TEXELS_X;
+  const half = new Uint16Array(rows * COUNTY_TEXELS_X * 2);
+  let at = 0;
+  for (const { depth, open } of maps) {
+    for (let i = 0; i < depth.length; i++) {
+      half[at++] = THREE.DataUtils.toHalfFloat(depth[i]!);
+      half[at++] = THREE.DataUtils.toHalfFloat(open[i]!);
+    }
   }
-  const tex = new THREE.DataTexture(half, COUNTY_TEXELS_X, COUNTY_TEXELS_Z, THREE.RGFormat, THREE.HalfFloatType);
+  const tex = new THREE.DataTexture(half, COUNTY_TEXELS_X, rows, THREE.RGFormat, THREE.HalfFloatType);
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   u.uCountyDepth.value = tex;
   const b = c.box;
   u.uCountyBox.value.set(b.minX, b.minZ, 1 / (b.maxX - b.minX), 1 / (b.maxZ - b.minZ));
+  if (c.isles) {
+    const i = c.isles.box;
+    u.uIsleBox.value.set(i.minX, i.minZ, 1 / (i.maxX - i.minX), 1 / (i.maxZ - i.minZ));
+  }
+  u.uCountyRows.value.set((COUNTY_TEXELS_Z - 1) / rows, 0.5 / rows, (ISLE_TEXELS_Z - 1) / rows, (COUNTY_TEXELS_Z + 0.5) / rows);
   u.uLakeBox.value.set(c.lake.minX, c.lake.minZ, c.lake.maxX, c.lake.maxZ);
   u.uCountyLand.value.forEach((v, i) => {
     const r = c.land[i];
@@ -717,6 +746,8 @@ uniform vec4 uShoreBox;
 uniform vec3 uShoreBeach;
 uniform sampler2D uCountyDepth;
 uniform vec4 uCountyBox;
+uniform vec4 uIsleBox;
+uniform vec4 uCountyRows;
 uniform vec4 uLakeBox;
 uniform vec4 uCountyLand[${MAX_COUNTY_LAND}];
 uniform float uQuayPhase;
@@ -731,17 +762,26 @@ uniform vec2 uPilingSize[${MAX_PILING_DECKS}];
 float seaInLake(vec2 p) {
   return step(uLakeBox.x, p.x) * step(p.x, uLakeBox.z) * step(uLakeBox.y, p.y) * step(p.y, uLakeBox.w);
 }
-/** 1 inside Las Lomas County's box (its land and beaches), else 0. */
+/** 1 inside the box round the islands off the city, else 0. */
+float seaByIsles(vec2 p) {
+  vec2 t = (p - uIsleBox.xy) * uIsleBox.zw;
+  return step(0.0, min(t.x, t.y)) * step(max(t.x, t.y), 1.0);
+}
+/** 1 inside Las Lomas County's box (its land and beaches) or the islands', else 0. */
 float seaInCounty(vec2 p) {
   vec2 t = (p - uCountyBox.xy) * uCountyBox.zw;
-  return step(0.0, min(t.x, t.y)) * step(max(t.x, t.y), 1.0);
+  return max(step(0.0, min(t.x, t.y)) * step(max(t.x, t.y), 1.0), seaByIsles(p));
 }
 /**
  * The county's water from its map (countyShore), its first and last texels' centres on the box's edges: x, its depth, 1e3 off
  * the box; y, how open it lies by the shore, 0..1. Fetched everywhere, so the lookup stays in uniform control flow.
  */
 vec2 seaCountyAt(vec2 p) {
-  vec2 d = textureLod(uCountyDepth, (p - uCountyBox.xy) * uCountyBox.zw * vec2(${n((COUNTY_TEXELS_X - 1) / COUNTY_TEXELS_X)}, ${n((COUNTY_TEXELS_Z - 1) / COUNTY_TEXELS_Z)}) + vec2(${n(0.5 / COUNTY_TEXELS_X)}, ${n(0.5 / COUNTY_TEXELS_Z)}), 0.0).rg;
+  float isle = seaByIsles(p);
+  vec4 box = mix(uCountyBox, uIsleBox, isle);
+  vec2 rows = mix(uCountyRows.xy, uCountyRows.zw, isle);
+  vec2 t = (p - box.xy) * box.zw * vec2(${n((COUNTY_TEXELS_X - 1) / COUNTY_TEXELS_X)}, rows.x) + vec2(${n(0.5 / COUNTY_TEXELS_X)}, rows.y);
+  vec2 d = textureLod(uCountyDepth, t, 0.0).rg;
   return seaInCounty(p) > 0.5 ? d : vec2(1e3, 1.0);
 }
 /** Distance outside the county's land (0 on it). */

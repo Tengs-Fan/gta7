@@ -5,9 +5,9 @@
 import { Rng } from '../core/rng';
 import { clamp } from '../core/math';
 import { ATTRACTIONS, buildAttractions, type Attraction } from './attractions';
-import { buildCountry, noCountry, type Country } from './country';
+import { buildCountry, noCountry, type Country, type SteelArch } from './country';
 import { CityShape, type FaceSide } from './cityShape';
-import { IDENTITY, inPlanRect, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect, worldX, worldZ } from './frame';
+import { frameAt, IDENTITY, inPlanRect, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect, worldX, worldZ } from './frame';
 import { crossing, lineCum, lineLength, nearestOnLine, OutlineIndex, pointAt } from './outline';
 import { buildMonorail, noMonorail, type Monorail } from './monorail';
 import {
@@ -19,6 +19,7 @@ import { buildOffshore, type Offshore } from './offshore';
 import { streetPlan } from './streetPlan';
 import { layRows, standOn, type Parcel } from './rows';
 import { layGreens } from './greens';
+import { layQuays } from './quays';
 import { layWedges } from './wedges';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
 import { HEAD_BROW, settleTerrain, type Rise } from './terrain';
@@ -283,6 +284,8 @@ export interface CityLayout {
   headlands: Headland[];
   /** On a plan that bends, the lots kept free for the activities (SITES); on the grid they lie on car parks where they always did. */
   sites?: Partial<Record<SiteId, PlanRect>>;
+  /** Steel arches over the city's bridges (StreetPlan.arches). */
+  arches: SteelArch[];
   /** Parapets along the bridges' footways over the water, PARAPET_H high above the footway. */
   parapets: PlanRect[];
   buildings: Building[];
@@ -387,7 +390,7 @@ export function waterAt(layout: CityLayout, x: number, z: number): WaterBody | n
 }
 
 /** The sea off a coast that has moved in from the land rectangle's edge. */
-const OPEN_SEA: WaterBody = { name: 'San Azura Bay', rects: [], bounds: { minX: 0, minZ: 0, maxX: 0, maxZ: 0 }, area: [] };
+export const OPEN_SEA: WaterBody = { name: 'San Azura Bay', rects: [], bounds: { minX: 0, minZ: 0, maxX: 0, maxZ: 0 }, area: [] };
 
 /** The headland at (x, z), or null. */
 export function headlandAt(layout: CityLayout, x: number, z: number): Headland | null {
@@ -676,7 +679,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityP
     // The north sea reaches 384 m further, out past Turbine Row: exactly 32 cells of the StaticGrid, so every collider
     // keeps its cell boundaries.
     worldMinZ: cityMinZ - PROMENADE_W - 544,
-    worldMaxZ: cityMaxZ + PROMENADE_W + 160,
+    worldMaxZ: cityMaxZ + PROMENADE_W + 160 + (plan.southSea ?? 0),
   };
 
   const layout: CityLayout = {
@@ -697,6 +700,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityP
     water: [],
     headlands: [],
     parapets: [],
+    arches: [],
     buildings: [],
     ground: [],
     props: [],
@@ -815,6 +819,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityP
     lightBridges(layout, layout.shape!);
     layWedges(layout);
     layGreens(layout);
+    layQuays(layout);
   }
 
   // Once drown() has closed the bays' roads.
@@ -1004,6 +1009,12 @@ function shapeCity(layout: CityLayout, sea: NonNullable<StreetPlan['sea']>): voi
         for (const [z0, z1, gap] of stretches(span.half, open)) if (!gap) layout.parapets.push(planRect(span.frame, side < 0 ? mkRect(-edge - PARAPET_T, z0, -edge, z1) : mkRect(edge, z0, edge + PARAPET_T, z1)));
       }
     }
+  }
+  for (const { j, half, rise } of layout.plan.arches ?? []) {
+    const node = j * (layout.n + 1) + CANAL.line;
+    const [o, way, street] = [shape.node(node), shape.armDir(node, 1)!, layout.streets.find((q) => q.a === node && !q.line.vertical)!];
+    const out = street.width / 2 + SIDEWALK_W - PARAPET_T / 2;
+    layout.arches.push({ frame: frameAt(0, 0, o.x, o.z, Math.atan2(-way.z, way.x)), x0: -half, x1: half, ribs: [-out, out], rise, post: 0.45, postTop: 6.6 });
   }
 }
 

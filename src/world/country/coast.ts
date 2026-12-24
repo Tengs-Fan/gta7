@@ -10,7 +10,7 @@
 import { SEABED_Y, WATER_Y } from '../constants';
 import { rectsMinus, type Rect } from '../layout';
 import { OutlineIndex, shoreCurve, type Shore } from '../outline';
-import type { Coast } from '../streets';
+import type { Coast, StreetPlan } from '../streets';
 
 /** A corner of the outline; 'cut': the straight stretch from here to the next cut stays as it is. */
 type Corner = readonly [number, number, 'cut'?];
@@ -44,19 +44,41 @@ const STEP = 3;
 /** Less sandy than this, a shore is an earth bank or rocks. */
 export const BANK = 0.34;
 
+/** A curve of the county's coast: how sandy it is at each point, and what an islet too small to have bays has round it. */
+export interface CountyCoast extends Coast {
+  sandy: Float64Array;
+  islet?: 'rocks' | 'reeds';
+}
+
+const withEdge = (pts: Float64Array, sandy: Float64Array): CountyCoast => ({ pts, sandy, edge: Array.from(sandy, (s) => (s < BANK ? 'rock' : 'beach')) });
+
 /** The land's edge as closed curves, the land on their right, as the city's coast is. */
-export function countyCoast(): Coast[] {
-  const curves = [Float64Array.from(shoreCurve(MAINLAND.map(([x, z, cut]): Shore => (cut ? [x, z, 'beach', cut] : [x, z, 'beach'])), STEP).pts)];
-  for (const [x, z, a, b, turn] of ISLETS) {
+export function countyCoast(): CountyCoast[] {
+  const pts = Float64Array.from(shoreCurve(MAINLAND.map(([x, z, cut]): Shore => (cut ? [x, z, 'beach', cut] : [x, z, 'beach'])), STEP).pts);
+  const out = [withEdge(pts, sandiness(pts, 0.66))];
+  ISLETS.forEach(([x, z, a, b, turn, sandy], c) => {
     const pts: number[] = [];
     for (let k = 0; k < 24; k++) {
       const t = (k * Math.PI) / 12;
       const [u, v] = [a * Math.cos(t), b * Math.sin(t) * (1 + 0.2 * Math.cos(2 * t + turn))];
       pts.push(x + u * Math.cos(turn) - v * Math.sin(turn), z + u * Math.sin(turn) + v * Math.cos(turn));
     }
-    curves.push(Float64Array.from(pts));
-  }
-  return curves.map((pts, c) => ({ pts, edge: Array.from(sandiness(pts, c), (s) => (s < BANK ? 'rock' : 'beach')) }));
+    // Rock and reeds by turns.
+    out.push({ ...withEdge(Float64Array.from(pts), new Float64Array(24).fill(sandy)), islet: c % 2 ? 'rocks' : 'reeds' });
+  });
+  return out;
+}
+
+/** The islands off a city's own coast (StreetPlan.islands): made of the county's shore, sandier where they face the open sea in the south. */
+export function islandCoast(islands: NonNullable<StreetPlan['islands']>): CountyCoast[] {
+  return islands.map(({ pts, sandy }) => {
+    const n = pts.length / 2;
+    return withEdge(pts, sandiness(pts, sandy).map((s, k) => {
+      const [a, b] = [(k + n - 8) % n, (k + 8) % n];
+      const [dx, dz] = [pts[2 * b]! - pts[2 * a]!, pts[2 * b + 1]! - pts[2 * a + 1]!];
+      return Math.max(0, Math.min(1, s - (0.5 * dx) / (Math.hypot(dx, dz) || 1)));
+    }));
+  });
 }
 
 const smooth = (a: number, b: number, x: number): number => {
@@ -75,9 +97,8 @@ export function wetShore(x: number, z: number): number {
  * the way the outline turns 45 and 90 m either side, with a slow drift that keeps two like bends from being alike. By
  * the causeway and the bridge it is the middle, 0.5, whose beach is the one the straight grid's county has.
  */
-function sandiness(p: Float64Array, curve: number): Float64Array {
+function sandiness(p: Float64Array, middle: number): Float64Array {
   const n = p.length / 2;
-  if (curve > 0) return new Float64Array(n).fill(ISLETS[curve - 1]![5]);
   const at = (k: number) => [p[2 * (((k % n) + n) % n)]!, p[2 * (((k % n) + n) % n) + 1]!] as const;
   // How far the outline turns to the right about point k, the land's side, over `reach` points either way.
   const turn = (k: number, reach: number) => {
@@ -88,7 +109,7 @@ function sandiness(p: Float64Array, curve: number): Float64Array {
   const raw = Float64Array.from({ length: n }, (_, k) => {
     const [x, z] = at(k);
     const drift = Math.sin(x * 0.021 + 1.7 * Math.sin(z * 0.013)) * Math.sin(z * 0.018 + 1.1 * Math.sin(x * 0.009) + 0.6);
-    const s = 0.66 - 0.55 * turn(k, Math.round(45 / STEP)) - 0.45 * turn(k, Math.round(90 / STEP)) + 0.34 * drift;
+    const s = middle - 0.55 * turn(k, Math.round(45 / STEP)) - 0.45 * turn(k, Math.round(90 / STEP)) + 0.34 * drift;
     return s + (0.24 - s) * wetShore(x, z);
   });
   const ease = Math.round(20 / STEP);
@@ -121,15 +142,14 @@ export class ShoreField {
   private readonly nx: number;
   private readonly nz: number;
 
-  /** `box`'s sides lie on whole multiples of CELL. */
-  constructor(coast: readonly Coast[], readonly box: Rect) {
+  /** `box`'s sides lie on whole multiples of CELL. `islands`: the field of the islands off the city, which has a box of its own. */
+  constructor(coast: readonly CountyCoast[], readonly box: Rect, readonly islands: ShoreField | null = null) {
     this.nx = Math.round((box.maxX - box.minX) / CELL) + 1;
     this.nz = Math.round((box.maxZ - box.minZ) / CELL) + 1;
     const { nx, nz } = this;
     const square = new Float64Array(nx * nz).fill(REACH * REACH);
     const s = (this.s = new Float32Array(nx * nz).fill(0.5));
-    coast.forEach(({ pts: p }, c) => {
-      const sandy = sandiness(p, c);
+    for (const { pts: p, sandy } of coast) {
       for (let k = 0; k < p.length; k += 2) {
         const ax = p[k]!, az = p[k + 1]!, bx = p[(k + 2) % p.length]!, bz = p[(k + 3) % p.length]!;
         const ex = bx - ax, ez = bz - az;
@@ -153,29 +173,30 @@ export class ShoreField {
           }
         }
       }
-    });
+    }
     this.d = new Float32Array(nx * nz);
     const land = new OutlineIndex(coast.map((c) => c.pts));
     for (let j = 0, q = 0; j < nz; j++) for (let i = 0; i < nx; i++, q++) this.d[q] = Math.sqrt(square[q]!) * (land.contains(box.minX + i * CELL, box.minZ + j * CELL) ? -1 : 1);
   }
 
   /** `v`, one of the grid's two values, between its points; `off` beyond the grid. */
-  private read(v: Float32Array, off: number, x: number, z: number): number {
+  private read(v: 'd' | 's', off: number, x: number, z: number): number {
     const [a, b] = [(x - this.box.minX) / CELL, (z - this.box.minZ) / CELL];
-    if (!(a >= 0 && b >= 0 && a <= this.nx - 1 && b <= this.nz - 1)) return off;
+    if (!(a >= 0 && b >= 0 && a <= this.nx - 1 && b <= this.nz - 1)) return this.islands ? this.islands.read(v, off, x, z) : off;
+    const g = this[v];
     const i = Math.min(Math.floor(a), this.nx - 2);
     const j = Math.min(Math.floor(b), this.nz - 2);
     const [tu, tv, k] = [a - i, b - j, j * this.nx + i];
-    return (v[k]! * (1 - tu) + v[k + 1]! * tu) * (1 - tv) + (v[k + this.nx]! * (1 - tu) + v[k + this.nx + 1]! * tu) * tv;
+    return (g[k]! * (1 - tu) + g[k + 1]! * tu) * (1 - tv) + (g[k + this.nx]! * (1 - tu) + g[k + this.nx + 1]! * tu) * tv;
   }
 
   at(x: number, z: number): number {
-    return this.read(this.d, REACH, x, z);
+    return this.read('d', REACH, x, z);
   }
 
   /** How sandy the nearest shore is, 0 to 1. */
   sandy(x: number, z: number): number {
-    return this.read(this.s, 0.5, x, z);
+    return this.read('s', 0.5, x, z);
   }
 
   /** How far (m) off the land the water begins, by how sandy the shore is. */
@@ -235,13 +256,13 @@ export function inlandRects(shore: ShoreField, holes: readonly Rect[]): Rect[] {
 }
 
 /** How many rectangles the sea's shader can take for the shelf (its MAX_COUNTY_LAND). */
-const SHELF_RECTS = 14;
+export const SHELF_RECTS = 14;
 
 /**
  * The land as the sea's shelf falls away from it: strips from the north shore to the south, each to where most of it is
  * land. The shelf begins 25 m out and is seen only as the water's colour, so a cove or a cape in a strip makes no odds.
  */
-export function shelfRects(shore: ShoreField): Rect[] {
+export function shelfRects(shore: ShoreField, rects = SHELF_RECTS): Rect[] {
   const b = shore.box;
   const land = (x: number, z: number) => shore.at(x, z) < 0;
   const middle = (v: number[]) => v.sort((p, q) => p - q)[v.length >> 1]!;
@@ -256,8 +277,8 @@ export function shelfRects(shore: ShoreField): Rect[] {
     xs.push(x);
     reach.set(x, [z0, z1]);
   }
-  const wide = xs.length / SHELF_RECTS;
-  return Array.from({ length: SHELF_RECTS }, (_, k) => {
+  const wide = xs.length / rects;
+  return Array.from({ length: rects }, (_, k) => {
     const own = xs.slice(Math.round(k * wide), Math.round((k + 1) * wide) + 1);
     return { minX: own[0]!, minZ: middle(own.map((x) => reach.get(x)![0])), maxX: own[own.length - 1]!, maxZ: middle(own.map((x) => reach.get(x)![1])) };
   });

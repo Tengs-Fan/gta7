@@ -5,8 +5,7 @@ import type { Vehicle } from '../../src/sim/entities';
 import type { PlayerInput } from '../../src/sim/input';
 import { Sim, type SimOptions } from '../../src/sim/sim';
 import { StaticWorld } from '../../src/world/staticWorld';
-import { streetPlan } from '../../src/world/streetPlan';
-import { GRID_PLAN } from '../../src/world/streets';
+import { planByName } from '../../src/world/plans';
 
 export const DT = 1 / 60;
 
@@ -21,7 +20,7 @@ export const nums = (s: string) => s.split(',').map(Number);
 
 /** A sim set up as the game sets it up (`--plan bend`: in the bent city). */
 export function gameSim(seed: number, hour = 12, over: SimOptions = {}): Sim {
-  return new Sim({ world: new StaticWorld(undefined, arg('plan', 'grid') === 'bend' ? streetPlan() : GRID_PLAN), ambient: true, police: true, startHour: hour, serviceVehicles: true, streetCrime: true, seed, ...over });
+  return new Sim({ world: new StaticWorld(undefined, planByName(arg('plan', 'grid'))), ambient: true, police: true, startHour: hour, serviceVehicles: true, streetCrime: true, seed, ...over });
 }
 
 export function setOnFoot(sim: Sim, x: number, z: number): void {

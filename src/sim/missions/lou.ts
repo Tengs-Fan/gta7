@@ -206,6 +206,7 @@ const wheels: MissionDef = {
         [MAMA_LOU_PHONE, "I kept your room, you know. It's full of tires now, but I kept it."],
         [MAMA_LOU_PHONE, "They tore down half the old block while you were gone. You won't know the place."],
         [MAMA_LOU_PHONE, "Six years I've had nobody to shout at. You have no idea how quiet it gets."],
+        [MAMA_LOU_PHONE, "Are you taking the scenic route? I made coffee when you called. It is soup now."],
       ],
       hush: walts,
     });
