@@ -23,12 +23,12 @@ const FRONT_ROWS = [[-0.98, 1], [-2.42, 1], [-1.72, -1], [-3.12, 1]] as const;
 
 export const STREETCAR_SEATS: Readonly<Partial<Record<VehicleKind, readonly StreetcarSeat[]>>> = {
   streetcar: rows(FRONT_ROWS),
-  streetcarmid: rows([[1.62, -1], [-1.62, 1], [2.28, -1], [-2.28, 1]]),
+  streetcarmid: rows([[-2.28, 1], [-1.62, 1], [2.28, -1], [1.62, -1]]),
   streetcarrear: rows(FRONT_ROWS.map(([z, way]) => [-z, -way as 1 | -1] as const)),
 };
 
-/** Whether `a` and `b` are the two places of one bench. */
-export const sameBench = (a: StreetcarSeat, b: StreetcarSeat): boolean => a.z === b.z && a.x * b.x > 0;
+/** Whether `b` is beside `a`, or right before or behind it on the same side of the aisle. */
+export const nextTo = (a: StreetcarSeat, b: StreetcarSeat): boolean => Math.abs(a.z - b.z) < 0.75 && a.x * b.x > 0;
 
 export const inStreetcar = (v: { kind: VehicleKind }): boolean => STREETCAR_DOORS[v.kind] !== undefined;
 

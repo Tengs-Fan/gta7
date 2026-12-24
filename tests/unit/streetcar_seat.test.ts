@@ -66,6 +66,7 @@ describe('a seat in the streetcar', () => {
         expect(Math.abs(p.x)).toBeLessThan(1.18);
         expect(Math.abs(p.x)).toBeGreaterThan(0.45);
         expect(p.y).toBeGreaterThan(1.47);
+        expect(Math.abs(p.z)).toBeLessThan(2.5);
       }
     }
   });

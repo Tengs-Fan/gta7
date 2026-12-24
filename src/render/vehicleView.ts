@@ -9,7 +9,7 @@ import { clamp, damp, lerp } from '../core/math';
 import type { Vehicle } from '../sim/entities';
 import { lampsLit, lampsPowered } from '../sim/lamps';
 import { firingRow, GUN_PORT, SKELETON } from '../sim/pose';
-import { SHERIFF_COLOR, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
+import { SHERIFF_COLOR, streetcarFront, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
 import { chaseOffset, CHASE_TARGET_Y } from './camera';
 import { HEAD_COOL, HEAD_WARM, type LampGlow } from './lightSprites';
 import { taxiSignTexture } from './textures';
@@ -1470,8 +1470,8 @@ const bodyInverse = new THREE.Matrix4();
 /** How far round its box a camera counts as inside an imported body (m). */
 const INSIDE_MARGIN = 0.1;
 
-/** Whether the player looks out from a seat inside a vehicle (the camera's seatView). */
-export const seated = { inside: false };
+/** The front section of the streetcar the player looks out of from a seat (the camera's seatView); -1: none. */
+export const seated = { front: -1 };
 
 /**
  * An imported body's dark lining is for looks through its windows from outside. A camera inside the body (the chase
@@ -1482,7 +1482,7 @@ export const seated = { inside: false };
 function hideLiningInside(mesh: THREE.Mesh): void {
   mesh.onBeforeRender = (_r, _s, camera, geometry) => {
     const start = geometry.userData.linerStart as number | undefined;
-    if (start === undefined || !geometry.boundingBox || seated.inside) return;
+    if (start === undefined || !geometry.boundingBox || seated.front >= 0) return;
     camLocal.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(bodyInverse.copy(mesh.matrixWorld).invert());
     if (geometry.boundingBox.distanceToPoint(camLocal) <= INSIDE_MARGIN) geometry.setDrawRange(0, start);
   };
@@ -1830,6 +1830,8 @@ const FLASH_FLAT_WHITE: Rgb = [1.2, 1.15, 1.05];
 const CABIN_LIGHT = 1.6;
 /** What a streetcar's floor, walls and seats give back of theirs. */
 const SALOON_LIGHT = 1.8;
+/** ...and by day, for whoever sits in there: the lamps are on and the street's light comes in, which nothing else brings to it. */
+const SALOON_DAY = 0.7;
 const exteriorMaps = exteriorTextures();
 /** The fittings (vehicleLamps): each car draws its own copy (its plate and lamps); this one stands for them in shared draws. */
 const exteriorMat = asFittings(new THREE.MeshStandardMaterial({ map: exteriorMaps.color, roughnessMap: exteriorMaps.surface, metalnessMap: exteriorMaps.surface, roughness: 1, metalness: 1 }));
@@ -3482,7 +3484,7 @@ export class VehicleView {
     if (this.cabinLight) {
       this.cabinLight.emissiveIntensity = powered ? CABIN_LIGHT * night : 0;
       // (A bus's seats have no such light on them: nothing in it is marked for it.)
-      setLamp(this.fittings, 0, powered ? (SALOON_LIGHT * night) / exposure : 0, 0, 0, false);
+      setLamp(this.fittings, 0, powered ? (SALOON_LIGHT * Math.max(night, seated.front === streetcarFront(v) ? SALOON_DAY : 0)) / exposure : 0, 0, 0, false);
     }
     this.lit.lights = lightsOn;
     this.lit.siren = null;

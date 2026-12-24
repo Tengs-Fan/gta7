@@ -49,6 +49,7 @@ class Section(Slab):
     bumper_f = bumper_r = [(0.0, 0.42), (0.7, 0.42), (1.6, 0.42)]
     at = ()
     trucks = ()
+    arches = ()
     seats = ()
     poles = ()
 
@@ -60,10 +61,12 @@ class Section(Slab):
     def saloon(s, z0, z1):
         """Floor, seats, poles and grab rails between z0 and z1 (the left half; mirrored)."""
         d, c, y = Patch('dash', 1), Patch('cloth', 1), Patch('amber', 1)
-        d.box((0, FLOOR - 0.04, z0), (W - 0.09, FLOOR, z1), 0)
+        d.box((0, FLOOR - 0.04, z0), (W - 0.055, FLOOR, z1), 0)
         for z in s.trucks:
             # Over the wheels the floor has a box on it, with seats back to back.
             d.box((0.50, FLOOR, z - 0.55), (W - 0.10, 0.62, z + 0.55), 0.03)
+        for z in s.arches:
+            d.box((0.84, FLOOR, z - 0.42), (W - 0.055, 0.70, z + 0.42), 0)
         for z, way in s.seats:
             b = z - way * 0.22
             for x in (0.56, 0.98):
@@ -155,6 +158,7 @@ class Middle(Section):
     gangways = ((-1, 0.72, FLOOR - 0.02, 2.36), (1, 0.72, FLOOR - 0.02, 2.36))
     truck = 1.2
     at = (0.0,)
+    arches = (1.2, -1.2)
     seats = ((1.62, -1), (2.28, -1), (-1.62, 1), (-2.28, 1))
     poles = (0.95, -0.95)
 

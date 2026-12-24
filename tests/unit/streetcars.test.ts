@@ -94,8 +94,9 @@ describe('on its round', () => {
 describe('at a stop it shares with the buses', () => {
   const bus = (sim: Sim, t: Train, back: number): Vehicle => {
     const r = t.rails!;
-    const p = trackAt(r.track, sim.streetcars.stops![0][0]!.s - back);
-    const lane = r.track.pieces.find((q) => q.from <= r.s && q.to > r.s)!.lane!;
+    const at = sim.streetcars.stops![0][0]!.s;
+    const p = trackAt(r.track, at - back);
+    const lane = r.track.pieces.find((q) => q.from <= at && q.to > at)!.lane!;
     const outer = sim.roads.lanesBetween(lane.from, lane.to).find((l) => l.index === lane.index + 1)!;
     const v = sim.spawnVehicle('bus', p.x - p.dz * 3.6, p.z + p.dx * 3.6, Math.atan2(p.dx, p.dz));
     v.owner = 'traffic';
@@ -211,7 +212,7 @@ describe('the player and it', () => {
     step(sim, 1, input(), DT);
     expect(me.vehicle).toBe(v);
     expect(until(sim, () => me.vehicle === null, 90)).toBeGreaterThan(0);
-    expect(Math.hypot(me.pos.x - from.x, me.pos.z - from.z)).toBeGreaterThan(40);
+    expect(Math.hypot(me.pos.x - from.x, me.pos.z - from.z)).toBeGreaterThan(12);
     expect(me.health).toBe(100);
   });
 

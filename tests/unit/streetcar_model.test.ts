@@ -92,7 +92,7 @@ it('casts its shadow in its far shape: the same outline for a thirtieth of the t
     const near = boxOf(new VehicleView(kind).group.getObjectByName('body')!);
     const shadow = shadowBody(kind, false);
     const box = new THREE.Box3().setFromBufferAttribute(shadow.getAttribute('position') as THREE.BufferAttribute);
-    expect(shadow.index!.count / 3, kind).toBeLessThan(1800);
+    expect(shadow.index!.count / 3, kind).toBeLessThan(2000);
     expect(box.max.z - box.min.z, kind).toBeCloseTo(near.max.z - near.min.z, 1);
     expect(Math.abs(box.max.x - near.max.x), kind).toBeLessThan(0.25);
   }

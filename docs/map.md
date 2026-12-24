@@ -469,7 +469,7 @@ Only the Lakefront has one: `streetcarLine` (`src/world/streetcar.ts`) finds no 
 - **On the rails nothing pushes it.** A car that drives into it stops as at a wall of 38 tonnes. It never swerves: it slows for bends, red lights and whatever stands within its way, rings, and waits.
 - **What blocks it** goes as the buses' way is cleared: a wreck, or a car nobody drives, is taken away after 40 s when nobody looks or it is far off; the player's own car stays as long as he is near it.
 - **Stops.** Its stops are the buses' on its streets and one of its own (`streetcarOnly`), which no bus calls at. It stands in the inner lane with its doors to the kerb, and cars and buses in the lane between wait behind its open doors; a police car after the player does not. If a bus is already at the kerb, it keeps its doors shut until that has gone, at most 10 s.
-- **The player** gets in at the doors of the middle and rear sections and rides, and gets out at the next stop.
+- **The player** gets in at the doors of the middle and rear sections and rides, and gets out where it next stands, at a stop or a red light.
   He sees the street from his seat by the kerb's window (`seatView` in `src/render/camera.ts`), looks round as he likes, and the camera key takes him out over the car and back.
   At the front door he takes it: it leaves the rails and drives like a heavy bus, the other two sections in tow. Left alone, or burnt out, it is taken away and another comes.
 - **On a client** the sections come from the server like any vehicle; whoever drives one sees the rear sections hung on his predicted front one by the same rule (`trailing`).

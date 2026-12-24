@@ -1468,7 +1468,7 @@ export class GameRenderer {
     const hours = sim ? sim.clock.hours : 17.5;
     // From a streetcar's seat: the room round him is drawn, no rain falls in it, and the player himself is not drawn.
     const inside = sim ? this.cameraCtl.inside : null;
-    seated.inside = inside !== null;
+    seated.front = inside ? streetcarFront(inside) : -1;
     this.rain.shelter(inside ? sim!.vehicles.filter((v) => streetcarFront(v) === streetcarFront(inside)) : []);
     const riding = sim ? monorailRide(sim, this.me(sim)) : null;
     // Riding AzuraLink he waits out of sight at the far station: the shadows follow the train the camera rides beside.

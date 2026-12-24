@@ -7,7 +7,7 @@ import { clamp, moveTowards, wrapAngle } from '../../core/math';
 import { randomAppearance } from '../../sim/appearance';
 import { Character, type Vehicle } from '../../sim/entities';
 import { STREETCAR_DOORS } from '../../sim/specs';
-import { inStreetcar, sameBench, seatOf, STREETCAR_FLOOR, STREETCAR_SEATS, STREETCAR_SIT, type StreetcarSeat } from '../streetcarSeats';
+import { inStreetcar, nextTo, seatOf, STREETCAR_FLOOR, STREETCAR_SEATS, STREETCAR_SIT, type StreetcarSeat } from '../streetcarSeats';
 import { BENCH_SIT } from '../../sim/streetLife';
 
 /** Drawn within this far of the camera (m), and kept a little further: past it the panes have closed (GLASS_FAR). */
@@ -37,11 +37,11 @@ interface Section {
   readonly step: Map<Character, boolean>;
 }
 
-/** Whether `seat` of `v` is a player's, or the one beside a player's. */
+/** Whether `seat` of `v` is a player's, or one of those next to it. */
 const kept = (v: Vehicle, seat: StreetcarSeat): boolean =>
   v.passengers.some((p, k) => {
     const his = p && seatOf(v.kind, k + 1);
-    return !!his && sameBench(his, seat);
+    return !!his && nextTo(his, seat);
   });
 
 export class StreetcarRiders {
@@ -87,7 +87,7 @@ export class StreetcarRiders {
         if (c.removed || !chars.includes(c)) this.boards(s, c);
         else if (c.vehicle !== v) this.leaves(s);
       }
-      // (A player's seat is his, and nobody sits down at his shoulder: he looks past it.)
+      // (A player's seat is his, and nobody sits at his shoulder, before his window or in his neck.)
       for (let i = s.riders.length - 1; i >= 0; i--) {
         const r = s.riders[i]!;
         if (kept(v, r.seat)) this.drop(s, i);
