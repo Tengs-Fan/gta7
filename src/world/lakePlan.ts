@@ -6,7 +6,7 @@
 // Green, and Vista Ave runs round a circle west of the valley. Southgate's blocks are long and narrow.
 
 import { BEND, drawPlan, type CityPlan, type Corner, type Drawing } from './streetPlan';
-import { shoreCurve, type Shore } from './outline';
+import { closedCurve, type Shore } from './outline';
 
 /** The circle on Vista Ave and Central Ave: its middle and its radius. Its four junctions stand on its diagonals. */
 export const CIRCLE = { x: -374, z: -98, r: 60 } as const;
@@ -22,6 +22,7 @@ const side = (x: number, z: number): Corner => [CIRCLE.x + 2 * D * x, CIRCLE.z +
 const slant = (z0: number) => (x: number) => z0 + 0.53 * (x + 180);
 const central = slant(-88);
 const market = slant(-22);
+const canalSt = slant(77);
 
 const v = BEND.v.map((line) => [...line]);
 const h = BEND.h.map((line) => [...line]);
@@ -34,14 +35,16 @@ v[4] = [[-32, -520], [-70, -438, 45], [-42, -355, 45], [-72, -272, 60], [-75, -1
 // Azura Ave, the main street: one straight line.
 v[5] = [[26, -520], [-10, 540]];
 // Its next neighbour meets Central Ave at a sharp corner.
-v[6] = [[165, -520], [102, -255, 60], [78, -165, 60], [70, -40, 60], [92, 56, 40], [94, 100, 40], [64, 185, 60], [54, 300, 60], [90, 540]];
-v[7] = [[222, -520], [270, -400, 70], [190, -246, 70], [152, -165, 60], [150, 62, 60], [132, 176, 60], [122, 299, 60], [176, 535]];
+v[6] = [[165, -520], [102, -255, 60], [78, -165, 60], [64, -60, 50], [97, 58, 40], [97, 104, 40], [66, 185, 60], [54, 300, 60], [90, 540]];
+v[7] = [[222, -520], [270, -400, 70], [190, -246, 70], [152, -165, 60], [152, 62, 60], [139, 176, 60], [124, 299, 60], [176, 535]];
 
 h[2] = [[-480, -268], [-292, -268, 200], [-225, -284, 150], [-140, -286, 150], [-60, -272, 200], [85, -262, 200], [294, -234, 200], [380, -222, 200], [490, -192]];
 h[3] = [[-505, -172], [-406, -200, 80], [-320, -208, 60], [-196, -210, 60], [-75, -207, 60], [120, -184, 100], [238, -156, 60], [380, -146, 60], [470, -138]];
 h[4] = [[-510, -92], [-450, -160, 30], NW, side(0, -1), NE, [-285, -158, 60], [-150, -142, 80], [40, -110, 100], [232, -86, 60], [316, -80, 60], [440, -80]];
 h[5] = [[-512, -14], [-452, -52, 60], SW, side(0, 1), SE, [-262, -44, 60], [-150, central(-150), 100], [215, central(215), 150], [300, 148, 150], [420, 144]];
 h[6] = [[-510, 80], [-396, 60, 60], [-322, 6, 60], [-180, market(-180), 60], [205, market(205), 100], [310, 212, 100], [440, 204]];
+// (Seven metres south of the Bend's: the city hall's square needs the room.)
+h[7] = [[-492, 160], [-380, 142, 60], [-300, 84, 60], [-256, 74, 60], [-165, canalSt(-165), 60], [196, canalSt(196), 60], [324, 296, 100], [460, 268]];
 h[8] = [[-480, 268], [-300, 268, 180], [-225, 280, 200], [-120, 306, 200], [-30, 306, 200], [104, 314, 200], [228, 334, 200], [342, 354, 200], [490, 322]];
 h[9] = [[-480, 388], [-350, 392, 100], [-200, 398, 100], [-105, 416, 100], [0, 428, 100], [100, 420, 100], [262, 422, 100], [378, 432, 100], [540, 405]];
 h[10] = [[-268, 516], [-165, 526, 200], [-48, 526, 200], [74, 516, 200], [220, 532, 200], [340, 530, 200], [430, 514, 200], [566, 492]];
@@ -53,8 +56,13 @@ const south: Shore[] = [
   [646, 556, 'rock'], [707, 622, 'rock'], [700, 690, 'rock'], [723, 742, 'rock'], [728, 812, 'rock'], [708, 866, 'rock'], [732, 926, 'rock'], [704, 984, 'rock'], [654, 1016, 'rock'], [632, 1008, 'rock'], [654, 984, 'rock'], [674, 940, 'rock'], [654, 908, 'rock'], [674, 872, 'rock'], [684, 818, 'rock'], [648, 796, 'rock'], [656, 762, 'rock'], [643, 700, 'rock'], [653, 652, 'rock'], [628, 604, 'rock'], [584, 588, 'rock'],
   // Coral Bay.
   [510, 546, 'rock'], [414, 550, 'rock'], [400, 520, 'quay'], [380, 482, 'quay'], [344, 466, 'quay'], [312, 480, 'quay'], [322, 524, 'quay'],
-  // The harbour front: four quays and the slips between them.
-  ...cut([322, 612], [262, 616], [260, 566], [226, 566], [228, 622], [160, 624], [158, 562], [128, 562], [130, 632], [54, 634], [52, 566], [20, 566], [22, 636], [-34, 636], [-36, 568], [-62, 568], [-60, 626], [-122, 622], [-124, 560]),
+  // The harbour front, from the east: a long pier, a broad quay round a basin that opens to the south, the short one of the
+  // boats, the ferry's at the foot of Azura Ave, a wide one cut at a slant and a stub by the river.
+  ...cut([322, 590], [296, 592], [294, 562], [274, 562], [276, 636], [246, 636], [244, 560]),
+  ...cut([222, 560], [224, 628], [186, 630], [184, 580], [138, 582], [140, 620], [108, 622], [106, 560]),
+  ...cut([84, 560], [86, 592], [62, 594], [60, 560]),
+  ...cut([28, 562], [30, 634], [-26, 636], [-28, 564]),
+  ...cut([-50, 564], [-48, 598], [-104, 624], [-120, 622], [-122, 560]),
   [-205, 562, 'quay'],
   // Port Basin.
   ...cut([-296, 542], [-312, 424], [-344, 424], [-346, 510], [-374, 510], [-376, 424], [-414, 424], [-416, 535], [-442, 535], [-444, 424], [-505, 424], [-512.2, 290], [-512.2, 246]),
@@ -63,13 +71,13 @@ const south: Shore[] = [
 ];
 
 /** The islands: a crescent open to the city, its outer side one long bar, the lagoons between. */
-const ISLANDS: ReadonlyArray<{ name: string; shore: readonly (readonly [number, number])[] }> = [
+const ISLANDS: ReadonlyArray<{ name: string; sandy: number; shore: readonly (readonly [number, number])[] }> = [
   // Broad and ragged in the west, with two inlets, and a bar of sand no wider than a football pitch in the east.
-  { name: 'Halfmoon Island', shore: [[-176, 742], [-128, 716], [-86, 728], [-74, 762], [-104, 786], [-84, 806], [-44, 800], [-22, 826], [-30, 850], [6, 862], [40, 846], [72, 858], [96, 882], [160, 878], [236, 872], [308, 846], [366, 806], [410, 768], [446, 754], [466, 768], [446, 800], [394, 844], [322, 886], [236, 914], [130, 930], [20, 926], [-72, 900], [-146, 854], [-190, 796]] },
-  { name: 'Ferry Island', shore: [[-46, 752], [2, 730], [52, 738], [88, 730], [112, 752], [96, 782], [106, 812], [70, 830], [34, 822], [4, 836], [-10, 806], [-40, 786]] },
-  { name: 'Willow Island', shore: [[138, 762], [176, 742], [214, 756], [262, 744], [286, 766], [272, 800], [226, 812], [198, 844], [150, 852], [124, 828], [136, 796]] },
-  { name: 'Heron Island', shore: [[306, 734], [342, 710], [372, 724], [366, 756], [334, 786], [302, 804], [290, 776]] },
-  { name: 'Gull Island', shore: [[-52, 704], [-20, 694], [6, 706], [-14, 720], [-44, 722]] },
+  { name: 'Halfmoon Island', sandy: 0.5, shore: [[-176, 742], [-128, 716], [-86, 728], [-74, 762], [-104, 786], [-84, 806], [-44, 800], [-22, 826], [-30, 850], [6, 862], [40, 846], [72, 858], [96, 882], [160, 878], [236, 872], [308, 846], [366, 806], [410, 768], [446, 754], [466, 768], [446, 800], [394, 844], [322, 886], [236, 914], [130, 930], [20, 926], [-72, 900], [-146, 854], [-190, 796]] },
+  { name: 'Ferry Island', sandy: 0.35, shore: [[-42, 736], [6, 714], [56, 722], [92, 714], [116, 736], [100, 766], [110, 796], [74, 814], [38, 806], [8, 820], [-6, 790], [-36, 770]] },
+  { name: 'Willow Island', sandy: 0.3, shore: [[144, 752], [182, 732], [220, 746], [268, 734], [292, 756], [278, 790], [232, 802], [204, 834], [156, 842], [130, 818], [142, 786]] },
+  { name: 'Heron Island', sandy: 0.1, shore: [[332, 726], [368, 702], [398, 716], [392, 748], [360, 778], [328, 796], [316, 768]] },
+  { name: 'Gull Island', sandy: 0.6, shore: [[-78, 682], [-46, 672], [-20, 684], [-40, 698], [-70, 700]] },
 ];
 
 export const LAKEFRONT: Drawing = {
@@ -80,7 +88,11 @@ export const LAKEFRONT: Drawing = {
   // Southgate's street behind the gun shop is open: two narrow blocks for one square one.
   superblocks: BEND.superblocks.filter((s) => !(s.bi === 5 && s.bj === 7)),
   south,
-  extras: { valley: 36, islands: ISLANDS.map((s) => ({ name: s.name, pts: Float64Array.from(shoreCurve(s.shore.map(([x, z]): Shore => [x, z, 'rock'])).pts) })) },
+  extras: {
+    valley: 36,
+    southSea: 480,
+    islands: ISLANDS.map(({ name, sandy, shore }) => ({ name, sandy, pts: closedCurve(shore, 3) })),
+  },
 };
 
 let plan: CityPlan | null = null;

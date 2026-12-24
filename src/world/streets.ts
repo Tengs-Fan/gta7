@@ -90,8 +90,10 @@ export interface StreetPlan {
   drives?: readonly PlanDrive[];
   /** How far (m) from the canal's middle the blocks begin: green banks between them and the water. At the water when left out. */
   valley?: number;
-  /** Green islands off the coast, clockwise, reached by water. */
-  islands?: ReadonlyArray<{ name: string; pts: Float64Array }>;
+  /** Green islands off the coast, reached by water: clockwise, a point every 3 m, `sandy` how much of their shore is sand (0 to 1, the county's is 0.66). */
+  islands?: ReadonlyArray<{ name: string; pts: Float64Array; sandy: number }>;
+  /** How much further (m) than the grid's the world reaches south: whole cells of the StaticGrid (12 m). */
+  southSea?: number;
 }
 
 /** The straight grid: the city as it was. */

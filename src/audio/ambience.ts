@@ -117,14 +117,20 @@ const coasts = new WeakMap<Country, Float32Array>();
 export function countyCoast(country: Country): Float32Array {
   let segs = coasts.get(country);
   if (segs) return segs;
-  const b = country.bounds;
+  const out: number[] = [];
+  for (const b of country.isles ? [country.bounds, country.isles] : [country.bounds]) traceCoast(country, b, out);
+  segs = new Float32Array(out);
+  coasts.set(country, segs);
+  return segs;
+}
+
+function traceCoast(country: Country, b: Rect, out: number[]): void {
   const nx = Math.ceil((b.maxX - b.minX) / COAST_STEP);
   const nz = Math.ceil((b.maxZ - b.minZ) / COAST_STEP);
   const sx = (b.maxX - b.minX) / nx;
   const sz = (b.maxZ - b.minZ) / nz;
   const h = new Float32Array((nx + 1) * (nz + 1));
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) h[j * (nx + 1) + i] = countryGround(country, b.minX + i * sx, b.minZ + j * sz) - WATER_Y;
-  const out: number[] = [];
   const cut: number[] = [];
   // Where the edge from corner a to corner b crosses the waterline, if it does.
   const edge = (ha: number, hb: number, xa: number, za: number, xb: number, zb: number): void => {
@@ -147,9 +153,6 @@ export function countyCoast(country: Country): Float32Array {
       for (let c = 0; c < cut.length; c += 4) if (!rectContains(LAKE, (cut[c]! + cut[c + 2]!) / 2, (cut[c + 1]! + cut[c + 3]!) / 2)) out.push(cut[c]!, cut[c + 1]!, cut[c + 2]!, cut[c + 3]!);
     }
   }
-  segs = new Float32Array(out);
-  coasts.set(country, segs);
-  return segs;
 }
 
 /**
