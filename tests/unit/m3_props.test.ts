@@ -597,12 +597,16 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   // the 18 signals that drowning the four bays had taken off their corners stood again, appended after every other prop and
   // their colliders after every other collider (layout.ts drown); and when ten shops got a room to walk into (world/shops.ts;
   // the colliders alone): 158 colliders after every other, and nine buildings' ground floors that start over their ceilings;
-  // and when the bank downtown got its own: 70 after those, and its ground floor over its hall's ceiling.
-  // The parks' and the promenade's lanterns (world/parkLamps.ts) are colliders alone, after the bank's: left out here.
-  const OLDER = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length);
+  // and when the bank downtown got its own: 70 after those, and its ground floor over its hall's ceiling;
+  // and when the bar and the parcel deli got theirs: 19 and 16 more among the shops', and their buildings' ground floors (248 the
+  // deli's, 646 the bar's) over their ceilings, every other collider as it was and in the same order.
+  // The parks' and the promenade's lanterns (world/parkLamps.ts) and the cemetery's wall (world/cemeteryWall.ts) are colliders
+  // alone, after the bank's, and the docks' fences (world/dockFence.ts) props of their own after all of them: left out here.
+  const FENCES = W.layout.firstDockFence;
+  const OLDER = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length - W.cemeteryWall.length - (W.layout.props.length - FENCES));
   const D98 = {
     props: '09d4ff1377bcf7f06bdb96d0bedea6b43b81b910c4340e8c24754a2dda7fdc2e',
-    colliders: 'e432462077a830c62d28267577b80414a4ef85614fb40bcf839ded8dcb5101b9',
+    colliders: '43c8744daec5c2429b5089d5b01227da338b5288a8acecca80923a11811bf612',
     envelopes: 'fd01db1aee754e3591abad84c1277311b21c596604ddf6b7b9cf144e8a3ab133',
   };
 
@@ -611,16 +615,16 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
 
   // The envelopes are the full street crown's (foliage.ts TREE), the bushes' let down onto the ground as they are drawn (props.ts letDown); placements and colliders are d98da7b's.
   it('prop placements and world colliders hash as at d98da7b, and the envelopes as the crowns have them', () => {
-    const props = W.layout.props.map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(rotOf(p)), r6(p.scale)]);
+    const props = W.layout.props.slice(0, FENCES).map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(rotOf(p)), r6(p.scale)]);
     const colliders = OLDER.map((c) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
     const env = W.layout.props.filter((p) => p.kind === 'tree' || p.kind === 'bush').map((p) => foliageSpheres(p).map((s) => [r6(s.x), r6(s.y), r6(s.z), r6(s.r)]));
     expect({ props: sha(props), colliders: sha(colliders), envelopes: sha(env) }).toEqual(D98);
   });
 
-  /** The colliders of the nine buildings with a shop's room in their ground floor, by index: their base is 3.35 m, over it. */
-  const SHOP_FLOORS = [3, 15, 78, 80, 110, 117, 177, 539, 545];
+  /** The colliders of the eleven buildings with a shop's room in their ground floor, by index: their base is 3.35 m, over it. */
+  const SHOP_FLOORS = [3, 15, 78, 80, 110, 117, 177, 248, 539, 545, 646];
   /** How many colliders the shops' rooms have. */
-  const SHOP_ROOMS = 158;
+  const SHOP_ROOMS = 193;
   /** The bank's building, whose ground floor starts over its hall (6.51 m), and how many colliders its room has, after the shops'. */
   const BANK_FLOOR = 224;
   const BANK_ROOM = 70;
@@ -629,13 +633,13 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
     // The hashes above as they stood at 28dfbee, before layout.ts drown handed the 18 back: everything but those 18 and
     // their colliders, the last of each.
     const first = W.layout.firstQuaySignal;
-    expect(W.layout.props.length - first).toBe(18);
+    expect(FENCES - first).toBe(18);
     const props = W.layout.props.slice(0, first).map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(rotOf(p)), r6(p.scale)]);
     const all = W.grid.colliders;
     const from = all.findIndex((c) => c.propIndex >= first);
     const older = all.slice(0, from);
     // The signals', all together, then those of the shops with a room to walk into (world/shops.ts); what is newer still follows.
-    const after = from + all.filter((c) => c.propIndex >= first).length;
+    const after = from + all.filter((c) => c.propIndex >= first && c.propIndex < FENCES).length;
     expect(all.slice(from, after).every((c) => c.propIndex >= first)).toBe(true);
     const rooms = all.slice(after, after + SHOP_ROOMS + BANK_ROOM);
     expect(rooms.length).toBe(SHOP_ROOMS + BANK_ROOM);
@@ -812,8 +816,8 @@ describe('VAL-PRP-010 props stay instanced within budget', () => {
     // stand in that held no trees before; they stay in the cells' batches because the lakeland's props come before the farms',
     // outside [valley.firstProp, valley.endProp)). That is draws, 1.70 times the d98da7b 387: the cap is what the props need.
     // 658 with one for the downtown core's street planters' shrubs (the city's 1,072 of them in one batch: 7 of the 15 cells that
-    // have a planter have no shrub batch, so one batch per cell would be seven more).
-    expect(meshes).toBeLessThanOrEqual(Math.floor(387 * 1.5) + 80);
+    // have a planter have no shrub batch, so one batch per cell would be seven more); and the five of the docks' fences.
+    expect(meshes).toBeLessThanOrEqual(Math.floor(387 * 1.5) + 85);
     for (const n of perGeo.values()) expect(n).toBeLessThanOrEqual(cells + 4);
   });
 });
@@ -934,7 +938,7 @@ describe('street planters: a box with a rim in two tones, and leaf shrubs in it'
     const props = new PropsView(W, HARDWARE_CHUNK_SIZE, city.planters);
     const count = (v: PropsView) => { let n = 0; v.group.traverse((o) => { if (o instanceof THREE.Mesh) n++; }); return n; };
     expect(count(props)).toBe(count(plain));
-    expect(count(props)).toBeLessThanOrEqual(Math.floor(387 * 1.5) + 80);
+    expect(count(props)).toBeLessThanOrEqual(Math.floor(387 * 1.5) + 85);
     const hosts: THREE.InstancedMesh[] = [];
     props.group.traverse((o) => { if (o instanceof THREE.InstancedMesh && (o.userData.planterShrubs as number) > 0) hosts.push(o); });
     expect(hosts.length).toBeGreaterThan(3);

@@ -5,7 +5,7 @@
 
 import { Rng } from '../core/rng';
 import { addProp, type CityLayout } from './layout';
-import { lineLength, nearestOnLine, pointAt } from './outline';
+import { lineLength, nearestOnLine, OutlineIndex, pointAt } from './outline';
 
 export interface GreenPath {
   /** Its middle line from the pavement to the walk: x, z pairs. */
@@ -24,6 +24,9 @@ const SWING = 1.8;
 /** The groups of trees lie this far (m) apart, and hold their trees this far apart at least. */
 const GROUPS = [13, 26] as const;
 const TREES = 4.4;
+/** Where a lawn is wide, a group stands in every square of this side (m) that has none within ALONE m. */
+const WIDE = 17;
+const ALONE = 11;
 /** A shrub's distance (m) from the next one in a run, and the run's and the gap's length (m). */
 const SHRUB = 1.35;
 const RUNS = [4, 10] as const;
@@ -70,8 +73,7 @@ export function layGreens(L: CityLayout): void {
       }
       return 0;
     };
-    const middle = at(long / 2, 2);
-    if (long < 12 || shape.seaName(middle.x, middle.z) === 'Port Basin') return;
+    if (long < 12 || inPort(shape, kerb.back)) return;
     const deep = Array.from({ length: Math.floor(long) + 1 }, (_, s) => deepAt(s));
     const depth = (s: number) => deep[Math.max(0, Math.min(deep.length - 1, Math.round(s)))]!;
 
@@ -86,8 +88,8 @@ export function layGreens(L: CityLayout): void {
       const d = depth(best);
       const way = rng.chance(0.5) ? SWING : -SWING;
       const pts: number[] = [];
-      for (let q = 0; q <= 12; q++) {
-        const f = q / 12;
+      for (let q = 0; q <= 24; q++) {
+        const f = q / 24;
         const p = at(best, -0.3 + (d + 1.1) * f);
         const swing = way * Math.sin(f * Math.PI * 2) * Math.min(1, d / 14);
         pts.push(p.x + p.nz * swing, p.z - p.nx * swing);
@@ -144,4 +146,39 @@ export function layGreens(L: CityLayout): void {
       }
     }
   });
+  // The wide lawns past the reach of any one street's edge.
+  const rng = new Rng(0x51d3);
+  const blocks = new OutlineIndex(L.blocks.map((b) => b.outline));
+  const lines = L.kerbs.map((k) => ({ quay: k.kind === 'quay' && !inPort(shape, k.back), pts: k.back }));
+  const lawn = (x: number, z: number): boolean => {
+    if (!shape.isLand(x, z) || shape.isRoad(x, z) || blocks.contains(x, z)) return false;
+    let near = { d: REACH, quay: false };
+    for (const l of lines) {
+      const { d } = nearestOnLine(l.pts, x, z);
+      if (d < near.d) near = { d, quay: l.quay };
+    }
+    return near.quay && near.d > 2.4 && toWater(x, z) > GREEN_WALK + 1.8 && !out.some((p) => nearestOnLine(p.pts, x, z).d < 2.6);
+  };
+  const trees = () => L.props.filter((p) => p.kind === 'tree');
+  const ends = lines.filter((l) => l.quay).flatMap((l) => Array.from({ length: l.pts.length / 2 }, (_, i) => [l.pts[2 * i]!, l.pts[2 * i + 1]!] as const));
+  const [x0, x1] = [Math.min(...ends.map((p) => p[0])), Math.max(...ends.map((p) => p[0]))];
+  const [z0, z1] = [Math.min(...ends.map((p) => p[1])), Math.max(...ends.map((p) => p[1]))];
+  for (let gz = z0; gz < z1; gz += WIDE) for (let gx = x0; gx < x1; gx += WIDE) {
+    const [cx, cz] = [gx + rng.range(0.2, 0.8) * WIDE, gz + rng.range(0.2, 0.8) * WIDE];
+    if (!lawn(cx, cz) || trees().some((p) => Math.hypot(p.x - cx, p.z - cz) < ALONE)) continue;
+    const count = rng.int(2, 5);
+    for (let q = 0, tries = 0; q < count && tries < 24; tries++) {
+      const [a, r] = [rng.range(0, 6.28), 7.5 * Math.sqrt(rng.next())];
+      const [x, z] = [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
+      if (!lawn(x, z) || !free(x, z)) continue;
+      addProp(L, 'tree', x, z, rng.range(0, 6.28), rng.range(0.75, 1.2));
+      taken.push([x, z, TREES]);
+      q++;
+    }
+  }
 }
+
+const inPort = (shape: NonNullable<CityLayout['shape']>, line: Float64Array): boolean => {
+  const p = pointAt(line, lineLength(line) / 2);
+  return shape.seaName(p.x - p.dz * 2, p.z + p.dx * 2) === 'Port Basin';
+};

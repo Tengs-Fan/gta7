@@ -14,7 +14,9 @@ import {
   AVENUE_W, BEACH_W, BOARDWALK_W, CITY_SEED, CROSSWALK_W, CURB_H, GRID_N, PED_INSET,
   PROMENADE_W, PROP_INSET, SAND_DROP, SIDEWALK_W, STREET_W, WATER_Y,
 } from './constants';
+import { dockFence } from './dockFence';
 import { buildOffshore, type Offshore } from './offshore';
+import { streetPlan } from './streetPlan';
 import { layRows, standOn, type Parcel } from './rows';
 import { layGreens } from './greens';
 import { layWedges } from './wedges';
@@ -47,7 +49,9 @@ export type PropKind =
   // Las Lomas County's roadside oddities (world/country/oddities.ts): a mailbox or a hand-painted sign on its post, which one in `color`.
   | 'roadside'
   // Pinewood's pines and the valley's (world/country/lakeland.ts): a tall narrow conifer, not the broadleaf trees' round crown.
-  | 'pine';
+  | 'pine'
+  // The docks' container yards' fences (world/dockFence.ts): which length one is, in `color`.
+  | 'chainlink';
 /** The `contact...` kinds are mission givers' places: which one a POI is, and how it is built, is the SPECIALS row's business. */
 export type PoiKind = 'safehouse' | 'hospital' | 'police' | 'spray' | 'gunshop' | 'bank' | 'marina' | `contact${string}`;
 export type RoofPropKind = 'ac' | 'tank' | 'antenna' | 'billboard' | 'helipad';
@@ -308,6 +312,8 @@ export interface CityLayout {
    * so every older prop keeps its index.
    */
   firstQuaySignal: number;
+  /** The docks' fences stand after those, from this index on (world/dockFence.ts). */
+  firstDockFence: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -629,14 +635,15 @@ const DISTRICT_ZONE: Record<District, string> = {
 
 // ---------------------------------------------------------------------------
 
-let cityPlan: StreetPlan = GRID_PLAN;
+/** The plan cities stand on: San Azura's own (streetPlan.ts), drawn when the first is generated, unless setStreetPlan named another. */
+let cityPlan: StreetPlan | null = null;
 
-/** The plan cities are generated on from now on, unless told another. */
+/** The plan cities are generated on from now on, unless told another (the unit tests' straight grid, a dev build's ?plan=). */
 export function setStreetPlan(plan: StreetPlan): void {
   cityPlan = plan;
 }
 
-export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = cityPlan): CityLayout {
+export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityPlan ??= streetPlan())): CityLayout {
   const bent = plan !== GRID_PLAN;
   const rng = new Rng(seed);
   const n = GRID_N;
@@ -707,6 +714,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = cityPl
     monorail: noMonorail(),
     country: noCountry(),
     firstQuaySignal: 0,
+    firstDockFence: 0,
   };
 
   // Blocks: one per cell, one per superblock, none on a sea cell.
@@ -804,6 +812,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = cityPl
   layout.firstQuaySignal = layout.props.length;
   layout.props.push(...quaySignals);
   if (bent) {
+    lightBridges(layout, layout.shape!);
     layWedges(layout);
     layGreens(layout);
   }
@@ -815,6 +824,9 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = cityPl
     layout.coast = gridCoast(layout);
     layout.kerbs = new CityShape(layout, { name: 'grid', nodes: gridNodes(layout), coast: layout.coast, beach: layout.beach }, true).kerbs;
   }
+  // After every other prop.
+  layout.firstDockFence = layout.props.length;
+  layout.props.push(...dockFence(layout));
 
   // Final sanity: never leave NaN in generated data.
   for (const b of layout.buildings) {
@@ -1983,6 +1995,41 @@ function bentSide(s: FaceSide): KerbSide {
   };
 }
 
+/**
+ * Lamps along the bridges, which have no block to stand by (buildStreetFurniture): inside either parapet, on the footway's far
+ * side from the lanes, as far apart as the streets', and only where no other lamp is near.
+ */
+function lightBridges(layout: CityLayout, shape: CityShape): void {
+  const near = (x: number, z: number) => layout.props.some((p) => p.kind === 'lamp' && Math.hypot(p.x - x, p.z - z) < LAMP_SPACING * 0.75);
+  for (const street of layout.streets) {
+    const out = street.width / 2 + SIDEWALK_W - PARAPET_T - 0.3;
+    for (const side of [-1, 1]) {
+      const at = (t: number) => {
+        const p = pointAt(street.pts, t);
+        return { x: p.x - p.dz * side * out, z: p.z + p.dx * side * out, face: Math.atan2(p.dz * side, -p.dx * side) };
+      };
+      const over = (t: number) => {
+        const p = at(t);
+        return !shape.isLand(p.x, p.z) && !shape.isRoad(p.x, p.z);
+      };
+      const end = Math.floor(lineLength(street.pts));
+      for (let from = 0, t = 0; t <= end + 1; t++) {
+        if (t <= end && over(t)) continue;
+        const long = t - 1 - from;
+        const count = Math.floor((long - 6) / LAMP_SPACING) + 1;
+        for (let k = 0; k < count; k++) {
+          const p = at(from + (long - (count - 1) * LAMP_SPACING) / 2 + k * LAMP_SPACING);
+          if (!near(p.x, p.z)) addProp(layout, 'lamp', p.x, p.z, p.face, 1);
+        }
+        from = t + 1;
+      }
+    }
+  }
+}
+
+/** Street lamps stand this far apart (m). */
+const LAMP_SPACING = 26;
+
 function buildStreetFurniture(layout: CityLayout, rng: Rng, reserved: PlanRect[]): void {
   const { vLines, hLines, n } = layout;
   const cornerClear = CROSSWALK_W + 4;
@@ -2008,13 +2055,12 @@ function buildStreetFurniture(layout: CityLayout, rng: Rng, reserved: PlanRect[]
         });
     for (const s of sides) {
       const { len } = s;
-      const lampSpacing = 26;
-      const lampCount = Math.max(1, Math.floor((len - 2 * cornerClear) / lampSpacing) + 1);
-      const span = (lampCount - 1) * lampSpacing;
+      const lampCount = Math.max(1, Math.floor((len - 2 * cornerClear) / LAMP_SPACING) + 1);
+      const span = (lampCount - 1) * LAMP_SPACING;
       const start = (len - span) / 2;
       const used: number[] = [];
       for (let i = 0; i < lampCount; i++) {
-        const t = start + i * lampSpacing;
+        const t = start + i * LAMP_SPACING;
         const x = s.x(t, PROP_INSET);
         const z = s.z(t, PROP_INSET);
         if (inReserved(reserved, x, z)) continue;
@@ -2026,7 +2072,7 @@ function buildStreetFurniture(layout: CityLayout, rng: Rng, reserved: PlanRect[]
         d === 'beachfront' || (s.side === 'E' && block.bi2 === n - 1) ? 'palm' : d === 'docks' ? null : s.avenue || d === 'hillcrest' || d === 'downtown' || d === 'park' ? 'tree' : null;
       if (treeKind) {
         for (let i = 0; i < lampCount - 1; i++) {
-          const t = start + (i + 0.5) * lampSpacing;
+          const t = start + (i + 0.5) * LAMP_SPACING;
           if (rng.chance(treeKind === 'palm' ? 0.95 : 0.75)) {
             const x = s.x(t, PROP_INSET + 0.2);
             const z = s.z(t, PROP_INSET + 0.2);

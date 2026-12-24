@@ -333,9 +333,9 @@ describe('the full-screen map and a direction held since before it opened (low)'
   it('each axis is let go on its own: with W still held from driving, D pans east while W still pans nothing', () => {
     const { frame, viewCentre, centre, speed, base } = mapRig();
     for (let i = 0; i < 30; i++) frame({ panY: -1 });
-    // D pressed (its 60 px step) and held for half a second, W still down.
+    // D pressed (its 60 px step) and then held for half a second, W still down.
     frame({ right: true, panX: 1, panY: -1 });
-    for (let i = 0; i < 29; i++) frame({ panX: 1, panY: -1 });
+    for (let i = 0; i < 30; i++) frame({ panX: 1, panY: -1 });
     expect(viewCentre().x - centre.x).toBeCloseTo(60 / base + speed * 0.5, 4);
     expect(viewCentre().z).toBeCloseTo(centre.z, 6);
   });

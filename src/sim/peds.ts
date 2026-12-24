@@ -148,6 +148,11 @@ const CLOCK_NEAR = 30;
  * LET_GO at a time; new ones come from out of sight no nearer than COME_NEAR m, and are left be for BOUND s on their way.
  */
 const LET_GO_FAR = 26;
+/** Off the line of his pavement by more than this (m) a walker comes back to it, at most this far (m) on. */
+const LINE_OFF = 0.7;
+const LINE_STEPS = 1.6;
+/** How far (m) from him the pavement he joins may lie. */
+const JOIN = 12;
 const LET_GO = 5;
 const COME_NEAR = 18;
 const BOUND = 45;
@@ -1030,6 +1035,34 @@ export class PedSystem {
     return { x: to.x + (-ez / el) * b.lateral, z: to.z + (ex / el) * b.lateral };
   }
 
+  /**
+   * Where he steers for on his way to `t`: to it, or, more than LINE_OFF m off the line he walks by (he counts a corner as
+   * reached before he is round it, and steps aside for others), back onto it. Straight for the far end from
+   * there he would walk past the parapet of a bridge, on the water's side.
+   */
+  private onLine(c: Character, b: PedBrain, t: { x: number; z: number }): { x: number; z: number } {
+    const from = this.sim.world.walk.nodes[b.fromNode];
+    const to = this.sim.world.walk.nodes[b.toNode]!;
+    if (!from || from === to) return t;
+    const el = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+    const ux = (to.x - from.x) / el;
+    const uz = (to.z - from.z) / el;
+    const dx = c.pos.x - from.x;
+    const dz = c.pos.z - from.z;
+    const along = dx * ux + dz * uz;
+    const off = Math.abs(dz * ux - dx * uz - b.lateral);
+    if (off < LINE_OFF || along > el - LINE_STEPS) return t;
+    // On his way round somebody he keeps to it, where the way ahead is open.
+    if (b.asideTo !== 0 || this.sim.time < b.sideUntil) {
+      const l = Math.hypot(t.x - c.pos.x, t.z - c.pos.z) || 1;
+      const open = (d: number) => this.sim.world.isFree(c.pos.x + ((t.x - c.pos.x) * d) / l, c.pos.z + ((t.z - c.pos.z) * d) / l, 0.36);
+      if (open(1.5) && open(3)) return t;
+    }
+    // (The further off, the straighter back: round the corner, not across it.)
+    const s = Math.max(0, along + Math.max(0, LINE_STEPS - off));
+    return { x: from.x + ux * s - uz * b.lateral, z: from.z + uz * s + ux * b.lateral };
+  }
+
   private wander(c: Character, b: PedBrain, dt: number): void {
     const sim = this.sim;
     const walk = sim.world.walk;
@@ -1038,15 +1071,29 @@ export class PedSystem {
       b.fromNode = b.toNode;
     }
     if (b.mate !== 0 && this.along(c, b, dt)) return;
-    const t = this.nodeTarget(b);
     const crowd = sim.crowd.on;
+    if (crowd && b.toNode === b.fromNode) {
+      // From a door, a bench or a flight he has a corner to make for and no pavement yet. Straight to the corner he would
+      // walk into the houses and what stands by them: onto the pavement he is on, first.
+      const walkway = walk.nearestWalk(c.pos.x, c.pos.z, JOIN);
+      if (walkway) {
+        const [p, q] = walkway;
+        const near = (i: number) => Math.hypot(walk.nodes[i]!.x - c.pos.x, walk.nodes[i]!.z - c.pos.z);
+        [b.fromNode, b.toNode] = p === b.toNode || (q !== b.toNode && near(p) < near(q)) ? [q, p] : [p, q];
+      }
+    }
+    const t = this.nodeTarget(b);
     if (crowd && b.toNode !== b.fromNode && sim.crowd.bars(c, t.x, t.z)) {
       const back = b.fromNode;
       b.fromNode = b.toNode;
       b.toNode = back;
       return;
     }
-    const d = crowd ? this.steerRound(c, b, t.x, t.z, this.pace(c, b), dt) : this.steer(c, t.x, t.z, this.pace(c, b), dt);
+    const d = Math.hypot(t.x - c.pos.x, t.z - c.pos.z);
+    if (crowd) {
+      const aim = this.onLine(c, b, t);
+      this.steerRound(c, b, aim.x, aim.z, this.pace(c, b), dt);
+    } else this.steer(c, t.x, t.z, this.pace(c, b), dt);
     if (!b.waits) this.unstick(c, b, dt);
     // (Someone standing on the very corner he makes for: past him is there.)
     if (d < 0.8 || (d < 2.2 && b.asideTo !== 0)) {
@@ -1128,7 +1175,11 @@ export class PedSystem {
     const gz = l.pos.z - sx * side - sz * back - c.pos.z;
     const ahead = gx * sx + gz * sz;
     const speed = clamp(l.moveSpeed + ahead * 1.2, 0.3, Math.max(l.moveSpeed + 1, 2.4));
-    this.steer(c, c.pos.x + gx + sx * 1.6, c.pos.z + gz + sz * 1.6, speed, dt);
+    let [wx, wz] = [gx + sx * 1.6, gz + sz * 1.6];
+    const l1 = Math.hypot(wx, wz) || 1;
+    // Where that takes him into a wall or off the bank, after the other.
+    if (!world.isFree(c.pos.x + (wx / l1) * 0.8, c.pos.z + (wz / l1) * 0.8, 0.3)) [wx, wz] = [l.pos.x - c.pos.x, l.pos.z - c.pos.z];
+    this.steer(c, c.pos.x + wx, c.pos.z + wz, speed, dt);
     this.unstick(c, b, dt);
     return true;
   }

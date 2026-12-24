@@ -367,8 +367,13 @@ class Surface:
         self.label[ok] = self.id(name)
         return ok
 
-    def stroke(self, view, line, w, where, name='gap', over=('paint',)):
-        """A shut line w wide along an open line drawn in `view`."""
+    def shut(self, view, line, w, where):
+        """A panel's shut line: the dark gap, w wide, and along one side of it the panel's rolled edge."""
+        self.stroke(view, line, w, where, 'seam')
+        self.stroke(view, line, 0.003, where, 'lip', at=w / 2 + 0.0015)
+
+    def stroke(self, view, line, w, where, name='gap', over=('paint',), at=0.0):
+        """A stroke w wide along an open line drawn in `view`, its middle `at` off the line."""
         line = np.asarray(line)
         ids = [self.id(o) for o in over]
 
@@ -382,7 +387,7 @@ class Surface:
             d[m], w[m] = line_sdf(u[m], v[m], line)
             return d, w
 
-        for off in (-w / 2, w / 2):
+        for off in (at - w / 2, at + w / 2):
             c = self.centroids()
             d, within = sd(c)
             only = where(c) & within & (np.abs(d) < 0.06) & np.isin(self.label, ids)
@@ -390,7 +395,7 @@ class Surface:
             self.split(fn(self.V), fn, only)
         c = self.centroids()
         d, within = sd(c)
-        self.label[where(c) & within & (np.abs(d) < w / 2) & np.isin(self.label, ids)] = self.id(name)
+        self.label[where(c) & within & (np.abs(d - at) < w / 2) & np.isin(self.label, ids)] = self.id(name)
 
     def is_(self, *names):
         return np.isin(self.label, [self.id(n) for n in names])

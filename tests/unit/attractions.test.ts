@@ -325,7 +325,8 @@ describe('the cemetery', () => {
     const c = cemeteryOf(sim.world);
     const e = sim.world.layout.props[c.anchors.epitaphs[0]!.prop]!;
     const epitaph = new Set(c.anchors.epitaphs.map((q) => q.prop));
-    const plain = sim.world.layout.props.findIndex((p, i) => p.kind === 'headstone' && !epitaph.has(i));
+    // One the car has its run at inside the wall (world/cemeteryWall.ts).
+    const plain = sim.world.layout.props.findIndex((p, i) => p.kind === 'headstone' && !epitaph.has(i) && p.z - 8 > c.rect.minZ + 3);
     const s = sim.world.layout.props[plain]!;
     sim.spawnCharacter('cop', s.x + 6, s.z - 3);
     for (const [p, i] of [[s, plain], [e, c.anchors.epitaphs[0]!.prop]] as const) {

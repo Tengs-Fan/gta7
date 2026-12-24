@@ -6,6 +6,7 @@ import { bankOf } from '../../src/sim/bank';
 import type { Character, Vehicle } from '../../src/sim/entities';
 import { missionSpots } from '../../src/sim/missions/spots';
 import type { Sim } from '../../src/sim/sim';
+import { localX, localZ } from '../../src/world/frame';
 import { aimAt, input, teleport } from './helpers';
 import { gameSim, routeBot } from './story2_bots';
 import { drive, type FinaleRun } from './story2_runs';
@@ -93,19 +94,22 @@ export function toTheCar(sim: Sim, car: Vehicle): () => ReturnType<typeof input>
 
 // The last of it is no road: off Ocean Drive and straight out along the pier.
 const stuck = new WeakMap<Vehicle, { still: number; back: number }>();
-function toPier(v: Vehicle) {
-  if (v.pos.x < 440 || Math.abs(v.pos.z - 446) > 45) return null;
+function toPier(sim: Sim, v: Vehicle) {
+  // Ocean Drive's middle at the pier (the straight city's is at 464).
+  const drive = Array.from({ length: 160 }, (_, k) => 400 + k).filter((x) => sim.world.isOnRoad(x, 446));
+  const by = (drive[0]! + drive[drive.length - 1]!) / 2 - 464;
+  if (v.pos.x < 440 + by || Math.abs(v.pos.z - 446) > 45) return null;
   // Before its mouth first (the pier is as wide as z 441 to 451), and backwards off whatever holds it.
   const st = stuck.get(v) ?? { still: 0, back: 0 };
   stuck.set(v, st);
-  const on = v.pos.x > 470 && Math.abs(v.pos.z - 446) < 3.5;
+  const on = v.pos.x > 470 + by && Math.abs(v.pos.z - 446) < 3.5;
   if (st.back > 0) {
     st.back -= 1 / 60;
     return input({ brake: 1, steer: 0 });
   }
   st.still = v.speed < 0.8 ? st.still + 1 / 60 : 0;
   if (st.still > 1.5) [st.still, st.back] = [0, 1.6];
-  const to = on || v.pos.x > 486 ? { x: v.pos.x + (Math.abs(v.pos.z - 446) < 4.5 ? 22 : -14), z: 446 } : { x: 474, z: 446 };
+  const to = on || v.pos.x > 486 + by ? { x: v.pos.x + (Math.abs(v.pos.z - 446) < 4.5 ? 22 : -14), z: 446 } : { x: 474 + by, z: 446 };
   const off = wrapAngle(Math.atan2(to.x - v.pos.x, to.z - v.pos.z) - v.heading);
   const want = Math.abs(off) > 0.5 ? 6 : on ? 28 : 11;
   return input({ steer: Math.max(-1, Math.min(1, -off * 2.5)), throttle: v.forwardSpeed < want ? 1 : 0, brake: v.forwardSpeed > want + 3 ? 1 : 0 });
@@ -120,7 +124,13 @@ export function getaway(seed: number, max = 300): FinaleRun {
   const t0 = sim.time;
   while (!sim.player.vehicle && sim.player.alive && sim.time - t0 < 25) sim.update(TICK, walk());
   const { marina } = missionSpots(sim.world);
-  const alley = (v: Vehicle) => v.pos.x > 32 && v.pos.x < 38 && v.pos.z > -160 && v.pos.z < -130;
+  // The alley beside the bank, in its building's plan: out by its north mouth first.
+  const { frame, tiers } = sim.world.layout.buildings.find((o) => o.id === sim.world.places.bank!.spec.building)!;
+  const t = tiers[0]!;
+  const alley = (v: Vehicle) => {
+    const [x, z] = [localX(frame, v.pos.x, v.pos.z), localZ(frame, v.pos.x, v.pos.z)];
+    return x > t.maxX - 3 && x < t.maxX + 3 && z > t.minZ && z < t.minZ + 30;
+  };
   return drive(
     sim,
     seed,
@@ -128,7 +138,7 @@ export function getaway(seed: number, max = 300): FinaleRun {
     max,
     (v) => {
       const bot = routeBot(sim, v, () => marina);
-      return () => (alley(v) ? input({ throttle: 1 }) : toPier(v) ?? bot());
+      return () => (alley(v) ? input({ throttle: 1 }) : toPier(sim, v) ?? bot());
     },
     () => -1,
   );

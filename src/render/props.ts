@@ -13,18 +13,20 @@ import { SEABED_Y } from '../world/constants';
 import { isTurned } from '../world/containers';
 import { attractionOf } from '../world/attractions';
 import { landmarkTowers } from './city/landmarks';
+import { LAMP_Y } from './city/lighthouse';
 import { streetModel } from './city/streetModel';
 import { BeachLitter } from './city/beachLitter';
 import { buildFountain, fountainKind } from './fountain';
 import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
+import { FENCE_GATE, FENCE_NOTICE } from '../world/dockFence';
 import { inPlanRect, worldBounds, worldX, worldZ } from '../world/frame';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
 import { PARK_LAMP } from '../world/parkLamps';
 import { wallLamps } from '../world/wallLamps';
 import { FERRIS_HUB, FERRIS_LEG_X, FERRIS_LEG_Z, type StaticWorld } from '../world/staticWorld';
 import { riseAt } from '../world/terrain';
-import { adTexture, AD_COUNT, barkTextures, glowTexture, groundTexture, radialTexture, signalAtlas, signalGlowTexture, SIGNAL_TILE_RECTS } from './textures';
+import { adsTexture, adUv, barkTextures, groundTexture, radialTexture, signalAtlas, signalGlowTexture, SIGNAL_TILE_RECTS } from './textures';
 import { DARK_SIGNAL, hasOpposite, LIT, LIT_COLORS, quadLit, showKey, showScratch, signalQuads, signalShow, signalStyle, walkAxes, type QuadRole, type SignalShow } from './signalHeads';
 import { spatialKey, STATIC_CHUNK_SIZE, StaticVisibility } from './spatial';
 import { OCCLUDER_AXIS, OCCLUDER_FADE_EDGES, OCCLUDER_GLSL, OCCLUDER_LENS_FAR, OCCLUDER_SEGMENTS, PINE_REACH, occluderAxisPoints, occluderOpacityPath, type OccluderKind } from './occluderFade';
@@ -39,14 +41,19 @@ import {
 import { dressingItems, type DressingItem, type DressingKind } from './dressing';
 import { WIND_GLSL, windAmplitude } from './wind';
 import { SHADOW_LAYER } from './vehicleBatches';
-import { CONTAINER, containerGeometry, containerTexture, ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from './setPieceModels';
-import { CORN_H, cornGeometry, cornTexture, headstoneGeometry, HEADSTONE_SHAPES, ironFenceGeometry, pumpkinGeometry } from './attractionModels';
+import { containerGeometry, containerMaterial, containerPaint } from './city/container';
+import { boxMatrix, dockLight } from './city/dockLight';
+import { ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from './setPieceModels';
+import { CORN_H, cornGeometry, cornTexture, headstoneGeometry, headstoneLetters, HEADSTONE_NAMES, HEADSTONE_SHAPES, lettered, pumpkinGeometry } from './attractionModels';
+import { weathered } from './city/masonry';
+import { EPITAPHS } from '../sim/epitaphs';
 import { speakerGeometry } from './country/driveIn';
 import { applesGeometry, baleTexture, COW_NECK, cowGeometry, cowTexture, farmFenceGeometry, propaneGeometry, scarecrowGeometry } from './country/farmModels';
 import { roadsideAtlas, roadsideGeometry } from './country/roadside';
 import { PINE_H, CONIFER_ID, coniferGeometry, patchPine, PINE_BARK_ID, pineDepthMaterial, pineGeometry } from './country/pineModels';
 import { stopSignGeometry } from './country/stopSign';
 import { pumpGeometry } from './country/town';
+import { chainFrameGeometry, chainFrameMaterial, chainWireGeometry, chainWireMaterial, noticeGeometry, noticeMaterial } from './city/chainLink';
 
 interface InstanceRef {
   mesh: THREE.InstancedMesh;
@@ -942,6 +949,7 @@ export class PropsView {
     this.buildSimple(get('bench'), benchGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.78, metalness: 0.15 }));
     this.buildSimple(get('bin'), binGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.3 }));
     this.buildContainers(get('container'));
+    this.buildChainLink(get('chainlink'));
     this.buildCorn(get('corn'));
     this.makeInstanced(pumpkinGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.55 }), get('pumpkin'), PropsView.standard, {
       color: (p, c) => c.setHSL(0.05 + (p.rot % 1) * 0.02, 0.95, 0.3 + (p.scale - 1) * 0.1),
@@ -957,11 +965,12 @@ export class PropsView {
     for (const i of get('ferris')) this.buildFerris(world.layout.props[i]!);
     for (const i of get('boat')) this.buildBoat(world.layout.props[i]!);
     // Las Lomas County's billboards carry its own ads (render/country/town.ts).
-    get('billboard').filter((i) => world.layout.props[i]!.x >= world.layout.bounds.landMinX).forEach((i, k) => this.buildBillboard(world.layout.props[i]!, k));
+    get('billboard').filter((i) => world.layout.props[i]!.x >= world.layout.bounds.landMinX).forEach((i, k) => this.addBillboard(world.layout.props[i]!, k));
     this.makeInstanced(pumpGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.5, metalness: 0.2 }), get('pump'), PropsView.standard);
     this.makeInstanced(speakerGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.3 }), get('speaker'), PropsView.standard, { chunked: true });
     this.buildPines(get('pine'));
     this.buildRoofProps();
+    this.buildBoards();
     this.buildDressing(dressItems);
     world.layout.props.forEach((p, i) => {
       if (p.kind !== 'lamp' && p.kind !== 'signal' && p.kind !== 'tree' && p.kind !== 'palm' && p.kind !== 'pine') return;
@@ -1497,17 +1506,42 @@ export class PropsView {
     this.makeInstanced(cornGeometry(), mat, corn, PropsView.standard, { color: (p, c) => c.setRGB(0.92 + (p.color % 7) * 0.012, 0.95 + (p.color % 5) * 0.01, 0.9) });
   }
 
-  /** Headstones, one batch per shape: three by a hash of the place, the epitaph stones their own. */
+  /**
+   * Headstones, one batch per shape: six by a hash of the place, the epitaph stones their own. The old ones are of marble,
+   * granite, brownstone or slate, lean a little, have sunk, and wear a name; the epitaph stones wear their line.
+   */
   private buildHeadstones(stones: number[]): void {
-    const epitaph = new Set(attractionOf(this.world.layout, 'cemetery').anchors.epitaphs.map((e) => e.prop));
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.8, metalness: 0.05 });
-    const shape = (i: number) => {
-      const p = this.world.layout.props[i]!;
-      return epitaph.has(i) ? HEADSTONE_SHAPES - 1 : hashInts(Math.round(p.x * 10), Math.round(p.z * 10)) % (HEADSTONE_SHAPES - 1);
+    const { epitaphs } = attractionOf(this.world.layout, 'cemetery').anchors;
+    const own = new Map(epitaphs.map((e, k) => [e.prop, k]));
+    const letters = headstoneLetters(EPITAPHS);
+    const old = lettered(weathered(1, 0.9, false), letters, false);
+    const polished = lettered(weathered(0.25, 0.3, false), letters, true);
+    old.name = 'headstones';
+    polished.name = 'headstones-polished';
+    const unit = (p: Prop, salt: number) => (hashInts(Math.round(p.x * 10), Math.round(p.z * 10), salt) >>> 0) / 4294967296;
+    const shape = (i: number) => (own.has(i) ? HEADSTONE_SHAPES - 1 : Math.floor((unit(this.world.layout.props[i]!, 1) ** 1.35) * (HEADSTONE_SHAPES - 1)));
+    const lean = new THREE.Matrix4();
+    const leaning = (p: Prop, m: THREE.Matrix4) => {
+      PropsView.standard(p, m);
+      const [a, b] = [unit(p, 2) - 0.5, unit(p, 3) - 0.5];
+      m.multiply(lean.makeTranslation(0, -0.07 * unit(p, 4), 0));
+      m.multiply(lean.makeRotationFromEuler(new THREE.Euler(a * Math.abs(a) * 0.42, (unit(p, 5) - 0.5) * 0.1, b * Math.abs(b) * 0.36)));
+      m.multiply(lean.makeScale(0.88 + 0.12 * unit(p, 6), 0.78 + 0.22 * unit(p, 7), 1));
     };
+    const STONES = [[0.5, 0.49, 0.45], [0.58, 0.57, 0.53], [0.4, 0.39, 0.37], [0.36, 0.29, 0.22], [0.24, 0.25, 0.26]] as const;
     for (let k = 0; k < HEADSTONE_SHAPES; k++) {
-      // Weathered stones vary in tint; the polished granite does not.
-      this.makeInstanced(headstoneGeometry(k), mat, stones.filter((i) => shape(i) === k), PropsView.standard, { color: (p, c) => c.setScalar(k === HEADSTONE_SHAPES - 1 ? 1 : 0.82 + (p.color % 64) / 360) });
+      const list = stones.filter((i) => shape(i) === k);
+      if (!list.length) continue;
+      const last = k === HEADSTONE_SHAPES - 1;
+      const geo = headstoneGeometry(k);
+      geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array(list.map((i) => (last ? HEADSTONE_NAMES + own.get(i)! : Math.floor(unit(this.world.layout.props[i]!, 8) * HEADSTONE_NAMES)))), 1));
+      this.makeInstanced(geo, last ? polished : old, list, last ? PropsView.standard : leaning, {
+        color: (p, c) => {
+          if (last) return void c.setScalar(1);
+          const s = STONES[Math.floor(unit(p, 9) ** 1.4 * STONES.length)]!;
+          c.setRGB(s[0], s[1], s[2]).multiplyScalar(0.9 + 0.25 * unit(p, 10));
+        },
+      });
     }
   }
 
@@ -1798,21 +1832,27 @@ export class PropsView {
     return { at, color: this.litColors[mesh.geometry.getAttribute('aLit').getY(q)]!.clone() };
   }
 
+  /** The docks' fences (city/chainLink.ts): the wire casts no shadow, only what holds it up. All in one place: a batch each, not one per cell. */
+  private buildChainLink(list: number[]): void {
+    const kind = (i: number) => this.world.layout.props[i]!.color;
+    const [frame, wire] = [chainFrameMaterial(), chainWireMaterial()];
+    for (const gate of [false, true]) {
+      const own = list.filter((i) => (kind(i) === FENCE_GATE) === gate);
+      this.makeInstanced(chainFrameGeometry(gate), frame, own, PropsView.standard, { chunked: true });
+      this.makeInstanced(chainWireGeometry(gate), wire, own, PropsView.standard, { shadow: false, chunked: true });
+    }
+    this.makeInstanced(noticeGeometry(), noticeMaterial(), list.filter((i) => kind(i) === FENCE_NOTICE), PropsView.standard, { shadow: false, chunked: true });
+  }
+
   /**
-   * The docks' containers: the framed, corrugated model (setPieceModels.ts), its length turned along the prop's long side
-   * and scaled to its box, which stands turned by `rot`, one instanced batch per cell as the plain boxes were.
+   * The docks' containers (city/container.ts), the length turned along the prop's long side and scaled to its box, one
+   * instanced batch per cell. By their place, half of them show their doors to the other end.
    */
   private buildContainers(list: number[]): void {
-    const mat = new THREE.MeshStandardMaterial({ map: containerTexture(), vertexColors: true, roughness: 0.65, metalness: 0.3 });
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    this.makeInstanced(containerGeometry(), mat, list, (p, m) => {
-      const alongX = p.w > p.d;
-      q.setFromAxisAngle(up, p.rot + (alongX ? Math.PI / 2 : 0) + (isTurned(p) ? Math.PI : 0));
-      const len = Math.max(p.w, p.d);
-      const wid = Math.min(p.w, p.d);
-      m.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(wid / CONTAINER.wid, p.h / CONTAINER.h, len / CONTAINER.len));
-    }, { color: (p, c) => c.setHex(p.color) });
+    const light = dockLight(this.world.layout);
+    const geo = containerGeometry();
+    geo.setAttribute('aBoxRow', new THREE.InstancedBufferAttribute(Float32Array.from(list, (i) => light.row.get(i)!), 1));
+    this.makeInstanced(geo, containerMaterial(light), list, (p, m) => void boxMatrix(p, isTurned(p), m), { color: (p, c) => c.setHex(containerPaint(p.color)) });
   }
 
   private buildFountain(p: Prop): void {
@@ -1822,24 +1862,8 @@ export class PropsView {
     this.group.add(g);
   }
 
+  /** The lighthouse's light; the tower is the city's (city/lighthouse.ts). */
   private buildLighthouse(p: Prop): void {
-    const c = document.createElement('canvas');
-    c.width = 16;
-    c.height = 128;
-    const ctx = c.getContext('2d')!;
-    for (let i = 0; i < 8; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#f2f2f2' : '#c0302a';
-      ctx.fillRect(0, i * 16, 16, 16);
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 3.4, 24, 18), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }));
-    tower.position.set(p.x, p.y + 12, p.z);
-    tower.castShadow = true;
-    const lantern = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 2.4, 12), new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xffe9a0, emissiveIntensity: 0.5, roughness: 0.2 }));
-    lantern.position.set(p.x, p.y + 25.2, p.z);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(2.1, 2.2, 12), new THREE.MeshStandardMaterial({ color: 0x8f1f1a, roughness: 0.5 }));
-    cap.position.set(p.x, p.y + 27.5, p.z);
     // Two opposite beams in one mesh: open cones from the lantern (apex) out along local +-X.
     const cone = new THREE.ConeGeometry(5, BEAM_LENGTH, 16, 1, true);
     cone.translate(0, -BEAM_LENGTH / 2, 0);
@@ -1859,14 +1883,15 @@ export class PropsView {
     });
     const beam = new THREE.Mesh(beamGeo, beamMat);
     beam.name = 'lighthouseBeam';
-    beam.position.set(p.x, p.y + 25.2, p.z);
+    beam.position.set(p.x, p.y + LAMP_Y, p.z);
     beam.visible = false;
     this.lighthouseBeam = beam;
-    // A halo round the lantern; bright lights carry through the haze, so it is not fogged.
-    const glowMat = new THREE.SpriteMaterial({ map: glowTexture(), color: GLOW_COLOR, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, opacity: 0 });
+    // A halo round the lantern; bright lights carry through the haze, so it is not fogged. It falls off
+    // like haze round a lamp, to nothing with no edge: the common glow is a disc at this size.
+    const glowMat = new THREE.SpriteMaterial({ map: radialTexture((u) => (1 - u) ** 3), color: GLOW_COLOR, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, opacity: 0 });
     const glow = new THREE.Sprite(glowMat);
     glow.name = 'lighthouseGlow';
-    glow.position.set(p.x, p.y + 25.2, p.z);
+    glow.position.set(p.x, p.y + LAMP_Y, p.z);
     glow.scale.set(11, 11, 1);
     glow.visible = false;
     // It flares as a beam sweeps across the viewer (end-on the beam itself is edge-on and unseen).
@@ -1877,10 +1902,10 @@ export class PropsView {
       const r = beam.rotation.y;
       // Local +-X turned by r about Y points along +-(cos r, -sin r).
       const along = Math.abs(dx * Math.cos(r) - dz * Math.sin(r)) / (Math.hypot(dx, dz) || 1);
-      glowMat.color.copy(GLOW_COLOR).multiplyScalar(1 + 3 * smoothstep(0.94, 1, along));
+      glowMat.color.copy(GLOW_COLOR).multiplyScalar(1 + 2 * smoothstep(0.94, 1, along));
     };
     this.lighthouseGlow = glow;
-    this.group.add(tower, lantern, cap, beam, glow);
+    this.group.add(beam, glow);
   }
 
   private buildFerris(p: Prop): void {
@@ -1945,21 +1970,47 @@ export class PropsView {
     this.group.add(g);
   }
 
-  private buildBillboard(p: Prop, k: number): void {
-    const g = new THREE.Group();
-    const metal = new THREE.MeshStandardMaterial({ color: 0x55585e, roughness: 0.6, metalness: 0.5 });
-    const legs = new THREE.Mesh(merged([cyl(0.25, 0.3, 9, 8, -4.5, 0, 0), cyl(0.25, 0.3, 9, 8, 4.5, 0, 0), box(11, 0.3, 0.3, 0, 4.6, 0)]), metal);
-    const tex = adTexture(k % AD_COUNT);
-    const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.6 });
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(12, 6, 0.3), [metal, metal, metal, metal, mat, mat]);
-    panel.position.y = 8.2;
-    legs.castShadow = true;
-    panel.castShadow = true;
-    g.add(legs, panel);
-    g.position.set(p.x, p.y, p.z);
-    g.rotation.y = p.rot;
-    this.group.add(g);
-    this.adMaterials.push(mat);
+  /** The big billboards' printed faces and their steel (rims and legs), each kept in the world until buildBoards. */
+  private readonly boardFaces: THREE.BufferGeometry[] = [];
+  private readonly boardSteel: THREE.BufferGeometry[] = [];
+
+  /** One board: `ad` printed on both faces of a panel of w by h, its middle `y` over the foot, on `legs`. */
+  private addBoard(at: { x: number; y: number; z: number; rot: number }, w: number, h: number, y: number, ad: number, legs: THREE.BufferGeometry[], steel: number): void {
+    const m = new THREE.Matrix4().makeRotationY(at.rot).setPosition(at.x, at.y, at.z);
+    const panel = box(w, h, 0.3, 0, y, 0).toNonIndexed();
+    // A box's faces run +x, -x, +y, -y, +z, -z, six vertices each: the last two carry the print, the rest is the rim.
+    const part = (from: number, to: number): THREE.BufferGeometry => {
+      const g = new THREE.BufferGeometry();
+      for (const [name, attr] of Object.entries(panel.attributes)) g.setAttribute(name, new THREE.Float32BufferAttribute((attr.array as Float32Array).slice(from * attr.itemSize, to * attr.itemSize), attr.itemSize));
+      return g;
+    };
+    const faces = part(24, 36);
+    const uv = faces.getAttribute('uv');
+    const [u0, v0, u1, v1] = adUv(ad);
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + (u1 - u0) * uv.getX(i), v0 + (v1 - v0) * uv.getY(i));
+    this.boardFaces.push(faces.applyMatrix4(m));
+    const frame = merged([part(0, 24), ...legs]).applyMatrix4(m);
+    const c = new THREE.Color(steel);
+    frame.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: frame.getAttribute('position').count }, () => [c.r, c.g, c.b]).flat(), 3));
+    this.boardSteel.push(frame);
+  }
+
+  private addBillboard(p: Prop, k: number): void {
+    this.addBoard(p, 12, 6, 8.2, k, [cyl(0.25, 0.3, 9, 8, -4.5, 0, 0), cyl(0.25, 0.3, 9, 8, 4.5, 0, 0), box(11, 0.3, 0.3, 0, 4.6, 0)], 0x55585e);
+  }
+
+  /** Every billboard of the map, on its roof or on its posts, in two draws: seven each for some forty of them was a sixth of a street view. */
+  private buildBoards(): void {
+    const ads = adsTexture();
+    const print = new THREE.MeshStandardMaterial({ map: ads, emissiveMap: ads, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.6 });
+    this.adMaterials.push(print);
+    const steel = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.4 });
+    for (const [name, parts, mat] of [['billboard-ads', this.boardFaces, print], ['billboard-steel', this.boardSteel, steel]] as const) {
+      const mesh = new THREE.Mesh(merged(parts), mat);
+      mesh.name = name;
+      mesh.castShadow = true;
+      this.group.add(mesh);
+    }
   }
 
   private readonly adMaterials: THREE.MeshStandardMaterial[] = [];
@@ -1968,6 +2019,8 @@ export class PropsView {
     // A landmark's roof is the crown's (render/city/landmarks.ts): the layout's units and antennas stood where the crown rises (on tower 307 a 7.5 m antenna in a pyramid whose surface is 5.8 m up there).
     const crowned = new Set(landmarkTowers(this.world.layout).map((l) => l.id));
     const all = this.world.layout.buildings.filter((b) => !crowned.has(b.id)).flatMap(({ frame, roofProps }) => roofProps.map((r) => ({ ...r, x: worldX(frame, r.x, r.z), z: worldZ(frame, r.x, r.z), rot: r.rot + frame.rot })));
+    // A dozen boxes to a block: cells of twice the usual side, half the draws.
+    const side = this.chunk * 2;
     const ac = all.filter((r) => r.kind === 'ac');
     const tanks = all.filter((r) => r.kind === 'tank');
     const antennas = all.filter((r) => r.kind === 'antenna');
@@ -1977,7 +2030,7 @@ export class PropsView {
       if (!chunked) {
         const cells = new Map<string, typeof all>();
         for (const r of list) {
-          const key = spatialKey(r.x, r.z, this.chunk);
+          const key = spatialKey(r.x, r.z, side);
           let cell = cells.get(key);
           if (!cell) cells.set(key, cell = []);
           cell.push(r);
@@ -2008,7 +2061,7 @@ export class PropsView {
     if (antennas.length > 0) {
       const cells = new Map<string, typeof antennas>();
       for (const r of antennas) {
-        const key = spatialKey(r.x, r.z, this.chunk);
+        const key = spatialKey(r.x, r.z, side);
         let cell = cells.get(key);
         if (!cell) cells.set(key, cell = []);
         cell.push(r);
@@ -2027,18 +2080,7 @@ export class PropsView {
       }
     }
     boards.forEach((r, k) => {
-      const tex = adTexture((k + 2) % AD_COUNT);
-      const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.6 });
-      const frame = new THREE.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.6, metalness: 0.4 });
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(r.w, r.h, 0.3), [frame, frame, frame, frame, mat, mat]);
-      panel.position.set(r.x, r.y + 1.6 + r.h / 2, r.z);
-      panel.rotation.y = r.rot;
-      panel.castShadow = true;
-      const legs = new THREE.Mesh(merged([box(0.2, 1.7, 0.2, -r.w / 3, 0.85, 0), box(0.2, 1.7, 0.2, r.w / 3, 0.85, 0)]), frame);
-      legs.position.set(r.x, r.y, r.z);
-      legs.rotation.y = r.rot;
-      this.group.add(panel, legs);
-      this.adMaterials.push(mat);
+      this.addBoard(r, r.w, r.h, 1.6 + r.h / 2, k + 2, [box(0.2, 1.7, 0.2, -r.w / 3, 0.85, 0), box(0.2, 1.7, 0.2, r.w / 3, 0.85, 0)], 0x4a4d52);
     });
   }
 
@@ -2050,7 +2092,7 @@ export class PropsView {
     const builders: Record<DressingKind, () => THREE.BufferGeometry> = {
       umbrella: umbrellaGeometry, towel: towelGeometry, lounger: loungerGeometry, lifeguard: lifeguardGeometry, volleyball: volleyballGeometry, surfboard: surfboardGeometry,
       fence: fenceGeometry, mailbox: mailboxGeometry, shrub: shrubGeometry, planter: planterGeometry, wheelie: wheelieBinGeometry,
-      rail: railGeometry, bollard: bollardGeometry, ironfence: ironFenceGeometry,
+      rail: railGeometry, bollard: bollardGeometry,
       workbench: workbenchGeometry, toolwall: toolWallGeometry, shelving: () => shelvingGeometry(0.5), wallshelf: () => shelvingGeometry(0.26), tyres: tyreStackGeometry,
       tyrerack: tyreRackGeometry, drum: drumGeometry, chest: toolChestGeometry, jack: jackGeometry, poster: posterGeometry, lamphousing: lampHousingGeometry, lamptube: lampTubeGeometry,
     };
@@ -2061,8 +2103,8 @@ export class PropsView {
       l.push(it);
     }
     // Flat or small pieces cast no shadow map shadow; the flattest also stay out of the contact-shadow pass.
-    const shadowless: ReadonlySet<DressingKind> = new Set(['towel', 'poster', 'lamptube', 'toolwall', 'fence', 'ironfence', 'mailbox', 'planter', 'shrub', 'bollard', 'surfboard']);
-    const noContact: ReadonlySet<DressingKind> = new Set(['towel', 'poster', 'lamptube', 'toolwall', 'fence', 'ironfence']);
+    const shadowless: ReadonlySet<DressingKind> = new Set(['towel', 'poster', 'lamptube', 'toolwall', 'fence', 'mailbox', 'planter', 'shrub', 'bollard', 'surfboard']);
+    const noContact: ReadonlySet<DressingKind> = new Set(['towel', 'poster', 'lamptube', 'toolwall', 'fence']);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);

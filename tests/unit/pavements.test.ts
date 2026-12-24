@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import type { Character } from '../../src/sim/entities';
 import { atWork, MOST, pavementCells, share } from '../../src/sim/pavements';
 import type { Sim } from '../../src/sim/sim';
+import { StaticWorld } from '../../src/world/staticWorld';
+import { streetPlan } from '../../src/world/streetPlan';
 import { input, makeSim, teleport, world } from './helpers';
 
 const DT = 1 / 60;
@@ -153,6 +155,48 @@ describe('the pavements', () => {
     // (Two of them at any time; each box has its doors, and so a place to work, at one end only.)
     expect(dockers).toBeGreaterThan(120);
     expect(others).toBeLessThan(dockers * 0.15);
+  });
+
+  it.each([['grid', undefined], ['bend', streetPlan()]] as const)('nobody walks past the parapet of the canal bridges into the water (%s)', (_, plan) => {
+    // (By a canal bridge's corner a dozen people a minute turn onto it; before they kept to their line, some stepped off the bank.)
+    const sim = makeSim({ world: new StaticWorld(undefined, plan), ambient: true, police: false, startHour: 12, streetCrime: true, seed: 2 });
+    sim.cheats.godMode = true;
+    const n = sim.world.roads.node(3, 3);
+    const kerb = sim.world.walk.nodes.reduce((m, o) => (Math.hypot(o.x - n.x, o.z - n.z) < Math.hypot(m.x - n.x, m.z - n.z) ? o : m));
+    teleport(sim, kerb.x, kerb.z);
+    sim.update(DT, input());
+    sim.populate();
+    for (let f = 0; f < 60 * 75; f++) {
+      sim.update(DT, input());
+      if (f % 15) continue;
+      for (const c of sim.characters) if (c.owner === 'ped' && !c.removed && !c.vehicle && c !== sim.player) expect(sim.world.waterDepth(c.pos.x, c.pos.z)).toBeLessThanOrEqual(0);
+    }
+  });
+
+  it('nobody out walking stands for good, whether against a wall or waiting for each other', () => {
+    // (Some made for a corner straight from a shop's door, into the house beside it; and two pairs met at a kerb, each
+    // waiting for the other to pass.)
+    const sim = makeSim({ world: new StaticWorld(undefined, streetPlan()), ambient: true, police: false, startHour: 12, streetCrime: true, seed: 2 });
+    sim.cheats.godMode = true;
+    const n = sim.world.roads.node(6, 8);
+    const kerb = sim.world.walk.nodes.reduce((m, o) => (Math.hypot(o.x - n.x, o.z - n.z) < Math.hypot(m.x - n.x, m.z - n.z) ? o : m));
+    teleport(sim, kerb.x, kerb.z);
+    sim.update(DT, input());
+    sim.populate();
+    const since = new Map<number, { x: number; z: number; at: number }>();
+    let longest = 0;
+    for (let f = 0; f < 60 * 110; f++) {
+      sim.update(DT, input());
+      if (f % 15) continue;
+      for (const c of folk(sim)) {
+        const b = c.brain!;
+        const old = since.get(c.id);
+        const free = b.mode === 'wander' && b.mate === 0 && c.act === 'none' && !c.vehicle && !c.doorway;
+        if (!old || !free || Math.hypot(c.pos.x - old.x, c.pos.z - old.z) > 0.4) since.set(c.id, { x: c.pos.x, z: c.pos.z, at: sim.time });
+        else longest = Math.max(longest, sim.time - old.at);
+      }
+    }
+    expect(longest).toBeLessThan(10);
   });
 
   it('with the plan off, the crowd is the number it was', () => {
