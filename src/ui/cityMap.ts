@@ -7,8 +7,10 @@ import { GANGS } from '../sim/gangs';
 import { BEACH_W, WATER_Y } from '../world/constants';
 import { COUNTY_NAME, LAKE_RECTS, VALLEY_NAME } from '../world/country';
 import { FIRE_ROAD_W, fireRoadLine } from '../world/country/hills';
+import { countyPatches, type PatchKind } from '../world/country/patches';
 import { worldX, worldZ, type Frame } from '../world/frame';
 import { beachOffsetAt, GANG_TURFS, rectsMinus, type Block, type GangId, type CityLayout, type District, type GroundKind, type Rect } from '../world/layout';
+import { traceField } from '../world/outline';
 import type { StaticWorld } from '../world/staticWorld';
 import { riseAt, riseBounds, type Rise } from '../world/terrain';
 
@@ -51,6 +53,11 @@ const BLOCK: Record<District, readonly [ground: string, house: string, tall: str
 const GROUND: Partial<Record<GroundKind, string>> = { grass: '#a9c790', yard: '#bccf9f', plaza: '#dcd3c2', parking: '#bdb7ab', dirt: '#c9b88f' };
 /** Las Lomas County: its beaches, its land and its plots by kind, and the crop circle in a field. */
 export const COUNTY = { beach: '#dfc88f', land: '#b4c596', town: '#d2c9b8', farm: '#c9cf94', venue: '#cfc0a0', wild: '#97b581', circle: '#e6d79a' } as const;
+
+/** The strips of farmland between the county's plots. */
+const PATCH: Record<PatchKind, string> = { ploughed: '#c4b78d', mown: '#a9c284', stubble: '#c6c88f' };
+/** A pine's or a tree's share of the woods, as a round of green (m). */
+const CROWN = 11;
 
 const TALL = 40;
 
@@ -105,6 +112,32 @@ export function canalOf(layout: CityLayout): { pts: Float64Array; width: number 
   return shape ? { pts: shape.canal, width: shape.canalHalf * 2 } : null;
 }
 
+/** Lake Lomas's waterline, its corners rounded off: the ground's own is stepped, and only the reeds and the slope hide it. */
+const lakes = new WeakMap<StaticWorld, number[][]>();
+
+function lakeShore(world: StaticWorld): number[][] {
+  let out = lakes.get(world);
+  if (!out) {
+    const b = world.layout.country.lake;
+    out = traceField((x, z) => WATER_Y - world.baseGround(x, z), b.minX - 8, b.minZ - 8, b.maxX + 8, b.maxZ + 8, 4).map((l) => {
+      let p = [...l];
+      // First to a point about every 16 m, then each corner cut four times (Chaikin).
+      p = p.filter((_, k) => Math.floor(k / 2) % 4 === 0);
+      for (let n = 0; n < 4; n++) {
+        const q: number[] = [];
+        for (let k = 0; k < p.length; k += 2) {
+          const [ax, az, bx, bz] = [p[k]!, p[k + 1]!, p[(k + 2) % p.length]!, p[(k + 3) % p.length]!];
+          q.push(ax + (bx - ax) / 4, az + (bz - az) / 4, bx + (ax - bx) / 4, bz + (az - bz) / 4);
+        }
+        p = q;
+      }
+      return p;
+    });
+    lakes.set(world, out);
+  }
+  return out;
+}
+
 /** Hillshade over the rises, drawn once: darker where the ground faces away from a light in the north-west, lighter towards it. */
 const SHADE_CELL = 2;
 const shades = new WeakMap<StaticWorld, Array<{ canvas: HTMLCanvasElement; x: number; z: number; w: number; h: number }>>();
@@ -112,13 +145,14 @@ const shades = new WeakMap<StaticWorld, Array<{ canvas: HTMLCanvasElement; x: nu
 function hillshade(world: StaticWorld): Array<{ canvas: HTMLCanvasElement; x: number; z: number; w: number; h: number }> {
   let out = shades.get(world);
   if (!out) {
-    out = [world.layout.rises, world.layout.country.rises].flatMap((rises) => rises.map((r) => shadeOf(rises, r)));
+    const { rises, shape, country } = world.layout;
+    out = [...rises.map((r) => shadeOf(rises, r, shape ? (x, z) => shape.isLand(x, z) : undefined)), ...country.rises.map((r) => shadeOf(country.rises, r))];
     shades.set(world, out);
   }
   return out;
 }
 
-function shadeOf(rises: readonly Rise[], r: Rise): { canvas: HTMLCanvasElement; x: number; z: number; w: number; h: number } {
+function shadeOf(rises: readonly Rise[], r: Rise, dry: (x: number, z: number) => boolean = () => true): { canvas: HTMLCanvasElement; x: number; z: number; w: number; h: number } {
   const b = riseBounds(r);
   const w = Math.max(1, Math.ceil((b.maxX - b.minX) / SHADE_CELL));
   const h = Math.max(1, Math.ceil((b.maxZ - b.minZ) / SHADE_CELL));
@@ -131,7 +165,7 @@ function shadeOf(rises: readonly Rise[], r: Rise): { canvas: HTMLCanvasElement; 
     for (let i = 0; i < w; i++) {
       const x = b.minX + (i + 0.5) * SHADE_CELL;
       const z = b.minZ + (j + 0.5) * SHADE_CELL;
-      if (y(x, z) <= 0) continue;
+      if (y(x, z) <= 0 || !dry(x, z)) continue;
       const gx = (y(x + 1, z) - y(x - 1, z)) / 2;
       const gz = (y(x, z + 1) - y(x, z - 1)) / 2;
       // Facing away from the light (> 0) or towards it (< 0).
@@ -189,13 +223,12 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     ctx.stroke();
     ctx.fillStyle = COUNTY.land;
     ctx.fill();
-    // Lake Lomas, its shore rounded as the ground's is.
-    ctx.beginPath();
-    for (const r of LAKE_RECTS) ctx.roundRect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ, 10);
-    ctx.lineWidth = 14;
-    ctx.stroke();
-    ctx.fillStyle = PAPER.lake;
-    ctx.fill();
+    for (const kind of Object.keys(PATCH) as PatchKind[]) {
+      ctx.beginPath();
+      for (const p of countyPatches(layout)) if (p.kind === kind) trace(ctx, p.pts, true);
+      ctx.fillStyle = PATCH[kind];
+      ctx.fill();
+    }
   } else {
     for (const r of country.land) {
       ctx.beginPath();
@@ -204,7 +237,32 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     }
     for (const r of country.land) fillRect(ctx, r, COUNTY.land);
   }
-  for (const p of country.plots) for (const r of rectsMinus([p.rect], LAKE_RECTS)) fillRect(ctx, r, COUNTY[p.kind]);
+  if (layout.shape) {
+    // The wild plots are their woods; the others keep their fences' lines, the lake's shore drawn over them.
+    ctx.beginPath();
+    for (let i = country.firstProp; i < layout.props.length; i++) {
+      const p = layout.props[i]!;
+      if (p.kind !== 'pine' && p.kind !== 'tree') continue;
+      ctx.moveTo(p.x + CROWN, p.z);
+      ctx.arc(p.x, p.z, CROWN, 0, Math.PI * 2);
+    }
+    ctx.fillStyle = COUNTY.wild;
+    ctx.fill();
+    for (const p of country.plots) {
+      if (p.kind === 'wild') continue;
+      ctx.beginPath();
+      ctx.roundRect(p.rect.minX, p.rect.minZ, p.rect.maxX - p.rect.minX, p.rect.maxZ - p.rect.minZ, 12);
+      ctx.fillStyle = COUNTY[p.kind];
+      ctx.fill();
+    }
+    ctx.beginPath();
+    for (const l of lakeShore(world)) trace(ctx, l, true);
+    ctx.strokeStyle = COUNTY.beach;
+    ctx.lineWidth = 14;
+    ctx.stroke();
+    ctx.fillStyle = PAPER.lake;
+    ctx.fill();
+  } else for (const p of country.plots) for (const r of rectsMinus([p.rect], LAKE_RECTS)) fillRect(ctx, r, COUNTY[p.kind]);
   // The crop circle mown into Halfmoon Acres' wheat (world/country/oddities.ts): the pattern in flattened straw.
   ctx.beginPath();
   for (const m of country.oddities.cropCircle.mown) {
@@ -269,12 +327,13 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     ctx.fillStyle = BLOCK[d][0];
     ctx.fill();
   }
-  // The Point's lawns are laid as rectangles, and end where its cliffs do.
+  // Where the coast bends, Azura Point is lawn from the promenade to its rocks.
   ctx.save();
   if (layout.shape) {
     shoreline();
     ctx.rect(b.worldMinX, b.worldMinZ, b.landMinX - b.worldMinX, b.worldMaxZ - b.worldMinZ);
     ctx.clip();
+    for (const h of layout.headlands) if (h.box) fillRect(ctx, h.box, GROUND.grass!);
   }
   for (const kind of Object.keys(GROUND) as GroundKind[]) {
     ctx.beginPath();
@@ -404,26 +463,27 @@ export function paintTurf(ctx: Ctx, layout: CityLayout, k: number): void {
   ctx.globalAlpha = 1;
 }
 
-/** Each gang's name over the middle of its turf. */
-export function turfNames(layout: CityLayout): Array<{ name: string; color: string; x: number; z: number }> {
+/** Each gang's name, in its colour, over the middle of its turf. */
+export function turfNames(layout: CityLayout): PlaceName[] {
   const blocks = turfBlocks(layout);
   return [...new Set(blocks.map((t) => t.gang))].map((gang) => {
     const c = blocks.filter((t) => t.gang === gang).map((t) => centroid(t.block.outline));
     const area = c.reduce((s, q) => s + q.area, 0);
-    return { name: GANGS[gang].name, color: GANGS[gang].mapColor, x: c.reduce((s, q) => s + q.x * q.area, 0) / area, z: c.reduce((s, q) => s + q.z * q.area, 0) / area };
+    return { text: GANGS[gang].name, color: GANGS[gang].mapColor, size: 13, kind: 'turf', from: 0, x: c.reduce((s, q) => s + q.x * q.area, 0) / area, z: c.reduce((s, q) => s + q.z * q.area, 0) / area };
   });
 }
 
 // ---------------------------------------------------------------------------
 // Names, in screen pixels
 
-/** A place's name on the map: large spaced capitals over the land, italics over the water. */
+/** A place's name on the map: large spaced capitals over the land, italics over the water, a gang's in its own colour. */
 export interface PlaceName {
   text: string;
   x: number;
   z: number;
   size: number;
-  kind: 'district' | 'water' | 'place' | 'region';
+  kind: 'district' | 'water' | 'place' | 'region' | 'turf';
+  color?: string;
   /** Shown from this many pixels to the metre on. */
   from: number;
 }
@@ -467,9 +527,8 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
   const { country } = layout;
   const rect = (r: Rect) => ({ x: (r.minX + r.maxX) / 2, z: (r.minZ + r.maxZ) / 2 });
   return [
-    { text: COUNTY_NAME, x: -1130, z: 0, size: 24, kind: 'region', from: 0 },
-    { text: VALLEY_NAME, x: -1940, z: 20, size: 24, kind: 'region', from: 0 },
-    { text: 'Lomas Sound', x: -606, z: 60, size: 15, kind: 'water', from: 0 },
+    { text: COUNTY_NAME, x: -1010, z: 60, size: 24, kind: 'region', from: 0 },
+    { text: VALLEY_NAME, x: -2000, z: 60, size: 24, kind: 'region', from: 0 },
     ...districtNames(world),
     ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
     ...layout.headlands.filter((h) => h.rects.length && !h.name.includes('Causeway')).map((h): PlaceName => ({ text: h.name, ...rect(h.rects[0]!), size: 12, kind: 'place', from: 0.5 })),
@@ -484,10 +543,13 @@ export interface NamedRun {
   avenue: boolean;
   width: number;
   pts: number[];
+  /** Lettered as a water's name, at any scale. */
+  water?: boolean;
 }
 
 export function streetRuns(world: StaticWorld): NamedRun[] {
-  const out: NamedRun[] = [];
+  // The Sound's name runs up the strait, between the causeway and the bridge.
+  const out: NamedRun[] = [{ name: 'Lomas Sound', avenue: true, width: 0, pts: [-594, 236, -578, 60, -590, -60, -604, -236], water: true }];
   const last = new Map<string, { run: NamedRun; b: number }>();
   for (const s of [...world.layout.streets].sort((p, q) => p.a - q.a)) {
     const at = last.get(s.line.name);
@@ -567,27 +629,18 @@ function letterAlong(ctx: Ctx, text: string, p: readonly number[], s: number, ga
 }
 
 const FONT = 'Rajdhani, sans-serif';
+/** The halo round a water's name. */
+const SHALLOW = 'rgba(200, 226, 230, 0.55)';
 
-/** A gang's name on its turf, in its own colour: under the district's name, at screen point (x, y). */
-export function turfName(ctx: Ctx, g: { name: string; color: string }, x: number, y: number): void {
-  ctx.save();
-  ctx.font = `700 13px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = 3.5;
-  ctx.strokeStyle = PAPER.halo;
-  ctx.strokeText(g.name.toUpperCase(), x, y + 20);
-  ctx.fillStyle = g.color;
-  ctx.fillText(g.name.toUpperCase(), x, y + 20);
-  ctx.restore();
-}
-
-/** Every name in view: the places' first, then the streets' wherever there is room along them. */
-export function paintNames(ctx: Ctx, view: MapView, places: readonly PlaceName[], runs: readonly NamedRun[]): void {
+/**
+ * Every name in view: the places' first, then the streets' wherever there is room along them. `marks` are the icons that
+ * will be drawn over the names (px): a district's name moves up or down off them, a street's along the street.
+ */
+export function paintNames(ctx: Ctx, view: MapView, places: readonly PlaceName[], runs: readonly NamedRun[], marks: ReadonlyArray<{ x: number; y: number; r: number }> = []): void {
   const { cx, cz, k, w, h } = view;
   const X = (x: number) => w / 2 + (x - cx) * k;
   const Y = (z: number) => h / 2 + (z - cz) * k;
+  const icons = marks.map(({ x, y, r }): Box => [x - r, y - r, x + r, y + r]);
   const taken: Box[] = [];
   ctx.save();
   ctx.textAlign = 'center';
@@ -598,41 +651,49 @@ export function paintNames(ctx: Ctx, view: MapView, places: readonly PlaceName[]
   };
   const drawPlace = (p: PlaceName) => {
     const x = X(p.x);
-    const y = Y(p.z);
+    let y = Y(p.z);
     const water = p.kind === 'water';
-    const text = water || p.kind === 'place' ? p.text : p.text.toUpperCase();
+    // A region's name stands in two lines.
+    const cut = p.kind === 'region' ? p.text.lastIndexOf(' ') : -1;
+    const lines = (cut > 0 ? [p.text.slice(0, cut), p.text.slice(cut + 1)] : [p.text]).map((t) => (water || p.kind === 'place' ? t : t.toUpperCase()));
     ctx.font = `${water ? 'italic 600' : p.kind === 'place' ? '600' : '700'} ${p.size}px ${FONT}`;
     const space = p.kind === 'region' ? 6 : p.kind === 'district' ? 3 : 0.4;
     spacing(space);
-    const half = ctx.measureText(text).width / 2;
-    const box: Box = [x - half - 4, y - p.size * 0.6, x + half + 4, y + p.size * 0.6];
+    const half = Math.max(...lines.map((t) => ctx.measureText(t).width)) / 2;
+    const tall = p.size * (0.6 + (lines.length - 1) * 0.55);
+    const boxAt = (at: number): Box => [x - half - 4, at - tall, x + half + 4, at + tall];
+    if (p.kind === 'district' || p.kind === 'turf') {
+      const free = [0, 1, -1, 1.5, -1.5, 2, -2, 2.6, -2.6].map((d) => y + d * p.size).find((at) => ![...icons, ...taken].some((t) => hits(t, boxAt(at))));
+      y = free ?? y;
+    }
+    const box = boxAt(y);
     if (box[2] < 0 || box[0] > w || box[3] < 0 || box[1] > h) return;
     if (p.kind === 'place' && taken.some((t) => hits(t, box))) return;
     taken.push(box);
     ctx.lineWidth = p.size * (water ? 0.18 : 0.26);
-    ctx.strokeStyle = water ? 'rgba(200, 226, 230, 0.55)' : PAPER.halo;
-    ctx.fillStyle = water ? PAPER.water : PAPER.ink;
+    ctx.strokeStyle = water ? SHALLOW : PAPER.halo;
+    ctx.fillStyle = p.color ?? (water ? PAPER.water : PAPER.ink);
     // The spacing after the last letter is not part of the word: half of it back.
-    ctx.strokeText(text, x + space / 2, y);
-    ctx.fillText(text, x + space / 2, y);
+    for (const pass of ['strokeText', 'fillText'] as const) for (const [n, t] of lines.entries()) ctx[pass](t, x + space / 2, y + (n - (lines.length - 1) / 2) * p.size * 1.1);
   };
-  for (const kind of ['region', 'district', 'water', 'place'] as const) for (const p of places) if (p.kind === kind && k >= p.from) drawPlace(p);
+  for (const kind of ['region', 'district', 'turf', 'water', 'place'] as const) for (const p of places) if (p.kind === kind && k >= p.from) drawPlace(p);
   spacing(0);
+  taken.push(...icons);
   for (const avenue of [true, false]) {
     if (!avenue && k < 1.25) break;
     for (const r of runs) {
       if (r.avenue !== avenue) continue;
-      const size = Math.min(15, Math.max(avenue ? 10 : 9.5, r.width * k * 0.72));
-      ctx.font = `600 ${size}px ${FONT}`;
+      const size = r.water ? 15 : Math.min(15, Math.max(avenue ? 10 : 9.5, r.width * k * 0.72));
+      ctx.font = `${r.water ? 'italic ' : ''}600 ${size}px ${FONT}`;
       const pts = r.pts.map((v, i) => (i % 2 ? Y(v) : X(v)));
       let total = 0;
       for (let q = 2; q < pts.length; q += 2) total += Math.hypot(pts[q]! - pts[q - 2]!, pts[q + 1]! - pts[q - 1]!);
       const text = r.name;
       const long = [...text].reduce((s, c) => s + ctx.measureText(c).width + 0.6, 0);
       if (total < long + 24) continue;
-      ctx.lineWidth = size * 0.3;
-      ctx.strokeStyle = avenue ? 'rgba(244, 214, 146, 0.95)' : 'rgba(248, 246, 240, 0.95)';
-      ctx.fillStyle = avenue ? '#5b4519' : '#58524a';
+      ctx.lineWidth = size * (r.water ? 0.18 : 0.3);
+      ctx.strokeStyle = r.water ? SHALLOW : avenue ? 'rgba(244, 214, 146, 0.95)' : 'rgba(248, 246, 240, 0.95)';
+      ctx.fillStyle = r.water ? PAPER.water : avenue ? '#5b4519' : '#58524a';
       // One name to about every 520 px of street, each tried at a few places round the middle of its share.
       const n = Math.max(1, Math.round(total / 520));
       for (let q = 0; q < n; q++) {

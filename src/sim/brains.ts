@@ -99,6 +99,11 @@ export interface PedBrain {
   sideUntil: number;
   waits: boolean;
   step: number;
+  /** Out with somebody (peds.ts, `along`): that one's id, whom he walks beside on this side (1 left, -1 right); 0 alone. */
+  mate: number;
+  mateSide: number;
+  /** He works at the docks: he keeps to their pavements, and strollers keep off them. */
+  docker: boolean;
 }
 
 export function makeBrain(mode: PedMode): PedBrain {
@@ -152,5 +157,8 @@ export function makeBrain(mode: PedMode): PedBrain {
     sideUntil: 0,
     waits: false,
     step: 0,
+    mate: 0,
+    mateSide: 1,
+    docker: false,
   };
 }
