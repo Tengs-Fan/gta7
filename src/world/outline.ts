@@ -490,15 +490,6 @@ export function closedCurve(loop: ReadonlyArray<readonly [number, number]>, step
   }));
 }
 
-/** Whether (x, z) is inside the loop. */
-export function insideLoop(p: Float64Array, x: number, z: number): boolean {
-  let inside = false;
-  for (let k = 0, j = p.length - 2; k < p.length; j = k, k += 2) {
-    if (p[k + 1]! > z !== p[j + 1]! > z && x < p[k]! + ((p[j]! - p[k]!) * (z - p[k + 1]!)) / (p[j + 1]! - p[k + 1]!)) inside = !inside;
-  }
-  return inside;
-}
-
 /** Segments of lines by the 16 m cells they pass: the nearest within a reach, and the first one a step crosses. */
 export class LineIndex {
   private readonly cells = new Map<number, number[]>();

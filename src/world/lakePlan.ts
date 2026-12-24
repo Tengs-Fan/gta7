@@ -97,8 +97,8 @@ export const LAKEFRONT: Drawing = {
     southSea: 480,
     // From the foot of Azura Ave across the harbour to Ferry Island.
     jetties: [
-      { name: 'Ferry Dock', rect: mkRect(0, 634, 4, 660), boat: 'speedboat' },
-      { name: 'Ferry Island', rect: mkRect(16, 674, 20, 722), boat: 'dinghy' },
+      { rect: mkRect(0, 634, 4, 660), boat: 'speedboat' },
+      { rect: mkRect(16, 674, 20, 722), boat: 'dinghy' },
     ],
     mountainsFrom: (150 * Math.PI) / 180,
     islands: ISLANDS.map(({ name, sandy, shore }) => ({ name, sandy, pts: closedCurve(shore, 3) })),

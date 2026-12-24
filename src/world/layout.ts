@@ -389,7 +389,7 @@ export function waterAt(layout: CityLayout, x: number, z: number): WaterBody | n
 }
 
 /** The sea off a coast that has moved in from the land rectangle's edge. */
-const OPEN_SEA: WaterBody = { name: 'San Azura Bay', rects: [], bounds: { minX: 0, minZ: 0, maxX: 0, maxZ: 0 }, area: [] };
+export const OPEN_SEA: WaterBody = { name: 'San Azura Bay', rects: [], bounds: { minX: 0, minZ: 0, maxX: 0, maxZ: 0 }, area: [] };
 
 /** The headland at (x, z), or null. */
 export function headlandAt(layout: CityLayout, x: number, z: number): Headland | null {
