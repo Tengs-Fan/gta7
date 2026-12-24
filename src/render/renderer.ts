@@ -417,57 +417,13 @@ export class GameRenderer {
     this.crowd.bindSea(this.env.sea);
     this.crowd.bindGround((x, z) => world.groundHeight(x, z), pushOut(world));
     this.pool.bindGround(world);
-    this.streetLighting = new StreetLighting(world);
-    this.lampShadows = new LampShadows(this.streetLighting.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight));
-    this.scene.add(this.streetLighting.group, this.crowd.group, this.effects.group, this.markers.group, this.lightSprites.group, this.vehicleParts.group, this.throwView.group, this.streetcars.group);
-    this.softwareMaterials?.apply(this.crowd.group);
-    this.softwareMaterials?.apply(this.throwView.group);
-    // After the sun (added by Environment), so three orders the cascade second among the shadowed directional lights.
-    this.scene.add(this.nearCascade.light, this.nearCascade.light.target);
-    this.headlight = new THREE.SpotLight(0xfff4dc, 0, 70, 0.55, 0.55, 2);
-    this.scene.add(this.headlight, this.headlight.target);
-    this.scene.add(this.floods.light, this.floods.light.target);
-    this.siren = new THREE.PointLight(0xff2020, 0, SIREN_RANGE, SIREN_DECAY);
-    this.scene.add(this.siren);
-    for (let i = 0; i < FEW_POINT_LIGHTS; i++) {
-      const l = new THREE.PointLight(0xffffff, 0, 30, 1.6);
-      l.visible = false;
-      this.lightPool.push(l);
-      this.scene.add(l);
-    }
-    // The graphics driver takes seconds over the programs, beside what the page does: so each material is sent to it as
-    // soon as it is final, the vehicles' before the city is built. A program is built for the lights, the fog and the
-    // environment map it is drawn with, so those come first of all.
-    this.setLights(settings.quality);
-    this.env.update(17.5, new THREE.Vector3(), this.cameraCtl.camera, 0, this.renderer);
-    this.warmup();
-
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.city = new CityView(world, chunk, this.software);
     this.cameraCtl.overhangs = this.city.overhangs;
-    this.cover = buildCoverMap(world);
-    this.rain = new Rain(this.cover);
-    this.scene.add(this.rain.mesh);
-    this.city.wet.setCover(this.rain.cover, this.rain.coverRect);
-    this.city.wet.mirror(this.lightSprites.wetLights, this.env.sea);
-    // The headlights light the ground in its own shading: every road, pavement, lawn, beach and track, and the crop fields and their plants held under a limit (the software tier paints them).
-    // The shop, lobby and house fronts take them too, for their doorways' floors, which were dark rectangles in a pool on the pavement.
-    const lit = new Set<THREE.Material>();
-    const lightGround = (materials: Iterable<THREE.Material>, field = false): void => {
-      const more = this.software ? [] : [...new Set(materials)].filter((m) => !lit.has(m));
-      for (const m of more) lit.add(m);
-      this.lightSprites.lightGround(more, field);
-    };
-    const fronts = this.city.materials.storefront;
-    // (The attractions' is the porch of Hollister Farm, which the county lights with its own.)
-    const attractions = this.city.group.getObjectByName('attractions') as THREE.Mesh;
-    lightGround([...this.city.wet.materials, ...this.city.ground.materials, ...(fronts ? [fronts] : []), ...this.city.lit.things, attractions.material as THREE.Material]);
-    lightGround(this.city.lit.leaves, true);
-    this.softwareMaterials?.apply(this.city.group);
-    this.city.setAnisotropy(this.software ? 'software' : settings.quality, this.renderer.capabilities.getMaxAnisotropy());
     this.props = new PropsView(world, chunk, this.city.planters);
     this.city.wind = this.props.windUniforms;
-    this.compile(this.city.group);
+    this.streetLighting = new StreetLighting(world);
+    this.lampShadows = new LampShadows(this.streetLighting.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight));
     this.sites = new SiteView(world);
     this.turbines = new TurbineView(world);
     this.turbines.foam.bindSea(this.env.sea);
@@ -476,9 +432,14 @@ export class GameRenderer {
     this.monorail = new MonorailView(world);
     this.country = new CountryView(world, this.city, this.props.windUniforms, this.software);
     this.scene.add(this.activityFx.group, this.sites.group, this.turbines.group, this.turbines.foam.mesh, this.offshore.group, this.regatta.mesh, this.monorail.group, this.country.group, this.carSheet.mesh);
-    lightGround([...this.city.wet.materials, ...this.city.ground.materials]);
-    lightGround([...this.country.fields.ground, ...this.country.fields.crops], true);
-    lightGround(this.country.valley.lit);
+    // The headlights light the ground in its own shading: every road, pavement, lawn, beach and track, and the crop fields and their plants held under a limit (the software tier paints them).
+    // The shop, lobby and house fronts take them too, for their doorways' floors, which were dark rectangles in a pool on the pavement.
+    if (!this.software) {
+      const fronts = this.city.materials.storefront;
+      this.lightSprites.lightGround(new Set([...this.city.wet.materials, ...this.city.ground.materials, ...(fronts ? [fronts] : []), ...this.city.lit.things]));
+      this.lightSprites.lightGround([...this.country.fields.ground, ...this.country.fields.crops, ...this.city.lit.leaves], true);
+      this.lightSprites.lightGround(this.country.valley.lit);
+    }
     this.softwareMaterials?.apply(this.country.group);
     this.softwareMaterials?.apply(this.monorail.group);
     this.softwareMaterials?.apply(this.sites.group);
@@ -486,20 +447,44 @@ export class GameRenderer {
     this.softwareMaterials?.apply(this.offshore.group);
     this.softwareMaterials?.apply(this.regatta.mesh);
     this.softwareMaterials?.apply(this.activityFx.group);
-    this.scene.add(this.footShadows.mesh);
+    this.scene.add(this.streetLighting.group, this.footShadows.mesh);
     this.crowd.smoke = (what, at, way, draw) => (what === 'glow' ? this.effects.ember(at.x, at.y, at.z, draw) : what === 'tip' ? this.effects.puff(at.x, at.y, at.z, 0, 0.16, 0, 1.2, 0.008, 0.07, 0xe4e6e9, 0xc4c8ce, 0.05, -0.12, 0.6) : this.effects.puff(at.x, at.y, at.z, way.x * 1.5, way.y * 1.5, way.z * 1.5, 1.3, 0.03, 0.3, 0xe4e6e9, 0xc4c8ce, 0.035, -0.3, 2));
-    this.scene.add(this.city.group, this.props.group);
+    this.scene.add(this.city.group, this.props.group, this.crowd.group, this.effects.group, this.markers.group, this.lightSprites.group, this.vehicleParts.group, this.throwView.group, this.streetcars.group);
     this.lightSprites.haze.attach(this.props.group.getObjectByName('lampHalos'));
+    this.softwareMaterials?.apply(this.city.group);
     this.softwareMaterials?.apply(this.props.group);
+    this.softwareMaterials?.apply(this.crowd.group);
+    this.softwareMaterials?.apply(this.throwView.group);
+    this.cover = buildCoverMap(world);
+    this.rain = new Rain(this.cover);
+    this.scene.add(this.rain.mesh);
+    this.city.wet.setCover(this.rain.cover, this.rain.coverRect);
+    this.city.wet.mirror(this.lightSprites.wetLights, this.env.sea);
+
+    // After the sun (added by Environment), so three orders the cascade second among the shadowed directional lights.
+    this.scene.add(this.nearCascade.light, this.nearCascade.light.target);
+    this.headlight = new THREE.SpotLight(0xfff4dc, 0, 70, 0.55, 0.55, 2);
+    this.scene.add(this.headlight, this.headlight.target);
+    this.scene.add(this.floods.light, this.floods.light.target);
     this.floods.roofAt = (x, z) => coverAt(this.cover, x, z);
     this.floods.lamps = () => this.props.lampLights;
+    this.siren = new THREE.PointLight(0xff2020, 0, SIREN_RANGE, SIREN_DECAY);
+    this.scene.add(this.siren);
+    for (let i = 0; i < FEW_POINT_LIGHTS; i++) {
+      const l = new THREE.PointLight(0xffffff, 0, 30, 1.6);
+      l.visible = false;
+      this.lightPool.push(l);
+      this.scene.add(l);
+    }
     // three registers its own handlers first (it calls preventDefault so the browser may restore).
     canvas.addEventListener('webglcontextlost', this.onContextLost);
     canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 
     this.setQuality(settings.quality);
     this.resize();
-    this.compile(this.scene);
+    // Bake the environment map first, so the warm-up compiles the env-mapped variants that are drawn.
+    this.env.update(17.5, new THREE.Vector3(), this.cameraCtl.camera, 0, this.renderer);
+    this.warmup();
     this.warmedUp = true;
   }
 
@@ -650,7 +635,40 @@ export class GameRenderer {
     shadowScene.add(this.effects.shadowProbes([this.vehicleParts.shadowDepthMaterial]), this.shadowStandIns());
     if (fxFresh) this.softwareMaterials?.apply(fxProbe);
     this.scene.add(fxProbe);
-    this.compile(this.scene, shadowScene);
+    // With the HDR output three draws the scene into its half-float target with tone mapping off and
+    // a linear colour space. Compiling for the canvas would build the tone-mapped sRGB variants,
+    // which are never drawn, so a stand-in half-float target is bound while compiling.
+    const target = this.hdr ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null;
+    // Hidden until it rains; compiled now so the first shower costs no program build.
+    const rainShown = this.rain.mesh.visible;
+    this.rain.mesh.visible = true;
+    // The lamp haze too: it shows only at night.
+    const haze = this.lightSprites.haze.points;
+    const hazeShown = haze?.visible ?? false;
+    if (haze) haze.visible = true;
+    try {
+      if (target) this.renderer.setRenderTarget(target);
+      try {
+        this.renderer.compile(this.scene, this.cameraCtl.camera);
+        if (this.renderer.shadowMap.enabled) {
+          // With the scene's lights but without its fog, as the shadow pass draws.
+          const fog = this.scene.fog;
+          this.scene.fog = null;
+          try {
+            this.renderer.compile(shadowScene, this.cameraCtl.camera, this.scene);
+          } finally {
+            this.scene.fog = fog;
+          }
+        }
+      } finally {
+        if (target) this.renderer.setRenderTarget(null);
+      }
+    } catch {
+      // Compilation is an optimisation only.
+    }
+    target?.dispose();
+    this.rain.mesh.visible = rainShown;
+    if (haze) haze.visible = hazeShown;
     this.scene.remove(assetProbe, heliProbe, railProbe);
     this.scene.remove(fxProbe);
     this.scene.remove(depthProbe);
@@ -662,37 +680,6 @@ export class GameRenderer {
     for (const v of [...tmp, ...whole, ...shiny, ...burnt]) this.pool.release(v);
     this.vehicleParts.begin();
     this.vehicleParts.end();
-  }
-
-  /**
-   * Sends the programs of everything in `root`, shown or not, to the graphics driver (those it has already cost nothing),
-   * and of `casters` as the shadow pass draws them.
-   */
-  private compile(root: THREE.Object3D, casters?: THREE.Object3D): void {
-    // With the HDR output three draws the scene into its half-float target with tone mapping off and
-    // a linear colour space. Compiling for the canvas would build the tone-mapped sRGB variants,
-    // which are never drawn, so a stand-in half-float target is bound while compiling.
-    const target = this.hdr ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null;
-    try {
-      if (target) this.renderer.setRenderTarget(target);
-      this.renderer.compile(root, this.cameraCtl.camera, this.scene);
-      if (casters && this.renderer.shadowMap.enabled) {
-        // With the scene's lights but without its fog, as the shadow pass draws.
-        const fog = this.scene.fog;
-        this.scene.fog = null;
-        try {
-          this.renderer.compile(casters, this.cameraCtl.camera, this.scene);
-        } finally {
-          this.scene.fog = fog;
-        }
-      }
-      this.renderer.getContext().flush();
-    } catch {
-      // Compilation is an optimisation only.
-    } finally {
-      if (target) this.renderer.setRenderTarget(null);
-    }
-    target?.dispose();
   }
 
   /**
@@ -719,8 +706,8 @@ export class GameRenderer {
     return g;
   }
 
-  /** The tier's lights, their shadows and the vehicles' and effects' detail: what a program is built for. */
-  private setLights(q: Quality): void {
+  /** Applies a tier from the QUALITY table live (MSAA excepted, see the constructor). */
+  setQuality(q: Quality): void {
     this.quality = q;
     const t = QUALITY[this.software ? 'low' : q];
     this.renderer.shadowMap.enabled = t.shadows;
@@ -741,8 +728,14 @@ export class GameRenderer {
     this.env.setCityShade(cascade ? -1 : t.shadows ? 58 : 0);
     shadow.bias = cascade ? -FAR_BIAS_M / SHADOW_DEPTH : MEDIUM_SHADOW_BIAS;
     shadow.normalBias = cascade ? FAR_NORMAL_BIAS : MEDIUM_NORMAL_BIAS;
+    this.setPost(t);
     this.effects.setTier(this.software ? 'software' : q);
+    // Without a bloom halo the coloured lamps (traffic lights) must carry their hue in the lamp itself.
+    this.props.setGlow(this.bloom !== null);
+    this.props.setWindEnabled(!this.software && q !== 'low');
+    this.props.setDetail(!this.software && q === 'high');
     setVehicleDetail(!this.software && q === 'high');
+    this.country.setTier(this.software ? 'software' : q);
     // Dynamic lights: on 'few' the sources stay hidden and feed the pool (see syncLightPool).
     // The number of visible lights only changes here, so shaders are not rebuilt during play.
     this.collectPointSources();
@@ -753,20 +746,6 @@ export class GameRenderer {
     }
     this.headlight.visible = t.headlight;
     this.floods.light.visible = !this.software && t.pointLights === 'few';
-    this.streetLighting.group.visible = !this.software && q === 'high';
-    this.lampShadows.setEnabled(cascade);
-  }
-
-  /** Applies a tier from the QUALITY table live (MSAA excepted, see the constructor). */
-  setQuality(q: Quality): void {
-    this.setLights(q);
-    const t = QUALITY[this.software ? 'low' : q];
-    this.setPost(t);
-    // Without a bloom halo the coloured lamps (traffic lights) must carry their hue in the lamp itself.
-    this.props.setGlow(this.bloom !== null);
-    this.props.setWindEnabled(!this.software && q !== 'low');
-    this.props.setDetail(!this.software && q === 'high');
-    this.country.setTier(this.software ? 'software' : q);
     this.monorail.setGlow(t.railGlow);
     this.rain.setCount(this.software ? SOFTWARE_RAIN_DROPS : t.rainDrops);
     this.city.wet.setMode(t.wetGround);
@@ -776,6 +755,8 @@ export class GameRenderer {
     this.city.setAnisotropy(this.software ? 'software' : q, maxAnisotropy);
     this.city.setQuality(q, maxAnisotropy, this.software);
     this.env.setWaterGrid(!this.software && t.waterGrid, t.waterRings);
+    this.streetLighting.group.visible = !this.software && q === 'high';
+    this.lampShadows.setEnabled(cascade);
     if (q !== 'high') this.clearLocalReflections();
     this.resize();
     // Compile the new light / shadow variants now rather than when each object first shows up.
