@@ -158,11 +158,13 @@ export function dropAt(rises: readonly Rise[], x: number, z: number): number {
 /** How far (m) back from the ragged edge of the turf over a bluff (x, z) lies, below 0 on the bare face. */
 function turfIn(bluffs: Bluffs, rises: readonly Rise[], x: number, z: number): number {
   const { off, foot, brink } = bluffs.placeOf(x, z);
-  // It hangs no more than a metre down where the face turns a corner.
+  // It ends where the ground breaks off: on ground as steep as the face the lawn is drawn as bare rock (surfaces.ts).
   const drop = dropAt(rises, x, z);
-  if (drop > 1) return 1 - drop;
+  if (drop > 0.6) return -drop;
   // Over deep water it runs out to the edge itself.
-  return off - (brink - foot < 0.5 ? brink - 1 : brink - 0.2 + 0.35 * Math.sin(x * 1.9 + z) * Math.sin(z * 2.3 - x * 0.7));
+  const back = off - (brink - foot < 0.5 ? brink - 1 : brink - 0.2 + 0.35 * Math.sin(x * 1.9 + z) * Math.sin(z * 2.3 - x * 0.7));
+  const here = riseAt(rises, x, z);
+  return Math.min(riseAt(rises, x + 1, z), riseAt(rises, x - 1, z), riseAt(rises, x, z + 1), riseAt(rises, x, z - 1)) < here - 0.6 ? Math.min(back, 0.15) : back;
 }
 
 /** The same at any place of the city, for what grows there: clear of the paths too. */

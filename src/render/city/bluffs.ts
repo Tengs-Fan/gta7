@@ -37,6 +37,12 @@ float blNoise( vec2 p ) {
   f = f * f * ( 3.0 - 2.0 * f );
   return mix( mix( blHash( i ), blHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( blHash( i + vec2( 0.0, 1.0 ) ), blHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
 }
+// The same along a line.
+float blLine( float x ) {
+  float i = floor( x ), f = x - i;
+  f = f * f * ( 3.0 - 2.0 * f );
+  return mix( blHash( vec2( i, 3.0 ) ), blHash( vec2( i + 1.0, 3.0 ) ), f );
+}
 // How deep the runnels are cut there: narrow and many at the top, running together on the way down.
 float blCut( float s, float up ) {
   float w = s + 0.5 * blNoise( vec2( s * 0.7, up * 2.5 ) );
@@ -48,41 +54,57 @@ float blCut( float s, float up ) {
 const PAINT = /* glsl */ `
 float blFace = smoothstep( -0.04, 0.12, vBluff.y );
 float blUp = clamp( vBluff.y, 0.0, 1.0 );
-float blNear = 1.0 - smoothstep( 60.0, 220.0, length( vViewPosition ) );
+float blFar = length( vViewPosition );
+// Where the shore turns in on itself the metres along it run together or jump: no runnels there.
+float blEven = blFace * ( 1.0 - smoothstep( 1.6, 3.0, ( length( vec2( dFdx( vBluff.x ), dFdy( vBluff.x ) ) ) + 1e-5 ) / ( length( dFdx( vBluffAt.xz ) ) + length( dFdy( vBluffAt.xz ) ) + 1e-5 ) ) );
+float blHere = 0.0;
 {
-  float y = vBluffAt.y + 0.55 * blNoise( vec2( vBluff.x * 0.045, 3.0 ) ) + 0.12 * blNoise( vec2( vBluff.x * 0.6, vBluffAt.y * 2.0 ) );
-  // The beds: grey clay low down, pale silt, yellow sand over it, each split into thinner ones, and dark seams between.
-  vec3 clay = vec3( 0.43, 0.405, 0.35 ), silt = vec3( 0.60, 0.545, 0.44 ), sandy = vec3( 0.66, 0.55, 0.375 );
-  vec3 bed = mix( clay, silt, smoothstep( 1.6, 2.5, y ) );
-  bed = mix( bed, sandy, smoothstep( 5.1, 5.7, y ) );
-  bed = mix( bed, silt * 1.05, smoothstep( 7.9, 8.2, y ) );
-  float thin = blNoise( vec2( y * 2.6, 1.0 ) ) - 0.5;
-  bed *= 1.0 + 0.34 * thin;
-  float seam = smoothstep( 0.80, 0.93, blNoise( vec2( y * 1.15 + 4.0, 8.0 ) ) );
-  bed *= 1.0 - 0.38 * seam;
-  float cut = blCut( vBluff.x, blUp );
-  // Washed sand lies pale in the runnels low down; higher they are shadow.
-  bed *= mix( 1.0, 0.70 + 0.44 * ( 1.0 - cut ), blFace );
-  bed = mix( bed, silt * 1.08, 0.5 * cut * ( 1.0 - smoothstep( 0.15, 0.55, blUp ) ) );
-  // Roots and dark soil right under the turf.
-  bed = mix( bed, vec3( 0.20, 0.155, 0.105 ), 0.8 * smoothstep( 0.93, 1.0, vBluff.y ) );
-  // The beach: dry sand and shingle, dark where the water reaches.
-  float grain = blNoise( vBluffAt.xz * 5.0 ) * 0.6 + blNoise( vBluffAt.xz * 1.3 ) * 0.4;
-  float shingle = smoothstep( 0.56, 0.74, blNoise( vBluffAt.xz * 0.55 + 9.0 ) );
-  vec3 beach = mix( vec3( 0.56, 0.49, 0.37 ), vec3( 0.40, 0.38, 0.345 ), shingle ) * ( 0.80 + 0.4 * mix( 0.5, grain, blNear ) );
-  vec3 col = mix( beach, bed, blFace );
-  float wet = 1.0 - smoothstep( ${(WATER_Y + 0.15).toFixed(2)}, ${(WATER_Y + 0.55).toFixed(2)}, vBluffAt.y + 0.18 * blNoise( vec2( vBluff.x * 0.8, 5.0 ) ) );
-  col *= 1.0 - 0.45 * wet;
-  diffuseColor.rgb = col * col * 1.12;
+  // Grains and crumbs, for whoever stands before it.
+  float close = 1.0 - smoothstep( 7.0, 20.0, blFar );
+  float crumbs = 0.5;
+  if ( close > 0.0 ) {
+    vec2 q = blFace > 0.5 ? vec2( vBluff.x, vBluffAt.y * 1.6 ) : vBluffAt.xz;
+    crumbs = mix( 0.5, 0.55 * blNoise( q * 13.0 ) + 0.45 * blNoise( q * 47.0 ), close );
+  }
+  vec3 col = vec3( 0.0 );
+  if ( blFace > 0.0 ) {
+    float y = vBluffAt.y + 0.55 * blLine( vBluff.x * 0.045 ) + 0.12 * blEven * blNoise( vec2( vBluff.x * 0.6, vBluffAt.y * 2.0 ) );
+    // The beds: grey clay low down, pale silt, yellow sand over it, each split into thinner ones, and dark seams between.
+    vec3 clay = vec3( 0.46, 0.44, 0.39 ), silt = vec3( 0.635, 0.59, 0.495 ), sandy = vec3( 0.675, 0.585, 0.44 );
+    vec3 bed = mix( clay, silt, smoothstep( 1.6, 2.5, y ) );
+    bed = mix( bed, sandy, smoothstep( 5.1, 5.7, y ) );
+    bed = mix( bed, silt * 1.05, smoothstep( 7.9, 8.2, y ) );
+    bed *= 1.0 + 0.30 * ( blLine( y * 2.6 ) - 0.5 );
+    bed *= 1.0 - 0.32 * smoothstep( 0.80, 0.93, blLine( y * 1.15 + 40.0 ) );
+    float cut = 0.4;
+    if ( blEven > 0.0 ) {
+      blHere = blCut( vBluff.x, blUp );
+      cut = mix( cut, blHere, blEven );
+    }
+    // Washed sand lies pale in the runnels low down; higher they are shadow.
+    bed *= mix( 1.0, 0.70 + 0.44 * ( 1.0 - cut ), blFace );
+    bed = mix( bed, silt * 1.08, 0.5 * cut * ( 1.0 - smoothstep( 0.15, 0.55, blUp ) ) );
+    // Roots and dark soil right under the turf.
+    col = mix( bed, vec3( 0.20, 0.155, 0.105 ), 0.8 * smoothstep( 0.93, 1.0, vBluff.y ) );
+  }
+  if ( blFace < 1.0 ) {
+    // The beach: dry sand and shingle.
+    float grain = blNoise( vBluffAt.xz * 5.0 ) * 0.6 + blNoise( vBluffAt.xz * 1.3 ) * 0.4;
+    float shingle = smoothstep( 0.56, 0.74, blNoise( vBluffAt.xz * 0.55 + 9.0 ) );
+    col = mix( mix( vec3( 0.57, 0.51, 0.40 ), vec3( 0.40, 0.38, 0.345 ), shingle ) * ( 0.80 + 0.4 * mix( grain, 0.5, smoothstep( 60.0, 220.0, blFar ) ) ), col, blFace );
+  }
+  col *= 0.72 + 0.56 * crumbs;
+  // Dark where the water reaches.
+  if ( vBluffAt.y < ${(WATER_Y + 0.55).toFixed(2)} ) col *= 1.0 - 0.45 * ( 1.0 - smoothstep( ${(WATER_Y + 0.15).toFixed(2)}, ${(WATER_Y + 0.55).toFixed(2)}, vBluffAt.y + 0.18 * blLine( vBluff.x * 0.8 ) ) );
+  diffuseColor.rgb = col * col * 1.25;
 }`;
 
-/** The runnels' own slope across the face, from how deep they are a little further along on either side. */
+/** The runnels' own slope across the face, from how deep they are a little further along. */
 const RELIEF = /* glsl */ `
-{
+if ( blEven > 0.0 && blFar < 260.0 ) {
   vec3 blAcross = normalize( ( viewMatrix * vec4( vBluffWay, 0.0 ) ).xyz );
-  float e = 0.09;
-  float dh = blCut( vBluff.x + e, blUp ) - blCut( vBluff.x - e, blUp );
-  normal = normalize( normal + blAcross * dh * 1.5 * blFace * ( 1.0 - smoothstep( 90.0, 260.0, length( vViewPosition ) ) ) );
+  float dh = 2.0 * ( blCut( vBluff.x + 0.09, blUp ) - blHere );
+  normal = normalize( normal + blAcross * dh * 1.5 * blEven * ( 1.0 - smoothstep( 90.0, 260.0, blFar ) ) );
 }`;
 
 function bluffMaterial(): THREE.MeshStandardMaterial {
@@ -110,8 +132,8 @@ export function buildBluffs(view: CityView, pieces: readonly ShorePoint[][], slo
     flats.face(ring.map((p) => {
       const q = bluffs.placeOf(p.x, p.z);
       const up = q.brink - q.foot < 0.5 ? 1 + q.off : (q.off - q.foot) / (q.brink - q.foot);
-      // Where the face turns a corner it is steep past its brink: no dark soil down there.
-      return { ...p, a: [q.s, Math.min(up, dropAt(rises, p.x, p.z) > 1 ? 0.5 : 1), q.off] };
+      // Where the face turns a corner it is steep past its brink and before its foot: neither dark soil nor sand there.
+      return { ...p, a: [q.s, dropAt(rises, p.x, p.z) > 1 ? Math.min(0.5, Math.max(0.15, up)) : Math.min(up, 1), q.off] };
     }), (p) => p.y, slope);
   }
   const mat = bluffMaterial();
