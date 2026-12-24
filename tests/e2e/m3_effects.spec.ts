@@ -31,6 +31,8 @@ async function sedan(page: Page): Promise<void> {
 
 const fxStats = (page: Page) => page.evaluate(() => (window as Api).__gta7.state().render.effects as Record<string, number>);
 
+const programNames = (page: Page) => page.evaluate(() => (window as Api).__gta7.game.renderer.renderer.info.programs.map((p: Api) => `${p.name}|${p.cacheKey}`) as string[]);
+
 test.describe('effects and weapons', () => {
   test('a car explosion draws a fireball, debris, a scorch and a plume within caps on every tier, with no new programs', async ({ page }) => {
     const errors = await boot(page);
@@ -43,7 +45,7 @@ test.describe('effects and weapons', () => {
       await sedan(page);
       // A tier switched to in play compiles its shadows' programs with its first frames: not the explosion's doing.
       await page.waitForTimeout(2500);
-      const programs = await page.evaluate(() => (window as Api).__gta7.state().render.programs);
+      const programs = await programNames(page);
       const placed = (await fxStats(page)).scorchesPlaced!;
       await page.evaluate(() => (window as Api).__gta7.sim.combat.explodeVehicle((window as Api).__car));
       await page.waitForTimeout(250);
@@ -60,7 +62,22 @@ test.describe('effects and weapons', () => {
       expect(late.flamePuffs, q).toBeGreaterThan(0);
       expect(late.smokePuffs, q).toBeGreaterThan(10);
       for (const [k, cap] of [['puffs', 'puffCap'], ['debris', 'debrisCap'], ['sparks', 'sparkCap'], ['scorches', 'scorchCap'], ['peakFireballs', 'fireballCap']] as const) expect(late[k], `${q} ${k}`).toBeLessThanOrEqual(late[cap]!);
-      expect(await page.evaluate(() => (window as Api).__gta7.state().render.programs), q).toBe(programs);
+      const added = (names: string[]): string[] => names.filter((k) => !programs.includes(k)).map((k) => `${k.slice(0, 40)} ... ${k.slice(-140)}`);
+      // (By name, not by number: a program may also go, when the last tier's wreck has faded out.)
+      expect(added(await programNames(page)), `${q}: programs built by the explosion`).toEqual([]);
+      // And the wreck fades out, with its shadow, on programs that are there.
+      const fading = await page.evaluate(async () => {
+        const g = (window as Api).__gta7;
+        const [v, r] = [(window as Api).__car, g.game.renderer.renderer];
+        const names = new Set<string>();
+        g.sim.removeVehicle(v);
+        for (let i = 0; i < 30; i++) {
+          await new Promise(requestAnimationFrame);
+          for (const p of r.info.programs) names.add(`${p.name}|${p.cacheKey}`);
+        }
+        return [...names];
+      });
+      expect(added(fading), `${q}: programs built by the fade`).toEqual([]);
     }
     expect(errors).toEqual([]);
   });

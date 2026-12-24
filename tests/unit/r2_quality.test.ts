@@ -24,6 +24,7 @@ import { axisOf, type Dir } from '../../src/world/roads';
 import type { StaticWorld } from '../../src/world/staticWorld';
 import { displayAtNight } from './display';
 import { makeSim, step, teleport, world } from './helpers';
+import { goneAfterEach } from './one_renderer';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -193,6 +194,8 @@ function beachSpot(sim: Sim): { x: number; z: number } {
 
 // ---------------------------------------------------------------------------
 
+const newRenderer = goneAfterEach((...args: ConstructorParameters<typeof GameRenderer>) => new GameRenderer(...args));
+
 describe('Auto tier pick (pickTier)', () => {
   it('maps GPU renderer strings to tiers', () => {
     const cases: Array<[string, QualityTier]> = [
@@ -325,7 +328,7 @@ describe('GameRenderer quality tiers', () => {
   });
 
   it('MSAA follows the starting tier; the HDR output (and so the colour pipeline) is the same on every tier', () => {
-    const made = QUALITY_TIERS.map((q) => new GameRenderer(eventCanvas(), W, { quality: q, fov: 68, gpu: HDR }));
+    const made = QUALITY_TIERS.map((q) => newRenderer(eventCanvas(), W, { quality: q, fov: 68, gpu: HDR }));
     const [low, medium, high] = made.map(fakeOf);
     expect(low!.params.antialias).toBe(false);
     expect(medium!.params.antialias).toBe(true);
@@ -342,7 +345,7 @@ describe('GameRenderer quality tiers', () => {
   });
 
   it('software GPUs use LDR and diffuse surfaces while preserving the display colour pipeline', () => {
-    const r = new GameRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: { renderer: 'ANGLE SwiftShader', halfFloat: true } });
+    const r = newRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: { renderer: 'ANGLE SwiftShader', halfFloat: true } });
     const f = fakeOf(r);
     expect(r.software).toBe(true);
     expect(f.params.outputBufferType).toBe(THREE.UnsignedByteType);
@@ -359,7 +362,7 @@ describe('GameRenderer quality tiers', () => {
   });
 
   it("setQuality('low') disables the shadow map, bloom and every dynamic light; High brings them back", () => {
-    const r = new GameRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
+    const r = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
     const f = fakeOf(r);
     expect(f.shadowMap.enabled).toBe(true);
     expect(r.env.sun.castShadow).toBe(true);
@@ -418,7 +421,7 @@ describe('GameRenderer quality tiers', () => {
   });
 
   it("setQuality('medium') caps the dynamic point lights at 2, given to the brightest nearby sources", () => {
-    const r = new GameRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
+    const r = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
     r.setQuality('medium');
     expect(fakeOf(r).effects).toHaveLength(3);
     expect(fakeOf(r).effects[1]).toBeInstanceOf(UnrealBloomPass);
@@ -461,7 +464,7 @@ describe('GameRenderer quality tiers', () => {
     const names = (r: GameRenderer) => fakeOf(r).effects.map((e) => (e as object).constructor.name);
     const chains: Record<QualityTier, string[]> = { high: ['ContactShadows', 'AirPass', 'WaterMirrorPass', 'UnrealBloomPass', 'FinishPass'], medium: ['WaterMirrorPass', 'UnrealBloomPass', 'FinishPass'], low: ['FinishPass'] };
     for (const q of QUALITY_TIERS) {
-      const r = new GameRenderer(eventCanvas(), W, { quality: q, fov: 68, gpu: HDR });
+      const r = newRenderer(eventCanvas(), W, { quality: q, fov: 68, gpu: HDR });
       const f = fakeOf(r);
       expect(names(r), q).toEqual(chains[q]);
       const finish = f.effects.at(-1) as FinishPass;
@@ -483,8 +486,8 @@ describe('GameRenderer quality tiers', () => {
       }
       r.dispose();
     }
-    const software = new GameRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: { renderer: 'SwiftShader', halfFloat: true } });
-    const plain = new GameRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: { renderer: '', halfFloat: false } });
+    const software = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: { renderer: 'SwiftShader', halfFloat: true } });
+    const plain = newRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: { renderer: '', halfFloat: false } });
     for (const r of [software, plain]) {
       expect(fakeOf(r).effects).toEqual([]);
       for (const q of QUALITY_TIERS) {
@@ -496,13 +499,13 @@ describe('GameRenderer quality tiers', () => {
       // What the Settings note is told: no FXAA to promise here.
       expect(r.postProcessing).toBe(false);
     }
-    const hdr = new GameRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
+    const hdr = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
     expect(hdr.postProcessing).toBe(true);
     hdr.dispose();
   });
 
   it('FinishPass follows the time of day; the debug override lasts until the next tier change', () => {
-    const r = new GameRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
+    const r = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
     const finish = fakeOf(r).effects.at(-1) as FinishPass;
     const u = finish.material.uniforms;
     const sim = makeSim({ world: W, startHour: 18.4 });
@@ -538,7 +541,7 @@ describe('GameRenderer quality tiers', () => {
   });
 
   it('the warm-up compiles for the HDR scene target, and runs again after a tier switch', () => {
-    const r = new GameRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
+    const r = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
     const f = fakeOf(r);
     expect(f.compiles).toBe(1);
     const bound = f.compileTargets[0] as THREE.WebGLRenderTarget;
@@ -551,14 +554,14 @@ describe('GameRenderer quality tiers', () => {
     expect(f.compiles).toBe(2);
     expect(f.shadowCompiles).toBe(1);
     // Without the HDR output there is no scene target: compile for the canvas.
-    const plain = new GameRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: { renderer: '', halfFloat: false } });
+    const plain = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: { renderer: '', halfFloat: false } });
     expect(fakeOf(plain).compileTargets).toEqual([null]);
   });
 
   it('the pixel ratio follows dprCap x renderScale, and is re-read on resize', () => {
     const win = window as unknown as { devicePixelRatio: number };
     win.devicePixelRatio = 2;
-    const r = new GameRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
+    const r = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
     const f = fakeOf(r);
     expect(f.pixelRatio).toBeCloseTo(1.5, 6);
     r.setQuality('medium');
@@ -576,7 +579,7 @@ describe('GameRenderer quality tiers', () => {
   });
 
   it('Low skips ambient cars beyond its draw distance, never police or mission vehicles', () => {
-    const r = new GameRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: HDR });
+    const r = newRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: HDR });
     const sim = makeSim({ world: W });
     const spot = beachSpot(sim);
     teleport(sim, spot.x, spot.z);
@@ -620,7 +623,7 @@ describe('GameRenderer quality tiers', () => {
   });
 
   it('Low keeps culling after a new sim is attached (pooled views do not remember being hidden)', () => {
-    const r = new GameRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: HDR });
+    const r = newRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: HDR });
     const far = QUALITY.low.vehicleDistance;
     for (let round = 0; round < 2; round++) {
       const sim = makeSim({ world: W });
@@ -638,7 +641,7 @@ describe('GameRenderer quality tiers', () => {
   });
 
   it('Low draws every car of the title flyover: the 150 m cull is for the play camera', () => {
-    const r = new GameRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: HDR });
+    const r = newRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: HDR });
     const sim = makeSim({ world: W, police: false });
     r.attach(sim);
     r.cameraCtl.mode = 'title';
@@ -667,7 +670,7 @@ describe('GameRenderer quality tiers', () => {
   });
 
   it('on Low a far car is drawn while it smokes or burns, and a hidden one leaves no skid marks or smoke', () => {
-    const r = new GameRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: HDR });
+    const r = newRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: HDR });
     const sim = makeSim({ world: W });
     const spot = beachSpot(sim);
     teleport(sim, spot.x, spot.z);
@@ -775,7 +778,7 @@ describe('coloured lamps with and without bloom', () => {
   }
 
   it('on Low, with no bloom to carry it, a lit traffic light keeps its colour through the tone mapping', () => {
-    const r = new GameRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: HDR });
+    const r = newRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: HDR });
     expect(fakeOf(r).effects).toHaveLength(1);
     expect(fakeOf(r).effects[0]).toBeInstanceOf(FinishPass);
     const [rr, rg, rb] = display(litBulb(r, 'red'));
@@ -796,7 +799,7 @@ describe('coloured lamps with and without bloom', () => {
   });
 
   it('with bloom the warning light blooms so its halo carries the colour; the signals and the ferris wheel keep their own', () => {
-    const r = new GameRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
+    const r = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR });
     const bloom = fakeOf(r).effects.find((e) => e instanceof UnrealBloomPass) as UnrealBloomPass;
     expect(bloom).toBeInstanceOf(UnrealBloomPass);
     const lamps = nightLamps(r);
@@ -821,7 +824,7 @@ describe('coloured lamps with and without bloom', () => {
     (r.props as unknown as { litColors: THREE.Color[] }).litColors[LIT.red]!.multiplyScalar(0.5);
     expect(signalLook(r, 7.3)).not.toEqual(look);
     // Without a half-float target there is no bloom on any tier: High draws the lamps as Low does.
-    const plain = new GameRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: { renderer: '', halfFloat: false } });
+    const plain = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: { renderer: '', halfFloat: false } });
     expect(fakeOf(plain).effects).toEqual([]);
     const [gr, gg] = display(litBulb(plain, 'green'));
     expect(gg - gr).toBeGreaterThan(80);
@@ -831,7 +834,7 @@ describe('coloured lamps with and without bloom', () => {
 describe('WebGL context loss (renderer side)', () => {
   it('a restore re-bakes the environment map and recompiles, without doubling listeners', () => {
     const canvas = eventCanvas();
-    const r = new GameRenderer(canvas, world(), { quality: 'high', fov: 68, gpu: HDR });
+    const r = newRenderer(canvas, world(), { quality: 'high', fov: 68, gpu: HDR });
     const f = fakeOf(r);
     const sim = makeSim({ world: world() });
     attachPlay(r, sim);
@@ -876,7 +879,7 @@ describe('WebGL context loss (renderer side)', () => {
 
   it('after a loss, deleting GL objects of the lost context is skipped and new ones are deleted', () => {
     const canvas = eventCanvas();
-    const r = new GameRenderer(canvas, world(), { quality: 'low', fov: 68, gpu: HDR });
+    const r = newRenderer(canvas, world(), { quality: 'low', fov: 68, gpu: HDR });
     const gl = fakeOf(r).gl;
     const before = gl.createTexture();
     gl.deleteTexture(before);

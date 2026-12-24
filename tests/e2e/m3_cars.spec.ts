@@ -115,7 +115,8 @@ test.describe('GTA 7 mission 3 cars', () => {
       expect(v.near, kind).toBe(true);
       expect(v.glass, kind).toBe('vehicle-glass-high');
       expect(v.glassVisible, kind).toBe(true);
-      expect(v.opacity, kind).toBeGreaterThanOrEqual(0.7);
+      // Clear glass (GLASS_OPACITY), so the riders and seats show; its Fresnel term closes it at flat angles.
+      expect(v.opacity, kind).toBeCloseTo(0.3, 6);
       // Two heads, two tails, and the reversing lamp: one in the middle, or one in each tail lamp of an imported body.
       expect([5, 6], kind).toContain(v.lamps);
     }

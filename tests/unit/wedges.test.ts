@@ -49,8 +49,8 @@ describe('the wedges of the bent blocks', () => {
     const n = w.trees.length + w.seats.length;
     expect(w.trees.length).toBeGreaterThan(50);
     const from = L.props.findIndex((p) => p.x === w.trees[0]!.x && p.z === w.trees[0]!.z);
-    // (The yards' chain-link and world/greens.ts come last.)
-    expect(L.props.slice(from + n).every((p) => ['tree', 'bush', 'bench', 'bin', 'chainlink'].includes(p.kind))).toBe(true);
+    // (The yards' chain-link and world/greens.ts come after them; the docks' fence comes last.)
+    expect(L.props.slice(from + n, L.firstDockFence).every((p) => ['tree', 'bush', 'bench', 'bin', 'chainlink'].includes(p.kind))).toBe(true);
     expect(L.props.slice(from, from + n).map((p) => [p.kind, p.x, p.z])).toEqual([...w.trees.map((t) => ['tree', t.x, t.z]), ...w.seats.map((s) => [s.kind, s.x, s.z])]);
   });
 

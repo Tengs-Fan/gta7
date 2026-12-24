@@ -127,7 +127,7 @@ export function inlandRects(shore: ShoreField, holes: readonly Rect[]): Rect[] {
   return rectsMinus(out, holes);
 }
 
-/** How many rectangles the sea's shader can take for the shelf (render/sea.ts MAX_COUNTY_LAND). */
+/** How many rectangles the sea's shader can take for the shelf (its MAX_COUNTY_LAND). */
 const SHELF_RECTS = 14;
 
 /**
