@@ -10,14 +10,13 @@ import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } f
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
 import { inPlanRect, rectCentre, worldBounds, worldX, worldZ, frameAt, IDENTITY } from './frame';
-import { cellBlock, generateCity, headlandAt, insetRect, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
+import { cellBlock, generateCity, headlandAt, insetRect, OPEN_SEA, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
 import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
 import { cemeteryWall, type WallPiece } from './cemeteryWall';
 import { PARK_LAMP, parkLamps, type ParkLamp } from './parkLamps';
 import { RoadNetwork } from './roads';
 import { SidewalkGraph } from './sidewalks';
-import { insideLoop } from './outline';
 import type { StreetPlan } from './streets';
 import { addBank, addPlace, carve, Places, type Place, type BankLocks } from './shops';
 import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './terrain';
@@ -484,8 +483,8 @@ export class StaticWorld {
    */
   private countyZone(x: number, z: number): string {
     const country = this.layout.country;
-    const isle = this.layout.plan.islands?.find((i) => insideLoop(i.pts, x, z));
-    if (isle) return isle.name;
+    // The dispatcher, the newsdesk and the fares speak every zone's name: the islands off the harbour are the bay's until theirs are recorded.
+    if (country.isles && rectContains(country.isles, x, z)) return OPEN_SEA.name;
     const plot = plotAt(country, x, z);
     if (countryGround(country, x, z) > WATER_Y) return plot?.name ?? (inValley(x, z) ? VALLEY_NAME : COUNTY_NAME);
     return plot?.id === 'lake' ? plot.name : 'San Azura Bay';

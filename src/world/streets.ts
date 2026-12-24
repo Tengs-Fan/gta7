@@ -105,7 +105,7 @@ export interface StreetPlan {
   /** The landmarks (sights.ts): each on the block over its cell, before the street on the side it fronts. */
   sights?: readonly SightPlan[];
   /** Wooden jetties along the axes, a boat moored on the west side of each. */
-  jetties?: ReadonlyArray<{ name: string; rect: Rect; boat: 'dinghy' | 'speedboat' }>;
+  jetties?: ReadonlyArray<{ rect: Rect; boat: 'dinghy' | 'speedboat' }>;
   /** The bearing (rad, from east through south) at which the mountains across the bay begin: open sea before it. In the south-east when left out. */
   mountainsFrom?: number;
 }
