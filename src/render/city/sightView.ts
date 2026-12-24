@@ -53,7 +53,9 @@ varying vec3 vOwn;
 flat varying vec3 vKind;
 varying float vLight;
 uniform float uStep;
-uniform vec3 uMid;`;
+uniform vec3 uMid;
+// To the last bit the same in the program that lays down the depth.
+invariant gl_Position;`;
 
 const VERT_BEGIN = /* glsl */ `
 vTint = vec4( _tint.rgb * _tint.rgb, _tint.a );
@@ -376,7 +378,19 @@ export function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUnifo
   return mat;
 }
 
-/** The landmarks of a city, for CityView: near or far by the camera, one draw each, seen from as far as one gets. */
+/** Lays down a landmark's depth alone, by its own program's vertices, so that no surface is worked out that another of its own hides. */
+export function depthFirst(like: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ colorWrite: false });
+  mat.name = 'landmark-depth';
+  mat.onBeforeCompile = (shader, renderer) => {
+    like.onBeforeCompile(shader, renderer);
+    shader.fragmentShader = 'void main() {}';
+  };
+  mat.customProgramCacheKey = () => 'landmark-depth';
+  return mat;
+}
+
+/** The landmarks of a city, for CityView: near (its depth first) or far by the camera, seen from as far as one gets. */
 export class SightViews {
   readonly group = new THREE.Group();
   /** PLAIN on the tiers that have it, else out of reach. */
@@ -398,6 +412,12 @@ export class SightViews {
         mesh.castShadow = mesh.receiveShadow = !software;
         // After the other solid things: much of a landmark stands behind them, and its surface costs more than theirs.
         mesh.renderOrder = 1;
+        if (lod === 'near' && mat instanceof THREE.MeshStandardMaterial) {
+          const depth = new THREE.Mesh(of.geometry, depthFirst(mat));
+          depth.name = `${mesh.name}-depth`;
+          depth.renderOrder = 0.5;
+          mesh.add(depth);
+        }
         mesh.matrixAutoUpdate = false;
         mesh.matrix.multiplyMatrices(at, of.matrix);
         mesh.matrixWorldNeedsUpdate = true;

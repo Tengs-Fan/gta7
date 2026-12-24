@@ -297,12 +297,12 @@ Each kind of shop is one room, modelled and lit in Blender (`scripts/assets/plac
 ### Landmarks
 
 The Lakefront's six landmarks are models (`src/assets/landmarks/*.glb`, 1.8 MB together, no textures of their own), built by `scripts/assets/landmarks`.
-Each has a near mesh of 9,000 to 27,000 triangles and a far one of 500 to 1,500, one draw each (`src/render/city/sightView.ts`); the near one shows within 2.4 times the shop fronts' reach.
+Each has a near mesh of 9,000 to 27,000 triangles and a far one of 500 to 1,500 (`src/render/city/sightView.ts`); the near one shows within 2.4 times the shop fronts' reach.
 The far ones are never culled, and past 1,900 m their depth is squeezed in before the far plane, so that the tower is seen from the county and the sea.
 Every vertex carries a surface, a tint, the share of the sky it sees and the light the building throws on it; the uv are metres on the surface, and on glass they count windows.
 Two programs draw them: one of concrete, and one that also reads the city's scans of brick, rubble and slates.
 On Medium and below, concrete and paving lose their scans over the last metres before 40 m, and windows the rooms behind them (`PLAIN`), because the city hall's towers and square fill the view; the joints, the tint and the lit windows stay.
-They are drawn after the other solid things, since much of a landmark stands behind them.
+They are drawn after the other solid things, since much of a landmark stands behind them, and the near mesh lays down its depth first (`depthFirst`), a second draw of the same triangles, so that no surface is worked out that another of its own hides.
 The baked sky counts for no less than 42 % on any corner, because the corners of a great wall lie hidden under its eaves and in the ground.
 After dark the windows light up by rooms, several windows wide on one floor; within 75 m one looks into a room behind the glass, with a back wall, a floor and lamps on its ceiling, found from the ray through the pane (`inside`).
 The lamps' light falls off up and down the walls by `LAMPS`, and the dome's roof goes dark towards its top; the tower's lines of light go round five colours in five minutes, and red lamps beat on its mast.
