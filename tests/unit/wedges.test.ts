@@ -42,9 +42,12 @@ describe('the wedges of the bent blocks', () => {
     expect(bad.length).toBe(0);
   });
 
-  it('makes props of its trees, benches and bins, after every other', () => {
+  it('makes props of its trees, benches and bins, after every other but the greens by the bays', () => {
     const n = w.trees.length + w.seats.length;
     expect(w.trees.length).toBeGreaterThan(50);
-    expect(L.props.slice(-n).map((p) => [p.kind, p.x, p.z])).toEqual([...w.trees.map((t) => ['tree', t.x, t.z]), ...w.seats.map((s) => [s.kind, s.x, s.z])]);
+    const from = L.props.findIndex((p) => p.x === w.trees[0]!.x && p.z === w.trees[0]!.z);
+    // (world/greens.ts plants last.)
+    expect(L.props.slice(from + n).every((p) => ['tree', 'bush', 'bench', 'bin'].includes(p.kind))).toBe(true);
+    expect(L.props.slice(from, from + n).map((p) => [p.kind, p.x, p.z])).toEqual([...w.trees.map((t) => ['tree', t.x, t.z]), ...w.seats.map((s) => [s.kind, s.x, s.z])]);
   });
 });

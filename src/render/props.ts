@@ -10,6 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smoothstep, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
 import { SEABED_Y } from '../world/constants';
+import { isTurned } from '../world/containers';
 import { attractionOf } from '../world/attractions';
 import { landmarkTowers } from './city/landmarks';
 import { streetModel } from './city/streetModel';
@@ -1807,7 +1808,7 @@ export class PropsView {
     const up = new THREE.Vector3(0, 1, 0);
     this.makeInstanced(containerGeometry(), mat, list, (p, m) => {
       const alongX = p.w > p.d;
-      q.setFromAxisAngle(up, p.rot + (alongX ? Math.PI / 2 : 0));
+      q.setFromAxisAngle(up, p.rot + (alongX ? Math.PI / 2 : 0) + (isTurned(p) ? Math.PI : 0));
       const len = Math.max(p.w, p.d);
       const wid = Math.min(p.w, p.d);
       m.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(wid / CONTAINER.wid, p.h / CONTAINER.h, len / CONTAINER.len));

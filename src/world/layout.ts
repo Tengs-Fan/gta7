@@ -16,6 +16,7 @@ import {
 } from './constants';
 import { buildOffshore, type Offshore } from './offshore';
 import { layRows, standOn, type Parcel } from './rows';
+import { layGreens } from './greens';
 import { layWedges } from './wedges';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
 import { HEAD_BROW, settleTerrain, type Rise } from './terrain';
@@ -527,7 +528,7 @@ const SITES = [
   { id: 'garage', bi: 4, bj: 2, side: 'N' },
   { id: 'customs', bi: 7, bj: 4, side: 'S' },
 ] as const;
-export type SiteId = (typeof SITES)[number]['id'] | 'ambulance' | 'firetruck';
+export type SiteId = (typeof SITES)[number]['id'] | 'ambulance' | 'firetruck' | 'truck';
 
 /**
  * The places that rows of buildings stand round on a plan that bends: `wide` along the street and `deep` (m), and west of
@@ -535,7 +536,7 @@ export type SiteId = (typeof SITES)[number]['id'] | 'ambulance' | 'firetruck';
  * alley (the bank's loading bay opens on it). The others keep the whole block.
  */
 const STANDS: Readonly<Record<string, { wide: number; deep: number; beside?: { id: SiteId; wide: number }; behind?: number }>> = {
-  safehouse: { wide: 15, deep: 15 },
+  safehouse: { wide: 18.6, deep: 15, beside: { id: 'truck', wide: 3.6 } },
   hospital: { wide: 44, deep: 28, beside: { id: 'ambulance', wide: 8 } },
   police: { wide: 34, deep: 24, beside: { id: 'firetruck', wide: 3.3 } },
   spray_docks: { wide: 14, deep: 14.5 },
@@ -802,7 +803,10 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = cityPl
   buildCountry(layout);
   layout.firstQuaySignal = layout.props.length;
   layout.props.push(...quaySignals);
-  if (bent) layWedges(layout);
+  if (bent) {
+    layWedges(layout);
+    layGreens(layout);
+  }
 
   // Once drown() has closed the bays' roads.
   if (!bent) {

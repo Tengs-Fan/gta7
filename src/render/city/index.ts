@@ -29,8 +29,9 @@ import { buildAttractionViews } from './attractions';
 import type { BuildingSign, CityMaterials, Entrance, NightUniforms, PlanterSpot } from './shared';
 import { GroundSurfaces, registerGroundDebug, type AnisoTier } from './surfaces';
 
-export { frontageSplit, occupancy } from './buildings';
-export type { FrontageSplit } from './buildings';
+export { occupancy } from './buildings';
+export { frontageSplit } from '../../world/shopFronts';
+export type { FrontageSplit } from '../../world/shopFronts';
 export type { CityMaterials, Entrance } from './shared';
 
 export class CityView {

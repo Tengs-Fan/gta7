@@ -12,10 +12,15 @@ import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 /** Per level: how far the simplified skin may lie from the full one (m), the weight of its normals, and what is left out. */
 const LEVELS = [
   { error: 0.0007, normal: 0.02, pieces: 0, merge: {} },
-  { error: 0.0035, normal: 0.03, pieces: 1, merge: { cup: 'paint' } },
+  // (Its normals count ten times as much as they did: Medium draws this one close by, and the mirrored horizon broke at every
+  // door where the triangles were too long.)
+  { error: 0.005, normal: 0.3, pieces: 1, merge: { cup: 'paint', lip: 'paint' } },
   // (Far: no shut lines; a finish hardly told from its neighbour at that size joins it.)
-  { error: 0.018, normal: 0.05, pieces: 2, merge: { gap: 'paint', cup: 'paint', shade: 'paint', pocket: 'plastic', mesh: 'plastic', chrome: 'satin', under: 'plastic', screen: 'glass', back: 'glass' } },
+  { error: 0.018, normal: 0.05, pieces: 2, merge: { gap: 'paint', seam: 'paint', lip: 'paint', cup: 'paint', shade: 'paint', pocket: 'plastic', mesh: 'plastic', chrome: 'satin', under: 'plastic', screen: 'glass', back: 'glass' } },
 ];
+
+/** Kinds whose middle level keeps the older, coarser normals: the riot van and the fire engine went over their triangles, the lorry's skin over a tail lamp. */
+const COARSE = new Set(['swat', 'tractor', 'firetruck']);
 
 /** Kinds whose skin is simplified once only: again, the riot van's dark panels shade in smears beside its lamps. */
 const ONCE = new Set(['swat']);
@@ -115,12 +120,20 @@ export function skinLevel(car, level) {
     before = out.length;
     out = simplified(out, lamps);
   }
+  // A panel's rolled edge leans up the flank (outward on a lid), so it mirrors the sky beside its dark gap.
+  part.forEach((f, i) => {
+    if (f !== 'lip') return;
+    const n = [Q[i * 3], Q[i * 3 + 1], Q[i * 3 + 2]];
+    n[Math.abs(n[1]) < 0.7 ? 1 : 0] += 0.4;
+    const l = Math.hypot(...n);
+    Q.set(n.map((x) => x / l), i * 3);
+  });
   const by = new Map();
   let wedges = 0;
   for (let t = 0; t < out.length; t += 3) {
     let f = part[out[t]];
     // (A shut line whose corner the simplifier pulled into a wedge: the wedge is panel.)
-    if (f === 'gap' && altitude(P, out[t], out[t + 1], out[t + 2]) > 0.02) {
+    if ((f === 'gap' || f === 'seam' || f === 'lip') && altitude(P, out[t], out[t + 1], out[t + 2]) > 0.02) {
       wedges++;
       f = 'paint';
     }
@@ -383,6 +396,7 @@ export async function packCar(raw, kind) {
   // (A bigger vehicle is looked at from further off, and has more of everything.)
   const big = car.meta.length > 5.35;
   LEVELS.forEach((base, k) => {
+    if (k === 1 && COARSE.has(kind)) base = { ...base, error: 0.0035, normal: 0.03 };
     const level = { ...base, passes: ONCE.has(kind) ? 0 : 4, error: base.error * (big ? [2.6, 1.15, 1.4][k] : 1), loose: big ? [5, 1.6, 1.6][k] : 1 };
     let half = [...skinLevel(car, level), ...piecesLevel(car, level, k, false)];
     // (Doors open on the two near levels, never on the far one; those along shut lines have the lines' own edges.)

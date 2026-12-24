@@ -2,7 +2,7 @@
 // street, within the camera's picture and SEEN m, nothing solid between. On arriving, and on average over a minute of
 // standing there; the crowd in all and how much of it is in view; how many walk or stand together in twos and threes.
 //
-//   npx tsx scripts/react/views.ts [--seeds 1,2,3,4] [--hours 12,20,4] [--far 90]
+//   npx tsx scripts/react/views.ts [--seeds 1,2,3,4] [--hours 12,20,4] [--far 90] [--rain 1]
 
 // @ts-ignore: a plain module of the playtests
 import { standOf, VIEWS } from '../playtests/streetViews.mjs';
@@ -12,6 +12,7 @@ import { arg, DT, f1, footCam, gameSim, mean, nums, setOnFoot } from './common';
 
 const seeds = nums(arg('seeds', '1,2,3,4'));
 const far = Number(arg('far', '90'));
+const rain = Number(arg('rain', '0'));
 /** Half the picture's width (16:9 at the camera's 68 degrees). */
 const HALF = Math.atan(Math.tan((34 * Math.PI) / 180) * (16 / 9));
 
@@ -26,6 +27,7 @@ for (const hour of nums(arg('hours', '12,20,4'))) {
       const sim = gameSim(seed, hour);
       sim.missions.noBust = true;
       sim.cheats.godMode = true;
+      if (rain) Object.defineProperty(sim.weather.state, 'rain', { get: () => rain, set: () => {} });
       const at = standOf(sim.world.walk, view);
       setOnFoot(sim, at.x, at.z);
       const look = () => footCam(sim, at.yaw, {}, neutralInput());
