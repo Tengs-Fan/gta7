@@ -1809,7 +1809,7 @@ const FLASH_FLAT_WHITE: Rgb = [1.2, 1.15, 1.05];
 /** The bus saloon's ceiling lights after dark (times the night factor). */
 const CABIN_LIGHT = 1.6;
 /** What a streetcar's floor, walls and seats give back of theirs. */
-const SALOON_LIGHT = 1.1;
+const SALOON_LIGHT = 1.8;
 const exteriorMaps = exteriorTextures();
 /** The fittings (vehicleLamps): each car draws its own copy (its plate and lamps); this one stands for them in shared draws. */
 const exteriorMat = asFittings(new THREE.MeshStandardMaterial({ map: exteriorMaps.color, roughnessMap: exteriorMaps.surface, metalnessMap: exteriorMaps.surface, roughness: 1, metalness: 1 }));
