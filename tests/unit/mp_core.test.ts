@@ -10,6 +10,7 @@ import { MP_NO_STORY } from '../../src/sim/missions/runner';
 import { PLAYER_SCOPED_EVENTS } from '../../src/sim/events';
 import type { PlayerSlot } from '../../src/sim/playerSlot';
 import type { Sim } from '../../src/sim/sim';
+import { laneHeading, laneX, laneZ } from '../../src/world/roads';
 import { input, makeSim } from './helpers';
 import { behind, DT, onLane, place, recordEvents, stepSlots } from './mp_helpers';
 
@@ -336,7 +337,11 @@ describe('a bust or death touches only its player (VAL-MPSIM-003)', () => {
       expect(Math.hypot(b.character.pos.x - poi.x, b.character.pos.z - poi.z)).toBeLessThan(12);
       expect(b.progress.money).toBe(5000 - fee);
       expect(b.wanted.level).toBe(0);
-      expect(stateOf(sim, b).pursuit).toEqual([]);
+      // His units are gone, but for those the other player is looking at: they drive on as patrols, after nobody.
+      for (const v of policeBySlot(sim).units.get(b.id) ?? []) {
+        expect(sim.seenFrom(a, v.pos.x, v.pos.y, v.pos.z, 320), `unit ${v.id} kept in player 0's sight`).toBe(true);
+        expect([v.ai!.policy, v.ai!.target], `unit ${v.id}`).toEqual(['traffic', null]);
+      }
       if (how === 'busted') expect(b.character.inventory.owned()).toEqual(['fists']);
       else expect(b.character.armor).toBe(0);
       expect(locked).toBe(0);
@@ -368,19 +373,19 @@ describe('a bust or death touches only its player (VAL-MPSIM-003)', () => {
     }
     expect(units.length).toBe(2);
     const [mine, shared] = units as [Vehicle, Vehicle];
-    // Player 1's camera looks at both units, player 0's only at the second.
-    const look = (s: PlayerSlot, v: Vehicle) => {
-      s.cam.x = v.pos.x - 20;
-      s.cam.y = v.pos.y + 3;
-      s.cam.z = v.pos.z;
-      s.camDir.x = 1;
+    // Player 1's camera looks at the first unit, player 0's at the second only: from whichever side it sees that one and not the first.
+    const look = (s: PlayerSlot, v: Vehicle, angle: number) => {
+      s.camDir.x = Math.sin(angle);
       s.camDir.y = 0;
-      s.camDir.z = 0;
+      s.camDir.z = Math.cos(angle);
+      s.cam.x = v.pos.x - s.camDir.x * 10;
+      s.cam.y = v.pos.y + 3;
+      s.cam.z = v.pos.z - s.camDir.z * 10;
     };
-    look(b, mine);
-    look(a, shared);
-    expect(sim.seenFrom(b, mine.pos.x, mine.pos.y, mine.pos.z, 320)).toBe(true);
-    expect(sim.seenFrom(a, mine.pos.x, mine.pos.y, mine.pos.z, 320)).toBe(false);
+    const sees = (s: PlayerSlot, v: Vehicle) => sim.seenFrom(s, v.pos.x, v.pos.y, v.pos.z, 320);
+    const from = (s: PlayerSlot, v: Vehicle, ok: () => boolean) => [...Array(16).keys()].some((k) => (look(s, v, (k * Math.PI) / 8), ok()));
+    expect(from(b, mine, () => sees(b, mine))).toBe(true);
+    expect(from(a, shared, () => sees(a, shared) && !sees(a, mine))).toBe(true);
     sim.police.dismiss(b);
     expect(mine.removed).toBe(true);
     expect(shared.removed).toBe(false);
@@ -508,8 +513,8 @@ describe('pickups, purchases and activities per player (VAL-MPSIM-007)', () => {
     // Drive up to the fare and stop: on the road beside him, held on the handbrake (a held brake reverses a car that
     // stands still, and the fare only boards a cab that waits).
     const kerb = sim.roads.nearestLane(fare.pos.x, fare.pos.z);
-    place(sim, b, kerb.lane.sx + kerb.lane.dx * kerb.s, kerb.lane.sz + kerb.lane.dz * kerb.s);
-    taxi.heading = kerb.lane.heading;
+    place(sim, b, laneX(kerb.lane, kerb.s), laneZ(kerb.lane, kerb.s));
+    taxi.heading = laneHeading(kerb.lane, kerb.s);
     taxi.vel.x = 0;
     taxi.vel.z = 0;
     for (let i = 0; i < 600 && (tj as { stage: string }).stage !== 'dropoff'; i++) sim.update(DT, new Map([[1, behind(b.character, { handbrake: true })], [0, behind(a.character)]]));

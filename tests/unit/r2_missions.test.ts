@@ -797,7 +797,7 @@ describe('staged missions', () => {
     expect(parcel.active).toBe(false);
     const seconds = m.timer!.endsAt - sim.time;
     expect(seconds).toBeGreaterThanOrEqual(59.9);
-    expect(seconds).toBeLessThanOrEqual(90);
+    expect(seconds).toBeLessThanOrEqual(100);
     // A Tiburones muscle car comes for it once he drives off, behind him on his own road.
     expect(m.vehicles).toEqual([]);
     const tail = driveOff(sim, m);
@@ -928,8 +928,8 @@ describe('staged missions', () => {
           if (hitAt < 0 && buyer.health < health) hitAt = dist(car.pos, drop);
         }
         const delivered = sim.missions.active === m && m.objectiveText === '';
-        // A tree on the way in stops the car short of the marker: no drive-in from that side.
-        const stopped = !delivered && m.failedReason === null && car.speed < 1;
+        // A tree on the way in keeps the car out of the marker (stopped, or scraping along it): no drive-in from that side.
+        const stopped = !delivered && m.failedReason === null && (car.speed < 1 || dist(car.pos, drop) > 4);
         if (stopped) stoppedRuns++;
         // Excused only where he stands in the car's way before it reaches the marker: its corridor (half
         // its width plus his own 0.4 m and a margin) runs through his spot, outside the marker.

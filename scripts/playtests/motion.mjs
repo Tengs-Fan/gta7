@@ -53,8 +53,13 @@ export function install(g) {
         const n = Math.max(1, Math.round(d / 6));
         for (let i = 1; i <= n; i++) pts.push({ x: x0 + ((x1 - x0) * i) / n, z: z0 + ((z1 - z0) * i) / n });
       };
+      // (A lane on a street that bends has its own points.)
+      const along = (l) => {
+        if (!l.pts) return line(l.sx, l.sz, l.ex, l.ez);
+        for (let i = 2; i < l.pts.length; i += 2) line(l.pts[i - 2], l.pts[i - 1], l.pts[i], l.pts[i + 1]);
+      };
       pts.push({ x: lane.sx, z: lane.sz });
-      line(lane.sx, lane.sz, lane.ex, lane.ez);
+      along(lane);
       for (const goal of via) {
         for (let guard = 0; guard < 200 && lane.to !== goal; guard++) {
           const route = roads.findRoute(lane.to, goal, lane.from) ?? roads.findRoute(lane.to, goal);
@@ -64,7 +69,7 @@ export function install(g) {
           if (!turn) break;
           for (let i = 0; i < turn.pts.length; i += 2) pts.push({ x: turn.pts[i], z: turn.pts[i + 1] });
           lane = turn.to;
-          line(lane.sx, lane.sz, lane.ex, lane.ez);
+          along(lane);
         }
       }
       // Drop points that all but repeat the one before (a turn's first point is its lane's last).

@@ -13,6 +13,7 @@ import { makeBrain, type PedBrain } from './brains';
 import { roundBlock, siegeCar, siegePost } from './bank';
 import { DispatchSystem } from './dispatch';
 import { DriverAI } from './driver';
+import { drivesTo, type Drives } from './drives';
 import { Helicopter, type Character, type Vehicle } from './entities';
 import { HELI_ROOF_BLAST, heliCrashHit } from './heliCrash';
 import type { PlayerSlot } from './playerSlot';
@@ -91,6 +92,9 @@ const HOPELESS_DIST = 60;
 /** Pursuit units cut off a fast player from lanes this far ahead of him. */
 const AHEAD_MIN = 90;
 const AHEAD_MAX = 180;
+/** Where streets bend, a car is sent from where it is so far (m) to drive, as on the old straight grid; failing that, at most so far. */
+const SENT_DRIVE = [170, 280] as const;
+const SENT_DRIVE_MOST = 330;
 /**
  * From CUT_OFF_LEVEL stars every second pursuit unit sent for a fast player cuts him off from ahead (at one star
  * they only come to arrest him), until one has caught up with him (come within CONTACT m). After that, for a
@@ -764,8 +768,15 @@ export class PoliceSystem {
     const goal = searching ? { x: w.lastSeenX, z: w.lastSeenZ } : pp;
     // Anywhere the world reached before Las Lomas County every lane of the grid, as ever; out past it those within reach
     // of him, and no unit (nor any draw) when none is.
-    const lanes = pastCitySea(sim.world.layout, pp.x) ? sim.roads.lanes.filter((l) => laneDist(l, pp.x, pp.z) < 215 && (!this.passOnly || valleyWayIn(l))) : sim.roads.gridLanes;
+    const lanes = pastCitySea(sim.world.layout, pp.x) ? sim.roads.lanes.filter((l) => laneDist(l, pp.x, pp.z) < 215 && (!this.passOnly || valleyWayIn(l))) : sim.world.layout.shape ? sim.roads.gridLanes.filter((l) => laneDist(l, pp.x, pp.z) < 215) : sim.roads.gridLanes;
     if (lanes.length === 0) return null;
+    // On streets that bend, a lane that points at him where the car is put may lead away from him, and a car sent down it
+    // is as good as none: there, what counts for a pursuit is how far it is to drive (see SENT_DRIVE).
+    if (pursuit && !searching && sim.world.layout.shape && !pastCitySea(sim.world.layout, pp.x)) {
+      const drives = drivesTo(sim.roads, pp.x, pp.z, SENT_DRIVE_MOST);
+      const spot = this.byDrive(drives, pp);
+      if (spot) return this.placeUnit(kind, true, false, spot.lane, spot.s);
+    }
     // Search reinforcements preferably start a short drive from the search area; failing that, nearer to
     // it than the player is. Either way out of his sight and at least SEARCH_FLOOR from him, well beyond
     // the COP_SIGHT an officer sees, and while he is away from the area, on a lane heading for it and away
@@ -801,6 +812,25 @@ export class PoliceSystem {
     return null;
   }
 
+  /** Where a car sent after him starts: out of his sight, 95 to 215 m from him, clear of traffic and a short drive away. */
+  private byDrive(drives: Drives, pp: { x: number; z: number }): { lane: Lane; s: number } | null {
+    const sim = this.sim;
+    if (drives.lanes.length === 0) return null;
+    for (let tries = 0; tries < 60; tries++) {
+      const lane = sim.rng.pick(drives.lanes);
+      const s = sim.rng.range(5, Math.max(6, lane.length - 5));
+      const way = drives.from(lane, s);
+      if (way > SENT_DRIVE_MOST || (tries < 40 && (way < SENT_DRIVE[0] || way > SENT_DRIVE[1]))) continue;
+      const x = laneX(lane, s);
+      const z = laneZ(lane, s);
+      const d = Math.hypot(x - pp.x, z - pp.z);
+      if (d < 95 || d > 215 || (this.multi && sim.distToPlayer(x, z) < 95)) continue;
+      if (sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 9)) continue;
+      return { lane, s };
+    }
+    return null;
+  }
+
   /** A police car on patrol from `s` m along `lane` (a mission's: missions/onTheWay.ts). */
   patrol(lane: Lane, s: number): Vehicle {
     return this.placeUnit('police', false, false, lane, s);
@@ -817,10 +847,11 @@ export class PoliceSystem {
     v.owner = 'police';
     const driver = sim.addDriver(v, kind === 'swat' ? 'swat' : 'cop', pursuit ? 'chase' : 'traffic');
     this.equip(driver, v);
+    // (Whom he is after first: a driver put on his lane plans his first turns there and then, and would take any.)
+    if (pursuit && !searching) v.ai!.target = this.p;
     v.ai!.setLane(lane, s);
     if (pursuit) {
       if (searching) this.assignSearch(v.ai!);
-      else v.ai!.target = this.p;
       v.siren = true;
     }
     const crew = kind === 'swat' ? 3 : pursuit ? 1 : 0;

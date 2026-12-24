@@ -97,6 +97,8 @@ export function car(sim: Sim, x: number, z: number): Vehicle {
   const s = Math.min(Math.max(near.s, 8), l.length - 8);
   const v = sim.spawnVehicle('sedan', laneX(l, s), laneZ(l, s), laneHeading(l, s));
   v.persistent = true;
+  // (Nobody driving by stands in the same place.)
+  clearRoad(sim, v, 8);
   boardCar(sim, v);
   return v;
 }

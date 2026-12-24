@@ -10,6 +10,7 @@ import { slotOf } from '../world/country';
 import { axisOf, type Lane, laneAlong, laneDist, laneDX, laneDZ, laneHeading, laneX, laneZ, reverseDir, type RoadNetwork, type Turn } from '../world/roads';
 import { lineCum, subLine } from '../world/outline';
 import type { StaticWorld } from '../world/staticWorld';
+import { drivesNear } from './drives';
 import type { Character, Vehicle } from './entities';
 import type { Manoeuvre } from './panicDriving';
 import { temperOf, type Temper } from './temper';
@@ -158,6 +159,9 @@ const UNATTENDED_PATIENCE = 2;
  */
 const ONCOMING_REACH = 120;
 const ONCOMING_TIME = 4;
+/** A pursuer turns by the drive left to his man (drives.ts) up to this far (m) from him, while he goes no faster than this (m/s). */
+const CHASE_DRIVE = 400;
+const AFOOT = 7;
 /**
  * What a turn from the wrong lane (a late lane change into it) costs the route planner, in metres:
  * route drivers keep to lane discipline unless the legal way round is that much longer. Strict
@@ -789,6 +793,20 @@ export class DriverAI {
     if (this.policy === 'chase') {
       const tp = this.targetPos();
       if (tp) {
+        // After one who is not driving off, where streets bend: the turn with the shortest drive to him. (The junction nearest
+        // to him may be reached first from the far side of his block, and passed.)
+        const t = this.target;
+        const going = !t ? 0 : 'kind' in t ? t.speed : (t.vehicle ?? t).speed;
+        if (this.host.world.layout.shape && going < AFOOT) {
+          const drives = drivesNear(roads, tp.x, tp.z, CHASE_DRIVE);
+          let best: Turn | null = null;
+          let least = Infinity;
+          for (const turn of turns) {
+            const d = turn.length + drives.from(turn.to, 0);
+            if (d < least) [least, best] = [d, turn];
+          }
+          if (best) return best;
+        }
         const goal = roads.nearestNode(tp.x, tp.z);
         if (goal.id !== lane.to) {
           let route = roads.findRoute(lane.to, goal.id);

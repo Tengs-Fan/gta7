@@ -344,8 +344,8 @@ export function buildGround(view: CityView): void {
     const m = surfaces.material(detail, tex);
     // Grass soaks the rain up rather than shining.
     if (k !== 'grass') wet.patch(m, k === 'dirt');
-    // The lawns and car parks are the city's own: their High detail reads the attributes only these carry.
-    surfaces.patch(m, detail, k === 'grass' || k === 'asphalt');
+    // The lawns, car parks and paved courts are the city's own: the High detail of the first two reads the attributes only these carry.
+    surfaces.patch(m, detail, k !== 'dirt');
     m.polygonOffset = true;
     m.polygonOffsetFactor = -1;
     m.polygonOffsetUnits = -1;

@@ -386,6 +386,7 @@ export class Game {
     for (const u of this.unsub) u();
     this.unsub = [];
     this.pendingAutosave = false;
+    this.audio.homeRadio = false;
     this.world.resetBroken();
     this.renderer.props.restoreAll();
     const sim = new Sim({ world: this.world, ambient: true, police: true, startHour: save ? save.hours : NEW_GAME_HOUR, weather: this.weatherMode, serviceVehicles: true, streetCrime: true });
@@ -558,6 +559,7 @@ export class Game {
     const queue = () => { this.pendingAutosave = true; };
     return [
       sim.events.on('saveRequested', (e) => isLocal(e) && (e.poi === 'auto' ? queue() : this.openSavePicker())),
+      sim.events.on('homeRadio', () => this.tuneHomeRadio()),
       sim.events.on('streetRunFinished', queue),
       sim.events.on('activityMilestone', queue),
       sim.events.on('pickup', (e) => { if (e.kind === 'package') queue(); }),
@@ -776,6 +778,20 @@ export class Game {
     if (radio.songSerial === this.songSerial) return;
     this.songSerial = radio.songSerial;
     if (radio.playing) this.hud.showRadio(radio.stationName, radio.nowPlaying);
+  }
+
+  /** The knob of the radio in the player's flat: on, then from station to station, then off. */
+  private tuneHomeRadio(): void {
+    const { audio } = this;
+    const on = audio.homeRadio;
+    audio.homeRadio = true;
+    // The car's radio keeps a station when this one is switched off.
+    if (on || !audio.radio.tuned) audio.radio.next();
+    if (on && !audio.radio.tuned) {
+      audio.radio.next();
+      audio.homeRadio = false;
+    }
+    this.hud.showRadio(audio.homeRadio ? audio.radio.stationName : 'RADIO OFF');
   }
 
   /** One frame of game logic + rendering (also driven directly by tests). */

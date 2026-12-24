@@ -480,7 +480,7 @@ A three-car monorail runs along Cortez Canal on a beam 9.6 m up, from Northshore
 
 ## Shops to walk into
 
-`PLACE_SPECS` (`src/world/shops.ts`) names ten shop fronts of the city that have a room behind them: three delis (one across from where a new game starts), two liquor stores, two diners, a clothes shop and the two city gun shops.
+`PLACE_SPECS` (`src/world/shops.ts`) names twelve shop fronts of the city that have a room behind them: four delis (one across from where a new game starts), two liquor stores, two diners, a bar, a clothes shop and the two city gun shops.
 A place is a front that already exists in the storefront plan (a building, a side and the front's index along it); its plan (`src/world/shopRooms.json`) gives the room's size, its door, its fittings, where the clerk stands and where the goods are, in metres across the front from the left as seen from the street and inward.
 The front's own width stretches the plan across, so one plan serves every front of its kind.
 
@@ -489,13 +489,22 @@ The front's own width stretches the plan across, so one plan serves every front 
 - Only the city of the shipped seed (`CITY_SEED`) has them; a world of another seed has none.
 - A gun shop's front is a stretch of its building's wall (`run`) round the door its point of interest marks. Bang Bang Guns & Bait in Dry Creek is still a marker on its boardwalk.
 
+## The safehouse's flat
+
+`world.places.home` is a room of the same make behind the safehouse's door (plan `flat` in `src/world/shopRooms.json`), 6.3 by 7.6 m.
+Its door goes where the safehouse's point of interest stands along the wall, held clear of the building's corners, so it follows the layout on every plan.
+
+- It is not in `places.list` (nobody serves in it, nothing in it is robbed, and no tip leads to it) but in `places.rooms`, with the bank.
+- `src/sim/home.ts` runs the bed, the wardrobe, the radio and the note, and says which of the story's eight keepsakes are there. It saves nothing of its own: they follow from the missions done.
+- The hours slept earn no takings from the player's properties, like those skipped in hospital.
+
 ## The bank
 
 First Azura Bank (building 238 of the shipped seed) has one room of its own, `world.places.bank`, with a plan like the shops' in `src/world/shopRooms.json` (`bank`).
 It is 27.3 by 23.2 m and 6 m high, its floor 0.36 m over the pavement: the hall, the manager's office, the tellers behind their counter, and behind a gate the vault and a corridor to the back door.
 
 - The back door opens on a loading bay cut into the building's alley wall (11.5 m long, 2.4 m deep), where a car or a van stands clear of the alley.
-- Its colliders (70) come after the ten shops', and `world.bankLocks` names those that open: the gate, the vault's door, that door's open leaf and the back door.
+- Its colliders (70) come after the shops', and `world.bankLocks` names those that open: the gate, the vault's door, that door's open leaf and the back door.
 - `src/sim/bank.ts` runs it. `takeBank` hands it to a mission with its people, its vault and its alarm, and it is given back when the mission ends.
 - While it is robbed, officers on foot go round the block to its front (`roundBlock`) and not through the alley.
 

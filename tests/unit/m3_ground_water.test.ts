@@ -14,7 +14,7 @@ import { anisotropyFor, ASPHALT_AO, decodeKerb, KERB_DECODE_GLSL, LAWN_OVERHANG,
 import { RIPPLE_B } from '../../src/render/environment';
 import { WATER_TILE, waterNormalData } from '../../src/render/textures';
 import { GameRenderer } from '../../src/render/renderer';
-import { CITY_STREAKS, CREST_GLOW, FOAM_SKY_LIFT, MAX_PILING_DECKS, PILING_FOAM, PILING_FOAM_FAR, PILING_FOAM_PX, PILING_INSET, PILING_RADIUS, PILING_START, PILING_STEP, pilingCentres, RIPPLE_A_TILE, RIPPLE_AB_GAIN, RIPPLE_AB_TILE, RIPPLE_C, RIPPLE_CUBIC_NEAR_PX, RIPPLE_CUBIC_TEXELS, RIPPLE_D, rippleCubicTaps, RIPPLE_E, RIPPLE_FADE, RIPPLE_SEA_BASE, RIPPLE_SEA_GAIN, SEA_BED, SEA_F0, SEA_GLINT_MAX, SEA_MID, SEA_MOON_PATH, SEA_NIGHT_GLOW, SEA_NIGHT_SKY, SEA_ROUGHNESS, SHELF_SLOPE, SHELF_START, SHORE_GLSL, SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_GLOW, SKY_SUN_HALO, SOFTWARE_BODY, SURF_BAND_FADE, seaDepthCpu, seaDrawnDepth, seaShelfDepth, seaUniforms, surfPhases, WHITECAP_LACE_PX, WHITECAP_MOST, WHITECAP_SPREAD, WHITECAP_STEEP } from '../../src/render/sea';
+import { CITY_STREAKS, CREST_GLOW, FOAM_SKY_LIFT, MAX_PILING_DECKS, PILING_FOAM, PILING_FOAM_FAR, PILING_FOAM_PX, PILING_INSET, PILING_RADIUS, PILING_START, PILING_STEP, pilingCentres, RIPPLE_A_TILE, RIPPLE_AB_GAIN, RIPPLE_AB_TILE, RIPPLE_C, RIPPLE_CUBIC_NEAR_PX, RIPPLE_CUBIC_TEXELS, RIPPLE_D, rippleCubicTaps, RIPPLE_E, RIPPLE_FADE, RIPPLE_SEA_BASE, RIPPLE_SEA_GAIN, SEA_BED, SEA_F0, SEA_GLINT_MAX, SEA_MID, SEA_MOON_PATH, SEA_NIGHT_GLOW, LAST_LIGHT, SEA_NIGHT_SKY, SEA_ROUGHNESS, SHELF_SLOPE, SHELF_START, SHORE_GLSL, SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_GLOW, SKY_SUN_HALO, SOFTWARE_BODY, SURF_BAND_FADE, seaDepthCpu, seaDrawnDepth, seaShelfDepth, seaUniforms, surfPhases, WHITECAP_LACE_PX, WHITECAP_MOST, WHITECAP_SPREAD, WHITECAP_STEEP } from '../../src/render/sea';
 import { seaShore } from '../../src/render/seaShore';
 import { CALM_SEA, SEA_GRIDS, SEA_WAVES_GLSL, SURF_SWASH_GLSL, WAVE_K, WAVES, waveAmps, waveDisplacement, wavePhases } from '../../src/render/waves';
 import { coverWetness, puddleMask, WET_DARKEN, WET_FLATTEN, WET_ROUGHNESS } from '../../src/render/wetGround';
@@ -107,8 +107,8 @@ function glsl(expr: string, vars: Record<string, number>): number {
     const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
     return t * t * (3 - 2 * t);
   };
-  const run = new Function('mix', 'pow', 'smoothstep', 'clamp', ...names, `return ${expr};`) as (...args: unknown[]) => number;
-  return run((a: number, b: number, t: number) => a + (b - a) * t, Math.pow, smooth, (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)), ...names.map((k) => vars[k]));
+  const run = new Function('mix', 'pow', 'max', 'smoothstep', 'clamp', ...names, `return ${expr};`) as (...args: unknown[]) => number;
+  return run((a: number, b: number, t: number) => a + (b - a) * t, Math.pow, Math.max, smooth, (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)), ...names.map((k) => vars[k]));
 }
 
 /** GLSL `float` statements (with pow2, max, exp and PI) run in JavaScript with the given variables; returns `result`. */
@@ -714,8 +714,12 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
   it('the sea mirrors the sky as brightly as the dome draws it by day, with the dome\'s horizon and city glows', () => {
     const r = renderer('high');
     const fs = compiled(r.env.water.material as THREE.MeshStandardMaterial).fragmentShader;
-    // The daytime environment intensity (0.75) is lifted back to 1, so grazing water meets the horizon without a seam.
-    expect(r.env.sea.uSkyLift.value).toBeCloseTo(1 / 0.75, 9);
+    // Whatever strength the map has by day for the light it gives the ground, the sea takes it back to 1, so grazing water
+    // meets the horizon without a seam: at noon, when the map is far stronger than the drawn sky, and in the evening.
+    for (const h of [9, 12, 16, 18]) {
+      r.env.update(h, new THREE.Vector3(), new THREE.PerspectiveCamera(), h, r.renderer);
+      expect(r.env.sea.uSkyLift.value * (r.env as unknown as { scene: THREE.Scene }).scene.environmentIntensity, `${h}:00`).toBeCloseTo(1, 2);
+    }
     expect(fs).toContain('return sky * uSkyLift + glow;');
     // The sky dome's glows and moon are the sea's uniforms, and fall off alike on both.
     const sky = (r.env.sky.material as THREE.ShaderMaterial).uniforms;
@@ -736,9 +740,9 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
   it('by night the sea is the night sky\'s blue, with the city\'s lights streaking towards the city and the moon\'s halo drawn into a path', () => {
     const r = renderer('high');
     const fs = compiled(r.env.water.material as THREE.MeshStandardMaterial).fragmentShader;
-    // The mirrored sky takes the night sky's moonlit blue by night, at its own luminance: no red left from the dusk.
+    // The mirrored sky takes the night sky's moonlit blue once the last of the sunset is gone, at its own luminance: no red left from the dusk.
     expect((r.env.sky.material as THREE.ShaderMaterial).uniforms.uNight).toBe(r.env.sea.uNight);
-    expect(fs).toContain(`sky = mix( sky, dot( sky, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( ${SEA_NIGHT_SKY.join(', ')} ), uNight );`);
+    expect(fs).toContain(`sky = mix( sky, dot( sky, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( ${SEA_NIGHT_SKY.join(', ')} ), smoothstep( ${LAST_LIGHT[0]}, ${LAST_LIGHT[1].toFixed(1)}, uNight ) );`);
     expect(0.2126 * SEA_NIGHT_SKY[0] + 0.7152 * SEA_NIGHT_SKY[1] + 0.0722 * SEA_NIGHT_SKY[2]).toBeCloseTo(1, 2);
     expect(SEA_NIGHT_SKY[2]).toBeGreaterThan(SEA_NIGHT_SKY[1]);
     expect(SEA_NIGHT_SKY[1]).toBeGreaterThan(SEA_NIGHT_SKY[0]);
@@ -769,7 +773,7 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     // The three shaders' own gradients from the horizon colour to the top colour, run as written.
     const domeT = /float t = (pow\(clamp\(h, 0\.0, 1\.0\), [0-9.]+\));/.exec((r.env.sky.material as THREE.ShaderMaterial).fragmentShader)![1]!;
     const mapC = /vec3 c = (mix\(uHorizon, uTop, [^;]+\));/.exec(env.envMat.fragmentShader)![1]!;
-    const regrade = /vec3 dome = ([^;]+);/.exec(fs)![1]!.replaceAll('r.y', 'h').replaceAll('vec3( 1.0 )', '1.0');
+    const regrade = /vec3 dome = ([^;]+);/.exec(fs)![1]!.replaceAll('r.y', 'h').replaceAll('vec3( 1.0 )', '1.0').replaceAll('vec3( 1e-4 )', '0.0001');
     // The HDRI's gains blend from the horizon's to the top's as the map's own gradient does, so the regrade fits them too.
     expect(env.envMat.fragmentShader).toContain('vec3 gain = mix(uHdriGainH, uHdriGain, smoothstep(0.0, 0.6, h));');
     expect(mapC).toContain('smoothstep(0.0, 0.6, h)');
@@ -778,7 +782,7 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     for (const deg of [1, 3, 6, 12, 17, 35, 60]) {
       const h = Math.sin((deg * Math.PI) / 180);
       for (const c of ['r', 'g', 'b'] as const) {
-        const vars = { h, uHorizon: horizon[c], uTop: top[c], uSkyHorizon: horizon[c], uSkyTop: top[c] };
+        const vars = { h, foot: horizon[c], uHorizon: horizon[c], uTop: top[c], uSkyHorizon: horizon[c], uSkyTop: top[c], uMapHorizon: horizon[c], uMapTop: top[c] };
         const map = glsl(mapC, vars);
         const dome = glsl(`mix(uHorizon, uTop, ${domeT})`, vars);
         // Up to 17 degrees, the band the far sea mirrors, as the dome draws it; from 30 the map as it is (where the
