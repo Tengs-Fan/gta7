@@ -13,6 +13,7 @@ import { SEABED_Y } from '../world/constants';
 import { isTurned } from '../world/containers';
 import { attractionOf } from '../world/attractions';
 import { landmarkTowers } from './city/landmarks';
+import { LAMP_Y } from './city/lighthouse';
 import { streetModel } from './city/streetModel';
 import { BeachLitter } from './city/beachLitter';
 import { buildFountain, fountainKind } from './fountain';
@@ -25,7 +26,7 @@ import { PARK_LAMP } from '../world/parkLamps';
 import { wallLamps } from '../world/wallLamps';
 import { FERRIS_HUB, FERRIS_LEG_X, FERRIS_LEG_Z, type StaticWorld } from '../world/staticWorld';
 import { riseAt } from '../world/terrain';
-import { adTexture, AD_COUNT, barkTextures, glowTexture, groundTexture, radialTexture, signalAtlas, signalGlowTexture, SIGNAL_TILE_RECTS } from './textures';
+import { adsTexture, adUv, barkTextures, groundTexture, radialTexture, signalAtlas, signalGlowTexture, SIGNAL_TILE_RECTS } from './textures';
 import { DARK_SIGNAL, hasOpposite, LIT, LIT_COLORS, quadLit, showKey, showScratch, signalQuads, signalShow, signalStyle, walkAxes, type QuadRole, type SignalShow } from './signalHeads';
 import { spatialKey, STATIC_CHUNK_SIZE, StaticVisibility } from './spatial';
 import { OCCLUDER_AXIS, OCCLUDER_FADE_EDGES, OCCLUDER_GLSL, OCCLUDER_LENS_FAR, OCCLUDER_SEGMENTS, PINE_REACH, occluderAxisPoints, occluderOpacityPath, type OccluderKind } from './occluderFade';
@@ -964,11 +965,12 @@ export class PropsView {
     for (const i of get('ferris')) this.buildFerris(world.layout.props[i]!);
     for (const i of get('boat')) this.buildBoat(world.layout.props[i]!);
     // Las Lomas County's billboards carry its own ads (render/country/town.ts).
-    get('billboard').filter((i) => world.layout.props[i]!.x >= world.layout.bounds.landMinX).forEach((i, k) => this.buildBillboard(world.layout.props[i]!, k));
+    get('billboard').filter((i) => world.layout.props[i]!.x >= world.layout.bounds.landMinX).forEach((i, k) => this.addBillboard(world.layout.props[i]!, k));
     this.makeInstanced(pumpGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.5, metalness: 0.2 }), get('pump'), PropsView.standard);
     this.makeInstanced(speakerGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.3 }), get('speaker'), PropsView.standard, { chunked: true });
     this.buildPines(get('pine'));
     this.buildRoofProps();
+    this.buildBoards();
     this.buildDressing(dressItems);
     world.layout.props.forEach((p, i) => {
       if (p.kind !== 'lamp' && p.kind !== 'signal' && p.kind !== 'tree' && p.kind !== 'palm' && p.kind !== 'pine') return;
@@ -1860,24 +1862,8 @@ export class PropsView {
     this.group.add(g);
   }
 
+  /** The lighthouse's light; the tower is the city's (city/lighthouse.ts). */
   private buildLighthouse(p: Prop): void {
-    const c = document.createElement('canvas');
-    c.width = 16;
-    c.height = 128;
-    const ctx = c.getContext('2d')!;
-    for (let i = 0; i < 8; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#f2f2f2' : '#c0302a';
-      ctx.fillRect(0, i * 16, 16, 16);
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 3.4, 24, 18), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }));
-    tower.position.set(p.x, p.y + 12, p.z);
-    tower.castShadow = true;
-    const lantern = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 2.4, 12), new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xffe9a0, emissiveIntensity: 0.5, roughness: 0.2 }));
-    lantern.position.set(p.x, p.y + 25.2, p.z);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(2.1, 2.2, 12), new THREE.MeshStandardMaterial({ color: 0x8f1f1a, roughness: 0.5 }));
-    cap.position.set(p.x, p.y + 27.5, p.z);
     // Two opposite beams in one mesh: open cones from the lantern (apex) out along local +-X.
     const cone = new THREE.ConeGeometry(5, BEAM_LENGTH, 16, 1, true);
     cone.translate(0, -BEAM_LENGTH / 2, 0);
@@ -1897,14 +1883,15 @@ export class PropsView {
     });
     const beam = new THREE.Mesh(beamGeo, beamMat);
     beam.name = 'lighthouseBeam';
-    beam.position.set(p.x, p.y + 25.2, p.z);
+    beam.position.set(p.x, p.y + LAMP_Y, p.z);
     beam.visible = false;
     this.lighthouseBeam = beam;
-    // A halo round the lantern; bright lights carry through the haze, so it is not fogged.
-    const glowMat = new THREE.SpriteMaterial({ map: glowTexture(), color: GLOW_COLOR, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, opacity: 0 });
+    // A halo round the lantern; bright lights carry through the haze, so it is not fogged. It falls off
+    // like haze round a lamp, to nothing with no edge: the common glow is a disc at this size.
+    const glowMat = new THREE.SpriteMaterial({ map: radialTexture((u) => (1 - u) ** 3), color: GLOW_COLOR, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, opacity: 0 });
     const glow = new THREE.Sprite(glowMat);
     glow.name = 'lighthouseGlow';
-    glow.position.set(p.x, p.y + 25.2, p.z);
+    glow.position.set(p.x, p.y + LAMP_Y, p.z);
     glow.scale.set(11, 11, 1);
     glow.visible = false;
     // It flares as a beam sweeps across the viewer (end-on the beam itself is edge-on and unseen).
@@ -1915,10 +1902,10 @@ export class PropsView {
       const r = beam.rotation.y;
       // Local +-X turned by r about Y points along +-(cos r, -sin r).
       const along = Math.abs(dx * Math.cos(r) - dz * Math.sin(r)) / (Math.hypot(dx, dz) || 1);
-      glowMat.color.copy(GLOW_COLOR).multiplyScalar(1 + 3 * smoothstep(0.94, 1, along));
+      glowMat.color.copy(GLOW_COLOR).multiplyScalar(1 + 2 * smoothstep(0.94, 1, along));
     };
     this.lighthouseGlow = glow;
-    this.group.add(tower, lantern, cap, beam, glow);
+    this.group.add(beam, glow);
   }
 
   private buildFerris(p: Prop): void {
@@ -1983,21 +1970,47 @@ export class PropsView {
     this.group.add(g);
   }
 
-  private buildBillboard(p: Prop, k: number): void {
-    const g = new THREE.Group();
-    const metal = new THREE.MeshStandardMaterial({ color: 0x55585e, roughness: 0.6, metalness: 0.5 });
-    const legs = new THREE.Mesh(merged([cyl(0.25, 0.3, 9, 8, -4.5, 0, 0), cyl(0.25, 0.3, 9, 8, 4.5, 0, 0), box(11, 0.3, 0.3, 0, 4.6, 0)]), metal);
-    const tex = adTexture(k % AD_COUNT);
-    const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.6 });
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(12, 6, 0.3), [metal, metal, metal, metal, mat, mat]);
-    panel.position.y = 8.2;
-    legs.castShadow = true;
-    panel.castShadow = true;
-    g.add(legs, panel);
-    g.position.set(p.x, p.y, p.z);
-    g.rotation.y = p.rot;
-    this.group.add(g);
-    this.adMaterials.push(mat);
+  /** The big billboards' printed faces and their steel (rims and legs), each kept in the world until buildBoards. */
+  private readonly boardFaces: THREE.BufferGeometry[] = [];
+  private readonly boardSteel: THREE.BufferGeometry[] = [];
+
+  /** One board: `ad` printed on both faces of a panel of w by h, its middle `y` over the foot, on `legs`. */
+  private addBoard(at: { x: number; y: number; z: number; rot: number }, w: number, h: number, y: number, ad: number, legs: THREE.BufferGeometry[], steel: number): void {
+    const m = new THREE.Matrix4().makeRotationY(at.rot).setPosition(at.x, at.y, at.z);
+    const panel = box(w, h, 0.3, 0, y, 0).toNonIndexed();
+    // A box's faces run +x, -x, +y, -y, +z, -z, six vertices each: the last two carry the print, the rest is the rim.
+    const part = (from: number, to: number): THREE.BufferGeometry => {
+      const g = new THREE.BufferGeometry();
+      for (const [name, attr] of Object.entries(panel.attributes)) g.setAttribute(name, new THREE.Float32BufferAttribute((attr.array as Float32Array).slice(from * attr.itemSize, to * attr.itemSize), attr.itemSize));
+      return g;
+    };
+    const faces = part(24, 36);
+    const uv = faces.getAttribute('uv');
+    const [u0, v0, u1, v1] = adUv(ad);
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + (u1 - u0) * uv.getX(i), v0 + (v1 - v0) * uv.getY(i));
+    this.boardFaces.push(faces.applyMatrix4(m));
+    const frame = merged([part(0, 24), ...legs]).applyMatrix4(m);
+    const c = new THREE.Color(steel);
+    frame.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: frame.getAttribute('position').count }, () => [c.r, c.g, c.b]).flat(), 3));
+    this.boardSteel.push(frame);
+  }
+
+  private addBillboard(p: Prop, k: number): void {
+    this.addBoard(p, 12, 6, 8.2, k, [cyl(0.25, 0.3, 9, 8, -4.5, 0, 0), cyl(0.25, 0.3, 9, 8, 4.5, 0, 0), box(11, 0.3, 0.3, 0, 4.6, 0)], 0x55585e);
+  }
+
+  /** Every billboard of the map, on its roof or on its posts, in two draws: seven each for some forty of them was a sixth of a street view. */
+  private buildBoards(): void {
+    const ads = adsTexture();
+    const print = new THREE.MeshStandardMaterial({ map: ads, emissiveMap: ads, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.6 });
+    this.adMaterials.push(print);
+    const steel = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.4 });
+    for (const [name, parts, mat] of [['billboard-ads', this.boardFaces, print], ['billboard-steel', this.boardSteel, steel]] as const) {
+      const mesh = new THREE.Mesh(merged(parts), mat);
+      mesh.name = name;
+      mesh.castShadow = true;
+      this.group.add(mesh);
+    }
   }
 
   private readonly adMaterials: THREE.MeshStandardMaterial[] = [];
@@ -2006,6 +2019,8 @@ export class PropsView {
     // A landmark's roof is the crown's (render/city/landmarks.ts): the layout's units and antennas stood where the crown rises (on tower 307 a 7.5 m antenna in a pyramid whose surface is 5.8 m up there).
     const crowned = new Set(landmarkTowers(this.world.layout).map((l) => l.id));
     const all = this.world.layout.buildings.filter((b) => !crowned.has(b.id)).flatMap(({ frame, roofProps }) => roofProps.map((r) => ({ ...r, x: worldX(frame, r.x, r.z), z: worldZ(frame, r.x, r.z), rot: r.rot + frame.rot })));
+    // A dozen boxes to a block: cells of twice the usual side, half the draws.
+    const side = this.chunk * 2;
     const ac = all.filter((r) => r.kind === 'ac');
     const tanks = all.filter((r) => r.kind === 'tank');
     const antennas = all.filter((r) => r.kind === 'antenna');
@@ -2015,7 +2030,7 @@ export class PropsView {
       if (!chunked) {
         const cells = new Map<string, typeof all>();
         for (const r of list) {
-          const key = spatialKey(r.x, r.z, this.chunk);
+          const key = spatialKey(r.x, r.z, side);
           let cell = cells.get(key);
           if (!cell) cells.set(key, cell = []);
           cell.push(r);
@@ -2046,7 +2061,7 @@ export class PropsView {
     if (antennas.length > 0) {
       const cells = new Map<string, typeof antennas>();
       for (const r of antennas) {
-        const key = spatialKey(r.x, r.z, this.chunk);
+        const key = spatialKey(r.x, r.z, side);
         let cell = cells.get(key);
         if (!cell) cells.set(key, cell = []);
         cell.push(r);
@@ -2065,18 +2080,7 @@ export class PropsView {
       }
     }
     boards.forEach((r, k) => {
-      const tex = adTexture((k + 2) % AD_COUNT);
-      const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.6 });
-      const frame = new THREE.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.6, metalness: 0.4 });
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(r.w, r.h, 0.3), [frame, frame, frame, frame, mat, mat]);
-      panel.position.set(r.x, r.y + 1.6 + r.h / 2, r.z);
-      panel.rotation.y = r.rot;
-      panel.castShadow = true;
-      const legs = new THREE.Mesh(merged([box(0.2, 1.7, 0.2, -r.w / 3, 0.85, 0), box(0.2, 1.7, 0.2, r.w / 3, 0.85, 0)]), frame);
-      legs.position.set(r.x, r.y, r.z);
-      legs.rotation.y = r.rot;
-      this.group.add(panel, legs);
-      this.adMaterials.push(mat);
+      this.addBoard(r, r.w, r.h, 1.6 + r.h / 2, k + 2, [box(0.2, 1.7, 0.2, -r.w / 3, 0.85, 0), box(0.2, 1.7, 0.2, r.w / 3, 0.85, 0)], 0x4a4d52);
     });
   }
 

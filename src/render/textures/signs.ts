@@ -75,12 +75,28 @@ const ADS: Ad[] = [
   { title: 'TURBO LUBE', tag: 'Go faster. Legally, mostly.', bg: ['#111111', '#444444'], fg: '#ff4040' },
 ];
 
-export const AD_COUNT = ADS.length;
-
-export function adTexture(index: number): THREE.Texture {
-  const [c, ctx] = canvas(1024, 512);
-  drawAd(ctx, ADS[index % ADS.length]!);
+/** The big billboards' ads on one texture, 1024 x 512 each, two to a row, so every board of the map draws in one batch. */
+export function adsTexture(): THREE.Texture {
+  const [c, ctx] = canvas(2048, 512 * Math.ceil(ADS.length / 2));
+  ADS.forEach((ad, i) => {
+    ctx.save();
+    ctx.translate((i % 2) * 1024, Math.floor(i / 2) * 512);
+    ctx.beginPath();
+    ctx.rect(0, 0, 1024, 512);
+    ctx.clip();
+    drawAd(ctx, ad);
+    ctx.restore();
+  });
   return toTexture(c, true, false);
+}
+
+/** Where ad `index` is on the ads' texture (u0, v0, u1, v1). */
+export function adUv(index: number): [number, number, number, number] {
+  const i = index % ADS.length;
+  const h = 512 * Math.ceil(ADS.length / 2);
+  const x = (i % 2) * 1024;
+  const y = Math.floor(i / 2) * 512;
+  return [(x + 2) / 2048, 1 - (y + 510) / h, (x + 1022) / 2048, 1 - (y + 2) / h];
 }
 
 /** Paints an ad over the 1024 x 512 units at the context's origin. */
