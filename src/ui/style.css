@@ -367,6 +367,11 @@ body {
   gap: 8px;
 }
 
+/* Under a title that kept the corner past its scene (.big.aside). */
+.hud:has(.big.aside.show) .hud-left {
+  top: calc(12.5vh + min(5vw, 10vh, 76px) + 38px);
+}
+
 /* A title card that cannot stand below the column at all (Hud.fitTitle): the column steps aside while it is up. */
 .hud-left.yield {
   visibility: hidden;

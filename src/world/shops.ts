@@ -12,7 +12,7 @@ import ROOMS from './shopRooms.json' with { type: 'json' };
 /** The shops' kinds; and the bank, whose room is of the same make (`Places.bank`) but which is no shop. */
 export type PlaceKind = Exclude<keyof typeof ROOMS, 'bank'>;
 export type RoomKind = keyof typeof ROOMS;
-export type GoodsKind = 'drink' | 'snack' | 'coffee' | 'beer' | 'bottle' | 'meal' | 'outfit';
+export type GoodsKind = 'drink' | 'snack' | 'coffee' | 'beer' | 'bottle' | 'meal' | 'pint' | 'whiskey' | 'outfit';
 
 export interface RoomSolid {
   id: string;
@@ -91,6 +91,8 @@ export const PLACE_SPECS: readonly PlaceSpec[] = [
   { id: 'liquor_south', kind: 'liquor', name: 'Southgate Liquor', building: 450, side: 'N', quad: 1, cell: [4, 7] },
   { id: 'guns_south', kind: 'guns', name: 'Bang Bang Guns', building: 456, side: 'N', quad: 0, run: [0, 5.6], poi: 'guns_south' },
   { id: 'guns_west', kind: 'guns', name: 'Bang Bang Guns', building: 208, side: 'E', quad: 0, run: [0, 5.2], poi: 'guns_west' },
+  { id: 'bar_south', kind: 'bar', name: 'The Dry Dock', building: 552, side: 'N', quad: 2, cell: [3, 9] },
+  { id: 'deli_parcel', kind: 'deli', name: 'Parcel Row Deli', building: 247, side: 'N', quad: 0, cell: [7, 3] },
 ];
 
 /** The bank downtown (layout.ts special 'bank'), its room behind the bays of its front from `run` on (buildings.ts frontageSplit). */
