@@ -12,10 +12,10 @@ import { frontageSplit } from '../../src/render/city';
 import { OUTFITS, outfitOf } from '../../src/sim/outfits';
 import { DINNER_BASE, DINNERS, type DinnerJob, type TipJob } from '../../src/sim/activities/placeJobs';
 import { activityRecords } from '../../src/sim/activities/records';
-import type { Place } from '../../src/world/shops';
+import type { Place, Places } from '../../src/world/shops';
 import { input, makeSim, step, teleport } from './helpers';
 
-const FRONT_NAME: Record<string, string> = { deli: 'DELI', liquor: 'LIQUOR', diner: 'DINER', clothes: 'SURF SHOP' };
+const FRONT_NAME: Record<string, string> = { deli: 'DELI', liquor: 'LIQUOR', diner: 'DINER', clothes: 'SURF SHOP', bar: 'BAR' };
 
 function atPlace(k = 0, opts: { police?: boolean; ambient?: boolean } = {}): { sim: Sim; place: Place; shop: Shop } {
   const sim = makeSim({ police: false, shopPeople: true, ...opts });
@@ -83,6 +83,15 @@ describe('a room behind the front', () => {
       expect(p.rect.minZ).toBeGreaterThan(t.minZ);
       expect(p.rect.maxZ).toBeLessThan(t.maxZ);
     }
+  });
+
+  it('puts its own sign over its front, where the city would have hung another', () => {
+    const { layout, places } = makeSim().world;
+    expect(storefrontPlan(layout, places)).toEqual(storefrontPlan(layout));
+    const pawn = storefrontPlan(layout).find((f) => SHOPS[f.shop]!.name === 'PAWN')!;
+    const behind = (key: string) => (key === `${pawn.building}:${pawn.side}:${pawn.index}` ? places.list.find((p) => p.spec.kind === 'bar') : undefined);
+    const moved = storefrontPlan(layout, { behind } as Places).find((f) => f.building === pawn.building && f.side === pawn.side && f.index === pawn.index)!;
+    expect(SHOPS[moved.shop]!.name).toBe('BAR');
   });
 
   it('is walked into from the pavement and up to its counter, every one of them', () => {
@@ -243,6 +252,26 @@ describe('the other kinds', () => {
     expect(sim.player.health).toBeGreaterThan(75);
     expect(sim.player.health).toBeLessThan(85);
     expect(walk(sim, place.at(3.8, 4).x, place.at(3.8, 4).z, 3)).toBeLessThan(0.3);
+  });
+
+  it('a bar pours him a pint or a whiskey on a stool, each good for its own health', () => {
+    for (const [i, item] of [[0, 'pint'], [1, 'whiskey']] as const) {
+      const { sim, place, shop } = at('bar');
+      for (const o of shop.customers) o.c.removed = true;
+      step(sim, 0.1);
+      const g = place.goods[i]!;
+      teleport(sim, g.x, g.z);
+      sim.player.health = 20;
+      sim.progress.money = 50;
+      expect(sim.interactions.prompt()).toContain(GOODS[item].name);
+      step(sim, 1 / 60, input({ interact: true }));
+      expect(sim.progress.money).toBe(50 - GOODS[item].price);
+      step(sim, 3);
+      expect(sim.player.sit).toBe(1);
+      step(sim, 5);
+      expect(sim.player.sit).toBe(0);
+      expect(Math.abs(sim.player.health - 20 - GOODS[item].health)).toBeLessThan(3);
+    }
   });
 
   it('a clothes shop dresses him, for money once, and the save keeps it', () => {

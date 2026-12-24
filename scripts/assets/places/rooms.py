@@ -289,9 +289,9 @@ def liquor():
 
 def stool(x, y, tint):
     f = Frame(x, y, 0, -1); lathe(f, 0, 0, 0, [(.2, 0), (.19, .02), (.035, .05), (.035, .62)], 0xc8cccf, gloss=.9, seg=12, arc=math.pi); lathe(f, 0, 0, .62, [(.17, 0), (.185, .03), (.185, .08), (.15, .115), (.001, .12)], tint, gloss=.45, seg=14, arc=math.pi)
-def bench(fr, L, tint, back=True):
+def bench(fr, L, tint, wood=(0xa87c54, 0x8a5c40)):
     """A booth's seat: L long, its back against the frame's line."""
-    box(fr, 0, L, 0, .1, 0, 1.12, LAM, 0xa87c54, .2, 'u'); box(fr, 0, L, .1, .52, 0, .12, PLAIN, 0x4a4644, .1, 'bu'); box(fr, 0, L, .1, .5, .12, .34, PLAIN, 0x8a5c40, .2, 'bu')
+    box(fr, 0, L, 0, .1, 0, 1.12, LAM, wood[0], .2, 'u'); box(fr, 0, L, .1, .52, 0, .12, PLAIN, 0x4a4644, .1, 'bu'); box(fr, 0, L, .1, .5, .12, .34, PLAIN, wood[1], .2, 'bu')
     n = max(1, round(L / .3))
     for i in range(n):
         a0, a1 = L * i / n, L * (i + 1) / n; m = MG; pts, nr = [], []
@@ -308,6 +308,12 @@ def mug(x, y, z, tint=0xf0ece2): f = Frame(x, y, 0, -1); lathe(f, 0, 0, z, [(.03
 def caddy(x, y, z, r):
     f = Frame(x, y, 0, -1); box(f, -.055, .055, -.045, .045, z, z + .13, METAL, 0xc0c4c6, .7, 'u'); bottle(shift(f, .1, .0), 0, 0, z, .17, .026, TINT['label13'], 'label13', r, seg=10, arc=math.pi); bottle(shift(f, .16, .02), 0, 0, z, .17, .026, TINT['label14'], 'label14', r, seg=10, arc=math.pi); [lathe(f, -.1 - k * .05, .01, z, [(.018, 0), (.016, .06), (.014, .08)], 0xe6e8ea, gloss=.6, seg=7, arc=math.pi) for k in range(2)]
 
+def jukebox(j):
+    fj = Frame(j['x0'], j['d1'], 0, -1); w = j['x1'] - j['x0']; box(fj, 0, w, 0, .5, 0, 1.1, PLAIN, 0x5a2a18, .5, 'bu')
+    m = MG; n = 10; P0 = [(w / 2 + math.cos(math.pi * k / n) * w / 2, .5, 1.1 + math.sin(math.pi * k / n) * .4) for k in range(n + 1)]; quadring = [fj.at(*q) for q in P0] + [fj.at(q[0], 0, q[2]) for q in P0]
+    m.add([fj.at(w / 2, .5, 1.1)] + [fj.at(*q) for q in P0], [fj.dir(0, 1, 0)] * (n + 2), [cell_uv('plain', .5, .5)] * (n + 2), lin(0xffa040), GOODS, .5, .5, [(0, k + 1, k + 2) for k in range(n)])
+    m.add(quadring, [fj.dir(math.cos(math.pi * k / n), 0, math.sin(math.pi * k / n)) for k in range(n + 1)] * 2, [cell_uv('plain', .5, .5)] * (2 * n + 2), lin(0x6a3018), GOODS, .5, 0, [(k, k + 1, n + 2 + k, n + 1 + k)[::-1] for k in range(n)])
+    box(fj, .08, w - .08, .5, .52, .15, .6, METAL, 0xd0d4d6, .8, 'b'); [box(fj, .06 + k * (w - .16), .1 + k * (w - .16), .5, .53, .1, 1.1, PLAIN, 0xff5a3a if k == 0 else 0x40b0ff, 0, 'b', emit=.8) for k in (0, 1)]; picture(shift(fj, 0, .5), w / 2, .9, w - .25, .2, 'tickets', .01)
 def diner():
     s = SOL; red = 0x9a241e; shell(floor=TILES, ftint=0xffffff, wall=PLASTER, wtint=0xd8cdb4, dado=(1.02, WTILE, 0xffffff, 0x9a241e), header=0xcfc4aa, frame=0x8f9496, fgloss=.6); lights(2, 1, sx=1.2, sy=.3, x0=3.9, x1=3.9, y0=2.4, y1=6.2, e=2.6, col=(1, .93, .83)); r = random.Random(23)
     c = s['counter']; fr = Frame(c['x1'], c['d0'], 1, 0); L = c['d1'] - c['d0']; dp = c['x1'] - c['x0']; h = c['h']
@@ -339,11 +345,98 @@ def diner():
     box(fw, 1.3, 3.3, .0, .02, 1.1, 1.95, PLAIN, 0x1a1816, 0, 'b'); [box(fw, 1.25, 3.35, .0, .06, z, z + .05, METAL, 0xc4c8ca, .7, 'b') for z in (1.05, 1.95)]; [box(fw, x - .025, x + .025, 0, .06, 1.05, 2.0, METAL, 0xc4c8ca, .7, 'b') for x in (1.27, 3.33)]
     for k in range(5): plate(1.6 + k * .33, D - .1, 1.1, r) if k in (0, 2, 3) else None
     quad(fw, [(1.35, .025, 1.62), (3.25, .025, 1.62), (3.25, .025, 1.94), (1.35, .025, 1.94)], (0, 1, 0), PLAIN, 0xffd8a0, 0, .35)
-    door(fw, .62, .8, 2.05, 0x9a9c9a); j = s['juke']; fj = Frame(j['x1'], j['d1'], 0, -1); w = j['x1'] - j['x0']; box(fj, 0, w, 0, .5, 0, 1.1, PLAIN, 0x5a2a18, .5, 'bu')
-    m = MG; n = 10; P0 = [(w / 2 + math.cos(math.pi * k / n) * w / 2, .5, 1.1 + math.sin(math.pi * k / n) * .4) for k in range(n + 1)]; quadring = [fj.at(*q) for q in P0] + [fj.at(q[0], 0, q[2]) for q in P0]
-    m.add([fj.at(w / 2, .5, 1.1)] + [fj.at(*q) for q in P0], [fj.dir(0, 1, 0)] * (n + 2), [cell_uv('plain', .5, .5)] * (n + 2), lin(0xffa040), GOODS, .5, .5, [(0, k + 1, k + 2)[::-1] for k in range(n)])
-    m.add(quadring, [fj.dir(math.cos(math.pi * k / n), 0, math.sin(math.pi * k / n)) for k in range(n + 1)] * 2, [cell_uv('plain', .5, .5)] * (2 * n + 2), lin(0x6a3018), GOODS, .5, 0, [(k, k + 1, n + 2 + k, n + 1 + k)[::-1] for k in range(n)])
-    box(fj, .08, w - .08, .5, .52, .15, .6, METAL, 0xd0d4d6, .8, 'b'); [box(fj, .06 + k * (w - .16), .1 + k * (w - .16), .5, .53, .1, 1.1, PLAIN, 0xff5a3a if k == 0 else 0x40b0ff, 0, 'b', emit=.8) for k in (0, 1)]; picture(shift(fj, 0, .5), w / 2, .9, w - .25, .2, 'boardCoffee', .01)
+    door(fw, .62, .8, 2.05, 0x9a9c9a); jukebox(s['juke'])
+    box(WORLD, 5.1, 6.34, -1.35, -.25, .002, .014, PLAIN, 0x2b2a28, 0, 'u')
+
+def wall_ring(fr, a, z, r0, r1, o, tint, seg=20, k0=0, step=1, gloss=.1, emit=0):
+    """A ring (a disc with r0 = 0) on a wall, every `step`-th of its `seg` parts."""
+    for k in range(k0, seg, step):
+        q = [2 * math.pi * (k + e - .5) / seg for e in (0, 1)]; c = [(a - math.sin(q[i]) * r, o, z + math.cos(q[i]) * r) for i, r in ((0, r0), (0, r1), (1, r1), (1, r0))]
+        MG.add([fr.at(*v) for v in c], [fr.dir(0, 1, 0)] * 4, [cell_uv('plain', .5, .5)] * 4, lin(tint), GOODS, gloss, emit, [(0, 1, 2, 3)])
+def neon(fr, pts, tint, w=.011, o=.05, emit=1.0):
+    """A bent tube along pts (a, z) in front of a wall."""
+    for (a0, z0), (a1, z1) in zip(pts, pts[1:]):
+        L = math.hypot(a1 - a0, z1 - z0); ta, tz = (a1 - a0) / L, (z1 - z0) / L; n = (-tz * w, ta * w); a0, z0, a1, z1 = a0 - ta * w, z0 - tz * w, a1 + ta * w, z1 + tz * w
+        quad(fr, [(a0 - n[0], o, z0 - n[1]), (a1 - n[0], o, z1 - n[1]), (a1 + n[0], o, z1 + n[1]), (a0 + n[0], o, z0 + n[1])], (0, 1, 0), GOODS, tint, 0, emit)
+def pint(x, y, z, full=1.0):
+    f = Frame(x, y, 0, -1); h = .145 * full
+    if full > .1: lathe(f, 0, 0, z, [(.029, .006), (.03 + .009 * full, h)], 0xc8821e, gloss=.8, seg=9, arc=math.pi); lathe(f, 0, 0, z + h, [(.039, 0), (.04, .016), (.034, .021), (.001, .022)], 0xf0e6cc, gloss=.1, seg=9, arc=math.pi)
+    else: lathe(f, 0, 0, z, [(.029, 0), (.039, .15)], 0x8a8f90, gloss=.9, seg=9, arc=math.pi)
+def beermat(x, y, z, tint): f = Frame(x, y, 0, -1); box(f, -.047, .047, -.047, .047, z, z + .003, PLAIN, tint, .05, 'u')
+
+def bar():
+    s = SOL; oak, dark, brass, hide = 0x7c4c2c, 0x4c2e1c, 0xb98a42, 0x5a1c18; warm = (1, .66, .36); r = random.Random(31)
+    shell(floor=WOOD, ftint=0x94785e, wall=PLASTER, wtint=0x7c5c46, dado=(1.18, LAM, 0x6a4028, 0x3c2416), ceil=PLASTER, ctint=0x6e5f52, skirt=0x24170f, header=0x4a3429, frame=0x22160f, fgloss=.5)
+    # Beams under the ceiling.
+    for y in (2.4, 4.75, 7.1): box(WORLD, 0, W, -y - .09, -y + .09, H - .16, H, LAM, dark, .15, 'tlr')
+    # The bar: panelled oak, a thick worn top with a rounded edge, a brass rail for the feet.
+    c = s['counter']; fr = Frame(c['x1'], c['d0'], 1, 0); L = c['d1'] - c['d0']; dp = c['x1'] - c['x0']; h = c['h']
+    box(fr, 0, L, -dp, -.14, 0, h - .06, LAM, dark, .25, 'tu'); n = 6
+    for k in range(n): a = .06 + k * (L - .12) / n; w = (L - .12) / n; box(fr, a + .05, a + w - .05, -.14, -.12, .22, h - .2, LAM, oak, .35, 'b'); box(fr, a + .11, a + w - .11, -.12, -.108, .28, h - .26, LAM, 0x643c22, .35, 'b')
+    box(fr, -.03, L + .03, -dp - .02, .06, h - .06, h, LAM, 0x8e5a34, .75); box(fr, -.03, L + .03, .06, .085, h - .05, h + .012, LAM, dark, .7); box(fr, -.02, L + .02, -.14, -.05, h - .1, h - .06, LAM, dark, .4, 'tb')
+    lathe_h(fr, .05, L - .05, -.02, .2, .02, brass); [box(fr, a - .012, a + .012, -.14, -.02, .188, .212, METAL, brass, .7, 'b') for a in (.3, 1.6, 3.0, 4.3)]
+    ce = s['counterEnd']; fe = Frame(ce['x0'], ce['d0'], 0, -1); Le = ce['x1'] - ce['x0'] + dp; box(fe, 0, Le, -.3, 0, 0, h - .06, LAM, dark, .25, 'u'); box(fe, -.0, Le + .085, -.3, .05, h - .06, h, LAM, 0x8e5a34, .75); [box(fe, .08 + k * .72, .72 + k * .72, 0, .016, .22, h - .2, LAM, oak, .35, 'b') for k in range(3)]
+    till(P['till'], 90)
+    # The taps: a brass column across a drip tray, four handles.
+    t = Frame(c['x0'] + .2, 3.35, 1, 0); box(t, -.05, .75, -.1, .14, h, h + .015, METAL, 0x8c9092, .6, 'u')
+    for a in (.08, .62): lathe(t, a, 0, h, [(.045, 0), (.03, .03), (.026, .3)], brass, gloss=.9, seg=10, arc=math.pi)
+    box(t, 0, .7, -.045, .045, h + .3, h + .38, METAL, brass, .85)
+    for k, q in enumerate((0x9a1f1a, 0x1f4d7a, 0xd8b04a, 0x24452e)): a = .08 + k * .18; lathe(t, a, .06, h + .22, [(.009, 0), (.012, .1)], 0xc8cccf, gloss=.9, seg=7, arc=math.pi); lathe(t, a, 0, h + .38, [(.01, 0), (.01, .03), (.02, .05), (.026, .2), (.012, .23), (.001, .235)], q, gloss=.7, seg=9, arc=math.pi)
+    # What stands on it.
+    for y, k in ((2.98, .8), (3.62, .05), (4.62, .95), (5.2, .4)): beermat(2.02, y, h, 0xe6dcc0); pint(2.02, y, h + .003, k)
+    for y in (2.72, 4.95): lathe(Frame(1.86, y, 1, 0), 0, 0, h, [(.05, 0), (.085, .045), (.08, .045), (.001, .03)], 0x3a2416, gloss=.5, seg=10, arc=math.pi)
+    [lathe(Frame(1.72 + (k % 3) * .085, 5.45 + (k // 3) * .085, 1, 0), 0, 0, h, [(.028, 0), (.037, .13)], 0xaab2b4, gloss=.95, seg=8, arc=math.pi) for k in range(9)]
+    box(Frame(1.9, 5.82, 1, 0), -.1, .1, -.06, .06, h, h + .11, METAL, 0x303234, .5, 'u')
+    # Behind it: cupboards, a mirror, three lit shelves of bottles between posts, a carved head.
+    b = s['backbar']; fb = Frame(b['x0'], b['d0'], 1, 0); Lb = b['d1'] - b['d0']; box(fb, 0, Lb, 0, .52, 0, .9, LAM, dark, .25, 'bu'); box(fb, -.0, Lb, 0, .55, .9, .95, LAM, 0x8e5a34, .7, 'b'); n = 6
+    for k in range(n): a = k * Lb / n; box(fb, a + .05, a + Lb / n - .05, .52, .54, .1, .82, LAM, oak, .35, 'b'); box(fb, a + Lb / n - .13, a + Lb / n - .1, .54, .57, .55, .7, METAL, brass, .8, 'b')
+    top = 2.36; quad(fb, [(.12, .02, .95), (Lb - .12, .02, .95), (Lb - .12, .02, top), (.12, .02, top)], (0, 1, 0), PLAIN, 0x54483c, .95)
+    for a in (0, Lb / 3 - .05, 2 * Lb / 3 - .05, Lb - .12): box(fb, a, a + (.12 if a in (0, Lb - .12) else .1), 0, .3, .95, top, LAM, oak, .35, 'bu')
+    box(fb, -.0, Lb, 0, .34, top, top + .2, LAM, dark, .35, 'b'); box(fb, 0, Lb, 0, .4, top + .2, top + .25, LAM, 0x8e5a34, .5, 'b'); picture(shift(fb, 0, .34), Lb / 2, top + .1, 1.35, .16, 'boardWine', .004, emit=.25)
+    for k in range(3):
+        a0, a1 = k * Lb / 3 + (.12 if k == 0 else .05), (k + 1) * Lb / 3 - (.12 if k == 2 else .05)
+        for j, z in enumerate((.97, 1.38, 1.8)):
+            if j: box(fb, a0, a1, .02, .25, z - .025, z, LAM, 0x5e3a22, .4, 'blr')
+            quad(fb, [(a0, .024, z + .0), (a1, .024, z + .0), (a1, .024, z + .1), (a0, .024, z + .1)], (0, 1, 0), PLAIN, 0xffa04a, 0, .5); PANELS.append(((.14), b['d0'] + (a0 + a1) / 2, z + .36, .08, a1 - a0, 1.5, warm))
+            row(shift(fb, 0, .22), a0 + .05, a1 - .05, z, .1, .36, BOOZE, r, .18)
+    # The booths, a low lamp over each table, prints between them.
+    for k in range(2):
+        q = s[f'booth{k}']; y0, y1 = q['d0'], q['d1']; Lq = q['x1'] - q['x0']; bench(Frame(q['x1'], y0, 0, 1), Lq, hide, (dark, dark)); bench(Frame(q['x0'], y1, 0, -1), Lq, hide, (dark, dark)); m = (y0 + y1) / 2
+        f = Frame(q['x0'] + .05, m, 0, -1); box(f, 0, Lq - .05, -.33, .33, .71, .76, LAM, 0x8e5a34, .7); box(f, .55, .67, -.06, .06, 0, .71, LAM, dark, .3, 'tu'); box(f, .36, .86, -.2, .2, .0, .05, LAM, dark, .3, 'u')
+        lamp(5.95, m, 1.3, 0x6a3a18, .62, warm); beermat(5.7, m - .16, .76, 0xe6dcc0); pint(5.7, m - .16, .763, .7 if k else .05); beermat(6.05, m + .15, .76, 0x9a2a20); pint(6.05, m + .15, .763, .3); lathe(Frame(6.4, m, 1, 0), 0, 0, .76, [(.04, 0), (.04, .07), (.034, .09)], 0xb05a20, gloss=.7, seg=9, arc=math.pi)
+        if k: g = Frame(W, m, -1, 0); box(g, -.5, .5, 0, .03, 1.42, 2.12, METAL, brass, .8, 'b'); quad(g, [(-.45, .034, 1.47), (.45, .034, 1.47), (.45, .034, 2.07), (-.45, .034, 2.07)], (0, 1, 0), PLAIN, 0x4a4640, 1)
+        else: picture(Frame(W, m, -1, 0), 0, 1.78, .62, .83, 'posterCola', frame=0x1c120c)
+        g = Frame(W, y1 + .05, -1, 0); box(g, -.25, .25, 0, .012, 1.64, 2.08, METAL, 0x8c8a84, .4, 'b'); quad(g, [(-.24, .014, 1.65), (.24, .014, 1.65), (.24, .014, 2.07), (-.24, .014, 2.07)], (0, 1, 0), gloss=.5, cell=['label10', 'label11'][k], uv=[(0, 0), (.5, 0), (.5, 1), (0, 1)])
+    for k in range(4): stool(s[f'stool{k}']['x0'] + .16, s[f'stool{k}']['d0'] + .16, hide)
+    # Lamps along the bar, and small ones let into the ceiling.
+    for x, y, e in ((3.9, 1.35, 5), (3.95, 3.5, 5), (3.95, 5.7, 5), (1.05, 2.6, 3.6), (1.05, 5.0, 3.6), (1.1, 8.1, 4.5), (5.6, 8.1, 4.5)): lathe(Frame(x, y, 0, -1), 0, 0, H - .014, [(.095, 0), (.095, .014)], brass, gloss=.6, seg=12, arc=math.pi); disc_under(x, y, H - .012, .085); PANELS.append((x, y, H - .03, .26, .26, e, (1, .78, .52)))
+    for y in (2.3, 3.7, 5.1): lamp(1.9, y, 1.08, 0x6a3a18, .5, warm)
+    # The pool table under its long shade, a game left standing on it.
+    p = s['pool']; f = Frame(p['x0'], p['d1'], 0, -1); Lp, dq, hp = p['x1'] - p['x0'], p['d1'] - p['d0'], p['h']
+    for a in (.12, Lp - .3):
+        for o in (.12, dq - .3): box(f, a, a + .18, o, o + .18, 0, .5, LAM, dark, .35, 'tu')
+    box(f, .04, Lp - .04, .04, dq - .04, .48, hp - .05, LAM, oak, .4, 't'); rail_ = .12
+    for a0, a1, o0, o1 in ((0, Lp, 0, rail_), (0, Lp, dq - rail_, dq), (0, rail_, rail_, dq - rail_), (Lp - rail_, Lp, rail_, dq - rail_)): box(f, a0, a1, o0, o1, hp - .06, hp, LAM, 0x7a4526, .7)
+    green = 0x1f6b4a; box(f, rail_, Lp - rail_, rail_, dq - rail_, hp - .07, hp - .045, PLAIN, green, 0, 'fblru')
+    for a0, a1, o0, o1 in ((rail_, Lp - rail_, rail_, rail_ + .04), (rail_, Lp - rail_, dq - rail_ - .04, dq - rail_), (rail_, rail_ + .04, rail_ + .04, dq - rail_ - .04), (Lp - rail_ - .04, Lp - rail_, rail_ + .04, dq - rail_ - .04)): box(f, a0, a1, o0, o1, hp - .045, hp - .008, PLAIN, 0x1a5a3e, 0, 'u')
+    for a in (rail_ + .01, Lp / 2, Lp - rail_ - .01):
+        for o in (rail_ + .01, dq - rail_ - .01): disc(f, a, o, hp + .002, .058, 'plain', 0x0a0806, 12, .1)
+    for a, o, q in ((.62, .42, 0xf2eee2), (1.02, .8, 0xd8b020), (1.3, .5, 0x1c3f9a), (1.62, .72, 0xc02018), (1.72, .36, 0x18181a), (1.9, .85, 0x5a2a7a), (1.46, .93, 0xe07018)): lathe(f, a, o, hp - .045, [(.012, 0), (.026, .012), (.03, .03), (.026, .046), (.014, .057), (.001, .06)], q, gloss=.95, seg=9, arc=math.pi)
+    cue = Frame(*f.at(.2, dq - .16, 0)[:2], .34, -.94, hp); box(cue, 0, 1.45, -.011, .011, .004, .026, PLAIN, 0xc89a5c, .7)
+    ax, ay = (p['x0'] + p['x1']) / 2, (p['d0'] + p['d1']) / 2; g = Frame(ax, ay, 0, -1); zl = 1.72
+    for o, no in ((.2, 1), (-.2, -1)): quad(g, [(-.62, o, zl), (.62, o, zl), (.55, o * .4, zl + .2), (-.55, o * .4, zl + .2)][:: no], (0, no, .5), PLAIN, 0x17513a, .5)
+    for a, no in ((.62, 1), (-.62, -1)): quad(g, [(a, .2, zl), (a, -.2, zl), (a * .887, -.08, zl + .2), (a * .887, .08, zl + .2)][:: no], (no, 0, .4), PLAIN, 0x17513a, .5)
+    box(g, -.55, .55, -.08, .08, zl + .19, zl + .21, METAL, brass, .8); quad(g, [(-.58, -.17, zl + .012), (.58, -.17, zl + .012), (.58, .17, zl + .012), (-.58, .17, zl + .012)], (0, 0, -1), PLAIN, 0xffe6bc, 0, 1); PANELS.append((ax, ay, zl - .02, 1.1, .32, 1.35, (1, .84, .6))); [box(g, a - .006, a + .006, -.006, .006, zl + .2, H, METAL, brass, .6, 'tu') for a in (-.45, .45)]
+    # The back wall: the way to the yard, cues in their rack, a glass in neon, the jukebox.
+    fw = Frame(0, D, 0, -1); door(fw, .75, .85, 2.05, 0x4a2c1a); picture(fw, .75, 2.38, .36, .16, 'exit', .03, emit=.5)
+    box(fw, 1.75, 2.75, 0, .05, .55, .62, LAM, oak, .4, 'b'); box(fw, 1.75, 2.75, 0, .05, 1.62, 1.69, LAM, oak, .4, 'b')
+    for k in range(6): a = 1.85 + k * .16; k != 2 and (box(fw, a - .013, a + .013, .05, .076, .6, 1.2, PLAIN, 0x2c1a12, .6, 'bu'), box(fw, a - .009, a + .009, .054, .072, 1.2, 2.02, PLAIN, 0xc89a5c, .6, 'bu'))
+    nx, nz = 3.95, 2.02; pink, blue = 0xff4a6a, 0x48c8ff; neon(fw, [(nx - .33, nz + .3), (nx + .33, nz + .3), (nx, nz - .06), (nx - .33, nz + .3)], blue); neon(fw, [(nx, nz - .06), (nx, nz - .42)], blue); neon(fw, [(nx - .2, nz - .42), (nx + .2, nz - .42)], blue); neon(fw, [(nx + .06, nz + .12), (nx + .3, nz + .5)], pink); n = 10; neon(fw, [(nx + .02 + math.sin(2 * math.pi * k / n) * .055, nz + .14 + math.cos(2 * math.pi * k / n) * .055) for k in range(n + 1)], pink)
+    PANELS.append((nx, D - .16, nz + .1, .7, .1, .5, (.55, .6, 1))); jukebox(s['juke']); PANELS.append(((s['juke']['x0'] + s['juke']['x1']) / 2, s['juke']['d0'] - .12, 1.35, .6, .12, 1.0, (1, .5, .25)))
+    # Darts on the wall by the table.
+    w = Frame(W, 7.55, -1, 0); z = 1.73; box(w, -.42, .42, 0, .03, z - .45, z + .45, LAM, dark, .2, 'b'); wall_ring(w, 0, z, 0, .235, .045, 0x121212, 20); wall_ring(w, 0, z, .02, .17, .05, 0xe6dcc0, 20, 0, 2); wall_ring(w, 0, z, .02, .17, .05, 0x1a1a1a, 20, 1, 2)
+    for r0, r1 in ((.095, .107), (.16, .172)): wall_ring(w, 0, z, r0, r1, .053, 0xb02a20, 20, 0, 2); wall_ring(w, 0, z, r0, r1, .053, 0x1f6b3a, 20, 1, 2)
+    wall_ring(w, 0, z, 0, .02, .054, 0x1f6b3a, 10); wall_ring(w, 0, z, 0, .01, .056, 0xb02a20, 8); picture(w, .85, 1.75, .5, .31, 'signCard', frame=0x1c120c); PANELS.append((W - .5, 7.55, 2.75, .3, .3, 1.1, warm))
     box(WORLD, 5.1, 6.34, -1.35, -.25, .002, .014, PLAIN, 0x2b2a28, 0, 'u')
 
 CLOTH = [0x24262b, 0x3a4658, 0x6a5a48, 0x8a8478, 0xb8ae9c, 0x5a2c28, 0x2f4238, 0x7a8a98, 0xd8d2c4, 0x46382c, 0x9a4a34, 0x2a3a5a, 0xc8a468, 0x50545a]
@@ -494,7 +587,7 @@ if KIND == 'bank':
         for i, f in enumerate(m.f):
             a, b, c = (np.array(m.p[k]) for k in f[:3]); w = np.cross(b - a, c - a)
             if np.dot(w, np.sum([m.n[k] for k in f], 0)) < 0: m.f[i] = f[::-1]
-else: {'deli': deli, 'liquor': liquor, 'diner': diner, 'clothes': clothes, 'guns': guns}[KIND]()
+else: {'deli': deli, 'liquor': liquor, 'diner': diner, 'clothes': clothes, 'guns': guns, 'bar': bar}[KIND]()
 
 # --- the light ------------------------------------------------------------------------------------------------------------------
 bpy.ops.wm.read_factory_settings(use_empty=True); scene = bpy.context.scene
