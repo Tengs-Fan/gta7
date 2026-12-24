@@ -45,7 +45,7 @@ function hue(hex: string): number {
 }
 
 describe('chapter 2 in the registry', () => {
-  it('is one contact row, one missions file and one index line: 12 missions, the first 6 unchanged, and the Lakefront's own after them', () => {
+  it('is one contact row, one missions file and one index line: 12 missions, the first 6 unchanged, and the one of the Lakefront after them', () => {
     const vera = contactById('vera');
     expect(vera).toEqual({ id: 'vera', name: 'Vera Salgado', phoneName: 'Vera Salgado (phone)', color: '#b8e62e', cssClass: 'vera', poiId: 'vera', mapLabel: 'V' });
     expect(CONTACTS.map((c) => c.id)).toEqual(['lou', 'dex', 'vera']);
