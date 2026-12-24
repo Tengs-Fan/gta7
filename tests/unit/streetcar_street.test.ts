@@ -83,15 +83,16 @@ describe("the streetcar's street", () => {
     expect(shelters.length).toBeGreaterThanOrEqual(12);
   });
 
-  it('keeps the doors clear of poles', () => {
+  it('keeps the doors clear of poles and shelters', () => {
     const stops = busStops(w);
     streetcarStops(w, stops)!.forEach((list, k) => {
-      for (const c of list) for (const back of [3, 11.2, 19.4]) {
+      for (const c of list) for (const back of [1, 9.25, 17.2]) {
         const d = trackAt(streetcarLine(roads)![k]!, c.s - back);
-        for (const p of poles) {
+        // (The sign's own post stands a metre from the first door, as at every bus stop.)
+        for (const p of [...poles, ...shelters].filter((q) => q !== layout.props[stops[c.stop]!.prop])) {
           const along = (p.x - d.x) * d.dx + (p.z - d.z) * d.dz;
           const right = (p.z - d.z) * d.dx - (p.x - d.x) * d.dz;
-          expect(Math.abs(along) < 1 && right > 0 && right < 9).toBe(false);
+          expect(Math.abs(along) < (p.kind === 'tramShelter' ? 2.4 : 1) && right > 0 && right < 9).toBe(false);
         }
       }
     });

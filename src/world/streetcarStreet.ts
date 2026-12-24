@@ -53,10 +53,10 @@ const CLEAR = 0.55;
 const CROSSING = 3;
 /** ... and from the line walkers keep to (m): his half width, the post's, and a hand's breadth. */
 const WALKER = 0.75;
-const DOORS = [3, 11.2, 19.4] as const;
+const DOORS = [1, 9.25, 17.2] as const;
 const DOOR_HALF = 1.2;
 /** A shelter's middle stands so far (m) before its sign, between the first two doors, nearest the first of these that has room; its back pane so far behind the kerb. */
-const SHELTER_AT = [7, 6.4, 7.6, 5.8, 8.2] as const;
+const SHELTER_AT = [5.2, 4.7, 5.7, 4.2, 6.2] as const;
 const SHELTER_IN = 1.55;
 /** Where the stops along a track lie farther apart than this (m), the streetcar has one of its own between them, this far from a junction and on a straight. */
 const LONG_GAP = 500;
