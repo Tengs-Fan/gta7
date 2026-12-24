@@ -102,7 +102,10 @@ const CLIPS = {
   sit_chair_idle_neutral_01: { fps: 10, max: 14 }, sit_chair_idle_relaxed_01: { fps: 10, max: 14 },
   sit_down_chair_01: { fps: 15, once: true }, sit_stand_up_chair_01: { fps: 15, once: true },
   crouch_idle: { fps: 10 }, crouch_out: { fps: 15, once: true },
-  // A docker at work: after the start too.
+  // Other ways to walk and to wait, and a docker at work: these come after the start too.
+  walk_slow_01: { fps: 30, late: true }, walk_neutral_03: { fps: 30, late: true }, 'walk_self-assured': { fps: 30, late: true }, walk_stroll_02: { fps: 15, late: true },
+  idle_neutral_04: { fps: 10, max: 14, late: true }, idle_neutral_06: { fps: 10, max: 14, late: true }, idle_waiting_02: { fps: 10, max: 14, late: true },
+  idle_shake_leg_01: { fps: 10, late: true }, idle_touch_face_01: { fps: 10, late: true }, idle_touch_hair_01: { fps: 10, late: true }, idle_dust_01: { fps: 10, late: true },
   work_mid: { fps: 10, max: 11, late: true }, documents_check: { fps: 10, late: true }, idle_stretch_arms_01: { fps: 10, late: true }, try_door_outwards: { fps: 15, late: true },
 };
 /** Whose fingers are kept, half way through: how a hand hangs, and how it holds a phone. */

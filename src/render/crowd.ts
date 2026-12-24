@@ -1101,6 +1101,8 @@ const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0
 const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
 const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
 
+/** How long (s) somebody on his way has his eyes on one thing, or on nothing. */
+const GLANCE = 2.6;
 /** What a docker does by turns, and for how long (s): the places are those of Moves.work. */
 const TASK = { crate: 0, paper: 1, stretch: 2, bar: 3 } as const;
 const WORK: ReadonlyArray<readonly [number, number]> = [[TASK.bar, 6.2], [TASK.crate, 11], [TASK.bar, 6.2], [TASK.stretch, 6.6], [TASK.paper, 14], [TASK.crate, 11]];
@@ -1216,6 +1218,9 @@ export class CrowdView {
   /** Backpacks, handbags, shopping bags and cups (people/carry.ts), what each is out with, and those let fall. */
   private readonly things: Part;
   private readonly loads = new WeakMap<Character, Load>();
+  /** Everybody there is, and whom each on his way has last looked at as they met (glance). */
+  private everyone: readonly Character[] = [];
+  private readonly meets = new WeakMap<Character, { n: number; who: Character | null }>();
   private readonly fallen: Fallen[] = [];
   /** A witness's phone held to his ear (Character.phoneTimer). */
   private readonly phone: Part;
@@ -1996,6 +2001,7 @@ export class CrowdView {
    */
   sync(chars: readonly Character[], camX: number, camZ: number, dt: number, localCharacterId = -1): void {
     this.dt = dt;
+    this.everyone = chars;
     this.nightLight.value = this.night;
     const cam = this.lens.camera;
     const L = this.lensNow;
@@ -3036,9 +3042,53 @@ export class CrowdView {
       a.gaze = 0.9;
       return;
     }
+    if (!at && b && (b.mode === 'wander' || b.mode === 'cross') && a.phone === 0 && c.speed < 2.2) return this.glance(c, b.mode === 'cross' && c.speed < 0.3);
     if (!at || at === c) return;
     // Nobody looks over his shoulder at a passer-by.
     this.lookAt(c, at, speaker ? 1.75 : 1.4);
+  }
+
+  /**
+   * Where the eyes of someone on his way go when nothing is up, a few seconds each: to the face of whoever comes towards
+   * him, into a window or over the street, to the ground before his feet, and half the time just ahead; `kerb`: up and down
+   * the road he is about to cross.
+   */
+  private glance(c: Character, kerb: boolean): void {
+    const a = this.act;
+    const t = this.time / GLANCE + hash(c.id, 101) * 7;
+    const n = Math.floor(t);
+    const r = hash(c.id, n + 200);
+    const aside = (yaw: number, pitch: number, gaze: number) => {
+      a.look.set(Math.sin(c.heading + yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(c.heading + yaw) * Math.cos(pitch));
+      a.gaze = gaze;
+    };
+    if (kerb) return r < 0.65 ? aside(n % 2 ? 1.15 : -1.15, -0.05, 0.85) : undefined;
+    // (Each look over before the next: he does not stare from the one to the other.)
+    if (t - n > 0.35 + 0.6 * hash(c.id, n + 300)) return;
+    if (r < 0.4) {
+      let met = this.meets.get(c);
+      if (!met || met.n !== n) this.meets.set(c, (met = { n, who: this.oncoming(c) }));
+      const { who } = met;
+      if (who && !who.removed && this.lookAt(c, who, 0.9)) return;
+    }
+    if (r < 0.62) aside((hash(c.id, n + 400) < 0.5 ? -1 : 1) * (0.55 + 0.6 * hash(c.id, n + 500)), -0.06, 0.7);
+    else if (r < 0.74) aside(0.1, -0.42, 0.6);
+  }
+
+  /** The nearest who comes towards `c` within a few metres. */
+  private oncoming(c: Character): Character | null {
+    const [sin, cos] = [Math.sin(c.heading), Math.cos(c.heading)];
+    let who: Character | null = null;
+    let near = 9;
+    for (const o of this.everyone) {
+      const dx = o.pos.x - c.pos.x;
+      const dz = o.pos.z - c.pos.z;
+      const ahead = dx * sin + dz * cos;
+      if (o === c || ahead < 2 || ahead > near || Math.abs(dx * cos - dz * sin) > 0.6 * ahead || o.state !== 'normal' || Math.cos(o.heading - c.heading) > 0.2) continue;
+      who = o;
+      near = ahead;
+    }
+    return who;
   }
 
   /** `c` looks `at` someone in the face, if his neck goes round that far (rad). */
