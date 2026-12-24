@@ -8,7 +8,7 @@ import { attractionOf } from '../../world/attractions';
 import { backsOf, partyOf, partyWalls } from '../../world/backs';
 import { BACK_STEPS, type Place } from '../../world/shops';
 import { CURB_H, SIDEWALK_W } from '../../world/constants';
-import { worldX, worldZ, type Frame } from '../../world/frame';
+import { IDENTITY, worldX, worldZ, type Frame } from '../../world/frame';
 import {
   SPECIALS, blockOf, hashInts, rectD, rectW,
   type Block, type Building, type FacadeStyle, type Side, type Tier,
@@ -539,6 +539,8 @@ export function buildBuildings(view: CityView): void {
     const [x, z] = [(j.ax + j.bx) / 2 + j.nx * 0.07, (j.az + j.bz) / 2 + j.nz * 0.07];
     if (Math.hypot(j.bx - j.ax, j.bz - j.az) > 0.16) bar(relief, [x, CURB_H + 0.1, z], [x, j.y1 - 0.1, z], 0.05, [0.12, 0.12, 0.12], 6);
   }
+  // Those are in the world already: what is stood next leaves them alone.
+  relief.stand(IDENTITY);
 
   // A lamp over each garage's door (the header's face, 4.65 m up), lit all night, its light on the apron.
   // The county's barns are garages too, with open doorways and no marker: none for them.

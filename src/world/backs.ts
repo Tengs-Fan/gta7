@@ -108,7 +108,7 @@ function layBacks(layout: CityLayout): Back[] {
         for (let k = 0; k < n; k++) {
           const want = ((k + 0.3 + 0.4 * (((seed >>> (4 * k)) % 16) / 15)) * length) / n;
           // The nearest place to it with open ground before the door, clear of the corners.
-          const at = Array.from({ length: 13 }, (_, i) => want + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.5).find((x) => x > 1.4 && x < length - 1.4 && [0.4, 1.1, BEFORE].every((d) => open(x - 0.6, d) && open(x + 0.6, d)));
+          const at = Array.from({ length: 13 }, (_, i) => want + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.5).find((x) => x > 1.4 && x < length - 1.4 && [0.4, 1.1, BEFORE].every((d) => [-0.6, 0, 0.6].every((o) => open(x + o, d))));
           if (at !== undefined) doors.push(at);
         }
         if (doors.length === 0) continue;
@@ -120,7 +120,11 @@ function layBacks(layout: CityLayout): Back[] {
             // Room to pass before it, no lawn under it, no car parked at it.
             if (![-1, 0, 1].every((k) => [0.3, off + deep, off + deep + 1.6].every((d) => open(x + (k * long) / 2, d)))) return false;
             const p = toWorld(frame, x, off + deep / 2);
-            return !layout.ground.some((g) => g.kind === 'grass' && inPlanRect(g.frame, g.rect, p.x, p.z, 0.8)) && !layout.parking.some((s) => Math.hypot(s.x - p.x, s.z - p.z) < 4);
+            // Among houses the ground is lawn but where a yard is paved.
+            const lawn = block.district === 'hillcrest' || block.district === 'westside';
+            const on = layout.ground.filter((g) => inPlanRect(g.frame, g.rect, p.x, p.z, 0.8));
+            if (on.some((g) => g.kind === 'grass' || g.kind === 'yard') || (lawn && !on.some((g) => g.kind === 'plaza' || g.kind === 'parking'))) return false;
+            return !layout.parking.some((s) => Math.hypot(s.x - p.x, s.z - p.z) < 4);
           };
           dumpster = [2.4, -2.4, 3.4, -3.4, 5, -5].map((d) => doors[0]! + d).find(fits) ?? null;
         }
