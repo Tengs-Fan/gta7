@@ -9,7 +9,7 @@ import { propertyState } from '../../src/sim/properties';
 import type { Sim } from '../../src/sim/sim';
 import { statRows } from '../../src/sim/statRows';
 import { blipKind, blipKindIds, collectBlips, drawBlip, legendRows, MAP_BLIP, MAP_CATEGORIES, type Blip } from '../../src/ui/mapRender';
-import { makeSim, placeInCar } from './helpers';
+import { makeSim, placeInCar, step } from './helpers';
 import { CHAPTER1 } from './story2_helpers';
 
 /** The kinds the map screen adds to collectBlips' (screens/map.ts): you, and the areas it lists from the overlays. */
@@ -21,9 +21,10 @@ function blipsOfEverySim(): Blip[][] {
   const both = (sim: Sim) => out.push(collectBlips(sim, 0, 0, { map: true }), collectBlips(sim, 0.25, 0, {}));
   // A new game: places, shops, Lou's offer, packages and rampages to find, the activities.
   both(makeSim({ ambient: false }));
-  // Dex's offer.
+  // Dex's offer; his own truck by the safehouse (sim/ownCar.ts).
   const dex = makeSim({ ambient: false });
   for (const id of CHAPTER1.slice(0, 5)) dex.progress.markDone(id);
+  step(dex, 0.2);
   both(dex);
   // Packages and a rampage found, both properties bought, Vera's offer; a second player.
   const later = makeSim({ ambient: false });

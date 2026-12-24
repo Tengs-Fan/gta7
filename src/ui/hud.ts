@@ -856,6 +856,12 @@ export class Hud {
       this.setTitleTop('', false);
       return;
     }
+    // In the corner (a scene's title, .aside) it needs no band: the column stands under it (style.css).
+    if (this.el.big!.classList.contains('aside')) {
+      this.setTitleClear('');
+      this.setTitleTop('', false);
+      return;
+    }
     let col = this.el.column!.getBoundingClientRect();
     if (this.el.scanner!.classList.contains('show')) {
       const sc = this.el.scanner!.getBoundingClientRect();

@@ -49,6 +49,8 @@ import { CountryView } from './country';
 import { PropsView } from './props';
 import { Rain, SOFTWARE_RAIN_DROPS } from './rain';
 import { RegattaView } from './regatta';
+import { CarSheet } from './carSheet';
+import { isOwnCar } from '../sim/ownCar';
 import { onDrawn } from './riders';
 import { seaHeightAt, setPilings } from './sea';
 import { buildCoverMap, coverAt, type CoverMap } from './rainCover';
@@ -64,6 +66,7 @@ import { PANEL } from './carPanels';
 import { carModel } from './vehicleModels';
 import { fadeMaterial, freezeVehicleParts, setLampExposure, setVehicleDetail, VehicleView, wearFor } from './vehicleView';
 import { assets } from './assets';
+import { FINITE } from './finite';
 
 export type Quality = QualityTier;
 
@@ -232,7 +235,7 @@ function capBloom(bloom: UnrealBloomPass): void {
   if (!m.fragmentShader.includes(BLOOM_TEXEL) || !m.fragmentShader.includes(BLOOM_MIX)) throw new Error("GameRenderer: the bloom cap no longer applies; check three's LuminosityHighPassShader");
   const knee = BLOOM_KNEE.toFixed(3);
   m.fragmentShader = m.fragmentShader
-    .replace(BLOOM_TEXEL, `${BLOOM_TEXEL}\n\t\t\ttexel.rgb *= min( 1.0, ${BLOOM_CEIL.toFixed(1)} / max( max( texel.r, max( texel.g, texel.b ) ), 1e-4 ) );`)
+    .replace(BLOOM_TEXEL, `${BLOOM_TEXEL}\n\t\t\t${FINITE('texel')}\n\t\t\ttexel.rgb *= min( 1.0, ${BLOOM_CEIL.toFixed(1)} / max( max( texel.r, max( texel.g, texel.b ) ), 1e-4 ) );`)
     .replace(
       BLOOM_MIX,
       `float soft = clamp( v - luminosityThreshold + ${knee}, 0.0, ${(2 * BLOOM_KNEE).toFixed(3)} );\n\t\t\tfloat share = max( soft * soft / ${(4 * BLOOM_KNEE).toFixed(3)}, v - luminosityThreshold ) / max( v, 1e-4 );\n\t\t\tgl_FragColor = vec4( texel.rgb * share, texel.a );`,
@@ -266,6 +269,7 @@ export class GameRenderer {
   readonly country: CountryView;
   /** The Gull Regatta's buoys while one runs. */
   readonly regatta = new RegattaView();
+  private readonly carSheet = new CarSheet();
   /** AzuraLink: the beam, the stations and the train. */
   readonly monorail: MonorailView;
   /** Grenades and molotovs in flight, the throw's aiming arc and molotov fires. */
@@ -417,7 +421,7 @@ export class GameRenderer {
     this.regatta.bindSea(this.env.sea);
     this.monorail = new MonorailView(world);
     this.country = new CountryView(world, this.city, this.props.windUniforms, this.software);
-    this.scene.add(this.activityFx.group, this.sites.group, this.turbines.group, this.turbines.foam.mesh, this.offshore.group, this.regatta.mesh, this.monorail.group, this.country.group);
+    this.scene.add(this.activityFx.group, this.sites.group, this.turbines.group, this.turbines.foam.mesh, this.offshore.group, this.regatta.mesh, this.monorail.group, this.country.group, this.carSheet.mesh);
     // The headlights light the ground in its own shading: every road, pavement, lawn, beach and track, and the crop fields and their plants held under a limit (the software tier paints them).
     // The shop, lobby and house fronts take them too, for their doorways' floors, which were dark rectangles in a pool on the pavement.
     if (!this.software) {
@@ -1214,7 +1218,8 @@ export class GameRenderer {
     const far = this.cameraCtl.mode === 'title' ? Infinity : QUALITY[this.software ? 'low' : this.quality].vehicleDistance;
     const cam = this.cameraCtl.camera.position;
     const plain = (v.owner === 'traffic' || v.owner === 'parked') && !v.destroyed && !v.burning && v.condition >= SMOKE_CONDITION;
-    const hide = plain && (v.pos.x - cam.x) ** 2 + (v.pos.z - cam.z) ** 2 > far * far;
+    // (Nor is there anything to see under a sheet, carSheet.ts.)
+    const hide = v.cover >= 1 || (plain && (v.pos.x - cam.x) ** 2 + (v.pos.z - cam.z) ** 2 > far * far);
     if (hide === this.farHidden.has(view)) return;
     view.group.visible = !hide;
     if (hide) this.farHidden.add(view);
@@ -1506,6 +1511,7 @@ export class GameRenderer {
     if (sim) {
       const lights = lampDarkness(hours, this.weatherDim);
       this.syncVehicles(sim, dt, lights);
+      this.carSheet.sync(sim.vehicles.find(isOwnCar) ?? null, cam.position);
       this.lightSprites.dark = lights;
       this.syncSceneKey(sim, lights);
       this.syncLightSprites(sim, lights);
@@ -1522,12 +1528,14 @@ export class GameRenderer {
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
       this.crowd.boarding.cars = sim.vehicles;
       this.crowd.sync(sim.characters, cam.position.x, cam.position.z, dt, this.me(sim).character.id);
-      this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId);
+      this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId, (c, out) => this.crowd.avatars.feetOf(c, out));
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
       // (Nor does any mark float in a story scene's shots.)
       const filmed = !!sim.missions.scene || !!sim.missions.opening;
-      this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !m.indoors && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
+      // A new player's first job has one mark to go to: the safehouse's rings come after it.
+      const firstJob = sim.missions.active?.def.id === 'wheels';
+      this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !m.indoors && !(firstJob && (m.kind === 'save' || m.kind === 'garage')) && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
       const objectives = filmed ? [] : [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives(), ...callerMarks(sim)];
       // One out on the sea (a regatta gate) stands on its surface, not the seabed.
       this.markers.syncObjectives(objectives, (x, z) => Math.max(WATER_Y + seaHeightAt(this.env.sea, x, z), sim.world.groundHeight(x, z)), this.time);

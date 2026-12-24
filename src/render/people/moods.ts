@@ -7,7 +7,7 @@ export type Mood = Pick<Mien, 'smile' | 'anger' | 'fear' | 'brow'>;
 
 const mood = (smile: number, anger = 0, fear = 0, brow = 0): Mood => ({ smile, anger, fear, brow });
 
-/** As they are: Mama Lou warm, Dex amused, Vera cool, the owner put out, the buyer nervous, the sergeant caught. */
+/** As they are: Mama Lou warm, Dex amused, Vera cool, the owner put out, the buyer nervous, the sergeant caught, Walt at his ease. */
 const NATURE: Readonly<Record<string, Mood>> = {
   'Mama Lou': mood(0.5),
   'Dex Moreau': mood(0.35, 0.1),
@@ -15,6 +15,7 @@ const NATURE: Readonly<Record<string, Mood>> = {
   'The Owner': mood(0, 0.4, 0, 0.2),
   Buyer: mood(0, 0, 0.45, 0.2),
   'The Sergeant': mood(0, 0, 0.75, 0.3),
+  Walt: mood(0.3, 0, 0.1, 0.25),
 };
 
 const PLEASED = mood(0.8, 0, 0, 0.15);
@@ -59,6 +60,9 @@ export const LINES: ReadonlyArray<readonly [begins: string, mood: Mood]> = [
   ['That panel was perfect!', HURT],
   ['That is my pension!', HURT],
   ['You hit a man', FURIOUS],
+  ['Hey! That is my car!', FURIOUS],
+  ['Oh, my knees.', HURT],
+  ["'Happy sixtieth, Walt.'", PLEASED],
 ];
 
 /** The mood of `speaker`, `u` (0..1) of the way through `text`, into `out`; false for someone the story does not know. */

@@ -273,6 +273,7 @@ export class FootShadows {
   readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   count = 0;
   private readonly m = new THREE.Matrix4();
+  private readonly feet = new THREE.Vector4();
   private readonly order: Array<{ c: FootCharacter; d2: number }> = [];
   private readonly entries: Array<{ c: FootCharacter; d2: number }> = [];
 
@@ -306,8 +307,12 @@ export class FootShadows {
     this.mesh.count = 0;
   }
 
-  /** Lays a blob under each of the FOOT_CAPACITY nearest standing characters within FOOT_RANGE (`hiddenId`: none, a scoped player). */
-  update(characters: readonly FootCharacter[], camera: THREE.Vector3, hiddenId = -1): void {
+  /**
+   * Lays a blob under each of the FOOT_CAPACITY nearest standing characters within FOOT_RANGE (`hiddenId`: none, a scoped
+   * player): where the simulation has him, or from one of his feet to the other where `feetOf` knows them as drawn (x, z
+   * of the left, then the right). Whoever steps up to somebody or is on his way through a door is not where he is simulated.
+   */
+  update<C extends FootCharacter>(characters: readonly C[], camera: THREE.Vector3, hiddenId = -1, feetOf?: (c: C, out: THREE.Vector4) => boolean): void {
     const order = this.order;
     order.length = 0;
     let k = 0;
@@ -326,8 +331,18 @@ export class FootShadows {
     const n = Math.min(FOOT_CAPACITY, order.length);
     const s = FOOT_RADIUS * 2;
     for (let i = 0; i < n; i++) {
-      const p = order[i]!.c.pos;
-      this.m.makeScale(s, 1, s).setPosition(p.x, p.y + 0.02, p.z);
+      const c = order[i]!.c;
+      const p = c.pos;
+      const f = this.feet;
+      if (feetOf?.(c as C, f)) {
+        const dx = f.z - f.x;
+        const dz = f.w - f.y;
+        const apart = Math.hypot(dx, dz);
+        const [ux, uz] = apart > 1e-3 ? [dx / apart, dz / apart] : [1, 0];
+        // (Long as the feet are apart, and no wider than round.)
+        const l = s + apart * 0.6;
+        this.m.set(ux * l, 0, -uz * s, (f.x + f.z) / 2, 0, 1, 0, p.y + 0.02, uz * l, 0, ux * s, (f.y + f.w) / 2, 0, 0, 0, 1);
+      } else this.m.makeScale(s, 1, s).setPosition(p.x, p.y + 0.02, p.z);
       this.mesh.setMatrixAt(i, this.m);
     }
     this.count = n;
