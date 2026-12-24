@@ -13,7 +13,7 @@ import { addProp, mkRect, PARAPET_T, rectContains, rectsMinus, type CityLayout, 
 import type { Coast } from '../streets';
 import { riseAt, type Rise } from '../terrain';
 import { buildShoreThings, noShoreThings, type ShoreThings } from './shoreThings';
-import { beachHeight, countyCoast, inlandRects, SHORE_OUT, ShoreField, shelfRects } from './coast';
+import { beachHeight, countyCoast, inlandRects, islandCoast, SHELF_RECTS, SHORE_OUT, ShoreField, shelfRects, type CountyCoast } from './coast';
 import { buildFarms, noFarms, type CountyFarms } from './farms';
 import { buildHills } from './hills';
 import { buildOddities, noOddities, type CountyOddities } from './oddities';
@@ -106,8 +106,10 @@ export interface Country {
   /** The land: axis rectangles, the ground flat (0) inside them. With a drawn coast, the land well inside it. */
   land: readonly Rect[];
   /** The land's edge where the city's plan bends (coast.ts), and the distance to it; on the straight grid the land is its rectangles. */
-  coast: readonly Coast[];
+  coast: readonly CountyCoast[];
   shore: ShoreField | null;
+  /** The box round the islands off the city, which are the county's ground too (their curves come last in `coast`); null where there are none. */
+  isles: Rect | null;
   /** The drawn coast's boulders, stones and reeds (shoreThings.ts). */
   shoreThings: ShoreThings;
   /** The land as the sea's shelf falls away from it: the same with Lake Lomas filled in, which has no shelf. */
@@ -404,12 +406,22 @@ export const COUNTY_PLOTS: readonly CountyPlot[] = [
   { id: 'pinewood', name: 'Pinewood', rect: mkRect(-1770, -520, -1625, 40), kind: 'wild' },
 ];
 
-/** The box round a coast and its beaches, on whole multiples of 16 m. */
-function coastBounds(coast: readonly Coast[]): Rect {
+/** The box round a coast. */
+function boxOf(coast: readonly Coast[]): Rect {
   const p = coast.flatMap((c) => [...c.pts]);
-  const side = (from: 0 | 1, sign: 1 | -1) => sign * Math.ceil((p.reduce((m, v, k) => (k % 2 === from ? Math.max(m, sign * v) : m), -Infinity) + SHORE_OUT) / 16) * 16;
+  const side = (from: 0 | 1, sign: 1 | -1) => sign * p.reduce((m, v, k) => (k % 2 === from ? Math.max(m, sign * v) : m), -Infinity);
   return mkRect(side(0, -1), side(1, -1), side(0, 1), side(1, 1));
 }
+
+/** The box round a coast and its beaches, on whole multiples of 16 m. */
+function coastBounds(coast: readonly Coast[]): Rect {
+  const b = boxOf(coast);
+  const out = (v: number) => Math.ceil((v + SHORE_OUT) / 16) * 16;
+  return mkRect(-out(-b.minX), -out(-b.minZ), out(b.maxX), out(b.maxZ));
+}
+
+/** The north side (z, m) of the box round the islands: four metres off the longest quay, a multiple of 16. */
+const ISLES_NORTH = 640;
 
 /** How far (m) the sea reached west of the city's land before the county: the world's edge was there. */
 const CITY_SEA = 160;
@@ -486,7 +498,7 @@ export function countryGround(country: Country, x: number, z: number): number {
  */
 export function countryFloor(country: Country, x: number, z: number): number {
   const b = country.bounds;
-  if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return SEABED_Y;
+  if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return country.isles && rectContains(country.isles, x, z) ? country.shore!.floor(x, z) : SEABED_Y;
   const inland = rectContains(country.lake, x, z);
   if (country.shore && !inland) return country.shore.floor(x, z);
   let d = landGap(COUNTY_LAND, x, z);
@@ -555,13 +567,18 @@ export function buildCountry(layout: CityLayout): void {
   const graph = countryGraph(layout, COUNTRY_ROADS);
   const coast = layout.shape ? countyCoast() : [];
   const bounds = coast.length ? coastBounds(coast) : COUNTY_BOUNDS;
-  const shore = coast.length ? new ShoreField(coast, bounds) : null;
+  const offshore = coast.length && layout.plan.islands ? islandCoast(layout.plan.islands) : [];
+  // North only as far as the harbour's middle: the city's quays have their own shore.
+  const isles = offshore.length ? { ...coastBounds(offshore), minZ: ISLES_NORTH } : null;
+  const sound = isles && new ShoreField(offshore, isles);
+  const shore = coast.length ? new ShoreField(coast, bounds, sound) : null;
   layout.country = {
-    land: shore ? inlandRects(shore, LAKE_RECTS) : COUNTY_LAND,
-    coast,
+    land: shore ? [...inlandRects(shore, LAKE_RECTS), ...(sound ? inlandRects(sound, []) : [])] : COUNTY_LAND,
+    coast: [...coast, ...offshore],
     shore,
+    isles,
     shoreThings: noShoreThings(),
-    shelf: shore ? shelfRects(shore) : COUNTY_SHELF,
+    shelf: shore ? [...shelfRects(shore, SHELF_RECTS - offshore.length), ...offshore.map((c) => boxOf([c]))] : COUNTY_SHELF,
     lake: LAKE,
     bounds,
     roads: COUNTRY_ROADS,
@@ -663,7 +680,9 @@ export function noCountry(): Country {
   return {
     land: [],
     coast: [],
-    shore: null, shoreThings: noShoreThings(),
+    shore: null,
+    isles: null,
+    shoreThings: noShoreThings(),
     shelf: [],
     lake: mkRect(0, 0, 0, 0),
     bounds: mkRect(0, 0, 0, 0),

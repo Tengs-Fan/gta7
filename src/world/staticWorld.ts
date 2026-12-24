@@ -17,6 +17,7 @@ import { cemeteryWall, type WallPiece } from './cemeteryWall';
 import { PARK_LAMP, parkLamps, type ParkLamp } from './parkLamps';
 import { RoadNetwork } from './roads';
 import { SidewalkGraph } from './sidewalks';
+import { insideLoop } from './outline';
 import type { StreetPlan } from './streets';
 import { addBank, addPlace, carve, Places, type Place, type BankLocks } from './shops';
 import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './terrain';
@@ -474,6 +475,8 @@ export class StaticWorld {
    */
   private countyZone(x: number, z: number): string {
     const country = this.layout.country;
+    const isle = this.layout.plan.islands?.find((i) => insideLoop(i.pts, x, z));
+    if (isle) return isle.name;
     const plot = plotAt(country, x, z);
     if (countryGround(country, x, z) > WATER_Y) return plot?.name ?? (inValley(x, z) ? VALLEY_NAME : COUNTY_NAME);
     return plot?.id === 'lake' ? plot.name : 'San Azura Bay';

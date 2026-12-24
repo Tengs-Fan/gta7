@@ -46,7 +46,7 @@ export interface Drawing {
   south: readonly Shore[];
   drives: readonly (readonly Corner[])[];
   /** What a plan may have besides: see StreetPlan. */
-  extras?: Pick<StreetPlan, 'valley' | 'islands'>;
+  extras?: Pick<StreetPlan, 'valley' | 'islands' | 'southSea'>;
 }
 
 /** The line that is water, and how wide. */

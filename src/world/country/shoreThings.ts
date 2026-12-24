@@ -5,7 +5,7 @@
 
 import { Rng } from '../../core/rng';
 import type { AttractionSolid } from '../attractions';
-import { addProp, mkRect, type CityLayout } from '../layout';
+import { addProp, mkRect, rectContains, type CityLayout, type Rect } from '../layout';
 import { BANK, ShoreField, wetShore } from './coast';
 import type { PassRock } from './hills';
 import { CAUSEWAY, BRIDGE, countryGround } from './index';
@@ -48,7 +48,7 @@ export function buildShoreThings(layout: CityLayout): void {
     rocks.push(rock);
     solids.push({ rect: mkRect(x - size * 0.68, z - size * 0.68, x + size * 0.68, z + size * 0.68), y0: y - 0.2, y1: y + size * 0.75, tag: 'rock', round: true });
   };
-  country.coast.forEach(({ pts: p }, curve) => {
+  for (const { pts: p, islet } of country.coast) {
     let left = 0;
     for (let k = 0; k < p.length; k += 2) {
       const [ax, az, bx, bz] = [p[k]!, p[k + 1]!, p[(k + 2) % p.length]!, p[(k + 3) % p.length]!];
@@ -65,22 +65,23 @@ export function buildShoreThings(layout: CityLayout): void {
           const along = rng.range(-1, 1);
           return [x + ox * out - oz * along, z + oz * out + ox * along];
         };
-        // The marsh's islets are rock and reeds by turns.
-        const wet = wetShore(x, z) > 0.6;
-        const rocky = curve > 0 ? curve === 2 || curve === 4 : !wet && rockyShore(x, z);
+        // The lagoons between the islands are wet ground too, where their shore is not rock.
+        const lagoon = country.isles !== null && rectContains(country.isles, x, z) && !rockyShore(x, z);
+        const wet = lagoon || wetShore(x, z) > 0.6;
+        const rocky = islet ? islet === 'rocks' : !wet && rockyShore(x, z);
         if (s < BANK && rocky) {
           // Heaped by the waterline, the big ones first; a few on the grass above.
           if (rng.chance(0.62)) stone(...by(water * 0.45 + 4 * rng.next() ** 1.5 - 1.2), 0.9 + 0.8 * rng.next() ** 1.4 + (rng.chance(0.1) ? 0.6 : 0));
           for (let n = rng.int(0, 2); n > 0; n--) stone(...by(rng.range(-0.8, water + 2.5)), rng.range(0.25, 0.75));
           if (rng.chance(0.05)) stone(...by(rng.range(-5, -1.5)), rng.range(0.9, 1.3));
-        } else if (s < BANK && !wet && curve === 0) {
+        } else if (s < BANK && !wet && !islet) {
           if (rng.chance(0.06)) stone(...by(rng.range(water * 0.6, water + 2)), rng.range(0.4, 1.2));
           if (rng.chance(0.62)) {
             const [bush, at] = by(rng.range(-6.5, water * 0.55));
             if (Math.sin(bush * 0.11) + Math.sin(at * 0.13 + 1) > -0.7) addProp(layout, 'bush', bush, at, rng.range(0, Math.PI * 2), rng.range(0.5, 1.05), ground(bush, at));
           }
         } else if (s < 0.5 && rng.chance(0.1)) stone(...by(rng.range(water * 0.7, water + 3)), rng.range(0.3, 1.1));
-        if (wet && !(curve > 0 && (rocky || s > BANK)) && Math.sin(x * 0.09 + 1) + Math.sin(z * 0.11) > -1.1) {
+        if (wet && !((islet && rocky) || ((islet || lagoon) && s > BANK)) && Math.sin(x * 0.09 + 1) + Math.sin(z * 0.11) > -1.1) {
           for (let n = rng.int(2, 5); n > 0; n--) {
             const [rx, rz] = by(water * 0.65 + 4 * rng.next());
             const y = ground(rx, rz);
@@ -91,5 +92,20 @@ export function buildShoreThings(layout: CityLayout): void {
       }
       left -= len;
     }
-  });
+  }
+  if (country.isles) plantIslands(layout, country.isles, rng);
+}
+
+/** Groves of old trees on the islands, open lawn between them, clear of the sand. */
+function plantIslands(layout: CityLayout, isles: Rect, rng: Rng): void {
+  const { country } = layout;
+  const step = 9;
+  for (let z = isles.minZ; z < isles.maxZ; z += step) {
+    for (let x = isles.minX; x < isles.maxX; x += step) {
+      const [px, pz] = [x + rng.range(0, step - 3), z + rng.range(0, step - 3)];
+      const grove = Math.sin(px * 0.031 + 1.4 * Math.sin(pz * 0.027)) + Math.sin(pz * 0.043 + 0.9);
+      if (grove < 0.25 || rng.chance(0.25) || country.shore!.at(px, pz) > -5 || country.shore!.sand(px, pz) > -4) continue;
+      addProp(layout, rng.chance(0.8) ? 'tree' : 'bush', px, pz, rng.range(0, Math.PI * 2), rng.range(0.85, 1.35), countryGround(country, px, pz));
+    }
+  }
 }

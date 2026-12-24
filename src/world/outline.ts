@@ -477,3 +477,24 @@ export function shoreCurve(c: readonly Shore[], step = 8): { pts: number[]; edge
   }
   return { pts, edge };
 }
+
+/** A smooth closed curve through the corners of a loop, a point every `step` m or so. */
+export function closedCurve(loop: ReadonlyArray<readonly [number, number]>, step: number): Float64Array {
+  const at = (k: number): Shore => [...loop[(k + loop.length) % loop.length]!, 'rock'];
+  // Each stretch by itself, with the corner before it and the one after for its tangents.
+  return Float64Array.from(loop.flatMap((_, k) => {
+    const { pts } = shoreCurve([at(k - 1), at(k), at(k + 1), at(k + 2)], step);
+    const count = (a: Shore, b: Shore) => 2 * Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+    const from = count(at(k - 1), at(k));
+    return pts.slice(from, from + count(at(k), at(k + 1)));
+  }));
+}
+
+/** Whether (x, z) is inside the loop. */
+export function insideLoop(p: Float64Array, x: number, z: number): boolean {
+  let inside = false;
+  for (let k = 0, j = p.length - 2; k < p.length; j = k, k += 2) {
+    if (p[k + 1]! > z !== p[j + 1]! > z && x < p[k]! + ((p[j]! - p[k]!) * (z - p[k + 1]!)) / (p[j + 1]! - p[k + 1]!)) inside = !inside;
+  }
+  return inside;
+}

@@ -676,7 +676,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityP
     // The north sea reaches 384 m further, out past Turbine Row: exactly 32 cells of the StaticGrid, so every collider
     // keeps its cell boundaries.
     worldMinZ: cityMinZ - PROMENADE_W - 544,
-    worldMaxZ: cityMaxZ + PROMENADE_W + 160,
+    worldMaxZ: cityMaxZ + PROMENADE_W + 160 + (plan.southSea ?? 0),
   };
 
   const layout: CityLayout = {
