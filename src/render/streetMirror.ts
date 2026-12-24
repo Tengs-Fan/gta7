@@ -35,7 +35,12 @@ float streetHash( float n ) { return fract( sin( n * 12.9898 ) * 43758.5453 ); }
 vec3 streetSeen( const in vec3 level, const in vec3 normal, const in vec3 viewDir, const in float rough ) {
   // (A matt surface shows no picture, and on Medium looks none up: interiorLight, mattReflection.)
   if ( rough > 0.5 ) return level;
-  if ( streetMirror < 0.5 ) return streetRaw;
+  if ( streetMirror < 0.5 ) {
+    // (A probe's sky is the bare blue one, without the haze and cloud of the scene's map: on red paint it went violet.)
+    float up = transformDirectionByInverseViewMatrix( reflect( - viewDir, normal ), viewMatrix ).y;
+    float blue = smoothstep( 1.1, 1.8, streetRaw.b / max( streetRaw.r, 1e-4 ) ) * smoothstep( 0.0, 0.25, up );
+    return mix( streetRaw, dot( streetRaw, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( 0.97, 1.0, 1.05 ), 0.8 * blue );
+  }
   // (Under a roof the light is a fraction of the sky's, and no sky is seen.)
   vec3 sky = min( streetRaw, level * 10.0 );
   vec3 r = transformDirectionByInverseViewMatrix( reflect( - viewDir, normal ), viewMatrix );

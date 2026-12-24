@@ -61,6 +61,13 @@ The panes mirror the sky at half its colour (`glassLight`): at its full blue, a 
 The riders in front of an authored car sit with their eyes at 60 % of the side window beside them (`seatFor`, at most 0.35 m over its sill), under the modelled roof (`roofOver`), leaning back in a low car, the wheel's rim below their eyes; the rear row and the procedural cars keep the shoulders just over the waistline.
 Some cars on High start with a film of road dust (`dustOf`: none on four in five, 0.2 or 0.4 on the rest, by a hash of the id); from there the dirt changes as they are driven (below).
 
+#### The streetcar
+
+Its three sections are models of our own (`scripts/assets/cars/streetcar.py`) drawn as the other cars are.
+`StreetcarJoints` (`streetcarParts.ts`) adds one skinned mesh a train for the bellows and the door leaves, one for the doors' glass, and far off at night one for the lit windows.
+`StreetcarRiders` (`people/streetcarRiders.ts`) seats a few people near the camera, the same ones for the same train; they are drawn only, and those the simulation puts on at a stop walk to a seat among them.
+A reflection probe sees the bare blue sky without the haze and cloud of the scene's own map, so what a probe shows above the horizon loses most of its blue (`streetMirror.ts`): red paint went violet under it.
+
 #### Crashes, scrapes and dirt
 
 All of it is drawing: `carWear.ts` keeps one `CarWear` per vehicle on this machine, fed by the dents, the condition and the `scrape` event the simulation already sends, and nothing goes back.

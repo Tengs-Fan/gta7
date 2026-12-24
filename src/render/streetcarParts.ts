@@ -26,7 +26,9 @@ const WINDOWS = [[-3.72, 1.9], [-2.42, 2.42], [-1.9, 3.72]] as const;
 
 const RED = new THREE.Color(0x8e1218);
 const BLACK = new THREE.Color(0x0d0e10);
-const RUBBER = new THREE.Color(0x24262a);
+/** The bellows' two sides of a fold: worn grey fabric, that shows its pleats in the shade between two sections. */
+const FOLD = new THREE.Color(0x3a3d42);
+const RUBBER = new THREE.Color(0x64686e);
 const FLOORING = new THREE.Color(0x4a4d50);
 const YELLOW = new THREE.Color(0xd8a21c);
 
@@ -143,7 +145,7 @@ function bellows(skin: Skin, k: 0 | 1): void {
   };
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < ring.length; j++) {
-      skin.quad([p(i, j), p(i, j + 1), p(i + 1, j + 1), p(i + 1, j)], (c) => [k, share(c === 0 || c === 1 ? i : i + 1)], i % 2 ? RUBBER : BLACK);
+      skin.quad([p(i, j), p(i, j + 1), p(i + 1, j + 1), p(i + 1, j)], (c) => [k, share(c === 0 || c === 1 ? i : i + 1)], i % 2 ? RUBBER : FOLD);
     }
   }
   for (let i = 0; i < 6; i++) {
