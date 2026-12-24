@@ -671,8 +671,8 @@ export class CanyonLight {
  */
 export class CanyonFrame {
   readonly probe = new THREE.LightProbe();
-  /** The hemisphere fill's sky colour x intensity (moonlight, lightning). */
-  readonly fill = this.probe.sh.coefficients[0]!;
+  /** x: how much of the sun's or the moon's disc is behind cloud: its light still falls, from all over the deck, but nothing mirrors the disc. */
+  readonly veil = this.probe.sh.coefficients[0]!;
   /** The sun's irradiance on a surface facing it. */
   readonly sun = this.probe.sh.coefficients[1]!;
   /** x: the lamps' strength (their slabs hold unit sources of their own colour); y: the share of the shops still lit; z: how much more of the light about a surface turned up gets than one on edge (under High). */
@@ -708,7 +708,7 @@ uniform highp sampler3D gta7Canyon;
 #else
 #define GTA7_WAY 2.0
 #endif
-#define GTA7_FILL lightProbe[ 0 ]
+#define GTA7_VEIL lightProbe[ 0 ].x
 #define GTA7_SUN lightProbe[ 1 ]
 #define GTA7_LAMPS lightProbe[ 2 ]
 #define GTA7_MODE lightProbe[ 3 ]

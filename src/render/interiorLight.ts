@@ -230,6 +230,7 @@ function patchChunk(name: keyof typeof THREE.ShaderChunk, find: string, add: str
  * is out is passed over, and one that does not reach the pixel is not shaded; the picture is the same. So with the sun:
  * a surface turned from it takes no shadow taps, and one in full shade no surface maths. Not under a clear coat (whose
  * normal is another), nor where a material counts light from any side (GTA7_ALL_SIDES: people at night, the sea's crests).
+ * And a disc behind cloud is mirrored by nothing (GTA7_VEIL, canyonLight.ts): no glitter on a sea in the rain.
  */
 export function skipUnlit(begin: string): string {
   const re = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
@@ -251,7 +252,15 @@ export function skipUnlit(begin: string): string {
     #if !defined( USE_CLEARCOAT ) && !defined( GTA7_ALL_SIDES )
       directLight.visible = dot( geometryNormal, directLight.direction ) > 0.0;
     #endif`)
-    .replace(re, `if ( directLight.visible && directLight.color != vec3( 0.0 ) ) {\n\t\t${re}\n\t\t}`) + out.slice(end);
+    .replace(re, `if ( directLight.visible && directLight.color != vec3( 0.0 ) ) {
+    #if defined( USE_LIGHT_PROBES ) && defined( STANDARD )
+      vec3 gta7Mirrored = reflectedLight.directSpecular;
+    #endif
+    ${re}
+    #if defined( USE_LIGHT_PROBES ) && defined( STANDARD )
+      reflectedLight.directSpecular = mix( reflectedLight.directSpecular, gta7Mirrored, GTA7_VEIL );
+    #endif
+    }`) + out.slice(end);
 }
 
 const IBL_RADIANCE = 'vec3 iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );';
