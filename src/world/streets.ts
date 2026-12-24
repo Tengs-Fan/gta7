@@ -101,6 +101,8 @@ export interface StreetPlan {
   arches?: ReadonlyArray<{ j: number; half: number; rise: number }>;
   /** Green islands off the coast, reached by water: clockwise, a point every 3 m, `sandy` how much of their shore is sand (0 to 1, the county's is 0.66). */
   islands?: ReadonlyArray<{ name: string; pts: Float64Array; sandy: number }>;
+  /** The middle of a headland left to itself: a track of trodden earth along it, thickets and groves on either side. */
+  wild?: Float64Array;
   /** How much further (m) than the grid's the world reaches south: whole cells of the StaticGrid (12 m). */
   southSea?: number;
   /** The landmarks (sights.ts): each on the block over its cell, before the street on the side it fronts. */

@@ -105,6 +105,8 @@ export const LAKEFRONT: Drawing = {
       { rect: mkRect(0, 634, 4, 660), boat: 'speedboat' },
       { rect: mkRect(16, 674, 20, 722), boat: 'dinghy' },
     ],
+    // The spit, from the end of Ocean Dr to its tip.
+    wild: Float64Array.of(606, 556, 640, 588, 676, 628, 672, 690, 686, 740, 700, 800, 692, 850, 682, 880, 692, 925, 684, 960, 664, 995),
     mountainsFrom: (150 * Math.PI) / 180,
     islands: ISLANDS.map(({ name, sandy, shore }) => ({ name, sandy, pts: closedCurve(shore, 3) })),
   },

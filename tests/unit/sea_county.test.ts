@@ -2,6 +2,8 @@
 // CPU twins against main's frozen copies round the city, the waterline against baseGround, the shallows' colour, no quay
 // foam off the beaches, the uniforms the sea reads, and the surf heard on the county's land (audio/ambience.ts).
 
+import { StaticWorld } from '../../src/world/staticWorld';
+import { streetPlan } from '../../src/world/streetPlan';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ambienceTargets, countyCoast, shoreInfo, type AmbienceInput } from '../../src/audio/ambience';
@@ -233,7 +235,7 @@ describe('the county\'s beaches as the sea draws them', () => {
     expect(count(SHORE_GLSL, /texture/g)).toBe(2);
     expect(count(SHORE_GLSL, /textureLod\( ?uCountyDepth/g)).toBe(1);
     // Its definition and seaDepthAt's call; seaDepthAt is only defined here, and called once by each sea's fragment.
-    expect(count(SHORE_GLSL, /seaCountyDepth\(/g)).toBe(2);
+    expect(count(SHORE_GLSL, /seaCountyAt\(/g)).toBe(2);
     expect(count(SHORE_GLSL, /seaDepthAt\(/g)).toBe(1);
     const u = seaUniforms();
     const mat = new THREE.MeshStandardMaterial();
@@ -248,6 +250,28 @@ describe('the county\'s beaches as the sea draws them', () => {
     expect(soft.uniforms.uCountyBox).toBe(u.uCountyBox);
   });
 
+  it('knows the open coast from the marsh and the river on the plan', () => {
+    const c = countyShore(new StaticWorld(undefined, streetPlan()).layout.country);
+    const { box } = c;
+    // The mean over the waterline within r m of a place.
+    const near = (x: number, z: number, r: number): number => {
+      let [sum, k] = [0, 0];
+      c.depth.forEach((d, q) => {
+        const px = box.minX + ((q % COUNTY_TEXELS_X) * (box.maxX - box.minX)) / (COUNTY_TEXELS_X - 1);
+        const pz = box.minZ + (Math.floor(q / COUNTY_TEXELS_X) * (box.maxZ - box.minZ)) / (COUNTY_TEXELS_Z - 1);
+        if (d < 0 || d > 0.6 || Math.hypot(px - x, pz - z) > r) return;
+        sum += c.open[q]!;
+        k++;
+      });
+      expect(k, `${x} ${z}`).toBeGreaterThan(20);
+      return sum / k;
+    };
+    const places = { marsh: near(-945, 450, 60), river: near(-1190, -440, 50), cove: near(-2230, 185, 40), west: near(-2320, -40, 60), south: near(-1700, 595, 60), north: near(-1540, -620, 60) };
+    expect(places.marsh, JSON.stringify(places)).toBeLessThan(0.4);
+    expect(places.river).toBeLessThan(0.6);
+    for (const p of ['west', 'south', 'north'] as const) expect(places[p], JSON.stringify(places)).toBeGreaterThan(0.85);
+  });
+
   it('setCountyShore uploads the map as bilinear half floats and the box and land the shader reads', () => {
     const u = seaUniforms();
     // Before it, no county: the box lies far away.
@@ -257,13 +281,16 @@ describe('the county\'s beaches as the sea draws them', () => {
     const tex = u.uCountyDepth.value!;
     expect(tex).toBeInstanceOf(THREE.DataTexture);
     expect([tex.image.width, tex.image.height]).toEqual([COUNTY_TEXELS_X, COUNTY_TEXELS_Z]);
-    expect(tex.format).toBe(THREE.RedFormat);
+    expect(tex.format).toBe(THREE.RGFormat);
     expect(tex.type).toBe(THREE.HalfFloatType);
     expect(tex.magFilter).toBe(THREE.LinearFilter);
     expect(tex.minFilter).toBe(THREE.LinearFilter);
     expect(tex.generateMipmaps).toBe(false);
     const half = tex.image.data as Uint16Array;
-    for (let i = 0; i < half.length; i += 997) expect(THREE.DataUtils.fromHalfFloat(half[i]!)).toBe(county.depth[i]!);
+    for (let i = 0; i < county.depth.length; i += 997) {
+      expect(THREE.DataUtils.fromHalfFloat(half[2 * i]!)).toBe(county.depth[i]!);
+      expect(THREE.DataUtils.fromHalfFloat(half[2 * i + 1]!)).toBeCloseTo(county.open[i]!, 2);
+    }
     const box = county.box;
     const v = u.uCountyBox.value;
     expect([v.x, v.y]).toEqual([box.minX, box.minZ]);

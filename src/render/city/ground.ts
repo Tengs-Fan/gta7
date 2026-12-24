@@ -286,11 +286,16 @@ export function buildGround(view: CityView): void {
     else put(prom, 0, (p) => [...NO_EDGE, p.a, p.d, p.d + p.left, 0]);
   }
   // The paths over the greens by the bays, slabs as the walk they lead to.
-  for (const { pts, width } of greenPaths(layout)) {
+  for (const { pts, width, track } of greenPaths(layout)) {
     const way = new Curve(pts);
     for (let k = 0; k + 1 < way.n; k++) {
       const v = (s: number, d: number): FlatVertex => ({ ...way.at(s, d), a: view.software ? NO_EDGE : [...NO_EDGE, s, PATH_SLABS + d, PATH_SLABS + 99, 0] });
       const [s0, s1] = [way.s[k]!, way.s[k + 1]!];
+      if (track) {
+        const e = (s: number, d: number): FlatVertex => ({ ...way.at(s, d), a: [d + width / 2, width / 2 - d, NO_EDGE[2]!, NO_EDGE[3]!] });
+        patch('dirt').face([e(s0, -width / 2), e(s1, -width / 2), e(s1, width / 2), e(s0, width / 2)], y + 0.012);
+        continue;
+      }
       (view.software ? plaza : prom).face([v(s0, -width / 2), v(s1, -width / 2), v(s1, width / 2), v(s0, width / 2)], y + 0.012);
     }
   }
