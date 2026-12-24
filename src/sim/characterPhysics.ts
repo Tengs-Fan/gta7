@@ -7,7 +7,7 @@ import { GRAVITY, SWIM_DEPTH, WATER_Y } from '../world/constants';
 import type { StaticWorld } from '../world/staticWorld';
 import type { Character, Vehicle } from './entities';
 import { gaitPhaseStep } from './pose';
-import { vehicleObb } from './vehiclePhysics';
+import { slip, vehicleObb } from './vehiclePhysics';
 
 /** The highest step (m) a character on foot walks up; higher ground stops him (the side of a deck from the sand). */
 export const MAX_STEP = 0.55;
@@ -66,6 +66,8 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
   }
   const world = host.world;
   const controllable = c.state === 'normal' || c.state === 'swimming';
+  const down = c.onGround && c.state !== 'swimming' ? world.slideAt(c.pos.x, c.pos.z) : null;
+  const slid = down ? c.vel.x * down.x + c.vel.z * down.z : 0;
 
   if (controllable) {
     const top = c.staggerTimer > 0 && !c.isPlayer ? 0 : c.state === 'swimming' ? Math.min(c.moveSpeed, c.isPlayer ? SWIM_SPEED : NPC_SWIM_SPEED) : c.moveSpeed;
@@ -83,7 +85,7 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
       c.vel.x += (dvx / dl) * md;
       c.vel.z += (dvz / dl) * md;
     }
-    if (c.wantJump && c.onGround && c.state === 'normal') {
+    if (c.wantJump && c.onGround && !down && c.state === 'normal') {
       c.vel.y = 7.4;
       c.onGround = false;
     }
@@ -93,6 +95,7 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
     c.vel.x *= k;
     c.vel.z *= k;
   }
+  if (down) slip(c.vel, down, slid, dt);
   c.wantJump = false;
   c.crouch = moveTowards(c.crouch, c.crouching && c.state === 'normal' && c.onGround ? 1 : 0, CROUCH_RATE * dt);
 

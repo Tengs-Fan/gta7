@@ -1343,7 +1343,7 @@ export class PedSystem {
         const sx = Math.sin(ang + turn);
         const sz = Math.cos(ang + turn);
         let dry = true;
-        for (const d of FLEE_PROBES) if (!open(sim.world.groundHeight(c.pos.x + sx * d, c.pos.z + sz * d))) dry = false;
+        for (const d of FLEE_PROBES) if (!open(sim.world.groundHeight(c.pos.x + sx * d, c.pos.z + sz * d)) || sim.world.slideAt(c.pos.x + sx * d, c.pos.z + sz * d)) dry = false;
         if (dry) {
           tx = c.pos.x + sx * 6;
           tz = c.pos.z + sz * 6;

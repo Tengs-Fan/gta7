@@ -46,7 +46,7 @@ export interface Drawing {
   south: readonly Shore[];
   drives: readonly (readonly Corner[])[];
   /** What a plan may have besides: see StreetPlan. */
-  extras?: Pick<StreetPlan, 'hill' | 'valley' | 'arches' | 'islands' | 'southSea' | 'jetties' | 'mountainsFrom' | 'wild' | 'sights' | 'quays' | 'quarters' | 'distillery' | 'courts' | 'streetcar'>;
+  extras?: Pick<StreetPlan, 'hill' | 'bluffs' | 'spur' | 'valley' | 'arches' | 'islands' | 'southSea' | 'jetties' | 'mountainsFrom' | 'wild' | 'sights' | 'quays' | 'quarters' | 'distillery' | 'courts' | 'streetcar'>;
 }
 
 /** The line that is water, and how wide. */
@@ -321,7 +321,7 @@ export function drawPlan(d: Drawing): CityPlan {
 }
 
 /** San Azura's own drawing; another plan may start from it. */
-export const BEND: Drawing = { name: 'bend', v: V, h: H, drowned: DROWNED, superblocks: SUPERBLOCKS, seas: SEAS, north: SHORE_NORTH, south: SHORE_SOUTH, drives: DRIVES };
+export const BEND: Drawing = { name: 'bend', v: V, h: H, drowned: DROWNED, superblocks: SUPERBLOCKS, seas: SEAS, north: SHORE_NORTH, south: SHORE_SOUTH, drives: DRIVES, extras: { spur: [92, -677, 18] } };
 
 let plan: CityPlan | null = null;
 

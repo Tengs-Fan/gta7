@@ -5,6 +5,7 @@
 // adds them to baseGround, tests lines of sight against them (as combat does shots) and buries sight cores in them for
 // the rays that know only the collider grid, and the renderers draw the ground, the cliffs and the sign.
 
+import { bluffsOf, SLIDES, type Bluffs } from './bluffs';
 import { CURB_H } from './constants';
 import type { CityLayout, Rect } from './layout';
 import { nearestOnLine, OutlineIndex } from './outline';
@@ -31,8 +32,12 @@ export interface Rise {
   bounds: Rect;
   /** Climb: the land it covers (a headland's rects), 0 off it. A bell or a ridge covers its whole bounds (none listed). */
   within: Rect[];
-  /** Head: its heights (m) at the points HEAD_STEP m apart over its bounds, row by row from minZ, each row from minX. */
-  field?: { nx: number; nz: number; h: Float32Array };
+  /** Head: its heights (m) at the points `step` m apart over its bounds, row by row from minZ, each row from minX. */
+  field?: { step: number; nx: number; nz: number; h: Float32Array };
+  /** Head: the land it stands on. Its lattice runs on a little over the water, where there is nothing. */
+  land?: OutlineIndex;
+  /** Head: the bluffs on its seaward side, and which of the drawn ground's cells (HEAD_STEP m) they cover. */
+  steep?: { bluffs: Bluffs; cells: Uint8Array };
   /** Ridge: its west run, and the runs (m) over which its crest falls away at the north and the south end. */
   runs?: { west: number; north: number; south: number };
   /**
@@ -59,8 +64,9 @@ const BLUFF = { name: 'Azura Point', run: 72, height: 10 } as const;
 const HEAD = { run: 84, brow: [21, 5], scarp: [0.09, 0.07] } as const;
 /** How far (m) from the sea the hill is level: what stands on its top keeps this far in. */
 export const HEAD_BROW = HEAD.brow[0] + HEAD.brow[1];
-/** The lattice (m) of a head's heights, which is the drawn ground's own (render/city/shoreLand.ts). */
+/** The lattice (m) of a head's heights, which is the drawn ground's own (render/city/shoreLand.ts), and the finer one of bluffs. */
 const HEAD_STEP = 2;
+export const BLUFF_STEP = 1;
 
 /** The sight cores: one box per CORE_STEP m of rise from 1 m up, buried CORE_COVER m deep and inset CORE_INSET m. */
 const CORE_STEP = 2;
@@ -133,9 +139,9 @@ function climbAt(r: Rise, x: number, z: number): number {
 }
 
 function headAt(r: Rise, x: number, z: number): number {
-  const { nx, nz, h } = r.field!;
-  const u = (x - r.bounds.minX) / HEAD_STEP;
-  const v = (z - r.bounds.minZ) / HEAD_STEP;
+  const { step, nx, nz, h } = r.field!;
+  const u = (x - r.bounds.minX) / step;
+  const v = (z - r.bounds.minZ) / step;
   const i = Math.min(nx - 2, Math.floor(u));
   const j = Math.min(nz - 2, Math.floor(v));
   const [a, b, k] = [u - i, v - j, j * nx + i];
@@ -148,13 +154,17 @@ function headRise(layout: CityLayout, box: Rect): Rise {
   const [land, shore] = layout.coast.map((c) => [new OutlineIndex([c.pts]), c.pts] as const).find(([o]) => o.contains((box.minX + box.maxX) / 2, box.maxZ))!;
   const out = (v: number, way: -1 | 1) => (way < 0 ? Math.floor(v / HEAD_STEP) - 1 : Math.ceil(v / HEAD_STEP) + 1) * HEAD_STEP;
   const bounds = { minX: out(box.minX, -1), minZ: out(box.minZ, -1), maxX: out(box.maxX, 1), maxZ: out(box.maxZ, 1) };
-  const nx = (bounds.maxX - bounds.minX) / HEAD_STEP + 1;
-  const nz = (bounds.maxZ - bounds.minZ) / HEAD_STEP + 1;
+  const bluffs = bluffsOf(layout);
+  const { spur } = layout.plan;
+  const step = bluffs ? BLUFF_STEP : HEAD_STEP;
+  const nx = (bounds.maxX - bounds.minX) / step + 1;
+  const nz = (bounds.maxZ - bounds.minZ) / step + 1;
   const h = new Float32Array(nx * nz);
+  const cells = new Uint8Array(bluffs ? ((nx - 1) / 2) * ((nz - 1) / 2) : 0);
   const smooth = (t: number) => { const s = Math.min(1, Math.max(0, t)); return s * s * (3 - 2 * s); };
   for (let j = 0; j < nz; j++) {
     for (let i = 0; i < nx; i++) {
-      const [x, z] = [bounds.minX + i * HEAD_STEP, bounds.minZ + j * HEAD_STEP];
+      const [x, z] = [bounds.minX + i * step, bounds.minZ + j * step];
       const up = smooth((box.maxZ - z) / HEAD.run);
       if (up === 0) continue;
       const sea = nearestOnLine(shore, x, z, true).d;
@@ -163,11 +173,20 @@ function headRise(layout: CityLayout, box: Rect): Rise {
       if (!dry && sea > HEAD_STEP * 1.5) continue;
       // The shore is not the same all round: the brow broader here, the scarp higher there.
       const vary = (part: readonly [number, number], phase: number) => part[0] + part[1] * (0.5 + 0.5 * Math.sin(x * 0.071 + phase) * Math.cos(z * 0.059 + phase * 1.7));
-      const t = Math.min(1, (dry ? sea : 0) / vary(HEAD.brow, 1.1));
+      const t = Math.max(Math.min(1, (dry ? sea : 0) / vary(HEAD.brow, 1.1)), spur ? smooth(1.25 - Math.hypot(x - spur[0], Math.max(0, spur[1] - z, z - spur[1] - HEAD_BROW)) / spur[2]) : 0);
       const foot = vary(HEAD.scarp, 4.2);
-      h[j * nx + i] = BLUFF.height * up * (foot + (1 - foot) * Math.sin((Math.PI / 2) * t));
+      const own = BLUFF.height * up * (foot + (1 - foot) * Math.sin((Math.PI / 2) * t));
+      h[j * nx + i] = own;
+      const by = bluffs && nearestOnLine(bluffs.line, x, z);
+      if (!by || by.d > sea + 0.01) continue;
+      h[j * nx + i] = bluffs.heightAt(x, z, dry ? sea : 0, by.s, own, BLUFF.height * up);
+      if (!bluffs.covers(x, z, dry ? sea : 0, by.s, HEAD_STEP)) continue;
+      // Every drawn cell this point is a corner of or lies in.
+      const wide = (nx - 1) / 2;
+      for (let q = Math.max(0, Math.ceil(j / 2) - 1); q <= Math.min((nz - 1) / 2 - 1, j >> 1); q++) for (let p = Math.max(0, Math.ceil(i / 2) - 1); p <= Math.min(wide - 1, i >> 1); p++) cells[q * wide + p] = 1;
     }
   }
+  if (bluffs) level(h, nx, nz, cells);
   return {
     name: BLUFF.name,
     kind: 'head',
@@ -176,11 +195,50 @@ function headRise(layout: CityLayout, box: Rect): Rise {
     rx: (box.maxX - box.minX) / 2,
     rz: HEAD.run,
     plateau: 0,
-    height: BLUFF.height,
+    height: Math.max(BLUFF.height, ...(bluffs ? h : [])),
     bounds,
     within: [],
-    field: { nx, nz, h },
+    field: { step, nx, nz, h },
+    land,
+    ...(bluffs && { steep: { bluffs, cells } }),
   };
+}
+
+/** Lays a fine lattice's points between the corners of a coarse cell level with those, wherever the bluffs do not cover it: the drawn ground is one piece there. */
+function level(h: Float32Array, nx: number, nz: number, cells: Uint8Array): void {
+  const wide = (nx - 1) / 2;
+  for (let q = 0; q < (nz - 1) / 2; q++) for (let p = 0; p < wide; p++) {
+    if (cells[q * wide + p]) continue;
+    const k = 2 * q * nx + 2 * p;
+    const [a, b, c, d] = [h[k]!, h[k + 2]!, h[k + 2 * nx]!, h[k + 2 * nx + 2]!];
+    h[k + 1] = (a + b) / 2;
+    h[k + nx] = (a + c) / 2;
+    h[k + nx + 2] = (b + d) / 2;
+    h[k + 2 * nx + 1] = (c + d) / 2;
+    h[k + nx + 1] = (a + b + c + d) / 4;
+  }
+}
+
+/** Whether the bluffs cover the drawn ground's cell round (x, z). */
+export function onBluffs(rises: readonly Rise[], x: number, z: number): boolean {
+  const r = rises.find((q) => q.steep);
+  if (!r || x < r.bounds.minX || x >= r.bounds.maxX || z < r.bounds.minZ || z >= r.bounds.maxZ) return false;
+  return r.steep!.cells[Math.floor((z - r.bounds.minZ) / HEAD_STEP) * ((r.field!.nx - 1) / 2) + Math.floor((x - r.bounds.minX) / HEAD_STEP)] === 1;
+}
+
+/** The way down (a unit) and the slope (m a metre) of a bluff's face at (x, z) where it is too steep to stand on; null everywhere else. */
+export function slideAt(rises: readonly Rise[], x: number, z: number): { x: number; z: number; slope: number } | null {
+  for (const r of rises) {
+    if (!r.steep || !onBluffs(rises, x, z) || !r.land!.contains(x, z)) continue;
+    const e = BLUFF_STEP / 2;
+    // The rounding of the lattice off the shore is no slope: only the land's own side counts there.
+    const at = (px: number, pz: number) => (r.land!.contains(px, pz) ? headAt(r, px, pz) : headAt(r, x, z));
+    const gx = (at(x + e, z) - at(x - e, z)) / (2 * e);
+    const gz = (at(x, z + e) - at(x, z - e)) / (2 * e);
+    const slope = Math.hypot(gx, gz);
+    return slope > SLIDES ? { x: -gx / slope, z: -gz / slope, slope } : null;
+  }
+  return null;
 }
 
 /** Azura Point's bluff among the rises. */
@@ -217,7 +275,8 @@ const curb = () => CURB_H;
  * the curb's in the city, where that height is above 0), for t from t0 to t1; -1 when it stays over them. Lines of
  * sight and shots test the ground itself, which no box buried in it can follow: each rise's land is sampled every
  * RAY_STEP m along the ground (from the cliff face, where the ray comes in through one), and the crossing taken between
- * the last sample over the ground and the first under it. A head has no face but its low scarp, and is sampled over its bounds.
+ * the last sample over the ground and the first under it. A head has no face but its low scarp, and is sampled over its
+ * bounds; one with bluffs on its own lattice, and only over its land.
  */
 export function riseRay(rises: readonly Rise[], ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t0: number, t1: number, floor: (x: number, z: number) => number = curb): number {
   const run = Math.hypot(dx, dz);
@@ -261,14 +320,14 @@ function rayOver(r: Rise, q: Rect, ox: number, oy: number, oz: number, dx: numbe
     b = Math.min(b, Math.max(u, v));
   } else if (oz < q.minZ || oz > q.maxZ) return -1;
   if (a > b) return -1;
-  const n = Math.max(1, Math.ceil(((b - a) * run) / RAY_STEP));
+  const n = Math.max(1, Math.ceil(((b - a) * run) / (r.steep ? BLUFF_STEP : RAY_STEP)));
   let pt = a;
   let pf = 0;
   for (let k = 0; k <= n; k++) {
     const t = a + ((b - a) * k) / n;
     const x = ox + dx * t;
     const z = oz + dz * t;
-    const h = heightAt(r, x, z);
+    const h = r.land && !r.land.contains(x, z) ? 0 : heightAt(r, x, z);
     const f = oy + dy * t - floor(x, z) - h;
     if (h > 0 && f < 0) return k > 0 && pf > 0 ? pt + ((t - pt) * pf) / (pf - f) : t;
     pt = t;
@@ -405,7 +464,7 @@ export function terrainCores(rises: readonly Rise[], base = CURB_H): Core[] {
 
 /** The largest box over which a head stands at least `c` high at every point of its lattice, inset CORE_INSET; null where none is left. */
 function headCore(r: Rise, c: number): Rect | null {
-  const { nx, nz, h } = r.field!;
+  const { step, nx, nz, h } = r.field!;
   let best: Rect | null = null;
   let area = 0;
   // Each row's columns of high ground reaching up from it, and the widest box under them.
@@ -416,10 +475,10 @@ function headCore(r: Rise, c: number): Rect | null {
       let rows = tall[i]!;
       for (let k = i; rows > 0 && k < nx; k++) {
         rows = Math.min(rows, tall[k]!);
-        const [w, d] = [(k - i) * HEAD_STEP - 2 * CORE_INSET, (rows - 1) * HEAD_STEP - 2 * CORE_INSET];
+        const [w, d] = [(k - i) * step - 2 * CORE_INSET, (rows - 1) * step - 2 * CORE_INSET];
         if (w <= 0 || d <= 0 || w * d <= area) continue;
         area = w * d;
-        const [x, z] = [r.bounds.minX + i * HEAD_STEP + CORE_INSET, r.bounds.minZ + j * HEAD_STEP - CORE_INSET];
+        const [x, z] = [r.bounds.minX + i * step + CORE_INSET, r.bounds.minZ + j * step - CORE_INSET];
         best = { minX: x, minZ: z - d, maxX: x + w, maxZ: z };
       }
     }
@@ -609,4 +668,24 @@ export function lookoutRail(layout: CityLayout): Rect & { y: number } {
   const lighthouse = layout.props.find((p) => p.kind === 'lighthouse')!;
   const tip = layout.headlands.find((h) => h.name === BLUFF.name)!.rects.reduce((a, q) => (q.minZ < a.minZ ? q : a));
   return { minX: lighthouse.x - LOOKOUT_SPAN / 2, minZ: tip.minZ, maxX: lighthouse.x + LOOKOUT_SPAN / 2, maxZ: tip.minZ + LOOKOUT_RAIL_T, y: lighthouse.y };
+}
+
+/** The gap (m) in the lookout's rail where the water lies deep right under it. */
+const DIVE_GAP = 4.4;
+
+/** The lookout's rail as it stands: in two, with a gap in the middle, over a bluff. */
+export function lookoutRails(layout: CityLayout): Array<Rect & { y: number }> {
+  const rail = lookoutRail(layout);
+  if (!layout.plan.bluffs) return [rail];
+  const mid = (rail.minX + rail.maxX) / 2;
+  return [{ ...rail, maxX: mid - DIVE_GAP / 2 }, { ...rail, minX: mid + DIVE_GAP / 2 }];
+}
+
+/** Where one jumps off Azura Point into deep water on a plan that bends, for its sign and the hint: at the brink, facing out along -z. */
+export function diveSpot(layout: CityLayout): { x: number; z: number } | null {
+  const { spur, bluffs } = layout.plan;
+  if (spur) return { x: spur[0], z: spur[1] + 3 };
+  if (!bluffs) return null;
+  const rail = lookoutRail(layout);
+  return { x: (rail.minX + rail.maxX) / 2, z: rail.minZ };
 }

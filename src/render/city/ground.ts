@@ -24,6 +24,7 @@ import { groundPlan } from './parkMap';
 import { louYardRect } from './louYard';
 import { promenadeMaterial, promenadePlan } from './promenade';
 import { armAt, Band, blockRound, courseAt, Curve, kerbOf, KerbLine, streetArms, type P } from './shapes';
+import { buildBluffs } from './bluffs';
 import { isPointLawn, outerKerbs, shoreLand, type ShorePoint } from './shoreLand';
 import { kerbCode, LAWN_OVERHANG, NO_EDGE, setGroundAttribute, type GroundDetail } from './surfaces';
 import { KERBSTONE_W, vergesOf, wedgesOf, type Wedge } from './verges';
@@ -280,7 +281,12 @@ export function buildGround(view: CityView): void {
   // A quay's small beach, of Ocean Beach's sand (coast.ts).
   const sand = new GeoBuilder(false);
   const slope = (v: P): P => ({ x: (riseAt(rises, v.x + 1, v.z) - riseAt(rises, v.x - 1, v.z)) / 2, z: (riseAt(rises, v.x, v.z + 1) - riseAt(rises, v.x, v.z - 1)) / 2 });
+  const face: ShorePoint[][] = [];
   for (const piece of shoreLand(view.world)) {
+    if (piece.kind === 'bluff') {
+      face.push(piece.ring);
+      continue;
+    }
     const put = (f: Flats, lift: number, a: (p: ShorePoint) => readonly number[], uv?: (p: ShorePoint) => readonly [number, number]) => f.face(piece.ring.map((p) => ({ ...p, a: a(p), ...(uv && { uv: uv(p) }) })), (v) => v.y + lift, piece.steep ? slope : undefined);
     if (piece.kind === 'lawn' && quayAt(layout.plan, ...centreOf(piece.ring))?.use === 'sand') {
       const u = 1 / surfaces.tile('sand');
@@ -296,6 +302,7 @@ export function buildGround(view: CityView): void {
     // How far along its kerb and out from the pavement, for the promenade's bands and paths (promenade.ts).
     else put(prom, 0, (p) => [...NO_EDGE, p.a, p.d, p.d + p.left, 0]);
   }
+  if (face.length) buildBluffs(view, face, slope);
   if (sand.vertexCount) view.add(setGroundAttribute(sand.build(), []), surfaces.patch(surfaces.material('sand'), 'sand'), { name: 'quay-sand' });
   // The paths over the greens by the bays, slabs as the walk they lead to.
   for (const { pts, width, track } of greenPaths(layout)) {

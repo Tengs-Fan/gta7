@@ -13,7 +13,7 @@ import { gardenOf } from '../world/gables';
 import { beachX } from './city/shoreLand';
 import { toPlan, turned } from './placed';
 import type { StaticWorld } from '../world/staticWorld';
-import { hillRise, hillSignLetters, lookoutRail } from '../world/terrain';
+import { diveSpot, hillRise, hillSignLetters, lookoutRail } from '../world/terrain';
 import { places } from '../sim/activities/places';
 import { attractionOf } from '../world/attractions';
 import { CAUSEWAY } from '../world/country';
@@ -617,6 +617,7 @@ export const PLAQUE_TEXT = {
   summit: "HILLCREST SUMMIT, ELEV. 7 M. HIGHEST POINT IN SAN AZURA THAT ISN'T A PARKING GARAGE.",
   letters: 'DO NOT CLIMB THE LETTERS. THE LETTERS HAVE BEEN THROUGH ENOUGH.',
   lookout: 'AZURA POINT LOOKOUT. ON A CLEAR DAY YOU CAN SEE THE SMOG.',
+  dive: 'NO DIVING. 11 M DOWN, DEEP WATER, AND NOBODY WILL HAND YOU $100 FOR IT.',
   telescope: "VIEWS 25 CENTS. YOUR EX'S BALCONY NOT GUARANTEED.",
   county: 'WELCOME TO LAS LOMAS COUNTY. POPULATION: MOSTLY COWS.',
   ridge: 'LOOKOUT POINT. ELEV. 24 M. THE CITY LOOKS BETTER FROM HERE. SO DOES EVERYTHING.',
@@ -654,7 +655,10 @@ export function viewpoints(world: StaticWorld): ViewpointItem[] {
   out.push(at('sign', Math.max(...words[0]!.map((l) => l.box.maxX)) - 1.6, front + 0.6, 0, PLAQUE_TEXT.letters));
   const rail = lookoutRail(L);
   const mid = (rail.minX + rail.maxX) / 2;
-  out.push(at('plaque', mid, rail.maxZ + 1.3, 0, PLAQUE_TEXT.lookout));
+  const dive = diveSpot(L);
+  // Over a bluff the rail has a gap in the middle: the plaque stands beside it, and the sign that forbids what it is for.
+  out.push(at('plaque', L.plan.bluffs ? mid - 5 : mid, rail.maxZ + 1.3, 0, PLAQUE_TEXT.lookout));
+  if (dive) out.push(at('sign', dive.x + 3.9, dive.z + 1.2, 0, PLAQUE_TEXT.dive));
   out.push(at('telescope', rail.minX + 1.5, rail.maxZ + 1.2, Math.atan2(-0.6, 0.8), PLAQUE_TEXT.telescope));
   out.push(at('telescope', rail.maxX - 1.5, rail.maxZ + 1.2, Math.atan2(0.6, -0.8), PLAQUE_TEXT.telescope));
   out.push(at('sign', CAUSEWAY.minX - 12, CAUSEWAY.minZ + 0.5, Math.PI / 2, PLAQUE_TEXT.county));

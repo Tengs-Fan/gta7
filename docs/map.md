@@ -109,6 +109,12 @@ They came back where none of those assumptions reach: off the road grid, on grou
   Its sides drop sheer into the sea (`render/city/coast.ts` draws them as rock, with the boulders heaped higher where the cliff is taller), 11 m round the tip and nearly 9 m where the base meets it on either side.
   A parapet rails a 24 m lookout along the cliff edge in front of the lighthouse; the rest of the edge is open, so a car driven off it flies and sinks, and someone who steps or jumps off splashes in before landing, so takes no harm, and cannot climb back up the cliff: only near the promenade is the ground low enough over the water.
   A fall of more than 8 m into the water pays a CLIFF DIVE bonus, once a game day.
+  On San Azura's own bent shore the Point is a hill that comes down to the water on every side, with a low scarp; only where a spur of its top reaches the north shore (the plan's `spur`) is the edge high over deep water, 10 m up, and there one dives.
+- **Azura Point on the Lakefront** has bluffs on its seaward side (`src/world/bluffs.ts`, drawn by `render/city/bluffs.ts`): a face of sand and clay 10 to 13 m over the water round two horns and down both flanks, cut by gullies, with a strip of beach and fallen boulders under it.
+  Between the horns lies a cove where the water is deep right under the brink for 40 m; the lookout's rail has a gap there, and beside it stands the sign that forbids what the CLIFF DIVE pays for.
+  The plan says where the bluffs run, where the deep is and where the gullies cut in; from that come the hill's heights on a lattice of 1 m, and everything else reads those: the ground underfoot, lines of sight, the depth for boats, the map's shading and the mesh.
+  Ground steeper than 0.8 slides (`StaticWorld.slideAt`): it takes the way up out of the speed of whoever stands or drives on it and carries him down, so nobody climbs the face.
+  The beach runs out into the lawn at both ends of the bluffs, so nobody is caught below them.
 
 Each flat-ground assumption is kept like this:
 

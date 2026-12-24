@@ -81,6 +81,11 @@ const ISLANDS: ReadonlyArray<{ name: string; sandy: number; shore: readonly (rea
   { name: 'Gull Island', sandy: 0.6, shore: [[-78, 682], [-46, 672], [-20, 684], [-40, 698], [-70, 700]] },
 ];
 
+/** Azura Point: two horns of bluff, and between them a cove whose water is deep right under the lookout. */
+const COVE: Shore[] = [[24, -545, 'cliff'], [40, -590, 'cliff'], [43, -626, 'cliff'], [51, -652, 'cliff'], [66, -657, 'cliff'], [76, -642, 'cliff'], [88, -637, 'cliff'], [100, -642, 'cliff'], [110, -657, 'cliff'], [125, -652, 'cliff'], [133, -628, 'cliff'], [134, -604, 'cliff']];
+const at = (x: number, z: number) => BEND.north.findIndex((p) => p[0] === x && p[1] === z);
+const north: Shore[] = [...BEND.north.slice(0, at(24, -545)), ...COVE, ...BEND.north.slice(at(160, -562))];
+
 export const LAKEFRONT: Drawing = {
   ...BEND,
   name: 'lakefront',
@@ -88,10 +93,19 @@ export const LAKEFRONT: Drawing = {
   h,
   // Southgate's street behind the gun shop is open: two narrow blocks for one square one.
   superblocks: BEND.superblocks.filter((s) => !(s.bi === 5 && s.bj === 7)),
+  north,
   south,
   extras: {
     // Broad and high enough for the castle on its top: 32% at its steepest.
     hill: { rx: 74, rz: 100, plateau: 25, height: 10 },
+    bluffs: {
+      from: [28, -560],
+      to: [172, -553],
+      deep: [[72, -648], [104, -648]],
+      gullies: [[24, 6, 5], [39, 10, 6], [54, 7, 4], [67, 9, 6], [82, 6, 4], [193, 9, 6], [208, 7, 5], [222, 11, 6], [238, 6, 4]],
+      knolls: [[62, -636, 17, 2.4], [116, -636, 18, 1.8]],
+      leaning: [47, 62, 96, 110, 182, 201],
+    },
     valley: 36,
     arches: [{ j: 5, half: 27, rise: 14 }],
     southSea: 480,
