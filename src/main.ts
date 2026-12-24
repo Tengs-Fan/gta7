@@ -36,6 +36,8 @@ async function boot(): Promise<void> {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   // ?assets=0 skips the asset preload: every view then builds its procedural model.
   const useAssets = new URLSearchParams(location.search).get('assets') !== '0';
+  // The browser tests that name the old straight grid's coordinates stand their page on it (tests/e2e/helpers.ts).
+  if ((window as unknown as { __gta7Test?: { plan?: string } }).__gta7Test?.plan === 'grid') setStreetPlan(GRID_PLAN);
   // ?plan=grid stands the dev build's city on the old straight grid, ?plan=bent on the tests' bent plan.
   if (import.meta.env.DEV) {
     const plan = new URLSearchParams(location.search).get('plan');

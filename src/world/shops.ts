@@ -403,7 +403,9 @@ function findFront<K extends RoomKind>(layout: CityLayout, s: PlaceSpec<K>, take
       const quad = poi ? s.quad : Math.min(s.quad, fronts - 1);
       if (taken.has(`${b.id}:${side}:${quad}`)) continue;
       const run: readonly [number, number] | undefined = !poi ? undefined : s.kind === 'bank' ? [len - (plan.w + 2 * SIDE_WALL), len] : [0, GUNS_RUN];
-      const score = far + (side === s.side ? 0 : 50);
+      // A front much narrower than its room squeezes the fittings together: another wall, or another building, before that.
+      const squeeze = poi ? 0 : Math.max(0, 0.95 - (len / fronts - 2 * SIDE_WALL) / plan.w) * 2000;
+      const score = far + (side === s.side ? 0 : 50) + squeeze;
       if (!best || score < best.score) best = { spec: { ...s, building: b.id, side, quad, run }, score };
     }
   }
