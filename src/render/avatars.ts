@@ -83,7 +83,7 @@ export const CAST = {
   medic: ['medical_male_02'],
   fire: ['fire_male_06'],
   /** Whoever works at the docks' containers: in rough clothes, not in a suit or a skirt. */
-  docker: { m: ['wood_male_01', 'delivery_male_01', 'male_adult_18', 'male_adult_17', 'male_adult_07'], f: ['female_adult_04', 'female_adult_13'] },
+  docker: { m: ['wood_male_01', 'delivery_male_01', 'male_adult_18', 'male_adult_17'], f: ['female_adult_04', 'female_adult_13'] },
   gang: { m: ['male_adult_10', 'male_adult_18', 'male_adult_07', 'male_adult_08', 'male_adult_09'], f: ['female_adult_13', 'female_adult_02'] },
   mission: ['male_adult_03', 'male_adult_06', 'business_male_02', 'male_adult_11', 'male_adult_13', 'wood_male_01'],
   civilian: {
