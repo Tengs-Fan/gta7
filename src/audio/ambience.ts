@@ -13,10 +13,10 @@
 //   one-shots -> pan -----------------------------------------+
 
 import { clamp, smoothstep } from '../core/math';
-import { WATER_Y } from '../world/constants';
+import { BEACH_W, WATER_Y } from '../world/constants';
 import { countryGround, LAKE, type Country } from '../world/country';
 import { campfireLit } from '../world/country/lakeland';
-import { beachOffsetAt, rectContains, type Bounds, type District, type Rect } from '../world/layout';
+import { beachOffsetAt, rectContains, type Bounds, type CityLayout, type District, type Rect } from '../world/layout';
 import { Glider, OPEN_HZ, dbToGain, withinParam } from './mixer';
 
 export type AmbienceDistrict = District | 'beach' | 'sea';
@@ -203,6 +203,46 @@ export function shoreInfo(b: Bounds, x: number, z: number, out?: ShoreInfo, wate
       o.dirZ = dz / d;
     }
   }
+  return o;
+}
+
+const bentShores = new WeakMap<CityLayout, { sand: Float32Array; walls: Float32Array }>();
+
+/** The waterline on the sand of a city on a plan that bends, and its other shores, the bays' and the canal's too, as countyCoast's segments. */
+function shoresOf(layout: CityLayout): { sand: Float32Array; walls: Float32Array } {
+  let shores = bentShores.get(layout);
+  if (shores) return shores;
+  const { top, foot } = layout.beach;
+  const wet = beachOffsetAt(WATER_Y) / BEACH_W;
+  const at = (k: number): [number, number] => [top[k]! + (foot[k]! - top[k]!) * wet, top[k + 1]!];
+  const sand: number[] = [];
+  for (let k = 0; k + 3 < top.length; k += 2) sand.push(...at(k), ...at(k + 2));
+  const walls: number[] = [];
+  for (const { pts, edge } of layout.coast) {
+    edge.forEach((e, k) => {
+      const [i, j] = [k * 2, ((k + 1) * 2) % pts.length];
+      if (e !== 'beach' && (pts[i] !== pts[j] || pts[i + 1] !== pts[j + 1])) walls.push(pts[i]!, pts[i + 1]!, pts[j]!, pts[j + 1]!);
+    });
+  }
+  bentShores.set(layout, (shores = { sand: Float32Array.from(sand), walls: Float32Array.from(walls) }));
+  return shores;
+}
+
+/** shoreInfo in a city on a plan that bends: the waterline on its sand, or a shore of another kind SEAWALL_EXTRA "farther". */
+export function bentShoreInfo(layout: CityLayout, x: number, z: number, o: ShoreInfo): ShoreInfo {
+  const shape = layout.shape!;
+  if (x < layout.bounds.landMinX && !shape.isLand(x, z)) return shoreInfo(layout.bounds, x, z, o, [], layout.country);
+  if (!shape.isLand(x, z) || shape.sandAt(x, z) > beachOffsetAt(WATER_Y) / BEACH_W) {
+    o.dist = o.dirX = o.dirZ = 0;
+    return o;
+  }
+  const { sand, walls } = shoresOf(layout);
+  const wall = nearestCoast(walls, x, z, { dist: 0, dirX: 0, dirZ: 0 });
+  nearestCoast(sand, x, z, o);
+  if (wall.dist + SEAWALL_EXTRA >= o.dist) return o;
+  o.dist = wall.dist + SEAWALL_EXTRA;
+  o.dirX = wall.dirX;
+  o.dirZ = wall.dirZ;
   return o;
 }
 

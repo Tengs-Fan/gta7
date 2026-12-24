@@ -2,13 +2,17 @@
 // robbery, a gang war and an old save must find in it. (Every other unit test stands on the straight grid.)
 
 import { describe, expect, it } from 'vitest';
+import { bentShoreInfo } from '../../src/audio/ambience';
 import { Predictor } from '../../src/net/predictor';
 import { places } from '../../src/sim/activities/places';
 import { gangAt, turfBorders } from '../../src/sim/gangs';
 import { applySave, parseSave, serialize } from '../../src/sim/progress';
 import { applyExt, saveCodecKeys, serializeExt } from '../../src/sim/saveExt';
 import { Sim } from '../../src/sim/sim';
+import { WATER_Y } from '../../src/world/constants';
+import { CAUSEWAY } from '../../src/world/country';
 import { toWorld } from '../../src/world/frame';
+import { rectContains } from '../../src/world/layout';
 import { reachesStreet } from '../../src/world/onFoot';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { GRID_PLAN } from '../../src/world/streets';
@@ -58,6 +62,30 @@ it('lays every package and pickup where one can walk to it from a street, none i
   expect(pickups.filter((p) => !p.tag.startsWith('key:') && !reachesStreet(W, p.pos.x, p.pos.z)).map((p) => [p.kind, p.pos.x, p.pos.z])).toEqual([]);
   // (There are such yards, with room for one: the open spots that fall in them are passed over.)
   expect(W.layout.openSpots.filter((s) => W.isFree(s.x, s.z, 0.6) && !reachesStreet(W, s.x, s.z)).length).toBeGreaterThan(0);
+});
+
+it('sounds the surf from the shore it has: loud on the sand, over the canal none, and the way it points there is water', () => {
+  const at = (x: number, z: number) => bentShoreInfo(W.layout, x, z, { dist: 0, dirX: 0, dirZ: 0 });
+  const shape = W.layout.shape!;
+  let looked = 0;
+  for (let x = -520; x <= 600; x += 20) {
+    for (let z = -520; z <= 560; z += 20) {
+      const s = at(x, z);
+      if (W.baseGround(x, z) < WATER_Y) expect(s.dist, `${x}, ${z}`).toBe(0);
+      // (On the quay's very edge there is no way to point.)
+      else if (x >= W.layout.bounds.landMinX && (s.dirX || s.dirZ)) {
+        // The beach's waterline, or a wall that counts 60 m farther; where the causeway leaves the city it covers the quay.
+        const wet = [0, 60].some((extra) => {
+          const [px, pz] = [x + s.dirX * (s.dist - extra + 1.5), z + s.dirZ * (s.dist - extra + 1.5)];
+          return W.baseGround(px, pz) < WATER_Y || rectContains(CAUSEWAY, px, pz);
+        });
+        expect(wet, `${x}, ${z}: ${s.dist} m`).toBe(true);
+        looked++;
+      }
+    }
+  }
+  expect(looked).toBeGreaterThan(1000);
+  expect(at(shape.sandTop(100) + 20, 100).dist).toBeLessThan(60);
 });
 
 describe('the gangs', () => {
