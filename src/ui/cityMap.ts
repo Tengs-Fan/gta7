@@ -52,7 +52,7 @@ const BLOCK: Record<District, readonly [ground: string, house: string, tall: str
 };
 const GROUND: Partial<Record<GroundKind, string>> = { grass: '#a9c790', yard: '#bccf9f', plaza: '#dcd3c2', parking: '#bdb7ab', dirt: '#c9b88f' };
 /** Las Lomas County: its beaches, its land and its plots by kind, and the crop circle in a field. */
-export const COUNTY = { beach: '#dfc88f', land: '#b4c596', town: '#d2c9b8', farm: '#c9cf94', venue: '#cfc0a0', wild: '#97b581', circle: '#e6d79a' } as const;
+export const COUNTY = { beach: '#dfc88f', bank: '#a39c83', land: '#b4c596', town: '#d2c9b8', farm: '#c9cf94', venue: '#cfc0a0', wild: '#97b581', circle: '#e6d79a' } as const;
 
 /** The strips of farmland between the county's plots. */
 const PATCH: Record<PatchKind, string> = { ploughed: '#c4b78d', mown: '#a9c284', stubble: '#c6c88f' };
@@ -218,11 +218,22 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
   if (country.coast.length) {
     ctx.beginPath();
     for (const c of country.coast) trace(ctx, c.pts, true);
-    ctx.strokeStyle = COUNTY.beach;
-    ctx.lineWidth = 16;
-    ctx.stroke();
     ctx.fillStyle = COUNTY.land;
     ctx.fill();
+    // The sand as wide as it lies in the bays, a thin line of bank or rock round the headlands.
+    ctx.lineCap = 'round';
+    for (const { pts, edge } of country.coast) {
+      for (let k = 0; k < pts.length; k += 2) {
+        const s = country.shore!.sandy(pts[k]!, pts[k + 1]!);
+        ctx.strokeStyle = edge[k / 2] === 'beach' ? COUNTY.beach : COUNTY.bank;
+        ctx.lineWidth = edge[k / 2] === 'beach' ? 8 + 18 * s : 5;
+        ctx.beginPath();
+        ctx.moveTo(pts[k]!, pts[k + 1]!);
+        ctx.lineTo(pts[(k + 2) % pts.length]!, pts[(k + 3) % pts.length]!);
+        ctx.stroke();
+      }
+    }
+    ctx.lineCap = 'butt';
     for (const kind of Object.keys(PATCH) as PatchKind[]) {
       ctx.beginPath();
       for (const p of countyPatches(layout)) if (p.kind === kind) trace(ctx, p.pts, true);

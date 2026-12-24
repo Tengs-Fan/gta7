@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
-import { onCountyLand } from '../../world/country';
+import { onCountyGrass } from '../../world/country';
 import { rectContains } from '../../world/layout';
 import { flowerColumn, FLOWER_COLUMNS } from './woods';
 import type { CountryView } from './index';
@@ -32,7 +32,7 @@ export function vergeGeometry(view: CountryView): THREE.BufferGeometry {
   const idx: number[] = [];
   const keepOut = [...c.farms.fields.map((f) => f.rect), ...c.valley.fields.map((f) => f.rect), ...c.farms.farmsteads.map((f) => f.yard), ...c.plots.filter((p) => p.kind === 'town').map((p) => p.rect)];
   const tuft = (x: number, z: number) => {
-    if (!onCountyLand(c, x, z) || world.isOnRoad(x, z) || keepOut.some((r) => rectContains(r, x, z))) return;
+    if (!onCountyGrass(c, x, z) || world.isOnRoad(x, z) || keepOut.some((r) => rectContains(r, x, z))) return;
     const y = world.groundHeight(x, z) - 0.03;
     const flower = rng.next() < 0.08;
     const column = flower ? flowerColumn(rng.next() < 0.5 ? 'buttercup' : 'daisy') : flowerColumn('grass');

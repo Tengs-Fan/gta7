@@ -22,6 +22,8 @@ import { LAND_STEP as LAND_STEP_M, landMap, landPatch, landScan, landTexture, sh
 const SLOPE_STEP = 2;
 const NEAR_STEP = 4;
 const FAR_STEP = 16;
+/** The far lattice of a drawn coast, whose waterline lies 4 to 12 m off the land. */
+const FAR_SHORE_STEP = 8;
 /** How far (m) the far mesh's skirts hang under its edges: more than its chords ever stray from the finer meshes' (2.4 m across Coyote Pass's walls). */
 const SKIRT = 3;
 
@@ -80,8 +82,8 @@ export function buildCountryGround(view: CountryView): void {
     if (y === undefined) memo.set(key, (y = world.baseGround(x, z)));
     return y;
   };
-  const offshore = (x: number, z: number) => country.shore!.at(x, z);
-  const inshore = (x: number, z: number) => -country.shore!.at(x, z);
+  const sandy = (x: number, z: number) => country.shore!.sand(x, z);
+  const grassy = (x: number, z: number) => -country.shore!.sand(x, z);
   const fog = view.city.buildingU;
   // The land's own shading (land.ts) over the grass, from a map of what grows where and one of the lake's shore.
   const map = landMap(view);
@@ -137,14 +139,15 @@ export function buildCountryGround(view: CountryView): void {
         const risen = country.rises.map((rise) => clip(riseBounds(rise), q)).filter((h) => h !== null);
         const lay = (to: typeof near, p: Rect, step: number) => {
           if (!country.shore || k === 'shore') return to[k].heightGrid(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, uv);
-          // A drawn coast: grass up to its line, sand from there.
-          to.grass.heightGridWhere(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, offshore, grassUv.scale);
-          to.sand.heightGridWhere(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, inshore, sandUv.scale);
+          // A drawn coast: grass up to where its sand begins.
+          to.grass.heightGridWhere(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, sandy, grassUv.scale);
+          to.sand.heightGridWhere(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, grassy, sandUv.scale);
         };
         for (const h of risen) lay(near, h, SLOPE_STEP);
         for (const f of rectsMinus([q], risen)) lay(near, f, NEAR_STEP);
-        lay(far, q, FAR_STEP);
-        skirts(far[k], q, cell, FAR_STEP, ground, uv);
+        const farStep = country.shore && k === 'sand' ? FAR_SHORE_STEP : FAR_STEP;
+        lay(far, q, farStep);
+        skirts(far[k], q, cell, farStep, ground, uv);
       }
       // The causeway's verges either side of its carriageway, which the roads draw over, in the cells they cross.
       const verge = clip(CAUSEWAY, cell);
