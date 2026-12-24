@@ -49,7 +49,8 @@ export async function boot(page: Page, path = '/?intro=0', opts: { weather?: 'cl
     };
   });
   await page.goto(path);
-  await page.waitForFunction(() => (window as Api).__gta7?.state().frames > 20, null, { timeout: 90_000 });
+  // And the rarer shaders, built while the title runs: a spec that counts programs starts from the full set.
+  await page.waitForFunction(() => { const s = (window as Api).__gta7?.state(); return s?.frames > 20 && !s.render.shadersLeft; }, null, { timeout: 90_000 });
   return errors;
 }
 

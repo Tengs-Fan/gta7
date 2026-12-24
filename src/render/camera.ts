@@ -2252,6 +2252,11 @@ export class CameraController {
     return r;
   }
 
+  /** Sets the camera where the title's flyover begins, before there is a frame of it. */
+  toTitle(): void {
+    this.updateTitle(0);
+  }
+
   private updateTitle(dt: number): void {
     this.level();
     this.titleT += dt;
