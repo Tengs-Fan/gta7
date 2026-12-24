@@ -57,6 +57,8 @@ export const DUMPSTER = { long: 1.9, deep: 1.15, high: 1.3, off: 0.2 };
 const DOORS = 18;
 /** Open ground (m) before a service door. */
 const BEFORE = 1.8;
+/** No dumpster within this (m) of a place's building or a lot kept for a vehicle: the bank's alley is a way out, the fire truck needs its stand. */
+const KEPT = 4;
 
 export interface Back {
   building: Building;
@@ -87,6 +89,7 @@ function layBacks(layout: CityLayout): Back[] {
     const inner = new OutlineIndex([insetLoop(block.outline, SIDEWALK_W)]);
     const near = layout.buildings.filter((b) => !b.parcel || b.parcel.block === id);
     const drives = layout.plan.drives ?? [];
+    const kept = [...layout.buildings.filter((b) => b.special).map((b) => ({ frame: b.frame, rect: b.rect })), ...Object.values(layout.sites ?? {}).map((s) => ({ frame: s.frame, rect: s }))];
     const free = (x: number, z: number) =>
       inner.contains(x, z) && ![...near, ...layout.garages].some((o) => inPlanRect(o.frame, o.rect, x, z, 0.05)) && !drives.some((d) => nearestOnLine(d.pts, x, z).d < d.width / 2 + 0.3);
     for (const b of row) {
@@ -120,6 +123,7 @@ function layBacks(layout: CityLayout): Back[] {
             // Room to pass before it, no lawn under it, no car parked at it.
             if (![-1, 0, 1].every((k) => [0.3, off + deep, off + deep + 1.6].every((d) => open(x + (k * long) / 2, d)))) return false;
             const p = toWorld(frame, x, off + deep / 2);
+            if (kept.some((o) => inPlanRect(o.frame, o.rect, p.x, p.z, KEPT))) return false;
             // Among houses the ground is lawn but where a yard is paved.
             const lawn = block.district === 'hillcrest' || block.district === 'westside';
             const on = layout.ground.filter((g) => inPlanRect(g.frame, g.rect, p.x, p.z, 0.8));

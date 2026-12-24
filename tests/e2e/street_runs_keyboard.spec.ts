@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { buildStreetRunCourses, formatRunTime } from '../../src/sim/streetRuns';
 import { StaticWorld } from '../../src/world/staticWorld';
+import { GRID_PLAN } from '../../src/world/streets';
 import { boot, type Api } from './helpers';
 import { BOT_KEYS, coursePath, KeyboardBot, type BotCar, type BotKeys, type BotObstacle } from './keyboardBot';
 
@@ -72,7 +73,7 @@ async function setKeys(page: Page, held: BotKeys, want: BotKeys): Promise<void> 
 }
 
 test.describe('street runs: keyboard bot', () => {
-  const world = new StaticWorld();
+  const world = new StaticWorld(undefined, GRID_PLAN);
   const course = buildStreetRunCourses(world.roads).find((c) => c.id === COURSE)!;
   const path = coursePath(world.roads, course);
 

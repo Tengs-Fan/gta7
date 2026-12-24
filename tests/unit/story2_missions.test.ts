@@ -5,13 +5,14 @@ import { dinerStop, PIE } from '../../src/sim/missions/runners';
 import { diner, envelopes, helpTeo, payForThePie, runner, rushStops, stopTheBus } from './rush_hour_bot';
 import { describe, expect, it } from 'vitest';
 import type { Vehicle } from '../../src/sim/entities';
-import { chapter2Spots } from '../../src/sim/missions/spots';
+import { besideLane, chapter2Spots, type LaneSpot } from '../../src/sim/missions/spots';
 import {
   HOTEL_FALLS, HOTEL_RADIUS, LAST_CALL_STARS, RAM_DISABLED, RAM_ESCAPE_DIST, RAM_SPAWN_FAR, RAM_SPAWN_NEAR, RAM_TARGETS, SHOWROOM_CONDITION, TAIL_LOST_DIST, TAIL_SPOT_DIST, VERA_MISSIONS, WAVES,
 } from '../../src/sim/missions/vera';
 import type { Sim } from '../../src/sim/sim';
 import { COUNTY_JUNCTIONS, PASS_Z } from '../../src/world/country';
 import { SHERIFF_COLOR } from '../../src/sim/specs';
+import { rectCentre } from '../../src/world/frame';
 import { aimAt, input, step, teleport } from './helpers';
 import { active, enterVehicle, gunner, objectiveIs, parkAt, startAtMarker, stepUntil, storySim } from './story2_helpers';
 
@@ -471,11 +472,36 @@ describe('5. Rush Hour (three runners in trouble)', () => {
     parkAt(sim, kerb.x, kerb.z, kerb.heading);
     payForThePie(sim);
     active(sim).timer!.endsAt += 300;
-    parkAt(sim, at.bus.x, at.bus.z - 60);
+    // (Within sight of the bus, off its way; then the same at the end of its line.)
+    const by = (p: LaneSpot) => besideLane(sim.world, p, 6.5);
+    parkAt(sim, by(at.bus).x, by(at.bus).z);
     step(sim, 2);
-    parkAt(sim, at.busEnd.x + 8, at.busEnd.z + 8);
+    parkAt(sim, by(at.busEnd).x, by(at.busEnd).z);
     const t = stepUntil(sim, () => active(sim).counter === null, 200);
     console.log(`Rush Hour: the bus was in after ${t.toFixed(0)} s`);
+  });
+
+  it('a runner who cannot get to him, for a wall between them, has him sent over', () => {
+    const sim = storySim('rush_hour');
+    startRush(sim);
+    const at = rushStops(sim);
+    parkAt(sim, at.teo.x, at.teo.z, at.teo.heading);
+    step(sim, 2);
+    const teo = () => runner(sim, 'teo')!;
+    sim.playerCtl.ejectPlayer(true);
+    sim.player.inventory.give('pistol', 20);
+    sim.player.inventory.current = 'pistol';
+    stepUntil(sim, objectiveIs(sim, 'Wait for Teo'), 20, () => aimAt(sim, { x: teo().pos.x, y: teo().pos.y + 1.2, z: teo().pos.z }, { aim: true }));
+    // Behind the house next to him, straight through its middle.
+    const { x, z } = teo().pos;
+    const houses = sim.world.layout.buildings.map((b) => rectCentre(b.frame, b.rect)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+    const mid = houses[0]!;
+    let k = 1;
+    while (!sim.world.isFree(x + (mid.x - x) * k, z + (mid.z - z) * k, 0.6)) k += 0.05;
+    teleport(sim, x + (mid.x - x) * k, z + (mid.z - z) * k);
+    stepUntil(sim, objectiveIs(sim, 'Go to Teo'), 25);
+    teleport(sim, teo().pos.x + 1.5, teo().pos.z);
+    stepUntil(sim, () => envelopes(sim) === 1, 15);
   });
 
   it('the clock running out costs half the pay, not the job', () => {
