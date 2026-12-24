@@ -11,6 +11,7 @@ import { lampDarkness, lampsLit } from '../sim/lamps';
 import { VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
 import { callerMarks } from '../sim/witnesses';
 import { bankSeen } from '../sim/bank';
+import { homeSeen } from '../sim/home';
 import { shopSeen } from '../sim/shops';
 import { WATER_Y } from '../world/constants';
 import { rectContains } from '../world/layout';
@@ -1557,7 +1558,7 @@ export class GameRenderer {
     const rooms = this.city.rooms;
     if (rooms) {
       const afoot = sim ? sim.characters.filter((c) => !c.vehicle && Math.abs(c.pos.x - cam.position.x) < 60 && Math.abs(c.pos.z - cam.position.z) < 60).map((c) => c.pos) : [];
-      rooms.update(dt, cam, this.canyon ? this.env.frame : null, this.renderer, afoot, (p) => (sim ? (shopSeen(sim, p) ?? bankSeen(sim, p)) : null), sim ? this.lightBars(sim) : []);
+      rooms.update(dt, cam, this.canyon ? this.env.frame : null, this.renderer, afoot, (p) => (sim ? (homeSeen(this.me(sim).progress, p) ?? shopSeen(sim, p) ?? bankSeen(sim, p)) : null), sim ? this.lightBars(sim) : []);
       this.env.roomEye = rooms.inside ? ROOM_EYE : 0;
     }
     this.syncLightPool();

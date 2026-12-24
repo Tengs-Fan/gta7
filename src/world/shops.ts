@@ -9,8 +9,8 @@ import { inPlanRect, rectCentre, localX, localZ, worldX, worldZ, type Frame } fr
 import { blockOf, rectsMinus, type Building, type CityLayout, type Rect, type Side } from './layout';
 import ROOMS from './shopRooms.json' with { type: 'json' };
 
-/** The shops' kinds; and the bank, whose room is of the same make (`Places.bank`) but which is no shop. */
-export type PlaceKind = Exclude<keyof typeof ROOMS, 'bank'>;
+/** The shops' kinds; and the bank and the player's flat, whose rooms are of the same make (`Places.bank`, `Places.home`) but which are no shops. */
+export type PlaceKind = Exclude<keyof typeof ROOMS, 'bank' | 'flat'>;
 export type RoomKind = keyof typeof ROOMS;
 export type GoodsKind = 'drink' | 'snack' | 'coffee' | 'beer' | 'bottle' | 'meal' | 'pint' | 'whiskey' | 'outfit';
 
@@ -28,6 +28,8 @@ export interface RoomSolid {
 export interface RoomPlan {
   /** The window: its sill, its head and how many panes it has. */
   front: { bulk: number; top: number; bays: number };
+  /** Where the window starts and ends along the front, with wall round it; else it fills the front beside the door. */
+  window?: readonly [number, number];
   w: number;
   d: number;
   h: number;
@@ -61,7 +63,7 @@ export interface BankPlan extends RoomPlan {
   guard: { x: number; d: number; face: number };
 }
 
-export const ROOM_PLANS = ROOMS as unknown as Readonly<Record<PlaceKind, RoomPlan> & { bank: BankPlan }>;
+export const ROOM_PLANS = ROOMS as unknown as Readonly<Record<PlaceKind | 'flat', RoomPlan> & { bank: BankPlan }>;
 
 export interface PlaceSpec<K extends RoomKind = PlaceKind> {
   id: string;
@@ -137,7 +139,14 @@ export interface PlaceSolid extends Rect {
   y1: number;
 }
 
-/** One shop with its room (or, of kind 'bank', the bank). */
+/** A building's wall in its plan, from its left end as seen from the street to its right one. */
+function wallOf(t: Rect, side: Side): [x0: number, z0: number, x1: number, z1: number] {
+  if (side === 'S') return [t.minX, t.maxZ, t.maxX, t.maxZ];
+  if (side === 'E') return [t.maxX, t.maxZ, t.maxX, t.minZ];
+  return side === 'N' ? [t.maxX, t.minZ, t.minX, t.minZ] : [t.minX, t.minZ, t.minX, t.maxZ];
+}
+
+/** One shop with its room (or, of kind 'bank', the bank, or 'flat', the player's own). */
 export class Place<K extends RoomKind = PlaceKind> {
   readonly plan: (typeof ROOM_PLANS)[K];
   /** Its building's frame: `rect`, `solids`, `bay` and what `box` gives are in the building's plan, the rest in the world. */
@@ -189,7 +198,7 @@ export class Place<K extends RoomKind = PlaceKind> {
     const plan = ROOM_PLANS[spec.kind];
     this.plan = plan;
     const t = building.tiers[0]!;
-    const [x0, z0, x1, z1] = { S: [t.minX, t.maxZ, t.maxX, t.maxZ], E: [t.maxX, t.maxZ, t.maxX, t.minZ], N: [t.maxX, t.minZ, t.minX, t.minZ], W: [t.minX, t.minZ, t.minX, t.maxZ] }[spec.side] as [number, number, number, number];
+    const [x0, z0, x1, z1] = wallOf(t, spec.side);
     const wall = Math.hypot(x1 - x0, z1 - z0);
     this.pux = (x1 - x0) / wall;
     this.puz = (z1 - z0) / wall;
@@ -414,12 +423,31 @@ function findFront<K extends RoomKind>(layout: CityLayout, s: PlaceSpec<K>, take
   return best.spec;
 }
 
+/** The player's flat behind the safehouse's front, its door where the safehouse's place on the pavement is, as near as the wall allows. */
+function homeSpec(layout: CityLayout): PlaceSpec<'flat'> {
+  const poi = layout.pois.find((p) => p.kind === 'safehouse')!;
+  const b = layout.buildings.find((o) => o.special === 'safehouse' && o.frame === poi.frame)!;
+  const [x, z] = [localX(b.frame, poi.x, poi.z), localZ(b.frame, poi.x, poi.z)];
+  const wide = ROOM_PLANS.flat.w + 2 * SIDE_WALL;
+  const fronts = b.groundSides.map((side) => {
+    const [x0, z0, x1, z1] = wallOf(b.tiers[0]!, side);
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const [ux, uz] = [(x1 - x0) / len, (z1 - z0) / len];
+    const from = Math.max(0, Math.min(len - wide, (x - x0) * ux + (z - z0) * uz - SIDE_WALL - ROOM_PLANS.flat.door.x));
+    return { side, from, off: Math.abs((x - x0) * uz - (z - z0) * ux) };
+  });
+  const { side, from } = fronts.reduce((a, c) => (c.off < a.off ? c : a));
+  return { id: 'home', kind: 'flat', name: 'Safehouse', building: b.id, side, quad: 0, run: [from, from + wide], poi: poi.id };
+}
+
 /** Every shop with a room, and the ways in and out. */
 export class Places {
   readonly list: readonly Place[];
   /** The bank, null in another seed's city. */
   readonly bank: Place<'bank'> | null;
-  /** The shops and the bank. */
+  /** The player's flat in the safehouse, null in another seed's city. */
+  readonly home: Place<'flat'> | null;
+  /** The shops, the bank and the flat. */
   readonly rooms: ReadonlyArray<Place<RoomKind>>;
   private readonly byFront = new Map<string, Place>();
 
@@ -432,7 +460,9 @@ export class Places {
     const bank = own ? named(BANK_SPEC) : null;
     this.list = specs.map((s, i) => new Place(s, i, layout.buildings.find((b) => b.id === s.building)!));
     this.bank = bank ? new Place(bank, this.list.length, layout.buildings.find((b) => b.id === bank.building)!) : null;
-    this.rooms = this.bank ? [...this.list, this.bank] : this.list;
+    const flat = own ? homeSpec(layout) : null;
+    this.home = flat ? new Place(flat, this.list.length + 1, layout.buildings.find((b) => b.id === flat.building)!) : null;
+    this.rooms = [...this.list, ...(this.bank ? [this.bank] : []), ...(this.home ? [this.home] : [])];
     for (const p of this.list) this.byFront.set(`${p.spec.building}:${p.spec.side}:${p.spec.quad}`, p);
   }
 
@@ -507,11 +537,21 @@ export function carve(tier: Rect, rooms: ReadonlyArray<Place<RoomKind>>): Rect[]
 }
 
 /** A room's front (its piers and the glass between them, open at the door) and what stands in it. */
-export function addPlace(g: StaticGrid, p: Place): void {
-  const { door, w } = p.plan;
+export function addPlace(g: StaticGrid, p: Place<PlaceKind | 'flat'>): void {
+  const { door, w, window, front } = p.plan;
   const add = (r: Rect, y0: number, y1: number, tag: 'wall' | 'glass' | 'door' | 'fitting') => g.addPlanBox(p.frame, r, y0, y1, tag);
   // The window is on the door's wider side.
   const [d0, d1] = [door.x - door.half, door.x + door.half];
+  if (window) {
+    const [a, b] = window;
+    for (const [x0, x1] of [[0, a], [b, d0], [d1, w]] as const) add(p.box(x0, x1, -0.06, FRONT_WALL), p.floor - 0.15, p.ceiling, 'wall');
+    add(p.box(a, b, -0.06, FRONT_WALL), p.floor - 0.15, p.floor + front.bulk, 'wall');
+    add(p.box(a, b, 0, 0.06), p.floor + front.bulk, p.floor + front.top, 'glass');
+    add(p.box(a, b, -0.06, FRONT_WALL), p.floor + front.top, p.ceiling, 'wall');
+    add(p.box(d0, d1, -0.06, FRONT_WALL), p.floor + DOOR_H, p.ceiling, 'wall');
+    for (const s of p.solids) add(s, p.floor - 0.15, s.y1, 'fitting');
+    return;
+  }
   const [win, post, end] = d0 > w - d1 ? [[0, d0 - 0.16], [d0 - 0.16, d0], [d1, w]] : [[d1 + 0.16, w], [d1, d1 + 0.16], [0, d0]];
   add(p.box(win[0]!, win[1]!, -0.06, FRONT_WALL), p.floor - 0.15, p.ceiling, 'glass');
   add(p.box(post[0]!, post[1]!, -0.06, FRONT_WALL), p.floor - 0.15, p.ceiling, 'wall');

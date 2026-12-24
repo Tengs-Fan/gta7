@@ -162,7 +162,7 @@ def model(name, x, y, z, face=0, size=None, tris=1500, cell=None, tint=0xffffff,
 # --- the shell -----------------------------------------------------------------------------------------------------------------
 PANELS = []
 def shell(floor=LINO, ftint=0xffffff, wall=PLASTER, wtint=0xd9d2be, dado=None, ceil=CEIL, ctint=0xffffff, skirt=0x3a3833, header=0xc9c2b0, frame=0x2a2b2c, fgloss=.42):
-    dx, dh = P['door']['x'], P['door']['half']; y0 = .1; top = F['top']; bulk = F['bulk']; a0, a1 = (0, dx - dh - .16) if dx > W / 2 else (dx + dh + .16, W)  # the window's run, left or right of the door
+    dx, dh = P['door']['x'], P['door']['half']; y0 = .1; top = F['top']; bulk = F['bulk']; a0, a1 = P.get('window') or ((0, dx - dh - .16) if dx > W / 2 else (dx + dh + .16, W))  # the window's run, left or right of the door
     quad(WORLD, [(0, 0, 0), (W, 0, 0), (W, -D, 0), (0, -D, 0)], (0, 0, 1), floor, ftint, fgloss); quad(WORLD, [(0, -D, H), (W, -D, H), (W, 0, H), (0, 0, H)], (0, 0, -1), ceil, ctint)
     for fr, L in ((Frame(0, 0, 1, 0), D), (Frame(W, D, -1, 0), D), (Frame(0, D, 0, -1), W)):
         z0 = 0
@@ -172,7 +172,7 @@ def shell(floor=LINO, ftint=0xffffff, wall=PLASTER, wtint=0xd9d2be, dado=None, c
     f = Frame(W, y0, 0, 1)  # a runs from the right end
     A = lambda x: W - x
     quad(f, [(A(a1), 0, 0), (A(a0), 0, 0), (A(a0), 0, bulk), (A(a1), 0, bulk)], (0, 1, 0), wall, wtint); box(f, A(a1), A(a0), -.1, .06, bulk, bulk + .04, PLAIN, frame, .3, 'b')
-    for x0, x1 in ((a1, dx - dh), (dx + dh, W)) if dx > W / 2 else ((0, dx - dh), (dx + dh, a0)): quad(f, [(A(x1), 0, 0), (A(x0), 0, 0), (A(x0), 0, H), (A(x1), 0, H)], (0, 1, 0), wall, wtint)
+    for x0, x1 in ((0, a0), (a1, dx - dh), (dx + dh, W)) if dx > W / 2 else ((0, dx - dh), (dx + dh, a0)): quad(f, [(A(x1), 0, 0), (A(x0), 0, 0), (A(x0), 0, H), (A(x1), 0, H)], (0, 1, 0), wall, wtint)
     quad(f, [(A(a1), 0, top), (A(a0), 0, top), (A(a0), 0, H), (A(a1), 0, H)], (0, 1, 0), wall, header); quad(f, [(A(dx + dh), 0, top), (A(dx - dh), 0, top), (A(dx - dh), 0, H), (A(dx + dh), 0, H)], (0, 1, 0), wall, header)
     for x in (dx - dh, dx + dh): s = 1 if x < dx else -1; quad(WORLD, [(x, .06 if s > 0 else -y0, 0), (x, -y0 if s > 0 else .06, 0), (x, -y0 if s > 0 else .06, top), (x, .06 if s > 0 else -y0, top)], (s, 0, 0), PLAIN, frame, .2)
     n = F['bays']
@@ -366,7 +366,7 @@ def beermat(x, y, z, tint): f = Frame(x, y, 0, -1); box(f, -.047, .047, -.047, .
 
 def bar():
     s = SOL; oak, dark, brass, hide = 0x7c4c2c, 0x4c2e1c, 0xb98a42, 0x5a1c18; warm = (1, .66, .36); r = random.Random(31)
-    shell(floor=WOOD, ftint=0x94785e, wall=PLASTER, wtint=0x7c5c46, dado=(1.18, LAM, 0x6a4028, 0x3c2416), ceil=PLASTER, ctint=0x6e5f52, skirt=0x24170f, header=0x4a3429, frame=0x22160f, fgloss=.5)
+    shell(floor=WOOD, ftint=0x94785e, wall=PLASTER, wtint=0x7c5c46, dado=(1.18, LAM, 0x6a4028, 0x3c2416), ceil=PLASTER, ctint=0x988672, skirt=0x24170f, header=0x4a3429, frame=0x22160f, fgloss=.5)
     # Beams under the ceiling.
     for y in (2.4, 4.75, 7.1): box(WORLD, 0, W, -y - .09, -y + .09, H - .16, H, LAM, dark, .15, 'tlr')
     # The bar: panelled oak, a thick worn top with a rounded edge, a brass rail for the feet.
@@ -401,7 +401,7 @@ def bar():
             row(shift(fb, 0, .22), a0 + .05, a1 - .05, z, .1, .36, BOOZE, r, .18)
     # The booths, a low lamp over each table, prints between them.
     for k in range(2):
-        q = s[f'booth{k}']; y0, y1 = q['d0'], q['d1']; Lq = q['x1'] - q['x0']; bench(Frame(q['x1'], y0, 0, 1), Lq, hide, (dark, dark)); bench(Frame(q['x0'], y1, 0, -1), Lq, hide, (dark, dark)); m = (y0 + y1) / 2
+        q = s[f'booth{k}']; y0, y1 = q['d0'], q['d1']; Lq = q['x1'] - q['x0']; bench(Frame(q['x1'], y0, 0, 1), Lq, hide, (0x74492e, dark)); bench(Frame(q['x0'], y1, 0, -1), Lq, hide, (0x74492e, dark)); m = (y0 + y1) / 2
         f = Frame(q['x0'] + .05, m, 0, -1); box(f, 0, Lq - .05, -.33, .33, .71, .76, LAM, 0x8e5a34, .7); box(f, .55, .67, -.06, .06, 0, .71, LAM, dark, .3, 'tu'); box(f, .36, .86, -.2, .2, .0, .05, LAM, dark, .3, 'u')
         lamp(5.95, m, 1.3, 0x6a3a18, .62, warm); beermat(5.7, m - .16, .76, 0xe6dcc0); pint(5.7, m - .16, .763, .7 if k else .05); beermat(6.05, m + .15, .76, 0x9a2a20); pint(6.05, m + .15, .763, .3); lathe(Frame(6.4, m, 1, 0), 0, 0, .76, [(.04, 0), (.04, .07), (.034, .09)], 0xb05a20, gloss=.7, seg=9, arc=math.pi)
         if k: g = Frame(W, m, -1, 0); box(g, -.5, .5, 0, .03, 1.42, 2.12, METAL, brass, .8, 'b'); quad(g, [(-.45, .034, 1.47), (.45, .034, 1.47), (.45, .034, 2.07), (-.45, .034, 2.07)], (0, 1, 0), PLAIN, 0x4a4640, 1)
@@ -581,13 +581,15 @@ def guns():
     box(WORLD, .28, 1.22, -1.25, -.25, .002, .014, PLAIN, 0x2b2a28, 0, 'u')
 
 MOVING = []  # (part, its mesh, where it stands while it is shut): what is drawn apart from the room
-if KIND == 'bank':
+if KIND == 'flat':
+    exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flat_room.py')).read()); flat(); MOVING = [(f'T{i}', m, (0, 0, 0)) for i, m in enumerate(TROPHIES)]
+elif KIND == 'bank':
     exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bank_room.py')).read()); bank(); V = P['vault']; MOVING = [('D', MVAULT, (V['x'] + V['half'] * 1.12, 17.75, 0)), ('E', MGATE, (P['gate']['x0'], P['gate']['d'], 0)), ('F', MLOAD, tuple(P['loads'][2]))]
-    for m in (MS, MG, MGATE, MVAULT, MLOAD):  # every face looks the way its corners' normals do
-        for i, f in enumerate(m.f):
-            a, b, c = (np.array(m.p[k]) for k in f[:3]); w = np.cross(b - a, c - a)
-            if np.dot(w, np.sum([m.n[k] for k in f], 0)) < 0: m.f[i] = f[::-1]
 else: {'deli': deli, 'liquor': liquor, 'diner': diner, 'clothes': clothes, 'guns': guns, 'bar': bar}[KIND]()
+for m in (MS, MG, *(m for _, m, _ in MOVING)) if MOVING else ():  # every face looks the way its corners' normals do
+    for i, f in enumerate(m.f):
+        a, b, c = (np.array(m.p[k]) for k in f[:3]); w = np.cross(b - a, c - a)
+        if np.dot(w, np.sum([m.n[k] for k in f], 0)) < 0: m.f[i] = f[::-1]
 
 # --- the light ------------------------------------------------------------------------------------------------------------------
 bpy.ops.wm.read_factory_settings(use_empty=True); scene = bpy.context.scene
@@ -602,7 +604,7 @@ def pack(size):
             if y + h + 2 > size: ok = False; break
             out[i] = (x + 1, y + 1, w, h, turned); x += w + 2; rowh = max(rowh, h + 2)
         if ok: print('light map', dens, 'texels a metre'); return out
-SIZE = 1536 if KIND == 'bank' else 1024; place = pack(SIZE); lm = [(0, 0)] * len(MS.p)
+SIZE = {'bank': 1536, 'flat': 768}.get(KIND, 1024); place = pack(SIZE); lm = [(0, 0)] * len(MS.p)
 for i, b in enumerate(MS.quads):
     x, y, w, h, turned = place[i]; c = [(x + .5, y + .5), (x + w - .5, y + .5), (x + w - .5, y + h - .5), (x + .5, y + h - .5)]
     if turned: c = [c[0], c[3], c[2], c[1]]

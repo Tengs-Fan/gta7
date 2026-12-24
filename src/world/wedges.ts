@@ -5,6 +5,7 @@
 import { CURB_H, SIDEWALK_W } from './constants';
 import { frameAt, inPlanRect, localX, localZ, planRect, rectCentre, type Frame, type PlanRect } from './frame';
 import { addProp, hashInts, type Block, type CityLayout, type Rect } from './layout';
+import { Places } from './shops';
 import { insetLoop, lineLength, OutlineIndex, pointAt } from './outline';
 
 /** A raised bed: its edge on the sidewalk, `STEP` m apart, each spot with the unit direction into the block and the bed's depth (m) there. */
@@ -122,7 +123,7 @@ interface Behind {
   spots: Array<[number, number, number]>;
 }
 
-function behind(L: CityLayout, b: Block): Behind {
+function behind(L: CityLayout, b: Block, rooms: Places['rooms']): Behind {
   const c = rectCentre(b.frame, b.rect);
   let reach = 0;
   for (let k = 0; k < b.outline.length; k += 2) reach = Math.max(reach, Math.hypot(b.outline[k]! - c.x, b.outline[k + 1]! - c.z));
@@ -150,6 +151,8 @@ function behind(L: CityLayout, b: Block): Behind {
     else r.maxX += LOOK + 6;
     open.push([planRect(g.frame, r), 1]);
   }
+  // The rooms one can walk into show their fronts to the road.
+  for (const p of rooms) if (near(p.frame, p.rect)) open.push([planRect(p.frame, p.box(0, p.plan.w, -LOOK, 0)), 0.3]);
   for (const d of L.plan.drives ?? []) {
     for (let s = 0; s < lineLength(d.pts); s += 3) add(pointAt(d.pts, s), d.width / 2 + 1);
     add({ x: d.pts[d.pts.length - 2]!, z: d.pts[d.pts.length - 1]! }, d.circle + 0.5);
@@ -168,12 +171,13 @@ function behind(L: CityLayout, b: Block): Behind {
 /** The wedges of a layout: a bed or a hedge along every stretch of kerb with room behind it. */
 export function wedges(L: CityLayout): Wedges {
   const out: Wedges = { beds: [], hedges: [], racks: [], trees: [], seats: [] };
+  const { rooms } = new Places(L);
   const grown = L.props.filter((p) => p.kind === 'tree' || p.kind === 'palm');
   for (const b of L.blocks) {
     // The parks and the attractions are laid out to their edges, and the docks' yards stay bare.
     if (b.district === 'park' || b.district === 'docks' || L.attractions.some((a) => inPlanRect(b.frame, b.rect, rectCentre(a.frame, a.rect).x, rectCentre(a.frame, a.rect).z))) continue;
     const kerb = kerbOf(b.outline);
-    const B = behind(L, b);
+    const B = behind(L, b, rooms);
     const inner = new OutlineIndex([insetLoop(b.outline, SIDEWALK_W)]);
     /** Whether a spot is within the sidewalks and `by` m from any building. */
     const clear = (x: number, z: number, by: number) => inner.contains(x, z) && !B.buildings.some((q) => inPlanRect(q.frame, q.rect, x, z, by));

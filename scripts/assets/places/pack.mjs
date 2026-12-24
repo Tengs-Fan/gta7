@@ -94,10 +94,12 @@ for (const kind of kinds) {
   if (head.parts.D) mesh('vault', ['D']);
   if (head.parts.E) mesh('gate', ['E']);
   if (head.parts.F) mesh('load', ['F']);
+  // What the story puts into the flat, piece by piece (src/sim/home.ts KEEPSAKES).
+  for (let i = 0; head.parts[`T${i}`]; i++) mesh(`keepsake${i}`, [`T${i}`]);
   await doc.transform(reorder({ encoder: MeshoptEncoder, target: 'size' }));
   const glb = await io.writeBinary(doc);
   fs.writeFileSync(path.join(out, `${kind}.glb`), glb);
-  const light = await sharp(path.join(src, `${kind}_light.png`)).removeAlpha().webp({ quality: 84, smartSubsample: true, effort: 6 }).toBuffer();
+  const light = await sharp(path.join(src, `${kind}_light.png`)).removeAlpha().webp({ quality: 80, smartSubsample: true, effort: 6 }).toBuffer();
   fs.writeFileSync(path.join(out, `${kind}_light.webp`), light);
   console.log(kind, n, 'vertices', (glb.length / 1024).toFixed(0), 'KB, light', (light.length / 1024).toFixed(0), 'KB');
 }

@@ -362,6 +362,11 @@ export class Radio {
     return this.index < STATIONS.length ? STATIONS[this.index]!.name : 'RADIO OFF';
   }
 
+  /** A station is chosen: the radio is not switched off. */
+  get tuned(): boolean {
+    return this.index < STATIONS.length;
+  }
+
   /** A station is playing (in a car, not paused, not switched off). */
   get playing(): boolean {
     return this.active;

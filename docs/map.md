@@ -489,6 +489,15 @@ The front's own width stretches the plan across, so one plan serves every front 
 - Only the city of the shipped seed (`CITY_SEED`) has them; a world of another seed has none.
 - A gun shop's front is a stretch of its building's wall (`run`) round the door its point of interest marks. Bang Bang Guns & Bait in Dry Creek is still a marker on its boardwalk.
 
+## The safehouse's flat
+
+`world.places.home` is a room of the same make behind the safehouse's door (plan `flat` in `src/world/shopRooms.json`), 6.3 by 7.6 m.
+Its door goes where the safehouse's point of interest stands along the wall, held clear of the building's corners, so it follows the layout on every plan.
+
+- It is not in `places.list` (nobody serves in it, nothing in it is robbed, and no tip leads to it) but in `places.rooms`, with the bank.
+- `src/sim/home.ts` runs the bed, the wardrobe, the radio and the note, and says which of the story's eight keepsakes are there. It saves nothing of its own: they follow from the missions done.
+- The hours slept earn no takings from the player's properties, like those skipped in hospital.
+
 ## The bank
 
 First Azura Bank (building 238 of the shipped seed) has one room of its own, `world.places.bank`, with a plan like the shops' in `src/world/shopRooms.json` (`bank`).
