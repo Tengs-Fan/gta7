@@ -176,7 +176,8 @@ describe('city guard: the ground and the lookups over the old world', () => {
       if (county(x, z)) continue;
       rows.push(`${W.baseGround(x, z)} ${W.groundHeight(x, z)} ${W.waterDepth(x, z)} ${W.isOnRoad(x, z) ? 1 : 0} ${W.zoneName(x, z)} ${W.districtAt(x, z)}`);
     }
-    expect(sha(rows)).toBe('d4e65a86737a3847d33a1a29128738cacea6c5672e84acdf5af9a3cdae5385cd');
+    // Recorded again with the bank one can walk into: its floor, at 0.51, is the only ground that differs (45 of the points).
+    expect(sha(rows)).toBe('f7226b011364c0d40c1b2c47c0d33acbbf0d067b9ef8ce396be87dc5b34413ac');
   });
 
   it('answers nearestLane and nearestNode as the city did, or with a county lane or node strictly nearer', () => {
