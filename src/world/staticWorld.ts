@@ -169,7 +169,7 @@ export class StaticWorld {
     };
     for (const s of [...country.places.solids, ...country.lakeland.solids]) solid(s);
     for (const h of country.valley.hedges) g.addBox(h.minX, h.minZ, h.maxX, h.maxZ, 0, HEDGE_H, 'hedge');
-    for (const s of [...country.valley.solids, ...country.oddities.solids]) solid(s);
+    for (const s of [...country.valley.solids, ...country.oddities.solids, ...country.shoreThings.solids]) solid(s);
     // The signals on the drowned cells' corners (layout.ts drown), after every older collider.
     for (let i = this.layout.firstQuaySignal; i < this.layout.firstDockFence; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // The shops' rooms (shops.ts), after every older collider: the ground floor of their buildings round them, and what is in them.
@@ -184,6 +184,13 @@ export class StaticWorld {
       const b = this.layout.buildings.find((o) => o.id === bank.spec.building)!;
       for (const r of carve(b.tiers[0]!, [bank])) g.addPlanBox(b.frame, r, 0, bank.ceiling, 'building');
       this.bankLocks = addBank(g, bank);
+    }
+    // The player's flat, after the bank.
+    const { home } = this.places;
+    if (home) {
+      const b = this.layout.buildings.find((o) => o.id === home.spec.building)!;
+      for (const r of carve(b.tiers[0]!, [home])) g.addPlanBox(b.frame, r, 0, home.ceiling, 'building');
+      addPlace(g, home);
     }
     // The beds and hedges on the blocks' wedges (wedges.ts), on a plan that bends.
     for (const s of wedgeSolids(this.layout)) g.addPlanBox(s.rect.frame, s.rect, CURB_H, s.y1, s.tag);

@@ -69,6 +69,46 @@ export class LodBatch {
   }
 }
 
+/**
+ * What is built already (the buildings' trim), in cells of `size`: far off without its faces thinner than FAR_MIN, but for
+ * those that shine at night (aSeed). The thin ones go last in each cell's list, so that both versions share their vertices.
+ */
+export function thinned(source: THREE.BufferGeometry, material: THREE.Material, size: number): LodMesh[] {
+  const p = source.getAttribute('position');
+  const seed = source.getAttribute('aSeed');
+  const index = source.index!;
+  const [a, b, c, ab, ac, bc] = Array.from({ length: 6 }, () => new THREE.Vector3()) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
+  const cells = new Map<string, { x: number; z: number; wide: number[]; thin: number[] }>();
+  for (let i = 0; i < index.count; i += 3) {
+    const at = [index.getX(i), index.getX(i + 1), index.getX(i + 2)] as const;
+    a.fromBufferAttribute(p, at[0]);
+    b.fromBufferAttribute(p, at[1]);
+    c.fromBufferAttribute(p, at[2]);
+    const longest = Math.max(ab.subVectors(b, a).length(), ac.subVectors(c, a).length(), bc.subVectors(c, b).length());
+    const x = (a.x + b.x + c.x) / 3;
+    const z = (a.z + b.z + c.z) / 3;
+    const key = spatialKey(x, z, LOD_CELL);
+    let cell = cells.get(key);
+    if (!cell) cells.set(key, cell = { x, z, wide: [], thin: [] });
+    const thin = seed.getX(at[0]) === 0 && ab.cross(ac).length() < FAR_MIN * longest;
+    (thin ? cell.thin : cell.wide).push(...at);
+  }
+  const order: number[] = [];
+  const chunks = new Map<string, Span[]>();
+  for (const { x, z, wide, thin } of cells.values()) {
+    const from = order.length;
+    for (const v of wide) order.push(v);
+    const far = order.length;
+    for (const v of thin) order.push(v);
+    const key = spatialKey(x, z, size);
+    const spans = chunks.get(key) ?? [];
+    chunks.set(key, spans);
+    spans.push({ x, z, near: [from, order.length], far: [from, far] });
+  }
+  source.setIndex(order);
+  return [...chunks.values()].map((spans) => new LodMesh(source, source, spans, material));
+}
+
 interface Cell {
   bounds: THREE.Box3;
   near: number[];
@@ -84,26 +124,35 @@ export class LodMesh extends THREE.Mesh {
     const cells = new Map<string, Cell>();
     const from: Array<[THREE.BufferGeometry, number]> = [];
     const v = new THREE.Vector3();
-    const take = (source: THREE.BufferGeometry, [a, b]: readonly [number, number], into: number[], bounds: THREE.Box3): void => {
-      const seen = new Map<number, number>();
+    const copy = (source: THREE.BufferGeometry, at: number, seen: Map<number, number>): number => {
+      let n = seen.get(at);
+      if (n === undefined) {
+        n = from.length;
+        seen.set(at, n);
+        from.push([source, at]);
+      }
+      return n;
+    };
+    const take = (source: THREE.BufferGeometry, [a, b]: readonly [number, number], into: number[], bounds: THREE.Box3, seen: Map<number, number>): void => {
       for (let i = a; i < b; i++) {
         const at = source.index!.getX(i);
-        let n = seen.get(at);
-        if (n === undefined) {
-          n = from.length;
-          seen.set(at, n);
-          from.push([source, at]);
-          bounds.expandByPoint(v.fromBufferAttribute(source.getAttribute('position'), at));
-        }
-        into.push(n);
+        into.push(copy(source, at, seen));
+        bounds.expandByPoint(v.fromBufferAttribute(source.getAttribute('position'), at));
       }
     };
+    // Two versions of one source have its vertices once, in its order.
+    const shared = near === far ? new Map<number, number>() : null;
+    if (shared) {
+      const used = new Set<number>();
+      for (const s of spans) for (let i = s.near[0]; i < s.near[1]; i++) used.add(near.index!.getX(i));
+      for (const at of [...used].sort((a, b) => a - b)) copy(near, at, shared);
+    }
     for (const s of spans) {
       const key = spatialKey(s.x, s.z, LOD_CELL);
       let cell = cells.get(key);
       if (!cell) cells.set(key, cell = { bounds: new THREE.Box3(), near: [], far: [], whole: true });
-      take(near, s.near, cell.near, cell.bounds);
-      take(far, s.far, cell.far, cell.bounds);
+      take(near, s.near, cell.near, cell.bounds, shared ?? new Map());
+      take(far, s.far, cell.far, cell.bounds, shared ?? new Map());
     }
     this.cells.push(...cells.values());
     for (const [name, attr] of Object.entries(near.attributes)) {

@@ -547,7 +547,7 @@ describe('peds fleeing on the wet sand or in the shallows of Ocean Beach run alo
 // ---------------------------------------------------------------------------
 // Low: one measure of night for the helicopter's crew and its beam
 
-describe("the helicopter's crew sees by night exactly while its beam is drawn", () => {
+describe("the helicopter's crew sees by night exactly while its light is on", () => {
   it('through dusk and dawn, minute by minute, in the renderer and the simulation', () => {
     const sim = makeSim({ world: world() });
     // Held in place over the beach (the police system is off, so nothing flies it), its light straight down.
@@ -564,7 +564,8 @@ describe("the helicopter's crew sees by night exactly while its beam is drawn", 
     teleport(sim, far.x + 3, far.z + 3);
     const R = new GameRenderer(document.createElement('canvas') as unknown as HTMLCanvasElement, sim.world, { quality: 'low', fov: 68 });
     R.attach(sim);
-    const views = (R.markers as unknown as { heliViews: Map<number, { cone: THREE.Mesh }> }).heliViews;
+    // Its circle on the ground tells, at Low: the shaft of light itself is seen only in rain or haze.
+    const views = (R.markers as unknown as { heliViews: Map<number, { pool: THREE.Mesh }> }).heliViews;
     const bad: string[] = [];
     let beams = 0;
     let days = 0;
@@ -576,7 +577,7 @@ describe("the helicopter's crew sees by night exactly while its beam is drawn", 
         const h = h0 + m / 60;
         sim.clock.set(h);
         R.render(DT, false);
-        const beam = views.get(heli.id)!.cone.visible;
+        const beam = views.get(heli.id)!.pool.visible;
         const sees = sim.wanted.heliSees(heli, far.x, far.z);
         if (beam) beams++;
         if (sees) days++;

@@ -115,6 +115,13 @@ describe.each([BENT_PLAN, streetPlan()])('on a city that bends: $name', (plan) =
       if (nearestOnLine(block.outline, p.x, p.z, true).d < SIDEWALK_W + 1) break;
       expect(parkAt(L, p.x, p.z)![1], `${lot.minZ - z} m before the gate`).toBeGreaterThan(200);
     }
+    // And none that comes out of the closed wall.
+    for (const { rect: r, out } of W.cemeteryWall) {
+      for (let k = 0; out && k <= 40; k++) {
+        const p = toWorld(frame, out[0] ? (out[0] < 0 ? lot.minX : lot.maxX) + out[0] : r.minX + 1.5 + ((r.maxX - r.minX - 3) * k) / 40, out[1] ? (out[1] < 0 ? lot.minZ : lot.maxZ) + out[1] : r.minZ + 1.5 + ((r.maxZ - r.minZ - 3) * k) / 40);
+        if (nearestOnLine(block.outline, p.x, p.z, true).d > SIDEWALK_W) expect(parkAt(L, p.x, p.z)![1], `gravel at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBeLessThan(128);
+      }
+    }
   });
 
   it('draws every box as its collider stands, its doors where the dockers work', () => {

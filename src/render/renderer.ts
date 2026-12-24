@@ -11,6 +11,7 @@ import { lampDarkness, lampsLit } from '../sim/lamps';
 import { VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
 import { callerMarks } from '../sim/witnesses';
 import { bankSeen } from '../sim/bank';
+import { homeSeen } from '../sim/home';
 import { shopSeen } from '../sim/shops';
 import { WATER_Y } from '../world/constants';
 import { rectContains } from '../world/layout';
@@ -680,9 +681,11 @@ export class GameRenderer {
     const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
     const map = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
     map.needsUpdate = true;
-    for (const m of [new THREE.MeshDepthMaterial({ alphaHash: true }), new THREE.MeshDepthMaterial({ map })]) {
+    // (three builds another program for a shape without normals, as a car's shadow body is: every car that faded out built it anew.)
+    const bare = geo.clone().deleteAttribute('normal');
+    for (const [m, shape] of [[new THREE.MeshDepthMaterial({ alphaHash: true }), geo], [new THREE.MeshDepthMaterial({ alphaHash: true }), bare], [new THREE.MeshDepthMaterial({ map }), geo]] as const) {
       m.side = THREE.BackSide;
-      const o = new THREE.Mesh(geo, m);
+      const o = new THREE.Mesh(shape, m);
       o.position.set(0, -60, 0);
       o.frustumCulled = false;
       g.add(o);
@@ -1558,7 +1561,7 @@ export class GameRenderer {
     const rooms = this.city.rooms;
     if (rooms) {
       const afoot = sim ? sim.characters.filter((c) => !c.vehicle && Math.abs(c.pos.x - cam.position.x) < 60 && Math.abs(c.pos.z - cam.position.z) < 60).map((c) => c.pos) : [];
-      rooms.update(dt, cam, this.canyon ? this.env.frame : null, this.renderer, afoot, (p) => (sim ? (shopSeen(sim, p) ?? bankSeen(sim, p)) : null), sim ? this.lightBars(sim) : []);
+      rooms.update(dt, cam, this.canyon ? this.env.frame : null, this.renderer, afoot, (p) => (sim ? (homeSeen(this.me(sim).progress, p) ?? shopSeen(sim, p) ?? bankSeen(sim, p)) : null), sim ? this.lightBars(sim) : []);
       this.env.roomEye = rooms.inside ? ROOM_EYE : 0;
     }
     this.syncLightPool();

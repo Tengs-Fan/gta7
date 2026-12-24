@@ -43,14 +43,10 @@ test('a witness phones in a punch; knocked down first, he never does', async ({ 
   await page.mouse.down();
   await page.waitForTimeout(60);
   await page.mouse.up();
-  await page.waitForTimeout(400);
-  const calling = await page.evaluate((id) => {
-    const g = (window as Api).__gta7;
-    const c = g.sim.characters.find((o: Api) => o.id === id);
-    return { phone: c.phoneTimer, mode: c.brain.mode, wanted: g.state().wanted };
-  }, witness);
-  expect(calling.phone).toBeGreaterThan(0);
-  expect(calling.wanted).toBe(0);
+  // He gets himself away first, for 6.3 s at most (sim/witnesses.ts, AWAY_TIME), and only then takes out the phone.
+  const phone = (id: number) => (window as Api).__gta7.sim.characters.find((o: Api) => o.id === id)?.phoneTimer ?? 0;
+  await expect.poll(() => page.evaluate(phone, witness), { timeout: 12_000, intervals: [100] }).toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as Api).__gta7.state().wanted)).toBe(0);
   await expect.poll(() => page.evaluate(() => (window as Api).__gta7.state().wanted), { timeout: 12_000 }).toBe(1);
   const t1 = await page.evaluate(() => (window as Api).__gta7.sim.time);
   expect(t1 - t0).toBeGreaterThan(2);

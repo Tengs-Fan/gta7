@@ -170,11 +170,16 @@ const FILM_MIRROR = 0.5;
 const PUDDLE_MIRROR = 0.95;
 /** Without that frame (Low, and what it does not show): what a street mirrors by night, against the city's mean light. */
 const NIGHT_MIRROR = 0.25;
+/** What the stones of a dry road or pavement, standing in one another's way, take of its shine towards a high sun at the flattest angle. */
+const DRY_SHADE = 0.7;
 /** The share of the lamps' light a wet road does not scatter back, over what its darker albedo loses. */
 const LAMP_SINK = 0.25;
 /** How bright a lamp's image is against the lamp, where the water mirrors all it can: in the film, and in a puddle. */
 const FILM_IMAGE = 0.32;
 const PUDDLE_IMAGE = 0.8;
+/** How far off a lamp (m, and a front so much more for each metre of its width) its image has half its strength. */
+const LAMP_NEAR = 32;
+const LAMP_WIDE = 12;
 
 /** STREET_READS reads of the last frame along the mirrored ray (uWetReads of them; fewer, farther apart, below High). */
 const FS_STREET = /* glsl */ `    if ( uBankOn > 0.5 ) {
@@ -197,6 +202,13 @@ const FS_STREET = /* glsl */ `    if ( uBankOn > 0.5 ) {
 const FS_LIGHTS = (street: boolean): string => /* glsl */ `
 #include <lights_fragment_end>
 #ifdef STANDARD
+#ifdef USE_LIGHT_PROBES
+  // Dry, by day (a low sun may gild it, and the lamps' light on it is as it was).
+  float dryFlat = 1.0 - max( dot( normal, geometryViewDir ), 0.0 );
+  float dryKept = 1.0 - ${DRY_SHADE} * dryFlat * dryFlat * ( 1.0 - wetK ) * ( 1.0 - metalnessFactor ) * ( 1.0 - uWetNight ) * smoothstep( 0.12, 0.45, GTA7_SUNY );
+  reflectedLight.directSpecular *= dryKept;
+  reflectedLight.indirectSpecular *= dryKept;
+#endif
 if ( wetK > 0.0 ) {
   float wetShine = mix( 1.0 - uWetSoil, 1.0, wetPuddle ) * wetK;
   if ( wetShine > 0.0 ) {
@@ -216,7 +228,9 @@ ${street ? FS_STREET : ''}
     float wetF = 1.0 - max( wetV.y, 0.0 );
     float wetF2 = wetF * wetF;
     wetF = ( 0.02 + 0.98 * wetF2 * wetF2 * wetF ) * mix( ${FILM_MIRROR} * mix( 0.6, 1.0, wetFilm ), ${PUDDLE_MIRROR}, wetPuddle );
-    vec3 wetElse = reflectedLight.indirectSpecular * mix( 1.0, ${NIGHT_MIRROR}, uWetNight );
+    // (What the last frame does not show, and the pavement, which does not read it, lose as much in the film.)
+    float wetHeld = mix( ${FILM_MIRROR} * mix( 0.6, 1.0, wetFilm ), 1.0, wetPuddle );
+    vec3 wetElse = reflectedLight.indirectSpecular * mix( wetHeld, ${NIGHT_MIRROR}, uWetNight );
     reflectedLight.indirectSpecular = mix( reflectedLight.indirectSpecular, wetStreet * wetF + wetElse * ( 1.0 - wetSeen ), wetShine );
     // Under a lamp a wet road stays dark: the film keeps in much of the light that a dry one scatters back.
     float wetSink = 1.0 - ${LAMP_SINK} * uWetNight * wetShine;
@@ -232,10 +246,12 @@ ${street ? FS_STREET : ''}
       vec2 off = h.xz / max( h.y, 1e-3 ) - wetTilt;
       float size = uWetLightA[ i ].w / d;
       float s2 = wetSl * wetSl + size * size;
+      // The farther the lamp, the smaller it looks from here, and the less of the water shows it.
+      float far = d / ( ${LAMP_NEAR.toFixed(1)} + ${LAMP_WIDE.toFixed(1)} * uWetLightA[ i ].w );
       // A front as wide as a shop is a lamp's worth of light spread over its width.
       float f = 1.0 - dot( l, h ) / length( h );
       float f2 = f * f;
-      wetSum += uWetLightC[ i ].rgb * ( step( 0.0, l.y ) * min( 1.0, ( 0.02 + 0.98 * f2 * f2 * f ) * 2.5 ) * exp( - 0.5 * dot( off, off ) / s2 ) );
+      wetSum += uWetLightC[ i ].rgb * ( step( 0.0, l.y ) * min( 1.0, ( 0.02 + 0.98 * f2 * f2 * f ) * 2.5 ) * exp( - 0.5 * dot( off, off ) / s2 ) / ( 1.0 + far * far ) );
     }
     reflectedLight.directSpecular += wetSum * wetGain;
   }

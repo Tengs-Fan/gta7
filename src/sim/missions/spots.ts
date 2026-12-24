@@ -60,6 +60,27 @@ function found<T>(spot: T | null): T {
   return spot;
 }
 
+/** The nearest place to `at`, within 16 m, that a car can be driven up to from all but one side of sixteen, or the one with the most such sides. */
+function openLawn(world: StaticWorld, at: { x: number; z: number }): { x: number; z: number } {
+  let best = { x: at.x, z: at.z };
+  let most = -1;
+  for (let r = 0; r <= 16 && most < 15; r += 2) {
+    for (let k = 0; k < (r === 0 ? 1 : 24) && most < 15; k++) {
+      const x = at.x + Math.sin((k / 24) * Math.PI * 2) * r;
+      const z = at.z + Math.cos((k / 24) * Math.PI * 2) * r;
+      let sides = 0;
+      for (let a = 0; a < 16; a++) {
+        const [dx, dz] = [Math.sin((a / 16) * Math.PI * 2), Math.cos((a / 16) * Math.PI * 2)];
+        let d = 0;
+        while (d <= 16 && world.isFree(x + dx * d, z + dz * d, 1.1)) d += 0.5;
+        if (d > 16) sides++;
+      }
+      if (sides > most) [most, best] = [sides, { x, z }];
+    }
+  }
+  return best;
+}
+
 /**
  * Where a parcel dropped at parking spot `s` lies: out in the lot's aisle, in front of the bay,
  * where no parked car can end up on top of it.
@@ -121,7 +142,7 @@ export function missionSpots(world: StaticWorld): MissionSpots {
     marina,
     louBay: rectCentre(lou.frame, bay),
     packagePickup: aisleSpot(world, pickupSpot),
-    packageDrop: { x: drop.x, z: drop.z },
+    packageDrop: world.layout.shape ? openLawn(world, drop) : { x: drop.x, z: drop.z },
     repoCar,
     repoGuards,
     vans,

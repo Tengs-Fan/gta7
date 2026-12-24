@@ -374,6 +374,20 @@ export class SidewalkGraph {
     return best;
   }
 
+  /** The pavement (no crossing) nearest to (x, z), by its ends; null when none is within `reach` m. */
+  nearestWalk(x: number, z: number, reach: number): readonly [number, number] | null {
+    let best: readonly [number, number] | null = null;
+    let bd = reach;
+    for (const e of rectContains(this.county.bounds, x, z) ? this.countyWalkEdges : this.walkEdges) {
+      const [a, b] = [this.nodes[e[0]]!, this.nodes[e[1]]!];
+      const d = pointSegDist(x, z, a.x, a.z, b.x, b.z);
+      if (d >= bd) continue;
+      bd = d;
+      best = e;
+    }
+    return best;
+  }
+
   /**
    * Random point on a walking edge whose distance to (px, pz) is within [minD, maxD]: the city's, or round Las Lomas
    * County its own (none there, none drawn, where none of its footpaths is in reach).

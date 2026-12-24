@@ -5,6 +5,7 @@ import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../../src/sim/acti
 import { WATER_Y } from '../../src/world/constants';
 import { CAUSEWAY, BRIDGE, countryFloor, countryGround, inLake } from '../../src/world/country';
 import { countyCores } from '../../src/world/country/hills';
+import { BANK } from '../../src/world/country/coast';
 import { countyPatches } from '../../src/world/country/patches';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { GRID_PLAN } from '../../src/world/streets';
@@ -13,11 +14,10 @@ import { streetPlan } from '../../src/world/streetPlan';
 const W = new StaticWorld(undefined, streetPlan());
 const C = W.layout.country;
 const OLD = new StaticWorld(undefined, GRID_PLAN);
-// Not in the city yet (country/index.ts DRAWN_COAST).
 const shore = C.shore!;
 const pts = C.coast.flatMap((c) => Array.from(c.edge, (_, k) => [c.pts[2 * k]!, c.pts[2 * k + 1]!] as const));
 
-describe.skipIf(!shore)("the county's coast", () => {
+describe("the county's coast", () => {
   it('is drawn on a plan that bends only', () => {
     expect(OLD.layout.country.shore).toBe(null);
     expect(OLD.layout.country.coast).toEqual([]);
@@ -78,6 +78,53 @@ describe.skipIf(!shore)("the county's coast", () => {
   it('is flat on its inland rectangles, which lie inside it', () => {
     for (const r of C.land) for (const x of [r.minX, r.maxX]) for (const z of [r.minZ, r.maxZ]) expect(shore.at(x, z)).toBeLessThanOrEqual(0);
     expect(C.land.length).toBeLessThan(220);
+  });
+
+  it('has sand in its bays, little on its headlands, and about a third of it bank or rock', () => {
+    const p = C.coast[0]!.pts;
+    let [all, bank, wide] = [0, 0, 0];
+    for (let k = 0; k < p.length; k += 2) {
+      const len = Math.hypot(p[(k + 2) % p.length]! - p[k]!, p[(k + 3) % p.length]! - p[k + 1]!);
+      const s = shore.sandy(p[k]!, p[k + 1]!);
+      all += len;
+      if (s < BANK) bank += len;
+      if (s > 0.6) wide += len;
+    }
+    console.log(`[county_coast] bank or rock ${((100 * bank) / all).toFixed(0)} %, broad sand ${((100 * wide) / all).toFixed(0)} %`);
+    expect(bank / all).toBeGreaterThan(0.28);
+    expect(bank / all).toBeLessThan(0.42);
+    expect(wide / all).toBeGreaterThan(0.25);
+    // The cove in the west is sand; the drive-in's cape is not.
+    expect(shore.sandy(-2224, 180)).toBeGreaterThan(0.75);
+    expect(shore.sandy(-638, 110)).toBeLessThan(BANK);
+    // By the links it is the middle: the beach the rectangles had.
+    for (const r of [CAUSEWAY, BRIDGE]) for (const z of [r.minZ, r.maxZ]) for (const d of [2, 8, 20]) expect(Math.abs(shore.sandy(r.minX + d, z) - 0.5)).toBeLessThan(0.1);
+  });
+
+  it('lays no sand on a plot or a road, and stands its rocks, scrub and reeds along the water', () => {
+    const bad: string[] = [];
+    for (const q of C.plots) {
+      if (q.kind === 'wild' || q.id === 'lake') continue;
+      for (let u = 0; u <= 1; u += 0.05) for (let v = 0; v <= 1; v += 0.05) if (shore.sand(q.rect.minX + (q.rect.maxX - q.rect.minX) * u, q.rect.minZ + (q.rect.maxZ - q.rect.minZ) * v) > 0) bad.push(q.name);
+    }
+    for (const { road, nodes } of W.roads.outerRoads) for (let k = 1; k < nodes.length; k++) {
+      const [a, b] = [W.roads.nodes[nodes[k - 1]!]!, W.roads.nodes[nodes[k]!]!];
+      for (let t = 0; t <= 1; t += 0.05) if (a.x + (b.x - a.x) * t < -740 && shore.sand(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t) > -road.width / 2 - 2) bad.push(road.name);
+    }
+    expect([...new Set(bad)]).toEqual([]);
+    const { rocks, stones, reeds, solids } = C.shoreThings;
+    console.log(`[county_coast] ${rocks.length} boulders, ${stones.length} stones, ${reeds.length} clumps of reeds`);
+    expect(solids.length).toBe(rocks.length);
+    expect(rocks.length).toBeGreaterThan(200);
+    expect(reeds.length).toBeGreaterThan(200);
+    for (const r of [...rocks, ...stones]) {
+      expect(shore.at(r.x, r.z)).toBeGreaterThan(-7);
+      expect(shore.at(r.x, r.z)).toBeLessThan(16);
+      expect(W.isOnRoad(r.x, r.z)).toBe(false);
+    }
+    for (const r of reeds) expect(r.y + r.h).toBeGreaterThan(WATER_Y + 0.4);
+    expect(OLD.layout.country.shoreThings.rocks).toEqual([]);
+    expect(OLD.layout.country.shoreThings.solids).toEqual([]);
   });
 
   it('leaves the Regatta its water, every gate and every leg', () => {

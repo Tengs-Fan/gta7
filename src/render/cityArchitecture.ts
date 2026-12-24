@@ -52,7 +52,7 @@ export function officePiers(night: number, offset: number): { every: number; off
  * Sills, cornices and structural piers give the window atlases a real silhouette. `style` is the facade the tier is drawn
  * in (a glass tower's podium is in stone); `piers` where an office block's painted piers stand.
  */
-export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number, color: RGB, style: FacadeStyle = b.style, piers: { every: number; offset: number } | null = null, eaves = true): void {
+export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number, color: RGB, style: FacadeStyle = b.style, piers: { every: number; offset: number } | null = null, eaves = true, open: WallGap | null = null): void {
   const width = t.maxX - t.minX;
   const depth = t.maxZ - t.minZ;
   if (Math.min(width, depth) < 3) return;
@@ -65,7 +65,7 @@ export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number,
   };
 
   if (style === 'house') {
-    if (t === b.tiers[0] && b.district !== 'country') housePlinth(g, t);
+    if (t === b.tiers[0] && b.district !== 'country') housePlinth(g, t, open);
     // Eave fascia has actual thickness even when the gable is viewed edge-on.
     if (eaves) band(t.y1 - 0.16, 0.14, 0.12, [0.82, 0.8, 0.74]);
     return;
@@ -151,23 +151,32 @@ export function facadeRelief(g: GeoBuilder, b: Building, t: Tier, baseY: number,
 /** Stone of the houses' plinths. */
 const PLINTH: RGB = [0.37, 0.34, 0.29];
 
+/** A stretch of a wall, in metres from its left end: a doorway at the pavement's height (the player's flat's). */
+export interface WallGap {
+  side: Side;
+  s0: number;
+  s1: number;
+}
+
 /**
  * A stone plinth round the foot of a house's walls, as high as the sill its ground-floor fronts paint (HOUSE_SILL),
  * standing 4 cm out with a weathered top sloping off the wall. Faces only, no cap over the footprint: no level surface
  * near the ground (the headlights' pools light every such surface, see light_sprites.test.ts).
  */
-function housePlinth(g: GeoBuilder, t: Tier): void {
+function housePlinth(g: GeoBuilder, t: Tier, open: WallGap | null): void {
   const top = t.y0 + HOUSE_SILL;
   const out = 0.04;
   for (const wl of tierWalls(t)) {
-    const a = wallPoint(wl, -out, out, t.y0 - 0.02);
-    const b = wallPoint(wl, wl.len + out, out, t.y0 - 0.02);
-    const c = wallPoint(wl, wl.len + out, out, top - 0.03);
-    const d = wallPoint(wl, -out, out, top - 0.03);
-    g.quad(...a, ...b, ...c, ...d, [0, 0, 1, 0, 1, 1, 0, 1], PLINTH);
-    const e = wallPoint(wl, wl.len + out, 0, top);
-    const f = wallPoint(wl, -out, 0, top);
-    g.quad(...d, ...c, ...e, ...f, [0, 0, 1, 0, 1, 1, 0, 1], scaleRgb(PLINTH, 1.08));
+    for (const [s0, s1] of open?.side === wl.side ? [[-out, open.s0], [open.s1, wl.len + out]] as const : [[-out, wl.len + out]] as const) {
+      const a = wallPoint(wl, s0, out, t.y0 - 0.02);
+      const b = wallPoint(wl, s1, out, t.y0 - 0.02);
+      const c = wallPoint(wl, s1, out, top - 0.03);
+      const d = wallPoint(wl, s0, out, top - 0.03);
+      g.quad(...a, ...b, ...c, ...d, [0, 0, 1, 0, 1, 1, 0, 1], PLINTH);
+      const e = wallPoint(wl, s1, 0, top);
+      const f = wallPoint(wl, s0, 0, top);
+      g.quad(...d, ...c, ...e, ...f, [0, 0, 1, 0, 1, 1, 0, 1], scaleRgb(PLINTH, 1.08));
+    }
   }
 }
 

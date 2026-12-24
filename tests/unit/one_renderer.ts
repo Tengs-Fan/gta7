@@ -23,3 +23,17 @@ export function oneAtATime<A extends unknown[]>(make: (...args: A) => GameRender
     return (made = make(...args));
   };
 }
+
+/** For tests that hold several at once: all of a test's renderers are gone after it. */
+export function goneAfterEach<A extends unknown[]>(make: (...args: A) => GameRenderer): (...args: A) => GameRenderer {
+  const made: GameRenderer[] = [];
+  afterEach(() => {
+    for (const r of made.splice(0)) r.dispose();
+    collect();
+  });
+  return (...args) => {
+    const r = make(...args);
+    made.push(r);
+    return r;
+  };
+}

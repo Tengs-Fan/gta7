@@ -1,6 +1,6 @@
 // Whether the people on foot keep to where people walk, on the straight grid or in the bent city: a player on foot stands
 // two minutes at each of five junctions; twice a second everyone of the streets' own within 90 m of him is looked at.
-// On the asphalt away from a crossing, inside something solid, in the water, setting out on a red light, getting
+// On the asphalt away from a crossing, inside something solid, in the water, setting out while the road they cross has green, getting
 // nowhere for ten seconds, knocked down; and what they do: walk, wait at a crossing, chat, look in windows, use doors.
 //
 //   npx tsx scripts/react/walkers.ts [--plan bend|grid] [--seeds 1,2,3] [--places 5] [--secs 120] [--where]
@@ -17,7 +17,7 @@ const where = process.argv.includes('--where');
 /** Junctions all over the city, (i, j); each seed takes the next `places` of them. */
 const JUNCTIONS = [[4, 7], [5, 5], [7, 3], [2, 6], [8, 6], [3, 3], [6, 8], [1, 4], [9, 5], [5, 2], [6, 5], [3, 8], [8, 2], [2, 2], [7, 7]] as const;
 
-const n = { looked: 0, asphalt: 0, solid: 0, water: 0, stuck: 0, red: 0, crossings: 0, down: 0, out: 0, into: 0, company: 0 };
+const n = { looked: 0, asphalt: 0, solid: 0, stuck: 0, red: 0, crossings: 0, down: 0, out: 0, into: 0, company: 0 };
 const who = { asphalt: new Set<string>(), solid: new Set<string>(), water: new Set<string>() };
 const doing = new Map<string, number>();
 const notes: string[] = [];
@@ -53,10 +53,14 @@ for (const [k, seed] of seeds.entries()) {
         if (c.removed || c.vehicle || c.isPlayer || !b || c.owner !== 'ped' || c.role !== 'civilian' || Math.hypot(c.pos.x - at.x, c.pos.z - at.z) > 90) continue;
         const old = was.get(c);
         const down = c.state !== 'normal';
-        if (down && !old?.down) (n.down++, note('down', c));
+        if (c.state === 'knocked' && !old?.down) (n.down++, note('knocked down', c));
+        if ((c.state === 'swimming' || world.waterDepth(c.pos.x, c.pos.z) > 0) && !who.water.has(`${seed}:${c.id}`)) {
+          who.water.add(`${seed}:${c.id}`);
+          note('falls into the water', c);
+        }
         const { x, z } = c.pos;
         const moved = !old || Math.hypot(x - old.x, z - old.z) > 0.4;
-        const crossing = b.mode === 'wander' && b.fromNode >= 0 && !!walk.nodes[b.fromNode]!.edges.find((e) => e.to === b.toNode)?.crosswalk;
+        const crossing = b.mode === 'wander' && !b.mate && (old?.crossing || c.moveSpeed > 0.2) && b.fromNode >= 0 && !!walk.nodes[b.fromNode]!.edges.find((e) => e.to === b.toNode)?.crosswalk;
         const calm = !down && !['flee', 'cower', 'fight', 'chase'].includes(b.mode) && b.dodge === 0;
         if (calm) {
           n.looked++;
@@ -73,17 +77,12 @@ for (const [k, seed] of seeds.entries()) {
             if (!who.solid.has(`${seed}:${c.id}`)) note('inside something', c);
             who.solid.add(`${seed}:${c.id}`);
           }
-          if (world.waterDepth(x, z) > 0) {
-            n.water++;
-            if (!who.water.has(`${seed}:${c.id}`)) note('in the water', c);
-            who.water.add(`${seed}:${c.id}`);
-          }
           if (crossing && !old?.crossing) {
             n.crossings++;
             const e = walk.nodes[b.fromNode]!.edges.find((o) => o.to === b.toNode)!;
-            if (roads.nodes[e.roadNode]?.signal && !roads.pedCanCross(e.roadNode, e.axis!, sim.time)) (n.red++, note('off on red', c));
+            if (roads.nodes[e.roadNode]?.signal && roads.signalState(e.roadNode, e.axis!, sim.time) === 'green') (n.red++, note('off before the traffic', c));
           }
-          if (!moved && b.mode === 'wander' && c.act === 'none' && sim.time - old!.since > 10 && sim.time - old!.since < 10.6) (n.stuck++, note('gets nowhere', c));
+          if (!moved && b.mode === 'wander' && !b.mate && c.act === 'none' && sim.time - old!.since > 10 && sim.time - old!.since < 10.6) (n.stuck++, note('gets nowhere', c));
         }
         if (c.doorway && b.phase !== old?.door) {
           if (b.phase === 14) n.out++;
@@ -98,6 +97,6 @@ for (const l of notes) console.log(l);
 const minutes = (seeds.length * places * secs) / 60;
 const part = (x: number) => `${((100 * x) / n.looked).toFixed(2)} %`;
 console.log(`${arg('plan', 'grid')}, seeds ${seeds.join(',')}: ${(n.looked / 120).toFixed(0)} person-minutes, ${(n.looked / 2 / 60 / minutes).toFixed(1)} about within 90 m`);
-console.log(`on the asphalt off a crossing ${part(n.asphalt)} (${who.asphalt.size} people); inside something ${part(n.solid)} (${who.solid.size}); in the water ${part(n.water)} (${who.water.size}); nowhere for 10 s ${n.stuck}; knocked down ${n.down}`);
-console.log(`crossings begun ${n.crossings} (${f2(n.crossings / minutes)} a minute), on red ${n.red}; out of doors ${f2(n.out / minutes)} a minute, in ${f2(n.into / minutes)}; in company ${part(n.company)}`);
+console.log(`on the asphalt off a crossing ${part(n.asphalt)} (${who.asphalt.size} people); inside something ${part(n.solid)} (${who.solid.size}); fell into the water ${who.water.size}; nowhere for 10 s ${n.stuck}; knocked down ${n.down}`);
+console.log(`crossings begun ${n.crossings} (${f2(n.crossings / minutes)} a minute), while that road has green ${n.red}; out of doors ${f2(n.out / minutes)} a minute, in ${f2(n.into / minutes)}; in company ${part(n.company)}`);
 console.log(`doing: ${[...doing].sort((a, b) => b[1] - a[1]).map(([w, c]) => `${w} ${((100 * c) / n.looked).toFixed(1)} %`).join(', ')}`);

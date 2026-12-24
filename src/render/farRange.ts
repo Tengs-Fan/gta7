@@ -66,6 +66,9 @@ uniform float uCamY;
 varying vec2 vQ;
 varying vec3 vP;
 void main() {
+  // Where the range sinks into the sea at either end, what lies under the water is not drawn: from up in the air the sheet's
+  // last bearing stood there as a straight edge. In the middle all of it is drawn, 6 m under the water at its foot.
+  if ( vP.y + uCamY < 6.0 * smoothstep( 0.22, 0.4, abs( vQ.x - 0.5 ) ) - 6.01 ) discard;
   float k = step( 0.5, vQ.x );
   vec2 uv = vec2( clamp( vQ.x * 2.0 - k, 0.0002, 0.9998 ), ( 1.0 - k ) * 0.5 + 0.006 + 0.488 * ( 1.0 - clamp( vQ.y, 0.0, 1.0 ) ) );
   vec2 at = vec2( uv.x, uv.y * 0.5 );

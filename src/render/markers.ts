@@ -453,6 +453,8 @@ export class MarkerView {
     const dt = Math.min(0.1, Math.max(0, time - this.markerTime));
     this.markerTime = time;
     for (const m of markers) {
+      // A stone one can read has its prompt alone: twelve columns of light stood among the graves.
+      if (m.kind === 'epitaph') continue;
       seen.add(m.id);
       let g = this.markerViews.get(m.id);
       if (!g) {

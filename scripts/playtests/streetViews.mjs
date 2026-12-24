@@ -13,6 +13,16 @@ export const VIEWS = [
 
 /** Where the view stands and which way it looks (yaw as a heading). `promenade`: only the walks on the sea's side of the last road along the beach. */
 export function standOf(walk, view) {
+  // (On a plan whose beach road is no straight line at x = 480: the walk furthest out to sea there.)
+  if (view.promenade && !walk.walkEdges.some(([a, b]) => Math.min(walk.nodes[a].x, walk.nodes[b].x) >= 480 && Math.abs(walk.nodes[a].x - walk.nodes[b].x) <= 5 && Math.abs(walk.nodes[a].z - walk.nodes[b].z) >= 40)) {
+    const out = ([a, b]) => {
+      const [p, q] = [walk.nodes[a], walk.nodes[b]];
+      return Math.hypot(p.x - q.x, p.z - q.z) < 40 || Math.abs(p.z + q.z) > 300 ? -Infinity : Math.min(p.x, q.x);
+    };
+    const [a, b] = walk.walkEdges.reduce((m, e) => (out(e) > out(m) ? e : m));
+    const m = { x: (walk.nodes[a].x + walk.nodes[b].x) / 2, z: (walk.nodes[a].z + walk.nodes[b].z) / 2 };
+    return standOf(walk, { ...view, ...m, promenade: false });
+  }
   let best = null;
   let near = Infinity;
   for (const [a, b] of walk.walkEdges) {
