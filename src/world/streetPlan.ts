@@ -321,7 +321,7 @@ export function drawPlan(d: Drawing): CityPlan {
 }
 
 /** San Azura's own drawing; another plan may start from it. */
-export const BEND: Drawing = { name: 'bend', v: V, h: H, drowned: DROWNED, superblocks: SUPERBLOCKS, seas: SEAS, north: SHORE_NORTH, south: SHORE_SOUTH, drives: DRIVES, extras: { spur: [92, -677, 18] } };
+export const BEND: Drawing = { name: 'bend', v: V, h: H, drowned: DROWNED, superblocks: SUPERBLOCKS, seas: SEAS, north: SHORE_NORTH, south: SHORE_SOUTH, drives: DRIVES, extras: { spur: [92, -677, 32] } };
 
 let plan: CityPlan | null = null;
 
