@@ -12,7 +12,7 @@ import { decodeKerb, PIT_REACH, PIT_TEXEL, pitMapData } from '../../src/render/c
 import { lawnPathCorners } from '../../src/render/city/ground';
 import { LAWN_OVERHANG, VERGE_TO, vergesOf } from '../../src/render/city/verges';
 import { parkOf } from '../../src/render/city/parkGround';
-import { parkPlan } from '../../src/render/city/parkMap';
+import { groundPlan } from '../../src/render/city/parkMap';
 import { CLOUD_NOISE_SIZE, cloudNoiseData } from '../../src/render/textures';
 import { CountryView } from '../../src/render/country';
 import { CROSSWALK_W, LANE_W } from '../../src/world/constants';
@@ -404,7 +404,7 @@ describe('worn corners', () => {
     const pos = geo.getAttribute('position');
     let worn = 0;
     let bare = 0;
-    for (const g of W.layout.ground.filter((q) => (q.kind === 'grass' || q.kind === 'yard') && !parkOf(parkPlan(W.layout), q.rect))) {
+    for (const g of W.layout.ground.filter((q) => (q.kind === 'grass' || q.kind === 'yard') && !parkOf(groundPlan(W.layout), q))) {
       const corners = lawnPathCorners(g.rect, W.layout.ground);
       const [w, d] = [g.rect.maxX - g.rect.minX, g.rect.maxZ - g.rect.minZ];
       let i = 0;

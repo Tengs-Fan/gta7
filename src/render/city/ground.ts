@@ -11,10 +11,13 @@ import { riseAt, riseBounds } from '../../world/terrain';
 import { GeoBuilder } from '../geo';
 import { Flats, type FlatVertex } from './flats';
 import type { CityView } from './index';
+import { dockLight } from './dockLight';
+import { dockYards } from './dockPlan';
+import { DOCK_GROUND, dockYardMaterial, yardValues } from './dockYard';
 import { lotSeed, PAINT_BAY } from './groundDetail';
 import { paintLine } from './roads';
 import { addParkGround, parkOf, parkValues, PARK_GROUND } from './parkGround';
-import { parkPlan } from './parkMap';
+import { groundPlan } from './parkMap';
 import { louYardRect } from './louYard';
 import { promenadeMaterial, promenadePlan, strips } from './promenade';
 import { armAt, Band, courseAt, Curve, inRing, kerbOf, KerbLine, streetArms, blockRound, type P } from './shapes';
@@ -168,18 +171,27 @@ export function buildGround(view: CityView): void {
     } else f.face([at(r.minX, r.minZ), at(r.maxX, r.minZ), at(r.maxX, r.maxZ), at(r.minX, r.maxZ)], h);
   };
   // The parks' own ground, lawns and paving in one (parkGround.ts); the software tier keeps the plain patches.
-  const plan = view.software ? [] : parkPlan(layout);
+  const plan = view.software ? [] : groundPlan(layout);
   const park = new Flats(surfaces.tile('grass'), PARK_GROUND);
   const louGarage = layout.garages.find((g) => g.poi === 'lou')!;
   const louYard = louYardRect(view.world);
+  // The docks' yards are paved in a material of their own (dockYard.ts).
+  const docks = view.software ? [] : dockYards(layout);
+  const dock = new Flats(surfaces.tile('lot'), DOCK_GROUND);
   for (const gp of layout.ground) {
+    const yard = docks.find((d) => d.rect === gp.rect);
+    if (yard) {
+      const values = yardValues(yard, layout);
+      lay(dock, gp.frame, gp.rect, y + 0.004, (x, z) => [...NO_EDGE, ...values(x, z)]);
+      continue;
+    }
     const mid = rectCentre(gp.frame, gp.rect);
     const blk = blockRound(layout, mid.x, mid.z);
     // Lou's yard and garage floor are laid with the promenade.
     if (!view.software && gp.kind === 'plaza' && (gp.rect === louYard || rectsOverlap(gp.rect, louGarage.rect))) continue;
     const r = gp.rect;
     const tex = GROUND_TEX[gp.kind];
-    const area = parkOf(plan, r);
+    const area = parkOf(plan, gp);
     const f = area ? park : patch(tex);
     if (tex === 'grass') {
       // A lawn meeting a sidewalk spills a frayed strip onto the paving; the shader works its edge out from how far it is
@@ -197,6 +209,13 @@ export function buildGround(view: CityView): void {
     }
   }
   if (park.vertexCount) addParkGround(view, park);
+  if (dock.vertexCount) {
+    const paved = dockYardMaterial(surfaces.patch(view.wet.patch(surfaces.material('lot', 'asphalt')), 'lot'), dockLight(layout));
+    paved.polygonOffset = true;
+    paved.polygonOffsetFactor = -1;
+    paved.polygonOffsetUnits = -1;
+    view.add(dock.build(), paved, { name: 'ground-docks' });
+  }
   for (const blk of layout.blocks) {
     const line = kerbOf(blk);
     paveKerb(walk, line, y, true, blk.id);

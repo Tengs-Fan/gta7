@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { ParkLamp } from '../../world/parkLamps';
 import { wallLamps, WALL_LAMP, type WallLamp } from '../../world/wallLamps';
 import { scaleRgb, type GeoBuilder, type RGB } from '../geo';
+import { dockNight } from './dockLight';
 import type { CityView } from './index';
 import { LodBatch } from './kitLod';
 import { frame, tube } from './parks';
@@ -87,6 +88,7 @@ export class Lanterns {
     // By day white glass under a hood; at night as bright as the street lamps' lenses. A pane is a hundred times their size
     // to the eye and must look lit as soon as it is: at dusk (0.15) already four tenths of the way there.
     const k = Math.sqrt(lamps);
+    dockNight.value = lamps;
     this.glass.color.setRGB(0.42 + k * 1.2, 0.42 + k * 1.13, 0.42 + k * 1.0);
   }
 }

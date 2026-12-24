@@ -51,8 +51,8 @@ export function pitched(g: GeoBuilder, r: Rect, eaves: number, ridge: number, al
 
 /**
  * Everything the attractions draw shares one texture, a column of 1024 px wide bands (ATLAS_H tall in all), so they are
- * one draw: a white band under the vertex-coloured buildings, the painted boards, the hay and the stained glass. Its
- * twin, the glow texture, is black but for the glass, which lights up after dark (the signs' emissive, CityView.update).
+ * one draw: a white band under the vertex-coloured buildings, the painted boards and the hay. Its
+ * twin, the glow texture, is black but for the boards that are lit after dark (the signs' emissive, CityView.update).
  * Las Lomas County's farms and places paint their signs on atlases of their own (render/country/farms.ts and kit.ts),
  * `height` px tall, but for the places', which is `growing`.
  */
@@ -75,7 +75,7 @@ export class Atlas {
    */
   constructor(private height = ATLAS_H, private readonly span = height) {
     [this.canvas, this.ctx] = canvas(1024, this.height);
-    // The glow only needs the glass's colours: a quarter of the size.
+    // The glow only needs the letters' shapes: a quarter of the size.
     [this.glowCanvas, this.glow] = this.glowOf();
   }
 
@@ -133,24 +133,8 @@ export class Atlas {
     return t;
   }
 
-  /** Stained glass: panes of saturated colour in dark lead. */
-  glass(): [number, number] {
-    const hues = ['#c0262d', '#2350b0', '#e0a92a', '#2e8b57', '#7b3fa0', '#d4622a'];
-    const panes = Array.from({ length: 6 * 38 }, (_, i) => hues[new Rng(1888 + i).int(0, hues.length - 1)]!);
-    return this.band(192, (ctx) => {
-      ctx.fillStyle = '#16120e';
-      ctx.fillRect(0, 0, 1024, 192);
-      for (let r = 0; r < 6; r++) {
-        for (let k = 0; k < 38; k++) {
-          ctx.fillStyle = panes[r * 38 + k]!;
-          ctx.fillRect(4 + k * 27, 4 + r * 31.5, 23, 27);
-        }
-      }
-    }, true);
-  }
-
   /** A board of painted text: lines of [text, size in px, colour] on `bg`; `lit` boards glow after dark in their letters (the glow's ground is black). */
-  board(lines: ReadonlyArray<readonly [string, number, string]>, bg: string, h = 256, frame = '', lit = false): [number, number] {
+  board(lines: ReadonlyArray<readonly [string, number, string]>, bg: string, h = 256, frame = '', lit = false, font = 'Anton, Impact, "Arial Black", sans-serif'): [number, number] {
     return this.band(h, (ctx) => {
       ctx.fillStyle = lit && ctx.canvas.width < 1024 ? '#000' : bg;
       ctx.fillRect(0, 0, 1024, h);
@@ -165,10 +149,10 @@ export class Atlas {
       let y = (h - total) / 2;
       for (const [text, size, color] of lines) {
         let px = size;
-        ctx.font = `700 ${px}px Anton, Impact, "Arial Black", sans-serif`;
+        ctx.font = `700 ${px}px ${font}`;
         while (ctx.measureText(text).width > 960 && px > 20) {
           px -= 4;
-          ctx.font = `700 ${px}px Anton, Impact, "Arial Black", sans-serif`;
+          ctx.font = `700 ${px}px ${font}`;
         }
         ctx.fillStyle = color;
         ctx.fillText(text, 512, y + (size * 1.15) / 2);

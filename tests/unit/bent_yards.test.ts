@@ -1,0 +1,107 @@
+// The docks' fences and yards and the cemetery's wall on a street plan that bends: laid out in plans, standing in the world.
+
+import { describe, expect, it } from 'vitest';
+import { boxGaps, dockThings, dockYards } from '../../src/render/city/dockPlan';
+import { makeContact, obbVsObb, type OBB } from '../../src/core/collision';
+import { attractionOf } from '../../src/world/attractions';
+import { containerYards, docksBlock, FENCE } from '../../src/world/dockFence';
+import { inPlanRect, localX, localZ, planRect, rectCentre, toWorld } from '../../src/world/frame';
+import { nearestOnLine } from '../../src/world/outline';
+import { StaticWorld } from '../../src/world/staticWorld';
+import { streetPlan } from '../../src/world/streetPlan';
+import { BENT_PLAN } from '../support/bentPlan';
+
+describe.each([BENT_PLAN, streetPlan()])('on a city that bends: $name', (plan) => {
+  const W = new StaticWorld(undefined, plan);
+  const L = W.layout;
+  const runs = L.props.slice(L.firstDockFence);
+  const yards = containerYards(L);
+  const { frame, rect: lot, anchors } = attractionOf(L, 'cemetery');
+  const boxOf = (p: { x: number; z: number; rot: number; w: number; d: number }): OBB => ({ x: p.x, z: p.z, hw: p.w / 2, hl: p.d / 2, h: p.rot });
+  const wall = W.cemeteryWall.map(({ rect: r }): OBB => ({ ...rectCentre(frame, r), hw: (r.maxX - r.minX) / 2, hl: (r.maxZ - r.minZ) / 2, h: frame.rot }));
+  /** The solids of both, and every older one a body or a car can meet. */
+  const own = W.cemeteryWall.length + runs.length;
+  const older = W.grid.colliders.slice(0, -own).filter((c) => c.y0 < 2.5 && c.tag !== 'terrain');
+  const c = makeContact();
+
+  it('stands every fence inside its yard, along a pavement, off the road and as solid as it is drawn', () => {
+    expect(runs.length).toBeGreaterThan(5);
+    const solid = W.grid.colliders.slice(-runs.length);
+    runs.forEach((p, i) => {
+      const yard = yards.find((y) => inPlanRect(y.frame, y.rect, p.x, p.z))!;
+      // Its front looks out over a pavement to the street.
+      const out = { x: p.x + Math.sin(p.rot) * 7.4, z: p.z + Math.cos(p.rot) * 7.4 };
+      expect(nearestOnLine(docksBlock(L, planRect(yard.frame, yard.rect))!.outline, p.x, p.z, true).d).toBeLessThan(8);
+      expect(inPlanRect(yard.frame, yard.rect, out.x, out.z)).toBe(false);
+      for (const s of [-1, 1]) {
+        const [x, z] = [p.x + (Math.cos(p.rot) * s * FENCE.run) / 2, p.z - (Math.sin(p.rot) * s * FENCE.run) / 2];
+        expect(inPlanRect(yard.frame, yard.rect, x, z, 0.01)).toBe(true);
+        expect(W.isOnRoad(x, z)).toBe(false);
+        // Solid at both its ends, and not beside them.
+        const near = { x: p.x + (Math.cos(p.rot) * s * (FENCE.run - 0.4)) / 2, z: p.z - (Math.sin(p.rot) * s * (FENCE.run - 0.4)) / 2 };
+        expect(obbVsObb(boxOf(p), { ...near, hw: 0.05, hl: 0.05, h: 0 }, c)).toBe(true);
+        expect(near.x >= solid[i]!.minX && near.x <= solid[i]!.maxX && near.z >= solid[i]!.minZ && near.z <= solid[i]!.maxZ).toBe(true);
+        expect(W.isFree(near.x, near.z, 0.1)).toBe(false);
+        expect(W.isFree(near.x + Math.sin(p.rot) * 0.5, near.z + Math.cos(p.rot) * 0.5, 0.25)).toBe(true);
+      }
+    });
+  });
+
+  it('keeps the fences and the wall clear of everything older, of the walks and of where pickups lie', () => {
+    const bad: string[] = [];
+    const all = [...runs.map((p) => ({ what: 'fence', box: boxOf(p) })), ...wall.map((box) => ({ what: 'wall', box }))];
+    for (const { what, box } of all) {
+      const at = `${what} at ${box.x.toFixed(1)}, ${box.z.toFixed(1)}`;
+      for (const s of L.openSpots) {
+        const [u, v] = [Math.cos(box.h) * (s.x - box.x) - Math.sin(box.h) * (s.z - box.z), Math.sin(box.h) * (s.x - box.x) + Math.cos(box.h) * (s.z - box.z)];
+        if (Math.hypot(Math.max(0, Math.abs(u) - box.hw), Math.max(0, Math.abs(v) - box.hl)) < 2.4) bad.push(`${at}: an open spot`);
+      }
+      for (const [a, b] of W.walk.walkEdges) {
+        const [p, q] = [W.walk.nodes[a]!, W.walk.nodes[b]!];
+        const way: OBB = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, hw: 0.35, hl: Math.hypot(q.x - p.x, q.z - p.z) / 2, h: Math.atan2(q.x - p.x, q.z - p.z) };
+        if (obbVsObb(box, way, c)) bad.push(`${at}: the walk from ${a} to ${b}`);
+      }
+      // What is round is taken as the square round it, a little less than its own.
+      for (const o of older) {
+        const [hw, hl] = [(o.maxX - o.minX) / 2, (o.maxZ - o.minZ) / 2];
+        if (Math.hypot(o.cx - box.x, o.cz - box.z) > Math.hypot(hw, hl) + Math.hypot(box.hw, box.hl)) continue;
+        const solid: OBB = o.obb ?? { x: o.cx, z: o.cz, hw: hw * (o.circle ? 0.75 : 1), hl: hl * (o.circle ? 0.75 : 1), h: 0 };
+        if (obbVsObb(box, solid, c)) bad.push(`${at}: ${o.tag} at ${o.cx.toFixed(1)}, ${o.cz.toFixed(1)}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('leaves the gate of every fenced side as wide as a lorry', () => {
+    for (const y of yards) {
+      const mine = runs.filter((p) => inPlanRect(y.frame, y.rect, p.x, p.z)).map((p) => ({ x: localX(y.frame, p.x, p.z), z: localZ(y.frame, p.x, p.z), side: Math.round(((p.rot - y.frame.rot) / (Math.PI / 2) + 4) % 4) % 4 }));
+      for (const side of new Set(mine.map((p) => p.side))) {
+        const alongX = side % 2 === 0;
+        const t = mine.filter((p) => p.side === side).map((p) => (alongX ? p.x : p.z)).sort((a, b) => a - b);
+        const all = [(alongX ? y.rect.minX : y.rect.minZ) - FENCE.run / 2, ...t, (alongX ? y.rect.maxX : y.rect.maxZ) + FENCE.run / 2];
+        expect(Math.max(...all.slice(1).map((v, i) => v - all[i]! - FENCE.run))).toBeGreaterThan(5.5);
+      }
+    }
+  });
+
+  it("closes the cemetery but for its gate and gaps, and lets one walk in", () => {
+    const long = W.cemeteryWall.filter((p) => p.out).reduce((s, { rect: r }) => s + Math.max(r.maxX - r.minX, r.maxZ - r.minZ), 0);
+    expect(long).toBeGreaterThan(0.75 * 2 * (lot.maxX - lot.minX + lot.maxZ - lot.minZ));
+    const x = (anchors.gate.x0 + anchors.gate.x1) / 2;
+    for (let z = lot.minZ - 3; z < lot.minZ + 4; z += 0.25) {
+      const p = toWorld(frame, x, z);
+      expect(W.isFree(p.x, p.z, 0.8), `${z - lot.minZ} m in`).toBe(true);
+    }
+  });
+
+  it("paves the docks' yards alone, and stands what lies about in the gaps between two boxes", () => {
+    const things = dockThings(W);
+    const gaps = boxGaps(L);
+    expect(gaps.length).toBeGreaterThan(8);
+    expect(dockYards(L).every((y) => docksBlock(L, planRect(y.frame, y.rect)))).toBe(true);
+    for (const t of things) {
+      expect(gaps.some((g) => Math.hypot(g.x - t.x, g.z - t.z) < 1)).toBe(true);
+      for (const p of L.props) if (p.kind === 'container') expect(obbVsObb({ x: t.x, z: t.z, hw: 0.2, hl: 0.2, h: t.rot }, boxOf(p), c)).toBe(false);
+    }
+  });
+});
