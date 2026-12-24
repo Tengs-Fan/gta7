@@ -380,7 +380,7 @@ describe('verges', () => {
     let near = 0;
     let far = 0;
     for (let i = 0; i < pos!.count; i++) {
-      if (lawn!.getX(i) >= 0) continue;
+      if (Math.max(lawn!.getX(i), lawn!.getY(i), lawn!.getZ(i), lawn!.getW(i)) >= 0) continue;
       const v = verges.find((q) => q.contains(pos!.getX(i), pos!.getZ(i), LAWN_OVERHANG + 1e-3))!;
       const f = Math.min(edge!.getX(i), edge!.getY(i), edge!.getZ(i), edge!.getW(i));
       if (v.line.near(pos!.getX(i), pos!.getZ(i)).right > VERGE_TO - 0.01) {

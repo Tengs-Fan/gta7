@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { BOARDWALK_W } from '../../world/constants';
 import type { StaticWorld } from '../../world/staticWorld';
 import { CulledStaticMesh, spatialGeometry, StaticVisibility } from '../spatial';
+import { seaShore } from '../seaShore';
 import { WetGround } from '../wetGround';
 import { groundSurface, type GroundTex } from '../textures';
 import { Overhangs } from '../overhangs';
@@ -219,7 +220,7 @@ export class CityView {
     // Wrapped daily: float precision stays fine for the flicker, and it jumps once a day at most.
     this.nightU.time.value = time % 86400;
     this.nightU.rain.value = Math.max(0, Math.min(1, rain));
-    this.ground.update(time, this.world.layout.bounds.beachStartX);
+    this.ground.update(time, seaShore(this.world.layout).beachX);
     for (const m of [...this.materials.facades.values(), ...this.materials.facadeWalls]) m.emissiveIntensity = night * 1.4;
     if (this.materials.storefront) this.materials.storefront.emissiveIntensity = night * STORE_NIGHT;
     if (this.materials.prints) this.materials.prints.emissiveIntensity = 0.12 + night * 1.1;

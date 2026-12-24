@@ -10,7 +10,9 @@
 import { CROSSWALK_W, CURB_H, PROP_INSET, SEABED_Y, WATER_Y } from '../constants';
 import { IDENTITY, planRect } from '../frame';
 import { addProp, mkRect, PARAPET_T, rectContains, rectsMinus, type CityLayout, type Rect } from '../layout';
+import type { Coast } from '../streets';
 import { riseAt, type Rise } from '../terrain';
+import { countyCoast, inlandRects, ShoreField } from './coast';
 import { buildFarms, noFarms, type CountyFarms } from './farms';
 import { buildHills } from './hills';
 import { buildOddities, noOddities, type CountyOddities } from './oddities';
@@ -100,8 +102,11 @@ export const DRIVE_CLEAR = 10;
 export const MOUTH_CLEAR = 14;
 
 export interface Country {
-  /** The land: axis rectangles, the ground flat (0) inside them. */
+  /** The land: axis rectangles, the ground flat (0) inside them. With a drawn coast, the land well inside it. */
   land: readonly Rect[];
+  /** The land's edge where the city's plan bends (coast.ts), and the distance to it; on the straight grid the land is its rectangles. */
+  coast: readonly Coast[];
+  shore: ShoreField | null;
   /** The land as the sea's shelf falls away from it: the same with Lake Lomas filled in, which has no shelf. */
   shelf: readonly Rect[];
   /** The box round Lake Lomas, whose shore countryFloor rounds. */
@@ -396,6 +401,13 @@ export const COUNTY_PLOTS: readonly CountyPlot[] = [
   { id: 'pinewood', name: 'Pinewood', rect: mkRect(-1770, -520, -1625, 40), kind: 'wild' },
 ];
 
+/** The box round a coast and its beaches, on whole multiples of 16 m. */
+function coastBounds(coast: readonly Coast[]): Rect {
+  const p = coast.flatMap((c) => [...c.pts]);
+  const side = (from: 0 | 1, sign: 1 | -1) => sign * Math.ceil((p.reduce((m, v, k) => (k % 2 === from ? Math.max(m, sign * v) : m), -Infinity) + SEABED_OUT) / 16) * 16;
+  return mkRect(side(0, -1), side(1, -1), side(0, 1), side(1, 1));
+}
+
 /** How far (m) the sea reached west of the city's land before the county: the world's edge was there. */
 const CITY_SEA = 160;
 
@@ -472,10 +484,12 @@ export function countryGround(country: Country, x: number, z: number): number {
 export function countryFloor(country: Country, x: number, z: number): number {
   const b = country.bounds;
   if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return SEABED_Y;
-  let d = landGap(country.land, x, z);
-  if (d > 0 && rectContains(country.lake, x, z)) {
+  const inland = rectContains(country.lake, x, z);
+  if (country.shore && !inland) return beachHeight(Math.max(0, country.shore.at(x, z)));
+  let d = landGap(COUNTY_LAND, x, z);
+  if (d > 0 && inland) {
     let far = d;
-    for (const [dx, dz] of LAKE_DISC) far = Math.max(far, landGap(country.land, x + dx, z + dz));
+    for (const [dx, dz] of LAKE_DISC) far = Math.max(far, landGap(COUNTY_LAND, x + dx, z + dz));
     d = Math.max(0, far - LAKE_ROUND);
   }
   return beachHeight(d);
@@ -507,6 +521,7 @@ function beachHeight(d: number): number {
 
 /** Whether (x, z) is on the county's land (its beaches aside). */
 export function onCountyLand(country: Country, x: number, z: number): boolean {
+  if (country.shore) return country.shore.at(x, z) <= 0 && !inLake(x, z);
   return country.land.some((r) => rectContains(r, x, z));
 }
 
@@ -533,11 +548,16 @@ const LAMP_GAP = 30;
  */
 export function buildCountry(layout: CityLayout): void {
   const graph = countryGraph(layout, COUNTRY_ROADS);
+  const coast = layout.shape ? countyCoast() : [];
+  const bounds = coast.length ? coastBounds(coast) : COUNTY_BOUNDS;
+  const shore = coast.length ? new ShoreField(coast, bounds) : null;
   layout.country = {
-    land: COUNTY_LAND,
+    land: shore ? inlandRects(shore, LAKE_RECTS) : COUNTY_LAND,
+    coast,
+    shore,
     shelf: COUNTY_SHELF,
     lake: LAKE,
-    bounds: COUNTY_BOUNDS,
+    bounds,
     roads: COUNTRY_ROADS,
     graph,
     plots: COUNTY_PLOTS,
@@ -635,6 +655,8 @@ function signalHead(layout: CityLayout, node: number, dir: number, x: number, z:
 export function noCountry(): Country {
   return {
     land: [],
+    coast: [],
+    shore: null,
     shelf: [],
     lake: mkRect(0, 0, 0, 0),
     bounds: mkRect(0, 0, 0, 0),

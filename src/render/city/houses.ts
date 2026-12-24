@@ -8,7 +8,7 @@ import { hashInts, type Building, type CityLayout, type Rect, type Side, type Ti
 import { houseFence, housePorch, lotsOf, unit, type HouseLot } from './houseLots';
 import { assets } from '../assets';
 import { tierWalls, wallBox, wallPoint, type TierWallFrame } from '../cityArchitecture';
-import { GeoBuilder, scaleRgb, type RGB } from '../geo';
+import { GeoBuilder, scaleRgb, type RGB, type UvMode } from '../geo';
 import { FACADE_CELL, FACADE_COLS, FACADE_ROWS, HOUSE_SILL, facadeSeed } from '../textures';
 import { withBuildingFog, type BuildingUniforms } from './facadeShader';
 import { ironFace } from './ironwork';
@@ -51,6 +51,11 @@ function roofPlane(g: GeoBuilder, p: readonly P3[], color: RGB): void {
 
 /** Blank wall (no windows) in the house's own facing: FACADE cells past BLANK_V have none. */
 export const BLANK_V = 1000;
+
+/** The same wall without its windows. */
+export function blankUv<T extends UvMode>(uv: T): T {
+  return uv.kind === 'facade' ? { ...uv, offV: uv.offV + BLANK_V } : uv;
+}
 function blankWall(g: GeoBuilder, p: readonly P3[], out: readonly [number, number], y: number, color: RGB): void {
   const { w, h } = FACADE_CELL.house;
   const [a, b, c] = p as [P3, P3, P3];

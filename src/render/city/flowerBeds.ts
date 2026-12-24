@@ -168,28 +168,33 @@ export class FlowerBeds {
     this.close();
   }
 
-  /** A clipped hedge from `from` to `to` along x at z, or along z at x if `across`, on ground at y. */
-  hedge(from: number, to: number, y: number, at: number, across = false): void {
-    const n = Math.max(1, Math.round((to - from) / HEDGE.long));
-    const long = (to - from) / n;
+  /** A clipped hedge from a to b on ground at y. */
+  hedge(a: { x: number; z: number }, b: { x: number; z: number }, y: number): void {
+    const whole = Math.hypot(b.x - a.x, b.z - a.z);
+    const [dx, dz] = [(b.x - a.x) / whole, (b.z - a.z) / whole];
+    const n = Math.max(1, Math.round(whole / HEDGE.long));
+    const long = whole / n;
     const inner = HEDGE.half - 0.02;
+    // A point u m along, o m to its right and h m up.
+    const at = (u: number, h: number, o: number): V => [a.x + dx * u - dz * o, h, a.z + dz * u + dx * o];
     for (let k = 0; k < n; k++) {
-      const [u, v] = [from + k * long, from + (k + 1) * long];
+      const [u, v] = [k * long, (k + 1) * long];
       // Every other piece the other way round, so that the leaves do not repeat.
-      const flip = k % 2 ? Math.PI : 0;
-      const m = new THREE.Matrix4().makeRotationY(flip - (across ? Math.PI / 2 : 0));
-      if (across) m.setPosition(at, y, flip ? v : u);
-      else m.setPosition(flip ? v : u, y, at);
+      const flip = k % 2 === 1;
+      const m = new THREE.Matrix4().makeRotationY(Math.atan2(-dz, dx) + (flip ? Math.PI : 0)).setPosition(...at(flip ? v : u, y, 0));
       const g = this.put(this.models.length - 1, m.scale(new THREE.Vector3(long / HEDGE.long, 1, 1)));
-      const [x0, x1, z0, z1] = across ? [at - inner, at + inner, u, v] : [u, v, at - inner, at + inner];
       // From afar four lumps of their own height and green, the top in more light than the sides.
       for (let q = 0; q < 4; q++) {
-        const [a0, a1] = [q / 4, (q + 1) / 4];
-        const [p0, p1, q0, q1] = across ? [x0, x1, z0 + (z1 - z0) * a0, z0 + (z1 - z0) * a1] : [x0 + (x1 - x0) * a0, x0 + (x1 - x0) * a1, z0, z1];
-        const h = y + HEDGE.high * wander(u + (v - u) * (a0 + 0.125)) - 0.01;
+        const [p0, p1] = [u + ((v - u) * q) / 4, u + ((v - u) * (q + 1)) / 4];
+        const h = y + HEDGE.high * wander(p0 + (v - u) * 0.125) - 0.01;
         const tone = 0.8 + 0.4 * (((k * 4 + q) * 0.618) % 1);
-        g.box(p0, y - 0.05, q0, p1, h - 0.05, q1, { uv: { kind: 'world', scale: 1 }, color: scaleRgb(HEDGE_LEAF, 0.7 * tone) });
-        g.quad(p0, h, q1, p1, h, q1, p1, h, q0, p0, h, q0, UV, scaleRgb(HEDGE_LEAF, 1.45 * tone));
+        const side = scaleRgb(HEDGE_LEAF, 0.7 * tone);
+        const [low, top] = [y - 0.05, h - 0.05];
+        g.quad(...at(p0, low, inner), ...at(p1, low, inner), ...at(p1, top, inner), ...at(p0, top, inner), UV, side);
+        g.quad(...at(p1, low, -inner), ...at(p0, low, -inner), ...at(p0, top, -inner), ...at(p1, top, -inner), UV, side);
+        g.quad(...at(p0, low, -inner), ...at(p0, low, inner), ...at(p0, top, inner), ...at(p0, top, -inner), UV, side);
+        g.quad(...at(p1, low, inner), ...at(p1, low, -inner), ...at(p1, top, -inner), ...at(p1, top, inner), UV, side);
+        g.quad(...at(p0, h, inner), ...at(p1, h, inner), ...at(p1, h, -inner), ...at(p0, h, -inner), UV, scaleRgb(HEDGE_LEAF, 1.45 * tone));
       }
       this.close();
     }

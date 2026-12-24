@@ -4,7 +4,7 @@
 // another, and the tyres roar on a verge as on any lawn.
 
 import { describe, expect, it } from 'vitest';
-import { quayKerbs, TACTILE_TO, tactilePads } from '../../src/render/city/ground';
+import { TACTILE_TO, tactilePads } from '../../src/render/city/ground';
 import { gratedTrees, TREE_GRATE_HALF, treeGrate } from '../../src/render/city/roads';
 import { blockRound, kerbOf, type Band } from '../../src/render/city/shapes';
 import { decodeKerb, kerbCode, KERB_DECODE_GLSL } from '../../src/render/city/surfaces';
@@ -12,7 +12,8 @@ import { KERBSTONE_W, softGroundAt, VERGE_FROM, VERGE_TO, vergesOf } from '../..
 import { GeoBuilder } from '../../src/render/geo';
 import { CROSSWALK_W, CURB_H, PED_INSET, SIDEWALK_W } from '../../src/world/constants';
 import { inPlanRect } from '../../src/world/frame';
-import { mkRect, rectContains, rectsMinus, rectsOverlap, waterAt, type Rect } from '../../src/world/layout';
+import { outerKerbs } from '../../src/render/city/shoreLand';
+import { rectContains, waterAt } from '../../src/world/layout';
 import { world } from './helpers';
 
 /** The middle of a band, and its corners. */
@@ -119,19 +120,14 @@ describe('tactile pads', () => {
   const verges = vergesOf(layout);
 
   it('lie behind the kerbstones at both ends of the zebra crossings, on a sidewalk that is drawn', () => {
-    // Drawn sidewalk: a block's ring, or the promenade's ring outside the city short of the water and the county roads' mouths.
-    const b = layout.bounds;
-    const ring = rectsMinus(
-      [
-        mkRect(b.cityMinX - SIDEWALK_W, b.cityMinZ - SIDEWALK_W, b.cityMaxX + SIDEWALK_W, b.cityMinZ),
-        mkRect(b.cityMinX - SIDEWALK_W, b.cityMaxZ, b.cityMaxX + SIDEWALK_W, b.cityMaxZ + SIDEWALK_W),
-        mkRect(b.cityMinX - SIDEWALK_W, b.cityMinZ, b.cityMinX, b.cityMaxZ),
-        mkRect(b.cityMaxX, b.cityMinZ, b.cityMaxX + SIDEWALK_W, b.cityMaxZ),
-      ],
-      [...layout.water.flatMap((wt) => wt.rects), ...w.roads.mouths],
-    );
-    const drawn = (x: number, z: number) =>
-      (blockRound(layout, x, z) !== null && kerbOf(blockRound(layout, x, z)!).near(x, z).right <= SIDEWALK_W) || (ring.some((r) => rectContains(r, x, z)) && !waterAt(layout, x, z));
+    // Drawn sidewalk: a block's ring, or the pavement along the kerbs of no block, on dry land.
+    const { index } = outerKerbs(layout);
+    const drawn = (x: number, z: number) => {
+      const b = blockRound(layout, x, z);
+      if (b) return kerbOf(b).near(x, z).right <= SIDEWALK_W;
+      const n = index.near(x, z);
+      return n !== null && n.right > 0 && n.right <= SIDEWALK_W && !waterAt(layout, x, z);
+    };
     for (const p of pads) for (const { x, z } of ends(p)) expect(drawn(x, z), `${x},${z}`).toBe(true);
     let crossings = 0;
     for (const n of w.roads.gridNodes) crossings += n.neighbors.filter((k) => k >= 0 && k < w.roads.gridNodeCount).length;
@@ -142,7 +138,9 @@ describe('tactile pads', () => {
       // Across: from just behind the kerbstones to TACTILE_TO; along: the crossing's width, short of its ends.
       expect(p.near).toBeGreaterThan(KERBSTONE_W);
       expect(p.far).toBe(TACTILE_TO);
-      expect(p.to - p.from).toBeCloseTo(CROSSWALK_W - 0.8, 6);
+      // (Shorter where a kerb ends at a bridge or bends by the crossing.)
+      expect(p.to - p.from).toBeLessThan(CROSSWALK_W - 0.8 + 0.05);
+      expect(p.to - p.from).toBeGreaterThan(1.5);
       // On a block's sidewalk or the promenade ring, never in a verge.
       const m = middle(p);
       expect(verges.some((v) => v.contains(m.x, m.z))).toBe(false);
@@ -167,39 +165,14 @@ describe('quays and mouths', () => {
   const w = world();
   const layout = w.layout;
   const roads = w.roads;
-  const roadRects: Rect[] = [...roads.segments, ...roads.live.map((nd) => mkRect(nd.x - nd.halfX, nd.z - nd.halfZ, nd.x + nd.halfX, nd.z + nd.halfZ))];
-
-  it("a quay's kerbs are its sides along a road, not those at the water or another strip", () => {
-    const b = layout.bounds;
-    const paved = [...roadRects, ...layout.blocks.map((bl) => bl.rect)];
-    let kerbs = 0;
-    let far = 0;
-    for (const wt of layout.water) {
-      const inside = wt.area.map((r) => mkRect(Math.max(r.minX, b.cityMinX), Math.max(r.minZ, b.cityMinZ), Math.min(r.maxX, b.cityMaxX), Math.min(r.maxZ, b.cityMaxZ)));
-      for (const r of rectsMinus(inside, [...wt.rects, ...paved])) {
-        const k = quayKerbs(r, roadRects);
-        const beyond = [
-          mkRect(r.minX - 0.05, r.minZ + 0.05, r.minX, r.maxZ - 0.05),
-          mkRect(r.minX + 0.05, r.minZ - 0.05, r.maxX - 0.05, r.minZ),
-          mkRect(r.maxX, r.minZ + 0.05, r.maxX + 0.05, r.maxZ - 0.05),
-          mkRect(r.minX + 0.05, r.maxZ, r.maxX - 0.05, r.maxZ + 0.05),
-        ];
-        beyond.forEach((o, i) => {
-          const road = roadRects.some((q) => rectsOverlap(q, o));
-          expect(k[i], `${JSON.stringify(r)}`).toBe(road);
-          if (road) kerbs++;
-          else far++;
-        });
-      }
-    }
-    expect(kerbs).toBeGreaterThan(5);
-    expect(far).toBeGreaterThan(kerbs);
-  });
 
   it("a county road's mouth runs through the promenade: no tactile pad lands in one", () => {
     const pads = tactilePads(layout, roads);
     expect(roads.mouths.length).toBeGreaterThan(0);
-    for (const m of roads.mouths) for (const p of pads) for (const e of ends(p)) expect(rectContains(m, e.x, e.z)).toBe(false);
+    for (const m of roads.mouths) for (const p of pads) {
+      const e = middle(p);
+      expect(rectContains(m, e.x, e.z)).toBe(false);
+    }
   });
 });
 

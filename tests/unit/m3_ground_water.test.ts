@@ -15,6 +15,7 @@ import { RIPPLE_B } from '../../src/render/environment';
 import { WATER_TILE, waterNormalData } from '../../src/render/textures';
 import { GameRenderer } from '../../src/render/renderer';
 import { CITY_STREAKS, CREST_GLOW, FOAM_SKY_LIFT, MAX_PILING_DECKS, PILING_FOAM, PILING_FOAM_FAR, PILING_FOAM_PX, PILING_INSET, PILING_RADIUS, PILING_START, PILING_STEP, pilingCentres, RIPPLE_A_TILE, RIPPLE_AB_GAIN, RIPPLE_AB_TILE, RIPPLE_C, RIPPLE_CUBIC_NEAR_PX, RIPPLE_CUBIC_TEXELS, RIPPLE_D, rippleCubicTaps, RIPPLE_E, RIPPLE_FADE, RIPPLE_SEA_BASE, RIPPLE_SEA_GAIN, SEA_BED, SEA_F0, SEA_GLINT_MAX, SEA_MID, SEA_MOON_PATH, SEA_NIGHT_GLOW, SEA_NIGHT_SKY, SEA_ROUGHNESS, SHELF_SLOPE, SHELF_START, SHORE_GLSL, SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_GLOW, SKY_SUN_HALO, SOFTWARE_BODY, SURF_BAND_FADE, seaDepthCpu, seaDrawnDepth, seaShelfDepth, seaUniforms, surfPhases, WHITECAP_LACE_PX, WHITECAP_MOST, WHITECAP_SPREAD, WHITECAP_STEEP } from '../../src/render/sea';
+import { seaShore } from '../../src/render/seaShore';
 import { CALM_SEA, SEA_GRIDS, SEA_WAVES_GLSL, SURF_SWASH_GLSL, WAVE_K, WAVES, waveAmps, waveDisplacement, wavePhases } from '../../src/render/waves';
 import { coverWetness, puddleMask, WET_DARKEN, WET_FLATTEN, WET_ROUGHNESS } from '../../src/render/wetGround';
 import { BEACH_W, CROSSWALK_W, CURB_H, LANE_W, SAND_DROP, SEABED_Y, SIDEWALK_W, WATER_Y } from '../../src/world/constants';
@@ -170,7 +171,7 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
   it('the road shader carries the world-space detail layer: repairs, cracks and lane wear', () => {
     const s = compiled(matOf(city, 'roads'));
     expect(s.vertexShader).toContain('attribute vec4 aGround;');
-    expect(s.fragmentShader).toContain('if ( gHash( cell ) < 0.3 )');
+    expect(s.fragmentShader).toContain('if ( gHash( cell ) < 0.12 )');
     // Cracks along the joints and across the road on segments, short straight ones on boxes, pads and lots (no loops).
     expect(s.fragmentShader).toContain('float aw = ca + 0.1 * ( w1 - 0.5 );');
     expect(s.fragmentShader).toContain('float len = 1.2 + 1.2 * h2;');
@@ -461,13 +462,13 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     const W = world();
     const bb = b();
     const z = 0;
-    for (const x of [bb.beachStartX + 45, bb.beachStartX + 70, bb.beachEndX - 5]) expect(seaDepthCpu(bb, x, z)).toBeCloseTo(W.waterDepth(x, z), 5);
-    expect(seaDrawnDepth(bb, bb.beachEndX + SHELF_START, z)).toBeCloseTo(WATER_Y - SEABED_Y, 1);
-    expect(seaDrawnDepth(bb, bb.beachEndX + 120, z)).toBeGreaterThan(15);
-    expect(seaDrawnDepth(bb, bb.beachEndX + 400, z)).toBeGreaterThan(40);
+    for (const x of [bb.beachStartX + 45, bb.beachStartX + 70, bb.beachEndX - 5]) expect(seaDepthCpu(seaShore(W.layout), x, z)).toBeCloseTo(W.waterDepth(x, z), 5);
+    expect(seaDrawnDepth(seaShore(W.layout), bb.beachEndX + SHELF_START, z)).toBeCloseTo(WATER_Y - SEABED_Y, 1);
+    expect(seaDrawnDepth(seaShore(W.layout), bb.beachEndX + 120, z)).toBeGreaterThan(15);
+    expect(seaDrawnDepth(seaShore(W.layout), bb.beachEndX + 400, z)).toBeGreaterThan(40);
     let prev = -Infinity;
     for (let x = bb.beachStartX + 40; x < bb.beachEndX + 600; x += 5) {
-      const d = seaDrawnDepth(bb, x, z);
+      const d = seaDrawnDepth(seaShore(W.layout), x, z);
       expect(d).toBeGreaterThanOrEqual(prev - 1e-9);
       prev = d;
     }
@@ -496,12 +497,12 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     const r = renderer('medium');
     const mat = r.env.water.material as THREE.MeshStandardMaterial;
     const s = compiled(mat);
-    expect(s.fragmentShader).toContain('seaShallows( diffuseColor.rgb, seaDepth, vSeaXZ )');
+    expect(s.fragmentShader).toContain('seaShallows( diffuseColor.rgb, seaDepth, vSeaXZ, seaShore )');
     expect(s.uniforms.uSeaDeep).toBe(r.env.sea.uSeaDeep);
     const sw = renderer('high', SOFTWARE);
     const swFs = (sw.env.water.material as THREE.ShaderMaterial).fragmentShader;
     const mid = new THREE.Color(SEA_MID);
-    expect(swFs).toContain(`seaShallows(vec3(${[mid.r, mid.g, mid.b].map((c) => c.toFixed(4)).join(', ')}), depth, vWorld.xz) * ${SOFTWARE_BODY} * light`);
+    expect(swFs).toContain(`seaShallows(vec3(${[mid.r, mid.g, mid.b].map((c) => c.toFixed(4)).join(', ')}), depth, vWorld.xz, shore) * ${SOFTWARE_BODY} * light`);
     // The software sea splits its body and the folded sky by Schlick's Fresnel too, and glints in the key light.
     expect(swFs).toContain(`float fresnel = ${SEA_F0} + ${1 - SEA_F0} * pow(1.0 - max(dot(n, eye), 0.0), 5.0);`);
     expect(swFs).toContain('reflection.y = abs(reflection.y);');
@@ -849,7 +850,10 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     // The canal's bridges are slabs, not piers on pilings (docs/map.md), and Gravel Gulch's tabletops are dirt.
     const decks = W.layout.decks.filter((d) => !d.bridge && !d.dirt);
     expect(decks.length).toBeLessThanOrEqual(MAX_PILING_DECKS);
-    decks.forEach((d, i) => expect(r.env.sea.uPilings.value[i]!.toArray()).toEqual([d.rect.minX, d.rect.minZ, d.rect.maxX, d.rect.maxZ]));
+    decks.forEach((d, i) => {
+      expect(r.env.sea.uPilings.value[i]!.toArray()).toEqual([(d.rect.minX + d.rect.maxX) / 2, (d.rect.minZ + d.rect.maxZ) / 2, 1, -0]);
+      expect(r.env.sea.uPilingSize.value[i]!.toArray()).toEqual([(d.rect.maxX - d.rect.minX) / 2, (d.rect.maxZ - d.rect.minZ) / 2]);
+    });
     // The pilings CityView draws.
     const inst = meshes(r.city.group, '').find((m) => m instanceof THREE.InstancedMesh) as THREE.InstancedMesh;
     const drawn: Array<{ x: number; z: number }> = [];
@@ -897,7 +901,7 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     expect(PILING_FOAM_FAR).toBeGreaterThan(PILING_FOAM);
     const fs = compiled(r.env.water.material as THREE.MeshStandardMaterial).fragmentShader;
     expect(fs).toContain('float seaPx = length( fwidth( vSeaXZ ) );');
-    expect(fs).toContain('seaFoam( vSeaXZ, seaDepth, seaSh, seaBrk, seaW.surfDepth, seaNoise, uSeaAmp, seaPx, seaCyc, seaW.deep )');
+    expect(fs).toContain('seaFoam( vSeaXZ, seaShore, seaDepth, seaSh, seaBrk, seaW.surfDepth, seaNoise, uSeaAmp, seaPx, seaCyc, seaW.deep )');
     expect(fs).toContain(`reflectedLight.indirectDiffuse *= 1.0 + ${FOAM_SKY_LIFT} * seaFoamAmt;`);
   });
 

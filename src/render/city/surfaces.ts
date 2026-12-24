@@ -10,6 +10,7 @@ import type { StaticWorld } from '../../world/staticWorld';
 import { assets } from '../assets';
 import { cloudNoiseTexture, groundSurface, type GroundTex } from '../textures';
 import { countyShore, seaDrawnDepth, surfPhases, type CountyShore } from '../sea';
+import { seaShore } from '../seaShore';
 import { foamLaceGlsl, foamTexture, sandRipplesTexture } from '../shoreFoam';
 import { SURF_SWASH_GLSL } from '../waves';
 import { streetFrom, streetTo } from './shapes';
@@ -145,13 +146,20 @@ ${lanes ? ROAD_DECODE_GLSL : ''}
   float tone = ${lanes ? 'mix( 0.86, 1.12, smoothstep( 0.25, 0.75, macro ) ) * mix( 0.9, 1.07,' : 'mix( 0.75, 1.2, smoothstep( 0.25, 0.75, macro ) ) * mix( 0.85, 1.12,'} gN( gp * 0.137 + 0.61 ) );
   float br = gN( gp * 0.093 + 0.29 );
   float oilN = gN( gp * 0.21 + 0.47 );
-  // Repairs: about a third of the 9 m cells hold a rectangle of fresher, darker asphalt with a sealed seam.
+  // Repairs: in one in eight of the 9 m cells a patch of fresher, darker asphalt, at most 3 by 4 m, cut along the street, its
+  // sealed seam none too straight.
+  vec2 rp = gp;
   vec2 cell = floor( gp / 9.0 );
-  if ( gHash( cell ) < 0.3 ) {
-    vec2 c = ( cell + 0.5 + ( vec2( gHash( cell + 5.1 ), gHash( cell + 9.3 ) ) - 0.5 ) * 0.35 ) * 9.0;
-    vec2 hs = mix( vec2( 0.8, 0.5 ), vec2( 2.8, 1.7 ), vec2( gHash( cell + 2.3 ), gHash( cell + 7.7 ) ) );
-    if ( gHash( cell + 3.9 ) > 0.5 ) hs = hs.yx;
-    vec2 q = abs( gp - c ) - hs;
+${lanes ? `  if ( road.w > 0.5 ) {
+    rp = road.xy;
+    cell = floor( rp / 9.0 );
+    rp -= cell * 9.0;
+    cell += vec2( mod( roadId, 211.0 ) * 3.0, 0.0 );
+  } else rp -= cell * 9.0;` : '  rp -= cell * 9.0;'}
+  if ( gHash( cell ) < 0.12 ) {
+    vec2 c = ( 0.5 + ( vec2( gHash( cell + 5.1 ), gHash( cell + 9.3 ) ) - 0.5 ) * 0.5 ) * 9.0;
+    vec2 hs = mix( vec2( 0.4, 0.6 ), vec2( 1.3, 1.8 ), vec2( gHash( cell + 2.3 ), gHash( cell + 7.7 ) ) );
+    vec2 q = abs( rp - c ) - hs + 0.9 * ( vec2( br, oilN ) - 0.5 );
     float sd = max( q.x, q.y );
     float aa = gpx * 0.75;
     float inside = 1.0 - smoothstep( - aa, aa, sd );
@@ -656,9 +664,9 @@ export class GroundSurfaces {
     return this.anisotropy;
   }
 
-  /** Per frame: the breakers' phases (as the sea's, for the east beach starting at `beachStartX`), for the sand's lace. */
-  update(time: number, beachStartX: number): void {
-    this.uniforms.uGroundSurf.value.fromArray(surfPhases(time, beachStartX).surf);
+  /** Per frame: the breakers' phases (as the sea's, for the east beach whose sand begins at `beachX`), for the sand's lace. */
+  update(time: number, beachX: number): void {
+    this.uniforms.uGroundSurf.value.fromArray(surfPhases(time, beachX).surf);
   }
 
   /** Estimated GPU bytes of the ground textures (w x h x 4 x 1.33 for the mip chain). */
@@ -734,7 +742,7 @@ export function registerGroundDebug(view: { world: StaticWorld; ground: GroundSu
      * The sim's water depth at (x, z) and the depth the sea is drawn with (the render-only shelf offshore, Las Lomas
      * County's beaches from its depth map, baked on the first call).
      */
-    seaDepth: (x: number, z: number) => ({ sim: view.world.waterDepth(x, z), drawn: seaDrawnDepth(b, x, z, (county ??= countyShore(view.world.layout.country))) }),
+    seaDepth: (x: number, z: number) => ({ sim: view.world.waterDepth(x, z), drawn: seaDrawnDepth(seaShore(view.world.layout), x, z, (county ??= countyShore(view.world.layout.country))) }),
     /** The beach's waterline (waterDepth 0 contour) and the wet sand band's inland reach (frayed up to +2.6 m). */
     shore: () => ({ waterlineX: b.beachStartX + (BEACH_W * (CURB_H - WATER_Y)) / SAND_DROP, wetBand: WET_SAND_BAND, landMinZ: b.landMinZ, landMaxZ: b.landMaxZ }),
   });

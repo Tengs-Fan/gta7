@@ -6,8 +6,8 @@
 
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
-import { CURB_H, SIDEWALK_W } from '../../world/constants';
-import { rectContains, type Rect } from '../../world/layout';
+import { BOARDWALK_W, CURB_H, SIDEWALK_W } from '../../world/constants';
+import { rectContains } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
 import { assets } from '../assets';
 import { landScan } from '../country/land';
@@ -17,85 +17,120 @@ import type { V } from '../setPieceModels';
 import type { CityView } from './index';
 import { PLANTS, type FlowerBeds, type Plant } from './flowerBeds';
 import type { LodBatch } from './kitLod';
+import { Band, blockRound, inset, type KerbLine, type P } from './shapes';
+import { beachX, coastCurves, outerKerbs } from './shoreLand';
 
-/** A strip of the promenade: `at` gives the place `a` m along it and `d` m out from the sidewalk. */
-export interface Strip { rect: Rect; long: number; deep: number; at: (a: number, d: number) => readonly [number, number]; to: (x: number, z: number) => readonly [number, number] }
-/** A planted piece of a strip: from a0 to a1 along it, d0 to d1 out. */
-export interface Panel { strip: Strip; kind: 'tree' | 'lawn'; a0: number; a1: number; d0: number; d1: number; rect: Rect }
-
-export function strips(world: StaticWorld): Strip[] {
-  const b = world.layout.bounds;
-  const sw = SIDEWALK_W;
-  const [x0, z0, z1] = [b.cityMinX - sw, b.cityMinZ - sw, b.cityMaxZ + sw];
-  const [w, n, s] = [x0 - b.landMinX, z0 - b.landMinZ, b.landMaxZ - z1];
-  return [
-    { rect: { minX: b.landMinX, minZ: b.landMinZ, maxX: x0, maxZ: b.landMaxZ }, long: b.landMaxZ - b.landMinZ, deep: w, at: (a, d) => [x0 - d, b.landMinZ + a], to: (x, z) => [z - b.landMinZ, x0 - x] },
-    { rect: { minX: x0, minZ: b.landMinZ, maxX: b.beachStartX, maxZ: z0 }, long: b.beachStartX - x0, deep: n, at: (a, d) => [x0 + a, z0 - d], to: (x, z) => [x - x0, z0 - z] },
-    { rect: { minX: x0, minZ: z1, maxX: b.beachStartX, maxZ: b.landMaxZ }, long: b.beachStartX - x0, deep: s, at: (a, d) => [x0 + a, z1 + d], to: (x, z) => [x - x0, z - z1] },
-  ];
-}
+/** The promenade along one stretch of the ring road's outer kerb: `at` gives the place `a` m along the kerb and `d` m out from its pavement, `to` those of a place. */
+interface Strip { line: KerbLine; at: (a: number, d: number) => P; to: (x: number, z: number) => readonly [number, number] }
+/** A planted piece of it, from the kerb's `band.near` to `band.far`. */
+export interface Panel { kind: 'tree' | 'lawn'; strip: Strip; band: Band }
 
 /** The cycle path, m out from the sidewalk. */
 const CYCLE = [7, 10] as const;
 const LAWN = [13.4, 20.6] as const;
+/** Trees this near (m) the pavement stand in beds. */
+const ROW = 6;
 
-/** A length of railing (m). */
+/** A length of railing (m), and how far in from the water it stands. */
 const RAIL = 2.4;
+const RAIL_IN = 0.45;
 
-const plans = new WeakMap<StaticWorld, { panels: Panel[]; racks: Array<{ strip: Strip; a: number; d: number }>; rails: Array<{ strip: Strip; a: number; d: number }> }>();
+interface Plan {
+  panels: Panel[];
+  /** The middles of the bicycle racks. */
+  racks: Array<{ strip: Strip; a: number; d: number }>;
+  /** The lengths of railing, by their ends, the water on the left. */
+  rails: Array<readonly [P, P]>;
+}
+const plans = new WeakMap<StaticWorld, Plan>();
 
 /** What is planted and put up where, the same for the ground and for what stands on it. */
-export function promenadePlan(world: StaticWorld) {
+export function promenadePlan(world: StaticWorld): Plan {
   const known = plans.get(world);
   if (known) return known;
   const rules = new DressingRules(world);
   const L = world.layout;
-  const out: { panels: Panel[]; racks: Array<{ strip: Strip; a: number; d: number }>; rails: Array<{ strip: Strip; a: number; d: number }> } = { panels: [], racks: [], rails: [] };
-  const dry = (x: number, z: number) => world.groundHeight(x, z) > CURB_H - 0.02 && !world.isOnRoad(x, z);
+  const { kerbs, index } = outerKerbs(L);
+  const { curves, quay, rock } = coastCurves(L);
+  const out: Plan = { panels: [], racks: [], rails: [] };
+  const boards = (x: number, z: number) => { const top = beachX(L.beach.top, z); return top !== null && x > top - BOARDWALK_W - 12; };
+  const dry = ({ x, z }: P) => world.groundHeight(x, z) > CURB_H - 0.02 && !world.isOnRoad(x, z) && !boards(x, z);
   /** Whether nothing keeps us off the ground from a0 to a1 and d0 to d1; `trees`: they may stand in it. */
   const free = (s: Strip, a0: number, a1: number, d0: number, d1: number, trees: boolean): boolean => {
+    if (a0 < 0 || a1 > s.line.length) return false;
     for (let a = a0; a <= a1 + 0.01; a += (a1 - a0) / Math.ceil((a1 - a0) / 1.5)) for (let d = d0; d <= d1 + 0.01; d += (d1 - d0) / Math.ceil((d1 - d0) / 1.5)) {
-      const [x, z] = s.at(a, d);
-      if (!dry(x, z)) return false;
-      const why = rules.violation({ x, z, rot: 0, hx: 0.1, hz: 0.1, back: false });
+      const p = s.at(a, d);
+      if (!dry(p)) return false;
+      const why = rules.violation({ ...p, rot: 0, hx: 0.1, hz: 0.1, back: false });
       if (why && !(trees && /^prop \d+ tree$/.test(why))) return false;
     }
     return true;
   };
-  for (const s of strips(world)) {
-    const panel = (kind: Panel['kind'], a0: number, a1: number, d0: number, d1: number) => {
-      const [p, q] = [s.at(a0, d0), s.at(a1, d1)];
-      out.panels.push({ strip: s, kind, a0, a1, d0, d1, rect: { minX: Math.min(p[0], q[0]), minZ: Math.min(p[1], q[1]), maxX: Math.max(p[0], q[0]), maxZ: Math.max(p[1], q[1]) } });
+  const ramps = L.ramps.map((r) => ({ r, at: index.near(r.x, r.z) }));
+  kerbs.forEach(({ line, kind }, k) => {
+    if (kind !== 'ring') return;
+    const s: Strip = { line, at: (a, d) => line.at(a, SIDEWALK_W + d), to: (x, z) => { const n = line.near(x, z); return [n.s, n.right - SIDEWALK_W]; } };
+    const panel = (kind: Panel['kind'], a0: number, a1: number, d0: number, d1: number) => out.panels.push({ kind, strip: s, band: new Band(line, a0, a1, SIDEWALK_W + d0, SIDEWALK_W + d1) });
+    const nearRamp = (a: number, by: number) => ramps.some(({ at }) => at?.curve === k && at.right > 0 && Math.abs(at.s - a) < by);
+    /** How far (m) out the promenade goes from a0 to a1. */
+    const deep = (a0: number, a1: number): number => {
+      let least = 40;
+      for (let a = a0; a <= a1; a += 3.5) for (let d = 1; d < least; d++) if (!dry(s.at(a, d))) least = d;
+      return least;
     };
-    const nearRamp = (a: number, by: number) => L.ramps.some((r) => {
-      const [ra, rd] = s.to(r.x, r.z);
-      return rd > -2 && rd < s.deep + 4 && ra > -10 && ra < s.long + 10 && Math.abs(ra - a) < by;
-    });
-    const trees = L.props.filter((p) => p.kind === 'tree' && rectContains(s.rect, p.x, p.z)).map((p) => s.to(p.x, p.z)).filter(([, d]) => d < 6).sort((p, q) => p[0] - q[0]);
+    const trees = L.props.filter((p) => p.kind === 'tree').flatMap((p) => { const n = index.near(p.x, p.z); return n?.curve === k && n.right > SIDEWALK_W && n.right < SIDEWALK_W + ROW && !blockRound(L, p.x, p.z) ? [[n.s, n.right - SIDEWALK_W] as const] : []; }).sort((p, q) => p[0] - q[0]);
     let last = -Infinity;
+    const beds: Panel[] = [];
     for (const [a, d] of trees) {
-      const half = 4.4;
-      if (a - half < last || !free(s, a - half, a + half, 1.9, Math.max(5, d + 1.4), true)) continue;
-      panel('tree', a - half, a + half, 1.9, Math.max(5, d + 1.4));
-      last = a + half;
+      const long = 4.4;
+      if (a - long < last || !free(s, a - long, a + long, 1.9, Math.max(5, d + 1.4), true)) continue;
+      panel('tree', a - long, a + long, 1.9, Math.max(5, d + 1.4));
+      beds.push(out.panels[out.panels.length - 1]!);
+      last = a + long;
     }
     // Racks half way between beds, at every other gap.
-    const beds = out.panels.filter((p) => p.strip === s && p.kind === 'tree');
-    for (let k = 1; k < beds.length; k += 2) {
-      const a = (beds[k - 1]!.a1 + beds[k]!.a0) / 2;
-      if (beds[k]!.a0 - beds[k - 1]!.a1 < 40 && free(s, a - 3, a + 3, 2.2, 4.4, false)) out.racks.push({ strip: s, a, d: 3.3 });
+    for (let q = 1; q < beds.length; q += 2) {
+      const [a0, a1] = [beds[q - 1]!.band.to, beds[q]!.band.from];
+      const a = (a0 + a1) / 2;
+      if (a1 - a0 < 40 && free(s, a - 3, a + 3, 2.2, 4.4, false)) out.racks.push({ strip: s, a, d: 3.3 });
     }
-    for (let a = 16; a < s.long - 16; a += 30) {
-      const d1 = Math.min(LAWN[1], s.deep - 6);
+    for (let a = 16; a < line.length - 11; a += 30) {
+      const d1 = Math.min(LAWN[1], deep(a - 10.5, a + 10.5) - 6);
       if (d1 - LAWN[0] < 3 || nearRamp(a, 55)) continue;
+      // Where the shore is rock the lawn is as wide as the land (shoreLand.ts).
+      const m = s.at(a, d1);
+      if (Math.abs(rock.near(m.x, m.z)?.right ?? rock.reach) < Math.abs(quay.near(m.x, m.z)?.right ?? quay.reach) + 8) continue;
       if (free(s, a - 10.5, a + 10.5, LAWN[0], d1, false)) panel('lawn', a - 10.5, a + 10.5, LAWN[0], d1);
     }
-    for (let a = RAIL / 2; a < s.long; a += RAIL) {
-      const d = s.deep - 0.45;
-      const on = (q: number) => dry(...s.at(q, d)) && dry(...s.at(q, d - 1));
-      if (on(a - RAIL / 2 + 0.1) && on(a + RAIL / 2 - 0.1) && !nearRamp(a, 16)) out.rails.push({ strip: s, a, d });
-    }
-  }
+  });
+  // The railing runs along the quays of the open shore, off the ring road's pavement.
+  curves.forEach((c, k) => {
+    const { edge } = L.coast[k]!;
+    const open = (s: number): P | null => {
+      const p = c.at(s, RAIL_IN);
+      const q = c.at(s, RAIL_IN + 1);
+      const n = index.near(p.x, p.z);
+      if (!n || kerbs[n.curve]!.kind !== 'ring' || n.right < SIDEWALK_W + 6 || !dry(p) || !dry(q) || world.roads.mouths.some((m) => rectContains(m, p.x, p.z))) return null;
+      return ramps.some(({ at }) => at?.curve === n.curve && at.right > 0 && Math.abs(at.s - n.s) < 16) ? null : p;
+    };
+    // From corner to corner of the quay, so that no length of it cuts one short.
+    const bends = Array.from({ length: c.n }, (_, i) => c.s[i]!).filter((at, i) => {
+      const [p, q] = [c.dir((at || c.length) - 1e-3), c.dir(c.s[i]! + 1e-3)];
+      return Math.abs(p.x * q.z - p.z * q.x) > 0.2;
+    });
+    if (!bends.length) bends.push(0);
+    bends.forEach((from, i) => {
+      const to = bends[i + 1] ?? bends[0]! + c.length;
+      const n = Math.max(1, Math.round((to - from) / RAIL));
+      for (let j = 0; j < n; j++) {
+        const [s0, s1] = [from + ((to - from) * j) / n, from + ((to - from) * (j + 1)) / n];
+        const mid = ((s0 + s1) / 2) % c.length;
+        if (edge[c.s.findIndex((v) => v > mid) - 1] !== 'quay') continue;
+        const [a, b] = [open(s0 % c.length), open(s1 % c.length)];
+        if (a && b) out.rails.push([a, b]);
+      }
+    });
+  });
   plans.set(world, out);
   return out;
 }
@@ -266,6 +301,19 @@ export function bar(g: GeoBuilder, a: V, b: V, r: number, c: RGB, n = 4): void {
   for (let i = 0; i < n; i++) g.quad(...on(a, i), ...on(a, i + 1), ...on(b, i + 1), ...on(b, i), UV, c);
 }
 
+/** A low kerb of stone round a clockwise ring, w m wide outside it, from y0 to y1. */
+export function rim(g: GeoBuilder, ring: readonly P[], w: number, y0: number, y1: number, c: RGB): void {
+  const out = inset(Float64Array.from(ring.flatMap((p) => [p.x, p.z])), -w);
+  ring.forEach((a, i) => {
+    const j = (i + 1) % ring.length;
+    const b = ring[j]!;
+    const [ax, az, bx, bz] = [out[2 * i]!, out[2 * i + 1]!, out[2 * j]!, out[2 * j + 1]!];
+    g.quad(bx, y0, bz, ax, y0, az, ax, y1, az, bx, y1, bz, UV, c);
+    g.quad(a.x, y0, a.z, b.x, y0, b.z, b.x, y1, b.z, a.x, y1, a.z, UV, c);
+    g.quad(a.x, y1, a.z, b.x, y1, b.z, bx, y1, bz, ax, y1, az, UV, c);
+  });
+}
+
 /** A bicycle standing along the strip's depth at (a, d), leaning a little on its hoop. */
 export function bicycle(g: GeoBuilder, at: (a: number, y: number, d: number) => V, c: RGB): void {
   const lean = (y: number) => y * 0.12;
@@ -292,28 +340,22 @@ export const ROWS: ReadonlyArray<readonly Plant[]> = [[PLANTS.white, PLANTS.salv
 export function dressPromenade(view: CityView, beds: FlowerBeds, things: LodBatch): void {
   const { panels, racks, rails } = promenadePlan(view.world);
   const rng = new Rng(9300);
-  const frame = (s: Strip, a0: number, d0: number) => (a: number, y: number, d: number): V => {
-    const [x, z] = s.at(a0 + a, d0 + d);
-    return [x, CURB_H + y, z];
-  };
-  for (const p of panels) {
-    const { strip: s, a0, a1, d0, d1 } = p;
-    const [mx, mz] = [(p.rect.minX + p.rect.maxX) / 2, (p.rect.minZ + p.rect.maxZ) / 2];
-    things.open(mx, mz);
+  for (const { kind, strip: s, band } of panels) {
+    const [a0, a1, d0, d1] = [band.from, band.to, band.near - SIDEWALK_W, band.far - SIDEWALK_W];
+    const mid = s.at((a0 + a1) / 2, (d0 + d1) / 2);
+    things.open(mid.x, mid.z);
     // A granite kerb round it, its top a hand wide.
-    const r = p.rect;
-    const w = 0.16;
-    const high = p.kind === 'tree' ? 0.24 : 0.11;
-    for (const g of [things.near, things.far]) for (const [x0, z0, x1, z1] of [[r.minX - w, r.minZ - w, r.maxX + w, r.minZ], [r.minX - w, r.maxZ, r.maxX + w, r.maxZ + w], [r.minX - w, r.minZ, r.minX, r.maxZ], [r.maxX, r.minZ, r.maxX + w, r.maxZ]] as const) {
-      g.box(x0, CURB_H - 0.02, z0, x1, CURB_H + high, z1, { uv: { kind: 'world', scale: 1 }, color: scaleRgb(GRANITE, 0.9 + 0.2 * rng.next()) });
-    }
-    if (p.kind === 'tree') {
+    const st = band.line.stations(a0, a1);
+    const ring = [...st.map((q) => s.at(q, d0)), ...[...st].reverse().map((q) => s.at(q, d1))];
+    const tone = scaleRgb(GRANITE, 0.9 + 0.2 * rng.next());
+    for (const g of [things.near, things.far]) rim(g, ring, 0.16, CURB_H - 0.02, CURB_H + (kind === 'tree' ? 0.24 : 0.11), tone);
+    if (kind === 'tree') {
       const scheme = ROWS[Math.floor(rng.next() * ROWS.length)]!;
-      const trees = view.world.layout.props.filter((q) => q.kind === 'tree' && rectContains(r, q.x, q.z));
+      const trees = view.world.layout.props.filter((q) => q.kind === 'tree' && band.contains(q.x, q.z));
       for (let a = a0 + 0.2; a < a1 - 0.1; a += 0.33) {
         if (Math.floor((a - a0) / 4.4) !== Math.floor((a - 0.33 - a0) / 4.4)) beds.open();
         for (let d = d0 + 0.2; d < d1 - 0.1; d += 0.33) {
-          const [x, z] = s.at(a + rng.range(-0.05, 0.05), d + rng.range(-0.05, 0.05));
+          const { x, z } = s.at(a + rng.range(-0.05, 0.05), d + rng.range(-0.05, 0.05));
           if (rng.chance(0.1) || trees.some((q) => Math.hypot(q.x - x, q.z - z) < 0.75)) continue;
           const edge = Math.min(a - a0, a1 - a, d - d0, d1 - d);
           beds.plant(x, CURB_H + 0.06, z, scheme[edge < 0.75 ? 0 : 1]!, rng);
@@ -322,35 +364,30 @@ export function dressPromenade(view: CityView, beds: FlowerBeds, things: LodBatc
       continue;
     }
     // Clipped hedges down the side away from the sea, open in the middle.
-    const alongX = Math.abs(s.at(1, 0)[0] - s.at(0, 0)[0]) > 0.5;
     for (const [q0, q1] of [[a0 + 0.3, (a0 + a1) / 2 - 1.6], [(a0 + a1) / 2 + 1.6, a1 - 0.3]] as const) {
       beds.open();
-      const [ax, az] = s.at(q0, d0 + 0.35);
-      const [bx, bz] = s.at(q1, d0 + 0.35);
-      if (alongX) beds.hedge(Math.min(ax, bx), Math.max(ax, bx), CURB_H + 0.02, az);
-      else beds.hedge(Math.min(az, bz), Math.max(az, bz), CURB_H + 0.02, ax, true);
+      const run = band.line.stations(q0, q1).map((q) => s.at(q, d0 + 0.35));
+      for (let k = 0; k + 1 < run.length; k++) if (Math.hypot(run[k + 1]!.x - run[k]!.x, run[k + 1]!.z - run[k]!.z) > 0.2) beds.hedge(run[k]!, run[k + 1]!, CURB_H + 0.02);
     }
   }
   for (const { strip: s, a, d } of racks) {
-    const [x, z] = s.at(a, d);
-    things.open(x, z);
+    const mid = s.at(a, d);
+    things.open(mid.x, mid.z);
     for (let k = 0; k < 5; k++) {
-      const at = frame(s, a - 2.4 + k * 1.2, d);
+      const at = (qa: number, y: number, qd: number): V => { const p = s.at(a - 2.4 + k * 1.2 + qa, d + qd); return [p.x, CURB_H + y, p.z]; };
       const pts = [at(0, 0, -0.38), at(0, 0.72, -0.38), at(0, 0.8, -0.28), at(0, 0.8, 0.28), at(0, 0.72, 0.38), at(0, 0, 0.38)];
       for (const g of [things.near, things.far]) for (let q = 1; q < pts.length; q++) bar(g, pts[q - 1]!, pts[q]!, 0.024, STEEL, g === things.near ? 6 : 3);
       if (rng.chance(0.6)) bicycle(things.near, (qa, y, qd) => at(qa + 0.12, y, qd + 0.1), rng.pick(BIKES));
     }
   }
-  for (const { strip: s, a, d } of rails) {
-    const at = frame(s, a, d);
-    const [x, z] = s.at(a, d);
-    things.open(x, z);
-    const h = RAIL / 2;
+  for (const [a, b] of rails) {
+    things.open((a.x + b.x) / 2, (a.z + b.z) / 2);
+    const at = (end: P, y: number): V => [end.x, CURB_H + y, end.z];
     for (const g of [things.near, things.far]) {
       const near = g === things.near;
-      bar(g, at(-h, 0, 0), at(-h, 1.06, 0), 0.034, IRON, near ? 6 : 3);
-      bar(g, at(-h, 1.08, 0), at(h, 1.08, 0), 0.03, near ? [0.2, 0.13, 0.075] : IRON, near ? 6 : 3);
-      for (const y of near ? [0.16, 0.38, 0.6, 0.82] : [0.5]) bar(g, at(-h, y, 0), at(h, y, 0), near ? 0.009 : 0.012, IRON, near ? 4 : 3);
+      bar(g, at(a, 0), at(a, 1.06), 0.034, IRON, near ? 6 : 3);
+      bar(g, at(a, 1.08), at(b, 1.08), 0.03, near ? [0.2, 0.13, 0.075] : IRON, near ? 6 : 3);
+      for (const y of near ? [0.16, 0.38, 0.6, 0.82] : [0.5]) bar(g, at(a, y), at(b, y), near ? 0.009 : 0.012, IRON, near ? 4 : 3);
     }
   }
 }

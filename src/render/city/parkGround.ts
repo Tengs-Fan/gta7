@@ -5,15 +5,14 @@
 
 import * as THREE from 'three';
 import { assets } from '../assets';
-import type { Frame } from '../../world/frame';
-import type { Rect } from '../../world/layout';
+import type { GroundPatch } from '../../world/layout';
 import { landScan } from '../country/land';
 import type { CityView } from './index';
 import { PARK_MAP, PARK_MAP_H, PARK_MARGIN, PARK_STEP, parkMapData, type ParkArea } from './parkMap';
 import type { Flats } from './flats';
 
 /** The park a patch of ground belongs to, or null. */
-export const parkOf = (plan: readonly ParkArea[], { frame, rect: r }: { frame: Frame; rect: Rect }): ParkArea | null => plan.find((a) => a.frame === frame && r.minX >= a.box.minX - 0.01 && r.maxX <= a.box.maxX + 0.01 && r.minZ >= a.box.minZ - 0.01 && r.maxZ <= a.box.maxZ + 0.01) ?? null;
+export const parkOf = (plan: readonly ParkArea[], { frame, rect: r }: Pick<GroundPatch, 'frame' | 'rect'>): ParkArea | null => plan.find((a) => a.frame === frame && r.minX >= a.box.minX - 0.01 && r.maxX <= a.box.maxX + 0.01 && r.minZ >= a.box.minZ - 0.01 && r.maxZ <= a.box.maxZ + 0.01) ?? null;
 
 const PARS = /* glsl */ `
 uniform sampler2D uParkMap;

@@ -7,7 +7,7 @@ import { hashInts, rectD, rectW, type Building, type CityLayout, type Rect, type
 import { scaleRgb, type GeoBuilder, type RGB, type UvMode } from '../geo';
 import { facadeSeed } from '../textures';
 import { trimGlow } from './facadeShader';
-import { blankUv } from './party';
+import { blankUv } from './houses';
 import { prism } from './rooftops';
 
 /** A corner of a plan. Plans run as GeoBuilder.box walks its walls: south, east, north, west, facing out. */
