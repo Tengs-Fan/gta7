@@ -3,7 +3,7 @@ import type { V3 } from '../../src/core/math';
 import type { Character, Vehicle } from '../../src/sim/entities';
 import { neutralInput, type PlayerInput } from '../../src/sim/input';
 import { Sim, type SimOptions } from '../../src/sim/sim';
-import type { Lane, RoadNetwork, RoadNode } from '../../src/world/roads';
+import { laneHeading, laneX, laneZ, type Lane, type RoadNetwork, type RoadNode } from '../../src/world/roads';
 import type { StaticCollider } from '../../src/world/colliders';
 import type { RoadLine } from '../../src/world/layout';
 import { StaticWorld } from '../../src/world/staticWorld';
@@ -114,7 +114,7 @@ export function legacyLane(sim: { roads: RoadNetwork }, id: number): Lane {
 
 export function roadPoint(sim: Sim, laneIndex = 40, s = 20): { x: number; z: number; heading: number; lane: ReturnType<Sim['roads']['nearestLane']>['lane'] } {
   const lane = legacyLane(sim, laneIndex);
-  return { x: lane.sx + lane.dx * s, z: lane.sz + lane.dz * s, heading: lane.heading, lane };
+  return { x: laneX(lane, s), z: laneZ(lane, s), heading: laneHeading(lane, s), lane };
 }
 
 export function placeInCar(sim: Sim, v: Vehicle): void {
