@@ -107,6 +107,8 @@ export interface StreetPlan {
   sights?: readonly SightPlan[];
   /** The blocks with rows of narrow gabled houses (gables.ts). */
   quarters?: readonly Quarter[];
+  /** Whether the yards behind the rows each have their use (courts.ts). */
+  courts?: boolean;
   /** The cell of the block with the old distillery (distillery.ts). */
   distillery?: { bi: number; bj: number };
   /** Wooden jetties along the axes, a boat moored on the west side of each. */

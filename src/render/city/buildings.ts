@@ -33,6 +33,8 @@ import { joints } from './joints';
 import { bar } from './promenade';
 import { BLANK_V, blankUv, cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
 import { GARDEN } from '../../world/gables';
+import { wedgesOf } from '../../world/wedges';
+import { drawCourts } from './courts';
 import { drawDistillery, drawShed, settMaterial } from './distillery';
 import { ghostSigns, openEnds } from './ghostSigns';
 import { drawGabled, gabledColor, gabledFront, GABLED_SILL, shopLid } from './gables';
@@ -475,6 +477,7 @@ export function buildBuildings(view: CityView): void {
     standing(b.frame, from);
   }
 
+  if (houses) drawCourts(houses, wedgesOf(layout).courts);
   const adverts = houses && shops ? ghostSigns(layout, ends, view.buildingU) : null;
   if (adverts) view.add(adverts.geometry, adverts.material, { name: 'ghost-signs' });
   if (layout.distillery && houses && assets.texture('tex.brick_pavement_02.albedo')) {

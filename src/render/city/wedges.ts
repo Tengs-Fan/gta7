@@ -12,6 +12,7 @@ import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import type { V } from '../setPieceModels';
 import { STREET_SIGHT, type FlowerBeds } from './flowerBeds';
 import type { LodBatch } from './kitLod';
+import { drawPlots } from './courts';
 import { bar, bicycle, BIKES, ROWS } from './promenade';
 
 const GRANITE: RGB = [0.3, 0.29, 0.27];
@@ -120,6 +121,7 @@ export function dressWedges(layout: CityLayout, beds: FlowerBeds, things: LodBat
     }
   }
   for (const r of w.racks) drawRack(r, things);
+  drawPlots(w.courts, beds, things);
   // A bicycle left in a front garden (world/gables.ts).
   for (const b of layout.buildings) {
     const bike = gardenOf(b)?.bike;

@@ -99,6 +99,7 @@ export const LAKEFRONT: Drawing = {
     // Narrow brick houses in and below the circle, and the market street that leads to it.
     quarters: [{ bi: 1, bj: 4 }, { bi: 1, bj: 5 }, { bi: 0, bj: 2, market: 'Palmetto St' }, { bi: 1, bj: 2, market: 'Palmetto St' }, { bi: 0, bj: 3, market: 'Palmetto St' }],
     distillery: { bi: 2, bj: 8 },
+    courts: true,
     // From the foot of Azura Ave across the harbour to Ferry Island.
     jetties: [
       { rect: mkRect(0, 634, 4, 660), boat: 'speedboat' },
