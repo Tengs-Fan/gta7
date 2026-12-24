@@ -6,7 +6,7 @@
 import type { Appearance, Character, Vehicle } from '../entities';
 import { kerbRoom } from '../buses';
 import type { Sim } from '../sim';
-import type { Lane } from '../../world/roads';
+import { type Lane, laneDX, laneDZ, laneRight, laneX, laneZ } from '../../world/roads';
 import { crashed, type Line } from './onTheWay';
 import { place } from './placed';
 import { letOut } from './rider';
@@ -75,13 +75,12 @@ interface Place {
 function placeAhead(sim: Sim): Place | null {
   const p = sim.player;
   const { lane, s, dist } = sim.roads.nearestLane(p.pos.x, p.pos.z);
-  const kerb = (p.pos.x - lane.sx) * -lane.dz + (p.pos.z - lane.sz) * lane.dx;
-  if (dist > 9 || kerb < 0 || lane.index !== lane.lanesInDir - 1) return null;
-  const at = AHEAD.map((a) => s + a).find((a) => lane.length - a > 13 && sim.traffic.isClear(lane.sx + lane.dx * a, lane.sz + lane.dz * a, 5));
+  if (dist > 9 || laneRight(lane, p.pos.x, p.pos.z) < 0 || lane.index !== lane.lanesInDir - 1) return null;
+  const at = AHEAD.map((a) => s + a).find((a) => lane.length - a > 13 && sim.traffic.isClear(laneX(lane, a), laneZ(lane, a), 5));
   if (at === undefined) return null;
   for (let back = BEHIND.from; back >= BEHIND.to; back -= 4) {
     const from = s - back;
-    const [x, z] = [lane.sx + lane.dx * from, lane.sz + lane.dz * from];
+    const [x, z] = [laneX(lane, from), laneZ(lane, from)];
     if (from >= 3 && !sim.isVisible(x, 1, z) && sim.traffic.isClear(x, z, 8)) return { lane, s: at, from };
   }
   return null;
@@ -124,8 +123,8 @@ export function waltsCar(m: MissionCtx, to: { x: number; z: number }): Walts {
     if (!at) return;
     car = m.spawnDriver('sedan', at.lane, at.from, 'civilian', 'traffic');
     car.color = CREAM;
-    car.vel.x = at.lane.dx * SPEED;
-    car.vel.z = at.lane.dz * SPEED;
+    car.vel.x = laneDX(at.lane, at.from) * SPEED;
+    car.vel.z = laneDZ(at.lane, at.from) * SPEED;
     man = car.driver!;
     man.contact = 'walt';
     man.woman = false;
