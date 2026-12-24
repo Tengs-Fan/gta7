@@ -458,10 +458,13 @@ describe('pickups, purchases and activities per player (VAL-MPSIM-007)', () => {
     place(sim, a, health.pos.x, health.pos.z);
     stepSlots(sim, 0.1);
     expect(a.character.health).toBe(30);
-    sim.pickupSys.dropMoney(b.character.pos.x + 1, b.character.pos.z, 55);
+    // A metre off, on a side where no wall stands.
+    const { x, z } = b.character.pos;
+    const [dx, dz] = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([i, j]) => sim.world.isFree(x + i!, z + j!, 0.6)) as [number, number];
+    sim.pickupSys.dropMoney(x + dx, z + dz, 55);
     const m0 = [a.progress.money, b.progress.money];
     place(sim, a, health.pos.x + 60, health.pos.z);
-    place(sim, b, b.character.pos.x + 1, b.character.pos.z);
+    place(sim, b, x + dx, z + dz);
     stepSlots(sim, 0.2);
     expect(b.progress.money).toBe(m0[1]! + 55);
     expect(a.progress.money).toBe(m0[0]);
