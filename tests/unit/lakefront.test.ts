@@ -2,6 +2,7 @@
 // (src/world/lakePlan.ts). The jobs, shops and police are tested on it by the 'lake' project in vitest.config.ts.
 
 import { describe, expect, it } from 'vitest';
+import { Rng } from '../../src/core/rng';
 import { shoreLand, shoreLawn } from '../../src/render/city/shoreLand';
 import { dressingItems } from '../../src/render/dressing';
 import { countyDepthAt, countyShore } from '../../src/render/sea';
@@ -181,6 +182,14 @@ describe('the quays with a use of their own', () => {
   it('have people on the loungers of the beach by day, nobody there in the rain or at night', () => {
     expect(crowd(137, 612, 13, 0).sits).toBeGreaterThan(3);
     for (const [hour, rain] of [[13, 1], [23, 0]] as const) expect(crowd(137, 612, hour, rain, 20).all, `${hour} h, rain ${rain}`).toBeLessThanOrEqual(1);
+  });
+
+  it('have no taxi fare, parcel or casualty: those wait along the streets', () => {
+    const rng = new Rng(3);
+    for (let k = 0; k < 400; k++) {
+      const p = W.walk.randomPointNear(rng, -88, 590, 0, 120)!;
+      expect(quayAt(L.plan, p.x, p.z), `${p.x}, ${p.z}`).toBeUndefined();
+    }
   });
 
   it('have a boat at each jetty, in water deep enough for it', () => {

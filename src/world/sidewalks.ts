@@ -40,6 +40,8 @@ export class SidewalkGraph {
   private readonly keys = new Map<string, number>();
   /** Non-crosswalk edges as [a, b] pairs, used for spawning. */
   readonly walkEdges: Array<[number, number]> = [];
+  /** Those of them along a street, where a cab or an ambulance gets to: not the ways round the quays. */
+  private readonly streetEdges: Array<[number, number]> = [];
   /** Las Lomas County's: its footpaths' edges pedestrians spawn on there (the verges are not among them). */
   readonly countyWalkEdges: Array<[number, number]> = [];
   /** The nodes of the ways round the quays with a use, off the promenade's walk: what the quay is used for. */
@@ -372,7 +374,9 @@ export class SidewalkGraph {
     const length = Math.hypot(nb.x - na.x, nb.z - na.z);
     na.edges.push({ to: b, length, crosswalk, axis, roadNode });
     nb.edges.push({ to: a, length, crosswalk, axis, roadNode });
-    if (!crosswalk && spawn) spawn.push([a, b]);
+    if (crosswalk || !spawn) return;
+    spawn.push([a, b]);
+    if (spawn === this.walkEdges && !this.quayNodes.has(a) && !this.quayNodes.has(b)) this.streetEdges.push([a, b]);
   }
 
   edge(a: number, b: number): WalkEdge | null {
@@ -407,11 +411,11 @@ export class SidewalkGraph {
   }
 
   /**
-   * Random point on a walking edge whose distance to (px, pz) is within [minD, maxD]: the city's, or round Las Lomas
+   * Random point on a walking edge whose distance to (px, pz) is within [minD, maxD]: the city's along its streets, or round Las Lomas
    * County its own (none there, none drawn, where none of its footpaths is in reach).
    */
   randomPointNear(rng: Rng, px: number, pz: number, minD: number, maxD: number): { a: number; b: number; t: number; x: number; z: number } | null {
-    const pool = rectContains(this.county.bounds, px, pz) ? this.countyWalkEdges : this.walkEdges;
+    const pool = rectContains(this.county.bounds, px, pz) ? this.countyWalkEdges : this.streetEdges;
     if (pool.length === 0) return null;
     const near = ([a, b]: readonly [number, number]) => pointSegDist(px, pz, this.nodes[a]!.x, this.nodes[a]!.z, this.nodes[b]!.x, this.nodes[b]!.z) <= maxD;
     if (pool === this.countyWalkEdges && !pool.some(near)) return null;
