@@ -7,6 +7,7 @@ import { hashInts, rectD, rectW, type Building, type CityLayout, type Rect, type
 import { scaleRgb, type GeoBuilder, type RGB, type UvMode } from '../geo';
 import { facadeSeed } from '../textures';
 import { trimGlow } from './facadeShader';
+import { blankUv } from './party';
 import { prism } from './rooftops';
 
 /** A corner of a plan. Plans run as GeoBuilder.box walks its walls: south, east, north, west, facing out. */
@@ -227,6 +228,8 @@ export interface TowerDraw {
   roof: RGB;
   /** The building's night seed. */
   night: number;
+  /** The faces without windows: a row's party walls. */
+  blind?: ReadonlySet<Run>;
 }
 
 /**
@@ -241,6 +244,11 @@ export function stretch(d: TowerDraw, b: Building, runs: readonly Run[], y0: num
   for (const r of runs) {
     const len = lengthOf(r);
     const n = Math.floor(len / cw + 0.02);
+    if (d.blind?.has(r)) {
+      for (let i = 0; i + 1 < r.length; i++) d.facade.wall(r[i]![0], r[i]![1], r[i + 1]![0], r[i + 1]![1], y0, y1, blankUv(d.uv), d.wall, col * cw);
+      col += n + 1;
+      continue;
+    }
     if (n < 1) {
       // Too narrow for a window: stone or metal.
       for (let i = 0; i + 1 < r.length; i++) d.trim.wall(r[i]![0], r[i]![1], r[i + 1]![0], r[i + 1]![1], y0, y1, UVW, d.stone);

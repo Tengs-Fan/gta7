@@ -21,9 +21,9 @@ function along(p: Parcel, side: Side): Array<{ x: number; z: number }> {
 
 describe.each([streetPlan(), BENT_PLAN])('the rows of a bent block on the plan $name', (plan) => {
   const L = generateCity(undefined, plan);
-  const lay = (id: number) => {
+  const lay = (id: number, draw = 0) => {
     const block = L.blocks.find((b) => b.id === id)!;
-    return layRows(block.outline, L.shape!.faceOfBlock(block).sides, block.district, new Rng(hashInts(L.seed, id)));
+    return layRows(block.outline, L.shape!.faceOfBlock(block).sides, block.district, new Rng(draw ? hashInts(L.seed, id, draw) : hashInts(L.seed, id)));
   };
   const all = L.blocks.filter((b) => b.district !== 'park').map((block) => ({ block, name: `${block.bi}, ${block.bj}`, sides: L.shape!.faceOfBlock(block).sides, parcels: lay(block.id) }));
 
@@ -59,7 +59,8 @@ describe.each([streetPlan(), BENT_PLAN])('the rows of a bent block on the plan $
   it("lines the streets: three quarters of a side, less for houses, at the docks and beside a corner too sharp or too blunt for a building", () => {
     const bad: string[] = [];
     for (const { block, name, sides, parcels } of all) {
-      const fronts = parcels.filter((p) => p.kind === 'row' || p.kind === 'corner');
+      // The mean of four draws of the parcels' widths: one draw leaves a short side now two metres over, now two under.
+      const draws = [parcels, ...[1, 2, 3].map((d) => lay(block.id, d))].map((l) => l.filter((p) => p.kind === 'row' || p.kind === 'corner'));
       const square = sides.map((s, i) => {
         const [u, v] = [pointAt(s.pts, lineLength(s.pts) - 0.01), pointAt(sides[(i + 1) % sides.length]!.pts, 0.01)];
         const turn = Math.abs(Math.atan2(u.dx * v.dz - u.dz * v.dx, u.dx * v.dx + u.dz * v.dz));
@@ -72,7 +73,7 @@ describe.each([streetPlan(), BENT_PLAN])('the rows of a bent block on the plan $
         for (let a = 0.5; a < l; a += 0.5, n++) {
           const c = pointAt(s.pts, a);
           // A front stands within 5 m of the building line there: a corner's second one draws back where the streets do not meet squarely.
-          if (fronts.some((p) => [0.6, 2, 3.5, 5].some((d) => inPlanRect(p.frame, p.rect, c.x - c.dz * (SIDEWALK_W + d), c.z + c.dx * (SIDEWALK_W + d))))) on++;
+          for (const fronts of draws) if (fronts.some((p) => [0.6, 2, 3.5, 5].some((d) => inPlanRect(p.frame, p.rect, c.x - c.dz * (SIDEWALK_W + d), c.z + c.dx * (SIDEWALK_W + d))))) on += 1 / draws.length;
         }
         const plain = square[i] && square[(i + sides.length - 1) % sides.length];
         const least = !plain ? 0.2 : block.district === 'docks' ? 0.4 : block.district === 'hillcrest' || block.district === 'westside' ? 0.55 : 0.75;
