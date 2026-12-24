@@ -307,7 +307,8 @@ describe('round 2 city: layout', () => {
     // scrub set aside); all re-recorded once on the merged head, where the passes run places, lakeland, valley's farms, oddities, so
     // the lakeland's props, buildings and decks come before the farms' and the roadside oddities' last; and when the 18
     // signals that drowning the four bays had taken off their corners stood again, appended after every other prop (and
-    // `firstQuaySignal` with them).
+    // `firstQuaySignal` with them); and when the county's shore became bays of sand between headlands of rock, bank and reeds, with
+    // its boulders as solids (both cities stand in that county).
     expect(layoutHash()).toBe('f766a47f06025425cb258777fee32a051b74efe888080c83daabfaa366407c43');
     // And everything older than those 18 as at 28dfbee, before they stood again.
     expect(layoutHash(true)).toBe('8ac5ef2ec419abcbe0b330d2a4f0e2823c1304735ca335b806e5ac1e5bd8aca0');
