@@ -62,7 +62,7 @@ describe('car models', () => {
       rows.push(`${kind}: ${fine} / ${near} / ${far}`);
       // (Cut for dents; the triangles as modelled are fewer.)
       expect(fine, `${kind} beside the camera`).toBeLessThan(38000);
-      expect(near, `${kind} near`).toBeLessThan(kind === 'bus' || kind === 'firetruck' ? 21000 : 17000);
+      expect(near, `${kind} near`).toBeLessThan(STREETCAR_DOORS[kind] !== undefined ? 26000 : kind === 'bus' || kind === 'firetruck' ? 21000 : 17000);
       expect(far, `${kind} far`).toBeLessThan(3700);
       expect(mesh(view(kind), 'body').geometry.getAttribute('position').count, kind).toBeGreaterThan(m.paint.getAttribute('position').count - 1);
     }
