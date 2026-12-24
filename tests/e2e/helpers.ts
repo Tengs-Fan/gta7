@@ -20,7 +20,7 @@ export function trackErrors(page: Page): string[] {
 }
 
 /** The city a single-player page of boot() stands in, for a spec that needs it on this side too. */
-export const pageCity = (): StaticWorld => new StaticWorld(undefined, process.env.GTA7_PLAN === 'bend' ? undefined : GRID_PLAN);
+export const pageCity = (): StaticWorld => new StaticWorld(undefined, process.env.GTA7_PLAN === 'city' ? undefined : GRID_PLAN);
 
 /** On the finger pier between the Marina's two moored boats. */
 export function pierSpot(): [number, number] {
@@ -32,15 +32,15 @@ export function pierSpot(): [number, number] {
  * Headless Chromium that grants pointer lock can stop delivering frames and grow without bound, so the tests
  * refuse it (the game also refuses it under automation): clicks then shoot unlocked. intro=0 keeps a new game
  * from starting the first mission by itself. Gameplay weather is forced clear (opts.weather null: as the Weather setting says).
- * A single-player page stands on the straight grid whose coordinates the specs name, unless opts.plan is 'bend': the
+ * A single-player page stands on the straight grid whose coordinates the specs name, unless opts.plan is 'city': the
  * player's city, which a multiplayer page, its server and the spec's own StaticWorld always have.
  */
-export async function boot(page: Page, path = '/?intro=0', opts: { weather?: 'clear' | null; plan?: 'grid' | 'bend' } = {}): Promise<string[]> {
+export async function boot(page: Page, path = '/?intro=0', opts: { weather?: 'clear' | null; plan?: 'grid' | 'city' } = {}): Promise<string[]> {
   const errors = trackErrors(page);
   // Clear weather unless a spec asks for the real forecast, so pixel checks stay stable when a test advances days.
   await page.addInitScript((set) => {
     (window as Api).__gta7Test = { ...(window as Api).__gta7Test, ...set };
-  }, { weather: opts.weather === undefined ? 'clear' as const : opts.weather, plan: opts.plan ?? (path.includes('mp=1') || process.env.GTA7_PLAN === 'bend' ? 'bend' : 'grid') });
+  }, { weather: opts.weather === undefined ? 'clear' as const : opts.weather, plan: opts.plan === 'city' ? undefined : opts.plan ?? (path.includes('mp=1') || process.env.GTA7_PLAN === 'city' ? undefined : 'grid') });
   await page.addInitScript(() => {
     // The middle of a rectangle of a plan (a shop's bay, a block), or a point of it by its offsets there, in the world.
     (window as Api).__planPoint = (f: Api, r: Api, x = (r.minX + r.maxX) / 2, z = (r.minZ + r.maxZ) / 2): [number, number] => [f.x + f.cos * x + f.sin * z, f.z + f.cos * z - f.sin * x];
