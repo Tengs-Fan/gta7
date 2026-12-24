@@ -70,16 +70,16 @@ describe("the streetcar's street", () => {
     expect(met).toBeGreaterThan(10);
   });
 
-  it('has a stop at least every 500 m or so, its own two where no bus calls, and a shelter at nearly all', () => {
+  it('has a stop at least every 500 m or so, one of its own where no bus calls, and a shelter at nearly all', () => {
     const stops = busStops(w);
     const own = stops.filter((s) => s.streetcarOnly);
-    expect(own).toHaveLength(2);
-    expect(stops.slice(-2)).toEqual(own);
+    expect(own).toHaveLength(1);
+    expect(stops.slice(-1)).toEqual(own);
     for (const s of own) expect(layout.props[s.prop]!.kind).toBe('wirePole');
     streetcarStops(w, stops)!.forEach((list, k) => {
       const { length } = streetcarLine(roads)![k]!;
       list.forEach((c, i) => expect((((list[(i + 1) % list.length]!.s - c.s) % length) + length) % length).toBeLessThan(500));
-      expect(list.length).toBeGreaterThanOrEqual(8);
+      expect(list.length).toBeGreaterThanOrEqual(7);
     });
     expect(shelters.length).toBeGreaterThanOrEqual(12);
   });

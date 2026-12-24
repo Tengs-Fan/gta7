@@ -281,7 +281,7 @@ test.describe('the horn and the headlight switch', () => {
   });
 
   test('at night the headlights light the road ahead from the chase camera, brightest well out, still lit at 35 m and gone past the end of the beam, and add the same light under a street lamp, short of white', async ({ page }) => {
-    const errors = await boot(page);
+    const errors = await boot(page, undefined, { plan: 'grid' });
     await newGame(page);
     // A straight stretch of county road, running south, with no lamps of its own.
     await drive(page, 23, [-842.2, 126]);

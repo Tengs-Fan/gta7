@@ -99,14 +99,26 @@ export interface StreetPlan {
   arches?: ReadonlyArray<{ j: number; half: number; rise: number }>;
   /** Green islands off the coast, reached by water: clockwise, a point every 3 m, `sandy` how much of their shore is sand (0 to 1, the county's is 0.66). */
   islands?: ReadonlyArray<{ name: string; pts: Float64Array; sandy: number }>;
+  /** The middle of a headland left to itself: a track of trodden earth along it, thickets and groves on either side. */
+  wild?: Float64Array;
   /** How much further (m) than the grid's the world reaches south: whole cells of the StaticGrid (12 m). */
   southSea?: number;
   /** Wooden jetties along the axes, a boat moored on the west side of each. */
   jetties?: ReadonlyArray<{ rect: Rect; boat: 'dinghy' | 'speedboat' }>;
   /** The streetcar's loop by its corners, junctions (i, j) joined along the grid's lines, anticlockwise on the map; every street of it an avenue. */
   streetcar?: ReadonlyArray<readonly [number, number]>;
+  /** Quays of the harbour with a use of their own (world/quays.ts), each a rectangle over its lawn. */
+  quays?: readonly Quay[];
   /** The bearing (rad, from east through south) at which the mountains across the bay begin: open sea before it. In the south-east when left out. */
   mountainsFrom?: number;
+}
+
+/** `market`: stalls either side of a lane, `sand`: a small beach, `boats`: a yard by the jetties. */
+export interface Quay {
+  use: 'market' | 'sand' | 'boats';
+  rect: Rect;
+  /** The market's lane: its middle, and from where to where its stalls stand. */
+  lane?: { x: number; z0: number; z1: number };
 }
 
 /** The straight grid: the city as it was. */

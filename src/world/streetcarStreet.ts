@@ -1,5 +1,5 @@
 // What the streetcar's line (streetcar.ts) sets on the pavements: every so often a wire across the street that holds the
-// contact wires up, from a lamp post, a house front or, where neither is near, a pole of its own; two stops of its own where
+// contact wires up, from a lamp post, a house front or, where neither is near, a pole of its own; a stop of its own where
 // the buses' lie too far apart; and a shelter at each stop. Poles and shelters are props, the last of the layout's.
 
 import { pointSegDist } from '../core/math';

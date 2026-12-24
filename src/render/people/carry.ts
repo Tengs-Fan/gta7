@@ -14,6 +14,8 @@ export interface Load {
   held: typeof KIND.shopping | typeof KIND.cup | null;
   wornColour: number;
   heldColour: number;
+  /** How far the bag is set down beside him (0..1), once he has been drawn. */
+  down?: number;
 }
 
 const PACKS = [0x24262b, 0x24262b, 0x2b323f, 0x4b4c4b, 0x3b4034, 0x6a5c48, 0x5a2a2c];
@@ -194,11 +196,19 @@ export function carriedGeometry(): THREE.BufferGeometry {
   return out;
 }
 
+/** The middles of a backpack and a shopping bag in their own frames, and how far down their undersides are from there: what stands on the ground. */
+export const PACK_MIDDLE = new THREE.Vector3(0, -0.235, -0.195);
+export const PACK_LOW = 0.215;
+export const SHOPPING_MIDDLE = new THREE.Vector3(0, -0.285, 0);
+export const SHOPPING_LOW = 0.165;
+/** Added to a backpack's `instanceKind`, its straps lie flat against it. */
+export const STRAPS_FLAT = 0.4;
+
 /** Of the four, only the one an instance is of (`instanceKind`) has any size. */
 export function onlyItsKind(shader: { vertexShader: string }): void {
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute float aKind;\nattribute float instanceKind;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nif ( abs( aKind - instanceKind ) > 0.5 ) transformed = vec3( 0.0 );');
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\nif ( abs( aKind - instanceKind ) > 0.5 ) transformed = vec3( 0.0 );\nelse if ( aKind < 0.5 && position.z > -0.125 ) transformed.z = mix( position.z, -0.115, instanceKind * ${1 / STRAPS_FLAT} );`);
 }
 
 const M = { fit: new THREE.Matrix4(), at: V(), size: V(), flat: new THREE.Quaternion() };
