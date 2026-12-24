@@ -27,8 +27,8 @@ const BOARDS = 0x8a6a46;
 const ROOF = 0x4b4038;
 const GLASS = 0x26323c;
 /** The boulders' rock, as the foreshore's (city/coast.ts), and the darker one they shade to. */
-const ROCK = 0x7d766c;
-const ROCK_DARK = 0x5e564b;
+export const ROCK = 0x7d766c;
+export const ROCK_DARK = 0x5e564b;
 
 export function buildHills(view: CountryView): void {
   const world = view.world;

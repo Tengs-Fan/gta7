@@ -7,12 +7,13 @@
 // The city's lookups keep their own code: county behaviour branches only on an outer node or lane, or a point off the
 // city or land rectangle.
 
-import { CROSSWALK_W, CURB_H, PROP_INSET, SEABED_Y, WATER_Y } from '../constants';
+import { CROSSWALK_W, CURB_H, PROP_INSET, SEABED_Y } from '../constants';
 import { IDENTITY, planRect } from '../frame';
 import { addProp, mkRect, PARAPET_T, rectContains, rectsMinus, type CityLayout, type Rect } from '../layout';
 import type { Coast } from '../streets';
 import { riseAt, type Rise } from '../terrain';
-import { countyCoast, inlandRects, ShoreField, shelfRects } from './coast';
+import { buildShoreThings, noShoreThings, type ShoreThings } from './shoreThings';
+import { beachHeight, countyCoast, inlandRects, SHORE_OUT, ShoreField, shelfRects } from './coast';
 import { buildFarms, noFarms, type CountyFarms } from './farms';
 import { buildHills } from './hills';
 import { buildOddities, noOddities, type CountyOddities } from './oddities';
@@ -107,6 +108,8 @@ export interface Country {
   /** The land's edge where the city's plan bends (coast.ts), and the distance to it; on the straight grid the land is its rectangles. */
   coast: readonly Coast[];
   shore: ShoreField | null;
+  /** The drawn coast's boulders, stones and reeds (shoreThings.ts). */
+  shoreThings: ShoreThings;
   /** The land as the sea's shelf falls away from it: the same with Lake Lomas filled in, which has no shelf. */
   shelf: readonly Rect[];
   /** The box round Lake Lomas, whose shore countryFloor rounds. */
@@ -404,7 +407,7 @@ export const COUNTY_PLOTS: readonly CountyPlot[] = [
 /** The box round a coast and its beaches, on whole multiples of 16 m. */
 function coastBounds(coast: readonly Coast[]): Rect {
   const p = coast.flatMap((c) => [...c.pts]);
-  const side = (from: 0 | 1, sign: 1 | -1) => sign * Math.ceil((p.reduce((m, v, k) => (k % 2 === from ? Math.max(m, sign * v) : m), -Infinity) + SEABED_OUT) / 16) * 16;
+  const side = (from: 0 | 1, sign: 1 | -1) => sign * Math.ceil((p.reduce((m, v, k) => (k % 2 === from ? Math.max(m, sign * v) : m), -Infinity) + SHORE_OUT) / 16) * 16;
   return mkRect(side(0, -1), side(1, -1), side(0, 1), side(1, 1));
 }
 
@@ -485,14 +488,14 @@ export function countryFloor(country: Country, x: number, z: number): number {
   const b = country.bounds;
   if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return SEABED_Y;
   const inland = rectContains(country.lake, x, z);
-  if (country.shore && !inland) return beachHeight(Math.max(0, country.shore.at(x, z)));
+  if (country.shore && !inland) return country.shore.floor(x, z);
   let d = landGap(COUNTY_LAND, x, z);
   if (d > 0 && inland) {
     let far = d;
     for (const [dx, dz] of LAKE_DISC) far = Math.max(far, landGap(COUNTY_LAND, x + dx, z + dz));
     d = Math.max(0, far - LAKE_ROUND);
   }
-  return beachHeight(d);
+  return beachHeight(d, WATERLINE, SEABED_OUT);
 }
 
 /** The distance (m) from (x, z) to the nearest of `land` (0 on it). */
@@ -513,16 +516,18 @@ const LAKE_DISC: ReadonlyArray<readonly [number, number]> = [
   ...Array.from({ length: 6 }, (_, k): [number, number] => [Math.cos((k * Math.PI) / 3 + 0.3) * (LAKE_ROUND / 2), Math.sin((k * Math.PI) / 3 + 0.3) * (LAKE_ROUND / 2)]),
 ];
 
-/** The beach's height `d` m off the land: WATER_Y at WATERLINE, the seabed from SEABED_OUT on. */
-function beachHeight(d: number): number {
-  if (d <= WATERLINE) return (WATER_Y * d) / WATERLINE;
-  return Math.max(SEABED_Y, WATER_Y + ((SEABED_Y - WATER_Y) * (d - WATERLINE)) / (SEABED_OUT - WATERLINE));
-}
-
 /** Whether (x, z) is on the county's land (its beaches aside). */
 export function onCountyLand(country: Country, x: number, z: number): boolean {
   if (country.shore) return country.shore.at(x, z) <= 0 && !inLake(x, z);
   return country.land.some((r) => rectContains(r, x, z));
+}
+
+/** Whether grass grows at (x, z): on the county's land but for the sand, where the coast is drawn. */
+export function onCountyGrass(country: Country, x: number, z: number): boolean {
+  const shore = country.shore;
+  if (!shore) return onCountyLand(country, x, z);
+  // Down a bank too, to a metre over the water.
+  return shore.sand(x, z) <= 0 && !inLake(x, z) && shore.at(x, z) < ShoreField.waterline(shore.sandy(x, z)) - 1.5;
 }
 
 /** The plot at (x, z), or null. */
@@ -555,6 +560,7 @@ export function buildCountry(layout: CityLayout): void {
     land: shore ? inlandRects(shore, LAKE_RECTS) : COUNTY_LAND,
     coast,
     shore,
+    shoreThings: noShoreThings(),
     shelf: shore ? shelfRects(shore) : COUNTY_SHELF,
     lake: LAKE,
     bounds,
@@ -625,6 +631,7 @@ export function buildCountry(layout: CityLayout): void {
   buildLakeland(layout);
   buildValley(layout);
   buildOddities(layout);
+  buildShoreThings(layout);
 }
 
 /** A node's place: a grid node's line crossing, or a county vertex. */
@@ -656,7 +663,7 @@ export function noCountry(): Country {
   return {
     land: [],
     coast: [],
-    shore: null,
+    shore: null, shoreThings: noShoreThings(),
     shelf: [],
     lake: mkRect(0, 0, 0, 0),
     bounds: mkRect(0, 0, 0, 0),

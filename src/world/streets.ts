@@ -88,6 +88,10 @@ export interface StreetPlan {
   beach?: Beach;
   /** The blocks' private drives, each from its street into the block its circle lies in. */
   drives?: readonly PlanDrive[];
+  /** How far (m) from the canal's middle the blocks begin: green banks between them and the water. At the water when left out. */
+  valley?: number;
+  /** Green islands off the coast, clockwise, reached by water. */
+  islands?: ReadonlyArray<{ name: string; pts: Float64Array }>;
 }
 
 /** The straight grid: the city as it was. */

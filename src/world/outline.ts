@@ -438,8 +438,8 @@ function loopMeetsBox(p: Float64Array, b: { minX: number; minZ: number; maxX: nu
 /** A coast's corner and the kind of the edge from it to the next: a curve runs through them all, and is sharp ('cut') at a quay's corners. */
 export type Shore = readonly [x: number, z: number, edge: CoastEdge, cut?: 'cut'];
 
-/** A smooth closed or open curve through a shore's corners, each point with its edge's kind. */
-export function shoreCurve(c: readonly Shore[]): { pts: number[]; edge: CoastEdge[] } {
+/** A smooth closed or open curve through a shore's corners, a point every `step` m or so, each with its edge's kind. */
+export function shoreCurve(c: readonly Shore[], step = 8): { pts: number[]; edge: CoastEdge[] } {
   const pts: number[] = [];
   const edge: CoastEdge[] = [];
   const g = (k: number) => c[Math.max(0, Math.min(c.length - 1, k))]!;
@@ -462,7 +462,7 @@ export function shoreCurve(c: readonly Shore[]): { pts: number[]; edge: CoastEdg
     };
     const [ax, az] = tangent(g(k - 1), q, !!p[3]);
     const [bx, bz] = tangent(p, g(k + 2), !!q[3]);
-    const m = Math.max(1, Math.round(len / 8));
+    const m = Math.max(1, Math.round(len / step));
     for (let s = 0; s < m; s++) {
       const t = s / m;
       const t2 = t * t;
