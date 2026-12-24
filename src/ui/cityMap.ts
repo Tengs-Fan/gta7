@@ -320,6 +320,10 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     ctx.save();
     shoreline();
     ctx.clip();
+    ctx.beginPath();
+    for (const bank of layout.shape?.banks ?? []) trace(ctx, bank, true);
+    ctx.fillStyle = BLOCK.park[0];
+    ctx.fill();
     for (const [w, color] of [[canal.width + 2 * hair(1, 2), PAPER.shoreLine], [canal.width, PAPER.sea], [canal.width * 0.6, PAPER.shoal]] as const) {
       ctx.globalAlpha = color === PAPER.shoal ? 0.25 : 1;
       ctx.beginPath();
@@ -543,6 +547,7 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
     ...districtNames(world),
     ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
     ...layout.headlands.filter((h) => h.rects.length && !h.name.includes('Causeway')).map((h): PlaceName => ({ text: h.name, ...rect(h.rects[0]!), size: 12, kind: 'place', from: 0.5 })),
+    ...(layout.plan.islands ?? []).map((i): PlaceName => ({ text: i.name, ...centroid(i.pts), size: 12, kind: 'place', from: 0.5 })),
     ...country.plots.map((p): PlaceName => ({ text: p.name, ...rect(p.rect), size: 13, kind: 'place', from: 0.9 })),
     ...country.lakeland.labels.map((l): PlaceName => ({ text: l.name, x: l.x, z: l.z, size: 12, kind: 'place', from: 0.9 })),
   ];

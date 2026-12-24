@@ -6,12 +6,11 @@
 import { makeContact } from '../../src/core/collision';
 import { circleVsBox } from '../../src/world/colliders';
 import { StaticWorld } from '../../src/world/staticWorld';
-import { streetPlan } from '../../src/world/streetPlan';
-import { GRID_PLAN } from '../../src/world/streets';
+import { planByName } from '../../src/world/plans';
 import { laneX, laneZ } from '../../src/world/roads';
 import { arg } from './common';
 
-const world = new StaticWorld(undefined, arg('plan', 'grid') === 'bend' ? streetPlan() : GRID_PLAN);
+const world = new StaticWorld(undefined, planByName(arg('plan', 'grid')));
 const half = Number(arg('half', '1.05'));
 const contact = makeContact();
 const met = new Map<number, string>();

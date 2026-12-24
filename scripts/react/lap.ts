@@ -14,8 +14,7 @@ import { Sim } from '../../src/sim/sim';
 import { obbVsBox } from '../../src/world/colliders';
 import { type Lane, laneAlong, laneHeading, laneRight, laneX, laneZ, type Turn } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
-import { streetPlan } from '../../src/world/streetPlan';
-import { GRID_PLAN } from '../../src/world/streets';
+import { planByName } from '../../src/world/plans';
 import { arg, DT, f1, f2 } from './common';
 
 const plan = arg('plan', 'bend');
@@ -24,7 +23,7 @@ const everyTurn = process.argv.includes('--turns');
 const secs = Number(arg('secs', everyTurn ? '20' : '60'));
 const say = process.argv.includes('--say');
 
-const world = new StaticWorld(undefined, plan === 'bend' ? streetPlan() : GRID_PLAN);
+const world = new StaticWorld(undefined, planByName(plan));
 const sim = new Sim({ world, ambient: false, police: false, streetCrime: true, seed: 1 });
 sim.cheats.godMode = true;
 const contact = makeContact();

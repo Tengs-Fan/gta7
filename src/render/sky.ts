@@ -280,6 +280,7 @@ uniform float uFlash;
 uniform vec4 uBolt[BOLTS];
 uniform float uBoltGlow;
 uniform vec3 uBoltTop;
+uniform float uSouthOpen;
 varying vec3 vDir;
 
 float hash12(vec2 p) {
@@ -567,7 +568,8 @@ void main() {
   // Hills across the bay to the north, west and south (the open ocean lies east): a far ridge about
   // 6 km out and a nearer one at 3.5 km, both standing on the sea, hazed towards the fog's colour.
   if (h < 0.12) {
-    float present = 1.0 - smoothstep(0.05, 0.85, hz.x);
+    // The plan's open south (StreetPlan.mountainsFrom), roughly.
+    float present = (1.0 - smoothstep(0.05, 0.85, hz.x)) * (1.0 - uSouthOpen * smoothstep(0.0, 0.5, hz.y));
     if (present > 0.0) {
       float lightK = (1.0 - 0.92 * uNight) * (1.0 - 0.45 * uOvercast);
       vec3 land = vec3(0.2, 0.27, 0.21) * lightK;

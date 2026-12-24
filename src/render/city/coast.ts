@@ -14,6 +14,7 @@ import { spatialKey } from '../spatial';
 import { GeoBuilder, type RGB } from '../geo';
 import { pilingCentres, PILING_RADIUS } from '../sea';
 import { face, type V } from '../setPieceModels';
+import { buildBridge } from '../country/bridge';
 import type { CityView } from './index';
 import { withRockScan } from './rockScan';
 import { Curve, type P } from './shapes';
@@ -106,6 +107,8 @@ export function buildCoast(view: CityView): void {
   view.highDetail.push(pierMat);
   const wetPiers = view.wet.patch(pierMat);
   for (const g of piers.values()) view.add(g.build(), wetPiers, { shadow: true, name: 'bridge-piers', split: false });
+
+  for (const a of layout.arches) buildBridge(view, a);
 
   // Piers.
   const deck = new GeoBuilder(false);

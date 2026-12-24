@@ -11,6 +11,7 @@ import { rectContains, type CityLayout, type GroundPatch } from '../../world/lay
 import { nearestOnLine, OutlineIndex } from '../../world/outline';
 import type { StaticWorld } from '../../world/staticWorld';
 import { riseAt } from '../../world/terrain';
+import type { Kerb } from '../../world/streets';
 import { Curve, KerbLine, type P } from './shapes';
 
 /** The squares (m) a NearIndex sorts its curves' pieces into. */
@@ -75,7 +76,7 @@ export class NearIndex {
 /** A kerb of no block, as it is paved. */
 export interface OuterKerb {
   line: KerbLine;
-  kind: 'ring' | 'quay';
+  kind: Kerb['kind'];
 }
 
 const outer = new WeakMap<CityLayout, { kerbs: OuterKerb[]; index: NearIndex }>();
@@ -336,7 +337,10 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
     if (cx < b.landMinX) continue;
     const onCoast = cut.get(j * cols + i);
     if (!onCoast && !land.contains(cx, cz)) continue;
-    if (blocks.contains(cx, cz) || roads.isOnRoad(cx, cz) || roads.mouths.some((m) => rectContains(m, cx, cz)) || patches.some((g) => inPlanRect(g.frame, g.rect, cx, cz))) continue;
+    const near = index.near(cx, cz);
+    // Along a canal's green bank the pavement is the block's, and the lawn begins within the cells its edge runs through.
+    const bank = near !== null && kerbs[near.curve]!.kind === 'bank';
+    if ((bank ? near.right < 0 : blocks.contains(cx, cz)) || roads.isOnRoad(cx, cz) || roads.mouths.some((m) => rectContains(m, cx, cz)) || patches.some((g) => inPlanRect(g.frame, g.rect, cx, cz))) continue;
     let rings: P[][] = onCoast ? [...onCoast].flatMap((c) => convex(within(curves[c]!.pts, x0, z0, x1, z1))) : [[corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)]];
     const top = beachX(beach.top, cz);
     if (top !== null && x1 > top - 1) {
@@ -344,7 +348,6 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
       if (!by.length && cx > top) continue;
       rings = beyond(rings, by);
     }
-    const near = index.near(cx, cz);
     if (near && Math.abs(near.right) < SIDEWALK_W + CELL) {
       if (near.right < 0) continue;
       const line = kerbs[near.curve]!.line;
