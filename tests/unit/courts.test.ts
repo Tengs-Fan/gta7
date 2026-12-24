@@ -3,11 +3,12 @@
 import { describe, expect, it } from 'vitest';
 import { missionSpots } from '../../src/sim/missions/spots';
 import { backsOf } from '../../src/world/backs';
-import { BALL, courtSolids, type CourtUse } from '../../src/world/courts';
+import { BALL, courtLamp, courtSolids, type CourtUse } from '../../src/world/courts';
 import { inPlanRect, toWorld } from '../../src/world/frame';
 import { lakePlan } from '../../src/world/lakePlan';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { streetPlan } from '../../src/world/streetPlan';
+import { WALL_LAMP, wallLamps } from '../../src/world/wallLamps';
 import { wedgesOf } from '../../src/world/wedges';
 
 const W = new StaticWorld(undefined, lakePlan());
@@ -44,6 +45,18 @@ describe('the courts', () => {
         const p = toWorld(c.frame, -c.w / 2 + 0.6 + BALL.gate / 2, z);
         expect(W.isFree(p.x, p.z, 0.3), `${z} m`).toBe(true);
       }
+    }
+  });
+
+  it('have a lamp each, over ground that is free but for its post', () => {
+    const lamps = wallLamps(L);
+    for (const c of courts) {
+      const l = courtLamp(c);
+      const foot = toWorld(c.frame, l.x, l.z);
+      const lamp = lamps.filter((q) => Math.abs(Math.hypot(q.x - foot.x, q.z - foot.z) - WALL_LAMP.out) < 0.01);
+      expect(lamp, c.use).toHaveLength(1);
+      expect(Math.hypot(lamp[0]!.x - lamp[0]!.dx * WALL_LAMP.out - foot.x, lamp[0]!.z - lamp[0]!.dz * WALL_LAMP.out - foot.z)).toBeLessThan(0.01);
+      if (c.use !== 'garages') expect(W.isFree(foot.x, foot.z, 0.01), `${c.use}: its post is solid`).toBe(false);
     }
   });
 

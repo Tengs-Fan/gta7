@@ -9,6 +9,7 @@ import { hasPerk } from '../sim/activities/records';
 import { HAIL_STARS } from '../sim/activities/taxiHail';
 import { GARAGE_PRICE, GARAGE_SLOTS, propertyState } from '../sim/properties';
 import { isGun, WEAPONS } from '../sim/specs';
+import { diveSpot } from '../world/terrain';
 import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { callers, WITNESS_RANGE } from '../sim/witnesses';
 import type { InputDevice } from './glyphs';
@@ -150,6 +151,15 @@ const RULES: readonly Rule[] = [
     text: 'Nobody has work for you any more: the story is over. Pause (<kbd>Esc</kbd>) > STATS lists what is left to find and do.',
     duration: 9,
     when: (sim, me) => calm(sim, me) && !sim.missions.active && sim.missions.defs.length > 0 && sim.missions.defs.every((d) => me.progress.hasDone(d.id)),
+  },
+  {
+    id: 'cliffDive',
+    text: 'The water is deep right under this edge: run and jump off on foot. A dive of more than 8 m pays $100, once a game day.',
+    duration: 7,
+    when: (sim, me) => {
+      const at = diveSpot(sim.world.layout);
+      return calm(sim, me) && me.wanted.level === 0 && !me.character.vehicle && at !== null && near(me, at.x, at.z, 14);
+    },
   },
   {
     id: 'health',

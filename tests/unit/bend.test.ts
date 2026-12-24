@@ -18,6 +18,7 @@ import { reachesStreet } from '../../src/world/onFoot';
 import { laneHeading, laneX, laneZ } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { GRID_PLAN } from '../../src/world/streets';
+import { diveSpot } from '../../src/world/terrain';
 import { input, step, teleport } from './helpers';
 
 const W = new StaticWorld();
@@ -195,4 +196,24 @@ describe('a game saved in the old, straight city', () => {
       expect(W.isFree(b.x, b.z, 1)).toBe(true);
     }
   });
+});
+
+it('pays for a dive off Azura Point, from the sign that forbids it, and lets him swim to where he can climb out', () => {
+  const at = diveSpot(W.layout)!;
+  for (const [side, jump] of [[-1.5, true], [0, false], [1.5, true]] as const) {
+    const sim = game(1, { ambient: false, police: false });
+    const p = sim.player;
+    const said: string[] = [];
+    sim.events.on('big', (e) => said.push(e.text));
+    const money = sim.progress.money;
+    teleport(sim, at.x + side, at.z + 6);
+    step(sim, 0.2);
+    expect(p.pos.y - WATER_Y).toBeGreaterThan(9.5);
+    // Straight at the water: over the edge at a run, with a leap at the brink or without.
+    for (let t = 0; t < 6 && p.state !== 'swimming'; t += 1 / 60) step(sim, 1 / 60, input({ moveZ: 1, sprint: true, cameraYaw: Math.PI, jump: jump && W.waterDepth(p.pos.x, p.pos.z - 1.2) > 0 }));
+    expect(p.state).toBe('swimming');
+    expect(p.health).toBe(p.maxHealth);
+    expect(said).toContain('CLIFF DIVE');
+    expect(sim.progress.money - money).toBe(100);
+  }
 });

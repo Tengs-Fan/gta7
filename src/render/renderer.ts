@@ -465,8 +465,9 @@ export class GameRenderer {
     lightGround(this.city.lit.leaves, true);
     this.softwareMaterials?.apply(this.city.group);
     this.city.setAnisotropy(this.software ? 'software' : settings.quality, this.renderer.capabilities.getMaxAnisotropy());
-    this.compile(this.city.group);
     this.props = new PropsView(world, chunk, this.city.planters);
+    this.city.wind = this.props.windUniforms;
+    this.compile(this.city.group);
     this.sites = new SiteView(world);
     this.turbines = new TurbineView(world);
     this.turbines.foam.bindSea(this.env.sea);

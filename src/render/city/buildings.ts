@@ -33,8 +33,10 @@ import { joints } from './joints';
 import { bar } from './promenade';
 import { BLANK_V, blankUv, cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
 import { GARDEN } from '../../world/gables';
+import { LINES } from '../../world/courts';
 import { wedgesOf } from '../../world/wedges';
 import { drawCourts } from './courts';
+import { swingWashing } from './washing';
 import { drawDistillery, drawShed, settMaterial } from './distillery';
 import { ghostSigns, openEnds } from './ghostSigns';
 import { drawGabled, gabledColor, gabledFront, GABLED_SILL, shopLid } from './gables';
@@ -532,6 +534,7 @@ export function buildBuildings(view: CityView): void {
     g.setAttribute('position', geo.getAttribute('position').clone());
     solid.push(g);
   };
+  if (layout.plan.quarters) bu.blotch.value = 6;
   STYLES.forEach((style, i) => {
     const mat = kit ? createStreetFacade(style, 0, nu, bu, flood) : createFacadeMaterial(style, 100 + i, nu, bu, flood);
     view.materials.facades.set(style, mat);
@@ -598,7 +601,15 @@ export function buildBuildings(view: CityView): void {
   reliefMat.roughness = 0.78;
   withTrimGlow(withBuildingFog(reliefMat, 'gta7-building-trim', bu), nu);
   if (kit) withGrime(reliefMat, 'grime');
-  view.addTrim(relief.build(), reliefMat, 'architectural-trim');
+  const lines = houses ? wedgesOf(layout).courts.filter((c) => c.use === 'lines') : [];
+  if (lines.length) swingWashing(reliefMat, () => view.wind, true);
+  const trim = view.addTrim(relief.build(), reliefMat, 'architectural-trim');
+  // Where washing hangs, its shadow swings with it.
+  const swung = swingWashing(new THREE.MeshDepthMaterial(), () => view.wind);
+  for (const m of trim) {
+    const s = m.geometry.boundingSphere!;
+    if (lines.some((c) => Math.hypot(c.frame.x - s.center.x, c.frame.z - s.center.z) < s.radius + LINES.w)) m.customDepthMaterial = swung;
+  }
   if (kit) {
     const map = roofNamesTexture();
     const mat = withBuildingFog(new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.4, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.5 }), 'gta7-roof-names', bu);
