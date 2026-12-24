@@ -21,7 +21,9 @@ import { Rng } from '../../core/rng';
 import { WATER_Y } from '../../world/constants';
 import { boulder } from '../city/coast';
 import { FENCE_RUN } from '../../world/country/farms';
+import { countyPatches } from '../../world/country/patches';
 import type { Rect } from '../../world/layout';
+import { nearestOnLine, OutlineIndex } from '../../world/outline';
 import type { CountryView } from './index';
 
 /** Metres a texel of the land map. */
@@ -91,6 +93,17 @@ const smooth = (a: number, b: number, x: number): number => {
 /** Distance from (x, z) to the rectangle r (0 inside). */
 const rectDist = (r: Rect, x: number, z: number): number => Math.hypot(Math.max(r.minX - x, 0, x - r.maxX), Math.max(r.minZ - z, 0, z - r.maxZ));
 
+function bounds(p: Float64Array): Rect {
+  const b = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
+  for (let k = 0; k < p.length; k += 2) {
+    b.minX = Math.min(b.minX, p[k]!);
+    b.maxX = Math.max(b.maxX, p[k]!);
+    b.minZ = Math.min(b.minZ, p[k + 1]!);
+    b.maxZ = Math.max(b.maxZ, p[k + 1]!);
+  }
+  return b;
+}
+
 /** Bakes the county's land map from its roads, fences, hedges, fields, drives, plots and pines. */
 export function landMap(view: CountryView): LandMap {
   const world = view.world;
@@ -105,6 +118,13 @@ export function landMap(view: CountryView): LandMap {
   for (const plot of c.plots) {
     const lush = plot.kind === 'farm' ? 0.85 : plot.kind === 'town' ? 0.7 : plot.kind === 'venue' ? 0.55 : 0.3;
     P.each(plot.rect.minX, plot.rect.minZ, plot.rect.maxX, plot.rect.maxZ, 10, A, (x, z) => lush * (1 - smooth(0, 10, rectDist(plot.rect, x, z))));
+  }
+  // The strips of farmland along the roads: mown ones greener than the wild ground, stubble a little, ploughed ones bare.
+  for (const { pts, kind } of countyPatches(world.layout)) {
+    const inside = new OutlineIndex([pts]);
+    const b = bounds(pts);
+    const v = kind === 'ploughed' ? 0.8 : kind === 'mown' ? 0.9 : 0.55;
+    P.each(b.minX, b.minZ, b.maxX, b.maxZ, 0, kind === 'ploughed' ? G : A, (x, z) => (inside.contains(x, z) ? v * smooth(0, 2.5, nearestOnLine(pts, x, z, true).d) : 0));
   }
   // Green down to the lake.
   P.each(c.lake.minX, c.lake.minZ, c.lake.maxX, c.lake.maxZ, 60, A, (x, z) => 0.95 * (1 - smooth(10, 60, rectDist(c.lake, x, z))));

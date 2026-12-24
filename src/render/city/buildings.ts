@@ -8,7 +8,7 @@ import { attractionOf } from '../../world/attractions';
 import { backsOf, partyOf, partyWalls } from '../../world/backs';
 import { BACK_STEPS, DOOR_H, SIDE_WALL, type Place } from '../../world/shops';
 import { CURB_H, SIDEWALK_W } from '../../world/constants';
-import { worldX, worldZ, type Frame } from '../../world/frame';
+import { IDENTITY, worldX, worldZ, type Frame } from '../../world/frame';
 import {
   SPECIALS, blockOf, hashInts, rectD, rectW,
   type Block, type Building, type FacadeStyle, type Side, type Tier,
@@ -21,6 +21,7 @@ import { drawCrown, drawShaft, drawTop, roofOver, towerColors, towerLooks, type 
 import { blockLooks, drawBlockTier, drawBlockTop, drawRoofLife, itemsOver, roofSign, type BlockDraw, type BlockLook, type Taken } from './blocks';
 import { BEACON_ROOF, COPING_H, PARAPET_H, beaconLamp, billboardFace, drawRooftopItem, parapetThickness, roofBeacons, rooftopItems } from './rooftops';
 import { CityLights, type CityHalo, type CityLightClass, type CityPool } from '../lightSprites';
+import { frontageSplit } from '../../world/shopFronts';
 import { createStorefrontMaterial, frontKey, hasStep, lobbySeed, shopDressing, shopHours, STEP_TOP, storefrontPlan, type AwningStyle } from './storefronts';
 import { ALWAYS_OPEN, BANK_HOURS, packHours } from './openHours';
 import { PlaceViews } from './placeView';
@@ -164,94 +165,8 @@ function linearRgb(hex: number | string): RGB {
   return [c.r, c.g, c.b];
 }
 
-/** Nominal width (m) of a frontage quad: every storefront cell is drawn for 6.5 m of wall. */
-const BAY = 6.5;
-/** The narrowest quad (m) a door-aware split leaves beside the door. */
-const BAY_MIN = 4;
-/** The narrowest and widest door quad (m). */
-const DOOR_MIN = 5;
-const DOOR_MAX = 8;
 /** A sign over an entrance keeps this far (m) from the ends of its wall. */
 const SIGN_MARGIN = 0.4;
-
-export interface FrontageSplit {
-  /** Quad edges along the wall (m), from 0 to its length. */
-  edges: number[];
-  /** Index of the door quad (-1: none). */
-  door: number;
-  /** The door quad is drawn mirrored, which puts its door at 1 - u of its width. */
-  mirror: boolean;
-}
-
-/**
- * Splits a wall `len` m long into frontage quads about BAY wide. Without a door they are equal.
- * With one, the door quad (its door `u` of the way across it, or mirrored at 1 - u) is placed and
- * sized (DOOR_MIN to DOOR_MAX), and the wall left on either side is split into equal quads no
- * narrower than BAY_MIN. Each metre between the door and `at` costs `pull`, against quads stretched
- * or squeezed away from the BAY their cells are drawn for: a strong pull (2) puts a door at its spot
- * wherever the wall allows; a weak one (0.3) centres a door only where the quads stay near BAY.
- */
-export function frontageSplit(len: number, door: { at: number; u: number; pull: number } | null): FrontageSplit {
-  const edges = [0];
-  if (!door || Math.round(len / BAY) <= 1) {
-    pushEven(edges, 0, len, Math.max(1, Math.round(len / BAY)));
-    // A single quad: mirroring is the only way to move its door towards the spot.
-    const mirror = !!door && Math.abs(len * (1 - door.u) - door.at) < Math.abs(len * door.u - door.at) - 1e-9;
-    return { edges, door: door ? 0 : -1, mirror };
-  }
-  let best = { cost: Infinity, s0: 0, w: BAY, mirror: false };
-  for (let k = 0; DOOR_MIN + k * 0.05 <= Math.min(DOOR_MAX, len) + 1e-9; k++) {
-    const w = DOOR_MIN + k * 0.05;
-    for (const mirror of [false, true]) {
-      const u = mirror ? 1 - door.u : door.u;
-      // Flush with either end of the wall, or as near the spot as leaves BAY_MIN on both sides.
-      const starts = [0, len - w];
-      if (len - w - BAY_MIN >= BAY_MIN) starts.push(clamp(door.at - w * u, BAY_MIN, len - w - BAY_MIN));
-      for (const s0 of starts) {
-        const right = len - s0 - w;
-        if (s0 < -1e-6 || right < -1e-6 || (s0 > 1e-6 && s0 < BAY_MIN - 1e-6) || (right > 1e-6 && right < BAY_MIN - 1e-6)) continue;
-        const cost = door.pull * Math.abs(s0 + w * u - door.at) + 0.25 * (Math.abs(w - BAY) + stretch(s0, right));
-        if (cost < best.cost - 1e-9) best = { cost, s0, w, mirror };
-      }
-    }
-  }
-  if (best.s0 > 1e-6) pushEven(edges, 0, best.s0, bays(best.s0));
-  const ix = edges.length - 1;
-  const end = best.s0 + best.w;
-  if (len - end > 1e-6) {
-    edges.push(end);
-    pushEven(edges, end, len, bays(len - end));
-  } else {
-    edges.push(len);
-  }
-  return { edges, door: ix, mirror: best.mirror };
-}
-
-/** Appends the far edges of k equal quads from a to b, the last exactly b. */
-function pushEven(edges: number[], a: number, b: number, k: number): void {
-  for (let i = 1; i < k; i++) edges.push(a + ((b - a) * i) / k);
-  edges.push(b);
-}
-
-/** How many equal quads a stretch `part` m long beside a door gets: each as near BAY wide as can be, none narrower than BAY_MIN. */
-function bays(part: number): number {
-  const lo = Math.max(1, Math.floor(part / BAY));
-  const hi = Math.max(lo, Math.min(lo + 1, Math.floor(part / BAY_MIN)));
-  return Math.abs(part / hi - BAY) < Math.abs(part / lo - BAY) ? hi : lo;
-}
-
-/** Mean distance (m) from BAY of the quads of the stretches left and right of a door (0 for none). */
-function stretch(left: number, right: number): number {
-  let sum = 0;
-  let n = 0;
-  for (const part of [left, right]) {
-    if (part <= 1e-6) continue;
-    const k = bays(part);
-    sum += k * Math.abs(part / k - BAY);
-    n += k;
-  }
-  return n > 0 ? sum / n : 0;
-}
 
 /** The SPECIALS entry a special building stands for (none for the stadium and ordinary buildings). */
 function specialDef(b: Building, block: Block): (typeof SPECIALS)[number] | undefined {
@@ -539,6 +454,8 @@ export function buildBuildings(view: CityView): void {
     const [x, z] = [(j.ax + j.bx) / 2 + j.nx * 0.07, (j.az + j.bz) / 2 + j.nz * 0.07];
     if (Math.hypot(j.bx - j.ax, j.bz - j.az) > 0.16) bar(relief, [x, CURB_H + 0.1, z], [x, j.y1 - 0.1, z], 0.05, [0.12, 0.12, 0.12], 6);
   }
+  // Those are in the world already: what is stood next leaves them alone.
+  relief.stand(IDENTITY);
 
   // A lamp over each garage's door (the header's face, 4.65 m up), lit all night, its light on the apron.
   // The county's barns are garages too, with open doorways and no marker: none for them.

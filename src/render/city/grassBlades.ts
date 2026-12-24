@@ -9,6 +9,7 @@ import { hashInts, type CityLayout, type Rect } from '../../world/layout';
 import { riseAt } from '../../world/terrain';
 import { housePaving } from './houses';
 import { offLawn } from './parkMap';
+import { shoreLawn } from './shoreLand';
 import { onWedge, vergesOf, wedgesOf } from './verges';
 
 const TILE = 8;
@@ -71,6 +72,13 @@ function tuftGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/** The box round a line of x, z pairs, SHORE_WIDE m wider all round: as far as a lawn by the water reaches. */
+const SHORE_WIDE = 45;
+function boxRound(line: Float64Array): Rect {
+  const [x, z] = [0, 1].map((o) => Array.from(line).filter((_, k) => k % 2 === o)) as [number[], number[]];
+  return { minX: Math.min(...x) - SHORE_WIDE, maxX: Math.max(...x) + SHORE_WIDE, minZ: Math.min(...z) - SHORE_WIDE, maxZ: Math.max(...z) + SHORE_WIDE };
+}
+
 export class GrassBlades {
   readonly group = new THREE.Group();
   /** What stands on the lawns and is laid on them, by the tiles it touches. */
@@ -91,6 +99,10 @@ export class GrassBlades {
     };
     for (const v of vergesOf(layout)) each(this.tiles, v.box, { on: (x, z, rim) => v.contains(x, z, -rim), tall: 1.15 });
     for (const g of layout.ground) if (g.kind === 'grass' || g.kind === 'yard') each(this.tiles, worldBounds(g.frame, g.rect), { on: (x, z, rim) => inPlanRect(g.frame, g.rect, x, z, -rim), tall: g.kind === 'grass' ? 0.75 : 0.95 });
+    // By the water: everywhere the outer kerbs are near.
+    const shores = new Map<string, true[]>();
+    for (const k of layout.shape ? layout.kerbs : []) each(shores, boxRound(k.back), true);
+    for (const key of shores.keys()) (this.tiles.get(key) ?? this.tiles.set(key, []).get(key)!).push({ on: (x, z, rim) => shoreLawn(layout, x, z) > rim, tall: 0.75 });
     for (const w of wedgesOf(layout)) if (w.kind === 'grass' || w.kind === 'yard') each(this.tiles, w.box, { on: (x, z) => onWedge(w, x, z), tall: w.kind === 'grass' ? 0.75 : 0.95 });
     for (const b of [...layout.buildings.map((q) => planRect(q.frame, q.rect)), ...housePaving(layout)]) each(this.houses, worldBounds(b.frame, b), b);
   }
