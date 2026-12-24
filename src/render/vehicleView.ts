@@ -1473,12 +1473,13 @@ const INSIDE_MARGIN = 0.1;
 /**
  * An imported body's dark lining is for looks through its windows from outside. A camera inside the body (the chase
  * camera pressed in against a wall) would see nothing but the lining, so for that draw the body is drawn without it
- * (its geometry's draw range stops at `userData.linerStart`), as the procedural bodies, whose insides are culled.
+ * (its geometry's draw range stops at `userData.linerStart`), as the procedural bodies, whose insides are culled. From a
+ * seat in there (glassInside) it is the room round him, and stays.
  */
 function hideLiningInside(mesh: THREE.Mesh): void {
   mesh.onBeforeRender = (_r, _s, camera, geometry) => {
     const start = geometry.userData.linerStart as number | undefined;
-    if (start === undefined || !geometry.boundingBox) return;
+    if (start === undefined || !geometry.boundingBox || glassInside.value > 0) return;
     camLocal.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(bodyInverse.copy(mesh.matrixWorld).invert());
     if (geometry.boundingBox.distanceToPoint(camLocal) <= INSIDE_MARGIN) geometry.setDrawRange(0, start);
   };
