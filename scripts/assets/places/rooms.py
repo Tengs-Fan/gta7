@@ -612,7 +612,7 @@ for i, b in enumerate(MS.quads):
     x, y, w, h, turned = place[i]; c = [(x + .5, y + .5), (x + w - .5, y + .5), (x + w - .5, y + h - .5), (x + .5, y + h - .5)]
     if turned: c = [c[0], c[3], c[2], c[1]]
     for k in range(4): lm[b + k] = (c[k][0] / SIZE, c[k][1] / SIZE)
-if KIND == 'flat': MS.p[:] = [(x, min(y, -.05), z) for x, y, z in MS.p]  # its walls end behind the house's own face, or their edges show in it as lines
+if KIND == 'flat': MS.p[:] = [(x, max(y, .05), z) for x, y, z in MS.p]  # its walls end behind the house's own face, or their edges show in it as lines
 def build(name, m, uv=None):
     me = bpy.data.meshes.new(name); me.from_pydata(m.p, [], m.f); alb = me.color_attributes.new('alb', 'FLOAT_COLOR', 'POINT'); em = me.attributes.new('em', 'FLOAT', 'POINT')
     alb.data.foreach_set('color', np.array([[*(c * (MEAN[int(l)] if l < 32 else .55) for c in t), 1] for t, (l, _, _) in zip(m.t, m.m)], np.float32).ravel()); em.data.foreach_set('value', np.array([e for _, _, e in m.m], np.float32))

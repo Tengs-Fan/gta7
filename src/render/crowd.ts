@@ -1218,7 +1218,7 @@ function glassesGeometry(): THREE.BufferGeometry {
       parts.push(g);
     };
     if (kind === 0) {
-      add(0.012, full, 0.0025, false, 0xc06408, 1);
+      add(0.012, full, 0.0025, false, 0xa04a04, 1);
       add(full, full + 0.016, 0.003, false, 0xeee2c4, 1);
     } else add(0.012, full, 0.003, false, 0x8a3d0a, 0.9);
     add(0, 0.012, 0, false, 0xc4ccca, 0.4);
