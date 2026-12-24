@@ -14,6 +14,7 @@ import type { PlaceViews } from './placeView';
 import { LOD_REACH, thinned, type LodBatch, type LodMesh } from './kitLod';
 import type { BuildingUniforms } from './facadeShader';
 import { setStorefrontDetail, STORE_NIGHT, type ShopFrontage } from './storefronts';
+import type { WindUniforms } from '../props';
 import type { QualityTier } from '../quality';
 import type { CityLights } from '../lightSprites';
 import { ironDepth, ironMaterial } from './ironwork';
@@ -48,7 +49,7 @@ export class CityView {
   readonly storefronts = new Map<string, ShopFrontage>();
   readonly nightU: NightUniforms = { night: { value: 0 }, occupancy: { value: 0 }, hour: { value: 12 }, time: { value: 0 }, rain: { value: 0 } };
   /** Tier switches of the building shading (uniforms: no program changes). */
-  readonly buildingU: BuildingUniforms = { parallax: { value: 1 }, skyline: { value: 1 } };
+  readonly buildingU: BuildingUniforms = { parallax: { value: 1 }, skyline: { value: 1 }, blotch: { value: 3 } };
   readonly visibility = new StaticVisibility();
   /** The materials of detail drawn on the High tier only (the set pieces': the stadium's gates, the bridges' piers); setQuality shows them. */
   readonly highDetail: THREE.Material[] = [];
@@ -94,9 +95,9 @@ export class CityView {
     });
     registerGroundDebug(this);
     // (Not among what goes out of sight with the distance.)
-    const sights = new SightViews(world.layout.sights, this.buildingU, this.nightU, software);
-    this.group.add(sights.group);
-    this.detailed(sights);
+    this.sights = new SightViews(world.layout.sights, this.buildingU, this.nightU, software);
+    this.group.add(this.sights.group);
+    this.detailed(this.sights);
   }
 
   /** Anisotropic filtering of the ground textures for a tier (the software tier gets none). */
@@ -149,6 +150,7 @@ export class CityView {
   /** The shops one can walk into (city/placeView.ts; hardware tiers only). */
   rooms: PlaceViews | null = null;
   private readonly lods: Array<Pick<LodMesh, 'update'>> = [];
+  private readonly sights: SightViews;
   private lodReach: number = LOD_REACH.high;
 
   /** The shop fronts' joinery and glass, which Dry Creek's stores share (country/town.ts); none without the street kit. */
@@ -160,11 +162,18 @@ export class CityView {
   }
 
   /** The buildings' trim: far off without its thinnest faces, and in cells of half the side, for it has more triangles than all else. */
-  addTrim(geo: THREE.BufferGeometry, mat: THREE.Material, name: string): void {
-    if (this.software) return this.add(geo, mat, { shadow: true, name });
-    this.addLodMeshes(thinned(geo, mat, this.chunkSize / 2), name, true);
+  addTrim(geo: THREE.BufferGeometry, mat: THREE.Material, name: string): THREE.Mesh[] {
+    if (this.software) {
+      this.add(geo, mat, { shadow: true, name });
+      return [];
+    }
+    const meshes = this.addLodMeshes(thinned(geo, mat, this.chunkSize / 2), name, true);
     geo.dispose();
+    return meshes;
   }
+
+  /** The wind that moves the foliage (PropsView's, once that stands), for the washing. */
+  wind: WindUniforms = { uWindTime: { value: 0 }, uWindAmp: { value: 0 }, uWindDir: { value: new THREE.Vector2(1, 0) } };
 
   private addLodMeshes(meshes: LodMesh[], name: string, shadow: boolean): THREE.Mesh[] {
     for (const m of meshes) {
@@ -229,6 +238,7 @@ export class CityView {
     this.buildingU.skyline.value = software ? 0 : 1;
     if (this.cityLights) this.cityLights.group.visible = !software && tier === 'high';
     this.lodReach = LOD_REACH[tier === 'high' || tier === 'medium' ? tier : 'low'];
+    this.sights.setQuality(tier);
     for (const m of this.highDetail) m.visible = !software && tier === 'high';
   }
 

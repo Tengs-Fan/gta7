@@ -297,10 +297,12 @@ Each kind of shop is one room, modelled and lit in Blender (`scripts/assets/plac
 ### Landmarks
 
 The Lakefront's six landmarks are models (`src/assets/landmarks/*.glb`, 1.8 MB together, no textures of their own), built by `scripts/assets/landmarks`.
-Each has a near mesh of 9,000 to 27,000 triangles and a far one of 500 to 1,500, one draw each (`src/render/city/sightView.ts`); the near one shows within 2.4 times the shop fronts' reach.
+Each has a near mesh of 9,000 to 27,000 triangles and a far one of 500 to 1,500 (`src/render/city/sightView.ts`); the near one shows within 2.4 times the shop fronts' reach.
 The far ones are never culled, and past 1,900 m their depth is squeezed in before the far plane, so that the tower is seen from the county and the sea.
 Every vertex carries a surface, a tint, the share of the sky it sees and the light the building throws on it; the uv are metres on the surface, and on glass they count windows.
 Two programs draw them: one of concrete, and one that also reads the city's scans of brick, rubble and slates.
+On Medium and below, concrete and paving lose their scans over the last metres before 40 m, and windows the rooms behind them (`PLAIN`), because the city hall's towers and square fill the view; the joints, the tint and the lit windows stay.
+They are drawn after the other solid things, since much of a landmark stands behind them, and the near mesh lays down its depth first (`depthFirst`), a second draw of the same triangles, so that no surface is worked out that another of its own hides.
 The baked sky counts for no less than 42 % on any corner, because the corners of a great wall lie hidden under its eaves and in the ground.
 After dark the windows light up by rooms, several windows wide on one floor; within 75 m one looks into a room behind the glass, with a back wall, a floor and lamps on its ceiling, found from the ray through the pane (`inside`).
 The lamps' light falls off up and down the walls by `LAMPS`, and the dome's roof goes dark towards its top; the tower's lines of light go round five colours in five minutes, and red lamps beat on its mast.
@@ -324,7 +326,11 @@ The setts are a draw of their own; everything else goes into batches the buildin
 
 **The yards** (`world/courts.ts`, drawn by `render/city/courts.ts`): ball courts in chain link, rows of garages across from the residents' bays, drying lines and garden plots on lawns, bins with a loading place, chosen by a hash of the yard's place.
 A module goes only where the ground is free for all of it; the yards' trees and beds take what is left.
-They are drawn into the buildings' trim and ironwork and the parks' beds.
+They are drawn into the buildings' trim and ironwork and the parks' beds; the courts' floors, lines and hatching are part of the city's painted lines, in vertex colours, because thin paint without their depth offset sank into the paving a few metres away.
+The washing (`render/city/washing.ts`) is trim whose vertices carry a negative seed, the height they hang from: the trees' wind swings them the more the lower they are, and its shadow with it.
+Each yard has one lamp (`courtLamp`), hung as the distillery's are, from the fence, over the garages or on a post.
+
+**The brick's blotches** are the wall's own scan read 7 and 23 times too large. At mip 3 that scan still shows its bricks, which drew a plaid on dark walls; a plan with quarters reads mip 6 (`BuildingUniforms.blotch`), the older plans keep theirs.
 
 ### Buildings at night
 

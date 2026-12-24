@@ -1,9 +1,9 @@
-// The landmarks' two programs compile (render/city/sightView.ts): concrete, and brick and stone.
+// The landmarks' programs compile (render/city/sightView.ts): concrete, and brick and stone.
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { glslang, shaderErrors, stagesOf } from '../support/glsl';
 import { assets } from '../../src/render/assets';
-import { sightMaterial } from '../../src/render/city/sightView';
+import { depthFirst, sightMaterial } from '../../src/render/city/sightView';
 
 vi.spyOn(assets, 'texture').mockImplementation(() => new THREE.Texture());
 const u = (value: unknown) => ({ value });
@@ -11,7 +11,10 @@ const material = (id: 'tower' | 'castle') => sightMaterial(id, new THREE.Object3
 
 describe("the landmarks' shader", () => {
   it.runIf(glslang)('compiles with and without the scans of brick and stone', () => {
-    for (const id of ['tower', 'castle'] as const) expect(shaderErrors(material(id)), id).toBe('');
+    for (const id of ['tower', 'castle'] as const) {
+      expect(shaderErrors(material(id)), id).toBe('');
+      expect(shaderErrors(depthFirst(material(id))), id).toBe('');
+    }
   });
 
   it('finds every place of three\'s program it patches', () => {

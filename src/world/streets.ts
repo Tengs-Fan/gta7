@@ -2,6 +2,7 @@
 // kerbs leave. The junctions keep their grid names (i, j) and their four arms; where they stand and how the streets run
 // between them is the street plan's business (streetPlan.ts).
 
+import type { BluffPlan } from './bluffs';
 import type { CityLayout, Rect, RoadLine } from './layout';
 import type { Quarter } from './gables';
 import type { SightPlan } from './sights';
@@ -95,6 +96,10 @@ export interface StreetPlan {
   drives?: readonly PlanDrive[];
   /** Hillcrest Green's hill: its half axes, how far out its top is level, and its height (m). */
   hill?: { rx: number; rz: number; plateau: number; height: number };
+  /** Azura Point's seaward side as bluffs (world/bluffs.ts). */
+  bluffs?: BluffPlan;
+  /** Where a spur of Azura Point's level top reaches out north to the shore, over deep water: its end, and half how wide it is (m). */
+  spur?: readonly [x: number, z: number, r: number];
   /** How far (m) from the canal's middle the blocks begin: green banks between them and the water. At the water when left out. */
   valley?: number;
   /** Steel arches over the bridges by which the horizontal street `j` crosses the canal: half their span (m) and how high they rise over the deck. */

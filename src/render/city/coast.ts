@@ -7,7 +7,8 @@ import { CURB_H, DECK_SLAB, SAND_DROP, SEABED_Y, SIDEWALK_W, WATER_Y } from '../
 import { frameAt, IDENTITY, inPlanRect, type Frame, localX, localZ, rectCentre, worldBounds, worldX, worldZ } from '../../world/frame';
 import { PARAPET_H, PARAPET_T, rectContains, type CityLayout, type Rect, type RoadLine } from '../../world/layout';
 import { foreshoreReach, shores, type Shore } from '../../world/shore';
-import { bluffRise, lookoutRail, riseAt, type Rise } from '../../world/terrain';
+import { bluffsOf } from '../../world/bluffs';
+import { bluffRise, HEAD_BROW, lookoutRails, riseAt, type Rise } from '../../world/terrain';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { Street } from '../../world/streets';
 import { spatialKey } from '../spatial';
@@ -16,6 +17,7 @@ import { pilingCentres, PILING_RADIUS } from '../sea';
 import { face, type V } from '../setPieceModels';
 import { buildBridge } from '../country/bridge';
 import type { CityView } from './index';
+import { underBluff } from './bluffs';
 import { withRockScan } from './rockScan';
 import { Curve, type P } from './shapes';
 import { setGroundAttribute } from './surfaces';
@@ -46,7 +48,9 @@ export function buildCoast(view: CityView): void {
   const rocky = (s: Shore) => (layout.shape ? s.headland : onBluff(bluff, s));
   quayWalls(view.world, shore.filter((s) => !rocky(s)), walls);
   revetments(view, shore);
-  cliffs(view, shore.filter(rocky));
+  // (A bluff's own face is drawn with it, bluffs.ts.)
+  const onto = bluffsOf(layout);
+  cliffs(view, shore.filter((s) => rocky(s) && !(onto && underBluff(onto, s))));
   for (let i = 0; i < steps; i++) {
     for (const [p, q] of [[at(0, i + 1), at(0, i)], [at(rows - 1, i), at(rows - 1, i + 1)]] as const) walls.quad(p[0], SEABED_Y, p[2], q[0], SEABED_Y, q[2], ...q, ...p, [0, 0, 1, 0, 1, 1, 0, 1]);
   }
@@ -87,8 +91,7 @@ export function buildCoast(view: CityView): void {
     const m = s.at((s.s0 + s.s1) / 2, 0);
     curvedDeck(cell(groups, s.name, m.x, m.z), s);
   }
-  const rail = lookoutRail(layout);
-  bridgeParapet(group(rail), rail, rail.y);
+  for (const rail of lookoutRails(layout)) bridgeParapet(group(rail), rail, rail.y);
   const bridgeMat = view.surface('concrete', 1, 3);
   bridgeMat.vertexColors = true;
   const wetBridges = view.wet.patch(bridgeMat);
@@ -446,6 +449,8 @@ function quayWalls(world: StaticWorld, shore: Shore[], walls: GeoBuilder): void 
 const RIPRAP = { perMetre: 1, out: 0.3, size: [0.9, 2.4], rise: 0, climb: 0, detail: 0 } as const;
 /** Round a headland the heap also climbs `climb` m against the cliff for every metre the cliff stands over the curb. */
 const HEADLAND_RIPRAP = { perMetre: 1.4, out: 0.2, size: [1.4, 3.6], rise: 0.5, climb: 0.15, detail: 1 } as const;
+/** Before the sign that forbids to dive off the Bend's spur the water is free of them this far (m) to either side. */
+const DIVE_CLEAR = 7;
 
 /** A lumpy boulder: an icosahedron pushed in and out by a few seeded bumps, flat-shaded (Coyote Pass's walls take them too). */
 export function boulder(seed: number, detail: number): THREE.BufferGeometry {
@@ -492,8 +497,11 @@ function revetments(view: CityView, shore: Shore[]): void {
   const decks = view.world.layout.decks.filter((d) => d.bridge);
   const q = new THREE.Quaternion();
   const e = new THREE.Euler();
+  const onto = bluffsOf(view.world.layout);
+  const { spur } = view.world.layout.plan;
   for (const s of shore) {
-    if (s.built) continue;
+    // None where the water is deep right under a bluff's brink.
+    if (s.built || (onto && underBluff(onto, s) === 'deep')) continue;
     const len = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
     const k = s.headland ? 1 : 0;
     const spec = specs[k]!;
@@ -516,6 +524,8 @@ function revetments(view: CityView, shore: Shore[]): void {
       const tint = new THREE.Color(0x7d766c).multiplyScalar(rng.range(0.75, 1.15)).lerp(new THREE.Color(0x5e564b), rng.next() * 0.5);
       // None under a bridge, whose deck lies lower than most of them stand, nor on the land where the shore turns in on itself.
       if (decks.some((d) => inPlanRect(d.frame, d.rect, x, z, size * 1.4)) || view.world.baseGround(x, z) > WATER_Y) continue;
+      // Nor where one dives off the Bend's spur.
+      if (spur && Math.abs(x - spur[0]) < DIVE_CLEAR + size && z < spur[1] + HEAD_BROW) continue;
       placed[k]![v]!.push(m);
       tints[k]![v]!.push(tint);
     }

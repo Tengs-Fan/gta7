@@ -16,6 +16,8 @@ export interface BuildingUniforms {
   parallax: { value: number };
   /** 1: the skyline fog (hardware tiers); 0: three's own linear fog (software, which culls at its fog horizon). */
   skyline: { value: number };
+  /** The mip level the walls' metre-wide blotches are read at: the scan's bricks, seven times too large, show in them below 6 (a plaid on dark walls); the older plans keep theirs. */
+  blotch: { value: number };
 }
 
 export const NIGHT_HASH = /* glsl */ `
@@ -108,7 +110,7 @@ export const DECOR_PROGRAM = 'gta7-building-decor';
  * Building-fog uniforms that leave three's own fog as it is (uSkyline 0), for a city material that shares a building
  * program without taking the skyline fog.
  */
-export const PLAIN_FOG: BuildingUniforms = { parallax: { value: 0 }, skyline: { value: 0 } };
+export const PLAIN_FOG: BuildingUniforms = { parallax: { value: 0 }, skyline: { value: 0 }, blotch: { value: 3 } };
 
 /** A material (trim, roofs, decor) that only takes the building fog; `key` names its program. */
 export function withBuildingFog<T extends THREE.Material>(mat: T, key: string, u: BuildingUniforms): T {

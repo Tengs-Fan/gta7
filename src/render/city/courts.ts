@@ -5,9 +5,14 @@
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
 import { IDENTITY, toWorld } from '../../world/frame';
-import { BALL, BINS, LINES, PLOTS, plotRects, UNIT, type Court } from '../../world/courts';
-import { GeoBuilder, scaleRgb, type RGB } from '../geo';
+import { BALL, BINS, courtLamp, LINES, PLOTS, plotRects, UNIT, type Court } from '../../world/courts';
+import { WALL_LAMP } from '../../world/wallLamps';
+import { scaleRgb, type RGB } from '../geo';
+import type { Flats } from './flats';
+import { PAINT_BAY } from './groundDetail';
 import { bar } from './promenade';
+import { paintLine } from './roads';
+import { hangCloth } from './washing';
 import { ironFace } from './ironwork';
 import { PLANTS, STREET_SIGHT, type FlowerBeds } from './flowerBeds';
 import type { HouseBuilders } from './houses';
@@ -21,7 +26,8 @@ const GALV: RGB = [0.36, 0.38, 0.39];
 const WHITE: RGB = [0.62, 0.62, 0.59];
 const TIMBER: RGB = [0.21, 0.15, 0.095];
 const SOIL: RGB = [0.05, 0.036, 0.026];
-const YELLOW: RGB = [0.52, 0.34, 0.035];
+const YELLOW: RGB = [0.63, 0.41, 0.042];
+const PAINTED: RGB = [0.8, 0.8, 0.76];
 /** A court's paint, the rendered garages' walls and doors, the bins, and washing. */
 const PAINTS: ReadonlyArray<readonly [RGB, RGB]> = [[[0.055, 0.13, 0.1], [0.2, 0.06, 0.04]], [[0.045, 0.1, 0.19], [0.05, 0.05, 0.055]], [[0.22, 0.075, 0.045], [0.06, 0.12, 0.09]]];
 const RENDERS: readonly RGB[] = [[0.42, 0.39, 0.33], [0.36, 0.36, 0.35], [0.4, 0.32, 0.24]];
@@ -31,32 +37,24 @@ const CLOTH: readonly RGB[] = [[0.72, 0.72, 0.7], [0.72, 0.72, 0.7], [0.4, 0.52,
 
 const y = CURB_H;
 
-/** A line of paint `t` wide from one spot to another. */
-function paint(g: GeoBuilder, x0: number, z0: number, x1: number, z1: number, c: RGB, t = 0.06, lift = 0.022): void {
-  const l = Math.hypot(x1 - x0, z1 - z0);
-  const [nx, nz] = [(-(z1 - z0) / l) * (t / 2), ((x1 - x0) / l) * (t / 2)];
-  g.quad(x0 + nx, y + lift, z0 + nz, x1 + nx, y + lift, z1 + nz, x1 - nx, y + lift, z1 - nz, x0 - nx, y + lift, z0 - nz, FACE, c);
+/** Where a court's paint goes: the city's painted lines, which lie over the paving at any distance. */
+class Paint {
+  constructor(private readonly flats: Flats, private readonly c: Court) {}
+
+  /** A line `t` wide from one spot of the court's plan to another. */
+  line(x0: number, z0: number, x1: number, z1: number, tone: RGB, t = 0.06): void {
+    paintLine(this.flats, toWorld(this.c.frame, x0, z0), toWorld(this.c.frame, x1, z1), t, y + 0.02, 0, 0, 0, PAINT_BAY, tone);
+  }
+
+  field(x0: number, z0: number, x1: number, z1: number, tone: RGB, lift: number): void {
+    const at = (x: number, z: number) => ({ ...toWorld(this.c.frame, x, z), a: [0, 0, 0, PAINT_BAY, ...tone] });
+    this.flats.face([at(x0, z0), at(x1, z0), at(x1, z1), at(x0, z1)], y + lift);
+  }
 }
 
 function ball(h: HouseBuilders, c: Court): void {
   const g = h.trim;
-  const [ground, keyed] = PAINTS[c.seed % PAINTS.length]!;
-  const [w, d] = [c.w / 2 - 0.7, c.d / 2 - 0.6];
-  g.flat(-c.w / 2 + 0.1, -c.d / 2 + 0.1, c.w / 2 - 0.1, c.d / 2 - 0.1, y + 0.012, UV, ground);
-  const arc = (x: number, r: number, from: number, to: number, n: number) => {
-    for (let i = 0; i < n; i++) {
-      const [a, b] = [from + ((to - from) * i) / n, from + ((to - from) * (i + 1)) / n];
-      paint(g, x + Math.cos(a) * r, Math.sin(a) * r, x + Math.cos(b) * r, Math.sin(b) * r, WHITE);
-    }
-  };
-  for (const [x0, z0, x1, z1] of [[-w, -d, w, -d], [w, -d, w, d], [w, d, -w, d], [-w, d, -w, -d], [0, -d, 0, d]] as const) paint(g, x0, z0, x1, z1, WHITE);
-  arc(0, 1.5, 0, Math.PI * 2, 20);
   for (const k of [-1, 1]) {
-    const line = k * (w - 4.4);
-    g.flat(Math.min(k * w, line), -1.8, Math.max(k * w, line), 1.8, y + 0.017, UV, keyed);
-    for (const z of [-1.8, 1.8]) paint(g, k * w, z, line, z, WHITE);
-    paint(g, line, -1.8, line, 1.8, WHITE);
-    arc(line, 1.8, k > 0 ? Math.PI / 2 : -Math.PI / 2, k > 0 ? (3 * Math.PI) / 2 : Math.PI / 2, 12);
     // Post, arm, board, ring and a net of chain.
     const p = k * BALL.pole;
     const face = p - k * 0.95;
@@ -81,6 +79,28 @@ function ball(h: HouseBuilders, c: Court): void {
     const n = Math.max(1, Math.round(l / 2.8));
     ironFace(h.iron, 'mesh', [x0, y, z0], [x1, y, z1], [x1, y + BALL.high, z1], [x0, y + BALL.high, z0], GALV);
     for (let i = 0; i <= n; i++) bar(g, [x0 + ((x1 - x0) * i) / n, y, z0 + ((z1 - z0) * i) / n], [x0 + ((x1 - x0) * i) / n, y + BALL.high + 0.05, z0 + ((z1 - z0) * i) / n], 0.035, GALV, 5);
+  }
+}
+
+/** The court's floor in its colour, the lanes under the hoops in another, and the lines. */
+function ballPaint(p: Paint, c: Court): void {
+  const [ground, keyed] = PAINTS[c.seed % PAINTS.length]!;
+  const [w, d] = [c.w / 2 - 0.7, c.d / 2 - 0.6];
+  p.field(-c.w / 2 + 0.1, -c.d / 2 + 0.1, c.w / 2 - 0.1, c.d / 2 - 0.1, ground, 0.012);
+  const arc = (x: number, r: number, from: number, to: number, n: number) => {
+    for (let i = 0; i < n; i++) {
+      const [a, b] = [from + ((to - from) * i) / n, from + ((to - from) * (i + 1)) / n];
+      p.line(x + Math.cos(a) * r, Math.sin(a) * r, x + Math.cos(b) * r, Math.sin(b) * r, PAINTED);
+    }
+  };
+  for (const [x0, z0, x1, z1] of [[-w, -d, w, -d], [w, -d, w, d], [w, d, -w, d], [-w, d, -w, -d], [0, -d, 0, d]] as const) p.line(x0, z0, x1, z1, PAINTED);
+  arc(0, 1.5, 0, Math.PI * 2, 20);
+  for (const k of [-1, 1]) {
+    const line = k * (w - 4.4);
+    p.field(k * w, -1.8, line, 1.8, keyed, 0.016);
+    for (const z of [-1.8, 1.8]) p.line(k * w, z, line, z, PAINTED);
+    p.line(line, -1.8, line, 1.8, PAINTED);
+    arc(line, 1.8, k > 0 ? Math.PI / 2 : -Math.PI / 2, k > 0 ? (3 * Math.PI) / 2 : Math.PI / 2, 12);
   }
 }
 
@@ -125,20 +145,10 @@ function lines(h: HouseBuilders, c: Court, rng: Rng): void {
     let x = -p + rng.range(0.4, 1.4);
     while (x < p - 0.9) {
       const sheet = rng.chance(0.3);
-      const [cw, ch] = sheet ? [rng.range(1.5, 1.9), rng.range(1.2, 1.45)] : [rng.range(0.4, 0.7), rng.range(0.55, 0.85)];
+      const [cw, ch] = sheet ? [rng.range(1.5, 1.9), rng.range(1.2, 1.45)] : [rng.range(0.42, 0.62), rng.range(0.6, 0.85)];
       if (x + cw > p - 0.2) break;
-      const tone = rng.pick(CLOTH);
-      const blow = rng.range(-0.16, 0.16);
-      const n = sheet ? 4 : 2;
-      for (let i = 0; i < n; i++) {
-        const [u, v] = [x + (cw * i) / n, x + (cw * (i + 1)) / n];
-        const wave = (q: number) => z + blow + Math.sin(q * 5 + z) * 0.05;
-        const q: V[] = [[u, hang(u) - ch, wave(u)], [v, hang(v) - ch, wave(v)], [v, hang(v), z], [u, hang(u), z]];
-        const s = scaleRgb(tone, 0.92 + 0.08 * (i % 2));
-        g.quad(...q[0]!, ...q[1]!, ...q[2]!, ...q[3]!, FACE, s);
-        g.quad(...q[1]!, ...q[0]!, ...q[3]!, ...q[2]!, FACE, s);
-      }
-      x += cw + rng.range(0.12, 0.6);
+      hangCloth(g, sheet ? 'sheet' : rng.chance(0.5) ? 'shirt' : 'towel', x, cw, ch, hang, z, rng, rng.pick(sheet ? CLOTH.slice(0, 4) : CLOTH));
+      x += cw + rng.range(0.25, 0.6);
     }
   }
 }
@@ -160,13 +170,7 @@ function bins(h: HouseBuilders, c: Court, rng: Rng): void {
     for (const [u, v] of [[a - 0.03, a + 0.91], [a + 0.94, b + 0.03]] as const) g.quad(u, y + 1.17, f + 0.05, v, y + 1.17, f + 0.05, v, y + 1.33, z0 + 0.32, u, y + 1.33, z0 + 0.32, FACE, [0.045, 0.045, 0.045]);
     g.box(a, y + 1.15, z0 + 0.33, b, y + 1.31, z0 + 0.36, { uv: UV, color: colour });
   }
-  // The loading place, hatched, and what was left at its head: pallets with cartons on them.
-  const [l0, l1, m0, m1] = [x1 + 0.5, c.w / 2 - 0.1, z0 + 1.7, c.d / 2 - 0.1];
-  for (const [a, b, e, f] of [[l0, m0, l1, m0], [l1, m0, l1, m1], [l1, m1, l0, m1], [l0, m1, l0, m0]] as const) paint(g, a, b, e, f, YELLOW, 0.1);
-  for (let s = l0 - (m1 - m0) + 0.6; s < l1; s += 0.9) {
-    const [a, b] = [Math.max(l0, s), Math.min(l1, s + (m1 - m0))];
-    if (b - a > 0.2) paint(g, a, m0 + (a - s), b, m0 + (b - s), YELLOW, 0.1);
-  }
+  // What was left at the head of the loading place: pallets with cartons on them.
   const px = c.w / 2 - 1.45;
   for (let q = 0; q < 3; q++) {
     for (const z of [0, 0.5, 1]) g.box(px, y + q * 0.145, z0 + 0.25 + z - 0.0, px + 1.2, y + q * 0.145 + 0.1, z0 + 0.35 + z, { uv: UV, color: scaleRgb(TIMBER, 0.8) });
@@ -175,7 +179,26 @@ function bins(h: HouseBuilders, c: Court, rng: Rng): void {
   for (const [x, z] of [[0.08, 0.1], [0.64, 0.14]] as const) if (rng.chance(0.8)) g.box(px + x, y + 0.42, z0 + 0.25 + z, px + x + 0.48, y + 0.42 + rng.range(0.28, 0.5), z0 + 0.25 + z + 0.62, { uv: UV, color: scaleRgb([0.36, 0.25, 0.15], rng.range(0.85, 1.1)) });
 }
 
-/** Everything but the garden plots. */
+/** The loading place, hatched. */
+function binsPaint(p: Paint, c: Court): void {
+  const [x1, z0] = [-c.w / 2 + BINS.pen, -c.d / 2];
+  const [l0, l1, m0, m1] = [x1 + 0.5, c.w / 2 - 0.1, z0 + 1.7, c.d / 2 - 0.1];
+  for (const [a, b, e, f] of [[l0, m0, l1, m0], [l1, m0, l1, m1], [l1, m1, l0, m1], [l0, m1, l0, m0]] as const) p.line(a, b, e, f, YELLOW, 0.1);
+  for (let s = l0 - (m1 - m0) + 0.6; s < l1; s += 0.9) {
+    const [a, b] = [Math.max(l0, s), Math.min(l1, s + (m1 - m0))];
+    if (b - a > 0.2) p.line(a, m0 + (a - s), b, m0 + (b - s), YELLOW, 0.1);
+  }
+}
+
+/** What is painted on the courts' ground. */
+export function paintCourts(lines: Flats, courts: readonly Court[]): void {
+  for (const c of courts) {
+    if (c.use === 'ball') ballPaint(new Paint(lines, c), c);
+    else if (c.use === 'bins') binsPaint(new Paint(lines, c), c);
+  }
+}
+
+/** Everything but the garden plots and the paint. */
 export function drawCourts(h: HouseBuilders, courts: readonly Court[]): void {
   for (const c of courts) {
     const rng = new Rng(c.seed);
@@ -183,7 +206,8 @@ export function drawCourts(h: HouseBuilders, courts: readonly Court[]): void {
     else if (c.use === 'garages') garages(h, c);
     else if (c.use === 'lines') lines(h, c, rng);
     else if (c.use === 'bins') bins(h, c, rng);
-    else continue;
+    const lamp = courtLamp(c);
+    bar(h.trim, [lamp.x, y + lamp.foot, lamp.z], [lamp.x, y + WALL_LAMP.y + 0.4, lamp.z], 0.05, STEEL, 8);
     h.trim.stand(c.frame);
     h.iron.stand(c.frame);
   }
@@ -192,7 +216,7 @@ export function drawCourts(h: HouseBuilders, courts: readonly Court[]): void {
 /** The garden plots: boards round soil, a row of its own kind in each. */
 export function drawPlots(courts: readonly Court[], beds: FlowerBeds, things: LodBatch): void {
   const kinds = Object.values(PLANTS);
-  // The promenade's things are in the batch already, where they stand.
+  // What the batch holds already (the promenade's railings) stands where it is: only the plots turn with their yards.
   things.stand(IDENTITY);
   for (const c of courts) {
     if (c.use !== 'plots') continue;

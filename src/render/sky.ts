@@ -562,6 +562,8 @@ void main() {
     float ring = (length(d - uMoonDir) - 0.384) / 0.02;
     col += vec3(${SKY_MOON_HALO.color.map((x) => x.toFixed(2)).join(', ')}) * uHalo * uMoon * ci.a * exp(-ring * ring);
   }
+  // Behind a closed deck there is more of it: a thin place in the map was a hole with the sunset in it.
+  col = mix(col, mix(uCloudAmb * 0.62 + uCloudBounce * 0.3, hazeCol, 0.25), smoothstep(0.8, 1.0, uOvercast) * smoothstep(0.02, 0.12, hp));
   col = layClouds(col, d, hazeCol, pix);
   if (uScud > 0.0) col = scud(col, d, hazeCol, pix);
   // Rain hangs in grey shafts from the deck to the horizon.
