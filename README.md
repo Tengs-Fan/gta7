@@ -10,7 +10,7 @@ The models and textures are free CC0 assets, and every voice (the contacts, the 
 > Not affiliated with or endorsed by Rockstar Games or Take-Two Interactive.
 > All characters, places, vehicles and brands are fictional.
 
-![A red Nightjar GT rolls through a Midtown junction at golden hour, past shopfronts, traffic and pedestrians](docs/screenshots/street.jpg)
+![The harbour front at noon: brick houses and glass towers, the 330 m Halcyon Tower and the Halcyon Dome beside it, and the bay on the right](docs/screenshots/street.jpg)
 
 ## Quick start
 
@@ -366,7 +366,7 @@ To play with friends on your network, run the optional multiplayer server (see [
     <td width="50%" valign="top"><img src="docs/screenshots/beach.jpg" alt="The player walks along Azura Pier under the Ferris wheel, with the palm-lined beach and the skyline across the water"><br>Azura Pier and its Ferris wheel, with Ocean Beach and the skyline behind.</td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="docs/screenshots/map.jpg" width="50%" alt="The full-screen map of San Azura: Hillcrest Cove in the north-west, Cortez Canal from coast to coast, Port Basin in the docks, Azura Point and its lighthouse to the north, Hillcrest Green, Civic Plaza and the Azura Bowl, with district names, markers and a legend"><br>The full-screen map: the cove, the canal, the basin and Azura Point.</td>
+    <td colspan="2" align="center"><img src="docs/screenshots/map.jpg" width="50%" alt="The full-screen map of San Azura: the city on its bay with its bent streets, the islands off its south shore, Las Lomas County across the sound, and district names, markers and a legend"><br>The full-screen map: the city, its islands and the county across the sound.</td>
   </tr>
 </table>
 

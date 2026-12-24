@@ -5,7 +5,7 @@ The game's streets are now those of the Lakefront ([toronto-plan.md](toronto-pla
 The straight grid is kept for the unit tests, whose coordinates and recorded traces are the grid's.
 This page explains how the city is built, what depends on its shape, and how the shape was broken up without rewriting the road network, and how Las Lomas County's roads join it from outside the grid.
 
-![The map screen: Hillcrest Cove in the north-west, Cortez Canal from coast to coast, Port Basin in the south-west, Azura Point to the north, and the big blocks of Hillcrest Green, Civic Plaza and the Azura Bowl](screenshots/map.jpg)
+![The map screen: the city on its bay with its bent streets, the islands off its south shore and Las Lomas County across the sound](screenshots/map.jpg)
 
 ## How the city is built
 
