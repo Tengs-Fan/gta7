@@ -141,6 +141,8 @@ function toCoast(layout: CityLayout, x: number, z: number): { left: number; rock
  * (world/greens.ts; its paths lie on the lawn, ground.ts); the docks and the canal are paved to their edge.
  */
 function lawnIn(layout: CityLayout, x: number, z: number, d: number, ring: boolean, { left, rocks } = toCoast(layout, x, z)): number {
+  // The market and the boats' yard have no lawn.
+  for (const { use, rect: r } of layout.plan.quays ?? []) if (use !== 'sand' && rectContains(r, x, z)) return -Math.min(x - r.minX, r.maxX - x, z - r.minZ, r.maxZ - z);
   if (ring) return Math.min(d - LAWN_FROM, Math.max((left - rocks) * 0.7, left - INLAND, Math.min(d - DEEP.from, left - DEEP.short)));
   if (layout.shape!.seaName(x, z) === 'Port Basin') return -FAR;
   return Math.min(d - 0.05, Math.min(left, rocks) - GREEN_WALK);

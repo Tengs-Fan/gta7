@@ -23,6 +23,7 @@ import { Lanterns } from './lanterns';
 import { buildParks } from './parks';
 import { buildRoads } from './roads';
 import { buildCoast } from './coast';
+import { buildQuays } from './quays';
 import { buildStructures } from './structures';
 import { HillSign } from './hillSign';
 import { buildAttractionViews } from './attractions';
@@ -76,6 +77,7 @@ export class CityView {
     buildGround(this);
     buildRoads(this);
     buildCoast(this);
+    buildQuays(this);
     buildStructures(this);
     buildSigns(this);
     this.hillSign = new HillSign(this);

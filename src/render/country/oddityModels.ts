@@ -71,8 +71,8 @@ export function cowTrimGeometry(): THREE.BufferGeometry {
   return b.build('cow-trim');
 }
 
-/** The farm stand beside her, 4 x 2.6 m, its counter and awning to +z, a board on its roof for its name. */
-export function standGeometry(): THREE.BufferGeometry {
+/** The farm stand beside her, 4 x 2.6 m, its counter and awning to +z, a board on its roof for its name: its awning striped in `stripe`. */
+export function standGeometry(stripe = 0xc4262e): THREE.BufferGeometry {
   const b = new ModelBuilder();
   const wood = 0x8a6a45;
   const dark = 0x6a4c2e;
@@ -84,7 +84,7 @@ export function standGeometry(): THREE.BufferGeometry {
   // The counter, a plank face and a top, the awning's stripes hung over it.
   b.add('counter', box(3.8, 0.1, 0.8, 0, 0.98, 0.7), wood);
   b.add('counterFace', box(3.8, 0.9, 0.08, 0, 0.5, 1.06), dark);
-  for (let k = 0; k < 8; k++) b.add('awning', box(0.57, 0.34, 0.04, -1.99 + k * 0.57, 2.28, 1.42), k % 2 ? 0xf1ede2 : 0xc4262e);
+  for (let k = 0; k < 8; k++) b.add('awning', box(0.57, 0.34, 0.04, -1.99 + k * 0.57, 2.28, 1.42), k % 2 ? 0xf1ede2 : stripe);
   // Crates of what she gives: apples, pumpkins, corn, and pies in rows.
   const fruit: Array<[number, number, number]> = [[-1.5, 0xb0291f, 0.5], [-0.75, 0xd9792a, 0.5], [0, 0xe2c548, 0.5], [0.75, 0x5b8b3c, 0.5]];
   for (const [x, c] of fruit) {
