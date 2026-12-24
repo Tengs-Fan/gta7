@@ -337,7 +337,11 @@ describe('a bust or death touches only its player (VAL-MPSIM-003)', () => {
       expect(Math.hypot(b.character.pos.x - poi.x, b.character.pos.z - poi.z)).toBeLessThan(12);
       expect(b.progress.money).toBe(5000 - fee);
       expect(b.wanted.level).toBe(0);
-      expect(stateOf(sim, b).pursuit).toEqual([]);
+      // His units are gone, but for those the other player is looking at: they drive on as patrols, after nobody.
+      for (const v of policeBySlot(sim).units.get(b.id) ?? []) {
+        expect(sim.seenFrom(a, v.pos.x, v.pos.y, v.pos.z, 320), `unit ${v.id} kept in player 0's sight`).toBe(true);
+        expect([v.ai!.policy, v.ai!.target], `unit ${v.id}`).toEqual(['traffic', null]);
+      }
       if (how === 'busted') expect(b.character.inventory.owned()).toEqual(['fists']);
       else expect(b.character.armor).toBe(0);
       expect(locked).toBe(0);
@@ -369,21 +373,19 @@ describe('a bust or death touches only its player (VAL-MPSIM-003)', () => {
     }
     expect(units.length).toBe(2);
     const [mine, shared] = units as [Vehicle, Vehicle];
-    // Player 1's camera looks at the first unit, player 0's at the second only: from the first one's side, away from it.
-    const look = (s: PlayerSlot, v: Vehicle, dx: number, dz: number) => {
-      s.cam.x = v.pos.x - dx * 10;
-      s.cam.y = v.pos.y + 3;
-      s.cam.z = v.pos.z - dz * 10;
-      s.camDir.x = dx;
+    // Player 1's camera looks at the first unit, player 0's at the second only: from whichever side it sees that one and not the first.
+    const look = (s: PlayerSlot, v: Vehicle, angle: number) => {
+      s.camDir.x = Math.sin(angle);
       s.camDir.y = 0;
-      s.camDir.z = dz;
+      s.camDir.z = Math.cos(angle);
+      s.cam.x = v.pos.x - s.camDir.x * 10;
+      s.cam.y = v.pos.y + 3;
+      s.cam.z = v.pos.z - s.camDir.z * 10;
     };
-    const gap = Math.hypot(shared.pos.x - mine.pos.x, shared.pos.z - mine.pos.z);
-    expect(gap).toBeGreaterThan(20);
-    look(b, mine, 1, 0);
-    look(a, shared, (shared.pos.x - mine.pos.x) / gap, (shared.pos.z - mine.pos.z) / gap);
-    expect(sim.seenFrom(b, mine.pos.x, mine.pos.y, mine.pos.z, 320)).toBe(true);
-    expect(sim.seenFrom(a, mine.pos.x, mine.pos.y, mine.pos.z, 320)).toBe(false);
+    const sees = (s: PlayerSlot, v: Vehicle) => sim.seenFrom(s, v.pos.x, v.pos.y, v.pos.z, 320);
+    const from = (s: PlayerSlot, v: Vehicle, ok: () => boolean) => [...Array(16).keys()].some((k) => (look(s, v, (k * Math.PI) / 8), ok()));
+    expect(from(b, mine, () => sees(b, mine))).toBe(true);
+    expect(from(a, shared, () => sees(a, shared) && !sees(a, mine))).toBe(true);
     sim.police.dismiss(b);
     expect(mine.removed).toBe(true);
     expect(shared.removed).toBe(false);

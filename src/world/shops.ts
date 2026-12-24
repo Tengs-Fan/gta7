@@ -390,6 +390,21 @@ export class Place<K extends RoomKind = PlaceKind> {
 const GUNS_RUN = 6.5;
 
 /**
+ * Whether another building stands on the way out of a place's door, from 2 to DOORSTEP m before it, where two rows meet at an
+ * angle. (The beds on the blocks' wedges keep clear of the rooms' fronts themselves: wedges.ts.)
+ */
+const DOORSTEP = 8;
+function walledUp(layout: CityLayout, own: Building, p: Place<RoomKind>): boolean {
+  for (let d = 2; d <= DOORSTEP; d++) {
+    for (const dx of [-1.2, 0, 1.2]) {
+      const q = p.at(p.plan.door.x + dx, -d);
+      if (layout.buildings.some((b) => b !== own && inPlanRect(b.frame, b.tiers[0]!, q.x, q.z, 0.35))) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * A spec's front in a city on a plan that bends: at the same place (its poi's building, or its cell's), on the same side
  * where a building there has a shop front on it that the room fits behind.
  */
@@ -417,7 +432,9 @@ function findFront<K extends RoomKind>(layout: CityLayout, s: PlaceSpec<K>, take
       // A front much narrower than its room squeezes the fittings together: another wall, or another building, before that.
       const squeeze = poi ? 0 : Math.max(0, 0.95 - (len / fronts - 2 * SIDE_WALL) / plan.w) * 2000;
       const score = far + (side === s.side ? 0 : 50) + squeeze;
-      if (!best || score < best.score) best = { spec: { ...s, building: b.id, side, quad, run }, score };
+      if (best && score >= best.score) continue;
+      const spec = { ...s, building: b.id, side, quad, run };
+      if (poi || !walledUp(layout, b, new Place(spec, 0, b))) best = { spec, score };
     }
   }
   if (!best) throw new Error(`${layout.plan.name}: no front for ${s.id}`);

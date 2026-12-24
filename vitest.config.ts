@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 // Two cities. The unit tests stand on the straight grid the engine grew up on (tests/support/gridCity.ts): their coordinates,
 // recorded traces and hashes are the grid's. The files in BEND run a second time, as they are, on San Azura's own streets,
 // the ones the game, the server and a multiplayer client stand on.
-const BEND = ['bend', 'shops', 'speech', 'walts_car', 'missions', 'last_call', 'story_middle', 'buses', 'taxi_hail', 'payphone', 'w1_activities', 'fnd_contacts', 'drive_in', 'r2_police_escape', 'r2_police_pursuit', 'big_score', 'mp_fix_core'];
+const BEND = ['bend', 'shops', 'speech', 'walts_car', 'missions', 'last_call', 'story_middle', 'buses', 'taxi_hail', 'payphone', 'w1_activities', 'fnd_contacts', 'drive_in', 'r2_police_escape', 'r2_police_pursuit', 'big_score', 'mp_core', 'mp_fix_core', 'shops_camera'];
 
 const common = { environment: 'node' as const, testTimeout: 120_000, hookTimeout: 60_000 };
 
