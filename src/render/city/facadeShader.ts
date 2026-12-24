@@ -43,7 +43,7 @@ const BUILDING_FOG = /* glsl */ `
       fogFactor = min( fogFactor, cap ) * ( 1.0 - 0.55 * clearAir * smoothstep( 15.0, 140.0, vBFogY ) );
     }
   #endif
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, gta7FogColor(), fogFactor );
   #ifdef GTA7_GLOW_THROUGH_FOG
     // Light of its own (lit windows, floodlit crowns, beacons) carries through the haze: it keeps 60% of what the fog
     // takes from it, so the towers' lights still draw the skyline from across the bay.
@@ -80,7 +80,7 @@ const TERRAIN_FOG = /* glsl */ `
       fogFactor = mix( fogFactor, min( fogFactor, cap ), smoothstep( 2.0, 12.0, vBFogY ) );
     }
   #endif
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, gta7FogColor(), fogFactor );
 #endif`;
 
 /** A ground material with the terrain fog (TERRAIN_FOG) chained after its own patches, in a program of its own. */
