@@ -19,6 +19,8 @@ export interface Objective {
   /** Blip / marker colour. */
   color: number;
   radius: number;
+  /** The GPS leads there by the junction at this point, while that is hardly longer than the shortest way. */
+  by?: { x: number; z: number };
   /** Follow an entity instead of a fixed point. */
   vehicle?: Vehicle | null;
   character?: Character | null;

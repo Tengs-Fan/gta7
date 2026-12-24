@@ -10,7 +10,7 @@ import { FRONT_LIGHT, FRONT_LIT_GLSL, type FrontLight } from './city/openHours';
 export const BLOOM_THRESHOLD = 2.6;
 
 export type GlowKind = 'head' | 'tail' | 'brake' | 'reverse' | 'sirenRed' | 'sirenBlue'
-  | 'reflector' | 'navRed' | 'navGreen' | 'navWhite' | 'beacon';
+  | 'reflector' | 'navRed' | 'navGreen' | 'navWhite' | 'beacon' | 'searchlight';
 
 type Rgb = readonly [number, number, number];
 
@@ -34,6 +34,8 @@ export const GLOW: Readonly<Record<GlowKind, { readonly color: Rgb; readonly siz
   navGreen: { color: [0.05, 1.1, 0.32], size: 0.5 },
   navWhite: { color: [1.2, 1.2, 1.25], size: 0.45 },
   beacon: { color: [3.2, 0.14, 0.06], size: 0.95 },
+  /** The harbour patrol's lamp, as one sees it from afar over the water. */
+  searchlight: { color: [2.7, 2.3, 1.7], size: 2.2 },
 };
 
 /** A head lamp's light: a halogen bulb's, and an LED's or a xenon burner's. */
@@ -119,7 +121,7 @@ export const GLOW_RANGE = 140;
 export const HEAD_GLOW_RANGE = 320;
 /** The helicopter's lamps, which show it at night from right across the city. */
 const AIR_GLOW_RANGE = 700;
-const AIRBORNE: ReadonlySet<GlowKind> = new Set(['navRed', 'navGreen', 'navWhite', 'beacon']);
+const AIRBORNE: ReadonlySet<GlowKind> = new Set(['navRed', 'navGreen', 'navWhite', 'beacon', 'searchlight']);
 export const POOL_RANGE = 90;
 /**
  * The cars whose headlights light the ground, on every tier: the player's own, when its lamps are lit, always at its full

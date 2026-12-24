@@ -778,13 +778,15 @@ export function drawLegendIcon(canvas: HTMLCanvasElement, id: string, dpr: numbe
 const ROUTE_ON_ROAD = 12;
 /** What turning round costs (m) on top of the drive back: the GPS has a car turn back only when that is clearly shorter. */
 const ROUTE_TURN_BACK = 40;
+/** By the junction at `by`, a way there may be this much longer (m) than the shortest. */
+const ROUTE_BY = 100;
 
 /**
  * Road-following GPS route (list of world points) from the player to a target. A car on a road is led on to the
  * junction ahead and on from there without turning straight back (as DriverAI plans), unless turning back to the
  * junction behind is clearly shorter (the target is behind him); on foot, or off the road, it starts at the nearest one.
  */
-export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId = 0): Array<{ x: number; z: number }> {
+export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId = 0, by?: { x: number; z: number }): Array<{ x: number; z: number }> {
   const me = playerOf(sim, localPlayerId);
   const pp = me.pos();
   const roads = sim.roads;
@@ -793,19 +795,24 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
   if (v?.spec.class === 'boat') return [{ x: pp.x, z: pp.z }, { x: tx, z: tz }];
   const b = roads.nearestNode(tx, tz);
   const on = v ? roads.nearestLane(pp.x, pp.z, v.heading) : null;
-  let route: number[] | null;
-  if (on && on.dist <= ROUTE_ON_ROAD) {
+  const len = (r: number[]) => {
+    let l = Math.hypot(roads.nodes[r[0]!]!.x - pp.x, roads.nodes[r[0]!]!.z - pp.z);
+    for (let i = 1; i < r.length; i++) l += Math.hypot(roads.nodes[r[i]!]!.x - roads.nodes[r[i - 1]!]!.x, roads.nodes[r[i]!]!.z - roads.nodes[r[i - 1]!]!.z);
+    return l;
+  };
+  const to = (goal: number): number[] | null => {
+    if (!on || on.dist > ROUTE_ON_ROAD) return roads.findRoute(roads.nearestNode(pp.x, pp.z).id, goal);
     const { lane } = on;
-    const len = (r: number[]) => {
-      let l = Math.hypot(roads.nodes[r[0]!]!.x - pp.x, roads.nodes[r[0]!]!.z - pp.z);
-      for (let i = 1; i < r.length; i++) l += Math.hypot(roads.nodes[r[i]!]!.x - roads.nodes[r[i - 1]!]!.x, roads.nodes[r[i]!]!.z - roads.nodes[r[i - 1]!]!.z);
-      return l;
-    };
-    const ahead = roads.findRoute(lane.to, b.id, lane.from) ?? roads.findRoute(lane.to, b.id);
-    const back = roads.findRoute(lane.from, b.id);
-    route = ahead && (!back || len(ahead) <= len(back) + ROUTE_TURN_BACK) ? ahead : back;
-  } else {
-    route = roads.findRoute(roads.nearestNode(pp.x, pp.z).id, b.id);
+    const ahead = roads.findRoute(lane.to, goal, lane.from) ?? roads.findRoute(lane.to, goal);
+    const back = roads.findRoute(lane.from, goal);
+    return ahead && (!back || len(ahead) <= len(back) + ROUTE_TURN_BACK) ? ahead : back;
+  };
+  let route = to(b.id);
+  if (by && route) {
+    const { id } = roads.nearestNode(by.x, by.z);
+    const [first, rest] = [to(id), roads.findRoute(id, b.id)];
+    const whole = first && rest ? [...first, ...rest.slice(1)] : null;
+    if (whole && len(whole) < len(route) + ROUTE_BY) route = whole;
   }
   if (!route) return [];
   const pts = [{ x: pp.x, z: pp.z }];

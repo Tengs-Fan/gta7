@@ -171,6 +171,8 @@ export interface Scene {
   insertUntil: number;
   /** The player is no part of it: he watches the two of them (contact and guest) from afar, his hands off the wheel. */
   readonly watched: boolean;
+  /** How much of the scene's own lamp it needs after dark (1; less where the place is lit). */
+  readonly key: number;
   /** The player had enough of it: the rest of its lines are not said. */
   skipped: boolean;
 }
@@ -190,6 +192,8 @@ export interface SceneOpts {
   guests?: readonly Guest[];
   /** Somebody of the job's own in place of the contact at their door, and where: a scene away from their place. */
   at?: { who: Character; x: number; z: number; heading: number };
+  /** After dark the scene has a lamp of its own on the faces: this share of it where the place has lamps enough. */
+  key?: number;
   max?: number;
   /** After the last line, this long (s) on what is held out, close enough to read. */
   insert?: number;
@@ -496,7 +500,7 @@ export class ContactPeople {
     this.put = p.inventory.current;
     p.inventory.current = 'fists';
     this.jumpWas = true;
-    this.scene = { contact: c, guests, car, max: opts.max ?? SCENE_MAX, shot: 'wide', start: sim.time, shotAt: sim.time, gift, handed: gift, giftLine: opts.giftLine ?? -1, gifts: opts.gifts ?? {}, reveal: opts.reveal, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: false, skipped: false };
+    this.scene = { contact: c, guests, car, max: opts.max ?? SCENE_MAX, shot: 'wide', start: sim.time, shotAt: sim.time, gift, handed: gift, giftLine: opts.giftLine ?? -1, gifts: opts.gifts ?? {}, reveal: opts.reveal, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: false, key: opts.key ?? 1, skipped: false };
     this.direct();
     return this.scene;
   }
@@ -506,7 +510,7 @@ export class ContactPeople {
     const { time } = this.sim;
     if (this.scene || this.sim.playerDown || this.sim.wanted.level > 0) return null;
     this.jumpWas = true;
-    this.scene = { contact: b, guests: [{ c: a, name: '' }], car: null, max, shot: 'long', start: time, shotAt: time, gift: null, handed: null, giftLine: -1, gifts: {}, reveal: undefined, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: true, skipped: false };
+    this.scene = { contact: b, guests: [{ c: a, name: '' }], car: null, max, shot: 'long', start: time, shotAt: time, gift: null, handed: null, giftLine: -1, gifts: {}, reveal: undefined, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: true, key: 1, skipped: false };
     return this.scene;
   }
 

@@ -1330,6 +1330,8 @@ export class GameRenderer {
       if (view.lightsOn && lamps > 0) ls.offerPool(v.pos.x + Math.sin(v.heading) * v.halfL, v.pos.z + Math.cos(v.heading) * v.halfL, v.heading, strength * (lamps / 2), v === playerCar);
     }
     for (const h of sim.helis) helicopterGlows(h, this.time, strength > 0.5, (g) => ls.addGlow(g));
+    const lamp = sim.missions.active?.lamp;
+    if (lamp && strength > 0) ls.addGlow({ kind: 'searchlight', x: lamp.x, y: lamp.y, z: lamp.z, fx: 0, fz: 0 });
     // Las Lomas County's reflector posts shine back at the player's own lit car.
     this.country.reflectors.glow(ls, playerCar && this.vehicleViews.get(playerCar.id)?.lightsOn ? playerCar : null, strength);
     if (this.wet > 0.01) {
@@ -1395,7 +1397,7 @@ export class GameRenderer {
       at.value.set(x + ax * side * KEY_OUT + fx * KEY_ALONG, Math.max(c.y, p.y) + KEY_HIGH, z + az * side * KEY_OUT + fz * KEY_ALONG);
     }
     // What a face needs on the screen, whatever the exposure; less of it while the evening still lights him.
-    const k = (KEY_STRENGTH * THREE.MathUtils.smoothstep(dark, 0, 0.35) * THREE.MathUtils.lerp(0.35, 1, this.env.night)) / Math.max(this.renderer.toneMappingExposure, 0.1);
+    const k = (KEY_STRENGTH * THREE.MathUtils.smoothstep(dark, 0, 0.35) * THREE.MathUtils.lerp(0.35, 1, this.env.night) * scene.key) / Math.max(this.renderer.toneMappingExposure, 0.1);
     light.value.setRGB(KEY_COLOR[0] * k, KEY_COLOR[1] * k, KEY_COLOR[2] * k);
   }
 

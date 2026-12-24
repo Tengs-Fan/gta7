@@ -210,7 +210,10 @@ const wheels: MissionDef = {
       ],
       hush: walts,
     });
-    yield* toLouGarage(m, "Drive it into Lou's garage", { vehicle: 'any', maxSpeed: 5 });
+    // In the city with the tower, down Azura Ave: no longer, and it has the tower ahead for half the way.
+    const { layout } = m.sim.world;
+    const by = layout.sights.some((q) => q.id === 'tower') ? m.sim.roads.node(5, 8) : undefined;
+    yield* toLouGarage(m, "Drive it into Lou's garage", { vehicle: 'any', maxSpeed: 5, by: by && { x: by.x, z: by.z } });
     m.unwatch(calls);
     m.complete();
     const v = m.playerVehicle();

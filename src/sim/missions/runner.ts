@@ -320,9 +320,11 @@ export class MissionCtx {
       abortIf?: () => boolean;
       /** While true, getting there does not count yet (the marker stays). */
       hold?: () => boolean;
+      /** See Objective.by. */
+      by?: { x: number; z: number };
     } = {},
   ): Generator<Wait, boolean, undefined> {
-    const marker: Objective = { x, z, label: opts.label ?? '', color: opts.color ?? 0xffd23d, radius: opts.radius ?? 3 };
+    const marker: Objective = { x, z, label: opts.label ?? '', color: opts.color ?? 0xffd23d, radius: opts.radius ?? 3, by: opts.by };
     this.addMarker(marker);
     let arrived = false;
     try {

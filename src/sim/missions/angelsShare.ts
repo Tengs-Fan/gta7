@@ -95,6 +95,11 @@ function islandUnder(sim: Sim, x: number, z: number): boolean {
 
 const onLand = (sim: Sim) => sim.player.state === 'normal' && !sim.player.vehicle && sim.world.waterDepth(sim.player.pos.x, sim.player.pos.z) < 0;
 
+/** The patrol coming his way within this (m), and what he is told of it. */
+const PASSING = 150;
+const LET_PASS = 'Keep still and out of the light: let the patrol pass, then go';
+const HEARD_YOU = 'They hear your engine: stay away from the light, or shut it off';
+
 /** The patrol and what is said about it, on the way over and back, until the function returned is called. */
 function crossing(m: MissionCtx, patrol: Patrol, objective: () => string): () => void {
   const { sim } = m;
@@ -104,13 +109,20 @@ function crossing(m: MissionCtx, patrol: Patrol, objective: () => string): () =>
   ];
   let hailed = patrol.noticed;
   const { slipped } = patrol;
-  const w = m.watch(() => {
+  /** How long (s) they have been coming his way, up to a limit: the light is near, and he does well to let it pass. */
+  let coming = 0;
+  const w = m.watch((dt) => {
     const p = sim.playerPos();
-    const d = Math.hypot(p.x - patrol.boat.pos.x, p.z - patrol.boat.pos.z);
+    const [dx, dz] = [p.x - patrol.boat.pos.x, p.z - patrol.boat.pos.z];
+    const d = Math.hypot(dx, dz);
     const afloat = sim.player.vehicle?.spec.class === 'boat' || sim.player.state === 'swimming';
     const { sees } = patrol;
-    m.counter = !afloat || patrol.reported ? null : sees !== null ? `PATROL SEES YOU ${Math.ceil(sees)} s` : patrol.notice > 0.05 ? `PATROL HEARS SOMETHING ${Math.round(patrol.notice * 100)}%` : `PATROL ${Math.round(d / 10) * 10} m`;
-    const text = sees !== null ? 'Get out of their sight: put an island between you and the patrol' : objective();
+    m.counter = !afloat || patrol.reported ? null : sees !== null ? `PATROL SEES YOU ${Math.ceil(sees)} s` : patrol.hears ? `PATROL HEARS YOU ${Math.round(d / 10) * 10} m` : `PATROL ${Math.round(d / 10) * 10} m`;
+    const near = afloat && !patrol.reported && d < PASSING && dx * patrol.boat.vel.x + dz * patrol.boat.vel.z > d * 2;
+    coming = Math.max(0, Math.min(1.5, coming + (near ? dt : -dt)));
+    const letPass = m.objectiveText === LET_PASS ? coming > 0 : coming > 1;
+    const fast = sim.player.vehicle?.kind === 'speedboat';
+    const text = sees !== null ? (fast ? 'Outrun the patrol, or put an island between you' : 'Get out of their sight: put an island between you and the patrol') : patrol.hears ? HEARD_YOU : letPass ? LET_PASS : objective();
     if (m.objectiveText !== text) m.objective(text);
     if (patrol.noticed > hailed) {
       m.call(...HAIL[Math.min(hailed, HAIL.length - 1)]!);
@@ -301,7 +313,7 @@ function castleGang(m: MissionCtx, gate: { x: number; z: number; heading: number
       const a = gate.heading + (i - (n - 1) / 2) * 0.75;
       const s = sim.world.findFreeSpot(gate.x + Math.sin(a) * from, gate.z + Math.cos(a) * from, 0.5, 8);
       if (!s) continue;
-      const c = m.spawnCharacter('gang', s.x, s.z, 'guard', waves === 0 && i === 1 ? 'smg' : 'pistol');
+      const c = m.spawnCharacter('gang', s.x, s.z, 'guard', 'pistol');
       c.brain!.homeX = gate.x + (s.x - gate.x) * 0.3;
       c.brain!.homeZ = gate.z + (s.z - gate.z) * 0.3;
       all.push(c);
@@ -417,7 +429,7 @@ function* job(m: MissionCtx): Script {
         [LOU, 'Give it here. Smell that. It is the best thing he ever made, and he made it to get away from me.'],
         [LOU, 'First glass is yours, baby. The second is mine, and so is the third.'],
       ],
-      { at: { who, ...spots.lane }, gift: 'cash', giftLine: 0 },
+      { at: { who, ...spots.lane }, gift: 'cash', giftLine: 0, key: 0.5 },
     );
     return;
   }
@@ -426,7 +438,7 @@ function* job(m: MissionCtx): Script {
       [DEX, 'He has smelled the cork and he is weeping. He pays very well when he weeps.'],
       [DEX, 'Lou need not know. She will, of course. She always does.'],
     ],
-    { at: { who, ...spots.gate }, gift: 'cash', giftLine: 0 },
+    { at: { who, ...spots.gate }, gift: 'cash', giftLine: 0, key: 0.5 },
   );
   yield* m.wait(1.5);
   yield* m.say(LOU_PHONE, 'I stood in that lane with two glasses, Kai. I drank them both, out of the wrong bottle.');

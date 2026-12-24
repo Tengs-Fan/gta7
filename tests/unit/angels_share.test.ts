@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { PlayerInput } from '../../src/sim/input';
 import { STORY, storyOn } from '../../src/sim/missions';
 import { angelsShare, ANGELS_SHARE } from '../../src/sim/missions/angelsShare';
 import { landBetween } from '../../src/sim/missions/patrol';
@@ -40,6 +41,7 @@ function play({ sim, m, ended }: ReturnType<typeof begin>, plan: AngelsPlan, don
   return sim.time - from;
 }
 
+const SEEDS = 24;
 const PLAN: AngelsPlan = { boat: 'dinghy', careful: true, way: 'east', waits: 2, to: 'lou', leaves: 'foot' };
 
 describe("The Angel's Share", () => {
@@ -57,6 +59,32 @@ describe("The Angel's Share", () => {
     expect(gameSim('loose_lips', 1).missions.offers().map((d) => d.id)).not.toContain('angels_share');
     expect(storyOn(planByName('lake'))).toEqual(STORY);
     expect(storyOn(planByName('bend')).map((d) => d.id)).toEqual(STORY.map((d) => d.id).filter((id) => id !== 'angels_share'));
+  });
+
+  it('stays out of a multiplayer room, as all of the story does', () => {
+    const sim = makeSim({ seed: 1, multiplayer: true });
+    for (const id of ['wheels', 'delivery', 'repo', 'loose_lips']) sim.progress.markDone(id);
+    step(sim, 1);
+    expect(sim.missions.offers()).toEqual([]);
+    expect(sim.interactions.markers.filter((k) => k.kind === 'mission')).toEqual([]);
+    expect(sim.missions.start('angels_share')).toBe(false);
+    expect(sim.missions.active).toBeNull();
+  });
+
+  it('gives him his hands back within two seconds of the cask', () => {
+    const run = begin(2, 1, harbourSim(2));
+    const { sim, m } = run;
+    const { cask } = harbourSpots(sim.world);
+    teleport(sim, cask.x + 1, cask.z);
+    step(sim, 1);
+    step(sim, 0.1, input({ interact: true, interactPressed: true } as Partial<PlayerInput>));
+    let t = 0;
+    for (; t < 6 && m.checkpointReached < 2; t += DT) sim.update(DT, input());
+    expect(m.checkpointReached).toBe(2);
+    const from = { ...sim.player.pos };
+    step(sim, 0.5, input({ moveZ: 1, cameraYaw: 0 }));
+    expect(t).toBeLessThan(2);
+    expect(Math.hypot(sim.player.pos.x - from.x, sim.player.pos.z - from.z)).toBeGreaterThan(0.5);
   });
 
   it('has the cask where the riddle says: Willow Island before the tower, and the lagoon between', () => {
@@ -102,34 +130,61 @@ describe("The Angel's Share", () => {
     expect(m.lamp).not.toBeNull();
   }, 240_000);
 
-  for (const boat of ['speedboat', 'dinghy'] as const) {
-    it(`is crossed there and back in the ${boat} by somebody who watches the patrol`, () => {
-      let clean = 0;
-      let reported = 0;
-      for (let seed = 1; seed <= 12; seed++) {
-        const run = begin(seed, 1, harbourSim(seed));
-        const { sim, m } = run;
-        const plan: AngelsPlan = { ...PLAN, boat, way: seed % 2 ? 'east' : 'west', waits: 2 + ((seed * 7) % 40) };
-        const where: string[] = [];
-        let told = false;
-        sim.events.on('subtitle', (e) => {
-          if (e.speaker === 'Harbour patrol') where.push(`${sim.playerPos().x.toFixed(0)},${sim.playerPos().z.toFixed(0)}`);
-          if (e.text.startsWith('They have called it in')) told = true;
-        });
-        const over = play(run, plan, () => m.checkpointReached >= 2, 480);
-        expect(m.checkpointReached, `seed ${seed}: ${m.failedReason}, at ${sim.playerPos().x.toFixed(0)}, ${sim.playerPos().z.toFixed(0)}`).toBe(2);
-        const back = play(run, plan, () => m.checkpointReached >= 3, 480);
-        expect(m.checkpointReached, `seed ${seed} back: ${m.failedReason}, at ${sim.playerPos().x.toFixed(0)}, ${sim.playerPos().z.toFixed(0)}`).toBe(3);
-        console.log(`${seed} ${plan.way}: over ${over.toFixed(0)} s, back ${back.toFixed(0)} s, hailed ${where.length} ${where.join(' ')}${told ? ', reported' : ''}`);
-        if (where.length === 0) clean++;
-        if (told) reported++;
-        expect(sim.wanted.level > 0).toBe(told);
+  /** There and back, by somebody who watches the patrol or by one who just goes: what became of it. */
+  const cross = (boat: AngelsPlan['boat'], careful: boolean, seeds: number): { clean: number; reported: number; slipped: number; hailed: number; back: number; wrecked: number } => {
+    const all = { clean: 0, reported: 0, slipped: 0, hailed: 0, back: 0, wrecked: 0 };
+    const backs: number[] = [];
+    for (let seed = 1; seed <= seeds; seed++) {
+      const run = begin(seed, 1, harbourSim(seed));
+      const { sim, m } = run;
+      const plan: AngelsPlan = { ...PLAN, boat, careful, way: seed % 2 ? 'east' : 'west', waits: 2 + ((seed * 7) % 40) };
+      const where: string[] = [];
+      let [told, lost] = [false, 0];
+      sim.events.on('subtitle', (e) => {
+        if (e.speaker === 'Harbour patrol') where.push(`${sim.playerPos().x.toFixed(0)},${sim.playerPos().z.toFixed(0)}`);
+        if (e.text.startsWith('They have called it in')) told = true;
+        if (e.text.startsWith('They lost you')) lost++;
+      });
+      const over = play(run, plan, () => m.checkpointReached >= 2, 480);
+      const back = m.checkpointReached >= 2 ? play(run, plan, () => m.checkpointReached >= 3, 480) : 0;
+      // (At thirty knots a boat can be lost on the rocks, and he with it: he tries again, and it is counted.)
+      if (m.failedReason === 'You got wasted.') {
+        console.log(`${seed} ${plan.way}: wrecked at ${sim.playerPos().x.toFixed(0)}, ${sim.playerPos().z.toFixed(0)}, hailed ${where.length}${told ? ', reported' : ''}`);
+        all.wrecked++;
+        if (told) all.reported++;
+        continue;
       }
-      console.log(`[angels] ${boat}: ${clean} unseen, ${reported} reported`);
-      expect(clean).toBeGreaterThanOrEqual(boat === 'dinghy' ? 5 : 2);
-      expect(reported).toBeLessThanOrEqual(6);
-    }, 1_200_000);
-  }
+      expect(m.checkpointReached, `seed ${seed} back: ${m.failedReason}, at ${sim.playerPos().x.toFixed(0)}, ${sim.playerPos().z.toFixed(0)}`).toBe(3);
+      console.log(`${seed} ${plan.way}: over ${over.toFixed(0)} s, back ${back.toFixed(0)} s, hailed ${where.length} ${where.join(' ')}${lost ? ', slipped' : ''}${told ? ', reported' : ''}`);
+      if (where.length === 0) all.clean++;
+      if (told) all.reported++;
+      if (lost) all.slipped++;
+      all.hailed += where.length;
+      backs.push(over + back);
+      expect(sim.wanted.level > 0).toBe(told);
+    }
+    all.back = backs.sort((a, b) => a - b)[backs.length >> 1]!;
+    console.log(`[angels] ${boat}, ${careful ? 'careful' : 'hasty'}: ${all.clean} of ${seeds} unseen, ${all.slipped} slipped them, ${all.reported} reported, ${all.wrecked} wrecked, ${all.back.toFixed(0)} s there and back`);
+    return all;
+  };
+
+  it('is crossed unseen by a careful man in the Puffin, and sooner but hardly unheard in the Marlin, as Lou says', () => {
+    const [quiet, fast] = [cross('dinghy', true, SEEDS), cross('speedboat', true, SEEDS)];
+    expect(quiet.clean).toBeGreaterThanOrEqual((SEEDS * 2) / 3);
+    expect(fast.clean).toBeLessThanOrEqual(SEEDS / 3);
+    expect(fast.back).toBeLessThan(quiet.back - 20);
+    expect(quiet.wrecked).toBe(0);
+    expect(fast.wrecked).toBeLessThanOrEqual(SEEDS / 8);
+  }, 3_000_000);
+
+  it('is crossed by one who waits for nothing, too: he hides, or runs, once they have him', () => {
+    for (const boat of ['speedboat', 'dinghy'] as const) {
+      const { reported, wrecked } = cross(boat, false, 8);
+      // (Reported is a star and the police at the dock, no lost job.)
+      expect(reported + wrecked).toBeLessThanOrEqual(boat === 'speedboat' ? 6 : 4);
+      expect(wrecked).toBeLessThanOrEqual(1);
+    }
+  }, 1_200_000);
 
   it('ends in the lane of the distillery on foot, past the men at the dock, with a word said for him to know it by', () => {
     const run = begin(5, 3);

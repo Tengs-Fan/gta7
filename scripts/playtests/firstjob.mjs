@@ -163,7 +163,7 @@ export default async function (t) {
     a.people = true;
     a.cruise = 16;
     a.corner = 7;
-    a.plan([g.sim.roads.nearestNode(m.x, m.z).id]);
+    a.plan([...(m.by ? [g.sim.roads.nearestNode(m.by.x, m.by.z).id] : []), g.sim.roads.nearestNode(m.x, m.z).id]);
     a.t0 = performance.now();
     a.on = true;
     return { x: m.x, z: m.z };

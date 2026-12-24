@@ -41,7 +41,7 @@ import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnv
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
 import { uploadLive } from './fx/upload';
 import { LEAF, NOTE, leafGeometry, leafTexture } from './ledgerPage';
-import { cakeGeometry, cakeTexture, keysGeometry } from './presents';
+import { cakeGeometry, cakeTexture, keysGeometry, MONEY, moneyGeometry, moneyTexture } from './presents';
 import { GUN_IDS, gunGeometry, heldModel, HELD_IDS, type GunId } from './weaponModels';
 
 const MAX = 240;
@@ -1282,6 +1282,7 @@ export class CrowdView {
   private readonly note: Part;
   private readonly cake: Part;
   private readonly keys: Part;
+  private readonly money: Part;
   private readonly cigarette: Part;
   private readonly glasses: Part;
   /** One puff of someone smoking: off the lit end, which glows by `draw` (0..1), or the breath from his lips going `way` (Effects). */
@@ -1480,6 +1481,9 @@ export class CrowdView {
     (this.cake.mesh.material as THREE.MeshStandardMaterial).map = cakeTexture();
     this.keys = make(keysGeometry(), 1);
     this.keys.mesh.name = 'held-keys';
+    this.money = make(moneyGeometry(), 2);
+    this.money.mesh.name = 'held-money';
+    (this.money.mesh.material as THREE.MeshStandardMaterial).map = moneyTexture();
     this.cigarette = make(cigaretteGeometry(), 24);
     this.cigarette.mesh.name = 'held-cigarette';
     this.glasses = make(glassesGeometry(), 12);
@@ -2095,7 +2099,7 @@ export class CrowdView {
     this.camX = camX;
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
-    this.phone.n = this.envelope.n = this.leaf.n = this.note.n = this.cake.n = this.keys.n = 0;
+    this.phone.n = this.envelope.n = this.leaf.n = this.note.n = this.cake.n = this.keys.n = this.money.n = 0;
     this.cigarette.n = this.glasses.n = this.things.n = 0;
     this.frame++;
     this.time += dt;
@@ -2234,6 +2238,7 @@ export class CrowdView {
     finish(this.note);
     finish(this.cake);
     finish(this.keys);
+    finish(this.money);
     finish(this.cigarette);
     finish(this.glasses);
     this.drops(dt);
@@ -2830,7 +2835,10 @@ export class CrowdView {
           S.inst.makeBasis(x.crossVectors(y, z), y, z).setPosition(S.pa.addScaledVector(high, 0.03));
           S.inst.multiply(S.weapon.makeTranslation(-grip.x, -grip.y - 0.02, -grip.z - 0.05));
           this.put(gun, S.inst, 0xffffff);
-        } else this.put(this.phone, b.carried(1, PHONE_READ, S.inst), 0x6f8f66);
+        } else {
+          S.inst.makeBasis(left, high, fwd).setPosition(S.pa.addScaledVector(high, PALM_UP + MONEY.h / 2).addScaledVector(fwd, 0.02 * s));
+          this.put(this.money, S.inst, 0xffffff);
+        }
       }
       free = 1;
     } else if (smokes) {
