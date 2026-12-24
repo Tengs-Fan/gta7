@@ -319,13 +319,13 @@ const STAYS = 1e6;
 /**
  * The places off the street: the share of what there is to do there that is wanted at their busiest, how readily two stop
  * to talk, how many people stand and sit at each at its busiest while others walk by, and with how many in all round the
- * player no more come to; and the share of the market's stalls with somebody behind them.
+ * player no more come to; and one in how many of the market's stalls has nobody behind it, another one every day.
  */
 const STOP_SHARE = 0.6;
 const CHAT_THERE = 0.45;
-const THERE_MOST: Record<SquareUse, number> = { plaza: 8, lane: 6, hall: 8, market: 7, sand: 6, boats: 3 };
+const THERE_MOST: Record<SquareUse, number> = { plaza: 8, lane: 6, hall: 8, market: 6, sand: 6, boats: 3 };
 const THERE_IN_ALL = 60;
-const STALLS_MANNED = 0.67;
+const STALLS_OFF = 3;
 /** How long (s) two or three put there stay together. */
 const TALK_FOR = [40, 150] as const;
 /** No more groups are put there past this share of its people: the rest look at something, sit or lean. */
@@ -376,6 +376,8 @@ export class StreetLife {
   private readonly windowsByEdge = new Map<number, WindowSpot[]>();
   private readonly posts: Post[] = [];
   private readonly talks: Talk[] = [];
+  /** The posts behind the market's counters. */
+  private readonly stalls: Post[] = [];
   /** Which kind of thing to do on the squares comes next, and from which counter on. */
   private thereTurn = 0;
   private buyTurn = 0;
@@ -659,6 +661,7 @@ export class StreetLife {
       const district = world.districtAt(x, z);
       const post: Post = { kind, stop, x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1], inside, ...(stall && { stall }), ...(use && { use }) };
       this.posts.push(post);
+      if (stall) this.stalls.push(post);
       for (const key of [this.edgeKey(edge[0], edge[1]), this.edgeKey(edge[1], edge[0])]) {
         const list = this.postsByEdge.get(key);
         if (list) list.push(post);
@@ -827,7 +830,7 @@ export class StreetLife {
     const sim = this.sim;
     if (p.kind === 'work' && (!sim.streetCrime.pavements || sim.multiplayer)) return false;
     if ((p.by && this.browsing(p.by, p)) || (this.raining && p.kind === 'wall')) return false;
-    if (p.stall) return this.marketOpen && hash01(sim.seed, SALT_POST, Math.round(p.x * 10), Math.round(p.z * 10), sim.clock.day) < STALLS_MANNED;
+    if (p.stall) return this.marketOpen && (this.stalls.indexOf(p) + sim.clock.day) % STALLS_OFF !== 0;
     if (p.use) return !this.raining && this.wantedThere(p.use, p.x, p.z);
     const share = (p.inside ? INSIDE_SHARE : POST_SHARE[p.kind]) * Math.max(POST_NIGHT, dayShare(sim.clock.hours, p.district));
     return hash01(sim.seed, SALT_POST, Math.round(p.x * 10), Math.round(p.z * 10), Math.floor(sim.time / BENCH_SLOT)) < share;
