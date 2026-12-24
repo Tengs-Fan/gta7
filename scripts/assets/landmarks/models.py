@@ -390,8 +390,10 @@ def flatiron(near=True):
         if near:
             for i in range(0, n + 1, 3): u = max(0, min(L - .7, w * i - .35)); box_on(m, P, u, u + .7, 4.7, FL[4] + 3.1, .13, 'brick', BRICK)  # pilasters
             for z in (FL[2] - .2, FL[4] - .15): box_on(m, P, 0, L, z, z + .28, .16, 'plain', CREAM)
-            for i in range(3):  # awnings
-                a = w * (3 * i + .15); b = w * (3 * i + .85); q = [P(a, 3.75, .1), P(b, 3.75, .1), P(b, 3.0, 1.5), P(a, 3.0, 1.5)]; q_ = [(x, y, z - .04) for x, y, z in q]; m.face(q[::-1], 'plain', ((.45, .10, .08), (.10, .28, .20), (.60, .42, .12))[i]); m.face(q_, 'plain', (.3, .3, .3)); m.face([P(a, 2.75, 1.5), P(b, 2.75, 1.5), P(b, 3.0, 1.5), P(a, 3.0, 1.5)], 'plain', ((.45, .10, .08), (.10, .28, .20), (.60, .42, .12))[i])
+            for i in range(n):  # an awning over every bay, with cheeks and a flap, the three shops of a side each in its own shade of one red
+                red = ((.36, .075, .06), (.29, .06, .05), (.40, .10, .075))[i // 3]; a = w * i + .3; b = w * (i + 1) - .3; q = [P(a, 3.75, .1), P(b, 3.75, .1), P(b, 3.05, 1.4), P(a, 3.05, 1.4)]
+                m.face(q[::-1], 'plain', red); m.face([(x, y, z - .03) for x, y, z in q], 'plain', tuple(c * .6 for c in red)); f = [P(a, 2.8, 1.4), P(b, 2.8, 1.4), P(b, 3.05, 1.4), P(a, 3.05, 1.4)]; m.face(f, 'plain', red); m.face(f[::-1], 'plain', red); m.face([P(a, 2.8, 1.41), P(b, 2.8, 1.41), P(b, 2.86, 1.41), P(a, 2.86, 1.41)], 'plain', CREAM)
+                for u in (a, b): c = [P(u, 3.75, .1), P(u, 3.05, 1.4), P(u, 3.05, .1)]; m.face(c, 'plain', red); m.face(c[::-1], 'plain', red); box_on(m, P, u - .02, u + .02, 3.03, 3.07, 1.4, 'metal', DARK, .1)
     # The nose, all windows, and the shop's door under them.
     k = 5; an = [PI + h + (PI - 2 * h) * i / k for i in range(k + 1)]; pts = [(r * math.cos(a), cy + r * math.sin(a)) for a in an]
     for s in range(5):
@@ -476,6 +478,17 @@ def market(near=True):
             box_on(m, P, c - ro - .7, c + ro + .7, base - .15, base + .12, .16, 'plain', pale); box_on(m, P, c - 5.4, c + 5.4, 3.98, 4.92, .14, 'plain', (.045, .105, .085)); letters(m, P, 'AZURA MARKET HALL', c, 4.18, .54, .15, (.80, .66, .36))
             for u in (c - 11.0, c - 7.6, c + 7.6, c + 11.0): box_on(m, P, u - .45, u + .45, 0, line(u) - .75, .32, 'brick', BRICK); box_on(m, P, u - .55, u + .55, 0, .8, .4, 'plain', pale); box_on(m, P, u - .55, u + .55, line(u) - .95, line(u) - .65, .42, 'plain', pale)
             for a, b in ((1.4, c - ro - .75), (c + ro + .75, W - 1.4)): box_on(m, P, a, b, EAVE - .15, EAVE + .25, .2, 'plain', pale); box_on(m, P, a, b, 4.2, 4.45, .14, 'plain', pale)
+            for uc in (c - 9.3, c + 9.3):  # beside the great arch: a blind one with louvres above, a banner of the market below
+                r_, sp, GR = .92, 6.7, (.10, .19, .155); ar = lambda r, a: (uc + r * math.cos(a), sp + r * math.sin(a)); hs = [PI * i / 10 for i in range(11)]
+                Q([(uc - r_, 4.85), (uc + r_, 4.85)] + [ar(r_, a) for a in hs], 'plain', tuple(v * .45 for v in GR), .03)
+                for i in range(9): z = 4.95 + .3 * i; d = r_ if z < sp else math.sqrt(max(.01, r_ ** 2 - (z - sp) ** 2)); box_on(m, P, uc - d, uc + d, z, z + .15, .1, 'plain', GR)
+                for a0, a1 in zip(hs, hs[1:]): Q([ar(r_, a0), ar(r_ + .24, a0), ar(r_ + .24, a1), ar(r_, a1)], 'plain', pale, .16); m.face([P(*ar(r_ + .24, a0), .16), P(*ar(r_ + .24, a0)), P(*ar(r_ + .24, a1)), P(*ar(r_ + .24, a1), .16)], 'plain', pale)
+                for sg in (-1, 1): e = uc + sg * (r_ + .12); box_on(m, P, e - .12, e + .12, 4.85, sp, .16, 'plain', pale)
+                box_on(m, P, uc - 1.25, uc + 1.25, 4.6, 4.85, .24, 'plain', pale)
+                box_on(m, P, uc - .85, uc + .85, 3.92, 3.98, .42, 'metal', DARK, .36); [box_on(m, P, u - .02, u + .02, 3.92, 3.98, .42, 'metal', DARK) for u in (uc - .7, uc + .7)]
+                for hw, z0, z1, o, t in ((.72, 1.5, 3.94, .39, (.045, .105, .085)), (.6, 1.62, 3.82, .395, (.80, .66, .36)), (.56, 1.66, 3.78, .40, (.045, .105, .085))): Q([(uc - hw, z0), (uc + hw, z0), (uc + hw, z1), (uc - hw, z1)], 'plain', t, o)
+                Q([(uc + .72, 1.5), (uc - .72, 1.5), (uc - .72, 3.94), (uc + .72, 3.94)], 'plain', (.045, .105, .085), .38)
+                Q([(uc + .36 * math.cos(2 * PI * i / 16), 2.62 + .34 * math.sin(2 * PI * i / 16)) for i in range(16)], 'plain', (.62, .16, .06), .405); Q([(uc + .02, 2.92), (uc + .3, 3.12), (uc + .2, 3.3), (uc + .02, 3.12)], 'plain', (.30, .42, .12), .405)
             q = [(c + 1.25 * math.cos(2 * PI * i / 24), 13.55 + 1.25 * math.sin(2 * PI * i / 24)) for i in range(24)]; Q([(c + (u - c) * 1.18, 13.55 + (z - 13.55) * 1.18) for u, z in q], 'plain', (.2, .28, .25), .06); Q(q, 'plain', (.93, .92, .86), .1)  # a clock
             Q([(c - .05, 13.4), (c + .05, 13.4), (c + .04, 14.55), (c - .04, 14.55)], 'metal', DARK, .13); Q([(c - .1, 13.5), (c + .02, 13.42), (c + .8, 13.95), (c + .75, 14.03)], 'metal', DARK, .13)
         for a, b in ((0, c), (c, W)):  # the coping

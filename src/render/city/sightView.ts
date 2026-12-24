@@ -91,6 +91,7 @@ uniform vec3 uWash;
 uniform vec3 uLamps;
 uniform float uOpen;
 uniform float uGroup;
+uniform float uDusk;
 #ifdef SIGHT_MASONRY
 uniform sampler2D uBrick;
 uniform sampler2D uBrickRelief;
@@ -298,6 +299,8 @@ float reach = vLight * exp( - abs( over ) / ( over > 0.0 ? uLamps.y : uLamps.z )
 if ( layer == 12 ) reach = 0.6 * exp( - max( 0.0, vOwn.y - 4.0 ) / 13.0 );
 #endif
 sightGlow += tone * wash * reach * uNight * 1.3;
+// Lit from below only, a great pale roof goes dark towards its top.
+tone *= 1.0 - uDusk * uNight * smoothstep( uLamps.x, uLamps.x + 17.0, vOwn.y );
 diffuseColor.rgb = tone;`;
 
 /** Rings on the water. */
@@ -312,13 +315,10 @@ if ( away < 70.0 && ( layer == 8 || layer == 12 ) ) normal = relief( normal, tex
 else if ( away < 130.0 && layer == 10 ) normal = relief( normal, texture2D( uStoneRelief, vSurf / 2.2 ).xyz, vSurf, 1.3 * ( 1.0 - away / 130.0 ) );
 #endif`;
 
-/** Where the buildings' fog is mixed in (facadeShader.ts). */
-const FOG_MIX = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
-
 /** Those of brick and stone; the others are of concrete, and their program does without the scans of these. */
 const MASONRY: ReadonlySet<SightId> = new Set<SightId>(['flatiron', 'market', 'castle']);
 /** How high (m) a landmark's lamps stand and how far up and down from them their light reaches (the tower's is in its model). */
-const LAMPS: Readonly<Record<SightId, readonly [number, number, number]>> = { tower: [0, 1e6, 1e6], hall: [7.6, 11, 9], dome: [18.4, 10, 5], flatiron: [4.9, 3, 3], market: [4, 5, 5], castle: [1, 8, 10] };
+const LAMPS: Readonly<Record<SightId, readonly [number, number, number]>> = { tower: [0, 1e6, 1e6], hall: [7.6, 11, 9], dome: [18.4, 5, 5], flatiron: [4.9, 3, 3], market: [4, 5, 5], castle: [1, 8, 10] };
 /** The share of its windows lit by night; -1: as the city's. */
 const OPEN: Readonly<Record<SightId, number>> = { tower: 0.86, hall: -1, dome: 0.93, flatiron: -1, market: 0.96, castle: 0.5 };
 /** How many windows side by side have one room behind them. */
@@ -333,7 +333,7 @@ export function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUnifo
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uScan: { value: sharedAtlas('tex.concrete_wall_008.albedo', true) }, uNight: nu.night, uOccupancy: nu.occupancy, uTime: nu.time,
-      uTower: { value: id === 'tower' ? 1 : 0 }, uWash: { value: id === 'dome' ? WASH.white : WASH.warm }, uLamps: { value: new THREE.Vector3(...LAMPS[id]) }, uOpen: { value: OPEN[id] }, uGroup: { value: GROUP[id] }, uStep: { value: of.scale.x }, uMid: { value: of.position },
+      uTower: { value: id === 'tower' ? 1 : 0 }, uWash: { value: id === 'dome' ? WASH.white : WASH.warm }, uLamps: { value: new THREE.Vector3(...LAMPS[id]) }, uOpen: { value: OPEN[id] }, uGroup: { value: GROUP[id] }, uDusk: { value: id === 'dome' ? 0.8 : 0 }, uStep: { value: of.scale.x }, uMid: { value: of.position },
     });
     if (masonry) {
       const scan = (name: string) => ({ value: sharedAtlas(`tex.${name}`, true) });
@@ -354,8 +354,6 @@ export function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUnifo
       // What of the sky each corner sees, as baked; never none, for the corners of a great wall lie hidden under its eaves and in the ground.
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nfloat sky = mix( 0.42, 1.0, vTint.a );\nreflectedLight.indirectDiffuse *= sky;\nreflectedLight.indirectSpecular *= mix( 1.0, vTint.a, 0.7 );');
     patchBuildingFog(shader, bu);
-    // The haze thins with the height also when it is thick: else a tower of 330 m has the horizon's colour up to its tip, before a sky that is dark there.
-    shader.fragmentShader = shader.fragmentShader.replace(FOG_MIX, `fogFactor *= 1.0 - 0.86 * ( 1.0 - smoothstep( 350.0, 760.0, fogFar ) ) * smoothstep( 20.0, 170.0, vBFogY );\n  ${FOG_MIX}`);
   };
   mat.customProgramCacheKey = () => (masonry ? 'landmark-masonry' : 'landmark');
   return mat;
