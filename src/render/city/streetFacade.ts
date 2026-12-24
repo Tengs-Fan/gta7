@@ -554,7 +554,7 @@ ${GLASS_VARS}
         deep = end.z;
         bool low = fract(fHW * 53.0) < 0.33;
         vec3 off = (end - (low ? vec3(fract(fHW * 67.0) < 0.5 ? 0.2 : 0.8, 0.34, 0.6) : vec3(0.5, 0.86, 0.42))) * box;
-        lamp = low ? 0.14 + 1.9 / (1.0 + dot(off, off) * 1.1) : 0.34 + 1.25 / (1.0 + dot(off, off) * 0.45);
+        lamp = low ? 0.24 + 1.9 / (1.0 + dot(off, off) * 1.1) : 0.34 + 1.25 / (1.0 + dot(off, off) * 0.45);
       }
       vec3 day = rm * mix(0.42, 0.13, deep);
       float cover = 0.0;

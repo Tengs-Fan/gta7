@@ -581,7 +581,7 @@ if (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {
     float hr = fract(hCell * 7.3);
     float hl = fract(hCell * 31.7);
     tint = hr < 0.42 ? vec3(1.0, 0.62, 0.32) : hr < 0.72 ? vec3(1.0, 0.78, 0.54) : vec3(0.55, 0.78, 1.0);
-    bright = hl < 0.24 ? 0.1 : 0.42 + 0.4 * hl;
+    bright = hl < 0.17 ? 0.12 : 0.5 + 0.35 * hl;
   }
   if (stair < 0.5 && fBlind > 0.0) {
     // The blind let down by day, the room's light dimly through it.
