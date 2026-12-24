@@ -7,7 +7,7 @@ import { clamp } from '../core/math';
 import { ATTRACTIONS, buildAttractions, type Attraction } from './attractions';
 import { buildCountry, noCountry, type Country, type SteelArch } from './country';
 import { CityShape, type FaceSide } from './cityShape';
-import { frameAt, IDENTITY, inPlanRect, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect, worldX, worldZ } from './frame';
+import { frameAt, IDENTITY, inPlanRect, localX, localZ, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect, worldX, worldZ } from './frame';
 import { crossing, lineCum, lineLength, nearestOnLine, OutlineIndex, pointAt } from './outline';
 import { buildMonorail, noMonorail, type Monorail } from './monorail';
 import {
@@ -813,6 +813,11 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standi
   buildRamps(layout);
   removePropsInRamps(layout);
   layout.props = layout.props.filter((p) => (p.kind === 'boat' ? !bent || !layout.shape!.isLand(p.x, p.z) : !waterAt(layout, p.x, p.z)));
+  // No street tree before a landmark's front.
+  for (const { id, frame } of layout.sights) {
+    const { open, deep } = SIGHTS[id];
+    layout.props = layout.props.filter((p) => (p.kind !== 'tree' && p.kind !== 'palm') || Math.abs(localX(frame, p.x, p.z)) > open || Math.abs(localZ(frame, p.x, p.z) - deep / 2 - 3) > 5);
+  }
   layout.parking = layout.parking.filter((p) => !waterAt(layout, p.x, p.z));
   layout.openSpots = layout.openSpots.filter((p) => !waterAt(layout, p.x, p.z));
   buildAttractions(layout);
@@ -1829,8 +1834,8 @@ function buildPark(layout: CityLayout, block: Block, rng: Rng): void {
       if ((spot.x - x) ** 2 + (spot.z - z) ** 2 < 3 * 3) continue;
       placed.push({ x, z });
       const grown = [rng.chance(0.8) ? 'tree' : 'bush', rng.range(0, 6.28), rng.range(0.85, 1.35)] as const;
-      // (Clear of the castle's walls, crowns and all.)
-      if (!castle || !inPlanRect(IDENTITY, castle, x, z, 4)) addProp(layout, grown[0], x, z, grown[1], grown[2]);
+      // (Clear of the castle's walls, crowns and all, and of the lawn before its gate.)
+      if (!castle || (!inPlanRect(IDENTITY, castle, x, z, 4) && (z < cz || z > castle.maxZ + 26 || Math.abs(x - cx) > SIGHTS.castle.open))) addProp(layout, grown[0], x, z, grown[1], grown[2]);
     }
     layout.openSpots.push({ ...spot, district: 'park' });
   }

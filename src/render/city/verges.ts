@@ -78,7 +78,7 @@ export interface Wedge {
   block: Block;
   /** The lot, or the ground of each parcel. */
   laid: readonly PlanRect[];
-  /** Whether the block has rows (world/rows.ts). */
+  /** Whether the block has rows (world/rows.ts), or a landmark. */
   rows: boolean;
   /** The private drives into it. */
   drives: readonly PlanDrive[];
@@ -97,6 +97,8 @@ export function wedgesOf(layout: CityLayout): Wedge[] {
   if (known) return known;
   const out: Wedge[] = [];
   const built = new Set(layout.buildings.flatMap((b) => (b.parcel ? [b.parcel.block] : [])));
+  // (Those that a landmark has to itself are laid like them: its ground, and what that leaves.)
+  for (const { frame } of layout.sights) for (const b of layout.blocks) if (b.district !== 'park' && inRing(b.outline, frame.x, frame.z)) built.add(b.id);
   for (const block of layout.blocks) {
     const line = kerbOf(block);
     const ring: number[] = [];

@@ -514,7 +514,7 @@ Six buildings of their own stand on the Lakefront (`?plan=lake` in a dev build):
 The plan names the block and the street each fronts (`StreetPlan.sights`); `src/world/sights.ts` has the ground each needs, its solids and its square's trees, lamps and raised beds.
 `buildRows` places them before the houses; the City Hall and the Market Hall have their blocks to themselves.
 The dome stands in the bowl's own box and has its own solids instead of the bowl's.
-The flatiron takes the sharpest corner of its block, and its ground reaches 8 m past the painted wall, so that no house hides it.
+The flatiron takes the sharpest corner of its block, and its ground reaches 20 m past the painted wall, so that one sees it from both streets.
 The castle stands where the park's fountain is on the other plans, at the height of the hill; the path up from the south runs through its gate.
 One can walk up the City Hall's stair onto the podium between its towers (`sightFloor`); the others are solid.
 None of them is a zone or a place with a name that is spoken; the map alone names them.

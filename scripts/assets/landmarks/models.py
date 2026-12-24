@@ -498,7 +498,7 @@ def market(near=True):
 # --- The castle ---------------------------------------------------------------------------------------------------------------------
 def castle(near=True):
     """A rich man's castle on the ridge: rubble walls and red tiles, a round tower with a pointed roof, a taller one with battlements, a gatehouse one drives under, a glass house at its end."""
-    m = Mesh(); S, D, TILES = STONE, (.70, .65, .55), (.235, .155, .13); LA = 'stone'
+    m = Mesh(); S, D, TILES = STONE, (.70, .65, .55), (.115, .092, .086); LA = 'stone'
     def house(x0, x1, y0, y1, h, floors, wins, skip=()):
         c = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]; fh = h / floors; z = 0
         for s in range(4):
@@ -583,14 +583,11 @@ def glow(kind, x, y, z, layer):
             c = min(abs((math.atan2(y, x) - q + PI) % (2 * PI) - PI) for q in (-PI / 2, PI / 6, 5 * PI / 6)); return (.16 + .84 * math.exp(-((r * math.sin(min(c, PI / 2)) / 3.0) ** 2))) * smooth((z - 8) / 14)
         if z < POD + 5: return .75 * (1 - .6 * smooth((z - POD + 6) / 11)) + .1
         return .5 if POD + 19 < z < POD + 26 else .28 if z < 262 else .4 if z > 271 else .1
+    # The others: which walls the lamps light; how that falls off up and down from the lamps is the shader's (sightView.ts LAMPS), so that no triangle shows.
+    if layer in ('paving', 'copper', 'slate', 'metal'): return 0
     if kind == 'hall':
         q = math.hypot(x, y - HALL_Y)
-        if y < -17: return .5 if z > .8 else 0
-        if q < 15 and z < 19: return .7 if z < 15 else .15
-        return .75 * math.exp(-(z - POD_H) / 16) if q > 24 and z > POD_H - .1 else 0
-    if layer in ('paint',): return .8 * math.exp(-max(0, z - 3) / 16)
-    if kind == 'dome': return .85 * math.exp(-(z - 18.4) / 9) if z > 18.4 and math.hypot(x / 48, y / 31.5) < 1 and layer == 'plain' else .5 * math.exp(-abs(z - 6.4) / 3) if z < 14 and z > 4.7 else 0
-    if kind == 'market': return .6 * math.exp(-max(0, z - 4) / 5) if abs(y) > 31.9 and z > .5 else .35 * math.exp(-abs(z - 3.6) / 1.2)
-    if kind == 'castle': return .75 * math.exp(-max(0, z - .5) / 7) if z > .1 and layer in ('stone', 'plain') else 0
-    if kind == 'flatiron': return .5 * math.exp(-abs(z - 4.9) / 1.6) if layer != 'paving' else 0
-    return 0
+        return .45 if y < -17 else .8 if q < 15 and z < 19 else .75 if q > 24 and z > POD_H - .1 else .25
+    if kind == 'dome': return .8 if z > 18.3 and layer == 'plain' else .7 if layer == 'concrete' and math.hypot(x / 48, y / 31.5) < 1.06 else 0
+    if kind == 'market': return .75 if abs(y) > 31.9 else .4
+    return .7
