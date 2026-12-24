@@ -8,6 +8,9 @@ const BEND = ['bend', 'shops', 'speech', 'walts_car', 'missions', 'last_call', '
 /** What there is on the Lakefront only. */
 const LAKE = ['angels_share'];
 
+/** And of the grid's files, those that run on the Lakefront as well, but not on the Bend: the jobs on the clock, driven. */
+const DRIVEN = ['timed_missions_drive'];
+
 const common = { environment: 'node' as const, testTimeout: 120_000, hookTimeout: 60_000 };
 
 export default defineConfig({
@@ -15,7 +18,7 @@ export default defineConfig({
     projects: [
       { test: { ...common, name: 'grid', include: ['tests/unit/**/*.test.ts'], exclude: ['tests/unit/bend.test.ts', ...LAKE.map((f) => `tests/unit/${f}.test.ts`)], setupFiles: ['tests/support/gridCity.ts'] } },
       { test: { ...common, name: 'bend', include: BEND.map((f) => `tests/unit/${f}.test.ts`), setupFiles: ['tests/support/bendCity.ts'] } },
-      { test: { ...common, name: 'lake', include: [...BEND, ...LAKE].map((f) => `tests/unit/${f}.test.ts`) } },
+      { test: { ...common, name: 'lake', include: [...BEND, ...LAKE, ...DRIVEN].map((f) => `tests/unit/${f}.test.ts`) } },
     ],
   },
 });
