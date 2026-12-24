@@ -9,7 +9,7 @@ import type { Vehicle } from '../sim/entities';
 import { BEATEN, DENT_VERTEX, dentUniforms, FOLDED, setDents, type DentUniforms } from './carDents';
 import { PANES } from './carGlass';
 import { PANEL, PANEL_VERTEX, PANELS, type PanelLines } from './carPanels';
-import { mirrorStreet } from './streetMirror';
+import { paintPatch } from './streetMirror';
 
 /** Scrapes are kept in this many places along each side and across each end (a vec4 each: left, right, front, rear). */
 export const WEAR_CELLS = 24;
@@ -103,7 +103,7 @@ export const WEAR_VARYINGS = {
 
 /** The worn paint's shader patch: the street it mirrors, loose panels, dirt, and scrapes down to primer and metal. */
 function wearPatch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms, dents: typeof BEATEN | typeof FOLDED): void {
-  mirrorStreet(shader, this);
+  paintPatch.call(this, shader);
   const { wearCells, wearDirt, wearSize, panelPose, dentCount, dentAt, dentIn, dentBy, dentSeed, dentSides } = wearOf(this);
   Object.assign(shader.uniforms, { wearCells, wearDirt, wearSize, panelPose, dentCount, dentAt, dentIn, dentBy, dentSeed, dentSides });
   shader.vertexShader = shader.vertexShader

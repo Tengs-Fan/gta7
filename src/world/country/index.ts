@@ -12,7 +12,7 @@ import { IDENTITY, planRect } from '../frame';
 import { addProp, mkRect, PARAPET_T, rectContains, rectsMinus, type CityLayout, type Rect } from '../layout';
 import type { Coast } from '../streets';
 import { riseAt, type Rise } from '../terrain';
-import { countyCoast, inlandRects, ShoreField } from './coast';
+import { countyCoast, inlandRects, ShoreField, shelfRects } from './coast';
 import { buildFarms, noFarms, type CountyFarms } from './farms';
 import { buildHills } from './hills';
 import { buildOddities, noOddities, type CountyOddities } from './oddities';
@@ -542,20 +542,23 @@ const MOUTH_MOVES: ReadonlyArray<{ x: number; z: number; to: number }> = [
 /** A lamp every LAMP_GAP m along each of the causeway's verges, staggered between the two. */
 const LAMP_GAP = 30;
 
+/** Whether a plan that bends has the county's drawn coast (coast.ts) too. Not yet: it is finished on the branch map-county. */
+const DRAWN_COAST: boolean = false;
+
 /**
  * The county, last in generateCity (after settleTerrain, so every older index is final): its land and roads, the two
  * links, the mouths' props moved and the signal heads, the causeway's lamps.
  */
 export function buildCountry(layout: CityLayout): void {
   const graph = countryGraph(layout, COUNTRY_ROADS);
-  const coast = layout.shape ? countyCoast() : [];
+  const coast = DRAWN_COAST && layout.shape ? countyCoast() : [];
   const bounds = coast.length ? coastBounds(coast) : COUNTY_BOUNDS;
   const shore = coast.length ? new ShoreField(coast, bounds) : null;
   layout.country = {
     land: shore ? inlandRects(shore, LAKE_RECTS) : COUNTY_LAND,
     coast,
     shore,
-    shelf: COUNTY_SHELF,
+    shelf: shore ? shelfRects(shore) : COUNTY_SHELF,
     lake: LAKE,
     bounds,
     roads: COUNTRY_ROADS,

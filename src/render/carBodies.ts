@@ -9,6 +9,7 @@ import type { DoorLines } from './carDoors';
 import { markPanes } from './carGlass';
 import type { PanelLines } from './carPanels';
 import { LAMP_ID, type Pt } from './vehicleGeometry';
+import { SEAM_TONE } from './streetMirror';
 import { FINISH_UV } from './vehicleTextures';
 import { LENS_UV, PLATE_UV, type CarModel, type CarParts, type ModelLamp } from './vehicleModels';
 
@@ -36,7 +37,7 @@ export function carFile(kind: VehicleKind): string | null {
 /** Longest edge of the near bodies' triangles (m): dents move vertices this far apart smoothly. */
 const MAX_EDGE = 0.24;
 /** The paint's shade on the cars' inner lips, their handles' cups and the cabin's lining (vertex tones of the paint). */
-const TONES: Readonly<Record<string, number>> = { paint: 1, cup: 0.5, shade: 0.2 };
+const TONES: Readonly<Record<string, number>> = { paint: 1, lip: 1, cup: 0.5, shade: 0.2, seam: SEAM_TONE };
 const LINER_SHADE = 0.05;
 
 type Triple = [number, number, number];
@@ -151,6 +152,29 @@ interface Bulkheads {
 /** How much narrower a bulkhead is for each metre over the waistline, as the body draws in. */
 const DRAWN_IN = 0.13;
 
+/** How far out the skin `soups` stands at height `y` where the car is cut across at `z` (0 where there is none, as in a wheel arch). */
+function widthAt(soups: readonly Soup[], z: number, y: number): number {
+  let widest = 0;
+  for (const { p } of soups) {
+    for (let i = 0; i < p.length; i += 9) {
+      if (Math.min(p[i + 2]!, p[i + 5]!, p[i + 8]!) > z || Math.max(p[i + 2]!, p[i + 5]!, p[i + 8]!) < z) continue;
+      const cut: [number, number][] = [];
+      for (let e = 0; e < 9; e += 3) {
+        const [a, b] = [i + e, i + ((e + 3) % 9)];
+        const [za, zb] = [p[a + 2]! - z, p[b + 2]! - z];
+        if (za * zb > 0 || za === zb) continue;
+        const f = za / (za - zb);
+        cut.push([p[a]! + (p[b]! - p[a]!) * f, p[a + 1]! + (p[b + 1]! - p[a + 1]!) * f]);
+      }
+      for (let j = 1; j < cut.length; j++) {
+        const [[x0, h0], [x1, h1]] = [cut[j - 1]!, cut[j]!];
+        if ((h0 - y) * (h1 - y) <= 0 && h0 !== h1) widest = Math.max(widest, x0 + ((x1 - x0) * (y - h0)) / (h1 - h0));
+      }
+    }
+  }
+  return widest;
+}
+
 /** The parts of one level. */
 function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: Triple; tail: Triple }, beltY: number, walls: Bulkheads | null, falling: boolean): CarParts {
   const by = level(scene, k);
@@ -159,7 +183,7 @@ function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: 
   const spread = length > 9 ? 2.2 : length > 5.35 ? 1.4 : 1;
   const get = (n: string): Soup => {
     const s = by.get(n) ?? { p: [], n: [], t: [] };
-    return near && !INSIDE.has(n) ? split(s, n === 'plate' ? 0.09 : (COARSE.has(n) ? 0.7 : n in TONES || n === 'livery' || (falling && (GLASS as readonly string[]).includes(n)) ? MAX_EDGE : 0.45) * spread) : s;
+    return near && !INSIDE.has(n) ? split(s, n === 'plate' ? 0.09 : (COARSE.has(n) || n === 'seam' ? 0.7 : n in TONES || n === 'livery' || (falling && (GLASS as readonly string[]).includes(n)) ? MAX_EDGE : 0.45) * spread) : s;
   };
   const merge = (list: ReadonlyArray<readonly [Soup, number]>): THREE.BufferGeometry => {
     const all: Soup = { p: [], n: [], t: [] };
@@ -196,8 +220,12 @@ function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: 
   };
   for (const [s] of painted) line(s);
   for (const [z, n, y1] of walls ? [[walls.front, -1, walls.frontTop], [walls.rear, 1, walls.rearTop]] as const : []) {
-    const { half: h, y0 } = walls!;
-    const t = h - Math.max(0, y1 - beltY) * DRAWN_IN;
+    const { half, y0 } = walls!;
+    // (Within the skin where the body draws in towards an end: the van's stood out of its wings.)
+    const skin = painted.map(([s]) => s);
+    const fit = (w: number, ...at: number[]): number => Math.min(w, ...at.map((y) => widthAt(skin, z, y)).filter((x) => x > 0.3).map((x) => x - 0.02));
+    const h = fit(half, y0 + 0.02, (y0 + beltY) / 2, beltY);
+    const t = fit(h - Math.max(0, y1 - beltY) * DRAWN_IN, y1);
     const [a, b, c, d]: Triple[] = [[-h * n, y0, z], [h * n, y0, z], [t * n, y1, z], [-t * n, y1, z]];
     for (const p of [a, b, c, a, c, d]) {
       liner.p.push(...p);
@@ -333,7 +361,7 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
   const rb: Pt = rear?.foot ?? [z0, beltY];
   const walls = kind === 'bus' || kind === 'tractor' ? null : { front: front.foot[0] - 0.12, rear: rb[0] + (rear ? 0.3 : 0.02), half: cabinHalf - 0.02, y0: 0.3, frontTop: Math.max(beltY, front.low) - 0.02, rearTop: Math.max(beltY, rear?.low ?? 0) - 0.02 };
   // (The van's goes up to its roof: past the driver one looked through the hold and out at the back.)
-  if (walls && kind === 'van') walls.rearTop = roof + 0.05;
+  if (walls && kind === 'van') Object.assign(walls, { rear: z0 - 0.12, half: cabinHalf + 0.01, rearTop: roof + 0.05 });
   // (Glass is split finer for the teeth a broken pane leaves in its frame; the riot van's is armoured, and never falls out.)
   const falling = kind !== 'swat';
   const fine = parts(scene, 0, s.length, lampSizes, beltY, walls, falling);
