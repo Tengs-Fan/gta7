@@ -4,8 +4,8 @@
 // farmhouses (city houses the city draws plain) wear: plinths, porches, front doors and chimneys; the dairy's stave silos,
 // the corrugated grain bins, the windpump's tower and stock tank, the signs, mailboxes and ladders: one draw over the
 // four farms, its tin, staves, doors and boards painted on a small atlas of its own (city/attractions.ts Atlas). The
-// hedgerows are a second, which the camera sees through where one stands between it and what it frames; the farmyards'
-// and drives' dirt a third; the windpump's wheel turns in the wind.
+// hedgerows are two more, their dark core and their leaves, which the camera sees through where one stands between it and what
+// it frames; the farmyards' and drives' dirt another; the windpump's wheel turns in the wind.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -914,14 +914,12 @@ export class FarmsView {
     const rng = new Rng(4418);
     const runs = [...farms.hedges, ...layout.country.valley.hedges];
     for (const h of runs) hedgeRun(hedges, rng, h);
-    const [core, leaves] = [hedges.build(), hedgeSprays(rng, runs)];
     const hedgeMat = new THREE.MeshStandardMaterial({ map: broadleafTexture(), alphaTest: 0.5, vertexColors: true, roughness: 0.9 });
     seeThrough(hedgeMat, this.sightUniforms);
-    const hedge = mergeGeometries([core, leaves], false)!;
-    hedge.userData.core = core.index!.count;
-    view.add(hedge, hedgeMat, { shadow: true, name: 'hedgerows', split: false });
-    // Its shadow is the whole sprays', cards and all: the leaves cut out would be a program of their own, for the edge of a hedge's shadow.
+    view.add(hedges.build(), hedgeMat, { shadow: true, name: 'hedgerows', split: false });
+    // The core alone casts the shadow, whole: its few holes cut out would be a program of their own.
     (view.group.children.at(-1) as THREE.Mesh).customDepthMaterial = new THREE.MeshDepthMaterial();
+    view.add(hedgeSprays(rng, runs), hedgeMat, { name: 'hedge-leaves' });
 
     // The farmyards' and the drives' dirt, just over the grass; a drive follows the ground out to the road.
     const dirt = new GeoBuilder(false);

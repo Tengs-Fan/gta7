@@ -112,9 +112,8 @@ describe('the farmhouses, drawn', () => {
 describe('the hedgerows, drawn', () => {
   it('keep their leaves within a few centimetres of their colliders\' sides and ends and a quarter metre of their top', () => {
     const rects = [...farms.hedges, ...L.country.valley.hedges];
-    const [mesh] = meshes('hedgerows');
-    const pos = mesh!.geometry.getAttribute('position');
-    for (let i = 0; i < pos.count; i++) {
+    expect(meshes('hedge-leaves').length).toBeGreaterThan(0);
+    for (const pos of [...meshes('hedgerows'), ...meshes('hedge-leaves')].map((m) => m.geometry.getAttribute('position'))) for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
       expect(pos.getY(i)).toBeLessThanOrEqual(HEDGE_H + 0.25);
@@ -133,10 +132,8 @@ describe('the hedgerows, drawn', () => {
     const pos = geo.getAttribute('position');
     const idx = geo.index!;
     const key = (i: number) => `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
-    // (The sprays of leaves over it are cards, open all round.)
-    const core = geo.userData.core as number;
     const edges = new Map<string, number>();
-    for (let t = 0; t < core; t += 3) {
+    for (let t = 0; t < idx.count; t += 3) {
       const v = [idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)];
       for (let e = 0; e < 3; e++) {
         const [a, b] = [v[e]!, v[(e + 1) % 3]!];
@@ -147,7 +144,6 @@ describe('the hedgerows, drawn', () => {
       }
     }
     const open = [...edges].filter(([, n]) => n % 2 === 1).map(([k]) => k);
-    expect(core).toBeGreaterThan(5000);
     expect(open.slice(0, 6)).toEqual([]);
   });
 

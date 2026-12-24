@@ -103,7 +103,7 @@ export const LOD_NEAR = 55;
  */
 export const CROWNS_BELOW_HIGH: 'near' | 'far' = 'far';
 export const LOD_FAR = 65;
-/** Past this (m) a batch of the county's brush or maples draws its least model: a thicket is a few pixels high there, and there are thousands. */
+/** Past this (m) a batch of the county's brush or maples draws its least model: a thicket is a few pixels high there, and there are thousands. (Below High from LOD_FAR on.) */
 const LOD_LEAST = 130;
 /** Past this (m) a batch of towels or loungers is not drawn: there one is two pixels long and one high. */
 export const DRESSING_GONE = 320;
@@ -1088,7 +1088,7 @@ export class PropsView {
       if (d > LOD_FAR) l.beyond = true;
       else if (d < LOD_NEAR) l.beyond = false;
       // Below High a trunk always draws its far model, and leaves the near one: the far crown's fewer cards were paid for by the coverage boost, which only High has.
-      const geo = l.least && d > LOD_LEAST ? l.least : (this.detail || !l.below ? l.beyond : l.below === 'far') ? l.far : l.near;
+      const geo = l.least && d > (this.detail ? LOD_LEAST : LOD_FAR) ? l.least : (this.detail || !l.below ? l.beyond : l.below === 'far') ? l.far : l.near;
       if (l.mesh.geometry !== geo) l.mesh.geometry = geo;
       // cull() has just shown what its own reach shows.
       if (l.gone !== undefined && d > l.gone) l.mesh.visible = false;
