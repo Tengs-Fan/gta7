@@ -264,7 +264,8 @@ function lookouts(m: MissionCtx): { tailed: () => boolean } {
   m.watch((dt) => {
     const d = sim.distToPlayer(car.pos.x, car.pos.z);
     passed ||= heard(30)();
-    const his = sim.player.vehicle;
+    // (Nobody looks at a passenger either: on a bus or a streetcar he is one of many.)
+    const his = sim.player.vehicle?.driver === sim.player ? sim.player.vehicle : null;
     if (!after && his && his !== car && his.speed > HURRY && d < LOOKOUT_SEES && !car.removed) {
       after = true;
       if (car.ai) {
