@@ -355,6 +355,7 @@ def dome(near=True):
             a, b = arc(xe, k), arc(xe, lo - .02); sheet(m, [a, b] if sg > 0 else [b, a], 'plain', (.45, .46, .47))
     if near:  # the way in, on the street: a slab on fins, and lamps on masts at the shoulders of the roof
         m.box(-13, 13, -36.2, -28.5, 5.0, 5.5, 'plain', WHITE, True)
+        m.box(-13, 13, -35.8, -35.5, 5.5, 7.9, 'metal', (.05, .06, .075), True)
         letters(m, on((-13, -36.0), (13, -36.0)), 'HALCYON DOME', 13, 5.75, 1.75, 0, (.95, .95, .95), 'light'); [m.box(x - .05, x + .05, -35.95, -35.85, 5.5, 7.5, 'metal', DARK) for x in (-9.5, -5.7, -1.9, 1.9, 5.7, 9.5)]
         for x in (-12.4, -6.2, 0, 6.2, 12.4): m.box(x - .2, x + .2, -35.6, -33.9, 0, 5.0, 'concrete', PALE)
         for i in range(12): x = -11 + 2 * i; m.box(x - .06, x + .06, -31.3, -30.6, 0, 4.6, 'metal', DARK)
@@ -585,10 +586,11 @@ def glow(kind, x, y, z, layer):
             c = min(abs((math.atan2(y, x) - q + PI) % (2 * PI) - PI) for q in (-PI / 2, PI / 6, 5 * PI / 6)); return .8 * math.exp(-((r * math.sin(min(c, PI / 2)) / 1.7) ** 2)) * smooth((z - 8) / 14)
         return 0
     # The others: which walls the lamps light; how that falls off up and down from the lamps is the shader's (sightView.ts LAMPS), so that no triangle shows.
+    if kind == 'hall' and layer == 'paving' and z > POD_H - .1: return .5
     if layer in ('paving', 'copper', 'slate', 'metal'): return 0
     if kind == 'hall':
         q = math.hypot(x, y - HALL_Y)
-        return .45 if y < -17 else .8 if q < 15 and z < 19 else .75 if q > 24 and z > POD_H - .1 else .25
+        return .35 if y < -17 else .5 if q < 15 and z < 19 else .5 if q > 24 and z > POD_H - .1 else .25
     if kind == 'dome': return .8 if z > 18.3 and layer == 'plain' else .7 if layer == 'concrete' and math.hypot(x / 48, y / 31.5) < 1.06 else 0
     if kind == 'market': return .75 if abs(y) > 31.9 else .4
     return .7
