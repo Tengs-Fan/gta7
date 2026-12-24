@@ -127,7 +127,8 @@ function chapel(s: Stock, nave: Rect, eaves: number, ridge: number, tower: Rect,
     for (const u of [-0.84, 0, 0.84]) {
       const e = lancetEdge({ u, half: 0.4, sill: 4.3, spring: 4.3 }, 0);
       const w = lancetEdge({ u, half: 0.4, sill: 4.3, spring: 4.3 }, 0.1);
-      for (let i = 1; i < e.length; i++) face(s.cut, f.at(...e[i - 1]!, -0.1), f.at(...e[i]!, -0.1), f.at(...w[i]!, -0.1), f.at(...w[i - 1]!, -0.1), f.out, FREESTONE, [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
+      // The arch alone: its uprights, first and last, have no height.
+      for (let i = 2; i < e.length - 1; i++) face(s.cut, f.at(...e[i - 1]!, -0.1), f.at(...e[i]!, -0.1), f.at(...w[i]!, -0.1), f.at(...w[i - 1]!, -0.1), f.out, FREESTONE, [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
     }
     // A slit to air the roof, and the cross.
     slab(s.cut, f, -0.2, 0.2, 7.9, 8.9, 0, 0.03, FREESTONE);
