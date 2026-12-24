@@ -10,6 +10,7 @@ import { CameraController } from '../../src/render/camera';
 import { CrowdView } from '../../src/render/crowd';
 import { onDrawn, riderMount } from '../../src/render/riders';
 import { countyShore, seaDepthCpu, seaHeightAt, seaUniforms, setSeaShelter, updateSea, type CountyShore } from '../../src/render/sea';
+import { seaShore } from '../../src/render/seaShore';
 import { bakeSeaShelter, SHELTER_CELL, SHELTER_RAMP } from '../../src/render/seaShelter';
 import {
   CALM_SEA, OPEN_SEA, SEA_GRIDS, SURF_BAR, SURF_BAR_FADE, SURF_GAMMA, SURF_KZ, SURF_S, SURF_SYNC_DEPTH, SURF_W, SURF_WAVES, WAVE_DIR, WAVE_K, seaHeight, shelterAt, surfDepth, surfPhases,
@@ -80,7 +81,7 @@ describe('the shelter map', () => {
       for (const x of [waterline + 1, waterline + 20, b.beachEndX - 2, b.beachEndX + 60]) {
         const s = at(x, z);
         expect(s[0], `${x} ${z}`).toBeGreaterThan(0.99);
-        expect(s[1], `${x} ${z}`).toBeCloseTo(seaDepthCpu(b, x, z, county), 1);
+        expect(s[1], `${x} ${z}`).toBeCloseTo(seaDepthCpu(seaShore(world().layout), x, z, county), 1);
       }
     }
     // The county's shore off its east coast shelves into the sound like a beach: no wall, so at its waterline the sea has
@@ -115,9 +116,8 @@ describe('the shelter map', () => {
   });
 
   it('holds the drawn depth and its slope: shoreward down the beach, negative on land', () => {
-    const b = world().layout.bounds;
     const beach = at(560, -150);
-    expect(beach[1]).toBeCloseTo(seaDepthCpu(b, 560, -150, county), 2);
+    expect(beach[1]).toBeCloseTo(seaDepthCpu(seaShore(world().layout), 560, -150, county), 2);
     expect(beach[2]).toBeCloseTo(3.2 / 110, 3);
     expect(Math.abs(beach[3]!)).toBeLessThan(1e-3);
     // Downtown's streets stand a metre over the sea.
@@ -172,7 +172,7 @@ describe('the waves over the beach and under the decks', () => {
       for (let k = 0; k < 360; k++) {
         const s = drawnSea(k * 0.25, sea, 560, z);
         for (let x = b.beachStartX + 30; x < b.beachEndX; x += 0.7) {
-          const d = seaDepthCpu(b, x, z, county);
+          const d = seaDepthCpu(seaShore(world().layout), x, z, county);
           const h = seaHeight(s, x, z);
           // Never over SURF_GAMMA times the depth (a wave breaks before it gets taller), never draining the sand.
           expect(h, `x ${x.toFixed(1)} depth ${d.toFixed(2)}`).toBeLessThanOrEqual(SURF_GAMMA * Math.max(d, 0) * 1.05 + 1e-3);

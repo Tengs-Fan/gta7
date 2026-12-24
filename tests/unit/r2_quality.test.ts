@@ -427,7 +427,10 @@ describe('GameRenderer quality tiers', () => {
     expect(r.env.sun.shadow.mapSize.x).toBe(1024);
     expect(fakeOf(r).shadowMap.enabled).toBe(true);
     expect(visibleLights(r.scene).point.length).toBe(2);
-    expect(visibleLights(r.scene).spot.length).toBe(1);
+    // The player's head lamps, and the searchlight (floodlight.ts), dark until a helicopter throws it: the loop passes over it.
+    expect(visibleLights(r.scene).spot.length).toBe(2);
+    expect(r.floods.light.visible).toBe(true);
+    expect(r.floods.light.intensity).toBe(0);
     const sim = makeSim({ world: W, startHour: 23 });
     attachPlay(r, sim);
     const p = sim.playerPos();

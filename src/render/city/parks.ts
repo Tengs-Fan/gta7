@@ -7,16 +7,17 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
+import { rectCentre, toWorld } from '../../world/frame';
 import { DressingRules } from '../dressing';
 import { broadleafTexture } from '../foliage';
 import { scaleRgb, type GeoBuilder, type RGB } from '../geo';
-import { block, face, strut, type V } from '../setPieceModels';
+import { face, strut, type V } from '../setPieceModels';
 import type { CityView } from './index';
 import { FlowerBeds, PLANTS, type Plant } from './flowerBeds';
 import { LodBatch } from './kitLod';
 import { lanternPosts } from './lanterns';
 import { dressLouYard } from './louYard';
-import { dressPromenade } from './promenade';
+import { dressPromenade, rim } from './promenade';
 import { dressWedges } from './wedges';
 import { lineDist, parkPlan, PIT, type Bed, type ParkArea } from './parkMap';
 
@@ -89,10 +90,11 @@ function plantBed(view: CityView, beds: FlowerBeds, area: ParkArea, bed: Bed, rn
         if (bed.hedge && Math.abs(o) > bed.half - 0.3) continue;
         const ring = Math.min(scheme.length - 1, Math.floor(((bed.half - Math.abs(o)) / bed.half) * scheme.length));
         const t = (k + 0.5 + (r % 2) * 0.5) / n;
-        const x = ax + (bx - ax) * t - ((bz - az) / len) * o + rng.range(-0.05, 0.05);
-        const z = az + (bz - az) * t + ((bx - ax) / len) * o + rng.range(-0.05, 0.05);
+        const lx = ax + (bx - ax) * t - ((bz - az) / len) * o + rng.range(-0.05, 0.05);
+        const lz = az + (bz - az) * t + ((bx - ax) / len) * o + rng.range(-0.05, 0.05);
         // A few have died, and none grow at a tree's foot.
-        if (rng.chance(0.05) || area.trees.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 0.35)) continue;
+        if (rng.chance(0.05) || area.trees.some((q) => Math.hypot(q.x - lx, q.z - lz) < q.r + 0.35)) continue;
+        const { x, z } = toWorld(area.frame, lx, lz);
         beds.plant(x, ground(x, z) - 0.02, z, scheme[ring]!, rng);
       }
     }
@@ -104,7 +106,7 @@ function plantBed(view: CityView, beds: FlowerBeds, area: ParkArea, bed: Bed, rn
   for (let k = 0; k < parts; k++) {
     beds.open();
     const at = (q: number) => x0 + ((x1 - x0) * q) / parts;
-    for (const s of [-1, 1]) beds.hedge(at(k), at(k + 1), CURB_H, a[1] + s * (bed.half - 0.16));
+    for (const s of [-1, 1]) beds.hedge(toWorld(area.frame, at(k), a[1] + s * (bed.half - 0.16)), toWorld(area.frame, at(k + 1), a[1] + s * (bed.half - 0.16)), CURB_H);
   }
 }
 
@@ -326,29 +328,31 @@ export function buildParks(view: CityView, glass: GeoBuilder): Array<{ x: number
   };
   parkPlan(view.world.layout).forEach((area, n) => {
     const rng = new Rng(9100 + n);
+    const stand = (p: Piece, x: number, z: number, rot: number) => { const w = toWorld(area.frame, x, z); return put(p, w.x, w.z, rot + area.frame.rot); };
+    const ground = (x: number, z: number) => { const w = toWorld(area.frame, x, z); return view.world.groundHeight(w.x, w.z); };
     for (const bed of area.beds) plantBed(view, beds, area, bed, rng);
     if (area.square) {
       // Granite kerbs round the lawns, and tables on both sides of the fountain.
       for (const l of area.lawns) {
-        things.open((l.minX + l.maxX) / 2, (l.minZ + l.maxZ) / 2);
-        for (const g of [things.near, things.far]) {
-          for (const [x0, z0, x1, z1] of [[l.minX - 0.15, l.minZ - 0.15, l.maxX + 0.15, l.minZ + 0.1], [l.minX - 0.15, l.maxZ - 0.1, l.maxX + 0.15, l.maxZ + 0.15], [l.minX - 0.15, l.minZ + 0.1, l.minX + 0.1, l.maxZ - 0.1], [l.maxX - 0.1, l.minZ + 0.1, l.maxX + 0.15, l.maxZ - 0.1]] as const) block(g, x0, CURB_H, z0, x1, CURB_H + 0.13, z1, [0.36, 0.35, 0.33], UV, 'y');
-        }
+        const mid = rectCentre(area.frame, l);
+        things.open(mid.x, mid.z);
+        const ring = ([[l.minX, l.minZ], [l.maxX, l.minZ], [l.maxX, l.maxZ], [l.minX, l.maxZ]] as const).map(([x, z]) => toWorld(area.frame, x + Math.sign(area.cx - x) * 0.1, z + Math.sign((l.minZ + l.maxZ) / 2 - z) * 0.1));
+        for (const g of [things.near, things.far]) rim(g, ring, 0.25, CURB_H, CURB_H + 0.13, [0.36, 0.35, 0.33]);
       }
       const colours: RGB[] = [[0.62, 0.56, 0.44], [0.4, 0.05, 0.04], [0.05, 0.16, 0.14]];
-      for (const s of [-1, 1]) for (let k = 0; k < 6; k++) put(cafe(colours[s > 0 ? 0 : 1 + (k % 2)]!, glass), area.cx + s * (16 + (k % 2) * 3.4), area.cz - 7.6 + k * 3.1, rng.range(0, 6.28));
+      for (const s of [-1, 1]) for (let k = 0; k < 6; k++) stand(cafe(colours[s > 0 ? 0 : 1 + (k % 2)]!, glass), area.cx + s * (16 + (k % 2) * 3.4), area.cz - 7.6 + k * 3.1, rng.range(0, 6.28));
       return;
     }
     const pit = area.pit;
     if (pit) {
-      const y = (x: number, z: number) => view.world.groundHeight(x, z);
-      things.open(pit.x, pit.z);
+      const foot = toWorld(area.frame, pit.x, pit.z);
+      things.open(foot.x, foot.z);
       // Logs round the pit, end to end.
       for (let k = 0; k < 28; k++) {
         const on = (j: number): V => {
           const a = (j / 28) * 6.283;
-          const [x, z] = [pit.x + Math.cos(a) * PIT, pit.z + Math.sin(a) * PIT];
-          return [x, y(x, z) + 0.06, z];
+          const [x, z] = [foot.x + Math.cos(a) * PIT, foot.z + Math.sin(a) * PIT];
+          return [x, view.world.groundHeight(x, z) + 0.06, z];
         };
         for (const g of [things.near, things.far]) tube(g, on(k), on(k + 0.97), 0.11, 0.1, g === things.near ? 8 : 4, scaleRgb([0.3, 0.215, 0.14], 0.8 + 0.4 * rng.next()));
       }
@@ -356,21 +360,24 @@ export function buildParks(view: CityView, glass: GeoBuilder): Array<{ x: number
       for (const p of [slide, swing, dome, seesaw, springer(BLUE), springer(RED), springer(GREEN)]) {
         for (let tries = 0; tries < 160; tries++) {
           const [a, d] = [rng.range(0, 6.28), rng.range(0, PIT - Math.max(p.hx, p.hz) - 0.3)];
-          if (put(p, pit.x + Math.cos(a) * d, pit.z + Math.sin(a) * d, rng.range(0, 6.28))) break;
+          if (stand(p, pit.x + Math.cos(a) * d, pit.z + Math.sin(a) * d, rng.range(0, 6.28))) break;
         }
       }
     }
     // Tables on the grass, most of them within sight of the playground and the paths.
     const want = area.box.maxX - area.box.minX > 100 ? 14 : 7;
+    const tables: Array<readonly [number, number]> = [];
     for (let k = 0, tries = 0; k < want && tries < 4000; tries++) {
       const [x, z] = [rng.range(area.box.minX + 3, area.box.maxX - 3), rng.range(area.box.minZ + 3, area.box.maxZ - 3)];
       const off = Math.min(...area.paths.map((p) => lineDist(p, x, z)), Math.abs(x - area.cx) - 1.5, Math.abs(z - area.cz) - 1.5);
       if (off < 2.4 || off > 9 || Math.hypot(x - area.cx, z - area.cz) < 15 || (pit && Math.hypot(x - pit.x, z - pit.z) < PIT + 2)) continue;
-      if (area.beds.some((b) => lineDist(b.line, x, z) < b.half + 1.4) || placed.some((q) => Math.hypot(q.x - x, q.z - z) < 7)) continue;
+      if (area.beds.some((b) => lineDist(b.line, x, z) < b.half + 1.4) || tables.some((q) => Math.hypot(q[0] - x, q[1] - z) < 7)) continue;
       // Level enough to stand on.
-      const g = view.world.groundHeight.bind(view.world);
-      if (Math.abs(g(x - 1, z) - g(x + 1, z)) > 0.12 || Math.abs(g(x, z - 1) - g(x, z + 1)) > 0.12) continue;
-      if (put(picnic, x, z, rng.range(0, 6.28))) k++;
+      if (Math.abs(ground(x - 1, z) - ground(x + 1, z)) > 0.12 || Math.abs(ground(x, z - 1) - ground(x, z + 1)) > 0.12) continue;
+      if (stand(picnic, x, z, rng.range(0, 6.28))) {
+        tables.push([x, z]);
+        k++;
+      }
     }
   });
   const painted = new THREE.MeshStandardMaterial({ name: 'park-things', vertexColors: true, roughness: 0.6 });

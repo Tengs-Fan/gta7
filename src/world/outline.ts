@@ -2,6 +2,8 @@
 // point lies in a set of loops, and the largest box that fits in one. Closed loops do not repeat their first point.
 // Seen from above with x east and z south, a loop is clockwise when its inside lies to the right of the way along it.
 
+import type { CoastEdge } from './streets';
+
 /** A point's index in the rows of an OutlineIndex. */
 const ROW = 4;
 
@@ -431,4 +433,47 @@ function loopMeetsBox(p: Float64Array, b: { minX: number; minZ: number; maxX: nu
     if (t0 < t1) return true;
   }
   return false;
+}
+
+/** A coast's corner and the kind of the edge from it to the next: a curve runs through them all, and is sharp ('cut') at a quay's corners. */
+export type Shore = readonly [x: number, z: number, edge: CoastEdge, cut?: 'cut'];
+
+/** A smooth closed or open curve through a shore's corners, each point with its edge's kind. */
+export function shoreCurve(c: readonly Shore[]): { pts: number[]; edge: CoastEdge[] } {
+  const pts: number[] = [];
+  const edge: CoastEdge[] = [];
+  const g = (k: number) => c[Math.max(0, Math.min(c.length - 1, k))]!;
+  for (let k = 0; k < c.length - 1; k++) {
+    const p = g(k);
+    const q = g(k + 1);
+    const dx = q[0] - p[0];
+    const dz = q[1] - p[1];
+    const len = Math.hypot(dx, dz);
+    if (p[3] && q[3]) {
+      pts.push(p[0], p[1]);
+      edge.push(p[2]);
+      continue;
+    }
+    // Tangents as long as this stretch, in the direction from the neighbour before to the one after.
+    const tangent = (a: Shore, b: Shore, sharp: boolean): readonly [number, number] => {
+      if (sharp) return [dx, dz];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return [((b[0] - a[0]) / l) * len, ((b[1] - a[1]) / l) * len];
+    };
+    const [ax, az] = tangent(g(k - 1), q, !!p[3]);
+    const [bx, bz] = tangent(p, g(k + 2), !!q[3]);
+    const m = Math.max(1, Math.round(len / 8));
+    for (let s = 0; s < m; s++) {
+      const t = s / m;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const h0 = 2 * t3 - 3 * t2 + 1;
+      const h1 = t3 - 2 * t2 + t;
+      const h2 = 3 * t2 - 2 * t3;
+      const h3 = t3 - t2;
+      pts.push(h0 * p[0] + h1 * ax + h2 * q[0] + h3 * bx, h0 * p[1] + h1 * az + h2 * q[1] + h3 * bz);
+      edge.push(p[2]);
+    }
+  }
+  return { pts, edge };
 }

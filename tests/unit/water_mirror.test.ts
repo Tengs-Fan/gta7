@@ -37,7 +37,6 @@ describe('the water mirror', () => {
     at(0, 40);
     draw();
     expect(u.uBankOn.value).toBe(1);
-    expect(u.uBankRect.value.toArray()).toEqual([-200, 0, 200, 20]);
     const ahead = new THREE.Vector4(0, 3, 30, 1).applyMatrix4(u.uBankView.value);
     expect(ahead.x / ahead.w).toBeCloseTo(0, 6);
     expect(ahead.w).toBeCloseTo(10, 6);
@@ -46,13 +45,12 @@ describe('the water mirror', () => {
     expect(u.uBankTex.value).toBeNull();
   });
 
-  it('keeps it in wet streets anywhere, for the road but for no water', () => {
+  it('keeps it in wet streets anywhere', () => {
     const { u, pass, at, draw } = setup();
     pass.wet = 1;
     at(0, 500);
     draw();
     expect(u.uBankOn.value).toBe(1);
-    expect(u.uBankRect.value.x).toBeGreaterThan(1e5);
     pass.dispose();
   });
 });

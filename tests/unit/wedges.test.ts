@@ -6,7 +6,7 @@ import { inPlanRect, rectCentre } from '../../src/world/frame';
 import { generateCity } from '../../src/world/layout';
 import { nearestOnLine, OutlineIndex } from '../../src/world/outline';
 import { streetPlan } from '../../src/world/streetPlan';
-import { wedges, wedgesOf } from '../../src/world/wedges';
+import { wedgesOf } from '../../src/world/wedges';
 
 const L = generateCity(undefined, streetPlan());
 // (The generator's last step on a bent plan.)
@@ -16,7 +16,7 @@ const hedges = w.hedges.flat();
 
 describe('the wedges of the bent blocks', () => {
   it('has none on the straight grid', () => {
-    const grid = wedges(generateCity());
+    const grid = wedgesOf(generateCity());
     expect([grid.beds.length, grid.hedges.length, grid.trees.length, grid.seats.length, grid.racks.length]).toEqual([0, 0, 0, 0, 0]);
   });
 

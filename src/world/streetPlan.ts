@@ -10,12 +10,11 @@
 // the harbour's quays. Ocean Dr is an arc of 680 m round one point out in the bay (Copacabana, Naples).
 
 import { GRID_N } from './constants';
+import { shoreCurve, type Shore } from './outline';
 import type { Beach, CellRange, Coast, CoastEdge, PlanDrive, StreetPlan } from './streets';
 
 /** A corner of a line: where its two straights would meet, and the radius of the arc that joins them (none: a line's end). */
 type Corner = readonly [x: number, z: number, r?: number];
-/** A coast's corner: a curve runs through them all, and is sharp ('cut') at a quay's corners. */
-type Shore = readonly [x: number, z: number, edge: CoastEdge, cut?: 'cut'];
 
 /**
  * The plan with what the city's makers do not ask of every plan. Its streets are finished lines: straight from point to
@@ -234,46 +233,6 @@ function crossing(a: readonly P2[], b: readonly P2[]): { x: number; z: number; s
     }
   }
   return null;
-}
-
-/** A smooth closed or open curve through a shore's corners, each point with its edge's kind. */
-function shoreCurve(c: readonly Shore[]): { pts: number[]; edge: CoastEdge[] } {
-  const pts: number[] = [];
-  const edge: CoastEdge[] = [];
-  const g = (k: number) => c[Math.max(0, Math.min(c.length - 1, k))]!;
-  for (let k = 0; k < c.length - 1; k++) {
-    const p = g(k);
-    const q = g(k + 1);
-    const dx = q[0] - p[0];
-    const dz = q[1] - p[1];
-    const len = Math.hypot(dx, dz);
-    if (p[3] && q[3]) {
-      pts.push(p[0], p[1]);
-      edge.push(p[2]);
-      continue;
-    }
-    // Tangents as long as this stretch, in the direction from the neighbour before to the one after.
-    const tangent = (a: Shore, b: Shore, sharp: boolean): P2 => {
-      if (sharp) return [dx, dz];
-      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      return [((b[0] - a[0]) / l) * len, ((b[1] - a[1]) / l) * len];
-    };
-    const [ax, az] = tangent(g(k - 1), q, !!p[3]);
-    const [bx, bz] = tangent(p, g(k + 2), !!q[3]);
-    const m = Math.max(1, Math.round(len / 8));
-    for (let s = 0; s < m; s++) {
-      const t = s / m;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const h0 = 2 * t3 - 3 * t2 + 1;
-      const h1 = t3 - 2 * t2 + t;
-      const h2 = 3 * t2 - 2 * t3;
-      const h3 = t3 - t2;
-      pts.push(h0 * p[0] + h1 * ax + h2 * q[0] + h3 * bx, h0 * p[1] + h1 * az + h2 * q[1] + h3 * bz);
-      edge.push(p[2]);
-    }
-  }
-  return { pts, edge };
 }
 
 const flat = (p: readonly P2[]) => Float64Array.from(p.flatMap((q) => [q[0], q[1]]));
