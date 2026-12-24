@@ -158,6 +158,11 @@ export class CountryView {
       this.addFlowers(shoreStones(this), this.stone, 'verge', 'shore-stones', true);
     }
     this.fields.setTier(CROP_RING[tier], tier);
+    // Below High a hedge has half its leaves, over the same dark core.
+    for (const m of this.group.children) if (m.name === 'hedge-leaves') {
+      const g = (m as THREE.Mesh).geometry;
+      g.setDrawRange(0, tier === 'high' ? Infinity : Math.ceil(g.index!.count / 6) * 3);
+    }
     setLandTier(this.land, tier === 'high');
     this.life.setTier(tier);
     this.meadow.setEnabled(tier === 'high');

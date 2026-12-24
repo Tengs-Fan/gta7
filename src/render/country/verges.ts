@@ -10,12 +10,12 @@ import { onCountyGrass } from '../../world/country';
 import { rectContains } from '../../world/layout';
 import { flowerColumn, FLOWER_COLUMNS } from './woods';
 import type { CountryView } from './index';
+import { SHOULDER } from './land';
 
 /** How far from the camera (m) the verges' tufts are drawn, by tier: High only. */
 export const VERGE_RING = { high: 150, medium: 0, low: 0, software: 0 } as const;
-/** The gravel shoulder's width (roads.ts SHOULDER); the tufts stand from just past it to VERGE_OUT further. */
-const SHOULDER = 0.9;
-const VERGE_OUT = 2.2;
+/** The tufts stand from just past the gravel shoulder to this much (m) further. */
+const VERGE_OUT = 2.6;
 /** Tufts a metre of verge, each side of the road. */
 const DENSITY = 2;
 

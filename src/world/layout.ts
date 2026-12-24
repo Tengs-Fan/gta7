@@ -5,7 +5,7 @@
 import { Rng } from '../core/rng';
 import { clamp } from '../core/math';
 import { ATTRACTIONS, buildAttractions, type Attraction } from './attractions';
-import { buildCountry, noCountry, type Country, type SteelArch } from './country';
+import { buildCountry, noCountry, SOUND, type Country, type SteelArch } from './country';
 import { CityShape, type FaceSide } from './cityShape';
 import { frameAt, IDENTITY, inPlanRect, localX, localZ, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect, worldX, worldZ } from './frame';
 import { crossing, lineCum, lineLength, nearestOnLine, OutlineIndex, pointAt } from './outline';
@@ -161,6 +161,8 @@ export interface Prop {
   scale: number;
   /** How far (rad) a tree leans, the way it is turned. */
   lean?: number;
+  /** A tree grown in the open country: a broad maple, half as large again as a street's tree of its scale, on the same collider. */
+  maple?: true;
   /** Packed RGB colour for coloured props such as containers. */
   color: number;
   /** For containers: footprint and height. */
@@ -874,6 +876,9 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standi
   layout.props.push(...dockFence(layout));
   // No palms in the north: broad trees along the streets and the boardwalk, pines on the sand and out on the Isle.
   if (plan.north) for (const p of layout.props) if (p.kind === 'palm') p.kind = p.y !== CURB_H || p.z < bounds.landMinZ ? 'pine' : 'tree';
+
+  // Where the country is drawn as it is and not on squares, its trees are the maples of a farm county.
+  if (layout.country.shore) for (const p of layout.props) if (p.kind === 'tree' && p.x < SOUND.minX) p.maple = true;
 
   // Final sanity: never leave NaN in generated data.
   for (const b of layout.buildings) {

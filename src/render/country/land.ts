@@ -28,8 +28,8 @@ import type { CountryView } from './index';
 
 /** Metres a texel of the land map. */
 export const LAND_STEP = 2;
-/** The gravel shoulder's width (render/country/roads.ts SHOULDER): the verge starts at its edge. */
-const SHOULDER = 0.9;
+/** The gravel shoulders either side of a road: the width (m) of what is gravel all over, out from the asphalt's edge. Past it they fray into the grass (roads.ts), and the verge starts. */
+export const SHOULDER = 1.1;
 /** A verge's width (m) out from a shoulder, a fence or a field, before it fades into the mown grass over VERGE_FADE. */
 const VERGE = 2.4;
 const VERGE_FADE = 2;
@@ -124,7 +124,7 @@ export function landMap(view: CountryView): LandMap {
     const inside = new OutlineIndex([pts]);
     const b = bounds(pts);
     const v = kind === 'ploughed' ? 0.8 : kind === 'mown' ? 0.9 : 0.55;
-    P.each(b.minX, b.minZ, b.maxX, b.maxZ, 0, kind === 'ploughed' ? G : A, (x, z) => (inside.contains(x, z) ? v * smooth(0, 2.5, nearestOnLine(pts, x, z, true).d) : 0));
+    P.each(b.minX, b.minZ, b.maxX, b.maxZ, 0, kind === 'ploughed' ? G : A, (x, z) => (inside.contains(x, z) ? v * smooth(0, 1.6, nearestOnLine(pts, x, z, true).d) : 0));
   }
   // Green down to the lake.
   P.each(c.lake.minX, c.lake.minZ, c.lake.maxX, c.lake.maxZ, 60, A, (x, z) => 0.95 * (1 - smooth(10, 60, rectDist(c.lake, x, z))));
@@ -181,6 +181,36 @@ export function landMap(view: CountryView): LandMap {
   return { data: P.data, w: P.w, h: P.h, box: c.bounds };
 }
 
+/** The passes of a tractor across the farmland (countyPatches): how they lie, as the unit vector across them times how much of the ground is worked, and which work it was. */
+export const ROWS = { mown: 0, stubble: 0.5, ploughed: 1 } as const;
+
+/** Where the land is worked in rows: the land map's own texels, 128 the nothing of the first two. */
+export function rowMap(view: CountryView, map: LandMap): THREE.DataTexture {
+  const data = new Uint8Array(map.w * map.h * 4);
+  for (let k = 0; k < data.length; k += 4) data[k] = data[k + 1] = 128;
+  for (const { pts, kind } of countyPatches(view.world.layout)) {
+    // Along the strip's longest side, as any field is worked.
+    let [dx, dz, most] = [1, 0, 0];
+    for (let k = 0; k < pts.length; k += 2) {
+      const [ex, ez] = [pts[(k + 2) % pts.length]! - pts[k]!, pts[(k + 3) % pts.length]! - pts[k + 1]!];
+      const l = Math.hypot(ex, ez);
+      if (l > most) [dx, dz, most] = [ex / l, ez / l, l];
+    }
+    const inside = new OutlineIndex([pts]);
+    const b = bounds(pts);
+    for (let j = Math.floor((b.minZ - map.box.minZ) / LAND_STEP); j <= Math.ceil((b.maxZ - map.box.minZ) / LAND_STEP); j++) {
+      for (let i = Math.floor((b.minX - map.box.minX) / LAND_STEP); i <= Math.ceil((b.maxX - map.box.minX) / LAND_STEP); i++) {
+        if (i < 0 || j < 0 || i >= map.w || j >= map.h || !inside.contains(map.box.minX + (i + 0.5) * LAND_STEP, map.box.minZ + (j + 0.5) * LAND_STEP)) continue;
+        data.set([Math.round(128 - dz * 127), Math.round(128 + dx * 127), Math.round(ROWS[kind] * 255), 255], (j * map.w + i) * 4);
+      }
+    }
+  }
+  const t = new THREE.DataTexture(data, map.w, map.h, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
 /** The land map as a texture, linear (it is data), mipmapped, clamped at the county's edges. */
 export function landTexture(map: LandMap): THREE.DataTexture {
   const t = new THREE.DataTexture(map.data, map.w, map.h, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -197,6 +227,8 @@ export function landTexture(map: LandMap): THREE.DataTexture {
 export interface LandUniforms {
   uLandMap: { value: THREE.Texture };
   uLandBox: { value: THREE.Vector4 };
+  /** The farmland's rows (rowMap), over the same box. */
+  uRowMap: { value: THREE.Texture };
   uGroundNoise: { value: THREE.Texture };
   /** The scans of bare ground (landScan). */
   uLandScan: { value: THREE.Texture };
@@ -229,6 +261,7 @@ export function shoreMap(view: CountryView): { data: Uint8Array; w: number; h: n
 const LAND_PARS = /* glsl */ `
 uniform sampler2D uLandMap;
 uniform vec4 uLandBox;
+uniform sampler2D uRowMap;
 uniform sampler2D uGroundNoise;
 uniform sampler2D uLandScan;
 uniform sampler2D uShoreMap;
@@ -238,8 +271,8 @@ float landWet = 0.0;
 float lN( vec2 p ) { return texture2D( uGroundNoise, p ).r; }`;
 
 /**
- * The grass: the PBR set's albedo turned by the land map and the noise. On every tier 1 sample of the map, 4 of the noise and 1
- * of the scans, on High 4 more of the noise and 1 more of the scans; by the lake 1 of its map and 1 more of the scans.
+ * The grass: the PBR set's albedo turned by the land map and the noise. On every tier 1 sample of the map, 1 of the rows, 4 of the noise
+ * and 1 of the scans, on High 4 more of the noise and 1 more of the scans; by the lake 1 of its map and 1 more of the scans.
  */
 const LAND_GRASS = /* glsl */ `
 {
@@ -300,6 +333,28 @@ const LAND_GRASS = /* glsl */ `
   float thinned = smoothstep( 0.5, 0.74, fray * 0.55 + ( 1.0 - mid ) * 0.45 + ( dry - 0.5 ) * 0.12 + ( scan.r - 0.5 ) * 0.3 - ( blade - 1.0 ) * 0.14 );
   col = mix( col, soil * 0.74, thinned * 0.72 );
   col = mix( col, soil, dirt );
+  // Farmland, worked in passes: furrows, stubble or the swaths of the last cut, near by, and further off the wider bands that a
+  // tractor's turns leave, each until it is finer than the picture.
+  vec4 rows = texture2D( uRowMap, ( lp - uLandBox.xy ) * uLandBox.zw );
+  vec2 over = ( rows.xy * 255.0 - 128.0 ) / 127.0;
+  float worked = smoothstep( 0.55, 0.95, length( over ) );
+  if ( worked > 0.0 ) {
+    over = normalize( over );
+    float at = dot( lp, over ) + ( mid - 0.5 ) * 0.5;
+    float px = abs( dot( dFdx( lp ), over ) ) + abs( dot( dFdy( lp ), over ) );
+    float plough = smoothstep( 0.7, 0.9, rows.z );
+    float straw = smoothstep( 0.2, 0.4, rows.z ) - plough;
+    float gauge = mix( 1.5, 0.92, max( plough, straw ) );
+    float furrow = sin( at * 6.2832 / gauge ) * ( 1.0 - smoothstep( 0.2, 0.5, px / gauge ) );
+    float swath = sin( at * 6.2832 / 6.0 );
+    swath = clamp( swath * 2.5, -1.0, 1.0 ) * ( 1.0 - smoothstep( 0.25, 0.6, px / 6.0 ) );
+    vec3 field = mix( col, vec3( 0.29, 0.232, 0.115 ) * mix( 0.8, 1.15, fray ) * mix( 1.0, blade, 0.6 ), straw * 0.7 );
+    field *= 1.0 + furrow * ( 0.1 + 0.24 * plough + 0.12 * straw ) + swath * ( 0.12 - 0.05 * plough );
+    // The cut lies in lines to dry.
+    float line = smoothstep( 0.93, 0.99, cos( at * 6.2832 / 6.0 ) + ( fray - 0.5 ) * 0.12 ) * ( 1.0 - smoothstep( 0.3, 1.2, px ) );
+    field = mix( field, vec3( 0.3, 0.262, 0.13 ) * mix( 0.75, 1.2, clump ), line * ( 1.0 - plough ) * ( 1.0 - straw ) * 0.75 );
+    col = mix( col, field, worked );
+  }
   // The forest floor: needles, dark and russet, sparse grass coming through where the trees stand apart.
   float needles = smoothstep( 0.3, 0.75, land.b + ( fray - 0.5 ) * 0.4 ) * ( 1.0 - 0.6 * smoothstep( 0.5, 0.75, mid ) );
   col = mix( col, vec3( 0.15, 0.092, 0.05 ) * mix( 0.8, 1.2, fray ) * scan.b * 2.0 * mix( 1.0, scan2.b * 2.0, 0.5 ), needles * 0.92 );

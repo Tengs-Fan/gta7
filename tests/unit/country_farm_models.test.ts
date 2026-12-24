@@ -112,9 +112,8 @@ describe('the farmhouses, drawn', () => {
 describe('the hedgerows, drawn', () => {
   it('keep their leaves within a few centimetres of their colliders\' sides and ends and a quarter metre of their top', () => {
     const rects = [...farms.hedges, ...L.country.valley.hedges];
-    const [mesh] = meshes('hedgerows');
-    const pos = mesh!.geometry.getAttribute('position');
-    for (let i = 0; i < pos.count; i++) {
+    expect(meshes('hedge-leaves').length).toBeGreaterThan(0);
+    for (const pos of [...meshes('hedgerows'), ...meshes('hedge-leaves')].map((m) => m.geometry.getAttribute('position'))) for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
       expect(pos.getY(i)).toBeLessThanOrEqual(HEDGE_H + 0.25);
@@ -128,7 +127,7 @@ describe('the hedgerows, drawn', () => {
     }
   });
 
-  it('close every pillow, so no open end shows the sky through a hedge', () => {
+  it('close every pillow of their dark core, so no open end shows the sky through a hedge', () => {
     const geo = meshes('hedgerows')[0]!.geometry;
     const pos = geo.getAttribute('position');
     const idx = geo.index!;

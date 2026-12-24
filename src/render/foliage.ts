@@ -11,7 +11,7 @@ import { assets } from './assets';
 import { WIND_AMP_MAX, windMaxDisplacement } from './wind';
 
 type Point = readonly [number, number, number];
-export type BroadleafKind = 'tree' | 'bush' | 'cypress';
+export type BroadleafKind = 'tree' | 'bush' | 'cypress' | 'maple' | 'brush';
 export interface FoliageCluster { readonly scale: Point; readonly at: Point }
 
 // The camera uses these same envelopes and the actual surface vertices below. Keep foliage above
@@ -48,8 +48,41 @@ const BUSH: readonly FoliageCluster[] = [
   { scale: [0.53, 0.42, 0.47], at: [-0.10, 0.42, 0.44] },
 ];
 
+/** How much larger a county tree's trunk and limbs stand than a street tree's (the same model, scaled). */
+export const MAPLE_TRUNK = 1.25;
+/** A ring of `n` masses of leaves of radius `r`, `out` m from the trunk at height `y`, the first at `from` radians, no two at one height. */
+const ring = (n: number, r: number, out: number, y: number, from: number): FoliageCluster[] =>
+  Array.from({ length: n }, (_, k) => {
+    const a = from + (k / n) * Math.PI * 2;
+    return ball(r * (k % 2 ? 0.93 : 1.05), Math.cos(a) * out, y + (k % 3 - 1) * 0.28, Math.sin(a) * out);
+  });
+/**
+ * A field maple, grown in the open with nothing to crowd it: a broad dome from 3 m to 11.5 m, as wide as it is high, on the
+ * street tree's trunk grown by MAPLE_TRUNK. Las Lomas County's trees.
+ */
+const MAPLE: readonly FoliageCluster[] = [
+  ball(2.7, 0, 7.1, 0), ...ring(6, 1.7, 2.3, 4.9, 0.3), ...ring(7, 1.9, 2.55, 6.9, 0.8), ...ring(5, 1.75, 1.45, 8.9, 0.1), ball(1.45, 0.1, 10.1, -0.1),
+];
+/** Brush as it grows up along a field's edge, dogwood and hawthorn and young maples in one thicket: leaves from the ground to 3 m. */
+const BRUSH: readonly FoliageCluster[] = [
+  { scale: [1.35, 1.35, 1.35], at: [0, 1.15, 0] }, { scale: [1.1, 1.1, 1.1], at: [-1.15, 0.9, 0.15] }, { scale: [1.15, 1.15, 1.15], at: [1.1, 0.95, -0.2] },
+  { scale: [1.0, 1.0, 1.0], at: [0.35, 0.85, 0.85] }, { scale: [1.0, 1.0, 1.0], at: [-0.3, 0.85, -0.85] }, { scale: [0.95, 0.95, 0.95], at: [0.45, 2.15, 0.1] }, { scale: [0.85, 0.85, 0.85], at: [-0.6, 1.95, -0.05] },
+];
+const CLUSTERS: Readonly<Record<BroadleafKind, readonly FoliageCluster[]>> = { tree: TREE, bush: BUSH, cypress: CYPRESS, maple: MAPLE, brush: BRUSH };
+
+/**
+ * The dark inside of the county's crowns and thickets, where leaf shades leaf and no sky shows through: one rough ball behind
+ * the cards ([across, up], its middle's height). Without it a crown a street away was a scatter of specks, most of all below
+ * High, whose leaves thin with distance.
+ */
+const CORE: Partial<Record<BroadleafKind, { r: Point; y: number }>> = { maple: { r: [2.3, 2.5, 2.3], y: 6.9 }, brush: { r: [1.25, 0.95, 0.8], y: 0.95 } };
+/** The middle of the leaf atlas's dense clump, which is leaf all over: its centre and half its side, for what is a mass of leaves and no spray. */
+export const LEAF_MASS = { u: 0.752, v: 0.249, r: 0.1 } as const;
+const CORE_VERTICES = 80 * 3;
+const CORE_LEAST = 20 * 3;
+
 export function broadleafClusters(kind: BroadleafKind): readonly FoliageCluster[] {
-  return kind === 'tree' ? TREE : kind === 'cypress' ? CYPRESS : BUSH;
+  return CLUSTERS[kind];
 }
 
 /** The range of prop scales trees and bushes are placed at (world/layout.ts): the cards keep clear of the envelopes for all of them. */
@@ -75,6 +108,8 @@ const BOUGHS: Readonly<Record<BroadleafKind, { more: number; apart: number; wide
   tree: { more: 17, apart: 0.86, wide: [0.62, 1.0], high: [0.42, 0.66] },
   bush: { more: 11, apart: 0.27, wide: [0.24, 0.36], high: [0.18, 0.28] },
   cypress: { more: 14, apart: 0.55, wide: [0.45, 0.65], high: [0.5, 0.75] },
+  maple: { more: 24, apart: 1.35, wide: [1.05, 1.55], high: [0.7, 1.05] },
+  brush: { more: 12, apart: 0.7, wide: [0.55, 0.85], high: [0.4, 0.65] },
 };
 const boughCache = new Map<BroadleafKind, readonly Bough[]>();
 
@@ -90,7 +125,8 @@ export function broadleafBoughs(kind: BroadleafKind): readonly Bough[] {
     const w = rng.range(...wide);
     list.push({ at, scale: [w, rng.range(...high), w * rng.range(0.8, 1.15)], keep });
   };
-  if (kind === 'tree') for (const end of [...TREE_FORKS.flat(), ...TREE_LEADERS]) add(end, true);
+  const grown = kind === 'maple' ? MAPLE_TRUNK : 1;
+  if (kind === 'tree' || kind === 'maple') for (const end of [...TREE_FORKS.flat(), ...TREE_LEADERS]) add(end.map((v) => v * grown) as unknown as Point, true);
   else add(clusters[0]!.at, true);
   for (let tries = 0, n = list.length; list.length < n + more && tries < 6000; tries++) {
     const c = clusters[rng.int(0, clusters.length - 1)]!;
@@ -102,20 +138,20 @@ export function broadleafBoughs(kind: BroadleafKind): readonly Bough[] {
     if (list.some((b) => Math.hypot(b.at[0] - at[0], (b.at[1] - at[1]) * 1.25, b.at[2] - at[2]) < apart * (tries < 3000 ? 1 : 0.8))) continue;
     // Under the crown's shoulder only beside a limb's own: with its neighbours gone it would hang in the air.
     if (kind === 'tree' && at[1] < 5.2 && !list.some((b) => b.keep && Math.hypot(b.at[0] - at[0], b.at[1] - at[1], b.at[2] - at[2]) < 0.92)) continue;
-    add(at, false);
+    add(at, kind === 'brush');
   }
   boughCache.set(kind, list);
   return list;
 }
 
 /** Leaf cards per canopy: each a spray of the atlas on two triangles, drawn from both sides (props.ts leafMaterial). */
-export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 340, bush: 130, cypress: 240 };
+export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 340, bush: 130, cypress: 240, maple: 540, brush: 170 };
 /**
  * The cards a canopy keeps when its batch is far from the camera (PropsView's distance level): the first of the list,
  * which mixes rim and body cards. Past 60 m a card is a few pixels, and the coverage boost (FOLIAGE_COVERAGE) keeps
  * the crown as full as the near one: High's alone, which has the boost, draws this model.
  */
-export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 140, bush: 70, cypress: 140 };
+export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 140, bush: 70, cypress: 140, maple: 130, brush: 52 };
 
 /** The atlas: three open sprays (tiles 0-2) and a dense round clump (tile 3) in a 2x2 grid; [u0, v0, u1, v1] with v up. */
 const PAD = 0.004;
@@ -210,13 +246,16 @@ export function scaledLeaves(g: THREE.BufferGeometry, x: number, y: number, z: n
   return g.scale(x, y, z);
 }
 
+/** A leaf card's half side (m), from the smallest to the largest. */
+const CARD_HALF: Readonly<Record<BroadleafKind, readonly [number, number]>> = { tree: [0.46, 0.66], cypress: [0.33, 0.47], bush: [0.22, 0.32], maple: [0.66, 0.98], brush: [0.42, 0.64] };
+
 const broadleafCache = new Map<BroadleafKind, { geometry: THREE.BufferGeometry; samples: number[]; cards: number }>();
 
 function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; samples: number[]; cards: number } {
   const cached = broadleafCache.get(kind);
   if (cached) return cached;
   const clusters = broadleafClusters(kind);
-  const rng = new Rng(kind === 'bush' ? 4412 : 4411);
+  const rng = new Rng(kind === 'bush' || kind === 'brush' ? 4412 : 4411);
   const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [], lobe: number[] = [];
   const push = (p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, shade: number, warm: number, ci: number): void => {
     pos.push(p.x, p.y, p.z);
@@ -229,11 +268,38 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
   // every fifth is the rim's: smaller open sprays near the clusters' surface, standing out from it (their face across
   // the radius rather than along it), so a crown's outline seen from any side breaks into sprays of leaves.
   const boughs = broadleafBoughs(kind);
+  const core = CORE[kind];
+  if (core) {
+    // First of all, so that the far model, which is the list's beginning, keeps it: the whole one, then the few faces of the
+    // least model (least), which is drawn from there on and lies inside the whole one in the others.
+    for (const [faces, size] of [[1, 1], [0, 0.94]] as const) {
+      const g = new THREE.IcosahedronGeometry(1, faces);
+      const p = g.getAttribute('position');
+      const v = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i);
+        const r = (0.88 + 0.16 * Math.sin(v.x * 5 + 1.3) * Math.sin(v.z * 4.3 - v.y * 3.1)) * size;
+        // Brush is as thick at the ground as higher up, and stands on it all round.
+        const low = kind === 'brush' && v.y < 0;
+        const foot = low ? 1 / Math.max(0.55, Math.hypot(v.x, v.z)) : 1;
+        const y = low ? Math.max(-1.15, v.y * 2.6) : v.y;
+        pos.push(v.x * foot * core.r[0] * r, core.y + y * core.r[1] * (low ? 1 : r), v.z * foot * core.r[2] * r);
+        nrm.push(v.x, v.y, v.z);
+        // Each of its faces a piece of the clump, turned its own way.
+        const turn = (i % 3) * 2.094 + Math.floor(i / 3) * 1.7;
+        uv.push(LEAF_MASS.u + Math.cos(turn) * LEAF_MASS.r, LEAF_MASS.v + Math.sin(turn) * LEAF_MASS.r);
+        const light = 0.46 + 0.2 * v.y;
+        col.push(light, light, light * 0.9);
+        lobe.push(0, 0, 0, -1);
+      }
+      g.dispose();
+    }
+  }
   const volume = boughs.map(({ scale }) => (scale[0] * scale[1] * scale[2]) ** 0.75);
   const total = volume.reduce((a, b) => a + b, 0);
   // A card's half side: large enough that the cards cover a crown thickly (half their area again over 140 and 72 cards
   // of 0.28-0.41 and 0.17-0.26 m) within the triangle budget of a tree drawn hundreds of times a street.
-  const half = kind === 'tree' ? [0.46, 0.66] : kind === 'cypress' ? [0.33, 0.47] : [0.22, 0.32];
+  const half = CARD_HALF[kind];
   // The crown's height, for its shading: a crown is darker underneath, where the leaves above shade it.
   const bottom = Math.min(...clusters.map(({ at, scale }) => at[1] - scale[1]));
   const top = Math.max(...clusters.map(({ at, scale }) => at[1] + scale[1]));
@@ -322,6 +388,12 @@ export function broadleafGeometry(kind: BroadleafKind): THREE.BufferGeometry {
 export function broadleafSamples(kind: BroadleafKind): readonly number[] {
   return broadleaf(kind).samples;
 }
+
+/** Leaf cards of the county's crowns a couple of hundred metres off, where there are hundreds in view and the dark inside is most of what shows. */
+const LEAF_CARDS_LEAST = { maple: 80, brush: 16 } as const;
+/** What is drawn of a broadleafGeometry far off, its dark inside with the first of its leaves, and farther (`least`; a `core` of it is the inside alone): its first vertex and how many. */
+export const farVertices = (kind: 'maple' | 'brush', least: boolean | 'core' = false): [number, number] =>
+  least ? [CORE_VERTICES, CORE_LEAST + (least === 'core' ? 0 : LEAF_CARDS_LEAST[kind] * CARD_VERTICES)] : [0, CORE_VERTICES + CORE_LEAST + LEAF_CARDS_FAR[kind] * CARD_VERTICES];
 
 /** Manifest id of the leaf atlas. */
 export const LEAF_ATLAS_ID = 'tex.leaf_atlas.albedo';

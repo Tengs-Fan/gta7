@@ -8,7 +8,7 @@ import { assets } from '../assets';
 import { onCountyGrass } from '../../world/country';
 import { hashInts, mkRect, rectContains, type Rect } from '../../world/layout';
 import { swayOnWind } from './lake';
-import { LAND_STEP, type LandMap } from './land';
+import { LAND_STEP, SHOULDER, type LandMap } from './land';
 import { COLUMNS, FLOWERS, meadowSheet, ROWS, WEEDS } from './meadowSheet';
 import { uprightSheet } from './woods';
 import type { WindUniforms } from '../props';
@@ -79,7 +79,7 @@ export class Meadow {
       for (let k = 1; k < nodes.length; k++) {
         const a = view.world.roads.nodes[nodes[k - 1]!]!;
         const b = view.world.roads.nodes[nodes[k]!]!;
-        this.lanes.push([a.x, a.z, b.x, b.z, road.width / 2 + 1]);
+        this.lanes.push([a.x, a.z, b.x, b.z, road.width / 2 + SHOULDER + 0.4]);
       }
     }
     const sheet = assets.texture(TUFTS_ID);

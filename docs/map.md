@@ -300,6 +300,11 @@ The HUD and the scanner name the plot you are in, or Les Collines County.
   Rectangles alone make a stepped shore, so `countryFloor` rounds the lake's: within its box (`Country.lake`) the water is the holes opened by a 10 m disc (the farthest any point within 10 m of a place is from the land, less 10 m: 18 samples stand for the disc), which keeps every straight shore and every metre of land where the rectangles put it and fills the water's corners and its steps' treads in, with a lake's wandering line.
   An inlet or a bay narrower than 36 m would close up in it, so none is.
   The sea's shelf falls away from the county's land with the lake filled in (`Country.shelf`, 14 rectangles, the shader's whole loop), as the lake has no shelf to fall off; the shelter map seeds the holes, so no swell reaches it.
+- **The brush**, drawn only (`src/world/country/brush.ts`), grows on the Lakefront and the Bend along the backs and sides of the strips of farmland, behind the farms, in copses on Coyote Ridge, along the top of the shore and here and there in the open: about 4,900 thickets, one in seven of them a young tree.
+  It is worked out from the layout on its own hash and is no prop and no collider: nothing the simulation knows of, as the wild scrub's bushes have no collider either, so a car goes through it.
+  It keeps 21 m from a road's middle line (30 m on the side of a field that faces the road), 75 m from Lake Collines, and clear of the drives, the signs, the oddities and the lanes.
+- **The county's trees are maples** there (`Prop.maple`, set at the end of `generateCity`): the same trees on the same colliders, drawn half as large again with a crown of their own, and `foliageSpheres` and `foliagePoints` know it, so the camera keeps clear of what is drawn.
+- **The curves are drawn as arcs** (`render/country/roads.ts`), up to 0.6 m outside the chords the lanes and the road's collision run along.
 - **Reflector posts**, drawn only, stand every 25 m along both edges of every county road on the land, clear of the junctions, of the fire road's turn-off and its crossing of the Pass Road, of the drives into the farms, the drive-in and Gravel Gulch, and of Dry Creek.
 
 **Lake Collines and Pinewood.**

@@ -8,13 +8,13 @@ import { landScan } from './land';
 const DIRT = /* glsl */ `
 {
   vec2 dp = vDirt.xz;
-  vec3 d1 = texture2D( uLandScan, dp / 3.4 ).rgb;
+  vec3 d1 = texture2D( uLandScan, dp / 3.4 * uDirtTone.w ).rgb;
   vec3 d2 = texture2D( uLandScan, dp.yx / 13.7 ).rgb;
   float dBroad = texture2D( uLandScan, dp / 41.0 + 0.3 ).r * 2.0;
   float worn = smoothstep( 0.55, 1.35, dBroad * mix( 1.0, d2.b * 2.0, 0.4 ) );
   vec3 loose = vec3( 0.185, 0.138, 0.095 ) * d1.r * 2.0;
   vec3 packed = vec3( 0.29, 0.232, 0.168 ) * mix( 1.0, d1.b * 2.0, 0.55 );
-  diffuseColor.rgb = mix( loose, packed, worn ) * mix( 1.0, d2.r * 2.0, 0.45 );
+  diffuseColor.rgb = mix( loose, packed, worn ) * mix( 1.0, d2.r * 2.0, 0.45 ) * uDirtTone.rgb;
 }`;
 
 /** How far (m) a pad's dirt is trodden out over the grass round it. */
@@ -23,19 +23,20 @@ export const SPILL = 1.3;
 const FRAY = /* glsl */ `
 if ( gRect() < - ${SPILL.toFixed(2)} * smoothstep( 0.28, 0.72, gN( vDirt.xz * 0.19 + 0.4 ) * 0.62 + gN( vDirt.xz * 0.83 + 0.1 ) * 0.38 ) ) discard;`;
 
-/** Lays the scan over a dirt material's own picture; without the scan the material is left as it was. `spill`: it has pads trodden out past their edges (kit.ts pad: they need the ground's patch and its aGround). */
-export function withDirtScan<T extends THREE.MeshStandardMaterial>(mat: T, spill = false): T {
+/** Lays the scan over a dirt material's own picture; without the scan the material is left as it was. `spill`: it has pads trodden out past their edges (kit.ts pad: they need the ground's patch and its aGround). `tone`: what its colours are multiplied by, for a dirt that is stone, and how much finer its grain is. */
+export function withDirtScan<T extends THREE.MeshStandardMaterial>(mat: T, spill = false, tone: readonly [number, number, number, number] = [1, 1, 1, 1]): T {
   if (!assets.texture('tex.land.orm')) return mat;
   const prior = mat.onBeforeCompile.bind(mat);
   const key = mat.customProgramCacheKey.bind(mat);
   mat.onBeforeCompile = (shader, renderer) => {
     prior(shader, renderer);
     shader.uniforms.uLandScan = { value: landScan() };
+    shader.uniforms.uDirtTone = { value: new THREE.Vector4(...tone) };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vDirt;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvDirt = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uLandScan;\nvarying vec3 vDirt;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uLandScan;\nuniform vec4 uDirtTone;\nvarying vec3 vDirt;')
       .replace('#include <map_fragment>', `#include <map_fragment>\n${DIRT}${spill ? FRAY : ''}`);
   };
   mat.customProgramCacheKey = () => `${key()}|gta7-dirt-scan${spill ? '-spill' : ''}`;
