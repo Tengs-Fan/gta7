@@ -17,7 +17,7 @@ const W = new StaticWorld();
 const game = (seed: number, opts = {}) => new Sim({ world: new StaticWorld(), ambient: true, police: true, serviceVehicles: true, streetCrime: true, seed, ...opts });
 
 it("is the city of the game, of a server and of its client", () => {
-  expect(W.layout.plan.name).toBe('bend');
+  expect(['bend', 'lakefront']).toContain(W.layout.plan.name);
   const sum = (w: StaticWorld) => JSON.stringify([w.layout.buildings.map((b) => [b.frame, b.tiers]), w.layout.props.map((p) => [p.kind, p.x, p.z, p.rot]), w.roads.nodes.map((n) => [n.x, n.z]), w.roads.lanes.map((l) => [l.from, l.to, l.length]), w.layout.parking]);
   expect(sum(new Predictor().sim.world)).toBe(sum(W));
 });

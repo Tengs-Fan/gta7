@@ -10,13 +10,12 @@ import { neutralInput } from '../../src/sim/input';
 import { Sim } from '../../src/sim/sim';
 import { type Lane, laneAlong, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
-import { streetPlan } from '../../src/world/streetPlan';
-import { GRID_PLAN } from '../../src/world/streets';
+import { planByName } from '../../src/world/plans';
 import { arg, DT, f1, mean } from './common';
 
 const plan = arg('plan', 'bend');
 const count = Number(arg('lanes', '12'));
-const world = new StaticWorld(undefined, plan === 'bend' ? streetPlan() : GRID_PLAN);
+const world = new StaticWorld(undefined, planByName(plan));
 
 /** Where in its middle part (30 m from its start, 45 m from its end) a lane turns most within 24 m, and by how much. */
 function bend(l: Lane): { s: number; by: number } {

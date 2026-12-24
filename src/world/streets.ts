@@ -91,6 +91,8 @@ export interface StreetPlan {
   beach?: Beach;
   /** The blocks' private drives, each from its street into the block its circle lies in. */
   drives?: readonly PlanDrive[];
+  /** Hillcrest Green's hill: its half axes, how far out its top is level, and its height (m). */
+  hill?: { rx: number; rz: number; plateau: number; height: number };
   /** How far (m) from the canal's middle the blocks begin: green banks between them and the water. At the water when left out. */
   valley?: number;
   /** Steel arches over the bridges by which the horizontal street `j` crosses the canal: half their span (m) and how high they rise over the deck. */
