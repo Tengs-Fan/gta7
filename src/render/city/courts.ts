@@ -4,7 +4,7 @@
 
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
-import { toWorld } from '../../world/frame';
+import { IDENTITY, toWorld } from '../../world/frame';
 import { BALL, BINS, LINES, PLOTS, plotRects, UNIT, type Court } from '../../world/courts';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import { bar } from './promenade';
@@ -192,6 +192,8 @@ export function drawCourts(h: HouseBuilders, courts: readonly Court[]): void {
 /** The garden plots: boards round soil, a row of its own kind in each. */
 export function drawPlots(courts: readonly Court[], beds: FlowerBeds, things: LodBatch): void {
   const kinds = Object.values(PLANTS);
+  // The promenade's things are in the batch already, where they stand.
+  things.stand(IDENTITY);
   for (const c of courts) {
     if (c.use !== 'plots') continue;
     const rng = new Rng(c.seed);

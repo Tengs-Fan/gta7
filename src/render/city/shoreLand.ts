@@ -172,7 +172,7 @@ const CELL = 2;
 /** Where a rocky shore's lawn begins, m out from the ring road's pavement: past the cycle path and its band of setts. */
 const LAWN_FROM = 12.8;
 /** Behind a quay the promenade gives way to lawn this far out, short of the water by this much. */
-const DEEP = { from: 26, short: 9 } as const;
+export const DEEP = { from: 26, short: 9 } as const;
 /** Farther than this (m) from any quay there is no promenade to pave, only the park: the middle of Azura Point. */
 const INLAND = 30;
 /** Paving past the reach of any kerb. */

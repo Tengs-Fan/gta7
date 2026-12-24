@@ -4,6 +4,7 @@
 import { expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { CityView } from '../../src/render/city';
+import { promenadePlan } from '../../src/render/city/promenade';
 import { beachX, shoreLand } from '../../src/render/city/shoreLand';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { lakePlan } from '../../src/world/lakePlan';
@@ -117,4 +118,25 @@ it.each([['the straight grid', null], ['the plan', streetPlan()], ['the Lakefron
     }
   });
   expect([...over]).toEqual([]);
+});
+
+it.each([['the plan', streetPlan()], ['the Lakefront', lakePlan()]] as const)('the kerb of every bed of the promenade stands round its bed on %s', (_, plan) => {
+  const world = new StaticWorld(undefined, plan);
+  const group = new CityView(world).group;
+  group.updateMatrixWorld(true);
+  const at = new Set<string>();
+  const key = (x: number, z: number) => `${Math.round(x * 10)} ${Math.round(z * 10)}`;
+  const p = new THREE.Vector3();
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || o.name !== 'promenade-things') return;
+    const pos = o.geometry.getAttribute('position');
+    for (let k = 0; k < pos.count; k++) {
+      p.fromBufferAttribute(pos, k).applyMatrix4(o.matrixWorld);
+      at.add(key(p.x, p.z));
+    }
+  });
+  const { panels } = promenadePlan(world);
+  expect(panels.length).toBeGreaterThan(20);
+  const lost = panels.flatMap(({ band: b }) => [b.near, b.far].map((d) => b.line.at(b.from, d))).filter((c) => ![-0.1, 0, 0.1].some((x) => [-0.1, 0, 0.1].some((z) => at.has(key(c.x + x, c.z + z)))));
+  expect(lost.map((c) => `${c.x.toFixed(1)} ${c.z.toFixed(1)}`)).toEqual([]);
 });
