@@ -111,6 +111,24 @@ it('draws the way to a place along the streets where they bend, not across the h
   expect(bent).toBeGreaterThan(100);
 });
 
+describe('the traffic lights', () => {
+  it('stand at every approach of a junction that has them, on dry ground off the road, at a bridge head too', () => {
+    const { roads } = new Sim({ world: W });
+    const lights = W.layout.props.filter((p) => p.kind === 'signal');
+    const missing: string[] = [];
+    for (const l of roads.lanes) {
+      const node = roads.nodes[l.to]!;
+      if (node.signal && !lights.some((p) => p.node === node.id && p.dir === l.dir)) missing.push(`${node.id} from ${l.dir}`);
+    }
+    expect(missing).toEqual([]);
+    for (const p of lights) {
+      expect(W.waterDepth(p.x, p.z), `${p.node} ${p.dir}`).toBeLessThan(0);
+      expect(W.isOnRoad(p.x, p.z), `${p.node} ${p.dir}`).toBe(false);
+      expect(Math.abs(W.groundHeight(p.x, p.z) - p.y), `${p.node} ${p.dir}`).toBeLessThan(0.02);
+    }
+  });
+});
+
 describe('the gangs', () => {
   it('meet somewhere: a war breaks out where their turfs touch, each on his own side', () => {
     const borders = turfBorders(W.layout);
