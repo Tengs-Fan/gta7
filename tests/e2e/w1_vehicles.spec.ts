@@ -48,6 +48,8 @@ test.describe('wave 1 vehicles', () => {
           const g = (window as Api).__gta7;
           const R = g.game.renderer;
           R.setQuality(tier);
+          // The game stands still until the new tier's shaders are there.
+          while (g.state().render.shadersLeft) await new Promise((res) => requestAnimationFrame(res));
           const c = R.cameraCtl;
           for (let k = 0; k < 30; k++) {
             c.orbitYaw = 2.4;
@@ -120,6 +122,8 @@ test.describe('wave 1 vehicles', () => {
           const g = (window as Api).__gta7;
           const R = g.game.renderer;
           R.setQuality(tier);
+          // The game stands still until the new tier's shaders are there.
+          while (g.state().render.shadersLeft) await new Promise((res) => requestAnimationFrame(res));
           const views = (R as unknown as { vehicleViews: Map<number, { kind: string; group: { visible: boolean; position: { y: number } }; swell?: unknown }> }).vehicleViews;
           const c = R.cameraCtl;
           let lo = Infinity;

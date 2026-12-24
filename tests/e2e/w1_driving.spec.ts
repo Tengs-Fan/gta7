@@ -221,6 +221,8 @@ test.describe('wave 1 driving', () => {
         const g = (window as Api).__gta7;
         const R = g.game.renderer;
         R.setQuality(tier);
+        // The game stands still until the new tier's shaders are there.
+        while (g.state().render.shadersLeft) await new Promise((res) => requestAnimationFrame(res));
         const v = g.sim.player.vehicle;
         v.health = v.spec.health;
         v.burning = false;

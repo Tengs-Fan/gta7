@@ -31,6 +31,8 @@ test.describe('wave 1 boat wake', () => {
           const g = (window as Api).__gta7;
           const R = g.game.renderer;
           R.setQuality(tier);
+          // The game stands still until the new tier's shaders are there.
+          while (g.state().render.shadersLeft) await new Promise((res) => requestAnimationFrame(res));
           const boat = g.sim.vehicles.find((v: { id: number }) => v.id === id)!;
           // Each run starts from the berth: seven in a row are longer than the harbour.
           Object.assign(boat.pos, { x, z });

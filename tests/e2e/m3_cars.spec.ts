@@ -173,7 +173,8 @@ test.describe('GTA 7 mission 3 cars', () => {
     });
     await page.waitForTimeout(1000);
     await page.evaluate(() => (window as Api).__lose.restoreContext());
-    await page.waitForFunction(() => (window as Api).__gta7.state().render.calls > 0, null, { timeout: 20_000 });
+    await page.waitForFunction(() => !(window as Api).__gta7.game.contextLost && (window as Api).__gta7.state().render.calls > 0, null, { timeout: 20_000 });
+    await shadersBuilt(page);
     await page.waitForTimeout(2500);
     const after = await partCensus(page);
     expect(after.inView).toBe(before.inView);

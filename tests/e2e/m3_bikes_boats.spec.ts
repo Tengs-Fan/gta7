@@ -186,6 +186,7 @@ test.describe('mission 3 bikes and boats', () => {
         const cycles = [];
         for (const tier of ['high', 'low', 'high', 'low', 'high']) {
           R.setQuality(tier);
+          while (g.state().render.shadersLeft) ${frame}
           for (let k = 0; k < 30; k++) ${frame}
           const m = R.renderer.info.memory;
           cycles.push({ tier, geometries: m.geometries, textures: m.textures, drawn: drawn(), programs: g.state().render.programs });
@@ -203,6 +204,8 @@ test.describe('mission 3 bikes and boats', () => {
         while (g.game.contextLost && performance.now() - t0 < 4000) ${frame}
         for (let k = 0; k < 10; k++) ${frame}
         const back = (performance.now() - t0) / 1000;
+        while (g.state().render.shadersLeft) ${frame}
+        ${frame}
         // The game comes back paused (Game.onContextRestored): drawn, with the world still.
         const drawnPaused = drawn();
         g.game.resume();
