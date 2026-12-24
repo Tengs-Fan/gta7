@@ -2,14 +2,15 @@
 
 import { describe, expect, it } from 'vitest';
 import { makeContact, obbVsObb, type OBB } from '../../src/core/collision';
-import { PED_INSET, SIDEWALK_W } from '../../src/world/constants';
-import { inPlanRect, localX, rectCentre, type Frame } from '../../src/world/frame';
+import { CURB_H, PED_INSET, SIDEWALK_W } from '../../src/world/constants';
+import { IDENTITY, inPlanRect, localX, rectCentre, type Frame } from '../../src/world/frame';
 import type { Rect } from '../../src/world/layout';
 import { carsAt } from '../../src/world/monorail';
 import { nearestOnLine } from '../../src/world/outline';
 import { laneDist, laneX, laneZ } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { streetPlan } from '../../src/world/streetPlan';
+import { bluffRise, CORE_COVER, CORE_INSET, lookoutRail, riseAt, terrainCores } from '../../src/world/terrain';
 import { BENT_PLAN } from '../support/bentPlan';
 
 const box = (f: Frame, r: Rect, by = 0): OBB => ({ ...rectCentre(f, r), hw: (r.maxX - r.minX) / 2 + by, hl: (r.maxZ - r.minZ) / 2 + by, h: f.rot });
@@ -151,5 +152,38 @@ describe.each([BENT_PLAN, streetPlan()])('a city that bends: $name', (plan) => {
       }
     }
     expect(bad.slice(0, 10)).toEqual([]);
+  });
+
+  it("raises Azura Point as a hill in its coast's own shape: no wall but a low scarp by the sea, the lighthouse on its level top", () => {
+    const hill = bluffRise(L.rises);
+    const q = hill.bounds;
+    const up = (x: number, z: number) => riseAt(L.rises, x, z);
+    const dry = (x: number, z: number) => W.waterDepth(x, z) <= 0;
+    let steepest = 0;
+    let scarp = 0;
+    let shore = 0;
+    for (let x = q.minX; x < q.maxX; x += 1) {
+      for (let z = q.minZ; z < q.maxZ; z += 1) {
+        if (!dry(x, z)) continue;
+        const edge = !dry(x + 1, z) || !dry(x, z + 1) || !dry(x - 1, z) || !dry(x, z - 1);
+        if (edge) scarp = Math.max(scarp, up(x, z));
+        else steepest = Math.max(steepest, Math.hypot(up(x + 1, z) - up(x, z), up(x, z + 1) - up(x, z)));
+        if (edge) shore++;
+        if (W.isOnRoad(x, z)) expect(up(x, z), `on the road at ${x}, ${z}`).toBeLessThan(1e-6);
+      }
+    }
+    expect(shore).toBeGreaterThan(100);
+    expect(steepest).toBeLessThan(0.7);
+    expect(scarp).toBeLessThan(2.6);
+    const light = L.props.find((p) => p.kind === 'lighthouse')!;
+    const rail = lookoutRail(L);
+    const point = L.headlands.find((h) => h.name === 'Azura Point')!;
+    // The tests' own plan has a point too short for a level top.
+    if (plan !== BENT_PLAN) for (const [x, z] of [[light.x - 9, light.z - 7], [light.x + 9, light.z + 11], [rail.minX, rail.minZ], [rail.maxX, rail.minZ]] as const) expect(up(x, z), `the top at ${x}, ${z}`).toBeCloseTo(hill.height, 3);
+    for (let z = light.z + 12; z < point.box!.maxZ; z += 1) expect(Math.abs(up(light.x, z + 1) - up(light.x, z)), `the path at ${z}`).toBeLessThan(0.21);
+    // Smuggler's Key, which reaches into the hill's box, lies flat.
+    const key = L.headlands.find((h) => h.name === "Smuggler's Key")!;
+    for (const r of key.rects) for (const [x, z] of over(IDENTITY, r, 4)) expect(up(x, z)).toBe(0);
+    for (const c of terrainCores([hill])) for (const [x, z] of over(IDENTITY, { minX: c.minX - CORE_INSET, minZ: c.minZ - CORE_INSET, maxX: c.maxX + CORE_INSET, maxZ: c.maxZ + CORE_INSET }, 2)) expect(CURB_H + up(x, z)).toBeGreaterThan(c.y1 + CORE_COVER - 1e-3);
   });
 });
