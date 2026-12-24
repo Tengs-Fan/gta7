@@ -6,6 +6,7 @@ import { CURB_H, SIDEWALK_W } from './constants';
 import { frameAt, inPlanRect, localX, localZ, planRect, rectCentre, type Frame, type PlanRect } from './frame';
 import { addProp, hashInts, type Block, type CityLayout, type Rect } from './layout';
 import { insetLoop, lineLength, OutlineIndex, pointAt } from './outline';
+import { yardOn } from './yards';
 
 /** A raised bed: its edge on the sidewalk, `STEP` m apart, each spot with the unit direction into the block and the bed's depth (m) there. */
 export interface WedgeBed {
@@ -31,6 +32,9 @@ export interface Wedges {
   trees: Array<{ x: number; z: number; seed: number }>;
   /** Benches and bins on the paving at the blocks' slanted corners, props as well; a bench looks along (sin rot, cos rot). */
   seats: Array<{ kind: 'bench' | 'bin'; x: number; z: number; rot: number }>;
+  /** The lawns' bushes, props as well, and the bays the big car parks get in their middle (yards.ts). */
+  bushes: Array<{ x: number; z: number; seed: number }>;
+  bays: Array<{ x: number; z: number; heading: number }>;
 }
 
 export const STEP = 0.5;
@@ -59,7 +63,7 @@ const TIP = 5;
 const LOOK = 14;
 
 const plans = new WeakMap<CityLayout, Wedges>();
-const NONE: Wedges = { beds: [], hedges: [], racks: [], trees: [], seats: [] };
+const NONE: Wedges = { beds: [], hedges: [], racks: [], trees: [], seats: [], bushes: [], bays: [] };
 
 /** What layWedges put on this layout. */
 export function wedgesOf(L: CityLayout): Wedges {
@@ -167,7 +171,7 @@ function behind(L: CityLayout, b: Block): Behind {
 
 /** The wedges of a layout: a bed or a hedge along every stretch of kerb with room behind it. */
 export function wedges(L: CityLayout): Wedges {
-  const out: Wedges = { beds: [], hedges: [], racks: [], trees: [], seats: [] };
+  const out: Wedges = { beds: [], hedges: [], racks: [], trees: [], seats: [], bushes: [], bays: [] };
   const grown = L.props.filter((p) => p.kind === 'tree' || p.kind === 'palm');
   for (const b of L.blocks) {
     // The parks and the attractions are laid out to their edges, and the docks' yards stay bare.
@@ -291,16 +295,36 @@ export function wedges(L: CityLayout): Wedges {
     }
     closeBed(kerb.length, false);
     closeHedge();
+    // The yards behind the rows, each patch clear of those before it. Missions keep the lots they use and the ways by a place's building.
+    const kept = [...Object.values(L.sites ?? {}).map((q) => planRect(q.frame, q)), ...L.buildings.filter((q) => q.special).map((q) => planRect(q.frame, q.rect))];
+    const taken: Array<[number, number, number]> = [];
+    const open = (x: number, z: number, by: number, off: number) =>
+      free(x, z, by) && clear(x, z, off) && !kept.some((q) => inPlanRect(q.frame, q, x, z, 6)) && !taken.some(([px, pz, r]) => Math.hypot(px - x, pz - z) < r + by);
+    for (const g of L.ground) {
+      const c = rectCentre(g.frame, g.rect);
+      if (!inner.contains(c.x, c.z)) continue;
+      const y = yardOn(g.frame, g.rect, g.kind, STEP, open);
+      const before = out.trees.length;
+      for (const t of y.trees) plantTree(t.x, t.z, t.seed);
+      out.beds.push(...y.beds);
+      out.bushes.push(...y.bushes);
+      out.seats.push(...y.seats);
+      out.bays.push(...y.bays);
+      for (const t of out.trees.slice(before)) taken.push([t.x, t.z, 1]);
+      for (const q of y.beds) for (const p of q.line) taken.push([p.x + (p.nx * p.deep) / 2, p.z + (p.nz * p.deep) / 2, 1.5]);
+    }
   }
   return out;
 }
 
-/** Lays a layout's wedges: their trees, benches and bins are props from here on, after every other. The generator's last step on a bent plan. */
+/** Lays a layout's wedges: their trees, benches, bins and bushes are props from here on, their bays parking spots, after every other. The generator's last step on a bent plan. */
 export function layWedges(L: CityLayout): Wedges {
   const w = wedges(L);
   plans.set(L, w);
   for (const t of w.trees) addProp(L, 'tree', t.x, t.z, (t.seed % 628) / 100, 0.75 + ((t.seed >>> 9) % 26) / 100);
   for (const s of w.seats) addProp(L, s.kind, s.x, s.z, s.rot, 1);
+  for (const t of w.bushes) addProp(L, 'bush', t.x, t.z, (t.seed % 628) / 100, 0.8 + ((t.seed >>> 9) % 40) / 100);
+  L.parking.push(...w.bays);
   return w;
 }
 
