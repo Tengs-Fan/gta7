@@ -2,8 +2,8 @@
 // before it, a porch with steps, sash windows, and one of three gables with painted bargeboards. The walls are the street kit's
 // bricks and its windows, the rest goes into the houses' roofs and trim, so a row adds no kind of draw.
 
-import { inFrom, GARDEN, type Gabled } from '../../world/gables';
-import { hashInts, type Building, type Rect } from '../../world/layout';
+import { BOUND_HIGH, DOOR_IN, GARDEN, gardenOf, inFrom, type Gabled } from '../../world/gables';
+import { hashInts, type Building, type Rect, type Side } from '../../world/layout';
 import { tierWalls, wallPoint, type TierWallFrame } from '../cityArchitecture';
 import type { GeoBuilder, RGB } from '../geo';
 import { scaleRgb } from '../geo';
@@ -21,6 +21,9 @@ const PAINTS: readonly RGB[] = [[0.72, 0.68, 0.56], [0.72, 0.68, 0.56], [0.78, 0
 /** What a painted house is painted, as it comes out (linear), and what the buff brick under it reflects. */
 const WALL_PAINTS: readonly RGB[] = [[0.56, 0.54, 0.48], [0.13, 0.18, 0.21], [0.25, 0.3, 0.22], [0.52, 0.44, 0.29], [0.3, 0.3, 0.29]];
 const BUFF: RGB = [0.36, 0.3, 0.225];
+/** On the streets' red brick: a century of soot, darker and browner. */
+export const OLD_RED: RGB = [0.66, 0.74, 0.8];
+const ONE: RGB = [1, 1, 1];
 const STONE: RGB = [0.42, 0.38, 0.31];
 const STEP: RGB = [0.4, 0.39, 0.36];
 const IRON: RGB = [0.03, 0.032, 0.034];
@@ -39,8 +42,6 @@ const BAY = { in: 0.4, w: 3.05, out: 0.78, cant: 0.72 } as const;
 /** Behind the front wall: the ridge of a roof along the street. */
 const RIDGE_IN = 4.4;
 const RAKE = 0.32;
-/** The door's middle from the house's edge. */
-const DOOR_IN = 1.22;
 
 /** A house's own number 0..1 for choice `k`. */
 const own = (b: Building, k: number) => hashInts(b.id, k, 0x6ab1) / 4294967296;
@@ -49,7 +50,10 @@ const pick = <T>(b: Building, k: number, l: readonly T[]): T => l[Math.floor(own
 /** The wall a gabled house is drawn in, as a multiple of its brick. */
 export function gabledColor(b: Building): RGB {
   const shade = 0.88 + 0.2 * own(b, 1);
-  if (!b.gabled!.painted) return [shade, shade * (0.97 + 0.05 * own(b, 2)), shade * (0.95 + 0.08 * own(b, 3))];
+  if (!b.gabled!.painted) {
+    const c = b.gabled!.wall === 0 ? OLD_RED : ONE;
+    return [c[0] * shade, c[1] * shade * (0.97 + 0.05 * own(b, 2)), c[2] * shade * (0.95 + 0.08 * own(b, 3))];
+  }
   const p = pick(b, 4, WALL_PAINTS);
   return [(p[0] / BUFF[0]) * shade, (p[1] / BUFF[1]) * shade, (p[2] / BUFF[2]) * shade];
 }
@@ -149,8 +153,35 @@ function porch(h: HouseBuilders, walls: Walls, wl: Frame, s: number, y0: number,
   bargeboards(h.trim, wl, s, reach, y, top, PORCH + 0.17, paint, sawn, false);
 }
 
+/** What stands round a front garden: railings on a kerb of stone, or a low wall under a coping; the hedges are the wedges'. */
+function gardenBounds(h: HouseBuilders, walls: Walls, b: Building): void {
+  const garden = gardenOf(b);
+  if (garden?.bound !== 'iron' && garden?.bound !== 'brick') return;
+  const y0 = b.tiers[0]!.y0;
+  const top = y0 + BOUND_HIGH[garden.bound];
+  for (const [ax, az, bx, bz] of garden.lines) {
+    const len = Math.hypot(bx - ax, bz - az);
+    const f: Frame = { side: 'S', x0: ax, z0: az, ux: (bx - ax) / len, uz: (bz - az) / len, len, u: 0 };
+    if (garden.bound === 'brick') {
+      walls.pier(f, 0, len, -0.11, 0.11, y0 - 0.02, top - 0.07);
+      slab(h.trim, f, -0.03, len + 0.03, -0.15, 0.15, top - 0.07, top, STONE, true);
+    } else {
+      slab(h.trim, f, 0, len, -0.09, 0.09, y0 - 0.02, y0 + 0.12, STEP);
+      ironFace(h.iron, 'pickets', wallPoint(f, 0, 0, y0 + 0.12), wallPoint(f, len, 0, y0 + 0.12), wallPoint(f, len, 0, top), wallPoint(f, 0, 0, top), IRON);
+      for (const s of [0.03, len - 0.03]) slab(h.trim, f, s - 0.03, s + 0.03, -0.03, 0.03, y0, top + 0.1, IRON);
+    }
+  }
+}
+
+/** A side no house stands against. */
+export interface OpenEnd {
+  side: Side;
+  /** Kept bare for a painted advertisement (ghostSigns.ts). */
+  advert: boolean;
+}
+
 /** Everything of a gabled house but its shop front and its door leaf. `facing`: its brick's batch. */
-export function drawGabled(h: HouseBuilders, facing: GeoBuilder, b: Building, color: RGB, night: number): void {
+export function drawGabled(h: HouseBuilders, facing: GeoBuilder, b: Building, color: RGB, night: number, ends: readonly OpenEnd[] = []): void {
   const t = b.tiers[b.tiers.length - 1]!;
   const { form, flip, shop } = b.gabled as Gabled;
   const { wl, door } = gabledFront(b);
@@ -181,13 +212,19 @@ export function drawGabled(h: HouseBuilders, facing: GeoBuilder, b: Building, co
     slab(h.trim, wl, a, c, -0.02, 0.05, y0, y0 + 0.42, STONE);
   }
 
-  // The sides and the back: a side that looks on a street has windows, the others are party walls.
+  gardenBounds(h, walls, b);
+
+  // The sides and the back: a side that stands free has windows, the others are party walls.
   for (const f of tierWalls(t)) {
     if (f.side === wl.side) continue;
     const back = f.ux === -wl.ux && f.uz === -wl.uz;
-    const street = b.parcel!.fronts.includes(f.side);
+    const end = ends.find((e) => e.side === f.side);
+    // How far along this wall `o` m behind the front is, whichever end of it the street is at.
+    const ahead = Math.hypot(f.x0 - wl.x0, f.z0 - wl.z0) < 0.01 || Math.hypot(f.x0 - wl.x0 - wl.ux * w, f.z0 - wl.z0 - wl.uz * w) < 0.01;
+    const behind = (o: number) => (ahead ? o : f.len - o);
+    const crest = Math.min(RIDGE_IN, deep * 0.45);
     const first = shop ? ground + SHOP_FOOT : y0 + FOOT[1];
-    const at = back ? [f.len * 0.28, f.len * 0.72] : street && f.len > 9 ? [f.len * 0.3, f.len * 0.7] : [];
+    const at = back ? [f.len * 0.28, f.len * 0.72] : !end || end.advert ? [] : [2.1, 6.7, 10.9].filter((o) => o < f.len - 1.2).map(behind);
     if (shop) walls.storey(f, 0, f.len, y0, eave, first, 1, at);
     else {
       walls.storey(f, 0, f.len, y0, y0 + STRING, y0 + FOOT[0], 0, back ? [] : at);
@@ -195,9 +232,24 @@ export function drawGabled(h: HouseBuilders, facing: GeoBuilder, b: Building, co
     }
     // Under a roof along the street its ends stand up to the ridge.
     if (!back && form > 0) {
-      const front = Math.hypot(f.x0 - wl.x0, f.z0 - wl.z0) < 0.01 || Math.hypot(f.x0 - wl.x0 - wl.ux * w, f.z0 - wl.z0 - wl.uz * w) < 0.01 ? 0 : f.len;
-      walls.blank(f, [[0, 0, eave], [f.len, 0, eave], [Math.abs(front - Math.min(RIDGE_IN, deep * 0.45)), 0, ridge - 0.02]]);
+      walls.blank(f, [[0, 0, eave], [f.len, 0, eave], [behind(crest), 0, ridge - 0.02]]);
     }
+    if (!end) continue;
+    // A free end: courses of stone round it, a plinth, and the chimney's breast up to the ridge.
+    if (!shop) {
+      slab(h.trim, f, 0, f.len, -0.02, 0.06, y0 + STRING + 0.02, y0 + STRING + 0.16, STONE, true);
+      slab(h.trim, f, 0, f.len, -0.02, 0.05, y0, y0 + 0.42, STONE);
+    }
+    slab(h.trim, f, 0, f.len, -0.02, 0.07, eave - 0.2, eave - 0.05, STONE, true);
+    if (end.advert || form === 0) continue;
+    const m = behind(crest);
+    const shoulder = eave - 0.9;
+    walls.pier(f, m - 0.75, m + 0.75, 0, 0.36, y0, shoulder);
+    walls.blank(f, [[m - 0.75, 0.36, shoulder], [m + 0.75, 0.36, shoulder], [m + 0.45, 0.2, shoulder + 0.7], [m - 0.45, 0.2, shoulder + 0.7]]);
+    for (const k of [-1, 1]) walls.blank(f, [[m + k * 0.75, 0, shoulder], [m + k * 0.75, 0.36, shoulder], [m + k * 0.45, 0.2, shoulder + 0.7], [m + k * 0.45, 0, shoulder + 0.7]]);
+    walls.pier(f, m - 0.45, m + 0.45, 0, 0.2, shoulder + 0.7, ridge + 0.55);
+    walls.pier(f, m - 0.45, m + 0.45, -0.5, 0.2, ridge - 0.2, ridge + 0.55);
+    slab(h.trim, f, m - 0.53, m + 0.53, -0.58, 0.28, ridge + 0.53, ridge + 0.67, STONE, true);
   }
 
   const at = (s: number, o: number, y: number) => wallPoint(wl, s, o, y);

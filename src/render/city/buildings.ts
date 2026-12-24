@@ -34,6 +34,7 @@ import { bar } from './promenade';
 import { BLANK_V, blankUv, cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
 import { GARDEN } from '../../world/gables';
 import { drawDistillery, drawShed, settMaterial } from './distillery';
+import { ghostSigns, openEnds } from './ghostSigns';
 import { drawGabled, gabledColor, gabledFront, GABLED_SILL, shopLid } from './gables';
 import { STREET_TINTS, STREET_WALLS, createStreetFacade, sidingPaint, streetKitReady, streetWallOf } from './streetFacade';
 import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, lampGlow, withBuildingFog, withTrimGlow } from './facadeShader';
@@ -265,6 +266,7 @@ export function buildBuildings(view: CityView): void {
 
   // The low tier's painted facades have no blank wall.
   const party = kit ? partyWalls(layout) : new Map<number, ReadonlySet<Side>>();
+  const ends = openEnds(layout, party);
   /** Each building's wall as trim shows it. */
   const tones = new Map<number, RGB>();
   // Everything of a building is laid out in its plan and stood in the world when it is done.
@@ -305,7 +307,7 @@ export function buildBuildings(view: CityView): void {
         shops.houseDoor({ ax, az, bx, bz, y0: t.y0, y1: t.y1, gap: GARDEN, seed: hashInts(b.id, 0xd0) }, door, GABLED_SILL);
         porch(decor, ax, az, wl.ux, wl.uz, door, t.y0, b, lights, FRONT_HOME + night, true, GABLED_SILL);
       }
-      drawGabled(houses, gb, b, color, night);
+      drawGabled(houses, gb, b, color, night, ends.get(b.id));
       standing(b.frame, from);
       continue;
     }
@@ -473,6 +475,8 @@ export function buildBuildings(view: CityView): void {
     standing(b.frame, from);
   }
 
+  const adverts = houses && shops ? ghostSigns(layout, ends, view.buildingU) : null;
+  if (adverts) view.add(adverts.geometry, adverts.material, { name: 'ghost-signs' });
   if (layout.distillery && houses && assets.texture('tex.brick_pavement_02.albedo')) {
     const from = { halos: lights.halos.length, pools: lights.pools.length, planters: view.planters.length };
     const setts = new GeoBuilder(true);

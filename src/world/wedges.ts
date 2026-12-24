@@ -4,6 +4,7 @@
 
 import { CURB_H, SIDEWALK_W } from './constants';
 import { frameAt, inPlanRect, localX, localZ, planRect, rectCentre, toWorld, type Frame, type PlanRect } from './frame';
+import { BOUND_HIGH, gardenOf } from './gables';
 import { addProp, hashInts, type Block, type CityLayout, type Rect } from './layout';
 import { Places } from './shops';
 import { SIGHTS } from './sights';
@@ -320,6 +321,16 @@ export function wedges(L: CityLayout): Wedges {
       for (const q of y.beds) for (const p of q.line) taken.push([p.x + (p.nx * p.deep) / 2, p.z + (p.nz * p.deep) / 2, 1.5]);
     }
   }
+  // The narrow houses' front gardens (gables.ts).
+  for (const b of L.buildings) {
+    const garden = gardenOf(b);
+    if (garden?.bound !== 'hedge') continue;
+    for (const [ax, az, bx, bz] of garden.lines) {
+      const [p, q] = [toWorld(b.frame, ax, az), toWorld(b.frame, bx, bz)];
+      const n = Math.max(1, Math.round(Math.hypot(q.x - p.x, q.z - p.z) / STEP));
+      out.hedges.push(Array.from({ length: n + 1 }, (_, i) => ({ x: p.x + ((q.x - p.x) * i) / n, z: p.z + ((q.z - p.z) * i) / n })));
+    }
+  }
   // The landmarks' own beds (sights.ts).
   for (const { id, frame } of L.sights) {
     for (const { x0, x1, z, deep } of SIGHTS[id].beds) {
@@ -368,6 +379,11 @@ export function wedgeSolids(L: CityLayout): WedgeSolid[] {
   }
   for (const line of hedges) {
     for (let i = 0; i + 1 < line.length; i += n) out.push({ rect: boxAlong(line[i]!, line[Math.min(line.length - 1, i + n)]!, -0.25, 0.25), y1: CURB_H + HEDGE_HIGH, tag: 'crop' });
+  }
+  for (const b of L.buildings) {
+    const garden = gardenOf(b);
+    if (!garden || garden.bound === 'open' || garden.bound === 'hedge') continue;
+    for (const [ax, az, bx, bz] of garden.lines) out.push({ rect: boxAlong(toWorld(b.frame, ax, az), toWorld(b.frame, bx, bz), -0.12, 0.12), y1: CURB_H + BOUND_HIGH[garden.bound], tag: 'rock' });
   }
   return out;
 }

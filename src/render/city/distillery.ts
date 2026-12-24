@@ -12,6 +12,7 @@ import { facadeSeed } from '../textures';
 import { between, put, slab, Walls, type P3 } from './brickwork';
 import { lampGlow, type BuildingUniforms } from './facadeShader';
 import { roofPlane, scanned, type HouseBuilders } from './houses';
+import { OLD_RED } from './gables';
 import { ironFace } from './ironwork';
 import type { NightLights } from './buildings';
 
@@ -87,7 +88,8 @@ export function drawShed(h: HouseBuilders, facing: GeoBuilder, b: Building): voi
   const number = SEEDS[green ? 'green' : 'black'][b.id % 3]!;
   const [y0, eave] = [t.y0, t.y1];
   const shade = 0.92 + 0.12 * b.tint;
-  const walls = new Walls(facing, [shade, shade, shade], facadeSeed(eave + 9, number / 1000), y0);
+  const brick = scaleRgb(b.shed!.wall === 0 ? OLD_RED : [1, 1, 1], shade);
+  const walls = new Walls(facing, brick, facadeSeed(eave + 9, number / 1000), y0);
   const floors = Math.max(1, Math.floor((eave - y0 - 0.4) / STOREY));
   const frames = tierWalls(t);
   for (const f of frames) {
@@ -111,7 +113,7 @@ export function drawShed(h: HouseBuilders, facing: GeoBuilder, b: Building): voi
     for (const [v, o] of [[0.6, 0.18], [0.4, 0.24], [0.2, 0.3]] as const) {
       const e = between(f, [-o, o], [f.len + o, o]);
       walls.rect(e, 0, e.len, eave - v, eave - v + 0.2);
-      put(facing, [wallPoint(f, 0, 0, eave - v), wallPoint(f, f.len, 0, eave - v), wallPoint(f, f.len, o, eave - v), wallPoint(f, 0, o, eave - v)], [0, -1, 0], [shade * 0.6, shade * 0.6, shade * 0.6], () => [0, 1000]);
+      put(facing, [wallPoint(f, 0, 0, eave - v), wallPoint(f, f.len, 0, eave - v), wallPoint(f, f.len, o, eave - v), wallPoint(f, 0, o, eave - v)], [0, -1, 0], scaleRgb(brick, 0.6), () => [0, 1000]);
     }
     for (let i = 0; i < n; i++) if (!door(i)) slab(h.trim, f, i * step + PIER.half, (i + 1) * step - PIER.half, 0, 0.07, y0, y0 + 0.4, STONE);
     slab(h.trim, f, 0, f.len, 0, 0.05, eave - 1.0, eave - 0.86, STONE, true);

@@ -4,6 +4,8 @@
 
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
+import { toWorld } from '../../world/frame';
+import { gardenOf } from '../../world/gables';
 import type { CityLayout } from '../../world/layout';
 import { BED_KERB, STEP, wedgesOf, type WedgeBed, type WedgeRack } from '../../world/wedges';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
@@ -118,4 +120,14 @@ export function dressWedges(layout: CityLayout, beds: FlowerBeds, things: LodBat
     }
   }
   for (const r of w.racks) drawRack(r, things);
+  // A bicycle left in a front garden (world/gables.ts).
+  for (const b of layout.buildings) {
+    const bike = gardenOf(b)?.bike;
+    if (!bike) continue;
+    const p = toWorld(b.frame, bike.x, bike.z);
+    const rot = bike.rot + b.frame.rot;
+    const [s, c] = [Math.sin(rot), Math.cos(rot)];
+    things.open(p.x, p.z);
+    bicycle(things.near, (a, y, d) => [p.x + c * a + s * d, CURB_H + y, p.z - s * a + c * d], BIKES[b.id % BIKES.length]!);
+  }
 }
