@@ -263,7 +263,7 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
   const { bounds: b, beach, rises } = layout;
   const { kerbs, index } = outerKerbs(layout);
   const backs = kerbs.map((k) => thinned(k.line.inner, k.line.closed));
-  const shoulder = new Curve(beach.top);
+  const shoulder = new KerbLine(beach.top, false);
   const { curves } = coastCurves(layout);
   const land = new OutlineIndex(layout.coast.map((c) => c.pts));
   const blocks = new OutlineIndex(layout.blocks.map((q) => q.outline));
@@ -367,7 +367,8 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
       if (r.length < 3) continue;
       const pts = r.map((p) => point(p, near, ringRoad));
       const steep = pts.some((p) => p.y > CURB_H + 1e-4);
-      if (boards) out.push({ kind: 'boards', ring: pts, steep });
+      // The planks lie square to the beach's edge: by the kerb they would fan out and jump where it turns away from it.
+      if (boards) out.push({ kind: 'boards', ring: pts.map((p) => { const q = shoulder.near(p.x, p.z); return { ...p, a: q.s, d: q.right }; }), steep });
       else {
         if (pts.some((p) => p.lawn < 0.3)) out.push({ kind: 'paved', ring: pts, steep });
         if (pts.some((p) => p.lawn > -0.1)) out.push({ kind: 'lawn', ring: pts, steep });

@@ -95,3 +95,25 @@ it('the boardwalk of the plan stops where the sand begins', () => {
   const over = shoreLand(world).filter((s) => s.kind === 'boards').flatMap((s) => s.ring).filter((p) => p.x > (beachX(top, p.z) ?? Infinity) + 0.2);
   expect(over.map((p) => `${p.x.toFixed(1)} ${p.z.toFixed(1)}`)).toEqual([]);
 });
+
+it.each([['the straight grid', null], ['the plan', streetPlan()]] as const)('no wall of the shore stands up out of a road on %s', (_, plan) => {
+  const world = plan ? new StaticWorld(undefined, plan) : new StaticWorld();
+  const group = new CityView(world).group;
+  group.updateMatrixWorld(true);
+  const over = new Set<string>();
+  const road = (x: number, z: number) => Math.abs(world.groundHeight(x, z)) < 0.01 && world.isOnRoad(x, z);
+  const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || !['cliffs', 'quay'].includes(o.name)) return;
+    const at = o.geometry.getAttribute('position');
+    const ix = o.geometry.index;
+    for (let k = 0; k < (ix ? ix.count : at.count); k += 3) {
+      v.forEach((p, n) => p.fromBufferAttribute(at, ix ? ix.getX(k + n) : k + n).applyMatrix4(o.matrixWorld));
+      for (let e = 0; e < 3; e++) for (let t = 0; t <= 1; t += 1 / 64) {
+        const p = v[e]!.clone().lerp(v[(e + 1) % 3]!, t);
+        if (p.y > -0.01 && [-0.3, 0.3].every((d) => road(p.x + d, p.z) && road(p.x, p.z + d))) over.add(`${Math.round(p.x)} ${Math.round(p.z)}`);
+      }
+    }
+  });
+  expect([...over]).toEqual([]);
+});
