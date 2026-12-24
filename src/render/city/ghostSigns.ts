@@ -1,5 +1,5 @@
-// Painted advertisements of long ago on the free ends of two of the narrow houses' rows (gables.ts): white lead gone thin, the
-// bricks' joints through it, all in one draw.
+// Painted advertisements of long ago on the free ends of two of the narrow houses' rows (gables.ts): white lead on the red brick
+// and black on the pale, gone thin, the bricks' joints through it; all in one draw.
 
 import * as THREE from 'three';
 import { partyOf } from '../../world/backs';
@@ -15,7 +15,7 @@ import type { OpenEnd } from './gables';
 const OUT: Record<Side, readonly [number, number]> = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
 const ACROSS: Record<Side, readonly Side[]> = { N: ['E', 'W'], S: ['E', 'W'], E: ['N', 'S'], W: ['N', 'S'] };
 /** Open ground (m) an advertisement needs before it, and the distance from one to the next. */
-const VIEW = 16;
+const VIEW = 10;
 const APART = 70;
 /** Its size, and its foot over the pavement (m). */
 const SIZE = { w: 6.6, h: 4.4, y: 2.7 } as const;
@@ -37,7 +37,7 @@ export function openEnds(layout: CityLayout, party: ReadonlyMap<number, Readonly
       const [x, z] = [worldX(f, px, pz), worldZ(f, px, pz)];
       const [dx, dz] = [worldX(f, nx, nz) - f.x, worldZ(f, nx, nz) - f.z];
       const deep = nx ? maxZ - minZ : maxX - minX;
-      if (b.gabled.form === 0 || b.gabled.painted || deep < 13 || layout.buildings.some((o) => o !== b && entry(o.frame, o.rect, x, z, dx, dz) < VIEW)) continue;
+      if (b.gabled.form === 0 || b.gabled.painted || b.gabled.wall === 1 || deep < 13 || layout.buildings.some((o) => o !== b && entry(o.frame, o.rect, x, z, dx, dz) < VIEW)) continue;
       fit.push({ b, end, x, z, rank: hashInts(b.id, 0x6057) });
     }
   }
@@ -63,7 +63,7 @@ export function ghostSigns(layout: CityLayout, ends: ReadonlyMap<number, readonl
     const y = b.tiers[0]!.y0 + SIZE.y;
     const p = (s: number, h: number) => wallPoint(f, f.len / 2 + (s - 0.5) * SIZE.w, 0.012, y + h * SIZE.h);
     const [v0, v1] = [1 - (n + 1) / GHOST_SIGNS.length, 1 - n / GHOST_SIGNS.length];
-    g.quad(...p(0, 0), ...p(1, 0), ...p(1, 1), ...p(0, 1), [0, v0, 1, v0, 1, v1, 0, v1], [0.72, 0.68, 0.58]);
+    g.quad(...p(0, 0), ...p(1, 0), ...p(1, 1), ...p(0, 1), [0, v0, 1, v0, 1, v1, 0, v1], b.gabled!.wall === 2 ? [0.035, 0.045, 0.07] : [0.8, 0.76, 0.66]);
     g.stand(b.frame);
     n++;
   }

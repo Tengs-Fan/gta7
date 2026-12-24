@@ -28,6 +28,8 @@ export interface Distillery {
   benches: Array<{ x: number; z: number; rot: number }>;
   /** Where along the lane a string of lamps hangs across it. */
   strings: number[];
+  /** Lamps on the piers beside the doors, on the lane's one side or the other (the way out from the wall along x). */
+  lamps: Array<{ x: number; z: number; out: 1 | -1 }>;
 }
 
 /** Half the lane, the chimney's radius at its foot and its height, a barrel's radius and height, a bollard's (m). */
@@ -35,6 +37,10 @@ const HALF = 3.5;
 export const CHIMNEY = { r: 1.6, top: 1.05, high: 30 } as const;
 export const BARREL = { r: 0.33, h: 0.92 } as const;
 export const BOLLARD = { r: 0.15, h: 0.95 } as const;
+/** Between two of a shed's piers (m), about, and how far a pier stands out; which bays have a door on the lane. */
+export const SHED_BAY = 3.9;
+export const SHED_PIER = 0.16;
+export const doorBay = (i: number): boolean => i % 3 === 1;
 /** From one bollard to the next (m): a car is wider, a wheelchair is not. */
 const APART = 1.45;
 
@@ -70,6 +76,13 @@ export function distilleryOn(block: Block): { plan: Distillery; sheds: Building[
   for (const [side, t, n] of [[-1, 0.07, 4], [1, 0.2, 3], [-1, 0.475, 5], [1, 0.72, 4], [-1, 0.9, 3], [1, 0.9, 2]] as const) {
     for (let i = 0; i < n; i++) barrels.push([x + side * (HALF - 0.45 - (i % 2) * 0.1), at(t) + (i - (n - 1) / 2) * 0.74]);
   }
+  const lamps = sheds.flatMap(({ rect: r, shed }) => {
+    const out = shed!.lane === 'E' ? 1 : -1;
+    const n = Math.max(2, Math.round((r.maxZ - r.minZ) / SHED_BAY));
+    const step = (r.maxZ - r.minZ) / n;
+    // The bays count to the right as the lane sees the wall.
+    return Array.from({ length: n }, (_, i) => i).filter(doorBay).map((i) => ({ x: (out > 0 ? r.maxX : r.minX) + out * SHED_PIER, z: out > 0 ? r.maxZ - i * step : r.minZ + i * step, out }) as const);
+  });
   return {
     sheds,
     plan: {
@@ -81,6 +94,7 @@ export function distilleryOn(block: Block): { plan: Distillery; sheds: Building[
       barrels,
       benches: [[-1, 0.18], [1, 0.32], [-1, 0.6], [1, 0.83]].map(([side, t]) => ({ x: x + side! * (HALF - 0.55), z: at(t!), rot: (-side! * Math.PI) / 2 })).concat([{ x: maxX - 3.2, z: at(0.532), rot: Math.PI / 2 }]),
       strings: Array.from({ length: 12 }, (_, i) => at((i + 0.6) / 12.2)),
+      lamps,
     },
   };
 }

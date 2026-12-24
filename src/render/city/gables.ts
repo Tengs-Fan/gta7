@@ -237,7 +237,7 @@ export function drawGabled(h: HouseBuilders, facing: GeoBuilder, b: Building, co
     if (!end) continue;
     // A free end: courses of stone round it, a plinth, and the chimney's breast up to the ridge.
     if (!shop) {
-      slab(h.trim, f, 0, f.len, -0.02, 0.06, y0 + STRING + 0.02, y0 + STRING + 0.16, STONE, true);
+      if (!end.advert) slab(h.trim, f, 0, f.len, -0.02, 0.06, y0 + STRING + 0.02, y0 + STRING + 0.16, STONE, true);
       slab(h.trim, f, 0, f.len, -0.02, 0.05, y0, y0 + 0.42, STONE);
     }
     slab(h.trim, f, 0, f.len, -0.02, 0.07, eave - 0.2, eave - 0.05, STONE, true);

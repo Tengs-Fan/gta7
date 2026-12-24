@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { CURB_H } from '../../world/constants';
-import { BARREL, BOLLARD, CHIMNEY, type Distillery } from '../../world/distillery';
+import { BARREL, BOLLARD, CHIMNEY, doorBay, SHED_BAY, SHED_PIER, type Distillery } from '../../world/distillery';
 import type { Building } from '../../world/layout';
 import { tierWalls, wallPoint, type TierWallFrame } from '../cityArchitecture';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
@@ -27,9 +27,8 @@ const SLATE: RGB = [0.5, 0.51, 0.56];
 /** Building numbers whose windows come round-headed, their sashes green or black. */
 const SEEDS = { green: [180, 47, 440], black: [150, 518, 733] } as const;
 
-/** Between two piers (m), and how thick and how far out one stands. */
-const BAY = 3.9;
-const PIER = { half: 0.27, out: 0.16 } as const;
+/** Half a pier's width, and how far out it stands (m). */
+const PIER = { half: 0.27, out: SHED_PIER } as const;
 /** From a storey's floor to its windows' foot, and from floor to floor (m). */
 const FOOT = 0.75;
 const STOREY = 3.7;
@@ -94,9 +93,9 @@ export function drawShed(h: HouseBuilders, facing: GeoBuilder, b: Building): voi
   const frames = tierWalls(t);
   for (const f of frames) {
     const along = f.ux === 0;
-    const n = Math.max(2, Math.round(f.len / BAY));
+    const n = Math.max(2, Math.round(f.len / SHED_BAY));
     const step = f.len / n;
-    const door = (i: number) => f.side === lane && i % 3 === 1;
+    const door = (i: number) => f.side === lane && doorBay(i);
     for (let k = 0; k < floors; k++) {
       const [a, c] = [y0 + k * STOREY, k === floors - 1 ? eave : y0 + (k + 1) * STOREY];
       const y = a + FOOT;
@@ -181,7 +180,7 @@ export function drawDistillery(h: HouseBuilders, facing: GeoBuilder, setts: GeoB
   const mid = (lane.minX + lane.maxX) / 2;
   setts.flat(lane.minX + 0.5, lane.minZ, lane.maxX - 0.5, lane.maxZ, y, { kind: 'world', scale: 2.4 }, [2.3, 2.15, 1.95]);
   for (const w of d.ways) setts.flat(w.minX, w.minZ, w.maxX, w.maxZ, y - 0.004, { kind: 'world', scale: 2.4 }, [2.1, 2.0, 1.85]);
-  setts.flat(mid - 0.22, lane.minZ, mid + 0.22, lane.maxZ, y + 0.006, { kind: 'world', scale: 1.7 }, [1.15, 1.12, 1.08]);
+  setts.flat(mid - 0.22, lane.minZ, mid + 0.22, lane.maxZ, y + 0.006, { kind: 'world', scale: 1.7 }, [1.75, 1.66, 1.52]);
   const open = (v: number) => d.ways.some((w) => v > w.minZ && v < w.maxZ);
   for (const [a, b] of [[lane.minX, lane.minX + 0.5], [lane.maxX - 0.5, lane.maxX]] as const) {
     for (let v = lane.minZ; v < lane.maxZ - 0.3; v += 1.2) h.trim.box(a, CURB_H, v + 0.006, b, y + 0.012, Math.min(v + 1.194, lane.maxZ), { uv: { kind: 'unit' }, color: scaleRgb([0.34, 0.32, 0.29], open(v) ? 0.85 : 0.92 + 0.05 * (Math.round(v * 3) % 3)) });
@@ -224,7 +223,6 @@ export function drawDistillery(h: HouseBuilders, facing: GeoBuilder, setts: GeoB
       h.trim.seed = 0;
       lights.halos.push({ cls: 'lamp', x: bx, y: by - 0.08, z: bz, size: 0.5, seed: 0, color: [0.95, 0.68, 0.34] });
     }
-    for (const k of [-1, 1]) lights.pools.push({ cls: 'lamp', x: k < 0 ? lane.minX : lane.maxX, y: y + 0.02, z: sz, nx: -k, nz: 0, w: 6.5, reach: 3.6, seed: 0, color: [0.26, 0.18, 0.09] });
   }
 }
 

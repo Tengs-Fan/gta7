@@ -213,7 +213,7 @@ export function ghostSignTexture(): THREE.Texture {
     ctx.translate(0, i * h);
     ctx.fillStyle = 'rgba(255,255,255,0.13)';
     ctx.fillRect(20, 20, w - 40, h - 40);
-    ctx.strokeStyle = ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.strokeStyle = ctx.fillStyle = 'rgba(255,255,255,0.95)';
     ctx.lineWidth = 14;
     ctx.strokeRect(48, 48, w - 96, h - 96);
     fit(over, 220, 170, w - 360);
@@ -224,7 +224,7 @@ export function ghostSignTexture(): THREE.Texture {
     let r = 0x2f6b + i * 7919;
     const next = () => (r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff;
     for (let k = 0; k < 2600; k++) {
-      ctx.fillStyle = `rgba(0,0,0,${(0.08 + 0.3 * next()).toFixed(2)})`;
+      ctx.fillStyle = `rgba(0,0,0,${(0.05 + 0.2 * next()).toFixed(2)})`;
       ctx.fillRect(next() * w, h * Math.sqrt(next()) - 60, 3 + 26 * next() ** 3, 14 + 150 * next() ** 2);
     }
     // The joints between the bricks: 13 courses and 4.5 bricks to the metre.
