@@ -918,7 +918,10 @@ export class FarmsView {
     seeThrough(hedgeMat, this.sightUniforms);
     view.add(hedges.build(), hedgeMat, { shadow: true, name: 'hedgerows', split: false });
     // The core alone casts the shadow, whole: its few holes cut out would be a program of their own.
-    (view.group.children.at(-1) as THREE.Mesh).customDepthMaterial = new THREE.MeshDepthMaterial();
+    // (Before each shadow draw three hands a depth material, a custom one too, the map and the alpha test of what casts.)
+    const caster = view.group.children.at(-1) as THREE.Mesh;
+    const depth = caster.customDepthMaterial = new THREE.MeshDepthMaterial();
+    caster.onBeforeShadow = () => { depth.map = null; depth.alphaTest = 0; };
     view.add(hedgeSprays(rng, runs), hedgeMat, { name: 'hedge-leaves' });
 
     // The farmyards' and the drives' dirt, just over the grass; a drive follows the ground out to the road.

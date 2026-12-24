@@ -105,6 +105,8 @@ export const CROWNS_BELOW_HIGH: 'near' | 'far' = 'far';
 export const LOD_FAR = 65;
 /** Past this (m) a batch of the county's brush or maples draws its least model: a thicket is a few pixels high there, and there are thousands. (Below High from LOD_FAR on.) */
 const LOD_LEAST = 130;
+/** Past this (m) a cell of the county's brush is not drawn: a line three pixels high, in the haze. */
+const BRUSH_GONE = 600;
 /** Past this (m) a batch of towels or loungers is not drawn: there one is two pixels long and one high. */
 export const DRESSING_GONE = 320;
 
@@ -951,7 +953,7 @@ export class PropsView {
     this.assignPlanters(planters, ofValley(get('bush'), false), dressItems);
     const maple = (i: number) => world.layout.props[i]!.maple === true;
     const street = (list: number[]) => list.filter((i) => !maple(i));
-    this.buildTrees(street(ofValley(get('tree'), false)), ofValley(get('bush'), false), get('cypress'), get('orchardTree'), street(ofValley(get('tree'), true)), ofValley(get('bush'), true), get('tree').filter(maple));
+    this.buildTrees(street(ofValley(get('tree'), false)), ofValley(get('bush'), false), get('cypress'), get('orchardTree'), street(ofValley(get('tree'), true)), ofValley(get('bush'), true), ofValley(get('tree').filter(maple), false), ofValley(get('tree').filter(maple), true));
     this.buildPalms(get('palm'));
     this.buildLamps(get('lamp'));
     this.buildSignals(get('signal'));
@@ -1290,7 +1292,7 @@ export class PropsView {
     this.makeInstanced(geo, mat, props, PropsView.standard);
   }
 
-  private buildTrees(trees: number[], bushes: number[], cypresses: number[], orchard: number[], valleyTrees: number[], valleyBushes: number[], maples: number[]): void {
+  private buildTrees(trees: number[], bushes: number[], cypresses: number[], orchard: number[], valleyTrees: number[], valleyBushes: number[], maples: number[], valleyMaples: number[]): void {
     const rng = new Rng(77);
     // Grey-brown bark (textures/misc.ts barkTextures), its plates and furrows in the normal map, on every broadleaf trunk.
     const { map, normalMap } = barkTextures();
@@ -1406,14 +1408,16 @@ export class PropsView {
       if (at(x, z, 7) < turned) return c.setRGB(1.4 + 0.25 * u, 1.12 - 0.2 * u, 0.5);
       return c.setRGB(0.92 + 0.34 * u, 1.04 + 0.2 * v, 0.8 + 0.3 * u);
     };
-    this.makeInstanced(treeTrunkGeometry(), trunk, maples, (p, m) => {
-      PropsView.standard(p, m);
-      m.multiply(this.tmpM.makeScale(MAPLE_TRUNK, MAPLE_TRUNK, MAPLE_TRUNK));
-    }, { far: trunkFar, below: 'far' });
     const crown = broadleafGeometry('maple');
-    this.makeInstanced(crown, canopyMat, maples, PropsView.standard, {
-      depth, far: firstOf(crown, farVertices('maple')), least: firstOf(crown, farVertices('maple', true)), below: CROWNS_BELOW_HIGH, color: (p, c) => green(p.x, p.z, c, 0.07),
-    });
+    const [crownFar, crownLeast] = [firstOf(crown, farVertices('maple')), firstOf(crown, farVertices('maple', true))];
+    // The valley's farms' are one batch, as its oaks are: they are few, and a cell of them each is a draw and a shadow's draw more.
+    for (const [list, chunked] of [[maples, false], [valleyMaples, true]] as const) {
+      this.makeInstanced(treeTrunkGeometry(), trunk, list, (p, m) => {
+        PropsView.standard(p, m);
+        m.multiply(this.tmpM.makeScale(MAPLE_TRUNK, MAPLE_TRUNK, MAPLE_TRUNK));
+      }, { far: trunkFar, below: 'far', chunked });
+      this.makeInstanced(crown, canopyMat, list, PropsView.standard, { depth, far: crownFar, least: crownLeast, below: CROWNS_BELOW_HIGH, color: (p, c) => green(p.x, p.z, c, 0.07), chunked });
+    }
     this.buildBrush(shrubMat, (b, c) => {
       // A stretch of one kind, then of another: grey dogwood, hawthorn's dark green, and here and there sumac on the turn.
       green(b.x, b.z, c, b.kind > 0.72 ? 0.16 : 0.01);
@@ -1426,7 +1430,7 @@ export class PropsView {
   private buildBrush(mat: THREE.Material, colour: (b: Brush, c: THREE.Color) => void): void {
     const cells = new Map<string, Brush[]>();
     for (const b of countyBrush(this.world.layout)) {
-      const key = spatialKey(b.x, b.z, this.chunk / 2);
+      const key = spatialKey(b.x, b.z, this.chunk);
       const cell = cells.get(key);
       if (cell) cell.push(b);
       else cells.set(key, [b]);
@@ -1456,7 +1460,7 @@ export class PropsView {
       });
       mesh.computeBoundingSphere();
       this.group.add(mesh);
-      this.lods.push({ mesh, near, far, box, below: CROWNS_BELOW_HIGH, beyond: false, least });
+      this.lods.push({ mesh, near, far, box, below: CROWNS_BELOW_HIGH, beyond: false, least, gone: BRUSH_GONE });
     }
   }
 
