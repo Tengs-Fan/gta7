@@ -277,6 +277,16 @@ Each kind of shop is one room, modelled and lit in Blender (`scripts/assets/plac
 - The bank's room is lit on a map of 1536 x 3072, and its gate, its vault's door and its money are draws of their own that `PlaceViews.move` sets; the money is one draw whose range shrinks with the loads left.
 - The software renderer keeps the painted fronts.
 
+### Landmarks
+
+The Lakefront's six landmarks are models (`src/assets/landmarks/*.glb`, 1.8 MB together, no textures of their own), built by `scripts/assets/landmarks`.
+Each has a near mesh of 9,000 to 27,000 triangles and a far one of 500 to 1,500, one draw each (`src/render/city/sightView.ts`); the near one shows within 2.4 times the shop fronts' reach.
+The far ones are never culled, and past 1,900 m their depth is squeezed in before the far plane, so that the tower is seen from the county and the sea.
+Every vertex carries a surface, a tint, the share of the sky it sees and the light the building throws on it; the uv are metres on the surface, and on glass they count windows.
+Two programs draw them: one of concrete, and one that also reads the city's scans of brick, rubble and slates.
+After dark the windows light up as the city's do, the tower's lines of light go round five colours in five minutes, and red lamps beat on its mast.
+`tests/unit/sight_shader.test.ts` compiles both programs.
+
 ### Buildings at night
 
 Which windows are lit is decided in the facade shader per window (its cell on the building) and per building (its night seed), against the time of day's occupancy (`occupancy` in `buildings.ts`), by the rule `windowLight` mirrors in JavaScript for the tests.
