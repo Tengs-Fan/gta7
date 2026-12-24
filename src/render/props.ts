@@ -13,6 +13,7 @@ import { SEABED_Y } from '../world/constants';
 import { isTurned } from '../world/containers';
 import { attractionOf } from '../world/attractions';
 import { landmarkTowers } from './city/landmarks';
+import { LAMP_Y } from './city/lighthouse';
 import { streetModel } from './city/streetModel';
 import { BeachLitter } from './city/beachLitter';
 import { buildFountain, fountainKind } from './fountain';
@@ -1822,24 +1823,8 @@ export class PropsView {
     this.group.add(g);
   }
 
+  /** The lighthouse's light; the tower is the city's (city/lighthouse.ts). */
   private buildLighthouse(p: Prop): void {
-    const c = document.createElement('canvas');
-    c.width = 16;
-    c.height = 128;
-    const ctx = c.getContext('2d')!;
-    for (let i = 0; i < 8; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#f2f2f2' : '#c0302a';
-      ctx.fillRect(0, i * 16, 16, 16);
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 3.4, 24, 18), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }));
-    tower.position.set(p.x, p.y + 12, p.z);
-    tower.castShadow = true;
-    const lantern = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 2.4, 12), new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xffe9a0, emissiveIntensity: 0.5, roughness: 0.2 }));
-    lantern.position.set(p.x, p.y + 25.2, p.z);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(2.1, 2.2, 12), new THREE.MeshStandardMaterial({ color: 0x8f1f1a, roughness: 0.5 }));
-    cap.position.set(p.x, p.y + 27.5, p.z);
     // Two opposite beams in one mesh: open cones from the lantern (apex) out along local +-X.
     const cone = new THREE.ConeGeometry(5, BEAM_LENGTH, 16, 1, true);
     cone.translate(0, -BEAM_LENGTH / 2, 0);
@@ -1859,14 +1844,14 @@ export class PropsView {
     });
     const beam = new THREE.Mesh(beamGeo, beamMat);
     beam.name = 'lighthouseBeam';
-    beam.position.set(p.x, p.y + 25.2, p.z);
+    beam.position.set(p.x, p.y + LAMP_Y, p.z);
     beam.visible = false;
     this.lighthouseBeam = beam;
     // A halo round the lantern; bright lights carry through the haze, so it is not fogged.
     const glowMat = new THREE.SpriteMaterial({ map: glowTexture(), color: GLOW_COLOR, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, opacity: 0 });
     const glow = new THREE.Sprite(glowMat);
     glow.name = 'lighthouseGlow';
-    glow.position.set(p.x, p.y + 25.2, p.z);
+    glow.position.set(p.x, p.y + LAMP_Y, p.z);
     glow.scale.set(11, 11, 1);
     glow.visible = false;
     // It flares as a beam sweeps across the viewer (end-on the beam itself is edge-on and unseen).
@@ -1880,7 +1865,7 @@ export class PropsView {
       glowMat.color.copy(GLOW_COLOR).multiplyScalar(1 + 3 * smoothstep(0.94, 1, along));
     };
     this.lighthouseGlow = glow;
-    this.group.add(tower, lantern, cap, beam, glow);
+    this.group.add(beam, glow);
   }
 
   private buildFerris(p: Prop): void {
