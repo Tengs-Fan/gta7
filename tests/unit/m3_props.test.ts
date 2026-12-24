@@ -599,14 +599,15 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   // the colliders alone): 158 colliders after every other, and nine buildings' ground floors that start over their ceilings;
   // and when the bank downtown got its own: 70 after those, and its ground floor over its hall's ceiling;
   // and when the bar and the parcel deli got theirs: 19 and 16 more among the shops', and their buildings' ground floors (248 the
-  // deli's, 646 the bar's) over their ceilings, every other collider as it was and in the same order.
+  // deli's, 646 the bar's) over their ceilings, every other collider as it was and in the same order;
+  // and when the safehouse's door opened on the player's flat: 21 after the bank's, and the building over its ceiling.
   // The parks' and the promenade's lanterns (world/parkLamps.ts) and the cemetery's wall (world/cemeteryWall.ts) are colliders
   // alone, after the bank's, and the docks' fences (world/dockFence.ts) props of their own after all of them: left out here.
   const FENCES = W.layout.firstDockFence;
   const OLDER = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length - W.cemeteryWall.length - (W.layout.props.length - FENCES));
   const D98 = {
     props: '09d4ff1377bcf7f06bdb96d0bedea6b43b81b910c4340e8c24754a2dda7fdc2e',
-    colliders: '43c8744daec5c2429b5089d5b01227da338b5288a8acecca80923a11811bf612',
+    colliders: '109e8fbfabc18de1b3161e23892f01454840ff13293f64c5369e7eee7cb4307e',
     envelopes: 'fd01db1aee754e3591abad84c1277311b21c596604ddf6b7b9cf144e8a3ab133',
   };
 
@@ -628,6 +629,9 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   /** The bank's building, whose ground floor starts over its hall (6.51 m), and how many colliders its room has, after the shops'. */
   const BANK_FLOOR = 224;
   const BANK_ROOM = 70;
+  /** The safehouse's, over the player's flat (2.87 m), and its room's, after the bank's. */
+  const HOME_FLOOR = 51;
+  const HOME_ROOM = 21;
 
   it('every prop and collider older than the drowned corners\' signals hashes as it did before they stood again', () => {
     // The hashes above as they stood at 28dfbee, before layout.ts drown handed the 18 back: everything but those 18 and
@@ -641,8 +645,8 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
     // The signals', all together, then those of the shops with a room to walk into (world/shops.ts); what is newer still follows.
     const after = from + all.filter((c) => c.propIndex >= first && c.propIndex < FENCES).length;
     expect(all.slice(from, after).every((c) => c.propIndex >= first)).toBe(true);
-    const rooms = all.slice(after, after + SHOP_ROOMS + BANK_ROOM);
-    expect(rooms.length).toBe(SHOP_ROOMS + BANK_ROOM);
+    const rooms = all.slice(after, after + SHOP_ROOMS + BANK_ROOM + HOME_ROOM);
+    expect(rooms.length).toBe(SHOP_ROOMS + BANK_ROOM + HOME_ROOM);
     const shops = new Set(W.places.rooms.map((p) => p.spec.building));
     const inShop = (c: (typeof all)[number]) => W.layout.buildings.some((b) => shops.has(b.id) && b.tiers.some((t) => c.minX > t.minX - 0.1 && c.maxX < t.maxX + 0.1 && c.minZ > t.minZ - 0.1 && c.maxZ < t.maxZ + 0.1));
     expect(rooms.filter((c) => c.propIndex >= 0 || !inShop(c))).toEqual([]);
@@ -650,7 +654,8 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
     const raised = older.flatMap((c, i) => (c.tag === 'building' && r6(c.y0) === 3.35 ? [i] : []));
     expect(raised).toEqual(SHOP_FLOORS);
     expect(r6(older[BANK_FLOOR]!.y0)).toBe(6.51);
-    raised.push(BANK_FLOOR);
+    expect(r6(older[HOME_FLOOR]!.y0)).toBe(2.87);
+    raised.push(BANK_FLOOR, HOME_FLOOR);
     const colliders = older.map((c, i) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), raised.includes(i) ? 0 : r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
     expect({ props: sha(props), colliders: sha(colliders) }).toEqual({
       props: '85a2b30dd75027abd2fc3a6bbf4f6cf38ce369c5593a861de65b112a9cb974a6',

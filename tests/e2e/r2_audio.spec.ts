@@ -194,7 +194,12 @@ test.describe('GTA 7 audio mix', () => {
         const g = (window as Api).__gta7;
         const w = g.sim.world;
         g.setTime(hours);
-        if (at === 'beach') g.teleport(w.bounds.beachStartX + 20, 30);
+        if (at === 'beach') {
+          // 20 m onto the sand from the boardwalk, wherever the plan's beach begins at this height.
+          let x = w.bounds.beachStartX - 80;
+          while (w.districtAt(x, 30) !== 'beach' && x < w.bounds.beachStartX + 40) x++;
+          g.teleport(x + 20, 30);
+        }
         else {
           const b = at === 'park' ? w.layout.blocks.find((q: Api) => q.bi === 7 && q.bj === 5) : w.layout.blocks.find((q: Api) => q.bi === 4 && q.bj === 4);
           if (at === 'park') g.teleport(...(window as Api).__planPoint(b.frame, b.rect, (b.rect.minX + b.rect.maxX) / 2 + 12, (b.rect.minZ + b.rect.maxZ) / 2 + 12));

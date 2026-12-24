@@ -55,6 +55,13 @@ async function renderedFrames(page: Page, from: number, count = 4): Promise<void
   }, from + count, { timeout: RUN_TIMEOUT });
 }
 
+/** From the running course's start to the near edge of gate `k` (m), as the crow flies. */
+const toGate = (page: Page, k: number) =>
+  page.evaluate((i) => {
+    const c = (window as Api).__gta7.sim.activities.job.course;
+    return Math.hypot(c.checkpoints[i].x - c.start.x, c.checkpoints[i].z - c.start.z) - c.checkpoints[i].radius;
+  }, k) as Promise<number>;
+
 test.describe('street runs: player journeys', () => {
   test('launches from the course picker, locks the countdown and drives through the first gate with W', async ({ page }) => {
     const errors = await boot(page);
@@ -92,7 +99,7 @@ test.describe('street runs: player journeys', () => {
     }
     const driven = await snapshot(page);
     expect(driven.checkpoint).toBeGreaterThanOrEqual(1);
-    expect(Math.hypot(driven.x! - start.x!, driven.z! - start.z!)).toBeGreaterThan(35);
+    expect(Math.hypot(driven.x! - start.x!, driven.z! - start.z!)).toBeGreaterThan((await toGate(page, 0)) - 1);
     expect(driven.elapsed).toBeGreaterThan(1);
     await expect(page.locator('[data-el="status"]')).toContainText('GATE 2/');
     expect((await state(page)).crashed).toBe(false);
@@ -116,8 +123,9 @@ test.describe('street runs: player journeys', () => {
       await page.keyboard.up('KeyW');
     }
     const driven = await snapshot(page);
-    // Harbor Blvd is 174 m on, its gate the whole junction and 3 m more round it.
-    expect(driven.x!).toBeLessThan(start.x! - 150);
+    // Harbor Blvd's gate is the whole junction and 3 m more round it.
+    expect(driven.x!).toBeLessThan(start.x! - 100);
+    expect(Math.hypot(driven.x! - start.x!, driven.z! - start.z!)).toBeGreaterThan((await toGate(page, 1)) - 1);
     await expect(page.locator('[data-el="status"]')).toContainText('GATE 3/');
     // The next gate is Dry Creek's, at the causeway's far end.
     expect(await page.evaluate(() => {

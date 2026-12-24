@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, newGame, type Api } from './helpers';
+import { boot, newGame, pierSpot, type Api } from './helpers';
 
 // VAL-BOAT-008: a boat under way out of the Marina leaves a wake and spray on the tiers that draw spray (High and
 // Medium), none when it is stopped, and none on Low; switching tiers keeps it drawn without growing geometry or texture counts.
@@ -10,20 +10,20 @@ test.describe('wave 1 boat wake', () => {
   test('a moving boat shows a wake on High and Medium only, and tier cycles do not grow memory', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
-    const id = await page.evaluate(async () => {
+    const id = await page.evaluate(async (pier) => {
       const g = (window as Api).__gta7;
       g.godMode(true);
       g.setClockRate(0);
       g.setTime(15);
       g.setWeather('clear', { instant: true });
-      g.teleport(644, 466);
+      g.teleport(...pier);
       await new Promise((res) => setTimeout(res, 1500));
       const boat = g.sim.vehicles.find((v: { kind: string }) => v.kind === 'speedboat');
       g.sim.seat(g.sim.player, boat, 0);
       // A still scene from here on, so the memory counts compare like with like.
       g.sim.ambient = false;
       return boat.id as number;
-    });
+    }, pierSpot());
     const results: Array<{ tier: string; software: boolean; moving: number; sprites: number; particles: number; still: number; geometries: number; textures: number; drawn: boolean; crashed: boolean }> = [];
     for (const tier of TIERS) {
       const r = await page.evaluate(
