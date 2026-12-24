@@ -1,15 +1,12 @@
-// The streetcar's rails and wires (world/streetcar.ts, world/streetcarWires.ts). The rails lie flush in a bed of concrete in
+// The streetcar's rails and wires (world/streetcar.ts, world/streetcarStreet.ts). The rails lie flush in a bed of concrete in
 // the street's middle: the bed is one strip of quads a track, its joints, stains and frayed edge drawn in the shader; the
 // rails are narrow strips over it and over the paint. The wires are ribbons turned to the eye, never thinner on the screen
 // than a pixel or so but fainter by as much, and gone where they would only be noise in the sky.
 
 import * as THREE from 'three';
-import { CURB_H } from '../../world/constants';
 import { GAUGE, streetcarLine, WIRE_Y, type StreetcarTrack } from '../../world/streetcar';
-import { streetcarWires, type StreetcarWires } from '../../world/streetcarWires';
-import { GeoBuilder, type RGB } from '../geo';
+import type { StreetcarWires } from '../../world/streetcarStreet';
 import type { CityView } from './index';
-import { tube } from './parks';
 
 /** The bed's edges, across from the track's middle (m): to the street's middle, where the other track's begins, and out into the lane. */
 const BED = { left: -2, right: 1.28 };
@@ -175,12 +172,12 @@ function wireGeometry(wires: StreetcarWires): THREE.BufferGeometry {
       from = k;
     }
   }
-  for (const { points: [a, p, q, b] } of wires.spans) {
+  for (const [a, p, q, b] of wires.spans) {
     const v = (o: { x: number; y: number; z: number }): V => [o.x, o.y, o.z];
-    run(v(a!), v(p!), SPAN_R);
-    run(v(p!), v(q!), SPAN_R);
-    run(v(q!), v(b!), SPAN_R);
-    for (const h of [p!, q!]) run([h.x, WIRE_Y, h.z], v(h), 0.014);
+    run(v(a), v(p), SPAN_R);
+    run(v(p), v(q), SPAN_R);
+    run(v(q), v(b), SPAN_R);
+    for (const h of [p, q]) run([h.x, WIRE_Y, h.z], v(h), 0.014);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -190,10 +187,10 @@ function wireGeometry(wires: StreetcarWires): THREE.BufferGeometry {
   return g;
 }
 
-/** The wires over the tracks, and the poles that stand where neither a lamp post nor a house holds them. */
+/** The wires over the tracks; the poles are props (render/props.ts). */
 export function buildWires(view: CityView): void {
   if (view.software) return;
-  const wires = streetcarWires(view.world);
+  const wires = view.world.streetcar;
   if (!wires) return;
   const px = { value: 0.0015 };
   const mat = new THREE.MeshBasicMaterial({ color: 0x0b0c0d, transparent: true, depthWrite: false, side: THREE.DoubleSide });
@@ -222,16 +219,4 @@ vWire = min( 1.0, abs( aSide ) / thick * 1.35 ) * ( 1.0 - smoothstep( ${FADE[0].
       px.value = 2 / (camera.projectionMatrix.elements[5]! * Math.max(1, renderer.getCurrentViewport(size).w));
     };
   }
-  const POLE: RGB = [0.035, 0.048, 0.043];
-  const posts = new GeoBuilder(true);
-  for (const p of wires.poles) {
-    const at = (y: number): [number, number, number] => [p.x, CURB_H + y, p.z];
-    tube(posts, at(0), at(0.09), 0.24, 0.24, 12, POLE);
-    tube(posts, at(0.09), at(1.1), 0.155, 0.145, 12, POLE);
-    tube(posts, at(1.1), at(1.16), 0.17, 0.13, 12, POLE);
-    tube(posts, at(1.16), at(7.2), 0.125, 0.085, 10, POLE);
-    tube(posts, at(7.2), at(7.3), 0.11, 0.02, 10, POLE);
-    tube(posts, at(p.y - CURB_H - 0.05), at(p.y - CURB_H + 0.05), 0.115, 0.115, 10, [0.09, 0.09, 0.088]);
-  }
-  if (wires.poles.length) view.add(posts.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.3 }), { shadow: true, split: false, name: 'streetcar-poles' });
 }

@@ -51,7 +51,9 @@ export type PropKind =
   // Pinewood's pines and the valley's (world/country/lakeland.ts): a tall narrow conifer, not the broadleaf trees' round crown.
   | 'pine'
   // The docks' container yards' fences (world/dockFence.ts): which length one is, in `color`.
-  | 'chainlink';
+  | 'chainlink'
+  // The Lakefront's streetcar (world/streetcarStreet.ts): a pole that holds its wires up (one with a stop's sign on it has color 1), and a stop's shelter.
+  | 'wirePole' | 'tramShelter';
 /** The `contact...` kinds are mission givers' places: which one a POI is, and how it is built, is the SPECIALS row's business. */
 export type PoiKind = 'safehouse' | 'hospital' | 'police' | 'spray' | 'gunshop' | 'bank' | 'marina' | `contact${string}`;
 export type RoofPropKind = 'ac' | 'tank' | 'antenna' | 'billboard' | 'helipad';
