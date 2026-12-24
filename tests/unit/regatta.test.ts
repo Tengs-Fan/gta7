@@ -214,7 +214,7 @@ describe('Gull Regatta', () => {
     sim.events.on('message', (e) => said.push(e.text));
     for (let i = 0; i < 60 * 30 && job(sim); i++) {
       const far = Math.hypot(REGATTA_START.x - boat.pos.x, REGATTA_START.z - boat.pos.z);
-      sim.update(1 / 60, far < 12 || boat.speed > far / 3 ? input({ brake: 1 }) : steerFor(boat, REGATTA_START.x, REGATTA_START.z));
+      sim.update(1 / 60, far < 8 || boat.speed > Math.max(3, far / 3) ? input({ brake: 1 }) : steerFor(boat, REGATTA_START.x, REGATTA_START.z));
     }
     expect(sim.activities.job).toBeNull();
     expect(Math.hypot(REGATTA_START.x - boat.pos.x, REGATTA_START.z - boat.pos.z)).toBeLessThanOrEqual(REGATTA_START.radius);
