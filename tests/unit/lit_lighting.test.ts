@@ -399,6 +399,14 @@ describe('contact shadows under people', () => {
     expect(p.y).toBeCloseTo(1.22, 6);
     f.update(people, cam, 1);
     expect(f.count).toBe(1);
+    // Where somebody's feet are drawn away from where he is simulated, under them, from the one to the other.
+    f.update(people, cam, -1, (c, out) => c.id === 6 && !!out.set(5.5, 5.2, 5.5, 6));
+    expect(f.count).toBe(2);
+    f.mesh.getMatrixAt(1, m);
+    p.setFromMatrixPosition(m);
+    expect([p.x, p.y, p.z].map((v) => +v.toFixed(3))).toEqual([5.5, 1.22, 5.6]);
+    const reach = (x: number, z: number) => new THREE.Vector3(x, 0, z).applyMatrix4(m).sub(p);
+    expect(Math.abs(reach(0.5, 0).z)).toBeGreaterThan(Math.abs(reach(0, 0.5).x) + 0.2);
     const crowd = Array.from({ length: FOOT_CAPACITY + 40 }, (_, i) => ({ id: 100 + i, state: 'normal', pos: { x: (i % 20) - 10, y: 0, z: Math.floor(i / 20) * 2 } }));
     f.update(crowd, cam);
     expect(f.count).toBe(FOOT_CAPACITY);

@@ -131,7 +131,7 @@ interface WindowSpot {
 
 /** A place someone stands at for a while: his back to a wall, or by a bus stop facing the road. */
 interface Post extends WindowSpot {
-  kind: 'wall' | 'bus';
+  kind: 'wall' | 'bus' | 'work';
   /** Which bus stop, or -1. */
   stop: number;
   /** The walking edge it is reached from. */
@@ -241,12 +241,15 @@ interface Call {
   busy: number;
 }
 /** How long (s) someone leans on a wall, smokes a cigarette and waits for a bus; and the share of his kind who smoke. */
-const POST_FOR: Record<'lean' | 'smoke' | 'wait', readonly [number, number]> = { lean: [35, 120], smoke: [40, 80], wait: [50, 150] };
+const POST_FOR: Record<'lean' | 'smoke' | 'wait' | 'work', readonly [number, number]> = { lean: [35, 120], smoke: [40, 80], wait: [50, 150], work: [90, 240] };
 const SMOKERS = 0.45;
 /** Of the passers-by on a stretch with a post that wants someone, this share stop at it. */
 const POST_TAKE = 0.5;
 /** The share of the posts wanted at the height of the day, and the least at night. */
-const POST_SHARE = { wall: 0.22, bus: 0.6 } as const;
+const POST_SHARE = { wall: 0.22, bus: 0.6, work: 0.45 } as const;
+/** The docks' containers have somebody at work at their doors, up to this far (m) from the pavement, so far out from them. */
+const WORK_LINE = 16;
+const WORK_OUT = 0.55;
 const POST_NIGHT = 0.25;
 
 /**
@@ -466,7 +469,7 @@ export class StreetLife {
         lz = na.z + ez * t;
       }
       // (Clear of those walking by, and not across a yard from them.)
-      if (!edge || best < 0.95 || best > SHOP_LINE || !this.open(lx, lz, x, z) || Math.abs(world.groundHeight(x, z) - world.groundHeight(lx, lz)) > 0.2) return;
+      if (!edge || best < 0.95 || best > (kind === 'work' ? WORK_LINE : SHOP_LINE) || !this.open(lx, lz, x, z) || Math.abs(world.groundHeight(x, z) - world.groundHeight(lx, lz)) > 0.2) return;
       const district = world.districtAt(x, z);
       const post: Post = { kind, stop, x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1] };
       this.posts.push(post);
@@ -494,6 +497,18 @@ export class StreetLife {
           const at = toWorld(bd.frame, x, z);
           add('wall', at.x, at.z, worldHeading(bd.frame, Math.atan2(nx, nz)));
         }
+      }
+    }
+    for (const p of world.layout.props) {
+      // (The lowest of a stack; its doors are at its ends.)
+      if (p.kind !== 'container' || !p.w || !p.d || p.y > 1) continue;
+      const alongX = p.w > p.d;
+      for (const end of [-1, 1]) {
+        const out = end * (Math.max(p.w, p.d) / 2 + WORK_OUT);
+        const [x, z] = alongX ? [p.x + out, p.z] : [p.x, p.z + out];
+        // (Between two end to end there is room for one.)
+        if (this.posts.some((o) => o.kind === 'work' && Math.hypot(o.x - x, o.z - z) < 1.6)) continue;
+        add('work', x, z, alongX ? Math.atan2(-end, 0) : Math.atan2(0, -end));
       }
     }
   }
@@ -571,7 +586,7 @@ export class StreetLife {
       }
     }
     for (const p of this.postsByEdge.get(key) ?? []) {
-      if (!this.wanted(p) || hash01(sim.seed, SALT_POST, c.id, Math.round(p.x * 10), slot) >= POST_TAKE) continue;
+      if (p.kind === 'work' || !this.wanted(p) || hash01(sim.seed, SALT_POST, c.id, Math.round(p.x * 10), slot) >= POST_TAKE) continue;
       this.startPost(c, b, p);
       b.waitTimer = -this.walkTime(c, b, p.x, p.z);
       return true;
@@ -585,13 +600,14 @@ export class StreetLife {
   /** Whether `p` wants someone now (as `want` has it for the benches), and has nobody. */
   private wanted(p: Post): boolean {
     const sim = this.sim;
+    if (p.kind === 'work' && (!sim.streetCrime.pavements || sim.multiplayer)) return false;
     if ((p.by && this.browsing(p.by, p)) || (this.raining && p.kind === 'wall')) return false;
     const share = POST_SHARE[p.kind] * Math.max(POST_NIGHT, dayShare(sim.clock.hours, p.district));
     return hash01(sim.seed, SALT_POST, Math.round(p.x * 10), Math.round(p.z * 10), Math.floor(sim.time / BENCH_SLOT)) < share;
   }
 
   private startPost(c: Character, b: PedBrain, p: Post): void {
-    const act: CharacterAct & keyof typeof POST_FOR = p.kind === 'bus' ? 'wait' : hash01(this.sim.seed, SALT_POST, c.id, 1) < SMOKERS ? 'smoke' : 'lean';
+    const act: CharacterAct & keyof typeof POST_FOR = p.kind !== 'wall' ? (p.kind === 'bus' ? 'wait' : 'work') : hash01(this.sim.seed, SALT_POST, c.id, 1) < SMOKERS ? 'smoke' : 'lean';
     const [least, most] = POST_FOR[act];
     p.by = c;
     b.mode = 'browse';
@@ -605,7 +621,7 @@ export class StreetLife {
 
   /** Whatever has taken someone from where he stood (a fright, a blow, his time being up), he is not leaning there any more. */
   leavePost(c: Character, b: PedBrain): void {
-    if ((c.act === 'lean' || c.act === 'smoke' || c.act === 'wait') && (b.mode !== 'browse' || c.state !== 'normal')) c.act = 'none';
+    if ((c.act === 'lean' || c.act === 'smoke' || c.act === 'wait' || c.act === 'work') && (b.mode !== 'browse' || c.state !== 'normal')) c.act = 'none';
   }
 
   /** The bus `v` has someone getting off or on: it should not drive off yet. */
@@ -721,14 +737,14 @@ export class StreetLife {
   }
 
   /** Puts one person at a post that wants one, as spawnSeated does on the benches. */
-  spawnPosted(near: number, inView: boolean): boolean {
+  spawnPosted(near: number, inView: boolean, only?: Post['kind']): boolean {
     const sim = this.sim;
     if (sim.traffic.onTheClock) return false;
     const n = this.posts.length;
     for (let k = 0; k < n; k++) {
       const p = this.posts[(this.postTurn + k) % n]!;
       const d = sim.distToPlayer(p.x, p.z);
-      if (d > SEAT_SPAWN_FAR || d < near || !this.wanted(p)) continue;
+      if (d > SEAT_SPAWN_FAR || d < near || (only && p.kind !== only) || !this.wanted(p)) continue;
       if (!inView && sim.isVisible(p.x, sim.world.groundHeight(p.x, p.z) + 1, p.z)) continue;
       this.postTurn = (this.postTurn + k + 1) % n;
       const { c, b } = this.streamIn(p.x, p.z, p.edgeA, p.edgeB);
