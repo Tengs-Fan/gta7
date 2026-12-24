@@ -105,7 +105,7 @@ export function exteriorTextures(): { color: THREE.Texture; surface: THREE.Textu
   ctx.font = 'bold 65px monospace';
   ctx.fillText('SA 86', 128, 162);
   ctx.font = '18px sans-serif';
-  ctx.fillText('SUNSHINE STATE', 128, 211);
+  ctx.fillText('BEAU TEMPS', 128, 211);
   for (const x of [29, 227]) {
     ctx.fillStyle = '#7f8988';
     ctx.beginPath();
