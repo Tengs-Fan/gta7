@@ -7,6 +7,8 @@ import { ringArea2, type P } from './shapes';
 /** A corner of a face: where it lies and its values, one after the other in the order of the builder's attributes. */
 export interface FlatVertex extends P {
   a: readonly number[];
+  /** Where in the texture (the world's place, when left out). */
+  uv?: readonly [number, number];
 }
 
 export class Flats {
@@ -29,12 +31,12 @@ export class Flats {
   private vertex(v: FlatVertex, y: number, nx: number, ny: number, nz: number): void {
     this.pos.push(v.x, y, v.z);
     this.nrm.push(nx, ny, nz);
-    this.uv.push(v.x / this.scale, -v.z / this.scale);
+    this.uv.push(...(v.uv ?? [v.x / this.scale, -v.z / this.scale]));
     for (const a of v.a) this.val.push(a);
   }
 
-  /** A convex face at height y, its corners in order whichever way round; corners that fall together are one. */
-  face(ring: readonly FlatVertex[], y: number): void {
+  /** A convex face at height y, its corners in order whichever way round; corners that fall together are one. `slope`: how steeply it rises to the east and to the south of a corner. */
+  face<V extends FlatVertex>(ring: readonly V[], y: number | ((v: V) => number), slope?: (v: V) => P): void {
     const vs = ring.filter((v, i) => {
       const p = ring[(i + ring.length - 1) % ring.length]!;
       return Math.hypot(v.x - p.x, v.z - p.z) > 1e-4;
@@ -42,7 +44,11 @@ export class Flats {
     if (vs.length < 3) return;
     if (ringArea2(vs.flatMap((v) => [v.x, v.z])) < 0) vs.reverse();
     const base = this.vertexCount;
-    for (const v of vs) this.vertex(v, y, 0, 1, 0);
+    for (const v of vs) {
+      const g = slope?.(v) ?? { x: 0, z: 0 };
+      const l = Math.hypot(g.x, 1, g.z);
+      this.vertex(v, typeof y === 'number' ? y : y(v), -g.x / l, 1 / l, -g.z / l);
+    }
     for (let i = 1; i + 1 < vs.length; i++) this.idx.push(base, base + i + 1, base + i);
   }
 

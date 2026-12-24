@@ -9,6 +9,7 @@ import { CONTACTS, contactById, findContact } from '../sim/missions/contacts';
 import { playerOf, type ViewState } from '../sim/viewState';
 import { playerColor } from '../sim/appearance';
 import { packageIndex } from '../sim/pickups';
+import { isOwnCar } from '../sim/ownCar';
 import { BUSINESS_DAILY, BUSINESS_NAME, BUSINESS_PRICE, GARAGE_PRICE, GARAGE_SLOTS } from '../sim/properties';
 import { HELI_SIGHT } from '../sim/wanted';
 import { CALLER_COLOR, callers } from '../sim/witnesses';
@@ -128,6 +129,7 @@ const KINDS: Record<string, BlipKind> = {
   customs: { name: 'Azura Customs', color: '#b36bff', label: 'wrench', shape: 'circle', category: 'shops' },
   garage: { name: 'Safehouse garage (for sale)', color: FOR_SALE, label: 'garage', shape: 'circle', category: 'properties' },
   garageOwned: { name: 'Safehouse garage (owned)', color: OWNED, label: 'garage', shape: 'circle', category: 'properties' },
+  truck: { name: 'Your truck', color: '#8fc7c0', label: 'truck', shape: 'circle', category: 'properties' },
   business: { name: `${BUSINESS_NAME} (for sale)`, color: FOR_SALE, label: '$', shape: 'circle', category: 'properties' },
   businessOwned: { name: `${BUSINESS_NAME} (owned)`, color: OWNED, label: '$', shape: 'circle', category: 'properties' },
   package: { name: 'Hidden package', color: PACKAGE_COLOR, label: 'parcel', shape: 'square', category: 'collectibles' },
@@ -305,8 +307,11 @@ export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, op
     const z = t ? t.pos.z : o.z;
     out.push(blipOf(t ? 'target' : 'objective', x, z, { color: '#' + o.color.toString(16).padStart(6, '0'), sticky: true, detail: o.label || undefined }));
   }
-  // Pedestrians waving down the taxi you drive, small.
   const me = playerOf(sim, localPlayerId).character;
+  // His own truck, wherever he left it.
+  const truck = sim.vehicles.find((v) => isOwnCar(v) && !v.removed && v.cover === 0);
+  if (truck && me.vehicle !== truck) out.push(blipOf('truck', truck.pos.x, truck.pos.z));
+  // Pedestrians waving down the taxi you drive, small.
   if (me.vehicle?.kind === 'taxi' && me.vehicle.driver === me) {
     for (const c of sim.characters) if (c.hailTimer > 0 && c.owner === 'ped' && c.alive && !c.removed) out.push(blipOf('fare', c.pos.x, c.pos.z));
   }
@@ -456,6 +461,26 @@ const BLIP_ICONS: Record<string, (ctx: CanvasRenderingContext2D, s: number, colo
     });
     ctx.fillStyle = color;
     ctx.fillRect(-0.08 * s, 0.08 * s, 0.16 * s, 0.28 * s);
+  },
+  // His truck, side on: the cab, and the low bed behind it.
+  truck: (ctx, s) => {
+    whiteShape(ctx, () => {
+      ctx.moveTo(-0.5 * s, 0.2 * s);
+      ctx.lineTo(-0.5 * s, -0.04 * s);
+      ctx.lineTo(-0.02 * s, -0.04 * s);
+      ctx.lineTo(-0.02 * s, -0.3 * s);
+      ctx.lineTo(0.2 * s, -0.3 * s);
+      ctx.lineTo(0.32 * s, -0.04 * s);
+      ctx.lineTo(0.5 * s, 0.0);
+      ctx.lineTo(0.5 * s, 0.2 * s);
+      ctx.closePath();
+    });
+    ctx.fillStyle = '#101010';
+    for (const x of [-0.28, 0.28]) {
+      ctx.beginPath();
+      ctx.arc(x * s, 0.22 * s, 0.12 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
   },
   // The safehouse garage: the car it keeps, side on, plain enough to read at the radar's 14 px.
   garage: (ctx, s) => {

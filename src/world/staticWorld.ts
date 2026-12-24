@@ -19,6 +19,7 @@ import { SidewalkGraph } from './sidewalks';
 import type { StreetPlan } from './streets';
 import { addBank, addPlace, carve, Places, type Place, type BankLocks } from './shops';
 import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './terrain';
+import { dumpsters } from './backs';
 import { wedgeSolids } from './wedges';
 
 /**
@@ -165,6 +166,8 @@ export class StaticWorld {
     }
     // The beds and hedges on the blocks' wedges (wedges.ts), on a plan that bends.
     for (const s of wedgeSolids(this.layout)) g.addPlanBox(s.rect.frame, s.rect, CURB_H, s.y1, s.tag);
+    // The dumpsters in the yards of a bent block's rows (backs.ts).
+    for (const d of dumpsters(this.layout)) g.addPlanBox(d.rect.frame, d.rect, CURB_H, d.y1, 'rock');
   }
 
   private placesByBuilding(): Map<number, Place[]> {

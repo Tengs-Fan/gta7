@@ -11,6 +11,7 @@ import { CAUSEWAY_NAME } from '../world/country';
 import { mkRect, type CityLayout, type Rect } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { countyShore, patchSeaMaterial, SEA_MID, SEA_RIPPLE, SEA_ROUGHNESS, seaGrid, seaPlane, seaUniforms, setCountyShore, setSeaFade, setSeaShelter, setShore, SKY_SUN_GLOW, snapSea, softwareSeaMaterial, updateSea, type SeaSky, type SeaUniforms } from './sea';
+import { seaShore } from './seaShore';
 import { bakeSeaShelter } from './seaShelter';
 import { waterNormalTexture } from './textures';
 import { fieldThreshold, skyNoiseTexture } from './skyNoise';
@@ -1125,7 +1126,8 @@ export class Environment {
   setShore(world: StaticWorld): void {
     const layout = world.layout;
     const b = layout.bounds;
-    setShore(this.sea, b);
+    this.sea.uShore.value.dispose();
+    setShore(this.sea, seaShore(layout));
     const county = countyShore(layout.country);
     setCountyShore(this.sea, county);
     this.sea.uSeaShelter.value.dispose();

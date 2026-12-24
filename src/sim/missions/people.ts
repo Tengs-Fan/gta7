@@ -12,6 +12,7 @@ import type { Poi } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
 import { makeBrain } from '../brains';
 import { Character, type Appearance, type Vehicle } from '../entities';
+import { pullSheet } from '../ownCar';
 import type { Sim } from '../sim';
 import { isGun } from '../specs';
 import { lineSeconds } from '../speech';
@@ -117,15 +118,20 @@ const SCENE_CALM = 6;
 const WIDE_FOR = 2.6;
 const SHOT_FOR = 4.5;
 
-/** They hold out what they hand over this long (s) into the line that goes with it, for so long. */
+/** They hold out what they hand over this long (s) into the line that goes with it, for so long; a cake is held up for longer. */
 const GIFT_AFTER = 0.9;
 const GIFT_FOR = 1.8;
+const CAKE_FOR = 3.6;
+const giftFor = (s: { gift: Gift | null }): number => (s.gift === 'cake' ? CAKE_FOR : GIFT_FOR);
+/** The car under the sheet is seen this long (s), and the sheet is pulled so long into it. */
+const REVEAL_FOR = 4.2;
+const PULL_AFTER = 0.7;
 
-/** 'hand': the two of them from the side and near, on what goes from hand to hand; 'guest': a third person while he speaks; 'long': two others, from where the player watches them; 'page': over his shoulder on what they hold out to be read. */
-export type Shot = 'wide' | 'over' | 'close' | 'hand' | 'guest' | 'long' | 'page';
+/** 'hand': the two of them from the side and near, on what goes from hand to hand; 'guest': a third person while he speaks; 'long': two others, from where the player watches them; 'page': over his shoulder on what they hold out to be read; 'truck': the car under a sheet they speak of. */
+export type Shot = 'wide' | 'over' | 'close' | 'hand' | 'guest' | 'long' | 'page' | 'truck';
 
-/** What a contact hands over in a scene: notes, a gun, an envelope, a page out of a book, or an address on a scrap of paper. */
-export type Gift = 'cash' | 'gun' | 'envelope' | 'page' | 'note';
+/** What a contact hands over (or holds up) in a scene: notes, a gun, an envelope, a page out of a book, an address on a scrap of paper, a birthday cake, or the keys of a car. */
+export type Gift = 'cash' | 'gun' | 'envelope' | 'page' | 'note' | 'cake' | 'keys';
 
 /** Somebody else in a scene, and the name his lines are said under. */
 export interface Guest {
@@ -146,10 +152,16 @@ export interface Scene {
   /** Sim time the scene and its shot began. */
   readonly start: number;
   shotAt: number;
-  /** What they hand him, and from when (sim time; Infinity until the line it goes with). */
-  readonly gift: Gift | null;
+  /** What they hand him now, and from when (sim time; Infinity until the line it goes with); `handed`: with the line `giftLine`. */
+  gift: Gift | null;
+  readonly handed: Gift | null;
   /** The line that goes with it (-1: the last). */
   readonly giftLine: number;
+  /** What goes with other lines, by their number. */
+  readonly gifts: Readonly<Record<number, Gift>>;
+  /** The car a sheet is pulled off once what goes with line `line` has been handed over, and from when it is seen. */
+  readonly reveal: SceneOpts['reveal'];
+  revealAt: number;
   giftAt: number;
   /** After its last line it stays on what they hold out until then, without a word (the 'page' shot). */
   insertUntil: number;
@@ -166,6 +178,10 @@ export interface SceneOpts {
   gift?: Gift;
   /** The line the gift goes with, the last one unless given. */
   giftLine?: number;
+  /** What goes with other lines, by their number. */
+  gifts?: Readonly<Record<number, Gift>>;
+  /** A car under a sheet, which comes off while the line of that number is said. */
+  reveal?: { car: Vehicle; line: number };
   /** Who else stands with them. One is beside the two of them; two are to the contact's left and right. */
   guests?: readonly Guest[];
   /** Somebody of the job's own in place of the contact at their door, and where: a scene away from their place. */
@@ -391,7 +407,7 @@ export class ContactPeople {
     const name = contactById(c.contact).name;
     const speaking = sim.missions.active?.speaking === name || (this.talker === c && sim.time < this.talkUntil);
     const s = this.scene?.contact === c ? this.scene : null;
-    const giving = !!s && ((sim.time >= s.giftAt && sim.time < s.giftAt + GIFT_FOR) || sim.time < s.insertUntil);
+    const giving = !!s && ((sim.time >= s.giftAt && sim.time < s.giftAt + giftFor(s)) || sim.time < s.insertUntil);
     if (speaking || s) c.talk = { speaks: speaking, to: (s && this.guestSpeaking(s)) ?? p, gives: giving ? s!.gift : null };
     if (d < c.radius + p.radius + 0.12 && !p.vehicle && p.speed > 1.5) this.remark(o, o.def.bumped);
     else if (d < HEARD_WITHIN && !p.vehicle && !sim.missions.active && sim.wanted.level === 0 && sim.time > this.freeAt + ONE_MORE_AFTER && sim.time < this.freeAt + ONE_MORE_FOR && !!this.next(c)) {
@@ -461,7 +477,7 @@ export class ContactPeople {
     this.put = p.inventory.current;
     p.inventory.current = 'fists';
     this.jumpWas = true;
-    this.scene = { contact: c, guests, car, max: opts.max ?? SCENE_MAX, shot: 'wide', start: sim.time, shotAt: sim.time, gift, giftLine: opts.giftLine ?? -1, giftAt: Infinity, insertUntil: -1, watched: false, skipped: false };
+    this.scene = { contact: c, guests, car, max: opts.max ?? SCENE_MAX, shot: 'wide', start: sim.time, shotAt: sim.time, gift, handed: gift, giftLine: opts.giftLine ?? -1, gifts: opts.gifts ?? {}, reveal: opts.reveal, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: false, skipped: false };
     this.direct();
     return this.scene;
   }
@@ -471,7 +487,7 @@ export class ContactPeople {
     const { time } = this.sim;
     if (this.scene || this.sim.playerDown || this.sim.wanted.level > 0) return null;
     this.jumpWas = true;
-    this.scene = { contact: b, guests: [{ c: a, name: '' }], car: null, max, shot: 'long', start: time, shotAt: time, gift: null, giftLine: -1, giftAt: Infinity, insertUntil: -1, watched: true, skipped: false };
+    this.scene = { contact: b, guests: [{ c: a, name: '' }], car: null, max, shot: 'long', start: time, shotAt: time, gift: null, handed: null, giftLine: -1, gifts: {}, reveal: undefined, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: true, skipped: false };
     return this.scene;
   }
 
@@ -511,7 +527,12 @@ export class ContactPeople {
     scene.speaker = scene.guests.find((g) => g.name === speaker)?.c ?? null;
     if (scene.speaker) this.cut(scene, 'guest', true);
     else if (n > 0) this.cut(scene, n % 2 ? 'close' : 'over');
-    if (n === (scene.giftLine < 0 ? of - 1 : scene.giftLine)) scene.giftAt = this.sim.time + GIFT_AFTER;
+    const gift = scene.gifts[n] ?? (n === (scene.giftLine < 0 ? of - 1 : scene.giftLine) ? scene.handed : null);
+    if (gift) {
+      scene.gift = gift;
+      scene.giftAt = this.sim.time + GIFT_AFTER;
+    }
+    if (scene.reveal?.line === n) scene.revealAt = this.sim.time + GIFT_AFTER + GIFT_FOR;
   }
 
   private cut(scene: Scene, shot: Shot, again = false): void {
@@ -573,10 +594,14 @@ export class ContactPeople {
     const given = s.gift ? sim.time - s.giftAt : -1;
     const insert = sim.time < s.insertUntil;
     // (Somebody of the job's own has no one else to see to him: behave() is for the contacts at their doors.)
-    if (this.out.get(s.contact.contact as ContactId)?.c !== s.contact) s.contact.talk = { speaks: sim.missions.active?.speaking === contactById(s.contact.contact as ContactId).name, to: heard ?? sim.player, gives: insert || (given >= 0 && given < GIFT_FOR) ? s.gift : null };
+    if (this.out.get(s.contact.contact as ContactId)?.c !== s.contact) s.contact.talk = { speaks: sim.missions.active?.speaking === contactById(s.contact.contact as ContactId).name, to: heard ?? sim.player, gives: insert || (given >= 0 && given < giftFor(s)) ? s.gift : null };
+    const shown = sim.time - s.revealAt;
+    if (shown > PULL_AFTER) pullSheet(sim);
     if (insert) this.cut(s, 'page');
-    else if (given >= 0 && given < GIFT_FOR) this.cut(s, 'hand');
-    else if (s.shot === 'hand') this.cut(s, 'over');
+    else if (shown >= 0 && shown < REVEAL_FOR) this.cut(s, 'truck');
+    // (Small things from as near as a page.)
+    else if (given >= 0 && given < giftFor(s)) this.cut(s, s.gift === 'cake' || s.gift === 'keys' ? 'page' : 'hand');
+    else if (s.shot === 'hand' || s.shot === 'page' || s.shot === 'truck') this.cut(s, 'over');
     else if (s.shot === 'wide' && held > WIDE_FOR && s.guests.length === 0) this.cut(s, 'over');
     else if (s.shot !== 'wide' && s.shot !== 'guest' && held > SHOT_FOR) this.cut(s, s.shot === 'over' ? 'close' : 'over');
   }

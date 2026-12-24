@@ -5,7 +5,8 @@
 // and the markers never see it, and it keeps clear of every one of them.
 import { houseFence, housePorch, lotsOf, type HouseLot } from './city/houseLots';
 import { IDENTITY, localX, localZ, toWorld, worldBounds, worldX, worldZ, type Frame } from '../world/frame';
-import { mkRect, rectContains, rectsOverlap, sandHeight, type Rect, type Side } from '../world/layout';
+import { mkRect, rectContains, rectsOverlap, type Rect, type Side } from '../world/layout';
+import { beachX } from './city/shoreLand';
 import { toPlan, turned } from './placed';
 import type { StaticWorld } from '../world/staticWorld';
 import { hillRise, hillSignLetters, lookoutRail } from '../world/terrain';
@@ -196,9 +197,11 @@ const stand = (f: Frame, it: DressingItem): DressingItem => ({ ...it, x: worldX(
 
 /** Ocean Beach: umbrellas with towels and loungers on the dry sand by the boardwalk, nets, and lifeguard towers by the water. */
 function beach(world: StaticWorld, rules: DressingRules, out: DressingItem[]): void {
-  const b = world.layout.bounds;
-  const x0 = b.beachStartX;
-  const sand = (x: number) => sandHeight(b, x);
+  const { top } = world.layout.beach;
+  const [z0, z1] = [top[1]!, top[top.length - 1]!];
+  /** The sand's edge by the boardwalk. */
+  const edge = (z: number) => beachX(top, Math.min(z1, Math.max(z0, z)))!;
+  const lay = (kind: DressingKind, x: number, lift: number, z: number, rot: number, color?: number) => item(kind, 'beach', x, world.baseGround(x, z) + lift, z, rot, color);
   const add = (it: DressingItem): boolean => {
     if (rules.violation(it)) return false;
     if (world.layout.decks.some((d) => rectsOverlap(d.rect, rectOf(it, d.frame), 2))) return false;
@@ -209,41 +212,41 @@ function beach(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
     return true;
   };
   // Lifeguard towers by the water every 120 m, each with a surfboard or two stood in the sand.
-  for (let z = b.landMinZ + 70, k = 0; z < b.landMaxZ - 60; z += 120, k++) {
+  for (let z = z0 + 70, k = 0; z < z1 - 60; z += 120, k++) {
     for (let dz = 0; dz < 40; dz += 4) {
-      const x = x0 + 31;
-      if (!add(item('lifeguard', 'beach', x, sand(x), z + dz, -Math.PI / 2))) continue;
+      const x = edge(z + dz) + 31;
+      if (!add(lay('lifeguard', x, 0, z + dz, -Math.PI / 2))) continue;
       for (let s = 0; s < 2; s++) {
         const sx = x - 0.4 + s * 0.7;
-        add(item('surfboard', 'beach', sx, sand(sx), z + dz + 2.4 + s * 0.5, -Math.PI / 2 + (s - 0.5) * 0.5, PALETTE[(k + s * 3) % PALETTE.length]!));
+        add(lay('surfboard', sx, 0, z + dz + 2.4 + s * 0.5, -Math.PI / 2 + (s - 0.5) * 0.5, PALETTE[(k + s * 3) % PALETTE.length]!));
       }
       break;
     }
   }
   // Two volleyball courts on the dry sand, the nets running across the beach.
-  for (const [k, z] of [[0, b.landMinZ + 260], [1, b.landMaxZ - 300]] as const) {
+  for (const [k, z] of [[0, z0 + 260], [1, z1 - 300]] as const) {
     for (let dz = 0; dz < 60; dz += 6) {
-      const x = x0 + 8.5;
-      if (add(item('volleyball', 'beach', x, sand(x), z + dz, Math.PI / 2))) break;
+      const x = edge(z + dz) + 8.5;
+      if (add(lay('volleyball', x, 0, z + dz, Math.PI / 2))) break;
     }
     void k;
   }
-  for (let z = b.landMinZ + 40, k = 0; z < b.landMaxZ - 40; z += 4.5, k++) {
+  for (let z = z0 + 40, k = 0; z < z1 - 40; z += 4.5, k++) {
     const h = hash01(41, k);
     if (h < 0.12) continue;
     // Two loose rows: near the boardwalk and further out.
-    const ux = x0 + (k % 2 ? 3.5 : 9) + hash01(42, k) * 3.5;
     const uz = z + (hash01(43, k) - 0.5) * 6;
+    const ux = edge(uz) + (k % 2 ? 3.5 : 9) + hash01(42, k) * 3.5;
     const color = PALETTE[Math.floor(hash01(44, k) * PALETTE.length)]!;
-    if (!add(item('umbrella', 'beach', ux, sand(ux), uz, hash01(45, k) * 6.28, color))) continue;
+    if (!add(lay('umbrella', ux, 0, uz, hash01(45, k) * 6.28, color))) continue;
     const tx = ux + 0.9 + hash01(46, k) * 0.4;
-    add(item('towel', 'beach', tx, sand(tx) + 0.005, uz + 1.6 * (hash01(47, k) < 0.5 ? -1 : 1), (hash01(48, k) - 0.5) * 0.6, PALETTE[Math.floor(hash01(49, k) * PALETTE.length)]!));
+    add(lay('towel', tx, 0.005, uz + 1.6 * (hash01(47, k) < 0.5 ? -1 : 1), (hash01(48, k) - 0.5) * 0.6, PALETTE[Math.floor(hash01(49, k) * PALETTE.length)]!));
     if (hash01(50, k) < 0.55) {
       const lx = ux - 1.2;
-      add(item('lounger', 'beach', lx, sand(lx), uz - 1.9, Math.PI / 2 + (hash01(51, k) - 0.5) * 0.4, 0xffffff));
+      add(lay('lounger', lx, 0, uz - 1.9, Math.PI / 2 + (hash01(51, k) - 0.5) * 0.4, 0xffffff));
     } else {
       const tx2 = ux - 0.9;
-      add(item('towel', 'beach', tx2, sand(tx2) + 0.005, uz + 1.4, (hash01(52, k) - 0.5) * 0.6, PALETTE[Math.floor(hash01(53, k) * PALETTE.length)]!));
+      add(lay('towel', tx2, 0.005, uz + 1.4, (hash01(52, k) - 0.5) * 0.6, PALETTE[Math.floor(hash01(53, k) * PALETTE.length)]!));
     }
   }
 }
@@ -387,7 +390,7 @@ function decks(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
         const x = long ? (s ? r.maxX - 0.3 : r.minX + 0.3) : r.minX + t;
         const z = long ? r.minZ + t : (s ? r.maxZ - 0.3 : r.minZ + 0.3);
         const it = stand(d.frame, item('bollard', 'deck', x, d.y, z, 0));
-        if (long ? false : it.x < L.bounds.beachStartX + 4 || railed(x, z)) continue;
+        if (long ? false : it.x < (beachX(L.beach.top, it.z) ?? -Infinity) + 4 || railed(x, z)) continue;
         if (!rules.violation(it) && !lamps.some((l) => Math.hypot(l.x - it.x, l.z - it.z) < 1)) out.push(it);
       }
     }

@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { attractionOf } from '../../world/attractions';
+import { backsOf, partyOf, partyWalls } from '../../world/backs';
 import { BACK_STEPS, type Place } from '../../world/shops';
 import { CURB_H, SIDEWALK_W } from '../../world/constants';
 import { worldX, worldZ, type Frame } from '../../world/frame';
@@ -25,10 +26,10 @@ import { ALWAYS_OPEN, BANK_HOURS, packHours } from './openHours';
 import { PlaceViews } from './placeView';
 import { BANK_ATTIC, BANK_FACE, ShopKit, shopGlassMaterial, shopSignMaterial, shopTrimMaterial, withGrime } from './shopKit';
 import { lotsOf, type HouseLot } from './houseLots';
+import { drawBack } from './backs';
 import { joints } from './joints';
-import { blankUv, partyOf, partyWalls } from './party';
 import { bar } from './promenade';
-import { cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
+import { blankUv, cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
 import { STREET_TINTS, STREET_WALLS, createStreetFacade, sidingPaint, streetKitReady, streetWallOf } from './streetFacade';
 import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, lampGlow, withBuildingFog, withTrimGlow } from './facadeShader';
 import {
@@ -527,6 +528,10 @@ export function buildBuildings(view: CityView): void {
     standing(b.frame, from);
   }
 
+  if (kit) for (const b of backsOf(layout)) {
+    drawBack(relief, b, b.building.tiers[0]!.y1);
+    relief.stand(b.frame);
+  }
   // The slits between neighbours that are turned against each other, closed, with a downpipe.
   for (const j of joints(layout)) {
     const tone = scaleRgb(tones.get(j.building.id)!, 0.8);
@@ -706,7 +711,11 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
     if (!street.has(wl.side)) {
       const bay = shops && b.special === 'bank' && wl.side === 'E' ? view.world.places.bank : null;
       if (bay?.bay) backWall(gb, relief, b.frame, bay, wl, t.y0, upper ? t.y1 : top, uv, color);
-      else gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, t.y0, upper ? t.y1 : top, party.has(wl.side) ? blankUv(uv) : uv, color, wl.u);
+      else if (shops && b.parcel && !b.special) {
+        // On a yard: no windows at the ground, but for what backs.ts puts there.
+        gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, t.y0, top, blankUv(uv), color, wl.u);
+        if (upper) gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, top, t.y1, party.has(wl.side) ? blankUv(uv) : uv, color, wl.u);
+      } else gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, t.y0, upper ? t.y1 : top, uv, color, wl.u);
       continue;
     }
     if (upper) gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, top, t.y1, uv, color, wl.u);
