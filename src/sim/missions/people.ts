@@ -8,7 +8,6 @@
 
 import { moveAngleTowards } from '../../core/math';
 import { inPlanRect } from '../../world/frame';
-import type { Poi } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
 import { makeBrain } from '../brains';
 import { Character, type Appearance, type Vehicle } from '../entities';
@@ -17,7 +16,8 @@ import type { Sim } from '../sim';
 import { isGun } from '../specs';
 import { lineSeconds } from '../speech';
 import { registerSystem } from '../systems';
-import { contactById, CONTACTS, type ContactId } from './contacts';
+import { angelsShare, type Share } from './angelsShare';
+import { contactById, CONTACTS, giverPlace, type ContactId, type GiverPlace } from './contacts';
 
 const MAMA_LOU = 'Mama Lou';
 const DEX_NAME = 'Dex Moreau';
@@ -38,6 +38,10 @@ interface PersonDef {
 }
 
 /** (The clothes are the scanned body's own, see render/avatars.ts CONTACT_CAST; the colours are the plain figure's, drawn until it is loaded.) */
+const LOU_AFTER: Readonly<Record<Share, Line>> = {
+  lou: [MAMA_LOU, 'There is one glass left in that cask, baby, and it has your name on it. Not today.'],
+  castle: [MAMA_LOU, 'Nothing today. Ask your friend with the castle, maybe he shares.'],
+};
 const PEOPLE: Readonly<Record<ContactId, PersonDef>> = {
   lou: {
     id: 900001,
@@ -192,13 +196,13 @@ export interface SceneOpts {
 }
 
 /** Where a contact stands: a step from their marker on the building's side, clear of walls and of a garage's car bay. */
-export function contactSpot(world: StaticWorld, poi: Poi): { x: number; z: number; heading: number } {
+export function contactSpot(world: StaticWorld, poi: GiverPlace): { x: number; z: number; heading: number } {
   const back = poi.heading + Math.PI;
   // (A little to one side first: beside the door, not in it.)
   for (const off of [0.6, -0.6, 1, -1, 1.4, -1.4, 0.2, 1.9, -1.9, 2.6, -2.6]) {
     const x = poi.x + Math.sin(back + off) * BESIDE;
     const z = poi.z + Math.cos(back + off) * BESIDE;
-    if (poi.bay && inPlanRect(poi.frame, poi.bay, x, z, 1.5)) continue;
+    if (poi.bay && poi.frame && inPlanRect(poi.frame, poi.bay, x, z, 1.5)) continue;
     if (!world.isFree(x, z, 0.5) || world.waterDepth(x, z) > -0.1) continue;
     if (!world.lineOfSight(poi.x, 1.5, poi.z, x, 1.5, z)) continue;
     return { x, z, heading: Math.atan2(poi.x - x, poi.z - z) };
@@ -244,9 +248,17 @@ export class ContactPeople {
     const { sim } = this;
     return CONTACTS.some((c) => {
       if (!this.out.has(c.id) && sim.missions.active?.def.giver !== c.id) return false;
-      const poi = sim.world.layout.pois.find((p) => p.id === c.poiId);
+      const poi = this.place(c.id);
       return !!poi && Math.hypot(poi.x - x, poi.z - z) < r;
     });
+  }
+
+  /** Where they wait: at their own place, or where the job they offer, or the one that is on, has them. */
+  private place(id: ContactId): GiverPlace | undefined {
+    const { world, missions } = this.sim;
+    if (missions.active?.away.has(id)) return undefined;
+    const def = missions.active ? missions.active.def : missions.offers().find((d) => d.giver === id);
+    return def?.giver === id ? giverPlace(world, def) : world.layout.pois.find((p) => p.id === contactById(id).poiId);
   }
 
   /** The contact, while they stand at their place. */
@@ -276,7 +288,7 @@ export class ContactPeople {
     const had = this.out.get(id);
     if (had) return had.c;
     if (sim.multiplayer || !def || !this.about(id)) return null;
-    const poi = sim.world.layout.pois.find((p) => p.id === contactById(id).poiId);
+    const poi = this.place(id);
     if (!poi) return null;
     const pp = sim.playerPos();
     if (Math.hypot(pp.x - poi.x, pp.z - poi.z) > NEAR) return null;
@@ -347,20 +359,26 @@ export class ContactPeople {
     const sim = this.sim;
     if (sim.multiplayer) return;
     const pp = sim.playerPos();
-    for (const { id, poiId } of CONTACTS) {
+    for (const { id } of CONTACTS) {
       if (!PEOPLE[id]) continue;
       const o = this.out.get(id);
       if (!o) {
-        const poi = sim.world.layout.pois.find((p) => p.id === poiId);
+        const poi = this.place(id);
         if (!poi) continue;
         const d = Math.hypot(pp.x - poi.x, pp.z - poi.z);
         if (d >= NEAR) this.missed.delete(id);
         // (Gone in while he was about: not back out of the air before his eyes.)
         else if (!this.missed.has(id) || d > UNSEEN || !sim.isVisible(poi.x, sim.world.groundHeight(poi.x, poi.z) + 1, poi.z)) this.call(id);
-      } else if (o.c.removed || Math.hypot(pp.x - o.home.x, pp.z - o.home.z) > FAR || !this.about(id)) this.dismiss(id);
+      } else if (o.c.removed || Math.hypot(pp.x - o.home.x, pp.z - o.home.z) > FAR || !this.about(id) || this.awaited(id, o)) this.dismiss(id);
     }
     for (const o of this.out.values()) this.behave(o, dt);
     this.direct();
+  }
+
+  /** Whether another job has them wait somewhere else now, and nobody would see them go. */
+  private awaited(id: ContactId, o: Out): boolean {
+    const at = this.place(id);
+    return (!at || Math.hypot(at.x - o.home.x, at.z - o.home.z) > 20) && this.scene?.contact !== o.c && !this.sim.isVisible(o.c.pos.x, o.c.pos.y + 1, o.c.pos.z);
   }
 
   private behave(o: Out, dt: number): void {
@@ -415,7 +433,8 @@ export class ContactPeople {
       this.remark(o, this.next(c)!);
     } else if (d < 3 && !o.greeted && !p.vehicle && p.speed < 0.5 && !sim.missions.active && sim.wanted.level === 0 && !sim.missions.offers().some((m) => m.giver === c.contact)) {
       o.greeted = true;
-      this.remark(o, o.def.idle);
+      const share = c.contact === 'lou' ? angelsShare(sim) : null;
+      this.remark(o, share ? LOU_AFTER[share] : o.def.idle);
     }
   }
 

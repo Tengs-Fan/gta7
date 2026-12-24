@@ -1547,6 +1547,7 @@ export class GameRenderer {
       const floods = !this.software && this.quality !== 'low' ? this.floods : null;
       floods?.begin(cam.position);
       this.markers.syncHelis(sim.helis, night, (x, z) => sim.world.groundHeight(x, z), floods, Math.min(1, this.raining + this.hazy));
+      this.markers.syncLamp(sim.missions.active?.lamp ?? null, night, floods, Math.min(1, this.raining + this.hazy));
       floods?.end();
       // Paused (dt 0), nothing new is emitted.
       if (dt > 0) for (const h of sim.helis) {

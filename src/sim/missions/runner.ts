@@ -13,8 +13,9 @@ import type { Sim } from '../sim';
 import { lineSeconds } from '../speech';
 import type { VehicleKind, WeaponId } from '../specs';
 import { findVehicleRoom, vehiclesInTheWay } from '../vehicleRoom';
-import { CONTACTS, contactById, contactColorNumber, type ContactId } from './contacts';
-import { STORY } from './index';
+import type { SightId } from '../../world/sights';
+import { CONTACTS, contactById, contactColorNumber, giverPlace, type ContactId, type GiverPlace } from './contacts';
+import { storyOn } from './index';
 import { openingOf, type Opening } from './opening';
 import { ContactPeople, type Scene, type SceneOpts } from './people';
 
@@ -51,6 +52,10 @@ export interface MissionDef {
   reward: number;
   requires: string[];
   blurb: string;
+  /** Only in a city with this landmark. */
+  needs?: SightId;
+  /** Where its giver waits with it, away from their own place. */
+  at?(world: StaticWorld): GiverPlace;
   /** Where a retry from checkpoint `resume` puts the player (undefined or absent: the giver's marker). */
   retryAt?(world: StaticWorld, resume: number): { x: number; z: number; heading?: number } | undefined;
   /** A title card shown after MISSION PASSED (The Big Score's CHAPTER 1 COMPLETE). */
@@ -76,6 +81,10 @@ export class MissionCtx {
   timer: { label: string; endsAt: number; out: string | (() => void) } | null = null;
   /** Free-form HUD counter (e.g. "VAULT 12/20"). */
   counter: string | null = null;
+  /** A searchlight of the job's own (the harbour patrol's): the lamp, and the middle of its circle. */
+  lamp: { x: number; y: number; z: number; atX: number; atZ: number } | null = null;
+  /** Contacts who are not at their places now: the job has them somewhere else. */
+  readonly away = new Set<ContactId>();
   private fails: FailCheck[] = [];
   private failSeq = 0;
   failedReason: string | null = null;
@@ -418,7 +427,11 @@ export class MissionCtx {
 
   spawnVehicle(kind: VehicleKind, x: number, z: number, heading: number, color?: number): Vehicle {
     const at = this.makeRoom(kind, x, z, heading);
-    const v = this.sim.spawnVehicle(kind, at.x, at.z, heading, color);
+    return this.take(this.sim.spawnVehicle(kind, at.x, at.z, heading, color));
+  }
+
+  /** A vehicle of the city's that the job has a use for is its own from here on. */
+  take(v: Vehicle): Vehicle {
     v.owner = 'mission';
     v.persistent = true;
     v.missionTag = this.def.id;
@@ -760,7 +773,10 @@ interface RetryOffer extends RetryBase {
 export const MP_NO_STORY = 'Story missions are single-player only.';
 
 export class MissionSystem {
-  readonly defs: readonly MissionDef[] = STORY;
+  /** The jobs this city has (registrations show up in them). */
+  get defs(): readonly MissionDef[] {
+    return storyOn(this.sim.world.layout.plan);
+  }
   active: MissionCtx | null = null;
   /** Debug / tests: disables arrests. */
   noBust = false;
@@ -824,7 +840,7 @@ export class MissionSystem {
     if (this.active) return;
     for (const d of this.offers()) {
       const contact = contactById(d.giver);
-      const poi = sim.world.layout.pois.find((p) => p.id === contact.poiId)!;
+      const poi = giverPlace(sim.world, d);
       markers.push({ id: `mission:${d.id}`, kind: 'mission', x: poi.x, z: poi.z, radius: MARKER_RADIUS, label: `Press E to start "${d.title}"`, color: contactColorNumber(contact), ref: d.id });
     }
   }
@@ -1051,7 +1067,7 @@ export class MissionSystem {
     // A later retry starts from the same loadout, and keeps what he got this time too.
     this.base = keepGains(p, r, r.failed ?? takeLoadout(p));
     restoreLoadout(p, this.base);
-    const giver = sim.world.layout.pois.find((q) => q.id === contactById(def.giver).poiId)!;
+    const giver = giverPlace(sim.world, def);
     const at = def.retryAt?.(sim.world, r.resume) ?? { x: giver.x, z: giver.z, heading: giver.heading };
     const spot = sim.world.findFreeSpot(at.x, at.z, 0.5, 8) ?? at;
     p.state = 'normal';

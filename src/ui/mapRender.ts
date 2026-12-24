@@ -5,7 +5,7 @@ import { activityKinds, getActivity, type Objective } from '../sim/activities';
 import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/regatta';
 import { GANGS } from '../sim/gangs';
 import { MP_NO_PROPERTY, type Marker } from '../sim/interactions';
-import { CONTACTS, contactById, findContact } from '../sim/missions/contacts';
+import { CONTACTS, contactById, findContact, giverPlace } from '../sim/missions/contacts';
 import { playerOf, type ViewState } from '../sim/viewState';
 import { playerColor } from '../sim/appearance';
 import { packageIndex } from '../sim/pickups';
@@ -297,7 +297,7 @@ export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, op
   if (!sim.missions.active) {
     for (const d of sim.missions.offers()) {
       const contact = contactById(d.giver);
-      const poi = sim.world.layout.pois.find((q) => q.id === contact.poiId)!;
+      const poi = giverPlace(sim.world, d);
       out.push(blipOf(`contact:${contact.id}`, poi.x, poi.z, { sticky: true, detail: `Mission: ${d.title}` }));
     }
   }

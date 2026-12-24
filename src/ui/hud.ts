@@ -9,7 +9,7 @@ import type { BigStyle, SimEvents } from '../sim/events';
 import { bankStatus } from '../sim/bank';
 import { findEnterable } from '../sim/entry';
 import { lampDarkness, lampsLit } from '../sim/lamps';
-import { CONTACTS, contactById } from '../sim/missions/contacts';
+import { CONTACTS, contactById, giverPlace } from '../sim/missions/contacts';
 import type { MissionDef } from '../sim/missions/runner';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { isGun, WEAPONS, weaponIconOf, weaponKindOf, type WeaponId } from '../sim/specs';
@@ -1537,8 +1537,8 @@ export class Hud {
     const d = this.routedOffer(sim);
     if (!d) return null;
     const contact = contactById(d.giver);
-    const poi = sim.world.layout.pois.find((p) => p.id === contact.poiId);
-    return poi ? { x: poi.x, z: poi.z, color: contact.color } : null;
+    const { x, z } = giverPlace(sim.world, d);
+    return { x, z, color: contact.color };
   }
 }
 

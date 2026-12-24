@@ -1,15 +1,22 @@
 // The San Azura story: every contact's missions, in the order they are offered.
 
+import type { StreetPlan } from '../../world/streets';
+import { ANGELS_SHARE } from './angelsShare';
 import { findContact, type ContactId } from './contacts';
 import { DEX } from './dex';
 import { LOU } from './lou';
 import type { MissionDef } from './runner';
 import { VERA_MISSIONS } from './vera';
 
-const story: MissionDef[] = [...LOU, ...DEX, ...VERA_MISSIONS];
+const story: MissionDef[] = [...LOU, ...DEX, ...VERA_MISSIONS, ANGELS_SHARE];
 
 /** Every mission, a contact's after another's. The array itself is shared (MissionSystem.defs), so registrations show up in it. */
 export const STORY: readonly MissionDef[] = story;
+
+/** The jobs there are in a city laid out on `plan`. */
+export function storyOn(plan: StreetPlan): readonly MissionDef[] {
+  return STORY.filter((d) => !d.needs || !!plan.sights?.some((s) => s.id === d.needs));
+}
 
 /** Adds a contact's missions after the ones already there. */
 export function registerContactMissions(contact: ContactId, defs: readonly MissionDef[]): void {

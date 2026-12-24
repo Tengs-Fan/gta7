@@ -171,6 +171,8 @@ export class Character {
   /** How far down he crouches (0 upright, 1 low; stepCharacter moves it), and whether he means to: the trunk, the gun and what of him can be hit follow it (pose.ts crouchDrop). */
   crouch = 0;
   crouching = false;
+  /** He carries something of a job's in a pack on his back. */
+  pack = false;
   shotTimer = 0;
   /** Seconds to keep the aiming pose after the last shot. */
   aimHold = 0;

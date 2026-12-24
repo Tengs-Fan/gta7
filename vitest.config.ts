@@ -5,14 +5,17 @@ import { defineConfig } from 'vitest/config';
 // the ones the game, the server and a multiplayer client stand on, and a third time on the Lakefront's (src/world/lakePlan.ts).
 const BEND = ['bend', 'shops', 'speech', 'walts_car', 'missions', 'last_call', 'story_opening', 'story_drives', 'story_middle', 'story2_missions', 'r2_missions', 'highway_sergeant', 'buses', 'taxi_hail', 'payphone', 'w1_activities', 'fnd_contacts', 'drive_in', 'r2_police_escape', 'r2_police_pursuit', 'big_score', 'mp_fix_core', 'mp_core', 'shops_camera'];
 
+/** What there is on the Lakefront only. */
+const LAKE = ['angels_share'];
+
 const common = { environment: 'node' as const, testTimeout: 120_000, hookTimeout: 60_000 };
 
 export default defineConfig({
   test: {
     projects: [
-      { test: { ...common, name: 'grid', include: ['tests/unit/**/*.test.ts'], exclude: ['tests/unit/bend.test.ts'], setupFiles: ['tests/support/gridCity.ts'] } },
+      { test: { ...common, name: 'grid', include: ['tests/unit/**/*.test.ts'], exclude: ['tests/unit/bend.test.ts', ...LAKE.map((f) => `tests/unit/${f}.test.ts`)], setupFiles: ['tests/support/gridCity.ts'] } },
       { test: { ...common, name: 'bend', include: BEND.map((f) => `tests/unit/${f}.test.ts`) } },
-      { test: { ...common, name: 'lake', include: BEND.map((f) => `tests/unit/${f}.test.ts`), setupFiles: ['tests/support/lakeCity.ts'] } },
+      { test: { ...common, name: 'lake', include: [...BEND, ...LAKE].map((f) => `tests/unit/${f}.test.ts`), setupFiles: ['tests/support/lakeCity.ts'] } },
     ],
   },
 });

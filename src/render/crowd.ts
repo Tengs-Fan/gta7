@@ -1122,6 +1122,8 @@ const WORK: ReadonlyArray<readonly [number, number]> = [[TASK.bar, 6.2], [TASK.c
 const SHEET_GRIP = gripAt(0, new THREE.Vector3(-0.03, -0.09, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0), HAND.leaf);
 /** How long (s) it takes to set a bag down beside one's feet, or to have it on again. */
 const SET_DOWN = 0.8;
+/** The pack a job's load goes in (Character.pack): canvas. */
+const CASK_PACK = 0x6a5c48;
 /** The wall behind who leans on it, from where he stands (m; streetLife.ts LEAN_OUT). */
 const WALL_AT = -LEAN_OUT;
 const UPRIGHT = new THREE.Vector3(0, 1, 0);
@@ -2851,9 +2853,9 @@ export class CrowdView {
 
   /** What `c` is out with, on him; `free` are the hands that have nothing else to do. Returns those it takes. */
   private carrying(c: Character, b: Body, s: number, free: number): number {
-    if (c.role !== 'civilian' || c.isPlayer || c.contact || c.talk || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
+    if ((!c.pack && (c.role !== 'civilian' || c.isPlayer)) || c.contact || (c.talk && !c.pack) || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
     let load = this.loads.get(c);
-    if (!load) this.loads.set(c, (load = loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work')));
+    if (!load) this.loads.set(c, (load = c.pack ? { worn: KIND.backpack, held: null, wornColour: CASK_PACK, heldColour: 0xffffff } : loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work')));
     const { left, up, fwd, pole } = S;
     const a = this.act;
     // Sitting, or with his back to a wall, he has his bag beside his feet.

@@ -73,7 +73,7 @@ function* toLouGarage(m: MissionCtx, objective: string, opts: Parameters<Mission
 }
 
 /** A Tiburones car sent after the player from `minD`-`maxD` m away (out of his view when possible). */
-function sendChaser(m: MissionCtx, kind: 'muscle' | 'sedan', minD: number, maxD: number): Vehicle | null {
+export function sendChaser(m: MissionCtx, kind: 'muscle' | 'sedan', minD: number, maxD: number): Vehicle | null {
   const spot = m.laneSpotNear(minD, maxD);
   if (!spot) return null;
   const v = m.spawnDriver(kind, spot.lane, spot.s, 'gang', 'chase');
@@ -86,12 +86,12 @@ function sendChaser(m: MissionCtx, kind: 'muscle' | 'sedan', minD: number, maxD:
 const calledOff = new WeakSet<Vehicle>();
 
 /** The car is still after the player: in one piece, driven by the crew it was sent with, and not called off. */
-function chasing(v: Vehicle | null, crew: Character | null): boolean {
+export function chasing(v: Vehicle | null, crew: Character | null): boolean {
   return !!v && !!crew && !v.removed && v.drivable && v.driver === crew && crew.alive && !calledOff.has(v);
 }
 
 /** Red markers on cars sent after the player, each taken off once its car is out of the chase. */
-function markChasers(m: MissionCtx, cars: Vehicle[]): number {
+export function markChasers(m: MissionCtx, cars: Vehicle[]): number {
   const crews = cars.map((v) => v.driver);
   const marks: Array<Objective | null> = cars.map((v) => m.markEnemy(v, 'Tiburones'));
   return m.watch(() => {

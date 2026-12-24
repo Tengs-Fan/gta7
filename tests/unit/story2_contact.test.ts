@@ -45,15 +45,14 @@ function hue(hex: string): number {
 }
 
 describe('chapter 2 in the registry', () => {
-  it('is one contact row, one missions file and one index line: 12 missions, the first 6 unchanged', () => {
+  it('is one contact row, one missions file and one index line: 12 missions, the first 6 unchanged, and the Lakefront's own after them', () => {
     const vera = contactById('vera');
     expect(vera).toEqual({ id: 'vera', name: 'Vera Salgado', phoneName: 'Vera Salgado (phone)', color: '#b8e62e', cssClass: 'vera', poiId: 'vera', mapLabel: 'V' });
     expect(CONTACTS.map((c) => c.id)).toEqual(['lou', 'dex', 'vera']);
     const table = STORY.map((d) => ({ id: d.id, giver: d.giver, requires: d.requires }));
     console.log(table.map((r) => `${r.id.padEnd(13)} ${r.giver.padEnd(5)} requires ${r.requires.join(',') || '-'}`).join('\n'));
-    expect(STORY.length).toBe(12);
-    expect(STORY.map((d) => d.id)).toEqual([...CHAPTER1, ...CHAPTER2]);
-    expect(STORY.slice(6)).toEqual(VERA_MISSIONS);
+    expect(STORY.map((d) => d.id)).toEqual([...CHAPTER1, ...CHAPTER2, 'angels_share']);
+    expect(STORY.slice(6, 12)).toEqual(VERA_MISSIONS);
     expect(VERA_MISSIONS.every((d) => d.giver === 'vera')).toBe(true);
     // A chain: The Big Score first, then each one the one before (and The Big Score still).
     expect(VERA_MISSIONS.map((d) => d.requires)).toEqual([['big_score'], ...CHAPTER2.slice(0, 5).map((id) => ['big_score', id])]);

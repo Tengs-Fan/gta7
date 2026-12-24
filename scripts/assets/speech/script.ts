@@ -50,6 +50,8 @@ export const CAST = {
   sergeant: 'am_fenrir,am_echo',
   // Loose Lips' (missions/dex.ts), and once more in Last Call (missions/lastCall.ts).
   benny: 'am_eric,am_puck',
+  // The Angel's Share's man at the dock (missions/angelsShare.ts).
+  lookout: 'am_onyx,am_puck',
   // Rush Hour's runners (missions/runners.ts).
   teo: 'am_puck,am_liam',
   marisol: 'af_bella,af_river',
@@ -114,6 +116,8 @@ export const SPEAKERS: Readonly<Record<string, Role>> = {
   'Bank manager': 'manager',
   'Police loudhailer': 'hailer',
   'Stranger': 'stranger',
+  'Harbour patrol': 'hailer',
+  'Tiburones lookout': 'lookout',
 };
 
 /** How one line is delivered, where it differs from its piece's: a fine-print line read fast, a caller in the studio. */

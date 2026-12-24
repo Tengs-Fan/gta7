@@ -22,6 +22,10 @@ const SHALLOW_DRAG = 8;
 /** A boat whose centre stands in less than this share of its draft is on land: it does not move under its own power. */
 const BEACHED = 0.5;
 
+/** A boat that is fast works itself off at this speed (m/s), towards the deepest water this far (m) off. */
+const OFF_SPEED = 0.8;
+const OFF_LOOK = 0.7;
+
 /** Points of the hull checked for depth, in half lengths along and half widths across: bow, stern, corners, sides. */
 const ALONG = [1, 0.7, 0.7, -1, -1, 0, 0, 0];
 const ACROSS = [0, 1, -1, 1, -1, 1, -1, 0];
@@ -133,6 +137,19 @@ export function stepBoat(v: Vehicle, dt: number, host: VehiclePhysicsHost, throt
     nz = oldZ;
     v.vel.x *= -0.1;
     v.vel.z *= -0.1;
+  }
+  if (vF === 0 && (throttle > 0.01 || brake > 0.01)) {
+    // Fast along a beach or across a narrow channel, where the shallows hold it whichever way the engine pushes: the sea
+    // lifts it off sideways, bit by bit.
+    let most = here;
+    for (let a = 0; a < 8; a++) {
+      const [ox, oz] = [Math.sin((a * Math.PI) / 4), Math.cos((a * Math.PI) / 4)];
+      const d = hullDepth(v, world, oldX + ox * OFF_LOOK, oldZ + oz * OFF_LOOK, v.heading);
+      if (d <= most) continue;
+      most = d;
+      nx = oldX + ox * OFF_SPEED * dt;
+      nz = oldZ + oz * OFF_SPEED * dt;
+    }
   }
   const b = world.bounds;
   v.pos.x = clamp(nx, b.worldMinX + 5, b.worldMaxX - 5);

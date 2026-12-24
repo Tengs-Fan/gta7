@@ -53,6 +53,15 @@ export const MISSION_NEWS: Readonly<Record<string, { breaking: readonly string[]
   rush_hour: {
     breaking: ['A Thunderhoof was clocked at twice the speed limit through three neighborhoods, stopping only to pick up envelopes.', 'Police believe the driver works for the post office, and they are filing a complaint.'],
   },
+  angels_share: {
+    breaking: ['Harbour police spent the night chasing something small around the islands.', 'They report one hole in the sand, and a smell that made two officers ask for the morning off.'],
+    followUp: ['A light has been seen in the lane of the old distillery, years after it closed.', 'Neighbours say there was singing, by one woman, all of the parts.'],
+  },
+  // The cask gone to the collector instead (missions/angelsShare.ts).
+  angels_share_castle: {
+    breaking: ['Shots were fired at the gate of Wrenfield Castle, in what the owner calls a disagreement about a drink.', 'He would not say which drink, but he was holding it with both hands.'],
+    followUp: ['The owner of Wrenfield Castle has opened a whisky that he says is older than he is.', 'He has not been seen since, but he can be heard.'],
+  },
   last_call: {
     breaking: ['A San Azura police sergeant has left the country.', 'The department says there was never a ledger, and please stop asking about the ledger.'],
     followUp: ['The sergeant who left the country has sent the department a postcard.', 'It says, wish you were here, but not really.'],
