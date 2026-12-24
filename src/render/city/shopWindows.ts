@@ -58,8 +58,8 @@ export const SHOP_WINDOWS = {
   /** The player's flat until its room is drawn, the bank's hall, and the lobbies' two. */
   home: D(5, null, ['plant', 'fern', 'plant', 'fern'], null, null, false),
   bank: D(9, null, ['fern', 'plant', 'fern', 'plant'], null, null, false),
-  lobby: D(7, null, ['plant', 'lamp', 'chair', 'fern'], null, null, false),
-  hallway: D(8, null, ['fern', 'chair', 'lamp', 'plant'], null, null, false),
+  lobby: D(7, null, ['fern', 'lamp', 'plant', 'fern'], null, null, false),
+  hallway: D(8, null, ['fern', 'plant', 'fern', 'lamp'], null, null, false),
 } as const satisfies Record<string, Dressing>;
 
 export type ShopWindow = keyof typeof SHOP_WINDOWS;
@@ -188,10 +188,12 @@ vec4 windowGlass(sampler2D tex, vec2 p, float area, out vec4 neon) {
     // A roller blind or slats, let down some of the way: the light from inside falls off up its length.
     float foot = 2.5 - 0.65 * fract(g * 37.0);
     if (p.y > foot) {
+      // Slats, or cloth in folds a hand deep; warm, for what one sees of either is the lamps behind it.
       bool slats = fract(vWin.w * 0.37) > 0.35;
-      float rib = slats ? mix(0.72, 0.45 + 0.55 * smoothstep(0.0, 0.7, fract(p.y / 0.05)), clamp(1.0 - area * 900.0, 0.0, 1.0)) : 0.9;
-      vec3 cloth = fract(vWin.w * 0.61) > 0.5 ? vec3(0.58, 0.49, 0.36) : vec3(0.44, 0.46, 0.45);
-      return vec4(cloth * rib * mix(1.0, 0.6, clamp((p.y - foot) / 1.2, 0.0, 1.0)) * (p.y < foot + 0.035 ? 0.5 : 1.0), 1.0);
+      float turn = fract((p.y - foot) / (slats ? 0.05 : 0.21));
+      float rib = slats ? mix(0.7, 0.4 + 0.6 * smoothstep(0.0, 0.7, turn), clamp(1.0 - area * 900.0, 0.0, 1.0)) : mix(1.0, 0.5, turn * turn) * (0.93 + 0.07 * sin(u * 41.0 + 3.0 * sin(u * 13.0)));
+      vec3 cloth = fract(vWin.w * 0.61) > 0.5 ? vec3(0.44, 0.33, 0.2) : vec3(0.4, 0.35, 0.27);
+      return vec4(cloth * rib * mix(1.0, 0.45, clamp((p.y - foot) / 1.1, 0.0, 1.0)) * (p.y < foot + 0.035 ? 0.4 : 1.0), 1.0);
     }
   }
   return vec4(0.0);
@@ -201,10 +203,11 @@ vec4 windowThings(sampler2D tex, vec2 p, vec3 d, float area, bool hall, float le
   float L = max(length(d.xz), 1e-3);
   vec2 dh = d.xz / L;
   float rise = d.y / L;
-  float gap = hall ? 3.1 : 1.12;
+  float gap = hall ? 2.3 : 1.12;
   float row = hall ? 1.0 : 0.42;
   float base = vKit.z > 0.5 ? 0.67 : (hall ? 0.0 : 0.16);
-  float size = hall ? 1.3 : (vKit.z > 0.5 ? 0.84 : 1.12);
+  // A lobby's trees stand as tall as a room.
+  float size = hall ? 1.75 : (vKit.z > 0.5 ? 0.84 : 1.12);
   vec2 ends = hall ? vec2(0.4, len - 0.4) : vWin.xy + vec2(0.3, -0.3);
   float lod = 0.5 * log2(area * dh.y) + 7.0 - log2(size);
   vec4 c = vec4(0.0);
