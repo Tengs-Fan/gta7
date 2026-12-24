@@ -33,6 +33,8 @@ uniform float uRain;
 uniform float uPx;
 uniform sampler2D uCover;
 uniform vec4 uCoverRect;
+uniform vec4 uRoofs[3];
+uniform float uHalf[3];
 varying vec2 vUv;
 varying float vAlpha;
 #include <fog_pars_vertex>
@@ -49,6 +51,12 @@ void main() {
   vec3 p = base + mod( aSeed.xyz * BOX + uOffset - base, BOX );
   float roof = texture2D( uCover, ( p.xz - uCoverRect.xy ) * uCoverRect.zw ).r;
   if ( p.y < roof ) return;
+  // None falls inside the car the camera rides in (its sections: where, and which way ahead).
+  for ( int i = 0; i < 3; i ++ ) {
+    vec2 o = p.xz - uRoofs[ i ].xy;
+    vec2 ahead = uRoofs[ i ].zw;
+    if ( abs( dot( o, ahead ) ) < uHalf[ i ] && abs( o.x * ahead.y - o.y * ahead.x ) < 1.3 ) return;
+  }
   vec3 rel = uVel - uCamVel;
   float speed = length( rel );
   vec3 dir = rel / max( speed, 0.001 );
@@ -160,6 +168,8 @@ export class Rain {
           uPx: { value: 0.001 },
           uCover: { value: null },
           uCoverRect: { value: new THREE.Vector4() },
+          uRoofs: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+          uHalf: { value: [0, 0, 0] },
           uColor: { value: RAIN_COLOR.clone() },
         },
       ]),
@@ -194,6 +204,18 @@ export class Rain {
 
   get uniforms(): Record<string, THREE.IUniform> {
     return this.mesh.material.uniforms;
+  }
+
+  /** The sections of the streetcar the camera is inside of; none: it is outside. */
+  shelter(cars: ReadonlyArray<{ pos: { x: number; z: number }; heading: number; halfL: number }>): void {
+    const u = this.mesh.material.uniforms;
+    const [roofs, half] = [u.uRoofs!.value as THREE.Vector4[], u.uHalf!.value as number[]];
+    for (let i = 0; i < 3; i++) {
+      const c = cars[i];
+      // (0.4 m more at each end, for the bellows.)
+      half[i] = c ? c.halfL + 0.4 : 0;
+      if (c) roofs[i]!.set(c.pos.x, c.pos.z, Math.sin(c.heading), Math.cos(c.heading));
+    }
   }
 
   /**

@@ -71,7 +71,7 @@ export class BusSystem implements SimSystem {
 
   constructor(private readonly sim: Sim) {
     this.stops = busStops(sim.world);
-    this.round = new Set(this.stops.map((p) => p.lane));
+    this.round = new Set(this.stops.filter((p) => !p.streetcarOnly).map((p) => p.lane));
   }
 
   reset(): void {
@@ -105,6 +105,8 @@ export class BusSystem implements SimSystem {
   private send(sim: Sim): void {
     for (let i = 0; i < this.stops.length; i++) {
       const p = this.stops[i]!;
+      // (The streetcar's own: sim/streetcars.ts.)
+      if (p.streetcarOnly) continue;
       const by = sim.activePlayers().some((s) => s.wanted.level === 0 && Math.hypot(s.pos().x - p.x, s.pos().z - p.z) < NEAR);
       if (!by) {
         this.due.delete(i);
@@ -151,6 +153,7 @@ export class BusSystem implements SimSystem {
     let nearest = LOOK;
     for (let i = 0; i < this.stops.length; i++) {
       const p = this.stops[i]!;
+      if (p.streetcarOnly) continue;
       if (Math.abs(p.x - v.pos.x) > LOOK || Math.abs(p.z - v.pos.z) > LOOK || sim.distToPlayer(p.x, p.z) > NEAR) continue;
       const left = v.ai!.wayTo(p.lane, p.s - SHORT);
       if (left === null || left > nearest || left < (v.speed * v.speed) / (2 * BRAKE_MOST) + 2) continue;

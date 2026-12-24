@@ -1,5 +1,6 @@
 // Simulation entities. Plain mutable state; behaviour lives in the systems.
 
+import type { Train } from './streetcars';
 import type { V3 } from '../core/math';
 import { Rng } from '../core/rng';
 import type { DriverAI } from './driver';
@@ -31,6 +32,9 @@ export type CharacterRole = 'player' | 'civilian' | 'cop' | 'swat' | 'gang' | 'm
  */
 export const CHARACTER_ACTS = ['none', 'duck', 'film', 'gawk', 'help', 'call', 'lean', 'smoke', 'wait', 'work', 'pint', 'whiskey'] as const;
 export type CharacterAct = (typeof CHARACTER_ACTS)[number];
+
+/** Numbers from here on, in place of a prop's (Character.seatProp), are seats of stone: a landmark's, solid under the tag 'bench'. */
+export const STONE_SEATS = 2e6;
 
 export type CharState = 'normal' | 'knocked' | 'dead' | 'inVehicle' | 'entering' | 'swimming';
 
@@ -349,6 +353,8 @@ export class Vehicle {
   cover = 0;
   /** A bus standing at a stop with its doors open: which (its place in world/busStops.ts busStops), else -1. */
   atStop = -1;
+  /** The streetcar it is a section of (sim/streetcars.ts); null on a multiplayer client, which knows them by their numbers. */
+  train: Train | null = null;
   /** Visual / audio helpers. */
   speed = 0;
   forwardSpeed = 0;

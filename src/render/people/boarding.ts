@@ -7,7 +7,9 @@ import type { Character, Vehicle } from '../../sim/entities';
 import { seatSide } from '../../sim/pose';
 import { bikeModel } from '../bikeModels';
 import { DOOR_OPEN, type DoorPlace } from '../carDoors';
+import { inStreetcar, seatOf, STREETCAR_FLOOR } from '../streetcarSeats';
 import { cabinLayout, drawnView } from '../vehicleView';
+import { STREETCAR_DOORS } from '../../sim/specs';
 import { BESIDE } from './riding';
 
 /** Going in: the door is open and he waits for whoever holds the seat (s); all of it. */
@@ -29,6 +31,9 @@ const BUS_LAG = 1.3;
 const BIKE_IN = 1.45;
 const BIKE_OUT = 1.2;
 const BIKE_WAIT = 0.12;
+/** Into a streetcar and out of it he walks, at this pace (m/s): up the step, and through the car to his seat; so long (s) out. */
+const ABOARD = 1.5;
+const STEP_OUT = 1.15;
 /** Passages are drawn within this far of the camera (m). */
 const RANGE = 45;
 /** A door left open is drawn so within this far of the camera (m), and falls shut once the car goes this fast (m/s). */
@@ -55,6 +60,9 @@ export interface Passage {
   vx: number;
   vz: number;
   yaw: number;
+  /** How high he walks over the street (m), and whether he is past a streetcar's door. */
+  y: number;
+  inside: boolean;
   readonly trail: Array<[number, number]>;
   /** At the bus's middle, and on his way to its door. */
   round: boolean;
@@ -154,7 +162,7 @@ export class Boarding {
       else if (p && (p.dir < 0 || p.v !== v)) p = this.stop(c);
       // (The player is seated without 'entering' only by the game itself: there he sits, with no way to have come.)
       else if (!p && !fresh && !pv && c.role !== 'player' && Math.hypot(px - v.pos.x, pz - v.pos.z) < v.halfL + 2.5 && v.speed < 3) p = this.start(c, v, c.seat, 1, px, pz, false);
-      if (p?.walking && v.kind === 'bus' && v.speed > 2) p = this.stop(c);
+      if (p?.walking && (v.kind === 'bus' ? v.speed > 2 : inStreetcar(v) && !p.inside && v.speed > 1)) p = this.stop(c);
       if (p) {
         p.seated += this.dt;
         this.approach(p, c);
@@ -163,7 +171,7 @@ export class Boarding {
       const { v: car, seat, t, walking, seated, hips } = p;
       p = this.stop(c);
       // Out again before he was quite in: back the way he came.
-      if (car.kind === 'bus') this.leaves(car, 0.5);
+      if (car.kind === 'bus' || inStreetcar(car)) this.leaves(car, 0.5);
       else if (car.spec.class === 'bike') {
         if (seated > 0 && !walking && hips > 0.12 && c.state === 'normal' && !car.toppled) {
           p = this.start(c, car, seat, -1, c.pos.x, c.pos.z, false);
@@ -195,10 +203,12 @@ export class Boarding {
 
   private start(c: Character, v: Vehicle, seat: number, dir: 1 | -1, x: number, z: number, pulled: boolean): Passage {
     const [lx, lz] = local(v, x, z);
-    const side = v.kind !== 'bus' && lx >= 0 ? 1 : -1;
-    const k = seat >= 2 || (seat && v.spec.class === 'bike') ? 1 : 0;
+    const tram = inStreetcar(v);
+    const side = v.kind !== 'bus' && !tram && lx >= 0 ? 1 : -1;
+    const k = (seat >= 2 && !tram) || (seat && v.spec.class === 'bike') ? 1 : 0;
     const place = this.place(v, k);
-    const p: Passage = { v, seat, side, k, place, dir, t: 0, seated: 0, walking: dir > 0, x: lx, z: lz, vx: 0, vz: 0, yaw: wrapAngle(c.heading - v.heading), trail: [], round: false, pulled, hips: dir > 0 ? 0 : 1, inner: dir > 0 ? 0 : 1, outer: dir > 0 ? 0 : 1, open: 0, pull: -1, frame: this.frame };
+    const p: Passage = { v, seat, side, k, place, dir, t: 0, seated: 0, walking: dir > 0, x: lx, z: lz, vx: 0, vz: 0, yaw: wrapAngle(c.heading - v.heading), y: 0, inside: false, trail: [], round: false, pulled, hips: dir > 0 ? 0 : 1, inner: dir > 0 ? 0 : 1, outer: dir > 0 ? 0 : 1, open: 0, pull: -1, frame: this.frame };
+    if (tram && dir < 0) Object.assign(p, { walking: true, x: -0.3, z: STREETCAR_DOORS[v.kind]!, y: STREETCAR_FLOOR, yaw: -Math.PI / 2 });
     this.passages.set(c, p);
     return p;
   }
@@ -214,6 +224,7 @@ export class Boarding {
   /** Where he stands to open it: behind its edge, out of its way. */
   static stand(p: Passage): [number, number] {
     if (p.v.spec.class === 'bike') return [p.side * BESIDE, bikeModel(p.v.kind).seats[p.k]!.hip.z + 0.1];
+    if (inStreetcar(p.v)) return [p.side * (p.v.halfW + 0.45), STREETCAR_DOORS[p.v.kind]!];
     if (climbed(p.v)) {
       const [, x, , z] = CLIMBS[p.v.kind === 'bus' ? 'bus' : 'tractor'].hips[0]!;
       return [p.side * x, z];
@@ -225,14 +236,18 @@ export class Boarding {
   private approach(p: Passage, c: Character): void {
     const { v, trail } = p;
     const dt = this.dt;
+    if (p.inside) {
+      this.throughStreetcar(p, c);
+      return;
+    }
     if (p.walking) {
       const [cx, cz] = local(v, c.pos.x, c.pos.z);
-      const there = p.seated > 0 || Math.abs(Math.abs(cx) - v.halfW - 0.55) < 0.25 && Math.abs(cz - 0.35) < 0.25;
+      const there = p.seated > 0 || Math.abs(Math.abs(cx) - v.halfW - 0.55) < 0.25 && Math.abs(cz - (STREETCAR_DOORS[v.kind] ?? 0.35)) < 0.25;
       if (p.seated === 0) {
-        if (v.kind !== 'bus') p.side = cx >= 0 ? 1 : -1;
+        if (v.kind !== 'bus' && !inStreetcar(v)) p.side = cx >= 0 ? 1 : -1;
         const tail = trail[trail.length - 1];
         if (!tail || Math.hypot(tail[0] - cx, tail[1] - cz) > 0.15) trail.push([cx, cz]);
-      } else if (!trail.length && p.x * p.side < v.halfW * 0.5) p.side = p.x >= 0 ? 1 : -1;
+      } else if (!inStreetcar(v) && !trail.length && p.x * p.side < v.halfW * 0.5) p.side = p.x >= 0 ? 1 : -1;
       const door = Boarding.stand(p);
       // (Alongside already, he goes straight to it.)
       if (there && p.x * p.side > v.halfW + 0.2) trail.length = 0;
@@ -269,8 +284,18 @@ export class Boarding {
       const to = left < 0.6 ? -p.side * (v.spec.class === 'bike' ? 0.5 : Math.PI / 2 - 0.25) : Math.hypot(p.vx, p.vz) > 0.3 ? Math.atan2(p.vx, p.vz) : p.yaw;
       p.yaw = wrapAngle(p.yaw + clamp(wrapAngle(to - p.yaw), -11 * dt, 11 * dt));
       if (there && left < 0.04) {
-        p.walking = false;
         p.t = 0;
+        if (!inStreetcar(v)) p.walking = false;
+        else if (p.seated > 0) {
+          // In by the open door, along the middle, and to his place (the driver's in his cab).
+          p.inside = true;
+          const door = STREETCAR_DOORS[v.kind]!;
+          const seat = seatOf(v.kind, p.seat);
+          trail.length = 0;
+          trail.push([0, door]);
+          if (c === v.driver) trail.push([0, 2.3]);
+          else if (v.passengers[p.seat - 1] === c && seat) trail.push([0, seat.z], [seat.x * 0.7, seat.z]);
+        }
       }
       return;
     }
@@ -288,11 +313,41 @@ export class Boarding {
     if (p.t >= (climbed(v) ? CLIMB_IN : IN_ALL)) this.passages.delete(c);
   }
 
+  /** On through a streetcar on his feet. One the simulation has no seat for stays by the door, till it takes him away. */
+  private throughStreetcar(p: Passage, c: Character): void {
+    const { trail, v } = p;
+    const to = trail[0];
+    [p.vx, p.vz] = [0, 0];
+    if (to) {
+      const d = Math.hypot(to[0] - p.x, to[1] - p.z);
+      const go = Math.min(d, ABOARD * this.dt);
+      if (d > 1e-5) {
+        [p.vx, p.vz] = [((to[0] - p.x) / d) * ABOARD, ((to[1] - p.z) / d) * ABOARD];
+        p.x += (p.vx * go) / ABOARD;
+        p.z += (p.vz * go) / ABOARD;
+        p.yaw = wrapAngle(p.yaw + clamp(wrapAngle(Math.atan2(p.vx, p.vz) - p.yaw), -8 * this.dt, 8 * this.dt));
+      }
+      if (go >= d) trail.shift();
+    } else if (c === v.driver || v.passengers.includes(c)) this.passages.delete(c);
+    p.y = STREETCAR_FLOOR * smoothstep(-v.halfW - 0.25, -v.halfW + 0.1, p.x);
+  }
+
   /** Out, and the door shut behind him if he does not walk off. */
   private leave(p: Passage, c: Character): Passage | undefined {
     const armed = c.aiming || c.shotTimer > 0;
     p.t += this.dt * (p.pulled ? 2.4 : armed ? 2.2 : 1 + Math.min(2, c.speed * 0.4));
     const [x, z] = local(p.v, c.pos.x, c.pos.z);
+    if (inStreetcar(p.v)) {
+      // From inside the door to where the simulation has him, and on with him from there.
+      const u = clamp(p.t / STEP_OUT, 0, 1);
+      const [x0, z0] = [p.x, p.z];
+      p.x = lerp(-0.3, x, u);
+      p.z = lerp(STREETCAR_DOORS[p.v.kind]!, z, u);
+      p.y = STREETCAR_FLOOR * smoothstep(-p.v.halfW - 0.3, -p.v.halfW, p.x);
+      if (this.dt > 0) [p.vx, p.vz] = [(p.x - x0) / this.dt, (p.z - z0) / this.dt];
+      p.yaw = -Math.PI / 2 + wrapAngle(c.heading - p.v.heading + Math.PI / 2) * smoothstep(0.6, 1, u);
+      return u >= 1 || c.state === 'knocked' ? this.stop(c) : p;
+    }
     p.x = x;
     p.z = z;
     p.yaw = wrapAngle(c.heading - p.v.heading);
@@ -311,6 +366,12 @@ export class Boarding {
       return;
     }
     let want: number;
+    if (inStreetcar(p.v)) {
+      // (Pushed shut behind him once he is in.)
+      const s = this.swing(p.v, 0, -1, p.place);
+      if (p.dir < 0 || (p.x < -0.3 && Math.hypot(p.x + p.v.halfW, p.z - STREETCAR_DOORS[p.v.kind]!) < 1.6)) s.want = s.most;
+      return;
+    }
     // By the door across from his seat he slides over: his legs are in before he is there, and out after he has come back.
     const over = seatSide(p.seat) !== p.side;
     if (climbed(p.v)) {
@@ -379,7 +440,7 @@ export class Boarding {
   private left(camX: number, camZ: number): void {
     for (const v of this.cars) {
       if ((!v.doorOpen && v.atStop < 0) || v.removed || v.destroyed || v.spec.class !== 'car' || v.speed > FALLS_SHUT || (v.pos.x - camX) ** 2 + (v.pos.z - camZ) ** 2 > LEFT_RANGE * LEFT_RANGE) continue;
-      const side = v.kind === 'bus' ? -1 : 1;
+      const side = v.kind === 'bus' || inStreetcar(v) ? -1 : 1;
       const s = this.swing(v, 0, side, this.place(v, 0));
       s.want = s.most;
       // Both of a police car's: its crew stands behind them (sim/police.ts).
@@ -387,7 +448,7 @@ export class Boarding {
         const mate = this.swing(v, 0, -1, this.place(v, 0));
         mate.want = mate.most;
       }
-      if (v.atStop < 0) continue;
+      if (v.atStop < 0 || v.kind !== 'bus') continue;
       const other = this.swing(v, 1, side, this.place(v, 1));
       other.want = other.most;
     }

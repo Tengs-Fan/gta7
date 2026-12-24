@@ -32,7 +32,7 @@ export const DEFAULT_HORN: readonly [number, number] = [392, 494];
 export const GUN_PORT = { z0: -0.24, z1: -0.07, y0: 0.6, y1: 0.8 } as const;
 
 export type VehicleKind = 'compact' | 'sedan' | 'taxi' | 'sports' | 'muscle' | 'pickup' | 'van' | 'bus' | 'police' | 'swat' | 'ambulance' | 'firetruck' | 'sportbike' | 'scooter' | 'speedboat' | 'dinghy'
-  | 'tractor';
+  | 'tractor' | 'streetcar' | 'streetcarmid' | 'streetcarrear';
 
 /**
  * The side profile of a kind whose view is drawn from data (render/vehicleView.ts profile()): points along the length
@@ -170,6 +170,10 @@ export const VEHICLE_SPECS: Readonly<Record<VehicleKind, VehicleSpec>> = {
   },
   van: { kind: 'van', name: 'Breadbox', length: 5.1, width: 2.1, height: 2.4, mass: 2500, accel: 8, maxSpeed: 35, reverseSpeed: 8, brake: 15, grip: 18, steer: 0.58, health: 1400, seats: 2, colors: [...often(6, 0xf2f3f4), ...often(3, 0xd5d8dc), 0x2e86c1, 0x1e8449, 0xb9770e], police: false, value: 22000, durability: 0.8, rollGain: 1.6, pitchGain: 1.4, class: 'car', engine: { cylinders: 4, idleRpm: 600, redlineRpm: 3500, brightness: 0.35, roughness: 0.3, loudness: -0.5, horn: [311, 392], diesel: true }, firingRows: [0.24, 0.24] },
   bus: { kind: 'bus', name: 'Citybus', length: 11.5, width: 2.6, height: 3.2, mass: 9000, accel: 5.5, maxSpeed: 28, reverseSpeed: 6, brake: 12, grip: 15, steer: 0.55, health: 3000, seats: 1, colors: [0x24506f, 0x86211c], police: false, value: 90000, durability: 0.4, rollGain: 1.6, pitchGain: 1.4, class: 'car', engine: { cylinders: 6, idleRpm: 550, redlineRpm: 2600, brightness: 0.3, roughness: 0.2, loudness: 1.5, horn: [220, 277], diesel: true } },
+  // The Lakefront's streetcar, in its three sections (sim/streetcars.ts); the seats of the rear two are for whoever rides in it.
+  streetcar: { kind: 'streetcar', name: 'Streetcar', length: 7.8, width: 2.5, height: 3.3, mass: 14000, accel: 3.4, maxSpeed: 19, reverseSpeed: 4, brake: 8, grip: 12, steer: 0.42, health: 5000, seats: 1, colors: [0x8e1218], police: false, value: 400000, durability: 0.25, rollGain: 0.5, pitchGain: 0.5, class: 'car', engine: { cylinders: 6, idleRpm: 500, redlineRpm: 2400, brightness: 0.2, roughness: 0.05, loudness: 0, horn: [784, 1175] } },
+  streetcarmid: { kind: 'streetcarmid', name: 'Streetcar', length: 5.2, width: 2.5, height: 3.3, mass: 10000, accel: 0, maxSpeed: 19, reverseSpeed: 4, brake: 8, grip: 12, steer: 0, health: 5000, seats: 5, colors: [0x8e1218], police: false, value: 400000, durability: 0.25, rollGain: 0, pitchGain: 0, class: 'car' },
+  streetcarrear: { kind: 'streetcarrear', name: 'Streetcar', length: 7.8, width: 2.5, height: 3.3, mass: 14000, accel: 0, maxSpeed: 19, reverseSpeed: 4, brake: 8, grip: 12, steer: 0, health: 5000, seats: 5, colors: [0x8e1218], police: false, value: 400000, durability: 0.25, rollGain: 0, pitchGain: 0, class: 'car' },
   police: { kind: 'police', name: 'Patrol Cruiser', length: 4.9, width: 2.0, height: 1.5, mass: 1650, accel: 14, maxSpeed: 52, reverseSpeed: 11, brake: 20, grip: 24, steer: 0.6, health: 1300, seats: 2, colors: [0x101820], police: true, value: 40000, durability: 0.7, rollGain: 0.9, pitchGain: 0.9, class: 'car', engine: { cylinders: 8, idleRpm: 750, redlineRpm: 6500, brightness: 0.6, roughness: 0.12, loudness: 0.5, horn: DEFAULT_HORN }, firingRows: [0, -0.138] },
   // Motorbikes: a short wheelbase and a full lock that fades quickly with speed (steerFade): as nimble as a car at
   // walking pace, and short of the grip limit, where they lean furthest, until well over 10 m/s.
@@ -226,6 +230,22 @@ export const DEFAULT_ENGINE_PROFILE: EngineProfile = { cylinders: 4, idleRpm: 80
 
 /** A kind with no firing rows of its own fires from the centre of the vehicle. */
 const NO_ROWS: readonly [number, number] = [0, 0];
+
+/** The sections of a streetcar, from the front. */
+export const STREETCAR_KINDS = ['streetcar', 'streetcarmid', 'streetcarrear'] as const satisfies readonly VehicleKind[];
+/**
+ * The number of the front section of the streetcar `v` belongs to, -1 for anything else. The three are numbered in a row
+ * (sim/streetcars.ts), which is all a multiplayer client knows of it.
+ */
+export function streetcarFront(v: { id: number; kind: VehicleKind }): number {
+  const i = (STREETCAR_KINDS as readonly VehicleKind[]).indexOf(v.kind);
+  return i < 0 ? -1 : v.id - i;
+}
+
+/** Whether `v` is one of a streetcar's rear sections: nobody drives those, one rides in them. */
+export const isTrailer = (v: { kind: VehicleKind }): boolean => v.kind === 'streetcarmid' || v.kind === 'streetcarrear';
+/** The doors of a streetcar's sections, one in each on the kerb's side (m ahead of the section's middle). */
+export const STREETCAR_DOORS: Readonly<Partial<Record<VehicleKind, number>>> = { streetcar: 0.95, streetcarmid: 0, streetcarrear: -0.95 };
 
 /** The spec of `kind`; undefined for a kind that has none (a lookup must not throw on a kind another module has not heard of). */
 function vehicleSpecOf(kind: VehicleKind): VehicleSpec | undefined {

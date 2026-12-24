@@ -15,6 +15,7 @@ import type { Character, Vehicle } from './entities';
 import type { Manoeuvre } from './panicDriving';
 import { temperOf, type Temper } from './temper';
 import type { Weave } from './weave';
+import type { Train } from './streetcars';
 import type { VehicleSpec } from './specs';
 import { ENGINE_BRAKE, STEER_FADE, steerLimit } from './vehiclePhysics';
 
@@ -544,6 +545,8 @@ export class DriverAI {
   round: ReadonlySet<Lane> | null = null;
   /** Letting trouble go by: no faster than `cap` m/s, `shift` m over to the right of his line. */
   ease: { cap: number; shift: number } | null = null;
+  /** A streetcar with open doors ahead of him, and how fast he may still come up to it: he waits in line there, not held up. */
+  behind: { cap: number; train: Train } | null = null;
   /** Going straight at a quarry on wheels: the place beside, ahead of or behind him to make for (m, along his way and to his left). */
   station: { ahead: number; side: number } | null = null;
   /** Through the traffic by the best line across the road, in place of waiting behind it to overtake. */
@@ -1040,7 +1043,7 @@ export class DriverAI {
     const v = this.vehicle;
     const b = this.blocker as Vehicle | Character | null;
     const margin = v.halfW + DETOUR_MARGIN;
-    let o = b && 'kind' in b && (!b.driver || b.destroyed) && b.speed < 0.5 ? b : null;
+    let o = b && 'kind' in b && (!b.driver || b.destroyed) && !b.train?.manned && b.speed < 0.5 ? b : null;
     const lane = this.segs[0]?.lane;
     if (o && this.onLaneAhead(o)) o = null;
     if (o && o !== this.avoid && lane && !this.pathClearOf(o, margin, DETOUR_LOOK, true)) {
@@ -1348,6 +1351,11 @@ export class DriverAI {
         steerZ += ((q.x - p.x) / tl) * ease.shift;
         targetSpeed = Math.min(targetSpeed, ease.cap);
       }
+      if (this.behind && this.behind.cap <= targetSpeed) {
+        targetSpeed = this.behind.cap;
+        this.limiter = 'light';
+        this.waitLine = Math.min(this.waitLine, v.halfL + 2);
+      }
       if (this.host.time < this.overBody) targetSpeed = Math.min(targetSpeed, 3);
       if (this.keepOut && this.obeyLights) {
         // Short of the place he keeps out of; standing there, or behind others who do, is waiting, not being stuck.
@@ -1481,7 +1489,7 @@ export class DriverAI {
         this.overBody = this.host.time + BODY_PASS;
       }
     } else if (!ahead) this.bodyWait = 0;
-    const unattended = !!ahead && ('kind' in ahead ? (!ahead.driver || ahead.destroyed) && ahead.speed < 0.5 && this.onLaneAhead(ahead) : ahead.state === 'dead');
+    const unattended = !!ahead && ('kind' in ahead ? (!ahead.driver || ahead.destroyed) && !ahead.train?.manned && ahead.speed < 0.5 && this.onLaneAhead(ahead) : ahead.state === 'dead');
     const passPatience = unattended ? Math.min(patience, UNATTENDED_PATIENCE) : patience;
     // Civilians wait for a gap in oncoming traffic before pulling out, and for the passing lane to be
     // free. Nobody overtakes a car coming the other way (a face-off sorts that out).
@@ -1685,6 +1693,8 @@ export class DriverAI {
       // Only cars lined up our way form a queue (not one across the road or nose to nose).
       if (Math.sin(b.heading) * fx + Math.cos(b.heading) * fz < 0.7) return null;
       if (b.forwardSpeed > 1) return 'light';
+      // A streetcar standing at a light or a stop, whichever of its sections is ahead, goes on by itself.
+      if (b.train?.manned) return b.train.blocker ? 'car' : 'light';
       const next = b.ai && b.driver && b.driver.alive && !b.driver.isPlayer && !b.ai.hold ? b.ai : null;
       // The player's car, or one nobody drives, counts when it stands at our stop line.
       if (!next) return ai.waitLine < ai.blockerGap + 2 * b.halfL + 3 ? 'light' : ai !== this ? 'car' : null;
@@ -1768,7 +1778,7 @@ export class DriverAI {
 
   /** Whether `o` is a car someone drives our way (or stands in line in): the way as it runs where `o` is. */
   private leads(o: Vehicle | Character | null): o is Vehicle {
-    if (!o || !('kind' in o) || !o.driver || o.destroyed) return false;
+    if (!o || !('kind' in o) || !(o.driver || o.train?.manned) || o.destroyed) return false;
     const at = this.winding ? this.wayAt(o.pos.x, o.pos.z, 70, 3) : null;
     if (at) return Math.sin(o.heading) * at.tx + Math.cos(o.heading) * at.tz > 0.7;
     return Math.cos(o.heading - this.vehicle.heading) > 0.7;

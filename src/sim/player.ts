@@ -10,7 +10,7 @@ import type { PlayerInput } from './input';
 import { lampDarkness, lampsLit, switchFor } from './lamps';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
-import { isGun, WEAPONS, weaponForKey } from './specs';
+import { isGun, isTrailer, STREETCAR_DOORS, WEAPONS, weaponForKey } from './specs';
 import { vehicleObb } from './vehiclePhysics';
 
 const contact = makeContact();
@@ -253,7 +253,9 @@ export class PlayerController {
     const sz = -Math.sin(v.heading);
     const fx = Math.sin(v.heading);
     const fz = Math.cos(v.heading);
-    return { x: v.pos.x + sx * (v.halfW + 0.55) * side + fx * 0.35, z: v.pos.z + sz * (v.halfW + 0.55) * side + fz * 0.35 };
+    const at = STREETCAR_DOORS[v.kind];
+    const [out, ahead] = at === undefined ? [(v.halfW + 0.55) * side, 0.35] : [-v.halfW - 0.55, at];
+    return { x: v.pos.x + sx * out + fx * ahead, z: v.pos.z + sz * out + fz * ahead };
   }
 
   private entering(dt: number): void {
@@ -365,7 +367,19 @@ export class PlayerController {
   /** Seats the player at the wheel of `v` (passengers get out, but for those his job keeps aboard), which becomes his. */
   private takeWheel(p: Character, v: Vehicle): void {
     const sim = this.sim;
-    {
+    if (isTrailer(v)) {
+      // (A streetcar's rear section: he rides in it.)
+      const seat = v.passengers.indexOf(null) + 1;
+      if (seat < 1) {
+        this.abortEnter();
+        return;
+      }
+      sim.seat(p, v, seat);
+      this.exitPending = false;
+      p.enterTarget = null;
+      this.entryPoints = [];
+      sim.events.emit('vehicleEnter', { vehicle: v, character: p, jacked: false, victim: null });
+    } else {
       const boat = v.spec.class === 'boat';
       for (const o of v.passengers) {
         if (o && !sim.activities.keepsPassenger(p, v, o)) {
@@ -418,6 +432,10 @@ export class PlayerController {
       this.ejectPlayer(false);
       return;
     }
+    if (isTrailer(v)) {
+      this.riding(v, input);
+      return;
+    }
     const c = v.controls;
     if (this.exitPending) {
       c.throttle = 0;
@@ -463,6 +481,15 @@ export class PlayerController {
       else if (v.speed < 11) this.exitPending = true;
       else this.exitVehicle(true);
     }
+  }
+
+  /** In a rear section of a streetcar: he looks about, and gets off where it next stands. */
+  private riding(v: Vehicle, input: PlayerInput): void {
+    if (input.enterExit && !this.exitPending) {
+      this.exitPending = true;
+      if (v.speed > 0.6) this.sim.events.emit('message', { text: 'You get off when it next stands.', duration: 2.5, ...this.p.tag });
+    }
+    if (this.exitPending && v.speed < 0.6) this.exitVehicle(false);
   }
 
   /**
@@ -558,6 +585,8 @@ export class PlayerController {
       { x: v.pos.x - fx * (v.halfL + 0.9), z: v.pos.z - fz * (v.halfL + 0.9) },
       { x: v.pos.x + fx * (v.halfL + 0.9), z: v.pos.z + fz * (v.halfL + 0.9) },
     ];
+    // (Out of a streetcar by its door, never on the side of the other track.)
+    if (STREETCAR_DOORS[v.kind] !== undefined) cands.splice(0, isTrailer(v) ? 4 : 2, this.doorPos(v));
     for (const dry of [true, false]) {
       for (const s of cands) {
         // Dry: isFree turns down water deeper than wading depth.

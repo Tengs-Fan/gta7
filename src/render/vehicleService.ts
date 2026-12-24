@@ -39,6 +39,9 @@ export function rimKindOf(kind: VehicleKind): RimKind {
     case 'swat':
     case 'ambulance':
     case 'firetruck':
+    case 'streetcar':
+    case 'streetcarmid':
+    case 'streetcarrear':
       return 'steel';
     case 'tractor':
       return 'tractor';
@@ -1024,6 +1027,9 @@ function emblem(): [THREE.BufferGeometry, THREE.BufferGeometry] {
 
 /** The bus routes' destination signs: number and destination, amber on black (invented routes). */
 export const BUS_ROUTES: readonly (readonly [string, string])[] = [['12', 'HARBOUR LOOP'], ['27', 'AZURA CENTRAL'], ['5', 'BEACH VIA MARKET']];
+/** The streetcar's, after the buses' (it has one line, and goes round it). */
+const STREETCAR_ROUTE: readonly [string, string] = ['8', 'CITY HALL LOOP'];
+export const STREETCAR_SIGN = BUS_ROUTES.length;
 
 /** The route a bus shows, from its id (the same every run). */
 export function routeOf(id: number): number {
@@ -1032,7 +1038,7 @@ export function routeOf(id: number): number {
 
 /** A destination sign's texture: the route's number in a box and its destination, as an amber dot-matrix shows them. */
 export function routeTexture(route: number): THREE.Texture {
-  const [num, name] = BUS_ROUTES[route]!;
+  const [num, name] = BUS_ROUTES[route] ?? STREETCAR_ROUTE;
   const [c, ctx] = canvas(512, 56);
   ctx.fillStyle = '#080706';
   ctx.fillRect(0, 0, 512, 56);
@@ -1156,6 +1162,18 @@ export function ownGear(kind: VehicleKind): GearPiece[] | null {
     for (const side of [-1, 1]) out.push({ shape: 'box', size: [0.09, 0.012, 9.6], at: [side * 0.8, 2.8, 0], role: 'cabinLight' });
     return out;
   }
+  if (kind === 'streetcar' || kind === 'streetcarrear') {
+    // The number and destination behind the glass at the top of its end, and in the window by the door.
+    const way = kind === 'streetcar' ? 1 : -1;
+    out.push({ shape: 'box', size: [1.76, 0.193, 0.0003], at: [0, 2.68, way * 2.93], turn: way > 0 ? [-0.2, 0, 0] : [0.2, Math.PI, 0], role: 'sign' });
+    out.push({ shape: 'box', size: [1.1, 0.12, 0.0003], at: [-(hw - 0.09), 2.4, way * -0.56], turn: [0, -Math.PI / 2, 0], role: 'sign' });
+    for (const side of [-1, 1]) out.push({ shape: 'box', size: [0.1, 0.012, 5.4], at: [side * 0.62, 2.712, way * -0.95], role: 'cabinLight' });
+    return out;
+  }
+  if (kind === 'streetcarmid') {
+    for (const side of [-1, 1]) out.push({ shape: 'box', size: [0.1, 0.012, 4.7], at: [side * 0.62, 2.712, 0], role: 'cabinLight' });
+    return out;
+  }
   return null;
 }
 
@@ -1164,7 +1182,7 @@ export const SWAT_BAR = { y: 2.47, z: 1.24 } as const;
 
 /** Kinds whose roof gear (light bars) is redrawn on High near even where their body is not (the cruiser's). */
 export function hasGearDetail(kind: VehicleKind): boolean {
-  return kind === 'police' || DETAIL_KINDS.has(kind);
+  return kind === 'police' || kind.startsWith('streetcar') || DETAIL_KINDS.has(kind);
 }
 
 /**

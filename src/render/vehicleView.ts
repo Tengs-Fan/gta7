@@ -2,13 +2,14 @@
 // that follow the simulation (wheels, lights, sirens, damage).
 
 import * as THREE from 'three';
+import { inStreetcar } from './streetcarSeats';
 import { burntMaterial } from './fx/burnt';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp } from '../core/math';
 import type { Vehicle } from '../sim/entities';
 import { lampsLit, lampsPowered } from '../sim/lamps';
 import { firingRow, GUN_PORT, SKELETON } from '../sim/pose';
-import { SHERIFF_COLOR, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
+import { SHERIFF_COLOR, streetcarFront, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
 import { chaseOffset, CHASE_TARGET_Y } from './camera';
 import { HEAD_COOL, HEAD_WARM, type LampGlow } from './lightSprites';
 import { taxiSignTexture } from './textures';
@@ -26,7 +27,7 @@ import { breakPanes, PANE_FRAGMENT, PANE_PARS, PANE_VERTEX, panesOf } from './ca
 import { markPanels, panelInsides } from './carPanels';
 import { asWornPaint, carWear, dirtTints, setWear, wearOf, wearUniforms, type CarWear, type WearUniforms } from './carWear';
 import { doorKit, dropView, viewOf, without, type DoorKit, type DoorPlace } from './carDoors';
-import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';
+import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, STREETCAR_SIGN, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';
 import type { Suspension } from './suspension';
 import { PART_LAYER, SHADOW_LAYER, type VehiclePartBatches } from './vehicleBatches';
 
@@ -412,7 +413,7 @@ export function cabinLayout(kind: VehicleKind): CabinLayout | null {
 }
 
 /** How far ahead of the middle (m) the driver of an authored cab-forward vehicle sits (its seats: scripts/assets/cars, `rows`). */
-const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, ambulance: 0.72, swat: 1.0, bus: 4.25 };
+const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, ambulance: 0.72, swat: 1.0, bus: 4.25, streetcar: 2.42 };
 
 /**
  * The driver's seat of the authored vehicles climbed into, high over a floor of their own (their drawn seats: scripts/assets/cars):
@@ -421,6 +422,7 @@ const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, am
 const HIGH_SEATS: Readonly<Partial<Record<VehicleKind, Pick<CabinLayout, 'floor' | 'frontZ' | 'footwell' | 'recline'> & { readonly seatX?: number; readonly wheelY: number }>>> = {
   tractor: { floor: 1.75, frontZ: -0.55, seatX: 0, footwell: 1.05, recline: SEAT_RECLINE, wheelY: 1.63 },
   bus: { floor: 1.64, frontZ: 4.3, footwell: 0.53, recline: 0.12, wheelY: 1.5 },
+  streetcar: { floor: 1.54, frontZ: 2.42, seatX: 0, footwell: 0.42, recline: 0.08, wheelY: 1.16 },
   firetruck: { floor: 1.82, frontZ: 2.72, footwell: 1.05, recline: 0.12, wheelY: 1.62 },
 };
 /** A car's footwell, over the ground its wheels stand on (m). */
@@ -569,7 +571,7 @@ function modelProfile(kind: VehicleKind, m: CarModel): Profile {
   const top = m.beltY - BEVEL;
   const body: Pt[] = [[-half, m.bottom], [half, m.bottom], [half, top], [-half, top]];
   const base = baseProfile(kind);
-  return { body, cabin: m.cabin.map((p) => [p[0], p[1]] as Pt), cabinInset: s.width / 2 - m.cabinHalf, wheelR: m.wheelR, rearR: m.rearR, wheelFront: AXLE, wheelRear: -AXLE, lightY: base.lightY, panes: [], ports: [], rearSeats: base.rearSeats, drop: 0 };
+  return { body, cabin: m.cabin.map((p) => [p[0], p[1]] as Pt), cabinInset: Math.max(0, s.width / 2 - m.cabinHalf), wheelR: m.wheelR, rearR: m.rearR, wheelFront: AXLE, wheelRear: -AXLE, lightY: base.lightY, panes: [], ports: [], rearSeats: base.rearSeats, drop: 0 };
 }
 
 function fitProfile(kind: VehicleKind, p: Profile): Profile {
@@ -695,6 +697,9 @@ function baseProfile(kind: VehicleKind, over?: VehicleBodyProfile): Profile {
         ],
       };
     }
+    case 'streetcar':
+    case 'streetcarmid':
+    case 'streetcarrear':
     case 'bus': {
       // A city bus: an upright bumper, a tall windscreen raked back a little to the destination sign, and a roof
       // rounded down at both ends (the roof's bevelled top at the spec height).
@@ -1121,6 +1126,8 @@ function lampPlaces(kind: VehicleKind, prof: Profile, round: EndRounding, lamp: 
   // (An imported body's are the clear segments of its tail lamps: inboard and low, as the lenses are drawn.)
   if (model) for (const t of model.tail) onLamp(LAMP_ID.reverse, 'reverse', 0, reverseOf(t));
   else onEnd(LAMP_ID.reverse, 'reverse', 0, 0, ly - 0.05, true, reverse);
+  // (A streetcar's sections have lamps at its two ends alone: the others' lie under the road in their models. It never reverses.)
+  if (inStreetcar({ kind })) return out.filter((p) => p.position.y > 0 && p.role !== 'reverse');
   return out;
 }
 
@@ -1464,15 +1471,19 @@ const bodyInverse = new THREE.Matrix4();
 /** How far round its box a camera counts as inside an imported body (m). */
 const INSIDE_MARGIN = 0.1;
 
+/** The front section of the streetcar the player looks out of from a seat (the camera's seatView); -1: none. */
+export const seated = { front: -1 };
+
 /**
  * An imported body's dark lining is for looks through its windows from outside. A camera inside the body (the chase
  * camera pressed in against a wall) would see nothing but the lining, so for that draw the body is drawn without it
- * (its geometry's draw range stops at `userData.linerStart`), as the procedural bodies, whose insides are culled.
+ * (its geometry's draw range stops at `userData.linerStart`), as the procedural bodies, whose insides are culled. From a
+ * seat in there (`seated`) it is the room round him, and stays.
  */
 function hideLiningInside(mesh: THREE.Mesh): void {
   mesh.onBeforeRender = (_r, _s, camera, geometry) => {
     const start = geometry.userData.linerStart as number | undefined;
-    if (start === undefined || !geometry.boundingBox) return;
+    if (start === undefined || !geometry.boundingBox || seated.front >= 0) return;
     camLocal.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(bodyInverse.copy(mesh.matrixWorld).invert());
     if (geometry.boundingBox.distanceToPoint(camLocal) <= INSIDE_MARGIN) geometry.setDrawRange(0, start);
   };
@@ -1536,8 +1547,10 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
   let inside: THREE.BufferGeometry | null = null;
   if (!coarse) {
     const seats = near.interior.clone();
-    seats.setAttribute('lamp', new THREE.Float32BufferAttribute(new Float32Array(seats.getAttribute('position').count * 4), 4));
-    const list = [seats, layout ? cabinInterior(prof, kind, layout, false, true) : null].filter((g): g is THREE.BufferGeometry => g !== null && g.getAttribute('position').count > 0);
+    const lit = new Float32Array(seats.getAttribute('position').count * 4);
+    if (inStreetcar({ kind })) for (let i = 0; i < lit.length; i += 4) lit[i] = -1;
+    seats.setAttribute('lamp', new THREE.Float32BufferAttribute(lit, 4));
+    const list = [seats, layout && !inStreetcar({ kind }) ? cabinInterior(prof, kind, layout, false, true) : null].filter((g): g is THREE.BufferGeometry => g !== null && g.getAttribute('position').count > 0);
     inside = list.length ? mergeGeometries(list) : null;
   }
   const exterior = coarse ? new THREE.BufferGeometry() : richFittings(near.trim, [near.lens], kind, body, inside);
@@ -1625,15 +1638,17 @@ export function shadowBody(kind: VehicleKind, burnt: boolean): THREE.BufferGeome
   if (g) return g;
   const a = kindAssets(kind);
   const s = VEHICLE_SPECS[kind];
-  const parts = [positionsOnly(a.body), positionsOnly(a.exterior)];
-  if (!burnt) parts.push(positionsOnly(a.cabin));
+  // (A streetcar's three sections in their far shape: a shadow shows no more of them, and near they are 138 000 triangles.)
+  const far = inStreetcar({ kind });
+  const parts = [positionsOnly(far ? a.farBody : a.body), positionsOnly(far ? a.farExterior : a.exterior)];
+  if (!burnt) parts.push(positionsOnly(far ? a.farCabin : a.cabin));
   const shell = weldPositions(mergeGeometries(parts)!, 1e-4);
   for (const p of parts) p.dispose();
   const wheels: THREE.BufferGeometry[] = [];
   if (!burnt) {
     for (const front of [true, false]) {
       const z = (front ? a.prof.wheelFront : a.prof.wheelRear) * s.length;
-      for (const side of [-1, 1]) wheels.push(positionsOnly(front ? a.wheel : a.rearWheel, new THREE.Matrix4().makeTranslation(side * wheelTrack(kind, front), wheelRadius(a.prof, front), z)));
+      for (const side of [-1, 1]) wheels.push(positionsOnly(far && a.farWheel ? a.farWheel.tyre : front ? a.wheel : a.rearWheel, new THREE.Matrix4().makeTranslation(side * wheelTrack(kind, front), wheelRadius(a.prof, front), z)));
     }
   }
   const tyres = wheels.length ? weldPositions(mergeGeometries(wheels)!, 1e-4) : null;
@@ -1752,6 +1767,20 @@ function plainTexture(): THREE.Texture {
 const glassMat = glassMaterial(CLEAR_TINT, plainTexture());
 /** High's intact glass (on the rich kinds' glass, which carries the shade band's attribute). */
 const richGlassMat = richGlassMaterial(CLEAR_TINT, glassMat.map!);
+/**
+ * A streetcar's panes, drawn from outside alone: its long sides stand one behind the other, and the far one costs as much
+ * as the near one and shows next to nothing through it. From a seat inside nothing veils the street.
+ */
+const oneSided = (m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial => {
+  const c = m.clone();
+  c.side = THREE.FrontSide;
+  return c;
+};
+const saloonGlassMat = oneSided(glassMat);
+const richSaloonGlassMat = oneSided(richGlassMat);
+const WHOLE_GLASS: ReadonlySet<THREE.Material> = new Set([glassMat, richGlassMat, saloonGlassMat, richSaloonGlassMat]);
+/** The whole glass of a `kind`. */
+const wholeGlass = (kind: VehicleKind, rich: boolean): THREE.MeshStandardMaterial => (inStreetcar({ kind }) ? (rich ? richSaloonGlassMat : saloonGlassMat) : rich ? richGlassMat : glassMat);
 /** Cracked (condition < 0.55) and shattered (< 0.25) glass; the tint is part of the texture. */
 const crackedGlassMat = glassMaterial(0xffffff, crackedGlassTexture(false), CRACKED_OPACITY);
 const shatteredGlassMat = glassMaterial(0xffffff, crackedGlassTexture(true), CRACKED_OPACITY);
@@ -1800,6 +1829,10 @@ const FLASH_FLAT_RED: Rgb = [1, 0.02, 0.01];
 const FLASH_FLAT_WHITE: Rgb = [1.2, 1.15, 1.05];
 /** The bus saloon's ceiling lights after dark (times the night factor). */
 const CABIN_LIGHT = 1.6;
+/** What a streetcar's floor, walls and seats give back of theirs. */
+const SALOON_LIGHT = 1.8;
+/** ...and by day, for whoever sits in there: the lamps are on and the street's light comes in, which nothing else brings to it. */
+const SALOON_DAY = 0.7;
 const exteriorMaps = exteriorTextures();
 /** The fittings (vehicleLamps): each car draws its own copy (its plate and lamps); this one stands for them in shared draws. */
 const exteriorMat = asFittings(new THREE.MeshStandardMaterial({ map: exteriorMaps.color, roughnessMap: exteriorMaps.surface, metalnessMap: exteriorMaps.surface, roughness: 1, metalness: 1 }));
@@ -2036,7 +2069,7 @@ const sheriffDoorMat = panelPaint(SHERIFF_COLOR);
 const taxiSignMat = new THREE.MeshStandardMaterial({ map: taxiSignTexture(), emissiveMap: taxiSignTexture(), emissive: 0xffffff, emissiveIntensity: 0.4 });
 
 /** The shared window glass materials: intact, cracked and shattered. */
-export const vehicleGlass = { intact: glassMat, cracked: crackedGlassMat, shattered: shatteredGlassMat } as const;
+export const vehicleGlass = { intact: glassMat, cracked: crackedGlassMat, shattered: shatteredGlassMat, saloon: saloonGlassMat } as const;
 
 /** Glass for a vehicle's condition (0..1). */
 export function glassFor(condition: number): THREE.Material {
@@ -2265,7 +2298,7 @@ export class VehicleView {
     const s = VEHICLE_SPECS[kind];
     this.body = new THREE.Mesh(a.body, bodyMaterial(0xffffff));
     if (a.model) hideLiningInside(this.body);
-    this.cabin = new THREE.Mesh(a.cabin, glassMat);
+    this.cabin = new THREE.Mesh(a.cabin, wholeGlass(kind, false));
     this.exterior = new THREE.Mesh(a.exterior, this.fittings);
     this.exterior.name = 'exterior';
     // (High's interior is the last of the fittings: a camera inside the body draws them without it.)
@@ -2529,7 +2562,7 @@ export class VehicleView {
   bind(v: Vehicle): void {
     // The bus shows its route (the same for a vehicle every run).
     if (this.signs.length > 0) {
-      const mat = routeMaterial(routeOf(v.id));
+      const mat = routeMaterial(inStreetcar(v) ? STREETCAR_SIGN : routeOf(v.id));
       for (const m of this.signs) m.material = mat;
       for (const l of this.livery) if (this.signs.includes(l.mesh)) l.mat = mat;
     }
@@ -2559,11 +2592,13 @@ export class VehicleView {
     this.restoreShape();
     // (Whole and clean for whoever draws it next.)
     this.body.material = bodyMaterial(0xffffff, 0, this.rich);
-    this.cabin.material = this.rich ? richGlassMat : glassMat;
+    this.cabin.material = wholeGlass(this.kind, this.rich);
     this.tyreTint.setScalar(1);
     this.rimTint.setScalar(1);
     this.farDirt = 0;
     this.vehicle = null;
+    this.lead = null;
+    this.doorsWanted = false;
     this.group.visible = false;
   }
 
@@ -2574,6 +2609,10 @@ export class VehicleView {
     for (const l of this.lamps) if (l.head && !l.broken) n++;
     return n;
   }
+
+  /** A streetcar's section: whether its door is to stand open, and the front section, whose lamps and signals the rear ones show. */
+  doorsWanted = false;
+  lead: Vehicle | null = null;
 
   /** Whether the head and running tail lamps were lit at the last sync. */
   get lightsOn(): boolean {
@@ -2773,6 +2812,11 @@ export class VehicleView {
    * says so each frame while any is open. Nothing opens on a car without such doors or drawn too simply for them.
    */
   setDoors(list: ReadonlyArray<{ readonly k: number; readonly side: 1 | -1; readonly angle: number }>): void {
+    if (inStreetcar({ kind: this.kind })) {
+      // (Its leaves are drawn with its bellows: streetcarParts.ts.)
+      this.doorsWanted = list.length > 0;
+      return;
+    }
     let key = '';
     for (const d of list) key += `${d.k}${d.side}`;
     if (this.open && this.open.key !== key) this.shutDoors();
@@ -3153,7 +3197,7 @@ export class VehicleView {
     const panes = panesOf(this.kindAssets.cabin);
     const out = panes.length ? breakPanes(v, panes, this.wear.paneHit.value) : -1;
     w.lose(out);
-    if (panes.length) this.cabin.material = out < 0 ? (this.rich ? richGlassMat : glassMat) : (this.brokenGlass[this.rich ? 1 : 0] ??= ownGlass(this.rich, this.wear));
+    if (panes.length) this.cabin.material = out < 0 ? wholeGlass(this.kind, this.rich) : (this.brokenGlass[this.rich ? 1 : 0] ??= ownGlass(this.rich, this.wear));
     const inside = w.open ? insidesOf(this.kind) : null;
     if (inside && !this.inside) {
       this.dentInside = new DentedGeometry(inside);
@@ -3197,7 +3241,7 @@ export class VehicleView {
     this.burnt = b;
     this.wearShown = -1;
     // The glass of a burnt-out wreck is gone, and its livery, light bar and taxi sign are charred with the rest.
-    this.cabin.material = glassMat;
+    this.cabin.material = wholeGlass(this.kind, false);
     for (const w of this.wheels) w.rim.material = b ? burntMat : this.rimMaterial;
     for (const l of this.livery) l.mesh.material = b ? burntMat : l.mat;
     // Views are pooled, so the lamps must also be restored when b is false.
@@ -3237,7 +3281,7 @@ export class VehicleView {
     this.body.geometry = a.body;
     this.cabin.geometry = a.cabin;
     this.exterior.geometry = a.exterior;
-    if (this.cabin.material === richGlassMat || this.cabin.material === glassMat) this.cabin.material = this.rich ? richGlassMat : glassMat;
+    if (WHOLE_GLASS.has(this.cabin.material as THREE.Material)) this.cabin.material = wholeGlass(this.kind, this.rich);
     // The paint again at the next sync (High's carries the dust).
     if (!this.burnt) {
       this.body.material = bodyMaterial(this.color < 0 ? 0xffffff : this.color, this.vehicle ? dustOf(this.vehicle.id) : 0, this.rich);
@@ -3408,13 +3452,14 @@ export class VehicleView {
       w.rim.updateMatrix();
     }
     // Parked, abandoned and wrecked cars keep their lights off (a deployed police car keeps its siren running).
-    const powered = lampsPowered(v);
-    const lightsOn = lampsLit(v, night);
+    const at = this.lead ?? v;
+    const powered = lampsPowered(at) && !v.destroyed;
+    const lightsOn = lampsLit(at, night) && !v.destroyed;
     // Unlit lenses only glimmer after dark (none by day, so a parked car's lamps are not lit at noon).
-    const head = headGlow(v, night);
+    const head = headGlow(at, night);
     const red = v.destroyed ? 0 : v.braking ? BRAKE_GLOW : lightsOn ? TAIL_RUNNING : TAIL_OFF * night;
     const reverse = v.reversing && v.driver ? REVERSE_GLOW / exposure : 0;
-    this.signals.update(v, dt, time);
+    this.signals.update(at, dt, time);
     for (const l of this.lamps) {
       // A side's indicators (the signal's -1 is the car's left, +x: side 1).
       const ind = l.side !== 0 && !v.destroyed && this.signals.lit(l.side > 0 ? -1 : 1, time) ? INDICATOR_GLOW / exposure : 0;
@@ -3437,7 +3482,11 @@ export class VehicleView {
     for (const [id, side] of REPEATER_SIDES) setLamp(this.fittings, id, 0, 0, !v.destroyed && this.signals.lit(side, time) ? INDICATOR_GLOW / exposure : 0, false);
     // A tractor's beacon turns once a second while its engine runs: a flash as its lamp sweeps past.
     if (this.beacon) this.beacon.emissiveIntensity = powered ? 0.4 + 3 * Math.max(0, Math.sin(time * Math.PI * 2)) ** 4 : 0;
-    if (this.cabinLight) this.cabinLight.emissiveIntensity = powered ? CABIN_LIGHT * night : 0;
+    if (this.cabinLight) {
+      this.cabinLight.emissiveIntensity = powered ? CABIN_LIGHT * night : 0;
+      // (A bus's seats have no such light on them: nothing in it is marked for it.)
+      setLamp(this.fittings, 0, powered ? (SALOON_LIGHT * Math.max(night, seated.front === streetcarFront(v) ? SALOON_DAY : 0)) / exposure : 0, 0, 0, false);
+    }
     this.lit.lights = lightsOn;
     this.lit.siren = null;
     if (this.flash) {

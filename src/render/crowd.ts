@@ -35,6 +35,7 @@ import {
 import { onDrawn, riderMount, type RiderMount } from './riders';
 import { BENCH_SIT, LEAN_OUT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
+import { inStreetcar, seatOf, STREETCAR_FLOOR, STREETCAR_SIT } from './streetcarSeats';
 import { Boarding, climbed, CLIMBS, doorHand, seatX, type Passage } from './people/boarding';
 import { cabinLayout, type CabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat, type SeatBody } from './vehicleView';
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
@@ -1260,6 +1261,9 @@ function cigaretteGeometry(): THREE.BufferGeometry {
   return mergeGeometries(parts);
 }
 
+/** Where somebody in or by a vehicle is drawn on his feet, or on a seat he walks to, in its frame. */
+type Walk = Pick<Passage, 'v' | 'x' | 'z' | 'vx' | 'vz' | 'y' | 'yaw'> & { readonly sits?: boolean };
+
 export class CrowdView {
   readonly group = new THREE.Group();
   private readonly parts: Record<PartName, Part>;
@@ -2158,7 +2162,7 @@ export class CrowdView {
       }
       if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > 200 * 200) continue;
       // Player characters (the local one and the other players' in multiplayer) are whole at once; pedestrians fade in.
-      const whole = c === this.player || c.role === 'player' || !!c.talk || this.saysNow(c);
+      const whole = c === this.player || c.role === 'player' || !!c.talk || this.saysNow(c) || !!this.aboard?.has(c);
       const fade = this.fadeFor(c, whole, dt);
       fade.foot = true;
       this.drawFade = fade.f * (whole ? 1 : this.offTheLens(c, fade, dt));
@@ -2268,6 +2272,9 @@ export class CrowdView {
     s.frame = this.frame;
     return s;
   }
+
+  /** Those in the streetcars' seats (people/streetcarRiders.ts): never faded in. */
+  aboard: ReadonlySet<Character> | null = null;
 
   private poseOnFoot(c: Character, dt: number): void {
     let anim = this.lie.get(c.id);
@@ -2608,7 +2615,7 @@ export class CrowdView {
    * capture, and his hands are brought to what he holds. A raised gun is where the simulation has it (shots leave from its
    * barrel); a lowered one goes with the body that carries it.
    */
-  private poseAvatar(c: Character, walk: Passage | null = null): void {
+  private poseAvatar(c: Character, walk: Walk | null = null): void {
     const a = this.act;
     const s = c.appearance.height;
     const t = trunkPose(c, this.trunk);
@@ -2659,7 +2666,7 @@ export class CrowdView {
       const [sin, cos] = [Math.sin(v.heading), Math.cos(v.heading)];
       a.x = v.pos.x + walk.x * cos + walk.z * sin;
       a.z = v.pos.z - walk.x * sin + walk.z * cos;
-      a.y = c.state === 'entering' ? c.pos.y : v.pos.y;
+      a.y = (c.state === 'entering' ? c.pos.y : v.pos.y) + walk.y;
       a.yaw = v.heading + walk.yaw;
       a.vx = walk.vx * cos + walk.vz * sin;
       a.vz = -walk.vx * sin + walk.vz * cos;
@@ -2671,8 +2678,8 @@ export class CrowdView {
       a.z += Math.cos(c.heading) * anim.kneel;
     }
     a.panic = mode === 'flee';
-    a.sit = c.state === 'normal' ? c.sit : 0;
-    a.seatY = BENCH_SIT.hipY + c.seatLift;
+    a.sit = walk?.sits ? 1 : c.state === 'normal' ? c.sit : 0;
+    a.seatY = walk?.sits ? STREETCAR_SIT : BENCH_SIT.hipY + c.seatLift;
     a.phone = phone ? 1 : 0;
     a.reads = reads && c.sit > 0 ? 1 : 0;
     a.back = idles && (c.act === 'lean' || smokes) ? 1 : 0;
@@ -4552,6 +4559,11 @@ export class CrowdView {
     else if (was > 0) this.ducks.delete(c);
     if (v.spec.class !== 'car') {
       this.riding(c, v);
+      return;
+    }
+    if (inStreetcar(v) && c !== v.driver) {
+      const at = seatOf(v.kind, c.seat);
+      if (at && this.avatars.posing) this.poseAvatar(c, { v, x: at.x, z: at.z, vx: 0, vz: 0, y: STREETCAR_FLOOR, yaw: at.way > 0 ? 0 : Math.PI, sits: true });
       return;
     }
     const layout = cabinLayout(v.kind);

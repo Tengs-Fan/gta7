@@ -30,10 +30,12 @@ import { carModel, modelIdFor, type CarParts } from '../../src/render/vehicleMod
 import { AXLE, cabinCeiling, cabinLayout, riderSeat, setLampExposure, setVehicleDetail, VehicleView } from '../../src/render/vehicleView';
 import { Vehicle } from '../../src/sim/entities';
 import { SKELETON } from '../../src/sim/pose';
-import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
+import { STREETCAR_DOORS, VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 
 const KINDS = (Object.keys(VEHICLE_SPECS) as VehicleKind[]).filter((k) => VEHICLE_SPECS[k].class === 'car');
 const MODEL_KINDS = KINDS.filter((k) => modelIdFor(k) !== null);
+/** All but the streetcar's sections, which are open to each other and at their doors and have no arches, plates or mirrors (tests/unit/streetcar_model.test.ts). */
+const CARS = MODEL_KINDS.filter((k) => STREETCAR_DOORS[k] === undefined);
 beforeAll(async () => {
   await loadAssetsFromDisk({ filter: (e) => e.kind === 'vehicle' });
 });
@@ -60,7 +62,7 @@ describe('car models', () => {
       rows.push(`${kind}: ${fine} / ${near} / ${far}`);
       // (Cut for dents; the triangles as modelled are fewer.)
       expect(fine, `${kind} beside the camera`).toBeLessThan(38000);
-      expect(near, `${kind} near`).toBeLessThan(kind === 'bus' || kind === 'firetruck' ? 21000 : 17000);
+      expect(near, `${kind} near`).toBeLessThan(STREETCAR_DOORS[kind] !== undefined ? 26000 : kind === 'bus' || kind === 'firetruck' ? 21000 : 17000);
       expect(far, `${kind} far`).toBeLessThan(3700);
       expect(mesh(view(kind), 'body').geometry.getAttribute('position').count, kind).toBeGreaterThan(m.paint.getAttribute('position').count - 1);
     }
@@ -69,7 +71,7 @@ describe('car models', () => {
 
   it('VAL-CAR-002: body and glass within 3 % and 0.08 m of the spec; wheels on the axles and track; the far version within 3 %', () => {
     const rows: string[] = [];
-    for (const kind of MODEL_KINDS) {
+    for (const kind of CARS) {
       const s = VEHICLE_SPECS[kind];
       const v = view(kind);
       // The model's own bumpers and trim are part of its body (drawn as the fittings).
@@ -118,7 +120,7 @@ describe('car models', () => {
 
   it('VAL-CAR-002: seats come from cabinLayout, and seated riders\' heads stay under the model roof and inside its glass', () => {
     const rows: string[] = [];
-    for (const kind of MODEL_KINDS) {
+    for (const kind of CARS) {
       const c = cabinLayout(kind)!;
       expect(c, kind).not.toBeNull();
       const m = carModel(kind)!;
@@ -172,7 +174,7 @@ describe('car models', () => {
   it('VAL-CAR-001: no look through a model\'s windows passes out of the cabin through one pane (no open aperture)', () => {
     // From 16 views round the car, rays into its glass: each leaves through a second pane or meets the body (its
     // front faces only, as drawn: the panels' insides are the dark lining, the boot and bonnet closed by bulkheads).
-    for (const kind of MODEL_KINDS) {
+    for (const kind of CARS) {
       const v = view(kind);
       const glass = mesh(v, 'glass');
       const front = new THREE.MeshBasicMaterial({ side: THREE.FrontSide });
@@ -236,7 +238,7 @@ describe('car models', () => {
   it('its plates, lamps and grille stay in front of the paint in dents of 8 and 15 cm', () => {
     // Rays straight at each end, over the plates and the lamps: what met the fittings first before the dent does after it.
     const rows: string[] = [];
-    for (const kind of MODEL_KINDS) {
+    for (const kind of CARS) {
       const s = VEHICLE_SPECS[kind];
       const m = carModel(kind)!;
       const plateY = (end: number): number => {
@@ -325,7 +327,7 @@ describe('car models', () => {
 
   it('every car has door mirrors at its windscreen\'s foot, glass on their backs', () => {
     // (The bus's hang on arms by its screen's top, the tractor's on its cab's posts.)
-    for (const kind of MODEL_KINDS.filter((k) => k !== 'bus' && k !== 'tractor')) {
+    for (const kind of CARS.filter((k) => k !== 'bus' && k !== 'tractor')) {
       const s = VEHICLE_SPECS[kind];
       const m = carModel(kind)!;
       const [fb, belt] = m.cabin[0]!;
@@ -351,7 +353,7 @@ describe('car models', () => {
     // (A rectangular lens over a slanted lamp, under a housing patched round it on the kit's grid, read as a torn white
     // shape on the cruiser's nose.) Rays straight at each lens face, a little in from its edge, meet the lens first.
     const rows: string[] = [];
-    for (const kind of MODEL_KINDS) {
+    for (const kind of CARS) {
       const m = carModel(kind)!;
       const v = view(kind);
       const ext = mesh(v, 'exterior');
@@ -487,7 +489,7 @@ describe('car models', () => {
 
   it('VAL-CAR-004: a front-corner impact dents the model body by 5 cm or more, nothing a metre away, and its shadow follows', () => {
     const rows: string[] = [];
-    for (const kind of MODEL_KINDS) {
+    for (const kind of CARS) {
       const s = VEHICLE_SPECS[kind];
       const v = view(kind);
       const car = new Vehicle(1, kind, 0, 0, 0, 0, 0xb03a2e);
@@ -529,7 +531,7 @@ describe('car models', () => {
   it('number plates on both ends of every model body (near and far), in its fittings draw, seen from outside', () => {
     const rows: string[] = [];
     const ray = new THREE.Raycaster();
-    for (const kind of MODEL_KINDS) {
+    for (const kind of CARS) {
       const s = VEHICLE_SPECS[kind];
       const m = carModel(kind)!;
       const v = view(kind);
@@ -620,7 +622,7 @@ describe('car models', () => {
     // (The van's front one stood out of its wings, a black line with a wedge at the windscreen's foot.)
     const ray = new THREE.Raycaster();
     let checked = 0;
-    for (const kind of MODEL_KINDS) {
+    for (const kind of CARS) {
       const m = carModel(kind)!;
       if (kind === 'bus' || kind === 'tractor') continue;
       const p = m.liner.getAttribute('position');
@@ -677,7 +679,7 @@ describe('car models', () => {
 
   it('VAL-CAR-005/007: lenses on the model\'s lamps, batched; the car draws body, glass and fittings (police: and its livery)', () => {
     const batches = new VehiclePartBatches();
-    for (const kind of MODEL_KINDS) {
+    for (const kind of CARS) {
       const s = VEHICLE_SPECS[kind];
       const v = view(kind);
       const lamps = v.group.children.filter((o) => o.name === 'lamp');
@@ -709,7 +711,7 @@ describe('car models', () => {
   });
 
   it('reversing lights the clear segment of each tail lamp, its glow no larger than the segment; a signal stays amber in any exposure', () => {
-    for (const kind of MODEL_KINDS) {
+    for (const kind of CARS) {
       const car = new Vehicle(1, kind, 0, 0, 0, 0, 0x2e86c1);
       car.driver = {} as never;
       car.reversing = true;

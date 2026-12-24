@@ -47,6 +47,7 @@ The dome and the tower share one block, so the tower's base takes the houses at 
 | Yards with uses | yes: `courts` | nothing |
 | Flatiron corner | yes, about 50 degrees where the plan's rule asks for 60 | the building |
 | Quays with a use | yes (`extras.quays`): a market of 12 stalls at (-88, 588), a small beach at (124, 595), the small boats' two jetties at (72, 600); the ferry's and the long pier stay lawn | nothing |
+| Ways off the street | yes: `src/world/squares.ts` has the ways over City Hall's square, through the distillery, round the market hall and the quays, and where people stop there; `sidewalks.ts` joins them to the pavements, `sim/pavements.ts` has their numbers by hour and rain | nothing |
 | Spit | yes, 450 m long, with a dirt track, trees and bushes (`extras.wild`) | nothing |
 
 High bridges are the one thing geometry does not give.

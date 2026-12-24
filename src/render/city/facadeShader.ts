@@ -43,7 +43,7 @@ const BUILDING_FOG = /* glsl */ `
       fogFactor = min( fogFactor, cap ) * ( 1.0 - 0.55 * clearAir * smoothstep( 15.0, 140.0, vBFogY ) );
     }
   #endif
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, gta7FogColor(), fogFactor );
   #ifdef GTA7_GLOW_THROUGH_FOG
     // Light of its own (lit windows, floodlit crowns, beacons) carries through the haze: it keeps 60% of what the fog
     // takes from it, so the towers' lights still draw the skyline from across the bay.
@@ -80,7 +80,7 @@ const TERRAIN_FOG = /* glsl */ `
       fogFactor = mix( fogFactor, min( fogFactor, cap ), smoothstep( 2.0, 12.0, vBFogY ) );
     }
   #endif
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, gta7FogColor(), fogFactor );
 #endif`;
 
 /** A ground material with the terrain fog (TERRAIN_FOG) chained after its own patches, in a program of its own. */
@@ -574,6 +574,14 @@ if (dot(totalEmissiveRadiance, vec3(1.0)) > 0.001) {
     float f = nightHash(vec2(floor(uTime * 5.0 + ht * 37.0), s + cell.x));
     tint = mix(vec3(0.3, 0.45, 1.0), vec3(0.78, 0.84, 1.0), f);
     bright = 0.28 + 0.22 * f;
+  }
+  // The two storeys one looks into from the street: every room has its own lamps, some only the light of the landing.
+  bool tv = uTV > 0.5 && fract(ht * 17.3) < 0.07;
+  if (stair < 0.5 && !tv && vFWorld.y - fract(vFUv.y * ${ROWS}) * uCellM.y < 6.5) {
+    float hr = fract(hCell * 7.3);
+    float hl = fract(hCell * 31.7);
+    tint = hr < 0.42 ? vec3(1.0, 0.62, 0.32) : hr < 0.72 ? vec3(1.0, 0.78, 0.54) : vec3(0.55, 0.78, 1.0);
+    bright = hl < 0.17 ? 0.12 : 0.5 + 0.35 * hl;
   }
   if (stair < 0.5 && fBlind > 0.0) {
     // The blind let down by day, the room's light dimly through it.

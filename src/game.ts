@@ -858,7 +858,7 @@ export class Game {
       return;
     }
     if (fi.ui.phone && this.phoneKey()) return;
-    if (fi.ui.camera) cam.zoomLevel = cam.zoomLevel === 0 ? 1 : 0;
+    if (fi.ui.camera) cam.cameraKey(this.sim);
     this.radioKeys(fi.ui);
 
     const sim = this.sim;
@@ -1084,7 +1084,7 @@ export class Game {
       this.suspendPlay();
       if (!this.menus.showPlayers(this.guard(() => this.resume()))) this.resume();
     } else {
-      if (fi.ui.camera) cam.zoomLevel = cam.zoomLevel === 0 ? 1 : 0;
+      if (fi.ui.camera) cam.cameraKey(m);
       this.radioKeys(fi.ui);
       cam.look(fi.lookX, fi.lookY);
       cam.lookBack = !!fi.lookBack;

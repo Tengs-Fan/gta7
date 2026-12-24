@@ -276,7 +276,7 @@ void windowDressing(vec2 cid, float sN, out float hB, out float hW, out float hF
   cloth = vec3(0.42, 0.4, 0.36);
   float hc = fract(hW * 11.7);
   if (uFloorShare > 0.0) {
-    blind = fract(hF * 5.7) < 0.7 ? clamp(0.08 + 0.5 * fract(hF * 3.1) + 0.5 * (fract(hW * 7.0) - 0.5), 0.06, 0.95) : 0.0;
+    blind = fract(hF * 5.7) < 0.7 ? clamp(0.08 + 0.4 * fract(hF * 3.1) + 0.9 * (fract(hW * 7.0) - 0.5), 0.0, 0.95) : 0.0;
   } else if (hc < 0.55) {
     blind = hc < 0.1 ? 1.0 : 0.15 + 0.55 * fract(hc * 31.0);
   } else if (hc < 0.8) {
@@ -289,7 +289,26 @@ float fBox(float x, float a, float b, float h) {
   return smoothstep(a - h, a + h, x) * (1.0 - smoothstep(b - h, b + h, x));
 }
 float fLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
-${ROOM_AT}`;
+// The room one bay wide behind a pane (as roomAt below has it), and where in it the eye's ray ends (at, 0..1). From the
+// pavement that is nearly always a side wall, bare plaster in the picture: there the furnished wall at the picture's back
+// (its middle half) stands instead, the more square to the eye the flatter it looks along the front.
+vec3 cellRoom(sampler2D tex, vec3 p, vec3 d, vec3 box, vec2 cell, float flip, vec2 gx, vec2 gy, out vec3 at) {
+  vec3 q = p / box;
+  vec3 e = d / box;
+  e = mix(e, vec3(1e-4), vec3(lessThan(abs(e), vec3(1e-4))));
+  vec2 s = (step(vec2(0.0), e.xy) - q.xy) / e.xy;
+  float back = 1.0 / max(e.z, 1e-3);
+  at = clamp(q + e * max(min(min(s.x, s.y), back), 0.0), 0.0, 1.0);
+  float k = 1.0 / (1.0 + at.z);
+  vec2 uv = clamp(0.5 + (at.xy - 0.5) * k, 0.004, 0.996);
+  if (s.x < min(s.y, back)) {
+    k = 0.5;
+    uv = vec2(0.255 + 0.49 * fract(at.z * box.z / box.x), 0.25 + 0.5 * at.y);
+    if (e.x < 0.0) uv.x = 1.0 - uv.x;
+  }
+  if (flip > 0.5) uv.x = 1.0 - uv.x;
+  return textureGrad(tex, (cell + uv) / vec2(4.0, 2.0), gx * k / vec2(4.0, 2.0), gy * k / vec2(4.0, 2.0)).rgb;
+}`;
 const MAIN = /* glsl */ `
 vec3 fAlb;
 float fRough;
@@ -520,16 +539,6 @@ ${GLASS_VARS}
       vec2 pane = clamp((hit - m0) / max(size, vec2(1e-3)), 0.0, 1.0);
       if (ribbon) pane.x = fract(hit.x / uCellM.x);
       fPane = pane;
-      float room = uRoom.x + floor(nightHash(cid + vec2(sN * 0.31, 5.0)) * uRoom.y);
-      if (uFloorShare < 0.01 && fract(fHW * 41.0) < 0.14) room = 7.0;
-      float deep;
-      vec3 rm = vec3(0.16, 0.14, 0.12);
-      deep = 0.5;
-      if (uParallax > 0.5 && far > 0.01) {
-        vec3 rp = vec3(clamp(ribbon ? mod(hit.x, uCellM.x) : hit.x, 0.02, uCellM.x - 0.02), clamp(hit.y - shiftM, 0.05, uCellM.y - 0.1), 0.0);
-        rm = roomAt(uRooms, rp, Vt, vec3(uCellM.x, uCellM.y - 0.2, uRoom.z), vec2(mod(room, 4.0), 1.0 - floor(room / 4.0)), vec2(4.0, 2.0), step(0.5, fract(fHW * 19.0)), gx / uCellM, gy / uCellM, deep);
-      }
-      vec3 day = rm * mix(0.42, 0.13, deep);
       float cover = 0.0;
       vec3 cl = vec3(0.0);
       if (fBlind > 0.0) {
@@ -543,8 +552,27 @@ ${GLASS_VARS}
         float fold = sin(hit.x * 62.0 + 1.7 * sin(hit.x * 17.0 + fHW * 9.0));
         cl = fCloth * (0.72 + 0.28 * fold * (1.0 - smoothstep(0.012, 0.03, px.x)));
       }
+      float room = uRoom.x + floor(nightHash(cid + vec2(sN * 0.31, 5.0)) * uRoom.y);
+      if (uFloorShare < 0.01 && fract(fHW * 41.0) < 0.14) room = 7.0;
+      float deep;
+      vec3 rm = vec3(0.16, 0.14, 0.12);
+      // Its light: from the ceiling, or in one room of three from a lamp low in a corner, and so much less farther off.
+      float lamp = 1.0;
+      deep = 0.5;
+      // (Nothing is looked up behind a blind, a curtain or a bar.)
+      if (uParallax > 0.5 && far > 0.01 && max(cover, join.a) < 0.995) {
+        vec3 rp = vec3(clamp(ribbon ? mod(hit.x, uCellM.x) : hit.x, 0.02, uCellM.x - 0.02), clamp(hit.y - shiftM, 0.05, uCellM.y - 0.1), 0.0);
+        vec3 box = vec3(uCellM.x, uCellM.y - 0.2, uRoom.z);
+        vec3 end;
+        rm = cellRoom(uRooms, rp, Vt, box, vec2(mod(room, 4.0), 1.0 - floor(room / 4.0)), step(0.5, fract(fHW * 19.0)), gx / uCellM, gy / uCellM, end);
+        deep = end.z;
+        bool low = fract(fHW * 53.0) < 0.33;
+        vec3 off = (end - (low ? vec3(fract(fHW * 67.0) < 0.5 ? 0.2 : 0.8, 0.34, 0.6) : vec3(0.5, 0.86, 0.42))) * box;
+        lamp = low ? 0.24 + 1.9 / (1.0 + dot(off, off) * 1.1) : 0.34 + 1.25 / (1.0 + dot(off, off) * 0.45);
+      }
+      vec3 day = rm * mix(0.42, 0.13, deep);
       a = mix(day, cl * 0.95, cover) * mix(0.45, 1.0, lit);
-      em = mix(rm * 2.4, cl * 1.7 + 0.12, cover);
+      em = mix(rm * 2.4 * lamp, cl * 1.7 + 0.12, cover);
       gl = 1.0;
       vec2 leaf = floor(pane * vec2(2.0, 2.0));
       float ph = nightHash(cid * 1.37 + leaf * 3.1 + vec2(3.0, 7.0));

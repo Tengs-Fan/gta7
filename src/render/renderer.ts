@@ -1,5 +1,8 @@
 // Owns the three.js renderer and scene; mirrors the simulation every frame.
 
+import { StreetcarJoints } from './streetcarParts';
+import { streetcarLine } from '../world/streetcar';
+import { StreetcarRiders } from './people/streetcarRiders';
 import { ActivityFxView } from './activityFx';
 import { SiteView } from './siteView';
 import * as THREE from 'three';
@@ -8,7 +11,7 @@ import type { Beacon } from './city/placeView';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import type { Character, Vehicle } from '../sim/entities';
 import { lampDarkness, lampsLit } from '../sim/lamps';
-import { VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
+import { streetcarFront, VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
 import { callerMarks } from '../sim/witnesses';
 import { bankSeen } from '../sim/bank';
 import { homeSeen } from '../sim/home';
@@ -43,6 +46,7 @@ import { Floodlights } from './floodlight';
 import { WaterMirrorPass } from './waterMirror';
 import { STREET_READS } from './wetGround';
 import { gradeAt, type Grade, installAgxLook } from './grade';
+import { installHaze } from './haze';
 import { MarkerView } from './markers';
 import { MonorailView } from './monorail';
 import { OffshoreView } from './offshore';
@@ -65,7 +69,7 @@ import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
 import { PANEL } from './carPanels';
 import { carModel } from './vehicleModels';
-import { fadeMaterial, freezeVehicleParts, setLampExposure, setVehicleDetail, VehicleView, wearFor } from './vehicleView';
+import { fadeMaterial, freezeVehicleParts, seated, setLampExposure, setVehicleDetail, VehicleView, wearFor } from './vehicleView';
 import { assets } from './assets';
 import { FINITE } from './finite';
 
@@ -359,6 +363,9 @@ export class GameRenderer {
   /** The street's haze (High). */
   private air: AirPass | null = null;
   private warmedUp = false;
+  /** The streetcars' joints and doors, and the people in them. */
+  private readonly streetcars = new StreetcarJoints();
+  private readonly riders = new StreetcarRiders();
   private shadowStandInGroup: THREE.Group | null = null;
   time = 0;
 
@@ -385,6 +392,7 @@ export class GameRenderer {
     installInteriorLight(interiorsOf(world.layout.garages, (x, z) => world.groundHeight(x, z)), field && this.wallField ? { texture: this.wallField, field } : null, canyon?.texture ?? null);
     installCascadeShadows();
     installAgxLook();
+    installHaze();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1;
@@ -411,7 +419,7 @@ export class GameRenderer {
     this.pool.bindGround(world);
     this.streetLighting = new StreetLighting(world);
     this.lampShadows = new LampShadows(this.streetLighting.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight));
-    this.scene.add(this.streetLighting.group, this.crowd.group, this.effects.group, this.markers.group, this.lightSprites.group, this.vehicleParts.group, this.throwView.group);
+    this.scene.add(this.streetLighting.group, this.crowd.group, this.effects.group, this.markers.group, this.lightSprites.group, this.vehicleParts.group, this.throwView.group, this.streetcars.group);
     this.softwareMaterials?.apply(this.crowd.group);
     this.softwareMaterials?.apply(this.throwView.group);
     // After the sun (added by Environment), so three orders the cascade second among the shadowed directional lights.
@@ -628,6 +636,9 @@ export class GameRenderer {
     const heliProbe = this.markers.helicopterProbe();
     this.softwareMaterials?.apply(heliProbe);
     this.scene.add(heliProbe);
+    const railProbe = streetcarLine(this.world.roads) ? StreetcarJoints.probe() : new THREE.Group();
+    this.softwareMaterials?.apply(railProbe);
+    this.scene.add(railProbe);
     // The effects' shadow material and the burnt-wreck variants (plain, instanced, fade copy).
     const fxProbe = this.effects.warmupProbes(fadeMaterial);
     // The probes are kept across warm-ups: their software stand-ins are swapped in once.
@@ -639,7 +650,7 @@ export class GameRenderer {
     if (fxFresh) this.softwareMaterials?.apply(fxProbe);
     this.scene.add(fxProbe);
     this.compile(this.scene, shadowScene);
-    this.scene.remove(assetProbe, heliProbe);
+    this.scene.remove(assetProbe, heliProbe, railProbe);
     this.scene.remove(fxProbe);
     this.scene.remove(depthProbe);
     depthProbe.geometry.dispose();
@@ -953,6 +964,7 @@ export class GameRenderer {
     this.effects.reset();
     this.activityFx.clear();
     this.crowd.reset();
+    this.riders.reset();
     this.throwView.reset();
     this.country.camp.reset();
     this.flashAge = Infinity;
@@ -1093,6 +1105,7 @@ export class GameRenderer {
           this.fadingIn.push({ view, t: 0 });
         }
       }
+      if (view instanceof VehicleView) view.lead = StreetcarJoints.lead(sim.vehicles, v);
       // Without a bloom halo the light bars, like the traffic lights, must carry their hue in the lamp itself.
       view.sync(v, dt, this.time, night, this.bloom !== null);
       this.chooseDetail(view, v, sim);
@@ -1141,6 +1154,8 @@ export class GameRenderer {
         this.fadingViews.splice(i, 1);
       }
     }
+    this.streetcars.sync(sim.vehicles, (id) => this.vehicleViews.get(id) as VehicleView | undefined, dt, night);
+    this.softwareMaterials?.apply(this.streetcars.group);
     this.drawVehicleParts();
   }
 
@@ -1472,6 +1487,10 @@ export class GameRenderer {
     const cam = this.cameraCtl.camera;
     if (sim) this.cameraCtl.update(dt, sim, aiming);
     const hours = sim ? sim.clock.hours : 17.5;
+    // From a streetcar's seat: the room round him is drawn, no rain falls in it, and the player himself is not drawn.
+    const inside = sim ? this.cameraCtl.inside : null;
+    seated.front = inside ? streetcarFront(inside) : -1;
+    this.rain.shelter(inside ? sim!.vehicles.filter((v) => streetcarFront(v) === streetcarFront(inside)) : []);
     const riding = sim ? monorailRide(sim, this.me(sim)) : null;
     // Riding AzuraLink he waits out of sight at the far station: the shadows follow the train the camera rides beside.
     const subject = sim && this.cameraCtl.mode === 'play' ? (riding ? this.cameraCtl.occlusionSubject()! : this.me(sim).pos()) : null;
@@ -1519,7 +1538,7 @@ export class GameRenderer {
     // are not (the software tier culls props nearer, below). On the land only the county's own props are culled so; the
     // objective beams, unfogged, are always drawn. Before the props' own update, which shows the lighthouse's beam only
     // at night.
-    const reach = this.env.fog.far + COUNTRY_FOG_MARGIN;
+    const reach = this.env.fogReach + COUNTRY_FOG_MARGIN;
     const cityReach = cam.position.x < this.world.bounds.landMinX ? reach : Infinity;
     if (!this.software) this.props.cull(cam.position.x, cam.position.z, cityReach, reach, this.cameraCtl.baseFov / cam.fov);
     this.sites.cull(cam.position.x, cam.position.z, cityReach);
@@ -1545,11 +1564,12 @@ export class GameRenderer {
       swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position);
       this.activityFx.sync(sim, dt, this.effects, this.time);
       this.monorail.update(sim.time, lights);
-      // Scoped, or riding AzuraLink (he waits out of sight at the far station), the player is not drawn.
-      this.crowd.scopeHiddenId = this.cameraCtl.scoped || riding ? this.me(sim).character.id : -1;
+      // Scoped, in a streetcar's seat, or riding AzuraLink (he waits out of sight at the far station), the player is not drawn.
+      this.crowd.scopeHiddenId = this.cameraCtl.scoped || riding || inside ? this.me(sim).character.id : -1;
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
       this.crowd.boarding.cars = sim.vehicles;
-      this.crowd.sync(sim.characters, cam.position.x, cam.position.z, dt, this.me(sim).character.id);
+      this.crowd.aboard = this.riders.people;
+      this.crowd.sync(this.riders.update(sim.characters, sim.vehicles, cam.position.x, cam.position.z, dt, this.software ? 'low' : this.quality), cam.position.x, cam.position.z, dt, this.me(sim).character.id);
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId, (c, out) => this.crowd.avatars.feetOf(c, out));
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
@@ -1584,7 +1604,7 @@ export class GameRenderer {
       this.env.roomEye = rooms.inside ? ROOM_EYE : 0;
     }
     this.syncLightPool();
-    this.country.cull(cam.position.x, cam.position.z, this.env.fog.far);
+    this.country.cull(cam.position.x, cam.position.z, this.env.fogReach);
     this.country.update(cam.position.x, cam.position.y, cam.position.z, night, this.time, hours, weather?.wind ?? NO_WIND, sim);
     this.country.life.update(dt, cam.position, reach, sim, sim ? this.me(sim).character : null, hours, this.time, weather?.wind ?? NO_WIND, this.effects);
     if (this.software) {
@@ -1607,7 +1627,7 @@ export class GameRenderer {
     if (this.finish) {
       this.finish.setGrade(gradeAt(hours, weather, this.gradeNow));
       // The rush of speed in the player's car (not on Low, whose finish pass stays one tap, nor with camera shake off or Reduced motion on).
-      const rush = car && this.quality !== 'low' && this.cameraCtl.mode === 'play' && this.cameraCtl.shakeEnabled && !this.cameraCtl.reducedMotion ? rushAt(car.speed) : 0;
+      const rush = car && !inside && this.quality !== 'low' && this.cameraCtl.mode === 'play' && this.cameraCtl.shakeEnabled && !this.cameraCtl.reducedMotion ? rushAt(car.speed) : 0;
       this.finish.rush = dt > 0 ? damp(this.finish.rush, rush, 4, dt) : this.finish.rush;
     }
     this.contactShadows?.track(dt);
