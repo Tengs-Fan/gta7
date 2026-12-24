@@ -40,7 +40,7 @@ export const SHOP_WINDOWS = {
   PAWN: D(4, ['pawn', 'pawn', 'vinyl'], ['sets', 'guitar', 'sets', 'decks'], ['sale', 'help', 'hours'], 'nOpen', true),
   LAUNDROMAT: D(0, ['dryers', 'dryers', 'dryers'], ['soap', 'plant', 'soap', 'fern'], ['lost', 'help', 'hours'], 'nOpen', true),
   TACOS: D(3, ['tiles', 'booths', 'cafe'], ['table', 'fern', 'stools', 'plant'], ['tacos', 'cola', 'tacos'], 'nEat', false),
-  'BAIL BONDS': D(5, ['office', 'office', 'office'], ['fern', 'lamp', 'chair', 'plant'], ['hours', 'help', 'stickers'], 'nOpen', false, 0.6),
+  'BAIL BONDS': D(5, ['office', 'office', 'office'], ['fern', 'lamp', 'chair', 'plant'], ['hours', 'stickers', 'help'], 'nOpen', false, 0.5),
   'SURF SHOP': D(4, ['surf', 'surf', 'surf'], ['boards', 'mannequin', 'boards', 'mannequin'], ['wave', 'sale', 'gig'], 'nOpen', true),
   ARCADE: D(4, ['arcade', 'arcade', 'arcade'], ['cabinet', 'cabinet', 'fern', 'cabinet'], ['gig', 'cola', 'stickers'], 'nOpen', false),
   LIQUOR: D(2, ['liquor', 'fridge', 'liquor'], ['bottles', 'barrel', 'bottles', 'cans'], ['lotto', 'cola', 'hours'], 'nBeer', true),
@@ -144,7 +144,7 @@ export const ROOM_TOP = f1(AH / RM.h - 1);
  */
 export const WINDOW_GLSL = /* glsl */ `
 vec4 thingAt(sampler2D tex, float k, vec2 uv, float lod) {
-  vec2 e = vec2(0.5, 0.5) * exp2(min(lod, 3.0));
+  vec2 e = vec2(max(0.5, exp2(min(lod, 4.0))));
   vec2 t = clamp(vec2(uv.x, 1.0 - uv.y) * vec2(${f1(TH.w)}, ${f1(TH.h)}), e, vec2(${f1(TH.w)}, ${f1(TH.h)}) - e);
   t += vec2(mod(k, 16.0) * ${f1(TH.w)}, ${f1(TH.y)} + floor(k / 16.0) * ${f1(TH.h)});
   vec4 c = textureLod(tex, vec2(t.x / ${f1(AW)}, 1.0 - t.y / ${f1(AH)}), lod);
@@ -154,7 +154,7 @@ vec4 thingAt(sampler2D tex, float k, vec2 uv, float lod) {
 vec3 sideWall(sampler2D tex, float wall, vec2 zy, float right, float seed, float lod) {
   // Bays of wall 3.2 m wide from the glass inwards, read from the left as one faces them; some shops begin half a bay on.
   float u = fract((right > 0.5 ? -zy.x : zy.x) / 3.2 + step(64.0, seed) * 0.5);
-  vec2 e = vec2(0.5) * exp2(min(lod, 3.0));
+  vec2 e = vec2(max(0.5, exp2(min(lod, 4.0))));
   vec2 t = clamp(vec2(u, 1.0 - (zy.y - 0.2) / 3.0) * vec2(${f1(WL.w)}, ${f1(WL.h)}), e, vec2(${f1(WL.w)}, ${f1(WL.h)}) - e);
   t += vec2(mod(wall, 4.0) * ${f1(WL.w)}, ${f1(WL.y)} + floor(wall / 4.0) * ${f1(WL.h)});
   return textureLod(tex, vec2(t.x / ${f1(AW)}, 1.0 - t.y / ${f1(AH)}), lod).rgb;
@@ -168,30 +168,33 @@ vec4 windowGlass(sampler2D tex, vec2 p, float area, out vec4 neon) {
   float n = floor((vWin.y - vWin.x) / vWin.z + 0.5);
   float h = nightHash(vec2(bay + 1.0, vWin.w));
   float g = nightHash(vec2(bay + 9.0, vWin.w + 40.0));
-  vec4 c = vec4(0.0);
   float lod = 0.5 * log2(area) + 7.7;
-  bool lit = bay == floor(nightHash(vec2(vWin.w, 5.0)) * n);
-  if (g < vKit.w) {
-    // A roller blind or slats, let down some of the way.
-    float foot = 2.6 - 1.3 * fract(g * 37.0);
-    if (p.y > foot) {
-      bool slats = fract(vWin.w * 0.37) > 0.5;
-      float fine = clamp(1.0 - area * 900.0, 0.0, 1.0);
-      float rib = slats ? mix(0.75, 0.55 + 0.45 * smoothstep(0.0, 0.7, fract(p.y / 0.05)), fine) : 0.96;
-      c = vec4((fract(vWin.w * 0.61) > 0.5 ? vec3(0.62, 0.57, 0.47) : vec3(0.52, 0.53, 0.52)) * rib * (p.y < foot + 0.035 ? 0.6 : 1.0), 1.0);
-    }
-  }
-  if (lit) {
+  if (bay == floor(nightHash(vec2(vWin.w, 5.0)) * n)) {
     float w = min(0.78, vWin.z * 0.86);
     vec2 q = vec2(u / w + 0.5, (p.y - 1.5) / (1.5 * w) + 0.5);
     if (all(lessThan(abs(q - 0.5), vec2(0.5)))) neon = thingAt(tex, vPaper.w, q, lod);
-  } else if (h < 0.5 && c.a < 0.5) {
+  } else if (h < 0.75) {
+    // No paper twice in one window.
+    float k = mod(bay + vWin.w, max(n, 3.0));
     float w = min(0.6, vWin.z * 0.78);
-    float foot = h < 0.25 ? 0.8 : 1.28;
+    float foot = h < 0.4 ? 0.8 : 1.28;
     vec2 q = vec2((u - (fract(h * 53.0) - 0.5) * (vWin.z * 0.86 - w)) / w + 0.5, (p.y - foot) / (1.5 * w));
-    if (all(lessThan(abs(q - 0.5), vec2(0.5)))) c = thingAt(tex, vPaper[int(fract(h * 17.0) * 2.99)], q, lod);
+    if (k < 2.5 && all(lessThan(abs(q - 0.5), vec2(0.5)))) {
+      vec4 c = thingAt(tex, vPaper[int(k)], q, lod);
+      if (c.a > 0.5) return c;
+    }
   }
-  return c;
+  if (g < vKit.w) {
+    // A roller blind or slats, let down some of the way: the light from inside falls off up its length.
+    float foot = 2.5 - 0.65 * fract(g * 37.0);
+    if (p.y > foot) {
+      bool slats = fract(vWin.w * 0.37) > 0.35;
+      float rib = slats ? mix(0.72, 0.45 + 0.55 * smoothstep(0.0, 0.7, fract(p.y / 0.05)), clamp(1.0 - area * 900.0, 0.0, 1.0)) : 0.9;
+      vec3 cloth = fract(vWin.w * 0.61) > 0.5 ? vec3(0.58, 0.49, 0.36) : vec3(0.44, 0.46, 0.45);
+      return vec4(cloth * rib * mix(1.0, 0.6, clamp((p.y - foot) / 1.2, 0.0, 1.0)) * (p.y < foot + 0.035 ? 0.5 : 1.0), 1.0);
+    }
+  }
+  return vec4(0.0);
 }
 // Things in a row behind the glass, each turned to the eye, and their shelf: premultiplied, with what they cover.
 vec4 windowThings(sampler2D tex, vec2 p, vec3 d, float area, bool hall, float len) {
