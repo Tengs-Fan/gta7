@@ -143,12 +143,12 @@ if ( layer <= 1 ) {
   // The scan's grain up close, and what the rain and the castings did to it.
   float grain = texture2D( uScan, vSurf / 4.0 ).g / 0.242;
   if ( layer == 0 ) {
-    float cast = floor( vSurf.y / 6.0 );
+    float pour = floor( vSurf.y / 6.0 );
     float joint = bars( vSurf.y / 6.0, 0.012 );
     float board = bars( vSurf.x / 0.24, 0.07 ) * ( 1.0 - smoothstep( 12.0, 45.0, away ) );
     float streak = texture2D( uScan, vec2( vSurf.x * 0.21, vSurf.y * 0.006 ) ).g / 0.242;
     float cloud = texture2D( uScan, vec2( vSurf.x * 0.013, vSurf.y * 0.009 ) + 0.37 ).g / 0.242;
-    tone *= mix( 1.0, grain, 0.8 ) * ( 1.0 - 0.34 * joint ) * ( 1.0 - 0.2 * board ) * ( 0.94 + 0.12 * nightHash( vec2( cast, 7.0 ) ) );
+    tone *= mix( 1.0, grain, 0.8 ) * ( 1.0 - 0.34 * joint ) * ( 1.0 - 0.2 * board ) * ( 0.94 + 0.12 * nightHash( vec2( pour, 7.0 ) ) );
     tone *= mix( 1.0, clamp( streak, 0.5, 1.5 ), 0.55 ) * mix( 1.0, clamp( cloud, 0.6, 1.4 ), 0.6 );
     tone *= 0.62;
   } else {
@@ -219,7 +219,7 @@ else if ( layer == 9 ) {
 } else if ( layer >= 8 ) {
   float streak = texture2D( uScan, vec2( vSurf.x * 0.21, vSurf.y * 0.006 ) ).g / 0.242;
   float cloud = texture2D( uScan, vSurf * 0.017 + 0.37 ).g / 0.242;
-  if ( layer == 8 ) tone = texture2D( uBrick, vSurf ).rgb * vec3( 1.5, 1.45, 1.4 );
+  if ( layer == 8 ) tone = texture2D( uBrick, vSurf ).rgb * vec3( 1.55, 1.5, 1.45 );
   else if ( layer == 12 ) tone *= 0.8 * mix( 1.0, texture2D( uBrick, vSurf ).g / 0.1, 0.4 );
   else if ( layer == 10 ) {
     vec3 stone = texture2D( uStone, vSurf / 2.2 ).rgb;
@@ -253,7 +253,7 @@ const MASONRY: ReadonlySet<SightId> = new Set<SightId>(['flatiron', 'market', 'c
 /** The colour of a landmark's own light on its walls (the tower's goes round). */
 const WASH = { warm: new THREE.Vector3(0.5, 0.4, 0.28), white: new THREE.Vector3(0.36, 0.42, 0.52) } as const;
 
-function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUniforms, nu: NightUniforms): THREE.MeshStandardMaterial {
+export function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUniforms, nu: NightUniforms): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial();
   mat.name = 'landmark';
   const masonry = MASONRY.has(id);
