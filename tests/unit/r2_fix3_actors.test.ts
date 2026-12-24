@@ -161,7 +161,8 @@ describe('the camera with his back to a wall, and his car parked against one', (
         expect(ds.fragmentShader).not.toContain('vViewPosition.z <');
         expect(ds.fragmentShader).toContain('vInstanceFade');
       }
-      expect(o.castShadow).toBe(true);
+      // All but the glass a guest at the bar drinks from.
+      expect(o.castShadow, o.name).toBe(o.name !== 'held-glass');
     });
     expect(meshes).toBeGreaterThanOrEqual(16);
   });

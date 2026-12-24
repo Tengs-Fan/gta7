@@ -36,7 +36,8 @@ test.describe('wave-1 activities', () => {
     await page.evaluate(() => {
       const g = (window as Api).__gta7;
       g.spawnVehicle('sedan', true);
-      g.place(2, -137, Math.PI);
+      const at = g.sim.interactions.markers.find((m: Api) => m.kind === 'courier');
+      g.place(at.x, at.z, Math.PI);
     });
     await expect(page.locator('.prompt')).toContainText('courier run', { timeout: 5000 });
     await page.keyboard.press('KeyT');
@@ -49,11 +50,10 @@ test.describe('wave-1 activities', () => {
   test("Lou's export board takes the list with E and shows it", async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
-    // The board stands 6 m along the sidewalk from Lou's marker (places.ts exportBoard).
     await page.evaluate(() => {
       const g = (window as Api).__gta7;
-      const lou = g.poi('lou')!;
-      g.teleport(lou.x + 6, lou.z);
+      const at = g.sim.interactions.markers.find((m: Api) => m.kind === 'exportBoard');
+      g.teleport(at.x, at.z);
     });
     await expect(page.locator('.prompt')).toContainText("export list", { timeout: 5000 });
     await page.keyboard.press('KeyE');
