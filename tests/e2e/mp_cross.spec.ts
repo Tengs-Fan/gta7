@@ -7,6 +7,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { marinaMoorings } from '../../src/sim/boats';
+import { StaticWorld } from '../../src/world/staticWorld';
 import { boot, type Api } from './helpers';
 
 const MP_PORT = Number(process.env.GTA7_MP_PORT ?? 4210);
@@ -258,8 +260,9 @@ test.describe('multiplayer cross-area flows', () => {
   test('the second player alone at the Marina takes a moored boat; the other sees him in it', async ({ browser }) => {
     const A = await joinRoom(browser, 'Ann', 'x-boat');
     const B = await joinRoom(browser, 'Bea', 'x-boat');
-    // Setup: B (not the room's first player) on the finger pier by the dinghy's mooring; A stays across town.
-    await debug(B, { teleport: [643.2, 459] });
+    // Setup: B (not the room's first player) on the finger pier by the dinghy's mooring, wherever the server's city has it; A stays across town.
+    const mooring = marinaMoorings(new StaticWorld()).find((m) => m.kind === 'dinghy')!;
+    await debug(B, { teleport: [mooring.x + 2.4 * Math.cos(mooring.heading), mooring.z - 2.4 * Math.sin(mooring.heading)] });
     await B.page.waitForFunction(() => (window as Api).__gta7.game.view.vehicles.some((v: { spec: { class: string }; removed: boolean }) => !v.removed && v.spec.class === 'boat'), null, { timeout: 8000 });
     await B.page.bringToFront();
     await B.page.waitForTimeout(500);
