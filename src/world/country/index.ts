@@ -8,7 +8,7 @@
 // city or land rectangle.
 
 import { CROSSWALK_W, CURB_H, PROP_INSET, SEABED_Y } from '../constants';
-import { IDENTITY, planRect } from '../frame';
+import { IDENTITY, planRect, type Frame } from '../frame';
 import { addProp, mkRect, PARAPET_T, rectContains, rectsMinus, type CityLayout, type Rect } from '../layout';
 import type { Coast } from '../streets';
 import { riseAt, type Rise } from '../terrain';
@@ -164,12 +164,24 @@ export const CAUSEWAY = mkRect(-700, -282, -512, -254);
 /** The bridge's deck, on Southgate Ave's line: its carriageway and a metre either side to the parapets. */
 export const BRIDGE = mkRect(-700, 258, -512, 278);
 
+/** A steel through-arch over a bridge, its span along x in `frame`'s plan. */
+export interface SteelArch {
+  frame: Frame;
+  x0: number;
+  x1: number;
+  /** z of its two ribs. */
+  ribs: readonly [number, number];
+  rise: number;
+  post: number;
+  postTop: number;
+}
+
 /**
  * The Southgate Bridge's steel through-arch (render/country/bridge.ts draws it): a rib over either parapet springing
  * from a portal post at either end of the span and rising `rise` m over the deck. The posts are solid, pillars of radius
  * `post` from the seabed up to `postTop`; the ribs, hangers and bracing over the traffic are only drawn.
  */
-export const BRIDGE_ARCH = { x0: BRIDGE.minX + 10, x1: BRIDGE.maxX - 10, ribs: [BRIDGE.minZ + 0.2, BRIDGE.maxZ - 0.2], rise: 22, post: 0.45, postTop: 8.1 } as const;
+export const BRIDGE_ARCH: SteelArch = { frame: IDENTITY, x0: BRIDGE.minX + 10, x1: BRIDGE.maxX - 10, ribs: [BRIDGE.minZ + 0.2, BRIDGE.maxZ - 0.2], rise: 22, post: 0.45, postTop: 8.1 };
 
 /**
  * Lake Lomas: holes in the valley's land, which the sea shows through at sea level as in the coves, 280 m from the

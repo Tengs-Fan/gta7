@@ -14,7 +14,7 @@ import { browserBackend } from './render/assets/browser';
 import { fetchFirstPeople, loadPeople } from './render/assets/people';
 import { fetchSights } from './render/city/sightView';
 import { setStreetPlan, standingPlan } from './world/layout';
-import { GRID_PLAN } from './world/streets';
+import { planByName } from './world/plans';
 
 function webgl2Available(): boolean {
   try {
@@ -38,13 +38,12 @@ async function boot(): Promise<void> {
   // ?assets=0 skips the asset preload: every view then builds its procedural model.
   const useAssets = new URLSearchParams(location.search).get('assets') !== '0';
   // The browser tests that name the old straight grid's coordinates stand their page on it (tests/e2e/helpers.ts).
-  if ((window as unknown as { __gta7Test?: { plan?: string } }).__gta7Test?.plan === 'grid') setStreetPlan(GRID_PLAN);
-  // ?plan=grid stands the dev build's city on the old straight grid, ?plan=bent on the tests' bent plan, ?plan=lakefront on the Lakefront.
+  const asked = (window as unknown as { __gta7Test?: { plan?: string } }).__gta7Test?.plan;
+  if (asked) setStreetPlan(planByName(asked));
+  // ?plan=grid stands the dev build's city on the old straight grid, ?plan=lake on the Lakefront, ?plan=bent on the tests' bent plan.
   if (import.meta.env.DEV) {
     const plan = new URLSearchParams(location.search).get('plan');
-    if (plan === 'grid') setStreetPlan(GRID_PLAN);
-    if (plan === 'lakefront') setStreetPlan((await import('./world/lakePlan')).lakePlan());
-    if (plan === 'bent') setStreetPlan((await import('../tests/support/bentPlan')).BENT_PLAN);
+    if (plan) setStreetPlan(plan === 'bent' ? (await import('../tests/support/bentPlan')).BENT_PLAN : planByName(plan));
   }
   try {
     await runBoot({

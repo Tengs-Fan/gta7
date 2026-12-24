@@ -67,6 +67,14 @@ export function lakeMoorings(world: StaticWorld): Mooring[] {
   return [at(6, s.colors[0]!), at(16, s.colors[2]!)];
 }
 
+/** The plan's jetties' moorings: a boat along the west side of each. */
+export function jettyMoorings(world: StaticWorld): Mooring[] {
+  return (world.layout.plan.jetties ?? []).map(({ rect, boat }) => {
+    const s = VEHICLE_SPECS[boat];
+    return { kind: boat, x: rect.minX - PIER_GAP - s.width / 2, z: (rect.minZ + rect.maxZ) / 2, heading: 0, color: s.colors[0]! };
+  });
+}
+
 interface MarinaState {
   moorings: Mooring[];
   boats: (Vehicle | null)[];
@@ -88,7 +96,7 @@ export const MARINA_SYSTEM: SimSystem = {
     if (!sim.ambient) return;
     let st = states.get(sim);
     if (!st) {
-      const moorings = [...marinaMoorings(sim.world), ...lakeMoorings(sim.world)];
+      const moorings = [...marinaMoorings(sim.world), ...lakeMoorings(sim.world), ...jettyMoorings(sim.world)];
       st = { moorings, boats: moorings.map(() => null), filled: moorings.map(() => false), next: 0 };
       states.set(sim, st);
     }

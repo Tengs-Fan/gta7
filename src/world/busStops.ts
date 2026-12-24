@@ -3,7 +3,7 @@
 
 import { hashInts, type Prop } from './layout';
 import { throughAvenues } from '../sim/driver';
-import { laneAlong, laneRight, type Lane, type RoadNetwork } from './roads';
+import { laneAlong, laneHeading, laneRight, type Lane, type RoadNetwork } from './roads';
 import type { StaticWorld } from './staticWorld';
 
 export interface BusStop {
@@ -29,6 +29,15 @@ const FROM_START = 16;
 const FROM_END = 14;
 /** ... and at most this far from the middle of the lane. */
 const KERB = 5;
+/** Round a bend to the left the way in to the kerb leads out over it: no stop where the lane turns more than this (rad) over a bus's way in. */
+const OUTSIDE = 0.3;
+const WAY_IN = 24;
+
+/** How far (rad) the lane turns to the left over a bus's way in to s and its length past it. */
+function leftOver(lane: Lane, s: number): number {
+  const d = laneHeading(lane, s + 6) - laneHeading(lane, s - WAY_IN);
+  return Math.atan2(Math.sin(d), Math.cos(d));
+}
 
 /** The lane a bus can call at (x, z) from: one buses use, that point off its right side with nothing between. */
 function laneAt(roads: RoadNetwork, x: number, z: number): { lane: Lane; s: number } | null {
@@ -37,7 +46,7 @@ function laneAt(roads: RoadNetwork, x: number, z: number): { lane: Lane; s: numb
   for (const lane of throughAvenues(roads)) {
     const s = laneAlong(lane, x, z);
     const off = laneRight(lane, x, z);
-    if (off <= 0 || off >= near || s < FROM_START || s > lane.length - FROM_END) continue;
+    if (off <= 0 || off >= near || s < FROM_START || s > lane.length - FROM_END || leftOver(lane, s) > OUTSIDE) continue;
     near = off;
     best = { lane, s };
   }
