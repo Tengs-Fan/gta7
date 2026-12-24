@@ -336,6 +336,10 @@ function* deliver(m: MissionCtx): Generator<(dt: number) => boolean, { to: Share
   m.watch(() => {
     const text = sim.wanted.level > 0 ? 'Lose the cops first' : tailed() ? 'Lose the Tiburones' : sim.distToPlayer(gate.x, gate.z) < CASTLE_NEAR && !clear() ? 'Get rid of the Tiburones at the castle' : 'Take the cask to Lou at the distillery, or to the castle';
     if (!m.won && m.objectiveText !== text) m.objective(text);
+    // The GPS leads to the first marker: to the one he is making for.
+    const [i, j] = marks.map((k) => m.markers.indexOf(k)) as [number, number];
+    const nearer = sim.distToPlayer(lane.x, lane.z) - sim.distToPlayer(gate.x, gate.z);
+    if (i >= 0 && j >= 0 && Math.abs(nearer) > 40 && i < j === nearer > 0) [m.markers[i], m.markers[j]] = [m.markers[j]!, m.markers[i]!];
   });
   const at = (s: { x: number; z: number }) => onLand(sim) && sim.distToPlayer(s.x, s.z) < 3.5;
   let to: Share = 'lou';

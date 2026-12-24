@@ -35,6 +35,8 @@ const SPOT_POOL = 0.18;
 const SPOT_CORE = 0.6;
 /** The patrol boat's lamp among the floodlights, and the haze over the water at night (as `air` of syncHelis) its beam always shows in. */
 const PATROL_LAMP = 1e6;
+/** Its light: warmer than the helicopter's, whose blue turned the shallows to the turquoise of a swimming pool. */
+const BOAT_LAMP = new THREE.Color(1, 0.92, 0.8);
 const LAMP_AIR = 0.6;
 /** Points on the pool's rim where syncHelis samples the ground. */
 const POOL_RIM: ReadonlyArray<readonly [number, number]> = Array.from({ length: 8 }, (_, k) => [Math.cos((k * Math.PI) / 4) * SPOT_RADIUS * 0.9, Math.sin((k * Math.PI) / 4) * SPOT_RADIUS * 0.9] as const);
@@ -782,7 +784,7 @@ export class MarkerView {
     cone.scale.set(wide, len, wide);
     cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), to.divideScalar(len));
     cone.userData.air = Math.max(LAMP_AIR, air) * BEAM_AIR;
-    floods?.offer(PATROL_LAMP, cone.position, pool.position, LAMP_CIRCLE, SEARCHLIGHT_COLOR, SEARCHLIGHT * smooth(SPOTLIGHT_DARK, SPOTLIGHT_DARK + 0.25, night));
+    floods?.offer(PATROL_LAMP, cone.position, pool.position, LAMP_CIRCLE, BOAT_LAMP, SEARCHLIGHT * 0.6 * smooth(SPOTLIGHT_DARK, SPOTLIGHT_DARK + 0.25, night));
   }
 
   /** A helicopter to compile its shaders with before the first one comes. */

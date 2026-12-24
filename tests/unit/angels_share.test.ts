@@ -167,7 +167,11 @@ describe("The Angel's Share", () => {
       const { sim, m } = run;
       step(sim, 0.5);
       const { gate } = harbourSpots(sim.world);
+      // The GPS leads to the nearer of the two: to Lou off the quay, to the castle once he is on his way there.
+      expect(m.markers[0]!.label).toMatch(/^Mama Lou/);
       teleport(sim, gate.x + Math.sin(gate.heading) * 110, gate.z + Math.cos(gate.heading) * 110);
+      step(sim, 0.1);
+      expect(m.markers[0]!.label).toMatch(/^The castle/);
       const money = sim.progress.money;
       const took = play(run, { ...PLAN, to: 'castle' }, () => m.won, 200);
       const men = m.characters.filter((c) => c.role === 'gang' && !c.vehicle && Math.hypot(c.pos.x - gate.x, c.pos.z - gate.z) < 90);
