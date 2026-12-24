@@ -552,7 +552,7 @@ export function buildBuildings(view: CityView): void {
   reliefMat.roughness = 0.78;
   withTrimGlow(withBuildingFog(reliefMat, 'gta7-building-trim', bu), nu);
   if (kit) withGrime(reliefMat, 'grime');
-  view.add(relief.build(), reliefMat, { shadow: true, name: 'architectural-trim', fine: true });
+  view.addTrim(relief.build(), reliefMat, 'architectural-trim');
   if (kit) {
     const map = roofNamesTexture();
     const mat = withBuildingFog(new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.4, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.5 }), 'gta7-roof-names', bu);

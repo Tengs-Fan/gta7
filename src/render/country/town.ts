@@ -836,7 +836,7 @@ export function buildTown(view: CountryView, kit: PlacesKit): (night: number, ti
   boxC(p.plain, pl.x - 1.25, 1.1, pl.z - 0.06, pl.x + 1.25, 1.95, pl.z + 0.02, [0.36, 0.25, 0.12]);
   kit.board(p, sign(kit, [["WORLD'S SECOND-LARGEST CORN COB", 64], ["THE LARGEST IS IN A COUNTY WE DON'T SPEAK OF.", 38]], '#f1d27a', '#4a3216', 192), 2.4, 0.8, pl.x, 1.52, pl.z + 0.03, 0);
 
-  // The billboards: two posts and a 12 x 6 m panel, the ad on both faces, lit after dark.
+  // The billboards: a 12 x 6 m case on two posts that end inside it, the ad on both faces, lit after dark.
   for (const bb of town.billboards) {
     const q = L.props[bb.prop]!;
     const ad = kit.atlas.band(512, (ctx) => {
@@ -858,9 +858,9 @@ export function buildTown(view: CountryView, kit: PlacesKit): (night: number, ti
       ctx.strokeRect(6, 6, 1012, 500);
     }, true);
     for (const dz of [-4.5, 4.5]) prism(p.plain, q.x, q.z + dz, 0.28, 0.25, 0, 9, 8, [0.33, 0.34, 0.37]);
-    boxC(p.plain, q.x - 0.15, 5.1, q.z - 6.05, q.x + 0.15, 11.3, q.z + 6.05, [0.33, 0.34, 0.37]);
-    kit.board(p, ad, 12, 6, q.x + 0.17, 8.2, q.z, Math.PI / 2);
-    kit.board(p, ad, 12, 6, q.x - 0.17, 8.2, q.z, -Math.PI / 2);
+    boxC(p.plain, q.x - 0.36, 5.1, q.z - 6.05, q.x + 0.36, 11.3, q.z + 6.05, [0.33, 0.34, 0.37]);
+    kit.board(p, ad, 12, 6, q.x + 0.38, 8.2, q.z, Math.PI / 2);
+    kit.board(p, ad, 12, 6, q.x - 0.38, 8.2, q.z, -Math.PI / 2);
   }
 
   return neonCow(view, town.neon);

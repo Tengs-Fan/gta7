@@ -464,6 +464,37 @@ export const KERB_HIGH_GLSL = /* glsl */ `
   }`;
 
 /**
+ * A paved court of the city (its plazas and forecourts; not the promenade): courses of darker pavers 6 m apart with a
+ * tarred joint either side, the bays between them each laid from its own batch, dirt where the water stands, and here and
+ * there the arc of a van that turned. It reads the plain paving's two noises (`slow`, `quick`) and no texture of its own.
+ */
+export const COURT_GLSL = /* glsl */ `
+  {
+    vec2 bay = floor( gp / 6.0 );
+    vec2 off = abs( mod( gp + 2.625, 6.0 ) - 3.0 );
+    float d = min( off.x, off.y );
+    float course = 1.0 - smoothstep( 0.375 - 0.5 * gpx, 0.375 + 0.5 * gpx, d );
+    float seam = clamp( 0.03 / gpx, 0.0, 1.0 ) * ( 1.0 - smoothstep( 0.012, 0.012 + gpx, abs( d - 0.375 ) ) );
+    float near = 1.0 - smoothstep( 0.5, 1.5, gpx );
+    vec3 lay = mix( 0.87, 1.05, gHash( bay + 5.3 ) ) * mix( vec3( 1.03, 1.0, 0.95 ), vec3( 0.97, 1.0, 1.03 ), gHash( bay + 8.9 ) );
+    diffuseColor.rgb *= mix( vec3( 0.94 ), mix( lay, vec3( 0.6, 0.59, 0.58 ), course ), near ) * ( 1.0 - 0.45 * seam );
+    // Where the two noises of the plain paving are low, so the dirt adds no reading.
+    float dirt = 1.0 - smoothstep( 0.3, 0.52, slow * 0.6 + quick * 0.4 );
+    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.7, 0.665, 0.61 ), dirt * 0.75 );
+    vec2 lot = floor( gp / 17.0 );
+    float turn = gHash( lot + 9.1 );
+    if ( turn > 0.4 ) {
+      vec2 q = gp - ( lot + 0.5 ) * 17.0 - ( vec2( gHash( lot + 2.3 ), gHash( lot + 6.1 ) ) - 0.5 ) * 3.0;
+      float r = length( q );
+      float reach = 3.6 + 1.4 * gHash( lot + 4.7 );
+      float line = min( abs( r - reach ), abs( r - reach - 1.55 ) );
+      float a = 6.2832 * turn * 3.0;
+      float mark = ( 1.0 - smoothstep( 0.07, 0.1 + gpx, line ) ) * smoothstep( 0.15, 0.7, dot( q / max( r, 0.01 ), vec2( cos( a ), sin( a ) ) ) ) * clamp( 0.2 / gpx, 0.0, 1.0 );
+      diffuseColor.rgb *= 1.0 - 0.42 * mark * ( 0.4 + 0.8 * quick );
+    }
+  }`;
+
+/**
  * High, inside the plaza's block: about one 3 x 3 block of pavers in eight has a patch of one to three by one to two
  * relaid in a paler, cooler concrete or a warmer buff, and the plaza takes gum and stains as the pavements do.
  */
