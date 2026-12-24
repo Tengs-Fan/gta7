@@ -15,7 +15,11 @@ export interface SceneView {
 }
 
 /** Vertical fields of view (degrees): longer lenses than the game's own, as faces want. */
-const FOV = { wide: 40, over: 30, close: 24, hand: 34, guest: 34, long: 15, page: 13 } as const;
+const FOV = { wide: 40, over: 30, close: 24, hand: 34, guest: 34, long: 15, page: 13, truck: 40 } as const;
+/** What lies on her palm is looked at from as near, by how high it is (m) and how wide it is to be seen (degrees). */
+const PRESENTS: Readonly<Record<string, { up: number; fov: number }>> = { cake: { up: 1.24, fov: 17 }, keys: { up: 1.2, fov: 9 } };
+/** The car under the sheet: from this far (m) before its nose, so far to the side they stand on, and this high. */
+const TRUCK = { ahead: 3.3, across: 2.7, up: 1.5 } as const;
 /** How far (m) the camera creeps in over a second, and at most. */
 const CREEP = 0.035;
 const CREEP_MAX = 0.2;
@@ -114,9 +118,24 @@ export function sceneView(world: StaticWorld, cars: readonly Vehicle[], scene: S
   if (scene.shot === 'page') {
     // Over his shoulder on the leaf in the other's hand (crowd.ts holds it there), near enough to read.
     const s = c.appearance.height;
-    out.at.set(c.pos.x - fx * LEAF_AT.out + fz * LEAF_AT.right, c.pos.y + LEAF_AT.up * s, c.pos.z - fz * LEAF_AT.out - fx * LEAF_AT.right);
+    const present = scene.gift ? PRESENTS[scene.gift] : undefined;
+    out.at.set(c.pos.x - fx * LEAF_AT.out + fz * LEAF_AT.right, c.pos.y + (present?.up ?? LEAF_AT.up) * s, c.pos.z - fz * LEAF_AT.out - fx * LEAF_AT.right);
     out.eye.set(out.at.x - fx * 1.05 + fz * 0.22, out.at.y + 1.05, out.at.z - fz * 1.05 - fx * 0.22);
-    out.fov = FOV.page;
+    out.fov = present?.fov ?? FOV.page;
+    return out;
+  }
+  if (scene.shot === 'truck' && scene.reveal) {
+    const v = scene.reveal.car;
+    const [sin, cos] = [Math.sin(v.heading), Math.cos(v.heading)];
+    const side = (mid.x - v.pos.x) * cos - (mid.z - v.pos.z) * sin > 0 ? 1 : -1;
+    const ahead = v.halfL + TRUCK.ahead;
+    out.eye.set(v.pos.x + sin * ahead + cos * TRUCK.across * side, v.pos.y + TRUCK.up, v.pos.z + cos * ahead - sin * TRUCK.across * side);
+    out.at.set(v.pos.x, v.pos.y + 0.8, v.pos.z);
+    out.fov = FOV.truck;
+    from.set(v.pos.x + sin * v.halfL, v.pos.y + 1.4, v.pos.z + cos * v.halfL);
+    const len = from.distanceTo(out.eye);
+    const free = room(world, from.x, from.y, from.z, out.eye);
+    if (free < len) out.eye.lerpVectors(from, out.eye, free / len);
     return out;
   }
   // The side of the line between them: away from the car, which is to be in the picture, else the one with more room.

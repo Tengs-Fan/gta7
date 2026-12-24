@@ -1,0 +1,173 @@
+// Kai's own old truck. It has stood under a sheet beside Mama Lou's garage for the six years he was away, and nobody
+// gets into it there; she gives him the keys once Wheels is done (missions/lou.ts). From then on it stands by the
+// safehouse, with its paint and mods, and is back there when he has left it far behind or wrecked it.
+//
+// It takes neither one of sim.newId's nor a draw of sim.rng: a run without him near it goes as it did before there was one.
+
+import { Vehicle } from './entities';
+import { MAX_MOD_LEVEL, setMods, type ModLevels } from './mods';
+import { registerSaveCodec } from './saveExt';
+import type { Sim } from './sim';
+import { VEHICLE_SPECS } from './specs';
+import { registerSystem } from './systems';
+
+/** The entity's id: far past any the sim hands out, as the contacts' are (missions/people.ts). */
+export const OWN_CAR_ID = 900010;
+export const OWN_CAR_KEY = 'truck';
+const KIND = 'pickup';
+/** A blue that has seen some sun. */
+const PAINT = 0x6d8f8c;
+
+/**
+ * Where it stands, nose to the street: beside the garage's wall, and on the forecourt beside the safehouse's door. As
+ * seen from the mark at each place, facing the way that does (to the street): so far (m) to its left, and so far back.
+ */
+const PLACES = {
+  yard: { poi: 'lou', left: 1.8, back: 9.8 },
+  home: { poi: 'safehouse', left: 7.5, back: 3.4 },
+} as const;
+export type PlaceId = keyof typeof PLACES;
+
+/** It is put out within NEAR m of the player, where he does not see it come, and taken away past LEFT m, on a job past LEFT_ON_JOB. */
+const NEAR = 150;
+const LEFT = 240;
+const LEFT_ON_JOB = 420;
+/** The first moment (s) of a game: nobody has seen yet what stands where. */
+const FIRST = 0.5;
+/** The sheet comes off in this long (s). */
+const PULL = 1.8;
+
+interface Own {
+  car: Vehicle | null;
+  since: number;
+  /** The sheet is being pulled off. */
+  pulled: boolean;
+  color: number;
+  mods: ModLevels;
+}
+const own = new WeakMap<Sim, Own>();
+
+function stateOf(sim: Sim): Own {
+  let o = own.get(sim);
+  if (!o) own.set(sim, (o = { car: null, since: sim.time, pulled: false, color: PAINT, mods: { engine: 0, brakes: 0, tyres: 0 } }));
+  return o;
+}
+
+export const isOwnCar = (v: Vehicle): boolean => v.id === OWN_CAR_ID;
+
+/** His truck, while it stands (or drives) anywhere near him. */
+export function ownCar(sim: Sim): Vehicle | null {
+  const v = own.get(sim)?.car;
+  return v && !v.removed ? v : null;
+}
+
+/** Whether Lou has given him the keys. */
+export const hasOwnCar = (sim: Sim): boolean => !sim.multiplayer && sim.progress.hasDone('wheels');
+
+/** Where it stands at one of its places. */
+export function spotOf(sim: Sim, id: PlaceId): { x: number; z: number; heading: number } {
+  const { poi, left, back } = PLACES[id];
+  const { x, z, heading } = sim.world.layout.pois.find((p) => p.id === poi)!;
+  const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
+  return { x: x + cos * left - sin * back, z: z - sin * left - cos * back, heading };
+}
+
+/** What stands where it is to stand leaves no room for it. */
+function taken(sim: Sim, at: { x: number; z: number }): boolean {
+  const r = VEHICLE_SPECS[KIND].length / 2;
+  return sim.vehicles.some((v) => !v.removed && Math.hypot(v.pos.x - at.x, v.pos.z - at.z) < r + v.halfL) || sim.characters.some((c) => !c.removed && Math.hypot(c.pos.x - at.x, c.pos.z - at.z) < r + 0.5);
+}
+
+function putOut(sim: Sim, o: Own, id: PlaceId): Vehicle {
+  const at = spotOf(sim, id);
+  const v = new Vehicle(OWN_CAR_ID, KIND, at.x, sim.world.groundHeight(at.x, at.z), at.z, at.heading, o.color);
+  setMods(v, o.mods);
+  v.spawnTime = sim.time;
+  v.persistent = true;
+  // (His: getting in steals nothing.)
+  v.usedByPlayer = true;
+  v.cover = id === 'yard' ? 1 : 0;
+  v.controls.handbrake = true;
+  sim.vehicles.push(v);
+  o.car = v;
+  o.pulled = false;
+  return v;
+}
+
+/** The truck under its sheet beside the garage, for the scene that gives it to him (behind a black screen); null when something else stands there. */
+export function truckInTheYard(sim: Sim): Vehicle | null {
+  if (sim.multiplayer) return null;
+  const o = stateOf(sim);
+  const v = ownCar(sim);
+  if (v) return v;
+  return taken(sim, spotOf(sim, 'yard')) ? null : putOut(sim, o, 'yard');
+}
+
+/** Lou pulls the sheet off. */
+export function pullSheet(sim: Sim): void {
+  const o = own.get(sim);
+  if (o?.car) o.pulled = true;
+}
+
+registerSystem({
+  id: 'ownCar',
+  slot: 'afterMissions',
+  reset: (sim) => {
+    own.delete(sim);
+  },
+  update(sim, dt) {
+    if (sim.multiplayer) return;
+    const o = stateOf(sim);
+    const his = hasOwnCar(sim);
+    const v = o.car;
+    if (!v || v.removed) {
+      o.car = null;
+      const id = his ? 'home' : 'yard';
+      const at = spotOf(sim, id);
+      const seen = () => sim.time - o.since > FIRST && sim.isVisible(at.x, sim.world.groundHeight(at.x, at.z) + 0.5, at.z);
+      if (sim.distToPlayer(at.x, at.z) < NEAR && !sim.missions.scene && !seen() && !taken(sim, at)) putOut(sim, o, id);
+      return;
+    }
+    if (v.cover > 0) {
+      // Nothing gets through the sheet.
+      v.health = v.spec.health;
+      v.burning = false;
+      if (his && !sim.missions.scene && !sim.missions.active) o.pulled = true;
+      if (o.pulled) v.cover = Math.max(0, v.cover - dt / PULL);
+    } else {
+      o.color = v.color;
+      o.mods = { ...v.mods };
+    }
+    if (v.driver || v.passengers.some(Boolean)) return;
+    // A wreck is a wreck like any other, and goes as they go.
+    if (!v.drivable) {
+      v.persistent = false;
+      return;
+    }
+    if (sim.distToPlayer(v.pos.x, v.pos.z) > (sim.missions.active ? LEFT_ON_JOB : LEFT) && !sim.isVisible(v.pos.x, v.pos.y + 0.5, v.pos.z)) sim.removeVehicle(v);
+  },
+});
+
+interface OwnSave extends ModLevels {
+  color: number;
+}
+
+const level = (n: unknown): number => (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= MAX_MOD_LEVEL ? n : 0);
+
+registerSaveCodec<OwnSave>({
+  key: OWN_CAR_KEY,
+  serialize: (sim) => {
+    const o = own.get(sim);
+    if (!o || (o.color === PAINT && !o.mods.engine && !o.mods.brakes && !o.mods.tyres)) return undefined;
+    return { color: o.color, ...o.mods };
+  },
+  parse: (raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const e = raw as Record<string, unknown>;
+    const color = typeof e.color === 'number' && Number.isInteger(e.color) && e.color >= 0 && e.color <= 0xffffff ? e.color : PAINT;
+    return { color, engine: level(e.engine), brakes: level(e.brakes), tyres: level(e.tyres) };
+  },
+  apply: (sim, { color, ...mods }) => {
+    Object.assign(stateOf(sim), { color, mods });
+  },
+});

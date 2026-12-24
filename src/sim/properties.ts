@@ -10,6 +10,7 @@ import { registerCompletion } from './completion';
 import { registerStatRow } from './statRows';
 import type { Vehicle } from './entities';
 import { applyMods, customsRefusal, MAX_MOD_LEVEL, MOD_CATEGORIES, setMods, type ModLevels } from './mods';
+import { isOwnCar } from './ownCar';
 import type { Progress } from './progress';
 import { registerSaveCodec } from './saveExt';
 import type { Sim } from './sim';
@@ -109,6 +110,7 @@ function say(sim: Sim, text: string, duration = 3): void {
 
 /** Why the garage turns `v` away, or null. */
 export function garageRefusal(v: Vehicle): string | null {
+  if (isOwnCar(v)) return 'Your truck has its own place, by the safehouse door.';
   if (v.spec.police) return "The garage won't take a police vehicle.";
   if (v.missionTag) return "That car isn't yours to keep.";
   if (v.destroyed || !v.drivable || v.burning) return "The garage won't take a wreck.";

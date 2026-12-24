@@ -9,6 +9,7 @@ import { circleVsObb, makeContact, segmentHitsAabb } from '../core/collision';
 import type { StaticWorld } from '../world/staticWorld';
 import { MAX_STEP } from './characterPhysics';
 import type { Character, Vehicle } from './entities';
+import { isOwnCar } from './ownCar';
 import { vehicleObb } from './vehiclePhysics';
 import type { PlayerView } from './viewState';
 
@@ -121,7 +122,7 @@ export function findEnterable(host: EntryHost, p: Character, swimming = false): 
       continue;
     }
     if (swimming) continue;
-    if (v.removed || !v.drivable || v.airborne || v.speed > 7) continue;
+    if (v.removed || !v.drivable || v.airborne || v.speed > 7 || v.cover > 0) continue;
     const d = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z);
     if (d > 12 || Math.abs(v.pos.y - p.pos.y) > 2.5) continue;
     vehicleObb(v, obb);
@@ -145,6 +146,7 @@ export function canTakeVehicle(slot: PlayerView): boolean {
  * police vehicle a theft.
  */
 export function enterPromptFor(v: Vehicle): string {
+  if (isOwnCar(v) && !v.driver) return 'Press F to get in your truck';
   const name = v.spec.name;
   if (v.driver) return `Press F to carjack the ${name}`;
   if (v.spec.class === 'boat') return `Press F to board the ${name}`;
