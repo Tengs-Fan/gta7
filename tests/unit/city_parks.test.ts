@@ -6,6 +6,7 @@ import { groundPlan, lineDist, offLawn, parkAt, parkMapData, parkPlan, PARK_STEP
 import { promenadePlan } from '../../src/render/city/promenade';
 import { louYardRect, louYardThings } from '../../src/render/city/louYard';
 import { DressingRules, footprint } from '../../src/render/dressing';
+import { localX, localZ } from '../../src/world/frame';
 import { rectContains } from '../../src/world/layout';
 import { world } from './helpers';
 
@@ -147,11 +148,14 @@ describe('the lanterns', () => {
   it('stand by the paths of every park, on the plaza and along the promenade, solid, out of the way of walkers, spawns, beds and trees', () => {
     const rules = new DressingRules(W);
     for (const a of plan) {
-      const own = W.parkLamps.filter((p) => rectContains(a.box, p.x, p.z));
+      // A park's box, beds and paths are in its own frame, which a street plan may turn; the lamps are in the world's.
+      const local = (p: { x: number; z: number }) => [localX(a.frame, p.x, p.z), localZ(a.frame, p.x, p.z)] as const;
+      const own = W.parkLamps.filter((p) => rectContains(a.box, ...local(p)));
       expect(own.length, a.zone).toBeGreaterThanOrEqual(8);
       for (const p of own) {
-        for (const b of a.beds) expect(lineDist(b.line, p.x, p.z), `${a.zone} ${p.x}, ${p.z}`).toBeGreaterThan(b.half);
-        for (const q of a.paths) expect(lineDist(q, p.x, p.z), `${a.zone} ${p.x}, ${p.z}`).toBeGreaterThan(1.05);
+        const [x, z] = local(p);
+        for (const b of a.beds) expect(lineDist(b.line, x, z), `${a.zone} ${p.x}, ${p.z}`).toBeGreaterThan(b.half);
+        for (const q of a.paths) expect(lineDist(q, x, z), `${a.zone} ${p.x}, ${p.z}`).toBeGreaterThan(1.05);
         for (const it of view.parkThings) expect(Math.hypot(it.x - p.x, it.z - p.z)).toBeGreaterThan(1.2);
       }
     }
