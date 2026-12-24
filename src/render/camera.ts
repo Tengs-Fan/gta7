@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { rayAabb3 } from '../core/collision';
 import { clamp, damp, smoothstep, wrapAngle, type V3 } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
+import { passengerEye } from './streetcarSeats';
 import type { Scene } from '../sim/missions/people';
 import { isGun, weaponKindOf, WEAPONS, type WeaponId } from '../sim/specs';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
@@ -240,6 +241,9 @@ const PERCH_GONE = 1.2;
  */
 const NEAR = 0.3;
 const PERCH_NEAR_PLANE = 0.06;
+/** From a streetcar's seat the window is 0.3 m away, and he looks a little down on the pavement (rad). */
+const SEAT_NEAR = 0.12;
+const SEAT_PITCH = -0.05;
 /** A move of the player (or his vehicle) of more than this (m) in a frame, beyond his pace, is a cut: see update(). */
 const TELEPORT = 8;
 /** The look's pitch limits (rad, + up). */
@@ -603,6 +607,10 @@ export class CameraController {
   sensitivity = 1;
   invertY = false;
   zoomLevel = 0;
+  /** A streetcar's passenger sees it from above and behind, not from his seat (cameraKey). */
+  private rideAbove = false;
+  /** The last frame was seen from his seat in this section (seatView). */
+  private rideIn: Vehicle | null = null;
   mode: CameraMode = 'title';
   /** The last update rode the train (railView): the next one off it starts again behind the player. */
   private railing = false;
@@ -753,6 +761,7 @@ export class CameraController {
   private readonly chaseLook = new THREE.Vector3();
   private readonly bodyEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   private readonly bodyTurn = new THREE.Quaternion();
+  private readonly eyeTurn = new THREE.Euler();
   private readonly scratch = new THREE.Vector3();
   private readonly vehicleRay = new THREE.Vector3();
   /** The on-foot boom's reach (m) as it eases in and out (see BOOM_IN), how fast it moves, and its full length last frame. */
@@ -811,6 +820,24 @@ export class CameraController {
     this.camera.up.set(0, 1, 0);
   }
 
+  /** The camera key: near or far, and for a streetcar's passenger his seat or the view from above. */
+  cameraKey(sim: ViewState): void {
+    if (this.seatOf(sim)) this.rideAbove = !this.rideAbove;
+    else this.zoomLevel = this.zoomLevel === 0 ? 1 : 0;
+  }
+
+  /** The section the view is inside of, from a passenger's seat; null: it is outside. */
+  get inside(): Vehicle | null {
+    return this.mode === 'play' && !this.filming ? this.rideIn : null;
+  }
+
+  /** The eye of the player in a streetcar's seat, in its section's frame; null: he is in none. */
+  private seatOf(sim: ViewState): ReturnType<typeof passengerEye> {
+    const me = this.me(sim);
+    const { vehicle, seat, state } = me.character;
+    return vehicle && state === 'inVehicle' && !me.down && !vehicle.destroyed ? passengerEye(vehicle.kind, seat) : null;
+  }
+
   /** Mouse / stick look input in pixels (or equivalent). */
   look(dx: number, dy: number): void {
     // Through a scope the mouse turns the view as much on screen as without it.
@@ -818,7 +845,7 @@ export class CameraController {
     const ky = (this.invertY ? -1 : 1) * k;
     if (this.wasInVehicle) {
       this.orbitYaw = wrapAngle(this.orbitYaw - dx * k);
-      this.orbitPitch = clamp(this.orbitPitch - dy * ky, -0.5, 0.6);
+      this.orbitPitch = this.rideIn ? clamp(this.orbitPitch - dy * ky, -0.9, 0.7) : clamp(this.orbitPitch - dy * ky, -0.5, 0.6);
     } else {
       this.yaw = wrapAngle(this.yaw - dx * k);
       // Steep enough to aim at the police helicopter orbiting overhead (about 1 rad up).
@@ -1004,6 +1031,10 @@ export class CameraController {
     if (scene) return this.sceneShot(scene, sceneView(sim.world, sim.vehicles, scene, me.character, sim.time, this.reducedMotion, this.sceneAt));
     const opening = me.id === 0 ? sim.missions.opening : null;
     if (opening) return this.sceneShot(null, openingView(sim.world, opening, sim.time, this.reducedMotion, this.sceneAt));
+    const eye = this.rideAbove ? null : this.seatOf(sim);
+    if (eye) return this.seatView(sim, me.character.vehicle!, eye, dt);
+    // Off the streetcar, or out over it: a cut, the way between is through its side.
+    if (this.rideIn) this.reset(sim);
     // The scene is over: behind him again, as it cut away from him, and to one side of whom he talked to, who would stand
     // hidden behind him.
     if (this.filming) {
@@ -1523,6 +1554,34 @@ export class CameraController {
     }
     cam.lookAt(this.target);
     this.subject.set(lead.x, m.beamY + 1.6, lead.z);
+  }
+
+  /**
+   * A streetcar's passenger sees the street from his seat: the camera is his head, turns with the car and by itself never
+   * back to where it looked first, and keeps its place, so it goes through no pane, pole or seat however he turns it.
+   */
+  private seatView(sim: ViewState, v: Vehicle, eye: NonNullable<ReturnType<typeof passengerEye>>, dt: number): void {
+    if (this.rideIn !== v || this.filming) {
+      this.reset(sim);
+      this.rideIn = v;
+    }
+    this.level();
+    const cam = this.camera;
+    const at = this.eyeTurn.set(-v.pitch, v.heading, v.roll, 'YXZ');
+    this.desired.set(eye.x, eye.y, eye.z).applyEuler(at).add(this.scratch.set(v.pos.x, v.pos.y, v.pos.z));
+    this.yaw = wrapAngle(v.heading + eye.yaw + this.orbitYaw + (this.lookBack ? Math.PI : 0));
+    this.pitch = SEAT_PITCH + this.orbitPitch;
+    const cy = Math.cos(this.pitch);
+    this.dir.set(Math.sin(this.yaw) * cy, Math.sin(this.pitch), Math.cos(this.yaw) * cy);
+    cam.position.copy(this.desired);
+    this.target.copy(this.desired).add(this.dir);
+    cam.lookAt(this.target);
+    // (Nothing in the street is in the way of what he sees: its poles stay.)
+    this.subject.copy(this.desired);
+    this.fov = damp(this.fov, this.baseFov, 6, dt);
+    cam.fov = this.fov;
+    cam.near = SEAT_NEAR;
+    cam.updateProjectionMatrix();
   }
 
   /**
@@ -2345,6 +2404,7 @@ export class CameraController {
     this.wasInVehicle = !!p.vehicle;
     this.initialized = true;
     this.railing = false;
+    this.rideIn = null;
     this.filming = false;
   }
 }

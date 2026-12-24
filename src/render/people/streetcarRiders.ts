@@ -7,7 +7,7 @@ import { clamp, moveTowards, wrapAngle } from '../../core/math';
 import { randomAppearance } from '../../sim/appearance';
 import { Character, type Vehicle } from '../../sim/entities';
 import { STREETCAR_DOORS } from '../../sim/specs';
-import { inStreetcar, seatOf, STREETCAR_FLOOR, STREETCAR_SEATS, STREETCAR_SIT, type StreetcarSeat } from '../streetcarSeats';
+import { inStreetcar, sameBench, seatOf, STREETCAR_FLOOR, STREETCAR_SEATS, STREETCAR_SIT, type StreetcarSeat } from '../streetcarSeats';
 import { BENCH_SIT } from '../../sim/streetLife';
 
 /** Drawn within this far of the camera (m), and kept a little further. */
@@ -36,6 +36,13 @@ interface Section {
   /** Those of the simulation on its step now. */
   readonly step: Map<Character, boolean>;
 }
+
+/** Whether `seat` of `v` is a player's, or the one beside a player's. */
+const kept = (v: Vehicle, seat: StreetcarSeat): boolean =>
+  v.passengers.some((p, k) => {
+    const his = p && seatOf(v.kind, k + 1);
+    return !!his && sameBench(his, seat);
+  });
 
 export class StreetcarRiders {
   /** Whom CrowdView draws whole at once: they do not come into the street, they were in there. */
@@ -80,10 +87,10 @@ export class StreetcarRiders {
         if (c.removed || !chars.includes(c)) this.boards(s, c);
         else if (c.vehicle !== v) this.leaves(s);
       }
-      // (A player's seat is his.)
+      // (A player's seat is his, and nobody sits down at his shoulder: he looks past it.)
       for (let i = s.riders.length - 1; i >= 0; i--) {
         const r = s.riders[i]!;
-        if (v.passengers.some((p, k) => p && seatOf(v.kind, k + 1) === r.seat)) this.drop(s, i);
+        if (kept(v, r.seat)) this.drop(s, i);
         else this.move(v, r, dt);
       }
     }
@@ -113,7 +120,7 @@ export class StreetcarRiders {
   }
 
   private boards(s: Section, c: Character): void {
-    const seat = STREETCAR_SEATS[s.v.kind]!.find((q) => !s.riders.some((r) => r.seat === q));
+    const seat = STREETCAR_SEATS[s.v.kind]!.find((q) => !kept(s.v, q) && !s.riders.some((r) => r.seat === q));
     if (!seat) return;
     // (The same number, so that he is the same man.)
     const door = STREETCAR_DOORS[s.v.kind]!;

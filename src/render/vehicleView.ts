@@ -1673,6 +1673,9 @@ const CLEAR_TINT = 0x161d1a;
 /** From 24 to 38 m the panes close to this: a far car has no interior behind them. */
 const GLASS_FAR = 0.8;
 const GLASS = { transparent: true, depthWrite: false, roughness: 0.04, metalness: 0, side: THREE.DoubleSide } as const;
+/** 1 while the player looks out from a seat inside a vehicle (the camera's seatView), and how much of the pane he then sees. */
+export const glassInside = { value: 0 };
+const INSIDE_VEIL = 0.08;
 const GLASS_PROGRAM = 'vehicle-glass-fresnel';
 
 /**
@@ -1690,6 +1693,11 @@ const glassLight = (band: string): string => `{
   vec3 glassSky = reflectedLight.indirectSpecular;
   glassSky = mix( vec3( dot( glassSky, vec3( 0.2126, 0.7152, 0.0722 ) ) ), glassSky, 0.5 );
   outgoingLight += glassSky * mix( 2.3, 1.0, glassFresnel ) / mix( glassNear, 1.0, glassFresnel ) - reflectedLight.indirectSpecular;
+  // From a seat behind it a pane mirrors the shade of the car, not the sky: it is all but clear.
+  if ( glassInside > 0.5 && ! gl_FrontFacing ) {
+    diffuseColor.a = ${INSIDE_VEIL.toFixed(2)};
+    outgoingLight = diffuseColor.rgb;
+  }
 }
 #include <opaque_fragment>`;
 
@@ -1697,8 +1705,9 @@ const glassLight = (band: string): string => `{
 function glassFresnel(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
   mirrorStreet(shader, this);
   shader.uniforms.glassClear = { value: this.userData.glassClear };
+  shader.uniforms.glassInside = glassInside;
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform float glassClear;')
+    .replace('#include <common>', '#include <common>\nuniform float glassClear;\nuniform float glassInside;')
     .replace('#include <opaque_fragment>', glassLight('0.0'));
 }
 
@@ -1726,11 +1735,12 @@ function richGlassMaterial(color: number, map: THREE.Texture): THREE.MeshStandar
   m.onBeforeCompile = function (this: THREE.Material, shader) {
     mirrorStreet(shader, this);
     shader.uniforms.glassClear = { value: this.userData.glassClear };
+    shader.uniforms.glassInside = glassInside;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float glassTop;\nvarying float vGlassBand;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlassBand = position.y - glassTop;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vGlassBand;\nuniform float glassClear;')
+      .replace('#include <common>', '#include <common>\nvarying float vGlassBand;\nuniform float glassClear;\nuniform float glassInside;')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>

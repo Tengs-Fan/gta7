@@ -11,7 +11,7 @@ import type { Beacon } from './city/placeView';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import type { Character, Vehicle } from '../sim/entities';
 import { lampDarkness, lampsLit } from '../sim/lamps';
-import { VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
+import { streetcarFront, VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
 import { callerMarks } from '../sim/witnesses';
 import { bankSeen } from '../sim/bank';
 import { homeSeen } from '../sim/home';
@@ -68,7 +68,7 @@ import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
 import { PANEL } from './carPanels';
 import { carModel } from './vehicleModels';
-import { fadeMaterial, freezeVehicleParts, setLampExposure, setVehicleDetail, VehicleView, wearFor } from './vehicleView';
+import { fadeMaterial, freezeVehicleParts, glassInside, setLampExposure, setVehicleDetail, VehicleView, wearFor } from './vehicleView';
 import { assets } from './assets';
 import { FINITE } from './finite';
 
@@ -1466,6 +1466,10 @@ export class GameRenderer {
     const cam = this.cameraCtl.camera;
     if (sim) this.cameraCtl.update(dt, sim, aiming);
     const hours = sim ? sim.clock.hours : 17.5;
+    // From a streetcar's seat: its panes are clear, no rain falls in it, and the player himself is not drawn.
+    const inside = sim ? this.cameraCtl.inside : null;
+    glassInside.value = inside ? 1 : 0;
+    this.rain.shelter(inside ? sim!.vehicles.filter((v) => streetcarFront(v) === streetcarFront(inside)) : []);
     const riding = sim ? monorailRide(sim, this.me(sim)) : null;
     // Riding AzuraLink he waits out of sight at the far station: the shadows follow the train the camera rides beside.
     const subject = sim && this.cameraCtl.mode === 'play' ? (riding ? this.cameraCtl.occlusionSubject()! : this.me(sim).pos()) : null;
@@ -1539,8 +1543,8 @@ export class GameRenderer {
       swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position);
       this.activityFx.sync(sim, dt, this.effects, this.time);
       this.monorail.update(sim.time, lights);
-      // Scoped, or riding AzuraLink (he waits out of sight at the far station), the player is not drawn.
-      this.crowd.scopeHiddenId = this.cameraCtl.scoped || riding ? this.me(sim).character.id : -1;
+      // Scoped, in a streetcar's seat, or riding AzuraLink (he waits out of sight at the far station), the player is not drawn.
+      this.crowd.scopeHiddenId = this.cameraCtl.scoped || riding || inside ? this.me(sim).character.id : -1;
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
       this.crowd.boarding.cars = sim.vehicles;
       this.crowd.aboard = this.riders.people;
@@ -1602,7 +1606,7 @@ export class GameRenderer {
     if (this.finish) {
       this.finish.setGrade(gradeAt(hours, weather, this.gradeNow));
       // The rush of speed in the player's car (not on Low, whose finish pass stays one tap, nor with camera shake off or Reduced motion on).
-      const rush = car && this.quality !== 'low' && this.cameraCtl.mode === 'play' && this.cameraCtl.shakeEnabled && !this.cameraCtl.reducedMotion ? rushAt(car.speed) : 0;
+      const rush = car && !inside && this.quality !== 'low' && this.cameraCtl.mode === 'play' && this.cameraCtl.shakeEnabled && !this.cameraCtl.reducedMotion ? rushAt(car.speed) : 0;
       this.finish.rush = dt > 0 ? damp(this.finish.rush, rush, 4, dt) : this.finish.rush;
     }
     this.contactShadows?.track(dt);

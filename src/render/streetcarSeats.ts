@@ -16,8 +16,9 @@ export interface StreetcarSeat {
 }
 
 const rows = (list: ReadonlyArray<readonly [number, 1 | -1]>): StreetcarSeat[] =>
-  // (The seats by the windows first, the kerb's side before the other: a player looks out on the pavement.)
-  [-0.98, 0.98, -0.56, 0.56].flatMap((x) => list.map(([z, way]) => ({ x, z, way })));
+  // (The seats by the windows first, the kerb's side before the other and those that face ahead before those that face
+  // back: a player looks out on the pavement and up the street, in the middle section with its door before him.)
+  [-0.98, 0.98, -0.56, 0.56].flatMap((x) => [...list].sort((a, b) => b[1] - a[1]).map(([z, way]) => ({ x, z, way })));
 const FRONT_ROWS = [[-0.98, 1], [-2.42, 1], [-1.72, -1], [-3.12, 1]] as const;
 
 export const STREETCAR_SEATS: Readonly<Partial<Record<VehicleKind, readonly StreetcarSeat[]>>> = {
@@ -26,7 +27,25 @@ export const STREETCAR_SEATS: Readonly<Partial<Record<VehicleKind, readonly Stre
   streetcarrear: rows(FRONT_ROWS.map(([z, way]) => [-z, -way as 1 | -1] as const)),
 };
 
+/** Whether `a` and `b` are the two places of one bench. */
+export const sameBench = (a: StreetcarSeat, b: StreetcarSeat): boolean => a.z === b.z && a.x * b.x > 0;
+
 export const inStreetcar = (v: { kind: VehicleKind }): boolean => STREETCAR_DOORS[v.kind] !== undefined;
 
 /** The seat of `v` that its passenger in seat `seat` (1 ..) of the simulation has. */
 export const seatOf = (kind: VehicleKind, seat: number): StreetcarSeat | null => STREETCAR_SEATS[kind]?.[seat - 1] ?? null;
+
+/** The eyes of a passenger over the rails (m), and how far they are in front of his seat's middle and in from the window. */
+const EYE_Y = 1.62;
+const EYE_AHEAD = 0.08;
+const EYE_IN = 0.08;
+/** He looks this far out of the window from straight ahead (rad): along the pavement and up the street. */
+const EYE_OUT = 0.6;
+
+/** The eye of whoever rides in seat `seat` of a `kind` section, in its frame, and the way he looks when he sits down; null: no such seat. */
+export function passengerEye(kind: VehicleKind, seat: number): { x: number; y: number; z: number; yaw: number } | null {
+  const s = seat > 0 ? seatOf(kind, seat) : null;
+  if (!s) return null;
+  const out = Math.sign(s.x);
+  return { x: s.x - out * EYE_IN, y: EYE_Y, z: s.z + s.way * EYE_AHEAD, yaw: s.way > 0 ? out * EYE_OUT : Math.PI - out * EYE_OUT };
+}
