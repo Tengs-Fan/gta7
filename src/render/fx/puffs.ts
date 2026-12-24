@@ -289,13 +289,13 @@ interface DustWorld {
 
 /**
  * Whether a wheel at (x, z) throws up dust, and its colour (linear) into `out`: dry earth off the county's roads and on
- * the city's dirt yards, sand on the beach. Paving (any road, the city's streets, lots and plazas) throws none.
+ * the city's dirt yards, sand on the beach. Paving (any road, the city's streets, lots, plazas and docks) throws none.
  */
 export function dustAt(from: object | null, x: number, z: number, out: THREE.Color): boolean {
   const world = from as DustWorld | null;
   if (!world?.districtAt || !world.isOnRoad) return false;
   const d = world.districtAt(x, z);
-  if (d === 'sea' || world.isOnRoad(x, z)) return false;
+  if (d === 'sea' || d === 'docks' || world.isOnRoad(x, z)) return false;
   if (d === 'country') {
     out.setRGB(0.5, 0.42, 0.31);
     return true;

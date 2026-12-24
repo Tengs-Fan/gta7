@@ -169,6 +169,8 @@ test.describe('GTA 7 side content', () => {
     const money0 = await page.evaluate(() => {
       const g = (window as Api).__gta7;
       g.godMode(true);
+      // He stands still in the open all the while: the police would arrest him one time in three.
+      g.sim.missions.noBust = true;
       const r = g.sim.pickups.find((p: Api) => p.kind === 'rampage' && p.active);
       g.place(r.pos.x, r.pos.z);
       return g.sim.progress.money;

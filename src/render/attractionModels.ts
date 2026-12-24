@@ -1,10 +1,11 @@
 // The attractions' props (world/attractions.ts) as models: corn rows of alpha-tested cross-cards, pumpkins, headstones
-// in three shapes (and the epitaph stones' own), and the cemetery's iron fence. Each is one non-indexed geometry with a
+// in six shapes (and the epitaph stones' own) with what is cut in them. Each is one non-indexed geometry with a
 // vertex colour per part (furniture.ts ModelBuilder), its origin at its foot; PropsView instances them.
 
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
 import { box, cyl, flipped, ModelBuilder } from './furniture';
+import { canvas, toTexture } from './textures/misc';
 
 /** A corn wall segment's length (m) along its local x, as attractions.ts lays them, and the stalks' height. */
 export const CORN_LEN = 2;
@@ -109,53 +110,190 @@ export function pumpkinGeometry(): THREE.BufferGeometry {
   return b.build('pumpkin');
 }
 
-/** Headstone shapes: a rounded slab, a cross and a pointed obelisk; the epitaph stones have their own, the last. */
-export const HEADSTONE_SHAPES = 4;
+/** Headstone shapes: tablets with a round, a pointed and a shouldered head, a low slant, a cross, an obelisk; the epitaph stones have their own, the last. */
+export const HEADSTONE_SHAPES = 7;
 
-/** A headstone of `shape`, its face to +z, inside its collider's 0.7 x 0.25 x 1.1 m. */
+/** Inscriptions: this many names, then the epitaphs (headstoneLetters). */
+export const HEADSTONE_NAMES = 8;
+const LETTER_COLS = 4;
+const LETTER_ROWS = 5;
+
+/** A tablet of outline `head` over straight sides, w m wide, its arrises worn round, from y0 up; its face is lettered. */
+function tablet(b: ModelBuilder, w: number, y0: number, side: number, thick: number, head: (s: THREE.Shape, h: number) => void, stone: number): void {
+  const h = w / 2;
+  const s = new THREE.Shape();
+  s.moveTo(-h, y0);
+  s.lineTo(h, y0);
+  s.lineTo(h, side);
+  head(s, h);
+  s.lineTo(-h, y0);
+  const bevel = 0.014;
+  const g = new THREE.ExtrudeGeometry(s, { depth: thick - 2 * bevel, bevelEnabled: true, bevelSize: 0, bevelOffset: -bevel, bevelThickness: bevel, bevelSegments: 1, curveSegments: 5 });
+  g.translate(0, 0, -thick / 2 + bevel);
+  const top = new THREE.Box3().setFromBufferAttribute(g.getAttribute('position') as THREE.BufferAttribute).max.y;
+  const [pos, nrm, uv] = [g.getAttribute('position'), g.getAttribute('normal'), g.getAttribute('uv')];
+  // The lettered field: a square on the face, under the head.
+  const [low, size] = [y0 + (top - y0) * 0.24, Math.min(w * 0.94, (top - y0) * 0.74)];
+  for (let i = 0; i < pos.count; i++) {
+    if (nrm.getZ(i) > 0.9) uv.setXY(i, pos.getX(i) / size + 0.5, (pos.getY(i) - low) / size);
+    else uv.setXY(i, -9.5, -9.5);
+  }
+  b.add('slab', g, stone);
+}
+
+const unlettered = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+  const uv = g.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, -9.5, -9.5);
+  return g;
+};
+
+/** A headstone of `shape`, its face to +z, inside its collider's 0.7 x 0.25 x 1.1 m. It is white but for the epitaph stones: the instance has the stone's colour. */
 export function headstoneGeometry(shape: number): THREE.BufferGeometry {
   const b = new ModelBuilder();
-  const stone = 0xb9b7b0;
+  const stone = 0xffffff;
+  const block = (part: string, w: number, h: number, d: number, y: number, shade = 1, color = stone) => b.add(part, unlettered(box(w, h, d, 0, y + h / 2, 0)), color, shade);
   switch (shape) {
     case 0:
-      b.add('base', box(0.7, 0.12, 0.25, 0, 0.06, 0), stone, 0.82);
-      b.add('slab', box(0.56, 0.62, 0.14, 0, 0.43, 0), stone);
-      // A half disc on the slab: the cylinder's half on +x, its axis turned to z, then the half turned up.
-      b.add('top', new THREE.CylinderGeometry(0.28, 0.28, 0.14, 14, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(0, 0.74, 0), stone);
+      block('base', 0.68, 0.11, 0.25, 0, 0.85);
+      tablet(b, 0.56, 0.1, 0.72, 0.1, (s, h) => s.absarc(0, 0.72, h, 0, Math.PI, false), stone);
       break;
     case 1:
-      b.add('base', box(0.6, 0.18, 0.25, 0, 0.09, 0), stone, 0.82);
-      b.add('post', box(0.14, 0.92, 0.12, 0, 0.64, 0), stone, 0.95);
-      b.add('arm', box(0.52, 0.13, 0.12, 0, 0.82, 0), stone, 0.95);
+      block('base', 0.62, 0.09, 0.24, 0, 0.85);
+      tablet(b, 0.5, 0.08, 0.68, 0.11, (s, h) => {
+        s.quadraticCurveTo(h * 0.95, 0.9, 0, 1.06);
+        s.quadraticCurveTo(-h * 0.95, 0.9, -h, 0.68);
+      }, stone);
       break;
     case 2:
-      b.add('base', box(0.42, 0.16, 0.25, 0, 0.08, 0), stone, 0.8);
-      b.add('shaft', cyl(0.12, 0.17, 0.78, 4, 0, 0.16, 0).rotateY(Math.PI / 4), stone, 0.9);
-      b.add('tip', new THREE.ConeGeometry(0.12 * Math.SQRT2 * 0.75, 0.16, 4).rotateY(Math.PI / 4).translate(0, 1.02, 0), stone, 0.9);
+      // Shoulders and a low round head: the commonest of the old ones, set straight in the ground.
+      tablet(b, 0.6, -0.05, 0.62, 0.09, (s, h) => {
+        s.quadraticCurveTo(h, 0.7, h * 0.72, 0.7);
+        s.absarc(0, 0.66, h * 0.72, 0.18, Math.PI - 0.18, false);
+        s.lineTo(-h * 0.72, 0.7);
+        s.quadraticCurveTo(-h, 0.7, -h, 0.62);
+      }, stone);
+      break;
+    case 3: {
+      // A low die with a slanted face on a wide base.
+      block('base', 0.7, 0.13, 0.25, 0, 0.85);
+      tablet(b, 0.62, 0.12, 0.6, 0.17, (s, h) => {
+        s.quadraticCurveTo(h * 0.5, 0.68, 0, 0.68);
+        s.quadraticCurveTo(-h * 0.5, 0.68, -h, 0.6);
+      }, stone);
+      break;
+    }
+    case 4:
+      block('step', 0.68, 0.12, 0.25, 0, 0.85);
+      block('step', 0.5, 0.12, 0.21, 0.12, 0.92);
+      block('post', 0.13, 0.84, 0.1, 0.24);
+      block('arm', 0.5, 0.12, 0.098, 0.76);
+      for (const [x, y] of [[-0.25, 0.82], [0.25, 0.82], [0, 1.07]] as const) b.add('bud', unlettered(new THREE.CylinderGeometry(0.075, 0.075, 0.1, 8).rotateX(Math.PI / 2).translate(x, y, 0)), stone);
+      break;
+    case 5:
+      block('base', 0.5, 0.12, 0.25, 0, 0.85);
+      block('die', 0.34, 0.26, 0.21, 0.12, 0.95);
+      block('cap', 0.4, 0.04, 0.24, 0.38);
+      b.add('shaft', unlettered(cyl(0.085, 0.125, 0.58, 4, 0, 0.42, 0).rotateY(Math.PI / 4)), stone);
+      b.add('tip', unlettered(new THREE.ConeGeometry(0.085, 0.1, 4).rotateY(Math.PI / 4).translate(0, 1.05, 0)), stone);
       break;
     default:
-      // An epitaph stone: polished dark granite on a plinth, broad enough to read.
-      b.add('plinth', box(0.7, 0.14, 0.25, 0, 0.07, 0), 0x5b5e63);
-      b.add('slab', box(0.64, 0.84, 0.13, 0, 0.56, 0), 0x2e3136);
-      b.add('face', box(0.5, 0.56, 0.01, 0, 0.56, 0.066), 0x7d8086);
+      // An epitaph stone: polished dark granite on a rough plinth, broad enough to read.
+      block('plinth', 0.7, 0.14, 0.25, 0, 1, 0x6d6e6c);
+      tablet(b, 0.66, 0.14, 0.88, 0.13, (s, h) => {
+        s.quadraticCurveTo(h * 0.5, 1.04, 0, 1.04);
+        s.quadraticCurveTo(-h * 0.5, 1.04, -h, 0.88);
+      }, 0x2b2d31);
       break;
   }
   return b.build(`headstone-${shape}`);
 }
 
-/** A run of the cemetery's wrought-iron fence (its length IRON_FENCE_RUN along local x): posts, rails, spear-topped bars. */
-export const IRON_FENCE_RUN = 2.4;
+/** Names of nobody: the families of an old seaside town. */
+const NAMES: ReadonlyArray<readonly [string, string, string]> = [
+  ['ADA MAE COLLIER', '1871 - 1938', 'AT REST'],
+  ['CAPT. ELIAS THORNE', '1849 - 1917', 'HOME FROM THE SEA'],
+  ['ROSA DELUCA', '1890 - 1966', 'BELOVED MOTHER'],
+  ['JOHN P. WHITLOCK', '1902 - 1944', 'GONE BUT NOT FORGOTTEN'],
+  ['HARRIET & AMOS BELL', '1868 - 1931', 'TOGETHER'],
+  ['THOMAS J. ORTEGA', '1911 - 1979', 'A GOOD NEIGHBOR'],
+  ['LITTLE MAY', '1903 - 1908', 'OUR LAMB'],
+  ['WALTER H. PRUITT', '1880 - 1952', 'ASLEEP'],
+];
 
-export function ironFenceGeometry(): THREE.BufferGeometry {
-  const b = new ModelBuilder();
-  const iron = 0x1c1d20;
-  b.add('post', box(0.1, 1.75, 0.1, -IRON_FENCE_RUN / 2 + 0.05, 0.875, 0), iron);
-  b.add('finial', new THREE.SphereGeometry(0.07, 6, 4).translate(-IRON_FENCE_RUN / 2 + 0.05, 1.8, 0), iron);
-  for (const y of [0.18, 1.32]) b.add('rail', box(IRON_FENCE_RUN, 0.05, 0.04, 0, y, 0), iron);
-  for (let k = 0; k < 15; k++) {
-    const x = -IRON_FENCE_RUN / 2 + 0.2 + k * 0.145;
-    b.add('bar', box(0.025, 1.45, 0.025, x, 0.725, 0), iron);
-    b.add('spear', new THREE.ConeGeometry(0.035, 0.12, 4).translate(x, 1.51, 0), iron);
-  }
-  return b.build('ironfence');
+/** What is cut in the stones: a mask, the names in its first two rows and the epitaphs after them. */
+export function headstoneLetters(epitaphs: readonly string[]): THREE.Texture {
+  const cell = 256;
+  const [c, ctx] = canvas(LETTER_COLS * cell, LETTER_ROWS * cell);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = ctx.strokeStyle = '#fff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const line = (text: string, x: number, y: number, px: number, wide = 214): void => {
+    ctx.font = `700 ${px}px Georgia, "Times New Roman", serif`;
+    ctx.fillText(text, x, y, wide);
+  };
+  NAMES.forEach(([name, years, words], i) => {
+    const [x, y] = [(i % LETTER_COLS) * cell + cell / 2, Math.floor(i / LETTER_COLS) * cell];
+    // A cross or a wreath at the head.
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    if (i % 2) {
+      ctx.moveTo(x, y + 16);
+      ctx.lineTo(x, y + 62);
+      ctx.moveTo(x - 15, y + 31);
+      ctx.lineTo(x + 15, y + 31);
+    } else ctx.arc(x, y + 38, 20, 0.6, 5.7);
+    ctx.stroke();
+    line('IN MEMORY OF', x, y + 84, 17);
+    line(name, x, y + 118, 29);
+    line(years, x, y + 158, 25);
+    ctx.fillRect(x - 50, y + 180, 100, 2.5);
+    line(words, x, y + 204, 18);
+  });
+  epitaphs.slice(0, LETTER_COLS * LETTER_ROWS - HEADSTONE_NAMES).forEach((text, i) => {
+    const k = HEADSTONE_NAMES + i;
+    const [x, y] = [(k % LETTER_COLS) * cell + cell / 2, Math.floor(k / LETTER_COLS) * cell];
+    // As few letters to a line as lets the stone hold it all.
+    const lines: string[] = [];
+    const room = text.length > 44 ? 15 : 12;
+    for (const word of text.split(' ')) {
+      const last = lines.length - 1;
+      if (last >= 0 && lines[last]!.length + 1 + word.length <= room) lines[last] += ` ${word}`;
+      else lines.push(word);
+    }
+    const px = Math.min(34, 210 / lines.length);
+    lines.forEach((l, j) => line(l, x, y + cell / 2 + (j - (lines.length - 1) / 2) * px * 1.16, px));
+  });
+  return toTexture(c, false, false);
+}
+
+/** Cuts the letters of each instance's cell (`aCell`) into its face: dark and lit from above in stone, `gilt` pale in polished granite. */
+export function lettered(mat: THREE.MeshStandardMaterial, letters: THREE.Texture, gilt: boolean): THREE.MeshStandardMaterial {
+  const prev = mat.onBeforeCompile.bind(mat);
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    shader.uniforms.uLetters = { value: letters };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aCell;\nflat varying float vCell;\nvarying vec2 vFace;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCell = aCell;\nvFace = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nflat varying float vCell;\nvarying vec2 vFace;\nuniform sampler2D uLetters;')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+{
+  vec2 grid = vec2( ${LETTER_COLS.toFixed(1)}, ${LETTER_ROWS.toFixed(1)} );
+  float cell = floor( vCell + 0.5 );
+  vec2 at = vec2( mod( cell, grid.x ), grid.y - 1.0 - floor( cell / grid.x + 0.01 ) );
+  vec2 inside = step( vec2( 0.0 ), vFace ) * step( vFace, vec2( 1.0 ) );
+  vec2 q = clamp( vFace, 0.012, 0.988 );
+  vec2 dx = dFdx( vFace ) / grid;
+  vec2 dy = dFdy( vFace ) / grid;
+  float cut = inside.x * inside.y * textureGrad( uLetters, ( at + q ) / grid, dx, dy ).r;
+  float above = inside.x * inside.y * textureGrad( uLetters, ( at + q + vec2( 0.0, 0.012 ) ) / grid, dx, dy ).r;
+${gilt ? '  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.52, 0.5, 0.45 ), cut * 0.9 );\n  roughnessFactor = mix( roughnessFactor, 0.8, cut );' : '  diffuseColor.rgb *= 1.0 - 0.62 * cut + 0.35 * clamp( above - cut, 0.0, 1.0 );'}
+}`);
+  };
+  mat.customProgramCacheKey = () => `${key()}|gta7-letters-${gilt}`;
+  return mat;
 }

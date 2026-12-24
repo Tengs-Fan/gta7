@@ -128,8 +128,8 @@ export interface ShorePoint extends P {
 
 /**
  * How far (m) inside a lawn between the outer kerbs and the water (x, z) lies on a plan, below 0 outside: `d` m out from the
- * pavement of the ring road (`ring`) or of a street by a bay. A bay's shore is a green with a walk along the water and paths
- * down to it (world/greens.ts); the docks and the canal are paved to their edge.
+ * pavement of the ring road (`ring`) or of a street by a bay. A bay's shore is a green with a walk along the water
+ * (world/greens.ts; its paths lie on the lawn, ground.ts); the docks and the canal are paved to their edge.
  */
 function lawnIn(layout: CityLayout, x: number, z: number, d: number, ring: boolean): number {
   const { quay, rock } = coastCurves(layout);
@@ -137,17 +137,17 @@ function lawnIn(layout: CityLayout, x: number, z: number, d: number, ring: boole
   const [left, rocks] = [near(quay), near(rock)];
   if (ring) return Math.min(d - LAWN_FROM, Math.max((left - rocks) * 0.7, left - INLAND, Math.min(d - DEEP.from, left - DEEP.short)));
   if (layout.shape!.seaName(x, z) === 'Port Basin') return -FAR;
-  let lawn = Math.min(d - 0.05, Math.min(left, rocks) - GREEN_WALK);
-  if (lawn > -1) for (const p of greenPaths(layout)) if (Math.hypot(p.pts[0]! - x, p.pts[1]! - z) < 50) lawn = Math.min(lawn, nearestOnLine(p.pts, x, z).d - p.width / 2);
-  return lawn;
+  return Math.min(d - 0.05, Math.min(left, rocks) - GREEN_WALK);
 }
 
-/** The same at any place of the city, for what grows there. */
+/** The same at any place of the city, for what grows there: clear of the paths too. */
 export function shoreLawn(layout: CityLayout, x: number, z: number): number {
   const { kerbs, index } = outerKerbs(layout);
   const n = index.near(x, z);
   if (!layout.shape?.isLand(x, z) || !n || n.right < SIDEWALK_W || (beachX(layout.beach.top, z) ?? Infinity) - BOARDWALK_W - 12 < x) return -FAR;
-  return lawnIn(layout, x, z, n.right - SIDEWALK_W, kerbs[n.curve]!.kind === 'ring');
+  let lawn = lawnIn(layout, x, z, n.right - SIDEWALK_W, kerbs[n.curve]!.kind === 'ring');
+  if (lawn > 0) for (const p of greenPaths(layout)) if (Math.hypot(p.pts[0]! - x, p.pts[1]! - z) < 50) lawn = Math.min(lawn, nearestOnLine(p.pts, x, z).d - p.width / 2);
+  return lawn;
 }
 
 export interface ShorePiece {
