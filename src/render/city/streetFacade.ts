@@ -240,6 +240,7 @@ uniform vec4 uWinRect;
 uniform vec4 uWinShape;
 uniform vec2 uCellM;
 uniform vec4 uWallS;
+uniform float uBlotch;
 uniform vec3 uWallTint;
 uniform vec3 uF0;
 uniform vec3 uRoom;
@@ -394,8 +395,8 @@ ${GLASS_VARS}
   vec2 bOff = vec2(fHB * 7.3, fHB * 3.1);
   vec4 wt = texture2D(map, wuv);
   wt.rgb = mix(wt.rgb, vec3(fLuma(wt.rgb)), uWinShape.y);
-  float blotch = fLuma(textureLod(map, wm / (uWallS.x * 7.3) + bOff, 3.0).rgb) / uWallS.y;
-  float broad = fLuma(textureLod(map, wm.yx / (uWallS.x * 23.0) + bOff.yx, 4.0).rgb) / uWallS.y;
+  float blotch = fLuma(textureLod(map, wm / (uWallS.x * 7.3) + bOff, uBlotch).rgb) / uWallS.y;
+  float broad = fLuma(textureLod(map, wm.yx / (uWallS.x * 23.0) + bOff.yx, min(uBlotch + 1.0, 6.0)).rgb) / uWallS.y;
   vec3 wall = wt.rgb * uWallTint * clamp(mix(1.0, blotch, 0.42), 0.6, 1.4) * clamp(mix(1.0, broad, 0.5), 0.7, 1.3);
   float run = fLuma(textureLod(map, vec2(wm.x / (uWallS.x * 1.7), wm.y / (uWallS.x * 30.0)) + bOff, 2.0).rgb) / uWallS.y;
   run = clamp(1.35 - run * 0.75, 0.0, 1.0);
@@ -665,6 +666,7 @@ export function createStreetFacade(style: FacadeStyle, wallIx: number, night: Fa
     uF0: { value: new THREE.Vector3(...(wall.f0 ?? look.f0)) },
     uRoom: { value: new THREE.Vector3(look.rooms[0], look.rooms[1], look.roomDepth) },
     uParallax: bu.parallax,
+    uBlotch: bu.blotch,
     uOccupancy: night.occupancy,
     uTime: night.time,
     uRain: night.rain ?? { value: 0 },

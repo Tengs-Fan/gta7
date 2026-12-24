@@ -1505,7 +1505,10 @@ function carPark(layout: CityLayout, parcels: Parcel[], at: { x: number; z: numb
   const plots = parcels.filter((p) => p.kind === 'row').sort((a, b) => off(a) - off(b)).slice(0, 3);
   for (const p of plots) parcels.splice(parcels.indexOf(p), 1);
   const over = (k: keyof Rect, f: (...v: number[]) => number) => f(...plots.map((p) => p.rect[k]));
-  makeParkingLot(layout, mkRect(over('minX', Math.min), over('minZ', Math.min), over('maxX', Math.max), over('maxZ', Math.max)), rng);
+  const lot = mkRect(over('minX', Math.min), over('minZ', Math.min), over('maxX', Math.max), over('maxZ', Math.max));
+  makeParkingLot(layout, lot, rng);
+  // Its lamp, where the lot got none: at the side, past the bays.
+  if (layout.props.length === from.props) addProp(layout, 'lamp', lot.minX + 0.9, lot.minZ + 7, Math.PI / 2, 1);
   settle(layout, plots[0]!.frame, from);
 }
 

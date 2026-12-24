@@ -206,10 +206,10 @@ function stormDrain(g: GeoBuilder, d: P & { dir: P }): void {
  * A painted stripe from a to b whose four vertices carry the paint's aGround: across from the road's centre, the road's
  * half width, the stripe's own -1..1 from one long edge to the other, and the paint's kind.
  */
-export function paintLine(f: Flats, a: P, b: P, width: number, y: number, acrossA: number, acrossB: number, half: number, kind: number): void {
+export function paintLine(f: Flats, a: P, b: P, width: number, y: number, acrossA: number, acrossB: number, half: number, kind: number, tone: readonly number[] = []): void {
   const l = Math.hypot(b.x - a.x, b.z - a.z);
   const [nx, nz] = [(-(b.z - a.z) / l) * (width / 2), ((b.x - a.x) / l) * (width / 2)];
-  const at = (p: P, side: number, across: number) => ({ x: p.x + nx * side, z: p.z + nz * side, a: [across, half, side, kind] });
+  const at = (p: P, side: number, across: number) => ({ x: p.x + nx * side, z: p.z + nz * side, a: [across, half, side, kind, ...tone] });
   f.face([at(a, -1, acrossA), at(b, -1, acrossB), at(b, 1, acrossB), at(a, 1, acrossA)], y);
 }
 
