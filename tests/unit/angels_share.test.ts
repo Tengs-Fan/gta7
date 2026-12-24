@@ -130,6 +130,31 @@ describe("The Angel's Share", () => {
     expect(m.lamp).not.toBeNull();
   }, 240_000);
 
+  it('hears a Marlin a long way off and a Puffin not at all, and loses the Marlin over open water', () => {
+    const beside = (kind: AngelsPlan['boat'], x: number, z: number, px: number, pz: number) => {
+      const { sim, m } = begin(3, 1, harbourSim(3));
+      step(sim, 0.2);
+      const theirs = m.vehicles.find((v) => v.spec.class === 'boat' && v.driver)!;
+      const his = m.vehicles.find((v) => v.kind === kind && !v.driver)!;
+      Object.assign(theirs.pos, { x: px, z: pz });
+      Object.assign(his.pos, { x, z });
+      his.heading = Math.PI / 2;
+      placeInCar(sim, his);
+      const said: string[] = [];
+      sim.events.on('subtitle', (e) => said.push(e.text));
+      return { sim, m, said };
+    };
+    for (const [kind, heard] of [['speedboat', true], ['dinghy', false]] as const) {
+      const { sim, m } = beside(kind, 280, 680, 131, 720);
+      step(sim, 1.5, input({ throttle: 1 }));
+      expect(!!m.counter?.startsWith('PATROL HEARS YOU'), kind).toBe(heard);
+    }
+    const { sim, m, said } = beside('speedboat', 250, 680, 250, 715);
+    step(sim, 12, input({ throttle: 1 }));
+    expect(said.some((t) => t.startsWith('They lost you')), m.counter ?? '').toBe(true);
+    expect(sim.wanted.level).toBe(0);
+  });
+
   /** There and back, by somebody who watches the patrol or by one who just goes: what became of it. */
   const cross = (boat: AngelsPlan['boat'], careful: boolean, seeds: number): { clean: number; reported: number; slipped: number; hailed: number; back: number; wrecked: number } => {
     const all = { clean: 0, reported: 0, slipped: 0, hailed: 0, back: 0, wrecked: 0 };
@@ -179,9 +204,11 @@ describe("The Angel's Share", () => {
 
   it('is crossed by one who waits for nothing, too: he hides, or runs, once they have him', () => {
     for (const boat of ['speedboat', 'dinghy'] as const) {
-      const { reported, wrecked } = cross(boat, false, 8);
-      // (Reported is a star and the police at the dock, no lost job.)
-      expect(reported + wrecked).toBeLessThanOrEqual(boat === 'speedboat' ? 6 : 4);
+      const { clean, slipped, reported, wrecked } = cross(boat, false, 8);
+      // (Reported is a star and the police at the dock, no lost job; but one who watches the light does better.)
+      expect(clean).toBeLessThanOrEqual(4);
+      expect(clean + slipped).toBeGreaterThanOrEqual(3);
+      expect(reported).toBeLessThanOrEqual(6);
       expect(wrecked).toBeLessThanOrEqual(1);
     }
   }, 1_200_000);

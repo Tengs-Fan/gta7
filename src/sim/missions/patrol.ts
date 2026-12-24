@@ -1,6 +1,6 @@
 // The harbour patrol of The Angel's Share: one boat on a fixed round, with a searchlight. It hears a loud engine from far
 // beyond what it sees, through an island too, and comes that way along its round; but only the light finds him. An island
-// between the two hides him from that, and a boat faster than theirs is soon too far off for it.
+// between the two hides him from that, and a boat faster than theirs is soon too far off for it. Close by they see a boat's wake without the light.
 
 import { WATER_Y } from '../../world/constants';
 import type { StaticWorld } from '../../world/staticWorld';
@@ -11,6 +11,8 @@ import type { MissionCtx } from './runner';
 /** How far (m) a running engine is heard over their own: the Puffin's is not. */
 const HEARD: Readonly<Record<string, number>> = { speedboat: 180, dinghy: 0 };
 const HEARD_ELSE = 120;
+/** A boat under way so near (m) they make out without the light; one that lies still they do not. */
+const WAKE_SEEN = 22;
 /** They go on looking for what they heard for so long (s) after the last of it. */
 const CURIOUS = 5;
 /** The searchlight's circle (its radius, m). */
@@ -145,7 +147,8 @@ export function harbourPatrol(m: MissionCtx, course: ReadonlyArray<readonly [num
       sound.x = p.x;
       sound.z = p.z;
     }
-    const lit = open && Math.hypot(p.x - at.x, p.z - at.z) < LAMP_CIRCLE;
+    const wake = !!his && his.speed > 2 && d < WAKE_SEEN;
+    const lit = open && (wake || Math.hypot(p.x - at.x, p.z - at.z) < LAMP_CIRCLE);
     if (st.sees === null) {
       st.notice = Math.max(0, Math.min(1, st.notice + (lit ? dt / TO_SEE : -dt / 3)));
       if (st.notice >= 1) {
