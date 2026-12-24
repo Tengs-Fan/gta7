@@ -3,6 +3,7 @@
 // between them is the street plan's business (streetPlan.ts).
 
 import type { CityLayout, Rect, RoadLine } from './layout';
+import type { SightPlan } from './sights';
 
 export interface Street {
   /** Its place in layout.streets. */
@@ -103,6 +104,8 @@ export interface StreetPlan {
   wild?: Float64Array;
   /** How much further (m) than the grid's the world reaches south: whole cells of the StaticGrid (12 m). */
   southSea?: number;
+  /** The landmarks (sights.ts): each on the block over its cell, before the street on the side it fronts. */
+  sights?: readonly SightPlan[];
   /** Wooden jetties along the axes, a boat moored on the west side of each. */
   jetties?: ReadonlyArray<{ rect: Rect; boat: 'dinghy' | 'speedboat' }>;
   /** The bearing (rad, from east through south) at which the mountains across the bay begin: open sea before it. In the south-east when left out. */
