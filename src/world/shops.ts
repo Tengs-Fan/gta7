@@ -29,7 +29,7 @@ export interface RoomPlan {
   /** The window: its sill, its head and how many panes it has. */
   front: { bulk: number; top: number; bays: number };
   /** Where the window starts and ends along the front, with wall round it; else it fills the front beside the door. */
-  window?: readonly [number, number];
+  pane?: readonly [number, number];
   w: number;
   d: number;
   h: number;
@@ -557,12 +557,12 @@ export function carve(tier: Rect, rooms: ReadonlyArray<Place<RoomKind>>): Rect[]
 
 /** A room's front (its piers and the glass between them, open at the door) and what stands in it. */
 export function addPlace(g: StaticGrid, p: Place<PlaceKind | 'flat'>): void {
-  const { door, w, window, front } = p.plan;
+  const { door, w, pane, front } = p.plan;
   const add = (r: Rect, y0: number, y1: number, tag: 'wall' | 'glass' | 'door' | 'fitting') => g.addPlanBox(p.frame, r, y0, y1, tag);
   // The window is on the door's wider side.
   const [d0, d1] = [door.x - door.half, door.x + door.half];
-  if (window) {
-    const [a, b] = window;
+  if (pane) {
+    const [a, b] = pane;
     for (const [x0, x1] of [[0, a], [b, d0], [d1, w]] as const) add(p.box(x0, x1, -0.06, FRONT_WALL), p.floor - 0.15, p.ceiling, 'wall');
     add(p.box(a, b, -0.06, FRONT_WALL), p.floor - 0.15, p.floor + front.bulk, 'wall');
     add(p.box(a, b, 0, 0.06), p.floor + front.bulk, p.floor + front.top, 'glass');
