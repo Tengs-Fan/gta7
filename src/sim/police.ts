@@ -763,8 +763,8 @@ export class PoliceSystem {
     }
     const goal = searching ? { x: w.lastSeenX, z: w.lastSeenZ } : pp;
     // Anywhere the world reached before Las Lomas County every lane of the grid, as ever; out past it those within reach
-    // of him, and no unit (nor any draw) when none is.
-    const lanes = pastCitySea(sim.world.layout, pp.x) ? sim.roads.lanes.filter((l) => laneDist(l, pp.x, pp.z) < 215 && (!this.passOnly || valleyWayIn(l))) : sim.roads.gridLanes;
+    // of him, and no unit (nor any draw) when none is; and so in a city that bends, where thirty draws from all its lanes often found none.
+    const lanes = pastCitySea(sim.world.layout, pp.x) ? sim.roads.lanes.filter((l) => laneDist(l, pp.x, pp.z) < 215 && (!this.passOnly || valleyWayIn(l))) : sim.world.layout.shape ? sim.roads.gridLanes.filter((l) => laneDist(l, pp.x, pp.z) < 215) : sim.roads.gridLanes;
     if (lanes.length === 0) return null;
     // Search reinforcements preferably start a short drive from the search area; failing that, nearer to
     // it than the player is. Either way out of his sight and at least SEARCH_FLOOR from him, well beyond

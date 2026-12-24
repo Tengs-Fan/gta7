@@ -5,8 +5,9 @@
 
 import { CITY_SEED, CURB_H } from './constants';
 import type { StaticCollider, StaticGrid } from './colliders';
-import { inPlanRect, rectCentre, localX, localZ, worldX, worldZ, type Frame } from './frame';
+import { inPlanRect, rectCentre, localX, localZ, worldX, worldZ, type Frame, type PlanRect } from './frame';
 import { blockOf, rectsMinus, type Building, type CityLayout, type Rect, type Side } from './layout';
+import { wedgeSolids } from './wedges';
 import ROOMS from './shopRooms.json' with { type: 'json' };
 
 /** The shops' kinds; and the bank, whose room is of the same make (`Places.bank`) but which is no shop. */
@@ -381,10 +382,25 @@ export class Place<K extends RoomKind = PlaceKind> {
 const GUNS_RUN = 6.5;
 
 /**
+ * Whether something stands on the way out of a place's door, from 2 to DOORSTEP m before it: another building where two rows
+ * meet at an angle, or a bed on a block's wedge.
+ */
+const DOORSTEP = 8;
+function walledUp(layout: CityLayout, beds: readonly PlanRect[], own: Building, p: Place<RoomKind>): boolean {
+  for (let d = 2; d <= DOORSTEP; d++) {
+    for (const dx of [-1.2, 0, 1.2]) {
+      const q = p.at(p.plan.door.x + dx, -d);
+      if (beds.some((r) => inPlanRect(r.frame, r, q.x, q.z, 0.35)) || layout.buildings.some((b) => b !== own && inPlanRect(b.frame, b.tiers[0]!, q.x, q.z, 0.35))) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * A spec's front in a city on a plan that bends: at the same place (its poi's building, or its cell's), on the same side
  * where a building there has a shop front on it that the room fits behind.
  */
-function findFront<K extends RoomKind>(layout: CityLayout, s: PlaceSpec<K>, taken: Set<string>): PlaceSpec<K> {
+function findFront<K extends RoomKind>(layout: CityLayout, s: PlaceSpec<K>, taken: Set<string>, beds: readonly PlanRect[]): PlaceSpec<K> {
   const plan = ROOM_PLANS[s.kind];
   const poi = s.poi ? layout.pois.find((p) => p.id === s.poi) : undefined;
   const cell = s.cell ? layout.cells[s.cell[1] * layout.n + s.cell[0]] : undefined;
@@ -408,7 +424,9 @@ function findFront<K extends RoomKind>(layout: CityLayout, s: PlaceSpec<K>, take
       // A front much narrower than its room squeezes the fittings together: another wall, or another building, before that.
       const squeeze = poi ? 0 : Math.max(0, 0.95 - (len / fronts - 2 * SIDE_WALL) / plan.w) * 2000;
       const score = far + (side === s.side ? 0 : 50) + squeeze;
-      if (!best || score < best.score) best = { spec: { ...s, building: b.id, side, quad, run }, score };
+      if (best && score >= best.score) continue;
+      const spec = { ...s, building: b.id, side, quad, run };
+      if (poi || !walledUp(layout, beds, b, new Place(spec, 0, b))) best = { spec, score };
     }
   }
   if (!best) throw new Error(`${layout.plan.name}: no front for ${s.id}`);
@@ -429,7 +447,8 @@ export class Places {
     // The fronts are named by their building in the game's own city; another seed's has other buildings, and no rooms.
     const taken = new Set<string>();
     const own = layout.seed === CITY_SEED;
-    const named = <K extends RoomKind>(s: PlaceSpec<K>) => (layout.shape ? findFront(layout, s, taken) : s);
+    const beds = own && layout.shape ? wedgeSolids(layout).map((w) => w.rect) : [];
+    const named = <K extends RoomKind>(s: PlaceSpec<K>) => (layout.shape ? findFront(layout, s, taken, beds) : s);
     const specs = own ? PLACE_SPECS.map(named) : [];
     const bank = own ? named(BANK_SPEC) : null;
     this.list = specs.map((s, i) => new Place(s, i, layout.buildings.find((b) => b.id === s.building)!));
