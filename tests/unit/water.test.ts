@@ -89,16 +89,26 @@ vi.mock('three', async (importOriginal) => {
   return { ...actual, WebGLRenderer: FakeWebGLRenderer };
 });
 
-// Every renderer here builds the whole city: what one leaves behind goes before the next is made, or they pile up to gigabytes.
+// Every renderer here builds the whole city, which stays until it is let go and collected: one at a time, or they pile up to gigabytes.
+let made: GameRenderer | null = null;
 setFlagsFromString('--expose-gc');
 const collect = runInNewContext('gc') as () => void;
-afterEach(() => collect());
+function letGo(): void {
+  made?.dispose();
+  made = null;
+  collect();
+}
+afterEach(letGo);
 
 const DT = 1 / 60;
 const HDR = { renderer: '', halfFloat: true };
 const SOFTWARE = { renderer: 'Google SwiftShader', halfFloat: true };
 const canvas = (): HTMLCanvasElement => document.createElement('canvas') as unknown as HTMLCanvasElement;
-const renderer = (quality: 'high' | 'medium' | 'low', gpu = HDR): GameRenderer => new GameRenderer(canvas(), world(), { quality, fov: 68, gpu });
+/** A renderer; the one before it is gone. */
+const renderer = (quality: 'high' | 'medium' | 'low', gpu = HDR): GameRenderer => {
+  letGo();
+  return (made = new GameRenderer(canvas(), world(), { quality, fov: 68, gpu }));
+};
 
 /** A point well out in the sea, east of the beach, and one in the middle of the city. */
 function seaPoint(): { x: number; z: number } {

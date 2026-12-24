@@ -162,7 +162,7 @@ export class SeaShore {
         data[k * 4] = sand ? this.depth(x, z) : deep;
         data[k * 4 + 1] = side * walls[k]!;
         data[k * 4 + 2] = side * all[k]!;
-        data[k * 4 + 3] = (sand && this.onBeach(x, z)) || -shut[k]!;
+        data[k * 4 + 3] = (sand && this.onBeach(x, z)) || 0 - shut[k]!;
       }
     }
     return { minX, minZ, nx, nz, data };
