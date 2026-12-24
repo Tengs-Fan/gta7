@@ -2,6 +2,8 @@
 // cards, the HUD's cards and phone names, the map's blips) reads this table; a new contact is a row here, a
 // missions file and one line in missions/index.ts.
 
+import type { Poi } from '../../world/layout';
+import type { StaticWorld } from '../../world/staticWorld';
 import type { Progress } from '../progress';
 import type { MissionDef } from './runner';
 
@@ -54,6 +56,14 @@ export function contactById(id: ContactId): ContactDef {
   const c = findContact(id);
   if (!c) throw new Error(`Unknown contact "${id}"`);
   return c;
+}
+
+/** Where a contact waits with a job. */
+export type GiverPlace = Pick<Poi, 'x' | 'z' | 'heading'> & Partial<Pick<Poi, 'bay' | 'frame'>>;
+
+/** Where the giver of `def` waits with it. */
+export function giverPlace(world: StaticWorld, def: MissionDef): GiverPlace {
+  return def.at?.(world) ?? world.layout.pois.find((p) => p.id === contactById(def.giver).poiId)!;
 }
 
 /** A contact's CSS colour as the 0xRRGGBB number a marker takes. */

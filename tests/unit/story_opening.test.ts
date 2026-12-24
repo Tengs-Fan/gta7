@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CameraController } from '../../src/render/camera';
 import { beginOpening, endOpening } from '../../src/sim/missions/opening';
+import { missionSpots } from '../../src/sim/missions/spots';
+import { gpsRoute } from '../../src/ui/mapRender';
 import { callers } from '../../src/sim/witnesses';
 import { laneDX, laneDZ, laneX, laneZ } from '../../src/world/roads';
 import { input, makeSim, step } from './helpers';
@@ -107,5 +109,50 @@ describe("a new game's opening", () => {
     endOpening(sim);
     expect(sim.player.phoneTimer).toBe(0);
     expect(beginOpening(makeSim({ ambient: false, police: false, multiplayer: true }))).toBe(false);
+  });
+});
+
+describe('the first car of the game', () => {
+  it('is an empty one within 25 m of him, ahead and plain in view, with none nearer that has somebody in it', () => {
+    for (let seed = 1; seed <= 8; seed++) {
+      const sim = makeSim({ seed, ambient: true });
+      const { player: p } = sim;
+      beginOpening(sim);
+      sim.missions.start('wheels');
+      // The camera behind him, as he stands and looks down the street when the bus has gone.
+      const [view] = sim.players;
+      let told = Infinity;
+      for (let t = 0; t < told + 14; t += DT) {
+        const h = p.heading;
+        Object.assign(view!.cam, { x: p.pos.x - Math.sin(h) * 5, y: p.pos.y + 2.4, z: p.pos.z - Math.cos(h) * 5 });
+        Object.assign(view!.camDir, { x: Math.sin(h), y: 0, z: Math.cos(h) });
+        sim.update(DT, input());
+        if (told === Infinity && sim.missions.active!.objectiveText === 'Steal a car') told = t;
+        expect(t, `seed ${seed}: never told`).toBeLessThan(60);
+      }
+      const near = sim.vehicles
+        .filter((v) => !v.removed && v.drivable && v.speed < 1.5 && v.spec.class === 'car' && !v.spec.police)
+        .map((v) => ({ v, d: Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) }))
+        .sort((a, b) => a.d - b.d);
+      const { v, d } = near.find((n) => !n.v.driver)!;
+      expect(d, `seed ${seed}`).toBeLessThan(25);
+      const seen = sim.world.lineOfSight(p.pos.x, p.pos.y + 1.7, p.pos.z, v.pos.x, v.pos.y + 1, v.pos.z);
+      console.log(`[opening] seed ${seed}: ${v.kind} at ${d.toFixed(0)} m${v === sim.missions.active!.markers[0]?.vehicle ? ', Walt\'s' : ''}, seen ${seen}, somebody\'s car at ${near.find((n) => n.v.driver)?.d.toFixed(0) ?? '-'} m`);
+      expect(seen, `seed ${seed}`).toBe(true);
+      expect((v.pos.x - p.pos.x) * Math.sin(p.heading) + (v.pos.z - p.pos.z) * Math.cos(p.heading), `seed ${seed}`).toBeGreaterThan(0);
+      expect(near.filter((n) => n.v.driver && n.d < d).length, `seed ${seed}: somebody's car stands nearer`).toBe(0);
+    }
+  }, 400_000);
+
+  it('is led down Azura Ave to her garage in the city that has the tower at its end, and by no longer way than another', () => {
+    const sim = makeSim({});
+    const { layout } = sim.world;
+    if (!layout.sights.some((q) => q.id === 'tower')) return;
+    const by = sim.roads.node(5, 8);
+    const to = missionSpots(sim.world).louBay;
+    const len = (r: Array<{ x: number; z: number }>) => r.slice(1).reduce((l, q, i) => l + Math.hypot(q.x - r[i]!.x, q.z - r[i]!.z), 0);
+    const [plain, led] = [gpsRoute(sim, to.x, to.z, 0, true), gpsRoute(sim, to.x, to.z, 0, true, by)];
+    expect(led.some((q) => Math.hypot(q.x - by.x, q.z - by.z) < 1)).toBe(true);
+    expect(len(led)).toBeLessThan(len(plain) + 60);
   });
 });

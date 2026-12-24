@@ -9,7 +9,7 @@ import type { BigStyle, SimEvents } from '../sim/events';
 import { bankStatus } from '../sim/bank';
 import { findEnterable } from '../sim/entry';
 import { lampDarkness, lampsLit } from '../sim/lamps';
-import { CONTACTS, contactById } from '../sim/missions/contacts';
+import { CONTACTS, contactById, giverPlace } from '../sim/missions/contacts';
 import type { MissionDef } from '../sim/missions/runner';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { isGun, WEAPONS, weaponIconOf, weaponKindOf, type WeaponId } from '../sim/specs';
@@ -109,6 +109,14 @@ const TITLE_MIN_BAND = 560;
 const TITLE_SLOT = 0.24;
 /** The gap (px) under a title card, above a subtitle (style.css .big bottom). */
 const TITLE_STACK_GAP = 12;
+
+/** Where the GPS leads, in which colour, and by which junction if that is hardly longer (Objective.by). */
+interface RouteGoal {
+  x: number;
+  z: number;
+  color: string;
+  by?: { x: number; z: number };
+}
 
 /**
  * The radar's GPS route as drawn this frame: from the player's position (x, z) on along `route`, without the points he
@@ -1420,7 +1428,7 @@ export class Hud {
       this.routeTimer = 1;
       this.routeColor = target.color;
       this.routeWaypoint = this.waypoint;
-      this.route = gpsRoute(sim, target.x, target.z, this.localPlayerId, true);
+      this.route = gpsRoute(sim, target.x, target.z, this.localPlayerId, true, target.by);
     }
     if (!target) {
       this.route = [];
@@ -1505,7 +1513,7 @@ export class Hud {
    * job objective, else (with neither going on) the contact who has work next. Null with none of
    * them, or once the player is within ROUTE_NEAR of it.
    */
-  private routeTarget(sim: ViewState): { x: number; z: number; color: string } | null {
+  private routeTarget(sim: ViewState): RouteGoal | null {
     const t = this.routeGoal(sim);
     if (!t) return null;
     const p = this.me(sim).pos();
@@ -1523,13 +1531,13 @@ export class Hud {
     return this.timers.subtitle > 0 || this.bigCur !== null || this.bigQueue.length > 0;
   }
 
-  private routeGoal(sim: ViewState): { x: number; z: number; color: string } | null {
+  private routeGoal(sim: ViewState): RouteGoal | null {
     if (this.waypoint) return { x: this.waypoint.x, z: this.waypoint.z, color: ROUTE_WAYPOINT };
     const objs = [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives()];
     const o = objs[0];
     if (o) {
       const t = o.vehicle ?? o.character;
-      return t ? { x: t.pos.x, z: t.pos.z, color: ROUTE_OBJECTIVE } : { x: o.x, z: o.z, color: ROUTE_OBJECTIVE };
+      return t ? { x: t.pos.x, z: t.pos.z, color: ROUTE_OBJECTIVE } : { x: o.x, z: o.z, color: ROUTE_OBJECTIVE, by: o.by };
     }
     // The local retry prompt is the next action after a failure. Sending the player
     // back across town at the same time would imply that trip is required to retry.
@@ -1537,8 +1545,8 @@ export class Hud {
     const d = this.routedOffer(sim);
     if (!d) return null;
     const contact = contactById(d.giver);
-    const poi = sim.world.layout.pois.find((p) => p.id === contact.poiId);
-    return poi ? { x: poi.x, z: poi.z, color: contact.color } : null;
+    const { x, z } = giverPlace(sim.world, d);
+    return { x, z, color: contact.color };
   }
 }
 

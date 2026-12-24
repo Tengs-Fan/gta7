@@ -8,7 +8,6 @@
 
 import { moveAngleTowards } from '../../core/math';
 import { inPlanRect } from '../../world/frame';
-import type { Poi } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
 import { makeBrain } from '../brains';
 import { Character, type Appearance, type Vehicle } from '../entities';
@@ -17,7 +16,8 @@ import type { Sim } from '../sim';
 import { isGun } from '../specs';
 import { lineSeconds } from '../speech';
 import { registerSystem } from '../systems';
-import { contactById, CONTACTS, type ContactId } from './contacts';
+import { angelsShare, type Share } from './angelsShare';
+import { contactById, CONTACTS, giverPlace, type ContactId, type GiverPlace } from './contacts';
 
 const MAMA_LOU = 'Mama Lou';
 const DEX_NAME = 'Dex Moreau';
@@ -38,6 +38,10 @@ interface PersonDef {
 }
 
 /** (The clothes are the scanned body's own, see render/avatars.ts CONTACT_CAST; the colours are the plain figure's, drawn until it is loaded.) */
+const LOU_AFTER: Readonly<Record<Share, Line>> = {
+  lou: [MAMA_LOU, 'There is one glass left in that cask, baby, and it has your name on it. Not today.'],
+  castle: [MAMA_LOU, 'Nothing today. Ask your friend with the castle, maybe he shares.'],
+};
 const PEOPLE: Readonly<Record<ContactId, PersonDef>> = {
   lou: {
     id: 900001,
@@ -167,6 +171,10 @@ export interface Scene {
   insertUntil: number;
   /** The player is no part of it: he watches the two of them (contact and guest) from afar, his hands off the wheel. */
   readonly watched: boolean;
+  /** How much of the scene's own lamp it needs after dark (1; less where the place is lit). */
+  readonly key: number;
+  /** What hurt the player before this (s) is over and done with, and does not keep them from talking. */
+  readonly since: number;
   /** The player had enough of it: the rest of its lines are not said. */
   skipped: boolean;
 }
@@ -186,19 +194,23 @@ export interface SceneOpts {
   guests?: readonly Guest[];
   /** Somebody of the job's own in place of the contact at their door, and where: a scene away from their place. */
   at?: { who: Character; x: number; z: number; heading: number };
+  /** After dark the scene has a lamp of its own on the faces: this share of it where the place has lamps enough. */
+  key?: number;
+  /** The job's own fight is over with this scene, however short a while ago he was hurt in it. */
+  fought?: boolean;
   max?: number;
   /** After the last line, this long (s) on what is held out, close enough to read. */
   insert?: number;
 }
 
 /** Where a contact stands: a step from their marker on the building's side, clear of walls and of a garage's car bay. */
-export function contactSpot(world: StaticWorld, poi: Poi): { x: number; z: number; heading: number } {
+export function contactSpot(world: StaticWorld, poi: GiverPlace): { x: number; z: number; heading: number } {
   const back = poi.heading + Math.PI;
   // (A little to one side first: beside the door, not in it.)
   for (const off of [0.6, -0.6, 1, -1, 1.4, -1.4, 0.2, 1.9, -1.9, 2.6, -2.6]) {
     const x = poi.x + Math.sin(back + off) * BESIDE;
     const z = poi.z + Math.cos(back + off) * BESIDE;
-    if (poi.bay && inPlanRect(poi.frame, poi.bay, x, z, 1.5)) continue;
+    if (poi.bay && poi.frame && inPlanRect(poi.frame, poi.bay, x, z, 1.5)) continue;
     if (!world.isFree(x, z, 0.5) || world.waterDepth(x, z) > -0.1) continue;
     if (!world.lineOfSight(poi.x, 1.5, poi.z, x, 1.5, z)) continue;
     return { x, z, heading: Math.atan2(poi.x - x, poi.z - z) };
@@ -244,9 +256,17 @@ export class ContactPeople {
     const { sim } = this;
     return CONTACTS.some((c) => {
       if (!this.out.has(c.id) && sim.missions.active?.def.giver !== c.id) return false;
-      const poi = sim.world.layout.pois.find((p) => p.id === c.poiId);
+      const poi = this.place(c.id);
       return !!poi && Math.hypot(poi.x - x, poi.z - z) < r;
     });
+  }
+
+  /** Where they wait: at their own place, or where the job they offer, or the one that is on, has them. */
+  private place(id: ContactId): GiverPlace | undefined {
+    const { world, missions } = this.sim;
+    if (missions.active?.away.has(id)) return undefined;
+    const def = missions.active ? missions.active.def : missions.offers().find((d) => d.giver === id);
+    return def?.giver === id ? giverPlace(world, def) : world.layout.pois.find((p) => p.id === contactById(id).poiId);
   }
 
   /** The contact, while they stand at their place. */
@@ -276,7 +296,7 @@ export class ContactPeople {
     const had = this.out.get(id);
     if (had) return had.c;
     if (sim.multiplayer || !def || !this.about(id)) return null;
-    const poi = sim.world.layout.pois.find((p) => p.id === contactById(id).poiId);
+    const poi = this.place(id);
     if (!poi) return null;
     const pp = sim.playerPos();
     if (Math.hypot(pp.x - poi.x, pp.z - poi.z) > NEAR) return null;
@@ -347,20 +367,26 @@ export class ContactPeople {
     const sim = this.sim;
     if (sim.multiplayer) return;
     const pp = sim.playerPos();
-    for (const { id, poiId } of CONTACTS) {
+    for (const { id } of CONTACTS) {
       if (!PEOPLE[id]) continue;
       const o = this.out.get(id);
       if (!o) {
-        const poi = sim.world.layout.pois.find((p) => p.id === poiId);
+        const poi = this.place(id);
         if (!poi) continue;
         const d = Math.hypot(pp.x - poi.x, pp.z - poi.z);
         if (d >= NEAR) this.missed.delete(id);
         // (Gone in while he was about: not back out of the air before his eyes.)
         else if (!this.missed.has(id) || d > UNSEEN || !sim.isVisible(poi.x, sim.world.groundHeight(poi.x, poi.z) + 1, poi.z)) this.call(id);
-      } else if (o.c.removed || Math.hypot(pp.x - o.home.x, pp.z - o.home.z) > FAR || !this.about(id)) this.dismiss(id);
+      } else if (o.c.removed || Math.hypot(pp.x - o.home.x, pp.z - o.home.z) > FAR || !this.about(id) || this.awaited(id, o)) this.dismiss(id);
     }
     for (const o of this.out.values()) this.behave(o, dt);
     this.direct();
+  }
+
+  /** Whether another job has them wait somewhere else now, and nobody would see them go. */
+  private awaited(id: ContactId, o: Out): boolean {
+    const at = this.place(id);
+    return (!at || Math.hypot(at.x - o.home.x, at.z - o.home.z) > 20) && this.scene?.contact !== o.c && !this.sim.isVisible(o.c.pos.x, o.c.pos.y + 1, o.c.pos.z);
   }
 
   private behave(o: Out, dt: number): void {
@@ -415,7 +441,8 @@ export class ContactPeople {
       this.remark(o, this.next(c)!);
     } else if (d < 3 && !o.greeted && !p.vehicle && p.speed < 0.5 && !sim.missions.active && sim.wanted.level === 0 && !sim.missions.offers().some((m) => m.giver === c.contact)) {
       o.greeted = true;
-      this.remark(o, o.def.idle);
+      const share = c.contact === 'lou' ? angelsShare(sim) : null;
+      this.remark(o, share ? LOU_AFTER[share] : o.def.idle);
     }
   }
 
@@ -437,11 +464,11 @@ export class ContactPeople {
 
   // --- scenes ----------------------------------------------------------------
 
-  /** Whether nothing about the player is against standing and talking: on his feet, not hunted, not just hurt. */
-  private calm(): boolean {
+  /** Whether nothing about the player is against standing and talking: on his feet, not hunted, not just hurt (since `since`). */
+  private calm(since = -Infinity): boolean {
     const sim = this.sim;
     const p = sim.player;
-    return p.alive && !sim.playerDown && p.state === 'normal' && sim.wanted.level === 0 && sim.time - p.lastAttackTime > SCENE_CALM;
+    return p.alive && !sim.playerDown && p.state === 'normal' && sim.wanted.level === 0 && (p.lastAttackTime < since || sim.time - p.lastAttackTime > SCENE_CALM);
   }
 
   /**
@@ -454,7 +481,8 @@ export class ContactPeople {
     const c = at?.who ?? this.call(id);
     const o = at ? null : this.out.get(id);
     const p = sim.player;
-    if (!c || c.removed || (!at && !o) || this.scene || !this.calm() || c.state !== 'normal' || (o && (sim.time < o.duckUntil || sim.time < o.handsUntil))) return null;
+    const since = opts.fought ? sim.time : -Infinity;
+    if (!c || c.removed || (!at && !o) || this.scene || !this.calm(since) || c.state !== 'normal' || (o && (sim.time < o.duckUntil || sim.time < o.handsUntil))) return null;
     if (Math.hypot(p.pos.x - c.pos.x, p.pos.z - c.pos.z) > SCENE_WITHIN) return null;
     const home = at ?? o!.home;
     c.pos.x = home.x;
@@ -477,7 +505,7 @@ export class ContactPeople {
     this.put = p.inventory.current;
     p.inventory.current = 'fists';
     this.jumpWas = true;
-    this.scene = { contact: c, guests, car, max: opts.max ?? SCENE_MAX, shot: 'wide', start: sim.time, shotAt: sim.time, gift, handed: gift, giftLine: opts.giftLine ?? -1, gifts: opts.gifts ?? {}, reveal: opts.reveal, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: false, skipped: false };
+    this.scene = { contact: c, guests, car, max: opts.max ?? SCENE_MAX, shot: 'wide', start: sim.time, shotAt: sim.time, gift, handed: gift, giftLine: opts.giftLine ?? -1, gifts: opts.gifts ?? {}, reveal: opts.reveal, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: false, key: opts.key ?? 1, since, skipped: false };
     this.direct();
     return this.scene;
   }
@@ -487,7 +515,7 @@ export class ContactPeople {
     const { time } = this.sim;
     if (this.scene || this.sim.playerDown || this.sim.wanted.level > 0) return null;
     this.jumpWas = true;
-    this.scene = { contact: b, guests: [{ c: a, name: '' }], car: null, max, shot: 'long', start: time, shotAt: time, gift: null, handed: null, giftLine: -1, gifts: {}, reveal: undefined, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: true, skipped: false };
+    this.scene = { contact: b, guests: [{ c: a, name: '' }], car: null, max, shot: 'long', start: time, shotAt: time, gift: null, handed: null, giftLine: -1, gifts: {}, reveal: undefined, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: true, key: 1, since: -Infinity, skipped: false };
     return this.scene;
   }
 
@@ -582,7 +610,7 @@ export class ContactPeople {
       }
       return;
     }
-    if (s.skipped || !this.calm() || s.contact.removed || s.contact.state !== 'normal' || sim.time - s.start > s.max) {
+    if (s.skipped || !this.calm(s.since) || s.contact.removed || s.contact.state !== 'normal' || sim.time - s.start > s.max) {
       this.end(s);
       return;
     }

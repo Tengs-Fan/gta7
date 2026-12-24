@@ -22,14 +22,16 @@ test.describe('the attractions', () => {
       g.place(x, z, yaw);
       g.setCamera(yaw, -0.1);
       const w = window as unknown as { __corn: number };
-      w.__corn = 0;
       g.sim.events.on('propBroken', (e: { index: number }) => {
         if (g.sim.world.layout.props[e.index].kind === 'corn') w.__corn++;
       });
       return { x, z };
     });
+    // (The car came by way of the street, and may have gone through the corn as it was put here.)
+    await page.waitForTimeout(500);
+    await page.evaluate(() => ((window as unknown as { __corn: number }).__corn = 0));
     await page.keyboard.down('w');
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __corn: number }).__corn), { timeout: 8000 }).toBeGreaterThanOrEqual(3);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __corn: number }).__corn), { timeout: 8000 }).toBeGreaterThanOrEqual(5);
     await page.keyboard.up('w');
     const s = await state(page);
     expect(s.player.vehicle).toBe('muscle');

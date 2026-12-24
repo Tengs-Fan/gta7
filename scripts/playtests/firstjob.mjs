@@ -53,7 +53,8 @@ export default async function (t) {
         let near = Infinity;
         for (const v of sim.vehicles) {
           if (v.removed || skip.has(v) || !v.drivable || v.spec.police || v.spec.class !== 'car' || Math.hypot(v.vel.x, v.vel.z) > 1.5) continue;
-          const d = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z);
+          // (An empty one rather than a carjacking, which somebody phones in.)
+          const d = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) + (v.driver ? 25 : 0);
           if (d < near) {
             near = d;
             target = v;
@@ -162,7 +163,7 @@ export default async function (t) {
     a.people = true;
     a.cruise = 16;
     a.corner = 7;
-    a.plan([g.sim.roads.nearestNode(m.x, m.z).id]);
+    a.plan([...(m.by ? [g.sim.roads.nearestNode(m.by.x, m.by.z).id] : []), g.sim.roads.nearestNode(m.x, m.z).id]);
     a.t0 = performance.now();
     a.on = true;
     return { x: m.x, z: m.z };

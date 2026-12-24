@@ -42,7 +42,7 @@ import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnv
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
 import { uploadLive } from './fx/upload';
 import { LEAF, NOTE, leafGeometry, leafTexture } from './ledgerPage';
-import { cakeGeometry, cakeTexture, keysGeometry } from './presents';
+import { cakeGeometry, cakeTexture, keysGeometry, MONEY, moneyGeometry, moneyTexture } from './presents';
 import { GUN_IDS, gunGeometry, heldModel, HELD_IDS, type GunId } from './weaponModels';
 
 const MAX = 240;
@@ -1123,6 +1123,8 @@ const WORK: ReadonlyArray<readonly [number, number]> = [[TASK.bar, 6.2], [TASK.c
 const SHEET_GRIP = gripAt(0, new THREE.Vector3(-0.03, -0.09, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0), HAND.leaf);
 /** How long (s) it takes to set a bag down beside one's feet, or to have it on again. */
 const SET_DOWN = 0.8;
+/** The pack a job's load goes in (Character.pack): canvas. */
+const CASK_PACK = 0x6a5c48;
 /** The wall behind who leans on it, from where he stands (m; streetLife.ts LEAN_OUT). */
 const WALL_AT = -LEAN_OUT;
 const UPRIGHT = new THREE.Vector3(0, 1, 0);
@@ -1284,6 +1286,7 @@ export class CrowdView {
   private readonly note: Part;
   private readonly cake: Part;
   private readonly keys: Part;
+  private readonly money: Part;
   private readonly cigarette: Part;
   private readonly glasses: Part;
   /** One puff of someone smoking: off the lit end, which glows by `draw` (0..1), or the breath from his lips going `way` (Effects). */
@@ -1482,6 +1485,9 @@ export class CrowdView {
     (this.cake.mesh.material as THREE.MeshStandardMaterial).map = cakeTexture();
     this.keys = make(keysGeometry(), 1);
     this.keys.mesh.name = 'held-keys';
+    this.money = make(moneyGeometry(), 2);
+    this.money.mesh.name = 'held-money';
+    (this.money.mesh.material as THREE.MeshStandardMaterial).map = moneyTexture();
     this.cigarette = make(cigaretteGeometry(), 24);
     this.cigarette.mesh.name = 'held-cigarette';
     this.glasses = make(glassesGeometry(), 12);
@@ -2097,7 +2103,7 @@ export class CrowdView {
     this.camX = camX;
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
-    this.phone.n = this.envelope.n = this.leaf.n = this.note.n = this.cake.n = this.keys.n = 0;
+    this.phone.n = this.envelope.n = this.leaf.n = this.note.n = this.cake.n = this.keys.n = this.money.n = 0;
     this.cigarette.n = this.glasses.n = this.things.n = 0;
     this.frame++;
     this.time += dt;
@@ -2236,6 +2242,7 @@ export class CrowdView {
     finish(this.note);
     finish(this.cake);
     finish(this.keys);
+    finish(this.money);
     finish(this.cigarette);
     finish(this.glasses);
     this.drops(dt);
@@ -2835,7 +2842,10 @@ export class CrowdView {
           S.inst.makeBasis(x.crossVectors(y, z), y, z).setPosition(S.pa.addScaledVector(high, 0.03));
           S.inst.multiply(S.weapon.makeTranslation(-grip.x, -grip.y - 0.02, -grip.z - 0.05));
           this.put(gun, S.inst, 0xffffff);
-        } else this.put(this.phone, b.carried(1, PHONE_READ, S.inst), 0x6f8f66);
+        } else {
+          S.inst.makeBasis(left, high, fwd).setPosition(S.pa.addScaledVector(high, PALM_UP + MONEY.h / 2).addScaledVector(fwd, 0.02 * s));
+          this.put(this.money, S.inst, 0xffffff);
+        }
       }
       free = 1;
     } else if (smokes) {
@@ -2858,9 +2868,9 @@ export class CrowdView {
 
   /** What `c` is out with, on him; `free` are the hands that have nothing else to do. Returns those it takes. */
   private carrying(c: Character, b: Body, s: number, free: number): number {
-    if (c.role !== 'civilian' || c.isPlayer || c.contact || c.talk || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
+    if ((!c.pack && (c.role !== 'civilian' || c.isPlayer)) || c.contact || (c.talk && !c.pack) || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
     let load = this.loads.get(c);
-    if (!load) this.loads.set(c, (load = loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work')));
+    if (!load) this.loads.set(c, (load = c.pack ? { worn: KIND.backpack, held: null, wornColour: CASK_PACK, heldColour: 0xffffff } : loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work')));
     const { left, up, fwd, pole } = S;
     const a = this.act;
     // Sitting, or with his back to a wall, he has his bag beside his feet.

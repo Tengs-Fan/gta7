@@ -1,6 +1,6 @@
 // Deterministic mission locations derived from the generated city.
 
-import { rectCentre } from '../../world/frame';
+import { rectCentre, toWorld, worldHeading, type Frame } from '../../world/frame';
 import type { ParkingSpot, Poi } from '../../world/layout';
 import { type Lane, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../world/roads';
 import { COUNTY_JUNCTIONS, PASS_Z } from '../../world/country';
@@ -298,5 +298,76 @@ export function chapter2Spots(world: StaticWorld): Chapter2Spots {
 
   const spots: Chapter2Spots = { vera, curb, tailStart, tailMeet, tailEnd, tailResume, tailResumeCar, stealCar, stealGuards, stealResume, pickupStops, evidence, getaway, passMouth, passResume, highwayMeet, highwayResume, causeway, overCauseway, overResume, crate, lake, lakeside };
   cache2.set(world, spots);
+  return spots;
+}
+
+/** Where The Angel's Share happens: the tower, the ferry dock, the bar of Halfmoon Island, the old distillery and the castle. */
+export interface HarbourSpots {
+  /** Lou, at the foot of the tower, the harbour and its islands behind her. */
+  tower: { x: number; z: number; heading: number };
+  /** The ferry dock's jetty, where he stands before the boats, and a boat on either side of it. */
+  dock: { x: number; z: number; heading: number };
+  boats: { fast: { x: number; z: number; heading: number }; quiet: { x: number; z: number; heading: number } };
+  /** On the bar, with Willow Island right in front of the tower; and the water off it, where the boats lie on a retry. */
+  cask: { x: number; z: number };
+  landing: { x: number; z: number };
+  /** The patrol boat's round: through the harbour, down the channel, across the lagoon and back round Willow Island. */
+  course: ReadonlyArray<readonly [x: number, z: number]>;
+  /** At the kerb by the foot of the ferry dock: who looks out for the cask. */
+  lookout: LaneSpot;
+  /** The paving there, for a retry. */
+  quay: { x: number; z: number; heading: number };
+  /** Lou, in the distillery's lane. */
+  lane: { x: number; z: number; heading: number };
+  /** Before the castle's gate. */
+  gate: { x: number; z: number; heading: number };
+}
+
+const COURSE: HarbourSpots['course'] = [[36, 686], [100, 700], [131, 722], [131, 826], [142, 848], [172, 858], [205, 854], [265, 825], [303, 785], [303, 735], [262, 712], [190, 712], [132, 704], [80, 690]];
+/** How far beyond Willow Island's middle he stands who has it before the tower, in the tower's distance from it. */
+const BEYOND = 1.37;
+
+const cache3 = new WeakMap<StaticWorld, HarbourSpots>();
+
+/** On a plan with the tower (MissionDef.needs). */
+export function harbourSpots(world: StaticWorld): HarbourSpots {
+  const cached = cache3.get(world);
+  if (cached) return cached;
+  const { layout } = world;
+  const sight = (id: string) => layout.sights.find((s) => s.id === id)!.frame;
+  const facing = (f: Frame, out: number) => ({ ...toWorld(f, 0, out), heading: worldHeading(f, 0) });
+  const tower = sight('tower');
+  const { rect } = layout.plan.jetties![0]!;
+  const mid = (rect.minX + rect.maxX) / 2;
+  const willow = layout.plan.islands!.find((i) => i.name === 'Willow Island')!.pts;
+  let [wx, wz] = [0, 0];
+  for (let i = 0; i < willow.length; i += 2) {
+    wx += willow[i]! / (willow.length / 2);
+    wz += willow[i + 1]! / (willow.length / 2);
+  }
+  const at = { x: tower.x + (wx - tower.x) * BEYOND, z: tower.z + (wz - tower.z) * BEYOND };
+  const cask = world.findFreeSpot(at.x, at.z, 0.6, 5) ?? at;
+  // Straight in from the lagoon.
+  let landing = cask.z;
+  while (world.waterDepth(cask.x, landing) < 0.9) landing -= 0.5;
+  const { lane, frame } = layout.distillery!;
+  const lookout = laneAt(world, mid, rect.minZ - 100, -Math.PI / 2);
+  const inLane = toWorld(frame, (lane.minX + lane.maxX) / 2, lane.minZ + (lane.maxZ - lane.minZ) * 0.62);
+  const spots: HarbourSpots = {
+    tower: { ...(world.findFreeSpot(tower.x + 2, tower.z + 29, 0.6, 5) ?? tower), heading: Math.PI },
+    dock: { x: mid, z: rect.minZ + 4, heading: 0 },
+    boats: {
+      fast: { x: rect.minX - 2.3, z: rect.minZ + 14, heading: 0 },
+      quiet: { x: rect.maxX + 2, z: rect.minZ + 12, heading: 0 },
+    },
+    cask,
+    landing: { x: cask.x, z: landing },
+    course: COURSE,
+    lookout,
+    quay: { x: mid, z: rect.minZ - 6, heading: Math.PI },
+    lane: { ...inLane, heading: worldHeading(frame, 0) },
+    gate: facing(sight('castle'), 22),
+  };
+  cache3.set(world, spots);
   return spots;
 }

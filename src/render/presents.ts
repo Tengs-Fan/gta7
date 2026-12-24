@@ -101,3 +101,74 @@ export function keysGeometry(): THREE.BufferGeometry {
   parts.push(tint(new THREE.BoxGeometry(0.026, 0.004, 0.05).translate(0, 0, 0.041).rotateY(-1.5), 0x5c3420));
   return mergeGeometries(parts)!.translate(0, 0.004, -0.015);
 }
+
+/** A bundle of notes with a paper band round its middle (m): across the hand, high, and on towards whoever takes it. */
+export const MONEY = { w: 0.066, h: 0.024, l: 0.156 } as const;
+
+export function moneyGeometry(): THREE.BufferGeometry {
+  const { w, h, l } = MONEY;
+  const g = new THREE.BoxGeometry(w, h, l);
+  const [p, n, uv] = [g.attributes.position!, g.attributes.normal!, g.attributes.uv!];
+  // The upper three quarters of the picture are the top note, long side along z; the strip below is the cut edges of them all.
+  for (let i = 0; i < p.count; i++) {
+    const along = p.getZ(i) / l + 0.5;
+    const across = p.getX(i) / w + 0.5;
+    if (Math.abs(n.getY(i)) > 0.5) uv.setXY(i, along, 0.26 + 0.74 * across);
+    else uv.setXY(i, Math.abs(n.getX(i)) > 0.5 ? along : 0.02 + across * 0.3, 0.01 + 0.22 * (p.getY(i) / h + 0.5));
+  }
+  return tint(g, 0xffffff, true);
+}
+
+/** The top note as one knows it: a border, a head in an oval, a number in each corner; the edges of those under it, and the band round them. */
+export function moneyTexture(): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const [w, h] = [512, 256];
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const g = cv.getContext('2d');
+  if (!g) return null;
+  const top = Math.round(h * 0.74);
+  g.fillStyle = '#c3cdb0';
+  g.fillRect(0, 0, w, top);
+  g.strokeStyle = '#3d5a41';
+  g.lineWidth = 9;
+  g.strokeRect(13, 12, w - 26, top - 24);
+  g.lineWidth = 1.5;
+  g.globalAlpha = 0.45;
+  for (let i = 0; i < 26; i++) {
+    g.beginPath();
+    g.ellipse(w / 2, top / 2, 60 + i * 6.5, 34 + i * 1.6, 0, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  g.fillStyle = '#dfe3cf';
+  g.beginPath();
+  g.ellipse(w * 0.27, top / 2, 46, 62, 0, 0, Math.PI * 2);
+  g.fill();
+  g.lineWidth = 4;
+  g.stroke();
+  g.fillStyle = '#4a6650';
+  g.beginPath();
+  g.ellipse(w * 0.27, top / 2 - 12, 19, 25, 0, 0, Math.PI * 2);
+  g.ellipse(w * 0.27, top / 2 + 44, 34, 24, 0, Math.PI, Math.PI * 2);
+  g.fill();
+  g.font = 'bold 42px Georgia, serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  for (const [x, y] of [[62, 42], [w - 62, 42], [62, top - 40], [w - 62, top - 40]] as const) g.fillText('100', x, y);
+  g.fillStyle = '#aab698';
+  g.fillRect(0, top, w, h - top);
+  g.fillStyle = 'rgba(60,80,58,0.55)';
+  for (let y = top + 3; y < h; y += 4) g.fillRect(0, y, w, 1.6);
+  // The band.
+  g.fillStyle = '#efe6cf';
+  g.fillRect(w * 0.56, 0, 58, h);
+  g.fillStyle = 'rgba(150,60,40,0.8)';
+  g.fillRect(w * 0.56 + 8, 0, 5, h);
+  g.fillRect(w * 0.56 + 45, 0, 5, h);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}

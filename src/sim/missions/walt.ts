@@ -6,7 +6,7 @@
 import type { Appearance, Character, Vehicle } from '../entities';
 import { kerbRoom } from '../buses';
 import type { Sim } from '../sim';
-import { type Lane, laneDX, laneDZ, laneRight, laneX, laneZ } from '../../world/roads';
+import { type Lane, laneAlong, laneDX, laneDZ, laneRight, laneX, laneZ } from '../../world/roads';
 import { crashed, type Line } from './onTheWay';
 import { place } from './placed';
 import { letOut } from './rider';
@@ -132,6 +132,14 @@ export function waltsCar(m: MissionCtx, to: { x: number; z: number }): Walts {
     place(m, man);
   };
 
+  /** Nobody else comes up the lane behind him and waits there: the one car within the player's reach would be one with somebody in it. */
+  const keepClear = (p: Place): void => {
+    for (const v of sim.vehicles) {
+      if (v === car || v.removed || v.owner !== 'traffic' || v.spec.class !== 'car' || v.driver?.isPlayer || v.ai?.currentLane() !== p.lane) continue;
+      if (laneAlong(p.lane, v.pos.x, v.pos.z) < p.s && !sim.isVisible(v.pos.x, 1, v.pos.z)) sim.removeVehicle(v);
+    }
+  };
+
   const drawUp = (v: Vehicle, c: Character, p: Place): void => {
     const left = v.ai?.currentLane() === p.lane ? (v.ai.wayTo(p.lane, p.s) ?? 0) : 0;
     if (v.ai) v.ai.ease = { cap: left < 0.4 ? 0 : Math.sqrt(2 * BRAKE * left), shift: Math.min(1, Math.max(0, 1 - left / DRAW_IN)) * Math.max(0, kerbRoom(p.lane, v) - KERB) };
@@ -152,6 +160,7 @@ export function waltsCar(m: MissionCtx, to: { x: number; z: number }): Walts {
       return;
     }
     if (!man || !at) return;
+    if (stolenAt < 0 && !driven()) keepClear(at);
     if (man.vehicle === car) drawUp(car, man, at);
     else if (stolenAt < 0 && driven()) stolenAt = sim.time;
     else if (man.removed && stolenAt < 0) return;

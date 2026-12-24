@@ -4,10 +4,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Objective } from '../sim/activities';
 import type { Helicopter, Pickup, PickupKind } from '../sim/entities';
+import { LAMP_CIRCLE } from '../sim/missions/patrol';
+import type { MissionCtx } from '../sim/missions/runner';
 import type { WeaponId } from '../sim/specs';
 import type { Marker } from '../sim/interactions';
 import { pickupIconColor } from '../sim/pickups';
 import { SPOT_RADIUS, SPOTLIGHT_DARK } from '../sim/wanted';
+import { WATER_Y } from '../world/constants';
 import { beamTexture } from './textures';
 import { SEARCHLIGHT, SEARCHLIGHT_COLOR, type Floodlights } from './floodlight';
 import { helicopterModel, poseHelicopter } from './helicopter';
@@ -30,6 +33,11 @@ const SPOT_FADE = 4;
  */
 const SPOT_POOL = 0.18;
 const SPOT_CORE = 0.6;
+/** The patrol boat's lamp among the floodlights, and the haze over the water at night (as `air` of syncHelis) its beam always shows in. */
+const PATROL_LAMP = 1e6;
+/** Its light: warmer than the helicopter's, whose blue turned the shallows to the turquoise of a swimming pool. */
+const BOAT_LAMP = new THREE.Color(1, 0.92, 0.8);
+const LAMP_AIR = 0.6;
 /** Points on the pool's rim where syncHelis samples the ground. */
 const POOL_RIM: ReadonlyArray<readonly [number, number]> = Array.from({ length: 8 }, (_, k) => [Math.cos((k * Math.PI) / 4) * SPOT_RADIUS * 0.9, Math.sin((k * Math.PI) / 4) * SPOT_RADIUS * 0.9] as const);
 
@@ -745,6 +753,38 @@ export class MarkerView {
         this.heliViews.delete(id);
       }
     }
+  }
+
+  private boatLamp: { cone: THREE.Mesh; pool: THREE.Mesh } | null = null;
+
+  /**
+   * The harbour patrol's searchlight (MissionCtx.lamp), low over the water: its beam, its circle painted on the water, which
+   * takes no lamp's light, and, where it falls on people and land, the light (between the helicopters' begin and end).
+   */
+  syncLamp(lamp: MissionCtx['lamp'], night: number, floods: Floodlights | null, air: number): void {
+    const shows = !!lamp && night > SPOTLIGHT_DARK;
+    if (this.boatLamp) this.boatLamp.cone.visible = this.boatLamp.pool.visible = shows;
+    if (!shows) return;
+    let v = this.boatLamp;
+    if (!v) {
+      const t = (this.heliTemplate ??= this.buildHeli());
+      const cone = t.cone.clone();
+      cone.material = (t.cone.material as THREE.ShaderMaterial).clone();
+      cone.onBeforeRender = (_r, _s, camera) => fadeBeam(cone, camera);
+      this.boatLamp = v = { cone, pool: t.pool.clone() };
+      this.group.add(cone, v.pool);
+    }
+    const { cone, pool } = v;
+    pool.position.set(lamp.atX, WATER_Y + 0.35, lamp.atZ);
+    cone.position.set(lamp.x, lamp.y, lamp.z);
+    const to = pool.position.clone().sub(cone.position);
+    const len = Math.max(1, to.length());
+    const wide = LAMP_CIRCLE / SPOT_RADIUS;
+    pool.scale.set(wide, 1, wide);
+    cone.scale.set(wide, len, wide);
+    cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), to.divideScalar(len));
+    cone.userData.air = Math.max(LAMP_AIR, air) * BEAM_AIR;
+    floods?.offer(PATROL_LAMP, cone.position, pool.position, LAMP_CIRCLE, BOAT_LAMP, SEARCHLIGHT * 0.6 * smooth(SPOTLIGHT_DARK, SPOTLIGHT_DARK + 0.25, night));
   }
 
   /** A helicopter to compile its shaders with before the first one comes. */

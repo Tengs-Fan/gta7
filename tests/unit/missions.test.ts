@@ -173,7 +173,8 @@ describe('story missions are completable', () => {
     expectPassed(sim, 'big_score', money, 25000);
     expect(sim.wanted.level).toBe(0);
     // The Big Score ends chapter 1: Vera Salgado has chapter 2.
-    expect(sim.missions.offers().map((d) => d.id)).toEqual(['shadow_play']);
+    // (On the Lakefront Lou's job of the cask is still open beside it.)
+    expect(sim.missions.offers().map((d) => d.id).filter((id) => id !== 'angels_share')).toEqual(['shadow_play']);
   });
 
   it('fails the active mission when the player is wasted and allows a retry', () => {

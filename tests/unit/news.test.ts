@@ -78,7 +78,7 @@ describe('the newsdesk speech', () => {
 
   it('has a breaking piece for every mission of the story, a follow-up for most, each under 40 s', () => {
     // (Loose Lips can end in two ways: MissionCtx.news.)
-    expect(Object.keys(MISSION_NEWS).sort()).toEqual([...STORY.map((d) => d.id), 'loose_lips_spared'].sort());
+    expect(Object.keys(MISSION_NEWS).sort()).toEqual([...STORY.map((d) => d.id), 'loose_lips_spared', 'angels_share_castle'].sort());
     for (const d of STORY) {
       const m = SPEECH.missionNews[d.id]!;
       expect(m.breaking, d.id).toBe(`news-m-${d.id}`);

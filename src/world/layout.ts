@@ -1411,7 +1411,8 @@ function buildDistillery(layout: CityLayout, block: Block): void {
   layout.ground.push({ frame: IDENTITY, rect: block.lot, kind: 'plaza' });
   for (const b of plan.benches) addProp(layout, 'bench', b.x, b.z, b.rot, 1);
   const { lane, ways } = plan;
-  layout.openSpots.push({ x: rectCX(lane), z: rectCZ(lane), district: block.district }, { x: rectCX(ways[0]!), z: rectCZ(ways[0]!) + 3, district: block.district });
+  // (At the lane's far end: in the middle it would float in every picture of the lane.)
+  layout.openSpots.push({ x: rectCX(lane), z: lane.minZ + 9, district: block.district }, { x: rectCX(ways[0]!), z: rectCZ(ways[0]!) + 3, district: block.district });
   settle(layout, block.frame, before);
   layout.distillery = plan;
 }

@@ -2,7 +2,8 @@
 // SETTINGS deletes one (asking first). Three slots, each with a summary of the save in it.
 
 import { formatMoney } from '../../core/math';
-import { STORY } from '../../sim/missions/story';
+import { storyOn } from '../../sim/missions/story';
+import { standingPlan } from '../../world/layout';
 import type { SlotInfo } from '../../settings';
 import { ButtonList, h, showConfirm, type MenuCtx } from './shared';
 
@@ -19,8 +20,9 @@ export function slotSummary(info: SlotInfo): string {
   if (info.state === 'empty') return 'Empty';
   if (info.state === 'corrupt' || !info.data) return 'Unreadable save';
   const d = info.data;
-  const done = STORY.filter((m) => d.missionsDone.includes(m.id)).length;
-  return `Missions ${done}/${STORY.length} · ${formatMoney(d.money)} · Day ${d.day ?? 1} ${clock(d.hours ?? 12)}`;
+  const story = storyOn(standingPlan());
+  const done = story.filter((m) => d.missionsDone.includes(m.id)).length;
+  return `Missions ${done}/${story.length} · ${formatMoney(d.money)} · Day ${d.day ?? 1} ${clock(d.hours ?? 12)}`;
 }
 
 const TITLES: Record<SlotPickerMode, string> = { load: 'CONTINUE', save: 'SAVE GAME', delete: 'DELETE A SAVE' };

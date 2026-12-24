@@ -18,7 +18,7 @@ import type { CityView } from './index';
 import { PLANTS, type FlowerBeds, type Plant } from './flowerBeds';
 import type { LodBatch } from './kitLod';
 import { Band, blockRound, inset, type KerbLine, type P } from './shapes';
-import { beachX, coastCurves, outerKerbs } from './shoreLand';
+import { beachX, coastCurves, DEEP, outerKerbs } from './shoreLand';
 
 /** The promenade along one stretch of the ring road's outer kerb: `at` gives the place `a` m along the kerb and `d` m out from its pavement, `to` those of a place. */
 interface Strip { line: KerbLine; at: (a: number, d: number) => P; to: (x: number, z: number) => readonly [number, number] }
@@ -213,9 +213,13 @@ ${YARD}
   float n3 = gN( gp * 0.031 + 0.13 );
   vec3 grit = texture2D( uPromScan, gp.yx / 0.7 ).rgb;
   vec3 broad = texture2D( uPromScan, gp / 4.1 ).rgb;
-  vec3 sett = texture2D( uPromSett, vec2( a, d ) / 2.4 ).rgb;
+  // A quay runs out from the promenade far past the bends of its kerb, by which a pattern would fan out: its slabs lie square
+  // to the world instead, as the quays nearly do, with setts for a border where they begin and along the water.
+  bool onQuay = d > ${DEEP.from.toFixed(1)};
+  vec2 way = onQuay ? gp : vec2( a, d );
+  vec3 sett = texture2D( uPromSett, way / 2.4 ).rgb;
   // Slabs across the way, 1.5 by 0.75 m in a running bond, each its own grey; a few newer, a few gone.
-  vec2 p = vec2( d / 1.5, a / 0.75 );
+  vec2 p = way.yx / vec2( 1.5, 0.75 );
   p.x += 0.5 * mod( floor( p.y ), 2.0 );
   float tone = gHash( floor( p ) );
   vec3 col = mix( vec3( 0.215, 0.203, 0.185 ), vec3( 0.3, 0.284, 0.257 ), tone ) * ( 0.72 + 0.56 * grit.g ) * mix( 0.78, 1.1, n2 ) * mix( 0.85, 1.1, n3 );
@@ -223,12 +227,13 @@ ${YARD}
   float joint = max( pmLine( p.x, 0.004 ), pmLine( p.y, 0.009 ) );
   col = mix( col, mix( vec3( 0.07, 0.065, 0.055 ), vec3( 0.06, 0.075, 0.03 ), smoothstep( 0.5, 0.7, n1 ) ), joint * 0.75 );
   // Concrete poured where the slabs were taken up for a pipe.
-  vec2 cell = floor( vec2( a, d ) / vec2( 6.0, 4.5 ) );
-  vec2 in6 = fract( vec2( a, d ) / vec2( 6.0, 4.5 ) );
+  vec2 cell = floor( way / vec2( 6.0, 4.5 ) );
+  vec2 in6 = fract( way / vec2( 6.0, 4.5 ) );
   float fix = step( 0.93, gHash( cell + 31.0 ) ) * step( 0.12, in6.x ) * step( in6.x, 0.74 ) * step( 0.2, in6.y ) * step( in6.y, 0.66 );
   col = mix( col, vec3( 0.25, 0.24, 0.222 ) * ( 0.8 + 0.4 * broad.r ) * mix( 0.85, 1.1, n1 ), fix );
   // Bands of setts: across every 15 m, along both sides of the cycle path and at the foot of the sidewalk.
   float bands = max( step( abs( fract( a / 15.0 ) - 0.5 ), 0.025 ), max( step( d, 0.8 ), max( step( abs( d - 12.4 ), 0.32 ), step( abs( d - 6.7 ), 0.3 ) ) ) );
+  if ( onQuay ) bands = max( step( d, ${(DEEP.from + 0.7).toFixed(1)} ), step( left, 1.8 ) );
   col = mix( col, sett * vec3( 1.9, 1.75, 1.62 ) * mix( 0.85, 1.12, n1 ), bands );
   // The cycle path: red asphalt, scuffed, a white line at either edge and a dashed one down the middle.
   float lane = step( ${CYCLE[0].toFixed(1)}, d ) * step( d, ${CYCLE[1].toFixed(1)} );
@@ -240,9 +245,10 @@ ${YARD}
   col = mix( col, red, lane );
   // Granite along the water, stained by salt and weed.
   float quay = 1.0 - step( 1.1, left );
-  vec3 granite = mix( vec3( 0.16, 0.155, 0.15 ), vec3( 0.225, 0.22, 0.21 ), gHash( vec2( floor( a / 1.8 ), 7.0 ) ) ) * ( 0.7 + 0.6 * grit.g );
+  float edge = ( onQuay ? gp.x + gp.y : a ) / 1.8;
+  vec3 granite = mix( vec3( 0.16, 0.155, 0.15 ), vec3( 0.225, 0.22, 0.21 ), gHash( vec2( floor( edge ), 7.0 ) ) ) * ( 0.7 + 0.6 * grit.g );
   granite = mix( granite, vec3( 0.075, 0.08, 0.05 ), smoothstep( 0.5, 0.75, n1 ) * ( 1.0 - smoothstep( 0.1, 0.8, left ) ) );
-  col = mix( col, granite * ( 1.0 - 0.5 * pmLine( a / 1.8, 0.004 ) ), quay );
+  col = mix( col, granite * ( 1.0 - 0.5 * pmLine( edge, 0.004 ) ), quay );
   // Drips and spills, gum, and the grey of many feet along the middle.
   float spill = smoothstep( 0.54, 0.74, gN( gp * 0.27 + 0.81 ) * 0.4 + gN( gp * 0.041 + 0.27 ) * 0.6 );
   float gum = smoothstep( 0.8, 0.84, gN( gp * 1.9 + 0.3 ) );
